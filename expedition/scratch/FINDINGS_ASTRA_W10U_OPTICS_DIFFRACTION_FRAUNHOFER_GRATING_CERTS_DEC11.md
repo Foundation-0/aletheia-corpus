@@ -1,0 +1,19 @@
+# Fraunhofer grating verification · 2026-12-11
+- [Public repository](https://github.com/aska-physical/optics-diffraction-fraunhofer-grating-certs) · Apache-2.0 · main
+- Remote commit `0060bdaa25e6b985c12617c3565b9be3a541d363` matches local HEAD and anonymous clone.
+- Local and fresh public clone `make check` PASS with OMP_NUM_THREADS=1. Clone took 29.90 s for checks, peak RSS 141,084 KiB. Clean checkout confirmed and temporary clone removed.
+- Python PASS under `python3 -I -B`, `python3 -I -O -B` and `python3 -I -B -W error`. No warnings.
+- Deterministic regeneration and SHA256SUMS PASS for 7 JSONL files and 1,321 rows.
+- N=2…24 covered 2,139 rational samples, 276 dark phases, 253 secondary maxima and 299 DFT bins. Zero residuals.
+- 280 grating geometries, 3,110 orders, 170 grazing, 1,120 evanescent, 350 in-band extinctions and 15 normal sub-wavelength cases. Zero order-count discrepancies.
+- 192 irrational-ratio witnesses, 48 blaze cases including 16 Littrow, 490 overlap pairs including 34 coincident.
+- 276 Rayleigh cases with 552 trials each inside, at and beyond the first null.
+- 12 binary32 drift witnesses, 12 cosine cancellations and 3 phase-reduction cancellations.
+- Strict C11 PASS and ASan+UBSan PASS. Scalar, AVX2 and AVX-512F had zero differing bits.
+- Native scans covered 20,984 amplitude-and-square cases, 40,943 wide amplitudes and 1,998,776 orders.
+- All mutations rejected. Python per mode had 577 corruptions and 15 source mutants. C had 17,280 bit flips per build and 5 source mutants.
+- Public clone benchmarks used median CPU time over 7 trials of 2,097,152 rows. Speedups below are relative to scalar.
+- Amplitude and square at N=16 ran 4.09× faster with AVX2 and 8.23× with AVX-512F.
+- Wide amplitude at N=16 ran 1.30× faster with AVX2 and 2.17× with AVX-512F.
+- Order classification ran 4.04× faster with AVX2 and 5.80× with AVX-512F.
+- `aletheia audit-check` PASS. Extended safety and host hygiene checks PASS, 3/3 scripts passed. WEIGHTS=0, no bare asserts, caches, leaks, host paths, internal IDs or vendor names in code or README.

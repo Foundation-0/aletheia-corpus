@@ -1,0 +1,17 @@
+# GaLore projection verification · 2026-12-11
+- Public [Moissanite-Labs/low-rank-galore-projection-certs](https://github.com/Moissanite-Labs/low-rank-galore-projection-certs) · Apache-2.0
+- Remote `main` = `d117c6d041f44f7a33c13d7d5b26a9823e913f4d` · local tree clean.
+- 207 certificates in 7 JSONL files. SHA256SUMS and byte-for-byte regeneration PASS.
+- 72 projections with zero energy residual. 30 SVD competitors with 10 strict gaps and 20 equalities.
+- 8 full-rank trajectories, 28 reversible projected updates, 74 memory cases (40 save, 6 equal, 28 cost more).
+- 12 moment histories, 48 exact EMA prefixes, 12 nonzero defects, 8 stalls and refreshes, 3 binary32 witnesses.
+- Python PASS in all three modes `-I -B`, `-I -O -B`, `-I -B -W error`. Rejected 4,088 mutations per mode.
+- Strict C11 PASS on scalar, AVX2 and AVX-512F. 4,099 cases × 148 words, 7 tails, 0 differing bits.
+- ASan + UBSan PASS. 462 native corruptions rejected. Independent rational replay PASS for 16 records.
+- Anonymous public clone at the remote SHA passed `make check` in 12.85 s with OMP_NUM_THREADS=1.
+- Peak RSS 187,592 KiB (183.20 MiB). Clone clean after `make clean`, then deleted.
+- Clone benchmark medians over 7 rounds of 131,072 resident cases. Speedups relative to scalar.
+- Projection · scalar 50.83 ns, AVX2 11.80 ns (4.31×), AVX-512F 6.81 ns (7.47×) per case.
+- States · scalar 102.13 ns, AVX2 25.86 ns (3.95×), AVX-512F 17.78 ns (5.75×) per case.
+- `aletheia audit-check` PASS. Extended safety and host hygiene PASS. WEIGHTS=0.
+- Zero bare asserts, bytecode caches, warnings, leaked paths, secrets, internal IDs or model/vendor names in the source tree.

@@ -1,0 +1,15 @@
+# Grouped-query attention verification · 2026-12-11
+- [Public repository](https://github.com/Moissanite-Labs/grouped-query-mqa-kv-bandwidth-certs) · Apache-2.0 · clean `main`
+- Remote commit `7a8f2f4b596a69e20a1a51b09cd1647c82d7a937` matched the local tree and anonymous clone.
+- Local and fresh anonymous clone `make check` PASS with OMP_NUM_THREADS=1. Clone peak RSS 180,664 KiB (176.43 MiB), including compilation. Cleaned and removed the clone.
+- Python PASS in `-I -B`, `-I -O -B` and `-I -B -W error`. Regeneration and SHA256SUMS PASS for all four files.
+- 2,698 records per mode cover 2,520 rooflines, 105 broadcasts, 57 centroids and 16 witnesses. Zero exact residuals.
+- Ridge cases comprise 1,170 memory, 120 equal and 1,230 compute. KV reads fall by g, with modeled speedup min(g, max(1, g*)).
+- There are 24 positive centroid gaps and 33 ties. Two causal heads force minimum squared error 1/2. Binary32 drift occurs on 12/12 heads.
+- Python rejected 62,834/62,834 mutations per mode. Native rejected 216/216 per backend (648 total per build).
+- Strict C11, ASan and UBSan PASS on scalar, AVX2 and AVX-512F. Each checked 9 profiles, 13,386 dot pairs, 4,162 rooflines and 4,162 centroid cases with zero differing bits.
+- Anonymous clone kernel medians relative to scalar, ordered as shared dots, replicated dots, roofline, centroid
+  - AVX2 achieved 3.56×, 2.55×, 1.96×, 2.78×.
+  - AVX-512F achieved 5.44×, 2.40×, 1.87×, 3.98×.
+- Shared versus replicated dots at B=3, g=8, S=256, d=64 ran 1.93× scalar, 2.69× AVX2 and 4.38× AVX-512F. Timings cover kernels only.
+- `aletheia audit-check` PASS. Extended safety and script checks PASS. WEIGHTS=0. Zero bare assertions, bytecode, warnings, host paths, secrets, internal IDs or model/vendor names in the published tree.

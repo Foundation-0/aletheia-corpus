@@ -1,0 +1,18 @@
+# Discrete exterior calculus and Hodge certificates · 2026-12-11
+- [Foundation-0/discrete-exterior-calculus-hodge-certs](https://github.com/Foundation-0/discrete-exterior-calculus-hodge-certs) · public · Apache-2.0
+- Remote main `d04de96fdbcae9aa7494a74e39d62d846e80e8cd` matched local HEAD and anonymous clone.
+- `OMP_NUM_THREADS=1 make check` PASS locally and on fresh public clone in /tmp. Clean checkout after testing, temporary clone removed.
+- Clone wall time 18.33 s. Peak child RSS 169,452 KiB. Sampled process tree peak 177,524 KiB.
+- 11 complexes, 96 vertices, 194 edges, 105 triangles and one solid 3-cell. Nilpotency and Euler–Poincaré PASS.
+- 5,398 Stokes basis pairings and 22 rational examples. All exact residuals zero.
+- 22 star sets, 54 decompositions, 66 projectors on 388 basis inputs, 16 harmonic basis vectors. All Hodge nullities equal Betti numbers.
+- Annulus and torus period matrices [1] and I₂. Both spheres have zero first Betti number.
+- RP² face boundary ranks 10 over Q and 9 over F₂, lattice index 2. Ten integral double fillings and odd equator pairing verified.
+- Signed dual symmetric quadratic value −5. With signed edge star alone the metric operator has eigenvalue −2/3. Two binary32 drift witnesses replayed.
+- Python PASS under `python3 -I -B`, `python3 -I -O -B` and `python3 -I -B -W error`. Each rejected 933 mutations (67 + 746 + 120).
+- Three JSONL files, 36 records. Regeneration and SHA256SUMS PASS in all three modes.
+- SHA256SUMS digest `9e0c5995cf956ec4e13e22e91167e6899b3631a005d50ddf1a9646b425371904`.
+- Strict C11 release and ASan + UBSan PASS. Each verified 8,192 flows per engine, zero differing bits, 67,632 rejected corruptions.
+- Clone median CPU time per flow over seven rounds of 131,072 weighted annulus flows, excluding generation and comparisons.
+- Scalar 449.62 ns, AVX2 110.54 ns (4.067×), AVX-512F 61.27 ns (7.338×). Ratios use unrounded timings.
+- `aletheia audit-check` PASS. Expanded safety scan PASS with all three verifier scripts. WEIGHTS=0, zero bare asserts, caches, leaks, host paths or internal identifiers.

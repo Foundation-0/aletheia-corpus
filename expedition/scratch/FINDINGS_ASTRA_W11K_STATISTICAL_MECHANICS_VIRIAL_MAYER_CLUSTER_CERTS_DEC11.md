@@ -1,0 +1,18 @@
+# Mayer graphs and virial coefficients | 2026-12-11
+- [Public Apache-2.0 repository](https://github.com/aska-physical/statistical-mechanics-virial-mayer-cluster-certs)
+- Remote `main`, anonymous clone and clean local HEAD match `cfe8480f36d585bceaff5a0806f3c3410167aff7`.
+- Anonymous clone in `/tmp` passed `make check` in 9.333 s with OMP_NUM_THREADS=1. Peak child RSS was 144,928 KiB. Clone clean and removed.
+- All 6 JSONL tables and 1,158 records passed SHA256SUMS, byte regeneration and independent replay.
+- All 1,098 labeled graphs at orders 2–5 gave connected counts 1/4/38/728 and single-block counts 1/1/10/238. Order four splits 3+6+1.
+- All 521 reducible graphs canceled individually. Zero EGF, Ree–Hoover, density and pressure residuals through order five.
+- The three paths give +2 b₂² in b₃ and −4 b₂² in −2 b₃. The inversion term +4 b₂² cancels them.
+- Tonks all-order law proved and reversion checked through n=20. PY and CS checked through n=30. All rational residuals zero.
+- Hard spheres give 4, 10 and 5/8. The exact B₄/v₀³ formula lies in (18.364768,18.364769), placing CS within 2%.
+- FCC squared is below 242/441. Five binary32 witnesses passed, including −373 versus the exact rod partial sum near 10.8741.
+- Python PASS in `-I -B`, `-I -O -B` and `-I -B -W error`. Each mode rejected 12,940 field, 2,342 structural, 13 source and 1 manifest mutations.
+- Strict C11, ASan and UBSan PASS. Scalar, AVX2 and AVX-512F matched 8,133 EOS rows and 1,088 graphs with 0 differing bits.
+- Each native build rejected 6,619,023 faults across three backends, including every output bit flipped individually.
+- Fresh-clone medians over 7 samples of 500 batches, in scalar / AVX2 / AVX-512F order, with scalar-relative speedups.
+- EOS took 2.781 / 0.730 / 0.525 ns per row, giving 3.81× and 5.29×.
+- Graphs took 19.666 / 2.633 / 0.970 ns per row, giving 7.47× and 20.28×.
+- `aletheia audit-check` PASS. Extended safety and host hygiene PASS, 3/3 scripts passed. WEIGHTS=0. Zero leaks, bare asserts or bytecode caches.

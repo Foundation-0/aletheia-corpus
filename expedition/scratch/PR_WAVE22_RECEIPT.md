@@ -1,0 +1,14 @@
+# Receipt: `wave22-pr-publisher` — `ground0` PR #35 + 5 Breakthrough Tracker `#1` Issues (Dec 12, 2026)
+
+- **Auth & Guardrails:** `orda-aska` active (`gh auth status`); `WEIGHTS=0`, `0` `__pycache__`, `0` pushes to `main`, `6/6` clean worktrees; `apros` prose (`0` internal IDs, host paths, model/vendor names, or secrets in public bodies); `6/6` live readback + hygiene scan `PASS`.
+
+## Part A — `Foundation-0/ground0` Stacked PR #35 (`OPEN`, `MERGEABLE`, `isPrivate=false`)
+- **PR & Branch:** https://github.com/Foundation-0/ground0/pull/35 (`OPEN`, `MERGEABLE`, CI `38` triggered: `1` `SUCCESS`, `20` `IN_PROGRESS`, `17` `QUEUED`) | `feat/exact-cert-foundations-4-lean` @ `de1bd1826a76b8f09186680edc5bdcfc4a9e5969` -> `feat/exact-cert-foundations-3-lean` (`6ced7669632bf24a4f26cd2edc3afd3ba4c214e3`, PR #34 `OPEN`; `1` commit, non-duplicating).
+- **Lean & Ledger Replay:** `packages/exact-cert-foundations-4-lean` = `758/758` public + `59/59` private Pure-`Init` `[]`-axiom theorems (`KalmanJosephSchurCore` 198, `TransferMatrixChebyshevCore` 148, `ShamirLagrangeVandermondeCore` 135, `StokesLorentzMhdCore` 135, `ZeroShardFlashRingCore` 142; `60` shared lemmas + `698` domain results, raising hosted `[]` total `8,093` -> `8,851`, `36` packages, `9,635` hosted public theorems, `15,678` combined). Prior commit certification: `lake build` (`0` warnings), `452/452` `Prop` args used, `leanchecker --fresh 6/6` PASS; live replay: `SHA256SUMS` `345/345` OK, `verify_ledger.py` (`10,005` checks) 3-mode byte-identical PASS (`-I -B`, `-I -O -B`, `-I -B -W error`), `scripts/verify_lean_packages.py --package exact-cert-foundations-4-lean` PASS (manifest sha256 `328afa74b140384e64c9c2f52ee5200a558c815a4dfd1ac4f34414480c83ef5c`), `aletheia audit-check .` PASS (`346` files, `0` leaks/caches).
+
+## Part B — 5 Breakthrough Tracker `#1` Issues (`OPEN`, `isPrivate=false`, `Apache-2.0`, readback `PASS`)
+1. `Foundation-0/boolean-fourier-bent-resiliency-certs` @ `060f2e260573a6bed9c95799592365c435d2cd4d` — https://github.com/Foundation-0/boolean-fourier-bent-resiliency-certs/issues/1 (`OPEN`, readback `PASS`)
+2. `Moissanite-Labs/context-parallel-ring-attn-certs` @ `45167e8698ab46e848e5844dd32d1a4dc5b55db0` — https://github.com/Moissanite-Labs/context-parallel-ring-attn-certs/issues/1 (`OPEN`, readback `PASS`)
+3. `aska-physical/solid-state-bloch-tightbinding-certs` @ `6ca477fc32601e00fd9ae65bc09072349956eae7` — https://github.com/aska-physical/solid-state-bloch-tightbinding-certs/issues/1 (`OPEN`, readback `PASS`)
+4. `Foundation-0/combinatorial-young-tableaux-schur-certs` @ `08f1bd9568bad577fb92248dd73bbcd9c6a92aae` — https://github.com/Foundation-0/combinatorial-young-tableaux-schur-certs/issues/1 (`OPEN`, readback `PASS`)
+5. `Moissanite-Labs/diffusion-ddim-noise-schedule-certs` @ `d3e11e31bc509fec6930dcaad38ec2e9c3066128` — https://github.com/Moissanite-Labs/diffusion-ddim-noise-schedule-certs/issues/1 (`OPEN`, readback `PASS`)

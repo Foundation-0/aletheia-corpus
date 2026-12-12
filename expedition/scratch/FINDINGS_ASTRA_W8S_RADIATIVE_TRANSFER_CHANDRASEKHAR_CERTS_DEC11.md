@@ -1,0 +1,19 @@
+# Radiative transfer verification · 11 December 2026
+- [Public repository](https://github.com/aska-physical/radiative-transfer-chandrasekhar-certs) · Apache-2.0 confirmed · clean `main`.
+- Remote, local and anonymous clone HEAD `3b952c3d928c3324f67b51d8710b0c366d4ddd27`.
+- Local and fresh anonymous clone `make check` PASS with `OMP_NUM_THREADS=1`. The clone’s check took 13.19 s with peak RSS 141,564 KiB. Temporary clone removed.
+- SHA256SUMS and byte regeneration PASS for 250 records across 3 JSONL files.
+- Python PASS in `-I -B`, `-I -O -B` and `-I -B -W error` with no warnings.
+- 73 enclosures of 3–8 surfaces, 399 surfaces, 34 black walls and 12 isothermal cases. Minimum margin equals minimum emissivity. Exact net heat 0.
+- Reciprocity-only and summation-only faults gave net heat rates 1/5 and 5/6 respectively.
+- At ε=10⁻⁵, the surface formula gave net heat 0 in ℚ, 1.26138329506e-5 in binary32 and −1.89648644011e-14 in binary64.
+- 12 rational S₂, 12 S₄ and 9 root-cleared Gauss S₂ slabs. Zero flux drift in 179 cells and 212 realisable face moments.
+- 35 Beer–Lambert slabs, 160 verified cells, 105 DD/step cases and 15 strictly negative source-free DD witnesses.
+- Strict C11, ASan and UBSan PASS on scalar, AVX2 and AVX-512F. Zero differing bits across implementations.
+- 1,027 native slabs, 6,162 cells, 1,346 negative DD and 6,162 positive step outputs, 6,162 enclosures. All 7,189 cases cross-checked in ℚ.
+- Rejected 981 Python corruptions per mode, 98 C faults per backend (294 total), 5 Python producer and 8 C kernel source mutants.
+- Clone medians in µs per batch, 9 trials × 128 repetitions. Speedups relative to scalar on this host.
+- Sweeps — scalar 9.971, AVX2 4.142 (2.407×), AVX-512F 3.482 (2.864×).
+- Enclosures — scalar 119.475, AVX2 39.003 (3.063×), AVX-512F 26.976 (4.429×).
+- `aletheia audit-check` PASS on 20 files. Strict safety scan and both script checks PASS.
+- WEIGHTS=0. Zero bare asserts, bytecode caches, host paths, secrets, internal identifiers or model/vendor names in public files.

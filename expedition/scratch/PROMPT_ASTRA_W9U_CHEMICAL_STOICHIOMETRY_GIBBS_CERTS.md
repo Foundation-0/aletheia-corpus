@@ -1,0 +1,35 @@
+# Build & Self-Publish `aska-physical/chemical-stoichiometry-gibbs-certs` (Exact Stoichiometric Moiety Conservation, Feinberg Deficiency-Zero Theorem, Wegscheider Detailed-Balance Cycle Law vs Non-Equilibrium Affinity Obstruction & AVX-512F Engine)
+
+Create, rigorously verify, and self-publish a brand-new public Apache-2.0 repository **`aska-physical/chemical-stoichiometry-gibbs-certs`** at `[REDACTED_SECRET:unix_home_path]/Projects/chemical-stoichiometry-gibbs-certs`.
+
+## Mathematical & Chemical-Thermodynamics Core (Zero-Shared-Code Exact Rational/Integer Certificates + Obstructions)
+Establish exact arbitrary-precision integer (`int` / `fractions.Fraction`) algebraic certificates and nonequilibrium obstructions for **chemical reaction network theory (CRNT), stoichiometric mass balance, Feinberg deficiency, and Wegscheider detailed balance**:
+1. **Exact Stoichiometric Matrix Conservation Laws, Atomic Balance & Flux-Cone Certificates:**
+   - For finite chemical reaction networks with integer species-by-reaction stoichiometric matrix $N \in \mathbb{Z}^{m \times r}$ (including Michaelis–Menten enzyme kinetics, reversible isomerization triangles/squares, Brusselator, Lotka–Volterra, Schlögl bistable network, futile phosphorylation cycles, and multi-element combustion/atomic-balance systems!):
+     - Certify exact **left-nullspace conservation laws** ($\ell^\top N = 0$ for integer moiety/element vectors $\ell \in \mathbb{Z}_{\ge 0}^m$), verifying exact time-invariance $\ell^\top (c_0 + N \xi) = \ell^\top c_0$ across arbitrary reaction-extent vectors $\xi$ (`0` residual!) and exact **stoichiometric subspace rank** $s = \operatorname{rank}(N)$ via exact integer Gauss–Bareiss / RREF!
+     - Certify exact **right-nullspace steady-state flux cycles** ($N v = 0$, $v \in \mathbb{Z}^r$), verifying exact rank-nullity $\dim\ker(N) + \operatorname{rank}(N) = r$ and $\dim\ker(N^\top) + \operatorname{rank}(N) = m$!
+2. **Exact Feinberg Deficiency ($\delta = n - \ell - s$) & Wegscheider Detailed-Balance Cycle Certificates:**
+   - From the reaction complex graph (complexes $C$ of size $n$, linkage classes $\ell$, stoichiometric rank $s$):
+     - Certify exact **Feinberg Deficiency** $\delta = n - \ell - s \ge 0$ (`0` integer discrepancy against independent complex-incidence matrix $Y A_k = N$!), certifying **weak reversibility** (every linkage class strongly connected) and identifying **Deficiency-Zero ($\delta = 0$) networks** vs positive-deficiency networks ($\delta \ge 1$, e.g., Schlögl multistationary network $\delta = 1$)!
+     - For reversible networks with exact rational forward/backward rate constants $(k_j^+, k_j^-) \in \mathbb{Q}_{>0}^2$:
+       - Certify the exact **Wegscheider Detailed-Balance Cycle Condition**: a strictly positive detailed-balance equilibrium $c^* \in \mathbb{Q}_{>0}^m$ satisfying $k_j^+ \prod_i (c_i^*)^{\alpha_{ij}} = k_j^- \prod_i (c_i^*)^{\beta_{ij}}$ for EVERY reaction $j$ exists **if and only if** for every integer flux cycle $v \in \ker(N)$, the exact rational cycle product satisfies
+         $$\prod_{j=1}^r \left(\frac{k_j^+}{k_j^-}\right)^{v_j} = 1$$
+         (`0` rational residual, verified by constructing the explicit exact-$\mathbb{Q}$ equilibrium $c^*$ whenever Wegscheider holds!).
+       - Certify **complex-balanced equilibrium** ($A_k \Psi(c^*) = 0$) and **exact non-negative entropy production** $\sigma(c) = \sum_j (J_j^+ - J_j^-)\ln(J_j^+ / J_j^-) \ge 0$ using exact rational inequality $(J_j^+ - J_j^-)(J_j^+ / J_j^- - 1) \ge 0$ (`= 0` if and only if $J_j^+ = J_j^-$ for every reaction!).
+3. **Exact Non-Wegscheider Cycle-Affinity Obstruction, Complex-Balanced-Not-Detailed-Balanced Separation & Binary32 Stiff-Rate Drift:**
+   - Construct explicit **Wegscheider-violation (nonequilibrium ATP-driven cycle) obstructions**: on reversible 3-species and 4-species reaction cycles where $\prod (k_j^+/k_j^-)^{v_j} = \Gamma \neq 1$ (exact rational thermodynamic cycle affinity!), prove constructively in exact $\mathbb{Q}$ that **ZERO positive detailed-balance equilibrium can exist** (exact Farkas/log-linear contradiction!), forcing a strictly positive steady-state nonequilibrium circulation flux $J_{\text{ss}} \neq 0$ and strictly positive continuous entropy production!
+   - Construct an explicit **Horn–Jackson complex-balanced-but-NOT-detailed-balanced separation witness** (irreversible 3-cycle $A \to B \to C \to A$ or unbalanced reversible triangle where complex balance $A_k \Psi(c^*) = 0$ holds with a unique exact positive steady state $c^* \in \mathbb{Q}_{>0}^m$, YET detailed balance fails strictly!).
+   - Exhibit explicit **binary32 / binary64 stiff-rate ($10^{-9}$ vs $10^{+9}$) mass-balance & Wegscheider cycle-product drift witnesses** where floating-point cycle ratios deviate from `1` or lose moiety conservation while exact $\mathbb{Q}$ stays identically exact!
+
+## Independent Native C11 + AVX2 + AVX-512F Verification & Benchmarking Engine
+- Build a strict C11 (`-std=c11 -Wall -Wextra -Werror -Wpedantic`) native verifier + SIMD engine with **scalar**, **AVX2**, and **AVX-512F** implementations (`__attribute__((target(...)))` + runtime CPUID dispatch, clean compile with ASan + UBSan) covering:
+  1. Exact `int64_t` batched stoichiometric mass-balance ($\ell^\top N = 0$), steady-state flux residual ($N v = 0$), and moiety conservation ($\ell^\top c - \ell^\top c_0 = 0$) verification (**zero differing bits** across scalar, AVX2, and AVX-512F!).
+  2. Exact `int64_t` integer-scaled batched mass-action forward/backward flux sign & detailed-balance residual ($J^+ - J^- = 0$) evaluation (**zero differing bits**!).
+- Include full mutation testing (Python + C fault/corruption injection), deterministic dataset generation (`data/*.jsonl` + exact `SHA256SUMS`), and single-command `make check` (`OMP_NUM_THREADS=1`, peak RSS well below `1 GiB`).
+
+## Verification, Hygiene & Self-Publishing Rules (STRICT)
+- Run Python verification in ALL 3 strict modes: `python3 -I -B`, `python3 -I -O -B`, `python3 -I -B -W error` (0 bare `assert`s, 0 `__pycache__` committed, 0 warnings).
+- Run `aletheia audit-check [REDACTED_SECRET:unix_home_path]/Projects/chemical-stoichiometry-gibbs-certs` and ensure `PASS` (`WEIGHTS=0`, 0 host paths `[REDACTED_SECRET:unix_home_path]`, 0 secrets, 0 internal IDs, 0 model/vendor names in README/code!).
+- Write README in crisp, direct technical prose (no hype, no filler).
+- Create public repo `aska-physical/chemical-stoichiometry-gibbs-certs` (`gh repo create aska-physical/chemical-stoichiometry-gibbs-certs --public --description "Exact rational chemical stoichiometry, moiety conservation, Feinberg deficiency-zero, Wegscheider detailed-balance obstructions, and AVX-512F certificates"`), push clean `main`, verify a fresh public clone in `/tmp` passes `make check` cleanly, and remove the temp clone afterward.
+- Write a `<=24`-line verification receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_ASTRA_W9U_CHEMICAL_STOICHIOMETRY_GIBBS_CERTS_DEC11.md` with exact remote commit SHA, counts, speedup numbers, sanitizer + 3-mode + `audit-check` verdicts.

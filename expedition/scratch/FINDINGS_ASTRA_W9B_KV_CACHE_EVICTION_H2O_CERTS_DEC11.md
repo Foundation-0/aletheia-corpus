@@ -1,0 +1,19 @@
+# KV-cache eviction verification, 2026-12-11
+- [Public repository](https://github.com/Moissanite-Labs/kv-cache-eviction-h2o-certs) · Apache-2.0 · clean main
+- Remote commit `58670052404975227846c6b1effdbdffc005da40` matched local HEAD and anonymous clone.
+- Local and fresh public clone `make check` PASS with OMP_NUM_THREADS=1. Clone removed after clean status.
+- Clone run took 7.224 s with peak child RSS 145,152 KiB (141.75 MiB).
+- 222 certificates in six JSONL files. Exact SHA-256 and byte-for-byte regeneration PASS.
+- 144 positive-mass subsets, four simultaneous nonzero tight witnesses for infinity and Euclidean norms.
+- 32 sink queries at budgets 2, 4, 8, 16. Error fell from 3/2 to 1/682 (1,023×) with retained mass 1,023/1,024.
+- 30 stationary cases, 1,834 subsets, zero optimality gap. Three growing trajectories, 18 steps, 1,529 subsets, zero greedy gap.
+- Total H2O mass gains over moving windows were 44/13, 474/97 and 824/129 at budgets 2, 3 and 4.
+- Nine needle cases reached up to 65535/32768 error at unit scale. Pinning gave zero. The sharp supremum is 2M.
+- Four binary16/bfloat16 witnesses covered 9,228 rows. The victim changed from index 1 to 0 in every case.
+- Python PASS in `-I -B`, `-I -O -B` and `-I -B -W error`. Strict C11, ASan and UBSan PASS.
+- 260 native self-tests and 345 translated batches. Scalar, AVX2 and AVX-512F differed by zero bits.
+- All 3,171 Python mutations, 106,191 C bit flips and 42 corrupt streams detected.
+- Clone medians over seven samples of 16,384 calls, 256 tokens, 16 steps and eight dimensions.
+- Scores and victim selection took 1,837.52 ns scalar, 464.75 ns AVX2 (3.954×), 400.43 ns AVX-512F (4.589×).
+- Mass and residual took 1,345.02 ns scalar, 446.90 ns AVX2 (3.010×), 350.34 ns AVX-512F (3.839×).
+- `aletheia audit-check` PASS. Additional safety and host scan PASS. WEIGHTS=0, zero bare asserts, warnings, caches, secrets, host paths, internal IDs or vendor/model names.

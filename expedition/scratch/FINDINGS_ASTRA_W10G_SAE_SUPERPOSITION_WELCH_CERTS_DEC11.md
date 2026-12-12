@@ -1,0 +1,16 @@
+# SAE superposition and Welch certificates — 11 December 2026
+- [Public repository](https://github.com/Moissanite-Labs/sae-superposition-welch-certs) · Apache-2.0 verified · clean main
+- Remote HEAD, local HEAD and anonymous clone all matched `0506af674503b8b86141d3414ede1825e5bcb3aa`.
+- Local and fresh public clone `make check` PASS with OMP_NUM_THREADS=1. Clone took 15.28 s, peak RSS 152,996 KiB. Temporary clone removed.
+- 42 exact records across two deterministic JSONL files. SHA256SUMS and byte-for-byte regeneration PASS.
+- 24 frame records include 10 rational ETF arrays, 3 strict examples, 1 algebraic ETF, 5 coordinate obstructions and 5 Gerzon dependencies.
+- 18 recovery records include 9 OMP and strict basis pursuit duals, 6 successful JumpReLU masks and refits, 5,288 support checks.
+- 2 collisions, 3 threshold failures, 2 strict shrinkage KKT examples and 2 binary32 support flips verified.
+- The k−1 positivity condition permits false positives even when OMP succeeds. The 2k−1 separation test suffices.
+- Python PASS in all three modes `-I -B`, `-I -O -B`, `-I -B -W error`.
+- Strict C11, ASan and UBSan PASS. 40 fixtures cross-checked with independent Python integers, 0 mismatches.
+- Scalar, AVX2 and AVX-512F agreed bitwise on 40 fixtures and 12,160 additional dictionaries across 1,520 shapes.
+- 616 Python corruptions and 1,395 native faults rejected. All 11 Python and 5 C source mutants detected.
+- Public clone benchmark used 16×32 dictionaries, batches of 8, seven trials and scalar median as baseline.
+- Gram AVX2 2.982× and AVX-512F 4.994×. Encoder AVX2 3.203× and AVX-512F 4.340×.
+- Local and public-clone `aletheia audit-check` PASS. Extended local safety scan PASS. WEIGHTS=0, no leaks, bare asserts, caches or warnings.

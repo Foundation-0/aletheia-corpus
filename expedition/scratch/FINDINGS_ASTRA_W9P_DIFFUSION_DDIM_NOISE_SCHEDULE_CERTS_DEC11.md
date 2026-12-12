@@ -1,0 +1,16 @@
+# Diffusion schedule certificates · 2026-12-11
+- [Public repository](https://github.com/Moissanite-Labs/diffusion-ddim-noise-schedule-certs) · Apache-2.0 · clean main
+- Remote commit `d3e11e31bc509fec6930dcaad38ec2e9c3066128` matches the local and anonymous checkout.
+- Fresh public clone passed `make check` with OMP_NUM_THREADS=1 in 4.09 s. Peak RSS was 169,412 KiB. Temporary clone removed.
+- Four deterministic JSONL files, 231 rows. Byte regeneration and SHA256SUMS passed.
+- 27 polynomial identities, 94 DDPM steps across 5 schedules and 89 finite posterior KL terms passed.
+- 107 DDIM states, 2,234 bidirectional pairs and 972 oracle round trips passed with zero residual.
+- 14 terminal cases passed. The conditional signal bound vanishes at zero SNR. Velocity recovery remains finite.
+- 2 × 1,000 rounding steps and 16 checkpoints passed. Binary16 multiplication underflow at steps 2 and 3. Binary32 final product and posterior errors −16,265 and +176 ppb.
+- Python PASS in `-I -B`, `-I -O -B` and `-I -B -W error`. Each mode rejected 3,319 mutations (27 + 3,080 + 212).
+- Strict C11 PASS. ASan + UBSan PASS on scalar, AVX2 and AVX-512F. Zero differing bits.
+- All 276 step pairs from 24 points and 16 input pairs gave 4,416 rows and 66,240 output words per engine.
+- 4,048 reverse noise steps and 368 singular cases. Each engine passed 32 guarded spans and rejected 84/84 mutations (252/252 total).
+- Public-clone medians over 11 rounds × 256 batches were 8.453 ns/row scalar, 3.265 AVX2 (2.589×), 2.159 AVX-512F (3.916×).
+- `aletheia audit-check` PASS. Extended safety and host hygiene PASS. Three verifier scripts passed all modes.
+- Tracked-file scan PASS. WEIGHTS=0, host paths=0, secrets=0, internal IDs=0, model/vendor names=0, bare asserts=0, caches=0.

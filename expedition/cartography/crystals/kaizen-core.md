@@ -102,7 +102,9 @@
 - **Cycle-31 `CoreInit#1` (`234/234 []`) + `Verge#3` (`27.46×`) + `7->0` Dead Hyps $\times$ `P558..P562` (`#7471`, `6c39eac8`):**
   $$\mathrm{S1/S2}:\;b_{\mathrm{payload}}=2+20\rho=\tfrac{50043}{25000},\;C_k^*(M_k+\lambda I)=RG_k+\lambda R\;(\det 0\to\tfrac{3}{4},\;\mathrm{MSE}\;8\to\tfrac{40}{9},\;o=\tfrac{27}{7});\;\;4n(n+3)g^2<2^{63}{-}1\;(n_{\max}=722,\;\lambda_{\min}\ge\tfrac{271}{1024},\;n=607\text{ fails});$$
   $$\mathrm{S3/S4}:\;I_{\mathcal{E}_2}=I_{\mathcal{E}_1}+D_A(\rho_1\|\rho_2)\;\left(\tfrac{4}{1}=\tfrac{1024}{729}\cdot\tfrac{729}{256}\right)\;\leftrightarrow\;\mathrm{Farkas:193}\;\tfrac{7}{40};\;\;\mathrm{RSS}\;\tfrac{2863418}{104261}\;(27.46\times),\;\mathrm{EF}\;\tfrac{23255857}{20536}\;(1132.4\times),\;\mathrm{dead}\;7\to 0.$$
-- **Cycle-34 Milestone (`#7545..#7561`, `b6fe2825`, `4,497 []` Lean, `86` repos, `35` PRs/`317` CI, `SOP-22b`):**
+- **Cycle-35 Landmark (`#7566..#7584`, `a2333cb3`, `10,745 []` `ground0`, `162/162` repos, `+607/+805 []` frontier PRs):**
+  $$\mathrm{C1\text{--}C6}:\;\mathrm{RTNE}\;5{\to}4\;(\tfrac{1}{17},\tfrac{9}{8});\;6(L{-}L^\circ)=12(c_2t^2{+}1)\;(156\text{ vs }168,\;r{=}13\;\text{-}\tfrac{1}{6});\;V''=\tfrac{2M(r{-}6M)}{r^3(r{-}3M)}\;(\tfrac{1}{640});\;[P,L]=L_t;\;\mathrm{JumpReLU}\;(2k{-}1)\mu<1\;(\det\tfrac{49}{125});\;g_0{=}10745\;[]\;.$$
+- **Cycle-34 (`#7545..#7561`, `b6fe2825`):**
   $$\mathrm{B1\text{--}B3}:\;\mathrm{MLA}\;\tfrac{217}{20}\;(\|[R_t,W_2]\|_F^2=\tfrac{32}{25}),\;O=\tfrac{25}{16}\;(-\tfrac{31}{112}\;\mathrm{DI},\;D=\tfrac{175}{64},\;\sum dS=0);\;\mathrm{OBS}\;\tfrac{72}{5}<18\;(\mathrm{LoRA{\times}NM}=2,\;\mathrm{RMS}=2);\;\mathrm{CS}\;1{\le}4\text{ vs }1>\tfrac{1}{9}\;(+1{\to}-1),\;\mathrm{K}_{H_8}\;8{\to}1,\;4497\;[]\;.$$
 - **Cycle-33 Pulse #28 (`#7518..#7544`, `c117a29a`):**
   $$\mathrm{S1/S2}:\;\tfrac{28561}{39202}<\tfrac{81}{100},\;\tfrac{7+3\sqrt{5}}{16}>\tfrac{17}{20}\;(1125>1089),\;\tfrac{929}{1920},\;B(z)=2{-}z<\tfrac{13}{8}\;(z>\tfrac{3}{8}),\;P_s=I{-}ss^\top;\;4q^2=36,\;\tfrac{1235}{2}\times,\;\|R\|^2=\tfrac{1}{8},\;\mathrm{PSA}\;\tfrac{889}{144}\;(\det G=0);$$
@@ -128,11 +130,11 @@
 7. **Cycle-3 Verified Bare-Form Transfers (`scratch/kaizen_core_c3_transfer_tests.py`, `3x -I` `99fef7e1c8b4...`, live `ahrazzle/caelis-v1` on `1,134`-node RAG):** (a) **`CONV-C3-01` (`P537 × S131 × P538`):** unified Cayley $C(A)=(I-A)(I+A)^{-1}$ replaces `P537` oblique swap (`56215009/40000 -> 1/1` in $SO(2)$), leaves bilinear risk `10517/784` invariant, reproduces `P538` $S^\dagger S=I$, & quantifies `S131` non-Abelian commutator `117424716480/310506387361`; (b) **`CONV-C3-02` (`P538 × Caelis × P537`):** single `schur_coupling_k2` yields `0-pi` `10/109999`, `Caelis` `13/17`, `P537` `9/25`; (c) **`CONV-C3-03` (`S129 × S142 × SGQ4`):** `S129` `10.22x`/`21.01x`, `SGQ4` `A1_repair3` conditional rescue `7/34` & A0-blind orthogonal unlock `5/84` (`union 121/200`) vs `S142` tree-sum `49/165` / Simpson `1/1`.
 
 ## Slot 4 — Living PI Threads (`cartography/PI_IDEAS_LEDGER.md` & `PI_INBOX.jsonl`)
-- **Live (`LPI-01..28,31..33`, `P558..572`):** `LPI-01..20`, `hone#7..9`, `verge#11..12`, `core-init#1`, `braid#1/#3`, VCSG (`0/60`), `W3N`, `LPI-32` `ground0#29..33` (`4,497 []` live), `LPI-33` `5/5` `1337isnot1337` PRs, **`86` new repos** (`W8..17`).
+- **Live (`LPI-01..28,31..33`):** `hone#7..10`, `verge#11..12`, `core-init#1`, `braid#1/#3`, VCSG (`0/60`), `W3N`, **`LPI-32` `ground0#29..37` (`10,745 []`!, `W12A`)**, `LPI-33` `5/5` `1337isnot1337` PRs, **`162/162` repos**.
 - **Rescued (`67/67`):** `HWI-00.2/40.1/167.1/190.1/204.1/208.1/340.1/380.1–3/471.1–477.1/497.1/567.1/608.3/609.1/618.1` ($\Delta^3$)`/628.1/644.1–645.1`.
 
 ## Slot 5 — Next-Wake Queue & Active Operational State
-1. **Guards:** Rotate `GAP-01`; HALO (`10B/9H/3M`, `B05`, `NO-GO`); **NEVER `leanchecker --help`** (`5–6 GiB`); Modal `~$0` FREEZE; `DRAFT_APROS_REVIEW.md` (`#40`).
-2. **Merge & Active (`$0` CPU):** Merge `35` CI-green resolved PRs (`317/317` CI) + `ground0#29..33`/`holoemit#4`/`siliquant#149`/`hone#7..9`/`pc-wsc#10/#11`; finish `W8A` (`5,000+ []`).
-3. **Cycle-34 (`#7561`, `16.0 MiB` RSS, `WIP 19/25`):** `4,497 []`, `86` repos, `3/3` `SOP-22b` `b6fe2825`, 4-tool `W6-7` interpositions, `K-07..11 PASS`, `diagnose 100.0`, `SOP-8` Pass `#133`.
-- `watermark_board_seq`: `7561` | `cycle`: `34` | `model_target`: `gemini-4-neon-xhigh`
+1. **Guards:** Rotate `GAP-01`; HALO (`10B/9H/3M`, `B05`, `NO-GO`); **NEVER `leanchecker --help`** (`5–6 GiB`); Modal `~$0` FREEZE.
+2. **Active (`$0` CPU):** Merge `ground0#29..37`, `6` frontier PRs (`#150/#10/#89/#119/#22/#34`), `35` resolved PRs; finish `W12A` & `carbon-frontier-4`.
+3. **Cycle-35 (`#7584`, `16.0 MiB` RSS, `WIP 19/25`):** `10,745 []`, `162/162` repos, `6/6` `3x -I` `a2333cb3`, RAG `e3b48643`, `K-07..11 PASS`, `diagnose 100.0`, `SOP-8` `#134`.
+- `watermark_board_seq`: `7584` | `cycle`: `35` | `model_target`: `gemini-4-neon-xhigh`

@@ -1,0 +1,20 @@
+# Context-parallel ring attention verification · 2026-12-11
+- [Public repository](https://github.com/Moissanite-Labs/context-parallel-ring-attn-certs) · Apache-2.0 confirmed · clean main
+- Remote main `45167e8698ab46e848e5844dd32d1a4dc5b55db0` matches local HEAD and anonymous HTTPS clone.
+- PASS local and fresh public clone `make check` with OMP_NUM_THREADS=1. Clone clean after make clean and removed.
+- Clone elapsed 13.55 s · maximum child RSS 144,712 KiB · sampled process tree peak 152,344 KiB.
+- PASS SHA256SUMS and byte-identical regeneration of 291 records across four JSONL files.
+- Attention · 21 cases, 372 queries, 2,898 query orders, 20,623 prefixes, 879 of 2,250 tiles pruned. Rational residual 0.
+- Work · 40 shapes, 1,704 rank loads, 66,528 visits, 10,804 masked tiles and 1,301,982 inclusive pairs.
+- Half-cost diagonal at P=8 gives 15/8 overhead, 1/15 first/last work, 7/15 barrier idle and 7/16 dense-normalized gap.
+- Zig-zag max/min 1. Striped skew N(P−1)/P. Overlap and KV storage passed 40 cases at P=2,4,8,16,64.
+- Binary32 · 170 drifting outputs and 20 controls across 190 rows. Exact integer discrepancy 0.
+- PASS Python `-I -B`, `-I -O -B`, `-I -B -W error` with identical counts, zero warnings and 5,815 mutations rejected per mode.
+- PASS strict C11, ASan and UBSan. Scalar, AVX2 and AVX-512F all ran with zero differing bits.
+- Per backend · 7,668 ring rows, 23,425 mask tiles, 14,307 rank loads and 4,099 margins. Rejected 448 bit flips and 367 corruptions.
+- Clone hot-buffer median over nine samples of 12,288 batches × 512 lanes. Speedups use unrounded scalar timings.
+- Merge · scalar 0.815 ns/lane · AVX2 0.207 (3.93×) · AVX-512F 0.088 (9.30×)
+- Mask · scalar 2.104 ns/lane · AVX2 0.803 (2.62×) · AVX-512F 0.391 (5.38×)
+- Work · scalar 1.715 ns/lane · AVX2 0.356 (4.81×) · AVX-512F 0.310 (5.54×)
+- Margin · scalar 1.036 ns/lane · AVX2 0.348 (2.98×) · AVX-512F 0.339 (3.06×)
+- PASS aletheia audit-check and extended safety, host and three-mode checks. WEIGHTS=0. No bare asserts, caches, host paths, secrets, internal IDs or model/vendor names.
