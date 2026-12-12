@@ -1,0 +1,16 @@
+# Quantum statistics verification receipt · 2026-12-11
+- Public Apache-2.0 repository https://github.com/aska-physical/quantum-statistics-fermi-bose-debye-certs
+- Remote main, local HEAD and anonymous clone matched `bd8d6496852adcc48689e5d00a593a8bd49d973f`.
+- Clean local and fresh public clone `make check` PASS with OMP_NUM_THREADS=1. Temporary clone removed.
+- SHA256SUMS PASS for 17 files. Regeneration matched all 7 JSONL files byte for byte.
+- 2,818 exact rows with zero residuals. Occupations 1,585, boundary 180, states 792, gas 96, heat 33, mixing 131, cold 1.
+- Python PASS in `-I -B`, `-I -O -B` and `-I -B -W error`. All 33,509 mutations rejected per mode.
+- Strict C11 PASS with -Wall -Wextra -Werror -Wpedantic. ASan + UBSan PASS for both executables.
+- Scalar, AVX2 and AVX-512F matched bit for bit on 522,753 rows and a fault pass. Zero differing bits.
+- 491,954/491,954 native faults detected across 17 cases, 30,799 controls, 6/6 binary32 faults rejected.
+- At x=90 the direct binary32 formula gave NaN. Shifted 0x050d2811 was positive, 4 ULP below rounded real 0x050d2815.
+- Public clone benchmark medians over 9 samples of 2,077,696 rows each, excluding preparation.
+- Scalar 14.895 ns/row, AVX2 8.103 ns/row (1.838×), AVX-512F 5.302 ns/row (2.809×). Host-specific timings.
+- Public clone ran in 5.181 s. Peak child RSS 158,592 KiB. Sampled process tree peak 166,880 KiB.
+- aletheia audit-check PASS. Extended safety and host hygiene PASS. WEIGHTS=0.
+- Zero bare asserts, warnings, caches, leaks, host paths, secrets, internal IDs or model/vendor names in public code and README.

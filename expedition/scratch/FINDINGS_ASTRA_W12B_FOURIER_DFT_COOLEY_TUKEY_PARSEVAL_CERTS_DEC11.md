@@ -1,0 +1,19 @@
+# Exact Fourier certificates · 11 December 2026
+- [Public main](https://github.com/Foundation-0/fourier-dft-cooley-tukey-parseval-certs) · Apache-2.0 · clean worktree
+- Remote commit `a279178c7037ec4fb2e4172704f8cc5f0c74cb6a` matched local main and the anonymous clone.
+- Fresh public clone in /tmp passed `make check` with OMP_NUM_THREADS=1 in 16.167 s, peak RSS 140,380 KiB. Clone removed.
+- Four JSONL files, 316 rows. SHA256SUMS verified and regeneration left a clean worktree.
+- Python PASS in all modes `-I -B`, `-I -O -B`, `-I -B -W error`. All 92 mutations rejected per mode.
+- Cyclotomic N=2–16, 4,485 matrix entries, 30 signals, 30 independent trace checks, zero residuals.
+- Donoho–Stark passed 49 combs and 8,177 indicators. All 709,132 prime-order minors nonzero, 5,916 independent elimination checks.
+- Three primes and eight lengths, 2,826 NTT comparisons including 1,530 basis columns, 1,295,352 butterflies, zero mismatches.
+- 648 inversions, 216 Parseval pairings, 216 circular convolutions, 40 integer products including 16 signed CRT lifts passed.
+- All 394 samples across 30 alias pairs matched. None of the 12 nonzero residues mod 13 has order 8.
+- Binary32 unit cosine at DC 2^24 retained bin 5 real part 17.480522. DC 2^25 erased it. Both original exact spectra gave 32.
+- Strict C11 and ASan+UBSan PASS for scalar, AVX2 and AVX-512F. All 66 native faults rejected per build.
+- Per implementation, 512 vector pairs, 918,016 stage residues, 32,640 convolution bins and 32,640 products per reduction method.
+- 522,240 scalar/SIMD comparisons with zero differing bits. All 16 C/Python spectra matched.
+- Clone benchmark N=256, 32 lanes, median of seven trials. Times below in ns/transform, speedups relative to scalar.
+- p=998244353 scalar 2018.72, AVX2 301.68 (6.69×), AVX-512F 211.26 (9.56×).
+- p=12289 scalar 2138.67, AVX2 316.73 (6.75×), AVX-512F 225.99 (9.46×).
+- `aletheia audit-check` PASS, strict safety scan PASS, WEIGHTS=0. Zero leaks, host paths, bare asserts, caches or warnings.

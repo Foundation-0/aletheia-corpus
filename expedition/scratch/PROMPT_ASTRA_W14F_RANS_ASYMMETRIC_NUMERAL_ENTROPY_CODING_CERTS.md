@@ -1,0 +1,25 @@
+# Exact Certificate & AVX-512F Verification Engine: `Moissanite-Labs/rans-asymmetric-numeral-entropy-coding-certs`
+
+Build, verify, and publish a brand-new, self-contained **public Apache-2.0** repository for exact rANS (range Asymmetric Numeral Systems) entropy coding certificates, exact Huffman separation bounds, and interleaved SIMD decoding kernels:
+- GitHub repo: **`Moissanite-Labs/rans-asymmetric-numeral-entropy-coding-certs`** (create publicly under `Moissanite-Labs` with `gh repo create Moissanite-Labs/rans-asymmetric-numeral-entropy-coding-certs --public --description "Exact integer certificates and AVX-512F verification kernels for rANS asymmetric numeral systems entropy coding, exact state bijection, renormalization invariants, and Huffman bit-rate separation"`).
+- Local workspace: `[REDACTED_SECRET:unix_home_path]/Projects/rans-asymmetric-numeral-entropy-coding-certs`
+
+## Core ML Weight/Activation Entropy Compression Certificate Domains (Exact `int`/`fractions.Fraction` Oracle — ZERO Floats in Proofs!)
+1. **Exact `rANS` Integer Bijection, Renormalization Invariant & Lossless Round-Trip Laws:**
+   - For symbol alphabet $s \in \{0, \dots, K-1\}$ with positive integer frequencies $f_s \ge 1$, cumulative table $c_s = \sum_{j < s} f_j$, and power-of-two total $M = 2^m = \sum_s f_s$:
+     - Exact encode step $C(x, s) = M \lfloor x / f_s \rfloor + c_s + (x \bmod f_s)$ and exact decode step $r = x \bmod M$, unique symbol $s$ with $c_s \le r < c_s + f_s$, $D(x) = (s, f_s \lfloor x / M \rfloor + (r - c_s))$: prove exact **Two-Sided Bijection Identity** $D(C(x, s)) = (x, s)$ and $C(x', s') = x$ for EVERY valid state $x$ and symbol $s$!
+     - Exact **Byte/Word Renormalization Range Invariant**: with lower bound $L = 2^{16}$ and radix $b = 2^8$ (or $b = 2^{16}$), prove exact unique renormalization window $x \in [L, b L)$ before every encode/after every decode, proving exact boundedness and `0` state overflow!
+     - Exact **Zero-Frequency & Underflow Obstruction Counterexamples**: prove that allowing $f_s = 0$ destroys invertibility, and violating the upper renormalization threshold $x_{\max}(s) = ((L / M) \cdot b) \cdot f_s - 1$ breaks exact stream reversibility!
+2. **Exact `rANS` vs Huffman Compression Separation & Multi-Lane Interleaving Independence:**
+   - Exact **Biased-Source Separation Theorem**: on skewed quantized weight distributions (e.g., sparse/ternary zero-heavy source with $p_0 = 31/32, p_1 = 1/32$ or `15/16, 1/16`), prove exact Huffman average code length is stuck at **`1.0` bit/symbol** (strict integer-bit Kraft ceiling!) whereas exact `rANS` compresses long blocks to **$< 0.25$ bits/symbol** (approaching Shannon entropy $H(p) \approx 0.2006$ bits/symbol — a **`> 4×` compression advantage** verified with exact integer bit counts on real encoded bitstreams!)!
+   - Exact **16-Lane Interleaved `rANS` Equivalence Theorem**: prove that encoding/decoding $N$ symbols across 16 independent `rANS` state lanes ($x_0, \dots, x_{15}$) preserves exact bit-for-bit lossless reconstruction while exposing `16×` instruction/SIMD parallelism with zero cross-lane data dependencies!
+3. **Exact `binary32` Arithmetic-Coding Interval-Collapse Witness & Strict C11 + ASan/UBSan + Scalar / AVX2 / AVX-512F Engine:**
+   - Demonstrate an explicit `binary32` floating-point range-coder witness where narrowing `[low, high)` collapses `high == low` (losing symbol identifiability after `< 25` symbols!) whereas exact integer `rANS` encodes and decodes thousands of symbols with `0` loss!
+   - Implement exact 16-lane interleaved `rANS` decode (and encode-step verification) kernels using `uint32_t` arithmetic + branchless slot-table lookup in strict C11 with Scalar (`-fno-tree-vectorize`), AVX2, and AVX-512F paths.
+   - Prove **0 differing bits** across Scalar, AVX2, and AVX-512F against the exact integer Python oracle over thousands of interleaved bitstreams, kill `100%` of injected Python and native mutations, and benchmark 7-trial CPU-time medians (`OMP_NUM_THREADS=1`).
+
+## Mandatory Build, Audit & Publishing Hygiene
+- `Makefile` with `make check` running: exact Python certificate generator + verifier in all 3 strict modes (`python3 -I -B`, `python3 -I -O -B`, `python3 -I -B -W error`), `SHA256SUMS` byte-exact regeneration check, strict C11 + ASan + UBSan build & bit-exact SIMD + mutation suite, and 7-trial benchmark.
+- Clean `README.md` (natural British technical prose, **0 internal IDs**, **0 host paths**, **0 model/vendor/CLI names**, `WEIGHTS=0`, Apache-2.0 `LICENSE`).
+- Push clean `main` to `Moissanite-Labs/rans-asymmetric-numeral-entropy-coding-certs`, verify in a fresh anonymous `/tmp` clone (`make check` with `OMP_NUM_THREADS=1`), remove `/tmp` clone, and pass `aletheia audit-check` cleanly (`0` bare assertions, `0` warnings, `0` `__pycache__`, `0` leaks).
+- Write a `<=20`-line receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_ASTRA_W14F_RANS_ASYMMETRIC_NUMERAL_ENTROPY_CODING_CERTS_DEC12.md` with repo URL, remote SHA, exact theorem/counterexample counts, mutation kill counts, SIMD speedups, and `audit-check` verdict.

@@ -1,0 +1,12 @@
+# Rosenthal welding and LPBF certificates
+- Public repository [aska-physical/welding-rosenthal-heat-affected-zone-certs](https://github.com/aska-physical/welding-rosenthal-heat-affected-zone-certs) · Apache-2.0 · WEIGHTS=0
+- Remote main `e737e0a1571048f1333250ffad5a8d119e13b8e0` matches the clean local tree.
+- Verified 9 theorems and 3 counterexamples, including equal VED and two binary32 misclassifications.
+- All three isolated Python modes passed. Exact regeneration matched all 3 certificate files and the 26-file SHA256SUMS manifest.
+- Strict C11, ASan and UBSan passed. Scalar, AVX2 and AVX-512F agreed on 32,771 schedules and all 96 decision words with 0 differing bits.
+- Both π bounds agree throughout. The separate 355/113 approximation changes the upper time decision on row 2.
+- Killed 413/413 Python mutations (27 source, 386 fields) and 36/36 native source mutations (100% each).
+- Anonymous clone CPU-time medians over 7 trials of 512 passes at 355/113, OMP_NUM_THREADS=1.
+- Scalar 101,841 µs · AVX2 31,089 µs (3.276×) · AVX-512F 26,757 µs (3.806×).
+- Fresh anonymous clone passed `make check` and was removed after audit.
+- `aletheia audit-check` PASS locally and in clone, 6/6 scripts, 0 bare assertions, 0 warnings, 0 __pycache__, 0 leaks, 0 safety findings.

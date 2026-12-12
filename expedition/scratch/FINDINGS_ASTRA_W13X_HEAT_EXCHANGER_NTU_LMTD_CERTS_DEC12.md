@@ -1,0 +1,12 @@
+# Heat exchanger ε–NTU and LMTD certificates
+- Public [repository](https://github.com/aska-physical/heat-exchanger-ntu-lmtd-certs) under Apache-2.0 with `WEIGHTS=0`.
+- Remote `main` at `14a3ad8f90eadccfabe379a425091503e41f2704` matched the local commit and fresh anonymous clone.
+- 10 exact theorems and 4 counterexamples, including 3 infeasible temperature programmes and 1 binary32 cancellation witness.
+- 65 matched-NTU comparisons, 43 designs, 15 logarithmic means and 30 fouling cases.
+- All three isolated Python modes verified the seven certificate files and reproduced `SHA256SUMS` byte for byte.
+- Strict C11, ASan and UBSan passed. The rational oracle, scalar, AVX2 and AVX-512F agreed on all 8,199 states × 14 words with 0 differing bits.
+- Python killed 55/55 mutations (33 formula changes and 22 rounding faults). Native killed 57/57. Both achieved 100%.
+- Seven-trial process CPU medians in the anonymous clone at `OMP_NUM_THREADS=1`, 4,197,888 states per trial.
+- Scalar 20,993 µs, AVX2 5,855 µs (3.59×), AVX-512F 4,626 µs (4.54×).
+- Anonymous `make check` passed. The temporary clone was removed and local `main` is clean.
+- `aletheia audit-check` PASS locally and in the clone. 8/8 scripts passed with 0 bare assertions, 0 warnings, 0 bytecode caches, 0 leaks and 0 safety findings.

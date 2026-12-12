@@ -1,0 +1,22 @@
+# Frontier 4 · 12 December 2026
+[Proofs, branches and diffs](frontier4/README.md) · [Law-4 ledger](frontier4/verification/AUDIT_LOG.md) · [Audit](FRONTIER4_AUDIT_DEC12.json) · [Hashes](FRONTIER4_SHA256_DEC12.txt)
+**N2 candidates** · Two written Coulomb results await outside review and priority checks. [Exact checks](frontier4/coulomb/replay.txt) cover 124 mutual and 256 fixed-source Hessians. Zero certified N2 claims.
+- [Four free nonzero charges](frontier4/coulomb/MUTUAL.md) admit at most one labelled shape up to similarity including reflection. It spans a plane. No collinear or tetrahedral equilibrium.
+- Existence iff $t_i<1$, $\sum t_i=\sum t_i^2=1$, $q_i\propto t_i/\sqrt{1-t_i}$ and $r_{ij}^2(1-t_i)(1-t_j)$ is constant. One monotone scalar inversion suffices.
+- Full Hessian inertia $(+,-,0)$ is $(2,2,4)$ in the plane and $(3,2,7)$ in space. Shape index is two. The spanning $N=d+2$ extension gives $m(N-m-1)$ after orienting the charge sum positive, with $m$ negatives.
+- [Four fixed positive sources](frontier4/coulomb/MAXWELL.md) give a distance determinant. At a flat field zero the cubic has $k\in\{0,1,2,3\}$ projective nodes, all real. The zero has complex multiplicity $8+k$ and gradient degree $k$.
+- Eleven is a sharp upper bound for all sufficiently small perturbations of the equal regular tetrahedron. Asymmetric paths attain 3, 5, 7, 9 and 11. [Kintali](https://shivakintali.github.io/papers/Maxwell4.pdf) already proved the lower bound.
+**N1 repairs and strengthenings** · Priority assessed against the cited sources only.
+- [Triangular D(n)](frontier4/arithmetic/INERT.md) has sharp unrestricted Pell gcd factor $1/2048$. For odd $p>1$, $8n+1=p^2$, both additions cannot contain $p^2$. This rules out extending the pair when all prime factors of $p$ are 3 or 5 modulo 8, using the source Padé–Rickert estimates.
+- [Ma’s 64 and 66](frontier4/arithmetic/MA_PROFILE.md) have exact seven- and two-piece phase profiles through radius $1/1000$ at fixed speeds. Minima there are $161/10618$ and $3/202$.
+- [Six-speed repair](frontier4/speeds/README.md) rejects 20 malformed cases. All 233,125 rows over 145 primes replayed from hashed producer outputs. Independent generation covered all 789 rows at 223.
+- [Distance graphs](frontier4/speeds/PACKING.md) give exact multiple-colouring excess and shortest intervals on the exceptional families. Unconditional local reduction for $k\ge5$, global 5–8 application conditional on R5–R8.
+- [Agnostic VC](frontier4/speeds/VC.md) gives a sharp $kt+1$ prefix for a fixed vote without a countable disagreement cover when VC dimension is $t$ and the sections are Fσ in a common Polish topology.
+- [Conway–99](frontier4/grand/CROSSINGS.md) would require at least 1,224 two-cross-edge triangle pairs, improving 1,188. Equality forces 95 grids. At least 210,510 induced hexagons and at most 978 triangular prisms.
+- A separate [labelled graph check](FRONTIER4_CONWAY_LABELED_DEC12.cpp) tested all 2,097,152 masks, reproducing the four equality profiles. Only the geometrically excluded 0044444 fails among lists without a five.
+- [Brown–Mol](frontier4/brown/THRESHOLD.md) has exact threshold $r\ge41$ in the four-leaf family. All 36 mutants rejected. All 1,370 pages passed on the local merge. The 206-vertex witness is prior work.
+**FALSIFIED / prior work** · The triangular overview misses $(6,21)$ and two strict prefactors equal 2. The empty six-speed stream formerly returned four true flags.
+- [Nine prior shifted examples](frontier4/arithmetic/README.md) at 63–67, 79–80 and 82–83 refute blanket 58–94 openness. [Hanson’s Hadamard 2396](https://doi.org/10.5281/zenodo.24761030) passed every one of 2,869,210 row comparisons.
+**OPEN** · Arbitrary four-source maximum, Conway existence, split-factor cases outside the divisibility theorem, unrestricted phase optima, general graph exclusion and agnostic VC selection. Shifted 58–62, 68–78, 81 and 84–94 remain unsettled by these checks.
+**Verification** · Aletheia PASS in all three isolated modes for eight scripts, zero bare assertions. [Lean 4.36.0](frontier4/coulomb/lean.log) under the pool lock checked only the new quartic inequality. Finite checks do not certify the written proofs.
+**SOP-23** · Five clean local branches. [Brown–Mol #1668](https://github.com/1337isnot1337/solved-conjectures/pull/1668) was already open and mergeable at 4c18b862b, with no hosted checks listed. No push, submission or ground0 change.

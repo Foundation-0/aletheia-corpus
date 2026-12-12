@@ -1,0 +1,25 @@
+# Exact Certificate & AVX-512F Verification Engine: `Moissanite-Labs/ppo-gae-clip-advantage-certs`
+
+Build, verify, and publish a brand-new, self-contained **public Apache-2.0** repository:
+- GitHub repo: **`Moissanite-Labs/ppo-gae-clip-advantage-certs`** (create publicly under `Moissanite-Labs` with `gh repo create Moissanite-Labs/ppo-gae-clip-advantage-certs --public --description "Exact rational certificates and AVX-512F verification kernels for PPO clipped surrogate objectives, GAE telescoping identities, KL penalty bounds, and policy-ratio obstructions"`).
+- Local workspace: `[REDACTED_SECRET:unix_home_path]/Projects/ppo-gae-clip-advantage-certs`
+
+## Core RL Post-Training & Policy Optimization Certificate Domains (Exact `int`/`fractions.Fraction` Oracle — ZERO Floats in Proofs!)
+1. **Exact Generalized Advantage Estimation (`GAE`) Telescoping & Variance-Bias Boundary Identities:**
+   - Exact TD residual $\delta_t = r_t + \gamma V(s_{t+1}) - V(s_t)$ and exact finite-horizon GAE recursion $\hat{A}_t^{(\gamma,\lambda)} = \delta_t + (\gamma\lambda)\hat{A}_{t+1}^{(\gamma,\lambda)} = \sum_{l=0}^{T-1-t} (\gamma\lambda)^l \delta_{t+l}$ verified identically across exact rational trajectories!
+   - Exact endpoint collapse identities: at $\lambda = 0$, $\hat{A}_t = \delta_t$ (exact 1-step TD); at $\lambda = 1$, exact telescoping sum proves $\hat{A}_t = \sum_{l=0}^{T-1-t} \gamma^l r_{t+l} + \gamma^{T-t} V(s_T) - V(s_t)$ (ALL intermediate critic values $V(s_{t+1}), \dots, V(s_{T-1})$ cancel identically — zero critic-bias Monte Carlo return!).
+   - Exact **Value-Function Baseline Zero-Bias Identity** vs **Exact Advantage Normalization Sign-Reversal Obstruction**: when batch advantages are shifted by a non-zero mean $\bar{A}$, an action with strictly positive raw advantage $A_i > 0$ can flip to negative normalized advantage $(A_i - \bar{A})/\sigma < 0$ (demoting a strictly above-baseline trajectory!).
+2. **Exact PPO Clipped Surrogate Piecewise-Linear Geometry, One-Sided Asymmetry & Dead-Zone Obstructions:**
+   - Exact PPO objective $L^{\mathrm{CLIP}}(r, A, \epsilon) = \min(r A, \operatorname{clip}(r, 1-\epsilon, 1+\epsilon) A)$, proving exact piecewise-linear concavity in $r$, exact **One-Sided Clipping Asymmetry** (for $A > 0$, upper bound activates at $r > 1 + \epsilon$ while $r < 1 - \epsilon$ stays UNCLIPPED and continues penalizing policy regression; for $A < 0$, lower bound activates at $r < 1 - \epsilon$ while $r > 1 + \epsilon$ stays UNCLIPPED and continues penalizing bad-action promotion!), AND exact **Zero-Gradient Clipped Plateau Obstruction** ($r > 1 + \epsilon, A > 0$ or $r < 1 - \epsilon, A < 0$ yields exact derivative $0$!).
+   - Exact **Dual-Clip PPO ($c > 1$) Negative-Advantage Floor** $\max(\min(r A, \operatorname{clip}(r, 1-\epsilon, 1+\epsilon) A), c A)$ for $A < 0$, preventing unbounded negative-loss explosions when $r \gg 1$!
+   - Exact **Approximate KL Estimator Non-Negativity ($k_3 = (r - 1) - \ln r \ge 0$) vs Naive $k_1 = -\ln r$ Negative-KL Obstruction** (using exact rationalized Padé / log-free convexity witnesses $r - 1 \ge \frac{2(r-1)}{r+1}$ and exact sample-level sign-flip of $k_1$ when $r > 1$!).
+3. **Exact `binary32` Log-Ratio Exp Overflow / Underflow Witness & Strict C11 + ASan/UBSan + Scalar / AVX2 / AVX-512F Engine:**
+   - Demonstrate exact `binary32` clipping-boundary misjudgment when $r = \pi_\theta / \pi_{\mathrm{old}}$ lands within 1 ULP of $1 \pm \epsilon$ vs exact cleared-denominator rational comparison!
+   - Implement exact scaled-integer GAE backward recurrence, PPO clipped & dual-clip surrogate evaluation, and clipped-fraction / active-gradient mask kernels in strict C11 with Scalar (`-fno-tree-vectorize`), AVX2, and AVX-512F paths.
+   - Prove **0 differing bits** across Scalar, AVX2, and AVX-512F over thousands of rollout trajectories, kill `100%` of injected Python and native mutations, and benchmark 7-trial CPU-time medians (`OMP_NUM_THREADS=1`).
+
+## Mandatory Build, Audit & Publishing Hygiene
+- `Makefile` with `make check` running: exact Python certificate generator + verifier in all 3 strict modes (`python3 -I -B`, `python3 -I -O -B`, `python3 -I -B -W error`), `SHA256SUMS` byte-exact regeneration check, strict C11 + ASan + UBSan build & bit-exact SIMD + mutation suite, and 7-trial benchmark.
+- Clean `README.md` (natural British technical prose, **0 internal IDs**, **0 host paths**, **0 model/vendor/CLI names**, `WEIGHTS=0`, Apache-2.0 `LICENSE`).
+- Push clean `main` to `Moissanite-Labs/ppo-gae-clip-advantage-certs`, verify in a fresh anonymous `/tmp` clone (`make check` with `OMP_NUM_THREADS=1`), remove `/tmp` clone, and pass `aletheia audit-check` cleanly (`0` bare assertions, `0` warnings, `0` `__pycache__`, `0` leaks).
+- Write a `<=20`-line receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_ASTRA_W13K_PPO_GAE_CLIP_ADVANTAGE_CERTS_DEC11.md` with repo URL, remote SHA, exact theorem/counterexample counts, mutation kill counts, SIMD speedups, and `audit-check` verdict.

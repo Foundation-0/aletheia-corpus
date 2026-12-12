@@ -1,0 +1,14 @@
+# Calibration and Mixup verification · 12 December 2026
+- Public Apache-2.0 release at https://github.com/Moissanite-Labs/mixup-label-smoothing-brier-ece-certs
+- Local main, public HEAD and anonymous clone matched fdbde523ac2c676b80d41f9252f141da418e2e3d.
+- OMP_NUM_THREADS=1 make check and aletheia audit-check passed locally and in the anonymous clone. Both strict safety scans passed.
+- Three isolated Python modes regenerated identical certificates, table and SHA256SUMS. Zero bare asserts or reported leaks.
+- SHA256SUMS digest ab4395bc3e9858a4b5fab161222e62373baa53b01ca9f399029e72c1f09a6eb4.
+- Python, scalar C11, AVX2 and AVX-512F agreed on all 262,383 × 26 outputs with zero differing bits. Prefixes 0–65 passed.
+- Strict optimised and ASan + UBSan builds passed. Disassembly confirmed 256-bit and 512-bit integer multiplication.
+- Killed 29/29 Python source and 206/206 certificate mutations. Rejected 18/18 invalid proofs.
+- Each native build killed 20/20 source and 52/52 bit mutations and rejected 29/29 invalid tables.
+- Anonymous seven-trial CPU medians for 262,383 rows were 4.2760 ms scalar, 2.8906 ms AVX2 (1.479×), 2.8673 ms AVX-512F (1.491×).
+- At 16,397 rows the same run gave 4.080× AVX2 and 4.341× AVX-512F. Both local runs are in timings.csv.
+- ECE rose by 1/4 across a 1/10,000,000 step. Positive temperature preserves rank, with an exact bin-split counterexample to unconditional ECE reduction.
+- The anonymous clone was clean and removed. The local working tree is clean.

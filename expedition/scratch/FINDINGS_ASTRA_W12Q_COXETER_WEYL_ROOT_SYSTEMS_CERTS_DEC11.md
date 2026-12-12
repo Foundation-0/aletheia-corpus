@@ -1,0 +1,16 @@
+# Coxeter and Weyl root systems verification · 2026-12-11
+- [Public repository](https://github.com/Foundation-0/coxeter-weyl-root-systems-certs) · Apache-2.0 · main
+- Remote commit `579ed35660378d17bbf3cb0b8253da94b08af979` matches local HEAD and anonymous clone.
+- Fresh public clone in /tmp passed `make check` in 7.82 s with OMP_NUM_THREADS=1 and peak RSS 157,352 KiB. Clean tree verified and temporary directory removed.
+- All four JSONL datasets reproduced byte for byte. SHA256SUMS passed.
+- 17 systems, 708 roots, 85,992 ordered pairs, 84,576 nonproportional pairs. Products 0, 1, 2, 3 occurred 42,488, 40,824, 1,216, 48 times.
+- All determinants, first Coxeter returns, longest words and degree polynomials passed. BFS enumerated 3,108 elements in 14 groups through order 1,152.
+- E8 has 112 + 128 roots, 57,600 pairs, det 1, h 30, longest length 120 and group order 696,729,600.
+- E9 marks sum 30 and det 0. E10 det −1 and signature (9,1). I2(5) and H3 trace obstructions passed.
+- Python PASS under `-I -B`, `-I -O -B` and `-I -B -W error`. All 40 Python and 33 native corruptions rejected.
+- Strict C11, ASan and UBSan PASS. Scalar, AVX2 and AVX-512F differ by zero bits. Python matched every E8 pair and 7,200 orbit steps.
+- Fresh-clone E8 median CPU times per batch over 9 samples of 32 repetitions follow, pairs then orbits.
+- Scalar 273.34 µs and 384.91 µs.
+- AVX2 171.94 µs (1.59×) and 115.28 µs (3.34×).
+- AVX-512F 98.38 µs (2.78×) and 51.53 µs (7.47×).
+- `aletheia audit-check` PASS. Extended safety scan PASS. WEIGHTS=0. Zero leaks, bare assertions, caches, host paths or internal identifiers.

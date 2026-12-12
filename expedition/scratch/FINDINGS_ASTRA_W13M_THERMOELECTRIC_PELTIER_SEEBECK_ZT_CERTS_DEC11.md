@@ -1,0 +1,13 @@
+# Thermoelectric certificates and native verification
+- Public [repository](https://github.com/aska-physical/thermoelectric-peltier-seebeck-zt-certs) under Apache-2.0, `WEIGHTS=0`.
+- Remote `main` at `40319783674956504bae9fca9fde92746b953f70` matches local HEAD and the anonymous clone.
+- 10 exact theorems with 13 polynomial identities and 1 binary32 counterexample.
+- 20 modules, 112 cooling points, 80 generator points, 24 couples and 12 metal cases.
+- At 10 A and 60 K, exact cooling is −15/2097152 W while binary32 gives +1/131072 W.
+- All three isolated Python modes reproduced the four tables and SHA256SUMS byte for byte.
+- Strict C11, ASan and UBSan passed. Scalar, AVX2 and AVX-512F differed by 0 bits from the oracle over 8,207 points × 15 words.
+- Python killed 32/32 mutations (24 formulae and 8 rounding records). Native killed 45/45. Both achieved 100%.
+- Seven-trial median process CPU times at `OMP_NUM_THREADS=1`, 8,403,968 points per trial.
+- Scalar 82,564 µs, AVX2 17,991 µs (4.59×), AVX-512F 17,083 µs (4.83×).
+- Anonymous `make check` passed in a fresh temporary clone, which was removed.
+- `aletheia audit-check` PASS locally and in the clone. 7/7 scripts passed, 0 bare assertions, 0 warnings, 0 caches, 0 leaks, 0 safety findings.
