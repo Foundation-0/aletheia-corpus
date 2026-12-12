@@ -1,0 +1,23 @@
+# Extremal graph certificates — local verification receipt
+
+- Repository `[REDACTED_SECRET:unix_home_path]/Projects/astra-w5v-extremal-graph-certs`
+- Foundation-0/extremal-graph-certs on main, local only, no remote. MIT 2026 Foundation-0 Contributors.
+- Commit `5a0d5f25297b1e2d416c23fa0fa6d7c8e2a59351`
+- SHA256SUMS SHA-256 `a29cfd9124f2b4c8953d1ffe233402ff195e5d85f2655788b8b69517be5f61e1` with 27/27 files verified.
+- Corpus of 165 records in 25 tags, 9,590 bytes. Two framing rows, 67 Ramsey/Turán, 66 flags, 30 Moore/SRG/friendship.
+- One byte-exact regeneration, 6/6 parity runs, 77/77 boundary tests and 1,099/1,099 labelled graph tests.
+- Four isolated Python modes (optimization on/off, warnings strict/default) and C11 O3 and ASan/UBSan agreed byte for byte.
+- Verification SHA-256 `9466aba925a9aba9ad18157ed3437fa7272f48fe78aeca775e2c71da7d1549f6`
+- R(3,3)=6, R(3,4)=9, R(3,5)=14, R(4,4)=18. Zero hits in 6,479 subset trials. Forced degree sum 27 at order nine.
+- Paley-17 self-complement verified. All 131,072 extensions fail avoidance. All 164 flips checked, four C8 antipodal exceptions.
+- Four exact rational LDLᵀ Gram checks, three invalid controls, 4 triple and 11 quadruple types with zero residuals.
+- With replacement, Mantel uses 1/2−e+t, Goodman uses t−e(2e−1), K4-free Turán uses 2/3−e+3k/2.
+- General finite Turán bound and 40 witnesses, 25,614 subsets, 561/561 saturating insertions, 9,830 new cliques. Goodman equality in 13.
+- Five SRGs, 3,610 entries each for square and cubic checks. Hoffman–Singleton has 50 vertices, degree 7, 175 edges, 2,500/2,500 entries, girth 5, diameter 2.
+- Spectrum 7¹, 2²⁸, (−3)²¹ and traces 50,0,350,0. Moore degrees 2,3,7,57 via s dividing 15 or d=2. Degree 57 is feasibility only.
+- Friendship commutator and ±√(d−1) trace force a universal vertex or regular K3. Eight windmills, 3,080 matrix entries.
+- Mutants killed 241/241 (100%). Records 181/181, syntax 26/26, Python source 17/17 and C source 17/17 in both builds. Zero sanitizer errors.
+- One warmup and three timed full runs each, OMP_NUM_THREADS=1, CUDA_VISIBLE_DEVICES="".
+- Python median 151,135,005 ns, C11 O3 median 6,491,334 ns, C speedup 151135005/6491334 ≈ 23×.
+- Peak RSS Python 17,956 KiB, C 1,880 KiB, both below 250 MiB.
+- WEIGHTS=0. Law-4 novelty tag — N0 mathematics, N1 engineering candidate for independent cross-language exact certification.

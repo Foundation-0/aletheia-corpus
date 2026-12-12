@@ -1,0 +1,20 @@
+# Exact checkerboard and drift study
+- Checkout `$HOME/Projects/astra-w3u-funi-floors` on `feat/checkerboard-seismic-cert` from main `f67a037`.
+- Local commit `6e40943913d8cd776099d7597059cf4a96027f68`. Clean tree, CPU only, no publication.
+- See `studies/checkerboard-seismic/README.md`. The original verifier and both previous certificates are unchanged.
+- Crown hinge, g = 291/100 kPa, 15/0 kPa. H = 84321/76 kN, quarter M = ±3645/64 kN·m, e = ±285/5552 m. Uniform e = 0.
+- Critical q/g and first failing whole kPa at fixed g follow. Equality passes these section and key checks.
+- T bottom 89959076/466487789 → 1, T top 89959076/156220601 → 2, shell 44/149 → 1, local rib 92/125 → 3.
+- Shell edge 44/35 → 4, rib edge 92/11 → 25, gross compression 190083527588/97155622629 → 6.
+- Trial 44 kN key, reference 405/8 kN. Half equalization 35200/7857 → 14, full pair 17600/7857 → 7, three panels 8800/2619 → 10.
+- Pair joint kern and key feasibility 1078737046148/407243839797 → 8. At 14/0 the section and reference key screens fail while 14/14 passes.
+- Three equalized panels retain 10/5 kPa. Web diagonal minimum 50 mm² with concrete credit or 56 without. Local duct clearance fails.
+- Graded tear limit 720 kN passes compatible H/4 in (714.204178268,714.204178552) kN but fails rigid 556713/760 kN.
+- At 2% drift the nonprestressed detailing trigger includes r = 3/10. Modeled r in (0.846084586,0.846084587) requires reinforcement.
+- Eccentric vs detailing switch K in (177296.663,177296.664) kN·m per drift, eccentric vs collector in (35459.3326,35459.3328).
+- Assumed K = 20000 gives collector first in strength, K = 200000 gives eccentric punching first. Joint, anchor, panels, fire and mould remain untested.
+- Each verifier accepted 2/2 and rejected 350/350 distinct mutants. C11 GCC -O3 -Wall -Wextra -Werror and ASan+UBSan clean, 12 arithmetic rejections.
+- All 37 tests passed per mode. Byte-identical stdout under -I -B, -I -O -B and -I -B -W error.
+- Stdout SHA-256 `dd1086352d0702b7b4475a596f98d8e4c09ef5186473175892da62e1ff7493ee`.
+- Peak process RSS 184196 KiB final run, 191768 KiB worst across runs. Largest sampled process-tree RSS 199380 KiB, below 250 MiB.
+- `sha256sum -c SHA256SUMS` verified 34/34. Manifest SHA-256 `28639fb3c2b674297675e65af636fa87408a3184db0ee82e783bd2e519cf228d`.

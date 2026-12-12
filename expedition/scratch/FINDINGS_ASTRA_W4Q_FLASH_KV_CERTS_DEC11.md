@@ -1,0 +1,19 @@
+# Flash KV certificates · 11 December 2026
+- Local repository `[REDACTED_SECRET:unix_home_path]/Projects/astra-w4q-flash-kv-certs` on clean `main`, intended for `Moissanite-Labs/flash-kv-certs`. Apache-2.0.
+- Commit `118b9325cc0668da9f04f4302f5891b15aec61c1`. No remote, network calls, pushes, pull requests or Lean builds.
+- `sha256sum -c SHA256SUMS` passed 33/33. Manifest SHA-256 `678a3486081ce4f48579b8ce59d929a775264377f08dc581e7387e063ab60ac6`.
+- CPU only. `CUDA_VISIBLE_DEVICES=""`, `OMP_NUM_THREADS=1`, `WEIGHTS=0`. Peak process RSS 149204 KiB (<250 MiB), including compiler and sanitizer children.
+- 60 exact coefficient identities across ten 8,192-token cases and tiles 1, 4, 16, 32, 64 and uneven. Proof covers arbitrary partitions.
+- Online interval widths <2⁻²⁴⁹, global widths <2⁻²⁴⁴. Alternating Taylor bounds cross-checked with positive-series reciprocal bounds.
+- FP32 tiled attention max absolute error <2⁻²³ on the long rows, <2⁻¹⁹ including the 99-token tail. Exact per-row rational bounds in `results/native.json`.
+- Raw FP16 gave NaN at late gaps 40–90 in steps of 10. Shifted FP16 plateau drift >3/5. Serial FP32 lost a positive residual with condition number >1.92×10²¹.
+- Three rational RoPE frequencies, 36 offset pairs, zero relative-score and rotated-bias drift. Zero extra cache bits assumes shared bias and recomputation.
+- Axis key at 2/4 bits has pre-rotation error 0, post-rotation squared errors (49, 1) and signed dot errors (+7, −1) bounded by (14, 2). Inverse-axis key reverses the advantage.
+- At d=64/128 a spike's squared peak ratio is 1/d. Any fixed signs admit coherence d. Four-entry witness SSE at 2/4 bits is (8, 8) raw, (16, 81/49) plain H, (0, 0) signed HD with zero dot drift.
+- Packed 32-coordinate groups cost 3/5 bits per entry including FP32 scales. The rational and native examples use secondary magnitudes 2 and 7, respectively.
+- AVX-512F confirmed via cpuinfo and runtime. 64 requests per path bit-identical with scalar, including exact dyadic transform, packing and dot checks. Separate scalar-only build passed.
+- At 8192×128, attention 32/64, FWHT, dot 2/4 measured 0.184/0.182/2.359/0.219/0.300 ms and 23.03/23.28/3.56/1.94/2.29 logical GB/s.
+- Speedups in that order were 4.61×/4.50×/2.43×/16.04×/12.44×. Shared-host medians, 21 samples per path. All 40 rows in `results/benchmark.csv`.
+- 140/140 paired source mutants killed in each of Python, C11 -O3 and ASan+UBSan. Additional 30/30 rational edits and 12/12 vector edits per C build. No sanitizer diagnostics.
+- Four isolated replays, 23 tests each. Combined byte stream SHA-256 `7dea06e7bbb77d709b3ae32545124e2ca43b84b968439da27ff3da246f4fda3f`.
+- N0 for established algebra, bounds and algorithms. N1 for local failure witnesses and measured verification only. No priority, unseen-input accuracy or end-to-end speed claim.

@@ -1,0 +1,21 @@
+# Verified E8 and 600-cell+8 compiler pass
+- Checkout `[REDACTED_SECRET:unix_home_path]/Projects/astra-w4g-holoemit-e8` on `feat/verified-zero-lut-e8-emitter`.
+- Local commit `f70b6c794cffaad2dfd2a889e246f968e7814794`, parent `0fa2b73db568f3aceb4961110c61df837633a380` on main. No push or PR.
+- Examined all 3 remote branches, open issue #1 and docs-only PR #2. The lift study is already on main.
+- Pure Init Lean 4.36.0. All 154 pass-package theorems have literal [] dependencies, 83 pass-specific and 71 adapted arithmetic results.
+- Elaborated proof audit found 0 unused of 173 Prop binders. No external proof packages or admitted results.
+- Locked single-thread `leanchecker --fresh HoloEmit.E8` RC=0, max RSS 516,260 KiB. Full Lake build RC=0.
+- Independent lattice criterion, bounded unique recovery, Int dot equality and both 32-group fold orders proved.
+- Tight SQ4 [−132648960,133693440] and SQ2 [−8193024,8257536] bounds. No pair saturation or partial-sum wrap.
+- Checked liveness uses 5 AVX / 4 PTX data registers. Native kernels have no stack accesses. Offline sm_86 uses 31 registers each, zero stack and spills.
+- Generated C11 at `studies/e8/e8.c`, gcc -std=c11 -O3 -march=native -Wall -Wextra -Werror and ASan+UBSan clean.
+- 0 ULP on 10,240 blocks per width against scalar integer decoding, including −128/127. CPU-interpreted PTX matched all 20,480. No GPU execution.
+- SQ4 144 B, 35.841 ns/block (7.143 Gweights/s). SQ2 84 B, 47.636 ns/block (5.374 Gweights/s). Warm median of five on shared CPU.
+- Integer results include subscales and precede the outer floating scale. Throughput excludes validation and I/O.
+- All 256 spherical codes matched the Fraction oracle. Q14 directions use 1 KiB with gains 1.3561/2.4300.
+- 137/137 mutants rejected in each mode. Three byte-identical stdout runs under -I -B, -I -O -B and -I -B -W error.
+- Stdout SHA-256 `17c9ae9fa6376168d70eb45fd38d7d92e318163a7e259eb06e156a3e5cd0ec13`.
+- `studies/e8/ground0.json` and `package.py` export passed ground0 static validation, standalone build and live axiom-log parity.
+- `sha256sum -c studies/e8/SHA256SUMS` passed 31/31. Manifest SHA-256 `536e7a51127a185313ab6316c2c6d730bee672ace621db91bbb6b2322f8a2695`.
+- The pass checks allocated IR. Text emission and external compilers are tested. Of the original 24 SECDED/compiler results, 21 still use propext or Quot.sound.
+- Original compiler live toolchain regression passed in 315.950 s, RC=0, max RSS 482,440 KiB.

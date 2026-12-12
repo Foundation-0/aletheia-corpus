@@ -1,0 +1,18 @@
+# Exact hyperbolic certificates — 11 December 2026
+- Local repository `[REDACTED_SECRET:unix_home_path]/Projects/astra-w4o-hyperbolic-certs`, clean `main`, configured target `Foundation-0/hyperbolic-certs`.
+- Commit `a7affa12c1aecdbbd4ddeaa18bfae803b343774f`.
+- `SHA256SUMS` SHA-256 `e91f6b705568889c65d01e0b8c23baba91361a94d51a402798e4103ebdb50280`. All 30 entries verified, including from a fresh Git archive.
+- Independent Python and C11 enumerations agree on 38 compact Lannér and 78 cusped quasi-Lannér diagrams.
+- Dimensions 2–10, compact counts `24 9 5 0 0 0 0 0 0`, cusped counts `20 23 9 12 3 4 4 3 0`.
+- Triangles counted on orders 2,3,4,5,6,∞, with arbitrary-order angle criterion separately. Higher dimensions unrestricted.
+- 521 vertex deletions, 136 affine, 1,098 reflection pairs. The three H9 examples have 1, 2 and 3 cusps.
+- Sharp simplex maxima 4 compact and 9 finite-volume by enumeration through rank 11 plus higher-rank proof. General bounds 29/995 are external.
+- Vinberg I(n,1), n=2–9, eight closed chambers, 43 finite and 9 ideal vertices, 164 pairs. Eight punctures have strict null escape rays and timelike witnesses. No dimension-20 claim.
+- Figure-eight bundle, two shapes (1+√−3)/2, two sixfold edge products 1 with one turn each, one cusp, five unit loop multipliers, translations spanning ℤ+2√−3ℤ.
+- An incomplete √−7 control passes both edge equations but has cusp multiplier 2.
+- Four isolated Python modes gave identical bytes. Report SHA-256 `767ce17336674d935158016798cae94a5aa4849fa313a641ebe77546df6ce9fc`.
+- Python, C11 -O3 and ASan/UBSan each killed 135/135 paired source mutants and rejected 588/588 distinct invalid records. All 115 positive controls passed.
+- Three-run median wall times on the full catalogue with startup and enumeration were 7,184,980 µs Python, 78,102 µs optimized C (~92×) and 408,472 µs sanitized C. Output identical.
+- Peak RSS 28,136 KiB in verifier benchmarks and 132,496 KiB for the final build/test gates. Earlier exploratory compilation reached approximately 190 MiB.
+- N0 classical mathematics and exact reproduction. N1 independent software, common format and falsification tests only. No priority claim.
+- CPU only, one thread, WEIGHTS=0. No network, pushes, PRs or Lean builds.

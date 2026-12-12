@@ -1,0 +1,21 @@
+# Hadamard incoherence certificates · 2026-12-11
+- Local repo `[REDACTED_SECRET:unix_home_path]/Projects/astra-w5t-hadamard-incoherence-certs`
+- Moissanite-Labs/hadamard-incoherence-certs · main · 4111cffa935a22da0900d45e51c26fe5ae429a8d · no remote or push
+- Apache-2.0 · `WEIGHTS=0` · synthetic witnesses only
+- SHA256SUMS digest `0d7dd9cca3eeb465ef48b37dc2a84c131ede09512287a532808cc67b552637f4` · 30/30 files verified
+- Canonical corpus 697 records, 340752 bytes, SHA-256 `0593f3a8129fad9d5daeb6a51fe099b5b4edcf6cdffc3b80feeab2a8ab0bb6be`
+- Byte-identical in 4 isolated Python modes and 6 C runs (O3 and ASan/UBSan, each auto, scalar and AVX-512F)
+- Records HIC 1, MATRIX 11, ROW 570, PAIR 33, SPIKE 11, WALSH 1, TENSOR 5, CUBE 4, MEAN 12, PRODUCT 2, QUANT 32, KERNEL 15
+- Exact Gram and dots for Sylvester 2..256 and Paley 12/20/28 including GF(27). Tensors 192/384/1536/2560/3584.
+- Spike μ=κ=256 → 1. Walsh column 129 κ=1 → 256, seed 42 → 11407/4096.
+- Full cubes n=4/8/12/16, 69904 masks, 209712 vector–mask evaluations. Eκ=3−2κ(x)/n, sharp [1,3−2/n].
+- Product seed 3513 κ=10620009728/47339645 → 50792573/47339645. RTN MSE gains 3152/155× (2-bit), 6304/253× (4-bit).
+- 16 constructed 4×256 matrices, 32 RTN comparisons, gains strictly 46–54×, 128 exact signed dot errors.
+- 0-bit discrepancy between Python, scalar C and AVX-512F across 45312 output integers, exact involution and signed inverse.
+- Median speedups over scalar C / Python at n=256,1024,1536,4096,8192 in order
+- 8.68×/900.22×, 10.08×/1419.81×, 12.75×/5075.42×, 11.43×/2999.01×, 10.59×/2319.97×.
+- i9-11900H, GCC 16.2.1, CPython 3.14.8, warmup then five hot-input batches, one thread. See docs/benchmark.md.
+- 8194 Python boundary cases in two modes. Each C build passed 446 kernel checks, 5 wide arithmetic probes and 13 hash cases.
+- Mutants 47/47 killed (24 records, 10 Python, 13 C), 108 rejection trials, 0 sanitizer errors.
+- Clean make check peak RSS 140500 KiB per process including compilation, verification 29696 KiB. OMP_NUM_THREADS=1 CUDA_VISIBLE_DEVICES="".
+- Law-4 novelty tag — N0 mathematics, N1 engineering candidate for exact incoherence/kurtosis certification & verified AVX-512F integer FWHT kernel.

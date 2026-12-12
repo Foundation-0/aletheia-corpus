@@ -1,0 +1,18 @@
+# Exact metrology and rail certification · Dec 11
+- Local repo `[REDACTED_SECRET:unix_home_path]/Projects/astra-w4p-silisense` on `feat/exact-edp-rail-cert`, clean, directly from `b191477`.
+- Commit `3ef7e3591d854d4d2e19c931cf470692b69a459d` adds files only. Local inspection found 8 distinct ref tips and no tags.
+- `SHA256SUMS` SHA-256 `3526813b9dba8822cc27639e5f51e1f23f077ceb6d9d663639874eee679190b3`. All 42 entries passed `sha256sum -c SHA256SUMS`.
+- Three isolated replays matched all 21 records byte for byte. Corpus SHA-256 `e34034b1ac8679b1b5bb1577af3da9e6c5960816055a37203fc145f1b1eeb04f`.
+- Exact selection resolves 1 < 1 + 2⁻⁶⁰. With caps (6,90), first eligible frontier indices 0,1,2,7 have EDPs 5,12,5,5. The k=2 control wins at 5.
+- (3,4) requires w ≥ 3/5 and w ≤ 1/3, chord gap +1. (2,2) is supported on [1/4,3/4], gap −2. (3,3) ties at 1/2.
+- Simpson reversal has within-stratum rate changes −1/2, −1/20 yet pooled rate 19/100 → 91/200. Harmonic EDP 10 → 20, p99 and thermal margins −10, −5.
+- Equal-mix trap gives rate 1 → 5/4 and harmonic EDP 1 → 40/13. A separate faster run halves EDP yet breaches p99.
+- With δ = 2⁻⁶⁰, Lyapunov minors 47/64 and 1577/4096 are positive. Worst backup lower slacks (0,0), upper (0,1/4) certify the inner box.
+- Requested power slack −23δ/8 forces u = 1/4 + δ/8 one step early. Greedy second temperature 1 + 29δ/64 rounds to 1, safe path reaches 1 − 5δ/8.
+- Four-cost masks (0,0,0,18,0,23) preserved. Both rank traces have τᵦ = ρ = 1. Tied trace has 107 concordant, 13 tied, OP2 curl 11/13 and 7 cycles.
+- 22 symbolic airlock transitions use trusted endpoint classes and token syntax only. No live authorization or device testing.
+- 39/39 tests passed without skips in each of `python3 -I -B`, `-I -O -B`, `-I -B -W error`. Identical summaries.
+- Python, C11 -O3 and ASan/UBSan agreed on 182 positive controls and killed 575/575 mutants each (20 paired source rebuilds + 534 claims + 21 observations). Sanitizers clean.
+- Median of three 4,200-record CLI streams in records/s was 716.7 Python, 65,799.3 optimized C (91.8×), 12,002.2 sanitized C. Local timings include startup.
+- Peak observed process RSS 99,720 KiB (97.38 MiB) including preliminary compilation. The final verification run peaked at 78,084 KiB. CPU only, one thread, offline, zero sensors, weights, pushes, PRs or Lean builds.
+- N0 for mathematics and known mechanisms. N1 candidate only for local witness and verifier integration. Synthetic evidence, no hardware safety or external novelty claim.

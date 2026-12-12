@@ -1,0 +1,20 @@
+# Moissanite-Labs/ssm-scan-certs — local verification receipt
+- Repository `[REDACTED_SECRET:unix_home_path]/Projects/astra-w5w-ssm-scan-certs` on clean `main`, no remote or push. Apache-2.0, WEIGHTS=0.
+- Commit `0037a44a78f08f36904d0a3565ba21d0d2d5ce0c`
+- SHA256SUMS SHA-256 `cb6aa85c979c2e7c24324df7ea027d4d87d37c376f94586fdbaa460301b1a02a` verified 25/25.
+- Transcript SHA-256 `9517d4d6e1e4d4b4a06246693353d8ea9d6c7f496c4f2691d7f5ac713bdbb263`
+- Byte-identical output in 4 Python modes (-I -B with ±O and ±W error) and C11 -O3 plus ASan/UBSan, each C build auto and forced scalar. 8 passes, 856 record replays.
+- 107 records, zero residuals. Affine 40, SSD 22, LTI 12, HiPPO 4, Tustin 20, Euler 1, integer 8.
+- Affine scalar and dense scans matched at 1,200 events with fixed and mixed partitions. LTI matched all 360 outputs.
+- SSD matrix, recurrence and chunk decomposition agreed on 752 outputs. Two rational bases preserved all 72,704 map entries across checks.
+- The scalar mask is 1-semiseparable. The projected matrix has a rank-two minor of 17/45.
+- LegS N=2,4,6,8 had exact poles −1 through −N and 44 monomial checks. Tustin steps 1/4, 1/2, 1, 2, 10 gave 100 strict Schur poles.
+- Lyapunov residuals were zero with 40 exact LDLᵀ reconstructions, 200 positive pivots. Final Q pivot at N=8, step 10 was 1/1770.
+- Euler N=6, step 1/2 gave λ=−2 and magnitude 2^t through t=64. Separate binary32 and bf16 drift began at indices 3 and 2.
+- 0-bit differences over 4,177,920 bounded dyadic states across recurrence, Blelloch, SSD (16,64), scalar and AVX-512F scans.
+- i9-11900H, one pinned CPU, 1 warmup + 5 wall-time trials per mode/shape, 120 samples. Scan-only speedups 1.946–8.325× vs scalar C and 136.286–1418.985× vs Python.
+- L=16384 D=128 medians in ns were 2,882,031 AVX-512F, 5,607,397 C and 435,212,127 Python. AVX-512F reached 5.685 Mtokens/s and 5.827 logical GB/s.
+- 49/49 distinct mutants killed (100%). Corpus 23/23 in each of 3 replays, Python source 12/12, C source 14/14. Zero sanitizer diagnostics.
+- 34 negative boundary probes rejected, 192 extra partitions and 3 extra SSD cases passed. OMP_NUM_THREADS=1, CUDA_VISIBLE_DEVICES="".
+- Peak RSS in KiB for final runs was 108460 verification, 163892 audit, 175596 benchmark, 192692 including clean build. All below 250 MiB.
+- Law-4 novelty tag — N0 mathematics/systems theory, N1 engineering candidate for exact SSM/SSD certification & verified AVX-512F integer scan kernel.

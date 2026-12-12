@@ -1,0 +1,22 @@
+# Foundation-0/mechanism-game-certs
+- Local repository `[REDACTED_SECRET:unix_home_path]/Projects/astra-w5p-mechanism-game-certs` on clean `main`, no remote or push.
+- Commit `2477e6323502c4a415742fdd5ce9ca3402551aa0`.
+- SHA256SUMS digest `5b605d74ecb5b183d363d752724c0fb833a321804f09a1beb5d3b626b51d48d4`. All 32 file hashes verified.
+- MIT © 2026 Foundation-0 Contributors. WEIGHTS=0.
+- 34 records, 5762 bytes. 6 minimax, 9 bimatrix, 8 TU, 4 auctions, 3 matching, 4 social choice.
+- Identical digest `4074a4b12f95f74bbe0a907de4e8bd25a0f27f659ebfe76006aa2ba500c6994e` in all six modes.
+- Python flags `-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`. C11 at -O3 and ASan/UBSan.
+- All 21 Blotto allocations, value 0. Asymmetric RPS 2/5. Skewed six −3/7 with 12 binding constraints.
+- Battle of the Sexes and Hawk–Dove each have three Nash equilibria. Shapley has only uniform play.
+- Chicken CE welfare 10 > 28/3 at best Nash. Farkas margin 1/2. Irrational Nash point on a rational segment.
+- Airport and bonus glove strict. Ordinary glove relative interior. Asymmetric glove Shapley outside nonempty core.
+- Balanced majority, apex and weighted-voting worths 3/2, 5/3, 5/4 all exceed 1.
+- VCG welfare 41/2, pivots (61/6,77/12,0,0), 125 allocations and 76 deviations. Pay-bid gain 47/32.
+- Uniform revenue equivalence 1/3 and 3/5. DA and two-sided Roth obstructions across 123138 bijections.
+- Condorcet cycle, Borda IIA reversal. Arrow survivors 2/64 and 3/262144 over 36 and 216 profiles, all dictators.
+- 5175 arithmetic comparisons/results, 10 guarded exits, 71 valid boundary cases, 256 binary games (48 finite, 208 continua).
+- Mutations killed 150/150 (100%). Records 104/104 across six modes, Python source 23/23, C source 23/23. Zero sanitizer errors.
+- Whole-process medians after one warmup and three runs each, OMP_NUM_THREADS=1 CUDA_VISIBLE_DEVICES="".
+- Python 563800249 ns, C -O3 13922831 ns. Speedup 563800249/13922831× (about 40×).
+- Peak RSS 17776 KiB < 250 MiB. Python 17776 KiB, C 2152 KiB.
+- Law-4 novelty tag — N0 mathematics/economics, N1 engineering candidate for independent cross-language exact certification.

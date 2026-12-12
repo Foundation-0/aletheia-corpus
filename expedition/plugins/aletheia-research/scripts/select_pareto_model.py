@@ -5,7 +5,7 @@
 Selects optimal cross-family, cross-CLI external (or local `$0` Tier P0) panels
 from `data/model_pareto_db.json` in <20 ms with zero API calls, pure stdlib,
 exact rational (`int` + `math.gcd`) arithmetic, fail-closed H4/peak/banned-
-variant enforcement, atomic `--mark-status` updates, and 17 R5 selftest controls.
+variant enforcement, atomic `--mark-status` updates, and 18 R5 selftest controls.
 """
 
 from __future__ import annotations
@@ -94,6 +94,7 @@ CLI_CANONICAL_RO = {
     "claude": "ext_worker_run.py --cli claude --read-only --thinking low",
     "opencode": "ext_worker_run.py --cli opencode --read-only",
     "qwen": "ext_worker_run.py --cli qwen --read-only --timeout 600",
+    "codex": "ext_worker_run.py --cli codex --read-only",
     "grok": "grok --reasoning-effort high",
 }
 
@@ -117,7 +118,7 @@ Zero-waste Pareto model selector (stdlib only, <20 ms, exact rational scoring).
   --json         Emit canonical machine-readable JSON
   --table        Print compact <=18-line Pareto cheat-sheet table
   --mark-status  CLI_OR_ID active|exhausted (atomic DB update)
-  --selftest     Run 17 genuine R5 controls (3x -I bit-exact, 0 bare asserts)
+  --selftest     Run 18 genuine R5 controls (3x -I bit-exact, 0 bare asserts)
   --db PATH      Override path to model_pareto_db.json
 """
 
@@ -744,7 +745,7 @@ def _expect_rejected(label: str, fn: object) -> tuple[bool, str]:
 
 
 def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int, dict[str, object]]:
-    """Run 17 genuine R5 positive + negative controls (0 bare asserts, 3x -I bit-exact)."""
+    """Run 18 genuine R5 positive + negative controls (0 bare asserts, 3x -I bit-exact)."""
     import tempfile
 
     p = os.fspath(db_path)
@@ -984,6 +985,46 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
         if not ok_a:
             cli_ok = False
     rec("C17_cli_invalid_args_rejected", cli_ok, "checked=5")
+
+    # C18: Codex (gpt-6.3-astra xhigh/ultra) wiring, canonical launcher, H4 safety, and R5 negative controls
+    codex_by_id = {str(m["id"]): m for m in models if m["cli"] == "codex"}
+    has_cx_entries = (
+        "codex/gpt-6.3-astra" in codex_by_id
+        and "codex/gpt-6.3-astra-ultra" in codex_by_id
+        and codex_by_id["codex/gpt-6.3-astra"]["model_arg"] == "gpt-6.3-astra"
+        and codex_by_id["codex/gpt-6.3-astra-ultra"]["model_arg"] == "gpt-6.3-astra#ultra"
+        and codex_by_id["codex/gpt-6.3-astra"]["pareto_tier"] == "P1_high_pareto_workhorse"
+        and codex_by_id["codex/gpt-6.3-astra-ultra"]["pareto_tier"] == "P2_heavy_frontier"
+        and codex_by_id["codex/gpt-6.3-astra"]["h4_rl_allowed"] is True
+        and codex_by_id["codex/gpt-6.3-astra-ultra"]["h4_rl_allowed"] is True
+    )
+    r_cx_pre = select_panel(db, task="pre_spend", domain="rl_ml", count=2, utc_hour=8, utc_weekday=2)
+    r_cx_hp = select_panel(db, task="hard_proof", domain="lean_c", count=2, utc_hour=14, utc_weekday=2)
+    r_cx_fa = select_panel(db, task="full_audit", domain="rl_ml", count=5, utc_hour=14, utc_weekday=2)
+    cx_pre_hits = [s for s in r_cx_pre["selected"] if s["cli"] == "codex"]  # type: ignore[misc]
+    cx_hp_hits = [s for s in r_cx_hp["selected"] if s["cli"] == "codex"]  # type: ignore[misc]
+    cx_fa_hits = [s for s in r_cx_fa["selected"] if s["cli"] == "codex"]  # type: ignore[misc]
+    cx_launcher_ok = all(
+        s["canonical_launcher"] == "ext_worker_run.py --cli codex --read-only"
+        for s in cx_pre_hits + cx_hp_hits + cx_fa_hits
+    )
+    cx_neg_ok = True
+    for bad_mod in ("gpt-6-luna", "qwen4-max"):
+        bad_cx = _clone_db(db)
+        bad_cx["models"][3]["cli"] = "codex"  # type: ignore[index]
+        bad_cx["models"][3]["model_arg"] = bad_mod  # type: ignore[index]
+        ok_neg, _ = _expect_rejected(f"codex:{bad_mod}", lambda b=bad_cx: validate_db(b))
+        if not ok_neg:
+            cx_neg_ok = False
+    c18_ok = (
+        has_cx_entries
+        and len(cx_pre_hits) == 1
+        and len(cx_hp_hits) == 1
+        and len(cx_fa_hits) == 1
+        and cx_launcher_ok
+        and cx_neg_ok
+    )
+    rec("C18_codex_astra_wiring_and_controls", c18_ok, f"entries={len(codex_by_id)} pre={cx_pre_hits[0]['id'] if cx_pre_hits else 'none'} neg={cx_neg_ok}")
 
     passed = sum(1 for c in checks if c["pass"])
     all_ok = passed == len(checks)

@@ -1,0 +1,21 @@
+# Exact control certificates
+
+- Local repository `[REDACTED_SECRET:unix_home_path]/Projects/astra-w5e-control-certs` for `Foundation-0/control-certs`, clean `main`, MIT.
+- Commit `e65567a269658da488dcdd7f300154e20cfecc39`.
+- `SHA256SUMS` SHA-256 `981c30703a902f517e34fd1950d6cb8d1eef1a8e952a9e596854673d6a9015be`. All 31 entries verified.
+- Routh and Liénard–Chipart agreed on 1,587/1,587 records, 32 strict. Jury–Marden and Cayley agreed on 1,588/1,588, 113 strict.
+- Opposite margins ±2⁻⁴⁰ round to one marginal companion. Two strict binary64 reversals give Δ₂ from ±2⁻⁵⁵ to ∓2⁻⁵², with exact real-part rounding proofs.
+- Six Kharitonov boxes. For lower (1,2,2,1) and upper (h,3,3,2), h=3/2 certifies the whole box.
+- At h=2 only K₃=2(1+s)(1+s²) fails, K₃(i)=0. At h=5/2 only K₃ fails, with two right roots. Each has 15/16 stable vertices.
+- Affine segments give minimum Δ₂=383/128 inside a failing box and −13/64 between stable endpoints.
+- 18 Kalman/PBH systems with complete rational spectra, 17 obstructions. At λ=1, vᵀ=(1,1) kills B=(1,−1)ᵀ and fixes the unstable pole for every gain.
+- 21 Ackermann placements include double-integrator K=(2,3) for poles −1,−2.
+- Seven CARE and seven DARE residuals vanish. Examples with storage pivots (2,3/2) give gains (1,2) and (3/7,3/7).
+- Eight strict zero-feedthrough BRL proofs include γ=1 with negative-residual pivots (3,2/3) and a scalar γ=1+2⁻⁶⁰.
+- Fresh commit archive passed 13 tests and three byte-identical isolated replays. Report SHA-256 `f9c96bdeac182d03ff1a961970a13febd36ae3f02c366f70f203c903219f7889`.
+- Three Python modes, C11 -O3 and ASan/UBSan matched on 3,265 valid and 4,140 invalid records. Two separate overflow controls rejected safely in C.
+- Each mode killed 222/222 internal coordinate faults and 8/8 guard deletions, 230/230 total. No sanitizer diagnostics.
+- Five-run medians for 3,265 records including startup and I/O were 1,003.886 ms Python, 10.689 ms C11 and 78.930 ms sanitized C. Optimized speedup 93.92×.
+- Final peak 83,132 KiB including compiler, independently confirmed by wait4. Benchmark peak 30,340 KiB. The preliminary 383,108 KiB reading was inherited launcher history.
+- N0 for the mathematics. N1 only for local implementations, witnesses and tests. No external priority claim.
+- Offline CPU only, one thread, no weights, pushes, PRs or Lean builds.

@@ -377,6 +377,8 @@ class TestH2(Base):
         self.denied(self.fx.cmd(COORD, 'qwen -m qwen4-max -p "$(cat scratch/PROMPT_UI.md)"'), "stdout streaming")
         self.denied(self.fx.cmd(COORD, 'devin -p --prompt-file scratch/PROMPT_UI.md'), "stdout streaming")
         self.passed(self.fx.cmd(COORD, 'devin -p --prompt-file scratch/PROMPT_UI.md > scratch/d.log 2>&1'))
+        self.denied(self.fx.cmd(COORD, 'codex exec -s read-only "check syntax"'), "stdout streaming")
+        self.passed(self.fx.cmd(COORD, 'codex exec -s read-only "check syntax" > scratch/cx.log 2>&1'))
 
     def test_orchestration_tools_never_blocked_even_when_turn_budget_exhausted(self) -> None:
         fx = self.fx
@@ -1044,6 +1046,61 @@ class TestExtWorkerRun(unittest.TestCase):
         self.assertEqual(cp_ok.returncode, 0, out_ok + cp_ok.stderr.decode())
         self.assertIn('{"lines":5,"sum":28,"product":2310,"ro_ok":true}', out_ok)
         self.bounded(out_ok)
+
+    def test_codex_argv_ro_rw_effort_guards_and_jsonl(self) -> None:
+        sys.path.insert(0, str(SCRIPTS))
+        import ext_worker_run as ewr
+
+        cx_ro = ewr.build_argv("codex", "p.md", "hi", "/tmp/cx", 360, "", read_only=True)
+        self.assertEqual(cx_ro[:2], ["codex", "exec"])
+        self.assertEqual(cx_ro[cx_ro.index("-s") + 1], "read-only")
+        self.assertNotIn("--dangerously-bypass-approvals-and-sandbox", cx_ro)
+        self.assertIn("--skip-git-repo-check", cx_ro)
+        self.assertEqual(cx_ro[cx_ro.index("-C") + 1], "/tmp/cx")
+        self.assertIn("--json", cx_ro)
+        self.assertEqual(cx_ro[cx_ro.index("-m") + 1], "gpt-6.3-astra")
+        self.assertEqual(cx_ro[cx_ro.index("-c") + 1], "model_reasoning_effort=xhigh")
+
+        cx_rw = ewr.build_argv("codex", "p.md", "hi", "/tmp/cx", 360, "gpt-6.3-astra", thinking="ultra", read_only=False)
+        self.assertIn("--dangerously-bypass-approvals-and-sandbox", cx_rw)
+        self.assertNotIn("-s", cx_rw)
+        self.assertEqual(cx_rw[cx_rw.index("-m") + 1], "gpt-6.3-astra")
+        self.assertEqual(cx_rw[cx_rw.index("-c") + 1], "model_reasoning_effort=ultra")
+
+        cx_hash = ewr.build_argv("codex", "p.md", "hi", "/tmp/cx", 360, "gpt-6.3-astra#ultra", read_only=True)
+        self.assertEqual(cx_hash[cx_hash.index("-m") + 1], "gpt-6.3-astra")
+        self.assertEqual(cx_hash[cx_hash.index("-c") + 1], "model_reasoning_effort=ultra")
+
+        for bad_mod in ("claude-opus-5-5", "opus", "gpt-6-luna", "qwen4-max", "opencode-go/glm-5.3", "gpt-6.3-astra#bogus"):
+            cp_bad = self.ewr("--cli", "codex", "--model", bad_mod, "--prompt", "PROMPT_QUANT.md", "--log", "cx.log", "--dry-run")
+            self.assertEqual(cp_bad.returncode, 2, (bad_mod, cp_bad.stdout.decode()))
+            self.assertIn("[ROUTING-GUARD]", cp_bad.stdout.decode())
+
+        cp_off = self.ewr("--cli", "codex", "--thinking", "off", "--prompt", "PROMPT_UI.md", "--log", "cx.log", "--dry-run")
+        self.assertEqual(cp_off.returncode, 2, cp_off.stdout.decode())
+        self.assertIn("[ROUTING-GUARD]", cp_off.stdout.decode())
+
+        for extra in (["--read-only"], ["--model", "gpt-6.3-astra#ultra"], ["--thinking", "ultra"]):
+            cp_ok = self.ewr("--cli", "codex", *extra, "--prompt", "PROMPT_QUANT.md", "--log", "cx.log", "--dry-run")
+            self.assertEqual(cp_ok.returncode, 0, cp_ok.stdout.decode())
+            self.assertIn("route=PASS h4=PASS", cp_ok.stdout.decode())
+
+        fake_codex = self.bin / "codex"
+        fake_codex.write_text(
+            "#!/bin/sh\n"
+            "echo '{\"type\":\"thread.started\",\"thread_id\":\"t1\"}'\n"
+            "echo '{\"type\":\"turn.started\"}'\n"
+            "echo '{\"type\":\"item.completed\",\"item\":{\"id\":\"i1\",\"type\":\"agent_message\",\"text\":\"FINAL: codex astra ok\"}}'\n"
+            "echo '{\"type\":\"turn.completed\"}'\n"
+            "exit 0\n",
+            encoding="utf-8",
+        )
+        fake_codex.chmod(0o755)
+        cp_run = self.ewr("--cli", "codex", "--thinking", "ultra", "--prompt", "PROMPT_QUANT.md", "--log", "cx_run.log", "--read-only", "--timeout", "60")
+        out_run = cp_run.stdout.decode()
+        self.assertEqual(cp_run.returncode, 0, out_run + cp_run.stderr.decode())
+        self.assertIn("FINAL: codex astra ok", out_run)
+        self.bounded(out_run)
 
     def test_ext_cli_poolboy_three_slot_cap(self) -> None:
         sys.path.insert(0, str(SCRIPTS))

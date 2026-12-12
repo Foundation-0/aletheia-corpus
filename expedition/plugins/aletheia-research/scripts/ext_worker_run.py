@@ -45,14 +45,16 @@ MAX_LINES = 18
 MAX_BYTES = 1800
 LINE_COLS = 160
 MAX_PROMPT_ARGV = 120_000
-CLIS = ("qwen", "claude", "vibe", "muse", "opencode", "hermes", "commandcode", "devin")
+CLIS = ("qwen", "claude", "vibe", "muse", "opencode", "hermes", "commandcode", "devin", "codex")
 DEFAULT_MODELS = {
     "qwen": "qwen4-max",
     "claude": "claude-opus-5-5",
     "opencode": "opencode-go/glm-5.3",
     "vibe": "mistral-large-4-0",
     "devin": "fusion-gpt-6-2-astra-high-sidekick-swe-2-1-medium",
+    "codex": "gpt-6.3-astra",
 }
+CODEX_EFFORT_LEVELS = frozenset({"low", "medium", "high", "xhigh", "max", "ultra", "persistent"})
 OPENCODE_GO_GLM_ALLOWED = frozenset({"opencode-go/glm-5.3", "opencode-go/glm-5.3-flash"})
 OPENCODE_GO_DEEPSEEK_OFFPEAK = frozenset({"opencode-go/deepseek-v4.1-flash"})
 RETIRED_MODELS = ("gpt-6-luna", "gpt-5.6-luna", "gpt-5-6-luna")
@@ -102,6 +104,19 @@ def routing_guard(cli: str, model: str, *, now_utc: datetime | None = None) -> s
                 f"[ROUTING-GUARD] {m} is blocked on --cli devin (H4 / native-CLI rule: zero Claude/Anthropic or "
                 f"opaque adaptive routing on devin; use --cli claude for non-RL only, or devin fusion/gpt-6-2-astra/swe-2-1/swe-2-flash)."
             )
+    if cli == "codex":
+        if any(tok in m_low for tok in ANTHROPIC_MODEL_MARKERS):
+            return (
+                f"[ROUTING-GUARD] {m} is blocked on --cli codex (H4 / native-CLI rule: zero Claude/Anthropic "
+                f"on codex; use --cli claude for non-RL only, or codex gpt-6.3-astra)."
+            )
+        if "#" in m_low:
+            eff = m_low.split("#", 1)[1].strip()
+            if eff not in CODEX_EFFORT_LEVELS:
+                return (
+                    f"[ROUTING-GUARD] invalid codex reasoning effort {eff!r} in {m!r}; "
+                    f"expected one of low|medium|high|xhigh|max|ultra|persistent."
+                )
     if base.startswith("opencode-go/"):
         if cli != "opencode":
             return f"[ROUTING-GUARD] opencode-go/* models require --cli opencode (got --cli {cli})."
@@ -192,7 +207,7 @@ def build_argv(
         ro_args = (
             ["--reasoning-effort", (t_level or "low"), "--max-model-steps", "24", "--parallel-tool-calls",
              "--disable-write", "--disable-shell", "--disable-web-tools", "--disable-reminders",
-             "--disable-request-user-input", "--no-foreign-personal-context", "--no-session-log", "--approval-mode", "never"]
+             "--disable-request-user-input", "--no-foreign-personal-context", "--approval-mode", "never"]
             if read_only
             else []
         )
@@ -220,6 +235,30 @@ def build_argv(
             "--verbosity", "0",
             *perm_args,
         ] + (["--model", m] if m else [])
+    if cli == "codex":
+        m_base, sep, m_eff = m.partition("#")
+        effort = t_level.lower() or (m_eff.strip().lower() if sep else "") or "xhigh"
+        if effort not in CODEX_EFFORT_LEVELS:
+            raise ValueError(
+                f"[ROUTING-GUARD] codex does not support reasoning effort {effort!r}; "
+                f"use low|medium|high|xhigh|max|ultra|persistent."
+            )
+        mode_args = (
+            ["-s", "read-only"]
+            if read_only
+            else ["--dangerously-bypass-approvals-and-sandbox"]
+        )
+        return [
+            "codex", "exec",
+            *mode_args,
+            "--skip-git-repo-check",
+            "-C", cwd,
+            "--color", "never",
+            "--json",
+            "-m", m_base,
+            "-c", f"model_reasoning_effort={effort}",
+            prompt_text,
+        ]
     raise ValueError(f"unsupported cli {cli!r}")
 
 
@@ -282,6 +321,11 @@ def _result_from_log(log_path: str) -> list[str]:
             val = obj.get(key)
             if isinstance(val, str) and val.strip() and (obj.get("type") in (None, "result", "final", "assistant") or key == "result"):
                 return val.strip().splitlines()
+        item = obj.get("item")
+        if isinstance(item, dict) and item.get("type") in ("agent_message", "message", "assistant", "final"):
+            txt = item.get("text")
+            if isinstance(txt, str) and txt.strip():
+                return txt.strip().splitlines()
     plain: list[str] = []
     for ln in lines:
         s = ln.strip()
@@ -377,7 +421,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--timeout", type=int, default=1200)
     ap.add_argument("--model", default="")
     ap.add_argument("--scope", default="", choices=["", "pure-lean", "lean", "ui", "systems"])
-    ap.add_argument("--thinking", default="", choices=["", "off", "low", "medium", "high", "xhigh", "max"])
+    ap.add_argument("--thinking", default="", choices=["", "off", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"])
     ap.add_argument("--pool-wait", type=int, default=60, help="Seconds to wait for 1 of 3 external CLI pool slots (0..3600).")
     ap.add_argument("--pool-lock-dir", default="", help="Override external CLI pool lock directory.")
     ap.add_argument("--read-only", action="store_true")
@@ -417,16 +461,20 @@ def main(argv: list[str] | None = None) -> int:
     if blocked:
         print(bounded_summary([f"[ext_worker_run] cli={ns.cli} rc=3 NOT SPAWNED"], [blocked]))
         return 3
-    argv_list = build_argv(
-        ns.cli,
-        prompt_path,
-        prompt_text,
-        cwd,
-        ns.timeout,
-        effective_model,
-        thinking=ns.thinking,
-        read_only=ns.read_only,
-    )
+    try:
+        argv_list = build_argv(
+            ns.cli,
+            prompt_path,
+            prompt_text,
+            cwd,
+            ns.timeout,
+            effective_model,
+            thinking=ns.thinking,
+            read_only=ns.read_only,
+        )
+    except ValueError as exc:
+        print(str(exc))
+        return 2
     if prompt_text in argv_list and len(prompt_text.encode("utf-8")) > MAX_PROMPT_ARGV:
         print(f"[ext_worker_run] ERROR prompt {len(raw)} B exceeds argv limit for {ns.cli}; use vibe/muse/hermes (--prompt-file)")
         return 2

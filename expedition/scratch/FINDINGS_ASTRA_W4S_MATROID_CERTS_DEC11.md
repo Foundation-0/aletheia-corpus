@@ -1,0 +1,21 @@
+# Exact matroid certificates · 11 December 2026
+
+- Clean local `main` at `[REDACTED_SECRET:unix_home_path]/Projects/astra-w4s-matroid-certs`, MIT, intended for `Foundation-0/matroid-certs`.
+- Commit `3b32cfc3bc2c96f26d35cfc84a37bc2dcf0eb7de`
+- Manifest SHA-256 `832161f88da1e41d214c24e4d436d3d4fcfe8abe7a70dc0f2836bcc05c24c054`. All 33 entries verified in the checkout and committed archive.
+- 18 matroids, primal and dual axioms, all single-element minor identities and 8 explicit U₂,₄ minors. 57/90 field cases positive, 18,360 subset ranks per engine.
+- Among F₂, F₃, F₅, F₇, Q, U₂,₄ admits all except F₂. U₂,₅ and U₃,₅ admit F₅, F₇, Q. Pappus admits F₇, Q. All seven graphic, cographic and R₁₀ cases admit all five.
+- Fano and its dual require characteristic two, non-Fano and its dual require characteristic other than two. The direct sum admits no field. Non-Pappus violates commutative Pappus.
+- K₄, K₅, R₁₀ signings passed 83, 1,000, 3,002 square minors. Counts at −1, 0, +1 were 661, 2,523, 901. All 159 Eulerian squares passed Camion.
+- Vámos has 8 elements, rank 4, 65 bases and 5 circuit-hyperplanes. Ingleton gives 2+2+4+4+4 = 16 > 15 over every field. Relaxing mask 15 admits Q on all 256 subsets.
+- Planar ranks for K₃, K₄, K₃,₃, prism and G(10,3) are 3, 5, 9, 9, 30. K₄ has one redundant bar.
+- Double banana passed 247 induced counts, 18 bars on 8 vertices. Bar determinant −2 and seven polynomial motions prove generic rank 17. Replacing 67 by 26 gives rank 18, determinant 2.
+- Tutte recursion and activities agree for 18 cases plus the control. Three relaxations each give ΔT = x+y−xy. Tree/orientation counts for K₄, K₅, K₃,₃ are (16,24), (125,120), (81,230).
+- Chromatic, flow and binary weight polynomials verified. Jones via Tait and state sums gives trefoil t+t³−t⁴ and figure-eight t⁻²−t⁻¹+1−t+t².
+- Three isolated replays, all Python modes, C11 `-O3` and ASan/UBSan agreed on 183 records, 51,666 bytes. No sanitizer diagnostics.
+- Catalogue SHA-256 `8a43a9d64308e9ef90012ce65965492d1d24d7168e04a99c38ad56129f977df6`
+- Every engine killed 126/126 submodularity omissions and rejected 339/339 corruptions. All 115 positive claims passed, 22 malformed inputs rejected. The experiments share 126 rank counterexamples.
+- Five fresh-process median wall times were 65.696 ms optimized C, 383.649 ms sanitized C, 1,406.550 ms Python. Optimized C was about 21.4× faster on this host.
+- Peak process RSS was 135,496 KiB in the clean release run, 135,868 KiB highest observed including earlier builds, below 250 MiB.
+- CPU only, one thread, WEIGHTS=0. Zero network calls, remotes, pushes, PRs or Lean builds.
+- N0 covers classical mathematics. N1 covers paired verifiers, controls and reproducible fault experiments. No priority claim.
