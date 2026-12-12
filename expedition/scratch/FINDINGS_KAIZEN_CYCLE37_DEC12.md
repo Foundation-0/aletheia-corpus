@@ -13,7 +13,7 @@
    - `ahrazzle/SiliGemma-4-E4B-E8Y-PCWSC-C2-4.5bpw@91d9ccaa`: `10.76 GiB` (`4.5044 bpw`, `0` Cholesky fails vs `18` undamped), BOS WT2 `66.9615` / C4 `59.8317` (beats BF16 `68.8386 / 62.5761`), `12.02 s` load (`12.7×` faster), `9.540 GiB` VRAM.
    - `ahrazzle/Hone-0-v2-600Cell-Muon-125M@236404e2`: `22.583 MiB` core+mem (`< 24 MiB` L3), WT103 `47.9927` / FW-Edu `69.7296` (`168.4%/226.1%` gap closure, beats `237.75 MiB` Dense BF16 AdamW `51.54 / 76.75`).
    - `ahrazzle/Hone-X-v3-50M-Byte@0cb765fb` (`Moissanite-Labs/hone#11`): `12.31 MiB` (`2.0635 bpw`, `56 B` state), `1.8439 BPB` beats storage-matched `12.5 MiB` RoPE INT2 (`2.0032`, `-0.1592`) at `-18.6%` H200 training energy (`10.758` vs `13.213 Wh`).
-   - **Actionable Hardware Findings:** (a) `siliquant#151` v1 Triton kernel (`0.104–0.125 ms` B1 CUDA Event) needs SM90 `tl.dot`/WGMMA prefill/decode tiling to rival cuBLAS BF16 (C11 AVX-512F/AVX2 already beats FP32 `1.81–2.05×` & Python unpack `86–124×`); (b) `hone#11` `honex/routing.py:addresses` `recent.clamp_min(-1)` triggers a PyTorch `2.11`/`2.15` `torch._inductor` SymPy `Max` lowering crash (`-((0))`); (c) Brev H200 (`~$68.88` rem) + WC (`$117.90` rem, `hopper-1.3.1` `safe-cache 51/51` & `opt-hf 2.302×`) handed cleanly to `@halo-sprint-executor`.
+   - **Actionable Hardware Findings, `F6` SM90 WGMMA Upgrade (`#7629`) & `F7` Inductor/STE Fix (`#7628`):** (a) **`F6` (`FINDINGS_ASTRA_SILIQUANT_SM90_UPGRADE_DEC12.md`, `siliquant#151@a932382`, ALL `11/11` CI GREEN, `701` pytest)** upgraded decode `B=1–8` (4 rows/warp, 128-bit `LDG.E.128`, up to 8 disjoint FP32 split-K sums, `40–107` regs SM90) & prefill `B>=9` (pipelined BF16/FP16 `tl.dot`, `cp.async` + `wgmma.mma_async`/`HGMMA` on SM90, `mma.sync`/`HMMA` on SM8x, `92–133` regs, **`0` stack/local spills** across all `144` SM80–90 builds, `144`-byte layout & C11 unchanged, CUDA Events + `1e-5 + 2*eps32*|ref|` tolerance; live H200 CUDA timing handed as optional 90s pre-teardown run to `@halo-sprint-executor`); (b) **`F7` (`FINDINGS_ASTRA_HONEX_INDUCTOR_FIX_DEC12.md`, `hone#11@d8051f68`) FIXED BOTH** the PyTorch `2.11`/`2.15` `torch._inductor` SymPy `Identity` `Max(-1, q1-((q2)))` crash (`where(r < 0, -1, r)` before broadcast, matching eager across `T=0,1,6,7,8,128,4096`) **AND** a silent PyTorch `2.11` Dynamo in-place STE alias bug that zeroed every compiled gradient (out-of-place projections restored `11/11` param grads to `max|dg|=1.12e-8`, `0` graph breaks, `12,910,096 B` & `65,536` C11 logits bit-exact, `1.26×` CPU `B=2`, `54/54` tests + CI GREEN on `2.8/2.11/2.15`; CUDA/H200 compile smoke optional pre-teardown); (c) Brev H200 (`~$68.88` rem) + WC (`$117.90` rem, `hopper-1.3.1` `safe-cache 51/51` & `opt-hf 2.302×`) handed cleanly to `@halo-sprint-executor`.
 2. **`Hone-X v3` & `SQ4_E8Y` Runtime Breakthroughs (`FINDINGS_ASTRA_HONEX_V3_QUANT_BREAKTHROUGH_DEC12.md`, `FINDINGS_ASTRA_SILIQUANT_SQ4_E8Y_FUSED_KERNELS_DEC12.md`):**
    - `Moissanite-Labs/hone#11`: `36/36` paired BPB wins (`1.970` vs `2.224` code BPB @ `414 KB`), `48/48` vs `17/48` `L=4096` recall, `20,387` vs `3,150 tok/s` AVX-512F/VNNI (`56 B` state), norm-sorting removes `96%` of flat-scale E8 head loss.
    - `Moissanite-Labs/siliquant#151`: Fused zero-materialization `(X D_a^{-1}) H_8` runtime (`11/11` CI GREEN, `32` Triton binaries SM80–90, `1.81–2.05×` vs FP32, `86–124×` vs Python unpack).
@@ -34,7 +34,7 @@
 ## 2. RAG Refresh, Live Interpositions, `5/5` Exact-$\mathbb{Q}/\mathbb{Z}$ Oracle & Scanner
 
 - **Epistemic Web & RAG (`cartography/epistemic_rag.sqlite`, `verify_rag_sqlite: true`, `WC_PRIV=0`, `HOME=0`):**
-  - `EPISTEMIC_WEB_INDEX.json` (`99668cdf2ad5`, `1,299`N, `6,954` verified conns) + `319/319` clean public `FINDINGS_ASTRA_*.md` receipts (`2` private HALO excluded, `3x` idempotent `graph_sha256: 6864d267ce2a`) -> **`1,671` nodes / `24,060` edges** (`Foundation-0: 108`, `Moissanite-Labs: 77`, `aska-physical: 37`, `expedition: 97`).
+  - `EPISTEMIC_WEB_INDEX.json` (`99668cdf2ad5`, `1,299`N, `6,954` verified conns) + `321/321` clean public `FINDINGS_ASTRA_*.md` receipts (incl. `F6` SM90 WGMMA & `F7` Inductor/STE; `2` private HALO excluded, `graph_sha256: 65ad64cabc6c5429`) -> **`1,673` nodes / `24,078` edges** (`verified=true`, `wc_priv=0`, `home=0`).
 - **Live Interpositions (`OMP_NUM_THREADS=1`, `$0` GPU):**
   - `tools/portal_ingest_interpose.py` (`scratch/INTERPOSE_C37_PORTALS_DEC12.json`): `#1 siliquant_sq4_e8y_fused_kernels`, `#2 honex_v3_quant_breakthrough`, `#3 track-s20a-point-charges`, `#4 w3o_solved_conjectures`, `#5 Moissanite-Labs/siliquant`.
   - `tools/caelis_interpose.py` (`scratch/INTERPOSE_C37_CAELIS_DEC12.json`, `SO(16)` drift `2.22e-16`, margin `+0.236471` vs cosine `-0.267171`): `#1 op:pingala_binary_hypercube (0.8165)`, `#2 w10a_ground0_lean5 (0.8086)`, `#3 w4z_holosphere (0.8000)`.
@@ -50,7 +50,15 @@
 
 ## 3. Health, Crystals, Ledgers & `SOP-8` Pass `#135` Verification
 
-- `crystal_formula_check.py`: **PASS** (`coordinator_crystal.md` `20,812 B <= 24,000 B`, `232` eqs; `kaizen-core.md` `32,368 B <= 32,768 B`, `107` eqs).
+- `crystal_formula_check.py`: **PASS** (`coordinator_crystal.md` `21,154 B <= 24,000 B`, `234` eqs; `kaizen-core.md` `32,517 B <= 32,768 B`, `107` eqs).
 - `epistemic_health_check.py`: **`HEALTHY` (`alerts=0, warns=0`, `K-07..K-11 ALL PASS`, `WIP 20/25 <= 25`)**.
 - `aletheia diagnose`: **`HEALTHY 100.0` (`alerts=0, warns=0`)**.
-- `SOP-8` `Foundation-0/aletheia-corpus#5` Pass `#135`: See Section 4 live verification block appended below after corpus push.
+
+---
+
+## 4. `SOP-8` `Foundation-0/aletheia-corpus#5` Pass `#135` Verification
+
+- **Strict Fast-Forward Push:** `48ae0d36..7b89aeda` (`headRefOid: 7b89aeda455668cfa8d6f49585768e5d6633e842`, `OPEN`, `Foundation-0/aletheia-corpus#5`, `533` files changed, **`18,606` tracked files**, `max_single_file_bytes: 94,371,424 B < 95 MiB`, includes `FINDINGS_ASTRA_HONEX_INDUCTOR_FIX_DEC12.md`).
+- **Secret Scrub & Privacy Isolation:** `live_secrets_remaining: 0`, `total_redactions: 629,196` across `1,892` files; `blueprint-quotes` files in corpus = **`0`**; `halo_final_sprint` / `ml_flagship_run` / `FINDINGS_ASTRA_HALO_DEEP_OPT_DEC12.md` / `CAELIS_ASTRA_NEIGHBORHOODS_C36_DEC12.json` excluded (`0` private HALO/WC dumps).
+- **`3x` Isolated Parity & Checksums:** `compile_aletheia_corpus.py --self-test` (`3x -I/-O/-W` bit-exact `PASS`), `--verify-only` (`3x -I/-O/-W` bit-exact `PASS`, `sha256: f0d6655d9bb1323932ab8b2e89cbcf344567941add2393547afa81144b714da6`), and `sha256sum -c SHA256SUMS` **`OK`** (`SHA256SUMS sha256: 14683932ea4f0f4530f5b8a59a79d758a9c1935eadf2223c1b3c612332d6e75f`).
+

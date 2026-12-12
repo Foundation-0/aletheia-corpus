@@ -102,8 +102,8 @@
 - **Cycle-31 `CoreInit#1` (`234/234 []`) + `Verge#3` (`27.46×`) + `7->0` Dead Hyps $\times$ `P558..P562` (`#7471`, `6c39eac8`):**
   $$\mathrm{S1/S2}:\;b_{\mathrm{payload}}=2+20\rho=\tfrac{50043}{25000},\;C_k^*(M_k+\lambda I)=RG_k+\lambda R\;(\det 0\to\tfrac{3}{4},\;\mathrm{MSE}\;8\to\tfrac{40}{9},\;o=\tfrac{27}{7});\;\;4n(n+3)g^2<2^{63}{-}1\;(n_{\max}=722,\;\lambda_{\min}\ge\tfrac{271}{1024},\;n=607\text{ fails});$$
   $$\mathrm{S3/S4}:\;I_{\mathcal{E}_2}=I_{\mathcal{E}_1}+D_A(\rho_1\|\rho_2)\;\left(\tfrac{4}{1}=\tfrac{1024}{729}\cdot\tfrac{729}{256}\right)\;\leftrightarrow\;\mathrm{Farkas:193}\;\tfrac{7}{40};\;\;\mathrm{RSS}\;\tfrac{2863418}{104261}\;(27.46\times),\;\mathrm{EF}\;\tfrac{23255857}{20536}\;(1132.4\times),\;\mathrm{dead}\;7\to 0.$$
-- **Cycle-37 Tangible Flagships & `LPI-39` (`#7599..#7627`, `15621fc1`, `4` HF Flagships, `ground0#41` `15,680 []`, `carbon-4` `460 []`):**
-  $$\mathrm{S1\text{--}S5}:\;(XD_a^{-1}H_8)(H_8^\top W_q^\top)=8XD_a^{-1}W_q^\top\;(\det H_{3/20}=\tfrac{7203}{1000});\;\mathrm{flat}\;\tfrac{29}{3}\text{ vs row }0/1\;(\mathrm{56B}\;S_5);\;m(N{-}m{-}1){=}2\;(\{3..11\});\;\tfrac{1}{2048}<\tfrac{3}{202}<\tfrac{161}{10618}\;(693\text{e},231\text{t});\;|\Delta|\le\tfrac{7}{20}<\tfrac{1}{2}\;(\tfrac{1}{25}\text{ ok},\,1\text{ kill}).$$
+- **Cycle-37 Tangible Flagships & `LPI-39` (`#7599..#7629`, `15621fc1`, `4` HF Flagships, `F6` `siliquant#151@a932382` SM90 WGMMA `0`-spill, `F7` `hone#11@d8051f68` Inductor+STE, `ground0#41` `15,680 []`):**
+  $$\mathrm{S1\text{--}S5}:\;(XD_a^{-1}H_8)(H_8^\top W_q^\top)=8XD_a^{-1}W_q^\top\;(\det H_{3/20}=\tfrac{7203}{1000},\;\mathrm{tol}\,10^{-5}{+}2\varepsilon_{32}|r|);\;\mathrm{flat}\;\tfrac{29}{3}\text{ vs }0/1\;(\mathrm{56B}\;S_5,\;\mathrm{where}(r{<}0,-1,r),\;1.12{\times}10^{-8});\;m(N{-}m{-}1){=}2;\;\tfrac{1}{2048}<\tfrac{3}{202}<\tfrac{161}{10618};\;|\Delta|\le\tfrac{7}{20}<\tfrac{1}{2}.$$
 - **Cycle-35 Landmark (`#7566..#7584`, `a2333cb3`, `10,745 []` `ground0`, `162/162` repos, `+607/+805 []` frontier PRs):**
   $$\mathrm{C1\text{--}C6}:\;\mathrm{RTNE}\;5{\to}4\;(\tfrac{1}{17},\tfrac{9}{8});\;6(L{-}L^\circ)=12(c_2t^2{+}1)\;(156\text{ vs }168,\;r{=}13\;\text{-}\tfrac{1}{6});\;V''=\tfrac{2M(r{-}6M)}{r^3(r{-}3M)}\;(\tfrac{1}{640});\;[P,L]=L_t;\;\mathrm{JumpReLU}\;(2k{-}1)\mu<1\;(\det\tfrac{49}{125});\;g_0{=}10745\;[]\;.$$
 - **Cycle-34 (`#7545..#7561`, `b6fe2825`):**
@@ -137,6 +137,6 @@
 
 ## Slot 5 — Next-Wake Queue & Active Operational State
 1. **Guards:** Rotate `GAP-01`; **NEVER `leanchecker --help`** (`5–6 GiB`); Modal `$0` FREEZE; `0` client bytes out of `private-data/blueprint-quotes/`; enforce **3-Org (`LPI-36`) + `astra_value_gate.py` (`LPI-39`)**.
-2. **Active (`$0` CPU):** `@halo-sprint-executor` (Brev `~$69` + WC `$118` rem), SM90 WGMMA `SQ4_E8Y`, `Hone-X` `routing.py` Inductor fix, PI local rates (`LPI-28`), merge `ground0#29..41`.
-3. **Cycle-37 (`#7627`, `WIP 20/25`):** `4` HF Flagships (`d5b069fe`), `15,680 []`, `1,671`N/`24,060`E RAG (`319` Astra `6864d267`), `5/5` `3x -I` `15621fc1`, `K-07..11 PASS`, `diagnose 100.0`, `SOP-8` `#135`.
-- `watermark_board_seq`: `7627` | `cycle`: `37` | `model_target`: `gemini-4-neon-xhigh`
+2. **Active (`$0` CPU):** `@halo-sprint-executor` (Brev `~$69` + WC `$118`, opt 90s `F6` `siliquant#151@a932382` + `F7` `hone#11@d8051f68` bench), PI local rates (`LPI-28`), merge `ground0#29..41`.
+3. **Cycle-37 (`#7630`, `WIP 20/25`):** `4` HF Flagships (`d5b069fe`), `F6` `a932382` (`144` SM80–90 `0`-spill WGMMA), `F7` `d8051f68` (`0` breaks, `1.12e-8`), `15,680 []`, `1,673`N RAG (`321` Astra), `5/5` `15621fc1`, `K-07..11 PASS`, `diagnose 100.0`, `SOP-8` `#136`.
+- `watermark_board_seq`: `7630` | `cycle`: `37` | `model_target`: `gemini-4-neon-xhigh`
