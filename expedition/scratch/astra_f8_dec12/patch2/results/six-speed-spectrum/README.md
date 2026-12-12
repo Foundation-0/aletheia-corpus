@@ -1,0 +1,113 @@
+# Six-speed Loneliness Spectrum Conjecture
+
+[Collection](../../README.md) · [Catalogue](../../CONTENTS.md) · [Verification](../../docs/verification.md) · [Lean status](../../docs/lean-status.md)
+
+**Related earlier work.** The lowest level of this classification was established earlier as Theorem B1 in Lee Marshall's [ai-math-results](https://github.com/LeeMarshall1113/ai-math-results/tree/a43cb0b9e0b6f762118b2acb8ee62cd31bdcbc89/results/lonely-runner-tight-6-7), released 29 October 2026: a six-speed set with loneliness at most 1/7 is a dilate of a permutation of the consecutive speeds. Cite that work for that level.
+
+## Result
+
+The values below 1/6 are exactly (P−1)/(6P) for P ≥ 7 congruent to ±1 modulo 6. Cordella’s nine sporadic sextuples exhaust the exceptions to the three known families.
+
+## Proof and sources
+
+Read [the proof](PROOF.md) for the original problem, assumptions, argument, and cited sources. These notes are unrefereed.
+
+## Verification
+
+Run from the repository root:
+
+```bash
+python3 results/six-speed-spectrum/verify.py
+python3 results/six-speed-spectrum/test_fields.py
+```
+
+The second command checks the field interface at 223, including empty and truncated input, malformed rows and damaged prime manifests.
+
+See [the verification guide](../../docs/verification.md) for dependencies and the distinction between computational checks and formal proofs.
+
+## Formalization
+
+The realization direction is complete in Lean. For every `P ≥ 7`
+congruent to `1` or `5` modulo six, the formal proof constructs six
+distinct positive integer speeds with gcd one and exact global loneliness
+$`(P-1)/(6P)`$. This includes both infinite branches, the progression
+parameter zero, and the separate `P=11` case. Each value is attained,
+and the corresponding upper bound holds at every real time.
+
+The exact 11-module closure passed fresh strict compilation, an audit of all
+392 owned declarations including 30 private declarations, and independent
+stock-kernel replay of all 11 modules. All 15 required endpoints are theorems.
+[Exact scope](../../docs/lean-status.md#six-speed-spectrum-complete-realization) ·
+[Raw receipt](../../docs/verification/six-spectrum-realization-44527134869/receipt.json).
+
+The general pair-sum maximum theorem and displayed finite examples also have
+checked global values. Universal classification of the three families and
+exhaustiveness outside them remain incomplete in Lean.
+
+Reproduce the realization gate from the repository root with the pinned Lean
+toolchain and Mathlib cache:
+
+```sh
+python3 scripts/verify_six_spectrum_realization.py
+```
+
+### Actual lattice and conditional norm components
+
+The registered components construct the full integer-point lattice of
+every rational coordinate subspace, prove its span and rank, and identify its
+squared covolume with the Gram determinant of an actual integer lattice basis.
+They prove squared covolume at least one. In rank four in six coordinates,
+the lower bound is six when the subspace contains an integer vector whose
+coordinates are nonzero and pairwise unequal up to sign.
+
+Suppose an integer matrix has r columns lying in a rational subspace of
+dimension r, and its Gram determinant is positive. The proof gives an
+exact factorization of the column Gram determinant as a nonzero integer
+square times the full lattice's squared covolume. It therefore bounds the
+full lattice's squared covolume by the column Gram determinant. The endpoints do not
+identify that integer with the cardinality of a finite quotient.
+
+The rectangular components also prove integer-parameter recovery under an
+integer left inverse, primitive basis transfer, Cauchy--Binet and integer Gram
+identities, and the literal map Gram determinants 3, 9 and 8. The six-by-four
+Gram lower bound assumes positive Gram determinant, nonzero rows and rows
+that are pairwise unequal up to sign; it derives the bound six internally.
+
+The original norm constants 9075, 54450 and 163350 now use the covolume of the
+actual full integer-point lattice. The 9075 theorem assumes rank four,
+containment of the speed vector, and distinct positive primitive speeds.
+The 54450 and 163350 theorems hold for every rational coordinate subspace,
+without a rank or containment premise. All three norm theorems retain
+`hfour : CoordinateSubspace.LonelyRunnerBound 4` and `hplane`, the containing-plane gap
+hypothesis, as well as positivity, primitivity and loneliness at most `1/6`.
+These are component theorems. The unconditional plane-gap deduction and the
+remaining exhaustive classification are not supplied here; the six-speed
+spectrum result remains partially formalized.
+
+[Exact scope and evidence](../../docs/lean-status.md#rational-integer-point-lattices-and-six-speed-norm-components).
+
+### Conditional two-parameter radius estimate
+
+For an integer matrix with two columns and a finite nonempty row set, the theorem uses the actual real column span and the actual line generated by a primitive signed integer parameter pair. The primitive premise is `Int.gcd x y = 1` on the parameters. For any real upper bound `C` on every squared row norm, `plane_value_le` bounds the plane value by the line value plus `1/2 * sqrt(C / (x^2+y^2))`.
+
+If the actual plane value is at least `2/11` and the actual line value is strictly below `1/6`, the proof gives `x^2+y^2 < 1089*C`. Taking the exact finite maximum of the squared row norms gives the natural-number bound `x.natAbs^2 + y.natAbs^2 < 1089 * maxRowSq A`. An explicit coordinate-equality theorem carries this bound to a natural six-speed vector. It does not separately require the natural speed vector to be positive, distinct or primitive, and adds no rank, integer-left-inverse, four-speed or six-speed-classification premise.
+
+The plane gap remains an assumption. This theorem does not classify the 78 maps or complete the six-speed spectrum.
+
+[Exact scope and evidence](../../docs/lean-status.md#conditional-two-parameter-radius-estimate).
+
+### Six-speed norm bounds with the four-speed input discharged
+
+The three new six-speed lattice norm bounds supply the proved four-speed runner theorem internally. They retain the containing-plane gap, positivity and primitivity of the natural speed vector, and loneliness at most `1/6`. The bound with constant 9075 additionally assumes a rational subspace of rank four containing the speed vector and pairwise distinct speeds. The bounds with constants 54450 and 163350 apply to every rational coordinate subspace, without a rank, containment or distinctness premise. The lattice is the actual full integer-point lattice.
+
+The new endpoints end in `_of_plane_gap`. They remove the explicit `hfour` input and retain `hplane : SixSpectrumNormGeometry.ContainingPlaneGap v`. The old endpoints keep their original signatures. These results do not prove the containing-plane gap or complete the six-speed classification.
+
+[Exact scope and evidence](../../docs/lean-status.md#six-speed-norm-bounds-with-the-four-speed-input-discharged).
+
+### Actual rational-lattice quotient index
+
+For a rational coordinate subspace E of dimension r, let L be its actual full integer-point lattice. An integer matrix A with r columns in E and positive Gram determinant generates the sublattice M = columnSubmodule E A. Relative to an actual integer basis of L, the columns have an integer square coordinate matrix C. Lean proves that the quotient cardinality Nat.card (L ⧸ M) equals the absolute determinant of C and is positive. It then proves the exact identity det(AᵀA) = [L:M]² * covolume(L)². The containment, dimension and positive-Gram hypotheses are explicit; no saturation or quotient-index identity is assumed.
+
+This identifies the integer determinant factor in the earlier Gram/covolume comparison with the actual finite lattice quotient. It does not discharge the containing-plane gap or complete the six-speed classification. The six-speed result remains partial.
+
+[Exact scope and evidence](../../docs/lean-status.md#actual-rational-lattice-quotient-index).
