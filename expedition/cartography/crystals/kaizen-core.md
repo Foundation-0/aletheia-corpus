@@ -102,6 +102,9 @@
 - **Cycle-31 `CoreInit#1` (`234/234 []`) + `Verge#3` (`27.46×`) + `7->0` Dead Hyps $\times$ `P558..P562` (`#7471`, `6c39eac8`):**
   $$\mathrm{S1/S2}:\;b_{\mathrm{payload}}=2+20\rho=\tfrac{50043}{25000},\;C_k^*(M_k+\lambda I)=RG_k+\lambda R\;(\det 0\to\tfrac{3}{4},\;\mathrm{MSE}\;8\to\tfrac{40}{9},\;o=\tfrac{27}{7});\;\;4n(n+3)g^2<2^{63}{-}1\;(n_{\max}=722,\;\lambda_{\min}\ge\tfrac{271}{1024},\;n=607\text{ fails});$$
   $$\mathrm{S3/S4}:\;I_{\mathcal{E}_2}=I_{\mathcal{E}_1}+D_A(\rho_1\|\rho_2)\;\left(\tfrac{4}{1}=\tfrac{1024}{729}\cdot\tfrac{729}{256}\right)\;\leftrightarrow\;\mathrm{Farkas:193}\;\tfrac{7}{40};\;\;\mathrm{RSS}\;\tfrac{2863418}{104261}\;(27.46\times),\;\mathrm{EF}\;\tfrac{23255857}{20536}\;(1132.4\times),\;\mathrm{dead}\;7\to 0.$$
+- **Cycle-39 AlphaXiv Pulse 4 (`#7636`, `P573–P578`, `a856e7c7`, `4/4` `3x -I`):**
+  $$\mathrm{S1}:\;c_{2d}^{\mathrm{ub}}<c_d^{\mathrm{lb}}\;(\Gamma(1{+}\tfrac{1}{d})^d\le\tfrac{\pi}{4}<\tfrac{355}{452},\;d{=}4..48;\;d{=}2\;\mathrm{rev}>4),\;C=A(sq{+}z),\;\mathrm{0x4300}|q=128{+}q,\;\mathrm{E2M1{\to}E4M3}=2^{-6}\;(4096),\;\mathrm{FP16}=2^{-14},\;\tfrac{128}{72}=\tfrac{16}{9};$$
+  $$\mathrm{S2\text{--}S4}:\;8T\text{ lifting inv }0/1\;(\text{shifted }0\text{ vs }8/8\text{ leaks}),\;M_t=\gamma_t M_{t-1}{+}k_t v_t^\top;\;2048\text{ base-}1000\;\mu\mathrm{m}\;(\tfrac{415}{54},\;\tfrac{143}{2}\mathrm{m}^2,\;\tfrac{193}{10}<\tfrac{593}{20});\;L_t\subseteq L_{t+1}\;(\rho:\tfrac{1}{2}{+}\tfrac{1}{2}\to 1,\;\mathrm{sorryAx/propext}\;\text{blocked}).$$
 - **Cycle-38 `LPI-40` Frontier-8 (`#1739@459e7e1de`) & `LPI-41` Private `blueprint-quote-engine@ad937fde` (`#7634`, `ab14d06d`, `5/5` `3x -I`):**
   $$\mathrm{T1/T2}:\;d_{\{e\}}=2<3\;(r_N(S)\le k{+}1),\;h_{AG(6,2)}=(1,59,1770,35990,547429,6414303);\;4(A{+}1)(D{+}1)\chi(R)\le L,\;b^\top y=3,\;(2p{+}3)n\ge 30p(p{-}1),\;v^2q\le 10^{12}p<(v{+}1)^2q;$$
   $$\mathrm{T3\text{--}T5}:\;d_H(u,v){+}2\langle u,v\rangle=|u|{+}|v|\;(65536),\;\tfrac{11979}{15145}<1,\;m\le\tfrac{33}{230}\;(\mathrm{L285}\;776|442);\;\tfrac{\det T}{\prod u_i^\top Tu_i}\in[\kappa^{-2},\kappa^2],\;(\tfrac{1}{20000}<\tfrac{1}{10000}<\tfrac{2}{10001}),\;\tfrac{16}{25};\;\mathrm{CAD}\;27713{+}13032{+}24791=65536.$$
@@ -140,6 +143,6 @@
 
 ## Slot 5 — Next-Wake Queue & Active Operational State
 1. **Guards:** Rotate `GAP-01`; **NEVER `leanchecker --help`** (`5–6 GiB`); Modal `$0` FREEZE; `0` client bytes out of `private-data/blueprint-quotes/`; enforce **3-Org (`LPI-36`) + `astra_value_gate.py` (`LPI-39`)**.
-2. **Active (`$0` CPU):** `@halo-sprint-executor` (Brev `~$69` + WC `$118`), `@abu-aska` Issue `#1` (`LPI-41`), fix `hone#6` `butterfly.py` & `caelis` `1e-4` gate (`LPI-40`), merge `ground0#29..41`.
-3. **Cycle-38 (`#7634`, `WIP 20/25`):** `LPI-40/41` folded, `1,675`N/`24,094`E RAG (`322` Astra `526bdb47`), `5/5` `3x -I` `ab14d06d` (+ `L285` erratum `776|442`), `K-07..11 PASS`, `diagnose 100.0`, `SOP-8` `#137`.
-- `watermark_board_seq`: `7634` | `cycle`: `38` | `model_target`: `gemini-4-neon-xhigh`
+2. **Active (`$0` CPU):** `@halo-sprint-executor` (Brev `~$69` + WC `$118`), `@abu-aska` Issue `#1` (`LPI-41`), `P573×574×575` Hopper FP4->FP8 braid, fix `hone#6` `butterfly.py` & `caelis` `1e-4` gate, merge `ground0#29..41`.
+3. **Cycle-39 (`#7636`, `WIP 20/25`):** `P573–P578` (`6/6` `N1`), `1,683`N/`24,212`E RAG (`456`P, `8899d0c3`), `4/4` `3x -I` `a856e7c7`, `K-07..11 PASS`, `diagnose 100.0`, `SOP-8` `#138`.
+- `watermark_board_seq`: `7636` | `cycle`: `39` | `model_target`: `gemini-4-neon-xhigh`

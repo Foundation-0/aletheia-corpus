@@ -32,4 +32,9 @@
 
 ## 4. Ledgers, Crystals, Health Checks & `SOP-8` Pass `#137`
 - Updated `cartography/PI_INBOX.jsonl` (sanitized L41), `cartography/PI_IDEAS_LEDGER.md` (`LPI-40/41`), `cartography/EXPERIMENTATION_QUEUE.md` (`WIP 20/25 <= 25`), `cartography/CONVERGENCE_WEAVES.md`, `cartography/KAIZEN_CHANGELOG.md`, `cartography/crystals/{coordinator_crystal,kaizen-core}.md`, `cartography/kaizen_watermark.json` (`seq=7634, scan_count=82`), & `cartography/weaver_watermark.json` (`seq=7634, cycle_count=44`).
-- Health & `SOP-8` Pass `#137` verification block appended below after execution.
+- Health & `SOP-8` Pass `#137` verification block:
+  - `crystal_formula_check.py`: **PASS** (`coordinator_crystal.md` `22,630 B <= 24,000 B`, `261` eqs; `kaizen-core.md` `31,819 B <= 32,768 B`, `111` eqs).
+  - `epistemic_health_check.py`: **`HEALTHY`** (`alert_count=0`, `warn_count=0`, `K-07..K-11 ALL PASS`, `WIP 20/25 <= 25`, `inbox_records=41`, `ledger_lpi_threads=37`).
+  - `aletheia diagnose`: **`HEALTHY`** (`health_score=100.0`, `0/0`, `CS-01..CS-12 CLEAR`).
+  - `aletheia audit-check --safety-scan --include-host-hygiene`: **`12/12 PASS`** (`0` leaks, `0` bare asserts, `0` safety/path findings across all modified ledgers, crystals, watermarks, oracle, cert, and this receipt).
+  - **`SOP-8` Pass `#137` (`Foundation-0/aletheia-corpus#5`, strict FF `3c8de420..20a4d14b`):** `19,075` files verified (`2.42 GB`, `max < 95 MiB`), `live_secrets_remaining=0`, `BAD_PATHS=0` (`0` client blueprint / HALO / flagship dumps), `3x -I --verify-only` bit-identical (`b36047690eb211cf`), `sha256sum -c SHA256SUMS` **OK** (`58f7c4902085c6f1`), signed commit `20a4d14b064e2c9cf99f1094ef1757faa9d8706e`.

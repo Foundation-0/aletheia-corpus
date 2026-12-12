@@ -261,6 +261,7 @@ EXCLUDED_NESTED_DIRS: dict[str, frozenset[str]] = {
         "platos_key_excavation",
         "plugin_backups_sop27",
         "pulse2_texts",
+        "pulse4_texts",
         "soko_packed24_transfer",
         "logs",
         "wc_wave_dec11",
@@ -350,6 +351,7 @@ EXCLUDED_CORPUS_FILENAMES: frozenset[str] = frozenset({
     "MINDMAP_EXECUTIVE_DATA_DEC11.json",
     "executive_mindmap_dec11.html",
     "pulse3_interpose_raw.json",
+    "pulse4_interpose_raw.json",
     "CAELIS_ASTRA_NEIGHBORHOODS_C36_DEC12.json",
 })
 EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({
