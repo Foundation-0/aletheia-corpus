@@ -102,6 +102,9 @@
 - **Cycle-31 `CoreInit#1` (`234/234 []`) + `Verge#3` (`27.46×`) + `7->0` Dead Hyps $\times$ `P558..P562` (`#7471`, `6c39eac8`):**
   $$\mathrm{S1/S2}:\;b_{\mathrm{payload}}=2+20\rho=\tfrac{50043}{25000},\;C_k^*(M_k+\lambda I)=RG_k+\lambda R\;(\det 0\to\tfrac{3}{4},\;\mathrm{MSE}\;8\to\tfrac{40}{9},\;o=\tfrac{27}{7});\;\;4n(n+3)g^2<2^{63}{-}1\;(n_{\max}=722,\;\lambda_{\min}\ge\tfrac{271}{1024},\;n=607\text{ fails});$$
   $$\mathrm{S3/S4}:\;I_{\mathcal{E}_2}=I_{\mathcal{E}_1}+D_A(\rho_1\|\rho_2)\;\left(\tfrac{4}{1}=\tfrac{1024}{729}\cdot\tfrac{729}{256}\right)\;\leftrightarrow\;\mathrm{Farkas:193}\;\tfrac{7}{40};\;\;\mathrm{RSS}\;\tfrac{2863418}{104261}\;(27.46\times),\;\mathrm{EF}\;\tfrac{23255857}{20536}\;(1132.4\times),\;\mathrm{dead}\;7\to 0.$$
+- **Cycle-42 Grand Unification (`#7662–#7667`, `98bdebed`, `6/6` `3x -I`, `B1–B19+B21`, `P579–P581`, `LPI-44..47`, `B26/28/29`):**
+  $$\mathrm{S1/S2}:\;K(q)=(\cos q{-}\tfrac{3}{5})^2{-}\tfrac{1}{50}\;(171^2{>}68^2{\cdot}5,\;N{=}6\;-\tfrac{3}{25}/{-}\tfrac{1}{100},\;\mathrm{SOS}\;0/1,\;\mathrm{KMM}\;\tfrac{3}{1},\;\mathrm{Crouz}\;4);\;\phi(h)=3h^2{-}2h^3,\;H_3=I_3{-}\tfrac{2}{3}\mathbf{1}\mathbf{1}^\top\;(\tfrac{2}{3}),\;\mathrm{B21}\;0.0458\mathrm{KL};$$
+  $$\mathrm{S3\text{--}S6}:\;L(4,\tfrac{129}{1000})=\tfrac{1049923}{2033282}>\tfrac{67}{130},\;\mathrm{tr}(e^{A+B})<\mathrm{tr}(e^Ae^B),\;\mathrm{CAT}(0)\;2\text{ vs }S^2\;\tfrac{4}{3},\;d_{14}=21;\;\varphi_2:\;K\;\tfrac{108}{8}=\tfrac{27}{2},\;C_{\mathbb{R}}^2\;\tfrac{3024}{32}=\tfrac{189}{2},\;C_{\mathbb{C}}^2=52,\;|z|^2=\varphi^4{+}12\varphi^2{+}144,\;\tfrac{13}{405}.$$
 - **Cycle-41 `LPI-42` Rut Breakout & `hist0ria` (`#7638–#7641`, Swarm C40 + Astra F9):**
   $$\mathrm{F9}:\;144{+}144\text{ vs }145{+}143\;(6{\to}7\text{ posts},\;3000{\to}3100\text{c},\;\mathrm{Kant.}\;161{\to}160);\;\mathrm{HX03}\;\texttt{ABCDEFGIL}\;9\mathrm{B}\;(99.12\%);\;F_3\;\kappa=\tfrac{39}{4}\Rightarrow -\tfrac{1784}{15}\;(696\kappa^2{-}6325\kappa{-}5625{=}0,\;\kappa{>}9.9037);\;\mathrm{PAL}\;10591/10591,\;\mathrm{Hayashi}\;24/24,\;\mathrm{H2}\;21\text{-}9\text{-}2.$$
 - **Cycle-39 AlphaXiv Pulse 4 (`#7636`, `P573–P578`, `a856e7c7`, `4/4` `3x -I`):**
@@ -124,11 +127,11 @@
   $$\mathrm{S3\text{--}S7}:\;\mathrm{HXv2}\;L=\tfrac{3}{4}\;(\mathrm{W3C}\;S{\ge}K,\;\mathrm{E8\text{-}DI}\;+0.95/+0.91,\;S_5\text{-irrep}\;G_{\mathrm{inv}}{+}\sigma(\beta)\Delta G_{\mathrm{std}}\;2.7237),\;\mathrm{W3B}\;(a^*{\sim}c_1\tfrac{d}{m}{+}c_2\sin^2\theta),\;\mathrm{M6}\;(D{-}I)^2=0\;\text{+Cayley},\;\mathrm{RelVerge}\;24\;[],\;\mathrm{McN}=\tfrac{3}{8}.$$
 
 ## Slot 2 — Active Proofs, Counterexamples & Obstructions
-1. **`S105` General-$q$ Matroid Axioms CLOSED (`cartography/RECOVERY_AND_CONVERGENCE_MAP.md` §2.1 & `scratch/kaizen_core_verify_all.py`):** Degree $\le q^{k-2} < q^{k-1}$ forces global block disjointness $\mathcal{F}_{a_1} \cap \mathcal{F}_{a_2} = \emptyset$; degree $\le q^{k-3}$ forces intra-family $\operatorname{rk}_G(B_1 \cap B_2) \le k-2$; on $|S|=0$ colines $A$ ($\operatorname{rk}_G = k-1$), cross-family overlaps (`7,168` on $A_2$) induce a 1-to-1 partial matching $(B \setminus A) \leftrightarrow \{p_a\}$, preserving exact coline partitions. Exhaustive $A_2$ check: `97,246/97,246` hyperplanes, `28,392/28,392` colines (`0` errors).
-2. **Incentre Theorem Angle-Free Proof CLOSED (`RECOVERY_AND_CONVERGENCE_MAP.md` §2.2):** On $S^1$, $w_1/u_2 + u_2/w_1 = w_1/u_3 + u_3/w_1 \iff \frac{u_3-u_2}{w_1 u_2 u_3}(w_1^2 - u_2 u_3) = 0 \implies w_k^2 = (u_1 u_2 u_3)\overline{u_k} \implies \sum a_k w_k^2 = U \overline{\sum a_k u_k} = 0$.
-3. **Constructive Sharpness of $R_{\mathrm{opt}}$ CLOSED (`RECOVERY_AND_CONVERGENCE_MAP.md` §2.3):** Diagonal construction $P = 0_b \oplus P_2$, $Q = \alpha I_b \oplus (-\beta) I_r [\oplus (-\mu)]$ achieves $\operatorname{rank}(P) = \max(1, \lceil R_{\mathrm{opt}} \rceil)$ across both regimes because $r \ge bu/t \iff \frac{t^2}{b} + \frac{u^2}{r} \le \frac{t(u+t)}{b} < S$.
-4. **PR `#40` False Attributions (`RECOVERY_AND_CONVERGENCE_MAP.md` §1.1):** (i) `HoloSphere` `#45`, (ii) `QuatStrang`, (iii) `s117` `8.113 MiB`, (iv) `S259` identical $I_1(V^{(B)})/I_1(V^{(A)})$, (v) `S161`, (vi) `SchurSteklov` (`230` thms).
-5. **Guard Counterexamples:** $H = -I_3 \implies n_+(H) = 0 < (\operatorname{tr} H)^2/\|H\|_F^2 = 3$; Holm $\min p_{\mathrm{Holm}} = m / (B + 1)$ (`19/1001` at $B=1000$); $2I$ commutators (`14,400`) hit order `5` (`1,440`).
+1. **`S105` Matroid (`RECOVERY_AND_CONVERGENCE_MAP.md` §2.1):** Degree $\le q^{k-2} < q^{k-1}$ forces $\mathcal{F}_{a_1} \cap \mathcal{F}_{a_2} = \emptyset$; degree $\le q^{k-3}$ forces $\operatorname{rk}_G(B_1 \cap B_2) \le k-2$; $|S|=0$ colines $A$ ($\operatorname{rk}_G = k-1$) induce 1-to-1 $(B \setminus A) \leftrightarrow \{p_a\}$ (`A_2`: `97,246` hyp, `28,392` col, `0` err).
+2. **Incentre (§2.2):** On $S^1$, $w_1/u_2 + u_2/w_1 = w_1/u_3 + u_3/w_1 \iff \frac{u_3-u_2}{w_1 u_2 u_3}(w_1^2 - u_2 u_3) = 0 \implies w_k^2 = (u_1 u_2 u_3)\overline{u_k} \implies \sum a_k w_k^2 = U \overline{\sum a_k u_k} = 0$.
+3. **$R_{\mathrm{opt}}$ Sharpness (§2.3):** $P = 0_b \oplus P_2$, $Q = \alpha I_b \oplus (-\beta) I_r [\oplus (-\mu)]$ attains $\operatorname{rank}(P) = \max(1, \lceil R_{\mathrm{opt}} \rceil)$ via $r \ge bu/t \iff \frac{t^2}{b} + \frac{u^2}{r} \le \frac{t(u+t)}{b} < S$.
+4. **PR `#40` False Attributions (§1.1):** (i) `HoloSphere#45`, (ii) `QuatStrang`, (iii) `s117` `8.113M`, (iv) `S259` $I_1(V^{(B)})/I_1(V^{(A)})$, (v) `S161`, (vi) `SchurSteklov`.
+5. **Guards:** $H = -I_3 \implies n_+(H) = 0 < (\operatorname{tr} H)^2/\|H\|_F^2 = 3$; Holm $\min p_{\mathrm{Holm}} = m / (B + 1)$ (`19/1001`); $2I$ (`14,400`) hit ord `5` (`1,440`).
 
 ## Slot 3 — Typed Cross-Track Seams (`Op A <-> Op B`)
 1. **`C1+C2+C8` Schur/Farkas:** `TORUS_CONTENT_REPORT.md:30-37` (`P M P^\top = L D L^\top`) $\leftrightarrow$ `W1aYDeltaFarkas.lean:16-90` ($\Lambda_2$) $\leftrightarrow$ `pc-wsc#5` ($\tau G_A - G_A G_B G_A \succeq 0$) $\leftrightarrow$ `point-charges` $n=8$ (`51>49`) $\leftrightarrow$ `gfq-codes` (`20` LP).
@@ -140,11 +143,11 @@
 7. **Cycle-3 (`99fef7e1`):** $C(A)=(I-A)(I+A)^{-1}$ (`56215009/40000 -> 1/1`, `10517/784`, $S^\dagger S=I$); `schur_coupling_k2` (`10/109999`, `13/17`, `9/25`).
 
 ## Slot 4 — Living PI Threads (`PI_IDEAS_LEDGER.md` & `PI_INBOX.jsonl`)
-- **Live (`LPI-01..28,31..42`):** **`LPI-42` 72h Post-HALO** (Blueprint BOM + Hone `24B/32B` + `hist0ria` `#1/#3/#4`), `LPI-41` PRIVATE `blueprint-quote-engine@ad937fde`, `LPI-40` `#1739@459e7e1de`, 4 HF Flagships, `LPI-19` `P573–578`, `ground0#41` (`15,680 []`), `LPI-36/39` (NO new meta-SOPs, 7d pause new repos).
+- **Live (`LPI-01..28,31..47`):** **`LPI-47` `P581` `h1neolzr7f` ($\varphi_2$ `94.5×`/MaleCNS/`B29`)**, `LPI-46` (`B27/28`), `LPI-45` `P580` (`B25/26`), `LPI-44` `P579` (`B20–24`, `B21` WIN), `LPI-42` `B1–B19`, `ground0#41` (`15,680 []`).
 - **Rescued (`67/67`):** `HWI-204.1/340.1/380.1–3/472.1/608.3/609.1/618.1` ($\Delta^3$)`/644.1–645.1/190.1`.
 
 ## Slot 5 — Next-Wake Queue & Active Operational State
 1. **Guards:** Rotate `GAP-01`; **NEVER `leanchecker --help`**; Modal `$0`; `WC_PRIV=0`; `0` client bytes; **NO new meta-SOPs**.
-2. **72h Post-HALO (Dec 14–17):** Blueprint invariant-BOM (`0/1000`), Hone `24B/32B` persistent state vs `ABCDEFGIL`, `hist0ria` `img 113`/Hayashi/PAL `10,591/10,591` + merge `#1/#3/#4`.
-3. **Cycle-41 (`#7641`, `WIP 20/25`):** `LPI-42` F9+C40 folded, `1,686`N/`24,242`E RAG (`323` Astra `a41ecbc0`), `K-07..11 PASS`, `diagnose 100.0`, `SOP-8` `#139`.
-- `watermark_board_seq`: `7641` | `cycle`: `41` | `model_target`: `gemini-4-neon-xhigh`
+2. **Active Dispatches (`LPI-44..47`):** `B22` (`CAT(0)`), `B23` (`ERH`), `B25` (`SC-O1`), `B26` (`SC-O4` `A_8`), `B27` (`continuum` $\varphi_2$+MaleCNS), `B28` (`siliquant` `Z10×H3`), `B29` (`silikernels` Monarch-FWHT).
+3. **Cycle-42 (`#7667`, `WIP 21/25`):** `B1–B19+B21` + `P579–P581` + `LPI-44..47` folded, `1,710`N/`24,410`E RAG (`344` Astra `aa652c6f`), `98bdebed` `6/6`, `K-07..11 PASS`, `diagnose 100.0`, `SOP-8` `#140`.
+- `watermark_board_seq`: `7667` | `cycle`: `42` | `model_target`: `gemini-4-neon-xhigh`

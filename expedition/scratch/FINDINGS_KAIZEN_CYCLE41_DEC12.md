@@ -7,4 +7,9 @@
   3. **Post-HALO 72h Plan (Dec 14–17):** 7-day pause on paper sweeps & new standalone repos; fund Blueprint invariant-BOM (`0/1000`), Hone `24B/32B` persistent state vs `ABCDEFGIL`, & `hist0ria`/PAL repair + `#1/#3/#4` merge.
 - **RAG Refresh (`cartography/epistemic_rag.sqlite`):** `EPISTEMIC_WEB_INDEX.json` (`a515a28e1a4b`, `1,310`N, `7,020` conns) -> **`1,686` nodes / `24,242` edges** (`323` public Astra receipts `a41ecbc0393b`, `2` private HALO skipped, `verified=true`, `wc_priv_hits=0`, `home_path_hits=0`).
 - **Ledgers, Crystals, Watermarks & Verification:** Sanitized `PI_INBOX.jsonl:42`, added `LPI-42` to `PI_IDEAS_LEDGER.md` & `EXPERIMENTATION_QUEUE.md` (`WIP 20/25 <= 25`), patched both crystals & watermarks (`seq=7641`), excluded board `#7640` in `compile_aletheia_corpus.py`.
-- Health & `SOP-8` Pass `#139` verification block appended below after execution.
+- Health & `SOP-8` Pass `#139` verification block:
+  - `crystal_formula_check.py`: **PASS** (`coordinator_crystal.md` `23,738 B <= 24,000 B`, `274` eqs; `kaizen-core.md` `32,128 B <= 32,768 B`, `111` eqs).
+  - `epistemic_health_check.py`: **`HEALTHY`** (`alert_count=0`, `warn_count=0`, `K-07..K-11 ALL PASS`, `WIP 20/25 <= 25`, `inbox_records=42`).
+  - `aletheia diagnose`: **`HEALTHY`** (`health_score=100.0`, `0/0`, `CS-01..CS-12 CLEAR`).
+  - `aletheia audit-check --safety-scan --include-host-hygiene`: **`9/9 PASS`** (`0` leaks, `0` bare asserts, `0` safety/path findings).
+  - **`SOP-8` Pass `#139` (`Foundation-0/aletheia-corpus#5`, strict FF `eed37ecf..55d5fda2`):** `19,093` files verified (`2.43 GB`, `max < 95 MiB`), `live_secrets_remaining=0`, `BAD_PATHS=0`, `BOARD_7640_LEAKS=0` (`#7640` & private HALO strictly excluded; `0` client bytes), `3x -I --verify-only` bit-identical (`4a39a10b6d9af980`), `sha256sum -c SHA256SUMS` **OK** (`3fba1826f6878489`), signed commit `55d5fda2`.

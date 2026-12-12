@@ -1,0 +1,39 @@
+# Astra Build 11 (`FRONTIER_OPEN_PROBLEM`): `Foundation-0/math0` — Exact Symbolic Stepanov Auxiliary-Polynomial & Effective Diophantine Sharpness Engine
+
+VALUE_GATE_CATEGORY: FRONTIER_OPEN_PROBLEM
+TANGIBLE_DELIVERABLE: One condensed PR on Foundation-0/math0 (feat/stepanov-auxiliary-frontier) delivering an exact finite-field and exact-Q symbolic Stepanov auxiliary-polynomial synthesizer with Hasse-Schmidt derivatives, computing sharp explicit curve point-counting bounds over F_q (vs Hasse-Weil, Serre, and exact brute-force point counts) and effective rational irrationality measures for algebraic numbers via Wronskian/Padé-Stepanov auxiliary forms, with explicit Frobenius-collapse and Dyson-index obstructions proved and verified across three isolated modes.
+WHY_FRONTIER_ULTRA: Automating non-trivial Stepanov auxiliary-polynomial construction with exact Hasse-Schmidt hyperderivatives in positive characteristic (avoiding p-factorial collapse) and exact rational Wronskian non-vanishing certificates for effective Thue-Siegel-Roth / Padé irrationality exponents — while mapping the exact boundary where single-variable Stepanov succeeds vs where multi-variable Dyson/Faltings obstructions force extra structure — requires deep arithmetic geometry, exact computer algebra, and sharp extremal reasoning.
+ANTI_ROTE_CONFIRMATION: Zero rote textbook Lean re-codification, zero standalone -certs repos, zero duplicate PRs; builds a real executable exact symbolic number-theory research engine in Foundation-0/math0 producing new quantitative sharpness frontiers and certified non-vanishing witnesses.
+
+## Context & Hard Resource / Hygiene Rules
+- **Target Repo & Clean Worktree:** `[REDACTED_SECRET:unix_home_path]/Projects/math0-stepanov` on fresh branch `feat/stepanov-auxiliary-frontier` off `origin/main` (`Foundation-0/math0`). Do NOT modify `[REDACTED_SECRET:unix_home_path]/Projects/math0`.
+- **Host Constraints:** CPU-only (`CUDA_VISIBLE_DEVICES=""`), peak RAM strictly `< 1.5 GiB`, total test + frontier sweep runtime `< 60s`. Use `$HOME/.venvs/aletheia-gpu/bin/python3 -I -B` or `python3 -I -B` (pure exact Python `int` / `fractions.Fraction` / `SymPy` if installed; zero floating-point rounding in certificates!).
+- **Hygiene:** Zero `__pycache__` committed, `WEIGHTS=0`, zero `/home/<user>` paths, zero secrets, zero internal workflow IDs (`LPI-*`/`SOP-*`/`Track S*`), natural prose on PR/README/code.
+- **Inspect Existing Code First:** Inspect `README.md`, `pyproject.toml`, `.github/workflows`, and directory layout in `[REDACTED_SECRET:unix_home_path]/Projects/math0-stepanov` so the new package/module follows `Foundation-0/math0` conventions and passes CI cleanly. (Do NOT write giant slow Lean proofs — focus on fast exact symbolic Python/C11 mathematical discovery & certified exact-$\mathbb{Q}$ / $\mathbb{F}_q$ verification!)
+
+## Core Mathematical & Computational Deliverables
+1. **Exact Hasse-Schmidt Stepanov Auxiliary-Polynomial Engine Over $\mathbb{F}_q$ (Curves & Character Sums):**
+   - Implement exact finite-field arithmetic over $\mathbb{F}_p$ (and quadratic extensions $\mathbb{F}_{p^2}$) plus **exact Hasse-Schmidt hyperderivatives** $D^{(m)} f(x) = \sum_i \binom{i}{m} a_i x^{i-m}$ (explicitly contrasting against naive ordinary derivatives that suffer characteristic-$p$ $p!$ vanishing collapse at order $m \ge p$!).
+   - Implement an exact linear-algebra nullspace synthesizer constructing non-zero Stepanov auxiliary polynomials $P(x, y) = \sum_{j=0}^{J} A_j(x) y^j$ vanishing to exact certified Hasse-order $M$ at all $\mathbb{F}_q$-rational points (or quadratic-residue/Legendre points) of curves:
+     - **(a) Elliptic & Hyperelliptic curves $y^2 = f(x)$ over $\mathbb{F}_p$** ($p \in \{7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101\}$ and genus $g \in \{1, 2, 3\}$),
+     - **(b) Artin–Schreier curves $y^p - y = f(x)$ over $\mathbb{F}_{p^2}$** (explicitly testing the Frobenius-twist auxiliary basis!).
+   - **Frontier Sharpness Audit:** Automatically optimize the auxiliary degree/order parameters `(deg_A, M, twist)` and compare the **certified Stepanov upper/lower point-count bounds** head-to-head against:
+     1. Exact exhaustive point count `#C(F_q)` (independent brute-force oracle!),
+     2. Classical Hasse-Weil bound $q + 1 \pm 2g\sqrt{q}$,
+     3. Serre's refinement $q + 1 \pm g\lfloor 2\sqrt{q}\rfloor$, and Ihara/Oesterlé bounds where tighter.
+   - Report exact `(q, g, curve)` pairs where optimized Stepanov beats raw textbook Stepanov parameters, exact tightness ratio vs Hasse-Weil/Serre, AND the **exact obstruction** quantifying why single-curve degree-counting Stepanov loses an $O(g^{1/2})$ or constant factor relative to Weil cohomology on higher genus $g \ge 2$ unless augmented by Bombieri's Frobenius-shift trick!
+
+2. **Exact-$\mathbb{Q}$ Effective Diophantine Auxiliary-Polynomial & Wronskian Certifier (Thue–Siegel–Padé–Rickert):**
+   - Implement an exact rational (`fractions.Fraction` / exact integer) **hypergeometric / Padé-Stepanov auxiliary-polynomial builder + exact Wronskian non-vanishing certifier** computing **fully rigorous, explicit effective irrationality exponents $\mu_{\mathrm{eff}}(\alpha)$** and effective constants $C(\alpha)$ such that $|\alpha - p/q| > C(\alpha) q^{-\mu_{\mathrm{eff}}}$ for all $p/q \in \mathbb{Q}$!
+   - Compute explicit certified effective bounds for concrete classical targets:
+     - **Cubic roots:** $\sqrt[3]{2}$ (comparing Liouville $\mu = 3$, classical Thue-Siegel-Baker, Baker 1964 $\mu = 2.955$, Chudnovsky/Bennett $\approx 2.45$), $\sqrt[3]{17}$, $\sqrt[3]{19/20}$ (near-1 rational-proximity amplification where Padé-hypergeometric Stepanov yields dramatic $\mu_{\mathrm{eff}} \ll 2.5$!),
+     - **Simultaneous / Multi-Logarithm / Near-1 Binomial Forms:** $(1 - 1/N)^{1/3}$ and $(1 + 1/N)^{1/4}$ across $N \in \{8, 16, 20, 64, 128\}$, mapping the exact threshold $N_{\mathrm{crit}}$ where the certified effective exponent crosses below Liouville's `3` and approaches Roth's `2 + \epsilon`!
+   - **Exact Obstruction Audit (Roth/Dyson Threshold):** Explicitly verify and quantify the exact index/non-vanishing obstruction showing why **1-variable** Padé/hypergeometric Stepanov works effectively ONLY when $\alpha$ admits a strong rational base approximation ($|\alpha - a/b| \ll b^{-1}$), whereas arbitrary algebraic numbers without a good seed hit the exact **Siegel-exponent / ineffective-Dyson wall**!
+
+3. **Full Verification & Condensed PR:**
+   - Every finite-field and rational bound MUST be independently checked by a zero-shared-code exact oracle (`int` / `Fraction` brute-force point count, exact Hasse-derivative evaluation at every point, exact Wronskian determinant $\neq 0$, exact convergent test against high-precision continued-fraction best rational approximations!).
+   - Pass all existing + new tests in 3 isolated modes (`-I -B`, `-I -O -B`, `-I -B -W error`, zero bare `assert`s in library code), and run `$HOME/.local/bin/aletheia audit-check --safety-scan .` (`PASS`, `0` secrets, `0` host paths, `WEIGHTS=0`).
+   - Commit cleanly on `feat/stepanov-auxiliary-frontier`, push to `origin`, and open **ONE condensed PR** on `Foundation-0/math0`, confirming GitHub CI passes!
+
+## Deliverable
+- Write a crisp `<=30L` receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_ASTRA_B11_MATH0_STEPANOV_DEC12.md` with: PR URL + commit SHA + CI status, exact $\mathbb{F}_q$ Stepanov vs Hasse-Weil/Serre/exact-count sharpness table (including Frobenius-shift gain & characteristic-$p$ naive-derivative collapse witness!), exact effective $\mu_{\mathrm{eff}}(\alpha)$ table for $\sqrt[3]{2}$, $\sqrt[3]{17}$, and $(1 \pm 1/N)^{1/k}$ with exact $N_{\mathrm{crit}}$ crossover & Wronskian non-vanishing certificates, honest obstruction diagnosis, and 3-mode + `audit-check` verdicts.

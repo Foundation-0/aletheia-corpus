@@ -342,8 +342,20 @@ EXCLUDED_CORPUS_FILENAMES: frozenset[str] = frozenset({
     "sili_vertical_prepub_backup.bundle",
     "FINDINGS_ASTRA_W3A_HALO_REMEDIATION_DEC11.md",
     "FINDINGS_ASTRA_HALO_DEEP_OPT_DEC12.md",
+    "FINDINGS_HALO_CUTOVER_RECEIPT_DEC12.md",
+    "FINDINGS_HALO_FINAL_SPRINT_DEC12.md",
+    "FINDINGS_WC_CREDIT_SOP26_FIX_DEC11.md",
+    "FINDINGS_WC_HALO_READINESS_DEC12.md",
+    "FINDINGS_WC_MULTIMODAL_BURN_DEC11.md",
+    "FINDINGS_WC_SHOWCASE_PR5_FIX_DEC12.md",
     "PROMPT_ASTRA_FRONTIER1_HALO_DEEP_OPT.md",
+    "BRIEF_HALO_FINAL_CUTOVER.md",
+    "BRIEF_halo_final_cutover.md",
     "BRIEF_HALO_FINAL_SPRINT_EXECUTOR.md",
+    "BRIEF_WC_HALO_READINESS_AUDIT.md",
+    "BRIEF_WC_SHOWCASE_PR5_FIX.md",
+    "BRIEF_wc_credit_sop26_fix.md",
+    "BRIEF_wc_multimodal_burn.md",
     "REPORT_ASTRA_W3A_HALO_REMEDIATION_DEC11.md",
     "PROMPT_ASTRA_W3A_HALO_REMEDIATION.md",
     "PROMPT_ASTRA_W2A_HALO_DEFECTS.md",
@@ -353,6 +365,8 @@ EXCLUDED_CORPUS_FILENAMES: frozenset[str] = frozenset({
     "pulse3_interpose_raw.json",
     "pulse4_interpose_raw.json",
     "CAELIS_ASTRA_NEIGHBORHOODS_C36_DEC12.json",
+    "INTERPOSE_C42_PORTALS_DEC12.json",
+    "astra_b21_pcwsc_robust_cut_rank_dec12.log",
 })
 EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({
     5681, 5684, 5786, 5787,
@@ -371,6 +385,7 @@ EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({
     7449, 7450, 7451, 7452, 7453, 7454, 7455,
     7458,
     7640,
+    7643, 7644, 7645, 7646,
 })
 EXCLUDED_BOARD_PRIVATE_HALO_CUTOFF_SEQ = 7240
 PRIVATE_WC_HALO_BOARD_TOKENS: tuple[str, ...] = (
