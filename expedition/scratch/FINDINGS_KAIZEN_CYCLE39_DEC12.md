@@ -27,4 +27,9 @@
 ## 3. Ledgers, Crystals, Health Checks & `SOP-8` Pass `#138`
 - Updated `cartography/EXPERIMENTATION_QUEUE.md` (`WIP 20/25 <= 25`), `cartography/CONVERGENCE_WEAVES.md` (`K-11` `P573–P578`), `cartography/KAIZEN_CHANGELOG.md`, `cartography/crystals/{coordinator_crystal,kaizen-core}.md`, `cartography/kaizen_watermark.json` (`seq=7636, scan_count=83`), & `cartography/weaver_watermark.json` (`seq=7636, cycle_count=45, portal_head=578`).
 - Excluded `pulse4_texts` & `pulse4_interpose_raw.json` in `publish/aletheia-corpus/tools/compile_aletheia_corpus.py` (`0` 3rd-party raw paper dumps).
-- Health & `SOP-8` Pass `#138` verification block appended below after execution.
+- Health & `SOP-8` Pass `#138` verification block:
+  - `crystal_formula_check.py`: **PASS** (`coordinator_crystal.md` `23,621 B <= 24,000 B`, `271` eqs; `kaizen-core.md` `32,577 B <= 32,768 B`, `113` eqs).
+  - `epistemic_health_check.py`: **`HEALTHY`** (`alert_count=0`, `warn_count=0`, `K-07..K-11 ALL PASS` incl. `K-11` `P569..P578` `0` uncovered, `WIP 20/25 <= 25`).
+  - `aletheia diagnose`: **`HEALTHY`** (`health_score=100.0`, `0/0`, `CS-01..CS-12 CLEAR`).
+  - `aletheia audit-check --safety-scan --include-host-hygiene`: **`10/10 PASS`** (`0` leaks, `0` bare asserts, `0` safety/path findings).
+  - **`SOP-8` Pass `#138` (`Foundation-0/aletheia-corpus#5`, strict FF `20a4d14b..eed37ecf`):** `19,084` files verified (`2.42 GB`, `max < 95 MiB`), `live_secrets_remaining=0`, `BAD_PATHS=0` (`pulse4_texts` & `pulse4_interpose_raw.json` excluded; `0` client/HALO/flagship dumps), `3x -I --verify-only` bit-identical (`ae1a2b79130f3949`), `sha256sum -c SHA256SUMS` **OK** (`628e47d72b8f4278`), signed commit `eed37ecf`.
