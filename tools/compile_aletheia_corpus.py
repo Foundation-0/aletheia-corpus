@@ -367,6 +367,16 @@ EXCLUDED_CORPUS_FILENAMES: frozenset[str] = frozenset({
     "CAELIS_ASTRA_NEIGHBORHOODS_C36_DEC12.json",
     "INTERPOSE_C42_PORTALS_DEC12.json",
     "astra_b21_pcwsc_robust_cut_rank_dec12.log",
+    "astra_b23_openai_verge_pressure_lp_dec12.log",
+    "astra_b24_openai_algo_phys_dec12.log",
+    "astra_b29_silikernels_h1neolzr7f_dec12.log",
+    "astra_b37_siliquant_wave6_braid_dec12.log",
+    "BRIEF_ASTRA_B24_OPENAI_ALGO_PHYS.md",
+    "FINDINGS_ASTRA_B24_OPENAI_ALGO_PHYS_DEC12.md",
+    "BRIEF_WC_SHOWCASE_FIX.md",
+    "FINDINGS_WC_SHOWCASE_FIX_DEC12.md",
+    "BRIEF_FLAGSHIP_HF_AND_CREDITS_CARBON.md",
+    "FINDINGS_FLAGSHIP_HF_CREDITS_CARBON_DEC12.md",
 })
 EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({
     5681, 5684, 5786, 5787,
@@ -386,6 +396,7 @@ EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({
     7458,
     7640,
     7643, 7644, 7645, 7646,
+    7676, 7677, 7679, 7682,
 })
 EXCLUDED_BOARD_PRIVATE_HALO_CUTOFF_SEQ = 7240
 PRIVATE_WC_HALO_BOARD_TOKENS: tuple[str, ...] = (

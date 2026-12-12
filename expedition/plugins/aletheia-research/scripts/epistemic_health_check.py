@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lean standalone Epistemic Health Checker (`K-07..K-11`, `SOP-21`/`SOP-26` Restoration; stdlib-only).
+"""Lean standalone Epistemic Health Checker (`K-07..K-12`, `SOP-21`/`SOP-26`/`SOP-28`; stdlib-only).
 
 Complements mechanical `kaizen_session_scanner.py` (`K-01..K-06`) by auditing scientific &
 epistemic retention directly (`GAP-02..GAP-08` from `cave-expedition` Issue #39 / PR #40 + `LPI-13`):
@@ -13,12 +13,17 @@ epistemic retention directly (`GAP-02..GAP-08` from `cave-expedition` Issue #39 
   - K-11: Portal anti-skim convergence depth check (`SOP-26` / `CS-36`): verifies recent portal
           batches in `frontier_portals.md` have matching convergence/braid receipts in
           `CONVERGENCE_WEAVES.md` or `scratch/PORTALS_*_CONVERGE*.md` (warning on skimmed portals).
+  - K-12: Tangential aperture & anti-tunnel-vision concentration check (`SOP-28` / `LPI-49`):
+          classifies active open queue rows & recent frontier wave dispatches across 5 orthogonal
+          pillars using exact-Q top-2 share (> 3/4), Herfindahl H (> 1/2), normalized Herfindahl
+          H* (> 1/2), and active orthogonal strike presence (`>= 1` outside top-2 cluster).
 
 Zero bare asserts, LF-only, zero host-path leaks, R4-parity clean across `-I -B`, `-I -O -B`, `-I -B -W error`.
 """
 from __future__ import annotations
 
 import argparse
+from fractions import Fraction
 import importlib.util
 import json
 import os
@@ -279,6 +284,212 @@ def check_k11_portal_convergence_depth(exp: Path, *, recent_window: int = 10) ->
     }
 
 
+_K12_PILLAR_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "Physics/Materials/Metrology",
+        re.compile(
+            r"\b(physics|continuum|optifab|optical|phase[- ]?unwrap|interferometr|spin[- ]?chain|"
+            r"quantum|hamiltonian|truss|prestress|bloch|caelis|causal[- ]?current|thermodynamic|"
+            r"gravity|stieltjes|hankel|material|metrology|so\(3\)|riesz|nedo|thomson[- ]?schur|"
+            r"modulo[- ]?adc|hinged)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "Biology/Connectomics/History",
+        re.compile(
+            r"\b(connectome|drosophila|flyem|endocrine|biology|bio[- ]?connect|hist0ria|historia|"
+            r"bayt|heritage|islamic|historical|philology|corpus[- ]?sync|classical[- ]?corpora)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "ML/Quant/Kernels",
+        re.compile(
+            r"\b(hone|siliquant|silikernels|quant|gguf|halo|smollm|gemma|qwen|tokgroup|"
+            r"tokenizer|llm|lora|bpw|wgmma|cuda|neural|hf[- ]?card|hf[- ]?pareto|e8qat|strataflux|"
+            r"voronoi|jerk|d3[- ]?jerk)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "Pure Math/Geometry/Lean",
+        re.compile(
+            r"\b(lean|math0|incentre|sphere[- ]?cover|four[- ]?cube|six[- ]?cube|borsuk|gram|"
+            r"proof|retrodiction|triad|core[- ]?init|verge|formal|schur|algebraic|lattice|"
+            r"quotient[- ]?lp|split[- ]?reflection|expander|golden[- ]?thompson)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "Commercial/Systems/Tooling",
+        re.compile(
+            r"\b(blueprint|quote|cad|dxf|commercial|grant|compute|burn|pr[- ]?merge|upstream|"
+            r"alphaxiv|portal|crystal|kaizen|aletheia|sop28|tangential[- ]?aperture|cave|"
+            r"credential|audit[- ]?resync|tangible[- ]?frontier)\b",
+            re.IGNORECASE,
+        ),
+    ),
+)
+_WAVE_BRIEF_RE = re.compile(r"^BRIEF_ASTRA_B(\d+)_.*\.md$")
+
+
+def _classify_k12_pillar(title: str, body: str) -> str:
+    scores: dict[str, int] = {}
+    for name, pat in _K12_PILLAR_RULES:
+        scores[name] = 3 * len(pat.findall(title)) + len(pat.findall(body))
+    best_name = _K12_PILLAR_RULES[-1][0]
+    best_score = -1
+    for name, _ in _K12_PILLAR_RULES:
+        sc = scores[name]
+        if sc > best_score:
+            best_score = sc
+            best_name = name
+    return best_name
+
+
+def check_k12_tangential_aperture(exp: Path, *, wave_window: int = 5) -> dict[str, Any]:
+    """K-12 Tangential Aperture & Anti-Tunnel-Vision Monitor (`SOP-28` / `LPI-49`).
+
+    Computes exact rational top-2 domain share, raw Herfindahl H = sum(p_i^2),
+    normalized Herfindahl H* = (D*H - 1)/(D - 1), and active orthogonal strike count
+    across 5 domain pillars from active open rows of `EXPERIMENTATION_QUEUE.md` plus
+    the latest `wave_window` numbered frontier wave briefs (`scratch/BRIEF_ASTRA_B*.md`).
+    """
+    q_md = exp / "cartography" / "EXPERIMENTATION_QUEUE.md"
+    scratch = exp / "scratch"
+    counts: dict[str, int] = {name: 0 for name, _ in _K12_PILLAR_RULES}
+    queue_open_items = 0
+    wave_dispatch_items = 0
+
+    if not q_md.is_file():
+        return {
+            "gate": "K-12",
+            "status": "WARN",
+            "total_items": 0,
+            "queue_open_items": 0,
+            "wave_dispatch_items": 0,
+            "pillar_counts": counts,
+            "top2_pillars": [],
+            "top2_share": "0/1",
+            "herfindahl": "0/1",
+            "norm_herfindahl": "0/1",
+            "orthogonal_count": 0,
+            "orthogonal_share": "0/1",
+            "under_explored_pillars": [name for name, _ in _K12_PILLAR_RULES],
+            "warnings": ["EXPERIMENTATION_QUEUE.md missing; cannot audit K-12 tangential aperture"],
+        }
+
+    for line in q_md.read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.startswith("|") and re.search(r"\b(QUEUED|IN_PROGRESS|READY)\b", line):
+            cols = [c.strip() for c in line.strip("|").split("|")]
+            title = cols[1] if len(cols) > 1 else line[:80]
+            body = cols[4] if len(cols) > 4 else line
+            pillar = _classify_k12_pillar(title, body)
+            counts[pillar] += 1
+            queue_open_items += 1
+
+    if wave_window > 0 and scratch.is_dir():
+        numbered: list[tuple[int, Path]] = []
+        for p in scratch.iterdir():
+            if not p.is_file() or p.is_symlink():
+                continue
+            m = _WAVE_BRIEF_RE.match(p.name)
+            if m:
+                numbered.append((int(m.group(1)), p))
+        numbered.sort(key=lambda kv: (-kv[0], kv[1].name))
+        for _, p in numbered[:wave_window]:
+            head = p.read_text(encoding="utf-8", errors="replace")[:2048]
+            pillar = _classify_k12_pillar(p.name, head)
+            counts[pillar] += 1
+            wave_dispatch_items += 1
+
+    total = sum(counts.values())
+    d = len(_K12_PILLAR_RULES)
+    ordered = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    top2_pillars = [ordered[0][0], ordered[1][0]]
+    top2_sum = ordered[0][1] + ordered[1][1]
+    ortho_count = total - top2_sum
+    sum_sq = sum(v * v for v in counts.values())
+    under_explored = [
+        name for name, _ in sorted(
+            ((k, v) for k, v in counts.items() if k not in top2_pillars),
+            key=lambda kv: (kv[1], kv[0]),
+        )
+    ]
+
+    if total == 0:
+        return {
+            "gate": "K-12",
+            "status": "WARN",
+            "total_items": 0,
+            "queue_open_items": 0,
+            "wave_dispatch_items": 0,
+            "pillar_counts": counts,
+            "top2_pillars": top2_pillars,
+            "top2_share": "0/1",
+            "herfindahl": "0/1",
+            "norm_herfindahl": "0/1",
+            "orthogonal_count": 0,
+            "orthogonal_share": "0/1",
+            "under_explored_pillars": under_explored,
+            "warnings": ["TUNNEL_VISION_ALERT: 0 active open queue/wave items found for K-12 aperture check"],
+        }
+
+    top2_share = Fraction(top2_sum, total)
+    raw_h = Fraction(sum_sq, total * total)
+    norm_h = (raw_h - Fraction(1, d)) / (Fraction(1, 1) - Fraction(1, d))
+    ortho_share = Fraction(ortho_count, total)
+
+    top2_exceeds = (4 * top2_sum) > (3 * total)
+    norm_h_exceeds = (2 * d * sum_sq) > ((d + 1) * total * total)
+    raw_h_exceeds = (2 * sum_sq) > (total * total)
+    zero_ortho = ortho_count < 1
+
+    warnings: list[str] = []
+    if top2_exceeds or norm_h_exceeds or raw_h_exceeds or zero_ortho:
+        reasons: list[str] = []
+        if top2_exceeds:
+            reasons.append(f"top2_share={top2_share} ({float(top2_share) * 100:.1f}% > 75%)")
+        if raw_h_exceeds:
+            reasons.append(f"H={raw_h} ({float(raw_h):.3f} > 0.500)")
+        if norm_h_exceeds:
+            reasons.append(f"H*={norm_h} ({float(norm_h):.3f} > 0.500)")
+        if zero_ortho:
+            reasons.append("orthogonal_strikes=0")
+        under_s = ", ".join(f"{name}={counts[name]}" for name in under_explored)
+        warnings.append(
+            f"TUNNEL_VISION_ALERT ({'; '.join(reasons)}); top2={top2_pillars}; "
+            f"under-explored orthogonal pillars: {under_s}"
+        )
+
+    return {
+        "gate": "K-12",
+        "status": "WARN" if warnings else "PASS",
+        "total_items": total,
+        "queue_open_items": queue_open_items,
+        "wave_dispatch_items": wave_dispatch_items,
+        "pillar_counts": counts,
+        "top2_pillars": top2_pillars,
+        "top2_share": f"{top2_share.numerator}/{top2_share.denominator}",
+        "top2_share_float": round(float(top2_share), 4),
+        "herfindahl": f"{raw_h.numerator}/{raw_h.denominator}",
+        "herfindahl_float": round(float(raw_h), 4),
+        "norm_herfindahl": f"{norm_h.numerator}/{norm_h.denominator}",
+        "norm_herfindahl_float": round(float(norm_h), 4),
+        "orthogonal_count": ortho_count,
+        "orthogonal_share": f"{ortho_share.numerator}/{ortho_share.denominator}",
+        "under_explored_pillars": under_explored,
+        "triggers": {
+            "top2_exceeds_3_4": top2_exceeds,
+            "norm_herfindahl_exceeds_1_2": norm_h_exceeds,
+            "raw_herfindahl_exceeds_1_2": raw_h_exceeds,
+            "zero_orthogonal_strikes": zero_ortho,
+        },
+        "warnings": warnings,
+    }
+
+
 def run_all(exp: Path, *, max_rag_age_hours: float = 96.0) -> dict[str, Any]:
     gates = [
         check_k07_crystals(exp),
@@ -286,6 +497,7 @@ def run_all(exp: Path, *, max_rag_age_hours: float = 96.0) -> dict[str, Any]:
         check_k09_rag_and_queues(exp, max_rag_age_hours=max_rag_age_hours),
         check_k10_claim_witness_spot(exp),
         check_k11_portal_convergence_depth(exp),
+        check_k12_tangential_aperture(exp),
     ]
     alerts = sum(1 for g in gates if g["status"] == "ALERT")
     warns = sum(1 for g in gates if g["status"] == "WARN")
@@ -318,11 +530,34 @@ def _self_test() -> dict[str, Any]:
         k11_ok = check_k11_portal_convergence_depth(tmp)
         if k11_ok["status"] != "PASS" or k11_ok["uncovered_portals"]:
             raise RuntimeError(f"K-11 failed to pass covered portals P998..P999: {k11_ok}")
+        q_file = tmp / "cartography" / "EXPERIMENTATION_QUEUE.md"
+        q_file.write_text(
+            "| 1 | `EXP-Q1-HONE-QUANT` | 2026-12-12 | 10/1 | SiliQuant SmolLM2 GGUF quant | W1 | `QUEUED` |\n"
+            "| 2 | `EXP-Q2-SILIQUANT-CUDA` | 2026-12-12 | 10/1 | WGMMA CUDA kernel LoRA | W2 | `QUEUED` |\n"
+            "| 3 | `EXP-Q3-GEMMA-BPW` | 2026-12-12 | 10/1 | Gemma neural tokenizer quant | W3 | `IN_PROGRESS` |\n"
+            "| 4 | `EXP-Q4-HALO-LLM` | 2026-12-12 | 10/1 | HALO LLM quant sweep | W4 | `READY` |\n"
+            "| 5 | `EXP-Q5-QWEN-QUANT` | 2026-12-12 | 10/1 | Qwen4 quantization test | W5 | `QUEUED` |\n",
+            encoding="utf-8",
+        )
+        k12_tv = check_k12_tangential_aperture(tmp)
+        if k12_tv["status"] != "WARN" or not any("TUNNEL_VISION_ALERT" in w for w in k12_tv["warnings"]):
+            raise RuntimeError(f"K-12 failed to flag tunnel-vision queue: {k12_tv}")
+        q_file.write_text(
+            "| 1 | `EXP-Q1-HONE-QUANT` | 2026-12-12 | 10/1 | SiliQuant SmolLM2 GGUF quant | W1 | `QUEUED` |\n"
+            "| 2 | `EXP-Q2-LEAN-SPHERE` | 2026-12-12 | 10/1 | Lean Borsuk sphere proof | W2 | `QUEUED` |\n"
+            "| 3 | `EXP-Q3-OPTIFAB-PHASE` | 2026-12-12 | 10/1 | Optical interferometry phase unwrapping | W3 | `IN_PROGRESS` |\n"
+            "| 4 | `EXP-Q4-CONNECTOME-BIO` | 2026-12-12 | 10/1 | Drosophila connectome biology endocrine | W4 | `READY` |\n"
+            "| 5 | `EXP-Q5-BLUEPRINT-CAD` | 2026-12-12 | 10/1 | Blueprint CAD quote commercial system | W5 | `QUEUED` |\n",
+            encoding="utf-8",
+        )
+        k12_ok = check_k12_tangential_aperture(tmp)
+        if k12_ok["status"] != "PASS" or k12_ok["orthogonal_count"] < 1:
+            raise RuntimeError(f"K-12 failed to pass balanced multi-domain queue: {k12_ok}")
     return {"schema": SCHEMA, "self_test": "PASS"}
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Standalone Epistemic Health Checker (K-07..K-11).")
+    ap = argparse.ArgumentParser(description="Standalone Epistemic Health Checker (K-07..K-12).")
     ap.add_argument("--expedition", default=os.path.expanduser("~/Projects/expedition"))
     ap.add_argument("--max-rag-age-hours", type=float, default=96.0)
     ap.add_argument("--self-test", action="store_true")
@@ -337,7 +572,13 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(f"[epistemic-health] {report['overall_status']} (alerts={report['alert_count']}, warns={report['warn_count']})")
         for g in report["gates"]:
-            print(f"  {g['gate']}: {g['status']}")
+            if g["gate"] == "K-12" and g["status"] == "PASS":
+                print(
+                    f"  K-12: PASS (top2={g['top2_share']}, H={g['herfindahl']}, "
+                    f"H*={g['norm_herfindahl']}, ortho={g['orthogonal_count']}/{g['total_items']})"
+                )
+            else:
+                print(f"  {g['gate']}: {g['status']}")
             for err in g.get("errors", []) + g.get("violations", []):
                 print(f"    - ALERT: {err}")
             for w in g.get("warnings", []):

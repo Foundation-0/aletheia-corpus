@@ -102,6 +102,9 @@
 - **Cycle-31 `CoreInit#1` (`234/234 []`) + `Verge#3` (`27.46×`) + `7->0` Dead Hyps $\times$ `P558..P562` (`#7471`, `6c39eac8`):**
   $$\mathrm{S1/S2}:\;b_{\mathrm{payload}}=2+20\rho=\tfrac{50043}{25000},\;C_k^*(M_k+\lambda I)=RG_k+\lambda R\;(\det 0\to\tfrac{3}{4},\;\mathrm{MSE}\;8\to\tfrac{40}{9},\;o=\tfrac{27}{7});\;\;4n(n+3)g^2<2^{63}{-}1\;(n_{\max}=722,\;\lambda_{\min}\ge\tfrac{271}{1024},\;n=607\text{ fails});$$
   $$\mathrm{S3/S4}:\;I_{\mathcal{E}_2}=I_{\mathcal{E}_1}+D_A(\rho_1\|\rho_2)\;\left(\tfrac{4}{1}=\tfrac{1024}{729}\cdot\tfrac{729}{256}\right)\;\leftrightarrow\;\mathrm{Farkas:193}\;\tfrac{7}{40};\;\;\mathrm{RSS}\;\tfrac{2863418}{104261}\;(27.46\times),\;\mathrm{EF}\;\tfrac{23255857}{20536}\;(1132.4\times),\;\mathrm{dead}\;7\to 0.$$
+- **Cycle-43 Wave-6 Grand Unification (`#7702`, `6d2a0c3a`, `4/4` `3x -I`, `B22..B37` + `LPI-48/49` `SOP-28`/`K-12`):**
+  $$\mathrm{M1/M2}:\;L_6\ge\tfrac{1797945}{3219178}>1{-}\tfrac{1}{\sqrt{5}}\;(5{\cdot}1421233^2<3219178^2),\;\mathrm{G2560}\ge 824;\;(D{-}gG)(MG{-}D)\ge 0\Rightarrow C=\tfrac{mM{-}T}{MS{-}m}<W=\tfrac{8}{(n+2)^2}<\mathrm{GM}\;(\tfrac{127}{572}<\tfrac{2}{9}<\tfrac{3}{13}),\;\gamma_n^{\mathrm{crit}}=\tfrac{k-1/k}{A-1};$$
+  $$\mathrm{M3/M4}:\;\mathrm{TS}\in[\tfrac{13}{22},\tfrac{16}{21}]\;(31.9\times),\;\mathrm{verge}\;\tfrac{1939}{328}\times,\;\mathrm{B37}\;\mathrm{D4}\;-\tfrac{42961}{164499}\;(\mathrm{KIVI}\;95.355\text{ dom});\;\mathrm{K12}:\;\tfrac{16}{27}{+}\tfrac{11}{27}=1,\;H=\tfrac{179}{729},\;H^*=\tfrac{83}{1458}.$$
 - **Cycle-42 Grand Unification (`#7662–#7667`, `98bdebed`, `6/6` `3x -I`, `B1–B19+B21`, `P579–P581`, `LPI-44..47`, `B26/28/29`):**
   $$\mathrm{S1/S2}:\;K(q)=(\cos q{-}\tfrac{3}{5})^2{-}\tfrac{1}{50}\;(171^2{>}68^2{\cdot}5,\;N{=}6\;-\tfrac{3}{25}/{-}\tfrac{1}{100},\;\mathrm{SOS}\;0/1,\;\mathrm{KMM}\;\tfrac{3}{1},\;\mathrm{Crouz}\;4);\;\phi(h)=3h^2{-}2h^3,\;H_3=I_3{-}\tfrac{2}{3}\mathbf{1}\mathbf{1}^\top\;(\tfrac{2}{3}),\;\mathrm{B21}\;0.0458\mathrm{KL};$$
   $$\mathrm{S3\text{--}S6}:\;L(4,\tfrac{129}{1000})=\tfrac{1049923}{2033282}>\tfrac{67}{130},\;\mathrm{tr}(e^{A+B})<\mathrm{tr}(e^Ae^B),\;\mathrm{CAT}(0)\;2\text{ vs }S^2\;\tfrac{4}{3},\;d_{14}=21;\;\varphi_2:\;K\;\tfrac{108}{8}=\tfrac{27}{2},\;C_{\mathbb{R}}^2\;\tfrac{3024}{32}=\tfrac{189}{2},\;C_{\mathbb{C}}^2=52,\;|z|^2=\varphi^4{+}12\varphi^2{+}144,\;\tfrac{13}{405}.$$
@@ -134,20 +137,19 @@
 5. **Guards:** $H = -I_3 \implies n_+(H) = 0 < (\operatorname{tr} H)^2/\|H\|_F^2 = 3$; Holm $\min p_{\mathrm{Holm}} = m / (B + 1)$ (`19/1001`); $2I$ (`14,400`) hit ord `5` (`1,440`).
 
 ## Slot 3 — Typed Cross-Track Seams (`Op A <-> Op B`)
-1. **`C1+C2+C8` Schur/Farkas:** `TORUS_CONTENT_REPORT.md:30-37` (`P M P^\top = L D L^\top`) $\leftrightarrow$ `W1aYDeltaFarkas.lean:16-90` ($\Lambda_2$) $\leftrightarrow$ `pc-wsc#5` ($\tau G_A - G_A G_B G_A \succeq 0$) $\leftrightarrow$ `point-charges` $n=8$ (`51>49`) $\leftrightarrow$ `gfq-codes` (`20` LP).
-2. **`NeDO`$\times$`Caelis` $SO(3)$ (`#7188`):** `optifab#30`/`ground0#17` (`158 []`) $\leftrightarrow$ `caelis_interpose.py:49-120` ($SO(d)$ Gram: `35.22% -> 8.1e-16`, `cond 258.7` vs `2059.8`).
-3. **`PC-WSC`$\times$`S220/S222`$\times$`HWI-340.1`:** `pc-wsc#5` (`Qwen3.5-9B` `a=0.15` vs `Gemma-4-E4B` `C2`) $\leftrightarrow$ `S220` (`0-bpw` $R_t(b_k)$, `2.5625 bpw`).
-4. **`Horology H4`$\times$`HWI-608.3/618.1` ($\Delta^3$):** `MTE=51/8000000000 -> 0/1` $\leftrightarrow$ $\Delta^3(a t^2 + b t + c) \equiv 0$, $64\sin^6(\omega/2)$.
-5. **`S129`$\times$`S20d`$\times$Crystals:** $\rho = 0.7877$ (`19/19`) + `P_CTW` (`14/14`) in `epistemic_health_check.py` + `crystal_formula_check.py`.
-6. **`Caelis` (`SOP-25`):** `continuum#42/#43`, `ground0#25`, `206/206 []`, `664/664` $\mathbb{Q}$, `2,505,262x` $O(N^3)\to O(N d^2)$, $K_4$, $\frac{K-1}{K^3}$.
-7. **Cycle-3 (`99fef7e1`):** $C(A)=(I-A)(I+A)^{-1}$ (`56215009/40000 -> 1/1`, `10517/784`, $S^\dagger S=I$); `schur_coupling_k2` (`10/109999`, `13/17`, `9/25`).
+1. **`C1+C2+C8` Schur:** `P M P^\top = L D L^\top` $\leftrightarrow$ $\Lambda_2$ $\leftrightarrow$ $\tau G_A - G_A G_B G_A \succeq 0$ $\leftrightarrow$ `n=8` (`51>49`) $\leftrightarrow$ `gfq` (`20` LP).
+2. **`NeDO`$\times$`Caelis` $SO(3)$:** `optifab#30` (`158 []`) $\leftrightarrow$ `caelis` ($SO(d)$ Gram: `35.22%->8.1e-16`, `cond 258.7`).
+3. **`PC-WSC`$\times$`S220`:** `pc-wsc#5` (`a=0.15`, `C2`) $\leftrightarrow$ `0-bpw` $R_t(b_k)$ (`2.5625 bpw`).
+4. **`H4`$\times$`HWI-608.3`:** `MTE->0/1` $\leftrightarrow$ $\Delta^3(a t^2 + b t + c) \equiv 0$, $64\sin^6(\omega/2)$.
+5. **`S129`$\times$Crystals:** $\rho = 0.7877$ + `P_CTW` in `epistemic_health_check.py` + `crystal_formula_check.py`.
+6. **`Caelis`/`Cycle-3`:** `206 []`, `2.5M×` $O(N^3)\to O(N d^2)$, $K_4$, $\frac{K-1}{K^3}$; $C(A)=(I-A)(I+A)^{-1}$ ($S^\dagger S=I$, `10/109999`).
 
 ## Slot 4 — Living PI Threads (`PI_IDEAS_LEDGER.md` & `PI_INBOX.jsonl`)
-- **Live (`LPI-01..28,31..47`):** **`LPI-47` `P581` `h1neolzr7f` ($\varphi_2$ `94.5×`/MaleCNS/`B29`)**, `LPI-46` (`B27/28`), `LPI-45` `P580` (`B25/26`), `LPI-44` `P579` (`B20–24`, `B21` WIN), `LPI-42` `B1–B19`, `ground0#41` (`15,680 []`).
+- **Live (`LPI-01..28,31..49`):** **`LPI-49` `SOP-28`/`K-12` (`aletheia#155`, `6/6` strikes)**, **`LPI-48` $\mathcal{R}_{\mathrm{split}}$ (`incentre#121`)**, `LPI-47` (`P581`), `LPI-46` (`continuum#48`, `B28`), `LPI-44/45` (`P579/580`).
 - **Rescued (`67/67`):** `HWI-204.1/340.1/380.1–3/472.1/608.3/609.1/618.1` ($\Delta^3$)`/644.1–645.1/190.1`.
 
 ## Slot 5 — Next-Wake Queue & Active Operational State
-1. **Guards:** Rotate `GAP-01`; **NEVER `leanchecker --help`**; Modal `$0`; `WC_PRIV=0`; `0` client bytes; **NO new meta-SOPs**.
-2. **Active Dispatches (`LPI-44..47`):** `B22` (`CAT(0)`), `B23` (`ERH`), `B25` (`SC-O1`), `B26` (`SC-O4` `A_8`), `B27` (`continuum` $\varphi_2$+MaleCNS), `B28` (`siliquant` `Z10×H3`), `B29` (`silikernels` Monarch-FWHT).
-3. **Cycle-42 (`#7667`, `WIP 21/25`):** `B1–B19+B21` + `P579–P581` + `LPI-44..47` folded, `1,710`N/`24,410`E RAG (`344` Astra `aa652c6f`), `98bdebed` `6/6`, `K-07..11 PASS`, `diagnose 100.0`, `SOP-8` `#140`.
-- `watermark_board_seq`: `7667` | `cycle`: `42` | `model_target`: `gemini-4-neon-xhigh`
+1. **Guards:** Rotate `GAP-01`; **NEVER `leanchecker --help`**; Modal `$0`; `WC_PRIV=0`; `0` private `B24`/client bytes.
+2. **Top 3 Unlocks (`UNLOCK_FRONTIER#54`):** `U-W6-1` 3D Upper-Endpoint$\times$Brillouin; `U-W6-2` Vertex-Split Krawczyk$\times$Stiffness$\times$Hinged $SO(3)$; `U-W6-3` C11/GMP Exact-Sign Box Compiler.
+3. **Cycle-43 (`#7702`, `WIP 22/25`):** Wave 6 (`B22..B37` + `SOP-28`/`K-12`) unified, `1,733`N/`24,642`E RAG (`0de2d7bb`), `6d2a0c3a` `4/4`, `ground0#13` updated, `K-07..12 PASS`, `diagnose 100.0`, `SOP-8` `#141`.
+- `watermark_board_seq`: `7702` | `cycle`: `43` | `model_target`: `gemini-4-neon-xhigh`

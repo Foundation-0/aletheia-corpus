@@ -68,7 +68,7 @@ _PRIVATE_CONTENT_RE = re.compile(
     r"|white\s*circle\s+halo|private-data/blueprint)",
     re.IGNORECASE,
 )
-_PRIVATE_NAME_RE = re.compile(r"(?:HALO|WC_)", re.IGNORECASE)
+_PRIVATE_NAME_RE = re.compile(r"(?:HALO|WC_|B24_OPENAI_ALGO_PHYS)", re.IGNORECASE)
 _GH_REPO_RE = re.compile(
     r"https://github\.com/(Foundation-0|Moissanite-Labs|aska-physical|siliconcordat|Proven-Commons)/([A-Za-z0-9._-]+)"
 )
