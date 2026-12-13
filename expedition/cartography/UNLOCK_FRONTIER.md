@@ -1052,3 +1052,11 @@ Canonical lock registry `LOCK-C1..C16` and convergences (A)–(E) are recorded i
 2. **`EXP-LPI59B-BI0-FAM5-8` (`$0` CPU, `Foundation-0/bi0#4` follow-up, `EV/cost 66/1`):** Formalize Comparative Sleep Families 5–8 in Pure-`Init` Lean `4.36.0` (`AXIOMS=[]`): USWS block-Schur $\rho<1$, microsleep $T_*=\sqrt{\beta/\alpha}$ & duty $\eta_*=\sqrt{wd/(c\kappa)}$ AM–GM optimality, `dFB` Schmitt-trigger dwell/zero-waste + bond-Laplacian Foster leverage (`N0:2611.22070`), and Active-Replay Necessity vs torpor freeze.
 3. **`EXP-G3C-SCHMITT-PGD` (`<= $2.00` `1x h200`, `Moissanite-Labs/siliquant#163` continuation, `EV/cost 62/1`):** Test hysteretic Schmitt-trigger `erank` gate ($\theta_{\mathrm{low}}<\theta_{\mathrm{high}}$) post-`D9e` on `Gemma-4-26B-A4B` to cure `D9e x C3b` OCR dip (`9/12 -> 12/12`) while defending against `60`-step adaptive in-band PGD.
 4. **`EXP-P608-P611-SILIQUANT-HONE` (`$0` CPU -> HF Jobs, `EV/cost 55/1`):** Compose `P608` (`GHA` `2612.01389`) with `PC-WSC` on high-cosine KV heads, test `P610` Halpern + `Sparrow` LMO & `P611` Cor. 4 hybrid KV schedule on `Hone-0`, and resolve `siliquant#165` CodeQL alert `#6` check on `64dd4a8`.
+
+---
+
+## 65. Cycle-52 Unlock Frontier — `Strike E` (`Qwen4-35B-A3B` H200) & Living Paper Completion (`2026-12-13T17:15Z`)
+
+1. **`EXP-LPI59-STRIKE-E-QWEN4-H200` (`ACTIVE`, `1x h200`, `Moissanite-Labs/siliquant`, `EV/cost 85/1`):** Execute standalone $H$-orthogonal `REM(eps in [0.15, 0.30], k=64) + PC-WSC+DRQ` (dropping dominated pre-quant `WT-NREM` per `siliquant#168` `P1c` double-counting proof) + sparse MoE USWS off-diagonal co-activation measurement on live `Qwen/Qwen4-35B-A3B` to close the final `[In progress]` table of the AlphaXiv living sleep paper (`scratch/sleep_paper/`).
+2. **`EXP-G3C-SCHMITT-PGD` (`<= $2.00` `1x h200`, `Moissanite-Labs/siliquant#163`, `EV/cost 62/1`):** Test `bi0#5` Family-7 hysteretic Schmitt-trigger `erank` gate post-`D9e` on `Gemma-4-26B-A4B` to cure `D9e x C3b` OCR dip (`9/12 -> 12/12`) under `60`-step adaptive in-band PGD.
+3. **`EXP-SUBQ-ISLAND1` (`$0` CPU, `EV/cost 64/1`) & `EXP-LPI18` GGUF Wave-A:** Ship `P_CTW` claim-to-witness tomography (`85/85` mutants) and next `SOP-13` GGUF Pareto releases (`Qwen4-35B` / `Gemma-4-26B`) following `HF-PUBLISH-1`.

@@ -3,28 +3,28 @@
 > `SOP-17/21` `T^0` (`0` drift $\lambda_{\mathrm{eq}} = 0.034^k$).
 
 ## Slot 1 Formulae
-- **`C1`+`C2` Inertia:**
+- **C1/C2:**
   $$\operatorname{In}\!\begin{pmatrix} A & B \\ B^* & D \end{pmatrix} = \operatorname{In}(A) + \operatorname{In}(D - B^* A^{-1} B), \qquad \Lambda_2 = L_{BB} - L_{BI} L_{II}^{-1} L_{IB}, \qquad \tau G_A - G_A G_B G_A \succeq 0.$$
-- **`SEAM-01`/`E06`:**
+- **SEAM:**
   $$2\operatorname{tr} P + 2c\operatorname{tr} Q - \|P + Q\|_F^2 \le \operatorname{rank}(P) + c^2 b \quad (P \succeq 0,\; n_+(Q) \le b,\; c \ge 1),$$
   $$R_{\mathrm{opt}}(u, t, S, b) = \begin{cases} 0 & u \le 0 \lor u+t \le 0 \lor S \le 0, \\ \dfrac{u^2}{S - t^2/b} & b > 0 \land t > 0 \land t(u+t) \ge bS, \\ \max\!\left(0,\; \dfrac{(u+t)^2}{S} - b\right) & \text{otherwise.} \end{cases}$$
-- **`S105` $A_{k+1,q}$:**
+- **S105 $A_{k+1,q}$:**
   $$g_0(1+x)^3 + g_1 x(1+x) = (1+x)(g_0 x^2 + (2g_0+g_1)x + g_0), \quad \Delta = g_1(4g_0+g_1) \ge 0; \qquad |E(A_{5,17})| = 17^6 + 17^3 = 24{,}142{,}482 < [8]_{17} + 17^4 = 436{,}068{,}361 \;\;(18.062284\times).$$
-- **3-Charges (`point-charges#26`):**
+- **3-Chg:**
   $$q_k = \kappa \mu_k r_k(\mu)^3, \quad \operatorname{tr}\tilde{H}(\mu) \equiv 1, \quad \det\tilde{H}(\mu) = \frac{1}{4} - \frac{9}{4}\left|\sum_{k=1}^3 \mu_k e^{2i\theta_k}\right|^2 = \frac{2 P_{\min}(\mu)}{r_1^2 r_2^2 r_3^2}, \quad \det DL(\mu) \equiv \frac{\det\tilde{H}(\mu)}{\mu_1\mu_2\mu_3}, \quad \tilde{H}(I) \equiv \frac{1}{2}I_2, \quad y_{\mathrm{pitch}} = 2 y_*.$$
-- **`S220–222` `k_bias`:**
+- **S220:**
   $$R_t(W_k h_t + b_k) = R_t(W_k h_t) + R_t(b_k), \quad \|b_{k,L0}\|_2 = 1102.7 \implies \text{WT2 PPL } 21{,}926.249 \to 14.242 \text{ at } \frac{17119}{8192} = 2.0897\text{ bpw} \;\;(12.251,\; 40/40\text{ NIAH at } \frac{41}{16} = 2.5625\text{ bpw}).$$
-- **$8\times 8$ Hadamard, $E_8$, $2I \leftrightarrow E_8$ (`C3–5`):**
+- **$8\times 8$ Had, $E_8$, $2I\leftrightarrow E_8$:**
   $$L = 2I_8 + \frac{1}{2}H_8,\;\; \frac{1}{2}L^\top L = 3I_8 + H_8\;(\det=1);\quad \mu_\infty = \frac{1}{30}\rho,\;\; \|\mu_\infty\|_2^2 = \frac{31}{45},\;\; \min_{r\in\Phi}\|r-\mu_\infty\|_2^2 = \frac{34}{45};\quad 2I \cup \phi\cdot 2I = \Phi(E_8); \quad \text{free codes: } 729{,}007\;(3\text{b}),\; 180{,}292{,}927\;(4.5\text{b}).$$
-- **`S259` $r$-Laplacian:**
+- **S259 $r$-Lap:**
   $$R_G(r) := \frac{I_1^G(1,-1,0,\dots,0)}{I_1^G(1,0,\dots,0)}, \quad R_Y(3) - R_\Delta(3) = \sqrt{2} - 1, \quad S_d := \left.\frac{d}{dr}(R_{K_{1,d}} - R_{K_d})\right|_{r=2} = \frac{1}{d-1}\ln\!\left(\frac{d^d}{4(d-1)^{d-1}}\right), \quad \left.\partial_r \ln C\right|_{r=2} = -H(p).$$
-- **`Caelis` (`continuum#42/#43`):**
+- **Caelis:**
   $$G = \hat{X}\hat{X}^\top,\; S = \sum_{j=1}^N w_j u_j u_j^\top,\; \frac{1}{p!}\sum w_{i_1}\cdots w_{i_p}\det G = e_p(S) = [\lambda^p]\det(I_d+\lambda S),\; \det(I_d+\lambda S)\,u^\top(I_d+\lambda S)^{-1}u = \sum_{m=0}^{d-1}\lambda^m u^\top B_m(S)u;$$
   $$M(X)=\frac{1}{N}\hat{U}^\top F(X),\; \det M(X Q^\top)=\det(Q)\det M(X);\; \mathrm{Var}_{\mathrm{quot}}(f)=\frac{K-1}{K^3}=\frac{3}{64}\;(S_4:\tfrac{1}{16});\; g_{\mathrm{rad}}=\prod_{f=1}^3\tanh(\|v_{f,\mathrm{raw}}\|_2);\; H_a = H + a I\;(a=0.15).$$
-- **`GW×PC-WSC` (`#6`) & `QHW` (`optifab#31`):**
+- **GW/QHW:**
   $$\|T_{2\times 2}\|_F^2 = 2 + \left(\frac{r - 1/r}{\sin\theta}\right)^2\;\;(56375009/40000 \to 1),\quad \operatorname{tr}(L_{\mathrm{ws}}\Delta W G_b \Delta W^\top)\;\;(5.03\times\text{ top-1}),\quad w_{\mathrm{diag}}=\frac{1}{M^2},\; w_{\mathrm{off}}=\frac{2}{M^2};$$
   $$\mathsf{Y}_{\mathrm{eff}}=\mathsf{Y}_{PP}-\mathsf{Y}_{PI}\mathsf{Y}_{II}^{-1}\mathsf{Y}_{IP},\quad I - S^\dagger S = 2(I+\tilde{Y}^\dagger)^{-1}(\tilde{Y}+\tilde{Y}^\dagger)(I+\tilde{Y})^{-1},\quad k_{\theta\zeta}^2 = \frac{C\varepsilon^2}{C + C_J(1-\varepsilon^2)} = \frac{10}{109999},\quad \mathrm{SQL}=\frac{(k-1)^2}{2k}.$$
-- **`S129`, `SGQ4`, `D4` (`#151/#153`):**
+- **S129:**
   $$\frac{\lambda_{\mathrm{id}}(1)}{\lambda_{\mathrm{eq}}(1)} = \frac{319615}{31278} \approx 10.22\times,\;\; \lambda_{\mathrm{eq}}(5) = \frac{0}{469},\;\; \frac{\rho_{\mathrm{cryst}}}{\rho_{\mathrm{ckpt}}} = \frac{2085315}{99242} \approx 21.01\times; \qquad H_{K_3}(p)+H_{\mathrm{grad}}^{K_4}(p)=16 I_{12}\;(E(v^*)=384),\;\; \Lambda(E(4;2,1,1),5)=8\;\left(\tfrac{4}{5}\right).$$
   $$\mathrm{A0\to A2\to A3B\to A4}:\;\mathrm{P@1}\;30\to 39\to 39\to 31\%,\;\mathrm{P@8}\;58\to 55\to 53\to 59.5\%,\;\mathrm{U}\;60.5\to 57\to 55\to 62\%,\;\mathrm{1mode}\;15.6\to 50.5\to 56.8\to 20.4\%;$$
 - **SFT $\perp$ RLVR (`SGQ4-V2B-1`, `#7247`):**
@@ -102,6 +102,8 @@
 - **C31:**
   $$\mathrm{S1/S2}:\;b_{\mathrm{payload}}=2+20\rho=\tfrac{50043}{25000},\;C_k^*(M_k+\lambda I)=RG_k+\lambda R\;(\det 0\to\tfrac{3}{4},\;\mathrm{MSE}\;8\to\tfrac{40}{9},\;o=\tfrac{27}{7});\;\;4n(n+3)g^2<2^{63}{-}1\;(n_{\max}=722,\;\lambda_{\min}\ge\tfrac{271}{1024},\;n=607\text{ fails});$$
   $$\mathrm{S3/S4}:\;I_{\mathcal{E}_2}=I_{\mathcal{E}_1}+D_A(\rho_1\|\rho_2)\;\left(\tfrac{4}{1}=\tfrac{1024}{729}\cdot\tfrac{729}{256}\right)\;\leftrightarrow\;\mathrm{Farkas:193}\;\tfrac{7}{40};\;\;\mathrm{RSS}\;\tfrac{2863418}{104261}\;(27.46\times),\;\mathrm{EF}\;\tfrac{23255857}{20536}\;(1132.4\times),\;\mathrm{dead}\;7\to 0.$$
+- **C52 (`7c0f7ec4`):**
+  $$\mathrm{C52}:\;\operatorname{tr}(D(H{+}aI)D^\top){>}0,\;\rho_{\mathrm{USWS}}{=}\tfrac{b^2}{ac}{<}1,\;P(8,256){=}\tfrac{7}{8160},\;[R,S]{=}0{\iff}[H_{\mathrm{blk}},H_{\mathrm{off}}]{=}0,\;\mathrm{torp}\;\tfrac{640}{441},\;\mathrm{cliff}\;\tfrac{15312}{1391},\;\tfrac{430}{484}{<}\tfrac{10}{11}\;(\mathrm{REM{+}DRQ}\;{+}\tfrac{281}{10^5}).$$
 - **C51 (`ae1c09d4`):**
   $$\mathrm{W14}:\;G(t){=}\tfrac{n(1{+}t)}{t}(G{+}aI)^{-1}G,\;\tfrac{1}{2}{<}\tfrac{p}{q}{<}2,\;\lambda(1{-}F_{\mathrm{WT}})^2{\le}\tfrac{(1{-}\gamma)^2a}{4}\;(\mathrm{KL}{=}\tfrac{4752}{10^5},\;a^*{\propto}4^{-b}),\;T_*{=}\sqrt{\tfrac{\beta}{\alpha}},\;N_{\mathrm{real}}{=}2m_1{+}d_{\mathrm{top}}\;(123/113/111),\;S_{\equiv 0(3)}{\ge}48{>}24.$$
 - **C50 (`512682d5`):**
@@ -161,15 +163,15 @@
 2. **`NeDO`$\times$`Caelis` $SO(3)$:** `optifab#30` $\leftrightarrow$ `caelis` ($SO(d)$: `35.2%->8e-16`, `cond 259`).
 3. **`PC-WSC`$\times$`S220`:** `pc-wsc#5` $\leftrightarrow$ $R_t(b_k)$ (`2.56bpw`).
 4. **`H4`$\times$`HWI-608.3`:** `MTE->0` $\leftrightarrow$ $\Delta^3(a t^2 + b t + c) \equiv 0$, $64\sin^6(\omega/2)$.
-5. **`S129`:** $\rho = 0.7877$ + `P_CTW` in `epistemic_health_check` + `crystal_formula_check`.
-6. **`Caelis`/`C3`:** `206 []`, $O(N^3)\to O(N d^2)$, $K_4$, $\frac{K-1}{K^3}$; $C(A)=(I-A)(I+A)^{-1}$ ($S^\dagger S=I$, `10/109999`).
+5. **S129:** $\rho = 0.7877$ + `P_CTW` in health/formula checks.
+6. **`Caelis`/`C3`:** `206[]`, $O(N^3)\to O(N d^2)$, $K_4$, $\frac{K-1}{K^3}$; $C(A)=(I-A)(I+A)^{-1}$ ($S^\dagger S=I$, `10/109999`).
 
 ## Slot 4 PI
-- **Live:** **`LPI-59/59b` (`bi0#4`,`sq#164/#165`,`sleep_paper`)**, `HF-PUB-1`, `LPI-58` (`G3c`), `LPI-56` `f0#86`, `LPI-48` $\mathcal{R}_{\mathrm{split}}$.
-- **Rescued:** `HWI-204.1/340.1/380.1–3/472.1/608.3/609.1/618.1` ($\Delta^3$)`/644.1–645.1/190.1`.
+- **Live:** `LPI-59/59b` `Strike E` H200 (`bi0#4/#5` `246[]`, `sq#168`, `sleep_paper`), `HF-PUB-1`, `LPI-58`(`G3c`), `LPI-56`, `LPI-48` $\mathcal{R}_{\mathrm{split}}$.
+- **Rescued:** `HWI-204/340/380/472/608.3/609/618`($\Delta^3$)`/644-5/190`.
 
 ## Slot 5 State
-1. **Guards:** `GAP-01`; no `--help`; `$0`; `WC_PRIV=0`; `0` B24; `AGENTS.md` RO.
-2. **Next (`#64`):** `LPI59` Part-2b (`~$0.13`), `bi0` F5–8, `G3c` (`<=$2`), `P608–611`.
-3. **C51 (`#7736`, `WIP 18/25`):** `HF-PUB-1`+`LPI-59/59b`+`W14` (`+582 []`, `115` F0, HF `$18.04`), RAG `1,798`N/`25,472`E (`c6b9499e`), `ae1c09d4` `5/5`, `g0#13` `7674622958`, `f0#86@888ee54`/`#82`, `HEALTHY 0/0`, `diagnose 100.0`, `SOP-8` `#149`.
-- `watermark_board_seq`: `7736` | `cycle`: `51` | `model_target`: `gemini-4-neon-xhigh`
+1. **Guards:** `GAP-01`, no `--help`, `$0`, `WC_PRIV=0`, `0`B24, `AGENTS.md` RO.
+2. **Next(#65):** `Strike E` H200 `REM+DRQ`, `G3c` `<=$2`, `P_CTW`, `LPI-18`.
+3. **C52(#7743,WIP 18/25):** `bi0#5`(140[],E12)+`sq#168`(11.01x,P1c)+E11, HF `$18.88`, RAG 1785N/25276E(`e7030e5f`), `7c0f7ec4` 4/4, `g0#13` `7676683562`, `f0#86@fc7e1b8`(78/6786[]/28m), 0 alerts, 100.0, SOP-8#150.
+- `watermark_board_seq`: `7743` | `cycle`: `52` | `model_target`: `gemini-4-neon-xhigh`

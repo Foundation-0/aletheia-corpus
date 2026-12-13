@@ -505,3 +505,14 @@
   - **Hugging Face Jobs (`ahrazzle` / `M-Labs`):** Deducted **`-$1.24`** (`$0.36 + $0.5058 + $0.3733 = $1.2391`; Dec-13 sprint total `$18.04`) from `$104.40` ledger / `~$83.2+` PI -> **`~$103.16` ledger-reconciled / `~$81.9+` PI-confirmed remaining** of `$150.00` (`0` active jobs).
   - **Unchanged Reserve Pools:** **Modal** FROZEN (`~$0.00`); **Daytona** CPU-ONLY (`~$299.60`); **Brev (`aska`)** `~$14.18`; **White Circle HALO** `$3.35` (`WC_PRIV=0`).
   - **Receipts:** `scratch/FINDINGS_HF_PUBLISH_NANBEIGE43_DEC13.md`, `scratch/FINDINGS_LPI59_GPU_PILOT_RESULTS_DEC13.md`, `scratch/FINDINGS_LPI59_GPU_PART2_RESULTS_DEC13.md`.
+
+---
+
+## 33. Dec-13 `EXP-LPI59-GPU-PART2B` Live L4 Spend (`Moissanite-Labs/siliquant#168`) & `VIBE-E11/E12` (`2026-12-13T17:15Z`, `WEIGHTS=0`, `WC_PRIV=0`)
+
+- **Executed HF Jobs (`ahrazzle` / `M-Labs`, `1x l4` `$0.80/hr`, 10 Hz GPU board-only `pynvml` telemetry):**
+  1. **`EXP-LPI59-GPU-PART2B` (`Moissanite-Labs/siliquant#168@52c913d9`, `238/238` mutants, `0` weight drift `f013136a...`):** Productive Stage 1 (`6b1ec04dcc12545d6566cc8c`, `1,312s`, `$0.2916`, `15.97 Wh`) + Stage 2 (`6b1ec62483f78225c4a2cb98`, `1,269s`, `$0.2820`, `21.79 Wh`) = `$0.5736`; plus cancelled v1 (`1,188s`, `$0.2640`) + exit-126 (`$0.00`) = **`$0.8376` (`~$0.84`)** total all-jobs. Verified `P2a` (`REM(0.30)` BF16 PPL `31.7334->31.2269`, `KLD=0.02225`, `DreamAmp -9.58%`, `AdvAmp -10.71%`), `P2b` (`11.01x` live overdose cliff `eps 1.0->2.5` confirming `bi0#4` Thm 2), `torpor` 3b decisive, and `P1c` falsification proving `WT-NREM` & `PC-WSC+DRQ` share the same `H+aI` Schur operator (promoting standalone `REM(0.30) + PC-WSC+DRQ` for active `Strike E` `Qwen4-35B-A3B` H200).
+- **Updated Cloud Pool Balances (`2026-12-13T17:15Z`):**
+  - **Hugging Face Jobs (`ahrazzle` / `M-Labs`):** Deducted **`-$0.84`** (`$0.8376`; Dec-13 sprint total **`$18.88`**) from `$103.16` ledger / `~$81.9+` PI -> **`~$102.32` ledger-reconciled / `~$81.1+` PI-confirmed remaining** of `$150.00` (`Strike E` `Qwen4-35B-A3B` H200 active).
+  - **Unchanged Reserve Pools:** **Modal** FROZEN (`~$0.00`); **Daytona** CPU-ONLY (`~$299.60`); **Brev (`aska`)** `~$14.18`; **White Circle HALO** `$3.35` (`WC_PRIV=0`).
+  - **Receipts:** `scratch/FINDINGS_LPI59_GPU_PART2B_DEC13.md`, `scratch/FINDINGS_LPI59_3_BI0_COMPARATIVE_DEC13.md`, `scratch/FINDINGS_VIBE_E11_DEC13.md`, `scratch/FINDINGS_VIBE_E12_DEC13.md`.
