@@ -372,6 +372,7 @@ EXCLUDED_CORPUS_FILENAMES: frozenset[str] = frozenset({
     "astra_b29_silikernels_h1neolzr7f_dec12.log",
     "astra_b37_siliquant_wave6_braid_dec12.log",
     "BRIEF_ASTRA_B24_OPENAI_ALGO_PHYS.md",
+    "LOG_SUBQ_SAVANT_4M_WEAVE_DEC13.log",
     "FINDINGS_ASTRA_B24_OPENAI_ALGO_PHYS_DEC12.md",
     "BRIEF_WC_SHOWCASE_FIX.md",
     "FINDINGS_WC_SHOWCASE_FIX_DEC12.md",

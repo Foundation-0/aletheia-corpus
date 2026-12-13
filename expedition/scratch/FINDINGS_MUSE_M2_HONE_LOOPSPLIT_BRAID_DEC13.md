@@ -1,0 +1,14 @@
+# Hone looped-layer braid — receipt (2026-12-13)
+- PR URL: BLOCKED, not opened. `gh auth status` shows all stored tokens invalid (HTTP 401, token length 0); HTTPS push failed with "could not read Username"; SSH does not resolve inside the sandbox. Re-authenticate (`gh auth login -h github.com`), then:
+  - `git clone scratch/hone-loopsplit-pcwsc-doorbell-braid.bundle` worktree, or fetch the bundle into a fresh clone of Moissanite-Labs/hone; push `feat/loopsplit-pcwsc-doorbell-braid`; `gh pr create --repo Moissanite-Labs/hone --base main --head feat/loopsplit-pcwsc-doorbell-braid --title "Looping a layer without lying to yourself" --body-file scratch/PR_HONE_LOOPSPLIT_BRAID_BODY.md` (adjust paths); run `gh pr checks` once after ~15 s.
+- Preserved commit: `bef71580e28f595fca63ea0a887ad4c00aeb4c0a` on `feat/loopsplit-pcwsc-doorbell-braid`, signed-off, 7 files, +1749/-0, add-only under `studies/loopsplit-pcwsc-doorbell-braid/`. Bundle: `scratch/hone-loopsplit-pcwsc-doorbell-braid.bundle` (heads verified). Temporary clone `/tmp/work_m2_hone` removed after bundling.
+- Overlap check: cloned `main` at `a52a8a5`; `gh pr list` was unauthenticated, so open-PR overlap could not be listed — paths are new (`studies/` did not exist), verified against the cloned tree.
+- Ablation rollout SSE (baseline 87575/16384 = 5.3452): pcwsc_only 4.8963 (+8.40%), birkhoff_only 4.9561 (+7.28%), doorbell_only 1.9394 (+63.72%), single_pass_pcwsc 1.6768 (+68.63%), full_braid 1283/1024 = 1.2529 (+76.56%).
+- Adversarial: over-damped a=16 rollout 2.0459 (worse than doorbell-only rounding 1.9394); negative a=-2 rollout 4.6064 and SPD-rejected; unscaled Birkhoff 1.4538; aliased KV 4.3760. Frozen tradeoff: full 799/1024 vs single-pass 735/1024.
+- Certificate: header 24 B; slots 8/8 distinct; Birkhoff margin 0 at denominator 131072; Heff minors [168, 24944, 3129984, 302266624] > 0; displacement min 7/4; modulo head mispairs 0 vs contiguous 30.
+- Mutants: 60/60 killed in Python and C11, 0 false accepts (6 families x 10).
+- C11: `-std=c11 -Wall -Wextra -Werror` clean at `-O3` and `-O1 -fsanitize=address,undefined`; sanitiser output byte-identical (leak detector off locally: sandbox tracer blocks it, verifier allocates no heap). Python 3 modes (`-I -B`, `-I -O -B`, `-I -B -W error`) byte-identical; 7 unit tests pass; `sh run_checks.sh` ends ALL CHECKS PASS.
+- Throughput (O3, fast path, 125 elementary checks/case, 2M cases x3): median 604,406,364 checks/s (~4.8M cases/s, ~0.41 s/run).
+- Verification JSON SHA-256: `0c27b1721e47b2ea6131085eb36caf9ecc5b71ddd039d521f739c335168a3a16` (`verification.json`, Python == C -O3 == C ASan).
+- PR body draft (apros voice, hygiene-scanned clean): `scratch/PR_HONE_LOOPSPLIT_BRAID_BODY.md`.
+- Scope: synthetic exact-rational fixtures only; no weights downloaded; no hardware or perplexity claim.

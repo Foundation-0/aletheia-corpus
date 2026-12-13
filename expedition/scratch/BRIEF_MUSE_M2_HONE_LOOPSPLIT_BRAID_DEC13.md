@@ -1,0 +1,22 @@
+# Fast Pareto Strike M2 (`muse-ember-1.1` FREE) — `Moissanite-Labs/hone` `LoopSplit` × Dual-Loop `PC-WSC` × `EXPDEC` Doorbell Engineering Braid (`W11-3`)
+
+## Mission (Production Systems Braid Built on FREE `muse-ember-1.1`!)
+You are running on `muse-ember-1.1` (fast, lightweight, FREE Pareto peer). Build a clean, production-grade add-only PR to `Moissanite-Labs/hone` (branch `feat/loopsplit-pcwsc-doorbell-braid`, directory `studies/loopsplit-pcwsc-doorbell-braid/`) uniting four verified production invariants into one unified exact-$\mathbb{Q}$ + strict C11 runtime certificate & benchmark harness (`0` new repos, `0` Astra quota):
+
+1. **Source Invariants to Read (Strictly Read-Only, `WEIGHTS=0`):**
+   - `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_ASTRA_B57_LPI53_QWEN4_NANBEIGE_DEC13.md` (Dual-Loop `PC-WSC` `H_0 + gamma*H_1 + a*I` cutting tied rollout MSE `-46%..-71%`, `4×4` Birkhoff `Q8_0` guard, GDN store-time error feedback, modulo `qh = vh % HK` curing `30/32` mispairs)
+   - `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_ASTRA_B59_LPI53C_SILIKERNELS_DEC13.md` (Loop doorbell eliminating `124,705 -> 0` hazards, 2-plane `EXPDEC` shared-memory bank-conflict freedom, `DDA` Depth-Bank mixing)
+   - `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/REPORT_QWEN4_NANBEIGE43_PORTAL_DEC13.md` (`Nanbeige4.5` `LoopSplit` architecture + `Nanbeige4.3-3B` `22L×2` tied-weight untied-KV cache indexing `cache_idx = loop*L + l`)
+   - Shallow-clone `Moissanite-Labs/hone` into `/tmp/work_m2_hone` (`git clone --depth 5 -q https://github.com/Moissanite-Labs/hone.git /tmp/work_m2_hone`) and inspect `main` + open PRs (`gh pr list --repo Moissanite-Labs/hone --state open --json number,headRefName,files`) first to guarantee **zero** path overlap!
+
+2. **Unified `A×B×C` Production Braid (`studies/loopsplit-pcwsc-doorbell-braid/`):**
+   - **Exact-$\mathbb{Q}$ Combined Looped-Layer State Machine:** Combine `hone`'s compact 24-byte persistent layer-state header with `LoopSplit` (split early/late loop projections + untied per-loop KV slot indexing `cache_idx = loop * L + layer`), Dual-Loop `PC-WSC` Hessian conditioning (`H_eff = H_0 + gamma * H_1 + a * I`), Birkhoff `4×4` row/column stochasticity guard (`||R - 1||_inf = 0` in exact scaled integers), and loop-pass doorbell barrier verification!
+   - **Failure-Mode Cancellation Test & Destructive-Interference Check (`SOP-22b`):**
+     - Run an honest matched ablation comparing (a) baseline single-pass quantisation + unguarded loop reuse, (b) each individual fix alone (`PC-WSC` only, Birkhoff only, doorbell only), and (c) the full `LoopSplit × PC-WSC × Birkhoff × Doorbell` braid — plus explicitly test **adversarial destructive-interference cases** (e.g., over-damped `a` destroying signal, mis-indexed KV slot aliasing across loop passes, unscaled Birkhoff rounding breaking double-stochasticity) and report honestly where combining guards helps vs hurts!
+   - **Strict C11 Runtime Verifier + Python 3-Mode R4 Parity:**
+     - Strict `-std=c11 -Wall -Wextra -Werror` clean under `-O3` and `-O1 -fsanitize=address,undefined`; exact integer/scaled-rational verifier of `LoopSplit` KV slot bijectivity, doorbell monotonicity, `4×4` Birkhoff doubly-stochastic margin, and Dual-Loop `PC-WSC` SPD condition check (`>= 10M` checks/s, bit-exact with Python across `-I -B`, `-I -O -B`, `-I -B -W error`, `0` bare `assert`s!).
+     - Adversarial mutant suite (`>= 50` mutants: KV loop aliasing, stale doorbell read, non-doubly-stochastic `4×4` routing matrix, negative-eigenvalue `PC-WSC` damping, `binary64` rounding drift) with `100%` rejection (`0` false accepts!).
+   - **Hygiene & `apros` (`SOP-24`):** Read `[REDACTED_SECRET:unix_home_path]/.agents/skills/apros/SKILL.md` briefly and write README & PR description in Raz's voice (British spelling, concise, grounded, zero internal IDs like `B57`/`B59`/`W11`/`LPI-53`/`M2`/`SOP-*`, zero `[REDACTED_SECRET:unix_home_path]` paths, zero AI/model names, zero secrets).
+
+3. **Delivery:**
+   - Push branch `feat/loopsplit-pcwsc-doorbell-braid` to `Moissanite-Labs/hone`, open a clean PR (do NOT merge; run `gh pr checks` once after ~15s if workflows exist), clean `/tmp/work_m2_hone`, and write a compact `<= 30`-line receipt at `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_MUSE_M2_HONE_LOOPSPLIT_BRAID_DEC13.md` with PR URL, HEAD SHA, ablation numbers, C11 throughput + ASan/UBSan status, mutant kill count, and verification JSON SHA-256.

@@ -1,0 +1,23 @@
+# Kaizen Cycle 47 Receipt — Wave-10 Unification (`B54..B60`, `29/29`), `LPI-53` (`P583–590`) & `SOP-8` Pass `#145` (`#7723`)
+
+- **Scope & Guards:** Unified Wave-10 (`B54..B60`, **`29/29`** consecutive Waves 6–10, **`287`** new pure-`Init` `[]`-axiom Lean `4.36.0` theorems across **`23`** domains, `0` new repos) + `LPI-53` (`Portals 583–590`, `siliconcordat#24` M1 Max); `$0` GPU, `0` Lean builds, `WC_PRIV=0`, `0` private `B24`/client bytes, `H4`, `HOME=0`, `PYC=0`, `AGENTS.md` untouched.
+- **Independent Exact-$\mathbb{Z}/\mathbb{Q}$ Oracle (`8/8 PASS`, `3x -I/-O/-W` bit-exact, `0` floats/`assert`s):**
+  - Script `scratch/verify_c47_wave10_unification_dec13.py` (`sha256:e7c7b309e5a1`) -> Cert `scratch/C47_WAVE10_UNIFICATION_CERT_DEC13.json` (`sha256:8f193ef4b8fd1db1`).
+  - **`B54` (`Foundation-0/math0#96@c8e53e5f`, `22 []`):** Dittert $n=3$ step $2^{-30}$ loss `2^-59/3` vs f64 `+2^-52`; Conway-99 `14^1,3^54,(-4)^44` (`231` triangles); Golay `2*18=36` mod-3 obstruction (`167.4M`–`394.0M`/s).
+  - **`B55` (`Foundation-0/spectral-inertia#5@249c11d9`, CI `2/2`, `65 []`):** Sabău (`P583`) Routh `52881/4000`, Farkas `0⊕[[72,-19],[-19,110]]/20` (`det=7559/400`), rational Poincaré; nilpotent `±3/2` product `-9/4`; Walters–Bassom (`P584`) dyadic `41/64` tiles, `5/2^20 > 2^-18` (`557.7M` tiles/s).
+  - **`B56` (`Foundation-0/verge#16@dcef4f83`, CI `1/1`, `33 []`):** `2*2^52+1` odd parity vs f64 `2^53`; `4*2^62+1 mod 3 == 2` vs uint64 `1 mod 3`; `138/138` valid, `203/203` invalid (`99.2M`/s).
+  - **`B57` (`Moissanite-Labs/siliquant#156@3225be0e`, `38 []`):** Dual-Loop `-46.08%` (`2b`) & `-71.11%` (`3b`); Frobenius Birkhoff margin `1`; GDN drift `47/64->1/64` (`47×`); Swift `100/911`; modulo `qh=vh%HK` cures `30/32` mispairs (`39.35M`/s).
+  - **`B58` (`Foundation-0/gfq-codes#23@129d36d5`, CI `4/4`, `65 []`):** Exact Cohen–Lenstra `q=5,n=6` `Sur` `30457050624/30517578125` & `3776674277376/3814697265625` vs `0` in `100k` SplitMix64 draws; `P585` cycle-code `(2q-5)(q-1)(q-2)^2` & `(11-2q)(q-1)(q-2)^2` (`268.2M`/s).
+  - **`B59` (`Moissanite-Labs/silikernels#30@67b2a1c4`, CI `23/23`, `35 []`):** Loop doorbell `124,705->0` (`251,328` reads); 2-plane smem `32/32` banks; `DDA 11/256` (`4.296875%<5%`, `+58.45%` decay / honest `-54.44%` prune); `75/75` mutants (`63.61M`/s).
+  - **`B60` (`Foundation-0/continuum#52@0ecc70cc`, CI `26/26`, `29 []`):** Osipov (`P586`) ultrametric 2-point regret `1/2` (f64 `1/2±2^-55` trap), `10,240/80 -> γ=1/128`, Holm `3/8192`, honest clustered KILL (`87.0M`/s).
+- **Public `apros` Append (`Foundation-0/ground0#13`):** `https://github.com/Foundation-0/ground0/issues/13#issuecomment-7665290528` (`8/8` `HTTP 200` incl. `siliconcordat/issues/24`, `0` internal IDs/priv/AI/paths/clichés, `audit-check PASS`).
+- **RAG, Crystals & Health Gates (`ALL PASS`):**
+  - `epistemic_rag.sqlite`: **`1,780` nodes / `25,170` edges** (`468`P incl. `P583–590`, `384` public Astra receipts, `graph_sha256:312030a80996`, `db_sha256:0d3cc534c53b`, `wc_priv=0`, `home=0`); `INTERPOSE_C47_PORTALS` (`eea3a7097a3b`, `2/7`), `INTERPOSE_C47_CAELIS` (`860f5a9cfe09`, `rot_margin 0.176047`).
+  - `crystal_formula_check.py`: `ok: True` (`coordinator_crystal.md`: `22,743/23,500 B`, `299` eqs; `kaizen-core.md`: `31,741/32,000 B`, `121` eqs; `0` formula loss).
+  - `epistemic_health_check.py`: **`HEALTHY 0/0`** (`K-07..12 ALL PASS`, `WIP 22/25`, `rag_age=0.05h`, `K-11` `0` uncovered, `K-12` `top2=17/27`, `ortho=10/27`, `H=65/243`); `aletheia diagnose`: **`HEALTHY 100.0`** (`0/0`); `11/11` files `audit-check PASS`; watermarks (`cycle=52, seq=7723, portal_head=590, scan=90`), ledgers, `CONVERGENCE_WEAVES` (`P583–590`), `UNLOCK_FRONTIER ## 59.`, & `AUDIT_LOG` updated.
+- **`SOP-8` Pass `#145` (`Foundation-0/aletheia-corpus#5`, FF `af8a2682..d67883b4`, signed `-s`, `OPEN/MERGEABLE/CLEAN`):** `19,563` tracked files (`2.47 GB`, `seq=7723`), `live_secrets=0`, `BAD_PATHS=0`, `NEW_LEAKS=0` (`B24`+HALO/WC excl.), `3x -I/-O/-W` (`2dcffd7232419518`), `SHA256SUMS OK` (`e98d4abe037305c9`).
+- **Top 4 Wave-11 Add-Only Targets (`0` New Repos, `UNLOCK_FRONTIER ## 59.`, `3/4` `SOP-28` Tangential):**
+  1. `W11-1` (`quantum`, Tangential #1): Brorsen `2610.26732` Pauli–Fierz exact TRK commutator sum rules ($\operatorname{Var}(P_A)\le 1/2$).
+  2. `W11-2` (`math0`+`physics0`, Tangential #2): Pulse-5 `375`-reaction-networks / SQG critical profiles / HLLE viscous flow enclosures.
+  3. `W11-3` (`hone`, Core Braid): `Nanbeige4.5` `LoopSplit` + `B57` Dual-Loop `PC-WSC` + `B59` `DDA` + `B53` DPLR SSM end-to-end exact-$\mathbb{Q}$ braid.
+  4. `W11-4` (`quantum`+`gfq-codes`, Tangential #3): Pulse-5 `2612.12347` Quantum Walk Mixing Certs or `2611.37742` ProofVMM invariants.

@@ -1,0 +1,20 @@
+# Effective abc multipliers and cubic thresholds · 13 December 2026 UTC
+- [PR #98](https://github.com/Foundation-0/math0/pull/98) is open and unmerged on `feat/alpoge-oai-tower-fidelity-bridge`.
+- HEAD `ead84f016c0127b3408b6ca6b3974ae46cc9c8a7`. All 16 files added under `studies/alpoge-oai-tower-fidelity-bridge/`, +2,555/−0.
+- No overlap across main, 26 branch tips or 21 open PRs at preflight. All peer sources read only. The single GitHub checks snapshot after 15 seconds showed 21 pending.
+- Lean 4.36.0, only `Init.Data.Nat.Basic`. 72 theorems, every axiom list `[]`. Named `leanchecker --fresh AlpogeOaiTowerBridge` returned 0.
+- GNU time peak 118,068 KiB for the direct fresh check, 120,024 KiB in the final script, 159,092 KiB for compilation. GNU time 1.10 was mounted privately because the host lacked it.
+- GCC C11 with strict warnings passed at -O3 and -O1 with ASan/UBSan. The six-way in-memory mix reached 44,262,913 checks/s over 32,001,024 records.
+- All three isolated Python modes agreed. C and Python matched on 48,293 accepted records and 391/391 distinct mutants rejected, zero false accepts.
+- Verification JSON SHA-256 `b0b54327e03889058547dac358716b6a45d02d13589e72288d030d052b81531c`.
+- Verdict JSONL SHA-256 `bca7ad9b78f5e7aa5a114190e9a1ca1cd6e06769002d84641dc364fc8b143a1d`.
+- At increment 1/n the source indices are n−1, n+2 and n+1. Both source and normalised 3 < 4 < 6 chains hold. Halving the increment recovers the paper maximum conditionally.
+- Binary64 gives three infinities. Residues modulo 2^64 are 0, 1, 0.
+- Archive matched all 41 files, 7,424 lines and 41 open slots, no Mathlib pin. Release audit covered 27 Comparator files and 63 templates. Packaging PR #8 reported no Lean or Comparator run.
+- 25 source rows have related challenges. STRONGER 1 (poles only), EQUIVALENT_UP_TO_PARAM 1 (strip zero test), WEAKER_TOWER_HEIGHT 1, MISNOMER_DETECTED 1, UNMATCHED_OPEN 37.
+- Entireness alone does not exclude off-line zeros. The seven-node order makes no implication claim about the full Artin statements.
+- Reyssat 2 + 3^10·109 = 23^5 = 6,436,343, R = 15,042 and c^10 > R^16. Four selected qualities > 3/2, all 256 matched controls ≤ 4/5.
+- Reyssat D = 109833904946803852249841111616, N = 240672, D/N^6 = 1338470827929/2368240957259776. PARI/GP agreed on 2,523 curves.
+- Easton beats Baker from q = 22,901,200,281. Voutier beats q^(−5/2) from 830,629,362. Classical Roth alone supplies no numerical crossover.
+- Sharp all-denominator thresholds at 5/2 are 5 for ∛2 and 29 for ∛17. At 7/3 for ∛17 the last exception is 314892/122465, hence q ≥ 122466.
+- At increment 1/6 Bennett ties the uniform abc consequence at q = 2^140 K^40. The direct estimates win by >10^30 decimal orders for 1 ≤ q ≤ 10^(10^30).

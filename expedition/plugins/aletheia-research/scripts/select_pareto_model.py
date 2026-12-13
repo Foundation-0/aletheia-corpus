@@ -16,13 +16,15 @@ import math
 import os
 import re
 import sys
+import time
 
 
 SCHEMA_DB = "aletheia.model_pareto_db.v1"
 SCHEMA_SELECT = "aletheia.pareto_selection.v1"
 SCHEMA_SELFTEST = "aletheia.pareto_selftest.v1"
+SCHEMA_PEER_AUDIT = "aletheia.peer_diversity_audit.v1"
 
-MAX_DB_BYTES = 16_384
+MAX_DB_BYTES = 24_576
 MAX_TABLE_LINES = 18
 
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -30,6 +32,8 @@ DEFAULT_DB_PATH = os.path.join(PLUGIN_ROOT, "data", "model_pareto_db.json")
 
 VALID_TIERS = ("P0_local_free", "P1_high_pareto_workhorse", "P2_heavy_frontier")
 VALID_REGIONS = ("local", "eastern", "western")
+VALID_LINEAGES = ("north_america", "europe", "east_asia", "long_context_4m")
+VALID_EFFORT_TIERS = ("medium", "high", "xhigh", "ultra")
 VALID_STATUSES = ("active", "exhausted")
 VALID_DOMAINS = ("rl_ml", "lean_c", "general")
 VALID_TASKS = (
@@ -41,12 +45,31 @@ VALID_TASKS = (
     "p0_final_audit",
     "hard_proof",
     "non_rl_systems",
+    "mega_context_weave",
+    "cross_org_convergence",
+    "corpus_braiding",
+    "fast_engineering",
+    "pr_hygiene",
+    "scaffold_and_bench",
+    "routine_review",
+    "frontier_open_problem",
+    "novel_proof",
+    "hard_kernel_breakthrough",
 )
 TASK_ALIASES = {
     "pre_spend_blocker": "pre_spend",
     "p0_final_audit": "pre_spend",
 }
-FRONTIER_TASKS = frozenset({"pre_spend", "hard_proof"})
+FRONTIER_TASKS = frozenset({
+    "pre_spend",
+    "hard_proof",
+    "frontier_open_problem",
+    "novel_proof",
+    "hard_kernel_breakthrough",
+})
+MEGA_CONTEXT_TASKS = frozenset({"mega_context_weave", "cross_org_convergence", "corpus_braiding"})
+FAST_ROUTINE_TASKS = frozenset({"fast_engineering", "pr_hygiene", "scaffold_and_bench", "routine_review"})
+NON_FRONTIER_LOCKED_TASKS = MEGA_CONTEXT_TASKS | FAST_ROUTINE_TASKS | frozenset({"triage", "delta_audit"})
 AUDIT_TASKS = frozenset({"delta_audit", "full_audit", "pre_spend", "hard_proof", "non_rl_systems"})
 TASK_MIN_QUALITY = {
     "triage": 80,
@@ -55,6 +78,34 @@ TASK_MIN_QUALITY = {
     "non_rl_systems": 88,
     "pre_spend": 100,
     "hard_proof": 100,
+    "mega_context_weave": 94,
+    "cross_org_convergence": 94,
+    "corpus_braiding": 94,
+    "fast_engineering": 88,
+    "pr_hygiene": 88,
+    "scaffold_and_bench": 88,
+    "routine_review": 88,
+    "frontier_open_problem": 100,
+    "novel_proof": 100,
+    "hard_kernel_breakthrough": 100,
+}
+TASK_DEFAULT_ASTRA_EFFORT = {
+    "triage": "medium",
+    "delta_audit": "medium",
+    "full_audit": "medium",
+    "non_rl_systems": "medium",
+    "fast_engineering": "medium",
+    "pr_hygiene": "medium",
+    "scaffold_and_bench": "medium",
+    "routine_review": "medium",
+    "mega_context_weave": "medium",
+    "cross_org_convergence": "medium",
+    "corpus_braiding": "medium",
+    "pre_spend": "high",
+    "hard_kernel_breakthrough": "high",
+    "hard_proof": "xhigh",
+    "novel_proof": "xhigh",
+    "frontier_open_problem": "xhigh",
 }
 
 REQUIRED_MODEL_KEYS = frozenset({
@@ -63,6 +114,7 @@ REQUIRED_MODEL_KEYS = frozenset({
     "model_arg",
     "family",
     "region",
+    "lineage",
     "pareto_tier",
     "relative_cost_weight",
     "quality_band",
@@ -73,6 +125,12 @@ REQUIRED_MODEL_KEYS = frozenset({
     "best_for",
     "avoid_for",
     "ro_flags",
+})
+OPTIONAL_MODEL_KEYS = frozenset({
+    "context_window",
+    "frontier_reserve_only",
+    "free_until",
+    "default_effort",
 })
 
 WEEKDAY_MAP = {
@@ -95,30 +153,39 @@ CLI_CANONICAL_RO = {
     "opencode": "ext_worker_run.py --cli opencode --read-only",
     "qwen": "ext_worker_run.py --cli qwen --read-only --timeout 600",
     "codex": "ext_worker_run.py --cli codex --read-only",
+    "devin": "ext_worker_run.py --cli devin --read-only",
     "grok": "grok --reasoning-effort high",
 }
 
 USAGE_TEXT = """\
 usage: select_pareto_model.py [--task TASK] [--domain DOMAIN] [--private] [--frontier]
+                              [--effort-tier medium|high|xhigh|ultra]
                               [--include-local] [--allow-batch] [--count N]
                               [--utc-hour H] [--utc-weekday W] [--json]
                               [--table] [--mark-status CLI_OR_ID STATUS]
+                              [--audit-recent-peers DIR] [--window-hours H]
                               [--selftest] [--db PATH]
 
 Zero-waste Pareto model selector (stdlib only, <20 ms, exact rational scoring).
-  --task         triage|delta_audit|full_audit|pre_spend|pre_spend_blocker|p0_final_audit|hard_proof|non_rl_systems
+  --task         triage|delta_audit|full_audit|pre_spend|pre_spend_blocker|p0_final_audit|hard_proof|non_rl_systems|
+                 mega_context_weave|cross_org_convergence|corpus_braiding|
+                 fast_engineering|pr_hygiene|scaffold_and_bench|routine_review|
+                 frontier_open_problem|novel_proof|hard_kernel_breakthrough
   --domain       rl_ml|lean_c|general (default: general; rl_ml enforces H4 zero-Claude)
   --private      Legacy compat no-op (PI enables data retention everywhere; 0 ZDR bans)
-  --frontier     Explicitly unlock Tier P2 heavy frontier models
+  --frontier     Explicitly unlock Tier P2 heavy frontier models (never overrides routine/weave locks)
+  --effort-tier  Explicit gpt-6.3-astra effort override: medium|high|xhigh|ultra (ultra is reserve-only, NEVER default)
   --include-local Allow Tier P0 local standby models on non-triage tasks
   --allow-batch  Allow async :batch models
-  --count N      Panel size 1..8 (default: 2; enforces cross-family & cross-CLI)
+  --count N      Panel size 1..8 (default: 2; enforces cross-family, cross-CLI & cross-lineage)
   --utc-hour H   Explicit UTC hour 0..23 (defaults weekday=0 Mon for peak safety)
   --utc-weekday W Explicit UTC weekday 0..6 or mon..sun
   --json         Emit canonical machine-readable JSON
   --table        Print compact <=18-line Pareto cheat-sheet table
   --mark-status  CLI_OR_ID active|exhausted (atomic DB update)
-  --selftest     Run 18 genuine R5 controls (3x -I bit-exact, 0 bare asserts)
+  --audit-recent-peers DIR  Fail-open trailing peer/lineage diversity telemetry on LOG_* in DIR
+  --window-hours H Trailing window in hours 1..168 for --audit-recent-peers (default: 12)
+  --selftest     Run 24 genuine R5 controls (3x -I bit-exact, 0 bare asserts)
   --db PATH      Override path to model_pareto_db.json
 """
 
@@ -205,9 +272,9 @@ def parse_strict_json(raw_text: str) -> object:
 
 
 def format_db_json(db: dict[str, object]) -> str:
-    """Compact human-readable canonical JSON serializer (<10 KB, deterministic)."""
+    """Compact human-readable canonical JSON serializer (deterministic)."""
     sep = (",", ":")
-    top_order = ["schema", "updated", "peak_windows_utc", "quality_scores", "banned_rules"]
+    top_order = ["schema", "updated", "peak_windows_utc", "quality_scores", "banned_rules", "astra_effort_tiers"]
     extras = [k for k in db if k not in top_order and k != "models"]
     lines = ["{"]
     for key in top_order + extras:
@@ -304,6 +371,19 @@ def validate_db(db: object) -> dict[str, object]:
         except re.error as exc:
             raise ParetoError(f"invalid retired_regex {pat!r}: {exc}") from exc
 
+    if "astra_effort_tiers" in db:
+        aet = db["astra_effort_tiers"]
+        if type(aet) is not dict:
+            raise ParetoError("astra_effort_tiers must be an object")
+        if aet.get("order") != list(VALID_EFFORT_TIERS):
+            raise ParetoError(f"astra_effort_tiers.order must equal {list(VALID_EFFORT_TIERS)!r}")
+        def_eff = aet.get("default")
+        if def_eff not in VALID_EFFORT_TIERS or def_eff == "ultra":
+            raise ParetoError(f"astra_effort_tiers.default must be medium|high|xhigh (never ultra; got {def_eff!r})")
+        res_only = aet.get("reserve_only")
+        if not _is_str_list(res_only) or "ultra" not in res_only:
+            raise ParetoError("astra_effort_tiers.reserve_only must be list[str] containing 'ultra'")
+
     models = db.get("models")
     if type(models) is not list or not models:
         raise ParetoError("models must be a non-empty list")
@@ -314,11 +394,11 @@ def validate_db(db: object) -> dict[str, object]:
             raise ParetoError(f"models[{idx}] must be an object")
         keys = set(entry.keys())
         missing = sorted(REQUIRED_MODEL_KEYS - keys)
-        extra = sorted(keys - REQUIRED_MODEL_KEYS)
+        extra = sorted(keys - REQUIRED_MODEL_KEYS - OPTIONAL_MODEL_KEYS)
         if missing or extra:
             raise ParetoError(f"models[{idx}] key mismatch missing={missing} extra={extra}")
 
-        for sk in ("id", "cli", "model_arg", "family", "region", "pareto_tier", "quality_band", "status", "ro_flags"):
+        for sk in ("id", "cli", "model_arg", "family", "region", "lineage", "pareto_tier", "quality_band", "status", "ro_flags"):
             if type(entry[sk]) is not str or not entry[sk].strip():
                 raise ParetoError(f"models[{idx}].{sk} must be a non-empty string")
 
@@ -329,6 +409,8 @@ def validate_db(db: object) -> dict[str, object]:
 
         if entry["region"] not in VALID_REGIONS:
             raise ParetoError(f"{mid}: invalid region {entry['region']!r}")
+        if entry["lineage"] not in VALID_LINEAGES:
+            raise ParetoError(f"{mid}: invalid lineage {entry['lineage']!r}")
         if entry["pareto_tier"] not in VALID_TIERS:
             raise ParetoError(f"{mid}: invalid pareto_tier {entry['pareto_tier']!r}")
         if entry["status"] not in VALID_STATUSES:
@@ -343,6 +425,14 @@ def validate_db(db: object) -> dict[str, object]:
         for lk in ("best_for", "avoid_for"):
             if type(entry[lk]) is not list or not all(type(x) is str and bool(x.strip()) for x in entry[lk]):
                 raise ParetoError(f"{mid}: {lk} must be list[str]")
+        if "frontier_reserve_only" in entry and not _is_strict_bool(entry["frontier_reserve_only"]):
+            raise ParetoError(f"{mid}: frontier_reserve_only must be strict bool")
+        if "context_window" in entry and not (_is_strict_int(entry["context_window"]) and entry["context_window"] >= 1024):
+            raise ParetoError(f"{mid}: context_window must be strict int >= 1024 (got {entry['context_window']!r})")
+        if "free_until" in entry and (type(entry["free_until"]) is not str or not entry["free_until"].strip()):
+            raise ParetoError(f"{mid}: free_until must be a non-empty string")
+        if "default_effort" in entry and entry["default_effort"] not in VALID_EFFORT_TIERS:
+            raise ParetoError(f"{mid}: default_effort must be one of {VALID_EFFORT_TIERS} (got {entry['default_effort']!r})")
 
         is_claude = (
             entry["cli"].lower() == "claude"
@@ -411,14 +501,17 @@ def select_panel(
     count: int = 2,
     utc_hour: int | None = None,
     utc_weekday: int | None = None,
+    effort_tier: str | None = None,
 ) -> dict[str, object]:
-    """Deterministically select a cross-family, cross-CLI Pareto panel."""
+    """Deterministically select a cross-family, cross-CLI, cross-lineage Pareto panel."""
     if task not in VALID_TASKS:
         raise ParetoError(f"invalid task {task!r}; expected one of {VALID_TASKS}")
     if domain not in VALID_DOMAINS:
         raise ParetoError(f"invalid domain {domain!r}; expected one of {VALID_DOMAINS}")
     if not (_is_strict_int(count) and 1 <= count <= 8):
         raise ParetoError(f"count must be int in 1..8 (got {count!r})")
+    if effort_tier is not None and effort_tier not in VALID_EFFORT_TIERS:
+        raise ParetoError(f"invalid effort_tier {effort_tier!r}; expected one of {VALID_EFFORT_TIERS}")
 
     canonical_task = TASK_ALIASES.get(task, task)
     eff_hour, eff_wday, utc_source = _resolve_utc(utc_hour, utc_weekday)
@@ -444,6 +537,8 @@ def select_panel(
         "banned": 0,
         "h4_blocked": 0,
         "non_zdr_private": 0,
+        "frontier_reserve": 0,
+        "ultra_reserve": 0,
         "tier_excluded": 0,
         "avoid_for": 0,
         "peak_hard_blocked": 0,
@@ -463,6 +558,12 @@ def select_panel(
         is_claude = cli_low == "claude" or fam_low == "claude" or "claude" in m_low or "claude" in entry["id"].lower()
         if domain == "rl_ml" and (not entry["h4_rl_allowed"] or is_claude):
             excluded["h4_blocked"] += 1
+            continue
+        if entry.get("frontier_reserve_only") is True and (not use_frontier or canonical_task in NON_FRONTIER_LOCKED_TASKS):
+            excluded["frontier_reserve"] += 1
+            continue
+        if entry.get("default_effort") == "ultra" and effort_tier != "ultra":
+            excluded["ultra_reserve"] += 1
             continue
         if entry["pareto_tier"] not in allowed_tiers:
             excluded["tier_excluded"] += 1
@@ -486,6 +587,7 @@ def select_panel(
     used_families: set[str] = set()
     used_clis: set[str] = set()
     used_regions: set[str] = set()
+    used_lineages: set[str] = set()
     mult_task = Rat(5, 4)
     mult_dom = Rat(6, 5)
     mult_one = Rat(1, 1)
@@ -514,8 +616,12 @@ def select_panel(
                 tier_pref = 1 if tier == "P1_high_pareto_workhorse" else 0
             peak_safe = 0 if (peak_active and e["off_peak_preferred"]) else 1
             q_ok = 1 if q_val >= min_q else 0
+            ctx_val = int(e["context_window"]) if "context_window" in e else 0
+            mega_ctx_pref = 1 if (canonical_task in MEGA_CONTEXT_TASKS and ctx_val >= 1_000_000) else 0
+            ultra_pref = 1 if (effort_tier == "ultra" and e.get("default_effort") == "ultra") else 0
+            cross_lin = 1 if (used_lineages and e["lineage"] not in used_lineages) else 0
             cross_reg = 1 if (used_regions and e["region"] not in used_regions) else 0
-            return (-tier_pref, -peak_safe, -q_ok, -eff_score, -q_val, -cross_reg, e["id"])
+            return (-tier_pref, -mega_ctx_pref, -ultra_pref, -peak_safe, -q_ok, -cross_lin, -eff_score, -q_val, -cross_reg, e["id"])
 
         pool.sort(key=_sort_key)
         pick = pool[0]
@@ -532,14 +638,16 @@ def select_panel(
         used_families.add(str(pick["family"]))
         used_clis.add(str(pick["cli"]))
         used_regions.add(str(pick["region"]))
+        used_lineages.add(str(pick["lineage"]))
 
-        selected.append({
+        item_payload: dict[str, object] = {
             "slot": len(selected) + 1,
             "id": pick["id"],
             "cli": pick["cli"],
             "model_arg": pick["model_arg"],
             "family": pick["family"],
             "region": pick["region"],
+            "lineage": pick["lineage"],
             "pareto_tier": pick["pareto_tier"],
             "quality_band": pick["quality_band"],
             "quality_score": q_val,
@@ -550,9 +658,22 @@ def select_panel(
             "h4_rl_allowed": pick["h4_rl_allowed"],
             "zdr_private_ok": pick["zdr_private_ok"],
             "off_peak_preferred": pick["off_peak_preferred"],
+            "frontier_reserve_only": bool(pick.get("frontier_reserve_only", False)),
             "ro_flags": pick["ro_flags"],
             "canonical_launcher": CLI_CANONICAL_RO.get(str(pick["cli"]), str(pick["cli"])),
-        })
+        }
+        if str(pick["cli"]) == "codex":
+            rec_eff = effort_tier if effort_tier is not None else TASK_DEFAULT_ASTRA_EFFORT.get(canonical_task, "high")
+            if effort_tier is None and rec_eff == "ultra":
+                rec_eff = "high"
+            base_m = str(pick["model_arg"]).split("#", 1)[0]
+            item_payload["recommended_effort"] = rec_eff
+            item_payload["recommended_model_arg"] = f"{base_m}#{rec_eff}"
+        if "context_window" in pick:
+            item_payload["context_window"] = int(pick["context_window"])
+        if "free_until" in pick:
+            item_payload["free_until"] = str(pick["free_until"])
+        selected.append(item_payload)
 
     return {
         "schema": SCHEMA_SELECT,
@@ -561,9 +682,11 @@ def select_panel(
         "domain": domain,
         "private": private,
         "frontier": use_frontier,
+        "effort_tier_override": effort_tier,
         "requested_count": count,
         "returned_count": len(selected),
         "partial": len(selected) < count,
+        "distinct_lineages": sorted(used_lineages),
         "utc_context": {
             "hour": eff_hour,
             "weekday": eff_wday,
@@ -686,8 +809,10 @@ def render_table(db: dict[str, object]) -> str:
             flags.append("off-peak")
         if not m["h4_rl_allowed"]:
             flags.append("non-RL")
-        if "long_context_4m" in m["best_for"]:  # type: ignore[operator]
+        if "long_context_4m" in m["best_for"] or int(m.get("context_window", 0)) >= 4_000_000:  # type: ignore[operator]
             flags.append("4M-ctx")
+        if m.get("free_until") == "2026-12-15":
+            flags.append("FREE<=12-15")
         if ":batch" in str(m["model_arg"]):
             flags.append("async")
         lines.append(
@@ -696,7 +821,7 @@ def render_table(db: dict[str, object]) -> str:
 
     for m in p2_rows:
         ratio = Rat(qs[m["quality_band"]], int(m["relative_cost_weight"])).fmt_dec2()  # type: ignore[index]
-        flags = ["frontier-only"]
+        flags = ["frontier-reserve" if m.get("frontier_reserve_only") is True else "frontier-only"]
         if m["off_peak_preferred"]:
             flags.append("off-peak")
         if not m["h4_rl_allowed"]:
@@ -715,20 +840,298 @@ def render_table(db: dict[str, object]) -> str:
 def render_selection_text(res: dict[str, object]) -> str:
     uc: dict[str, object] = res["utc_context"]  # type: ignore[assignment]
     pk = "PEAK" if uc["is_deepseek_peak"] else "off-peak"
+    lins = ",".join(str(x) for x in res.get("distinct_lineages", []))  # type: ignore[union-attr]
     lines = [
         f"[pareto] task={res['task']} domain={res['domain']} private={res['private']} frontier={res['frontier']} "
-        f"utc={int(uc['hour']):02d}Z(wd={uc['weekday']},{pk}) panel={res['returned_count']}/{res['requested_count']}"
+        f"utc={int(uc['hour']):02d}Z(wd={uc['weekday']},{pk}) panel={res['returned_count']}/{res['requested_count']} lineages=[{lins}]"
     ]
     for item in res["selected"]:  # type: ignore[misc]
         tier_tag = str(item["pareto_tier"]).split("_", 1)[0]
+        eff_tag = f" effort={item['recommended_effort']}" if "recommended_effort" in item else ""
+        launch_model = item.get("recommended_model_arg", item["model_arg"])
         lines.append(
-            f"  {item['slot']}. {item['id']} | cli={item['cli']} model={item['model_arg']} "
-            f"| fam={item['family']} reg={item['region']} tier={tier_tag} q={item['quality_band']} "
+            f"  {item['slot']}. {item['id']} | cli={item['cli']} model={item['model_arg']}{eff_tag} "
+            f"| fam={item['family']} lin={item['lineage']} tier={tier_tag} q={item['quality_band']} "
             f"cost={item['relative_cost_weight']} score={item['effective_score_dec']} ({item['effective_score_ratio']})"
         )
-        lines.append(f"     ro: {item['canonical_launcher']} --model {item['model_arg']}  [{item['ro_flags']}]")
+        lines.append(f"     ro: {item['canonical_launcher']} --model {launch_model}  [{item['ro_flags']}]")
     if res["partial"]:
         lines.append("  [WARN] fewer diverse models matched than requested count.")
+    return "\n".join(lines)
+
+
+def _short_home_path(path: str) -> str:
+    home = os.path.expanduser("~")
+    ap = os.path.abspath(os.path.expanduser(path))
+    return "~" + ap[len(home):] if ap.startswith(home + os.sep) else ap
+
+
+def _read_log_head(path: str, max_bytes: int = 4096) -> str:
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return ""
+    try:
+        return os.read(fd, max_bytes).decode("utf-8", "replace")
+    except OSError:
+        return ""
+    finally:
+        os.close(fd)
+
+
+def _classify_peer_log_ext(filename: str, head_text: str) -> tuple[str, str | None, str, bool, str | None]:
+    """Classify a scratch LOG_* file into (cli, free_standout, lineage, is_astra_ultra, bench_key)."""
+    low = filename.lower()
+    toks = set(re.split(r"[^a-z0-9]+", low))
+    head_low = head_text.lower()
+
+    is_subq = "subq" in toks or "savant" in toks or "subq-savant" in head_low
+    is_ember11 = "muse-ember-1.1" in head_low or ("ember" in toks and "1" in toks)
+    is_ultra = (
+        "ultra" in toks
+        or "gpt-6.3-astra#ultra" in head_low
+        or "model_reasoning_effort=ultra" in head_low
+        or '"reasoning_effort":"ultra"' in head_low
+        or '"reasoning_effort": "ultra"' in head_low
+    )
+    is_ea_head = any(k in head_low for k in ("deepseek", "glm-5", "qwen", "hy4", "mimo", "solar-mini"))
+    is_mistral = "mistral" in toks or "mistral-large-4" in head_low or "mistral" in head_low
+    is_qwen4 = "qwen4-max" in head_low or ("qwen" in toks and "3" not in toks)
+
+    if "codex" in toks or "astra" in toks:
+        return "codex", None, "north_america", is_ultra, None
+    if is_subq:
+        return "opencode", "opencode/subq-savant-1.4-free", "long_context_4m", False, "free_subq_savant_4m"
+    if "opencode" in toks:
+        if is_ember11 or "muse" in toks:
+            return "opencode", "muse-ember-1.1", "north_america", False, "free_muse_ember_1_1"
+        if is_ea_head or "glm" in toks or "deepseek" in toks or "hy4" in toks:
+            return "opencode", None, "east_asia", False, None
+        return "opencode", None, "north_america", False, None
+    if "muse" in toks or "ember" in toks:
+        if is_ember11 or ("wonder" not in toks and "wonder" not in head_low and "spark" not in toks):
+            return "muse", "muse-ember-1.1", "north_america", False, "free_muse_ember_1_1"
+        return "muse", None, "north_america", False, None
+    if "qwen" in toks:
+        return "qwen", None, "east_asia", False, ("east_asia_qwen4_max" if is_qwen4 else None)
+    if "vibe" in toks or "mistral" in toks:
+        if is_mistral or not is_ea_head:
+            return "vibe", None, "europe", False, "europe_mistral_large_4"
+        return "vibe", None, "east_asia", False, None
+    if "hermes" in toks:
+        if is_ember11:
+            return "hermes", "muse-ember-1.1", "north_america", False, "free_muse_ember_1_1"
+        return "hermes", None, "east_asia", False, None
+    if "commandcode" in toks or "cmdcode" in toks or "inkling" in toks:
+        if is_ember11:
+            return "commandcode", "muse-ember-1.1", "north_america", False, "free_muse_ember_1_1"
+        if "inkling" in toks or "inkling" in head_low:
+            return "commandcode", None, "north_america", False, None
+        return "commandcode", None, "east_asia", False, None
+    if "devin" in toks or "fusion" in toks or "swe" in toks:
+        return "devin", None, "north_america", False, None
+    if "claude" in toks or "opus" in toks or "sonnet" in toks:
+        return "claude", None, "north_america", False, None
+
+    if '"thread.started"' in head_low:
+        return "codex", None, "north_america", is_ultra, None
+    if "muse:" in head_low:
+        return (
+            "muse",
+            ("muse-ember-1.1" if is_ember11 else None),
+            "north_america",
+            False,
+            ("free_muse_ember_1_1" if is_ember11 else None),
+        )
+    if '"sessionid":"ses_' in head_low:
+        return (
+            "opencode",
+            ("opencode/subq-savant-1.4-free" if is_subq else None),
+            ("long_context_4m" if is_subq else ("east_asia" if is_ea_head else "north_america")),
+            False,
+            ("free_subq_savant_4m" if is_subq else None),
+        )
+    return "other", None, "other", False, None
+
+
+def _classify_peer_log(filename: str, head_text: str) -> tuple[str, str | None]:
+    """Classify a scratch LOG_* file into (cli_name, free_standout_key_or_None)."""
+    cli_name, free_tag, _lin, _ultra, _bench = _classify_peer_log_ext(filename, head_text)
+    return cli_name, free_tag
+
+
+def audit_recent_peers(
+    scratch_dir: str | os.PathLike[str],
+    *,
+    window_hours: int = 12,
+    now_epoch: float | None = None,
+) -> dict[str, object]:
+    """Fail-open trailing peer & cognitive-lineage diversity telemetry over LOG_* files."""
+    if not (_is_strict_int(window_hours) and 1 <= window_hours <= 168):
+        raise ParetoError(f"window_hours must be int in 1..168 (got {window_hours!r})")
+    raw_dir = os.path.expanduser(os.fspath(scratch_dir))
+    shown_dir = _short_home_path(raw_dir)
+    now_ts = time.time() if now_epoch is None else float(now_epoch)
+    cutoff = now_ts - float(window_hours * 3600)
+
+    cli_counts: dict[str, int] = {}
+    lineage_counts: dict[str, int] = {k: 0 for k in VALID_LINEAGES}
+    free_standouts: dict[str, int] = {
+        "muse-ember-1.1": 0,
+        "opencode/subq-savant-1.4-free": 0,
+    }
+    bench_rep: dict[str, int] = {
+        "europe_mistral_large_4": 0,
+        "east_asia_qwen4_max": 0,
+        "free_muse_ember_1_1": 0,
+        "free_subq_savant_4m": 0,
+    }
+    astra_ultra_runs = 0
+    note = ""
+    try:
+        if not os.path.isdir(raw_dir):
+            note = "directory_unavailable"
+            names: list[str] = []
+        else:
+            names = sorted(os.listdir(raw_dir))
+    except OSError:
+        note = "directory_unreadable"
+        names = []
+
+    total = 0
+    for name in names:
+        if not name.startswith("LOG_"):
+            continue
+        full = os.path.join(raw_dir, name)
+        try:
+            st = os.lstat(full)
+        except OSError:
+            continue
+        if not os.path.isfile(full) or os.path.islink(full):
+            continue
+        if st.st_mtime < cutoff:
+            continue
+        head = _read_log_head(full, 4096)
+        cli_name, free_tag, lin_name, is_ultra, bench_key = _classify_peer_log_ext(name, head)
+        cli_counts[cli_name] = cli_counts.get(cli_name, 0) + 1
+        if lin_name in lineage_counts:
+            lineage_counts[lin_name] += 1
+        else:
+            lineage_counts["other"] = lineage_counts.get("other", 0) + 1
+        if free_tag is not None and free_tag in free_standouts:
+            free_standouts[free_tag] += 1
+        if bench_key is not None and bench_key in bench_rep:
+            bench_rep[bench_key] += 1
+        if cli_name == "codex" and is_ultra:
+            astra_ultra_runs += 1
+        total += 1
+
+    codex_cnt = cli_counts.get("codex", 0)
+    cli_share_pct = (
+        {k: Rat(v * 100, total).fmt_dec2() for k, v in sorted(cli_counts.items())}
+        if total > 0
+        else {}
+    )
+    lineage_share_pct = (
+        {k: Rat(v * 100, total).fmt_dec2() for k, v in sorted(lineage_counts.items()) if v > 0}
+        if total > 0
+        else {}
+    )
+    lin_sum_sq = sum(v * v for v in lineage_counts.values())
+    h_lin = Rat(lin_sum_sq, total * total) if total > 0 else Rat(0, 1)
+    h_lin_exceeds_half = total >= 3 and (2 * lin_sum_sq > total * total)
+    ultra_overuse = codex_cnt >= 3 and (3 * astra_ultra_runs > codex_cnt)
+    codex_ratio = Rat(codex_cnt, total).fmt_ratio() if total > 0 else "0/1"
+    codex_pct = Rat(codex_cnt * 100, total).fmt_dec2() if total > 0 else "0.00"
+    free_total = free_standouts["muse-ember-1.1"] + free_standouts["opencode/subq-savant-1.4-free"]
+    free_pct = Rat(free_total * 100, total).fmt_dec2() if total > 0 else "0.00"
+    unused_free = [k for k, v in free_standouts.items() if v == 0]
+    missing_bench = [k for k, v in bench_rep.items() if v == 0]
+
+    codex_gt_60 = total >= 3 and (codex_cnt * 5 > total * 3)
+    warn = False
+    banner = ""
+    if codex_gt_60 and unused_free:
+        warn = True
+        banner = (
+            f"[PEER-DIVERSITY WARN] codex={codex_cnt}/{total} ({codex_pct}% > 60%), H_lin={h_lin.fmt_dec2()} ({h_lin.fmt_ratio()}), "
+            f"while free standouts unused: {', '.join(unused_free)}; "
+            f"reserve gpt-6.3-astra for frontier challenges and triangulate across Europe (vibe/mistral-large-4-0), "
+            f"East Asia (qwen/qwen4-max), FREE muse-ember-1.1 & 4M subq-savant-1.4-free."
+        )
+    elif codex_gt_60:
+        warn = True
+        banner = (
+            f"[PEER-DIVERSITY WARN] codex={codex_cnt}/{total} ({codex_pct}% > 60%), H_lin={h_lin.fmt_dec2()} ({h_lin.fmt_ratio()}); "
+            f"free standouts only {free_total}/{total} ({free_pct}%: "
+            f"muse-ember-1.1={free_standouts['muse-ember-1.1']}, "
+            f"opencode/subq-savant-1.4-free={free_standouts['opencode/subq-savant-1.4-free']}); "
+            f"reserve gpt-6.3-astra for frontier challenges and broaden cross-lineage 9-CLI bench usage."
+        )
+    elif h_lin_exceeds_half or ultra_overuse:
+        warn = True
+        reasons = []
+        if h_lin_exceeds_half:
+            reasons.append(f"H_lin={h_lin.fmt_dec2()} ({h_lin.fmt_ratio()} > 1/2)")
+        if ultra_overuse:
+            reasons.append(f"astra_ultra={astra_ultra_runs}/{codex_cnt} (> 1/3 cap)")
+        banner = (
+            f"[PEER-DIVERSITY WARN] cognitive-lineage concentration ({'; '.join(reasons)}); "
+            f"missing bench perspectives: {', '.join(missing_bench) or 'none'}."
+        )
+
+    res: dict[str, object] = {
+        "schema": SCHEMA_PEER_AUDIT,
+        "scratch_dir": shown_dir,
+        "window_hours": window_hours,
+        "total_runs": total,
+        "cli_counts": dict(sorted(cli_counts.items())),
+        "cli_share_pct": cli_share_pct,
+        "lineage_counts": lineage_counts,
+        "lineage_share_pct": lineage_share_pct,
+        "lineage_herfindahl_ratio": h_lin.fmt_ratio(),
+        "lineage_herfindahl_dec": h_lin.fmt_dec2(),
+        "lineage_herfindahl_exceeds_half": h_lin_exceeds_half,
+        "free_standouts": free_standouts,
+        "unused_free_standouts": unused_free,
+        "bench_representation": bench_rep,
+        "missing_bench_perspectives": missing_bench,
+        "codex_count": codex_cnt,
+        "codex_share_ratio": codex_ratio,
+        "codex_share_pct": codex_pct,
+        "astra_ultra_count": astra_ultra_runs,
+        "ultra_overuse": ultra_overuse,
+        "warning": warn,
+        "warning_banner": banner,
+        "status": "WARN" if warn else "OK",
+    }
+    if note:
+        res["note"] = note
+    return res
+
+
+def render_peer_audit_text(res: dict[str, object]) -> str:
+    cli_counts: dict[str, int] = res["cli_counts"]  # type: ignore[assignment]
+    cli_share: dict[str, str] = res["cli_share_pct"]  # type: ignore[assignment]
+    lin_counts: dict[str, int] = res["lineage_counts"]  # type: ignore[assignment]
+    lin_share: dict[str, str] = res["lineage_share_pct"]  # type: ignore[assignment]
+    free_s: dict[str, int] = res["free_standouts"]  # type: ignore[assignment]
+    bench_s: dict[str, int] = res["bench_representation"]  # type: ignore[assignment]
+    shares = ", ".join(f"{k}={v}({cli_share[k]}%)" for k, v in cli_counts.items()) or "none"
+    lshares = ", ".join(f"{k}={v}({lin_share[k]}%)" for k, v in lin_counts.items() if v > 0) or "none"
+    lines = [
+        f"[peer-diversity] dir={res['scratch_dir']} window={res['window_hours']}h total={res['total_runs']} "
+        f"H_lin={res['lineage_herfindahl_dec']} ({res['lineage_herfindahl_ratio']}) status={res['status']}",
+        f"  cli_share: {shares}",
+        f"  lineage_share: {lshares}",
+        f"  bench: europe_mistral={bench_s['europe_mistral_large_4']}, east_asia_qwen4={bench_s['east_asia_qwen4_max']}, "
+        f"free_ember11={free_s['muse-ember-1.1']}, free_subq4m={free_s['opencode/subq-savant-1.4-free']} | "
+        f"astra_ultra={res['astra_ultra_count']}/{res['codex_count']}",
+    ]
+    if res.get("note"):
+        lines.append(f"  note: {res['note']}")
+    if res["warning"]:
+        lines.append(f"  {res['warning_banner']}")
     return "\n".join(lines)
 
 
@@ -745,7 +1148,7 @@ def _expect_rejected(label: str, fn: object) -> tuple[bool, str]:
 
 
 def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int, dict[str, object]]:
-    """Run 18 genuine R5 positive + negative controls (0 bare asserts, 3x -I bit-exact)."""
+    """Run 24 genuine R5 positive + negative controls (0 bare asserts, 3x -I bit-exact)."""
     import tempfile
 
     p = os.fspath(db_path)
@@ -782,7 +1185,24 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
 
     # C04: Exhausted opencode-go and grok excluded across all tasks (active opencode/subq-savant-1.4-free allowed)
     ex_leaks: list[str] = []
-    for t_name in ("triage", "delta_audit", "full_audit", "pre_spend", "hard_proof", "non_rl_systems"):
+    for t_name in (
+        "triage",
+        "delta_audit",
+        "full_audit",
+        "pre_spend",
+        "hard_proof",
+        "non_rl_systems",
+        "mega_context_weave",
+        "cross_org_convergence",
+        "corpus_braiding",
+        "fast_engineering",
+        "pr_hygiene",
+        "scaffold_and_bench",
+        "routine_review",
+        "frontier_open_problem",
+        "novel_proof",
+        "hard_kernel_breakthrough",
+    ):
         r = select_panel(db, task=t_name, domain="general", count=4, utc_hour=14, utc_weekday=2)
         for s in r["selected"]:  # type: ignore[misc]
             if s["id"].startswith(("opencode-go/", "grok/")):
@@ -803,7 +1223,7 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
     da_ids_off = [s["id"] for s in r_da_off["selected"]]  # type: ignore[misc]
     da_ids_pk = [s["id"] for s in r_da_pk["selected"]]  # type: ignore[misc]
     all_p1 = all(s["pareto_tier"] == "P1_high_pareto_workhorse" for s in r_da_off["selected"] + r_da_pk["selected"])  # type: ignore[operator]
-    no_frontier = not any(m in da_ids_off + da_ids_pk for m in ("qwen/qwen4-max", "commandcode/deepseek-v4-pro", "muse/wonder-full-1.0", "claude/opus-5-5"))
+    no_frontier = not any(m in da_ids_off + da_ids_pk for m in ("codex/gpt-6.3-astra", "codex/gpt-6.3-astra-ultra", "qwen/qwen4-max", "commandcode/deepseek-v4-pro", "muse/wonder-full-1.0", "claude/opus-5-5"))
     expected_workhorses = (
         "hermes/deepseek-v4.1-flash-1017" in da_ids_off
         and "vibe/mistral-large-4-0" in da_ids_off
@@ -873,7 +1293,24 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
     # C11: Strict cross-family AND cross-CLI diversity across full task x domain x peak grid
     div_ok = True
     grid_count = 0
-    for t_name in ("triage", "delta_audit", "full_audit", "pre_spend", "hard_proof", "non_rl_systems"):
+    for t_name in (
+        "triage",
+        "delta_audit",
+        "full_audit",
+        "pre_spend",
+        "hard_proof",
+        "non_rl_systems",
+        "mega_context_weave",
+        "cross_org_convergence",
+        "corpus_braiding",
+        "fast_engineering",
+        "pr_hygiene",
+        "scaffold_and_bench",
+        "routine_review",
+        "frontier_open_problem",
+        "novel_proof",
+        "hard_kernel_breakthrough",
+    ):
         for dom in VALID_DOMAINS:
             for hr in (2, 14):
                 for cnt in (2, 3):
@@ -986,27 +1423,43 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
             cli_ok = False
     rec("C17_cli_invalid_args_rejected", cli_ok, "checked=5")
 
-    # C18: Codex (gpt-6.3-astra xhigh/ultra) wiring, canonical launcher, H4 safety, and R5 negative controls
+    # C18: Codex (gpt-6.3-astra xhigh/ultra) frontier-reserve wiring, canonical launcher, H4 safety, and negative controls
     codex_by_id = {str(m["id"]): m for m in models if m["cli"] == "codex"}
     has_cx_entries = (
         "codex/gpt-6.3-astra" in codex_by_id
         and "codex/gpt-6.3-astra-ultra" in codex_by_id
         and codex_by_id["codex/gpt-6.3-astra"]["model_arg"] == "gpt-6.3-astra"
         and codex_by_id["codex/gpt-6.3-astra-ultra"]["model_arg"] == "gpt-6.3-astra#ultra"
-        and codex_by_id["codex/gpt-6.3-astra"]["pareto_tier"] == "P1_high_pareto_workhorse"
+        and codex_by_id["codex/gpt-6.3-astra"]["pareto_tier"] == "P2_heavy_frontier"
         and codex_by_id["codex/gpt-6.3-astra-ultra"]["pareto_tier"] == "P2_heavy_frontier"
+        and codex_by_id["codex/gpt-6.3-astra"].get("frontier_reserve_only") is True
+        and codex_by_id["codex/gpt-6.3-astra-ultra"].get("frontier_reserve_only") is True
         and codex_by_id["codex/gpt-6.3-astra"]["h4_rl_allowed"] is True
         and codex_by_id["codex/gpt-6.3-astra-ultra"]["h4_rl_allowed"] is True
     )
     r_cx_pre = select_panel(db, task="pre_spend", domain="rl_ml", count=2, utc_hour=8, utc_weekday=2)
     r_cx_hp = select_panel(db, task="hard_proof", domain="lean_c", count=2, utc_hour=14, utc_weekday=2)
     r_cx_fa = select_panel(db, task="full_audit", domain="rl_ml", count=5, utc_hour=14, utc_weekday=2)
+    cx_frontier_top1 = True
+    for ft in ("frontier_open_problem", "novel_proof", "hard_kernel_breakthrough"):
+        rf = select_panel(db, task=ft, domain="rl_ml", count=2, utc_hour=14, utc_weekday=2)
+        if not rf["selected"] or rf["selected"][0]["model_arg"] != "gpt-6.3-astra":  # type: ignore[index]
+            cx_frontier_top1 = False
+    cx_blocked_non_frontier = True
+    for nt in ("full_audit", "fast_engineering", "pr_hygiene", "scaffold_and_bench", "routine_review", "mega_context_weave", "cross_org_convergence", "corpus_braiding"):
+        rn = select_panel(db, task=nt, domain="rl_ml", count=5, utc_hour=14, utc_weekday=2)
+        if any(s["cli"] == "codex" for s in rn["selected"]):  # type: ignore[misc]
+            cx_blocked_non_frontier = False
+        if nt != "full_audit":
+            rnf = select_panel(db, task=nt, domain="rl_ml", frontier=True, count=5, utc_hour=14, utc_weekday=2)
+            if any(s["cli"] == "codex" for s in rnf["selected"]):  # type: ignore[misc]
+                cx_blocked_non_frontier = False
     cx_pre_hits = [s for s in r_cx_pre["selected"] if s["cli"] == "codex"]  # type: ignore[misc]
     cx_hp_hits = [s for s in r_cx_hp["selected"] if s["cli"] == "codex"]  # type: ignore[misc]
     cx_fa_hits = [s for s in r_cx_fa["selected"] if s["cli"] == "codex"]  # type: ignore[misc]
     cx_launcher_ok = all(
         s["canonical_launcher"] == "ext_worker_run.py --cli codex --read-only"
-        for s in cx_pre_hits + cx_hp_hits + cx_fa_hits
+        for s in cx_pre_hits + cx_hp_hits
     )
     cx_neg_ok = True
     for bad_mod in ("gpt-6-luna", "qwen4-max"):
@@ -1020,11 +1473,247 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
         has_cx_entries
         and len(cx_pre_hits) == 1
         and len(cx_hp_hits) == 1
-        and len(cx_fa_hits) == 1
+        and len(cx_fa_hits) == 0
+        and cx_frontier_top1
+        and cx_blocked_non_frontier
         and cx_launcher_ok
         and cx_neg_ok
     )
-    rec("C18_codex_astra_wiring_and_controls", c18_ok, f"entries={len(codex_by_id)} pre={cx_pre_hits[0]['id'] if cx_pre_hits else 'none'} neg={cx_neg_ok}")
+    rec("C18_codex_astra_frontier_reserve_controls", c18_ok, f"entries={len(codex_by_id)} top1={cx_frontier_top1} blocked_non_f={cx_blocked_non_frontier} neg={cx_neg_ok}")
+
+    # C19: opencode/subq-savant-1.4-free (4M ctx, FREE) ranks #1 default for mega_context_weave/cross_org_convergence/corpus_braiding
+    subq_ok = True
+    for mt in ("mega_context_weave", "cross_org_convergence", "corpus_braiding"):
+        for dom in VALID_DOMAINS:
+            for hr in (2, 14):
+                rm = select_panel(db, task=mt, domain=dom, count=2, utc_hour=hr, utc_weekday=2)
+                sel = rm["selected"]  # type: ignore[assignment]
+                if (
+                    not sel
+                    or sel[0]["id"] != "opencode/subq-savant-1.4-free"  # type: ignore[index]
+                    or sel[0].get("context_window") != 4_000_000  # type: ignore[index]
+                    or any(s["cli"] == "codex" for s in sel)  # type: ignore[misc]
+                ):
+                    subq_ok = False
+    rec("C19_subq_savant_4m_convergence_default", subq_ok, "tasks=3 domains=3 hours=2")
+
+    # C20: muse-ember-1.1 (FREE<=2026-12-15 across muse/opencode/commandcode/hermes) ranks #1 default for fast/hygiene/bench/routine
+    ember_clis = {str(m["cli"]) for m in models if "ember-1.1" in str(m["id"])}
+    ember_ok = ember_clis >= {"muse", "opencode", "commandcode", "hermes"}
+    for ft in ("fast_engineering", "pr_hygiene", "scaffold_and_bench", "routine_review"):
+        for dom in VALID_DOMAINS:
+            for hr in (2, 14):
+                rf = select_panel(db, task=ft, domain=dom, count=2, utc_hour=hr, utc_weekday=2)
+                sel = rf["selected"]  # type: ignore[assignment]
+                if (
+                    not sel
+                    or sel[0]["id"] != "muse/ember-1.1"  # type: ignore[index]
+                    or sel[0]["model_arg"] != "muse-ember-1.1"  # type: ignore[index]
+                    or sel[0].get("free_until") != "2026-12-15"  # type: ignore[index]
+                    or any(s["cli"] == "codex" for s in sel)  # type: ignore[misc]
+                ):
+                    ember_ok = False
+    # Fallback test: if muse/ember-1.1 is exhausted, opencode/muse-ember-1.1-free takes #1
+    db_no_muse = _clone_db(db)
+    for m in db_no_muse["models"]:  # type: ignore[misc]
+        if m["id"] == "muse/ember-1.1":
+            m["status"] = "exhausted"
+    rf_fb = select_panel(db_no_muse, task="fast_engineering", domain="general", count=2, utc_hour=14, utc_weekday=2)
+    fb_ok = bool(rf_fb["selected"]) and rf_fb["selected"][0]["id"] == "opencode/muse-ember-1.1-free"  # type: ignore[index]
+    rec("C20_muse_ember11_fast_pareto_default", ember_ok and fb_ok, f"clis={sorted(ember_clis)} fallback_opencode={fb_ok}")
+
+    # C21: R5 negative controls for optional metadata typing & P1 frontier_reserve_only fail-closed lock
+    opt_neg_ok = True
+    for key_name, bad_val in (
+        ("frontier_reserve_only", "yes"),
+        ("frontier_reserve_only", 1),
+        ("context_window", True),
+        ("context_window", 512),
+        ("context_window", 4000000.0),
+        ("free_until", ""),
+        ("free_until", 20261215),
+    ):
+        bad_opt = _clone_db(db)
+        bad_opt["models"][3][key_name] = bad_val  # type: ignore[index]
+        ok_o, _ = _expect_rejected(f"{key_name}={bad_val!r}", lambda b=bad_opt: validate_db(b))
+        if not ok_o:
+            opt_neg_ok = False
+    # Synthetic P1 model tagged frontier_reserve_only=True MUST still be excluded on non-frontier tasks
+    syn_p1 = _clone_db(db)
+    for m in syn_p1["models"]:  # type: ignore[misc]
+        if m["id"] == "codex/gpt-6.3-astra":
+            m["pareto_tier"] = "P1_high_pareto_workhorse"
+            m["avoid_for"] = []
+    r_syn = select_panel(syn_p1, task="fast_engineering", domain="general", count=5, utc_hour=14, utc_weekday=2)
+    p1_lock_ok = not any(s["id"] == "codex/gpt-6.3-astra" for s in r_syn["selected"]) and r_syn["excluded_counts"]["frontier_reserve"] >= 1  # type: ignore[misc,index]
+    rec("C21_frontier_reserve_and_optional_meta_controls", opt_neg_ok and p1_lock_ok, f"neg={opt_neg_ok} p1_lock={p1_lock_ok}")
+
+    # C22: Rolling peer-diversity telemetry helper (warn on >60% codex, ok on diverse bench, stale ignore, fail-open missing dir)
+    c22_ok = False
+    c22_det = ""
+    now_fixed = 1_800_000_000.0
+    with tempfile.TemporaryDirectory(prefix="pareto_peers_") as tmpdir:
+        d_heavy = os.path.join(tmpdir, "heavy")
+        d_trickle = os.path.join(tmpdir, "trickle")
+        d_diverse = os.path.join(tmpdir, "diverse")
+        d_stale = os.path.join(tmpdir, "stale")
+        for sub in (d_heavy, d_trickle, d_diverse, d_stale):
+            os.makedirs(sub)
+        for idx in range(5):
+            fp = os.path.join(d_heavy, f"LOG_ASTRA_B{idx}_TEST.log")
+            with open(fp, "w", encoding="utf-8") as fh:
+                fh.write('{"type":"thread.started"}\n')
+            os.utime(fp, (now_fixed - 600, now_fixed - 600))
+        for idx in range(9):
+            fp = os.path.join(d_trickle, f"LOG_ASTRA_T{idx}.log")
+            with open(fp, "w", encoding="utf-8") as fh:
+                fh.write('{"type":"thread.started"}\n')
+            os.utime(fp, (now_fixed - 600, now_fixed - 600))
+        for fname, body in (
+            ("LOG_MUSE_M1_TEST.log", "muse: muse-ember-1.1\n"),
+            ("LOG_SUBQ_SAVANT_4M_TEST.log", '{"sessionID":"ses_1"}\n'),
+        ):
+            fp = os.path.join(d_trickle, fname)
+            with open(fp, "w", encoding="utf-8") as fh:
+                fh.write(body)
+            os.utime(fp, (now_fixed - 300, now_fixed - 300))
+        for fname, body in (
+            ("LOG_ASTRA_F1.log", '{"type":"thread.started"}\n'),
+            ("LOG_MUSE_M1.log", "muse: muse-ember-1.1\n"),
+            ("LOG_QWEN_Q1.log", "qwen4-max\n"),
+            ("LOG_SUBQ_SAVANT_1.log", '{"sessionID":"ses_2"}\n'),
+            ("LOG_VIBE_V1.log", "mistral-large-4-0\n"),
+        ):
+            fp = os.path.join(d_diverse, fname)
+            with open(fp, "w", encoding="utf-8") as fh:
+                fh.write(body)
+            os.utime(fp, (now_fixed - 300, now_fixed - 300))
+        for idx in range(4):
+            fp = os.path.join(d_stale, f"LOG_ASTRA_OLD{idx}.log")
+            with open(fp, "w", encoding="utf-8") as fh:
+                fh.write('{"type":"thread.started"}\n')
+            os.utime(fp, (now_fixed - 20 * 3600, now_fixed - 20 * 3600))
+
+        a_heavy = audit_recent_peers(d_heavy, window_hours=12, now_epoch=now_fixed)
+        a_trickle = audit_recent_peers(d_trickle, window_hours=12, now_epoch=now_fixed)
+        a_diverse = audit_recent_peers(d_diverse, window_hours=12, now_epoch=now_fixed)
+        a_stale = audit_recent_peers(d_stale, window_hours=12, now_epoch=now_fixed)
+        a_missing = audit_recent_peers(os.path.join(tmpdir, "does_not_exist"), window_hours=12, now_epoch=now_fixed)
+        c22_ok = (
+            a_heavy["warning"] is True
+            and "[PEER-DIVERSITY WARN]" in str(a_heavy["warning_banner"])
+            and len(a_heavy["unused_free_standouts"]) == 2  # type: ignore[arg-type]
+            and a_trickle["warning"] is True
+            and "[PEER-DIVERSITY WARN]" in str(a_trickle["warning_banner"])
+            and a_diverse["warning"] is False
+            and a_diverse["status"] == "OK"
+            and a_diverse["lineage_herfindahl_exceeds_half"] is False
+            and a_stale["total_runs"] == 0
+            and a_stale["warning"] is False
+            and a_missing["total_runs"] == 0
+            and a_missing["warning"] is False
+        )
+        c22_det = f"heavy={a_heavy['status']} trickle={a_trickle['status']} diverse={a_diverse['status']}(H={a_diverse['lineage_herfindahl_ratio']}) stale={a_stale['total_runs']} miss={a_missing['status']}"
+    rec("C22_peer_diversity_audit_telemetry", c22_ok, c22_det)
+
+    # C23: Global cognitive/geographic lineage coverage, cross-lineage triangulation, & K-13 telemetry controls
+    active_lineages = {str(m["lineage"]) for m in models if m["status"] == "active"}
+    all_four_lin = active_lineages == set(VALID_LINEAGES)
+    by_id = {str(m["id"]): m for m in models}
+    key_lin_ok = (
+        by_id["vibe/mistral-large-4-0"]["lineage"] == "europe"
+        and by_id["qwen/qwen4-max"]["lineage"] == "east_asia"
+        and by_id["codex/gpt-6.3-astra"]["lineage"] == "north_america"
+        and by_id["muse/ember-1.1"]["lineage"] == "north_america"
+        and by_id["opencode/subq-savant-1.4-free"]["lineage"] == "long_context_4m"
+        and by_id["devin/fusion"]["lineage"] == "north_america"
+        and by_id["hermes/solar-mini4.5"]["lineage"] == "east_asia"
+    )
+    tri_ok = True
+    for t_name in ("delta_audit", "fast_engineering", "cross_org_convergence", "frontier_open_problem"):
+        rt = select_panel(db, task=t_name, domain="rl_ml", count=2, utc_hour=14, utc_weekday=2)
+        if len(rt["distinct_lineages"]) < 2:  # type: ignore[arg-type]
+            tri_ok = False
+    bad_lin_db = _clone_db(db)
+    bad_lin_db["models"][3]["lineage"] = "antarctica"  # type: ignore[index]
+    ok_bad_lin, _ = _expect_rejected("bad_lineage", lambda: validate_db(bad_lin_db))
+    ultra_audit_ok = False
+    with tempfile.TemporaryDirectory(prefix="pareto_ultra_") as tmpdir:
+        for idx, body in enumerate((
+            "gpt-6.3-astra#ultra\n",
+            "model_reasoning_effort=ultra\n",
+            '{"type":"thread.started"}\n',
+            "qwen4-max\n",
+            "mistral-large-4-0\n",
+            '{"sessionID":"ses_9"}\n',
+        )):
+            fname = (
+                f"LOG_ASTRA_ULTRA_{idx}.log" if idx < 2 else
+                f"LOG_ASTRA_STD_{idx}.log" if idx == 2 else
+                f"LOG_QWEN_{idx}.log" if idx == 3 else
+                f"LOG_VIBE_{idx}.log" if idx == 4 else
+                f"LOG_SUBQ_SAVANT_{idx}.log"
+            )
+            fp = os.path.join(tmpdir, fname)
+            with open(fp, "w", encoding="utf-8") as fh:
+                fh.write(body)
+            os.utime(fp, (now_fixed - 200, now_fixed - 200))
+        au = audit_recent_peers(tmpdir, window_hours=12, now_epoch=now_fixed)
+        ultra_audit_ok = (
+            au["astra_ultra_count"] == 2
+            and au["codex_count"] == 3
+            and au["ultra_overuse"] is True
+            and au["warning"] is True
+            and au["lineage_herfindahl_exceeds_half"] is False
+        )
+    rec(
+        "C23_global_cognitive_lineage_and_triangulation",
+        all_four_lin and key_lin_ok and tri_ok and ok_bad_lin and ultra_audit_ok,
+        f"lineages={len(active_lineages)}/4 tri={tri_ok} bad_lin_rej={ok_bad_lin} ultra_overuse={ultra_audit_ok}",
+    )
+
+    # C24: Tiered gpt-6.3-astra effort policy (medium/high/xhigh/ultra; NEVER default ultra; strict overrides)
+    r_eff_med = select_panel(db, task="full_audit", domain="rl_ml", frontier=True, count=2, utc_hour=14, utc_weekday=2)
+    r_eff_high = select_panel(db, task="hard_kernel_breakthrough", domain="rl_ml", count=2, utc_hour=14, utc_weekday=2)
+    r_eff_pre = select_panel(db, task="pre_spend", domain="rl_ml", count=2, utc_hour=14, utc_weekday=2)
+    r_eff_xh = select_panel(db, task="frontier_open_problem", domain="rl_ml", count=2, utc_hour=14, utc_weekday=2)
+    r_eff_u = select_panel(db, task="frontier_open_problem", domain="rl_ml", effort_tier="ultra", count=2, utc_hour=14, utc_weekday=2)
+    r_eff_ov = select_panel(db, task="frontier_open_problem", domain="rl_ml", effort_tier="medium", count=2, utc_hour=14, utc_weekday=2)
+    r_eff_blk = select_panel(db, task="fast_engineering", domain="rl_ml", effort_tier="ultra", count=4, utc_hour=14, utc_weekday=2)
+    # Even if base codex/gpt-6.3-astra is exhausted, ultra MUST NOT become default when effort_tier is None
+    db_no_base_astra = _clone_db(db)
+    for m in db_no_base_astra["models"]:  # type: ignore[misc]
+        if m["id"] == "codex/gpt-6.3-astra":
+            m["status"] = "exhausted"
+    r_no_base = select_panel(db_no_base_astra, task="frontier_open_problem", domain="rl_ml", count=4, utc_hour=14, utc_weekday=2)
+    no_default_ultra_ever = not any(
+        s.get("recommended_effort") == "ultra" or s["id"] == "codex/gpt-6.3-astra-ultra"
+        for s in r_no_base["selected"]  # type: ignore[misc]
+    )
+    bad_eff_db = _clone_db(db)
+    bad_eff_db["astra_effort_tiers"]["default"] = "ultra"  # type: ignore[index]
+    ok_bad_def_u, _ = _expect_rejected("default_ultra_db", lambda: validate_db(bad_eff_db))
+    ok_bad_cli_eff, _ = _expect_rejected("bad_effort_cli", lambda: parse_cli_args(["--task", "frontier_open_problem", "--effort-tier", "turbo"]))
+    c24_ok = (
+        r_eff_med["selected"][0].get("recommended_effort") == "medium"  # type: ignore[index]
+        and r_eff_high["selected"][0].get("recommended_effort") == "high"  # type: ignore[index]
+        and r_eff_pre["selected"][0].get("recommended_effort") == "high"  # type: ignore[index]
+        and r_eff_xh["selected"][0].get("recommended_effort") == "xhigh"  # type: ignore[index]
+        and r_eff_u["selected"][0]["id"] == "codex/gpt-6.3-astra-ultra"  # type: ignore[index]
+        and r_eff_u["selected"][0].get("recommended_effort") == "ultra"  # type: ignore[index]
+        and r_eff_ov["selected"][0].get("recommended_effort") == "medium"  # type: ignore[index]
+        and not any(s["cli"] == "codex" for s in r_eff_blk["selected"])  # type: ignore[misc]
+        and no_default_ultra_ever
+        and ok_bad_def_u
+        and ok_bad_cli_eff
+    )
+    rec(
+        "C24_tiered_astra_effort_calibration",
+        c24_ok,
+        f"med={r_eff_med['selected'][0].get('recommended_effort')} high={r_eff_high['selected'][0].get('recommended_effort')} "  # type: ignore[index]
+        f"xhigh={r_eff_xh['selected'][0].get('recommended_effort')} ultra_explicit={r_eff_u['selected'][0].get('recommended_effort')} "  # type: ignore[index]
+        f"never_def_ultra={no_default_ultra_ever}",
+    )
 
     passed = sum(1 for c in checks if c["pass"])
     all_ok = passed == len(checks)
@@ -1052,6 +1741,7 @@ def parse_cli_args(argv: list[str]) -> dict[str, object]:
         "domain": "general",
         "private": False,
         "frontier": False,
+        "effort_tier": None,
         "include_local": False,
         "allow_batch": False,
         "count": 2,
@@ -1060,6 +1750,8 @@ def parse_cli_args(argv: list[str]) -> dict[str, object]:
         "json": False,
         "table": False,
         "mark_status": None,
+        "audit_recent_peers": None,
+        "window_hours": 12,
         "selftest": False,
     }
     i = 0
@@ -1121,6 +1813,11 @@ def parse_cli_args(argv: list[str]) -> dict[str, object]:
             if d not in VALID_DOMAINS:
                 raise ParetoError(f"invalid --domain {d!r}; expected one of {VALID_DOMAINS}")
             opts["domain"] = d
+        elif tok == "--effort-tier":
+            et = _take_one("--effort-tier").strip().lower()
+            if et not in VALID_EFFORT_TIERS:
+                raise ParetoError(f"invalid --effort-tier {et!r}; expected one of {VALID_EFFORT_TIERS}")
+            opts["effort_tier"] = et
         elif tok == "--count":
             c = _parse_strict_int_arg("--count", _take_one("--count"))
             if not (1 <= c <= 8):
@@ -1143,6 +1840,13 @@ def parse_cli_args(argv: list[str]) -> dict[str, object]:
                 raise ParetoError("--mark-status requires two arguments: CLI_OR_ID STATUS")
             opts["mark_status"] = (argv[i + 1], argv[i + 2])
             i += 2
+        elif tok == "--audit-recent-peers":
+            opts["audit_recent_peers"] = _take_one("--audit-recent-peers")
+        elif tok == "--window-hours":
+            wh = _parse_strict_int_arg("--window-hours", _take_one("--window-hours"))
+            if not (1 <= wh <= 168):
+                raise ParetoError(f"--window-hours must be in 1..168 (got {wh})")
+            opts["window_hours"] = wh
         else:
             raise ParetoError(f"unknown argument: {tok!r}")
         i += 1
@@ -1169,6 +1873,17 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"  [{tag}] {chk['id']}: {chk['detail']}")
             return rc
 
+        if opts["audit_recent_peers"] is not None:
+            res_audit = audit_recent_peers(
+                str(opts["audit_recent_peers"]),
+                window_hours=int(opts["window_hours"]),
+            )
+            if opts["json"]:
+                print(json.dumps(res_audit, indent=2, sort_keys=True))
+            else:
+                print(render_peer_audit_text(res_audit))
+            return 0
+
         if opts["mark_status"] is not None:
             target, status = opts["mark_status"]  # type: ignore[misc]
             res = mark_status(db_path, target, status)
@@ -1185,7 +1900,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if opts["task"] is None:
-            raise ParetoError("provide --task, --table, --mark-status, or --selftest (see --help)")
+            raise ParetoError("provide --task, --table, --mark-status, --audit-recent-peers, or --selftest (see --help)")
 
         res = select_panel(
             db,
@@ -1198,6 +1913,7 @@ def main(argv: list[str] | None = None) -> int:
             count=int(opts["count"]),
             utc_hour=opts["utc_hour"],  # type: ignore[arg-type]
             utc_weekday=opts["utc_weekday"],  # type: ignore[arg-type]
+            effort_tier=opts["effort_tier"],  # type: ignore[arg-type]
         )
         if opts["json"]:
             print(json.dumps(res, indent=2, sort_keys=True))

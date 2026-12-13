@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lean standalone Epistemic Health Checker (`K-07..K-12`, `SOP-21`/`SOP-26`/`SOP-28`; stdlib-only).
+"""Lean standalone Epistemic Health Checker (`K-07..K-13`, `SOP-21`/`SOP-26`/`SOP-28`; stdlib-only).
 
 Complements mechanical `kaizen_session_scanner.py` (`K-01..K-06`) by auditing scientific &
 epistemic retention directly (`GAP-02..GAP-08` from `cave-expedition` Issue #39 / PR #40 + `LPI-13`):
@@ -17,6 +17,12 @@ epistemic retention directly (`GAP-02..GAP-08` from `cave-expedition` Issue #39 
           classifies active open queue rows & recent frontier wave dispatches across 5 orthogonal
           pillars using exact-Q top-2 share (> 3/4), Herfindahl H (> 1/2), normalized Herfindahl
           H* (> 1/2), and active orthogonal strike presence (`>= 1` outside top-2 cluster).
+  - K-13: Global cognitive & geographic multi-lineage diversity + Astra `ultra`-tier budget check
+          (`SOP-26` / `LPI-55`, fail-open advisory `PASS`/`WARN` only — never `ALERT`): audits
+          trailing external CLI `LOG_*` files for lineage Herfindahl `H_lin` (> 1/2), single-region
+          share (> 1/2), `ultra` overuse (`3 * ultra > astra`), and representation of European
+          (`vibe/mistral-large-4-0`), East Asian (`qwen/qwen4-max`), FREE `muse-ember-1.1`,
+          and FREE 4M `opencode/subq-savant-1.4-free`.
 
 Zero bare asserts, LF-only, zero host-path leaks, R4-parity clean across `-I -B`, `-I -O -B`, `-I -B -W error`.
 """
@@ -490,6 +496,240 @@ def check_k12_tangential_aperture(exp: Path, *, wave_window: int = 5) -> dict[st
     }
 
 
+_K13_LINEAGES: tuple[str, ...] = (
+    "north_america",
+    "europe",
+    "east_asia",
+    "long_context_4m",
+)
+
+_K13_BENCH_LABELS: dict[str, str] = {
+    "europe_mistral_large_4": "vibe/mistral-large-4-0 (Europe)",
+    "east_asia_qwen4_max": "qwen/qwen4-max (East Asia)",
+    "free_muse_ember_1_1": "muse-ember-1.1 (FREE fast Pareto)",
+    "free_subq_savant_4m": "opencode/subq-savant-1.4-free (FREE 4M ctx)",
+}
+
+
+def _k13_read_log_head(path: Path, max_bytes: int = 4096) -> str:
+    try:
+        fd = os.open(str(path), os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return ""
+    try:
+        return os.read(fd, max_bytes).decode("utf-8", "replace")
+    except OSError:
+        return ""
+    finally:
+        os.close(fd)
+
+
+def _k13_classify_peer_log(filename: str, head_text: str) -> tuple[str, str, bool, str | None]:
+    """Classify a scratch LOG_* file into (cli, lineage, is_astra_ultra, bench_key)."""
+    low = filename.lower()
+    toks = set(re.split(r"[^a-z0-9]+", low))
+    head_low = head_text.lower()
+
+    is_subq = "subq" in toks or "savant" in toks or "subq-savant" in head_low
+    is_ember11 = "muse-ember-1.1" in head_low or ("ember" in toks and "1" in toks)
+    is_ultra = (
+        "ultra" in toks
+        or "gpt-6.3-astra#ultra" in head_low
+        or "model_reasoning_effort=ultra" in head_low
+        or '"reasoning_effort":"ultra"' in head_low
+        or '"reasoning_effort": "ultra"' in head_low
+    )
+    is_ea_head = any(k in head_low for k in ("deepseek", "glm-5", "qwen", "hy4", "mimo", "solar-mini"))
+    is_mistral = "mistral" in toks or "mistral-large-4" in head_low or "mistral" in head_low
+    is_qwen4 = "qwen4-max" in head_low or ("qwen" in toks and "3" not in toks)
+
+    if "codex" in toks or "astra" in toks:
+        return "codex", "north_america", is_ultra, None
+    if is_subq:
+        return "opencode", "long_context_4m", False, "free_subq_savant_4m"
+    if "opencode" in toks:
+        if is_ember11 or "muse" in toks:
+            return "opencode", "north_america", False, "free_muse_ember_1_1"
+        if is_ea_head or "glm" in toks or "deepseek" in toks or "hy4" in toks:
+            return "opencode", "east_asia", False, None
+        return "opencode", "north_america", False, None
+    if "muse" in toks or "ember" in toks:
+        if is_ember11 or ("wonder" not in toks and "wonder" not in head_low and "spark" not in toks):
+            return "muse", "north_america", False, "free_muse_ember_1_1"
+        return "muse", "north_america", False, None
+    if "qwen" in toks:
+        return "qwen", "east_asia", False, ("east_asia_qwen4_max" if is_qwen4 else None)
+    if "vibe" in toks or "mistral" in toks:
+        if is_mistral or not is_ea_head:
+            return "vibe", "europe", False, "europe_mistral_large_4"
+        return "vibe", "east_asia", False, None
+    if "hermes" in toks:
+        if is_ember11:
+            return "hermes", "north_america", False, "free_muse_ember_1_1"
+        return "hermes", "east_asia", False, None
+    if "commandcode" in toks or "cmdcode" in toks or "inkling" in toks:
+        if is_ember11:
+            return "commandcode", "north_america", False, "free_muse_ember_1_1"
+        if "inkling" in toks or "inkling" in head_low:
+            return "commandcode", "north_america", False, None
+        return "commandcode", "east_asia", False, None
+    if "devin" in toks or "fusion" in toks or "swe" in toks:
+        return "devin", "north_america", False, None
+    if "claude" in toks or "opus" in toks or "sonnet" in toks:
+        return "claude", "north_america", False, None
+
+    if '"thread.started"' in head_low:
+        return "codex", "north_america", is_ultra, None
+    if "muse:" in head_low:
+        return "muse", "north_america", False, ("free_muse_ember_1_1" if is_ember11 else None)
+    if '"sessionid":"ses_' in head_low:
+        return (
+            "opencode",
+            ("long_context_4m" if is_subq else ("east_asia" if is_ea_head else "north_america")),
+            False,
+            ("free_subq_savant_4m" if is_subq else None),
+        )
+    return "other", "other", False, None
+
+
+def check_k13_cognitive_diversity(
+    exp: Path,
+    *,
+    window_hours: int = 12,
+    now_epoch: float | None = None,
+) -> dict[str, Any]:
+    """K-13: Fail-open global cognitive/geographic diversity & Astra ultra-tier telemetry.
+
+    Audits trailing external CLI `scratch/LOG_*` files for lineage Herfindahl `H_lin`,
+    single-region dominance (> 1/2), Astra `ultra` overuse (`3 * ultra > astra`), and
+    representation of European (`vibe/mistral-large-4-0`), East Asian (`qwen/qwen4-max`),
+    FREE `muse-ember-1.1`, and FREE 4M `opencode/subq-savant-1.4-free`.
+    Strictly advisory (`status` in `{"PASS", "WARN"}`, NEVER `"ALERT"`).
+    """
+    scratch = exp / "scratch"
+    now_ts = time.time() if now_epoch is None else float(now_epoch)
+    cutoff = now_ts - float(window_hours * 3600)
+
+    cli_counts: dict[str, int] = {}
+    lin_counts: dict[str, int] = {k: 0 for k in _K13_LINEAGES}
+    bench_rep: dict[str, int] = {k: 0 for k in _K13_BENCH_LABELS}
+    ultra_runs = 0
+    total = 0
+
+    try:
+        entries = sorted(scratch.iterdir(), key=lambda p: p.name) if scratch.is_dir() else []
+    except OSError:
+        entries = []
+
+    for p in entries:
+        if not p.name.startswith("LOG_"):
+            continue
+        try:
+            st = os.lstat(str(p))
+        except OSError:
+            continue
+        if p.is_symlink() or not p.is_file():
+            continue
+        if st.st_mtime < cutoff:
+            continue
+        head = _k13_read_log_head(p)
+        cli_name, lin_name, is_ultra, bench_key = _k13_classify_peer_log(p.name, head)
+        cli_counts[cli_name] = cli_counts.get(cli_name, 0) + 1
+        lin_counts[lin_name] = lin_counts.get(lin_name, 0) + 1
+        if cli_name == "codex" and is_ultra:
+            ultra_runs += 1
+        if bench_key is not None:
+            bench_rep[bench_key] = bench_rep.get(bench_key, 0) + 1
+        total += 1
+
+    astra_runs = cli_counts.get("codex", 0)
+    missing_bench = [k for k, v in bench_rep.items() if v == 0]
+
+    if total == 0:
+        return {
+            "gate": "K-13",
+            "status": "PASS",
+            "advisory_only": True,
+            "window_hours": window_hours,
+            "total_runs": 0,
+            "cli_counts": {},
+            "lineage_counts": lin_counts,
+            "herfindahl": "0/1",
+            "herfindahl_float": 0.0,
+            "max_lineage": "none",
+            "single_region_share": "0/1",
+            "single_region_share_float": 0.0,
+            "astra_runs": 0,
+            "ultra_runs": 0,
+            "ultra_share": "0/1",
+            "bench_representation": bench_rep,
+            "missing_bench_perspectives": missing_bench,
+            "triggers": {
+                "herfindahl_exceeds_half": False,
+                "single_region_exceeds_half": False,
+                "ultra_overuse": False,
+                "missing_key_perspectives": False,
+            },
+            "warnings": [],
+        }
+
+    sum_sq = sum(c * c for c in lin_counts.values())
+    h_lin = Fraction(sum_sq, total * total)
+    max_lin_name, max_lin_cnt = max(lin_counts.items(), key=lambda kv: (kv[1], kv[0]))
+    single_share = Fraction(max_lin_cnt, total)
+    ultra_share = Fraction(ultra_runs, astra_runs) if astra_runs > 0 else Fraction(0, 1)
+
+    h_exceeds = (2 * sum_sq) > (total * total)
+    single_exceeds = (2 * max_lin_cnt) > total
+    ultra_overuse = (astra_runs >= 3) and ((3 * ultra_runs) > astra_runs)
+    missing_key_flag = (total >= 3) and bool(missing_bench) and (h_exceeds or single_exceeds)
+
+    warnings: list[str] = []
+    if total >= 3 and (h_exceeds or single_exceeds):
+        reasons: list[str] = []
+        if h_exceeds:
+            reasons.append(f"H_lin={h_lin} ({float(h_lin):.3f} > 0.500)")
+        if single_exceeds:
+            reasons.append(f"max_lineage={max_lin_name}={single_share} ({float(single_share) * 100:.1f}% > 50%)")
+        miss_desc = ", ".join(_K13_BENCH_LABELS[k] for k in missing_bench) if missing_bench else "none"
+        warnings.append(
+            f"COGNITIVE_ECHO_CHAMBER_WARN ({'; '.join(reasons)}; total={total}, "
+            f"window={window_hours}h); unrepresented peers: {miss_desc}"
+        )
+    if ultra_overuse:
+        warnings.append(
+            f"ASTRA_ULTRA_OVERUSE_WARN (ultra={ultra_runs}/{astra_runs}={ultra_share}, "
+            f"exceeds 1/3 cap; reserve ultra strictly for hardest frontier edge-cases)"
+        )
+
+    return {
+        "gate": "K-13",
+        "status": "WARN" if warnings else "PASS",
+        "advisory_only": True,
+        "window_hours": window_hours,
+        "total_runs": total,
+        "cli_counts": dict(sorted(cli_counts.items())),
+        "lineage_counts": lin_counts,
+        "herfindahl": f"{h_lin.numerator}/{h_lin.denominator}",
+        "herfindahl_float": round(float(h_lin), 4),
+        "max_lineage": max_lin_name,
+        "single_region_share": f"{single_share.numerator}/{single_share.denominator}",
+        "single_region_share_float": round(float(single_share), 4),
+        "astra_runs": astra_runs,
+        "ultra_runs": ultra_runs,
+        "ultra_share": f"{ultra_share.numerator}/{ultra_share.denominator}",
+        "bench_representation": bench_rep,
+        "missing_bench_perspectives": missing_bench,
+        "triggers": {
+            "herfindahl_exceeds_half": h_exceeds,
+            "single_region_exceeds_half": single_exceeds,
+            "ultra_overuse": ultra_overuse,
+            "missing_key_perspectives": missing_key_flag,
+        },
+        "warnings": warnings,
+    }
+
+
 def run_all(exp: Path, *, max_rag_age_hours: float = 96.0) -> dict[str, Any]:
     gates = [
         check_k07_crystals(exp),
@@ -498,6 +738,7 @@ def run_all(exp: Path, *, max_rag_age_hours: float = 96.0) -> dict[str, Any]:
         check_k10_claim_witness_spot(exp),
         check_k11_portal_convergence_depth(exp),
         check_k12_tangential_aperture(exp),
+        check_k13_cognitive_diversity(exp),
     ]
     alerts = sum(1 for g in gates if g["status"] == "ALERT")
     warns = sum(1 for g in gates if g["status"] == "WARN")
@@ -553,11 +794,56 @@ def _self_test() -> dict[str, Any]:
         k12_ok = check_k12_tangential_aperture(tmp)
         if k12_ok["status"] != "PASS" or k12_ok["orthogonal_count"] < 1:
             raise RuntimeError(f"K-12 failed to pass balanced multi-domain queue: {k12_ok}")
+
+        # K-13 self-test: monoculture WARN (never ALERT), ultra-overuse WARN, balanced 4-lineage PASS
+        sc_mono = tmp / "k13_mono"
+        (sc_mono / "scratch").mkdir(parents=True)
+        for idx in range(5):
+            (sc_mono / "scratch" / f"LOG_CODEX_{idx}.log").write_text("gpt-6.3-astra#high\n", encoding="utf-8")
+        k13_mono = check_k13_cognitive_diversity(sc_mono)
+        if (
+            k13_mono["status"] != "WARN"
+            or k13_mono["herfindahl"] != "1/1"
+            or not k13_mono["triggers"]["herfindahl_exceeds_half"]
+            or not k13_mono["triggers"]["single_region_exceeds_half"]
+        ):
+            raise RuntimeError(f"K-13 monoculture failed expected advisory WARN: {k13_mono}")
+
+        sc_ultra = tmp / "k13_ultra"
+        (sc_ultra / "scratch").mkdir(parents=True)
+        (sc_ultra / "scratch" / "LOG_CODEX_1.log").write_text("gpt-6.3-astra#ultra\n", encoding="utf-8")
+        (sc_ultra / "scratch" / "LOG_CODEX_2.log").write_text("gpt-6.3-astra#ultra\n", encoding="utf-8")
+        (sc_ultra / "scratch" / "LOG_CODEX_3.log").write_text("gpt-6.3-astra#high\n", encoding="utf-8")
+        (sc_ultra / "scratch" / "LOG_VIBE_1.log").write_text("mistral-large-4-0\n", encoding="utf-8")
+        (sc_ultra / "scratch" / "LOG_VIBE_2.log").write_text("mistral-large-4-0\n", encoding="utf-8")
+        (sc_ultra / "scratch" / "LOG_QWEN_1.log").write_text("qwen4-max\n", encoding="utf-8")
+        (sc_ultra / "scratch" / "LOG_QWEN_2.log").write_text("qwen4-max\n", encoding="utf-8")
+        k13_ultra = check_k13_cognitive_diversity(sc_ultra)
+        if k13_ultra["status"] != "WARN" or not k13_ultra["triggers"]["ultra_overuse"]:
+            raise RuntimeError(f"K-13 ultra overuse failed expected advisory WARN: {k13_ultra}")
+
+        sc_bal = tmp / "k13_bal"
+        (sc_bal / "scratch").mkdir(parents=True)
+        (sc_bal / "scratch" / "LOG_CODEX_1.log").write_text("gpt-6.3-astra#high\n", encoding="utf-8")
+        (sc_bal / "scratch" / "LOG_MUSE_1.log").write_text("muse-ember-1.1\n", encoding="utf-8")
+        (sc_bal / "scratch" / "LOG_VIBE_1.log").write_text("mistral-large-4-0\n", encoding="utf-8")
+        (sc_bal / "scratch" / "LOG_VIBE_2.log").write_text("mistral-large-4-0\n", encoding="utf-8")
+        (sc_bal / "scratch" / "LOG_QWEN_1.log").write_text("qwen4-max\n", encoding="utf-8")
+        (sc_bal / "scratch" / "LOG_QWEN_2.log").write_text("qwen4-max\n", encoding="utf-8")
+        (sc_bal / "scratch" / "LOG_SUBQ_1.log").write_text("opencode/subq-savant-1.4-free\n", encoding="utf-8")
+        k13_bal = check_k13_cognitive_diversity(sc_bal)
+        if (
+            k13_bal["status"] != "PASS"
+            or k13_bal["herfindahl"] != "13/49"
+            or k13_bal["missing_bench_perspectives"]
+            or k13_bal["triggers"]["ultra_overuse"]
+        ):
+            raise RuntimeError(f"K-13 balanced 4-lineage bench failed PASS: {k13_bal}")
     return {"schema": SCHEMA, "self_test": "PASS"}
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Standalone Epistemic Health Checker (K-07..K-12).")
+    ap = argparse.ArgumentParser(description="Standalone Epistemic Health Checker (K-07..K-13).")
     ap.add_argument("--expedition", default=os.path.expanduser("~/Projects/expedition"))
     ap.add_argument("--max-rag-age-hours", type=float, default=96.0)
     ap.add_argument("--self-test", action="store_true")
@@ -576,6 +862,11 @@ def main(argv: list[str] | None = None) -> int:
                 print(
                     f"  K-12: PASS (top2={g['top2_share']}, H={g['herfindahl']}, "
                     f"H*={g['norm_herfindahl']}, ortho={g['orthogonal_count']}/{g['total_items']})"
+                )
+            elif g["gate"] == "K-13":
+                print(
+                    f"  K-13: {g['status']} (runs={g['total_runs']}, H_lin={g['herfindahl']}, "
+                    f"max={g['max_lineage']}@{g['single_region_share']}, ultra={g['ultra_runs']}/{g['astra_runs']})"
                 )
             else:
                 print(f"  {g['gate']}: {g['status']}")
