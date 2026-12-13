@@ -102,39 +102,41 @@
 - **C31 `CoreInit#1`+`Verge#3`×`P558..562`:**
   $$\mathrm{S1/S2}:\;b_{\mathrm{payload}}=2+20\rho=\tfrac{50043}{25000},\;C_k^*(M_k+\lambda I)=RG_k+\lambda R\;(\det 0\to\tfrac{3}{4},\;\mathrm{MSE}\;8\to\tfrac{40}{9},\;o=\tfrac{27}{7});\;\;4n(n+3)g^2<2^{63}{-}1\;(n_{\max}=722,\;\lambda_{\min}\ge\tfrac{271}{1024},\;n=607\text{ fails});$$
   $$\mathrm{S3/S4}:\;I_{\mathcal{E}_2}=I_{\mathcal{E}_1}+D_A(\rho_1\|\rho_2)\;\left(\tfrac{4}{1}=\tfrac{1024}{729}\cdot\tfrac{729}{256}\right)\;\leftrightarrow\;\mathrm{Farkas:193}\;\tfrac{7}{40};\;\;\mathrm{RSS}\;\tfrac{2863418}{104261}\;(27.46\times),\;\mathrm{EF}\;\tfrac{23255857}{20536}\;(1132.4\times),\;\mathrm{dead}\;7\to 0.$$
-- **C49 W12+H200 (`#7727`, `14d02470`, `19` PRs `+1,801 []`, `P597–599`):**
+- **C50 (`512682d5`):**
+  $$\mathrm{W13}:\;\Delta_{\mathrm{TIR}}^{\mathrm{hyp}}{=}q^4B^2{>}0\text{ vs }q^2(B^2{-}p^2y^2),\;{-}2260{<}0,\;\tfrac{400}{101}{<}100,\;K_2{=}\tfrac{25}{9},\;4p^2D|\hat{X}_k|^2{>}0\leftrightarrow\tfrac{99291}{10^5}\;(\mathrm{KL}{=}26.625),\;BH(16,2){=}0,\;|\hat{c}_k|^2{\equiv}p\text{ vs }n^2,\;\tfrac{203940}{2321},\;{-}\tfrac{87}{40},\;\tfrac{64965}{115602}.$$
+- **C49 (`14d02470`):**
   $$\mathrm{W12}:\;K_{3,3}\;|\det|\le 4<6,\;M_{\mathrm{crit}}{=}\tfrac{4096}{9},\tfrac{3125}{147},\;\tfrac{13}{2305}<\tfrac{1}{100},\;\tfrac{43602}{85},\;\tfrac{193773}{65536}<3,\;2^{-108}\;(1608),\;B_3:\sigma_1\sigma_2\sigma_1{=}\sigma_2\sigma_1\sigma_2,\;\mathrm{D8c{-}D8b}{=}\tfrac{92342}{10^6}\;(1.702{\times}),\;\mathrm{D7a/D7b}{=}2.059{\times}.$$
-- **C48 W11+`K-13` (`#7725`, `773c7dad`, `179 []`, `P591–596`):**
+- **C48 (`773c7dad`):**
   $$\mathrm{W11}:\;\tfrac{\lambda^2}{2}{=}\tfrac{9}{2},\;\tfrac{106}{45}\;(\Delta q{=}{-}\tfrac{2025}{77614}),\;\tfrac{2}{d_1d_2}{=}\tfrac{1}{|\Gamma|},\;\tfrac{133}{4096};\;(7{\cdot}3280{+}1{=}22961,\;11,\;{-}3);\;c^{10}{>}R^{16};\;+\tfrac{67047}{87575};\;P_{16}|T_{30};\;H_{\mathrm{lin}}{=}\tfrac{7}{18}{<}\tfrac{1}{2}.$$
-- **C47 W10 (`#7723`, `8f193ef4`, `B54..60`, `287 []`):**
+- **C47 (`8f193ef4`):**
   $$\mathrm{W10_{1..4}}:\;\Delta_{\mathrm{Dit}}{=}\tfrac{2^{-59}}{3},\;14{+}3{\cdot}54{-}4{\cdot}44{=}0;\;\tfrac{52881}{4000},\;\det{=}\tfrac{7559}{400},\;{-}\tfrac{9}{4},\;\tfrac{5}{2^{20}}{>}2^{-18};\;4{\cdot}2^{62}{+}1{\equiv}2\;(3);\;\tfrac{288}{625},\;\tfrac{32}{45},\;47{\times};$$
   $$\mathrm{W10_{5..7}}:\;\mathrm{Sur}_{5,6,3}{=}\tfrac{30457050624}{30517578125},\;(2q{-}5)(q{-}1)(q{-}2)^2;\;\tfrac{11}{256}{<}\tfrac{1}{20}\;(75/75,\;124705{\to}0);\;\gamma{=}\tfrac{1}{128},\;p_{\mathrm{Holm}}{=}\tfrac{3}{8192}.$$
-- **C46 W9 (`098bbda2`, `B50..53`):**
+- **C46 (`098bbda2`):**
   $$\mathrm{W9_{1/2}}:\;L{=}\tfrac{49}{40000}{<}\tfrac{1}{800},\;18\text{ vs }17,\;54/60\text{ vs }174/180;\;e{-}\tfrac{t}{6}{=}\tfrac{245}{24}{-}\tfrac{6123}{600}{=}\tfrac{1}{300},\;\tfrac{245}{4}{\pm}2^{-49},\;-\tfrac{146}{239};$$
   $$\mathrm{W9_{3/4}}:\;\tfrac{9999999999}{10^{11}}{<}\tfrac{1}{10},\;26/32,32/32;\;1{+}\tfrac{(4,2,1)}{2^{35}}{-}\tfrac{(2052,2050,2049)}{2^{35}}{=}1{-}2^{-24};\;D{=}4096{+}2{+}\tfrac{3}{2}db\;(414084).$$
-- **C45 W8 (`d4d96866`, `B46..49`):**
+- **C45 (`d4d96866`):**
   $$\mathrm{W8_{1/2}}:\;a{=}158563,b{=}158564\Rightarrow F{=}\left(\tfrac{632139449720469720653}{632139449720469562090}\right)^2{>}1\text{ vs }1{-}2^{-52};\;n{=}4{:}9,\;n{=}6{:}29{>}25;\;p(-1){=}{-}\tfrac{6583}{524288},\;\tfrac{16}{3}{\pm}2^{-54}\;(3/1);$$
   $$\mathrm{W8_{3/4}}:\;m^4{-}H{=}\tfrac{544179009092793269521}{2^{124}}{>}0\text{ vs }{-}2^{-52};\;\Delta_{\mathrm{A,B}}{=}{+}\tfrac{3}{16},{+}\tfrac{3}{32},\;h_8{=}\tfrac{1553181}{2097152};\;\tfrac{M}{D}{=}\tfrac{4100}{4101},\tfrac{2732}{2733}\;(4096\text{ pass});\;912\text{ vs }0/20480.$$
-- **C44 W7 (`#7714`, `490e8334`, `B38..45`, `257`):**
+- **C44 (`490e8334`):**
   $$\mathrm{W7_{1/2}}:\;(\tfrac{51}{149})^2{+(\tfrac{140}{149})^2}=1,\;D_{zz}=-\tfrac{8987825}{7621514496}<0<\tfrac{7}{589824};\;-\tfrac{1}{262144};\;\Delta_{406.86}=-\tfrac{1331}{10^6};\;16128\text{ grid vs }\tfrac{(41,-57)}{512};\;250\text{ Kraw},\;128\text{ poses};$$
   $$\mathrm{W7_{3/4}}:\;\tfrac{1}{100}<\tfrac{199}{17400}<\tfrac{149}{12400};\;\tfrac{5}{3}<\tfrac{200}{93}<\tfrac{50}{21}<\tfrac{29}{12}<\tfrac{8}{3};\;\tfrac{27}{5}<6,\;\tfrac{225}{289};\;\tfrac{30416}{123}\times;\;31/31\text{ Holm};\;134{+}82{+}41=257\;(6404\mathrm{f}).$$
-- **C43 W6 (`#7702`, `6d2a0c3a`, `B22..37`, `K-12`):**
+- **C43 (`6d2a0c3a`):**
   $$\mathrm{M1/M2}:\;L_6\ge\tfrac{1797945}{3219178}>1{-}\tfrac{1}{\sqrt{5}}\;(5{\cdot}1421233^2<3219178^2),\;\mathrm{G2560}\ge 824;\;(D{-}gG)(MG{-}D)\ge 0\Rightarrow C=\tfrac{mM{-}T}{MS{-}m}<W=\tfrac{8}{(n+2)^2}<\mathrm{GM}\;(\tfrac{127}{572}<\tfrac{2}{9}<\tfrac{3}{13}),\;\gamma_n^{\mathrm{crit}}=\tfrac{k-1/k}{A-1};$$
   $$\mathrm{M3/M4}:\;\mathrm{TS}\in[\tfrac{13}{22},\tfrac{16}{21}]\;(31.9\times),\;\mathrm{verge}\;\tfrac{1939}{328}\times,\;\mathrm{B37}\;\mathrm{D4}\;-\tfrac{42961}{164499}\;(\mathrm{KIVI}\;95.355\text{ dom});\;\mathrm{K12}:\;\tfrac{16}{27}{+}\tfrac{11}{27}=1,\;H=\tfrac{179}{729},\;H^*=\tfrac{83}{1458}.$$
-- **C42 (`98bdebed`, `B1–21`):**
+- **C42 (`98bdebed`):**
   $$\mathrm{S1/S2}:\;K(q)=(\cos q{-}\tfrac{3}{5})^2{-}\tfrac{1}{50}\;(171^2{>}68^2{\cdot}5,\;N{=}6\;-\tfrac{3}{25}/{-}\tfrac{1}{100},\;\mathrm{SOS}\;0/1,\;\mathrm{KMM}\;\tfrac{3}{1},\;\mathrm{Crouz}\;4);\;\phi(h)=3h^2{-}2h^3,\;H_3=I_3{-}\tfrac{2}{3}\mathbf{1}\mathbf{1}^\top\;(\tfrac{2}{3}),\;\mathrm{B21}\;0.0458\mathrm{KL};$$
   $$\mathrm{S3\text{--}S6}:\;L(4,\tfrac{129}{1000})=\tfrac{1049923}{2033282}>\tfrac{67}{130},\;\mathrm{tr}(e^{A+B})<\mathrm{tr}(e^Ae^B),\;\mathrm{CAT}(0)\;2\text{ vs }S^2\;\tfrac{4}{3},\;d_{14}=21;\;\varphi_2:\;K\;\tfrac{108}{8}=\tfrac{27}{2},\;C_{\mathbb{R}}^2\;\tfrac{3024}{32}=\tfrac{189}{2},\;C_{\mathbb{C}}^2=52,\;|z|^2=\varphi^4{+}12\varphi^2{+}144,\;\tfrac{13}{405}.$$
-- **C41 `LPI-42` & `hist0ria` (`#7641`, F9):**
+- **C41 (`#7641`):**
   $$\mathrm{F9}:\;144{+}144\text{ vs }145{+}143\;(6{\to}7\text{ posts},\;3000{\to}3100\text{c},\;\mathrm{Kant.}\;161{\to}160);\;\mathrm{HX03}\;\texttt{ABCDEFGIL}\;9\mathrm{B}\;(99.12\%);\;F_3\;\kappa=\tfrac{39}{4}\Rightarrow -\tfrac{1784}{15}\;(696\kappa^2{-}6325\kappa{-}5625{=}0,\;\kappa{>}9.9037);\;\mathrm{PAL}\;10591/10591,\;\mathrm{Hayashi}\;24/24,\;\mathrm{H2}\;21\text{-}9\text{-}2.$$
-- **C39 Pulse 4 (`P573–578`, `a856e7c7`):**
+- **C39 (`a856e7c7`):**
   $$\mathrm{S1}:\;c_{2d}^{\mathrm{ub}}<c_d^{\mathrm{lb}}\;(\Gamma(1{+}\tfrac{1}{d})^d\le\tfrac{\pi}{4}<\tfrac{355}{452},\;d{=}4..48;\;d{=}2\;\mathrm{rev}>4),\;C=A(sq{+}z),\;\mathrm{0x4300}|q=128{+}q,\;\mathrm{E2M1{\to}E4M3}=2^{-6}\;(4096),\;\mathrm{FP16}=2^{-14},\;\tfrac{128}{72}=\tfrac{16}{9};$$
   $$\mathrm{S2\text{--}S4}:\;8T\text{ lifting inv }0/1\;(\text{shifted }0\text{ vs }8/8\text{ leaks}),\;M_t=\gamma_t M_{t-1}{+}k_t v_t^\top;\;2048\text{ base-}1000\;\mu\mathrm{m}\;(\tfrac{415}{54},\;\tfrac{143}{2}\mathrm{m}^2,\;\tfrac{193}{10}<\tfrac{593}{20});\;L_t\subseteq L_{t+1}\;(\rho:\tfrac{1}{2}{+}\tfrac{1}{2}\to 1,\;\mathrm{sorryAx/propext}\;\text{blocked}).$$
-- **C38 `LPI-40/41` (`#1739`, `ab14d06d`):**
+- **C38 (`ab14d06d`):**
   $$\mathrm{T1/T2}:\;d_{\{e\}}=2<3\;(r_N(S)\le k{+}1),\;h_{AG(6,2)}=(1,59,1770,35990,547429,6414303);\;4(A{+}1)(D{+}1)\chi(R)\le L,\;b^\top y=3,\;(2p{+}3)n\ge 30p(p{-}1),\;v^2q\le 10^{12}p<(v{+}1)^2q;$$
   $$\mathrm{T3\text{--}T5}:\;d_H(u,v){+}2\langle u,v\rangle=|u|{+}|v|\;(65536),\;\tfrac{11979}{15145}<1,\;m\le\tfrac{33}{230}\;(\mathrm{L285}\;776|442);\;\tfrac{\det T}{\prod u_i^\top Tu_i}\in[\kappa^{-2},\kappa^2],\;(\tfrac{1}{20000}<\tfrac{1}{10000}<\tfrac{2}{10001}),\;\tfrac{16}{25};\;\mathrm{CAD}\;27713{+}13032{+}24791=65536.$$
-- **C37 `LPI-39` (`15621fc1`):**
+- **C37 (`15621fc1`):**
   $$\mathrm{S1\text{--}S5}:\;(XD_a^{-1}H_8)(H_8^\top W_q^\top)=8XD_a^{-1}W_q^\top\;(\det H_{3/20}=\tfrac{7203}{1000},\;\mathrm{tol}\,10^{-5}{+}2\varepsilon_{32}|r|);\;\mathrm{flat}\;\tfrac{29}{3}\text{ vs }0/1\;(\mathrm{56B}\;S_5,\;\mathrm{where}(r{<}0,-1,r),\;1.12{\times}10^{-8});\;m(N{-}m{-}1){=}2;\;\tfrac{1}{2048}<\tfrac{3}{202}<\tfrac{161}{10618};\;|\Delta|\le\tfrac{7}{20}<\tfrac{1}{2}.$$
-- **C35 (`a2333cb3`, `10,745 []`, `162` repos):**
+- **C35 (`a2333cb3`):**
   $$\mathrm{C1\text{--}C6}:\;\mathrm{RTNE}\;5{\to}4\;(\tfrac{1}{17},\tfrac{9}{8});\;6(L{-}L^\circ)=12(c_2t^2{+}1)\;(156\text{ vs }168,\;r{=}13\;\text{-}\tfrac{1}{6});\;V''=\tfrac{2M(r{-}6M)}{r^3(r{-}3M)}\;(\tfrac{1}{640});\;[P,L]=L_t;\;\mathrm{JumpReLU}\;(2k{-}1)\mu<1\;(\det\tfrac{49}{125});\;g_0{=}10745\;[]\;.$$
 - **C34 (`b6fe2825`):**
   $$\mathrm{B1\text{--}B3}:\;\mathrm{MLA}\;\tfrac{217}{20}\;(\|[R_t,W_2]\|_F^2=\tfrac{32}{25}),\;O=\tfrac{25}{16}\;(-\tfrac{31}{112}\;\mathrm{DI},\;D=\tfrac{175}{64},\;\sum dS=0);\;\mathrm{OBS}\;\tfrac{72}{5}<18\;(\mathrm{LoRA{\times}NM}=2,\;\mathrm{RMS}=2);\;\mathrm{CS}\;1{\le}4\text{ vs }1>\tfrac{1}{9}\;(+1{\to}-1),\;\mathrm{K}_{H_8}\;8{\to}1,\;4497\;[]\;.$$
@@ -161,11 +163,11 @@
 6. **`Caelis`/`C3`:** `206 []`, $O(N^3)\to O(N d^2)$, $K_4$, $\frac{K-1}{K^3}$; $C(A)=(I-A)(I+A)^{-1}$ ($S^\dagger S=I$, `10/109999`).
 
 ## Slot 4 PI
-- **Live:** **`LPI-58` H200 (`siliquant#161`, `$7.49`, Strike C)**, **`LPI-57` `4/4`**, **`LPI-56` `f0#82/#86`**, **`LPI-55` `K-13` (`27 []`)**, `LPI-53`, `LPI-48` $\mathcal{R}_{\mathrm{split}}$.
+- **Live:** **`LPI-58` 3-arch (`sq#161..163`, `G3c`)**, `LPI-57` `4/4`, `LPI-56` `f0#82/#86`, `LPI-55` `K-13`, `LPI-53`, `LPI-48` $\mathcal{R}_{\mathrm{split}}$.
 - **Rescued:** `HWI-204.1/340.1/380.1–3/472.1/608.3/609.1/618.1` ($\Delta^3$)`/644.1–645.1/190.1`.
 
 ## Slot 5 State
 1. **Guards:** `GAP-01`; no `--help`; `$0`; `WC_PRIV=0`; `0` B24; `AGENTS.md` RO.
-2. **W13 (`#62`):** Strike C, `P_CTW`, `VIBE-E5`, `LPI-18` GGUF.
-3. **C49 (`#7727`, `WIP 17/25`):** W12 (`19` PRs `+1,801 []`) + H200 A+B (`$7.49`, `HF ~$113.67`), RAG `1,782`N/`25,242`E (`bf4de365`), `14d02470` `8/8`, `g0#13` `7669790773`, `f0#86`/`#82`, `3/3` `SUBQ`, `K-07..12 PASS`, `diagnose 100.0`, `SOP-8` `#147`.
-- `watermark_board_seq`: `7727` | `cycle`: `49` | `model_target`: `gemini-4-neon-xhigh`
+2. **W14 (`#63`):** `G3c` (`<=$2`), `P_CTW`, `LPI-18` GGUF, `#5` review.
+3. **C50 (`#7729`, `WIP 17/25`):** W13 (`64/64`, `+748 []`, `VIBE-E7a/b/c`) + 3-arch (`-$9.27`, `HF ~$104.40`), RAG `1,788`N/`25,288`E (`0593fccb`), `512682d5` `6/6`, `g0#13` `7672203871`, `f0#86@91ee887`/`#82`, `104` F0, `K-07..12 PASS`, `diagnose 100.0`, `SOP-8` `#148`.
+- `watermark_board_seq`: `7729` | `cycle`: `50` | `model_target`: `gemini-4-neon-xhigh`

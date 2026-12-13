@@ -381,6 +381,11 @@ EXCLUDED_CORPUS_FILENAMES: frozenset[str] = frozenset({
     "FINDINGS_WC_SHOWCASE_FIX_DEC12.md",
     "BRIEF_FLAGSHIP_HF_AND_CREDITS_CARBON.md",
     "FINDINGS_FLAGSHIP_HF_CREDITS_CARBON_DEC12.md",
+    "INTERPOSE_LPI59_SLEEP_DEC13.json",
+    "LOG_MUSE_LPI57_1_HONE_DEC13.log",
+    "f0_sweep_it3_raw.json",
+    "f0_sweep_it9_raw.json",
+    "f0_sweep_it10_raw.json",
 })
 EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({
     5681, 5684, 5786, 5787,
