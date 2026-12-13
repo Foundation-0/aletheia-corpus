@@ -492,3 +492,16 @@
   - **Hugging Face Jobs (`ahrazzle` / `M-Labs`):** Deducted **`-$9.27`** (`$4.06 + $0.7256 + $4.48 = $9.2656`) from `$113.677` ledger / `~$92.5+` PI -> **`~$104.40` ledger-reconciled / `~$83.2+` PI-confirmed remaining** of `$150.00` (`~$45.60` cumulative across all historical + Strikes A–D jobs; `0` active jobs).
   - **Unchanged Non-GPU / Reserve Pools:** **Modal** **FROZEN (`~$0.00`)**; **Daytona** **CPU-ONLY (`<= 4 vCPU`, `~$299.60` rem)**; **NVIDIA Brev (`aska`)** **`~$14.18` reserve** (`0` instances); **White Circle HALO** **`$3.35`** (`198,660` live ev, `99.33%`, expires `2026-12-14T07:59Z`, `WC_PRIV=0`).
   - **Receipts:** `scratch/FINDINGS_LPI58_GPU_STRIKEC_RESULTS_DEC13.md`, `scratch/FINDINGS_STRIKED_NANBEIGE43_RESULTS_DEC13.md`, `scratch/FINDINGS_STRIKED_GEMMA4_RESULTS_DEC13.md`.
+
+---
+
+## 32. Dec-13 HF Flagship Publish (`HF-PUBLISH-1`) & `LPI-59` Sleep-Consolidation Live L4 Spend (`2026-12-13T15:02Z`, `WEIGHTS=0` in git, `WC_PRIV=0`)
+
+- **Executed HF Jobs (`ahrazzle` / `M-Labs`, `1x l4` `$0.80/hr`, 10 Hz GPU board-only `pynvml` telemetry):**
+  1. **`HF-PUBLISH-1` — `ahrazzle/Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-4bit@71b4ecaa` (`SOP-13` `15/15` verified, `private=False`):** Jobs v1 (`39s` `$0.009`) + v2 (`544s` `$0.121`) + v3 `6b1e960ecc12545d6566a3fc` (`1,025s` `$0.228`) = **`$0.36`** (`< $2.00` cap; `6.5178 Wh` build, `0.4844 Wh` Triton decode `13.64 tok/s`, `3.6655 GB` / `3.4138 GiB` packed `dualloop-sym-int4-v1`, `31.8153` WT2 PPL vs `31.7334` BF16, `9/16` prompts).
+  2. **`EXP-LPI59-GPU-PILOT` (`Moissanite-Labs/siliquant#164@a8e74b0e`, `54/54` mut):** Job `6b1e93becc12545d6566a19e` (`2,276s` run) = **`$0.5058`** (`21.963 Wh`, `0.102942 J/tok`). Verified 3-bit RTN hard-SHY (`-53.2%` KLD `467->76.45` PPL), honestly falsified BF16/4b hard-SHY via heavy-tail shear & Gibbs ringing (`1.414->2.297`).
+  3. **`EXP-LPI59-GPU-PART2` (`Moissanite-Labs/siliquant#165@bfbb008b` / `64dd4a8`, `96/96` AST + `54/54` receipt mut):** Job `6b1ea65883f78225c4a2ab2a` (`1,680s` total) = **`$0.3733`** (`3.5037 Wh` P0 NVML). Smooth `WT-NREM` killed Gibbs ringing (`<= 1.4219` 10/10), passed AM–GM (`<= 0.8173`), BF16 `KLD 0.04752 <= 0.05` (`-42.41%`/`-68.93%` vs nulls), reversed 4b RTN (`-3.21%`), cut 3b RTN `-34.90%`, & confirmed $a^*(b)\propto 4^{-b}$ (`5.0x` shift).
+- **Updated Cloud Pool Balances (`2026-12-13T15:02Z`):**
+  - **Hugging Face Jobs (`ahrazzle` / `M-Labs`):** Deducted **`-$1.24`** (`$0.36 + $0.5058 + $0.3733 = $1.2391`; Dec-13 sprint total `$18.04`) from `$104.40` ledger / `~$83.2+` PI -> **`~$103.16` ledger-reconciled / `~$81.9+` PI-confirmed remaining** of `$150.00` (`0` active jobs).
+  - **Unchanged Reserve Pools:** **Modal** FROZEN (`~$0.00`); **Daytona** CPU-ONLY (`~$299.60`); **Brev (`aska`)** `~$14.18`; **White Circle HALO** `$3.35` (`WC_PRIV=0`).
+  - **Receipts:** `scratch/FINDINGS_HF_PUBLISH_NANBEIGE43_DEC13.md`, `scratch/FINDINGS_LPI59_GPU_PILOT_RESULTS_DEC13.md`, `scratch/FINDINGS_LPI59_GPU_PART2_RESULTS_DEC13.md`.

@@ -1,0 +1,26 @@
+# Findings: W14-1 Harmonic Poincare-Hopf Formalisation & C1 Sensitivity-LP Solver
+- **PR / SHA / Scope**: https://github.com/Foundation-0/rigid-realizations/pull/27 (`Refs #26`, `#26` remains open) | `feat/harmonic-lp-poincare-hopf` @ `410f2625568369918f4a96f330860709d7125a82` | `0` new repos, `SHA256SUMS` intact.
+- **Exact Claim**: Formalised 3D harmonic Poincaré–Hopf index-lock, spherical-harmonic $C_1$ parameter dimension, traceless Hessian inertia, and rational Krawczyk certification in pure-`Init` Lean `4.36.0`; executed 4-adaptation symmetry-broken $C_1$ sensitivity-LP solver (`d=5,6`) with dual zero-float exact rational certifiers (`Python Fraction` + ISO `C11`).
+- **Verbatim Formulae**:
+  - Index-lock ($\Delta h=0 \implies m_0=m_3=0$): $m_2 - m_1 = d_{\mathrm{top}}$, $m_1 + m_2 = N_{\mathrm{real}} \le (d-1)^3 \implies N_{\mathrm{real}} = 2m_1 + d_{\mathrm{top}},\; 2m_2 = N_{\mathrm{real}} + d_{\mathrm{top}}$; fixed-$d_{\mathrm{top}}$ monotonicity $N_1 \le N_2 \iff m_1^{(1)} \le m_1^{(2)}$.
+  - `d=6` ($N=125$) `n=12` ($m_1 \ge 56$) exact thresholds: $d_{\mathrm{top}}=+11 \implies N_{\mathrm{real}} \ge 123$ (1 conjugate-pair margin); $d_{\mathrm{top}}=+1 \implies N_{\mathrm{real}} \ge 113$; $d_{\mathrm{top}}=-1 \implies N_{\mathrm{real}} \ge 111$ (`10`–`12` root relaxation).
+  - Harmonic space & Krawczyk: $\dim \mathcal{H}_k(\mathbb{R}^3)=2k+1$, $\sum_{k=1}^{d-1}(2k+1)=d^2-1$ (`24` for $d=5$, `35` for $d=6$); $\|I-YJ\|_\infty \le q < 1 \land \|YF(x_0)\|_\infty \le r(1-q) \implies$ unique root in $B_\infty(x_0,r)$ with constant Hessian index ($\det H>0 \iff$ index 1, $\det H<0 \iff$ index 2).
+- **Bare Form**: Traceless signed-index conservation ($m_2-m_1=c$, $m_1+m_2=N \le B$) + affine-space tangent LP ($\mathrm{d}Z/\mathrm{d}p = -J^{-1}\partial_p F$) + rational interval-Newton contraction ($\|I-YJ\|_\infty \le q<1$).
+- **Lean & Peer Verification**: `288/288` theorems (`0` Mathlib, `0` `sorry`/`native_decide`/macros), `AXIOMS=[]`, `leanchecker --fresh RC=0`; East Asian peer `qwen4-max` (`ext_worker_run.py --cli qwen`, `rc=0`, `97.6s`) audited & tightened 3 Lean lemmas (re-verified `288/288 []`).
+- **Certified Empirical Results (`<180s` CPU: `157.48s` total; `141` roots certified by both Python & C11)**:
+  - `d5_deg0_c1.json`: `d=5, d_top=0, N_real=34/64, m1=17, m2=17, max_q=4.267e-03`.
+  - `d6_ico_plus11_c1.json`: `d=6, d_top=+11, N_real=37/125, m1=13, m2=24, max_q=3.022e-03` (beats `33/125` ico baseline).
+  - `d6_deg_plus1_c1.json`: `d=6, d_top=+1, N_real=35/125, m1=17, m2=18, max_q=2.288e-03`.
+  - `d6_deg_minus1_c1.json`: `d=6, d_top=-1, N_real=35/125, m1=18, m2=17, max_q=1.071e-01` (**highest $m_1=18$**: `+5` index-1 saddles over `d_top=+11` despite `2` fewer real roots, confirming index-lock).
+- **Honest Gap / Falsifier**: Single-CPU `<3 min` cold/CK $C_1$ sensitivity-LP plateaus at `35–37/125` (far below Kintali `83/125` `m1=41`, `n=11` `m1=49`, `n=12` `m1=56`). Falsifier: any non-degenerate harmonic $h$ violating $N_{\mathrm{real}}=2m_1+d_{\mathrm{top}}$ or any cert rejected by exact rational Krawczyk.
+- **Verifier / Mutation / Audit / CI Checks**:
+  - Python `verify_harmonic_krawczyk.py`: `3x -I` parity (`-I -B` `0.817s`, `-I -O -B` `0.833s`, `-I -B -W error` `0.901s`), `0` floats, `0` bare `assert`s.
+  - ISO C11 `c/harmonic_cert.c`: `-O3 --bench 5` `22.1 ms/pass` (`~37x` Python, `111.368 ms`/5 passes); ASan+UBSan `PASS` (`378.5 ms`, `0` issues).
+  - `tests/test_mutations.py`: `47/47` single-site mutants killed (20 cert, 15 Py, 12 C11) across `3x -I` (`14.78s`/`14.72s`/`17.25s`).
+  - `aletheia audit-check --lean-audit --safety-scan --include-host-hygiene`: `PASS` (`19` files, `0` leaks/findings/paths/bare-asserts).
+  - CI snapshot (`T+45s`, no `--watch`): `python-and-c11-verify` & `lean-pure-init-verify` `QUEUED` (`4 pending, 0 failing, 0 cancelled`).
+- **Key `file:line` Pointers (`studies/harmonic-poincare-hopf-lp/`)**:
+  - `lean/HarmonicPoincareHopf/PoincareHopf.lean:72,166,273,311,339` (`poincare_hopf_index_lock_m1`, `poincare_hopf_monotone_le`, `d6_n12_*`).
+  - `lean/HarmonicPoincareHopf/SphericalHarmonics.lean:39,56,80,139` (`harmonic_dim_eq_laplacian_kernel`, `d6_c1_params_eq_35`, inertia).
+  - `lean/HarmonicPoincareHopf/Krawczyk.lean:691,733,906,960,979` (`krawczyk_contraction`, `krawczyk_root_unique`, `krawczyk_certifies_morse_index_{1,2}`).
+  - `python/harmonic_lp_solver.py:556` (`run_harmonic_lp`), `python/verify_harmonic_krawczyk.py:247` (`verify_certificate_dict`), `c/harmonic_cert.c:1364,1446` (`verify_harmonic_exact_c`, `verify_cert_exact`).

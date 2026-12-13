@@ -1,0 +1,25 @@
+# EXP-LPI59-GPU-PART2 Findings Digest (`Nanbeige/Nanbeige4.3-3B` Smooth `WT-NREM` + `REM` + Braid)
+
+- **Shipped PR:** `https://github.com/Moissanite-Labs/siliquant/pull/165` | Branch: `feat/sleep-consolidation-nanbeige43-part2` | Commit: `bfbb008b47bc21a1d61ff483719c6128ea1a4036` (add-only, `11` files, `0` weights, `0` touches to `#161–#164`; `STUDY.md` convention keeps `hub-check` green).
+- **Pre-Exec Hashes Verified:** `PREREG_LPI59_SLEEP_PART2_DEC13.json = b9526051e642da7a6b5d3e0baefd8cc5f6c68ea033b985aef1d14990e42107f2`; `run_lpi59_sleep_part2.py = 6b9b63002237c1e6908f1fe8ab20a03b8bd48a7a188df16b80c36ac383dd4301` (exact match).
+- **HF Job & Exact L4 Spend:** `ahrazzle/6b1ea65883f78225c4a2ab2a` (`l4x1`, `$0.80/hr`) -> `ERROR: Job timeout` (28m cap, last stdout `+1701.3s` at Stage `P1c` entry); `running_secs = 1676s` (`$0.372444`), `total_secs = 1680s` (`$0.373333`). Sealed Stage `P0` NVML (`227.65s`, `2,252` samples): `55.406 W` avg (`75.539 W` peak), `3.50368 Wh`, `0.084951 J/tok`, `11.7715 tok/J`, peak VRAM `14.342 GiB`.
+- **Local Artifacts:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi59_sleep_part2_receipts/` (`stage_p0_baseline.json` `bfd37ee9...`, `hf_job_full.log` `b0dcd891...`, `hf_job_inspect.json`).
+- **Offline Verifier & Audit:** `studies/sleep-consolidation-nanbeige43-part2/check.sh` PASS (`0` bare asserts, `SHA256SUMS` 8/8, `3x -I` byte-identical, **`96/96` single-site AST mutants** + **`54/54` receipt/log tamper mutants** killed, `0` survivors); `aletheia audit-check --safety-scan` PASS (`0` leaks/findings).
+
+## Exact Preregistered Gate Scorecard (Ruthless Laws 3 & 4)
+- **`P0_parity_gate`: `VERIFIED` (`10/10`)** — Sealed JSON: `WT2 PPL 31.7334` (`diff 0.0`), `9/16` prompts, `Hol 5.341537`, `DreamAmp 0.571383`, `AdvAmp 0.366706`, `L0 cos 0.014497`, `gen_cond 3987.656` (`rel_diff 7.71e-6`), zero-`eigh` 88-site Hessians + $V_{\mathrm{REM}}$ in `144.85s` (`~6x` speedup, `orth_leak 4.10e-8`, `min_k_eff 64/64`, `rem_perp_trace 18.42%`, `cal_leak 0.00170` vs `0.01476` rand-raw).
+- **`P1a_gibbs_and_am_gm_gate`: `VERIFIED` (`3/3`, verbatim stdout)** — Gibbs spike eliminated: `global_max_abs <= 1.4219` across 10/10 configs (8/10 at `1.4141`, vs Part-1 hard-SHY `2.2969`); AM–GM ceiling obeyed: `amgm_max_r <= 0.8173 <= 1.001`; `5/10` safe (`KLD <= 0.05`, `9/16`); `wt_safe_1` (`a_rel=1e-2, g=0.75`: `KLD 0.04752`, `PPL 32.7736`, `9/16`) beats `null_unif_frob` (`0.08252`, `-42.41%`) & `null_rand_spd` (`0.15294`, `-68.93%`). **Caveat:** at aggressive dose `wt_aggr` (`5e-2, 0.50`), `null_unif_aggr` beats `wt_aggr` in BF16 (`KLD 0.69412`, `6/16` vs `0.94594`, `4/16`).
+- **`P1b_rtn_quant_gate`: `VERIFIED` (BOTH 4-bit & 3-bit `VERIFIED`, verbatim stdout):**
+  - **4-bit RTN (`VERIFIED`, reverses Part-1 `FALSIFIED`):** `base KLD 0.47453` (`PPL 35.2420`, `6/16`) -> `wt_safe_1 0.45929` (`-3.21%`, `5/16`) & `wt_safe_2` (`1e-3, 0.50`) `0.46102` (`-2.85%`, `PPL 34.3582` strictly beats base, `5/16`), beating all 4 nulls (`>= 0.49421`). **Caveat:** both drop `6/16 -> 5/16` prompts while `null_rand_spd` hits `8/16`.
+  - **3-bit RTN (`VERIFIED`):** `base KLD 3.59069` (`PPL 467.26`, `0/16`) -> `wt_aggr 2.33749` (`-34.90%`, `PPL 137.77`, `3.39x` lower, `1/16`), crushing all 4 nulls (`>= 3.21750`; `null_unif_aggr 3.34040`, `null_rand_spd_aggr 4.18717`). **Caveat:** trails Part-1 hard-SHY `3b KLD 1.6794` (`PPL 76.45`, `3/16`) because `wt_aggr` hit the `BF16 KLD <= 1.0` cap while still descending steeply (`3.59 -> 3.30 -> 2.93 -> 2.34`).
+  - **Bit-Width Law $a^*(b) \propto 4^{-b}$ (`VERIFIED`):** Optimal `a_rel` shifts `5.0x` upward (`1e-2` 4b -> `5e-2` 3b, theory `4.0x`); `wt_aggr` sign-flips from `+125.28%` degradation (4b) to `-34.90%` gain (3b).
+- **`P1c_pcwsc_drq_showdown_gate`: `UNRUN`** (container timed out at Stage `P1c` entry `+1701.3s`).
+- **`P2a_therapeutic_window` & `P2b_overdose_cliff`: `UNRUN`** (`REM` ladder & `Foundation-0/bi0#4` Theorem 2 live overdose untested).
+- **`P3_braid_synergy_vs_interference` & `P3_zero_weight_drift`: `UNRUN`** (`weights_sha256_after = null`).
+
+## Bare Form, Timing Root Cause & `Strike E` (`Qwen4-35B-A3B` `1x H200`) Go/No-Go
+- **Bare Form Verified:** $W_{\mathrm{WT}}(a,\gamma) = W\bigl(I - (1-\gamma)\,a(H+aI)^{-1}\bigr)$ with $\operatorname{tr}(\Delta W H \Delta W^\top)/\|W\|_F^2 \le (1-\gamma)^2 a/4$, $a^*(b)\propto 4^{-b}$.
+- **Timeout Root Cause:** `build_wt_pair_for_arel` re-solved all 88 fp32 Cholesky systems (`~118s/call`) `5x` in `P1a` + `3x` redundantly in `P1b` + `2x` random-SPD nulls (`~1,160s` wasted before any `stage_p1` JSON flush).
+- **`Strike E` (`Qwen4-35B-A3B` `1x H200`) Recipe:**
+  1. **`WT-NREM`: GO** (`a_rel=1e-2, g=0.75` for 4b; test uncapped `a_rel=5e-2..1.5e-1` for 3b); stream each Hessian ONCE across all `a_rel`, cache built states on local NVMe, flush JSON after every sub-stage.
+  2. **`PC-WSC+DRQ` (`P1c`), `REM` Overdose (`P2`), & `Braid` (`P3`): NO-GO on H200 yet** — first run a `~10 min` (`~$0.13`) `l4x1` Part-2b completion on `Nanbeige4.3-3B` (run lightweight rank-64 `P2` immediately after `P0`, zero redundant Cholesky!) to gate `REM` + `Braid` before spending H200 credits.

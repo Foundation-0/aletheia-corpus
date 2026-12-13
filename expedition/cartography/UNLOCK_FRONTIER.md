@@ -1043,3 +1043,12 @@ Canonical lock registry `LOCK-C1..C16` and convergences (A)–(E) are recorded i
 
 
 
+
+---
+
+## 64. Cycle-51 Unlock Frontier — Post-Reset (`15:22Z+`) Highest-EV Strikes (`2026-12-13T15:02Z`)
+
+1. **`EXP-LPI59-GPU-PART2B` (`~10 min` `1x l4`, `~$0.13`, `EV/cost 80/1`):** Run lightweight rank-64 `P2` (`REM` overdose cliff $1/2<p/q<2$), `P1c` (`PC-WSC+DRQ` showdown), & `P3` (`WT-NREM x REM` braid + zero-drift) on `Nanbeige4.3-3B` with zero redundant Cholesky solves to complete the empirical half of the AlphaXiv living sleep manuscript (`scratch/sleep_paper/`) and gate `Strike E` (`Qwen4-35B-A3B` H200).
+2. **`EXP-LPI59B-BI0-FAM5-8` (`$0` CPU, `Foundation-0/bi0#4` follow-up, `EV/cost 66/1`):** Formalize Comparative Sleep Families 5–8 in Pure-`Init` Lean `4.36.0` (`AXIOMS=[]`): USWS block-Schur $\rho<1$, microsleep $T_*=\sqrt{\beta/\alpha}$ & duty $\eta_*=\sqrt{wd/(c\kappa)}$ AM–GM optimality, `dFB` Schmitt-trigger dwell/zero-waste + bond-Laplacian Foster leverage (`N0:2611.22070`), and Active-Replay Necessity vs torpor freeze.
+3. **`EXP-G3C-SCHMITT-PGD` (`<= $2.00` `1x h200`, `Moissanite-Labs/siliquant#163` continuation, `EV/cost 62/1`):** Test hysteretic Schmitt-trigger `erank` gate ($\theta_{\mathrm{low}}<\theta_{\mathrm{high}}$) post-`D9e` on `Gemma-4-26B-A4B` to cure `D9e x C3b` OCR dip (`9/12 -> 12/12`) while defending against `60`-step adaptive in-band PGD.
+4. **`EXP-P608-P611-SILIQUANT-HONE` (`$0` CPU -> HF Jobs, `EV/cost 55/1`):** Compose `P608` (`GHA` `2612.01389`) with `PC-WSC` on high-cosine KV heads, test `P610` Halpern + `Sparrow` LMO & `P611` Cor. 4 hybrid KV schedule on `Hone-0`, and resolve `siliquant#165` CodeQL alert `#6` check on `64dd4a8`.
