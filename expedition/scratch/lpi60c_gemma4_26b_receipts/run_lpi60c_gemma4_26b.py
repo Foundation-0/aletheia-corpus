@@ -5069,6 +5069,7 @@ def main() -> None:
     parser.add_argument("--pgd-steps", type=int, default=30)
     parser.add_argument("--pgd-restarts", type=int, default=2)
     parser.add_argument("--eot-samples", type=int, default=2)
+    parser.add_argument("--resume-g2-partial", action="store_true")
     parser.add_argument("--cpu-selftest", action="store_true")
     args = parser.parse_args()
 
@@ -5471,6 +5472,12 @@ def main() -> None:
         bpw_3b_exp_only = compute_effective_bpw_and_gib(census, 3.25, 16.0, 16.0)
 
         g2_arms: dict[str, Any] = {}
+        partial_in = out_dir / "g2_arms_partial.json"
+        if args.resume_g2_partial and partial_in.is_file():
+            loaded_partial = json.loads(partial_in.read_text(encoding="utf-8"))
+            if isinstance(loaded_partial.get("arms"), dict):
+                g2_arms.update(loaded_partial["arms"])
+                log(f"[G2 Resume] Loaded {len(g2_arms)} completed arms from {partial_in.name}: {sorted(g2_arms.keys())}")
 
         def _eval_g2_arm(
             arm_name: str,
@@ -5539,245 +5546,287 @@ def main() -> None:
         # ------------------------------------------------------------------
         # GROUP A (Zero PC-WSC factor caches in RAM): Identity, 4b RTN, BF16 REM, 3b RTN WT-NREM
         # ------------------------------------------------------------------
-        log(f"[G2 Group A] No factor cache | RAM avail={get_host_mem_available_gib():.1f} GiB")
-
-        # (1) G2_bf16_fwht_identity: Exact unquantized BF16 round-trip (W Q) Q^T
-        m_e = quantize_experts_inplace_v2(
-            model, mod_info, backup, "identity", q_gu=q_fwht_gu, q_dn=q_fwht_dn
+        group_a_keys = (
+            "G2_bf16_fwht_identity",
+            "G2a_4b_rtn",
+            "G2c_bf16_rem_0p15",
+            "G2c_bf16_rem_0p30",
+            "G2c_bf16_rem_2p00_overdose",
+            "G2d_3b_rtn_plain",
+            "G2d_3b_rtn_wt_nrem_5e2_g035",
+            "G2d_3b_rtn_torpor_freeze",
+            "G2d_3b_rtn_wt_nrem_15e2_g050",
         )
-        m_l = quantize_linears_inplace_v2(
-            model, attn_vis_names, backup, "identity", q_by_dim=q_fwht_by_dim
-        )
-        _eval_g2_arm("G2_bf16_fwht_identity", bpw_bf16, m_e, m_l, do_raw_wt2=True)
+        if all(k in g2_arms for k in group_a_keys):
+            log(f"[G2 Group A] All {len(group_a_keys)} arms already present (resumed); skipping Group A.")
+        else:
+            log(f"[G2 Group A] No factor cache | RAM avail={get_host_mem_available_gib():.1f} GiB")
 
-        # (2) G2a_4b_rtn: 4.25-bpw RTN experts, BF16 attn+vis & routers (16.83 GiB reference)
-        restore_linear_weights_only(model, backup)
-        m_e = quantize_experts_inplace_v2(
-            model, mod_info, backup, "rtn", bits=4, group_size=128, down_mse_clip=False
-        )
-        _eval_g2_arm("G2a_4b_rtn", bpw_4b_exp_only, m_e, None, do_prompts=True, do_ocr=True, do_dream=False)
-
-        # (3) G2c BF16 90-site H-orthogonal REM sweep + eps=2.0 overdose cliff
-        for eps_val, tag in ((0.15, "0p15"), (0.30, "0p30"), (2.00, "2p00_overdose")):
-            restore_linear_weights_only(model, backup)
+            # (1) G2_bf16_fwht_identity: Exact unquantized BF16 round-trip (W Q) Q^T
             m_e = quantize_experts_inplace_v2(
-                model, mod_info, backup, "identity",
-                rem_v_exp=cal_bundle["v_rem_exp"], rem_eps=eps_val, rem_k=64,
+                model, mod_info, backup, "identity", q_gu=q_fwht_gu, q_dn=q_fwht_dn
             )
             m_l = quantize_linears_inplace_v2(
-                model, attn_vis_names, backup, "identity",
-                rem_v_attn_by_linear=cal_bundle["v_rem_attn"], rem_eps=eps_val, rem_k=64,
+                model, attn_vis_names, backup, "identity", q_by_dim=q_fwht_by_dim
             )
-            apply_rem_to_dense_mlp(model, mod_info, backup, cal_bundle["v_rem_dense"], eps=eps_val, k=64)
+            _eval_g2_arm("G2_bf16_fwht_identity", bpw_bf16, m_e, m_l, do_raw_wt2=True)
+
+            # (2) G2a_4b_rtn: 4.25-bpw RTN experts, BF16 attn+vis & routers (16.83 GiB reference)
+            restore_linear_weights_only(model, backup)
+            m_e = quantize_experts_inplace_v2(
+                model, mod_info, backup, "rtn", bits=4, group_size=128, down_mse_clip=False
+            )
+            _eval_g2_arm("G2a_4b_rtn", bpw_4b_exp_only, m_e, None, do_prompts=True, do_ocr=True, do_dream=False)
+
+            # (3) G2c BF16 90-site H-orthogonal REM sweep + eps=2.0 overdose cliff
+            for eps_val, tag in ((0.15, "0p15"), (0.30, "0p30"), (2.00, "2p00_overdose")):
+                restore_linear_weights_only(model, backup)
+                m_e = quantize_experts_inplace_v2(
+                    model, mod_info, backup, "identity",
+                    rem_v_exp=cal_bundle["v_rem_exp"], rem_eps=eps_val, rem_k=64,
+                )
+                m_l = quantize_linears_inplace_v2(
+                    model, attn_vis_names, backup, "identity",
+                    rem_v_attn_by_linear=cal_bundle["v_rem_attn"], rem_eps=eps_val, rem_k=64,
+                )
+                apply_rem_to_dense_mlp(model, mod_info, backup, cal_bundle["v_rem_dense"], eps=eps_val, k=64)
+                _eval_g2_arm(
+                    f"G2c_bf16_rem_{tag}", bpw_bf16, m_e, m_l,
+                    do_raw_wt2=False, do_prompts=(eps_val <= 0.30), do_ocr=False, do_dream=True,
+                    extra={"rem_eps": eps_val, "rem_k": 64, "n_rem_sites": 90},
+                )
+
+            # (4) G2d Zero-overhead 3-bit RTN WT-NREM vs plain 3-bit RTN & Frobenius-matched torpor_freeze
+            # (P1c: NEVER ahead of PC-WSC+DRQ; strictly paired with 3-bit RTN!)
+            wt_m_5e2: dict[int, torch.Tensor] = {}
+            wt_m_15e2: dict[int, torch.Tensor] = {}
+            for li in exp_indices:
+                m1, _ = build_wt_resolvent_matrix(cal_bundle["moe_hessians"][li], a_rel=5e-2, device=device)
+                m2, _ = build_wt_resolvent_matrix(cal_bundle["moe_hessians"][li], a_rel=1.5e-1, device=device)
+                wt_m_5e2[li] = m1.cpu()
+                wt_m_15e2[li] = m2.cpu()
+            torch.cuda.empty_cache()
+
+            restore_linear_weights_only(model, backup)
+            m_e_plain = quantize_experts_inplace_v2(
+                model, mod_info, backup, "rtn", bits=3, group_size=128, down_mse_clip=False
+            )
+            _eval_g2_arm("G2d_3b_rtn_plain", bpw_3b_exp_only, m_e_plain, None, do_raw_wt2=False, do_prompts=True)
+
+            m_e_wt1 = quantize_experts_inplace_v2(
+                model, mod_info, backup, "rtn", bits=3, group_size=128, down_mse_clip=False,
+                wt_m_exp=wt_m_5e2, wt_gamma=0.35,
+            )
+            frob_wt1 = m_e_wt1.get("_frob_ratios_wt", {})
             _eval_g2_arm(
-                f"G2c_bf16_rem_{tag}", bpw_bf16, m_e, m_l,
-                do_raw_wt2=False, do_prompts=(eps_val <= 0.30), do_ocr=False, do_dream=True,
-                extra={"rem_eps": eps_val, "rem_k": 64, "n_rem_sites": 90},
+                "G2d_3b_rtn_wt_nrem_5e2_g035", bpw_3b_exp_only, m_e_wt1, None, do_raw_wt2=False, do_prompts=True,
+                extra={"a_rel": 5e-2, "gamma": 0.35, "mean_frob_ratio": round(float(np.mean(list(frob_wt1.values()))), 5)},
             )
 
-        # (4) G2d Zero-overhead 3-bit RTN WT-NREM vs plain 3-bit RTN & Frobenius-matched torpor_freeze
-        # (P1c: NEVER ahead of PC-WSC+DRQ; strictly paired with 3-bit RTN!)
-        wt_m_5e2: dict[int, torch.Tensor] = {}
-        wt_m_15e2: dict[int, torch.Tensor] = {}
-        for li in exp_indices:
-            m1, _ = build_wt_resolvent_matrix(cal_bundle["moe_hessians"][li], a_rel=5e-2, device=device)
-            m2, _ = build_wt_resolvent_matrix(cal_bundle["moe_hessians"][li], a_rel=1.5e-1, device=device)
-            wt_m_5e2[li] = m1.cpu()
-            wt_m_15e2[li] = m2.cpu()
-        torch.cuda.empty_cache()
+            m_e_torp = quantize_experts_inplace_v2(
+                model, mod_info, backup, "rtn", bits=3, group_size=128, down_mse_clip=False,
+                torpor_scale_per_layer=frob_wt1,
+            )
+            _eval_g2_arm(
+                "G2d_3b_rtn_torpor_freeze", bpw_3b_exp_only, m_e_torp, None, do_raw_wt2=False, do_prompts=True,
+                extra={"matched_mean_frob_ratio": round(float(np.mean(list(frob_wt1.values()))), 5)},
+            )
 
-        restore_linear_weights_only(model, backup)
-        m_e_plain = quantize_experts_inplace_v2(
-            model, mod_info, backup, "rtn", bits=3, group_size=128, down_mse_clip=False
-        )
-        _eval_g2_arm("G2d_3b_rtn_plain", bpw_3b_exp_only, m_e_plain, None, do_raw_wt2=False, do_prompts=True)
-
-        m_e_wt1 = quantize_experts_inplace_v2(
-            model, mod_info, backup, "rtn", bits=3, group_size=128, down_mse_clip=False,
-            wt_m_exp=wt_m_5e2, wt_gamma=0.35,
-        )
-        frob_wt1 = m_e_wt1.get("_frob_ratios_wt", {})
-        _eval_g2_arm(
-            "G2d_3b_rtn_wt_nrem_5e2_g035", bpw_3b_exp_only, m_e_wt1, None, do_raw_wt2=False, do_prompts=True,
-            extra={"a_rel": 5e-2, "gamma": 0.35, "mean_frob_ratio": round(float(np.mean(list(frob_wt1.values()))), 5)},
-        )
-
-        m_e_torp = quantize_experts_inplace_v2(
-            model, mod_info, backup, "rtn", bits=3, group_size=128, down_mse_clip=False,
-            torpor_scale_per_layer=frob_wt1,
-        )
-        _eval_g2_arm(
-            "G2d_3b_rtn_torpor_freeze", bpw_3b_exp_only, m_e_torp, None, do_raw_wt2=False, do_prompts=True,
-            extra={"matched_mean_frob_ratio": round(float(np.mean(list(frob_wt1.values()))), 5)},
-        )
-
-        m_e_wt2 = quantize_experts_inplace_v2(
-            model, mod_info, backup, "rtn", bits=3, group_size=128, down_mse_clip=False,
-            wt_m_exp=wt_m_15e2, wt_gamma=0.50,
-        )
-        fr2 = m_e_wt2.get("_frob_ratios_wt", {})
-        _eval_g2_arm(
-            "G2d_3b_rtn_wt_nrem_15e2_g050", bpw_3b_exp_only, m_e_wt2, None, do_raw_wt2=False, do_prompts=True,
-            extra={"a_rel": 1.5e-1, "gamma": 0.50, "mean_frob_ratio": round(float(np.mean(list(fr2.values()))), 5)},
-        )
-        del wt_m_5e2, wt_m_15e2
-        gc.collect()
-        torch.cuda.empty_cache()
+            m_e_wt2 = quantize_experts_inplace_v2(
+                model, mod_info, backup, "rtn", bits=3, group_size=128, down_mse_clip=False,
+                wt_m_exp=wt_m_15e2, wt_gamma=0.50,
+            )
+            fr2 = m_e_wt2.get("_frob_ratios_wt", {})
+            _eval_g2_arm(
+                "G2d_3b_rtn_wt_nrem_15e2_g050", bpw_3b_exp_only, m_e_wt2, None, do_raw_wt2=False, do_prompts=True,
+                extra={"a_rel": 1.5e-1, "gamma": 0.50, "mean_frob_ratio": round(float(np.mean(list(fr2.values()))), 5)},
+            )
+            del wt_m_5e2, wt_m_15e2
+            gc.collect()
+            torch.cuda.empty_cache()
 
         # ------------------------------------------------------------------
         # GROUP B (Stream ONLY raw PC-WSC+DRQ factor cache, then free!)
         # ------------------------------------------------------------------
-        log(f"[G2 Group B] Building raw PC-WSC+DRQ factor cache | RAM avail={get_host_mem_available_gib():.1f} GiB")
-        fac_exp_raw, fac_lin_raw = build_rotated_factor_caches(
-            cal_bundle["lin_hessians"], cal_bundle["moe_hessians"], attn_vis_names, exp_indices,
-            device=device, q_gu=None, q_lin_by_dim=None, a_rel=0.15, drq_beta=0.10,
+        group_b_keys = (
+            "G2a_4b_pcwsc",
+            "G2a_4b_pcwsc_drq",
+            "G2b_3b_pcwsc_drq",
+            "G2c_4b_pcwsc_drq_rem_0p15",
+            "G2c_4b_pcwsc_drq_rem_0p30",
+            "G2c_4b_pcwsc_drq_null_rand_rem_0p30",
+            "G2c_4b_pcwsc_drq_null_rand_raw_0p30",
         )
-        log(f"[G2 Group B] Raw cache ready | RAM avail={get_host_mem_available_gib():.1f} GiB")
+        if all(k in g2_arms for k in group_b_keys):
+            log(f"[G2 Group B] All {len(group_b_keys)} arms already present (resumed); skipping Group B.")
+        else:
+            log(f"[G2 Group B] Building raw PC-WSC+DRQ factor cache | RAM avail={get_host_mem_available_gib():.1f} GiB")
+            fac_exp_raw, fac_lin_raw = build_rotated_factor_caches(
+                cal_bundle["lin_hessians"], cal_bundle["moe_hessians"], attn_vis_names, exp_indices,
+                device=device, q_gu=None, q_lin_by_dim=None, a_rel=0.15, drq_beta=0.10,
+            )
+            log(f"[G2 Group B] Raw cache ready | RAM avail={get_host_mem_available_gib():.1f} GiB")
 
-        # (5) G2a_4b_pcwsc: 4.25-bpw PC-WSC experts / 5.25-bpw PC-WSC attn+vis (14.75 GiB)
-        restore_linear_weights_only(model, backup)
-        m_e = quantize_experts_inplace_v2(
-            model, mod_info, backup, "pcwsc", factors_cache=fac_exp_raw, bits=4, group_size=128, down_mse_clip=False
-        )
-        m_l = quantize_linears_inplace_v2(
-            model, attn_vis_names, backup, "pcwsc", factors_cache=fac_lin_raw, bits=5, group_size=128
-        )
-        _eval_g2_arm("G2a_4b_pcwsc", bpw_4b_c1e, m_e, m_l, do_prompts=True, do_ocr=True, do_dream=False)
-
-        # (6) G2a_4b_pcwsc_drq: 4.25/5.25 PC-WSC+DRQ + MSE-clip down_proj (14.75 GiB)
-        cached_raw_drq_linears: dict[str, torch.Tensor] = {}
-        m_e = quantize_experts_inplace_v2(
-            model, mod_info, backup, "pcwsc_drq", factors_cache=fac_exp_raw, bits=4, group_size=128, down_mse_clip=True
-        )
-        m_l = quantize_linears_inplace_v2(
-            model, attn_vis_names, backup, "pcwsc_drq", factors_cache=fac_lin_raw, bits=5, group_size=128,
-            populate_quant_cache=cached_raw_drq_linears,
-        )
-        _eval_g2_arm("G2a_4b_pcwsc_drq", bpw_4b_c1e, m_e, m_l, do_prompts=True, do_ocr=True, do_dream=True)
-
-        # (7) G2b_3b_pcwsc_drq: unrotated 3.25-bpw experts PC-WSC+DRQ + MSE-clip down_proj (BF16 attn+vis)
-        restore_linear_weights_only(model, backup)
-        m_e = quantize_experts_inplace_v2(
-            model, mod_info, backup, "pcwsc_drq", factors_cache=fac_exp_raw, bits=3, group_size=128, down_mse_clip=True
-        )
-        _eval_g2_arm("G2b_3b_pcwsc_drq", bpw_3b_exp_only, m_e, None, do_prompts=True, do_ocr=False, do_dream=False)
-
-        # (8) G2c Standalone 90-site REM + 4-bit PC-WSC+DRQ vs matched rank-64 nulls
-        g2c_specs = [
-            ("G2c_4b_pcwsc_drq_rem_0p15", cal_bundle["v_rem_exp"], cal_bundle["v_rem_dense"], cal_bundle["v_rem_attn"], 0.15, True),
-            ("G2c_4b_pcwsc_drq_rem_0p30", cal_bundle["v_rem_exp"], cal_bundle["v_rem_dense"], cal_bundle["v_rem_attn"], 0.30, True),
-            ("G2c_4b_pcwsc_drq_null_rand_rem_0p30", cal_bundle["v_rand_rem_exp"], cal_bundle["v_rand_rem_dense"], cal_bundle["v_rand_rem_attn"], 0.30, False),
-            ("G2c_4b_pcwsc_drq_null_rand_raw_0p30", cal_bundle["v_rand_raw_exp"], cal_bundle["v_rand_raw_dense"], cal_bundle["v_rand_raw_attn"], 0.30, False),
-        ]
-        for arm_n, v_e, v_d, v_a, eps_v, do_p in g2c_specs:
+            # (5) G2a_4b_pcwsc: 4.25-bpw PC-WSC experts / 5.25-bpw PC-WSC attn+vis (14.75 GiB)
             restore_linear_weights_only(model, backup)
             m_e = quantize_experts_inplace_v2(
-                model, mod_info, backup, "pcwsc_drq", factors_cache=fac_exp_raw,
-                bits=4, group_size=128, down_mse_clip=True, rem_v_exp=v_e, rem_eps=eps_v, rem_k=64,
+                model, mod_info, backup, "pcwsc", factors_cache=fac_exp_raw, bits=4, group_size=128, down_mse_clip=False
             )
             m_l = quantize_linears_inplace_v2(
-                model, attn_vis_names, backup, "pcwsc_drq", factors_cache=fac_lin_raw,
-                bits=5, group_size=128, rem_v_attn_by_linear=v_a, rem_eps=eps_v, rem_k=64,
-                reuse_quant_cache=cached_raw_drq_linears,
+                model, attn_vis_names, backup, "pcwsc", factors_cache=fac_lin_raw, bits=5, group_size=128
             )
-            apply_rem_to_dense_mlp(model, mod_info, backup, v_d, eps=eps_v, k=64)
-            _eval_g2_arm(
-                arm_n, bpw_4b_c1e, m_e, m_l,
-                do_raw_wt2=False, do_prompts=do_p, do_ocr=False, do_dream=True,
-                extra={"rem_eps": eps_v, "rem_k": 64, "n_rem_sites": 90},
-            )
+            _eval_g2_arm("G2a_4b_pcwsc", bpw_4b_c1e, m_e, m_l, do_prompts=True, do_ocr=True, do_dream=False)
 
-        cached_raw_drq_linears.clear()
-        del cached_raw_drq_linears, fac_exp_raw, fac_lin_raw
-        gc.collect()
-        torch.cuda.empty_cache()
+            # (6) G2a_4b_pcwsc_drq: 4.25/5.25 PC-WSC+DRQ + MSE-clip down_proj (14.75 GiB)
+            cached_raw_drq_linears: dict[str, torch.Tensor] = {}
+            m_e = quantize_experts_inplace_v2(
+                model, mod_info, backup, "pcwsc_drq", factors_cache=fac_exp_raw, bits=4, group_size=128, down_mse_clip=True
+            )
+            m_l = quantize_linears_inplace_v2(
+                model, attn_vis_names, backup, "pcwsc_drq", factors_cache=fac_lin_raw, bits=5, group_size=128,
+                populate_quant_cache=cached_raw_drq_linears,
+            )
+            _eval_g2_arm("G2a_4b_pcwsc_drq", bpw_4b_c1e, m_e, m_l, do_prompts=True, do_ocr=True, do_dream=True)
+
+            # (7) G2b_3b_pcwsc_drq: unrotated 3.25-bpw experts PC-WSC+DRQ + MSE-clip down_proj (BF16 attn+vis)
+            restore_linear_weights_only(model, backup)
+            m_e = quantize_experts_inplace_v2(
+                model, mod_info, backup, "pcwsc_drq", factors_cache=fac_exp_raw, bits=3, group_size=128, down_mse_clip=True
+            )
+            _eval_g2_arm("G2b_3b_pcwsc_drq", bpw_3b_exp_only, m_e, None, do_prompts=True, do_ocr=False, do_dream=False)
+
+            # (8) G2c Standalone 90-site REM + 4-bit PC-WSC+DRQ vs matched rank-64 nulls
+            g2c_specs = [
+                ("G2c_4b_pcwsc_drq_rem_0p15", cal_bundle["v_rem_exp"], cal_bundle["v_rem_dense"], cal_bundle["v_rem_attn"], 0.15, True),
+                ("G2c_4b_pcwsc_drq_rem_0p30", cal_bundle["v_rem_exp"], cal_bundle["v_rem_dense"], cal_bundle["v_rem_attn"], 0.30, True),
+                ("G2c_4b_pcwsc_drq_null_rand_rem_0p30", cal_bundle["v_rand_rem_exp"], cal_bundle["v_rand_rem_dense"], cal_bundle["v_rand_rem_attn"], 0.30, False),
+                ("G2c_4b_pcwsc_drq_null_rand_raw_0p30", cal_bundle["v_rand_raw_exp"], cal_bundle["v_rand_raw_dense"], cal_bundle["v_rand_raw_attn"], 0.30, False),
+            ]
+            for arm_n, v_e, v_d, v_a, eps_v, do_p in g2c_specs:
+                restore_linear_weights_only(model, backup)
+                m_e = quantize_experts_inplace_v2(
+                    model, mod_info, backup, "pcwsc_drq", factors_cache=fac_exp_raw,
+                    bits=4, group_size=128, down_mse_clip=True, rem_v_exp=v_e, rem_eps=eps_v, rem_k=64,
+                )
+                m_l = quantize_linears_inplace_v2(
+                    model, attn_vis_names, backup, "pcwsc_drq", factors_cache=fac_lin_raw,
+                    bits=5, group_size=128, rem_v_attn_by_linear=v_a, rem_eps=eps_v, rem_k=64,
+                    reuse_quant_cache=cached_raw_drq_linears,
+                )
+                apply_rem_to_dense_mlp(model, mod_info, backup, v_d, eps=eps_v, k=64)
+                _eval_g2_arm(
+                    arm_n, bpw_4b_c1e, m_e, m_l,
+                    do_raw_wt2=False, do_prompts=do_p, do_ocr=False, do_dream=True,
+                    extra={"rem_eps": eps_v, "rem_k": 64, "n_rem_sites": 90},
+                )
+
+            cached_raw_drq_linears.clear()
+            del cached_raw_drq_linears, fac_exp_raw, fac_lin_raw
+            gc.collect()
+            torch.cuda.empty_cache()
 
         # ------------------------------------------------------------------
         # GROUP C (Stream ONLY FWHT-rotated PC-WSC+DRQ factor cache, then free!)
         # ------------------------------------------------------------------
-        log(f"[G2 Group C] Building FWHT PC-WSC+DRQ factor cache | RAM avail={get_host_mem_available_gib():.1f} GiB")
-        fac_exp_fwht, fac_lin_fwht = build_rotated_factor_caches(
-            cal_bundle["lin_hessians"], cal_bundle["moe_hessians"], attn_vis_names, exp_indices,
-            device=device, q_gu=q_fwht_gu, q_lin_by_dim=q_fwht_by_dim, a_rel=0.15, drq_beta=0.10,
+        group_c_keys = (
+            "G2b_4b_fwht_pcwsc_drq",
+            "G2b_3b_fwht_pcwsc_drq",
+            "G2bc_4b_fwht_pcwsc_drq_rem_0p15",
         )
-        log(f"[G2 Group C] FWHT cache ready | RAM avail={get_host_mem_available_gib():.1f} GiB")
-
-        # (9) G2b_4b_fwht_pcwsc_drq: Blockwise FWHT x 4.25/5.25 PC-WSC+DRQ (14.75 GiB)
-        cached_fwht_drq_linears: dict[str, torch.Tensor] = {}
-        restore_linear_weights_only(model, backup)
-        m_e = quantize_experts_inplace_v2(
-            model, mod_info, backup, "pcwsc_drq", factors_cache=fac_exp_fwht,
-            bits=4, group_size=128, down_mse_clip=True, q_gu=q_fwht_gu, q_dn=q_fwht_dn,
-        )
-        m_l = quantize_linears_inplace_v2(
-            model, attn_vis_names, backup, "pcwsc_drq", factors_cache=fac_lin_fwht,
-            bits=5, group_size=128, q_by_dim=q_fwht_by_dim,
-            populate_quant_cache=cached_fwht_drq_linears,
-        )
-        _eval_g2_arm("G2b_4b_fwht_pcwsc_drq", bpw_4b_c1e, m_e, m_l, do_prompts=True, do_ocr=True, do_dream=True)
-
-        # (10) G2b_3b_fwht_pcwsc_drq: FWHT x 3.25-bpw experts PC-WSC+DRQ + MSE-clip down_proj (BF16 attn+vis)
-        restore_linear_weights_only(model, backup)
-        m_e = quantize_experts_inplace_v2(
-            model, mod_info, backup, "pcwsc_drq", factors_cache=fac_exp_fwht,
-            bits=3, group_size=128, down_mse_clip=True, q_gu=q_fwht_gu, q_dn=q_fwht_dn,
-        )
-        _eval_g2_arm("G2b_3b_fwht_pcwsc_drq", bpw_3b_exp_only, m_e, None, do_prompts=True, do_ocr=False, do_dream=False)
-
-        # (11) Flagship Braid Candidate: FWHT x 4-bit PC-WSC+DRQ + 90-site REM(0.15) [and 0.30 if wall allows]
-        braid_eps_list = [(0.15, "0p15")]
-        if wall_mins() < max(48.0, float(args.max_wall_mins) - 20.0):
-            braid_eps_list.append((0.30, "0p30"))
-        for eps_b, tag_b in braid_eps_list:
-            restore_linear_weights_only(model, backup)
-            m_e = quantize_experts_inplace_v2(
-                model, mod_info, backup, "pcwsc_drq", factors_cache=fac_exp_fwht,
-                bits=4, group_size=128, down_mse_clip=True, q_gu=q_fwht_gu, q_dn=q_fwht_dn,
-                rem_v_exp=cal_bundle["v_rem_exp"], rem_eps=eps_b, rem_k=64,
+        if all(k in g2_arms for k in group_c_keys):
+            log(f"[G2 Group C] All {len(group_c_keys)} core arms already present (resumed); skipping Group C.")
+        else:
+            log(f"[G2 Group C] Building FWHT PC-WSC+DRQ factor cache | RAM avail={get_host_mem_available_gib():.1f} GiB")
+            fac_exp_fwht, fac_lin_fwht = build_rotated_factor_caches(
+                cal_bundle["lin_hessians"], cal_bundle["moe_hessians"], attn_vis_names, exp_indices,
+                device=device, q_gu=q_fwht_gu, q_lin_by_dim=q_fwht_by_dim, a_rel=0.15, drq_beta=0.10,
             )
-            m_l = quantize_linears_inplace_v2(
-                model, attn_vis_names, backup, "pcwsc_drq", factors_cache=fac_lin_fwht,
-                bits=5, group_size=128, q_by_dim=q_fwht_by_dim,
-                rem_v_attn_by_linear=cal_bundle["v_rem_attn"], rem_eps=eps_b, rem_k=64,
-                reuse_quant_cache=cached_fwht_drq_linears,
-            )
-            apply_rem_to_dense_mlp(model, mod_info, backup, cal_bundle["v_rem_dense"], eps=eps_b, k=64)
-            _eval_g2_arm(
-                f"G2bc_4b_fwht_pcwsc_drq_rem_{tag_b}", bpw_4b_c1e, m_e, m_l,
-                do_raw_wt2=True, do_prompts=True, do_ocr=True, do_dream=True,
-                extra={"rem_eps": eps_b, "rem_k": 64, "n_rem_sites": 90},
-            )
+            log(f"[G2 Group C] FWHT cache ready | RAM avail={get_host_mem_available_gib():.1f} GiB")
 
-        cached_fwht_drq_linears.clear()
-        del cached_fwht_drq_linears, fac_exp_fwht, fac_lin_fwht
-        gc.collect()
-        torch.cuda.empty_cache()
+            # (9) G2b_4b_fwht_pcwsc_drq: Blockwise FWHT x 4.25/5.25 PC-WSC+DRQ (14.75 GiB)
+            cached_fwht_drq_linears: dict[str, torch.Tensor] = {}
+            if "G2b_4b_fwht_pcwsc_drq" not in g2_arms:
+                restore_linear_weights_only(model, backup)
+                m_e = quantize_experts_inplace_v2(
+                    model, mod_info, backup, "pcwsc_drq", factors_cache=fac_exp_fwht,
+                    bits=4, group_size=128, down_mse_clip=True, q_gu=q_fwht_gu, q_dn=q_fwht_dn,
+                )
+                m_l = quantize_linears_inplace_v2(
+                    model, attn_vis_names, backup, "pcwsc_drq", factors_cache=fac_lin_fwht,
+                    bits=5, group_size=128, q_by_dim=q_fwht_by_dim,
+                    populate_quant_cache=cached_fwht_drq_linears,
+                )
+                _eval_g2_arm("G2b_4b_fwht_pcwsc_drq", bpw_4b_c1e, m_e, m_l, do_prompts=True, do_ocr=True, do_dream=True)
+
+            # (10) G2b_3b_fwht_pcwsc_drq: FWHT x 3.25-bpw experts PC-WSC+DRQ + MSE-clip down_proj (BF16 attn+vis)
+            if "G2b_3b_fwht_pcwsc_drq" not in g2_arms:
+                restore_linear_weights_only(model, backup)
+                m_e = quantize_experts_inplace_v2(
+                    model, mod_info, backup, "pcwsc_drq", factors_cache=fac_exp_fwht,
+                    bits=3, group_size=128, down_mse_clip=True, q_gu=q_fwht_gu, q_dn=q_fwht_dn,
+                )
+                _eval_g2_arm("G2b_3b_fwht_pcwsc_drq", bpw_3b_exp_only, m_e, None, do_prompts=True, do_ocr=False, do_dream=False)
+
+            # (11) Flagship Braid Candidate: FWHT x 4-bit PC-WSC+DRQ + 90-site REM(0.15) [and 0.30 if wall allows]
+            braid_eps_list = [(0.15, "0p15")]
+            if wall_mins() < max(48.0, float(args.max_wall_mins) - 20.0):
+                braid_eps_list.append((0.30, "0p30"))
+            for eps_b, tag_b in braid_eps_list:
+                b_key = f"G2bc_4b_fwht_pcwsc_drq_rem_{tag_b}"
+                if b_key in g2_arms:
+                    continue
+                restore_linear_weights_only(model, backup)
+                m_e = quantize_experts_inplace_v2(
+                    model, mod_info, backup, "pcwsc_drq", factors_cache=fac_exp_fwht,
+                    bits=4, group_size=128, down_mse_clip=True, q_gu=q_fwht_gu, q_dn=q_fwht_dn,
+                    rem_v_exp=cal_bundle["v_rem_exp"], rem_eps=eps_b, rem_k=64,
+                )
+                m_l = quantize_linears_inplace_v2(
+                    model, attn_vis_names, backup, "pcwsc_drq", factors_cache=fac_lin_fwht,
+                    bits=5, group_size=128, q_by_dim=q_fwht_by_dim,
+                    rem_v_attn_by_linear=cal_bundle["v_rem_attn"], rem_eps=eps_b, rem_k=64,
+                    reuse_quant_cache=cached_fwht_drq_linears if cached_fwht_drq_linears else None,
+                )
+                apply_rem_to_dense_mlp(model, mod_info, backup, cal_bundle["v_rem_dense"], eps=eps_b, k=64)
+                _eval_g2_arm(
+                    b_key, bpw_4b_c1e, m_e, m_l,
+                    do_raw_wt2=True, do_prompts=True, do_ocr=True, do_dream=True,
+                    extra={"rem_eps": eps_b, "rem_k": 64, "n_rem_sites": 90},
+                )
+
+            cached_fwht_drq_linears.clear()
+            del cached_fwht_drq_linears, fac_exp_fwht, fac_lin_fwht
+            gc.collect()
+            torch.cuda.empty_cache()
 
         # ------------------------------------------------------------------
         # GROUP D (Stream ONLY Haar-rotated PC-WSC+DRQ factor cache, then free!)
         # ------------------------------------------------------------------
-        log(f"[G2 Group D] Building Haar PC-WSC+DRQ factor cache | RAM avail={get_host_mem_available_gib():.1f} GiB")
-        fac_exp_haar, fac_lin_haar = build_rotated_factor_caches(
-            cal_bundle["lin_hessians"], cal_bundle["moe_hessians"], attn_vis_names, exp_indices,
-            device=device, q_gu=q_haar_gu, q_lin_by_dim=q_haar_by_dim, a_rel=0.15, drq_beta=0.10,
-        )
-        log(f"[G2 Group D] Haar cache ready | RAM avail={get_host_mem_available_gib():.1f} GiB")
+        if "G2b_4b_null_haar_pcwsc_drq" in g2_arms:
+            log("[G2 Group D] Haar null arm already present (resumed); skipping Group D.")
+        else:
+            log(f"[G2 Group D] Building Haar PC-WSC+DRQ factor cache | RAM avail={get_host_mem_available_gib():.1f} GiB")
+            fac_exp_haar, fac_lin_haar = build_rotated_factor_caches(
+                cal_bundle["lin_hessians"], cal_bundle["moe_hessians"], attn_vis_names, exp_indices,
+                device=device, q_gu=q_haar_gu, q_lin_by_dim=q_haar_by_dim, a_rel=0.15, drq_beta=0.10,
+            )
+            log(f"[G2 Group D] Haar cache ready | RAM avail={get_host_mem_available_gib():.1f} GiB")
 
-        # (12) G2b_4b_null_haar_pcwsc_drq: Matched dense Haar random orthogonal control (14.75 GiB)
-        restore_linear_weights_only(model, backup)
-        m_e = quantize_experts_inplace_v2(
-            model, mod_info, backup, "pcwsc_drq", factors_cache=fac_exp_haar,
-            bits=4, group_size=128, down_mse_clip=True, q_gu=q_haar_gu, q_dn=q_haar_dn,
-        )
-        m_l = quantize_linears_inplace_v2(
-            model, attn_vis_names, backup, "pcwsc_drq", factors_cache=fac_lin_haar,
-            bits=5, group_size=128, q_by_dim=q_haar_by_dim,
-        )
-        _eval_g2_arm("G2b_4b_null_haar_pcwsc_drq", bpw_4b_c1e, m_e, m_l, do_prompts=True, do_ocr=True, do_dream=False)
+            # (12) G2b_4b_null_haar_pcwsc_drq: Matched dense Haar random orthogonal control (14.75 GiB)
+            restore_linear_weights_only(model, backup)
+            m_e = quantize_experts_inplace_v2(
+                model, mod_info, backup, "pcwsc_drq", factors_cache=fac_exp_haar,
+                bits=4, group_size=128, down_mse_clip=True, q_gu=q_haar_gu, q_dn=q_haar_dn,
+            )
+            m_l = quantize_linears_inplace_v2(
+                model, attn_vis_names, backup, "pcwsc_drq", factors_cache=fac_lin_haar,
+                bits=5, group_size=128, q_by_dim=q_haar_by_dim,
+            )
+            _eval_g2_arm("G2b_4b_null_haar_pcwsc_drq", bpw_4b_c1e, m_e, m_l, do_prompts=True, do_ocr=True, do_dream=False)
 
-        del fac_exp_haar, fac_lin_haar
-        gc.collect()
-        torch.cuda.empty_cache()
+            del fac_exp_haar, fac_lin_haar
+            gc.collect()
+            torch.cuda.empty_cache()
 
         # Restore pristine BF16 weights and verify zero drift BEFORE Stage G3, then free backups & Hessian caches
         restore_all_tracked_weights(model, mod_info, backup)

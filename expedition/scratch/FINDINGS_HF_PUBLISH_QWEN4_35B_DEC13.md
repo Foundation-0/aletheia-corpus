@@ -1,0 +1,24 @@
+# HF Release Receipt — `ahrazzle/SiliQwen-4-35B-A3B-v3-OnlineFWHT-4bit` (`2026-12-13`)
+
+- **Public Hugging Face URL:** https://huggingface.co/ahrazzle/SiliQwen-4-35B-A3B-v3-OnlineFWHT-4bit (commit `6b07447a844f7125a6f3acfce74d6caea8e29dcb`, `private=False`, HTTP 200, `config=True`, `trackDownloads=True`, added to `ahrazzle/best-in-class-standard-stack-6b060e6988afd65942cd7768`)
+- **Companion Repo Receipt PR:** https://github.com/Moissanite-Labs/siliquant/pull/173 (commit `454e3ab`, **12/12 CI checks GREEN**, `mergeStateStatus=CLEAN`, 3-mode `-I -B`/`-I -O -B`/`-I -B -W error` + `10/10` fail-closed mutants + `site/build_hub.py --check`)
+- **Upstream Base & License:** `Qwen/Qwen4-35B-A3B@c93e56b88723` (`apache-2.0` inherited cleanly; bundled `LICENSE` + `NOTICE_UPSTREAM_LICENSE.txt`)
+- **SiliQwen-4 Lineage Progression (`LPI-61`):** `ahrazzle/SiliQwen-4-35B-A3B-8GB-B2-Pro` (v1, `934` DLs) -> `ahrazzle/siliqwen4-v2-b2pro` (v2 `.slqw`, `111` DLs) -> unrotated 4-bit PC-WSC+DRQ (`0.107644` KLD) -> weight-folded FWHT (`0.096349` KLD, paid `0.022557` BF16 router fold-back tax) -> **v3 Online-FWHT (`0.068006` KLD: `-36.8%` vs unrotated, `-29.4%` vs folded, zero fold-back tax, zero LoRA, full multimodal preserved)**
+- **Packed Format & Resident Memory (`qwen4-online-fwht-pcwsc-drq-v1`):**
+  - `11` `.safetensors` shards (`<=4.5 GiB` each, max `4,823,669,768 B`): **`43.20 GiB`** weights (`46,393,524,914 B` / `43.21 GiB` total repo incl. `README.md`)
+  - `36x FwhtSymInt4Experts` (`G=64`, `9,216` experts, `DRQ_acc=9,210/9,216`, `14.3438 GiB`) + `4x` sensitivity-selected `SymInt8Experts` (`[16,21,23,30]`, `1,024` experts, `3.0938 GiB`) + `40/40` unquantized BF16 routers + BF16 attn/vision + CPU-pinned `SymInt8Embedding` PLE (`fp32` scales, **`19.67 GiB` CPU RAM** vs `38.2 GiB` BF16); `0` meta tensors
+  - Resident H200 GPU VRAM: **`23.532 GiB`** (`24.135 GiB` peak full verify / `24.007 GiB` peak parity)
+  - Rejected ablations (not shipped): Arm A (quantizing 310 attn/vis linears -> `KLD=0.1243`); Arm C (`REM(0.15)` -> `KLD +0.0048`, `AdvAmp 243.88->255.70`)
+- **Cold Subprocess Verification (`NVIDIA H200`, `driver 595.112.13`, `PyTorch 2.6.0+cu124`, `transformers 5.27.1`):**
+  - Cold load: `5.3s` (`v7` full) / `5.49s` (`v8` exact uploaded shards); standalone `load_and_infer.py` smoke test `RC=0` (`17*23 -> 391`)
+  - Disjoint WT2 (`cal_eval_overlap=0`, `12` passages, `1,888` NLL / `768` KLD tok): **`PPL = 9.7502`** (beats BF16 `9.7696`), **`KLD = 0.068006`** (`P95=0.309214`, `max=2.521298`, **`top1_match = 86.85%`**, `router_jaccard = 0.8896`, `router_replacement = 0.06354`); `v8` uploaded-shard cold parity **`delta_wt2_ppl = +0.000000`, `delta_wt2_nll = +0.000000`**
+  - Exact prompts (`12`): **`12/12` (`100%`)** (BF16 `12/12`); High-res OCR/VQA (`12`): **`12/12` (`100%`)** (beats BF16 `11/12`)
+  - Triton vs PyTorch M=1 parity: layer-0 `max_abs=0.014038` (`mean_abs=0.002141`), 40L `max_abs=0.750`, `mean_abs=0.113298`, `top1_match=True` (`11751==11751`)
+  - Autoregressive decode: **Triton W4A16 GEMV `6.86 tok/s`** (**`2.23x`** over PyTorch fallback `3.08 tok/s`; BF16 `9.81 tok/s` w/o `causal_conv1d`/`fla`)
+- **Companion Vision Guard (`extras/schmitt_multiband_vision_guard/`, `344,932 B` / `345 KB`, `86,019` params):**
+  - `passed_all_gates=True`: `12/12` clean OCR, `0/12` FPR, `3/3` static high-freq exploits latched (`4.8443, 5.0585, 5.1110`), `-93.75%` chatter (`16->1` flips; `theta_high=4.2197`, `theta_low=2.3208`, `dwell_min=2`); white-box adaptive `STE+EoT PGD` caveat disclosed verbatim in `README.md` & receipts
+- **Real `10 Hz` NVML Telemetry (`unknown_bits=0x0`, `throttle_mask=0x0`, board-only GPU power + verbatim non-consistency disclaimer in `README.md` & JSONs):**
+  - Decode (`310` samples, `30.97s`, `365` tok): `nvml_avg_power_w=141.311 W` (peak `147.071 W`), `energy_j_per_tok=11.991839 J/tok`, `energy_tok_per_j=0.08339 tok/J`, `energy_wh_run=1.21584 Wh`, `41.0 C`
+  - Full cold verify (`2,531` samples, `254.03s`, `10,443` tok): `nvml_avg_power_w=144.388 W` (peak `149.370 W`), `energy_j_per_tok=3.512303 J/tok`, `energy_tok_per_j=0.284714 tok/J`, `energy_wh_run=10.1886 Wh`, `40.8/42.0 C`
+- **Cloud Spend (`1x h200` `$5.00/h`):** `v0-v7` `4,220s` (`$5.861`) + `v8` (`ahrazzle/6b1f21ebcc12545d656761b9`, `496s`, `$0.689`) = **`4,716s` = `$6.550 / $7.00`** approved cap
+- **SOP-13 / SOP-24 Integrity & Hygiene:** `publish_hf_artifact.sh --dry-run` **`8/8` PASS**; **`30/30` live Hub files (`11` LFS shards + `19` non-weight files) verified bit-exact vs `SHA256SUMS`** (`sha256: 6132e666a429...`); `apros` model card (`sha256: 961298f775b8...`); `0` internal IDs/host paths/secrets/AI names; `WEIGHTS=0` in `expedition/`; local receipts in `[REDACTED_SECRET:unix_home_path]/hf-releases/siliqwen-4-35b-a3b-v3-onlinefwht-4bit/`; temp worktree removed.

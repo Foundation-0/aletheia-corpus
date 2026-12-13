@@ -375,6 +375,10 @@ def main() -> None:
     ap.add_argument("--layers-per-chunk", type=int, default=0)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--resume-existing", action="store_true")
+    ap.add_argument("--deadline-secs", type=float, default=0.0)
+    ap.add_argument("--snapshot-disk", action="store_true")
+    ap.add_argument("--cpu-h-acc", action="store_true")
+    ap.add_argument("--only-arms", type=str, default="")
     args = ap.parse_args()
 
     if args.cpu_selftest:
@@ -927,9 +931,9 @@ def main() -> None:
     weights_sha_before = sha256_decoder_linears(model)
     log(f"Loaded {MODEL_ID} ({num_layers} layers); weights_sha256_before={weights_sha_before[:16]}")
 
-    # Pristine BF16 snapshot (CPU RAM if >=24 GiB free, else NVMe per-layer)
+    # Pristine BF16 snapshot (CPU RAM if >=26 GiB free and not --snapshot-disk, else NVMe per-layer)
     snap_dir = args.work_dir / "bf16_snap"
-    snap_in_ram = get_host_mem_available_gib() >= 26.0
+    snap_in_ram = (not bool(args.snapshot_disk)) and (get_host_mem_available_gib() >= 26.0)
     bf16_ram_snap: dict[str, torch.Tensor] | None = {} if snap_in_ram else None
     if not snap_in_ram:
         snap_dir.mkdir(parents=True, exist_ok=True)
@@ -1133,15 +1137,27 @@ def main() -> None:
     pad_id = tokenizer.pad_token_id if tokenizer.pad_token_id is not None else 151643
     active_gen_bs = [int(args.eval_bs)]
 
-    def generate_lean_candidates_for_arm(arm_name: str) -> dict[str, Any]:
+    def generate_lean_candidates_for_arm(
+        arm_name: str,
+        sample_indices: list[int] | None = None,
+        existing_rows: list[dict[str, Any]] | None = None,
+        deadline_mono: float | None = None,
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         t0 = time.monotonic()
-        out_rows: list[dict[str, Any]] = []
-        tot_prompt_toks = 0
-        tot_gen_toks = 0
-        trunc_cnt = 0
+        out_rows: list[dict[str, Any]] = list(existing_rows) if existing_rows is not None else []
+        tot_prompt_toks = sum(int(r.get("n_prompt_tokens", 0)) for r in out_rows)
+        tot_gen_toks = sum(int(r.get("n_gen_tokens", 0)) for r in out_rows)
+        trunc_cnt = sum(1 for r in out_rows if r.get("truncated"))
         cand_path = args.out_dir / f"candidates_{arm_name}.jsonl"
+        indices = list(range(args.k_eval)) if sample_indices is None else list(sample_indices)
+        completed_s: set[int] = {int(r["sample_index"]) for r in out_rows}
 
-        for s_idx in range(args.k_eval):
+        for s_idx in indices:
+            if s_idx in completed_s:
+                continue
+            if deadline_mono is not None and (deadline_mono - time.monotonic()) < 110.0:
+                log(f"[{arm_name}] stopping before sample_index={s_idx} to respect soft deadline cleanly")
+                break
             is_greedy = s_idx == 0
             seed_s = 2000 + s_idx
             pos = 0
@@ -1231,30 +1247,38 @@ def main() -> None:
                 nvml_mon.add_tokens(ptoks + b_gen)
                 del input_ids, attn_mask, gen_ids, new_ids
                 pos = end
+            completed_s.add(s_idx)
 
-        txt = "\n".join(json.dumps(r, sort_keys=True, ensure_ascii=False) for r in out_rows) + "\n"
-        try:
-            tmp_c = cand_path.with_suffix(".jsonl.tmp")
-            tmp_c.write_text(txt, encoding="utf-8")
-            tmp_c.replace(cand_path)
-        except OSError:
-            cand_path.write_text(txt, encoding="utf-8")
-        csha = hashlib.sha256(txt.encode("utf-8")).hexdigest()
+        txt = "\n".join(json.dumps(r, sort_keys=True, ensure_ascii=False) for r in out_rows) + "\n" if out_rows else ""
+        if out_rows:
+            try:
+                tmp_c = cand_path.with_suffix(".jsonl.tmp")
+                tmp_c.write_text(txt, encoding="utf-8")
+                tmp_c.replace(cand_path)
+            except OSError:
+                cand_path.write_text(txt, encoding="utf-8")
+        csha = hashlib.sha256(txt.encode("utf-8")).hexdigest() if out_rows else ""
         wall = round(time.monotonic() - t0, 2)
-        log(f"[{arm_name}] generated {len(out_rows)} proofs in {wall}s (mean_toks={tot_gen_toks/max(len(out_rows),1):.1f})")
-        return {
-            "candidates_file": cand_path.name,
-            "candidates_sha256": csha,
-            "n_theorems": len(eval_recs),
-            "k_eval": int(args.k_eval),
-            "total_completions": len(out_rows),
-            "total_prompt_tokens": tot_prompt_toks,
-            "total_gen_tokens": tot_gen_toks,
-            "mean_gen_tokens": round(tot_gen_toks / max(len(out_rows), 1), 2),
-            "truncated_count": trunc_cnt,
-            "truncated_rate": round(trunc_cnt / max(len(out_rows), 1), 4),
-            "gen_wall_secs": wall,
-        }
+        log(
+            f"[{arm_name}] generated {len(out_rows)} proofs (k={len(completed_s)}) in {wall}s "
+            f"(mean_toks={tot_gen_toks/max(len(out_rows),1):.1f})"
+        )
+        return (
+            {
+                "candidates_file": cand_path.name if out_rows else "",
+                "candidates_sha256": csha,
+                "n_theorems": len(eval_recs),
+                "k_eval": len(completed_s),
+                "total_completions": len(out_rows),
+                "total_prompt_tokens": tot_prompt_toks,
+                "total_gen_tokens": tot_gen_toks,
+                "mean_gen_tokens": round(tot_gen_toks / max(len(out_rows), 1), 2),
+                "truncated_count": trunc_cnt,
+                "truncated_rate": round(trunc_cnt / max(len(out_rows), 1), 4),
+                "gen_wall_secs": wall,
+            },
+            out_rows,
+        )
 
     def try_load_existing_arm(arm_name: str) -> dict[str, Any] | None:
         if not args.resume_existing:
@@ -1281,7 +1305,7 @@ def main() -> None:
         arm_results["Arm0_BF16_base"] = cached0
     else:
         fa0 = eval_fail_and_adv()
-        gen0 = generate_lean_candidates_for_arm("Arm0_BF16_base")
+        gen0, _ = generate_lean_candidates_for_arm("Arm0_BF16_base")
         arm_results["Arm0_BF16_base"] = {
             "arm": "Arm0_BF16_base",
             "quant_bits": 16,
@@ -1313,18 +1337,24 @@ def main() -> None:
         h_cnt: dict[tuple[int, str], int] = {}
         handles = []
 
+        h_acc_dev = torch.device("cpu") if bool(args.cpu_h_acc) else device
         for l_idx in chunk_layers:
             layer = model.model.layers[l_idx]
             for site in SITES_ORDER:
                 lin = get_sub(layer, SITE_HOOK_LINEAR[site])
                 d_in = int(lin.in_features)
-                h_acc[(l_idx, site)] = torch.zeros((d_in, d_in), dtype=torch.float32, device=device)
+                h_acc[(l_idx, site)] = torch.zeros((d_in, d_in), dtype=torch.float32, device=h_acc_dev)
                 h_cnt[(l_idx, site)] = 0
 
                 def _mk_h_hook(li: int, st: str, d: int):
                     def _pre(_mod, inputs):
                         x2d = inputs[0].detach().reshape(-1, d).float()
-                        h_acc[(li, st)].addmm_(x2d.t(), x2d)
+                        if bool(args.cpu_h_acc):
+                            gram = torch.matmul(x2d.t(), x2d)
+                            h_acc[(li, st)].add_(gram.cpu())
+                            del gram
+                        else:
+                            h_acc[(li, st)].addmm_(x2d.t(), x2d)
                         h_cnt[(li, st)] += int(x2d.shape[0])
                     return _pre
 
@@ -1340,14 +1370,11 @@ def main() -> None:
             hnd.remove()
         handles.clear()
 
-        # Normalize H_valid & save exact packed fp32 triu to NVMe
+        # Normalize H_valid in place (save packed fp32 triu on GPU during eigh pass below)
         for l_idx in chunk_layers:
-            layer_triu: dict[str, torch.Tensor] = {}
             for site in SITES_ORDER:
                 cnt = max(h_cnt[(l_idx, site)], 1)
                 h_acc[(l_idx, site)].div_(float(cnt))
-                layer_triu[site] = pack_triu_fp32(h_acc[(l_idx, site)])
-            torch.save(layer_triu, h_dir / f"layer_{l_idx:02d}.pt")
 
         # Capture compiler-rejected fail_cal activations for this chunk
         fail_bufs: dict[tuple[int, str], list[torch.Tensor]] = {(li, st): [] for li in chunk_layers for st in SITES_ORDER}
@@ -1385,8 +1412,10 @@ def main() -> None:
 
         # Extract U_T and rank-64 V_REM / V_rand_rem / V_rand_raw while H_valid is hot
         for l_idx in chunk_layers:
+            layer_triu: dict[str, torch.Tensor] = {}
             for s_idx, site in enumerate(SITES_ORDER):
-                h_mat = h_acc.pop((l_idx, site))
+                h_mat = h_acc.pop((l_idx, site)).to(device=device)
+                layer_triu[site] = pack_triu_fp32(h_mat)
                 d_in = int(h_mat.shape[0])
                 r_prot = 2048 if d_in >= 8192 else 1024
                 u_t, cal_tr_cap = compute_protected_subspace(
@@ -1424,6 +1453,8 @@ def main() -> None:
                     }
                 )
                 del h_mat, u_t, x_fail
+            torch.save(layer_triu, h_dir / f"layer_{l_idx:02d}.pt")
+            del layer_triu
         torch.cuda.empty_cache()
         log(f"Calibrated & extracted V_REM for layers {c_start}..{c_end - 1}")
 
@@ -1476,7 +1507,7 @@ def main() -> None:
         load_bf16_with_rem("v_rem", eps_val)
         ppl_m, _ = eval_proof_ppl_kld(ref_h_list=ref_h_list, capture_ref=False)
         fa_m = eval_fail_and_adv()
-        gen_m = generate_lean_candidates_for_arm(arm_name)
+        gen_m, _ = generate_lean_candidates_for_arm(arm_name)
         arm_results[arm_name] = {
             "arm": arm_name,
             "quant_bits": 16,
@@ -1541,7 +1572,7 @@ def main() -> None:
                     lin.weight.data.copy_(wq)
         ppl4, _ = eval_proof_ppl_kld(ref_h_list=ref_h_list, capture_ref=False)
         fa4 = eval_fail_and_adv()
-        gen4 = generate_lean_candidates_for_arm("Arm4_4b_RTN")
+        gen4, _ = generate_lean_candidates_for_arm("Arm4_4b_RTN")
         arm_results["Arm4_4b_RTN"] = {
             "arm": "Arm4_4b_RTN",
             "quant_bits": 4,
@@ -1568,12 +1599,13 @@ def main() -> None:
         ("Arm7_Null_Rand_REM_Orth", "v_rand_rem", eps_star, False),
         ("Arm8_Null_Rand_Raw", "v_rand_raw", eps_star, False),
     )
+    only_set = {s.strip() for s in str(args.only_arms).split(",") if s.strip()}
     quant_arms = []
     for item in all_quant_arms:
         cached_q = try_load_existing_arm(item[0])
         if cached_q is not None:
             arm_results[item[0]] = cached_q
-        else:
+        elif (not only_set) or (item[0] in only_set):
             quant_arms.append(item)
     pending_names = {a[0] for a in quant_arms}
     need_fwht_any = any(a[3] for a in quant_arms)
@@ -1582,6 +1614,14 @@ def main() -> None:
     q_dir.mkdir(parents=True, exist_ok=True)
     for aname, _, _, _ in quant_arms:
         (q_dir / aname).mkdir(parents=True, exist_ok=True)
+
+    # Offload BF16 model to CPU during Step 5 on <=32 GiB GPUs (frees 15.26 GiB VRAM!)
+    offloaded_model_step5 = bool(total_vram_gib < 32.0)
+    if offloaded_model_step5:
+        model.to("cpu")
+        gc.collect()
+        torch.cuda.empty_cache()
+        log("Offloaded BF16 model to CPU for Step 5 quantization headroom")
 
     fwht_parity_receipt: dict[str, Any] = {}
     t_q0 = time.monotonic()
@@ -1597,94 +1637,119 @@ def main() -> None:
             for site in SITES_ORDER:
                 lin0 = get_sub(model.model.layers[l_idx], SITE_HOOK_LINEAR[site])
                 d_in = int(lin0.in_features)
-                h_mat = unpack_triu_fp32(htriu[site], d_in, device)
-                need_base_chol = any(not a[3] for a in quant_arms)
-                chol, h_norm, l_c_inv = (None, None, None)
-                if need_base_chol:
-                    chol, _ = build_pcwsc_chol(h_mat, a_rel=0.15)
-                    h_norm, l_c_inv = build_tikhonov_inv(h_mat, beta=0.10)
-
-                need_rot_here = need_fwht_any or (l_idx == 0 and site in ("qkv", "mlp_down"))
-                chol_rot, h_norm_rot, l_c_inv_rot = (None, None, None)
-                if need_rot_here:
-                    h_rot = apply_block_hadamard_congruence(h_mat, q128)
-                    chol_rot, _ = build_pcwsc_chol(h_rot, a_rel=0.15)
-                    h_norm_rot, l_c_inv_rot = build_tikhonov_inv(h_rot, beta=0.10)
-                    del h_rot
-                del h_mat
-
                 v_rem_s = v_frames["v_rem"][f"L{l_idx}.{site}"]
                 v_rrem_s = v_frames["v_rand_rem"][f"L{l_idx}.{site}"]
                 v_rraw_s = v_frames["v_rand_raw"][f"L{l_idx}.{site}"]
 
-                for rel in SITE_TO_LINEARS[site]:
-                    key = f"layers.{l_idx}.{rel}"
-                    w0 = ld[key].to(device=device, dtype=torch.bfloat16)
+                need_base_chol = any(not a[3] for a in quant_arms)
+                need_rot_here = need_fwht_any or (l_idx == 0 and site in ("qkv", "mlp_down"))
 
-                    # 1) Plain PC-WSC+DRQ (Arm5)
-                    torch.backends.cuda.matmul.allow_tf32 = True
-                    torch.set_float32_matmul_precision("high")
-                    if "Arm5_4b_PCWSC_DRQ" in pending_names:
-                        q5, sc5 = pcwsc_sym4_from_chol(w0, chol, 128)
-                        q5 = drq_refine_sym4(w0, q5, sc5, h_norm, l_c_inv, 128, alpha=0.30, max_rounds=3, max_cal_inc=0.03)
-                        layer_packs["Arm5_4b_PCWSC_DRQ"][key] = pack_sym4(q5, sc5, 128)
-                        del q5, sc5
-
-                    # 2) FWHT x PC-WSC+DRQ (Arm5b) + Layer-0 Online-vs-Folded Parity Check
-                    if "Arm5b_4b_FWHT_PCWSC_DRQ" in pending_names or (
-                        l_idx == 0 and rel in ("self_attn.q_proj", "mlp.down_proj")
-                    ):
-                        torch.backends.cuda.matmul.allow_tf32 = False
-                        torch.set_float32_matmul_precision("highest")
-                        w0_rot = apply_block_hadamard_right(w0, q128).to(torch.bfloat16)
-                        torch.backends.cuda.matmul.allow_tf32 = True
-                        torch.set_float32_matmul_precision("high")
-                        q5b, sc5b = pcwsc_sym4_from_chol(w0_rot, chol_rot, 128)
-                        q5b = drq_refine_sym4(
-                            w0_rot, q5b, sc5b, h_norm_rot, l_c_inv_rot, 128, alpha=0.30, max_rounds=3, max_cal_inc=0.03
-                        )
-                        if "Arm5b_4b_FWHT_PCWSC_DRQ" in pending_names:
-                            layer_packs["Arm5b_4b_FWHT_PCWSC_DRQ"][key] = pack_sym4(q5b, sc5b, 128)
-                        if l_idx == 0 and rel in ("self_attn.q_proj", "mlp.down_proj"):
+                # Phase A (Non-FWHT arms) — frees base Cholesky BEFORE allocating FWHT Cholesky (saves 2.4 GiB VRAM)
+                if need_base_chol:
+                    h_mat = unpack_triu_fp32(htriu[site], d_in, device)
+                    chol, _ = build_pcwsc_chol(h_mat, a_rel=0.15)
+                    h_norm, l_c_inv = build_tikhonov_inv(h_mat, beta=0.10)
+                    del h_mat
+                    for rel in SITE_TO_LINEARS[site]:
+                        key = f"layers.{l_idx}.{rel}"
+                        w0 = ld[key].to(device=device, dtype=torch.bfloat16)
+                        if "Arm5_4b_PCWSC_DRQ" in pending_names:
+                            torch.backends.cuda.matmul.allow_tf32 = True
+                            torch.set_float32_matmul_precision("high")
+                            q5, sc5 = pcwsc_sym4_from_chol(w0, chol, 128)
+                            q5 = drq_refine_sym4(w0, q5, sc5, h_norm, l_c_inv, 128, alpha=0.30, max_rounds=3, max_cal_inc=0.03)
+                            layer_packs["Arm5_4b_PCWSC_DRQ"][key] = pack_sym4(q5, sc5, 128)
+                            del q5, sc5
+                        if "Arm6_4b_PCWSC_DRQ_plus_REM" in pending_names:
                             torch.backends.cuda.matmul.allow_tf32 = False
                             torch.set_float32_matmul_precision("highest")
-                            x_chk = torch.randn((8, d_in), device=device, dtype=torch.float32)
-                            y_online = torch.matmul(apply_block_hadamard_right(x_chk, q128), q5b.float().t())
-                            w_eff_chk = apply_block_hadamard_right(q5b.float(), q128)
-                            y_folded = torch.matmul(x_chk, w_eff_chk.t())
-                            fwht_parity_receipt[rel] = {
-                                "fp32_max_abs_diff": float((y_online - y_folded).abs().max().item()),
-                                "bf16_max_abs_diff": float(
-                                    (
-                                        torch.matmul(apply_block_hadamard_right(x_chk, q128).bfloat16(), q5b.t()).float()
-                                        - torch.matmul(x_chk.bfloat16(), w_eff_chk.bfloat16().t()).float()
-                                    )
-                                    .abs()
-                                    .max()
-                                    .item()
-                                ),
-                            }
-                            del x_chk, y_online, w_eff_chk, y_folded
-                        del w0_rot, q5b, sc5b
-
-                    # 3) REM(eps*) + PC-WSC+DRQ (Arm6) & REM(eps*) + FWHT x PC-WSC+DRQ (Arm6b)
-                    if "Arm6_4b_PCWSC_DRQ_plus_REM" in pending_names or "Arm6b_4b_FWHT_PCWSC_DRQ_plus_REM" in pending_names:
-                        torch.backends.cuda.matmul.allow_tf32 = False
-                        torch.set_float32_matmul_precision("highest")
-                        w_rem = apply_rem_mat(w0, v_rem_s, eps=eps_star, k=64)
-                        if "Arm6_4b_PCWSC_DRQ_plus_REM" in pending_names:
+                            w_rem = apply_rem_mat(w0, v_rem_s, eps=eps_star, k=64)
                             torch.backends.cuda.matmul.allow_tf32 = True
                             torch.set_float32_matmul_precision("high")
                             q6, sc6 = pcwsc_sym4_from_chol(w_rem, chol, 128)
-                            q6 = drq_refine_sym4(
-                                w_rem, q6, sc6, h_norm, l_c_inv, 128, alpha=0.30, max_rounds=3, max_cal_inc=0.03
-                            )
+                            q6 = drq_refine_sym4(w_rem, q6, sc6, h_norm, l_c_inv, 128, alpha=0.30, max_rounds=3, max_cal_inc=0.03)
                             layer_packs["Arm6_4b_PCWSC_DRQ_plus_REM"][key] = pack_sym4(q6, sc6, 128)
-                            del q6, sc6
+                            del w_rem, q6, sc6
+                        if "Arm7_Null_Rand_REM_Orth" in pending_names:
+                            torch.backends.cuda.matmul.allow_tf32 = False
+                            torch.set_float32_matmul_precision("highest")
+                            w_n7 = apply_rem_mat(w0, v_rrem_s, eps=eps_star, k=64)
+                            torch.backends.cuda.matmul.allow_tf32 = True
+                            torch.set_float32_matmul_precision("high")
+                            q7, sc7 = pcwsc_sym4_from_chol(w_n7, chol, 128)
+                            q7 = drq_refine_sym4(w_n7, q7, sc7, h_norm, l_c_inv, 128, alpha=0.30, max_rounds=3, max_cal_inc=0.03)
+                            layer_packs["Arm7_Null_Rand_REM_Orth"][key] = pack_sym4(q7, sc7, 128)
+                            del w_n7, q7, sc7
+                        if "Arm8_Null_Rand_Raw" in pending_names:
+                            torch.backends.cuda.matmul.allow_tf32 = False
+                            torch.set_float32_matmul_precision("highest")
+                            w_n8 = apply_rem_mat(w0, v_rraw_s, eps=eps_star, k=64)
+                            torch.backends.cuda.matmul.allow_tf32 = True
+                            torch.set_float32_matmul_precision("high")
+                            q8, sc8 = pcwsc_sym4_from_chol(w_n8, chol, 128)
+                            q8 = drq_refine_sym4(w_n8, q8, sc8, h_norm, l_c_inv, 128, alpha=0.30, max_rounds=3, max_cal_inc=0.03)
+                            layer_packs["Arm8_Null_Rand_Raw"][key] = pack_sym4(q8, sc8, 128)
+                            del w_n8, q8, sc8
+                        torch.backends.cuda.matmul.allow_tf32 = False
+                        torch.set_float32_matmul_precision("highest")
+                        del w0
+                    del chol, h_norm, l_c_inv
+                    torch.cuda.empty_cache()
+
+                # Phase B (FWHT-rotated arms + Layer-0 online-vs-folded parity check)
+                if need_rot_here:
+                    torch.backends.cuda.matmul.allow_tf32 = False
+                    torch.set_float32_matmul_precision("highest")
+                    h_mat = unpack_triu_fp32(htriu[site], d_in, device)
+                    h_rot = apply_block_hadamard_congruence(h_mat, q128)
+                    del h_mat
+                    chol_rot, _ = build_pcwsc_chol(h_rot, a_rel=0.15)
+                    h_norm_rot, l_c_inv_rot = build_tikhonov_inv(h_rot, beta=0.10)
+                    del h_rot
+                    for rel in SITE_TO_LINEARS[site]:
+                        key = f"layers.{l_idx}.{rel}"
+                        w0 = ld[key].to(device=device, dtype=torch.bfloat16)
+                        if "Arm5b_4b_FWHT_PCWSC_DRQ" in pending_names or (
+                            l_idx == 0 and rel in ("self_attn.q_proj", "mlp.down_proj")
+                        ):
+                            torch.backends.cuda.matmul.allow_tf32 = False
+                            torch.set_float32_matmul_precision("highest")
+                            w0_rot = apply_block_hadamard_right(w0, q128).to(torch.bfloat16)
+                            torch.backends.cuda.matmul.allow_tf32 = True
+                            torch.set_float32_matmul_precision("high")
+                            q5b, sc5b = pcwsc_sym4_from_chol(w0_rot, chol_rot, 128)
+                            q5b = drq_refine_sym4(
+                                w0_rot, q5b, sc5b, h_norm_rot, l_c_inv_rot, 128, alpha=0.30, max_rounds=3, max_cal_inc=0.03
+                            )
+                            if "Arm5b_4b_FWHT_PCWSC_DRQ" in pending_names:
+                                layer_packs["Arm5b_4b_FWHT_PCWSC_DRQ"][key] = pack_sym4(q5b, sc5b, 128)
+                            if l_idx == 0 and rel in ("self_attn.q_proj", "mlp.down_proj"):
+                                torch.backends.cuda.matmul.allow_tf32 = False
+                                torch.set_float32_matmul_precision("highest")
+                                x_chk = torch.randn((8, d_in), device=device, dtype=torch.float32)
+                                y_online = torch.matmul(apply_block_hadamard_right(x_chk, q128), q5b.float().t())
+                                w_eff_chk = apply_block_hadamard_right(q5b.float(), q128)
+                                y_folded = torch.matmul(x_chk, w_eff_chk.t())
+                                fwht_parity_receipt[rel] = {
+                                    "fp32_max_abs_diff": float((y_online - y_folded).abs().max().item()),
+                                    "bf16_max_abs_diff": float(
+                                        (
+                                            torch.matmul(apply_block_hadamard_right(x_chk, q128).bfloat16(), q5b.t()).float()
+                                            - torch.matmul(x_chk.bfloat16(), w_eff_chk.bfloat16().t()).float()
+                                        )
+                                        .abs()
+                                        .max()
+                                        .item()
+                                    ),
+                                }
+                                del x_chk, y_online, w_eff_chk, y_folded
+                            del w0_rot, q5b, sc5b
                         if "Arm6b_4b_FWHT_PCWSC_DRQ_plus_REM" in pending_names:
                             torch.backends.cuda.matmul.allow_tf32 = False
                             torch.set_float32_matmul_precision("highest")
+                            w_rem = apply_rem_mat(w0, v_rem_s, eps=eps_star, k=64)
                             w_rem_rot = apply_block_hadamard_right(w_rem, q128).to(torch.bfloat16)
+                            del w_rem
                             torch.backends.cuda.matmul.allow_tf32 = True
                             torch.set_float32_matmul_precision("high")
                             q6b, sc6b = pcwsc_sym4_from_chol(w_rem_rot, chol_rot, 128)
@@ -1693,36 +1758,11 @@ def main() -> None:
                             )
                             layer_packs["Arm6b_4b_FWHT_PCWSC_DRQ_plus_REM"][key] = pack_sym4(q6b, sc6b, 128)
                             del w_rem_rot, q6b, sc6b
-                        del w_rem
-
-                    # 4) Matched Orthogonal Null + PC-WSC+DRQ (Arm7)
-                    if "Arm7_Null_Rand_REM_Orth" in pending_names:
                         torch.backends.cuda.matmul.allow_tf32 = False
                         torch.set_float32_matmul_precision("highest")
-                        w_n7 = apply_rem_mat(w0, v_rrem_s, eps=eps_star, k=64)
-                        torch.backends.cuda.matmul.allow_tf32 = True
-                        torch.set_float32_matmul_precision("high")
-                        q7, sc7 = pcwsc_sym4_from_chol(w_n7, chol, 128)
-                        q7 = drq_refine_sym4(w_n7, q7, sc7, h_norm, l_c_inv, 128, alpha=0.30, max_rounds=3, max_cal_inc=0.03)
-                        layer_packs["Arm7_Null_Rand_REM_Orth"][key] = pack_sym4(q7, sc7, 128)
-                        del w_n7, q7, sc7
-
-                    # 5) Matched Unconstrained Null + PC-WSC+DRQ (Arm8)
-                    if "Arm8_Null_Rand_Raw" in pending_names:
-                        torch.backends.cuda.matmul.allow_tf32 = False
-                        torch.set_float32_matmul_precision("highest")
-                        w_n8 = apply_rem_mat(w0, v_rraw_s, eps=eps_star, k=64)
-                        torch.backends.cuda.matmul.allow_tf32 = True
-                        torch.set_float32_matmul_precision("high")
-                        q8, sc8 = pcwsc_sym4_from_chol(w_n8, chol, 128)
-                        q8 = drq_refine_sym4(w_n8, q8, sc8, h_norm, l_c_inv, 128, alpha=0.30, max_rounds=3, max_cal_inc=0.03)
-                        layer_packs["Arm8_Null_Rand_Raw"][key] = pack_sym4(q8, sc8, 128)
-                        del w_n8, q8, sc8
-                    torch.backends.cuda.matmul.allow_tf32 = False
-                    torch.set_float32_matmul_precision("highest")
-                    del w0
-
-                del chol, h_norm, l_c_inv, chol_rot, h_norm_rot, l_c_inv_rot
+                        del w0
+                    del chol_rot, h_norm_rot, l_c_inv_rot
+                    torch.cuda.empty_cache()
 
             for aname, _, _, _ in quant_arms:
                 torch.save(layer_packs[aname], q_dir / aname / f"layer_{l_idx:02d}.pt")
@@ -1735,13 +1775,19 @@ def main() -> None:
                 )
 
     shutil.rmtree(h_dir, ignore_errors=True)
+    if offloaded_model_step5:
+        model.to(device)
+        gc.collect()
+        torch.cuda.empty_cache()
+        log("Reloaded model to GPU after Step 5 quantization")
     log(f"All {len(quant_arms)} pending 4-bit PC-WSC+DRQ / FWHT arms quantized in {time.monotonic() - t_q0:.1f}s")
 
     # ------------------------------------------------------------------
-    # Step 6: Evaluate All 6 Packed 4-Bit Arms on PPL/KLD, FailAmp/AdvAmp, & test_eval_80
+    # Step 6: Evaluate Pending Packed 4-Bit Arms (Two-Phase Deadline-Safe!)
     # ------------------------------------------------------------------
-    for aname, fk, eps_u, is_fwht in quant_arms:
-        log(f"=== Evaluating {aname} (fwht={is_fwht}, rem={fk}@{eps_u}) ===")
+    deadline_mono = (t_all + float(args.deadline_secs)) if float(args.deadline_secs) > 0.0 else None
+
+    def load_packed_arm_weights(aname: str, is_fwht: bool) -> None:
         with torch.no_grad():
             for l_idx, layer in enumerate(model.model.layers):
                 lp = torch.load(q_dir / aname / f"layer_{l_idx:02d}.pt", map_location="cpu", weights_only=True)
@@ -1751,33 +1797,115 @@ def main() -> None:
                     pk, spk = lp[key]
                     w_deq = unpack_sym4(pk, spk, 128, device, torch.float32)
                     if is_fwht:
-                        # Q^T = Q, so effective BF16 equivalent to (x Q) W_q'^T is x (W_q' Q)^T
                         w_deq = apply_block_hadamard_right(w_deq, q128)
                     lin.weight.data.copy_(w_deq.to(lin.weight.dtype))
                     del w_deq
                 del lp
-        shutil.rmtree(q_dir / aname, ignore_errors=True)
         torch.cuda.empty_cache()
 
-        ppl_m, _ = eval_proof_ppl_kld(ref_h_list=ref_h_list, capture_ref=False)
-        fa_m = eval_fail_and_adv()
-        gen_m = generate_lean_candidates_for_arm(aname)
-        arm_results[aname] = {
-            "arm": aname,
-            "quant_bits": 4,
-            "quant_method": "fwht128_pcwsc_drq_g128" if is_fwht else "pcwsc_drq_g128",
-            "rem_eps": eps_u,
-            "rem_frame": fk if fk is not None else "none",
-            "ppl_kld": ppl_m,
-            "fail_adv": fa_m,
-            "contrast_margin_nll": round(fa_m["fail_eval_nll"] - ppl_m["test_proof_nll"], 6),
-            "generation": gen_m,
-        }
-        write_sealed_json(args.out_dir / f"arm_{aname}.json", arm_results[aname])
-        log(
-            f"{aname}: PPL={ppl_m['test_proof_ppl']} KLD={ppl_m['test_proof_kld_vs_bf16']} "
-            f"FailAmp={fa_m['fail_amp_gain']} AdvAmp={fa_m['adv_amp_prenorm']} FailNLL={fa_m['fail_eval_nll']}"
-        )
+    if deadline_mono is None:
+        for aname, fk, eps_u, is_fwht in quant_arms:
+            log(f"=== Evaluating {aname} (fwht={is_fwht}, rem={fk}@{eps_u}) ===")
+            load_packed_arm_weights(aname, is_fwht)
+            shutil.rmtree(q_dir / aname, ignore_errors=True)
+            ppl_m, _ = eval_proof_ppl_kld(ref_h_list=ref_h_list, capture_ref=False)
+            fa_m = eval_fail_and_adv()
+            gen_m, _ = generate_lean_candidates_for_arm(aname)
+            arm_results[aname] = {
+                "arm": aname,
+                "quant_bits": 4,
+                "quant_method": "fwht128_pcwsc_drq_g128" if is_fwht else "pcwsc_drq_g128",
+                "rem_eps": eps_u,
+                "rem_frame": fk if fk is not None else "none",
+                "ppl_kld": ppl_m,
+                "fail_adv": fa_m,
+                "contrast_margin_nll": round(fa_m["fail_eval_nll"] - ppl_m["test_proof_nll"], 6),
+                "generation": gen_m,
+            }
+            write_sealed_json(args.out_dir / f"arm_{aname}.json", arm_results[aname])
+            log(
+                f"{aname}: PPL={ppl_m['test_proof_ppl']} KLD={ppl_m['test_proof_kld_vs_bf16']} "
+                f"FailAmp={fa_m['fail_amp_gain']} AdvAmp={fa_m['adv_amp_prenorm']} FailNLL={fa_m['fail_eval_nll']}"
+            )
+    else:
+        # Phase 6A: Exact PPL/KLD + FailAmp/AdvAmp for EVERY pending arm first!
+        for aname, fk, eps_u, is_fwht in quant_arms:
+            log(f"=== Phase 6A Metrics: {aname} (fwht={is_fwht}, rem={fk}@{eps_u}) ===")
+            load_packed_arm_weights(aname, is_fwht)
+            ppl_m, _ = eval_proof_ppl_kld(ref_h_list=ref_h_list, capture_ref=False)
+            fa_m = eval_fail_and_adv()
+            arm_results[aname] = {
+                "arm": aname,
+                "quant_bits": 4,
+                "quant_method": "fwht128_pcwsc_drq_g128" if is_fwht else "pcwsc_drq_g128",
+                "rem_eps": eps_u,
+                "rem_frame": fk if fk is not None else "none",
+                "ppl_kld": ppl_m,
+                "fail_adv": fa_m,
+                "contrast_margin_nll": round(fa_m["fail_eval_nll"] - ppl_m["test_proof_nll"], 6),
+                "generation": {
+                    "candidates_file": "",
+                    "candidates_sha256": "",
+                    "n_theorems": len(eval_recs),
+                    "k_eval": 0,
+                    "total_completions": 0,
+                    "total_prompt_tokens": 0,
+                    "total_gen_tokens": 0,
+                    "mean_gen_tokens": 0.0,
+                    "truncated_count": 0,
+                    "truncated_rate": 0.0,
+                    "gen_wall_secs": 0.0,
+                },
+            }
+            write_sealed_json(args.out_dir / f"arm_{aname}.json", arm_results[aname])
+            log(
+                f"{aname} [Phase 6A]: PPL={ppl_m['test_proof_ppl']} KLD={ppl_m['test_proof_kld_vs_bf16']} "
+                f"FailAmp={fa_m['fail_amp_gain']} AdvAmp={fa_m['adv_amp_prenorm']} FailNLL={fa_m['fail_eval_nll']}"
+            )
+
+        # Phase 6B: Priority Lean Generation — Arm6 full k=4 first, then greedy Pass@1 across Arm7/Arm8/Arm6b, then k=2..4
+        prio_order = [
+            "Arm6_4b_PCWSC_DRQ_plus_REM",
+            "Arm7_Null_Rand_REM_Orth",
+            "Arm8_Null_Rand_Raw",
+            "Arm6b_4b_FWHT_PCWSC_DRQ_plus_REM",
+            "Arm5_4b_PCWSC_DRQ",
+            "Arm5b_4b_FWHT_PCWSC_DRQ",
+        ]
+        q_lookup = {a[0]: a for a in quant_arms}
+        ordered_pending = [q_lookup[n] for n in prio_order if n in q_lookup]
+        rows_cache: dict[str, list[dict[str, Any]]] = {a[0]: [] for a in ordered_pending}
+
+        # Pass 1: Arm6 gets full k_eval first (stopping cleanly per-sample at deadline); others get Pass@1
+        for idx_p, (aname, _fk, _eps_u, is_fwht) in enumerate(ordered_pending):
+            if (deadline_mono - time.monotonic()) < 110.0:
+                log(f"Soft deadline reached before Phase 6B {aname}; proceeding cleanly to Step 7 zero_drift")
+                break
+            load_packed_arm_weights(aname, is_fwht)
+            s_list = list(range(args.k_eval)) if aname == "Arm6_4b_PCWSC_DRQ_plus_REM" else [0]
+            log(f"=== Phase 6B Gen: {aname} samples={s_list} (rem={deadline_mono - time.monotonic():.0f}s) ===")
+            gen_m, rows_cache[aname] = generate_lean_candidates_for_arm(
+                aname, sample_indices=s_list, existing_rows=rows_cache[aname], deadline_mono=deadline_mono
+            )
+            arm_results[aname]["generation"] = gen_m
+            write_sealed_json(args.out_dir / f"arm_{aname}.json", arm_results[aname])
+
+        # Pass 2: Finish remaining stochastic samples (s_idx=1..k_eval-1) if time remains!
+        for aname, _fk, _eps_u, is_fwht in ordered_pending:
+            have_s = {int(r["sample_index"]) for r in rows_cache[aname]}
+            rem_s = [s for s in range(args.k_eval) if s not in have_s]
+            if not rem_s:
+                continue
+            if (deadline_mono - time.monotonic()) < 150.0:
+                break
+            load_packed_arm_weights(aname, is_fwht)
+            log(f"=== Phase 6C Gen: {aname} samples={rem_s} (rem={deadline_mono - time.monotonic():.0f}s) ===")
+            gen_m, rows_cache[aname] = generate_lean_candidates_for_arm(
+                aname, sample_indices=rem_s, existing_rows=rows_cache[aname], deadline_mono=deadline_mono
+            )
+            arm_results[aname]["generation"] = gen_m
+            write_sealed_json(args.out_dir / f"arm_{aname}.json", arm_results[aname])
+        shutil.rmtree(q_dir, ignore_errors=True)
 
     # ------------------------------------------------------------------
     # Step 7: Bit-Exact Zero-Drift Restoration + Stop 10 Hz NVML + Seal Summary

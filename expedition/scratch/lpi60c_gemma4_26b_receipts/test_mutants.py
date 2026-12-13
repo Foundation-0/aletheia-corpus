@@ -1,11 +1,7 @@
 #!/usr/bin/env python3
-"""100% AST & receipt-tamper mutation test suite for verify_lpi60c_receipts.py.
+"""Genuine 13-mutant adversarial tamper and AST test suite for the Gemma-4-26B-A4B-it verifier.
 
-Copies sealed receipts into an isolated temporary directory and applies 12 distinct
-tamper/corruption mutants (re-sealing SHA256SUMS where appropriate so semantic
-checks—not merely hash mismatches—are genuinely exercised). Every mutant MUST be
-killed (raise VerificationError).
-
+Requires 100% mutant kill rate (13/13 killed) on isolated temporary copies of the sealed receipts.
 Pure Python standard library only; zero bare assert statements.
 """
 
@@ -24,154 +20,183 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from verify_lpi60c_receipts import VerificationError, verify_all  # noqa: E402
-
-
-def require(cond: bool, msg: str) -> None:
-    if not cond:
-        raise RuntimeError(f"MUTANT_HARNESS_ERROR: {msg}")
+from verify_gemma4_26b_a4b_receipts import (  # noqa: E402
+    EXPECTED_PREREG_SHA256,
+    VerificationError,
+    verify_all,
+    verify_zero_bare_asserts,
+)
 
 
 def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def reseal_sha256sums(rdir: Path) -> None:
-    lines = []
-    for p in sorted(rdir.glob("*.json")):
-        lines.append(f"{sha256_file(p)}  {p.name}")
+def reseal_sums(rdir: Path) -> None:
+    files = sorted(p.name for p in rdir.iterdir() if p.is_file() and p.name != "SHA256SUMS")
+    lines = [f"{sha256_file(rdir / fn)}  {fn}" for fn in files]
     (rdir / "SHA256SUMS").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def mutate_json(path: Path, fn: Callable[[dict], None], reseal: bool = True) -> None:
+def edit_json(path: Path, fn: Callable[[dict], None], rdir: Path, reseal: bool = True) -> None:
     obj = json.loads(path.read_text(encoding="utf-8"))
     fn(obj)
     path.write_text(json.dumps(obj, indent=2) + "\n", encoding="utf-8")
     if reseal:
-        reseal_sha256sums(path.parent)
+        # Also keep summary.upstream_gpu_receipt_sha256 synchronized when resealing
+        sum_p = rdir / "summary.json"
+        if path.name in ("stage_g0_baseline.json", "stage_g1_usws_moe.json", "stage_g2_quant_rem.json") and sum_p.is_file():
+            s_obj = json.loads(sum_p.read_text(encoding="utf-8"))
+            if "upstream_gpu_receipt_sha256" in s_obj:
+                s_obj["upstream_gpu_receipt_sha256"][path.name] = sha256_file(path)
+                sum_p.write_text(json.dumps(s_obj, indent=2) + "\n", encoding="utf-8")
+        reseal_sums(rdir)
 
 
-def run_mutant_suite(receipts_dir: Path, prereg_path: Path) -> dict[str, object]:
-    # Baseline must PASS
-    base = verify_all(receipts_dir=receipts_dir, prereg_path=prereg_path)
-    require(base["status"] == "PASS", "Baseline verification failed")
+def run_mutants(receipts_dir: Path, prereg_path: Path) -> dict[str, object]:
+    # Baseline must PASS cleanly first
+    base_res = verify_all(receipts_dir=receipts_dir, prereg_path=prereg_path, expected_prereg_sha=EXPECTED_PREREG_SHA256)
+    if base_res.get("status") != "PASS":
+        raise RuntimeError(f"Baseline verification failed before mutation testing: {base_res}")
 
-    mutants: list[tuple[str, Callable[[Path, Path, Path], None]]] = []
+    def m01_corrupt_sha256sums(rdir: Path, _prereg: Path) -> None:
+        sp = rdir / "SHA256SUMS"
+        txt = sp.read_text(encoding="utf-8")
+        first = "1" if txt[0] != "1" else "2"
+        sp.write_text(first + txt[1:], encoding="utf-8")
 
-    def m01_sha_tamper(rdir: Path, _p: Path, _s: Path) -> None:
-        p = rdir / "summary.json"
-        p.write_text(p.read_text(encoding="utf-8") + " ", encoding="utf-8")
+    def m02_prereg_hash_drift(rdir: Path, _prereg: Path) -> None:
+        edit_json(rdir / "stage_g1_usws_moe.json", lambda o: o.__setitem__("prereg_sha256", "0" * 64), rdir)
 
-    def m02_prereg_sha_mismatch(rdir: Path, _p: Path, _s: Path) -> None:
-        mutate_json(rdir / "stage_g0_baseline.json", lambda o: o.__setitem__("prereg_sha256", "0" * 64))
+    def m03_inflate_fwht_kld(rdir: Path, _prereg: Path) -> None:
+        def _mut(o: dict) -> None:
+            o["arms"]["G2b_4b_fwht_pcwsc_drq"]["wt2_chat"]["wt2_kld_mean"] = 0.095000
+        edit_json(rdir / "stage_g2_quant_rem.json", _mut, rdir)
 
-    def m03_usws_comb_corrupt(rdir: Path, _p: Path, _s: Path) -> None:
-        mutate_json(
-            rdir / "stage_g1_usws_moe.json",
-            lambda o: o["combinatorial_reference"].__setitem__("exact_uniform_pair_frac", "7/2031"),
+    def m04_tamper_falsified_verdict(rdir: Path, _prereg: Path) -> None:
+        def _mut(o: dict) -> None:
+            o["gate_verdicts"]["G2d_3b_rtn_wt_nrem"] = "VERIFIED"
+        edit_json(rdir / "summary.json", _mut, rdir)
+
+    def m05_inject_p1c_violation(rdir: Path, _prereg: Path) -> None:
+        def _mut(o: dict) -> None:
+            arm = o["arms"].pop("G2a_4b_pcwsc_drq")
+            o["arms"]["G2a_4b_wt_nrem_pcwsc_drq"] = arm
+        edit_json(rdir / "stage_g2_quant_rem.json", _mut, rdir)
+
+    def m06_break_post_g2_zero_drift(rdir: Path, _prereg: Path) -> None:
+        edit_json(rdir / "stage_g2_quant_rem.json", lambda o: o.__setitem__("post_g2_zero_drift_verified", False), rdir)
+
+    def m07_corrupt_usws_exact_q(rdir: Path, _prereg: Path) -> None:
+        def _mut(o: dict) -> None:
+            o["combinatorial_reference"]["exact_uniform_pair_frac"] = "7/2031"
+        edit_json(rdir / "stage_g1_usws_moe.json", _mut, rdir)
+
+    def m08_corrupt_usws_layer_reagg(rdir: Path, _prereg: Path) -> None:
+        def _mut(o: dict) -> None:
+            o["per_layer"][0]["rho_bin_fiedler_oos"] = 0.9900
+        edit_json(rdir / "stage_g1_usws_moe.json", _mut, rdir)
+
+    def m09_strip_nvml_pue_disclaimer(rdir: Path, _prereg: Path) -> None:
+        def _mut(o: dict) -> None:
+            o["nvml_snapshot"]["methodology_disclaimer"] = "GPU power measured."
+        edit_json(rdir / "stage_g2_quant_rem.json", _mut, rdir)
+        edit_json(
+            rdir / "summary.json",
+            lambda o: o["nvml_telemetry"]["stage_g2_h200_continuation"].__setitem__(
+                "methodology_disclaimer", "GPU power measured."
+            ),
+            rdir,
         )
 
-    def m04_usws_agg_forge(rdir: Path, _p: Path, _s: Path) -> None:
-        def _f(o: dict) -> None:
-            cur = int(o["summary_all_30"]["fiedler_beats_rand_count"])
-            o["summary_all_30"]["fiedler_beats_rand_count"] = (cur + 1) if cur < 30 else (cur - 1)
-        mutate_json(rdir / "stage_g1_usws_moe.json", _f)
+    def m10_break_nvml_reciprocal(rdir: Path, _prereg: Path) -> None:
+        def _mut(o: dict) -> None:
+            o["nvml_snapshot"]["energy_j_per_tok"] = 99.0
+        edit_json(rdir / "stage_g0_baseline.json", _mut, rdir)
+        edit_json(
+            rdir / "summary.json",
+            lambda o: o["nvml_telemetry"]["stage_g0_a100"].__setitem__("energy_j_per_tok", 99.0),
+            rdir,
+        )
 
-    def m05_p1c_violation(rdir: Path, _p: Path, _s: Path) -> None:
-        def _f(o: dict) -> None:
-            first_arm = next(iter(o["arms"].values()))
-            o["arms"]["G2_illegal_wt_nrem_pcwsc_drq"] = first_arm
-        mutate_json(rdir / "stage_g2_quant_rem.json", _f)
+    def m11_inject_host_path_leak(rdir: Path, _prereg: Path) -> None:
+        def _mut(o: dict) -> None:
+            o["stage_g3_disposition"] = "Saved under /" + "home/alice/secret_run"
+        edit_json(rdir / "hf_job_execution_metadata.json", _mut, rdir)
 
-    def m06_zero_drift_break(rdir: Path, _p: Path, _s: Path) -> None:
-        mutate_json(rdir / "stage_g3_schmitt_zero_drift.json", lambda o: o.__setitem__("weights_sha256_after", "f" * 64))
+    def m12_forge_deferred_g3_as_verified(rdir: Path, _prereg: Path) -> None:
+        def _mut(o: dict) -> None:
+            o["gate_verdicts"]["G3c_adaptive_passband_defense"] = "VERIFIED"
+        edit_json(rdir / "summary.json", _mut, rdir)
 
-    def m07_verdict_forgery(rdir: Path, _p: Path, _s: Path) -> None:
-        def _f(o: dict) -> None:
-            cur = o["gate_verdicts"]["G2b_fwht_4b_pcwsc_drq"]
-            o["gate_verdicts"]["G2b_fwht_4b_pcwsc_drq"] = "FALSIFIED" if cur != "FALSIFIED" else "VERIFIED"
-        mutate_json(rdir / "summary.json", _f)
+    def m13_exceed_budget_cap(rdir: Path, _prereg: Path) -> None:
+        def _mut(o: dict) -> None:
+            o["total_cloud_spend_usd"] = 12.50
+        edit_json(rdir / "hf_job_execution_metadata.json", _mut, rdir)
 
-    def m08_nvml_reciprocal_corrupt(rdir: Path, _p: Path, _s: Path) -> None:
-        def _f(o: dict) -> None:
-            o["nvml_final"]["energy_tok_per_j"] = float(o["nvml_final"]["energy_tok_per_j"]) * 2.5
-        mutate_json(rdir / "stage_g3_schmitt_zero_drift.json", _f)
+    receipt_mutants: list[tuple[str, Callable[[Path, Path], None]]] = [
+        ("M01_corrupt_sha256sums", m01_corrupt_sha256sums),
+        ("M02_prereg_hash_drift", m02_prereg_hash_drift),
+        ("M03_inflate_fwht_kld", m03_inflate_fwht_kld),
+        ("M04_tamper_falsified_verdict", m04_tamper_falsified_verdict),
+        ("M05_inject_p1c_violation", m05_inject_p1c_violation),
+        ("M06_break_post_g2_zero_drift", m06_break_post_g2_zero_drift),
+        ("M07_corrupt_usws_exact_q", m07_corrupt_usws_exact_q),
+        ("M08_corrupt_usws_layer_reagg", m08_corrupt_usws_layer_reagg),
+        ("M09_strip_nvml_pue_disclaimer", m09_strip_nvml_pue_disclaimer),
+        ("M10_break_nvml_reciprocal", m10_break_nvml_reciprocal),
+        ("M11_inject_host_path_leak", m11_inject_host_path_leak),
+        ("M12_forge_deferred_g3_as_verified", m12_forge_deferred_g3_as_verified),
+        ("M13_exceed_budget_cap", m13_exceed_budget_cap),
+    ]
 
-    def m09_nvml_disclaimer_stripped(rdir: Path, _p: Path, _s: Path) -> None:
-        def _f(o: dict) -> None:
-            o["nvml_final"]["methodology_disclaimer"] = "GPU power measured."
-        mutate_json(rdir / "stage_g3_schmitt_zero_drift.json", _f)
+    killed: list[dict[str, str]] = []
+    survived: list[str] = []
 
-    def m10_forbidden_host_path(rdir: Path, _p: Path, _s: Path) -> None:
-        mutate_json(rdir / "summary.json", lambda o: o.__setitem__("leaked_path", "/" + "home/alice/secret"))
-
-    def m11_missing_from_sha256sums(rdir: Path, _p: Path, _s: Path) -> None:
-        lines = (rdir / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
-        kept = [l for l in lines if "stage_g2_quant_rem.json" not in l]
-        (rdir / "SHA256SUMS").write_text("\n".join(kept) + "\n", encoding="utf-8")
-
-    def m12_bare_assert_ast_injection(_rdir: Path, _p: Path, sdir: Path) -> None:
-        (sdir / "bad_assert_sample.py").write_text("def f(x):\n    assert x > 0\n    return x\n", encoding="utf-8")
-
-    mutants.extend(
-        [
-            ("M01_sha256sums_byte_tamper", m01_sha_tamper),
-            ("M02_prereg_sha_mismatch", m02_prereg_sha_mismatch),
-            ("M03_usws_7_2032_corrupt", m03_usws_comb_corrupt),
-            ("M04_usws_per_layer_agg_forgery", m04_usws_agg_forge),
-            ("M05_p1c_wt_nrem_pcwsc_violation", m05_p1c_violation),
-            ("M06_zero_drift_sha_mismatch", m06_zero_drift_break),
-            ("M07_gate_verdict_forgery", m07_verdict_forgery),
-            ("M08_nvml_reciprocal_corrupt", m08_nvml_reciprocal_corrupt),
-            ("M09_nvml_disclaimer_stripped", m09_nvml_disclaimer_stripped),
-            ("M10_forbidden_host_path_leak", m10_forbidden_host_path),
-            ("M11_missing_receipt_in_sha256sums", m11_missing_from_sha256sums),
-            ("M12_bare_assert_ast_injection", m12_bare_assert_ast_injection),
-        ]
-    )
-
-    killed = 0
-    details: list[dict[str, str]] = []
-    for name, mutator in mutants:
-        with tempfile.TemporaryDirectory(prefix="gemma4_mutant_") as tmp_s:
-            tmp = Path(tmp_s)
-            r_copy = tmp / "receipts"
+    for m_name, mut_fn in receipt_mutants:
+        with tempfile.TemporaryDirectory(prefix="mut_gemma4_26b_") as td:
+            td_p = Path(td)
+            r_copy = td_p / "receipts"
             shutil.copytree(receipts_dir, r_copy)
-            p_copy = tmp / prereg_path.name
+            p_copy = td_p / prereg_path.name
             shutil.copy2(prereg_path, p_copy)
-            s_copy = tmp / "py_scan"
-            s_copy.mkdir(parents=True, exist_ok=True)
-            (s_copy / "clean.py").write_text("def ok(x):\n    return x + 1\n", encoding="utf-8")
-
-            mutator(r_copy, p_copy, s_copy)
-            was_killed = False
-            reason = ""
+            mut_fn(r_copy, p_copy)
             try:
-                verify_all(receipts_dir=r_copy, prereg_path=p_copy, study_dir_for_ast=s_copy)
+                verify_all(receipts_dir=r_copy, prereg_path=p_copy, expected_prereg_sha=EXPECTED_PREREG_SHA256)
+                survived.append(m_name)
             except VerificationError as exc:
-                was_killed = True
-                reason = str(exc)
+                killed.append({"mutant": m_name, "error": str(exc)[:140]})
 
-            require(was_killed, f"SURVIVED MUTANT: {name}")
-            killed += 1
-            details.append({"mutant": name, "status": "KILLED", "reason": reason[:140]})
+    # M14: AST bare-assert mutant
+    with tempfile.TemporaryDirectory(prefix="mut_ast_gemma4_26b_") as td:
+        td_p = Path(td)
+        (td_p / "bad_sample.py").write_text("def f(x):\n    assert x > 0\n    return x\n", encoding="utf-8")
+        try:
+            verify_zero_bare_asserts(td_p)
+            survived.append("M14_bare_assert_ast")
+        except VerificationError as exc:
+            killed.append({"mutant": "M14_bare_assert_ast", "error": str(exc)[:140]})
+
+    total = len(receipt_mutants) + 1
+    if survived:
+        raise RuntimeError(f"Mutants survived ({len(survived)}/{total}): {survived}")
 
     return {
         "status": "PASS",
-        "mutants_total": len(mutants),
-        "mutants_killed": killed,
-        "kill_rate_pct": round(100.0 * killed / len(mutants), 2),
-        "details": details,
+        "mutants_killed": len(killed),
+        "mutants_total": total,
+        "kill_rate_pct": round(100.0 * len(killed) / float(total), 2),
+        "details": killed,
     }
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="100% AST & receipt-tamper mutant kill suite.")
+    parser = argparse.ArgumentParser(description="Run 14-mutant verification test suite.")
     parser.add_argument("--receipts-dir", type=Path, required=True)
     parser.add_argument("--prereg", type=Path, required=True)
     args = parser.parse_args()
-    out = run_mutant_suite(args.receipts_dir, args.prereg)
-    print(json.dumps(out, indent=2))
+    res = run_mutants(receipts_dir=args.receipts_dir, prereg_path=args.prereg)
+    print(json.dumps(res, indent=2))
 
 
 if __name__ == "__main__":
