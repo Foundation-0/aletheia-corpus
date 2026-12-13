@@ -1,0 +1,19 @@
+# FINDINGS: EXP-LPI58-GPU Strike A+B Empirical PR Shipped (`Moissanite-Labs/siliquant#161`)
+- **PR URL:** https://github.com/Moissanite-Labs/siliquant/pull/161 (`OPEN`, `11/11` CI checks PASS: CI 3x, CodeQL 4x, site-hub-check, TBE/Gemma/H8-D)
+- **Branch / Commit SHA:** `feat/qwen4-35b-a3b-live-control-plane-tomography` @ `f12d8fa68269bfe595cbec23f5110e8a10063d7e`
+- **Study Path (`16` files, `WEIGHTS=0`, `0` root/existing edits):** `studies/qwen4-35b-a3b-live-control-plane-tomography/`
+- **Local Verification:** `./check.sh` PASS (`-I -B` / `-I -O -B` / `-I -B -W error` bit-exact JSON parity, `0` bare `assert`s, `10/10` strict RFC-8259 JSON, `8/8` SHA-256 receipts, `36/36` mutation kills / `0` false accepts)
+- **Audit Gate:** `aletheia audit-check --safety-scan --include-host-hygiene` PASS (`16` files, `0` leaks, `0` path/safety/JSON/CRLF/pycache findings); `site/build_hub.py --check` PASS
+- **Key Verified Results:** `BF16` `3/3` vs `0/3` across 4 matched nulls (`>=16.77 pp` router margin, `7.72x` merger `svd_erank` `50.26` vs `6.51`, cross-run parity `<=2e-5`); `D1_box_2x2` `0/3` active (`-97.1%` AdvKL, `0.0000` WT2 KLD, `8/12` OCR); live `35B` MoE router-pinning cliff (`D8r` `0.137625` KLD / `18.02%` repl; `D8c-D8b` `+0.092342` KLD `1.702x` / `+8.39 pp`; `D8a/D8b` `3.078x`); `4.25` bpw `PC-WSC` `2.059x` lower WT2 KLD (`0.056468` vs `0.116278`, `PARTIAL`); `D8b` `0/3` active + `11/12` OCR; `B3b-1` `10,240`-expert SHA-256 `dd0c9291...` zero-drift + `0.0000` text WT2 KLD.
+- **Key Falsifications & Scope:** `D2a/D2b` radial/2I falsified (`-1.3%`/`-7.0%` KL); `D4c` braid destructive interference; `D5/D6` pure merger SVD falsified (clean OCR `erank=23.66` -> `0–2/12` OCR); `B3b-1` unconstrained `V_ctrl` norm blowup (`351.95` clean / `4,858–9,529` adv, `1/12` OCR, OOD jailbreak active); `B3b-2` benign steering `0/6`; `B3a` EoT `0/2` within `46`-step local budget only.
+- **NVML Telemetry (10 Hz board-only):** Strike A Stages 0–2 `110.504 Wh` (`397,815.5 J`, `263.779 W`, `5.627687 J/tok`, `0.177693 tok/J`); Strike B Stages B0–B3 `326.158 Wh` (`1,174,167.0 J`, `353.508 W`, `5.518817 J/tok`, `0.181198 tok/J`).
+- **Committed Receipt SHA-256s (`receipts/`):**
+  - `strikeA_stage_0.json`: `e365217cc7cd076a9753dd24b33ab9067893ddf4fe471ce3ec1cf01b72da446d`
+  - `strikeA_stage_1.json`: `0b43dbc3f339d3d58d2e3fc1f5a7b0c4b1e64c26b9f3ac1b43e2a8454c20893d` (bijective inverse -> raw `e3ad7827...`, 16 `NaN->null`)
+  - `strikeA_stage_2.json`: `d06eb90c365cca350bbe8ac2302eded8445ccef0e4a24b91022bb6e45bdbd69a` (bijective inverse -> raw `f2c382c4...`, 72 `NaN->null`)
+  - `strikeB_stage_0.json`: `e0da69c231f95b83093933de51cc152c8e0acf28006408c564a79224f14963a7`
+  - `strikeB_stage_1.json`: `1f88299fbb9d4eaccd06871736bca3c890caff046b9394b2f6bde07f7be94f1f`
+  - `strikeB_stage_2.json`: `3ef38654062b1e32c10b06c1b62b14d208074b01c9fcbcd495f789beb2b0e285`
+  - `strikeB_stage_3.json`: `e57ef704f82f3ce59f67d39fd0119292fef555b969ab20e798039f1946e03a01`
+  - `strikeB_summary.json`: `cba51f9b22c1ef6c7f8b9988ea57a66fc7ff17b696b8aa9e6a029b4e7b4a902f`
+- **Cleanup:** `/tmp/work_lpi58_gpu_ab_siliquant` removed after remote SHA + 11/11 CI confirmation.

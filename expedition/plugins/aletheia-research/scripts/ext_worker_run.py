@@ -219,8 +219,8 @@ def build_argv(
         return ["hermes", "chat", "--query-file", prompt_path, "--oneshot", "-Q", "--max-turns", "48",
                 "--run-budget", str(timeout), "--in", cwd] + (["-m", m] if m else [])
     if cli == "commandcode":
-        perm_mode = "plan" if read_only else "yolo"
-        return ["commandcode", "--permission-mode", perm_mode, "--trust", "--no-session", "--max-turns", "48", "--output-format", "json"] + (
+        perm_args = ["--permission-mode", "plan", "--max-turns", "48"] if read_only else ["--yolo", "--max-turns", "80"]
+        return ["commandcode", *perm_args, "--trust", "--no-session", "--output-format", "json"] + (
             ["-m", m] if m else []) + ["-p", prompt_text]
     if cli == "devin":
         perm_args = (

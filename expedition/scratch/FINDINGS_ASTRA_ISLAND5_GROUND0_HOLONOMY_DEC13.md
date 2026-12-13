@@ -1,0 +1,16 @@
+# Rewrite-loop holonomy | 2026-12-13
+- https://github.com/Foundation-0/ground0/pull/47
+- Branch feat/rewrite-holonomy-exact-invariant from origin/main
+- Commit b5c06183aaeeaa4f0480e23cb6c99b95a88aee72
+- Verified all nine remote blobs against the commit. All additions are in the study.
+- Standalone check passed. Build and fresh kernel replay returned zero.
+- 118 universal theorems with empty dependency reports. Peak RSS 218288 and 149224 KiB.
+- 24 faithful and 67 drifting cycles. Strict wins 1608/1608, empirical AUROC 1.
+- All three isolated modes rejected 1274/1274 mutations. Zero false accepts.
+- Optimized and sanitized C outputs matched the certificate byte for byte.
+- Binary64 pass rounding lost the shear. Direct residual energy was 2⁻¹⁰⁸.
+- Safety, host hygiene and proof audit passed with zero findings.
+- Hosted checks had five passes, one skipped deployment and one ledger failure.
+- The sole ledger finding was sums_file_set. Root SHA256SUMS omits the nine additions.
+- Root files stayed untouched as required. All existing checksum entries validated.
+- Certificate SHA-256 f1f9f4f58c62c6a91194f1e826bf45906c7ba5f9ea4797b5a71200edf1b5449c

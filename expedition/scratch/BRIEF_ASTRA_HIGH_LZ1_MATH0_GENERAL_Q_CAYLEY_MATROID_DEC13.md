@@ -1,0 +1,34 @@
+# Autonomous Engineering Brief: General-q Projective Incidence Spectral Gap & Matroid Characteristic Obstruction Certificates (`Foundation-0/math0`)
+
+You are working in `/tmp/work_lz1_math0`, a fresh shallow clone of `Foundation-0/math0`.
+**CRITICAL RULES:**
+- Keep ALL root files and existing studies untouched! Put ALL new files exclusively under `studies/general-q-incidence-spectral-matroid-certs/`.
+- Self-contained study with its own `lean/lean-toolchain` (`leanprover/lean4:v4.36.0`) and `lean/lakefile.toml`.
+- Environment: `CUDA_VISIBLE_DEVICES=""` `PYTHONDONTWRITEBYTECODE=1`. Acquire `flock /tmp/aletheia_lean_build.lock` around `lake build` and `$HOME/.local/bin/leanchecker --fresh`.
+- Zero internal IDs (`EXP-*`, `LPI-*`, `SUBQ-*`, `LZ-*`, `S105`, `SOP-*`, `Track S*`, `CS-*`), zero `[REDACTED_SECRET:unix_home_path]` paths, zero model/AI/CLI names anywhere in code, docs, commits, or PR body. Crisp, direct technical prose.
+
+## Scientific Scope (Exact 4-Language Formal & Computational Certificate)
+Build `studies/general-q-incidence-spectral-matroid-certs/` proving and certifying three interlocking exact algebraic laws over `Int`/`Nat` (zero floats in verification):
+1. **General-$q$ Projective Point–Hyperplane Incidence Spectrum & Exact Spectral Gap:**
+   - For projective geometry $\mathrm{PG}(n-1, q)$ ($n \ge 3$, prime power $q \ge 2$), let $v = \frac{q^n - 1}{q - 1}$, $k = \frac{q^{n-1} - 1}{q - 1}$, $\lambda = \frac{q^{n-2} - 1}{q - 1}$ (and integer-cleared geometric sums $v_{n}(q) = \sum_{j=0}^{n-1} q^j$).
+   - Prove universally in pure-`Init` Lean 4 (ZERO Mathlib, ZERO `sorry`/`axiom`/`native_decide`, ZERO tautological hardcoded numeric theorems — universal algebraic theorems over quantified `Int`/`Nat` parameters!):
+     (a) **Exact Bose–Connor / Symmetric BIBD Operator Identity:** $k^2 - q^{n-2} = \lambda v$ universally for every $q \in \mathbb{Z}$ and $n \in \{3, 4, 5\}$ (and inductively for all $n \ge 3$!), showing that the symmetric incidence operator $N^\top N = q^{n-2} I_v + \lambda J_v$ satisfies $(N^\top N) \mathbf{1} = k^2 \mathbf{1}$ and $(N^\top N) x = q^{n-2} x$ for every $x \perp \mathbf{1}$ (universal Rayleigh-quotient / trace-and-second-moment identity!).
+     (b) **Exact Bipartite Incidence Squared Spectral Gap & Expander Ratio:** Prove universally that the squared spectral gap $\Delta_2(n, q) = k^2 - q^{n-2} = \lambda v > 0$ is strictly positive for all $q \ge 1, n \ge 3$, and for the projective plane ($n=3$, $v = q^2 + q + 1$, $k = q + 1$, $\lambda = 1$): $\Delta_2(3, q) = q^2 + q + 1$, with exact edge count $|E(\mathrm{PG}(2, q))| = (q+1)(q^2+q+1)$ and generalized incidence polynomial $|E_{5,q}| = q^6 + q^3 = q^3(q^3 + 1)$ (exact specialization at $q=17$ gives $24{,}142{,}482$!).
+     (c) **Exact Expander-Mixing Inner-Product Identity:** For any subset indicator vectors $x, y$ on the point/hyperplane sides with $N^\top N = q^{n-2} I_v + \lambda J_v$, prove the exact quadratic Cauchy–Schwarz discrepancy identity $(v \, x^\top N y - k |x| |y|)^2 \le v^2 q^{n-2} (|x| - |x|^2/v)(|y| - |y|^2/v)$ (cleared of denominators in `Int`!).
+2. **Universal Matroid Characteristic Obstruction Certificates (Fano $F_7$, Non-Fano $F_7^-$, Direct Sum $F_7 \oplus F_7^-$, & Pappus Identity):**
+   - Represent the 7-vector coordinate configuration of $F_7$ / $F_7^-$ over any commutative ring (quantified over `Int` and modulo any modulus $p$):
+     (a) Prove universally via projective-frame normalization that every coordinate representation of the 6 dependent triples of $F_7$ forces the 7th triple's $3 \times 3$ determinant to equal $\pm 2 \cdot u$ (for an invertible product of nonzero coordinates $u$), hence:
+         - **$F_7$ is representable $\iff 2 \equiv 0 \pmod p$ (characteristic $2$ ONLY!)**, impossible over $\mathbb{Q}$ and every odd prime $p$!
+         - **$F_7^-$ is representable $\iff 2 \not\equiv 0 \pmod p$ (characteristic $\ne 2$ ONLY!)**, impossible in characteristic $2$!
+         - **$F_7 \oplus F_7^-$ is representable over NO field of ANY characteristic** (universal logical contradiction $2 \equiv 0 \land 2 \not\equiv 0$)!
+     (b) **Exact Commutative-Ring Pappus Collinearity Identity:** Prove universally over quantified `Int` coordinates that whenever the 6 Pappus hexagram triples are collinear (zero $3 \times 3$ determinants), the 3 intersection points satisfy the exact polynomial Pappus collinearity identity $\det(P_1, P_2, P_3) = 0$ identically over every commutative ring — certifying why the non-Pappus matroid admits ZERO linear representations over ANY field!
+3. **Exact `binary64` Large-$q$ Spectral-Gap Precision Collapse Control:**
+   - Construct exact large-$q$ instances ($q = 2^{27} + 1$, plus finite projective planes $q \in \{2, 3, 4, 5, 7, 17\}$) where `binary64` collapses $k^2 - q - (q^2 + q + 1)$ or loses the low bit of $q^6 + q^3$, whereas exact integer/`__int128` arithmetic verifies zero residual cleanly!
+
+## Deliverables (Under `studies/general-q-incidence-spectral-matroid-certs/`)
+1. `lean/lean-toolchain` (`leanprover/lean4:v4.36.0`), `lean/lakefile.toml`, `lean/GeneralQIncidenceMatroidCert.lean`: pure-`Init` (`prelude` + targeted `Init.*` only), **>=65 universal algebraic theorems**, `0 sorry`, `0 axiom`, `0 native_decide`, `#print axioms` = `[]` for every theorem, `lake build` + `$HOME/.local/bin/leanchecker --fresh` `RC=0` with peak RSS `< 250 MiB`.
+2. `python/verify_general_q_matroid.py`: exact `int`/`fractions.Fraction`, `0` bare `assert`s, read-only default (`--write` emits `certificate.json`), `R4` 3x `-I` parity (`-I -B`, `-I -O -B`, `-I -B -W error`), exact explicit $\mathrm{PG}(2, q)$ incidence matrix construction & $N^\top N = q I + J$ verification for $q \in \{2, 3, 5, 7\}$, rich mutation suite (`>=90` mutants across spectral/incidence/Fano/non-Fano/Pappus/trap classes, `100%` rejected, `0` false accepts).
+3. `src/general_q_matroid_cert.c`: strict `-std=c11 -Wall -Wextra -Werror -pedantic`, exact integer arithmetic (`__int128`/overflow-checked), byte-identical `certificate.json` parity with Python, passes `-O3` and `-O1 -g -fsanitize=address,undefined`, un-hoistable `timespec_get` throughput benchmark (`--bench`).
+4. `certificate.json`, `check.sh` (`RC=0`), `STUDY.md`, `.gitignore`.
+5. Run `$HOME/.local/bin/aletheia audit-check --safety-scan --include-host-hygiene --lean-audit studies/general-q-incidence-spectral-matroid-certs` and verify `PASS` (`0` findings).
+6. Branch `feat/general-q-incidence-spectral-matroid-certs` off `origin/main`, commit cleanly (no `.lake`, no binaries, no `__pycache__`), push to `Foundation-0/math0`, open PR (`gh pr create`), check `gh pr checks`, write `<=22L` receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_ASTRA_LZ1_MATH0_GENERAL_Q_DEC13.md`, and remove `/tmp/work_lz1_math0` after remote verification.

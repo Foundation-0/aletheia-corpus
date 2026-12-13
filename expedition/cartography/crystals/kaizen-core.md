@@ -1,8 +1,8 @@
-# Mind Crystal: `kaizen-core` (Recursive Kaizen Anchor)
+# Crystal: `kaizen-core`
 
-> **Patch (`SOP-17/21`):** From `T^0` (`0` drift $\lambda_{\mathrm{eq}} = 0.034^k$). Watermarks in Slot 5.
+> `SOP-17/21` `T^0` (`0` drift $\lambda_{\mathrm{eq}} = 0.034^k$).
 
-## Slot 1 — Verbatim Formulae
+## Slot 1 Formulae
 - **`C1`+`C2` Inertia:**
   $$\operatorname{In}\!\begin{pmatrix} A & B \\ B^* & D \end{pmatrix} = \operatorname{In}(A) + \operatorname{In}(D - B^* A^{-1} B), \qquad \Lambda_2 = L_{BB} - L_{BI} L_{II}^{-1} L_{IB}, \qquad \tau G_A - G_A G_B G_A \succeq 0.$$
 - **`SEAM-01`/`E06`:**
@@ -47,38 +47,38 @@
 - **C11 `4M` Exact-$\mathbb{Z}/\mathbb{Q}$ (`53/53`, `506cd814`):**
   $$\mathrm{B5}:\;D^{(m)}(x^{pj})\equiv 0\iff\sum_{k=0}^p(-1)^{p-k}\binom{p}{k}f(n+k)\equiv f(n+p)-f(n)\pmod p\iff(x+1)^{2^n}=x^{2^n}+1\in\mathbb{F}_2[x];$$
   $$\mathrm{D7}:\;H_8 D H_8=I_8+\frac{7}{8}J_8,\;\;\|(DH_8)e_0\|^2=\frac{71}{8}\ne 64=\|(H_8D)e_0\|^2,\;\;\mathrm{nnz}_{\mathrm{off}}(H_8DH_8-I_8)=56\ne 14=\mathrm{nnz}([H_8,D]);\;\;\mathrm{B4}:\;\operatorname{tr}(A^2G)=7\ne 5=\operatorname{tr}(AG).$$
-- **Cycle-13 `SOP-26`/`K-11` (`17/17 []` Lean):**
+- **C13 `SOP-26`/`K-11` (`17 []`):**
   $$\mathrm{SOP26Valid}(r)\iff r_{\mathrm{rc}}\land r_{\mathrm{fix}}\land(A\neq B\land A\neq C\land B\neq C)\land r_{\mathrm{log}}\implies |\{A,B,C\}|=3\;\;(24/64\text{ valid},\;40/64\text{ dup-rejected});$$
   $$\mathrm{emits}(s,t,k)\le 1\;\;(\forall k\in\mathbb{N},\;\text{1-shot loop-safe});\qquad \mathrm{CloseBatch}(B)\implies B\neq\emptyset\land\forall p\in B,\;\mathrm{Card}(p)\land\mathrm{Intra}(p)\land\mathrm{Past}(p)\land\mathrm{Oracle}(p).$$
-- **Cycle-14 `P539..548` (`717d1aac`):**
+- **C14 `P539..548` (`717d1aac`):**
   $$\mathrm{IW\text{-}01/02}:\;16{,}384\;\mathrm{bf16}\text{ Sterbenz exact}\;(\mathrm{defect}\;\tfrac{1}{512},\;\mathrm{Theta}\;|\Delta w|<\tfrac{1}{256}\to 0);\;\; \mathrm{Maslov\text{-}Ark}\;(-\tfrac{116}{3185},\;\mathrm{Levi}\;\tfrac{38931}{4205}>0,\;\text{signed}\;-\tfrac{1077}{5}<0);$$
   $$\mathrm{WP\text{-}03}:\;\log Z_t^{\mathrm{exp}}\mathrel{+}=q_t^\top b_k\;(\mathrm{err}=0\;\text{vs naive}\;\tfrac{5376}{8023},\;\mathrm{RoPE\;lin}\;-\tfrac{394}{125},\;\mathrm{G\&A\;2\%}:\;\tfrac{1183953}{500000},\;\tfrac{453}{160});\;\; \|\mathrm{offdiag}(Q_4 D Q_4^\top)\|_F^2=\tfrac{27651}{4};$$
   $$\mathrm{IW\text{-}04/05}:\;\mathrm{LDL}^\top\;[4,4,\tfrac{83}{16}],\;\det(1,1,4)=\det(1,2,2)=4\;(\det\neq\mathrm{SNF});\;\; \mathrm{EMS\;curl}=\tfrac{164129027328}{945607420805},\;\Delta H_{\mathrm{rej}}=-\tfrac{255}{512}\;(\mathrm{App.\;L964});\;\; \mathrm{PRH\;Fig.4}\;0/27,\;\mathrm{Vande\;Vate}\;9/9.$$
 - **C15 `math0#82` (`242 []`), `FIFO`:**
   $$o_{\mathrm{true}}-o_{\mathrm{shifted}}(\gamma)=\frac{(c-\gamma)Z_{\mathrm{lin}}Z_{\tilde{\exp}}(o_{\tilde{\exp}}-o_{\mathrm{lin}})}{(Z_{\mathrm{lin}}+c Z_{\tilde{\exp}})(Z_{\mathrm{lin}}+\gamma Z_{\tilde{\exp}})}\;(\text{iff }\gamma=c);\qquad \mathrm{BFD}_{\mathrm{FIFO}}(O(B\log B))\equiv\mathrm{BFD}_{\mathrm{lin}}(O(B^2))\;\;(12/12,\;\text{LIFO}\;\neq);$$
   $$\mathrm{opt\text{-}gemma}:\;\frac{74599}{30322}=2.4602\times\;\mathrm{wall},\;\frac{904}{403}=2.2432\times\;\mathrm{CPU\text{-}s};\quad \mathrm{Modal}:\;\frac{292111}{2000}=\$146.0555\;\left(-\frac{12709}{2000}\right);\quad \mathrm{Wilson}_{4/37}\;\mathrm{ctr}=\frac{7401}{51052}.$$
-- **Cycle-16 `U-5` & `EMS` (`7fcba685`):**
+- **C16 `U-5`/`EMS` (`7fcba685`):**
   $$\Pi_{W^\perp}(x)=(I-W^\top W)x,\quad M(q)=\operatorname{diag}(\varepsilon+q_v),\quad S=\tfrac{1}{2}(M_{\mathrm{prop}}+M_{\mathrm{rec}})\;\;(\mathrm{PRH\;Fig.4}:\;\tfrac{121}{144}>\tfrac{1}{144},\;123/123\;\mathrm{VV});$$
   $$\mathrm{U5\;Regime\;A\;(178c)}:\;1.33\%\to 2.49\%\;\left(p_{\mathrm{Holm}}=\tfrac{68}{143},\;102/123\;\mathrm{zero\text{-}op}\right)\;\longleftrightarrow\;\mathrm{Regime\;B\;(\mathrm{Law\;2b})}:\;1.49\%\to\mathbf{19.85\%}\;\left(+18.36\mathrm{pp},\;13.32\times,\;p_{\mathrm{Holm}}=\tfrac{4}{1001},\;\mathrm{hub}\;18\to 9\right);$$
   $$\mathrm{EMS\;HMC}\;(E=\tfrac{x^2}{2},\varepsilon=\tfrac{1}{2}):\;\Delta H_{\mathrm{rej}}^{\mathrm{def}}=-\tfrac{855}{2048}\;(\tfrac{225}{2048})\;\to\;\Delta H_{\mathrm{rej}}^{\mathrm{optin}}=0,\;\mathrm{Var}_{\mathrm{Gibbs}}\;0.7534\to 1.02691\;(9.16\times),\;\mathrm{Schur}\;100\%\;\mathrm{vs}\;\mathrm{GS}\;0\%.$$
-- **Cycle-17 `U-1..5` (`50bcfbc0`):**
+- **C17 `U-1..5` (`50bcfbc0`):**
   $$Q_{\mathrm{safe}}=\operatorname{clamp}(62-\lceil\log_2 N\rceil-e_{\max}(M),-60,52)\implies \sum|\operatorname{round}(x_i 2^{Q_{\mathrm{safe}}})|<2^{63}-1\;(\mathrm{silikernels\#25}:\;r_t\equiv 1,\;5376/8023\to 1.11{\times}10^{-8}\;\mathrm{Triton});$$
   $$\|(W-\hat{W})D H_8\|_F^2=\|(W-\hat{W})D\|_F^2\;(\mathrm{siliquant\#146}:\;+8.92/+20.14\text{ dB},\;\mathrm{G\&A}\;\tfrac{969903}{409600}/\tfrac{453}{160},\;\mathrm{CW}\;+20.53\text{ vs }I_{15}\!\otimes\!H_{256}\;+12.57\text{ dB});$$
   $$\mathrm{Rebuilt\;SQLite}\;(8\mathrm{c}54\mathrm{bb}58,\;0/426\;\mathrm{stub}):\;\mathrm{mask}\;6.68\%\to\mathbf{16.68\%}\;(+10.00\mathrm{pp},\;p_{\mathrm{Holm}}=\tfrac{4}{1001},\;\mathrm{hub}\;44\to 10),\;\mathrm{raw}\;10.53\%\to\mathbf{29.92\%}\;(\mathrm{hub}\;48\to 9).$$
-- **Cycle-18 `LPI-14` (`fae1ea2e`):**
+- **C18 `LPI-14` (`fae1ea2e`):**
   $$f_a(\lambda)=\frac{\lambda}{\lambda+a}\;\;(a_c=1:\;a=\tfrac{3}{20}\Rightarrow\lambda^*=\tfrac{17}{20},\;\kappa:1000\to\tfrac{23000}{20003}\to\tfrac{469000}{460009};\;\;f_1^{(t)}(\lambda)=\frac{\lambda}{1+t\lambda});$$
   $$S_{ABA}(\varepsilon)-\exp(\varepsilon(A+B))=-\tfrac{\varepsilon^3}{24}[A,[A,B]]-\tfrac{\varepsilon^3}{12}[B,[A,B]]\;(\tfrac{5}{144}),\quad S_{ABA}-S_{BAB}=\tfrac{\varepsilon^3}{8}[[A,B],A+B]\;(\tfrac{1}{8});$$
   $$\mathcal{P}_{S^{d-1}}\!\circ\!\mathcal{W}_{3/2}:\;\operatorname{tr}(S)=1,\;\kappa:3\to\tfrac{7}{3}\;(\text{erases }a_c=1);\quad \det(\Pi_{W^\perp}X)=0;\quad K_{00}^{(t)}=\tfrac{1}{2t+1};\quad \tfrac{f_a(4)/4}{f_a(1)}=\tfrac{23}{83}.$$
-- **Cycle-19 `LPI-15` (`cd172813`):**
+- **C19 `LPI-15` (`cd172813`):**
   $$\mathrm{R1\;Attractor}:\;S_t\to(1-a)I_d\implies\|[Q,S_t]\|_F^2:\tfrac{313632}{25}\xrightarrow{5\;\text{pulses}\;\ge 3.32\times 10^{12}\times}0/1\;\;(\text{4D }1089.98\to 9.25{\times}10^{-16});$$
   $$\mathrm{R2\;NESS}:\;\Delta_{\mathrm{TR}}=\|S_{\mathrm{fwd}}^*-S_{\mathrm{rev}}^*\|_F=2.13431\;(\text{vs }D=I:\;1.34{\times}10^{-16});\quad \Gamma=\tfrac{p_0p_1p_2}{q_0q_1q_2}=\tfrac{12}{1}\implies J_{\mathrm{loop}}=\tfrac{11}{26}>0\;(\Gamma=1\Rightarrow 0),\;\Lambda_2=\tfrac{41}{26};$$
   $$\mathrm{R3\;Horizon}:\;\det(\Pi_{W^\perp})=0/1,\quad \mathcal{A}_\tau(r_1)=\mathcal{A}_\tau(r_2)=(0,0,-\tfrac{1}{4},-\tfrac{1}{4}),\quad \mathrm{EndocrineGate}(g=0)\mapsto(0,0).$$
-- **Cycle-20 `continuum#44`/`math0#83` (`388 []`):**
+- **C20 `cont#44`/`math0#83` (`388 []`):**
   $$f_a^{(\alpha)}(\lambda)=\frac{\lambda}{a^\alpha+\frac{1-a^\alpha}{1-a}\lambda},\quad \kappa_\infty(a>1)=\frac{\lambda_{\max}(a-1+\lambda_{\min})}{\lambda_{\min}(a-1+\lambda_{\max})}=\frac{340}{7},\quad \mathrm{CM}=8\det^2=392,\quad [\|u\|^2 P_{u^\perp}, D]_{ij}=u_i u_j(d_i-d_j).$$
-- **Cycle-21 Braids (`d8ef23fc`):**
+- **C21 (`d8ef23fc`):**
   $$\tilde{W}_\alpha(\lambda)=\frac{\lambda}{\lambda+\alpha\bar{\lambda}}\;\;(\tilde{W}_\alpha(cS)=\tilde{W}_\alpha(S),\;\operatorname{tr}\in[\tfrac{d}{d+\alpha},\tfrac{d}{1+\alpha}]);\quad h_{\mathrm{NS}}(\lambda)=\lambda\left(\frac{3-\lambda}{2}\right)^2\;\left(g_{\mathrm{NS}}(2)=-1,\;\tfrac{5}{2}\to-\tfrac{65}{16},\;\mathrm{NS}\!\circ\!W_{3/20}:\tfrac{17}{20}\to\tfrac{31433}{32000}\right);$$
   $$W=\operatorname{diag}(\pi)R=W_{\mathrm{sym}}+\frac{J_{\mathrm{loop}}}{2}C_3\;\left(g_{\mathrm{eff}}=\frac{2399}{3120},\;J_{\mathrm{loop}}=\frac{11}{26}\right);\quad S_{ABA}(\varepsilon)S_{ABA}(-\varepsilon)=I\;\left(\|S_{ABA}-S_{BAB}\|_F^2=\tfrac{1}{8}\neq 0\right);\quad \det\tilde{H}=\tfrac{1}{4}\to\tfrac{7}{64}\to-\tfrac{5}{16}.$$
-- **Cycle-22 `pc-wsc#7` (`e050df2d`):**
+- **C22 `pc-wsc#7` (`e050df2d`):**
   $$a_t=\sqrt{\lambda_{\max}\lambda_{\min}}\implies\kappa_{t+1}=\sqrt{\kappa_t}\;\;(\mathrm{Woodbury}\;d{=}1024,r{=}16:\;0.076\text{ms},\;2162\times/2.54\times);\quad \mathrm{M2}:\;\mathrm{ridge}\;19.48>\mathrm{Mobius}_{k=2,3},\;\mathrm{Strang\;OOD}\;+4.34\text{dB},\;2\text{b}_{2\%}\;\tfrac{5823}{2048}=18.08\text{dB};\quad \mathrm{M3}:\;\mathrm{P@8}\;0.9883\;(+5.72\text{pp}).$$
 - **C23 H200 `U-3`/`U-1`/Meta (`#7361–63`):**
   $$\mathrm{U3\;H200}\;(336\;\mathrm{lin},\;g{=}128,\;\kappa_D{=}6.17\mathrm{M}):\;\mathrm{KL}_{\mathrm{leg}}\;33.03>\mathrm{KL}_{\mathrm{Str}}\;19.16>\mathrm{KL}_{\mathrm{iso}}\;1.6443>\mathrm{KL}_{\mathrm{unsc}}\;0.1850\;\;(\mathrm{CS\text{-}06}\;1/d_{\min});\;\;D7\;+40.04\text{dB},\;k_{\mathrm{bias}}\;-55.5\%\;\mathrm{KL}\;(40/40);$$
@@ -102,7 +102,9 @@
 - **C31 `CoreInit#1`+`Verge#3`×`P558..562`:**
   $$\mathrm{S1/S2}:\;b_{\mathrm{payload}}=2+20\rho=\tfrac{50043}{25000},\;C_k^*(M_k+\lambda I)=RG_k+\lambda R\;(\det 0\to\tfrac{3}{4},\;\mathrm{MSE}\;8\to\tfrac{40}{9},\;o=\tfrac{27}{7});\;\;4n(n+3)g^2<2^{63}{-}1\;(n_{\max}=722,\;\lambda_{\min}\ge\tfrac{271}{1024},\;n=607\text{ fails});$$
   $$\mathrm{S3/S4}:\;I_{\mathcal{E}_2}=I_{\mathcal{E}_1}+D_A(\rho_1\|\rho_2)\;\left(\tfrac{4}{1}=\tfrac{1024}{729}\cdot\tfrac{729}{256}\right)\;\leftrightarrow\;\mathrm{Farkas:193}\;\tfrac{7}{40};\;\;\mathrm{RSS}\;\tfrac{2863418}{104261}\;(27.46\times),\;\mathrm{EF}\;\tfrac{23255857}{20536}\;(1132.4\times),\;\mathrm{dead}\;7\to 0.$$
-- **C48 W11+`K-13` (`#7725`, `773c7dad`, `B61..64`+`hone#16`, `179 []`, `P591–596`):**
+- **C49 W12+H200 (`#7727`, `14d02470`, `19` PRs `+1,801 []`, `P597–599`):**
+  $$\mathrm{W12}:\;K_{3,3}\;|\det|\le 4<6,\;M_{\mathrm{crit}}{=}\tfrac{4096}{9},\tfrac{3125}{147},\;\tfrac{13}{2305}<\tfrac{1}{100},\;\tfrac{43602}{85},\;\tfrac{193773}{65536}<3,\;2^{-108}\;(1608),\;B_3:\sigma_1\sigma_2\sigma_1{=}\sigma_2\sigma_1\sigma_2,\;\mathrm{D8c{-}D8b}{=}\tfrac{92342}{10^6}\;(1.702{\times}),\;\mathrm{D7a/D7b}{=}2.059{\times}.$$
+- **C48 W11+`K-13` (`#7725`, `773c7dad`, `179 []`, `P591–596`):**
   $$\mathrm{W11}:\;\tfrac{\lambda^2}{2}{=}\tfrac{9}{2},\;\tfrac{106}{45}\;(\Delta q{=}{-}\tfrac{2025}{77614}),\;\tfrac{2}{d_1d_2}{=}\tfrac{1}{|\Gamma|},\;\tfrac{133}{4096};\;(7{\cdot}3280{+}1{=}22961,\;11,\;{-}3);\;c^{10}{>}R^{16};\;+\tfrac{67047}{87575};\;P_{16}|T_{30};\;H_{\mathrm{lin}}{=}\tfrac{7}{18}{<}\tfrac{1}{2}.$$
 - **C47 W10 (`#7723`, `8f193ef4`, `B54..60`, `287 []`):**
   $$\mathrm{W10_{1..4}}:\;\Delta_{\mathrm{Dit}}{=}\tfrac{2^{-59}}{3},\;14{+}3{\cdot}54{-}4{\cdot}44{=}0;\;\tfrac{52881}{4000},\;\det{=}\tfrac{7559}{400},\;{-}\tfrac{9}{4},\;\tfrac{5}{2^{20}}{>}2^{-18};\;4{\cdot}2^{62}{+}1{\equiv}2\;(3);\;\tfrac{288}{625},\;\tfrac{32}{45},\;47{\times};$$
@@ -134,23 +136,23 @@
   $$\mathrm{S1\text{--}S5}:\;(XD_a^{-1}H_8)(H_8^\top W_q^\top)=8XD_a^{-1}W_q^\top\;(\det H_{3/20}=\tfrac{7203}{1000},\;\mathrm{tol}\,10^{-5}{+}2\varepsilon_{32}|r|);\;\mathrm{flat}\;\tfrac{29}{3}\text{ vs }0/1\;(\mathrm{56B}\;S_5,\;\mathrm{where}(r{<}0,-1,r),\;1.12{\times}10^{-8});\;m(N{-}m{-}1){=}2;\;\tfrac{1}{2048}<\tfrac{3}{202}<\tfrac{161}{10618};\;|\Delta|\le\tfrac{7}{20}<\tfrac{1}{2}.$$
 - **C35 (`a2333cb3`, `10,745 []`, `162` repos):**
   $$\mathrm{C1\text{--}C6}:\;\mathrm{RTNE}\;5{\to}4\;(\tfrac{1}{17},\tfrac{9}{8});\;6(L{-}L^\circ)=12(c_2t^2{+}1)\;(156\text{ vs }168,\;r{=}13\;\text{-}\tfrac{1}{6});\;V''=\tfrac{2M(r{-}6M)}{r^3(r{-}3M)}\;(\tfrac{1}{640});\;[P,L]=L_t;\;\mathrm{JumpReLU}\;(2k{-}1)\mu<1\;(\det\tfrac{49}{125});\;g_0{=}10745\;[]\;.$$
-- **Cycle-34 (`#7545..#7561`, `b6fe2825`):**
+- **C34 (`b6fe2825`):**
   $$\mathrm{B1\text{--}B3}:\;\mathrm{MLA}\;\tfrac{217}{20}\;(\|[R_t,W_2]\|_F^2=\tfrac{32}{25}),\;O=\tfrac{25}{16}\;(-\tfrac{31}{112}\;\mathrm{DI},\;D=\tfrac{175}{64},\;\sum dS=0);\;\mathrm{OBS}\;\tfrac{72}{5}<18\;(\mathrm{LoRA{\times}NM}=2,\;\mathrm{RMS}=2);\;\mathrm{CS}\;1{\le}4\text{ vs }1>\tfrac{1}{9}\;(+1{\to}-1),\;\mathrm{K}_{H_8}\;8{\to}1,\;4497\;[]\;.$$
-- **Cycle-33 Pulse #28 (`#7518..#7544`, `c117a29a`):**
+- **C33 (`c117a29a`):**
   $$\mathrm{S1/S2}:\;\tfrac{28561}{39202}<\tfrac{81}{100},\;\tfrac{7+3\sqrt{5}}{16}>\tfrac{17}{20}\;(1125>1089),\;\tfrac{929}{1920},\;B(z)=2{-}z<\tfrac{13}{8}\;(z>\tfrac{3}{8}),\;P_s=I{-}ss^\top;\;4q^2=36,\;\tfrac{1235}{2}\times,\;\|R\|^2=\tfrac{1}{8},\;\mathrm{PSA}\;\tfrac{889}{144}\;(\det G=0);$$
   $$\mathrm{S3\text{--}S5}:\;\det Q(K_2,K_3,C_4)=0/4/0,\;C'=0{\iff}n=2;\;M_{\mathrm{LP}}(55,7,39)=49\,M_{\mathrm{LP}}(53,7,39)\;(143\mathrm{b});\;\mathrm{EF}\;\tfrac{7654}{505}\times,\;g_0{=}{+}1610\;[];\;r{\ge}41\;(x^*=\tfrac{12}{25},\;266).$$
-- **Cycle-32 Pulse #27 (`#7498..#7516`, `c88ca136`):**
+- **C32 (`c88ca136`):**
   $$\mathrm{S1/S2}:\;2496\mu^2{-}140\mu{+}1=0,\;4{\cdot}64^k,\;(D{-}\mu)^2=4h_1^2h_2^2,\;L=bY_1{-}(a{+}b)Y_2{+}aY_3,\;G=(x{-}m)^2(x{+}2m);\;\mathrm{W3N}:\;M(2h^d)=2h^d,\;r_{12}r_{13}r_{23}=q_1q_2q_3,\;\mathrm{Loew}=\tfrac{1}{5400},\;N_i^L=0;$$
   $$\mathrm{S3\text{--}S7}:\;\mathrm{HXv2}\;L=\tfrac{3}{4}\;(\mathrm{W3C}\;S{\ge}K,\;\mathrm{E8\text{-}DI}\;+0.95/+0.91,\;S_5\text{-irrep}\;G_{\mathrm{inv}}{+}\sigma(\beta)\Delta G_{\mathrm{std}}\;2.7237),\;\mathrm{W3B}\;(a^*{\sim}c_1\tfrac{d}{m}{+}c_2\sin^2\theta),\;\mathrm{M6}\;(D{-}I)^2=0\;\text{+Cayley},\;\mathrm{RelVerge}\;24\;[],\;\mathrm{McN}=\tfrac{3}{8}.$$
 
-## Slot 2 — Proofs & Obstructions
+## Slot 2 Proofs
 1. **`S105` (§2.1):** Deg $\le q^{k-2} < q^{k-1}$ $\Rightarrow$ $\mathcal{F}_{a_1} \cap \mathcal{F}_{a_2} = \emptyset$; $\le q^{k-3}$ $\Rightarrow$ $\operatorname{rk}_G(B_1 \cap B_2) \le k-2$; $|S|=0$ $A$ ($\operatorname{rk}_G = k-1$) $\Rightarrow$ $(B \setminus A) \leftrightarrow \{p_a\}$ (`A_2`: `97,246`/`28,392`).
 2. **Incentre (§2.2):** On $S^1$, $w_1/u_2 + u_2/w_1 = w_1/u_3 + u_3/w_1 \iff \frac{u_3-u_2}{w_1 u_2 u_3}(w_1^2 - u_2 u_3) = 0 \implies w_k^2 = (u_1 u_2 u_3)\overline{u_k} \implies \sum a_k w_k^2 = U \overline{\sum a_k u_k} = 0$.
 3. **$R_{\mathrm{opt}}$ (§2.3):** $P = 0_b \oplus P_2$, $Q = \alpha I_b \oplus (-\beta) I_r [\oplus (-\mu)]$ attains $\operatorname{rank}(P) = \max(1, \lceil R_{\mathrm{opt}} \rceil)$ via $r \ge bu/t \iff \frac{t^2}{b} + \frac{u^2}{r} \le \frac{t(u+t)}{b} < S$.
 4. **PR `#40` False:** `HoloSphere#45`, `QuatStrang`, `s117`, `S259` $I_1(V^{(B)})/I_1(V^{(A)})$, `S161`, `SchurSteklov`.
 5. **Guards:** $H = -I_3 \implies n_+(H) = 0 < (\operatorname{tr} H)^2/\|H\|_F^2 = 3$; $\min p_{\mathrm{Holm}} = m / (B + 1)$ (`19/1001`); $2I$ (`14.4k`) ord `5`.
 
-## Slot 3 — Seams
+## Slot 3 Seams
 1. **`C1+C2+C8`:** `P M P^\top = L D L^\top` $\leftrightarrow$ $\Lambda_2$ $\leftrightarrow$ $\tau G_A - G_A G_B G_A \succeq 0$ $\leftrightarrow$ `n=8` (`51>49`) $\leftrightarrow$ `gfq`.
 2. **`NeDO`$\times$`Caelis` $SO(3)$:** `optifab#30` $\leftrightarrow$ `caelis` ($SO(d)$: `35.2%->8e-16`, `cond 259`).
 3. **`PC-WSC`$\times$`S220`:** `pc-wsc#5` $\leftrightarrow$ $R_t(b_k)$ (`2.56bpw`).
@@ -158,12 +160,12 @@
 5. **`S129`:** $\rho = 0.7877$ + `P_CTW` in `epistemic_health_check` + `crystal_formula_check`.
 6. **`Caelis`/`C3`:** `206 []`, $O(N^3)\to O(N d^2)$, $K_4$, $\frac{K-1}{K^3}$; $C(A)=(I-A)(I+A)^{-1}$ ($S^\dagger S=I$, `10/109999`).
 
-## Slot 4 — PI Threads
-- **Live (`LPI-01..28,31..55`):** **`LPI-55` `K-13` (`27 []`)**, **`LPI-54` W11 (`B61..64`+`hone#16`, `7666266713`, Fig-36 retracted)**, **`LPI-53` (`#24`)**, **`LPI-51` `272`**, **`LPI-49` `K-12`**, `LPI-48` $\mathcal{R}_{\mathrm{split}}$.
-- **Rescued (`67/67`):** `HWI-204.1/340.1/380.1–3/472.1/608.3/609.1/618.1` ($\Delta^3$)`/644.1–645.1/190.1`.
+## Slot 4 PI
+- **Live:** **`LPI-58` H200 (`siliquant#161`, `$7.49`, Strike C)**, **`LPI-57` `4/4`**, **`LPI-56` `f0#82/#86`**, **`LPI-55` `K-13` (`27 []`)**, `LPI-53`, `LPI-48` $\mathcal{R}_{\mathrm{split}}$.
+- **Rescued:** `HWI-204.1/340.1/380.1–3/472.1/608.3/609.1/618.1` ($\Delta^3$)`/644.1–645.1/190.1`.
 
-## Slot 5 — Active State
-1. **Guards:** `GAP-01`; NO `leanchecker --help`; `$0`; `WC_PRIV=0`; `0` B24; `AGENTS.md` untouched.
-2. **W12 (`UNLOCK_FRONTIER#60`):** `SUBQ #1..#7` braids + `VIBE-E1` + Pulse-5 reserves + `4M` manifest.
-3. **C48 (`#7725`, `WIP 22/25`):** W11+`K-13` (`B61..64`+`hone#16`, `179 []`, `P591–596`), RAG `1,791`N/`25,268`E (`342c1fc5`), `773c7dad` `7/7`, `ground0#13` `7666266713`, `K-07..12 PASS`, `diagnose 100.0`, `SOP-8` `#146`.
-- `watermark_board_seq`: `7725` | `cycle`: `48` | `model_target`: `gemini-4-neon-xhigh`
+## Slot 5 State
+1. **Guards:** `GAP-01`; no `--help`; `$0`; `WC_PRIV=0`; `0` B24; `AGENTS.md` RO.
+2. **W13 (`#62`):** Strike C, `P_CTW`, `VIBE-E5`, `LPI-18` GGUF.
+3. **C49 (`#7727`, `WIP 17/25`):** W12 (`19` PRs `+1,801 []`) + H200 A+B (`$7.49`, `HF ~$113.67`), RAG `1,782`N/`25,242`E (`bf4de365`), `14d02470` `8/8`, `g0#13` `7669790773`, `f0#86`/`#82`, `3/3` `SUBQ`, `K-07..12 PASS`, `diagnose 100.0`, `SOP-8` `#147`.
+- `watermark_board_seq`: `7727` | `cycle`: `49` | `model_target`: `gemini-4-neon-xhigh`
