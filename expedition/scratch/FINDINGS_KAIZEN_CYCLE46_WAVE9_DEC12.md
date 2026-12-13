@@ -1,0 +1,21 @@
+# Kaizen Cycle 46 Receipt — Wave-9 Unification (`B50..B53`, `22/22`) & `SOP-8` Pass `#144` (`#7721`)
+
+- **Scope & Guards:** Unified Wave-9 (`B50..B53`, **`22/22`** consecutive Waves 6–9 across **`16`** independent domains, `0` new repos); `$0` GPU, `0` Lean builds, `WC_PRIV=0`, `0` private `B24`/client bytes, `H4` (`0`-Claude), `HOME=0`, `PYC=0`, `AGENTS.md` untouched.
+- **Independent Exact-$\mathbb{Z}/\mathbb{Q}$ Oracle (`5/5 PASS`, `3x -I/-O/-W` bit-exact, `0` floats/`assert`s):**
+  - Script `scratch/verify_c46_wave9_unification_dec12.py` (`sha256:b1156f947fbd`) -> Cert `scratch/C46_WAVE9_UNIFICATION_CERT_DEC12.json` (`sha256:098bbda2b33a0a48`).
+  - **`B50` (`Foundation-0/bayt-al-hikma#32@fcb385f3`):** Contraction $L=49/40000<1/800$, base-60 unit $\sin 1^\circ$ `0;01,02,49,43,11,14,44,16,26,18,...` (`18` exact vs `17` binary64; `+12/60^10` -> `27` vs `26`), `e=1/238` midpoint `<=0.995102` vs `5037/28°` `[1.016548,1.016549]`, `25%` Huber `54/60` (`0` FA) vs OLS `174/180` FA (`26.13M/s`).
+  - **`B51` (`aska-physical/funi-floors#14@f18f8419`, CI `2/2` green):** 7-input masonry box passes nominal, `128/128` corners, & `j/15..32` grids yet `x/L=5/24` hits kern excess $e-t/6=245/24-6123/600=1/300\;\mathrm{mm}$, thicknesses `245/4±2^-49` alias in binary64, `23,478->12,906->5,022` (`-146/239 = -61.09%`) -> `36` Pareto (`43.56M` boxes/s).
+  - **`B52` (`Foundation-0/astr0#12@b5f176ff`):** Uniform `10k/50k/100k` grids hit `0` nodes on both two-transit bands, Cycle `10,000` folds to `9999999999/10^11 < 1/10 d` vs binary64 outside, `25%` Huber `26/32` TR & `32/32` RV (`0` FA) vs `1/32` BLS & `0/32` LS (`1.97M` scans/s).
+  - **`B53` (`Moissanite-Labs/hone#15@0683bb68`, CI `2/2` green + Lean `103/103`):** `48,384` grid passes miss peaks $\rho=1+(4,2,1)/2^{35}$, minimal shrink `(2052,2050,2049)/2^35` -> $1-2^{-24}$, Karp $D(d,b)=4096+2+\frac{3}{2}db$ (`4096/4110` `+14`..`4096/4146` `+50`, post-`4096`-tick miss), `0`-ULP across `414,084` lanes/outputs (`60.30M` checks/s).
+- **Public `apros` Append (`Foundation-0/ground0#13`):** `https://github.com/Foundation-0/ground0/issues/13#issuecomment-7664312863` (`4/4` `HTTP 200`, `0` internal IDs/priv/AI/paths/clichés, `audit-check PASS`).
+- **Zero-Loss Crystal Compaction (`crystal_formula_check.py ok: True`):**
+  - `coordinator_crystal.md`: **`21,664 / 23,500 B`** (`-2,151 B`), **`292` eqs** (`+2`, `0` loss); `kaizen-core.md`: **`31,037 / 32,000 B`** (`-1,639 B`), **`119` eqs** (`+1`, `0` loss).
+- **RAG, Interpositions & Health Gates (`ALL PASS`):**
+  - `epistemic_rag.sqlite`: **`1,762` nodes / `24,930` edges** (`460`P, `377` public Astra receipts, `graph_sha256:d2f9c22c2c87`, `db_sha256:30ef25e2d7b2`, `wc_priv=0`, `home=0`); `INTERPOSE_C46_PORTALS` (`69e732e10e6b`, `2/7`), `INTERPOSE_C46_CAELIS` (`41ff986adca6`, `rot_margin 0.176047`).
+  - `epistemic_health_check.py`: **`HEALTHY 0/0`** (`K-07..12 ALL PASS`, `WIP 21/25`, `rag_age=0.06h`, `K-12` `top2=9/13`, `ortho=4/13`, `H=97/338`); `aletheia diagnose`: **`HEALTHY 100.0`** (`0/0`); `11/11` files `audit-check PASS`; watermarks (`cycle=51, seq=7721, scan=89`), `PI_IDEAS_LEDGER`, `EXPERIMENTATION_QUEUE` (closed `EXP-W8`, queued `EXP-W10`), `UNLOCK_FRONTIER ## 58.`, `CONVERGENCE_WEAVES`, `KAIZEN_CHANGELOG`, & `AUDIT_LOG` updated.
+- **`SOP-8` Pass `#144` (`Foundation-0/aletheia-corpus#5`, FF `a003d4d0..af8a2682`, signed `-s`, `OPEN/MERGEABLE/CLEAN`):** `19,432` tracked files (`2.47 GB`, `seq=7721`), `live_secrets=0`, `BAD_PATHS=0`, `NEW_LEAKS=0` (`B24`+HALO/WC excl.), `3x -I/-O/-W` (`a53c5393958b3424`), `SHA256SUMS OK` (`0a5972a575a38909`).
+- **Top 4 Wave-10 Untouched GDM Targets (`0` New Repos, `UNLOCK_FRONTIER ## 58.`, `2/4` `SOP-28` Tangential):**
+  1. `W10-1` (`math0`+`incentre-lattices`): `formal-conjectures` `Conway99`/`Borsuk`/`Dittert`/`BinaryGolay` exact-$\mathbb{Z}/\mathbb{Q}$ & Pure-`Init` `[]`.
+  2. `W10-2` (`verge`+`math0`, Tangential #1): `cryptids` `StackReduction` / BB6 shift-rule reachability certificates.
+  3. `W10-3` (`math0`+`gfq`, Tangential #2): `superhuman` Cohen–Lenstra finite-field exact rational moments.
+  4. `W10-4` (`aletheia`+`silikernels`): `code-verification` adversarial bug-injection non-vacuity gate + `R5` mutation + `0`-ULP C11.

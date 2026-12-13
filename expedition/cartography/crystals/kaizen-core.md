@@ -102,6 +102,9 @@
 - **C31 `CoreInit#1` (`234 []`) + `Verge#3` $\times$ `P558..562` (`6c39eac8`):**
   $$\mathrm{S1/S2}:\;b_{\mathrm{payload}}=2+20\rho=\tfrac{50043}{25000},\;C_k^*(M_k+\lambda I)=RG_k+\lambda R\;(\det 0\to\tfrac{3}{4},\;\mathrm{MSE}\;8\to\tfrac{40}{9},\;o=\tfrac{27}{7});\;\;4n(n+3)g^2<2^{63}{-}1\;(n_{\max}=722,\;\lambda_{\min}\ge\tfrac{271}{1024},\;n=607\text{ fails});$$
   $$\mathrm{S3/S4}:\;I_{\mathcal{E}_2}=I_{\mathcal{E}_1}+D_A(\rho_1\|\rho_2)\;\left(\tfrac{4}{1}=\tfrac{1024}{729}\cdot\tfrac{729}{256}\right)\;\leftrightarrow\;\mathrm{Farkas:193}\;\tfrac{7}{40};\;\;\mathrm{RSS}\;\tfrac{2863418}{104261}\;(27.46\times),\;\mathrm{EF}\;\tfrac{23255857}{20536}\;(1132.4\times),\;\mathrm{dead}\;7\to 0.$$
+- **C47 W10 (`#7723`, `8f193ef4`, `8/8`, `B54..60` `29/29`, `287 []`, `P583–590`):**
+  $$\mathrm{W10_{1..4}}:\;\Delta_{\mathrm{Dit}}{=}\tfrac{2^{-59}}{3},\;14{+}3{\cdot}54{-}4{\cdot}44{=}0;\;\tfrac{52881}{4000},\;\det{=}\tfrac{7559}{400},\;{-}\tfrac{9}{4},\;\tfrac{5}{2^{20}}{>}2^{-18};\;4{\cdot}2^{62}{+}1{\equiv}2\;(3);\;\tfrac{288}{625},\;\tfrac{32}{45},\;47{\times};$$
+  $$\mathrm{W10_{5..7}}:\;\mathrm{Sur}_{5,6,3}{=}\tfrac{30457050624}{30517578125},\;(2q{-}5)(q{-}1)(q{-}2)^2;\;\tfrac{11}{256}{<}\tfrac{1}{20}\;(75/75,\;124705{\to}0);\;\gamma{=}\tfrac{1}{128},\;p_{\mathrm{Holm}}{=}\tfrac{3}{8192}.$$
 - **C46 W9 (`#7721`, `098bbda2`, `5/5`, `B50..53` `22/22`):**
   $$\mathrm{W9_{1/2}}:\;L{=}\tfrac{49}{40000}{<}\tfrac{1}{800},\;18\text{ vs }17,\;54/60\text{ vs }174/180;\;e{-}\tfrac{t}{6}{=}\tfrac{245}{24}{-}\tfrac{6123}{600}{=}\tfrac{1}{300},\;\tfrac{245}{4}{\pm}2^{-49},\;-\tfrac{146}{239};$$
   $$\mathrm{W9_{3/4}}:\;\tfrac{9999999999}{10^{11}}{<}\tfrac{1}{10},\;26/32,32/32;\;1{+}\tfrac{(4,2,1)}{2^{35}}{-}\tfrac{(2052,2050,2049)}{2^{35}}{=}1{-}2^{-24};\;D{=}4096{+}2{+}\tfrac{3}{2}db\;(414084).$$
@@ -154,11 +157,11 @@
 6. **`Caelis`/`C3`:** `206 []`, $O(N^3)\to O(N d^2)$, $K_4$, $\frac{K-1}{K^3}$; $C(A)=(I-A)(I+A)^{-1}$ ($S^\dagger S=I$, `10/109999`).
 
 ## Slot 4 — PI Threads
-- **Live (`LPI-01..28,31..52`):** **`LPI-50/52` W8–9 `8/8` (`22/22`, `ground0#13` `7664312863`)**, **`LPI-51` `272` arch**, **`LPI-49` `K-12`**, `LPI-48` $\mathcal{R}_{\mathrm{split}}$, `LPI-44..47`.
+- **Live (`LPI-01..28,31..53`):** **`LPI-53` `Qwen4/Nanbeige4.3` (`B57/59`, `#24`)**, **`LPI-50/52` W8–10 `29/29` (`ground0#13` `7665290528`)**, **`LPI-51` `272` arch**, **`LPI-49` `K-12`**, `LPI-48` $\mathcal{R}_{\mathrm{split}}$.
 - **Rescued (`67/67`):** `HWI-204.1/340.1/380.1–3/472.1/608.3/609.1/618.1` ($\Delta^3$)`/644.1–645.1/190.1`.
 
 ## Slot 5 — Active State
 1. **Guards:** `GAP-01`; NO `leanchecker --help`; Modal `$0`; `WC_PRIV=0`; `0` B24; `AGENTS.md` untouched.
-2. **W10 (`UNLOCK_FRONTIER#58`):** `W10-1` `Conway99/Borsuk/Dittert/Golay`; `W10-2` `cryptids`; `W10-3` `superhuman`; `W10-4` `code-verification`.
-3. **C46 (`#7721`, `WIP 21/25`):** W9 (`B50..53` `22/22`, `16` dom), RAG `1,762`N/`24,930`E (`d2f9c22c`), `098bbda2` `5/5`, `ground0#13` `7664312863`, `K-07..12 PASS`, `diagnose 100.0`, `SOP-8` `#144`.
-- `watermark_board_seq`: `7721` | `cycle`: `46` | `model_target`: `gemini-4-neon-xhigh`
+2. **W11 (`UNLOCK_FRONTIER#59`):** `W11-1` `quantum` Brorsen TRK; `W11-2` `math0/physics0` `375`-rxn/SQG/HLLE; `W11-3` `hone` `LoopSplit`+`B57`+`B59`+`B53`; `W11-4` `quantum/gfq` QWalk/ProofVMM.
+3. **C47 (`#7723`, `WIP 22/25`):** W10 (`B54..60` `29/29`, `287 []`, `P583–590`), RAG `1,780`N/`25,170`E (`312030a8`), `8f193ef4` `8/8`, `ground0#13` `7665290528`, `K-07..12 PASS`, `diagnose 100.0`, `SOP-8` `#145`.
+- `watermark_board_seq`: `7723` | `cycle`: `47` | `model_target`: `gemini-4-neon-xhigh`

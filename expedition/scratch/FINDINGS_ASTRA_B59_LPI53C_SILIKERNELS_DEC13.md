@@ -1,0 +1,18 @@
+# Loop-pass eviction, two-plane shared memory and depth mixing
+- PR https://github.com/Moissanite-Labs/silikernels/pull/30
+- Signed-off commit `67b2a1c4ab23c348754bca583c69b27bb3e9eae4` on `feat/exact-doorbell-expdec-dda-nonvacuity`.
+- 12 new files, 2,305 additions, 0 deletions. No overlap with main or the six existing open PRs.
+- The shared spill address passed all 654 single-pass traces and all 28,928 two-request prefixes. With two passes and two slots, request five returned 3 to pass zero instead of 1.
+- For T=1…8, 28,928 serial words, 3,176 interleavings and 122,912 long-run drains yielded 124,705 shared-address errors and 0 guarded errors in 251,328 reads. Replays 65,536 epochs apart were rejected.
+- Two planes, 12 geometries, 33 stages, 1,728 warps with 32/32 distinct banks. Plain strides 36/40 gave 4/8-way conflicts, the swizzle typo gave 2-way and the overrun reached word 4,096.
+- Modulo GDN covered 19,008 lanes in 256 geometries. At HK=16, HV=32, contiguous grouping mispaired lanes 1–30. All 30 caught with 0 false alarms.
+- DDA used 256 matched synthetic trials and four taps. The gate requires ≥2% MSE reduction at <5% added arithmetic. The measured operation count was 11/256 or 4.296875%.
+- PASS under decay, MSE 35,014,831.00 → 14,547,229.70, lift +58.45%. Uniform +47.99%, shuffled +35.75%.
+- PRUNE with stale features, MSE 5,884,772.25 → 9,088,607.91, lift −54.44%. Uniform −24.00%, shuffled −4.24%.
+- Detected 75/75 injections (25 cache, 26 tile/dispatch, 24 depth), 75/75 clean controls accepted, 0 vacuous passes. Six separate guard or mutant neutralisations failed as intended.
+- All three isolated Python modes and both strict C11 builds matched byte for byte. SHA-256 `9c15a0dd073084624883434f3de527cd0f990d30991e7bf1d644aa396d5d84b5`.
+- ASan/UBSan clean after fixing a fixture bound. Optimised median 63,609,627 checks/s across three runs of 16M checks, counting a whole warp as one.
+- Pure Init Lean 4.36.0, 35/35 theorems with [] axioms. `leanchecker --fresh Guard` returned 0. Peak RSS in the final staged run was 160,680 KiB.
+- Existing CPU, AVX2 and RoPE tests passed, peak 240,780 KiB. A discarded default-Init probe exceeded the RAM cap at 456,196 KiB before narrowing the import.
+- One non-blocking CI snapshot at 2026-12-13 03:30 UTC showed all 22 checks pending (exit 8). No polling.
+- Scope covers a CPU model, bounded executable schedules, the abstract protocol with exclusive keys, and synthetic recall. No device or trained-workload claim. Read-only inspiration, zero weights.

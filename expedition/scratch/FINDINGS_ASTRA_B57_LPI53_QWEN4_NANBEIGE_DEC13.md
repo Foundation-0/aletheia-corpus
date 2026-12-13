@@ -1,0 +1,19 @@
+# Tied calibration, four-stream mixing and gated delta feedback
+- [PR #156](https://github.com/Moissanite-Labs/siliquant/pull/156) open on `feat/exact-looped-birkhoff-gdn-qwen4-nanbeige`.
+- Signed-off commit `3225be0e261cd193fb62a5b6552463c0ff8bc852` adds 11 files, +1,868 / −0 under `looped_birkhoff_gdn_certs/`. Clean tree, no binaries or caches.
+- The joint Gram is H₀ + γH₁ + aI. Every legal quadratic displacement must have non-negative loss gap. Exhaustive signed grids use a = 1/16.
+- Frozen MSE in joint / first / RTN order, divided by 1,024. At 2 bits 305 / 625 / 785 saves 51.20% / 61.15%. At 3 bits 65 / 225 / 145 saves 71.11% / 55.17%.
+- Tied rollout MSE in the same units. At 2 bits 337 / 625 / 785 saves 46.08% / 57.07%. At 3 bits 65 / 225 / 233 saves 71.11% / 72.10%.
+- Matched isotropic MSE 61/1024 and 13/1024 gives 0% gain. Repeated data generally requires scaling the ridge to preserve the fit.
+- 4×4 eight-pass infinity gains INT4 1.06423595, bfloat16 1.00783926, INT6 1.06662790 and transpose 1.06655226. Alternating gives 1.03392963 at four and 1.06673723 at eight.
+- Non-negative Frobenius projection restores unit margins and switched gain 1. One Q8_0 half-scale step takes peak row/column sum from 524499/524288 to 131003/131072.
+- GDN pure decay cancels previous residuals. Rank-one writes leave αβ(r·k)k. For α = 63/64 and 127/128 at 4 and 6 bits, limiting per-coordinate drift falls 47× from 47/64 to 1/64.
+- Gain 4 clips at step 54 then residuals diverge. At layer zero 2 bits oscillate, 8 bits hold 47/64 by step 285. Zero extra persistent cache requires live residuals.
+- 40 × 256 routed experts, 25,757,040 / 25,757,784 bits (3.249906 bpw). Routed weighted SSE 1,495,007,232 vs uniform 3-bit 3,425,894,400.
+- 60 GDN + 40 QSA replacements preserve all 811 other byte strings and SHA-256 digests. HK 16, HV 32. Modulo qh = vh % HK gives 0 wrong pairs, contiguous gives 30/32.
+- Three isolated Python modes and strict C11 O3 / O1 ASan+UBSan agree on common JSON SHA-256 `159bd62cdd071ebd13cff79911a762bfd60ae5a50169c9c7260bb05f5eca5fab`.
+- Optimised C verified 16,777,216 mixed cases in 0.426353 s, 39,350,544 cases/s. CPU three-mode suite, 43 permutation tests and 12 site tests passed.
+- Lean 4.36.0 narrow Init, 38 theorems, all [] axioms. Final build 165,244 KiB RSS, `leanchecker --fresh LoopCertificates` RC 0 at 134,984 KiB. Highest observed study build 174,792 KiB.
+- An earlier standalone umbrella Init probe exceeded the memory limits and was stopped. The delivered certificate uses two narrow imports.
+- One `gh pr checks 156` snapshot returned 8 with all nine jobs pending. No polling.
+- Synthetic exact rational operators, linear and recurrent stress tests and fixture bytes only. No weights downloaded or live perplexity measurements. Hardware validation remains open.
