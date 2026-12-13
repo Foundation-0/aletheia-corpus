@@ -1060,3 +1060,15 @@ Canonical lock registry `LOCK-C1..C16` and convergences (A)–(E) are recorded i
 1. **`EXP-LPI59-STRIKE-E-QWEN4-H200` (`ACTIVE`, `1x h200`, `Moissanite-Labs/siliquant`, `EV/cost 85/1`):** Execute standalone $H$-orthogonal `REM(eps in [0.15, 0.30], k=64) + PC-WSC+DRQ` (dropping dominated pre-quant `WT-NREM` per `siliquant#168` `P1c` double-counting proof) + sparse MoE USWS off-diagonal co-activation measurement on live `Qwen/Qwen4-35B-A3B` to close the final `[In progress]` table of the AlphaXiv living sleep paper (`scratch/sleep_paper/`).
 2. **`EXP-G3C-SCHMITT-PGD` (`<= $2.00` `1x h200`, `Moissanite-Labs/siliquant#163`, `EV/cost 62/1`):** Test `bi0#5` Family-7 hysteretic Schmitt-trigger `erank` gate post-`D9e` on `Gemma-4-26B-A4B` to cure `D9e x C3b` OCR dip (`9/12 -> 12/12`) under `60`-step adaptive in-band PGD.
 3. **`EXP-SUBQ-ISLAND1` (`$0` CPU, `EV/cost 64/1`) & `EXP-LPI18` GGUF Wave-A:** Ship `P_CTW` claim-to-witness tomography (`85/85` mutants) and next `SOP-13` GGUF Pareto releases (`Qwen4-35B` / `Gemma-4-26B`) following `HF-PUBLISH-1`.
+
+---
+
+## 66. Cycle-53 Unlock Frontier — Universal Overdose Cliff (`3/3`), Sparse-MoE Router Amplification Law, & `LPI-60` Active Wave (`2026-12-13T20:40Z`)
+
+- **Two Cross-Architecture Empirical Laws Established (`siliquant#168@41f6e57f`, `#169@2dd8a63b`, `#170@a068fd20`; `12/12` CI GREEN; `VIBE-E13/14/15` verified):**
+  1. **3-for-3 Universal Overdose Cliff (`bi0#4` Thm 2):** `11.01x` (`Nanbeige4.3-3B` dense `eps 1.0->2.5`) $\leftrightarrow$ `12.49x` (`Inkling-2-Mini` 26.4B looped MoE `eps 2.00`) $\leftrightarrow$ `12.6x` (`Qwen4-35B-A3B` 256-expert MoE `eps 2.00`, `KLD 0.5764`).
+  2. **Universal Sparse-MoE Router Amplification Law:** Tiny weight perturbations amplify through deep top-$k$ MoE routers — folding exact FP32 `(W Q) Q^T -> bf16` (`rel_frob=3e-8`, `0.021%` weights touched) into `Qwen4-35B` causes **`3.83%` top-8 router flips and `0.022557` WT2 KLD** (echoed by `Inkling-2-Mini` router perturbation flipping `DreamRed` `+0.87% -> -1.60%` and `15.57%` flips in 3b RTN `WT-NREM` `0.4408` vs `0.2992`).
+- **Active Highest-EV Frontier (`20/25` WIP, `HF ~$68.8–$70.8` PI / `~$90.0–$92.0` ledger rem, `WC_PRIV=0`; `EXP-LPI60E` `Foundation-0/continuum#59@3505c840` `234 []` Lean -> `480` combined & `7,020` public catalogue total ALREADY SHIPPED!):**
+  1. **`HF-PUBLISH-2` (`EXP-HF-PUBLISH-2-QWEN4-35B`, `$3.50/$5.00`, `EV/cost 72/1`):** Eliminate the `0.0226` BF16 fold-back tax via online activation-side $O(d\log d)$ blockwise FWHT + `4.25b/5.25b PC-WSC+DRQ` (projected `~0.074 < 0.075` disjoint KLD), or ship zero-kernel-change `E2b` (`19.857 GiB`, `-10.49%` vs `C1e`, `12/12` OCR, honest `0.0963` disjoint KLD).
+  2. **`EXP-LPI60D` (`Goedel-Prover-V2-8B` -> `HF-PUBLISH-4`, `$3.10/$5.30`, `EV/cost 62/1`):** 100% `leanchecker --fresh` (`[]`) oracle evaluation of `4b PC-WSC+DRQ + REM` on locked Pure-`Init` Lean `4.36.0` trajectories.
+  3. **`EXP-LPI60C` (`Gemma-4-26B-A4B-it` -> `HF-PUBLISH-3`, `$6.02/$9.00`, `EV/cost 58/1`):** `USWS + FWHT x PC-WSC+DRQ + REM + G3c` Schmitt-`C3b` adaptive PGD braid (`30x128` `7/2032`) with `G0b` chat-template fix & router-pinning discipline.

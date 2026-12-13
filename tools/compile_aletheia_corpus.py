@@ -390,6 +390,7 @@ EXCLUDED_CORPUS_FILENAMES: frozenset[str] = frozenset({
     "f0_sweep_it12_raw.json",
     "f0_sweep_it13_raw.json",
     "INTERPOSE_PEER_F0_RIGID_BI0_DEC13.json",
+    "bench_halo_schmitt_ha.py",
 })
 EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({
     5681, 5684, 5786, 5787,
