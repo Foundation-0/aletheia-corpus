@@ -30,4 +30,5 @@ All files are under `studies/krawczyk-riesz-critical-points/`. No overlap with P
 - Independent local Arb diagnostic agreed on projected gradient containment, ambient constrained inertia and energy overlap for all 250 boxes.
 - Existing interval, rejection, known-case and certifier scripts passed. Arb counts 4, 9, 24, 29, 44 before and after byte-identical regeneration. Peak regression RSS 82,064 KiB.
 - Two legacy scripts call sys.exit during pytest collection, so they ran directly. The study is exercised locally because the existing workflows do not invoke it.
-- GitHub checks pending for the pushed commit.
+- [GitHub checks](https://github.com/Foundation-0/point-charges/pull/38/checks) pending at 2026-12-13 01:37 UTC. Python analysis passed. Actions analysis, verify and Juno remain queued. Combined CodeQL is neutral pending Actions analysis. No failures.
+- GitHub runner wait exceeded two hours. End-to-end time exceeded 20 minutes. Local verification stayed within budget.
