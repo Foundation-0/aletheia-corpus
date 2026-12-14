@@ -33,7 +33,7 @@ Independently verifies 5 cross-domain transfer seams across:
       1/1575) & Newton-Schulz/Zolotarev sign contraction; LPI-44 O3 Zagier Padovan
       d_w = d_{w-2}+d_{w-3} == Hoffman {2,3}* composition counts for w=0..14.
   S5 (Cross-Portfolio Exact Conservation Audits):
-      B1 blueprint-quote-engine#2 (450+450+100=1000, 45% manual-touch cut, 0/1000 false),
+      B1 [REDACTED_SECRET:private_org_ref]#2 (450+450+100=1000, 45% manual-touch cut, 0/1000 false),
       B2 hone#11 HX04 24B state (7+9+5+2+1=24, 11988/12000=999/1000, +69.792 pp vs EMA),
       B3 bayt#31 PAL physical-LF partition (9886+1413=11299, 85+10506=10591 valid),
       B18 siliquant#153 Scope-B exact KL cut (-24633/117733 ~ -20.92%).
@@ -564,7 +564,7 @@ def verify_s4_geodesic_cat0_pade_zagier() -> dict[str, Any]:
 
 def verify_s5_portfolio_conservation() -> dict[str, Any]:
     """S5: Exact conservation checks across B1, B2, B3, B18 verified primary receipts."""
-    # B1 blueprint-quote-engine#2
+    # B1 [REDACTED_SECRET:private_org_ref]#2
     b1_total = 450 + 450 + 100
     b1_manual_cut = Fraction(1000 - 550, 1000)
     require_ok(b1_total == 1000 and b1_manual_cut == Fraction(9, 20), "B1 partition mismatch")

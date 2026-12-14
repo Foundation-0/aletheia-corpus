@@ -1,13 +1,13 @@
 # Receipt: Private Blueprint Quote Engine Repo & `@abu-aska` Dataset Issue (Dec 12, 2026)
 
-- **Repository URL:** `https://github.com/aska-physical/blueprint-quote-engine` (local working copy: `[REDACTED_SECRET:unix_home_path]/Projects/blueprint-quote-engine`)
+- **Repository URL:** `https://github.com/aska-physical/[REDACTED_SECRET:private_org_ref]` (local working copy: `[REDACTED_SECRET:unix_home_path]/Projects/[REDACTED_SECRET:private_org_ref]`)
 - **Privacy Proof (`gh repo view --json isPrivate,visibility`):** `isPrivate: true`, `visibility: "PRIVATE"` (verified BEFORE `git push` and BEFORE issue creation).
 - **Commit SHA (`main`):** `ad937fdecc140b2c49d514e8d37f98c862ad6c21` (`42` clean source/schema/test files: C11+Lean 4 `cad_takeoff/` + `native/` + `formal/Check.lean`, modular `blueprint_engine/{parsers,vector_extract,glyph_decoder,verifier,rate_card,quote_engine,train_synth_char_cnn}.py`, synthetic JSON/CSV rate-card schemas, `Makefile`, `run.py`, `verify.py`, `apros` `README.md`).
-- **Collaborator & Access Status (`gh api repos/aska-physical/blueprint-quote-engine/collaborators`):**
+- **Collaborator & Access Status (`gh api repos/aska-physical/[REDACTED_SECRET:private_org_ref]/collaborators`):**
   - `abu-aska` (`shah 'dib`): **active** org `admin` (`admin/maintain/push/triage/pull: true`; `0` pending invites).
   - `ahrazzle`: **active** org `admin` (`admin/maintain/push/triage/pull: true`).
   - `orda-aska`: **active** org `admin`.
-- **Dataset Request Issue:** `https://github.com/aska-physical/blueprint-quote-engine/issues/1`
+- **Dataset Request Issue:** `https://github.com/aska-physical/[REDACTED_SECRET:private_org_ref]/issues/1`
   - **Title:** `Data & estimating rules needed to reach 100% accurate live quotes (@abu-aska)`
   - **State / Assignee:** `OPEN`, explicitly tagged `@abu-aska` in title+body and **assigned directly to `abu-aska`** (verified via `gh issue view`).
   - **Scope (`apros` voice, 0 client data):** 3–5 completed project sets (PDFs + filled final quotes, noting Dropbox currently holds blank templates only), unit-rate schedule + waste/markup/tax/rounding rules, drawing-to-quote mapping + top 5–10 estimating traps, hard abstention triggers + deliverable format, and strict Dropbox-only upload instructions.

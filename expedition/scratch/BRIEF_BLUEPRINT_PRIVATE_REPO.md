@@ -16,11 +16,11 @@
 2. **Verify GitHub Org, Permissions & `@abu-aska` Access:**
    - Check `gh auth status` and `gh api users/abu-aska --jq '{login,name}'`.
    - Check if any blueprint repo already exists under `aska-physical`, `Moissanite-Labs`, or `orda-aska`.
-   - Preferred owner: **`aska-physical`** (`LPI-36` practical engineering/construction org, matching the `aska` namespace), e.g., `aska-physical/blueprint-quote-engine` (`--private`). Check whether `orda-aska` can create a private repo in `aska-physical` and whether `abu-aska` is already a member of `aska-physical`. If `aska-physical` repo creation is unavailable to `orda-aska`, fall back to `Moissanite-Labs/blueprint-quote-engine` (`--private`) or `orda-aska/blueprint-quote-engine` (`--private`).
+   - Preferred owner: **`aska-physical`** (`LPI-36` practical engineering/construction org, matching the `aska` namespace), e.g., `aska-physical/[REDACTED_SECRET:private_org_ref]` (`--private`). Check whether `orda-aska` can create a private repo in `aska-physical` and whether `abu-aska` is already a member of `aska-physical`. If `aska-physical` repo creation is unavailable to `orda-aska`, fall back to `Moissanite-Labs/[REDACTED_SECRET:private_org_ref]` (`--private`) or `orda-aska/[REDACTED_SECRET:private_org_ref]` (`--private`).
    - Create the **PRIVATE** repo and immediately verify `isPrivate == true`.
    - Ensure BOTH `ahrazzle` (admin) and `abu-aska` (push/write so he can be assigned to issues and collaborate) have access (`gh api -X PUT repos/<owner>/<repo>/collaborators/abu-aska -f permission=push`, and same for `ahrazzle` with `admin` if not already an org admin). Note whether `abu-aska` is immediately active or has a pending collaborator invite.
 3. **Stage Clean Engine Code, Schemas & Verified Synthetic Tests:**
-   - Build a clean local working repo under `[REDACTED_SECRET:unix_home_path]/Projects/blueprint-quote-engine`.
+   - Build a clean local working repo under `[REDACTED_SECRET:unix_home_path]/Projects/[REDACTED_SECRET:private_org_ref]`.
    - Include the clean, modular zero-client-data engine code (C11/Python vector geometry extraction, exact-$\mathbb{Q}$ dimension/chain closure verifier, planar graph takeoff, dual quote-arithmetic checker, synthetic CharCNN32 character recognizer trainer/inference code without any client data, rate-card JSON/CSV schema template, and unit/synthetic test suite).
    - Run the full unit/synthetic test suite (`PYTHONDONTWRITEBYTECODE=1`, 3-mode `-I -B`, `-I -O -B`, `-I -B -W error` where applicable) and verify 100% PASS.
    - Run `aletheia audit-check --safety-scan` and verify `PASS` (`0` secrets, `0` host paths, `0` `__pycache__`, `WEIGHTS=0`, `0` client filenames/strings).

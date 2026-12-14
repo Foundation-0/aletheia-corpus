@@ -3,7 +3,7 @@ TANGIBLE_DELIVERABLE: Diagnose the Stage-2A.5 real-CAD accuracy collapse (17.05%
 WHY_FRONTIER_ULTRA: Local Neon worker executing strictly inside the private client vault to close the real-CAD domain gap on actual construction blueprints for PI's father & business partner.
 ANTI_ROTE_CONFIRMATION: Zero standalone textbook cert repos and zero rote Lean codification; 100% real commercial product engineering.
 
-# Brief: Strictly-Local Construction Blueprint Quote Extraction Architect (`blueprint-quote-engine`)
+# Brief: Strictly-Local Construction Blueprint Quote Extraction Architect (`[REDACTED_SECRET:private_org_ref]`)
 
 Load worker profile `[REDACTED_SECRET:unix_home_path]/.gemini/config/plugins/aletheia-research/profiles/engineer.md`.
 

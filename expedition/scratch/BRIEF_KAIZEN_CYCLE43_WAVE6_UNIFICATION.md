@@ -9,7 +9,7 @@ Since Cycle 42 (`SOP-8` Pass `#140`), Wave 6 produced **14 new verified receipts
 1. `FINDINGS_ASTRA_B22_OPENAI_TRANSVERSE_CAT0_DEC12.md` (`Moissanite-Labs/transverse-interp#11`, `8c85abb`)
 2. `FINDINGS_ASTRA_B23_OPENAI_VERGE_PRESSURE_LP_DEC12.md` (`Foundation-0/verge#15`, `ab0b636`)
 3. `FINDINGS_ASTRA_B23_OPENAI_ALGO_ML_DEC12.md` (`Moissanite-Labs/pc-wsc#13`, `652db37`)
-4. `FINDINGS_ASTRA_B24_OPENAI_ALGO_PHYS_DEC12.md` (`aska-physical/blueprint-quote-engine#2` — **PRIVATE! Keep strictly OUT of public `aletheia-corpus` & `ground0#13`!**)
+4. `FINDINGS_ASTRA_B24_OPENAI_ALGO_PHYS_DEC12.md` (`aska-physical/[REDACTED_SECRET:private_org_ref]#2` — **PRIVATE! Keep strictly OUT of public `aletheia-corpus` & `ground0#13`!**)
 5. `FINDINGS_ASTRA_B26_HONE_GT_EXPANDERS_DEC12.md` (`Moissanite-Labs/hone#12`, `32a2cf6` / `4bca65df`)
 6. `FINDINGS_ASTRA_B27_CONTINUUM_ALL_DATASETS_DEC12.md` (`Foundation-0/continuum#48`, `3f9574e8`)
 7. `FINDINGS_ASTRA_B29_SILIKERNELS_H1NEOLZR7F_DEC12.md` (`Moissanite-Labs/silikernels#28`, `145b6c1`)
@@ -40,9 +40,9 @@ Since Cycle 42 (`SOP-8` Pass `#140`), Wave 6 produced **14 new verified receipts
      - `Foundation-0/gravity#35` (`e54466f`, `22/22` exact-$\mathbb{Q}$ continuous-box AeST/Jeans certifier catching `(2.827,0)` FP misses + Holm-corrected RAR identifiability & `31.9×` outlier resistance),
      - `Foundation-0/rigid-realizations#24` (`00869ee`, exact-$\mathbb{Q}$ Krawczyk spatial records `G2560: 364 -> >=824`, `G640: 292 -> >=312`, `1,280` certified boxes + stiffness bounds & quadratic soft-mode obstruction),
      - `Moissanite-Labs/siliquant#155` (`ce639637`, honest destructive-interference pruning: pre-rotation outlier peeling cuts `GT-D4` PPL `-26.1%`, while `PC-WSC-W` + recalibrated Centered KIVI remains dominant at matched total bit budget).
-   - **ZERO internal IDs (`B34..B37`, `LPI-*`, `SOP-*`, `Track S*`), ZERO private repo details (`blueprint-quote-engine`, `pc-wsc`, HALO private!), ZERO `/home/<user>` paths, ZERO secrets!**
+   - **ZERO internal IDs (`B34..B37`, `LPI-*`, `SOP-*`, `Track S*`), ZERO private repo details (`[REDACTED_SECRET:private_org_ref]`, `pc-wsc`, HALO private!), ZERO `/home/<user>` paths, ZERO secrets!**
 4. **`SOP-8` Pass `#141` Secret-Scrubbed Sync to `Foundation-0/aletheia-corpus`:**
-   - Run the secret-scrubbed corpus compiler (`3x -I --verify-only`, `sha256sum -c SHA256SUMS`, `SECRET_SCRUB_RECEIPT.json` `0` secrets, **`WC_PRIV=0`**, **0 private `blueprint-quote-engine` bytes**, 0 conflicts) and push cleanly to `Foundation-0/aletheia-corpus`!
+   - Run the secret-scrubbed corpus compiler (`3x -I --verify-only`, `sha256sum -c SHA256SUMS`, `SECRET_SCRUB_RECEIPT.json` `0` secrets, **`WC_PRIV=0`**, **0 private `[REDACTED_SECRET:private_org_ref]` bytes**, 0 conflicts) and push cleanly to `Foundation-0/aletheia-corpus`!
 5. **Park Cleanly on `swarm_wait` (Tier-A Persistent — NEVER Self-Terminate!):**
    - Write `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_KAIZEN_CYCLE43_DEC12.md` (`<= 35L`).
    - Call `post_message` (`<= 8L`, `<= 1,500 B`, `@coordinator [done]` with receipt path, `K-07..12` + `crystal` + `diagnose` + `SOP-8` Pass `#141` SHA + `ground0#13` comment URL + top 3 unlocks) AND `swarm_wait(since=<head>)` in the same turn!

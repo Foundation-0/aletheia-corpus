@@ -26,7 +26,7 @@ Note: Build 20 is ALREADY running on `Foundation-0/math0` (Engine A: tensor spec
 - `Foundation-0/verge` (Exact-Q Fejér-Riesz Gram-SOS stability, Bloch-wave/multi-cell buckling)
 - `Foundation-0/ground0` (Exact-operator unifications, spectral/geometry theorems)
 - `Foundation-0/hist0ria` (Zolotarev / elliptic / continued-fraction / dead-branch silicon kernels)
-- `aska-physical/optifab`, `cfrp-truss`, `funi-floors`, `blueprint-quote-engine` (PRIVATE)
+- `aska-physical/optifab`, `cfrp-truss`, `funi-floors`, `[REDACTED_SECRET:private_org_ref]` (PRIVATE)
 
 ## Concrete Deliverables
 1. **Draft 2 `astra_value_gate`-validated GPT 6.3 Astra Ultra build briefs** (different repos from Build 20, strictly non-rote, zero Lean proof re-verification, CPU-only `< 1.3 GiB` RAM, concrete C11/Python/real-benchmark deliverables):

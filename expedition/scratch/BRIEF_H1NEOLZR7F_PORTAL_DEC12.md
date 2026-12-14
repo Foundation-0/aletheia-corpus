@@ -21,7 +21,7 @@ Perform an exhaustive, anti-skim (`K-11`) Author-Graph excavation of **ALL publi
      - **Open Live Streams:**
        - `Moissanite-Labs`: `siliquant#153` (`PC-WSC-W` beats `imatrix`), `pc-wsc#12` (`k_bias` `79.89%`, `Centered Hadamard` `-78.1%`, `B21` `thm:robust-cut-rank`, `GT-Thorp-192`), `hone#12` (`Arm 5` 24-B persistent state `100%` OOD), `transverse-interp#11` (`71/72` Fisher geodesics, 1-step full-metric NG, `B22` `CAT(0)` + KSY), `weft`/`weft-loom`, `aletheia`.
        - `Foundation-0`: `continuum` (`Caelis` $S^{d-1}$ radial Gram + `LPI-46` all-datasets continuum wave), `math0` (`PR #90` Stepanov/Padé + `B20` $\mathrm{Th}(\mathbb{R}_{\exp})$/Hoffman/`abc`), `verge#14` (Exact-$\mathbb{Q}$ Fejér–Riesz Gram-SOS), `incentre-lattices` (`B25` $L>67/130$), `hist0ria#6` (Zolotarev `Z10`, Gauss LNS, PGL(3), Arabic stereographic), `ground0`, `bayt-al-hikma`.
-       - `aska-physical`: `optifab#33`, `cfrp-truss#10`, `funi-floors#12`, `blueprint-quote-engine` (PRIVATE).
+       - `aska-physical`: `optifab#33`, `cfrp-truss#10`, `funi-floors#12`, `[REDACTED_SECRET:private_org_ref]` (PRIVATE).
        - Recent Portals: `openai/math` Dec 12 (`LPI-44`, `O1–O5`, 379 families) & `1337isnot1337/solved-conjectures` (`LPI-45`, `SC-O1..SC-O5`).
      - **Past Streams (Check `cartography/crystals/coordinator_crystal.md` & `cartography/RECOVERY_AND_CONVERGENCE_MAP.md`!):**
        - `S105` Affine Gabidulin $A_{5,17}$ / coline-partition matroids, `3-Charges` (`point-charges#26`), `SEAM-01` Rank Envelope, `S220/S222` Linear-RoPE `0-bpw` `k_bias`, `C1+C2+C8` Schur/Thomson/Farkas, `S19a/b` hyperspheric torus-knot, `S89–S90` / `Portal x/pi` / `Bayt al-Ḥikma` (`SOP-16`), `flyem` connectome / exoplanets, `OptiFab` `NeDO × Caelis` $SO(3)$ preconditioner!

@@ -1,6 +1,6 @@
 # Blueprint Quote Engine verification · 12 December 2026
 
-[Private PR #2](https://github.com/aska-physical/blueprint-quote-engine/pull/2) is open against main.
+[Private PR #2](https://github.com/aska-physical/[REDACTED_SECRET:private_org_ref]/pull/2) is open against main.
 Commit `6dca147fb48dc3b5509f3af87a9a4776adb50708`. GitHub confirmed private visibility before push.
 
 - The synthetic gate passed with 0/1,000 false releases, 450/450 invariant releases (100%), 450/450 verified ambiguity witnesses and 100 incomplete-scope holds.

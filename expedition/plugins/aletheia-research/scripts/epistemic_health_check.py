@@ -13,6 +13,10 @@ epistemic retention directly (`GAP-02..GAP-08` from `cave-expedition` Issue #39 
   - K-11: Portal anti-skim convergence depth check (`SOP-26` / `CS-36`): verifies recent portal
           batches in `frontier_portals.md` have matching convergence/braid receipts in
           `CONVERGENCE_WEAVES.md` or `scratch/PORTALS_*_CONVERGE*.md` (warning on skimmed portals).
+  - K-11b: GitHub repo portal `SOP-9`/`SOP-10` receipt check (`SOP-26` Option A): verifies
+          `scratch/portal_receipts/*.json` (`aletheia.portal_repo_excavate.v1`) carry valid
+          canonical SHA-256 digests, `branches_checked`, `open_prs_checked`, `contributors_expanded`,
+          `author_repos_enumerated`, and strict `isPrivate==False` public-only hygiene.
   - K-12: Tangential aperture & anti-tunnel-vision concentration check (`SOP-28` / `LPI-49`):
           classifies active open queue rows & recent frontier wave dispatches across 5 orthogonal
           pillars using exact-Q top-2 share (> 3/4), Herfindahl H (> 1/2), normalized Herfindahl
@@ -30,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 from fractions import Fraction
+import hashlib
 import importlib.util
 import json
 import os
@@ -286,6 +291,111 @@ def check_k11_portal_convergence_depth(exp: Path, *, recent_window: int = 10) ->
         "covered_portals": covered,
         "uncovered_portals": uncovered,
         "convergence_sources": conv_sources,
+        "warnings": warnings,
+    }
+
+
+_PORTAL_RECEIPT_SCHEMA = "aletheia.portal_repo_excavate.v1"
+
+
+def _portal_receipt_sha256(payload: dict[str, Any]) -> str:
+    body = {k: v for k, v in payload.items() if k != "receipt_sha256"}
+    canonical = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
+
+
+def check_k11b_repo_portal_receipts(exp: Path) -> dict[str, Any]:
+    """K-11b GitHub Repo Portal SOP-9/SOP-10 Receipt Check (SOP-26 Option A)."""
+    rdir = exp / "scratch" / "portal_receipts"
+    warnings: list[str] = []
+    valid_files: list[str] = []
+    invalid_files: list[str] = []
+    total_contributors = 0
+    total_author_repos = 0
+
+    if not rdir.is_dir():
+        return {
+            "gate": "K-11b",
+            "status": "PASS",
+            "receipts_checked": 0,
+            "valid_receipts": 0,
+            "invalid_receipts": [],
+            "total_contributors_expanded": 0,
+            "total_author_repos_enumerated": 0,
+            "warnings": [],
+        }
+
+    files = [p for p in sorted(rdir.glob("*.json")) if p.is_file() and not p.is_symlink()]
+    for p in files:
+        file_errs: list[str] = []
+        try:
+            data = json.loads(p.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, json.JSONDecodeError) as exc:
+            invalid_files.append(p.name)
+            warnings.append(f"{p.name}: invalid JSON ({exc})")
+            continue
+
+        if not isinstance(data, dict):
+            invalid_files.append(p.name)
+            warnings.append(f"{p.name}: receipt root is not a JSON object")
+            continue
+
+        if data.get("schema") != _PORTAL_RECEIPT_SCHEMA:
+            file_errs.append(f"bad schema {data.get('schema')!r}")
+
+        digest = data.get("receipt_sha256")
+        if not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+            file_errs.append("missing/malformed receipt_sha256")
+        elif digest != _portal_receipt_sha256(data):
+            file_errs.append("receipt_sha256 mismatch")
+
+        sop9 = data.get("sop9") if isinstance(data.get("sop9"), dict) else {}
+        sop10 = data.get("sop10") if isinstance(data.get("sop10"), dict) else {}
+        branches_checked = data.get("branches_checked", sop9.get("branches_checked"))
+        open_prs_checked = data.get("open_prs_checked", sop9.get("open_prs_checked"))
+        contributors_expanded = data.get("contributors_expanded", sop10.get("contributors_expanded"))
+        author_repos_enumerated = data.get("author_repos_enumerated", sop10.get("author_repos_enumerated"))
+
+        if branches_checked is not True:
+            file_errs.append("SOP-9 branches_checked!=True")
+        if open_prs_checked is not True:
+            file_errs.append("SOP-9 open_prs_checked!=True")
+        if not isinstance(contributors_expanded, list) or len(contributors_expanded) < 1 or not all(
+            isinstance(u, str) and bool(u.strip()) for u in contributors_expanded
+        ):
+            file_errs.append("SOP-10 contributors_expanded empty/invalid")
+        if (
+            not isinstance(author_repos_enumerated, int)
+            or isinstance(author_repos_enumerated, bool)
+            or author_repos_enumerated < 0
+        ):
+            file_errs.append("SOP-10 author_repos_enumerated invalid")
+
+        for author in sop10.get("authors", []) if isinstance(sop10.get("authors"), list) else []:
+            if isinstance(author, dict):
+                for r in author.get("public_repos", []) if isinstance(author.get("public_repos"), list) else []:
+                    if isinstance(r, dict) and r.get("isPrivate") is not False:
+                        file_errs.append(f"private repo leaked: {r.get('full_name')!r}")
+        for r in sop10.get("org_recent_public_repos", []) if isinstance(sop10.get("org_recent_public_repos"), list) else []:
+            if isinstance(r, dict) and r.get("isPrivate") is not False:
+                file_errs.append(f"private org repo leaked: {r.get('full_name')!r}")
+
+        if file_errs:
+            invalid_files.append(p.name)
+            warnings.append(f"{p.name}: " + "; ".join(file_errs))
+        else:
+            valid_files.append(p.name)
+            total_contributors += len(contributors_expanded)
+            total_author_repos += author_repos_enumerated
+
+    return {
+        "gate": "K-11b",
+        "status": "WARN" if warnings else "PASS",
+        "receipts_checked": len(files),
+        "valid_receipts": len(valid_files),
+        "invalid_receipts": invalid_files,
+        "total_contributors_expanded": total_contributors,
+        "total_author_repos_enumerated": total_author_repos,
         "warnings": warnings,
     }
 
@@ -737,6 +847,7 @@ def run_all(exp: Path, *, max_rag_age_hours: float = 96.0) -> dict[str, Any]:
         check_k09_rag_and_queues(exp, max_rag_age_hours=max_rag_age_hours),
         check_k10_claim_witness_spot(exp),
         check_k11_portal_convergence_depth(exp),
+        check_k11b_repo_portal_receipts(exp),
         check_k12_tangential_aperture(exp),
         check_k13_cognitive_diversity(exp),
     ]
@@ -771,6 +882,51 @@ def _self_test() -> dict[str, Any]:
         k11_ok = check_k11_portal_convergence_depth(tmp)
         if k11_ok["status"] != "PASS" or k11_ok["uncovered_portals"]:
             raise RuntimeError(f"K-11 failed to pass covered portals P998..P999: {k11_ok}")
+
+        # K-11b self-test: absent dir -> PASS, incomplete/tampered receipt -> WARN, valid SHA-256 receipt -> PASS
+        k11b_empty = check_k11b_repo_portal_receipts(tmp)
+        if k11b_empty["status"] != "PASS" or k11b_empty["receipts_checked"] != 0:
+            raise RuntimeError(f"K-11b failed empty-dir non-breaking PASS: {k11b_empty}")
+        pr_dir = tmp / "scratch" / "portal_receipts"
+        pr_dir.mkdir(parents=True, exist_ok=True)
+        bad_rec = {
+            "schema": _PORTAL_RECEIPT_SCHEMA,
+            "repo": "demo/bad",
+            "branches_checked": True,
+            "open_prs_checked": False,
+            "contributors_expanded": [],
+            "author_repos_enumerated": 0,
+            "receipt_sha256": "0" * 64,
+        }
+        (pr_dir / "demo__bad.json").write_text(json.dumps(bad_rec), encoding="utf-8")
+        k11b_bad = check_k11b_repo_portal_receipts(tmp)
+        if k11b_bad["status"] != "WARN" or k11b_bad["invalid_receipts"] != ["demo__bad.json"]:
+            raise RuntimeError(f"K-11b failed to warn on invalid receipt: {k11b_bad}")
+        (pr_dir / "demo__bad.json").unlink()
+        good_rec: dict[str, Any] = {
+            "schema": _PORTAL_RECEIPT_SCHEMA,
+            "repo": "demo/good",
+            "branches_checked": True,
+            "open_prs_checked": True,
+            "contributors_expanded": ["alice"],
+            "author_repos_enumerated": 4,
+            "sop9": {"branches_checked": True, "open_prs_checked": True},
+            "sop10": {
+                "contributors_expanded": ["alice"],
+                "author_repos_enumerated": 4,
+                "authors": [{"login": "alice", "public_repos": [{"full_name": "alice/x", "isPrivate": False}]}],
+                "org_recent_public_repos": [],
+            },
+        }
+        good_rec["receipt_sha256"] = _portal_receipt_sha256(good_rec)
+        (pr_dir / "demo__good.json").write_text(json.dumps(good_rec), encoding="utf-8")
+        k11b_ok = check_k11b_repo_portal_receipts(tmp)
+        if (
+            k11b_ok["status"] != "PASS"
+            or k11b_ok["valid_receipts"] != 1
+            or k11b_ok["total_author_repos_enumerated"] != 4
+        ):
+            raise RuntimeError(f"K-11b failed to pass valid SHA-256 receipt: {k11b_ok}")
         q_file = tmp / "cartography" / "EXPERIMENTATION_QUEUE.md"
         q_file.write_text(
             "| 1 | `EXP-Q1-HONE-QUANT` | 2026-12-12 | 10/1 | SiliQuant SmolLM2 GGUF quant | W1 | `QUEUED` |\n"
@@ -858,7 +1014,12 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(f"[epistemic-health] {report['overall_status']} (alerts={report['alert_count']}, warns={report['warn_count']})")
         for g in report["gates"]:
-            if g["gate"] == "K-12" and g["status"] == "PASS":
+            if g["gate"] == "K-11b":
+                print(
+                    f"  K-11b: {g['status']} (receipts={g['receipts_checked']}, valid={g['valid_receipts']}, "
+                    f"authors={g['total_contributors_expanded']}, author_repos={g['total_author_repos_enumerated']})"
+                )
+            elif g["gate"] == "K-12" and g["status"] == "PASS":
                 print(
                     f"  K-12: PASS (top2={g['top2_share']}, H={g['herfindahl']}, "
                     f"H*={g['norm_herfindahl']}, ortho={g['orthogonal_count']}/{g['total_items']})"

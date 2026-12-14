@@ -127,7 +127,7 @@ Source `=== FILE: foundation-0/continuum/studies/exact-torax-transport-boxes/fol
 **W02. Ibn al-Haytham, *Kitāb al-Manāẓir*: the aperture cone.**
 `=== FILE: heritage/primary/ibn_al_haytham_kitab_al_manazir_optics.md ===`. Own term: الثقبة (the aperture), الاستقراء/الاعتبار (induction/experiential falsification), and the exact sentence "إن الباحث عن الحقيقة ليس هو من يدرس كتابات القدماء".
 *Stage A→B.* For a planar object parallel to the image plane at distance \(d\), aperture to image plane \(d'\), the pinhole map is \(x'=-(d'/d)x\): an exact affine involution, \(M^2=(d'/d)^2I\).
-*Isomorphism.* `=== FILE: aska-physical/blueprint-quote-engine/native/pdf.c ===` `transform`/`concat` composes exactly these affine matrices; `clip_line` intersects the line with the aperture box by parameter slabs. Regime break: if the object plane is not parallel, the map is projective, \(x'=-d'x/(z+\delta x)\), and the affine model has a varying denominator the C code does not carry.
+*Isomorphism.* `=== FILE: aska-physical/[REDACTED_SECRET:private_org_ref]/native/pdf.c ===` `transform`/`concat` composes exactly these affine matrices; `clip_line` intersects the line with the aperture box by parameter slabs. Regime break: if the object plane is not parallel, the map is projective, \(x'=-d'x/(z+\delta x)\), and the affine model has a varying denominator the C code does not carry.
 *Benchmark.* Exact-Q: compare the affine composition against the projective evaluation for 1,000 rational points; kill if the relative discrepancy exceeds \(10^{-12}\) when the plane is tilted by more than 1%.
 
 **W03. Al-Battānī, *al-Zīj al-Ṣābī*: the chord recurrence.**
@@ -194,7 +194,7 @@ Every strike is add-only or a documented checker change in an existing repo; non
 | `P1_ML_KERNELS_ARCH` | `moissanite/transverse-interp` | 33 | 299,850 |
 | `P1_ML_KERNELS_ARCH` | `moissanite/weft-geosphere` | 31 | 199,672 |
 | `P1_ML_KERNELS_ARCH` | `siliconcordat/weft-c11` | 16 | 298,478 |
-| `P2_PHYSICAL_AND_FORMAL_MATH` | `aska-physical/blueprint-quote-engine` | 17 | 149,535 |
+| `P2_PHYSICAL_AND_FORMAL_MATH` | `aska-physical/[REDACTED_SECRET:private_org_ref]` | 17 | 149,535 |
 | `P2_PHYSICAL_AND_FORMAL_MATH` | `aska-physical/cfrp-masts` | 18 | 169,558 |
 | `P2_PHYSICAL_AND_FORMAL_MATH` | `aska-physical/cfrp-strengthening` | 22 | 122,340 |
 | `P2_PHYSICAL_AND_FORMAL_MATH` | `aska-physical/cfrp-truss` | 13 | 156,332 |

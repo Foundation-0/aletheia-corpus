@@ -26,7 +26,7 @@ You must inspect all three issues (including ALL comments, referenced PRs/repos,
      - Closing peer issues prematurely -> Do NOT close `f0#79`, `silistack#10`, or `dock#11` until the peer/PI confirms complete resolution!
 3. **External Writing & Hygiene Gate (MANDATORY):**
    - Read `[REDACTED_SECRET:unix_home_path]/.agents/skills/apros/SKILL.md` before posting ANY GitHub PR or issue comment.
-   - Zero internal tracking IDs (`B36`, `LPI-*`, `SOP-*`, `K-12`, `#7702`), zero host paths (`[REDACTED_SECRET:unix_home_path]`), zero secrets, zero mention of private repos (`blueprint-quote-engine`, private `pc-wsc`, private HALO repos) in public org issues or PRs!
+   - Zero internal tracking IDs (`B36`, `LPI-*`, `SOP-*`, `K-12`, `#7702`), zero host paths (`[REDACTED_SECRET:unix_home_path]`), zero secrets, zero mention of private repos (`[REDACTED_SECRET:private_org_ref]`, private `pc-wsc`, private HALO repos) in public org issues or PRs!
    - Verify any temp clone/worktree created under `/tmp` or `[REDACTED_SECRET:unix_home_path]/Projects/` is cleaned up before finishing (`git status` clean).
 4. **Deliverables:**
    - Write full audit + action summary + Class-2 destructive sign-off checklist to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_ORG_CLUTTER_TRIAGE_DEC12.md` (`<= 80` lines, exact URLs, SHAs, exact proposed archive/merge/transfer table).

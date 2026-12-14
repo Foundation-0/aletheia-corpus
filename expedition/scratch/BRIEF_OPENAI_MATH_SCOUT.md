@@ -21,7 +21,7 @@ The PI just flagged **`https://github.com/openai/math`** as a high-priority fron
      - `Foundation-0/ground0`, `Foundation-0/verge` (just landed **Build 16** continuous Brillouin torus $\mathbb{T}^d$ Fejér–Riesz Gram-SOS!)
      - `Foundation-0/hist0ria` & `Foundation-0/bayt-al-hikma` (`SOP-16`!)
      - `Moissanite-Labs/siliquant`, `Moissanite-Labs/pc-wsc`, `Moissanite-Labs/hone`, `Moissanite-Labs/transverse-interp`
-     - `aska-physical/optifab`, `aska-physical/cfrp-truss`, `aska-physical/funi-floors`, `aska-physical/blueprint-quote-engine`
+     - `aska-physical/optifab`, `aska-physical/cfrp-truss`, `aska-physical/funi-floors`, `aska-physical/[REDACTED_SECRET:private_org_ref]`
      - `1337isnot1337/solved-conjectures` / `openai/math` upstream potential!
 4. **Produce Concrete Force-Multiplier Action Menu (`<= 30L` `FINDINGS`):**
    - Write `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_OPENAI_MATH_PORTAL_DEC12.md` (`<= 35L`, dense & exact!) containing:

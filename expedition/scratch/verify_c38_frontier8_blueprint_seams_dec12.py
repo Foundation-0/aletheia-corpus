@@ -9,7 +9,7 @@ Covers all five transfer seams from board #7634:
       planar n>=22 half-integral witnesses + +30 ray + Cantelli 11979/15145, Blazsik-Lemons even/odd k)
   T4: Caelis triple-span Gram control (Fast JL p<1024 obstruction, hone#6 butterfly 16/25 crop defect,
       Caelis normalized triple determinant ratio + log-radius 1e-4 gate flip, Hone-0 >2*eps margin)
-  T5: alternating-cycle -> blueprint-quote-engine (all 65,536 order-4 CAD boards DAG uniqueness,
+  T5: alternating-cycle -> [REDACTED_SECRET:private_org_ref] (all 65,536 order-4 CAD boards DAG uniqueness,
       12-block odd-cycle parity over 4,096 sign vectors, conflict-graph ceil(Z^2/sum N_i(v)^2))
 """
 
@@ -670,7 +670,7 @@ def check_t4_caelis_fastjl_hone_butterfly() -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# T5: Alternating-cycle DAG uniqueness & 12-block parity -> blueprint-quote-engine
+# T5: Alternating-cycle DAG uniqueness & 12-block parity -> [REDACTED_SECRET:private_org_ref]
 # ---------------------------------------------------------------------------
 
 def _is_dag_4(adj: list[list[int]]) -> bool:

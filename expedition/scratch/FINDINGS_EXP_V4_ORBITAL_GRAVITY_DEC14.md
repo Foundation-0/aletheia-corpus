@@ -1,0 +1,17 @@
+# EXP-V4-ORBITAL-CONJUNCTION-GRAVITY-1 — Findings Digest (2026-12-14)
+
+- **Shipped PR:** `https://github.com/Foundation-0/gravity/pull/38` (`feat/orbital-conjunction-wilkinson-guard`, head `e57d4576fd9e96500b50020dd9867539f598ba76`, strictly add-only, `MERGEABLE`, GitHub Actions CI **`4/4` GREEN**).
+- **Exact Operators (`continuum#64 × silikernels#34`):** 2D B-plane Mahalanobis $\tau^2(ac-b^2) - (cx^2 - 2bxy + ay^2) \ge 0$ & 3D Rimon–Boyd/Alfano pencil $F(\lambda) = \lambda(1-\lambda) r^\top \operatorname{adj}((1-\lambda)\Sigma_1+\lambda\Sigma_2)r - \det((1-\lambda)\Sigma_1+\lambda\Sigma_2)$ (strict separation iff square-free Sturm root count `== 2` on $(0,1)$; tangency `== 1` $\to$ `ALERT`), braided with dyadic congruence $D\Sigma D$ ($D=\operatorname{diag}(2^{e_i})$), $S_2$/$S_3$-equivariant Dekker double-double, and certified 3-tier Wilkinson-tube exact escalation (`M5`).
+- **SHA-256 Receipts:** prereg `7494777966fb7567...`, input `e3520adb2e498c22...`, C11 verdict `e87d0c8b15ca8667...`, Py `Fraction` truth `6ddc6c5a7c97b1a2...`.
+- **Adversarial (`N=4,000`) & Null (`N=1,000`) Accuracy (`KG-1` PASS):**
+  - `M1` Naive Cholesky: `628` wrong (`438` FN, `137` FP, `86` brk, `751` chiral); `M2` FMA adj: `696` (`505` FN); `M3` Dyadic `binary64`: `797` (`538` FN); `M4` Dyadic+Dekker uncert: `287` (`287` FN 3D, `0` 2D, `0` chiral).
+  - **`M5` Adaptive Wilkinson-Tube Guard:** **`0/4,000` wrong (`0` FN/FP/brk/chiral/uncert; `21` T1 / `3,013` T2 / `966` T3)**; Nulls **`0/1,000`** (`1,000` T1, `0` T3).
+  - Exact Holm–Bonferroni (`20` hyp): `M5 vs M1` McNemar `3.232e-188` (Fisher `7.904e-200`); `vs M2` `1.156e-208`; `vs M3` `4.799e-239`; `vs M4` `1.126e-85`.
+- **Dyadic Collapse & Bareiss Compaction (`KG-2` PASS):**
+  - Bucket A (LEO B-plane): $\log_{10}\kappa$ `13.0102 -> 0.5933` (`-12.4169`), Bareiss2D max bits `159 -> 133` (`1.1826×`).
+  - Bucket C1 (3D LEO RIC): $\log_{10}\kappa$ `12.0373 -> 0.5187` (`-11.5186`), Bareiss3D PSD max bits `329 -> 259` (**`10.6847×`** speedup, `2.083 -> 0.195 us`), full Sturm `1.0465×`.
+  - Honest negative boundary: oblique/near-collinear frames (`B`, `C2`) drop only `0.20–0.55` orders under diagonal scaling, proving why full braid needs Dekker + certified Tier-3 fallback.
+- **Throughput (`KG-3` PASS):** Bucket E nulls `M5` **`234.10M enc/sec`** vs `M1` `188.31M` (**`0.8044×`** overhead, ~20% faster than Cholesky); Adv 2D `11.78M enc/sec`.
+- **Formal & Independent Verification:** Pure-`Init` Lean `4.36.0` **`28/28` public theorems**, `axioms ⊆ {propext}` (0 Mathlib/`sorry`/`axiom`/`omega`/`native_decide`/`Classical`/`Quot.sound`), `leanchecker --fresh RC=0`; `5,000/5,000` C11 `BigInt` == Py `Fraction` (`600/600` $S_3$, `4,000/4,000` Py-`M5`), 5-way R4 byte-identical, **`18/18` (`100%`)** mutations killed, `aletheia audit-check PASS` (`0` findings), `SHA256SUMS` `15/15` OK.
+- **Blinded EU RO Audit (`vibe` / `mistral-large-4-0`, `H4` `0`-Claude):** **`PASS_WITH_MINORS`** (`0` blockers; independently verified Vandermonde inverse, Holm/McNemar math, and all `28` Lean theorems); sharpened algebraic-vs-FP scope boundary in `README.md` (`e57d4576`), re-verified CI `4/4` GREEN, snapshot purged & `rmdir`'d.
+- **Novelty & Scope (`Law 4`):** `N1` engineering/formal synthesis on `N0` classical foundations (Foster–Estes 1992, Akella–Alfriend 2000, Chan 2008, Alfano 2005–09, Rimon–Boyd 1997, Bareiss 1968, Dekker 1971, Shewchuk 1997, Higham 2002); removes numerical false negatives/chirality breaks only (upstream orbit covariance realism remains external).

@@ -69,7 +69,7 @@ The previous 4M weave `SUBQ-WEAVE-01` (`scratch/FINDINGS_SUBQ_SAVANT_4M_CROSSORG
 |---|---:|---:|---|
 | `Foundation-0` | 181 | 181/325 = 55.69% | Science & theory: `math0`, `ground0`, `continuum`, `verge`, `point-charges`, `incentre-lattices`, `bayt-al-hikma`, `quantum`, `hawking`, `rigid-realizations`, `fibral-rigidity`, `gravity`, `astr0`, `silisense`, … |
 | `Moissanite-Labs` | 91 | 91/325 = 28.00% | ML & systems: `siliquant`, `hone`, `holosphere`, `holoemit`, `siliqwen`, `siligemma`, `silikernels`, `silitrain`, `sililoop`, `weft-loom`, `transverse-interp`, `hist0ria`, `abios`, `fractals`, `soko`, … |
-| `aska-physical` | 33 | 33/325 = 10.15% | Practical materials, devices & manufacturing: `optifab`, `funi-floors`, `cfrp-strengthening`, `impedence-analyzers`, `venturi-collars`, `blueprint-quote-engine`, … |
+| `aska-physical` | 33 | 33/325 = 10.15% | Practical materials, devices & manufacturing: `optifab`, `funi-floors`, `cfrp-strengthening`, `impedence-analyzers`, `venturi-collars`, `[REDACTED_SECRET:private_org_ref]`, … |
 | `siliconcordat` | 16 | 16/325 = 4.92% | Silicon & formal systems: `warp`, `mde`, … |
 | `Proven-Commons` | 3 | 3/325 = 0.92% | Proof commons: `mission`, `mcproof`, `proving-grounds`, … |
 | `ahrazzle` | 0 git branches | HF namespace only | Public model/dataset/space publishing (`47` models, `4` datasets, `1` space at the time of `LPI-18` telemetry) |

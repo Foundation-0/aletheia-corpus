@@ -115,6 +115,7 @@ _PRIV_TOK_ET = "et" + "h0s"
 _PRIV_TOK_MLX = "moissanite-" + "labs/mlx"
 _PRIV_TOK_HC = "moissanite-" + "labs/hillclimb"
 _PRIV_TOK_TD = "tissue-" + "dielectrics"
+_PRIV_TOK_BQE = "blueprint-" + "quote-engine"
 
 PRIVATE_ISOLATION_PATH_TOKENS: tuple[str, ...] = (
     "private-publish",
@@ -132,6 +133,7 @@ PRIVATE_ISOLATION_REMOTE_TOKENS: tuple[str, ...] = (
     _PRIV_TOK_MLX,
     _PRIV_TOK_HC,
     _PRIV_TOK_TD,
+    _PRIV_TOK_BQE,
 )
 
 EXCLUDED_FILE_SUFFIXES: tuple[str, ...] = (
@@ -397,6 +399,9 @@ EXCLUDED_CORPUS_FILENAMES: frozenset[str] = frozenset({
     "FINDINGS_APROSE_CORPUS_DIFF_DEC14.md",
     "WEAVE_4M_A_GRAND_CONVERGENCE_DEC14.md",
     "FINDINGS_EXP_POSTHALO_B1_BLUEPRINT_DEC14.md",
+    "FINDINGS_BLUEPRINT_SHOWCASE_DEC14.md",
+    "BRIEF_EXP_NEURIPS2026_SWEEP_1.md",
+    "INTERPOSE_C62_CAELIS_DEC14.json",
 })
 EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({
     5681, 5684, 5786, 5787,
@@ -902,6 +907,7 @@ def _sanitize_pass107_expedition_bytes(rel_path: str, raw: bytes) -> tuple[bytes
             if (
                 _PASS107_PEER_DOC_RE.search(ln_b)
                 or b"EXP-POSTHALO-B1-BLUEPRINT" in ln_b
+                or b"EXP-BLUEPRINT-SHOWCASE" in ln_b
                 or (
                     rel_path == "expedition/cartography/UPSTREAM_PR_QUEUE.md"
                     and _PASS107_RECON_RE.search(ln_b)
@@ -1127,6 +1133,7 @@ def build_scrub_rules() -> tuple[ScrubRule, ...]:
             _PRIV_TOK_MLX,
             _PRIV_TOK_HC,
             _PRIV_TOK_TD,
+            _PRIV_TOK_BQE,
         )
     )
     priv_org_pat = re.compile(

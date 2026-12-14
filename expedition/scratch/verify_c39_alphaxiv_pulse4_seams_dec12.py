@@ -9,7 +9,7 @@ Covers all four transfer seams from board #7636:
   S2: P576 DeepMem (bipolar 8T bit-plane lifting conservation & exact inversion +
       shifted causal unpacking zero-leakage vs unshifted leak + FastWeight state) -> Hone-X/HoloSphere
   S3: P578 AutoMind-DCAD (invertible base-1000 DXF micron codec + Wave-4 19.30mm vs 29.65mm
-      Euclidean-threshold counterexample + exact-Q geometric compute) -> blueprint-quote-engine
+      Euclidean-threshold counterexample + exact-Q geometric compute) -> [REDACTED_SECRET:private_org_ref]
   S4: P577 ProofEvolve (AND-OR proof-DAG Theorem 1 I1-I3 + monotone schema library L_t subseteq L_{t+1}
       + typed recombination + fail-closed axiom-poisoning rejection) -> HyperLean/CoreInit
 """
