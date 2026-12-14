@@ -1,6 +1,6 @@
 # Hugging Face Model Lineage Catalog (`ahrazzle/*` — `LPI-61` Ancestry-First Registry)
 
-> **Live Snapshot (`huggingface_hub` API, `2026-12-14T01:35Z`):** `56` repositories (`55` public, `1` private), `20,302` total recent Hub downloads (`20,297` public + `5` private; `+3` live Cycle-54/55 flagships added to `ahrazzle/best-in-class-standard-stack-6b060e6988afd65942cd7768`: `SiliQwen-4-35B-A3B-v3-OnlineFWHT-4bit`, `SiliGemma-4-26B-A4B-FWHT-PCWSC-DRQ-4bit`, `SiliNanbeige-4.3-3B-v2`).
+> **Live Snapshot (`huggingface_hub` API, `2026-12-14T03:35Z`):** `58` repositories (`57` public, `1` private), `20,302` total recent Hub downloads (`20,297` public + `5` private; `+5` live Cycle-54..56 flagships in `ahrazzle/best-in-class-standard-stack-6b060e6988afd65942cd7768`: `SiliQwen-4-35B-A3B-v3-OnlineFWHT-4bit`, `SiliGemma-4-26B-A4B-FWHT-PCWSC-DRQ-4bit`, `SiliNanbeige-4.3-3B-v2`, `SiliGoedel-V3.1`, `caelis-v2`).
 > **Compounding Law (`LPI-61`):** Never start a flagship experiment or HF publish from stock weights in isolation. Look up the highest-downloaded / latest `ahrazzle/*` ancestor below first, stack post-quant/control-plane/runtime operators (`REM`, `Schmitt-PAC`, `Schmitt-MultiBand`, `OrthTriad LoRA`, `Caelis` Faddeev–LeVerrier) directly onto the `Sili*` checkpoint where algebraically valid, or run the cumulative pre-quant stack head-to-head against the prior `ahrazzle/Sili*` checkpoint when changing the quant basis.
 
 ---
@@ -9,12 +9,12 @@
 
 | Lineage Group | Count | Total Dls | Top / Latest Anchor | Recommended Compounded Target (`v(n) -> v(n+1)`) |
 | :--- | :---: | :---: | :--- | :--- |
-| **SiliGoedel** | `1` | `1,307` | [`SiliGoedel-V3`](https://huggingface.co/ahrazzle/SiliGoedel-V3) (`1,307` dls) | `ahrazzle/SiliGoedel-V3` (`1,307` dls) -> `ahrazzle/SiliGoedel-V3.1` (`EXP-LPI61B`: cumulative `PC-WSC+DRQ` + $H$-orthogonal `REM` + `leanchecker --fresh` oracle head-to-head vs `SiliGoedel-V3`) |
-| **SilInkling** | `3` | `1,830` | [`SilInkling-2-Mini-FormA`](https://huggingface.co/ahrazzle/SilInkling-2-Mini-FormA) (`1,166` dls) | `ahrazzle/SilInkling-2-Mini-FormA` (`1,166` dls) / `SilInkling-2.0` (`283` dls) -> `ahrazzle/SilInkling-3.0` (`EXP-LPI61A`: stack `Schmitt-PAC` + `loop_controllers_only` + `A16`/4b `PC-WSC` preserving `92.7%` untouched NVFP4/MXFP8 experts) |
+| **SiliGoedel** | `2` | `1,307` | [`SiliGoedel-V3.1`](https://huggingface.co/ahrazzle/SiliGoedel-V3.1) (`020dcc23`, LIVE) / [`SiliGoedel-V3`](https://huggingface.co/ahrazzle/SiliGoedel-V3) (`1,307` dls) | **SHIPPED Flagship #5 (`siliquant#176`):** `SiliGoedel-V3.1` (bit-exact `V3` + `SchmittProofLoopStabilizer`: `Pass@1 8/80`, `Pass@4 20/80`, loops `-28.57%`, `0/30` FP); next: `V3.2` single-pass Track-2 `PC-WSC+DRQ` (`5.04x` KLD drop) |
+| **SilInkling** | `3` | `1,830` | [`SilInkling-2-Mini-FormA`](https://huggingface.co/ahrazzle/SilInkling-2-Mini-FormA) (`1,166` dls) | **`EXP-LPI61A` Honest `NO-GO` (`siliquant#177`, fail-closed):** `v2_baseline 20/20` beat `v2_schmitt_pac 18/20` & `v2_loop_rem 19/20` (shadow `Schmitt-PAC` `1/1` prec/rec -> opt-in only); `FormA` remains anchor |
 | **SiliQwen** | `7` | `2,046` | [`SiliQwen-4-35B-A3B-v3-OnlineFWHT-4bit`](https://huggingface.co/ahrazzle/SiliQwen-4-35B-A3B-v3-OnlineFWHT-4bit) (`6b07447a`, LIVE) / [`B2-Pro`](https://huggingface.co/ahrazzle/SiliQwen-4-35B-A3B-8GB-B2-Pro) (`934` dls) | **SHIPPED Flagship #2 (`siliquant#173`):** `SiliQwen-4-35B-A3B-v3-OnlineFWHT-4bit` (`23.532 GiB`, `PPL 9.7502 < BF16`, `KLD 0.068006`, `12/12` OCR, `6.86 tok/s`, `345 KB` Vision Guard); next: `SiliQwen-3.5-9B-E8Y-PCWSC-4.5bpw` -> `v2` (+ `REM` + `Schmitt`) |
 | **SiliGemma** | `9` | `3,927` | [`SiliGemma-4-26B-A4B-FWHT-PCWSC-DRQ-4bit`](https://huggingface.co/ahrazzle/SiliGemma-4-26B-A4B-FWHT-PCWSC-DRQ-4bit) (`24474243`, LIVE) / [`E2B-FormA`](https://huggingface.co/ahrazzle/SiliGemma-4-E2B-FormA) (`886` dls) | **SHIPPED Flagship #3 (`siliquant#174`):** `SiliGemma-4-26B-A4B-FWHT-PCWSC-DRQ-4bit` (`14.59 GiB`, `KLD 0.064847`, `8.23 tok/s`, `12/12` OCR+prompts); next: `SiliGemma-4-E4B-v2` (+ `REM` + `Schmitt-C3b`) |
 | **SiliNanbeige** | `2` | `0` | [`SiliNanbeige-4.3-3B-v2`](https://huggingface.co/ahrazzle/SiliNanbeige-4.3-3B-v2) (`1cd45561`, LIVE) / [`DualLoop-v1`](https://huggingface.co/ahrazzle/Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-4bit) (`71b4ecaa`) | **SHIPPED Flagship #4 (`siliquant#175`):** `SiliNanbeige-4.3-3B-v2` (bit-frozen `v1` + `REM(0.30,k=64)` + `Schmitt v2`, `WT2 PPL 31.82->31.20`, `DreamAmp -9.53%`, `AdvPost -5.34%`, `10.59 tok/s`) |
-| **Caelis/HoloSphere/SiliSphere** | `6` | `1,694` | [`holosphere-v2-cayleysu2-15m`](https://huggingface.co/ahrazzle/holosphere-v2-cayleysu2-15m) (`486` dls) | `ahrazzle/holosphere-v2-cayleysu2-15m` (`486` dls) / `SiliSphere` (`294` dls) / `SiliSphere-2.0` (`207` dls) / `caelis-v1` (`78` dls) -> `ahrazzle/caelis-v2` & `ahrazzle/holosphere-v5` (`EXP-LPI61D`: stack `continuum#59` Faddeev–LeVerrier $(H+aI)^{-1}$ + Foster quadrature + $SU(2)$ Schmitt–Cayley) |
+| **Caelis/HoloSphere/SiliSphere** | `7` | `1,694` | [`caelis-v2`](https://huggingface.co/ahrazzle/caelis-v2) (`05d61f8d`, LIVE) / [`holosphere-v2-cayleysu2-15m`](https://huggingface.co/ahrazzle/holosphere-v2-cayleysu2-15m) (`486` dls) | **SHIPPED Flagship #6 (`holosphere#28`):** `caelis-v2` (`109/109` frozen `v1` + `66,892` `v2`, `E5 640/640 = 1.0000`, All-4 `0.992969` `+18.75 pp`, `0.0%` FL fail, `56.02x` speed / `119.46x` VRAM at `N=512`); next: `holosphere-v5` |
 | **Hone** | `2` | `75` | [`Hone-X-v3-50M-Byte`](https://huggingface.co/ahrazzle/Hone-X-v3-50M-Byte) (`41` dls) | `ahrazzle/Hone-X-v3-50M-Byte` (`41` dls) & `ahrazzle/Hone-0-v2-600Cell-Muon-125M` (`34` dls) -> `Hone-0-v3` (`hone#17` Harvard-GDN + `hone#18` episodic epoch-carry + `hone#19` Tikhonov `PC-WSC×DRQ` stacked on `Hone-0-v2`) |
 | **OrthTriad LoRAs** | `3` | `89` | [`muse-glimmer-30b-orthtriad-lora`](https://huggingface.co/ahrazzle/muse-glimmer-30b-orthtriad-lora) (`45` dls) | `ahrazzle/muse-glimmer-30b-orthtriad-lora` (`45` dls) & `ahrazzle/gemma-4-31b-it-orthtriad-lora` (`39` dls; `wave2` private) -> post-HALO merge/stack `gemma-4-31b-it-orthtriad-lora` onto `siligemma4-31b-v2` + `Schmitt-C3b` gate |
 | **Sili-Vertical 8GB-VRAM Series (Muse/Nemotron/Mistral/GPT-OSS)** | `4` | `342` | [`silimuse-30b-v2`](https://huggingface.co/ahrazzle/silimuse-30b-v2) (`106` dls) | `silimuse-30b-v2` (`106` dls), `silinemotron35-30b-v2` (`96`), `silimistral-24b-v2` (`84`), `siligptoss-20b-v2` (`56`) -> stack `USWS` + `REM` + GGUF packaging on top of `slqw-v5` vertical series |
@@ -23,12 +23,13 @@
 
 ---
 
-## SiliGoedel (`1` repos, `1,307` dls)
+## SiliGoedel (`2` repos, `1,307` dls)
 
-- **Compounding Path (`v(n) -> v(n+1)`):** `ahrazzle/SiliGoedel-V3` (`1,307` dls) -> `ahrazzle/SiliGoedel-V3.1` (`EXP-LPI61B`: cumulative `PC-WSC+DRQ` + $H$-orthogonal `REM` + `leanchecker --fresh` oracle head-to-head vs `SiliGoedel-V3`)
+- **Compounding Path (`v(n) -> v(n+1)`):** **LIVE Flagship #5 (`EXP-LPI61B` SHIPPED):** `ahrazzle/SiliGoedel-V3@ef8dafdd2f8d` -> **`ahrazzle/SiliGoedel-V3.1@020dcc236658`** (`siliquant#176`, `VIBE-E25`, bit-exact `V3` + `SchmittProofLoopStabilizer`, loops `-28.57%`, `0/30` FP); next: `V3.2` single-pass Track-2 `PC-WSC+DRQ`
 
 | Repo ID | Dls | Modified | Commit SHA | Base Model | Method / Format | Next Compounded Target |
 | :--- | :---: | :---: | :---: | :--- | :--- | :--- |
+| [`ahrazzle/SiliGoedel-V3.1`](https://huggingface.co/ahrazzle/SiliGoedel-V3.1) | `0` | `2026-12-13` | `020dcc236658` | `ahrazzle/SiliGoedel-V3` | custom-cuda / Bit-Frozen V3 + SchmittProofLoopStabilizer | **Flagship #5 Anchor (`siliquant#176`)** |
 | [`ahrazzle/SiliGoedel-V3`](https://huggingface.co/ahrazzle/SiliGoedel-V3) | `1,307` | `2026-12-06` | `ef8dafdd2f8d` | `PrincetonPLI/Goedel-Prover-V3` | custom-cuda / E8 / D4 | Anchor -> stack `v(n+1)` |
 
 ## SilInkling (`3` repos, `1,830` dls)
@@ -80,12 +81,13 @@
 | [`ahrazzle/SiliNanbeige-4.3-3B-v2`](https://huggingface.co/ahrazzle/SiliNanbeige-4.3-3B-v2) | `0` | `2026-12-13` | `1cd45561ba62` | `ahrazzle/Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-4bit` | transformers / Bit-Frozen v1 + REM(0.30,k=64) + Schmitt v2 | **Flagship #4 Anchor (`siliquant#175`)** |
 | [`ahrazzle/Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-4bit`](https://huggingface.co/ahrazzle/Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-4bit) | `0` | `2026-12-13` | `71b4ecaa68c5` | `Nanbeige/Nanbeige4.3-3B` | transformers / PC-WSC / DRQ / 4-bit | Anchor -> stack `v(n+1)` |
 
-## Caelis/HoloSphere/SiliSphere (`6` repos, `1,694` dls)
+## Caelis/HoloSphere/SiliSphere (`7` repos, `1,694` dls)
 
-- **Compounding Path (`v(n) -> v(n+1)`):** `ahrazzle/holosphere-v2-cayleysu2-15m` (`486` dls) / `SiliSphere` (`294` dls) / `SiliSphere-2.0` (`207` dls) / `caelis-v1` (`78` dls) -> `ahrazzle/caelis-v2` & `ahrazzle/holosphere-v5` (`EXP-LPI61D`: stack `continuum#59` Faddeev–LeVerrier $(H+aI)^{-1}$ + Foster quadrature + $SU(2)$ Schmitt–Cayley)
+- **Compounding Path (`v(n) -> v(n+1)`):** **LIVE Flagship #6 (`EXP-LPI61D` SHIPPED):** `ahrazzle/caelis-v1@88efa4facc68` -> **`ahrazzle/caelis-v2@05d61f8d4857`** (`holosphere#28`, `VIBE-E28`, `109/109` frozen `v1` + Zero-Cholesky FL + $O(4)$ chiral head + Schmitt-Cayley); next: `holosphere-v5`
 
 | Repo ID | Dls | Modified | Commit SHA | Base Model | Method / Format | Next Compounded Target |
 | :--- | :---: | :---: | :---: | :--- | :--- | :--- |
+| [`ahrazzle/caelis-v2`](https://huggingface.co/ahrazzle/caelis-v2) | `0` | `2026-12-14` | `05d61f8d4857` | `ahrazzle/caelis-v1` | transformers / Frozen v1 + Zero-Cholesky FL + Chiral + Schmitt-Cayley | **Flagship #6 Anchor (`holosphere#28`)** |
 | [`ahrazzle/holosphere-v2-cayleysu2-15m`](https://huggingface.co/ahrazzle/holosphere-v2-cayleysu2-15m) | `486` | `2026-11-27` | `1f3301fa85f9` | From-scratch / custom | pytorch / Cayley | Anchor -> stack `v(n+1)` |
 | [`ahrazzle/holosphere-v4-monarch2-sm86-15m`](https://huggingface.co/ahrazzle/holosphere-v4-monarch2-sm86-15m) | `322` | `2026-11-27` | `a72c3eb4fab9` | From-scratch / custom | pytorch / Cayley-SU(2) | Compare / fold into lineage anchor |
 | [`ahrazzle/holosphere-v3-unified-sm86-15m`](https://huggingface.co/ahrazzle/holosphere-v3-unified-sm86-15m) | `307` | `2026-11-27` | `6db890899edc` | From-scratch / custom | pytorch / Cayley-SU(2) | Compare / fold into lineage anchor |

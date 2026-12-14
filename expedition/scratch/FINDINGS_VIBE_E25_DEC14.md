@@ -1,0 +1,14 @@
+# FINDINGS — `VIBE-E25` Blinded RO Audit (`Moissanite-Labs/siliquant#176` + `ahrazzle/SiliGoedel-V3.1`)
+
+- **Verdict:** **`PASS_WITH_NITS`** (**`0` blockers**, **`0` majors**, **`2` minors**, **`4` info**).
+- **Target PR:** `Moissanite-Labs/siliquant#176` (`76a98972497c5a267cfb8b8f271954f538102e2a`, `OPEN`, `MERGEABLE`, `12` add-only files, `WEIGHTS=0`, **11/11 CI GREEN**).
+- **Live HF Release:** `ahrazzle/SiliGoedel-V3.1` (`020dcc236658bccea66688d305d66fcbd333c849`, `private=false`, `config=true`, `18/18` `SHA256SUMS` verified, member of `ahrazzle/best-in-class-standard-stack-6b060e6988afd65942cd7768`, bit-exact parent `.slqw` `a9933660...73830` & `lora_k1_recovery.safetensors` `e70887e4...709a83` vs `ahrazzle/SiliGoedel-V3@ef8dafdd2f`).
+- **Offline Mechanical Parity:** `check.sh` PASS (`11/11` `SHA256SUMS`, 3-mode `-I -B`/`-I -O -B`/`-I -B -W error` byte-identical `526 B`, `0` stderr, `0` bare `assert`s across all `6` `.py` files); HF `verify_siligoedel_v3_1.py selftest` **`55/55` PASS** (3-mode identical `2,116 B`); PR `siligoedel_v31_core.py --cpu-selftest` PASS; `0` internal IDs/host paths/secrets/AI-vendor/`WC_PRIV` leaks across `22/22` files; real `10 Hz` NVML + verbatim energy disclaimer verified across docs & receipts.
+- **Blinded Reviewer (`vibe/mistral-large-4-0`, `VIBE_RC=0`):** `PASS_WITH_NITS` (`0` blockers, `0` majors, `0` minors, `4` info; `120.1s`, `steps=22`, `72` `read_file` calls inspecting `22/22` files, `0` bash/write calls, 100% blinded `8,586 B` prompt verified `0` leaks).
+- **Numerical & Track 2 Parity:** Exact across live HF `README.md`, PR `STUDY.md`, `PR_176_BODY.md`, and 3 byte-identical sealed receipts (`Pass@1 8/80`, `Pass@4 20/80`, verified `30/320`, `0/30` FP, loops `21->15` `-28.57%`, `-497` tok, `805.62s->802.90s`, NVML `328.59->319.38W` / `2.9064->2.8308 J/tok`); Track 2 `5.04x` KLD drop (`0.387614->0.076899`), post-LoRA NLL beating BF16 on Numina & Pure-`Init`, honestly held back (`PARTIAL_CLOUD_OOM_PRE_EVAL`) with verified OOM fix in `run_job_b_track2_pcwsc_drq_build.py`.
+- **Top Nits (Non-Blocking):**
+  - `F1 (minor)`: `7/8` genuine, `6/7` broken (`85.7%`), & `nat_ac_wz`/`zEvalPoly_addPoly` examples are narrative-only (aggregate `8/17/82` & candidate JSONL SHAs are sealed).
+  - `F2 (minor)`: `siligoedel_v31_core.py:317-322` omits `max_banned >= 1` check (present in HF runtime & `verify_study_cpu.py`).
+  - `F3–F6 (info)`: Oracle `require_full_period=False` simplification (unused under shipped config); `grade_v31_receipts.py` external `SILIGOEDEL_VERIFIER_DIR` import; unused `sha256_file()` in `verify_study_cpu.py`; `52.79->52.8 °C` rounding & V3 teacher delta reference.
+- **Snapshot Cleanup:** `$HOME/.cache/aletheia-snaps/sq176_audit` and empty parent removed (`SNAP_PARENT_REMOVED_CLEAN`).
+- **Full Report:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/reports/VIBE_E25_SILIQUANT_176_DEC14.md`
