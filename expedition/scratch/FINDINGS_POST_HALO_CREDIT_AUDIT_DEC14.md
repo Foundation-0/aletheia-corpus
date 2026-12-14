@@ -1,0 +1,16 @@
+# FINDINGS: Post-HALO Read-Only Compute Credit Inventory Audit (`2026-12-14T08:02Z`)
+- **Scope & Hygiene:** Strictly read-only billing/quota/instance audit (`0` sandboxes/GPUs launched, `0` Halo repo touches, `0` secrets printed; note existing `probe_nebius2.py` made 4 tiny TF completions `~$0.018` during auth check before stopping completions).
+- **Host CLI/Hook Notes:** `[SAFETY-CHABI-BLOCKED]` pre-tool hook blocks direct shell `chabi/` reads; `daytona` CLI & `nebius` CLI not installed (`daytona` SDK in `~/.venvs/daytona-cli`; `truss` absent).
+
+| Provider | Live / Reconciled Remaining | Active Burning Jobs | Expiry | Best Bigger-Picture Use |
+|---|---|---|---|---|
+| **Daytona** (`daytona.txt`) | `~$299.60` / `$300` (ledger; live probe blocked by `chabi/` hook + no CLI/RO script) | `0` logged Dec 12 (`unverified live`) | `none` | `Foundation-0` / `Moissanite-Labs` / `blueprint-quote-engine`: parallel off-host `<=4 vCPU / 8 GiB` CPU Lean `4.36` & C11/R5 CI |
+| **Baseten** (`b10.txt`) | `~$99.99` / `$100` (live `200 OK` auth on `Aska`/`q9ng7jw`; `/v1/billing` `404`) | **`0` LIVE** (`models=[]`, `training_projects=[]`, `sandboxes=[]`) | `none` | `Oracle-Lock` gVisor microVMs (`0.45s`, up to 10) for `Foundation-0` Lean/`aletheia` & `blueprint-quote-engine`; Truss GPUs if card added |
+| **Hugging Face** (`ahrazzle`) | **`~$40.33–$46.78`** of `$100` Dec-13 approval (`$53.22–$59.67` spent across `113` Dec 13–14 jobs incl. `6b1f71c2` `$3.12`) / **`~$61.37–$67.95`** of `$150` grants (`147` jobs total) | **`0` LIVE** (`hf jobs ps` empty; `1` static `$0` Space) | `none` | `Moissanite-Labs` (`SiliGoedel-V3.2b`, `SiliQuant` `H200` `$5/hr` / `RTX-PRO-6000` `$2.75/hr`) & `aska-physical` / `OptiFab` GPU runs w/ bucket mount |
+| **Nebius** (`nebius.txt`) | **`$25.00`** AI Cloud (`B300`, untouched; no SA key) + **`~$117.96`** TF (`200 OK` live auth, console-only balance) | **`0` LIVE** (`no AI Cloud CLI/instances`) | `none` | `$25` AI Cloud strictly for `Moissanite-Labs`/`aska-physical` `B300` `sm_100` once SA key added; TF for `fine_tuning/jobs` or overflow |
+| **NVIDIA Brev** (`brev.txt`) | `~$14.18` / `$100` (ledger; `brev v0.6.337` org `* aska` live, no billing endpoint) | **`0` LIVE** (`brev ls`: `workspaces: null`) | `none` | `Moissanite-Labs` / `aska-physical` privileged `sm_120` `ncu`/PTX/SASS profiling (`RTX PRO 6000` `~3.5–5.4h` or `RTX5090` `$0.78/hr`) |
+
+## Free Tier-0 Window Check (`2026-12-14`)
+- **`muse-ember-1.1` (`FREE <= 2026-12-15`):** **`~1 day` remaining** (`~16–40h` until Dec-15 cutoff); confirmed active in `opencode models` (`opencode/muse-ember-1.1-free`, `opencode-go/muse-ember-1.1-free`) — use liberally for non-private bulk extraction before expiry.
+- **`subq-savant-1.4-free` (`4M` ctx):** **ACTIVE TODAY** in `opencode models` (`opencode/subq-savant-1.4-free`, `opencode-go/subq-savant-1.4-free`).
+- **HF Reconciliation Note:** `HfApi().list_jobs(namespace="ahrazzle")` (`147` jobs: `34` pre-Dec 13 = `$28.83–$28.96`; `113` Dec 13–14 = `$53.22` `running_secs` / `$59.67` `total_secs`) shows `~$10–15` more runway than `COMPUTE_CREDITS.md` §38 cap-sum estimates, even after `6b1f71c2cc12545d656819f5` (`$3.12` A100). `ZeroGPU` `/api/zerogpu/quota` returned `404` (`300/300` prior in ledger).

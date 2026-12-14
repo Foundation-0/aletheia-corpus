@@ -1,6 +1,6 @@
 # Hugging Face Model Lineage Catalog (`ahrazzle/*` — `LPI-61` Ancestry-First Registry)
 
-> **Live Snapshot (`huggingface_hub` API, `2026-12-14T03:35Z`):** `58` repositories (`57` public, `1` private), `20,302` total recent Hub downloads (`20,297` public + `5` private; `+5` live Cycle-54..56 flagships in `ahrazzle/best-in-class-standard-stack-6b060e6988afd65942cd7768`: `SiliQwen-4-35B-A3B-v3-OnlineFWHT-4bit`, `SiliGemma-4-26B-A4B-FWHT-PCWSC-DRQ-4bit`, `SiliNanbeige-4.3-3B-v2`, `SiliGoedel-V3.1`, `caelis-v2`).
+> **Live Snapshot (`huggingface_hub` API + Cycle-58 `V3.2` sync, `2026-12-14T08:25Z`):** `59` repositories (`58` public, `1` private), `20,302` baseline recent Hub downloads (`20,297` public + `5` private; `+6` live Dec-13/14 flagships in `ahrazzle/best-in-class-standard-stack-6b060e6988afd65942cd7768`: `SiliQwen-4-35B-A3B-v3-OnlineFWHT-4bit`, `SiliGemma-4-26B-A4B-FWHT-PCWSC-DRQ-4bit`, `SiliNanbeige-4.3-3B-v2`, `SiliGoedel-V3.1`, `caelis-v2`, **`SiliGoedel-V3.2`**).
 > **Compounding Law (`LPI-61`):** Never start a flagship experiment or HF publish from stock weights in isolation. Look up the highest-downloaded / latest `ahrazzle/*` ancestor below first, stack post-quant/control-plane/runtime operators (`REM`, `Schmitt-PAC`, `Schmitt-MultiBand`, `OrthTriad LoRA`, `Caelis` Faddeev–LeVerrier) directly onto the `Sili*` checkpoint where algebraically valid, or run the cumulative pre-quant stack head-to-head against the prior `ahrazzle/Sili*` checkpoint when changing the quant basis.
 
 ---
@@ -9,7 +9,7 @@
 
 | Lineage Group | Count | Total Dls | Top / Latest Anchor | Recommended Compounded Target (`v(n) -> v(n+1)`) |
 | :--- | :---: | :---: | :--- | :--- |
-| **SiliGoedel** | `2` | `1,307` | [`SiliGoedel-V3.1`](https://huggingface.co/ahrazzle/SiliGoedel-V3.1) (`020dcc23`, LIVE) / [`SiliGoedel-V3`](https://huggingface.co/ahrazzle/SiliGoedel-V3) (`1,307` dls) | **SHIPPED Flagship #5 (`siliquant#176`):** `SiliGoedel-V3.1` (bit-exact `V3` + `SchmittProofLoopStabilizer`: `Pass@1 8/80`, `Pass@4 20/80`, loops `-28.57%`, `0/30` FP); next: `V3.2` single-pass Track-2 `PC-WSC+DRQ` (`5.04x` KLD drop) |
+| **SiliGoedel** | `3` | `1,307` | [`SiliGoedel-V3.2`](https://huggingface.co/ahrazzle/SiliGoedel-V3.2) (`06726556`, LIVE) / [`SiliGoedel-V3`](https://huggingface.co/ahrazzle/SiliGoedel-V3) (`1,307` dls) | **SHIPPED Flagship #7 (`siliquant#180`, `VIBE-E35`):** `SiliGoedel-V3.2` (masked-assistant `K=1` LoRA KL+CE + `PC-WSC+DRQ` + Schmitt: **`Pass@1 8->19/80` `p=0.00739`**, **`Pass@4 20->37/80` `p=7.63e-5`**, **`73/320` Lean**, loops `-73.3%` vs `V3.1`, `0/73` FP) |
 | **SilInkling** | `3` | `1,830` | [`SilInkling-2-Mini-FormA`](https://huggingface.co/ahrazzle/SilInkling-2-Mini-FormA) (`1,166` dls) | **`EXP-LPI61A` Honest `NO-GO` (`siliquant#177`, fail-closed):** `v2_baseline 20/20` beat `v2_schmitt_pac 18/20` & `v2_loop_rem 19/20` (shadow `Schmitt-PAC` `1/1` prec/rec -> opt-in only); `FormA` remains anchor |
 | **SiliQwen** | `7` | `2,046` | [`SiliQwen-4-35B-A3B-v3-OnlineFWHT-4bit`](https://huggingface.co/ahrazzle/SiliQwen-4-35B-A3B-v3-OnlineFWHT-4bit) (`6b07447a`, LIVE) / [`B2-Pro`](https://huggingface.co/ahrazzle/SiliQwen-4-35B-A3B-8GB-B2-Pro) (`934` dls) | **SHIPPED Flagship #2 (`siliquant#173`):** `SiliQwen-4-35B-A3B-v3-OnlineFWHT-4bit` (`23.532 GiB`, `PPL 9.7502 < BF16`, `KLD 0.068006`, `12/12` OCR, `6.86 tok/s`, `345 KB` Vision Guard); next: `SiliQwen-3.5-9B-E8Y-PCWSC-4.5bpw` -> `v2` (+ `REM` + `Schmitt`) |
 | **SiliGemma** | `9` | `3,927` | [`SiliGemma-4-26B-A4B-FWHT-PCWSC-DRQ-4bit`](https://huggingface.co/ahrazzle/SiliGemma-4-26B-A4B-FWHT-PCWSC-DRQ-4bit) (`24474243`, LIVE) / [`E2B-FormA`](https://huggingface.co/ahrazzle/SiliGemma-4-E2B-FormA) (`886` dls) | **SHIPPED Flagship #3 (`siliquant#174`):** `SiliGemma-4-26B-A4B-FWHT-PCWSC-DRQ-4bit` (`14.59 GiB`, `KLD 0.064847`, `8.23 tok/s`, `12/12` OCR+prompts); next: `SiliGemma-4-E4B-v2` (+ `REM` + `Schmitt-C3b`) |
@@ -23,13 +23,14 @@
 
 ---
 
-## SiliGoedel (`2` repos, `1,307` dls)
+## SiliGoedel (`3` repos, `1,307` dls)
 
-- **Compounding Path (`v(n) -> v(n+1)`):** **LIVE Flagship #5 (`EXP-LPI61B` SHIPPED):** `ahrazzle/SiliGoedel-V3@ef8dafdd2f8d` -> **`ahrazzle/SiliGoedel-V3.1@020dcc236658`** (`siliquant#176`, `VIBE-E25`, bit-exact `V3` + `SchmittProofLoopStabilizer`, loops `-28.57%`, `0/30` FP); next: `V3.2` single-pass Track-2 `PC-WSC+DRQ`
+- **Compounding Path (`v(n) -> v(n+1)`):** **LIVE Flagship #7 (`EXP-LPI61B-V32B` SHIPPED):** `ahrazzle/SiliGoedel-V3@ef8dafdd2f8d` -> `SiliGoedel-V3.1@020dcc236658` -> **`ahrazzle/SiliGoedel-V3.2@06726556b10b`** (`siliquant#180`, `VIBE-E35`, assistant-only masked `K=1` LoRA + `PC-WSC+DRQ` + Schmitt: `Pass@1 19/80`, `Pass@4 37/80`, `73/320` verified Lean, `0` axiom violations, loops `-73.3%` vs `V3.1`, `0/73` FP)
 
 | Repo ID | Dls | Modified | Commit SHA | Base Model | Method / Format | Next Compounded Target |
 | :--- | :---: | :---: | :---: | :--- | :--- | :--- |
-| [`ahrazzle/SiliGoedel-V3.1`](https://huggingface.co/ahrazzle/SiliGoedel-V3.1) | `0` | `2026-12-13` | `020dcc236658` | `ahrazzle/SiliGoedel-V3` | custom-cuda / Bit-Frozen V3 + SchmittProofLoopStabilizer | **Flagship #5 Anchor (`siliquant#176`)** |
+| [`ahrazzle/SiliGoedel-V3.2`](https://huggingface.co/ahrazzle/SiliGoedel-V3.2) | `0` | `2026-12-14` | `06726556b10b` | `ahrazzle/SiliGoedel-V3.1` (`PrincetonPLI/Goedel-Prover-V3`) | custom-cuda / PC-WSC+DRQ + Masked LoRA + Schmitt (`Pass@4 37/80`) | **Flagship #7 Anchor (`siliquant#180`)** |
+| [`ahrazzle/SiliGoedel-V3.1`](https://huggingface.co/ahrazzle/SiliGoedel-V3.1) | `0` | `2026-12-13` | `020dcc236658` | `ahrazzle/SiliGoedel-V3` | custom-cuda / Bit-Frozen V3 + SchmittProofLoopStabilizer | Superseded by `SiliGoedel-V3.2` |
 | [`ahrazzle/SiliGoedel-V3`](https://huggingface.co/ahrazzle/SiliGoedel-V3) | `1,307` | `2026-12-06` | `ef8dafdd2f8d` | `PrincetonPLI/Goedel-Prover-V3` | custom-cuda / E8 / D4 | Anchor -> stack `v(n+1)` |
 
 ## SilInkling (`3` repos, `1,830` dls)
