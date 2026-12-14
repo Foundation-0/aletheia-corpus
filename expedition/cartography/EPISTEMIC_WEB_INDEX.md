@@ -1,8 +1,8 @@
 # Aletheia Hyperspheric Epistemic Web Index (`S^3` Cross-Org & Historical Interposition)
 
 - **Schema Version:** `aletheia.hyperspheric_epistemic_web_index.v1`
-- **Canonical Index SHA-256:** `9068da288700ff105919148896a2a50ba4fb5bb05893f6af2c05679547cba104`
-- **Built (UTC):** `2026-12-14T14:58:09Z`
+- **Canonical Index SHA-256:** `21017546aeafc5156e728848e1ead23402c3f6e238484231ed4f6797b3073b4d`
+- **Built (UTC):** `2026-12-14T17:44:18Z`
 - **Total Indexed Public Nodes:** `1170` (`24` Law-5 operators, `10` obstructions)
 - **Total Cross-Org Bridges:** `106720` | **Total Historical Interpositions (`SOP-16`):** `76945`
 

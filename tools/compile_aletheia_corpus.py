@@ -396,6 +396,7 @@ EXCLUDED_CORPUS_FILENAMES: frozenset[str] = frozenset({
     "FINDINGS_HALO_OPT_GEMMA_PROMOTE_DEC13.md",
     "FINDINGS_APROSE_CORPUS_DIFF_DEC14.md",
     "WEAVE_4M_A_GRAND_CONVERGENCE_DEC14.md",
+    "FINDINGS_EXP_POSTHALO_B1_BLUEPRINT_DEC14.md",
 })
 EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({
     5681, 5684, 5786, 5787,
@@ -898,8 +899,13 @@ def _sanitize_pass107_expedition_bytes(rel_path: str, raw: bytes) -> tuple[bytes
         kept: list[str] = []
         for ln in text.splitlines(keepends=True):
             ln_b = ln.encode("utf-8")
-            if _PASS107_PEER_DOC_RE.search(ln_b) or (
-                rel_path == "expedition/cartography/UPSTREAM_PR_QUEUE.md" and _PASS107_RECON_RE.search(ln_b)
+            if (
+                _PASS107_PEER_DOC_RE.search(ln_b)
+                or b"EXP-POSTHALO-B1-BLUEPRINT" in ln_b
+                or (
+                    rel_path == "expedition/cartography/UPSTREAM_PR_QUEUE.md"
+                    and _PASS107_RECON_RE.search(ln_b)
+                )
             ):
                 removed += 1
                 continue

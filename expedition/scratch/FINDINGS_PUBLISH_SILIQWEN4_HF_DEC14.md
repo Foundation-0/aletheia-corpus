@@ -1,0 +1,17 @@
+# FINDINGS: `EXP-PUBLISH-SILIQWEN4-JOINT1B46-HF-1` (2026-12-14)
+- **Claim (`N2` / `VERIFIED / PUBLISHED`):** Self-contained packed `Joint1b x 4/6` (`5.5625 bpw`, `b=16`, `0` `USWS-MLP`) export of `Qwen/Qwen4-35B-A3B` (`c93e56b88723044caa5fb44d752795e41f7a0cc8`, Apache-2.0) passed fail-closed cold-subprocess verification on HF Cloud `h200` and is live on public Hugging Face Hub.
+- **Public HF Repo:** `https://huggingface.co/ahrazzle/SiliQwen4-35B-A3B-Joint1b46-NVFP4` | **HEAD:** `950afd8b00b49d9f00207cedb23cdba070557ad0` | `private=False`, `gated=False`, download tracking active (`35` files + `.gitattributes`, `17/17` `.safetensors` LFS SHA-256 exact).
+- **HF Collection:** `https://huggingface.co/collections/ahrazzle/best-in-class-standard-stack-6b060e6988afd65942cd7768`
+- **Packed Footprint (`17` shards, max `4.4971 GB`):**
+  - Routed MoE Experts (`32.212B` params): `22.3977 GB` vs `64.4245 GB` BF16 (**`2.8764x`**, `5.562541 bpw`, SQNR `22.2630 dB`, rel_RMSE `0.077063`, `bypass=0.420883`, `sel4=0.394175`).
+  - GPU-Resident Backbone: `28.9416 GB` vs `70.9684 GB` BF16 (**`2.4521x`**); cold CUDA VRAM `26.954 GiB` (peak torch `33.143 GiB` / NVML `35.183 GiB`).
+  - Total Safetensors (incl. `40.9609 GB` untouched CPU BF16 PLE across `10` shards): `69.9027 GB` vs `111.9293 GB` BF16 (**`1.6012x`**; `1.6258x` vs `113.65 GB` upstream Hub).
+- **Cold-Subprocess Round-Trip (`cold_verify_subprocess.py`, isolated process):**
+  - WT2 `test` (`64x512=32,768` tok, `chunks_sha256=9367ab05...`): **`PPL=9.3132`** (Arm 4 ref `9.3132`, `|diff|=0.000047 <= 0.01`, `0` NaN/Inf); `40/40` BF16 routers SHA-256 bit-identical (`100%`).
+  - Live `16`-prompt `use_cache=True` greedy (`6` GSM8K / `5` ARC-C / `5` MBPP, `1,024` steps): **`16/16` coherent**, `0` NaN/Inf; `TubeGuard` (`tau_cal=0.50`) margin mean `4.6880` / median `3.875` / p10 `0.375` / min `0.0`, entropy `0.5912`, esc `133/1024 (12.99%)`.
+- **NVML `10 Hz` (`NVIDIA H200`, `UNCONTROLLED_CLOUD_H200_NOT_CONTROLLED_BENCHMARK` + variance & Landauer `k_B T ln 2 ~= 2.87e-21 J/bit` disclaimer):**
+  - Cold-reload (`271.82s`, `35,114` tok): `287.954 W` avg (`347.038 W` peak), `21.74189 Wh`, `2.229048 J/tok`, `0.4486 tok/J`.
+  - Combined export+cold (`460.96s`, `35,114` tok): `233.627 W` avg, `29.91462 Wh`, `3.066943 J/tok`, `0.3261 tok/J`.
+- **HF Cloud Spend & Idle Check:** `$0.9528 USD` total <= `$6.00` cap (v1 `6b20205a83f78225c4a71083` `36s` `$0.0500` + v2 `6b20235b83f78225c4a715d1` `650s` `$0.9028`); `hf jobs list` empty (`$0` idle). Strict `H4` (`0` Claude).
+- **Hygiene & Local Mirror (`WEIGHTS=0`):** `[REDACTED_SECRET:unix_home_path]/hf-releases/siliqwen4-35b-a3b-joint1b46/` (`10` files, `268,505 B`, `0` weights); `SHA256SUMS` `sha256:6683b55760a01d51c290ba2f3124aaf61998b0343cfe03d3d0e20cd705619c05`; `8/8` job gates + local `aletheia audit-check --safety-scan --include-host-hygiene` **`PASS`** (`0` CRLF/`0` leaks/`0` pycache/`0` host paths).
+- **Falsifier / Bare Form:** `Joint1b x 4/6` packs `W_block` via 1-bit per-block switch between raw `4/6` (`E2M1+UE4M3`) and `MC-FWHT-16` `4/6` with FP16 mean `mu`; falsified if cold-reloaded WT2 PPL drifts `>0.01` from `9.3132`, any router SHA-256 mismatches, or any shard LFS SHA-256 differs from `SHA256SUMS` (all passed).
