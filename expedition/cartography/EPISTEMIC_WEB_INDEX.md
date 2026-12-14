@@ -1,17 +1,17 @@
 # Aletheia Hyperspheric Epistemic Web Index (`S^3` Cross-Org & Historical Interposition)
 
 - **Schema Version:** `aletheia.hyperspheric_epistemic_web_index.v1`
-- **Canonical Index SHA-256:** `82a32d9c98a7a8c8008c37c76e1be683f0b318d805e4c0aa765437fcac1e8b3e`
-- **Built (UTC):** `2026-12-14T11:56:17Z`
-- **Total Indexed Public Nodes:** `1164` (`24` Law-5 operators, `10` obstructions)
-- **Total Cross-Org Bridges:** `105262` | **Total Historical Interpositions (`SOP-16`):** `75775`
+- **Canonical Index SHA-256:** `9068da288700ff105919148896a2a50ba4fb5bb05893f6af2c05679547cba104`
+- **Built (UTC):** `2026-12-14T14:58:09Z`
+- **Total Indexed Public Nodes:** `1170` (`24` Law-5 operators, `10` obstructions)
+- **Total Cross-Org Bridges:** `106720` | **Total Historical Interpositions (`SOP-16`):** `76945`
 
 ## Node Breakdown by Kind & Organization
 
 | Kind | Count |
 |---|---:|
 | `expedition_track` | `298` |
-| `frontier_portal` | `499` |
+| `frontier_portal` | `505` |
 | `hf_release` | `30` |
 | `historical_treatise` | `188` |
 | `public_repo` | `149` |
@@ -22,7 +22,7 @@
 | `Moissanite-Labs` | `43` |
 | `Proven-Commons` | `41` |
 | `aska-physical` | `12` |
-| `expedition` | `797` |
+| `expedition` | `803` |
 | `historical_corpus` | `188` |
 | `huggingface_public` | `30` |
 | `siliconcordat` | `6` |
@@ -31,14 +31,14 @@
 
 | Org / Provenance Pair | Exact Bridge Count |
 |---|---:|
-| `expedition <-> historical_corpus` | `68748` |
-| `expedition <-> huggingface_public` | `10963` |
-| `Foundation-0 <-> expedition` | `9934` |
-| `Moissanite-Labs <-> expedition` | `7344` |
-| `aska-physical <-> expedition` | `2323` |
+| `expedition <-> historical_corpus` | `69876` |
+| `expedition <-> huggingface_public` | `11092` |
+| `Foundation-0 <-> expedition` | `10007` |
+| `Moissanite-Labs <-> expedition` | `7408` |
+| `aska-physical <-> expedition` | `2365` |
 | `Foundation-0 <-> historical_corpus` | `1415` |
-| `Proven-Commons <-> expedition` | `1167` |
-| `expedition <-> siliconcordat` | `905` |
+| `Proven-Commons <-> expedition` | `1177` |
+| `expedition <-> siliconcordat` | `917` |
 | `Moissanite-Labs <-> historical_corpus` | `531` |
 | `aska-physical <-> historical_corpus` | `504` |
 | `historical_corpus <-> huggingface_public` | `501` |
@@ -56,31 +56,31 @@
 
 | Repo | Org | Cross-Org Hits | Total Web Hits | Historical Hits |
 |---|---|---:|---:|---:|
-| `repo:Moissanite-Labs/holosphere` | `Moissanite-Labs` | `1007` | `1007` | `195` |
-| `repo:Foundation-0/cave-expedition` | `Foundation-0` | `994` | `994` | `194` |
-| `repo:Foundation-0/bayt-al-hikma` | `Foundation-0` | `936` | `936` | `194` |
-| `repo:Foundation-0/ramanujan` | `Foundation-0` | `908` | `908` | `104` |
-| `repo:Foundation-0/incentre-lattices` | `Foundation-0` | `875` | `875` | `138` |
-| `repo:Foundation-0/aletheia` | `Foundation-0` | `864` | `864` | `138` |
-| `repo:Foundation-0/hawking` | `Foundation-0` | `858` | `858` | `101` |
-| `repo:Moissanite-Labs/silikernels` | `Moissanite-Labs` | `852` | `852` | `75` |
-| `repo:siliconcordat/weft` | `siliconcordat` | `851` | `851` | `136` |
-| `repo:Foundation-0/quantum` | `Foundation-0` | `834` | `834` | `101` |
+| `repo:Moissanite-Labs/holosphere` | `Moissanite-Labs` | `1013` | `1013` | `195` |
+| `repo:Foundation-0/cave-expedition` | `Foundation-0` | `1000` | `1000` | `194` |
+| `repo:Foundation-0/bayt-al-hikma` | `Foundation-0` | `942` | `942` | `194` |
+| `repo:Foundation-0/ramanujan` | `Foundation-0` | `914` | `914` | `104` |
+| `repo:Foundation-0/incentre-lattices` | `Foundation-0` | `881` | `881` | `138` |
+| `repo:Foundation-0/aletheia` | `Foundation-0` | `870` | `870` | `138` |
+| `repo:Foundation-0/hawking` | `Foundation-0` | `864` | `864` | `101` |
+| `repo:Moissanite-Labs/silikernels` | `Moissanite-Labs` | `858` | `858` | `75` |
+| `repo:siliconcordat/weft` | `siliconcordat` | `857` | `857` | `136` |
+| `repo:Foundation-0/quantum` | `Foundation-0` | `840` | `840` | `101` |
 
 ## Top 10 Overall Epistemic Hubs
 
 | Node ID | Kind | Org | Total Web Hits | Cross-Org Hits | Historical Hits |
 |---|---|---|---:|---:|---:|
-| `repo:Moissanite-Labs/holosphere` | `public_repo` | `Moissanite-Labs` | `1007` | `1007` | `195` |
-| `repo:Foundation-0/cave-expedition` | `public_repo` | `Foundation-0` | `994` | `994` | `194` |
-| `repo:Foundation-0/bayt-al-hikma` | `public_repo` | `Foundation-0` | `936` | `936` | `194` |
-| `repo:Foundation-0/ramanujan` | `public_repo` | `Foundation-0` | `908` | `908` | `104` |
-| `repo:Foundation-0/incentre-lattices` | `public_repo` | `Foundation-0` | `875` | `875` | `138` |
-| `repo:Foundation-0/aletheia` | `public_repo` | `Foundation-0` | `864` | `864` | `138` |
-| `repo:Foundation-0/hawking` | `public_repo` | `Foundation-0` | `858` | `858` | `101` |
-| `repo:Moissanite-Labs/silikernels` | `public_repo` | `Moissanite-Labs` | `852` | `852` | `75` |
-| `repo:siliconcordat/weft` | `public_repo` | `siliconcordat` | `851` | `851` | `136` |
-| `repo:Foundation-0/quantum` | `public_repo` | `Foundation-0` | `834` | `834` | `101` |
+| `repo:Moissanite-Labs/holosphere` | `public_repo` | `Moissanite-Labs` | `1013` | `1013` | `195` |
+| `repo:Foundation-0/cave-expedition` | `public_repo` | `Foundation-0` | `1000` | `1000` | `194` |
+| `repo:Foundation-0/bayt-al-hikma` | `public_repo` | `Foundation-0` | `942` | `942` | `194` |
+| `repo:Foundation-0/ramanujan` | `public_repo` | `Foundation-0` | `914` | `914` | `104` |
+| `repo:Foundation-0/incentre-lattices` | `public_repo` | `Foundation-0` | `881` | `881` | `138` |
+| `repo:Foundation-0/aletheia` | `public_repo` | `Foundation-0` | `870` | `870` | `138` |
+| `repo:Foundation-0/hawking` | `public_repo` | `Foundation-0` | `864` | `864` | `101` |
+| `repo:Moissanite-Labs/silikernels` | `public_repo` | `Moissanite-Labs` | `858` | `858` | `75` |
+| `repo:siliconcordat/weft` | `public_repo` | `siliconcordat` | `857` | `857` | `136` |
+| `repo:Foundation-0/quantum` | `public_repo` | `Foundation-0` | `840` | `840` | `101` |
 
 ## Top Cross-Org Exact-Operator Bridges
 

@@ -63,6 +63,8 @@ K06_RUNAWAY_RSS_MIB = 512
 K06_MONITOR_LAG_SEQS = 10
 K06_WORKER_TAIL_BYTES = 131_072
 K06_WORKER_BG_TAIL_BYTES = 524_288
+K06_TMPFS_WARN_PCT = 70.0
+K06_TMPFS_HIGH_PCT = 85.0
 K04_WORKER_TELEMETRY_TAIL_BYTES = 4 * 1024 * 1024
 
 _TOOL_ROLES = frozenset({"tool", "tool_result", "tool_output"})
@@ -1926,6 +1928,57 @@ def _classify_runaway_worker_proc(
     return None
 
 
+def _probe_tmpfs_pressure(
+    tmp_path: Path | None = None,
+    *,
+    mounts_path: Path | None = None,
+    statvfs_fn: Any = None,
+) -> dict[str, Any]:
+    """Read-only /tmp tmpfs utilization probe (`K-06` RAM-backed tmpfs pressure guard)."""
+    target = Path("/tmp") if tmp_path is None else tmp_path
+    mpath = Path("/proc/mounts") if mounts_path is None else mounts_path
+    is_tmpfs = False
+    try:
+        target_s = str(target)
+        for line in mpath.read_text(encoding="utf-8", errors="ignore").splitlines():
+            parts = line.split()
+            if len(parts) >= 3 and parts[1] == target_s and parts[2] == "tmpfs":
+                is_tmpfs = True
+                break
+    except OSError:
+        is_tmpfs = False
+    try:
+        st = os.statvfs(target) if statvfs_fn is None else statvfs_fn(target)
+        frsize = int(getattr(st, "f_frsize", 0) or getattr(st, "f_bsize", 0))
+        blocks = int(getattr(st, "f_blocks", 0))
+        bavail = int(getattr(st, "f_bavail", 0))
+        bfree = int(getattr(st, "f_bfree", bavail))
+        total_b = max(0, blocks * frsize)
+        avail_b = max(0, bavail * frsize)
+        used_b = max(0, (blocks - bfree) * frsize)
+        used_pct = round((100.0 * used_b / total_b), 2) if total_b > 0 else 0.0
+    except OSError:
+        total_b = 0
+        avail_b = 0
+        used_b = 0
+        used_pct = 0.0
+    if is_tmpfs and used_pct >= K06_TMPFS_HIGH_PCT:
+        level = "HIGH"
+    elif is_tmpfs and used_pct >= K06_TMPFS_WARN_PCT:
+        level = "MED"
+    else:
+        level = "OK"
+    return {
+        "path": str(target),
+        "is_tmpfs": is_tmpfs,
+        "total_bytes": total_b,
+        "used_bytes": used_b,
+        "avail_bytes": avail_b,
+        "used_pct": used_pct,
+        "pressure_level": level,
+    }
+
+
 def _collect_runaway_worker_procs(*, ignore_pids: set[int] | None = None) -> list[dict[str, Any]]:
     """Inspect live `/proc` processes for long-running or high-RSS search/audit runaways."""
     if not os.path.isdir("/proc"):
@@ -3020,6 +3073,7 @@ def run_scan(
     proc_refs_fn: Any = None,
     runaway_procs_fn: Any = None,
     worker_anomalies_fn: Any = None,
+    tmpfs_probe_fn: Any = None,
     brain_root: Path | None = None,
 ) -> dict[str, Any]:
     """Execute one cursor-watermarked Kaizen scan over `[watermark+1 .. head]`."""
@@ -3059,10 +3113,21 @@ def run_scan(
     )
     if skip_temp_scan:
         runaway_procs: list[dict[str, Any]] = []
-    elif runaway_procs_fn is not None:
-        runaway_procs = list(runaway_procs_fn())
+        tmpfs_status: dict[str, Any] = {
+            "path": "/tmp",
+            "is_tmpfs": False,
+            "total_bytes": 0,
+            "used_bytes": 0,
+            "avail_bytes": 0,
+            "used_pct": 0.0,
+            "pressure_level": "OK",
+        }
     else:
-        runaway_procs = _collect_runaway_worker_procs()
+        runaway_procs = list(runaway_procs_fn()) if runaway_procs_fn is not None else _collect_runaway_worker_procs()
+        tmpfs_status = dict(tmpfs_probe_fn()) if tmpfs_probe_fn is not None else _probe_tmpfs_pressure()
+    tmpfs_level = str(tmpfs_status.get("pressure_level", "OK"))
+    tmpfs_high = tmpfs_level == "HIGH"
+    tmpfs_med = tmpfs_level == "MED"
 
     # K-01: Inline Coordinator Bloat (CS-29: > 4096 bytes OR > 40 lines inline OR traceback/inline-python loops / AGENTS.md headroom)
     k01_tool_events = 0
@@ -3745,23 +3810,28 @@ def run_scan(
                 or runaway_procs
                 or k06_worker_crashes
                 or k06_dormant_monitors
+                or tmpfs_high
+                or tmpfs_med
             ),
             "severity": "HIGH"
             if (
                 k06_quota_stalls
                 or k06_oom_crashes
                 or k06_worker_crashes
+                or tmpfs_high
                 or any(
                     int(p.get("elapsed_seconds", 0)) >= K06_STALL_SECONDS or int(p.get("rss_mib", 0)) >= 1024
                     for p in runaway_procs
                 )
             )
-            else ("MED" if (temp_residues or k06_stalls or runaway_procs or k06_dormant_monitors) else "OK"),
+            else ("MED" if (temp_residues or k06_stalls or runaway_procs or k06_dormant_monitors or tmpfs_med) else "OK"),
             "thresholds": {
                 "stall_seconds": K06_STALL_SECONDS,
                 "runaway_elapsed_seconds": K06_RUNAWAY_ELAPSED_SECONDS,
                 "runaway_rss_mib": K06_RUNAWAY_RSS_MIB,
                 "monitor_lag_seqs": K06_MONITOR_LAG_SEQS,
+                "tmpfs_warn_pct": K06_TMPFS_WARN_PCT,
+                "tmpfs_high_pct": K06_TMPFS_HIGH_PCT,
             },
             "metrics": {
                 "orphaned_temp_count": len(temp_residues),
@@ -3774,6 +3844,10 @@ def run_scan(
                 "runaway_proc_count": len(runaway_procs),
                 "silent_worker_crash_count": len(k06_worker_crashes),
                 "dormant_monitor_count": len(k06_dormant_monitors),
+                "tmpfs_used_pct": float(tmpfs_status.get("used_pct", 0.0)),
+                "tmpfs_used_bytes": int(tmpfs_status.get("used_bytes", 0)),
+                "tmpfs_avail_bytes": int(tmpfs_status.get("avail_bytes", 0)),
+                "tmpfs_pressure": bool(tmpfs_high or tmpfs_med),
             },
             "evidence": {
                 "temp_residues": temp_residues[:15],
@@ -3785,6 +3859,7 @@ def run_scan(
                 "runaway_procs": runaway_procs[:10],
                 "silent_worker_crashes": k06_worker_crashes[:10],
                 "dormant_monitors": k06_dormant_monitors[:5],
+                "tmpfs_status": tmpfs_status,
             },
         },
     }
@@ -8786,6 +8861,71 @@ def run_self_test() -> dict[str, Any]:
             if exc.code == "SYMLINK_REFUSED":
                 sym_rejected = True
         _require(sym_rejected, "SELF_TEST_FAILED", "symlink backup target failed to reject")
+
+        # 5b. K-06 /tmp tmpfs pressure guard (positive MED/HIGH + negative OK controls)
+        tmpfs_wm = tmp / "tmpfs_wm.json"
+        tmpfs_empty_shm = tmp / "tmpfs_empty_shm"
+        tmpfs_empty_shm.mkdir()
+        tmpfs_empty_snap = tmp / "tmpfs_empty_snap"
+        tmpfs_empty_snap.mkdir()
+        tmpfs_b = tmp / "tmpfs_b.jsonl"
+        tmpfs_b.write_text('{"seq": 1, "agent": "coordinator", "text": "ok", "time": "2026-12-14 00:00:00"}\n', encoding="utf-8")
+        scan_tmpfs_ok = run_scan(
+            watermark_file=tmpfs_wm,
+            board_log=tmpfs_b,
+            shm_dir=tmpfs_empty_shm,
+            snap_cache_dir=tmpfs_empty_snap,
+            runaway_procs_fn=lambda: [],
+            tmpfs_probe_fn=lambda: {
+                "path": "/tmp", "is_tmpfs": True, "total_bytes": 16 * 1024**3,
+                "used_bytes": 3 * 1024**3, "avail_bytes": 13 * 1024**3,
+                "used_pct": 18.75, "pressure_level": "OK",
+            },
+        )
+        _require(
+            scan_tmpfs_ok["detectors"]["K-06"]["triggered"] is False
+            and scan_tmpfs_ok["detectors"]["K-06"]["metrics"]["tmpfs_pressure"] is False,
+            "SELF_TEST_FAILED",
+            f"K-06 tmpfs negative control failed: {scan_tmpfs_ok['detectors']['K-06']}",
+        )
+        scan_tmpfs_med = run_scan(
+            watermark_file=tmpfs_wm,
+            board_log=tmpfs_b,
+            shm_dir=tmpfs_empty_shm,
+            snap_cache_dir=tmpfs_empty_snap,
+            runaway_procs_fn=lambda: [],
+            tmpfs_probe_fn=lambda: {
+                "path": "/tmp", "is_tmpfs": True, "total_bytes": 16 * 1024**3,
+                "used_bytes": 12 * 1024**3, "avail_bytes": 4 * 1024**3,
+                "used_pct": 75.0, "pressure_level": "MED",
+            },
+        )
+        _require(
+            scan_tmpfs_med["detectors"]["K-06"]["triggered"] is True
+            and scan_tmpfs_med["detectors"]["K-06"]["severity"] == "MED"
+            and scan_tmpfs_med["detectors"]["K-06"]["metrics"]["tmpfs_pressure"] is True,
+            "SELF_TEST_FAILED",
+            f"K-06 tmpfs MED positive control failed: {scan_tmpfs_med['detectors']['K-06']}",
+        )
+        scan_tmpfs_high = run_scan(
+            watermark_file=tmpfs_wm,
+            board_log=tmpfs_b,
+            shm_dir=tmpfs_empty_shm,
+            snap_cache_dir=tmpfs_empty_snap,
+            runaway_procs_fn=lambda: [],
+            tmpfs_probe_fn=lambda: {
+                "path": "/tmp", "is_tmpfs": True, "total_bytes": 16 * 1024**3,
+                "used_bytes": 14 * 1024**3, "avail_bytes": 2 * 1024**3,
+                "used_pct": 87.5, "pressure_level": "HIGH",
+            },
+        )
+        _require(
+            scan_tmpfs_high["detectors"]["K-06"]["triggered"] is True
+            and scan_tmpfs_high["detectors"]["K-06"]["severity"] == "HIGH"
+            and scan_tmpfs_high["detectors"]["K-06"]["metrics"]["tmpfs_pressure"] is True,
+            "SELF_TEST_FAILED",
+            f"K-06 tmpfs HIGH positive control failed: {scan_tmpfs_high['detectors']['K-06']}",
+        )
 
     # 6. Live 3x -I bit-identical parity check on --scan deterministic dry-run
     script_path = Path(__file__).resolve()

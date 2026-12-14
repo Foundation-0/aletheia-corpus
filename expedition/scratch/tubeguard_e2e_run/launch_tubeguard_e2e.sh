@@ -104,21 +104,24 @@ python3 -B /tmp/tg_src/run_tubeguard_e2e_lean4.py \
   --cal-train-file /mnt/lpi61b_siligoedel_v31/data_pkg/cal_train_128.jsonl \
   --arm1-usws-lora-file /mnt/lpi61b_siligoedel_v33/receipts/lora_arm1_snrem_usws.safetensors \
   --v33-lean-report-file /mnt/lpi61b_siligoedel_v33/receipts/lean_eval_80_report.json \
+  --reuse-stage0-receipt /mnt/exp_tubeguard_e2e_lean4/receipts/stage0_dev_calibration_receipt.json \
   --lean-bin /tmp/lean436/bin/lean \
   --leanchecker-bin /tmp/lean436/bin/leanchecker \
   --out-dir /tmp/tubeguard_e2e_out \
   --bucket-dir /mnt/exp_tubeguard_e2e_lean4/receipts \
   --device cuda \
   --dev-size 16 \
-  --dev-bs 8 \
-  --eval-bs 10 \
+  --dev-bs 16 \
+  --eval-bs-single 27 \
+  --eval-bs-dual 20 \
+  --stage2-eval-size 40 \
   --max-new-tokens 384 \
   --max-k-eval 4 \
   --verify-workers 8 \
   --base-seed 20261214 \
   --target-q10 0.092 \
   --target-q5 0.046 \
-  --soft-stage2-cutoff-minutes 110.0
+  --soft-stage2-cutoff-minutes 62.0
 
 echo "[launch_tubeguard_e2e] Done! Final receipts in /mnt/exp_tubeguard_e2e_lean4/receipts:"
 ls -lh /mnt/exp_tubeguard_e2e_lean4/receipts/

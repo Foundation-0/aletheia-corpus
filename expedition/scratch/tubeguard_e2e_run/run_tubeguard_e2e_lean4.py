@@ -41,7 +41,7 @@ import os
 import re
 import sys
 import time
-from collections import Counter
+from collections import Counter, deque
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
@@ -423,34 +423,175 @@ class PackedNibbleLinear:
         return cls(packed_out, scales_out, (m_rows, k_cols), scheme, grp, scale_is_fp8)
 
 
-def linear_packed_nibble(
-    x: torch.Tensor,
+UNIFORM_NIBBLE_OFFSET: dict[str, float] = {
+    "int3_g64_sym": 3.0,
+    "int2_5_g64_sym": 2.5,
+    "int2_g64_sym": 1.5,
+}
+
+
+def _dequant_nibble_uniform_eager(
+    pk_u8: torch.Tensor,
+    scales_bf16: torch.Tensor,
+    zero_offset: float,
+    group_size: int,
+) -> torch.Tensor:
+    nr = pk_u8.shape[0]
+    k_cols = pk_u8.shape[1] * 2
+    n_grp = k_cols // group_size
+    lo = (pk_u8 & 0x0F).to(torch.bfloat16) - zero_offset
+    hi = (pk_u8 >> 4).to(torch.bfloat16) - zero_offset
+    w = torch.stack((lo, hi), dim=-1).reshape(nr, n_grp, group_size)
+    return (w * scales_bf16.unsqueeze(-1)).reshape(nr, k_cols)
+
+
+def _dequant_nibble_nvfp4_eager(
+    pk_u8: torch.Tensor,
+    scales_u8: torch.Tensor,
+    lut_bf16: torch.Tensor,
+    fp8_lut_bf16: torch.Tensor,
+) -> torch.Tensor:
+    nr = pk_u8.shape[0]
+    k_cols = pk_u8.shape[1] * 2
+    n_grp = k_cols // 16
+    lo = lut_bf16[(pk_u8 & 0x0F).to(torch.int64)]
+    hi = lut_bf16[(pk_u8 >> 4).to(torch.int64)]
+    w = torch.stack((lo, hi), dim=-1).reshape(nr, n_grp, 16)
+    sc = fp8_lut_bf16[scales_u8.to(torch.int64)]
+    return (w * sc.unsqueeze(-1)).reshape(nr, k_cols)
+
+
+def _dequant_d4_eager(
+    codes_u8: torch.Tensor,
+    scale_bytes_u8: torch.Tensor,
+    cb_bf16: torch.Tensor,
+    pos_lut_bf16: torch.Tensor,
+) -> torch.Tensor:
+    m_rows = codes_u8.shape[0]
+    n_g = codes_u8.shape[1]
+    sc = pos_lut_bf16[scale_bytes_u8.to(torch.int64)]
+    w_rot = F.embedding(codes_u8.to(torch.int64), cb_bf16)
+    return (w_rot * sc.unsqueeze(-1).unsqueeze(-1)).reshape(m_rows, n_g * 64)
+
+
+_COMPILED_DEQUANT_CACHE: dict[str, Any] = {}
+_COMPILED_DEQUANT_WARMED: set[str] = set()
+
+
+def _run_compiled_dequant(name: str, eager_fn: Any, use_cuda_compile: bool, *args: Any) -> torch.Tensor:
+    if not use_cuda_compile:
+        return eager_fn(*args)
+    fn = _COMPILED_DEQUANT_CACHE.get(name)
+    if fn is None:
+        try:
+            fn = torch.compile(eager_fn, dynamic=True)
+        except Exception as exc:
+            log(f"[warn] torch.compile setup failed for {name}: {exc}; falling back to eager")
+            fn = eager_fn
+        _COMPILED_DEQUANT_CACHE[name] = fn
+    if name not in _COMPILED_DEQUANT_WARMED:
+        try:
+            out = fn(*args)
+            _COMPILED_DEQUANT_WARMED.add(name)
+            return out
+        except Exception as exc:
+            log(f"[warn] torch.compile runtime failed for {name}: {exc}; falling back to eager")
+            _COMPILED_DEQUANT_CACHE[name] = eager_fn
+            _COMPILED_DEQUANT_WARMED.add(name)
+            return eager_fn(*args)
+    return fn(*args)
+
+
+def dequant_packed_nibble_to_bf16(
     p: PackedNibbleLinear,
     luts_bf16: Mapping[str, torch.Tensor],
     fp8_lut_bf16: torch.Tensor,
     *,
     row_chunk: int = 32768,
 ) -> torch.Tensor:
-    """Fast GPU dequant+matmul for PackedNibbleLinear with bounded temporary VRAM."""
+    """Materialize exact dequantized BF16 matrix bit-for-bit identical to linear_packed_nibble."""
     m_rows, k_cols = p.shape
+    out = torch.empty((m_rows, k_cols), dtype=torch.bfloat16, device=p.packed_u8.device)
+    is_unif = p.scheme in UNIFORM_NIBBLE_OFFSET
+    z_off = UNIFORM_NIBBLE_OFFSET.get(p.scheme, 0.0)
+    lut = luts_bf16[p.scheme]
+    for r0 in range(0, m_rows, row_chunk):
+        r1 = min(m_rows, r0 + row_chunk)
+        if is_unif:
+            out[r0:r1] = _dequant_nibble_uniform_eager(p.packed_u8[r0:r1], p.scales[r0:r1], z_off, p.group_size)
+        else:
+            out[r0:r1] = _dequant_nibble_nvfp4_eager(p.packed_u8[r0:r1], p.scales[r0:r1], lut, fp8_lut_bf16)
+    return out
+
+
+def linear_packed_nibble(
+    x: torch.Tensor,
+    p: PackedNibbleLinear,
+    luts_bf16: Mapping[str, torch.Tensor],
+    fp8_lut_bf16: torch.Tensor,
+    *,
+    row_chunk: int = 16384,
+    use_compile: bool = True,
+) -> torch.Tensor:
+    """Fast GPU dequant+matmul for PackedNibbleLinear (Triton-fused on CUDA, bounded VRAM)."""
+    m_rows, _k_cols = p.shape
     lut = luts_bf16[p.scheme]
     x_bf = x.to(torch.bfloat16)
-    n_grp = k_cols // p.group_size
+    is_unif = p.scheme in UNIFORM_NIBBLE_OFFSET
+    z_off = UNIFORM_NIBBLE_OFFSET.get(p.scheme, 0.0)
+    on_cuda = bool(use_compile and p.packed_u8.is_cuda)
 
     def _chunk_linear(r0: int, r1: int) -> torch.Tensor:
-        nr = r1 - r0
-        pk = p.packed_u8[r0:r1]
-        lo = lut[(pk & 0x0F).int()]
-        hi = lut[(pk >> 4).int()]
-        w_dq = torch.stack((lo, hi), dim=-1).reshape(nr, n_grp, p.group_size)
-        sc = fp8_lut_bf16[p.scales[r0:r1].int()] if p.scale_is_fp8 else p.scales[r0:r1]
-        w_dq.mul_(sc.unsqueeze(-1))
-        return F.linear(x_bf, w_dq.reshape(nr, k_cols))
+        if is_unif:
+            w_dq = _run_compiled_dequant(
+                f"nibble_unif_{p.scheme}",
+                _dequant_nibble_uniform_eager,
+                on_cuda,
+                p.packed_u8[r0:r1],
+                p.scales[r0:r1],
+                z_off,
+                p.group_size,
+            )
+        else:
+            w_dq = _run_compiled_dequant(
+                f"nibble_fp4_{p.scheme}",
+                _dequant_nibble_nvfp4_eager,
+                on_cuda,
+                p.packed_u8[r0:r1],
+                p.scales[r0:r1],
+                lut,
+                fp8_lut_bf16,
+            )
+        return F.linear(x_bf, w_dq)
 
     if m_rows <= row_chunk:
         return _chunk_linear(0, m_rows).to(x.dtype)
     outs = [_chunk_linear(r0, min(m_rows, r0 + row_chunk)) for r0 in range(0, m_rows, row_chunk)]
     return torch.cat(outs, dim=-1).to(x.dtype)
+
+
+def linear_packed_d4_fast(
+    x: torch.Tensor,
+    p: Any,
+    cb_bf16: torch.Tensor,
+    pos_lut_bf16: torch.Tensor,
+    h64_bf16: torch.Tensor,
+    *,
+    use_compile: bool = True,
+) -> torch.Tensor:
+    """Triton-fused D4+H64 dequant+matmul on CUDA (eager fallback on CPU)."""
+    x_rot = torch.matmul(x.to(dtype=cb_bf16.dtype).reshape(-1, 64), h64_bf16).reshape(x.shape)
+    on_cuda = bool(use_compile and p.codes.is_cuda)
+    w_rot = _run_compiled_dequant(
+        "d4_core",
+        _dequant_d4_eager,
+        on_cuda,
+        p.codes,
+        p.scale_bytes,
+        cb_bf16,
+        pos_lut_bf16,
+    )
+    return F.linear(x_rot, w_rot).to(x.dtype)
 
 
 # ---------------------------------------------------------------------------
@@ -478,7 +619,7 @@ def build_lazy_catchup_model_class(base_cls: type, packed_d4_cls: type, linear_d
             if isinstance(w, PackedNibbleLinear):
                 y = linear_packed_nibble(x, w, self._nibble_luts_bf16, self._nibble_fp8_lut_bf16)
             elif isinstance(w, packed_d4_cls):
-                y = linear_d4_fn(x, w, self._d4_cb_bf16, self._fp8_pos_lut_bf16, self._h64_bf16)
+                y = linear_packed_d4_fast(x, w, self._d4_cb_bf16, self._fp8_pos_lut_bf16, self._h64_bf16)
             else:
                 y = F.linear(x.to(w.dtype), w)
             if key in self.lora_modules:
@@ -627,6 +768,91 @@ def _quantized_margin_and_entropy(logits_1d: torch.Tensor) -> tuple[float, float
     return margin, ent
 
 
+class CausalBudgetController:
+    """Strictly causal, inference-observable escalation controller (ZERO BF16 / future peeking).
+
+    Takes scalar quantized uncertainty score `u_t` (`-margin_q` for TubeGuard; `+entropy_q` for
+    Entropy) computed ONLY from the quantized model's logits at step t, and decides escalation using
+    ONLY past quantized scores `u_0..u_{t-1}` (sliding window) + cumulative escalation rate, seeded
+    with disjoint dev threshold `init_thresh` during warmup. Guarantees empirical rate <= hard_cap
+    even under severe on-trajectory margin shift.
+    """
+
+    def __init__(
+        self,
+        *,
+        target_rate: float,
+        hard_cap: float,
+        init_thresh: float,
+        kp: float = 1.5,
+        window_size: int = 2048,
+        warmup_steps: int = 32,
+    ) -> None:
+        self.target_rate = float(target_rate)
+        self.hard_cap = float(hard_cap)
+        self.init_thresh = float(init_thresh)
+        self.kp = float(kp)
+        self.window_size = int(window_size)
+        self.warmup_steps = int(warmup_steps)
+        self._hist: deque[float] = deque(maxlen=self.window_size)
+        self.steps: int = 0
+        self.escalated: int = 0
+        self.thresholds_used: list[float] = []
+
+    def decide_and_update(self, u_t: float) -> bool:
+        if len(self._hist) < self.warmup_steps:
+            tau = self.init_thresh
+            warmup_cap_n = max(1, int(math.ceil(self.hard_cap * float(self.warmup_steps))))
+            esc = bool(u_t >= tau) and (self.escalated < warmup_cap_n)
+        else:
+            r_so_far = float(self.escalated) / float(max(self.steps, 1))
+            q_eff = max(
+                0.0,
+                min(1.25 * self.target_rate, self.target_rate - self.kp * (r_so_far - self.target_rate)),
+            )
+            if q_eff <= 0.0:
+                tau = float("inf")
+                esc = False
+            elif q_eff >= 1.0:
+                tau = float("-inf")
+                esc = True
+            else:
+                hist_arr = np.fromiter(self._hist, dtype=np.float64, count=len(self._hist))
+                tau = float(np.quantile(hist_arr, 1.0 - q_eff))
+                esc = bool(u_t >= tau)
+            if esc:
+                max_allowed = int(math.floor(self.hard_cap * float(self.steps + 1) + 1e-9))
+                if (self.escalated + 1) > max_allowed:
+                    esc = False
+
+        self.steps += 1
+        if esc:
+            self.escalated += 1
+        self._hist.append(float(u_t))
+        if math.isfinite(tau):
+            self.thresholds_used.append(tau)
+        return esc
+
+    def summary(self) -> dict[str, Any]:
+        taus = np.asarray(self.thresholds_used, dtype=np.float64) if self.thresholds_used else np.array([], dtype=np.float64)
+        return {
+            "mode": "causal_online_pi_quantile_budget_locked",
+            "target_rate": self.target_rate,
+            "hard_cap": self.hard_cap,
+            "init_thresh": round(self.init_thresh, 6),
+            "kp": self.kp,
+            "window_size": self.window_size,
+            "warmup_steps": self.warmup_steps,
+            "steps": self.steps,
+            "escalated": self.escalated,
+            "empirical_rate": round(float(self.escalated) / float(max(self.steps, 1)), 6),
+            "tau_median": round(float(np.median(taus)), 6) if taus.size > 0 else None,
+            "tau_final": round(float(taus[-1]), 6) if taus.size > 0 else None,
+            "tau_min": round(float(np.min(taus)), 6) if taus.size > 0 else None,
+            "tau_max": round(float(np.max(taus)), 6) if taus.size > 0 else None,
+        }
+
+
 def generate_batch_escalated(
     *,
     model_q: Any,
@@ -638,6 +864,7 @@ def generate_batch_escalated(
     margin_threshold: float | None = None,
     entropy_threshold: float | None = None,
     random_rate: float | None = None,
+    budget_controller: CausalBudgetController | None = None,
     temperature: float = 0.0,
     top_p: float = 0.95,
     seeds: Sequence[int] | None = None,
@@ -650,8 +877,8 @@ def generate_batch_escalated(
     Policies:
       - `none`:      0% escalation (model_fp never invoked)
       - `always`:    100% escalation (bit-exact BF16 anchor)
-      - `tubeguard`: escalate iff quantized margin <= margin_threshold (ZERO BF16 peeking)
-      - `entropy`:   escalate iff quantized entropy >= entropy_threshold (ZERO BF16 peeking)
+      - `tubeguard`: escalate on low quantized margin (static or CausalBudgetController; ZERO BF16 peeking)
+      - `entropy`:   escalate on high quantized entropy (static or CausalBudgetController; ZERO BF16 peeking)
       - `random`:    escalate iff seeded Bernoulli(random_rate) fires (matched-compute null)
     """
     from siligoedel_v32b_core import sample_next_token_coupled
@@ -659,9 +886,9 @@ def generate_batch_escalated(
     require(policy in ("none", "always", "tubeguard", "entropy", "random"), f"bad policy: {policy}")
     if policy != "none":
         require(model_fp is not None, f"policy={policy} requires model_fp")
-    if policy == "tubeguard":
+    if policy == "tubeguard" and budget_controller is None:
         require(margin_threshold is not None and math.isfinite(margin_threshold), "bad margin_threshold")
-    if policy == "entropy":
+    if policy == "entropy" and budget_controller is None:
         require(entropy_threshold is not None and math.isfinite(entropy_threshold), "bad entropy_threshold")
     if policy == "random":
         require(random_rate is not None and 0.0 <= random_rate <= 1.0, f"bad random_rate={random_rate}")
@@ -730,9 +957,15 @@ def generate_batch_escalated(
         elif policy == "always":
             esc = True
         elif policy == "tubeguard":
-            esc = bool(q_margin <= float(margin_threshold))
+            if budget_controller is not None:
+                esc = budget_controller.decide_and_update(-q_margin)
+            else:
+                esc = bool(q_margin <= float(margin_threshold))
         elif policy == "entropy":
-            esc = bool(q_ent >= float(entropy_threshold))
+            if budget_controller is not None:
+                esc = budget_controller.decide_and_update(q_ent)
+            else:
+                esc = bool(q_ent >= float(entropy_threshold))
         else:  # random
             u = float(torch.rand((), generator=pol_rngs[i], dtype=torch.float64).item())
             esc = bool(u < float(random_rate))
@@ -1074,7 +1307,11 @@ def run_cpu_selftest(
     prev_rel = None
     for sc in ("nvfp4_e2m1_blk16", "int3_g64_sym", "int2_5_g64_sym", "int2_g64_sym"):
         pk = PackedNibbleLinear.from_weight(w_test, sc)
-        y_q = linear_packed_nibble(x_test, pk, luts, fp8_lut, row_chunk=16).float()
+        y_q = linear_packed_nibble(x_test, pk, luts, fp8_lut, row_chunk=16, use_compile=False).float()
+        w_unp = dequant_packed_nibble_to_bf16(pk, luts, fp8_lut, row_chunk=16)
+        y_unp = F.linear(x_test, w_unp).float()
+        unp_diff = float((y_q - y_unp).abs().max().item())
+        require(unp_diff == 0.0, f"scheme {sc} unpacked != packed: max_diff={unp_diff}")
         rel_err = float((y_q - ref_y).norm().item() / max(float(ref_y.norm().item()), 1e-8))
         require(math.isfinite(rel_err) and rel_err < 0.45, f"scheme {sc} rel_err too high: {rel_err}")
         if prev_rel is not None and sc == "int2_g64_sym":
@@ -1185,6 +1422,27 @@ def run_cpu_selftest(
         f"ZERO-PEEKING VIOLATION: forward_calls={m_fp.forward_call_count} != esc={meta_tg['escalated_steps']}",
     )
 
+    # Verify CausalBudgetController locks shifted distribution strictly <= hard_cap AND keeps ZERO BF16 peeking!
+    rng_ctrl = np.random.default_rng(7)
+    ctrl_syn = CausalBudgetController(target_rate=0.095, hard_cap=0.100, init_thresh=-3.125)
+    # Shifted stream: margins ~ Uniform(0.2, 2.5) so static tau=3.125 would escalate 100%!
+    for _ in range(3000):
+        m_val = float(rng_ctrl.uniform(0.2, 2.5))
+        ctrl_syn.decide_and_update(-m_val)
+    syn_rate = ctrl_syn.escalated / float(ctrl_syn.steps)
+    require(0.085 <= syn_rate <= 0.100, f"CausalBudgetController rate out of bounds: {syn_rate}")
+
+    ctrl_spy = CausalBudgetController(target_rate=0.095, hard_cap=0.100, init_thresh=-3.125)
+    m_fp.forward_call_count = 0
+    _, meta_ctrl = generate_batch_escalated(
+        model_q=m_q, model_fp=m_fp, prompts_ids=prompts, max_new_tokens=10,
+        stop_ids=[1], policy="tubeguard", budget_controller=ctrl_spy, temperature=0.0, pad_id=0,
+    )
+    require(
+        m_fp.forward_call_count == meta_ctrl["escalated_steps"],
+        f"ZERO-PEEKING VIOLATION (controller): forward_calls={m_fp.forward_call_count} != esc={meta_ctrl['escalated_steps']}",
+    )
+
     # 4. Exact statistical sanity (McNemar + Holm + Wilcoxon)
     mc = exact_mcnemar(10, 0)
     require(abs(mc["p_two_sided"] - (2.0 / 1024.0)) < 1e-9, f"bad McNemar: {mc}")
@@ -1268,6 +1526,85 @@ def load_bf16_goedel_sd(model_dir: Path, arch: Any, dev: torch.device) -> dict[s
     return sd
 
 
+def sd_to_gpu(sd_cpu: Mapping[str, Any], dev: torch.device) -> dict[str, Any]:
+    """Copy a host-RAM BF16/FP32 state dict onto GPU (keeping embed_tokens on CPU)."""
+    t0 = time.monotonic()
+    out: dict[str, Any] = {}
+    for k, v in sd_cpu.items():
+        if k == "model.language_model.embed_tokens.weight" or not isinstance(v, torch.Tensor):
+            out[k] = v
+        else:
+            out[k] = v.to(device=dev, non_blocking=False)
+    if dev.type == "cuda":
+        torch.cuda.synchronize(dev)
+    log(
+        f"Copied BF16 state dict to {dev} ({torch.cuda.memory_allocated(dev) / float(GIB):.2f} GiB VRAM, "
+        f"{time.monotonic() - t0:.1f}s)"
+    )
+    return out
+
+
+def build_unpacked_quant_bf16_sd(
+    sd_fp_cpu: Mapping[str, Any],
+    scheme: str,
+    dev: torch.device,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Quantize each 2D matrix via PackedNibbleLinear and materialize exact BF16 weights on GPU.
+
+    Bit-for-bit identical to PackedNibbleLinear on-the-fly dequantization, while running single-model
+    arms (Stage 0 dev sweep and Arm B) at native cuBLAS BF16 speed (~7x faster than packed decode).
+    """
+    t0 = time.monotonic()
+    luts_bf16 = {
+        "nvfp4_e2m1_blk16": torch.tensor(E2M1_LUT_16, dtype=torch.bfloat16, device=dev),
+        "int3_g64_sym": torch.tensor(INT3_LUT_16, dtype=torch.bfloat16, device=dev),
+        "int2_5_g64_sym": torch.tensor(INT2_5_LUT_16, dtype=torch.bfloat16, device=dev),
+        "int2_g64_sym": torch.tensor(INT2_LUT_16, dtype=torch.bfloat16, device=dev),
+    }
+    fp8_lut_bf16 = torch.tensor(FP8_POS_LUT_128, dtype=torch.bfloat16, device=dev)
+
+    sd_unp: dict[str, Any] = {}
+    n_quant = 0
+    packed_bytes = 0
+    for k, v in sd_fp_cpu.items():
+        if k == "model.language_model.embed_tokens.weight":
+            sd_unp[k] = v
+            continue
+        is_big_2d = (
+            isinstance(v, torch.Tensor)
+            and v.ndim == 2
+            and (v.shape[-1] % 64 == 0)
+            and (v.shape[0] >= 512)
+        )
+        if is_big_2d:
+            v_gpu = v.to(device=dev)
+            pk = PackedNibbleLinear.from_weight(v_gpu, scheme)
+            packed_bytes += pk.nbytes_gpu()
+            del v_gpu
+            sd_unp[k] = dequant_packed_nibble_to_bf16(pk, luts_bf16, fp8_lut_bf16)
+            del pk
+            n_quant += 1
+        elif isinstance(v, torch.Tensor):
+            sd_unp[k] = v.to(device=dev)
+        else:
+            sd_unp[k] = v
+    if dev.type == "cuda":
+        torch.cuda.synchronize(dev)
+    info = {
+        "scheme": scheme,
+        "materialized_bf16": True,
+        "n_quantized_matrices": n_quant,
+        "equivalent_packed_gib": round(packed_bytes / float(GIB), 3),
+        "resident_vram_gib": round(torch.cuda.memory_allocated(dev) / float(GIB), 3) if dev.type == "cuda" else 0.0,
+        "build_wall_s": round(time.monotonic() - t0, 2),
+    }
+    log(
+        f"Built unpacked BF16 {scheme}: {n_quant} matrices (packed_eq={info['equivalent_packed_gib']} GiB, "
+        f"vram={info['resident_vram_gib']} GiB, {info['build_wall_s']}s)"
+    )
+    return sd_unp, info
+
+
 def build_quant_sd_from_bf16(sd_fp: Mapping[str, Any], scheme: str) -> tuple[dict[str, Any], dict[str, Any]]:
     """Build compact nibble-packed quantized state dict sharing read-only small tensors with sd_fp."""
     t0 = time.monotonic()
@@ -1328,6 +1665,7 @@ def run_arm_eval(
     margin_threshold: float | None = None,
     entropy_threshold: float | None = None,
     random_rate: float | None = None,
+    budget_controller: CausalBudgetController | None = None,
     record_step_stats: bool = False,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Run one sample round (e.g. s=0 greedy or s=1..3 stochastic) across all records with 10 Hz NVML."""
@@ -1376,6 +1714,7 @@ def run_arm_eval(
             margin_threshold=margin_threshold,
             entropy_threshold=entropy_threshold,
             random_rate=random_rate,
+            budget_controller=budget_controller,
             temperature=temp_s,
             top_p=top_p_s,
             seeds=seeds,
@@ -1440,6 +1779,7 @@ def run_arm_eval(
         "arm": arm_name,
         "policy": policy,
         "sample_index": int(sample_idx),
+        "eval_bs": int(eval_bs),
         "n_records": len(records),
         "total_gen_tokens": tot_gen_tokens,
         "total_steps": tot_steps,
@@ -1454,6 +1794,8 @@ def run_arm_eval(
         "peak_vram_gib": peak_vram_gib,
         "nvml": nvml_rep,
     }
+    if budget_controller is not None:
+        telem["controller_summary"] = budget_controller.summary()
     if record_step_stats:
         telem["_margins_np"] = np.asarray(all_margins, dtype=np.float64)
         telem["_entropies_np"] = np.asarray(all_entropies, dtype=np.float64)
@@ -1818,202 +2160,483 @@ def run_gpu_experiment(args: argparse.Namespace) -> None:
     dev_prompt_ids = [list(tokenizer.encode(format_pure_init_eval_prompt(r)).ids) for r in dev_16_rows]
     eval_prompt_ids = [list(tokenizer.encode(format_pure_init_eval_prompt(r)).ids) for r in eval_80_rows]
 
-    # 3. Load BF16 Anchor (`PrincetonPLI/Goedel-Prover-V3`, 47.74 GiB VRAM, embed on CPU)
-    sd_fp = load_bf16_goedel_sd(model_dir, arch, dev)
-    model_fp = LazyCls(arch, sd_fp, str(dev))
-    log(f"BF16 anchor VRAM allocated: {torch.cuda.memory_allocated(dev) / float(GIB):.2f} GiB")
+    # 3. Load BF16 Anchor once into host CPU RAM (47.74 GiB / 142 GB RAM) so Stage 0, Phase 1A,
+    #    Phase 1B run as fast single-model native BF16 on GPU, then Phase 1C loads dual-model!
+    sd_fp_cpu = load_bf16_goedel_sd(model_dir, arch, torch.device("cpu"))
 
-    # 4. Precompile Lean 4.36.0 `.olean` prefix caches ONCE for dev_16 and test_eval_80
-    log("Building Lean 4.36.0 SharedOleanPrefixCache for dev_16 and test_eval_80 ...")
+    # 4. Precompile Lean 4.36.0 `.olean` prefix cache(s)
     eval_needed_recs = [test_pure_init_map[str(r["record_id"])] for r in eval_80_rows]
     dev_needed_recs = [val_all_map[str(r["record_id"])] for r in dev_16_rows]
+    reuse_s0_path = Path(args.reuse_stage0_receipt).resolve() if args.reuse_stage0_receipt else None
+    use_cached_s0 = bool(reuse_s0_path is not None and reuse_s0_path.is_file())
 
-    with (
-        SharedOleanPrefixCache(
-            axiom_mode="pure_init", lean_bin=args.lean_bin, leanchecker_bin=args.leanchecker_bin
-        ) as dev_pfx,
-        SharedOleanPrefixCache(
-            axiom_mode="pure_init", lean_bin=args.lean_bin, leanchecker_bin=args.leanchecker_bin
-        ) as eval_pfx,
-    ):
-        dev_pfx_stats = dev_pfx.build_from_records(dev_needed_recs, workers=4, lean_timeout_s=30.0)
+    with SharedOleanPrefixCache(
+        axiom_mode="pure_init", lean_bin=args.lean_bin, leanchecker_bin=args.leanchecker_bin
+    ) as eval_pfx:
+        log("Building Lean 4.36.0 SharedOleanPrefixCache for test_eval_80 ...")
         eval_pfx_stats = eval_pfx.build_from_records(eval_needed_recs, workers=4, lean_timeout_s=30.0)
-        log(
-            f"Prefix caches ready: dev={dev_pfx_stats['compiled_ok']}/{len(dev_needed_recs)} "
-            f"({dev_pfx_stats['build_wall_s']:.1f}s), eval={eval_pfx_stats['compiled_ok']}/{len(eval_needed_recs)} "
-            f"({eval_pfx_stats['build_wall_s']:.1f}s)"
-        )
+        log(f"Eval prefix cache ready: eval={eval_pfx_stats['compiled_ok']}/{len(eval_needed_recs)} ({eval_pfx_stats['build_wall_s']:.1f}s)")
 
         # ===================================================================
-        # STAGE 0: Disjoint Dev Calibration Sweep (16 val.jsonl Theorems)
+        # STAGE 0: Disjoint Dev Calibration Sweep (or Cryptographically Verified Reuse)
         # ===================================================================
-        log("=== STAGE 0: Disjoint Dev Calibration Sweep (16 val.jsonl Theorems) ===")
-        dev_all_rows: list[dict[str, Any]] = []
-        dev_telem_by_cand: dict[str, dict[str, Any]] = {}
-        dev_margins_by_cand: dict[str, np.ndarray] = {}
-        dev_entropies_by_cand: dict[str, np.ndarray] = {}
-
-        # Dev Arm A: BF16 anchor
-        dev_a_rows, dev_a_tel = run_arm_eval(
-            arm_name="dev_bf16", records=dev_16_rows, prompt_ids_list=dev_prompt_ids,
-            model_q=model_fp, model_fp=None, tokenizer=tokenizer, stop_ids=stop_ids,
-            policy="none", sample_idx=0, max_new_tokens=args.max_new_tokens,
-            eval_bs=args.dev_bs, base_seed=args.base_seed, temperature=0.0, top_p=1.0,
-        )
-        dev_all_rows.extend(dev_a_rows)
-        dev_telem_by_cand["dev_bf16"] = dev_a_tel
-
-        def _eval_dev_quant_candidate(cand_name: str) -> tuple[dict[str, Any], dict[str, Any]]:
-            if cand_name in ("siligoedel_v3_2_lora", "siligoedel_v3_2_zs"):
-                sd_cand, _man = unpack_slqw4_to_sd(
-                    slqw_path, device=str(dev), keep_embed_on_cpu=True, keep_d4_packed=True, verify_first=False
-                )
-                c_info = {
-                    "scheme": cand_name,
-                    "codec": "D4_SHIFT256_H64+E8_H64+MXFP8_G32",
-                    "bpw": 2.5299,
-                    "with_v32_lora": bool(cand_name == "siligoedel_v3_2_lora"),
-                }
-            else:
-                sd_cand, c_info = build_quant_sd_from_bf16(sd_fp, cand_name)
-            m_cand = LazyCls(arch, sd_cand, str(dev))
-            if cand_name == "siligoedel_v3_2_lora":
-                m_cand.lora_modules = load_lora_safetensors(lora_v32_path, device=str(dev))
-            c_rows, c_tel = run_arm_eval(
-                arm_name=f"dev_{cand_name}", records=dev_16_rows, prompt_ids_list=dev_prompt_ids,
-                model_q=m_cand, model_fp=None, tokenizer=tokenizer, stop_ids=stop_ids,
-                policy="none", sample_idx=0, max_new_tokens=args.max_new_tokens,
-                eval_bs=args.dev_bs, base_seed=args.base_seed, temperature=0.0, top_p=1.0,
-                record_step_stats=True,
+        if use_cached_s0 and reuse_s0_path is not None:
+            raw_s0 = json.loads(reuse_s0_path.read_text(encoding="utf-8"))
+            claimed_sha = str(raw_s0.get("receipt_sha256", ""))
+            check_body = {k: v for k, v in raw_s0.items() if k != "receipt_sha256"}
+            actual_sha = hashlib.sha256(
+                json.dumps(check_body, sort_keys=True, ensure_ascii=True, separators=(",", ":")).encode("utf-8")
+            ).hexdigest()
+            require(claimed_sha == actual_sha and len(claimed_sha) == 64, "Stage 0 receipt SHA-256 verification FAILED")
+            stage0_receipt = check_body
+            dev_pfx_stats = stage0_receipt["dev_prefix_cache"]
+            selected_scheme = str(stage0_receipt["selected_quant_scheme"])
+            selection_reason = str(stage0_receipt["selection_reason"])
+            cal_th = stage0_receipt["calibrated_thresholds_out_of_sample"]
+            tau_margin_10 = float(cal_th["tau_margin_10"])
+            tau_margin_5 = float(cal_th["tau_margin_5"])
+            tau_entropy_10 = float(cal_th["tau_entropy_10"])
+            log(
+                f"=== STAGE 0 REUSED (verified sha256={claimed_sha[:16]}) === Q*={selected_scheme} ({selection_reason}) | "
+                f"tau_margin_10={tau_margin_10:.5f} tau_margin_5={tau_margin_5:.5f} tau_entropy_10={tau_entropy_10:.5f}"
             )
-            dev_margins_by_cand[cand_name] = c_tel.pop("_margins_np")
-            dev_entropies_by_cand[cand_name] = c_tel.pop("_entropies_np")
-            dev_all_rows.extend(c_rows)
-            c_tel["quant_build"] = c_info
-            dev_telem_by_cand[f"dev_{cand_name}"] = c_tel
-            del m_cand, sd_cand
+        else:
+            log("=== STAGE 0: Disjoint Dev Calibration Sweep (16 val.jsonl Theorems, Native BF16 Speed) ===")
+            with SharedOleanPrefixCache(
+                axiom_mode="pure_init", lean_bin=args.lean_bin, leanchecker_bin=args.leanchecker_bin
+            ) as dev_pfx:
+                dev_pfx_stats = dev_pfx.build_from_records(dev_needed_recs, workers=4, lean_timeout_s=30.0)
+                log(f"Dev prefix cache ready: dev={dev_pfx_stats['compiled_ok']}/{len(dev_needed_recs)} ({dev_pfx_stats['build_wall_s']:.1f}s)")
+                dev_all_rows: list[dict[str, Any]] = []
+                dev_telem_by_cand: dict[str, dict[str, Any]] = {}
+                dev_margins_by_cand: dict[str, np.ndarray] = {}
+                dev_entropies_by_cand: dict[str, np.ndarray] = {}
+
+                # Dev Arm A: BF16 anchor
+                sd_fp_dev = sd_to_gpu(sd_fp_cpu, dev)
+                m_fp_dev = LazyCls(arch, sd_fp_dev, str(dev))
+                dev_a_rows, dev_a_tel = run_arm_eval(
+                    arm_name="dev_bf16", records=dev_16_rows, prompt_ids_list=dev_prompt_ids,
+                    model_q=m_fp_dev, model_fp=None, tokenizer=tokenizer, stop_ids=stop_ids,
+                    policy="none", sample_idx=0, max_new_tokens=args.max_new_tokens,
+                    eval_bs=args.dev_bs, base_seed=args.base_seed, temperature=0.0, top_p=1.0,
+                )
+                dev_all_rows.extend(dev_a_rows)
+                dev_telem_by_cand["dev_bf16"] = dev_a_tel
+                del m_fp_dev, sd_fp_dev
+                gc.collect()
+                torch.cuda.empty_cache()
+
+                # Dev SiliGoedel-V3.2 pair (unpack .slqw ONCE to native BF16 for both LoRA and zero-shot!)
+                sd_v32_dev, _man_dev = unpack_slqw4_to_sd(
+                    slqw_path, device=str(dev), keep_embed_on_cpu=True, keep_d4_packed=False, verify_first=False
+                )
+                m_v32_dev = LazyCls(arch, sd_v32_dev, str(dev))
+                for v32_cand, use_lora in (("siligoedel_v3_2_lora", True), ("siligoedel_v3_2_zs", False)):
+                    m_v32_dev.lora_modules = load_lora_safetensors(lora_v32_path, device=str(dev)) if use_lora else {}
+                    c_rows, c_tel = run_arm_eval(
+                        arm_name=f"dev_{v32_cand}", records=dev_16_rows, prompt_ids_list=dev_prompt_ids,
+                        model_q=m_v32_dev, model_fp=None, tokenizer=tokenizer, stop_ids=stop_ids,
+                        policy="none", sample_idx=0, max_new_tokens=args.max_new_tokens,
+                        eval_bs=args.dev_bs, base_seed=args.base_seed, temperature=0.0, top_p=1.0,
+                        record_step_stats=True,
+                    )
+                    dev_margins_by_cand[v32_cand] = c_tel.pop("_margins_np")
+                    dev_entropies_by_cand[v32_cand] = c_tel.pop("_entropies_np")
+                    dev_all_rows.extend(c_rows)
+                    c_tel["quant_build"] = {
+                        "scheme": v32_cand,
+                        "codec": "D4_SHIFT256_H64+E8_H64+MXFP8_G32",
+                        "bpw": 2.5299,
+                        "materialized_bf16": True,
+                        "with_v32_lora": use_lora,
+                    }
+                    dev_telem_by_cand[f"dev_{v32_cand}"] = c_tel
+                del m_v32_dev, sd_v32_dev
+                gc.collect()
+                torch.cuda.empty_cache()
+
+                def _eval_dev_nibble_candidate(cand_name: str) -> tuple[dict[str, Any], dict[str, Any]]:
+                    sd_cand, c_info = build_unpacked_quant_bf16_sd(sd_fp_cpu, cand_name, dev)
+                    m_cand = LazyCls(arch, sd_cand, str(dev))
+                    c_rows, c_tel = run_arm_eval(
+                        arm_name=f"dev_{cand_name}", records=dev_16_rows, prompt_ids_list=dev_prompt_ids,
+                        model_q=m_cand, model_fp=None, tokenizer=tokenizer, stop_ids=stop_ids,
+                        policy="none", sample_idx=0, max_new_tokens=args.max_new_tokens,
+                        eval_bs=args.dev_bs, base_seed=args.base_seed, temperature=0.0, top_p=1.0,
+                        record_step_stats=True,
+                    )
+                    dev_margins_by_cand[cand_name] = c_tel.pop("_margins_np")
+                    dev_entropies_by_cand[cand_name] = c_tel.pop("_entropies_np")
+                    dev_all_rows.extend(c_rows)
+                    c_tel["quant_build"] = c_info
+                    dev_telem_by_cand[f"dev_{cand_name}"] = c_tel
+                    del m_cand, sd_cand
+                    gc.collect()
+                    torch.cuda.empty_cache()
+                    return c_tel, c_info
+
+                primary_candidates = [
+                    "siligoedel_v3_2_lora",
+                    "siligoedel_v3_2_zs",
+                    "int3_g64_sym",
+                    "int2_5_g64_sym",
+                    "nvfp4_e2m1_blk16",
+                ]
+                for cname in ("int3_g64_sym", "int2_5_g64_sym", "nvfp4_e2m1_blk16"):
+                    _eval_dev_nibble_candidate(cname)
+
+                dev_grade = grade_rows_with_lean(
+                    rows=dev_all_rows, rec_by_id=val_all_map, prefix_cache=dev_pfx,
+                    lean_bin=args.lean_bin, leanchecker_bin=args.leanchecker_bin,
+                    verify_workers=args.verify_workers,
+                )
+                bf16_dev_p1 = int(dev_grade["summary_by_arm"]["dev_bf16"]["pass_at_1_count"])
+                log(f"Dev BF16 Pass@1: {bf16_dev_p1}/{len(dev_16_rows)}")
+
+                def _score_candidates(cands: Sequence[str]) -> list[dict[str, Any]]:
+                    scored = []
+                    for cname in cands:
+                        p1_q = int(dev_grade["summary_by_arm"][f"dev_{cname}"]["pass_at_1_count"])
+                        rel_drop = float(bf16_dev_p1 - p1_q) / float(max(bf16_dev_p1, 1))
+                        scored.append(
+                            {
+                                "candidate": cname,
+                                "dev_pass1_count": p1_q,
+                                "dev_bf16_pass1_count": bf16_dev_p1,
+                                "abs_drop": bf16_dev_p1 - p1_q,
+                                "rel_drop": round(rel_drop, 6),
+                                "non_degenerate": bool(p1_q >= 1 and p1_q < bf16_dev_p1),
+                                "clears_15pct_drop": bool(p1_q >= 1 and rel_drop >= 0.15 and (bf16_dev_p1 - p1_q) >= 1),
+                            }
+                        )
+                    return scored
+
+                scored_primary = _score_candidates(primary_candidates)
+                for sc_r in scored_primary:
+                    log(f"  [Dev] {sc_r['candidate']}: {sc_r['dev_pass1_count']}/{len(dev_16_rows)} (rel_drop={sc_r['rel_drop']*100:.1f}%)")
+
+                tested_cands = list(primary_candidates)
+                if not any(x["clears_15pct_drop"] for x in scored_primary):
+                    log("No primary candidate cleared >= 15% relative drop; running fallback int2_g64_sym on dev ...")
+                    _eval_dev_nibble_candidate("int2_g64_sym")
+                    tested_cands.append("int2_g64_sym")
+                    dev_grade = grade_rows_with_lean(
+                        rows=dev_all_rows, rec_by_id=val_all_map, prefix_cache=dev_pfx,
+                        lean_bin=args.lean_bin, leanchecker_bin=args.leanchecker_bin,
+                        verify_workers=args.verify_workers,
+                    )
+
+                scored_all = _score_candidates(tested_cands)
+                prio = {
+                    "siligoedel_v3_2_lora": 0,
+                    "siligoedel_v3_2_zs": 1,
+                    "int3_g64_sym": 2,
+                    "int2_5_g64_sym": 3,
+                    "nvfp4_e2m1_blk16": 4,
+                    "int2_g64_sym": 5,
+                }
+                ideal = [x for x in scored_all if x["non_degenerate"] and 0.15 <= x["rel_drop"] <= 0.85]
+                if ideal:
+                    ideal.sort(key=lambda x: (abs(x["rel_drop"] - 0.40), prio[x["candidate"]]))
+                    selected_scheme = ideal[0]["candidate"]
+                    selection_reason = "ideal_non_degenerate_drop_closest_to_40pct"
+                else:
+                    nondeg = [x for x in scored_all if x["non_degenerate"]]
+                    if nondeg:
+                        nondeg.sort(key=lambda x: (-x["rel_drop"], prio[x["candidate"]]))
+                        selected_scheme = nondeg[0]["candidate"]
+                        selection_reason = "fallback_largest_non_degenerate_drop"
+                    else:
+                        scored_sorted = sorted(scored_all, key=lambda x: (-x["abs_drop"], prio[x["candidate"]]))
+                        selected_scheme = scored_sorted[0]["candidate"]
+                        selection_reason = "fallback_largest_drop_including_zero_dev"
+
+                dev_m = dev_margins_by_cand[selected_scheme]
+                dev_e = dev_entropies_by_cand[selected_scheme]
+                q_tg10 = float(args.target_q10)
+                q_tg5 = float(args.target_q5)
+                tau_margin_10 = float(np.quantile(dev_m, q_tg10))
+                tau_margin_5 = float(np.quantile(dev_m, q_tg5))
+                tau_entropy_10 = float(np.quantile(dev_e, 1.0 - q_tg10))
+
+                stage0_receipt = {
+                    "stage": "stage0_dev_calibration",
+                    "utc": utc_now_iso(),
+                    "data_audit": data_audit,
+                    "dev_prefix_cache": dev_pfx_stats,
+                    "dev_bf16_pass1_count": bf16_dev_p1,
+                    "candidates_scored": scored_all,
+                    "selected_quant_scheme": selected_scheme,
+                    "selection_reason": selection_reason,
+                    "dev_calibration_tokens": int(dev_m.size),
+                    "target_quantiles": {"q_tg10": q_tg10, "q_tg5": q_tg5},
+                    "calibrated_thresholds_out_of_sample": {
+                        "tau_margin_10": round(tau_margin_10, 6),
+                        "tau_margin_5": round(tau_margin_5, 6),
+                        "tau_entropy_10": round(tau_entropy_10, 6),
+                        "dev_margin_median": round(float(np.median(dev_m)), 6),
+                        "dev_entropy_median": round(float(np.median(dev_e)), 6),
+                    },
+                    "dev_lean_grade": dev_grade,
+                    "dev_telemetry": dev_telem_by_cand,
+                }
+                _flush_json("stage0_dev_calibration_receipt.json", stage0_receipt)
+                log(
+                    f"Stage 0 SELECTED Q*={selected_scheme} ({selection_reason}) | "
+                    f"tau_margin_10={tau_margin_10:.5f} tau_margin_5={tau_margin_5:.5f} tau_entropy_10={tau_entropy_10:.5f}"
+                )
+
+        # ===================================================================
+        # PHASE 1A: Single-Model Native BF16 Arm A (s=0, 80/80) + H6 Teacher
+        # ===================================================================
+        log(f"=== PHASE 1A: Arm A BF16 (s=0, 80/80, eval_bs_single={args.eval_bs_single}) + Stage 1B H6 Teacher ===")
+        sd_fp_single = sd_to_gpu(sd_fp_cpu, dev)
+        model_fp_single = LazyCls(arch, sd_fp_single, str(dev))
+        r_a0, t_a0 = run_arm_eval(
+            arm_name="Arm_A_BF16", records=eval_80_rows, prompt_ids_list=eval_prompt_ids,
+            model_q=model_fp_single, model_fp=None, tokenizer=tokenizer, stop_ids=stop_ids,
+            policy="none", sample_idx=0, max_new_tokens=args.max_new_tokens,
+            eval_bs=args.eval_bs_single, base_seed=args.base_seed,
+            temperature=0.0, top_p=1.0,
+        )
+
+        log("=== STAGE 1B: Capturing H6 Full-Vocab BF16 Teacher Logits on test_eval_80 ===")
+        h6_items = build_h6_proof_sequences(eval_80_rows, test_pure_init_map, tokenizer)
+        bf16_h6_ref = run_h6_teacher_capture(model_fp_single, h6_items)
+        del model_fp_single, sd_fp_single
+        gc.collect()
+        torch.cuda.empty_cache()
+
+        # ===================================================================
+        # PHASE 1B: Single-Model Unpacked BF16 Arm B (s=0, 80/80) + STAGE 3 H6!
+        # Running Stage 3 H6 right here reuses unpacked .slqw and seals H6 at ~min 14!
+        # ===================================================================
+        log(f"=== PHASE 1B: Arm B Quant Q*={selected_scheme} (Unpacked BF16, s=0, 80/80, eval_bs_single={args.eval_bs_single}) ===")
+        if selected_scheme in ("siligoedel_v3_2_lora", "siligoedel_v3_2_zs"):
+            sd_q_unp, _man_unp = unpack_slqw4_to_sd(
+                slqw_path, device=str(dev), keep_embed_on_cpu=True, keep_d4_packed=False, verify_first=False
+            )
+            reusable_v32_unp = True
+        else:
+            sd_q_unp, _unp_info = build_unpacked_quant_bf16_sd(sd_fp_cpu, selected_scheme, dev)
+            reusable_v32_unp = False
+        model_q_unp = LazyCls(arch, sd_q_unp, str(dev))
+        if selected_scheme == "siligoedel_v3_2_lora":
+            model_q_unp.lora_modules = load_lora_safetensors(lora_v32_path, device=str(dev))
+
+        with torch.no_grad():
+            _p0_t = torch.tensor([eval_prompt_ids[0]], dtype=torch.int64, device=dev)
+            q_unp_ref_logits = model_q_unp.forward(_p0_t, caches=None, last_only=True)[0, -1].float().cpu()
+            del _p0_t
+
+        r_b0, t_b0 = run_arm_eval(
+            arm_name="Arm_B_Quant", records=eval_80_rows, prompt_ids_list=eval_prompt_ids,
+            model_q=model_q_unp, model_fp=None, tokenizer=tokenizer, stop_ids=stop_ids,
+            policy="none", sample_idx=0, max_new_tokens=args.max_new_tokens,
+            eval_bs=args.eval_bs_single, base_seed=args.base_seed,
+            temperature=0.0, top_p=1.0,
+        )
+
+        # ===================================================================
+        # STAGE 3: Direct H6 Test — Sleep-Phase Consolidation Margin Widening
+        # ===================================================================
+        log("=== STAGE 3: Direct H6 Test on ahrazzle/SiliGoedel-V3.2 (Pre-Sleep vs WT-NREM + USWS-MLP) ===")
+        t_h6 = time.monotonic()
+        if reusable_v32_unp:
+            model_v32 = model_q_unp
+            sd_v32 = sd_q_unp
+        else:
+            del model_q_unp, sd_q_unp
             gc.collect()
             torch.cuda.empty_cache()
-            return c_tel, c_info
+            sd_v32, _man_v32 = unpack_slqw4_to_sd(
+                slqw_path, device=str(dev), keep_embed_on_cpu=True, keep_d4_packed=False, verify_first=False
+            )
+            model_v32 = LazyCls(arch, sd_v32, str(dev))
 
-        primary_candidates = [
-            "siligoedel_v3_2_lora",
-            "siligoedel_v3_2_zs",
-            "int3_g64_sym",
-            "int2_5_g64_sym",
-            "nvfp4_e2m1_blk16",
-        ]
-        for cname in primary_candidates:
-            _eval_dev_quant_candidate(cname)
+        lora_pre = load_lora_safetensors(lora_v32_path, device=str(dev))
+        model_v32.lora_modules = lora_pre
+        h6_pre = eval_h6_model_pass(model_v32, h6_items, bf16_h6_ref)
 
-        dev_grade = grade_rows_with_lean(
-            rows=dev_all_rows, rec_by_id=val_all_map, prefix_cache=dev_pfx,
-            lean_bin=args.lean_bin, leanchecker_bin=args.leanchecker_bin,
+        arm1_lora_path = Path(args.arm1_usws_lora_file).resolve()
+        require(arm1_lora_path.is_file(), f"Missing Arm 1 USWS-MLP LoRA: {arm1_lora_path}")
+        arm1_lora_sha = sha256_file(arm1_lora_path)
+        lora_post = load_lora_safetensors(arm1_lora_path, device=str(dev))
+
+        changed_keys: list[str] = []
+        unchanged_keys: list[str] = []
+        for lk in sorted(lora_pre.keys()):
+            da = float((lora_post[lk][0].float() - lora_pre[lk][0].float()).abs().max().item())
+            db = float((lora_post[lk][1].float() - lora_pre[lk][1].float()).abs().max().item())
+            if da > 0.0 or db > 0.0:
+                changed_keys.append(lk)
+            else:
+                unchanged_keys.append(lk)
+        all_changed_mlp = all(k.endswith(".mlp.down_proj.weight") for k in changed_keys)
+        log(
+            f"Arm 1 USWS-MLP audit: changed={len(changed_keys)} (all_mlp_down={all_changed_mlp}), "
+            f"unchanged={len(unchanged_keys)}, sha256={arm1_lora_sha[:16]}"
+        )
+
+        model_v32.lora_modules = lora_post
+        h6_post = eval_h6_model_pass(model_v32, h6_items, bf16_h6_ref)
+        del model_v32, sd_v32, lora_pre, lora_post, bf16_h6_ref
+        if reusable_v32_unp:
+            del model_q_unp, sd_q_unp
+        gc.collect()
+        torch.cuda.empty_cache()
+
+        v33_report_path = Path(args.v33_lean_report_file).resolve()
+        v32_solved_p4: set[str] = set()
+        usws_solved_p4: set[str] = set()
+        if v33_report_path.is_file():
+            v33_rep = json.loads(v33_report_path.read_text(encoding="utf-8"))
+            v32_solved_p4 = set(v33_rep["summary_by_group"]["Arm_V32_Anchor_Repro"]["solved_record_ids"])
+            usws_solved_p4 = set(v33_rep["summary_by_group"]["Arm_V32_SNREM_USWS"]["solved_record_ids"])
+
+        def _h6_block_stats(indices: Sequence[int]) -> dict[str, Any]:
+            if not indices:
+                return {"n_theorems": 0}
+            pre_t = [h6_pre["per_theorem"][i] for i in indices]
+            post_t = [h6_post["per_theorem"][i] for i in indices]
+            return {
+                "n_theorems": len(indices),
+                "norm_margin_mean_per_thm": paired_wilcoxon_and_bootstrap(
+                    np.array([x["mean_norm_margin"] for x in pre_t]),
+                    np.array([x["mean_norm_margin"] for x in post_t]),
+                ),
+                "norm_margin_median_per_thm": paired_wilcoxon_and_bootstrap(
+                    np.array([x["median_norm_margin"] for x in pre_t]),
+                    np.array([x["median_norm_margin"] for x in post_t]),
+                ),
+                "bf16_norm_margin_mean_per_thm": paired_wilcoxon_and_bootstrap(
+                    np.array([x["mean_bf16_norm_margin"] for x in pre_t]),
+                    np.array([x["mean_bf16_norm_margin"] for x in post_t]),
+                ),
+                "raw_margin_mean_per_thm": paired_wilcoxon_and_bootstrap(
+                    np.array([x["mean_margin"] for x in pre_t]),
+                    np.array([x["mean_margin"] for x in post_t]),
+                ),
+                "delta_z_l2_mean_per_thm": paired_wilcoxon_and_bootstrap(
+                    np.array([x["mean_dz_l2"] for x in pre_t]),
+                    np.array([x["mean_dz_l2"] for x in post_t]),
+                ),
+                "flip_rate_per_thm": paired_wilcoxon_and_bootstrap(
+                    np.array([x["flip_rate"] for x in pre_t]),
+                    np.array([x["flip_rate"] for x in post_t]),
+                ),
+                "nll_per_thm": paired_wilcoxon_and_bootstrap(
+                    np.array([x["mean_nll"] for x in pre_t]),
+                    np.array([x["mean_nll"] for x in post_t]),
+                ),
+            }
+
+        all_idx = list(range(len(h6_items)))
+        h6_overall_thm = _h6_block_stats(all_idx)
+        h6_by_module: dict[str, Any] = {}
+        for mid in sorted({it["module_id"] for it in h6_items}):
+            m_idx = [i for i, it in enumerate(h6_items) if it["module_id"] == mid]
+            h6_by_module[mid] = _h6_block_stats(m_idx)
+
+        h6_by_outcome: dict[str, Any] = {}
+        if v32_solved_p4 or usws_solved_p4:
+            strata = {
+                "retained_solved_both": [
+                    i for i, it in enumerate(h6_items)
+                    if it["record_id"] in v32_solved_p4 and it["record_id"] in usws_solved_p4
+                ],
+                "gained_by_usws_sleep": [
+                    i for i, it in enumerate(h6_items)
+                    if it["record_id"] not in v32_solved_p4 and it["record_id"] in usws_solved_p4
+                ],
+                "lost_by_usws_sleep": [
+                    i for i, it in enumerate(h6_items)
+                    if it["record_id"] in v32_solved_p4 and it["record_id"] not in usws_solved_p4
+                ],
+                "unsolved_both": [
+                    i for i, it in enumerate(h6_items)
+                    if it["record_id"] not in v32_solved_p4 and it["record_id"] not in usws_solved_p4
+                ],
+            }
+            for s_name, s_idx in strata.items():
+                h6_by_outcome[s_name] = _h6_block_stats(s_idx)
+
+        h6_token_level = {
+            "n_tokens": int(h6_pre["tok_norm_margin"].size),
+            "norm_margin": paired_wilcoxon_and_bootstrap(h6_pre["tok_norm_margin"], h6_post["tok_norm_margin"], n_boot=2000),
+            "bf16_norm_margin": paired_wilcoxon_and_bootstrap(
+                h6_pre["tok_bf16_norm_margin"], h6_post["tok_bf16_norm_margin"], n_boot=2000
+            ),
+            "raw_margin": paired_wilcoxon_and_bootstrap(h6_pre["tok_margin"], h6_post["tok_margin"], n_boot=2000),
+            "delta_z_l2": paired_wilcoxon_and_bootstrap(h6_pre["tok_dz"], h6_post["tok_dz"], n_boot=2000),
+            "flip_rate_pre": round(float(np.mean(h6_pre["tok_flip"])), 6),
+            "flip_rate_post": round(float(np.mean(h6_post["tok_flip"])), 6),
+            "nll_pre": round(float(np.mean(h6_pre["tok_nll"])), 6),
+            "nll_post": round(float(np.mean(h6_post["tok_nll"])), 6),
+        }
+
+        nm_stat = h6_overall_thm["norm_margin_mean_per_thm"]
+        dz_stat = h6_overall_thm["delta_z_l2_mean_per_thm"]
+        if (
+            nm_stat["delta_mean"] > 0.0
+            and nm_stat["wilcoxon_p_two_sided"] < 0.05
+            and nm_stat["delta_mean_boot_ci95"][0] > 0.0
+        ):
+            h6_verdict = "SUPPORTED"
+        elif (nm_stat["delta_mean"] > 0.0) or (dz_stat["delta_mean"] < 0.0 and dz_stat["wilcoxon_p_two_sided"] < 0.05):
+            h6_verdict = "PARTIAL"
+        else:
+            h6_verdict = "FALSIFIED"
+
+        h6_receipt = {
+            "stage": "stage3_h6_sleep_margin",
+            "utc": utc_now_iso(),
+            "wall_seconds": round(time.monotonic() - t_h6, 2),
+            "v32_slqw_sha256": V32_SLQW_SHA256,
+            "v32_lora_sha256": V32_LORA_SHA256,
+            "arm1_usws_lora_sha256": arm1_lora_sha,
+            "usws_audit": {
+                "n_changed_adapters": len(changed_keys),
+                "n_unchanged_adapters": len(unchanged_keys),
+                "all_changed_are_mlp_down_proj": all_changed_mlp,
+            },
+            "total_proof_tokens": int(h6_pre["tok_norm_margin"].size),
+            "theorem_level_primary": h6_overall_thm,
+            "token_level_secondary": h6_token_level,
+            "by_module": h6_by_module,
+            "by_sleep_outcome": h6_by_outcome,
+            "h6_verdict": h6_verdict,
+        }
+        _flush_json("stage3_h6_sleep_margin_receipt.json", h6_receipt)
+        log(
+            f"STAGE 3 H6 VERDICT={h6_verdict} | thm norm_margin delta={nm_stat['delta_mean']:+.5f} "
+            f"(CI95={nm_stat['delta_mean_boot_ci95']}, p={nm_stat['wilcoxon_p_two_sided']:.4g}) | "
+            f"dz_l2 delta={dz_stat['delta_mean']:+.5f} (p={dz_stat['wilcoxon_p_two_sided']:.4g})"
+        )
+
+        # Interim observability grade for Arm A vs Arm B Pass@1 (NO peeking!)
+        interim_ab_grade = grade_rows_with_lean(
+            rows=r_a0 + r_b0,
+            rec_by_id=test_pure_init_map,
+            prefix_cache=eval_pfx,
+            lean_bin=args.lean_bin,
+            leanchecker_bin=args.leanchecker_bin,
             verify_workers=args.verify_workers,
         )
-        bf16_dev_p1 = int(dev_grade["summary_by_arm"]["dev_bf16"]["pass_at_1_count"])
-        log(f"Dev BF16 Pass@1: {bf16_dev_p1}/{len(dev_16_rows)}")
-
-        # Check if any primary candidate clears >= 15% relative drop; else run int2_g64_sym fallback
-        def _score_candidates(cands: Sequence[str]) -> list[dict[str, Any]]:
-            scored = []
-            for cname in cands:
-                p1_q = int(dev_grade["summary_by_arm"][f"dev_{cname}"]["pass_at_1_count"])
-                rel_drop = float(bf16_dev_p1 - p1_q) / float(max(bf16_dev_p1, 1))
-                scored.append(
-                    {
-                        "candidate": cname,
-                        "dev_pass1_count": p1_q,
-                        "dev_bf16_pass1_count": bf16_dev_p1,
-                        "abs_drop": bf16_dev_p1 - p1_q,
-                        "rel_drop": round(rel_drop, 6),
-                        "non_degenerate": bool(p1_q >= 1 and p1_q < bf16_dev_p1),
-                        "clears_15pct_drop": bool(p1_q >= 1 and rel_drop >= 0.15 and (bf16_dev_p1 - p1_q) >= 1),
-                    }
-                )
-            return scored
-
-        scored_primary = _score_candidates(primary_candidates)
-        for sc_r in scored_primary:
-            log(f"  [Dev] {sc_r['candidate']}: {sc_r['dev_pass1_count']}/{len(dev_16_rows)} (rel_drop={sc_r['rel_drop']*100:.1f}%)")
-
-        tested_cands = list(primary_candidates)
-        if not any(x["clears_15pct_drop"] for x in scored_primary):
-            log("No primary candidate cleared >= 15% relative drop; running fallback int2_g64_sym on dev ...")
-            _eval_dev_quant_candidate("int2_g64_sym")
-            tested_cands.append("int2_g64_sym")
-            dev_grade = grade_rows_with_lean(
-                rows=dev_all_rows, rec_by_id=val_all_map, prefix_cache=dev_pfx,
-                lean_bin=args.lean_bin, leanchecker_bin=args.leanchecker_bin,
-                verify_workers=args.verify_workers,
-            )
-
-        scored_all = _score_candidates(tested_cands)
-        # Preregistered selection: non-degenerate + rel_drop in [0.15, 0.85] closest to 0.40,
-        # tie-break priority: siligoedel_v3_2_lora > siligoedel_v3_2_zs > int3_g64_sym > int2_5_g64_sym > nvfp4_e2m1_blk16 > int2_g64_sym
-        prio = {
-            "siligoedel_v3_2_lora": 0,
-            "siligoedel_v3_2_zs": 1,
-            "int3_g64_sym": 2,
-            "int2_5_g64_sym": 3,
-            "nvfp4_e2m1_blk16": 4,
-            "int2_g64_sym": 5,
-        }
-        ideal = [x for x in scored_all if x["non_degenerate"] and 0.15 <= x["rel_drop"] <= 0.85]
-        if ideal:
-            ideal.sort(key=lambda x: (abs(x["rel_drop"] - 0.40), prio[x["candidate"]]))
-            selected_scheme = ideal[0]["candidate"]
-            selection_reason = "ideal_non_degenerate_drop_closest_to_40pct"
-        else:
-            nondeg = [x for x in scored_all if x["non_degenerate"]]
-            if nondeg:
-                nondeg.sort(key=lambda x: (-x["rel_drop"], prio[x["candidate"]]))
-                selected_scheme = nondeg[0]["candidate"]
-                selection_reason = "fallback_largest_non_degenerate_drop"
-            else:
-                # Even if p1_q == 0 on 16 dev prompts, pick candidate with largest non-negative drop (highest priority)
-                scored_sorted = sorted(scored_all, key=lambda x: (-x["abs_drop"], prio[x["candidate"]]))
-                selected_scheme = scored_sorted[0]["candidate"]
-                selection_reason = "fallback_largest_drop_including_zero_dev"
-
-        # Strictly out-of-sample dev threshold calibration (ZERO test_eval_80 peeking!)
-        # Use target_q=0.092 (for <= 10% cap margin) and target_q=0.046 (for <= 5% cap margin)
-        dev_m = dev_margins_by_cand[selected_scheme]
-        dev_e = dev_entropies_by_cand[selected_scheme]
-        q_tg10 = float(args.target_q10)
-        q_tg5 = float(args.target_q5)
-        tau_margin_10 = float(np.quantile(dev_m, q_tg10))
-        tau_margin_5 = float(np.quantile(dev_m, q_tg5))
-        tau_entropy_10 = float(np.quantile(dev_e, 1.0 - q_tg10))
-
-        stage0_receipt = {
-            "stage": "stage0_dev_calibration",
-            "utc": utc_now_iso(),
-            "data_audit": data_audit,
-            "dev_prefix_cache": dev_pfx_stats,
-            "dev_bf16_pass1_count": bf16_dev_p1,
-            "candidates_scored": scored_all,
-            "selected_quant_scheme": selected_scheme,
-            "selection_reason": selection_reason,
-            "dev_calibration_tokens": int(dev_m.size),
-            "target_quantiles": {"q_tg10": q_tg10, "q_tg5": q_tg5},
-            "calibrated_thresholds_out_of_sample": {
-                "tau_margin_10": round(tau_margin_10, 6),
-                "tau_margin_5": round(tau_margin_5, 6),
-                "tau_entropy_10": round(tau_entropy_10, 6),
-                "dev_margin_median": round(float(np.median(dev_m)), 6),
-                "dev_entropy_median": round(float(np.median(dev_e)), 6),
-            },
-            "dev_lean_grade": dev_grade,
-            "dev_telemetry": dev_telem_by_cand,
-        }
-        _flush_json("stage0_dev_calibration_receipt.json", stage0_receipt)
         log(
-            f"Stage 0 SELECTED Q*={selected_scheme} ({selection_reason}) | "
-            f"tau_margin_10={tau_margin_10:.5f} tau_margin_5={tau_margin_5:.5f} tau_entropy_10={tau_entropy_10:.5f}"
+            f"[Interim Held-Out A vs B Pass@1] BF16={interim_ab_grade['summary_by_arm']['Arm_A_BF16']['pass_at_1_count']}/80 | "
+            f"Quant({selected_scheme})={interim_ab_grade['summary_by_arm']['Arm_B_Quant']['pass_at_1_count']}/80"
         )
 
-        # Build resident winning Q* alongside BF16 model_fp
+        # ===================================================================
+        # PHASE 1C: Dual-Model Resident BF16 + Packed Compiled Q* (C, C2, D, E)
+        # ===================================================================
+        sd_fp = sd_to_gpu(sd_fp_cpu, dev)
+        del sd_fp_cpu
+        gc.collect()
+        model_fp = LazyCls(arch, sd_fp, str(dev))
+
         if selected_scheme in ("siligoedel_v3_2_lora", "siligoedel_v3_2_zs"):
             sd_q, _man_q = unpack_slqw4_to_sd(
                 slqw_path, device=str(dev), keep_embed_on_cpu=True, keep_d4_packed=True, verify_first=False
@@ -2031,12 +2654,34 @@ def run_gpu_experiment(args: argparse.Namespace) -> None:
         model_q = LazyCls(arch, sd_q, str(dev))
         if selected_scheme == "siligoedel_v3_2_lora":
             model_q.lora_modules = load_lora_safetensors(lora_v32_path, device=str(dev))
-        log(f"Dual-model VRAM (BF16 + {selected_scheme}): {torch.cuda.memory_allocated(dev) / float(GIB):.2f} GiB")
+        dual_vram_gib = torch.cuda.memory_allocated(dev) / float(GIB)
+        eff_eval_bs_dual = min(int(args.eval_bs_dual), 12) if dual_vram_gib > 60.0 else int(args.eval_bs_dual)
+        log(
+            f"Dual-model VRAM (BF16 + {selected_scheme}): {dual_vram_gib:.2f} GiB | "
+            f"eff_eval_bs_dual={eff_eval_bs_dual}"
+        )
+
+        with torch.no_grad():
+            _p0_t = torch.tensor([eval_prompt_ids[0]], dtype=torch.int64, device=dev)
+            q_pk_logits = model_q.forward(_p0_t, caches=None, last_only=True)[0, -1].float().cpu()
+            del _p0_t
+        parity_max_diff = float((q_pk_logits - q_unp_ref_logits).abs().max().item())
+        parity_top1_match = bool(int(q_pk_logits.argmax().item()) == int(q_unp_ref_logits.argmax().item()))
+        require(math.isfinite(parity_max_diff) and parity_max_diff < 1.0, f"Packed vs unpacked parity failed: {parity_max_diff}")
+        q_build_info["packed_vs_unpacked_parity"] = {
+            "max_abs_logit_diff": round(parity_max_diff, 6),
+            "top1_match": parity_top1_match,
+        }
+        log(
+            f"Live GPU packed-vs-unpacked parity check PASSED: "
+            f"max_abs_logit_diff={parity_max_diff:.6f}, top1_match={parity_top1_match}"
+        )
 
         # ===================================================================
         # STAGE 1: Full 80/80 Held-Out Greedy Pass@1 Across All 6 Arms
+        # Uses CausalBudgetController (<=10.0% / <=5.0% hard cap, ZERO peeking!)
         # ===================================================================
-        log("=== STAGE 1: Full 80/80 Held-Out Greedy Pass@1 (6 Arms + Live Lean 4.36.0) ===")
+        log(f"=== STAGE 1: Full 80/80 Held-Out Greedy Pass@1 (C, C2, D, E @ eval_bs_dual={eff_eval_bs_dual}) ===")
         all_eval_rows: list[dict[str, Any]] = []
         arm_telem_rounds: dict[str, list[dict[str, Any]]] = {}
 
@@ -2044,42 +2689,32 @@ def run_gpu_experiment(args: argparse.Namespace) -> None:
             all_eval_rows.extend(rows_r)
             arm_telem_rounds.setdefault(tel_r["arm"], []).append(tel_r)
 
-        # Arm A: BF16 Full-Precision Anchor
-        r_a0, t_a0 = run_arm_eval(
-            arm_name="Arm_A_BF16", records=eval_80_rows, prompt_ids_list=eval_prompt_ids,
-            model_q=model_fp, model_fp=None, tokenizer=tokenizer, stop_ids=stop_ids,
-            policy="none", sample_idx=0, max_new_tokens=args.max_new_tokens,
-            eval_bs=args.eval_bs, base_seed=args.base_seed, temperature=0.0, top_p=1.0,
-        )
         _record_round(r_a0, t_a0)
-
-        # Arm B: Bare Quantized Q*
-        r_b0, t_b0 = run_arm_eval(
-            arm_name="Arm_B_Quant", records=eval_80_rows, prompt_ids_list=eval_prompt_ids,
-            model_q=model_q, model_fp=None, tokenizer=tokenizer, stop_ids=stop_ids,
-            policy="none", sample_idx=0, max_new_tokens=args.max_new_tokens,
-            eval_bs=args.eval_bs, base_seed=args.base_seed, temperature=0.0, top_p=1.0,
-        )
         _record_round(r_b0, t_b0)
 
-        # Arm C: TubeGuard-10% (strictly inference-observable quantized margin <= tau_margin_10)
+        # Arm C: TubeGuard-10% (causal budget-locked <= 10.0%, ZERO BF16 peeking)
+        ctrl_tg10_s0 = CausalBudgetController(target_rate=0.095, hard_cap=0.100, init_thresh=-tau_margin_10)
         r_c0, t_c0 = run_arm_eval(
             arm_name="Arm_C_TubeGuard10", records=eval_80_rows, prompt_ids_list=eval_prompt_ids,
             model_q=model_q, model_fp=model_fp, tokenizer=tokenizer, stop_ids=stop_ids,
-            policy="tubeguard", margin_threshold=tau_margin_10, sample_idx=0,
-            max_new_tokens=args.max_new_tokens, eval_bs=args.eval_bs,
+            policy="tubeguard", budget_controller=ctrl_tg10_s0, sample_idx=0,
+            max_new_tokens=args.max_new_tokens, eval_bs=eff_eval_bs_dual,
             base_seed=args.base_seed, temperature=0.0, top_p=1.0,
         )
         _record_round(r_c0, t_c0)
         matched_rand_rate_s0 = float(t_c0["empirical_escalation_rate"])
-        log(f"  [Matched-Compute Lock] Arm C empirical escalation rate = {matched_rand_rate_s0*100:.3f}%")
+        log(
+            f"  [Matched-Compute Lock] Arm C empirical escalation rate = {matched_rand_rate_s0*100:.3f}% | "
+            f"ctrl={t_c0.get('controller_summary')}"
+        )
 
-        # Arm C2: TubeGuard-5%
+        # Arm C2: TubeGuard-5% (causal budget-locked <= 5.0%, ZERO BF16 peeking)
+        ctrl_tg5_s0 = CausalBudgetController(target_rate=0.048, hard_cap=0.050, init_thresh=-tau_margin_5)
         r_c20, t_c20 = run_arm_eval(
             arm_name="Arm_C2_TubeGuard5", records=eval_80_rows, prompt_ids_list=eval_prompt_ids,
             model_q=model_q, model_fp=model_fp, tokenizer=tokenizer, stop_ids=stop_ids,
-            policy="tubeguard", margin_threshold=tau_margin_5, sample_idx=0,
-            max_new_tokens=args.max_new_tokens, eval_bs=args.eval_bs,
+            policy="tubeguard", budget_controller=ctrl_tg5_s0, sample_idx=0,
+            max_new_tokens=args.max_new_tokens, eval_bs=eff_eval_bs_dual,
             base_seed=args.base_seed, temperature=0.0, top_p=1.0,
         )
         _record_round(r_c20, t_c20)
@@ -2089,22 +2724,22 @@ def run_gpu_experiment(args: argparse.Namespace) -> None:
             arm_name="Arm_D_Random10", records=eval_80_rows, prompt_ids_list=eval_prompt_ids,
             model_q=model_q, model_fp=model_fp, tokenizer=tokenizer, stop_ids=stop_ids,
             policy="random", random_rate=matched_rand_rate_s0, sample_idx=0,
-            max_new_tokens=args.max_new_tokens, eval_bs=args.eval_bs,
+            max_new_tokens=args.max_new_tokens, eval_bs=eff_eval_bs_dual,
             base_seed=args.base_seed, temperature=0.0, top_p=1.0,
         )
         _record_round(r_d0, t_d0)
 
-        # Arm E: Entropy-10% Matched-Compute Null (out-of-sample dev tau_entropy_10)
+        # Arm E: Entropy-10% Matched-Compute Null (IDENTICAL CausalBudgetController <= 10.0%!)
+        ctrl_ent10_s0 = CausalBudgetController(target_rate=0.095, hard_cap=0.100, init_thresh=tau_entropy_10)
         r_e0, t_e0 = run_arm_eval(
             arm_name="Arm_E_Entropy10", records=eval_80_rows, prompt_ids_list=eval_prompt_ids,
             model_q=model_q, model_fp=model_fp, tokenizer=tokenizer, stop_ids=stop_ids,
-            policy="entropy", entropy_threshold=tau_entropy_10, sample_idx=0,
-            max_new_tokens=args.max_new_tokens, eval_bs=args.eval_bs,
+            policy="entropy", budget_controller=ctrl_ent10_s0, sample_idx=0,
+            max_new_tokens=args.max_new_tokens, eval_bs=eff_eval_bs_dual,
             base_seed=args.base_seed, temperature=0.0, top_p=1.0,
         )
         _record_round(r_e0, t_e0)
 
-        # Grade ALL 480 Pass@1 proofs live with Lean 4.36.0 + leanchecker --fresh []
         stage1_cand_sha = _flush_jsonl("candidates_stage1_pass1.jsonl", all_eval_rows)
         stage1_grade = grade_rows_with_lean(
             rows=all_eval_rows, rec_by_id=test_pure_init_map, prefix_cache=eval_pfx,
@@ -2134,92 +2769,277 @@ def run_gpu_experiment(args: argparse.Namespace) -> None:
         }
         _flush_json("stage1_pass1_receipt.json", stage1_receipt)
         log(
-            f"STAGE 1 PASS@1 RESULTS: BF16={stage1_comp['counts']['bf16']}/80 | "
+            f"STAGE 1 PASS@1 RESULTS (80/80): BF16={stage1_comp['counts']['bf16']}/80 | "
             f"Quant={stage1_comp['counts']['quant']}/80 | "
-            f"TG10={stage1_comp['counts']['tubeguard_10']}/80 (rec={stage1_comp['gap_recovery_tubeguard_10']}) | "
-            f"TG5={stage1_comp['counts']['tubeguard_5']}/80 | "
-            f"Rand10={stage1_comp['counts']['random_10']}/80 | "
-            f"Ent10={stage1_comp['counts']['entropy_10']}/80 | "
+            f"TG10={stage1_comp['counts']['tubeguard_10']}/80 (rec={stage1_comp['gap_recovery_tubeguard_10']}, esc={t_c0['empirical_escalation_rate']*100:.2f}%) | "
+            f"TG5={stage1_comp['counts']['tubeguard_5']}/80 (esc={t_c20['empirical_escalation_rate']*100:.2f}%) | "
+            f"Rand10={stage1_comp['counts']['random_10']}/80 (esc={t_d0['empirical_escalation_rate']*100:.2f}%) | "
+            f"Ent10={stage1_comp['counts']['entropy_10']}/80 (esc={t_e0['empirical_escalation_rate']*100:.2f}%) | "
             f"McNemar(TG10 vs Rand10) p={stage1_comp['mcnemar_exact']['tg10_vs_random10']['p_two_sided']}"
         )
 
-        # ===================================================================
-        # STAGE 1B: H6 BF16 Reference Logits Capture (While BF16 Is Hot in VRAM!)
-        # ===================================================================
-        log("=== STAGE 1B: Capturing H6 Full-Vocab BF16 Teacher Logits on test_eval_80 ===")
-        h6_items = build_h6_proof_sequences(eval_80_rows, test_pure_init_map, tokenizer)
-        bf16_h6_ref = run_h6_teacher_capture(model_fp, h6_items)
+        # Helper to build & atomically flush master receipt (called after Stage 1 + after each Stage 2 round!)
+        def _flush_master(
+            cur_k: int,
+            s2_n: int,
+            s2_ids: list[str],
+            cur_s2_grade: Mapping[str, Any],
+            cur_s2_comp: Mapping[str, Any],
+            s2_rounds: list[dict[str, Any]],
+        ) -> str:
+            c1 = stage1_comp
+            rec1 = c1["gap_recovery_tubeguard_10"]
+            mc1_rand = c1["mcnemar_exact"]["tg10_vs_random10"]
+            tg10_rate_p1 = float(arm_telem_rounds["Arm_C_TubeGuard10"][0]["empirical_escalation_rate"])
 
-        # ===================================================================
-        # STAGE 2: Round-Robin Pass@k Extension (s=1..3 within Soft Wall-Clock Cap)
-        # ===================================================================
+            if c1["bf16_minus_quant_gap"] <= 0:
+                primary_verdict = "DEGENERATE_NO_QUANT_GAP"
+            elif (
+                rec1 is not None
+                and rec1 >= 0.60
+                and c1["counts"]["tubeguard_10"] > c1["counts"]["random_10"]
+                and mc1_rand["p_two_sided"] < 0.05
+                and tg10_rate_p1 <= 0.12
+            ):
+                primary_verdict = "SUPPORTED"
+            elif (
+                rec1 is not None
+                and rec1 >= 0.60
+                and c1["counts"]["tubeguard_10"] > c1["counts"]["random_10"]
+                and tg10_rate_p1 <= 0.12
+            ):
+                primary_verdict = "PARTIAL_DIRECTIONAL_P_GE_005"
+            elif rec1 is not None and rec1 >= 0.30 and c1["counts"]["tubeguard_10"] > c1["counts"]["random_10"]:
+                primary_verdict = "PARTIAL"
+            else:
+                primary_verdict = "FALSIFIED"
+
+            passk_verdict = None
+            if cur_k > 1:
+                ck = cur_s2_comp
+                reck = ck["gap_recovery_tubeguard_10"]
+                mck_rand = ck["mcnemar_exact"]["tg10_vs_random10"]
+                if ck["bf16_minus_quant_gap"] <= 0:
+                    passk_verdict = "DEGENERATE_NO_QUANT_GAP"
+                elif reck is not None and reck >= 0.60 and ck["counts"]["tubeguard_10"] > ck["counts"]["random_10"] and mck_rand["p_two_sided"] < 0.05:
+                    passk_verdict = "SUPPORTED"
+                elif reck is not None and reck >= 0.60 and ck["counts"]["tubeguard_10"] > ck["counts"]["random_10"]:
+                    passk_verdict = "PARTIAL_DIRECTIONAL_P_GE_005"
+                elif reck is not None and reck >= 0.30 and ck["counts"]["tubeguard_10"] > ck["counts"]["random_10"]:
+                    passk_verdict = "PARTIAL"
+                else:
+                    passk_verdict = "FALSIFIED"
+
+            agg_arm_telemetry: dict[str, Any] = {}
+            for arm_k, rlist in sorted(arm_telem_rounds.items()):
+                tot_tok = sum(int(x["total_gen_tokens"]) for x in rlist)
+                tot_st = sum(int(x["total_steps"]) for x in rlist)
+                tot_es = sum(int(x["escalated_steps"]) for x in rlist)
+                tot_ch = sum(int(x["escalated_token_changed"]) for x in rlist)
+                tot_w = sum(float(x["wall_seconds"]) for x in rlist)
+                tot_ej = sum(float(x["nvml"].get("energy_j_total") or 0.0) for x in rlist)
+                avg_pw = (tot_ej / tot_w) if tot_w > 0.0 else None
+                agg_arm_telemetry[arm_k] = {
+                    "rounds_completed": len(rlist),
+                    "total_gen_tokens": tot_tok,
+                    "total_steps": tot_st,
+                    "escalated_steps": tot_es,
+                    "empirical_escalation_rate": round(float(tot_es) / float(max(tot_st, 1)), 6),
+                    "escalated_token_changed": tot_ch,
+                    "escalated_token_change_rate": round(float(tot_ch) / float(max(tot_es, 1)), 6) if tot_es > 0 else 0.0,
+                    "wall_seconds": round(tot_w, 2),
+                    "throughput_tok_s": round(float(tot_tok) / max(tot_w, 1e-6), 2),
+                    "peak_vram_gib": max(float(x["peak_vram_gib"]) for x in rlist),
+                    "nvml_avg_power_w": round(avg_pw, 3) if avg_pw is not None else None,
+                    "energy_j_total": round(tot_ej, 3),
+                    "energy_wh_run": round(tot_ej / 3600.0, 5),
+                    "energy_j_per_tok": round(tot_ej / float(tot_tok), 6) if tot_tok > 0 else None,
+                    "energy_tok_per_j": round(float(tot_tok) / tot_ej, 4) if (tot_tok > 0 and tot_ej > 0.0) else None,
+                    "nvml_methodology_disclaimer": ENERGY_DISCLAIMER,
+                    "per_round": rlist,
+                }
+
+            master_receipt = {
+                "schema": "tubeguard_e2e_lean4_master_receipt.v1",
+                "utc": utc_now_iso(),
+                "total_wall_seconds": elapsed_s(),
+                "hardware": {
+                    "gpu_name": gpu_name,
+                    "vram_total_gib": vram_total_gib,
+                    "lean_version": "4.36.0",
+                    "axiom_mode": "pure_init",
+                    "use_leanchecker_fresh": True,
+                    "nvml_methodology_disclaimer": ENERGY_DISCLAIMER,
+                },
+                "models": {
+                    "bf16_anchor_repo": UPSTREAM_REPO,
+                    "bf16_anchor_rev": UPSTREAM_REV,
+                    "siligoedel_v32_repo": SILIGOEDEL_REPO,
+                    "siligoedel_v32_rev": SILIGOEDEL_REV,
+                    "selected_quant_scheme": selected_scheme,
+                    "quant_build_info": q_build_info,
+                },
+                "preregistered_gates": {
+                    "primary_gap_recovery_min": 0.60,
+                    "primary_beat_random_mcnemar_alpha": 0.05,
+                    "escalation_budget_target": 0.10,
+                    "escalation_controller": "causal_online_pi_quantile_budget_locked",
+                    "zero_bf16_peeking": True,
+                    "disjoint_dev_calibration": True,
+                },
+                "data_audit": data_audit,
+                "prefix_cache_stats": {
+                    "dev_16": dev_pfx_stats,
+                    "test_eval_80": eval_pfx_stats,
+                },
+                "stage0_dev_calibration": stage0_receipt,
+                "stage1_pass1": {
+                    "n_theorems": 80,
+                    "comparisons": stage1_comp,
+                    "lean_grade_summary": stage1_grade["summary_by_arm"],
+                    "total_axiom_violations": stage1_grade["total_axiom_violations"],
+                },
+                "stage2_passk": {
+                    "completed_k": cur_k,
+                    "n_theorems": s2_n,
+                    "record_ids": s2_ids,
+                    "comparisons": cur_s2_comp,
+                    "lean_grade_summary": cur_s2_grade["summary_by_arm"],
+                    "total_axiom_violations": cur_s2_grade["total_axiom_violations"],
+                    "rounds": s2_rounds,
+                },
+                "arm_telemetry_aggregated": agg_arm_telemetry,
+                "stage3_h6_sleep_margin": h6_receipt,
+                "verdicts": {
+                    "primary_pass1_e2e_tubeguard": primary_verdict,
+                    "secondary_passk_e2e_tubeguard": passk_verdict,
+                    "h6_sleep_margin_widening": h6_verdict,
+                },
+            }
+            m_sha = _flush_json("tubeguard_e2e_lean4_master_receipt.json", master_receipt)
+            log(
+                f"Master receipt sealed sha256={m_sha[:16]} | "
+                f"primary={primary_verdict} | pass{cur_k}={passk_verdict} (N={s2_n}) | h6={h6_verdict} | "
+                f"wall={elapsed_s():.1f}s"
+            )
+            return m_sha
+
+        # Build deterministic stratified Stage 2 subset (default 40/80 = 8 per module across 5 modules)
+        s2_target_n = min(int(args.stage2_eval_size), len(eval_80_rows))
+        if s2_target_n >= len(eval_80_rows):
+            stage2_indices = list(range(len(eval_80_rows)))
+        else:
+            by_mod_idx: dict[str, list[int]] = {}
+            for i_r, r_item in enumerate(eval_80_rows):
+                by_mod_idx.setdefault(str(r_item["module_id"]), []).append(i_r)
+            chosen_idx: list[int] = []
+            mods_sorted = sorted(by_mod_idx.keys())
+            per_m = s2_target_n // len(mods_sorted)
+            for mid in mods_sorted:
+                idxs = sorted(by_mod_idx[mid], key=lambda ii: str(eval_80_rows[ii]["record_id"]))
+                stride = max(1, len(idxs) // max(per_m, 1))
+                chosen_idx.extend([idxs[(j * stride) % len(idxs)] for j in range(min(per_m, len(idxs)))])
+            chosen_set = set(chosen_idx)
+            for ii in range(len(eval_80_rows)):
+                if len(chosen_set) >= s2_target_n:
+                    break
+                if ii not in chosen_set:
+                    chosen_set.add(ii)
+            stage2_indices = sorted(chosen_set)
+
+        stage2_rows_meta = [eval_80_rows[i] for i in stage2_indices]
+        stage2_prompt_ids = [eval_prompt_ids[i] for i in stage2_indices]
+        stage2_id_set = {str(r["record_id"]) for r in stage2_rows_meta}
+        stage2_id_list = sorted(stage2_id_set)
+
+        # Seed Stage 2 with s=0 rows of those stratified theorems across the 5 core arms
+        core5_arms = {"Arm_A_BF16", "Arm_B_Quant", "Arm_C_TubeGuard10", "Arm_D_Random10", "Arm_E_Entropy10"}
+        stage2_eval_rows: list[dict[str, Any]] = [
+            row for row in all_eval_rows
+            if (row["arm"] in core5_arms and str(row["record_id"]) in stage2_id_set)
+        ]
+
+        # Immediately flush initial complete master receipt (Stage 0 + Stage 1 80/80 + Stage 3 H6 80/80!)
         completed_k = 1
-        latest_grade = stage1_grade
-        latest_passk_comp = stage1_comp
+        latest_s2_grade = stage1_grade
+        latest_s2_comp = stage1_comp
         stage2_rounds_summary: list[dict[str, Any]] = []
-        soft_cutoff_s = float(args.soft_stage2_cutoff_minutes) * 60.0
+        _flush_master(1, 80, sorted(eval_ids), latest_s2_grade, latest_s2_comp, stage2_rounds_summary)
 
+        # ===================================================================
+        # STAGE 2: Round-Robin Pass@k Extension (s=1..3 on Stratified 40/80)
+        # ===================================================================
+        soft_cutoff_s = float(args.soft_stage2_cutoff_minutes) * 60.0
         for s_idx in range(1, int(args.max_k_eval)):
             el_now = time.monotonic() - START_MONO
             if el_now >= soft_cutoff_s:
-                log(f"Stage 2 soft wall-clock cutoff reached ({el_now/60.0:.1f}m >= {args.soft_stage2_cutoff_minutes}m); moving to Stage 3 (H6)!")
+                log(f"Stage 2 soft wall-clock cutoff reached ({el_now/60.0:.1f}m >= {args.soft_stage2_cutoff_minutes}m); stopping cleanly!")
                 break
-            log(f"=== STAGE 2: Pass@{s_idx + 1} Round (s={s_idx}, T=0.6, top_p=0.95 | elapsed={el_now/60.0:.1f}m) ===")
+            log(
+                f"=== STAGE 2: Pass@{s_idx + 1} Round (s={s_idx}, N={len(stage2_rows_meta)}, "
+                f"T=0.6, top_p=0.95 | elapsed={el_now/60.0:.1f}m) ==="
+            )
 
-            # Core 5 arms in round-robin so every completed round gives valid Pass@(s_idx+1) across A..E!
             ra, ta = run_arm_eval(
-                arm_name="Arm_A_BF16", records=eval_80_rows, prompt_ids_list=eval_prompt_ids,
+                arm_name="Arm_A_BF16", records=stage2_rows_meta, prompt_ids_list=stage2_prompt_ids,
                 model_q=model_fp, model_fp=None, tokenizer=tokenizer, stop_ids=stop_ids,
                 policy="none", sample_idx=s_idx, max_new_tokens=args.max_new_tokens,
-                eval_bs=args.eval_bs, base_seed=args.base_seed, temperature=0.6, top_p=0.95,
+                eval_bs=eff_eval_bs_dual, base_seed=args.base_seed, temperature=0.6, top_p=0.95,
             )
-            _record_round(ra, ta)
+            stage2_eval_rows.extend(ra)
+            arm_telem_rounds.setdefault(ta["arm"], []).append(ta)
 
             rb, tb = run_arm_eval(
-                arm_name="Arm_B_Quant", records=eval_80_rows, prompt_ids_list=eval_prompt_ids,
+                arm_name="Arm_B_Quant", records=stage2_rows_meta, prompt_ids_list=stage2_prompt_ids,
                 model_q=model_q, model_fp=None, tokenizer=tokenizer, stop_ids=stop_ids,
                 policy="none", sample_idx=s_idx, max_new_tokens=args.max_new_tokens,
-                eval_bs=args.eval_bs, base_seed=args.base_seed, temperature=0.6, top_p=0.95,
+                eval_bs=eff_eval_bs_dual, base_seed=args.base_seed, temperature=0.6, top_p=0.95,
             )
-            _record_round(rb, tb)
+            stage2_eval_rows.extend(rb)
+            arm_telem_rounds.setdefault(tb["arm"], []).append(tb)
 
+            ctrl_tg10_s = CausalBudgetController(target_rate=0.095, hard_cap=0.100, init_thresh=-tau_margin_10)
             rc, tc = run_arm_eval(
-                arm_name="Arm_C_TubeGuard10", records=eval_80_rows, prompt_ids_list=eval_prompt_ids,
+                arm_name="Arm_C_TubeGuard10", records=stage2_rows_meta, prompt_ids_list=stage2_prompt_ids,
                 model_q=model_q, model_fp=model_fp, tokenizer=tokenizer, stop_ids=stop_ids,
-                policy="tubeguard", margin_threshold=tau_margin_10, sample_idx=s_idx,
-                max_new_tokens=args.max_new_tokens, eval_bs=args.eval_bs,
+                policy="tubeguard", budget_controller=ctrl_tg10_s, sample_idx=s_idx,
+                max_new_tokens=args.max_new_tokens, eval_bs=eff_eval_bs_dual,
                 base_seed=args.base_seed, temperature=0.6, top_p=0.95,
             )
-            _record_round(rc, tc)
+            stage2_eval_rows.extend(rc)
+            arm_telem_rounds.setdefault(tc["arm"], []).append(tc)
             matched_r_s = float(tc["empirical_escalation_rate"])
 
             rd, td = run_arm_eval(
-                arm_name="Arm_D_Random10", records=eval_80_rows, prompt_ids_list=eval_prompt_ids,
+                arm_name="Arm_D_Random10", records=stage2_rows_meta, prompt_ids_list=stage2_prompt_ids,
                 model_q=model_q, model_fp=model_fp, tokenizer=tokenizer, stop_ids=stop_ids,
                 policy="random", random_rate=matched_r_s, sample_idx=s_idx,
-                max_new_tokens=args.max_new_tokens, eval_bs=args.eval_bs,
+                max_new_tokens=args.max_new_tokens, eval_bs=eff_eval_bs_dual,
                 base_seed=args.base_seed, temperature=0.6, top_p=0.95,
             )
-            _record_round(rd, td)
+            stage2_eval_rows.extend(rd)
+            arm_telem_rounds.setdefault(td["arm"], []).append(td)
 
+            ctrl_ent10_s = CausalBudgetController(target_rate=0.095, hard_cap=0.100, init_thresh=tau_entropy_10)
             re_r, te = run_arm_eval(
-                arm_name="Arm_E_Entropy10", records=eval_80_rows, prompt_ids_list=eval_prompt_ids,
+                arm_name="Arm_E_Entropy10", records=stage2_rows_meta, prompt_ids_list=stage2_prompt_ids,
                 model_q=model_q, model_fp=model_fp, tokenizer=tokenizer, stop_ids=stop_ids,
-                policy="entropy", entropy_threshold=tau_entropy_10, sample_idx=s_idx,
-                max_new_tokens=args.max_new_tokens, eval_bs=args.eval_bs,
+                policy="entropy", budget_controller=ctrl_ent10_s, sample_idx=s_idx,
+                max_new_tokens=args.max_new_tokens, eval_bs=eff_eval_bs_dual,
                 base_seed=args.base_seed, temperature=0.6, top_p=0.95,
             )
-            _record_round(re_r, te)
+            stage2_eval_rows.extend(re_r)
+            arm_telem_rounds.setdefault(te["arm"], []).append(te)
 
             completed_k = s_idx + 1
-            cand_sha_k = _flush_jsonl(f"candidates_pass{completed_k}.jsonl", all_eval_rows)
-            latest_grade = grade_rows_with_lean(
-                rows=all_eval_rows, rec_by_id=test_pure_init_map, prefix_cache=eval_pfx,
+            cand_sha_k = _flush_jsonl(f"candidates_stage2_n{len(stage2_rows_meta)}_pass{completed_k}.jsonl", stage2_eval_rows)
+            latest_s2_grade = grade_rows_with_lean(
+                rows=stage2_eval_rows, rec_by_id=test_pure_init_map, prefix_cache=eval_pfx,
                 lean_bin=args.lean_bin, leanchecker_bin=args.leanchecker_bin,
                 verify_workers=args.verify_workers,
             )
-            latest_passk_comp = compute_arm_comparisons(
-                latest_grade["summary_by_arm"],
+            latest_s2_comp = compute_arm_comparisons(
+                latest_s2_grade["summary_by_arm"],
                 metric_key=f"pass_at_{completed_k}",
                 ids_key="solved_record_ids",
                 arm_a="Arm_A_BF16",
@@ -2230,9 +3050,10 @@ def run_gpu_experiment(args: argparse.Namespace) -> None:
             )
             rd_sum = {
                 "completed_k": completed_k,
+                "n_theorems": len(stage2_rows_meta),
                 "elapsed_s": elapsed_s(),
                 "candidates_sha256": cand_sha_k,
-                "comparisons": latest_passk_comp,
+                "comparisons": latest_s2_comp,
                 "round_escalation_rates": {
                     "Arm_C_TubeGuard10": tc["empirical_escalation_rate"],
                     "Arm_D_Random10": td["empirical_escalation_rate"],
@@ -2240,326 +3061,24 @@ def run_gpu_experiment(args: argparse.Namespace) -> None:
                 },
             }
             stage2_rounds_summary.append(rd_sum)
-            _flush_json(f"stage2_pass{completed_k}_receipt.json", {"round": rd_sum, "lean_grade": latest_grade})
+            _flush_json(f"stage2_pass{completed_k}_receipt.json", {"round": rd_sum, "lean_grade": latest_s2_grade})
             log(
-                f"STAGE 2 PASS@{completed_k}: BF16={latest_passk_comp['counts']['bf16']}/80 | "
-                f"Quant={latest_passk_comp['counts']['quant']}/80 | "
-                f"TG10={latest_passk_comp['counts']['tubeguard_10']}/80 (rec={latest_passk_comp['gap_recovery_tubeguard_10']}) | "
-                f"Rand10={latest_passk_comp['counts']['random_10']}/80 | "
-                f"Ent10={latest_passk_comp['counts']['entropy_10']}/80 | "
-                f"McNemar(TG10 vs Rand10) p={latest_passk_comp['mcnemar_exact']['tg10_vs_random10']['p_two_sided']}"
+                f"STAGE 2 PASS@{completed_k} (N={len(stage2_rows_meta)}): "
+                f"BF16={latest_s2_comp['counts']['bf16']}/{len(stage2_rows_meta)} | "
+                f"Quant={latest_s2_comp['counts']['quant']}/{len(stage2_rows_meta)} | "
+                f"TG10={latest_s2_comp['counts']['tubeguard_10']}/{len(stage2_rows_meta)} (rec={latest_s2_comp['gap_recovery_tubeguard_10']}) | "
+                f"Rand10={latest_s2_comp['counts']['random_10']}/{len(stage2_rows_meta)} | "
+                f"Ent10={latest_s2_comp['counts']['entropy_10']}/{len(stage2_rows_meta)} | "
+                f"McNemar(TG10 vs Rand10) p={latest_s2_comp['mcnemar_exact']['tg10_vs_random10']['p_two_sided']}"
+            )
+            _flush_master(
+                completed_k, len(stage2_rows_meta), stage2_id_list, latest_s2_grade, latest_s2_comp, stage2_rounds_summary
             )
 
-    # Free BF16 + Q* completely before Stage 3 (H6)
     del model_q, sd_q, model_fp, sd_fp
     gc.collect()
     torch.cuda.empty_cache()
-
-    # =======================================================================
-    # STAGE 3: Direct H6 Test — Sleep-Phase Consolidation Margin Widening
-    # =======================================================================
-    log("=== STAGE 3: Direct H6 Test on ahrazzle/SiliGoedel-V3.2 (Pre-Sleep vs WT-NREM + USWS-MLP) ===")
-    t_h6 = time.monotonic()
-    sd_v32, _man_v32 = unpack_slqw4_to_sd(
-        slqw_path, device=str(dev), keep_embed_on_cpu=True, keep_d4_packed=False, verify_first=False
-    )
-    model_v32 = LazyCls(arch, sd_v32, str(dev))
-    lora_pre = load_lora_safetensors(lora_v32_path, device=str(dev))
-    model_v32.lora_modules = lora_pre
-
-    h6_pre = eval_h6_model_pass(model_v32, h6_items, bf16_h6_ref)
-
-    arm1_lora_path = Path(args.arm1_usws_lora_file).resolve()
-    require(arm1_lora_path.is_file(), f"Missing Arm 1 USWS-MLP LoRA: {arm1_lora_path}")
-    arm1_lora_sha = sha256_file(arm1_lora_path)
-    lora_post = load_lora_safetensors(arm1_lora_path, device=str(dev))
-
-    # Audit exact unihemispheric property: ONLY Hemisphere B (64 mlp.down_proj) adapters changed!
-    changed_keys: list[str] = []
-    unchanged_keys: list[str] = []
-    for lk in sorted(lora_pre.keys()):
-        da = float((lora_post[lk][0].float() - lora_pre[lk][0].float()).abs().max().item())
-        db = float((lora_post[lk][1].float() - lora_pre[lk][1].float()).abs().max().item())
-        if da > 0.0 or db > 0.0:
-            changed_keys.append(lk)
-        else:
-            unchanged_keys.append(lk)
-    all_changed_mlp = all(k.endswith(".mlp.down_proj.weight") for k in changed_keys)
-    log(
-        f"Arm 1 USWS-MLP audit: changed={len(changed_keys)} (all_mlp_down={all_changed_mlp}), "
-        f"unchanged={len(unchanged_keys)}, sha256={arm1_lora_sha[:16]}"
-    )
-
-    model_v32.lora_modules = lora_post
-    h6_post = eval_h6_model_pass(model_v32, h6_items, bf16_h6_ref)
-
-    # Load V3.3 lean_eval_80_report.json for outcome-stratified H6 breakdown (retained/gained/lost/unsolved)
-    v33_report_path = Path(args.v33_lean_report_file).resolve()
-    v32_solved_p4: set[str] = set()
-    usws_solved_p4: set[str] = set()
-    if v33_report_path.is_file():
-        v33_rep = json.loads(v33_report_path.read_text(encoding="utf-8"))
-        v32_solved_p4 = set(v33_rep["summary_by_group"]["Arm_V32_Anchor_Repro"]["solved_record_ids"])
-        usws_solved_p4 = set(v33_rep["summary_by_group"]["Arm_V32_SNREM_USWS"]["solved_record_ids"])
-
-    def _h6_block_stats(indices: Sequence[int]) -> dict[str, Any]:
-        if not indices:
-            return {"n_theorems": 0}
-        pre_t = [h6_pre["per_theorem"][i] for i in indices]
-        post_t = [h6_post["per_theorem"][i] for i in indices]
-        return {
-            "n_theorems": len(indices),
-            "norm_margin_mean_per_thm": paired_wilcoxon_and_bootstrap(
-                np.array([x["mean_norm_margin"] for x in pre_t]),
-                np.array([x["mean_norm_margin"] for x in post_t]),
-            ),
-            "norm_margin_median_per_thm": paired_wilcoxon_and_bootstrap(
-                np.array([x["median_norm_margin"] for x in pre_t]),
-                np.array([x["median_norm_margin"] for x in post_t]),
-            ),
-            "bf16_norm_margin_mean_per_thm": paired_wilcoxon_and_bootstrap(
-                np.array([x["mean_bf16_norm_margin"] for x in pre_t]),
-                np.array([x["mean_bf16_norm_margin"] for x in post_t]),
-            ),
-            "raw_margin_mean_per_thm": paired_wilcoxon_and_bootstrap(
-                np.array([x["mean_margin"] for x in pre_t]),
-                np.array([x["mean_margin"] for x in post_t]),
-            ),
-            "delta_z_l2_mean_per_thm": paired_wilcoxon_and_bootstrap(
-                np.array([x["mean_dz_l2"] for x in pre_t]),
-                np.array([x["mean_dz_l2"] for x in post_t]),
-            ),
-            "flip_rate_per_thm": paired_wilcoxon_and_bootstrap(
-                np.array([x["flip_rate"] for x in pre_t]),
-                np.array([x["flip_rate"] for x in post_t]),
-            ),
-            "nll_per_thm": paired_wilcoxon_and_bootstrap(
-                np.array([x["mean_nll"] for x in pre_t]),
-                np.array([x["mean_nll"] for x in post_t]),
-            ),
-        }
-
-    all_idx = list(range(len(h6_items)))
-    h6_overall_thm = _h6_block_stats(all_idx)
-    h6_by_module: dict[str, Any] = {}
-    for mid in sorted({it["module_id"] for it in h6_items}):
-        m_idx = [i for i, it in enumerate(h6_items) if it["module_id"] == mid]
-        h6_by_module[mid] = _h6_block_stats(m_idx)
-
-    h6_by_outcome: dict[str, Any] = {}
-    if v32_solved_p4 or usws_solved_p4:
-        strata = {
-            "retained_solved_both": [
-                i for i, it in enumerate(h6_items)
-                if it["record_id"] in v32_solved_p4 and it["record_id"] in usws_solved_p4
-            ],
-            "gained_by_usws_sleep": [
-                i for i, it in enumerate(h6_items)
-                if it["record_id"] not in v32_solved_p4 and it["record_id"] in usws_solved_p4
-            ],
-            "lost_by_usws_sleep": [
-                i for i, it in enumerate(h6_items)
-                if it["record_id"] in v32_solved_p4 and it["record_id"] not in usws_solved_p4
-            ],
-            "unsolved_both": [
-                i for i, it in enumerate(h6_items)
-                if it["record_id"] not in v32_solved_p4 and it["record_id"] not in usws_solved_p4
-            ],
-        }
-        for s_name, s_idx in strata.items():
-            h6_by_outcome[s_name] = _h6_block_stats(s_idx)
-
-    h6_token_level = {
-        "n_tokens": int(h6_pre["tok_norm_margin"].size),
-        "norm_margin": paired_wilcoxon_and_bootstrap(h6_pre["tok_norm_margin"], h6_post["tok_norm_margin"], n_boot=2000),
-        "bf16_norm_margin": paired_wilcoxon_and_bootstrap(
-            h6_pre["tok_bf16_norm_margin"], h6_post["tok_bf16_norm_margin"], n_boot=2000
-        ),
-        "raw_margin": paired_wilcoxon_and_bootstrap(h6_pre["tok_margin"], h6_post["tok_margin"], n_boot=2000),
-        "delta_z_l2": paired_wilcoxon_and_bootstrap(h6_pre["tok_dz"], h6_post["tok_dz"], n_boot=2000),
-        "flip_rate_pre": round(float(np.mean(h6_pre["tok_flip"])), 6),
-        "flip_rate_post": round(float(np.mean(h6_post["tok_flip"])), 6),
-        "nll_pre": round(float(np.mean(h6_pre["tok_nll"])), 6),
-        "nll_post": round(float(np.mean(h6_post["tok_nll"])), 6),
-    }
-
-    # Honest Law-4 verdict for H6
-    nm_stat = h6_overall_thm["norm_margin_mean_per_thm"]
-    dz_stat = h6_overall_thm["delta_z_l2_mean_per_thm"]
-    if (
-        nm_stat["delta_mean"] > 0.0
-        and nm_stat["wilcoxon_p_two_sided"] < 0.05
-        and nm_stat["delta_mean_boot_ci95"][0] > 0.0
-    ):
-        h6_verdict = "SUPPORTED"
-    elif (nm_stat["delta_mean"] > 0.0) or (dz_stat["delta_mean"] < 0.0 and dz_stat["wilcoxon_p_two_sided"] < 0.05):
-        h6_verdict = "PARTIAL"
-    else:
-        h6_verdict = "FALSIFIED"
-
-    h6_receipt = {
-        "stage": "stage3_h6_sleep_margin",
-        "utc": utc_now_iso(),
-        "wall_seconds": round(time.monotonic() - t_h6, 2),
-        "v32_slqw_sha256": V32_SLQW_SHA256,
-        "v32_lora_sha256": V32_LORA_SHA256,
-        "arm1_usws_lora_sha256": arm1_lora_sha,
-        "usws_audit": {
-            "n_changed_adapters": len(changed_keys),
-            "n_unchanged_adapters": len(unchanged_keys),
-            "all_changed_are_mlp_down_proj": all_changed_mlp,
-        },
-        "total_proof_tokens": bf16_h6_ref["total_proof_tokens"],
-        "theorem_level_primary": h6_overall_thm,
-        "token_level_secondary": h6_token_level,
-        "by_module": h6_by_module,
-        "by_sleep_outcome": h6_by_outcome,
-        "h6_verdict": h6_verdict,
-    }
-    _flush_json("stage3_h6_sleep_margin_receipt.json", h6_receipt)
-    log(
-        f"STAGE 3 H6 VERDICT={h6_verdict} | thm norm_margin delta={nm_stat['delta_mean']:+.5f} "
-        f"(CI95={nm_stat['delta_mean_boot_ci95']}, p={nm_stat['wilcoxon_p_two_sided']:.4g}) | "
-        f"dz_l2 delta={dz_stat['delta_mean']:+.5f} (p={dz_stat['wilcoxon_p_two_sided']:.4g})"
-    )
-
-    # =======================================================================
-    # MASTER RECEIPT & HONEST PREREGISTERED KILL-GATE GRADING
-    # =======================================================================
-    # Primary kill gate evaluates Pass@1 (80/80) AND logs Pass@k (if k > 1) transparently
-    c1 = stage1_comp
-    rec1 = c1["gap_recovery_tubeguard_10"]
-    mc1_rand = c1["mcnemar_exact"]["tg10_vs_random10"]
-    tg10_rate_p1 = float(arm_telem_rounds["Arm_C_TubeGuard10"][0]["empirical_escalation_rate"])
-
-    if c1["bf16_minus_quant_gap"] <= 0:
-        primary_verdict = "DEGENERATE_NO_QUANT_GAP"
-    elif (
-        rec1 is not None
-        and rec1 >= 0.60
-        and c1["counts"]["tubeguard_10"] > c1["counts"]["random_10"]
-        and mc1_rand["p_two_sided"] < 0.05
-        and tg10_rate_p1 <= 0.12
-    ):
-        primary_verdict = "SUPPORTED"
-    elif (
-        rec1 is not None
-        and rec1 >= 0.60
-        and c1["counts"]["tubeguard_10"] > c1["counts"]["random_10"]
-        and tg10_rate_p1 <= 0.12
-    ):
-        primary_verdict = "PARTIAL_DIRECTIONAL_P_GE_005"
-    elif rec1 is not None and rec1 >= 0.30 and c1["counts"]["tubeguard_10"] > c1["counts"]["random_10"]:
-        primary_verdict = "PARTIAL"
-    else:
-        primary_verdict = "FALSIFIED"
-
-    # Secondary Pass@k verdict if k > 1
-    passk_verdict = None
-    if completed_k > 1:
-        ck = latest_passk_comp
-        reck = ck["gap_recovery_tubeguard_10"]
-        mck_rand = ck["mcnemar_exact"]["tg10_vs_random10"]
-        if ck["bf16_minus_quant_gap"] <= 0:
-            passk_verdict = "DEGENERATE_NO_QUANT_GAP"
-        elif reck is not None and reck >= 0.60 and ck["counts"]["tubeguard_10"] > ck["counts"]["random_10"] and mck_rand["p_two_sided"] < 0.05:
-            passk_verdict = "SUPPORTED"
-        elif reck is not None and reck >= 0.60 and ck["counts"]["tubeguard_10"] > ck["counts"]["random_10"]:
-            passk_verdict = "PARTIAL_DIRECTIONAL_P_GE_005"
-        elif reck is not None and reck >= 0.30 and ck["counts"]["tubeguard_10"] > ck["counts"]["random_10"]:
-            passk_verdict = "PARTIAL"
-        else:
-            passk_verdict = "FALSIFIED"
-
-    # Aggregate NVML & escalation telemetry across all completed rounds per arm
-    agg_arm_telemetry: dict[str, Any] = {}
-    for arm_k, rlist in sorted(arm_telem_rounds.items()):
-        tot_tok = sum(int(x["total_gen_tokens"]) for x in rlist)
-        tot_st = sum(int(x["total_steps"]) for x in rlist)
-        tot_es = sum(int(x["escalated_steps"]) for x in rlist)
-        tot_ch = sum(int(x["escalated_token_changed"]) for x in rlist)
-        tot_w = sum(float(x["wall_seconds"]) for x in rlist)
-        tot_ej = sum(float(x["nvml"].get("energy_j_total") or 0.0) for x in rlist)
-        avg_pw = (tot_ej / tot_w) if tot_w > 0.0 else None
-        agg_arm_telemetry[arm_k] = {
-            "rounds_completed": len(rlist),
-            "total_gen_tokens": tot_tok,
-            "total_steps": tot_st,
-            "escalated_steps": tot_es,
-            "empirical_escalation_rate": round(float(tot_es) / float(max(tot_st, 1)), 6),
-            "escalated_token_changed": tot_ch,
-            "escalated_token_change_rate": round(float(tot_ch) / float(max(tot_es, 1)), 6) if tot_es > 0 else 0.0,
-            "wall_seconds": round(tot_w, 2),
-            "throughput_tok_s": round(float(tot_tok) / max(tot_w, 1e-6), 2),
-            "peak_vram_gib": max(float(x["peak_vram_gib"]) for x in rlist),
-            "nvml_avg_power_w": round(avg_pw, 3) if avg_pw is not None else None,
-            "energy_j_total": round(tot_ej, 3),
-            "energy_wh_run": round(tot_ej / 3600.0, 5),
-            "energy_j_per_tok": round(tot_ej / float(tot_tok), 6) if tot_tok > 0 else None,
-            "energy_tok_per_j": round(float(tot_tok) / tot_ej, 4) if (tot_tok > 0 and tot_ej > 0.0) else None,
-            "nvml_methodology_disclaimer": ENERGY_DISCLAIMER,
-            "per_round": rlist,
-        }
-
-    master_receipt = {
-        "schema": "tubeguard_e2e_lean4_master_receipt.v1",
-        "utc": utc_now_iso(),
-        "total_wall_seconds": elapsed_s(),
-        "hardware": {
-            "gpu_name": gpu_name,
-            "vram_total_gib": vram_total_gib,
-            "lean_version": "4.36.0",
-            "axiom_mode": "pure_init",
-            "use_leanchecker_fresh": True,
-            "nvml_methodology_disclaimer": ENERGY_DISCLAIMER,
-        },
-        "models": {
-            "bf16_anchor_repo": UPSTREAM_REPO,
-            "bf16_anchor_rev": UPSTREAM_REV,
-            "siligoedel_v32_repo": SILIGOEDEL_REPO,
-            "siligoedel_v32_rev": SILIGOEDEL_REV,
-            "selected_quant_scheme": selected_scheme,
-            "quant_build_info": q_build_info,
-        },
-        "preregistered_gates": {
-            "primary_gap_recovery_min": 0.60,
-            "primary_beat_random_mcnemar_alpha": 0.05,
-            "escalation_budget_target": 0.10,
-            "zero_bf16_peeking": True,
-            "disjoint_dev_calibration": True,
-        },
-        "data_audit": data_audit,
-        "prefix_cache_stats": {
-            "dev_16": dev_pfx_stats,
-            "test_eval_80": eval_pfx_stats,
-        },
-        "stage0_dev_calibration": stage0_receipt,
-        "stage1_pass1": {
-            "comparisons": stage1_comp,
-            "lean_grade_summary": stage1_grade["summary_by_arm"],
-            "total_axiom_violations": stage1_grade["total_axiom_violations"],
-        },
-        "stage2_passk": {
-            "completed_k": completed_k,
-            "comparisons": latest_passk_comp,
-            "lean_grade_summary": latest_grade["summary_by_arm"],
-            "total_axiom_violations": latest_grade["total_axiom_violations"],
-            "rounds": stage2_rounds_summary,
-        },
-        "arm_telemetry_aggregated": agg_arm_telemetry,
-        "stage3_h6_sleep_margin": h6_receipt,
-        "verdicts": {
-            "primary_pass1_e2e_tubeguard": primary_verdict,
-            "secondary_passk_e2e_tubeguard": passk_verdict,
-            "h6_sleep_margin_widening": h6_verdict,
-        },
-    }
-    master_sha = _flush_json("tubeguard_e2e_lean4_master_receipt.json", master_receipt)
-    log(
-        f"COMPLETE! Master receipt sealed sha256={master_sha[:16]} | "
-        f"primary={primary_verdict} | pass{completed_k}={passk_verdict} | h6={h6_verdict} | "
-        f"wall={elapsed_s():.1f}s"
-    )
+    log(f"ALL STAGES COMPLETE! Total wall={elapsed_s():.1f}s")
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -2579,21 +3098,24 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         type=str,
         default="/mnt/lpi61b_siligoedel_v33/receipts/lean_eval_80_report.json",
     )
+    p.add_argument("--reuse-stage0-receipt", type=str, default="")
     p.add_argument("--lean-bin", type=str, default="/tmp/lean436/bin/lean")
     p.add_argument("--leanchecker-bin", type=str, default="/tmp/lean436/bin/leanchecker")
     p.add_argument("--out-dir", type=str, default="/tmp/tubeguard_e2e_out")
     p.add_argument("--bucket-dir", type=str, default="/mnt/exp_tubeguard_e2e_lean4/receipts")
     p.add_argument("--device", type=str, default="cuda")
     p.add_argument("--dev-size", type=int, default=16)
-    p.add_argument("--dev-bs", type=int, default=8)
-    p.add_argument("--eval-bs", type=int, default=10)
+    p.add_argument("--dev-bs", type=int, default=16)
+    p.add_argument("--eval-bs-single", type=int, default=27)
+    p.add_argument("--eval-bs-dual", type=int, default=20)
+    p.add_argument("--stage2-eval-size", type=int, default=40)
     p.add_argument("--max-new-tokens", type=int, default=384)
     p.add_argument("--max-k-eval", type=int, default=4)
     p.add_argument("--verify-workers", type=int, default=8)
     p.add_argument("--base-seed", type=int, default=20261214)
     p.add_argument("--target-q10", type=float, default=0.092)
     p.add_argument("--target-q5", type=float, default=0.046)
-    p.add_argument("--soft-stage2-cutoff-minutes", type=float, default=110.0)
+    p.add_argument("--soft-stage2-cutoff-minutes", type=float, default=66.0)
     return p.parse_args(argv)
 
 

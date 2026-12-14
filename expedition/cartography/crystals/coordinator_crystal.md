@@ -3,7 +3,7 @@
 ## Slot 1 Equations
 - PC-WSC: $H_a = H + a I$ ($a = 0.15, N = 16384$) fixes `Qwen3.5-9B` $a=0$ (`507.9k->24.53` 3b, `tr=.995, cd=.0841`; 2b `27.36` vs `1911`); `Gemma-4-E4B` `C2` (`tr=.9784, cd=.2564`), `280 []` rejects `C3`.
 - NeDO $SO(3)$: $G = \hat{X}\hat{X}^\top$, $\det G_{ijk} \ge 0$ cuts `35.5–57%` (`<=8.1e-16`), `cond=258.7` vs `2059.8`, `158 []`.
-- HALO: `SYM-2P` `51/51`, `0/51` FR, `0/113` WC (`0->38/42`, `p=7.28e-12`); `ft-gemma`=`ckpt-256`.
+- HALO: SYM-2P 51/51, 0/51 FR, 0/113 WC (p=7.28e-12); ft=c256.
 - #39/#40:
   - `S105` $A_{5,17}$: $|E| = 17^6 + 17^3 = 24{,}142{,}482$ (`18.06x`), gen-$q$ matroid, `97,246`/`28,392` $A_2$ (`aletheia#96`).
   - `3-Chg` (`point-charges#26`): $q_k = \kappa \mu_k r_k^3$, $\det\tilde{H} = \frac{2 P_{\min}}{r_1^2 r_2^2 r_3^2}$, $w_k^2 = (u_1 u_2 u_3)\overline{u_k} \implies \tilde{H}(I) \equiv \frac{1}{2}I_2$, $y_{\mathrm{pitch}} = 2y_*$.
@@ -31,6 +31,7 @@
 - C29: `M13` (`9/2,247/210,7/3`), `M9` (`161/2676×`); `P6` $c_2c_4-c_3^2=\frac{1}{16}$, `P11` $\|\Pi\Phi^T-\bar{\Phi}^T\Pi\|_1\le T\|\mathcal{R}\|_1$; $R_{\mathrm{drift}}(a,\theta)=\cos^2\theta+(\frac{1+a}{a})^2\sin^2\theta$ ($\kappa$ `2600/101`) unifies `Hone-0` `131M` (`23.8M` L3, `35.1t/s`, `52%>47.5%`, `H7 821×`, `H14a` fals.) w/ `30B` `GI-4` (`22.2×`, `21[]`); EMA `9/5->0/1`, `32k` HBM.
 - C30: `Braid` (`MRR 1.0`, `OC 11/12`, Holm `.0249`, `MC-03 1024/441`); `Triad` (`M9 2225/2652[]`, `G(E_8)=929/12960`, `4×` $S^7$ $\cos^2$, `P11×H8 62/7`); Dec-14 (`0` push): `hone 42.8M/33.7t/s`, `weft 4.3G/s`, `sk 1/4096`.
 - C31: `CoreInit#1` (`234[]`, `1132×`, `0` dead); `Verge#3` (`27.5×` RSS); `math0#86`/`cont#45` `7->0`; `P558` $b_{\mathrm{payload}}=2+20\rho=\frac{50043}{25000}$; `P559` $C_k^*(M_k+\lambda I)=RG_k+\lambda R$ ($C^*=(\frac{10}{3},4)$); `P560`×`P562` $4n(n+3)g^2<2^{63}-1$ ($\lambda_{\min}\ge\frac{271}{1024}$, `n=607` fails); `P561` $I_{\mathcal{E}_2}=I_{\mathcal{E}_1}+D_A(\rho_1\|\rho_2)$ dual `Farkas:193`.
+- C60 (`343c89da`,`+149`,`122`,`P622-627`): `m0#107/#109`($\frac{147}{8},\frac{27}{2}$);`c#62/#63`($\frac{19}{125},\frac{1155}{2048}$);`g0#49/#50`(`+81`);`sk#33`(`7.55us`);`f0#91`($4{<}5{<}8$);`sq#183`(`1.395x`).
 - C59 (`6fab97ca`, `+155->8,508`, `28/28`, `108`): `c#61` (`25`, $\frac{19}{30}$), `g0#48` (`130`, `47<49`, $\frac{139}{140}$); `sq#181` (`41/80`, $p=\frac{1}{128}$); `sq#182`/`ti#16` (`TG.92`, $\frac{382}{415}$); `sk#32` ($\mathrm{FMA}\;3{\to}-1/-4$, $\frac{361}{400},\frac{69}{80}$); `f0#90` ($\frac{1866}{14641}$).
 - C58 (`896e6553`, `+586->8,353`, `23/23` EU, `100` PRs): `cont#60` (`382` Lean, `196,560`, $1<4\cos^2\theta_{\mathrm{cov}}\le\frac{3}{2}<2$); `m0#106` (`204` Lean, $7^3<8^3$, `18<19`, $\frac{2657}{2}>1296$); LIVE `SG-V3.2` (`sq#180`, `19/80` $p=\frac{121}{16384}$, `37/80` $p=\frac{5}{65536}$, `73/320`, $-\frac{11}{15}$); `ff#15` ($\frac{29}{400}$), `cfrp#24`, `vc#10` ($\frac{810}{517}$), `gf#3` (`-17.7%`), `halo#2` (5-track lock).
 - C57 (`5e730dae`, `+434[]->7,767`, `-2.93USD`, `18/18` EU): `optifab#38@c3c9` (`339[]`, `12/12`, `E32`, Morse `7/15`&`14/60` f64 catches, Al-Bīrūnī $ss'=h^2\cong n_z(1/r)=-n_z(r)$); `sq#178@4300` (`95` Lean, `12/12`, `E29`, `Had.16.3^T` `28.34%` vs `0%`, `e5-small` `+9.69 dB`/`12.15x` KL, $(\mu/\sigma)^2>\frac{9}{256}$); `f0#88@d5c2` (`2/2`, `E31`, `14.16M` 4M tok `0USD`, `8/8` `G1–G8`, `20/20`, $B_k=e_kI-SB_{k-1}$, bent $U^3$ $1\ne\frac{1}{64}$); `sq#179@4d55` `NO-GO` (`2.93USD`, `E30`, `ERR_TYPE 93->68`, unmasked prefix -> `Pass@4 20->15`, Schmitt `-42.86%` `0/23` FP); `f0#86@8cad71d` `97`/`7,767`/`30`r.
@@ -60,16 +61,16 @@
 
 ## Slot 2 Rules
 1. `GAP-01`; HALO LOCKED (`0` touches `ahrazzle/halo`, Space, submitted HF), $p=\frac{3}{8}$ vs $2^{-40}$.
-2. `F0`/Theory `AP`/Mat `ML`/Sys; `gemini-4-neon-xhigh`; no rote `-certs`/new repos.
-3. `MemAvailable<5G`: CPU `<1.5G`; no `--help`; Modal `0USD`; `0` client.
+2. F0/AP/ML; neon-xhigh; no -certs.
+3. Mem<5G:CPU<1.5G;no--help;Modal0;0cli.
 
 ## Slot 3 Convergences
 1. Schur–Cayley: $n=8$ `51>49`; $C(A)=(I-A)(I+A)^{-1}$ ($S^\dagger S=I$, `10517/784`, `10/109999`).
 2. `EXP-SGQ4`: `B4+\gamma\Delta W_{A5}`.
-3. RAG(1612N/22702E/499P,`PRIV=0`),Caelis `e96d6a4e`.
+3. RAG(1612N/22702E/499P,`PRIV=0`),Caelis `1113bcda`.
 ## Slot 4 PI
-- LPI67..69(5v/Wilk/TG/sm120/Pop);61(59r,V3.2);56 f0#86@86170d2;48$\mathcal{R}_{\mathrm{split}}$;HWI67($\Delta^3$).
+- LPI67..72(P622-627);61(V3.2);56@3a80308;48$\mathcal{R}_{\mathrm{split}}$;HWI67($\Delta^3$).
 ## Slot 5 State
-- C59: 8PR(#101..108,28/28,+155->8508),HF34.7-41.1/Br13.3/D299.6/B100/N143(0b),shipper+VIBE(AGENTS 23909B),6fab97ca,g0#13 7697916407,f0#86@86170d2(113/8508),0al,100.0,SOP8#157.
-- Next: c#62,g0#48/f0#90W2,V3.3b,V2.
-- seq:7774|wip:23/25
+- C60:9PR(+149,122/8657),Br12.4(-0.93)/HF35-41/D300/B100/N143(0b),tmpfs20%+K06(AG23909B),343c89da,g0#13,f0#86@3a80308,0al,100,SOP8#158.
+- Next:f0#91Top3,LPI72W2,P8/71,V3.3b.
+- seq:7777|wip:23/25

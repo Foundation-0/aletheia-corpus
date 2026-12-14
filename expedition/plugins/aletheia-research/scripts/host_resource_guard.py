@@ -49,6 +49,7 @@ DEFAULT_MAX_PSI_AVG10 = 25.0
 DEFAULT_WAIT_SECONDS = 0
 BACKPRESSURE_MEM_GIB = 8.0
 BACKPRESSURE_LOAD_1M = 12.0
+BACKPRESSURE_TMPFS_PCT = 70.0
 MAX_POOL_SLOTS_CAP = 8
 _KIB_PER_GIB = 1024 * 1024
 
@@ -592,15 +593,61 @@ def _probe_slot_occupancy(lock_path: Path) -> dict[str, Any]:
             pass
 
 
+def read_tmpfs_pressure(
+    tmp_path: Path = Path("/tmp"),
+    *,
+    mounts_path: Path | None = None,
+    statvfs_fn: Any = None,
+) -> dict[str, Any]:
+    """Read-only /tmp tmpfs utilization probe (`>= 70%` triggers RAM-backed tmpfs backpressure)."""
+    mpath = Path("/proc/mounts") if mounts_path is None else mounts_path
+    is_tmpfs = False
+    try:
+        target_s = str(tmp_path)
+        for line in mpath.read_text(encoding="utf-8", errors="ignore").splitlines():
+            parts = line.split()
+            if len(parts) >= 3 and parts[1] == target_s and parts[2] == "tmpfs":
+                is_tmpfs = True
+                break
+    except OSError:
+        is_tmpfs = False
+    try:
+        st = os.statvfs(tmp_path) if statvfs_fn is None else statvfs_fn(tmp_path)
+        frsize = int(getattr(st, "f_frsize", 0) or getattr(st, "f_bsize", 0))
+        blocks = int(getattr(st, "f_blocks", 0))
+        bavail = int(getattr(st, "f_bavail", 0))
+        bfree = int(getattr(st, "f_bfree", bavail))
+        total_b = max(0, blocks * frsize)
+        avail_b = max(0, bavail * frsize)
+        used_b = max(0, (blocks - bfree) * frsize)
+        used_pct = round((100.0 * used_b / total_b), 2) if total_b > 0 else 0.0
+    except OSError:
+        total_b = 0
+        avail_b = 0
+        used_b = 0
+        used_pct = 0.0
+    return {
+        "tmp_path": str(tmp_path),
+        "tmp_is_tmpfs": is_tmpfs,
+        "tmp_tmpfs_used_pct": used_pct,
+        "tmp_tmpfs_avail_gib": round(avail_b / float(1024**3), 3),
+        "tmpfs_pressure": bool(is_tmpfs and used_pct >= BACKPRESSURE_TMPFS_PCT),
+    }
+
+
 def get_host_pool_status(
     *,
     lock_dir: Path | None = None,
     meminfo_path: Path | None = None,
     psi_path: Path | None = None,
+    tmp_path: Path = Path("/tmp"),
+    mounts_path: Path | None = None,
+    statvfs_fn: Any = None,
 ) -> dict[str, Any]:
-    """Read-only host RAM/PSI/loadavg and Erlang/OTP pool slot occupancy status."""
+    """Read-only host RAM/PSI/loadavg, /tmp tmpfs pressure, and Erlang/OTP pool slot occupancy status."""
     mem = read_meminfo(meminfo_path)
     psi_avg10 = read_memory_psi_avg10(psi_path)
+    tmpfs = read_tmpfs_pressure(tmp_path, mounts_path=mounts_path, statvfs_fn=statvfs_fn)
     try:
         load_1m = round(float(os.getloadavg()[0]), 2)
     except OSError:
@@ -627,7 +674,15 @@ def get_host_pool_status(
         "swap_free_kib": mem["swap_free_kib"],
         "psi_memory_some_avg10": psi_avg10,
         "loadavg_1m": load_1m,
-        "backpressure": bool(mem_avail_gib < BACKPRESSURE_MEM_GIB or load_1m > BACKPRESSURE_LOAD_1M),
+        "tmp_is_tmpfs": tmpfs["tmp_is_tmpfs"],
+        "tmp_tmpfs_used_pct": tmpfs["tmp_tmpfs_used_pct"],
+        "tmp_tmpfs_avail_gib": tmpfs["tmp_tmpfs_avail_gib"],
+        "tmpfs_pressure": tmpfs["tmpfs_pressure"],
+        "backpressure": bool(
+            mem_avail_gib < BACKPRESSURE_MEM_GIB
+            or load_1m > BACKPRESSURE_LOAD_1M
+            or tmpfs["tmpfs_pressure"]
+        ),
         "pools": pools,
     }
 
@@ -1407,10 +1462,53 @@ def run_self_test() -> dict[str, Any]:
             for fd_ext in ext_fds:
                 _release_lock(fd_ext)
 
+        # 12. /tmp tmpfs pressure backpressure controls (>=70% positive, <70% negative)
+        fake_mounts = tmp / "fake_mounts"
+        fake_mounts.write_text("tmpfs /tmp tmpfs rw,nosuid,nodev 0 0\n", encoding="utf-8")
+
+        class _FakeVfs:
+            def __init__(self, blocks: int, bfree: int) -> None:
+                self.f_frsize = 4096
+                self.f_bsize = 4096
+                self.f_blocks = blocks
+                self.f_bfree = bfree
+                self.f_bavail = bfree
+
+        st_tmpfs_low = get_host_pool_status(
+            lock_dir=pool_dir,
+            meminfo_path=mem_ok,
+            psi_path=psi_ok,
+            mounts_path=fake_mounts,
+            statvfs_fn=lambda _p: _FakeVfs(1000, 790),
+        )
+        _require(
+            st_tmpfs_low["tmp_is_tmpfs"] is True
+            and st_tmpfs_low["tmp_tmpfs_used_pct"] == 21.0
+            and st_tmpfs_low["tmpfs_pressure"] is False,
+            "SELF_TEST_FAILED",
+            f"tmpfs negative control failed: {st_tmpfs_low}",
+        )
+        st_tmpfs_high = get_host_pool_status(
+            lock_dir=pool_dir,
+            meminfo_path=mem_ok,
+            psi_path=psi_ok,
+            mounts_path=fake_mounts,
+            statvfs_fn=lambda _p: _FakeVfs(1000, 200),
+        )
+        _require(
+            st_tmpfs_high["tmp_is_tmpfs"] is True
+            and st_tmpfs_high["tmp_tmpfs_used_pct"] == 80.0
+            and st_tmpfs_high["tmpfs_pressure"] is True
+            and st_tmpfs_high["backpressure"] is True,
+            "SELF_TEST_FAILED",
+            f"tmpfs positive control failed: {st_tmpfs_high}",
+        )
+
     return {
         "schema": SCHEMA_SELF_TEST,
         "passed": True,
-        "negative_controls_passed": 17,
+        "negative_controls_passed": 18,
+        "tmpfs_pressure_guard_verified": True,
         "exec_env_exported": True,
         "poolboy_slots_verified": {"heavy": 1, "lean": 2, "ext-cli": 3},
         "r4_parity": True,
@@ -1573,7 +1671,8 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 sys.stdout.write(
                     f"HOST_STATUS mem_avail={st_rep['mem_available_gib']:.2f}GiB "
-                    f"load1={st_rep['loadavg_1m']:.2f} backpressure={st_rep['backpressure']} "
+                    f"load1={st_rep['loadavg_1m']:.2f} tmpfs={st_rep['tmp_tmpfs_used_pct']:.1f}% "
+                    f"backpressure={st_rep['backpressure']} "
                     f"pools: {p_summary}\n"
                 )
             return 0

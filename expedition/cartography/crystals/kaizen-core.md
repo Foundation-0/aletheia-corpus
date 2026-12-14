@@ -78,6 +78,7 @@ $$\mathrm{S1/S2}:\;\|v_i+v_j\|_1=2\;\land\;\|v_A+v_B+v_C\|_1=0\;(\mathrm{ULP}_{e
 $$\mathrm{S3/S4}:\;\mathrm{P11{\times}H8}\;\tfrac{93/50}{21/100}=\tfrac{62}{7}\;(\mathrm{10\times\ KV});\;\mathrm{MC03}\;g^*=\tfrac{3}{5}\;(\tfrac{1024}{441}\text{ vs }+\tfrac{49}{576});\;\;128\mid 1152\;(9\text{ tiles}),\;\mathrm{Weft}\;\tfrac{5049}{20}\times,\;\mathrm{M9}\;\tfrac{2225}{2652}\;(\mathrm{new}\;132/132\;[]).$$
 $$\mathrm{S1/S2}:\;b_{\mathrm{payload}}=2+20\rho=\tfrac{50043}{25000},\;C_k^*(M_k+\lambda I)=RG_k+\lambda R\;(\det 0\to\tfrac{3}{4},\;\mathrm{MSE}\;8\to\tfrac{40}{9},\;o=\tfrac{27}{7});\;\;4n(n+3)g^2<2^{63}{-}1\;(n_{\max}=722,\;\lambda_{\min}\ge\tfrac{271}{1024},\;n=607\text{ fails});$$
 $$\mathrm{S3/S4}:\;I_{\mathcal{E}_2}=I_{\mathcal{E}_1}+D_A(\rho_1\|\rho_2)\;\left(\tfrac{4}{1}=\tfrac{1024}{729}\cdot\tfrac{729}{256}\right)\;\leftrightarrow\;\mathrm{Farkas:193}\;\tfrac{7}{40};\;\;\mathrm{RSS}\;\tfrac{2863418}{104261}\;(27.46\times),\;\mathrm{EF}\;\tfrac{23255857}{20536}\;(1132.4\times),\;\mathrm{dead}\;7\to 0.$$
+$$\mathrm{C60}:\;8508{+}149{=}8657,\;\tfrac{147}{8},\tfrac{27}{2},\;\tfrac{19}{125},\;\tfrac{1155}{2048},\;4{<}5{<}8,\;122/8657.$$
 $$\mathrm{C59}:\;8353{+}25{+}130{=}8508,\;\tfrac{19}{30},\;\mathrm{FMA}\;3{\to}{-}1/{-}4\;(\tfrac{361}{400},\tfrac{69}{80}),\;\tfrac{139}{140},\;p{=}\tfrac{1}{128},\;\tfrac{382}{415},\;\tfrac{1866}{14641},\;113/8508.$$
 $$\mathrm{C58}:\;7767{+}382{+}204{=}8353,\;196560,\;1{<}4\cos^2\theta_{\mathrm{cov}}{\le}\tfrac{3}{2}{<}2,\;7^3{<}8^3,\;p_1{=}\tfrac{121}{16384},\;p_4{=}\tfrac{5}{65536},\;\tfrac{29}{400},\;\tfrac{810}{517},\;105/8353.$$
 $$\mathrm{C57}:\;7333{+}95{+}339{=}7767,\;(\tfrac{\mu}{\sigma})^2{>}\tfrac{9}{256},\;\mathrm{Had}_{16.3}^\top\;28.34\%,\;ss'{=}h^2{\cong}n_z(\tfrac{1}{r}){=}{-}n_z(r),\;B_k{=}e_kI{-}SB_{k-1},\;\|f\|_{U^3}^8{=}1{\ne}\tfrac{1}{64},\;{-}\tfrac{3}{7},\;97/7767.$$
@@ -131,9 +132,9 @@ $$\mathrm{S3\text{--}S7}:\;\mathrm{HXv2}\;L=\tfrac{3}{4}\;(\mathrm{W3C}\;S{\ge}K
 6. **C3:** `206[]`, $O(N^3)\to O(N d^2)$, $K_4$, $\frac{K-1}{K^3}$; $C(A)=(I-A)(I+A)^{-1}$ ($S^\dagger S=I$).
 
 ## Slot 4
-- LPI67..69(5v/W/TG/sm120/Pop),61(59r,V3.2),48$\mathcal{R}_{\mathrm{split}}$;HWI67($\Delta^3$).
+- LPI67..72(P622-627),61(V3.2),48$\mathcal{R}_{\mathrm{split}}$;HWI67($\Delta^3$).
 ## Slot 5
-1. GAP01,HALO0,no--help,0USD,AGENTSRO.
-2. Next:c#62,g0#48/f0#90W2,V3.3b,V2.
-3. C59(#7774,23/25):8PR(28/28),HF34.7-41.1+Br13.3,shipper+VIBE,RAG1612,6fab97ca,f0#86@86170d2(113/8508),0al,100,SOP8#157.
-- 7774|59|neon-xhigh
+1. GAP01,HALO0,0USD,AGENTSRO.
+2. Next:f0#91Top3,LPI72W2,P8/71,V3.3b.
+3. C60(#7777,23/25):9PR(122/8657),Br12.4/HF35-41,tmpfs20%+K06,343c89da,f0#86@3a80308,0al,100,SOP8#158.
+- 7777|60|neon-xhigh
