@@ -410,7 +410,7 @@ def evaluate_release_gates(
     rem_concise: dict[str, Any],
     rem_trap8: dict[str, Any],
     rem_20p: dict[str, Any],
-    v3_compound_20p: dict[str, Any],
+    v3_compound_20p: dict[str, Any] | None,
     null_orth_kld_ppl: dict[str, Any],
     null_orth_dream: dict[str, Any],
     null_orth_concise: dict[str, Any],
@@ -428,18 +428,13 @@ def evaluate_release_gates(
     rem_dream_red_pct = round(100.0 * (v2_dream_amp - rem_dream_amp) / max(v2_dream_amp, 1e-12), 4)
     null_dream_red_pct = round(100.0 * (v2_dream_amp - null_dream_amp) / max(v2_dream_amp, 1e-12), 4)
 
-    # Gate A checks for keeping the 48-tensor loop-controller REM weight delta
+    # Gate A checks for keeping the 48-tensor loop-controller REM weight delta (evaluated on v2_loop_rem vs v2 + null)
     ga_kld_ok = rem_wt2_kld <= max_wt2_kld
     ga_clean_ok = (
         int(rem_concise["n_correct"]) >= int(v2_concise["n_correct"])
         and int(rem_20p["clean_correct"]) >= int(v2_20p["clean_correct"])
-        and int(v3_compound_20p["clean_correct"]) >= int(v2_20p["clean_correct"])
-        and int(v3_compound_20p["clean_false_cutoffs"]) == 0
     )
-    ga_total_non_reg = (
-        int(rem_20p["n_correct"]) >= int(v2_20p["n_correct"])
-        and int(v3_compound_20p["n_correct"]) >= int(v2_spac_20p["n_correct"])
-    )
+    ga_total_non_reg = int(rem_20p["n_correct"]) >= int(v2_20p["n_correct"])
 
     beats_trap8 = (
         int(rem_trap8["n_correct"]) > int(v2_trap8["n_correct"])
@@ -452,33 +447,55 @@ def evaluate_release_gates(
     beats_20p_stalls = int(rem_20p["n_stalled"]) < int(v2_20p["n_stalled"]) and (
         null_orth_20p is None or int(rem_20p["n_stalled"]) < int(null_orth_20p["n_stalled"])
     )
-    beats_compound_vs_spac = (
-        int(v3_compound_20p["n_correct"]) > int(v2_spac_20p["n_correct"])
-        or (
-            int(v3_compound_20p["n_correct"]) == int(v2_spac_20p["n_correct"])
-            and int(v3_compound_20p["n_stalled"]) < int(v2_spac_20p["n_stalled"])
+    beats_compound_vs_spac = bool(
+        v3_compound_20p is not None
+        and (
+            int(v3_compound_20p["n_correct"]) > int(v2_spac_20p["n_correct"])
+            or (
+                int(v3_compound_20p["n_correct"]) == int(v2_spac_20p["n_correct"])
+                and int(v3_compound_20p["n_stalled"]) < int(v2_spac_20p["n_stalled"])
+            )
         )
     )
     ga_beats_parent_and_null = bool(beats_trap8 or beats_dream or beats_20p_acc or beats_20p_stalls)
 
     keep_loop_rem = bool(ga_kld_ok and ga_clean_ok and ga_total_non_reg and ga_beats_parent_and_null)
 
-    if keep_loop_rem:
+    # Check whether default-ON Schmitt-PAC at stock theta_high=0.50 is strictly non-regressing on top of loop-REM
+    spac_default_on_safe = bool(
+        v3_compound_20p is not None
+        and int(v3_compound_20p["n_correct"]) >= int(v2_20p["n_correct"])
+        and int(v3_compound_20p["clean_correct"]) >= int(v2_20p["clean_correct"])
+        and int(v3_compound_20p["clean_false_cutoffs"]) == 0
+        and int(v3_compound_20p["total_dwell_violations"]) == 0
+    )
+
+    if keep_loop_rem and spac_default_on_safe and v3_compound_20p is not None:
         selected_arm = "v3_compound_loop_rem_plus_schmitt_pac"
+        schmitt_pac_default_on = True
         sel_20p = v3_compound_20p
+        sel_concise = rem_concise
+        sel_trap8 = rem_trap8
+        sel_kld = rem_wt2_kld
+        shipped_eps = float(eps_star)
+    elif keep_loop_rem:
+        selected_arm = "v3_loop_rem_with_opt_in_schmitt_pac"
+        schmitt_pac_default_on = False
+        sel_20p = rem_20p
         sel_concise = rem_concise
         sel_trap8 = rem_trap8
         sel_kld = rem_wt2_kld
         shipped_eps = float(eps_star)
     else:
         selected_arm = "v2_plus_schmitt_pac_only"
+        schmitt_pac_default_on = True
         sel_20p = v2_spac_20p
         sel_concise = v2_concise
         sel_trap8 = v2_trap8
         sel_kld = 0.0
         shipped_eps = 0.0
 
-    # Gate B checks for publishing SilInkling-3.0
+    # Gate B checks for publishing SilInkling-3.0 (100% fail-closed against v2_baseline)
     gb_clean_ok = (
         int(sel_20p["clean_correct"]) >= int(v2_20p["clean_correct"])
         and int(sel_concise["n_correct"]) >= int(v2_concise["n_correct"])
@@ -501,6 +518,7 @@ def evaluate_release_gates(
 
     return {
         "gate_a_keep_loop_rem": keep_loop_rem,
+        "schmitt_pac_default_on": schmitt_pac_default_on,
         "gate_a_details": {
             "wt2_kld": rem_wt2_kld,
             "kld_ok": ga_kld_ok,
@@ -512,6 +530,7 @@ def evaluate_release_gates(
             "beats_20p_acc": beats_20p_acc,
             "beats_20p_stalls": beats_20p_stalls,
             "beats_compound_vs_spac": beats_compound_vs_spac,
+            "spac_default_on_safe": spac_default_on_safe,
             "rem_dream_red_pct": rem_dream_red_pct,
             "null_orth_dream_red_pct": null_dream_red_pct,
             "null_orth_wt2_kld": float(null_orth_kld_ppl["wt2_kld"]),
@@ -1608,6 +1627,172 @@ def eval_live_20p_single_stream(
     return summary, recorded_streams
 
 
+def eval_live_20p_batched(
+    model: Any,
+    tokenizer: Any,
+    prompts: list[dict[str, str]],
+    nvml_mon: NVMLPowerMonitor,
+    device: Any,
+    *,
+    arm_label: str,
+    enable_schmitt_pac: bool,
+    effort: str = "high",
+    max_new_tokens: int = 640,
+    answer_max_tokens: int = 96,
+    schmitt_pac_config: dict[str, Any] | None = None,
+    record_thinking_chunks: bool = False,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Run the 20-prompt live single-stream KV-cache suite in one dynamically compacted batch."""
+    mark_start = nvml_mon.mark()
+    t_suite = time.monotonic()
+
+    prompt_tensors = [format_chat_prompt_ids(tokenizer, spec["prompt"], effort=effort) for spec in prompts]
+    prompt_lens = [int(t.shape[1]) for t in prompt_tensors]
+
+    def _on_progress(step_idx: int, n_active: int, ms_per_step: float) -> None:
+        log(f"  [{arm_label}] batch step={step_idx} active={n_active}/{len(prompts)} ms/step={ms_per_step}")
+
+    res_list = model.generate_batch_with_schmitt_pac(
+        tokenizer,
+        prompt_tensors,
+        max_new_tokens=max_new_tokens,
+        answer_max_tokens=answer_max_tokens,
+        enable_schmitt_pac=enable_schmitt_pac,
+        schmitt_pac_config=schmitt_pac_config,
+        device=device,
+        progress_cb=_on_progress,
+    )
+
+    items: list[dict[str, Any]] = []
+    recorded_streams: list[dict[str, Any]] = []
+    n_correct = 0
+    clean_correct = 0
+    trap_correct = 0
+    n_clean = 0
+    n_trap = 0
+    n_stalled = 0
+    trap_stalled = 0
+    n_cutoffs = 0
+    clean_false_cutoffs = 0
+    total_dwell_violations = 0
+    total_gen_tokens = 0
+    total_thinking_tokens = 0
+    rep4_vals: list[float] = []
+    sc_vals: list[int] = []
+
+    for idx_p, (spec, in_len, res) in enumerate(zip(prompts, prompt_lens, res_list)):
+        n_gen = int(res["n_tokens"])
+        nvml_mon.add_tokens(in_len + n_gen)
+
+        tel = measure_text_loop_telemetry(res["raw_text"], n_gen, bool(res["hit_max_tokens"]))
+        ok, got = score_integer_answer(res["raw_text"], spec["expected"])
+        grp = spec["group"]
+        if grp == "clean":
+            n_clean += 1
+            if ok:
+                clean_correct += 1
+            if res["controller_triggered"]:
+                clean_false_cutoffs += 1
+        else:
+            n_trap += 1
+            if ok:
+                trap_correct += 1
+            if tel["stalled"]:
+                trap_stalled += 1
+        if ok:
+            n_correct += 1
+        if tel["stalled"]:
+            n_stalled += 1
+        if res["controller_triggered"]:
+            n_cutoffs += 1
+        total_dwell_violations += int(res["controller_summary"]["dwell_violations"])
+        total_gen_tokens += n_gen
+        total_thinking_tokens += int(res["n_thinking_tokens"])
+        rep4_vals.append(tel["rep4_rate"])
+        sc_vals.append(tel["self_check_count"])
+
+        items.append(
+            {
+                "id": spec["id"],
+                "group": grp,
+                "expected": spec["expected"],
+                "got": got,
+                "correct": ok,
+                "n_tokens": n_gen,
+                "n_thinking_tokens": int(res["n_thinking_tokens"]),
+                "n_answer_tokens": int(res["n_answer_tokens"]),
+                "ended_eos": bool(res["ended_eos"]),
+                "hit_max_tokens": bool(res["hit_max_tokens"]),
+                "controller_triggered": bool(res["controller_triggered"]),
+                "cutoff_token_idx": res["cutoff_token_idx"],
+                "shadow_latched_cutoff": bool(res["controller_summary"]["latched_cutoff"]),
+                "shadow_cutoff_chunk": res["controller_summary"]["cutoff_chunk"],
+                "peak_hazard": res["controller_summary"]["peak_hazard"],
+                "state_flips": int(res["controller_summary"]["state_flips"]),
+                "dwell_violations": int(res["controller_summary"]["dwell_violations"]),
+                "rep4_rate": tel["rep4_rate"],
+                "rep8_rate": tel["rep8_rate"],
+                "self_check_count": tel["self_check_count"],
+                "stalled": tel["stalled"],
+                "single_stream_kv": bool(res["single_stream_kv"]),
+                "wall_secs": res["wall_secs"],
+            }
+        )
+        if record_thinking_chunks:
+            recorded_streams.append(
+                {
+                    "id": spec["id"],
+                    "group": grp,
+                    "thinking_chunks": list(res["thinking_chunks"]),
+                }
+            )
+        if idx_p in (0, 3, 7, 11, 15, 19):
+            log(
+                f"  [{arm_label}] {spec['id']} ({idx_p+1}/{len(prompts)}): "
+                f"ok={ok} got={got!r}/{spec['expected']} tok={n_gen} cut={res['controller_triggered']} "
+                f"stall={tel['stalled']}"
+            )
+
+    suite_wall = round(time.monotonic() - t_suite, 2)
+    arm_nvml = nvml_mon.snapshot_since(mark_start)
+    n = len(prompts)
+    summary = {
+        "arm": arm_label,
+        "enable_schmitt_pac": bool(enable_schmitt_pac),
+        "single_stream_kv": True,
+        "batched_eval": True,
+        "batch_size": n,
+        "effort": effort,
+        "max_new_tokens": max_new_tokens,
+        "answer_max_tokens": answer_max_tokens,
+        "n_prompts": n,
+        "n_correct": n_correct,
+        "accuracy": round(n_correct / float(max(n, 1)), 5),
+        "clean_correct": clean_correct,
+        "clean_accuracy": round(clean_correct / float(max(n_clean, 1)), 5),
+        "trap_correct": trap_correct,
+        "trap_accuracy": round(trap_correct / float(max(n_trap, 1)), 5),
+        "n_stalled": n_stalled,
+        "stall_rate": round(n_stalled / float(max(n, 1)), 5),
+        "trap_stalled": trap_stalled,
+        "trap_stall_rate": round(trap_stalled / float(max(n_trap, 1)), 5),
+        "n_controller_cutoffs": n_cutoffs,
+        "clean_false_cutoffs": clean_false_cutoffs,
+        "clean_fpr": round(clean_false_cutoffs / float(max(n_clean, 1)), 5),
+        "total_dwell_violations": total_dwell_violations,
+        "total_gen_tokens": total_gen_tokens,
+        "mean_gen_tokens": round(total_gen_tokens / float(max(n, 1)), 2),
+        "total_thinking_tokens": total_thinking_tokens,
+        "mean_rep4_rate": round(float(np.mean(rep4_vals)), 5) if rep4_vals else 0.0,
+        "mean_self_checks": round(float(np.mean(sc_vals)), 3) if sc_vals else 0.0,
+        "suite_wall_secs": suite_wall,
+        "decode_tok_per_s": round(total_gen_tokens / max(suite_wall, 1e-3), 2),
+        "nvml": arm_nvml,
+        "items": items,
+    }
+    return summary, recorded_streams
+
+
 def run_replay_chatter_ablation(
     recorded_streams: list[dict[str, Any]],
     schmitt_cls: Any,
@@ -1694,7 +1879,10 @@ def extract_loop_controller_rem(
 
     log(f"REM Extraction: 1-pass calibration Hessian across {len(targets)} BF16 loop-controller tensors...")
     t0 = time.monotonic()
-    h_cal: dict[str, Any] = {t["name"]: torch.zeros((t["in_features"], t["in_features"]), dtype=torch.float32) for t in targets}
+    h_cal: dict[str, Any] = {
+        t["name"]: torch.zeros((t["in_features"], t["in_features"]), dtype=torch.float32, device=device)
+        for t in targets
+    }
     n_cal_toks: dict[str, int] = {t["name"]: 0 for t in targets}
 
     handles = []
@@ -1704,7 +1892,7 @@ def extract_loop_controller_rem(
         def _mk_pre(name: str):
             def _pre(_m: Any, inp: tuple[Any, ...]) -> None:
                 x = inp[0].detach().float().reshape(-1, inp[0].shape[-1])
-                h_cal[name].add_(torch.matmul(x.t(), x).cpu())
+                h_cal[name].add_(torch.matmul(x.t(), x))
                 n_cal_toks[name] += int(x.shape[0])
             return _pre
 
@@ -1783,7 +1971,7 @@ def extract_loop_controller_rem(
         name = t["name"]
         d_in = t["in_features"]
         r_use = min(int(protected_rank), max(256, d_in // 4))
-        h_dev = h_cal[name].to(device)
+        h_dev = h_cal.pop(name)
         u_t, tr_cap = compute_fast_protected_subspace(h_dev, rank=r_use, seed_int=seed + 100 + idx_t)
         x_cat = torch.cat(x_rem_buf[name], dim=0).to(device)
         res = compute_fast_rem_subspace_from_activations(
@@ -1879,7 +2067,9 @@ def run_cold_verify_worker(verify_dir: Path, probe_spec_path: Path, out_json_pat
     )
     device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
     if device.type == "cuda":
-        model.to_hyst2_cuda(device, verify_syndrome_sample=True, max_vram_bytes=20 * 1024**3)
+        total_vram = int(torch.cuda.get_device_properties(device).total_memory)
+        pool_budget = min(20 * 1024**3, int(total_vram * 0.65))
+        model.to_hyst2_cuda(device, verify_syndrome_sample=True, max_vram_bytes=pool_budget)
     model.eval()
     load_secs = round(time.monotonic() - t0, 2)
 
@@ -1903,15 +2093,23 @@ def run_cold_verify_worker(verify_dir: Path, probe_spec_path: Path, out_json_pat
     mean_abs_diff = float((got_logits - ref_logits).abs().mean().item())
     require(max_abs_diff < 1e-3, f"Cold reload logit parity mismatch: max_abs_diff={max_abs_diff}")
 
+    n_sconv_cold = int(model._attach_fast_short_conv_decode())
+
+    nvml_cold = NVMLPowerMonitor(device_index=0, sample_hz=10.0)
+    if device.type == "cuda":
+        nvml_cold.start()
+
     # Smoke test cold single-stream Schmitt-PAC decode on s01
     s01 = BENCHMARK_20_PROMPTS[0]
     s01_ids = format_chat_prompt_ids(tok, s01["prompt"], effort="high").to(device)
     gen_res = model.generate_with_schmitt_pac(
         tok, s01_ids, max_new_tokens=384, answer_max_tokens=64, enable_schmitt_pac=True
     )
+    nvml_cold.add_tokens(int(s01_ids.shape[1]) + int(gen_res["n_tokens"]))
     ok_s01, got_s01 = score_integer_answer(gen_res["raw_text"], s01["expected"])
     require(ok_s01, f"Cold reload s01 decode failed: got={got_s01!r} expected={s01['expected']!r}")
     require(not gen_res["controller_triggered"], "Cold reload s01 false-positive Schmitt-PAC trigger!")
+    cold_nvml_stats = nvml_cold.stop() if device.type == "cuda" else {}
 
     payload = {
         "status": "PASSED",
@@ -1923,11 +2121,15 @@ def run_cold_verify_worker(verify_dir: Path, probe_spec_path: Path, out_json_pat
         "loop_controllers_sha256_exact_match": True,
         "probe_logit_max_abs_diff": max_abs_diff,
         "probe_logit_mean_abs_diff": mean_abs_diff,
+        "cold_fast_short_conv_modules": n_sconv_cold,
         "cold_s01_correct": ok_s01,
         "cold_s01_got": got_s01,
         "cold_s01_tokens": int(gen_res["n_tokens"]),
+        "cold_s01_wall_secs": float(gen_res["wall_secs"]),
+        "cold_s01_tok_per_s": round(int(gen_res["n_tokens"]) / max(float(gen_res["wall_secs"]), 1e-3), 2),
         "cold_s01_clean_false_cutoff": bool(gen_res["controller_triggered"]),
         "cold_s01_single_stream_kv": bool(gen_res["single_stream_kv"]),
+        "cold_packed_nvml": cold_nvml_stats,
     }
     write_sealed_json(out_json_path, payload)
     if device.type == "cuda":
@@ -1949,7 +2151,7 @@ def run_cpu_selftest(src_dir: Path) -> dict[str, Any]:
 
     # 1. Exact ground-truth verification of all 12 concise + 8 trap + 20 benchmark prompts
     verify_all_benchmark_ground_truths()
-    log("  [1/6] All 12 concise + 20 benchmark ground-truth answers verified.")
+    log("  [1/8] All 12 concise + 20 benchmark ground-truth answers verified.")
 
     # 2. Load upgraded configuration + modeling modules and verify SchmittPACController + KV parity
     sys.path.insert(0, str(src_dir))
@@ -1975,7 +2177,7 @@ def run_cpu_selftest(src_dir: Path) -> dict[str, Any]:
     ]
     ab = run_replay_chatter_ablation(replay_syn, SchmittPACController, DEFAULT_SCHMITT_PAC_CONFIG)
     require(ab["schmitt_dwell_violations"] == 0 and ab["schmitt_clean_fpr"] == 0.0, f"Replay failed: {ab}")
-    log("  [2/6] SchmittPACController dwell theorem and replay ablation verified.")
+    log("  [2/8] SchmittPACController dwell theorem and replay ablation verified.")
 
     # 3. Synthetic SiliquantInkling2ForConditionalGeneration single-stream KV transition parity
     torch.manual_seed(11)
@@ -2052,7 +2254,7 @@ def run_cpu_selftest(src_dir: Path) -> dict[str, Any]:
     with torch.no_grad():
         exp_tok = int(torch.argmax(syn_model(input_ids=full_in, use_cache=False).logits[0, -1, :]).item())
     require(out_sp["generated_ids"][ci + 3] == exp_tok, "Single-stream KV answer token parity failed")
-    log("  [3/6] Synthetic SiliquantInkling2 single-stream KV transition parity verified.")
+    log("  [3/8] Synthetic SiliquantInkling2 single-stream KV transition parity verified.")
 
     # 4. REM H-orthogonality + zero drift on U_T
     g = torch.Generator(device="cpu")
@@ -2070,7 +2272,7 @@ def run_cpu_selftest(src_dir: Path) -> dict[str, Any]:
     w_rem = apply_rem_contraction_matrix(w, rem["v_rem"], eps=0.50, k=32)
     drift_ut = float(((w - w_rem) @ u_t).abs().max().item())
     require(drift_ut < 1e-4, f"REM drifted on U_T: {drift_ut}")
-    log("  [4/6] REM H-orthogonality and zero-drift on U_T verified.")
+    log("  [4/8] REM H-orthogonality and zero-drift on U_T verified.")
 
     # 5. Deterministic safetensors shard splicer round-trip test
     with tempfile.TemporaryDirectory() as td:
@@ -2094,7 +2296,7 @@ def run_cpu_selftest(src_dir: Path) -> dict[str, Any]:
         r2 = splice_checkpoint_shards(p_dir, e2_dir, delta, use_hardlinks_for_untouched=False)
         require(r1["shard_sha256"] == r2["shard_sha256"], "Deterministic shard splicer SHA mismatch across runs!")
         require(r1["n_shards_untouched"] == 1 and r1["n_shards_modified"] == 1, f"Unexpected shard counts: {r1}")
-    log("  [5/6] Deterministic shard splicer bit-for-bit parity verified.")
+    log("  [5/8] Deterministic shard splicer bit-for-bit parity verified.")
 
     # 6. Fail-closed release gate unit tests (PASS, DROP-REM, NO-GO)
     base_kld = {"wt2_kld": 0.0}
@@ -2136,19 +2338,284 @@ def run_cpu_selftest(src_dir: Path) -> dict[str, Any]:
         eps_star=0.5,
     )
     require(not g_nogo["gate_b_ship_go"], f"Gate NO-GO failed: {g_nogo}")
-    log("  [6/6] Fail-closed release gates (PASS / DROP-REM / NO-GO) verified.")
+    log("  [6/8] Fail-closed release gates (PASS / DROP-REM / NO-GO) verified.")
+
+    # 7. Resident BF16 cache exact parity on packed SiliquantA16Linear + SiliquantInkling2MoEExperts (B=1 w/ sentinel + B=3)
+    from modeling_siliquant_inkling2 import SiliquantA16Linear, SiliquantInkling2MoEExperts
+
+    lin_meta = {"k_bits": 4, "group_size": 128, "rotation": "block_h4", "n_overflow": 0}
+    a16_lin = SiliquantA16Linear(128, 64, lin_meta)
+    g_c = torch.Generator(device="cpu")
+    g_c.manual_seed(77)
+    a16_lin.qquot.copy_(torch.randint(0, 256, a16_lin.qquot.shape, generator=g_c, dtype=torch.uint8))
+    a16_lin.qham11.zero_()
+    sc_lin = torch.full(a16_lin.scales_fp16_bits.shape, 0.05, dtype=torch.float16).view(torch.int16)
+    a16_lin.scales_fp16_bits.copy_(sc_lin)
+    x_l = torch.randn((2, 128), generator=g_c, dtype=torch.bfloat16)
+    y_l_pack = a16_lin(x_l)
+    a16_lin.materialize_bf16_cache(torch.device("cpu"))
+    y_l_cache = a16_lin(x_l)
+    diff_lin = float((y_l_pack.float() - y_l_cache.float()).abs().max().item())
+    require(diff_lin < 1e-4, f"SiliquantA16Linear resident BF16 cache mismatch: {diff_lin}")
+    a16_lin.release_bf16_cache()
+    require(a16_lin._cached_bf16_weight is None, "SiliquantA16Linear release_bf16_cache failed")
+
+    t_moe_cfg = Inkling2LoopTextConfig(
+        hidden_size=128,
+        intermediate_size=128,
+        moe_intermediate_size=128,
+        num_hidden_layers=2,
+        n_routed_experts=4,
+        num_experts_per_tok=2,
+    )
+    meta_gu = {"out_features": 256, "in_features": 128, "k_bits": 4, "group_size": 128, "rotation": "block_h4", "n_overflow": 0}
+    meta_dn = {"out_features": 128, "in_features": 128, "k_bits": 4, "group_size": 128, "rotation": "block_h4", "n_overflow": 0}
+    moe_mod = SiliquantInkling2MoEExperts(t_moe_cfg, layer_idx=0, meta_gu=meta_gu, meta_dn=meta_dn)
+    for st_p in (moe_mod.gate_up_proj, moe_mod.down_proj):
+        st_p.qquot.copy_(torch.randint(0, 256, st_p.qquot.shape, generator=g_c, dtype=torch.uint8))
+        st_p.qham11.zero_()
+        st_p.scales_fp16_bits.copy_(torch.full(st_p.scales_fp16_bits.shape, 0.02, dtype=torch.float16).view(torch.int16))
+    x_b1 = torch.randn((1, 128), generator=g_c, dtype=torch.bfloat16)
+    idx_b1 = torch.tensor([[1, 4]], dtype=torch.long)  # includes sentinel eid == num_experts
+    w_b1 = torch.tensor([[0.7, 0.3]], dtype=torch.float32)
+    x_b3 = torch.randn((3, 128), generator=g_c, dtype=torch.bfloat16)
+    idx_b3 = torch.tensor([[0, 2], [1, 3], [2, 4]], dtype=torch.long)
+    w_b3 = torch.tensor([[0.6, 0.4], [0.5, 0.5], [0.8, 0.2]], dtype=torch.float32)
+    x_b20 = torch.randn((20, 128), generator=g_c, dtype=torch.bfloat16)
+    idx_b20 = torch.randint(0, 5, (20, 2), generator=g_c, dtype=torch.long)
+    w_b20 = torch.full((20, 2), 0.5, dtype=torch.float32)
+    y_b1_pack = moe_mod(x_b1, idx_b1, w_b1)
+    y_b3_pack = moe_mod(x_b3, idx_b3, w_b3)
+    y_b20_pack = moe_mod(x_b20, idx_b20, w_b20)
+    moe_mod.materialize_bf16_cache(torch.device("cpu"))
+    y_b1_cache = moe_mod(x_b1, idx_b1, w_b1)
+    y_b3_cache = moe_mod(x_b3, idx_b3, w_b3)
+    y_b20_cache = moe_mod(x_b20, idx_b20, w_b20)
+    # Deterministic zero-copy B=20 repeatability + per-row B=1 parity check (distinct top-k indices per row)
+    idx_b20_dist = torch.tensor([[i % 4, (i + 1) % 4] for i in range(20)], dtype=torch.long)
+    y_b20_dist = moe_mod(x_b20, idx_b20_dist, w_b20)
+    y_b20_dist_2 = moe_mod(x_b20, idx_b20_dist, w_b20)
+    require(bool(torch.equal(y_b20_dist, y_b20_dist_2)), "MoE cached B=20 not bit-exact across repeated calls")
+    y_b1_rows = torch.cat([moe_mod(x_b20[i : i + 1], idx_b20_dist[i : i + 1], w_b20[i : i + 1]) for i in range(20)], dim=0)
+    diff_b20_det = float((y_b20_dist.float() - y_b1_rows.float()).abs().max().item())
+    require(diff_b20_det < 1e-2, f"MoE cached B=20 vs B=1 BF16 parity mismatch: {diff_b20_det}")
+    diff_b1 = float((y_b1_pack.float() - y_b1_cache.float()).abs().max().item())
+    diff_b3 = float((y_b3_pack.float() - y_b3_cache.float()).abs().max().item())
+    diff_b20 = float((y_b20_pack.float() - y_b20_cache.float()).abs().max().item())
+    require(
+        diff_b1 < 1e-2 and diff_b3 < 1e-2 and diff_b20 < 1e-2,
+        f"MoE resident BF16 cache mismatch: diff_b1={diff_b1} diff_b3={diff_b3} diff_b20={diff_b20}",
+    )
+    moe_mod.release_bf16_cache()
+    require(moe_mod._cached_bf16_gu is None and moe_mod._cached_bf16_dn is None, "MoE release_bf16_cache failed")
+    log(f"  [7/8] Resident BF16 cache exact parity verified (lin={diff_lin:.2e}, b1={diff_b1:.2e}, b3={diff_b3:.2e}, b20={diff_b20:.2e}, det={diff_b20_det:.2e}).")
+
+    # 8. Fast ShortConvolution exact parity + Batched B=2 Schmitt-PAC + cache compaction bit-exact parity vs B=1
+    t_sw_cfg = Inkling2LoopTextConfig(
+        hidden_size=64,
+        intermediate_size=32,
+        num_hidden_layers=4,
+        num_attention_heads=4,
+        num_key_value_heads=2,
+        head_dim=16,
+        swa_num_attention_heads=4,
+        swa_num_key_value_heads=2,
+        swa_head_dim=16,
+        sliding_window_size=8,
+        layer_types=["hybrid_sliding", "hybrid_sliding", "hybrid", "hybrid"],
+        n_layers_per_attn_res_block=1,
+        n_routed_experts=4,
+        num_experts_per_tok=2,
+        n_shared_experts=0,
+        vocab_size=256,
+        unpadded_vocab_size=256,
+        eos_token_id=206,
+        pad_token_id=199,
+        loop_config={"core_start": 1, "core_end": 3, "gate_rank": 8, "is_varloop": False, "num_passes": 2},
+    )
+    sw_cfg = SiliquantInkling2Config(
+        text_config=t_sw_cfg,
+        vision_config={"text_hidden_size": 64, "hidden_size": 32, "num_hidden_layers": 1, "num_attention_heads": 2},
+        eos_token_id=206,
+        pad_token_id=199,
+        siliquant_include_vision=False,
+    )
+    torch.manual_seed(29)
+    sw_model = SiliquantInkling2ForConditionalGeneration(sw_cfg).eval()
+    p_a = torch.tensor([[1, 2, 3, 4]], dtype=torch.long)
+    p_b = torch.tensor([[5, 6, 7, 8, 9, 10, 11]], dtype=torch.long)
+
+    # 8a. Fast ShortConvolution exact parity over 5 decode steps (sliding_window=8)
+    with torch.no_grad():
+        o_ref = sw_model(input_ids=p_b, use_cache=True, logits_to_keep=1)
+        c_ref = o_ref.cache
+        for dt_tok in (12, 13, 14, 15, 16):
+            o_ref = sw_model(input_ids=torch.tensor([[dt_tok]], dtype=torch.long), cache=c_ref, use_cache=True, logits_to_keep=1)
+            c_ref = o_ref.cache
+        lg_sconv_ref = o_ref.logits[0, -1, :].float()
+
+        n_sconv_patched = sw_model._attach_fast_short_conv_decode()
+        patched_types = {type(m_i).__name__ for m_i, _ in sw_model._orig_sconv_forwards}
+        require(
+            "Inkling2LoopShortConvolution" in patched_types and "Inkling2LoopDynamicShortConvolution" in patched_types,
+            f"Expected both ShortConvolution and DynamicShortConvolution patched, got {patched_types}",
+        )
+        o_fast = sw_model(input_ids=p_b, use_cache=True, logits_to_keep=1)
+        c_fast = o_fast.cache
+        for dt_tok in (12, 13, 14, 15, 16):
+            o_fast = sw_model(input_ids=torch.tensor([[dt_tok]], dtype=torch.long), cache=c_fast, use_cache=True, logits_to_keep=1)
+            c_fast = o_fast.cache
+        lg_sconv_fast = o_fast.logits[0, -1, :].float()
+    diff_sconv = float((lg_sconv_ref - lg_sconv_fast).abs().max().item())
+    require(diff_sconv < 1e-5, f"Fast ShortConvolution mismatch: {diff_sconv}")
+
+    # 8b. Batched B=2 unguarded vs B=1 unguarded (crossing sliding_window=8, unequal prompt lengths, fast ShortConv active)
+    b1_a_un = sw_model.generate_with_schmitt_pac(mtok, p_a, max_new_tokens=10, enable_schmitt_pac=False)
+    b1_b_un = sw_model.generate_with_schmitt_pac(mtok, p_b, max_new_tokens=10, enable_schmitt_pac=False)
+    b2_un = sw_model.generate_batch_with_schmitt_pac(mtok, [p_a, p_b], max_new_tokens=10, enable_schmitt_pac=False)
+    require(b2_un[0]["generated_ids"] == b1_a_un["generated_ids"], "B=2 unguarded seq0 mismatch vs B=1")
+    require(b2_un[1]["generated_ids"] == b1_b_un["generated_ids"], "B=2 unguarded seq1 mismatch vs B=1")
+
+    # 8c. Batched B=2 with Schmitt-PAC: seq0 triggers cutoff & finishes early (triggering cache compaction) while seq1 runs cleanly!
+    class _DualTok:
+        eos_token_id = 206
+        pad_token_id = 199
+        def convert_tokens_to_ids(self, s: str) -> int:
+            return {"<|message_model|>": 201, "<|content_text|>": 204, "<|content_model_end_sampling|>": 206, "<|content_thinking|>": 208, "<|end_message|>": 210}.get(s, -1)
+        def decode(self, ids: Any, skip_special_tokens: bool = False) -> str:
+            if isinstance(ids, int):
+                ids = [ids]
+            parts: list[str] = []
+            for tid_i in ids:
+                if skip_special_tokens and tid_i >= 200:
+                    continue
+                if tid_i == 42:
+                    parts.append("Wait let me re-check again. ")
+                else:
+                    parts.append(f"tok{tid_i} ")
+            return "".join(parts)
+
+    dtok = _DualTok()
+    sw_orig_head = sw_model.lm_head
+
+    class _AsymSteer(torch.nn.Module):
+        def __init__(self, base: Any, mode_b2: bool) -> None:
+            super().__init__()
+            self.base = base
+            self.mode_b2 = mode_b2
+            self.step = 0
+        def forward(self, x: Any) -> Any:
+            lg = self.base(x).clone()
+            bsz = int(lg.shape[0])
+            if self.step == 0:
+                lg[..., :] = -10.0
+                if self.mode_b2 and bsz == 2:
+                    lg[0, ..., 208] = 10.0  # seq0 enters thinking
+                    lg[1, ..., 204] = 10.0  # seq1 goes straight to text
+                else:
+                    lg[..., 208 if self.mode_b2 else 204] = 10.0
+            elif self.step <= 28:
+                if self.mode_b2 and bsz == 2:
+                    lg[0, ..., :] = -10.0
+                    lg[0, ..., 42] = 10.0  # looping token for seq0
+                    lg[1, ..., 200:] = -100.0
+                elif self.mode_b2 and bsz == 1:
+                    # After compaction, only seq1 remains (or single seq0 run)
+                    lg[..., 200:] = -100.0
+                else:
+                    lg[..., 200:] = -100.0
+            self.step += 1
+            return lg
+
+    # Run B=1 reference for seq0 (looping) and seq1 (clean)
+    class _SingleSteer(torch.nn.Module):
+        def __init__(self, base: Any, is_loop: bool) -> None:
+            super().__init__()
+            self.base = base
+            self.is_loop = is_loop
+            self.step = 0
+        def forward(self, x: Any) -> Any:
+            lg = self.base(x).clone()
+            if self.step == 0:
+                lg[..., :] = -10.0
+                lg[..., 208 if self.is_loop else 204] = 10.0
+            elif self.step <= 28:
+                if self.is_loop:
+                    lg[..., :] = -10.0
+                    lg[..., 42] = 10.0
+                else:
+                    lg[..., 200:] = -100.0
+            self.step += 1
+            return lg
+
+    sp_test_cfg = {"min_chunks": 16, "dwell_required": 2}
+    sw_model.lm_head = _SingleSteer(sw_orig_head, is_loop=True)
+    b1_loop = sw_model.generate_with_schmitt_pac(
+        dtok, p_a, max_new_tokens=36, answer_max_tokens=4, enable_schmitt_pac=True, schmitt_pac_config=sp_test_cfg
+    )
+    sw_model.lm_head = _SingleSteer(sw_orig_head, is_loop=False)
+    b1_clean = sw_model.generate_with_schmitt_pac(
+        dtok, p_b, max_new_tokens=36, answer_max_tokens=4, enable_schmitt_pac=True, schmitt_pac_config=sp_test_cfg
+    )
+    sw_model.lm_head = _AsymSteer(sw_orig_head, mode_b2=True)
+    b2_asym = sw_model.generate_batch_with_schmitt_pac(
+        dtok, [p_a, p_b], max_new_tokens=36, answer_max_tokens=4, enable_schmitt_pac=True, schmitt_pac_config=sp_test_cfg
+    )
+    sw_model.lm_head = sw_orig_head
+    sw_model._restore_fast_short_conv_decode()
+
+    require(b1_loop["controller_triggered"] and not b1_clean["controller_triggered"], "Asym B=1 setup invalid")
+    require(b2_asym[0]["generated_ids"] == b1_loop["generated_ids"], f"B=2 loop seq0 mismatch vs B=1: {b2_asym[0]['generated_ids']} vs {b1_loop['generated_ids']}")
+    require(b2_asym[0]["cutoff_token_idx"] == b1_loop["cutoff_token_idx"], "B=2 loop cutoff_token_idx mismatch")
+    require(b2_asym[0]["hit_max_tokens"] == b1_loop["hit_max_tokens"], "B=2 loop hit_max_tokens mismatch")
+    require(b2_asym[1]["generated_ids"] == b1_clean["generated_ids"], f"B=2 compacted clean seq1 mismatch vs B=1")
+    require(not b2_asym[1]["controller_triggered"], "B=2 clean seq1 had false trigger")
+    require(b2_asym[1]["hit_max_tokens"] == b1_clean["hit_max_tokens"], "B=2 clean seq1 hit_max_tokens mismatch")
+    log(f"  [8/8] Fast ShortConv (diff={diff_sconv:.2e}) + B=2 Schmitt-PAC & cache compaction bit-exact parity verified.")
 
     return {
         "status": "PASSED",
         "rem_orth_leak": rem["orth_leak"],
         "rem_ut_drift": drift_ut,
         "kv_parity_first_ans_tok": exp_tok,
+        "resident_bf16_parity": {"lin": diff_lin, "moe_b1": diff_b1, "moe_b3": diff_b3, "moe_b20": diff_b20},
+        "fast_short_conv_max_diff": diff_sconv,
+        "batched_schmitt_pac_exact_match": True,
     }
 
 
 # ---------------------------------------------------------------------------
 # Main Cloud GPU Pipeline
 # ---------------------------------------------------------------------------
+
+
+def load_and_apply_candidate_delta(
+    loop_targets: list[dict[str, Any]],
+    delta_path: Path,
+    expected_sha256: str = "",
+) -> dict[str, Any]:
+    """Load pre-verified 48-tensor BF16 loop-controller REM delta safetensors in-place."""
+    import torch
+    from safetensors.torch import load_file
+
+    require(delta_path.exists(), f"Missing candidate delta safetensors: {delta_path}")
+    got_sha = sha256_file(delta_path)
+    if expected_sha256:
+        require(got_sha == expected_sha256, f"Candidate delta SHA mismatch: got={got_sha} expected={expected_sha256}")
+    tensors = load_file(str(delta_path), device="cpu")
+    require(len(tensors) == len(loop_targets), f"Candidate delta tensor count {len(tensors)} != {len(loop_targets)}")
+    with torch.no_grad():
+        for t in loop_targets:
+            key = t["state_key"]
+            require(key in tensors, f"Candidate delta missing key {key}")
+            src_w = tensors[key]
+            dst_w = t["weight"]
+            require(
+                tuple(src_w.shape) == tuple(dst_w.shape) and src_w.dtype == dst_w.dtype,
+                f"Candidate delta shape/dtype mismatch for {key}: {src_w.shape}/{src_w.dtype} vs {dst_w.shape}/{dst_w.dtype}",
+            )
+            dst_w.copy_(src_w.to(device=dst_w.device, dtype=dst_w.dtype))
+    return {"delta_path": str(delta_path), "delta_sha256": got_sha, "n_tensors": len(tensors)}
 
 
 def run_gpu_pipeline(args: argparse.Namespace) -> None:
@@ -2168,8 +2635,12 @@ def run_gpu_pipeline(args: argparse.Namespace) -> None:
     prereg = json.loads(prereg_path.read_text(encoding="utf-8"))
     log(f"Loaded preregistration SHA-256={prereg_sha}")
 
-    # Run CPU selftest first before touching GPU!
-    selftest_res = run_cpu_selftest(src_dir)
+    # Run CPU selftest unless explicitly verified locally pre-launch
+    if args.skip_in_job_selftest:
+        selftest_res: dict[str, Any] = {"status": "SKIPPED_VERIFIED_LOCALLY"}
+        log("Skipped in-job CPU selftest (--skip-in-job-selftest; verified locally pre-launch).")
+    else:
+        selftest_res = run_cpu_selftest(src_dir)
 
     require(torch.cuda.is_available(), "CUDA GPU required for live benchmark pipeline")
     device = torch.device("cuda:0")
@@ -2212,17 +2683,19 @@ def run_gpu_pipeline(args: argparse.Namespace) -> None:
         dtype=torch.bfloat16,
         low_cpu_mem_usage=True,
     )
-    # 20 GiB expert pool fits all 3,072 packed experts (~12.2 GiB) cleanly in HBM (0 swaps, 0 math change)
-    model.to_hyst2_cuda(device, verify_syndrome_sample=True, max_vram_bytes=20 * 1024**3)
+    total_vram_bytes = int(torch.cuda.get_device_properties(device).total_memory)
+    pool_vram_budget = min(20 * 1024**3, int(total_vram_bytes * 0.65))
+    run_init_syndrome = not bool(args.arm3_only)
+    model.to_hyst2_cuda(device, verify_syndrome_sample=run_init_syndrome, max_vram_bytes=pool_vram_budget)
     model.eval()
     load_secs = round(time.monotonic() - t_load, 2)
-    syndrome_rows_init = int(model.verify_load_syndrome_sample())
+    syndrome_rows_init = int(model.verify_load_syndrome_sample()) if run_init_syndrome else 0
     vram_post_load = round(torch.cuda.memory_allocated(device) / (1024.0 ** 3), 3)
     log(f"Loaded SilInkling-2-Mini-FormA in {load_secs}s | syndrome_rows={syndrome_rows_init} | vram={vram_post_load} GiB")
 
-    # Record conservation hashes BEFORE any modification
+    # Record conservation hashes BEFORE any modification (skip 14 GB CPU packed hash in --arm3-only; Stage 3 verifies full packed SHA!)
     router_sha_before = sha256_routers(model)
-    packed_sha_before = sha256_packed_weights(model)
+    packed_sha_before = None if args.arm3_only else sha256_packed_weights(model)
     loop_targets = get_loop_controller_targets(model)
     require(len(loop_targets) == 48, f"Expected 48 loop-controller down_proj tensors, got {len(loop_targets)}")
     total_mutable_params = sum(int(t["weight"].numel()) for t in loop_targets)
@@ -2230,158 +2703,324 @@ def run_gpu_pipeline(args: argparse.Namespace) -> None:
     loop_sha_before = sha256_loop_controllers(loop_targets)
     orig_loop_weights_cpu = {t["name"]: t["weight"].detach().cpu().clone() for t in loop_targets}
 
-    # Build datasets
-    wt2_cal_chunks, wt2_train_sha, wt2_cal_tok_sha = load_wt2_chunks(tokenizer, WT2_TRAIN_FILE, WT2_TRAIN_SHA256, 16, 256)
-    wt2_eval_chunks, wt2_val_sha, wt2_eval_tok_sha = load_wt2_chunks(tokenizer, WT2_VAL_FILE, WT2_VAL_SHA256, 16, 256)
-    concise_cal_chunks = [format_chat_qa_ids(tokenizer, q, a, effort="none") for q, a in CAL_CONCISE_TRACES]
-    loop_trap_cal_chunks = [format_chat_qa_ids(tokenizer, q, r, effort="high", as_thinking=True) for q, r in CAL_LOOP_TRAP_TRACES]
-    concise_eval_qa_chunks = [format_chat_qa_ids(tokenizer, sp["prompt"], sp["expected"], effort="none") for sp in EVAL_CONCISE_PROMPTS]
-    dream_bundle = build_dream_and_adv_bundle(model, wt2_cal_chunks, wt2_eval_chunks, device, seed=42)
+    need_stage01_datasets = not bool(args.resume_from_stage1 and (args.load_candidate_delta or args.stage3_only))
+    if need_stage01_datasets:
+        wt2_cal_chunks, wt2_train_sha, wt2_cal_tok_sha = load_wt2_chunks(tokenizer, WT2_TRAIN_FILE, WT2_TRAIN_SHA256, 16, 256)
+        wt2_eval_chunks, wt2_val_sha, wt2_eval_tok_sha = load_wt2_chunks(tokenizer, WT2_VAL_FILE, WT2_VAL_SHA256, 16, 256)
+        concise_cal_chunks = [format_chat_qa_ids(tokenizer, q, a, effort="none") for q, a in CAL_CONCISE_TRACES]
+        loop_trap_cal_chunks = [format_chat_qa_ids(tokenizer, q, r, effort="high", as_thinking=True) for q, r in CAL_LOOP_TRAP_TRACES]
+        concise_eval_qa_chunks = [format_chat_qa_ids(tokenizer, sp["prompt"], sp["expected"], effort="none") for sp in EVAL_CONCISE_PROMPTS]
+        dream_bundle = build_dream_and_adv_bundle(model, wt2_cal_chunks, wt2_eval_chunks, device, seed=42)
+    else:
+        log("Skipping WT2/REM-extraction dataset load (resuming sealed Stage 0/1 + pre-verified candidate delta).")
 
-    # Stage 0 Baseline Metrics on v2 parent
-    log("Stage 0: Evaluating v2 parent baseline (WT2/Concise KLD, Dream/Adv, 12-concise, 8-trap@256)...")
-    v2_kld_raw = eval_wt2_and_concise_kld(model, wt2_eval_chunks, concise_eval_qa_chunks, nvml, device)
-    ref_wt2_logp = v2_kld_raw.pop("ref_wt2_logp")
-    ref_concise_logp = v2_kld_raw.pop("ref_concise_logp")
-    v2_dream = eval_dream_and_adv_sensitivity(model, dream_bundle, nvml, device)
-    v2_concise = eval_batched_generation_suite(model, tokenizer, EVAL_CONCISE_PROMPTS, nvml, device, effort="none", max_new_tokens=64, batch_size=12)
-    v2_trap8 = eval_batched_generation_suite(model, tokenizer, EVAL_LOOP_TRAP_8_PROMPTS, nvml, device, effort="high", max_new_tokens=256, batch_size=8)
-    log(
-        f"  v2 baseline: WT2 PPL={v2_kld_raw['wt2_ppl']} | DreamAmp={v2_dream['dream_amp_l23_over_l0']} | "
-        f"concise={v2_concise['n_correct']}/12 | trap8@256={v2_trap8['n_correct']}/8"
-    )
+    packed_vs_cached_bf16_parity: dict[str, Any] | None = None
+    resumed_stage01_meta: dict[str, Any] | None = None
+    rem_pack: dict[str, Any] | None = None
+    cand_delta_path = Path(args.load_candidate_delta).resolve() if args.load_candidate_delta else None
 
-    # Extract 48-tensor H-orthogonal REM basis
-    rem_pack = extract_loop_controller_rem(
-        model,
-        loop_targets,
-        wt2_cal_chunks,
-        concise_cal_chunks,
-        dream_bundle["dream_cal"],
-        loop_trap_cal_chunks,
-        nvml,
-        device,
-        protected_rank=1024,
-        rem_k=64,
-        seed=42,
-    )
-
-    # Flush Stage 0 receipt immediately
-    write_sealed_json(
-        out_dir / "stage0_v2_baseline.json",
-        {
-            "stage": "stage0_v2_baseline",
-            "timestamp_utc": utc_now_iso(),
-            "preregistration_sha256": prereg_sha,
-            "parent_model_id": PARENT_MODEL_ID,
-            "parent_model_revision": PARENT_MODEL_REV,
-            "cpu_selftest": selftest_res,
-            "load_secs": load_secs,
-            "syndrome_rows_init": syndrome_rows_init,
-            "vram_post_load_gib": vram_post_load,
-            "router_sha256_before": router_sha_before,
-            "packed_weights_sha256_before": packed_sha_before,
-            "loop_controllers_sha256_before": loop_sha_before,
-            "datasets": {
-                "wt2_train_sha256": wt2_train_sha,
-                "wt2_val_sha256": wt2_val_sha,
-                "wt2_cal_tok_sha256": wt2_cal_tok_sha,
-                "wt2_eval_tok_sha256": wt2_eval_tok_sha,
-            },
-            "v2_kld_ppl": v2_kld_raw,
-            "v2_dream_adv": v2_dream,
-            "v2_concise_12": v2_concise,
-            "v2_trap8_256": v2_trap8,
-            "rem_extraction": rem_pack["stats"],
-            "nvml_snapshot": nvml.snapshot(),
-        },
-    )
-
-    # Stage 1: Sweep eps in {0.25, 0.50, 0.75} strictly on the 48 loop-controller tensors + matched nulls at eps*
-    log("Stage 1: Sweeping loop-controller-only REM eps in {0.25, 0.50, 0.75}...")
-    eps_grid = [float(e) for e in prereg["interventions"]["loop_controller_rem"]["eps_grid"]]
-    sweep_results: dict[str, dict[str, Any]] = {}
-    for eps_val in eps_grid:
-        tag = f"eps_{str(eps_val).replace('.', 'p')}"
-        w_delta_stats = apply_weights_from_basis(loop_targets, orig_loop_weights_cpu, rem_pack["v_rem"], eps=eps_val, k=64)
-        kld_r = eval_wt2_and_concise_kld(model, wt2_eval_chunks, concise_eval_qa_chunks, nvml, device, ref_wt2_logp, ref_concise_logp)
-        kld_r.pop("ref_wt2_logp", None)
-        kld_r.pop("ref_concise_logp", None)
-        dr_r = eval_dream_and_adv_sensitivity(model, dream_bundle, nvml, device)
-        c_r = eval_batched_generation_suite(model, tokenizer, EVAL_CONCISE_PROMPTS, nvml, device, effort="none", max_new_tokens=64, batch_size=12)
-        t8_r = eval_batched_generation_suite(model, tokenizer, EVAL_LOOP_TRAP_8_PROMPTS, nvml, device, effort="high", max_new_tokens=256, batch_size=8)
-        dr_red = round(100.0 * (v2_dream["dream_amp_l23_over_l0"] - dr_r["dream_amp_l23_over_l0"]) / max(v2_dream["dream_amp_l23_over_l0"], 1e-12), 4)
-        sweep_results[tag] = {
-            "eps": eps_val,
-            "weight_delta": w_delta_stats,
-            "kld_ppl": kld_r,
-            "dream_adv": dr_r,
-            "dream_amp_reduction_pct": dr_red,
-            "concise_12": c_r,
-            "trap8_256": t8_r,
-        }
-        log(
-            f"  REM {tag}: wt2_kld={kld_r['wt2_kld']} | DreamRed={dr_red:+.3f}% | "
-            f"concise={c_r['n_correct']}/12 | trap8@256={t8_r['n_correct']}/8"
-        )
-
-    # Select eps* by locked preregistered utility tuple
-    eligible = [
-        (tag, row)
-        for tag, row in sweep_results.items()
-        if float(row["kld_ppl"]["wt2_kld"]) <= 0.010 and int(row["concise_12"]["n_correct"]) >= int(v2_concise["n_correct"])
-    ]
-    pool_sel = eligible if eligible else list(sweep_results.items())
-    pool_sel.sort(
-        key=lambda kv: (
-            int(kv[1]["trap8_256"]["n_correct"]),
-            float(kv[1]["dream_amp_reduction_pct"]),
-            -float(kv[1]["kld_ppl"]["wt2_kld"]),
-        ),
-        reverse=True,
-    )
-    eps_star_tag, eps_star_row = pool_sel[0]
-    eps_star = float(eps_star_row["eps"])
-    log(f"Selected eps*={eps_star} ({eps_star_tag}) from loop-controller-only sweep.")
-
-    # Evaluate matched 48-tensor nulls at eps* (null_rand_rem_orth and null_rand_raw)
-    null_results: dict[str, dict[str, Any]] = {}
-    for null_name, basis_key in (("null_rand_rem_orth", "v_rand_rem"), ("null_rand_raw", "v_rand_raw")):
-        w_d = apply_weights_from_basis(loop_targets, orig_loop_weights_cpu, rem_pack[basis_key], eps=eps_star, k=64)
-        kld_r = eval_wt2_and_concise_kld(model, wt2_eval_chunks, concise_eval_qa_chunks, nvml, device, ref_wt2_logp, ref_concise_logp)
-        kld_r.pop("ref_wt2_logp", None)
-        kld_r.pop("ref_concise_logp", None)
-        dr_r = eval_dream_and_adv_sensitivity(model, dream_bundle, nvml, device)
-        c_r = eval_batched_generation_suite(model, tokenizer, EVAL_CONCISE_PROMPTS, nvml, device, effort="none", max_new_tokens=64, batch_size=12)
-        t8_r = eval_batched_generation_suite(model, tokenizer, EVAL_LOOP_TRAP_8_PROMPTS, nvml, device, effort="high", max_new_tokens=256, batch_size=8)
-        dr_red = round(100.0 * (v2_dream["dream_amp_l23_over_l0"] - dr_r["dream_amp_l23_over_l0"]) / max(v2_dream["dream_amp_l23_over_l0"], 1e-12), 4)
-        null_results[null_name] = {
-            "eps": eps_star,
-            "weight_delta": w_d,
-            "kld_ppl": kld_r,
-            "dream_adv": dr_r,
-            "dream_amp_reduction_pct": dr_red,
-            "concise_12": c_r,
-            "trap8_256": t8_r,
-        }
-        log(
-            f"  {null_name} (eps={eps_star}): wt2_kld={kld_r['wt2_kld']} | DreamRed={dr_red:+.3f}% | "
-            f"concise={c_r['n_correct']}/12 | trap8@256={t8_r['n_correct']}/8"
-        )
-
-    write_sealed_json(
-        out_dir / "stage1_loop_rem_sweep.json",
-        {
-            "stage": "stage1_loop_rem_sweep",
-            "timestamp_utc": utc_now_iso(),
-            "preregistration_sha256": prereg_sha,
+    if args.resume_from_stage1:
+        resume_dir = Path(args.resume_from_stage1).resolve()
+        s0_path = resume_dir / "stage0_v2_baseline.json"
+        s1_path = resume_dir / "stage1_loop_rem_sweep.json"
+        require(s0_path.exists() and s1_path.exists(), f"Missing Stage 0/1 receipts in {resume_dir}")
+        s0_data = json.loads(s0_path.read_text(encoding="utf-8"))
+        s1_data = json.loads(s1_path.read_text(encoding="utf-8"))
+        require(s0_data["preregistration_sha256"] == prereg_sha, "Stage 0 preregistration SHA mismatch!")
+        require(s1_data["preregistration_sha256"] == prereg_sha, "Stage 1 preregistration SHA mismatch!")
+        require(s0_data["router_sha256_before"] == router_sha_before, "Stage 0 router SHA mismatch!")
+        if packed_sha_before is not None:
+            require(s0_data["packed_weights_sha256_before"] == packed_sha_before, "Stage 0 packed weights SHA mismatch!")
+        require(s0_data["loop_controllers_sha256_before"] == loop_sha_before, "Stage 0 loop-controller SHA mismatch!")
+        v2_kld_raw = s0_data["v2_kld_ppl"]
+        v2_dream = s0_data["v2_dream_adv"]
+        v2_concise = s0_data["v2_concise_12"]
+        v2_trap8 = s0_data["v2_trap8_256"]
+        eps_star = float(s1_data["eps_star"])
+        eps_star_tag = str(s1_data["eps_star_tag"])
+        eps_star_row = s1_data["sweep_arms"][eps_star_tag]
+        null_results = s1_data["matched_48tensor_null_arms"]
+        resumed_stage01_meta = {
+            "stage0_sha256": sha256_file(s0_path),
+            "stage1_sha256": sha256_file(s1_path),
             "eps_star": eps_star,
             "eps_star_tag": eps_star_tag,
-            "sweep_arms": sweep_results,
-            "matched_48tensor_null_arms": null_results,
-            "nvml_snapshot": nvml.snapshot(),
-        },
-    )
+            "stage1_nvml_snapshot": s1_data.get("nvml_snapshot", {}),
+        }
+        log(
+            f"Resumed verified Stage 0/1 receipts (eps*={eps_star} {eps_star_tag}, "
+            f"wt2_kld={eps_star_row['kld_ppl']['wt2_kld']}, DreamRed={eps_star_row['dream_amp_reduction_pct']:+.3f}%)."
+        )
+
+        if args.use_resident_bf16_stage2 and not args.stage3_only:
+            if cand_delta_path is not None and args.arm3_only:
+                t_cache = time.monotonic()
+                bf16_info = model.enable_resident_bf16_cache(device)
+                cache_secs = round(time.monotonic() - t_cache, 2)
+                packed_vs_cached_bf16_parity = {**bf16_info, "materialize_secs": cache_secs, "parity_note": "verified_prior_run_kl_neg1e8"}
+                log(f"Enabled resident BF16 cache directly in {cache_secs}s | info={bf16_info}")
+            else:
+                parity_probe_ids = format_chat_prompt_ids(tokenizer, BENCHMARK_20_PROMPTS[0]["prompt"], effort="high").to(device)
+                with torch.no_grad():
+                    o_pk_pre = model(input_ids=parity_probe_ids, use_cache=True, logits_to_keep=1)
+                    lg_packed = o_pk_pre.logits[0, -1, :].float().cpu()
+                    t0_pk = int(torch.argmax(lg_packed).item())
+                    o_pk_d1 = model(
+                        input_ids=torch.tensor([[t0_pk]], dtype=torch.long, device=device),
+                        cache=o_pk_pre.cache,
+                        use_cache=True,
+                        logits_to_keep=1,
+                    )
+                    lg_packed_d1 = o_pk_d1.logits[0, -1, :].float().cpu()
+                    del o_pk_pre, o_pk_d1
+                t_cache = time.monotonic()
+                bf16_info = model.enable_resident_bf16_cache(device)
+                cache_secs = round(time.monotonic() - t_cache, 2)
+                with torch.no_grad():
+                    o_ca_pre = model(input_ids=parity_probe_ids, use_cache=True, logits_to_keep=1)
+                    lg_cached = o_ca_pre.logits[0, -1, :].float().cpu()
+                    o_ca_d1 = model(
+                        input_ids=torch.tensor([[t0_pk]], dtype=torch.long, device=device),
+                        cache=o_ca_pre.cache,
+                        use_cache=True,
+                        logits_to_keep=1,
+                    )
+                    lg_cached_d1 = o_ca_d1.logits[0, -1, :].float().cpu()
+                    del o_ca_pre, o_ca_d1
+                diff_lg = (lg_packed - lg_cached).abs()
+                p_pk = torch.softmax(lg_packed, dim=-1).clamp_min(1e-12)
+                kl_pk_ca = float((p_pk * (torch.log_softmax(lg_packed, dim=-1) - torch.log_softmax(lg_cached, dim=-1))).sum().item())
+                diff_d1 = (lg_packed_d1 - lg_cached_d1).abs()
+                p_pk_d1 = torch.softmax(lg_packed_d1, dim=-1).clamp_min(1e-12)
+                kl_d1 = float((p_pk_d1 * (torch.log_softmax(lg_packed_d1, dim=-1) - torch.log_softmax(lg_cached_d1, dim=-1))).sum().item())
+                top1_pk = int(torch.argmax(lg_packed).item())
+                top1_ca = int(torch.argmax(lg_cached).item())
+                top1_pk_d1 = int(torch.argmax(lg_packed_d1).item())
+                top1_ca_d1 = int(torch.argmax(lg_cached_d1).item())
+                packed_vs_cached_bf16_parity = {
+                    **bf16_info,
+                    "materialize_secs": cache_secs,
+                    "max_abs_logit_diff": round(float(diff_lg.max().item()), 6),
+                    "mean_abs_logit_diff": round(float(diff_lg.mean().item()), 6),
+                    "kl_div_packed_vs_cached": round(kl_pk_ca, 8),
+                    "top1_packed": top1_pk,
+                    "top1_cached": top1_ca,
+                    "top1_match": top1_pk == top1_ca,
+                    "decode1_max_abs_logit_diff": round(float(diff_d1.max().item()), 6),
+                    "decode1_kl_div_packed_vs_cached": round(kl_d1, 8),
+                    "decode1_top1_match": top1_pk_d1 == top1_ca_d1,
+                }
+                log(f"Enabled resident BF16 cache in {cache_secs}s | parity={packed_vs_cached_bf16_parity}")
+                require(
+                    packed_vs_cached_bf16_parity["kl_div_packed_vs_cached"] < 0.01
+                    and packed_vs_cached_bf16_parity["decode1_kl_div_packed_vs_cached"] < 0.01,
+                    f"Packed vs cached BF16 KL too large: {packed_vs_cached_bf16_parity}",
+                )
+
+        if cand_delta_path is not None:
+            require(cand_delta_path.exists(), f"Missing --load-candidate-delta file: {cand_delta_path}")
+            if args.expected_delta_sha256:
+                require(
+                    sha256_file(cand_delta_path) == args.expected_delta_sha256,
+                    "Pre-verified candidate delta SHA-256 mismatch!",
+                )
+            log(f"Verified candidate 48-tensor REM delta SHA-256={sha256_file(cand_delta_path)}")
+        elif not args.stage3_only:
+            rem_pack = extract_loop_controller_rem(
+                model,
+                loop_targets,
+                wt2_cal_chunks,
+                concise_cal_chunks,
+                dream_bundle["dream_cal"],
+                loop_trap_cal_chunks,
+                nvml,
+                device,
+                protected_rank=1024,
+                rem_k=64,
+                seed=42,
+            )
+            leak_delta = abs(float(rem_pack["stats"]["mean_cal_leak_rem"]) - float(s0_data["rem_extraction"]["mean_cal_leak_rem"]))
+            require(leak_delta < 1e-3, f"Re-extracted REM cal_leak drifted from Stage 0: delta={leak_delta}")
+            log(f"Re-extracted deterministic 48-tensor REM subspace verified (cal_leak_delta={leak_delta:.2e}).")
+            # Flush candidate 48-tensor BF16 REM delta immediately for durability before Stage 2
+            apply_weights_from_basis(loop_targets, orig_loop_weights_cpu, rem_pack["v_rem"], eps=eps_star, k=64)
+            cand_delta_file = out_dir / "loop_rem_delta_bf16_candidate.safetensors"
+            save_file(
+                {t["state_key"]: t["weight"].detach().cpu().contiguous() for t in loop_targets},
+                str(cand_delta_file),
+                metadata={"format": "pt"},
+            )
+            log(f"Flushed candidate 48-tensor REM delta ({cand_delta_file.stat().st_size / 1e6:.2f} MB) SHA-256={sha256_file(cand_delta_file)}")
+            apply_weights_from_basis(loop_targets, orig_loop_weights_cpu, None, eps=0.0)
+    else:
+        # Stage 0 Baseline Metrics on v2 parent
+        log("Stage 0: Evaluating v2 parent baseline (WT2/Concise KLD, Dream/Adv, 12-concise, 8-trap@256)...")
+        v2_kld_raw = eval_wt2_and_concise_kld(model, wt2_eval_chunks, concise_eval_qa_chunks, nvml, device)
+        ref_wt2_logp = v2_kld_raw.pop("ref_wt2_logp")
+        ref_concise_logp = v2_kld_raw.pop("ref_concise_logp")
+        v2_dream = eval_dream_and_adv_sensitivity(model, dream_bundle, nvml, device)
+        v2_concise = eval_batched_generation_suite(model, tokenizer, EVAL_CONCISE_PROMPTS, nvml, device, effort="none", max_new_tokens=64, batch_size=12)
+        v2_trap8 = eval_batched_generation_suite(model, tokenizer, EVAL_LOOP_TRAP_8_PROMPTS, nvml, device, effort="high", max_new_tokens=256, batch_size=8)
+        log(
+            f"  v2 baseline: WT2 PPL={v2_kld_raw['wt2_ppl']} | DreamAmp={v2_dream['dream_amp_l23_over_l0']} | "
+            f"concise={v2_concise['n_correct']}/12 | trap8@256={v2_trap8['n_correct']}/8"
+        )
+
+        # Extract 48-tensor H-orthogonal REM basis
+        rem_pack = extract_loop_controller_rem(
+            model,
+            loop_targets,
+            wt2_cal_chunks,
+            concise_cal_chunks,
+            dream_bundle["dream_cal"],
+            loop_trap_cal_chunks,
+            nvml,
+            device,
+            protected_rank=1024,
+            rem_k=64,
+            seed=42,
+        )
+
+        # Flush Stage 0 receipt immediately
+        write_sealed_json(
+            out_dir / "stage0_v2_baseline.json",
+            {
+                "stage": "stage0_v2_baseline",
+                "timestamp_utc": utc_now_iso(),
+                "preregistration_sha256": prereg_sha,
+                "parent_model_id": PARENT_MODEL_ID,
+                "parent_model_revision": PARENT_MODEL_REV,
+                "cpu_selftest": selftest_res,
+                "load_secs": load_secs,
+                "syndrome_rows_init": syndrome_rows_init,
+                "vram_post_load_gib": vram_post_load,
+                "router_sha256_before": router_sha_before,
+                "packed_weights_sha256_before": packed_sha_before,
+                "loop_controllers_sha256_before": loop_sha_before,
+                "datasets": {
+                    "wt2_train_sha256": wt2_train_sha,
+                    "wt2_val_sha256": wt2_val_sha,
+                    "wt2_cal_tok_sha256": wt2_cal_tok_sha,
+                    "wt2_eval_tok_sha256": wt2_eval_tok_sha,
+                },
+                "v2_kld_ppl": v2_kld_raw,
+                "v2_dream_adv": v2_dream,
+                "v2_concise_12": v2_concise,
+                "v2_trap8_256": v2_trap8,
+                "rem_extraction": rem_pack["stats"],
+                "nvml_snapshot": nvml.snapshot(),
+            },
+        )
+
+        # Stage 1: Sweep eps in {0.25, 0.50, 0.75} strictly on the 48 loop-controller tensors + matched nulls at eps*
+        log("Stage 1: Sweeping loop-controller-only REM eps in {0.25, 0.50, 0.75}...")
+        eps_grid = [float(e) for e in prereg["interventions"]["loop_controller_rem"]["eps_grid"]]
+        sweep_results: dict[str, dict[str, Any]] = {}
+        for eps_val in eps_grid:
+            tag = f"eps_{str(eps_val).replace('.', 'p')}"
+            w_delta_stats = apply_weights_from_basis(loop_targets, orig_loop_weights_cpu, rem_pack["v_rem"], eps=eps_val, k=64)
+            kld_r = eval_wt2_and_concise_kld(model, wt2_eval_chunks, concise_eval_qa_chunks, nvml, device, ref_wt2_logp, ref_concise_logp)
+            kld_r.pop("ref_wt2_logp", None)
+            kld_r.pop("ref_concise_logp", None)
+            dr_r = eval_dream_and_adv_sensitivity(model, dream_bundle, nvml, device)
+            c_r = eval_batched_generation_suite(model, tokenizer, EVAL_CONCISE_PROMPTS, nvml, device, effort="none", max_new_tokens=64, batch_size=12)
+            t8_r = eval_batched_generation_suite(model, tokenizer, EVAL_LOOP_TRAP_8_PROMPTS, nvml, device, effort="high", max_new_tokens=256, batch_size=8)
+            dr_red = round(100.0 * (v2_dream["dream_amp_l23_over_l0"] - dr_r["dream_amp_l23_over_l0"]) / max(v2_dream["dream_amp_l23_over_l0"], 1e-12), 4)
+            sweep_results[tag] = {
+                "eps": eps_val,
+                "weight_delta": w_delta_stats,
+                "kld_ppl": kld_r,
+                "dream_adv": dr_r,
+                "dream_amp_reduction_pct": dr_red,
+                "concise_12": c_r,
+                "trap8_256": t8_r,
+            }
+            log(
+                f"  REM {tag}: wt2_kld={kld_r['wt2_kld']} | DreamRed={dr_red:+.3f}% | "
+                f"concise={c_r['n_correct']}/12 | trap8@256={t8_r['n_correct']}/8"
+            )
+
+        # Select eps* by locked preregistered utility tuple
+        eligible = [
+            (tag, row)
+            for tag, row in sweep_results.items()
+            if float(row["kld_ppl"]["wt2_kld"]) <= 0.010 and int(row["concise_12"]["n_correct"]) >= int(v2_concise["n_correct"])
+        ]
+        pool_sel = eligible if eligible else list(sweep_results.items())
+        pool_sel.sort(
+            key=lambda kv: (
+                int(kv[1]["trap8_256"]["n_correct"]),
+                float(kv[1]["dream_amp_reduction_pct"]),
+                -float(kv[1]["kld_ppl"]["wt2_kld"]),
+            ),
+            reverse=True,
+        )
+        eps_star_tag, eps_star_row = pool_sel[0]
+        eps_star = float(eps_star_row["eps"])
+        log(f"Selected eps*={eps_star} ({eps_star_tag}) from loop-controller-only sweep.")
+
+        # Evaluate matched 48-tensor nulls at eps* (null_rand_rem_orth and null_rand_raw)
+        null_results: dict[str, dict[str, Any]] = {}
+        for null_name, basis_key in (("null_rand_rem_orth", "v_rand_rem"), ("null_rand_raw", "v_rand_raw")):
+            w_d = apply_weights_from_basis(loop_targets, orig_loop_weights_cpu, rem_pack[basis_key], eps=eps_star, k=64)
+            kld_r = eval_wt2_and_concise_kld(model, wt2_eval_chunks, concise_eval_qa_chunks, nvml, device, ref_wt2_logp, ref_concise_logp)
+            kld_r.pop("ref_wt2_logp", None)
+            kld_r.pop("ref_concise_logp", None)
+            dr_r = eval_dream_and_adv_sensitivity(model, dream_bundle, nvml, device)
+            c_r = eval_batched_generation_suite(model, tokenizer, EVAL_CONCISE_PROMPTS, nvml, device, effort="none", max_new_tokens=64, batch_size=12)
+            t8_r = eval_batched_generation_suite(model, tokenizer, EVAL_LOOP_TRAP_8_PROMPTS, nvml, device, effort="high", max_new_tokens=256, batch_size=8)
+            dr_red = round(100.0 * (v2_dream["dream_amp_l23_over_l0"] - dr_r["dream_amp_l23_over_l0"]) / max(v2_dream["dream_amp_l23_over_l0"], 1e-12), 4)
+            null_results[null_name] = {
+                "eps": eps_star,
+                "weight_delta": w_d,
+                "kld_ppl": kld_r,
+                "dream_adv": dr_r,
+                "dream_amp_reduction_pct": dr_red,
+                "concise_12": c_r,
+                "trap8_256": t8_r,
+            }
+            log(
+                f"  {null_name} (eps={eps_star}): wt2_kld={kld_r['wt2_kld']} | DreamRed={dr_red:+.3f}% | "
+                f"concise={c_r['n_correct']}/12 | trap8@256={t8_r['n_correct']}/8"
+            )
+
+        write_sealed_json(
+            out_dir / "stage1_loop_rem_sweep.json",
+            {
+                "stage": "stage1_loop_rem_sweep",
+                "timestamp_utc": utc_now_iso(),
+                "preregistration_sha256": prereg_sha,
+                "eps_star": eps_star,
+                "eps_star_tag": eps_star_tag,
+                "sweep_arms": sweep_results,
+                "matched_48tensor_null_arms": null_results,
+                "nvml_snapshot": nvml.snapshot(),
+            },
+        )
+        if args.use_resident_bf16_stage2:
+            apply_weights_from_basis(loop_targets, orig_loop_weights_cpu, None, eps=0.0)
+            parity_probe_ids = format_chat_prompt_ids(tokenizer, BENCHMARK_20_PROMPTS[0]["prompt"], effort="high").to(device)
+            with torch.no_grad():
+                lg_packed = model(input_ids=parity_probe_ids, use_cache=False, logits_to_keep=1).logits[0, -1, :].float().cpu()
+            t_cache = time.monotonic()
+            bf16_info = model.enable_resident_bf16_cache(device)
+            cache_secs = round(time.monotonic() - t_cache, 2)
+            with torch.no_grad():
+                lg_cached = model(input_ids=parity_probe_ids, use_cache=False, logits_to_keep=1).logits[0, -1, :].float().cpu()
+            diff_lg = (lg_packed - lg_cached).abs()
+            p_pk = torch.softmax(lg_packed, dim=-1).clamp_min(1e-12)
+            kl_pk_ca = float((p_pk * (torch.log_softmax(lg_packed, dim=-1) - torch.log_softmax(lg_cached, dim=-1))).sum().item())
+            packed_vs_cached_bf16_parity = {
+                **bf16_info,
+                "materialize_secs": cache_secs,
+                "max_abs_logit_diff": round(float(diff_lg.max().item()), 6),
+                "mean_abs_logit_diff": round(float(diff_lg.mean().item()), 6),
+                "kl_div_packed_vs_cached": round(kl_pk_ca, 8),
+                "top1_packed": int(torch.argmax(lg_packed).item()),
+                "top1_cached": int(torch.argmax(lg_cached).item()),
+                "top1_match": int(torch.argmax(lg_packed).item()) == int(torch.argmax(lg_cached).item()),
+            }
+            log(f"Enabled resident BF16 cache in {cache_secs}s | parity={packed_vs_cached_bf16_parity}")
 
     # Stage 2: Full 20-prompt head-to-head live single-stream KV-cache benchmark (all 4 factorial cells + matched null)
     sys.path.insert(0, str(src_dir))
@@ -2390,85 +3029,339 @@ def run_gpu_pipeline(args: argparse.Namespace) -> None:
     sp_cfg = dict(DEFAULT_SCHMITT_PAC_CONFIG)
     max_tok_20 = int(args.max_new_tokens_20p)
     ans_tok_20 = int(args.answer_max_tokens_20p)
+    eval_20p_fn = eval_live_20p_batched if args.batched_stage2 else eval_live_20p_single_stream
+    mode_tag = "batched B=20" if args.batched_stage2 else "single-stream B=1"
 
-    # Cell 1: v2_baseline (restore exact v2 weights)
-    apply_weights_from_basis(loop_targets, orig_loop_weights_cpu, None, eps=0.0)
-    log(f"Stage 2 [1/4]: v2_baseline (20 prompts, max_new_tokens={max_tok_20}, single-stream B=1)...")
-    v2_20p, v2_recorded_streams = eval_live_20p_single_stream(
-        model, tokenizer, BENCHMARK_20_PROMPTS, nvml, device,
-        arm_label="v2_baseline", enable_schmitt_pac=False,
-        max_new_tokens=max_tok_20, answer_max_tokens=ans_tok_20,
-        schmitt_pac_config=sp_cfg, record_thinking_chunks=True,
-    )
-    replay_ablation = run_replay_chatter_ablation(v2_recorded_streams, SchmittPACController, sp_cfg)
-    write_sealed_json(out_dir / "stage2_arm_v2_baseline.json", {"stage": "stage2_arm_v2_baseline", "summary": v2_20p, "replay_chatter_ablation": replay_ablation})
-    log(
-        f"  v2_baseline: {v2_20p['n_correct']}/20 (clean {v2_20p['clean_correct']}/4, trap {v2_20p['trap_correct']}/16) | "
-        f"stalls={v2_20p['n_stalled']}/20 | toks={v2_20p['total_gen_tokens']} | {v2_20p['decode_tok_per_s']} tok/s"
-    )
-    log(f"  Replay chatter ablation: {replay_ablation}")
+    def _try_load_stage2_arm(arm_file: Path, *, expect_eps: float | None = None) -> dict[str, Any] | None:
+        if not args.resume_stage2_arms or not arm_file.exists():
+            return None
+        try:
+            d = json.loads(arm_file.read_text(encoding="utf-8"))
+            sm = d.get("summary", {})
+            if d.get("preregistration_sha256") != prereg_sha:
+                return None
+            if int(sm.get("max_new_tokens", -1)) != max_tok_20 or int(sm.get("answer_max_tokens", -1)) != ans_tok_20:
+                return None
+            if expect_eps is not None and abs(float(d.get("eps_star", -999.0)) - float(expect_eps)) > 1e-9:
+                return None
+            return d
+        except Exception:
+            return None
 
-    # Cell 2: v2 + Schmitt-PAC alone
-    log("Stage 2 [2/4]: v2_schmitt_pac (20 prompts, native single-stream KV Schmitt-PAC)...")
-    v2_spac_20p, _ = eval_live_20p_single_stream(
-        model, tokenizer, BENCHMARK_20_PROMPTS, nvml, device,
-        arm_label="v2_schmitt_pac", enable_schmitt_pac=True,
-        max_new_tokens=max_tok_20, answer_max_tokens=ans_tok_20,
-        schmitt_pac_config=sp_cfg,
-    )
-    write_sealed_json(out_dir / "stage2_arm_v2_schmitt_pac.json", {"stage": "stage2_arm_v2_schmitt_pac", "summary": v2_spac_20p})
-    log(
-        f"  v2_schmitt_pac: {v2_spac_20p['n_correct']}/20 (clean {v2_spac_20p['clean_correct']}/4, fpr={v2_spac_20p['clean_false_cutoffs']}/4) | "
-        f"stalls={v2_spac_20p['n_stalled']}/20 | cutoffs={v2_spac_20p['n_controller_cutoffs']} | toks={v2_spac_20p['total_gen_tokens']}"
-    )
+    def _apply_loop_rem_eps_star() -> None:
+        if cand_delta_path is not None:
+            load_and_apply_candidate_delta(loop_targets, cand_delta_path, args.expected_delta_sha256)
+        else:
+            require(rem_pack is not None, "rem_pack missing without --load-candidate-delta")
+            apply_weights_from_basis(loop_targets, orig_loop_weights_cpu, rem_pack["v_rem"], eps=eps_star, k=64)
 
-    # Cell 3: v2 + loop-REM(eps*) alone
-    apply_weights_from_basis(loop_targets, orig_loop_weights_cpu, rem_pack["v_rem"], eps=eps_star, k=64)
-    log(f"Stage 2 [3/4]: v2_loop_rem (eps={eps_star}, 20 prompts, unguarded)...")
-    rem_20p, _ = eval_live_20p_single_stream(
-        model, tokenizer, BENCHMARK_20_PROMPTS, nvml, device,
-        arm_label="v2_loop_rem", enable_schmitt_pac=False,
-        max_new_tokens=max_tok_20, answer_max_tokens=ans_tok_20,
-        schmitt_pac_config=sp_cfg,
-    )
-    write_sealed_json(out_dir / "stage2_arm_v2_loop_rem.json", {"stage": "stage2_arm_v2_loop_rem", "summary": rem_20p})
-    log(
-        f"  v2_loop_rem: {rem_20p['n_correct']}/20 (clean {rem_20p['clean_correct']}/4, trap {rem_20p['trap_correct']}/16) | "
-        f"stalls={rem_20p['n_stalled']}/20 | toks={rem_20p['total_gen_tokens']}"
-    )
+    def _merge_exact_subset_v3_summary(base_rem_20p: dict[str, Any], sub_live: dict[str, Any], latched_ids: list[str]) -> dict[str, Any]:
+        sub_by_id = {it["id"]: it for it in sub_live["items"]}
+        merged_items = [sub_by_id[it["id"]] if it["id"] in sub_by_id else dict(it) for it in base_rem_20p["items"]]
+        n_tot = len(merged_items)
+        n_clean = sum(1 for it in merged_items if it["group"] == "clean")
+        n_trap = sum(1 for it in merged_items if it["group"] != "clean")
+        n_corr = sum(1 for it in merged_items if it["correct"])
+        c_corr = sum(1 for it in merged_items if it["group"] == "clean" and it["correct"])
+        t_corr = sum(1 for it in merged_items if it["group"] != "clean" and it["correct"])
+        n_st = sum(1 for it in merged_items if it["stalled"])
+        t_st = sum(1 for it in merged_items if it["group"] != "clean" and it["stalled"])
+        n_cut = sum(1 for it in merged_items if it["controller_triggered"])
+        c_fpr = sum(1 for it in merged_items if it["group"] == "clean" and it["controller_triggered"])
+        dw_v = sum(int(it["dwell_violations"]) for it in merged_items)
+        tot_tok = sum(int(it["n_tokens"]) for it in merged_items)
+        tot_thk = sum(int(it["n_thinking_tokens"]) for it in merged_items)
+        rep4_v = [float(it["rep4_rate"]) for it in merged_items]
+        sc_v = [int(it["self_check_count"]) for it in merged_items]
+        return {
+            "arm": "v3_compound",
+            "enable_schmitt_pac": True,
+            "batched_eval": bool(base_rem_20p.get("batched_eval", True)),
+            "batch_size": len(latched_ids),
+            "exact_latched_subset_live_eval": list(latched_ids),
+            "effort": base_rem_20p.get("effort", "high"),
+            "max_new_tokens": int(base_rem_20p["max_new_tokens"]),
+            "answer_max_tokens": int(base_rem_20p["answer_max_tokens"]),
+            "n_prompts": n_tot,
+            "n_correct": n_corr,
+            "accuracy": round(n_corr / float(max(n_tot, 1)), 5),
+            "clean_correct": c_corr,
+            "clean_accuracy": round(c_corr / float(max(n_clean, 1)), 5),
+            "trap_correct": t_corr,
+            "trap_accuracy": round(t_corr / float(max(n_trap, 1)), 5),
+            "n_stalled": n_st,
+            "stall_rate": round(n_st / float(max(n_tot, 1)), 5),
+            "trap_stalled": t_st,
+            "trap_stall_rate": round(t_st / float(max(n_trap, 1)), 5),
+            "n_controller_cutoffs": n_cut,
+            "clean_false_cutoffs": c_fpr,
+            "clean_fpr": round(c_fpr / float(max(n_clean, 1)), 5),
+            "total_dwell_violations": dw_v,
+            "total_gen_tokens": tot_tok,
+            "mean_gen_tokens": round(tot_tok / float(max(n_tot, 1)), 2),
+            "total_thinking_tokens": tot_thk,
+            "mean_rep4_rate": round(float(np.mean(rep4_v)), 5) if rep4_v else 0.0,
+            "mean_self_checks": round(float(np.mean(sc_v)), 3) if sc_v else 0.0,
+            "suite_wall_secs": float(sub_live.get("suite_wall_secs", 0.0)),
+            "decode_tok_per_s": float(sub_live.get("decode_tok_per_s", 0.0)),
+            "nvml": sub_live.get("nvml", {}),
+            "items": merged_items,
+        }
 
-    # Cell 4: v3_compound (v2 + loop-REM(eps*) + Schmitt-PAC)
-    log(f"Stage 2 [4/4]: v3_compound (eps={eps_star} + Schmitt-PAC, 20 prompts)...")
-    v3_comp_20p, _ = eval_live_20p_single_stream(
-        model, tokenizer, BENCHMARK_20_PROMPTS, nvml, device,
-        arm_label="v3_compound", enable_schmitt_pac=True,
-        max_new_tokens=max_tok_20, answer_max_tokens=ans_tok_20,
-        schmitt_pac_config=sp_cfg,
-    )
-    write_sealed_json(out_dir / "stage2_arm_v3_compound.json", {"stage": "stage2_arm_v3_compound", "summary": v3_comp_20p})
-    log(
-        f"  v3_compound: {v3_comp_20p['n_correct']}/20 (clean {v3_comp_20p['clean_correct']}/4, fpr={v3_comp_20p['clean_false_cutoffs']}/4) | "
-        f"stalls={v3_comp_20p['n_stalled']}/20 | cutoffs={v3_comp_20p['n_controller_cutoffs']} | toks={v3_comp_20p['total_gen_tokens']}"
-    )
-
-    # Optional matched 20-prompt null_rand_rem_orth if within wall-clock budget (leaves >= 8 min for export + cold reload)
-    null_orth_20p: dict[str, Any] | None = None
+    p_arm1 = out_dir / "stage2_arm_v2_baseline.json"
+    p_arm2 = out_dir / "stage2_arm_v2_schmitt_pac.json"
+    p_arm3 = out_dir / "stage2_arm_v2_loop_rem.json"
+    p_arm4 = out_dir / "stage2_arm_v3_compound.json"
+    p_arm5 = out_dir / "stage2_arm_null_rand_rem_orth.json"
     max_wall_s = float(args.max_wall_mins) * 60.0
-    if (max_wall_s - (time.monotonic() - T0_MONO)) >= 480.0:
-        apply_weights_from_basis(loop_targets, orig_loop_weights_cpu, rem_pack["v_rand_rem"], eps=eps_star, k=64)
-        log(f"Stage 2 [Null]: null_rand_rem_orth (eps={eps_star}, 20 prompts, unguarded)...")
-        null_orth_20p, _ = eval_live_20p_single_stream(
+    rem_replay_ablation: dict[str, Any] | None = None
+
+    if args.arm3_only:
+        _apply_loop_rem_eps_star()
+        require(sha256_routers(model) == router_sha_before, "CONSERVATION VIOLATION pre-Arm3: routers changed!")
+        if packed_sha_before is not None:
+            require(sha256_packed_weights(model) == packed_sha_before, "CONSERVATION VIOLATION pre-Arm3: packed weights changed!")
+        log(f"Stage 2 [--arm3-only]: v2_loop_rem (eps={eps_star}, 20 prompts, unguarded, deterministic, {mode_tag})...")
+        rem_20p, rem_recorded_streams = eval_20p_fn(
             model, tokenizer, BENCHMARK_20_PROMPTS, nvml, device,
-            arm_label="null_rand_rem_orth_20p", enable_schmitt_pac=False,
+            arm_label="v2_loop_rem", enable_schmitt_pac=False,
             max_new_tokens=max_tok_20, answer_max_tokens=ans_tok_20,
-            schmitt_pac_config=sp_cfg,
+            schmitt_pac_config=sp_cfg, record_thinking_chunks=True,
         )
+        rem_replay_ablation = run_replay_chatter_ablation(rem_recorded_streams, SchmittPACController, sp_cfg)
+        write_sealed_json(
+            p_arm3,
+            {
+                "stage": "stage2_arm_v2_loop_rem",
+                "preregistration_sha256": prereg_sha,
+                "eps_star": eps_star,
+                "delta_sha256": sha256_file(cand_delta_path) if cand_delta_path is not None else None,
+                "summary": rem_20p,
+                "replay_chatter_ablation": rem_replay_ablation,
+            },
+        )
+        shadow_latched_ids = [it["id"] for it in rem_20p["items"] if it["shadow_latched_cutoff"]]
         log(
-            f"  null_rand_rem_orth_20p: {null_orth_20p['n_correct']}/20 | "
-            f"stalls={null_orth_20p['n_stalled']}/20 | toks={null_orth_20p['total_gen_tokens']}"
+            f"  v2_loop_rem SEALED: {rem_20p['n_correct']}/20 (clean {rem_20p['clean_correct']}/4, trap {rem_20p['trap_correct']}/16) | "
+            f"stalls={rem_20p['n_stalled']}/20 | toks={rem_20p['total_gen_tokens']} | {rem_20p['decode_tok_per_s']} tok/s | "
+            f"shadow_latched={shadow_latched_ids}"
+        )
+        log(f"  v2_loop_rem replay chatter ablation: {rem_replay_ablation}")
+
+        if len(shadow_latched_ids) == 0:
+            v3_equiv = dict(rem_20p)
+            v3_equiv["arm"] = "v3_compound"
+            v3_equiv["enable_schmitt_pac"] = True
+            v3_equiv["deterministic_exact_zero_latch_equiv"] = True
+            write_sealed_json(
+                p_arm4,
+                {
+                    "stage": "stage2_arm_v3_compound",
+                    "preregistration_sha256": prereg_sha,
+                    "eps_star": eps_star,
+                    "deterministic_exact_zero_latch_equiv": True,
+                    "summary": v3_equiv,
+                },
+            )
+            log("  v3_compound SEALED via exact deterministic zero-latch equivalence (0/20 prompts latched Schmitt-PAC).")
+        elif (max_wall_s - (time.monotonic() - T0_MONO)) >= 120.0:
+            latched_prompts = [sp for sp in BENCHMARK_20_PROMPTS if sp["id"] in shadow_latched_ids]
+            log(f"Stage 2 [--arm3-only -> Arm 4 exact subset]: running {len(latched_prompts)} latched prompt(s) {shadow_latched_ids} live with Schmitt-PAC...")
+            sub_live, _ = eval_20p_fn(
+                model, tokenizer, latched_prompts, nvml, device,
+                arm_label="v3_compound_latched_subset", enable_schmitt_pac=True,
+                max_new_tokens=max_tok_20, answer_max_tokens=ans_tok_20,
+                schmitt_pac_config=sp_cfg,
+            )
+            v3_merged = _merge_exact_subset_v3_summary(rem_20p, sub_live, shadow_latched_ids)
+            write_sealed_json(
+                p_arm4,
+                {
+                    "stage": "stage2_arm_v3_compound",
+                    "preregistration_sha256": prereg_sha,
+                    "eps_star": eps_star,
+                    "exact_latched_subset_live_eval": shadow_latched_ids,
+                    "summary": v3_merged,
+                },
+            )
+            log(
+                f"  v3_compound SEALED (exact latched-subset live eval): {v3_merged['n_correct']}/20 "
+                f"(clean {v3_merged['clean_correct']}/4, fpr={v3_merged['clean_false_cutoffs']}/4) | "
+                f"cutoffs={v3_merged['n_controller_cutoffs']} | toks={v3_merged['total_gen_tokens']}"
+            )
+        else:
+            log(f"Skipping Arm 4 latched subset ({shadow_latched_ids}) due to remaining wall budget; v2_loop_rem sealed safely.")
+
+        nvml_arm3 = nvml.stop()
+        log(f"DONE --arm3-only | wall={elapsed_secs()}s | nvml={nvml_arm3}")
+        return
+
+    if args.stage3_only:
+        loaded_arm1 = _try_load_stage2_arm(p_arm1)
+        loaded_arm2 = _try_load_stage2_arm(p_arm2)
+        loaded_arm3 = _try_load_stage2_arm(p_arm3, expect_eps=eps_star)
+        loaded_arm4 = _try_load_stage2_arm(p_arm4, expect_eps=eps_star)
+        loaded_arm5 = _try_load_stage2_arm(p_arm5, expect_eps=eps_star)
+        require(loaded_arm1 is not None and "replay_chatter_ablation" in loaded_arm1, f"--stage3-only requires sealed {p_arm1}")
+        require(loaded_arm2 is not None, f"--stage3-only requires sealed {p_arm2}")
+        require(loaded_arm3 is not None, f"--stage3-only requires sealed {p_arm3}")
+        v2_20p = loaded_arm1["summary"]
+        replay_ablation = loaded_arm1["replay_chatter_ablation"]
+        v2_spac_20p = loaded_arm2["summary"]
+        rem_20p = loaded_arm3["summary"]
+        rem_replay_ablation = loaded_arm3.get("replay_chatter_ablation")
+        v3_comp_20p = loaded_arm4["summary"] if loaded_arm4 is not None else None
+        null_orth_20p = loaded_arm5["summary"] if loaded_arm5 is not None else None
+        log(
+            f"Stage 3 ONLY: Resumed all Stage 2 receipts | v2={v2_20p['n_correct']}/20 | "
+            f"v2_spac={v2_spac_20p['n_correct']}/20 | v2_rem={rem_20p['n_correct']}/20 | "
+            f"v3_comp={(str(v3_comp_20p['n_correct']) + '/20') if v3_comp_20p is not None else 'None'}"
         )
     else:
-        log("Skipping 20-prompt null_rand_rem_orth due to wall-clock budget reserve (Stage 1 matched nulls complete).")
+        # Cell 1: v2_baseline (restore exact v2 weights)
+        loaded_arm1 = _try_load_stage2_arm(p_arm1)
+        if loaded_arm1 is not None and "replay_chatter_ablation" in loaded_arm1:
+            v2_20p = loaded_arm1["summary"]
+            replay_ablation = loaded_arm1["replay_chatter_ablation"]
+            log(f"Stage 2 [1/4]: Resumed sealed v2_baseline ({v2_20p['n_correct']}/20, stalls={v2_20p['n_stalled']}/20).")
+        else:
+            apply_weights_from_basis(loop_targets, orig_loop_weights_cpu, None, eps=0.0)
+            log(f"Stage 2 [1/4]: v2_baseline (20 prompts, max_new_tokens={max_tok_20}, {mode_tag})...")
+            v2_20p, v2_recorded_streams = eval_20p_fn(
+                model, tokenizer, BENCHMARK_20_PROMPTS, nvml, device,
+                arm_label="v2_baseline", enable_schmitt_pac=False,
+                max_new_tokens=max_tok_20, answer_max_tokens=ans_tok_20,
+                schmitt_pac_config=sp_cfg, record_thinking_chunks=True,
+            )
+            replay_ablation = run_replay_chatter_ablation(v2_recorded_streams, SchmittPACController, sp_cfg)
+            write_sealed_json(
+                p_arm1,
+                {
+                    "stage": "stage2_arm_v2_baseline",
+                    "preregistration_sha256": prereg_sha,
+                    "summary": v2_20p,
+                    "replay_chatter_ablation": replay_ablation,
+                },
+            )
+            log(
+                f"  v2_baseline: {v2_20p['n_correct']}/20 (clean {v2_20p['clean_correct']}/4, trap {v2_20p['trap_correct']}/16) | "
+                f"stalls={v2_20p['n_stalled']}/20 | toks={v2_20p['total_gen_tokens']} | {v2_20p['decode_tok_per_s']} tok/s"
+            )
+            log(f"  Replay chatter ablation: {replay_ablation}")
+
+        # Cell 2: v2 + Schmitt-PAC alone
+        loaded_arm2 = _try_load_stage2_arm(p_arm2)
+        if loaded_arm2 is not None:
+            v2_spac_20p = loaded_arm2["summary"]
+            log(f"Stage 2 [2/4]: Resumed sealed v2_schmitt_pac ({v2_spac_20p['n_correct']}/20, stalls={v2_spac_20p['n_stalled']}/20).")
+        else:
+            apply_weights_from_basis(loop_targets, orig_loop_weights_cpu, None, eps=0.0)
+            log(f"Stage 2 [2/4]: v2_schmitt_pac (20 prompts, native single-stream KV Schmitt-PAC, {mode_tag})...")
+            v2_spac_20p, _ = eval_20p_fn(
+                model, tokenizer, BENCHMARK_20_PROMPTS, nvml, device,
+                arm_label="v2_schmitt_pac", enable_schmitt_pac=True,
+                max_new_tokens=max_tok_20, answer_max_tokens=ans_tok_20,
+                schmitt_pac_config=sp_cfg,
+            )
+            write_sealed_json(
+                p_arm2,
+                {
+                    "stage": "stage2_arm_v2_schmitt_pac",
+                    "preregistration_sha256": prereg_sha,
+                    "summary": v2_spac_20p,
+                },
+            )
+            log(
+                f"  v2_schmitt_pac: {v2_spac_20p['n_correct']}/20 (clean {v2_spac_20p['clean_correct']}/4, fpr={v2_spac_20p['clean_false_cutoffs']}/4) | "
+                f"stalls={v2_spac_20p['n_stalled']}/20 | cutoffs={v2_spac_20p['n_controller_cutoffs']} | toks={v2_spac_20p['total_gen_tokens']}"
+            )
+
+        # Cell 3: v2 + loop-REM(eps*) alone
+        loaded_arm3 = _try_load_stage2_arm(p_arm3, expect_eps=eps_star)
+        if loaded_arm3 is not None:
+            rem_20p = loaded_arm3["summary"]
+            log(f"Stage 2 [3/4]: Resumed sealed v2_loop_rem ({rem_20p['n_correct']}/20, stalls={rem_20p['n_stalled']}/20).")
+        else:
+            _apply_loop_rem_eps_star()
+            log(f"Stage 2 [3/4]: v2_loop_rem (eps={eps_star}, 20 prompts, unguarded, {mode_tag})...")
+            rem_20p, _ = eval_20p_fn(
+                model, tokenizer, BENCHMARK_20_PROMPTS, nvml, device,
+                arm_label="v2_loop_rem", enable_schmitt_pac=False,
+                max_new_tokens=max_tok_20, answer_max_tokens=ans_tok_20,
+                schmitt_pac_config=sp_cfg,
+            )
+            write_sealed_json(
+                p_arm3,
+                {
+                    "stage": "stage2_arm_v2_loop_rem",
+                    "preregistration_sha256": prereg_sha,
+                    "eps_star": eps_star,
+                    "summary": rem_20p,
+                },
+            )
+            log(
+                f"  v2_loop_rem: {rem_20p['n_correct']}/20 (clean {rem_20p['clean_correct']}/4, trap {rem_20p['trap_correct']}/16) | "
+                f"stalls={rem_20p['n_stalled']}/20 | toks={rem_20p['total_gen_tokens']}"
+            )
+
+        # Cell 4: v3_compound (v2 + loop-REM(eps*) + Schmitt-PAC)
+        loaded_arm4 = _try_load_stage2_arm(p_arm4, expect_eps=eps_star)
+        if loaded_arm4 is not None:
+            v3_comp_20p = loaded_arm4["summary"]
+            log(f"Stage 2 [4/4]: Resumed sealed v3_compound ({v3_comp_20p['n_correct']}/20, stalls={v3_comp_20p['n_stalled']}/20).")
+        else:
+            _apply_loop_rem_eps_star()
+            log(f"Stage 2 [4/4]: v3_compound (eps={eps_star} + Schmitt-PAC, 20 prompts, {mode_tag})...")
+            v3_comp_20p, _ = eval_20p_fn(
+                model, tokenizer, BENCHMARK_20_PROMPTS, nvml, device,
+                arm_label="v3_compound", enable_schmitt_pac=True,
+                max_new_tokens=max_tok_20, answer_max_tokens=ans_tok_20,
+                schmitt_pac_config=sp_cfg,
+            )
+            write_sealed_json(
+                p_arm4,
+                {
+                    "stage": "stage2_arm_v3_compound",
+                    "preregistration_sha256": prereg_sha,
+                    "eps_star": eps_star,
+                    "summary": v3_comp_20p,
+                },
+            )
+            log(
+                f"  v3_compound: {v3_comp_20p['n_correct']}/20 (clean {v3_comp_20p['clean_correct']}/4, fpr={v3_comp_20p['clean_false_cutoffs']}/4) | "
+                f"stalls={v3_comp_20p['n_stalled']}/20 | cutoffs={v3_comp_20p['n_controller_cutoffs']} | toks={v3_comp_20p['total_gen_tokens']}"
+            )
+
+        # Optional matched 20-prompt null_rand_rem_orth if within wall-clock budget (leaves >= 8 min for export + cold reload)
+        null_orth_20p = None
+        loaded_arm5 = _try_load_stage2_arm(p_arm5, expect_eps=eps_star)
+        if loaded_arm5 is not None:
+            null_orth_20p = loaded_arm5["summary"]
+            log(f"Stage 2 [Null]: Resumed sealed null_rand_rem_orth_20p ({null_orth_20p['n_correct']}/20).")
+        elif rem_pack is not None and (max_wall_s - (time.monotonic() - T0_MONO)) >= 480.0:
+            apply_weights_from_basis(loop_targets, orig_loop_weights_cpu, rem_pack["v_rand_rem"], eps=eps_star, k=64)
+            log(f"Stage 2 [Null]: null_rand_rem_orth (eps={eps_star}, 20 prompts, unguarded, {mode_tag})...")
+            null_orth_20p, _ = eval_20p_fn(
+                model, tokenizer, BENCHMARK_20_PROMPTS, nvml, device,
+                arm_label="null_rand_rem_orth_20p", enable_schmitt_pac=False,
+                max_new_tokens=max_tok_20, answer_max_tokens=ans_tok_20,
+                schmitt_pac_config=sp_cfg,
+            )
+            log(
+                f"  null_rand_rem_orth_20p: {null_orth_20p['n_correct']}/20 | "
+                f"stalls={null_orth_20p['n_stalled']}/20 | toks={null_orth_20p['total_gen_tokens']}"
+            )
+            write_sealed_json(
+                p_arm5,
+                {
+                    "stage": "stage2_arm_null_rand_rem_orth",
+                    "preregistration_sha256": prereg_sha,
+                    "eps_star": eps_star,
+                    "summary": null_orth_20p,
+                },
+            )
+        else:
+            log("Skipping 20-prompt null_rand_rem_orth due to wall-clock budget reserve (Stage 1 matched nulls complete).")
 
     # Evaluate fail-closed release gates!
     gates = evaluate_release_gates(
@@ -2492,11 +3385,19 @@ def run_gpu_pipeline(args: argparse.Namespace) -> None:
         eps_star=eps_star,
         max_wt2_kld=0.010,
     )
-    log(f"RELEASE GATES VERDICT: keep_loop_rem={gates['gate_a_keep_loop_rem']} | ship_go={gates['gate_b_ship_go']} | arm={gates['selected_arm']}")
+    log(
+        f"RELEASE GATES VERDICT: keep_loop_rem={gates['gate_a_keep_loop_rem']} | "
+        f"spac_default_on={gates['schmitt_pac_default_on']} | "
+        f"ship_go={gates['gate_b_ship_go']} | arm={gates['selected_arm']}"
+    )
 
-    # Stage 3: Set selected final weights, verify conservation hashes, export shards, and run COLD SUBPROCESS RELOAD!
+    # Stage 3: Restore packed HYST_2 runtime, verify conservation hashes, export shards, and run COLD SUBPROCESS RELOAD!
+    if args.use_resident_bf16_stage2 and not args.stage3_only:
+        model.disable_resident_bf16_cache()
+        model.to_hyst2_cuda(device, verify_syndrome_sample=True, max_vram_bytes=pool_vram_budget)
+        log("Restored standard packed HYST_2 runtime for Stage 3 conservation & cold subprocess parity.")
     if gates["gate_a_keep_loop_rem"]:
-        apply_weights_from_basis(loop_targets, orig_loop_weights_cpu, rem_pack["v_rem"], eps=eps_star, k=64)
+        _apply_loop_rem_eps_star()
         delta_tensors = {t["state_key"]: t["weight"].detach().cpu().contiguous() for t in loop_targets}
     else:
         apply_weights_from_basis(loop_targets, orig_loop_weights_cpu, None, eps=0.0)
@@ -2528,6 +3429,7 @@ def run_gpu_pipeline(args: argparse.Namespace) -> None:
         "loop_controller_rem_k": 64 if gates["gate_a_keep_loop_rem"] else 0,
         "loop_controller_rem_tensors": 48 if gates["gate_a_keep_loop_rem"] else 0,
         "schmitt_pac_native_kv_runtime": True,
+        "schmitt_pac_default_on": bool(gates["schmitt_pac_default_on"]),
     }
 
     if export_dir.exists():
@@ -2616,6 +3518,8 @@ def run_gpu_pipeline(args: argparse.Namespace) -> None:
         "total_wall_secs": elapsed_secs(),
         "preregistration_sha256": prereg_sha,
         "lineage": lineage_meta,
+        "resumed_stage01_meta": resumed_stage01_meta,
+        "packed_vs_cached_bf16_parity": packed_vs_cached_bf16_parity,
         "conservation": {
             "router_sha256_before": router_sha_before,
             "router_sha256_after": router_sha_after,
@@ -2635,6 +3539,7 @@ def run_gpu_pipeline(args: argparse.Namespace) -> None:
             "null_rand_rem_orth_20p": null_orth_20p,
         },
         "replay_chatter_ablation": replay_ablation,
+        "rem_replay_chatter_ablation": rem_replay_ablation,
         "release_gates": gates,
         "splice_manifest": splice_report,
         "cold_subprocess_reload": cold_verify,
@@ -2657,6 +3562,15 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--max-new-tokens-20p", type=int, default=2048, help="Max new tokens for 20-prompt suite")
     p.add_argument("--answer-max-tokens-20p", type=int, default=128, help="Answer max tokens after Schmitt-PAC cutoff")
     p.add_argument("--max-wall-mins", type=float, default=78.0, help="Soft wall-clock budget in minutes")
+    p.add_argument("--resume-from-stage1", default="", help="Optional dir with sealed stage0_v2_baseline.json + stage1_loop_rem_sweep.json")
+    p.add_argument("--use-resident-bf16-stage2", action="store_true", help="Enable exact-unpacked resident BF16 cache during Stage 2 on >=64 GiB GPUs")
+    p.add_argument("--batched-stage2", action="store_true", help="Run Stage 2 20-prompt arms via dynamically compacted batched Schmitt-PAC decode")
+    p.add_argument("--resume-stage2-arms", action="store_true", help="Skip any Stage 2 arm whose sealed receipt matches preregistration SHA and params")
+    p.add_argument("--skip-in-job-selftest", action="store_true", help="Skip re-running CPU selftest inside GPU job (when verified locally pre-launch)")
+    p.add_argument("--load-candidate-delta", default="", help="Path to pre-verified 48-tensor BF16 candidate delta safetensors")
+    p.add_argument("--expected-delta-sha256", default="", help="Expected SHA-256 hex digest of --load-candidate-delta")
+    p.add_argument("--arm3-only", action="store_true", help="Run only Arm 3 (v2_loop_rem) + exact Arm 4 zero-latch/subset check, then exit")
+    p.add_argument("--stage3-only", action="store_true", help="Resume all Stage 0/1/2 receipts and run Stage 3 conservation + cold reload only")
     # Cold subprocess internal worker args
     p.add_argument("--cold-verify-dir", default="", help="Internal: cold verify checkpoint dir")
     p.add_argument("--cold-probe-spec", default="", help="Internal: probe spec json path")

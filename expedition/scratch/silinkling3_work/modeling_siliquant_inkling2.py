@@ -15,7 +15,7 @@ Features:
 """
 from __future__ import annotations
 
-from collections import OrderedDict
+from collections import OrderedDict, deque
 import math
 import re
 import time
@@ -632,6 +632,15 @@ class _CpuRamNormedEmbedding(nn.Module):
         self.padding_idx = getattr(orig_embed, "padding_idx", None)
         self.embed_norm = orig_embed.embed_norm.to(device=target_device, dtype=torch.bfloat16)
         self.target_device = target_device
+        self._gpu_weight: torch.Tensor | None = None
+
+    def enable_gpu_weight(self, device: torch.device | None = None) -> int:
+        dev = _canonical_device(device if device is not None else self.target_device)
+        self._gpu_weight = self.weight.to(device=dev, dtype=torch.bfloat16).contiguous()
+        return int(self._gpu_weight.nbytes)
+
+    def disable_gpu_weight(self) -> None:
+        self._gpu_weight = None
 
     @property
     def num_embeddings(self) -> int:
@@ -642,6 +651,8 @@ class _CpuRamNormedEmbedding(nn.Module):
         return int(self.weight.shape[1])
 
     def forward(self, input_ids: torch.Tensor) -> torch.Tensor:
+        if self._gpu_weight is not None and self._gpu_weight.device == input_ids.device:
+            return self.embed_norm(F.embedding(input_ids, self._gpu_weight, padding_idx=self.padding_idx))
         emb_cpu = F.embedding(input_ids.to("cpu"), self.weight, padding_idx=self.padding_idx)
         return self.embed_norm(emb_cpu.to(device=self.target_device, dtype=torch.bfloat16))
 
@@ -669,11 +680,25 @@ class SiliquantA16Linear(nn.Module):
         self._csr_validated: bool = False
         self._csr_version_key: tuple | None = None
         self._row_csr_cache: dict[tuple[int, int], tuple[torch.Tensor | None, torch.Tensor | None, torch.Tensor | None]] = {}
+        self._cached_bf16_weight: torch.Tensor | None = None
 
     def invalidate_csr_cache(self) -> None:
         self._csr_validated = False
         self._csr_version_key = None
         self._row_csr_cache.clear()
+        self._cached_bf16_weight = None
+
+    def materialize_bf16_cache(self, device: torch.device | None = None) -> int:
+        """Unpack packed A_16 weight once into a resident BF16 tensor for high-VRAM cuBLAS serving."""
+        self.validate_csr_once()
+        w = self.dequantize(dtype=torch.bfloat16, verify_syndrome=False)
+        if device is not None and w.device != _canonical_device(device):
+            w = w.to(device=_canonical_device(device))
+        self._cached_bf16_weight = w.contiguous()
+        return int(self._cached_bf16_weight.nbytes)
+
+    def release_bf16_cache(self) -> None:
+        self._cached_bf16_weight = None
 
     def _load_from_state_dict(self, state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs) -> None:
         super()._load_from_state_dict(state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs)
@@ -756,6 +781,9 @@ class SiliquantA16Linear(nn.Module):
         return torch.cat(chunks, dim=0)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if self._cached_bf16_weight is not None and self._cached_bf16_weight.device == x.device:
+            out = F.linear(x.to(self._cached_bf16_weight.dtype), self._cached_bf16_weight)
+            return out.to(x.dtype) if out.dtype != x.dtype else out
         self.validate_csr_once()
         orig_shape = x.shape[:-1]
         x_2d = x.reshape(-1, self.in_features)
@@ -1344,6 +1372,8 @@ class SiliquantInkling2MoEExperts(nn.Module):
         self.global_pool = global_pool if global_pool is not None else GlobalHyst2Pool()
         self._expert_slabs: list[torch.Tensor] | None = None
         self._expert_meta: list[tuple[list, list]] | None = None
+        self._cached_bf16_gu: torch.Tensor | None = None
+        self._cached_bf16_dn: torch.Tensor | None = None
         if self.is_mxfp8_native:
             self.register_buffer("mxfp8_w13_weight", torch.zeros((self.num_experts, 2 * self.inter_dim, self.hidden_dim), dtype=torch.uint8))
             self.register_buffer("mxfp8_w13_weight_scale", torch.zeros((self.num_experts, 2 * self.inter_dim, self.hidden_dim // 32), dtype=torch.uint8))
@@ -1387,6 +1417,32 @@ class SiliquantInkling2MoEExperts(nn.Module):
         else:
             _ = self.gate_up_proj.unpack_single(0, verify_syndrome=True, dtype=dtype)
             _ = self.down_proj.unpack_single(0, verify_syndrome=True, dtype=dtype)
+
+    def materialize_bf16_cache(self, device: torch.device) -> int:
+        """Unpack all packed experts once into resident BF16 tensors on ``device`` (zero re-quantization)."""
+        if self.is_mxfp8_native:
+            return 0
+        dev = _canonical_device(device)
+        gu_buf = torch.empty((self.num_experts, 2 * self.inter_dim, self.hidden_dim), dtype=torch.bfloat16, device=dev)
+        dn_buf = torch.empty((self.num_experts, self.hidden_dim, self.inter_dim), dtype=torch.bfloat16, device=dev)
+        for eid in range(self.num_experts):
+            if self._expert_slabs is not None and self._expert_meta is not None:
+                slab_dev = self._expert_slabs[eid].to(device=dev)
+                p_gu, p_dn = _slab_to_tuples(slab_dev, *self._expert_meta[eid])
+            else:
+                raw_gu = self.gate_up_proj.slice_single_packed(eid)
+                raw_dn = self.down_proj.slice_single_packed(eid)
+                p_gu = tuple(t.to(device=dev) if t is not None else None for t in raw_gu)
+                p_dn = tuple(t.to(device=dev) if t is not None else None for t in raw_dn)
+            self.gate_up_proj.unpack_packed_tuple(p_gu, verify_syndrome=False, dtype=torch.bfloat16, out_buf=gu_buf[eid])
+            self.down_proj.unpack_packed_tuple(p_dn, verify_syndrome=False, dtype=torch.bfloat16, out_buf=dn_buf[eid])
+        self._cached_bf16_gu = gu_buf
+        self._cached_bf16_dn = dn_buf
+        return int(gu_buf.nbytes + dn_buf.nbytes)
+
+    def release_bf16_cache(self) -> None:
+        self._cached_bf16_gu = None
+        self._cached_bf16_dn = None
 
     def _exec_expert_tensors(
         self,
@@ -1494,6 +1550,50 @@ class SiliquantInkling2MoEExperts(nn.Module):
         pool = self.global_pool
         dev = hidden_states.device
         dt = hidden_states.dtype
+
+        if (
+            self._cached_bf16_gu is not None
+            and self._cached_bf16_dn is not None
+            and self._cached_bf16_gu.device == dev
+        ):
+            b_sz, k_top = int(top_k_index.shape[0]), int(top_k_index.shape[1])
+            x_bf16 = hidden_states.to(torch.bfloat16)
+            gu_w = self._cached_bf16_gu
+            dn_w = self._cached_bf16_dn
+            if b_sz == 1:
+                eids = top_k_index[0].tolist()
+                valid_pos = [p for p, e in enumerate(eids) if int(e) < self.num_experts]
+                if not valid_pos:
+                    return torch.zeros_like(hidden_states)
+                w_valid = top_k_weights[0].float().index_select(0, torch.tensor(valid_pos, dtype=torch.long, device=dev)).unsqueeze(-1)
+                gu_all = torch.cat([F.linear(x_bf16, gu_w[int(eids[p])]) for p in valid_pos], dim=0)
+                g, u = gu_all.chunk(2, dim=-1)
+                mid_all = self.act_fn(g, u).to(torch.bfloat16)
+                out_all = torch.cat([F.linear(mid_all[i : i + 1], dn_w[int(eids[p])]) for i, p in enumerate(valid_pos)], dim=0).float() * w_valid
+                return out_all.sum(dim=0, keepdim=True).to(dt)
+            flat_eids = top_k_index.reshape(-1)
+            order = torch.argsort(flat_eids, stable=True)
+            sorted_eids_t = flat_eids[order]
+            counts_all_list = torch.bincount(sorted_eids_t, minlength=self.num_experts + 1).tolist()
+            n_valid = int(flat_eids.numel()) - int(counts_all_list[self.num_experts])
+            if n_valid == 0:
+                return torch.zeros_like(hidden_states)
+            valid_order = order[:n_valid]
+            tok_order = torch.div(valid_order, k_top, rounding_mode="floor")
+            w_valid = top_k_weights.reshape(-1).float().index_select(0, valid_order).unsqueeze(-1)
+            x_valid = x_bf16.index_select(0, tok_order)
+            nz_eids = [eid for eid in range(self.num_experts) if counts_all_list[eid] > 0]
+            nz_counts = [counts_all_list[eid] for eid in nz_eids]
+            x_chunks = torch.split(x_valid, nz_counts, dim=0)
+            gu_all = torch.cat([F.linear(x_c, gu_w[eid]) for eid, x_c in zip(nz_eids, x_chunks)], dim=0)
+            g, u = gu_all.chunk(2, dim=-1)
+            mid_all = self.act_fn(g, u).to(torch.bfloat16)
+            mid_chunks = torch.split(mid_all, nz_counts, dim=0)
+            out_all = torch.cat([F.linear(m_c, dn_w[eid]) for eid, m_c in zip(nz_eids, mid_chunks)], dim=0).float() * w_valid
+            out_slot = torch.zeros((b_sz * k_top, int(hidden_states.shape[-1])), dtype=torch.float32, device=dev)
+            out_slot.index_copy_(0, valid_order, out_all)
+            return out_slot.view(b_sz, k_top, -1).sum(dim=1).to(dt)
+
         final_hidden_states = torch.zeros_like(hidden_states, dtype=torch.float32)
 
         if hidden_states.shape[0] == 1:
@@ -2139,7 +2239,211 @@ class SiliquantInkling2ForConditionalGeneration(Inkling2LoopForConditionalGenera
     def get_hyst2_stats(self) -> dict[str, int | float]:
         return self.hyst2_pool.get_stats()
 
+    def _attach_fast_short_conv_decode(self) -> int:
+        self._restore_fast_short_conv_decode()
+        orig_list: list[tuple[nn.Module, Any]] = []
+        for mod in self.modules():
+            if (
+                type(mod).__name__ == "Inkling2LoopShortConvolution"
+                and hasattr(mod, "conv1d")
+                and hasattr(mod, "conv_idx")
+                and hasattr(mod, "layer_idx")
+                and hasattr(mod, "conv_kernel_size")
+            ):
+                orig_fwd = mod.forward
+                inv_scale = 1.0 / math.sqrt(int(mod.conv_kernel_size) + 1)
+
+                def _make_fast(m_ref: Any, orig_ref: Any, scale_val: float):
+                    def _fast_fwd(
+                        hidden_states: torch.Tensor,
+                        dynamic_input: torch.Tensor | None = None,
+                        cache: Any = None,
+                        conv_mask: torch.Tensor | None = None,
+                        cache_offset: int = 0,
+                        **kwargs: Any,
+                    ) -> torch.Tensor:
+                        if cache is not None and int(hidden_states.shape[1]) == 1 and "past_key_values" not in kwargs:
+                            cache_layer_idx = int(m_ref.layer_idx) + int(cache_offset)
+                            conv_state = cache.get_conv_state(cache_layer_idx, state_idx=m_ref.conv_idx)
+                            if conv_state is not None and not cache.is_recording_past(cache_layer_idx):
+                                input_dtype = hidden_states.dtype
+                                x_f = hidden_states.float()
+                                residual = x_f
+                                if conv_mask is not None:
+                                    x_f = x_f * conv_mask[:, :, None].to(x_f.dtype)
+                                x_t = x_f.transpose(1, 2)
+                                w_2d = m_ref.conv1d.weight.squeeze(1)
+                                b = m_ref.conv1d.bias
+                                state_len = int(conv_state.shape[-1])
+                                k_size = int(w_2d.shape[-1])
+                                if state_len == k_size:
+                                    win = torch.cat((conv_state[:, :, 1:], x_t.to(w_2d.dtype)), dim=-1)
+                                    conv_state.copy_(win)
+                                else:
+                                    full_new = torch.cat((conv_state, x_t.to(w_2d.dtype)), dim=-1)
+                                    conv_state.copy_(full_new[:, :, -state_len:])
+                                    win = full_new[:, :, -k_size:]
+                                y = (win.float() * w_2d.float().unsqueeze(0)).sum(dim=-1)
+                                if b is not None:
+                                    y = y + b.float().unsqueeze(0)
+                                y = y.to(w_2d.dtype).float().unsqueeze(1)
+                                out_h = (y + residual) * scale_val
+                                return out_h.to(dtype=input_dtype)
+                        return orig_ref(
+                            hidden_states,
+                            dynamic_input=dynamic_input,
+                            cache=cache,
+                            conv_mask=conv_mask,
+                            cache_offset=cache_offset,
+                            **kwargs,
+                        )
+
+                    return _fast_fwd
+
+                mod.forward = _make_fast(mod, orig_fwd, inv_scale)  # type: ignore[method-assign]
+                orig_list.append((mod, orig_fwd))
+            elif (
+                type(mod).__name__ == "Inkling2LoopDynamicShortConvolution"
+                and hasattr(mod, "static_weight")
+                and hasattr(mod, "weight_proj")
+                and hasattr(mod, "conv_idx")
+                and hasattr(mod, "layer_idx")
+                and hasattr(mod, "conv_kernel_size")
+                and hasattr(mod, "num_heads")
+            ):
+                orig_fwd = mod.forward
+                dyn_denom = math.sqrt(2 * int(mod.conv_kernel_size) + 1)
+
+                def _make_fast_dyn(m_ref: Any, orig_ref: Any, denom_val: float):
+                    def _fast_dyn_fwd(
+                        hidden_states: torch.Tensor,
+                        dynamic_input: torch.Tensor,
+                        cache: Any = None,
+                        conv_mask: torch.Tensor | None = None,
+                        cache_offset: int = 0,
+                        **kwargs: Any,
+                    ) -> torch.Tensor:
+                        if (
+                            cache is not None
+                            and int(hidden_states.shape[1]) == 1
+                            and "past_key_values" not in kwargs
+                            and kwargs.get("seq_idx") is None
+                        ):
+                            cache_layer_idx = int(m_ref.layer_idx) + int(cache_offset)
+                            conv_state = cache.get_conv_state(cache_layer_idx, state_idx=m_ref.conv_idx)
+                            if conv_state is not None and not cache.is_recording_past(cache_layer_idx):
+                                input_dtype = hidden_states.dtype
+                                b_sz, _s_len, h_sz = hidden_states.shape
+                                k_size = int(m_ref.conv_kernel_size)
+                                n_heads = int(m_ref.num_heads)
+                                dyn_w = m_ref.weight_proj(dynamic_input).float().view(b_sz, n_heads, 1, k_size)
+                                weights = m_ref.static_weight.float().T.view(1, n_heads, -1, k_size) + dyn_w
+                                x_f = hidden_states.float()
+                                residual = x_f
+                                if conv_mask is not None:
+                                    x_f = x_f * conv_mask[:, :, None].to(x_f.dtype)
+                                x_t = x_f.transpose(1, 2)
+                                state_len = int(conv_state.shape[-1])
+                                if state_len == k_size:
+                                    win = torch.cat((conv_state[:, :, 1:], x_t.to(conv_state.dtype)), dim=-1)
+                                    conv_state.copy_(win)
+                                else:
+                                    full_new = torch.cat((conv_state, x_t.to(conv_state.dtype)), dim=-1)
+                                    conv_state.copy_(full_new[:, :, -state_len:])
+                                    if int(full_new.shape[-1]) < k_size:
+                                        full_new = F.pad(full_new, (k_size - int(full_new.shape[-1]), 0))
+                                    win = full_new[:, :, -k_size:]
+                                win_lag = win.flip(-1).float().view(b_sz, n_heads, -1, k_size)
+                                y = (win_lag * weights).sum(dim=-1).reshape(b_sz, 1, h_sz)
+                                out_h = (y + residual) / denom_val
+                                return out_h.to(dtype=input_dtype)
+                        return orig_ref(
+                            hidden_states,
+                            dynamic_input,
+                            cache=cache,
+                            conv_mask=conv_mask,
+                            cache_offset=cache_offset,
+                            **kwargs,
+                        )
+
+                    return _fast_dyn_fwd
+
+                mod.forward = _make_fast_dyn(mod, orig_fwd, dyn_denom)  # type: ignore[method-assign]
+                orig_list.append((mod, orig_fwd))
+        self._orig_sconv_forwards = orig_list
+        return len(orig_list)
+
+    def _restore_fast_short_conv_decode(self) -> None:
+        orig_list = getattr(self, "_orig_sconv_forwards", None)
+        if orig_list:
+            for mod, orig_fwd in orig_list:
+                mod.forward = orig_fwd  # type: ignore[method-assign]
+            self._orig_sconv_forwards = []
+
+    def enable_resident_bf16_cache(
+        self,
+        device: str | torch.device = "cuda",
+        *,
+        min_vram_gib: float = 60.0,
+        fast_short_conv: bool = True,
+    ) -> dict[str, int | float]:
+        """Unpack packed A_16 weights once into resident BF16 GPU memory for high-VRAM (>=64 GiB) serving.
+
+        Preserves all packed A_16 buffers untouched (zero re-quantization) and frees the packed
+        HYST_2 GPU pool while active. Call ``disable_resident_bf16_cache()`` to return to packed mode.
+        """
+        dev = _canonical_device(torch.device(device))
+        if dev.type == "cuda" and float(min_vram_gib) > 0.0:
+            total_gib = float(torch.cuda.get_device_properties(dev).total_memory) / (1024.0 ** 3)
+            if total_gib < float(min_vram_gib):
+                raise RuntimeError(
+                    f"enable_resident_bf16_cache requires >= {min_vram_gib:.1f} GiB VRAM (found {total_gib:.1f} GiB); "
+                    "use to_hyst2_cuda() for packed low-VRAM execution."
+                )
+        self.hyst2_pool.clear_cuda(reset_stats=False)
+        if dev.type == "cuda":
+            torch.cuda.empty_cache()
+
+        total_bytes = 0
+        n_moe = 0
+        n_dense = 0
+        lm = self.model.language_model
+        if isinstance(lm.embed_tokens, _CpuRamNormedEmbedding):
+            total_bytes += lm.embed_tokens.enable_gpu_weight(dev)
+
+        for mod in self.modules():
+            if isinstance(mod, SiliquantInkling2MoEExperts) and not mod.is_mxfp8_native:
+                total_bytes += mod.materialize_bf16_cache(dev)
+                n_moe += 1
+            elif isinstance(mod, SiliquantA16Linear) and mod.qquot.device == dev:
+                total_bytes += mod.materialize_bf16_cache(dev)
+                n_dense += 1
+
+        n_sconv = self._attach_fast_short_conv_decode() if fast_short_conv else 0
+
+        return {
+            "n_moe_layers_cached": n_moe,
+            "n_dense_linears_cached": n_dense,
+            "n_short_conv_fastpath": n_sconv,
+            "cache_gib": round(total_bytes / (1024.0 ** 3), 3),
+        }
+
+    def disable_resident_bf16_cache(self) -> None:
+        """Release resident BF16 weight caches and restore packed HYST_2 / Triton execution."""
+        self._restore_fast_short_conv_decode()
+        lm = getattr(getattr(self, "model", None), "language_model", None)
+        if lm is not None and isinstance(getattr(lm, "embed_tokens", None), _CpuRamNormedEmbedding):
+            lm.embed_tokens.disable_gpu_weight()
+        for mod in self.modules():
+            if isinstance(mod, SiliquantInkling2MoEExperts):
+                mod.release_bf16_cache()
+            elif isinstance(mod, SiliquantA16Linear):
+                mod.release_bf16_cache()
+        if torch.cuda.is_available() and torch.cuda.is_initialized():
+            torch.cuda.empty_cache()
+
     def release_cuda_caches(self) -> None:
+        self.disable_resident_bf16_cache()
         self.hyst2_pool.clear_cuda(reset_stats=False)
         _CODEBOOK_CACHE.clear()
         _H4_CACHE.clear()
@@ -2153,7 +2457,7 @@ class SiliquantInkling2ForConditionalGeneration(Inkling2LoopForConditionalGenera
                 return tid
         return int(fallback)
 
-    @torch.no_grad()
+    @torch.inference_mode()
     def generate_with_schmitt_pac(
         self,
         tokenizer: Any,
@@ -2354,3 +2658,361 @@ class SiliquantInkling2ForConditionalGeneration(Inkling2LoopForConditionalGenera
             "single_stream_kv": True,
             "wall_secs": wall_secs,
         }
+
+    @staticmethod
+    def _compact_inkling2_cache(cache: Any, keep_idx: torch.Tensor, *, expected_orig_batch: int) -> None:
+        """Compact KV, sliding-window, conv_states, and recurrent_states along batch dim 0."""
+        if cache is None:
+            return
+        if hasattr(cache, "batch_select_indices"):
+            cache.batch_select_indices(keep_idx)
+        for layer in getattr(cache, "layers", ()):
+            conv_states = getattr(layer, "conv_states", None)
+            if isinstance(conv_states, dict):
+                for k, v in list(conv_states.items()):
+                    if torch.is_tensor(v) and int(v.shape[0]) == expected_orig_batch:
+                        conv_states[k] = v.index_select(0, keep_idx.to(v.device)).contiguous()
+            rec_states = getattr(layer, "recurrent_states", None)
+            if isinstance(rec_states, dict):
+                for k, v in list(rec_states.items()):
+                    if torch.is_tensor(v) and int(v.shape[0]) == expected_orig_batch:
+                        rec_states[k] = v.index_select(0, keep_idx.to(v.device)).contiguous()
+
+    @torch.inference_mode()
+    def generate_batch_with_schmitt_pac(
+        self,
+        tokenizer: Any,
+        prompt_ids_list: list[list[int] | torch.LongTensor],
+        *,
+        max_new_tokens: int = 640,
+        answer_max_tokens: int = 96,
+        enable_schmitt_pac: bool = True,
+        schmitt_pac_config: dict[str, Any] | None = None,
+        eos_token_id: int | list[int] | tuple[int, ...] | None = None,
+        thinking_token_id: int | None = None,
+        text_token_id: int | None = None,
+        end_message_token_id: int | None = None,
+        message_model_token_id: int | None = None,
+        device: str | torch.device | None = None,
+        progress_cb: Any = None,
+    ) -> list[dict[str, Any]]:
+        """Batched left-padded single-stream greedy decode with per-sequence KV Schmitt-PAC + dynamic compaction.
+
+        Exact mathematical equivalent to calling ``generate_with_schmitt_pac`` per prompt:
+        each sequence maintains its own ``SchmittPACController`` and 3-token forced transition
+        queue ``[<|end_message|>, <|message_model|>, <|content_text|>]`` injected inline into
+        the live KV/conv cache, and finished sequences are dynamically compacted out of the batch.
+        """
+        if not prompt_ids_list:
+            return []
+        max_new = int(max_new_tokens)
+        ans_max = int(answer_max_tokens)
+        if max_new < 1 or ans_max < 1:
+            raise ValueError(f"max_new_tokens ({max_new}) and answer_max_tokens ({ans_max}) must be >= 1")
+
+        norm_prompts: list[list[int]] = []
+        inferred_dev: torch.device | None = None
+        for item in prompt_ids_list:
+            if torch.is_tensor(item):
+                if inferred_dev is None:
+                    inferred_dev = item.device
+                if item.ndim == 2 and int(item.shape[0]) == 1:
+                    seq = [int(x) for x in item[0].tolist()]
+                elif item.ndim == 1:
+                    seq = [int(x) for x in item.tolist()]
+                else:
+                    raise ValueError(f"Expected 1D or [1, L] prompt tensor, got shape {tuple(item.shape)}")
+            else:
+                seq = [int(x) for x in item]
+            if not seq:
+                raise ValueError("Empty prompt sequence passed to generate_batch_with_schmitt_pac")
+            norm_prompts.append(seq)
+
+        if device is not None:
+            dev = _canonical_device(torch.device(device))
+        elif inferred_dev is not None:
+            dev = inferred_dev
+        else:
+            dev = next(self.parameters()).device
+
+        thinking_tid = (
+            int(thinking_token_id)
+            if thinking_token_id is not None
+            else self._resolve_special_tid(tokenizer, "<|content_thinking|>", 200008)
+        )
+        text_tid = (
+            int(text_token_id)
+            if text_token_id is not None
+            else self._resolve_special_tid(tokenizer, "<|content_text|>", 200004)
+        )
+        end_msg_tid = (
+            int(end_message_token_id)
+            if end_message_token_id is not None
+            else self._resolve_special_tid(tokenizer, "<|end_message|>", 200010)
+        )
+        msg_model_tid = (
+            int(message_model_token_id)
+            if message_model_token_id is not None
+            else self._resolve_special_tid(tokenizer, "<|message_model|>", 200001)
+        )
+
+        raw_eos = eos_token_id
+        if raw_eos is None:
+            raw_eos = getattr(getattr(self, "generation_config", None), "eos_token_id", None)
+        if raw_eos is None:
+            raw_eos = getattr(self.config, "eos_token_id", None)
+        if raw_eos is None:
+            raw_eos = getattr(tokenizer, "eos_token_id", None)
+        if isinstance(raw_eos, (list, tuple, set)):
+            eos_ids = {int(x) for x in raw_eos if x is not None}
+        elif raw_eos is not None:
+            eos_ids = {int(raw_eos)}
+        else:
+            eos_ids = {200006}
+
+        special_ctrl_ids = {thinking_tid, text_tid, end_msg_tid, msg_model_tid} | eos_ids
+
+        raw_pad = getattr(tokenizer, "pad_token_id", None)
+        if raw_pad is None:
+            raw_pad = getattr(self.config, "pad_token_id", None)
+        if raw_pad is None:
+            raw_pad = next(iter(eos_ids))
+        pad_tid = int(raw_pad)
+
+        merged_cfg = dict(DEFAULT_SCHMITT_PAC_CONFIG)
+        cfg_from_model = getattr(self.config, "schmitt_pac_config", None)
+        if isinstance(cfg_from_model, dict):
+            for k, v in cfg_from_model.items():
+                if k in merged_cfg:
+                    merged_cfg[k] = v
+        if isinstance(schmitt_pac_config, dict):
+            for k, v in schmitt_pac_config.items():
+                if k in merged_cfg:
+                    merged_cfg[k] = v
+
+        b_init = len(norm_prompts)
+        prompt_lens = [len(s) for s in norm_prompts]
+        max_len = max(prompt_lens)
+        prefill_ids = torch.full((b_init, max_len), pad_tid, dtype=torch.long, device=dev)
+        attn_mask = torch.zeros((b_init, max_len), dtype=torch.long, device=dev)
+        for i, seq in enumerate(norm_prompts):
+            l_i = len(seq)
+            prefill_ids[i, max_len - l_i :] = torch.tensor(seq, dtype=torch.long, device=dev)
+            attn_mask[i, max_len - l_i :] = 1
+        pos_ids = (attn_mask.cumsum(dim=-1) - 1).clamp_min(0)
+        next_pos = torch.tensor(prompt_lens, dtype=torch.long, device=dev).unsqueeze(1)
+
+        states: list[dict[str, Any]] = []
+        for _ in range(b_init):
+            states.append(
+                {
+                    "controller": SchmittPACController(**merged_cfg),
+                    "generated_ids": [],
+                    "thinking_ids": [],
+                    "answer_ids": [],
+                    "thinking_chunks": [],
+                    "in_thinking": False,
+                    "in_text": False,
+                    "ended_eos": False,
+                    "controller_triggered": False,
+                    "cutoff_token_idx": None,
+                    "normal_steps_run": 0,
+                    "ans_steps_run": 0,
+                    "mode": "normal",
+                    "pending_forced": deque(),
+                    "wall_secs": 0.0,
+                }
+            )
+
+        t0 = time.monotonic()
+        out = self(
+            input_ids=prefill_ids,
+            attention_mask=attn_mask,
+            position_ids=pos_ids,
+            use_cache=True,
+            logits_to_keep=1,
+        )
+        cache = getattr(out, "cache", None)
+        if cache is None:
+            cache = getattr(out, "past_key_values", None)
+        cur_logits = out.logits
+
+        active_indices = list(range(b_init))
+        global_step = 0
+        t_last_log = time.monotonic()
+
+        while active_indices:
+            argmax_ids = torch.argmax(cur_logits[:, -1, :], dim=-1).tolist()
+            next_tokens: list[int] = []
+            keep_local: list[int] = []
+            new_active: list[int] = []
+
+            for bi, seq_idx in enumerate(active_indices):
+                st = states[seq_idx]
+                mode = st["mode"]
+                if mode == "injecting":
+                    f_tok = int(st["pending_forced"].popleft())
+                    if not st["pending_forced"]:
+                        st["mode"] = "answering"
+                    next_tokens.append(f_tok)
+                    keep_local.append(bi)
+                    new_active.append(seq_idx)
+                    continue
+
+                if mode == "answering":
+                    a_tid = int(argmax_ids[bi])
+                    st["ans_steps_run"] += 1
+                    st["generated_ids"].append(a_tid)
+                    if a_tid in eos_ids:
+                        st["ended_eos"] = True
+                        st["mode"] = "done"
+                        st["wall_secs"] = round(time.monotonic() - t0, 3)
+                        continue
+                    if a_tid not in special_ctrl_ids:
+                        st["answer_ids"].append(a_tid)
+                    if st["ans_steps_run"] >= ans_max:
+                        st["mode"] = "done"
+                        st["wall_secs"] = round(time.monotonic() - t0, 3)
+                        continue
+                    next_tokens.append(a_tid)
+                    keep_local.append(bi)
+                    new_active.append(seq_idx)
+                    continue
+
+                # mode == "normal"
+                tid = int(argmax_ids[bi])
+                st["normal_steps_run"] += 1
+                st["generated_ids"].append(tid)
+                if tid in eos_ids:
+                    st["ended_eos"] = True
+                    st["mode"] = "done"
+                    st["wall_secs"] = round(time.monotonic() - t0, 3)
+                    continue
+
+                if tid == thinking_tid:
+                    st["in_thinking"] = True
+                    st["in_text"] = False
+                elif tid == text_tid:
+                    st["in_thinking"] = False
+                    st["in_text"] = True
+                elif tid == end_msg_tid:
+                    st["in_thinking"] = False
+                elif st["in_thinking"] and not st["in_text"] and tid not in special_ctrl_ids:
+                    t_ids = st["thinking_ids"]
+                    t_ids.append(tid)
+                    lo_idx = max(0, len(t_ids) - 16)
+                    s_prev = (
+                        tokenizer.decode(t_ids[lo_idx:-1], skip_special_tokens=True)
+                        if len(t_ids) - 1 > lo_idx
+                        else ""
+                    )
+                    s_cur = tokenizer.decode(t_ids[lo_idx:], skip_special_tokens=True)
+                    delta_txt = (
+                        s_cur[len(s_prev) :]
+                        if s_cur.startswith(s_prev)
+                        else tokenizer.decode([tid], skip_special_tokens=True)
+                    )
+                    st["thinking_chunks"].append(delta_txt)
+                    st["controller"].step(delta_txt)
+                elif st["in_text"] and tid not in special_ctrl_ids:
+                    st["answer_ids"].append(tid)
+
+                if (
+                    enable_schmitt_pac
+                    and st["in_thinking"]
+                    and not st["in_text"]
+                    and st["controller"].latched_cutoff
+                    and not st["controller_triggered"]
+                ):
+                    st["controller_triggered"] = True
+                    st["cutoff_token_idx"] = len(st["generated_ids"])
+                    st["generated_ids"].extend([end_msg_tid, msg_model_tid, text_tid])
+                    st["in_thinking"] = False
+                    st["in_text"] = True
+                    st["pending_forced"].extend([end_msg_tid, msg_model_tid, text_tid])
+                    st["mode"] = "injecting"
+                    next_tokens.append(tid)
+                    keep_local.append(bi)
+                    new_active.append(seq_idx)
+                    continue
+
+                if st["normal_steps_run"] >= max_new:
+                    st["mode"] = "done"
+                    st["wall_secs"] = round(time.monotonic() - t0, 3)
+                    continue
+
+                next_tokens.append(tid)
+                keep_local.append(bi)
+                new_active.append(seq_idx)
+
+            if not new_active:
+                break
+
+            if len(new_active) < len(active_indices):
+                orig_b = len(active_indices)
+                keep_t = torch.tensor(keep_local, dtype=torch.long, device=dev)
+                self._compact_inkling2_cache(cache, keep_t, expected_orig_batch=orig_b)
+                attn_mask = attn_mask.index_select(0, keep_t)
+                next_pos = next_pos.index_select(0, keep_t)
+                active_indices = new_active
+
+            step_in = torch.tensor(next_tokens, dtype=torch.long, device=dev).unsqueeze(1)
+            attn_mask = torch.cat(
+                (attn_mask, torch.ones((len(active_indices), 1), dtype=attn_mask.dtype, device=dev)),
+                dim=1,
+            )
+            out = self(
+                input_ids=step_in,
+                attention_mask=attn_mask,
+                position_ids=next_pos,
+                cache=cache,
+                use_cache=True,
+                logits_to_keep=1,
+            )
+            next_pos = next_pos + 1
+            cache = getattr(out, "cache", None)
+            if cache is None:
+                cache = getattr(out, "past_key_values", None)
+            cur_logits = out.logits
+            global_step += 1
+
+            if progress_cb is not None and (global_step % 200 == 0 or global_step == 25):
+                now = time.monotonic()
+                span = 25 if global_step == 25 else 200
+                ms_per_step = round(1000.0 * (now - t_last_log) / float(span), 1)
+                t_last_log = now
+                progress_cb(global_step, len(active_indices), ms_per_step)
+
+        results: list[dict[str, Any]] = []
+        end_wall = round(time.monotonic() - t0, 3)
+        for st in states:
+            gen_ids = st["generated_ids"]
+            ended_eos = bool(st["ended_eos"])
+            ctrl_trig = bool(st["controller_triggered"])
+            hit_max = (not ended_eos) and (
+                (not ctrl_trig and len(gen_ids) >= max_new)
+                or (ctrl_trig and int(st["ans_steps_run"]) >= ans_max)
+            )
+            raw_text = tokenizer.decode(gen_ids, skip_special_tokens=False)
+            thinking_text = tokenizer.decode(st["thinking_ids"], skip_special_tokens=True) if st["thinking_ids"] else ""
+            final_text = tokenizer.decode(st["answer_ids"], skip_special_tokens=True)
+            results.append(
+                {
+                    "generated_ids": gen_ids,
+                    "raw_text": raw_text,
+                    "thinking_text": thinking_text,
+                    "thinking_chunks": st["thinking_chunks"],
+                    "final_text": final_text,
+                    "n_tokens": len(gen_ids),
+                    "n_thinking_tokens": len(st["thinking_ids"]),
+                    "n_answer_tokens": len(st["answer_ids"]),
+                    "ended_eos": ended_eos,
+                    "hit_max_tokens": hit_max,
+                    "controller_triggered": ctrl_trig,
+                    "cutoff_token_idx": st["cutoff_token_idx"],
+                    "controller_summary": st["controller"].summary(),
+                    "single_stream_kv": True,
+                    "wall_secs": st["wall_secs"] if st["wall_secs"] > 0.0 else end_wall,
+                }
+            )
+        return results

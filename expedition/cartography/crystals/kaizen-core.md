@@ -102,6 +102,8 @@
 - **C31:**
   $$\mathrm{S1/S2}:\;b_{\mathrm{payload}}=2+20\rho=\tfrac{50043}{25000},\;C_k^*(M_k+\lambda I)=RG_k+\lambda R\;(\det 0\to\tfrac{3}{4},\;\mathrm{MSE}\;8\to\tfrac{40}{9},\;o=\tfrac{27}{7});\;\;4n(n+3)g^2<2^{63}{-}1\;(n_{\max}=722,\;\lambda_{\min}\ge\tfrac{271}{1024},\;n=607\text{ fails});$$
   $$\mathrm{S3/S4}:\;I_{\mathcal{E}_2}=I_{\mathcal{E}_1}+D_A(\rho_1\|\rho_2)\;\left(\tfrac{4}{1}=\tfrac{1024}{729}\cdot\tfrac{729}{256}\right)\;\leftrightarrow\;\mathrm{Farkas:193}\;\tfrac{7}{40};\;\;\mathrm{RSS}\;\tfrac{2863418}{104261}\;(27.46\times),\;\mathrm{EF}\;\tfrac{23255857}{20536}\;(1132.4\times),\;\mathrm{dead}\;7\to 0.$$
+- **C55:**
+  $$\mathrm{C55}:\;7020{+}152{+}78{=}7250\;[],\;\tfrac{67073}{262144}{-}\tfrac{1}{8}{=}\tfrac{34305}{262144},\;\tfrac{2}{9}{<}\tfrac{67}{243}{<}\tfrac{1}{3},\;\mathrm{4AP}\;\tfrac{1593}{95}/\tfrac{781}{57},\;\mathrm{SG4}\;\tfrac{8297}{73144},\;\mathrm{SNB}\;{-}\tfrac{55393}{581505},\;89/7250.$$
 - **C54:**
   $$\mathrm{C54}:\;\mathrm{cliff}\;\tfrac{46184}{625}/\tfrac{272315}{14153}\;(5/5),\;\mathrm{v3}\;{-}\tfrac{19819}{53822}\;({<}9.7696),\;\mathrm{Arm5}\;\tfrac{9}{80}/\tfrac{11}{10}\;\mathrm{vs}\;10{>}8{>}6{>}5,\;(2e{+}1)!{\ge}4^e(e!)^2,\;\Delta{>}\tfrac{27128}{10^6},\;\tfrac{34305}{262144},\;84/7020.$$
 - **C53:**
@@ -159,23 +161,22 @@
 1. **S105:** Deg$\le q^{k-2} < q^{k-1}$$\Rightarrow$$\mathcal{F}_{a_1} \cap \mathcal{F}_{a_2} = \emptyset$; $\le q^{k-3}$$\Rightarrow$$\operatorname{rk}_G(B_1 \cap B_2) \le k-2$; $|S|=0$ $A$ ($\operatorname{rk}_G = k-1$)$\Rightarrow$$(B \setminus A) \leftrightarrow \{p_a\}$(`97246/28392`).
 2. **Incentre:** $S^1$: $w_1/u_2 + u_2/w_1 = w_1/u_3 + u_3/w_1 \iff \frac{u_3-u_2}{w_1 u_2 u_3}(w_1^2 - u_2 u_3) = 0 \implies w_k^2 = (u_1 u_2 u_3)\overline{u_k} \implies \sum a_k w_k^2 = U \overline{\sum a_k u_k} = 0$.
 3. **$R_{\mathrm{opt}}$:** $P = 0_b \oplus P_2$, $Q = \alpha I_b \oplus (-\beta) I_r [\oplus (-\mu)]$ gives $\operatorname{rank}(P) = \max(1, \lceil R_{\mathrm{opt}} \rceil)$ via $r \ge bu/t \iff \frac{t^2}{b} + \frac{u^2}{r} \le \frac{t(u+t)}{b} < S$.
-4. **#40 False:** `HoloSphere#45`,`QuatStrang`,`s117`,`S259`$I_1(V^{(B)})/I_1(V^{(A)})$,`S161`,`SchurSteklov`.
-5. **Guards:** $H = -I_3 \implies n_+(H) = 0 < (\operatorname{tr} H)^2/\|H\|_F^2 = 3$; $\min p_{\mathrm{Holm}} = m / (B + 1)$; $2I$ ord`5`.
+4. **#40:** `HS45`,`QS`,`s117`,`S259`$I_1(V^{(B)})/I_1(V^{(A)})$,`S161`,`SS`.
+5. **Grd:** $H = -I_3 \implies n_+(H) = 0 < (\operatorname{tr} H)^2/\|H\|_F^2 = 3$; $\min p_{\mathrm{Holm}} = m / (B + 1)$; $2I$ `5`.
 
 ## Slot 3 Seams
-1. **C1+2+8:** `PMP^T=LDL^T`$\leftrightarrow$$\Lambda_2$$\leftrightarrow$$\tau G_A - G_A G_B G_A \succeq 0$$\leftrightarrow$`n=8`(`51>49`)$\leftrightarrow$`gfq`.
-2. **NeDO$\times$Caelis $SO(3)$:** `optifab#30`$\leftrightarrow$`caelis`($SO(d)$:`35.2%->8e-16`, `259`).
-3. **PC-WSC$\times$S220:** `pc-wsc#5`$\leftrightarrow$$R_t(b_k)$(`2.56bpw`).
-4. **H4$\times$HWI-608.3:** `MTE->0`$\leftrightarrow$$\Delta^3(a t^2 + b t + c) \equiv 0$, $64\sin^6(\omega/2)$.
-5. **S129:** $\rho = 0.7877$+`P_CTW`.
-6. **Caelis/C3:** `206[]`, $O(N^3)\to O(N d^2)$, $K_4$, $\frac{K-1}{K^3}$; $C(A)=(I-A)(I+A)^{-1}$($S^\dagger S=I$, `10/109999`).
+1. **C1+2+8:** `LDL^T`$\leftrightarrow$$\Lambda_2$$\leftrightarrow$$\tau G_A - G_A G_B G_A \succeq 0$$\leftrightarrow$`n=8`$\leftrightarrow$`gfq`.
+2. **NeDO$\times$Caelis $SO(3)$:** `of30`$\leftrightarrow$`caelis`($SO(d)$:`8e-16`).
+3. **PCW$\times$S220:** `pcw5`$\leftrightarrow$$R_t(b_k)$.
+4. **H4$\times$608.3:** `MTE`$\leftrightarrow$$\Delta^3(a t^2 + b t + c) \equiv 0$, $64\sin^6(\omega/2)$.
+5. **S129:** $\rho = 0.7877$.
+6. **C3:** `206[]`, $O(N^3)\to O(N d^2)$, $K_4$, $\frac{K-1}{K^3}$; $C(A)=(I-A)(I+A)^{-1}$ ($S^\dagger S=I$).
 
 ## Slot 4 PI
-- **Live:** `LPI-60` DONE (`SiliQwen4v3` LIVE,`sleep_paper` `0` in-prog); `LPI-61`(`53`r,`SiliGemma26B`), `LPI-62`/`63`(`P614–616`), `LPI-48`$\mathcal{R}_{\mathrm{split}}$.
-- **Rescued:** `HWI-204/340/380/472/608.3/609/618`($\Delta^3$)`/644-5/190`.
+- `LPI-64`(`ti#14`), `LPI-61`(`56`r,`SG4`+`SNB-v2` LIVE,`61A` `4.34USD`), `LPI-63`(`m0#105`), `LPI-62`, `LPI-48`$\mathcal{R}_{\mathrm{split}}$; HWI`67/67`($\Delta^3$).
 
 ## Slot 5 State
-1. **Guards:** `GAP-01`, no`--help`, `$0`, `WC_PRIV=0`, `0`B24, `AGENTS.md`RO.
-2. **Next(#67):** `HF-PUB-3`(`SiliGemma26B`), `LPI-61A-D`, `ERH-RUZSA-1`, `POLY-1`.
-3. **C54(#7759,WIP 24/25):** `SiliQwen4v3`+`sq#171-173`(5/5 cliff,dissoc)+E16-19+`P613-616`, HF`$49.2-51.2`, RAG 1607N/22584E(`60ae0dbf`), `8991c7df` 5/5, `g0#13` `7682489581`, `f0#86@9f0751d`(84/7020[]), 0 alerts, 100.0, SOP-8#152.
-- `watermark_board_seq`: `7759` | `cycle`: `54` | `model_target`: `gemini-4-neon-xhigh`
+1. **G:** `GAP-01`,no`--help`,`0USD`,`WC_PRIV=0`,`0`B24,`AGENTS`RO.
+2. **Next(#68):** `61B`(`SGV3.1`),`61A`,`POLY-1`,`61D`.
+3. **C55(#7761,21/25):** `ti#14`+`si#8`+`m0#105`+`sq#174/175`(`10/10`),HF`57.9-59.8USD`,RAG`1607/22584`(`e24c42b9`),`fad04eaa`5/5,`g0#13` `7684718408`,`f0#86@bd66de0`(89/7250[]),0al,100.0,SOP-8#153.
+- `watermark_board_seq`: `7761` | `cycle`: `55` | `model_target`: `gemini-4-neon-xhigh`

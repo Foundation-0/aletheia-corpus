@@ -642,7 +642,7 @@ def sequential_pcwsc_drq_pack_streamed(
             del layer_sd, nw_post, w_gate, w_up, dq_down
             if dev.type == "cuda" and (l_idx % 4 == 3):
                 torch.cuda.empty_cache()
-            if (l_idx % 8 == 0) or (l_idx == arch.num_layers - 1):
+            if (l_idx == 0) or (l_idx % 4 == 3) or (l_idx == arch.num_layers - 1):
                 vram_cur = (torch.cuda.memory_allocated() / float(GIB)) if dev.type == "cuda" else 0.0
                 log(
                     f"  [PC-WSC layer {l_idx + 1}/{arch.num_layers}] ({lt[:3]}) "
@@ -663,7 +663,7 @@ def sequential_pcwsc_drq_pack_streamed(
         h_lm = _accum_gram_from_rmsnorm(h_cal_cpu, head_sd["model.language_model.norm.weight"])
         shp_lm = tuple(int(x) for x in head_sd["lm_head.weight"].shape)
         raw_lm, dq_lm, sqnr_lm, rt_lm, _ = pack_e8_h64_pcwsc(
-            head_sd["lm_head.weight"], h_lm, pcwsc_a=pcwsc_a, row_chunk=8192
+            head_sd["lm_head.weight"], h_lm, pcwsc_a=pcwsc_a, row_chunk=32768
         )
         _stage_tensor("lm_head.weight", shp_lm, raw_lm, sqnr_lm, rt_lm)
         q_sd["lm_head.weight"] = dq_lm
@@ -952,7 +952,8 @@ def run_job_b(args: argparse.Namespace) -> dict[str, Any]:
     log(f"Indexed {reader.total_text_tensors()} text tensors ({reader.vit_stripped} ViT stripped)")
 
     # 4. Layer-Streamed BF16 Teacher Reference Eval & Top-64 Logprobs Capture (<3.5 GiB peak VRAM!)
-    log("Running layer-streamed BF16 teacher pass across all 5 splits ...")
+    stream_bs = 16 if vram_gib >= 60.0 else 4
+    log(f"Running layer-streamed BF16 teacher pass across all 5 splits (teacher_bs={stream_bs}) ...")
     teacher_metrics, teacher_top64 = streamed_bf16_teacher_eval_and_top64(
         reader,
         arch,
@@ -964,7 +965,7 @@ def run_job_b(args: argparse.Namespace) -> dict[str, Any]:
             "pure_cal": cal_pure_chunks,
         },
         device=args.device,
-        teacher_bs=4,
+        teacher_bs=stream_bs,
     )
     bf16_numina_eval = teacher_metrics["numina_eval"]
     bf16_numina_val = teacher_metrics["numina_val"]
@@ -998,7 +999,7 @@ def run_job_b(args: argparse.Namespace) -> dict[str, Any]:
         drq_alpha=0.30,
         drq_beta=0.10,
         drq_max_cal_inc=0.03,
-        cal_bs=4,
+        cal_bs=stream_bs,
     )
     require(pcwsc_summary["max_lattice_rt_err"] == 0.0, "RT_ERR_NONZERO", f"rt={pcwsc_summary['max_lattice_rt_err']}")
     alloc_gib = round(torch.cuda.memory_allocated() / float(GIB), 2)
@@ -1465,11 +1466,47 @@ def run_job_b_cpu_selftest() -> None:
             "--device", "cpu",
         ]
         proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        require(proc.returncode == 0 and "COLD_RELOAD_OK" in proc.stdout, "SELFTEST_COLD", f"err={proc.stderr}")
+        require(proc.returncode == 0 and "COLD_RELOAD_OK" in proc.stdout, "SELFTEST_COLD_PACKED", f"err={proc.stderr}")
+
+        # 4. Also verify keep_d4_packed=False (a100-large unpacked BF16 path) cold subprocess reload!
+        staging_bin_u = td_p / "stage_unpacked.bin"
+        q_sd_u, staged_recs_u, _, _, _ = sequential_pcwsc_drq_pack_streamed(
+            reader,
+            arch,
+            cal_chunks,
+            staging_bin_u,
+            device="cpu",
+            keep_d4_packed=False,
+            pcwsc_a=0.15,
+            drq_rounds=1,
+            cal_bs=2,
+        )
+        slqw_pu = td_p / "tiny_v31_unpacked.slqw"
+        write_slqw4_from_disk_parts(
+            slqw_pu, arch, staging_bin_u, staged_recs_u, flags=(FLAG_KN_APPLIED | FLAG_VIT_STRIPPED)
+        )
+        q_model_u = Qwen35TextModel(arch, q_sd_u, device="cpu")
+        q_model_u.lora_modules = load_lora_safetensors(lora_p, device="cpu")
+        exp_sha_u = compute_probe_logits_sha256(q_model_u, probe_ids)
+        cmd_u = [
+            sys.executable,
+            "-I",
+            "-B",
+            str(Path(__file__).resolve()),
+            "--verify-cold-reload-slqw", str(slqw_pu),
+            "--verify-cold-reload-lora", str(lora_p),
+            "--verify-cold-reload-cfg", str(cfg_p),
+            "--verify-cold-reload-ids", ",".join(str(x) for x in probe_ids),
+            "--verify-cold-reload-expected-sha", exp_sha_u,
+            "--device", "cpu",
+        ]
+        proc_u = subprocess.run(cmd_u, capture_output=True, text=True, check=False)
+        require(proc_u.returncode == 0 and "COLD_RELOAD_OK" in proc_u.stdout, "SELFTEST_COLD_UNPACKED", f"err={proc_u.stderr}")
 
     print(
         f"JOB_B_CPU_SELFTEST_OK (streamed_teacher=EXACT, d4=11, e8=3, "
-        f"drq_acc={pcwsc_sum['total_drq_accepted_rounds']}, packed_d4_lora=OK, cold_reload=EXACT)"
+        f"drq_acc={pcwsc_sum['total_drq_accepted_rounds']}, packed_d4_lora=OK, "
+        f"cold_reload_packed=EXACT, cold_reload_unpacked=EXACT)"
     )
 
 

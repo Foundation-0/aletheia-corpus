@@ -934,7 +934,7 @@ def pack_d4_shift256_pcwsc_drq(
     drq_alpha: float = 0.30,
     drq_beta: float = 0.10,
     drq_max_cal_inc: float = 0.03,
-    row_chunk: int = 8192,
+    row_chunk: int = 18000,
     u_precomputed: Any | None = None,
     h_a_precomputed: Any | None = None,
     h_tik_inv_precomputed: Any | None = None,
@@ -947,6 +947,8 @@ def pack_d4_shift256_pcwsc_drq(
     require((k % 64) == 0, "BAD_K_64", f"K={k} not divisible by 64")
     dev = w_tensor.device
     n_groups = k // 64
+    n_m = len(scale_mults)
+    require(n_m >= 1, "BAD_SCALE_MULTS", "empty scale_mults")
 
     with torch.no_grad():
         h_tik_inv_local = h_tik_inv_precomputed
@@ -964,30 +966,33 @@ def pack_d4_shift256_pcwsc_drq(
         u32 = u64.to(torch.float32)
         pos_lut_1_126 = torch.tensor([FP8_E4M3FN_LUT[b] for b in range(1, 127)], dtype=torch.float32, device=dev)
         cb = torch.tensor(D4_SHIFT256_LUT, dtype=torch.float32, device=dev)
-        cb_sq = (cb * cb).sum(dim=-1)
+        cb_t = cb.t().contiguous()
+        cb_sq = (cb * cb).sum(dim=-1).unsqueeze(0)
         nn8_lut = torch.tensor(D4_SHIFT256_NN8, dtype=torch.int64, device=dev)
+        mults_t = torch.tensor([float(x) for x in scale_mults], dtype=torch.float32, device=dev)
 
-        # Precompute per-group U_loc (64x64) and 16 diagonal 4x4 block inverses U_ss^{-1}
-        u_locs: list[Any] = []
-        u_ss_invs: list[list[Any]] = []
-        for g in range(n_groups):
-            c0 = g * 64
-            u_loc = u32[c0 : c0 + 64, c0 : c0 + 64].contiguous()
-            u_locs.append(u_loc)
-            eye4 = torch.eye(4, dtype=torch.float32, device=dev)
-            invs_g: list[Any] = []
-            for s in range(16):
-                s0 = s * 4
-                sub = u_loc[s0 : s0 + 4, s0 : s0 + 4]
-                inv_s = torch.linalg.solve_triangular(sub, eye4, upper=True)
-                invs_g.append(inv_s)
-            u_ss_invs.append(invs_g)
+        # Batched single-kernel extraction of all K//4 diagonal 4x4 block inverses U_ss^{-1}
+        n_blk4 = k // 4
+        u_diag4 = (
+            u32.reshape(n_blk4, 4, n_blk4, 4)
+            .diagonal(dim1=0, dim2=2)
+            .permute(2, 0, 1)
+            .contiguous()
+        )
+        eye4_b = torch.eye(4, dtype=torch.float32, device=dev).unsqueeze(0).expand(n_blk4, 4, 4)
+        u_ss_invs_all = torch.linalg.solve_triangular(u_diag4, eye4_b, upper=True).reshape(n_groups, 16, 4, 4)
+        u_locs_all = (
+            u32.reshape(n_groups, 64, n_groups, 64)
+            .diagonal(dim1=0, dim2=2)
+            .permute(2, 0, 1)
+            .contiguous()
+        )
 
         all_sb = torch.empty((m, n_groups), dtype=torch.uint8, device=dev)
         all_codes = torch.empty((m, n_groups, 16), dtype=torch.uint8, device=dev)
         dec_rot_full = torch.empty((m, k), dtype=torch.float32, device=dev)
         w_rot_full = torch.empty((m, k), dtype=torch.float32, device=dev)
-        total_schur_err = 0.0
+        schur_err_acc = torch.zeros((), dtype=torch.float64, device=dev)
 
         for r0 in range(0, m, row_chunk):
             r1 = min(m, r0 + row_chunk)
@@ -995,58 +1000,58 @@ def pack_d4_shift256_pcwsc_drq(
             w_rot = fwht_orth_torch(w_tensor[r0:r1].to(torch.float32).reshape(rm, n_groups, 64), 64).reshape(rm, k)
             w_rot_full[r0:r1] = w_rot
             b_work = w_rot.clone()
+            row_ar = torch.arange(rm, device=dev)
 
             for g in range(n_groups):
                 c0 = g * 64
                 c1 = c0 + 64
-                b_init = b_work[:, c0:c1]
-                rms = torch.sqrt((b_init * b_init).mean(dim=-1)).clamp_min(1e-12)
-                u_loc = u_locs[g]
-                invs_g = u_ss_invs[g]
+                b_init = b_work[:, c0:c1]  # (rm, 64)
+                rms = torch.sqrt((b_init * b_init).mean(dim=-1)).clamp_min(1e-12)  # (rm,)
+                u_loc = u_locs_all[g]
+                invs_g = u_ss_invs_all[g]
 
-                best_score = torch.full((rm,), float("inf"), dtype=torch.float32, device=dev)
-                best_sb = torch.ones((rm,), dtype=torch.uint8, device=dev)
-                best_codes = torch.zeros((rm, 16), dtype=torch.uint8, device=dev)
-                best_dec = torch.zeros((rm, 64), dtype=torch.float32, device=dev)
-                best_z = torch.zeros((rm, 64), dtype=torch.float32, device=dev)
+                # Vectorize ALL scale_mults in one batched (n_m * rm, 64) pass (exact same algebra, 4x fewer loops!)
+                sb_all, sc_all = _quantize_pos_scales_to_fp8_torch(
+                    (mults_t[:, None] * rms[None, :]).reshape(-1), pos_lut_1_126
+                )
+                sc_col = sc_all.unsqueeze(-1)
+                inv_sc_col = 1.0 / sc_col
+                b_loc = b_init.unsqueeze(0).expand(n_m, rm, 64).reshape(n_m * rm, 64).clone()
+                z_loc = torch.empty((n_m * rm, 64), dtype=torch.float32, device=dev)
+                q_loc = torch.empty((n_m * rm, 64), dtype=torch.float32, device=dev)
+                c_loc = torch.empty((n_m * rm, 16), dtype=torch.uint8, device=dev)
 
-                for mult in scale_mults:
-                    sb, sc = _quantize_pos_scales_to_fp8_torch(rms * float(mult), pos_lut_1_126)
-                    inv_sc = 1.0 / sc.unsqueeze(-1)
-                    b_loc = b_init.clone()
-                    z_loc = torch.empty((rm, 64), dtype=torch.float32, device=dev)
-                    q_loc = torch.empty((rm, 64), dtype=torch.float32, device=dev)
-                    c_loc = torch.empty((rm, 16), dtype=torch.uint8, device=dev)
+                for s in range(16):
+                    s0 = s * 4
+                    s1 = s0 + 4
+                    y4 = b_loc[:, s0:s1] * inv_sc_col
+                    dists = (y4 * y4).sum(dim=-1, keepdim=True) - 2.0 * (y4 @ cb_t) + cb_sq
+                    code_s = torch.argmin(dists, dim=-1)
+                    q4 = cb[code_s] * sc_col
+                    z4 = (b_loc[:, s0:s1] - q4) @ invs_g[s]
+                    c_loc[:, s] = code_s.to(torch.uint8)
+                    q_loc[:, s0:s1] = q4
+                    z_loc[:, s0:s1] = z4
+                    if s1 < 64:
+                        b_loc[:, s1:64].addmm_(z4, u_loc[s0:s1, s1:64], beta=1.0, alpha=-1.0)
 
-                    for s in range(16):
-                        s0 = s * 4
-                        s1 = s0 + 4
-                        y4 = b_loc[:, s0:s1] * inv_sc
-                        dists = (y4 * y4).sum(dim=-1, keepdim=True) - 2.0 * (y4 @ cb.t()) + cb_sq.unsqueeze(0)
-                        code_s = torch.argmin(dists, dim=-1)
-                        q4 = cb[code_s] * sc.unsqueeze(-1)
-                        z4 = (b_loc[:, s0:s1] - q4) @ invs_g[s]
-                        c_loc[:, s] = code_s.to(torch.uint8)
-                        q_loc[:, s0:s1] = q4
-                        z_loc[:, s0:s1] = z4
-                        if s1 < 64:
-                            b_loc[:, s1:64].addmm_(z4, u_loc[s0:s1, s1:64], beta=1.0, alpha=-1.0)
-
-                    score = (z_loc * z_loc).sum(dim=-1)
-                    better = score < best_score
-                    best_score = torch.where(better, score, best_score)
-                    best_sb = torch.where(better, sb, best_sb)
-                    best_codes = torch.where(better.unsqueeze(-1), c_loc, best_codes)
-                    best_dec = torch.where(better.unsqueeze(-1), q_loc, best_dec)
-                    best_z = torch.where(better.unsqueeze(-1), z_loc, best_z)
+                scores = (z_loc * z_loc).sum(dim=-1).reshape(n_m, rm)
+                best_m = torch.argmin(scores, dim=0)  # (rm,)
+                best_score = scores[best_m, row_ar]
+                best_sb = sb_all.reshape(n_m, rm)[best_m, row_ar]
+                best_codes = c_loc.reshape(n_m, rm, 16)[best_m, row_ar]
+                best_dec = q_loc.reshape(n_m, rm, 64)[best_m, row_ar]
+                best_z = z_loc.reshape(n_m, rm, 64)[best_m, row_ar]
 
                 all_sb[r0:r1, g] = best_sb
                 all_codes[r0:r1, g] = best_codes
                 dec_rot_full[r0:r1, c0:c1] = best_dec
-                total_schur_err += float(best_score.sum().item())
+                schur_err_acc = schur_err_acc + best_score.sum(dtype=torch.float64)
 
                 if c1 < k:
                     b_work[:, c1:k].addmm_(best_z, u32[c0:c1, c1:k], beta=1.0, alpha=-1.0)
+
+        total_schur_err = float(schur_err_acc.item())
 
         # Optional monotonic Lattice-DRQ refinement on discrete D4_SHIFT256 codes
         h_a32 = h_a.to(torch.float32)
@@ -1069,9 +1074,12 @@ def pack_d4_shift256_pcwsc_drq(
             scales_mk4 = fp8_lut[all_sb.to(torch.int64)].unsqueeze(-1).expand(m, n_groups, 16).reshape(m, k // 4)
             codes_flat = all_codes.reshape(m, k // 4)
 
-            # Precompute diagonal 4x4 blocks of H_a for exact 2nd-order local quadratic term
-            h_a_blk = torch.stack(
-                [h_a32[j * 4 : (j + 1) * 4, j * 4 : (j + 1) * 4] for j in range(k // 4)], dim=0
+            # Single-op extraction of diagonal 4x4 blocks of H_a for exact 2nd-order local quadratic term
+            h_a_blk = (
+                h_a32.reshape(n_blk4, 4, n_blk4, 4)
+                .diagonal(dim1=0, dim2=2)
+                .permute(2, 0, 1)
+                .contiguous()
             )  # (K/4, 4, 4)
 
             for _rnd in range(drq_rounds):
@@ -1180,7 +1188,7 @@ def pack_e8_h64_pcwsc(
     *,
     pcwsc_a: float = 0.15,
     scale_mults: Sequence[float] = (1.6, 2.4, 3.4),
-    row_chunk: int = 8192,
+    row_chunk: int = 32768,
     u_precomputed: Any | None = None,
     h_a_precomputed: Any | None = None,
 ) -> tuple[bytes, Any, float, float, dict[str, Any]]:
@@ -1192,6 +1200,8 @@ def pack_e8_h64_pcwsc(
     require((k % 64) == 0, "BAD_K_64", f"K={k} not divisible by 64")
     dev = w_tensor.device
     n_groups = k // 64
+    n_m = len(scale_mults)
+    require(n_m >= 1, "BAD_SCALE_MULTS", "empty scale_mults")
 
     with torch.no_grad():
         if u_precomputed is not None and h_a_precomputed is not None:
@@ -1203,27 +1213,30 @@ def pack_e8_h64_pcwsc(
         pos_lut_1_126 = torch.tensor([FP8_E4M3FN_LUT[b] for b in range(1, 127)], dtype=torch.float64, device=dev)
         e8_b_mat = torch.tensor(E8_B, dtype=torch.float64, device=dev)
         e8_shift = torch.tensor(E8_SHIFT, dtype=torch.float64, device=dev)
+        mults_t = torch.tensor([float(x) for x in scale_mults], dtype=torch.float64, device=dev)
 
-        u_locs: list[Any] = []
-        u_ss_invs: list[list[Any]] = []
-        eye8 = torch.eye(8, dtype=torch.float64, device=dev)
-        for g in range(n_groups):
-            c0 = g * 64
-            u_loc = u64[c0 : c0 + 64, c0 : c0 + 64].contiguous()
-            u_locs.append(u_loc)
-            invs_g: list[Any] = []
-            for s in range(8):
-                s0 = s * 8
-                sub = u_loc[s0 : s0 + 8, s0 : s0 + 8]
-                invs_g.append(torch.linalg.solve_triangular(sub, eye8, upper=True))
-            u_ss_invs.append(invs_g)
+        n_blk8 = k // 8
+        u_diag8 = (
+            u64.reshape(n_blk8, 8, n_blk8, 8)
+            .diagonal(dim1=0, dim2=2)
+            .permute(2, 0, 1)
+            .contiguous()
+        )
+        eye8_b = torch.eye(8, dtype=torch.float64, device=dev).unsqueeze(0).expand(n_blk8, 8, 8)
+        u_ss_invs_all = torch.linalg.solve_triangular(u_diag8, eye8_b, upper=True).reshape(n_groups, 8, 8, 8)
+        u_locs_all = (
+            u64.reshape(n_groups, 64, n_groups, 64)
+            .diagonal(dim1=0, dim2=2)
+            .permute(2, 0, 1)
+            .contiguous()
+        )
 
         packed_parts: list[bytes] = []
         dq_full = torch.empty((m, k), dtype=torch.bfloat16, device=dev)
         sig_sum = 0.0
         err_sum = 0.0
         max_rt = 0.0
-        total_schur_err = 0.0
+        schur_err_acc = torch.zeros((), dtype=torch.float64, device=dev)
 
         for r0 in range(0, m, row_chunk):
             r1 = min(m, r0 + row_chunk)
@@ -1233,6 +1246,7 @@ def pack_e8_h64_pcwsc(
             sb_chunk = torch.empty((rm, n_groups), dtype=torch.uint8, device=dev)
             nibs_chunk = torch.empty((rm, n_groups, 8, 8), dtype=torch.uint8, device=dev)
             dec_rot_chunk = torch.empty((rm, k), dtype=torch.float64, device=dev)
+            row_ar = torch.arange(rm, device=dev)
 
             for g in range(n_groups):
                 c0 = g * 64
@@ -1240,50 +1254,46 @@ def pack_e8_h64_pcwsc(
                 b_init = b_work[:, c0:c1]
                 rms = torch.sqrt((b_init * b_init).mean(dim=-1)).clamp_min(1e-12)
                 base = (2.0 * rms) / 16.0
-                u_loc = u_locs[g]
-                invs_g = u_ss_invs[g]
+                u_loc = u_locs_all[g]
+                invs_g = u_ss_invs_all[g]
 
-                best_score = torch.full((rm,), float("inf"), dtype=torch.float64, device=dev)
-                best_sb = torch.ones((rm,), dtype=torch.uint8, device=dev)
-                best_nibs = torch.zeros((rm, 8, 8), dtype=torch.uint8, device=dev)
-                best_dec = torch.zeros((rm, 64), dtype=torch.float64, device=dev)
-                best_z = torch.zeros((rm, 64), dtype=torch.float64, device=dev)
+                sb_all, sc_all = _quantize_pos_scales_to_fp8_torch(
+                    (mults_t[:, None] * base[None, :]).reshape(-1), pos_lut_1_126
+                )
+                sc_col = sc_all.unsqueeze(-1)
+                inv_sc_col = 1.0 / sc_col
+                b_loc = b_init.unsqueeze(0).expand(n_m, rm, 64).reshape(n_m * rm, 64).clone()
+                z_loc = torch.empty((n_m * rm, 64), dtype=torch.float64, device=dev)
+                q_loc = torch.empty((n_m * rm, 64), dtype=torch.float64, device=dev)
+                n_loc = torch.empty((n_m * rm, 8, 8), dtype=torch.uint8, device=dev)
 
-                for mult in scale_mults:
-                    sb, sc = _quantize_pos_scales_to_fp8_torch(base * float(mult), pos_lut_1_126)
-                    inv_sc = 1.0 / sc.unsqueeze(-1)
-                    b_loc = b_init.clone()
-                    z_loc = torch.empty((rm, 64), dtype=torch.float64, device=dev)
-                    q_loc = torch.empty((rm, 64), dtype=torch.float64, device=dev)
-                    n_loc = torch.empty((rm, 8, 8), dtype=torch.uint8, device=dev)
+                for s in range(8):
+                    s0 = s * 8
+                    s1 = s0 + 8
+                    y8 = b_loc[:, s0:s1] * inv_sc_col
+                    nibs_s, c_shifted, rt = _quantize_e8_subblock_torch(y8, e8_b_mat, e8_shift)
+                    if rt > max_rt:
+                        max_rt = rt
+                    q8 = c_shifted * sc_col
+                    z8 = (b_loc[:, s0:s1] - q8) @ invs_g[s]
+                    n_loc[:, s] = nibs_s
+                    q_loc[:, s0:s1] = q8
+                    z_loc[:, s0:s1] = z8
+                    if s1 < 64:
+                        b_loc[:, s1:64].addmm_(z8, u_loc[s0:s1, s1:64], beta=1.0, alpha=-1.0)
 
-                    for s in range(8):
-                        s0 = s * 8
-                        s1 = s0 + 8
-                        y8 = b_loc[:, s0:s1] * inv_sc
-                        nibs_s, c_shifted, rt = _quantize_e8_subblock_torch(y8, e8_b_mat, e8_shift)
-                        if rt > max_rt:
-                            max_rt = rt
-                        q8 = c_shifted * sc.unsqueeze(-1)
-                        z8 = (b_loc[:, s0:s1] - q8) @ invs_g[s]
-                        n_loc[:, s] = nibs_s
-                        q_loc[:, s0:s1] = q8
-                        z_loc[:, s0:s1] = z8
-                        if s1 < 64:
-                            b_loc[:, s1:64].addmm_(z8, u_loc[s0:s1, s1:64], beta=1.0, alpha=-1.0)
-
-                    score = (z_loc * z_loc).sum(dim=-1)
-                    better = score < best_score
-                    best_score = torch.where(better, score, best_score)
-                    best_sb = torch.where(better, sb, best_sb)
-                    best_nibs = torch.where(better.unsqueeze(-1).unsqueeze(-1), n_loc, best_nibs)
-                    best_dec = torch.where(better.unsqueeze(-1), q_loc, best_dec)
-                    best_z = torch.where(better.unsqueeze(-1), z_loc, best_z)
+                scores = (z_loc * z_loc).sum(dim=-1).reshape(n_m, rm)
+                best_m = torch.argmin(scores, dim=0)
+                best_score = scores[best_m, row_ar]
+                best_sb = sb_all.reshape(n_m, rm)[best_m, row_ar]
+                best_nibs = n_loc.reshape(n_m, rm, 8, 8)[best_m, row_ar]
+                best_dec = q_loc.reshape(n_m, rm, 64)[best_m, row_ar]
+                best_z = z_loc.reshape(n_m, rm, 64)[best_m, row_ar]
 
                 sb_chunk[:, g] = best_sb
                 nibs_chunk[:, g] = best_nibs
                 dec_rot_chunk[:, c0:c1] = best_dec
-                total_schur_err += float(best_score.sum().item())
+                schur_err_acc = schur_err_acc + best_score.sum(dtype=torch.float64)
 
                 if c1 < k:
                     b_work[:, c1:k].addmm_(best_z, u64[c0:c1, c1:k], beta=1.0, alpha=-1.0)
@@ -1299,6 +1309,8 @@ def pack_e8_h64_pcwsc(
             sig_sum += float((w_sub * w_sub).sum().item())
             diff = w_sub - dq_sub
             err_sum += float((diff * diff).sum().item())
+
+        total_schur_err = float(schur_err_acc.item())
 
         raw_bytes = b"".join(packed_parts)
         exp_b = expected_packed_bytes((m, k), CODEC_E8_H64)
@@ -1794,12 +1806,21 @@ class PackedD4Linear:
         return cls(sb, codes, (m_rows, k_cols))
 
 
-def linear_packed_d4(x: Any, p: PackedD4Linear, cb_bf16: Any, pos_lut_bf16: Any) -> Any:
+def linear_packed_d4(
+    x: Any,
+    p: PackedD4Linear,
+    cb_bf16: Any,
+    pos_lut_bf16: Any,
+    h64_bf16: Any | None = None,
+) -> Any:
     import torch
     import torch.nn.functional as F
 
     m_rows, k_cols = p.shape
-    x_rot = fwht_orth_torch(x.float(), 64).to(dtype=cb_bf16.dtype)
+    if h64_bf16 is not None:
+        x_rot = torch.matmul(x.to(dtype=cb_bf16.dtype).reshape(-1, 64), h64_bf16).reshape(x.shape)
+    else:
+        x_rot = fwht_orth_torch(x.float(), 64).to(dtype=cb_bf16.dtype)
     with torch.no_grad():
         sc = pos_lut_bf16[p.scale_bytes.int()]
         w_rot = F.embedding(p.codes.int(), cb_bf16)
@@ -1971,48 +1992,54 @@ def _chunk_gdn_torch(
     tot_len = seq_len + pad_sz
     q = q * (float(dk) ** -0.5)
 
-    v_b = v * b.unsqueeze(-1)
-    k_b = k * b.unsqueeze(-1)
     num_chunks = tot_len // chunk_size
     q = q.reshape(bsz, n_heads, num_chunks, chunk_size, dk)
     k = k.reshape(bsz, n_heads, num_chunks, chunk_size, dk)
-    k_b = k_b.reshape(bsz, n_heads, num_chunks, chunk_size, dk)
-    v_b = v_b.reshape(bsz, n_heads, num_chunks, chunk_size, dv)
+    v = v.reshape(bsz, n_heads, num_chunks, chunk_size, dv)
+    b = b.reshape(bsz, n_heads, num_chunks, chunk_size)
     gf = gf.reshape(bsz, n_heads, num_chunks, chunk_size)
 
-    cum_dec = gf.cumsum(dim=-1)
-    dec_diff = cum_dec.unsqueeze(-1) - cum_dec.unsqueeze(-2)
     tril_mask = torch.tril(torch.ones((chunk_size, chunk_size), dtype=torch.bool, device=q.device))
     strict_triu = torch.triu(torch.ones((chunk_size, chunk_size), dtype=torch.bool, device=q.device), diagonal=0)
-    dec_mat = torch.where(tril_mask, dec_diff.clamp(max=30.0).exp(), torch.zeros_like(dec_diff))
-
-    attn = -(k_b @ k.transpose(-1, -2)) * dec_mat
-    attn = attn.masked_fill(strict_triu, 0.0)
-    eye = torch.eye(chunk_size, dtype=torch.float32, device=q.device)
-    inv_mat = torch.linalg.solve_triangular(eye - attn, eye.expand_as(attn), upper=False)
-
-    new_vals = inv_mat @ v_b
-    k_cumdec = inv_mat @ (k_b * cum_dec.exp().unsqueeze(-1))
-
-    intra_attn = (q @ k.transpose(-1, -2)) * dec_mat
     strict_upper = torch.triu(torch.ones((chunk_size, chunk_size), dtype=torch.bool, device=q.device), diagonal=1)
-    intra_attn = intra_attn.masked_fill(strict_upper, 0.0)
+    eye = torch.eye(chunk_size, dtype=torch.float32, device=q.device)
+    zero_cc = torch.zeros((1, 1, chunk_size, chunk_size), dtype=torch.float32, device=q.device)
 
     state = (
         torch.zeros((bsz, n_heads, dk, dv), dtype=torch.float32, device=q.device)
         if initial_state is None
         else initial_state.to(torch.float32)
     )
-    q = q * cum_dec.exp().unsqueeze(-1)
-    k = k * (cum_dec[..., -1:] - cum_dec).exp().unsqueeze(-1)
-    chunk_dec = cum_dec[..., -1].exp()[..., None, None]
 
     out_chunks: list[Any] = []
     for i in range(num_chunks):
-        v_new = new_vals[:, :, i] - k_cumdec[:, :, i] @ state
-        out_i = q[:, :, i] @ state + intra_attn[:, :, i] @ v_new
+        q_i = q[:, :, i]
+        k_i = k[:, :, i]
+        b_i = b[:, :, i].unsqueeze(-1)
+        kb_i = k_i * b_i
+        vb_i = v[:, :, i] * b_i
+        cd_i = gf[:, :, i].cumsum(dim=-1)
+        cd_exp_i = cd_i.exp()
+
+        dec_diff_i = cd_i.unsqueeze(-1) - cd_i.unsqueeze(-2)
+        dec_mat_i = torch.where(tril_mask, dec_diff_i.clamp(max=30.0).exp(), zero_cc)
+
+        attn_i = -(kb_i @ k_i.transpose(-1, -2)) * dec_mat_i
+        attn_i = attn_i.masked_fill(strict_triu, 0.0)
+        inv_i = torch.linalg.solve_triangular(eye - attn_i, eye.expand_as(attn_i), upper=False)
+
+        new_vals_i = inv_i @ vb_i
+        k_cumdec_i = inv_i @ (kb_i * cd_exp_i.unsqueeze(-1))
+
+        intra_i = ((q_i @ k_i.transpose(-1, -2)) * dec_mat_i).masked_fill(strict_upper, 0.0)
+        v_new_i = new_vals_i - k_cumdec_i @ state
+        q_scaled_i = q_i * cd_exp_i.unsqueeze(-1)
+        out_i = q_scaled_i @ state + intra_i @ v_new_i
         out_chunks.append(out_i)
-        state = state * chunk_dec[:, :, i] + k[:, :, i].transpose(-1, -2) @ v_new
+
+        k_scaled_i = k_i * (cd_i[..., -1:] - cd_i).exp().unsqueeze(-1)
+        chunk_dec_i = cd_i[..., -1].exp()[..., None, None]
+        state = state * chunk_dec_i + k_scaled_i.transpose(-1, -2) @ v_new_i
 
     out = torch.cat(out_chunks, dim=2)[:, :, :seq_len, :].transpose(1, 2).contiguous().to(initial_dtype)
     return out, (state if output_final_state else None)
@@ -2101,13 +2128,16 @@ class Qwen35TextModel:
         self._fp8_pos_lut_bf16 = torch.tensor(
             [fp8_e4m3fn_byte_to_float_py(b) for b in range(128)], dtype=torch.bfloat16, device=self.device
         )
+        self._h64_bf16 = fwht_orth_torch(
+            torch.eye(64, dtype=torch.float32, device=self.device), 64
+        ).to(dtype=torch.bfloat16).contiguous()
 
     def _lin(self, x: Any, key: str) -> Any:
         import torch.nn.functional as F
 
         w = self.sd[key]
         if isinstance(w, PackedD4Linear):
-            y = linear_packed_d4(x, w, self._d4_cb_bf16, self._fp8_pos_lut_bf16)
+            y = linear_packed_d4(x, w, self._d4_cb_bf16, self._fp8_pos_lut_bf16, self._h64_bf16)
         else:
             y = F.linear(x.to(w.dtype), w)
         if key in self.lora_modules:
@@ -2248,7 +2278,21 @@ class Qwen35TextModel:
             k_exp = k_st.repeat_interleave(n_rep, dim=1)
             v_exp = v_st.repeat_interleave(n_rep, dim=1)
             if attn_mask is not None:
-                attn_out = F.scaled_dot_product_attention(q_st, k_exp, v_exp, attn_mask=attn_mask, is_causal=False)
+                if seq_len > 1 and bsz > 8:
+                    chunks_a = []
+                    for mb in range(0, bsz, 8):
+                        chunks_a.append(
+                            F.scaled_dot_product_attention(
+                                q_st[mb : mb + 8],
+                                k_exp[mb : mb + 8],
+                                v_exp[mb : mb + 8],
+                                attn_mask=attn_mask[mb : mb + 8],
+                                is_causal=False,
+                            )
+                        )
+                    attn_out = torch.cat(chunks_a, dim=0)
+                else:
+                    attn_out = F.scaled_dot_product_attention(q_st, k_exp, v_exp, attn_mask=attn_mask, is_causal=False)
             else:
                 attn_out = F.scaled_dot_product_attention(q_st, k_exp, v_exp, is_causal=(seq_len > 1))
             attn_out = attn_out.transpose(1, 2).reshape(bsz, seq_len, a.num_attention_heads * a.head_dim)
@@ -2878,6 +2922,7 @@ def eval_nll_and_top64(
     teacher_top64: Sequence[tuple[Any, Any]] | None = None,
     *,
     capture_top64: bool = False,
+    batch_size: int = 8,
 ) -> tuple[dict[str, Any], list[tuple[Any, Any]]]:
     import torch
     import torch.nn.functional as F
@@ -2886,29 +2931,40 @@ def eval_nll_and_top64(
     tot_kl = 0.0
     tot_tok = 0
     captured: list[tuple[Any, Any]] = []
+    n_chunks = len(chunks)
+    bs = max(1, int(batch_size))
 
     with torch.no_grad():
-        for ci, ch in enumerate(chunks):
-            inp = torch.tensor([ch[:-1]], dtype=torch.int64, device=model.device)
-            tgt = torch.tensor([ch[1:]], dtype=torch.int64, device=model.device)
-            logits = model.forward(inp, caches=None)[0].float()
-            log_p = F.log_softmax(logits, dim=-1)
-            nll = float(F.nll_loss(log_p, tgt[0], reduction="sum").item())
-            tot_nll += nll
-            tot_tok += int(tgt.numel())
+        ci = 0
+        while ci < n_chunks:
+            ch0_len = len(chunks[ci])
+            end = min(ci + bs, n_chunks)
+            while end > ci + 1 and any(len(chunks[k]) != ch0_len for k in range(ci, end)):
+                end -= 1
+            batch_chunks = chunks[ci:end]
+            inp = torch.tensor([c[:-1] for c in batch_chunks], dtype=torch.int64, device=model.device)
+            tgt = torch.tensor([c[1:] for c in batch_chunks], dtype=torch.int64, device=model.device)
+            logits_b = model.forward(inp, caches=None)  # (B, L, V)
+            for bi in range(end - ci):
+                logits = logits_b[bi].float()
+                log_p = F.log_softmax(logits, dim=-1)
+                nll = float(F.nll_loss(log_p, tgt[bi], reduction="sum").item())
+                tot_nll += nll
+                tot_tok += int(tgt[bi].numel())
 
-            if capture_top64:
-                tv, ti = torch.topk(log_p, k=64, dim=-1)
-                captured.append((ti.to(device="cpu", dtype=torch.int32), tv.to(device="cpu", dtype=torch.float16)))
+                if capture_top64:
+                    tv, ti = torch.topk(log_p, k=64, dim=-1)
+                    captured.append((ti.to(device="cpu", dtype=torch.int32), tv.to(device="cpu", dtype=torch.float16)))
 
-            if teacher_top64 is not None:
-                ti_c, tv_c = teacher_top64[ci]
-                ti_d = ti_c.to(device=model.device, dtype=torch.int64)
-                t_lp = tv_c.to(device=model.device, dtype=torch.float32)
-                t_p = torch.softmax(t_lp, dim=-1)
-                s_lp = F.log_softmax(log_p.gather(-1, ti_d), dim=-1)
-                kl = float((t_p * (torch.log(t_p.clamp_min(1e-12)) - s_lp)).sum(dim=-1).sum().item())
-                tot_kl += kl
+                if teacher_top64 is not None:
+                    ti_c, tv_c = teacher_top64[ci + bi]
+                    ti_d = ti_c.to(device=model.device, dtype=torch.int64)
+                    t_lp = tv_c.to(device=model.device, dtype=torch.float32)
+                    t_p = torch.softmax(t_lp, dim=-1)
+                    s_lp = F.log_softmax(log_p.gather(-1, ti_d), dim=-1)
+                    kl = float((t_p * (torch.log(t_p.clamp_min(1e-12)) - s_lp)).sum(dim=-1).sum().item())
+                    tot_kl += kl
+            ci = end
 
     mean_nll = tot_nll / float(max(tot_tok, 1))
     res: dict[str, Any] = {
@@ -2930,31 +2986,32 @@ def run_p6_prompts(
     schmitt_cfg: SchmittConfig | None = None,
 ) -> list[dict[str, Any]]:
     prot_ids = get_protected_stop_ids(tokenizer, stop_ids)
+    all_pids = [tokenizer.encode(format_lean_prompt_p6(item["theorem"])).ids for item in PURE_INIT_LEAN_PROMPTS]
+    seeds = [1000 + i for i in range(len(PURE_INIT_LEAN_PROMPTS))]
+    t0 = time.perf_counter()
+    gens, telems = model.generate_batch(
+        all_pids,
+        max_new_tokens=max_new_tokens,
+        stop_ids=stop_ids,
+        temperature=0.0,
+        top_p=1.0,
+        seeds=seeds,
+        schmitt_cfg=schmitt_cfg,
+        protected_ids=prot_ids,
+    )
+    dt = max(time.perf_counter() - t0, 1e-6)
+    tot_gen = sum(len(g) for g in gens)
     outs: list[dict[str, Any]] = []
-    for i, item in enumerate(PURE_INIT_LEAN_PROMPTS):
-        pids = tokenizer.encode(format_lean_prompt_p6(item["theorem"])).ids
-        t0 = time.perf_counter()
-        gens, telems = model.generate_batch(
-            [pids],
-            max_new_tokens=max_new_tokens,
-            stop_ids=stop_ids,
-            temperature=0.0,
-            top_p=1.0,
-            seeds=[1000 + i],
-            schmitt_cfg=schmitt_cfg,
-            protected_ids=prot_ids,
-        )
-        dt = max(time.perf_counter() - t0, 1e-6)
-        gen_ids = gens[0]
+    for item, pids, gen_ids, telem in zip(PURE_INIT_LEAN_PROMPTS, all_pids, gens, telems):
         outs.append(
             {
                 "id": item["id"],
                 "theorem": item["theorem"],
                 "prompt_tokens": len(pids),
                 "gen_tokens": len(gen_ids),
-                "tok_s": round(len(gen_ids) / dt, 2),
+                "tok_s": round(tot_gen / dt, 2),
                 "output_text": tokenizer.decode(gen_ids, skip_special_tokens=True),
-                "schmitt": telems[0],
+                "schmitt": telem,
             }
         )
     return outs
@@ -2998,7 +3055,9 @@ def run_eval_80_arm(
     for sample_idx in range(k_eval):
         temp_s = 0.0 if sample_idx == 0 else float(temperature)
         top_p_s = 1.0 if sample_idx == 0 else float(top_p)
-        for b0 in range(0, len(encoded_sorted), eval_bs):
+        n_batches = (len(encoded_sorted) + eval_bs - 1) // eval_bs
+        for b_num, b0 in enumerate(range(0, len(encoded_sorted), eval_bs), start=1):
+            t_b = time.perf_counter()
             batch = encoded_sorted[b0 : b0 + eval_bs]
             p_lists = [x[2] for x in batch]
             seeds = [(base_seed * 1000003 + x[0] * 97 + sample_idx * 17) & 0x7FFFFFFF for x in batch]
@@ -3011,6 +3070,12 @@ def run_eval_80_arm(
                 seeds=seeds,
                 schmitt_cfg=schmitt_cfg,
                 protected_ids=prot_ids,
+            )
+            b_toks = sum(len(g) for g in gens)
+            b_dt = max(time.perf_counter() - t_b, 1e-6)
+            log(
+                f"  [{arm_name}] s{sample_idx + 1}/{k_eval} b{b_num}/{n_batches} "
+                f"(bs={len(batch)}, toks={b_toks}, dt={b_dt:.1f}s, {b_toks / b_dt:.1f} tok/s)"
             )
             for (orig_idx, rec, pids), g_ids, tel in zip(batch, gens, telems):
                 total_gen_tokens += len(g_ids)

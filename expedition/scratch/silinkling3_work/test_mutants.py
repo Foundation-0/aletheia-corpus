@@ -128,6 +128,36 @@ def run_all_mutant_tests(src_dir: Path) -> dict[str, str]:
         null_orth_20p=v2_20, eps_star=0.5,
     )
     _require(not g_reg["gate_b_ship_go"], "M5c: accuracy regression must trigger NO-GO")
+
+    # M5d: v2_baseline=20/20, default-ON Schmitt-PAC regresses 18/20, loop-REM holds 20/20 + beats null -> opt-in Schmitt-PAC arm
+    v2_20_perf = {**v2_20, "n_correct": 20, "n_stalled": 0}
+    spac_reg = {**spac_20, "n_correct": 18, "n_stalled": 0}
+    g_optin = har.evaluate_release_gates(
+        v2_kld_ppl=v2_kld, v2_dream={"dream_amp_l23_over_l0": 6.2865}, v2_concise={"n_correct": 9}, v2_trap8={"n_correct": 2},
+        v2_20p=v2_20_perf, v2_spac_20p=spac_reg,
+        rem_kld_ppl={"wt2_kld": 0.00154}, rem_dream={"dream_amp_l23_over_l0": 6.178}, rem_concise={"n_correct": 9}, rem_trap8={"n_correct": 3},
+        rem_20p=v2_20_perf, v3_compound_20p=spac_reg,
+        null_orth_kld_ppl={"wt2_kld": 0.00137}, null_orth_dream={"dream_amp_l23_over_l0": 6.275}, null_orth_concise={"n_correct": 9}, null_orth_trap8={"n_correct": 3},
+        null_orth_20p=None, eps_star=0.75,
+    )
+    _require(
+        g_optin["gate_a_keep_loop_rem"]
+        and g_optin["gate_b_ship_go"]
+        and not g_optin["schmitt_pac_default_on"]
+        and g_optin["selected_arm"] == "v3_loop_rem_with_opt_in_schmitt_pac",
+        f"M5d: expected v3_loop_rem_with_opt_in_schmitt_pac GO, got {g_optin}",
+    )
+
+    # M5e: v2_baseline=20/20, BOTH loop-REM (19/20) and v2_spac (18/20) regress -> strict NO-GO!
+    g_both_reg = har.evaluate_release_gates(
+        v2_kld_ppl=v2_kld, v2_dream={"dream_amp_l23_over_l0": 6.2865}, v2_concise={"n_correct": 9}, v2_trap8={"n_correct": 2},
+        v2_20p=v2_20_perf, v2_spac_20p=spac_reg,
+        rem_kld_ppl={"wt2_kld": 0.00154}, rem_dream={"dream_amp_l23_over_l0": 6.178}, rem_concise={"n_correct": 9}, rem_trap8={"n_correct": 3},
+        rem_20p={**v2_20_perf, "n_correct": 19}, v3_compound_20p=spac_reg,
+        null_orth_kld_ppl={"wt2_kld": 0.00137}, null_orth_dream={"dream_amp_l23_over_l0": 6.275}, null_orth_concise={"n_correct": 9}, null_orth_trap8={"n_correct": 3},
+        null_orth_20p=None, eps_star=0.75,
+    )
+    _require(not g_both_reg["gate_a_keep_loop_rem"] and not g_both_reg["gate_b_ship_go"], f"M5e: expected NO-GO when REM < 20/20, got {g_both_reg}")
     results["M5_release_gate_mutants"] = "KILLED_OK"
 
     # M6: Neutral receipt guard mutant kill

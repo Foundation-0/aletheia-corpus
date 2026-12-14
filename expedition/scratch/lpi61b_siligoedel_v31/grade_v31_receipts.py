@@ -40,7 +40,12 @@ def exact_mcnemar_two_sided_p(b_wins: int, c_losses: int) -> float:
     return min(1.0, round(2.0 * tail, 8))
 
 
-def grade_p6_arm(p6_items: Sequence[Mapping[str, Any]], *, lean_timeout_s: float = 20.0) -> dict[str, Any]:
+def grade_p6_arm(
+    p6_items: Sequence[Mapping[str, Any]],
+    *,
+    lean_timeout_s: float = 20.0,
+    memo: dict[tuple[str, str], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     """Grade canonical p1..p6 Pure-Init Lean 4 prompts via lean 4.36.0 + leanchecker --fresh."""
     by_id = {p["id"]: p for p in PURE_INIT_LEAN_PROMPTS}
     results: list[dict[str, Any]] = []
@@ -53,20 +58,27 @@ def grade_p6_arm(p6_items: Sequence[Mapping[str, Any]], *, lean_timeout_s: float
         sig = str(canon["theorem"]).strip()
         if sig.endswith(":= by"):
             sig = sig[:-5].strip()
-        ver = verify_proof(
-            context_prefix="",
-            expected_statement_signature=sig,
-            theorem_name=str(canon["name"]),
-            candidate_text=str(item.get("output_text", "")),
-            axiom_mode="pure_init",
-            submission_mode="auto",
-            unwrap_markdown=True,
-            use_leanchecker_fresh=True,
-            allow_shaped_partial=False,
-            lean_timeout_s=lean_timeout_s,
-            leanchecker_timeout_s=60.0,
-            lean_threads=1,
-        )
+        cand_txt = str(item.get("output_text", ""))
+        cache_key = (pid, cand_txt)
+        if memo is not None and cache_key in memo:
+            ver = memo[cache_key]
+        else:
+            ver = verify_proof(
+                context_prefix="",
+                expected_statement_signature=sig,
+                theorem_name=str(canon.get("name", pid)),
+                candidate_text=cand_txt,
+                axiom_mode="pure_init",
+                submission_mode="auto",
+                unwrap_markdown=True,
+                use_leanchecker_fresh=True,
+                allow_shaped_partial=False,
+                lean_timeout_s=lean_timeout_s,
+                leanchecker_timeout_s=60.0,
+                lean_threads=1,
+            )
+            if memo is not None:
+                memo[cache_key] = ver
         ok = bool(ver.get("verified") is True and ver.get("leanchecker_fresh_ok") is True and ver.get("axiom_ok") is True)
         if ok:
             passed += 1
@@ -80,7 +92,7 @@ def grade_p6_arm(p6_items: Sequence[Mapping[str, Any]], *, lean_timeout_s: float
         results.append(
             {
                 "id": pid,
-                "name": str(canon["name"]),
+                "name": str(canon.get("name", pid)),
                 "verified": ok,
                 "leanchecker_fresh_ok": bool(ver.get("leanchecker_fresh_ok") is True),
                 "axiom_ok": bool(ver.get("axiom_ok") is True),
@@ -157,10 +169,10 @@ def evaluate_release_gates(
 
     v3_lora_numina_nll = float(job_a_receipt["eval_parity"]["v3_lora_numina"]["nll"])
     v3_lora_pure_nll = float(job_a_receipt["eval_parity"]["v3_lora_pure_init"]["nll"])
-    # Published SiliGoedel-V3 LoRA Numina top-64 KLD = 0.088269 (from SiliGoedel-V3 receipt)
+    # Exact published SiliGoedel-V3 receipts (from SiliGoedel-V3/STAGE1_VERDICT.json):
     # Track 2 computes exact KLD against the identical BF16 teacher on the identical 32 Numina eval chunks
-    v3_published_lora_kld = 0.088269
-    v3_published_zs_kld = 0.387641
+    v3_published_lora_kld = 0.154938
+    v3_published_zs_kld = 0.387614
 
     arm_checks: dict[str, Any] = {}
     for arm_name in ("Arm_T1_V3_Schmitt", "Arm_T2_LoRA", "Arm_T2_LoRA_Schmitt"):
@@ -340,9 +352,10 @@ def main() -> None:
         ja_dir / "candidates_Arm_V3_Base.jsonl",
         ja_dir / "candidates_Arm_T1_V3_Schmitt.jsonl",
     ]
+    p6_memo: dict[tuple[str, str], dict[str, Any]] = {}
     p6_graded: dict[str, Any] = {
-        "Arm_V3_Base": grade_p6_arm(ja_rec["p6_Arm_V3_Base"]),
-        "Arm_T1_V3_Schmitt": grade_p6_arm(ja_rec["p6_Arm_T1_V3_Schmitt"]),
+        "Arm_V3_Base": grade_p6_arm(ja_rec["p6_Arm_V3_Base"], memo=p6_memo),
+        "Arm_T1_V3_Schmitt": grade_p6_arm(ja_rec["p6_Arm_T1_V3_Schmitt"], memo=p6_memo),
     }
 
     jb_rec: dict[str, Any] | None = None
@@ -360,18 +373,20 @@ def main() -> None:
             ("Arm_T2_LoRA_Schmitt", "p6_Arm_T2_LoRA_Schmitt"),
         ):
             if pk in jb_rec:
-                p6_graded[k] = grade_p6_arm(jb_rec[pk])
+                p6_graded[k] = grade_p6_arm(jb_rec[pk], memo=p6_memo)
 
     out_path = Path(args.out_file)
     merged_path = out_path.parent / "merged_candidates_for_grading.jsonl"
     merge_candidate_jsonls(cand_files, merged_path)
 
     eval80_report_path = out_path.parent / "eval80_lean_graded_report.json"
+    split_stem = Path(args.split_file).stem
+    canonical_split_name = "test_pure_init" if split_stem == "test_eval_80" else split_stem
     eval80_summary = grade_candidates(
-        split_file=Path(args.split_file),
         candidates_path=merged_path,
-        out_path=eval80_report_path,
+        split_name=canonical_split_name,
         group_key="arm",
+        report_out=eval80_report_path,
         lean_timeout_s=20.0,
         leanchecker_timeout_s=90.0,
     )
@@ -389,7 +404,7 @@ def main() -> None:
         "p6_leanchecker_fresh": p6_graded,
         "eval80_summary_by_group": eval80_summary["summary_by_group"],
         "eval80_total_axiom_violations": eval80_summary["total_axiom_violations"],
-        "eval80_unique_verified": eval80_summary["unique_pairs_verified"],
+        "eval80_unique_verified": eval80_summary["unique_candidates_verified"],
         "release_decision": gate_eval,
     }
     sha = write_sealed_json(out_path, final_doc)
