@@ -354,6 +354,8 @@ All public permissive (`MIT` / `Apache-2.0` / `BSD-*` / `0BSD` / `WTFPL`) extern
 | **`kohsukeide/weight-edit-files`** | **404 / Does not exist** | Blog URL (`kohsukeide.github.io/blog/posts/weight-edit-files/`); code lives in `KohsukeIde/next-token-diffs`; `NO_ACTION`. |
 | **`kmswin1/MoEZip`** (`P642`, NeurIPS 2026) | `Apache-2.0`, `2★`, `0` PRs/issues | Placeholder repo (`README.md` + `LICENSE` only, code not yet uploaded); watch-only `NO_ACTION`. |
 | **`yandex-research/flamia-blackwell-attention`** (`P641`), **`chiennv2000/orthrus`** (`P643`), **`RuoranXu/ViaLean`** (`P644`), **`frenzymath/LeanSearch-v2`** (`P645`) | `BSD-3-Clause` / `MIT` / `MIT` / `Apache-2.0` | Audited clean, watch-only / clean-room research adoption; `NO_ACTION`. |
+| **`lflowers01/oeis-a355350`** (`P647`, `LPI-81`, `main@64042aef`) | `Apache-2.0`, `0` PRs/branches | Audited clean (`10` Lean `4.36.0` files `5,864L`, `0` bad markers, Palomar `comparator`+`con-ron`+`nanoda_bin` `PASS`, selftest & 0-shared-code exact-$\mathbb{Q}$ PASS); `NO_ACTION` on upstream repo (engage via Raz's `apros` reply inviting Lucas's PRs on `Foundation-0/math0` & `ground0`). |
+| **`Vector-Mosaic/mathematical-proofs`** (`P648`, `LPI-82`, `main@9972157a`) & **`Vector-Mosaic/protocol-runner`** (`P648` `SOP-10`) | `Apache-2.0` + `CC-BY-4.0` / `0` PRs/issues | Audited clean (`3,952` Lean files `890,070L`, `0` bad markers, `SHA256SUMS` + `Checks.md` bit-exact, `computations/check_examples.py` + $\mathbb{F}_{103}$ `0` zero-div hits); watch-only / clean-room pattern adoption with attribution; `NO_ACTION`. |
 
 ---
 
