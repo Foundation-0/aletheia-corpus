@@ -175,46 +175,125 @@ def compute_schmitt_intervention_audit(
     cand_files_by_arm: Mapping[str, Path],
     eval80_report: Mapping[str, Any],
 ) -> dict[str, dict[str, Any]]:
-    """Audit Schmitt trigger counts and false-positive disruptions per arm from candidates JSONLs."""
-    verified_keys_by_arm: dict[str, set[tuple[str, int]]] = {}
-    # Extract verified (record_id, sample_index) from candidates + graded report if available
+    """Audit Schmitt trigger counts, latches, and false-positive disruptions per arm from candidates JSONLs."""
     groups_summary = eval80_report.get("summary_by_group", {})
-    # Also parse exported failures if present or compute directly from per-arm trigger metadata
+    anchor_solved = set(groups_summary.get("Arm_V32_Anchor_Repro", {}).get("solved_record_ids", []))
     out: dict[str, dict[str, Any]] = {}
     for arm_name, path in sorted(cand_files_by_arm.items()):
         rows = [json.loads(ln) for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
         n_total = len(rows)
         n_triggered = 0
         total_interventions = 0
+        total_latches = 0
         triggered_records: list[dict[str, Any]] = []
         for r in rows:
             sch = r.get("schmitt")
-            iv = int(sch.get("interventions", 0)) if isinstance(sch, Mapping) else 0
-            if iv > 0:
+            if isinstance(sch, Mapping):
+                iv = int(sch.get("n_interventions", sch.get("interventions", 0)) or 0)
+                lat = int(sch.get("n_latches", 0) or 0)
+            else:
+                iv = 0
+                lat = 0
+            if iv > 0 or lat > 0:
                 n_triggered += 1
                 total_interventions += iv
+                total_latches += lat
                 triggered_records.append(
                     {
                         "record_id": str(r["record_id"]),
-                        "sample_index": int(r.get("sample_index", 0)),
+                        "sample_index": int(r.get("sample_index", r.get("sample_idx", 0))),
                         "interventions": iv,
+                        "latches": lat,
                         "truncated": bool(r.get("truncated", False)),
                     }
                 )
         g_sum = groups_summary.get(arm_name, {})
         solved_ids = set(g_sum.get("solved_record_ids", []))
-        # Count triggered attempts on theorems solved by Arm_V32_Anchor_Repro that failed in this arm
-        anchor_solved = set(groups_summary.get("Arm_V32_Anchor_Repro", {}).get("solved_record_ids", []))
-        fp_on_anchor_solved = sum(
-            1 for tr in triggered_records if (tr["record_id"] in anchor_solved and tr["record_id"] not in solved_ids)
-        )
+        fp_att_records = [
+            tr for tr in triggered_records if (tr["record_id"] in anchor_solved and tr["record_id"] not in solved_ids)
+        ]
+        fp_theorems = sorted({tr["record_id"] for tr in fp_att_records})
         out[arm_name] = {
             "total_attempts": n_total,
             "attempts_with_schmitt_trigger": n_triggered,
             "total_schmitt_interventions": total_interventions,
-            "schmitt_fp_disruptions_vs_anchor_solved": fp_on_anchor_solved,
+            "total_schmitt_latches": total_latches,
+            "schmitt_fp_disruptions_vs_anchor_solved": len(fp_theorems),
+            "schmitt_fp_triggered_attempts_on_lost_anchor": len(fp_att_records),
+            "schmitt_fp_lost_anchor_record_ids": fp_theorems,
             "triggered_attempts": triggered_records,
         }
+    return out
+
+
+def compute_rollout_diversity_diagnostics(
+    cand_files_by_arm: Mapping[str, Path],
+    eval80_report: Mapping[str, Any],
+) -> dict[str, dict[str, Any]]:
+    """Quantify multi-sample rollout diversity and mode sharpening across k=4 samples per theorem."""
+    groups_summary = eval80_report.get("summary_by_group", {})
+    out: dict[str, dict[str, Any]] = {}
+    for arm_name, path in sorted(cand_files_by_arm.items()):
+        rows = [json.loads(ln) for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        by_rec: dict[str, list[str]] = {}
+        s0_lens: list[int] = []
+        s13_lens: list[int] = []
+        all_lens: list[int] = []
+        for r in rows:
+            rid = str(r["record_id"])
+            txt = str(r.get("raw_text", r.get("output_text", ""))).strip()
+            by_rec.setdefault(rid, []).append(txt)
+            ntok = int(r.get("n_gen_tokens", r.get("gen_tokens", 0)))
+            all_lens.append(ntok)
+            sidx = int(r.get("sample_idx", r.get("sample_index", 0)))
+            if sidx == 0:
+                s0_lens.append(ntok)
+            else:
+                s13_lens.append(ntok)
+        uniq_counts = [len(set(vs)) for vs in by_rec.values()]
+        n_theorems = max(1, len(uniq_counts))
+        g_sum = groups_summary.get(arm_name, {})
+        pass4 = int(g_sum.get("pass_at_k_count", 0))
+        pass1 = int(g_sum.get("pass_at_1_count", 0))
+        ver_att = int(g_sum.get("verified_attempts", 0))
+        out[arm_name] = {
+            "n_theorems": len(uniq_counts),
+            "mean_unique_raw_texts_per_4": round(sum(uniq_counts) / float(n_theorems), 4),
+            "all4_unique_theorems": sum(1 for u in uniq_counts if u == 4),
+            "theorems_with_duplicate_rollouts": sum(1 for u in uniq_counts if u < 4),
+            "all4_identical_theorems": sum(1 for u in uniq_counts if u == 1),
+            "mean_gen_tokens_all": round(sum(all_lens) / float(max(1, len(all_lens))), 2),
+            "mean_gen_tokens_s0_greedy": round(sum(s0_lens) / float(max(1, len(s0_lens))), 2),
+            "mean_gen_tokens_s1_to_3": round(sum(s13_lens) / float(max(1, len(s13_lens))), 2),
+            "hit_max_384_attempts": sum(1 for t in all_lens if t >= 384),
+            "verified_attempts_per_solved_theorem": round(ver_att / float(pass4), 4) if pass4 > 0 else None,
+            "pass4_over_pass1_ratio": round(pass4 / float(pass1), 4) if pass1 > 0 else None,
+        }
+    return out
+
+
+def compute_pairwise_causal_comparisons(eval80_report: Mapping[str, Any]) -> dict[str, Any]:
+    """Compute exact McNemar comparisons and subset containment across candidate arms."""
+    groups = eval80_report.get("summary_by_group", {})
+    pairs = [
+        ("Arm_V32_SNREM_USWS_vs_Arm_V33_FWHT_DC_SleepReplay_K2", "Arm_V33_FWHT_DC_SleepReplay_K2", "Arm_V32_SNREM_USWS"),
+        ("Arm_V32_SNREM_USWS_vs_Arm_Null_MatchedCompute_K2", "Arm_Null_MatchedCompute_K2", "Arm_V32_SNREM_USWS"),
+        ("Arm_V33_FWHT_DC_SleepReplay_K2_vs_Arm_Null_MatchedCompute_K2", "Arm_Null_MatchedCompute_K2", "Arm_V33_FWHT_DC_SleepReplay_K2"),
+    ]
+    out: dict[str, Any] = {}
+    for label, base_name, cand_name in pairs:
+        if base_name in groups and cand_name in groups:
+            out[label] = compare_arms_mcnemar(groups[base_name], groups[cand_name])
+    if "Arm_V32_SNREM_USWS" in groups:
+        s1 = set(groups["Arm_V32_SNREM_USWS"]["solved_record_ids"])
+        if "Arm_V33_FWHT_DC_SleepReplay_K2" in groups:
+            s2 = set(groups["Arm_V33_FWHT_DC_SleepReplay_K2"]["solved_record_ids"])
+            out["arm2_pass4_subset_of_arm1"] = bool(s2.issubset(s1))
+            out["arm1_union_arm2_pass4_count"] = len(s1 | s2)
+        if "Arm_Null_MatchedCompute_K2" in groups:
+            s3 = set(groups["Arm_Null_MatchedCompute_K2"]["solved_record_ids"])
+            out["arm3_pass4_subset_of_arm1"] = bool(s3.issubset(s1))
+            out["arm1_union_arm3_pass4_count"] = len(s1 | s3)
     return out
 
 
@@ -517,7 +596,32 @@ def run_unit_selftest() -> None:
     require(_run_case(bad_disc=True)["go_publish_hf"] is False, "G10_NVML", "bad disclaimer must not promote")
     # 11. Archive > 8.0 GiB -> must not promote
     require(_run_case(gib=8.05)["go_publish_hf"] is False, "G11_GIB", ">8GiB must not promote")
-    print("GRADE_V33_UNIT_SELFTEST_OK (11/11 promote-gate boundaries verified)")
+    # 12. Schmitt audit must read n_interventions & n_latches accurately (regression check)
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        p_anc = Path(td) / "anc.jsonl"
+        p_cnd = Path(td) / "cnd.jsonl"
+        p_anc.write_text(
+            json.dumps({"record_id": "r1", "sample_idx": 0, "schmitt": {"n_interventions": 0, "n_latches": 0}}) + "\n",
+            encoding="utf-8",
+        )
+        p_cnd.write_text(
+            json.dumps({"record_id": "r1", "sample_idx": 0, "schmitt": {"n_interventions": 8, "n_latches": 1}}) + "\n",
+            encoding="utf-8",
+        )
+        aud = compute_schmitt_intervention_audit(
+            {"Arm_V32_Anchor_Repro": p_anc, "Arm_V32_SNREM_USWS": p_cnd},
+            {
+                "summary_by_group": {
+                    "Arm_V32_Anchor_Repro": {"solved_record_ids": ["r1"]},
+                    "Arm_V32_SNREM_USWS": {"solved_record_ids": []},
+                }
+            },
+        )
+        require(aud["Arm_V32_SNREM_USWS"]["total_schmitt_interventions"] == 8, "G12_SCH_IV", "must read n_interventions")
+        require(aud["Arm_V32_SNREM_USWS"]["total_schmitt_latches"] == 1, "G12_SCH_LAT", "must read n_latches")
+        require(aud["Arm_V32_SNREM_USWS"]["schmitt_fp_disruptions_vs_anchor_solved"] == 1, "G12_SCH_FP", "must flag FP")
+    print("GRADE_V33_UNIT_SELFTEST_OK (12/12 promote-gate + Schmitt audit boundaries verified)")
 
 
 def main() -> None:
@@ -526,6 +630,7 @@ def main() -> None:
     p.add_argument("--receipts-dir", type=str, default="")
     p.add_argument("--split-file", type=str, default="test_eval_80.jsonl")
     p.add_argument("--out-file", type=str, default="")
+    p.add_argument("--reuse-eval80-report", type=str, default="")
     args = p.parse_args()
 
     if args.unit_selftest_only:
@@ -562,22 +667,35 @@ def main() -> None:
             p6_graded[arm_name] = grade_p6_arm(items, memo=p6_memo)
 
     out_path = Path(args.out_file)
-    merged_path = out_path.parent / "merged_v33_candidates_for_grading.jsonl"
-    merge_candidate_jsonls(cand_files, merged_path)
+    if args.reuse_eval80_report:
+        from siligoedel_v32b_core import canonical_json_bytes
+        import hashlib
+        rep_path = Path(args.reuse_eval80_report)
+        raw_rep = json.loads(rep_path.read_text(encoding="utf-8"))
+        claimed_sha = str(raw_rep.get("receipt_sha256", ""))
+        body = {k: v for k, v in raw_rep.items() if k != "receipt_sha256"}
+        actual_sha = hashlib.sha256(canonical_json_bytes(body)).hexdigest()
+        require(claimed_sha == actual_sha, "REUSE_REPORT_SHA_MISMATCH", f"{claimed_sha} != {actual_sha}")
+        eval80_summary = raw_rep
+    else:
+        merged_path = out_path.parent / "merged_v33_candidates_for_grading.jsonl"
+        merge_candidate_jsonls(cand_files, merged_path)
 
-    eval80_report_path = out_path.parent / "lean_eval_80_report.json"
-    split_stem = Path(args.split_file).stem
-    canonical_split_name = "test_pure_init" if split_stem == "test_eval_80" else split_stem
-    eval80_summary = grade_candidates(
-        candidates_path=merged_path,
-        split_name=canonical_split_name,
-        group_key="arm",
-        report_out=eval80_report_path,
-        lean_timeout_s=20.0,
-        leanchecker_timeout_s=90.0,
-    )
+        eval80_report_path = out_path.parent / "lean_eval_80_report.json"
+        split_stem = Path(args.split_file).stem
+        canonical_split_name = "test_pure_init" if split_stem == "test_eval_80" else split_stem
+        eval80_summary = grade_candidates(
+            candidates_path=merged_path,
+            split_name=canonical_split_name,
+            group_key="arm",
+            report_out=eval80_report_path,
+            lean_timeout_s=20.0,
+            leanchecker_timeout_s=90.0,
+        )
 
     schmitt_audit = compute_schmitt_intervention_audit(cand_files_by_arm, eval80_summary)
+    diversity_diag = compute_rollout_diversity_diagnostics(cand_files_by_arm, eval80_summary)
+    pairwise_causal = compute_pairwise_causal_comparisons(eval80_summary)
     gate_eval = evaluate_v33_promote_gates(
         cloud_receipt=cloud_receipt,
         eval80_summary=eval80_summary,
@@ -593,6 +711,8 @@ def main() -> None:
         "eval80_total_axiom_violations": eval80_summary["total_axiom_violations"],
         "eval80_unique_verified": eval80_summary["unique_candidates_verified"],
         "schmitt_intervention_audit": schmitt_audit,
+        "rollout_diversity_diagnostics": diversity_diag,
+        "pairwise_causal_comparisons": pairwise_causal,
         "release_decision": gate_eval,
     }
     sha = write_sealed_json(out_path, final_doc)
