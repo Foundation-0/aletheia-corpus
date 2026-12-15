@@ -45,6 +45,7 @@
 - C76(#7819,+322[]->**+1,647[]/21PR/7r**,R24 CL,WIP `20/25`,alpoge `15/15` mrg):pc#43@13ad276f(177[] AtiyahSutcliffeH3,`2,183/2,183` af8254b1,$D_2=1$,$\mathbb{H}^3$ face `65/64`,tet `1089/1024`,R26A);sq#191@7e84480c(145[] prokv-fwht-exact,`1,029/1,029` e11c5a37,key $2.867x\ge 2$,logit $2.747x\ge 2$,Pre+FWHT `8/8`,fast `123755207/51653120`,slow $1.105x$,H4-clean,R25L3);verge#17@ab00431d(`6/6` tamper)+g0#54@b3996543(37p/8,063pub/14,106comb,R24 100% CL);alpoge `15/15`(#254,#261 mrg).
 - C77(#7821,+104[]->**+1,751[]/23PR/7r**,R25 CL,WIP `19/25`,alpoge#320):pc#44@241112e9(23[] MaxwellN5,`3/3` b9c3c968,$3h^3=4$: $h=\frac{28}{25}$ `18>16` (7,11) v $h=1$ 10 (3,7),R25 100% CL);gfq#27@25e49b89(81[] QuditMacWilliams,`3,484/3,484` 7f66cf54,$T_D(T_D(P))=D^{2n}P$,[[5,1,3]]_D MDS [1,0,0,0,5(D^2-1),(D^2-1)(D^2-4)],[[3,1,2]]_3,[[4,1,3]]_D/[[5,2,3]]_D Farkas+[[7,1,4]]_2 wall [49,13,7,3],R27L2);alpoge#320@410a1800(Solo#16,0USD muse-ember,BombieriLangHeights +44L,P.M08862/M28292).
 - C78(#7823,+91[]->**+1,842[]/24PR/8r+a#159 9th**,R27&R3 CL,WIP `17/25`,alpoge#330):verge#18@cc0be07c(+91/169[] VergeCore,`860/860` 5c7d6775,$\varepsilon<\frac{1}{31}$ $L(Q_{1/32})=-\frac{1}{4}$,rank-14 $S^3$ $\gamma\le -\frac{1}{31}<0$,Reznick $3S_2 Q_{CL}=3(w^3-xyz)^2+\sum B$,$S^2$ cubic $xyz$,R27 100% CL);aletheia#159@35d81742(opus H4-clean,P_CTW,`501` tests,`49/49` b401bec4,`12/12` mut,`14/14` struct,`16/16` lex,R3 100% CL);alpoge#330@c9051c8e(Solo#17,0USD muse-ember,EffectiveMordell +30L,`15/15` mrg+`2/2` open);Stg1:i64-Gram(`104/104` 4c3fed27,`0/11->11/11`,n=64 `2/2`,`8/8` kills,`10/10` Bareiss)&C2-TS-NeDO(`639/639` 7b2107fa,$K_{1,3}$ CM `-32` v `4/3`,Lean->cont).
+- C79(#7825,+279[]->**+2,121[]/26PR/9r**,R10&R12 CL,WIP `15/25`,alpoge `17/17` mrg+#346/#348):cont#70@2be89a93(+191[] Thomson-Schur/ResGram/FL,`639/639` 87c6594a,`17/17`,R10 CL);cont#71@7e8e57d0(+88[] D3-Jerk,`90/90` c969ada7,`15/15`,HWI608/609/618,$|H_k(-1)|^2=4/16/64$,32/1024/32768x,k3=0,honest Jury,R12 CL);verge#19@a498179a(opus H4-clean,Gate-G4 `10/10` kills,`25/25` unit,8b27b9f2,R18Pt2;Pt1 t55554);alpoge `17/17` mrg(#320/#330)+#346@96e8c4b2/#348@a8427aae(0USD muse);Stg1 R13 endocrine(`15/15` 1ddfd6c9,`59/59`,$K_{crit}=\frac{25}{4}$,HWI644/645).
 - C75(#7817,+190[]->**+1,325[]/19PR/6r**,WIP `21/25`):m0#126@dd583881(92[] EllipticTwistTrace2D,`63,120/63,120` cfa84f96,24/24,$T(g)T(h)=T(gh)+\delta(h)T(gh^{-1})$,$E_5$: $P=(\frac{25}{4},\frac{75}{8}),2P=(\frac{1681}{144},-\frac{62279}{1728})$,$E_{11,13}$: $Q=(\frac{537}{4},-\frac{26109}{8})$,$\Delta=-2^{12}3^{12}\cdot 11\cdot 13^6$,$a_p(E_d)=(\frac{d}{p})a_p(E)$,R24 L2);cont#69@00b444ac(98[] KCollarOrthoplexSos,`1,270/1,270` 65e91d36,$v_{n+k-1}\le W_n\le t^n W_0$,$4r(r-1)$,`3/5`,`2/3`,$L(M)=-3$,Reznick $(x^2+y^2)M$,$\sum_{i=0}^r s^i+(1-s)\sum_{i=0}^{r-1}(r-i)s^i=r+1$,R27).
 - C63(0bd1e1b2,+89,145,P647-648,AXv1): $9113+89=9202, Q_{iso}^2=I, \frac{64}{25},\frac{33}{25},\frac{27}{29}>\frac{23}{25}, \Delta E{\in}[1.2686,1.2705], \frac{1681}{144}$.
 - C62(239ccd34,+248,141,P628-646): $8865+248=9113, \det(DMD)=4^{\sum e_i}\det M, \frac{96953}{12000}, \frac{19}{29},\frac{23}{29},\frac{101}{111}, \frac{17}{72}, J(x)x=0$.
@@ -80,7 +81,7 @@
 ## Slot 2 Rules
 1. `GAP-01`; HALO LOCKED (`0` touches `ahrazzle/halo`, Space, submitted HF), $p=\frac{3}{8}$ vs $2^{-40}$.
 2. F0/AP/ML; neon-xhigh; no -certs.
-3. Mem<5G:CPU<1.5G;no--help;Modal0;0cli.
+3. Mem<5G:CPU<1.5G;/tmp=tmpfs->$HOME/.cache/aletheia-work+purge;no--help;Modal0;0cli.
 
 ## Slot 3 Convergences
 1. Schur–Cayley: $n=8$ `51>49`; $C(A)=(I-A)(I+A)^{-1}$ ($S^\dagger S=I$, `10517/784`, `10/109999`).
@@ -89,6 +90,6 @@
 ## Slot 4 PI
 - LPI67..72,81..89b,90(alpoge-free),91(opus-pure-lean-H4),92(E6-trop+WV),93(Faulhaber-N1..N6),94(SOP26-V0/V1/V2),95(B3-m0#119-DONE+U1..U5);61(V3.2);56@3a80308;48$\mathcal{R}_{\mathrm{split}}$;HWI67($\Delta^3$).
 ## Slot 5 State
-- C78(#7823,+91->+1842[]/24PR/8r+a#159):v#18(91,R27-DONE),a#159(P_CTW,R3-DONE),alpoge#330,WIP17/25,SOP8#170,0al.
-- Next:R10-cont,R18-verge,R26B,Palomar-out,fix-a#156.
-- seq:7823|wip:17/25
+- C79(#7825,+279->+2121[]/26PR/9r):c#70(191,R10-CL),c#71(88,R12-CL),v#19(G4),alpoge17/17+#346/#348,WIP15/25,SOP8#171,0al.
+- Next:R18Pt1(t55554),R13-Lean,R26B,Palomar,fix-a#156.
+- seq:7825|wip:15/25
