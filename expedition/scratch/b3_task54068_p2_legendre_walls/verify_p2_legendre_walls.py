@@ -119,7 +119,18 @@ def tables(p, cap):
     return matrix, inv
 
 
-def sequence(p, m, s, n, depth, cap, a=-4):
+def _reduce_col_worker(args):
+    p, cap, col = args
+    q = p ** cap
+    matrix, _ = tables(p, cap)
+    D = len(matrix)
+    if len(col) <= D:
+        return col
+    tail = col[D:]
+    return [(col[j] + sum(map(mul, tail, coeff))) % q for j, coeff in enumerate(matrix)]
+
+
+def sequence(p, m, s, n, depth, cap, a=-4, col_pool=None):
     """Exact evaluation of S(n * p^r; m, s, a) mod p^cap for r = 0..depth."""
     q = p ** cap
     matrix, inv = tables(p, cap)
@@ -163,16 +174,20 @@ def sequence(p, m, s, n, depth, cap, a=-4):
         values.append(sum(out[0]) % q)
         x *= p
         if level < depth:
-            def reduce_nodes(col):
-                if len(col) <= D:
-                    return col
-                tail = col[D:]
-                return [
-                    (col[j] + sum(map(mul, tail, coeff))) % q
-                    for j, coeff in enumerate(matrix)
-                ]
+            if col_pool is not None and len(out) >= 4 and len(out[0]) > D:
+                reduced = list(col_pool.map(_reduce_col_worker, [(p, cap, col) for col in out]))
+            else:
+                def reduce_nodes(col):
+                    if len(col) <= D:
+                        return col
+                    tail = col[D:]
+                    return [
+                        (col[j] + sum(map(mul, tail, coeff))) % q
+                        for j, coeff in enumerate(matrix)
+                    ]
 
-            weights = list(zip(*(reduce_nodes(col) for col in out)))
+                reduced = [reduce_nodes(col) for col in out]
+            weights = list(zip(*reduced))
     for j, z in enumerate(values):
         if n * (p ** j) <= 125:
             check(z == direct(n * (p ** j), m, s, a) % q, (p, m, s, n, j, a))
@@ -963,11 +978,22 @@ def main():
     # Pre-warm shared heavy tables before forking workers
     for p_warm, cap_warm in ((5, 153), (5, 294), (5, 297), (5, 325), (11, 172), (13, 90)):
         tables(p_warm, cap_warm)
-    # Sort longest jobs first for balanced parallel scheduling
-    jobs_sorted = sorted(jobs, key=lambda j: -(j[1] * j[5] * j[6] * j[3]))
+    # Run the single widest s=6 p=11 job with column-level parallelism so no core stalls
+    wide_jobs = [j for j in jobs if j[0] == "h2_p11_s6_m1"]
+    normal_jobs = sorted(
+        [j for j in jobs if j[0] != "h2_p11_s6_m1"],
+        key=lambda j: -(j[1] * j[5] * j[6] * j[3]),
+    )
     ctx = multiprocessing.get_context("fork")
     with ProcessPoolExecutor(max_workers=12, mp_context=ctx) as pool:
-        seq_results = {tag: (tag, job, vals) for tag, job, vals in pool.map(run_seq_job, jobs_sorted)}
+        futs = [pool.submit(run_seq_job, job) for job in normal_jobs]
+        seq_results = {}
+        for job in wide_jobs:
+            tag, p, m, s, n, depth, cap, a = job
+            seq_results[tag] = (tag, job, sequence(p, m, s, n, depth, cap, a, col_pool=pool))
+        for fut in futs:
+            tag, job, vals = fut.result()
+            seq_results[tag] = (tag, job, vals)
 
     s5_central = compute_central_series(5, 130)
     h1 = verify_h1(seq_results)

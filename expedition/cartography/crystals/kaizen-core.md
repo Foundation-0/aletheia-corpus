@@ -77,6 +77,9 @@ $$C67: H_U=\tfrac{1}{p}\log\tfrac{U^p}{\sigma U}, \tau(p^2)-\tau(p)^2+p^{11}=0, 
 $$C68: GH_G\in D^2\mathbb{Z}_p[[t]], C(\Phi_G)\equiv -\tfrac{H_2}{2}D(G)(p^2), P^2=q^{nm}I(9\neq 6), W1..4:280182^2+1\equiv 0(5^8),N_5,5^3\neq 5^{11},\Delta=-12.$$
 $$C69: \mu_{crit}(p)=\tfrac{p-4}{p-3} (K=p-1: 11<12, 24<25, p=11: 62<63 = 11r-37); \lfloor 5r/2\rfloor-2 < 3r-4 (r\ge 5, r=4: 8=8); \lambda_{trop}=\tfrac{3}{2}; W_V(W_{k-1}); 19867/19867.$$
 $$C70: \delta_p(K)=\lfloor(K+1)/p\rfloor (p=5: 292<293 \text{ at } K=23,d=25,v_5=19; p=11: 62<63; p=13: 87<88; s\in\{3,4,6\}); \widehat{T}(a)=4^{-(p-1)a}T(a); \Psi_{p,p-1}\equiv -pL_{p-1}+\tfrac{p^2}{2}L_{(p-1)/2}^2\pmod p; H_2\equiv +\tfrac{2}{3}pB_{p-3}\pmod{p^2}; p=37\to 13; 104+21+21=146[].$$
+$$C71: g_p(d)=d-v_p(d!)=\tfrac{p-2}{p-1}d+\tfrac{s_p(d)}{p-1} ((p-1)y=(p-2)x+1, K=p^k-k: 5\to 292<293, 7\to 1166<1167); m_\infty(r)>\tfrac{1}{48}, c_*(N)\downarrow\tfrac{\pi^2}{\pi^2-6}; Z(\pi-p)=J\sum w_iw_j(S_j-S_i); 48-24-24=0, t^4\pm t^{5/2}; 125+16+42+18+21+16+41=279[].$$
+$$C72: \eta_8^{eq}/\eta_{16}^{eq}\in(5.1609,5.1610) (2u^6-18u^5+57u^4-78u^3+46u^2-12u+1=0); D_k(c)=0\iff\forall I,\Delta_I=0 (LDU:3,8,11); \|u-v\|_1=\tfrac{1}{2}\|u-v\|_2^2\Rightarrow N\le d+1; r^*=\tfrac{38976+\sqrt{16144128}}{56448} (\tfrac{343}{144}, \tfrac{88}{49}<\tfrac{32}{9}\to\tfrac{128}{9}<\tfrac{1408}{49}); 22+59+38=119\to 398[].$$
+$$C73: \det K_{uu}: 2^{56}\to 0 (16/16); \operatorname{per}\equiv\det(2), \|f\|_{U^3}^8\neq L^8; Y\text{-star}-\text{HalfHex}=1, \eta_4=\sqrt{2}-1, \eta_6=2-\sqrt{3}; T_m^2+(1-c^2)U_{m-1}^2=1; 398+32+7+166+149+85=837[].$$
 $$C63: 9113+89=9202, Q_{iso}^2=I, \tfrac{64}{25},\tfrac{27}{29}>\tfrac{23}{25}, \Delta E{\in}[1.2686,1.2705], 145/9202.$$
 $$C62: 8865+248=9113, \det(DMD)=4^{\sum e_i}\det M, \tfrac{96953}{12000}, \tfrac{19}{29},\tfrac{23}{29},\tfrac{101}{111}, J(x)x=0, 141/9113.$$
 $$C61: 8657+208=8865, \tfrac{256}{89},\tfrac{89}{72},\tfrac{1024}{3}, \tfrac{14}{23},\tfrac{5425}{131072}, \tfrac{7331}{10240}, \tfrac{337}{8}, 133/8865.$$
@@ -134,9 +137,9 @@ $$\mathrm{S3--S7}: HXv2 L=\tfrac{3}{4} (W3C S{\ge}K, \mathrm{E8-DI} +0.95/+0.91,
 6. **C3:** `206[]`, $O(N^3)\to O(N d^2)$, $K_4$, $\frac{K-1}{K^3}$; $C(A)=(I-A)(I+A)^{-1}$ ($S^\dagger S=I$).
 
 ## Slot 4
-- LPI67..95(92:E6-trop+WV,93:Faulhaber-N1..N6,94:V0/V1/V2,95:task54068-B3+U1..U5);61,48$\mathcal{R}_{\mathrm{split}}$;HWI67($\Delta^3$).
+- LPI67..95(93:N1..6,94:V0-2,95:B3-m0#119-DONE+U1..5);61,48$\mathcal{R}_{\mathrm{split}}$;HWI67($\Delta^3$).
 ## Slot 5
 1. HALO0,0USD,V0/V1/V2+U1..U5(AGENTS/SKILL<23950B).
-2. Next:B3-task54068,U-E1-M1M2(Omega2),U-E4-SYS,fix-a#156,SOP8#164.
-3. C70(#7807,LPI95):NEIGHBOR_EXCAVATION_PROTOCOL+BCP/QR/AGENTS/SKILL;P#3-LIVE(3fedf1b3),LPI93(834926ac),U-E6-P11(229,9fc68caa),m0#115/#116(104+21[]),c#68(21[]),alpoge#{176,187,194}.
-- 7807|70|neon-xhigh
+2. Next:P7-Lean,Aty-Hyp-C3,R28-LegB,Palomar-out,fix-a#156.
+3. C73(#7813,+439->+837[]/14PR/6r):sq#190(32),gfq#25(45,24/24),m0#122(166),fr#16(W4MB-6/6),m0#123(149,W4MM-3/3),il#126(85,R28A),P7(131/131),alpoge-13/13+#254/#261,WIP23/25.
+- 7813|73|neon-xhigh
