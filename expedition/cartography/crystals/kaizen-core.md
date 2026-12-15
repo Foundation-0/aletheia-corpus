@@ -84,6 +84,7 @@ $$C74: b_k(2^{dp}n+2^{dp-1})\equiv 0(p), u_0+(1-s)u_1=1; F_{tetra}(\tfrac{1}{3})
 $$C75: T(g)T(h)=T(gh)+\delta(h)T(gh^{-1}), E_5:2P=(\tfrac{1681}{144},-\tfrac{62279}{1728}), a_p(E_d)=(\tfrac{d}{p})a_p(E); v_{n+k-1}\le W_n\le t^n W_0, L(M)=-3, 1135+92+98=1325[].$$
 $$C76: H^3:\tfrac{65}{64},\tfrac{1089}{1024}, D_2=1; PROKV: 2.867x/2.747x\ge 2 (\tfrac{123755207}{51653120}, 8/8); 1325+177+145=1647[].$$
 $$C77: 3h^3=4: h=\tfrac{28}{25}\to 18>16 (7,11) v h=1\to 10 (3,7); T_D^2=D^{2n}I, [[5,1,3]]_D, [[7,1,4]]_2:[49,13,7,3]; 1647+23+81=1751[].$$
+$$C78: \varepsilon<\tfrac{1}{31} (L(Q_{1/32})=-\tfrac{1}{4}, \gamma\le-\tfrac{1}{31}); K_{1,3}: -32 v \tfrac{4}{3}; i64 0/11\to 11/11; 1751+91=1842[].$$
 $$C63: 9113+89=9202, Q_{iso}^2=I, \tfrac{64}{25},\tfrac{27}{29}>\tfrac{23}{25}, \Delta E{\in}[1.2686,1.2705], 145/9202.$$
 $$C62: 8865+248=9113, \det(DMD)=4^{\sum e_i}\det M, \tfrac{96953}{12000}, \tfrac{19}{29},\tfrac{23}{29},\tfrac{101}{111}, J(x)x=0, 141/9113.$$
 $$C61: 8657+208=8865, \tfrac{256}{89},\tfrac{89}{72},\tfrac{1024}{3}, \tfrac{14}{23},\tfrac{5425}{131072}, \tfrac{7331}{10240}, \tfrac{337}{8}, 133/8865.$$
@@ -144,6 +145,6 @@ $$\mathrm{S3--S7}: HXv2 L=\tfrac{3}{4} (W3C S{\ge}K, \mathrm{E8-DI} +0.95/+0.91,
 - LPI67..95(93:N1..6,94:V0-2,95:B3-m0#119-DONE+U1..5);61,48$\mathcal{R}_{\mathrm{split}}$;HWI67($\Delta^3$).
 ## Slot 5
 1. HALO0,0USD,V0/V1/V2+U1..U5(AGENTS/SKILL<23950B).
-2. Next:R27-verge,R26B,Palomar-out,fix-a#156.
-3. C77(#7821,+104->+1751[]/23PR/7r):pc#44(23,R25-DONE),gfq#27(81,R27L2),alpoge#320(0USD),WIP19/25,SOP8#169.
-- 7821|77|neon-xhigh
+2. Next:R10-cont,R18-verge,R26B,Palomar-out,fix-a#156.
+3. C78(#7823,+91->+1842[]/24PR/8r+a#159):v#18(91,R27-DONE),a#159(P_CTW,R3-DONE),alpoge#330,WIP17/25,SOP8#170.
+- 7823|78|neon-xhigh
