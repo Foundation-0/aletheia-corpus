@@ -3,19 +3,19 @@
 > `T^0` ($\lambda_{\mathrm{eq}} = 0.034^k$).
 
 ## Slot 1
-$$\operatorname{In}\!\begin{pmatrix} A & B \\ B^* & D \end{pmatrix} = \operatorname{In}(A) + \operatorname{In}(D - B^* A^{-1} B), \qquad \Lambda_2 = L_{BB} - L_{BI} L_{II}^{-1} L_{IB}, \qquad \tau G_A - G_A G_B G_A \succeq 0.$$
-$$2\operatorname{tr} P + 2c\operatorname{tr} Q - \|P + Q\|_F^2 \le \operatorname{rank}(P) + c^2 b \quad (P \succeq 0,\; n_+(Q) \le b,\; c \ge 1),$$
-$$R_{\mathrm{opt}}(u, t, S, b) = \begin{cases} 0 & u \le 0 \lor u+t \le 0 \lor S \le 0, \\ \dfrac{u^2}{S - t^2/b} & b > 0 \land t > 0 \land t(u+t) \ge bS, \\ \max\!\left(0,\; \dfrac{(u+t)^2}{S} - b\right) & \text{otherwise.} \end{cases}$$
-$$g_0(1+x)^3 + g_1 x(1+x) = (1+x)(g_0 x^2 + (2g_0+g_1)x + g_0), \quad \Delta = g_1(4g_0+g_1) \ge 0; \qquad |E(A_{5,17})| = 17^6 + 17^3 = 24{,}142{,}482 < [8]_{17} + 17^4 = 436{,}068{,}361 \;\;(18.062284\times).$$
-$$q_k = \kappa \mu_k r_k(\mu)^3, \quad \operatorname{tr}\tilde{H}(\mu) \equiv 1, \quad \det\tilde{H}(\mu) = \frac{1}{4} - \frac{9}{4}\left|\sum_{k=1}^3 \mu_k e^{2i\theta_k}\right|^2 = \frac{2 P_{\min}(\mu)}{r_1^2 r_2^2 r_3^2}, \quad \det DL(\mu) \equiv \frac{\det\tilde{H}(\mu)}{\mu_1\mu_2\mu_3}, \quad \tilde{H}(I) \equiv \frac{1}{2}I_2, \quad y_{\mathrm{pitch}} = 2 y_*.$$
-$$R_t(W_k h_t + b_k) = R_t(W_k h_t) + R_t(b_k), \quad \|b_{k,L0}\|_2 = 1102.7 \implies \text{WT2 PPL } 21{,}926.249 \to 14.242 \text{ at } \frac{17119}{8192} = 2.0897\text{ bpw} \;\;(12.251,\; 40/40\text{ NIAH at } \frac{41}{16} = 2.5625\text{ bpw}).$$
-$$L = 2I_8 + \frac{1}{2}H_8,\;\; \frac{1}{2}L^\top L = 3I_8 + H_8\;(\det=1);\quad \mu_\infty = \frac{1}{30}\rho,\;\; \|\mu_\infty\|_2^2 = \frac{31}{45},\;\; \min_{r\in\Phi}\|r-\mu_\infty\|_2^2 = \frac{34}{45};\quad 2I \cup \phi\cdot 2I = \Phi(E_8); \quad \text{free codes: } 729{,}007\;(3\text{b}),\; 180{,}292{,}927\;(4.5\text{b}).$$
-$$R_G(r) := \frac{I_1^G(1,-1,0,\dots,0)}{I_1^G(1,0,\dots,0)}, \quad R_Y(3) - R_\Delta(3) = \sqrt{2} - 1, \quad S_d := \left.\frac{d}{dr}(R_{K_{1,d}} - R_{K_d})\right|_{r=2} = \frac{1}{d-1}\ln\!\left(\frac{d^d}{4(d-1)^{d-1}}\right), \quad \left.\partial_r \ln C\right|_{r=2} = -H(p).$$
-$$G = \hat{X}\hat{X}^\top,\; S = \sum_{j=1}^N w_j u_j u_j^\top,\; \frac{1}{p!}\sum w_{i_1}\cdots w_{i_p}\det G = e_p(S) = [\lambda^p]\det(I_d+\lambda S),\; \det(I_d+\lambda S)\,u^\top(I_d+\lambda S)^{-1}u = \sum_{m=0}^{d-1}\lambda^m u^\top B_m(S)u;$$
-$$M(X)=\frac{1}{N}\hat{U}^\top F(X),\; \det M(X Q^\top)=\det(Q)\det M(X);\; \mathrm{Var}_{\mathrm{quot}}(f)=\frac{K-1}{K^3}=\frac{3}{64}\;(S_4:\tfrac{1}{16});\; g_{\mathrm{rad}}=\prod_{f=1}^3\tanh(\|v_{f,\mathrm{raw}}\|_2);\; H_a = H + a I\;(a=0.15).$$
-$$\|T_{2\times 2}\|_F^2 = 2 + \left(\frac{r - 1/r}{\sin\theta}\right)^2\;\;(56375009/40000 \to 1),\quad \operatorname{tr}(L_{\mathrm{ws}}\Delta W G_b \Delta W^\top)\;\;(5.03\times\text{ top-1}),\quad w_{\mathrm{diag}}=\frac{1}{M^2},\; w_{\mathrm{off}}=\frac{2}{M^2};$$
-$$\mathsf{Y}_{\mathrm{eff}}=\mathsf{Y}_{PP}-\mathsf{Y}_{PI}\mathsf{Y}_{II}^{-1}\mathsf{Y}_{IP},\quad I - S^\dagger S = 2(I+\tilde{Y}^\dagger)^{-1}(\tilde{Y}+\tilde{Y}^\dagger)(I+\tilde{Y})^{-1},\quad k_{\theta\zeta}^2 = \frac{C\varepsilon^2}{C + C_J(1-\varepsilon^2)} = \frac{10}{109999},\quad \mathrm{SQL}=\frac{(k-1)^2}{2k}.$$
-$$\frac{\lambda_{\mathrm{id}}(1)}{\lambda_{\mathrm{eq}}(1)} = \frac{319615}{31278} \approx 10.22\times,\;\; \lambda_{\mathrm{eq}}(5) = \frac{0}{469},\;\; \frac{\rho_{\mathrm{cryst}}}{\rho_{\mathrm{ckpt}}} = \frac{2085315}{99242} \approx 21.01\times; \qquad H_{K_3}(p)+H_{\mathrm{grad}}^{K_4}(p)=16 I_{12}\;(E(v^*)=384),\;\; \Lambda(E(4;2,1,1),5)=8\;\left(\tfrac{4}{5}\right).$$
+$$\operatorname{In}\!\begin{pmatrix} A & B \\ B^* & D \end{pmatrix} = \operatorname{In}(A) + \operatorname{In}(D - B^* A^{-1} B), \Lambda_2 = L_{BB} - L_{BI} L_{II}^{-1} L_{IB}, \tau G_A - G_A G_B G_A \succeq 0.$$
+$$2\operatorname{tr} P + 2c\operatorname{tr} Q - \|P + Q\|_F^2 \le \operatorname{rank}(P) + c^2 b (P \succeq 0, n_+(Q) \le b, c \ge 1),$$
+$$R_{opt}(u, t, S, b) = \begin{cases} 0 & u \le 0 \lor u+t \le 0 \lor S \le 0, \\ \dfrac{u^2}{S - t^2/b} & b > 0 \land t > 0 \land t(u+t) \ge bS, \\ \max\!\left(0, \dfrac{(u+t)^2}{S} - b\right) & otherwise. \end{cases}$$
+$$g_0(1+x)^3 + g_1 x(1+x) = (1+x)(g_0 x^2 + (2g_0+g_1)x + g_0), \Delta = g_1(4g_0+g_1) \ge 0; |E(A_{5,17})| = 17^6 + 17^3 = 24{,}142{,}482 < [8]_{17} + 17^4 = 436{,}068{,}361 (18.062284\times).$$
+$$q_k = \kappa \mu_k r_k(\mu)^3, \operatorname{tr}\tilde{H}(\mu) \equiv 1, \det\tilde{H}(\mu) = \frac{1}{4} - \frac{9}{4}\left|\sum_{k=1}^3 \mu_k e^{2i\theta_k}\right|^2 = \frac{2 P_{\min}(\mu)}{r_1^2 r_2^2 r_3^2}, \det DL(\mu) \equiv \frac{\det\tilde{H}(\mu)}{\mu_1\mu_2\mu_3}, \tilde{H}(I) \equiv \frac{1}{2}I_2, y_{pitch} = 2 y_*.$$
+$$R_t(W_k h_t + b_k) = R_t(W_k h_t) + R_t(b_k), \|b_{k,L0}\|_2 = 1102.7 \implies WT2 PPL 21{,}926.249 \to 14.242 at \frac{17119}{8192} = 2.0897bpw (12.251, 40/40NIAH at \frac{41}{16} = 2.5625bpw).$$
+$$L = 2I_8 + \frac{1}{2}H_8, \frac{1}{2}L^\top L = 3I_8 + H_8 (\det=1); \mu_\infty = \frac{1}{30}\rho, \|\mu_\infty\|_2^2 = \frac{31}{45}, \min_{r\in\Phi}\|r-\mu_\infty\|_2^2 = \frac{34}{45}; 2I \cup \phi\cdot 2I = \Phi(E_8); free codes: 729{,}007 (3b), 180{,}292{,}927 (4.5b).$$
+$$R_G(r):= \frac{I_1^G(1,-1,0,\dots,0)}{I_1^G(1,0,\dots,0)}, R_Y(3) - R_\Delta(3) = \sqrt{2} - 1, S_d:= \left.\frac{d}{dr}(R_{K_{1,d}} - R_{K_d})\right|_{r=2} = \frac{1}{d-1}\ln\!\left(\frac{d^d}{4(d-1)^{d-1}}\right), \left.\partial_r \ln C\right|_{r=2} = -H(p).$$
+$$G = \hat{X}\hat{X}^\top, S = \sum_{j=1}^N w_j u_j u_j^\top, \frac{1}{p!}\sum w_{i_1}\cdots w_{i_p}\det G = e_p(S) = [\lambda^p]\det(I_d+\lambda S), \det(I_d+\lambda S) u^\top(I_d+\lambda S)^{-1}u = \sum_{m=0}^{d-1}\lambda^m u^\top B_m(S)u;$$
+$$M(X)=\frac{1}{N}\hat{U}^\top F(X), \det M(X Q^\top)=\det(Q)\det M(X); Var_{quot}(f)=\frac{K-1}{K^3}=\frac{3}{64} (S_4:\tfrac{1}{16}); g_{rad}=\prod_{f=1}^3\tanh(\|v_{f,raw}\|_2); H_a = H + a I (a=0.15).$$
+$$\|T_{2\times 2}\|_F^2 = 2 + \left(\frac{r - 1/r}{\sin\theta}\right)^2 (56375009/40000 \to 1), \operatorname{tr}(L_{ws}\Delta W G_b \Delta W^\top) (5.03\times top-1), w_{diag}=\frac{1}{M^2}, w_{off}=\frac{2}{M^2};$$
+$$\mathsf{Y}_{eff}=\mathsf{Y}_{PP}-\mathsf{Y}_{PI}\mathsf{Y}_{II}^{-1}\mathsf{Y}_{IP}, I - S^\dagger S = 2(I+\tilde{Y}^\dagger)^{-1}(\tilde{Y}+\tilde{Y}^\dagger)(I+\tilde{Y})^{-1}, k_{\theta\zeta}^2 = \frac{C\varepsilon^2}{C + C_J(1-\varepsilon^2)} = \frac{10}{109999}, SQL=\frac{(k-1)^2}{2k}.$$
+$$\frac{\lambda_{id}(1)}{\lambda_{eq}(1)} = \frac{319615}{31278} \approx 10.22\times, \lambda_{eq}(5) = \frac{0}{469}, \frac{\rho_{cryst}}{\rho_{ckpt}} = \frac{2085315}{99242} \approx 21.01\times; H_{K_3}(p)+H_{grad}^{K_4}(p)=16 I_{12} (E(v^*)=384), \Lambda(E(4;2,1,1),5)=8 \left(\tfrac{4}{5}\right).$$
 $$A0..4:P1 30/39/39/31,P8 58/55/53/59.5,U 60.5/57/55/62,1m 15.6/50.5/56.8/20.4;$$
 $$\cos(\Delta W_{A2},\Delta W_{A4}) = -\frac{42631}{5\cdot 10^7} \implies \det G_2 = 1-\cos^2\phi = 0.999999273, \rho_{rms} = \frac{1480393}{142882} \approx 10.361\times, \kappa_{orth} = 1.41391 \le \sqrt{2};$$
 $$N_{dist} = N_{acc}\cdot(u/a): B1 649\cdot\tfrac{299}{649}=299 (13.86\%1-mode < A0 15.63\%), B4 663\cdot\tfrac{302}{663}=302 (P@8 61\%, tamp 355\to 3, -\tfrac{352}{355});$$
@@ -76,10 +76,11 @@ $$C66: (Q_a\Delta)_r\in p^{2r-1}\mathbb{Z}_p (Q_a=1-paL+p^3L^2,s\in\{3,4\}), (Q_
 $$C67: H_U=\tfrac{1}{p}\log\tfrac{U^p}{\sigma U}, \tau(p^2)-\tau(p)^2+p^{11}=0, M_{LP}(4,2,2)=8, M_{LP}(8,2,4)=16, PG(2,2) 256/256.$$
 $$C68: GH_G\in D^2\mathbb{Z}_p[[t]], C(\Phi_G)\equiv -\tfrac{H_2}{2}D(G)(p^2), P^2=q^{nm}I(9\neq 6), W1..4:280182^2+1\equiv 0(5^8),N_5,5^3\neq 5^{11},\Delta=-12.$$
 $$C69: \mu_{crit}(p)=\tfrac{p-4}{p-3} (K=p-1: 11<12, 24<25, p=11: 62<63 = 11r-37); \lfloor 5r/2\rfloor-2 < 3r-4 (r\ge 5, r=4: 8=8); \lambda_{trop}=\tfrac{3}{2}; W_V(W_{k-1}); 19867/19867.$$
-$$C70: \delta_p(K)=\lfloor(K+1)/p\rfloor (p=5: 292<293 \text{ at } K=23,d=25,v_5=19; p=11: 62<63; p=13: 87<88; s\in\{3,4,6\}); \widehat{T}(a)=4^{-(p-1)a}T(a); \Psi_{p,p-1}\equiv -pL_{p-1}+\tfrac{p^2}{2}L_{(p-1)/2}^2\pmod p; H_2\equiv +\tfrac{2}{3}pB_{p-3}\pmod{p^2}; p=37\to 13; 104+21+21=146[].$$
+$$C70: \delta_p(K)=\lfloor(K+1)/p\rfloor (p=5: 292<293 at K=23,d=25,v_5=19; p=11: 62<63; p=13: 87<88; s\in\{3,4,6\}); \widehat{T}(a)=4^{-(p-1)a}T(a); \Psi_{p,p-1}\equiv -pL_{p-1}+\tfrac{p^2}{2}L_{(p-1)/2}^2\pmod p; H_2\equiv +\tfrac{2}{3}pB_{p-3}\pmod{p^2}; p=37\to 13; 104+21+21=146[].$$
 $$C71: g_p(d)=d-v_p(d!)=\tfrac{p-2}{p-1}d+\tfrac{s_p(d)}{p-1} ((p-1)y=(p-2)x+1, K=p^k-k: 5\to 292<293, 7\to 1166<1167); m_\infty(r)>\tfrac{1}{48}, c_*(N)\downarrow\tfrac{\pi^2}{\pi^2-6}; Z(\pi-p)=J\sum w_iw_j(S_j-S_i); 48-24-24=0, t^4\pm t^{5/2}; 125+16+42+18+21+16+41=279[].$$
 $$C72: \eta_8^{eq}/\eta_{16}^{eq}\in(5.1609,5.1610) (2u^6-18u^5+57u^4-78u^3+46u^2-12u+1=0); D_k(c)=0\iff\forall I,\Delta_I=0 (LDU:3,8,11); \|u-v\|_1=\tfrac{1}{2}\|u-v\|_2^2\Rightarrow N\le d+1; r^*=\tfrac{38976+\sqrt{16144128}}{56448} (\tfrac{343}{144}, \tfrac{88}{49}<\tfrac{32}{9}\to\tfrac{128}{9}<\tfrac{1408}{49}); 22+59+38=119\to 398[].$$
-$$C73: \det K_{uu}: 2^{56}\to 0 (16/16); \operatorname{per}\equiv\det(2), \|f\|_{U^3}^8\neq L^8; Y\text{-star}-\text{HalfHex}=1, \eta_4=\sqrt{2}-1, \eta_6=2-\sqrt{3}; T_m^2+(1-c^2)U_{m-1}^2=1; 398+32+7+166+149+85=837[].$$
+$$C73: \det K_{uu}: 2^{56}\to 0 (16/16); \operatorname{per}\equiv\det(2), \|f\|_{U^3}^8\neq L^8; Y -star-HalfHex=1, \eta_4=\sqrt{2}-1, \eta_6=2-\sqrt{3}; T_m^2+(1-c^2)U_{m-1}^2=1; 398+32+7+166+149+85=837[].$$
+$$C74: b_k(2^{dp}n+2^{dp-1})\equiv 0(p), u_0+(1-s)u_1=1; F_{tetra}(\tfrac{1}{3})=8208\le 36864 (\tfrac{57}{256}), R_3:\tfrac{13}{125}\le\tfrac{64}{125}; (x^2+y^2)M=\sum sq^2 (Q_{11}=-3<0), E_{(1+u)^m}=4r(r-1); 837+101+130+67=1135[].$$
 $$C63: 9113+89=9202, Q_{iso}^2=I, \tfrac{64}{25},\tfrac{27}{29}>\tfrac{23}{25}, \Delta E{\in}[1.2686,1.2705], 145/9202.$$
 $$C62: 8865+248=9113, \det(DMD)=4^{\sum e_i}\det M, \tfrac{96953}{12000}, \tfrac{19}{29},\tfrac{23}{29},\tfrac{101}{111}, J(x)x=0, 141/9113.$$
 $$C61: 8657+208=8865, \tfrac{256}{89},\tfrac{89}{72},\tfrac{1024}{3}, \tfrac{14}{23},\tfrac{5425}{131072}, \tfrac{7331}{10240}, \tfrac{337}{8}, 133/8865.$$
@@ -140,6 +141,6 @@ $$\mathrm{S3--S7}: HXv2 L=\tfrac{3}{4} (W3C S{\ge}K, \mathrm{E8-DI} +0.95/+0.91,
 - LPI67..95(93:N1..6,94:V0-2,95:B3-m0#119-DONE+U1..5);61,48$\mathcal{R}_{\mathrm{split}}$;HWI67($\Delta^3$).
 ## Slot 5
 1. HALO0,0USD,V0/V1/V2+U1..U5(AGENTS/SKILL<23950B).
-2. Next:P7-Lean,Aty-Hyp-C3,R28-LegB,Palomar-out,fix-a#156.
-3. C73(#7813,+439->+837[]/14PR/6r):sq#190(32),gfq#25(45,24/24),m0#122(166),fr#16(W4MB-6/6),m0#123(149,W4MM-3/3),il#126(85,R28A),P7(131/131),alpoge-13/13+#254/#261,WIP23/25.
-- 7813|73|neon-xhigh
+2. Next:R27-Lean(cont,t55056),R25-Leg3/4,Aty-Hyp-C3,Palomar-out,fix-a#156.
+3. C74(#7815,+298->+1135[]/17PR/6r):m0#124(101,R22-DONE),m0#125(130,R25L1-2),gfq#26(67,R28-DONE),R27-S1(1270,65e91d36),WIP21/25,SOP8#166.
+- 7815|74|neon-xhigh

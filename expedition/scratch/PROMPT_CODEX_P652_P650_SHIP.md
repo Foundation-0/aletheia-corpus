@@ -1,0 +1,15 @@
+Finish and ship the already-built `Foundation-0/math0` PR in `/tmp/math0_p652_p650/projects/prime-detecting-quasimodular-sos/`.
+
+Current state:
+- `/tmp/math0_p652_p650/projects/prime-detecting-quasimodular-sos/` already has `verify_quasimodular_sos.py`, `QUASIMODULAR_SOS_CERT.json`, and a 48 KB Pure-`Init` `lean/PrimeDetectingQuasimodularSOS.lean` whose universal prime-detection + general repaired Mersenne congruence (`p=3,7` + general) already passed the axiom check!
+
+Your exact job (quick finish & ship):
+1. Inspect the tail of `lean/PrimeDetectingQuasimodularSOS.lean` to check whether Part (C) (universal exact rational SOS partition identity `(\sum_{i=0}^r s^i) + (1 - s) * (\sum_{i=0}^{r-1} (r - i) * s^i) = r + 1` for all `r : Nat, s : Int` + concrete denominator-cleared ball/box SOS certificates from `verify_quasimodular_sos.py`) is already complete; if not, finish Part (C) in Pure-`Init` Lean `v4.36.0` (`0` `sorry`, `0` `native_decide`, `[]` axioms).
+2. Run serialized Lean checks with `flock /tmp/lean_build.lock`:
+   - `flock /tmp/lean_build.lock lake build` (in `projects/prime-detecting-quasimodular-sos/lean`) — 0 warnings/errors.
+   - `flock /tmp/lean_build.lock lake env "$HOME/.local/bin/leanchecker" --fresh PrimeDetectingQuasimodularSOS` — `RC=0`.
+   - Verify EVERY `theorem` in `PrimeDetectingQuasimodularSOS.lean` prints `does not depend on any axioms` (`N/N []`) using a temp file `/tmp/check_pdq_all_axioms.lean` (then delete `/tmp/check_pdq_all_axioms.lean`!).
+3. Re-run `verify_quasimodular_sos.py` under all 3 isolated Python modes (`python3 -I -B`, `-I -O -B`, `-I -B -W error`), confirming `4,417/4,417` checks (`failures=0`) and identical `sha256sum` of `QUASIMODULAR_SOS_CERT.json` across all 3 runs; delete any `__pycache__`.
+4. Write `projects/prime-detecting-quasimodular-sos/README.md` (author: Ahraz Arifuddin — crisp, direct technical prose, no stock AI intros, no internal IDs, no model/CLI/vendor names, no `[REDACTED_SECRET:unix_home_path]` paths) and generate `SHA256SUMS` (`sha256sum -c SHA256SUMS` PASS).
+5. Run `$HOME/.local/bin/aletheia audit-check /tmp/math0_p652_p650/projects/prime-detecting-quasimodular-sos --safety-scan` confirming `PASS`, `leak_count=0`, `bare_assert_count=0`, `unseeded_rng_warning_count=0`. Also verify `grep -rnE "/home/|codex|claude|gemini|mistral|qwen|EXP-|SOP-|LPI-|P652|P650|TRACK" projects/prime-detecting-quasimodular-sos` returns 0 matches.
+6. Ensure `git branch` is `feat/prime-detecting-quasimodular-sos` (clean off `origin/main` with only `projects/prime-detecting-quasimodular-sos/` added, no `.lake`/`.olean`/`__pycache__`), commit, `git push -q -u origin feat/prime-detecting-quasimodular-sos`, open PR on `Foundation-0/math0` (`gh pr create` with clean technical prose, no internal IDs/model names/host paths), and write receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/p652_p650_math0_lean_pr_receipt.txt` (PR URL, branch, commit SHA, Lean theorem count `N/N []`, `leanchecker --fresh RC=0`, Python `3x -I` checks + cert SHA-256, `SHA256SUMS PASS`, `audit-check PASS`, committed file list).
