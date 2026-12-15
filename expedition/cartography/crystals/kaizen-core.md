@@ -1,18 +1,15 @@
-# Crystal: `kaizen-core`
+# `kaizen-core`
 
 > `T^0` ($\lambda_{\mathrm{eq}} = 0.034^k$).
 
-## Slot 1 Formulae
+## Slot 1
 $$\operatorname{In}\!\begin{pmatrix} A & B \\ B^* & D \end{pmatrix} = \operatorname{In}(A) + \operatorname{In}(D - B^* A^{-1} B), \qquad \Lambda_2 = L_{BB} - L_{BI} L_{II}^{-1} L_{IB}, \qquad \tau G_A - G_A G_B G_A \succeq 0.$$
 $$2\operatorname{tr} P + 2c\operatorname{tr} Q - \|P + Q\|_F^2 \le \operatorname{rank}(P) + c^2 b \quad (P \succeq 0,\; n_+(Q) \le b,\; c \ge 1),$$
 $$R_{\mathrm{opt}}(u, t, S, b) = \begin{cases} 0 & u \le 0 \lor u+t \le 0 \lor S \le 0, \\ \dfrac{u^2}{S - t^2/b} & b > 0 \land t > 0 \land t(u+t) \ge bS, \\ \max\!\left(0,\; \dfrac{(u+t)^2}{S} - b\right) & \text{otherwise.} \end{cases}$$
-- **S105 $A_{k+1,q}$:**
 $$g_0(1+x)^3 + g_1 x(1+x) = (1+x)(g_0 x^2 + (2g_0+g_1)x + g_0), \quad \Delta = g_1(4g_0+g_1) \ge 0; \qquad |E(A_{5,17})| = 17^6 + 17^3 = 24{,}142{,}482 < [8]_{17} + 17^4 = 436{,}068{,}361 \;\;(18.062284\times).$$
 $$q_k = \kappa \mu_k r_k(\mu)^3, \quad \operatorname{tr}\tilde{H}(\mu) \equiv 1, \quad \det\tilde{H}(\mu) = \frac{1}{4} - \frac{9}{4}\left|\sum_{k=1}^3 \mu_k e^{2i\theta_k}\right|^2 = \frac{2 P_{\min}(\mu)}{r_1^2 r_2^2 r_3^2}, \quad \det DL(\mu) \equiv \frac{\det\tilde{H}(\mu)}{\mu_1\mu_2\mu_3}, \quad \tilde{H}(I) \equiv \frac{1}{2}I_2, \quad y_{\mathrm{pitch}} = 2 y_*.$$
 $$R_t(W_k h_t + b_k) = R_t(W_k h_t) + R_t(b_k), \quad \|b_{k,L0}\|_2 = 1102.7 \implies \text{WT2 PPL } 21{,}926.249 \to 14.242 \text{ at } \frac{17119}{8192} = 2.0897\text{ bpw} \;\;(12.251,\; 40/40\text{ NIAH at } \frac{41}{16} = 2.5625\text{ bpw}).$$
-- **$8\times 8$ Had, $E_8$, $2I\leftrightarrow E_8$:**
 $$L = 2I_8 + \frac{1}{2}H_8,\;\; \frac{1}{2}L^\top L = 3I_8 + H_8\;(\det=1);\quad \mu_\infty = \frac{1}{30}\rho,\;\; \|\mu_\infty\|_2^2 = \frac{31}{45},\;\; \min_{r\in\Phi}\|r-\mu_\infty\|_2^2 = \frac{34}{45};\quad 2I \cup \phi\cdot 2I = \Phi(E_8); \quad \text{free codes: } 729{,}007\;(3\text{b}),\; 180{,}292{,}927\;(4.5\text{b}).$$
-- **S259 $r$-Lap:**
 $$R_G(r) := \frac{I_1^G(1,-1,0,\dots,0)}{I_1^G(1,0,\dots,0)}, \quad R_Y(3) - R_\Delta(3) = \sqrt{2} - 1, \quad S_d := \left.\frac{d}{dr}(R_{K_{1,d}} - R_{K_d})\right|_{r=2} = \frac{1}{d-1}\ln\!\left(\frac{d^d}{4(d-1)^{d-1}}\right), \quad \left.\partial_r \ln C\right|_{r=2} = -H(p).$$
 $$G = \hat{X}\hat{X}^\top,\; S = \sum_{j=1}^N w_j u_j u_j^\top,\; \frac{1}{p!}\sum w_{i_1}\cdots w_{i_p}\det G = e_p(S) = [\lambda^p]\det(I_d+\lambda S),\; \det(I_d+\lambda S)\,u^\top(I_d+\lambda S)^{-1}u = \sum_{m=0}^{d-1}\lambda^m u^\top B_m(S)u;$$
 $$M(X)=\frac{1}{N}\hat{U}^\top F(X),\; \det M(X Q^\top)=\det(Q)\det M(X);\; \mathrm{Var}_{\mathrm{quot}}(f)=\frac{K-1}{K^3}=\frac{3}{64}\;(S_4:\tfrac{1}{16});\; g_{\mathrm{rad}}=\prod_{f=1}^3\tanh(\|v_{f,\mathrm{raw}}\|_2);\; H_a = H + a I\;(a=0.15).$$
@@ -20,24 +17,19 @@ $$\|T_{2\times 2}\|_F^2 = 2 + \left(\frac{r - 1/r}{\sin\theta}\right)^2\;\;(5637
 $$\mathsf{Y}_{\mathrm{eff}}=\mathsf{Y}_{PP}-\mathsf{Y}_{PI}\mathsf{Y}_{II}^{-1}\mathsf{Y}_{IP},\quad I - S^\dagger S = 2(I+\tilde{Y}^\dagger)^{-1}(\tilde{Y}+\tilde{Y}^\dagger)(I+\tilde{Y})^{-1},\quad k_{\theta\zeta}^2 = \frac{C\varepsilon^2}{C + C_J(1-\varepsilon^2)} = \frac{10}{109999},\quad \mathrm{SQL}=\frac{(k-1)^2}{2k}.$$
 $$\frac{\lambda_{\mathrm{id}}(1)}{\lambda_{\mathrm{eq}}(1)} = \frac{319615}{31278} \approx 10.22\times,\;\; \lambda_{\mathrm{eq}}(5) = \frac{0}{469},\;\; \frac{\rho_{\mathrm{cryst}}}{\rho_{\mathrm{ckpt}}} = \frac{2085315}{99242} \approx 21.01\times; \qquad H_{K_3}(p)+H_{\mathrm{grad}}^{K_4}(p)=16 I_{12}\;(E(v^*)=384),\;\; \Lambda(E(4;2,1,1),5)=8\;\left(\tfrac{4}{5}\right).$$
 $$\mathrm{A0\to A2\to A3B\to A4}:\;\mathrm{P@1}\;30\to 39\to 39\to 31\%,\;\mathrm{P@8}\;58\to 55\to 53\to 59.5\%,\;\mathrm{U}\;60.5\to 57\to 55\to 62\%,\;\mathrm{1mode}\;15.6\to 50.5\to 56.8\to 20.4\%;$$
-- **SFT $\perp$ RLVR:**
 $$\cos(\Delta W_{A2},\Delta W_{A4}) = -\frac{42631}{5\cdot 10^7} \implies \det G_2 = 1-\cos^2\phi = 0.999999273,\quad \rho_{\mathrm{rms}} = \frac{1480393}{142882} \approx 10.361\times,\quad \kappa_{\mathrm{orth}} = 1.41391 \le \sqrt{2};$$
 $$N_{\mathrm{dist}} = N_{\mathrm{acc}}\cdot(u/a):\;\; \mathrm{B1}\;649\cdot\tfrac{299}{649}=299\;(13.86\%\text{ 1-mode} < \mathrm{A0}\;15.63\%),\;\; \mathrm{B4}\;663\cdot\tfrac{302}{663}=302\;(\mathrm{P@8}\;61\%,\;\mathrm{tamp}\;355\to 3,\;-\tfrac{352}{355});$$
 $$\mathrm{B1\to B2}:\;\frac{\alpha_2^2}{\alpha_1^2}=\frac{49}{16}=3.0625\times \leftrightarrow \frac{33/100}{14/101}=\frac{3333}{1400}=2.38\times;\qquad \prod_{m=1}^M(1-p_m)^r < (1-\bar{p})^{Mr}\;\;(\mathrm{B1..B4}\;\mathrm{P@8}\;67\%,\;\mathrm{U}\;72\%).$$
-- **6-Arm $\mathbb{Q}$:**
 $$\mathrm{Inverted\text{-}U}:\;\underbrace{\mathrm{A3B}\;(56.84\%\text{ 1m},\;53\%\text{ P@8})}_{\text{over-concentrated}} \;\longleftrightarrow\; \underbrace{\mathrm{B4}\;(16.35\%\text{ 1m},\;\mathbf{61.00\%}\text{ P@8},\;302\text{ dist})}_{\text{orthogonal peak}} \;\longleftrightarrow\; \underbrace{\mathrm{A5}\;(\mathbf{8.91\%}\text{ 1m},\;58.5\%\text{ P@8},\;\mathbf{311}\text{ dist},\;\mathrm{tamp}\;7)}_{\text{over-deconcentrated } (5\times\text{LR } 1/\sqrt{c})};$$
 $$\widehat{\mathrm{Pass}@8}\!\left(\{(m,r_m)\}\right)=\frac{1}{200}\sum_{i=1}^{200}\!\left(1-\prod_m\frac{\binom{8-k_{i,m}}{r_m}}{\binom{8}{r_m}}\right)\;\;(\sum r_m=8):\quad 0/36\;\mathrm{2\times 4}\;(\max\;\mathrm{A4:4+B4:4}=\tfrac{119333}{196000}=60.8842\%) \;\land\; 0/126\;\mathrm{4\times 2}\;(\max\;\tfrac{188549}{313600}=60.1240\%,\;\mathrm{B1..B4}\;58.3654\%) > \mathrm{B4}\;(\tfrac{61}{100});$$
 $$\text{Asymmetric hedges } (5/252):\;\mathrm{B4:6+A4:2}=\frac{3001}{4900}=61.2449\%\;\left(+\frac{3}{1225},\;p=0.7651\right),\;\;\mathrm{B4:6+A2:1+A4:1}=\frac{219803}{358400}=61.3290\%\;\left(+\frac{1179}{358400},\;p=0.6901\right).$$
-- **C8 $\mathbb{Z}/\mathbb{Q}$:**
 $$Q_{\Lambda,D}(W)=t\,\mathrm{CVP}_\Lambda(WD/t)D^{-1}:\quad E_8=D_8\cup(D_8+\tfrac{1}{2}\mathbf{1}),\;s_{\min}=\tfrac{1}{100}\implies \frac{1}{4s_{\min}^2}=2500\times\;(\epsilon=\tfrac{1}{100}\implies 25\times);\quad H_a=H+\tfrac{1}{20}\bar{h}I\implies\left(\frac{1}{4s_j^2}\right)^2\le\frac{5}{4}\;(5{\times}10^6\times\text{ cap});$$
 $$A_{16}\;\Delta(x)=1-2|x|\;(1\text{ at }0,\;0\text{ at }\tfrac{1}{2});\quad \mathrm{CW}(120r,100):\;A_r(x)=B(x^r)+xC(x^r),\;Q=\tfrac{1}{10}W\;(\tfrac{25}{9}\times\text{ peak vs CW36},\;\tfrac{100}{7}\times\text{ vs FWHT});$$
 $$\mathrm{Theta}\;S^{127}(\sqrt{128}):\;-\tfrac{356}{1767}=-20.15\%\text{ steps, wall }\left[\tfrac{2822}{1451},\tfrac{4233}{1451}\right]\;\text{to }\tfrac{5080}{153}=33.20\times\text{ slower};\quad \mathrm{Akhmedov}\;R^4=I_5,\;N=v\ell,\;N^2=0,\;R^2v=-v,\;\mathrm{SNF}=[m,m].$$
-- **C9 $\mathbb{Z}/\mathbb{Q}$:**
 $$\text{A5 } 0/G\text{ Penalty Inversion (2512.13607 §4.6.2)}:\;\bar{r}=-\frac{k}{2G}\implies A_{\mathrm{wrong}}=+\frac{k}{2G}>0\;\left(\sum A_{\mathrm{wrong}}=\frac{k(G-k)}{2G}\le 1\text{ at }k=4,\;254/256\text{ mixed }0/8\right),\;\;A_{\mathrm{safe}}=\min(0,r-\bar{r})\;(r\le 0);$$
 $$\mathrm{hA16BG128}\;(ab07d1e,\;0.017873):\;z^2_{\mathrm{vs\;hEBG}}=\frac{4519876}{923113}\;(2.21\text{ SE}),\;z^2_{\mathrm{vs\;hZBG}}=\frac{903168}{69185}\;(3.61\text{ SE}),\;z^2_{\mathrm{vs\;@16}}=\frac{173080336}{1931113}\;(9.47\text{ SE});$$
 $$\text{Cayley }S^{127}:\;z'=\frac{1-\tau^2}{1+\tau^2}z-\frac{\eta}{1+\tau^2}v_\top\;(\|z'\|^2=128,\;\langle z',m'\rangle=0,\;+7.08\text{pp ViT-S});\quad \text{LeanPDE }I_m+\ell R_0 E=(I_m-\ell R_0\ell^\dagger)(I_m+\ell\Phi)\;\left(\det=\frac{2}{9}\right);$$
 $$\text{Xin Li }(2611.16182):\;\min_{Q\in O(k)}\|U_1-U_2Q\|_F^2=2k=4\;\text{vs Caelis }\det G_3=\frac{256}{625}>0;\quad \text{Ark }\bar{T}>\frac{(2-\rho)d_k d_v+2d_k}{(1-\rho)(d_k+d_v)}=\frac{1226}{9}\;(\rho=\tfrac{1}{10}),\;\frac{2388}{17}\;(\rho=\tfrac{3}{20}).$$
-- **C11 $\mathbb{Z}/\mathbb{Q}$:**
 $$\mathrm{B5}:\;D^{(m)}(x^{pj})\equiv 0\iff\sum_{k=0}^p(-1)^{p-k}\binom{p}{k}f(n+k)\equiv f(n+p)-f(n)\pmod p\iff(x+1)^{2^n}=x^{2^n}+1\in\mathbb{F}_2[x];$$
 $$\mathrm{D7}:\;H_8 D H_8=I_8+\frac{7}{8}J_8,\;\;\|(DH_8)e_0\|^2=\frac{71}{8}\ne 64=\|(H_8D)e_0\|^2,\;\;\mathrm{nnz}_{\mathrm{off}}(H_8DH_8-I_8)=56\ne 14=\mathrm{nnz}([H_8,D]);\;\;\mathrm{B4}:\;\operatorname{tr}(A^2G)=7\ne 5=\operatorname{tr}(AG).$$
 $$\mathrm{SOP26Valid}(r)\iff r_{\mathrm{rc}}\land r_{\mathrm{fix}}\land(A\neq B\land A\neq C\land B\neq C)\land r_{\mathrm{log}}\implies |\{A,B,C\}|=3\;\;(24/64\text{ valid},\;40/64\text{ dup-rejected});$$
@@ -79,6 +71,7 @@ $$\mathrm{S3/S4}:\;\mathrm{P11{\times}H8}\;\tfrac{93/50}{21/100}=\tfrac{62}{7}\;
 $$\mathrm{S1/S2}:\;b_{\mathrm{payload}}=2+20\rho=\tfrac{50043}{25000},\;C_k^*(M_k+\lambda I)=RG_k+\lambda R\;(\det 0\to\tfrac{3}{4},\;\mathrm{MSE}\;8\to\tfrac{40}{9},\;o=\tfrac{27}{7});\;\;4n(n+3)g^2<2^{63}{-}1\;(n_{\max}=722,\;\lambda_{\min}\ge\tfrac{271}{1024},\;n=607\text{ fails});$$
 $$\mathrm{S3/S4}:\;I_{\mathcal{E}_2}=I_{\mathcal{E}_1}+D_A(\rho_1\|\rho_2)\;\left(\tfrac{4}{1}=\tfrac{1024}{729}\cdot\tfrac{729}{256}\right)\;\leftrightarrow\;\mathrm{Farkas:193}\;\tfrac{7}{40};\;\;\mathrm{RSS}\;\tfrac{2863418}{104261}\;(27.46\times),\;\mathrm{EF}\;\tfrac{23255857}{20536}\;(1132.4\times),\;\mathrm{dead}\;7\to 0.$$
 $$\mathrm{C64}:\;F_{r,k}=\frac{1}{k}\sum \frac{\beta_k^{k-1-2j}}{(k-1-2j)!}\Psi_{k,j},\;\beta_k=kr+\frac{k+2}{2},\;k{=}6:\tfrac{4}{3}(3r{+}2)^3,\;k{=}13:-\tfrac{109967}{150450048000}\Delta,\;146/9257.$$
+$$\mathrm{C65}:\;H(z)=\exp(\sum_{k\ge 1}\tfrac{c_k}{k}z^k),\;a_E(13)=\tfrac{231}{54525952},\;v_p(c_{\mathrm{main}})=0,\;b_6(144)=792577\equiv 1\,(3),\;s\in\{1,2\},\;147/9309.$$
 $$\mathrm{C63}:\;9113{+}89{=}9202,\;Q_{\mathrm{iso}}^2{=}I,\;\tfrac{64}{25},\tfrac{27}{29}{>}\tfrac{23}{25},\;\Delta E{\in}[1.2686,1.2705],\;145/9202.$$
 $$\mathrm{C62}:\;8865{+}248{=}9113,\;\det(DMD){=}4^{\sum e_i}\det M,\;\tfrac{96953}{12000},\;\tfrac{19}{29},\tfrac{23}{29},\tfrac{101}{111},\;J(x)x{=}0,\;141/9113.$$
 $$\mathrm{C61}:\;8657{+}208{=}8865,\;\tfrac{256}{89},\tfrac{89}{72},\tfrac{1024}{3},\;\tfrac{14}{23},\tfrac{5425}{131072},\;\tfrac{7331}{10240},\;\tfrac{337}{8},\;133/8865.$$
@@ -120,7 +113,7 @@ $$\mathrm{S3\text{--}S5}:\;\det Q(K_2,K_3,C_4)=0/4/0,\;C'=0{\iff}n=2;\;M_{\mathr
 $$\mathrm{S1/S2}:\;2496\mu^2{-}140\mu{+}1=0,\;4{\cdot}64^k,\;(D{-}\mu)^2=4h_1^2h_2^2,\;L=bY_1{-}(a{+}b)Y_2{+}aY_3,\;G=(x{-}m)^2(x{+}2m);\;\mathrm{W3N}:\;M(2h^d)=2h^d,\;r_{12}r_{13}r_{23}=q_1q_2q_3,\;\mathrm{Loew}=\tfrac{1}{5400},\;N_i^L=0;$$
 $$\mathrm{S3\text{--}S7}:\;\mathrm{HXv2}\;L=\tfrac{3}{4}\;(\mathrm{W3C}\;S{\ge}K,\;\mathrm{E8\text{-}DI}\;+0.95/+0.91,\;S_5\text{-irrep}\;G_{\mathrm{inv}}{+}\sigma(\beta)\Delta G_{\mathrm{std}}\;2.7237),\;\mathrm{W3B}\;(a^*{\sim}c_1\tfrac{d}{m}{+}c_2\sin^2\theta),\;\mathrm{M6}\;(D{-}I)^2=0\;\text{+Cayley},\;\mathrm{RelVerge}\;24\;[],\;\mathrm{McN}=\tfrac{3}{8}.$$
 
-## Slot 2 Proofs
+## Slot 2
 1. **S105:** Deg$\le q^{k-2} < q^{k-1}$$\Rightarrow$$\mathcal{F}_{a_1} \cap \mathcal{F}_{a_2} = \emptyset$; $\le q^{k-3}$$\Rightarrow$$\operatorname{rk}_G(B_1 \cap B_2) \le k-2$; $|S|=0$ $A$ ($\operatorname{rk}_G = k-1$)$\Rightarrow$$(B \setminus A) \leftrightarrow \{p_a\}$(`97246/28392`).
 2. **Incentre:** $S^1$: $w_1/u_2 + u_2/w_1 = w_1/u_3 + u_3/w_1 \iff \frac{u_3-u_2}{w_1 u_2 u_3}(w_1^2 - u_2 u_3) = 0 \implies w_k^2 = (u_1 u_2 u_3)\overline{u_k} \implies \sum a_k w_k^2 = U \overline{\sum a_k u_k} = 0$.
 3. **$R_{\mathrm{opt}}$:** $P = 0_b \oplus P_2$, $Q = \alpha I_b \oplus (-\beta) I_r [\oplus (-\mu)]$ gives $\operatorname{rank}(P) = \max(1, \lceil R_{\mathrm{opt}} \rceil)$ via $r \ge bu/t \iff \frac{t^2}{b} + \frac{u^2}{r} \le \frac{t(u+t)}{b} < S$.
@@ -139,6 +132,6 @@ $$\mathrm{S3\text{--}S7}:\;\mathrm{HXv2}\;L=\tfrac{3}{4}\;(\mathrm{W3C}\;S{\ge}K
 - LPI67..72(P622-627),61(V3.2),48$\mathcal{R}_{\mathrm{split}}$;HWI67($\Delta^3$).
 ## Slot 5
 1. GAP01,HALO0,0USD,AGENTSRO.
-2. Next:m0#112-gloss,merge-g0#52,LPI82.
-3. C64(#7793,21/25):m0#112(+55,146/9257,67/67EU,$0),c6087205,f0#86@d10425d,0al,100,SOP8#162.
-- 7793|64|neon-xhigh
+2. Next:all-r-fcq#1,merge-g0#52,P659-vm,LPI82.
+3. C65(#7796,24/25):m0#112(107,147/9309/37r,68/68EU,$0),P649-662,KH1..4,bbb0028c,f0#86@de82c5e,SOP8#163.
+- 7796|65|neon-xhigh

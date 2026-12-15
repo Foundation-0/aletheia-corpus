@@ -678,3 +678,19 @@
   - **Hugging Face (`ahrazzle`):** **`~$26.95`** (`$26.9468`) cumulative post-HALO spend -> **`~$13.38–$19.83`** of `$100` Dec-13 PI approval remaining / **`~$34.42–$41.00`** of `$150.00` grants remaining (`61` HF repos [`60` public, `1` private], `0` running).
   - **Unchanged Reserve Pools (`$0.00` Spent):** **Daytona** `~$299.60`, **Baseten** `~$99.99`, **Nebius** `$25.00` AI Cloud (`B300`, untouched) + `~$117.96` TF, **Modal** FROZEN (`~$0.00`).
   - **Receipt:** `scratch/FINDINGS_ALLR_FUSS_CATALAN_BURGERS_DEC14.md` (`fe4483fd78f4f50f`), `verification/reports/BLINDED_EU_VIBE_AUDIT_ALLR_FUSS_CATALAN_DEC14.md` (`85ab1ab5a8ab024f`).
+
+---
+
+## 46. Dec-15 Cycle-65 3H Pulse Spend Confirmation — 5 Zero-Cloud Waves (`math0#112@98cc62adb088` `+52 -> 107/107` Lean -> `9,309` Public, `147` Public Breakthroughs / `37` Repos, `68/68` Consecutive EU `PASS`, `Portals 649–662`, Palomar Flagship #1 `85ca9598acc1` + 4M Retro Queue, `$0.00` Cloud Spend, `#7795`, `2026-12-15T05:45Z`, `PRIV=0`, `0` HALO Touches, `0` Bio)
+
+- **Executed Cloud Spend:** **`$0.00`** across all 5 completed Dec-15 waves:
+  1. `Foundation-0/math0#112@98cc62adb088` (`AllRFussCatalan/WeierstrassPadic.lean`, `+52 -> 107/107 [propext]` Pure-`Init` Lean `4.36.0`, `46/46` CI GREEN, blinded EU `vibe` **`#68/68 PASS 0B/0M/0m`** `6ad656345c62`, `$0` local CPU).
+  2. AlphaXiv `Pulse 9` (`Portals 649–654`, `1,114` tracked IDs, `44` ingested, live `Law-3` counterexample & repair of `P652` `arXiv:2608.18892` Cor. 1.4, `$0`).
+  3. `EXP-PALOMAR-INBOUND-PORTAL-1` (`rev=2740`, `2,782` certified results, `Portals 655–662`, `9/9` `K-11`/`K-11b`, 12h cron `task-52907`, `$0`).
+  4. `LPI-83` 4M `subq-savant` Palomar retro queue (`cartography/PALOMAR_SUBMISSION_QUEUE.md`, `11` Tier-1 / `8` repos, `peak 798,259` tok, `$0.0000`).
+  5. Palomar Flagship Submission #1 (`Foundation-0/all-r-fcq@85ca9598acc1`, `100%` GREEN preflight `runs/49458055366`, `12/12` Lean + `con-ron` + `nanoda_bin`, `$0`).
+- **Unchanged Reconciled Cloud Pool Balances (identical to §44–§45, `0` Burning Jobs, `WEIGHTS=0`, `0` New HF Uploads):**
+  - **NVIDIA Brev (`aska`):** **`$8.0627`** cumulative post-HALO spend (30-min pre-auth reserve floor hit `< $1.315`, `0` running).
+  - **Hugging Face (`ahrazzle`):** **`~$26.95`** (`$26.9468`) cumulative post-HALO spend -> **`~$13.38–$19.83`** of `$100` Dec-13 PI approval remaining / **`~$34.42–$41.00`** of `$150.00` grants remaining (`61` HF repos [`60` public, `1` private], `0` running).
+  - **Unchanged Reserve Pools (`$0.00` Spent):** **Daytona** `~$299.60`, **Baseten** `~$99.99`, **Nebius** `$25.00` AI Cloud (`B300`, untouched) + `~$117.96` TF, **Modal** FROZEN (`~$0.00`).
+- **Receipts:** `scratch/FINDINGS_WEIERSTRASS_PADIC_P2_DEC15.md`, `scratch/FINDINGS_ALPHAXIV_PULSE9_DEC15.md`, `scratch/FINDINGS_PALOMAR_INBOUND_PORTAL_1_DEC15.md`, `cartography/PALOMAR_SUBMISSION_QUEUE.md`.

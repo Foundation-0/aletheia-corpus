@@ -402,6 +402,19 @@ EXCLUDED_CORPUS_FILENAMES: frozenset[str] = frozenset({
     "FINDINGS_BLUEPRINT_SHOWCASE_DEC14.md",
     "BRIEF_EXP_NEURIPS2026_SWEEP_1.md",
     "INTERPOSE_C62_CAELIS_DEC14.json",
+    "INTERPOSE_C65_PORTALS_DEC15.json",
+    f"{_RECON_ORG[:4].capitalize()}{_RECON_ORG[4:].upper()}-Foundation__{_RECON_BENCH}-bench.json",
+    "pulse9_check_cor14.py",
+    "pulse9_core.txt",
+    "pulse9_deep.txt",
+    "pulse9_details.txt",
+    "pulse9_inspect.py",
+    "pulse9_inspect_receipts.py",
+    "pulse9_interpose_and_verify.py",
+    "pulse9_read_core.py",
+    "pulse9_read_deep.py",
+    "pulse9_read_details.py",
+    "pulse9_update_state.py",
 })
 EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({
     5681, 5684, 5786, 5787,
@@ -960,6 +973,9 @@ def _sanitize_pass107_expedition_bytes(rel_path: str, raw: bytes) -> tuple[bytes
         "expedition/scratch/QUALIA_DRIVER_RECEIPT.md",
         "expedition/scratch/SCAFFOLD_WC_OPTI_RECEIPT.md",
         "expedition/scratch/upstream_prs_w1/lean-stochastic-thermodynamics.patch",
+        "expedition/cartography/CONVERGENCE_WEAVES.md",
+        "expedition/cartography/alphaxiv_portal_state.json",
+        "expedition/scratch/FINDINGS_ALPHAXIV_PULSE9_DEC15.md",
     }:
         text = raw.decode("utf-8")
         if rel_path == "expedition/scratch/KAIZEN_L1_FTS5_REPORT.md":
