@@ -78,6 +78,7 @@ $$\mathrm{S1/S2}:\;\|v_i+v_j\|_1=2\;\land\;\|v_A+v_B+v_C\|_1=0\;(\mathrm{ULP}_{e
 $$\mathrm{S3/S4}:\;\mathrm{P11{\times}H8}\;\tfrac{93/50}{21/100}=\tfrac{62}{7}\;(\mathrm{10\times\ KV});\;\mathrm{MC03}\;g^*=\tfrac{3}{5}\;(\tfrac{1024}{441}\text{ vs }+\tfrac{49}{576});\;\;128\mid 1152\;(9\text{ tiles}),\;\mathrm{Weft}\;\tfrac{5049}{20}\times,\;\mathrm{M9}\;\tfrac{2225}{2652}\;(\mathrm{new}\;132/132\;[]).$$
 $$\mathrm{S1/S2}:\;b_{\mathrm{payload}}=2+20\rho=\tfrac{50043}{25000},\;C_k^*(M_k+\lambda I)=RG_k+\lambda R\;(\det 0\to\tfrac{3}{4},\;\mathrm{MSE}\;8\to\tfrac{40}{9},\;o=\tfrac{27}{7});\;\;4n(n+3)g^2<2^{63}{-}1\;(n_{\max}=722,\;\lambda_{\min}\ge\tfrac{271}{1024},\;n=607\text{ fails});$$
 $$\mathrm{S3/S4}:\;I_{\mathcal{E}_2}=I_{\mathcal{E}_1}+D_A(\rho_1\|\rho_2)\;\left(\tfrac{4}{1}=\tfrac{1024}{729}\cdot\tfrac{729}{256}\right)\;\leftrightarrow\;\mathrm{Farkas:193}\;\tfrac{7}{40};\;\;\mathrm{RSS}\;\tfrac{2863418}{104261}\;(27.46\times),\;\mathrm{EF}\;\tfrac{23255857}{20536}\;(1132.4\times),\;\mathrm{dead}\;7\to 0.$$
+$$\mathrm{C64}:\;F_{r,k}=\frac{1}{k}\sum \frac{\beta_k^{k-1-2j}}{(k-1-2j)!}\Psi_{k,j},\;\beta_k=kr+\frac{k+2}{2},\;k{=}6:\tfrac{4}{3}(3r{+}2)^3,\;k{=}13:-\tfrac{109967}{150450048000}\Delta,\;146/9257.$$
 $$\mathrm{C63}:\;9113{+}89{=}9202,\;Q_{\mathrm{iso}}^2{=}I,\;\tfrac{64}{25},\tfrac{27}{29}{>}\tfrac{23}{25},\;\Delta E{\in}[1.2686,1.2705],\;145/9202.$$
 $$\mathrm{C62}:\;8865{+}248{=}9113,\;\det(DMD){=}4^{\sum e_i}\det M,\;\tfrac{96953}{12000},\;\tfrac{19}{29},\tfrac{23}{29},\tfrac{101}{111},\;J(x)x{=}0,\;141/9113.$$
 $$\mathrm{C61}:\;8657{+}208{=}8865,\;\tfrac{256}{89},\tfrac{89}{72},\tfrac{1024}{3},\;\tfrac{14}{23},\tfrac{5425}{131072},\;\tfrac{7331}{10240},\;\tfrac{337}{8},\;133/8865.$$
@@ -138,6 +139,6 @@ $$\mathrm{S3\text{--}S7}:\;\mathrm{HXv2}\;L=\tfrac{3}{4}\;(\mathrm{W3C}\;S{\ge}K
 - LPI67..72(P622-627),61(V3.2),48$\mathcal{R}_{\mathrm{split}}$;HWI67($\Delta^3$).
 ## Slot 5
 1. GAP01,HALO0,0USD,AGENTSRO.
-2. Next:merge-g0#52(heals-main),LPI81-82.
-3. C63(#7791,21/25):AXv1+4PR(145/9202,g0=14856),Br-flr8.06/HF26.95,P647-648,0bd1e1b2,f0#86@a8f431c,0al,100,SOP8#161.
-- 7791|63|neon-xhigh
+2. Next:m0#112-gloss,merge-g0#52,LPI82.
+3. C64(#7793,21/25):m0#112(+55,146/9257,67/67EU,$0),c6087205,f0#86@d10425d,0al,100,SOP8#162.
+- 7793|64|neon-xhigh

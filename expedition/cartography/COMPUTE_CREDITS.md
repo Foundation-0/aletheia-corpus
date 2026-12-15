@@ -667,3 +667,14 @@
   - **Hugging Face (`ahrazzle`):** Deducted **`-$4.4768`** (`$0.1810 + $4.2958`) from §43 (`$22.47` post-HALO spend -> **`~$26.95` [`$26.9468`]** cumulative post-HALO HF spend) -> **`~$13.38–$19.83` of `$100` Dec-13 PI approval remaining / `~$34.42–$41.00` of `$150.00` grants remaining** (`61` HF repos [`60` public, `1` private] incl. `ahrazzle/SiliGoedel-V3.3-SelectiveGDN-Joint1b46-NVFP4@edbd2867`; `0` running jobs).
   - **Unchanged Reserve Pools (`$0.00` Spent):** **Daytona** `~$299.60`, **Baseten** `~$99.99`, **Nebius** `$25.00` AI Cloud (`B300`, untouched) + `~$117.96` TF, **Modal** FROZEN (`~$0.00`); `muse-ember-1.1` free window `<= Dec 15`.
   - **Receipts:** `scratch/FINDINGS_SLEEP_NEURIPS26_ABLATIONS_DEC14.md`, `FINDINGS_BREV_SM120_PEAR_K8V4_6_DEC14.md`, `FINDINGS_SILIGOEDEL_V33_SELECTIVE_GDN_DEC14.md`, `FINDINGS_V6_W3_MASSGAP_TUNNELING_DEC14.md`, `FINDINGS_SLEEP_PAPER_V1_READY_DEC14.md`, `FINDINGS_GROUND0_ACCRUAL_WAVE2_DEC14.md`, `FINDINGS_LUCAS_A355350_AND_VECTORMOSAIC_DEC14.md`.
+
+---
+
+## 45. Dec-15 Cycle-64 Post-Breakthrough Spend Confirmation — `Foundation-0/math0#112@b4ae0884bf27` (`146` Public Breakthroughs, `+55` Public Pure-`Init` Lean -> `9,257` Public, `67/67` Consecutive EU `PASS`, `$0.00` Cloud Spend, `2026-12-15T01:02Z`, `PRIV=0`, `0` HALO Touches, `0` Bio)
+
+- **Executed Cloud Spend:** **`$0.00`** (strictly `$0` local CPU / Pure-`Init` Lean `4.36.0` / 3-mode Python exact-$\mathbb{Q}$ oracle / blinded EU `vibe` RO audit; `WEIGHTS=0`, `0` new HF uploads, `0` burning jobs across all clouds).
+- **Unchanged Reconciled Cloud Pool Balances (identical to §44, `0` Burning Jobs):**
+  - **NVIDIA Brev (`aska`):** **`$8.0627`** cumulative post-HALO spend (30-min pre-auth reserve floor hit `< $1.315`, `0` running).
+  - **Hugging Face (`ahrazzle`):** **`~$26.95`** (`$26.9468`) cumulative post-HALO spend -> **`~$13.38–$19.83`** of `$100` Dec-13 PI approval remaining / **`~$34.42–$41.00`** of `$150.00` grants remaining (`61` HF repos [`60` public, `1` private], `0` running).
+  - **Unchanged Reserve Pools (`$0.00` Spent):** **Daytona** `~$299.60`, **Baseten** `~$99.99`, **Nebius** `$25.00` AI Cloud (`B300`, untouched) + `~$117.96` TF, **Modal** FROZEN (`~$0.00`).
+  - **Receipt:** `scratch/FINDINGS_ALLR_FUSS_CATALAN_BURGERS_DEC14.md` (`fe4483fd78f4f50f`), `verification/reports/BLINDED_EU_VIBE_AUDIT_ALLR_FUSS_CATALAN_DEC14.md` (`85ab1ab5a8ab024f`).

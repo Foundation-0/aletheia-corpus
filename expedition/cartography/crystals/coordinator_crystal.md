@@ -31,6 +31,7 @@
 - C29: `M13` (`9/2,247/210,7/3`), `M9` (`161/2676×`); `P6` $c_2c_4-c_3^2=\frac{1}{16}$, `P11` $\|\Pi\Phi^T-\bar{\Phi}^T\Pi\|_1\le T\|\mathcal{R}\|_1$; $R_{\mathrm{drift}}(a,\theta)=\cos^2\theta+(\frac{1+a}{a})^2\sin^2\theta$ ($\kappa$ `2600/101`) unifies `Hone-0` `131M` (`23.8M` L3, `35.1t/s`, `52%>47.5%`, `H7 821×`, `H14a` fals.) w/ `30B` `GI-4` (`22.2×`, `21[]`); EMA `9/5->0/1`, `32k` HBM.
 - C30: `Braid` (`MRR 1.0`, `OC 11/12`, Holm `.0249`, `MC-03 1024/441`); `Triad` (`M9 2225/2652[]`, `G(E_8)=929/12960`, `4×` $S^7$ $\cos^2$, `P11×H8 62/7`); Dec-14 (`0` push): `hone 42.8M/33.7t/s`, `weft 4.3G/s`, `sk 1/4096`.
 - C31: `CoreInit#1` (`234[]`, `1132×`, `0` dead); `Verge#3` (`27.5×` RSS); `math0#86`/`cont#45` `7->0`; `P558` $b_{\mathrm{payload}}=2+20\rho=\frac{50043}{25000}$; `P559` $C_k^*(M_k+\lambda I)=RG_k+\lambda R$ ($C^*=(\frac{10}{3},4)$); `P560`×`P562` $4n(n+3)g^2<2^{63}-1$ ($\lambda_{\min}\ge\frac{271}{1024}$, `n=607` fails); `P561` $I_{\mathcal{E}_2}=I_{\mathcal{E}_1}+D_A(\rho_1\|\rho_2)$ dual `Farkas:193`.
+- C64 (`c6087205`,`+55`,`146`,`m0#112`): $F_{r,k}=\frac{1}{k}\sum \frac{\beta_k^{k-1-2j}}{(k-1-2j)!}\Psi_{k,j},\;\beta_k=kr+\frac{k+2}{2},\;k{=}6:\frac{4}{3}(3r{+}2)^3,\;k{=}13:-\frac{109967}{150450048000}\Delta$ (`109967=11*13*769`, `9202+55=9257`).
 - C63 (`0bd1e1b2`,`+89`,`145`,`P647-648`,AXv1): $9113{+}89{=}9202,\;Q_{\mathrm{iso}}^2{=}I,\;\frac{64}{25},\frac{33}{25},\frac{27}{29}{>}\frac{23}{25},\;\Delta E{\in}[1.2686,1.2705],\;\frac{1681}{144}$.
 - C62 (`239ccd34`,`+248`,`141`,`P628-646`): $8865{+}248{=}9113,\;\det(DMD){=}4^{\sum e_i}\det M,\;\frac{96953}{12000},\;\frac{19}{29},\frac{23}{29},\frac{101}{111},\;\frac{17}{72},\;J(x)x{=}0$.
 - C61 (`3efc7891`,`+208`,`133`,`36r`): $8657{+}208{=}8865,\;\frac{256}{89},\frac{89}{72},\frac{1024}{3},\frac{14}{23},\frac{5425}{131072},\frac{7331}{10240},\frac{337}{8},-\frac{1}{512}{<}0{<}\frac{1}{646}$.
@@ -70,10 +71,10 @@
 ## Slot 3 Convergences
 1. Schur–Cayley: $n=8$ `51>49`; $C(A)=(I-A)(I+A)^{-1}$ ($S^\dagger S=I$, `10517/784`, `10/109999`).
 2. `EXP-SGQ4`: `B4+\gamma\Delta W_{A5}`.
-3. RAG(1827N/26200E/526P,`PRIV=0`),Caelis `aa89e3ea`.
+3. RAG(1828N/26224E/526P,`PRIV=0`),Caelis `0484aeba`.
 ## Slot 4 PI
 - LPI67..72(P622-627);61(V3.2);56@3a80308;48$\mathcal{R}_{\mathrm{split}}$;HWI67($\Delta^3$).
 ## Slot 5 State
-- C63:AXv1(39p,103c)+4PR(+89,145/9202,g0=8813/14856,66/66EU),V3.3HF,Br-flr8.06/HF26.95(13-20r),P647-648,0bd1e1b2,f0#86@a8f431c,0al,100,SOP8#161.
-- Next:merge-g0#52(heals-main-L5/58),LPI81-82,V3.3b.
-- seq:7791|wip:21/25
+- C64:m0#112(+55,146/9257,67/67EU,$0,catch109967=11*13*769),Br-flr8.06/HF26.95,c6087205,f0#86@d10425d,0al,100,SOP8#162.
+- Next:fix-m0#112-gloss,merge-g0#52,LPI82,V3.3b.
+- seq:7793|wip:21/25
