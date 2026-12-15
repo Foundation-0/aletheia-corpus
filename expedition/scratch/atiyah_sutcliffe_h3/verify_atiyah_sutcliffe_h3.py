@@ -1,608 +1,469 @@
-#!/usr/bin/env python3
-"""Exact zero-error verification suite for the n=3 / n=4 Atiyah-Sutcliffe
-determinant in Euclidean R^2/R^3 and hyperbolic H^3 (Poincare ball).
+"""Exact Euclidean and Poincaré ball determinants for two to four points."""
 
-All arithmetic is exact: fractions.Fraction inside a multiquadratic
-extension Q(sqrt(d1), sqrt(d2), ..., i) represented as a dict from a
-frozenset of squarefree moduli (use -1 for i) to a Fraction coefficient.
-No floats, no RNG, no asserts.  Deterministic output.
-"""
-
+from fractions import Fraction as F
+from itertools import combinations, permutations, product
+from pathlib import Path
+import hashlib
 import json
 import math
-import hashlib
-from fractions import Fraction
-from itertools import combinations
-from pathlib import Path
 
-F = Fraction
-failures = []
-checks = []
+checks, failures = [], []
 
 
 def check(cond, label):
-    checks.append({"label": label, "ok": bool(cond)})
+    checks.append(dict(label=label, ok=bool(cond)))
     if not cond:
         failures.append(label)
 
 
-# ---------------------------------------------------------------- MQ field
-# element = dict {frozenset(int moduli) -> Fraction};  key K represents
-# prod(sqrt(m) for m in K).  -1 in a key represents i.
+class Q:
+    """Sparse multiquadratic field. Keys are sets of primes, including -1 for i."""
 
-ZERO = {}
-ONE = {frozenset(): F(1)}
-I = {frozenset([-1]): F(1)}
-
-
-def mq_rat(f):
-    f = F(f)
-    if f == 0:
-        return {}
-    return {frozenset(): f}
-
-
-def mq_root(m):
-    m = int(m)
-    if m == 1:
-        return dict(ONE)
-    return {frozenset([m]): F(1)}
-
-
-def mq_add(a, b):
-    out = dict(a)
-    for k, v in b.items():
-        nv = out.get(k, F(0)) + v
-        if nv == 0:
-            out.pop(k, None)
+    def __init__(self, x=0):
+        if isinstance(x, Q):
+            self.d = x.d
+        elif isinstance(x, dict):
+            self.d = {k: v for k, v in x.items() if v}
+        elif isinstance(x, (int, F)):
+            self.d = {frozenset(): F(x)} if x else {}
         else:
-            out[k] = nv
-    return out
+            raise TypeError(x)
+
+    def __eq__(self, x):
+        return self.d == Q(x).d
+
+    def __neg__(self):
+        return Q({k: -v for k, v in self.d.items()})
+
+    def __add__(self, x):
+        d = self.d.copy()
+        for k, v in Q(x).d.items():
+            d[k] = d.get(k, 0) + v
+        return Q(d)
+
+    __radd__ = __add__
+
+    def __sub__(self, x):
+        return self + -Q(x)
+
+    def __rsub__(self, x):
+        return Q(x) + -self
+
+    def __mul__(self, x):
+        d = {}
+        for k, v in self.d.items():
+            for l, w in Q(x).d.items():
+                d[k ^ l] = d.get(k ^ l, 0) + v * w * math.prod(k & l)
+        return Q(d)
+
+    __rmul__ = __mul__
+
+    def __pow__(self, n):
+        if n < 0:
+            return self.inv() ** (-n)
+        return math.prod([self] * n, start=Q(1))
+
+    def flip(self, p):
+        return Q({k: -v if p in k else v for k, v in self.d.items()})
+
+    def generators(self):
+        return set().union(*self.d)
+
+    def rational(self):
+        if self.generators():
+            raise ValueError(str(self))
+        return self.d.get(frozenset(), F(0))
+
+    def inv(self):
+        g = self.generators()
+        if not g:
+            return Q(1 / self.rational())
+        b = self.flip(max(g))
+        return b * (self * b).inv()
+
+    def __truediv__(self, x):
+        return self * Q(x).inv()
+
+    def __rtruediv__(self, x):
+        return self.inv() * x
+
+    def sign(self):
+        g = self.generators()
+        if -1 in g:
+            raise ValueError("nonreal")
+        if not g:
+            return (self.rational() > 0) - (self.rational() < 0)
+        # Compare a and -b sqrt(p) by squaring only for opposite signs.
+        p = max(g)
+        a = Q({k: v for k, v in self.d.items() if p not in k})
+        b = Q({k - {p}: v for k, v in self.d.items() if p in k})
+        sa, sb = a.sign(), b.sign()
+        if sa * sb >= 0:
+            return sa or sb
+        return sa * (a * a - p * b * b).sign()
+
+    def __str__(self):
+        terms = []
+        for k in sorted(self.d, key=lambda k: (len(k), sorted(k))):
+            n = math.prod(k - {-1})
+            factors = [str(self.d[k])]
+            if n > 1:
+                factors.append(f"sqrt({n})")
+            if -1 in k:
+                factors.append("i")
+            terms.append("*".join(factors))
+        return " + ".join(terms).replace("+ -", "- ") or "0"
 
 
-def mq_neg(a):
-    return {k: -v for k, v in a.items()}
+I = Q({frozenset([-1]): F(1)})
 
 
-def mq_sub(a, b):
-    return mq_add(a, mq_neg(b))
-
-
-def mq_mul(a, b):
-    out = {}
-    for k1, v1 in a.items():
-        for k2, v2 in b.items():
-            sign = 1
-            for m in k1 & k2:
-                sign *= m
-            key = k1 ^ k2
-            out[key] = out.get(key, F(0)) + v1 * v2 * sign
-    return {k: v for k, v in out.items() if v != 0}
-
-
-def mq_conj(a):
-    """Complex conjugate: flip the sign of every term containing i."""
-    out = {}
-    for k, v in a.items():
-        key = k ^ frozenset([-1])
-        out[key] = v
-    return out
-
-
-def mq_abs2(a):
-    r = mq_mul(a, mq_conj(a))
-    return r.get(frozenset(), F(0)) if mq_is_rational(r) else None
-
-
-def mq_is_rational(a):
-    return all(k == frozenset() for k in a)
-
-
-def mq_inv(a):
-    if not a:
-        raise ZeroDivisionError("inverse of zero")
-    if mq_is_rational(a):
-        return {frozenset(): 1 / a[frozenset()]}
-    gens = sorted(set().union(*[set(k) for k in a]))
-    # product of all conjugates except the identity conjugate
-    acc = dict(ONE)
-    n_sub = 1 << len(gens)
-    for mask in range(1, n_sub):
-        flip = frozenset(gens[b] for b in range(len(gens)) if mask >> b & 1)
-        term = {k ^ flip: (v if len(k & flip) % 2 == 0 else -v) for k, v in a.items()}
-        acc = mq_mul(acc, term)
-    norm = mq_mul(a, acc)  # rational
-    nf = norm[frozenset()]
-    return {k: v / nf for k, v in acc.items()}
-
-
-def mq_div(a, b):
-    return mq_mul(a, mq_inv(b))
-
-
-def mq_is_zero(a):
-    return len(a) == 0
-
-
-def mq_eq(a, b):
-    return a == b
-
-
-def mq_sqrt_fraction(f):
-    """Exact sqrt of a nonnegative Fraction as an MQ element."""
-    f = F(f)
-    if f < 0:
-        raise ValueError("sqrt of negative")
-    if f == 0:
-        return {}
-    n = f.numerator * f.denominator  # sqrt(f) = sqrt(n)/denominator
-    sf, sq = 1, 1
-    p = 2
-    m = n
-    while p * p <= m:
-        e = 0
-        while m % p == 0:
-            m //= p
-            e += 1
-        if e % 2 == 1:
-            sf *= p
-        sq *= p ** (e // 2)
+def root(x):
+    x = Q(x).rational()
+    if x < 0:
+        raise ValueError(x)
+    if not x:
+        return Q()
+    n = x.numerator * x.denominator
+    p, s, g = 2, 1, set()
+    while p * p <= n:
+        while n % (p * p) == 0:
+            n //= p * p
+            s *= p
+        if n % p == 0:
+            g.add(p)
+            n //= p
         p += 1
-    sf *= m
-    if sf == 1:
-        return {frozenset(): F(sq, f.denominator)}
-    return {frozenset([sf]): F(sq, f.denominator)}
+    if n > 1:
+        g.add(n)
+    return Q({frozenset(g): F(s, x.denominator)})
 
 
-def mq_str(a):
-    if not a:
-        return "0"
-    parts = []
-    for k in sorted(a.keys(), key=lambda s: (len(s), sorted(s))):
-        v = a[k]
-        mods = sorted(k)
-        sym = "*".join(("i" if m == -1 else "sqrt(%d)" % m) for m in mods)
-        if not sym:
-            parts.append("%s" % v)
-        elif v == 1:
-            parts.append(sym)
-        elif v == -1:
-            parts.append("-" + sym)
-        else:
-            parts.append("%s*%s" % (v, sym))
-    return " + ".join(parts).replace("+ -", "- ")
+def wedge(u, v):
+    return u[0] * v[1] - u[1] * v[0]
 
 
-# ------------------------------------------------------------- polynomials
-def poly_mul(p, q):
-    out = [ZERO] * (len(p) + len(q) - 1)
-    for i, a in enumerate(p):
-        if not a:
-            continue
-        for j, b in enumerate(q):
-            if not b:
-                continue
-            out[i + j] = mq_add(out[i + j], mq_mul(a, b))
-    return out
-
-
-def det_mq(rows):
-    n = len(rows)
-    m = [list(r) for r in rows]
-    det = dict(ONE)
-    for col in range(n):
-        piv = None
-        for r in range(col, n):
-            if m[r][col]:
-                piv = r
-                break
-        if piv is None:
-            return {}
-        if piv != col:
-            m[col], m[piv] = m[piv], m[col]
-            det = mq_neg(det)
-        det = mq_mul(det, m[col][col])
-        inv = mq_inv(m[col][col])
-        for r in range(col + 1, n):
-            if m[r][col]:
-                factor = mq_mul(m[r][col], inv)
-                for c in range(col, n):
-                    m[r][c] = mq_sub(m[r][c], mq_mul(factor, m[col][c]))
-    return det
-
-
-def as_det(zp, n):
-    """Normalized Atiyah-Sutcliffe determinant det(P)/Delta where row i of
-    P holds coefficients of prod_{j!=i} (b_ij t - a_ij) for the
-    homogeneous boundary point z_ij = a_ij / b_ij (handles z = infinity)."""
+def raw(z, n):
     rows = []
     for i in range(n):
-        poly = [dict(ONE)]
-        for j in range(n):
-            if j == i:
-                continue
-            a, b = zp[(i, j)]
-            poly = poly_mul(poly, [mq_neg(a), b])
-        poly += [ZERO] * (n - len(poly))
-        rows.append(poly)
-    detp = det_mq(rows)
-    delta = dict(ONE)
-    for i, j in combinations(range(n), 2):
-        a_ij, b_ij = zp[(i, j)]
-        a_ji, b_ji = zp[(j, i)]
-        delta = mq_mul(delta, mq_sub(mq_mul(a_ij, b_ji), mq_mul(a_ji, b_ij)))
-    return mq_div(detp, delta)
-
-
-# ------------------------------------------------------- Euclidean geometry
-def euclidean_directions(pts, sides):
-    """pts: list of (x, y) with x Fraction, y MQ dict.  sides[(i,j)] = |p_i-p_j|
-    as MQ element.  Returns zp[(i,j)] = (a, b) with z = u_x + i u_y."""
-    n = len(pts)
-    zp = {}
-    for i in range(n):
+        row = [Q(1)]
         for j in range(n):
             if i == j:
                 continue
-            dx = mq_sub(pts[j][0] if isinstance(pts[j][0], dict) else mq_rat(pts[j][0]),
-                        pts[i][0] if isinstance(pts[i][0], dict) else mq_rat(pts[i][0]))
-            dy = mq_sub(pts[j][1], pts[i][1])
-            L = sides[(i, j)]
-            ux = mq_div(dx, L)
-            uy = mq_div(dy, L)
-            zp[(i, j)] = (mq_add(ux, mq_mul(I, uy)), dict(ONE))
-    return zp
+            a, b = z[i, j]
+            row = [b * x - a * y for x, y in zip(row + [Q()], [Q()] + row)]
+        rows.append(row)
+    pairs = list(combinations(range(n), 2))
+    num = sum(
+        (-1) ** sum(p[i] > p[j] for i, j in pairs)
+        * math.prod(rows[i][p[i]] for i in range(n))
+        for p in permutations(range(n))
+    )
+    den = math.prod(wedge(z[i, j], z[j, i]) for i, j in pairs)
+    return num, den
 
 
-def D_eucl_en(a, b, c):
-    a, b, c = F(a), F(b), F(c)
-    return 1 + (a + b - c) * (a + c - b) * (b + c - a) / (8 * a * b * c)
+def det(z, n):
+    a, b = raw(z, n)
+    return a / b
 
 
-def triangle_points(a, b, c):
-    """v1=(0,0), v2=(c,0), v3=(x,y); a=|v2-v3|, b=|v1-v3|, c=|v1-v2|."""
-    a, b, c = F(a), F(b), F(c)
-    x = (b * b + c * c - a * a) / (2 * c)
-    y2 = b * b - x * x
-    y = mq_sqrt_fraction(y2)
-    pts = [(mq_rat(F(0)), {}), (mq_rat(c), {}), (mq_rat(x), y)]
-    sides = {}
-    for (i, j), L in [((0, 1), c), ((0, 2), b), ((1, 2), a)]:
-        sides[(i, j)] = sides[(j, i)] = mq_rat(L)
-    return pts, sides
+def act(z, g):
+    (a, b), (c, d) = g
+    check(a * d - b * c == 1, "SL determinant")
+    w = {k: (a * x + b * y, c * x + d * y) for k, (x, y) in z.items()}
+    check(
+        all(wedge(w[i, j], w[j, i]) == wedge(z[i, j], z[j, i]) for i, j in z),
+        "opposite brackets",
+    )
+    return w
 
 
-# ------------------------------------------------------- hyperbolic H^3
-def _sq(x):
-    return mq_mul(x, x) if isinstance(x, dict) else x * x
+def invariant(z, n, label):
+    d = det(z, n)
+    for g in [((1, I), (1, 1 + I)), ((2, 1), (1, 1))]:
+        w = act(z, g)
+        check(
+            w != z and raw(w, n) == raw(z, n),
+            label + " numerator and denominator invariant",
+        )
+    return d
 
 
-def _add(a, b):
-    return mq_add(a, b) if isinstance(a, dict) or isinstance(b, dict) else a + b
+def dot(x, y):
+    return sum(a * b for a, b in zip(x, y))
 
 
-def _sub(a, b):
-    return mq_sub(a, b) if isinstance(a, dict) or isinstance(b, dict) else a - b
-
-
-def _div(a, b):
-    return mq_div(a, b) if isinstance(a, dict) or isinstance(b, dict) else a / b
+def diff(x, y):
+    return [a - b for a, b in zip(x, y)]
 
 
 def lorentz(p):
-    q = _sq(p[0]) + _sq(p[1]) + _sq(p[2])
-    den = _sub(1, q)
-    return [_div(_add(1, q), den)] + [_div(_add(x + x, 0) if not isinstance(x, dict) else mq_add(x, x), den) for x in p]
+    q = dot(p, p)
+    if (1 - q).sign() <= 0:
+        raise ValueError("outside ball")
+    return [(1 + q) / (1 - q)] + [2 * a / (1 - q) for a in p]
 
 
-def lorentz_dot(X, Y):
-    return -X[0] * Y[0] + sum(X[k] * Y[k] for k in (1, 2, 3))
+def inner(x, y):
+    return dot(x[1:], y[1:]) - x[0] * y[0]
 
 
-def cosh_ball(p, q):
-    num = sum((p[k] - q[k]) ** 2 for k in range(3))
-    return 1 + 2 * num / ((1 - sum(x * x for x in p)) * (1 - sum(x * x for x in q)))
+def spin(u):
+    check(dot(u, u) == 1, "unit direction")
+    x, y, z = u
+    return (x + I * y, 1 + z) if z != -1 else (Q(1), Q())
 
 
-def hyp_zp(pts):
-    """Boundary endpoints of geodesic rays for Poincare ball points pts."""
-    n = len(pts)
-    X = [lorentz(p) for p in pts]
-    zp = {}
-    for i in range(n):
-        for j in range(n):
-            if i == j:
-                continue
-            c = cosh_ball(pts[i], pts[j])
-            c_l = lorentz_dot(X[i], X[j])
-            check(c == -c_l, "cosh matches Lorentz inner product (%d,%d)" % (i, j))
-            s = mq_sqrt_fraction(c * c - 1)
-            cq = mq_sub(mq_rat(c), s)
-            N = []
-            for k in range(4):
-                Nk = mq_rat(X[j][k])
-                if k == 0:
-                    Nk = mq_sub(Nk, mq_mul(cq, mq_rat(X[i][0])))
-                else:
-                    Nk = mq_sub(Nk, mq_mul(cq, mq_rat(X[i][k])))
-                N.append(Nk)
-            nn = mq_add(mq_neg(mq_mul(N[0], N[0])),
-                        mq_add(mq_mul(N[1], N[1]),
-                               mq_add(mq_mul(N[2], N[2]), mq_mul(N[3], N[3]))))
-            check(mq_is_zero(nn), "N_ij null: <N,N>_L == 0 (%d,%d)" % (i, j))
-            inv0 = mq_inv(N[0])
-            u = [mq_mul(N[k], inv0) for k in (1, 2, 3)]
-            a = mq_add(u[0], mq_mul(I, u[1]))
-            b = mq_add(u[2], dict(ONE))
-            if mq_is_zero(b):
-                # south pole u = (0,0,-1): stereographic infinity
-                a, b = dict(ONE), ZERO
-            zp[(i, j)] = (a, b)
-    return zp
+def endpoints(points, space):
+    p = [list(map(Q, v)) for v in points]
+    z = {}
+    if space == "ball":
+        X = list(map(lorentz, p))
+        check(all(inner(x, x) == -1 for x in X), "hyperboloid")
+    for i, j in permutations(range(len(p)), 2):
+        v = diff(p[j], p[i])
+        if space == "ball":
+            c = -inner(X[i], X[j])
+            check(
+                c
+                == 1 + 2 * dot(v, v) / ((1 - dot(p[i], p[i])) * (1 - dot(p[j], p[j]))),
+                "cosh distance",
+            )
+            s = root(c * c - 1)
+            N = diff(X[j], [(c - s) * a for a in X[i]])
+            check(inner(N, N) == 0 and N[0].sign() > 0, "future null ray")
+            u = [a / N[0] for a in N[1:]]
+        elif space == "ideal":
+            u = p[j]
+        else:
+            # First-order null ray for scaled points eps*p as eps tends to zero.
+            length = root(dot(v, v))
+            u = [a / length for a in v]
+        z[i, j] = spin(u)
+    return z
 
 
-# ------------------------------------------------- rational interpolation
-def solve_linear(A, b):
-    n = len(A)
-    M = [row[:] + [b[i]] for i, row in enumerate(A)]
-    for col in range(n):
-        piv = next(r for r in range(col, n) if M[r][col] != 0)
-        M[col], M[piv] = M[piv], M[col]
-        inv = 1 / M[col][col]
-        M[col] = [x * inv for x in M[col]]
-        for r in range(n):
-            if r != col and M[r][col] != 0:
-                fac = M[r][col]
-                M[r] = [x - fac * y for x, y in zip(M[r], M[col])]
-    return [M[i][n] for i in range(n)]
+def triangle(a, b, c):
+    a, b, c = map(F, (a, b, c))
+    return 1 + (a + b - c) * (a + c - b) * (b + c - a) / (8 * a * b * c)
 
 
-def fit_rational(pts, deg):
-    """Fit y = P(u)/Q(u), deg P <= deg, deg Q = deg with leading coeff 1.
-    pts: list of (Fraction u, Fraction y).  Uses 2*deg+1 points, verifies rest."""
-    u = [p[0] for p in pts]
-    y = [p[1] for p in pts]
-    n = 2 * deg + 1
-    A, b = [], []
-    for i in range(n):
-        row = [u[i] ** k for k in range(deg + 1)]
-        row += [-y[i] * u[i] ** k for k in range(deg)]
-        A.append(row)
-        b.append(-y[i] * u[i] ** deg)
-    sol = solve_linear(A, b)
-    P = sol[: deg + 1]
-    Q = sol[deg + 1:] + [F(1)]
-    for ui, yi in pts:
-        pv = sum(P[k] * ui ** k for k in range(deg + 1))
-        qv = sum(Q[k] * ui ** k for k in range(deg + 1))
-        if qv == 0 or pv != yi * qv:
-            return None
-    return P, Q
+def euclidean():
+    triples = [
+        (3, 4, 5),
+        (5, 12, 13),
+        (8, 15, 17),
+        (7, 24, 25),
+        (13, 14, 15),
+        (5, 5, 6),
+        (5, 5, 8),
+        (10, 17, 21),
+        (3, 4, 7),
+        (1, 1, 1),
+        (F(3, 2), 2, F(5, 2)),
+    ]
+    grid = [
+        (a, b, c)
+        for a in range(1, 10)
+        for b in range(1, a + 1)
+        for c in range(1, b + 1)
+    ][:100]
+    results = {}
+    for sides in triples + grid:
+        a, b, c = sorted(map(F, sides), reverse=True)
+        gap = a * b * c - (a + b - c) * (a + c - b) * (b + c - a)
+        check(
+            gap
+            == (a - b) ** 2 * (a + b - c) + c * (a - c) * (b - c)
+            == a * (a - b) * (a - c) + b * (b - c) * (b - a) + c * (c - a) * (c - b)
+            >= 0,
+            "Schur " + str(sides),
+        )
+        d = triangle(a, b, c)
+        if a > b + c:
+            check(d < 1, "nonmetric control")
+            continue
+        x = (b * b + c * c - a * a) / (2 * c)
+        z = endpoints([(0, 0, 0), (c, 0, 0), (x, root(b * b - x * x), 0)], "flat")
+        check(
+            det(z, 3) == d and 1 <= d <= F(9, 8), "triangle determinant " + str(sides)
+        )
+        check((d == 1) == (a == b + c) and (d == F(9, 8)) == (a == c), "sharp bounds")
+        results[",".join(map(str, sides))] = str(d)
+    return results
 
 
-def ratfun_eval(P, Q, u):
-    pv = sum(P[k] * u ** k for k in range(len(P)))
-    qv = sum(Q[k] * u ** k for k in range(len(Q)))
-    return pv / qv
+def scale(V, r):
+    return [[r * x for x in v] for v in V]
 
 
-# =============================================================== PILLAR 1
-def pillar1():
-    triples = [(3, 4, 5), (5, 12, 13), (8, 15, 17), (7, 24, 25), (13, 14, 15),
-               (5, 5, 6), (5, 5, 8), (10, 17, 21), (3, 4, 7), (1, 1, 1)]
-    for (a, b, c) in triples:
-        pts, sides = triangle_points(a, b, c)
-        zp = euclidean_directions(pts, sides)
-        d_direct = as_det(zp, 3)
-        d_en = D_eucl_en(a, b, c)
-        check(mq_eq(d_direct, mq_rat(d_en)),
-              "P1 det match a,b,c=(%d,%d,%d): %s vs %s" % (a, b, c, mq_str(d_direct), d_en))
-        tri = (a + b >= c) and (a + c >= b) and (b + c >= a)
-        if tri:
-            check(F(1) <= d_en <= F(9, 8), "P1 bounds (%d,%d,%d) D=%s" % (a, b, c, d_en))
-            if (a + b == c) or (a + c == b) or (b + c == a):
-                check(d_en == 1, "P1 collinear D==1 (%d,%d,%d)" % (a, b, c))
-            if a == b == c:
-                check(d_en == F(9, 8), "P1 equilateral D==9/8")
-    # universal Schur identities on the test triples + 100 ordered triples
-    grid = []
-    a = 1
-    while len(grid) < 100:
-        for b in range(1, a + 1):
-            for c in range(1, b + 1):
-                grid.append((a, b, c))
-                if len(grid) == 100:
-                    break
-            if len(grid) == 100:
-                break
-        a += 1
-    all_triples = [(a, b, c) for (a, b, c) in triples] + grid
-    ok1 = ok2 = True
-    for (a, b, c) in all_triples:
-        a, b, c = F(a), F(b), F(c)
-        lhs = a * b * c - (a + b - c) * (a + c - b) * (b + c - a)
-        r1 = (a - b) ** 2 * (a + b - c) + c * (a - c) * (b - c)
-        r2 = a * (a - b) * (a - c) + b * (b - c) * (b - a) + c * (c - a) * (c - b)
-        if lhs != r1:
-            ok1 = False
-        if lhs != r2:
-            ok2 = False
-    check(ok1, "P1 Schur identity 1 (all triples + grid of 100)")
-    check(ok2, "P1 Schur identity 2 (Schur form, all triples + grid of 100)")
-    return {"tested_triples": ["%d,%d,%d" % t for t in triples], "grid_size": 100}
+def regular(y):
+    return 1 + (1 - y) ** 3 / 8
 
 
-# =============================================================== PILLAR 2
-def pillar2():
-    out = {}
-    # (a) hyperbolic collinear
-    coll = []
-    for r in [F(1, 5), F(1, 3), F(1, 2), F(2, 3), F(4, 5)]:
-        pts = [(F(0), F(0), -r), (F(0), F(0), F(0)), (F(0), F(0), r)]
-        d = as_det(hyp_zp(pts), 3)
-        a2 = mq_abs2(d)
-        check(a2 == 1 and mq_is_rational(d) or a2 == 1,
-              "P2a collinear r=%s |D|==1 (D=%s)" % (r, mq_str(d)))
-        coll.append({"r": str(r), "D": mq_str(d)})
-    out["collinear"] = coll
-    # (b) hyperbolic equilateral, exact closed form in u = r^2
-    radii = [F(1, 10), F(1, 5), F(1, 3), F(1, 2), F(2, 3), F(4, 5)]
-    extra = [F(1, k) for k in range(2, 13)] + [F(3, 7), F(5, 9)]
-    vals = {}
-    for r in radii + extra:
-        pts = [(r, F(0), F(0)),
-               (mq_rat(-r / 2), mq_mul(mq_root(3), mq_rat(r / 2)), F(0)),
-               (mq_rat(-r / 2), mq_neg(mq_mul(mq_root(3), mq_rat(r / 2))), F(0))]
-        d = as_det(hyp_zp(pts), 3)
-        a2 = mq_abs2(d)
-        check(a2 is not None, "P2b |D|^2 rational r=%s" % r)
-        vals[r] = a2
-    eq_pts = [(r, vals[r]) for r in radii + extra]
-    closed = None
-    for deg in range(1, 8):
-        fit = fit_rational(eq_pts, deg)
-        if fit is not None:
-            closed = fit
-            break
-    check(closed is not None, "P2b closed form fit in u=r^2")
-    P, Q = closed
-    out["eq_closed_abs2"] = {"P": [str(x) for x in P], "Q": [str(x) for x in Q]}
-    seq = []
+def triangles():
+    eq = [(1, 0, 0), (-F(1, 2), root(3) / 2, 0), (-F(1, 2), -root(3) / 2, 0)]
+    right = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+    flat = det(endpoints(right, "flat"), 3)
+    check(flat == (3 + root(2)) / 4, "right flat")
+    values = {}
     prev = None
-    for r in radii:
-        v = vals[r]
-        check(v > F(81, 64), "P2b D^2 > (9/8)^2 r=%s (%s)" % (r, v))
+    for r in [F(0), F(1, 10), F(1, 5), F(1, 3), F(1, 2), F(2, 3), F(4, 5), F(1)]:
+        mode = "flat" if not r else "ideal" if r == 1 else "ball"
+        d = invariant(endpoints(scale(eq, r or 1), mode), 3, "equilateral")
+        y = root(3 * r * r / (1 + r * r + r**4))
+        check(d == regular(y) and (d - 1).sign() >= 0, "equilateral law " + str(r))
         if prev is not None:
-            check(v > prev, "P2b strictly increasing at r=%s" % r)
-        prev = v
-        seq.append({"r": str(r), "abs2": str(v)})
-    out["eq_values"] = seq
-    lim0 = ratfun_eval(P, Q, F(0))
-    lim1 = ratfun_eval(P, Q, F(1))
-    check(lim0 == F(81, 64), "P2b lim r->0 |D|^2 == 81/64 (D=9/8)")
-    out["eq_limit_r0_abs2"] = str(lim0)
-    out["eq_limit_ideal_abs2"] = str(lim1)
-    # (c) right-isosceles + Mobius invariance
-    ri = []
-    t, gamma = F(3, 5), F(5, 4)
+            check((prev - d).sign() > 0, "strict decrease")
+        prev = d
+        values[str(r)] = str(d)
+    ri = {}
     for r in [F(1, 5), F(1, 3), F(1, 2), F(2, 3), F(3, 4)]:
-        pts = [(F(0), F(0), F(0)), (r, F(0), F(0)), (F(0), r, F(0))]
-        d = as_det(hyp_zp(pts), 3)
-        a2 = mq_abs2(d)
-        # exact D_Eucl(1,1,sqrt2) = 1 + (2 - sqrt2)*sqrt2*sqrt2/(8*sqrt2)
-        s2 = mq_root(2)
-        num = mq_sub(mq_rat(2), s2)  # (2 - sqrt2)
-        den = mq_mul(mq_rat(8), s2)
-        d_eucl_val = mq_add(mq_rat(1), mq_div(mq_mul(num, mq_mul(s2, s2)), den))
-        de2 = mq_abs2(d_eucl_val)
-        check(a2 > de2, "P2c |D_H|^2 > D_Eucl(1,1,sqrt2)^2 r=%s" % r)
-        # exact Mobius boost invariance
-        boosted = []
-        for p in pts:
-            x, y, z = p
-            denb = 1 + t * x
-            boosted.append(((x + t) / denb, (y / gamma) / denb, (z / gamma) / denb))
-        d2 = as_det(hyp_zp(boosted), 3)
-        check(mq_eq(d, d2), "P2c PSL(2,C) invariance r=%s" % r)
-        ri.append({"r": str(r), "D": mq_str(d), "abs2": str(a2)})
-    out["right_isosceles"] = ri
-    return out
+        d = invariant(endpoints(scale(right, r), "ball"), 3, "right")
+        check((d - 1).sign() > 0 and (flat - d).sign() > 0, "right curvature " + str(r))
+        ri[str(r)] = str(d)
+    return dict(equilateral=values, right=ri, right_flat=str(flat))
 
 
-# =============================================================== PILLAR 3
-def tetra_points(r):
-    vs = [(1, 1, 1), (1, -1, -1), (-1, 1, -1), (-1, -1, 1)]
-    return [(F(r * a), F(r * b), F(r * c)) for (a, b, c) in vs]
+V = [(1, 1, 1), (1, -1, -1), (-1, 1, -1), (-1, -1, 1)]
 
 
-def euclidean_tetra_z(r):
-    pts = tetra_points(r)
-    zp = {}
-    n = 4
-    for i in range(n):
-        for j in range(n):
-            if i == j:
-                continue
-            d = [pts[j][k] - pts[i][k] for k in range(3)]
-            L = mq_sqrt_fraction(sum(x * x for x in d))
-            u = [mq_div(mq_rat(x), L) for x in d]
-            zp[(i, j)] = (mq_add(u[0], mq_mul(I, u[1])), mq_add(u[2], dict(ONE)))
-    return zp
+def tetra():
+    rows = {}
+    for r in [F(0), F(1, 10), F(1, 5), F(1, 4), F(1, 3), F(1, 2), root(3) / 3]:
+        mode = "flat" if r == 0 else "ideal" if r * r * 3 == 1 else "ball"
+        z = endpoints(scale(V, 1 if r == 0 else r), mode)
+        d = invariant(z, 4, "tetrahedron")
+        y = root(8 * r * r / ((1 - 3 * r * r) ** 2 + 8 * r * r))
+        check(d == (1 + (1 - y) ** 3 / 4) ** 2, "tetrahedron law " + str(r))
+        faces = [
+            det({(i, j): z[f[i], f[j]] for i, j in permutations(range(3), 2)}, 3)
+            for f in combinations(range(4), 3)
+        ]
+        check(all(v == regular(y) for v in faces), "four faces")
+        margin = d * d / math.prod(faces)
+        check(
+            d.sign() > 0 and (d - 1).sign() >= 0 and (margin - 1).sign() >= 0,
+            "C1 C2 C3 " + str(r),
+        )
+        rows[str(r)] = dict(D4=str(d), D3=str(faces[0]), margin=str(margin))
+    return rows
 
 
-def pillar3():
+def gaussian(x):
+    return [(x + x.flip(-1)) / 2, (x - x.flip(-1)) / (2 * I)]
+
+
+def coords(x):
+    a, b = [v.rational() for v in gaussian(x)]
+    if a.denominator != 1 or b.denominator != 1:
+        raise ValueError(x)
+    return [int(a), int(b)]
+
+
+def witnesses():
+    # Klein points v/3. Extend the chord to the sphere at (3*v_j-v_i)/6.
+    z = endpoints(scale(V, 1 / (3 + root(6))), "ball")
+    w = {}
+    for i, j in permutations(range(4), 2):
+        x, y, t = [(3 * b - a) // 2 for a, b in zip(V[i], V[j])]
+        w[i, j] = (x + I * y, Q(3 + t))
+        check(w[i, j] == tuple(3 * a for a in z[i, j]), "integral lift")
+    g = ((1, I), (1, 1 + I))
+    moved = act(w, g)
     out = {}
-    d_eucl = as_det(euclidean_tetra_z(F(1)), 4)
-    a2_eucl = mq_abs2(d_eucl)
-    out["euclidean_tetra_abs2"] = str(a2_eucl)
-    out["euclidean_tetra_D"] = mq_str(d_eucl)
-    check(mq_abs2(d_eucl) is not None and a2_eucl > 0, "P3 Euclidean |D4|>0")
-    check(a2_eucl >= 1, "P3 Euclidean |D4|^2 >= 1 (C2 euclid)")
-    radii = [F(1, 10), F(1, 5), F(1, 4), F(1, 3), F(1, 2)]
-    rows = []
-    for r in radii:
-        zp = hyp_zp(tetra_points(r))
-        d4 = as_det(zp, 4)
-        a4 = mq_abs2(d4)
-        check(a4 is not None and a4 > 0, "P3 C1 r=%s |D4|>0" % r)
-        check(a4 >= 1, "P3 C2 r=%s |D4|^2>=1 (%s)" % (r, a4))
-        prod3 = F(1)
-        faces = []
-        for k in range(4):
-            sub = [i for i in range(4) if i != k]
-            zsub = {}
-            for i in sub:
-                for j in sub:
-                    if i != j:
-                        zsub[(sub.index(i), sub.index(j))] = zp[(i, j)]
-            d3 = as_det(zsub, 3)
-            f3 = mq_abs2(d3)
-            faces.append(str(f3))
-            prod3 *= f3
-        check(a4 >= prod3, "P3 C3 r=%s |D4|^2 >= prod|D3| (%s vs %s)" % (r, a4, prod3))
-        rows.append({"r": str(r), "abs2_D4": str(a4), "faces_abs2": faces,
-                     "margin": str(a4 / prod3)})
-    out["hyperbolic_tetra"] = rows
-    # Euclidean face product for the r->0 margin
-    ze = euclidean_tetra_z(F(1))
-    prod3e = F(1)
-    for k in range(4):
-        sub = [i for i in range(4) if i != k]
-        zsub = {}
-        for i in sub:
-            for j in sub:
-                if i != j:
-                    zsub[(sub.index(i), sub.index(j))] = ze[(i, j)]
-        prod3e *= mq_abs2(as_det(zsub, 3))
-    out["euclidean_margin"] = str(a2_eucl / prod3e)
+    for n in (2, 3, 4):
+        a, b = raw(w, n)
+        check(raw(moved, n) == (a, b) and (a / b - 1).sign() >= 0, "integral witness")
+        check(((a / (-b)) - 1).sign() < 0, "wrong denominator sign")
+        out[n] = dict(numerator=coords(a), denominator=coords(b), D=str(a / b))
     return out
+
+
+def polynomial_checks():
+    # Multilinearity reduces the quadratic-row bracket identity to 2^6 inputs.
+    basis = [(Q(1), Q()), (Q(), Q(1))]
+    for values in product(basis, repeat=6):
+        z = dict(zip(permutations(range(3), 2), values))
+        a, b, c, d, e, f = values
+        num, den = raw(z, 3)
+        check(
+            num == den + wedge(b, d) * wedge(a, f) * wedge(c, e),
+            "three-row bracket expansion",
+        )
+
+    # Clear 8abc*w*(w-c) in the planar bracket formula. The residual
+    # factors through the vertex equation. Degree at most 5 in each variable.
+    def planar(a, b, c, w):
+        u, v = F(w, b), F(w - c, a)
+        residual = (
+            a
+            * b
+            * c
+            * (
+                a * b * (u - v) * (1 + v) * (u - 1)
+                - 8 * (triangle(a, b, c) - 1) * w * (w - c)
+            )
+        )
+        equation = c * w * w + (a * a - b * b - c * c) * w + b * b * c
+        return residual == (a * (w - c) - b * w + c * c) * equation
+
+    check(
+        all(planar(*args) for args in product(range(1, 7), repeat=4)),
+        "planar factorisation on unisolvent grid",
+    )
+
+    # Each spinor is linear in y and s, s²=2+y². At most twelve
+    # spinors times a degree-six law. Check both sheets at 19 distinct y.
+    for k in range(19):
+        y = Q(F(k, 19))
+        for sign in [-1, 1]:
+            s = sign * root(2 + y * y)
+            z = {}
+            for i, j in permutations(range(4), 2):
+                x, t, h = [(y * (a + b) + (b - a)) / 2 for a, b in zip(V[i], V[j])]
+                z[i, j] = (x + I * t, s + h)
+            for n, law in [(3, regular(y)), (4, (1 + (1 - y) ** 3 / 4) ** 2)]:
+                num, den = raw(z, n)
+                check(
+                    den != 0 and num == den * law,
+                    f"regular polynomial n={n} k={k} sheet={sign}",
+                )
 
 
 def main():
-    cert = {
-        "suite": "atiyah_sutcliffe_h3_exact_verification",
-        "arithmetic": "fractions.Fraction + exact multiquadratic Q(sqrt(d),i)",
-        "rng": "deterministic, seed 0, no randomness used",
-        "pillar1": pillar1(),
-        "pillar2": pillar2(),
-        "pillar3": pillar3(),
-    }
-    cert["checks_total"] = len(checks)
-    cert["failures"] = failures
-    cert["failures_count"] = len(failures)
-    cert["all_checks_passed"] = len(failures) == 0
-    cert["checks"] = checks
-    here = Path(__file__).resolve().parent
-    out = here / "ATIYAH_SUTCLIFFE_H3_CERT.json"
-    text = json.dumps(cert, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-    out.write_text(text + "\n", encoding="utf-8")
-    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    print("checks=%d failures=%d all_checks_passed=%s" %
-          (len(checks), len(failures), cert["all_checks_passed"]))
-    print("cert_sha256=" + digest)
+    polynomial_checks()
+    check(root(6) * root(10) == 2 * root(15) and I.flip(-1) == -I, "field relations")
+    for mode in ["flat", "ball"]:
+        for r in [F(1, 5), F(1, 3), F(1, 2), F(2, 3), F(4, 5)]:
+            for n in (2, 3, 4):
+                line = [(0, 0, t * r) for t in [-1, 0, 1, F(1, 2)][:n]]
+                check(
+                    invariant(endpoints(line, mode), n, mode) == 1,
+                    f"{mode} line {n} {r}",
+                )
+    cert = dict(
+        euclidean=euclidean(),
+        triangles=triangles(),
+        tetrahedra=tetra(),
+        integral=witnesses(),
+    )
+    cert.update(
+        checks_total=len(checks),
+        checks=checks,
+        failures=failures,
+        failures_count=len(failures),
+        all_checks_passed=not failures,
+    )
+    data = (json.dumps(cert, sort_keys=True, separators=(",", ":")) + "\n").encode()
+    Path(__file__).with_name("ATIYAH_SUTCLIFFE_H3_CERT.json").write_bytes(data)
+    print(
+        f"checks={len(checks)} failures={len(failures)} all_checks_passed={json.dumps(not failures)}"
+    )
+    print("cert_sha256=" + hashlib.sha256(data).hexdigest())
     if failures:
-        for f in failures[:20]:
-            print("FAIL: " + f)
+        raise SystemExit(str(failures[:20]))
 
 
 if __name__ == "__main__":

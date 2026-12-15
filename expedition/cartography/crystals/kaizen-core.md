@@ -82,6 +82,7 @@ $$C72: \eta_8^{eq}/\eta_{16}^{eq}\in(5.1609,5.1610) (2u^6-18u^5+57u^4-78u^3+46u^
 $$C73: \det K_{uu}: 2^{56}\to 0 (16/16); \operatorname{per}\equiv\det(2), \|f\|_{U^3}^8\neq L^8; Y -star-HalfHex=1, \eta_4=\sqrt{2}-1, \eta_6=2-\sqrt{3}; T_m^2+(1-c^2)U_{m-1}^2=1; 398+32+7+166+149+85=837[].$$
 $$C74: b_k(2^{dp}n+2^{dp-1})\equiv 0(p), u_0+(1-s)u_1=1; F_{tetra}(\tfrac{1}{3})=8208\le 36864 (\tfrac{57}{256}), R_3:\tfrac{13}{125}\le\tfrac{64}{125}; (x^2+y^2)M=\sum sq^2 (Q_{11}=-3<0), E_{(1+u)^m}=4r(r-1); 837+101+130+67=1135[].$$
 $$C75: T(g)T(h)=T(gh)+\delta(h)T(gh^{-1}), E_5:2P=(\tfrac{1681}{144},-\tfrac{62279}{1728}), a_p(E_d)=(\tfrac{d}{p})a_p(E); v_{n+k-1}\le W_n\le t^n W_0, L(M)=-3, 1135+92+98=1325[].$$
+$$C76: H^3:\tfrac{65}{64},\tfrac{1089}{1024}, D_2=1; PROKV: 2.867x/2.747x\ge 2 (\tfrac{123755207}{51653120}, 8/8); 1325+177+145=1647[].$$
 $$C63: 9113+89=9202, Q_{iso}^2=I, \tfrac{64}{25},\tfrac{27}{29}>\tfrac{23}{25}, \Delta E{\in}[1.2686,1.2705], 145/9202.$$
 $$C62: 8865+248=9113, \det(DMD)=4^{\sum e_i}\det M, \tfrac{96953}{12000}, \tfrac{19}{29},\tfrac{23}{29},\tfrac{101}{111}, J(x)x=0, 141/9113.$$
 $$C61: 8657+208=8865, \tfrac{256}{89},\tfrac{89}{72},\tfrac{1024}{3}, \tfrac{14}{23},\tfrac{5425}{131072}, \tfrac{7331}{10240}, \tfrac{337}{8}, 133/8865.$$
@@ -142,6 +143,6 @@ $$\mathrm{S3--S7}: HXv2 L=\tfrac{3}{4} (W3C S{\ge}K, \mathrm{E8-DI} +0.95/+0.91,
 - LPI67..95(93:N1..6,94:V0-2,95:B3-m0#119-DONE+U1..5);61,48$\mathcal{R}_{\mathrm{split}}$;HWI67($\Delta^3$).
 ## Slot 5
 1. HALO0,0USD,V0/V1/V2+U1..U5(AGENTS/SKILL<23950B).
-2. Next:R24-L3(verge/g0),R25-L3/4,R27-verge,Aty-Hyp-C3,fix-a#156.
-3. C75(#7817,+190->+1325[]/19PR/6r):m0#126(92,63120,R24L2),cont#69(98,1270,R27),WIP21/25,SOP8#167.
-- 7817|75|neon-xhigh
+2. Next:R25-L4(Maxwell5),R27-verge,Palomar-out,fix-a#156.
+3. C76(#7819,+322->+1647[]/21PR/7r):pc#43(177,R26A),sq#191(145,R25L3),verge#17+g0#54(R24-DONE),alpoge15/15,WIP20/25,SOP8#168.
+- 7819|76|neon-xhigh
