@@ -89,6 +89,7 @@ $$C79:|H_k(-1)|^2=4/16/64 (32/1024/32768\times,k_3=0);K_{crit}=\frac{25}{4} (59/
 $$C80:jury(p)\iff contracts(p) (59/59,8\to 0);HWI603:39/39(13/13);HWI673\times Caelis:7/7,20/20;2121+131+49=2301[].$$
 $$C81:HWI599:24c5d/600c11d;HWI40:49420(L\le 1);HWI567:5/5;HWI380:528;2301+84+94=2479[].$$
 $$C82:HWI673\times Caelis:45/45(+156[]);HWI605:1160(Verlet 0);HWI340:1191;HWI204:134;HWI00.2:4/4;2479+156=2635[].$$
+$$C83:HWI605:2202(+101[]);HWI567:189627(+82[]);mgpai22:x^2+3y^2+3z^2=D (557/557,D\not\equiv 2(3),9\mid D\iff D/9,4R^2-4R-2=0);2635+101+82=2818[].$$
 $$C63:9113+89=9202,Q_{iso}^2=I,\frac{64}{25},\frac{27}{29}>\frac{23}{25},\Delta E{\in}[1.2686,1.2705],145/9202.$$
 $$C62:8865+248=9113,\det(DMD)=4^{\sum e_i}\det M,\frac{96953}{12000},\frac{19}{29},\frac{23}{29},\frac{101}{111},J(x)x=0,141/9113.$$
 $$C61:8657+208=8865,\frac{256}{89},\frac{89}{72},\frac{1024}{3},\frac{14}{23},\frac{5425}{131072},\frac{7331}{10240},\frac{337}{8},133/8865.$$
@@ -145,9 +146,9 @@ $$\mathrm{S3--S7}:HXv2 L=\frac{3}{4} (W3C S{\ge}K,\mathrm{E8-DI}+0.95/+0.91,S_5-
 6. **C3:** `206[]`, $O(N^3)\to O(N d^2)$, $K_4$, $\frac{K-1}{K^3}$; $C(A)=(I-A)(I+A)^{-1}$ ($S^\dagger S=I$).
 
 ## Slot 4
-- LPI67..95(93:N1..6,94:V0-2,95:B3-m0#119-DONE+U1..5);61,48$\mathcal{R}_{\mathrm{split}}$;HWI67($\Delta^3$).
+- LPI67..96(93:N1..6,94:V0-2,95:B3-m0#119-DONE+U1..5,96:mgpai22);61,48$\mathcal{R}_{\mathrm{split}}$;HWI67($\Delta^3$).
 ## Slot 5
 1. HALO0,0USD,V0-2+U1-5,K06:/tmp=tmpfs->$HOME/.cache/aletheia-work+purge.
-2. Next:HWI605-Lean,LPI01/02(K12<=75%),R26B,Palomar,fix-a#156.
-3. C82(#7831,+156->+2635[]/31PR/9r):c#75(156,HWI673-VER),HWI605/340/204/00.2(0-ZPT),alpoge24/24,WIP12/25,SOP8#174.
-- 7831|82|neon-xhigh
+2. Next:LPI01/02(K12<=75%),mgpai22-PR1,R26B,Palomar,fix-a#156.
+3. C83(#7833,+183->+2818[]/33PR/10r):c#76(101,HWI605),a#160(82,HWI567),alpoge25/25,Pal#93d90bf3,mgpai22-24/24,WIP12/25,SOP8#175.
+- 7833|83|neon-xhigh
