@@ -5,7 +5,7 @@
 Selects optimal cross-family, cross-CLI external (or local `$0` Tier P0) panels
 from `data/model_pareto_db.json` in <20 ms with zero API calls, pure stdlib,
 exact rational (`int` + `math.gcd`) arithmetic, fail-closed H4/peak/banned-
-variant enforcement, atomic `--mark-status` updates, and 18 R5 selftest controls.
+variant enforcement, atomic `--mark-status` updates, and 25 R5 selftest controls.
 """
 
 from __future__ import annotations
@@ -52,6 +52,8 @@ VALID_TASKS = (
     "pr_hygiene",
     "scaffold_and_bench",
     "routine_review",
+    "rote_packaging",
+    "mechanical_ops",
     "frontier_open_problem",
     "novel_proof",
     "hard_kernel_breakthrough",
@@ -59,6 +61,7 @@ VALID_TASKS = (
 TASK_ALIASES = {
     "pre_spend_blocker": "pre_spend",
     "p0_final_audit": "pre_spend",
+    "mechanical_ops": "rote_packaging",
 }
 FRONTIER_TASKS = frozenset({
     "pre_spend",
@@ -68,9 +71,15 @@ FRONTIER_TASKS = frozenset({
     "hard_kernel_breakthrough",
 })
 MEGA_CONTEXT_TASKS = frozenset({"mega_context_weave", "cross_org_convergence", "corpus_braiding"})
-FAST_ROUTINE_TASKS = frozenset({"fast_engineering", "pr_hygiene", "scaffold_and_bench", "routine_review"})
+FAST_ROUTINE_TASKS = frozenset({"fast_engineering", "pr_hygiene", "scaffold_and_bench", "routine_review", "rote_packaging", "mechanical_ops"})
 NON_FRONTIER_LOCKED_TASKS = MEGA_CONTEXT_TASKS | FAST_ROUTINE_TASKS | frozenset({"triage", "delta_audit"})
 AUDIT_TASKS = frozenset({"delta_audit", "full_audit", "pre_spend", "hard_proof", "non_rl_systems"})
+ROTE_FREE_P1_MODELS = frozenset({
+    "devin/swe-2-1",
+    "muse/ember-1.1",
+    "opencode/subq-savant-1.4-free",
+    "hermes/hy4-flash-free",
+})
 TASK_MIN_QUALITY = {
     "triage": 80,
     "delta_audit": 88,
@@ -85,6 +94,8 @@ TASK_MIN_QUALITY = {
     "pr_hygiene": 88,
     "scaffold_and_bench": 88,
     "routine_review": 88,
+    "rote_packaging": 80,
+    "mechanical_ops": 80,
     "frontier_open_problem": 100,
     "novel_proof": 100,
     "hard_kernel_breakthrough": 100,
@@ -98,6 +109,8 @@ TASK_DEFAULT_ASTRA_EFFORT = {
     "pr_hygiene": "medium",
     "scaffold_and_bench": "medium",
     "routine_review": "medium",
+    "rote_packaging": "medium",
+    "mechanical_ops": "medium",
     "mega_context_weave": "medium",
     "cross_org_convergence": "medium",
     "corpus_braiding": "medium",
@@ -169,7 +182,7 @@ usage: select_pareto_model.py [--task TASK] [--domain DOMAIN] [--private] [--fro
 Zero-waste Pareto model selector (stdlib only, <20 ms, exact rational scoring).
   --task         triage|delta_audit|full_audit|pre_spend|pre_spend_blocker|p0_final_audit|hard_proof|non_rl_systems|
                  mega_context_weave|cross_org_convergence|corpus_braiding|
-                 fast_engineering|pr_hygiene|scaffold_and_bench|routine_review|
+                 fast_engineering|pr_hygiene|scaffold_and_bench|routine_review|rote_packaging|mechanical_ops|
                  frontier_open_problem|novel_proof|hard_kernel_breakthrough
   --domain       rl_ml|lean_c|general (default: general; rl_ml enforces H4 zero-Claude)
   --private      Legacy compat no-op (PI enables data retention everywhere; 0 ZDR bans)
@@ -185,7 +198,7 @@ Zero-waste Pareto model selector (stdlib only, <20 ms, exact rational scoring).
   --mark-status  CLI_OR_ID active|exhausted (atomic DB update)
   --audit-recent-peers DIR  Fail-open trailing peer/lineage diversity telemetry on LOG_* in DIR
   --window-hours H Trailing window in hours 1..168 for --audit-recent-peers (default: 12)
-  --selftest     Run 24 genuine R5 controls (3x -I bit-exact, 0 bare asserts)
+  --selftest     Run 25 genuine R5 controls (3x -I bit-exact, 0 bare asserts)
   --db PATH      Override path to model_pareto_db.json
 """
 
@@ -518,7 +531,9 @@ def select_panel(
     peak_active = is_peak_utc(db, eff_hour, eff_wday)
 
     use_frontier = frontier or (canonical_task in FRONTIER_TASKS)
-    if canonical_task == "triage":
+    if canonical_task == "rote_packaging":
+        allowed_tiers = ("P1_high_pareto_workhorse",)
+    elif canonical_task == "triage":
         allowed_tiers = ("P0_local_free", "P1_high_pareto_workhorse") + (("P2_heavy_frontier",) if use_frontier else ())
     elif use_frontier:
         allowed_tiers = ("P2_heavy_frontier", "P1_high_pareto_workhorse")
@@ -568,6 +583,9 @@ def select_panel(
         if entry["pareto_tier"] not in allowed_tiers:
             excluded["tier_excluded"] += 1
             continue
+        if canonical_task == "rote_packaging" and str(entry["id"]) not in ROTE_FREE_P1_MODELS:
+            excluded["tier_excluded"] += 1
+            continue
         avoid = set(entry["avoid_for"])
         if canonical_task in avoid or task in avoid or domain in avoid:
             excluded["avoid_for"] += 1
@@ -602,10 +620,12 @@ def select_panel(
             cost_val: int = e["relative_cost_weight"]  # type: ignore[assignment]
             base_score = Rat(q_val, cost_val)
             best = set(e["best_for"])  # type: ignore[arg-type]
+            rote_bonus = Rat(5, 4) if (canonical_task == "rote_packaging" and str(e["id"]) in ROTE_FREE_P1_MODELS) else mult_one
             eff_score = (
                 base_score
                 * (mult_task if (canonical_task in best or task in best) else mult_one)
                 * (mult_dom if domain in best else mult_one)
+                * rote_bonus
             )
             tier = e["pareto_tier"]
             if canonical_task == "triage":
@@ -629,10 +649,12 @@ def select_panel(
         cost_val: int = pick["relative_cost_weight"]  # type: ignore[assignment]
         base_score = Rat(q_val, cost_val)
         best = set(pick["best_for"])  # type: ignore[arg-type]
+        rote_bonus = Rat(5, 4) if (canonical_task == "rote_packaging" and str(pick["id"]) in ROTE_FREE_P1_MODELS) else mult_one
         eff_score = (
             base_score
             * (mult_task if (canonical_task in best or task in best) else mult_one)
             * (mult_dom if domain in best else mult_one)
+            * rote_bonus
         )
 
         used_families.add(str(pick["family"]))
@@ -1148,7 +1170,7 @@ def _expect_rejected(label: str, fn: object) -> tuple[bool, str]:
 
 
 def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int, dict[str, object]]:
-    """Run 24 genuine R5 positive + negative controls (0 bare asserts, 3x -I bit-exact)."""
+    """Run 25 genuine R5 positive + negative controls (0 bare asserts, 3x -I bit-exact)."""
     import tempfile
 
     p = os.fspath(db_path)
@@ -1714,6 +1736,25 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
         f"xhigh={r_eff_xh['selected'][0].get('recommended_effort')} ultra_explicit={r_eff_u['selected'][0].get('recommended_effort')} "  # type: ignore[index]
         f"never_def_ultra={no_default_ultra_ever}",
     )
+
+    # C25: SOP-11c rote/mechanical routing aliases to free/fast P1 coding peers and hard-excludes P2 frontier
+    r_rote = select_panel(db, task="rote_packaging", domain="general", count=3, utc_hour=14, utc_weekday=2)
+    r_mech = select_panel(db, task="mechanical_ops", domain="general", count=3, utc_hour=14, utc_weekday=2)
+    r_rote_f = select_panel(db, task="rote_packaging", domain="general", frontier=True, count=4, utc_hour=14, utc_weekday=2)
+    rote_ids = [str(s["id"]) for s in r_rote["selected"]]  # type: ignore[misc]
+    mech_ids = [str(s["id"]) for s in r_mech["selected"]]  # type: ignore[misc]
+    rote_f_ids = [str(s["id"]) for s in r_rote_f["selected"]]  # type: ignore[misc]
+    c25_ok = (
+        len(rote_ids) == 3
+        and len(mech_ids) == 3
+        and r_mech["canonical_task"] == "rote_packaging"
+        and all(x in ROTE_FREE_P1_MODELS for x in rote_ids + mech_ids)
+        and all(s["pareto_tier"] == "P1_high_pareto_workhorse" for s in r_rote_f["selected"])  # type: ignore[misc]
+        and not any(s["pareto_tier"] == "P2_heavy_frontier" for s in r_rote_f["selected"])  # type: ignore[misc]
+        and all(x in ROTE_FREE_P1_MODELS for x in rote_f_ids)
+        and len(set(rote_f_ids)) == len(rote_f_ids)
+    )
+    rec("C25_rote_packaging_free_p1_no_frontier", c25_ok, f"rote={rote_ids} mech={mech_ids} frontier={rote_f_ids}")
 
     passed = sum(1 for c in checks if c["pass"])
     all_ok = passed == len(checks)

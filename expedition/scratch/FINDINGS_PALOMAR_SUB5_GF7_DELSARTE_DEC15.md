@@ -1,0 +1,12 @@
+# FINDINGS — EXP-PALOMAR-SUB5-GF7-DELSARTE-1 (`PQ-09`, `READY_TO_SUBMIT`)
+
+- **Target (Option A In-Repo Branch, 0 New Repos):** `Foundation-0/gfq-codes` branch `palomar/gf7-delsarte-wall` @ `ed771a315aaad87800fd5d4b0fa47ebb16ab27c5` (branched off PR `#21` `be5f94cb67f4701e77db2a40aa72b8d2225d90df`, preserving `2026-12-11` history; `project_path: packages/gf7-delsarte-sharpness-lean`).
+- **Core Exact Results (Pure-`Init` Lean `v4.36.0`, `0` imports, `0` `set_option`, `Challenge.lean` `223 L / 12,146 B`, core `Nat`/`Int` only):** `14/14` exported theorems & `470/470` local declarations literally `[]` axioms (`CodeBridge.lean` finite-code MacWilliams/Krawtchouk character-orthogonality bridge + exact optima `M_LP(55,7,40)=317755831120/1357 < 7^10`, `M_LP(55,7,39)=889630678664/277 > 7^11`, `M_LP(53,7,39)=18155728136/277`, `49x` shortening ratio, 5 companion exclusions + finite-code non-vacuity).
+- **Local Verification:** `scripts/check.sh` `PASS` (`51s`, kernel `Expr` + 27-dep parity, 470-decl `[]`, `leanchecker --fresh Solution RC=0`, 3-mode Python `cert_sha256: f2709abb...`); `gfq-codes` `22` unit tests `OK`; `aletheia audit-check` `PASS` (`0` leaks/`0` findings).
+- **Blinded External EU Audit (`vibe`/`mistral-large-4-0`, RO snapshot purged):** `PASS` (`0` BLOCKING, `0` MINOR) -> `verification/reports/BLINDED_EU_VIBE_AUDIT_GF7_DELSARTE_PALOMAR_DEC15.md`.
+- **GitHub Actions (ALL 3 100% GREEN):**
+  - `Palomar preflight` (`status:"pass"`, `0` warn/`0` err, `trust_level:"high"`, `Apache-2.0`, `con-ron: 928 decls --verified`, `nanoda_bin: accepted`, `canonical_olean_sha256: 6db9b0715262ed7556412c1743eca7b2edc20092b4e071b604493485924ce571`): `https://github.com/Foundation-0/gfq-codes/actions/runs/49510177052`
+  - `CI` (`scripts/check.sh`): `https://github.com/Foundation-0/gfq-codes/actions/runs/49510176453`
+  - `Check upper bounds`: `https://github.com/Foundation-0/gfq-codes/actions/runs/49510175988`
+- **Form Sheets & Tracking:** `palomar-submissions/05_gf7_delsarte_wall.md`, `scratch/PALOMAR_SUBMISSION_5_FORM_FIELDS.md`, `palomar-submissions/INDEX.md` (row 5), `cartography/PALOMAR_SUBMISSION_QUEUE.md` (`PQ-09`), `verification/AUDIT_LOG.md`.
+- **Falsifier / Scope:** Classical Delsarte (1973)/MacWilliams (1963)/Grassl (`N0` framework); external Python simplex script discovers certificate vectors outside Lean; `comparator.json` sets `permitted_axioms: ["propext"]` solely for `PalomarSubmission#234` while `formalization.yaml` declares `[]` and `check.sh` enforces literal `[]`.

@@ -995,6 +995,14 @@ def _sanitize_pass107_expedition_bytes(rel_path: str, raw: bytes) -> tuple[bytes
             text = _scrub_pass107_privacy_tokens(text)
         return text.encode("utf-8"), removed
 
+    if (
+        rel_path.startswith("expedition/scratch/")
+        and rel_path.endswith((".log", ".md", ".txt", ".json"))
+        and find_pass107_privacy_leaks(raw)
+    ):
+        text = _scrub_pass107_privacy_tokens(raw.decode("utf-8", errors="replace"))
+        return text.encode("utf-8"), 1
+
     return raw, 0
 
 

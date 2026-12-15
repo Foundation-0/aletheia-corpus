@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lean standalone Epistemic Health Checker (`K-07..K-13`, `SOP-21`/`SOP-26`/`SOP-28`; stdlib-only).
+"""Lean standalone Epistemic Health Checker (`K-07..K-14`, `SOP-21`/`SOP-26`/`SOP-28`; stdlib-only).
 
 Complements mechanical `kaizen_session_scanner.py` (`K-01..K-06`) by auditing scientific &
 epistemic retention directly (`GAP-02..GAP-08` from `cave-expedition` Issue #39 / PR #40 + `LPI-13`):
@@ -27,6 +27,10 @@ epistemic retention directly (`GAP-02..GAP-08` from `cave-expedition` Issue #39 
           share (> 1/2), `ultra` overuse (`3 * ultra > astra`), and representation of European
           (`vibe/mistral-large-4-0`), East Asian (`qwen/qwen4-max`), FREE `muse-ember-1.1`,
           and FREE 4M `opencode/subq-savant-1.4-free`.
+  - K-14: Frontier-only Gemini routing discipline (`SOP-11c` / `LPI-84`): verifies
+          `hooks/frontier_routing_pre.py` exists, is enabled in `hooks.json` for
+          `invoke_subagent|swarm`, and `select_pareto_model.py` exposes the strict
+          `rote_packaging`/`mechanical_ops` free-P1 route.
 
 Zero bare asserts, LF-only, zero host-path leaks, R4-parity clean across `-I -B`, `-I -O -B`, `-I -B -W error`.
 """
@@ -840,6 +844,112 @@ def check_k13_cognitive_diversity(
     }
 
 
+def _evaluate_k14_frontier_routing(plugin_root: Path) -> dict[str, Any]:
+    """Evaluate SOP-11c/K-14 hook wiring and free-P1 rote routing without host-path leaks."""
+    errors: list[str] = []
+    hook_rel = Path("hooks") / "frontier_routing_pre.py"
+    hooks_json_rel = Path("hooks.json")
+    selector_rel = Path("scripts") / "select_pareto_model.py"
+    hook_path = plugin_root / hook_rel
+    hooks_json_path = plugin_root / hooks_json_rel
+    selector_path = plugin_root / selector_rel
+
+    hook_exists = hook_path.is_file()
+    if not hook_exists:
+        errors.append("missing hooks/frontier_routing_pre.py")
+
+    hook_enabled = False
+    matcher_ok = False
+    command_ok = False
+    hooks_json_valid = False
+    if not hooks_json_path.is_file():
+        errors.append("missing hooks.json")
+    else:
+        try:
+            hooks_data = json.loads(hooks_json_path.read_text(encoding="utf-8"))
+            hooks_json_valid = isinstance(hooks_data, dict)
+        except (OSError, json.JSONDecodeError, ValueError):
+            hooks_data = {}
+            errors.append("hooks.json is not valid strict JSON")
+        block = hooks_data.get("aletheia-frontier-routing-guard") if isinstance(hooks_data, dict) else None
+        if not isinstance(block, dict):
+            errors.append("missing aletheia-frontier-routing-guard block")
+        else:
+            hook_enabled = block.get("enabled") is True
+            if not hook_enabled:
+                errors.append("aletheia-frontier-routing-guard is not enabled")
+            pre = block.get("PreToolUse")
+            if not isinstance(pre, list):
+                errors.append("aletheia-frontier-routing-guard lacks PreToolUse list")
+            else:
+                for item in pre:
+                    if not isinstance(item, dict):
+                        continue
+                    matcher = str(item.get("matcher", ""))
+                    if matcher == "invoke_subagent|swarm":
+                        matcher_ok = True
+                        hs = item.get("hooks")
+                        if isinstance(hs, list):
+                            for h in hs:
+                                if isinstance(h, dict) and h.get("command") == "python3 -I -B ./hooks/frontier_routing_pre.py":
+                                    command_ok = True
+                if not matcher_ok:
+                    errors.append("frontier guard PreToolUse matcher is not invoke_subagent|swarm")
+                if not command_ok:
+                    errors.append("frontier guard command is not python3 -I -B ./hooks/frontier_routing_pre.py")
+
+    rote_route_ok = False
+    mechanical_alias_ok = False
+    strict_peer_set_ok = False
+    if not selector_path.is_file():
+        errors.append("missing scripts/select_pareto_model.py")
+    else:
+        try:
+            selector_text = selector_path.read_text(encoding="utf-8")
+        except OSError:
+            selector_text = ""
+            errors.append("scripts/select_pareto_model.py is unreadable")
+        rote_route_ok = '"rote_packaging"' in selector_text
+        mechanical_alias_ok = '"mechanical_ops": "rote_packaging"' in selector_text
+        strict_peer_set_ok = all(
+            token in selector_text
+            for token in (
+                "ROTE_FREE_P1_MODELS",
+                "devin/swe-2-1",
+                "muse/ember-1.1",
+                "opencode/subq-savant-1.4-free",
+                "hermes/hy4-flash-free",
+            )
+        )
+        if not rote_route_ok:
+            errors.append("select_pareto_model.py lacks rote_packaging route")
+        if not mechanical_alias_ok:
+            errors.append("select_pareto_model.py lacks mechanical_ops -> rote_packaging alias")
+        if not strict_peer_set_ok:
+            errors.append("select_pareto_model.py lacks strict free-P1 rote peer set")
+
+    return {
+        "gate": "K-14",
+        "status": "PASS" if not errors else "ALERT",
+        "hook_exists": hook_exists,
+        "hooks_json_valid": hooks_json_valid,
+        "hook_enabled": hook_enabled,
+        "matcher_ok": matcher_ok,
+        "command_ok": command_ok,
+        "rote_route_ok": rote_route_ok,
+        "mechanical_alias_ok": mechanical_alias_ok,
+        "strict_peer_set_ok": strict_peer_set_ok,
+        "errors": errors,
+    }
+
+
+def check_k14_frontier_routing_discipline(exp: Path) -> dict[str, Any]:
+    """K-14: Frontier-only Gemini discipline (`SOP-11c`) wired into hooks and Pareto routing."""
+    del exp  # Plugin-internal invariant; expedition root is intentionally unused.
+    plugin_root = Path(__file__).resolve().parents[1]
+    return _evaluate_k14_frontier_routing(plugin_root)
+
+
 def run_all(exp: Path, *, max_rag_age_hours: float = 96.0) -> dict[str, Any]:
     gates = [
         check_k07_crystals(exp),
@@ -850,6 +960,7 @@ def run_all(exp: Path, *, max_rag_age_hours: float = 96.0) -> dict[str, Any]:
         check_k11b_repo_portal_receipts(exp),
         check_k12_tangential_aperture(exp),
         check_k13_cognitive_diversity(exp),
+        check_k14_frontier_routing_discipline(exp),
     ]
     alerts = sum(1 for g in gates if g["status"] == "ALERT")
     warns = sum(1 for g in gates if g["status"] == "WARN")
@@ -995,11 +1106,37 @@ def _self_test() -> dict[str, Any]:
             or k13_bal["triggers"]["ultra_overuse"]
         ):
             raise RuntimeError(f"K-13 balanced 4-lineage bench failed PASS: {k13_bal}")
+
+        # K-14 self-test: missing guard -> ALERT; correctly wired minimal plugin fixture -> PASS
+        plugin_missing = tmp / "plugin_missing"
+        plugin_missing.mkdir()
+        k14_missing = _evaluate_k14_frontier_routing(plugin_missing)
+        if k14_missing["status"] != "ALERT" or not k14_missing["errors"]:
+            raise RuntimeError(f"K-14 missing fixture failed expected ALERT: {k14_missing}")
+        (plugin_missing / "hooks").mkdir()
+        (plugin_missing / "scripts").mkdir()
+        (plugin_missing / "hooks" / "frontier_routing_pre.py").write_text("# hook\n", encoding="utf-8")
+        (plugin_missing / "hooks.json").write_text(json.dumps({
+            "aletheia-frontier-routing-guard": {
+                "enabled": True,
+                "PreToolUse": [{
+                    "matcher": "invoke_subagent|swarm",
+                    "hooks": [{"type": "command", "command": "python3 -I -B ./hooks/frontier_routing_pre.py", "timeout": 5}],
+                }],
+            }
+        }), encoding="utf-8")
+        (plugin_missing / "scripts" / "select_pareto_model.py").write_text(
+            '"rote_packaging" "mechanical_ops": "rote_packaging" ROTE_FREE_P1_MODELS devin/swe-2-1 muse/ember-1.1 opencode/subq-savant-1.4-free hermes/hy4-flash-free\n',
+            encoding="utf-8",
+        )
+        k14_ok = _evaluate_k14_frontier_routing(plugin_missing)
+        if k14_ok["status"] != "PASS" or k14_ok["errors"]:
+            raise RuntimeError(f"K-14 wired fixture failed expected PASS: {k14_ok}")
     return {"schema": SCHEMA, "self_test": "PASS"}
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Standalone Epistemic Health Checker (K-07..K-13).")
+    ap = argparse.ArgumentParser(description="Standalone Epistemic Health Checker (K-07..K-14).")
     ap.add_argument("--expedition", default=os.path.expanduser("~/Projects/expedition"))
     ap.add_argument("--max-rag-age-hours", type=float, default=96.0)
     ap.add_argument("--self-test", action="store_true")

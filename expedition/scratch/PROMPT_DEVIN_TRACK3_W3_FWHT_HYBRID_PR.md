@@ -1,0 +1,24 @@
+[FRONTIER_SCIENCE / Track 3 Wave 3 (EXP-LPI21-HONE-E8-FWHT-HYBRID-3): SOP-25 H16->H512 Inversion + <24 MiB Hybrid E8P Core + Moissanite-Labs/hone Draft PR]
+Hard constraints:
+- PRIV=0, H4 (0 Claude), 0 chabi/ access, WEIGHTS=0 in git/expedition, CUDA_VISIBLE_DEVICES="", OMP_NUM_THREADS=4, 0 internal IDs (`Track *`, `EXP-*`, `LPI-*`, `SOP-*`, `CS-*`, `AUDIT-*`) or host paths (`[REDACTED_SECRET:unix_home_path]`) or AI/model names in repo/PR files.
+- Keep `scratch/track3_hone_e8_scale3/` and `scratch/track3_hone_e8_spherical_w2/` READ-ONLY (do NOT alter Stage-1 or Wave-2 hashes!). Write new Wave-3 artifacts under `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/track3_hone_e8_w3/`.
+- Use `apros` prose style (read `[REDACTED_SECRET:unix_home_path]/.agents/skills/apros/SKILL.md`) for the `Moissanite-Labs/hone` Draft PR and README.
+- Use `/var/tmp/hone_e8_pr` (not `/tmp`) for any git clone.
+
+Primary Context (read first):
+- `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/track3_hone_e8_spherical_w2/FINDINGS.md` (`Shifted E8P16` `2 KiB` LUT `-52.0226%` exact Gaussian cut, `-44.0%` raw outlier, `-41.9%` trained SmolLM2 Q-proj, `4.29x` equal-memory online Woodbury `100 B/q vs 429 B/q`, and the two Wave-2 falsifications: `H16`-rotated outliers favoring box/INT2 and `2 bpw` core > `24 MiB` laptop LLC).
+
+Mission (finish within 16 minutes):
+1. **Test 1 — `SOP-25` Box-vs-Sphere Hadamard Block-Size Inversion (`H16 -> H64 -> H256 -> H512`):**
+   - Hypothesis: Wave 2's `H16`-rotated outlier failure occurred because `H16` is too narrow (smearing a heavy outlier into a box-aligned vector of magnitude $M/4$), whereas true layer-width FWHT (`H64`, `H256`, `H512` matching `Hone-0`'s `d=512` width!) Gaussianizes outliers by CLT, restoring spherical `Shifted E8P16` (`2 KiB` LUT) dominance over BOTH uniform `INT2` AND Stage-1 rectangular E8!
+   - Measure exact-rational / deterministic MSE across `B in {16, 64, 256, 512}` on the exact same Wave-2 outlier sample AND on real `Hone #6` (`831c08d`) weight tensors (no `H` vs `H16` vs `H512`): report honest PASS or FALSIFY with exact numbers and negative control!
+2. **Test 2 — `< 24 MiB` Laptop-LLC Hybrid Core (`E8P16` + `E8P12` `1.5 bpw`) on `Hone #6` (`130.65M` params):**
+   - Remember `E8P12` (`1.5 bpw`, **`128 B` LUT**) ALREADY beat ternary on Gaussian, Outlier, AND Trained Q-proj in Wave 2, while `E8P16` (`2.0 bpw`, **`2,048 B` LUT**) cut trained Q-proj MSE by `-41.9%`!
+   - Compute the exact byte footprint & layer-sensitivity Pareto frontier of mixing `E8P16` (sensitive layers: attention Q/K/V/O or top-sensitivity projections) + `E8P12` (bulk MLP layers) so the **entire resident core fits strictly `< 24.0 MiB`** (targeting `22.5–23.8 MiB`, fitting inside a `24 MiB` laptop L3!).
+   - Run the C11 AVX2/VNNI forward-pass / token-level parity & perplexity/logit-KL benchmark on `Hone #6` (`831c08d`) comparing: (a) FP16/BF16 baseline, (b) Ternary baseline, (c) uniform `E8P12` (`< 24 MiB`), (d) Hybrid `E8P16+E8P12` (`< 24 MiB`), and (e) full `E8P16` (`~29.6 MiB`). Verify ASan/UBSan clean (`0` errors) and `3x -I` byte-identical Python verification (`0` bare asserts)!
+3. **Test 3 — Stage-2 HF Jobs Gate Verdict (STRICTLY DRY-RUN ONLY — DO NOT SPEND YET!):**
+   - Emit `stage1_w3_verdict.json`: ONLY mark `PROMOTE_TO_STAGE2_READY` if BOTH (i) `Shifted E8P16` with `H256`/`H512` beats uniform `INT2` AND rectangular E8 on outliers + real `Hone #6` weights, AND (ii) the `< 24 MiB` Hybrid `E8P16+E8P12` core strictly beats ternary on `Hone #6` logit/PPL quality while running cleanly in C11 AVX2, AND (iii) equal-memory `512 B/skill` online Woodbury `4.29x` readout gain (`100 B/q vs 429 B/q`) is verified with explicit snapshot-refresh amortization accounting. Otherwise mark `FALSIFIED` / `PARTIAL` honestly!
+4. **Test 4 — Zero Stranded Work (`SOP-14`): Draft PR on `Moissanite-Labs/hone`:**
+   - Clone `Moissanite-Labs/hone` into `/var/tmp/hone_e8_pr`, create feature branch `feat/shifted-e8p-and-woodbury-readout`, place the clean, audited C11 AVX2/VNNI + Python verification suite (`Shifted E8P16/E8P12`, `H16->H512` ablation, `< 24 MiB` hybrid core, equal-memory `4.29x` online Woodbury readout, `README.md`, `FINDINGS.md`, `stage1_w3_verdict.json` — ZERO weight binaries, `WEIGHTS=0`!), run `$HOME/.local/bin/aletheia audit-check <study_dir> --safety-scan --include-host-hygiene` (confirm `0` leaks/paths), commit, push, and open a `--draft` PR on `Moissanite-Labs/hone` in `apros` register!
+
+Write a <=15-line receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/track3_hone_e8_w3_receipt.txt` with: `H16->H512` exact MSE table, `< 24 MiB` hybrid core exact MiB + logit/PPL vs ternary, online Woodbury `4.29x` readout summary, `stage1_w3_verdict.json` verdict, `Moissanite-Labs/hone` Draft PR URL + SHA, and `audit-check` verdict.

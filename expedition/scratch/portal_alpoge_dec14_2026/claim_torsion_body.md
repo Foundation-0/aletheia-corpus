@@ -1,0 +1,8 @@
+We're translating the input that [Guides/TorsionConjecture.md](https://github.com/1337isnot1337/alpoge-lean-deobfuscated/blob/main/Guides/TorsionConjecture.md#how-a-trace-kills-the-vectors) calls substantial at line 68 and summarises in one sentence at line 72. `P.M58824` itself is already traced at lines 74–85, so this covers where its multiplier comes from.
+
+1. `P.M98369 31–65` (`v233583`, proving `w369628` from `w627975`): if every record isogenous to `L` has a trace projection with multiplier at most `X`, then each level `n` and Galois-stable `H` get one `N ≤ X` that works for every integral `x` with `xΛ ⊆ nΛ`. The lattice presentation `T`, `T'` with `T'T = TT' = n·1` rewrites `x = T x₁ T'`, the projection runs on the isogenous record, and `T y₁ T'` is returned. The bound is uniform in `n` because `X` bounds the projection on every isogenous record.
+2. `P.M35410 53–55, 64–74, 98–123` with `P.M84879 49–61` and `P.M29306 63–67, 109–111`: how the torsion conjunct gets `X = W₆₀(R,[k:ℚ])`, then `W₆₁(R,d)`. The doubled record `(L∘r) ⊕ (L∘r)^c` and every record isogenous to it keep the realisation property `w704268`. `v537254` then bounds a projection for the complex structure alone by `W₁₈`. With `Δ = ⊥` the Galois condition in `Hom` is vacuous (`w323364`), so only `diag(J, −J)` is tested.
+
+The forthcoming PR will add line-anchored steps to the guide, a source dictionary quoting the original headers, and a scope note separating the statements traced in the source from the cited inputs. This is a source review only. No Lean build is claimed.
+
+No overlap with #145, #159 or #160.

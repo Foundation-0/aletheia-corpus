@@ -129,6 +129,8 @@ jobs:
   7. **Your relationship**: `"I am a responsible author or maintainer of it"` (or approval option)
   8. **How that approval was given**: blank when submitting as author/maintainer
   9. **Notes**: optional private message for Palomar editors (not public)
+> **Notes rule:** the submission form `Notes` field MUST be strictly 1 concise paragraph (4-6 sentences, what is proved and its exact scope; no CI dumps or implementation essays).
+> Save every ready-to-paste package under `[REDACTED_SECRET:unix_home_path]/Projects/expedition/palomar-submissions/` and record it in that folder's `INDEX.md`.
 
 ### B. Agent API Protocol (ONLY after explicit human confirmation of repo, commit, and relationship)
 1. **Confirm explicitly with human** before calling any write endpoint (`repository`, `commit`, `authorization_relationship`, and consent to publish under the public licence).
@@ -147,8 +149,30 @@ jobs:
 Before pushing or giving Raz the form values:
 1. Run Palomar's `scripts/source_requirements.py` check (`module` first on every `.lean`, `<= 10,000` lines, no symlinks/artifacts, `Challenge.lean <= 300` lines & `<= 32 KiB`).
 2. Run Palomar's `scripts/submission_contract.py` (`load_formalization_metadata`) against `formalization.yaml`.
-3. `flock /tmp/lean_build.lock lake build -j 1` -> `RC=0`, `0` warnings, `0` errors.
+3. `flock /tmp/lean_build.lock lake build` (note: Lean `v4.36.0` `lake build` does NOT accept `-j 1`; on low-RAM hosts, build modules sequentially in topological order via `LAKE_SERIAL=1 ./scripts/check.sh`) -> `RC=0`, `0` warnings in proof modules, `0` errors.
 4. `flock /tmp/lean_build.lock lake env leanchecker --fresh Solution` -> `RC=0`.
 5. `flock /tmp/lean_build.lock lake comparator --config comparator.json` -> `RC=0` (and test `--paranoid` where sandbox allows).
-6. `aletheia audit-check <repo_dir> --lean-audit --safety-scan --include-host-hygiene` -> `PASS`, `0` leaks, `0` host paths, `0` internal IDs.
-7. Push to GitHub and wait for `.github/workflows/palomar-preflight.yml` (`mode: full`, `execution_profile: palomar-standard-v1`) to complete **100% GREEN** with `status: pass`.
+6. `aletheia audit-check <repo_dir> --safety-scan --include-host-hygiene` and `--lean-audit --allow-project-import <Lib>` on proof modules -> `PASS`, `0` leaks, `0` host paths, `0` internal IDs, `0` bare `assert`s, `0` unseeded `random`.
+7. Push to GitHub and wait for BOTH `.github/workflows/palomar-preflight.yml` (`mode: full`, `execution_profile: palomar-standard-v1`) and `.github/workflows/ci.yml` to complete **100% GREEN** with `status: pass`, `0` warnings, `0` errors.
+
+---
+
+## 6b. Pre-Submission Mathematical Sharpness, Prose-Fidelity & Hygiene Audit (`SOP-26` Systemic Gate)
+
+Mechanical Palomar preflight (`comparator` + `con-ron` + `nanoda_bin`) guarantees kernel soundness, **not** mathematical tightness or prose fidelity. Every submission MUST pass this 7-point audit BEFORE opening the Palomar form:
+
+1. **Zero Vacuous Theorem Binders:** Inspect every exported theorem in `Challenge.lean` for unused parameters (e.g., an unused `(r : Rat)` binder). Either remove the vacuous binder or state the invariance/quantification explicitly in a dedicated sharpness theorem.
+2. **Every Headline Word Has a Formal Proof Inside `Challenge.lean`:**
+   - *"Sharp onset at $k=k_0$"* requires proving **both** the onset at $k_0$ AND the strict bound for all $k < k_0$.
+   - *"Unique / canonical decomposition"* requires proving direct-sum uniqueness (not just existence of one decomposition).
+   - *"Characterisation"* requires `↔`, not one-way `→`.
+   - *"General threshold law applied to seed $\Phi$"* requires formally proving $\Phi$ satisfies the exact gap hypothesis (including the non-vanishing witness $E_g \neq 0$).
+   - *"For all $k$"* in prose requires a universal all-$k$ theorem, not only fixed small-$k$ tables.
+3. **Unify All Claims Inside `Challenge.lean` (No Unaudited `Supplement.lean`):** Keep 100% of claimed theorems inside `Challenge.lean`, `Solution.lean`, `comparator.json`, and `formalization.yaml` (within the `<= 300` lines / `<= 32 KiB` soft cap) so external checkers audit every single theorem without splitting claims into unverified side modules.
+4. **Prose-vs-Type Precision:** Distinguish completions (`ℚ[[E₂, E₄, E₆]]`) from polynomial subrings (`ℚ[E₂, E₄, E₆]`), injective homomorphisms from isomorphisms, and formal algebraic identities from unformalised analytic bridges. Where a classical bridge (e.g., $q$-series / Jacobi cube) is intentionally unformalised, write out the exact derivation steps and boundary cleanly in `README.md` and `formalization.yaml`.
+5. **Clean Submission Tree & Build Surface:**
+   - Include the main library target in `lakefile.toml` `defaultTargets` and re-export all library submodules from the root library file.
+   - Standardise licence/copyright headers across all `.lean` files; strip scratch labels, working notes, and repo-rename leftovers.
+   - **Never** leave stray `AUDIT.md` reports or meta-probing `import Lean` / `partial def` scripts inside a Palomar submission repo (they pollute the submission tree and fail `--lean-audit`).
+6. **Self-Contained Reproducibility (`scripts/check.sh` + `.github/workflows/ci.yml` + `verification/`):** Ship a single executable `scripts/check.sh` (verifying build, source hygiene, `Defs.lean` identity, `Challenge`/`Solution`/`comparator.json`/`formalization.yaml` parity, kernel-level elaborated statement + dependency equality and full constructive-core axiom audit via inline `lake env lean --stdin` — never regex-stopping at the first `:=`, which truncates `let ... := ...` statements, never hardcoding declaration counts, and never shipping a 4-declaration spot check when `README.md` claims full-module constructivity — plus `leanchecker --fresh` and an independent R4-clean stdlib exact-arithmetic check under `verification/` with explicit `random.Random(seed)` and zero bare `assert`s) plus `.github/workflows/ci.yml`.
+7. **Preserve Upstream Licences on Third-Party Data Tables:** Keep the repository root `LICENSE` clean as a single verbatim SPDX file (so `licensee` detects `project.license` unambiguously), and explicitly preserve upstream licence notices (e.g., `# Reproduced from the OEIS entry under the OEIS End-User License Agreement (https://oeis.org/LICENSE).`) on vendored external data tables and in `verification/README.md` / `README.md` so the root code licence never misrepresents third-party data.
