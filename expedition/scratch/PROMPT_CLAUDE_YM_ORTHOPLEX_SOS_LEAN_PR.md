@@ -1,7 +1,7 @@
 Formalize the verified algebraic contraction, orthoplex Gram-energy, and Motzkin SOS-gap results from `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/ym_orthoplex_sos_braid/` in Pure-`Init` Lean `v4.36.0` (`[]` axioms) and open a clean PR on `Foundation-0/continuum` (`feat/k-collar-orthoplex-sos`).
 
 IMPORTANT WORKFLOW RULES (to finish cleanly within budget):
-- On Turn 1, clone `Foundation-0/continuum` directly into `/tmp/continuum_kcollar_sos` (`git clone --depth 1 https://github.com/Foundation-0/continuum.git /tmp/continuum_kcollar_sos`), create branch `feat/k-collar-orthoplex-sos`, and inspect existing top-level directory layout (place our new folder cleanly under `studies/k-collar-orthoplex-sos/` or matching existing convention in `continuum`). Do NOT waste turns building scratch files outside `/tmp/continuum_kcollar_sos`.
+- `/tmp/continuum_kcollar_sos` is already cloned on branch `feat/k-collar-orthoplex-sos` (verify `git status`/`git branch` and place our new folder cleanly under `studies/k-collar-orthoplex-sos/`). Do NOT waste turns building scratch files outside `/tmp/continuum_kcollar_sos`.
 - Serialize EVERY `lake build` and `leanchecker` call with `flock /tmp/lean_build.lock`.
 - Pure `Init` Lean `v4.36.0` ONLY (`leanprover/lean4:v4.36.0`, NO Mathlib, NO `sorry`, NO `native_decide`, NO `axiom`). EVERY `theorem` in `KCollarOrthoplexSOS.lean` MUST report `does not depend on any axioms` (`[]` — ZERO `propext`, `Quot.sound`, `Classical.choice`, `Lean.ofReduceBool`). Keep proofs crisp and direct (`Nat`/`Int` induction, ring identities, `decide` on finite witnesses).
 
