@@ -10,11 +10,15 @@ Writes ODD_POLYGON_S5_CERT.json next to this script (deterministic serialization
 """
 import json
 import os
-from decimal import Decimal, localcontext, ROUND_DOWN, ROUND_UP
+from decimal import Decimal, getcontext, localcontext, ROUND_CEILING, ROUND_FLOOR
 from fractions import Fraction
 
 PREC = 60
 HIPREC = 130
+# Interval arithmetic between lo60/hi60 calls runs in the ambient context.
+# Without this it silently truncated every operation to the Decimal default
+# prec=28, collapsing intervals to points ~1e-28 off and defeating prec=60.
+getcontext().prec = HIPREC
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 CHECKS = []   # list of dicts: name, status, detail
@@ -144,16 +148,20 @@ def k4_str(x):
 # Interval = (lo, hi) with lo <= hi, both Decimal rounded outward to PREC.
 # ---------------------------------------------------------------------------
 def lo60(x):
+    # ROUND_FLOOR (not ROUND_DOWN, which rounds toward zero): for a negative
+    # value ROUND_DOWN would round the lower endpoint inward/upward.
     with localcontext() as ctx:
         ctx.prec = PREC
-        ctx.rounding = ROUND_DOWN
+        ctx.rounding = ROUND_FLOOR
         return +Decimal(x)
 
 
 def hi60(x):
+    # ROUND_CEILING (not ROUND_UP, which rounds away from zero): for a
+    # negative value ROUND_UP would round the upper endpoint inward/downward.
     with localcontext() as ctx:
         ctx.prec = PREC
-        ctx.rounding = ROUND_UP
+        ctx.rounding = ROUND_CEILING
         return +Decimal(x)
 
 
@@ -255,7 +263,9 @@ def pi_decimal():
         return total
 
     val = 16 * atan_inv(5) - 4 * atan_inv(239)
-    return Decimal(val) / (10 ** digits)
+    with localcontext() as ctx:
+        ctx.prec = digits + 10
+        return +(Decimal(val) / (10 ** digits))
 
 
 PI = pi_decimal()
@@ -480,10 +490,12 @@ def sec5_directional(k, n, runs, label):
     # q = eta * ||w - (L/k) 1||^2 ; r = L^2 cot(th/2)/k - w^T S w
     d2lo = Decimal(0); d2hi = Decimal(0)
     for j in range(k):
-        dj = L / k - runs[j]  # exact rational
-        d2lo += Decimal(dj * dj); d2hi += Decimal(dj * dj)
+        dj = Fraction(L, k) - runs[j]  # exact rational (L/k as int/int would be float)
+        d2lo += dec(dj * dj); d2hi += dec(dj * dj)
     q = iv_mul(eta, iv(d2lo, d2hi))
-    r = iv_sub(iv_scale(iv_mul(iv(L), cot_half), Fraction(1, k)), quad_form(k, runs))
+    # RHS is L^2 cot(theta/2)/k - w^T S w; the earlier code had only one
+    # factor of L, making the RHS spuriously negative by (L^2-L)cot/k.
+    r = iv_sub(iv_scale(iv_mul(iv_mul(iv(L), iv(L)), cot_half), Fraction(1, k)), quad_form(k, runs))
     ok = q[0] <= r[1] + TOL  # certified q <= r
     check("s5.balance.k%d.n%d.%s" % (k, n, label), ok,
           "eta||w-(L/k)1||^2 <= L^2 cot/k - w^T S w ; q=%s r=%s" % (iv_str(q), iv_str(r)))
@@ -571,7 +583,6 @@ def sec5_run_defect(k, n, runs, label):
     dmax = max(abs(d) for d in delta)
     check("s5.run.k%d.n%d.%s.bal2" % (k, n, label), dmax <= 2 or label == "skew0",
           "|b_j - m/k| <= 2 (max %s; adversarial skew exempt from the <=2 claim)" % dmax)
-    qf = quad_form(k, [int(round(float(d))) if False else d for d in delta]) if False else None
     # delta rational: compute delta^T S delta with rational weights
     S = [[sin_iv(iv_scale(th, abs(i - j))) for j in range(k)] for i in range(k)]
     lo = Decimal(0); hi = Decimal(0)
@@ -580,9 +591,6 @@ def sec5_run_defect(k, n, runs, label):
             p = iv_scale(S[i][j], delta[i] * delta[j])
             lo += p[0]; hi += p[1]
     ds = (lo60(lo), hi60(hi))
-    lhs = iv_scale(iv_mul(iv_pow2(c), iv_div(ds, iv(4))), 1)  # c^2/4 * delta^T S delta
-    lhs = iv_div(iv_mul(iv_pow2(c), ds), iv(4))
-    deficit = iv_neg(lhs)  # alpha m^2 - areaH/A = -(c^2/4A) delta^T S delta ... compare bound
     bound = iv_div(iv_mul(iv_pow2(c), iv(k * k)), area)
     # claimed: areaH/A >= alpha m^2 - c^2 k^2 / A, i.e. -(c^2/(4A)) ds >= -bound
     lhsA = iv_div(iv_mul(iv_pow2(c), ds), iv_mul(iv(4), area))
@@ -602,8 +610,8 @@ def main():
     for k in (5, 7):
         for n in range(5, 31):
             runs = paper_runs(k, n)
-            assert_ok = sum(runs) == n - 2
-            check("s5.paperruns.k%d.n%d.sum" % (k, n), assert_ok,
+            sum_ok = sum(runs) == n - 2
+            check("s5.paperruns.k%d.n%d.sum" % (k, n), sum_ok,
                   "sum b_j = m = %d" % (n - 2))
             sec5_directional(k, n, runs, "balanced")
             sec5_run_defect(k, n, runs, "balanced")
