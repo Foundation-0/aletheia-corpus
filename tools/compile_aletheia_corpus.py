@@ -976,6 +976,7 @@ def _sanitize_pass107_expedition_bytes(rel_path: str, raw: bytes) -> tuple[bytes
         "expedition/cartography/CONVERGENCE_WEAVES.md",
         "expedition/cartography/alphaxiv_portal_state.json",
         "expedition/scratch/FINDINGS_ALPHAXIV_PULSE9_DEC15.md",
+        "expedition/scratch/p653_p654_optifab_maxwell5/verify_p653_p654.py",
     }:
         text = raw.decode("utf-8")
         if rel_path == "expedition/scratch/KAIZEN_L1_FTS5_REPORT.md":

@@ -54,6 +54,7 @@
 - C85(#7837,it59,+771->+4,593[]/44PR/11r,alp 28/28+#462,K12 PASS):a#161@512f820d(+82,HWI380,16/16);c#78@7bf0c049(+136,HWI340,33/33);sq#192@e4a3a969(+141,LPI01,11th);c#79@1d0a87ad(+158,HWI204);a#162@fa5b3205(+97,HWI00.2);il#127@23cc05c1(+157,15616,mgpai22 pcub);alp#410/#415 m+#462@9c96d733;N0:poly(194 df71c373),dk($\sqrt{3}-\frac{3}{2}$,0,$\frac{1}{9}$ 889e522c);Pls3 5850a144;K12 fix b81cdc8f($\frac{6}{11}$,$H=\frac{31}{121}$,$H^*=\frac{17}{242}$).
 - C86(#7839,+201->+4,794[]/46PR/11r,alp 30/30,T1A 4,948):il#128@199a3df7(+140[],20,204 f4c9fcc2,piam);il#129@e92b3a90(+61[],2,779 cfe0297c,opoly $\eta_k=\frac{1}{2}\tan\frac{\pi}{k}$);Pls4 0670fc68(sq#192@2980ff28 10/10,c#78 m,il#127 3/3,alp#462/#470 m 30/30);T1A(6cf489da):$v_p((Q_0\Delta)_r)\ge\lfloor\frac{5r}{2}\rfloor-2$,s=4 p=7 $-\frac{7}{24}$,SOP25 $v_5=0<2$ (3,5,1,1,1) v $Q_{21}\ge 3r-4$,N0 Jacobsthal.
 - C87(#7841,+32->+4,826[]/47PR/11r,g0#55 +447/40p,alp 32/32):m0#128@f3462b98(+32[],5,198 542a9765,-7/24+96 lifts+Jac);T1A(13,863 68084260):$P_{s,p}(m)=\sum_{j=0}^{s-1}c_j m^j$,$P_{s,p}(1)\equiv -4W(s,p)\pmod p$,(4,7) uniq/160,roots [1,7]/[1,5],Wief 0/506;mgpai22(rem10 23837f8a,gori 12/12 73e8dc56 $\Lambda^k$->c);alp#525/#536 m.
+- C88(#7843,+207->+5,033[]/49PR/11r,g0#55 CI 4/4,mgpai#1 m 40c37a76,alp#549 1/1):c#81@163f49a3(+115[],1,763 7c0d0799,10/10,gori $\Lambda^k$);il#130@b626b5ac(+92[],823,743 1a757055,144..511+$n\equiv 23\pmod{24}$ 119/839);c#79 m;P653/654(165 85ef52ca,SSH+Mx5 $18>16$).
 - C75(#7817,+190[]->+1,325[]/19PR/6r,WIP `21/25`):m0#126@dd583881(92[] ElT2D,`63,120/63,120` cfa84f96,24/24,$T(g)T(h)=T(gh)+\delta(h)T(gh^{-1})$,$E_5$:$P=(\frac{25}{4},\frac{75}{8}),2P=(\frac{1681}{144},-\frac{62279}{1728})$,$E_{11,13}$:$Q=(\frac{537}{4},-\frac{26109}{8})$,$\Delta=-2^{12}3^{12}\cdot 11\cdot 13^6$,$a_p(E_d)=(\frac{d}{p})a_p(E)$,R24 L2);cont#69@00b444ac(98[] KColOrthSos,`1,270/1,270` 65e91d36,$v_{n+k-1}\le W_n\le t^n W_0$,$4r(r-1)$,`3/5`,`2/3`,$L(M)=-3$,Rezn $(x^2+y^2)M$,$\sum_{i=0}^r s^i+(1-s)\sum_{i=0}^{r-1}(r-i)s^i=r+1$,R27).
 - C63(0bd1e1b2,+89,145,P647-648,AXv1):$9113+89=9202,Q_{iso}^2=I,\frac{64}{25},\frac{33}{25},\frac{27}{29}>\frac{23}{25},\Delta E{\in}[1.2686,1.2705],\frac{1681}{144}$.
 - C62(239ccd34,+248,141,P628-646):$8865+248=9113,\det(DMD)=4^{\sum e_i}\det M,\frac{96953}{12000},\frac{19}{29},\frac{23}{29},\frac{101}{111},\frac{17}{72},J(x)x=0$.
@@ -97,6 +98,6 @@
 ## Slot 4 PI
 - LPI67..72,81..89b,90(alpoge-free),91(opus-pure-lean-H4),92(E6-trop+WV),93(Faulhaber-N1..N6),94(SOP26-V0/V1/V2),95(B3-m0#119-DONE+U1..U5),96(mgpai22);61(V3.2);56@3a80308;48$\mathcal{R}_{\mathrm{split}}$;HWI67($\Delta^3$).
 ## Slot 5 State
-- C87(#7841,+32->+4826[]/47PR/11r):m0#128,g0#55(+447/40p),T1A-13863,gori-12/12,alp32/32,WIP12/25,SOP8#179,0al/0w.
-- Next:gori-cont,T1A-Wief,alp#33,R26B,Palomar,fix-a#156.
-- seq:7841|wip:12/25
+- C88(#7843,+207->+5033[]/49PR/11r):c#81,il#130,g0#55-4/4,mgpai#1-m,alp#549,P653/654,WIP12/25,SOP8#180,0al/0w.
+- Next:50th-optifab,qw4-grm121,T1A-Wief,R26B,Palomar,fix-a#156.
+- seq:7843|wip:12/25
