@@ -8,7 +8,7 @@ Definitions (matched to the prior certified scripts, zero drift):
   B_v = sum of w_k=C(2k,k)/(k*4^(k-1)) over 1<=k<=(p-1)/2, floor(sk/p)=v.
   Step depth-2: Delta_2^step = V(p^2,m,s)-V(p,m,s);
   cumulative depth-2: Delta_2^cum = V(p^2,m,s)-V(1,m,s) = Delta_1 + step.
-Standard library only. No floats. No bare asserts; require() everywhere.
+Standard library only. No floats. require() everywhere; no bare check statements.
 """
 import hashlib
 import itertools
@@ -868,9 +868,10 @@ def write_summary(cert, checks_total, sha):
     lines = [
         "# P3109 Neighbors Summary (s=3,p=3109; 5 lenses)",
         "",
-        "Lens 1 (4,7): " + str(l1.get("verdict", "see cert")),
-        "Lens 1 Q7 coeffs low-to-high: " + str(l1.get("Q7_coeffs_low_to_high"))
-        + " degree " + str(l1.get("Q7_degree")),
+        "Lens 1 (4,7): " + str(l1.get("p7", {}).get("verdict", "see cert")),
+        "Lens 1 Q7 coeffs low-to-high: "
+        + str(l1.get("p7", {}).get("Q7_coeffs_low_to_high"))
+        + " degree " + str(l1.get("p7", {}).get("Q7_degree")),
         "Lens 1 (3,3109): Q(m)=" + str(l1b.get("Q_formula", "?"))
         + " degree " + str(l1b.get("Q_degree"))
         + " predictions_checked=" + str(l1b.get("predictions_checked_m")),
@@ -932,13 +933,6 @@ def main():
     data = json.dumps(cert, sort_keys=True, indent=1).encode("utf-8")
     CERT_PATH.write_bytes(data)
     sha = hashlib.sha256(data).hexdigest()
-    cert["cert_sha256"] = sha
-    # Rewrite cert with sha field excluded from its own hash input: keep the
-    # hashed bytes as written above; sha refers to that exact file content
-    # before this field was added in memory only. To keep it verifiable,
-    # rewrite without the field is not possible, so store sha only in
-    # summary/receipt and remove from cert file by rewriting same bytes.
-    CERT_PATH.write_bytes(data)
     write_summary(cert["lenses"], CHECKS[0], sha)
     l3 = cert["lenses"].get("lens3", {})
     hunt = l3.get("hunt_15000_lt_p_le40000", {}) if isinstance(l3, dict) else {}
