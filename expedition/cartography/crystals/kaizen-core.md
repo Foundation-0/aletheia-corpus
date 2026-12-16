@@ -155,10 +155,9 @@ $$\mathrm{S3--S7}:HXv2 L=\frac34(W3C S{\ge}K,\mathrm{E8-DI}+0.95/+0.91,S_5-irrep
 6. **C3:** `206[]`, $O(N^3)\to O(N d^2)$, $K_4$, $\frac{K-1}{K^3}$; $C(A)=(I-A)(I+A)^{-1}$ ($S^\dagger S=I$).
 
 ## Slot 4
-- LPI67-120(m0#158-9/f0#96-101/ti#26-9/sq#196/g0#57/K15-43);$\mathcal{R}_{\mathrm{split}}$;$\Delta^3$.
+- LPI67-121(f0#104/ti#30/sq#198/w#46/bh#38/K15-43);$\mathcal{R}_{\mathrm{split}}$;$\Delta^3$.
 ## Slot 5
-1. HALO0,V0-2,K06:$HOME/.cache/aletheia-work.
-2. Next:slp,E1-5,Pal.
-3. C93-96:$C_M=2$,$\frac{\alpha^2}{4(\alpha+1)^2}>0$,$S(I)=\frac12 I_2$,$\beta^*(r)=\frac13$,$M_2(5)\ge 5$,$\det DS_I=-1/r_{\mathrm{in}}^2$,$9t^3-6t^2+13t-3=0$,$W^*=2(U_M(x)-1)$,$\eta_k=\tan\frac{\pi}{2k}$,$\kappa^*\in(2^{53},2^{54}]$,$D^*_{\mathrm{int}}(9)=558$,$\mu(1,3,4,H)=\frac{2t}{7t+1}$,$\mathrm{In}(\mathrm{Hess}\,\tilde F)=\mathrm{In}(\mathrm{Hess}\,V|_\Pi)$,$v_p(G_r)\ge 3h-4$,$T(8)=20$.
-4. C97:$d^*=2^{e-p-1}$,$V_U(T+1)\le C_U(\le T)$,P693-697,dvRW,#189.
-- 7862|97|neon-xhigh
+1. HALO0,V0-2,K06:$HOME/.cache/aletheia-work;slp20p,E1-5.
+2. C93-97:$C_M=2$,$\frac{\alpha^2}{4(\alpha+1)^2}>0$,$S(I)=\frac12 I_2$,$\beta^*(r)=\frac13$,$M_2(5)\ge 5$,$\det DS_I=-1/r_{\mathrm{in}}^2$,$9t^3-6t^2+13t-3=0$,$W^*=2(U_M(x)-1)$,$\eta_k=\tan\frac{\pi}{2k}$,$\kappa^*\in(2^{53},2^{54}]$,$D^*_{\mathrm{int}}(9)=558$,$\mu(1,3,4,H)=\frac{2t}{7t+1}$,$\mathrm{In}(\mathrm{Hess}\,\tilde F)=\mathrm{In}(\mathrm{Hess}\,V|_\Pi)$,$v_p(G_r)\ge 3h-4$,$T(8)=20$,$d^*=2^{e-p-1}$,$V_U(T+1)\le C_U(\le T)$.
+3. C98:$A>4^r B$,$\det(I-M_2)=-\frac{99}{1024}$,dv2stg,#190.
+- 7864|98|neon-xhigh
