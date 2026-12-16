@@ -155,10 +155,10 @@ $$\mathrm{S3--S7}:HXv2 L=\frac34(W3C S{\ge}K,\mathrm{E8-DI}+0.95/+0.91,S_5-irrep
 6. **C3:** `206[]`, $O(N^3)\to O(N d^2)$, $K_4$, $\frac{K-1}{K^3}$; $C(A)=(I-A)(I+A)^{-1}$ ($S^\dagger S=I$).
 
 ## Slot 4
-- LPI67..106(95:B3+U1-5,96-98:mp22/dch/3109,99-101:P689-690/1500API,102-106:API-4.21/P691-692/PDF/Pal);61,48$\mathcal{R}_{\mathrm{split}}$;HWI67($\Delta^3$).
+- LPI67..108(95:B3/U1-5,96-108:mp22/dch/3109/P689-692/API5.84/PDF/Pal/m0#134-135/K15);61,48$\mathcal{R}_{\mathrm{split}}$;HWI67($\Delta^3$).
 ## Slot 5
-1. HALO0,0USD,V0-2+U1-5,K06:/tmp=tmpfs->$HOME/.cache/aletheia-work+purge.
-2. Next:P680/689/691/692-Lean,R26B,Palomar,rm-wt.
-3. C92(#7852,+279->+5972[]/60PR+mgp#2):sq#193,qlp#17,m0#132,erzB,P689/690,LPI99-101,WIP12/25,SOP8#184.
-4. C93(#7854,it61,+457->+6429[]/64PR+mgp#2):a#164,sq#194,bh#35,ti#25;P691($C_M=2$,20006),P692(F0,$\frac{\alpha^2}{4(\alpha+1)^2}>0$,$S(I)=\frac12 I_2$);LPI102-106(API-4.21USD,rl-r#3,RRW§7,BCP§4,Pal67e05d5d),Caelis 971bceaa,SOP8#185.
-- 7854|93|neon-xhigh
+1. HALO0,V0-2+U1-5,K06:$HOME/.cache/aletheia-work.
+2. Next:BaytP2-24Ln,P680/689/691/692,Pal.
+3. C93(64PR,+6429[]):P691($C_M=2$),P692($\frac{\alpha^2}{4(\alpha+1)^2}>0$,$S(I)=\frac12 I_2$);LPI102-106.
+4. C94(#7856,it62):m0#134($\beta^*(r)=\frac13$,$M_2(5)\ge 5$,$\det DS_I=-1/r_{\mathrm{in}}^2$,$9t^3-6t^2+13t-3=0$),m0#135($W^*=2(U_M(x)-1)$),a#165(K15 6/6),t58379($\eta_k=\tan\frac{\pi}{2k}$),API5.84USD.
+- 7856|94|neon-xhigh

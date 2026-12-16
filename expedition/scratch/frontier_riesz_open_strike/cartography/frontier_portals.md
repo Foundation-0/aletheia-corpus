@@ -1,0 +1,9 @@
+# Working hypotheses and tests
+1. Convex kite. Parameterize the axis equilibrium with zero transverse curvature. Continue to a pair off axis, looking simultaneously for a second stable axis root. Test near a collinear fourth vertex, then drop reflection symmetry.
+2. General quadrilateral. A saddle count alone gives a difference. Test the stronger obstruction from a one-dimensional affine dependence and from folds, against disjoint positive definite roots.
+3. Triangle. Separate physical singularities of the zero set from tangencies to the null line. Test whether the complex second moment is a disk coordinate, and whether the variational fourth derivative forces all image cusps to be ordinary.
+4. Simplex. The power of distance in the request is twice the source parameter. Test whether all equilibria have two barycentric levels and whether radial folds occur below harmonicity. Include vertex rays and the center degree.
+
+The off-axis inverse force test gave simultaneous positive Hessians on a convex kite, starting at high exponents. Seek simple rational weights and exact disjoint boxes, plus a weighted large-exponent proof. For the triangle, interpolate the three squared directions by a real affine map. The orientation of the image triangle reverses, suggesting a strict derivative bound after rotating the second moment to the real axis.
+
+Initial 5-change readings even on the equilateral control exposed a noncyclic concatenation of boundary samples. Reverse the cyclic permutation and test the winding of the null line against the tangent. A fourth-order sign for the quotient would force every tangency to contribute with the same orientation. The simplex derivative in the odds variable has four finite coefficient ratios and one final negative coefficient. Test their successive differences, including the vertex exception.

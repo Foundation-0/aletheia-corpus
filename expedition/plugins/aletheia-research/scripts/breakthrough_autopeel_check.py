@@ -268,7 +268,7 @@ def _find_peel_in_dir(cluster_dir: Path, deadline: float) -> str | None:
                 if entry.is_symlink():
                     continue
                 if entry.is_file(follow_symlinks=False) and _is_peel_name(entry.name):
-                    return entry.name
+                    return Path(entry.path).relative_to(cluster_dir).as_posix()
                 if entry.is_dir(follow_symlinks=False) and depth + 1 < MAX_DEPTH and entry.name not in _SKIP_DIRS:
                     stack.append((Path(entry.path), depth + 1))
             except OSError:

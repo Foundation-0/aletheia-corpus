@@ -51,3 +51,12 @@ Before ANY AlphaXiv, arXiv, or public preprint PDF upload or republish, ALL THRE
 1. **Deterministic Layout Audit (`scripts/pdf_layout_audit.py`):** Run `$HOME/Projects/expedition/scripts/pdf_layout_audit.py` (`0` bare asserts, `3x -I` bit-identical JSON, exit `0`/`1`/`2`) against the compiled PDF + `.tex` + `.log` and verify **`PASS`** (`0` `EDGE_BLEED`, column span `>= 0.68` [strict target `>= 0.72`], min left/right margins `>= 55pt`, `0` `OVERFULL` boxes / `0.0pt` max overfull, `0` undefined refs/cites).
 2. **150 dpi Visual PNG Inspection:** Render and visually inspect representative pages (title page, odd/even running-head pages, wide tables/figures, final page) at `150 dpi` to verify balanced `~1 in` margins, zero clipped/right-edge glyphs, crisp tables (use ragged-right columns where needed), and properly fitting running heads.
 3. **LaTeX Source & Template Hygiene (`repos/math0/templates/paper.tex` checklist):** Configure explicit `geometry` margins (`margin=1in` or `1.1in`), always provide `\title[Short Running Head]{Full Title}`, load `\usepackage{microtype}` and `\usepackage{xurl}`, and resolve all TeX `Overfull \hbox` warnings prior to upload.
+
+---
+
+## 5. Automated Breakthrough Auto-Peel (`SOP-27` Hook + `K-15`, `LPI-108`)
+
+`B2`+ deliverables 5–6 (Why-Peel + `U-1`–`U-5`) are now **triggered automatically**, not on PI request:
+- The `aletheia-breakthrough-autopeel` hook (`scripts/breakthrough_autopeel_check.py`) finds recent `N1`/`N2`/`B2+` receipts, certs, and reports in `scratch/` that have no `SOP27_WHY_PEEL*.md` treatise. It injects a single `[ALETHEIA AUTO-SOP27 TRIGGER]` system message per breakthrough artifact, deduplicated on `(cluster_id, artifact_sha256[:12])` in `~/.cache/aletheia-state/autopeel_state.json`, so the same breakthrough never triggers twice. PR, packaging, PDF and audit receipts are filtered out.
+- On trigger, start the peel immediately. Write `SOP27_WHY_PEEL_<topic>.md` into the cluster directory, then persist the unlocks to the **target repo's** `docs/FUTURE_BACK_UNLOCKS.md` (`LPI-103`, `references/RETRODICTIVE_RECURSIVE_WHY.md` §7–§8). If a treatise lives elsewhere, clear the cluster with `--mark-peeled <cluster_id> --treatise <path>`.
+- To see the backlog, run `python3 -I -B scripts/breakthrough_autopeel_check.py --scan [--json] [--strict]`. `epistemic_health_check.py` gate `K-15` (`unpeeled_breakthroughs`) raises an advisory `WARN` whenever the unpeeled count is above zero.
