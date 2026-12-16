@@ -319,6 +319,9 @@ Everything else is an explicit negative control.
 Stage A: strip charge/agent labels. Stage B: `S = sum lambda_i n_i n_i^T`, `H = 2dS - R_p I`,
 and the fiber quotient `F~ = inf_{lambda: p_lambda = p} F`.
 
+> **Correction (2026-12-16, math0#149):** the fiber quotient must be $\widetilde F=\sup_{\lambda:p_\lambda=p}F$ (F is strictly concave on fibers); the inf is attained only on the fiber boundary. See `../frontier_fs04_reduced_quotient/`.
+
+
 - `point-charges` Prop. 7.2 and Lemma 3.2 Eq. (3.4): `Delta_fiber` and `d^2F` (this report, Shot B).
 - `Riesz simplex` (`math0#134`): the same `S`, with `Hess F~` restoring inertia.
 - `PC-WSC` / `continuum` Thomson–Schur: `S = sum w_j u_j u_j^T` and the resistance Gram.

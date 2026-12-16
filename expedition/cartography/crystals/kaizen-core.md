@@ -155,10 +155,10 @@ $$\mathrm{S3--S7}:HXv2 L=\frac34(W3C S{\ge}K,\mathrm{E8-DI}+0.95/+0.91,S_5-irrep
 6. **C3:** `206[]`, $O(N^3)\to O(N d^2)$, $K_4$, $\frac{K-1}{K^3}$; $C(A)=(I-A)(I+A)^{-1}$ ($S^\dagger S=I$).
 
 ## Slot 4
-- LPI67..117(95:B3/U1-5,96-117:P689-692/m0#134-146/a#165-167/g0#57/API9.60/117H);61,48$\mathcal{R}_{\mathrm{split}}$;HWI67($\Delta^3$).
+- LPI67..118(m0#134-156/a#165-167/g0#57/API9.92/K15-33);61,48$\mathcal{R}_{\mathrm{split}}$;HWI67($\Delta^3$).
 ## Slot 5
 1. HALO0,V0-2+U1-5,K06:$HOME/.cache/aletheia-work.
-2. Next:117-PI,BaytP2-24Ln,Pal.
-3. C93-94:P691($C_M=2$),P692($\frac{\alpha^2}{4(\alpha+1)^2}>0$,$S(I)=\frac12 I_2$);m0#134($\beta^*(r)=\frac13$,$M_2(5)\ge 5$,$\det DS_I=-1/r_{\mathrm{in}}^2$,$9t^3-6t^2+13t-3=0$),m0#135($W^*=2(U_M(x)-1)$),t58379($\eta_k=\tan\frac{\pi}{2k}$).
-4. C95(#7858,API9.60):f0#95($\kappa^*\in(2^{53},2^{54}]$),m0#143/145($D^*_{\mathrm{int}}(9)=558$),m0#146/1337($\mu(1,3,4,H)=\frac{2t}{7t+1}$),a#167,g0#57,117H,#187.
-- 7858|95|neon-xhigh
+2. Next:BaytP2,Pal,LG12/74.
+3. C93-95:$C_M=2$,$\frac{\alpha^2}{4(\alpha+1)^2}>0$,$S(I)=\frac12 I_2$,$\beta^*(r)=\frac13$,$M_2(5)\ge 5$,$\det DS_I=-1/r_{\mathrm{in}}^2$,$9t^3-6t^2+13t-3=0$,$W^*=2(U_M(x)-1)$,$\eta_k=\tan\frac{\pi}{2k}$,$\kappa^*\in(2^{53},2^{54}]$,$D^*_{\mathrm{int}}(9)=558$,$\mu(1,3,4,H)=\frac{2t}{7t+1}$.
+4. C96(#7860,API9.92,K15 33/33):m0#148-156($\mathrm{In}(\mathrm{Hess}\,\tilde F)=\mathrm{In}(\mathrm{Hess}\,V|_\Pi)$,$v_p(G_r)\ge 3h-4$,$T(8)=20$),g0#57,#188.
+- 7860|96|neon-xhigh

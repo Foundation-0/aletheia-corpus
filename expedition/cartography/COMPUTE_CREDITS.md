@@ -769,3 +769,15 @@
     - **Tranche A (1-mo, `$500.00`, ~`2027-01-15`):** **`$490.395500`** (`$490.3955001325`) remaining
     - **Tranche B (1-yr, `$1,000.00`, ~`2027-12-15`):** **`$1,000.00`** untouched
     - **Total Remaining:** **`$1,490.395500`** (`0` burning GPU jobs; HF/Brev/Daytona/Baseten/Nebius/Modal unchanged from §47).
+
+---
+
+## 53. Dec-16 Cycle-96 Wave-End Reconciliation — FS-08 Fermat Quotient Lifts Batch (`+$0.317644` -> `$9.922144` Cumulative, Strict `H4` Non-ML ONLY)
+
+- **Executed Anthropic API Instrument Spend (`2026-12-16`, `H4` Pure Math ONLY, `50%` Batch):**
+  - **FS-08 Fermat Quotient Lifts (`math0#156@fa75d6b6`, `scratch/fs08_fermat_quotient_lifts_receipt.txt` `bc020843`, batch `msgbatch_01RkwfR87xRAig5SfBCBm7MJ`):** **`-$0.317644`** (0 GPU spend across all 6 strikes + `#147` portal + `ground0#57`).
+- **Updated Reconciled Anthropic API Grant Balances (`2026-12-16T15:40Z`, `0` Burning GPU Jobs):**
+  - **Cumulative Anthropic API Spend (6 Paid Runs):** `$9.604500 + $0.317644` = **`$9.922144`** of `$1,500.00`.
+  - **Tranche A (1-mo, `$500.00`, ~`2027-01-15`):** **`$490.077856`** remaining
+  - **Tranche B (1-yr, `$1,000.00`, ~`2027-12-15`):** **`$1,000.00`** untouched
+  - **Total Remaining:** **`$1,490.077856`** (HF/Brev/Daytona/Baseten/Nebius/Modal unchanged from §47).
