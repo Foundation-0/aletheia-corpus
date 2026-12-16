@@ -5,7 +5,7 @@
 Selects optimal cross-family, cross-CLI external (or local `$0` Tier P0) panels
 from `data/model_pareto_db.json` in <20 ms with zero API calls, pure stdlib,
 exact rational (`int` + `math.gcd`) arithmetic, fail-closed H4/peak/banned-
-variant enforcement, atomic `--mark-status` updates, and 25 R5 selftest controls.
+variant enforcement, atomic `--mark-status` updates, and 26 R5 selftest controls.
 """
 
 from __future__ import annotations
@@ -79,6 +79,7 @@ ROTE_FREE_P1_MODELS = frozenset({
     "muse/ember-1.1",
     "opencode/subq-savant-1.4-free",
     "hermes/hy4-flash-free",
+    "codex/gpt-6.1-terra",
 })
 TASK_MIN_QUALITY = {
     "triage": 80,
@@ -198,7 +199,7 @@ Zero-waste Pareto model selector (stdlib only, <20 ms, exact rational scoring).
   --mark-status  CLI_OR_ID active|exhausted (atomic DB update)
   --audit-recent-peers DIR  Fail-open trailing peer/lineage diversity telemetry on LOG_* in DIR
   --window-hours H Trailing window in hours 1..168 for --audit-recent-peers (default: 12)
-  --selftest     Run 25 genuine R5 controls (3x -I bit-exact, 0 bare asserts)
+  --selftest     Run 26 genuine R5 controls (3x -I bit-exact, 0 bare asserts)
   --db PATH      Override path to model_pareto_db.json
 """
 
@@ -685,9 +686,16 @@ def select_panel(
             "canonical_launcher": CLI_CANONICAL_RO.get(str(pick["cli"]), str(pick["cli"])),
         }
         if str(pick["cli"]) == "codex":
-            rec_eff = effort_tier if effort_tier is not None else TASK_DEFAULT_ASTRA_EFFORT.get(canonical_task, "high")
-            if effort_tier is None and rec_eff == "ultra":
-                rec_eff = "high"
+            if str(pick["id"]).startswith("codex/gpt-6.3-astra"):
+                rec_eff = effort_tier if effort_tier is not None else TASK_DEFAULT_ASTRA_EFFORT.get(canonical_task, "high")
+                if effort_tier is None and rec_eff == "ultra":
+                    rec_eff = "high"
+            else:
+                rec_eff = (
+                    effort_tier
+                    if (effort_tier is not None and effort_tier != "ultra")
+                    else str(pick.get("default_effort", "medium"))
+                )
             base_m = str(pick["model_arg"]).split("#", 1)[0]
             item_payload["recommended_effort"] = rec_eff
             item_payload["recommended_model_arg"] = f"{base_m}#{rec_eff}"
@@ -1470,15 +1478,15 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
     cx_blocked_non_frontier = True
     for nt in ("full_audit", "fast_engineering", "pr_hygiene", "scaffold_and_bench", "routine_review", "mega_context_weave", "cross_org_convergence", "corpus_braiding"):
         rn = select_panel(db, task=nt, domain="rl_ml", count=5, utc_hour=14, utc_weekday=2)
-        if any(s["cli"] == "codex" for s in rn["selected"]):  # type: ignore[misc]
+        if any(str(s["id"]).startswith("codex/gpt-6.3-astra") for s in rn["selected"]):  # type: ignore[misc]
             cx_blocked_non_frontier = False
         if nt != "full_audit":
             rnf = select_panel(db, task=nt, domain="rl_ml", frontier=True, count=5, utc_hour=14, utc_weekday=2)
-            if any(s["cli"] == "codex" for s in rnf["selected"]):  # type: ignore[misc]
+            if any(str(s["id"]).startswith("codex/gpt-6.3-astra") for s in rnf["selected"]):  # type: ignore[misc]
                 cx_blocked_non_frontier = False
-    cx_pre_hits = [s for s in r_cx_pre["selected"] if s["cli"] == "codex"]  # type: ignore[misc]
-    cx_hp_hits = [s for s in r_cx_hp["selected"] if s["cli"] == "codex"]  # type: ignore[misc]
-    cx_fa_hits = [s for s in r_cx_fa["selected"] if s["cli"] == "codex"]  # type: ignore[misc]
+    cx_pre_hits = [s for s in r_cx_pre["selected"] if str(s["id"]).startswith("codex/gpt-6.3-astra")]  # type: ignore[misc]
+    cx_hp_hits = [s for s in r_cx_hp["selected"] if str(s["id"]).startswith("codex/gpt-6.3-astra")]  # type: ignore[misc]
+    cx_fa_hits = [s for s in r_cx_fa["selected"] if str(s["id"]).startswith("codex/gpt-6.3-astra")]  # type: ignore[misc]
     cx_launcher_ok = all(
         s["canonical_launcher"] == "ext_worker_run.py --cli codex --read-only"
         for s in cx_pre_hits + cx_hp_hits
@@ -1514,7 +1522,7 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
                     not sel
                     or sel[0]["id"] != "opencode/subq-savant-1.4-free"  # type: ignore[index]
                     or sel[0].get("context_window") != 4_000_000  # type: ignore[index]
-                    or any(s["cli"] == "codex" for s in sel)  # type: ignore[misc]
+                    or any(str(s["id"]).startswith("codex/gpt-6.3-astra") for s in sel)  # type: ignore[misc]
                 ):
                     subq_ok = False
     rec("C19_subq_savant_4m_convergence_default", subq_ok, "tasks=3 domains=3 hours=2")
@@ -1532,7 +1540,7 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
                     or sel[0]["id"] != "muse/ember-1.1"  # type: ignore[index]
                     or sel[0]["model_arg"] != "muse-ember-1.1"  # type: ignore[index]
                     or sel[0].get("free_until") != "2026-12-15"  # type: ignore[index]
-                    or any(s["cli"] == "codex" for s in sel)  # type: ignore[misc]
+                    or any(str(s["id"]).startswith("codex/gpt-6.3-astra") for s in sel)  # type: ignore[misc]
                 ):
                     ember_ok = False
     # Fallback test: if muse/ember-1.1 is exhausted, opencode/muse-ember-1.1-free takes #1
@@ -1724,7 +1732,7 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
         and r_eff_u["selected"][0]["id"] == "codex/gpt-6.3-astra-ultra"  # type: ignore[index]
         and r_eff_u["selected"][0].get("recommended_effort") == "ultra"  # type: ignore[index]
         and r_eff_ov["selected"][0].get("recommended_effort") == "medium"  # type: ignore[index]
-        and not any(s["cli"] == "codex" for s in r_eff_blk["selected"])  # type: ignore[misc]
+        and not any(str(s["id"]).startswith("codex/gpt-6.3-astra") for s in r_eff_blk["selected"])  # type: ignore[misc]
         and no_default_ultra_ever
         and ok_bad_def_u
         and ok_bad_cli_eff
@@ -1755,6 +1763,33 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
         and len(set(rote_f_ids)) == len(rote_f_ids)
     )
     rec("C25_rote_packaging_free_p1_no_frontier", c25_ok, f"rote={rote_ids} mech={mech_ids} frontier={rote_f_ids}")
+
+    # C26: LPI-124 Codex 3-tier routing (gpt-6.3-astra frontier-only, gpt-6.2-sol 500K medium, gpt-6.1-terra 500K light)
+    sol_entry = codex_by_id.get("codex/gpt-6.2-sol")
+    terra_entry = codex_by_id.get("codex/gpt-6.1-terra")
+    r_sol_fe = select_panel(db, task="fast_engineering", domain="rl_ml", count=6, utc_hour=14, utc_weekday=2)
+    r_terra_rt = select_panel(db, task="rote_packaging", domain="rl_ml", count=5, utc_hour=14, utc_weekday=2)
+    r_terra_tr = select_panel(db, task="triage", domain="rl_ml", count=8, utc_hour=14, utc_weekday=2)
+    sol_ids = [str(s["id"]) for s in r_sol_fe["selected"]]  # type: ignore[misc]
+    terra_rt_ids = [str(s["id"]) for s in r_terra_rt["selected"]]  # type: ignore[misc]
+    terra_tr_ids = [str(s["id"]) for s in r_terra_tr["selected"]]  # type: ignore[misc]
+    c26_ok = (
+        sol_entry is not None
+        and terra_entry is not None
+        and sol_entry["model_arg"] == "gpt-6.2-sol"
+        and terra_entry["model_arg"] == "gpt-6.1-terra"
+        and sol_entry["pareto_tier"] == "P1_high_pareto_workhorse"
+        and terra_entry["pareto_tier"] == "P1_high_pareto_workhorse"
+        and sol_entry.get("context_window") == 500_000
+        and terra_entry.get("context_window") == 500_000
+        and sol_entry["h4_rl_allowed"] is True
+        and terra_entry["h4_rl_allowed"] is True
+        and "codex/gpt-6.2-sol" in sol_ids
+        and "codex/gpt-6.1-terra" in terra_rt_ids
+        and "codex/gpt-6.1-terra" in terra_tr_ids
+        and not any(x.startswith("codex/gpt-6.3-astra") for x in sol_ids + terra_rt_ids + terra_tr_ids)
+    )
+    rec("C26_codex_three_tier_routing", c26_ok, f"sol_in_fe={'codex/gpt-6.2-sol' in sol_ids} terra_in_rote={'codex/gpt-6.1-terra' in terra_rt_ids} terra_in_triage={'codex/gpt-6.1-terra' in terra_tr_ids}")
 
     passed = sum(1 for c in checks if c["pass"])
     all_ok = passed == len(checks)
