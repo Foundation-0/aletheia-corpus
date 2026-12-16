@@ -1,0 +1,11 @@
+import subprocess,sys,resource,hashlib
+from pathlib import Path
+for name,file in [('verify','certificate.json'),('panel','panel.json'),('controls',None),('mutations',None)]:
+ expected=Path(file).read_bytes() if file else None
+ for flags in ('-I -B','-I -O -B','-I -B -W error','-I -O -B -W error'):
+  raw=subprocess.check_output([sys.executable,*flags.split(),name+'.py'])
+  if expected is None: expected=raw
+  if raw!=expected: raise ValueError('different '+name+flags)
+  high=resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+  if high>=102400: raise ValueError(high)
+  print(name,flags,hashlib.sha256(raw).hexdigest(),high,'KiB',flush=True)

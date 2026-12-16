@@ -1,0 +1,2646 @@
+diff --git a/.github/workflows/verify-kashi-radix-contraction.yml b/.github/workflows/verify-kashi-radix-contraction.yml
+new file mode 100644
+index 0000000..5f470b2
+--- /dev/null
++++ b/.github/workflows/verify-kashi-radix-contraction.yml
+@@ -0,0 +1,31 @@
++name: verify-kashi-radix-contraction
++
++on:
++  pull_request:
++  push:
++    branches:
++      - main
++  workflow_dispatch:
++
++permissions:
++  contents: read
++
++jobs:
++  verify-kashi-radix-contraction:
++    name: Sexagesimal division and finite radix certificates (3 isolated modes)
++    runs-on: ubuntu-latest
++    timeout-minutes: 10
++    steps:
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
++        with:
++          persist-credentials: false
++
++      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
++        with:
++          python-version: "3.12"
++
++      - name: Replay witnesses, negative controls and byte comparisons
++        env:
++          CUDA_VISIBLE_DEVICES: ""
++          HF_HUB_OFFLINE: "1"
++        run: sh studies/kashi-radix-contraction/check.sh
+diff --git a/studies/kashi-radix-contraction/README.md b/studies/kashi-radix-contraction/README.md
+new file mode 100644
+index 0000000..2bfb9a3
+--- /dev/null
++++ b/studies/kashi-radix-contraction/README.md
+@@ -0,0 +1,214 @@
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++# Where does the last place of the sine come from?
++
++The half of a computed chord ends in `16,30`. Round that half up and we have the **17** recorded for the sine of one degree. One can therefore recover the digit from the sexagesimal operations themselves. And yet both rounding and truncating the mathematical sine give **18**.
++
++## What was divided
++
++The [Samarkand bibliography, item 4](https://www.jphogendijk.nl/samarkand.html) distinguishes the lost *Risālat al-watar wa-l-jayb* from its later witnesses. I used the translated commentary and the editors’ reconstructions in [Rosenfeld and Hogendijk, pp. 40–49, especially nn. 46–49 and 57–61](https://www.jphogendijk.nl/publ/Rosenfeld.pdf#page=9). The local *Miftāḥ al-ḥisāb* catalogue provides no substitute for that text. The two tables have different subjects and different inputs.
++
++Take the radius as 60 parts. Write `a;b,c` for $a+b/60+c/60^2$, with a comma also separating integer places to the left. These are transcriptions of places. The commentary counts minutes, seconds, thirds and higher orders, and raises a place by multiplying by sixty. Thus `45,0` is 2700. The unknown is a length. Lowering the equation by one degree cancels a factor of that nonzero length.
++
++* **Table 1, pp. 41–43.** The commentator solves for the chord $Z$ of two degrees with `Ch 6° = 6;16,49,7,59,8,56,29,40`. Three times the square of the radius times the thing equals the square of the radius times this known chord plus the cube of the thing. Hence $10800 Z=3600\,\mathrm{Ch}\,6^\circ+Z^3$.
++* **Table 2, pp. 45–48.** In the calculation attributed to al-Kāshī the thing $Y$ is the Sine itself. With `Sin 3° = 3;8,24,33,59,34,28,14,29` the equation is $2700Y=900\,\mathrm{Sin}\,3^\circ+Y^3$. Its constant is `47,6;8,29,53,37,3,37,15`. The first quotient is 1. Two raised parts remain. Bringing down 6 and adding the cube 1 gives `2,7`, whose division by 45 gives the next digit 2 with remainder 37.
++
++For $DY=A+Y^3$ begin with $p=0$, dividend $v=A$. At place $j=0,1,\ldots$ take $a=\lfloor60^j v/D\rfloor$, subtract $Da/60^j$, and add the **excess** $(p+a/60^j)^3-p^3$ before continuing with the enlarged prefix. The dividend is again $A+p^3-Dp$. This explains why recomputing the whole cube with the original constant gives the same next digit. Adding the whole cube to the running remainder would count part of it twice.
++
++| Quotient | Parts | Minutes | Seconds | Thirds | Fourths | Fifths | Sixths | Sevenths | Eighths | Ninths |
++|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
++| Table 1 chord | 2 | 5 | 39 | 26 | 22 | 29 | 28 | 32 | 52 | 33 |
++| Table 2 Sine | 1 | 2 | 49 | 43 | 11 | 14 | 44 | 16 | 19 | 16 |
++| Recalculated Sine with bounded input | 1 | 2 | 49 | 43 | 11 | 14 | 44 | 16 | 26 | 18 |
++
++The [certificate](certificate.json) records `[digit, remainder, excess]` in `transmission`. This exact replay recovers the quotient rows. It retains tails that the commentary discusses discarding, so it cannot authenticate every marginal entry or recover the lost author's working precision. Halving the first row gives `1;2,49,43,11,14,44,16,26,16,30`. The reported half is consistent with taking the upper neighbour at the tie. The editors also flag the error in the final digit. The second row already departs in the eighth fractional place of the radius-60 Sine. Even exact arithmetic with that input reproduces the discrepancy.
++
++### How the table entries and circles were used
++
++In al-Bīrūnī’s *al-Qānūn al-Masʿūdī*, Book III, the tabulator takes the remaining arc and the differences opposite the entry and above it. In the passage headed *تدقيق التجييب*, four minutes occur twice as a multiplier. With the remainder counted in minutes, `0;4` is $1/15$. Each multiplication by the remainder and this factor therefore takes a fraction of a quarter-degree interval. The preceding linear instruction uses the correction beside the sine.
++
++The [corpus anchor](../../raw-arabic-scientific-mesh/REPORT.md) matches `al_biruni_qanun_masudi.jsonl` (SHA-256 `9b1a64b861902ba4498670603d46719f02433260f443ca73bf4fd0cc8d605bab`). Count lines from one in the decoded `full_text`. See 9088–9099 for the two rules and 10332–10333 for the quarter degree. The OCR has broken words. I follow [Rashed, *Encyclopedia of the History of Arabic Science*, vol. 2, pp. 58–60, equations (1), (2), (5)](https://islamic-study.org/wp-content/uploads/2023/11/Rashed-R.-Encyclopedia-of-the-History-of-Arabic-Science.-2-Routledge-1996.pdf) for the difference convention and the secondary attribution of a parabolic procedure to Ibn Yūnus. Only the quarter degree is tied to this local passage. The other spacings below are comparison cases. I found no local basis for attributing a decimal division schedule to al-Samawʾal.
++
++[Naṣīr al-Dīn al-Ṭūsī, *Tadhkira* II.11 paragraph 2, trans. Ragep](https://www.davidboeno.org/GROEUVRE/CONIQUES/tusiII11.html) starts with internal tangency. Mark the point of contact on the smaller circle. With half the diameter and twice the contrary motion, it traces the diameter through the original contact, from one endpoint to the other. The local catalogue includes a commentary. The translated lemma supplies the construction.
++
++## The calculation at unit radius
++
++Now write $x=Y/60=Z/120$ for the common mathematical target and $c=\sin 3\theta$. Both ideal equations give $F(x)=3x-4x^3=c$. In the Sine equation the ideal constant is $54000c$. [Earlier work](../exact-zij-krawczyk-huber/README.md) isolates the small root and documents a separate floating-point route to 17. [The contraction study](../../heritage-exact-operators/REPORT.md) and [the proposed rational formalisation](https://github.com/Foundation-0/bayt-al-hikma/pull/28) give relevant interval bounds. Here the question is which grid points survive an update.
++
++For $3^\circ=18^\circ-15^\circ$ the addition identities give
++
++$$
++16c=(\sqrt6+\sqrt2)(\sqrt5-1)-(\sqrt6-\sqrt2)\sqrt{10+2\sqrt5}.
++$$
++
++Bracket each positive square root with consecutive multiples of $10^{-50}$ by integer square root, taking opposite endpoints in subtraction. The input for $87^\circ$ is $\sqrt{1-c^2}$. Bisect the increasing part of $F$ on a $60^{-22}$ grid. Both input endpoints give the same cell. An independent check uses consecutive alternating sums in Machin’s identity and the sine series. For one degree this gives
++
++`0;01,02,49,43,11,14,44,16,26,18,28,49,20,26,50,41…`.
++
++The excess over the proposed ending 17 lies strictly between $1480/1000$ and $1481/1000$ units of $60^{-10}$. The ten-place integer is **10552802792603178**. The recurrence with the corrected input also returns these first ten digits, then 28 and 49. This prefix agreement is checked at each place. A truncated update need not give a correct new digit in general.
++
++## Contraction, loss of stability and absorption
++
++For $T_c(x)=(c+4x^3)/3$, $T'_c=4x^2$ and $T''_c=8x$. The exact secant factor is $4(x^2+xy+y^2)/3$. Thus every closed symmetric interval of radius $r<1/2$ has sharp Lipschitz constant $q=4r^2$, and is invariant precisely for $|c|\le F(r)$. On the whole open middle branch the derivative is strictly below one but its supremum is one.
++
++For $|c|<1$ there is one attracting middle root. On $(1/2,1)$ the function $F$ decreases from 1 to $-1$, giving a repelling root. Reflection gives the other outer root. For $\sigma=\pm1$,
++
++$$
++F(\sigma/2+t)=\sigma-6\sigma t^2-4t^3.
++$$
++
++At $c=\sigma$, the middle and same-side outer roots meet at $\sigma/2$ ($\theta=\sigma30^\circ$ on the stated arc). The multiplier is 1, the map curvature is $4\sigma$ and $\partial_c(T_c-x)=1/3$. This is a nondegenerate fold. The positive collision is with the positive outer root, the negative collision with the negative one.
++
++**Error radius.** Suppose an orbit stays in the above interval and each output has additive defect at most $\epsilon$. For the exact root $\alpha$,
++
++$$
++|x_j-\alpha|\le q^j|x_0-\alpha|+\epsilon(1-q^j)/(1-q).
++$$
++
++Iterate the one-step triangle inequality. The limiting radius $\epsilon/(1-q)$ is optimal given only $q,\epsilon$ (an affine contraction with constant bias attains it). For this cubic there is a sharper exact test. On $[\alpha-r,\alpha+r]$ the largest outward increment of $T$ from $\alpha$ occurs on the side of larger magnitude. Monotonicity gives robust invariance against **all** defects in $[-\epsilon,\epsilon]$ iff
++
++$$
++\epsilon\le (1-4\alpha^2)r-4|\alpha|r^2-\tfrac43r^3 .
++$$
++
++Equality on the outward endpoint proves necessity. The smallest nonnegative solution of equality gives the tight symmetric radius when it exists. The right side peaks at $r=1/2-|\alpha|$ with value $(1-|c|)/3$. Use $\epsilon=u/2$ for nearest or the conservative $\epsilon=u$ for floor. For one-sided or deterministic errors the grid test below resolves the boundary exactly.
++
++### Which digits can stay fixed?
++
++Set $n=b^k$, $u=1/n$, $b\ge2$, $k\ge1$, and $Q_\beta(t)=u\lfloor nt+\beta\rfloor$. Use $\beta=0$ for floor (truncation on nonnegative inputs) and $\beta=1/2$ for nearest, ties towards positive infinity. Put $F_i=F(iu)$. Then
++
++$$
++Q_\beta(T_c(iu))=iu\iff F_i-3\beta u\le c<F_i+3(1-\beta)u.
++$$
++
++This is the defining cell inequality multiplied by three. For truncation towards zero on a signed grid reflect the positive rule at negative indices and use $|c|<3u$ at zero. For ties to even include both endpoints for even indices, neither for odd ones.
++
++On $-m\le i\le m$, $m=\lfloor n/2\rfloor$, count the indices with
++
++$$
++c-3(1-\beta)u<F_i\le c+3\beta u.
++$$
++
++They are consecutive since $F$ increases. Two upper-bound searches give the first and last, $a,z$. If nonempty, the **exact** maximum distance of a lock from $\alpha$ is $\max(|au-\alpha|,|zu-\alpha|)$. There is a unique lock iff $a=z$. Equivalently a candidate must pass its own test and both existing neighbours must fail theirs. A unique lock need not be the correctly rounded root. To conclude global attraction on a finite grid interval, check that both endpoint images lie inside it. This matters for directed rounding and for odd $n$.
++
++The map is nondecreasing. After the first step each orbit continues in that direction by induction, so a finite invariant chain reaches a lock and a two-cycle is impossible even without invariance. Two fixed indices retain distinct initial states forever. To test whether the fixed cells on either side of a fold touch across the grid, take $i=m,j=m+1$ at the positive fold, or their negatives at the other. The exact joint window is
++
++$$
++\max(F_i,F_j)-3\beta u\le c<\min(F_i,F_j)+3(1-\beta)u.
++$$
++
++This tests adjacency, without implying that two basins become one. For even $n$ near the positive fold $F_m=1$, $F_{m+1}=1-6u^2-4u^3$. The nearest window starts at $1-3u/2$ when nonempty. Floor cannot lock the peak below 1. At $c=1$ the inner nearest locks at distance $t$ from the peak satisfy $6t^2-4t^3<3u/2$. The span is of order $\sqrt u$, with grid spacing $u$. Neither the local multiplier nor a single distance from the fold decides uniqueness. At $n=10$, floor has two central locks at $c=4/5$, one at $9/10$ and three at 1.
++
++### What a guard place protects
++
++These are specified arithmetic experiments. The historical quotient uses a shifted divisor. To test ordinary division by 45 in unit coordinates write $T_c(p)=(15c+60p^3)/45$. At each of the ten corrected prefixes $p$ **before** extending, floor $c$, $p^2$, the stored square times $p$, and the final division to $10+g$ places. Scaling by integers and addition are exact. Compare with the exact operations on that same prefix, floored to ten places. `ten_place_errors[g]` lists every nonzero `[step, quantity, signed error]` in last places.
++
++| Extra places | Incorrect quotients | Incorrect undivided sums |
++|---:|---|---|
++| 0 | 6, 8, 10 | 1–10 |
++| 1 | none | 6, 8, 9 |
++| 2 | none | 6 |
++| 3 | none | none |
++
++Thus **one** extra place suffices and is necessary for the quotient, square, cube and $4p^3$ together. **Three** are necessary and sufficient if both scaled terms and their sum must also agree. With zero guards the wrong quotient at step ten changes the next digit. Success means the emitted digit is right at each step, so induction justifies reusing the reference prefixes. For larger widths nested floors of these nonnegative operations increase towards the exact expressions, so agreement persists. No number of working places repairs a wrong input. Even the exact chord and Sine recurrences need not produce mutually consistent rounded prefixes.
++
++**Return to the raised divisor.** At radius 60 the ten unit places become parts and nine fractional places. In `raised_errors` we repeat the comparison with the Sine stored at $9+g$ places. Floor the square, the cube formed from it, the division of $900\,\mathrm{Sin}\,3^\circ+Y^3$ by 45, then the shift down one place, all at this same working precision. Compare each with its full-precision counterpart floored to nine places, including the constant and the undivided sum.
++
++| Input | Minimum $g$ for the shifted result | For the quotient before shifting | For all intermediates |
++|---|---:|---:|---:|
++| Table 2 as transmitted | 0 | 0 | 1 |
++| Corrected interval | 0 | 3 | 3 |
++
++For the transmitted input the unguarded cube loses one last place at steps 9 and 10. With the corrected input even two guards leave the unshifted quotient one low at step 6. The shift absorbs that error. These are minima for a fixed working width throughout the prefix calculation. They do not establish how many places any historical calculator kept.
++
++A different experiment fixes the working grid for the entire orbit from zero. **Fused** rounds only $T_c$. **Staged** stores $c$, $p^2$, the product of the stored square with $p$, and the final $(c+4p^3)/3$, each by the specified rule. Both endpoints of the radical bracket give identical paths. After stabilisation apply the same rule to ten places. Errors below are signed differences from the ten-place target, in units of $60^{-10}$. The three entries use $g=0,1,2$. The count belongs to the fused map at $g=0$.
++
++| Arc | Rule | Central locks | Fused errors | Staged errors |
++|---|---|---:|---|---|
++| 1° | floor | 1 | 0, 0, 0 | −1, 0, 0 |
++| 1° | nearest | 1 | 0, 0, 0 | 0, 0, 0 |
++| 29° | floor | 17 | −16, 0, 0 | −45, −1, 0 |
++| 29° | nearest | 16 | −8, −1, 0 | −12, −1, 0 |
++
++In `branches` each run stores `[strict updates, error]`. The approach from below selects the least accessible lock. No choice of one guard count describes all four experiments.
++
++## How many places can the carry occupy?
++
++Take $k\ge1$ unsigned integer coefficients in $[0,b^d-1]$, $d\ge1$. Measure exponents from the least, so $\min s_i=0$ and $f=\max s_i$. Every contribution is increasing in its coefficient. Setting them all to maximum attains
++
++$$
++M=(b^d-1)\sum_i b^{s_i},\qquad
++D_b=\lfloor\log_b M\rfloor+1=d+f+g_b.
++$$
++
++This is the first width with $M<b^{D_b}$. One largest shift gives $M\ge b^{d+f-1}$ and the sum is strictly below $kb^{d+f}$. Thus $0\le g_b\le h=\lceil\log_b k\rceil$. Integer divisions implement the width without logarithms.
++
++* For $k=1$ both bounds coincide. Otherwise put one term at $f$ and the rest at zero. Taking $b^f>(k-1)(b^d-1)$ gives $g_b=0$.
++* Equal shifts maximise $M/b^{d+f}$. The upper bound is attainable at given $b,d,k$ **iff** $k(1-b^{-d})\ge b^{h-1}$. This holds for sufficiently large $d$ at every fixed $b,k>1$, and for $k=b^h$. But $b=2,d=1,k=3$ gives maximum 3 with equal shifts, only one extra bit. This disproves unconditional attainment for every prescribed width.
++
++For a ten-place numerator $N=\sum a_i b^i$, expand $4N^3$ into four copies of the 1,000 terms $a_i a_j a_\ell b^{i+j+\ell}$. Their shifts reach 27. Allocate each product the digit length of $(b-1)^3$. The general bound on these padded coefficients and the actual attainable maximum $4(b^{10}-1)^3$ give the following widths.
++
++| Radix | Product digits | Extra high places over product digits + 27 | Total digits in both calculations |
++|---:|---:|---:|---:|
++| 2 | 1 | 4 | 32 |
++| 10 | 3 | 1 | 31 |
++| 60 | 3 | 1 | 31 |
++
++The verifier sums equal-power coefficients and folds them from high to low by $H\gets bH+A_j$. Positivity bounds each intermediate by the final integer. At 60 it checks the corrected ten-place numerator against direct cubing. The one high place prevents overflow for the full input range. The denominator is $b^{30}$ and throwing away low places is a separate operation. This is a modern implementation of the cube, with no attribution of Horner evaluation to the commentator.
++
++## When does a finer sine table help?
++
++Take three consecutive values $y_-,y_0,y_+$, step $h$ radians and $0\le t\le1$ from the centre towards the next entry. Write $d_-=y_0-y_-$, $d_+=y_+-y_0$, $L=y_0+td_+$. Distinguish the three-node parabola $P$ used here for comparison from the reading $B$ of the *Qānūn* procedure above.
++
++$$
++P=L+\tfrac12t(1-t)(d_--d_+),\qquad
++B=y_0+t[d_-+t(d_+-d_-)]=2P-L.
++$$
++
++The factor of two has a consequence. On the data $1,0,1$ at $-1,0,1$ and $t=1/2$, the results $L,P,B$ are $1/2,1/4,0$. Merely using a difference of differences does not guarantee cubic order of the remainder. No identity between every historical parabolic rule and this choice of nodes is assumed.
++
++For a step of $m$ arcminutes put $H=22m/(7\cdot10800)>h$ using $\pi<22/7$. All derivatives of the unit sine have magnitude at most one. The linear remainder has factor $h^2t(1-t)/2$. The quadratic remainder has factor $h^3t(1-t^2)/6$, maximised at $1/\sqrt3$. Since $265^2<3\cdot153^2$, use the rational bounds
++
++$$
++A=H^2/8,\qquad C=17H^3/265.
++$$
++
++The nodal weights sum to one. The only potentially negative weight, at the preceding entry, is $0,-t(1-t)/2,-t(1-t)$ respectively. The maximum sums of absolute weights are therefore $1,5/4,3/2$. If recorded ordinates have error at most $\eta$ and subsequent arithmetic is exact, then
++
++| Rule | Absolute error bound |
++|---|---|
++| $L$ | $A+\eta$ |
++| $P$ | $C+5\eta/4$ |
++| $B$ | $A+2C+3\eta/2$ |
++
++For $B$ apply the triangle inequality to $2P-L$ on exact data. The noise factors are sharp for arbitrary bounded perturbations. The combined bounds need not be attained. Set $\eta=b^{-k}/2$ for nearest, or use $b^{-k}$ conservatively for truncation. A final rounding costs another $\eta$ if required. For nearest the bound for $P$ beats that for $L$ precisely when $8b^k(A-C)>1$.
++
++| Step | First $k$ favouring $P$ in base 2 | Base 10 | Base 60 | First base-60 $k$ with rounding contribution at most analytic bound, $L,P,B$ |
++|---|---:|---:|---:|---|
++| 1° | 12 | 4 | 2 | 3, 4, 3 |
++| 15′ | 16 | 5 | 3 | 3, 5, 4 |
++| 1′ | 24 | 8 | 4 | 5, 7, 5 |
++
++`radices` records the fractions, the analogous thresholds for all three bases and total bounds at four places. The comparison applies where the three entries exist. It does not require extrapolating across the beginning of a table.
++
++## Which rotation is doubled?
++
++Let $R>r>0$ be the outer and inner radii. Measure the carrier angle $\theta$ at nonzero constant speed and let $\lambda$ be the inner angular speed **relative to the carrier**, divided by the carrier speed. Start along the common contact radius. The marked point is
++
++$$
++(R-r)(\cos\theta,\sin\theta)+r(\cos(w\theta),\sin(w\theta)),\qquad w=1+\lambda.
++$$
++
++For zero transverse displacement at all times its first and third derivatives at zero require $R-r+rw=R-r+rw^3=0$. Thus $w<0$ and $w^3=w$, forcing $w=-1$, $r/R=1/2$ and $\lambda=-2$. Conversely these values give $(R\cos\theta,0)$. The absolute frequency ratio is $-1$.
++
++Write $U(\theta)=aI+sJ$ with $J$ a quarter turn, $J^T=-J$, $J^2=-I$, $a=\cos\theta$, $s=\sin\theta$. Then $U^TU=(a^2+s^2)I=I$ and $U(\theta)+U(-\theta)=2aI$. This sum preserves every line. The contact radius selects one line for the trajectory. The matrix itself has rank two unless $a=0$, when it vanishes.
++
++With stored values $\hat a,\hat s$ and exact sign reversal, the transverse error remains **zero**, radial error is at most $R\eta$ and the orthogonality defect is $(\hat a^2+\hat s^2-1)I$. Its scalar magnitude is at most $2\eta(|a|+|s|)+2\eta^2$. With separate signed lookups the exact transverse error is $R(e_++e_-)/2$, hence at most $R\eta$ in the independent error model. For the same lattice and deterministic quantiser it is more specific.
++
++* Nearest with ties up gives zero except at half-grid sines, where it gives $Ru/2$. Odd rounding, including ties to even, cancels exactly.
++* Floor gives $-Ru/2$ off-grid and zero on-grid, by adding the two floors. Truncation towards zero is odd.
++
++These statements concern direct evaluation. Repeated multiplication of rounded rotation matrices would require a separate accumulation analysis.
++
++## Reproduce
++
++Run `sh check.sh` from this directory on Linux with Python 3.12 and the standard library. [The verifier](verify_radix.py) emits canonical bytes with `--standalone` and checks the committed [certificate](certificate.json) by default. [The tests](test_radix.py) independently evaluate the sine series, full dividends, grid points, trajectories, carry maxima and interpolation thresholds. The analytic arguments above cover the general statements. The finite witnesses and bounds use integers and rational numbers throughout. The historical methods and underlying mathematics are prior work. The contribution here is the reproducible comparison.
+diff --git a/studies/kashi-radix-contraction/SHA256SUMS b/studies/kashi-radix-contraction/SHA256SUMS
+new file mode 100644
+index 0000000..acc79fe
+--- /dev/null
++++ b/studies/kashi-radix-contraction/SHA256SUMS
+@@ -0,0 +1,5 @@
++73689c5131aa385acaf1bb0c20e075f4c41db337ee0d935eedd3ab51ef329b22  README.md
++e839f34c29d6d103c2e23d64d18b55df53522039a9295642237294b0d2981194  check.sh
++878a8f2395f192108e0ae974dd4270c3cde3fcf3b02f98d524418a3f759e0984  verify_radix.py
++e871dba2ba84b11e697eb5641deaeb1795ec413d76575b81f577cae466b3817f  test_radix.py
++65a151336f6c8b6b2e0608cb1837de018aab32bfaa1416149af9f4fcede05180  certificate.json
+diff --git a/studies/kashi-radix-contraction/certificate.json b/studies/kashi-radix-contraction/certificate.json
+new file mode 100644
+index 0000000..ea66a5e
+--- /dev/null
++++ b/studies/kashi-radix-contraction/certificate.json
+@@ -0,0 +1,1467 @@
++{
++  "branches": {
++    "1": {
++      "digits": [
++        0,
++        1,
++        2,
++        49,
++        43,
++        11,
++        14,
++        44,
++        16,
++        26,
++        18,
++        28,
++        49,
++        20,
++        26,
++        50,
++        41
++      ],
++      "root": [
++        "11485577357115035186765026926346293793/658108519211335680000000000000000000000",
++        "7657051571410023457843351284230862529/438739012807557120000000000000000000000"
++      ],
++      "runs": {
++        "floor": {
++          "count": 1,
++          "fused": [
++            [
++              6,
++              0
++            ],
++            [
++              6,
++              0
++            ],
++            [
++              7,
++              0
++            ]
++          ],
++          "locks": [
++            10552802792603178,
++            10552802792603178
++          ],
++          "staged": [
++            [
++              6,
++              -1
++            ],
++            [
++              7,
++              0
++            ],
++            [
++              7,
++              0
++            ]
++          ],
++          "target": 10552802792603178
++        },
++        "nearest": {
++          "count": 1,
++          "fused": [
++            [
++              6,
++              0
++            ],
++            [
++              7,
++              0
++            ],
++            [
++              7,
++              0
++            ]
++          ],
++          "locks": [
++            10552802792603178,
++            10552802792603178
++          ],
++          "staged": [
++            [
++              6,
++              0
++            ],
++            [
++              7,
++              0
++            ],
++            [
++              7,
++              0
++            ]
++          ],
++          "target": 10552802792603178
++        }
++      }
++    },
++    "29": {
++      "digits": [
++        0,
++        29,
++        5,
++        18,
++        52,
++        40,
++        42,
++        12,
++        47,
++        9,
++        41,
++        33,
++        14,
++        0,
++        17,
++        11,
++        18
++      ],
++      "root": [
++        "212704894186484565429972950813100695563/438739012807557120000000000000000000000",
++        "63811468255945369628991885243930208669/131621703842267136000000000000000000000"
++      ],
++      "runs": {
++        "floor": {
++          "count": 17,
++          "fused": [
++            [
++              567,
++              -16
++            ],
++            [
++              634,
++              0
++            ],
++            [
++              701,
++              0
++            ]
++          ],
++          "locks": [
++            293145838243081765,
++            293145838243081781
++          ],
++          "staged": [
++            [
++              555,
++              -45
++            ],
++            [
++              628,
++              -1
++            ],
++            [
++              689,
++              0
++            ]
++          ],
++          "target": 293145838243081781
++        },
++        "nearest": {
++          "count": 16,
++          "fused": [
++            [
++              568,
++              -8
++            ],
++            [
++              634,
++              -1
++            ],
++            [
++              700,
++              0
++            ]
++          ],
++          "locks": [
++            293145838243081774,
++            293145838243081789
++          ],
++          "staged": [
++            [
++              561,
++              -12
++            ],
++            [
++              628,
++              -1
++            ],
++            [
++              691,
++              0
++            ]
++          ],
++          "target": 293145838243081782
++        }
++      }
++    }
++  },
++  "corrected": [
++    1,
++    2,
++    49,
++    43,
++    11,
++    14,
++    44,
++    16,
++    26,
++    18,
++    28,
++    49
++  ],
++  "fold": [
++    [
++      9,
++      "7/9",
++      [
++        2,
++        2
++      ],
++      [
++        2,
++        3
++      ]
++    ],
++    [
++      9,
++      "5/6",
++      [
++        2,
++        2
++      ],
++      [
++        3,
++        4
++      ]
++    ],
++    [
++      9,
++      "8/9",
++      [
++        2,
++        3
++      ],
++      [
++        3,
++        4
++      ]
++    ],
++    [
++      9,
++      "1",
++      [
++        3,
++        4
++      ],
++      [
++        3,
++        4
++      ]
++    ],
++    [
++      10,
++      "4/5",
++      [
++        2,
++        3
++      ],
++      [
++        3,
++        4
++      ]
++    ],
++    [
++      10,
++      "17/20",
++      [
++        2,
++        3
++      ],
++      [
++        3,
++        5
++      ]
++    ],
++    [
++      10,
++      "9/10",
++      [
++        3,
++        3
++      ],
++      [
++        3,
++        5
++      ]
++    ],
++    [
++      10,
++      "1",
++      [
++        3,
++        5
++      ],
++      [
++        4,
++        5
++      ]
++    ],
++    [
++      60,
++      "29/30",
++      [
++        23,
++        25
++      ],
++      [
++        24,
++        27
++      ]
++    ],
++    [
++      60,
++      "39/40",
++      [
++        24,
++        26
++      ],
++      [
++        25,
++        30
++      ]
++    ],
++    [
++      60,
++      "59/60",
++      [
++        24,
++        26
++      ],
++      [
++        25,
++        30
++      ]
++    ],
++    [
++      60,
++      "1",
++      [
++        25,
++        30
++      ],
++      [
++        27,
++        30
++      ]
++    ],
++    [
++      100,
++      "49/50",
++      [
++        41,
++        44
++      ],
++      [
++        43,
++        47
++      ]
++    ],
++    [
++      100,
++      "197/200",
++      [
++        42,
++        44
++      ],
++      [
++        43,
++        50
++      ]
++    ],
++    [
++      100,
++      "99/100",
++      [
++        42,
++        45
++      ],
++      [
++        44,
++        50
++      ]
++    ],
++    [
++      100,
++      "1",
++      [
++        43,
++        50
++      ],
++      [
++        45,
++        50
++      ]
++    ]
++  ],
++  "inputs": {
++    "1": [
++      "4186876499435506617769490368726273498481460315212643878290151857191979642941131113418312599676305849/80000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
++      "8373752998871013235538980737452546996962920630426889240955437439105513288432702785408170698988493911/160000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
++    ],
++    "29": [
++      "49931476737728693689224602921971829029547614538389/50000000000000000000000000000000000000000000000000",
++      "99862953475457387378449205843943658059095229076779/100000000000000000000000000000000000000000000000000"
++    ]
++  },
++  "jets": [
++    {
++      "c": "-1",
++      "curvature": "-4",
++      "multiplier": "1",
++      "parameter": "1/3",
++      "x": "-1/2"
++    },
++    {
++      "c": "1",
++      "curvature": "4",
++      "multiplier": "1",
++      "parameter": "1/3",
++      "x": "1/2"
++    }
++  ],
++  "radices": {
++    "10": {
++      "cube": {
++        "column_digits": 3,
++        "exact_digits": 31,
++        "horner": 3999999998800000000119999999996,
++        "maximum": 3999999998800000000119999999996,
++        "padded": [
++          5481481479837037037201481481476,
++          31,
++          1
++        ]
++      },
++      "rotations": [
++        {
++          "cos": "3/5",
++          "floor_y": "0",
++          "norm_defect": "0",
++          "radial": "0",
++          "separate_y": "0",
++          "shared_y": "0",
++          "sin": "4/5",
++          "stored": [
++            "3/5",
++            "4/5"
++          ],
++          "t": "1/2"
++        },
++        {
++          "cos": "5/13",
++          "floor_y": "-1/2000",
++          "norm_defect": "77/500000",
++          "radial": "1/2600",
++          "separate_y": "0",
++          "shared_y": "0",
++          "sin": "12/13",
++          "stored": [
++            "77/200",
++            "923/1000"
++          ],
++          "t": "2/3"
++        }
++      ],
++      "tables": [
++        {
++          "minutes": 60,
++          "orders": {
++            "linear": {
++              "analytic": "121/3175200",
++              "k": 5,
++              "total_at_4": "3497/39690000"
++            },
++            "parabola": {
++              "analytic": "22627/66262455000",
++              "k": 7,
++              "total_at_4": "66624487/1060199280000"
++            },
++            "qanun": {
++              "analytic": "10281491/265049820000",
++              "k": 5,
++              "total_at_4": "12064091/106019928000"
++            }
++          },
++          "parabola_better_from": 4
++        },
++        {
++          "minutes": 15,
++          "orders": {
++            "linear": {
++              "analytic": "121/50803200",
++              "k": 6,
++              "total_at_4": "66529/1270080000"
++            },
++            "parabola": {
++              "analytic": "22627/4240797120000",
++              "k": 9,
++              "total_at_4": "265072447/4240797120000"
++            },
++            "qanun": {
++              "analytic": "10145729/4240797120000",
++              "k": 6,
++              "total_at_4": "328205513/4240797120000"
++            }
++          },
++          "parabola_better_from": 5
++        },
++        {
++          "minutes": 1,
++          "orders": {
++            "linear": {
++              "analytic": "121/11430720000",
++              "k": 8,
++              "total_at_4": "571657/11430720000"
++            },
++            "parabola": {
++              "analytic": "22627/14312690280000000",
++              "k": 12,
++              "total_at_4": "894543165127/14312690280000000"
++            },
++            "qanun": {
++              "analytic": "151552379/14312690280000000",
++              "k": 8,
++              "total_at_4": "1073603323379/14312690280000000"
++            }
++          },
++          "parabola_better_from": 8
++        }
++      ]
++    },
++    "2": {
++      "cube": {
++        "column_digits": 1,
++        "exact_digits": 32,
++        "horner": 4282396668,
++        "maximum": 4282396668,
++        "padded": [
++          4282396668,
++          32,
++          4
++        ]
++      },
++      "rotations": [
++        {
++          "cos": "3/5",
++          "floor_y": "-1/16",
++          "norm_defect": "-3/64",
++          "radial": "1/40",
++          "separate_y": "0",
++          "shared_y": "0",
++          "sin": "4/5",
++          "stored": [
++            "5/8",
++            "3/4"
++          ],
++          "t": "1/2"
++        },
++        {
++          "cos": "5/13",
++          "floor_y": "-1/16",
++          "norm_defect": "-3/32",
++          "radial": "-1/104",
++          "separate_y": "0",
++          "shared_y": "0",
++          "sin": "12/13",
++          "stored": [
++            "3/8",
++            "7/8"
++          ],
++          "t": "2/3"
++        }
++      ],
++      "tables": [
++        {
++          "minutes": 60,
++          "orders": {
++            "linear": {
++              "analytic": "121/3175200",
++              "k": 14,
++              "total_at_4": "49673/1587600"
++            },
++            "parabola": {
++              "analytic": "22627/66262455000",
++              "k": 21,
++              "total_at_4": "41414396407/1060199280000"
++            },
++            "qanun": {
++              "analytic": "10281491/265049820000",
++              "k": 15,
++              "total_at_4": "24868983607/530099640000"
++            }
++          },
++          "parabola_better_from": 12
++        },
++        {
++          "minutes": 15,
++          "orders": {
++            "linear": {
++              "analytic": "121/50803200",
++              "k": 18,
++              "total_at_4": "1587721/50803200"
++            },
++            "parabola": {
++              "analytic": "22627/4240797120000",
++              "k": 27,
++              "total_at_4": "165656160127/4240797120000"
++            },
++            "qanun": {
++              "analytic": "10145729/4240797120000",
++              "k": 19,
++              "total_at_4": "198797510729/4240797120000"
++            }
++          },
++          "parabola_better_from": 16
++        },
++        {
++          "minutes": 1,
++          "orders": {
++            "linear": {
++              "analytic": "121/11430720000",
++              "k": 26,
++              "total_at_4": "357210121/11430720000"
++            },
++            "parabola": {
++              "analytic": "22627/14312690280000000",
++              "k": 39,
++              "total_at_4": "559089464085127/14312690280000000"
++            },
++            "qanun": {
++              "analytic": "151552379/14312690280000000",
++              "k": 27,
++              "total_at_4": "670907508427379/14312690280000000"
++            }
++          },
++          "parabola_better_from": 24
++        }
++      ]
++    },
++    "60": {
++      "cube": {
++        "column_digits": 3,
++        "exact_digits": 31,
++        "horner": 4700709988497484878318770115766918722418847983008,
++        "maximum": 884295678882933427211713871924428807255941119999999996,
++        "padded": [
++          930021970810232484062649952632960029693766285642056876,
++          31,
++          1
++        ]
++      },
++      "rotations": [
++        {
++          "cos": "3/5",
++          "floor_y": "0",
++          "norm_defect": "0",
++          "radial": "0",
++          "separate_y": "0",
++          "shared_y": "0",
++          "sin": "4/5",
++          "stored": [
++            "3/5",
++            "4/5"
++          ],
++          "t": "1/2"
++        },
++        {
++          "cos": "5/13",
++          "floor_y": "-1/432000",
++          "norm_defect": "83077/23328000000",
++          "radial": "1/2808000",
++          "separate_y": "0",
++          "shared_y": "0",
++          "sin": "12/13",
++          "stored": [
++            "83077/216000",
++            "39877/43200"
++          ],
++          "t": "2/3"
++        }
++      ],
++      "tables": [
++        {
++          "minutes": 60,
++          "orders": {
++            "linear": {
++              "analytic": "121/3175200",
++              "k": 3,
++              "total_at_4": "48449/1270080000"
++            },
++            "parabola": {
++              "analytic": "22627/66262455000",
++              "k": 4,
++              "total_at_4": "6610567/16963188480000"
++            },
++            "qanun": {
++              "analytic": "10281491/265049820000",
++              "k": 3,
++              "total_at_4": "65899709/1696318848000"
++            }
++          },
++          "parabola_better_from": 2
++        },
++        {
++          "minutes": 15,
++          "orders": {
++            "linear": {
++              "analytic": "121/50803200",
++              "k": 3,
++              "total_at_4": "1537/635040000"
++            },
++            "parabola": {
++              "analytic": "22627/4240797120000",
++              "k": 5,
++              "total_at_4": "908563/16963188480000"
++            },
++            "qanun": {
++              "analytic": "10145729/4240797120000",
++              "k": 4,
++              "total_at_4": "20782291/8481594240000"
++            }
++          },
++          "parabola_better_from": 3
++        },
++        {
++          "minutes": 1,
++          "orders": {
++            "linear": {
++              "analytic": "121/11430720000",
++              "k": 5,
++              "total_at_4": "281/5715360000"
++            },
++            "parabola": {
++              "analytic": "22627/14312690280000000",
++              "k": 7,
++              "total_at_4": "2761026133/57250761120000000"
++            },
++            "qanun": {
++              "analytic": "151552379/14312690280000000",
++              "k": 5,
++              "total_at_4": "1959666133/28625380560000000"
++            }
++          },
++          "parabola_better_from": 4
++        }
++      ]
++    }
++  },
++  "raised_errors": {
++    "corrected": [
++      [
++        [
++          1,
++          "constant",
++          -427
++        ],
++        [
++          1,
++          "sum",
++          -427
++        ],
++        [
++          1,
++          "div45",
++          -9
++        ],
++        [
++          2,
++          "constant",
++          -427
++        ],
++        [
++          2,
++          "sum",
++          -427
++        ],
++        [
++          2,
++          "div45",
++          -9
++        ],
++        [
++          3,
++          "constant",
++          -427
++        ],
++        [
++          3,
++          "sum",
++          -427
++        ],
++        [
++          3,
++          "div45",
++          -9
++        ],
++        [
++          4,
++          "constant",
++          -427
++        ],
++        [
++          4,
++          "sum",
++          -427
++        ],
++        [
++          4,
++          "div45",
++          -9
++        ],
++        [
++          5,
++          "constant",
++          -427
++        ],
++        [
++          5,
++          "sum",
++          -427
++        ],
++        [
++          5,
++          "div45",
++          -10
++        ],
++        [
++          6,
++          "constant",
++          -427
++        ],
++        [
++          6,
++          "sum",
++          -428
++        ],
++        [
++          6,
++          "div45",
++          -10
++        ],
++        [
++          7,
++          "constant",
++          -427
++        ],
++        [
++          7,
++          "sum",
++          -428
++        ],
++        [
++          7,
++          "div45",
++          -10
++        ],
++        [
++          8,
++          "constant",
++          -427
++        ],
++        [
++          8,
++          "sum",
++          -428
++        ],
++        [
++          8,
++          "div45",
++          -9
++        ],
++        [
++          9,
++          "cube",
++          -1
++        ],
++        [
++          9,
++          "constant",
++          -427
++        ],
++        [
++          9,
++          "sum",
++          -428
++        ],
++        [
++          9,
++          "div45",
++          -10
++        ],
++        [
++          10,
++          "cube",
++          -1
++        ],
++        [
++          10,
++          "constant",
++          -427
++        ],
++        [
++          10,
++          "sum",
++          -429
++        ],
++        [
++          10,
++          "div45",
++          -10
++        ]
++      ],
++      [
++        [
++          1,
++          "constant",
++          -7
++        ],
++        [
++          1,
++          "sum",
++          -7
++        ],
++        [
++          2,
++          "constant",
++          -7
++        ],
++        [
++          2,
++          "sum",
++          -7
++        ],
++        [
++          3,
++          "constant",
++          -7
++        ],
++        [
++          3,
++          "sum",
++          -7
++        ],
++        [
++          4,
++          "constant",
++          -7
++        ],
++        [
++          4,
++          "sum",
++          -7
++        ],
++        [
++          5,
++          "constant",
++          -7
++        ],
++        [
++          5,
++          "sum",
++          -7
++        ],
++        [
++          6,
++          "constant",
++          -7
++        ],
++        [
++          6,
++          "sum",
++          -8
++        ],
++        [
++          6,
++          "div45",
++          -1
++        ],
++        [
++          7,
++          "constant",
++          -7
++        ],
++        [
++          7,
++          "sum",
++          -8
++        ],
++        [
++          8,
++          "constant",
++          -7
++        ],
++        [
++          8,
++          "sum",
++          -8
++        ],
++        [
++          9,
++          "constant",
++          -7
++        ],
++        [
++          9,
++          "sum",
++          -7
++        ],
++        [
++          10,
++          "constant",
++          -7
++        ],
++        [
++          10,
++          "sum",
++          -8
++        ]
++      ],
++      [
++        [
++          6,
++          "sum",
++          -1
++        ],
++        [
++          6,
++          "div45",
++          -1
++        ]
++      ],
++      []
++    ],
++    "table2": [
++      [
++        [
++          9,
++          "cube",
++          -1
++        ],
++        [
++          9,
++          "sum",
++          -1
++        ],
++        [
++          10,
++          "cube",
++          -1
++        ],
++        [
++          10,
++          "sum",
++          -1
++        ]
++      ],
++      [],
++      [],
++      []
++    ]
++  },
++  "small_width": [
++    3,
++    2,
++    1
++  ],
++  "square_midpoint": [
++    "1/2",
++    "1/4",
++    "0"
++  ],
++  "ten_place_errors": [
++    [
++      [
++        1,
++        "left",
++        -7
++      ],
++      [
++        1,
++        "numerator",
++        -7
++      ],
++      [
++        2,
++        "left",
++        -7
++      ],
++      [
++        2,
++        "numerator",
++        -7
++      ],
++      [
++        3,
++        "left",
++        -7
++      ],
++      [
++        3,
++        "numerator",
++        -7
++      ],
++      [
++        4,
++        "left",
++        -7
++      ],
++      [
++        4,
++        "numerator",
++        -7
++      ],
++      [
++        5,
++        "left",
++        -7
++      ],
++      [
++        5,
++        "right",
++        -8
++      ],
++      [
++        5,
++        "numerator",
++        -15
++      ],
++      [
++        6,
++        "four_cube",
++        -2
++      ],
++      [
++        6,
++        "left",
++        -7
++      ],
++      [
++        6,
++        "right",
++        -31
++      ],
++      [
++        6,
++        "numerator",
++        -39
++      ],
++      [
++        6,
++        "quotient",
++        -1
++      ],
++      [
++        7,
++        "left",
++        -7
++      ],
++      [
++        7,
++        "right",
++        -2
++      ],
++      [
++        7,
++        "numerator",
++        -9
++      ],
++      [
++        8,
++        "four_cube",
++        -1
++      ],
++      [
++        8,
++        "left",
++        -7
++      ],
++      [
++        8,
++        "right",
++        -24
++      ],
++      [
++        8,
++        "numerator",
++        -32
++      ],
++      [
++        8,
++        "quotient",
++        -1
++      ],
++      [
++        9,
++        "left",
++        -7
++      ],
++      [
++        9,
++        "right",
++        -2
++      ],
++      [
++        9,
++        "numerator",
++        -10
++      ],
++      [
++        10,
++        "four_cube",
++        -1
++      ],
++      [
++        10,
++        "left",
++        -7
++      ],
++      [
++        10,
++        "right",
++        -28
++      ],
++      [
++        10,
++        "numerator",
++        -35
++      ],
++      [
++        10,
++        "quotient",
++        -1
++      ]
++    ],
++    [
++      [
++        6,
++        "numerator",
++        -1
++      ],
++      [
++        8,
++        "numerator",
++        -1
++      ],
++      [
++        9,
++        "numerator",
++        -1
++      ]
++    ],
++    [
++      [
++        6,
++        "numerator",
++        -1
++      ]
++    ],
++    []
++  ],
++  "transmission": {
++    "chord6": "52742585688569/8398080000000",
++    "half": [
++      1,
++      2,
++      49,
++      43,
++      11,
++      14,
++      44,
++      16,
++      26,
++      16,
++      30
++    ],
++    "half_nearest": [
++      1,
++      2,
++      49,
++      43,
++      11,
++      14,
++      44,
++      16,
++      26,
++      17
++    ],
++    "sine3": "527425856885669/167961600000000",
++    "table1": [
++      [
++        2,
++        "2354105688569/2332800000",
++        "8"
++      ],
++      [
++        5,
++        "273248088569/2332800000",
++        "1801/1728"
++      ],
++      [
++        39,
++        "2741838569/2332800000",
++        "245019697/1728000000"
++      ],
++      [
++        26,
++        "799503199/46656000000",
++        "1995076557487/1259712000000000"
++      ],
++      [
++        22,
++        "486942930487/1259712000000000",
++        "6077664365560271/272097792000000000000"
++      ],
++      [
++        29,
++        "1662393350752271/272097792000000000000",
++        "230730431042176336349/470184984576000000000000000"
++      ],
++      [
++        28,
++        "55850870742100624349/470184984576000000000000000",
++        "12531049498856889522613/1586874322944000000000000000000"
++      ],
++      [
++        32,
++        "639666001680812087561/198359290368000000000000000000",
++        "100695933502362093228121/669462604992000000000000000000000"
++      ],
++      [
++        52,
++        "41287494482622829583/1307544150375000000000000000000",
++        "301604460027965764464309617557/74037208411275264000000000000000000000000"
++      ],
++      [
++        33,
++        "21087921159344436716795249557/74037208411275264000000000000000000000000",
++        "1633304152767073987928278025754851/37907050706572935168000000000000000000000000000"
++      ]
++    ],
++    "table2": [
++      [
++        1,
++        "23541056885669/186624000000",
++        "1"
++      ],
++      [
++        2,
++        "6931520885669/186624000000",
++        "2791/27000"
++      ],
++      [
++        49,
++        "92380277669/186624000000",
++        "2061157609/46656000000"
++      ],
++      [
++        43,
++        "6989069/4147200000",
++        "6598224126487/10077696000000000"
++      ],
++      [
++        11,
++        "486941796487/10077696000000000",
++        "6077664365560271/2176782336000000000000"
++      ],
++      [
++        14,
++        "5441284406752271/2176782336000000000000",
++        "3480847017895401553/58773123072000000000000000"
++      ],
++      [
++        44,
++        "741740400206718553/58773123072000000000000000",
++        "4922912300099411156561/1586874322944000000000000000000"
++      ],
++      [
++        16,
++        "461101825680812087561/1586874322944000000000000000000",
++        "100695933502362093228121/5355700839936000000000000000000000"
++      ],
++      [
++        19,
++        "41287494482622829583/10460353203000000000000000000000",
++        "1763226074009575831498931572939/4738381338321616896000000000000000000000000"
++      ],
++      [
++        16,
++        "153843492238205209518816628939/4738381338321616896000000000000000000000000",
++        "20880308771168316903545275715911/3998009254208864256000000000000000000000000000"
++      ]
++    ]
++  },
++  "transverse": [
++    [
++      "0",
++      "0"
++    ],
++    [
++      "0",
++      "2"
++    ],
++    [
++      "1/2",
++      "-1/2"
++    ]
++  ],
++  "windows": [
++    [
++      9,
++      [
++        "716/729",
++        "958/729"
++      ],
++      [
++        "1189/1458",
++        "1673/1458"
++      ]
++    ],
++    [
++      10,
++      [
++        "1",
++        "309/250"
++      ],
++      [
++        "17/20",
++        "543/500"
++      ]
++    ],
++    [
++      60,
++      [
++        "1",
++        "56609/54000"
++      ],
++      [
++        "39/40",
++        "55259/54000"
++      ]
++    ],
++    [
++      100,
++      [
++        "1",
++        "257349/250000"
++      ],
++      [
++        "197/200",
++        "253599/250000"
++      ]
++    ]
++  ]
++}
+diff --git a/studies/kashi-radix-contraction/check.sh b/studies/kashi-radix-contraction/check.sh
+new file mode 100755
+index 0000000..19e9e2a
+--- /dev/null
++++ b/studies/kashi-radix-contraction/check.sh
+@@ -0,0 +1,13 @@
++#!/bin/sh
++# SPDX-License-Identifier: Apache-2.0
++set -eu
++cd "$(dirname "$0")"
++sha256sum -c SHA256SUMS
++out=$(mktemp -d)
++trap 'rm -rf "$out"' EXIT
++for flags in "-I -B" "-I -O -B" "-I -B -W error"; do
++    python3 $flags test_radix.py
++    python3 $flags verify_radix.py --standalone > "$out/replay.json"
++    cmp certificate.json "$out/replay.json"
++    python3 $flags verify_radix.py --check
++done
+diff --git a/studies/kashi-radix-contraction/test_radix.py b/studies/kashi-radix-contraction/test_radix.py
+new file mode 100644
+index 0000000..4fdce1e
+--- /dev/null
++++ b/studies/kashi-radix-contraction/test_radix.py
+@@ -0,0 +1,422 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Independent series, integer long division, local grid and adversarial checks."""
++
++import importlib.util
++import itertools
++import os
++import tempfile
++import unittest
++from fractions import Fraction as R
++from math import factorial
++from pathlib import Path
++
++HERE = Path(__file__).resolve().parent
++SPEC = importlib.util.spec_from_file_location("radix", HERE / "verify_radix.py")
++v = importlib.util.module_from_spec(SPEC)
++SPEC.loader.exec_module(v)
++BASE = 60**10
++DIGITS = [1, 2, 49, 43, 11, 14, 44, 16, 26, 18, 28, 49]
++
++
++def arctan(d):
++    terms = [R((-1) ** i, (2 * i + 1) * d ** (2 * i + 1)) for i in range(40)]
++    return sum(terms), sum(terms[:-1])
++
++
++def sine(angle):
++    # Consecutive alternating sums bound pi by Machin, then sine on [0, pi/2).
++    l, h = arctan(5)
++    p, q = arctan(239)
++    lower, upper = (16 * l - 4 * q) * angle / 180, (16 * h - 4 * p) * angle / 180
++    n = 10**54
++
++    def series(x, count):
++        return sum((-1) ** i * x ** (2 * i + 1) / factorial(2 * i + 1) for i in range(count))
++
++    return series(R(lower * n // 1, n), 26), series(R(upper * n // 1 + 1, n), 27)
++
++
++def packed(digits):
++    return sum(d * 60**i for i, d in enumerate(reversed(digits)))
++
++
++def quantise(x, n, near):
++    i, r = divmod(x.numerator * n, x.denominator)
++    return R(i + int(near and 2 * r >= x.denominator), n)
++
++
++def reference_run(c, n, near, staged):
++    def store(x):
++        return quantise(x, n, near)
++
++    x = R(0)
++    indices = []
++    for _ in range(900):
++        if staged:
++            y = store((store(c) + 4 * store(store(x * x) * x)) / 3)
++        else:
++            y = store(c / 3 + R(4, 3) * x * x * x)
++        if x == y:
++            return indices
++        indices.append(int(y * n))
++        x = y
++    raise RuntimeError("no stabilisation")
++
++
++class Proofs(unittest.TestCase):
++    @classmethod
++    def setUpClass(cls):
++        cls.data = v.certificate()
++
++    def test_primary_tables(self):
++        source = self.data["transmission"]
++        for key, num, den, divisor, expected in [
++            (
++                "table1",
++                packed([6, 16, 49, 7, 59, 8, 56, 29, 40]),
++                60**6,
++                10800,
++                [2, 5, 39, 26, 22, 29, 28, 32, 52, 33],
++            ),
++            (
++                "table2",
++                packed([47, 6, 8, 29, 53, 37, 3, 37, 15]),
++                60**7,
++                2700,
++                [1, 2, 49, 43, 11, 14, 44, 16, 19, 16],
++            ),
++        ]:
++            self.assertEqual([r[0] for r in source[key]], expected)
++            last = 0
++            for j, (digit, rem, change) in enumerate(source[key]):
++                scale = 60**j
++                point = last + digit
++                # Evaluate the full numerator at the OLD prefix, no residual reuse.
++                top = num * scale**3 + den * last**3
++                bot = den * scale**2 * divisor
++                self.assertEqual(top // bot, point)
++                self.assertEqual(rem, R(top % bot, den * scale**3))
++                self.assertEqual(change * scale**3, point**3 - last**3)
++                last = 60 * point
++        self.assertEqual(source["half"], DIGITS[:9] + [16, 30])
++        self.assertEqual(source["half_nearest"], DIGITS[:9] + [17])
++        self.assertEqual(self.data["corrected"], DIGITS)
++
++    def test_series_and_guard_places(self):
++        for angle in (1, 29):
++            l, h = self.data["branches"][str(angle)]["root"]
++            x, y = sine(angle)
++            self.assertTrue(l < x < y < h)
++            self.assertEqual(
++                x * 60**16 // 1, packed(self.data["branches"][str(angle)]["digits"])
++            )
++            self.assertEqual(h - l, R(1, 60**22))
++            a, z = self.data["inputs"][angle]
++            u, w = sine(angle * 3)
++            self.assertLess(max(a, u), min(z, w))
++            self.assertTrue(3 * l - 4 * l**3 < a < z < 3 * h - 4 * h**3)
++        x, y = sine(1)
++        err = x * BASE - packed(DIGITS[:9] + [17])
++        self.assertTrue(R(1480, 1000) < err < R(1481, 1000))
++        self.assertLess(y * BASE - packed(DIGITS[:10]), R(1, 2))
++        for g in range(4):
++            # Rebuild all seven columns as scaled integers from the sine series.
++            n = BASE * 60**g
++            c = sine(3)[0]
++            missed = []
++            for j in range(10):
++                i = packed(DIGITS[:j]) * 60 ** (10 + g - j)
++                square = i * i // n
++                cube = square * i // n
++                left = 15 * (c * n // 1)
++                num = left + 60 * cube
++                x = R(i, n)
++                pairs = [
++                    ("square", square, x * x),
++                    ("cube", cube, x**3),
++                    ("four_cube", 4 * cube, 4 * x**3),
++                    ("left", left, 15 * c),
++                    ("right", 60 * cube, 60 * x**3),
++                    ("numerator", num, 15 * c + 60 * x**3),
++                    ("quotient", num // 45, (c + 4 * x**3) / 3),
++                ]
++                for name, got, exact in pairs:
++                    diff = got // 60**g - exact * BASE // 1
++                    if diff:
++                        missed.append([j + 1, name, diff])
++            self.assertEqual(missed, self.data["ten_place_errors"][g])
++            self.assertEqual(bool(missed), g < 3)
++            self.assertEqual(any(m[1] == "quotient" for m in missed), g == 0)
++
++    def test_raised_divisor(self):
++        table = self.data["transmission"]
++        for name, value, digits in [
++            ("table2", table["sine3"], [r[0] for r in table["table2"]]),
++            ("corrected", sine(3)[0] * 60, DIGITS[:10]),
++        ]:
++            for g, misses in enumerate(self.data["raised_errors"][name]):
++
++                def store(x):
++                    return quantise(x, 60 ** (9 + g), False)
++
++                failures = []
++                for j in range(10):
++                    p = R(packed(digits[:j]), 60 ** max(0, j - 1))
++                    sq = store(p * p)
++                    cube = store(sq * p)
++                    total = 900 * store(value) + cube
++                    ref = 900 * value + p**3
++                    quotient = store(total / 45)
++                    for label, got, target in [
++                        ("square", sq, p * p),
++                        ("cube", cube, p**3),
++                        ("constant", 900 * store(value), 900 * value),
++                        ("sum", total, ref),
++                        ("div45", quotient, ref / 45),
++                        ("shift", store(quotient / 60), ref / 2700),
++                    ]:
++                        diff = got * 60**9 // 1 - target * 60**9 // 1
++                        if diff:
++                            failures.append([j + 1, label, diff])
++                self.assertEqual(misses, failures)
++                self.assertFalse(any(m[1] == "shift" for m in misses))
++                self.assertEqual(bool(misses), g < (1 if name == "table2" else 3))
++
++    def test_locks_and_orbits(self):
++        for angle in (1, 29):
++            data = self.data["branches"][str(angle)]
++            c = sine(3 * angle)[0]
++            for near, name in enumerate(("floor", "nearest")):
++                row = data["runs"][name]
++                a, z = row["locks"]
++                for i in range(a - 2, z + 3):
++                    x = R(i, BASE)
++                    self.assertEqual(
++                        quantise(c / 3 + 4 * x**3 / 3, BASE, near) == x, a <= i <= z
++                    )
++                self.assertEqual(row["count"], 1 if angle == 1 else 17 - near)
++                for staged, kind in enumerate(("fused", "staged")):
++                    for g, (steps, error) in enumerate(row[kind]):
++                        n = BASE * 60**g
++                        path = reference_run(c, n, near, staged)
++                        self.assertEqual(len(path), steps)
++                        self.assertEqual(
++                            path, v.orbit(self.data["inputs"][angle][0], n, R(near, 2), staged)
++                        )
++                        result = quantise(R(path[-1], n), BASE, near)
++                        target = quantise(sine(angle)[0], BASE, near)
++                        self.assertEqual((result - target) * BASE, error)
++
++    def test_absorption(self):
++        for i in range(-30, 31):
++            a = R(i, 60)
++            c = 3 * a - 4 * a**3
++            for j in range(31 - abs(i)):
++                r = R(j, 60)
++                radius_bound = (1 - 4 * a * a) * r - 4 * abs(a) * r * r - 4 * r**3 / 3
++                margin = min((c - v.F(a - r)) / 3, (v.F(a + r) - c) / 3)
++                self.assertEqual(margin, radius_bound)
++                self.assertTrue(0 <= margin <= (1 - abs(c)) / 3)
++                self.assertEqual(margin == (1 - abs(c)) / 3, abs(i) + j == 30)
++
++    def test_windows(self):
++        for n, down, up in self.data["windows"]:
++            m = n // 2
++            for near, (l, h) in enumerate((down, up)):
++                for c, result in [
++                    (l - R(1, n**4), False),
++                    (l, True),
++                    ((l + h) / 2, True),
++                    (h, False),
++                ]:
++                    locked = [
++                        quantise((c + 4 * R(i, n) ** 3) / 3, n, near) * n == i
++                        for i in (m, m + 1)
++                    ]
++                    self.assertEqual(all(locked), result)
++        for jet in self.data["jets"]:
++            x, c = jet["x"], jet["c"]
++            self.assertEqual(
++                (x * 2, jet["multiplier"], jet["curvature"], jet["parameter"]),
++                (c, 1, 4 * c, R(1, 3)),
++            )
++
++    def test_signed_thresholds_and_fold(self):
++        for n in (2, 3, 7, 10, 25):
++            grid = [R(i, n) for i in range(-(n // 2), n // 2 + 1)]
++            for near in (0, 1):
++                for i in range(-2 * n, 2 * n + 1):
++                    c = R(i, 2 * n)
++                    output = [quantise((c + 4 * x**3) / 3, n, near) for x in grid]
++                    self.assertEqual(output, sorted(output))
++                    fixed = [int(x * n) for x, y in zip(grid, output) if x == y]
++                    a, z = v.locks(c, n, R(near, 2))
++                    self.assertEqual(fixed, list(range(a, z + 1)))
++        for n, c, floor, nearest in self.data["fold"]:
++            for near, pair in enumerate((floor, nearest)):
++                fixed = [
++                    i
++                    for i in range(-(n // 2), n // 2 + 1)
++                    if quantise((c + 4 * R(i, n) ** 3) / 3, n, near) * n == i
++                ]
++                self.assertEqual(pair, [min(fixed), max(fixed)])
++        for sign in (-1, 1):
++            for j in range(-20, 21):
++                t = R(j, 40)
++                self.assertEqual(v.F(sign * R(1, 2) + t), sign - 6 * sign * t * t - 4 * t**3)
++
++    def test_carries_and_horner(self):
++        for b in (2, 3, 5):
++            for d in (1, 2):
++                for k in (1, 2, 3):
++                    for rest in itertools.product(range(3), repeat=k - 1):
++                        shifts = [0, *rest]
++                        bound, size, g = v.carry(b, d, shifts)
++                        biggest = max(
++                            sum(x * b**s for x, s in zip(values, shifts))
++                            for values in itertools.product(range(b**d), repeat=k)
++                        )
++                        self.assertEqual(biggest, bound)
++                        self.assertTrue(b ** (size - 1) <= biggest < b**size)
++                        self.assertEqual(size, d + max(shifts) + g)
++                        self.assertGreaterEqual(g, 0)
++                        if g:
++                            self.assertLess(b ** (g - 1), k)
++        self.assertEqual(v.carry(2, 1, [0] * 3), [3, 2, 1])
++        for b in (2, 10, 60):
++            self.assertEqual(v.carry(b, 3, [0, 0, 9])[2], 0)
++            self.assertEqual(v.carry(b, 3, [0] * 3)[2], 2 if b == 2 else 1)
++            cube = self.data["radices"][str(b)]["cube"]
++            a = packed(DIGITS[:10]) if b == 60 else b**10 - 1
++            self.assertEqual(cube["horner"], 4 * a**3)
++            for m, d in [(cube["maximum"], cube["exact_digits"]), cube["padded"][:2]]:
++                self.assertTrue(b ** (d - 1) <= m < b**d)
++
++    def test_interpolation(self):
++        for j in range(21):
++            t = R(j, 20)
++            line, poly, qanun = v.ordinates(R(1), R(0), R(1), t)
++            self.assertEqual((line, poly, qanun), (t, t * t, 2 * t * t - t))
++            weights = [
++                v.ordinates(*point, t) for point in [(R(1), 0, 0), (0, R(1), 0), (0, 0, R(1))]
++            ]
++            self.assertEqual(
++                [sum(map(abs, w)) for w in zip(*weights)],
++                [1, 1 + t * (1 - t), 1 + 2 * t * (1 - t)],
++            )
++        for base, cases in self.data["radices"].items():
++            b = int(base)
++            for row in cases["tables"]:
++                h = R(row["minutes"] * 11, 37800)
++                limits = [h**2 / 8, h**3 * R(17, 265), h**2 / 8 + 2 * h**3 * R(17, 265)]
++                for name, bound, gain in zip(
++                    ("linear", "parabola", "qanun"), limits, (1, R(5, 4), R(3, 2))
++                ):
++                    rec = row["orders"][name]
++                    self.assertEqual(rec["analytic"], bound)
++                    self.assertEqual(rec["total_at_4"], bound + R(gain, 2 * b**4))
++                    k = rec["k"]
++                    self.assertTrue(2 * b ** (k - 1) * bound < gain <= 2 * b**k * bound)
++                k = row["parabola_better_from"]
++                self.assertTrue(
++                    8 * b ** (k - 1) * (limits[0] - limits[1])
++                    <= 1
++                    < 8 * b**k * (limits[0] - limits[1])
++                )
++
++    def test_transverse(self):
++        self.assertEqual(self.data["transverse"], [[0, 0], [0, 2], [R(1, 2), -R(1, 2)]])
++        for i in range(1, 10):
++            r = R(i, 10)
++            for j in range(-40, 11):
++                w = R(j, 10)
++                self.assertEqual(
++                    v.transverse_derivatives(r, w) == [0, 0], r == R(1, 2) and w == -2
++                )
++        for base, cases in self.data["radices"].items():
++            n = int(base) ** 3
++            for row in cases["rotations"]:
++                a, s = row["cos"], row["sin"]
++                self.assertEqual(a * a + s * s, 1)
++                self.assertEqual(row["shared_y"], 0)
++                self.assertEqual(
++                    row["floor_y"], 0 if (s * n).denominator == 1 else -R(1, 2 * n)
++                )
++                self.assertEqual(row["separate_y"], 0)
++                self.assertLessEqual(abs(row["radial"]), R(1, 2 * n))
++                x, y = row["stored"]
++                self.assertEqual(x * x + y * y - 1, row["norm_defect"])
++        self.assertEqual(quantise(R(1, 4), 2, 1) + quantise(R(-1, 4), 2, 1), R(1, 2))
++
++
++class Controls(unittest.TestCase):
++    def test_boundaries(self):
++        for b, d, shifts, exc in [
++            (1, 1, [0], ValueError),
++            (3, 0, [0], ValueError),
++            (2, 1, [-1], ValueError),
++            (2, 1, [1], ValueError),
++            (2, 1, [], ValueError),
++            (2, True, [0], TypeError),
++            (2, 1, [False], TypeError),
++            (2, 1, (0,), TypeError),
++            (R(2), 1, [0], TypeError),
++        ]:
++            with self.assertRaises(exc):
++                v.carry(b, d, shifts)
++        with self.assertRaisesRegex(ValueError, "radix"):
++            v.radix(1)
++        with self.assertRaisesRegex(TypeError, "radix"):
++            v.radix(R(2))
++        with self.assertRaisesRegex(ValueError, "precision"):
++            v.carry(3, 0, [0])
++        with self.assertRaises(ValueError):
++            v.width(2, 0)
++        with self.assertRaises(TypeError):
++            v.width(2, True)
++        with self.assertRaises(ArithmeticError):
++            v.agree(0, 1)
++        with self.assertRaises(SystemExit):
++            v.main(["--unknown"])
++        self.assertEqual(v.width(2, 1), 1)
++        self.assertEqual(v.carry(2, 1, [0]), [1, 1, 0])
++
++    def test_certificate(self):
++        actual = v.render()
++        self.assertEqual(actual, (HERE / "certificate.json").read_bytes())
++        v.verify(actual, actual)
++        for wrong in [
++            b"",
++            actual[:-1],
++            actual + b" ",
++            actual.replace(b"17", b"18", 1),
++            b"{}",
++            b"\x00" * len(actual),
++            b'{"a":1,"a":2}',
++        ]:
++            with self.assertRaises(ValueError):
++                v.verify(actual, wrong)
++        for a, b in [(actual, bytearray(actual)), (bytearray(actual), actual)]:
++            with self.assertRaises(TypeError):
++                v.verify(a, b)
++
++    def test_file(self):
++        with tempfile.TemporaryDirectory() as tmp:
++            path = Path(tmp) / "cert"
++            path.write_bytes(b"abc")
++            self.assertEqual(v.read_certificate(path, 3), b"abc")
++            for size in [2, 4]:
++                with self.assertRaises(ValueError):
++                    v.read_certificate(path, size)
++            link = Path(tmp) / "link"
++            link.symlink_to(path)
++            with self.assertRaises(OSError):
++                v.read_certificate(link, 3)
++            fifo = Path(tmp) / "pipe"
++            os.mkfifo(fifo)
++            with self.assertRaisesRegex(ValueError, "regular"):
++                v.read_certificate(fifo, 0)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/studies/kashi-radix-contraction/verify_radix.py b/studies/kashi-radix-contraction/verify_radix.py
+new file mode 100644
+index 0000000..969e23d
+--- /dev/null
++++ b/studies/kashi-radix-contraction/verify_radix.py
+@@ -0,0 +1,452 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Recompute the chord, sine, rounding, carry, table and rotation witnesses."""
++
++import json
++import os
++import stat
++import sys
++from fractions import Fraction as Q
++from math import isqrt
++from pathlib import Path
++
++HALF = Q(1, 2)
++TEN = 60**10
++
++
++def scaled(x, n, bias=0):
++    """Integer lattice index, n units per one. Nearest ties go up."""
++    return (x * n + bias) // 1
++
++
++def sex(digits):
++    return sum(Q(d, 60**j) for j, d in enumerate(digits))
++
++
++def expansion(x, places):
++    out = []
++    for _ in range(places + 1):
++        a = x // 1
++        out.append(a)
++        x = (x - a) * 60
++    return out
++
++
++def radical(x):
++    n = 10**50
++    a = isqrt(x * n**2 // 1)
++    return Q(a, n), Q(a + 1, n)
++
++
++def constants():
++    """sin(18-15) and its positive complementary cosine, rounded out."""
++    a, A = radical(6)
++    b, B = radical(2)
++    d, D = radical(5)
++    e = radical(10 + 2 * d)[0]
++    E = radical(10 + 2 * D)[1]
++    lo = ((a + b) * (d - 1) - (A - b) * E) / 16
++    hi = ((A + B) * (D - 1) - (a - B) * e) / 16
++    return {1: (lo, hi), 29: (radical(1 - hi**2)[0], radical(1 - lo**2)[1])}
++
++
++def division(dividend, divisor, count):
++    """Return [digit, remainder after subtraction, excess of cubes]."""
++    x = Q(0)
++    rows = []
++    for j in range(count):
++        n = 60**j
++        digit = scaled(dividend / divisor, n)
++        remainder = dividend - divisor * Q(digit, n)
++        y = x + Q(digit, n)
++        excess = y**3 - x**3
++        rows.append([digit, remainder, excess])
++        dividend = remainder + excess
++        x = y
++    return rows
++
++
++def historical():
++    chord = sex([6, 16, 49, 7, 59, 8, 56, 29, 40])
++    sine = sex([3, 8, 24, 33, 59, 34, 28, 14, 29])
++    first = division(3600 * chord, 10800, 10)
++    second = division(900 * sine, 2700, 10)
++    half = sex([r[0] for r in first]) / 2
++    return dict(
++        chord6=chord,
++        sine3=sine,
++        table1=first,
++        table2=second,
++        half=expansion(half, 10),
++        half_nearest=expansion(Q(scaled(half, 60**9, HALF), 60**9), 9),
++    )
++
++
++def F(x):
++    return 3 * x - 4 * x**3
++
++
++def lock_window(i, j, n, bias):
++    """Intersection for two indices. Left closed, right open, possibly empty."""
++    a, z = sorted((F(Q(i, n)), F(Q(j, n))))
++    return [z - 3 * bias / Q(n), a + 3 * (1 - bias) / Q(n)]
++
++
++def fold_witness(sign):
++    x = Q(sign, 2)
++    return dict(x=x, c=F(x), multiplier=4 * x * x, curvature=8 * x, parameter=Q(1, 3))
++
++
++def first_true(lo, stop, test):
++    """Least true index of a false-then-true predicate, or stop."""
++    while lo < stop:
++        mid = (lo + stop) // 2
++        if test(mid):
++            stop = mid
++        else:
++            lo = mid + 1
++    return lo
++
++
++def root_cell(c, n):
++    # Positive central branch. The two endpoints of the cell straddle c.
++    right = first_true(0, n // 2 + 1, lambda j: F(Q(j, n)) >= c)
++    return Q(right - 1, n), Q(right, n)
++
++
++def locks(c, n, bias):
++    """Inclusive indices on the full signed central grid. Empty if left > right."""
++    m = n // 2
++
++    def above(level):
++        return first_true(-m, m + 1, lambda i: F(Q(i, n)) > level)
++
++    left = above(c - 3 * (1 - bias) / Q(n))
++    right = above(c + 3 * bias / Q(n)) - 1
++    return [left, right]
++
++
++def corrected(c):
++    rows = division(54000 * c, 2700, 12)
++    return [r[0] for r in rows]
++
++
++def guard_errors(c, g):
++    """Compare every intermediate to the exact value at the same prefix."""
++    n = TEN * 60**g
++    stored = Q(scaled(c, n), n)
++    x = Q(0)
++    misses = []
++    for j in range(1, 11):
++        square = Q(scaled(x * x, n), n)
++        cube = Q(scaled(square * x, n), n)
++        num = 15 * stored + 60 * cube
++        ref = 15 * c + 60 * x**3
++        quotient = Q(scaled(num / 45, n), n)
++        pairs = dict(
++            square=(square, x * x),
++            cube=(cube, x**3),
++            four_cube=(4 * cube, 4 * x**3),
++            left=(15 * stored, 15 * c),
++            right=(60 * cube, 60 * x**3),
++            numerator=(num, ref),
++            quotient=(quotient, ref / 45),
++        )
++        for name, (got, exact) in pairs.items():
++            delta = scaled(got, TEN) - scaled(exact, TEN)
++            if delta:
++                misses.append([j, name, delta])
++        x = Q(scaled(ref / 45, 60**j), 60**j)
++    return misses
++
++
++def raised_errors(sine, g):
++    """Radius 60. Keep the division by 45 and subsequent shift distinct."""
++    base = 60**9
++    scale = base * 60**g
++    stored = scaled(sine, scale)
++    misses = []
++    prefix = Q(0)
++    for j in range(10):
++        i = scaled(prefix, scale)
++        square = i * i // scale
++        cube = square * i // scale
++        total = 900 * stored + cube
++        divided = total // 45
++        exact = 900 * sine + prefix**3
++        for name, got, ref in [
++            ("square", square, prefix**2),
++            ("cube", cube, prefix**3),
++            ("constant", 900 * stored, 900 * sine),
++            ("sum", total, exact),
++            ("div45", divided, exact / 45),
++            ("shift", divided // 60, exact / 2700),
++        ]:
++            delta = got // 60**g - scaled(ref, base)
++            if delta:
++                misses.append([j + 1, name, delta])
++        prefix = Q(scaled(exact / 2700, 60**j), 60**j)
++    return misses
++
++
++def orbit(c, n, bias, staged):
++    """Zero seed. Exact integer equivalent of rounding with step 1/n."""
++    i = 0
++    offset = int(2 * bias)
++    stored = scaled(c, n, bias)
++    path = []
++    for _ in range(3000):
++        if staged:
++            square = (2 * i * i + offset * n) // (2 * n)
++            cube = (2 * square * i + offset * n) // (2 * n)
++            j = (2 * (stored + 4 * cube) + 3 * offset) // 6
++        else:
++            j = scaled((c + 4 * Q(i, n) ** 3) / 3, n, bias)
++        if i == j:
++            return path
++        path.append(j)
++        i = j
++    raise ArithmeticError("no lock within budget")
++
++
++def dynamics(low, high):
++    lo, hi = agree(root_cell(low, 60**22), root_cell(high, 60**22))
++    runs = {}
++    for mode, bias in [("floor", 0), ("nearest", HALF)]:
++        a, z = agree(locks(low, TEN, bias), locks(high, TEN, bias))
++        target = agree(scaled(lo, TEN, bias), scaled(hi, TEN, bias))
++        results = []
++        for staged in (False, True):
++            attempts = []
++            for g in range(3):
++                n = TEN * 60**g
++                path = agree(orbit(low, n, bias, staged), orbit(high, n, bias, staged))
++                error = scaled(Q(path[-1], 60**g), 1, bias) - target
++                attempts.append([len(path), error])
++            results.append(attempts)
++        runs[mode] = dict(
++            locks=[a, z], count=z - a + 1, target=target, fused=results[0], staged=results[1]
++        )
++    return dict(root=[lo, hi], digits=expansion(lo, 16), runs=runs)
++
++
++def radix(b):
++    if type(b) is not int:
++        raise TypeError("integer radix required")
++    if b < 2:
++        raise ValueError("radix")
++
++
++def width(b, maximum):
++    radix(b)
++    if type(maximum) is not int:
++        raise TypeError("integer maximum required")
++    if maximum < 1:
++        raise ValueError("positive maximum required")
++    digits = 0
++    while maximum:
++        maximum //= b
++        digits += 1
++    return digits
++
++
++def carry(b, d, shifts):
++    if type(d) is not int:
++        raise TypeError("integer digit count required")
++    if type(shifts) is not list:
++        raise TypeError("list of shifts required")
++    if any(type(s) is not int for s in shifts):
++        raise TypeError("integer shifts required")
++    radix(b)
++    if d < 1:
++        raise ValueError("precision")
++    if min(shifts) != 0:
++        raise ValueError("normalise shifts first")
++    maximum = (b**d - 1) * sum(b**i for i in shifts)
++    size = width(b, maximum)
++    return [maximum, size, size - d - max(shifts)]
++
++
++def horner(b, digits):
++    """Most significant digit first."""
++    total = 0
++    for a in digits:
++        total = b * total + a
++    return total
++
++
++def cube_carry(b, digits):
++    d = len(digits)
++    shifts = [i + j + k for i in range(d) for j in range(d) for k in range(d)] * 4
++    column = width(b, (b - 1) ** 3)
++    padded = carry(b, column, shifts)
++    maximum = 4 * (b**d - 1) ** 3
++    # Shifted partial products, combined from the highest column down.
++    coeff = [0] * (3 * d - 2)
++    for i, a in enumerate(digits):
++        for j, v in enumerate(digits):
++            for k, w in enumerate(digits):
++                coeff[i + j + k] += 4 * a * v * w
++    return dict(
++        column_digits=column,
++        padded=padded,
++        maximum=maximum,
++        exact_digits=width(b, maximum),
++        horner=horner(b, coeff),
++    )
++
++
++def interpolation(minutes, b):
++    h = Q(22 * minutes, 7 * 180 * 60)
++    linear = h * h / 8
++    quadratic = h**3 * Q(153, 9 * 265)
++    biruni = linear + 2 * quadratic
++    # First k for which rounding is at most the analytic bound.
++    orders = {}
++    for name, bound, norm in [
++        ("linear", linear, 1),
++        ("parabola", quadratic, Q(5, 4)),
++        ("qanun", biruni, Q(3, 2)),
++    ]:
++        k = 0
++        while norm > 2 * b**k * bound:
++            k += 1
++        orders[name] = dict(analytic=bound, k=k, total_at_4=bound + Q(norm, 2 * b**4))
++    k = 0
++    while quadratic + Q(1, 8 * b**k) >= linear:
++        k += 1
++    return dict(minutes=minutes, orders=orders, parabola_better_from=k)
++
++
++def ordinates(previous, centre, following, t):
++    back = centre - previous
++    forward = following - centre
++    line = centre + t * forward
++    difference = t * (1 - t) * (back - forward)
++    return [line, line + difference / 2, line + difference]
++
++
++def transverse_derivatives(r, relative):
++    """First and third derivatives at initial contact, R = omega = 1."""
++    absolute = 1 + relative
++    return [1 - r + r * absolute, -(1 - r + r * absolute**3)]
++
++
++def couple(t, n):
++    """Unit outer radius. Include the transverse error for separate lookups."""
++    a, s = (1 - t * t) / (1 + t * t), 2 * t / (1 + t * t)
++
++    def near(x):
++        return Q(scaled(x, n, HALF), n)
++
++    x, y = near(a), near(s)
++    reflected = -y
++    return dict(
++        t=t,
++        cos=a,
++        sin=s,
++        stored=[x, y],
++        radial=x - a,
++        norm_defect=x * x + y * y - 1,
++        shared_y=(y + reflected) / 2,
++        separate_y=(y + near(-s)) / 2,
++        floor_y=Q(scaled(s, n) + scaled(-s, n), 2 * n),
++    )
++
++
++def agree(a, b):
++    if a != b:
++        raise ArithmeticError("interval endpoints disagree")
++    return a
++
++
++def certificate():
++    angles = constants()
++    low, high = angles[1]
++    prefix = agree(corrected(low), corrected(high))
++    source = historical()
++    raised = {"table2": [], "corrected": []}
++    guards = []
++    for g in range(4):
++        n = TEN * 60**g
++        agree(scaled(low, n), scaled(high, n))
++        guards.append(agree(guard_errors(low, g), guard_errors(high, g)))
++        raised["corrected"].append(
++            agree(raised_errors(60 * low, g), raised_errors(60 * high, g))
++        )
++        raised["table2"].append(raised_errors(source["sine3"], g))
++    branches = {str(a): dynamics(l, h) for a, (l, h) in angles.items()}
++    radices = {}
++    for b in (2, 10, 60):
++        digs = prefix[:10] if b == 60 else [b - 1] * 10
++        radices[str(b)] = dict(
++            cube=cube_carry(b, digs),
++            tables=[interpolation(m, b) for m in (60, 15, 1)],
++            rotations=[couple(t, b**3) for t in (Q(1, 2), Q(2, 3))],
++        )
++    fold = []
++    windows = []
++    for n in (9, 10, 60, 100):
++        m = n // 2
++        windows.append([n, lock_window(m, m + 1, n, 0), lock_window(m, m + 1, n, HALF)])
++        for c in (1 - Q(2, n), 1 - Q(3, 2 * n), 1 - Q(1, n), Q(1)):
++            fold.append([n, c, locks(c, n, 0), locks(c, n, HALF)])
++    return dict(
++        transmission=source,
++        raised_errors=raised,
++        inputs=angles,
++        corrected=prefix,
++        ten_place_errors=guards,
++        branches=branches,
++        radices=radices,
++        fold=fold,
++        windows=windows,
++        jets=[fold_witness(s) for s in (-1, 1)],
++        transverse=[
++            transverse_derivatives(r, w) for r, w in [(HALF, -2), (Q(1, 3), -3), (HALF, -1)]
++        ],
++        square_midpoint=ordinates(Q(1), Q(0), Q(1), HALF),
++        small_width=carry(2, 1, [0, 0, 0]),
++    )
++
++
++def render():
++    return (json.dumps(certificate(), sort_keys=True, indent=2, default=str) + "\n").encode()
++
++
++def verify(actual, expected):
++    if type(actual) is not bytes:
++        raise TypeError("bytes required")
++    if type(expected) is not bytes:
++        raise TypeError("bytes required")
++    if actual != expected:
++        raise ValueError("certificate mismatch")
++
++
++def read_certificate(path, size):
++    """Only a fixed-size, regular file may supply the comparison bytes."""
++    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
++    try:
++        info = os.fstat(fd)
++        if not stat.S_ISREG(info.st_mode):
++            raise ValueError("regular file required")
++        if info.st_size != size:
++            raise ValueError("wrong certificate size")
++        return os.read(fd, size + 1)
++    finally:
++        os.close(fd)
++
++
++def main(argv):
++    if argv == ["--standalone"]:
++        sys.stdout.buffer.write(render())
++        return
++    if argv not in ([], ["--check"]):
++        raise SystemExit("usage: verify_radix.py [--standalone | --check]")
++    actual = render()
++    path = Path(__file__).with_name("certificate.json")
++    verify(actual, read_certificate(path, len(actual)))
++    print("PASS")
++
++
++if __name__ == "__main__":
++    main(sys.argv[1:])

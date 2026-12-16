@@ -229,12 +229,13 @@ def build_argv(
             else ["--permission-mode", "dangerous"]
         )
         return [
-            "devin", "-p",
-            "--prompt-file", prompt_path,
-            "--respect-workspace-trust", "false",
+            "devin",
+            *perm_args,
+            "--respect-workspace-trust=false",
             "--process-model", "in-process",
             "--verbosity", "0",
-            *perm_args,
+            "-p",
+            "--prompt-file", prompt_path,
         ] + (["--model", m] if m else [])
     if cli == "codex":
         m_base, sep, m_eff = m.partition("#")
@@ -480,10 +481,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[ext_worker_run] ERROR prompt {len(raw)} B exceeds argv limit for {ns.cli}; use vibe/muse/hermes (--prompt-file)")
         return 2
     shown = [f"<prompt:{len(raw)}B sha={hashlib.sha256(raw).hexdigest()[:12]}>" if a == prompt_text else a for a in argv_list]
+    devin_env_mode = ("normal" if ns.read_only else "dangerous") if ns.cli == "devin" else ""
     if ns.dry_run:
+        env_tag = f" env[DEVIN_PERMISSION_MODE={devin_env_mode}]" if devin_env_mode else ""
         header = [
             f"[ext_worker_run] DRY-RUN cli={ns.cli} timeout={ns.timeout}s cwd={_short(cwd)}",
-            f"log={_short(log_path)} receipt={_short(ns.receipt) if ns.receipt else '-'} route=PASS h4=PASS",
+            f"log={_short(log_path)} receipt={_short(ns.receipt) if ns.receipt else '-'} route=PASS h4=PASS{env_tag}",
         ]
         print(bounded_summary(header, [" ".join(shown)]))
         return 0
@@ -518,6 +521,8 @@ def main(argv: list[str] | None = None) -> int:
     os.makedirs(os.path.dirname(log_path) or ".", exist_ok=True)
     env = dict(os.environ)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    if devin_env_mode:
+        env["DEVIN_PERMISSION_MODE"] = devin_env_mode
     t0 = time.monotonic()
     log_fd = -1
     rc: int

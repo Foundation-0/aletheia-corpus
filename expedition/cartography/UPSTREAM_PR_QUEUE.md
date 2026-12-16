@@ -467,3 +467,31 @@ Held for a later wave, verified locally, zero overlap at `55de4d4e9`/`dadaaae8c`
 |Černý n=8 max 34 and rt(Q); trifference F≤190/81+3(5/6)^n, T(5..7)=10,13,16, 20≤T(8)≤21|`research/cerny-conjecture`, `research/trifference`; recheck overlap|NEEDS_VERIFICATION|
 |Selector cycle joint 2-WL / 4-WL (W2-01..W2-04)|owner actively committing on this exact topic (`55de4d4e9`, `31b04f4f4`); coordinate before any submission|NEEDS_VERIFICATION|
 |#2490 negative six-sets ≥121 and 1579/925 rescue (W2-12..W2-14)|open third-party PR #2490; offer only as review comment if invited|NEEDS_VERIFICATION|
+
+### LPI-119 · JENW1N · 2026-12-16T16:19:37Z · SOP-23 · HOLD pending explicit PI sign-off
+
+Evidence in the [portfolio audit](../scratch/portal_jenw1n/PORTFOLIO_VALUE_AUDIT.md), [archive comparison](../scratch/portal_jenw1n/ARCHIVE_COMPARISON.json) and [signed-ray audit](../scratch/portal_jenw1n/SIGNED_RAY_AUDIT.md). All entries are local candidates. THIRD_PARTY_PRS=0, issues filed=0, comments posted=0.
+
+| Repository and revision | Evidence and possible contribution | Status |
+|---|---|---|
+| zarankiewicz-13x15-certificates 10385847 | 25 Python guard sites disappear under optimization, including ten in each of verify_archive and verify_duals. Replace with exceptions. Exercise failed DRAT marker and zero-objective controls under all modes. | HOLD |
+| Same revision | Release ZIP 90/90 versus Git 51/90. All 39 mismatches are CRLF differences. Publish a separate Git-byte manifest and exercise both transports. | HOLD |
+| Same revision | Optional smaller dual witnesses for 27 empty-type profiles, 44 fewer nonzero coefficients. Preserve originals and CC BY attribution. | HOLD |
+| signed-ray-class-fields-lean 59e7c7ed | Public PDF and guide digests differ. Document the two byte versions and provenance. Optionally validate the selected dependency pairs in the driver. No theorem fault established. | HOLD |
+| got2pee 36ef6589 | README refers to two missing debug/h trials. Label as unpublished or provide reproducible harnesses. | HOLD |
+| circle-packing-manuscripts c646c0db | Disclosed dependency gap for 16, 17, 18 and 20. If available, link pinned CirclePacking closure and separate native trust boundary for 15. | HOLD |
+| jensen-portfolio f34fc13b | Old 96/97 link returned 404. Link the credited lkruer/erdos-96-97-proof republication after checking provenance. | HOLD |
+| HSE_Lunch_Line_Tracker b841e89f | Package scripts refer to absent server/index.ts. Clarify project status and runnable entry point in docs. | HOLD |
+| erdos9-lean-certificates | Repo description still counts 105. Corrected README and tracked tree give 103, including six with external imports. Align description with explicit correction. | HOLD |
+
+### §7.5 NeurIPS 2026 Portal Sweep Candidates (`LPI-120` / `LPI-NEURIPS26`, `2026-12-16` — Strictly `HOLD` Pending PI Sign-Off, `THIRD_PARTY_PRS=0`)
+
+Evidence in `scratch/neurips26_portal_sweep_receipt.txt` (`sha256:2fb7884f`) & `scratch/neurips26_portal_sweep/NEURIPS26_CONVERGENCE_REPORT.md` (`547` portals scanned, `8` Law-5 hype rejects pruned; external claims strictly `N0`; zero PRs, issues, or comments opened).
+
+| Priority | Repo | Exact Local Operator Anchor (`N1`) & Candidate Contribution | Status |
+| :---: | :--- | :--- | :---: |
+| **1** | **`0xSero/turboquant`** (`P696`) | Open PR `#18` reports `no_alloc` decode returning zeros on short ring history; `M2ML-03` (`f0#97`) guarded paged-KV admission (`0` overflow vs `88/1280` floor) suggests a guard-band regression test (preregistered CPU Stage-1 `E4`). | `HOLD` (`AWAITING_PI_SIGNOFF`) |
+| **2** | **`NUS-HPC-AI-Lab/loop-dropout`** (`P697`) | Inverse-survival rescaling `1/p` has high variance at small `p`; `M2ML-09`/`M2ML-11` (`transverse-interp#28`, `f0#101`) $\rho_2=\max_z(1+2\operatorname{Re} z+|z|^2/q)$ & sharp cap $s^*=\min(1/q,(2-\eta/2)/(2-\eta))$ suggest a clamped-rescaling ablation (`E5`). | `HOLD` (`AWAITING_PI_SIGNOFF`) |
+| **3** | **`Dynamis-Labs/spectralquant`** (`P694`) | Water-filled integer rounding may omit `<1` prefix-slack correction implied by `M2ML-03` (`f0#97`) saturated bound $\le W-1$ (`E2`). | `HOLD` (`AWAITING_PI_SIGNOFF`) |
+| **4** | **`latrixlabs/flash-hadamard`** (`P695`) | Unsigned Hadamard on non-negative activations can concentrate channel sums (`M2ML-02`, `f0#96`, `siliquant#196`); centred-rotation `H(x-\mu)` test path candidate (`E1`). | `HOLD` (`AWAITING_PI_SIGNOFF`) |
+| **5** | **`FutureMLS-Lab/OSCAR`** (`P693`/`P638`) | 2-bit eigenbasis rotation without PD guard risks binary16-style cliff (`M2ML-02`, `40/40` PD lost undamped vs `0/40` fixed/block); damped-rotation guard candidate (`E3`). | `HOLD` (`AWAITING_PI_SIGNOFF`) |

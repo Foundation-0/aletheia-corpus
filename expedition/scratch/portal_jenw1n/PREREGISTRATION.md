@@ -1,0 +1,8 @@
+# LPI-119 • Stage 1 precommitment
+
+Frozen before local experiments, after reading the authors' proofs, checkers and reported counts. This is a replication and a local refinement, with no priority claim.
+
+1. For n = 4, 8, 16, j from A to B finite abelian, K the preimage of nB and m = n/2, predict simultaneous coverage of all characters killed by m by pullbacks killed by n plus quadratic corrections iff K ∩ 2A ⊆ mA. When feasible predict the minimum number of fixed independent binary observations is log₂ |K/(K ∩ mA)|. Fail on any mismatch between subgroup prediction and exhaustive character synthesis and observation minimization. Include cyclic, product, non-injective and zero maps, odd-order controls, same-size wrong parity probes and cases where even all parities fail.
+2. Compare common-period averages against character equality, including proper quotient inflation, a bad period and a non-generating set of equal size. Compare Walsh support to exact translation rank, testing duplicate cancellation, missing modes and unequal nonzero weights. Reject a converse from rank to injective values.
+3. Independently enumerate all degree pairs and check the integer dual artifact for z(13,15;3,4). Expect 750 column profiles, 6,019 pairs, 1,043,055 row and 189,963 column inequalities per published counts. Reject zero, duplicate, malformed and damaged witnesses. No reliance on solver exit, author code or a Lean build. Separately check gap cover arithmetic, distinguishing uncovered offsets and endpoint primality.
+4. Reject on any discrepancy or undetected required negative control. No extrapolation from finite models to ray fields or from dual data to the whole SAT theorem. All certificate outputs must agree across three isolated runs.

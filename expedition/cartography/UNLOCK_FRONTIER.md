@@ -1361,3 +1361,9 @@ Canonical lock registry `LOCK-C1..C16` and convergences (A)–(E) are recorded i
 [Foundation-0/math0 #143](https://github.com/Foundation-0/math0/pull/143) · [commit 6df248b6407341c0d30be662c61538a7ab5d9f6f](https://github.com/Foundation-0/math0/commit/6df248b6407341c0d30be662c61538a7ab5d9f6f) · [tracker #54](https://github.com/Foundation-0/math0/issues/54#issuecomment-7770025604) · [future tests](https://github.com/Foundation-0/math0/blob/6df248b6407341c0d30be662c61538a7ab5d9f6f/studies/selectors-walks-majority/FUTURE_BACK_UNLOCKS.md) · [local treatise](../scratch/portal_1337_wave2/SOP27_WHY_PEEL_1337_WAVE2.md).
 
 Joint four-tuples recover one round. A variable-width descent pays for choices on the return trip while preserving marked times. One more row constraint raises 117 to 121. Test simultaneous flips on triples, connected two-level excursions and realisability of the overlap tables separately. Public study only. Third-party candidates await PI sign-off.
+
+## 86. 2026-12-16 · Fixed characters on non-coordinate kernels
+
+[Foundation-0/math0 #158](https://github.com/Foundation-0/math0/pull/158) · [commit 54d71b5f7493d391b95c7958d4ebaf12d2e8e6ed](https://github.com/Foundation-0/math0/commit/54d71b5f7493d391b95c7958d4ebaf12d2e8e6ed) · [tracker #54](https://github.com/Foundation-0/math0/issues/54#issuecomment-7778290417) · [future tests](https://github.com/Foundation-0/math0/blob/54d71b5f7493d391b95c7958d4ebaf12d2e8e6ed/studies/snf-separating-character-rank/FUTURE_BACK_UNLOCKS.md) · [local treatise](../scratch/lpi119_parity_snf/SOP27_WHY_PEEL_LPI119_PARITY_SNF.md).
+
+The visible quotient gives width, and its intersections with ambient multiples give the least simultaneous channel orders. Next test a common bank for several maps, rows from a prescribed list and a compact presentation checker. Three upper forms on the binary plane already break the maximum-of-individual-widths guess. No arithmetic realisation inferred.
