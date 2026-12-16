@@ -64,6 +64,7 @@
 - C96(#7860,API9.92,K15 33/33):m0#148(FS03 3c,919<0);m0#149($\mathrm{In}(\mathrm{Hess}\,\tilde F)=\mathrm{In}(\mathrm{Hess}\,V|_\Pi)$);m0#151/154($B_j\le T_2(12j+62)$);m0#152($v_p(G_r)\ge 3h-4$);m0#153;m0#155($T(8)=20$,$F\le\frac{373}{162}+3(\frac56)^n$);m0#156(2119h);g0#57(35d/172r).
 - C97(#7862,API9.92,K15 43/43,WIP14/25):m0#158/159(SNF,Zar);LPI120(f0#96-101,ti#26-29,sq#196,slp@75a949eb 15p,$d^*=2^{e-p-1}$,$V_U(T+1)\le C_U(\le T)\le V_U(T+W)$,$\rho_2$);w#44;bh#37;g0#57(47d/184r);P693-697;devinRW.
 - C98(#7864,LPI121,K15 43/43,WIP14/25):slp@bd9028c4(20p/44cit);f0#102-104($A>4^r B$,per-row>FWHT);w#45($FK\ne KF$,$\det(I-M_2)=-\frac{99}{1024}$);w#46(Clm13.04x);bh#38($\Delta_T=27(M-c)$);sq#197-198;ti#30;dv2stg.
+- C99(#7866,LPI122 SOP26:org_repo_router_gate 26/26 rc2 f0=map/sil/ML/F0/ap,F0_MIG_MAN):slp@da591ea5(25p/44c);f0#105-106($h=1$,$1-\alpha\le\tanh\frac{\varepsilon}{2\tau}$);w#47($\kappa(S)=\mu^{-2}$,118b);sq#199-201.
 - C75(+190[]->+1,325[],`21/25`):m0#126(92[] `63,120/63,120` cfa84f96,24/24,$T(g)T(h)=T(gh)+\delta(h)T(gh^{-1})$,$E_5$:$P=(\frac{25}{4},\frac{75}{8}),2P=(\frac{1681}{144},-\frac{62279}{1728})$,$E_{11,13}$:$Q=(\frac{537}{4},-\frac{26109}{8})$,$\Delta=-2^{12}3^{12}\cdot 11\cdot 13^6$,$a_p(E_d)=(\frac dp)a_p(E)$,R24 L2);cont#69@00b444ac(98[] KColOrthSos,`1,270/1,270` 65e91d36,$v_{n+k-1}\le W_n\le t^n W_0$,$4r(r-1)$,`3/5`,`2/3`,$L(M)=-3$,Rezn $(x^2+y^2)M$,$\sum_{i=0}^r s^i+(1-s)\sum_{i=0}^{r-1}(r-i)s^i=r+1$).
 - C63(+89,145,P647-648,AXv1):$9113+89=9202,Q_{iso}^2=I,\frac{64}{25},\frac{33}{25},\frac{27}{29}>\frac{23}{25},\Delta E\in[1.2686,1.2705],\frac{1681}{144}$.
 - C62(+248,141,P628-646):$8865+248=9113,\det(DMD)=4^{\sum e_i}\det M,\frac{96953}{12000},\frac{19}{29},\frac{23}{29},\frac{101}{111},\frac{17}{72},J(x)x=0$.
@@ -105,8 +106,8 @@
 2. `EXP-SGQ4`: `B4+\gamma\Delta W_{A5}`.
 3. RAG(1846N/26598E/544P,`PRIV=0`),Caelis `e99e2da5`(0.9587,`hs#27`/`sk#38`/`sq#173-174`).
 ## Slot 4 PI
-- LPI67..121(m0#134-159/f0#96-104/ti#26-30/sq#196-198/w#44-46/bh#37-38/g0#57(47d)/K15-43);61;56@3a80308;48$\mathcal R_{\mathrm{split}}$;HWI67($\Delta^3$).
+- LPI67..122(f0#95-106->ML/sil;w#44-47;sq#196-201;ti#26-30;g0#57(47d);K15-43);61;56@3a80308;48$\mathcal R_{\mathrm{split}}$;HWI67($\Delta^3$).
 ## Slot 5 State
-- C98(#7864):slp@bd9028c4(20p/44c),f0#102-104,w#45-46,bh#38,sq#197-198,ti#30,dv2stg,API9.92(490.08+1k),K15 43/43,WIP14/25,#190.
-- Next:slp20p-PI,E1-5,BaytP2-24Ln,Pal,LG12/74.
-- seq:7864|wip:14/25
+- C99(#7866):LPI122(gate+mig f0#95-106),slp@da591ea5(25p/44c),f0#105-106,w#47,sq#199-201,API9.92,K15 43/43,WIP14/25,#191.
+- Next:PI(LPI122 OptB/C,slp25p),E1-5,Pal,LG12/74.
+- seq:7866|wip:14/25
