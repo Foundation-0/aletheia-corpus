@@ -706,3 +706,18 @@
   - **Hugging Face (`ahrazzle`):** Deducted **`-$0.030444`** (`Track 3 W4b`) from §46 (`$26.9468` -> **`~$26.98` [`$26.9772`]** cumulative post-HALO spend) -> **`~$13.35–$19.80`** of `$100` Dec-13 PI approval remaining / **`~$34.39–$40.97`** of `$150.00` grants remaining (`61` HF repos [`60` public, `1` private], `0` running jobs).
   - **Unchanged Reserve Pools (`$0.00` Spent):** **NVIDIA Brev (`aska`)** `$8.0627` cumulative spend (`30`-min pre-auth reserve floor hit `< $1.315`, `0` running), **Daytona** `~$299.60`, **Baseten** `~$99.99`, **Nebius** `$25.00` AI Cloud (`B300`, untouched) + `~$117.96` TF, **Modal** FROZEN (`~$0.00`).
 - **Receipts:** `scratch/track1a_cm_asd_receipt.txt`, `scratch/bala_full_lean_w2_receipt.txt`, `scratch/track3_e8p_hf_live_w4b_receipt.txt`, `scratch/palomar_sub12_repair_receipt.txt`, `scratch/ext_push_sop29_1b_receipt.txt`.
+
+---
+
+## 48. Dec-16 (`LPI-101`) New Credit Grant Registration — Anthropic/Claude API (`$1,500.00`, `$0.00` Spent)
+
+- **Grant Details (`2026-12-16T04:05Z`, PI-reported):**
+  - **Total Balance:** **`$1,500.00`** (`$0.00` spent)
+    - **Tranche A:** **`$500.00`** expiring in ~1 month (~`2027-01-15`)
+    - **Tranche B:** **`$1,000.00`** expiring in ~1 year (~`2027-12-15`)
+  - **Credential Location:** Stored in the local credentials folder (`claude.{txt,odt}` — **NEVER** read, log, commit, or echo key bytes).
+- **Mandatory Usage Policy (PI Mandate + Permanent `H4` Guard):**
+  1. **NO Regular Chat / Coding / Standard Harness Inference:** Do NOT burn this key on ordinary agent turns, coding tasks, or normal CLI sessions.
+  2. **STRICTLY `H4` NON-ML / NON-RL / NON-QUANT / NON-INFERENCE / NON-WSP:** Zero use on RL, post-training, ES/LoRA-ES, quantization, model architectures, LLM inference optimization, or weight-space programming.
+  3. **API-Only Frontier Scientific Instruments:** Reserve strictly for programmatic experiments uniquely enabled by direct API access across the Haiku -> Sonnet -> Fable -> Opus Pareto frontier + **Message Batches (`50%` off)** + **Prompt Caching (`90%` off)** (e.g., oracle-guided Lean 4 proof-search cascades, mass-scale `Bayt al-Ḥikma` manuscript operator extraction, automated formalization-fidelity auditing across Palomar/arXiv Lean repos, closed-loop exact-$\mathbb{Z}/\mathbb{Q}$ conjecture-falsification engines, and calibrated multi-tier epistemic tomography).
+  4. **Spend Gate (`SOP-11b`):** `$0.00` spent; require explicit per-experiment PI budget approval before executing paid API calls.

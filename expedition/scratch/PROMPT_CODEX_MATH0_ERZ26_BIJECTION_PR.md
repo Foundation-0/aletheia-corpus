@@ -1,9 +1,12 @@
 Task: Ship a self-contained Pure-Init Lean 4 (`v4.36.0`, `[]`-axiom, `leanchecker --fresh RC=0`, `0` warnings) + exact-Z/Q Python verifier PR to `Foundation-0/math0` under `studies/erz26-big-descent-composition-bijection/`.
 
 ### Ground-Truth Source Files (Read First!)
-Read our verified clean-room probe and receipt at:
+Read our TWO verified clean-room probes and receipts at:
 - `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/erz26_conj46_proof_receipt.txt`
 - `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/erz26_conj46_proof/probe_conj46_proof.py`
+- `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/erz26_binomial_proof_receipt.txt`
+- `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/erz26_binomial_proof/probe_binomial_proof.py`
+- `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/erz26_binomial_proof/ERZ26_BINOMIAL_CERT.json`
 (Note: clean-room mathematics inspired by `[ERZ26]` open Conjecture 4.6 on big-descent polynomials $B_n(t; 123, 132)$; ZERO third-party code copied!)
 
 ### Workspace & Git Hygiene (STRICT)
@@ -20,18 +23,27 @@ Organize into clean, modular Pure-Init Lean 4 files under `studies/erz26-big-des
    - Prove the exact one-step recurrence for the 3-state automaton $(A_n, C_n, F_n)$ over polynomials (`List Int` or `List Nat`):
      $A' = A + t C + t^2 F + t$, $C' = A$, $F' = C + F$, $B = A + t C + t F + 1$,
      and prove it equals the exact brute-force sum over all binary words $w \in \{0,1\}^{n-1}$ for all $n \ge 2$ (structural induction on word extension!).
-2. **Nonnegative 3-State $(E, D, B)$ System & Order-3 Recurrence (`Recurrence.lean`):**
-   - Define the nonnegative polynomial system $E' = E + t D$, $D' = D + t B_{\text{prev}}$, $B = E + D$ (or exact shift matching `probe_conj46_proof.py`), prove equivalence with $(A, C, F)$, and prove the exact universal order-3 recurrence:
+2. **Nonnegative 3-State $(E, D, B)$ System, Order-3 Recurrence & Exact Fibonacci-Binomial Single-Sum Closed Forms (`Recurrence.lean` & `BinomialClosedForm.lean`):**
+   - Define the nonnegative polynomial system $E' = E + t D$, $D' = D + t B_{\text{prev}}$, $B = E + D$ (matching `probe_conj46_proof.py`), prove equivalence with $(A, C, F)$, and prove the exact universal order-3 recurrence:
      $B_n(t) = 2 B_{n-1}(t) + (t - 1) B_{n-2}(t) + t(t - 1) B_{n-3}(t)$ for all $n \ge 4$ (with exact base cases $B_1 = 1, B_2 = 2, B_3 = 2 + 2t$).
+   - **EXACT SINGLE-SUM FIBONACCI-BINOMIAL CLOSED FORMS (ALL $n, k$!):**
+     Formally prove in Pure-Init (`[]` axioms!) for ALL $n \ge 2, k \ge 0$ (via Pascal's recurrence + induction on $n$!):
+     - $b_{n,k} = \sum_{m} \binom{m+1}{k+1-m} \binom{n-1-m}{k} = \sum_{j} \binom{k+2-j}{j} \binom{n-k-2+j}{k}$
+     - $e_{n,k} = \sum_{j} \binom{k-j}{j} \binom{n-k+j-1}{k}$
+     - $d_{n,k} = \sum_{m} \binom{m+1}{k-m} \binom{n-2-m}{k}$
+     - $b_{n,k} = e_{n,k} + d_{n,k}$!
+     - Also prove the exact all-$n$ summand log-concavity lemmas `L1_binom_row_LC` and `L2_fib_diagonal_LC` (`probe_binomial_proof.py`!).
 3. **Log-Concavity Operator $L$, Mutual-$t$ Cross-Operator $J_0$, & Exact Reduction Identity (`LogConcavity.lean`):**
    - Define exact polynomial log-concavity operator $L(P)_k = p_k^2 - p_{k-1} p_{k+1}$ and cross-operator $J_0(P, Q)_k = p_k q_k - p_{k-1} q_{k+1}$ (check exact sign/indexing in `probe_conj46_proof.py`!).
    - Prove the **universal exact algebraic reduction identity** for all sequences $E, D$:
      $L(E + D)_k = L(E)_k + L(D)_k + J_0(E, D)_k + J_0(D, E)_k$ (and show how $E \preceq_{\mathrm{LR}} t D$ and $D \preceq_{\mathrm{LR}} t E$ imply $J_0(E, D)_k + J_0(D, E)_k \ge 0$ when combined with the exact mutual-$t$ inequalities — prove the exact sufficient condition in Pure-Init!).
-4. **Exact Obstruction Certificates (`Obstructions.lean`):**
-   - Formally prove in Pure-Init (`[]` axioms!) the concrete exact obstruction witnesses that rule out naive proof strategies for Conjecture 4.6:
+4. **Exact 7-Barrier Obstruction Certificates (`Obstructions.lean`):**
+   - Formally prove in Pure-Init (`[]` axioms!) the concrete exact obstruction witnesses ruling out all naive proof routes for Conjecture 4.6:
      - Unilateral LR-sandwich failures: $D \not\preceq_{\mathrm{LR}} E$ at $(4, 0)$, $D_{\text{next}} \not\preceq_{\mathrm{LR}} E_{\text{next}}$ at $(3, 1)$, $B \not\preceq_{\mathrm{LR}} D_{\text{next}}$ at $(10, 1)$, $B_{\text{prev}} \not\preceq_{\mathrm{LR}} D$ at $(11, 1)$ (`1771 < 1802`).
      - Ultra-log-concavity (ULC) failure at $(11, 1)$ (exact deficit `-12`).
      - Strong-$q$-LC failure at $(1, 1)$ and mixed $q$-LC at $n = 2$.
+     - **Pure denominator $1/D(x,t)$ (`c_{n,k}`) is NOT log-concave** (proving the numerator of $G(x,t)$ is algebraically essential; extract exact witness from `ERZ26_BINOMIAL_CERT.json`!).
+     - Discrete Prékopa (`A2`: `cross_iv` `(4,1,0)`, `TP2_super` `(4,1,1)`, `TP2_sub` `(3,0,0)`), symmetric/shifted pairing (`A1_sym` `(8,2,1,3)` `180<192`, `A1_shift`), and fixed-sum slice (`C_slice_b` `(4,1,1)` `0<1`) obstructions!
      - Finite log-concavity verification for base range (e.g. $n = 1..12$ in Lean `decide`/`rfl`, keeping compile fast & clean, with full $n \le 250$ verified by the accompanying exact-$\mathbb{Z}$ Python verifier!).
 
 ### Required Python Exact Verifier & Verification Gates

@@ -1,6 +1,6 @@
 Task: Ship a self-contained Pure-Init Lean 4 (`v4.36.0`, `[]`-axiom, `leanchecker --fresh RC=0`, `0` warnings) + exact-Z/Q Python verifier PR to `Foundation-0/aletheia` under `studies/dual-trust-release-gate/`.
 
-### Scientific Scope (Clean-Room Pure-Init Formal Verification & Release-Policy Algebra — ZERO ML/RL)
+### Scientific Scope (Clean-Room Pure-Init Formal Verification & Release-Policy Algebra)
 Formalize a **zero-axiom (`[]`) Pure-Init** dual-trust-ledger, three-valued fail-closed release-gate algebra for formal proof artifacts (motivated by the dual logical-axiom / execution-boundary separation and exported-vs-private replay accounting of `arXiv:2612.17783`, while strictly strengthening the decision kernel to `[]` axioms — zero `propext`, zero `Quot.sound`, zero `Classical.choice` — and extending it with risk-tiered verification levels and breakthrough-cascade monotonicity; ZERO third-party code copied!).
 
 ### Workspace & Git Hygiene (STRICT)
