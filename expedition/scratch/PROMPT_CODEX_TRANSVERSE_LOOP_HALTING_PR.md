@@ -1,4 +1,4 @@
-Task: Ship a self-contained Pure-Init Lean 4 (`v4.36.0`, `[]`-axiom, `leanchecker --fresh RC=0`, `0` warnings) + exact-Z/Q Python verifier PR to `Foundation-0/transverse-interp` under `studies/loop-halting-cesaro-operators/`.
+Task: Ship a self-contained Pure-Init Lean 4 (`v4.36.0`, `[]`-axiom, `leanchecker --fresh RC=0`, `0` warnings) + exact-Z/Q Python verifier PR to `Moissanite-Labs/transverse-interp` under `studies/loop-halting-cesaro-operators/`.
 
 ### Ground-Truth Source Files (Read First!)
 Read our verified clean-room probe, summary, and receipt at:
@@ -8,10 +8,10 @@ Read our verified clean-room probe, summary, and receipt at:
 (Note: clean-room exact algebraic operator analysis of contractive recurrence, halting obstructions, intermediate-loop KV preservation, and period-3 Cesaro limit-cycle annihilation; ZERO third-party code copied!)
 
 ### Workspace & Git Hygiene (STRICT)
-1. Clone `https://github.com/Foundation-0/transverse-interp.git` into `$HOME/.cache/aletheia-work/transverse_loop_halting_lean` (NEVER `/tmp` tmpfs, NEVER SSH).
+1. Clone `https://github.com/Moissanite-Labs/transverse-interp.git` into `$HOME/.cache/aletheia-work/transverse_loop_halting_lean` (NEVER `/tmp` tmpfs, NEVER SSH).
 2. Configure git identity: `git config user.name "Ahraz Arifuddin"` and `git config user.email "shahid@askaconsult.com"`.
 3. Create branch `studies/loop-halting-cesaro-operators` from `main`.
-4. Inspect existing `studies/` in `Foundation-0/transverse-interp` to match `lakefile.lean`, `lean-toolchain` (`leanprover/lean4:v4.36.0`), `README.md`, `SHA256SUMS`, and directory conventions.
+4. Inspect existing `studies/` in `Moissanite-Labs/transverse-interp` to match `lakefile.lean`, `lean-toolchain` (`leanprover/lean4:v4.36.0`), `README.md`, `SHA256SUMS`, and directory conventions.
 5. ZERO internal IDs (`LPI-*`, `EXP-*`, `Portal 68*`, `SOP-*`, `CS-*`, `KG-*`, `Track S*`), ZERO `/home/` host paths, ZERO AI/model/CLI names or `Co-Authored-By` trailers anywhere.
 
 ### Required Formalization Scope (Pure-Init `v4.36.0`, `0` Mathlib, `[]` Axioms!)

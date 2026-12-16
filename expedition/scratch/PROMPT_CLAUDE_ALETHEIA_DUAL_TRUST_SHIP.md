@@ -1,0 +1,12 @@
+Everything in `$HOME/.cache/aletheia-work/aletheia_dual_trust_lean/studies/dual-trust-release-gate/` is ALREADY written and built (`DualTrustGate.olean`, `verify_dual_trust_gate.py`, `dual_trust_gate_certificate.json`, `README.md`, `SHA256SUMS`).
+
+Your ONLY job is to run the final 60-second verification & ship sequence (DO NOT edit Lean files unless a check fails):
+1. Check `cat SHA256SUMS` and `git status -s` in `$HOME/.cache/aletheia-work/aletheia_dual_trust_lean`: remove any untracked temp log like `axiom_audit.log` if it is NOT listed in `SHA256SUMS` (or keep `.gitignore` clean so only intentional study files are committed).
+2. Run final checks inside `studies/dual-trust-release-gate/`:
+   - Confirm `axiom_audit.log` (or `lake env lean DualTrustGate/Audit.lean` under `flock /tmp/lean_build.lock`) has `0` non-empty axiom dependencies and `0` warnings, and count total exported theorems (`LEAN_THMS`).
+   - Run `flock /tmp/lean_build.lock bash -lc 'cd "$HOME/.cache/aletheia-work/aletheia_dual_trust_lean/studies/dual-trust-release-gate" && lake env "$HOME/.local/bin/leanchecker" --fresh DualTrustGate'` (`RC=0`).
+   - Run 3× parity (`python3 -I -B`, `python3 -I -O -B`, `python3 -I -B -W error` on `verify_dual_trust_gate.py`) and capture `PY_CHECKS`, `CERT_SHA256`.
+   - Re-verify `sha256sum -c SHA256SUMS` (regenerate if any file changed) and `PYTHONDONTWRITEBYTECODE=1 "$HOME/.local/bin/aletheia" audit-check --safety-scan --lean-audit --allow-project-import DualTrustGate "$HOME/.cache/aletheia-work/aletheia_dual_trust_lean/studies/dual-trust-release-gate"` (`PASS`).
+3. Commit cleanly on branch `studies/dual-trust-release-gate` (`git config user.name "Ahraz Arifuddin"`, `git config user.email "shahid@askaconsult.com"`, ZERO `Co-Authored-By` trailers, ZERO internal IDs or AI mentions), push `git push -q -u origin studies/dual-trust-release-gate`, and open the PR via `gh pr create --repo Foundation-0/aletheia --base main --head studies/dual-trust-release-gate --title "..." --body-file - <<'EOF'` (concise, direct technical prose).
+4. Write `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/aletheia_dual_trust_gate_pr_receipt.txt` (`<= 16` lines, zero host paths):
+   `PR_URL=...`, `COMMIT_SHA=...`, `LEAN_THMS=...`, `AXIOMS_NONEMPTY=0`, `LEAN_WARNINGS=0`, `LEANCHECKER_FRESH=RC0`, `PY_CHECKS=...`, `PY_FAILURES=0`, `PY_3X_PARITY=PASS`, `CERT_SHA256=...`, `SHA256SUMS=PASS`, `AUDIT_CHECK=PASS`, `KEY_THEOREMS=...`, `VERDICT=PASS`.

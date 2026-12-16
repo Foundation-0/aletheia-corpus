@@ -131,3 +131,14 @@ The stopping gate, Law-4 falsifiability filter, and finite-termination invariant
 - **Law 2 / 2b (`CS-34`):** Ensures peeled assumptions are steelmanned and rescued via typed transforms rather than dismissed casually.
 - **Law 3 & 4 (`SOP-12`, `SOP-22b`):** Immediately lock every surviving peeled layer into `PI_IDEAS_LEDGER.md`, SHA-256 preregistrations, matched nulls, destructive-interference seam checks, and honest scope tags (`exact` vs `PENDING`).
 - **SOP-25 & SOP-26:** Complement `SOP-27` — `SOP-25` inverts empirical expectation mismatches bottom-up, `SOP-26` turns PI oversight into systemic root-cause + 3-option fixes, and `SOP-27` drives top-down future-back inversion + self-directed peeling to physical bedrock.
+
+---
+
+## 7. Zero-Void Target-Repo Persistence Gate (`LPI-103`, Mandatory)
+
+> **Rule:** Never leave `SOP-27` future-back unlocks, peeled design principles, or falsifiable roadmaps stranded solely in transient `scratch/` logs or local `cartography/` ledgers. Unlocks not persisted to their target repositories decay into void drift across sessions and fresh clones.
+
+Whenever `SOP-27` produces buildable unlocks targeting an active org repository:
+1. **Commit `docs/FUTURE_BACK_UNLOCKS.md` in the Target Repo:** Open a clean feature-branch PR persisting the distilled unlocks, falsifiers, and bedrock stop boundaries in `docs/FUTURE_BACK_UNLOCKS.md` (`apros` prose, `0` internal IDs/host paths, `aletheia audit-check --safety-scan --include-host-hygiene PASS`).
+2. **Post a Linked Summary on the Repo's `SOP-15` Breakthrough Tracker Issue:** Update the repository's living Breakthrough Tracker issue with the persisted unlocks and PR link so future contributors see them immediately.
+3. **Mirror Into `cartography/UNLOCK_FRONTIER.md`:** Record the resulting PR URL, commit SHA, and tracker issue comment URL in `cartography/UNLOCK_FRONTIER.md` (reference implementations: `Moissanite-Labs/siliquant#195@88c86526` + `#140`, `Foundation-0/math0#133@64b2618d` + `#54`, `Moissanite-Labs/transverse-interp#24@2d5a65f8` + `#1`).

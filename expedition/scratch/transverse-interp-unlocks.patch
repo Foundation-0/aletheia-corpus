@@ -1,0 +1,62 @@
+From 7d7e4aa09b7ca2b932fbf5814515de2f34909190 Mon Sep 17 00:00:00 2001
+From: Ahraz Arifuddin <shahid@askaconsult.com>
+Date: Tue, 15 Dec 2026 23:11:42 -0600
+Subject: [PATCH] Audit attention basis changes and measure consolidation drift
+ on paths
+
+---
+ docs/FUTURE_BACK_UNLOCKS.md | 45 +++++++++++++++++++++++++++++++++++++
+ 1 file changed, 45 insertions(+)
+ create mode 100644 docs/FUTURE_BACK_UNLOCKS.md
+
+diff --git a/docs/FUTURE_BACK_UNLOCKS.md b/docs/FUTURE_BACK_UNLOCKS.md
+new file mode 100644
+index 0000000..8cd197f
+--- /dev/null
++++ b/docs/FUTURE_BACK_UNLOCKS.md
+@@ -0,0 +1,45 @@
++# Future-back unlocks for attention geometry
++
++How much of a consolidation effect survives a change of basis which leaves every attention score intact?
++
++For row queries and keys and shared orthogonal $g$, $(qg)(kg)^\top=qk^\top$. Hold values and the causal mask fixed. A change in exact attention here falsifies the control. Once an intervention sits between the rotation and the dot product, check which symmetries survive it.
++
++## Audit the stabiliser
++
++For a nonlinear map $N$ on the same space, test $N(xg)=N(x)g$ on the actual inputs and on adversarial directions. A symmetric coordinatewise quantiser with sign-invariant scales obeys $Q(x U D) = Q(x U) D$ for normalised Walsh–Hadamard $U$ and sign diagonal $D$. Post-signs therefore preserve crest, scales and paired rounded scores. Treat any discrepancy as a reason to inspect the implementation.
++
++Pre-signing $D U$ changes the alignment before summation. Of $2^d$ patterns only the $2d$ signed Walsh rows preserve perfect concentration of a given Walsh row. Pre-signs broke concentration in 256/256 trials at each tested width.
++
++Include the opposite control. At $d=4^m$ the Rothaus quadratic bent direction
++
++$$
++x_i = (-1)^{\sum_j i_{2j} i_{2j+1}}
++$$
++
++is a tensor power of $(1,1,1,-1)$, so $x U = x$. Peak over RMS is 1 in both bases. A spike flattens, a Walsh row concentrates and this dense direction stays flat. No universal strict reduction in crest is possible.
++
++## Locate the change before interpreting it
++
++For each projector $\Pi_B$ onto a scale block, $[g, \Pi_B] = 0$ confines mixing to that subspace. With $q=(64,1,\ldots,1)$ and $k=(0,1,\ldots,1)$ in dimension 64, the outlier contributes zero to the exact dot of 63. Under contiguous 16-element NVFP4 scaling, relative dot error was 0.2381. The normalised $I_4\otimes H_{16}$ gave 0.0670. Full-head $H_{64}$ carried that outlier into three clean subspaces and gave 0.2402.
++
++Run the identity, both mixing widths and both sign orders before and after spectral consolidation. Record per-block peaks and scales. Pull a rotated feature projector $P'$ back as $gP'g^\top$ before comparing it with $P$. Compare whole eigenspaces at repeated eigenvalues because their individual axes can rotate freely. If a displacement disappears on pullback, the axes alone explain it. If score drift appears only after rounding, isolate the scale blocks before attributing it to consolidation.
++
++## Follow the same history to the final logits
++
++At each reference prefix, replace one layer at a time and recompute the suffix. Let $R_{t\ell}$ be the range across actions of the resulting change in final logits. The log normaliser shifts by an amount between the smallest and largest logit changes. Telescope over layers and multiply conditional probabilities over time. For policies of common support,
++
++$$
++\rho=\frac{\pi'(\mathrm{path})}{\pi(\mathrm{path})},\qquad
++|\log \rho| \le \sum_t \sum_\ell R_{t\ell}.
++$$
++
++The chain rule averages conditional **token** KLs over reference histories. Internal attention KLs omit the downstream map and cannot be summed to recover policy KL. Even identical routing decisions admit continuous logit drift.
++
++$$
++\mathrm{ESS}_{\rm fraction}=\frac{1}{\mathbb E_\pi[\rho^2]}
++=\exp(-D_2(\pi'\Vert\pi)).
++$$
++
++Use the joint path law. For independent fair binary draws tilted to probabilities $(1/3,2/3)$, the one-step ratios are $2/3,4/3$, giving the exact fraction $(9/10)^{64}$ after 64 draws. History dependence generally prevents this factorisation.
++
++Report horizon, sampling direction and the finite count $(\sum_i\rho_i)^2/\sum_i\rho_i^2$. In 256 synthetic spike paths, full-head mixing reduced mean crest from 6.65 to 2.14 while that count fell from 86.3 to 54.2. These paths sampled key indices from averaged head scores. Repeat with vocabulary logits before making a claim about token rollouts.

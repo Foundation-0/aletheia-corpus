@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lean standalone Epistemic Health Checker (`K-07..K-14`, `SOP-21`/`SOP-26`/`SOP-28`; stdlib-only).
+"""Lean standalone Epistemic Health Checker (`K-07..K-15`, `SOP-21`/`SOP-26`/`SOP-28`; stdlib-only).
 
 Complements mechanical `kaizen_session_scanner.py` (`K-01..K-06`) by auditing scientific &
 epistemic retention directly (`GAP-02..GAP-08` from `cave-expedition` Issue #39 / PR #40 + `LPI-13`):
@@ -31,6 +31,9 @@ epistemic retention directly (`GAP-02..GAP-08` from `cave-expedition` Issue #39 
           `hooks/frontier_routing_pre.py` exists, is enabled in `hooks.json` for
           `invoke_subagent|swarm`, and `select_pareto_model.py` exposes the strict
           `rote_packaging`/`mechanical_ops` free-P1 route.
+  - K-15: Unpeeled breakthroughs (`SOP-27` / `LPI-108`, advisory `PASS`/`WARN` only, fail-open):
+          calls `scripts/breakthrough_autopeel_check.py` (read-only scan of `scratch/`) and warns
+          when recent `N1`/`N2`/`B2+` receipts lack a `SOP27_WHY_PEEL*.md` treatise.
 
 Zero bare asserts, LF-only, zero host-path leaks, R4-parity clean across `-I -B`, `-I -O -B`, `-I -B -W error`.
 """
@@ -987,6 +990,43 @@ def check_k14_frontier_routing_discipline(exp: Path) -> dict[str, Any]:
     return _evaluate_k14_frontier_routing(plugin_root)
 
 
+def check_k15_unpeeled_breakthroughs(
+    exp: Path,
+    *,
+    state_path: Path | None = None,
+    lookback_hours: float = 72.0,
+    plugin_root: Path | None = None,
+) -> dict[str, Any]:
+    """K-15: advisory SOP-27 auto-peel debt (`unpeeled_breakthroughs`); never ALERT, fail-open."""
+    base: dict[str, Any] = {"gate": "K-15", "name": "unpeeled_breakthroughs", "status": "PASS",
+                            "unpeeled": 0, "peeled": 0, "unpeeled_clusters": [], "warnings": []}
+    script = (plugin_root or Path(__file__).resolve().parents[1]) / "scripts" / "breakthrough_autopeel_check.py"
+    try:
+        if not script.is_file():
+            base["skipped"] = "breakthrough_autopeel_check.py absent (fail-open)"
+            return base
+        spec = importlib.util.spec_from_file_location("breakthrough_autopeel_check", str(script))
+        if spec is None or spec.loader is None:
+            base["skipped"] = "breakthrough_autopeel_check.py not loadable (fail-open)"
+            return base
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        res = mod.scan(exp / "scratch", state_path=state_path, lookback_hours=lookback_hours)
+    except Exception as exc:  # fail-open: K-15 is advisory and must never break the health run
+        base["skipped"] = f"autopeel scan failed open: {type(exc).__name__}"
+        return base
+    base["unpeeled"] = int(res.get("unpeeled_count", 0))
+    base["peeled"] = int(res.get("peeled_count", 0))
+    base["unpeeled_clusters"] = [str(u.get("cluster_id")) for u in res.get("unpeeled", [])][:20]
+    if base["unpeeled"] > 0:
+        base["status"] = "WARN"
+        base["warnings"].append(
+            f"UNPEELED_BREAKTHROUGHS={base['unpeeled']} ({', '.join(base['unpeeled_clusters'][:6])}): launch SOP-27 "
+            "Why-Peel + LPI-95 neighbor excavation, then `breakthrough_autopeel_check.py --mark-peeled <cluster_id>`"
+        )
+    return base
+
+
 def run_all(exp: Path, *, max_rag_age_hours: float = 96.0) -> dict[str, Any]:
     gates = [
         check_k07_crystals(exp),
@@ -998,6 +1038,7 @@ def run_all(exp: Path, *, max_rag_age_hours: float = 96.0) -> dict[str, Any]:
         check_k12_tangential_aperture(exp),
         check_k13_cognitive_diversity(exp),
         check_k14_frontier_routing_discipline(exp),
+        check_k15_unpeeled_breakthroughs(exp),
     ]
     alerts = sum(1 for g in gates if g["status"] == "ALERT")
     warns = sum(1 for g in gates if g["status"] == "WARN")
@@ -1217,11 +1258,31 @@ def _self_test() -> dict[str, Any]:
         k14_ok = _evaluate_k14_frontier_routing(plugin_missing)
         if k14_ok["status"] != "PASS" or k14_ok["errors"]:
             raise RuntimeError(f"K-14 wired fixture failed expected PASS: {k14_ok}")
+
+        # K-15 self-test: absent script -> fail-open PASS; unpeeled N1 -> WARN; Why-Peel treatise -> PASS
+        k15_state = tmp / "k15_state.json"
+        k15_absent = check_k15_unpeeled_breakthroughs(tmp, state_path=k15_state, plugin_root=plugin_missing)
+        if k15_absent["status"] != "PASS" or "skipped" not in k15_absent:
+            raise RuntimeError(f"K-15 absent-script failed fail-open PASS: {k15_absent}")
+        k15_exp = tmp / "k15_exp"
+        (k15_exp / "scratch" / "demo_n1").mkdir(parents=True)
+        (k15_exp / "scratch" / "demo_n1" / "demo_n1_receipt.txt").write_text(
+            "CERT_SHA256=" + "a" * 64 + "\nVERDICT=N1_EXACT\n", encoding="utf-8"
+        )
+        k15_warn = check_k15_unpeeled_breakthroughs(k15_exp, state_path=k15_state)
+        if k15_warn["status"] != "WARN" or k15_warn["unpeeled_clusters"] != ["demo_n1"]:
+            raise RuntimeError(f"K-15 failed to warn on unpeeled N1: {k15_warn}")
+        (k15_exp / "scratch" / "demo_n1" / "SOP27_WHY_PEEL_DEMO.md").write_text("# peel\n", encoding="utf-8")
+        k15_ok = check_k15_unpeeled_breakthroughs(k15_exp, state_path=k15_state)
+        if k15_ok["status"] != "PASS" or k15_ok["peeled"] != 1 or k15_ok["unpeeled"] != 0:
+            raise RuntimeError(f"K-15 failed to clear peeled N1: {k15_ok}")
+        if k15_state.exists():
+            raise RuntimeError("K-15 scan must be read-only (state file was written)")
     return {"schema": SCHEMA, "self_test": "PASS"}
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Standalone Epistemic Health Checker (K-07..K-14).")
+    ap = argparse.ArgumentParser(description="Standalone Epistemic Health Checker (K-07..K-15).")
     ap.add_argument("--expedition", default=os.path.expanduser("~/Projects/expedition"))
     ap.add_argument("--max-rag-age-hours", type=float, default=96.0)
     ap.add_argument("--self-test", action="store_true")
@@ -1251,6 +1312,9 @@ def main(argv: list[str] | None = None) -> int:
                     f"  K-13: {g['status']} (runs={g['total_runs']}, H_lin={g['herfindahl']}, "
                     f"max={g['max_lineage']}@{g['single_region_share']}, ultra={g['ultra_runs']}/{g['astra_runs']})"
                 )
+            elif g["gate"] == "K-15":
+                extra = f", skipped: {g['skipped']}" if g.get("skipped") else ""
+                print(f"  K-15: {g['status']} (unpeeled={g['unpeeled']}, peeled={g['peeled']}{extra})")
             else:
                 print(f"  {g['gate']}: {g['status']}")
             for err in g.get("errors", []) + g.get("violations", []):

@@ -569,24 +569,29 @@ def main():
             ys = [form(n0 + i, k) for i in range(k + 1)]
             pk = newton_poly(ys)
             for n in range(n0, N + 1):
-                if peval(pk, n) != form(n, k):
+                if peval(pk, n - n0) != form(n, k):
                     env_ok = False
             polys[k] = pk
         check(env_ok, "%s: degree-k polynomial in n for n>=2k+4 (k<=%d, verified to %d)"
               % (nm, K_FIX + 1, N))
         per_k = {}
         for k in range(1, K_FIX + 1):
-            Q = psub_f(pmul_f(polys[k], polys[k]), pmul_f(polys[k - 1], polys[k + 1]))
+            # polys[j](x) = form(n0_j + x, j) with n0_j = 2j+4.  Align all three
+            # to the common origin N0 = n0_{k+1} so Q(m) = Delta(N0+m, k) exactly.
+            N0 = 2 * (k + 1) + 4
+            Pk = pshift(polys[k], N0 - (2 * k + 4))
+            Pkm1 = pshift(polys[k - 1], N0 - (2 * (k - 1) + 4))
+            Pkp1 = polys[k + 1]
+            Q = psub_f(pmul_f(Pk, Pk), pmul_f(Pkm1, Pkp1))
             while len(Q) > 1 and Q[-1] == 0:
                 Q.pop()
-            n0 = 2 * (k + 1) + 4
             proven = False
             used_n0 = None
-            for cand in (n0, n0 + 4, n0 + 12, n0 + 40):
-                sh = pshift(Q, cand)
+            for s in (0, 4, 12, 40):
+                sh = pshift(Q, s)
                 if all(c >= 0 for c in sh):
                     proven = True
-                    used_n0 = cand
+                    used_n0 = N0 + s
                     break
             # small n < used_n0: covered by finite LC check (n<=N_LC)
             small_ok = True
@@ -625,10 +630,13 @@ def main():
                                  "real_rooted": cnt == len(p) - 1}
             if cnt < len(p) - 1 and first_complex[nm] is None:
                 first_complex[nm] = n
-    # (1+t)^m B_n: non-real count unchanged (exact check at n=7, m=2)
+    # (1+t)^2 B_n: non-real count (with multiplicity) unchanged; the DISTINCT
+    # real count gains exactly 1 iff -1 is not already a root of B_n.
     p7 = pmul(B[7], [1, 2, 1])
-    check(sturm_real_roots(p7) == roots["B"]["7"]["distinct_real"],
-          "(1+t)^2 B7 has same distinct-real count as B7")
+    b7_at_m1 = sum(c * ((-1) ** i) for i, c in enumerate(B[7]))
+    exp7 = roots["B"]["7"]["distinct_real"] + (0 if b7_at_m1 == 0 else 1)
+    check(sturm_real_roots(p7) == exp7,
+          "(1+t)^2 B7 distinct-real count = B7 + indicator(-1 is a new root)")
     # B_n + c t^d scan (n=7..N_EXTRA, c in {1,2}, d in {0,1,2})
     pert_rr = []
     for n in range(7, N_EXTRA + 1):
