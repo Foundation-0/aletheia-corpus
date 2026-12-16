@@ -66,6 +66,7 @@ def krawczyk(P, weights, alpha, center, radius, kind):
     shift=max(abs(C*gx-B*gy),abs(A*gy-B*gx))/abs(det)
     K=shift/radius+contraction
     check(K<1,'Krawczyk containment')
+    check(K<Q(1,100000),'Krawczyk margin')
     check(det*kind>E*(abs(A)+abs(C)+2*abs(B))+2*E**2,'determinant interval')
     if kind==1:
         check(A>E,'leading minor')
@@ -218,7 +219,7 @@ def triangle_cusp():
     H=H.applyfunc(s.expand)
     check(H.subs(at)==s.diag(0,8),'cusp kernel')
     u=s.Matrix([H[1,1],-H[0,1]])
-    Z=s.Integer(0)
+    Z=s.Poly(0,x,y,domain=s.QQ)
     # Build cubic in polynomial arithmetic with sparse coefficient dictionaries.
     def poly(f):
         return s.Poly(f,x,y,domain=s.QQ)
@@ -246,3 +247,122 @@ def triangle_cusp():
     check(s.diff(moving,y).subs(at)!=0,'smooth physical level')
     return dict(vertices=[[1,0],[-1,0],[0,2]],charges=list(map(str,q)),alpha=2,p=[0,1],
                 det_jacobian=str(J.det()),radius=str(rad),K_over_radius_upper=up(Q(K)))
+
+
+def fixed_gradient():
+    # D^3 U[e_y,e_y,.] in complex notation, with alpha*kappa*s stripped.
+    a,b,r=s.symbols('a b r', real=True)
+    z=a+s.I*b
+    w=a-s.I*b
+    S=2/(1-r)
+    vector=((S+2)*b*b/(z*w)-1)/w-2*s.I*b/(z*w)
+    identity(4*vector-(2*(S-2)/w-(S+2)*z/w**2+(2-S)/z),'mixed cubic harmonic expansion')
+    for e,ratio in ((1,(r*r-r+2)/(r*(3-r))),(-1,(r+2)/r)):
+        # e=1 takes real components, e=-1 imaginary components.
+        T=(a+r*b)/(1-e*r)
+        M=r*(T+a)+b
+        v=2*(S-2)*T-(S+2)*M+(2-S)*e*T
+        identity(v+4*r*(1+e/S)/(1-e*r)*(a+ratio*b),'fixed determinant factor')
+        gap=2*(1-r)**2/(r*(3-r)) if e==1 else 2/r
+        identity(ratio-1-gap,'strict slope ratio')
+    # Direct Cartesian differentiation, independent of the interpolation reduction.
+    X,Y=s.symbols('X Y',real=True)
+    for i,j in [(2,3),(-2,4),(1,-6)]:
+        pts=[(0,0),(5,0),(i,j)]
+        m=[(5-X-(5-i)*Y/j)/5,(X-i*Y/j)/5,Y/j]
+        point={X:s.Rational(5+i,3),Y:s.Rational(j,3)}
+        dz=[a-X+s.I*(b-Y) for a,b in pts]
+        E=[p/s.conjugate(p) for p in dz]
+        field=sum(t*u for t,u in zip(m,E,strict=True))
+        f=field*s.conjugate(field)
+        left=(s.diff(f,X)-s.I*s.diff(f,Y)).subs(point)/2
+        val=s.cancel(field.subs(point))
+        matrix=s.Matrix([[1,p.subs(point),s.conjugate(p).subs(point)] for p in dz])
+        a0,b0,c0=map(s.cancel,matrix.inv()*s.Matrix([e.subs(point) for e in E]))
+        identity(val-a0,'affine intercept')
+        right=2*val*s.conjugate(c0)+val*s.conjugate(val)*s.conjugate(b0)-s.conjugate(val)**2*c0
+        identity(left-right,'moving determinant Cartesian check')
+        check(s.expand(c0*s.conjugate(c0)-b0*s.conjugate(b0))>0,'orientation check')
+    return dict(fixed_slope_ratios=['(r^2-r+2)/(r(3-r))','(r+2)/r'],cartesian_replays=3)
+
+def simplex():
+    n,m,t,u,h,w=s.symbols('n m t u h w')
+    l=n-m
+    D=n-1
+    A=D-2*l*t+m*l*t*t
+    B=D+2*m*t+m*l*t*t
+    L=(1+l*t)/n
+    M=(1-m*t)/n
+    common=1+m*L**2+l*M**2
+    identity(n*(common-2*L)-A,'high radius')
+    identity(n*(common-2*M)-B,'low radius')
+    identity(m*L+l*M-1,'normalization')
+    identity(s.diff(A,t)+2*l*(1-m*t),'high radial derivative')
+    identity(s.diff(B,t)-2*m*(1+l*t),'low radial derivative')
+    a=D+2*n*(m-1)*u+m*n*(m-1)*u**2
+    b=D+2*m*n*u+m*n*(m+1)*u**2
+    c=D+2*m*D*u+m*n*(m-1)*u*u
+    sub=t/(1-m*t)
+    identity(a.subs(u,sub)*(1-m*t)**2-A,'odds A')
+    identity(b.subs(u,sub)*(1-m*t)**2-B,'odds B')
+    identity((s.diff(b,u)*a-b*s.diff(a,u))-2*n*c,'log derivative')
+    identity((L/M).subs(t,u/(1+m*u))-(1+n*u),'odds')
+    identity(a-2*(1+m*u)-((n-3)+2*(n*(m-1)-m)*u+m*n*(m-1)*u**2),'lower wall')
+    identity(b-a-2*n*u*(1+m*u),'radius gap')
+    identity(s.diff(a/(1+m*u),m)*(1+m*u)**2-u*(n*(1+m*u)**2+n*u+1),
+             'wall ordering')
+    denom=[D,D*(2*m+n),m*n*(m+2*n-3),m*n**2*(m-1)]
+    rho=[D,2*n*(2*m-1)/(2*m+n),2*(3*m*n-m-2*n)/(m+2*n-3),2*(2*m+1)]
+    tail=m**2*n**2*(m-1)*(m+1)
+    polynomial=w*c*(1+n*u)-a*b
+    identity(polynomial-sum(denom[j]*(w-rho[j])*u**j for j in range(4))+tail*u**4,'Descartes coefficients')
+    identity(rho[1]-rho[0]-(2*m-n)*(n+1)/(2*m+n),'ratio 10')
+    xi=m*n*(4*m-n)+2*m*(n-m)-3*n
+    identity(rho[2]-rho[1]-2*xi/((2*m+n)*(m+2*n-3)),'ratio 21')
+    identity(rho[3]-rho[2]-2*(2*m**2+m*n-4*m+4*n-3)/(m+2*n-3),'ratio 32')
+    identity(rho[2].subs(m,1)-1,'vertex coefficient')
+    # Independent moment and trace calculation on the three irreducible blocks.
+    high=w*L*n/A-1
+    low=w*M*n/B-1
+    radial=w*(m*L*l*(1-m*t)**2/(m*A)+l*M*m*(1+l*t)**2/(l*B))-1
+    identity((m-1)*high+(l-1)*low+radial-(w-D),'Hessian trace')
+    identity(radial-(1+l*t)*(1-m*t)*(w*(D-m*l*t*t)/(A*B)-1/((1+l*t)*(1-m*t))),'radial sign')
+    for val in [high,low,radial]:
+        identity(val.subs(t,0)-(w-D)/D,'center eigenvalue')
+    # Equality of the binomial coefficient sums follows by telescoping Pascal.
+    for dimension in range(2,121):
+        N=dimension+1
+        total=(-1)**dimension*(1-N)
+        term=lambda j: (-1)**(N-j)*comb(N,j)
+        check(1+sum(term(i) for i in range(2,N))==total,'supercritical sum')
+        check((-1)**dimension-term(1)==total,'subcritical sum')
+        j=dimension//2
+        flat=(-1)**(dimension+j)*comb(dimension,j)
+        check(flat+sum(term(i) for i in range(2,j+1))==total,'flat sum')
+        check(1+sum(comb(N,i) for i in range(2,N))==2**N-N-1,'total count')
+    abc={n:5,m:2}
+    aa,bb=A.subs(abc),B.subs(abc)
+    cubic=9*t**3-6*t**2+13*t-3
+    identity(bb**2*(1-2*t)-aa**2*(1+3*t)+20*t**2*cubic,'D4 cubic')
+    check(s.discriminant(cubic,t)==-57375,'D4 discriminant')
+    check(cubic.subs(t,Q(31,125))<0<cubic.subs(t,Q(249,1000)),'D4 bracket')
+    check(all(v<0 for v in s.Poly(polynomial.subs({**abc,w:3}),u).all_coeffs()),'D4 Coulomb no edges')
+    def balance(v):
+        return bb.subs(t,v)**39*(1-2*v)**20-aa.subs(t,v)**39*(1+3*v)**20
+    check([s.sign(balance(v)) for v in (Q(1,200),Q(1,10),Q(1,4))]==[-1,1,-1],'D4 pair')
+    return dict(center='alpha q n R^(-alpha-2) (alpha+2-D)/D',
+                radial='(B/A)^((alpha+2)/2)=(1+l t)/(1-m t)',
+                ratios=list(map(str,rho)),degree='(-1)^(D+floor(D/2)) binom(D,floor(D/2))',
+                sum_regression_D=[2,120],D4=dict(alpha1='no edge roots',
+                alpha_19_over_10='two per edge',alpha2_cubic=str(cubic),alpha2_origin_index=6))
+
+if __name__=='__main__':
+    results=dict(schema='RIESZ_OPEN_STRIKE_V1',kernel='q |x-p|^(-alpha)',
+                 coverage='Exact boxes, polynomial identities and finite checks. General proofs in report.',
+                 quadrilaterals=quad(),large_alpha=asymptotic(),triangle=triangle(),
+                 fourth_derivative=fourth(),fixed_gradient=fixed_gradient(),simplex=simplex())
+    payload=(json.dumps(results,sort_keys=True,indent=2,allow_nan=False)+'\n').encode('ascii')
+    out=Path(__file__).resolve().with_name('RIESZ_OPEN_STRIKE_CERT.json')
+    out.write_bytes(payload)
+    print('PASS | 27 quad boxes | triangle + charge cusp | simplex')
+    print('CERT_SHA256='+sha256(payload).hexdigest())

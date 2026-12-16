@@ -77,11 +77,19 @@ _STRONG_MARKERS: tuple[tuple[str, str, re.Pattern[str]], ...] = (
     ("verdict:N1/N2", "\"verdict\"", re.compile(r"\"verdict\"\s*:\s*\"N[12](?![0-9])", re.IGNORECASE)),
     ("N1 exact", "exact", re.compile(r"\bN1[ _-]exact\b", re.IGNORECASE)),
     ("N1 candidate", "candidate", re.compile(r"\bN1[ _-]candidate\b", re.IGNORECASE)),
+    (
+        "N1/N2 claim",
+        "n",
+        re.compile(
+            r"\bN[12]\s+(?:PROVED|DISPROVED|SHARPENED|SHARP|local|breakthrough|theorem|bound|wall|obstruction|unlock)\b",
+            re.IGNORECASE,
+        ),
+    ),
     ("PROMOTE_TO_STAGE2", "promote_to_stage2", re.compile(r"\bPROMOTE_TO_STAGE2\b")),
     ("TIER=B2+", "=", re.compile(r"\b(?:BREAKTHROUGH_)?(?:TIER|VERDICT)\s*=\s*B[2-4]\b")),
 )
-_PASS_RE = re.compile(r"\bSTATUS\s*=\s*PASS\b")
-_PASS_COMPANIONS = ("CERT_SHA256=", "TOP_PURE_INIT_LEAN_TARGETS=")
+_PASS_RE = re.compile(r"\b(STATUS|VERIFY_3X_I)\s*[:=]\s*PASS\b")
+_PASS_COMPANION_RE = re.compile(r"\b(CERT_SHA256|TOP_PURE_INIT_LEAN_TARGETS)\s*[:=]")
 _NEG_CONTENT = ("PR_URL=",)
 _NEG_PATH_TOKENS = (
     "pr_receipt",
@@ -100,10 +108,72 @@ _NEG_PATH_TOKENS = (
 )
 _SKIP_DIRS = frozenset({".git", ".lake", "node_modules", "__pycache__", ".venv", "venv", ".cache"})
 _RELEVANT_ARG_RE = re.compile(
-    r"_receipt\.txt|_CERT\.json|_REPORT\.md|FULL_PAPER_DOSSIER|WHY_PEEL|COMPANION_AND_KMS|scratch",
+    r"_receipt\.txt|_CERT\.json|_REPORT\.md|REPORT_[^/\s]+\.md|FULL_PAPER_DOSSIER|WHY_PEEL|COMPANION_AND_KMS|scratch",
     re.IGNORECASE,
 )
 _PATH_ARG_KEYS = ("targetfile", "absolutepath", "path", "file_path", "filepath", "target_file")
+_EMERGENCE_HEADING_RE = re.compile(
+    r"^#{1,4}\s+.*(?:\bN[12]\s+(?:theorem|emergence|breakthrough|proved|disproved|unlock|sharp|local|finite)"
+    r"|\b(?:new|brand-new|fifth|organic)\s+(?:N[12]|braid|emergence)\b)",
+    re.IGNORECASE | re.MULTILINE,
+)
+_EMERGENCE_THEOREM_RE = re.compile(
+    r"^(?:>\s*)?(?:#{1,4}\s+|\*\*)?(?:Theorem|Proposition|Corollary)\s+[A-Z0-9]+[\.:]",
+    re.IGNORECASE | re.MULTILINE,
+)
+_EMERGENCE_LAW4_BULLET_RE = re.compile(
+    r"^\s*[-*]\s+\*\*N[12]\b(?![^\n]*\bnone\b)",
+    re.IGNORECASE | re.MULTILINE,
+)
+_EMERGENCE_BRACKET_RE = re.compile(r"\[N[12]\b[^\]]*\]")
+_EMERGENCE_EXPLICIT_RE = re.compile(
+    r"(?:<!--\s*SOP27-EMERGENCE\s*:|SECOND_ORDER_EMERGENCE\s*:)\s*(?!NONE\b)\S+",
+    re.IGNORECASE,
+)
+_BEDROCK_STOP_RE = re.compile(
+    r"(?:<!--\s*SOP27-BEDROCK\s*:\s*STOP\s*-->|SECOND_ORDER_EMERGENCE\s*:\s*NONE\b)",
+    re.IGNORECASE,
+)
+_TERMINAL_PEEL_RE = re.compile(r"(?:_D2|_DEPTH2|_EMERGENCE)(?=\.md\Z)", re.IGNORECASE)
+_PEEL_NOISE_TOKENS = ("sop26_", "palomar_", "aletheia_corpus", "autopeel", "auto_sop27")
+
+
+def _detect_peel_emergences(path: Path, ptxt: str, peel_mtime: float) -> list[str]:
+    """Detect second-order breakthroughs inside a non-terminal peel treatise."""
+    if _BEDROCK_STOP_RE.search(ptxt):
+        return []
+    hits: list[str] = []
+    if _EMERGENCE_EXPLICIT_RE.search(ptxt):
+        hits.append("SECOND_ORDER_EXPLICIT")
+    if (
+        _EMERGENCE_HEADING_RE.search(ptxt)
+        or _EMERGENCE_THEOREM_RE.search(ptxt)
+        or _EMERGENCE_LAW4_BULLET_RE.search(ptxt)
+        or _EMERGENCE_BRACKET_RE.search(ptxt)
+    ):
+        hits.append("SECOND_ORDER_N1_EMERGENCE")
+    try:
+        certs = sorted(
+            (c.stat().st_mtime, c.name)
+            for c in path.parent.glob("*_CERT.json")
+            if c.is_file() and not c.is_symlink()
+        )
+    except OSError:
+        certs = []
+    if len(certs) >= 2:
+        oldest_mt = certs[0][0]
+        newer_peel_cert = any(
+            mt >= oldest_mt + 10.0 and mt >= peel_mtime - 900.0 and mt <= peel_mtime + 60.0
+            for mt, _ in certs[1:]
+        )
+        if newer_peel_cert and (
+            _EMERGENCE_THEOREM_RE.search(ptxt)
+            or _EMERGENCE_LAW4_BULLET_RE.search(ptxt)
+            or _EMERGENCE_BRACKET_RE.search(ptxt)
+            or _EMERGENCE_HEADING_RE.search(ptxt)
+        ):
+            hits.append("SECOND_ORDER_CERT_MINTED")
+    return hits
 
 TRIGGER_TEMPLATE = (
     "[ALETHEIA AUTO-SOP27 TRIGGER] Unpeeled breakthrough detected: {cid} ({artifact}). "
@@ -152,12 +222,26 @@ def _is_candidate_name(name: str) -> bool:
         name.endswith("_receipt.txt")
         or name.endswith("_CERT.json")
         or name.endswith("_REPORT.md")
+        or (name.startswith("REPORT_") and name.endswith(".md"))
         or name == "FULL_PAPER_DOSSIER.md"
     )
 
 
 def _is_peel_name(name: str) -> bool:
     return name.endswith(".md") and ("WHY_PEEL" in name.upper() or name == "COMPANION_AND_KMS_ANALYSIS.md")
+
+
+def _is_terminal_peel_name(name: str) -> bool:
+    return _is_peel_name(name) and bool(_TERMINAL_PEEL_RE.search(name))
+
+
+def _parse_iso_ts(raw: Any) -> float | None:
+    if not isinstance(raw, str) or not raw:
+        return None
+    try:
+        return datetime.strptime(raw, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+    except ValueError:
+        return None
 
 
 def _path_is_noise(rel_posix: str) -> bool:
@@ -204,14 +288,23 @@ def classify_text(text: str) -> list[str]:
     if any(neg in text for neg in _NEG_CONTENT):
         return []
     low = text.lower()
-    if "n1" not in low and "n2" not in low and "stage2" not in low and "status" not in low and "b2" not in low \
-            and "b3" not in low and "b4" not in low:
+    if (
+        "n1" not in low
+        and "n2" not in low
+        and "stage2" not in low
+        and "status" not in low
+        and "verify_3x_i" not in low
+        and "b2" not in low
+        and "b3" not in low
+        and "b4" not in low
+    ):
         return []
     found = [label for label, lit, rx in _STRONG_MARKERS if lit in low and rx.search(text)]
-    if "STATUS" in text and _PASS_RE.search(text):
-        companions = [c.rstrip("=") for c in _PASS_COMPANIONS if c in text]
+    pass_match = _PASS_RE.search(text) if ("STATUS" in text or "VERIFY_3X_I" in text) else None
+    if pass_match is not None:
+        companions = sorted(set(_PASS_COMPANION_RE.findall(text)))
         if companions:
-            found.append("STATUS=PASS+" + "+".join(companions))
+            found.append(f"{pass_match.group(1)}=PASS+" + "+".join(companions))
     return found
 
 
@@ -252,7 +345,13 @@ def cluster_for(rel_parts: Sequence[str]) -> str:
     return sanitize_cluster_id(_STEM_SUFFIX_RE.sub("", stem))
 
 
-def _find_peel_in_dir(cluster_dir: Path, deadline: float) -> str | None:
+def _find_peel_in_dir(
+    cluster_dir: Path,
+    deadline: float,
+    *,
+    min_mtime: float | None = None,
+    exclude_rel: str | None = None,
+) -> str | None:
     stack: list[tuple[Path, int]] = [(cluster_dir, 0)]
     while stack:
         if time.monotonic() > deadline:
@@ -268,7 +367,14 @@ def _find_peel_in_dir(cluster_dir: Path, deadline: float) -> str | None:
                 if entry.is_symlink():
                     continue
                 if entry.is_file(follow_symlinks=False) and _is_peel_name(entry.name):
-                    return Path(entry.path).relative_to(cluster_dir).as_posix()
+                    rel_hit = Path(entry.path).relative_to(cluster_dir).as_posix()
+                    if exclude_rel is not None and rel_hit == exclude_rel:
+                        continue
+                    if min_mtime is not None:
+                        st = entry.stat(follow_symlinks=False)
+                        if st.st_mtime < min_mtime:
+                            continue
+                    return rel_hit
                 if entry.is_dir(follow_symlinks=False) and depth + 1 < MAX_DEPTH and entry.name not in _SKIP_DIRS:
                     stack.append((Path(entry.path), depth + 1))
             except OSError:
@@ -398,6 +504,30 @@ def scan(
         if _is_peel_name(name):
             if len(rel) == 1:
                 root_peels.append((name, path))
+            elif st.st_mtime >= cutoff and not _is_terminal_peel_name(name):
+                rel_posix = "/".join(rel)
+                low_rel = rel_posix.lower()
+                if not any(tok in low_rel for tok in _PEEL_NOISE_TOKENS):
+                    ptxt = _read_head(path, 65536)
+                    em_markers = _detect_peel_emergences(path, ptxt, st.st_mtime) if ptxt is not None else []
+                    if em_markers:
+                        base_cid = cluster_for(rel)
+                        em_cid = sanitize_cluster_id(f"{base_cid}__emergence")
+                        rec = clusters.setdefault(
+                            em_cid,
+                            {
+                                "cluster_id": em_cid,
+                                "base_cid": base_cid,
+                                "exclude_rel": "/".join(rel[1:]),
+                                "artifacts": [],
+                            },
+                        )
+                        rec["artifacts"].append({
+                            "artifact": rel_posix,
+                            "sha12": _sha256_file(path)[:12],
+                            "markers": em_markers,
+                            "mtime": st.st_mtime,
+                        })
             continue
         if st.st_mtime < cutoff:
             continue
@@ -434,20 +564,33 @@ def scan(
         evidence: str | None = None
         if cid in peeled_state:
             entry = peeled_state[cid]
-            treatise = entry.get("treatise") if isinstance(entry, dict) else None
-            evidence = f"state:{treatise}" if treatise else "state"
+            marked_ts = _parse_iso_ts(entry.get("marked_at")) if isinstance(entry, dict) else None
+            if marked_ts is None or marked_ts + 5.0 >= newest["mtime"]:
+                treatise = entry.get("treatise") if isinstance(entry, dict) else None
+                evidence = f"state:{treatise}" if treatise else "state"
         if evidence is None and root_ok:
-            cdir = root / cid
+            dir_cid = rec.get("base_cid", cid)
+            cdir = root / dir_cid
             try:
                 if cdir.is_dir() and not cdir.is_symlink():
-                    hit = _find_peel_in_dir(cdir, deadline)
+                    hit = _find_peel_in_dir(
+                        cdir,
+                        deadline,
+                        min_mtime=newest["mtime"],
+                        exclude_rel=rec.get("exclude_rel"),
+                    )
                     if hit:
-                        evidence = f"{cid}/{hit}"
+                        evidence = f"{dir_cid}/{hit}"
             except OSError:
                 pass
-        if evidence is None:
+        if evidence is None and "base_cid" not in rec:
             low = cid.lower()
             for pname, ppath in root_peels:
+                try:
+                    if ppath.stat().st_mtime < newest["mtime"]:
+                        continue
+                except OSError:
+                    continue
                 if low in pname.lower():
                     evidence = pname
                     break

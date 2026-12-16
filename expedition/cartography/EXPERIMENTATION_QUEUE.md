@@ -230,3 +230,11 @@
 - **`EXP-CAELIS-CONTINUUM-INVERSION-V1` & `EXP-CONTSPH-V2` (`DONE`):** `ahrazzle/caelis-v1` LIVE, `Foundation-0/continuum#42/#43`, `Foundation-0/ground0#25`, `SOP-25` adopted in `AGENTS.md` + `SKILL.md` (`#7213`).
 - **`EXP-NEDO-CAELIS-SO3-EQ-PRECOND` (`DONE`):** `158/158 []` Lean `4.36.0`, `aska-physical/optifab#30`, `Foundation-0/ground0#17`.
 - **`EXP-HOROLOGY / VEHICLE / F1-HYPERCAR / AERO-MARITIME / OMNI-ROLLER-OPERATORS-V1` (`DONE`):** `1,253` literal `[]` Pure-`Init` Lean `4.36.0` theorems (`Portals 528–532`), staged for `Foundation-0/ground0` drain.
+
+### 2026-12-16 · Collaborator pulse 3 · Screening only
+
+No WIP added (12/25 open). Hold the Foundry comparison until code and scale mappings agree on zero, the smallest nonzero value and saturation. A mismatch rules out direct decoder reuse.
+
+### 2026-12-16 · EXP-LPI116-1337-PORTFOLIO · DONE
+
+[Portfolio report](../scratch/portal_1337_portfolio_meta/REPORT_1337_PORTFOLIO_META_PEEL.md) · LPI-116. Six families, four exact transfers, explicit countertests and three identical isolated replays. Closed on verification. No active slot added (12/25 open). Distribution stays with the later joint pass.

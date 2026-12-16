@@ -146,6 +146,7 @@ python3 -I -B $HOME/.gemini/config/plugins/aletheia-research/scripts/ext_worker_
 
 - **Risk Tiers (`LPI-94`, `references/RISK_TIERED_VERIFICATION.md`):** `V0` 1-pass mech PR (0 LLM); `V1` <=120s light; `V2` papers/HF/B3-4/spend/3p.
 - **Neighbor Excavation (`LPI-95`, `references/NEIGHBOR_EXCAVATION_PROTOCOL.md`):** Mandatory `B2+` 5-Lens hidden-discovery sweep (`U-1` resonance stencil, `U-2` log/dual microscope, `U-3` eigen-mode dissection, `U-4` blemishes-as-portals, `U-5` twin-axis antipodes + strict `Law 5` classification).
+- **Proof Craft & Archive Hygiene (`LPI-116`, `references/PROOF_CRAFT_AND_ARCHIVE_HYGIENE.md`):** conserved defect + split strict branch; combinatorics before analysis, witness slack; isolate uniform direction, price variance, test nonsymmetric; archive failed tests, first-statement provenance.
 
 ## 8. Mandatory External Writing Gate (`SOP-24` / `CS-35` — `apros`)
 

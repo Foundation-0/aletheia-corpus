@@ -1,0 +1,10 @@
+# Independent tests, before running the new verifier
+
+Use the previous certificate d02286ff8357edf0d8b5981aa99cbfdb743e781e56fa8d222d1364eadfaf7cee as a baseline only.
+
+* A. Count signed steps by support overlap. Compare the two parities and both middle layers across powers of two, with and without shortcuts. Reject any mismatched distance, count, Newton filter, round-two stabilizer or power. Check loss of a matching under unequal fibre sizes and the higher arity cycle probe.
+* B. Try a straight descent with optional length 2N side excursions, common length by a modal binomial slice, and phase-preserving total length. Reject on any collision, missed phase, inversion ambiguity or nonpositive exponential gain. Compare plain and decorated routes, all three edits and both orientations. Test moment hull knots and off-knots against primal enumeration, check short direction counts, disjoint slot overlaps and the switch rounding against their neighbours.
+* C. Reconstruct the pair scores by coefficient counting. Test the low slack rows against closed-set incidence including positions INSIDE the central set, and seek a stronger cut. Reject on a violated integer inequality. Test reciprocity, the omitted label, rescue extremisers and shifted thresholds. Replay the paired prices from the pinned dual data if available.
+* Reject any cross-domain equivalence lacking a map of states, objectives and transitions. Only finite tests are computational evidence. Report analytic steps separately.
+
+Second pass after the binary trials, before multiwidth tests. Extend a selected edge to any width aN for 1<=a<=F. Reject if two nonadjacent excursions collide, an adjacent pair survives, a common total-width slice loses exponential weight, or the sum of the activities fails the geometric bound. Compare explicit words with the two-state polynomial and with the one-width restriction. At the other two endpoints require recovery of the larger-ground-set profile by direct enumeration and the row bound by testing all allowed neighbouring overlap pairs.

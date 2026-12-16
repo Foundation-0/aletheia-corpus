@@ -746,3 +746,26 @@
   - **Anthropic/Claude API Grant (`$1,500.00` total, `H4` Non-ML Instruments ONLY):** Deducted **`-$1.626763`** (`Pilot 2`) from §49 (`$4.214357` -> **`$5.841120`** cumulative across all 3 pilots: `$0.884001` Bayt P1 + `$3.330356` Open-Math P1 + `$1.626763` Bayt P2) -> **`$494.158880` remaining in Tranche A** (1-mo, ~`2027-01-15`) + **`$1,000.00` untouched in Tranche B** (1-yr, ~`2027-12-15`) = **`$1,494.158880` total remaining**.
   - **Unchanged GPU/Cloud Reserve Pools (`$0.00` Spent Since §47):** **Hugging Face (`ahrazzle`)** `~$26.98` post-HALO spend (`0` running), **NVIDIA Brev (`aska`)** `$8.0627` (`< $1.315` reserve floor, `0` running), **Daytona** `~$299.60`, **Baseten** `~$99.99`, **Nebius** `$25.00` + `~$117.96` TF, **Modal** FROZEN (`~$0.00`).
 - **Receipts:** `scratch/api_bayt_physics_pilot2_receipt.txt` (`e2405d30`), `scratch/api_bayt_physics_pilot2/SPEND_LEDGER.jsonl` (`1cd0b336`).
+
+## 51. Anthropic API Instrument 1 · Open mathematics Pilot 3 · 2026-12-16 11:46Z
+
+- H4 Message Batches settled at USD 0.6147817. Stage 1 cost USD 0.1341477 including the USD 0.0021650 fill. Stage 3 cost USD 0.4806340. Stages 2 and 4 were local. Outstanding USD 0.
+- Cumulative grant spend increased from USD 5.841120 to USD 6.4559017. Tranche A has USD 493.5440983 remaining and tranche B has USD 1000 untouched, for USD 1493.5440983 remaining overall.
+- [Receipt and batch IDs](../scratch/api_open_math_pilot3_receipt.txt) · [spend journal](../scratch/api_open_math_cascade_p3/SPEND_LEDGER.jsonl) · [report](../scratch/api_open_math_cascade_p3/REPORT_API_OPEN_MATH_PILOT3.md)
+
+---
+
+## 52. Dec-16 Cycle-95 Full 5-Pilot Anthropic API Grant Reconciliation (`$9.604500` Cumulative, Correcting §51 Pilot-2 Omission; Strict `H4` Non-ML ONLY)
+
+- **Exact 5-Pilot Reconciliation (`T^0` Primary Receipts, `0` Outstanding, `0` GPU Spend Since §47):**
+  - §51 added Open-Math Pilot 3 (`$0.6147817`) onto §50's `$5.841120`, inadvertently omitting **Instrument #1 Open-Math Pilot 2** (`scratch/api_open_math_pilot2_receipt.txt`: Stage 1 `$0.9800897675` + Stage 3 `$2.1685084` = **`$3.1485981675`**, cap `$10.00`, `OUTSTANDING_USD=0`). Full reconciled breakdown across ALL 5 paid API runs:
+    1. Instrument #2 `Bayt al-Ḥikma` Pilot 1 (`api_bayt_archaeology_pilot1_receipt.txt`): **`$0.8840010`**
+    2. Instrument #1 `Open-Math` Pilot 1 (`api_open_math_cascade/SPEND_LEDGER.jsonl`): **`$3.3303560`**
+    3. Instrument #2 `Bayt al-Ḥikma` Pilot 2 (`api_bayt_physics_pilot2_receipt.txt`): **`$1.6267630`**
+    4. Instrument #1 `Open-Math` Pilot 2 (`api_open_math_pilot2_receipt.txt`): **`$3.1485981675`** *(prior 4-pilot subtotal = **`$8.9897181675`**)*
+    5. Instrument #1 `Open-Math` Pilot 3 (`api_open_math_pilot3_receipt.txt`): **`$0.6147817`**
+  - **Exact Reconciled Cumulative Anthropic API Spend:** **`$9.6044998675`** (**`$9.604500`**) of `$1,500.00`.
+  - **Updated Anthropic API Grant Balances (`2026-12-16T14:00Z`):**
+    - **Tranche A (1-mo, `$500.00`, ~`2027-01-15`):** **`$490.395500`** (`$490.3955001325`) remaining
+    - **Tranche B (1-yr, `$1,000.00`, ~`2027-12-15`):** **`$1,000.00`** untouched
+    - **Total Remaining:** **`$1,490.395500`** (`0` burning GPU jobs; HF/Brev/Daytona/Baseten/Nebius/Modal unchanged from §47).

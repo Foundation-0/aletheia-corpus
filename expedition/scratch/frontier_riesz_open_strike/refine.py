@@ -24,4 +24,5 @@ for a,t,b,A,B in [(20,7,9,10**14,10**19),(30,5,5,10**13,10**20),(50,3,3,mp.mpf(1
             roots.append(z)
     for p in sorted(roots,key=lambda r:r[1]):
         z=mp.findroot(f,p.tolist())
-        print(a,*[int(mp.nint(u*10**15)) for u in z], 'eig', *[float(v) for v in mp.eigsy(mp.jacobian(f,z),eigvals_only=True)])
+        precision=30 if a>20 and z[0]>.7 else 15
+        print(a,precision,*[int(mp.nint(u*10**precision)) for u in z], 'eig', *[float(v) for v in mp.eigsy(mp.jacobian(f,z),eigvals_only=True)])

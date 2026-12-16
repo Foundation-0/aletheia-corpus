@@ -336,6 +336,7 @@ All public permissive (`MIT` / `Apache-2.0` / `BSD-*` / `0BSD` / `WTFPL`) extern
 | **5** | **`jlee5814/fused-attention`** (`P631`) & **`jeremylu916/OSD`** (`P636`) | Both **`null` QUARANTINE** (`jlee5814` **`Issue #1`** `0` copied code; `OSD` cleanly skipped) | `jlee5814`: post-RoPE vs pre-RoPE mean-key centering invariance note on `k8v4-decode`/`kv-recipes-accuracy` + 32-reg vs 40-reg PTXAS clue + `LICENSE`/merge question. `jeremylu916/OSD`: skipped (no bare license-only issue). | `SUBMITTED` (https://github.com/jlee5814/fused-attention/issues/1) / `SKIPPED` (`OSD`) | Track maintainer reply on `jlee5814/fused-attention#1`; hold `OSD` unless concrete technical finding arises. |
 | **6** | **`facebookresearch/autoformbench`** (`P645` note) | Verbatim **`CC BY-NC 4.0`** (non-commercial; GH `NOASSERTION`), `23★`, Lean `4.32.2` | Strictly read-only non-commercial quarantine; zero code/data copy into MIT/Apache repos. | `NEEDS_VERIFICATION` (`QUARANTINED_NC`) | Permanent NC quarantine; cite benchmark only. |
 | **7** | **`basetenlabs/rl-rollouts`** (`P690`, `LPI-100`/`LPI-102`, `H4_ML_NON_CLAUDE`) | **`null` QUARANTINE** (`isPrivate: false`, `main@ac0c1c8f090d`, `ISSUE_ONLY` — PR blocked on missing license `b1f6adad`, local patch `44c83e9a` `FAIL->PASS`, **`Issue #3`** filed `cba13d7e`, `0` copied code) | Verified & filed **`Issue #3`** on `publish_checkpoint.py#L365-L384`: (1) full publication checks only tensor key-set equality, allowing swapped shard mappings `{a:S1,b:S2}` vs `{a:S2,b:S1}` into `encode_delta` with the wrong anchor (`BUG1_VERIFIED=YES`); (2) delta verification omits `new_dir=args.new`, disabling unchanged-tensor completeness checks (`BUG2_VERIFIED=YES`); plus polite root `LICENSE` note (`LICENSE_NOTED=YES`; `baseten_rl_rollouts_pr_receipt.txt` `b1f6adad`, `baseten_rl_rollouts_issue_receipt.txt` `cba13d7e`). | `FILED` (https://github.com/basetenlabs/rl-rollouts/issues/3) | Track maintainer reply on `#3`; only open PR if maintainers add an OSI-permissive root `LICENSE` (`0` code copied). |
+| **8** | **`FrankTheRopeOrg/lonelyrunner-spectrum`** (Cordella, ENEA Frascati; code for arXiv:2609.03444, `P692` author graph, `LPI-110`) | `MIT`, `0★`, `main@59521b1be` (`2026-09-05`), `0` PRs/issues, releases `v1.0.0..v1.0.2`, Zenodo `10.5281/zenodo.22252166` | **Mislabelled counter, not a math error.** Independent exact-$\mathbb{Q}$ check: $\mathrm{ML}(1,3,4,5,6,9)=2/13$, not the family value $1/7$. It still satisfies the main theorem ($k=1$, $P=13\equiv 1 \bmod 6$), but the one-fast-runner kernel counts it under a label reading "$k\neq 1$". Other checks PASS: $\mathrm{ML}(1,2,3,4,5)=\mathrm{ML}(1,3,4,5,9)=1/6$, $\mathrm{ML}(1,2,3,4)=\mathrm{ML}(1,3,4,7)=1/5$; third-subtorus window `948/948` of claimed form (`849` $k=1$, `99` $k=3$); pre-jump family $b\le 4, c\le 60$ none below $1/6$. `0` repo code run or copied (source: `scratch/portal_sjmoran/PRIOR_ART_AND_CORDELLA_LONELYRUNNER.md §5`) | **`LOGGED_AWAITING_PI_SIGNOFF`** (`2026-12-16`) | Mention gently only if we ever write to Cordella about this repo; the live contact point is the Riesz work (`math0#134` + Moran–Cordella outreach). No issue/PR without PI sign-off. |
 
 ### §7.3 `WAIT_FOR_EXPERIMENT` (Hold Until Live Experiment Lands)
 
@@ -373,3 +374,95 @@ All public permissive (`MIT` / `Apache-2.0` / `BSD-*` / `0BSD` / `WTFPL`) extern
 
 1. Before closing any audit, portal excavation, PR staging, or verification task, append/update the row for **every interacted repo** (`owned` and `3rd-party`) using the exact `SUBMITTED` / `STAGED` / `READY_TO_STAGE` / `NEEDS_VERIFICATION` taxonomy.
 2. Verify `aletheia audit-check $HOME/Projects/expedition/cartography/UPSTREAM_PR_QUEUE.md --safety-scan --include-host-hygiene` exits `0` (`PASS`) after any edit (`0` raw host paths, `0` secrets).
+
+### 2026-12-16 · Collaborator pulse 3 · Read-only snapshot
+
+| Repository | Review disposition |
+| --- | --- |
+| 1337isnot1337/alpoge-lean-deobfuscated | ACTION_READY_1337 · [#731 approval](https://github.com/1337isnot1337/alpoge-lean-deobfuscated/pull/731#pullrequestreview-6369410361) confirms reversed comparisons on digits one and two, ordinary on three. No change requested. #734 and #735 awaited review at capture. |
+| 1337isnot1337/solved-conjectures | No open PR from our three accounts. |
+| 1337isnot1337/conway-99, erdos-99, verifier | No new maintainer response on #6–8, #184 or #1 respectively. |
+| mgpai22/math | #1 merged, credit in 40c37a767bab. #2 awaits reply. Hold proposals for PI. |
+| dcherrera/Foundry | [#81](https://github.com/dcherrera/Foundry/pull/81#issuecomment-7758741441) requested C-only exact checks under make test. Author reports port complete. Await maintainer confirmation. Hold proposals for PI. |
+| dcherrera/Pantheon, dcherrera/tensorswarm | #1 and #28 await replies. Hold proposals for PI. |
+
+### 2026-12-16 · Freer and Glazer portals
+
+[Proofs, exact certificates and scope](../scratch/portal_freer_glazer/REPORT_FREER_GLAZER_PORTALS.md) · All items are local and need upstream verification. No external submission.
+
+| ID and public snapshot | Proposed contribution and acceptance test | Status |
+|---|---|---|
+| FG-1 · [vc-simpler b5ffa7c](https://github.com/cameronfreer/vc-simpler/blob/b5ffa7c/VCSimpler/FO/TriangleTestBound.lean#L25-L46) | N1 local. Use both tips per old center to obtain $2(k-1)\le n$ and the exact four mask inequalities. Check ready, unused sizes, prenex failure and effective compiler. 373,065 count cases and 270 graph constructions. | LOGGED_AWAITING_PI_SIGNOFF |
+| FG-2 · [vc-simpler request scheme](https://github.com/cameronfreer/vc-simpler/blob/b5ffa7c/VCSimpler/FO/TriangleScheme.lean#L61-L112) | N1 local. Preserve exact range and row images by repetition. Empty request plus three masks per dyadic scale. Reprove `PresentsT3` and bounded recognition without changing per-input compiler correctness. All 19,607 partner assignments through five pairs passed. | LOGGED_AWAITING_PI_SIGNOFF |
+| FG-3 · [FirstOrderAudit](https://github.com/cameronfreer/vc-simpler/blob/b5ffa7c/scripts/FirstOrderAudit.lean#L1340-L1346) | N0. Five `Auxiliary.EffectiveLegal` repeats in main and #63. Deduplicate and fail on repeated resolved names. Baselines 1,754/1,749 and 1,853/1,848 entries/distinct spellings. | LOGGED_AWAITING_PI_SIGNOFF |
+| FG-4 · [prime-gaps check_rational.py](https://github.com/elliotglazer/astra-6-3-math/blob/52b88b2/prime-gaps/audit/check_rational.py#L8) and [identical mirror](https://github.com/elliotglazer/prime-gaps/blob/8246ef17eb/bounds/158/audit/check_rational.py#L8) | N0. Direct optimized launch drops 13 checks including the debug guard and still exits 0 with identical counts. Require explicit exception as in `check_prices.py` and a negative launch test. Wrappers already enable checks. Coordinate one fix across both copies. | LOGGED_AWAITING_PI_SIGNOFF |
+| FG-5 · [SV geometry](https://github.com/elliotglazer/astra-6-3-math/blob/52b88b2/smoothings-and-vaught/scripts/balls.py) | N0. Reuse the existing test's normal inequality to stop only inside a validated simplex. Preserve rank, tie, tangency and later input errors. 18,824 of 36,084 projections for 1,364 test centers. Benchmark bit cost. | LOGGED_AWAITING_PI_SIGNOFF |
+| FG-6 · [SV flags](https://github.com/elliotglazer/astra-6-3-math/blob/52b88b2/smoothings-and-vaught/scripts/flags.py) | N0. Extend coordinate cases to all eight projective lines over the field of seven elements. Separate integral automorphisms from invertible residue matrices. 16,128 matches and 112,896 misses. | LOGGED_AWAITING_PI_SIGNOFF |
+| FG-7 · [Scott brief](https://github.com/elliotglazer/astra-6-3-math/blob/52b88b2/scotts-problem/PROJECT.md#L3) | N0 documentation. Clarify whether the word “private” describes the historical drafting stage. The public release metadata is unambiguous. Refresh the release digest if amended. | LOGGED_AWAITING_PI_SIGNOFF |
+
+### 2026-12-16 · 1337 wave 2 · 15 candidates approved for later joint work
+
+[Report and evidence by ID](../scratch/portal_1337_wave2/REPORT_1337_RESEARCH_WAVE2.md) · [research 46e23f648](https://github.com/1337isnot1337/solved-conjectures/tree/46e23f648c7490c3a3cc8195a608437a1a4421e0) · [PR 2490 at 6bd2d3e4b](https://github.com/1337isnot1337/solved-conjectures/pull/2490). Paper extensions with finite checks. No upstream contact.
+
+|ID and target|Local change proposed|Status|
+|---|---|---|
+|W2-01 · #1643 HOM-CHORDALITY|N1. Add cover distance d or h+1−d by parity, and rooted count (h+1) binom(t−h,h)(h!)².|PI_APPROVED_JOINT_WORK_READY|
+|W2-02 · #1643 UNIFORM-HOM-WITNESS|N1. Subtract the fixed neighbor multiset then use the Newton product. Depth 2, order ≤(h+1)(1+h(t−h+1)), including marker collisions.|PI_APPROVED_JOINT_WORK_READY|
+|W2-03 · #1643 HOM-DEPTH|N1. Compress shallow arcs by powers on the antisymmetric sector. Prove exactly h+1 deep positions are necessary at any cycle length and sufficient at h+1.|PI_APPROVED_JOINT_WORK_READY|
+|W2-04 · #1643 WL-ROUNDS|N1. Add round-two signed shortcuts only for t=2h. Ordinary first round 1+⌈log₂ G⌉ with G=h or h+1 by parity.|PI_APPROVED_JOINT_WORK_READY|
+|W2-05 · #2573 Many/Tail|N1. Specialize raw at the factorial ratio minimum floor((k−10t)/(24tc_m)) for k>10t>0, including integral ties.|PI_APPROVED_JOINT_WORK_READY|
+|W2-06 · #2573 Exposure/Log|N1. Use a finite tilted bridge alphabet in disjoint strips, a straight return and invertible tags. Test d+Nb log μ<1 at fixed N.|PI_APPROVED_JOINT_WORK_READY|
+|W2-07 · #2573 Spaced/Conditional|N1. Replace loss from exceptional triples by the exact integer moment envelope. Retune width for c/(3√2) under both stated inputs.|PI_APPROVED_JOINT_WORK_READY|
+|W2-08 · #2573 Scan/Thin|N1. Use disjointness of the two fixed slots and the centered transport identity to replace 1003 by 17/800 when q≥20.|PI_APPROVED_JOINT_WORK_READY|
+|W2-09 · #2573 Fiber/Grouped|N1. Charge one occurrence per edit and obtain 2^s in the bead-set fiber. Preserve the choice of slot by spacing.|PI_APPROVED_JOINT_WORK_READY|
+|W2-10 · #2573 BridgeCost/Train|N1. Recover the joint by height, charge paired span sets and group displacements by primitive ray. Uniform cost below 4/√N.|PI_APPROVED_JOINT_WORK_READY|
+|W2-11 · #2573 Near/Series|N1. Extend rationality to fixed N,j using bounded rank offsets and connected partitions after k≥2j+2. Restore the ambiguous prefix separately.|PI_APPROVED_JOINT_WORK_READY|
+|W2-12 · #2490 REGULAR|N1. Add row residue and block-intersection argument after the order-16 table. Sum ≤−1050, at least 117 negative scores.|PI_APPROVED_JOINT_WORK_READY|
+|W2-13 · #2490 REGULAR-DIGONS|N1. Extend the marked degree-five criterion to reciprocal digon permutations, then extend partial list matches to bijections.|PI_APPROVED_JOINT_WORK_READY|
+|W2-14 · #2490 REGULAR-PAIRED|N1. At threshold 39 cap singleton rescuers by 40 and insert 1579/925 into the existing dual. At R=1.0264 obtain 2.296174966058.|PI_APPROVED_JOINT_WORK_READY|
+|W2-15 · #2490 check_regular_*.py|N0 portability. Ten guarded scripts reject optimized direct entry. Replace 148 debug checks by explicit exceptions, test import and direct calls, and use least integer u with u^24 S≥x^25 in the lists checker.|PI_APPROVED_JOINT_WORK_READY|
+
+### 2026-12-16 · Wave 2 follow-up to the joint-work candidates
+
+[Independent proofs and finite checks](../scratch/portal_1337_wave2/SOP27_WHY_PEEL_1337_WAVE2.md). These refinements stay with the original entries. No third-party submission or comment.
+
+|Related IDs|Additional local evidence|Status|
+|---|---|---|
+|W2-01, W2-04 · #1643|K² gives the Johnson ball at arbitrary slack. Joint four-tuples save one round. Larger ground sets need separate sign covariance.|PI_APPROVED_JOINT_WORK_READY|
+|W2-06, W2-08 · #2573|For ρ(ρ−1)=1/(μ^(2N)−1), ρ>1, use marked-column recovery to reach d+Nb log(μ/ρ)<1. Retain h−1 in switching for 81/4000.|PI_APPROVED_JOINT_WORK_READY|
+|W2-12, W2-14 · #2490|Outside rows cost at least 165 in the two-block case, giving ΣW≤−1083 and ≥121 negatives. Rescue factor sharp in the monotone hitting relaxation only.|PI_APPROVED_JOINT_WORK_READY|
+
+### 2026-12-16 · LPI-116 · 1337isnot1337/solved-conjectures · PI_APPROVED_JOINT_WORK_READY
+
+[Math-only draft](../scratch/portal_1337_portfolio_meta/SHARE_WITH_1337_PORTFOLIO_UNLOCKS.md) · [Portfolio report](../scratch/portal_1337_portfolio_meta/REPORT_1337_PORTFOLIO_META_PEEL.md). Local preparation only. No PR, issue or comment in this pass. Hold for combined joint mathematics. Existing Wave 2 rows below their original date now carry this decision. The public research note [31b04f4f4](https://github.com/1337isnot1337/solved-conjectures/blob/31b04f4f4be3e6b5796200fa24d802bc22fbe113/research/kelly-ulam-colored-anchors/MIDDLE-LAYER-SHARP-UNIFORM-DEPTH.md) already gives shortest cycle with uniform depth two. Credit it and isolate residual refinements before release.
+
+|Target on main unless specified|Local item|Queue|PI decision|
+|---|---|---|---|
+|Wave 1 · results/cerny-two-positions and results/trifference|Carry the prior joint mathematical refinements with the Wave 2 items. Check current overlap first.|READY_TO_STAGE|PI_APPROVED_JOINT_WORK_READY|
+|results/distance-graph-densities/CLASSIFICATION.md and results/haralambis-three-differences/PROOF.md|All-gap winding formula, exact last exception and forbidden sums of periods.|STAGED|PI_APPROVED_JOINT_WORK_READY|
+|results/nonmixed-gap-packing/PROOF.md|Strict forbidden multiple bound and exact family 1,3,4,7t.|STAGED|PI_APPROVED_JOINT_WORK_READY|
+|results/malek-subpermanent/proof.md and results/perron-root-permanental-compounds/proof.md|Sharp second compound singular norm gain, symmetric Perron case and directed obstruction.|STAGED|PI_APPROVED_JOINT_WORK_READY|
+|results/saxton-yu/PROOF.md|Capacity, deletion and footprint bounds, sharp mixed grids.|STAGED|PI_APPROVED_JOINT_WORK_READY|
+
+Internal evidence only · [seven verifier paths and optimisation guards](../scratch/portal_1337_portfolio_meta/UPSTREAM_GUARDS.tsv). Exclude internal notes and code-review commentary from the mathematical communication. Adjacent sources were read only, with no proposed upstream changes.
+
+### 2026-12-16 · 1337isnot1337/solved-conjectures · four joint-work research PRs SUBMITTED
+
+Base `research` at `55de4d4e9`, built on `main` packages at `dadaaae8c`. Fork `ahrazzle/solved-conjectures` created for these heads. Author and committer Ahraz Arifuddin, no trailers. Each package is `research/<slug>/{README.md, NOTE.md, check.py}`; three-mode replay byte-identical, `check_lean_docs.py` and `check_github_math.py --changed-since origin/research` PASS, audit-check with safety scan PASS (0 findings). Hosted checks had not started at submission (fork PRs await workflow approval). Archive reference: [math0#146](https://github.com/Foundation-0/math0/pull/146).
+
+|PR|Branch · head|Package|Status|
+|---|---|---|---|
+|[#2574](https://github.com/1337isnot1337/solved-conjectures/pull/2574)|`review/three-difference-windings` · `708ff441e`|All-gap winding formula, exact last exception K(s), even exception list, unbounded odd minimiser|SUBMITTED|
+|[#2575](https://github.com/1337isnot1337/solved-conjectures/pull/2575)|`review/nonmixed-forbidden-period` · `cd01a2d15`|Strict bound for M∪{tp}; mu({1,3,4}∪H)=2t/(7t+1) for all nonempty H⊆{7t−2,7t,7t+2}|SUBMITTED|
+|[#2576](https://github.com/1337isnot1337/solved-conjectures/pull/2576)|`review/malek-compound-norm` · `5cde05512`|Second compound norm gain, variance coefficient ≥7/20, directed 3/28<1/8|SUBMITTED|
+|[#2577](https://github.com/1337isnot1337/solved-conjectures/pull/2577)|`review/saxton-yu-capacities` · `349ccd8b8`|Missed points on unequal grids, labelled minors incl. floor((c+2)^2/4), mixed covers ceil(B/2)+1 and k+3|SUBMITTED|
+
+Held for a later wave, verified locally, zero overlap at `55de4d4e9`/`dadaaae8c`:
+
+|Item|Target|Status|
+|---|---|---|
+|Pair-sum blocking and 33/107 ≤ mu(1,50,57,58) ≤ 287/920|three-distance family; follow #2574 once reviewed (one open PR per campaign)|READY_TO_STAGE|
+|Marble walk stretched tail d+Nb log(mu/rho)<1 and switch 81/4000 (W2-06, W2-08)|check overlap with #2573 first|READY_TO_STAGE|
+|Černý n=8 max 34 and rt(Q); trifference F≤190/81+3(5/6)^n, T(5..7)=10,13,16, 20≤T(8)≤21|`research/cerny-conjecture`, `research/trifference`; recheck overlap|NEEDS_VERIFICATION|
+|Selector cycle joint 2-WL / 4-WL (W2-01..W2-04)|owner actively committing on this exact topic (`55de4d4e9`, `31b04f4f4`); coordinate before any submission|NEEDS_VERIFICATION|
+|#2490 negative six-sets ≥121 and 1579/925 rescue (W2-12..W2-14)|open third-party PR #2490; offer only as review comment if invited|NEEDS_VERIFICATION|

@@ -1,0 +1,8 @@
+exec(open('trip.py').read().split("if __name__")[0])
+B=base3()
+C=sum((extensions(B,3,m) for m in [6,7,8,9]),[])
+F=sum((extensions(C,4,m) for m in [8,9,10]),[])
+print('5',len(F),flush=True)
+H=extensions(F,5,12)+extensions(F,5,13)
+print('6',len(H),flush=True)
+print(7,17,dual(H,6,17),flush=True)

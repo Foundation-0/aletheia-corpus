@@ -282,9 +282,94 @@ def test_static_hygiene(_sb: Sandbox) -> None:
     _check(os.access(SCRIPT, os.X_OK), "script must be executable")
 
 
+def test_verify_3x_i_and_report_prefix_regression(sb: Sandbox) -> None:
+    sb.write(
+        "frontier_tao_beyond_companion_receipt.txt",
+        "TAO BEYOND COMPANION\nVERIFY_3X_I=PASS\nCERT_SHA256=75c4f8ff\nLAW_4=N0 base, N1 local deductions, N2 unclaimed.\n",
+    )
+    sb.write(
+        "portal_1337_dec16_wave_receipt.txt",
+        "PORTAL wave\nVERIFY_3X_I: PASS\nCERT_SHA256: 6b611c13\nLAW-4: N2 none | N1 Cerny table\n",
+    )
+    sb.write(
+        "cluster_report_prefix/REPORT_NEW_WALL.md",
+        "# Wall\nN1 PROVED sharp bound.\n",
+    )
+    sb.write(
+        "benign_n0_receipt.txt",
+        "LAW_4=N0 background only, N2 unclaimed, N2 none.\nAUDIT_CHECK=PASS\n",
+    )
+    res = sb.scan()
+    unpeeled = {item["cluster_id"]: item["markers"] for item in res["unpeeled"]}
+    for cid in ("frontier_tao_beyond_companion", "portal_1337_dec16_wave", "cluster_report_prefix"):
+        if cid not in unpeeled:
+            raise AssertionError(f"expected unpeeled cluster {cid}, got {unpeeled}")
+    if "benign_n0" in unpeeled:
+        raise AssertionError(f"false positive on benign N0/unclaimed receipt: {unpeeled}")
+
+
+def test_same_pass_peel_rejected_and_second_order_emergence_triggers(sb: Sandbox) -> None:
+    # Gap A: peel written BEFORE the receipt (same-pass bundling) must NOT auto-clear.
+    sb.write(
+        "braid_x/SOP27_WHY_PEEL_BRAID_X.md",
+        "# Braid\n\n### N1 theorem: all equal-weight folds are transcendental\n\n## 5. A fifth braid\n",
+        age_hours=0.1,
+    )
+    sb.write("braid_x_receipt.txt", "VERIFY_3X_I=PASS\nCERT_SHA256=664a5e33\n")
+    res = sb.scan()
+    unpeeled = {item["cluster_id"]: item["markers"] for item in res["unpeeled"]}
+    if "braid_x" not in unpeeled:
+        raise AssertionError(f"pre-receipt bundled peel falsely cleared braid_x: {res}")
+    if "braid_x__emergence" not in unpeeled:
+        raise AssertionError(f"second-order N1 emergence inside peel missed: {res}")
+    # Clearing with a separate, newer depth-2 emergence treatise clears BOTH cleanly without infinite recursion.
+    sb.write(
+        "braid_x/SOP27_WHY_PEEL_BRAID_X_EMERGENCE_D2.md",
+        "# Depth-2 Emergence Peel\n\n### N1 theorem summary\n",
+    )
+    res2 = sb.scan()
+    if res2["unpeeled_count"] != 0:
+        raise AssertionError(f"depth-2 emergence treatise failed to clear or looped: {res2['unpeeled']}")
+
+
+def test_prose_agnostic_second_order_emergence_and_bedrock_stop(sb: Sandbox) -> None:
+    """LPI-113: catch body Theorems, Law-4 bullets, bracketed [N1], secondary certs, and honor bedrock stop."""
+    c1 = sb.write("cerny_wave/BASE_CERT.json", '{"ok":true}\n')
+    os.utime(c1, (time.time() - 120.0, time.time() - 120.0))
+    c2 = sb.write("cerny_wave/SOP27_WAVE_CERT.json", '{"thm":"A"}\n')
+    os.utime(c2, (time.time() - 15.0, time.time() - 15.0))
+    p1 = sb.write(
+        "cerny_wave/SOP27_WHY_PEEL_CERNY.md",
+        "# SOP-27 why-peel\n\n> **Theorem A.** Reset threshold is n(n+1)/2 - 2.\n\n* **N1, candidate:**\n  * Theorem A.\n",
+    )
+    os.utime(p1, (time.time() - 5.0, time.time() - 5.0))
+    p2 = sb.write(
+        "pilot2_wave/SOP27_WHY_PEEL_PILOT2.md",
+        "# Why-Peel\n\n## P1 · Three strict minima with five sites [N1]\n\nBody.\n",
+    )
+    os.utime(p2, (time.time() - 4.0, time.time() - 4.0))
+    p3 = sb.write(
+        "bedrock_wave/SOP27_WHY_PEEL_BEDROCK.md",
+        "# Why-Peel\n\n> **Theorem 1.** Closed.\n<!-- SOP27-BEDROCK: STOP -->\n",
+    )
+    os.utime(p3, (time.time() - 3.0, time.time() - 3.0))
+    res = sb.scan()
+    by_id = {u["cluster_id"]: u for u in res["unpeeled"]}
+    _check("cerny_wave__emergence" in by_id, f"body Theorem/Law-4/cert emergence missed: {by_id}")
+    _check(
+        "SECOND_ORDER_CERT_MINTED" in by_id["cerny_wave__emergence"]["markers"],
+        f"secondary cert marker missing: {by_id['cerny_wave__emergence']}",
+    )
+    _check("pilot2_wave__emergence" in by_id, f"bracketed [N1] emergence missed: {by_id}")
+    _check("bedrock_wave__emergence" not in by_id, f"bedrock stop marker ignored: {by_id}")
+
+
 TESTS: list[Callable[[Sandbox], None]] = [
     test_positive_detection,
     test_negative_filters,
+    test_verify_3x_i_and_report_prefix_regression,
+    test_same_pass_peel_rejected_and_second_order_emergence_triggers,
+    test_prose_agnostic_second_order_emergence_and_bedrock_stop,
     test_clearance_by_treatise,
     test_preinvocation_one_shot_dedup,
     test_worker_role_silent_and_non_consuming,
