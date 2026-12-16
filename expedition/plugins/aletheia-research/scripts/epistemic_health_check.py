@@ -452,6 +452,21 @@ _K12_PILLAR_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
 )
 _WAVE_BRIEF_RE = re.compile(r"^BRIEF_ASTRA_B(\d+)_.*\.md$")
+_PR_RECEIPT_RE = re.compile(r"^[A-Za-z0-9._-]+_pr_receipt\.txt$")
+_PR_URL_RE = re.compile(r"(?m)^PR_URL=https://github\.com/\S+")
+
+
+def _k12_read_head_nofollow(path: Path, max_bytes: int = 2048) -> str:
+    try:
+        fd = os.open(str(path), os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return ""
+    try:
+        return os.read(fd, max_bytes).decode("utf-8", "replace")
+    except OSError:
+        return ""
+    finally:
+        os.close(fd)
 
 
 def _classify_k12_pillar(title: str, body: str) -> str:
@@ -468,19 +483,22 @@ def _classify_k12_pillar(title: str, body: str) -> str:
     return best_name
 
 
-def check_k12_tangential_aperture(exp: Path, *, wave_window: int = 5) -> dict[str, Any]:
+def check_k12_tangential_aperture(exp: Path, *, wave_window: int = 10) -> dict[str, Any]:
     """K-12 Tangential Aperture & Anti-Tunnel-Vision Monitor (`SOP-28` / `LPI-49`).
 
     Computes exact rational top-2 domain share, raw Herfindahl H = sum(p_i^2),
     normalized Herfindahl H* = (D*H - 1)/(D - 1), and active orthogonal strike count
     across 5 domain pillars from active open rows of `EXPERIMENTATION_QUEUE.md` plus
-    the latest `wave_window` numbered frontier wave briefs (`scratch/BRIEF_ASTRA_B*.md`).
+    the latest `wave_window` shipped/dispatched wave artifacts (`scratch/*_pr_receipt.txt`
+    with verified `PR_URL=https://github.com/...` and legacy `scratch/BRIEF_ASTRA_B*.md`).
     """
     q_md = exp / "cartography" / "EXPERIMENTATION_QUEUE.md"
     scratch = exp / "scratch"
     counts: dict[str, int] = {name: 0 for name, _ in _K12_PILLAR_RULES}
     queue_open_items = 0
     wave_dispatch_items = 0
+    pr_receipt_items = 0
+    legacy_brief_items = 0
 
     if not q_md.is_file():
         return {
@@ -489,6 +507,8 @@ def check_k12_tangential_aperture(exp: Path, *, wave_window: int = 5) -> dict[st
             "total_items": 0,
             "queue_open_items": 0,
             "wave_dispatch_items": 0,
+            "pr_receipt_items": 0,
+            "legacy_brief_items": 0,
             "pillar_counts": counts,
             "top2_pillars": [],
             "top2_share": "0/1",
@@ -510,19 +530,32 @@ def check_k12_tangential_aperture(exp: Path, *, wave_window: int = 5) -> dict[st
             queue_open_items += 1
 
     if wave_window > 0 and scratch.is_dir():
-        numbered: list[tuple[int, Path]] = []
+        candidates: list[tuple[int, int, int, str, bool, str]] = []
         for p in scratch.iterdir():
             if not p.is_file() or p.is_symlink():
                 continue
+            try:
+                st = os.lstat(str(p))
+            except OSError:
+                continue
+            if _PR_RECEIPT_RE.match(p.name):
+                head = _k12_read_head_nofollow(p, 2048)
+                if _PR_URL_RE.search(head):
+                    candidates.append((-st.st_mtime_ns, 0, 0, p.name, True, head))
+                continue
             m = _WAVE_BRIEF_RE.match(p.name)
             if m:
-                numbered.append((int(m.group(1)), p))
-        numbered.sort(key=lambda kv: (-kv[0], kv[1].name))
-        for _, p in numbered[:wave_window]:
-            head = p.read_text(encoding="utf-8", errors="replace")[:2048]
-            pillar = _classify_k12_pillar(p.name, head)
+                head = _k12_read_head_nofollow(p, 2048)
+                candidates.append((-st.st_mtime_ns, 1, -int(m.group(1)), p.name, False, head))
+        candidates.sort(key=lambda row: (row[0], row[1], row[2], row[3]))
+        for _, _, _, fname, is_pr, head in candidates[:wave_window]:
+            pillar = _classify_k12_pillar(fname, head)
             counts[pillar] += 1
             wave_dispatch_items += 1
+            if is_pr:
+                pr_receipt_items += 1
+            else:
+                legacy_brief_items += 1
 
     total = sum(counts.values())
     d = len(_K12_PILLAR_RULES)
@@ -545,6 +578,8 @@ def check_k12_tangential_aperture(exp: Path, *, wave_window: int = 5) -> dict[st
             "total_items": 0,
             "queue_open_items": 0,
             "wave_dispatch_items": 0,
+            "pr_receipt_items": 0,
+            "legacy_brief_items": 0,
             "pillar_counts": counts,
             "top2_pillars": top2_pillars,
             "top2_share": "0/1",
@@ -589,6 +624,8 @@ def check_k12_tangential_aperture(exp: Path, *, wave_window: int = 5) -> dict[st
         "total_items": total,
         "queue_open_items": queue_open_items,
         "wave_dispatch_items": wave_dispatch_items,
+        "pr_receipt_items": pr_receipt_items,
+        "legacy_brief_items": legacy_brief_items,
         "pillar_counts": counts,
         "top2_pillars": top2_pillars,
         "top2_share": f"{top2_share.numerator}/{top2_share.denominator}",
@@ -1061,6 +1098,54 @@ def _self_test() -> dict[str, Any]:
         k12_ok = check_k12_tangential_aperture(tmp)
         if k12_ok["status"] != "PASS" or k12_ok["orthogonal_count"] < 1:
             raise RuntimeError(f"K-12 failed to pass balanced multi-domain queue: {k12_ok}")
+
+        # K-12 PR-receipt tests: (a) diverse shipped *_pr_receipt.txt clears tunnel-vision WARN;
+        # (b) monoculture *_pr_receipt.txt still triggers WARN; (c) receipts without PR_URL ignored.
+        k12_pr_dir = tmp / "k12_pr_pos"
+        (k12_pr_dir / "cartography").mkdir(parents=True)
+        (k12_pr_dir / "scratch").mkdir(parents=True)
+        (k12_pr_dir / "cartography" / "EXPERIMENTATION_QUEUE.md").write_text(
+            "| 1 | `EXP-Q1-HONE-QUANT` | 2026-12-15 | 10/1 | SiliQuant GGUF quant | W1 | `QUEUED` |\n"
+            "| 2 | `EXP-Q2-SILIQUANT-CUDA` | 2026-12-15 | 10/1 | WGMMA CUDA LoRA | W2 | `QUEUED` |\n"
+            "| 3 | `EXP-Q3-GEMMA-BPW` | 2026-12-15 | 10/1 | Gemma tokenizer quant | W3 | `IN_PROGRESS` |\n"
+            "| 4 | `EXP-Q4-LEAN-MATH0` | 2026-12-15 | 10/1 | Lean math0 algebraic proof | W4 | `READY` |\n",
+            encoding="utf-8",
+        )
+        (k12_pr_dir / "scratch" / "optifab_phys_pr_receipt.txt").write_text(
+            "PR_URL=https://github.com/aska-physical/optifab/pull/39\n", encoding="utf-8"
+        )
+        (k12_pr_dir / "scratch" / "endocrine_bio_pr_receipt.txt").write_text(
+            "PR_URL=https://github.com/Foundation-0/continuum/pull/72\n", encoding="utf-8"
+        )
+        (k12_pr_dir / "scratch" / "aletheia_sys_pr_receipt.txt").write_text(
+            "PR_URL=https://github.com/Foundation-0/aletheia/pull/161\n", encoding="utf-8"
+        )
+        (k12_pr_dir / "scratch" / "unverified_fake_pr_receipt.txt").write_text(
+            "STATUS=DRAFT_NO_URL\n", encoding="utf-8"
+        )
+        k12_pr_pos = check_k12_tangential_aperture(k12_pr_dir)
+        if (
+            k12_pr_pos["status"] != "PASS"
+            or k12_pr_pos["pr_receipt_items"] != 3
+            or k12_pr_pos["total_items"] != 7
+        ):
+            raise RuntimeError(f"K-12 failed diverse PR-receipt PASS check: {k12_pr_pos}")
+
+        k12_pr_neg_dir = tmp / "k12_pr_neg"
+        (k12_pr_neg_dir / "cartography").mkdir(parents=True)
+        (k12_pr_neg_dir / "scratch").mkdir(parents=True)
+        (k12_pr_neg_dir / "cartography" / "EXPERIMENTATION_QUEUE.md").write_text(
+            "| 1 | `EXP-Q1-HONE-QUANT` | 2026-12-15 | 10/1 | SiliQuant GGUF quant | W1 | `QUEUED` |\n"
+            "| 2 | `EXP-Q2-LEAN-MATH0` | 2026-12-15 | 10/1 | Lean math0 proof | W2 | `QUEUED` |\n",
+            encoding="utf-8",
+        )
+        for idx in range(4):
+            (k12_pr_neg_dir / "scratch" / f"math0_mono_{idx}_pr_receipt.txt").write_text(
+                f"PR_URL=https://github.com/Foundation-0/math0/pull/{100 + idx}\n", encoding="utf-8"
+            )
+        k12_pr_neg = check_k12_tangential_aperture(k12_pr_neg_dir)
+        if k12_pr_neg["status"] != "WARN" or k12_pr_neg["pr_receipt_items"] != 4:
+            raise RuntimeError(f"K-12 failed monoculture PR-receipt WARN check: {k12_pr_neg}")
 
         # K-13 self-test: monoculture WARN (never ALERT), ultra-overuse WARN, balanced 4-lineage PASS
         sc_mono = tmp / "k13_mono"

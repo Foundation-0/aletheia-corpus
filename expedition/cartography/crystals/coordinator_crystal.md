@@ -51,6 +51,7 @@
 - C82(#7831,+156[]->+2,635[]/31PR/9r,HWI673 VER,0-ZPT,alpoge `24/24` mrg,WIP `12/25`):cont#75@e3e7b4fb(+156[] PlatWhit,`45/45` 60b68cc1,HWI673 VER+LPI05);vibe 14/14 Stg1:HWI605(`1,160/1,160` efa1c468,Verlet `0` drf,aniso>iso,6 kills,Physics K12->codex),HWI340(`1,191/1,191` fca76000,gauge/rot `0`,`4/4`),HWI204(`134/134` 397b9e6e,latent `0` v repeater),HWI00.2(`53/53` e7c5077c,`4/4` min);alpoge `24/24` 100% mrg(#360/#365/#368 ae0721c1,0/2 open,Solo#25).
 - C83(#7833,+183->+2,818[]/33PR/10r,alpoge 25/25,Pal#93d90bf3,LPI96):c#76@2a0cea77(+101[],2,202 01ce8581,HWI605 Phys);a#160@8d847005(+82[],189,627 be5142f4,HWI567);alpoge#373@5bf08cc8(0USD);m0@2539812a(Pal 8f,0 Lean);mgpai22(185f/0 sorry,vibe 16/16 24/24 14f0820e,$x^2+3y^2+3z^2=D$ 557/557,$D\not\equiv 2(3)$,$9\mid D\iff D/9$,$4R^2-4R-2=0$,PR1 Reduced).
 - C84(#7835,+1,004->+3,822[]/38PR/10r,mgpai22#1,alpoge 26/26+#410):c#77@2d32cc95(+91[],88,366 7e00a94c,HWI40);of#39..41@b1b7022d/607560b0/33bbacb1(+243/+265/+282=+790[],LPI02/03/04 Phys);m0#127@94983289(+123[],1,540 ca596f37,HWI599);mgpai22#1@856ef78(Reduced.lean 29/29,370/370);N0:groemer(20/20 9b6a7b4a,$\rho^*=\frac{3+2\sqrt{3}}{2}$),gori7(8/8 83534d4f,$X=7\cot^2\frac{\pi}{7}$,$\operatorname{Vol}_3(8)=\frac{32}{27}(\sqrt{3}+\sqrt{6})$);alpoge#378@d66a5b4a mrg+#410@664093f0;Pulse2 ab42d576.
+- C85(#7837,it59,+771->+4,593[]/44PR/11r,alpoge 28/28+#462,K12 PASS):a#161@512f820d(+82,HWI380,16/16);c#78@7bf0c049(+136,HWI340,33/33);sq#192@e4a3a969(+141,LPI01,11th);c#79@1d0a87ad(+158,HWI204);a#162@fa5b3205(+97,HWI00.2);il#127@23cc05c1(+157,15616,mgpai22 polycube);alpoge#410/#415 mrg+#462@9c96d733;N0:poly(194 df71c373),disk($\sqrt{3}-\frac{3}{2}$,0,$\frac{1}{9}$ 889e522c);Pulse3 5850a144;K12 fix b81cdc8f($\frac{6}{11}$,$H=\frac{31}{121}$,$H^*=\frac{17}{242}$).
 - C75(#7817,+190[]->+1,325[]/19PR/6r,WIP `21/25`):m0#126@dd583881(92[] EllTwist2D,`63,120/63,120` cfa84f96,24/24,$T(g)T(h)=T(gh)+\delta(h)T(gh^{-1})$,$E_5$: $P=(\frac{25}{4},\frac{75}{8}),2P=(\frac{1681}{144},-\frac{62279}{1728})$,$E_{11,13}$: $Q=(\frac{537}{4},-\frac{26109}{8})$,$\Delta=-2^{12}3^{12}\cdot 11\cdot 13^6$,$a_p(E_d)=(\frac{d}{p})a_p(E)$,R24 L2);cont#69@00b444ac(98[] KColOrthSos,`1,270/1,270` 65e91d36,$v_{n+k-1}\le W_n\le t^n W_0$,$4r(r-1)$,`3/5`,`2/3`,$L(M)=-3$,Rezn $(x^2+y^2)M$,$\sum_{i=0}^r s^i+(1-s)\sum_{i=0}^{r-1}(r-i)s^i=r+1$,R27).
 - C63(0bd1e1b2,+89,145,P647-648,AXv1): $9113+89=9202,Q_{iso}^2=I,\frac{64}{25},\frac{33}{25},\frac{27}{29}>\frac{23}{25},\Delta E{\in}[1.2686,1.2705],\frac{1681}{144}$.
 - C62(239ccd34,+248,141,P628-646): $8865+248=9113,\det(DMD)=4^{\sum e_i}\det M,\frac{96953}{12000},\frac{19}{29},\frac{23}{29},\frac{101}{111},\frac{17}{72},J(x)x=0$.
@@ -94,6 +95,6 @@
 ## Slot 4 PI
 - LPI67..72,81..89b,90(alpoge-free),91(opus-pure-lean-H4),92(E6-trop+WV),93(Faulhaber-N1..N6),94(SOP26-V0/V1/V2),95(B3-m0#119-DONE+U1..U5),96(mgpai22);61(V3.2);56@3a80308;48$\mathcal{R}_{\mathrm{split}}$;HWI67($\Delta^3$).
 ## Slot 5 State
-- C84(#7835,+1004->+3822[]/38PR/10r):c#77(91),of#39..41(790,LPI02-04),m0#127(123),mgpai#1,alpoge26/26+#410,WIP12/25,SOP8#176,0al.
-- Next:K12-fix/LPI01,R26B,Palomar,fix-a#156.
-- seq:7835|wip:12/25
+- C85(#7837,+771->+4593[]/44PR/11r):a#161/162,c#78/79,sq#192,il#127,alpoge28/28+#462,K12-PASS(6/11),WIP12/25,SOP8#177,0al/0w.
+- Next:sq#192-CI,alpoge#30,R26B,Palomar,fix-a#156.
+- seq:7837|wip:12/25
