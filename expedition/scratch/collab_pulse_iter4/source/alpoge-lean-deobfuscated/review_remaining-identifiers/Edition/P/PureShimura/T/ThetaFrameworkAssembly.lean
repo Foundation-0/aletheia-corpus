@@ -1,0 +1,22 @@
+/- Reading edition
+Combines a field-automorphism extension principle with chart, theta-ratio and
+Galois-variant lemmas to produce a chart witness and the final framework statement.
+-/
+
+import P.PureShimura.T.TorusTwistsAndUniformHeights
+import P.PureShimura.G.GaloisEquivariantTorusUnits
+import P.PureShimura.R.RootVectorGaloisConjugatePairing
+import P.PureShimura.C.ComplexifiedRationalLieSpans
+
+set_option autoImplicit false
+namespace PureShimura2.FrobeniusChartsAndTransfer.coordDiff
+open LatticeModel
+variable (w : boundedFiberWitnesses)
+theorem alpha_vanishes_on_grade_two : Siegel2.F.GaloisTransitivity := Siegel2.F.complex_automorphism_toolkit Siegel2.F.complex_extensions_and_independence
+include w
+theorem exists_chart_witness : ExistenceStatement := intervalProjection2 w (GaloisTorusUnits.localization_statement_of_count_bound w) (GaloisTorusUnits.auxiliary_bound_of_function_estimate alpha_vanishes_on_grade_two (GaloisTorusUnits.localization_statement_of_count_bound w))
+theorem galois_theta_ratio_of_variant : GaloisEquivThetaRatios := GaloisTorusUnits.norm2 w term_model_exists (GaloisTorusUnits.rational_matrix_statement_of_galois alpha_vanishes_on_grade_two) (GaloisTorusUnits.auxiliary_bound_of_function_estimate alpha_vanishes_on_grade_two (GaloisTorusUnits.localization_statement_of_count_bound w))
+theorem theta_ratio_statement : FrameTorusTranslations := GaloisTorusUnits.theta_ratio_statement w term_model_exists (galois_theta_ratio_of_variant w)
+theorem framework_main_of_theta : heightsStatementFromUniform := heights_from_uniform_assembly w (GaloisTorusUnits.localization_statement_of_count_bound w) (GaloisTorusUnits.auxiliary_bound_of_function_estimate alpha_vanishes_on_grade_two (GaloisTorusUnits.localization_statement_of_count_bound w)) (GaloisTorusUnits.rational_matrix_statement_of_galois alpha_vanishes_on_grade_two) (galois_theta_ratio_of_variant w) selectionMatrix (PureShimura2.FrobeniusChartsAndTransfer.coordDiff.rank_statement_holds alpha_vanishes_on_grade_two)
+
+end PureShimura2.FrobeniusChartsAndTransfer.coordDiff

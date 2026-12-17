@@ -1,0 +1,43 @@
+/- Reading edition
+Combines the proven modular identities and structural lemmas to discharge hypotheses,
+yielding unconditional zero-count bounds and the strip counting bound for modular
+functions.
+-/
+
+import Mathlib
+import P.AdditionalResults.R.RamanujanIdentitiesAndArcInputs
+import P.AdditionalResults.C.ChartFunctionAdjointPairs
+import P.AdditionalResults.Z.ZeroCountTransferRules
+import P.AdditionalResults.F.FrameStabilityClosureProofs
+import P.AdditionalResults.P.PolynomialZeroCountBaseCase
+import P.AdditionalResults.L.LocalDiffeoPathLifting
+import P.AdditionalResults.L.LiftPathCompactBoundary
+import P.AdditionalResults.D.DefinableLiftDecomposition
+import P.AdditionalResults.A.ArgumentCrossingCount
+import P.AdditionalResults.B.BoundedAutomorphicZeroCount
+import P.AdditionalResults.S.SmoothChartsAndAckEightBound
+import P.AdditionalResults.E.EtaProductAndEisensteinBounds
+import P.AdditionalResults.C.ChartExtensionByModularFunctions
+import P.AdditionalResults.L.LocalModularChartsInCompactStrip
+import P.AdditionalResults.H.HighStripChartAssembly
+import P.AdditionalResults.S.StripChartCoveringTower
+import P.AdditionalResults.P.PfaffianCountingForStripCharts
+
+set_option autoImplicit false
+set_option maxSynthPendingDepth 3
+
+namespace EffectiveZilberPink.K.AlgIndependence
+
+theorem modular_identities_unconditional : ModularDifferentialIdentities := modular_identities_holds ModularFiniteness.Z.ramanujan_identities_hold
+
+theorem zero_count_bound_unconditional : ComplexEquationZeroCount :=
+  dominates_ack_seven_proof adjoint_pairs_proof arith_input_proof algebraic_adjoin_rules_proof frame_stability_rules_proof local_diffeo_lifting_holds (path_lifting_of_local_sections local_diffeo_lifting_holds) (zero_count_of_path_lifting adjoint_pairs_proof local_diffeo_lifting_holds (path_lifting_of_local_sections local_diffeo_lifting_holds)) argument_crossing_count_holds
+
+theorem strip_counting_bound_unconditional : ModularStripCountingBound :=
+  modular_strip_counting_bound_proof polynomial_fibre_bound (chart_extension_holds modular_identities_unconditional adjoint_pairs_proof arith_input_proof algebraic_adjoin_rules_proof frame_stability_rules_proof chart_closure_rules_proof
+    (dominates_ack_eight_proof adjoint_pairs_proof arith_input_proof algebraic_adjoin_rules_proof frame_stability_rules_proof zero_count_bound_unconditional)) (local_charts_exist_in_strip modular_identities_unconditional adjoint_pairs_proof chart_closure_rules_proof)
+    (hJCube_of_hJ modular_identities_unconditional adjoint_pairs_proof chart_closure_rules_proof)
+
+theorem isogeny_arithmetic_facts_spec : hProj4 := pfaffian_counting_proof modular_identities_unconditional strip_counting_bound_unconditional
+
+end EffectiveZilberPink.K.AlgIndependence

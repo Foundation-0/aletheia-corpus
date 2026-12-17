@@ -495,3 +495,12 @@ Evidence in `scratch/neurips26_portal_sweep_receipt.txt` (`sha256:2fb7884f`) & `
 | **3** | **`Dynamis-Labs/spectralquant`** (`P694`) | Water-filled integer rounding may omit `<1` prefix-slack correction implied by `M2ML-03` (`f0#97`) saturated bound $\le W-1$ (`E2`). | `HOLD` (`AWAITING_PI_SIGNOFF`) |
 | **4** | **`latrixlabs/flash-hadamard`** (`P695`) | Unsigned Hadamard on non-negative activations can concentrate channel sums (`M2ML-02`, `f0#96`, `siliquant#196`); centred-rotation `H(x-\mu)` test path candidate (`E1`). | `HOLD` (`AWAITING_PI_SIGNOFF`) |
 | **5** | **`FutureMLS-Lab/OSCAR`** (`P693`/`P638`) | 2-bit eigenbasis rotation without PD guard risks binary16-style cliff (`M2ML-02`, `40/40` PD lost undamped vs `0/40` fixed/block); damped-rotation guard candidate (`E3`). | `HOLD` (`AWAITING_PI_SIGNOFF`) |
+
+### §7.6 Collab Pulse 4 Candidates (`collab_pulse_iter4`, `2026-12-16` — Strictly `HOLD` Pending PI Sign-Off, `THIRD_PARTY_PRS=0`)
+
+Evidence in `scratch/collab_pulse_iter4_receipt.txt` (`sha256:419f03b6`) & merged `cartography/collaborator_portals_state.json` (`snapshot=2026-12-16T22:17:37Z`, `sha=b3bfb5e1d580`; `112` Alpöge approvals, `484` unique branch commits, `THIRD_PARTY_PRS=0`).
+
+| Priority | Repo / Target | Exact Candidate Summary & Gate Status | Status |
+| :---: | :--- | :--- | :---: |
+| **1** | **`1337isnot1337/solved-conjectures#2577`** | Staged exact integer-ceiling fix eliminating floating-point rounding drift in threshold check; strictly staged locally pending explicit PI sign-off (`SOP-23`). | `HOLD` (`AWAITING_PI_SIGNOFF`) |
+| **2** | **`mgpai22` (Dickson / Upper-Spectrum Geometry)** | Dickson sufficiency and upper-spectrum geometry candidates identified during Pulse 4 read-only watch; held locally pending PI authorization (`THIRD_PARTY_PRS=0`). | `HOLD` (`AWAITING_PI_SIGNOFF`) |

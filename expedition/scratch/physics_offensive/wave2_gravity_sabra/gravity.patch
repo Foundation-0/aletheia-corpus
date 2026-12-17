@@ -1,0 +1,894 @@
+From 6765c9408389480d88c02a975056e284a072191e Mon Sep 17 00:00:00 2001
+From: Ahraz Arifuddin <shahid@askaconsult.com>
+Date: Wed, 16 Dec 2026 17:38:59 -0600
+Subject: [PATCH] Classify AeST charge inertia and bound the two-moment rank
+ estimate
+
+---
+ studies/aest-inertia-trichotomy/ANALYSIS.md   | 276 +++++++++++++
+ studies/aest-inertia-trichotomy/CERT.json     |  84 ++++
+ .../FUTURE_BACK_UNLOCKS.md                    |  46 +++
+ studies/aest-inertia-trichotomy/README.md     |  53 +++
+ studies/aest-inertia-trichotomy/SHA256SUMS    |   5 +
+ studies/aest-inertia-trichotomy/verify.py     | 370 ++++++++++++++++++
+ 6 files changed, 834 insertions(+)
+ create mode 100644 studies/aest-inertia-trichotomy/ANALYSIS.md
+ create mode 100644 studies/aest-inertia-trichotomy/CERT.json
+ create mode 100644 studies/aest-inertia-trichotomy/FUTURE_BACK_UNLOCKS.md
+ create mode 100644 studies/aest-inertia-trichotomy/README.md
+ create mode 100644 studies/aest-inertia-trichotomy/SHA256SUMS
+ create mode 100644 studies/aest-inertia-trichotomy/verify.py
+
+diff --git a/studies/aest-inertia-trichotomy/ANALYSIS.md b/studies/aest-inertia-trichotomy/ANALYSIS.md
+new file mode 100644
+index 0000000..ceabbda
+--- /dev/null
++++ b/studies/aest-inertia-trichotomy/ANALYSIS.md
+@@ -0,0 +1,276 @@
++# What vanishes at the AeST binding threshold?
++
++## The reduced energy
++
++Take the [Minkowski reduction](../../research/robust-spectral-stability-202612/THEORY.md)
++in units $Q_0=Q=1$, $\mathcal K''=4$. Let $r=k^2(1+z)^2>0$, $0<B<2$,
++$\lambda\ge-1/2$, $b=2-B$, $d=2+B\lambda$ and $v=1/(2Br)$.
++Here $z$ labels a physical wavenumber. No expanding solution enters this
++calculation. In the basis $(\chi,p,P)$, $P$ is the conserved charge.
++
++Substitute $\gamma=p/8$, $\phi=P/(4r)$ and
++$E=((p+P)/(2r)-b\chi)/B$ into the transform in
++[`hessian`](../../research/robust-spectral-stability-202612/verify.py).
++Polarising the resulting energy gives
++
++$$
++\begin{aligned}
++\mathcal H &= p(\gamma+\phi)+(p+P)(E-\phi)-4\gamma^2\\
++&\quad-r[-2\phi^2+BE^2+2bE\chi-b(1+\lambda)\chi^2],\\
++H &= \begin{pmatrix}
++2rbd/B&-b/B&-b/B\\
++-b/B&1/8+v&v\\
++-b/B&v&v-1/(4r)
++\end{pmatrix}.
++\end{aligned}
++$$
++
++Write $A=H_{11}, L=H_{12}, U=H_{13}, V=H_{23}$ using one-based
++indices. Set $T=rd+4(1+\lambda)$ and $S=br\lambda-4(1+\lambda)$.
++The leading minors are $A$, $\Delta_2=bT/(4B)$ and
++$\Delta_3=bS/(16Br)$. The certificate checks the entire polynomial
++identity behind the congruence
++
++$$
++2\mathcal H =
++\frac{(A\chi+Lp+UP)^2}{A}
+++\frac{(\Delta_2p+(AV-LU)P)^2}{A\Delta_2}
+++\frac{\Delta_3}{\Delta_2}P^2.
++$$
++
++Since $d=1+b/2+B(\lambda+1/2)>0$ and $1+\lambda>0$,
++the first two pivots are positive. The triangular change of variables
++is invertible, including when the last coefficient vanishes. Thus
++$S_P=S/(4rT)$ decides the full inertia by Sylvester's law.
++
++| Condition | Inertia $(n_+,n_-,n_0)$ |
++|---|---|
++| $S<0$ | $(2,1,0)$ |
++| $S=0$ | $(2,0,1)$ |
++| $S>0$ | $(3,0,0)$ |
++
++The source lists the zero count second. Here it comes last.
++For $-1/2\le\lambda\le0$ the first row holds throughout. For $\lambda>0$
++there is one transverse crossing at $r_*=4(1+\lambda)/(b\lambda)$,
++since $\partial_r S=b\lambda>0$. At $B=\lambda=1$ it occurs at $8$.
++The fast pair still has $\omega^2=\Delta_2=8$ there.
++
++Why can a momentum minor suggest a different boundary? The $(p,P)$
++determinant is $(br-4)/(32Br^2)$. Its zero lies below $r_*$ whenever
++$r_*$ exists. At $(r,B,\lambda)=(1/2,1/2,-1/2)$ the determinant is
++$-13/16$ and $c_s^2=\partial_r\Delta_2=21/16$. The latter exceeds unity,
++so this example also separates the speed test from $H_{pp}>0$.
++A negative charge direction alone cannot diagnose a propagating ghost.
++At $B=2$ the first row vanishes. At $(3,3,1)$ and $(1,1,-3)$
++the first pivot is negative. These are controls outside the theorem.
++
++## Which rank bound applies?
++
++For a Hermitian split $H=U_0+V_0$, $U_0\succeq0$, the projected
++envelope uses $u=\mathrm{tr}\,U_0$, $t=\mathrm{tr}\,V_0$,
++$F_H=\mathrm{tr}(H^2)$ and a budget $\beta\ge n_+(V_0)$.
++The symbol $\beta$ avoids confusing that budget with $2-B$.
++For $u>0$ and $\tau_H=u+t>0$, the two branches of
++$R_{\rm opt}(u,t,F_H,\beta)$ are
++
++$$
++\begin{cases}
++u^2/(F_H-t^2/\beta) & \beta>0,\ t>0,\ t\tau_H\ge\beta F_H,\\
++\max(0,\tau_H^2/F_H-\beta) & \text{otherwise}.
++\end{cases}
++$$
++
++The target of projection is the compression away from the positive
++space of $V_0$. For the **full** matrix use the spectral split
++$U_0=H_+$, $V_0=-H_-$, $\beta=0$. Indeed $\tau_H>0$ by the diagonal
++entries and $t\le0$. Then $R=\tau_H^2/F_H$. This case follows directly
++by bounding $\tau_H$ by the sum of positive eigenvalues and applying
++Cauchy–Schwarz. A nonzero budget and a choice of projected subspace
++would pose another question. The ratio also depends on the chosen
++coordinate normalisation, whereas inertia survives congruence.
++
++**Exact slack.** Scale by $M=8BrH$, put $w=br$ and denote the diagonal
++by $X=16r^2bd$, $Y=Br+4$, $Z=2b$. The off-diagonals are $-8w,-8w,4$.
++For $\tau=\mathrm{tr}\,M$ and $F=\mathrm{tr}(M^2)$ the ratio is unchanged.
++Expansion gives
++
++$$
++n_+(H)-R
++= \mathbf 1_{S>0}+
++\frac{(X-Y-Z)^2+512(w-B/128)^2+B(32-B/32)}{F}.
++$$
++
++In particular $R<2$ everywhere. The numerator after the indicator is
++$2F-\tau^2$. On the binding surface it is the squared difference of
++the two positive eigenvalues of $M$. The ratio is continuous there,
++so the gap increases by one in the right limit as $r$ passes $r_*$.
++
++On the 96 rational triples in [the certificate](CERT.json) the smallest
++gap is $169/305$ at $(1/2,3/2,2)$, with $\tau_H=21/8$ and $F_H=305/64$.
++There is **no uniform positive gap** on the entire cone. Take
++$r=B=h\downarrow0$, $d=1/(2br^2)$, $\lambda=(d-2)/B$.
++Eventually $S<0$. The diagonal of $M$ tends to $(8,4,4)$, and the
++only surviving off-diagonal pair equals $4$. Thus $R\to2$.
++
++### A sharp bound on the binding surface and the positive side
++
++For $S\ge0$ we have $w>4$. In this region
++
++$$
++1<R<66/65.
++$$
++
++The lower inequality follows from two strictly positive eigenvalues
++and no negative eigenvalue. To prove the upper one put
++$x=B/b>0$, $y=(w-4)/4>0$, so that $\lambda\ge1/y$. Define
++
++$$
++\begin{aligned}
++A_0&=X/w=16rd\ \ge 64(1+y)(1+x+x/y),\\
++t_0&=(Y+Z)/w=x+\frac{2+x}{(1+x)(1+y)},\\
++c_0&=128-\frac{xy}{(1+x)(1+y)^2}.
++\end{aligned}
++$$
++
++The second elementary invariant is
++$(\tau^2-F)/2=X(Y+Z)-128w^2+2B(w-4)$.
++Consequently $(1-1/R)/2=(A_0t_0-c_0)/(A_0+t_0)^2$.
++It suffices to show this is strictly below $1/132$, or equivalently
++
++$$
++(A_0-65t_0)^2+132(c_0-32t_0^2)>0.
++$$
++
++Either $c_0>32t_0^2$ or $A_0>130t_0$ suffices, the latter by expanding
++the square and using $c_0>0$. Here is the partition that supplies them.
++
++1. For $x\ge1$, $t_0\le x+3/2$. The arithmetic–geometric mean gives
++   $A_0/64\ge1+2x+2\sqrt{x(1+x)}>1+2x+2(x+1/4)$.
++   Multiplying by $64$ beats $130(x+3/2)$ by at least $27$.
++2. For $0<x<1$ use
++   $2-t_0=((1+x)(2-x)y-x^2)/((1+x)(1+y))$.
++   If $y\ge3x^2/5$, then $2-t_0\ge y/[3(1+x)(1+y)]$ since
++   $(1+x)(2-x)\ge2$. Hence $32(2-t_0)(2+t_0)>128-c_0$.
++3. If $0<x<1$ and $x^2/4\le y<3x^2/5$, the same identity gives
++   $t_0\le 2+x^2/[2(1+x)]\le9/4$.
++   Now $A_0/64>1+2x+5/(3x)\ge1+\sqrt{40/3}>1+18/5$,
++   enough for $A_0>130t_0$.
++4. If $0<x<1$ and $y<x^2/4$, then $t_0\le5/2$ while
++   $A_0/64>1+2x+4/x\ge7$.
++
++Take $x=33y/32$, $y\downarrow0$, and $\lambda=1/y$ on the surface
++or $\lambda=1/y+1$ above it. Then $(A_0,t_0,c_0)\to(130,2,128)$.
++This attains the limiting ratio $66/65$ in both cases. The infima of
++the slack are therefore $64/65$ on the surface and $129/65$ above it.
++
++### What can the same summaries certify?
++
++The integer bound $\lceil R\rceil$ equals $n_+$ exactly when $S\le0$
++and $\tau^2>F$. In particular, it misses every positive definite case.
++Yet the integer bound is sharp among unrestricted splits with these
++same summaries and $\beta=0$. Here is a construction for every tuple
++arising on our cone. Use $\tau_H,F_H$ again and pad with zeros.
++
++* For $F_H<\tau_H^2$, let $d_0=\sqrt{2F_H-\tau_H^2}$. The diagonal
++  entries $(\tau_H\pm d_0)/2$ are positive. Take $V_0=\mathrm{diag}(t,0)$
++  and $U_0=H-V_0$ for this diagonal representative. Both positive counts
++  are two for $H$ and $U_0$.
++* For $F_H\ge\tau_H^2$, feasibility gives $F_H\le u^2+t^2$
++  because $\mathrm{tr}(U_0V_0)\le0$ and each squared norm is bounded
++  by its squared trace. As $d_0$ ranges from zero to $-t$,
++  $(\tau_H+d_0)^2+d_0^2$ increases from $\tau_H^2$ to $u^2+t^2$.
++  Choose the matching value and take $U_0=\mathrm{diag}(u,0)$,
++  $V_0=\mathrm{diag}(t+d_0,-d_0)$. One positive direction suffices.
++
++These real diagonal representatives need not have the AeST entries.
++For example $(1,1,4)$ and $(0,3,3)$ share both moments. Inferring the
++extra positive direction requires more information, here the signed
++minor. Likewise a common velocity scale would require a dynamical
++relation between the proposed mechanisms.
++
++## Which equation fixes the Jeans exponent?
++
++In the [flat-gauge tracking reduction, section 5](../../research/aest-response-gate-20261112/derivation.md)
++the velocity Hessian is $K=\mathrm{diag}(8a^3,2aBk^2)$, hence
++$\det K=16a^4Bk^2$. This gives positivity at $a,B,k>0$. The
++[comoving Jeans scaling](../../wave10_covariant_jeans_unification.py)
++requires a spatial balance. With $a=(1+z)^{-1}$, a constant quartic
++coefficient $L>0$ and matter density $\rho_0a^{-3}$ it is
++
++$$
++L(k_J/a)^4=4\pi G\rho_0a^{-3}
++\quad\Longrightarrow\quad
++[k_J(a)/k_J(1)]^4=a.
++$$
++
++The positive root gives $(1+z)^{-1/4}$, with the denominator at
++redshift zero. To test necessity, keep $K$ fixed in the pencil
++$V-\omega^2 K$ and take $V=\mathrm{diag}(L(a)k^4/a^4-a^{-3},1)$ in
++normalised units. The choices $L=1$ and $L=a$ yield $k_J^4=a$ and
++$k_J^4=1$. Their velocity determinants agree identically. In contrast,
++holding $r_*$ fixed gives $k_*(a)=a\sqrt{r_*}$. Neither calculation
++supplies a covariant origin for a late halo dispersion or establishes
++early clustering.
++
++## How much information closes the tracking equations?
++
++The [compensated preparations, sections 3–4](../../research/aest-response-gate-20261112/derivation.md)
++already distinguish equal density and momentum from equal pressure.
++Use that specific linear system with $B=\lambda=1$, $Q_0=1$,
++$q=1/(100a^3)$, $1\le a\le2$, $Q=1+q$, $K'=4q$, $r=k^2/a^2>0$,
++$C=q/Q$, $W=QK'$. Here $H$ denotes the Hubble rate and $p$ pressure.
++At fixed time
++
++$$
++\begin{aligned}
++\Phi&=-(D+3Hm)/(2r), &\dot\Phi&=-H\Phi+m/2,\\
++p&=C(D+rZ), &\dot Z&=(Q-H)Z+(q-3)\chi,\\
++\dot D&=-3H(D+p)+3W\dot\Phi-rm, &\dot m&=-3Hm+p+W\Phi.
++\end{aligned}
++$$
++
++At fixed $D,m$ changing $Z$ changes $\dot m$ by $Cr\,\Delta Z$.
++Even at fixed $D,m,p$ changing $\chi$ changes $\dot p$ by
++$Cr(q-3)\Delta\chi$. These are obstructions to an instantaneous
++deterministic law for all preparations on either reduced state.
++
++**Exact inverse.** The Jacobian of $(D,m,Z,\chi)\mapsto(D,m,p,\dot p)$
++has determinant $C^2r^2(q-3)\ne0$. Recover $Z=(p/C-D)/r$, evaluate
++$\dot D$ above, then use
++
++$$
++\chi=\frac{\dot p-\dot C(D+rZ)-C[\dot D-2HrZ+r(Q-H)Z]}{Cr(q-3)}.
++$$
++
++Here $\dot C=-3Hq/Q^2$. The fourth variable is measurable in principle
++through the linear metric equations. Replacing $D,m$ in the output by
++$\Phi,\dot\Phi$ multiplies the determinant by $-1/(4r)$. The Einstein
++trace $p=2[\ddot\Phi+4H\dot\Phi+(2\dot H+3H^2)\Phi]$ then gives
++determinant $-C^2r(q-3)/16$ for the first four successive potential
++values and derivatives $(\Phi,\dot\Phi,\ddot\Phi,\dddot\Phi)$.
++Thus the four-state evolution can be written in these variables with
++known time-dependent background. A linear realisation reproducing all
++potential histories needs at least four independent initial coordinates
++because their derivative data span four dimensions. At $q=0$ the
++determinant vanishes. This argument uses no cold continuation through
++a singularity.
++
++## Why a crossing needs its own test
++
++The zero of $S_P$ is a degeneracy of an energy form. A material caustic
++requires loss of invertibility of a map from labels to positions.
++To test the latter exactly, use the ballistic map
++$x(\ell,t)=\ell+t\,u(\ell)$ with $u(\ell)=\ell^3/L^2-2\ell$, $L>0$,
++and locally uniform initial mass per label around all three preimages.
++The first vanishing derivative occurs at $t=1/2$. At $t=1,x=0$ the
++labels are $-L,0,L$ with Jacobians $2,-1,2$. The stationary action
++$\ell^4/(4L^2)-\ell^2/2$ equals $(\ell^2-L^2)^2/(4L^2)-L^2/4$.
++Even minimisation leaves two tied labels there.
++
++The pushed moments $M_j=\sum u^j/|\partial_\ell x|$ satisfy
++$(M_0,M_1,M_2)=(2,0,L^2)$. Varying $L$ rules out any single-valued
++$M_2=f(M_0,M_1)$ for this family. A single stream gives $M_1^2/M_0=0$.
++An entropy selection could change the continuation. The algebra says
++nothing about which continuation nonlinear AeST selects. This is the
++limit of the obstruction, consistent with the
++[caustic stress control](../../research/value-assessment-20261112/closure/research.md).
+diff --git a/studies/aest-inertia-trichotomy/CERT.json b/studies/aest-inertia-trichotomy/CERT.json
+new file mode 100644
+index 0000000..6b63449
+--- /dev/null
++++ b/studies/aest-inertia-trichotomy/CERT.json
+@@ -0,0 +1,84 @@
++{
++  "bounds": {
++    "S_ge_0_sup": "66/65",
++    "cone_sup": "2"
++  },
++  "checks": {
++    "control": 9,
++    "crossing": 37,
++    "fold": 24,
++    "grid": 386,
++    "jeans": 7,
++    "response": 19,
++    "sharpness": 28,
++    "symbolic": 12
++  },
++  "controls": {
++    "binding_r_at_unit_couplings": 8,
++    "momentum_det": "-13/16",
++    "speed_squared": "21/16",
++    "wrong_sign_det": "-13/112"
++  },
++  "fold_rho_j_second": [
++    [
++      "2",
++      "0",
++      "1"
++    ],
++    [
++      "2",
++      "0",
++      "4"
++    ],
++    [
++      "2",
++      "0",
++      "49/9"
++    ]
++  ],
++  "grid": {
++    "B": [
++      "1/2",
++      "1",
++      "3/2"
++    ],
++    "at_r_B_lambda": [
++      "1/2",
++      "3/2",
++      "2"
++    ],
++    "ceiling": {
++      "1": 2,
++      "2": 94
++    },
++    "inertia": {
++      "2,0,1": 2,
++      "2,1,0": 78,
++      "3,0,0": 16
++    },
++    "lambda": [
++      "-1/2",
++      "0",
++      "1",
++      "2"
++    ],
++    "minimum": "169/305",
++    "r": [
++      "1/2",
++      "1",
++      "2",
++      "5",
++      "7",
++      "8",
++      "9",
++      "16"
++    ],
++    "trace": "21/8",
++    "trace_square_matrix": "305/64"
++  },
++  "total": 522,
++  "tracking": {
++    "jeans_ratio_fourth_power_z1100": "1/1101",
++    "pressure_jacobian": "C^2 r^2 (q-3)"
++  }
++}
+diff --git a/studies/aest-inertia-trichotomy/FUTURE_BACK_UNLOCKS.md b/studies/aest-inertia-trichotomy/FUTURE_BACK_UNLOCKS.md
+new file mode 100644
+index 0000000..5e84455
+--- /dev/null
++++ b/studies/aest-inertia-trichotomy/FUTURE_BACK_UNLOCKS.md
+@@ -0,0 +1,46 @@
++# Tests for a proposed closure
++
++A successful closure would predict the same stress whenever the proposed
++state and background agree. That gives a way to reject a candidate
++before comparing halo scales.
++
++## Recover the missing mode
++
++On the finite-density tracking branch, recover $Z,\chi$ from
++$(D,m,p,\dot p)$ using the [inverse](ANALYSIS.md). Evolve both the
++reconstructed data and the original fields under the same constraints.
++Compare $\Phi$ through its third derivative at the initial time.
++A disagreement in exact arithmetic rejects the coordinate map. As
++$q$ decreases the determinant shrinks like $q^2$ at fixed $r$. A
++reconstruction from noisy data needs an error bound before the test
++can be interpreted. The vacuum endpoint loses rank.
++
++A proposed lower-dimensional ensemble must also stay invariant. For
++a linear moving subspace with columns $E(t)$ and generator $A(t)$,
++test whether every column of $AE-\dot E$ lies in the range of $E$.
++One nonzero residual in the quotient refutes exact invariance. A
++frequency gap alone does not test this condition.
++
++## Separate a Jeans scale from kinetic stability
++
++Derive the spatial and constraint blocks of a candidate action before
++assigning a scale to the velocity determinant. Check the zero-frequency
++reduced pencil at two scale factors and derive its dependence on $a$.
++If the quartic coefficient changes, test the fourth power of the ratio
++against $aL(1)/L(a)$. The controls $L=1$ and $L=a$ agree today and
++separate at every other epoch. A proposed halo mechanism would still
++have to preserve early clustering.
++
++## Decide which streams survive
++
++For a candidate nonlinear continuation, match density and momentum at
++fixed smoothing length across two preparations. Resolve the stress,
++energy budget and entropy production separately as resolution increases.
++The ballistic family gives $M_2=1$ and $4$ at the same $(2,0)$ for
++$L=1,2$. A method that reports the same stress on these reference
++streams has already discarded their velocity dispersion.
++
++A measurement of different stresses at matched state would rule out
++that state as an exact closure. Equal stresses in a finite sample
++cannot establish universality. Only a derived admissibility rule or a
++controlled nonlinear evolution could connect this test to AeST.
+diff --git a/studies/aest-inertia-trichotomy/README.md b/studies/aest-inertia-trichotomy/README.md
+new file mode 100644
+index 0000000..55021c3
+--- /dev/null
++++ b/studies/aest-inertia-trichotomy/README.md
+@@ -0,0 +1,53 @@
++# AeST inertia and the information needed for closure
++
++At $B=\lambda=1$ the reduced energy loses a direction at $r=8$ while
++the fast oscillator still has $\omega^2=8$. What changes sign is the
++curvature left after minimising over the fast pair at fixed charge.
++
++For $r>0$, $0<B<2$ and $\lambda\ge-1/2$, put
++$S=(2-B)r\lambda-4(1+\lambda)$. In **positive, negative, zero** order,
++the inertia is $(2,1,0)$ below $S=0$, $(2,0,1)$ at equality and
++$(3,0,0)$ above. In the repository's canonical coordinates the ratio
++$(\mathrm{tr}\,H)^2/\mathrm{tr}(H^2)$ stays below two. Its sharp upper
++limit on $S\ge0$ is only $66/65$. Even rounding up therefore misses
++the third positive direction throughout $S>0$.
++
++[The proof](ANALYSIS.md) also gives the inverse from density, momentum,
++pressure and its derivative on the specified linear expanding branch.
++A separate three-stream example shows why density and momentum cannot
++determine the stress of arbitrary crossed streams. Deriving a nonlinear
++AeST continuation and a covariant late-time dispersion remains open.
++[Further tests](FUTURE_BACK_UNLOCKS.md) specify what would distinguish
++candidate mechanisms.
++
++## Reproduce the certificate
++
++Run from this directory with Python 3.10 or later. The verifier uses
++only the standard library. It checks Laurent polynomial identities
++coefficient by coefficient and replays rational witnesses. The sign
++arguments and limiting proofs are in the analysis.
++
++```sh
++python3 -I -B verify.py | cmp - CERT.json
++python3 -I -O -B verify.py | cmp - CERT.json
++python3 -I -B -W error verify.py | cmp - CERT.json
++sha256sum -c SHA256SUMS
++```
++
++The 522 checks include 96 rational triples, 12 crossings sampled on
++both sides and at equality, an asymmetric input, a changed energy
++sign and two distinct spatial pencils with identical velocity blocks.
++
++## Scope and prior work
++
++**N1** denotes an exact certificate extending the existing
++[reduced equations](../../research/robust-spectral-stability-202612/THEORY.md)
++and [preparation analysis](../../research/aest-response-gate-20261112/derivation.md).
++**N0** applies to priority for the sharp constant and the derivative
++reconstruction. No independent novelty claim is made.
++
++[Skordis and Złośnik (2021)](https://arxiv.org/abs/2007.00082)
++give the relativistic model. Their [Minkowski stability analysis](https://doi.org/10.1103/PhysRevD.106.104041)
++distinguishes the propagating and nonpropagating modes.
++[Bataki, Skordis and Złośnik (2024)](https://doi.org/10.1103/PhysRevD.110.044015)
++develop the nonlinear Hamiltonian formalism.
+diff --git a/studies/aest-inertia-trichotomy/SHA256SUMS b/studies/aest-inertia-trichotomy/SHA256SUMS
+new file mode 100644
+index 0000000..9e33856
+--- /dev/null
++++ b/studies/aest-inertia-trichotomy/SHA256SUMS
+@@ -0,0 +1,5 @@
++e74c9f09992890e419deb699b551fedafcdb63843b431952f40a19981a682ef1  ANALYSIS.md
++15535af88903bb8c31a2b6d8cfcf9f78a444bf78c44a90bb3f95326009746be3  CERT.json
++7c9de4a293fcbbc08a5f50dd4d5936c9123729384360448311f9026acf912df6  FUTURE_BACK_UNLOCKS.md
++578e91ad7d4e718e84fd13c4900ed77d2a7d635f5401315f2e985261b7b97157  README.md
++43ac2fd5e44baf9119e47e6876a5328a84097c05264dbba7fd2b677e10600e07  verify.py
+diff --git a/studies/aest-inertia-trichotomy/verify.py b/studies/aest-inertia-trichotomy/verify.py
+new file mode 100644
+index 0000000..4ca7ce9
+--- /dev/null
++++ b/studies/aest-inertia-trichotomy/verify.py
+@@ -0,0 +1,370 @@
++"""Rebuild the AeST certificate with exact Laurent polynomials and fractions."""
++
++import json
++from collections import Counter
++from fractions import Fraction as Q
++from itertools import permutations, product
++from math import prod
++
++
++checks = Counter()
++
++
++def check(group, condition, detail):
++    if not condition:
++        raise ValueError(f"{group}: {detail}")
++    checks[group] += 1
++
++
++class Poly:
++    """Sparse rational Laurent polynomials. Only monomials are inverted."""
++
++    def __init__(self, terms):
++        self.terms = {m: Q(c) for m, c in terms.items() if c}
++
++    @staticmethod
++    def lift(value):
++        if isinstance(value, Poly):
++            return value
++        if not isinstance(value, (int, Q)):
++            raise TypeError(value)
++        return Poly({(): value})
++
++    def __eq__(self, other):
++        return self.terms == self.lift(other).terms
++
++    def __add__(self, other):
++        terms = self.terms.copy()
++        for m, c in self.lift(other).terms.items():
++            terms[m] = terms.get(m, 0) + c
++        return Poly(terms)
++
++    __radd__ = __add__
++
++    def __neg__(self):
++        return Poly({m: -c for m, c in self.terms.items()})
++
++    def __sub__(self, other):
++        return self + (-other)
++
++    def __rsub__(self, other):
++        return other + (-self)
++
++    def __mul__(self, other):
++        terms = Counter()
++        for m, c in self.terms.items():
++            for n, d in self.lift(other).terms.items():
++                exps = Counter(dict(m))
++                exps.update(dict(n))
++                key = tuple(sorted((i, e) for i, e in exps.items() if e))
++                terms[key] += c*d
++        return Poly(terms)
++
++    __rmul__ = __mul__
++
++    def __pow__(self, n):
++        if n < 0:
++            (item,) = self.terms.items()
++            m, c = item
++            return Poly({tuple((i, n*e) for i, e in m): c**n})
++        return prod([self]*n, start=self.lift(1))
++
++    def __truediv__(self, other):
++        return self * self.lift(other)**-1
++
++    def __rtruediv__(self, other):
++        return other * self**-1
++
++
++def symbols(names):
++    return [Poly({((s, 1),): 1}) for s in names.split()]
++
++
++def det(matrix):
++    n = len(matrix)
++    total = 0
++    for perm in permutations(range(n)):
++        inversions = sum(perm[i] > perm[j] for i in range(n) for j in range(i+1, n))
++        total += (-1)**inversions * prod(matrix[i][j] for i, j in enumerate(perm))
++    return total
++
++
++def energy(r, B, lam, chi, p, charge, sign=1):
++    b = 2-B
++    gamma, phi = p/8, charge/(4*r)
++    field = ((p+charge)/(2*r)-b*chi)/B
++    lag = 4*gamma**2 + r*(-2*phi**2 + B*field**2 + sign*2*b*field*chi
++                           - b*(1+lam)*chi**2)
++    return p*(gamma+phi) + (p+charge)*(field-phi) - lag
++
++
++def polarise(r, B, lam, sign=1):
++    def value(e):
++        return energy(r, B, lam, *e, sign=sign)
++
++    basis = [tuple(Q(i == j) for i in range(3)) for j in range(3)]
++    return [[value(tuple(x+y for x, y in zip(e, f)))-value(e)-value(f)
++             for f in basis] for e in basis]
++
++
++def hessian(r, B, lam):
++    b, d, v = 2-B, 2+B*lam, 1/(2*B*r)
++    return [[2*r*b*d/B, -b/B, -b/B],
++            [-b/B, Q(1, 8)+v, v],
++            [-b/B, v, v-1/(4*r)]]
++
++
++def moments(h):
++    return sum(row[i] for i, row in enumerate(h)), sum(x*x for row in h for x in row)
++
++
++def symbolic():
++    r, B, lam = symbols("r B lambda")
++    b, d = 2-B, 2+B*lam
++    S, T = b*r*lam-4*(1+lam), r*d+4*(1+lam)
++    h = hessian(r, B, lam)
++    check("symbolic", polarise(r, B, lam) == h, "Legendre polarisation")
++    e = symbols("chi p P")
++    check("symbolic", 2*energy(r, B, lam, *e) ==
++          sum(e[i]*h[i][j]*e[j] for i, j in product(range(3), repeat=2)), "energy")
++    A, L, U = h[0]
++    D, V = h[1][1:]
++    W = h[2][2]
++    minor = A*D-L**2
++    check("symbolic", minor == b*T/(4*B), "fast minor")
++    check("symbolic", det(h) == b*S/(16*B*r), "determinant")
++    check("symbolic", D*W-V**2 == (b*r-4)/(32*B*r**2), "momentum minor")
++    adj_term = D*U**2 - 2*L*U*V + A*V**2
++    check("symbolic", 4*r*T*(minor*W-adj_term) == minor*S, "Schur complement")
++    chi, p, charge = e
++    check("symbolic", 2*A*minor*energy(r, B, lam, *e) ==
++          minor*(A*chi+L*p+U*charge)**2 + (minor*p+(A*V-L*U)*charge)**2
++          + A*det(h)*charge**2, "diagonal congruence")
++
++    M = [[8*B*r*z for z in row] for row in h]
++    X, Y, Z, w = M[0][0], M[1][1], M[2][2], b*r
++    tr, f = moments(M)
++    check("symbolic", tr == 16*r**2*b*d+B*r+4+2*b, "trace")
++    check("symbolic", 2*f-tr**2 == (X-Y-Z)**2 + 512*(w-B/128)**2
++          + B*(32-B/32), "strict two-moment gap")
++    check("symbolic", (tr**2-f)/2 == X*(Y+Z)-128*w**2+2*B*(w-4), "second invariant")
++    check("symbolic", S == (w-4)*lam-4, "crossing orientation")
++    check("symbolic", d == 1+b/2+B*(lam+Q(1, 2)), "positive fast factor")
++
++
++def sharpness():
++    # Normalised variables on and above the Schur surface.
++    x, y, L, X, t, c = symbols("x y L X t c")
++    # L = 1+x. Clear L and (1+y) separately to keep denominators monomial.
++    z, = symbols("z")
++    w = 4*z
++    B, b = 2*x/L, 2/L
++    r = 2*z*L
++    check("sharpness", 16*r*(2+B/y) == 64*z*(L+x/y), "X at binding")
++    check("sharpness", (B*r+4+2*b)/w == x+(1+1/L)/z, "normalised trace")
++    check("sharpness", 2*B*4*y/w**2 == x*y/(L*z**2), "normalised offset")
++    check("sharpness", (X+t)**2-132*(X*t-c) == (X-65*t)**2+132*(c-32*t**2),
++          "discriminant")
++    check("sharpness", (2-x)*(1+x)*(1+y)-(2+x) == (1+x)*(2-x)*y-x**2,
++          "trace deficit")
++    check("sharpness", (1+x)*(2-x) == 2+x*(1-x), "small x")
++    check("sharpness", (x+1)*x-(x+Q(1, 4))**2 == x/2-Q(1, 16), "large x")
++    check("sharpness", 64*(1+Q(18, 5)) > 130*Q(9, 4)
++          and Q(18, 5)**2 < Q(40, 3), "intermediate bound")
++    check("sharpness", (1+y)*(1+x+x/y) == 1+2*x+(1+x)*y+x/y, "AM-GM inputs")
++    check("sharpness", 64*(1+2*x+2*(x+Q(1, 4)))-130*(x+Q(3, 2))
++          == 27+126*(x-1), "large x margin")
++    check("sharpness", (2*x+5/(3*x))**2-Q(40, 3) == (2*x-5/(3*x))**2,
++          "intermediate AM-GM")
++    check("sharpness", 32*(2-t)*(2+t)-x*y/(L*z**2)
++          == (128-x*y/(L*z**2))-32*t**2, "large y margin")
++    check("sharpness", Q(130*2-128, (130+2)**2) == Q(1, 132), "surface limit")
++    for m in (16, 64, 256, 1024):
++        r = B = Q(1, m)
++        lam = (1/(2*(2-B)*r**2)-2)/B
++        h = hessian(r, B, lam)
++        tr, f = moments(h)
++        check("sharpness", lam > 0 and det(h) < 0 and 8*B*r*h[0][0] == 8
++              and 0 < 2-tr**2/f < Q(2, m), "cone limit")
++        y = Q(1, m)
++        x = 33*y/32
++        B, r = 2*x/(1+x), 2*(1+y)*(1+x)
++        for delta in (0, 1):
++            h = hessian(r, B, 1/y+delta)
++            tr, f = moments(h)
++            check("sharpness", (det(h) == 0 if delta == 0 else det(h) > 0)
++                  and 0 < Q(66, 65)-tr**2/f < y, "sharp family")
++
++
++def inertia(h):
++    """Symmetric elimination on the cone. Only the final pivot may vanish."""
++    if h != [list(row) for row in zip(*h)]:
++        raise ValueError("asymmetric input")
++    a = h[0][0]
++    d = h[1][1]-h[0][1]**2/a
++    e = h[1][2]-h[0][1]*h[0][2]/a
++    s = h[2][2]-h[0][2]**2/a-e**2/d
++    pivots = (a, d, s)
++    return (sum(p > 0 for p in pivots), sum(p < 0 for p in pivots),
++            sum(p == 0 for p in pivots)), s
++
++
++def grid():
++    rs = [Q(1, 2), 1, 2, 5, 7, 8, 9, 16]
++    bs = [Q(1, 2), 1, Q(3, 2)]
++    ls = [Q(-1, 2), 0, 1, 2]
++    census, rounded, gaps = Counter(), Counter(), []
++    for row in product(rs, bs, ls):
++        r, B, lam = map(Q, row)
++        h = polarise(r, B, lam)
++        check("grid", h == hessian(r, B, lam), row)
++        S = (2-B)*r*lam-4*(1+lam)
++        T = r*(2+B*lam)+4*(1+lam)
++        signature, s = inertia(h)
++        check("grid", signature == (2+(S > 0), int(S < 0), int(S == 0)), row)
++        check("grid", s == S/(4*r*T), row)
++        tr, f = moments(h)
++        R = tr**2/f
++        check("grid", 0 < R < 2 and (S < 0 or 1 < R < Q(66, 65)), row)
++        gaps.append((signature[0]-R, row, tr, f))
++        census[",".join(map(str, signature))] += 1
++        rounded[str(1+int(R > 1))] += 1
++    gap, point, tr, f = min(gaps)
++    check("grid", census == {"2,1,0": 78, "2,0,1": 2, "3,0,0": 16}, "census")
++    check("grid", (gap, point, tr, f) ==
++          (Q(169, 305), (Q(1, 2), Q(3, 2), 2), Q(21, 8), Q(305, 64)), "minimum")
++    for B, lam in product(bs, (Q(1, 3), Q(1), Q(2), Q(17))):
++        B = Q(B)
++        root = 4*(1+lam)/((2-B)*lam)
++        for shift in (-1, 0, 1):
++            r = root + Q(shift, 10**30)
++            h = polarise(r, B, lam)
++            check("crossing", inertia(h)[0] == {
++                -1: (2, 1, 0), 0: (2, 0, 1), 1: (3, 0, 0)}[shift], (r, B, lam))
++    check("crossing", inertia(polarise(Q(8), Q(1), Q(1))) == ((2, 0, 1), 0), "r=8")
++    return {"r": list(map(str, rs)), "B": list(map(str, bs)), "lambda": list(map(str, ls)),
++            "inertia": census, "ceiling": rounded, "minimum": str(gap),
++            "at_r_B_lambda": list(map(str, point)), "trace": str(tr), "trace_square_matrix": str(f)}
++
++
++def controls():
++    r, B, lam = Q(1, 2), Q(1, 2), Q(-1, 2)
++    h = polarise(r, B, lam)
++    pp = det([row[1:] for row in h[1:]])
++    cs = (2-B)*(2+B*lam)/(4*B)
++    check("control", (pp, cs) == (Q(-13, 16), Q(21, 16)), "momentum sign")
++    check("control", h[1][1] > 0 and inertia(h)[0] == (2, 1, 0), "fast kinetic")
++    edge = polarise(Q(3), Q(2), Q(1))
++    check("control", edge[0] == [0, 0, 0] and det(edge) == 0, "B=2")
++    for row in [(3, 3, 1), (1, 1, -3)]:
++        h = polarise(*map(Q, row))
++        check("control", h[0][0] < 0 and inertia(h)[0] == (1, 2, 0), row)
++    h = polarise(Q(7), Q(1), Q(1))
++    bad = polarise(Q(7), Q(1), Q(1), sign=-1)
++    check("control", det(bad) != det(h), "mixed sign")
++    h[0][2] += 1
++    try:
++        inertia(h)
++    except ValueError as error:
++        check("control", str(error) == "asymmetric input", "symmetry guard")
++    else:
++        raise ValueError("asymmetry accepted")
++    # Two moments alone: same trace and squared norm, distinct positive counts.
++    for diag, count in [((1, 1, 4), 3), ((0, 3, 3), 2)]:
++        check("control", (sum(diag), sum(x*x for x in diag), sum(x > 0 for x in diag))
++              == (6, 18, count), diag)
++    # For u positive, t nonpositive and trace tau = u+t, these diagonals
++    # below cover the two intervals of squared norms for R < 2.
++    tau, d, t = symbols("tau d t")
++    check("sharpness", (tau+d)**2+d**2-tau**2 == 2*d*(tau+d), "one positive")
++    check("sharpness", ((tau+d)/2)**2+((tau-d)/2)**2 == (tau**2+d**2)/2,
++          "two positives")
++    check("sharpness", (tau-t)**2+t**2-tau**2 == -2*t*(tau-t), "upper endpoint")
++    return {"momentum_det": str(pp), "speed_squared": str(cs),
++            "wrong_sign_det": str(det(bad)), "binding_r_at_unit_couplings": 8}
++
++
++def response():
++    a, B, k, r, q, H, W, C, Cd = symbols("a B k r q H W C Cd")
++    check("jeans", det([[8*a**3, 0], [0, 2*a*B*k**2]]) == 16*a**4*B*k**2,
++          "velocity block")
++    # Identical K, different spatial pencils. Only their zeros matter here.
++    for stiffness, k4 in [(1, a), (a, 1)]:
++        potential = [[stiffness*k**4/a**4-a**-3, 0], [0, 1]]
++        check("jeans", a**4*det(potential) == stiffness*(k**4-k4), "quartic balance")
++    for z in (Q(0), Q(1, 2), Q(15), Q(1100)):
++        scale = 1/(1+z)
++        k4 = scale**4*(1+z)**3
++        check("jeans", k4*(1+z) == 1 and (z == 0 or k4 != k4/scale), z)
++    # Rows are coefficients in (D, m, Z, chi). Keep C and Cdot independent.
++    rows = []
++    Hdot, Hddot = -W/2, symbols("Hddot")[0]
++    for i in range(4):
++        D, m, Z, chi = (Q(i == j) for j in range(4))
++        phi = -(D+3*H*m)/(2*r)
++        phid = -H*phi+m/2
++        p = C*(D+r*Z)
++        Dd = -3*H*(D+p)+3*W*phid-r*m
++        md = -3*H*m+p+W*phi
++        Zd = (-H+1+q)*Z+(4*q-3*(1+q))*chi
++        pd = Cd*(D+r*Z)+C*(Dd-2*H*r*Z+r*Zd)
++        # Differentiate both constraints, retaining rdot = -2 H r.
++        check("response", Dd+3*Hdot*m+3*H*md+2*r*(phid-2*H*phi) == 0,
++              "density constraint propagation")
++        phidd = -Hdot*phi-H*phid+md/2
++        check("response", 2*(phidd+4*H*phid+(2*Hdot+3*H**2)*phi) == p,
++              "Einstein trace")
++        phiddd = (pd/2-4*H*phidd-(6*Hdot+3*H**2)*phid-(2*Hddot+6*H*Hdot)*phi)
++        recovered_Z = (p/C-D)/r
++        residual = pd-Cd*(D+r*recovered_Z)-C*(Dd+r*(1+q-3*H)*recovered_Z)
++        check("response", recovered_Z == Z and residual == C*r*(q-3)*chi,
++              "reconstruction")
++        rows.append([D, m, p, pd, phi, phid, phidd, phiddd])
++    J = C**2*r**2*(q-3)
++    check("response", det([row[:4] for row in rows]) == J, "pressure derivative")
++    check("response", det([row[4:6]+row[2:4] for row in rows]) == -J/(4*r),
++          "potential derivatives")
++    check("response", det([row[4:] for row in rows]) == -J/(16*r), "metric jet")
++    check("response", (4*q-3*(1+q)) == q-3, "fourth coupling")
++    check("response", rows[2][2] == C*r and rows[3][2] == 0
++          and rows[3][3] == C*r*(q-3), "hidden directions")
++    for q0 in (Q(1, 100), Q(1, 800)):
++        gain = q0/(1+q0)*36
++        check("response", gain > 0 and gain*(q0-3) < 0, "tracking")
++    return {"pressure_jacobian": "C^2 r^2 (q-3)", "jeans_ratio_fourth_power_z1100": "1/1101"}
++
++
++def crossing():
++    # Cold initial velocities. Push the uniform label density through x=l+u(l).
++    results = []
++    l, u = symbols("l u")
++    check("fold", l+(l**3/u**2-2*l) == l*(l-u)*(l+u)/u**2, "three branches")
++    check("fold", l**4/(4*u**2)-l**2/2 + u**2/4 ==
++          (l**2-u**2)**2/(4*u**2), "tied minimisers")
++    for length in (Q(1), Q(2), Q(7, 3)):
++        moments_out = [Q(0)]*3
++        for label in (-length, Q(0), length):
++            velocity = label**3/length**2-2*label
++            jac = 3*label**2/length**2-1
++            check("fold", label+velocity == 0 and jac != 0, "regular preimage")
++            action = label**4/(4*length**2)-label**2/2
++            check("fold", action == (-length**2/4 if label else 0), "action")
++            for j in range(3):
++                moments_out[j] += velocity**j/abs(jac)
++        check("fold", moments_out == [2, 0, length**2], "moment defect")
++        results.append(list(map(str, moments_out)))
++    check("fold", len({m[2] for m in results}) == 3, "nonunique flux")
++    return results
++
++
++def main():
++    symbolic()
++    sharpness()
++    result = {"grid": grid(), "controls": controls(), "tracking": response(),
++              "fold_rho_j_second": crossing(), "bounds": {"cone_sup": "2", "S_ge_0_sup": "66/65"},
++              "checks": checks, "total": sum(checks.values())}
++    print(json.dumps(result, sort_keys=True, indent=2))
++
++
++if __name__ == "__main__":
++    main()
+-- 
+2.56.0
+

@@ -1,0 +1,31 @@
+/- Reading edition
+Assembles the auxiliary polynomial and valuation estimates into a height matrix bound and
+applies it to prove projective dynamical uniformity.
+-/
+
+import P.AdditionalResults.U.UniformBoundFromExplicitTowers
+import P.AdditionalResults.I.IteratedMapMatrixBounds
+import P.AdditionalResults.V.ValuationCriteriaForSpansAndTraces
+import P.AdditionalResults.D.DerivationsOnTranscendenceBases
+import P.AdditionalResults.J.JacobianBoundsUnderFieldEmbeddings
+import P.AdditionalResults.C.CompatibleValuationSubringsAtLargePrimes
+import P.AdditionalResults.C.CartierReductionProductEstimate
+import P.AdditionalResults.C.CartierOperatorChangeOfCoordinates
+import P.AdditionalResults.R.ResidueFieldsAndReductionOfSpans
+import P.AdditionalResults.C.CartierImagesOfFilteredSpaces
+import P.AdditionalResults.F.FiniteRepresentativesForCartierImages
+import P.AdditionalResults.C.CartierOperatorFrameReduction
+import P.AdditionalResults.R.ReductionOfRecursiveFrameSpaces
+import P.AdditionalResults.R.ResidueBasisTraceAndFrameDescent
+import P.AdditionalResults.J.JacobianValuationsAndUniformDenominators
+import P.AdditionalResults.C.ConsecutiveFilteredSpaceStability
+import P.AdditionalResults.C.CartierSpecializationValuationDescent
+set_option autoImplicit false
+
+namespace DerivationHeights
+open Frame2 in
+theorem matrix_height_statement : HomogeneousReductionInterpolation := matrix_bound_of_stability_and_product fin
+  (frame_reduction_assembly exists_cartier_operator (Frame2.embed2 exists_cartier_operator segre_closed_of_polynomial_maps center2) filteredWindow definingMatrixHeightBound_holds reductionAxioms_holds residue_degree_trace_compat (reduction_of_axioms reductionAxioms_holds) (localPairing reductionAxioms_holds residue_degree_trace_compat) (val reductionAxioms_holds residue_degree_trace_compat exists_cartier_operator segre_closed_of_polynomial_maps center2) cut2 logDerivativeBound_holds)
+theorem uniform_of_matrix_estimates : Uniform3 := uniform_of_height_matrix_bound matrix_height_statement
+
+end DerivationHeights

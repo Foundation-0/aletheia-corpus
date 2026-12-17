@@ -1,0 +1,67 @@
+/- Reading edition
+Imports Mathlib and five project modules and opens and closes a series of namespaces
+without displaying any mathematical declarations.
+-/
+
+import Mathlib
+import P.AdditionalResults.B.BoundedPolynomialClosureProperties
+import P.AdditionalResults.N.NoetherNormalizationOverInfiniteField
+import P.AdditionalResults.A.AlgebraicDependenceDegreeBound
+import P.AdditionalResults.E.EffectiveNullstellensatzDegreeBound
+import P.AdditionalResults.U.UniformNullstellensatzCertificate
+namespace Weierstrass3.B.Grp
+end Weierstrass3.B.Grp
+namespace BoundConditions
+end BoundConditions
+namespace BoundConditions.DegreeBounds11
+end BoundConditions.DegreeBounds11
+namespace BoundConditions.ScalarExtension5
+end BoundConditions.ScalarExtension5
+namespace BoundConditions.AuxiliaryBoundConditions
+end BoundConditions.AuxiliaryBoundConditions
+namespace BoundConditions.FurtherBoundConditions
+end BoundConditions.FurtherBoundConditions
+namespace BoundContext
+end BoundContext
+namespace AuxiliaryFramework
+end AuxiliaryFramework
+namespace AuxiliaryFramework.FrameworkConditions
+end AuxiliaryFramework.FrameworkConditions
+namespace AuxiliaryFramework.FrameworkConsequences
+end AuxiliaryFramework.FrameworkConsequences
+namespace ArithmeticBackground
+end ArithmeticBackground
+namespace SupplementaryContext
+end SupplementaryContext
+namespace SupportingFramework
+end SupportingFramework
+namespace SupportingFramework.SupportingConditions
+end SupportingFramework.SupportingConditions
+namespace ImportedFramework.F.FunctionContext
+end ImportedFramework.F.FunctionContext
+namespace ImportedFramework.K.KernelContext
+end ImportedFramework.K.KernelContext
+namespace ImportedFramework.K.KernelConditions
+end ImportedFramework.K.KernelConditions
+namespace ImportedFramework.K.KernelConsequences
+end ImportedFramework.K.KernelConsequences
+namespace ImportedFramework.K.IsScaledLinearChange
+end ImportedFramework.K.IsScaledLinearChange
+namespace ImportedFramework.K.ArithmeticCompatibleForms
+end ImportedFramework.K.ArithmeticCompatibleForms
+namespace ImportedFramework.K.AdditionalContext
+end ImportedFramework.K.AdditionalContext
+namespace ImportedFramework.K.AdditionalConditions
+end ImportedFramework.K.AdditionalConditions
+namespace ImportedFramework.K.AdditionalConsequences
+end ImportedFramework.K.AdditionalConsequences
+namespace SupplementaryConditions
+end SupplementaryConditions
+namespace SupplementaryConsequences
+end SupplementaryConsequences
+namespace SupplementaryConsequences.B.Z
+end SupplementaryConsequences.B.Z
+namespace SupportingContext.HeightAndValuationLemmas
+end SupportingContext.HeightAndValuationLemmas
+namespace PureShimuraBounds2.K.SupportingConsequences.AdditionalContext
+end PureShimuraBounds2.K.SupportingConsequences.AdditionalContext

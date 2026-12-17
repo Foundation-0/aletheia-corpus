@@ -1,0 +1,34 @@
+/- Reading edition
+Combine the volume and tower results with the differential
+estimates to prove effectivity and rigidity for marked mass.
+-/
+
+import P.GeometricBounds.I.ImportedComponentAssembly
+import P.GeometricBounds.A.AuxiliaryParameterIngredientsPart2
+import P.GeometricBounds.L.LaurentIngredientsAssembly
+import P.GeometricBounds.F.FiltrationDifferentialIngredients
+import P.GeometricBounds.F.FieldArithmeticInputsAssembly
+import P.GeometricBounds.F.FiltrationMassEstimateAssembly
+import P.GeometricBounds.A.AuxiliaryParameterAssemblyPart2
+import P.GeometricBounds.M.MonodromyPackageAssemblyPart2
+import P.GeometricBounds.F.FiltrationTheoremAssembly
+
+namespace ArithmeticCore.MilnorWood2
+
+theorem main_volume_theorem : TowerWeightPositivity :=
+  Core.fiber_and_volume_steps.top additionLawsExistIff closing_condition l2_extension_estimate Core.field_arithmetic_inputs (OrderedLevels.grid_extension_and_elimination additionLawsExistIff).level (OrderedLevels.grid_extension_and_elimination additionLawsExistIff).discPullback
+
+namespace Genus2
+
+theorem tower_existence : TowerFromMarkedModelGrowth :=
+  LaurentBasics.plane_model_presentation_steps.top additionLawsExistIff LaurentBasics.field_arithmetic_inputs (RootMonodromy.pointwise_consequence_of_curve_inputs additionLawsExistIff) (RootMonodromy.monodromy_tower_exists additionLawsExistIff)
+
+theorem genus_ingredients : FiltrationDifferentials.FieldArithmeticInputs := FiltrationDifferentials.assemble_field_arithmetic_inputs LaurentBasics.plane_model_presentation_steps additionLawsExistIff LaurentBasics.field_arithmetic_inputs (RootMonodromy.pointwise_consequence_of_curve_inputs additionLawsExistIff)
+  LaurentFiltrations.gradedFamily Core.field_arithmetic_inputs (OrderedLevels.grid_extension_and_elimination additionLawsExistIff).discPullback
+
+theorem marked_mass_effectivity_and_rigidity : MarkedMassEffectivityAndRigidity :=
+  have h := FiltrationDifferentials.differential_metric_steps.top additionLawsExistIff genus_ingredients independent_differential_extension
+  mass_estimate_of_weighted_bounds additionLawsExistIff LaurentFiltrations.gradedFamily.hBoxAux4 h.1 h.2
+
+end Genus2
+end ArithmeticCore.MilnorWood2

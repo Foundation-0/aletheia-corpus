@@ -1,0 +1,122 @@
+/- Reading edition
+For globally minimal models, the weighted discriminant product divides the conductor,
+which divides 1728 times that product. Also bounds Tamagawa indices and verifies an
+example with conductor 11 and Tamagawa product 5.
+-/
+
+module
+public import P.Consequences.E.EffectiveConductorCountingAssembly
+public import P.Consequences.T.TorsionProductsAndLargeImage
+public import P.Consequences.T.TateFormDiscriminantCaseBounds
+public import P.Consequences.A.AdditiveReductionInvariantDivisibility
+public import P.Consequences.C.ConductorAndWeightedRadicalComparison
+public import P.Consequences.K.KodairaTypeIIAndIVIndex
+public import P.Consequences.E.EvenStarReductionCoordinateCovers
+public import P.Consequences.O.OddStarReductionCover
+public import P.Consequences.S.SingularPointDiscriminantDivisibility
+public import P.Consequences.E.ExceptionalStarReductionCovers
+public import P.Consequences.P.PadicPointCoversAndSubgroupIndex
+public import P.Consequences.P.PadicSingularCoordinatesAtOrigin
+public import P.Consequences.S.ShearToMakeAllCoefficientsDivisible
+public import P.Consequences.P.PadicSlopeAndAdditionBounds
+public import P.Consequences.P.PadicDivisibilityOfShiftedProducts
+public import P.Consequences.C.ConductorElevenFromLocalFormula
+public import P.Consequences.L.LocalIndexOfConductorElevenCurve
+public import P.Consequences.G.GoodReductionLocalIndexOne
+public import P.Consequences.W.WeightedCosetCoverIndexBound
+public import P.Consequences.N.NonsingularReductionUnderVariableChange
+public import P.Consequences.C.ConductorBoundsFromTateModels
+public import P.Consequences.I.IntegralWeierstrassModelExistence
+public import P.Consequences.P.PadicChangesAndGlobalMinimality
+public import P.Consequences.P.PadicSingularReductionStability
+public import P.Consequences.M.MultiplicativeIndexFromCosetCriteria
+public import P.Consequences.P.PadicQuadraticIntegralityAndOddOrders
+public import P.Consequences.P.PadicTruncatedSizeAndNonsingularity
+public import P.Consequences.S.SingularReductionFromSmallBInvariants
+public import P.Consequences.P.PadicMultiplicativeReductionModel
+public import P.Consequences.N.NonsingularReductionClosure
+public import P.Consequences.S.SingularReductionAdditionFromStability
+public import P.Consequences.P.PadicVariableChangeInvariance
+public import P.Consequences.S.StarModelCoordinateDivisibility
+public import P.Consequences.E.ExactStarModelB8Order
+public import P.Consequences.S.SingularReductionPointDifference
+public import P.Consequences.G.GlobalLocalIndexBounds
+public import P.Consequences.T.ThreeAdicTateDiscriminantBounds
+public import P.Consequences.T.ThreeAdicStarDiscriminantReduction
+public import P.Consequences.T.ThreeAdicExceptionalStarDiscriminants
+public import P.Consequences.T.TwoAdicStarTypeDiscriminantCaps
+public import P.Consequences.T.TwoAdicDiscriminantExclusions
+public import P.Consequences.T.TwoAdicDiscriminantNondivisibility
+public import P.Consequences.T.TwoAdicDiscriminantValuationBound
+public import P.Consequences.T.TwoAdicTypeIIIDiscriminantBounds
+
+@[expose] public section
+
+namespace ArithmeticResults
+
+open ArithmeticResults.ConductorCount2
+
+theorem preliminary_corollary : MinimalModelExists :=
+  exists_minimal_weierstrass_model conductor_variable_change_invariant
+
+theorem divisibility_assembly_input : TateNormalFormExists := global_minimality_excludes_local_drop exists_tate_form_or_scalable_model
+
+theorem joint_input_of_auxiliary_results : AdditiveDiscValuationBound :=
+  combine_small_prime_discriminant_bounds (non_type_i_bounds_of_star_bound star_invariant_bounds)
+    (tate_formulas_from_additive_cases exceptional_additive_invariants type_i_star_c4_and_discriminant star_invariant_bounds)
+    (fun _ => tate_discriminant_bound_two two_adic_discriminant_exclusions typeIII_and_typeIIIStar_disc_bounds
+      two_adic_star_disc_caps (two_adic_weierstrass_disc_bound exact_b8_order_of_star_conditions)
+      (even_index_two_adic_bound exact_b8_order_of_star_conditions))
+    fun _ => tate_discriminant_bound_three three_adic_tate_discriminant_bounds three_adic_exceptional_star_bounds
+      (three_adic_star_disc_of_b8_order exact_b8_order_of_star_conditions)
+
+theorem paired_result_of_joint_inputs : MinimalModelConductorExponentBounds :=
+  conductor_bounds_of_tate_data conductor_component_formula divisibility_assembly_input joint_input_of_auxiliary_results
+
+theorem conductor_pos_and_weighted_radical_dvd : PositiveConductorAndWeightedRadicalDvd :=
+  (conductor_radical_bounds_of_local paired_result_of_joint_inputs).1
+
+theorem conductor_dvd_1728_mul_weighted_radical : ConductorDivides1728WeightedRadical :=
+  (conductor_radical_bounds_of_local paired_result_of_joint_inputs).2
+
+theorem auxiliary_corollary_of_composition : NonsingularPointsSubgroup :=
+  nonsingular_closure_of_singular_add (singular_add_of_stability singular_reduction_of_close_x)
+
+theorem common_input_of_three_results : TamagawaIndexInvariant :=
+  reduction_change_of_point_equiv exists_variable_change_add_equiv singular_reduction_of_close_x
+    padic_variable_change_iff
+
+theorem input_for_joint_specialization : SumLandsInNonsingular := addition_bound_of_slope_norm singular_coordinates_lt_one
+
+theorem auxiliary_input_for_joint_implication : PositiveStarCoordinateDivisibility := star_coordinate_divisibility_of_split padic_product_divisibility
+
+theorem joint_implication_of_auxiliary_inputs : additiveTamagawaReduction :=
+  combine_tate_index_cases exists_variable_change_all_div_p
+    (index_bound_of_point_cover weighted_coset_index_bound singular_coordinates_lt_one) additive_reduction_index_cases
+    (exceptional_star_covers_of_dvd padic_product_divisibility)
+    (zero_star_cover_of_divisibility padic_product_divisibility)
+    (odd_star_cover_of_coordinate_criteria auxiliary_input_for_joint_implication (singular_point_difference_bound auxiliary_input_for_joint_implication))
+    (even_star_cover_of_coordinate_criteria padic_product_divisibility auxiliary_input_for_joint_implication
+      (singular_point_difference_bound auxiliary_input_for_joint_implication))
+
+theorem first_joint_of_common_input : AdditiveTamagawaBound :=
+  joint_implication_of_auxiliary_inputs common_input_of_three_results input_for_joint_specialization
+
+theorem second_joint_implication : multiplicativeTamagawaReduction :=
+  combine_zero_and_positive_type_i_cases local_index_one_of_good_reduction exists_model_b8_assoc_disc fun h =>
+    multiplicative_index_of_coset_criteria weighted_coset_index_bound singular_reduction_norm_x_lt_one
+      (odd_order_result_of_split_divisibility padic_product_divisibility)
+      (nonsingularity_of_size_comparison h singular_reduction_norm_x_lt_one)
+
+theorem second_joint_of_common_input : MultiplicativeTamagawaBound :=
+  second_joint_implication common_input_of_three_results truncated_x_addition_law
+
+theorem local_index_and_tamagawa_divisor_bounds : TamagawaDivisorBound :=
+  global_index_bounds divisibility_assembly_input joint_input_of_auxiliary_results common_input_of_three_results
+    first_joint_of_common_input second_joint_of_common_input
+
+theorem paired_corollary_of_joint_results : Conductor11Example :=
+  ⟨elevenCurve_conductor_of_local_formula conductor_component_formula,
+    elevenCurve_local_indices auxiliary_corollary_of_composition second_joint_of_common_input⟩
+
+end ArithmeticResults
