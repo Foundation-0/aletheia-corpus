@@ -1,0 +1,23 @@
+# LPI-133 Findings — Erdős #616 (Primary) & Erdős #644 (Companion)
+- **Verdict:** `NEW_THEOREM + OBSTRUCTION` (unconditional regime closures + star rigidity + exact walls; full conjectures honestly remain open).
+- **Live-Open Anti-Dup (2026-12-18):** `#616` (`EHT91`, $3r/16 \le t(r) \le r/5 + O(1)$): OPEN, 0 forum claims, 0 FC PRs, 0 hits in `atlas-lean`/`1337`/`0thernes`/`hexagon`/`palomar`, `sop19_interpose_616.json`; `#644` (`EFKT92`/`FKW99`, $f(k,7)\sim 3k/4$ & $f(k,r)\sim c_r k$): OPEN, 0 claims, 1 lit-bounds PR `#10604` only, 0 external hits, `sop19_interpose_644.json`.
+- **Cross-Corpus Convergence:** `quotient-lp-bounds PR#5` Farkas peeling (Track S204) $\times$ `siliquant`/`math0#159,#185` minimax Venn LP duality $\times$ `Track S21h` pure-`Init` Lean 4.36.0 exact-witness compilation.
+
+## Verbatim Theorems (All 13 Machine-Checked in Lean 4.36.0)
+1. **Universal $s$-Intersecting Lemma (`s_intersecting_tau_bound`):** Non-empty $r$-uniform $s$-intersecting ($s\ge 2$) $H$ with $\tau(H)\ge t\ge 1 \implies (s-1)(t-1) < r$.
+2. **#616 Universal Helly-Order Farkas Bounds (`erdos616_universal_helly_caseB`, `caseA`):** For all $m\ge 4$ with `HasLocal3r3 H r` and min $(m-2)$-intersection $q$: Case B ($t\le q\le 2t-2$) gives $2(m-1)q + 2(m(m-4)+2)(t-1) \le 2(m-3)r + 4$; Case A ($\neg\,m$-int) gives $m(m-2)q \le 2(m-3)r + 4$.
+3. **#616 Theorem 616.1 — Complete 4-Intersecting Closure (`erdos616_four_intersecting_closure`):** Every non-empty 4-intersecting $r$-uniform $H$ ($r\ge 3$) with `HasLocal3r3 H r` and $\tau(H)\ge t\ge 2$ satisfies **$11t \le 2r + 9$** (strictly below `EHT91`'s $3r/16$ for all $r\ge 176$).
+4. **#616 Theorem 616.2 — Pairwise & Triple Closure (`erdos616_full_pairwise_closure`, `m4_triple_bound`):** For min pairwise intersection $s$: always $5t \le r + 4$ (clean `EHT91` recovery); if $9s \ge 10t$, then **$16t \le 3r + 12$** (exact $3/16$); for any 4-empty tuple, $3s + 2|E_0\cap E_2\cap E_3| \le r + 2$ (closing $6\max(y_0,y_1)\ge 7t$ at $16t \le 3r + 6$).
+5. **#616 Theorem 616.3 — Complement-Design Star Rigidity (`erdos616_complement_star_rigidity`):** For all $t\ge 2$, every $t$-uniform hypergraph on $[3t-1]$ covering all $(t-1)$-subsets with no 3-edge cover is a **star** ($\exists c,\forall E\in H, c\in E$), via 2-step $KG(2t-1,t-1)$ connectivity; blocks core-plus-private constructions above $3/16$ on $[3t-1]$.
+6. **#616 Exact $k$-Edge Symmetric All-4-Empty LP:** $r_{\min}(k) = 6 - 4/(k-2)$ ($k\ge 4$: $k=6\mapsto 5$, $k=7\mapsto 26/5\implies 5/26 < 1/5$, $k=8\mapsto 16/3\implies 3/16$).
+7. **#644 Theorem 644.1 — Sharpened Fano Static Killing (`erdos644_fano_static_killing`):** Under $P(7,2)$, any $E_0,E_1,E_2$ with $E_0\cap E_1\cap E_2=\emptyset$ force **$\tau(H) \le \lfloor|E_0\cup E_1\cup E_2|/2\rfloor + 1$** (sharpened from $+2$ to $+1$).
+8. **#644 Theorem 644.2 — Exact $\alpha\ge 1/2$ Closure (`erdos644_alpha_half_closure`):** Under $P(7,2)$ on $k$-uniform $H$, if $\forall E,E', 2|E\cap E'|\ge k$, then **$\tau(H) \le \lfloor 3k/4\rfloor + 1$** (matches `FKW99`'s $f(4m,7)\ge 3m+1$ to the exact integer); companion universal lower bound $f(k,r)\ge \lceil\frac{\gamma(r)}{1-\gamma(r)}k\rceil$ with $\gamma(7)=3/7$.
+
+## Exact Obstructions
+- **#616 Knife-Edge Wall ($m=4, s\in[t,\frac{10}{9}t), \max(y_0,y_1)<\frac{7}{6}t$):** 5-edge pentagon ($C_5/\overline{C_5}$) and 6-edge symmetric triple Venn LPs both survive at $r=5t$; non-Corner-A private families $\{C_v\}$ admit Hadamard-like $|C_u\cap C_v|=t$.
+- **#644 Walls:** Bounded $\tau^*$ under $P(r,2)$ refuted by $PG(\lceil r/2\rceil, q)$ hyperplanes; static 5-edge AM-GM wall $2/\sqrt{5}>7/8$; adaptive 4-edge rectangle $E_1=A\sqcup B, E_2=C\sqcup D, E_3=A\sqcup C, E_4=B\sqcup D$ hits $7/8$; naive vertex blow-up $H^{(2)}$ breaks $P(r,2)$ on two stars.
+
+## Verification & SHA-256 Receipts
+- **Lean 4.36.0 (`Erdos616And644.lean`, 2330L, pure `Init`):** `lake build` RC=0 (0 errors/warnings), `leanchecker --fresh Erdos616And644` RC=0, forbidden scan `sorry=admit=axiom=native_decide=unsafe=0`, all 13 main theorems depend ONLY on `[propext, Classical.choice, Quot.sound]`.
+- **3x R4 Dual Exact Oracles (`-I -B`, `-I -O -B`, `-I -B -W error`):** `oracle_a_616_644.py` (`Fraction`, 338L) & `oracle_b_616_644.py` (pure `int`, 244L, zero shared code): 6/6 PASS byte-identical, 0 floats, 0 bare asserts, 5 adversarial negative controls rejected, `PYCACHE=0`.
+- **SHA-256:** `REPORT.md` `8bbffbcabe64be88296f1cd374e8d2ca1247d735f052525523baac1bd48b765d`; `Erdos616And644.lean` `39c3ee9b7094f0fae52fa1fd109dc41ad7200184828d92a8ccef3fbd07a88808`; `oracle_a_616_644.py` `7b2bd6e62f123edc81a7709957e32a2e996faa6ed6f7ef17930720460794edea`; `oracle_b_616_644.py` `a104c2f4e08deafaec22fd95885dcfbdecda48533dd02c40467d3b59588c403d`.

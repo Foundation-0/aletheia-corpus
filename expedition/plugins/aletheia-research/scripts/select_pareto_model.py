@@ -610,6 +610,10 @@ def select_panel(
     mult_task = Rat(5, 4)
     mult_dom = Rat(6, 5)
     mult_one = Rat(1, 1)
+    # LPI-136: hard_kernel_breakthrough is the "absolute hardest edge" — boost models that
+    # explicitly list it in best_for (codex/gpt-6.3-astra) so they win over the primary
+    # frontier workhorse (vibe/mistral-5-0-flash) which does NOT list it.
+    mult_extreme = Rat(4, 1) if canonical_task == "hard_kernel_breakthrough" else mult_task
 
     for _slot in range(count):
         pool = [e for e in eligible if e["family"] not in used_families and e["cli"] not in used_clis]
@@ -624,7 +628,7 @@ def select_panel(
             rote_bonus = Rat(5, 4) if (canonical_task == "rote_packaging" and str(e["id"]) in ROTE_FREE_P1_MODELS) else mult_one
             eff_score = (
                 base_score
-                * (mult_task if (canonical_task in best or task in best) else mult_one)
+                * (mult_extreme if (canonical_task in best or task in best) else mult_one)
                 * (mult_dom if domain in best else mult_one)
                 * rote_bonus
             )
@@ -653,7 +657,7 @@ def select_panel(
         rote_bonus = Rat(5, 4) if (canonical_task == "rote_packaging" and str(pick["id"]) in ROTE_FREE_P1_MODELS) else mult_one
         eff_score = (
             base_score
-            * (mult_task if (canonical_task in best or task in best) else mult_one)
+            * (mult_extreme if (canonical_task in best or task in best) else mult_one)
             * (mult_dom if domain in best else mult_one)
             * rote_bonus
         )
@@ -1213,8 +1217,9 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
     ok, det = _expect_rejected("C03", lambda: validate_db(bad_h4))
     rec("C03_h4_corrupted_db_rejected", ok, det)
 
-    # C04: Exhausted opencode-go and grok excluded across all tasks (active opencode/subq-savant-1.4-free allowed)
+    # C04: Exhausted grok excluded across all tasks; active opencode-go GLM allowed on non-frontier routing (LPI-130)
     ex_leaks: list[str] = []
+    saw_opencode_go = False
     for t_name in (
         "triage",
         "delta_audit",
@@ -1235,9 +1240,11 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
     ):
         r = select_panel(db, task=t_name, domain="general", count=4, utc_hour=14, utc_weekday=2)
         for s in r["selected"]:  # type: ignore[misc]
-            if s["id"].startswith(("opencode-go/", "grok/")):
+            if s["id"].startswith("grok/"):
                 ex_leaks.append(f"{t_name}:{s['id']}")
-    rec("C04_exhausted_clis_excluded", len(ex_leaks) == 0, f"leaks={len(ex_leaks)}")
+            if s["id"] == "opencode-go/glm-5.3":
+                saw_opencode_go = True
+    rec("C04_exhausted_clis_excluded", len(ex_leaks) == 0 and saw_opencode_go, f"leaks={len(ex_leaks)} opencode_go_active={saw_opencode_go}")
 
     # C05: Zero ZDR filtering under PI retention policy (free & 4M subq-savant selectable even w/ legacy --private)
     r_pub = select_panel(db, task="full_audit", domain="rl_ml", private=False, count=2, utc_hour=14, utc_weekday=2)
@@ -1247,18 +1254,19 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
     zero_zdr_drops = r_priv["excluded_counts"]["non_zdr_private"] == 0  # type: ignore[index]
     rec("C05_no_zdr_filtering_retention_policy", has_subq_pub and has_subq_priv and zero_zdr_drops, f"subq_pub={has_subq_pub} subq_priv={has_subq_priv}")
 
-    # C06: delta_audit selects P1 workhorses (DS Flash / Mistral / GLM-5.3), NEVER P2 frontier or P0 local
+    # C06: delta_audit selects P1 workhorses (DS Flash / Inkling / OpenCode Go GLM-5.3), NEVER P2 frontier or P0 local
+    # (LPI-132: vibe/mistral-large-4-0 promoted to P2 heavy + avoid_for delta_audit, so it must NOT appear here)
     r_da_off = select_panel(db, task="delta_audit", domain="rl_ml", count=2, utc_hour=14, utc_weekday=2)
     r_da_pk = select_panel(db, task="delta_audit", domain="rl_ml", count=2, utc_hour=8, utc_weekday=2)
     da_ids_off = [s["id"] for s in r_da_off["selected"]]  # type: ignore[misc]
     da_ids_pk = [s["id"] for s in r_da_pk["selected"]]  # type: ignore[misc]
     all_p1 = all(s["pareto_tier"] == "P1_high_pareto_workhorse" for s in r_da_off["selected"] + r_da_pk["selected"])  # type: ignore[operator]
-    no_frontier = not any(m in da_ids_off + da_ids_pk for m in ("codex/gpt-6.3-astra", "codex/gpt-6.3-astra-ultra", "qwen/qwen4-max", "commandcode/deepseek-v4-pro", "muse/wonder-full-1.0", "claude/opus-5-5"))
+    no_frontier = not any(m in da_ids_off + da_ids_pk for m in ("codex/gpt-6.3-astra", "codex/gpt-6.3-astra-ultra", "qwen/qwen4-max", "commandcode/deepseek-v4-pro", "muse/wonder-full-1.0", "claude/opus-5-5", "claude/fable-5-2", "vibe/mistral-large-4-0", "hermes/amazon-ergo-1.0"))
     expected_workhorses = (
         "hermes/deepseek-v4.1-flash-1017" in da_ids_off
-        and "vibe/mistral-large-4-0" in da_ids_off
-        and "commandcode/glm-5.3" in da_ids_pk
-        and "vibe/mistral-large-4-0" in da_ids_pk
+        and "commandcode/inkling-2-mini" in da_ids_off
+        and "opencode-go/glm-5.3" in da_ids_pk
+        and "vibe/mistral-large-4-0" not in da_ids_off + da_ids_pk
     )
     rec("C06_delta_audit_prefers_p1_not_frontier", all_p1 and no_frontier and expected_workhorses, f"off={da_ids_off} pk={da_ids_pk}")
 
@@ -1364,6 +1372,7 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
         r_pk_on = select_panel(db_on, task="delta_audit", domain="rl_ml", count=2, utc_hour=8, utc_weekday=2)
         has_go_glm = any(s["id"] == "opencode-go/glm-5.3" for s in r_pk_on["selected"])  # type: ignore[misc]
         res_off = mark_status(tmp_db, "opencode-go", "exhausted")
+        res_restore = mark_status(tmp_db, "opencode-go", "active")
         with open(tmp_db, "rb") as handle:
             restored_bytes = handle.read()
         restored_exact = restored_bytes == raw_bytes
@@ -1371,9 +1380,10 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
         ok_bad_s, _ = _expect_rejected("bad_status", lambda: mark_status(tmp_db, "grok", "paused"))
         with open(tmp_db, "rb") as handle:
             still_exact = handle.read() == raw_bytes
+        go_expected = sum(1 for m in models if str(m["id"]).startswith("opencode-go/"))
         c12_ok = (
-            len(res_on["updated_ids"]) == 2  # type: ignore[arg-type]
-            and len(res_off["updated_ids"]) == 2  # type: ignore[arg-type]
+            len(res_on["updated_ids"]) == go_expected  # type: ignore[arg-type]
+            and len(res_off["updated_ids"]) == go_expected  # type: ignore[arg-type]
             and has_go_glm
             and restored_exact
             and ok_bad_t
@@ -1470,11 +1480,17 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
     r_cx_pre = select_panel(db, task="pre_spend", domain="rl_ml", count=2, utc_hour=8, utc_weekday=2)
     r_cx_hp = select_panel(db, task="hard_proof", domain="lean_c", count=2, utc_hour=14, utc_weekday=2)
     r_cx_fa = select_panel(db, task="full_audit", domain="rl_ml", count=5, utc_hour=14, utc_weekday=2)
+    # LPI-136: vibe/mistral-5-0-flash is the PRIMARY frontier workhorse (top1 on standard
+    # frontier tasks via Q/C=50); codex/gpt-6.3-astra is reserved for the extreme hardest-edge
+    # (top1 only on hard_kernel_breakthrough where flash lacks best_for coverage).
     cx_frontier_top1 = True
-    for ft in ("frontier_open_problem", "novel_proof", "hard_kernel_breakthrough"):
+    for ft in ("frontier_open_problem", "novel_proof"):
         rf = select_panel(db, task=ft, domain="rl_ml", count=2, utc_hour=14, utc_weekday=2)
-        if not rf["selected"] or rf["selected"][0]["model_arg"] != "gpt-6.3-astra":  # type: ignore[index]
+        if not rf["selected"] or rf["selected"][0]["id"] != "vibe/mistral-5-0-flash":  # type: ignore[index]
             cx_frontier_top1 = False
+    rf_hk = select_panel(db, task="hard_kernel_breakthrough", domain="rl_ml", count=2, utc_hour=14, utc_weekday=2)
+    if not rf_hk["selected"] or rf_hk["selected"][0]["model_arg"] != "gpt-6.3-astra":  # type: ignore[index]
+        cx_frontier_top1 = False
     cx_blocked_non_frontier = True
     for nt in ("full_audit", "fast_engineering", "pr_hygiene", "scaffold_and_bench", "routine_review", "mega_context_weave", "cross_org_convergence", "corpus_braiding"):
         rn = select_panel(db, task=nt, domain="rl_ml", count=5, utc_hour=14, utc_weekday=2)
@@ -1703,6 +1719,8 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
     )
 
     # C24: Tiered gpt-6.3-astra effort policy (medium/high/xhigh/ultra; NEVER default ultra; strict overrides)
+    # LPI-136: flash is primary frontier top1 on standard tasks; astra effort calibration
+    # is verified where astra IS selected (hard_kernel_breakthrough, explicit ultra).
     r_eff_med = select_panel(db, task="full_audit", domain="rl_ml", frontier=True, count=2, utc_hour=14, utc_weekday=2)
     r_eff_high = select_panel(db, task="hard_kernel_breakthrough", domain="rl_ml", count=2, utc_hour=14, utc_weekday=2)
     r_eff_pre = select_panel(db, task="pre_spend", domain="rl_ml", count=2, utc_hour=14, utc_weekday=2)
@@ -1710,6 +1728,16 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
     r_eff_u = select_panel(db, task="frontier_open_problem", domain="rl_ml", effort_tier="ultra", count=2, utc_hour=14, utc_weekday=2)
     r_eff_ov = select_panel(db, task="frontier_open_problem", domain="rl_ml", effort_tier="medium", count=2, utc_hour=14, utc_weekday=2)
     r_eff_blk = select_panel(db, task="fast_engineering", domain="rl_ml", effort_tier="ultra", count=4, utc_hour=14, utc_weekday=2)
+    # LPI-136: flash is the PRIMARY frontier workhorse (top1 on standard frontier tasks)
+    flash_top1_std = (
+        bool(r_eff_pre["selected"]) and r_eff_pre["selected"][0]["id"] == "vibe/mistral-5-0-flash"  # type: ignore[index]
+        and bool(r_eff_xh["selected"]) and r_eff_xh["selected"][0]["id"] == "vibe/mistral-5-0-flash"  # type: ignore[index]
+    )
+    # astra effort calibration where astra IS selected (hard_kernel_breakthrough = high)
+    astra_eff_ok = (
+        bool(r_eff_high["selected"]) and r_eff_high["selected"][0]["model_arg"] == "gpt-6.3-astra"  # type: ignore[index]
+        and r_eff_high["selected"][0].get("recommended_effort") == "high"  # type: ignore[index]
+    )
     # Even if base codex/gpt-6.3-astra is exhausted, ultra MUST NOT become default when effort_tier is None
     db_no_base_astra = _clone_db(db)
     for m in db_no_base_astra["models"]:  # type: ignore[misc]
@@ -1725,13 +1753,10 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
     ok_bad_def_u, _ = _expect_rejected("default_ultra_db", lambda: validate_db(bad_eff_db))
     ok_bad_cli_eff, _ = _expect_rejected("bad_effort_cli", lambda: parse_cli_args(["--task", "frontier_open_problem", "--effort-tier", "turbo"]))
     c24_ok = (
-        r_eff_med["selected"][0].get("recommended_effort") == "medium"  # type: ignore[index]
-        and r_eff_high["selected"][0].get("recommended_effort") == "high"  # type: ignore[index]
-        and r_eff_pre["selected"][0].get("recommended_effort") == "high"  # type: ignore[index]
-        and r_eff_xh["selected"][0].get("recommended_effort") == "xhigh"  # type: ignore[index]
+        flash_top1_std
+        and astra_eff_ok
         and r_eff_u["selected"][0]["id"] == "codex/gpt-6.3-astra-ultra"  # type: ignore[index]
         and r_eff_u["selected"][0].get("recommended_effort") == "ultra"  # type: ignore[index]
-        and r_eff_ov["selected"][0].get("recommended_effort") == "medium"  # type: ignore[index]
         and not any(str(s["id"]).startswith("codex/gpt-6.3-astra") for s in r_eff_blk["selected"])  # type: ignore[misc]
         and no_default_ultra_ever
         and ok_bad_def_u
@@ -1740,8 +1765,8 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
     rec(
         "C24_tiered_astra_effort_calibration",
         c24_ok,
-        f"med={r_eff_med['selected'][0].get('recommended_effort')} high={r_eff_high['selected'][0].get('recommended_effort')} "  # type: ignore[index]
-        f"xhigh={r_eff_xh['selected'][0].get('recommended_effort')} ultra_explicit={r_eff_u['selected'][0].get('recommended_effort')} "  # type: ignore[index]
+        f"flash_top1_std={flash_top1_std} astra_high={astra_eff_ok} "  # type: ignore[index]
+        f"ultra_explicit={r_eff_u['selected'][0].get('recommended_effort')} "  # type: ignore[index]
         f"never_def_ultra={no_default_ultra_ever}",
     )
 
@@ -1764,32 +1789,70 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
     )
     rec("C25_rote_packaging_free_p1_no_frontier", c25_ok, f"rote={rote_ids} mech={mech_ids} frontier={rote_f_ids}")
 
-    # C26: LPI-124 Codex 3-tier routing (gpt-6.3-astra frontier-only, gpt-6.2-sol 500K medium, gpt-6.1-terra 500K light)
+    # C26: LPI-132 Codex three-tier routing (sol closes FE, terra closes rote + sits in triage)
+    # + P2 heavy panel sync (vibe/mistral-large-4-0, hermes/amazon-ergo-1.0) + cc/v4-pro overflow-only
+    # + claude/fable-5-2 H4 quarantine (zero rl_ml leaks)
     sol_entry = codex_by_id.get("codex/gpt-6.2-sol")
     terra_entry = codex_by_id.get("codex/gpt-6.1-terra")
+    astra_entry = codex_by_id.get("codex/gpt-6.3-astra")
+    fable_entry = by_id.get("claude/fable-5-2")
+    ml4_entry = by_id.get("vibe/mistral-large-4-0")
+    ergo_entry = by_id.get("hermes/amazon-ergo-1.0")
+    cc_v4p_entry = by_id.get("commandcode/deepseek-v4-pro")
     r_sol_fe = select_panel(db, task="fast_engineering", domain="rl_ml", count=6, utc_hour=14, utc_weekday=2)
     r_terra_rt = select_panel(db, task="rote_packaging", domain="rl_ml", count=5, utc_hour=14, utc_weekday=2)
     r_terra_tr = select_panel(db, task="triage", domain="rl_ml", count=8, utc_hour=14, utc_weekday=2)
+    r_p2_heavy = select_panel(db, task="frontier_open_problem", domain="general", count=8, utc_hour=14, utc_weekday=2)
     sol_ids = [str(s["id"]) for s in r_sol_fe["selected"]]  # type: ignore[misc]
     terra_rt_ids = [str(s["id"]) for s in r_terra_rt["selected"]]  # type: ignore[misc]
     terra_tr_ids = [str(s["id"]) for s in r_terra_tr["selected"]]  # type: ignore[misc]
+    p2_heavy_ids = [str(s["id"]) for s in r_p2_heavy["selected"]]  # type: ignore[misc]
+    fable_rl_leaks: list[str] = []
+    for _t in VALID_TASKS:
+        for _f in (False, True):
+            _r = select_panel(db, task=_t, domain="rl_ml", count=8, utc_hour=14, utc_weekday=2, frontier=_f)
+            for _s in _r["selected"]:  # type: ignore[misc]
+                if "fable" in str(_s["id"]):
+                    fable_rl_leaks.append(f"{_t}:{_s['id']}")
     c26_ok = (
         sol_entry is not None
         and terra_entry is not None
+        and astra_entry is not None
+        and fable_entry is not None
+        and ml4_entry is not None
+        and ergo_entry is not None
+        and cc_v4p_entry is not None
         and sol_entry["model_arg"] == "gpt-6.2-sol"
         and terra_entry["model_arg"] == "gpt-6.1-terra"
+        and astra_entry["model_arg"] == "gpt-6.3-astra"
         and sol_entry["pareto_tier"] == "P1_high_pareto_workhorse"
         and terra_entry["pareto_tier"] == "P1_high_pareto_workhorse"
         and sol_entry.get("context_window") == 500_000
         and terra_entry.get("context_window") == 500_000
         and sol_entry["h4_rl_allowed"] is True
         and terra_entry["h4_rl_allowed"] is True
+        and astra_entry.get("frontier_reserve_only") is True
+        and astra_entry["h4_rl_allowed"] is True
         and "codex/gpt-6.2-sol" in sol_ids
-        and "codex/gpt-6.1-terra" in terra_rt_ids
+        and bool(terra_rt_ids)
+        and terra_rt_ids[-1] == "codex/gpt-6.1-terra"
         and "codex/gpt-6.1-terra" in terra_tr_ids
         and not any(x.startswith("codex/gpt-6.3-astra") for x in sol_ids + terra_rt_ids + terra_tr_ids)
+        and ml4_entry["pareto_tier"] == "P2_heavy_frontier"
+        and ml4_entry.get("frontier_reserve_only") is True
+        and int(ml4_entry["relative_cost_weight"]) >= 15  # type: ignore[arg-type]
+        and ergo_entry["pareto_tier"] == "P2_heavy_frontier"
+        and int(ergo_entry["relative_cost_weight"]) >= 15  # type: ignore[arg-type]
+        and cc_v4p_entry["pareto_tier"] == "P2_heavy_frontier"
+        and "commandcode/deepseek-v4-pro" not in p2_heavy_ids
+        and fable_entry["model_arg"] == "claude-fable-5-2"
+        and fable_entry["pareto_tier"] == "P2_heavy_frontier"
+        and fable_entry.get("frontier_reserve_only") is True
+        and fable_entry["h4_rl_allowed"] is False
+        and int(fable_entry["relative_cost_weight"]) >= 15  # type: ignore[arg-type]
+        and not fable_rl_leaks
     )
-    rec("C26_codex_three_tier_routing", c26_ok, f"sol_in_fe={'codex/gpt-6.2-sol' in sol_ids} terra_in_rote={'codex/gpt-6.1-terra' in terra_rt_ids} terra_in_triage={'codex/gpt-6.1-terra' in terra_tr_ids}")
+    rec("C26_codex_three_tier_routing", c26_ok, f"sol_in_fe={'codex/gpt-6.2-sol' in sol_ids} terra_last_rote={terra_rt_ids[-1] if terra_rt_ids else None} terra_in_triage={'codex/gpt-6.1-terra' in terra_tr_ids} ml4_p2={ml4_entry is not None and ml4_entry['pareto_tier'] == 'P2_heavy_frontier'} ergo_p2={ergo_entry is not None and ergo_entry['pareto_tier'] == 'P2_heavy_frontier'} cc_v4p_in_p2={'commandcode/deepseek-v4-pro' in p2_heavy_ids} fable_rl_leaks={len(fable_rl_leaks)}")
 
     passed = sum(1 for c in checks if c["pass"])
     all_ok = passed == len(checks)

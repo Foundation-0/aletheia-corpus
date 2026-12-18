@@ -504,3 +504,13 @@ Evidence in `scratch/collab_pulse_iter4_receipt.txt` (`sha256:419f03b6`) & merge
 | :---: | :--- | :--- | :---: |
 | **1** | **`1337isnot1337/solved-conjectures#2577`** | Staged exact integer-ceiling fix eliminating floating-point rounding drift in threshold check; strictly staged locally pending explicit PI sign-off (`SOP-23`). | `HOLD` (`AWAITING_PI_SIGNOFF`) |
 | **2** | **`mgpai22` (Dickson / Upper-Spectrum Geometry)** | Dickson sufficiency and upper-spectrum geometry candidates identified during Pulse 4 read-only watch; held locally pending PI authorization (`THIRD_PARTY_PRS=0`). | `HOLD` (`AWAITING_PI_SIGNOFF`) |
+
+### §7.7 Cycle 104 5-Portal Upstream PR Opportunities (`LPI-133`, `2026-12-18` — Strictly `HOLD` Pending PI Sign-Off, `THIRD_PARTY_PRS=0`)
+
+Evidence in `scratch/ergo_bell_periods/FINDINGS.md` (`c0a8d4f4`), `scratch/wave2_oph_physics_fable/FINDINGS.md` (`3c4e1489`), & `scratch/wave2_erdos361_{qwen,q3_proof}/FINDINGS.md` (`18e842ef`/`af902070`); zero third-party PRs, issues, or comments opened.
+
+| Priority | Repo / Target | Exact Candidate Summary & Local Verification Anchor (`N1`) | Status |
+| :---: | :--- | :--- | :---: |
+| **1** | **`google-deepmind/formal-conjectures` (`OEIS/54767.lean`)** (`P706`, `math0#189`) | Bell periods mod $p^s$ (`PR #10278` companion; local `Foundation-0/math0#189@ea3458e` pure-`Init` `BellPeriods.lean` `leanchecker --fresh OK`): 2-adic tower $a(2^s)=3\cdot 2^s$ ($s\ge 2$) & `(1,1,0)` mod-3 defect law $v_2(B_{n+3\cdot 2^s}-B_n)=s$ + odd-$p$ Hensel lifting $a(p^s)=p^{s-1}(p^p-1)/(p-1)$ + `a(1)..a(5)` Touchard/Pascal-shift `decide +kernel` certificates (`61` exact certs `3x R4 PASS` `f3be0b2f`). | `HOLD` (`AWAITING_PI_SIGNOFF`) |
+| **2** | **`FloatingPragma/observer-patch-holography`** (`P704`, `continuum#86`) | Three bounded physics/algebra notes: (a) `#1078` finite Jacobson stationarity exact counterexample $\delta(S+K)[e_i-e_j]=(C_i-C_j)\ln 5$ at fixed $V$ (`FEDERATION_LEVEL{0,1,2}.npz`); (b) `Z6Descent.lean:79` seam-net holonomy obstruction ($2.A_5$ embeds in all 4 $G_\Gamma$, flat cocycles coboundaries); (c) `A5OPH.lean:936` `SimpleDims` compact simple $\dim\le 12$ proof gap (missing from Mathlib `v4.29.1`). | `HOLD` (`AWAITING_PI_SIGNOFF`) |
+| **3** | **`erdosproblems.com/361` & `arXiv:2612.28414v1` authors** (`P703`, `math0#187`) | Forum typo note on `erdosproblems.com/361` + author correspondence/note on `arXiv:2612.28414v1`: exact $d>1/2$ involution reduction $V_G(\nu;d)=(d-1/2)+B_G(\nu;1-d)$ and uncapped exact Q3 verification $F_{1/2}(n)=\lceil n/6\rceil+1$ for all even $32\le n\le 96$ with corrected exception set $\{2,12,16,18,22,24,30\}$ (`3x R4` `032ba5d8` / `96ecdf99`). | `HOLD` (`AWAITING_PI_SIGNOFF`) |

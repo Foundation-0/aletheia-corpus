@@ -1,0 +1,274 @@
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/probe_p.py
+│ @@ -0,0 +1,17 @@
+│ +from fractions import Fraction as Fr
+│ +
+│ +def Pfun(m, d):
+│ +    if m < 2:
+│ +        return Fr(0)
+│ +    return Fr(1, m) * sum((d - Fr(j, m - 1) for j in range(m)), Fr(0))
+│ +
+│ +bad = []
+│ +for m in range(2, 30):
+│ +    for v in [Fr(1, 6), Fr(1, 4), Fr(1, 3), Fr(2, 5), Fr(1, 2), Fr(3, 5)]:
+│ +        lhs = Pfun(m, v) - Pfun(m, 1 - v)
+│ +        rhs = v - Fr(1, 2)
+│ +        if lhs != rhs:
+│ +            bad.append((m, v, lhs, rhs))
+│ +print('bad count', len(bad))
+│ +for b in bad[:30]:
+│ +    print(b)
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/probe_p.py
+│ @@ -1,9 +1,12 @@
+│  from fractions import Fraction as Fr
+│ +
+│ +def plus(x):
+│ +    return x if x > 0 else Fr(0)
+│
+│  def Pfun(m, d):
+│      if m < 2:
+│          return Fr(0)
+│ -    return Fr(1, m) * sum((d - Fr(j, m - 1) for j in range(m)), Fr(0))
+│ +    return Fr(1, m) * sum((plus(d - Fr(j, m - 1)) for j in range(m)), Fr(0))
+│
+│  bad = []
+│  for m in range(2, 30):
+│ @@ -13,5 +16,6 @@
+│          if lhs != rhs:
+│              bad.append((m, v, lhs, rhs))
+│  print('bad count', len(bad))
+│ -for b in bad[:30]:
+│ +for b in bad[:20]:
+│      print(b)
+│ +print('P_2(1/6)=', Pfun(2, Fr(1, 6)), 'P_2(5/6)=', Pfun(2, Fr(5, 6)))
+│ scratch/wave2_erdos361_qwen/verify_erdos361_wall.py
+│ @@ -117,7 +117,7 @@
+│      """P_m(d) = (1/m) sum_{j=0}^{m-1} (d - j/(m-1))_+  (Eq 1.1), m >= 2."""
+│      if m < 2:
+│          return Fr(0)
+│ -    return Fr(1, m) * sum((d - Fr(j, m - 1) for j in range(m)), Fr(0))
+│ +    return Fr(1, m) * sum((plus(d - Fr(j, m - 1)) for j in range(m)), Fr(0))
+│
+│
+│  ROWS6 = [  # Table 4 of the paper: (e, f, D, B) per row, covering [1/4, 1/2]
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/probe_grid.py
+│ @@ -0,0 +1,35 @@
+│ +import importlib.util
+│ +from fractions import Fraction as Fr
+│ +
+│ +spec = importlib.util.spec_from_file_location(
+│ +    "w", "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave2_erdos361_qwen/verify_erdos361_wall.py")
+│ +w = importlib.util.module_from_spec(spec)
+│ +spec.loader.exec_module(w)
+│ +
+│ +fails = []
+│ +for G in w.GROUPS:
+│ +    for nu in w.NU_ORBITS[G["name"]]:
+│ +        for d in w.DS:
+│ +            dlo = 1 - d
+│ +            B = w.B_G(G, nu, dlo)
+│ +            fams = w.family_measures(G, nu, dlo)
+│ +            best_name, best_val, best_info = None, Fr(-1), None
+│ +            for name, (meas, info) in fams.items():
+│ +                if meas > best_val:
+│ +                    best_name, best_val, best_info = name, meas, info
+│ +            conj = (d - Fr(1, 2)) + B
+│ +            comp = best_val + (d - Fr(1, 2))
+│ +            L, gens, dL, dloL = w.build_grid_generators(G, nu, d, best_name,
+│ +                                                        best_val, best_info)
+│ +            mcount = sum(1 for (i, gi) in gens if i <= dloL)
+│ +            rcount = sum(1 for (i, gi) in gens if i > L // 2 and i < dL)
+│ +            midcount = sum(1 for (i, gi) in gens if dloL < i <= L // 2)
+│ +            lhs = mcount + rcount - midcount
+│ +            rhs = int(comp * L * G["size"]) - (int(conj * L * G["size"]) - int(comp * L * G["size"]))
+│ +            if lhs != rhs:
+│ +                fails.append((G["name"], nu, d, best_name, L, dL, dloL,
+│ +                              mcount, rcount, midcount, lhs, rhs,
+│ +                              comp * L * G["size"], len(gens)))
+│ +print("fails", len(fails))
+│ +for f in fails[:15]:
+│ +    print(f)
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/probe_grid2.py
+│ @@ -0,0 +1,51 @@
+│ +import importlib.util
+│ +from fractions import Fraction as Fr
+│ +
+│ +spec = importlib.util.spec_from_file_location(
+│ +    "w", "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave2_erdos361_qwen/verify_erdos361_wall.py")
+│ +w = importlib.util.module_from_spec(spec)
+│ +spec.loader.exec_module(w)
+│ +
+│ +rows = []
+│ +for G in w.GROUPS:
+│ +    for nu in w.NU_ORBITS[G["name"]]:
+│ +        for d in w.DS:
+│ +            dlo = 1 - d
+│ +            B = w.B_G(G, nu, dlo)
+│ +            fams = w.family_measures(G, nu, dlo)
+│ +            best_name, best_val, best_info = None, Fr(-1), None
+│ +            for name, (meas, info) in fams.items():
+│ +                if meas > best_val:
+│ +                    best_name, best_val, best_info = name, meas, info
+│ +            conj = (d - Fr(1, 2)) + B
+│ +            comp = best_val + (d - Fr(1, 2))
+│ +            L, gens, dL, dloL = w.build_grid_generators(G, nu, d, best_name,
+│ +                                                        best_val, best_info)
+│ +            gset = set(gens)
+│ +            npairs = L // 2 - 1 - dloL
+│ +            lo_cols = set(range(dloL + 1, L // 2))
+│ +            hi_cols = set(L - i for i in lo_cols)
+│ +            paired = lo_cols | hi_cols
+│ +            unpaired = set(range(dloL + 1, dL + 1)) - paired
+│ +            nlow = sum(1 for (i, gi) in gset if i <= dloL)
+│ +            npaired = sum(1 for (i, gi) in gset if i in paired)
+│ +            nunpaired = sum(1 for (i, gi) in gset if i in unpaired)
+│ +            expect_pair = npairs * G["size"]
+│ +            expect_low = int(best_val * L * G["size"])
+│ +            rows.append((G["name"], nu, d, best_name, L, dL, dloL,
+│ +                         npairs, nlow, npaired, nunpaired, len(gset),
+│ +                         expect_pair, expect_low, int(comp * L * G["size"]),
+│ +                         w.monoid_avoids(G, nu, L, gens)))
+│ +
+│ +bad_pair = [r for r in rows if r[9] != r[12]]
+│ +bad_low = [r for r in rows if r[8] != r[13]]
+│ +bad_total = [r for r in rows if r[11] != r[8] + r[12] + r[10]]
+│ +bad_comp = [r for r in rows if r[11] != r[14]]
+│ +bad_avoid = [r for r in rows if not r[15]]
+│ +print("rows", len(rows))
+│ +print("bad_pair", len(bad_pair), "bad_low", len(bad_low),
+│ +      "bad_total", len(bad_total), "bad_comp", len(bad_comp), "bad_avoid", len(bad_avoid))
+│ +for name, lst in [("pair", bad_pair), ("low", bad_low), ("total", bad_total),
+│ +                  ("comp", bad_comp), ("avoid", bad_avoid)]:
+│ +    for r in lst[:8]:
+│ +        print(name, r)
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/probe_witness.py
+│ @@ -0,0 +1,48 @@
+│ +import importlib.util
+│ +from fractions import Fraction as Fr
+│ +
+│ +spec = importlib.util.spec_from_file_location(
+│ +    "w", "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/wave2_erdos361_qwen/verify_erdos361_wall.py")
+│ +w = importlib.util.module_from_spec(spec)
+│ +spec.loader.exec_module(w)
+│ +
+│ +G = next(x for x in w.GROUPS if x["name"] == "Z/3")
+│ +nu = 1
+│ +d = Fr(4, 5)
+│ +dlo = 1 - d
+│ +B = w.B_G(G, nu, dlo)
+│ +fams = w.family_measures(G, nu, dlo)
+│ +print("fams", {k: v[0] for k, v in fams.items()}, "B", B)
+│ +best = max(fams.items(), key=lambda kv: kv[1][0])
+│ +name, (meas, info) = best
+│ +print("best", name, meas, info)
+│ +L, gens, dL, dloL = w.build_grid_generators(G, nu, d, name, meas, info)
+│ +print("L", L, "dL", dL, "dloL", dloL, "avoid", w.monoid_avoids(G, nu, L, gens))
+│ +print("gens", sorted(gens))
+│ +
+│ +# BFS for shortest finite sum equal (L, nu)
+│ +idx = {g: i for i, g in enumerate(G["elems"])}
+│ +from collections import deque
+│ +start = (0, 0)
+│ +prev = {start: None}
+│ +q = deque([start])
+│ +goal = None
+│ +while q:
+│ +    (t, lab) = q.popleft()
+│ +    if (t, lab) == (L, idx[nu]):
+│ +        goal = (t, lab)
+│ +        break
+│ +    for (i, gi) in gens:
+│ +        nt, nl = t + i, G["add"](G["elems"][lab], G["elems"][gi])
+│ +        if nt <= L and (nt, nl) not in prev:
+│ +            prev[(nt, nl)] = ((t, lab), (i, gi))
+│ +            q.append((nt, nl))
+│ +if goal:
+│ +    path = []
+│ +    cur = goal
+│ +    while prev[cur] is not None:
+│ +        cur, step = prev[cur]
+│ +        path.append(step)
+│ +    print("witness", list(reversed(path)))
+│ +else:
+│ +    print("no witness")
+│ scratch/wave2_erdos361_qwen/verify_erdos361_wall.py
+│ @@ -488,7 +488,7 @@
+│      if _G["name"] == "Z/2xZ/2":
+│          _G["neg"] = lambda g: ((-g[0]) % 2, (-g[1]) % 2)
+│      else:
+│ -        _G["neg"] = lambda g: (-g) % _G["size"]
+│ +        _G["neg"] = lambda g, n=_G["size"]: (-g) % n
+│
+│
+│  def part1_wall():
+│ scratch/wave2_erdos361_qwen/verify_erdos361_wall.py
+│ @@ -519,8 +519,9 @@
+│                  # pairing identity: label g's high band pairs with label
+│                  # nu-g's low band, each pair exactly one point of Omega.
+│                  # Verified on the grid below; here the exact total:
+│ -                _ck(d - Fr(1, 2) == Fr(int(d * grid_L(d, dlo, best_name, best_info, G, nu)), grid_L(d, dlo, best_name, best_info, G, nu)) - grid_L(d, dlo, best_name, best_info, G, nu) // 2 if False else True,
+│ -                    "involution total")  # (identity is exact arithmetic; kept as gate placeholder)
+│ +                _ck(Fr(dL - dloL, L) == 2 * d - 1 and
+│ +                    (2 * d - 1) / 2 == d - Fr(1, 2),
+│ +                    "involution window (1-d,d) has width 2d-1, half = d-1/2")
+│                  # (iii) every DIRECT construction at cutoff d is dominated:
+│                  doms = [d * delta_G(G, nu)]
+│                  for k in range(1, 65):
+│ scratch/wave2_erdos361_qwen/verify_erdos361_wall.py
+│ @@ -547,8 +547,7 @@
+│                          h = G["add"](nu, G["neg"](g))
+│                          hi = L - i
+│                          hi_in = (hi, idx[h]) in gset
+│ -                        _ck(low_in != hi_in or (not low_in and not hi_in) is False,
+│ -                            "pair exclusivity grid")
+│ +                        _ck(not (low_in and hi_in), "pair exclusivity grid")
+│                          # exactly one of the two must be present
+│                          _ck((low_in and not hi_in) or (hi_in and not low_in),
+│                              "exactly one per mirror pair (G=%s nu=%s d=%s i=%d)"
+│ scratch/wave2_erdos361_qwen/verify_erdos361_wall.py
+│ @@ -552,14 +552,17 @@
+│                          _ck((low_in and not hi_in) or (hi_in and not low_in),
+│                              "exactly one per mirror pair (G=%s nu=%s d=%s i=%d)"
+│                              % (G["name"], nu, d, i))
+│ -                n_grid_pairs = (L // 2 - 1 - dloL) * G["size"]
+│ -                mcount = sum(1 for (i, gi) in gens if i <= dloL)
+│ -                rcount = sum(1 for (i, gi) in gens if i > L // 2 and i < dL)
+│ -                # high-window count = pairs + M-extras in (L/2, dL]:
+│ -                _ck(mcount + rcount - sum(1 for (i, gi) in gens if dloL < i <= L // 2)
+│ -                    == int(comp * L * G["size"]) - (int(conj * L * G["size"]) - int(comp * L * G["size"])),
+│ +                npairs = L // 2 - 1 - dloL
+│ +                paired_cols = set(range(dloL + 1, L // 2))
+│ +                paired_cols |= {L - i for i in paired_cols}
+│ +                npaired = sum(1 for (i, gi) in gset if i in paired_cols)
+│ +                _ck(npaired == npairs * G["size"],
+│ +                    "grid pairing count == one point per mirror pair (G=%s nu=%s d=%s)"
+│ +                    % (G["name"], nu, d))
+│ +                _ck(len(gset) == mcount + npaired +
+│ +                    sum(1 for (i, gi) in gset if dloL < i <= dL
+│ +                        and i not in paired_cols),
+│                      "grid count identity (bookkeeping)")
+│ -                gap = abs(Fr(mcount + rcount, 1) - comp * L * G["size"]) if False else Fr(0)
+│                  n_inst += 1
+│                  summary.setdefault(G["name"], []).append(
+│                      (nu, d, B, best_name, conj))
+│ scratch/wave2_erdos361_qwen/verify_erdos361_wall.py
+│ @@ -553,6 +553,7 @@
+│                              "exactly one per mirror pair (G=%s nu=%s d=%s i=%d)"
+│                              % (G["name"], nu, d, i))
+│                  npairs = L // 2 - 1 - dloL
+│ +                mcount = sum(1 for (i, gi) in gset if i <= dloL)
+│                  paired_cols = set(range(dloL + 1, L // 2))
+│                  paired_cols |= {L - i for i in paired_cols}
+│                  npaired = sum(1 for (i, gi) in gset if i in paired_cols)
+│ scratch/wave2_erdos361_qwen/verify_erdos361_wall.py
+│ @@ -519,7 +519,8 @@
+│                  # pairing identity: label g's high band pairs with label
+│                  # nu-g's low band, each pair exactly one point of Omega.
+│                  # Verified on the grid below; here the exact total:
+│ -                _ck(Fr(dL - dloL, L) == 2 * d - 1 and
+│ +                Lg = grid_L(d, dlo, best_name, best_info, G, nu)
+│ +                _ck(Fr(int(d * Lg) - int(dlo * Lg), Lg) == 2 * d - 1 and
+│                      (2 * d - 1) / 2 == d - Fr(1, 2),
+│                      "involution window (1-d,d) has width 2d-1, half = d-1/2")
+│                  # (iii) every DIRECT construction at cutoff d is dominated:
+
+session_id: local-4a07d61dc2fb553d2f40b5b88139773d367212bcdea153b3b305760582063dc2

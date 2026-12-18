@@ -55,7 +55,7 @@ DEFAULT_MODELS = {
     "qwen": "qwen4-max",
     "claude": "claude-opus-5-5",
     "opencode": "opencode-go/glm-5.3",
-    "vibe": "mistral-large-4-0",
+    "vibe": "mistral-5-0-flash",
     "devin": "fusion-gpt-6-2-astra-high-sidekick-swe-2-1-medium",
     "codex": "gpt-6.3-astra",
 }

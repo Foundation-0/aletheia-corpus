@@ -33,3 +33,28 @@
 | **CommandCode** | GOAT $10 | DeepSeek V4 Pro / GLM-5.3 | boosted DeepSeek V4.1 Flash | Qwen3.7 Flash · Inkling-2-Mini | Inkling/MiMo/Hy4/Ling (scarce elsewhere) |
 
 **Rule of thumb:** GLM-5.3 anchor everywhere cheap; DeepSeek V4.1 Flash for volume off-peak; Claude Opus/GPT-6 Astra only on tiers that include them; free/stealth models never for private code.
+
+## 5. LPI-132 Routing Sync (2026-12-18) — Pareto DB 45 active / 2 exhausted
+| Change | Detail |
+|---|---|
+| **Vibe `mistral-large-4-0` → P2 heavy** | Tier `P1→P2_heavy_frontier`, cost weight `3→16`, `frontier_reserve_only=true`, quality `S-→S`; `best_for` now frontier (`frontier_open_problem`/`hard_proof`/`novel_proof`/`pre_spend`/`full_audit`), `avoid_for` `triage`+`delta_audit` — **no longer a delta_audit/triage workhorse** |
+| **Vibe new P1 flash tier** | `vibe/mistral-5-0-flash` (cost 2) + `vibe/mistral-5-0-nano` (cost 1) registered as `P1_high_pareto_workhorse` |
+| **Hermes exact live slugs** | `model_arg` now vendor-exact: `mistralai/mistral-5-flash` (NO `mistral-5-mini` exists live), `mistralai/mistral-5-nano`, `z-ai/glm-5.3`, `deepseek/deepseek-v4.1-flash-1017`, `upstage/solar-mini-4-5:free`, `tencent/hy4-flash`; new `hermes/deepseek-v4.1-flash-1214` (arg `deepseek/deepseek-v4.1-flash-1214`) — live `~deepseek/deepseek-flash-latest` aliases to `…-1214` |
+| **Hermes `amazon-ergo-1.0` → P2 heavy** | New entry `hermes/amazon-ergo-1.0` (arg `amazon/ergo-1.0`, live canonical `amazon/ergo-1.0-20261201`), cost weight `18`, `P2_heavy_frontier`, H4-allowed |
+| **CommandCode `deepseek-v4-pro` de-priced** | Cost weight `16→40`; `avoid_for` += `audit`/`frontier_open_problem`/`novel_proof`/`hard_kernel_breakthrough` — high-cost overflow only, **NOT in default P2 heavy panel** |
+| **Codex three-tier routing** | `codex/gpt-6.2-sol` closes fast_engineering panel; `codex/gpt-6.1-terra` closes rote_packaging panel and sits in triage; `codex/gpt-6.3-astra(-ultra)` remains frontier-reserve only |
+| **Claude `fable-5-2` H4 quarantine** | `P2_heavy_frontier`, `frontier_reserve_only=true`, `h4_rl_allowed=false`, cost `17` — verified **0 leaks** across all tasks under `--domain rl_ml` |
+| **Selftest** | `select_pareto_model.py --selftest` 26/26 PASS (`-I -B`, `-I -O -B`, `-I -B -W error`); C06/C12/C26 updated to post-LPI-132 assertions |
+
+## 6. LPI-136 Frontier Routing Sync (2026-12-18) — `mistral-5-0-flash` = MAIN Pareto Workhorse
+| Change | Detail |
+|---|---|
+| **`vibe/mistral-5-0-flash` → P2 PRIMARY frontier** | Promoted `P1→P2_heavy_frontier`, quality `A+→S`, cost weight `2→1` (Q/C=100). `best_for` = frontier tasks; `avoid_for` = `triage`+`delta_audit`. **TOP1 for all standard frontier tasks** (`frontier_open_problem`/`novel_proof`/`pre_spend`/`hard_proof`). Not `frontier_reserve_only` — it IS the default. |
+| **`hermes/mistralai/mistral-5-flash` → P2 frontier** | Promoted `P1→P2_heavy_frontier`, quality `A+→S`, cost `2`. Secondary frontier option behind vibe. |
+| **`vibe/mistral-large-4-0` DEMOTED → legacy fallback** | Cost weight `16→24`, `best_for`=`["legacy_fallback"]`, `avoid_for` += all frontier tasks. Kept valid in DB (scripts don't break) but lower priority. |
+| **`codex/gpt-6.3-astra` = extreme hardest-edge reserve** | Unchanged: `P2_heavy_frontier`, `frontier_reserve_only=true`. Now TOP1 **only** for `hard_kernel_breakthrough` (via `mult_extreme=Rat(4,1)` task multiplier in selector). Reserved for absolute hardest unsolved strikes. |
+| **`--thinking` flags on `mistral-5-0-flash`** | **VALID:** `low`, `high`, `max`, `off` (HTTP 200). **INVALID:** `medium`, `xhigh` (HTTP 400 — model supports only low/high/max). Use `--thinking high` for frontier tasks. |
+| **Nano models unchanged** | `vibe/mistral-5-0-nano` + `hermes/mistralai/mistral-5-nano` stay `P1_high_pareto_workhorse` (cost 1) as top fast bulk/chore models. |
+| **Top-5 frontier roster** | (1) `vibe/mistral-5-0-flash` PRIMARY · (2) `codex/gpt-6.3-astra` extreme-edge · (3) `claude/fable-5-2` non-RL sciences (H4) · (4) `hermes/amazon/ergo-1.0` · (5) `qwen/qwen4-max` (exhausted until weekly reset). |
+| **Selector logic** | Added `mult_extreme=Rat(4,1)` for `hard_kernel_breakthrough` so astra wins that task despite flash's superior Q/C. C18/C24 selftests updated for LPI-136 routing. |
+| **Selftest** | 26/26 PASS (`-I -B`, `-I -O -B`, `-I -B -W error`); 0 `rl_ml` Claude leaks; 0 `__pycache__`. |

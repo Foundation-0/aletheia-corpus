@@ -781,3 +781,34 @@
   - **Tranche A (1-mo, `$500.00`, ~`2027-01-15`):** **`$490.077856`** remaining
   - **Tranche B (1-yr, `$1,000.00`, ~`2027-12-15`):** **`$1,000.00`** untouched
   - **Total Remaining:** **`$1,490.077856`** (HF/Brev/Daytona/Baseten/Nebius/Modal unchanged from §47).
+
+---
+
+## 54. Dec-18 (`LPI-130`) OpenCode Limit Reset + Codex Frontier-Only / Claude Fable 5.2 Science Routing Note
+
+- **OpenCode Limits Reset (`2026-12-18`):** `opencode-go/glm-5.3` (20× Go anchor) and off-peak `opencode-go/deepseek-v4.1-flash` (10×, avoid Mon–Fri 01–04/06–10 UTC 2× peak) are `active` in `data/model_pareto_db.json`; free 4M-context `opencode/subq-savant-1.4-free` remains active. `$0.00` new spend.
+- **`LPI-130` Routing Policy:** Reserve Codex primarily for `codex/gpt-6.3-astra` (`medium|high|xhigh|ultra`) frontier pure-math work; `codex/gpt-6.2-sol` (cost weight `4→6`) and `codex/gpt-6.1-terra` (`3→5`) are de-prioritized overflow-only, shifting medium/light/engineering/excavation/review work to OpenCode, Hermes, CommandCode, Mistral Vibe, and Qwen Code.
+- **Claude Fable 5.2 (`claude/fable-5-2` ↔ CLI `--model claude-fable-5-2`):** Registered as Tier `P2` frontier-only (`frontier_reserve_only=true`, cost weight `17`, sparse-use drains limits fast), permanently `H4` non-RL (`h4_rl_allowed=false`, never selected for `rl_ml`), specialized for extreme Astra+ frontier non-math sciences (bio, physics, materials, etc.) while `codex/gpt-6.3-astra` leads pure math.
+- **Receipt:** `scratch/LPI130_ROUTING_UPDATE_RECEIPT.md`.
+
+## 55. Dec-18 (`LPI-132`) Routing Update — Codex Three-Tier Routing + P2 Heavy Panel Sync + Hermes Exact Slugs
+
+- **Codex Three-Tier Routing:** `codex/gpt-6.2-sol` (P1, cost `6`, 500K ctx) now closes the `fast_engineering` panel; `codex/gpt-6.1-terra` (P1, cost `5`, 500K ctx) closes the `rote_packaging` panel and sits in `triage`; `codex/gpt-6.3-astra`/`-ultra` remain `frontier_reserve_only` P2 pure-math lead. Supersedes the LPI-130 de-prioritization note in §54.
+- **P2 Heavy Panel Sync:** `vibe/mistral-large-4-0` promoted `P1→P2_heavy_frontier` (cost weight `3→16`, `frontier_reserve_only=true`, quality `S-→S`, `avoid_for` triage/delta_audit); new `hermes/amazon-ergo-1.0` registered P2 heavy (cost `18`, arg `amazon/ergo-1.0`); `commandcode/deepseek-v4-pro` cost weight `16→40` with frontier tasks added to `avoid_for` — high-cost overflow only, excluded from the default P2 heavy panel. New P1 entries: `vibe/mistral-5-0-flash`/`-nano`, `hermes/mistral-5-flash`/`-nano`, `hermes/deepseek-v4.1-flash-1214`, `hermes/tencent-hy4`, `opencode-go/glm-5.3-flash` (DB now 45 active / 2 exhausted).
+- **Hermes Exact Live Slugs (verified vs `nous_models_live.json`):** `model_arg` values now vendor-exact — `mistralai/mistral-5-flash` (no `mistral-5-mini` exists live), `mistralai/mistral-5-nano`, `z-ai/glm-5.3`, `deepseek/deepseek-v4.1-flash-1017`, `upstage/solar-mini-4-5:free`, `tencent/hy4-flash`, `deepseek/deepseek-v4-pro`. Live `~deepseek/deepseek-flash-latest` aliases to `deepseek/deepseek-v4.1-flash-1214`; the dated 1214 slug is registered under Hermes, while `opencode-go/deepseek-v4.1-flash` keeps its undated Go slug.
+- **Claude Fable 5.2 H4 Quarantine Confirmed:** `claude/fable-5-2` (P2, `frontier_reserve_only=true`, `h4_rl_allowed=false`, cost `17`) verified with **0 leaks** across every task under `--domain rl_ml` (frontier on/off).
+- **Verification:** `select_pareto_model.py --selftest` **26/26 PASS** under `-I -B`, `-I -O -B`, and `-I -B -W error` (C06/C12/C26 assertions updated to post-LPI-132 state); `ext_worker_run.py --dry-run` → `route=PASS h4=PASS` for `--cli hermes --model amazon/ergo-1.0` and `--cli vibe --model mistral-5-0-flash`. `$0.00` new spend.
+- **Receipt:** `scratch/LPI132_ROUTING_RECEIPT.md`.
+
+---
+
+## 56. Dec-18 (`LPI-136`) Mistral 5 Flash Promoted to MAIN Frontier Pareto Workhorse
+
+- **Primary Frontier Promotion:** `vibe/mistral-5-0-flash` promoted `P1→P2_heavy_frontier`, quality `A+→S`, cost weight `2→1` (Q/C=100). Now **TOP1 default frontier model** for all standard frontier tasks (`frontier_open_problem`/`novel_proof`/`pre_spend`/`hard_proof`). `hermes/mistralai/mistral-5-flash` also promoted to P2 (cost `2`) as secondary frontier option.
+- **Demotion:** `vibe/mistral-large-4-0` demoted to legacy fallback — cost weight `16→24`, `best_for`=`["legacy_fallback"]`, `avoid_for` += all frontier tasks. Kept valid in DB (scripts don't break) but lower priority.
+- **Extreme Hardest-Edge Reserve:** `codex/gpt-6.3-astra` remains `P2_heavy_frontier` + `frontier_reserve_only=true`, now **TOP1 only** for `hard_kernel_breakthrough` (via `mult_extreme=Rat(4,1)` task multiplier in `select_pareto_model.py`). Reserved for absolute hardest unsolved frontier strikes.
+- **`--thinking` flags on `mistral-5-0-flash` (probed live):** **VALID:** `low`, `high`, `max`, `off` (HTTP 200). **INVALID:** `medium`, `xhigh` (HTTP 400 — model supports only low/high/max reasoning effort). Use `--thinking high` for frontier tasks.
+- **Nano models unchanged:** `vibe/mistral-5-0-nano` + `hermes/mistralai/mistral-5-nano` stay `P1_high_pareto_workhorse` (cost `1`) as top fast bulk/chore models.
+- **Top-5 frontier roster:** (1) `vibe/mistral-5-0-flash` PRIMARY · (2) `codex/gpt-6.3-astra` extreme-edge · (3) `claude/fable-5-2` non-RL sciences (H4) · (4) `hermes/amazon/ergo-1.0` · (5) `qwen/qwen4-max` (exhausted until weekly reset).
+- **Verification:** `select_pareto_model.py --selftest` **26/26 PASS** under `-I -B`, `-I -O -B`, `-I -B -W error` (0 `rl_ml` Claude leaks, 0 `__pycache__`); `ext_worker_run.py --dry-run` → `route=PASS h4=PASS` for `--cli vibe --model mistral-5-0-flash` and `--cli hermes --model mistralai/mistral-5-flash`; `agy plugin validate --strict` PASS. `$0.00` new spend.
+- **Receipt:** `scratch/LPI136_MISTRAL5_FRONTIER_RECEIPT.md`.
