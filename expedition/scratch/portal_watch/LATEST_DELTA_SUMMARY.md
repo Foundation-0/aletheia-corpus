@@ -1,46 +1,23 @@
-# LPI-140 Executive Digest — Delta Sweep
+# LPI-140 Delta Summary — 2026-12-18T19:56:29Z
 
-Sweep: `2026-12-18T14:00:00Z` → `2026-12-18T18:33:58Z`
+Window since 2026-12-18T18:33:58Z
 
-## Exact Counts
+**Counts:** fc: 2 commits, 2 merged PRs, 8 new open PRs | atlas: 0 commits, 40 merged PRs, 65 new open PRs
+**Open PR velocity:** fc 1577→1583 (+6) | atlas 23391→23355 (-36; vs 23,447 baseline: -92)
 
-| Repo | New commits | Newly merged PRs | Newly opened PRs | Total open PRs |
-|---|---|---|---|---|
-| formal-conjectures | 5 | 5 | 3 | 1577 |
-| atlas-lean | 40 | 40 | 17 | 23391 |
+**Collision Alerts:** 0 — no touches of #151,#195,#243,#273,#311,#361,#600,#616,#628,#642,#644,#686,#1056,#1082
 
-Open PR velocity: atlas-lean total open 23391 vs earlier baseline 23,447 → **-56** net. formal-conjectures total open: 1577.
+**Top 10 High-Signal:**
 
-## Collision Alerts
+25. [atlas/merged] PR#57272 [biology] List the linked prerequisites under Depends on for two multispecies coalescent pages [2 pillar(s)]
+22. [fc/open_new] PR#10782 feat(Palomar): link PALOMAR-2026-12-18-000057 (`PowerfulNumbersRamseyAndGraphDisproofsIV`, 10 theorems) [2 pillar(s)]
+22. [atlas/open_new] PR#59108 State the λΔ correspondence for classical implicational natural deduction [2 pillar(s)]
+21. [fc/open_upd] PR#10782 feat(Palomar): link PALOMAR-2026-12-18-000057 (`PowerfulNumbersRamseyAndGraphDisproofsIV`, 10 theorems) [2 pillar(s)]
+21. [atlas/open_upd] PR#44452 Determine a wave from its two traces on a parabolic Cauchy arc [2 pillar(s)]
+21. [atlas/open_upd] PR#55229 Link the connected planar test graphs page to its declaration [2 pillar(s)]
+15. [atlas/merged] PR#52527 State the marginalization lemma for unrooted gene-tree probabilities through the existing restriction pages [1 pillar(s)]
+15. [atlas/merged] PR#46259 [machine learning] Add online learning, approachability, contextual bandits, and RL theory (25 pages) [1 pillar(s)]
+15. [atlas/merged] PR#56495 Expand regular resynchronizability of origin transducers with its proof steps [1 pillar(s)]
+12. [fc/open_new] PR#10784 feat(Palomar): link PALOMAR-2026-12-18-000155 (`MeynielGraphsRamseyConnectedBijectionsAndWOWIII`, 4 theorems) [1 pillar(s)]
 
-- Erdős target touches: **0**
-- Total pillar/signal hits: 5
-
-## Top High-Signal Items
-
-- facebookresearch/atlas-lean 0dced4b140f8: Merge Lean train 12 (tip 6f72c517) onto main 8c12b0b2 — hits: ['catalan', 'gaussian', 'lattice', 'ramsey']
-- facebookresearch/atlas-lean 6d1821590c3f: Merge pull request #41883 from facebookresearch/atlas-lean — hits: ['gaussian']
-- facebookresearch/atlas-lean PR#57872: Prove the count of lattice sequences by the statistics ω and μ — hits: ['lattice']
-- facebookresearch/atlas-lean PR#41883: Prove deterministic augmented singular-value rejection, independent Gaussian Hadamard tails, and exact-point multiplicat — hits: ['gaussian']
-- facebookresearch/atlas-lean PR#52949: Expand universality from transversal gates and gauge fixing — hits: ['transversal']
-
-## Watermark (next sweep baseline)
-
-{
-  "fc": {
-    "repo": "google-deepmind/formal-conjectures",
-    "latest_main_sha": "3edcfc6239f9",
-    "latest_merged_pr": 9842,
-    "latest_open_pr": 10776,
-    "total_open_prs": 1577,
-    "timestamp": "2026-12-18T18:33:58Z"
-  },
-  "atlas": {
-    "repo": "facebookresearch/atlas-lean",
-    "latest_main_sha": "0dced4b140f8",
-    "latest_merged_pr": 58561,
-    "latest_open_pr": 59103,
-    "total_open_prs": 23391,
-    "timestamp": "2026-12-18T18:33:58Z"
-  }
-}
+**Next-sweep watermark:** fc sha `6112225f3ced`, merged PR #9924, open PR #10786, open=1583 | atlas sha `6d98c84f17f6`, merged PR #57308, open PR #59168, open=23355 @ 2026-12-18T19:56:29Z
