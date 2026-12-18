@@ -80,7 +80,7 @@ OVERRIDE_RE = re.compile(r"\[(?:FRONTIER_SCIENCE|FRONTIER_DISCOVERY)\]", re.IGNO
 
 NON_FRONTIER_MODEL_TOKENS = (
     "flash",
-    "hydrogen",
+    "helium",
     "external",
     "devin",
     "swe-2",
@@ -92,6 +92,7 @@ NON_FRONTIER_MODEL_TOKENS = (
     "hy4",
 )
 FRONTIER_MODEL_TOKENS = ("inherit", "pro", "neon", "carbon")
+RETIRED_MODEL_TOKENS = ("hydrogen",)  # LPI-137 (2026-12-18): gemini-4-hydrogen-* retired, replaced by gemini-helium-*
 
 
 def _log_error(msg: str) -> None:
@@ -194,6 +195,8 @@ def decide(payload: dict[str, Any]) -> dict[str, Any]:
     type_name = _norm_agent_name(_as_str(_ci_get(args, "TypeName", "type_name", "type")))
     agent_name = _norm_agent_name(_as_str(_ci_get(args, "name", "agent", "agentName")))
     model = _as_str(_ci_get(args, "Model", "model")).lower()
+    if any(tok in model for tok in RETIRED_MODEL_TOKENS):
+        return {"decision": "deny", "reason": "[LPI-137] gemini-4-hydrogen-* retired 2026-12-18 (never spawn); use gemini-helium-{low,medium,high,xhigh} instead. Rote alternate: " + _replacement_command()}
     role = _as_str(_ci_get(args, "Role", "role"))
     prompt = _as_str(_ci_get(args, "Prompt", "prompt", "brief", "Brief"))
 
@@ -288,9 +291,14 @@ def run_selftest() -> tuple[int, dict[str, Any]]:
         ),
         ("malformed_json_fail_open_allowed", "{\"toolCall\":", "allow"),
         (
-            "swarm_hydrogen_rote_allowed",
-            _payload("swarm", {"action": "add", "name": "sync-worker", "model": "gemini-4-hydrogen-xhigh", "brief": "sync files and rename workflow boilerplate"}),
+            "swarm_helium_rote_allowed",
+            _payload("swarm", {"action": "add", "name": "sync-worker", "model": "gemini-helium-xhigh", "brief": "sync files and rename workflow boilerplate"}),
             "allow",
+        ),
+        (
+            "swarm_hydrogen_retired_denied",
+            _payload("swarm", {"action": "add", "name": "sync-worker", "model": "gemini-4-hydrogen-xhigh", "brief": "sync files and rename workflow boilerplate"}),
+            "deny",
         ),
         (
             "swarm_neon_rote_denied",

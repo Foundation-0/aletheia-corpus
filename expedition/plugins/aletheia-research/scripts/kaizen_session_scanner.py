@@ -4177,7 +4177,7 @@ def run_self_test() -> dict[str, Any]:
             fh.write(json.dumps({"step_index": 3, "type": "GENERIC", "content": "Waiting for a message that calls on you by name, or on @all posted after #5.", "created_at": "2026-11-27T01:01:20Z"}) + "\n")
             fh.write(json.dumps({"step_index": 4, "type": "SYSTEM_MESSAGE", "content": "Wakeup after wait", "created_at": "2026-11-27T01:15:42Z"}) + "\n")
             fh.write(json.dumps({"step_index": 5, "type": "GENERIC", "content": '{"seq": 7, "text": "EXP-Q71c (297/1000 s preflight): preflight -> fast_mutate -> external_cli (10.32x conservative 900 s), 4/4 R5, plus 7.76 s fast_mutate < live_lean"}', "created_at": "2026-11-27T01:16:31Z"}) + "\n")
-            fh.write(json.dumps({"step_index": 6, "type": "SYSTEM_MESSAGE", "content": "[quota] model gemini-4-hydrogen-xhigh is low on quota (15% remaining)", "created_at": "2026-11-27T01:16:36Z"}) + "\n")
+            fh.write(json.dumps({"step_index": 6, "type": "SYSTEM_MESSAGE", "content": "[quota] model gemini-helium-xhigh is low on quota (15% remaining)", "created_at": "2026-11-27T01:16:36Z"}) + "\n")
             fh.write(json.dumps({"step_index": 7, "type": "GENERIC", "content": "Kaizen Notification Card: Swarm Worker (x) RESOURCE_EXHAUSTED (code 429)", "created_at": "2026-11-27T01:16:37Z"}) + "\n")
             fh.write(json.dumps({"step_index": 8, "type": "GENERIC", "content": "Kaizen Notification Card: quoted Traceback (most recent call last): example", "created_at": "2026-11-27T01:16:38Z"}) + "\n")
             fh.write(json.dumps({"step_index": 9, "type": "GENERIC", "content": "Kaizen Notification Card: systemd-oomd and unix_home_path and FOUND 5 pre-compaction quote", "created_at": "2026-11-27T01:16:39Z"}) + "\n")

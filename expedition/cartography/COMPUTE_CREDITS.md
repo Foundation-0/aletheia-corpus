@@ -812,3 +812,13 @@
 - **Top-5 frontier roster:** (1) `vibe/mistral-5-0-flash` PRIMARY · (2) `codex/gpt-6.3-astra` extreme-edge · (3) `claude/fable-5-2` non-RL sciences (H4) · (4) `hermes/amazon/ergo-1.0` · (5) `qwen/qwen4-max` (exhausted until weekly reset).
 - **Verification:** `select_pareto_model.py --selftest` **26/26 PASS** under `-I -B`, `-I -O -B`, `-I -B -W error` (0 `rl_ml` Claude leaks, 0 `__pycache__`); `ext_worker_run.py --dry-run` → `route=PASS h4=PASS` for `--cli vibe --model mistral-5-0-flash` and `--cli hermes --model mistralai/mistral-5-flash`; `agy plugin validate --strict` PASS. `$0.00` new spend.
 - **Receipt:** `scratch/LPI136_MISTRAL5_FRONTIER_RECEIPT.md`.
+
+---
+
+## 57. Dec-18 (`LPI-137`) Gemini Hydrogen Retired -> Gemini Helium Swarm Migration
+
+- **Retirement (user directive 2026-12-18):** `gemini-4-hydrogen-{low,medium,high,xhigh}` RETIRED — "gemini hydrogen is now retired and should never be used - replaced by helium." Zero live recommendations remain; every remaining `hydrogen` mention in the plugin is an explicit ban/retirement notice.
+- **Replacement (canonical swarm IDs verified via `swarm models`):** `gemini-helium-xhigh` (routine swarm workhorse: `@council-router`/`@peer-weaver`/`@corpus-compiler`/`@session-cartographer`), plus `gemini-helium-high`/`medium`/`low` tiers. Promoted in `rules/AGENTS.md`, `skills/aletheia-research/SKILL.md`, `references/QUICK_REFERENCE.md`, `references/portal-swarm-protocol.md`, `references/FRONTIER_ROUTING_GATE_SOP11C.md`.
+- **Fail-closed enforcement:** `data/model_pareto_db.json` `banned_rules.retired_regexes` += `"hydrogen"` (same retired schema as `gpt-*-luna`/`glm-5.2`); `hooks/frontier_routing_pre.py` `RETIRED_MODEL_TOKENS=("hydrogen",)` hard-denies any hydrogen swarm spawn with `[LPI-137]` reason; `helium` takes over the `NON_FRONTIER_MODEL_TOKENS` rote lane.
+- **Selector:** `scripts/select_pareto_model.py` selftest 26->28 R5 controls — C27 rejects injected `gemini-4-hydrogen-*` (4 tiers) fail-closed; C28 verifies `gemini-helium-{low,medium,high,xhigh}` permitted (0 ban hits) and 0 hydrogen leaks across all task classes x domains. Swarm models are `swarm add` spawns, not external-CLI peers, so helium is intentionally not a `models[]` DB entry (same as neon/carbon).
+- **Byte budgets:** `rules/AGENTS.md` 23973 B (< 24000), `SKILL.md` 23836 B (< 24000), `model_pareto_db.json` 24575 B (< 24576). Backup: `backups/lpi137-helium-migration-dec18/`. Receipt: `scratch/LPI137_HELIUM_MIGRATION_RECEIPT.md`. `$0.00` new spend.

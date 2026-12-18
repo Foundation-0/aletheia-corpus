@@ -37,7 +37,7 @@ python3 -I -B scripts/select_pareto_model.py --task mechanical_ops --count 3
 
 The hook:
 
-1. ignores explicit non-frontier spawns (`flash`, `flash_lite`, hydrogen/non-Gemini/external lanes, `image-generator`, and `kaizen-core`);
+1. ignores explicit non-frontier spawns (`flash`, `flash_lite`, helium/non-Gemini/external lanes, `image-generator`, and `kaizen-core`);
 2. classifies `Role`+`Prompt` or `name`+`brief` with transparent deterministic rote/frontier regexes;
 3. allows immediately when `[FRONTIER_SCIENCE]` or `[FRONTIER_DISCOVERY]` is present;
 4. denies rote-only frontier spawns with a concrete `ext_worker_run.py` replacement command;

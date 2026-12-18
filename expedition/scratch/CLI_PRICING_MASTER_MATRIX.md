@@ -58,3 +58,11 @@
 | **Top-5 frontier roster** | (1) `vibe/mistral-5-0-flash` PRIMARY · (2) `codex/gpt-6.3-astra` extreme-edge · (3) `claude/fable-5-2` non-RL sciences (H4) · (4) `hermes/amazon/ergo-1.0` · (5) `qwen/qwen4-max` (exhausted until weekly reset). |
 | **Selector logic** | Added `mult_extreme=Rat(4,1)` for `hard_kernel_breakthrough` so astra wins that task despite flash's superior Q/C. C18/C24 selftests updated for LPI-136 routing. |
 | **Selftest** | 26/26 PASS (`-I -B`, `-I -O -B`, `-I -B -W error`); 0 `rl_ml` Claude leaks; 0 `__pycache__`. |
+
+## 7. LPI-137 Swarm Model Retirement (2026-12-18) — Gemini Hydrogen RETIRED -> Gemini Helium
+| Change | Detail |
+|---|---|
+| **`gemini-4-hydrogen-{low,medium,high,xhigh}` RETIRED/BANNED** | User directive 2026-12-18: "gemini hydrogen is now retired and should never be used - replaced by helium." Banned in `rules/AGENTS.md` + `SKILL.md` swarms line (`0 3.8-flash/argon/hydrogen`), in `model_pareto_db.json` `banned_rules.retired_regexes` (added `"hydrogen"` — fail-closed reject of any hydrogen id/model_arg, same schema as `gpt-*-luna`/`glm-5.2`), and hard-denied in `hooks/frontier_routing_pre.py` (`RETIRED_MODEL_TOKENS`, deny reason `[LPI-137]`) |
+| **`gemini-helium-{low,medium,high,xhigh}` ACTIVE replacement** | `gemini-helium-xhigh` now the routine swarm workhorse (`@council-router`/`@peer-weaver`/`@corpus-compiler`/`@session-cartographer`) in `rules/AGENTS.md`, `SKILL.md`, `QUICK_REFERENCE.md`, `portal-swarm-protocol.md`; `helium` replaced `hydrogen` in the hook's `NON_FRONTIER_MODEL_TOKENS` (rote-lane allow) and `FRONTIER_ROUTING_GATE_SOP11C.md` |
+| **Selector selftest** | `select_pareto_model.py` 26->28 R5 controls: new C27 (injected `gemini-4-hydrogen-*` entries rejected fail-closed x4 tiers) + C28 (`gemini-helium-{low,medium,high,xhigh}` 0 ban hits; 0 hydrogen leaks across all 20 task classes x 3 domains). Note: swarm models (neon/carbon/helium) are spawned via `swarm add`, not external-CLI peers, so they are deliberately NOT `models[]` entries in the Pareto DB (same treatment as neon/carbon) |
+| **Byte budgets** | `rules/AGENTS.md` 23966 -> 23973 B (< 24000); `SKILL.md` 23829 -> 23836 B (< 24000); `model_pareto_db.json` 24564 -> 24575 B (< 24576 cap) |

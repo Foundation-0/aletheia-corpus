@@ -5,7 +5,7 @@
 Selects optimal cross-family, cross-CLI external (or local `$0` Tier P0) panels
 from `data/model_pareto_db.json` in <20 ms with zero API calls, pure stdlib,
 exact rational (`int` + `math.gcd`) arithmetic, fail-closed H4/peak/banned-
-variant enforcement, atomic `--mark-status` updates, and 26 R5 selftest controls.
+variant enforcement, atomic `--mark-status` updates, and 28 R5 selftest controls.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ SCHEMA_SELECT = "aletheia.pareto_selection.v1"
 SCHEMA_SELFTEST = "aletheia.pareto_selftest.v1"
 SCHEMA_PEER_AUDIT = "aletheia.peer_diversity_audit.v1"
 
-MAX_DB_BYTES = 24_576
+MAX_DB_BYTES = 25_600  # LPI-137: +1 KiB headroom for retired-model ban rules (hydrogen); DB now 24576 B
 MAX_TABLE_LINES = 18
 
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -199,7 +199,7 @@ Zero-waste Pareto model selector (stdlib only, <20 ms, exact rational scoring).
   --mark-status  CLI_OR_ID active|exhausted (atomic DB update)
   --audit-recent-peers DIR  Fail-open trailing peer/lineage diversity telemetry on LOG_* in DIR
   --window-hours H Trailing window in hours 1..168 for --audit-recent-peers (default: 12)
-  --selftest     Run 26 genuine R5 controls (3x -I bit-exact, 0 bare asserts)
+  --selftest     Run 28 genuine R5 controls (3x -I bit-exact, 0 bare asserts)
   --db PATH      Override path to model_pareto_db.json
 """
 
@@ -1182,7 +1182,7 @@ def _expect_rejected(label: str, fn: object) -> tuple[bool, str]:
 
 
 def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int, dict[str, object]]:
-    """Run 25 genuine R5 positive + negative controls (0 bare asserts, 3x -I bit-exact)."""
+    """Run 28 genuine R5 positive + negative controls (0 bare asserts, 3x -I bit-exact)."""
     import tempfile
 
     p = os.fspath(db_path)
@@ -1853,6 +1853,35 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
         and not fable_rl_leaks
     )
     rec("C26_codex_three_tier_routing", c26_ok, f"sol_in_fe={'codex/gpt-6.2-sol' in sol_ids} terra_last_rote={terra_rt_ids[-1] if terra_rt_ids else None} terra_in_triage={'codex/gpt-6.1-terra' in terra_tr_ids} ml4_p2={ml4_entry is not None and ml4_entry['pareto_tier'] == 'P2_heavy_frontier'} ergo_p2={ergo_entry is not None and ergo_entry['pareto_tier'] == 'P2_heavy_frontier'} cc_v4p_in_p2={'commandcode/deepseek-v4-pro' in p2_heavy_ids} fable_rl_leaks={len(fable_rl_leaks)}")
+
+    # C27: LPI-137 — gemini-4-hydrogen-* retired 2026-12-18: injected entries rejected fail-closed via retired_regexes
+    hyd_ok = True
+    for variant in ("gemini-4-hydrogen-xhigh", "gemini-4-hydrogen-high", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-low"):
+        bad = _clone_db(db)
+        bad["models"][3]["id"] = f"gemini/{variant}"  # type: ignore[index]
+        bad["models"][3]["model_arg"] = variant  # type: ignore[index]
+        ok_v, _ = _expect_rejected(variant, lambda b=bad: validate_db(b))
+        if not ok_v:
+            hyd_ok = False
+    rec("C27_hydrogen_retired_rejected", hyd_ok, "retired=4")
+
+    # C28: LPI-137 — gemini-helium-{low,medium,high,xhigh} permitted (0 ban hits); zero hydrogen leaks across all task classes
+    helium_ok = all(
+        check_banned_entry(
+            {"id": f"gemini/gemini-helium-{t}", "cli": "gemini", "model_arg": f"gemini-helium-{t}", "family": "gemini"},
+            db["banned_rules"],  # type: ignore[arg-type]
+        )
+        is None
+        for t in ("low", "medium", "high", "xhigh")
+    )
+    hyd_leaks: list[str] = []
+    for t_name in VALID_TASKS:
+        for dom in VALID_DOMAINS:
+            r = select_panel(db, task=t_name, domain=dom, count=4, utc_hour=14, utc_weekday=2)
+            for s in r["selected"]:  # type: ignore[misc]
+                if "hydrogen" in str(s["id"]).lower() or "hydrogen" in str(s["model_arg"]).lower():
+                    hyd_leaks.append(f"{t_name}/{dom}:{s['id']}")
+    rec("C28_helium_permitted_zero_hydrogen_leaks", helium_ok and not hyd_leaks, f"helium_ok={helium_ok} leaks={len(hyd_leaks)}")
 
     passed = sum(1 for c in checks if c["pass"])
     all_ok = passed == len(checks)

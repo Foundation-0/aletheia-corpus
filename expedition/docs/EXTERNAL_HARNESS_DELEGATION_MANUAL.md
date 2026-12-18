@@ -102,3 +102,10 @@ Compact delegation reference extracted directly from each installed harness's li
 - **From docs:**
   - Approval & sandboxing are ON by default; pass `--yolo` (or `--disable-approval` / `--disable-sandbox`) for non-interactive headless execution, and pair with `--disable-write --disable-shell` for strictly non-mutating audits.
   - `--disable-web-tools` and `--no-foreign-personal-context` isolate runs from web access and foreign rules/skills; `--max-model-steps <N>` caps model turns; `--max-tool-output-bytes <N>` caps tool outputs (`0` or `>= 9`); `--json` emits JSONL events; `--output-schema <file>` shapes final JSON (`meta` provider); `-w create|existing` (`--worktree-base <ref>`) isolates git worktrees cleanly.
+
+---
+
+## 9. Lean 4 External Kernel Verifier (`leanchecker`) — Critical Stdin Hang Guard
+- **NEVER run `leanchecker --help` or `leanchecker --version` (hangs on stdin).** `leanchecker` ignores unrecognized CLI flags or attempts to read from standard input indefinitely when invoked without a module target, causing silent hangs until timeout.
+- **Canonical safe invocation:** Always pass `--fresh <ModuleName>` with stdin closed (`</dev/null` or `stdin=subprocess.DEVNULL`) inside the built Lake project directory:
+  `lake env leanchecker --fresh <ModuleName> </dev/null` (must exit `RC=0`).
