@@ -1078,3 +1078,24 @@ Math arsenal: all-r Fuss-Catalan quasimodular Burgers-Lagrange inversion A_r(x,y
 ### **`LPI-143`** — Fused Tomographic Model Specializer: Byte-Aligned Twin ΔW Blueprint + White-Box GPU Specialization (`ALIVE`, `2026-12-18`, Cycle 106, Strict `H4` Zero Claude, `$0` Spend)
 - **Directive (SOP-12):** (Dir 1) Aim Google Model Specializer's group-disjoint receipt-audited discovery loop at all 1,244 byte-aligned tensors of `Inkling-2-Mini-Base` vs `Inkling-2-Mini` (experts, 201k tokens, 23 vision layers, loop controllers, Hadamard tails) to emit an audited Specialization Blueprint; (Dir 2) feed that ΔW blueprint into an open white-box Model Specializer on the local 8 GiB RTX 3080 GPU vs uniform LoRA & inverted-prior nulls.
 - **Setup:** Base model download to local HF cache + local small-model audit for GPU transfer + `aletheia-gpu` package check. Receipt: `scratch/tomographic_specializer/SETUP_RECEIPT.md`.
+
+---
+
+### **`LPI-144`** — ABC-Unlock Wave: Sharpened Explicit Constants + Erdős Corollary Closures from `lsernau/abc-lean` (`VERIFIED`, `2026-12-18`, 6 Live PRs, `25/25` leanchecker v4.36.0)
+- **Directive:** Mine `lsernau/abc-lean` (Apache-2.0) for sharpened explicit abc constants and close open Erdős problems conditionally on abc; publish upstream via clean PRs.
+- **Live PRs (all `OPEN`, kernel-verified):**
+  - `lsernau/abc-lean#1@d8e7713d` — tightens `abc_explicit` `exp(2^{2^{12n+89}})` → `exp(2^{2^{⌊23n/2⌋+84}})`; Fermat threshold `2^{2^89}` → `2^{2^84}`; `lake build` 19,626 jobs `RC=0`.
+  - `Foundation-0/math0#190@0c55821e` — `studies/abc-erdos-closures/`: 9 sharpened ABC modules + Erdős #936/#977/#367/#935 closures + catalytic Strassen (`PQ07TightMoves`, `SeedCatalytic`); CI mostly GREEN.
+  - `google-deepmind/formal-conjectures#10793@78373380` — Erdős #936 variants from abc (`two_pow_sub_one`, `factorial_add_one`, `factorial_sub_one`); `check-changes` + `cla/google` GREEN.
+  - `google-deepmind/formal-conjectures#10794@95faaf90` — Fermat–Catalan from abc (`rad(ABC) ≤ C^{41/42}`, `ε=1/84`); `check-changes` + `cla/google` GREEN.
+  - `facebookresearch/atlas-lean#59229@117f2f70` — Erdős #936/#977/#364 powerful-number finiteness from abc (`ErdosPowerfulFromAbc.lean` +362L); Meta CLA Check fail (needs signing).
+  - `facebookresearch/atlas-lean#59231@eaca5677` — Erdős #367/#935/#393 consecutive-block bounds from abc (`ErdosPowerfulBlocksFromAbc.lean` +730L); Meta CLA Check fail (needs signing).
+- **Receipts:** `25/25` `leanchecker v4.36.0 RC=0` modules (`18/18` Wave 1–3 + `7/7` Wave 4 `Erdos367/935/393/364` + `Wave4{ABC,Block,Factorial}`); `BealOfABC.lean` `--wfail` clean, axioms `[propext, Classical.choice, Quot.sound]`.
+- **Tracker issues:** Breakthrough = `Foundation-0/math0#54`; Erdős = `Foundation-0/math0#173`.
+- **Status:** **`VERIFIED`** — all 6 PRs live, all modules kernel-checked, zero `sorry`/custom axioms.
+
+### **`LPI-148`** — SOP-27 Full Proof-Architecture Peel Across `lsernau/abc-lean` (`VERIFIED`, `2026-12-18`, downstream tower-tightening cascade audited)
+- **Directive:** Recursive "Why?" peel (SOP-27 L0→L5) across the ENTIRE `lsernau/abc-lean` proof architecture; audit downstream tower-tightening cascade (`U-1`/`U-3` neighbors).
+- **Findings:** Four audited operators (`Abc.le_exp_mul_radical_rpow`, `InVanishingRange`, `auxiliary`, `Slope`) with verbatim callers; auto-tightening cascade mapped (`Theorems.abc`/`abc_explicit` auto-tighten; `fermatLastTheoremFor_of_lt` needs manual edit at `FermatEquation.lean:22`; `abc_numberField` auto-tightens via SlopeOne; Fermat–Catalan statement unchanged, internal `K` tightens).
+- **Receipts:** `SOP27_WHY_PEEL_LPI144_ABC_UNLOCKS.md`, `SOP27_FULL_ABC_LEAN_WHOLE_PROOF_PEEL.md`, `SOP27_FULL_PEEL_SUMMARY.md` in `scratch/portal_lsernau_abc_lean/astra_unlocks/`.
+- **Status:** **`VERIFIED`** — full architecture peeled, cascade audited, feeds `LPI-144` PR wave.

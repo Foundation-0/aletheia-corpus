@@ -1,23 +1,48 @@
-# LPI-140 Delta Summary — 2026-12-18T19:56:29Z
+# Delta Summary — 2026-12-18T21:56:57Z
 
-Window since 2026-12-18T18:33:58Z
+**google-deepmind/formal-conjectures**
+- New commits: 1 | Newly merged PRs: 1 | Newly opened PRs: 2 | Open PRs updated: 37
+- Total open PRs: 1584 (velocity delta: 1 vs earlier baseline)
+- Latest main SHA: 60dd0304d3e9e7d560af31db24091e2caacd1ab5
 
-**Counts:** fc: 2 commits, 2 merged PRs, 8 new open PRs | atlas: 0 commits, 40 merged PRs, 65 new open PRs
-**Open PR velocity:** fc 1577→1583 (+6) | atlas 23391→23355 (-36; vs 23,447 baseline: -92)
+**facebookresearch/atlas-lean**
+- New commits: 4 | Newly merged PRs: 40 | Newly opened PRs: 48 | Open PRs updated: 200
+- Total open PRs: 23336 (velocity delta: -19 vs earlier baseline)
+- Latest main SHA: 22305baaae655144c47f1469067d10ff03088995
 
-**Collision Alerts:** 0 — no touches of #151,#195,#243,#273,#311,#361,#600,#616,#628,#642,#644,#686,#1056,#1082
+## Collision Alerts: 0
+- None
 
-**Top 10 High-Signal:**
+## Top High-Signal Items (top 10)
+- [atlas] open_pr 38399 (2026-12-18T21:50:21Z): Determine the full ideal lattice of a prime-conductor fiber
+- [atlas] open_pr 55622 (2026-12-18T21:48:49Z): [group-theory] Expand Hall subgroup existence in soluble groups using pinned Mathlib Schur-Zassenhaus
+- [atlas] open_pr 55638 (2026-12-18T21:43:07Z): [representation-theory] Expand Schur-Weyl tensor power decomposition via Mathlib Maschke and Etingof
+- [atlas] open_pr 57040 (2026-12-18T21:41:33Z): [numbertheory] Expand Gaussian-integer undecidability with rationality and divisibility lemmas
+- [atlas] open_pr 36075 (2026-12-18T21:39:49Z): Verify graph non-isomorphism by reading a relabelled adjacency-table entry
+- [fc] open_pr 8375 (2026-12-18T21:33:47Z): Add square-lattice self-avoiding walk functionality
+- [fc] open_pr 7997 (2026-12-18T21:25:59Z): Add statements of Erdős problem 671
+- [fc] open_pr 6528 (2026-12-18T21:02:49Z): Erdős 257: add weighted and mixed-support irrationality variants
+- [fc] open_pr 8080 (2026-12-18T20:53:46Z): Extremal lattices in dimension 96
+- [fc] open_pr 10784 (2026-12-18T19:58:18Z): feat(Palomar): link PALOMAR-2026-12-18-000155 (`MeynielGraphsRamseyConnectedBijectionsAndWOWIII`, 4 theorems)
 
-25. [atlas/merged] PR#57272 [biology] List the linked prerequisites under Depends on for two multispecies coalescent pages [2 pillar(s)]
-22. [fc/open_new] PR#10782 feat(Palomar): link PALOMAR-2026-12-18-000057 (`PowerfulNumbersRamseyAndGraphDisproofsIV`, 10 theorems) [2 pillar(s)]
-22. [atlas/open_new] PR#59108 State the λΔ correspondence for classical implicational natural deduction [2 pillar(s)]
-21. [fc/open_upd] PR#10782 feat(Palomar): link PALOMAR-2026-12-18-000057 (`PowerfulNumbersRamseyAndGraphDisproofsIV`, 10 theorems) [2 pillar(s)]
-21. [atlas/open_upd] PR#44452 Determine a wave from its two traces on a parabolic Cauchy arc [2 pillar(s)]
-21. [atlas/open_upd] PR#55229 Link the connected planar test graphs page to its declaration [2 pillar(s)]
-15. [atlas/merged] PR#52527 State the marginalization lemma for unrooted gene-tree probabilities through the existing restriction pages [1 pillar(s)]
-15. [atlas/merged] PR#46259 [machine learning] Add online learning, approachability, contextual bandits, and RL theory (25 pages) [1 pillar(s)]
-15. [atlas/merged] PR#56495 Expand regular resynchronizability of origin transducers with its proof steps [1 pillar(s)]
-12. [fc/open_new] PR#10784 feat(Palomar): link PALOMAR-2026-12-18-000155 (`MeynielGraphsRamseyConnectedBijectionsAndWOWIII`, 4 theorems) [1 pillar(s)]
-
-**Next-sweep watermark:** fc sha `6112225f3ced`, merged PR #9924, open PR #10786, open=1583 | atlas sha `6d98c84f17f6`, merged PR #57308, open PR #59168, open=23355 @ 2026-12-18T19:56:29Z
+## Next-sweep watermark
+```json
+{
+  "fc": {
+    "repo": "google-deepmind/formal-conjectures",
+    "latest_main_sha": "60dd0304d3e9e7d560af31db24091e2caacd1ab5",
+    "latest_merged_pr": 10174,
+    "latest_open_pr": 10790,
+    "total_open_prs": 1584,
+    "timestamp": "2026-12-18T21:56:57Z"
+  },
+  "atlas": {
+    "repo": "facebookresearch/atlas-lean",
+    "latest_main_sha": "22305baaae655144c47f1469067d10ff03088995",
+    "latest_merged_pr": 58960,
+    "latest_open_pr": 59220,
+    "total_open_prs": 23336,
+    "timestamp": "2026-12-18T21:56:57Z"
+  }
+}
+```

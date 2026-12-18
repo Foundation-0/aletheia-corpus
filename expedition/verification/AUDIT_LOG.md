@@ -9612,3 +9612,17 @@ Accrued Cycle 106 ML Re-Entry + Live `$0` Inkling-2-Mini Tomography (`#7902`, st
 ### [2026-12-18T16:28:30Z] PREREG — `EXP-HEXAGON-LEAN-VERIFY-1` (SOP-12 auto-dispatch)
 - **Hypothesis / Kill Gate:** Independently verify `ec-dlog-lean-v1` (`hexagonmath.org/2612.02490v1`, 527 Lean 4.30.0-rc2 files) via local `checks/verify-packed.sh` (Nanoda/con-leche) and/or Lean 4.30.0-rc2 `--jobs 2 --fresh` under `host_resource_guard.py --pool lean`. Pass iff kernel/external checker accepts `elliptic_discrete_logarithm`, `all_finite_fields`, `single_tape` with only `[propext, Classical.choice, Quot.sound]` and concrete `PrimaryExamples` match; kill/flag `BUILD_FAILED_OR_DISCREPANT` on any typecheck error, extra axiom, or export/source mismatch.
 - **Worker:** `vibe/mistral-5-0-flash` (`LPI-136` main frontier Pareto workhorse). Prompt: `scratch/PROMPT_HEXAGON_LOCAL_VERIFY.md`.
+
+---
+
+### [2026-12-18T23:32:00Z] AUDIT — LPI-144/LPI-148 ABC-Unlock Wave: 25/25 leanchecker v4.36.0 Kernel-Verified Modules + 6 Live PRs
+- **Target / Claim:** `25/25` Lean `v4.36.0` kernel-verified modules across the abc-unlock wave: `18/18` Wave 1–3 + `7/7` Wave 4 (`Erdos367/935/393/364` + `Wave4{ABC,Block,Factorial}`); `lsernau/abc-lean#1` (`lake build` 19,626 jobs `RC=0`); `formal-conjectures#10793`/`#10794` (ALL GREEN, CLA signed); `atlas-lean#59229`/`#59231` (`EXIT=0`, `0` warnings, `0` sorry); `BealOfABC.lean` (`--wfail` clean, axioms `[propext, Classical.choice, Quot.sound]` only).
+- **Gates Tested:** G1, G4, G6, G7 (R1–R5), G9
+- **Oracle Class:** `exact` (Lean kernel + `leanchecker v4.36.0` + `lake build`)
+- **Novelty:** `N2` (CONFIRMED) — sharpened explicit abc constants (`12n+89` → `⌊23n/2⌋+84`), Erdős #936/#977/#367/#935/#393/#364 closures from abc, Fermat–Catalan from abc, catalytic Strassen tight-move refinement — all kernel-verified with zero `sorry`/`admit`/custom axioms.
+- **Verdict:** **`VERIFIED`** — all 25 modules pass `leanchecker v4.36.0 RC=0`; all 6 PRs live and CI/CLA status recorded in `cartography/UPSTREAM_PR_QUEUE.md` §8.
+- **Script / Evidence:** `scratch/portal_lsernau_abc_lean/astra_unlocks/` (`LEANCHECKER_V436_RECEIPT.md`, `WAVE4_LEANCHECKER_AND_CI.md`, `BealOfABC.lean`, `verify_all_astra_unlocks.sh`); PR SHAs: `lsernau/abc-lean#1@d8e7713d`, `Foundation-0/math0#190@0c55821e`, `formal-conjectures#10793@78373380`, `#10794@95faaf90`, `atlas-lean#59229@117f2f70`, `#59231@eaca5677`.
+
+### 2026-12-18T23:40Z · KAIZEN-C107-LPI144-148-ABC-8PRS-CRYSTAL-PASS199 · PASS
+
+Sealed Cycle 107 (`#7904`) `LPI-144/148` ABC wave (`8` live PRs: `lsernau/abc-lean#1`, `Foundation-0/math0#190@e5a2b33`, `formal-conjectures#10793/#10794/#10795`, `atlas-lean#59229/#59231/#59233`; `25/25` `leanchecker v4.36.0 PASS`; `math0#54/#173` updated) into `EXPERIMENTATION_QUEUE.md` (`18/25 <= 25`), `CONVERGENCE_WEAVES.md`, `KAIZEN_CHANGELOG.md`, `weaver_watermark.json` (`seq=7904`, `cycle=112`), and both crystals (`0` formula loss, `crystal_formula_check RC=0`; verbatim anchors: explicit abc `23n/2+84`, FLT `2^2^84+6`, NF `12n+82`, additive-depth obstruction `m=2^l` Gibbs harmonic weights); verified `audit-check PASS`, `epistemic_health_check HEALTHY (0/0)`, `PYCACHE=0`, & `SOP-8` Pass `#199`.

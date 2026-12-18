@@ -518,3 +518,23 @@ All three PI-approved upstream contributions shipped with `3x R4` parity, `leanc
 ### §7.8 Cycle 105 Portal Watch Notes (`P708` / `P709`, `2026-12-18` — Read-Only, `0` PRs Opened)
 - **`anthropics/rattle` (`P708`, `LPI-138`):** Issues `#9/#18/#19/#20` & open PRs `#17/#21..#25/#30` logged read-only (`README` disclaims external contributions; `0` PRs opened).
 - **`izulin/thinmatmul` (`P709`, `LPI-139`):** **CRITICAL IP FLAG — NO LICENSE + pending US Pat. App. `64/218,085` & `64/219,851`; ZERO code copying, `0` PRs opened.**
+
+---
+
+## §8 LPI-144/LPI-148 ABC-Unlock Wave — 6 LIVE PRs (`2026-12-18`, `SOP-7` Additive Append)
+
+| PR | Repo | Commit SHA | Theorem Summary | CI / CLA Status |
+| :--- | :--- | :--- | :--- | :--- |
+| **#1** | `lsernau/abc-lean` | `d8e7713d153babf820a48c67cbfa913f7136ce13` | Tightens explicit double-exponential constants: `abc_explicit` `exp(2^{2^{12n+89}})` → `exp(2^{2^{⌊23n/2⌋+84}})`; Fermat threshold `n > 2^{2^89}+6` → `n > 2^{2^84}+6`; number-field ABC `12n+89` → `12n+82`. `lake build` 19,626 jobs `RC=0`, axioms `[propext, Classical.choice, Quot.sound]`. | `OPEN`, no CI configured, `MERGEABLE` |
+| **#190** | `Foundation-0/math0` | `0c55821e09da9dd5f2edbf09018b2ffd472c6487` | `studies/abc-erdos-closures/`: 9 sharpened ABC modules + Erdős closures (`Erdos936FromAbc`, `Erdos936Unconditional`, `Erdos977FromAbc`, `FCBridge`, `Erdos367FromAbc`, `Erdos935FromAbc`, `Wave4{ABC,Block,Factorial}`) + catalytic Strassen (`PQ07TightMoves`, `SeedCatalytic`). | `OPEN`, CI mostly GREEN (CodeQL pass, verify-* pass, 3 pending) |
+| **#10793** | `google-deepmind/formal-conjectures` | `783733803f0135c2d4ab5a5507b0b7de85dd5e17` | Erdős #936 variants from abc: `two_pow_sub_one_of_abc`, `factorial_add_one_of_abc`, `factorial_sub_one_of_abc` (`936.lean` +158 lines). | `OPEN`, `check-changes` pass, `cla/google` pass, zizmor skipped |
+| **#10794** | `google-deepmind/formal-conjectures` | `95faaf90a770d6758c97a3638635e8727700114e` | Fermat–Catalan from abc: `fermat_catalan.variants.of_abc_lt_constant_mul` via `rad(ABC) ≤ C^{41/42}` + `ε=1/84` (`FermatCatalanConjecture.lean` +90 lines). | `OPEN`, `check-changes` pass, `cla/google` pass, zizmor skipped |
+| **#59229** | `facebookresearch/atlas-lean` | `117f2f70f6d617d112d6bd667073e84859a9eca2` | Erdős #936 (all 4), #977, #364 powerful-number finiteness from abc (`ErdosPowerfulFromAbc.lean` +362 lines, new file). | `OPEN`, Meta CLA Check **fail** (needs CLA signing), public-references pending |
+| **#59231** | `facebookresearch/atlas-lean` | `eaca567781da5e1215ca891e5d371e477e348390` | Erdős #367, #935, #393 consecutive-block powerful-part bounds from abc (`ErdosPowerfulBlocksFromAbc.lean` +730 lines, new file). | `OPEN`, Meta CLA Check **fail** (needs CLA signing), public-references pending |
+| **#10795** | `google-deepmind/formal-conjectures` | `93f55b25` | Beal finiteness from `abc` + `fermatLastTheoremThree`. | `OPEN`, `MERGEABLE`, `check-changes` SUCCESS, `cla/google` SUCCESS, zizmor skipped (read-only CI check `2026-12-18`) |
+| **#59233** | `facebookresearch/atlas-lean` | `f684b32a` | Fermat–Catalan + Beal finiteness from `abc`. | `OPEN` |
+| **#190 (updated)** | `Foundation-0/math0` | `e5a2b33` | Updated with `FermatCatalanBealFromAbc.lean`. | `OPEN` |
+
+**Tracker issues (read-only check `2026-12-18`):** Breakthrough Tracker = `Foundation-0/math0#54` ("[Breakthrough Tracker] Active Exact-Arithmetic Witnesses, Formal Obstructions & Cross-Domain Bridges"); Erdős Problems Tracker = `Foundation-0/math0#173` ("Erdős Problems — Solves, Records, and Open-Problem Progress"). `formal-conjectures#10589` (OpenAI reference, +9 lines) and `#10776` (21 solved variants, +23 lines) only touch `BealConjecture.lean` — neither proves Beal finiteness from abc.
+
+**Tracker comment URLs (appended `2026-12-18`):** `Foundation-0/math0#54` → https://github.com/Foundation-0/math0/issues/54#issuecomment-7856402068 ; `Foundation-0/math0#173` → https://github.com/Foundation-0/math0/issues/173#issuecomment-7856402555

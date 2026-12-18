@@ -1,0 +1,30 @@
+# Task: Build & CPU-Self-Test Direction-2 Open White-Box Model Specializer GPU Transfer Harness
+
+**STRICT `H4` COMPLIANCE:** Zero Claude. Do NOT allocate GPU yet (CPU self-test ONLY in this build step!).
+
+## Goal
+Build the **Direction-2 Fusion Harness** (`[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/tomographic_specializer/whitebox_specializer_transfer.py`) that consumes the audited **`INKLING2_SPECIALIZATION_BLUEPRINT.json`** emitted by Direction 1 (`deterministic_auditor.py`) and tests its **causal, parameter-matched specialization transfer** inside an open, group-disjoint, receipt-audited Model Specializer loop on our local **8 GiB RTX 3080 Laptop GPU**!
+
+## First: Inspect Environment & Local Small Base Models (1 batched command)
+1. Check `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/tomographic_specializer/deterministic_auditor.py` to see the exact schema of `INKLING2_SPECIALIZATION_BLUEPRINT.json` (keys, normalized `{q, k, v, o, mlp}` weights, depth curve, orthogonality target!).
+2. Check which small open models (`<= 3B` params) ACTUALLY have full weights cached locally in `~/.cache/huggingface/hub` (`du -shL` on `SmolLM2-360M`, `Qwen2.5-0.5B`, `Qwen2.5-1.5B`, `Qwen2.5-3B`, `gemma-4-E2B`, `theta-200M/1B`, etc.), AND check `peft`, `datasets`, `transformers`, `scipy` availability in `[REDACTED_SECRET:unix_home_path]/.venvs/aletheia-gpu/bin/python3 -I -B`.
+   - Pick the BEST clean base model that fits comfortably in **<5 GiB VRAM** on our 8 GiB RTX 3080 (BF16/FP16 + LoRA training + eval in ~2–4 min total across 3 arms!), e.g. `Qwen/Qwen2.5-0.5B` or `Qwen/Qwen2.5-1.5B` or `HuggingFaceTB/SmolLM2-360M` (if already cached locally, prefer cached; if not cached, choose a tiny fast open Apache-2.0 base model like `Qwen/Qwen2.5-0.5B` (~1 GB) or `HuggingFaceTB/SmolLM2-360M` (~720 MB) so download takes <15 seconds!).
+
+## Architecture of `whitebox_specializer_transfer.py`
+Must implement Google Model Specializer's exact **8-stage, group-disjoint, receipt-audited loop** (`arXiv:2612.25603v2`), upgraded with our **Tomographic White-Box Allocation**:
+1. **Task & Group-Disjoint Split ($I_{\text{train}} \cap I_{\text{val}} \cap I_{\text{test}} = \emptyset$):**
+   - Use a **real, clean, exact-verifiable structured reasoning/extraction benchmark** that does NOT require fragile LLM judges (100% deterministic exact-match & F1 scoring!) AND exhibits genuine multi-step / entity-addressing structure (mirroring Model Specializer's TNER / structured extraction / arithmetic-symbolic reasoning tasks — e.g. a deterministic, seed-pinned, multi-template **Entity-Relation + Multi-Step Symbolic Routing & Span Extraction benchmark** where entity families / templates are strictly group-disjoint between train, val, and held-out test, OR a real cached HF dataset if present locally!).
+   - Enforce `I_train ∩ I_val = ∅` and `I_train ∩ I_test = ∅` and `I_val ∩ I_test = ∅` by entity/template group ID (hard fail on any overlap!).
+2. **Exact Parameter-Matched 3-Arm (+ Zero-Shot Baseline) Causal Design:**
+   - **Arm 0 (`ZeroShot_Base`):** Untrained base model (`M_base`), evaluated deterministically on held-out test set.
+   - **Arm 1 (`Uniform_MS_LoRA` — Google Model Specializer Baseline):** Standard uniform LoRA across `{q_proj, k_proj, v_proj, o_proj}` (e.g. uniform `r = 8` on every layer & projection).
+   - **Arm 2 (`Inkling_Blueprint_WhiteBox` — Direction-1 Fusion!):** **EXACT SAME TOTAL TRAINABLE PARAMETER COUNT** (within `<= 1%`, verified explicitly!) allocated **non-uniformly** across `{q_proj, k_proj, v_proj, o_proj}` AND across layer depth (`early / middle / late`) strictly proportional to the audited **`INKLING2_SPECIALIZATION_BLUEPRINT.json`** (e.g. `Q > K > O > V` addressing-heavy rank distribution + middle-depth peak + optional inter-channel orthogonality regularizer $\lambda_{\text{orth}} \sum_{a \ne b} \cos^2(\Delta W_a, \Delta W_b)$ reflecting our `SGQ4`/`H4` `cos = -0.00021` law!).
+     * Implement custom lightweight PyTorch `LinearLoRA` wrapper (zero fragile `peft` version incompatibilities, works cleanly for arbitrary per-module `(layer, proj)` integer ranks `r_m`, tracks exact trainable param count, computes exact post-training `ΔW = B @ A` spectral stats & `P537` / Faddeev-LeVerrier resolvent!).
+   - **Arm 3 (`Inverted_Prior_Null` — Strict Causal Control!):** **EXACT SAME TOTAL TRAINABLE PARAMETER COUNT** (within `<= 1%`), allocated with the **INVERTED** profile (`V > O > K > Q` readout-heavy + edge-depth inverted) — proving whether any gain comes from the *specific* `Inkling-2-Mini` white-box geometry vs mere non-uniformity!
+3. **Multi-Seed, Unfloored Honesty & Deterministic Auditor Integration:**
+   - Support `--seeds 42,137,2026` (multi-seed exact paired comparison!), report **UNFLOORED** $\Delta = M_{\text{arm}} - M_{\text{base}}$ alongside Model Specializer's floored $\max(0, \cdot)$ for direct transparency, measure wall-clock & peak GPU memory (`torch.cuda.max_memory_allocated()`, strictly `< 6.5 GiB` on 8 GiB RTX 3080, clean `torch.cuda.empty_cache()` between arms so `memory_allocated() == 0`!), and emit `TRANSFER_RESULTS.json` with SHA-256 receipts + exact Mann-Whitney / paired permutation $p$-values!
+   - Include a **`--self-test`** mode on CPU (tiny 4-layer synthetic transformer + mock blueprint, completes in `<10s`) verifying exact parameter-count parity (`|params_arm2 - params_arm1| / params_arm1 <= 0.01`, `|params_arm3 - params_arm1| / params_arm1 <= 0.01`), group disjointness, zero NaNs, zero bare `assert`s, and `3x R4` (`-I -B`, `-I -O -B`, `-I -B -W error`) parity!
+
+## Outputs Required
+1. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/tomographic_specializer/whitebox_specializer_transfer.py`
+2. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/tomographic_specializer/TRANSFER_HARNESS_RECEIPT.md` (`<=25L`): selected local base model + VRAM estimate, exact parameter-matching verifier result, `3x R4` `--self-test` SHA-256 parity, zero bare `assert` check.

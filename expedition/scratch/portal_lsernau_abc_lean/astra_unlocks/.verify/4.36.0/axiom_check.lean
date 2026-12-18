@@ -1,0 +1,12 @@
+import Erdos936FromAbc
+import Erdos977FromAbc
+#print axioms Erdos936.erdos_936.variants.two_pow_add_one_of_abc
+#print axioms Erdos936.erdos_936.variants.two_pow_sub_one_of_abc
+#print axioms Erdos936.erdos_936.variants.factorial_add_one_of_abc
+#print axioms Erdos936.erdos_936.variants.factorial_sub_one_of_abc
+#print axioms erdos_936_two_pow_add_one_of_abc
+#print axioms erdos_936_two_pow_sub_one_of_abc
+#print axioms erdos_936_factorial_add_one_of_abc
+#print axioms erdos_936_factorial_sub_one_of_abc
+#print axioms Erdos977.factorial_of_abc
+#print axioms Erdos977.radical_le_exp_of_smooth

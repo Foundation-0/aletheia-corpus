@@ -1,0 +1,16 @@
+# ATLAS PR2 ready
+- Commit `eaca567781da5e1215ca891e5d371e477e348390`
+- Branch `feat/erdos-367-935-393-from-abc` (local commit)
+- Module `library/MathlibExt/NumberTheory/ErdosPowerfulBlocksFromAbc.lean` (730 lines, mode 644)
+- Lean v4.36.0 compile: EXIT=0, warnings=0
+- Theorem names relative to namespace `MathlibExt.NumberTheory.ErdosPowerfulBlocksFromAbc`:
+  - `erdos_367.variants.higher_full_parts_abc_two`
+  - `erdos_367.variants.parts_i_of_abc`
+  - `erdos_935.variants.parts_i_of_abc`
+  - `erdos_935.variants.parts_iii_of_abc`
+  - `erdos_935.parts.ii`
+  - `erdos_935.variants.ell_two`
+  - `erdos_367.parts.ii`
+  - `erdos_393.variants.luca`
+  - `finite_width_of_abc`
+- Additional theorems: `abc_gap_bound`, `blockProduct_radical_bound`, `radical_factorial_le`, `fullPart_block_bound`, `factor_dvd`, `factor_pos`, `hasWidth_exists`, `factorialWidth_hasWidth`

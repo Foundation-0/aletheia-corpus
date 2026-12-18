@@ -72,6 +72,7 @@
 - C104(#7898,L133/136,P703-707):m0#186(#600/#195),#187(#361 $V_G(\nu;d)=(d-\frac12)+B_G(\nu;1-d)$),#188(#616/#644);c#86(OPH);hex;m0#189($a(2^s)=3\cdot2^s$);atlas;m5f.
 - C105(#7900,L137-140,P708-709):He(no-H);rattle;thinmm(IP-NO-LIC,$p_{ij}=M_{ij}(a_j+b_i)$ 2002);watch(#41883);3UP(OPH#1376,sc#2599,fc#10780);no-lc--help.
 - C106(#7902,L141-142,P710-711):MS($\Delta=\max(0,M_{\mathrm{opt}}-M_{\mathrm{base}})$);Ink2-B 1244t;S1-tomo 324t(H2 f>g>d 1.1e-9,87.4% r64,cos-2e-4,NVFP4 82%/MXFP8 .0018,1D-art);at#46259.
+- C107(#7904,L144/148,8PR):explicit abc 23n/2+84, FLT 2^2^84+6, NF 12n+82, additive-depth obstruction m=2^l Gibbs harmonic weights.
 - C75(+190[]->+1,325[],`21/25`):m0#126(92[] `63,120/63,120` cfa84f96,24/24,$T(g)T(h)=T(gh)+\delta(h)T(gh^{-1})$,$E_5$:$P=(\frac{25}{4},\frac{75}{8}),2P=(\frac{1681}{144},-\frac{62279}{1728})$,$E_{11,13}$:$Q=(\frac{537}{4},-\frac{26109}{8})$,$\Delta=-2^{12}3^{12}\cdot 11\cdot 13^6$,$a_p(E_d)=(\frac dp)a_p(E)$,R24 L2);cont#69@00b444ac(98[] KColOrthSos,`1,270/1,270` 65e91d36,$v_{n+k-1}\le W_n\le t^n W_0$,$4r(r-1)$,`3/5`,`2/3`,$L(M)=-3$,Rezn $(x^2+y^2)M$,$\sum_{i=0}^r s^i+(1-s)\sum_{i=0}^{r-1}(r-i)s^i=r+1$).
 - C63(+89,145,P647-648,AXv1):$9113+89=9202,Q_{iso}^2=I,\frac{64}{25},\frac{33}{25},\frac{27}{29}>\frac{23}{25},\Delta E\in[1.2686,1.2705],\frac{1681}{144}$.
 - C62(+248,141,P628-646):$8865+248=9113,\det(DMD)=4^{\sum e_i}\det M,\frac{96953}{12000},\frac{19}{29},\frac{23}{29},\frac{101}{111},\frac{17}{72},J(x)x=0$.

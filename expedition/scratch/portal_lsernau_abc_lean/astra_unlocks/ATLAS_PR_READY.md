@@ -1,0 +1,14 @@
+# ATLAS PR ready
+- Commit: `117f2f70f6d617d112d6bd667073e84859a9eca2`
+- Branch: `feat/erdos-936-977-364-from-abc`
+- File: `library/MathlibExt/NumberTheory/ErdosPowerfulFromAbc.lean`
+- Lines: 362
+- Lean v4.36.0: `EXIT=0`, warnings: 0
+- Theorems:
+  - `MathlibExt.NumberTheory.ErdosPowerfulFromAbc.erdos_936_two_pow_add_one`
+  - `MathlibExt.NumberTheory.ErdosPowerfulFromAbc.erdos_936_two_pow_sub_one`
+  - `MathlibExt.NumberTheory.ErdosPowerfulFromAbc.erdos_936_factorial_add_one`
+  - `MathlibExt.NumberTheory.ErdosPowerfulFromAbc.erdos_936_factorial_sub_one`
+  - `MathlibExt.NumberTheory.ErdosPowerfulFromAbc.erdos_977_max_prime_fac_factorial_add_one`
+  - `MathlibExt.NumberTheory.ErdosPowerfulFromAbc.erdos_364_consecutive_powerful`
+- Local commit only (no push).

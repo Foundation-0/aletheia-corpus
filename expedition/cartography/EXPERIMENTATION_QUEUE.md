@@ -15,7 +15,7 @@
 >
 ---
 
-## Active Ranked Queue (`18 / 25` Open WIP Slots Used [`19` Table Rows, `1` `STAGE1_VERIFIED`; Cycle 106 ML Re-Entry + Live `$0` Inkling-2 Tomography (`#7902`, Strict `H4` Zero Claude): `P710`/`LPI-141` Model Specializer (`2612.25603v2`) + `P711`/`LPI-142` `Inkling-2-Mini-Base` byte-aligned twins (`1,244` tensors) & live `$0` Stage-1 CPU Tomography (`324/1,244` tensors, `401.56 MiB`, `96.6s`, Law-3 1-D `norm`/`attn_res_cross` `1/2304` artifact caught; genuine `H2` `forget>gain>down` $p=1.10\times 10^{-9}$, `87.4%` rank-64 saturation, $\cos=-0.00021$, NVFP4 `82.0%` nibble vs MXFP8 frozen E8M0 `0.0018`, router Holm $p=0.040$) + `LPI-140` iter-1 (`0` Erdős collisions, `atlas-lean#46259` 25pp ML/RL merged) + `AGENTS.md` untouched `23,973 B` + `K-15 PASS`] — `2026-12-18T20:25Z`)
+## Active Ranked Queue (`18 / 25` Open WIP Slots Used [`19` Table Rows, `1` `STAGE1_VERIFIED`; Cycle 107 `LPI-144/148` ABC Wave (`#7904`): `8` live PRs (`lsernau/abc-lean#1`, `Foundation-0/math0#190`, `formal-conjectures#10793/#10794/#10795`, `atlas-lean#59229/#59231/#59233`), `25/25` `leanchecker v4.36.0 PASS`, explicit abc $\lfloor 23n/2\rfloor+84$, FLT $2^{2^{84}+6}$, NF $12n+82$, additive-depth obstruction $m=2^\ell$ Gibbs harmonic weights, `math0#54/#173` updated + `K-15 PASS`] — `2026-12-18T23:40Z`)
 
 | Rank | Queue ID | Date (UTC) | `EV/cost` | Experiment / Falsifiable Kill Gate | Owner / Dispatch | Status |
 | :---: | :--- | :---: | :---: | :--- | :--- | :---: |
