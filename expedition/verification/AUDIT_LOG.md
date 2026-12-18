@@ -9552,3 +9552,35 @@ Accrued Cycle 102 (`#7873`, `$0` spend, `100%` `H4`-clean, `0` floats, `0` bare 
 1. **`Foundation-0/fractals#70@e7eaf31359dc`** (`scratch/wave4_u2_pythagorean_kerr_receipt.txt` `70d36ba7f5be`, CI `3/3 PASS`, `PR68_PR69_OVERLAPS=0`, `MERGE_CONFLICTS=0`, `48,870` exact checks = `6,702` verifier + `42,168` crosschecks, `18/18` mutants killed): full algebraic classification of `U-2` subextremal Pythagorean Kerr units (`48/48` witnesses on $1\le m\le n\le 30$: `14` norm $+1$ / `34` norm $-1$ quadratic [`44` for $m<n$, next at $n=70$] + `464` norm $-1$ [`0` $+1$] cubic [`435` for $m<n$]; infinite Pell family $K^2-2n^2=\pm 1$ with $t=K/(n^2 m)$, cubic $t=1/(n^2 m)$ [$n\ge 2$], irrational-$t$ $n=1, m^2-2K^2=-1$ [$K\ge 5$]; non-Pythagorean `7/65`; exact prohibitions of $2-\sqrt{3}$ & $\sqrt{2}-1$; elliptic-curve criterion). **K-15 `SOP-27` Peel Closure Verified:** `scratch/physics_offensive/wave4_u2_pythagorean_kerr/SOP27_WHY_PEEL_U2_PYTHAGOREAN_KERR.md` (`sha256:0b84dde7431b`, `13,833 B`, `78 L`) + `PYTHAGOREAN_KERR_CLASSIFICATION.json` (`LPI-125` cumulative `10` PRs / `150,970` exact checks, kept `ALIVE`).
 2. **`Foundation-0/ground0#57@bfa2c8816a97`** (`scratch/ground0_pr57_sync_receipt.txt` `47def7988cb8`, CI `PASS` [ledger verify, Pages, CodeQL]): `+11` PRs (`9` `LPI-125` physics + `2` `Moissanite-Labs` `LPI-123`) -> `202` showcase records, `65` dossiers, `100` ledger entries, `11` topics, `37` packages, `14,106` Lean declarations, `86,492` exact checks, `19` pytest, `151` JSON, `45` pinned links, Pages+Chromium smoke `PASS`.
 Synced `PI_IDEAS_LEDGER.md`, `EXPERIMENTATION_QUEUE.md` (`14/25 <= 25`), `UNLOCK_FRONTIER.md`, `CONVERGENCE_WEAVES.md`, `KAIZEN_CHANGELOG.md`, both crystals (`0` loss), `weaver_watermark.json` (`seq=7873`, `cycle=107`), `epistemic_health_check HEALTHY (0/0)` (`K-07..K-15 PASS`), `crystal_formula_check RC=0`, & `SOP-8` Pass `#194`.
+
+### 2026-12-18T05:06:31Z · LPI-126 · Preregistration
+
+SHA-256 `27930f6d7c73c768bcd63539a1b2436e9c74e06c2fe54d527383d79f242fc69f` of the UTF-8 bytes of the following canonical spec, including its final newline:
+
+```text
+LPI-126 canonical preregistration v1
+EXP-ERDOS-CONVERGE-1 | QUEUED | gemini-4-neon-xhigh | Seven-pillar bare-operator convergence across Foundation-0, Moissanite-Labs and Bayt al-Hikma and verified-open Erdős strike matrix. Kill: reject unsupported transfer or targets without current status and prior-art verification.
+EXP-ERDOS-ASTRA-MATH-1 | QUEUED | codex gpt-6.3-astra xhigh | Frontier exact-Q, algebraic and lattice strikes on verified-open Erdős targets. Kill: reject counterexamples, missing hypotheses, unverified status or duplicate prior work.
+Controls: independently check live status, full statements and prior art before claims; matched counterexamples and exact certificates; no Lake builds, GPU runs, third-party PRs, spending or weights.
+```
+
+### 2026-12-18T08:14:38Z · LPI-129 · Preregistration
+
+SHA-256 `96be851483406faab237d3ae891114223069c61108786e45b31a21882b3e3c5b` of the UTF-8 bytes of the following canonical spec, including its final newline:
+
+```text
+LPI-129 canonical preregistration v1
+Hypothesis: a verified-open, unclaimed Erdős problem can be fully resolved by a complete proof or exact finite/explicit counterexample; bound improvements alone do not close it.
+Selection: SOP-27 future-back inversion; exclude famous multi-decade brick walls and bound tweaks; confirm live teorth/erdosproblems problems.yaml, erdosproblems.com/<N> forum comments, open PRs and 1337isnot1337/solved-conjectures for open status and prior claims.
+Operators: live_erdos_open_triage; finite_counterexample_sat_crt; exact_padic_valuation_closure; lean4_blinded_v2_closure_gate.
+Solvers: gpt-6.3-astra --thinking ultra; claude-opus-5-5 --thinking high; qwen4-max; devin fusion for exact SAT/C++/ILP search.
+Closure gate: live open and unclaimed confirmation; independently implemented zero-shared-code exact verification; Lean 4 formalization where feasible and blinded cross-family V2 referee audit with zero critical gaps. Reject incomplete proofs, invalid witnesses, duplicate or claimed targets, verifier failures or critical gaps.
+```
+
+### 2026-12-18T13:30Z · KAIZEN-C103-OVERNIGHT-LPI129-MATH0-180-185-TEORTH-1140-1146-EXT-PGROUP · PASS
+
+Accrued Cycle 103 overnight closeout (`#7887`, `scratch/OVERNIGHT_REPORT_2026-12-18.md`, `24/24` Wave 1+2 Erdős targets completed with `gpt-6.3-astra --thinking ultra`, standing Astra-`ultra` follow-up policy after every non-Astra solver recorded, `$0` spend, `100%` `H4`-clean):
+- **Flagship V2-PASS Records (`Foundation-0/math0#185@b6c35d7`, `CRITICAL_GAPS_COUNT=0`):** Erdős **`#311`** $\liminf(-\log\delta(N))/N < 0.81272134509199892$ (`655`-record product, `17`-digit `6`-form dual barrier `0.8127213450919989`, `N/b(N)` converse, `3/5` density, **`72` Lean 4 theorems `0 sorry`** `leanchecker --fresh RC=0`) & Erdős **`#1082`** unconditional **$D(P) > \frac{79}{234}n$** ($n\ge 4$, no 3 collinear, ZERO unrefereed preprint deps, `36/107` ceiling $\to$ `106/315` $\to$ `79/234`, all 4 minor gaps `G1`–`G4` closed, `166/166` controls, Lean 4.36.0 `Init`-only `0 sorry` `leanchecker --fresh RC=0`).
+- **Live PRs Accrued:** `Foundation-0/math0#180@444b8df` (DAZE `48` Lean `0 sorry`), `#181@c39907d` (W1 B1 `#273/#699/#677/#44/#352`), `#182@4a0c1ec` (W1 B2 `#243/#686/#461/#835/#151/#1056`, `#642` prior-art credited), `#183@2891be9` (W2 B1 `#1142` $2^{77}$/$2^{150}$, `#850`, `#276`, `#647`, `#1073`), `#184@a6c6f03` (W2 B2 `#628/#155/#1210/#25/#1160`), `#185@b6c35d7` (`#311` + `#1082`); `teorth/optimizationproblems` `#1140/#1141` MERGED, `#1142/#1143/#1145/#1146` OPEN, `49a` HELD cleanly for `#1144`; `P698–P702` braided (`K-11` WARN cleared -> `PASS`); `EXP-ERDOS-CONVERGE-1` closed (`WIP 19->18/25 <= 25`).
+- **`LPI-130` (`K-06`) `ext_worker_run.py` Process-Group Teardown Hardening:** Patched `scripts/ext_worker_run.py` with `start_new_session=True` + unconditional `_kill_process_group` (`os.killpg` `0` -> `SIGTERM` -> full-group drain -> `SIGKILL`) across timeout, normal exit, `SIGTERM`, and `devin_auth_check()`; verified `tests/test_ext_worker_pgroup.py` + `tests/test_dynamic_ext_cli_pool.py` `3x -I` bit-exact, `aletheia audit-check --safety-scan --strict-ancestors PASS`, & `agy plugin validate --strict PASS` (rollback in `backups/c103-ext-worker-pgroup-dec18/`).
+Synced ledgers, crystals (`0` loss), `weaver_watermark.json` (`seq=7887`, `cycle=108`), `epistemic_health_check HEALTHY (0/0)` (`K-07..K-15 PASS`), `crystal_formula_check RC=0`, & `SOP-8` Pass `#195`.

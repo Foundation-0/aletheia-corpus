@@ -221,7 +221,7 @@ TOOLS: list[dict[str, Any]] = [
         "name": "ext_peer_ask",
         "title": "Delegate to External CLI Peer with Hard-Coded H4 & Poolboy Gate",
         "description": (
-            "Invoke scripts/ext_worker_run.py gated by Erlang --pool ext-cli:3 and hard-coded H4 "
+            "Invoke scripts/ext_worker_run.py gated by the resource-adaptive ext-cli pool and hard-coded H4 "
             "(0-Claude on ML/RL/quant/inference/HALO/Meta/arch/WSP/MCP). Defaults to read-only audit."
         ),
         "inputSchema": {

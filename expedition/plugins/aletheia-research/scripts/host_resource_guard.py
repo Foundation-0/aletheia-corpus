@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import errno as _errno
 import fcntl
+from fractions import Fraction
 import hashlib
 import json
 import os
@@ -51,12 +52,14 @@ BACKPRESSURE_MEM_GIB = 8.0
 BACKPRESSURE_LOAD_1M = 12.0
 BACKPRESSURE_TMPFS_PCT = 70.0
 MAX_POOL_SLOTS_CAP = 8
+DEFAULT_EXT_CLI_MAX_SLOTS = 8
+MAX_EXT_CLI_SLOTS = 16
 _KIB_PER_GIB = 1024 * 1024
 
 POOL_SPECS: dict[str, dict[str, Any]] = {
     "heavy": {"max_slots": 1, "default_min_mem_gib": DEFAULT_MIN_MEM_GIB, "default_skip_proc_scan": False},
     "lean": {"max_slots": 2, "default_min_mem_gib": 2.0, "default_skip_proc_scan": True},
-    "ext-cli": {"max_slots": 3, "default_min_mem_gib": 1.0, "default_skip_proc_scan": True},
+    "ext-cli": {"max_slots": DEFAULT_EXT_CLI_MAX_SLOTS, "default_min_mem_gib": 1.0, "default_skip_proc_scan": True},
 }
 
 _HEAVY_CMD_PATTERNS = (
@@ -126,6 +129,42 @@ def default_lock_path() -> Path:
     return default_lock_dir() / "heavy_model_loader.lock"
 
 
+def ext_cli_max_slots() -> int:
+    """Resolve the environment ceiling, failing safe on malformed values."""
+    try:
+        value = int(os.environ.get("ALETHEIA_EXT_CLI_MAX_SLOTS", str(DEFAULT_EXT_CLI_MAX_SLOTS)))
+    except ValueError:
+        return 1
+    return max(1, min(MAX_EXT_CLI_SLOTS, value))
+
+
+def compute_dynamic_ext_cli_slots(
+    mem_avail_gib: float,
+    nproc: int,
+    load1: float,
+    psi_mem_some10: float = 0.0,
+    heavy_lock_held: bool = False,
+    max_slots: int = DEFAULT_EXT_CLI_MAX_SLOTS,
+) -> int:
+    """Pure LPI-127 policy. Rational arithmetic preserves decimal thresholds."""
+    max_slots = max(1, min(MAX_EXT_CLI_SLOTS, max_slots))
+    try:
+        mem = Fraction(str(mem_avail_gib))
+        load = Fraction(str(load1))
+        psi = Fraction(str(psi_mem_some10))
+    except (ValueError, ZeroDivisionError):
+        return 1
+    if min(mem, load, psi) < 0 or nproc <= 0:
+        return 1
+    if mem < 2 or psi >= 40:
+        return 1
+    if heavy_lock_held or mem < 4 or psi >= 25 or load >= Fraction(5, 4) * nproc:
+        return min(2, max_slots)
+    mem_cap = (mem - 3) // Fraction(3, 2)
+    cpu_cap = max(2, int((nproc - load) * Fraction(3, 4)))
+    return max(1, min(max_slots, mem_cap, cpu_cap))
+
+
 def pool_slot_paths(
     pool_name: str,
     *,
@@ -135,15 +174,24 @@ def pool_slot_paths(
 ) -> list[Path]:
     """Resolve slot lockfiles for an Erlang/OTP `poolboy` resource pool."""
     _require(pool_name in POOL_SPECS, "INVALID_ARGUMENT", f"unknown pool {pool_name!r}")
-    spec_slots = int(POOL_SPECS[pool_name]["max_slots"])
+    spec_slots = (get_dynamic_ext_cli_pool()[0] if pool_name == "ext-cli" and max_slots is None
+                  else int(POOL_SPECS[pool_name]["max_slots"]))
     slots = spec_slots if max_slots is None else _require_nonneg_int(max_slots, "pool_slots")
-    _require(1 <= slots <= MAX_POOL_SLOTS_CAP, "INVALID_ARGUMENT", f"pool_slots must be in 1..{MAX_POOL_SLOTS_CAP}")
+    limit = MAX_EXT_CLI_SLOTS if pool_name == "ext-cli" else MAX_POOL_SLOTS_CAP
+    _require(1 <= slots <= limit, "INVALID_ARGUMENT", f"pool_slots must be in 1..{limit}")
     if lock_file is not None:
         _require(slots == 1, "INVALID_CLI_ARGS", "--lock-file cannot be combined with multi-slot pool")
         return [lock_file]
     eff_dir = default_lock_dir() if lock_dir is None else lock_dir
     if pool_name == "heavy" and slots == 1:
         return [eff_dir / "heavy_model_loader.lock"]
+    if pool_name == "ext-cli":
+        # Keep the actual legacy three-slot lock names/inodes. Expanded slots
+        # have stable names independent of the current capacity or override.
+        return [
+            eff_dir / (f"pool_ext_cli_slot_{idx}_of_3.lock" if idx < 3 else f"pool_ext_cli_slot_{idx}.lock")
+            for idx in range(slots)
+        ]
     safe_pool = pool_name.replace("-", "_")
     return [eff_dir / f"pool_{safe_pool}_slot_{idx}_of_{slots}.lock" for idx in range(slots)]
 
@@ -168,7 +216,10 @@ def _open_parent_dir_nofollow(parent: Path, label: str, *, create_dirs: bool = F
                 if not stat.S_ISDIR(st.st_mode):
                     raise HostResourceGuardError("NOT_DIRECTORY", f"{label} non-directory parent: {cand}")
             except FileNotFoundError:
-                os.mkdir(cand, 0o700)
+                try:
+                    os.mkdir(cand, 0o700)
+                except FileExistsError:
+                    pass  # A concurrent launcher created it; verified by the walk below.
             existing_prefix = cand
 
     dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -593,6 +644,86 @@ def _probe_slot_occupancy(lock_path: Path) -> dict[str, Any]:
             pass
 
 
+def read_ext_cli_snapshot(
+    *,
+    meminfo_path: Path | None = None,
+    psi_path: Path | None = None,
+    loadavg_path: Path = Path("/proc/loadavg"),
+    heavy_lock_path: Path | None = None,
+) -> dict[str, Any]:
+    """Sample procfs and the canonical heavy flock without GPU subprocesses."""
+    try:
+        mem_avail_gib = read_meminfo(meminfo_path)["mem_available_kib"] / _KIB_PER_GIB
+    except (HostResourceGuardError, OSError, ValueError):
+        mem_avail_gib = 0.0
+    try:
+        load1 = float(_open_regular_nofollow_text(loadavg_path, label="loadavg").split()[0])
+    except (HostResourceGuardError, OSError, ValueError, IndexError):
+        load1 = float("inf")
+    try:
+        psi = read_memory_psi_avg10(psi_path) or 0.0
+    except (HostResourceGuardError, OSError, ValueError):
+        psi = 0.0
+    try:
+        heavy = _probe_slot_occupancy(default_lock_path() if heavy_lock_path is None else heavy_lock_path)["occupied"]
+    except (HostResourceGuardError, OSError):
+        heavy = True
+    return {
+        "mem_avail_gib": mem_avail_gib,
+        "nproc": os.cpu_count() or 4,
+        "load1": load1,
+        "psi_mem_some10": psi,
+        "heavy_lock_held": heavy,
+    }
+
+
+def get_dynamic_ext_cli_pool(
+    max_slots: int | None = None,
+    *,
+    meminfo_path: Path | None = None,
+    psi_path: Path | None = None,
+) -> tuple[int, dict[str, Any]]:
+    """Return the computed cap and the very snapshot used to compute it."""
+    snapshot = read_ext_cli_snapshot(meminfo_path=meminfo_path, psi_path=psi_path)
+    ceiling = ext_cli_max_slots() if max_slots is None else max_slots
+    return compute_dynamic_ext_cli_slots(**snapshot, max_slots=ceiling), snapshot
+
+
+def acquire_dynamic_ext_cli_slot(
+    *,
+    lock_dir: Path | None = None,
+    max_slots: int | None = None,
+    wait_seconds: int = 0,
+    meminfo_path: Path | None = None,
+    psi_path: Path | None = None,
+) -> tuple[int, str, int, Path, int, dict[str, Any]]:
+    """Recompute admission each poll; let workers above a reduced cap drain."""
+    wait_s = _require_nonneg_int(wait_seconds, "wait_seconds")
+    if max_slots is not None:
+        _require(1 <= max_slots <= MAX_EXT_CLI_SLOTS, "INVALID_ARGUMENT", "ext-cli max_slots must be in 1..16")
+    deadline = time.monotonic() + wait_s
+    paths = pool_slot_paths("ext-cli", max_slots=MAX_EXT_CLI_SLOTS, lock_dir=lock_dir)
+    admission_path = paths[0].parent / "pool_ext_cli_admission.lock"
+    while True:
+        cap, snapshot = get_dynamic_ext_cli_pool(max_slots, meminfo_path=meminfo_path, psi_path=psi_path)
+        # Serialize the occupancy check and slot acquisition among new launchers.
+        # Legacy workers still participate via their original three slot locks.
+        admission_fd, _ = _try_open_and_lock(admission_path)
+        if admission_fd is not None:
+            try:
+                occupied = sum(_probe_slot_occupancy(path)["occupied"] for path in paths)
+                if occupied < cap:
+                    for idx, path in enumerate(paths[:cap]):
+                        fd, meta = _try_open_and_lock(path, meta_extra={"pool": "ext-cli", "slot": idx, "max_slots": cap})
+                        if fd is not None:
+                            return fd, meta, idx, path, cap, snapshot
+            finally:
+                _release_lock(admission_fd)
+        if time.monotonic() >= deadline:
+            raise HostResourceGuardError("POOL_FULL", f"pool 'ext-cli' unavailable (pool_cap={cap})")
+        time.sleep(min(0.25, max(0.0, deadline - time.monotonic())))
+
+
 def read_tmpfs_pressure(
     tmp_path: Path = Path("/tmp"),
     *,
@@ -656,14 +787,19 @@ def get_host_pool_status(
     mem_total_gib = round(mem["mem_total_kib"] / float(_KIB_PER_GIB), 3)
     pools: dict[str, Any] = {}
     for pname, spec in POOL_SPECS.items():
-        paths = pool_slot_paths(pname, max_slots=int(spec["max_slots"]), lock_dir=lock_dir)
+        if pname == "ext-cli":
+            cap, _ = get_dynamic_ext_cli_pool(meminfo_path=meminfo_path, psi_path=psi_path)
+            paths = pool_slot_paths(pname, max_slots=MAX_EXT_CLI_SLOTS, lock_dir=lock_dir)
+        else:
+            cap = int(spec["max_slots"])
+            paths = pool_slot_paths(pname, max_slots=cap, lock_dir=lock_dir)
         slots = [_probe_slot_occupancy(p) for p in paths]
         occupied = sum(1 for row in slots if row["occupied"])
         pools[pname] = {
-            "max_slots": len(slots),
+            "max_slots": cap,
             "occupied_slots": occupied,
-            "free_slots": len(slots) - occupied,
-            "slots": slots,
+            "free_slots": max(0, cap - occupied),
+            "slots": slots[:cap] + [row for row in slots[cap:] if row["occupied"]],
         }
     return {
         "schema": SCHEMA_STATUS,
@@ -730,12 +866,17 @@ def evaluate_host_resources(
     max_psi = _require_pos_number(max_psi_avg10, "max_psi_avg10")
     wait_s = _require_nonneg_int(wait_seconds, "wait_seconds")
 
-    slot_paths = pool_slot_paths(pool_name, max_slots=pool_slots, lock_file=lock_path, lock_dir=lock_dir)
-    lock_fd, holder_meta, slot_idx, chosen_lock = _acquire_pool_slot(
-        slot_paths,
-        pool_name=pool_name,
-        wait_seconds=wait_s,
-    )
+    if pool_name == "ext-cli" and lock_path is None:
+        lock_fd, holder_meta, slot_idx, chosen_lock, pool_cap, _ = acquire_dynamic_ext_cli_slot(
+            lock_dir=lock_dir, max_slots=pool_slots, wait_seconds=wait_s,
+            meminfo_path=meminfo_path, psi_path=psi_path,
+        )
+    else:
+        slot_paths = pool_slot_paths(pool_name, max_slots=pool_slots, lock_file=lock_path, lock_dir=lock_dir)
+        lock_fd, holder_meta, slot_idx, chosen_lock = _acquire_pool_slot(
+            slot_paths, pool_name=pool_name, wait_seconds=wait_s,
+        )
+        pool_cap = len(slot_paths)
     try:
         mem = read_meminfo(meminfo_path)
         req_kib = int(min_mem * float(_KIB_PER_GIB))
@@ -789,7 +930,7 @@ def evaluate_host_resources(
             "passed": True,
             "pool": pool_name,
             "pool_slot": slot_idx,
-            "pool_max_slots": len(slot_paths),
+            "pool_max_slots": pool_cap,
             "lock_path": str(chosen_lock),
             "lock_acquired": True,
             "holder": holder_meta,
@@ -1345,7 +1486,7 @@ def run_self_test() -> dict[str, Any]:
             "lock was not released cleanly after EXEC_COMMAND_NOT_FOUND",
         )
 
-        # 14. Erlang/OTP poolboy multi-slot `lean` (max 2) & `ext-cli` (max 3) pools + `--status`
+        # 14. Lean and legacy external CLI lock compatibility + adaptive status.
         pool_dir = tmp / "pool_locks"
         rep_lean0, fd_lean0 = evaluate_host_resources(
             min_mem_gib=2.0,
@@ -1409,7 +1550,7 @@ def run_self_test() -> dict[str, Any]:
                 _require(
                     status_obj["pools"]["lean"]["occupied_slots"] == 2
                     and status_obj["pools"]["lean"]["free_slots"] == 0
-                    and status_obj["pools"]["ext-cli"]["max_slots"] == 3,
+                    and 1 <= status_obj["pools"]["ext-cli"]["max_slots"] <= MAX_EXT_CLI_SLOTS,
                     "SELF_TEST_FAILED",
                     f"unexpected pool status: {status_obj}",
                 )
@@ -1431,32 +1572,15 @@ def run_self_test() -> dict[str, Any]:
         _require(rep_lean_after["passed"] is True, "SELF_TEST_FAILED", "lean slot not freed after release")
 
         ext_fds: list[int] = []
+        legacy_paths = pool_slot_paths("ext-cli", max_slots=3, lock_dir=pool_dir)
         try:
             for slot_expected in range(3):
-                r_ext, fd_ext = evaluate_host_resources(
-                    min_mem_gib=1.0,
-                    lock_dir=pool_dir,
-                    pool_name="ext-cli",
-                    wait_seconds=0,
-                    meminfo_path=mem_ok,
-                    psi_path=psi_ok,
-                    skip_proc_scan=True,
-                    hold_lock=True,
-                )
-                _require(fd_ext is not None and r_ext["pool_slot"] == slot_expected, "SELF_TEST_FAILED", "ext-cli slot mismatch")
+                fd_ext, _, idx, _ = _acquire_pool_slot(legacy_paths, pool_name="ext-cli")
+                _require(idx == slot_expected, "SELF_TEST_FAILED", "ext-cli slot mismatch")
                 ext_fds.append(fd_ext)
             _expect_error(
                 "POOL_FULL",
-                lambda: evaluate_host_resources(
-                    min_mem_gib=1.0,
-                    lock_dir=pool_dir,
-                    pool_name="ext-cli",
-                    wait_seconds=0,
-                    meminfo_path=mem_ok,
-                    psi_path=psi_ok,
-                    skip_proc_scan=True,
-                    hold_lock=False,
-                ),
+                lambda: acquire_dynamic_ext_cli_slot(lock_dir=pool_dir, max_slots=3),
             )
         finally:
             for fd_ext in ext_fds:
@@ -1585,8 +1709,8 @@ def _build_parser() -> _GuardArgumentParser:
         action="store_true",
         help="Run command (after `--`, or trailing args) under exclusive pool slot flock after checks pass (exports ALETHEIA_RESOURCE_GUARD_ACTIVE=1 & ALETHEIA_RESOURCE_GUARD_LOCK).",
     )
-    parser.add_argument("--pool", choices=tuple(POOL_SPECS.keys()), default=None, help="Erlang/OTP poolboy pool (`heavy`:1, `lean`:2, `ext-cli`:3).")
-    parser.add_argument("--pool-slots", type=int, default=0, help="Optional slot count override (1..8) when --pool is used.")
+    parser.add_argument("--pool", choices=tuple(POOL_SPECS.keys()), default=None, help="Erlang/OTP poolboy pool (`heavy`:1, `lean`:2, `ext-cli`:adaptive 1..8 by default).")
+    parser.add_argument("--pool-slots", type=int, default=0, help="Optional slot count override (1..8; ext-cli ceiling 1..16).")
     parser.add_argument("--min-mem-gib", type=float, default=None, help="Minimum /proc/meminfo MemAvailable in GiB (default: pool-specific; 12.0 for heavy).")
     parser.add_argument("--require-gpu-idle", action="store_true", help="Also verify nvidia-smi memory.used < --max-gpu-mib and 0 compute apps.")
     parser.add_argument("--max-gpu-mib", type=float, default=DEFAULT_MAX_GPU_MIB, help="Maximum allowed GPU memory.used MiB when --require-gpu-idle.")

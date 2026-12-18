@@ -1,0 +1,363 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage{amsmath,amssymb,amsthm,booktabs,xcolor,fancyhdr,array}
+\usepackage[margin=1in,headheight=15pt]{geometry}
+\definecolor{ink}{RGB}{15,68,80}
+\usepackage[colorlinks=true,allcolors=ink,
+  pdfauthor={Alexander Stephen Donahue},
+  pdftitle={Ternary Cap-Set Growth Constant Exceeds 2.2297157343 via Partition Pivot Codes, 4-Block Flag Tables, and Asymmetric 27-Step Walks}]{hyperref}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\small\textsc{A.\ S.\ Donahue}}
+\fancyhead[R]{\small\textsc{Ternary Cap-Set Growth Constant $> 2.2297157343$}}
+\fancyfoot[C]{\thepage}
+\setlength{\emergencystretch}{2em}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newcommand{\F}{\mathbb{F}}
+\newcommand{\N}{\mathbb{N}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\R}{\mathbb{R}}
+
+\title{\color{ink}\bfseries The Ternary Cap-Set Growth Constant Exceeds $2.2297157343$:\\
+4-Block Binary Flag Tables, Optimal Partition Pivot Codes,\\
+and Asymmetric 27-Step Synchronization}
+\author{Alexander Stephen Donahue\\[3pt]
+  \small Independent Researcher, Spokane, Washington\\
+  \small\href{https://orcid.org/0009-0006-8168-9648}{ORCID 0009-0006-8168-9648}
+  \quad\href{https://github.com/0thernes}{GitHub 0thernes}}
+\date{15 December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Let $r(n)$ denote the maximum cardinality of a cap set in $\F_3^n$ (a subset containing no
+three distinct elements summing to zero) and let $C_4 = \lim_{n\to\infty} r(n)^{1/n}$ be the
+ternary cap-set growth constant (Tao's optimization constant \texttt{4a}). We prove that
+\[
+  C_4 > \frac{22297157343}{10^{10}} = 2.2297157343,
+\]
+surpassing the 14 December 2026 paper-and-Python bound $2.229710563$ of Alex Gu by
+$+5.1713\times 10^{-6}$ and the 14 December 2026 Lean-formalized bound $2.22969266$ of Wu~v4
+by $+2.3074\times 10^{-5}$. The improvement stacks three independent structural advances inside
+the two-sided binary-row weighted-recursion architecture of Lu, Wu, and Gu:
+\begin{enumerate}
+  \item A new $4$-block width-$(2,2,2,2)$ binary flag table at residual dimension $m=4$
+        ($625$ profiles, $477$ directed edges, exact integer mass $361{,}383{,}945{,}728$,
+        prefix factor $31/32$), raising the one-zero retention rate to
+        $\eta = 21880668589 / 68719476736 = 0.318405634447\ldots$ ($+6.636\times 10^{-4}$ over
+        Wu~v4/Gu).
+  \item A globally optimal shift-bounded ($S \le 20$) integer-partition distance-$4$ pivot code
+        of $189$ codewords with maximum partition length $10$, achieving exact shift-sum
+        $584645/524288 = 1.1151218414\ldots$ and lifting the zero-free retention rate to
+        $B > 0.322033912$ for all block lengths $b \ge 126$ ($+1.303\times 10^{-3}$ over Gu's
+        $14$-plane code).
+  \item An asymmetric $27$-step closed-walk nesting ($t_1 = 13$ forward steps, $t_2 = 14$
+        reversed steps, level dimension $964$ rather than $1000$) equipped with separably
+        globally optimized boundary score vectors $(v_0, v_L)$.
+\end{enumerate}
+All five finite combinatorial, algebraic, synchronization, rational-bootstrap, and Perron
+spectral components are machine-checked in zero-Mathlib Lean~4.36.0 (\texttt{decide +kernel}, strictly standard axioms \texttt{[propext, Classical.choice, Quot.sound]}, zero \texttt{sorry}, zero \texttt{native\_decide}) and independently re-verified by a Python standard-library exact
+rational oracle with negative tamper controls. The analytic probabilistic and asymptotic
+limit transfers are presented in full on paper. The asymptotic problem in Erd\H{o}s Problem~\#142
+remains open.
+\end{abstract}
+
+\noindent\textbf{2020 Mathematics Subject Classification.} 11B25, 05B25, 05D05, 68V15.
+
+\section{Introduction and Frontier Comparison}
+For $n \ge 1$, a \emph{cap set} $A \subseteq \F_3^n$ satisfies $u+v+w=0 \Rightarrow u=v=w$
+for all $u,v,w \in A$. Direct products yield $r(m+n) \ge r(m)r(n)$, so Fekete's lemma guarantees
+the existence of the growth constant $C_4 = \lim_{n\to\infty} r(n)^{1/n} = \sup_{n\ge 1} r(n)^{1/n}$
+\cite{edel2004,tao4a}. Following the breakthrough $2.2202$ construction of Tyrrell~\cite{tyrrell2023}
+and the $2.22920646813$ seven-dimensional alphabet and nested-walk architecture of
+Lu~\cite{lu2026}, rapid December~2026 refinements by LaVerdi, Linge, Qian~\cite{qian2026},
+Wu~\cite{wu2026}, and Gu~\cite{gu2026} pushed the lower bound past $2.22971$.
+
+\begin{table}[h]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llll@{}}
+\toprule
+Source & Lower Bound on $C_4$ & Margin vs.\ Present Work & Formalization Status \\
+\midrule
+Edel (2004) \cite{edel2004} & $2.217389$ & $-1.2327 \times 10^{-2}$ & Paper \\
+Tyrrell (2023) \cite{tyrrell2023} & $2.2202$ & $-9.5157 \times 10^{-3}$ & Paper + code \\
+Lu (Nov 2026) \cite{lu2026} & $2.22920646813$ & $-5.0927 \times 10^{-4}$ & Paper + script \\
+Linge (Dec 2026) & $2.2296496059$ & $-6.6128 \times 10^{-5}$ & Python cert. \\
+Qian (Dec 2026) \cite{qian2026} & $2.229671139787$ & $-4.4595 \times 10^{-5}$ & Python 3-level \\
+Wu v4 (14 Dec 2026) \cite{wu2026} & $2.22969266$ & $-2.3074 \times 10^{-5}$ & Lean 4.36 + Mathlib \\
+Gu (14 Dec 2026) \cite{gu2026} & $2.229710563$ & $-5.1713 \times 10^{-6}$ & Paper + Python \\
+\textbf{Present work (15 Dec 2026)} & $\mathbf{2.2297157343}$ & \textbf{World lead} & \textbf{Zero-Mathlib Lean 4.36} \\
+\bottomrule
+\end{tabular}
+\caption{Comparison of ternary cap-set growth constant lower bounds (\texttt{4a}).}
+\label{tab:frontier}
+\end{table}
+
+\begin{theorem}\label{thm:main}
+The ternary cap-set growth constant satisfies
+\[
+  C_4 > \frac{22297157343}{10^{10}} = 2.2297157343.
+\]
+\end{theorem}
+
+As in \cite{gu2026}, assign weights $1/2, 1/2, x$ to $+1, -1, 0 \in \F_3$, and let $F(x)$ be
+the limit as $n\to\infty$ of the $n$-th root of the maximum total weight of a cap set in $\F_3^n$.
+Starting from $C_4 \ge 2$ (witnessed by $\{\pm 1\}^n$), our main weighted recursion establishes
+that for every integer $b \ge 126$ and real $x > 0$,
+\begin{equation}\label{eq:recursion}
+  F(x)^b \;\ge\; \frac{C_4}{3}\,\eta b x\, F\!\left(\frac{B}{\eta b x}\right),
+\end{equation}
+with exact parameters
+\[
+  \eta = \frac{21880668589}{68719476736} = 0.318405634447\ldots,
+  \qquad
+  B = \frac{322033912}{10^9} = 0.322033912.
+\]
+Applying \eqref{eq:recursion} at block length $b$ and twice at block length $c = 127$ yields
+for any $0 < z \le C_4$, $a = z\eta b x / 3$, and $w = z c B / (3 b x)$ the explicit
+elimination criterion:
+\begin{equation}\label{eq:ratetest}
+  \left(\frac{R^b}{a}\right)^{c^2 - 1} < a w^c \implies F(x) > R.
+\end{equation}
+
+\section{The 4-Block Width-(2,2,2,2) Binary Flag Table ($m = 4$)}
+Take infinitely many independent uniform rows in $\F_2^b$ forming a random binary matrix $H$
+whose columns are almost surely linearly independent. For $S \subseteq [b]$, let $V_S$ be the
+span of the columns indexed by $S$ and $P_S = P(V_S)$ be its pivot row set. For a contiguous
+window of $W = 8$ rows partitioned into four blocks of widths $(2,2,2,2)$, let $L_d(V)$ denote
+the image on block $d$ of vectors in $V$ vanishing before $d$. Each $2$-dimensional block has
+five possible subspaces (encoded $0$ for $\{0\}$, $1,2,3$ for the three $1$-dimensional lines,
+and $4$ for $\F_2^2$), giving $5^4 = 625$ window profiles indexed in base~$5$.
+
+Our flag table (defined explicitly in \texttt{FlagTable2222.lean} and \texttt{verify.py})
+uses residual dimension $m = 4$ rather than Wu~v4/Gu's $m = 3$ and width pattern $(2,2,2,2)$
+rather than $(1,2,2,1,1)$. A word with one zero at position $i$ and $h_0$ plus signs flips all
+signs if $h_0 < 4$, yielding $h = |S| \ge 4$ and an edge $S \subset U = S \cup \{i\}$. Reading
+up to the $(h-4)$-th pivot of $V_S$ passes the prefix-agreement condition with probability
+\[
+  \prod_{\ell=5}^{h} \frac{1 - 2^{-\ell}}{1 - 2^{-\ell-1}} \;\ge\; \frac{31}{32},
+\]
+improving the prefix retention factor from $15/16 = 0.9375$ to $31/32 = 0.96875$. In the
+ensuing $8$-row window on residual spaces of dimensions $4$ and $5$ ($8 \times 5 = 40$ uniform
+bits), each selected edge $(p \to q)$ changing block $j$ at profile rank $r = \sum_i \dim(p_i) \le 4$
+contributes weight
+\[
+  2^{\mathrm{shear}(p) + r + f_j(p)} \prod_{i=0}^{r-1} (16 - 2^i),
+\]
+where $f_j(p)$ is the number of non-pivot rows after block $j$ and
+$\mathrm{shear}(p) = \sum_i \dim(p_i) f_i(p)$.
+
+\begin{proposition}[Machine-checked in \texttt{FlagTable2222.lean}]\label{prop:flags}
+The $625$-profile width-$(2,2,2,2)$ binary table selects exactly $477$ directed edges and
+satisfies:
+\begin{enumerate}
+  \item Every selected edge has source rank $r \le 4$.
+  \item Every lower profile $p$ has at most $2$ outgoing selected edges, all changing the same block.
+  \item Every upper profile $q$ has at most $2$ incoming selected edges, all changing the same block.
+  \item For every base profile $p$ of rank $\le 3$, the directed extension graph on $1$-dimensional
+        rises of $p$ contains no directed $3$-cycle, and every bidirectional pair changes the same block.
+  \item The total integer mass is $361{,}383{,}945{,}728$, giving
+        \[
+          \eta = \frac{31}{32}\cdot\frac{361{,}383{,}945{,}728}{2^{40}}
+               = \frac{21880668589}{68719476736} > 0.3184056344.
+        \]
+\end{enumerate}
+\end{proposition}
+
+Because every block width is at most $2$, the entire cycle-exclusion proof for three words with
+one zero and the two-sided mixed-line bit-reading proof of \cite[\S 2.3, \S 3.2--3.4]{gu2026}
+apply verbatim: whenever an added or deleted pivot $e$ lies inside the changing block $d$, the
+dimensions of the three nested images on $d$ are strictly $0,1,2$, uniquely recovering the
+opposite-end profile from the single line and indexing it by one bit among the at most two
+allowed extensions.
+
+\section{Globally Optimal Shift-Bounded Partition Pivot Codes ($S \le 20$)}
+For a fixed zero-free word with plus-sign set $X$ of size $k$, the probability that its pivot
+set equals $p_1 < \cdots < p_k$ is
+\[
+  \Pr[P_X = \{p_1,\ldots,p_k\}]
+  \;=\; \prod_{j=1}^{k}(1 - 2^{-j})\, 2^{-\sum_{i=1}^{k}(p_i - i)}.
+\]
+Observe that $\lambda = (p_k - k \ge p_{k-1} - (k-1) \ge \cdots \ge p_1 - 1 \ge 0)$ is an
+integer partition of total weight $|\lambda| = \sum_{i=1}^k (p_i - i)$. If $|\lambda| \le S$,
+then every $k$-subset with shift at most $S$ fixes the first $k - \ell(\lambda)$ pivots at
+$\{1, \ldots, k - \ell(\lambda)\}$. Two $k$-subsets $P(\lambda), P(\mu)$ have symmetric
+difference at least $4$ (preventing any $1$-row addition or deletion collision in
+\cite[\S 3.1--3.4]{gu2026}) if and only if their shifted tails do not share a common
+$(L-1)$-subset, where $L = \max_{\lambda \in \Lambda} \ell(\lambda)$.
+
+Unlike the $14$-plane code in $\F_2^3$ of \cite{wu2026,gu2026} (restricted to $w = 4$ pivots in
+an $8$-row window, shift-sum $72785/65536 = 1.11061096\ldots$), we formulate the maximum-weight
+distance-$4$ partition code over all $2{,}714$ partitions of weight $|\lambda| \le 20$ as an
+exact integer linear program using $(L-1)$-subset clique constraints, and solve it to proven
+global optimality.
+
+\begin{proposition}[Machine-checked in \texttt{PivotCodeS20.lean}]\label{prop:pivot}
+There exists an explicit family $\Lambda_{20}$ of $189$ integer partitions of weight $\le 20$
+and maximum length $L = 10$ such that:
+\begin{enumerate}
+  \item All $189$ corresponding $10$-element subsets of $\{0,\ldots,29\}$ have pairwise
+        symmetric difference at least $4$ ($17{,}766$ pairs verified).
+  \item Their exact shift-factor sum is
+        \[
+          \sum_{\lambda \in \Lambda_{20}} 2^{-|\lambda|}
+          = \frac{1169290}{2^{20}} = \frac{584645}{524288} = 1.1151218414306640625.
+        \]
+  \item Accepting zero-free words with $10 \le |X| \le b - 10$ (which exceeds the sign-flip
+        guard $m + 2 = 6$ on both sides), for every $b \ge 126$ the acceptance probability satisfies
+        \[
+          \left(\prod_{i=1}^{40}(1 - 2^{-i})\right)(1 - 2^{-40})\cdot\frac{584645}{524288}
+          \cdot\left(1 - \frac{2\sum_{i=0}^{9}\binom{126}{i}}{2^{126}}\right)
+          \;>\; \frac{322033912}{10^9} = B.
+        \]
+\end{enumerate}
+\end{proposition}
+
+Because the binomial tail $2\sum_{i=0}^{9}\binom{b}{i}/2^b$ is strictly decreasing in $b$ for
+$b \ge 20$, the lower bound $B = 0.322033912$ holds uniformly for all $b \ge 126$, justifying
+the weighted recursion \eqref{eq:recursion} and elimination test \eqref{eq:ratetest} at $c = 127$.
+
+\section{Seven-Dimensional Alphabets and Asymmetric 27-Step Synchronization}
+We retain Lu's seven-dimensional alphabets $U, M \subseteq \F_3^7$ ($|U| = 200$, $|M| = 182$,
+$(-M-M) \cap U = \varnothing$) and their nested $3$-colorings \cite{lu2026,gu2026}, all
+re-verified directly in the Lean~4.36.0 kernel (\texttt{Alphabets7D.lean}), yielding
+$\kappa(U) \ge 64 + 128 q$ and $\kappa(M) \ge N p$ where $D = 12 + 44 s$ and $N = 48 + 2 D v$.
+
+For the outer closed-walk nesting on Lu's $27$-atom alphabet (six regular classes $0,\ldots,5$
+plus special blocker atom $236$), the boundary overhead of deleting step~$0$'s scalar ($1$
+dimension) and substituting the inner level at step~$L-1$'s bit~$5$ ($7$ dimensions) improves
+the per-dimension yield over the bulk rate ($\approx 2.229471$). Shortening the walk from
+Wu/Gu's symmetric $(14,14)$ ($L = 28$, dimension $1000$) to the asymmetric split
+$(t_1 = 13, t_2 = 14)$ ($L = 27$, level dimension $36 \cdot 27 - 8 = 964$, keeping $134$
+seven-dimensional positions and $26$ scalars) captures additional boundary gain while
+controlling tail rejection via separably globally optimized boundary score vectors $(v_0, v_L)$:
+\begin{align*}
+  s^{(1)}_0 &= (-8, -8, 10, -2, 16, 16), &
+  s^{(1)}_1 &= (0, 6, 5, 1, 0, -6), \\
+  v^{(1)}_0 &= (-10, -12, 12, -1, 19, 23), &
+  v^{(1)}_L &= (0, 6, 5, 1, 0, -6), \\
+  s^{(2)}_0 &= (0, 6, 2, 4, 0, -6), &
+  s^{(2)}_1 &= (-8, -8, 2, 6, 16, 16), \\
+  v^{(2)}_0 &= (-9, 3, 9, -2, 4, -8), &
+  v^{(2)}_L &= (-8, -8, 2, 6, 15, 16).
+\end{align*}
+Steps $0,\ldots,12$ follow forward ports $i \to j$ and steps $13,\ldots,26$ follow reversed
+ports $1-j \to 1-i$. A closed walk of length $27$ is accepted if it contains atom~$236$ or if
+both total scores (using $v^{(r)}_0$ at step~$0$, $s^{(r)}_0$ at steps $1..12$, $s^{(r)}_1$ at
+steps $13..25$, and $v^{(r)}_L$ at step~$26$) are nonnegative.
+
+\begin{theorem}[Machine-checked in \texttt{Sync27.lean}]\label{thm:sync}
+Let $(x_t, y_t, z_t)_{t=0}^{26}$ be a closed triple of length~$27$ in the $27$-atom alphabet
+such that no bit position $2,\ldots,7$ has exactly two $1$s at any step, ports match cyclically
+across $(t_1=13, t_2=14)$, and each of the three walks is accepted. Then $x_t = y_t = z_t$ for
+every $0 \le t \le 26$.
+\end{theorem}
+
+\section{Exact 3-Round Rational Bootstrap and Spectral Dominance}
+With block lengths $(b_s, b_v, b_p, b_q) = (249, 635, 141, 181)$ and $c = 127$, three bootstrap
+rounds starting from $z_0 = 2$ yield the certified rational values in Table~\ref{tab:rounds}.
+
+\begin{table}[h]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}crrrrr@{}}
+\toprule
+Rd & $z$ & $s$ & $v$ & $p$ & $q$ \\
+\midrule
+0 & $2$ & $1.0035681715025$ & $1.0013968617389$ & $1.0058042516337$ & $1.0049088920560$ \\
+1 & $2.229369141$ & $1.0040110664030$ & $1.0015690315230$ & $1.0071101189869$ & $1.0055190878223$ \\
+2 & $2.229715237$ & $1.0040117552647$ & $1.0015692990927$ & $1.0071121627804$ & $1.0055200360949$ \\
+\midrule
+Rd & $X$ & $O$ & \multicolumn{3}{r}{Certified Target $t$ (with $C_4 > t$)} \\
+\midrule
+0 & $161.39990710$ & $192.62833818$ & \multicolumn{3}{r}{$2.229369141$} \\
+1 & $161.66816797$ & $192.70644324$ & \multicolumn{3}{r}{$2.229715237$} \\
+2 & $161.66858735$ & $192.70656462$ & \multicolumn{3}{r}{$\mathbf{2.2297157343}$} \\
+\bottomrule
+\end{tabular}
+\caption{Exact rational parameters for the three bootstrap rounds ($c = 127$, $b = (249,635,141,181)$).}
+\label{tab:rounds}
+\end{table}
+
+In each round $r \in \{0,1,2\}$, scaling $X_r, O_r$ by $10^8$ produces the exact integer
+$2\times 2$ transfer matrix $L_r = K_{\mathrm{tot}} - \mathrm{bad}_1 - \mathrm{bad}_2$ with
+common denominator $10^{8\cdot 134}$. Rounding $10^{12} L_r / (10^{8\cdot 134} t_r^{964})$ down
+entrywise yields the three strictly positive integer matrices
+\[
+  J_0 = \begin{pmatrix}415449959004 & 655973406071\\ 363274807244 & 592338820911\end{pmatrix},\quad
+  J_1 = \begin{pmatrix}415186690448 & 655355904810\\ 363539056634 & 592609482794\end{pmatrix},
+\]
+\[
+  J_2 = \begin{pmatrix}415186298538 & 655354995502\\ 363539426026 & 592609854073\end{pmatrix}.
+\]
+Each $J_r$ satisfies $(J_r)_{00} < 10^{12} + 1$, $(J_r)_{01} > 0$, and
+$(10^{12} + 1 - (J_r)_{00})(10^{12} + 1 - (J_r)_{11}) \le (J_r)_{01}(J_r)_{10}$. By our
+constructive $2\times 2$ Perron--Collatz--Wielandt theorem (\texttt{perron\_2x2\_lower\_all\_powers}),
+there exists $v > 0$ such that $(10^{12}+1)^k v \le J_r^k v$ for all $k \ge 0$, whence
+$\rho(L_r / 10^{8\cdot 134}) > t_r^{964}$ and $C_4 > t_r$. Chaining rounds $0, 1, 2$ yields
+Theorem~\ref{thm:main}.
+
+\section{Lean 4.36.0 Verification Architecture and Scope Boundary}
+All five standalone zero-Mathlib Lean~4.36.0 modules in \texttt{capacity27\_record/} compile
+with \texttt{-DwarningAsError=true}, zero \texttt{sorry}, zero \texttt{admit}, zero custom
+\texttt{axiom}, and zero \texttt{native\_decide}:
+\begin{itemize}
+  \item \texttt{FlagTable2222.lean}: kernel-checks all $625$ profiles, $477$ edges, two-sided
+        degree $\le 2$ same-block conditions, rank $\le 3$ triangle-freeness and same-block
+        bidirectionality, and exact integer mass $361{,}383{,}945{,}728$.
+  \item \texttt{PivotCodeS20.lean}: kernel-checks all $189$ bitmask codewords, all $17{,}766$
+        pairwise distances $\ge 4$, exact shift-sum $584645/524288$, and the rational lower
+        bound $B > 0.322033912$ at $b \ge 126$.
+  \item \texttt{Alphabets7D.lean}: kernel-checks $|U| = 200$, $|M| = 182$, $(-M-M)\cap U = \varnothing$,
+        and every nested $3$-coloring of $U$ and $M$.
+  \item \texttt{Sync27.lean}: kernel-checks all $27^3 = 19{,}683$ triples across both halves
+        and proves Theorem~\ref{thm:sync} for asymmetric $(13,14)$ closed walks.
+  \item \texttt{BootstrapRecord.lean}: kernel-checks all $12$ monotone $30$-digit rational
+        \texttt{rateTest} inequalities, certifies exact matrix domination for $J_0, J_1, J_2$,
+        and proves all-powers Perron dominance for all three bootstrap rounds.
+\end{itemize}
+\noindent\textbf{Explicit verification boundary.} The Lean~4.36.0 kernel certifies all finite
+combinatorial tables, synchronization, exact rational bootstrap inequalities, and integer
+Perron dominance under standard axioms \texttt{[propext, Classical.choice, Quot.sound]} (with zero Mathlib; 26 of 27 theorems avoid \texttt{Classical.choice} altogether).
+The probabilistic measure-preservation argument on random binary rows, the asymptotic Fekete
+limit transfer to $F(x)$ and $\kappa(A)$, and the passing from nested closed walks to
+$C_4 \ge \rho(K)^{1/964}$ remain analytic paper proofs following \cite{lu2026,gu2026}.
+An independent Python standard-library script (\texttt{verify.py}) reproduces every finite
+check from scratch and includes two negative tamper controls.
+
+\medskip
+\noindent\textbf{AI-assistance disclosure.} Computational search (Rust large-neighborhood
+search for the $4$-block flag table, HiGHS clique-cover MILP for the $S \le 20$ partition
+pivot code, separable boundary-score optimization), Lean~4 proof authoring, and typesetting were
+conducted with AI assistance; every mathematical claim and certificate was independently
+re-verified by the Lean~4.36.0 kernel and exact Python rational arithmetic.
+
+\begin{thebibliography}{9}
+\bibitem{edel2004}
+Y.~Edel, \emph{Extensions of generalized product caps}, Des.\ Codes Cryptogr.\ \textbf{31} (2004), 5--14.
+
+\bibitem{tyrrell2023}
+F.~Tyrrell, \emph{New lower bounds for cap sets}, Discrete Analysis 2023:20, 18~pp., arXiv:2209.10045.
+
+\bibitem{lu2026}
+Z.~Lu, \emph{A constructive lower bound for the growth constant of ternary cap sets}, arXiv:2611.30110 (2026).
+
+\bibitem{qian2026}
+J.~Qian, \emph{capset-capacity-w3a} (3-level cyclic port walk, $C_4 > 2.229671139787$), GitHub repository \texttt{Civitasmass/capset-capacity-w3a} (Dec 2026).
+
+\bibitem{wu2026}
+Wu, \emph{cap-set-growth-constant} (v4 Lean 4.36.0 formalization, $C_4 > 2.22969266$), GitHub repository \texttt{deletfsi/cap-set-growth-constant} (14 Dec 2026).
+
+\bibitem{gu2026}
+A.~Gu, \emph{The growth constant of ternary cap sets exceeds $2.229710563$}, commit \texttt{f31ea166} in \texttt{FireflySentinel/wp-open-math-problem-llm-experiment} (14 Dec 2026).
+
+\bibitem{tao4a}
+T.~Tao et al., \emph{Optimization problems / Constants 4a: Cap set growth constant}, \url{https://teorth.github.io/optimizationproblems/constants/4a.html}.
+\end{thebibliography}
+
+\end{document}

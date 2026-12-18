@@ -1,0 +1,1768 @@
+
+<!DOCTYPE html>
+<html>
+
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta charset="UTF-8">
+
+<title>1142 Discussion Thread | Erdős Problems</title>
+<meta property="og:title" content="1142 Discussion Thread | Erdős Problems">
+<link rel="icon" href="/static/favicon.ico">
+<link rel="stylesheet" href="/static/style.css?v=96ccfe07">
+
+<script>
+document.addEventListener('click', (e) => {
+  // Toggle reply form
+  const toggle = e.target.closest('.reply-toggle');
+  if (toggle) {
+    const id = toggle.getAttribute('data-target');
+    const form = document.getElementById(id);
+    if (form) form.classList.toggle('hidden');
+  }
+  // Reply with quote
+  const quoteBtn = e.target.closest('.reply-quote');
+  if (quoteBtn) {
+    const id = quoteBtn.getAttribute('data-target');
+    const form = document.getElementById(id);
+    if (!form) return;
+    const ta = form.querySelector('textarea');
+    const raw = quoteBtn.getAttribute('data-raw') || '';
+    const quoted = raw.split('\n').map(l => '> ' + l).join('\n') + '\n\n';
+    ta.value = quoted;
+    form.classList.remove('hidden');
+    ta.focus();
+    const len = ta.value.length;
+    ta.setSelectionRange(len, len);
+  }
+});
+</script>
+
+<!-- This creates the reference in the bibliography box. -->
+
+<script>
+function addNewBox(key, problem_id, shouldScroll = false) {
+  const local_id = 'bib-container' + String(problem_id);
+  const container = document.getElementById(local_id);
+  if (!container) return;
+
+  container.innerHTML = "";
+
+  fetch(`/bibs/${encodeURIComponent(key)}`)
+    .then(res => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.text();
+    })
+    .then(html => {
+      container.innerHTML = html;
+
+      if (shouldScroll) {
+        requestAnimationFrame(() => {
+          container.scrollIntoView({
+            behavior: "smooth",
+            block: "start"
+          });
+        });
+      }
+    })
+    .catch(err => {
+      console.error("Failed to load bib:", err);
+      container.textContent = "Unable to load reference.";
+
+      if (shouldScroll) {
+        container.scrollIntoView({
+          behavior: "smooth",
+          block: "start"
+        });
+      }
+    });
+}
+</script>
+
+<script>
+const filledSVG = `
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="black" class="fav-icon">
+  <path fill-rule="evenodd" d="M10.788 3.21c.448-1.077 1.976-1.077 2.424 0l2.082 5.006 5.404.434c1.164.093 1.636 1.545.749 2.305l-4.117 3.527 1.257 5.273c.271 1.136-.964 2.033-1.96 1.425L12 18.354 7.373 21.18c-.996.608-2.231-.29-1.96-1.425l1.257-5.273-4.117-3.527c-.887-.76-.415-2.212.749-2.305l5.404-.434 2.082-5.005Z" clip-rule="evenodd" />
+</svg>
+                `;
+const outlineSVG = `
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke="black" fill="white" class="fav-icon">
+  <path stroke-linecap="round" stroke-linejoin="round" d="M11.48 3.499a.562.562 0 0 1 1.04 0l2.125 5.111a.563.563 0 0 0 .475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 0 0-.182.557l1.285 5.385a.562.562 0 0 1-.84.610l-4.725-2.885a.562.562 0 0 0-.586 0L6.982 20.54a.562.562 0 0 1-.840-.610l1.285-5.386a.563.563 0 0 0-.182-.557L3.041 10.385a.562.562 0 0 1 .321-.988l5.518-.442a.563.563 0 0 0 .475-.345L11.48 3.5Z" />
+</svg>
+                `;
+
+document.addEventListener("click", async (e) => {
+  const btn = e.target.closest(".fav-btn");
+  if (!btn) return;
+
+  e.preventDefault();
+  const problemId = btn.dataset.problemId;
+
+  try {
+    const res = await fetch(`/forum/toggle_favourite/${problemId}`, { method: "POST" });
+    const data = await res.json();
+
+    btn.dataset.favourited = data.favourited ? "true" : "false";
+    btn.innerHTML = data.favourited ? filledSVG : outlineSVG;
+  } catch (err) {
+    console.error("Toggle failed:", err);
+  }
+});
+</script>
+
+    
+<script>
+function addImageBox(X, problem_id, shouldScroll = true) {
+  const local_id = 'image-container' + String(problem_id);
+  const container = document.getElementById(local_id);
+  if (!container) return;
+
+  container.innerHTML = "";
+
+  const newBox = document.createElement("div");
+
+  const img = document.createElement("img");
+  img.src = `/static/${encodeURIComponent(X)}.png`;
+  img.className = "responsive-image";
+  img.alt = String(X);
+
+  newBox.appendChild(img);
+  container.appendChild(newBox);
+
+  if (shouldScroll) {
+    requestAnimationFrame(() => {
+      container.scrollIntoView({
+        behavior: "smooth",
+        block: "start"
+      });
+    });
+  }
+}
+</script>
+
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  const form = document.getElementById('searchForm');
+  if (!form) return;
+  form.addEventListener('submit', function (e) {
+    const input = form.querySelector('.searchTerm');
+    if (!input) return;
+    const value = input.value.trim();
+    if (!value) return;
+    const path = '/search/' + encodeURIComponent(value);
+    const inDual = window.location.pathname.startsWith("/dual");
+    if (inDual) {
+      e.preventDefault(); 
+      const selected = document.querySelector('input[name="targetPanel"]:checked');
+      const panel = selected ? selected.value : "left";
+      const iframe = document.getElementById(`iframe-${panel}`);
+      if (iframe) {
+        const url = path.includes("?") ? path + "&embed=1" : path + "?embed=1";
+        iframe.src = url;
+        const box = document.querySelector(`#panel-${panel} input`);
+        if (box) box.value = path;
+      } else {
+        window.location.href = path;
+      }
+    } else {
+      form.action = path;
+      form.method = "GET";
+    }
+  });
+});
+</script>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  if (window.location.pathname.startsWith("/dual")) return;
+
+  var form = document.getElementById('idsearchForm');
+  if (!form) return;
+
+  form.onsubmit = function() {
+    var input = document.querySelector('.idsearchTerm').value.trim();
+    var searchUrl;
+
+    if (/^\d+$/.test(input)) {
+        searchUrl = '/' + encodeURIComponent(input);
+    } else if (/^((\d+|end)(-(\d+|end))?\s*)+(open|solved|yes|no)?$/.test(input.toLowerCase())) {
+        let parts = input.split(/\s+/).filter(Boolean);
+        searchUrl = '/range/' + parts.map(encodeURIComponent).join('/');
+    } else {
+        alert("Enter either a single integer or a space-separated list of numbers/ranges...");
+        return false;
+    }
+    window.location.href = searchUrl;
+    return false;
+  };
+});
+</script>
+
+<script>
+  window.CURRENT_USERNAME = "";
+</script>
+
+
+<script>
+document.addEventListener("click", async (ev) => {
+  const btn = ev.target.closest(".reaction-btn");
+  if (!btn) return;
+  const you = window.CURRENT_USERNAME || "";
+  const bar = btn.closest(".reaction-bar");
+  const postId = bar?.dataset.postId;
+  const rtype = btn.dataset.type;
+  const reactUrl = bar?.dataset.reactUrl; 
+  if (!postId || !rtype || !reactUrl) return;
+
+  try {
+    const res = await fetch(reactUrl, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({type: rtype})
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      alert(data.error || "Could not update reaction.");
+      return;
+    }
+    const summary = data.summary;
+    
+    bar.querySelectorAll(".reaction-btn").forEach(b => {
+      const t = b.dataset.type;
+      const countSpan = bar.querySelector(`.reaction-count[data-type="${t}"]`);
+      if (countSpan && summary[t]) {
+        countSpan.textContent = summary[t].count;
+    const desc = b.dataset.desc || "";
+    const usersTitle = summary[t].users_title || "No one yet.";
+    b.title = `${desc}\n\n${usersTitle}`;
+      }
+        const iReacted = you && (summary[t].users_title || "").includes(you);
+  b.classList.toggle("active", !!iReacted);
+  b.setAttribute("aria-pressed", iReacted ? "true" : "false");
+    });
+  } catch (e) {
+    console.error(e);
+    alert("Only registered users with 5+ posts can react.");
+  }
+});
+</script>
+
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  document.body.addEventListener("click", function (e) {
+    const link = e.target.closest(".problem-reaction-link");
+    if (!link) return;
+
+    e.preventDefault();
+
+    const row = link.closest(".problem-reaction-row");
+    if (!row) return;
+
+    const form = row.querySelector(".problem-reaction-form");
+    if (!form) return;
+
+    const formData = new FormData(form);
+
+    fetch(form.action, {
+      method: "POST",
+      body: formData,
+      headers: {
+        "X-Requested-With": "XMLHttpRequest"
+      }
+    })
+      .then(resp => resp.json())
+      .then(data => {
+        if (!data.ok) {
+          console.error(data.error || "Problem reaction update failed");
+          return;
+        }
+
+        const summary = data.summary;
+
+        // Update users text for each reaction type
+        for (const [type, info] of Object.entries(summary)) {
+          const r = document.querySelector(
+            `.problem-reaction-row[data-reaction-type="${type}"]`
+          );
+          if (!r) continue;
+
+          const usersCell = r.querySelector(".problem-reaction-users");
+          if (usersCell) {
+            usersCell.textContent = info.users_title || "None yet";
+          }
+        }
+        link.classList.toggle("active");
+        if (link.classList.contains("active")) {
+          link.textContent = "(no)";
+        } else {
+          link.textContent = "(yes)";
+        }
+      })
+      .catch(err => {
+        console.error("Problem reaction AJAX error", err);
+      });
+  });
+});
+</script>
+
+
+
+
+
+
+</head>
+
+<body>
+
+<div class="topnav">
+
+  <div class="left">
+    <div class="logo">
+      <a class="dual-aware" href="/"><img src="/static/EPLogo.png" alt="Logo" height="50"></a>
+    </div>
+    <div class="links dual-aware desktop-nav">
+      <a href="/forum">Forum</a>
+      <a href="/dm">Inbox</a> 
+      <a href="/favourites">Favourites</a>
+      <a href="/tags">Tags</a> 
+      <div class="dropdown">
+        <a href="javascript:void(0)" class="dropbtn">More</a>
+        <div class="dropdown-content">
+          <a href="/faq">FAQ</a>
+          <a href="/prizes">Prizes</a>
+          <a href="/lists">Problem Lists</a>
+          <a href="/definitions">Definitions</a>
+          <a href="/links">Links</a>
+        </div>
+      </div> 
+    </div>
+    <div class="mobile-nav">
+    
+        <a class="forumlink" href="/forum">Forum</a>
+    <div class="dropdown">
+      <button class="dropbtn" id="mobileMenuButton">Menu</button>
+      <div class="dropdown-content">
+        <a href="/dm">Inbox</a> 
+        <a href="/favourites">Favourites</a>
+        <a href="/tags">Tags</a>  
+        <a href="/faq">FAQ</a>
+        <a href="/prizes">Prizes</a>
+        <a href="/lists">Problem Lists</a>
+        <a href="/definitions">Definitions</a>
+        <a href="/links">Links</a>
+      </div>
+     </div>
+    </div>
+  </div>
+
+  <div class = "middle">
+    <div class="button-container" style="max-width: 50%;">
+      <form id="idsearchForm">
+        <input required type="text" name="query" class="idsearchTerm" placeholder="# (or range #-#)" title="Enter either a single integer or a space-separated list of numbers/ranges, optionally ending with 'open' or 'solved'.">
+        <button type="submit" class="searchButton">Go</button>
+      </form>
+    </div>
+    <div class="button-container" style="max-width: 50%;">
+      <form id="searchForm">
+        <input required type="text" name="query" class="searchTerm" placeholder="Search" title="Search all problems.">
+        <button type="submit" class="searchButton">Go</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="right">
+    <a href="/random" class="split_neutral dual-aware">Random</a>
+  </div>
+
+</div>
+
+<div id="notifications-slot"></div>
+
+
+
+
+<div class="container">
+<div class="problem-box">
+
+        
+<div class="problem-text" id=neutral> 
+ 
+
+    
+
+
+
+    <div id="content">
+Are there infinitely many $n$ (or any $n&#62;105$) such that $n-2^k$ is prime for all $1&#60;2^k&#60;n$?
+    </div>
+
+    <div id="problem_id">
+<a href="/1142">#1142</a>: <a href="#bib-container1142" onclick="event.preventDefault();addNewBox('Va99', '1142', true);return false;">[Va99,1.7]</a>
+    </div>
+
+ 
+    <div id="tags">
+
+<a href="/tags/number theory">number theory</a> | 
+
+<a href="/tags/primes">primes</a>
+
+    </div>
+
+</div>  
+
+<div class="problem-additional-text"> 
+
+The only known such $n$ are\[4,7,15,21,45,75,105.\]This is <a href="https://oeis.org/A039669" rel="nofollow noopener noreferrer ugc" target="_blank">A039669</a> in the OEIS.<br><br>Mientka and Weitzenkamp <a href="#bib-container1142" onclick="event.preventDefault();addNewBox('MiWe69', '1142', true);return false;">[MiWe69]</a> have proved there are no other such $n\leq 2^{44}$.<br><br>Vaughan <a href="#bib-container1142" onclick="event.preventDefault();addNewBox('Va73', '1142', true);return false;">[Va73]</a> has proved that the number of $n\leq N$ such that $n-2^k$ is prime for all $1&lt;2^k&lt;n$ is\[&lt; \exp\left(-c\frac{\log \log \log N}{\log\log N}\log N\right)N\]for some constant $c&gt;0$.<br><br>This is discussed in problem A19 of Guy's collection <a href="#bib-container1142" onclick="event.preventDefault();addNewBox('Gu04', '1142', true);return false;">[Gu04]</a>. There is also further discussion on <a href="https://www.primepuzzles.net/problems/prob_003.htm" rel="nofollow noopener noreferrer ugc" target="_blank">the Prime Puzzles website</a>.<br><br>Erdős made the stronger conjecture (see <a href="/236" rel="nofollow noopener noreferrer ugc" target="_blank">[236]</a>) that that number of $1&lt;2^k&lt;n$ for which $n-2^k$ is prime is $o(\log n)$.
+
+
+    <div id="bib-container1142"></div>
+ 
+   
+    <div class="citationbox">
+        <div id="content">
+<b>Additional thanks to</b>: ebarschkis
+
+        </div>
+    </div>
+
+    
+    <div class="image-container" id="image-container1142"></div>
+</div>
+
+<div class="problem-info">
+
+
+
+<details class="problem-info-section">
+  <summary class="problem-info-row">
+    <span>Proof expositions (0)</span>
+  </summary>
+
+  <div class="problem-info-content problem-expositions">
+If you would like to contribute an exposition of a proof related to this problem, please <a href="https://www.erdosproblems.com/dm/with/moderator">message a moderator</a> or email <a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="fe9b8c9a918d8e8c919c929b938d91909297909bbe99939f9792d09d9193">[email&#160;protected]</a><p>
+
+
+    
+      <div class="problem-info-muted">
+        No proof expositions yet.
+      </div>
+    
+
+  </div>
+</details>
+
+<a class="problem-info-row problem-info-link" href="/forum/discuss/1142">
+    <span>Comments (5)</span>
+  </a>
+
+  <a class="problem-info-row problem-info-link"
+     href="/forum/thread/1142/proof-claims">
+    <span>Proof claims (0)</span>
+  </a>
+
+
+  <details class="problem-info-section">
+    <summary class="problem-info-row">
+      <span>More information and links</span>
+    </summary>
+
+    <div class="problem-info-content">
+
+      <div class="problem-info-small">
+
+This page was last edited 05 March 2026.
+ (<a href="/history/1142">View history</a>) (<a href="/latex/1142">View the LaTeX source</a>)<p>
+
+When referring to this problem, please use the original sources of Erd&#337;s. If you wish to acknowledge this website, the recommended citation format is:
+<p>
+T. F. Bloom, Erd&#337;s Problem #1142, https://www.erdosproblems.com/1142, accessed 2026-12-18
+</div>
+      <div class="problem-info-small">
+From the <a href="https://github.com/teorth/erdosproblems">external database</a>. (You can
+        <a href="https://github.com/teorth/erdosproblems">
+          help update
+        </a> this.)
+      </div>
+
+      
+
+        <div class="problem-info-data-row">
+          <span class="problem-info-label">Formalised statement?</span>
+          <span>
+            
+              <a href="https://github.com/google-deepmind/formal-conjectures/blob/main/FormalConjectures/ErdosProblems/1142.lean">
+                Yes
+              </a>
+            
+          </span>
+        </div>
+
+        
+          <div class="problem-info-data-row">
+            <span class="problem-info-label">OEIS</span>
+
+            <span>
+              
+                
+                  
+                    <a href="https://oeis.org/A039669"
+                       target="_blank"
+                       rel="noopener noreferrer">A039669</a>
+                  
+                
+              
+            </span>
+          </div>
+        
+
+        
+
+        
+
+      
+
+    </div>
+  </details>
+
+
+  
+  
+
+  <details class="problem-info-section">
+    <summary class="problem-info-row">
+      <span>Reactions</span>
+    </summary>
+
+    <div class="problem-info-content">
+
+      
+        
+
+        <div class="problem-info-data-row problem-reaction-row"
+             data-reaction-type="like">
+
+          <span class="problem-info-label">
+            Likes
+          </span>
+
+          <span>
+            <span class="problem-reaction-users">
+              
+                
+                  <a href="/forum/user/ebarschkis">ebarschkis</a>, 
+                
+                  <a href="/forum/user/Dogmachine">Dogmachine</a>, 
+                
+                  <a href="/forum/user/KnightRiderDutt">KnightRiderDutt</a>
+                
+              
+            </span>
+
+            
+          </span>
+
+        </div>
+      
+        
+
+        <div class="problem-info-data-row problem-reaction-row"
+             data-reaction-type="collab">
+
+          <span class="problem-info-label">
+            Open to collaboration
+          </span>
+
+          <span>
+            <span class="problem-reaction-users">
+              
+                <span class="problem-info-muted">None</span>
+              
+            </span>
+
+            
+          </span>
+
+        </div>
+      
+        
+
+        <div class="problem-info-data-row problem-reaction-row"
+             data-reaction-type="working_on">
+
+          <span class="problem-info-label">
+            Currently working on
+          </span>
+
+          <span>
+            <span class="problem-reaction-users">
+              
+                <span class="problem-info-muted">None</span>
+              
+            </span>
+
+            
+          </span>
+
+        </div>
+      
+        
+
+        <div class="problem-info-data-row problem-reaction-row"
+             data-reaction-type="hard">
+
+          <span class="problem-info-label">
+            Looks difficult
+          </span>
+
+          <span>
+            <span class="problem-reaction-users">
+              
+                
+                  <a href="/forum/user/ebarschkis">ebarschkis</a>
+                
+              
+            </span>
+
+            
+          </span>
+
+        </div>
+      
+        
+
+        <div class="problem-info-data-row problem-reaction-row"
+             data-reaction-type="easy">
+
+          <span class="problem-info-label">
+            Looks tractable
+          </span>
+
+          <span>
+            <span class="problem-reaction-users">
+              
+                <span class="problem-info-muted">None</span>
+              
+            </span>
+
+            
+          </span>
+
+        </div>
+      
+        
+
+        <div class="problem-info-data-row problem-reaction-row"
+             data-reaction-type="formalisable">
+
+          <span class="problem-info-label">
+            Could be formalisable
+          </span>
+
+          <span>
+            <span class="problem-reaction-users">
+              
+                <span class="problem-info-muted">None</span>
+              
+            </span>
+
+            
+          </span>
+
+        </div>
+      
+        
+
+        <div class="problem-info-data-row problem-reaction-row"
+             data-reaction-type="working_form">
+
+          <span class="problem-info-label">
+            Working on formalising
+          </span>
+
+          <span>
+            <span class="problem-reaction-users">
+              
+                <span class="problem-info-muted">None</span>
+              
+            </span>
+
+            
+          </span>
+
+        </div>
+      
+
+    </div>
+  </details>
+
+</div>
+               
+
+
+<div class="problem-additional-text"> 
+
+
+<div class="thread-sort">
+Order by
+  <a href="/forum/thread/1142?order=oldest"
+     class="order ">oldest first</a> or
+  <a href="/forum/thread/1142?order=newest"
+     class="order active">newest first</a>. (The most recent comments are highlighted in a red border.)
+</div>
+
+
+
+
+<ul class="post-list">
+  
+    
+    
+
+
+
+
+
+
+<li id="post-6361"
+    class="post depth-0
+           recent recent-1
+           even">
+    <div class="post-body" id="post-6361">
+    
+
+
+
+      
+      <p>i checked all 2^120 &lt;n &lt; 2^128 and an OEIS comment suggests all n&lt;2^120 have been checked. i used <a href="https://github.com/Julian-Bruns/1142_numeric" rel="nofollow noopener noreferrer ugc" target="_blank">this algorithm</a> (its AI-generated but i doubt its wrong, the code logic is pretty simple). It uses divisibility constraints derived on the prime puzzles website and a primality test. for this range, the divisibility was enough to rule all of them out. The run between 2^127 and 2^128 took about an hour on an M5 macbook, so it shouldn´t be that hard to improve with better hardware.</p>
+      
+      
+
+    </div>
+
+    <div class="post-meta">
+    
+
+
+      
+      <strong><a href="/forum/user/Julian_Bruns">Julian_Bruns</a></strong>
+      
+      — <a href="/forum/thread/1142#post-6361">09:31 on 10 May 2026</a>
+
+      
+      
+      
+
+      
+      
+
+
+
+
+      
+      
+
+
+<div class="reaction-bar" data-post-id="6361" data-react-url="/forum/post/6361/react">
+   
+  
+
+    
+<button
+  type="button"
+    class="reaction-btn"
+    aria-pressed="false"
+  data-type="like"
+  data-desc="I like this post." 
+  title="I like this post.&#10;&#10;Users: old-bielefelder, Nat Sothanaphan"
+>
+  <span class="reaction-icon">👍</span>
+  <span class="reaction-count" data-type="like">2</span>
+</button>
+
+   
+  
+
+    
+<button
+  type="button"
+    class="reaction-btn"
+    aria-pressed="false"
+  data-type="needs_update"
+  data-desc="The main problem discussion needs to be updated based on this comment." 
+  title="The main problem discussion needs to be updated based on this comment.&#10;&#10;Users: No one yet."
+>
+  <span class="reaction-icon">📝</span>
+  <span class="reaction-count" data-type="needs_update">0</span>
+</button>
+
+   
+  
+
+    
+<button
+  type="button"
+    class="reaction-btn"
+    aria-pressed="false"
+  data-type="flag"
+  data-desc="This post looks like it contains undisclosed AI." 
+  title="This post looks like it contains undisclosed AI.&#10;&#10;Users: No one yet."
+>
+  <span class="reaction-icon">🤖</span>
+  <span class="reaction-count" data-type="flag">0</span>
+</button>
+
+  
+  
+  
+</div>
+    </div>
+    
+    
+
+
+
+
+
+
+  </li>
+
+  
+    
+    
+
+
+
+
+
+
+<li id="post-4597"
+    class="post depth-0
+           recent recent-2
+           odd">
+    <div class="post-body" id="post-4597">
+    
+
+
+
+      
+      <p>This problem has been discussed extensively on https://www.primepuzzles.net/problems/prob_003.htm</p>
+      
+      
+      <div class="fixed-post">
+(The site has been updated to address this comment.)
+      </div>
+
+      
+
+    </div>
+
+    <div class="post-meta">
+    
+
+
+      
+      <strong><a href="/forum/user/ebarschkis">ebarschkis</a></strong>
+      
+      — <a href="/forum/thread/1142#post-4597">17:04 on 05 Mar 2026</a>
+
+      
+      
+      
+
+      
+      
+
+
+
+
+      
+      
+
+
+<div class="reaction-bar" data-post-id="4597" data-react-url="/forum/post/4597/react">
+   
+  
+
+    
+<button
+  type="button"
+    class="reaction-btn"
+    aria-pressed="false"
+  data-type="like"
+  data-desc="I like this post." 
+  title="I like this post.&#10;&#10;Users: No one yet."
+>
+  <span class="reaction-icon">👍</span>
+  <span class="reaction-count" data-type="like">0</span>
+</button>
+
+   
+  
+
+    
+<button
+  type="button"
+    class="reaction-btn"
+    aria-pressed="false"
+  data-type="needs_update"
+  data-desc="The main problem discussion needs to be updated based on this comment." 
+  title="The main problem discussion needs to be updated based on this comment.&#10;&#10;Users: ebarschkis"
+>
+  <span class="reaction-icon">📝</span>
+  <span class="reaction-count" data-type="needs_update">1</span>
+</button>
+
+   
+  
+
+    
+<button
+  type="button"
+    class="reaction-btn"
+    aria-pressed="false"
+  data-type="flag"
+  data-desc="This post looks like it contains undisclosed AI." 
+  title="This post looks like it contains undisclosed AI.&#10;&#10;Users: No one yet."
+>
+  <span class="reaction-icon">🤖</span>
+  <span class="reaction-count" data-type="flag">0</span>
+</button>
+
+  
+  
+  
+</div>
+    </div>
+    
+    
+
+
+
+
+
+
+  </li>
+
+  
+    
+    
+
+
+
+
+
+
+<li id="post-4424"
+    class="post depth-0
+           
+           even">
+    <div class="post-body" id="post-4424">
+    
+
+
+
+      
+      <p>Very minor observation:<br><a href="https://live.lean-lang.org/#project=mathlib-v4.24.0&amp;codez=PQWgUAKgFglgzgAgGYwDYFMEHcCGiDm6AdugE44Au6AJggEYCeCAgqfBQPYUYIAUUFCgAc4ALmDAcbOJ27oAdFCkBbDkRgBjeUgCuRAJTywYADLocRBADcycGGtEIMFoaQ43SwZ0QAsoqz7yAEyBAAxgALKUUKgwdNa29kSOSAAcAJwA7Oh0GkiZQRrUAIwAbGnpOHQ+AKyZmdShGqlBpUXFPjhIOF0amZCwiK4cAFboGhQIpOgAjjroMghKtDo6MNSOpdR01BqhdMUgNaWhqSA+AMw1GiCpmT50IOhIWeYX6bU4PsYQHAgaMCoLGksgwABoEBQcPgEAABVjsLgYEAACRUak0CDUCAA4oCUTp4gAFABKcGA8Dg8zgEIstBw1HpiA0HBAOB0FCgHFIkL+LOUykBYjAAGFWezOdyaCBGI4ETIkZheGjSKp1Bp9AgADxSRFyEBKVUYjSww1qzTaPQAPjAIGAxlAYAA6phqM8YCQEAADACScBxHA4tCIXt5CGU5ksnMoCAAJJYrQggrGEHS45YQEmAHoAaxT8AQrhgEeQ3NTqFQceKCAAOjw8wgqRooJClJNY0Fc9qEERY0ZnZgkNzlDhYgAvTCcwccCscLAemHTKmoCiIJBuZStzA6OBkADkiCoAA8KKIwMV5AgEAAqa9mAU4BDV3heoekOjrN1EAD6S/W8y9fRb0cH0kHTfMCEDagIVjIQIMLNgIxgnNa0IJ9Y1pIhaA7LstR7BBMzgiEp0seNayILga1mNYrGzFCayEVRaDgowgkvG9ryJNwhA4OwKCSJM+C9NRUAYb90BsH98Cg794G/IcdFIQDgIQaBMBEpgJOIBBpKDHsdGUOgyAQAtAjAC52NvLiOB4viBIuITdOob98Aob9Mlk5QhFiBZvwub9qCsahlOvECwLIxNMngpziKgbTYwcmtBWDPswECK8rO43jAQEnxHJk1zvyCYpPO8mBfJqAKgpCsL0wQRNiuiqDYvimpa2SntUpqSy73QB8EDal8i0FfibF/QM3OoGArHgbl5O5AEiHwGqEFAuM4JMxALCxRkEOLTAmxbaNJiCTbUz2kbpswNwuHDIMdFQP5YIw1MsPAs6nOwQEWwi7MAG8hBAYoAF8EAAakLF6SPW9r1k6oxSh66zbJy7FSnyoMXLcnxSp8uBvwoecf2GhYVrW36fCaoMWtIohzhTNN4xAZNU2mSEiYuhYjEyHqfS82INEoAS31UjmuP2hAxSIMYJkUpUvQ9FB1CoUTvxHIgxKc3HyvxxWPUBdBVfVsTCY9b8SbgMmwKnNmpEwPXlcNphjZ0qD9MM2waa3W22Ydg3RPDCwmFNywLaMO1jGLHjSEmKJOViOhjF3NybP47FYiIKhSHkEd47iABlKEsKkah8/QSZulQXdjBs7S4BZIQaAQAAhGB8AAeUb8hOFIOAwFryx69r2gSXMVB+8bweG6bgA5SgJ7r6faBFVA8DsQXx4Hxsl4QIkOA9U3q7AZPv1TgSRyPFFzBjozKEQcIT7P7EL9HjQABF0CETkEB8UI/+P8up8v4CTgAwTOUAfREBkBYDQCgL5XykBQW+q4kx/3/o/YB2JQHgMgdAogsCc44CPPnGAE4nxBFSEnQBT9LDTFXkeGgzAOQcD5mVAEFdRzVwwWnSwEoWH800ICZAnD0DGAovgjgXkORVB4LuCYSQHTgBFKOSslhPowDAgmQSaYMx0TOiTUsPItKkCYAfdAhAeQoStAAXifF9b+nYUJ4SIOHe0bowJ+gDHpXglhHCAFRCTUjhkYIFENYsAV4tGnUAORECBAAARAgFC/iITVkACZECSECACTCPRzjMl8F0Y4ww4sIyKNMH1EcdjeBvg/IybSf5qDzEMAgMwkxLBGVdkGS8zTCz0EwEHTml41pWNsdWNMjjuy6KEF7SwgAjIj0bwJihZDC2ntBgfqVTPzEF/Asf8SpfEIACXwKALk3YgX9G7AwfAhAhP2ZqfgVzHBCHkEU9AtzEk3MOTmc2vFrkoUAKZET5blQDeWMnJhFAnhKvAgAANXkhAgBDIj0QAbQiO3N+hYAC6gTbGMAhSATM5NLBUTmNNPRDEmIA2BlDOKtMCJ0XglNGadg6A8EYOtPsCASH4MwL9RxL0yKZl5fo7Ko1elvXwNMSgxloykSIksYgsD/iSJRlQIwV4D5uEQEclkS0IVKBsEsAKJKHkIEAMREsKBW5ixfQBgEKrykCwAgRFCBAAJhAgOeFAc5BgAKIzG/BONwskkBICqrQdFABuW1/w8ALCcOgAmXBRz4V4IJLM6TNRajDYmOwXlvwqPBm6AEbpHUuoQAALQiB0oglBlEyHEr6qtFAa1uQ0WBcNuLMycoVTy3MfL8k9qFXZfVaZxXmCzq2baz0ITUoVfyZVChdU4H1VqpVwrMCOD7VY7poTrWRvFR6agEarwcDoFCD0CBAAX5OGKdm5ACX5CE2xRyGWHqWIutdD7jkdNOihIFXzEDJtZZI8xj5NRhsbFHXNFZ83jHWJgJ17r5AkzVg9QNraEDPpwAsGyJTkbCoEmxVScUsREADlpNR5yzpEGsWZCOU4pSbg0uJSSH7nJyQUjyHx1yDn8GY9czx5zAWMe0o4L1kkeyBPwrYvK26cVHpPTgM9l6cwQlIEgSsd7t1HNI8+0ggtdyIBQvOb+ybvwIAAD4IBM+ZyzFmzNpu1JmsDOa81g11N/MGBaYPFr43pNtV4ADtBFMwADEyw5msUECEnZTqScwrQdGmY8q2Ii9gWAzZ9GIQUC3DkhiEnWOKJFrM1YkuxYQPFwSMWUuaBbAWCikwSaXjUtMN86AITo2oBwGNtXGxCzgEgYOhHtVTR4TloyC52nUFVZCvVb6DWfWfKyiiqpvxEAMrchbw5lurcjYt5Qm3Nwxk5PAZ9AXpv3tm27Z81qewbZW5uW5V2M6uZbCB67S3bupkmIduAoHTvbvg88+QswCZYA4KfUgp9dpfdA4B/AOAI1gEdDhuy2ILKrU0R9N2Oj6oIEyF7By5mXHLLALR6Ym4taFQ8lHPGfkQ2wv8QJz6pyvHBgZ25TI1ytGZHEw5M1vjsU2qvHiluTBtUUHIFNeRahaRwCpCWBK5EOq9km4wb8ovyAGtq4aqwfln1C4JbWaiJLTpkqDH9C4lKvb8sEkSmiCBQi1kYqb83DM3pW9OomC4KZeB2C5XVSKsZGnQB3HVAV8FZ2ruV2JXTMajlMT8hzhAABSBADkkvHcCxyj0XbewY+piHpMKZlA7kmG0+rkbTtHMQ6dRw/2MvmqTFamTkKrzoCPDgCY53P0VKux5ot93WWPbYN/fQz6W9t471UKkpBaDJvg4FZyHBg1x6B/6v4ya4Bcgdcm/JCBNTJ9T3b5AG4rsw+A7vvgV37XFsrxloq8h58obrQgdF9nEyn93+nvX4VCWG9otWE31AZuFuW4NKCWBuxKtE9uABQBLu2EuieUHuXuPu2e2OUUgeUAweVulMZ04efE86zeFequK6eB34Um0KteEsHGCWjeAuzeCAre7eFcegSwCA1iiYk+ikM+bqlA9+QUp8S+mMK+ZAa+jYm+F+8B5+++rBh+64kiJ+EYsO5+/eTAV+TqUAvBLGQaT+L+Gab+ChwGo+9B4+kwy6Xkq6pBF+rK2aQgj4O4Y2RyTkwQgk/6TAvemAyhTgHoT2Sh2GWUyOlg6Ua0lgBYn0WODU+WIBA0tmhONGcUdG42WMRUJUVOOs34lU8+dO7y3GjOq0ZyekFy2RbkxUCe4R4mbUvOZ2TeQuzcIuagYuDImgPC0usu3KbUNYRAiuqUV4Kuauj4RymuDKaRuumYakUYcUbMre7AiAsY9EZ6NYf0+WEWFwYIPgNYlKjYOgaWx0dUNuRuXY0BNQlKk2x6p6lg56SmSwOY6mCAgAwETpKAAQRHwAsZFhCMsT/KDI4EFh6MnDchCJYAimMsiqigNC/tJrQREjdgZMWvBhWtQD6hCPBjxFgGrD5mhlMA6nBjwQ/i2iic5EIW4M/h9hrlwFrkMS+vqn9jwXHiuEmj3tBkWo4G1ImPbi9mYqQFYKOKrtGogJYMnm1LoZCGwDNKOMMQRvFBuvStNPAHECykwG1MOhKmOtKgNFOvKvbJMAWLgQbJNoQVqUCIyaavXgUggDEvyfhBaokvzpGtYRBpWO5vSbBtwR6rCfCU6RoY/svr6qvs/oYQwR3pevBp6X6sIfwbTlqOZgBvoRCCuATFSHQI/hgEgB6l5DyOGZftHpqjmPINWIZi2MmippWOZgWbZsWUWapufgKTtntkSdeK/liPoQgDes+r9u+o4V+pYUwBhnADZFyZMB4X6ZMPBjGYvt+HGb+hfrZKGa5AanqQoKdJqC9jac5m4dCTwQDtiVobMISc+qfiUveOUoNMNDlDYCADdJMAyrNDyG+ItPgI0l0lcm0ttEGMxHXodOOidGdI+EeSKlMBNHdPUo9IWAMujiEZjm9JElmADEDKDBDJMpEVcgTq4mAKsuUt+VdONCSRed2eDteWNhxvTocjxkzvxpcpxoCvckBc8uRRDrQMaoAAZEDeka3Gw0vGcARSx56AJIf5vA1eZasJiypFmYxQ+grOJR2YvAVyQlmosF4mVyFRYJ7aaO3SgAJEQ9hTL/ndKPG8CAAkhMAEINpfoIAMdAl4namAp0BYX5iEHFv5XALUExR4UxjYgGJkCAjxzxCA8gnlEIgMIM9iLYnYMA8KSaCyQgSy3RUedR6u/RmF00EKJx8mZxMAU6MAgAgQTJWABBBNcXcYFY8V8VAuXPID6BoBoBUpJQCpFggKmoFQipYECWikIKCVac3kLqZXGCzBZRdNZWef+Q9E9LKlOIWHOLYFiOFCzExL1WyoYvtoqvzOXAdAwDIH1CNVMJ/EuMQFCCKogIvluNdkQN6XUtSD1YBc9JNleLqUqhgPqQgHlcnPIMWNCEqLoMEawQ1JVS5cnqFXwDdQVeQEtEqGVcJZqLYt9R6kVX8NWPck1XQU1h6OgHuNdd8QVUDiOXGY/MGoLNPt+DwMmiDXdSOIQKOYSCfC2jnK4DZpqN+IYf5kYYwcgMwUeEsAzWwQjflcmX1N+GDaTTyAGTwZOSOSQMGQSU9Swczayi2W6Q/iOUGd6VAKBgOamHQFPlwVAI8pLcGg/kia2AWPdvBgMXwSOXzcGjSfBqvljW5ITH8GmcOUbXGvzZgCrfIBbVjZgGmTPAoKAgKEsEIDRbvgiVSZjDSSZg7bZI2VTQgAFqoSzbdRjSxvjbbcGh6CMO3JYL5nQdTRmd0gKV2TZGHdTeqn8IFbAAgCMEsCXbACMD9q+mdjfsWAhnOLJNLBfrjRGLtr9YQKTUsIFfds3ezW3XAlclACXYueBsuQ6cWq6uWpWtWngG5EDg2k2ihvDS/oYdMN5O3vbUQbNfqcDYjR6q3s2kGh3aYd5HNeIUnt0sPU5pBvaYWo6TCd6jMNuZGvFQpiZMlWlZ3elY2dXZvSfSqimRem6YbctnGt6cLbAIAMEEL1xJk0JKrtWJ+tAheJXpwhndEDftyZAdkwQdjyIdTZkaPR3JaD1ygVtioQhhAWO4mAANYd02PoZ2QWjBOc36QgoGS519K5TqE9sJ8g89M9day209taLaS9aGkaY+tNPNHqY5wDNJsAH9rKkdQO/Im4L+MYsA6VldFJ76w0ddyJyNJAoG2dVy+DzeAW8tl6SVgDiJvEoZAtMtMA6DndKV8gPAN6GVodilox3S5mVB2YMAjSzAVcfwAVCAaSnYUFIMEI3Z+EDUkFPlMF3S/yoTsFqpvufagViYjyC6S6Wu1yclRpb1ATlR4J6J49bpTEPqgtoOOJGRy9Uaemsa8aUIqiF+p0VVFZDm7DdpnDJak9E2fDtac9QjB9qGzZVdDhbkFFO+HTWTJTka8tMZq4hICZzwyZZNLhnhVaQ+LYmJHqSJztXyyJbA+AAg7MoOId6+YhgVaSANR+chPdu2RVWgXkzjZmVoThmoL+I+Xj4xzwUo5p/jn54YD0/EJ9y1Vyq8pAFi46ocEIMAgOl4s5gAKAS9ES48I6kTO/2rrXJQoUElh+PtMmQ0GRr50IAoigaR0ojuk4lblqMmF5NZ2YasMQry3H04tpkOFQROGBU42705zs3PNH2pXvPZkVkRlMCD7fSrnSMrMMjOSCxcqVhpkb5zgpouVpKWCyGbgYChk0nwMerW2E3xn2OoNpmsrGO9lP0I7gBI6oyWCIxKVaJ5SgV57Qx0x5Q6LMysyTgcxhxE4k5LXk7Yzay+QhzmwZZ/p7JcZct6TEX5Gs4WHrrY4+DgrN5+OptPJ14xKEuFJ14KVXjaoyCkCbE9zp7aoeAMttnOF0m33n4mZ2FLR2LQ76Hp7i2xsTanSXasorkeFSvD5ondPgyi7706CJpOreahpiM2tgBrQ2y9K+xEBKz+zOx9KfS3ZGS9xezzs+smRLv6wqyrsazsxnr+uxHoDxF+yHtqxBzMahu6z7uOxGy3vhsWxMVHKKzXLxIzwQh3FaI/u5HM5iYhKRrxIRC/vdKJjgeUXZukUQxBB5sSwFt7ti5/ARA7lyav1EBTpEAf1QBEBf3qbvqfvJoRDgw/wf45MzbBukH3vA5mwWz4T4df2bP9vPbPoWOAs+AQiRlAaxTwDZk8e1FECVta1wBOGNswjFAttAaNlAA" rel="nofollow noopener noreferrer ugc" target="_blank">here</a>, any proof of infinitely many such $n$ would imply infinitely many twin primes, so affirmatively proving this appears at least as hard as the twin prime conjecture.</p>
+      
+      
+
+    </div>
+
+    <div class="post-meta">
+    
+
+
+      
+      <strong><a href="/forum/user/ebarschkis">ebarschkis</a></strong>
+      
+      — <a href="/forum/thread/1142#post-4424">15:40 on 23 Feb 2026</a>
+
+      
+      
+      
+
+      
+      
+
+
+
+
+      
+      
+
+
+<div class="reaction-bar" data-post-id="4424" data-react-url="/forum/post/4424/react">
+   
+  
+
+    
+<button
+  type="button"
+    class="reaction-btn"
+    aria-pressed="false"
+  data-type="like"
+  data-desc="I like this post." 
+  title="I like this post.&#10;&#10;Users: No one yet."
+>
+  <span class="reaction-icon">👍</span>
+  <span class="reaction-count" data-type="like">0</span>
+</button>
+
+   
+  
+
+    
+<button
+  type="button"
+    class="reaction-btn"
+    aria-pressed="false"
+  data-type="needs_update"
+  data-desc="The main problem discussion needs to be updated based on this comment." 
+  title="The main problem discussion needs to be updated based on this comment.&#10;&#10;Users: No one yet."
+>
+  <span class="reaction-icon">📝</span>
+  <span class="reaction-count" data-type="needs_update">0</span>
+</button>
+
+   
+  
+
+    
+<button
+  type="button"
+    class="reaction-btn"
+    aria-pressed="false"
+  data-type="flag"
+  data-desc="This post looks like it contains undisclosed AI." 
+  title="This post looks like it contains undisclosed AI.&#10;&#10;Users: No one yet."
+>
+  <span class="reaction-icon">🤖</span>
+  <span class="reaction-count" data-type="flag">0</span>
+</button>
+
+  
+  
+  
+</div>
+    </div>
+    
+    
+
+
+
+
+
+  
+    
+
+    <ul class="replies">
+      
+        
+        
+
+
+
+
+
+
+<li id="post-4425"
+    class="post depth-1
+           recent recent-3
+           odd">
+    <div class="post-body" id="post-4425">
+    
+
+
+
+      
+      <p>Since there are surely only finitely many such $n$, I doubt whether this problem is (in practice) comparable in difficulty to twin primes.</p>
+      
+      
+
+    </div>
+
+    <div class="post-meta">
+    
+
+
+      
+      <strong><a href="/forum/user/Woett">Woett</a></strong>
+      
+      — <a href="/forum/thread/1142#post-4425">16:31 on 23 Feb 2026</a>
+
+      
+      
+      
+
+      
+      
+
+
+
+
+      
+      
+
+
+<div class="reaction-bar" data-post-id="4425" data-react-url="/forum/post/4425/react">
+   
+  
+
+    
+<button
+  type="button"
+    class="reaction-btn"
+    aria-pressed="false"
+  data-type="like"
+  data-desc="I like this post." 
+  title="I like this post.&#10;&#10;Users: ebarschkis, AronBhalla"
+>
+  <span class="reaction-icon">👍</span>
+  <span class="reaction-count" data-type="like">2</span>
+</button>
+
+   
+  
+
+    
+<button
+  type="button"
+    class="reaction-btn"
+    aria-pressed="false"
+  data-type="needs_update"
+  data-desc="The main problem discussion needs to be updated based on this comment." 
+  title="The main problem discussion needs to be updated based on this comment.&#10;&#10;Users: No one yet."
+>
+  <span class="reaction-icon">📝</span>
+  <span class="reaction-count" data-type="needs_update">0</span>
+</button>
+
+   
+  
+
+    
+<button
+  type="button"
+    class="reaction-btn"
+    aria-pressed="false"
+  data-type="flag"
+  data-desc="This post looks like it contains undisclosed AI." 
+  title="This post looks like it contains undisclosed AI.&#10;&#10;Users: No one yet."
+>
+  <span class="reaction-icon">🤖</span>
+  <span class="reaction-count" data-type="flag">0</span>
+</button>
+
+  
+  
+  
+</div>
+    </div>
+    
+    
+
+
+
+
+
+
+  </li>
+
+      
+    </ul>
+
+    
+  
+
+
+  </li>
+
+  
+    
+    
+
+
+
+
+
+
+<li id="post-4245"
+    class="post depth-0
+           
+           odd">
+    <div class="post-body" id="post-4245">
+    
+
+
+
+      
+      <p>The usual heuristics suggests no, but If we replace "prime" with "squarefree", then one would expect a positive answer.</p>
+      
+      
+
+    </div>
+
+    <div class="post-meta">
+    
+
+
+      
+      <strong><a href="/forum/user/Dogmachine">Dogmachine</a></strong>
+      
+      — <a href="/forum/thread/1142#post-4245">17:53 on 09 Feb 2026</a>
+
+      
+      
+      
+
+      
+      
+
+
+
+
+      
+      
+
+
+<div class="reaction-bar" data-post-id="4245" data-react-url="/forum/post/4245/react">
+   
+  
+
+    
+<button
+  type="button"
+    class="reaction-btn"
+    aria-pressed="false"
+  data-type="like"
+  data-desc="I like this post." 
+  title="I like this post.&#10;&#10;Users: old-bielefelder"
+>
+  <span class="reaction-icon">👍</span>
+  <span class="reaction-count" data-type="like">1</span>
+</button>
+
+   
+  
+
+    
+<button
+  type="button"
+    class="reaction-btn"
+    aria-pressed="false"
+  data-type="needs_update"
+  data-desc="The main problem discussion needs to be updated based on this comment." 
+  title="The main problem discussion needs to be updated based on this comment.&#10;&#10;Users: No one yet."
+>
+  <span class="reaction-icon">📝</span>
+  <span class="reaction-count" data-type="needs_update">0</span>
+</button>
+
+   
+  
+
+    
+<button
+  type="button"
+    class="reaction-btn"
+    aria-pressed="false"
+  data-type="flag"
+  data-desc="This post looks like it contains undisclosed AI." 
+  title="This post looks like it contains undisclosed AI.&#10;&#10;Users: No one yet."
+>
+  <span class="reaction-icon">🤖</span>
+  <span class="reaction-count" data-type="flag">0</span>
+</button>
+
+  
+  
+  
+</div>
+    </div>
+    
+    
+
+
+
+
+
+
+  </li>
+
+  
+</ul>
+
+
+
+
+
+<p>
+                        <div style="text-align:center;">
+<strong>All comments are the responsibility of the user. Comments appearing on this page are not verified for correctness. Please keep posts mathematical and on topic.</strong>
+</div>
+<p>
+
+
+<div style="text-align:center; margin: 1em">
+
+
+The ability to post new comments has been suspended.
+
+
+    </div>
+<p><div style="text-align: center; margin: 1em 0;">
+<a href="/forum/">Back to the forum</a>
+</div>
+                </div>
+            </div>
+            
+
+<script data-cfasync="false" src="/cdn-cgi/scripts/5c5dd728/cloudflare-static/email-decode.min.js"></script><script>
+document.addEventListener("submit", (e) => {
+  const form = e.target.closest(".reply-form");
+  if (!form) return;
+  const btn = form.querySelector('button[type="submit"]');
+  if (btn?.dataset.submitting === "1") {
+    e.preventDefault(); // already submitted
+    return;
+  }
+  if (btn) {
+    btn.dataset.submitting = "1";
+    btn.disabled = true;
+    btn.textContent = "Posting…";
+  }
+});
+</script>
+
+<script>
+document.addEventListener("click", (ev) => {
+  const a = ev.target.closest(".thread-sort .order");
+  if (!a) return;
+});
+</script>
+
+<script>
+document.addEventListener("submit", (e) => {
+  const form = e.target.closest(".comment-form");
+  if (!form) return;
+
+  const btn = form.querySelector('button[type="submit"]');
+  if (!btn) return;
+
+  // Already submitting? Block.
+  if (btn.dataset.submitting === "1") {
+    e.preventDefault();
+    return;
+  }
+
+  // First submit: lock UI
+  btn.dataset.submitting = "1";
+  btn.disabled = true;
+  const original = btn.textContent;
+  btn.dataset.originalText = original;
+  btn.textContent = "Posting…";
+});
+</script>
+           
+
+
+
+
+<script>
+window.MathJax = {
+  output: {
+    font: 'mathjax-tex'
+  },
+  tex: {
+    inlineMath: [['$', '$'], ['\\(', '\\)']],
+    displayMath: [['$$', '$$'], ['\\[', '\\]']],
+    processEscapes: true
+  },
+};
+</script>
+
+<script defer src="https://cdn.jsdelivr.net/npm/mathjax@4.1.2/tex-chtml-nofont.js"></script>
+
+
+<!-- Previewing forum posts -->
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  function escapeHtml(str) {
+    return String(str).replace(/[&<>"']/g, m => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;"
+    })[m]);
+  }
+
+  function normalizeHref(href) {
+    href = href.trim();
+    if (!/^https?:\/\//i.test(href) && !href.startsWith("/")) {
+      href = "https://" + href;
+    }
+
+    return href;
+  }
+
+  let mathJaxQueue = Promise.resolve();
+
+  function clearMathJax(element) {
+    if (window.MathJax && MathJax.typesetClear) {
+      MathJax.typesetClear([element]);
+    }
+  }
+
+  function typesetMath(element) {
+    if (!window.MathJax) return;
+
+    if (MathJax.typesetPromise) {
+      mathJaxQueue = mathJaxQueue
+        .then(() => {
+          if (MathJax.startup && MathJax.startup.promise) {
+            return MathJax.startup.promise;
+          }
+        })
+        .then(() => MathJax.typesetPromise([element]))
+        .catch(err => {
+          console.error("MathJax typeset failed:", err);
+        });
+
+      return;
+    }
+
+    if (MathJax.Hub) {
+      MathJax.Hub.Queue(["Typeset", MathJax.Hub, element]);
+    }
+  }
+
+  function renderPreview(textarea, preview, label) {
+    let raw = textarea.value;
+    const anchors = [];
+    let idx = 0;
+
+    raw = raw.replace(
+      /<a\s+href=("(?:[^"]*)"|'(?:[^']*)')\s*>([\s\S]*?)<\/a>/gi,
+      (match, qHref, labelText) => {
+        const href = qHref.slice(1, -1);
+        const token = `__A_TAG_${idx++}__`;
+
+        anchors.push({
+          token,
+          href: normalizeHref(href),
+          label: labelText
+        });
+
+        return token;
+      }
+    );
+
+    let safe = escapeHtml(raw);
+
+    anchors.forEach(a => {
+      const html = `<a href="${escapeHtml(a.href)}">${escapeHtml(a.label)}</a>`;
+      safe = safe.replace(a.token, html);
+    });
+
+    safe = safe.replace(/\{PROBLEM=(.+?)\}/g, (_, p1) =>
+      `<a href="/${escapeHtml(p1)}">[${escapeHtml(p1)}]</a>`
+    );
+
+    safe = safe.replace(/\n/g, "<br>");
+    clearMathJax(preview);
+
+    if (!safe.trim()) {
+      preview.innerHTML = "";
+      preview.classList.add("hidden");
+      label.classList.add("hidden");
+      return;
+    }
+
+    preview.innerHTML = safe;
+    preview.classList.remove("hidden");
+    label.classList.remove("hidden");
+
+    typesetMath(preview);
+  }
+
+function initialisePreview(textarea) {
+  const form = textarea.closest("form");
+  const preview = form && form.querySelector(".post-preview");
+  const label = form && form.querySelector(".preview-label");
+
+  if (!preview || !label) {
+    return;
+  }
+
+  renderPreview(textarea, preview, label);
+}
+
+document.addEventListener("input", function (event) {
+  if (!event.target.matches("form textarea")) {
+    return;
+  }
+
+  initialisePreview(event.target);
+});
+
+document.querySelectorAll("form textarea").forEach(function (textarea) {
+  initialisePreview(textarea);
+});
+});
+</script>
+
+<!-- To handle the search bar -->
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    function setFilterLink(linkId, newFilter) {
+        const link = document.getElementById(linkId);
+        if (!link) return;
+        const pathParts = window.location.pathname.split("/");
+        // Expect: /<section>/<entry> or /<section>/<entry>/<filter>
+        if (pathParts.length >= 3) {
+            const section = pathParts[1];
+            const entry = pathParts[2];
+            // Construct base: /tags/additive, /sources_bib/BL09, etc.
+            const baseUrl = "/" + section + "/" + entry;
+            link.href = baseUrl + "/" + newFilter;
+        }
+    }
+    setFilterLink("solvedLink", "solved");
+    setFilterLink("openLink", "open");
+    setFilterLink("yesLink", "yes");
+    setFilterLink("noLink", "no");
+});
+</script>
+
+<!-- Handle the dual view link -->
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  const dualLink = document.getElementById("dualViewLink");
+  if (!dualLink) return;
+
+  const isInDualView = window.location.pathname.startsWith("/dual");
+  dualLink.textContent = isInDualView ? "Exit Dual View" : "Dual View";
+  dualLink.addEventListener("click", function (e) {
+    e.preventDefault();
+
+    if (isInDualView) {
+      try {
+        const leftIframe = document.getElementById("iframe-left");
+        const src = leftIframe?.src || "/";
+        let clean = src.replace(window.location.origin, "");
+        clean = clean.replace(/[?&]embed=1/, "");
+
+        window.location.href = clean;
+      } catch (err) {
+        window.location.href = "/";
+      }
+    } else {
+      const currentPath = window.location.pathname + window.location.search;
+      const rightPanelDefault = "/";
+      const hash = `#left:${encodeURIComponent(currentPath)}&right:${encodeURIComponent(rightPanelDefault)}`;
+      window.location.href = `/dual${hash}`;
+    }
+  });
+});
+</script>
+
+<!-- Redirect links and searches when in dual view mode -->
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  if (!window.location.pathname.startsWith("/dual")) return;
+
+  function getTargetPanel() {
+    const selected = document.querySelector('input[name="targetPanel"]:checked');
+    return selected ? selected.value : "left";
+  }
+
+  function loadInPanel(panel, path) {
+    if (!path) return;
+    const iframe = document.getElementById(`iframe-${panel}`);
+    if (!iframe) return;
+    const url = path.includes("?") ? path + "&embed=1" : path + "?embed=1";
+    iframe.src = url;
+    const inputBox = document.querySelector(`#panel-${panel} input`);
+    if (inputBox) inputBox.value = path;
+    console.log(`Loaded "${url}" into panel "${panel}"`);
+  }
+  
+  document.querySelectorAll(".dual-aware a[href^='/'], a.dual-aware[href^='/']").forEach(link => {
+    link.addEventListener("click", function (e) {
+      e.preventDefault();
+      const path = this.getAttribute("href");
+      loadInPanel(getTargetPanel(), path);
+    });
+  });
+
+  const idForm = document.getElementById("idsearchForm");
+  if (idForm) {
+    idForm.addEventListener("submit", function (e) {
+      e.preventDefault();
+      const input = idForm.querySelector(".idsearchTerm").value.trim();
+      if (!input) return;
+
+      let path = null;
+
+      if (/^\d+$/.test(input)) {
+        path = "/go_to/" + encodeURIComponent(input);
+      } else if (/^((\d+|end)(-(\d+|end))?\s*)+(open|solved|yes|no)?$/i.test(input)) {
+        const parts = input.split(/\s+/).filter(Boolean);
+        path = "/range/" + parts.map(encodeURIComponent).join("/");
+      } else {
+        alert("Invalid input format.");
+        return;
+      }
+
+      loadInPanel(getTargetPanel(), path);
+    });
+  }
+
+  const searchForm = document.getElementById("searchForm");
+  if (searchForm) {
+    searchForm.addEventListener("submit", function (e) {
+      e.preventDefault();
+      const input = searchForm.querySelector(".searchTerm").value.trim();
+      if (!input) return;
+
+      const path = "/search/" + encodeURIComponent(input);
+      loadInPanel(getTargetPanel(), path);
+    });
+  }
+});
+</script>
+
+<!-- Different menu on mobile -->
+
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  const button = document.getElementById("mobileMenuButton");
+  const dropdown = document.getElementById("mobileDropdown");
+
+  if (button && dropdown) {
+    button.addEventListener("click", function () {
+      dropdown.classList.toggle("show");
+    });
+
+    document.addEventListener("click", function (e) {
+      if (!button.contains(e.target) && !dropdown.contains(e.target)) {
+        dropdown.classList.remove("show");
+      }
+    });
+  }
+});
+</script>
+
+<!-- For expanding threads -->
+
+<script>
+document.addEventListener('click', (e) => {
+  const link = e.target.closest('#toggle-posts');
+  if (!link) return;
+  e.preventDefault(); 
+
+  const box = document.getElementById('more-posts');
+  const isHidden = box.classList.toggle('hidden');
+  const expanded = !isHidden;
+
+  link.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+  box.setAttribute('aria-hidden', expanded ? 'false' : 'true');
+
+  link.textContent = expanded
+    ? 'Show only the top five comments'
+    : `Show ${link.dataset.remaining} more comments`;
+});
+</script>
+
+
+<script>
+document.addEventListener('click', (e) => {
+  const link = e.target.closest('.toggle-replies');
+  if (!link) return;
+  e.preventDefault();
+
+  const pid = link.dataset.postId;
+  const box = document.getElementById(`more-replies-${pid}`);
+  if (!box) return;
+
+  const isHidden = box.classList.toggle('hidden');
+  const expanded = !isHidden;
+
+  link.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+  box.setAttribute('aria-hidden', expanded ? 'false' : 'true');
+
+  link.textContent = expanded
+    ? 'Hide replies'
+    : `Show ${link.dataset.remaining} more replies`;
+});
+</script>
+
+
+<script>
+document.addEventListener("click", async function (event) {
+    const button = event.target.closest(".problem-status-option");
+    if (!button) return;
+
+    const widget = button.closest(".problem-status-widget");
+    if (!widget) return;
+
+    if (widget.dataset.canEdit !== "1") return;
+
+    const status = button.dataset.status;
+    const url = widget.dataset.setUrl;
+
+    widget.classList.add("is-saving");
+
+    const buttons = widget.querySelectorAll(".problem-status-option");
+    buttons.forEach(btn => btn.disabled = true);
+
+    try {
+        const response = await fetch(url, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+                "Content-Type": "application/json",
+                "X-Requested-With": "fetch"
+            },
+            body: JSON.stringify({ status: status })
+        });
+
+        const data = await response.json().catch(() => ({}));
+
+        if (!response.ok || !data.ok) {
+            throw new Error(data.error || "Could not update problem status.");
+        }
+
+        widget.dataset.currentStatus = data.status;
+
+        buttons.forEach(btn => {
+            const active = btn.dataset.status === data.status;
+            btn.classList.toggle("is-active", active);
+            btn.setAttribute("aria-checked", active ? "true" : "false");
+        });
+
+        const label = widget.querySelector(".js-problem-status-label");
+        const description = widget.querySelector(".js-problem-status-description");
+
+        if (label) label.textContent = data.label || button.dataset.label;
+        if (description) description.textContent = data.description || button.dataset.description;
+          widget.style.setProperty("--status-progress", button.dataset.progress);
+
+    } catch (err) {
+        alert(err.message || "Could not update problem status.");
+    } finally {
+        widget.classList.remove("is-saving");
+
+        if (widget.dataset.canEdit === "1") {
+            buttons.forEach(btn => btn.disabled = false);
+        }
+    }
+});
+</script>
+  
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6bcba5e9c2b8916',t:'MTc5NzU4MTgxMw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6bcba5e9c2b8916',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>

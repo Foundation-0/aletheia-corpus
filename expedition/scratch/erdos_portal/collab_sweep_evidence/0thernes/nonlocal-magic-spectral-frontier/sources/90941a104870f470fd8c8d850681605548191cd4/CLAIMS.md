@@ -1,0 +1,51 @@
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+# Claims Ledger & Epistemic Inventory (`B04`, `B42`)
+
+Every mathematical, computational, and empirical claim made in this repository and its companion manuscript (`dist/Donahue_2026_nonlocal_magic_spectral_frontier.pdf`) is cataloged below with an explicit epistemic tag, falsification condition, and verifiable receipt.
+
+## Epistemic Tag Definitions
+
+- **`[LEAN-6K]`**: Machine-checked in zero-Mathlib Lean 4.35.0 strictly within `[propext, Classical.choice, Quot.sound]` (zero `sorry`, zero `admit`, zero `native_decide`, zero `_native`), audited by `VerifyAxioms.lean`, `leanchecker --fresh`, and all six Lean 4.35.0 paranoid kernels (`Lean default`, `Lean paranoid`, `lean4lean`, `nanoda`, `con-leche`, `con-ron`).
+- **`[PAPER-PROOF]`**: Standard mathematical deduction bridging formal discrete/ordered-field theorems to complex Hilbert spaces ($\omega_p = e^{2\pi i/p}$, real logarithms).
+- **`[EXACT-COMP]`**: Exact integer/rational computation cross-verified bit-for-bit across independent compiled implementations.
+- **`[NUMERICAL]`**: Floating-point, dual-number AD, eigenvalue, WASM simulation, or seeded Monte Carlo verification.
+- **`[OPEN]`**: Explicitly unresolved question or negative boundary.
+
+## Master Claims Table
+
+| Claim ID | Pillar | Statement Summary | Tag | Falsification Condition | Exact Verification Receipt / Test |
+| :--- | :---: | :--- | :---: | :--- | :--- |
+| `C-1.1` | I | $B_{20}(r,s) = B_{56}(r,s)$ and zero-loss reduction to $F_4(n; a_0,a_1,a_2,a_3) \le N_{\mathrm{CB}}(n;r,s)$ | `[LEAN-6K]` | Any $(r,s)$ with $B_{20} \neq B_{56}$ or $F_4 > N_{\mathrm{CB}}$ | `NonlocalMagic.Palomar.p1_ag32_matroid_reduction`; `test_B10_hypothesis_oracle_1000` |
+| `C-1.2` | I | Unconditional all-$N$ bound $3\,B_{20}(r,s) \le 7\,N_{\mathrm{CB}}(n;r,s)$ ($c_1 \le \log_2(7/3) \approx 1.22239$ bits) via exact $j=1$ decoupling (`F3 = a0*F2`, `F4 = a0*F123`) | `[LEAN-6K]` | Any $n, (r,s) \in [1,2^n]^8$ with $3 B_{20} > 7 N_{\mathrm{CB}}$ | `NonlocalMagic.Palomar.p1_universal_gap_c1_le_log2_7_3`, `p1_exact_j1_decoupling`; 6-kernel audit |
+| `C-1.3` | I | Corollaries $B_{20} \le 3 N_{\mathrm{CB}}$ ($c_1 \le \log_2 3$) and $B_{20} \le 4 N_{\mathrm{CB}}$ ($c_1 \le 2$ bits) | `[LEAN-6K]` | Any $n, (r,s)$ violating $B_{20} \le 3 N_{\mathrm{CB}}$ | `p1_universal_gap_c1_le_log2_3`, `p1_universal_gap_c1_le_2bits` |
+| `C-1.4` | I | Exact Myhill–Nerode minimal backward automata (`6/12/21/44` states) bisimilar to 256-state spec | `[LEAN-6K]` | Any input where fast automaton disagrees with brute-force count | `Pillar1_FastAuto.lean`; `test_B11_B12_differential_1000_vs_naive_reference` |
+| `C-1.5` | I | Exact closed-form Jacobsthal recurrences for $E_\oplus(J_k)$ and $N_4(J_k)$ ($\lim = 85/37$) | `[LEAN-6K]` | Any $k \in \mathbb{N}$ violating the exact integer identity | `NonlocalMagic.Palomar.p1_jacobsthal_closed_forms`; `test_B05_pillar1_exact_identities` |
+| `C-1.6` | I | The ranks 43 and 179,844,069 give lower witnesses for the auxiliary ratio $r^4/N_4(r)$. | `[LEAN-6K]` | Disagreement with the integer counts | `p1_super_jacobsthal_r43`, `p1_super_jacobsthal_r179844069` |
+| `C-1.7` | I | Finding `H-003`: 7-constraint $F_{123}(3,4,7) = 65 \neq 69$, $F_{123}(22,22,22) = 5{,}272$ | `[LEAN-6K]` | Disagreement with literal 7-constraint enumeration | `NonlocalMagic.Solution.t1f_h003_exact_f123_separation`; `test_B07_regression_H003_*` |
+| `C-1.8` | I | Exact Rust frontier $K_4 = 22{,}992/10{,}000 = 2.2992$ ($c_1 \le 1.2011320$ bits, $40{,}740$ leaves at $D=(0,2,1)$) + $r \le 2^{20}$ sweep ($r=175{,}629$) | `[EXACT-COMP]` | Any $(r,s)$ with $10{,}000\,B_{20} > 22{,}992\,N_{\mathrm{CB}}$ | `native/rust/src/main.rs`; `results/differential_report.json` |
+| `C-1.9` | I | Exact sharp constant $c_1^* \in [1.2010915, 1.2011320]$ bits (residual width $40.5\,\mu\text{bits}$) | `[OPEN]` | Proof of sharper upper bound or witness in $(1.2010915, 1.2011320)$ | `LIMITATIONS.md` §1 |
+| `C-2.1` | II | All 210 Fano-7 degree-4 monomials certified by 119-row denom-12 integer LP duals (640 entries) + 4-predicate operator-to-monomial reduction | `[LEAN-6K]` | Any feasible $p \ge 0, Ap \le qb$ exceeding weighted CB monomial sum | `p2_fano7_rank7_duality`, `t2c_fano7_operator_reduction_and_d8_dichotomy` |
+| `C-2.2` | II | Strict necessity of both `pair5` and `blossom6` cuts via explicit half-integer witnesses | `[LEAN-6K]` | Either witness failing feasibility or failing strict violation | `NonlocalMagic.Solution.t2a_pair5_blossom6_strict_necessity` |
+| `C-2.3` | II | At $d=8$, the hypotheses $bSum=-2q+\widehat M$ and $bSum=0$ imply $\widehat M=2q$. A second result determines the coefficient sign for even dimensions. | `[LEAN-6K]` | Counterexample satisfying both hypotheses | `p2_d8_quasispin_pair5_closure`, `p2_d8_quasispin_sign_dichotomy` |
+| `C-2.4` | II | $d=8$ explicit $\bigwedge^5 \mathbb{C}^8$ CAR/Plücker verification & $d=16$ randomized probe ($0.027074$) | `[NUMERICAL]` | CAR error $> 10^{-12}$ or Plücker error $> 10^{-12}$ at $d=8$ | `native/cpp/quasispin_verifier.cpp`; `-O0` vs `-O3` check |
+| `C-2.5` | II | Operator-level `pair5` & `blossom6` bounds for general $n \ge 4$ ($d \ge 16$) | `[OPEN]` | Rank-7 quantum state at $n \ge 4$ violating `pair5` or `blossom6` | `LIMITATIONS.md` §2 |
+| `C-3.1` | III | Two-qubit orthogonal Bloch pair bound $T_{i_1,j_1}^2 + T_{i_2,j_2}^2 \le 1 + t^2$ over any `LinOrdField F` | `[LEAN-6K]` | Any $O_A, O_B \in O(3, F)$ violating pair bound | `NonlocalMagic.Palomar.p3_two_qubit_bloch_pair_bound` |
+| `C-3.2` | III | Discrete Karamata convexity, universal integer-power convexity ($\varphi(x) = x^\alpha$, $\forall \alpha \ge 1$), and universal Kronecker-product & arbitrary $M$-copy Karamata majorization over any `LinOrdField F` | `[LEAN-6K]` | Any majorized factors violating Kronecker convex dominance | `p3_karamata_convex_majorization`, `p3_kronecker_karamata_majorization`, `t3c_multi_copy_kronecker_karamata` |
+| `C-3.3` | III | All-Rényi ($\alpha > 1$) minimality of computational basis for $1+1$ rank-2 states & arbitrary $M$-copy parallel rank-2 products under per-pair local unitaries | `[PAPER-PROOF]` | Any $M$-copy per-pair rotated rank-2 state with $M_\alpha < M_\alpha(\mathrm{CB})$ | Paper Thm. 4.1–4.2; `results/preregistered_study.json` (`H2`, 5,000 draws) |
+| `C-3.4` | III | Finding `H-002`: 3-kink concavity counterexample at $M \ge 2$ (`[5,5,4,2,2,2]`, $14 > 13$ at $k=3$) | `[LEAN-6K]` | Vector failing monotonicity/sum/4-prefix constraints or $S_3 \le 13$ | `NonlocalMagic.Palomar.p3_h002_concavity_counterexample` (0 axioms) |
+| `C-3.5` | III | All-$\alpha$ majorization under general entangling unitaries $U_A \otimes U_B \in \mathrm{SU}(2^{n_A}) \times \mathrm{SU}(2^{n_B})$ ($n_A + n_B \ge 3$) | `[OPEN]` | Explicit entangled multi-qubit state violating CB majorization or full proof | `LIMITATIONS.md` §3 |
+| `C-4.1` | IV | Finite-field Hessian nondegeneracy and the algebraic criterion for equal or opposite column indices, including an $\mathbb F_{25}$ instance. The complex orthogonality step uses character sums. | `[LEAN-6K]` / `[PAPER-PROOF]` | Singular Hessian satisfying the stated field hypotheses | `p4_cubic_hessian_nondegenerate`, `pillar4_f25_nonvacuous` |
+| `C-4.2` | IV | Prime-power numerical dominance and multiplicity arithmetic. The projective-gradient and CRT interpretations require additional mathematical arguments. | `[LEAN-6K]` / `[PAPER-PROOF]` | Failed inequality or failure of the analytic bridge | `p4_prime_power_dominance_and_stationarity`, `t4d_prime_power_cubic_and_stationarity` |
+| `C-4.3` | IV | Exact $M_2 = \ln(q^4/(2q^2-1))$ and $S_1 = \log_2 q - (q-1)/q$ ($\mathbb{F}_5$ Table 2 `Max 1`, $\mathbb{F}_{25}$ gain $+0.6535$ nats vs $5\otimes 5$) + positive-definite Riemannian Hessians at $p=5$ ($48/48 \ge +112/625$) and $p=7$ ($96/96 \ge +0.121361$) | `[PAPER-PROOF]` / `[NUMERICAL]` | Direct Weyl–Heisenberg evaluation differing from exact formula or non-positive Hessian eigenvalue | Paper Thm. 5.2–5.4; `verify_pillar4_f25_exact`; 16 primes $5 \le p \le 61$ + $\mathbb{F}_{25}$ |
+| `C-4.4` | IV | Boundary sharpness at $p = 3$ ($3 \mid 6$ annihilates Hessian) and square $\nu$ | `[LEAN-6K]` | Non-zero Hessian mod $3$ or non-degenerate square $\nu$ | `NonlocalMagic.Solution.t4c_pillar4_boundary_sharpness` |
+| `C-4.5` | IV | Global optimality of $|\Psi_{\mathrm{cubic}}(q,\nu)\rangle$ over all of $\mathbb{C}P^{q^2-1}$ (beyond isolated local maximality) | `[OPEN]` | Any two-qudit state in $\mathbb{C}^q \otimes \mathbb{C}^q$ with $M_2 > \ln(q^4/(2q^2-1))$ | `LIMITATIONS.md` §4 (`H3`: 1,000/1,000 Haar beats at $p=5,7$) |
+| `C-5.1` | Audit | Mega-Atlas grand open problems retired: **0 / 1,900** | `[LEAN-6K]` | Any claim asserting retirement of a Millennium/Erdős/Hilbert problem | `docs/mega-atlas-crosswalk.md` |
+
+## What Would Prove Us Wrong (`B42`)
+
+Every claim above is explicitly falsifiable:
+1. **Pillar I (`C-1.1`–`C-1.8`):** Finding any $n \in \mathbb{N}$ and $(r,s) \in [1,2^n]^8$ with $3\,B_{20}(r,s) > 7\,N_{\mathrm{CB}}(n;r,s)$ would refute `C-1.2` (and exhibit a soundness bug in six independent Lean 4 kernels); finding any $(r,s)$ with $10{,}000\,B_{20}(r,s) > 22{,}992\,N_{\mathrm{CB}}(n;r,s)$ would refute our Rust `K4 = 2.2992` frontier (`C-1.8`).
+2. **Pillar II (`C-2.1`–`C-2.3`):** Finding any non-negative integer vector $p \in \mathbb{Z}_{\ge 0}^{35}$ satisfying all 119 rows $Ap \le qb$ whose weighted monomial sum exceeds the CB value would refute `C-2.1`.
+3. **Pillar III (`C-3.1`–`C-3.3`):** Finding any $M$-copy per-pair rotated rank-2 state violating Kronecker convex dominance against its CB majorizer would refute `C-3.1`–`C-3.3`.
+4. **Pillar IV (`C-4.1`–`C-4.3`):** Finding any prime power $q = p^k$ ($p \ge 5$) and non-square $\nu \in \mathbb{F}_q^\times$ whose cubic-trace state fails $M_2 = \ln(q^4/(2q^2-1))$, $S_1 = \log_2 q - (q-1)/q$, or $\nabla_{\mathbb{C}P^{q^2-1}} M_2 = 0$ would refute `C-4.1`–`C-4.3`.
+5. **Formal Trust Boundary:** Any non-standard axiom (`sorryAx`, `Lean.ofReduceBool`, `Lean.trustCompiler`, `_native`, or custom `axiom`) appearing in `VerifyAxioms.lean` or any rejection by any of the six Lean 4.35.0 paranoid kernels falsifies the `[LEAN-6K]` badge.

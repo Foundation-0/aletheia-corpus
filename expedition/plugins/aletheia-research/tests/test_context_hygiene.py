@@ -804,6 +804,7 @@ class TestExtWorkerRun(unittest.TestCase):
         self.assertEqual(cp.returncode, 0, cp.stdout)
         out = cp.stdout.decode()
         self.assertIn("DRY-RUN cli=qwen", out)
+        self.assertRegex(out, r"pool_cap=(?:[1-9]|1[0-6]) \(mem=.*G load=.* heavy=(?:idle|held)\)")
         self.assertIn("--approval-mode yolo", out)
         self.bounded(out)
         self.assertFalse((self.d / "q.log").exists())
@@ -827,6 +828,7 @@ class TestExtWorkerRun(unittest.TestCase):
         self.assertEqual(cp.returncode, 0, out + cp.stderr.decode())
         self.bounded(out)
         self.assertIn("rc=0", out)
+        self.assertIn("pool_cap=", out)
         self.assertIn("out.txt=", out)
         self.assertIn("receipt lines on disk", out)
         self.assertGreater((self.d / "q.log").stat().st_size, 10_000)
@@ -956,8 +958,7 @@ class TestExtWorkerRun(unittest.TestCase):
             self.assertIn(denied, ro_cfg["permissions"]["deny"])
 
         d_def = ewr.build_argv("devin", "p.md", "hi", ".", 360, "", read_only=True)
-        self.assertIn("--respect-workspace-trust", d_def)
-        self.assertEqual(d_def[d_def.index("--respect-workspace-trust") + 1], "false")
+        self.assertIn("--respect-workspace-trust=false", d_def)
         self.assertEqual(d_def[d_def.index("--process-model") + 1], "in-process")
         self.assertEqual(d_def[d_def.index("--verbosity") + 1], "0")
         self.assertEqual(d_def[d_def.index("--permission-mode") + 1], "normal")
@@ -1102,12 +1103,12 @@ class TestExtWorkerRun(unittest.TestCase):
         self.assertIn("FINAL: codex astra ok", out_run)
         self.bounded(out_run)
 
-    def test_ext_cli_poolboy_three_slot_cap(self) -> None:
+    def test_ext_cli_poolboy_explicit_one_slot_cap(self) -> None:
         sys.path.insert(0, str(SCRIPTS))
         import host_resource_guard as hrg
 
         pool_dir = self.d / "cap_locks"
-        slot_paths = hrg.pool_slot_paths("ext-cli", lock_dir=pool_dir)
+        slot_paths = hrg.pool_slot_paths("ext-cli", max_slots=1, lock_dir=pool_dir)
         fds: list[int] = []
         try:
             for sp in slot_paths:
@@ -1115,17 +1116,17 @@ class TestExtWorkerRun(unittest.TestCase):
                 self.assertIsNotNone(fd)
                 if fd is not None:
                     fds.append(fd)
-            # 4th concurrent live call fails closed with rc=5 when --pool-wait 0
+            # The explicit ceiling keeps this cross-process test deterministic.
             cp_full = self.ewr(
                 "--cli", "qwen", "--prompt", "PROMPT_UI.md", "--log", "full.log",
-                "--timeout", "60", "--pool-wait", "0", "--pool-lock-dir", str(pool_dir),
+                "--timeout", "60", "--pool-wait", "0", "--pool-lock-dir", str(pool_dir), "--max-pool-slots", "1",
             )
             self.assertEqual(cp_full.returncode, 5, cp_full.stdout.decode() + cp_full.stderr.decode())
             self.assertIn("EXT_CLI_POOL_FULL", cp_full.stdout.decode())
             # --dry-run never contends on live pool slots
             cp_dry = self.ewr(
                 "--cli", "qwen", "--prompt", "PROMPT_UI.md", "--log", "dry.log",
-                "--pool-wait", "0", "--pool-lock-dir", str(pool_dir), "--dry-run",
+                "--pool-wait", "0", "--pool-lock-dir", str(pool_dir), "--max-pool-slots", "1", "--dry-run",
             )
             self.assertEqual(cp_dry.returncode, 0, cp_dry.stdout.decode())
         finally:
@@ -1134,7 +1135,7 @@ class TestExtWorkerRun(unittest.TestCase):
         # Once 1 slot frees, execution succeeds cleanly
         cp_after = self.ewr(
             "--cli", "qwen", "--prompt", "PROMPT_UI.md", "--log", "after.log",
-            "--timeout", "60", "--pool-wait", "0", "--pool-lock-dir", str(pool_dir),
+            "--timeout", "60", "--pool-wait", "0", "--pool-lock-dir", str(pool_dir), "--max-pool-slots", "1",
         )
         try:
             self.assertEqual(cp_after.returncode, 0, cp_after.stdout.decode())

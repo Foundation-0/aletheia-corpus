@@ -1,0 +1,147 @@
+diff --git a/examples/README.md b/examples/README.md
+index b050085..0068240 100644
+--- a/examples/README.md
++++ b/examples/README.md
+@@ -9,3 +9,18 @@ Validates all eight canonical Barker witnesses ($n \in \{1,2,3,4,5,7,11,13\}$),
+ ```bash
+ PYTHONPATH=src:. python examples/quickstart_demo.py
+ ```
++
++## `hadamard16.py`
++
++```bash
++PYTHONPATH=src:. python examples/hadamard16.py
++```
++
++Which rows of [Sloane’s five order-16 matrices](https://neilsloane.com/hadamard/) have the smallest aperiodic sidelobe energy $E=\sum_{k=1}^{15}C_k^2$? In the published column order, Had.16.3 has three minimizers (rows 10, 13 and 15, counting from zero). Their merit factor $128/E=16/15$ is $31/15$ times the best Sylvester value $16/31$. Had.16.2 ties Had.16.3 and Had.16.4 reaches $16/11$. Permuting columns can change these numbers.
++
++For the degree-15 Littlewood polynomial $P$ with those row entries as coefficients, Parseval gives $\|P\|_4^4/256=1+E/128$ with normalized circle measure. This gives a lower bound on $\|P\|_\infty^4/256$ in the flatness question of [Erdős 1150](https://www.erdosproblems.com/1150).
++
++The same 8,008 six-element sets arise in two checks.
++
++- In [Qianghao Wu’s six-column comparison](https://github.com/KenWuqianghao/kenwu-lab/tree/colt-hadamard-boosting-gap-v1/results/colt-hadamard-boosting-gap), drop row zero and minimize the largest absolute row sum over probability weights on the selected columns. The script certifies each peak by matching pairs of columns and prints its negative on $S=(0,1,2,4,8,15)$. Sylvester gives $-1/3$ and Had.16.3 gives $-3/7$.
++- For a perfect sign word the square sum law gives six minus signs up to negation. Exactly the 448 sets attaining the Sylvester peak $1/3$ give zero autocorrelation at every nonzero binary (XOR) shift. None work for cyclic shifts modulo 16, agreeing with `T1h`.
+diff --git a/examples/hadamard16.py b/examples/hadamard16.py
+new file mode 100644
+index 0000000..1732dfd
+--- /dev/null
++++ b/examples/hadamard16.py
+@@ -0,0 +1,103 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Compare aperiodic row energy, six-column discrepancy and cyclic shifts at order 16."""
++
++from __future__ import annotations
++
++import sys
++from collections import Counter
++from fractions import Fraction
++from itertools import combinations, permutations
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parent.parent
++sys.path.insert(0, str(ROOT / "src"))
++
++from barker_frontier import aperiodic_autocorrelation, is_int_circulant_hadamard  # noqa: E402
++
++# N. J. A. Sloane, https://neilsloane.com/hadamard/had.16.0.txt through had.16.4.txt.
++# Each word gives one row, most significant bit first, with 1 for a minus sign.
++ROWS = (
++    "0000 5555 3333 6666 0f0f 5a5a 3c3c 6969 00ff 55aa 33cc 6699 0ff0 5aa5 3cc3 6996",
++    "0000 5555 3333 6666 0f0f 5a5a 3c3c 6969 00ff 56a9 33cc 659a 0ff0 59a6 3cc3 6a95",
++    "0000 5555 3333 6666 0f0f 5a5a 3c3c 6969 00ff 0ff0 35ca 3ac5 56a9 59a6 639c 6c93",
++    "0000 5555 3333 6666 0f0f 5a5a 3c3c 6969 00ff 17e8 2ed1 39c6 4bb4 5ca3 659a 728d",
++    "0000 550f 3333 6655 0f3c 5a66 3c69 695a 00ff 55f0 33cc 66aa 0fc3 5a99 3c96 69a5",
++)
++LEVELS = (Fraction(1, 3), Fraction(3, 7), Fraction(1, 2), Fraction(5, 9), Fraction(1))
++SUPPORT = (0, 1, 2, 4, 8, 15)
++# Minimum energy, all minimizing rows, peak on SUPPORT, counts at LEVELS.
++EXPECTED = (
++    (248, (14, 15), LEVELS[0], (448, 0, 6720, 0, 840)),
++    (200, (11, 13), LEVELS[1], (192, 768, 5952, 256, 840)),
++    (120, (10, 11), LEVELS[1], (64, 1152, 5568, 384, 840)),
++    (120, (10, 13, 15), LEVELS[1], (0, 1344, 5376, 448, 840)),
++    (88, (5,), LEVELS[2], (0, 1344, 5376, 448, 840)),
++)
++
++
++def matrix(words: str) -> list[tuple[int, ...]]:
++    masks = [int(word, 16) for word in words.split()]
++    if len(masks) != 16 or masks[0] != 0 or any(not 0 <= x < 65536 for x in masks):
++        raise ValueError("Expected 16 rows with an all-positive first row")
++    if any((a ^ b).bit_count() != 8 for a, b in combinations(masks, 2)):
++        raise ValueError("Nonorthogonal rows")
++    return [tuple(1 - 2 * ((x >> j) & 1) for j in reversed(range(16))) for x in masks]
++
++
++def peak(rows: list[tuple[int, ...]], cols: tuple[int, ...]) -> Fraction:
++    """Minimize the largest absolute weighted row sum after dropping row zero."""
++    sides = {frozenset(c for c in cols if row[c] == sign) for row in rows[1:] for sign in (-1, 1)}
++    if frozenset() in sides:
++        return Fraction(1)
++    singles = {c for c in cols if {c} in sides}
++    rest = sorted(set(cols) - singles)
++
++    # If the smaller side has normalized mass m, the absolute row sum is 1 - 2m.
++    # Each side has mass at least two if singletons get weight two and others one.
++    # Conversely, take each singleton twice, then match the remaining columns
++    # to a copy of themselves along two-element sides. Each column occurs twice,
++    # so some side has normalized mass at most 2 / (6 + len(singles)).
++    if not any(all(a != b and {a, b} in sides for a, b in zip(rest, perm, strict=True)) for perm in permutations(rest)):
++        raise ValueError(f"No matching for {cols}")
++    return Fraction(2 + len(singles), 6 + len(singles))
++
++
++def check_shifts(peaks: dict[tuple[int, ...], Fraction]) -> None:
++    """Compare the same six minus positions under binary and cyclic translation."""
++    binary = cyclic = 0
++    for cols, value in peaks.items():
++        # For six negatives, autocorrelation is -8 + 4 times the overlap.
++        perfect = all(sum((j ^ k) in cols for j in cols) == 2 for k in range(1, 16))
++        if perfect != (value == Fraction(1, 3)):
++            raise ValueError(f"Binary shifts disagree with the Sylvester optimum on {cols}")
++        binary += perfect
++        cyclic += is_int_circulant_hadamard(tuple(1 - 2 * (j in cols) for j in range(16)))
++    if (binary, cyclic) != (448, 0):
++        raise ValueError((binary, cyclic))
++    print(f"Perfect six-minus words under binary shifts: {binary}, cyclic shifts: {cyclic}")
++
++
++def main() -> int:
++    print("Peak levels:", ", ".join(map(str, LEVELS)))
++    for i, (words, expected) in enumerate(zip(ROWS, EXPECTED, strict=True)):
++        rows = matrix(words)
++        energies = [sum(aperiodic_autocorrelation(row, k) ** 2 for k in range(1, 16)) for row in rows]
++        energy = min(energies)
++        winners = tuple(j for j, e in enumerate(energies) if e == energy)
++        peaks = {cols: peak(rows, cols) for cols in combinations(range(16), 6)}
++        counts = Counter(peaks.values())
++        hist = tuple(counts[x] for x in LEVELS)
++        if len(peaks) != 8008 or (energy, winners, peaks[SUPPORT], hist) != expected:
++            raise ValueError(f"Unexpected Had.16.{i} result")
++        if i == 0:
++            check_shifts(peaks)
++            print("Matrix    rows (zero-based)   energy    MF      L4^4/256  -peak(S)  counts by peak")
++        print(
++            f"Had.16.{i}  {winners!s:20}{energy:<10}{Fraction(128, energy)!s:8}"
++            f"{1 + Fraction(energy, 128)!s:10}{-peaks[SUPPORT]!s:10}{hist}"
++        )
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/tests/test_all.py b/tests/test_all.py
+index 6752ffc..4b746f1 100644
+--- a/tests/test_all.py
++++ b/tests/test_all.py
+@@ -126,6 +126,10 @@ def test_negative_and_regression_boundaries() -> None:
+         verify_even_coset_balance((1, 1, 1, 1))
+ 
+ 
++def test_hadamard16_example() -> None:
++    subprocess.run([sys.executable, "-I", "-B", "-O", str(ROOT / "examples" / "hadamard16.py")], check=True)
++
++
+ def test_golden_datasets_snapshot_integrity() -> None:
+     ex = json.loads((ROOT / "data" / "barker_exhaustive_n1_to_24.json").read_text(encoding="utf-8"))
+     ch = json.loads((ROOT / "data" / "circulant_hadamard_n1_to_20.json").read_text(encoding="utf-8"))

@@ -1,0 +1,16 @@
+# Review of 06-tests and 07-count
+
+I found no fatal gap in these two sections at Q = 4999/100. The following are clarifications worth making to the proof. Line numbers refer to the files when this review began.
+
+* In 06, line 16, say “There exists an unbroken continuation ...” to mark the quantifier explicitly. The proof bounds the continuation which follows the reference whenever legal. The arbitrary prefix is understood to be a strip prefix. The tracking choice at the row is not required for the lemma.
+* In 06, line 32, replace “tracked input of modulus S” with “tracked input for a label of modulus S”. In this argument S measures the label only. For the near-period variant in 05, the label has modulus above 47.9 and the distance is above 45.9, so the use with cost Q−1 and e≤0.5 is valid.
+* In 06, lines 71 and 127 depend on the one-decrease case of the second continuation in 04 even for τ between 8 and 16. The proof there explicitly supplies the first-gap bound for τ>8 when the opposite small path is known outer. The unconditional (D8) needs τ>16, so the current use of the continuation itself is appropriate.
+* In 07, line 31, the only statement needed is “If the distances from z to both extreme thresholds are strictly greater than E, the lower indicator is one and the upper zero.” This avoids the ambiguous equality clause. All uses have strict distances.
+* In 07, line 39, the deduction τ>16 can be strengthened to τ>17 since (Q+4−19.8)/2=17.095. When reflecting the reasoning about the threshold associated to −a, it is the opposite junction endpoint that uses a down projection. Reflect the labels, heights and steps at the same tie choices.
+* In 07, line 54, the implied margin in the small-τ case is 2Q−42 = 57.98 > Q+6 = 55.99. The strict inequalities follow also when τ=12.
+* For consistency, use a=Q−2 again explicitly at the start of 05 if 04 uses a=Q−3 locally at the end.
+
+Checks on the two difficult changes follow.
+
+1. The three table budgets obey (T2) at both ends of their intervals. The prices 31.99 and 29.99 exceed the respective formal margins of 31.9 and 29.9. For the divided tests the lower bound Q−21 is 28.99, exceeding 27. At the junction the legal test bound Q−19 is 30.99 and twice this exceeds 61.8. The D₀ auxiliary values have moduli between 44 and 56 even with H=99.98. The outer sets guarantee the same range by the strip bound. The resulting four excluded distances at price 41.98 give incompatible magnitudes below 58 and above 58.98. In the split m=19−e_b, if m falls beyond the edge its truncation suffices. Otherwise e_other≤40−2f−e_b=21−2f+m. Retained interiors are needed only with 5≤S≤Q−4, so neither excluded outer edge is split.
+2. For a change of representative with b=1 the strict gaps to the middle thresholds force matching indicators since their separation is ≤40<59.8. For the extremes, opposite labels of modulus at most six give price ≥Q−10=39.99>39.8. The larger-modulus ordinary case uses k+10<h_f separately for τ≤0 and τ>0. The exceptional large moduli use E≤τ+19.8<37.8<M for τ>0 and E<39.8<Q−10 otherwise. Finally the reversed-order lower bound is at least (Q−8)+(H−20)+2(29.9)=181.77>N−γ=170.97. With increasing order the two intermediate upper bounds are at most (H+20)−(Q−8)−2(29.9)=18.19<Q−6.

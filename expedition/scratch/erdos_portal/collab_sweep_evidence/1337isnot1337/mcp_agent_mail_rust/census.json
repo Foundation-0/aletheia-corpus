@@ -1,0 +1,392 @@
+{
+  "repository": {
+    "defaultBranchRef": {
+      "name": "main"
+    },
+    "description": "Rust MCP server for coordinating AI coding agents: messaging, inboxes and threads, advisory file locks, a Git-backed archive with SQLite indexing, a TUI, a web UI, and an agent-first robot CLI.",
+    "isArchived": false,
+    "isFork": true,
+    "isPrivate": false,
+    "name": "mcp_agent_mail_rust",
+    "primaryLanguage": {
+      "name": "Rust"
+    },
+    "pushedAt": "2026-12-18T03:04:14Z",
+    "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust"
+  },
+  "branches": [
+    {
+      "name": "main",
+      "commit": {
+        "sha": "22443cea7b41526c80cae762dacdb6c6e3a02c6c",
+        "url": "https://api.github.com/repos/1337isnot1337/mcp_agent_mail_rust/commits/22443cea7b41526c80cae762dacdb6c6e3a02c6c"
+      },
+      "protected": false
+    },
+    {
+      "name": "perf/bound-project-receipts",
+      "commit": {
+        "sha": "65ba8f45c6a4a029d167b07a3ed8e8c69a74c1e0",
+        "url": "https://api.github.com/repos/1337isnot1337/mcp_agent_mail_rust/commits/65ba8f45c6a4a029d167b07a3ed8e8c69a74c1e0"
+      },
+      "protected": false
+    }
+  ],
+  "open_prs": [],
+  "math_or_recent": true,
+  "head": "22443cea7b41526c80cae762dacdb6c6e3a02c6c",
+  "commits": [
+    {
+      "sha": "22443cea7b41526c80cae762dacdb6c6e3a02c6c",
+      "date": "2026-12-18T01:18:20Z",
+      "message": "chore(beads): mark the full-retention reader proof in progress\n\nbr-kp1in.124, \"Prove full-retention backup progress with shared thread descriptors and private readers (#425)\", moves from open to in_progress and is assigned to CyanBear. No note was added. The issue is not closed.",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/22443cea7b41526c80cae762dacdb6c6e3a02c6c"
+    },
+    {
+      "sha": "650457a2bdc0be1fc8eea72d00d3f4920bd0d1d1",
+      "date": "2026-12-18T01:18:19Z",
+      "message": "fix(retention): count reader-inventory classes against separate bounds\n\nOn Linux, the open-reader scan for a retained backup generation no longer spends one shared remaining counter on every primary charge. ReaderEntry classifies each charge as a process directory, a task, a memory mapping, a descriptor, or a duplicate-worker recheck. Process, task, mapping, and descriptor charges share the primary cap of 131072. Worker rechecks have their own cap of 4194304. Filling one cap does not consume the other. A budget whose worker rechecks are already full can still charge a task, and a full primary budget rejects every primary class while naming the class that overflowed.\n\nThe overflow error includes the entry kind and the live counters: primary used and limit, proc_entries, tasks, mappings, descriptors, and worker rechecks against their limit. The unit test fills the primary side to exactly 131072 as 1 process, 256 tasks, 50 mappings, and 130765 descriptors, checks that each further primary class reports that split, spends the last three worker rechecks, and checks the recheck ceiling.\n\ninspect_file_readers now owns the budget. It logs the budget at debug together with both limits, own_process_only, superseded_snapshot, and the outcome kind, then delegates the walk to inspect_file_readers_with_budget. The charge sites follow the class. Entries under /proc are Proc. Surviving tasks are Task. Mapping coverage is Mapping. Descriptor observations are Descriptor. A charge stays WorkerRecheck when the leader descriptor is the excluded verifier, when the task or fdinfo disappears, when the inode matches the leader, when a relative link matches the leader target, or when a readlink failure is only a vanished task. Novel descriptors, absolute links, retained-inode matches, and the leader or single-thread scan remain primary descriptor charges.\n\nThe nondumpable-reader fixture now proves that mode 0660 on the generation is not enough to delete it while readers are unobservable. For the retention-read fd case, delete_superseded_generation returns an unobservable-readers error and the admitted bytes stay intact. The mode is restored to 0600 before the existing verified-delete path. The unshared-reader helper opens the source in the parent, records its stat and sha256, and has the worker unshare CLONE_FILES (0x400). The parent then dup2s /dev/null onto that descriptor number, so only the worker still holds the original open file description. The worker checks samestat and the digest before close, and on failure it prints a traceback and exits 1. The ready record is written only after the task count and the fd count match the fixture.\n\nThe GH#425 server tests share one RetentionWorkload. With no extra paths it still starts 256 threads and 550 /dev/null descriptors. With dated backup paths, even indexes stay open only inside the unshared worker. Odd indexes are mapped after unshare, and every descriptor aimed at those paths is then closed, including a duplicate created by Python's mmap. The child waits for the line \"release\", rechecks that the mappings still begin with the SQLite header, and joins its threads. release() writes that line and requires a successful exit.\n\nA new test copies the mailbox to eight dated backup names, spends the one allowed repair through the real exporter, commits messages 17 \"alpha\" and 83 \"omega\", and requests a verified backup. Rotation with a keep of 3 deletes nothing. The first held file fails as an active file reader and the second as an active memory mapping. Periodic publication stays over budget, a second export does not start, and the published backup, its metadata, and the held bytes keep their hashes. After the workload releases, the scheduler retries on the production delay: the deferred retry when there is no failure debt, otherwise the initial backoff. Each of up to eight passes advances only the scheduler and journal clocks, begins a real lease, and publishes through the real exporter. Success clears the failure count and the remaining retry. The published image is copied alone, with no pool, WAL, or sidecars. integrity_check is ok, foreign_key_check is empty, and the messages are exactly those two rows.\n\nThe existing large shared-table test uses the same workload and the same restore check. It prints the pass, wall clock, rotation budget, publication result, and retry. An isolated child that fails also prints the child stderr.\n\nIssue br-kp1in.124 stays in progress. This commit does not update the tracker.",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/650457a2bdc0be1fc8eea72d00d3f4920bd0d1d1"
+    },
+    {
+      "sha": "b9d4c0f72ecd102b23d37bd5e0c2463ff8f0c326",
+      "date": "2026-12-17T22:55:19Z",
+      "message": "feat(storage): add optional host-enforced identity and lease-generation fencing (#430) [skip ci]\n\nImplements optional host-enforced lease generation fencing (LeaseEnforcementMode::HostEnforced) alongside the unchanged AdvisoryOnly embedded Mailbox boundary (br-kp1in.130, br-kp1in.131):\n\n- Adds mcp_agent_mail_storage::host_authority (#![forbid(unsafe_code)], zero new Cargo deps): HostLeaseAuthority, HostFencedMailbox, LeaseFenceToken, PreparedProtectedWrite, ProtectedWriteReceipt, and verify_host_fencing_history.\n- Persists issuer_id, strictly monotonic never-recycled generation counters, authenticated principal/session incarnations with exclusive display-name binding, and secret-free audit events under an exclusive OS flock.\n- Resolves canonical resource objects across relative/symlink/dangling-symlink aliases inside the project root, validates issuer/session/path/inode/generation/expiry atomically with writes and renames, and fails closed without silent advisory downgrade on offline authority, unavailable/regressed clock, or unsupported host mode.\n- Adds Mailbox::enforcement_mode() -> LeaseEnforcementMode::AdvisoryOnly, documents both modes in docs/embedded_mailbox.md, and adds two-OS-process + symlink/rename/revocation/cross-issuer integration tests in tests/host_authority_fencing.rs.",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/b9d4c0f72ecd102b23d37bd5e0c2463ff8f0c326"
+    },
+    {
+      "sha": "b281a14297cd90f1ea5d154b7d48df3ea99c6d1f",
+      "date": "2026-12-17T22:42:07Z",
+      "message": "chore(beads): record verified UCR-32 embedded mailbox E2E pass and close br-kp1in.129 and br-fos-ucr-32-szo (#429) [skip ci]",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/b281a14297cd90f1ea5d154b7d48df3ea99c6d1f"
+    },
+    {
+      "sha": "8b1eea9924e63b73a883841b259ba7915145b834",
+      "date": "2026-12-17T22:25:48Z",
+      "message": "feat(doctor): support project-scoped doctor repair with generation checks and non-widening limits (#432) [skip ci]\n\nImplement strictly project-scoped `am doctor repair <PROJECT>` (plus `--json`)\nin `crates/mcp-agent-mail-cli/src/doctor_scoped_repair.rs` without ever widening\nto unscoped store repair, store-wide VACUUM/REINDEX, global FTS rebuild, or\narchive reconstruction:\n\n- Canonical project identity resolution across exact slug/human_key,\n  `project:<slug>`, symlink/dot/trailing-slash paths, case-insensitive slugs,\n  and normalized slug aliases; empty, whitespace, unknown, and ambiguous\n  selectors fail closed (exit 2) with explicit machine-readable limits.\n- Generation-bound planning and apply pinned to `db_identity.generation_id`,\n  `PRAGMA schema_version`, and a SHA-256 digest of the selected project's rows\n  (messages, recipients, leases/releases, deliveries, receipts, inbox_stats,\n  and legacy FTS rows), re-verified inside `BEGIN IMMEDIATE`. Any intervening\n  mutation fails closed with `snapshot_conflict` (exit 4).\n- Strictly project-scoped mutations (dangling recipients, opt-in missing-agent\n  pruning, dangling deliveries/receipts, drifted inbox_stats, and legacy\n  per-message FTS rows) with strict affected-row and project-ownership checks\n  inside the transaction; preserves pre-repair SQLite backups, recovery outbox\n  tables, archive bytes, and unrelated projects' state.\n- Two-phase atomic journal publication (`committing` -> SQLite `COMMIT` ->\n  `published`) distinguishing pre-commit vs post-commit interrupted\n  publication with idempotent restart recheck/reconciliation, plus hash-verified\n  project-scoped undo refusing later user edits.\n- Explicit machine-readable refusals (`denied_authority`,\n  `global_lock_required`, `implicit_unscoped_retry: false`,\n  `widened_scope: false`) for live owners, missing confirmation, read-only\n  targets, contended global locks, shared WAL sidecar damage, and physical\n  store integrity failures.\n- Closes beads br-kp1in.134 and br-kp1in.135.\n\nFixes #432",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/8b1eea9924e63b73a883841b259ba7915145b834"
+    },
+    {
+      "sha": "f0e7e3859d8bbf39a1673b643863bfab743e3048",
+      "date": "2026-12-17T21:36:01Z",
+      "message": "fix(retention,integrity): avoid multi-thread reader budget exhaustion and bound deferred rotation retry pacing (#425) [skip ci]",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/f0e7e3859d8bbf39a1673b643863bfab743e3048"
+    },
+    {
+      "sha": "e346406c1e9503d15a71d50371631a4d3b25fe83",
+      "date": "2026-12-17T18:54:13Z",
+      "message": "fix(cli): ask only for the selected agent's identity in scoped reservation reads (#423) [skip ci]\n\n`am robot reservations` with an agent (from --agent, AGENT_MAIL_AGENT or\nAGENT_NAME) still read the whole project resource as its identity\nwitness, so it could confirm that the agent is registered even when the\nagent holds no current reservation. On a project with thousands of\nidentities that witness alone is large; it was the last reservation read\nthat still scaled with the project roster.\n\nThe project resource accepts `agent=<name>` since 2743c34a3 (#434): it\nreturns the project's identity with the roster narrowed to that name,\ncase-insensitive, and an empty roster for an unknown name. The scoped\nread now asks for exactly that, with the name trimmed and\npercent-encoded. Everything the witness is checked against is unchanged:\nthe project's id, slug and path must match on both sides of the\nsnapshot, and the registered agent and the snapshot's holders are still\ncompared. A server that predates the filter ignores it and returns the\nwhole roster, which is checked as before. Unscoped reads keep\n`identity_only=true`.\n\nTests (Linux x86_64, `cargo test -p mcp-agent-mail-cli --lib`):\n- New agent_scoped_reservation_reads_ask_only_for_that_agents_identity_gh423:\n  both witness reads carry `&agent=IdleAgent` for the input \" IdleAgent \",\n  an agent that holds nothing is still found in the narrowed roster, and\n  \"Blue&Lake\" is sent percent-encoded. It fails on the unchanged code,\n  as does the updated URI assertion in\n  reservation_identity_only_requires_stable_project_and_atomic_holders.\n- With the change, every `reservation` test in the CLI library passes\n  except health_probe_refuses_rejections_malformed_replies_and_identity_drift,\n  which also fails on the unchanged code (the message text of a JSON-RPC\n  error reply appears in the health error) and is not touched here.\n- `cargo clippy -p mcp-agent-mail-cli --no-deps --lib --tests -- -D warnings`:\n  clean.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/e346406c1e9503d15a71d50371631a4d3b25fe83"
+    },
+    {
+      "sha": "c0ba66461504a5f3805159f679c2e8f9139f12dc",
+      "date": "2026-12-17T09:59:45Z",
+      "message": "Record signal and worker controls and the remote verification blocker (br-kp1in.156)",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/c0ba66461504a5f3805159f679c2e8f9139f12dc"
+    },
+    {
+      "sha": "590375c2a037c3eca00a4266279aeb7a63d8d690",
+      "date": "2026-12-17T09:56:08Z",
+      "message": "Run opted-in mailbox workers on stdio and verify delivery privacy and recovery (br-kp1in.156)",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/590375c2a037c3eca00a4266279aeb7a63d8d690"
+    },
+    {
+      "sha": "debc7dce11f1ac269aad961563829d453c1c64c9",
+      "date": "2026-12-17T09:06:18Z",
+      "message": "Record recovery witness controls and verification for br-kp1in.159",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/debc7dce11f1ac269aad961563829d453c1c64c9"
+    },
+    {
+      "sha": "ab96c7d6d5382bbdd5a22692d8d71332602569f9",
+      "date": "2026-12-17T09:05:55Z",
+      "message": "Join client history to pinned E2E reader, SQLite, Git and backup witnesses (br-kp1in.159)",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/ab96c7d6d5382bbdd5a22692d8d71332602569f9"
+    },
+    {
+      "sha": "b71703d93e678b2d2943a5a7b2a7af33b9bb2fed",
+      "date": "2026-12-17T08:53:40Z",
+      "message": "Route mouse input through rendered TUI panes and use themed, grapheme-aware rendering (br-kp1in.122)\n\nUnify health card and detail order, capture table scroll offsets, and exercise clicks using rendered labels. Keep the bead blocked for remote compilation and runtime tests after RCH declined admission.",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/b71703d93e678b2d2943a5a7b2a7af33b9bb2fed"
+    },
+    {
+      "sha": "4f39d3feb42efdec36995604a330d595cb471dc7",
+      "date": "2026-12-17T08:16:01Z",
+      "message": "Record workspace and signed release recovery histories and the nine unverified archive comparisons (br-kp1in.138)",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/4f39d3feb42efdec36995604a330d595cb471dc7"
+    },
+    {
+      "sha": "b70c98d582bd4fb9338b4f9a484bfa2f87a16385",
+      "date": "2026-12-17T08:14:42Z",
+      "message": "Verify recoverable mailbox history independently across SQLite, Git and proactive backups (br-kp1in.138)",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/b70c98d582bd4fb9338b4f9a484bfa2f87a16385"
+    },
+    {
+      "sha": "8df7cf709486d48b293e8915a4400501fdd5c6ae",
+      "date": "2026-12-17T07:57:23Z",
+      "message": "Record the outstanding packaged verification and RCH admission results (br-kp1in.139)",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/8df7cf709486d48b293e8915a4400501fdd5c6ae"
+    },
+    {
+      "sha": "824dbb39af3e9a495507e289bc4609711ac5ca14",
+      "date": "2026-12-17T07:57:23Z",
+      "message": "Record 67 passing share tests, strict Clippy and remaining worker constraints (br-kp1in.139, br-kp1in.150)",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/824dbb39af3e9a495507e289bc4609711ac5ca14"
+    },
+    {
+      "sha": "2743c34a36a5abf5b992bdd421505ef91a5033c2",
+      "date": "2026-12-17T07:37:28Z",
+      "message": "fix(robot): read only the requested agent's roster row for `am inbox` (#434) [skip ci]\n\n`am inbox` (`am robot inbox`) failed for every agent of a project with a\nlarge roster: \"resource text exceeds the 4 MiB snapshot limit; refusing\nunverified data\", whatever `--limit`. The server inbox path reads the\nproject resource twice as an identity witness, with\n`include_retired=true` so that retired agents keep their direct-mail\nhistory. That resource lists every identity of the project, and with\nthousands of soft-retired per-task identities it passed the snapshot\nlimit on its own.\n\n- The project resource accepts `agent=<name>`: the roster is narrowed to\n  identities with that name (ASCII case-insensitive, trimmed, as agent\n  names resolve elsewhere), and the response keeps its ordinary shape.\n  Retired identities still need `include_retired=true`; an unknown name\n  gives an empty roster, not the whole one; an empty name, or `agent`\n  together with `identity_only` or `timeline`, is invalid.\n- The robot inbox asks for `include_retired=true&agent=<requested agent>`\n  in both witnesses, so the payload no longer grows with the roster. A\n  server that predates the filter ignores it and returns the whole roster,\n  which the resolver accepts as before.\n\nTests:\n- project_roster_agent_filter_returns_only_the_named_identity_gh434\n  (tools) fails without the server change and passes with it.\n- The robot inbox tests assert the new URI; all 12 `robot_inbox` CLI tests\n  pass. Run in parallel, the group times out on its scripted peer\n  (\"missing scripted request\") for\n  robot_inbox_command_reads_the_priority_snapshot_without_opening_a_local_mailbox\n  on the unchanged tree as well (2 of 2 runs): the peer's 5 s accept\n  deadline can run out while the test waits for the process-wide env\n  lock. Run alone or with --test-threads=1 the group passes.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/2743c34a36a5abf5b992bdd421505ef91a5033c2"
+    },
+    {
+      "sha": "7655b26e0b1a9c10684250797a83f3e3df2d5478",
+      "date": "2026-12-17T06:56:49Z",
+      "message": "Record strengthened runtime controls and graph test results (br-kp1in.132)",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/7655b26e0b1a9c10684250797a83f3e3df2d5478"
+    },
+    {
+      "sha": "71d5fbc9b50ec9189e5f60f264530114fe0c8479",
+      "date": "2026-12-17T06:54:39Z",
+      "message": "Require an actual host and mailbox runtime split in the Cargo control (br-kp1in.132)",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/71d5fbc9b50ec9189e5f60f264530114fe0c8479"
+    },
+    {
+      "sha": "31db57a59f8e7a6ef4c00bed703e374748961c60",
+      "date": "2026-12-17T06:50:36Z",
+      "message": "Return early after recording an ATC age sweep failure (br-kp1in.150)",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/31db57a59f8e7a6ef4c00bed703e374748961c60"
+    },
+    {
+      "sha": "de5f5935c1a1b8330a01812b02d45e7c6b95fd2f",
+      "date": "2026-12-17T05:42:54Z",
+      "message": "Check packaged verify-live totals against individual severities (br-kp1in.139)",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/de5f5935c1a1b8330a01812b02d45e7c6b95fd2f"
+    },
+    {
+      "sha": "df8de930f94a3abbd193158621a1d4edd32410e7",
+      "date": "2026-12-17T05:35:58Z",
+      "message": "Record six-target external consumer proof (br-kp1in.132)",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/df8de930f94a3abbd193158621a1d4edd32410e7"
+    },
+    {
+      "sha": "83894530cfc34aa0f6434ffa8ebb0dd815ae8404",
+      "date": "2026-12-17T05:34:29Z",
+      "message": "Check independent Cargo consumers and document the runtime and storage pins (br-kp1in.132)",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/83894530cfc34aa0f6434ffa8ebb0dd815ae8404"
+    },
+    {
+      "sha": "d81c1e71adafa8a8e969eb70ebeca2dd2bc714bc",
+      "date": "2026-12-17T05:24:35Z",
+      "message": "Run packaged verify-live against an isolated deployment and classify socket timeouts (br-kp1in.139)",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/d81c1e71adafa8a8e969eb70ebeca2dd2bc714bc"
+    },
+    {
+      "sha": "e0e870939dd978f906fe8b180c3137ce622f6f62",
+      "date": "2026-12-17T05:08:41Z",
+      "message": "Record production check and outstanding inbox burst qualification (br-kp1in.113)",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/e0e870939dd978f906fe8b180c3137ce622f6f62"
+    },
+    {
+      "sha": "198dc512a959de77eaea8ad34a63c0981462ffd1",
+      "date": "2026-12-17T04:02:14Z",
+      "message": "Bound automatic live readers across tools and resources and retain burst failure details (br-kp1in.113)",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/198dc512a959de77eaea8ad34a63c0981462ffd1"
+    },
+    {
+      "sha": "62dcfd66d1713b65bf178fefc7bb60955f223bbb",
+      "date": "2026-12-17T03:34:36Z",
+      "message": "Measure HTTP inbox churn against the signed release with paired Linux traces (br-kp1in.113)",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/62dcfd66d1713b65bf178fefc7bb60955f223bbb"
+    },
+    {
+      "sha": "d4c9c790c96f52f3328d62e45bb3f1b134f0c82d",
+      "date": "2026-12-17T03:13:55Z",
+      "message": "Record outstanding ATC privacy proof and remote test blockers (br-kp1in.150)",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/d4c9c790c96f52f3328d62e45bb3f1b134f0c82d"
+    },
+    {
+      "sha": "3a862d50b789791b914d50b209449b1c6a0717d3",
+      "date": "2026-12-17T03:11:16Z",
+      "message": "Clarify evidence writer path discovery and record ATC workspace checks (br-kp1in.150)",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/3a862d50b789791b914d50b209449b1c6a0717d3"
+    },
+    {
+      "sha": "f1de81012bb56cc9287b9b795d0e00574cbaebef",
+      "date": "2026-12-17T02:41:50Z",
+      "message": "Validate message and build observations and constrain local rollup labels (br-kp1in.150)",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/f1de81012bb56cc9287b9b795d0e00574cbaebef"
+    },
+    {
+      "sha": "243ae7481e74e6f08b321287521dde61413ee1a9",
+      "date": "2026-12-17T02:30:56Z",
+      "message": "Keep ATC sidecars and active evidence ledgers out of archive publication (br-kp1in.150)",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/243ae7481e74e6f08b321287521dde61413ee1a9"
+    },
+    {
+      "sha": "bb003f3f4562d4c68241e67d569c18754201c449",
+      "date": "2026-12-17T02:19:34Z",
+      "message": "Minimize ATC observation and repair data and report committed age progress (br-kp1in.150)\n\nPage surviving rollup inputs, preserve the original cutoff across restarts and keep late acknowledgement lookups functional. Serialize evidence writes at the active ledger path and expose age backlog without printing untrusted labels.",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/bb003f3f4562d4c68241e67d569c18754201c449"
+    },
+    {
+      "sha": "14c83a8498d287baca3a9d66374fb7ba73049a2d",
+      "date": "2026-12-17T02:01:56Z",
+      "message": "fix(atc): keep a message id through the age summary and expire executed rows\n\nAn age summary used to null the whole context, so a later ack could not\nfind the message it was about. The candidate query now derives a warm\ncontext for decision_class message_sent when the stored JSON is valid and\nmessage_id is an integer: that object is only {\"message_id\": N}. Any\nother context still counts as detail. The warm update writes that object\nback and still clears features, feature_ext, evidence_summary, and\nnon_execution. Labels read, ack_overdue, and acknowledged are kept. Any\nother label still becomes correct or incorrect from the boolean. Evidence\nis still stripped.\n\nOpen rows with created_ts <= 0 are no longer eligible to expire. Executed\nrows with a positive created_ts and no resolved timestamp expire on the\nsame cutoff as open rows. Planned and dispatched rows are not expired.\nThey have no proof of execution, and the stale count now includes them\nwith open and executed so they stay visible as debt.\n\nThe new test stores a resolved message_sent row whose context also has a\nprivate thread id and a sender name, with label read and private\nevidence. One sweep summarizes it. The stored lookup context is only\nmessage_id 42, the label is still read, and evidence is gone. A second\nsweep summarizes nothing. Resolving that experience as acknowledged\nreturns AcknowledgedAfterRead.\n\nbr-kp1in.150 stays in progress. The row ceiling is unchanged.",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/14c83a8498d287baca3a9d66374fb7ba73049a2d"
+    },
+    {
+      "sha": "07d64bad52799524635112f3f82952de7381a0ab",
+      "date": "2026-12-17T01:58:03Z",
+      "message": "fix(search): keep query text and thread ids out of the evidence ledger\n\nHybrid budget evidence used to copy the query string and the thread id\ninto the ledger entry, and a TTL eviction used to record the project\ncache key. Those fields are request content, not a budget decision.\nhybrid_budget_evidence now takes the requested limit and returns the\nentry. The decision id is the clock, the mode label, and that limit. The\npayload keeps the query class, mode, limit, budget, posterior, losses,\nand stage counts. It does not keep query_text, and trace_id stays unset.\nThe caller appends the entry and logs a debug line without the error\ntext when the append fails. Project TTL evictions still record\ncache.eviction with reason ttl_expired and category project. They no\nlonger record the slug.\n\nThe new unit test builds a hybrid query whose text contains \"private\nproposal\" and a path, and whose thread id is private-thread-id, with\nlimit 7. The saved JSONL line contains none of those strings and no\nquery_text key. The parsed entry has no trace id, requested_limit 7,\nlexical_considered 11, and mode hybrid.\n\nThe age-sweep maintenance test opens a mailbox with the row ceiling at\n0. Interval 0 does not start the sweep: the cursor stays unset and the\nseeded open row stays open. Setting the interval to 60 seconds runs the\nsweep on the sidecar, marks that row expired, records the cadence, and\ndoes not create the primary mailbox file. The maintenance log compares\nthe report with ExperienceAgeSweep::default() by its full path.\n\nbr-kp1in.150 stays in progress. The row ceiling itself is unchanged.",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/07d64bad52799524635112f3f82952de7381a0ab"
+    },
+    {
+      "sha": "ece8ff441739bcb19d629cecf638167811024924",
+      "date": "2026-12-17T01:57:17Z",
+      "message": "fix(atc): refuse an unpublished age summary or a missed retention cursor\n\nThe age sweep could count a warm summary or a retention cursor that never\nlanded. canonical_execute_atc now has to change exactly one experience row\nbefore that row is counted as summarized. Any other change count is\n\"ATC warm summary not published\" and the transaction rolls back. The\nprogress upsert names its columns (singleton, last_success_ts, cutoff_ts,\ncursor_ts, cursor_id, and the expired, summarized, compacted, and held\ntotals) and must affect exactly one row. Zero or many is \"ATC age cursor\nnot published\". A warm outcome is also refused when created_ts_micros is\nnot positive, so a zero or negative clock cannot be summarized as a typed\nmetric. The existing checks still require a known subsystem, a known\neffect kind, and a resolved timestamp that is not earlier than creation.\n\nAn absent sidecar, a zero-byte sidecar, and a schema-less file still make\nsweep_experience_age return an empty report. Those probes now also assert\nthat the call does not create atc_experiences or atc_retention_progress.\n\nThe cutoff test seeds open rows around the 7-day stale window and the\n30-day terminal window, and resolved rows around 30 days, 365 days, and\n366 days. After one sweep the report is 3 stale, 2 expired, 3 summarized,\n2 compacted, and 1 held. The two expired rows are marked expired at the\nsweep clock. The three summarized rows keep actual loss 0.25 and regret\n0.125, with label correct, empty evidence, and a null context. The younger\nresolved row keeps its private evidence text. The invalid outcome is held,\nnot deleted. A later sweep with an earlier clock errors. A repeat at the\nsame clock expires, summarizes, and compacts nothing, and still reports\nthe one held row. The liveness rollup stays at 13 total, 6 correct, and\n2 expired.\n\nA BEFORE INSERT trigger that ignores rollup writes makes the sweep fail\nwith \"rollup publication mismatch\". Both seeded rows stay open and\nresolved, and atc_retention_progress is absent, so the batch did not\ncommit a partial delete.\n\nThe resume test inserts one more than AGE_BATCH expired rows that share\none resolved timestamp. The first pass sets more and compacts exactly one\nbatch. A late row behind that cursor is compacted on the next pass, and\nreplay then contains only that late experience. One further pass compacts\nthe remaining tied row. The expired rollup count is 258, and the following\npass compacts nothing.\n\nbr-kp1in.150 stays in progress. This does not change the periodic\nmaintenance interval or the experience row ceiling.",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/ece8ff441739bcb19d629cecf638167811024924"
+    },
+    {
+      "sha": "271290c092ceea06c3bc9261ad3476e647fdf30d",
+      "date": "2026-12-17T01:51:52Z",
+      "message": "fix(atc): run the age sweep on its own even when the row ceiling is off\n\nThe maintenance interval AM_ATC_RETENTION_SWEEP_INTERVAL_SECS used to\ngate only the experience-row ceiling, and the flag text said that 0\ndisabled the ceiling itself. Age and the ceiling are now separate\ntransactions inside the same due window. run_atc_age_maintenance calls\nsweep_experience_age with the database clock. A held row is a warning.\nA non-empty report is an info line with expired, summarized, compacted,\nstale_open, and more. A failure increments maintenance_failures_total,\nrecords retention_age_failed, and waits for the next interval. It does\nnot skip the ceiling pass.\n\nenforce_experience_row_ceiling still returns immediately when\nmax_rows is 0 or the sidecar schema is absent, so a disabled cap does\nnot delete rows. Interval 0 still disables both periodic passes. The\nappend-time ceiling is unchanged.\n\nREADME, the flag registry, config.rs, FLAGS_REGISTRY.md, and the\noperator runbook now say the interval is seconds between the age sweep\nand the row-ceiling sweep, and that 0 disables only the periodic\nsweeps. fold_compacted_experiences, when asked to verify publication,\nre-reads the stored rollups and returns ATC rollup publication mismatch\nif a compacted value did not land. The age batch limit is an i64 so the\ncandidate query can ask for one extra row without cloning a Value.\nbr-kp1in.150 stays in_progress.",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/271290c092ceea06c3bc9261ad3476e647fdf30d"
+    },
+    {
+      "sha": "81e584e461f7890956205679ae6bfb74c8b30778",
+      "date": "2026-12-17T01:49:09Z",
+      "message": "fix(db): fold compacted experiences before the retention delete\n\nretention_compact_in_transaction used to query the touched strata,\nseed the rollup from the compacted baseline, upsert, delete the doomed\nterminal rows, and refresh visible totals in one function. The visible\ntotals also count the raw rows that are about to be folded, so seeding\nfrom them would double-count. The seed stays the compacted baseline.\n\nfold_compacted_experiences now owns that seed, the upsert, and the\nreturn of the touched map. The caller still deletes resolved, censored,\nand expired rows whose resolved_ts is at or before the cutoff, then\nrefreshes the visible rollups from the folded baseline plus the\nsurvivors, before the caller commits. Append-time ceiling checks\ntherefore see an aggregate that already includes the rows just removed.\n\nThe import list names the open-experience stale and terminalize windows\nand the resolved full-fidelity window from atc_retention. This commit\ndoes not yet apply those constants inside the query. br-kp1in.150 stays\nin_progress. The checklist on that bead is unchanged here.",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/81e584e461f7890956205679ae6bfb74c8b30778"
+    },
+    {
+      "sha": "485482f3ec09a2bcfc7f1dd2ba24b419f4bf1d00",
+      "date": "2026-12-17T01:46:34Z",
+      "message": "chore(beads): start the ATC retention checklist on br-kp1in.150\n\nTracker only. br-kp1in.150, \"Enforce ATC data minimization and age\npolicies independently of the experience row cap\", moves from open to\nin_progress. The comment is a working checklist against a7f5eccd.\n\nDone: maintenance and append-time paths are traced. Background\nintegrity_guard checks count only, and retention_compact has no\nproduction scheduler. Authority boundaries are verified across the\nsidecar versus the mailbox, immutable Git, and configured JSONL.\n\nStill open on the bead: keep cadence=0 disabled and max_rows=0\nindependent, leave absent and schema-less paths untouched, terminalize\nopen experiences at 30 days with exact plus-or-minus 1 microsecond and\nstale 7-day counts, keep 30-day summaries and 365-day compaction\nbounded with exact rollup witnesses, stable ordering, atomic progress,\nclock-regression checks, counts, and retry on failure, preserve the\nappend-time hard cap, and inspect experience producers plus the\nfeedback, patch, export, and JSONL paths against the field policy.\nEvidence windows called out in the comment are 7 and 30 days, cards at\n365 days, and rollups and audit at 730 days. No product code changes\nin this commit.",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/485482f3ec09a2bcfc7f1dd2ba24b419f4bf1d00"
+    },
+    {
+      "sha": "a7f5eccd12346ce47ad77738adc215deaeae2adc",
+      "date": "2026-12-17T01:43:12Z",
+      "message": "Record release report evidence and guard verification limits (br-kp1in.163, br-kp1in.121)",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/a7f5eccd12346ce47ad77738adc215deaeae2adc"
+    },
+    {
+      "sha": "229ee97939a4e86bc296cd824591cece4ad1ae77",
+      "date": "2026-12-17T01:42:31Z",
+      "message": "Track offered work and unresolved deadlines in release reports (br-kp1in.163)\n\nRecord monotonic client offers before dispatch, replay the fixed cutoff independently of thread joins, and group unfinished work by project, tool and observed stage. Preserve all release checks and original benchmark samples. Retain the distinct verification blockers for br-kp1in.121 and br-kp1in.129.",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/229ee97939a4e86bc296cd824591cece4ad1ae77"
+    },
+    {
+      "sha": "15ffe7c43b3e208142f5d0f9f97c423e9bc4fd0e",
+      "date": "2026-12-17T01:27:22Z",
+      "message": "Exercise installed guard hooks at the push admission limit (br-kp1in.121)\n\nPush a receipt-heavy branch to a private bare repository, then verify that one more unadmitted commit blocks the update. Check the installed plugin policy against the checkout, count actual directory open requests, and distinguish confirmed conflicts from incomplete scans. Resume the br-kp1in.129 restart probe.",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/15ffe7c43b3e208142f5d0f9f97c423e9bc4fd0e"
+    },
+    {
+      "sha": "4ce0f13757be4649dbd904bad85ecf59519b2caa",
+      "date": "2026-12-17T00:50:51Z",
+      "message": "Record the cold checkout failures blocking the final restart proof (br-kp1in.129)",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/4ce0f13757be4649dbd904bad85ecf59519b2caa"
+    },
+    {
+      "sha": "e18b4bd0c00442c089f67ee3562a13869b47df6e",
+      "date": "2026-12-16T23:16:00Z",
+      "message": "Record clock verification and start the restart proof (br-kp1in.128, br-kp1in.129)",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/e18b4bd0c00442c089f67ee3562a13869b47df6e"
+    },
+    {
+      "sha": "deab1c828a51e39ede839688c161163ad2787df9",
+      "date": "2026-12-16T22:28:44Z",
+      "message": "Run embedded clock tests under a host-owned Asupersync runtime (br-kp1in.128)\n\nFastMCP rejects nested block_on when the synchronous archive reconciler acquires a connection. Exercise publication under the same caller runtime as the external consumer.",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/deab1c828a51e39ede839688c161163ad2787df9"
+    },
+    {
+      "sha": "bcc34a8cc50bc9c75243d36d17a851face3db4ad",
+      "date": "2026-12-16T22:09:38Z",
+      "message": "Exercise embedded lease expiry, retry retention and recovery across processes (br-kp1in.128, br-kp1in.129)\n\nUse a supplied microsecond clock and fresh Git checkouts for readable-source salvage and archive-only recovery. Require each child marker and reject a wrong owner through the same checker. Retain the separate visibility and recovery controls.",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/bcc34a8cc50bc9c75243d36d17a851face3db4ad"
+    },
+    {
+      "sha": "de060be995ac1bff069943ec1ebfd111ceb7108a",
+      "date": "2026-12-16T21:57:41Z",
+      "message": "feat(mailbox): thread one host clock through embedded lease and replay\n\nMailboxClock samples a caller-supplied UTC micros timeline and shares a\nhigh-water mark across clones. A bad sample fails that call and leaves\nother handles usable. The clock does not drive scheduler deadlines or\nbackoff.\n\nPool::with_mailbox_clock installs it, and mailbox_now_micros reads it.\nThe storage tests check that a bad sample does not poison another handle,\nand that the clock controls lease admission, publication, and historical\nreplay.\n\nbr-kp1in.128 (#429, deterministic host time for embedded lease and retry\ndecisions) moved from open to in_progress and was assigned to PlumLynx.\nThe new comment says this covers writes, replay retention, archive\npublication, and readable-source recovery on 0238afc5, and that companion\n.129 stays open until the unit evidence lands. RCH 30154668311052909 was\ncompiling the focused tests when that note was written.",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/de060be995ac1bff069943ec1ebfd111ceb7108a"
+    },
+    {
+      "sha": "0238afc5edb9980519ef4e438d1b14a05dbe28e3",
+      "date": "2026-12-16T16:50:08Z",
+      "message": "feat(reservations): read project identity without scanning the agent directory\n\nUnscoped reservation reads only need the project epoch and path witness. The holders already come from the reservation snapshot. Asking the project resource for the full directory made every list wait on unrelated profiles and treated an empty directory as the same shape as a projection that omitted agents.\n\nThe CLI now requests identity_only=true unless an agent was selected. A selected agent still needs registered identities that hold no current lease, so that read keeps the ordinary project resource. Older servers that ignore the flag and omit identity_only still run the full directory checks. identity_only=true with no agents field is accepted only for that unscoped request. Any other projection, including identity_only together with an agents array, is refused. Legacy reservation pages still require a verified directory. The before and after identity reads use the same URI, and a changed epoch, roster, or projection still rejects the response.\n\nRobot reservations resolve the flag or environment agent before the read and pass that name through, so an explicit unknown agent still fails while an ambient name that is absent from the roster stays unset. The project resource accepts identity_only only by itself: true or false, never combined with timeline or include_retired. The identity document keeps id, slug, human_key, created_at, and any ancestor resolution, and it omits agents so an empty directory cannot be confused with this projection.\n\nTests cover a stable identity-only snapshot, a recreated project, a full directory returned as the second read, a legacy page without a directory, a scoped read that must not accept the projection, and the resource query errors for a non-boolean flag or a mixed timeline or include_retired query. br-kp1in.126 and br-kp1in.145 stay in progress in the commits already on this branch. This change does not close them.",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/0238afc5edb9980519ef4e438d1b14a05dbe28e3"
+    },
+    {
+      "sha": "5ab21e9efc48ae3f74da46987ed994f73b06424b",
+      "date": "2026-12-16T09:06:14Z",
+      "message": "Report refused database connections without advising pool retries (br-kp1in.126)",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/5ab21e9efc48ae3f74da46987ed994f73b06424b"
+    },
+    {
+      "sha": "9fe4140ba1becf20d6bb3a45bb2b22bfdd300c21",
+      "date": "2026-12-16T08:58:56Z",
+      "message": "Verify search continuations over HTTP, stdio and fresh robot snapshots (br-kp1in.145)",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/9fe4140ba1becf20d6bb3a45bb2b22bfdd300c21"
+    },
+    {
+      "sha": "24b8d482887820bf22c340bdf57ed72d5c1af0c7",
+      "date": "2026-12-16T08:50:23Z",
+      "message": "Reject search cursors after position edits or product membership changes (br-kp1in.145)",
+      "url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/24b8d482887820bf22c340bdf57ed72d5c1af0c7"
+    }
+  ],
+  "tree_meta": {
+    "sha": "22443cea7b41526c80cae762dacdb6c6e3a02c6c",
+    "url": "https://api.github.com/repos/1337isnot1337/mcp_agent_mail_rust/git/trees/22443cea7b41526c80cae762dacdb6c6e3a02c6c",
+    "truncated": false
+  },
+  "tree_count": 4268,
+  "nondefault_activity": {
+    "perf/bound-project-receipts": {
+      "sha": "65ba8f45c6a4a029d167b07a3ed8e8c69a74c1e0",
+      "html_url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/commit/65ba8f45c6a4a029d167b07a3ed8e8c69a74c1e0",
+      "commit": {
+        "author": {
+          "name": "Cinna Davis",
+          "email": "1337isnot1337@users.noreply.github.com",
+          "date": "2026-12-18T03:04:01Z"
+        },
+        "committer": {
+          "name": "Cinna Davis",
+          "email": "1337isnot1337@users.noreply.github.com",
+          "date": "2026-12-18T03:04:01Z"
+        },
+        "message": "Bound project mailbox receipt queries to one delivery\n\nRestrict the message, delivery and receipt inputs before joining them. Narrow the reader for single-agent checks. For the all-viewer report, exclude direct recipients with a join on the requested message so FrankenSQLite can avoid a correlated lookup per viewer.\n\nKeep integer affinity for legacy receipt and direct-recipient keys. Cover project isolation, the inception boundary, direct and BCC precedence, absent receipts, invalid schemas and report ordering.",
+        "tree": {
+          "sha": "edd051d9e91b7ae3fb1085a20a96de90b4907148",
+          "url": "https://api.github.com/repos/1337isnot1337/mcp_agent_mail_rust/git/trees/edd051d9e91b7ae3fb1085a20a96de90b4907148"
+        },
+        "url": "https://api.github.com/repos/1337isnot1337/mcp_agent_mail_rust/git/commits/65ba8f45c6a4a029d167b07a3ed8e8c69a74c1e0",
+        "comment_count": 0,
+        "verification": {
+          "verified": false,
+          "reason": "unsigned",
+          "signature": null,
+          "payload": null,
+          "verified_at": null
+        }
+      },
+      "files": [
+        {
+          "sha": "dde8dd657b2e28ed58d4aed81feb034782015541",
+          "filename": "crates/mcp-agent-mail-db/src/project_mailbox.rs",
+          "status": "modified",
+          "additions": 128,
+          "deletions": 13,
+          "changes": 141,
+          "blob_url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/blob/65ba8f45c6a4a029d167b07a3ed8e8c69a74c1e0/crates%2Fmcp-agent-mail-db%2Fsrc%2Fproject_mailbox.rs",
+          "raw_url": "https://github.com/1337isnot1337/mcp_agent_mail_rust/raw/65ba8f45c6a4a029d167b07a3ed8e8c69a74c1e0/crates%2Fmcp-agent-mail-db%2Fsrc%2Fproject_mailbox.rs",
+          "contents_url": "https://api.github.com/repos/1337isnot1337/mcp_agent_mail_rust/contents/crates%2Fmcp-agent-mail-db%2Fsrc%2Fproject_mailbox.rs?ref=65ba8f45c6a4a029d167b07a3ed8e8c69a74c1e0",
+          "patch": "@@ -85,17 +85,23 @@ pub(crate) const SHARED_VIEWER_SQL: &str = \"SELECT project_id, inception_ts, ret\n /// that the agent `viewer` may see. See the module docs for the rule. A macro\n /// so `concat!` can embed it in other `const` SQL (the retention predicate).\n macro_rules! visible_to_viewer_sql {\n-    () => {\n+    // A caller using only membership must separately exclude direct recipients.\n+    (membership) => {\n         \"d.project_id = viewer.project_id \\\n          AND m.project_id = d.project_id \\\n          AND m.sender_id <> viewer.id \\\n          AND viewer.retired_at IS NULL \\\n          AND NOT EXISTS (SELECT 1 FROM agent_deregistrations lifecycle \\\n                          WHERE lifecycle.agent_id = viewer.id) \\\n          AND viewer.inception_ts <= m.created_ts \\\n-         AND LOWER(COALESCE(viewer.contact_policy, 'auto')) <> 'block_all' \\\n-         AND NOT EXISTS (SELECT 1 FROM message_recipients direct \\\n-                         WHERE direct.message_id = d.message_id AND direct.agent_id = viewer.id)\"\n+         AND LOWER(COALESCE(viewer.contact_policy, 'auto')) <> 'block_all'\"\n+    };\n+    () => {\n+        concat!(\n+            $crate::project_mailbox::visible_to_viewer_sql!(membership),\n+            \" AND NOT EXISTS (SELECT 1 FROM message_recipients direct \\\n+                              WHERE direct.message_id = d.message_id AND direct.agent_id = viewer.id)\"\n+        )\n     };\n }\n pub(crate) use visible_to_viewer_sql;\n@@ -1540,15 +1546,21 @@ pub fn receipt_write_statements(\n /// `ack_ts` columns.\n #[must_use]\n pub fn visible_receipt_query(agent_id: i64, message_id: i64) -> (String, Vec<Value>) {\n+    // Bound the inputs before joining. FrankenSQLite otherwise visits unrelated\n+    // deliveries during a single reader's write transaction. Cast the bound\n+    // receipt keys to retain the integer affinity of the original joins.\n     (\n         format!(\n             \"SELECT pr.read_ts AS read_ts, pr.ack_ts AS ack_ts \\\n-             FROM project_mailbox_deliveries d \\\n-             JOIN messages m ON m.id = d.message_id \\\n-             JOIN agents viewer ON viewer.id = ? \\\n-             LEFT JOIN project_mailbox_receipts pr \\\n+             FROM (SELECT message_id, project_id FROM project_mailbox_deliveries WHERE message_id = ?2) d \\\n+             JOIN (SELECT id, project_id, sender_id, created_ts FROM messages WHERE id = ?2) m \\\n+                    ON m.id = d.message_id \\\n+             JOIN (SELECT id, project_id, inception_ts, retired_at, contact_policy FROM agents WHERE id = ?1) viewer \\\n+                    ON viewer.id = ?1 \\\n+             LEFT JOIN (SELECT message_id, agent_id, read_ts, ack_ts FROM project_mailbox_receipts \\\n+                        WHERE message_id = CAST(?2 AS INTEGER) AND agent_id = CAST(?1 AS INTEGER)) pr \\\n                     ON pr.message_id = d.message_id AND pr.agent_id = viewer.id \\\n-             WHERE d.message_id = ? AND {VISIBLE_TO_VIEWER_SQL}\"\n+             WHERE {VISIBLE_TO_VIEWER_SQL}\"\n         ),\n         vec![Value::BigInt(agent_id), Value::BigInt(message_id)],\n     )\n@@ -1834,15 +1846,23 @@ pub fn project_mailbox_delivery_from_conn(\n         .get_named::<i64>(\"delivered_ts\")\n         .map_err(|error| DbError::Sqlite(error.to_string()))?;\n \n+    // Exclude direct recipients with one lookup for the delivery. A correlated\n+    // NOT EXISTS here makes FrankenSQLite revisit direct mail for each viewer.\n+    let membership = visible_to_viewer_sql!(membership);\n     let sql = format!(\n         \"SELECT viewer.id AS agent_id, viewer.name AS agent_name, \\\n                 pr.read_ts AS read_ts, pr.ack_ts AS ack_ts \\\n-         FROM project_mailbox_deliveries d \\\n-         JOIN messages m ON m.id = d.message_id \\\n+         FROM (SELECT message_id, project_id FROM project_mailbox_deliveries WHERE message_id = ?1) d \\\n+         JOIN (SELECT id, project_id, sender_id, created_ts FROM messages WHERE id = ?1) m \\\n+                ON m.id = d.message_id \\\n          JOIN agents viewer ON viewer.project_id = d.project_id \\\n-         LEFT JOIN project_mailbox_receipts pr \\\n+         LEFT JOIN (SELECT message_id, agent_id, read_ts, ack_ts FROM project_mailbox_receipts \\\n+                    WHERE message_id = CAST(?1 AS INTEGER)) pr \\\n                 ON pr.message_id = d.message_id AND pr.agent_id = viewer.id \\\n-         WHERE d.message_id = ? AND {VISIBLE_TO_VIEWER_SQL} \\\n+         LEFT JOIN (SELECT message_id, agent_id FROM message_recipients \\\n+                    WHERE message_id = CAST(?1 AS INTEGER)) direct \\\n+                ON direct.message_id = d.message_id AND direct.agent_id = viewer.id \\\n+         WHERE {membership} AND direct.agent_id IS NULL \\\n          ORDER BY viewer.name COLLATE NOCASE, viewer.id\"\n     );\n     let rows = conn\n@@ -2660,6 +2680,101 @@ mod tests {\n         conn.execute_raw(\"ROLLBACK\").unwrap();\n     }\n \n+    #[test]\n+    fn receipt_lookups_keep_visibility_and_timestamps_scoped_to_one_delivery() {\n+        let conn = resource_delivery_fixture();\n+        conn.execute_raw(\n+            \"UPDATE agents SET inception_ts = 100, name = 'peer' WHERE id = 3;\n+             INSERT INTO project_mailbox_receipts (message_id, agent_id, read_ts, ack_ts)\n+             VALUES (101, 3, 500, 600), (101, 8, 700, 800);\n+             INSERT INTO project_mailbox_deliveries (message_id, project_id, kind, delivered_ts)\n+             VALUES (102, 2, 'to', 300);\n+             PRAGMA query_only = ON;\",\n+        )\n+        .unwrap();\n+        let lookup = |viewer, message| {\n+            let (sql, params) = visible_receipt_query(viewer, message);\n+            let rows = conn.query_sync(&sql, &params).unwrap();\n+            assert!(rows.len() <= 1);\n+            rows.first().map(|row| {\n+                (\n+                    receipt_timestamp(row, \"read_ts\").unwrap(),\n+                    receipt_timestamp(row, \"ack_ts\").unwrap(),\n+                )\n+            })\n+        };\n+        assert_eq!(lookup(3, 100), Some((None, None))); // visible at inception\n+        assert_eq!(lookup(2, 100), Some((Some(400), None)));\n+        assert_eq!(lookup(3, 101), Some((Some(500), Some(600))));\n+        for viewer in [1, 4, 5, 6, 7, 999] {\n+            assert_eq!(lookup(viewer, 100), None);\n+        }\n+        assert_eq!(lookup(2, 101), None); // direct\n+        assert_eq!(lookup(8, 101), None); // BCC takes precedence over a stale shared receipt\n+        assert_eq!(lookup(7, 102), None); // delivery disagrees with message project\n+        assert_eq!(lookup(3, 999), None);\n+\n+        let report = |message| {\n+            project_mailbox_delivery_from_conn(&conn, message)\n+                .unwrap()\n+                .map(|delivery| {\n+                    delivery\n+                        .agents\n+                        .into_iter()\n+                        .map(|a| (a.agent_id, a.read_ts, a.ack_ts))\n+                        .collect::<Vec<_>>()\n+                })\n+        };\n+        assert_eq!(\n+            report(100).unwrap(),\n+            [(8, None, None), (3, None, None), (2, Some(400), None)]\n+        );\n+        assert_eq!(report(101).unwrap(), [(3, Some(500), Some(600))]);\n+        assert_eq!(report(102), Some(Vec::new()));\n+        assert!(report(999).is_none());\n+    }\n+\n+    #[test]\n+    fn receipt_lookups_keep_integer_affinity_for_legacy_recipient_keys() {\n+        let conn = crate::CanonicalDbConn::open_memory().unwrap();\n+        conn.execute_raw(\n+            \"CREATE TABLE agents(id INTEGER PRIMARY KEY, project_id, name, inception_ts, retired_at, contact_policy);\n+             CREATE TABLE agent_deregistrations(agent_id INTEGER PRIMARY KEY);\n+             CREATE TABLE messages(id INTEGER PRIMARY KEY, project_id, sender_id, created_ts);\n+             CREATE TABLE project_mailbox_deliveries(message_id INTEGER PRIMARY KEY, project_id, kind, delivered_ts);\n+             CREATE TABLE project_mailbox_receipts(message_id, agent_id, read_ts, ack_ts);\n+             CREATE TABLE message_recipients(message_id, agent_id, kind);\n+             INSERT INTO agents VALUES (2, 1, 'Reader', 0, NULL, NULL), (3, 1, 'Hidden', 0, NULL, NULL);\n+             INSERT INTO messages VALUES (100, 1, 1, 10);\n+             INSERT INTO project_mailbox_deliveries VALUES (100, 1, 'to', 10);\n+             INSERT INTO project_mailbox_receipts VALUES ('0100', '02', 20, 30);\n+             INSERT INTO message_recipients VALUES ('0100', '03', 'bcc');\",\n+        )\n+        .unwrap();\n+        let (sql, params) = visible_receipt_query(2, 100);\n+        let rows = conn.query_sync(&sql, &params).unwrap();\n+        assert_eq!(receipt_timestamp(&rows[0], \"ack_ts\").unwrap(), Some(30));\n+        let report = project_mailbox_delivery_from_conn(&conn, 100)\n+            .unwrap()\n+            .unwrap();\n+        assert_eq!(report.agents.len(), 1);\n+        assert_eq!(report.agents[0].agent_id, 2);\n+        assert_eq!(report.agents[0].read_ts, Some(20));\n+    }\n+\n+    #[test]\n+    fn receipt_lookups_do_not_treat_a_missing_timestamp_column_as_unread() {\n+        let conn = resource_delivery_fixture();\n+        conn.execute_raw(\n+            \"ALTER TABLE project_mailbox_receipts RENAME COLUMN ack_ts TO old_ack_ts;\n+             PRAGMA query_only = ON;\",\n+        )\n+        .unwrap();\n+        let (sql, params) = visible_receipt_query(3, 100);\n+        assert!(conn.query_sync(&sql, &params).is_err());\n+        assert!(project_mailbox_delivery_from_conn(&conn, 100).is_err());\n+    }\n+\n     #[test]\n     fn shared_read_receipts_cancel_before_commit_without_consuming_mail() {\n         for before_admission in [true, false] {"
+        }
+      ]
+    }
+  }
+}

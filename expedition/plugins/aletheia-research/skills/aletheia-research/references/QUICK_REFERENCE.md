@@ -174,7 +174,7 @@ Apply `poolboy`-style bounded concurrency pools and Erlang/OTP supervision seman
 |---|---|---|
 | **1. Heavy Model / GPU Pool** | **max `1` slot** | `host_resource_guard.py --exec --min-mem-gib 12 [--require-gpu-idle]` (`flock` `heavy_model_loader.lock`, `PSI < 25%`, `nvidia-smi < 300 MiB`, `0` CPU+GPU overlap). |
 | **2. Lean Build / `leanchecker` Pool** | **max `2` concurrent slots** | Serialize/gate heavy `lake build` and `leanchecker --fresh` invocations via `host_resource_guard.py --pool lean --wait-seconds 120 --exec -- <cmd>` (`pool_lean_slot_{0,1}_of_2.lock`) so 6+ `leanchecker` processes never thrash host RAM or swap. |
-| **3. External CLI Harness Pool** | **max `3` concurrent peers** | Cap simultaneous external CLI peers (`codex`/`devin`/`qwen`/`vibe`/`hermes`/`commandcode`/`opencode`/`muse`/`claude`) at `<= 3` active processes (enforced via `pool_ext_cli_slot_{0,1,2}_of_3.lock` inside `ext_worker_run.py` [`rc=5` `EXT_CLI_POOL_FULL`] & `host_resource_guard.py --pool ext-cli`). |
+| **3. External CLI Harness Pool** | **dynamic 1–8 peers** | RAM/CPU/PSI/heavy-lock admission rechecked each wait poll by `ext_worker_run.py` (`--max-pool-slots 1..16`, env `ALETHEIA_EXT_CLI_MAX_SLOTS`, `rc=5` if full) and `host_resource_guard.py --pool ext-cli`; legacy slot locks retained. |
 | **4. Active Swarm Worker Cap** | **target `<= 5–6` workers** | Check `host_resource_guard.py --status` (`--json`); whenever `MemAvailable < 8 GiB` or `load > 12`, apply backpressure: queue new tasks in `cartography/EXPERIMENTATION_QUEUE.md` and drain/retire `[done]` workers before admitting new spawns. |
 
 - **Erlang/OTP Supervision Tree Semantics:**

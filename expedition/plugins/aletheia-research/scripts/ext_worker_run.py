@@ -39,6 +39,11 @@ from typing import Any
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PLUGIN_ROOT / "hooks"))
+scripts_dir = str(Path(__file__).resolve().parent)
+if scripts_dir not in sys.path:
+    sys.path.insert(0, scripts_dir)
+import host_resource_guard as hrg
+
 RO_DEVIN_CONFIG = str(PLUGIN_ROOT / "data" / "devin_ro_config.json")
 
 MAX_LINES = 18
@@ -155,7 +160,7 @@ def routing_guard(cli: str, model: str, *, now_utc: datetime | None = None) -> s
 
 def _short(path: str) -> str:
     home = os.path.expanduser("~")
-    return "~" + path[len(home):] if path.startswith(home + os.sep) else path
+    return "~" + path[len(home):] if path == home or path.startswith(home + os.sep) else path
 
 
 def _sha(path: str) -> str:
@@ -264,24 +269,109 @@ def build_argv(
     raise ValueError(f"unsupported cli {cli!r}")
 
 
+def _pgroup_alive(pgid: int) -> bool:
+    """Return True if any process in process group `pgid` is still alive."""
+    if pgid <= 0:
+        return False
+    try:
+        os.killpg(pgid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def _kill_process_group(
+    pgid: int,
+    proc: subprocess.Popen[Any] | None = None,
+    *,
+    grace_seconds: float = 5.0,
+    poll_interval: float = 0.05,
+) -> bool:
+    """Tear down an entire POSIX process group (SIGTERM -> drain -> SIGKILL).
+
+    Returns True if any process in `pgid` was still alive when cleanup started.
+    Fast-paths immediately when the process group is already empty.
+    """
+    if pgid <= 0:
+        return False
+    if not _pgroup_alive(pgid):
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.wait(timeout=1.0)
+            except subprocess.TimeoutExpired:
+                pass
+        return False
+    try:
+        os.killpg(pgid, signal.SIGTERM)
+    except (ProcessLookupError, PermissionError, OSError):
+        pass
+    deadline = time.monotonic() + max(0.0, grace_seconds)
+    while True:
+        if proc is not None and proc.poll() is None:
+            rem = max(0.01, min(poll_interval, deadline - time.monotonic()))
+            try:
+                proc.wait(timeout=rem)
+            except subprocess.TimeoutExpired:
+                pass
+        if not _pgroup_alive(pgid):
+            break
+        now = time.monotonic()
+        if now >= deadline:
+            break
+        if proc is None or proc.poll() is not None:
+            time.sleep(min(poll_interval, max(0.0, deadline - now)))
+    if _pgroup_alive(pgid):
+        try:
+            os.killpg(pgid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
+        kill_deadline = time.monotonic() + 2.0
+        while _pgroup_alive(pgid) and time.monotonic() < kill_deadline:
+            if proc is not None and proc.poll() is None:
+                try:
+                    proc.wait(timeout=poll_interval)
+                except subprocess.TimeoutExpired:
+                    pass
+            else:
+                time.sleep(poll_interval)
+    if proc is not None and proc.poll() is None:
+        try:
+            proc.wait(timeout=5.0)
+        except subprocess.TimeoutExpired:
+            pass
+    return True
+
+
 def devin_auth_check() -> str | None:
     """Fail-closed pre-flight auth check for Devin CLI (prevents interactive login RC=124 hang)."""
+    proc: subprocess.Popen[str] | None = None
+    pgid = 0
     try:
-        cp = subprocess.run(
+        proc = subprocess.Popen(
             ["devin", "auth", "status", "--process-model", "in-process"],
             stdin=subprocess.DEVNULL,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            timeout=15,
+            start_new_session=True,
         )
+        pgid = proc.pid
+        stdout, stderr = proc.communicate(timeout=15)
+        rc = proc.returncode
     except FileNotFoundError:
         return "[ext_worker_run] ERROR devin binary not found on PATH; cannot verify auth."
     except subprocess.TimeoutExpired:
+        _kill_process_group(pgid, proc, grace_seconds=2.0)
         return "[ext_worker_run] ERROR devin auth status timed out (15s); failing closed."
     except OSError as exc:
         return f"[ext_worker_run] ERROR devin auth status failed ({exc.strerror})."
-    out = (cp.stdout or "") + "\n" + (cp.stderr or "")
-    if cp.returncode != 0 or "Not logged in" in out or "Logged in" not in out:
+    finally:
+        if pgid > 0:
+            _kill_process_group(pgid, proc, grace_seconds=1.0)
+    out = (stdout or "") + "\n" + (stderr or "")
+    if rc != 0 or "Not logged in" in out or "Logged in" not in out:
         return "[ext_worker_run] ERROR devin not authenticated; run `devin auth login` first (fail-closed)."
     return None
 
@@ -412,6 +502,11 @@ def bounded_summary(header: list[str], body: list[str], max_lines: int = MAX_LIN
     return text
 
 
+def pool_summary(cap: int, snapshot: dict[str, Any]) -> str:
+    heavy = "held" if snapshot["heavy_lock_held"] else "idle"
+    return f"pool_cap={cap} (mem={snapshot['mem_avail_gib']:.1f}G load={snapshot['load1']:.1f} heavy={heavy})"
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Zero-slice external worker launcher (bounded <=18L receipt).")
     ap.add_argument("--cli", required=True, choices=CLIS)
@@ -424,7 +519,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--model", default="")
     ap.add_argument("--scope", default="", choices=["", "pure-lean", "lean", "ui", "systems"])
     ap.add_argument("--thinking", default="", choices=["", "off", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"])
-    ap.add_argument("--pool-wait", type=int, default=60, help="Seconds to wait for 1 of 3 external CLI pool slots (0..3600).")
+    ap.add_argument("--pool-wait", type=int, default=60, help="Seconds to wait for an adaptive external CLI pool slot (0..3600).")
+    ap.add_argument("--max-pool-slots", type=int, default=None, help="External CLI ceiling (1..16; env ALETHEIA_EXT_CLI_MAX_SLOTS, default 8).")
     ap.add_argument("--pool-lock-dir", default="", help="Override external CLI pool lock directory.")
     ap.add_argument("--read-only", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
@@ -447,6 +543,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if not (0 <= ns.pool_wait <= 3600):
         print("[ext_worker_run] ERROR --pool-wait must be within 0..3600 s")
+        return 2
+    if ns.max_pool_slots is not None and not (1 <= ns.max_pool_slots <= hrg.MAX_EXT_CLI_SLOTS):
+        print("[ext_worker_run] ERROR --max-pool-slots must be within 1..16")
         return 2
     try:
         with open(prompt_path, "rb") as handle:
@@ -480,12 +579,14 @@ def main(argv: list[str] | None = None) -> int:
     if prompt_text in argv_list and len(prompt_text.encode("utf-8")) > MAX_PROMPT_ARGV:
         print(f"[ext_worker_run] ERROR prompt {len(raw)} B exceeds argv limit for {ns.cli}; use vibe/muse/hermes (--prompt-file)")
         return 2
-    shown = [f"<prompt:{len(raw)}B sha={hashlib.sha256(raw).hexdigest()[:12]}>" if a == prompt_text else a for a in argv_list]
+    shown = [f"<prompt:{len(raw)}B sha={hashlib.sha256(raw).hexdigest()[:12]}>" if a == prompt_text else _short(a) for a in argv_list]
     devin_env_mode = ("normal" if ns.read_only else "dangerous") if ns.cli == "devin" else ""
     if ns.dry_run:
         env_tag = f" env[DEVIN_PERMISSION_MODE={devin_env_mode}]" if devin_env_mode else ""
+        cap, snapshot = hrg.get_dynamic_ext_cli_pool(ns.max_pool_slots)
         header = [
             f"[ext_worker_run] DRY-RUN cli={ns.cli} timeout={ns.timeout}s cwd={_short(cwd)}",
+            pool_summary(cap, snapshot),
             f"log={_short(log_path)} receipt={_short(ns.receipt) if ns.receipt else '-'} route=PASS h4=PASS{env_tag}",
         ]
         print(bounded_summary(header, [" ".join(shown)]))
@@ -500,62 +601,71 @@ def main(argv: list[str] | None = None) -> int:
             print(auth_err)
             return 2
 
-    scripts_dir = str(PLUGIN_ROOT / "scripts")
-    if scripts_dir not in sys.path:
-        sys.path.insert(0, scripts_dir)
-    import host_resource_guard as hrg
-
     pool_dir = Path(os.path.abspath(os.path.expanduser(ns.pool_lock_dir))) if ns.pool_lock_dir else None
     pool_fd: int | None = None
     try:
-        slot_paths = hrg.pool_slot_paths("ext-cli", lock_dir=pool_dir)
-        pool_fd, _pool_meta, _pool_slot, _pool_path = hrg._acquire_pool_slot(
-            slot_paths,
-            pool_name="ext-cli",
+        pool_fd, _pool_meta, _pool_slot, _pool_path, cap, snapshot = hrg.acquire_dynamic_ext_cli_slot(
+            lock_dir=pool_dir,
+            max_slots=ns.max_pool_slots,
             wait_seconds=ns.pool_wait,
         )
     except hrg.HostResourceGuardError as exc:
         print(bounded_summary([f"[ext_worker_run] cli={ns.cli} rc=5 NOT SPAWNED"], [f"[EXT_CLI_POOL_FULL] {exc.code}: {exc.message}"]))
         return 5
 
-    os.makedirs(os.path.dirname(log_path) or ".", exist_ok=True)
     env = dict(os.environ)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     if devin_env_mode:
         env["DEVIN_PERMISSION_MODE"] = devin_env_mode
     t0 = time.monotonic()
     log_fd = -1
+    proc: subprocess.Popen[Any] | None = None
+    pgid = 0
+    prev_sigterm = None
+    sigterm_installed = False
     rc: int
     try:
+        os.makedirs(os.path.dirname(log_path) or ".", exist_ok=True)
         log_fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
+
+        def _on_sigterm(_signum: int, _frame: Any) -> None:
+            raise SystemExit(143)
+
+        try:
+            prev_sigterm = signal.signal(signal.SIGTERM, _on_sigterm)
+            sigterm_installed = True
+        except ValueError:
+            sigterm_installed = False
         try:
             proc = subprocess.Popen(argv_list, stdin=subprocess.DEVNULL, stdout=log_fd, stderr=subprocess.STDOUT,
                                     cwd=cwd, env=env, start_new_session=True)
+            pgid = proc.pid
         except OSError as exc:
-            print(f"[ext_worker_run] cli={ns.cli} rc=127 spawn failed: {exc.strerror}")
+            print(f"[ext_worker_run] cli={ns.cli} rc=127 spawn failed: {exc.strerror}\n{pool_summary(cap, snapshot)}")
             return 127
         try:
             rc = proc.wait(timeout=ns.timeout + 60)
         except subprocess.TimeoutExpired:
-            for sig in (signal.SIGTERM, signal.SIGKILL):
-                try:
-                    os.killpg(proc.pid, sig)
-                except OSError:
-                    pass
-                try:
-                    proc.wait(timeout=10)
-                    break
-                except subprocess.TimeoutExpired:
-                    continue
+            _kill_process_group(pgid, proc, grace_seconds=5.0)
             rc = 124
     finally:
+        if pgid > 0:
+            _kill_process_group(pgid, proc, grace_seconds=2.0)
+        if sigterm_installed and prev_sigterm is not None:
+            try:
+                signal.signal(signal.SIGTERM, prev_sigterm)
+            except ValueError:
+                pass
         if log_fd >= 0:
             os.close(log_fd)
         if pool_fd is not None:
             hrg._release_lock(pool_fd)
     elapsed = time.monotonic() - t0
 
-    header = [f"[ext_worker_run] cli={ns.cli} rc={rc} elapsed={elapsed:.1f}s log={_short(log_path)} ({os.path.getsize(log_path)} B)"]
+    header = [
+        f"[ext_worker_run] cli={ns.cli} rc={rc} elapsed={elapsed:.1f}s log={_short(log_path)} ({os.path.getsize(log_path)} B)",
+        pool_summary(cap, snapshot),
+    ]
     homing = homing_summary(log_path)
     if homing:
         header.append(homing)
@@ -585,10 +695,10 @@ def main(argv: list[str] | None = None) -> int:
             if len(line) + len(row) + 1 > LINE_COLS:
                 header.append(line.rstrip())
                 line = "expect: "
-                if len(header) >= 5:
+                if len(header) >= 6:
                     break
             line += row + " "
-        if line.strip() != "expect:" and len(header) < 6:
+        if line.strip() != "expect:" and len(header) < 7:
             header.append(line.rstrip())
     print(bounded_summary(header, body))
     if rc == 0 and missing:

@@ -1,0 +1,827 @@
+Reading additional input from stdin. Close stdin to start the turn.
+WARNING: This thread is configured to ask a human for approval. `codex exec` runs non-interactively and immediately rejects approval requests it receives.
+- To review requests yourself, run this turn from the TUI.
+- To change the thread's saved reviewer, pass `--config 'approvals_reviewer="auto_review"'` to `codex exec resume`.
+- To disable approval prompts for this and future turns, pass `--config 'approval_policy="never"'` to `codex exec resume`.
+OpenAI Codex v0.179.0
+--------
+workdir: [REDACTED_SECRET:unix_home_path]/.cache/aletheia-work/wave2c-erdos-1150-307
+model: gpt-6.3-astra
+provider: openai
+approval: on-request
+sandbox: read-only
+reasoning effort: ultra
+reasoning summaries: none
+session id: 01a287d9-06b1-7212-8f9d-c05766b02580
+--------
+user
+Independently review the mathematics in erdos_1150_307/four.py and erdos_1150_307/flat_lift.md for proof gaps or counterexamples. Goal is a 4-prime side forces ≥70 total primes for Erdos #307, by continued fraction separation. Only read files via cat. Do not modify any files, run programs, use network or delegate. Return a concise critique.
+codex
+I’ll read both files with `cat` and check the continued-fraction argument, including whether the code covers every case the proof needs.
+exec
+/usr/bin/bash -c 'cat erdos_1150_307/four.py' in [REDACTED_SECRET:unix_home_path]/.cache/aletheia-work/wave2c-erdos-1150-307
+ succeeded in 0ms:
+"""Exclude every four-prime side with at most 64 primes opposite it."""
+import json
+from fractions import Fraction as Q
+from math import isqrt, prod
+
+
+def check(condition, detail):
+    if not condition:
+        raise AssertionError(detail)
+
+
+def primes(limit):
+    return [p for p in range(2, limit + 1)
+            if all(p % a for a in range(2, isqrt(p) + 1))]
+
+
+def cumulative(seq):
+    sums = [Q(0)]
+    for p in seq:
+        sums.append(sums[-1] + Q(1, p))
+    return sums
+
+
+def constant(x):
+    """Uniform rational separation from the finite continued fraction."""
+    a, b = x.as_integer_ratio()
+    largest = 0
+    while b:
+        digit, rem = divmod(a, b)
+        largest = max(largest, digit)
+        a, b = b, rem
+    return largest + 2
+
+
+def cores(ps):
+    mass = cumulative(ps[:68])
+    check(mass[58] < 2 < mass[59] and mass[68] < 3, 'mass')
+    check(prod(ps[:59]) > 3 * 10**110, 'primorial')
+    eps = Q(1, 10**12)
+    odd = Q(1, 3) + Q(1, 5) + Q(1, 7) + eps
+    check(odd < 1 and odd + 1/odd > mass[68], 'odd member')
+    check((Q(1, 2) + Q(2, 61) + eps) * (mass[65] - Q(1, 2)) < 1,
+          'first prime cutoff')
+    found = []
+    for p in ps:
+        if not 2 < p <= 60:
+            continue
+        check((Q(1, 2) + Q(1, p) + Q(1, 3000) + eps)
+              * (mass[66] - Q(1, 2) - Q(1, p)) < 1, ('second cutoff', p))
+        for r in ps:
+            if not p < r <= 3000:
+                continue
+            d, u = 2*p*r, p*r + 2*(p+r)
+            # Any excluded primes beyond this prefix do not affect the maximum.
+            pool = [q for q in ps[:90] if d*u % q]
+            check(len(pool) >= 64 and d*d*10**20 < u*10**55, (d, u))
+            if cumulative(pool[:64])[-1] > Q(d, u) - Q(1, 10**20):
+                found.append((p, r))
+    return found
+
+
+def penultimate(pool, target):
+    """Reject a 62-prime subsum in (target - 3/10^12, target)."""
+    scale = 10**25
+    weights = [scale//p for p in pool]
+    prefix = [0]
+    for weight in weights:
+        prefix.append(prefix[-1] + weight)
+    hi = int(target * scale)
+    lo = hi - 3 * (scale//10**12) - 62
+    check(prefix[61] + scale//pool[-1] < lo, 'finite cutoff')
+    # Every actual sum in the interval has floor-weight sum in [lo, hi].
+    def visit(start, left, a, b):
+        if left == 1:
+            check(a > 0, 'last denominator')
+            # Even allowing composite denominators, floor(scale/x) in [a,b]
+            # requires scale/(b+1) < x <= scale/a.
+            check(scale//(b+1) == scale//a, ('interval', a, b))
+            return 1
+        count = 0
+        for i in range(start, len(pool)-left+1):
+            if prefix[i+left] - prefix[i] < a:
+                break
+            count += visit(i+1, left-1, a-weights[i], b-weights[i])
+        return count
+    return visit(0, 62, lo, hi)
+
+
+def family(pool, d, u, n, k, h):
+    """Cover all choices of the h omissions and k-n+h insertions."""
+    e = k-n+h
+    base = pool[:n]
+    extras = cumulative(pool[n:n+e])
+    initial = cumulative(base)
+    threshold = Q(d, u) - Q(1, 10**20)
+    kept = initial[n-h]
+    if kept + extras[e] <= threshold:
+        return None
+    M = prod(base)
+    H = prod(base[n-h:])
+    caps = []
+    for i in range(e):
+        gap = threshold - kept - extras[i]
+        caps.append((e-i)//gap if gap > 0 else None)
+    small = prod(min(c or 10**5, 10**5) for c in caps)
+    check(M > constant(initial[n])*d*d*u*H**3*small, ('small', d, k, h))
+    if not e or kept + extras[e-1] + Q(1, 10**5) <= threshold:
+        return 0
+    if n == 62 and k == 64:
+        caps[-2] = min(caps[-2] or 10**12, 10**12)
+    check(all(caps[:-1]), ('finite caps', d, k, h))
+    X = prod(caps[:-1])
+    budget = initial[n] + extras[e-1] + Q(1, 10**5) - threshold
+    # Branch on the largest omitted primes. A partial list changes the
+    # reference sum and removes its denominators from the error estimate.
+    def cover(end, missing, room, D, alpha):
+        if initial[end] - initial[end-missing] >= room:
+            return 0
+        bound = prod(base[end-missing:end])
+        C = constant(alpha)
+        if u*D > 2*C*C*d*d*bound**5*X**3:
+            return 1
+        check(missing > 0, ('large', d, k, h, D, C, X))
+        total = 0
+        for i in range(end-1, missing-2, -1):
+            if initial[i+1] - initial[i+1-missing] >= room:
+                break
+            q = base[i]
+            total += cover(i, missing-1, room-1/Q(q), D//q, alpha+1/Q(q))
+        return total
+    return cover(n, h, budget, M, Q(d, u)-initial[n])
+
+
+def solve(verbose=False):
+    ps = primes(16000)
+    results = []
+    for p, r in cores(ps):
+        check(p == 3, ('first factor', p))
+        d, u = 6*r, 5*r+6
+        pool = [q for q in ps if d*u % q]
+        sums = cumulative(pool[:64])
+        target = Q(d, u)
+        n = next(j for j in range(65) if sums[j] > target - Q(1, 10**20))
+        check(62 <= n <= 64 and sums[n] > target, ('prefix', r))
+        if n == 62:
+            count = penultimate(pool, target)
+            if verbose:
+                print('prefixes', r, count, flush=True)
+        for k in (62, 64):
+            if k < n:
+                continue
+            branches = [family(pool, d, u, n, k, h) for h in range(n+1)]
+            feasible = [i for i, b in enumerate(branches) if b is not None]
+            results.append([r, k, n, max(feasible)])
+            if verbose:
+                print(results[-1], [branches[i] for i in feasible], flush=True)
+    return {'cases': results, 'cap': 10**12, 'minimum': 70}
+
+
+if __name__ == '__main__':
+    print(json.dumps(solve(), sort_keys=True))
+
+exec
+/usr/bin/bash -c 'cat erdos_1150_307/flat_lift.md' in [REDACTED_SECRET:unix_home_path]/.cache/aletheia-work/wave2c-erdos-1150-307
+ succeeded in 0ms:
+# Simultaneous flatness in a Hadamard matrix
+
+Any single row of a Hadamard matrix can be turned into any sign sequence by signing the columns. What survives when the same column operations must work for several rows?
+
+Write $P_x(z)=\sum_{j=0}^{N-1}x_jz^j$ for the polynomial of a sign row $x$. A signed permutation of the columns acts on the right by a matrix with one nonzero entry, equal to $1$ or $-1$, in each row and column. It preserves the Hadamard identity $AA^\top=NI$.
+
+**Theorem.** Let $L=\log N$ denote the natural logarithm. For every sufficiently large Hadamard order $N$, set
+
+$$
+h=\lfloor N/L^2\rfloor,\qquad M=N-h,\qquad
+k=\left\lfloor\tfrac12\log_2 N - 3\log_2 L\right\rfloor .
+$$
+
+Given any real Hadamard matrix $A$ of order $N$ and any length-$M$ sign polynomial $P$ with $\|P\|_\infty\le 2\sqrt M$, one signed column permutation produces $k$ distinct rows $x_i$ and integers $0\le t_i<h$ satisfying
+
+$$
+\max_{1\le i\le k}\ \sup_{|z|=1}
+\left|P_{x_i}(z)-z^{t_i}P(z)\right|
+\le C\sqrt{N/L}.
+\tag{1}
+$$
+
+Here $C$ is absolute. The permutation may depend on the selected rows, the matrix and the polynomial. In fact, a proportion $1-o(1)$ of the ordered $k$-tuples of distinct rows admit a permutation satisfying (1).
+
+For the upper bound in [Erdős problem 1150](https://www.erdosproblems.com/1150), take the seed from *Asymptotically minimal maxima of real Littlewood polynomials* (23 September 2026, Theorem 1.1). It gives
+
+$$
+\max_i\|P_{x_i}\|_\infty=(1+o(1))\sqrt N .
+$$
+
+Parseval supplies the lower bound on each maximum. Using the stronger seed from *Ultraflat real Littlewood polynomials* (5 October 2026, Theorem 1) gives
+
+$$
+\max_i\ \sup_{|z|=1}\left|
+\frac{|P_{x_i}(z)|}{\sqrt N}-1\right|=o(1).
+$$
+
+Both deductions use $M/N\to1$. The rate in (1) measures the extra cost of imposing a common Hadamard matrix. The convergence of the seed is a separate input.
+
+## Proof
+
+### 1. The invariant of a common column operation
+
+In a $k\times N$ sign array, identify a column $v$ with $-v$. There are $m=2^{k-1}$ classes. Two such arrays differ by a signed column permutation exactly when their counts in each class agree. Indeed, match the columns within each class and choose the sign of each match.
+
+For an array $B$, put
+
+$$
+b_S(B)=\frac1N\sum_{j=0}^{N-1}\prod_{i\in S} B_{ij}
+\qquad (S\subseteq\{1,\dots,k\}).
+$$
+
+For a representative $v$ of a class with count $n_v$, character inversion gives
+
+$$
+\frac{m n_v}{N}=1+
+\sum_{\substack{S\ne\varnothing\\ |S|\ \mathrm{even}}}
+b_S(B)\prod_{i\in S}v_i.
+\tag{2}
+$$
+
+This follows by expanding the indicators of $v$ and $-v$ and adding them. Thus a bound on the sum of absolute nonconstant even moments controls every **relative** count error.
+
+Sample $k$ rows of $A$ independently and uniformly with replacement. For every nonempty $S$,
+
+$$
+\mathbb E b_S^2
+=\frac1{N^2}\sum_{j,\ell}
+\left(\frac1N\sum_r A_{rj}A_{r\ell}\right)^{|S|}
+=\frac1N
+$$
+
+by column orthogonality. The expected sum in absolute values in (2) is at most $m/\sqrt N\le L^{-3}$. With probability at least $1-L^{-1}$ it is at most $L^{-2}$. On this event the rows are distinct, since a repeated pair would have moment one. This also gives the claimed proportion after conditioning on distinctness. Fix any such tuple and denote its counts by $a_v$.
+
+### 2. Many shifts of a single polynomial
+
+Append $h$ independent fair signs to the coefficients of $P$, obtaining a word $u$ of length $N$. Its cyclic shift to the right by any $0\le t<h$ has polynomial
+
+$$
+U_t(z)=z^tP(z)+R_t(z).
+$$
+
+Only appended signs can wrap around, so $R_t$ is a sum of $h$ independent fair signs times distinct monomials. There is a choice of the signs for which
+
+$$
+\max_{0\le t<h}\|R_t\|_\infty=O(\sqrt{hL}).
+\tag{3}
+$$
+
+Indeed, at each of the $N^2$ equally spaced points on the circle, the real and imaginary components each have tail probability at most $2\exp(-s^2/(2h))$ beyond absolute value $s$, by Hoeffding's inequality. A union bound over both components, all points and all shifts suffices with $s=4\sqrt{hL}$. The derivative in the angle of any such polynomial is bounded by $\sum_{j<N}j<N^2$, so passing from the grid to the circle costs $O(1)$. Fix this word. In particular $\|U_0\|_\infty\le 3\sqrt N$ for large $N$.
+
+Use indices modulo $N$ and put $c_d=N^{-1}\sum_j u_j u_{j+d}$. With $\zeta=e^{2\pi i/N}$, finite Fourier orthogonality gives
+
+$$
+\sum_{d=0}^{N-1}c_d^2
+=\frac1{N^3}\sum_{r=0}^{N-1}|U_0(\zeta^r)|^4
+\le 9,
+\tag{4}
+$$
+
+since $\sum_r |U_0(\zeta^r)|^2=N^2$.
+
+Now form an array $B$ from $k$ independent shifts $t_i$ uniform in $\{0,\ldots,h-1\}$. For even $q=|S|\ge2$, set $K_{j\ell}=h^{-1}\sum_{t<h}u_{j-t}u_{\ell-t}$. Since $|K_{j\ell}|\le1$,
+
+$$
+\mathbb E b_S(B)^2
+=\frac1{N^2}\sum_{j,\ell} K_{j\ell}^{q}
+\le\frac1{N^2}\sum_{j,\ell} K_{j\ell}^{2}
+=\frac1{h^2}\sum_{s,t<h}c_{s-t}^{2}
+\le\frac9h.
+$$
+
+For each fixed $t$, the residues $s-t$ in the last sum are distinct. The expected sum of absolute moments in (2) is therefore at most $3m/\sqrt h=O(L^{-2})$. Choose shifts attaining at most this bound. Write $n_v$ for the resulting counts. With an absolute $\delta=O(L^{-2})$ we now have simultaneously
+
+$$
+(1-\delta)N/m\le a_v,n_v\le(1+\delta)N/m
+\quad\text{for every class }v.
+\tag{5}
+$$
+
+### 3. Correcting the counts while controlling every frequency
+
+Set $\rho=3\delta<1$ for large $N$. In each class retain a uniform subset of $r_v=\lfloor(1-\rho)n_v\rfloor$ columns, independently across classes. By (5), $r_v\le a_v$. There are
+
+$$
+D=N-\sum_v r_v\le\rho N+m=O(N/L^2)
+$$
+
+vacancies. Fill them in any fixed order with $a_v-r_v$ copies of each representative $v$, giving every copy a fresh independent fair overall sign. The counts are now exact. Denote the resulting row polynomials by $Q_i$.
+
+Let $T_i$ be the polynomial from the retained entries alone, with zeros elsewhere. Each old entry in class $v$ survives with probability $r_v/n_v$. Hence
+
+$$
+\left\|\mathbb E T_i-(1-\rho)U_{t_i}\right\|_\infty
+\le\sum_v |r_v-(1-\rho)n_v|\le m.
+\tag{6}
+$$
+
+At a fixed grid point and row, reveal the $D$ deleted positions by uniform sampling without replacement within each class. The Doob martingale for a real or imaginary component of $T_i$ has differences bounded by two. Indeed, two possible next deletions can be coupled by transposing those positions in the rest of the sample. The final retained sums then differ by at most one exchange of entries in $[-1,1]$. Azuma's inequality bounds the probability of deviation beyond $s$ by $2\exp(-s^2/(8D))$. Conditional on the deletions, the sum of the fresh entries satisfies the same bound by Hoeffding's inequality. If $D=0$ both deviations vanish.
+
+A union bound over $kN^2$ tests for each component and each sum, with $s=8\sqrt{DL}$ for $D>0$, gives a realisation with
+
+$$
+\max_i\|Q_i-(1-\rho)U_{t_i}\|_\infty
+=O(\sqrt{DL}+m+1).
+$$
+
+Here we used (6) and the same grid estimate as in (3), now with coefficients bounded by two. Combining this with (3) bounds the error relative to $z^{t_i}P$ by
+
+$$
+O\left(\sqrt{DL}+m+1+\sqrt{hL}+\rho\sqrt N\right)
+=O\left(\sqrt{N/L}\right).
+$$
+
+The class counts give the common signed permutation by Step 1. This proves (1), with the same error for all the tuples retained in Step 1.
+
+## Tensor powers
+
+Fix any real Hadamard matrix $B$ of order $b\ge2$, for example either of the order-16 matrices in the finite comparison. Let $N=b^r$. For each fixed positive integer $d$, one signed column permutation of $B^{\otimes r}$ gives at least $c_{b,d}(\log N)^d$ simultaneously ultraflat rows as $r\to\infty$, using the two-sided seed. The one-sided seed gives the corresponding bound on the maxima.
+
+Indeed, split the $r$ factors into $d$ groups whose sizes differ by at most one. Apply (1) to each group and take the tensor product of their signed permutations. All combinations of selected rows occur, and the identity
+
+$$
+P_{x\otimes y}(z)=P_x(z^{|y|})P_y(z)
+$$
+
+for a row $y$ of length $|y|$ multiplies the normalised bounds on the circle. For fixed $d$ the product still tends uniformly to one in the two-sided case. Each group supplies $\Omega_{b,d}(\log N)$ rows.
+
+A diagonal choice gives a single sequence of permutations whose number of selected rows grows faster than every fixed power of $\log N$. For each $d\ge2$ choose increasing thresholds $r_d\to\infty$ so that for every $r\ge r_d$ the $d$-group construction gives error at most $1/d$ after normalisation and at least $(\log N)^{d-1}$ rows. Use it for $r_d\le r<r_{d+1}$. This argument supplies no fixed positive power of $N$.
+
+## Merit factors
+
+For a length-$N$ sign row set $C_s=\sum_{0\le j<N-s} x_j x_{j+s}$ and $F=N^2/(2\sum_{s=1}^{N-1} C_s^2)$. With normalised circle measure,
+
+$$
+1+F^{-1}=\frac{\|P_x\|_4^4}{N^2}
+\le \frac{\|P_x\|_\infty^2\|P_x\|_2^2}{N^2}
+=\frac{\|P_x\|_\infty^2}{N}.
+$$
+
+Thus even the one-sided conclusion forces the minimum merit factor among all selected rows to tend to infinity. The cyclic correlations in (4) served only to select shifts. The merit factor here uses aperiodic correlations.
+
+exec
+/usr/bin/bash -c 'cat erdos_1150_307/README.md' in [REDACTED_SECRET:unix_home_path]/.cache/aletheia-work/wave2c-erdos-1150-307
+ exited 1 in 0ms:
+cat: erdos_1150_307/README.md: No such file or directory
+
+exec
+/usr/bin/bash -c 'cat erdos_1150_307/*.md' in [REDACTED_SECRET:unix_home_path]/.cache/aletheia-work/wave2c-erdos-1150-307
+ succeeded in 0ms:
+# Simultaneous flatness in a Hadamard matrix
+
+Any single row of a Hadamard matrix can be turned into any sign sequence by signing the columns. What survives when the same column operations must work for several rows?
+
+Write $P_x(z)=\sum_{j=0}^{N-1}x_jz^j$ for the polynomial of a sign row $x$. A signed permutation of the columns acts on the right by a matrix with one nonzero entry, equal to $1$ or $-1$, in each row and column. It preserves the Hadamard identity $AA^\top=NI$.
+
+**Theorem.** Let $L=\log N$ denote the natural logarithm. For every sufficiently large Hadamard order $N$, set
+
+$$
+h=\lfloor N/L^2\rfloor,\qquad M=N-h,\qquad
+k=\left\lfloor\tfrac12\log_2 N - 3\log_2 L\right\rfloor .
+$$
+
+Given any real Hadamard matrix $A$ of order $N$ and any length-$M$ sign polynomial $P$ with $\|P\|_\infty\le 2\sqrt M$, one signed column permutation produces $k$ distinct rows $x_i$ and integers $0\le t_i<h$ satisfying
+
+$$
+\max_{1\le i\le k}\ \sup_{|z|=1}
+\left|P_{x_i}(z)-z^{t_i}P(z)\right|
+\le C\sqrt{N/L}.
+\tag{1}
+$$
+
+Here $C$ is absolute. The permutation may depend on the selected rows, the matrix and the polynomial. In fact, a proportion $1-o(1)$ of the ordered $k$-tuples of distinct rows admit a permutation satisfying (1).
+
+For the upper bound in [Erdős problem 1150](https://www.erdosproblems.com/1150), take the seed from *Asymptotically minimal maxima of real Littlewood polynomials* (23 September 2026, Theorem 1.1). It gives
+
+$$
+\max_i\|P_{x_i}\|_\infty=(1+o(1))\sqrt N .
+$$
+
+Parseval supplies the lower bound on each maximum. Using the stronger seed from *Ultraflat real Littlewood polynomials* (5 October 2026, Theorem 1) gives
+
+$$
+\max_i\ \sup_{|z|=1}\left|
+\frac{|P_{x_i}(z)|}{\sqrt N}-1\right|=o(1).
+$$
+
+Both deductions use $M/N\to1$. The rate in (1) measures the extra cost of imposing a common Hadamard matrix. The convergence of the seed is a separate input.
+
+## Proof
+
+### 1. The invariant of a common column operation
+
+In a $k\times N$ sign array, identify a column $v$ with $-v$. There are $m=2^{k-1}$ classes. Two such arrays differ by a signed column permutation exactly when their counts in each class agree. Indeed, match the columns within each class and choose the sign of each match.
+
+For an array $B$, put
+
+$$
+b_S(B)=\frac1N\sum_{j=0}^{N-1}\prod_{i\in S} B_{ij}
+\qquad (S\subseteq\{1,\dots,k\}).
+$$
+
+For a representative $v$ of a class with count $n_v$, character inversion gives
+
+$$
+\frac{m n_v}{N}=1+
+\sum_{\substack{S\ne\varnothing\\ |S|\ \mathrm{even}}}
+b_S(B)\prod_{i\in S}v_i.
+\tag{2}
+$$
+
+This follows by expanding the indicators of $v$ and $-v$ and adding them. Thus a bound on the sum of absolute nonconstant even moments controls every **relative** count error.
+
+Sample $k$ rows of $A$ independently and uniformly with replacement. For every nonempty $S$,
+
+$$
+\mathbb E b_S^2
+=\frac1{N^2}\sum_{j,\ell}
+\left(\frac1N\sum_r A_{rj}A_{r\ell}\right)^{|S|}
+=\frac1N
+$$
+
+by column orthogonality. The expected sum in absolute values in (2) is at most $m/\sqrt N\le L^{-3}$. With probability at least $1-L^{-1}$ it is at most $L^{-2}$. On this event the rows are distinct, since a repeated pair would have moment one. This also gives the claimed proportion after conditioning on distinctness. Fix any such tuple and denote its counts by $a_v$.
+
+### 2. Many shifts of a single polynomial
+
+Append $h$ independent fair signs to the coefficients of $P$, obtaining a word $u$ of length $N$. Its cyclic shift to the right by any $0\le t<h$ has polynomial
+
+$$
+U_t(z)=z^tP(z)+R_t(z).
+$$
+
+Only appended signs can wrap around, so $R_t$ is a sum of $h$ independent fair signs times distinct monomials. There is a choice of the signs for which
+
+$$
+\max_{0\le t<h}\|R_t\|_\infty=O(\sqrt{hL}).
+\tag{3}
+$$
+
+Indeed, at each of the $N^2$ equally spaced points on the circle, the real and imaginary components each have tail probability at most $2\exp(-s^2/(2h))$ beyond absolute value $s$, by Hoeffding's inequality. A union bound over both components, all points and all shifts suffices with $s=4\sqrt{hL}$. The derivative in the angle of any such polynomial is bounded by $\sum_{j<N}j<N^2$, so passing from the grid to the circle costs $O(1)$. Fix this word. In particular $\|U_0\|_\infty\le 3\sqrt N$ for large $N$.
+
+Use indices modulo $N$ and put $c_d=N^{-1}\sum_j u_j u_{j+d}$. With $\zeta=e^{2\pi i/N}$, finite Fourier orthogonality gives
+
+$$
+\sum_{d=0}^{N-1}c_d^2
+=\frac1{N^3}\sum_{r=0}^{N-1}|U_0(\zeta^r)|^4
+\le 9,
+\tag{4}
+$$
+
+since $\sum_r |U_0(\zeta^r)|^2=N^2$.
+
+Now form an array $B$ from $k$ independent shifts $t_i$ uniform in $\{0,\ldots,h-1\}$. For even $q=|S|\ge2$, set $K_{j\ell}=h^{-1}\sum_{t<h}u_{j-t}u_{\ell-t}$. Since $|K_{j\ell}|\le1$,
+
+$$
+\mathbb E b_S(B)^2
+=\frac1{N^2}\sum_{j,\ell} K_{j\ell}^{q}
+\le\frac1{N^2}\sum_{j,\ell} K_{j\ell}^{2}
+=\frac1{h^2}\sum_{s,t<h}c_{s-t}^{2}
+\le\frac9h.
+$$
+
+For each fixed $t$, the residues $s-t$ in the last sum are distinct. The expected sum of absolute moments in (2) is therefore at most $3m/\sqrt h=O(L^{-2})$. Choose shifts attaining at most this bound. Write $n_v$ for the resulting counts. With an absolute $\delta=O(L^{-2})$ we now have simultaneously
+
+$$
+(1-\delta)N/m\le a_v,n_v\le(1+\delta)N/m
+\quad\text{for every class }v.
+\tag{5}
+$$
+
+### 3. Correcting the counts while controlling every frequency
+
+Set $\rho=3\delta<1$ for large $N$. In each class retain a uniform subset of $r_v=\lfloor(1-\rho)n_v\rfloor$ columns, independently across classes. By (5), $r_v\le a_v$. There are
+
+$$
+D=N-\sum_v r_v\le\rho N+m=O(N/L^2)
+$$
+
+vacancies. Fill them in any fixed order with $a_v-r_v$ copies of each representative $v$, giving every copy a fresh independent fair overall sign. The counts are now exact. Denote the resulting row polynomials by $Q_i$.
+
+Let $T_i$ be the polynomial from the retained entries alone, with zeros elsewhere. Each old entry in class $v$ survives with probability $r_v/n_v$. Hence
+
+$$
+\left\|\mathbb E T_i-(1-\rho)U_{t_i}\right\|_\infty
+\le\sum_v |r_v-(1-\rho)n_v|\le m.
+\tag{6}
+$$
+
+At a fixed grid point and row, reveal the $D$ deleted positions by uniform sampling without replacement within each class. The Doob martingale for a real or imaginary component of $T_i$ has differences bounded by two. Indeed, two possible next deletions can be coupled by transposing those positions in the rest of the sample. The final retained sums then differ by at most one exchange of entries in $[-1,1]$. Azuma's inequality bounds the probability of deviation beyond $s$ by $2\exp(-s^2/(8D))$. Conditional on the deletions, the sum of the fresh entries satisfies the same bound by Hoeffding's inequality. If $D=0$ both deviations vanish.
+
+A union bound over $kN^2$ tests for each component and each sum, with $s=8\sqrt{DL}$ for $D>0$, gives a realisation with
+
+$$
+\max_i\|Q_i-(1-\rho)U_{t_i}\|_\infty
+=O(\sqrt{DL}+m+1).
+$$
+
+Here we used (6) and the same grid estimate as in (3), now with coefficients bounded by two. Combining this with (3) bounds the error relative to $z^{t_i}P$ by
+
+$$
+O\left(\sqrt{DL}+m+1+\sqrt{hL}+\rho\sqrt N\right)
+=O\left(\sqrt{N/L}\right).
+$$
+
+The class counts give the common signed permutation by Step 1. This proves (1), with the same error for all the tuples retained in Step 1.
+
+## Tensor powers
+
+Fix any real Hadamard matrix $B$ of order $b\ge2$, for example either of the order-16 matrices in the finite comparison. Let $N=b^r$. For each fixed positive integer $d$, one signed column permutation of $B^{\otimes r}$ gives at least $c_{b,d}(\log N)^d$ simultaneously ultraflat rows as $r\to\infty$, using the two-sided seed. The one-sided seed gives the corresponding bound on the maxima.
+
+Indeed, split the $r$ factors into $d$ groups whose sizes differ by at most one. Apply (1) to each group and take the tensor product of their signed permutations. All combinations of selected rows occur, and the identity
+
+$$
+P_{x\otimes y}(z)=P_x(z^{|y|})P_y(z)
+$$
+
+for a row $y$ of length $|y|$ multiplies the normalised bounds on the circle. For fixed $d$ the product still tends uniformly to one in the two-sided case. Each group supplies $\Omega_{b,d}(\log N)$ rows.
+
+A diagonal choice gives a single sequence of permutations whose number of selected rows grows faster than every fixed power of $\log N$. For each $d\ge2$ choose increasing thresholds $r_d\to\infty$ so that for every $r\ge r_d$ the $d$-group construction gives error at most $1/d$ after normalisation and at least $(\log N)^{d-1}$ rows. Use it for $r_d\le r<r_{d+1}$. This argument supplies no fixed positive power of $N$.
+
+## Merit factors
+
+For a length-$N$ sign row set $C_s=\sum_{0\le j<N-s} x_j x_{j+s}$ and $F=N^2/(2\sum_{s=1}^{N-1} C_s^2)$. With normalised circle measure,
+
+$$
+1+F^{-1}=\frac{\|P_x\|_4^4}{N^2}
+\le \frac{\|P_x\|_\infty^2\|P_x\|_2^2}{N^2}
+=\frac{\|P_x\|_\infty^2}{N}.
+$$
+
+Thus even the one-sided conclusion forces the minimum merit factor among all selected rows to tend to infinity. The cyclic correlations in (4) served only to select shifts. The merit factor here uses aperiodic correlations.
+# Counting arithmetic derivative cycles and their two square conditions
+
+For a positive integer $n$, write
+
+$$
+D(n)=n\sigma(n),\qquad
+\sigma(n)=\sum_{p^e\parallel n}\frac{e}{p}.
+$$
+
+Then $D$ is the arithmetic derivative. Here $\sigma$ denotes its logarithmic derivative. Put $L(X)=\sqrt{\log X\log\log X}$, with natural logarithms. Squares include zero.
+
+Two finite prime sets solve [Erdős #307](https://www.erdosproblems.com/307) precisely when their products $A,B$ satisfy $D(A)=B$ and $D(B)=A$. Indeed, $D(A)/A$ is in lowest terms for squarefree $A$, since modulo each prime $p\mid A$ the sole surviving term of $D(A)$ is $A/p$. Comparing the two reduced fractions also gives $(A,B)=1$. The product $n=AB$ then satisfies
+
+$$
+D(n)+2n=(A+B)^2,\qquad D(n)-2n=(A-B)^2.
+$$
+
+The two conditions and the possible integer deviation from the cycle equations for squarefree $n$ are discussed in [Bonfioli, version 1.78.4](https://github.com/ElVec1o/erdos307/blob/v1.78.4/paper/erdos307.pdf), including the earlier work of Bado. The estimates below count candidates. They leave the existence question open.
+
+## Bounds
+
+* The number of ordered coprime squarefree cycles with $\max(A,B)\le Y$ is at most
+  $Y\exp(-(1-o(1))L(Y))$.
+* The number of positive integers $n\le X$ satisfying **both** square conditions is at most
+  $\sqrt X\exp(-(1/\sqrt2-o(1))L(X))$. This includes nonsquarefree integers.
+* For the plus condition alone the count is at most $X\exp(-(1-o(1))L(X))$. For the minus condition alone the same estimate holds after removing $n=p^{2p}q$ with $p,q$ prime. In particular the unrestricted minus count is
+  $$
+  \sum_{p^{2p}\le X}\pi(X/p^{2p})+O\!\left(X\exp(-(1-o(1))L(X))\right)
+  \sim \frac{X}{\log X}\sum_p p^{-2p}.
+  $$
+  Every squarefree integer lies outside this exceptional family.
+
+Each upper bound with $c-o(1)$ allows any fixed smaller positive constant in place of $c$ for sufficiently large arguments.
+
+## A smooth number estimate
+
+Let $\Psi(W,z)$ count integers up to $W$ whose prime divisors are at most $z$, including $1$. We will take $z=2T$, $\log T=uL(Y)$ with $u$ in a fixed compact subinterval of $(0,\infty)$, and $\log W=\log Y+O(L(Y))$. Uniformly in this range,
+
+$$
+\Psi(W,2T)\le W\exp\left(-\left(\frac{1}{2u}-o(1)\right)L(Y)\right). \tag{1}
+$$
+
+In Rankin's bound $\Psi(W,z)\le W^{1-\lambda}\prod_{p\le z}(1-p^{-1+\lambda})^{-1}$ take $\lambda=\log\log Y/(2\log z)$. The logarithm of the product is $O(\log\log z+z^\lambda)=o(L(Y))$. Indeed, higher powers contribute $O(1)$, and $p^\lambda-1\le\lambda p^\lambda\log p$, so partial summation with $\sum_{p\le t}\log p\ll t$ bounds the extra contribution by $O(z^\lambda)$. This proves (1). Fixed powers of $\log Y$ cost $\exp(o(L(Y)))$ throughout.
+
+## One square at a time
+
+For $n>1$ write $n=mr$ with $r$ its largest prime factor, allowing $r\mid m$. The product rule gives
+
+$$
+D(n)\pm2n=m+cr,\qquad c=D(m)\pm2m.
+$$
+
+The plus coefficient never vanishes. If the minus coefficient vanishes, $\sum_{p^e\parallel m} e/p=2$. Clearing the squarefree denominator and reducing modulo each $p$ shows $p\mid e$. The possibilities are $m=p^{2p}$ or $m=p^p s^s$ for distinct primes $p,s$. Only the former is square. Conversely every $p^{2p}q$ gives $D(n)-2n=p^{2p}$ even when $q=p$ or $q<p$. The prime with exponent at least four determines $p$ uniquely. This proves the formula for the exceptional count. Its asymptotic follows by the prime number theorem and dominated convergence for $p^{2p}\le\sqrt X$. The remaining contribution is at most $X^{3/4}\sum_p p^{-p}$.
+
+For $c\ne0$ we have $|c|\ll X\log X$. Consider integers $r\in[T,2T)$ giving a square. Their number $K$ is $\ll\sqrt T(\log X)^3$ uniformly in $m,c$. Here is the larger sieve argument. For every odd prime $\ell\nmid c$ they occupy at most $h_\ell=(\ell+1)/2$ classes modulo $\ell$. Counting ordered pairs of distinct integers in the same class, with weight $\log\ell$, gives
+
+$$
+K^2\sum_\ell\frac{\log\ell}{h_\ell}
+-K\sum_\ell\log\ell
+\le K(K-1)\log(2T),
+$$
+
+where both sums use the indicated primes through $Q$. Each pair contributes at most the logarithm of its absolute difference. By $\sum_{p\le z}(\log p)/p=\log z+O(1)$, the first sum is at least $2\log Q-2\log\log X-O(1)$. To see the loss, primes dividing $c$ through $\log X$ cost at most $\log\log X+O(1)$ before doubling, and those above cost at most $\log |c|/\log X$. Taking $Q=\sqrt T(\log X)^3$ and using $\sum_{p\le Q}\log p\ll Q$ proves the claim.
+
+For $\log T=uL(X)$, $1/10\le u\le10$, there are at most $\Psi(X/T,2T)$ possible $m$. The estimate on $K$ and (1) give a saving in the exponent of at least
+
+$$
+\left(\frac u2+\frac1{2u}-o(1)\right)L(X)\ge (1-o(1))L(X).
+$$
+
+Use dyadic intervals throughout. The smaller intervals together are bounded by (1) at $u=1/10$ applied directly to $n$. For larger intervals the trivial $X/T$ choices of $m$ suffice. This proves the one-square bounds.
+
+There is also a direct check on what the larger sieve alone yields for both conditions. Write $c_\pm=D(m)\pm2m$. When $c_-\ne0$, for $\ell\nmid2mc_+c_-$ the two linear forms have distinct roots, and at most $\ell/4+O(1)$ classes give two squares. Expand the product of the two factors $(1+\chi(m+c_\pm r))/2$ using the quadratic character $\chi$, correcting at the two roots. The cross term has sum $-\chi(c_+c_-)$ because for distinct $a,b$ the map $r\mapsto(r-a)/(r-b)$ takes $r\ne b$ bijectively onto the field minus $1$. This gives $K\ll T^{1/4}(\log X)^3$ by the same proof with $Q=T^{1/4}(\log X)^3$. When $c_-=0$, the plus condition on $p^{2p}q$ requires $1+4q$ square, hence $q=2$. The much stronger simultaneous bound uses the factorisation of the difference of the squares.
+
+## Recovering two coprime factors
+
+Suppose $D(n)+2n=x^2$ and $D(n)-2n=y^2$ with $x>y\ge0$. The roots have the same parity. Write $(x+y)/2=gA$ and $(x-y)/2=gB$ with $(A,B)=1$. Then
+
+$$
+n=g^2AB,\qquad
+\frac AB+\frac BA=2\sigma(g)+\sigma(A)+\sigma(B).
+$$
+
+Put $t_A=B/A-\sigma(A)$ and $t_B=A/B-\sigma(B)$. Thus
+
+$$
+B=D(A)+t_A A,\qquad A=D(B)+t_B B,\qquad t_A+t_B=2\sigma(g). \tag{2}
+$$
+
+Write $v,v_A,v_B$ for the reduced positive denominators of $2\sigma(g),t_A,t_B$. Then $v_A\mid A$, $v_B\mid B$, so $(v_A,v_B)=1$ and $v=v_Av_B$. Also $v$ is squarefree, being a divisor of the radical of $g$. In fact $A,B$ are squarefree too. If $p^2\mid A$ then both $D(A)$ and $t_AA$ are divisible by $p$, contradicting $(A,B)=1$. The argument for $B$ is identical.
+
+Use $Y=\sqrt X\log X$ for the simultaneous conditions. For sufficiently large $X$ the bound $A/B+B/A=\sigma(n)\le\log X/(2\log2)$ gives $A,B\le Y/g$. The ratios and $|t_A|,|t_B|$ are $O(\log Y)$. For the cycle count use its given $Y$, $g=1$, and $t_A=t_B=0$. The ratios there are again $O(\log Y)$.
+
+For each $g$ there are $O(2^{\omega(g)}\log Y)$ possible pairs of shifts, where $\omega$ counts distinct primes. Indeed, allocate the primes of $v$ between the denominators. With these fixed the sum determines each shift modulo one, since a difference with both denominators must be integral. Given the shifts, either member determines the other by (2).
+
+Large $g$ are inexpensive. Count using the member whose denominator is at least $\sqrt v$, obtaining at most $Y/(g\sqrt v)$ choices per pair of shifts. The series
+
+$$
+\sum_{g\ge1}\frac{2^{\omega(g)}}{g^{2/3}\sqrt{v(g)}}<\infty
+$$
+
+converges by an Euler product. For $p^e\parallel g$, one has $p\mid v(g)$ exactly when $p\nmid 2e$, by reducing the numerator modulo $p$. At odd $p$ the exponent-one term is $2p^{-7/6}$ and all higher terms together are $O(p^{-4/3})$. Thus $g>\exp(6L(Y))$ contributes $\ll Y\log Y\exp(-2L(Y))$. For the remaining $g$ we will sum bounds proportional to $Y/g$ using
+
+$$
+\sum_{g\le Y}2^{\omega(g)}/g\le(1+\log Y)^2,
+$$
+
+by comparison with the divisor function. We may discard pairs with either member below $Y^{1/2}$ at a total cost $Y^{1/2+o(1)}$, counting that member and the shifts directly.
+
+## A congruence modulo the square of any opposing divisor
+
+Fix $g$ and the shifts. Let $d\mid B$ and $e=B/d$. Since $B$ is squarefree, we may split $t_B=t_d+t_e$ with denominators dividing $d,e$ respectively, by Bézout's identity. For the count choose $t_d$ modulo one by taking the part of the reduced denominator of $t_B$ supported on $d$. This choice is determined by $d,t_B$ alone, since the two denominators are coprime. Put $h=D(d)+t_d d$. The product rule in (2) yields
+
+$$
+A=he+d(D(e)+t_e e),\qquad
+Bh-Ad\equiv0\pmod{d^2},\qquad (h,d)=1. \tag{3}
+$$
+
+The last assertion uses $(A,B)=1$. If $A=ar$ with prime $r\nmid v_A$, then $v_A\mid a$ and $B=br+a$ where $b=D(a)+t_Aa$ is an integer. Equation (3) becomes
+
+$$
+r(bh-ad)\equiv-ah\pmod{d^2}. \tag{4}
+$$
+
+Its coefficient is a unit because $(a,d)=1$ and $d\mid br+a$ imply $(b,d)=1$. Thus for fixed $a,d,t_A,t_B$ there is at most one residue class for $r$. Consequently, for $R\le r<2R$ and $H\le d\le 2R/H$, the union over all such divisors costs
+
+$$
+\ll\sum_{H\le d\le2R/H}(R/d^2+1)\ll R/H \tag{5}
+$$
+
+possible $r$. The same formulas apply upon exchanging $A,B$.
+
+## Several variable primes
+
+We need a second use of (3) when the available divisor extends beyond the range of (5). Fix $0<\delta<1/2$ and $0<\eta<(1-2\delta)/2$. Take an integer $J>\max(2,4/\eta)$. Suppose
+
+$$
+T^\delta\le d\le T^{1-2\eta},\qquad
+R_i\ge T^{1-\eta}\quad(1\le i\le J),
+$$
+
+with $d$ squarefree. Uniformly in $c$ the number of integer tuples $q_i\in[R_i,2R_i)$, $(q_i,d)=1$, with
+
+$$
+\sum_{i=1}^J q_i^{-1}\equiv c\pmod{d^2}
+$$
+
+is $O_J(\prod_i R_i/d^2)$, where the inverses are modular.
+
+To prove this, use additive characters modulo $d^2$ and reduce each frequency to $a/m$ with $m\mid d^2$ and $(a,m)=1$. For $m>1$ and $R\ge T^{1-\eta}$ we claim
+
+$$
+\left|\sum_{R\le q<2R,\ (q,d)=1} \exp(2\pi i a q^{-1}/m)\right|
+\le R/m+O(d^{1+o(1)}). \tag{6}
+$$
+
+First impose coprimality only to $m$. A full period gives the Ramanujan sum $\mu(m)$, since inversion permutes the units. For a partial period, Fourier expansion of an interval modulo $m$ costs $O(\log(2m))$ times the maximum complete sum with an added linear phase $kq/m$. This follows by the geometric series bound $\min(m,m/(2\min(j,m-j)))$ for nonzero frequency $j$, then dividing the sum of coefficient magnitudes by $m$.
+
+Write $m=s z^2$ with $s,z$ coprime squarefree. By the Chinese remainder theorem the complete sum has magnitude at most $s z\,2^{\omega(z)}$. Use the trivial bound at primes dividing $s$. At each $p\mid z$, write a unit as $x+pj$ modulo $p^2$. The sum over $j$ vanishes unless the linear coefficient equals the inverse coefficient times $x^{-2}$ modulo $p$. The inverse coefficient is a unit, hence at most two $x$ contribute, each at cost $p$. Since $sz\mid d$, this proves the required error for the partial period. To impose coprimality to the remaining primes of $d$, use inclusion and exclusion over $l\mid d$ with $(l,m)=1$ and put $q=lw$. The full-period main terms combine to
+
+$$
+\frac{R\mu(m)}m\prod_{p\mid d,\ p\nmid m}(1-1/p).
+$$
+
+The endpoint and partial-period errors still total $O(d^{1+o(1)})$ because $2^{\omega(d)}=d^{o(1)}$. This proves (6).
+
+For large $T$ the error in (6) is at most $R T^{-\eta/2}$. Orthogonality, separating the zero frequency, bounds the tuple count by a constant depending on $J$ times
+
+$$
+\frac{\prod_i R_i}{d^2}
+\left(1+\sum_{m\mid d^2,\ m>1}\varphi(m)(m^{-J}+T^{-J\eta/2})\right).
+$$
+
+The parenthesis is bounded because $\sum m^{1-J}$ converges and $\sum_{m\mid d^2}\varphi(m)=d^2\le T^2$.
+
+To apply this estimate, vary distinct primes $q_i$ of $A$ outside $v_A$, writing $A=a\prod_i q_i$. Then $B=(D(a)+t_Aa)\prod_i q_i+a\sum_i\prod_{j\ne i}q_j$. Dividing (3) by the unit $ah\prod_i q_i$ modulo $d^2$ gives exactly the inverse sum above, with $c$ determined by $a,d$ and the shifts. Counting all integer tuples only enlarges the count.
+
+## Finding a divisor and finishing the count
+
+We use two elementary observations about divisors.
+
+1. If $H^2\le M$ and an integer has no divisor in $[H,M]$, the product of all its prime factors below $H$ is less than $H$. Otherwise the first partial product reaching $H$ is at most $H^2$. Every remaining prime exceeds $M$.
+2. Suppose $A_0\mid A$ and $B_0\mid B$ are the products of the small primes from this observation, both below $H$ and containing $v_A,v_B$ as divisors. If all remaining primes exceed $M$, then removing them changes each logarithmic derivative by $O((\log Y)/M)$. In the ranges below $M$ grows faster than any power of $\log Y$, so both $\sigma(A_0)+t_A$ and $\sigma(B_0)+t_B$ stay positive by (2) and the bounds on the ratios. Provided that at least one prime was removed, at least one factor strictly decreases. Clearing the denominators gives
+   $$
+   H^{-2}\le1-(\sigma(A_0)+t_A)(\sigma(B_0)+t_B)\ll(\log Y)^2/M. \tag{7}
+   $$
+   This is impossible whenever $M/H^2$ grows faster than $(\log Y)^2$.
+
+### Removing the very largest primes
+
+First treat pairs whose largest prime lies in a dyadic interval $[Z,2Z)$ with $Z>\exp(10L(Y))$. Put $H=Z^{1/5}$. A denominator at least $H$ saves a factor $H$ directly by counting multiples of that denominator on its own side. Assume both denominators are smaller. Place the largest prime on side $A$. If $B$ has a divisor in $[H,Z/H]$, (5) gives $O(Z/H)$ choices for the largest prime for each of at most $Y/(gZ)$ fixed parts of $A$.
+
+Otherwise $B$ has a prime $r'>Z/H$, by the first observation and $B\gg Z/\log Y>H$. Now $A$ must have a divisor in $[H,Z/H^2]$, since the absence of one would give (7) with $M=Z/H^2$. In each dyadic range $R'\le r'<2R'$ meeting $r'>Z/H$ we have $Z/H^2\le2R'/H$. Apply (5) after exchanging sides, with at most $Y/(gR')$ fixed parts of $B$. Thus the saving is at least $\exp(2L(Y))$ before logarithmic factors.
+
+### Choosing a scale with several primes available
+
+All remaining primes are at most $2\exp(10L(Y))$. Since both members exceed $Y^{1/2}$ up to equality, their numbers of prime factors tend to infinity uniformly. Take $T$ dyadic so that the $(2J-1)$-st largest prime of $AB$ lies in $[T,2T)$. At least one member has $J$ primes at least $T$, and at most $2J-2$ primes anywhere in $AB$ exceed $2T$.
+
+When counting a fixed part of either member up to $W$, separate its product $s$ of primes above $2T$. We have $s\le(2\exp(10L(Y)))^{2J}$, and the remaining factor is $2T$-smooth. For $\log W=\log Y+O_J(L(Y))$ and $\log T=uL(Y)$ with $1/10\le u\le 11$, equation (1) gives
+$$
+\sum_{s\le(2\exp(10L(Y)))^{2J}}\Psi(W/s,2T)
+\le W\exp\left(-\left(\frac1{2u}-o(1)\right)L(Y)\right). \tag{8}
+$$
+Indeed $\log(W/s)=\log Y+O_J(L(Y))$ uniformly and the harmonic sum costs only $O_J(\log Y)$. For $u<1/10$ we may enlarge the smoothness cutoff to $2\exp(L(Y)/10)$ and use (8) with $u=1/10$ on the entire member up to $Y/g$. This suffices for all such smaller scales.
+
+For the remaining scales put $H=T^\delta$ and $M=T^{1-2\eta}$. If either denominator is at least $H$, count its member after dividing by this denominator, using (8) with $W=Y/(gH)$. Otherwise both denominators are below $H$.
+
+Place the member with $J$ primes at least $T$ on side $A$. If $B$ has a divisor in $[H,M]$, we may vary these primes in $A$ and use the inverse sum estimate. If $B$ has no such divisor, apply the first observation with the **larger** upper endpoint $T^{1-\eta}$ only when $B$ has no divisor up to that endpoint. To cover the intermediate range, note that the inverse sum proof also works on $A$ for every $d\le T^{1-\eta}$ because here each $R_i\ge T$. In (6) we still have $d^{1+o(1)}/R_i\le T^{-\eta/2}$. We can therefore treat every opposing divisor in $[H,T^{1-\eta}]$ this way.
+
+If $B$ has no divisor in $[H,T^{1-\eta}]$, the first observation makes $B$ a product of an integer below $H$ and primes exceeding $T^{1-\eta}$. There must be at least $J$ such primes since $H(2\exp(10L(Y)))^J=Y^{o(1)}$. Also $A$ must have a divisor in $[H,M]$. Otherwise (7) applies, since the two small products contain the respective denominators and $M/H^2=T^{1-2\eta-2\delta}$ is a fixed positive power of $T$. Thus we may exchange sides and vary $J$ primes of $B$.
+
+In either orientation group the variable primes in intervals $[R_i,2R_i)$ by successive doublings starting at the applicable lower endpoint, $T$ or $T^{1-\eta}$. Write $R=\prod_i R_i$. Count the fixed part using (8) with $W=Y/(gR)$, which is admissible since $\log R=O_J(L(Y))$. For each choice the sum of the tuple bounds over the available $d\ge H$ is $O_J(R/H)$. There are $O_J((\log Y)^J)$ choices of intervals. Including the large-denominator case, the bound per $g$ and shift pair is therefore
+
+$$
+\frac Yg\exp\left(-\left(\delta u+\frac1{2u}-o(1)\right)L(Y)\right).
+$$
+
+Finally $\delta u+1/(2u)\ge\sqrt{2\delta}$. Sum over $g$, shifts and dyadic intervals, then let $\delta$ approach $1/2$ from below. This proves the cycle count. For both square conditions substitute $Y=\sqrt X\log X$ and use $L(Y)=(1/\sqrt2+o(1))L(X)$ to obtain the stated bound.
+
+codex
+`flat_lift.md` addresses #1150. For #307, I’ve checked why an opposite side with 65 primes is impossible, and I’m checking how `four.py` handles primes beyond its finite list.
+codex
+**Verdict: no mathematical counterexample or unsound pruning found by inspection.** The ≥70 conclusion remains conditional on the numerical checks passing.
+
+### `four.py`
+
+- **Parity is essential.** Once the odd four-prime side is excluded, \(A\) is even and \(B\) odd. Hence \(A=D(B)\equiv\omega(B)\pmod2\), excluding 65 opposite primes.
+- **The continued-fraction bound looks sound**, including for negative rational reference values. The proof should explicitly establish the separation lemma for distinct rational approximants.
+- **The main missing derivation is `cover`.** Write \(H\) for the remaining omitted product, \(X\) for the inserted product excluding the largest prime \(L\), and \(D\) for the current base product. The exact error is
+  \[
+  \delta=\frac{d^2H}{uDXL}.
+  \]
+  Applying separation before and after including \(1/L\) gives
+  \[
+  L<2CH^2X^2,\qquad uD\le Cd^2H^3XL,
+  \]
+  contradicting the successful `cover` inequality. The first bound uses \(\delta<1/L\), which the test itself guarantees.
+- The `penultimate` rounding allowance, finite cutoff and \(10^{12}\) cap appear conservative and valid.
+
+### `flat_lift.md`
+
+This concerns Erdős #1150 independently. I found no internal gap in the moment estimates, sampling-without-replacement argument or tensor amplification. The external seed theorems remain unverified.
+
+**Recommendation:** Add the explicit separation and branch-coverage lemmas accompanying `four.py`. They are the principal missing pieces of a standalone proof. I did not execute any checks.
+tokens used
+21,567
+**Verdict: no mathematical counterexample or unsound pruning found by inspection.** The ≥70 conclusion remains conditional on the numerical checks passing.
+
+### `four.py`
+
+- **Parity is essential.** Once the odd four-prime side is excluded, \(A\) is even and \(B\) odd. Hence \(A=D(B)\equiv\omega(B)\pmod2\), excluding 65 opposite primes.
+- **The continued-fraction bound looks sound**, including for negative rational reference values. The proof should explicitly establish the separation lemma for distinct rational approximants.
+- **The main missing derivation is `cover`.** Write \(H\) for the remaining omitted product, \(X\) for the inserted product excluding the largest prime \(L\), and \(D\) for the current base product. The exact error is
+  \[
+  \delta=\frac{d^2H}{uDXL}.
+  \]
+  Applying separation before and after including \(1/L\) gives
+  \[
+  L<2CH^2X^2,\qquad uD\le Cd^2H^3XL,
+  \]
+  contradicting the successful `cover` inequality. The first bound uses \(\delta<1/L\), which the test itself guarantees.
+- The `penultimate` rounding allowance, finite cutoff and \(10^{12}\) cap appear conservative and valid.
+
+### `flat_lift.md`
+
+This concerns Erdős #1150 independently. I found no internal gap in the moment estimates, sampling-without-replacement argument or tensor amplification. The external seed theorems remain unverified.
+
+**Recommendation:** Add the explicit separation and branch-coverage lemmas accompanying `four.py`. They are the principal missing pieces of a standalone proof. I did not execute any checks.

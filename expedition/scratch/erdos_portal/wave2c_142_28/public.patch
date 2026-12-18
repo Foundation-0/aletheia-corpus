@@ -1,0 +1,1862 @@
+From d32f1dc4b1d88e76bc5993a7f1ece2af625dacb7 Mon Sep 17 00:00:00 2001
+From: Ahraz Arifuddin <shahid@askaconsult.com>
+Date: Fri, 18 Dec 2026 00:43:39 -0600
+Subject: [PATCH] Bound four-term progressions in dimension five and prove
+ quadratic horizons for additive bases
+
+---
+ erdos_142_28/README.md         |  33 +++++
+ erdos_142_28/aux_oracle.py     | 118 +++++++++++++++++
+ erdos_142_28/checks.py         | 136 ++++++++++++++++++++
+ erdos_142_28/fibres.md         |  94 ++++++++++++++
+ erdos_142_28/fibres.py         | 152 ++++++++++++++++++++++
+ erdos_142_28/horizon_oracle.py |  66 ++++++++++
+ erdos_142_28/horizons.md       | 164 ++++++++++++++++++++++++
+ erdos_142_28/horizons.py       |  59 +++++++++
+ erdos_142_28/moment_oracle.py  |  89 +++++++++++++
+ erdos_142_28/moments.md        | 122 ++++++++++++++++++
+ erdos_142_28/moments.py        |  95 ++++++++++++++
+ erdos_142_28/normal_oracle.py  | 198 +++++++++++++++++++++++++++++
+ erdos_142_28/rows.json         |  73 +++++++++++
+ erdos_142_28/transversals.md   | 223 +++++++++++++++++++++++++++++++++
+ erdos_142_28/verify.py         | 108 ++++++++++++++++
+ 15 files changed, 1730 insertions(+)
+ create mode 100644 erdos_142_28/README.md
+ create mode 100644 erdos_142_28/aux_oracle.py
+ create mode 100644 erdos_142_28/checks.py
+ create mode 100644 erdos_142_28/fibres.md
+ create mode 100644 erdos_142_28/fibres.py
+ create mode 100644 erdos_142_28/horizon_oracle.py
+ create mode 100644 erdos_142_28/horizons.md
+ create mode 100644 erdos_142_28/horizons.py
+ create mode 100644 erdos_142_28/moment_oracle.py
+ create mode 100644 erdos_142_28/moments.md
+ create mode 100644 erdos_142_28/moments.py
+ create mode 100644 erdos_142_28/normal_oracle.py
+ create mode 100644 erdos_142_28/rows.json
+ create mode 100644 erdos_142_28/transversals.md
+ create mode 100644 erdos_142_28/verify.py
+
+diff --git a/erdos_142_28/README.md b/erdos_142_28/README.md
+new file mode 100644
+index 0000000..a4c5bb7
+--- /dev/null
++++ b/erdos_142_28/README.md
+@@ -0,0 +1,33 @@
++# Progression-free sets and delayed additive bases
++
++How much does a single missing direction cost? For a four-term progression in $(\mathbb Z/4\mathbb Z)^5$, two parity fibres must realise the same shift. On an integer interval a missing point in an otherwise complete residue class forces transversal points at distances divisible by the possible steps. The two descriptions give different bounds for variants of [Erdős 142](https://www.erdosproblems.com/142).
++
++For [Erdős 28](https://www.erdosproblems.com/28) the starting point of coverage matters. A basis can hide many small sums below that point. The question here is how far it can then keep every ordered count between one and a fixed cap.
++
++| Setting | Result | Proof |
++|---|---|---|
++| Four distinct terms in $(\mathbb Z/4\mathbb Z)^5$ | $424\le r_4\le450$. At most 24 parity fibres admit separating characters. The maximum with 24 such fibres is 424. | [Classification and counting](fibres.md) |
++| Prime length $p$, $K=\lceil\log_2 p\rceil\ge256$ | $r_p(p(p-1)+s)=(p-1)^2$ for $0\le s\le 1+\lfloor p/(2^{22}K^2)\rfloor$. There is also a finite criterion, with examples starting at $p=173$ for excess three. | [Transversals and multiplicities](transversals.md) |
++| Ordered cap $4\le B\le7$ on $[m,N]$ only | The largest attainable $N$ has order $(m+1)^2$. With cap four and start 13 or 14 the unique extremal prefix ends at 115. | [Construction, explicit bounds and exact tables](horizons.md) · [Upper bound through seven](moments.md) |
++| Upper Abel density of missing sums | Density at most $4749368159/750000000000$ forces limsup at least eight. The analogous threshold for six is $123888868159/500000000000$. | [Degree-eight moment certificate](moments.md) |
++
++These are research proofs submitted for review. They leave both the fixed-length asymptotic formula and unboundedness for arbitrary asymptotic bases open. The density calculation improves constants in Hesse's method. The conclusion of eight for cofinite coverage is hers. Each note gives the specific prior results used and distinguishes the statements proved here.
++
++## Reproduction
++
++From this directory run the following with Python 3.11 or later. No installation or network access is needed.
++
++```sh
++python3 -I -B verify.py
++python3 -I -O -B verify.py
++python3 -I -B -W error verify.py
++```
++
++Each command prints the same JSON. The [driver](verify.py) compares four independently implemented programs running in separate interpreters. The only shared numerical input file is [the five moment rows](rows.json).
++
++* [Fibre equations](fibres.py) and [exact cover](normal_oracle.py) classify the omissions, count compatible assignments and test completions.
++* [Binary decisions](horizons.py) and [successive elements](horizon_oracle.py) enumerate 25 finite cases with their extremal support counts.
++* [Power sums](moments.py) and [polarisation](moment_oracle.py) compute the squared means and all 44 nonzero coefficients as fractions.
++* [Supporting calculations](checks.py) and [independent counts](aux_oracle.py) compare the Clebsch bounds, Sidon sums, small transversal counts and least common multiples. The driver also checks arithmetic inequalities and rejects 17 altered inputs. For instance, changing the tail offset preserves its spacing and Sidon property but can destroy the cap.
++
++The finite searches are part of the proofs of the five-dimensional and small-horizon results. The general interval and analytic estimates are proved in the notes. The computations test their constants and examples.
+diff --git a/erdos_142_28/aux_oracle.py b/erdos_142_28/aux_oracle.py
+new file mode 100644
+index 0000000..8b7fd19
+--- /dev/null
++++ b/erdos_142_28/aux_oracle.py
+@@ -0,0 +1,118 @@
++"""Additional independent finite counts by graph search and polynomial evaluation."""
++
++import json
++from math import isqrt
++
++
++def clebsch():
++    """Extend independent sets by their common admissible neighbours."""
++    steps = {1, 2, 4, 8, 15}
++    layers = [[()]]
++    for _ in range(6):
++        layer = []
++        for group in layers[-1]:
++            choices = set(range(1 + max(group, default=-1), 16))
++            for a in group:
++                choices.difference_update(a ^ step for step in steps)
++            layer.extend(group + (x,) for x in sorted(choices))
++        layers.append(layer)
++
++    def size(left, right):
++        return len({x ^ y for x in left for y in right})
++
++    return [len(layers[k]) for k in (4, 5, 6)] + [
++        min(size(a, a) for a in layers[5]),
++        min(size(a, b) for a in layers[5] for b in layers[4]),
++    ]
++
++
++def sidon(p):
++    """Recover convolution coefficients as digits of a single squared integer."""
++    alphabet = set(range(5 * p))
++    alphabet.update(4 * p * i + 2 * p + i**2 % p for i in range(1, p + 1))
++    # Each first summand determines the second, so this radix prevents carries.
++    width = (len(alphabet).bit_length() + 7) // 8
++    data = bytearray(width * (1 + max(alphabet)))
++    for a in alphabet:
++        data[width * a] = 1
++    square = int.from_bytes(data, "little") ** 2
++    digits = square.to_bytes(2 * len(data), "little")
++    counts = [int.from_bytes(digits[i:i + width], "little")
++              for i in range(width * (10 * p - 1), width * (4 * p**2 + 7 * p), width)]
++    return [p, min(counts), max(counts), sum(counts)]
++
++
++def transversal(p, s):
++    """Branch on the first selected vertex in an uncovered progression."""
++    n = p * (p - 1) + s
++    universe = (1 << n) - 1
++    edges = []
++    for step in range(1, 1 + (n - 1) // (p - 1)):
++        for start in range(n - (p - 1) * step):
++            edges.append(sum(1 << j for j in range(start, start + p * step, step)))
++    classes = [sum(1 << j for j in range(a, n, p)) for a in range(p)]
++
++    def visit(chosen, available, pending, budget):
++        if not pending:
++            yield chosen
++            return
++        if budget == 0:
++            return
++        # A disjoint collection of residual edges gives a lower bound.
++        occupied = 0
++        needed = 0
++        smallest = p + 1
++        for edge in pending:
++            candidates = edge & available
++            if not candidates:
++                return
++            if not candidates & occupied:
++                occupied |= candidates
++                needed += 1
++                if needed > budget:
++                    return
++            if candidates.bit_count() < smallest:
++                smallest = candidates.bit_count()
++                pivot = candidates
++        while pivot:
++            bit = pivot & -pivot
++            pivot -= bit
++            available ^= bit
++            remaining = [edge for edge in pending if not edge & bit]
++            yield from visit(chosen | bit, available, remaining, budget - 1)
++
++    # Disjoint consecutive blocks supply the starting lower bound.
++    for budget in range(n // p, n + 1):
++        total = rigid = 0
++        for mask in visit(0, universe, edges, budget):
++            total += 1
++            rigid += any(mask & residue == residue for residue in classes)
++        if total:
++            return [p, s, budget, total, rigid]
++    raise AssertionError("no transversal found")
++
++
++def finite(p, excess):
++    """Multiply the largest prime powers that fit in the run."""
++    length = -((1 + excess - p) // (1 + excess))
++    multiple = 1
++    for q in range(2, length + 1):
++        if all(q % d for d in range(2, isqrt(q) + 1)):
++            power = q
++            while power * q <= length:
++                power *= q
++            multiple *= power
++    return [p, excess, length, multiple // p**(2 * (excess + 1))]
++
++
++def verify():
++    return {
++        "clebsch": clebsch(),
++        "sidon": [sidon(p) for p in (3, 5, 7, 11, 17, 31, 61)],
++        "transversal": [transversal(p, s) for p, s in ((5, 0), (5, 1), (5, 2), (7, 0), (7, 1))],
++        "finite": [finite(p, e) for p, e in ((101, 3), (173, 3), (1009, 7), (10007, 22))],
++    }
++
++
++if __name__ == "__main__":
++    print(json.dumps(verify(), sort_keys=True))
+diff --git a/erdos_142_28/checks.py b/erdos_142_28/checks.py
+new file mode 100644
+index 0000000..574d55b
+--- /dev/null
++++ b/erdos_142_28/checks.py
+@@ -0,0 +1,136 @@
++"""Exact supporting calculations for the three estimates."""
++
++from fractions import Fraction as Q
++from itertools import combinations, product
++from math import factorial, isqrt, lcm
++
++
++def check(ok, reason):
++    if not ok:
++        raise AssertionError(reason)
++
++
++def clebsch():
++    def size(x, y):
++        return len({i ^ j for i in x for j in y})
++
++    def independent(k):
++        return [s for s in combinations(range(16), k)
++                if all((x ^ y).bit_count() in (2, 3) for x, y in combinations(s, 2))]
++
++    a, b, c = map(independent, (4, 5, 6))
++    return [len(a), len(b), len(c), min(size(x, x) for x in b),
++            min(size(x, y) for x in b for y in a)]
++
++
++def charge():
++    # The last column is the maximum number of directions credited.
++    # Size nine has the same credit ceiling as ten and is dominated.
++    options = [(10, 10), (8, 24)] + [(a, 32-a-int(a == 7)) for a in range(1, 8)] + [(0, 31)]
++    check(all(7*a+b <= 80 for a, b in options), "dual coefficient")
++    best = 0
++    for g in range(2):
++        for h in range(24-3*g):
++            states = {16*h: 32*g+16*h}
++            for _ in range(32-g-h):
++                nxt = {}
++                for b, total in states.items():
++                    for x, y in options:
++                        nxt[b+y] = max(nxt.get(b+y, 0), total+x)
++                states = nxt
++            cost = max(0, (h-2*(6-g))//2)
++            best = max([best] + [t for b, t in states.items() if b >= 496+cost])
++    check(best == 450 and 32 + 21*16 + 10*8 == 448, "integer relaxation")
++    return best
++
++
++def sidon(p, offset=2):
++    a = list(range(5*p)) + [4*p*i + offset*p + i*i % p for i in range(1, p+1)]
++    check(len(set(a)) == len(a), "overlapping supports")
++    r = [0]*(2*max(a)+1)
++    for i in a:
++        for j in a:
++            r[i+j] += 1
++    values = r[10*p-1:4*p*p+7*p]
++    check(min(values) > 0 and max(values) <= 4, "Sidon interval")
++    return [p, min(values), max(values), sum(values)]
++
++
++def finite(p, e):
++    check(all(p % i for i in range(2, isqrt(p)+1)), "nonprime")
++    length = (p-1)//(1+e)
++    gap = length-1-e
++    check(gap > 0 and gap**2 > 4*(p-1), "short singleton run")
++    return [p, e, length, lcm(*range(1, length+1)) // p**(2*(e+1))]
++
++
++def transversals(p, s):
++    n = p*(p-1)+s
++    # Pick the first hit of each ordinary block. Fill the spare slots
++    # with later hits of the same blocks or sites of the terminal piece.
++    columns = [set(range(r, n, p)) for r in range(p)]
++    edges = [set(range(a, a+p*d, d)) for d in range(2, p+1)
++             for a in range(n-(p-1)*d)]
++    for spare in range(s+1):
++        total = rigid = 0
++        for residues in product(range(p), repeat=p-1):
++            if sum(y > x for x, y in zip(residues, residues[1:])) > spare:
++                continue
++            chosen = [i*p+r for i, r in enumerate(residues)]
++            available = [x for i, j in enumerate(chosen) for x in range(j+1, (i+1)*p)]
++            available.extend(range(n-s, n))
++            for extra in combinations(available, spare):
++                sites = sorted(chosen + list(extra))
++                if n-sites[-1] > p or any(y-x > p for x, y in zip(sites, sites[1:])):
++                    continue
++                hit = set(sites)
++                if all(not hit.isdisjoint(a) for a in edges):
++                    total += 1
++                    rigid += any(c <= hit for c in columns)
++        if total:
++            return [p, s, p-1+spare, total, rigid]
++    raise AssertionError("missing minimum")
++
++
++def estimates():
++    def series(x, k):
++        return sum(Q(x)**i/factorial(i) for i in range(k+1))
++
++    check(series(5, 6) > 100 and series(Q(1024, 289), 9) > 34, "exponential tail")
++    check(8-Q(640, 867)-Q(2809, 400)-Q(8, 34) == Q(1397, 346800), "limsup")
++    check(Q(1, 4096)+Q(9, 64)+Q(1, 100) < Q(5, 32), "lost sums")
++    check(Q(5, 4)+Q(3, 1000)+Q(45, 128) < Q(7, 4), "centred estimate")
++    check(80*(Q(1, 2**22)+Q(1, 2**14)) < Q(1, 200), "binary path loss")
++    check(2**255 > 2**63 * 256**9 and 257**9 < 2*256**9, "growth induction")
++    check(Q(27, 16)**2 > 2 and Q(1, 6)**2*(1-Q(4, 6)) == Q(1, 108), "integral")
++    for n in (2**255+1, 2**256, 2**256+1, 2**521-1):
++        k = (n-1).bit_length()
++        degree = 12*k+72
++        q = 2*degree+2
++        e = n//(2**22*k*k)
++        j = (n//(2**14*k)).bit_length()-1
++        m = 2**j
++        failed = 3*q*(j*e+m-1)
++        h = max(1, m*failed//(n-1))
++        check(200*failed < n-1 and 200*h <= m and m-h > e+2, "path budget")
++        check(m**3 > n*n*(4*degree)**3, "interpolation gap")
++        check(96*h < m//2 and 10*(e+1)*k <= m//2-1, "trimming and divisor budget")
++    # A matched negative control. Replacing the hit in column zero
++    # leaves a progression of step p.
++    for p in (5, 7, 11):
++        for s in (1, 2):
++            n = p*(p-1)+s
++            short = set(range(p-1, n, p))
++            good = short | set(range(s))
++            bad = short | set(range(1, s+1))
++            def hits(z):
++                return all(any(a+i*d in z for i in range(p))
++                           for d in range(1, p+1) for a in range(n-(p-1)*d))
++            check(len(good) == len(bad) and hits(good) and not hits(bad), "column swap")
++
++
++def verify():
++    estimates()
++    return dict(clebsch=clebsch(), sidon=[sidon(p) for p in (3, 5, 7, 11, 17, 31, 61)],
++                finite=[finite(p, e) for p, e in ((101, 3), (173, 3), (1009, 7), (10007, 22))],
++                transversal=[transversals(p, s) for p, s in ((5, 0), (5, 1), (5, 2), (7, 0), (7, 1))])
+diff --git a/erdos_142_28/fibres.md b/erdos_142_28/fibres.md
+new file mode 100644
+index 0000000..9dac663
+--- /dev/null
++++ b/erdos_142_28/fibres.md
+@@ -0,0 +1,94 @@
++# How many parity fibres can carry a separating character?
++
++Let $V=\mathbb F_2^5$. Write a subset of $(\mathbb Z/4\mathbb Z)^5$ as $p+2F_p$ over indices $p\in V$, where $F_p\subseteq V$ and each bit is lifted to zero or one. Put
++
++$$
++B_p=\{d\in V\setminus\{0\} : F_p\cap(F_p+d)=\varnothing\}.
++$$
++
++Call an index separated if some nonzero linear form $v_p$ is one throughout $B_p$. An empty $B_p$ qualifies. This convention is important when $|F_p|>16$.
++
++**Theorem.** In a set with no four distinct terms in arithmetic progression, at most 24 indices are separated. With 24 separated indices the maximum size is **424**, attained with 24 hyperplane fibres. Without the separation hypothesis,
++
++$$
++424\le r_4((\mathbb Z/4\mathbb Z)^5)\le450.
++$$
++
++In particular the same upper density $450/1024$ holds in every dimension at least five by partition into cosets. For comparison, [Karam's asymptotic result](https://arxiv.org/abs/2612.27199) gives exponential decay with dimension. The finite estimate here does not address the asymptotic formula on integer intervals.
++
++## The reduction
++
++We use [Elsholtz and Pach, Lemma 5.2 and Theorem 3.5](https://arxiv.org/abs/1903.08266) for context. They already gave the fibre criterion and the dimension-four value 128. [Donahue's argument](https://github.com/0thernes/erdos142-z4-4-exact128-hadamard/blob/4a2fc1396add84a07c68af23e4446991467c6341/paper/main.tex) uses compatible hyperplane normals and a rank bound. [The earlier dimension-five calculation](https://github.com/0thernes/erdos142-z4-4-exact128-hadamard/pull/1) gave 476 and the anchored test used below.
++
++For $p\ne q$, at least one of $B_p,B_q$ must contain $p+q$. Indeed, given the first two sites in those fibres, doubling their difference shifts the high bits of each by $p+q$. The shifted sites are the third and fourth terms. Conversely two pairs with this shift give such a progression. A difference of order two would repeat both sites, which is why we require $2d\ne0$.
++
++On separated indices this gives the necessary compatibility condition
++
++$$
++v_p(p+q)=1\quad\text{or}\quad v_q(p+q)=1.
++$$
++
++Replacing a separated fibre by $\ker v_p$ preserves all its missing differences. The replacement can enlarge a small fibre or shrink a fibre larger than half.
++
++### Two local facts
++
++1. In dimension four, at most 11 nonzero indices $q$ can carry compatible forms with $v_q(q)=1$. For twelve indices the omitted nonzero triple is equivalent to $\{1,2,3\}$ or $\{1,2,4\}$ in binary labelling, according to its rank. Both searches fail and eleven are attainable. Consequently each $p+\ker v_p$ with $p$ separated contains at most 12 separated indices including $p$. Translate by $p$ and restrict the other forms to $\ker v_p$ to see this.
++
++2. For any unseparated fibre of size $a$, write $b=|B_p|$. Then $a\le10$. If $a\ge9$, then $b\le10$. Otherwise $b\le32-a$, with $b\le24$ also at $a=7$. For the last assertion equality $|F_p+F_p|=|F_p|$ for nonempty $F_p$ would make a translate containing zero a subgroup.
++
++To prove the second fact, inconsistency of $v(d)=1$ on the missing directions gives an odd zero-sum subset by binary elimination. A shortest one is minimally dependent, hence has size three or five. A triangle forces at most one site per coset of its two-dimensional span, giving $a\le8$. In the other case choose a basis of the four-dimensional span so the forbidden steps are $1,2,4,8,15$. The two cosets give two independent sets in the Clebsch graph. Enumerating subsets gives 120, 16 and 0 independent sets of sizes 4, 5 and 6. Each independent five-set has self-sumset size at least 11, and the sum of any such five-set and any independent four-set has size at least 11. These two sumsets lie in distinct cosets after restoring the lifts. Thus for $a\ge9$ at least 22 directions including zero occur. Both [subset enumeration](checks.py) and [graph extension](aux_oracle.py) check these small facts.
++
++## The finite classification
++
++For 25 or 24 separated indices classify the seven or eight omissions up to affine equivalence. A translation and a basis change send a maximal affine frame to $0,e_1,\ldots,e_r$ with $3\le r\le5$. The remaining points lie in this span. [The primary program](fibres.py) varies every extra subset and takes the orbit under all choices of ordered frame. [The oracle](normal_oracle.py) instead compares the binary relation spaces after appending a coordinate one. Matching these kernels up to a column permutation gives a linear isomorphism of the column spans preserving the last coordinate, hence an affine equivalence extending to the ambient space.
++
++For each selected $p$ start with all nonzero forms whose affine kernel through $p$ contains at most twelve selected indices. Branch on an index with fewest options. When fixing $v_p$, every other index $q$ with $v_p(p+q)=0$ must retain only forms taking value one on $p+q$. The oracle instead solves an exact cover problem with one mandatory column per index and an optional column per pair, occupied by a row when it fails to separate the pair. No pair can be occupied twice.
++
++| Omissions | Affine types | Types admitting assignments | Assignments per feasible representative |
++|---|---:|---:|---|
++| 7 | 5 | 0 | none |
++| 8 | 8 | 2 | 4096 on $\{0,\ldots,7\}$ and 512 on $\{0,\ldots,6,8\}$ |
++
++Larger families restrict to 25 indices. For a 24-index assignment, no selected fibre can exceed 16. Otherwise every form works there, whereas averaging its kernel over all nonzero forms gives $1+23\cdot15/31>12$ selected indices.
++
++For an omitted index $q$ form the compulsory missing set
++
++$$
++C_q=\{p+q : p\text{ selected},\ v_p(p+q)=0\}.
++$$
++
++Each $C_q$ contains a triangle in every assignment above, so every remaining fibre has size at most eight. To test if $d$ must occur in a fibre of size at least five, translate five sites to include zero and test whether four more can be chosen avoiding all differences in $C_q\cup\{d\}$. Join two omitted indices if their mutual direction must occur at both. The check finds an edge in every triple. Independently the oracle intersects difference sets of admissible five-sets and finds a clique on seven indices. Thus at most two remaining fibres exceed four, and
++
++$$
++24\cdot16+2\cdot8+6\cdot4=424.
++$$
++
++The function `build` in [fibres.py](fibres.py) gives the matching set explicitly. The oracle checks a second construction. All counts here concern assignments on representatives, without multiplying by orbit sizes.
++
++## Charging missing directions
++
++At most one fibre exceeds 16 since two such fibres would realise every difference. Denote its presence by $g\in\{0,1\}$ and count the other separated indices by $h$. If $g=1$ translate that exceptional index to zero. Then all $h$ forms are anchored, $v_p(p)=1$, and $h\le21$. Indeed, retain 22 if possible. Every linear hyperplane contains at most 11 of these by restriction. Thus among the nine omitted nonzero vectors each linear form has weight $w\le5$. Over all 32 forms,
++
++$$
++\sum w=144,\qquad \sum w^2=9\cdot16+9\cdot8\cdot8=720,
++$$
++
++by pairwise independence on distinct nonzero vectors. Hence $\sum w(5-w)=0$, impossible as five does not divide 144.
++
++When $g=1,h=21$, the forms are distinct and the dual configuration is anchored too. Indeed its forms are evaluation at the original indices, and compatibility in anchored coordinates says $v_p(q)v_q(p)=0$. For any remaining index $q$, at most 11 selected forms vanish at $q$ by the same restriction. Thus at least ten forms take value one at $q$, forcing distinct missing directions $p+q$ there. The exceptional fibre also forces $q$ itself. By the local facts all ten remaining fibres have size at most eight, giving $32+21\cdot16+10\cdot8=448$.
++
++We can now assume $h+3g\le23$ by the 424 estimate. Credit a separated ordinary index with all 16 directions on which its form equals one. Credit the exceptional index with zero and each unseparated one with $b$ actual missing directions. The total credit $C$ covers all $\binom{32}2=496$ pairs. For an unseparated index $7a+b\le80$ by the local facts. The corresponding bounds for the two other types are 128 and 224. Thus for total size $S$,
++
++$$
++7S+C\le2560+48(h+3g).
++$$
++
++If $h+3g\le22$ this already gives $S\le445$. At equality $h+3g=23$, count duplicate credits. On the $h$ ordinary separated indices put $M_{pq}=1+v_p(p+q)$ over $\mathbb F_2$. It has rank at most $6-g$ by affine evaluation, using the anchored form when $g=1$. If $W$ is the adjacency matrix of doubly credited pairs on these indices then
++
++$$
++W=J+I+M+M^\top,
++$$
++
++where $J$ is all ones. Every edge contributes rank at most two, so the number of duplicates is at least $\lceil(h-1-2(6-g))/2\rceil=5$ for either choice of $g$. The gross budget is $2560+48\cdot23=3664$, giving $S\le451$.
++
++To finish, with all ordinary separated fibres at 16, the exceptional one at 32 when present, and all unseparated fibres at ten, the total is $458+4g$ and the credit ceiling is $458-28g$. Each two-site loss from ten to eight buys at most 14 additional credits. A one-site loss buys none, and at three sites the same ceiling of 14 holds. Larger losses buy at most 21. To reach size at least 451 one may lose at most $7+4g$ sites. This buys at most $42+28g$ credits because a loss of $l$ buys at most $14\lfloor l/2\rfloor$. That gives only 500, contradicting the required 501. The integer relaxation itself attains 450 with 23 ordinary separated, five size-ten and four size-eight fibres. This last profile certifies sharpness only for the relaxation.
+diff --git a/erdos_142_28/fibres.py b/erdos_142_28/fibres.py
+new file mode 100644
+index 0000000..2432a9e
+--- /dev/null
++++ b/erdos_142_28/fibres.py
+@@ -0,0 +1,152 @@
++"""Classify the omitted indices by affine frames, then propagate linear equations."""
++
++from functools import cache
++from itertools import combinations, permutations
++
++
++def require(ok, message):
++    if not ok:
++        raise AssertionError(message)
++
++
++def frames(holes, dim):
++    """All images obtained by sending an ordered affine basis to the standard one."""
++    for origin in holes:
++        for axes in permutations(holes - {origin}, dim):
++            inverse = {0: 0}
++            for i, axis in enumerate(axes):
++                step = origin ^ axis
++                if step in inverse:
++                    break
++                inverse.update({x ^ step: y + (1 << i) for x, y in inverse.items()})
++            else:
++                yield frozenset(inverse[x ^ origin] for x in holes)
++
++
++def models(k):
++    for d in (3, 4, 5):
++        frame = {0} | {1 << i for i in range(d)}
++        seen = set()
++        for extra in combinations(sorted(set(range(1 << d)) - frame), k - len(frame)):
++            holes = frozenset(frame.union(extra))
++            if holes not in seen:
++                seen.update(frames(holes, d))
++                yield holes
++
++
++def odd(x, y):
++    return (x & y).bit_count() % 2
++
++
++ONE = [sum(1 << y for y in range(32) if odd(x, y)) for x in range(32)]
++
++
++def assignments(points, anchor=False):
++    # At p store a bit for each possible v_p. Choosing v_p may impose a
++    # single equation on v_q, which is just an intersection of two masks.
++    initial = {}
++    for p in points:
++        if anchor:
++            initial[p] = ONE[p] & 65535
++        else:
++            initial[p] = sum(1 << v for v in range(1, 32)
++                             if sum(odd(v, p ^ q) for q in points) >= len(points) - 12)
++    chosen = {}
++
++    def visit(domains):
++        if not domains:
++            yield chosen.copy()
++            return
++        p = min(domains, key=lambda q: domains[q].bit_count())
++        choices = domains.pop(p)
++        while choices:
++            bit = choices & -choices
++            choices -= bit
++            nxt = domains.copy()
++            for q, allowed in domains.items():
++                direction = ONE[p ^ q]
++                if not bit & direction:
++                    nxt[q] = allowed & direction
++                    if not nxt[q]:
++                        break
++            else:
++                chosen[p] = bit.bit_length() - 1
++                yield from visit(nxt)
++                del chosen[p]
++
++    yield from visit(initial)
++
++
++@cache
++def can_reach_five(banned):
++    # A translated fibre has 0. Try to adjoin a four-clique to it.
++    pool = [x for x in range(1, 32) if x not in banned]
++    for a, b in combinations(pool, 2):
++        if a ^ b in banned:
++            continue
++        rest = [c for c in pool if c > b and a ^ c not in banned and b ^ c not in banned]
++        if any(c ^ d not in banned for c, d in combinations(rest, 2)):
++            return True
++    return False
++
++
++@cache
++def compulsory(banned, directions):
++    require(any(a ^ b in banned for a, b in combinations(banned, 2)), "triangle")
++    return {x for x in directions if not can_reach_five(banned | {x})}
++
++
++def extension(holes, normals):
++    must = {}
++    for q in holes:
++        banned = frozenset(q ^ p for p, v in normals.items() if not odd(q ^ p, v))
++        must[q] = compulsory(banned, frozenset(p ^ q for p in holes - {q}))
++    # Independent subsets of the obstruction graph have size at most two.
++    for triple in combinations(holes, 3):
++        require(any(p ^ q in must[p] & must[q] for p, q in combinations(triple, 2)),
++                "three fibres could all exceed four")
++
++
++def build():
++    data = {7: 3, 11: 5, 19: 14, 20: 1, 14: 3, 30: 24, 25: 2, 28: 30,
++            22: 18, 12: 12, 16: 7, 13: 25, 9: 31, 15: 10, 10: 22, 17: 8,
++            21: 20, 23: 27, 24: 11, 18: 29, 26: 4, 27: 17, 29: 13, 31: 23}
++    result = {p: {x for x in range(32) if not odd(x, v)} for p, v in data.items()}
++    result.update({0: {0, 3, 8, 11}, 1: set(range(8)), 2: {0, 7, 10, 13},
++                   3: {0, 5, 11, 14}, 4: {0, 1, 12, 13}, 5: {0, 5, 8, 13},
++                   6: {0, 4, 10, 14}, 8: set(range(8))})
++    return result
++
++
++def check_set(fibres):
++    require(set(fibres) == set(range(32)) and sum(map(len, fibres.values())) == 424,
++            "wrong construction size")
++    # Double the step from an arbitrary first point to an arbitrary second.
++    for p, q in combinations(range(32), 2):
++        shift = p ^ q
++        if any(x ^ shift in fibres[p] for x in fibres[p]):
++            require(all(y ^ shift not in fibres[q] for y in fibres[q]), "four distinct terms")
++
++
++def verify():
++    base = set(range(1, 16))
++    for holes in ({1, 2, 3}, {1, 2, 4}):
++        require(next(assignments(base - holes, True), None) is None, "anchored twelve")
++    require(next(assignments(base - {1, 2, 3, 4}, True), None) is not None, "eleven")
++    census = []
++    sizes = []
++    for k in (7, 8):
++        reps = list(models(k))
++        sizes.append(len(reps))
++        for holes in reps:
++            count = 0
++            for normals in assignments(set(range(32)) - holes):
++                require(k == 8, "twenty-five")
++                extension(holes, normals)
++                count += 1
++            if count:
++                census.append(count)
++    check_set(build())
++    require(sizes == [5, 8] and sorted(census) == [512, 4096], "wrong census")
++    return dict(anchored=11, compatible=24, types=sizes[0], eight_types=sizes[1],
++                families=sorted(census, reverse=True), completion=424)
+diff --git a/erdos_142_28/horizon_oracle.py b/erdos_142_28/horizon_oracle.py
+new file mode 100644
+index 0000000..d8483b8
+--- /dev/null
++++ b/erdos_142_28/horizon_oracle.py
+@@ -0,0 +1,66 @@
++"""Enumerate normalised supports by their successive elements."""
++
++import json
++
++
++def extremisers(start, end, cap):
++    """List every support containing 0 with ordered counts in [1, cap] on [start, end]."""
++    supports = []
++    counts = [0] * (2 * end + 1)
++    counts[0] = 1
++    chosen = [0]
++
++    def extend(gap):
++        while gap <= end and counts[gap]:
++            gap += 1
++        if gap > end:
++            # Further insertions can preserve feasibility. Count those separately.
++            if counts[end + 1] <= cap:
++                raise AssertionError(("extendible prefix", start, end, cap, chosen))
++            supports.append(tuple(chosen))
++
++        # The next element cannot exceed the first uncovered sum.
++        for new in range(chosen[-1] + 1, min(gap, end) + 1):
++            for old in chosen:
++                n = new + old
++                if start <= n <= end and counts[n] + 2 > cap:
++                    break
++            else:
++                # All prior sums are strictly below 2*new.
++                for old in chosen:
++                    counts[new + old] += 2
++                counts[2 * new] = 1
++                chosen.append(new)
++                extend(gap)
++                chosen.pop()
++                counts[2 * new] = 0
++                for old in chosen:
++                    counts[new + old] -= 2
++
++    extend(start)
++    if not supports:
++        raise AssertionError(("unattainable endpoint", start, end, cap))
++    return supports
++
++
++def check():
++    # These endpoints are targets. Enumeration verifies both attainability
++    # and a forced overflow at the very next sum for every extremiser.
++    targets = {
++        4: [55, 55, 59, 59, 59, 59, 59, 70, 70, 87, 87, 99, 99, 115, 115, 133],
++        5: [69, 69, 71, 71, 71, 71, 83, 83, 103],
++    }
++    rows = []
++    for cap, endpoints in targets.items():
++        for start, end in enumerate(endpoints):
++            words = extremisers(start, end, cap)
++            if cap == 4 and start in (13, 14):
++                unique = (*range(9), 17, 24, 30, 38, 49, 58, 67, 76, 85, 94, 103, 112)
++                if words != [unique]:
++                    raise AssertionError(("uniqueness", start, words))
++            rows.append([cap, start, end, len(words)])
++    return rows
++
++
++if __name__ == "__main__":
++    print(json.dumps(check()))
+diff --git a/erdos_142_28/horizons.md b/erdos_142_28/horizons.md
+new file mode 100644
+index 0000000..7585ce6
+--- /dev/null
++++ b/erdos_142_28/horizons.md
+@@ -0,0 +1,164 @@
++# How far can a basis keep its representation count between one and five?
++
++Write $r_A(n)$ for the number of ordered pairs in $A^2$ with sum $n$, including a diagonal pair once. For integers $m\ge 0$ and $B\in\{4,5\}$, let $H_B(m)$ be the largest $N\ge m$ for which some $A\subseteq\mathbb Z_{\ge0}$ satisfies
++
++$$
++1\le r_A(n)\le B \qquad (m\le n\le N).
++$$
++
++Both inequalities apply only on the indicated interval. Write $h_B(m)$ for the same maximum with $0\in A$ required. These maxima exist by the upper bound below and feasibility at $N=m$ with $A=\{0,m\}$.
++
++**Theorem.** Both maxima grow quadratically in $m$. More precisely, for $m\ge 40$,
++
++$$
++\frac{(m+1)^2}{100}<h_4(m)\le h_5(m)\le H_5(m)<640(m+512)^2.
++$$
++
++Also $h_4(m)\le H_4(m)\le H_5(m)$. The upper bound holds for every $m\ge0$. The [moment argument](moments.md) extends the quadratic order of growth to caps six and seven.
++
++Allowing large representation counts below $m$ changes the construction. A dense initial interval can supply a summand for every target up to quadratic scale, as long as the sums formed entirely within that interval lie below $m$. The upper bound comes from removing precisely the summands that could violate the cap at either end.
++
++[Problem 28](https://www.erdosproblems.com/28) asks for unbounded counts in every asymptotic basis. Finiteness of these two particular horizons already follows by compactness from the known asymptotic obstruction to cap five. Indeed, if the endpoints were unbounded, a diagonal subsequence of the indicator functions would stabilise on each finite prefix and furnish an infinite counterexample to that obstruction. Here the issue is how the endpoint depends on $m$. The argument leaves arbitrary caps open.
++
++## Lower bound by separating two kinds of overlap
++
++Let $p$ be an odd prime and let $u_i$ be the least nonnegative residue of $i^2$ modulo $p$. Put
++
++$$
++I=[0,5p-1]\cap\mathbb Z,\qquad t_i=4pi+2p+u_i\quad(1\le i\le p),
++\qquad T=\{t_1,\ldots,t_p\}.
++$$
++
++The set $T$ uses the quadratic residues of the [Erdős–Turán Sidon construction, §I](https://combinatorica.hu/~p_erdos/1941-01.pdf), with the spacing and offset chosen for $I$. If $t_i+t_j=t_k+t_l$, the residual sums are in $[0,2p-2]$, so $i+j=k+l$ and $u_i+u_j=u_k+u_l$. Reducing modulo $p$ gives $ij=kl$ in the field by subtracting the sums of squares from the squared sums and dividing by two. The two monic quadratics with these root pairs coincide, hence the two unordered pairs of indices coincide since $[1,p]$ contains each residue once.
++
++Take $A=I\cup T$. The intervals $t_i+I$ cover every integer from $6p+1$ to $4p^2+7p-1$ because consecutive gaps are at most $5p-1$. Only neighbouring intervals can overlap since $t_{i+2}-t_i\ge 7p+1$. Each overlap lies in
++
++$$
++[4p(i+1)+2p,\ 4p(i+1)+4p-2].
++$$
++
++Thus its residues modulo $4p$ avoid the entire sumset $T+T$, whose residues are in $[0,2p-2]$. On $[10p-1,4p^2+7p-1]$ no pair from $I^2$ contributes. Two mixed representations up to order use up the whole cap of four, and in that case there is no pair from $T^2$. Where just one mixed pair occurs, the Sidon property allows at most two further ordered representations. This proves the desired coverage and cap.
++
++For $m\ge40$, Bertrand's postulate gives a prime $q<p<2q$ with $q=\lfloor(m+1)/20\rfloor$. Then $10p-1\le m$ and $4p^2+7p-1>(m+1)^2/100$. Use the construction if $m\le 4p^2+7p-1$ and the single target $m$ otherwise.
++
++## Upper bound by truncation at both ends
++
++We use the centring $5/2$ from [Li and Zhang, Lemma 2 and Theorem 1](https://arxiv.org/abs/2605.30922) at a single radius. Their missing-density criterion gives the asymptotic obstruction cited above. The finite estimates here account for the sums lost by truncation.
++
++Suppose $1\le r_A(n)\le5$ on $[m,N]$ with $N\ge10M^2$, where
++
++$$
++M=8(m+512),\qquad \sigma=M^{-2},\qquad x=1-\sigma.
++$$
++
++Keep $D=A\cap[\lceil m/2\rceil,\lfloor N/2\rfloor]$. All sums of elements of $D$ lie in the controlled interval, so $r=r_D\le 5$ everywhere. Define $f(z)=\sum_{a\in D}z^a$ and
++
++$$
++\alpha=\sigma f(x)^2\le 5,\qquad
++\beta=\sigma\sum_{n\ge0}r(n)^2x^n,\qquad
++d=\sigma\sum_{n\ge0,\ r(n)=0}x^n .
++$$
++
++For $m\le n\le\lfloor N/2\rfloor$ a lost sum must have a representation with one summand below $\lceil m/2\rceil$ and the other in $D$, since two small summands add to less than $m$. Summing over all such pairs gives
++
++$$
++d\le\sigma m+\sigma\lceil m/2\rceil f(x)+x^{\lfloor N/2\rfloor+1}
++<\frac1{4096}+\frac9{64}+\frac1{100}<\frac5{32}.
++$$
++
++Here $\sqrt\alpha\le\sqrt5<9/4$, $\lceil m/2\rceil/M\le1/16$, and the tail is at most $e^{-5}<1/100$ by the exponential series through degree six. The odd counts occur exactly at $2a$ for $a\in D$. Their total weight is $\delta=\sigma f(x^2)\le\sqrt{5\sigma}<1/1000$. For $r=2,4$ the quantity $r^2-6r+8$ vanishes, for $r=1,3,5$ it is at most three, and for $r=0$ it equals eight. Consequently
++
++$$
++\beta\le 6\alpha-8+8d+3\delta.
++$$
++
++Use normalised angular measure $d\mu=d\theta/(2\pi)$, $-\pi\le\theta\le\pi$, and put $z=\sqrt{x}e^{i\theta}$, $K=(1-z)^{-1}$. The geometric series and Parseval give
++
++$$
++\sigma\int |f(z)^2-\tfrac52 K|^2\,d\mu
++=\beta-5\alpha+\frac{25}4
++\le\alpha-\frac74+8d+3\delta.
++$$
++
++To bound $\varepsilon=\sqrt\sigma\int |K|\,d\mu$, split at $|\theta|=\pi\sqrt\sigma$. On the inner arc apply Cauchy–Schwarz with $\int|K|^2\,d\mu=1/\sigma$. Outside, $|1-z|^2\ge4\sqrt{x}\sin^2(\theta/2)\ge\theta^2/\pi^2$, so the integral of $|K|^2$ there is at most $1/\sqrt\sigma$. Applying Cauchy–Schwarz again yields $\varepsilon\le2\sigma^{1/4}\le1/32$.
++
++By Parseval $\int|f(z)|^2\,d\mu=f(x)$. Thus the same left side is at least $(\sqrt\alpha-5\varepsilon/2)_+^2\ge\alpha-5\sqrt\alpha\,\varepsilon$ by Cauchy–Schwarz and the triangle inequality. Combining gives the contradiction
++
++$$
++\frac74\le8d+3\delta+5\sqrt\alpha\,\varepsilon
++<\frac54+\frac3{1000}+\frac{45}{128}<\frac74 .
++$$
++
++## Constants for large starts
++
++The same proofs give
++
++$$
++\liminf_{m\to\infty}\frac{h_4(m)}{m^2}\ge\frac1{25},
++\qquad
++\limsup_{m\to\infty}\frac{H_5(m)}{m^2}\le128.
++$$
++
++For the first inequality choose the largest prime at most $(m+1)/10$. By the prime number theorem this prime is asymptotic to $m/10$.
++
++For the second inequality suppose $N\ge128m^2$ along a sequence $m\to\infty$. Use $M=17m/4$ and centre at $c=53/20$. The same bound for lost sums gives
++
++$$
++d\le\frac2{17}\sqrt\alpha + e^{-1024/289}+o(1).
++$$
++
++Since $\delta$ and $\varepsilon$ tend to zero and $\alpha\le5$, comparing the lower and upper bounds on $\sigma\int |f(z)^2-cK|^2\,d\mu$ gives
++
++$$
++8\le (5-2c)\alpha+c^2+8d+o(1)
++\le \frac{640}{867}+\frac{2809}{400}+\frac8{34}+o(1).
++$$
++
++Indeed $-3y^2/10+16y/17\le640/867$ by completing the square at $y=80/51$, with $y=\sqrt\alpha$ in the estimate. The exponential series through degree nine gives $e^{1024/289}>34$. The sum of the three rational constants falls short of eight by $1397/346800$, a contradiction.
++
++## Exact small horizons
++
++The counts $c_B$ below enumerate distinct supports $A\cap[0,h_B(m)]$ containing zero at the indicated endpoint. A dash marks a case outside the computation.
++
++| $m$ | $h_4$ | $c_4$ | $H_4$ | $h_5$ | $c_5$ | $H_5$ |
++|---|---|---|---|---|---|---|
++| 0 | 55 | 8 | 55 | 69 | 29 | 69 |
++| 1 | 55 | 8 | 55 | 69 | 29 | 69 |
++| 2 | 59 | 7 | 59 | 71 | 9 | 71 |
++| 3 | 59 | 7 | 59 | 71 | 9 | 71 |
++| 4 | 59 | 7 | 61 | 71 | 9 | 73 |
++| 5 | 59 | 9 | 61 | 71 | 9 | 73 |
++| 6 | 59 | 9 | 63 | 83 | 2 | 83 |
++| 7 | 70 | 2 | 70 | 83 | 2 | 83 |
++| 8 | 70 | 2 | 70 | 103 | 2 | 103 |
++| 9 | 87 | 22 | 87 | — | — | — |
++| 10 | 87 | 22 | 87 | — | — | — |
++| 11 | 99 | 56 | 99 | — | — | — |
++| 12 | 99 | 56 | 99 | — | — | — |
++| 13 | 115 | 1 | 115 | — | — | — |
++| 14 | 115 | 1 | 115 | — | — | — |
++| 15 | 133 | 2 | 133 | — | — | — |
++
++A minimum element $a$ satisfies $2a\le m$ by coverage at $m$. Translating $A$ by $-a$ subtracts $2a$ from every sum. Conversely any normalised support can be translated back, giving
++
++$$
++H_B(m)=\max_{0\le a\le\lfloor m/2\rfloor}\bigl(2a+h_B(m-2a)\bigr).
++$$
++
++For $m=13,14$ and $B=4$ only $a=0$ attains the maximum. In either case the unique support through 115 is
++
++$$
++\{0,1,2,3,4,5,6,7,8,17,24,30,38,49,58,67,76,85,94,103,112\}.
++$$
++
++The three sums $4+112=49+67=58+58=116$ already give five ordered representations.
++
++### Why the finite checks suffice
++
++[Borwein, Choi and Chu](https://doi.org/10.1090/S0025-5718-05-01777-1) use the first uncovered coefficient to enumerate possible extensions under a global cap. Their lower bound of eight for the supremum assumes coverage from zero. In the table both coverage and the cap can start late, and coefficients above the endpoint are unrestricted.
++
++The primary search decides membership in increasing order from $0\in A$. At index $n>0$ the only possible new contribution to $r(n)$ is the pair with zero in both orders. Thus exclusion requires existing coverage if $n\ge m$. When adjoining $n$, each prior member gives a new unordered pair and $2n$ acquires its diagonal. For cap four, overflow is a third unordered pair including diagonals. For cap five, overflow is a third unordered pair of distinct summands. No further insertion can remove an overflow. Its first position at or above $m$ therefore bounds the possible endpoints strictly from above. A branch with this position at or below an endpoint already attained cannot contribute to the extremal count.
++
++The independent [oracle](horizon_oracle.py) instead fixes a proposed endpoint and appends successive members of the support. It maintains ordered counts directly. The next member cannot exceed the first uncovered target because all summands are nonnegative. When every target is covered it records the support and still tries all remaining insertions up to the endpoint. A partial count above the cap anywhere in the interval rules out every extension. Every feasible support occurs once, in increasing order. For each row there is at least one such support, and **every** support already exceeds the cap at the next sum. Restricting any putative longer solution to the checked prefix would preserve those excess pairs.
++
++Run `python3 -I -B horizon_oracle.py` to obtain the rows $[B,m,h_B(m),c_B(m)]$.
+diff --git a/erdos_142_28/horizons.py b/erdos_142_28/horizons.py
+new file mode 100644
+index 0000000..e239566
+--- /dev/null
++++ b/erdos_142_28/horizons.py
+@@ -0,0 +1,59 @@
++"""Exhaust coverage intervals by successive binary decisions."""
++
++from collections import Counter
++
++
++def search(start, cap):
++    best = 0
++    answers = []
++
++    def branch(n, support, covered, one, two, stop):
++        nonlocal best, answers
++        if stop is not None:
++            if stop <= best:
++                return
++            if stop == n:
++                if n - 1 > best:
++                    best = n - 1
++                    answers = []
++                answers.append(support)
++                return
++
++        bit = 1 << n
++        if n < start or bit & covered:
++            branch(n + 1, support, covered, one, two, stop)
++        # Mixed unordered pairs increment the count by two. For cap four,
++        # a diagonal also uses a slot. For cap five it has a separate slot.
++        mixed = support << n
++        all_new = mixed | (1 << (2 * n))
++        slots = mixed if cap == 5 else all_new
++        overflow = slots & two & (-1 << start)
++        if overflow:
++            limit = (overflow & -overflow).bit_length() - 1
++            stop = limit if stop is None else min(stop, limit)
++        if stop == n:
++            return
++        branch(n + 1, support | bit, covered | all_new, one | slots,
++               two | (one & slots), stop)
++
++    branch(1, 1, 1, int(cap == 4), 0, None)
++    return best, [[i for i in range(best + 1) if mask >> i & 1] for mask in answers]
++
++
++def validate(word, cap, start, end):
++    if not word or word[0] != 0 or sorted(set(word)) != word or word[-1] > end:
++        raise AssertionError("invalid normalised support")
++    r = Counter(a + b for a in word for b in word)
++    if not all(1 <= r[i] <= cap for i in range(start, end + 1)) or r[end + 1] <= cap:
++        raise AssertionError("coverage, cap or next coefficient")
++
++
++def verify():
++    table = []
++    for b, last in ((4, 15), (5, 8)):
++        for m in range(last + 1):
++            n, words = search(m, b)
++            for word in words:
++                validate(word, b, m, n)
++            table.append([b, m, n, len(words)])
++    return table
+diff --git a/erdos_142_28/moment_oracle.py b/erdos_142_28/moment_oracle.py
+new file mode 100644
+index 0000000..4d9c7cc
+--- /dev/null
++++ b/erdos_142_28/moment_oracle.py
+@@ -0,0 +1,89 @@
++"""Independent expansion of the Laguerre moment certificate in Hesse's §4."""
++
++import json
++from collections import defaultdict
++from fractions import Fraction
++from itertools import combinations, combinations_with_replacement
++from math import comb, factorial
++from pathlib import Path
++
++
++def polynomials(degree):
++    """Return M_n(t) = 4**n L_n(t/4) from the monic three-term recurrence."""
++    table = [[1], [-1, 1]]
++    for n in range(1, degree):
++        row = [0, *table[n]]
++        for k, c in enumerate(table[n]):
++            row[k] -= (4*n + 1) * c
++        for k, c in enumerate(table[n - 1]):
++            row[k] -= 2*n * (2*n - 1) * c
++        table.append(row)
++    return table
++
++
++def polarise(left, right):
++    """Symmetrise M_i(4s) M_j(4v) in X=2(s+v), V=sv.
++
++    Put z=2(s-v). Discard odd powers of z and use z²=X²-16V.
++    """
++    terms = defaultdict(int)
++    for a, u in enumerate(left):
++        for b, v in enumerate(right):
++            for h in range((a + b)//2 + 1):
++                # Coefficient of z**(2h) in (1+z)**a (1-z)**b.
++                c = sum((-1)**k * comb(b, k) * comb(a, 2*h - k)
++                        for k in range(max(0, 2*h - a), min(b, 2*h) + 1))
++                for r in range(h + 1):
++                    terms[a + b - 2*r, r] += u * v * c * comb(h, r) * (-16)**r
++    return [(power, index, c) for (power, index), c in terms.items() if c]
++
++
++def expand(rows):
++    first, second, third, fourth, product = rows
++    degree = len(first) - len(third)
++    if degree < 5 or any(type(c) is not int for row in rows for c in row):
++        raise AssertionError("invalid rows")
++    strict = list(combinations(range(degree + 1), 2))
++    diagonal = [(i, i) for i in range(degree)]
++    fifth = list(combinations_with_replacement(range(6), 2))[:-1]
++    scale = 10**32 * 4**(2*degree)
++    laguerre = polynomials(degree)
++    pairs = {(i, j): polarise(left, right)
++             for i, left in enumerate(laguerre) for j, right in enumerate(laguerre)}
++
++    weights = defaultdict(int)
++    means = 0
++    for sign, row in [(1, first), (1, second), (-1, third), (-1, fourth), (0, product)]:
++        positions = {1: diagonal + strict, -1: strict, 0: fifth}[sign]
++        entries = []
++        for (i, j), num in zip(positions, row, strict=True):
++            if num:
++                value = num * 4**(2*degree - i - j)
++                entries.append((i, j, value))
++                if sign and i != j:
++                    entries.append((j, i, sign * value))
++        if sign:
++            means += sum(w * factorial(2*i) for i, j, w in entries if i == j)**2
++        for i, j, x in entries:
++            for k, l, y in entries:
++                # For an intensity row conjugation swaps the latter two indices.
++                key = ((i, l), (j, k)) if sign else ((i, j), (k, l))
++                weights[key] += x * y
++
++    # Powers of X already include the powers of two in the denominator of (4.1).
++    facts = [factorial(n) for n in range(4*degree + 1)]
++    ell = defaultdict(int)
++    for (left, right), weight in weights.items():
++        if weight:
++            for a, i, u in pairs[left]:
++                for b, j, v in pairs[right]:
++                    n = 2*(i + j)
++                    key = (i, j) if i <= j else (j, i)
++                    ell[key] += weight * u * v * (facts[n + a + b] // facts[n])
++    return [str(Fraction(means, scale**2)),
++            [[i, j, str(Fraction(c, scale**2))] for (i, j), c in sorted(ell.items()) if c]]
++
++
++if __name__ == "__main__":
++    data = json.loads(Path(__file__).with_name("rows.json").read_text(encoding="utf-8"))
++    print(json.dumps(expand(data)))
+diff --git a/erdos_142_28/moments.md b/erdos_142_28/moments.md
+new file mode 100644
+index 0000000..c534688
+--- /dev/null
++++ b/erdos_142_28/moments.md
+@@ -0,0 +1,122 @@
++# Moving the averaging interval and increasing the degree
++
++Let $r(n)$ count ordered pairs of nonnegative summands from $A$, with repetition allowed. Write $d^*_{\rm Ab}$ for upper Abel density, the limsup as $x\uparrow1$ of $(1-x)\sum_{n\in S}x^n$. Put
++
++$$
++k=\frac{1093768}{10^6},\qquad
++d_5=1-\frac{(6-k)^2}{32}=\frac{123888868159}{500000000000},\qquad
++d_7=1-\frac{(8-k)^2}{48}=\frac{4749368159}{750000000000}.
++$$
++
++**Theorem.** If the missing sums have upper Abel density at most $d_5$ then $\limsup r(n)\ge6$. With upper Abel density at most $d_7$ we have $\limsup r(n)\ge8$. Both statements also apply to upper natural density, by summation by parts.
++
++**Finite intervals.** Extend $H_B(m)$ and $h_B(m)$ from [the finite calculations](horizons.md) to $B=6,7$. For $4\le B\le7$,
++
++$$
++h_B(m)\asymp H_B(m)\asymp (m+1)^2.
++$$
++
++The upper bound at seven here has no numerical implied constant. In particular even if the counts below $m$ may be arbitrarily large, one cannot cover $[m,N]$ with ordered counts at most seven along any sequence with $N/(m+1)^2\to\infty$.
++
++The analytic argument and the lower bound eight for asymptotic bases are due to [Jana Hesse, §§2–5 and Appendix A](https://github.com/azxer-gif/erdos-turan-lower-bound-8/blob/17cf026ab0fbc9e91d472743cad5284777e017f6/erdos-turan-lower-bound-8-v0.1.0.pdf). Hesse uses $k=1367141/1250000$ for the density conclusions. Here we give a degree-eight rational certificate in the same coordinates and check that the estimates hold uniformly as the support and averaging interval both change. Only the density constants improve in the asymptotic assertion. The unrestricted [additive basis problem](https://www.erdosproblems.com/28) remains open.
++
++## Uniform block estimates
++
++We detail the needed version of Hesse's argument to specify the uniformity. Let $r(n)\le B_0$ globally for a fixed constant. This always holds for a single eventually bounded sequence, and below we arrange $B_0=7$ for the varying family. Set
++
++$$
++u=-\log t,\quad x=e^{-2t},\quad \sigma=1-x,\quad
++f(z)=\sum_{a\in A}z^a,\quad
++\alpha=\sigma f(x)^2,\qquad \beta=\sigma\sum_n r(n)^2x^n.
++$$
++
++Let $d$ be the Abel weight of the missing sums at $x$. Angle averages use probability measure on the circle. Brackets denote the average over any interval $U\le u\le U+L$ with **both** $U,L\to\infty$. Errors below are uniform for fixed $B_0$ and fixed derivative orders.
++
++For the eventual cap five take $(a,b)=(6,8)$, and for seven take $(8,12)$. On the positive even counts in the respective ranges $r^2\le ar-b$. Odd counts can occur only at a diagonal $2j$ with $j\in A$, of total weight $\sigma f(x^2)\le\sqrt{B_0\sigma}$. Thus
++
++$$
++\beta\le a\alpha-b+bd+o(1).
++$$
++
++Any fixed exceptional prefix for a single sequence contributes $O(\sigma)$. For varying supports this step uses a global cap.
++
++Put $z=e^{-t+i\theta}$ and $X=(2t)^{1/4} f(z)$. Choose a smooth function $0\le\eta\le1$ equal to one on $(-\infty,1/2]$ and zero on $[1,\infty)$. Use the periodic weight $q=\eta(2\log|\theta|/\log t)$ for $|\theta|\le\pi$, taking $q(0)=0$. It vanishes for $|\theta|\le\sqrt t$ and equals one beyond $t^{1/4}$. We need only the arc at zero. The derivatives $\partial_u q$ and $t\partial_\theta q$ are uniformly $O(1/U)$.
++
++Write $\mathcal E$ for angle integration with weight $q$ followed by block averaging, and put $m_0=\mathcal E|X|^2$, $C=\mathcal E|X|^4$. Then
++
++$$
++m_0=\langle\sqrt\alpha\rangle+o(1),\qquad
++C\le\langle\beta-\alpha^2\rangle+o(1).
++$$
++
++Indeed the full quadratic and quartic angle integrals are $\sqrt{2t/\sigma}\sqrt\alpha$ and $(2t/\sigma)\beta$ by Parseval. Both are bounded. The omitted quadratic mass tends to zero by Cauchy–Schwarz. For the fourth moment project $\sqrt\sigma f(z)^2$ onto the unit vector $\sqrt\sigma/(1-z)$. Their inner product is $\alpha$. Outside $|\theta|\le\sqrt t$ the vector's squared mass is $O(\sqrt t)$ by integrating $O(t/\theta^2)$. Cauchy–Schwarz on the inner arc therefore charges at least $\alpha^2-o(1)$ to the omitted fourth moment.
++
++## Derivative identities
++
++Use $D=-it\partial_\theta$, $U_j=D^j X$ and $W_{i,a}=D^a(U_i^2)$. For each fixed $j$, $\int|U_j|^4$ is uniformly bounded. The $n$th coefficient of $U_j^2$ in angle has absolute value at most $\sqrt{2t}(tn)^{2j}r(n)e^{-tn}$, whose squared sum is bounded by comparison with a geometric series. The same estimate with another factor $(tn)^a$ bounds $\int|W_{i,a}|^2$.
++
++For either list $Z_l=U_l$ or $Z_l=W_{i,l}$ one has
++
++$$
++\partial_u Z_l= Z_{l+1}-(l+\lambda)Z_l,
++\qquad \lambda=1/4\ \text{or}\ 2i+1/2
++$$
++
++respectively. Integration by parts in angle moves $D$ between the two entries of an averaged inner product at cost $O(1/U)$. Integrating its $u$ derivative costs $O(1/L+1/U)$ including the two endpoints. Thus raising either index by one multiplies the inner product by half the sum of the two current values of $l+\lambda$, up to $o(1)$. This applies also to two different $W$ lists. Consequently, with $(y)_r$ the rising factorial and $c_{ij}=\mathcal E(W_{i,0}\overline{W_{j,0}})$,
++
++$$
++\mathcal E(U_a\overline{U_b})=\frac{(1/2)_{a+b}}{2^{a+b}}m_0+o(1),
++\qquad
++\mathcal E(W_{i,a}\overline{W_{j,b}})
++=\frac{(2i+2j+a+b)!}{(2i+2j)!\,2^{a+b}}c_{ij}+o(1).
++$$
++
++These numbers are real by angle reflection. To control rounding residuals we use
++
++$$
++|c_{ij}|\le 4(i!j!)^2 2^{i+j} C+o(1).
++$$
++
++For completeness, replace $e^{-t+i\theta}$ in $X$ by $e^{-tw+i\theta}$, retaining its prefactor. On $|w-1|=1/\sqrt2$, $w=s+iy$, this is $s^{-1/4}$ times the field at scale $st$ and angle $\theta-ty$. The log-scale shift is bounded, so its endpoint cost is $O(1/L)$, and the two weight changes cost $O(1/U)$ by the derivative bounds. Thus the weighted fourth moment at $w$ is $C/s+o(1)\le4C+o(1)$. Cauchy's formula at one and Jensen give $\mathcal E|U_i|^4\le4(i!)^4 2^{2i} C+o(1)$. Cauchy–Schwarz gives the displayed residual estimate.
++
++## The rational certificate
++
++Use monic polynomials $L_i(s)=\sum_{j=0}^i l_{ij}s^j$ given by
++
++$$
++l_{ii}=1,\qquad l_{i,j-1}=-\frac{j(2j-1)}{4(i-j+1)}l_{ij}.
++$$
++
++Put $Y_i=L_i(D)X$ and $Z_{ij}=Y_i\overline{Y_j}$. Then $\mathcal E Z_{ij}=\mathbf1_{i=j}(2i)!m_0/16^i+o(1)$ by the quadratic identity. This is Laguerre orthogonality for the probability weight proportional to $s^{-1/2}e^{-2s}$, or follows by finite substitution.
++
++[rows.json](rows.json) contains five rows, each divided by $10^{32}$. The first two act on $Z_{ii}$ for $0\le i<8$, then $Z_{ij}+Z_{ji}$ for $0\le i<j\le8$ in lexicographic order. The next two act on $Z_{ij}-Z_{ji}$ in the same strict order. The last acts on $Y_iY_j$ for $0\le i\le j\le5$ except $(5,5)$, in lexicographic order. To find the data I extended Hesse's degree-five rows by zeros and used projected steps increasing the sum of squared means, correcting the coefficient of $c_{00}$ towards one and the other coefficients towards zero. The optimisation is unnecessary for verification.
++
++For frequencies $s,v$ express the symmetrised $L_i(s)L_j(v)$ as $P_{ij}$ in $S=s+v,V=sv$. A monomial $S^a V^i$ operates on $X^2$ as $W_{i,a}$. Evaluate a pair of such polynomials by bilinearity using the quartic formula above. In a squared absolute value, entries $ij,kl$ contribute the pairing of $P_{il},P_{jk}$ for an intensity row, and $P_{ij},P_{kl}$ for the product row.
++
++Sum the five resulting squared norms and collect $\ell_{ij}c_{ij}$ for $i\le j$. This bounds $B m_0^2+o(1)$ from below by Cauchy–Schwarz, since $\mathcal E1\le1$, where $B$ is the sum of the squares of the four intensity means after removing the common $m_0$ factor. Hence
++
++$$
++B m_0^2\le D_0 C+o(1),\qquad
++D_0=\ell_{00}+\sum_{i\le j,\ i+j>0}4(i!j!)^2 2^{i+j}|\ell_{ij}|.
++$$
++
++[The expansion](moments.py) uses the recurrence for $s^r+v^r$. [The independent expansion](moment_oracle.py) uses the three-term recurrence for the monic polynomials and the substitution $(s-v)^2=S^2-4V$. They agree on $B$ and every coefficient. The residual sum is below $10^{-14}$, $D_0>0$ and $B/D_0>k$. These checks are exact rational comparisons.
++
++## The two conclusions
++
++For $y=\sqrt\alpha$ the function $ay^2-y^4$ has a concave majorant given by the line from the origin to its graph at $\sqrt{a/3}$ followed by the graph itself. Indeed the ratio to $y$ is maximised there and the two slopes agree. Subtracting $\kappa y^2$, with $\kappa=B/D_0<a/3$, the maximum of the majorant so adjusted is $(a-\kappa)^2/4$ at $y^2=(a-\kappa)/2$. Jensen's inequality and the estimates for $C,m_0$ now give
++
++$$
++\liminf\langle d\rangle\ge1-\frac{(a-\kappa)^2}{4b}
++>1-\frac{(a-k)^2}{4b}.
++$$
++
++For a fixed sequence this proves the density assertions by taking $U=L\to\infty$.
++
++Finally suppose a sequence of intervals $[m,N]$ permits cap seven and full coverage there, with $R=N/(m+1)^2\to\infty$. Keep only the summands in $[\lceil m/2\rceil,\lfloor N/2\rfloor]$ and form $f$ from those. The cap now holds globally. As in [the one-radius proof](horizons.md), summing the lost pairs gives
++
++$$
++d\le \sigma m +\sigma\lceil m/2\rceil f(x)+x^{\lfloor N/2\rfloor+1}.
++$$
++
++Average over $2\log(m+1)+\tfrac13\log R\le u\le 2\log(m+1)+\tfrac23\log R$. Both the left endpoint and length tend to infinity. Uniformly there, $(m+1)\sqrt{\sigma}\to0$ and $tN\to\infty$, so $d\to0$ by $\sqrt\sigma f(x)\le\sqrt7$. This contradicts the strictly positive lower bound for its block average. The Sidon construction supplies the matching order from below.
+diff --git a/erdos_142_28/moments.py b/erdos_142_28/moments.py
+new file mode 100644
+index 0000000..bb31c76
+--- /dev/null
++++ b/erdos_142_28/moments.py
+@@ -0,0 +1,95 @@
++"""Expand the intensity and product tests over the rationals."""
++
++from collections import defaultdict
++from fractions import Fraction as Q
++from functools import cache
++from itertools import combinations, combinations_with_replacement
++from math import factorial as fac
++import json
++from pathlib import Path
++
++
++def load():
++    return json.loads(Path(__file__).with_name("rows.json").read_text(encoding="utf-8"))
++
++
++def laguerre(i):
++    # Coefficient of s^j in the monic polynomial of degree i.
++    row = [Q(1)]
++    for j in range(i, 0, -1):
++        row.append(-row[-1] * j * (2*j - 1) / (4*(i-j+1)))
++    return row[::-1]
++
++
++@cache
++def power_sum(n):
++    """s^n + v^n in S=s+v and V=sv, indexed by the power of V."""
++    if n < 2:
++        return (2 - n,)
++    a = list(power_sum(n-1))
++    if n % 2 == 0:
++        a.append(0)
++    for i, x in enumerate(power_sum(n-2), 1):
++        a[i] -= x
++    return tuple(a)
++
++
++@cache
++def product(i, j):
++    # Represent 2*4^(i+j)*P_ij in S and V, with integral coefficients.
++    coeff = defaultdict(int)
++    for a, x in enumerate(laguerre(i)):
++        for b, y in enumerate(laguerre(j)):
++            weight = x*y*4**(i+j)
++            if weight.denominator != 1:
++                raise AssertionError("uncleared Laguerre denominator")
++            for h, c in enumerate(power_sum(abs(a-b))):
++                coeff[abs(a-b)-2*h, min(a, b)+h] += c * weight.numerator
++    return [(a, i, c) for (a, i), c in coeff.items() if c]
++
++
++def expand(rows):
++    strict = list(combinations(range(9), 2))
++    positions = {1: [(i, i) for i in range(8)] + strict, -1: strict,
++                 0: list(combinations_with_replacement(range(6), 2))[:-1]}
++    denom = 10**32
++    means = Q()
++    grams = defaultdict(int)
++    for row, sign in zip(rows, [1, 1, -1, -1, 0], strict=True):
++        coords = {}
++        for (i, j), v in zip(positions[sign], row, strict=True):
++            if type(v) is not int:
++                raise AssertionError("nonintegral input")
++            coords[i, j] = v
++            if sign and i != j:
++                coords[j, i] = sign*v
++        if sign:
++            means += sum(Q(v*fac(2*i), 16**i*denom) for (i, j), v in coords.items() if i == j)**2
++        for (i, j), x in coords.items():
++            for (k, l), y in coords.items():
++                left, right = ((i, l), (j, k)) if sign else ((i, j), (k, l))
++                key = tuple(sorted((tuple(sorted(left)), tuple(sorted(right)))))
++                grams[key] += x*y
++
++    ell = defaultdict(int)
++    # Clear the scales of both polynomials and the powers of two in the moment recurrence.
++    facts = [fac(i) for i in range(33)]
++    for ((i, j), (k, l)), w in grams.items():
++        for a, h, u in product(i, j):
++            for b, g, v in product(k, l):
++                z = 2*(g+h)
++                ell[min(g, h), max(g, h)] += (u*v*w*(facts[z+a+b]//facts[z])) << (
++                    96 - 2*(i+j+k+l) - a - b)
++    return [str(means), [[i, j, str(Q(value, (denom * 2**49)**2))]
++                         for (i, j), value in sorted(ell.items()) if value]]
++
++
++def bound(expansion):
++    B = Q(expansion[0])
++    coeff = {(i, j): Q(c) for i, j, c in expansion[1]}
++    error = sum(abs(c)*4*(fac(i)*fac(j))**2*2**(i+j)
++                for (i, j), c in coeff.items() if i+j)
++    D = coeff[0, 0]+error
++    if not (0 < D and B*1000000 > 1093768*D):
++        raise AssertionError("moment bound")
++    return B, D, error
+diff --git a/erdos_142_28/normal_oracle.py b/erdos_142_28/normal_oracle.py
+new file mode 100644
+index 0000000..9155931
+--- /dev/null
++++ b/erdos_142_28/normal_oracle.py
+@@ -0,0 +1,198 @@
++"""Independent exact cover check of compatible binary normals."""
++
++import json
++from functools import cache, reduce
++from itertools import combinations, permutations
++from operator import xor
++
++
++def covers(points, anchored=False):
++    """Cover each point once and each unordered pair at most once.
++
++    A row chooses the normal at p. It occupies the pairs {p,q} on which
++    this normal fails to separate p and q. No two rows can occupy a pair.
++    Each column is stored as a bit mask of the rows containing it.
++    """
++    points = sorted(points)
++    columns = {p: 0 for p in points}
++    columns.update({frozenset(pair): 0 for pair in combinations(points, 2)})
++    rows = []
++    labels = []
++    for p in points:
++        for v in range(1, 16 if anchored else 32):
++            if anchored and (p & v).bit_count() % 2 == 0:
++                continue
++            row = [p]
++            for q in points:
++                if p != q and ((p ^ q) & v).bit_count() % 2 == 0:
++                    row.append(frozenset((p, q)))
++            # After translating p to zero in its hyperplane, all the
++            # other points there must have anchored restricted normals.
++            if not anchored and len(row) > 12:
++                continue
++            for col in row:
++                columns[col] |= 1 << len(rows)
++            rows.append(row)
++            labels.append((p, v))
++
++    compatible = []
++    for row in rows:
++        conflicts = 0
++        for col in row:
++            conflicts |= columns[col]
++        compatible.append(~conflicts)
++
++    def search(live, todo):
++        if not todo:
++            yield []
++            return
++        count = len(rows) + 1
++        for col in todo:
++            n = (live & col).bit_count()
++            if n == 0:
++                return
++            if n < count:
++                best = col
++                count = n
++        rest = todo - {best}
++        choices = best & live
++        while choices:
++            i = choices.bit_length() - 1
++            for answer in search(live & compatible[i], rest):
++                yield [labels[i]] + answer
++            choices ^= 1 << i
++
++    primary = frozenset(columns[p] for p in points)
++    return search((1 << len(rows)) - 1, primary)
++
++
++def relation_key(holes, d):
++    """Canonicalise the kernel of the matrix of columns (p,1).
++
++    The columns span dimension d+1. Equal kernels after reordering give
++    a linear isomorphism of these spans preserving the last coordinate.
++    Its restriction to last coordinate one is an affine isomorphism,
++    which extends to the ambient space by completing bases. In dimension
++    three, seven or eight distinct points have just one type per size.
++    """
++    if d == 3:
++        return ()
++    rel = []
++    for k in range(4, len(holes) + 1, 2):
++        for subset in combinations(range(len(holes)), k):
++            if reduce(xor, (holes[i] for i in subset)) == 0:
++                rel.append(sum(1 << i for i in subset))
++    # All kernel bases occur. Sorting columns removes the point order.
++    def signatures():
++        for basis in permutations(rel, len(holes) - d - 1):
++            span = {0}
++            for word in basis:
++                span |= {word ^ u for u in span}
++            if len(span) == 1 + len(rel):
++                yield tuple(sorted(sum(((word >> i) & 1) << j
++                                       for j, word in enumerate(basis))
++                                   for i in range(len(holes))))
++
++    return min(signatures())
++
++
++def representatives(count):
++    """Normalise an affine frame and vary every remaining point."""
++    types = {}
++    for d in (3, 4, 5):
++        frame = {0} | {2**i for i in range(d)}
++        for extra in combinations(sorted(set(range(2**d)) - frame), count - d - 1):
++            holes = frame.union(extra)
++            types.setdefault((d, relation_key(sorted(holes), d)), holes)
++    return types.values()
++
++
++@cache
++def forced(banned):
++    """Differences shared by every admissible five-point set.
++
++    A triangle in the forbidden directions limits any fibre to eight,
++    one per coset of a two-space. Translate any five points to put zero
++    in the set, then extend a clique by increasing labels.
++    """
++    if not any(x ^ y in banned for x, y in combinations(banned, 2)):
++        raise AssertionError("no forbidden triangle")
++    choices = sorted(set(range(1, 32)) - banned)
++    common = set(choices)
++    for a, b in combinations(choices, 2):
++        if a ^ b in banned:
++            continue
++        tail = [x for x in choices if x > b and x ^ a not in banned and x ^ b not in banned]
++        for c, d in combinations(tail, 2):
++            if c ^ d not in banned:
++                common.intersection_update((a, b, c, d, a ^ b, a ^ c, a ^ d,
++                                            b ^ c, b ^ d, c ^ d))
++    return common
++
++
++def extension(holes, labels):
++    """Find seven holes in which at most one fibre can reach size five."""
++    compulsory = {}
++    for q in holes:
++        banned = frozenset(p ^ q for p, v in labels if ((p ^ q) & v).bit_count() % 2 == 0)
++        compulsory[q] = forced(banned)
++    for exceptional in holes:
++        if all(p ^ q in compulsory[p] and p ^ q in compulsory[q]
++               for p, q in combinations(holes - {exceptional}, 2)):
++            return
++    raise AssertionError("no seven mutually obstructing holes")
++
++
++def construction():
++    normals = (14, 31, 1, 20, 27, 16, 5, 10, 7, 22, 12, 25,
++               8, 3, 18, 29, 28, 9, 23, 6, 2, 13, 24, 19)
++    fibres = [range(8), (0, 8, 16, 24), (0, 12, 20, 24), (0, 12, 16, 28),
++              (0, 8, 20, 28), (0, 14, 22, 24), (0, 13, 16, 29),
++              (0, 4, 8, 12, 16, 20, 24, 28)]
++    for v in normals:
++        fibres.append([x for x in range(32) if bin(v & x).count("1") % 2 == 0])
++    differences = [{a ^ b for a, b in combinations(f, 2)} for f in fibres]
++    for p, q in combinations(range(32), 2):
++        if p ^ q in differences[p] and p ^ q in differences[q]:
++            raise AssertionError("progression in completion")
++    if len(normals) != 24 or sum(len(set(f)) for f in fibres) != 424:
++        raise AssertionError("construction size")
++    return 424
++
++
++def verify():
++    # The three omitted nonzero points have rank two or three.
++    base = set(range(1, 16))
++    for triple in ({1, 2, 3}, {1, 2, 4}):
++        if next(covers(base - triple, anchored=True), None) is not None:
++            raise AssertionError("twelve anchored points")
++    if not any(next(covers(base.difference(holes), anchored=True), None)
++               for holes in combinations(sorted(base), 4)):
++        raise AssertionError("no anchored lower witness")
++
++    space = set(range(32))
++    seven = representatives(7)
++    eight = representatives(8)
++    if len(seven) != 5 or len(eight) != 8:
++        raise AssertionError("unexpected dependence codes")
++    for holes in seven:
++        if next(covers(space - holes), None) is not None:
++            raise AssertionError("twenty-five compatible points")
++
++    census = {}
++    for holes in eight:
++        count = 0
++        for labels in covers(space - holes):
++            extension(holes, labels)
++            count += 1
++        if count:
++            census[frozenset(holes)] = count
++    if census != {frozenset(range(8)): 4096, frozenset((*range(7), 8)): 512}:
++        raise AssertionError("unexpected number of assignments")
++    return {"anchored": 11, "compatible": 24, "types": len(seven),
++            "eight_types": len(eight), "families": sorted(census.values(), reverse=True),
++            "completion": construction()}
++
++
++if __name__ == "__main__":
++    print(json.dumps(verify(), sort_keys=True))
+diff --git a/erdos_142_28/rows.json b/erdos_142_28/rows.json
+new file mode 100644
+index 0000000..bc25d81
+--- /dev/null
++++ b/erdos_142_28/rows.json
+@@ -0,0 +1,73 @@
++[
++  [
++    -688821657380906264869885606309, 8242368178655787871029993675043, -8095382423649371822893212913233,
++    23041461300589036684105304468460, 2931366655576382249954876679623, 23688266375671125360070394427,
++    -5031217061303381595265565197, 88317345337406791566123364, 3924428527113327178527356252348,
++    2380473523214445195220786966483, 2277795694983739838948168998875, -137894611777980104866820441930,
++    56762477278930425556974672831, -8066683411024595623422578257, 933091237159663893671547013,
++    54546366949500085258976812, 4721939259514277193150571547190, 174783081159701048959816957989,
++    1420780876546254870872881272060, -136184913053241263563127160122, -21554853246646198709194567691,
++    15804862471877979961739166929, -2432161602116966905785646315, 4977652968508821715221184760574,
++    713425181323740817979810656169, 952679288060693107604091846887, -41277293742934471207994762392,
++    14428773208548884748129238279, -747505444811644503475856707, -821242610597599203560164521076,
++    692005102599711029941616110550, 53552509895774360720013052095, 18572678154811714836686648170,
++    -1109543651548532683598797347, -163794441848712234304583898105, 49120409986133646287340617758,
++    6895838536783757043082366935, 1729503233425184731595433457, -14897474657030186339670983609,
++    -1316075379648908871829662556, 650658091671533468302067904, -1061846057671695540237122896,
++    -87442305121425457366665053, -16249003297572175122741522
++  ],
++  [
++    -82824300443694801289781650620645, -122556272613945135819225701103445, -39576976344306111095025593903445,
++    -10570546457397384454547183441493, -1180304410775074366244155929071, -14517241250388475441887489813,
++    1718350563714997857291058847, -12553853964854294241055668, -57414107221859742299688213647082,
++    -11492791019544119957346933638230, 227089678867414251160164407226, -88854412275976764297593638266,
++    -26984802366142177010336823902, 2772191641593058671994310000, -625309724151806525039377368,
++    359640273049566853885073423, -77721928897264836097341797138535, -8289796705300067672092605473621,
++    -827604598932721790940023405525, 236440284083408975661025026605, -27053982122678446297928831145,
++    6600870332245819126315252670, -42762272433465680298551829, -42564865531702928102856350521714,
++    -5084453193238758741500817474126, -296363527620752681767908366172, -10254141236128550859266053362,
++    -14756241313150070762146814950, -64824746614067152614579296, -6474007911139750546184512011647,
++    -734518176788728603305454843002, -40086257873617277120947069479, -1898535956063364893869496151,
++    -1830792344583345036533094869, -435954055798065835818610846370, -39131579035035328257311587255,
++    -2908057555602160895979010890, 5916059413671926680181990, -6699270844325138161519247470,
++    -254958125546586929698614821, -208480880002670432256959908, 1038520922999718087320256333,
++    -71981950538973757872823232, 25280173583312035842082413
++  ],
++  [
++    -3253112744683993421394359300451, 8018895037873642371176317191258, 320220798236889898332251991076,
++    -133741896211937169524617376309, -15665232089868056037739221088, -552396469753119043306586998,
++    -211122273790621657457828515, 108074195968484768571241464, -6964310055928156340396208689050,
++    7264790519765417784819527443378, 443898522562837820924956722005, 310101309043026677126768902374,
++    5027706935261869109908310055, 2079263038594933329431186522, -3633976569700939771564133538,
++    8803176624483685668039709262181, 5936710127894293529883940030873, 717306724114039396035126610547,
++    -86330509516378551212350725681, 1205822329126614332439002668, -2901125142432834968066025966,
++    -4137848863271032528005579816617, 702088249182754342325211142790, -9716194344083737137441934702,
++    -3218407529586621007555032103, -2145149827544805249169733129, -545999019364899517861247763090,
++    -19728464339320150586928114856, -3035253533243494222075006535, -626457548233037450167851101,
++    -8927208646935243634912253898, -2821224812059513419411978116, 247721442039204131880493979,
++    484830965493437969302520124, 146879993265010309636816744, -29774500781966627992547583
++  ],
++  [
++    -44981164859460963971159888653522, -14012020373506074464539606215671, -825741915096608782209291111799,
++    185989189046065045175919460515, -49926379473035896976882625225, 9208518711845338453052542385,
++    -1410687243528566114496673748, 66677274682620375474774420, -56146228024750279683689947026927,
++    -10600480943354558783362964685441, -668314615623717369659979862709, 17101185858119509820959678744,
++    -58289750273668387902444871366, -7940687667012478387452631410, 265638408005232119989237794,
++    -32900503810167496906924352656767, -11893360211658095924702394935694, -886599691797208816617729244445,
++    -63237446669636350131322819959, -7911551015888550166579131164, -857709945067774483182636848,
++    -1529817680196870836269530270247, -1262353888022447430449049560209, -17740663808372162124318977588,
++    -8584397760919804234923757307, 388109316162091207219124009, -24675311735913331105297788463,
++    18739166681389591150161598644, 3802999751599005275116216305, 1357590398072043939925260528,
++    3651446227290136771889434721, 2631481415203962824977065232, 591783079118137922275890292,
++    697268697550992517330093686, -148902487838768283944995028, 4073866437620136033281009
++  ],
++  [
++    8442228661015073961770274492, -286433816894256651242909442883, -1721095850204276845535983496895,
++    -2119097962127203943744273645488, 619735818873963855818613282038, 721963733649764474269351019160,
++    -1061646309910459395432838948640, -3097985876719151215770612297567, -41660509772231525770640159401867,
++    -22153655055862128712574345366726, -485333525899858673547416092517, 49460344025325279381881910931413,
++    33949391744167385563698459466405, 3648262576028670338928652008706, 116409329215340637983152525777,
++    -3551287057342246774119859882861, -162755231312398647914585243665, -287728794810658373670061643852,
++    331730375543089952546068735641, -76702076807309289973127002058
++  ]
++]
+diff --git a/erdos_142_28/transversals.md b/erdos_142_28/transversals.md
+new file mode 100644
+index 0000000..1409f6c
+--- /dev/null
++++ b/erdos_142_28/transversals.md
+@@ -0,0 +1,223 @@
++# A plateau for progression-free sets around the prime rectangle
++
++Write $\tau_n(N)$ for the minimum size of a subset of $[1,N]$ meeting every length-$n$ arithmetic progression of positive difference. Taking complements gives $r_n(N)=N-\tau_n(N)$.
++
++**Theorem.** Set $K(n)=\lceil\log_2 n\rceil$. For any prime $p$ with $K(p)\ge256$, let $m=p(p-1)$ and $E=\lfloor p/(2^{22}K(p)^2)\rfloor$. Then the following hold.
++
++* For every integer $0\le s\le p$, any transversal of $[1,m+s]$ with at most $p-1+E$ points contains a complete residue class modulo $p$ in that interval.
++* For $0\le s\le E+1$,
++
++$$
++\tau_p(m+s)=p-1+s,\qquad r_p(m+s)=(p-1)^2.
++$$
++
++* For $1\le s\le E$, the number of minimum transversals is $(p-s)p^s+s p^{s-1}$. At $s=0$ the number is $p$.
++
++The same proof gives, for all **integers** $n$ with $K(n)\ge256$,
++
++$$
++\tau_n(n^2)\ge n+\left\lfloor\frac{n}{2^{22}K(n)^2}\right\rfloor.
++$$
++
++The two estimates come from following a selected point through residue classes modulo successive powers of two. Each binary digit either leaves the point in place or moves it to its immediate successor in the current class. On a long run the successor map is injective. The positions are given by a polynomial and passing to the next scale restricts that polynomial to the chosen parity. Counting failed paths one digit at a time gives enough values in a short interval to force the polynomial to be linear. The square has room to test every possible gap directly. On the shorter rectangle one gap survives, and divisibility then forces the entire column.
++
++## Dependencies and scope
++
++[Maran, Reddy, Sharma and Tripathi](https://web.iitd.ac.in/~atripath/publications/mixed_van_der_Waerden.pdf) give the mixed van der Waerden lower bound and the odd prime cases with $p$ and $p+1$ colours. [Donahue](https://github.com/0thernes/erdos142-mrst-all-prime/blob/bc1decf57c303804575d6f3299f13d32f3135555/paper/main.tex) treats the $p+2$ case, including complete-class rigidity for $p\ge29$, $s\le3$ and budget $p+1$, and counts through $s=2$. The elementary criterion below adapts his singleton blocks and divisor obstruction. It sacrifices the small prime cutoff to allow variable excess.
++
++[Korsky, version 2](https://arxiv.org/pdf/2606.01780v2) proves $\tau_n(n^2)\ge n+n^{1-\varepsilon}$ for each fixed $\varepsilon>0$ and sufficiently large $n$. His acknowledgements also record a stronger proposed lower bound $n+\Omega(n(\log\log n/\log n)^2)$ without its proof. The square estimate here is smaller than that reported excess. Korsky's Lemmas 2.1 and 2.2 supply the block and interpolation ideas. We keep the polynomial through the changes of scale and settle its degree only after constructing the paths. All estimates used below are proved here.
++
++Korsky's proposed asymptotic $\tau_n(n^2)\sim2n$ remains open. Here the progression length grows with the interval. [Erdős problem 142](https://www.erdosproblems.com/142) asks for an asymptotic formula at fixed progression length.
++
++## A finite test for the prime rectangle
++
++Let $p$ be prime, $0\le E\le p-2$ an integer, $L=\lfloor(p-1)/(E+1)\rfloor$, $w=L-1$ and $\Lambda(t)=\operatorname{lcm}(1,\ldots,t)$. The three prime conclusions hold whenever
++
++$$
++w>E,\qquad (w-E)^2>4(p-1),\qquad
++\Lambda(L)\ge p^{2(E+1)}.
++$$
++
++Examples are $(p,E,L)=(173,3,43)$ and $(1009,7,126)$. This criterion is independent of all asymptotic inputs.
++
++**Proof.** Suppose $H$ meets every $p$-term progression on $[1,m+s]$ and $|H|\le p-1+E$. The first $p-1$ ordinary blocks of $p$ consecutive integers each require one hit. At most $E$ blocks have more, so the remaining blocks include a run of at least $\lceil(p-1-E)/(E+1)\rceil=L$ consecutive singletons.
++
++Write their selected sites as $x_i=(a+i)p+r_i$, $1\le r_i\le p$, $0\le i<L$. The offsets are nonincreasing because a gap exceeding $p$ leaves $p$ consecutive sites unhit. Every $d$ consecutive blocks of the run, $1\le d\le L$, contain one hit of each residue modulo $d$. Indeed, the $dp$ sites split into $d$ disjoint progressions of length $p$ and step $d$, each of which needs a hit. Sliding this window by one block gives $x_i\equiv x_{i+d}\pmod d$. Consequently
++
++$$
++j-i\mid r_i-r_j,\qquad
++j-i\mid \delta_i-\delta_j,\qquad \delta_i=r_i-r_{i+1}
++$$
++
++wherever the indicated terms exist and $i<j$.
++
++If $r_i=r_{i+1}$ and the offsets are nonconstant, put $V=r_0-r_{L-1}>0$. When the repeated value equals either endpoint, monotonicity gives a repeated pair there. Both $L-1$ and $L-2$ then divide $V$, so $V\ge (L-1)(L-2)$. Otherwise $r_0-r_i$ is divisible by $i$ and $i+1$, and $r_{i+1}-r_{L-1}$ by $L-2-i$ and $L-1-i$. The coprimality of consecutive integers gives
++
++$$
++V\ge i(i+1)+(L-2-i)(L-1-i)\ge L(L-2)/2.
++$$
++
++Both alternatives contradict $V\le p-1$ since $w^2>4(p-1)$.
++
++Suppose instead all drops are positive. Fix $j$ minimising $\delta_j$ and set $g=p-\delta_j$. We have $g>1$ since $w\ge2$ and $w\delta_j\le p-1$. If $g\le L$, two neighbours at distance $g$ collide modulo $g$ in a window of $g$ run blocks containing both. Thus $L<g\le p-1$. Enclose the run in $g$ consecutive ordinary blocks among the first $p-1$. They contain at most $g+E$ hits by the other ordinary blocks and must hit all $g$ residues. Each adjacent gap equal to $g$ repeats a previously hit residue at a different right endpoint, so there are at most $E$ minimal drops. Each other drop exceeds the minimum by at least $|i-j|$. At most two indices realise each positive distance, giving
++
++$$
++p-1\ge\sum_i\delta_i\ge(w-E)^2/4,
++$$
++
++again a contradiction. Hence all offsets coincide, say with $u$.
++
++If a site of class $u$ is missing, choose the first such site $z$ in a direction from the run where one exists. Use the blocks from the far end of the run through the block of $z$, allowing the last partial block at the top. At most $E+1$ hits there are off the class, because all ordinary blocks except possibly the block of $z$ in this segment already have a class hit, and all other ordinary blocks still require one hit each. For each $1\le d\le L$ take the $p$-term progression starting at $z$ of step $d$ towards the run. It fits since there are at least $Lp$ sites in that direction. As $d<p$ and $p$ is prime, its sole site in class $u$ is $z$. Thus $d$ divides some distance from $z$ to an off-class hit in this segment. Their product is a multiple of $\Lambda(L)$ and is strictly less than $p^{2(E+1)}$, which is impossible. This proves rigidity.
++
++## Consequences of rigidity
++
++For $0\le s\le p-1$ a progression in $[1,m+s]$ has step at most $p$. A complete column modulo $p$ hits every step smaller than $p$. The progressions of step $p$ are exactly the $s$ columns of size $p$. A transversal containing a complete column must therefore have at least $p-1+s$ points, attained by selecting that column and one point from every other column of size $p$. For $s\le E+1$, any smaller transversal would be within the rigidity budget. For $s\le E$, equality itself lies within budget and there is room for only one complete column since $p-1+E<2(p-1)$. The $p-s$ short columns give $p^s$ choices each and each tall column gives $p^{s-1}$ choices when $s>0$. This proves the count including the separate case $s=0$.
++
++In the notation of Maran et al., the mixed threshold is the first $N$ with $\tau_p(N)\ge r$ since the other $r-1$ colours can each be used at most once. Hence $w_2(p;r)=(p-1)^2+r$ for $p\le r\le p+E$.
++
++## Dyadic paths
++
++Work on $n(n-1)\le N\le n^2$ with $H$ a transversal for length $n$ and $|H|\le n-1+E$. Fix $d\ge1$. Within each residue class modulo $d$, list the sites in increasing order, partitioning them into blocks of $n$ and a terminal remainder. In the coordinate along this list, a run is a maximal string of consecutive full blocks with one hit each.
++
++There are more than $n-1-d$ full blocks in total, since the remainders occupy fewer than $nd$ sites. Reserving one hit per full block leaves at most $E+d$ hits. Thus at most $E+d$ blocks are nonsingletons, at most $2(E+d)$ hits lie in those blocks or the remainders, and there are at most $E+2d$ runs.
++
++### Local polynomials
++
++Put $K=K(n)\ge256$, $D=12K+72$ and $Q=2D+2$. Call a run long when its length is at least $Q$. Number its hits from zero. In the coordinate along the residue list they have the form
++
++$$
++z_i=(a+i)n+r_i,\qquad 0\le r_i<n.
++$$
++
++Any $q$ consecutive blocks in the run hit each residue in the list coordinate modulo $q$ exactly once, since their union partitions into $q$ progressions with actual difference $dq$. Sliding the window proves $k\mid z_{i+k}-z_i$ whenever both indices are in the run. Taking $q=2$ also shows that consecutive coordinates have opposite parity.
++
++Let $\Delta$ be the forward difference. For every available index and order $k\ge1$ we have $k\mid\Delta^k z_i$. Indeed,
++
++$$
++z_{i+k}-z_i=\sum_{j=1}^k\binom{k}{j}\Delta^j z_i.
++$$
++
++Induct on $k$. For $j<k$, $j\mid\Delta^j z_i$ by induction and $j\binom{k}{j}=k\binom{k-1}{j-1}$, so each earlier term is divisible by $k$. The claim follows by subtraction. Taking $k-j$ further differences of the divisibility by $j$ gives $j\mid\Delta^k z_i$ for every $j\le k$. Thus $\Lambda(k)\mid\Delta^k z_i$.
++
++We use two elementary estimates on $\Lambda$. If $f$ is an integer polynomial of degree at most $k-1$, nonnegative on $[0,1]$ and positive somewhere there, then $\Lambda(k)\int_0^1 f(t)\,dt$ is a positive integer by expansion.
++
++* With $f(t)=t^a(1-t)^b$ and $a,b$ as equal as possible subject to $a+b=k-1$, integration by parts gives $\int_0^1 f(t)\,dt=1/(k\binom{k-1}{a})$. The largest binomial coefficient in this row is at least the row average, so $\Lambda(k)\ge2^{k-1}$.
++* With $u=\lfloor(k-1)/6\rfloor$ take $f(t)=[t(1-t)(1-2t)]^{2u}$. Writing $v=t(1-t)$, the squared factor is $v^2(1-4v)\le1/108$ for $0\le v\le1/4$, with maximum at $1/6$. Hence $\Lambda(k)\ge108^u$.
++
++For $k>D$ we have $u\ge2K+12$ and $k\le6u+6$. Consequently
++
++$$
++\Lambda(k)\ge108^u=2^{6u}(27/16)^u>2^{6u+u/2}\ge2^k n.
++$$
++
++But $|\Delta^k z_i|=|\Delta^k r_i|\le2^k n$ since these differences annihilate the affine term. Every difference of order greater than $D$ vanishes. Expanding $z_i=\sum_{j=0}^i\binom{i}{j}\Delta^j z_0$ therefore gives a polynomial in $i$ of degree at most $D$. It is integer-valued on the integers, with an integral coefficient of its highest binomial term. The same holds for actual positions by multiplying by $d$ and adding the residue representative.
++
++### Transport through the powers of two
++
++Call a hit usable at level $d$ if it belongs to a long run and has at least $2D+1$ successors left in that run. The number excluded is at most
++
++$$
++2(E+d)+(Q-1)(E+2d)\le3Q(E+d).
++$$
++
++Indeed a short run loses at most $Q-1$ points and a long run loses its last $2D+1=Q-1$ points. For a usable hit $x$, let $P_{x,d}(t)$ be the position polynomial for its run with index shifted to put $x$ at zero.
++
++Take $M=2^J\le n-1$ with $J\ge1$. Fix an integer $0\le k<M$. Starting at a hit $x$, process the bits of $k$ from low to high. At level $d=2^j$, require that the current hit be usable. Stay there for bit zero, and for bit one take the next hit in the run. For each fixed bit this is a partial injection on $H$ since the successor is taken within disjoint runs.
++
++Suppose a bit $b$ takes $x'$ to $y$ at level $d$ and $y$ passes the next test at level $2d$. By the alternating parity of the list coordinates, the next $D$ hits in the residue of $y$ modulo $2d$, together with $y$ itself, are precisely
++
++$$
++P_{x',d}(b+2t),\qquad 0\le t\le D.
++$$
++
++The run at level $d$ extends far enough since $b+2D\le2D+1$, and its singleton blocks exclude any intervening hits of this residue. These values agree with $P_{y,2d}(t)$ at $D+1$ indices, hence the polynomials are identical. Iterating the substitutions and evaluating the last bit shows that every successful path from $x$ ends at $P_{x,1}(k)$.
++
++Every prefix of the path is injective on the starts still under consideration. For each fixed $k$, the number of failed starts is therefore at most
++
++$$
++F=3Q\sum_{j=0}^{J-1}(E+2^j)=3Q(JE+M-1).
++$$
++
++Averaging the number of failures over $|H|\ge n-1$ starting points gives a single start with at least $M-h$ successful indices, where
++
++$$
++h=\max\left(1,\left\lfloor\frac{MF}{n-1}\right\rfloor\right).
++$$
++
++### From many bounded values to a progression
++
++Assume $h\le M/64$, $M>4D n^{2/3}$ and $M-h>E+2$. We verify these inequalities below. Let $P=P_{x,1}$ for the chosen start. Its values at the successful indices belong to $[1,n^2]$. Suppose its degree is $r\ge3$. Select $r+1$ successful indices $k_0<\cdots<k_r$ spaced at least $A=\lfloor(M-h-1)/r\rfloor\ge M/(2r)$ apart by taking every $A$-th entry in increasing order, starting with the first. If $a_r$ is the leading coefficient, Lagrange interpolation gives
++
++$$
++0<r!|a_r|\le n^2\sum_{i=0}^r\frac{r!}{A^r i!(r-i)!}
++=n^2(2/A)^r\le n^2(4D/M)^r<1.
++$$
++
++This contradicts the integrality of $r!a_r$ from the binomial expansion. Crucially, the argument needs distinct indices only. Distinct values follow once linearity has been established.
++
++A quadratic on the original run has form $a+bi+c\binom{i}{2}$ with $c\ne0$ an integer and $|c|\le4n$ by the second difference of the offsets. Every odd prime $q\le Q$ must divide $c$, since the first $q$ positions permute the residues modulo $q$ and a genuine quadratic over that field takes the same value at distinct inputs reflected across its axis. Yet
++
++$$
++\prod_{2<q\le Q,\ q\ \mathrm{prime}}q
++\ge\frac{\Lambda(Q)}{2Q^{\sqrt Q}}
++\ge 2^{Q/2-2}>4n.
++$$
++
++Only primes through $\sqrt Q$ contribute extra powers in the least common multiple, each costing at most $Q$, and $\log_2 Q\le \sqrt Q/2$ for $Q\ge1024$ by monotonicity of $(\log_2 Q)/\sqrt Q$ in this range.
++
++The starting run has at least two different positions, so $P(t)=x+et$ with $e$ a positive integer. Consecutive hits in the run are at most $n$ apart since a larger gap would leave $n$ consecutive sites unhit. Thus $1\le e\le n$ and we have at least $M-h$ distinct hits.
++
++### The surviving gap
++
++Suppose $ne\le N$. Enclose the successful hits in an interval of $ne$ sites within $[1,N]$, possible because their span is at most $(M-1)e$. All $e$ residues modulo $e$ must be hit there, each containing an entire length-$n$ progression. At least $M-h$ hits lie in one residue. The two exterior intervals contain at least $n-2-e$ disjoint ordinary blocks in total by rounding their lengths down separately. This forces
++
++$$
++|H|\ge(M-h)+(e-1)+(n-2-e)>n-1+E.
++$$
++
++On the square this covers every $e$. On the prime rectangle only $e=n=p$ remains.
++
++### Fewer holes in the column
++
++For $e=p$ enclose the successful hits in an interval of $pM$ sites. Of the $M$ positions in their common column at most $h$ are missing. Call missing positions in this column holes. We need the following local estimate since even a small fixed proportion of holes can overwhelm the divisor bound.
++
++In any interval of $pb$ sites with $a$ holes among the $b$ column positions, there are at most $E+a+1$ off-column hits. Indeed at least $p-2-b$ ordinary blocks lie outside and $b-a$ column positions inside are selected. Suppose $a>4(E+1)$ and $16a<b$. Trim $8ap$ sites from each end and let $a'$ count the remaining holes. Then
++
++$$
++a'\le\frac{2}{3}(E+a+1)<\frac56a.
++$$
++
++To prove this, number the original column positions $z_i=z_0+ip$, $0\le i<b$. Choose $d$ uniformly from $1,\ldots,8a$. For any surviving hole $z_i$ both $z_{i-d}$ and $z_{i+d}$ exist. The probability that both are selected is at least $3/4$, since at most $2a$ choices are spoiled by other holes. For fixed $d$, call a surviving hole isolated if both neighbours are selected. The two progressions $z_i\pm jd$, $0\le j<p$, force two different off-column hits strictly between these neighbours. Here $d<p$, so only $z_i$ lies in the column. Progressions for different isolated holes are disjoint. An intersection for indices $i$ and $l$ requires $d\mid(i-l)p$, hence $d\mid i-l$. Isolation excludes $|i-l|=d$, and a separation of at least $2d$ puts the corresponding open intervals apart. Thus twice the number of isolated holes is at most $E+a+1$. Taking expectations proves the estimate.
++
++We will have $h\le M/200$. Repeat this trimming while $a>4(E+1)$. The total loss in column positions is bounded by $16h\sum_{j\ge0}(5/6)^j=96h<M/2$, so each step fits. We obtain an interval with $b\ge M/2$ column positions and at most $4(E+1)$ holes.
++
++If the column is incomplete globally, pick a hole $z$ within this interval if possible. Otherwise extend on one side to the first missing column position $z$ on that side. Writing $b'$ for the new column count, the length is at most $pb'$ since each added position costs at most $p$ sites. At most $4(E+1)$ holes remain. The exterior block count as before bounds the number of off-column hits by $5(E+1)$.
++
++For each $1\le d\le M/2$, the interval contains at least $pd$ sites, hence at least $p$ in the residue of $z$ modulo $d$. Take $p$ consecutive sites of this residue including $z$. Once more the only term in the chosen column modulo $p$ is $z$. The product of distances from $z$ to the off-column hits therefore gives a contradiction whenever
++
++$$
++\Lambda(M/2)\ge p^{10(E+1)}.
++$$
++
++### Parameters
++
++In both settings take
++
++$$
++E=\left\lfloor\frac{n}{2^{22}K^2}\right\rfloor,\qquad
++M=\text{largest power of two at most }\frac{n}{2^{14} K}.
++$$
++
++For $K\ge256$, $D\le16K$, $Q\le25K$ and $n>2^{K-1}>2^{63} K^9$. The last inequality holds at $256$ and persists since $(1+1/K)^9<2$. Therefore
++
++$$
++M>\frac{n}{2^{15}K^2}>4D n^{2/3},\qquad M\ge200K.
++$$
++
++Using $M>n/(2^{15}K)$ gives $E/M<1/(128 K)$. Since $J\le K$ and $n/(n-1)\le16/15$,
++
++$$
++\frac{F}{n-1}\le80\left(2^{-22}+2^{-14}\right)<\frac1{200}.
++$$
++
++Hence $h\le M/200$ and $M-h>E+2$. We also have $10(E+1)K\le M/2-1$, giving the required divisor inequality by $\Lambda(M/2)\ge2^{M/2-1}$. On the square, the contradiction to $|H|\le n-1+E$ yields $\tau_n(n^2)\ge n+E$. On the prime rectangle the surviving column is complete and the counting argument above applies.
+diff --git a/erdos_142_28/verify.py b/erdos_142_28/verify.py
+new file mode 100644
+index 0000000..91012f6
+--- /dev/null
++++ b/erdos_142_28/verify.py
+@@ -0,0 +1,108 @@
++"""Recompute all finite claims. Each oracle runs as a separate process."""
++
++import hashlib
++import json
++from fractions import Fraction as Q
++from pathlib import Path
++from runpy import run_path
++import subprocess
++import sys
++
++
++HERE = Path(__file__).resolve().parent
++
++
++def oracle(name):
++    flags = ["-I", "-B"]
++    if sys.flags.optimize:
++        flags.append("-O")
++    if "error" in sys.warnoptions:
++        flags.extend(["-W", "error"])
++    return json.loads(subprocess.check_output(
++        [sys.executable, *flags, str(HERE / (name + "_oracle.py"))]))
++
++
++def same(label, left, right):
++    if left != right:
++        raise AssertionError(label)
++    return left
++
++
++def main():
++    fibres, horizons, moments, checks = [
++        run_path(str(HERE / (name + ".py"))) for name in ("fibres", "horizons", "moments", "checks")]
++    aux = same("supporting calculations", checks["verify"](), oracle("aux"))
++    same("circuit", aux["clebsch"], [120, 16, 0, 11, 11])
++    same("finite tests", [row[-1] > 0 for row in aux["finite"]], [False, True, True, True])
++    same("minimum sets containing a class", [r[-1] for r in aux["transversal"]], [5, 21, 85, 7, 43])
++    horizon = same("endpoints", horizons["verify"](), oracle("horizon"))
++    shifted = {}
++    for b, m, n, count in horizon:
++        shifted.setdefault(b, []).append(max(h + m - j for cap, j, h, _ in horizon
++                                             if cap == b and j <= m and (m-j) % 2 == 0))
++    same("shift", shifted[4], [55,55,59,59,61,61,63,70,70,87,87,99,99,115,115,133])
++    same("shift", shifted[5], [69,69,71,71,73,73,83,83,103])
++    rows = moments["load"]()
++    result = same("moment coefficients", moments["expand"](rows), oracle("moment"))
++    B, D, error = moments["bound"](result)
++    k = Q(1093768, 10**6)
++    if not (k < B/D < 2 and error < Q(1, 10**14) and len(result[1]) == 44):
++        raise AssertionError("degree-eight residual")
++    thresholds = [1-(a-k)**2/b for a, b in ((6, 32), (8, 48))]
++    controls = [1-(a-Q(1367141, 1250000))**2/b for a, b in ((6, 32), (8, 48))]
++    if not all(x > y for x, y in zip(thresholds, controls)):
++        raise AssertionError("density comparison")
++
++    # Matched changes to mathematical inputs. Every negative test must
++    # reach the stated check, without relying on interpreter assertions.
++    killed = []
++
++    def reject(name, test, reason):
++        try:
++            test()
++        except AssertionError as exc:
++            if str(exc) != reason:
++                raise
++            killed.append(name)
++        else:
++            raise AssertionError("surviving mutation " + name)
++
++    validate = horizons["validate"]
++    word = horizons["search"](13, 4)[1][0]
++    validate(word, 4, 13, 115)
++    for old in (17, 24, 30, 49):
++        altered = sorted((set(word) - {old}) | {old+1})
++        reject("shift " + str(old), lambda: validate(altered, 4, 13, 115),
++               "coverage, cap or next coefficient")
++    reject("extend to 116", lambda: validate(word, 4, 13, 116), "coverage, cap or next coefficient")
++    reject("cap three", lambda: validate(word, 3, 13, 115), "coverage, cap or next coefficient")
++    for offset in (1, 3, 4):
++        reject("tail offset " + str(offset), lambda: checks["sidon"](11, offset), "Sidon interval")
++    for p in (7, 11, 19, 20):
++        sets = fibres["build"]()
++        sets[p].remove(0)
++        sets[p].add(min(set(range(1, 32))-sets[p]))
++        reject("exchange in fibre " + str(p), lambda: fibres["check_set"](sets), "four distinct terms")
++    # Altering the ordered input data changes the Laguerre test.
++    altered = [r.copy() for r in rows]
++    altered[1][0] *= -1
++    reject("diagonal sign", lambda: moments["bound"](moments["expand"](altered)), "moment bound")
++    reject("zero mean", lambda: moments["bound"](["0", result[1]]), "moment bound")
++    reject("composite modulus", lambda: checks["finite"](169, 3), "nonprime")
++    reject("excess too large", lambda: checks["finite"](173, 15), "short singleton run")
++    # The order-two step in Z/4 produces two repeated sites.
++    same("order two", [(2*i) % 4 for i in range(4)], [0, 2, 0, 2])
++
++    normal = same("normal census", fibres["verify"](), oracle("normal"))
++    report = dict(
++        normals=normal, relaxation=checks["charge"](), normalised=horizon, unrestricted=shifted,
++        auxiliary=aux, killed=killed,
++        moment=dict(B=str(B), D=str(D), residual=str(error), ratio=str(B/D),
++                    k=str(k), thresholds=list(map(str, thresholds)), terms=len(result[1]),
++                    digest=hashlib.sha256(json.dumps(result).encode()).hexdigest()),
++        oracles=["aux", "horizon", "moment", "normal"])
++    print(json.dumps(report, sort_keys=True, indent=2))
++
++
++if __name__ == "__main__":
++    main()
+-- 
+2.56.0
+

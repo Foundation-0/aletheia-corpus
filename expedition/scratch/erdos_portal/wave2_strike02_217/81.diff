@@ -1,0 +1,1989 @@
+diff --git a/studies/gale-tight-frame-pfaffian-plucker/.gitignore b/studies/gale-tight-frame-pfaffian-plucker/.gitignore
+new file mode 100644
+index 0000000..01f8cdb
+--- /dev/null
++++ b/studies/gale-tight-frame-pfaffian-plucker/.gitignore
+@@ -0,0 +1 @@
++.lake/
+diff --git a/studies/gale-tight-frame-pfaffian-plucker/Exterior.lean b/studies/gale-tight-frame-pfaffian-plucker/Exterior.lean
+new file mode 100644
+index 0000000..9e5b962
+--- /dev/null
++++ b/studies/gale-tight-frame-pfaffian-plucker/Exterior.lean
+@@ -0,0 +1,3 @@
++import Exterior.Gale
++import Exterior.Six
++import Exterior.Complement
+diff --git a/studies/gale-tight-frame-pfaffian-plucker/Exterior/Complement.lean b/studies/gale-tight-frame-pfaffian-plucker/Exterior/Complement.lean
+new file mode 100644
+index 0000000..0c17205
+--- /dev/null
++++ b/studies/gale-tight-frame-pfaffian-plucker/Exterior/Complement.lean
+@@ -0,0 +1,43 @@
++import Exterior.Minors
++namespace Exterior
++
++-- A four-dimensional example with non-unit Hodge multiplier.
++def gx := vars [1,2,-1,3,1,0]
++def gy := vars [2,-1,3,1,0,1]
++def columns : Mat
++  | 4, i => -2 * gx i
++  | 5, i => -2 * gy i
++  | j, i => if j == i then 2 else 0
++
++def kernelRow (i : Nat) :=
++  decide (dot 6 (matT columns i) gx = 0) && decide (dot 6 (matT columns i) gy = 0)
++
++theorem gale_four :
++    [0,1,2,3].all kernelRow = true ∧
++    det4 (columns 2) (columns 3) (columns 4) (columns 5) = 16 * wedge gx gy 0 1 ∧
++    det4 (columns 1) (columns 3) (columns 4) (columns 5) = -16 * wedge gx gy 0 2 ∧
++    det4 (columns 1) (columns 2) (columns 4) (columns 5) = 16 * wedge gx gy 0 3 ∧
++    det4 (columns 1) (columns 2) (columns 3) (columns 5) = -16 * wedge gx gy 0 4 ∧
++    det4 (columns 1) (columns 2) (columns 3) (columns 4) = 16 * wedge gx gy 0 5 ∧
++    det4 (columns 0) (columns 3) (columns 4) (columns 5) = 16 * wedge gx gy 1 2 ∧
++    det4 (columns 0) (columns 2) (columns 4) (columns 5) = -16 * wedge gx gy 1 3 ∧
++    det4 (columns 0) (columns 2) (columns 3) (columns 5) = 16 * wedge gx gy 1 4 ∧
++    det4 (columns 0) (columns 2) (columns 3) (columns 4) = -16 * wedge gx gy 1 5 ∧
++    det4 (columns 0) (columns 1) (columns 4) (columns 5) = 16 * wedge gx gy 2 3 ∧
++    det4 (columns 0) (columns 1) (columns 3) (columns 5) = -16 * wedge gx gy 2 4 ∧
++    det4 (columns 0) (columns 1) (columns 3) (columns 4) = 16 * wedge gx gy 2 5 ∧
++    det4 (columns 0) (columns 1) (columns 2) (columns 5) = 16 * wedge gx gy 3 4 ∧
++    det4 (columns 0) (columns 1) (columns 2) (columns 4) = -16 * wedge gx gy 3 5 ∧
++    det4 (columns 0) (columns 1) (columns 2) (columns 3) = 16 * wedge gx gy 4 5 := by
++  decide +kernel
++
++theorem nondecomposable (a b : Vec) :
++    let p := wedge a b
++    p 0 1 = 1 → p 0 2 = 0 → p 0 3 = 0 → p 1 2 = 0 →
++    p 1 3 = 0 → p 2 3 = 1 → False := by
++  intro p h₁ h₂ h₃ h₄ h₅ h₆
++  have z : pf p = 0 := grassmann_plucker_3term_gr24 a b
++  unfold pf at z
++  rw [h₁, h₂, h₃, h₄, h₅, h₆] at z
++  exact obstruction z
++end Exterior
+diff --git a/studies/gale-tight-frame-pfaffian-plucker/Exterior/Frame.lean b/studies/gale-tight-frame-pfaffian-plucker/Exterior/Frame.lean
+new file mode 100644
+index 0000000..086b33b
+--- /dev/null
++++ b/studies/gale-tight-frame-pfaffian-plucker/Exterior/Frame.lean
+@@ -0,0 +1,173 @@
++import Exterior.Polynomial
++namespace Exterior
++open Expr
++
++def vars : List Int → Vec
++  | [], _ => 0
++  | a :: _, 0 => a
++  | _ :: xs, i+1 => vars xs i
++def tr (d : Nat) (F : Mat) := finSum d fun i => F i i
++def tr2 (d : Nat) (F : Mat) := tr d (matMul d F F)
++def inner (d : Nat) (A B : Mat) := finSum d fun i => dot d (A i) (B i)
++def diag (t : Int) : Mat := fun i j => if Nat.beq j i then t else 0
++def residual (d : Nat) (F : Mat) : Mat :=
++  fun i j => Int.ofNat d * F i j - diag (tr d F) i j
++def Tight (d : Nat) (F : Mat) :=
++  ∀ i, i < d → ∀ j, j < d → Int.ofNat d * F i j = diag (tr d F) i j
++
++theorem diag_dot (d i : Nat) (hi : i < d) (v : Vec) (t : Int) :
++    dot d v (diag t i) = v i * t := by
++  refine Eq.trans ?_ (finSum_delta d i hi (v i * t))
++  apply finSum_ext
++  intro j _
++  unfold diag
++  cases h : Nat.beq j i with
++  | false => exact imul_zero _
++  | true => rw [nat_beq_true_eq_af h]; rfl
++
++theorem const_sum (n : Nat) (t : Int) :
++    finSum n (fun _ => t) = Int.ofNat n * t := by
++  induction n with
++  | zero => exact (izero_mul _).symm
++  | succ n ih =>
++    change finSum n (fun _ => t) + t = (Int.ofNat n + 1) * t
++    rw [ih, iadd_mul, ione_mul]
++
++theorem row_sq (d i : Nat) (hi : i < d) (v : Vec) (c t : Int) :
++    let r := vecSub (vecScale c v) (diag t i)
++    dot d r r = c * (c * dot d v v) - c * (v i * t) -
++      (c * (v i * t) - t * t) := by
++  dsimp only
++  rw [dot_sub_left, dot_sub_right, dot_sub_right, dot_scale_left,
++    dot_scale_right, dot_scale_left, dot_comm d (diag t i), dot_scale_left,
++    diag_dot d i hi, diag_dot d i hi]
++  unfold diag
++  rw [nat_beq_self_af]
++  rfl
++
++theorem frame_sos (d : Nat) (F : Mat) (symm : ∀ i j, F i j = F j i) :
++    inner d (residual d F) (residual d F) =
++      Int.ofNat d * (Int.ofNat d * tr2 d F - tr d F * tr d F) := by
++  let c := Int.ofNat d
++  let t := tr d F
++  have h : inner d F F = tr2 d F := by
++    apply finSum_ext
++    intro i _
++    apply finSum_ext
++    intro j _
++    exact congrArg (F i j * ·) (symm i j)
++  unfold inner at *
++  rw [← h]
++  refine Eq.trans (finSum_ext d _ _ (fun i hi => row_sq d i hi (F i) c t)) ?_
++  rw [finSum_sub, finSum_sub, finSum_sub, finSum_scale, finSum_scale,
++      finSum_scale, finSum_scale_right, const_sum]
++  change c * (c * inner d F F) - c * (t * t) - (c * (t * t) - c * (t * t)) =
++    c * (c * inner d F F - t * t)
++  rw [isub_self, isub_eq _ 0, show -(0:Int) = 0 from rfl, iadd_zero, imul_sub]
++
++theorem sum_zero_entry (n : Nat) (f : Vec) (hp : ∀ i, 0 ≤ f i)
++    (h : finSum n f = 0) (i : Nat) (hi : i < n) : f i = 0 := by
++  induction n with
++  | zero => exact False.elim (Nat.not_lt_zero _ hi)
++  | succ n ih =>
++    have z := int_eq_zero_of_add_nonneg (finSum_nonneg n f (fun j _ => hp j)) (hp n) h
++    cases Nat.eq_or_lt_of_le (Nat.le_of_lt_succ hi) with
++    | inl e => rw [e]; exact z.2
++    | inr l => exact ih z.1 l
++
++theorem inner_pos (d : Nat) (A : Mat) : 0 ≤ inner d A A :=
++  finSum_nonneg d _ fun _ _ => finSum_nonneg d _ fun _ _ => isq_nonneg_af _
++
++theorem trace_cauchy_schwarz (d : Nat) (hd : 1 ≤ Int.ofNat d) (F : Mat)
++    (symm : ∀ i j, F i j = F j i) :
++    tr d F * tr d F ≤ Int.ofNat d * tr2 d F := by
++  apply ile_of_sub_nonneg
++  apply int_nonneg_of_mul_pos_left hd
++  rw [← frame_sos d F symm]
++  exact inner_pos _ _
++
++theorem tight_frame_equality_iff (d : Nat) (hd : 1 ≤ Int.ofNat d) (F : Mat)
++    (symm : ∀ i j, F i j = F j i) :
++    Int.ofNat d * tr2 d F = tr d F * tr d F ↔ Tight d F := by
++  let R := residual d F
++  have s := frame_sos d F symm
++  constructor
++  · intro eq i hi j hj
++    rw [eq, isub_self, imul_zero] at s
++    have row := sum_zero_entry d (fun k => dot d (R k) (R k))
++      (fun _ => finSum_nonneg d _ fun _ _ => isq_nonneg_af _) s i hi
++    exact isub_eq_zero_iff.mp (int_eq_zero_of_sq_zero
++      (sum_zero_entry d (fun k => R i k * R i k) (fun _ => isq_nonneg_af _) row j hj))
++  · intro tight
++    have z : inner d R R = 0 := by
++      refine Eq.trans ?_ (finSum_zero d)
++      apply finSum_ext
++      intro i hi
++      refine Eq.trans ?_ (finSum_zero d)
++      apply finSum_ext
++      intro j hj
++      have e : R i j = 0 := isub_eq_zero_iff.mpr (tight i hi j hj)
++      change R i j * R i j = 0
++      rw [e, imul_zero]
++    have eq := s.symm.trans z
++    let g := Int.ofNat d * tr2 d F - tr d F * tr d F
++    have p : 0 ≤ g := int_nonneg_of_mul_pos_left hd (eq.symm ▸ ile_refl_af 0)
++    have q : 0 ≤ -g := by
++      apply int_nonneg_of_mul_pos_left hd
++      rw [imul_neg, show Int.ofNat d * g = 0 from eq]
++      exact ile_refl_af 0
++    exact isub_eq_zero_iff.mp (int_eq_zero_of_add_nonneg p q (iadd_neg_right g)).1
++
++theorem cyclic (d n : Nat) (A B : Mat) :
++    tr d (matMul n A B) = tr n (matMul d B A) := by
++  unfold tr matMul
++  rw [finSum_swap]
++  apply finSum_ext
++  intro i _
++  apply finSum_ext
++  intro j _
++  exact imul_comm _ _
++
++theorem regroup (n d : Nat) (A B C : Mat) (i j : Nat) :
++    matMul d (matMul n A B) C i j = matMul n A (matMul d B C) i j := by
++  unfold matMul
++  rw [finSum_ext d _ _ (fun k _ =>
++    (finSum_scale_right n (C k j) (fun l => A i l * B l k)).symm), finSum_swap]
++  apply finSum_ext
++  intro l _
++  rw [← finSum_scale]
++  apply finSum_ext
++  intro k _
++  exact imul_assoc _ _ _
++
++theorem cyclic_square (d n : Nat) (A B : Mat) :
++    tr2 d (matMul n A B) = tr2 n (matMul d B A) := by
++  unfold tr2
++  have rotate (m k : Nat) (X Y Z : Mat) :
++      tr m (matMul m (matMul k X Y) Z) = tr m (matMul k X (matMul m Y Z)) :=
++    finSum_ext m _ _ fun i _ => regroup k m X Y Z i i
++  rw [rotate, cyclic d n]
++  apply finSum_ext
++  intro i _
++  refine Eq.trans ?_ (regroup n d (matMul d B A) B A i i)
++  apply finSum_ext
++  intro j _
++  exact congrArg (· * A j i) (regroup d n B A B i j).symm
++
++theorem gram_optimality (d n : Nat) (hd : 1 ≤ Int.ofNat d) (V : Mat) :
++    let G := matMul d (matT V) V
++    tr n G * tr n G ≤ Int.ofNat d * tr2 n G ∧
++      (Int.ofNat d * tr2 n G = tr n G * tr n G ↔ Tight d (matMul n V (matT V))) := by
++  dsimp only
++  rw [cyclic n d, cyclic_square n d]
++  have symm : ∀ i j, matMul n V (matT V) i j = matMul n V (matT V) j i :=
++    fun i j => dot_comm n (V i) (V j)
++  exact ⟨trace_cauchy_schwarz d hd _ symm, tight_frame_equality_iff d hd _ symm⟩
++
++def unequal : Mat := fun i j => if i == j then (if i == 0 then 1 else 2) else 0
++
++theorem strict_gap :
++    let F := matMul 2 unequal (matT unequal)
++    tr 2 F * tr 2 F < 2 * tr2 2 F ∧ 2 * tr2 2 F - tr 2 F * tr 2 F = 9 := by
++  decide +kernel
++end Exterior
+diff --git a/studies/gale-tight-frame-pfaffian-plucker/Exterior/Gale.lean b/studies/gale-tight-frame-pfaffian-plucker/Exterior/Gale.lean
+new file mode 100644
+index 0000000..abb33a5
+--- /dev/null
++++ b/studies/gale-tight-frame-pfaffian-plucker/Exterior/Gale.lean
+@@ -0,0 +1,133 @@
++import Exterior.Minors
++namespace Exterior
++open Expr
++
++def top (a b : Int) := four 1 0 a b
++def bottom (c d : Int) := four 0 1 c d
++def left (a c : Int) := four (0-a) (0-c) 1 0
++def right (b d : Int) := four (0-b) (0-d) 0 1
++
++theorem gale_orthogonal (a b c d : Int) :
++    dot 4 (top a b) (left a c) = 0 ∧ dot 4 (top a b) (right b d) = 0 ∧
++    dot 4 (bottom c d) (left a c) = 0 ∧ dot 4 (bottom c d) (right b d) = 0 := by
++  refine ⟨?_, ?_, ?_, ?_⟩
++  · exact identity (vars [a,b,c,d])
++      (0 + 1*(0-(x 0)) + 0*(0-(x 2)) + (x 0)*1 + (x 1)*0) (0) (by decide +kernel)
++  · exact identity (vars [a,b,c,d])
++      (0 + 1*(0-(x 1)) + 0*(0-(x 3)) + (x 0)*0 + (x 1)*1) (0) (by decide +kernel)
++  · exact identity (vars [a,b,c,d])
++      (0 + 0*(0-(x 0)) + 1*(0-(x 2)) + (x 2)*1 + (x 3)*0) (0) (by decide +kernel)
++  · exact identity (vars [a,b,c,d])
++      (0 + 0*(0-(x 1)) + 1*(0-(x 3)) + (x 2)*0 + (x 3)*1) (0) (by decide +kernel)
++
++theorem gale_dual_identity (a b c d : Int) :
++    let p := wedge (top a b) (bottom c d)
++    let q := wedge (left a c) (right b d)
++    p 2 3 = q 0 1 ∧ p 1 3 = 0 - q 0 2 ∧ p 1 2 = q 0 3 ∧
++    p 0 3 = q 1 2 ∧ p 0 2 = 0 - q 1 3 ∧ p 0 1 = q 2 3 := by
++  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
++  · exact identity (vars [a,b,c,d])
++      ((x 0)*(x 3) - (x 1)*(x 2)) ((0-(x 0))*(0-(x 3)) - (0-(x 2))*(0-(x 1))) (by decide +kernel)
++  · exact identity (vars [a,b,c,d])
++      (0*(x 3) - (x 1)*1) (0-((0-(x 0))*0 - 1*(0-(x 1)))) (by decide +kernel)
++  · exact identity (vars [a,b,c,d])
++      (0*(x 2) - (x 0)*1) ((0-(x 0))*1 - 0*(0-(x 1))) (by decide +kernel)
++  · exact identity (vars [a,b,c,d])
++      (1*(x 3) - (x 1)*0) ((0-(x 2))*0 - 1*(0-(x 3))) (by decide +kernel)
++  · exact identity (vars [a,b,c,d])
++      (1*(x 2) - (x 0)*0) (0-((0-(x 2))*1 - 0*(0-(x 3)))) (by decide +kernel)
++  · exact identity (vars [a,b,c,d])
++      (1*1 - 0*0) (1*1 - 0*0) (by decide +kernel)
++
++def ordered (p : Mat) :=
++  0 ≤ p 0 1 ∧ 0 ≤ p 0 2 ∧ 0 ≤ p 0 3 ∧ 0 ≤ p 1 2 ∧ 0 ≤ p 1 3 ∧ 0 ≤ p 2 3
++
++def orient (v : Vec) := four (0-v 0) (v 2) (0-v 1) (v 3)
++def alternate (v : Vec) := four (v 0) (0-v 1) (v 2) (0-v 3)
++
++-- Swap the middle columns, orient the kernel, then alternate signs.
++theorem signed_permutation_ordering (a b c d : Int)
++    (ha : 0 ≤ a) (hb : 0 ≤ b) (hc : 0 ≤ c) (hd : 0 ≤ d) :
++    ordered (wedge (orient (left a c)) (orient (right (0-b) d))) ∧
++    ordered (wedge (alternate (orient (top a (0-b)))) (alternate (orient (bottom c d)))) := by
++  have h1 : (0:Int) ≤ 1 := by decide +kernel
++  have hdet : 0 ≤ a*d + b*c := by
++    have z := iadd_le_iadd_af (imul_nonneg_af ha hd) (imul_nonneg_af hb hc)
++    rw [iadd_zero] at z
++    exact z
++  refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_, ?_, ?_⟩⟩
++  · have e : (0-(0-a))*0 - 1*(0-(0-(0-b))) = b :=
++      identity (vars [a,b,c,d])
++        ((0-(0-(x 0)))*0 - 1*(0-(0-(0-(x 1))))) ((x 1)) (by decide +kernel)
++    rw [← e] at hb
++    exact hb
++  · have e : (0-(0-a))*(0-(0-d)) - (0-(0-c))*(0-(0-(0-b))) = a*d+b*c :=
++      identity (vars [a,b,c,d])
++        ((0-(0-(x 0)))*(0-(0-(x 3))) - (0-(0-(x 2)))*(0-(0-(0-(x 1))))) ((x 0)*(x 3)+(x 1)*(x 2)) (by decide +kernel)
++    rw [← e] at hdet
++    exact hdet
++  · have e : (0-(0-a))*1 - 0*(0-(0-(0-b))) = a :=
++      identity (vars [a,b,c,d])
++        ((0-(0-(x 0)))*1 - 0*(0-(0-(0-(x 1))))) ((x 0)) (by decide +kernel)
++    rw [← e] at ha
++    exact ha
++  · have e : 1*(0-(0-d)) - (0-(0-c))*0 = d :=
++      identity (vars [a,b,c,d])
++        (1*(0-(0-(x 3))) - (0-(0-(x 2)))*0) ((x 3)) (by decide +kernel)
++    rw [← e] at hd
++    exact hd
++  · have e : 1*1 - 0*0 = (1:Int) :=
++      identity (vars [a,b,c,d])
++        (1*1 - 0*0) (1) (by decide +kernel)
++    rw [← e] at h1
++    exact h1
++  · have e : (0-(0-c))*1 - 0*(0-(0-d)) = c :=
++      identity (vars [a,b,c,d])
++        ((0-(0-(x 2)))*1 - 0*(0-(0-(x 3)))) ((x 2)) (by decide +kernel)
++    rw [← e] at hc
++    exact hc
++  · have e : (0-1)*(0-c) - (0-a)*(0-0) = c :=
++      identity (vars [a,b,c,d])
++        ((0-1)*(0-(x 2)) - (0-(x 0))*(0-0)) ((x 2)) (by decide +kernel)
++    rw [← e] at hc
++    exact hc
++  · have e : (0-1)*(0-1) - (0-0)*(0-0) = (1:Int) :=
++      identity (vars [a,b,c,d])
++        ((0-1)*(0-1) - (0-0)*(0-0)) (1) (by decide +kernel)
++    rw [← e] at h1
++    exact h1
++  · have e : (0-1)*(0-d) - (0-(0-b))*(0-0) = d :=
++      identity (vars [a,b,c,d])
++        ((0-1)*(0-(x 3)) - (0-(0-(x 1)))*(0-0)) ((x 3)) (by decide +kernel)
++    rw [← e] at hd
++    exact hd
++  · have e : (0-a)*(0-1) - (0-0)*(0-c) = a :=
++      identity (vars [a,b,c,d])
++        ((0-(x 0))*(0-1) - (0-0)*(0-(x 2))) ((x 0)) (by decide +kernel)
++    rw [← e] at ha
++    exact ha
++  · have e : (0-a)*(0-d) - (0-(0-b))*(0-c) = a*d+b*c :=
++      identity (vars [a,b,c,d])
++        ((0-(x 0))*(0-(x 3)) - (0-(0-(x 1)))*(0-(x 2))) ((x 0)*(x 3)+(x 1)*(x 2)) (by decide +kernel)
++    rw [← e] at hdet
++    exact hdet
++  · have e : (0-0)*(0-d) - (0-(0-b))*(0-1) = b :=
++      identity (vars [a,b,c,d])
++        ((0-0)*(0-(x 3)) - (0-(0-(x 1)))*(0-1)) ((x 1)) (by decide +kernel)
++    rw [← e] at hb
++    exact hb
++
++-- The three inputs already include the alternating signs of the relation.
++theorem exclude_sign_forcing (a b c : Int) (h : a+b+c = 0) :
++    (1 ≤ a → 1 ≤ b → 1 ≤ -c) ∧ (1 ≤ -a → 1 ≤ -b → 1 ≤ c) := by
++  have e : a+b = -c := by
++    rw [← iadd_zero (a+b), ← iadd_neg_right c, ← iadd_assoc, h, izero_add]
++  constructor
++  · intro ha hb
++    rw [← e]
++    exact ile_trans_af (show (1:Int) ≤ 1+1 by decide +kernel) (iadd_le_iadd_af ha hb)
++  · intro ha hb
++    have k := iadd_le_iadd_af ha hb
++    rw [← ineg_add, e, ineg_neg] at k
++    exact ile_trans_af (show (1:Int) ≤ 1+1 by decide +kernel) k
++end Exterior
+diff --git a/studies/gale-tight-frame-pfaffian-plucker/Exterior/Integer.lean b/studies/gale-tight-frame-pfaffian-plucker/Exterior/Integer.lean
+new file mode 100644
+index 0000000..5719817
+--- /dev/null
++++ b/studies/gale-tight-frame-pfaffian-plucker/Exterior/Integer.lean
+@@ -0,0 +1,842 @@
++-- SPDX-License-Identifier: Apache-2.0
++-- Integer and finite sum lemmas adapted from CaelisCayleyTriangle in this repository.
++import Init
++namespace Exterior
++def ZDiff (p n : Nat) : Int := Int.subNatNat p n
++
++theorem nat_add_mul_af (a b c : Nat) : (a + b) * c = a * c + b * c := by
++  rw [Nat.mul_comm, Nat.mul_add, Nat.mul_comm c a, Nat.mul_comm c b]
++
++theorem nat_mul_assoc_af (a b c : Nat) : (a * b) * c = a * (b * c) := by
++  induction a with
++  | zero =>
++    rw [Nat.zero_mul, Nat.zero_mul, Nat.zero_mul]
++  | succ a ih =>
++    rw [nat_add_mul_af a 1 b, Nat.one_mul, nat_add_mul_af (a * b) b c, ih]
++    rw [nat_add_mul_af a 1 (b * c), Nat.one_mul]
++
++theorem nat_beq_true_eq_af {a b : Nat} (h : Nat.beq a b = true) : a = b := by
++  induction a generalizing b with
++  | zero =>
++    cases b with
++    | zero => rfl
++    | succ b' => exact False.elim (Bool.noConfusion h)
++  | succ a' ih =>
++    cases b with
++    | zero => exact False.elim (Bool.noConfusion h)
++    | succ b' => exact congrArg Nat.succ (ih h)
++
++theorem nat_beq_self_af (a : Nat) : Nat.beq a a = true := by
++  induction a with
++  | zero => rfl
++  | succ a' ih => exact ih
++
++theorem nat_beq_false_of_ne_af {a b : Nat} (h : a ≠ b) : Nat.beq a b = false := by
++  cases hb : Nat.beq a b with
++  | false => rfl
++  | true => exact False.elim (h (nat_beq_true_eq_af hb))
++
++theorem zdiff_pos (p : Nat) : ZDiff p 0 = Int.ofNat p := by
++  unfold ZDiff Int.subNatNat
++  rw [Nat.zero_sub, Nat.sub_zero]
++
++theorem zdiff_succ_succ (p n : Nat) : ZDiff (p + 1) (n + 1) = ZDiff p n := by
++  unfold ZDiff Int.subNatNat
++  have h1 : (n + 1) - (p + 1) = n - p := Nat.succ_sub_succ_eq_sub n p
++  have h2 : (p + 1) - (n + 1) = p - n := Nat.succ_sub_succ_eq_sub p n
++  rw [h1]
++  cases hsub : n - p with
++  | zero => exact congrArg Int.ofNat h2
++  | succ k => rfl
++
++theorem zdiff_add_add (p n k : Nat) : ZDiff (p + k) (n + k) = ZDiff p n := by
++  induction k with
++  | zero =>
++    rw [Nat.add_zero, Nat.add_zero]
++  | succ k ih =>
++    rw [Nat.add_succ, Nat.add_succ, zdiff_succ_succ]
++    exact ih
++
++theorem zdiff_pos_shift (k n : Nat) : ZDiff (n + k) n = Int.ofNat k := by
++  rw [Nat.add_comm n k]
++  have h := zdiff_add_add k 0 n
++  rw [Nat.zero_add] at h
++  rw [h]
++  exact zdiff_pos k
++
++theorem zdiff_neg_shift (p k : Nat) : ZDiff p (p + (k + 1)) = Int.negSucc k := by
++  rw [Nat.add_comm p (k + 1)]
++  have h := zdiff_add_add 0 (k + 1) p
++  rw [Nat.zero_add] at h
++  rw [h]
++  rfl
++
++theorem zdiff_self_zero (p : Nat) : ZDiff p p = 0 := by
++  have h := zdiff_pos_shift 0 p
++  rw [Nat.add_zero] at h
++  exact h
++
++theorem nat_exists_add_of_le {a b : Nat} (h : a ≤ b) : ∃ k : Nat, a + k = b := by
++  induction h with
++  | refl => exact ⟨0, Nat.add_zero a⟩
++  | step _ ih =>
++    rcases ih with ⟨k, hk⟩
++    refine ⟨k + 1, ?_⟩
++    rw [← Nat.add_assoc, hk]
++
++theorem zdiff_decomp (p n : Nat) :
++    (∃ k : Nat, p = n + k ∧ ZDiff p n = Int.ofNat k) ∨
++    (∃ k : Nat, n = p + (k + 1) ∧ ZDiff p n = Int.negSucc k) := by
++  cases Nat.le_total n p with
++  | inl hle =>
++    apply Or.inl
++    rcases nat_exists_add_of_le hle with ⟨k, hk⟩
++    refine ⟨k, hk.symm, ?_⟩
++    have hz := zdiff_pos_shift k n
++    rw [hk] at hz
++    exact hz
++  | inr hge =>
++    cases Nat.eq_or_lt_of_le hge with
++    | inl heq =>
++      apply Or.inl
++      exists 0
++      rw [heq, Nat.add_zero]
++      exact ⟨rfl, zdiff_self_zero n⟩
++    | inr hlt =>
++      apply Or.inr
++      have hle1 : p + 1 ≤ n := hlt
++      rcases nat_exists_add_of_le hle1 with ⟨k, hk⟩
++      have hk2 : p + (k + 1) = n := by
++        rw [Nat.add_comm k 1, ← Nat.add_assoc]
++        exact hk
++      refine ⟨k, hk2.symm, ?_⟩
++      have hz := zdiff_neg_shift p k
++      rw [hk2] at hz
++      exact hz
++
++theorem zdiff_eq_of_cross {a b c d : Nat} (h : a + d = c + b) : ZDiff a b = ZDiff c d := by
++  have h1 : ZDiff a b = ZDiff (a + d) (b + d) := (zdiff_add_add a b d).symm
++  have h2 : ZDiff c d = ZDiff (c + b) (d + b) := (zdiff_add_add c d b).symm
++  rw [h1, h2, h, Nat.add_comm b d]
++
++theorem int_as_zdiff (x : Int) : ∃ p n : Nat, x = ZDiff p n := by
++  cases x with
++  | ofNat p => exact ⟨p, 0, (zdiff_pos p).symm⟩
++  | negSucc n => exact ⟨0, n + 1, rfl⟩
++
++theorem nat_four_swap (a b c d : Nat) : (a + b) + (c + d) = (a + c) + (b + d) := by
++  rw [Nat.add_assoc a b (c + d), Nat.add_comm b (c + d)]
++  rw [Nat.add_assoc c d b, Nat.add_comm d b, ← Nat.add_assoc a c (b + d)]
++
++theorem zdiff_add (a b c d : Nat) : ZDiff a b + ZDiff c d = ZDiff (a + c) (b + d) := by
++  cases zdiff_decomp a b with
++  | inl hab =>
++    rcases hab with ⟨k1, hk1, hd1⟩
++    cases zdiff_decomp c d with
++    | inl hcd =>
++      rcases hcd with ⟨k2, hk2, hd2⟩
++      rw [hd1, hd2]
++      have hsum : Int.ofNat k1 + Int.ofNat k2 = ZDiff (k1 + k2) 0 := (zdiff_pos (k1 + k2)).symm
++      rw [hsum]
++      apply zdiff_eq_of_cross
++      rw [Nat.add_zero, hk1, hk2, nat_four_swap b k1 d k2, Nat.add_comm (b + d) (k1 + k2)]
++    | inr hcd =>
++      rcases hcd with ⟨k2, hk2, hd2⟩
++      rw [hd1, hd2]
++      have hsum : Int.ofNat k1 + Int.negSucc k2 = ZDiff k1 (k2 + 1) := rfl
++      rw [hsum]
++      apply zdiff_eq_of_cross
++      rw [hk1, hk2]
++      rw [Nat.add_comm k1 (b + (c + (k2 + 1))), Nat.add_assoc b (c + (k2 + 1)) k1]
++      rw [Nat.add_assoc c (k2 + 1) k1, Nat.add_comm (k2 + 1) k1]
++      rw [← Nat.add_assoc c k1 (k2 + 1), ← Nat.add_assoc b (c + k1) (k2 + 1)]
++      rw [Nat.add_comm c k1, ← Nat.add_assoc b k1 c]
++  | inr hab =>
++    rcases hab with ⟨k1, hk1, hd1⟩
++    cases zdiff_decomp c d with
++    | inl hcd =>
++      rcases hcd with ⟨k2, hk2, hd2⟩
++      rw [hd1, hd2]
++      have hsum : Int.negSucc k1 + Int.ofNat k2 = ZDiff k2 (k1 + 1) := rfl
++      rw [hsum]
++      apply zdiff_eq_of_cross
++      rw [hk1, hk2]
++      rw [Nat.add_comm k2 ((a + (k1 + 1)) + d), Nat.add_assoc (a + (k1 + 1)) d k2]
++      rw [Nat.add_assoc a (k1 + 1) (d + k2), Nat.add_comm (k1 + 1) (d + k2)]
++      rw [← Nat.add_assoc a (d + k2) (k1 + 1)]
++    | inr hcd =>
++      rcases hcd with ⟨k2, hk2, hd2⟩
++      rw [hd1, hd2]
++      have hsum : Int.negSucc k1 + Int.negSucc k2 = ZDiff 0 ((k1 + 1) + (k2 + 1)) := by
++        have h1 : Int.negSucc k1 + Int.negSucc k2 = Int.negSucc (k1 + k2 + 1) := rfl
++        have h2 : (k1 + 1) + (k2 + 1) = (k1 + k2 + 1) + 1 := by
++          rw [nat_four_swap k1 1 k2 1, ← Nat.add_assoc (k1 + k2) 1 1]
++        rw [h1, h2]
++        rfl
++      rw [hsum]
++      apply zdiff_eq_of_cross
++      rw [Nat.zero_add, hk1, hk2, nat_four_swap a (k1 + 1) c (k2 + 1)]
++
++theorem zdiff_neg (a b : Nat) : -(ZDiff a b) = ZDiff b a := by
++  cases zdiff_decomp a b with
++  | inl hab =>
++    rcases hab with ⟨k, hk, hd⟩
++    rw [hd]
++    cases k with
++    | zero =>
++      rw [Nat.add_zero] at hk
++      rw [hk, zdiff_self_zero]
++      rfl
++    | succ k' =>
++      have hneg : -(Int.ofNat (k' + 1)) = Int.negSucc k' := rfl
++      rw [hneg, hk]
++      exact (zdiff_neg_shift b k').symm
++  | inr hab =>
++    rcases hab with ⟨k, hk, hd⟩
++    rw [hd]
++    have hneg : -(Int.negSucc k) = Int.ofNat (k + 1) := rfl
++    rw [hneg, hk]
++    exact (zdiff_pos_shift (k + 1) a).symm
++
++theorem zdiff_mul (a b c d : Nat) : ZDiff a b * ZDiff c d = ZDiff (a * c + b * d) (a * d + b * c) := by
++  cases zdiff_decomp a b with
++  | inl hab =>
++    rcases hab with ⟨k1, hk1, hd1⟩
++    cases zdiff_decomp c d with
++    | inl hcd =>
++      rcases hcd with ⟨k2, hk2, hd2⟩
++      rw [hd1, hd2]
++      have hmul : Int.ofNat k1 * Int.ofNat k2 = ZDiff (k1 * k2) 0 := (zdiff_pos (k1 * k2)).symm
++      rw [hmul]
++      apply zdiff_eq_of_cross
++      rw [Nat.add_zero, hk1, hk2]
++      rw [nat_add_mul_af b k1 (d + k2), Nat.mul_add b d k2, Nat.mul_add k1 d k2]
++      rw [nat_add_mul_af b k1 d]
++      rw [Nat.add_comm (k1 * k2) ((b * d + k1 * d) + (b * d + b * k2))]
++      rw [nat_four_swap (b * d) (k1 * d) (b * d) (b * k2)]
++      rw [Nat.add_assoc (b * d + b * d) (k1 * d + b * k2) (k1 * k2)]
++      rw [nat_four_swap (b * d) (b * k2) (k1 * d) (k1 * k2)]
++      rw [Nat.add_assoc (b * d + k1 * d) (b * k2 + k1 * k2) (b * d)]
++      rw [Nat.add_comm (b * k2 + k1 * k2) (b * d)]
++      rw [← Nat.add_assoc (b * d + k1 * d) (b * d) (b * k2 + k1 * k2)]
++      rw [Nat.add_assoc (b * d) (k1 * d) (b * d), Nat.add_comm (k1 * d) (b * d)]
++      rw [← Nat.add_assoc (b * d) (b * d) (k1 * d)]
++      rw [Nat.add_assoc (b * d + b * d) (k1 * d) (b * k2 + k1 * k2)]
++      rw [← Nat.add_assoc (k1 * d) (b * k2) (k1 * k2)]
++    | inr hcd =>
++      rcases hcd with ⟨k2, hk2, hd2⟩
++      rw [hd1, hd2]
++      have hmul : Int.ofNat k1 * Int.negSucc k2 = ZDiff 0 (k1 * (k2 + 1)) := by
++        cases k1 with
++        | zero =>
++          show Int.negOfNat (0 * (k2 + 1)) = ZDiff 0 (0 * (k2 + 1))
++          rw [Nat.zero_mul]
++          rfl
++        | succ k1' =>
++          have h1 : Int.ofNat (k1' + 1) * Int.negSucc k2 = Int.negSucc (k1' * (k2 + 1) + k2) := by
++            show Int.negOfNat ((k1' + 1) * (k2 + 1)) = Int.negSucc (k1' * (k2 + 1) + k2)
++            rw [nat_add_mul_af k1' 1 (k2 + 1), Nat.one_mul, ← Nat.add_assoc]
++            rfl
++          have h2 : (k1' + 1) * (k2 + 1) = (k1' * (k2 + 1) + k2) + 1 := by
++            rw [nat_add_mul_af k1' 1 (k2 + 1), Nat.one_mul, ← Nat.add_assoc]
++          rw [h1, h2]
++          rfl
++      rw [hmul]
++      apply zdiff_eq_of_cross
++      rw [Nat.zero_add, hk1, hk2]
++      rw [nat_add_mul_af b k1 (c + (k2 + 1)), Nat.mul_add b c (k2 + 1), Nat.mul_add k1 c (k2 + 1)]
++      rw [nat_add_mul_af b k1 c]
++      rw [nat_four_swap (b * c) (b * (k2 + 1)) (k1 * c) (k1 * (k2 + 1))]
++      rw [Nat.add_assoc (b * c + k1 * c) (b * (k2 + 1) + k1 * (k2 + 1)) (b * c)]
++      rw [Nat.add_comm (b * (k2 + 1) + k1 * (k2 + 1)) (b * c)]
++      rw [← Nat.add_assoc (b * c) (b * (k2 + 1)) (k1 * (k2 + 1))]
++      rw [← Nat.add_assoc (b * c + k1 * c) (b * c + b * (k2 + 1)) (k1 * (k2 + 1))]
++  | inr hab =>
++    rcases hab with ⟨k1, hk1, hd1⟩
++    cases zdiff_decomp c d with
++    | inl hcd =>
++      rcases hcd with ⟨k2, hk2, hd2⟩
++      rw [hd1, hd2]
++      have hmul : Int.negSucc k1 * Int.ofNat k2 = ZDiff 0 ((k1 + 1) * k2) := by
++        cases k2 with
++        | zero =>
++          rw [Nat.mul_zero]
++          rfl
++        | succ k2' =>
++          have h1 : Int.negSucc k1 * Int.ofNat (k2' + 1) = Int.negSucc ((k1 + 1) * k2' + k1) := by
++            show Int.negOfNat ((k1 + 1) * (k2' + 1)) = Int.negSucc ((k1 + 1) * k2' + k1)
++            rw [Nat.mul_add (k1 + 1) k2' 1, Nat.mul_one, ← Nat.add_assoc]
++            rfl
++          have h2 : (k1 + 1) * (k2' + 1) = ((k1 + 1) * k2' + k1) + 1 := by
++            rw [Nat.mul_add (k1 + 1) k2' 1, Nat.mul_one, ← Nat.add_assoc]
++          rw [h1, h2]
++          rfl
++      rw [hmul]
++      apply zdiff_eq_of_cross
++      rw [Nat.zero_add, hk1, hk2]
++      rw [Nat.mul_add a d k2, nat_add_mul_af a (k1 + 1) d, nat_add_mul_af a (k1 + 1) (d + k2)]
++      rw [Nat.mul_add a d k2, Nat.mul_add (k1 + 1) d k2]
++      rw [nat_four_swap (a * d) (a * k2) (a * d) ((k1 + 1) * d)]
++      rw [Nat.add_assoc (a * d + a * d) (a * k2 + (k1 + 1) * d) ((k1 + 1) * k2)]
++      rw [Nat.add_assoc (a * k2) ((k1 + 1) * d) ((k1 + 1) * k2)]
++      rw [Nat.add_comm (a * d) ((a * d + a * k2) + ((k1 + 1) * d + (k1 + 1) * k2))]
++      rw [Nat.add_assoc (a * d + a * k2) ((k1 + 1) * d + (k1 + 1) * k2) (a * d)]
++      rw [Nat.add_comm ((k1 + 1) * d + (k1 + 1) * k2) (a * d)]
++      rw [← Nat.add_assoc (a * d + a * k2) (a * d) ((k1 + 1) * d + (k1 + 1) * k2)]
++      rw [Nat.add_assoc (a * d) (a * k2) (a * d), Nat.add_comm (a * k2) (a * d)]
++      rw [← Nat.add_assoc (a * d) (a * d) (a * k2)]
++      rw [Nat.add_assoc (a * d + a * d) (a * k2) ((k1 + 1) * d + (k1 + 1) * k2)]
++    | inr hcd =>
++      rcases hcd with ⟨k2, hk2, hd2⟩
++      rw [hd1, hd2]
++      have hmul : Int.negSucc k1 * Int.negSucc k2 = ZDiff ((k1 + 1) * (k2 + 1)) 0 :=
++        (zdiff_pos ((k1 + 1) * (k2 + 1))).symm
++      rw [hmul]
++      apply zdiff_eq_of_cross
++      rw [Nat.add_zero, hk1, hk2]
++      rw [Nat.mul_add a c (k2 + 1), nat_add_mul_af a (k1 + 1) c]
++      rw [nat_add_mul_af a (k1 + 1) (c + (k2 + 1)), Nat.mul_add a c (k2 + 1), Nat.mul_add (k1 + 1) c (k2 + 1)]
++      rw [Nat.add_comm ((k1 + 1) * (k2 + 1)) ((a * c + a * (k2 + 1)) + (a * c + (k1 + 1) * c))]
++      rw [Nat.add_comm (a * c) ((a * c + a * (k2 + 1)) + ((k1 + 1) * c + (k1 + 1) * (k2 + 1)))]
++      rw [Nat.add_assoc (a * c + a * (k2 + 1)) ((k1 + 1) * c + (k1 + 1) * (k2 + 1)) (a * c)]
++      rw [Nat.add_comm ((k1 + 1) * c + (k1 + 1) * (k2 + 1)) (a * c)]
++      rw [← Nat.add_assoc (a * c) ((k1 + 1) * c) ((k1 + 1) * (k2 + 1))]
++      rw [← Nat.add_assoc (a * c + a * (k2 + 1)) (a * c + (k1 + 1) * c) ((k1 + 1) * (k2 + 1))]
++      exact (Nat.add_zero _).symm
++
++theorem iadd_comm (x y : Int) : x + y = y + x := by
++  rcases int_as_zdiff x with ⟨a, b, rfl⟩
++  rcases int_as_zdiff y with ⟨c, d, rfl⟩
++  rw [zdiff_add, zdiff_add, Nat.add_comm a c, Nat.add_comm b d]
++
++theorem iadd_assoc (x y z : Int) : (x + y) + z = x + (y + z) := by
++  rcases int_as_zdiff x with ⟨a, b, rfl⟩
++  rcases int_as_zdiff y with ⟨c, d, rfl⟩
++  rcases int_as_zdiff z with ⟨e, f, rfl⟩
++  rw [zdiff_add, zdiff_add, zdiff_add, zdiff_add, Nat.add_assoc, Nat.add_assoc]
++
++theorem iadd_four_swap (a b c d : Int) : (a + b) + (c + d) = (a + c) + (b + d) := by
++  rw [iadd_assoc a b (c + d), iadd_comm b (c + d)]
++  rw [iadd_assoc c d b, iadd_comm d b, ← iadd_assoc a c (b + d)]
++
++theorem iadd_zero (x : Int) : x + 0 = x := by
++  rcases int_as_zdiff x with ⟨a, b, rfl⟩
++  have h0 : (0 : Int) = ZDiff 0 0 := rfl
++  rw [h0, zdiff_add, Nat.add_zero, Nat.add_zero]
++
++theorem izero_add (x : Int) : 0 + x = x := by
++  rw [iadd_comm, iadd_zero]
++
++theorem iadd_neg_right (x : Int) : x + -x = 0 := by
++  rcases int_as_zdiff x with ⟨a, b, rfl⟩
++  rw [zdiff_neg, zdiff_add, Nat.add_comm b a]
++  exact zdiff_self_zero (a + b)
++
++theorem iadd_neg_left (x : Int) : -x + x = 0 := by
++  rw [iadd_comm, iadd_neg_right]
++
++theorem ineg_neg (x : Int) : -(-x) = x := by
++  rcases int_as_zdiff x with ⟨a, b, rfl⟩
++  rw [zdiff_neg, zdiff_neg]
++
++theorem ineg_add (x y : Int) : -(x + y) = -x + -y := by
++  rcases int_as_zdiff x with ⟨a, b, rfl⟩
++  rcases int_as_zdiff y with ⟨c, d, rfl⟩
++  rw [zdiff_add, zdiff_neg, zdiff_neg, zdiff_neg, zdiff_add]
++
++theorem isub_eq (x y : Int) : x - y = x + -y := rfl
++
++theorem isub_self (x : Int) : x - x = 0 := iadd_neg_right x
++
++theorem imul_comm (x y : Int) : x * y = y * x := by
++  rcases int_as_zdiff x with ⟨a, b, rfl⟩
++  rcases int_as_zdiff y with ⟨c, d, rfl⟩
++  rw [zdiff_mul, zdiff_mul, Nat.mul_comm a c, Nat.mul_comm b d, Nat.mul_comm a d, Nat.mul_comm b c]
++  rw [Nat.add_comm (d * a) (c * b)]
++
++theorem imul_assoc (x y z : Int) : (x * y) * z = x * (y * z) := by
++  rcases int_as_zdiff x with ⟨a, b, rfl⟩
++  rcases int_as_zdiff y with ⟨c, d, rfl⟩
++  rcases int_as_zdiff z with ⟨e, f, rfl⟩
++  rw [zdiff_mul, zdiff_mul, zdiff_mul, zdiff_mul]
++  apply zdiff_eq_of_cross
++  rw [nat_add_mul_af, nat_add_mul_af, nat_add_mul_af, nat_add_mul_af]
++  rw [Nat.mul_add, Nat.mul_add, Nat.mul_add, Nat.mul_add]
++  rw [nat_mul_assoc_af, nat_mul_assoc_af, nat_mul_assoc_af, nat_mul_assoc_af]
++  rw [nat_mul_assoc_af, nat_mul_assoc_af, nat_mul_assoc_af, nat_mul_assoc_af]
++  rw [nat_four_swap (a * (c * e)) (b * (d * e)) (a * (d * f)) (b * (c * f))]
++  rw [Nat.add_comm (b * (d * e)) (b * (c * f))]
++  rw [nat_four_swap (a * (c * f)) (b * (d * f)) (a * (d * e)) (b * (c * e))]
++  rw [Nat.add_comm (b * (d * f)) (b * (c * e))]
++
++theorem imul_four_swap (a b c d : Int) : (a * b) * (c * d) = (a * c) * (b * d) := by
++  rw [imul_assoc a b (c * d), imul_comm b (c * d)]
++  rw [imul_assoc c d b, imul_comm d b, ← imul_assoc a c (b * d)]
++
++theorem imul_add (x y z : Int) : x * (y + z) = x * y + x * z := by
++  rcases int_as_zdiff x with ⟨a, b, rfl⟩
++  rcases int_as_zdiff y with ⟨c, d, rfl⟩
++  rcases int_as_zdiff z with ⟨e, f, rfl⟩
++  rw [zdiff_add, zdiff_mul, zdiff_mul, zdiff_mul, zdiff_add]
++  rw [Nat.mul_add, Nat.mul_add, Nat.mul_add, Nat.mul_add]
++  rw [nat_four_swap (a * c) (a * e) (b * d) (b * f)]
++  rw [nat_four_swap (a * d) (a * f) (b * c) (b * e)]
++
++theorem iadd_mul (x y z : Int) : (x + y) * z = x * z + y * z := by
++  rw [imul_comm, imul_add, imul_comm z x, imul_comm z y]
++
++theorem imul_zero (x : Int) : x * 0 = 0 := by
++  rcases int_as_zdiff x with ⟨a, b, rfl⟩
++  have h0 : (0 : Int) = ZDiff 0 0 := rfl
++  rw [h0, zdiff_mul, Nat.mul_zero, Nat.mul_zero, Nat.add_zero]
++
++theorem izero_mul (x : Int) : 0 * x = 0 := by
++  rw [imul_comm, imul_zero]
++
++theorem imul_one (x : Int) : x * 1 = x := by
++  rcases int_as_zdiff x with ⟨a, b, rfl⟩
++  have h1 : (1 : Int) = ZDiff 1 0 := rfl
++  rw [h1, zdiff_mul, Nat.mul_one, Nat.mul_zero, Nat.mul_zero, Nat.mul_one, Nat.add_zero, Nat.zero_add]
++
++theorem ione_mul (x : Int) : 1 * x = x := by
++  rw [imul_comm, imul_one]
++
++theorem ineg_mul (x y : Int) : (-x) * y = -(x * y) := by
++  rcases int_as_zdiff x with ⟨a, b, rfl⟩
++  rcases int_as_zdiff y with ⟨c, d, rfl⟩
++  rw [zdiff_neg, zdiff_mul, zdiff_mul, zdiff_neg]
++  rw [Nat.add_comm (b * c) (a * d), Nat.add_comm (b * d) (a * c)]
++
++theorem imul_neg (x y : Int) : x * (-y) = -(x * y) := by
++  rw [imul_comm, ineg_mul, imul_comm]
++
++theorem imul_sub (x y z : Int) : x * (y - z) = x * y - x * z := by
++  rw [isub_eq, isub_eq, imul_add, imul_neg]
++
++theorem isub_mul (x y z : Int) : (x - y) * z = x * z - y * z := by
++  rw [isub_eq, isub_eq, iadd_mul, ineg_mul]
++
++theorem iadd_left_cancel {k x y : Int} (h : k + x = k + y) : x = y := by
++  have h1 : -k + (k + x) = -k + (k + y) := congrArg (fun t => -k + t) h
++  rw [← iadd_assoc, ← iadd_assoc, iadd_neg_left, izero_add, izero_add] at h1
++  exact h1
++
++theorem isub_eq_zero_iff {x y : Int} : x - y = 0 ↔ x = y := by
++  constructor
++  · intro h
++    have h1 : (x - y) + y = 0 + y := congrArg (fun t => t + y) h
++    rw [isub_eq, iadd_assoc, iadd_neg_left, iadd_zero, izero_add] at h1
++    exact h1
++  · intro h
++    rw [h]
++    exact isub_self y
++
++theorem itwo_mul (x : Int) : 2 * x = x + x := by
++  have h2 : (2 : Int) = 1 + 1 := rfl
++  rw [h2, iadd_mul, ione_mul]
++
++theorem i_add_sq (u v : Int) : (u + v) * (u + v) = (u * u + v * v) + 2 * (u * v) := by
++  rw [iadd_mul, imul_add, imul_add, imul_comm v u]
++  rw [iadd_four_swap (u * u) (u * v) (u * v) (v * v)]
++  rw [iadd_comm (u * v) (v * v), ← iadd_assoc (u * u + u * v) (v * v) (u * v)]
++  rw [iadd_assoc (u * u) (u * v) (v * v), iadd_comm (u * v) (v * v)]
++  rw [← iadd_assoc (u * u) (v * v) (u * v), iadd_assoc (u * u + v * v) (u * v) (u * v)]
++  rw [← itwo_mul (u * v)]
++
++theorem i_sub_sq (u v : Int) : (u - v) * (u - v) = (u * u + v * v) - 2 * (u * v) := by
++  rw [isub_eq, i_add_sq, ineg_mul, imul_neg, ineg_neg, imul_neg, imul_neg, ← isub_eq]
++
++theorem izdiff_le_iff_nonneg (x y : Int) : (x ≤ y) ↔ (∃ k : Nat, y = x + Int.ofNat k) := by
++  constructor
++  · intro h
++    have hnn : Int.NonNeg (y - x) := h
++    generalize hd : y - x = d at hnn
++    cases hnn with
++    | mk k =>
++      exists k
++      have h1 : x + (y - x) = x + Int.ofNat k := congrArg (fun t => x + t) hd
++      rw [isub_eq, iadd_comm y (-x), ← iadd_assoc, iadd_neg_right, izero_add] at h1
++      exact h1
++  · intro h
++    rcases h with ⟨k, hk⟩
++    have h1 : y - x = Int.ofNat k := by
++      rw [hk, isub_eq, iadd_comm x (Int.ofNat k), iadd_assoc, iadd_neg_right, iadd_zero]
++    show Int.NonNeg (y - x)
++    rw [h1]
++    exact Int.NonNeg.mk k
++
++theorem ile_refl_af (x : Int) : x ≤ x := by
++  apply (izdiff_le_iff_nonneg x x).2
++  exists 0
++  exact (iadd_zero x).symm
++
++theorem ile_trans_af {x y z : Int} (hxy : x ≤ y) (hyz : y ≤ z) : x ≤ z := by
++  rcases (izdiff_le_iff_nonneg x y).1 hxy with ⟨k1, hk1⟩
++  rcases (izdiff_le_iff_nonneg y z).1 hyz with ⟨k2, hk2⟩
++  apply (izdiff_le_iff_nonneg x z).2
++  exists (k1 + k2)
++  rw [hk2, hk1, iadd_assoc]
++  rfl
++
++theorem iadd_le_iadd_af {a b c d : Int} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d := by
++  rcases (izdiff_le_iff_nonneg a b).1 h1 with ⟨k1, hk1⟩
++  rcases (izdiff_le_iff_nonneg c d).1 h2 with ⟨k2, hk2⟩
++  apply (izdiff_le_iff_nonneg (a + c) (b + d)).2
++  exists (k1 + k2)
++  rw [hk1, hk2]
++  have hnat : Int.ofNat (k1 + k2) = Int.ofNat k1 + Int.ofNat k2 := rfl
++  rw [hnat, iadd_four_swap]
++
++theorem imul_nonneg_af {x y : Int} (hx : 0 ≤ x) (hy : 0 ≤ y) : 0 ≤ x * y := by
++  rcases (izdiff_le_iff_nonneg 0 x).1 hx with ⟨k1, hk1⟩
++  rcases (izdiff_le_iff_nonneg 0 y).1 hy with ⟨k2, hk2⟩
++  rw [izero_add] at hk1
++  rw [izero_add] at hk2
++  apply (izdiff_le_iff_nonneg 0 (x * y)).2
++  exists (k1 * k2)
++  rw [izero_add, hk1, hk2]
++  rfl
++
++theorem isq_nonneg_af (x : Int) : 0 ≤ x * x := by
++  cases x with
++  | ofNat n =>
++    apply (izdiff_le_iff_nonneg 0 (Int.ofNat n * Int.ofNat n)).2
++    exists (n * n)
++    rw [izero_add]
++    rfl
++  | negSucc n =>
++    apply (izdiff_le_iff_nonneg 0 (Int.negSucc n * Int.negSucc n)).2
++    exists ((n + 1) * (n + 1))
++    rw [izero_add]
++    rfl
++
++/- Finite sums, vectors, and matrices (exact Int) -/
++
++def finSum : Nat → (Nat → Int) → Int
++  | 0, _ => 0
++  | n + 1, f => finSum n f + f n
++
++theorem finSum_zero (n : Nat) : finSum n (fun _ => 0) = 0 := by
++  induction n with
++  | zero => rfl
++  | succ n ih =>
++    show finSum n (fun _ => 0) + 0 = 0
++    rw [ih, iadd_zero]
++
++theorem finSum_ext (n : Nat) (f g : Nat → Int) (h : ∀ i, i < n → f i = g i) :
++    finSum n f = finSum n g := by
++  induction n with
++  | zero => rfl
++  | succ n ih =>
++    show finSum n f + f n = finSum n g + g n
++    have hlt : n < n + 1 := Nat.lt_succ_self n
++    rw [ih (fun i hi => h i (Nat.lt_trans hi hlt)), h n hlt]
++
++theorem finSum_add (n : Nat) (f g : Nat → Int) :
++    finSum n (fun i => f i + g i) = finSum n f + finSum n g := by
++  induction n with
++  | zero => rfl
++  | succ n ih =>
++    show finSum n (fun i => f i + g i) + (f n + g n) = (finSum n f + f n) + (finSum n g + g n)
++    rw [ih, iadd_four_swap]
++
++theorem finSum_scale (n : Nat) (c : Int) (f : Nat → Int) :
++    finSum n (fun i => c * f i) = c * finSum n f := by
++  induction n with
++  | zero => exact (imul_zero c).symm
++  | succ n ih =>
++    show finSum n (fun i => c * f i) + c * f n = c * (finSum n f + f n)
++    rw [ih, imul_add]
++
++theorem finSum_scale_right (n : Nat) (c : Int) (f : Nat → Int) :
++    finSum n (fun i => f i * c) = finSum n f * c := by
++  have h1 : finSum n (fun i => f i * c) = finSum n (fun i => c * f i) :=
++    finSum_ext n _ _ (fun i _ => imul_comm (f i) c)
++  rw [h1, finSum_scale, imul_comm]
++
++theorem finSum_neg (n : Nat) (f : Nat → Int) :
++    finSum n (fun i => -(f i)) = -(finSum n f) := by
++  induction n with
++  | zero => rfl
++  | succ n ih =>
++    show finSum n (fun i => -(f i)) + -(f n) = -(finSum n f + f n)
++    rw [ih, ineg_add]
++
++theorem finSum_sub (n : Nat) (f g : Nat → Int) :
++    finSum n (fun i => f i - g i) = finSum n f - finSum n g := by
++  rw [isub_eq]
++  have h1 : finSum n (fun i => f i - g i) = finSum n (fun i => f i + -(g i)) := rfl
++  rw [h1, finSum_add, finSum_neg]
++
++theorem finSum_nonneg (n : Nat) (f : Nat → Int) (h : ∀ i, i < n → 0 ≤ f i) :
++    0 ≤ finSum n f := by
++  induction n with
++  | zero => exact ile_refl_af 0
++  | succ n ih =>
++    show 0 ≤ finSum n f + f n
++    have hlt : n < n + 1 := Nat.lt_succ_self n
++    have h3 := iadd_le_iadd_af (ih (fun i hi => h i (Nat.lt_trans hi hlt))) (h n hlt)
++    rw [iadd_zero] at h3
++    exact h3
++
++theorem finSum_swap (m n : Nat) (f : Nat → Nat → Int) :
++    finSum m (fun i => finSum n (fun j => f i j)) =
++    finSum n (fun j => finSum m (fun i => f i j)) := by
++  induction m with
++  | zero => exact (finSum_zero n).symm
++  | succ m ih =>
++    show finSum m (fun i => finSum n (fun j => f i j)) + finSum n (fun j => f m j) =
++         finSum n (fun j => finSum m (fun i => f i j) + f m j)
++    rw [ih, finSum_add]
++
++theorem finSum_delta (n k : Nat) (hk : k < n) (v : Int) :
++    finSum n (fun i => if Nat.beq i k then v else 0) = v := by
++  induction n with
++  | zero => exact False.elim (Nat.not_lt_zero k hk)
++  | succ n ih =>
++    show finSum n (fun i => if Nat.beq i k then v else 0) + (if Nat.beq n k then v else 0) = v
++    cases Nat.eq_or_lt_of_le (Nat.le_of_lt_succ hk) with
++    | inl heq =>
++      have hprev : finSum n (fun i => if Nat.beq i k then v else 0) = 0 := by
++        have hEqZ : finSum n (fun i => if Nat.beq i k then v else 0) = finSum n (fun _ => 0) := by
++          apply finSum_ext
++          intro i hi
++          have hne : i ≠ k := by
++            rw [heq]
++            exact Nat.ne_of_lt hi
++          rw [nat_beq_false_of_ne_af hne]
++          rfl
++        rw [hEqZ, finSum_zero]
++      rw [hprev, ← heq, nat_beq_self_af, izero_add]
++      rfl
++    | inr hlt =>
++      rw [nat_beq_false_of_ne_af (Nat.ne_of_gt hlt), ih hlt]
++      exact iadd_zero v
++
++abbrev Vec := Nat → Int
++abbrev Mat := Nat → Nat → Int
++
++def dot (d : Nat) (x y : Vec) : Int := finSum d (fun i => x i * y i)
++def normSq (d : Nat) (x : Vec) : Int := dot d x x
++def matVec (d : Nat) (M : Mat) (x : Vec) : Vec := fun i => finSum d (fun j => M i j * x j)
++def matT (M : Mat) : Mat := fun i j => M j i
++def matMul (d : Nat) (A B : Mat) : Mat := fun i j => finSum d (fun k => A i k * B k j)
++def vecAdd (x y : Vec) : Vec := fun i => x i + y i
++def vecSub (x y : Vec) : Vec := fun i => x i - y i
++def vecScale (c : Int) (x : Vec) : Vec := fun i => c * x i
++theorem dot_comm (d : Nat) (x y : Vec) : dot d x y = dot d y x := by
++  unfold dot
++  exact finSum_ext d _ _ (fun i _ => imul_comm (x i) (y i))
++
++theorem dot_add_left (d : Nat) (x y z : Vec) :
++    dot d (vecAdd x y) z = dot d x z + dot d y z := by
++  unfold dot vecAdd
++  have h1 : finSum d (fun i => (x i + y i) * z i) = finSum d (fun i => x i * z i + y i * z i) :=
++    finSum_ext d _ _ (fun i _ => iadd_mul (x i) (y i) (z i))
++  rw [h1, finSum_add]
++
++theorem dot_add_right (d : Nat) (x y z : Vec) :
++    dot d x (vecAdd y z) = dot d x y + dot d x z := by
++  rw [dot_comm, dot_add_left, dot_comm d y x, dot_comm d z x]
++
++theorem dot_sub_left (d : Nat) (x y z : Vec) :
++    dot d (vecSub x y) z = dot d x z - dot d y z := by
++  unfold dot vecSub
++  have h1 : finSum d (fun i => (x i - y i) * z i) = finSum d (fun i => x i * z i - y i * z i) :=
++    finSum_ext d _ _ (fun i _ => isub_mul (x i) (y i) (z i))
++  rw [h1, finSum_sub]
++
++theorem dot_sub_right (d : Nat) (x y z : Vec) :
++    dot d x (vecSub y z) = dot d x y - dot d x z := by
++  rw [dot_comm, dot_sub_left, dot_comm d y x, dot_comm d z x]
++
++theorem dot_scale_left (d : Nat) (c : Int) (x y : Vec) :
++    dot d (vecScale c x) y = c * dot d x y := by
++  unfold dot vecScale
++  have h1 : finSum d (fun i => (c * x i) * y i) = finSum d (fun i => c * (x i * y i)) :=
++    finSum_ext d _ _ (fun i _ => imul_assoc c (x i) (y i))
++  rw [h1, finSum_scale]
++
++theorem dot_scale_right (d : Nat) (c : Int) (x y : Vec) :
++    dot d x (vecScale c y) = c * dot d x y := by
++  rw [dot_comm, dot_scale_left, dot_comm]
++
++theorem dot_matVec_transpose (d : Nat) (M : Mat) (x y : Vec) :
++    dot d (matVec d M x) y = dot d x (matVec d (matT M) y) := by
++  unfold dot matVec matT
++  have hL : finSum d (fun i => finSum d (fun j => M i j * x j) * y i) =
++            finSum d (fun i => finSum d (fun j => (M i j * x j) * y i)) :=
++    finSum_ext d _ _ (fun i _ => (finSum_scale_right d (y i) (fun j => M i j * x j)).symm)
++  have hR : finSum d (fun j => x j * finSum d (fun i => M i j * y i)) =
++            finSum d (fun j => finSum d (fun i => x j * (M i j * y i))) :=
++    finSum_ext d _ _ (fun j _ => (finSum_scale d (x j) (fun i => M i j * y i)).symm)
++  rw [hL, hR, finSum_swap]
++  apply finSum_ext
++  intro j _
++  apply finSum_ext
++  intro i _
++  rw [imul_comm (M i j) (x j), imul_assoc (x j) (M i j) (y i)]
++
++def eyeMat : Mat := fun i j => if Nat.beq i j then 1 else 0
++def basisVec (k : Nat) : Vec := fun i => if Nat.beq i k then 1 else 0
++
++theorem ile_of_sub_nonneg {a b : Int} (h : 0 ≤ b - a) : a ≤ b := by
++  rcases (izdiff_le_iff_nonneg 0 (b - a)).1 h with ⟨k, hk⟩
++  rw [izero_add] at hk
++  apply (izdiff_le_iff_nonneg a b).2
++  exists k
++  have h1 : a + (b - a) = a + Int.ofNat k := congrArg (fun t => a + t) hk
++  rw [isub_eq, iadd_comm b (-a), ← iadd_assoc, iadd_neg_right, izero_add] at h1
++  exact h1
++
++theorem int_zero_or_pos_of_nonneg {a : Int} (h : 0 ≤ a) : a = 0 ∨ 1 ≤ a := by
++  rcases (izdiff_le_iff_nonneg 0 a).1 h with ⟨k, hk⟩
++  rw [izero_add] at hk
++  cases k with
++  | zero => exact Or.inl hk
++  | succ m =>
++    apply Or.inr
++    apply (izdiff_le_iff_nonneg 1 a).2
++    exists m
++    rw [hk]
++    have h1 : Int.ofNat (m + 1) = (1 : Int) + Int.ofNat m := by
++      rw [Nat.add_comm m 1]
++      rfl
++    exact h1
++
++theorem int_nonneg_of_mul_pos_left {c x : Int} (hc : 1 ≤ c) (h : 0 ≤ c * x) : 0 ≤ x := by
++  rcases (izdiff_le_iff_nonneg 1 c).1 hc with ⟨k, hk⟩
++  have hck : c = Int.ofNat (k + 1) := by
++    rw [hk, Nat.add_comm k 1]
++    rfl
++  cases x with
++  | ofNat n =>
++    apply (izdiff_le_iff_nonneg 0 (Int.ofNat n)).2
++    exists n
++    rw [izero_add]
++  | negSucc m =>
++    rw [hck] at h
++    rcases (izdiff_le_iff_nonneg 0 (Int.ofNat (k + 1) * Int.negSucc m)).1 h with ⟨r, hr⟩
++    rw [izero_add] at hr
++    have hprod : Int.ofNat (k + 1) * Int.negSucc m = Int.negSucc (k * (m + 1) + m) := by
++      change Int.negSucc ((k + 1) * (m + 1) - 1) = Int.negSucc (k * (m + 1) + m)
++      have hpos : (k + 1) * (m + 1) = (k * (m + 1) + m) + 1 := by
++        rw [nat_add_mul_af k 1 (m + 1), Nat.one_mul, ← Nat.add_assoc]
++      rw [hpos]
++      rfl
++    rw [hprod] at hr
++    exact False.elim (Int.noConfusion hr)
++
++theorem int_nonneg_of_two_mul {x : Int} (h : 0 ≤ 2 * x) : 0 ≤ x := by
++  have h2 : (1 : Int) ≤ 2 := by
++    apply (izdiff_le_iff_nonneg 1 2).2
++    exists 1
++  exact int_nonneg_of_mul_pos_left h2 h
++
++theorem int_eq_zero_of_add_nonneg {a b : Int} (ha : 0 ≤ a) (hb : 0 ≤ b) (hab : a + b = 0) :
++    a = 0 ∧ b = 0 := by
++  rcases (izdiff_le_iff_nonneg 0 a).1 ha with ⟨k1, hk1⟩
++  rcases (izdiff_le_iff_nonneg 0 b).1 hb with ⟨k2, hk2⟩
++  rw [izero_add] at hk1
++  rw [izero_add] at hk2
++  rw [hk1, hk2] at hab
++  have hnat : Int.ofNat (k1 + k2) = Int.ofNat 0 := hab
++  have hsum : k1 + k2 = 0 := Int.ofNat.inj hnat
++  cases k1 with
++  | zero =>
++    rw [Nat.zero_add] at hsum
++    exact ⟨hk1, by rw [hk2, hsum]; rfl⟩
++  | succ m =>
++    rw [Nat.succ_add] at hsum
++    exact False.elim (Nat.noConfusion hsum)
++
++theorem int_eq_zero_of_sq_zero {a : Int} (h : a * a = 0) : a = 0 := by
++  cases a with
++  | ofNat n =>
++    have hn : n * n = 0 := Int.ofNat.inj h
++    cases n with
++    | zero => rfl
++    | succ m =>
++      rw [Nat.succ_mul, Nat.add_succ] at hn
++      exact False.elim (Nat.noConfusion hn)
++  | negSucc n =>
++    have hn : (n + 1) * (n + 1) = 0 := Int.ofNat.inj h
++    rw [Nat.succ_mul, Nat.add_succ] at hn
++    exact False.elim (Nat.noConfusion hn)
++
++def lagrangeSum (d : Nat) (u v : Vec) : Int :=
++  finSum d (fun i => finSum d (fun j => (u i * v j - u j * v i) * (u i * v j - u j * v i)))
++
++theorem lagrangeSum_nonneg (d : Nat) (u v : Vec) : 0 ≤ lagrangeSum d u v := by
++  unfold lagrangeSum
++  apply finSum_nonneg
++  intro i _
++  apply finSum_nonneg
++  intro j _
++  exact isq_nonneg_af (u i * v j - u j * v i)
++
++theorem lagrange_term_expand (ui uj vi vj : Int) :
++    (ui * vj - uj * vi) * (ui * vj - uj * vi) =
++    ((ui * ui) * (vj * vj) - 2 * ((ui * vi) * (uj * vj))) + (uj * uj) * (vi * vi) := by
++  rw [i_sub_sq]
++  rw [imul_four_swap ui vj ui vj, imul_four_swap uj vi uj vi]
++  have hmid : (ui * vj) * (uj * vi) = (ui * vi) * (uj * vj) := by
++    rw [imul_four_swap ui vj uj vi, imul_comm vj vi, imul_four_swap ui uj vi vj]
++  rw [hmid, isub_eq, isub_eq]
++  rw [iadd_assoc ((ui * ui) * (vj * vj)) ((uj * uj) * (vi * vi)) (-(2 * ((ui * vi) * (uj * vj))))]
++  rw [iadd_comm ((uj * uj) * (vi * vi)) (-(2 * ((ui * vi) * (uj * vj))))]
++  rw [← iadd_assoc]
++
++theorem lagrange_identity (d : Nat) (u v : Vec) :
++    lagrangeSum d u v = 2 * (normSq d u * normSq d v - dot d u v * dot d u v) := by
++  unfold lagrangeSum
++  have hexp :
++      finSum d (fun i => finSum d (fun j => (u i * v j - u j * v i) * (u i * v j - u j * v i))) =
++      finSum d (fun i => finSum d (fun j =>
++        ((u i * u i) * (v j * v j) - 2 * ((u i * v i) * (u j * v j))) +
++        (u j * u j) * (v i * v i))) :=
++    finSum_ext d _ _ (fun i _ => finSum_ext d _ _ (fun j _ => lagrange_term_expand (u i) (u j) (v i) (v j)))
++  rw [hexp]
++  have hsplit1 :
++      finSum d (fun i => finSum d (fun j =>
++        ((u i * u i) * (v j * v j) - 2 * ((u i * v i) * (u j * v j))) +
++        (u j * u j) * (v i * v i))) =
++      finSum d (fun i =>
++        (finSum d (fun j => (u i * u i) * (v j * v j)) -
++         finSum d (fun j => 2 * ((u i * v i) * (u j * v j)))) +
++        finSum d (fun j => (u j * u j) * (v i * v i))) :=
++    finSum_ext d _ _ (fun i _ => by rw [finSum_add, finSum_sub])
++  rw [hsplit1, finSum_add, finSum_sub]
++  have hT1 : finSum d (fun i => finSum d (fun j => (u i * u i) * (v j * v j))) =
++      normSq d u * normSq d v := by
++    have h1 : finSum d (fun i => finSum d (fun j => (u i * u i) * (v j * v j))) =
++        finSum d (fun i => (u i * u i) * normSq d v) :=
++      finSum_ext d _ _ (fun i _ => finSum_scale d (u i * u i) (fun j => v j * v j))
++    rw [h1, finSum_scale_right]
++    rfl
++  have hT3 : finSum d (fun i => finSum d (fun j => (u j * u j) * (v i * v i))) =
++      normSq d u * normSq d v := by
++    rw [finSum_swap]
++    have h1 : finSum d (fun j => finSum d (fun i => (u j * u j) * (v i * v i))) =
++        finSum d (fun j => (u j * u j) * normSq d v) :=
++      finSum_ext d _ _ (fun j _ => finSum_scale d (u j * u j) (fun i => v i * v i))
++    rw [h1, finSum_scale_right]
++    rfl
++  have hT2 : finSum d (fun i => finSum d (fun j => 2 * ((u i * v i) * (u j * v j)))) =
++      2 * (dot d u v * dot d u v) := by
++    have h1 : finSum d (fun i => finSum d (fun j => 2 * ((u i * v i) * (u j * v j)))) =
++        finSum d (fun i => 2 * ((u i * v i) * dot d u v)) :=
++      finSum_ext d _ _ (fun i _ => by rw [finSum_scale, finSum_scale]; rfl)
++    rw [h1, finSum_scale, finSum_scale_right]
++    rfl
++  rw [hT1, hT2, hT3]
++  rw [isub_eq, iadd_assoc, iadd_comm (-(2 * (dot d u v * dot d u v))) (normSq d u * normSq d v)]
++  rw [← iadd_assoc, ← itwo_mul, ← isub_eq, ← imul_sub]
++
++theorem gramDet2_nonneg (d : Nat) (u v : Vec) :
++    0 ≤ normSq d u * normSq d v - dot d u v * dot d u v := by
++  apply int_nonneg_of_two_mul
++  rw [← lagrange_identity d u v]
++  exact lagrangeSum_nonneg d u v
++
++end Exterior
+diff --git a/studies/gale-tight-frame-pfaffian-plucker/Exterior/Minors.lean b/studies/gale-tight-frame-pfaffian-plucker/Exterior/Minors.lean
+new file mode 100644
+index 0000000..8428165
+--- /dev/null
++++ b/studies/gale-tight-frame-pfaffian-plucker/Exterior/Minors.lean
+@@ -0,0 +1,81 @@
++import Exterior.Frame
++namespace Exterior
++open Expr
++set_option maxHeartbeats 4000000
++set_option maxRecDepth 8192
++
++-- Columns are vectors. Laplace expansion on the first two columns
++-- pairs their exterior coordinates with complementary coordinates.
++abbrev Column (R : Type) := Nat → R
++def wedge {R : Type} [Mul R] [Sub R] (a b : Column R) (i j : Nat) :=
++  a i * b j - a j * b i
++
++def quad {R : Type} [Add R] [Mul R] [Sub R] (a b c d e f : R) :=
++  a*f - b*e + c*d
++
++def pairing {R : Type} [Add R] [Mul R] [Sub R] (p q : Nat → Nat → R) :=
++  p 0 1 * q 2 3 - p 0 2 * q 1 3 + p 0 3 * q 1 2 +
++  p 1 2 * q 0 3 - p 1 3 * q 0 2 + p 2 3 * q 0 1
++
++def det4 {R : Type} [Add R] [Mul R] [Sub R] (a b c d : Column R) :=
++  pairing (wedge a b) (wedge c d)
++
++def four {R : Type} (a b c d : R) : Column R
++  | 0 => a
++  | 1 => b
++  | 2 => c
++  | _ => d
++
++def pf {R : Type} [Add R] [Mul R] [Sub R] (p : Nat → Nat → R) :=
++  quad (p 0 1) (p 0 2) (p 0 3) (p 1 2) (p 1 3) (p 2 3)
++
++theorem grassmann_plucker_3term_gr24 (a b : Vec) : pf (wedge a b) = 0 := by
++  exact identity (vars [a 0,a 1,a 2,a 3,b 0,b 1,b 2,b 3])
++    (pf (wedge (four (x 0) (x 1) (x 2) (x 3)) (four (x 4) (x 5) (x 6) (x 7))))
++    0 (by decide +kernel)
++
++def skewDet {R : Type} [Add R] [Mul R] [Sub R] [OfNat R 0] (a b c d e f : R) :=
++  det4 (four 0 (0-a) (0-b) (0-c)) (four a 0 (0-d) (0-e))
++       (four b d 0 (0-f)) (four c e f 0)
++
++theorem pfaffian_sq_eq_det_4x4 (a b c d e f : Int) :
++    skewDet a b c d e f = quad a b c d e f * quad a b c d e f := by
++  let q := quad (x 0) (x 1) (x 2) (x 3) (x 4) (x 5)
++  exact identity (vars [a,b,c,d,e,f])
++    (skewDet (x 0) (x 1) (x 2) (x 3) (x 4) (x 5)) (q*q) (by decide +kernel)
++
++theorem pfaffian_sq_eq_det_2x2 (a : Int) :
++    wedge (four 0 (0-a) 0 0) (four a 0 0 0) 0 1 = a*a := by
++  exact identity (vars [a]) (0*0-(0-x 0)*x 0) (x 0*x 0) (by decide +kernel)
++
++theorem obstruction : quad (1:Int) 0 0 0 0 1 ≠ 0 := by decide +kernel
++
++def compound {R : Type} [Add R] [Mul R] [Sub R] (p : Nat → Nat → R)
++    (a b c d : Column R) :=
++  let m := fun u v => pairing p (wedge u v)
++  quad (m a b) (m a c) (m a d) (m b c) (m b d) (m c d)
++
++def block (n : Nat) := four (x n) (x (n+1)) (x (n+2)) (x (n+3))
++
++def coords {R : Type} (a b c d e f : R) : Nat → Nat → R
++  | 0, 1 => a
++  | 0, 2 => b
++  | 0, _ => c
++  | 1, 2 => d
++  | 1, _ => e
++  | _, _ => f
++
++theorem compound_pf (p : Mat) (a b c d : Vec) :
++    compound p a b c d = pf p * det4 a b c d := by
++  let P := coords (x 0) (x 1) (x 2) (x 3) (x 4) (x 5)
++  exact identity (vars [p 0 1,p 0 2,p 0 3,p 1 2,p 1 3,p 2 3,
++    a 0,a 1,a 2,a 3,b 0,b 1,b 2,b 3,c 0,c 1,c 2,c 3,d 0,d 1,d 2,d 3])
++    (compound P (block 6) (block 10) (block 14) (block 18))
++    (pf P * det4 (block 6) (block 10) (block 14) (block 18)) (by decide +kernel)
++
++theorem grassmann_plucker_3term_gr47 (u v a b c d : Vec) :
++    quad (det4 u v a b) (det4 u v a c) (det4 u v a d)
++      (det4 u v b c) (det4 u v b d) (det4 u v c d) = 0 := by
++  change compound (wedge u v) a b c d = 0
++  rw [compound_pf, grassmann_plucker_3term_gr24, izero_mul]
++end Exterior
+diff --git a/studies/gale-tight-frame-pfaffian-plucker/Exterior/Polynomial.lean b/studies/gale-tight-frame-pfaffian-plucker/Exterior/Polynomial.lean
+new file mode 100644
+index 0000000..d0bdf76
+--- /dev/null
++++ b/studies/gale-tight-frame-pfaffian-plucker/Exterior/Polynomial.lean
+@@ -0,0 +1,135 @@
++import Exterior.Integer
++namespace Exterior
++
++-- Sparse expansion. A monomial is a sorted list of variable indices.
++abbrev Mon := List Nat
++abbrev Poly := List (Mon × Int)
++
++def insertVar (i : Nat) : Mon → Mon
++  | [] => [i]
++  | j :: js => if i ≤ j then i :: j :: js else j :: insertVar i js
++
++def product : Mon → Mon → Mon
++  | [], b => b
++  | i :: a, b => insertVar i (product a b)
++
++def mon (v : Vec) : Mon → Int
++  | [] => 1
++  | i :: a => v i * mon v a
++
++theorem insertVar_ok (v : Vec) (i : Nat) (m : Mon) :
++    mon v (insertVar i m) = v i * mon v m := by
++  induction m with
++  | nil => rfl
++  | cons j js ih =>
++    rw [insertVar]
++    split
++    · rfl
++    · rw [mon, ih, mon, ← imul_assoc, imul_comm (v j), imul_assoc]
++
++theorem product_ok (v : Vec) (a b : Mon) :
++    mon v (product a b) = mon v a * mon v b := by
++  induction a with
++  | nil => exact (ione_mul _).symm
++  | cons i a ih => rw [product, insertVar_ok, ih, mon, imul_assoc]
++
++def collect (a : Mon) (c : Int) : Poly → Poly
++  | [] => if c = 0 then [] else [(a,c)]
++  | (b,d) :: p =>
++    if a = b then
++      if c+d = 0 then p else (b,c+d) :: p
++    else (b,d) :: collect a c p
++
++def val (v : Vec) : Poly → Int
++  | [] => 0
++  | (a,c) :: p => c * mon v a + val v p
++
++theorem collect_ok (v : Vec) (a : Mon) (c : Int) (p : Poly) :
++    val v (collect a c p) = c * mon v a + val v p := by
++  induction p with
++  | nil =>
++    rw [collect]
++    split
++    · rename_i h
++      rw [h, izero_mul, izero_add]
++    · rfl
++  | cons t p ih =>
++    obtain ⟨b,d⟩ := t
++    rw [collect, val]
++    split
++    · rename_i h
++      rw [h, ← iadd_assoc, ← iadd_mul]
++      split
++      · rename_i hz
++        rw [hz, izero_mul, izero_add]
++      · rfl
++    · rw [val, ih, ← iadd_assoc, iadd_comm (d * _), iadd_assoc]
++
++def accumulate (a : Mon) (c : Int) : Poly → Poly → Poly
++  | [], q => q
++  | (b,d) :: p, q => collect (product a b) (c*d) (accumulate a c p q)
++
++theorem accumulate_ok (v : Vec) (a : Mon) (c : Int) (p q : Poly) :
++    val v (accumulate a c p q) = (c * mon v a) * val v p + val v q := by
++  induction p with
++  | nil => rw [val, imul_zero, izero_add]; rfl
++  | cons t p ih =>
++    obtain ⟨b,d⟩ := t
++    rw [accumulate, collect_ok, product_ok, ih, val,
++        imul_add, iadd_assoc, imul_four_swap c d]
++
++def times : Poly → Poly → Poly
++  | [], _ => []
++  | (a,c) :: p, q => accumulate a c q (times p q)
++
++theorem times_ok (v : Vec) (p q : Poly) :
++    val v (times p q) = val v p * val v q := by
++  induction p with
++  | nil => rw [val, izero_mul]; rfl
++  | cons t p ih =>
++    obtain ⟨a,c⟩ := t
++    rw [times, accumulate_ok, ih, val, iadd_mul]
++
++inductive Expr where
++  | x (i : Nat)
++  | k (c : Int)
++  | plus (a b : Expr)
++  | mul (a b : Expr)
++  | sub (a b : Expr)
++
++instance : Add Expr := ⟨Expr.plus⟩
++instance : Sub Expr := ⟨Expr.sub⟩
++instance : Mul Expr := ⟨Expr.mul⟩
++instance (n : Nat) : OfNat Expr n := ⟨.k n⟩
++
++def expand : Expr → Poly
++  | .x i => [([i],1)]
++  | .k c => collect [] c []
++  | .plus a b => accumulate [] 1 (expand a) (expand b)
++  | .mul a b => times (expand a) (expand b)
++  | .sub a b => accumulate [] (-1) (expand b) (expand a)
++
++def eval (v : Vec) : Expr → Int
++  | .x i => v i
++  | .k c => c
++  | .plus a b => eval v a + eval v b
++  | .mul a b => eval v a * eval v b
++  | .sub a b => eval v a - eval v b
++
++theorem expand_ok (v : Vec) (a : Expr) : val v (expand a) = eval v a := by
++  induction a with
++  | x i => rw [expand, val, mon, mon, imul_one, ione_mul, val, iadd_zero]; rfl
++  | k c => rw [expand, collect_ok, mon, imul_one, val, iadd_zero]; rfl
++  | plus a b ha hb => rw [expand, accumulate_ok, mon, imul_one, ione_mul, ha, hb]; rfl
++  | mul a b ha hb => rw [expand, times_ok, ha, hb]; rfl
++  | sub a b ha hb =>
++    rw [expand, accumulate_ok, mon, imul_one, ha, hb, ineg_mul, ione_mul, iadd_comm]
++    rfl
++
++theorem identity (v : Vec) (a b : Expr) (h : expand (a-b) = []) :
++    eval v a = eval v b := by
++  apply isub_eq_zero_iff.mp
++  change eval v (a-b) = 0
++  rw [← expand_ok, h]
++  rfl
++end Exterior
+diff --git a/studies/gale-tight-frame-pfaffian-plucker/Exterior/Six.lean b/studies/gale-tight-frame-pfaffian-plucker/Exterior/Six.lean
+new file mode 100644
+index 0000000..b979978
+--- /dev/null
++++ b/studies/gale-tight-frame-pfaffian-plucker/Exterior/Six.lean
+@@ -0,0 +1,26 @@
++import Init
++namespace Exterior
++
++-- Expand along the first remaining row. Each choice removes one column.
++def alternating (f : Nat → List Nat → Int) : List Nat → Int
++  | [] => 0
++  | j :: js => f j js - alternating (fun k ks => f k (j :: ks)) js
++
++def determinant (A : Nat → Nat → Int) : List Nat → List Nat → Int
++  | [], _ => 1
++  | i :: is, js => alternating (fun j rest => A i j * determinant A is rest) js
++
++def matching (A : Nat → Nat → Int) : Nat → List Nat → Int
++  | 0, _ => 1
++  | _+1, [] => 0
++  | n+1, i :: is => alternating (fun j rest => A i j * matching A n rest) is
++
++def six (i j : Nat) : Int :=
++  if i < j then Int.ofNat (i+j+1) else if j < i then -Int.ofNat (i+j+1) else 0
++
++theorem pfaffian_sq_eq_det_6x6 :
++    let ids := [0,1,2,3,4,5]
++    let p := matching six 3 ids
++    p ≠ 0 ∧ determinant six ids ids = p*p := by
++  decide +kernel
++end Exterior
+diff --git a/studies/gale-tight-frame-pfaffian-plucker/GALE_TIGHT_FRAME_PFAFFIAN_PLUCKER_CERT.json b/studies/gale-tight-frame-pfaffian-plucker/GALE_TIGHT_FRAME_PFAFFIAN_PLUCKER_CERT.json
+new file mode 100644
+index 0000000..fbfeee5
+--- /dev/null
++++ b/studies/gale-tight-frame-pfaffian-plucker/GALE_TIGHT_FRAME_PFAFFIAN_PLUCKER_CERT.json
+@@ -0,0 +1,36 @@
++{
++  "checks": 1763,
++  "counts": {
++    "cauchy_binet": 32,
++    "closed_pf": 8,
++    "exclude": 8,
++    "full_rank": 10,
++    "gr24": 5,
++    "gr47": 525,
++    "gram_trace": 35,
++    "hodge": 416,
++    "kernel": 32,
++    "obstruction": 1,
++    "pf2": 8,
++    "pf4": 8,
++    "pf6": 8,
++    "planar_order": 32,
++    "signed_order": 32,
++    "singular": 1,
++    "sos": 35,
++    "strict": 1,
++    "tight": 1,
++    "tight_iff": 35,
++    "wrong_sign_detected": 530
++  },
++  "failures": 0,
++  "obstruction": [
++    1,
++    0,
++    0,
++    0,
++    0,
++    1
++  ],
++  "strict_gap": 9
++}
+diff --git a/studies/gale-tight-frame-pfaffian-plucker/README.md b/studies/gale-tight-frame-pfaffian-plucker/README.md
+new file mode 100644
+index 0000000..551ae82
+--- /dev/null
++++ b/studies/gale-tight-frame-pfaffian-plucker/README.md
+@@ -0,0 +1,86 @@
++# Gale duality, tight frames and the four-dimensional Pfaffian
++
++Author: Ahraz Arifuddin
++
++The same minor calculation occurs twice in [gori-two](https://github.com/mgpai22/math/tree/main/math-sprint/results/gori-two) and [gori-seven](https://github.com/mgpai22/math/tree/main/math-sprint/results/gori-seven).
++Take the coordinates of $\Lambda^k A$ in increasing index order. Complementing
++the indices gives the Gale sign. Pairing two sets of degree-two coordinates
++gives the determinant in dimension four.
++
++## Gale signs
++
++Write $A=V^T=[I_2\mid B]$ and $G=[-B;I_2]$ with the blocks stacked vertically.
++Then $AG=0$. With indices starting at zero,
++
++$$\det A_{\widehat{i,j}}=(-1)^{i+j+1}\det G_{i,j}.$$
++
++`gale_orthogonal` and `gale_dual_identity` prove all entries for arbitrary
++integer $B$. For $B=((a,-b),(c,d))$ with nonnegative parameters, swap the
++middle columns and negate positions 0 and 2 in both configurations.
++Negate odd positions in the primal configuration. The six primal minors
++are now $c,1,d,a,ad+bc,b$, in that order. The proof allows zeros.
++`gale_four` checks a $4\times6$ example with multiplier 16.
++
++The Python check runs 32 rational examples in dimensions 2 through 5.
++It sorts the kernel rows by slope, tracks the permutation sign and the
++product of the column signs, and checks the squared multiplier separately
++by Cauchy–Binet. The general sorting algorithm is outside the Lean proof.
++
++## Trace and equality
++
++Let $F=VV^T$ for a $d\times n$ matrix and $t=\operatorname{tr} F$.
++For every symmetric $F$, `frame_sos` gives
++
++$$\|dF-tI\|_F^2=d\big(d\operatorname{tr}(F^2)-t^2\big).$$
++
++For $d>0$ each square must vanish at equality. Thus $dF=tI$ is necessary
++and sufficient. `gram_optimality` transfers both traces to $V^TV$ and
++keeps the factor $d$. Taking $V=\operatorname{diag}(1,2)$ gives
++$2(1+16)-25=9$. No rank hypothesis enters the argument.
++
++## Pfaffians and Plücker coordinates
++
++Set $Q(p)=p_{01}p_{23}-p_{02}p_{13}+p_{03}p_{12}$.
++For a skew matrix of order four with upper entries $p$, its determinant
++is $Q(p)^2$. The order-two identity is universal as well. At order six
++we check one dense matrix by separate determinant and matching recursions.
++
++The useful intermediate identity is `compound_pf`. Pair a bivector $p$
++with each two-column wedge of a four-column matrix $X$ by complementary
++minors. Call the six results $m$. Then
++
++$$Q(m)=Q(p)\det X.$$
++
++Take $p=u\wedge v$. The Gr(2,4) relation gives $Q(p)=0$, and
++$m_{ij}=\det[u,v,X_i,X_j]$. This proves the Gr(4,7) relation for any
++two shared columns and any four others. The seventh column drops out.
++Sorting each minor contributes the same total parity to each product.
++The verifier checks all 105 choices on each of five rational matrices.
++
++Two positive signed terms force the third negative, and conversely for
++two negatives. `exclude_sign_forcing` proves this implication for the
++signed products including the middle minus sign. A conflicting assignment
++is inconsistent. The bivector $(1,0,0,0,0,1)$ has $Q=1$ and cannot be
++a two-column wedge.
++
++## Reproduce
++
++Run `sh check.sh` here with Lean 4.36.0, leanchecker and Python 3.
++The script checks the manifest, compares the certificate byte for byte
++in three isolated modes, builds the library, audits all 115 theorems
++and replays `leanchecker --fresh Exterior`. The certificate records
++1,763 exact checks. Regenerate it with
++
++```sh
++python3 -I -B verify_gale_tight_frame_pfaffian_plucker.py > GALE_TIGHT_FRAME_PFAFFIAN_PLUCKER_CERT.json
++```
++
++Lean uses Init and integer arithmetic. For rational inputs clear a
++common positive denominator. The skew determinant and squared Pfaffian
++scale by its fourth power in dimension four. The two Plücker relations
++have degrees four and eight in the matrix entries. The frame gap scales
++by the fourth power in $V$, and the tightness equation by the second.
++Python uses fractions directly. The integer lemmas and polynomial
++normalizer come from [the resistance Gram study](../thomson-schur-resistance-gram).
++The geometric constructions, spectral recursion and enumeration in the
++two source studies remain outside this calculation.
+diff --git a/studies/gale-tight-frame-pfaffian-plucker/SHA256SUMS b/studies/gale-tight-frame-pfaffian-plucker/SHA256SUMS
+new file mode 100644
+index 0000000..07c5e84
+--- /dev/null
++++ b/studies/gale-tight-frame-pfaffian-plucker/SHA256SUMS
+@@ -0,0 +1,16 @@
++a0970d131f29121650611f9dc88ac17bd5ab0f59d5e56bba2a2e12dfc558b459  README.md
++3cbdf211e1db20c6cabd547154a9c44e109da6538b9f3f3608becfb589c1e4ea  Exterior.lean
++7167c4cd8f30a65fb96be4ae2a29ea4cbb897a311a52c907ad5b3908bef86fe5  VerifyAxioms.lean
++d90b0b8b31640443a11a08f8e0a0670c3dc7acd808cb1a61bd70d149ef9e81da  Exterior/Complement.lean
++7b606448bdbb0fd85ce7ae340981f6699fd5656aa19f1af564f14ae674ce7119  Exterior/Frame.lean
++a2af024caa85d48614f32016f3513e3bfae77fe6141648a2fac087b45bd9fadc  Exterior/Gale.lean
++78a95bf3e25aa760f72960e69602bcb5340e2140bab77f70208c3d4dcd1866c5  Exterior/Integer.lean
++0205cde56bad5cae5b085be19f297ee9208c274528b7590113974f80007ad245  Exterior/Minors.lean
++fee0b4f578b457a99d36b887639b195a60c2e35f164ceb98b24973a223a5c668  Exterior/Polynomial.lean
++cf2ca74b906ea1850aa006e4f09e8d3e6a0b06f7ae7a4779d91afa2f092e8479  Exterior/Six.lean
++7c0d0799e0f1602bf4c8ec3111e1c77c4450dcbdac29988875afcbd18d43f541  GALE_TIGHT_FRAME_PFAFFIAN_PLUCKER_CERT.json
++e90ec73e775395b0e88ae47027c09935ec50db54dee3ab55041da395b004e364  lake-manifest.json
++a4ffd06ca4adb61d0f04cb34e62dd35f1995b9f7a402ba2786e85371ab42a46b  verify_gale_tight_frame_pfaffian_plucker.py
++d07758987111132ede986e257a052d2b693e32d3ee818e434901d2ee67a622a2  lakefile.toml
++582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a  lean-toolchain
++d06ad8646b0b8db65ee45e12a6899b5ed542e21b8dd6defefa883c77b70fdb0d  check.sh
+diff --git a/studies/gale-tight-frame-pfaffian-plucker/VerifyAxioms.lean b/studies/gale-tight-frame-pfaffian-plucker/VerifyAxioms.lean
+new file mode 100644
+index 0000000..49ee1a0
+--- /dev/null
++++ b/studies/gale-tight-frame-pfaffian-plucker/VerifyAxioms.lean
+@@ -0,0 +1,116 @@
++import Exterior
++#print axioms Exterior.gale_four
++#print axioms Exterior.nondecomposable
++#print axioms Exterior.diag_dot
++#print axioms Exterior.const_sum
++#print axioms Exterior.row_sq
++#print axioms Exterior.frame_sos
++#print axioms Exterior.sum_zero_entry
++#print axioms Exterior.inner_pos
++#print axioms Exterior.trace_cauchy_schwarz
++#print axioms Exterior.tight_frame_equality_iff
++#print axioms Exterior.cyclic
++#print axioms Exterior.regroup
++#print axioms Exterior.cyclic_square
++#print axioms Exterior.gram_optimality
++#print axioms Exterior.strict_gap
++#print axioms Exterior.gale_orthogonal
++#print axioms Exterior.gale_dual_identity
++#print axioms Exterior.signed_permutation_ordering
++#print axioms Exterior.exclude_sign_forcing
++#print axioms Exterior.nat_add_mul_af
++#print axioms Exterior.nat_mul_assoc_af
++#print axioms Exterior.nat_beq_true_eq_af
++#print axioms Exterior.nat_beq_self_af
++#print axioms Exterior.nat_beq_false_of_ne_af
++#print axioms Exterior.zdiff_pos
++#print axioms Exterior.zdiff_succ_succ
++#print axioms Exterior.zdiff_add_add
++#print axioms Exterior.zdiff_pos_shift
++#print axioms Exterior.zdiff_neg_shift
++#print axioms Exterior.zdiff_self_zero
++#print axioms Exterior.nat_exists_add_of_le
++#print axioms Exterior.zdiff_decomp
++#print axioms Exterior.zdiff_eq_of_cross
++#print axioms Exterior.int_as_zdiff
++#print axioms Exterior.nat_four_swap
++#print axioms Exterior.zdiff_add
++#print axioms Exterior.zdiff_neg
++#print axioms Exterior.zdiff_mul
++#print axioms Exterior.iadd_comm
++#print axioms Exterior.iadd_assoc
++#print axioms Exterior.iadd_four_swap
++#print axioms Exterior.iadd_zero
++#print axioms Exterior.izero_add
++#print axioms Exterior.iadd_neg_right
++#print axioms Exterior.iadd_neg_left
++#print axioms Exterior.ineg_neg
++#print axioms Exterior.ineg_add
++#print axioms Exterior.isub_eq
++#print axioms Exterior.isub_self
++#print axioms Exterior.imul_comm
++#print axioms Exterior.imul_assoc
++#print axioms Exterior.imul_four_swap
++#print axioms Exterior.imul_add
++#print axioms Exterior.iadd_mul
++#print axioms Exterior.imul_zero
++#print axioms Exterior.izero_mul
++#print axioms Exterior.imul_one
++#print axioms Exterior.ione_mul
++#print axioms Exterior.ineg_mul
++#print axioms Exterior.imul_neg
++#print axioms Exterior.imul_sub
++#print axioms Exterior.isub_mul
++#print axioms Exterior.iadd_left_cancel
++#print axioms Exterior.isub_eq_zero_iff
++#print axioms Exterior.itwo_mul
++#print axioms Exterior.i_add_sq
++#print axioms Exterior.i_sub_sq
++#print axioms Exterior.izdiff_le_iff_nonneg
++#print axioms Exterior.ile_refl_af
++#print axioms Exterior.ile_trans_af
++#print axioms Exterior.iadd_le_iadd_af
++#print axioms Exterior.imul_nonneg_af
++#print axioms Exterior.isq_nonneg_af
++#print axioms Exterior.finSum_zero
++#print axioms Exterior.finSum_ext
++#print axioms Exterior.finSum_add
++#print axioms Exterior.finSum_scale
++#print axioms Exterior.finSum_scale_right
++#print axioms Exterior.finSum_neg
++#print axioms Exterior.finSum_sub
++#print axioms Exterior.finSum_nonneg
++#print axioms Exterior.finSum_swap
++#print axioms Exterior.finSum_delta
++#print axioms Exterior.dot_comm
++#print axioms Exterior.dot_add_left
++#print axioms Exterior.dot_add_right
++#print axioms Exterior.dot_sub_left
++#print axioms Exterior.dot_sub_right
++#print axioms Exterior.dot_scale_left
++#print axioms Exterior.dot_scale_right
++#print axioms Exterior.dot_matVec_transpose
++#print axioms Exterior.ile_of_sub_nonneg
++#print axioms Exterior.int_zero_or_pos_of_nonneg
++#print axioms Exterior.int_nonneg_of_mul_pos_left
++#print axioms Exterior.int_nonneg_of_two_mul
++#print axioms Exterior.int_eq_zero_of_add_nonneg
++#print axioms Exterior.int_eq_zero_of_sq_zero
++#print axioms Exterior.lagrangeSum_nonneg
++#print axioms Exterior.lagrange_term_expand
++#print axioms Exterior.lagrange_identity
++#print axioms Exterior.gramDet2_nonneg
++#print axioms Exterior.grassmann_plucker_3term_gr24
++#print axioms Exterior.pfaffian_sq_eq_det_4x4
++#print axioms Exterior.pfaffian_sq_eq_det_2x2
++#print axioms Exterior.obstruction
++#print axioms Exterior.compound_pf
++#print axioms Exterior.grassmann_plucker_3term_gr47
++#print axioms Exterior.insertVar_ok
++#print axioms Exterior.product_ok
++#print axioms Exterior.collect_ok
++#print axioms Exterior.accumulate_ok
++#print axioms Exterior.times_ok
++#print axioms Exterior.expand_ok
++#print axioms Exterior.identity
++#print axioms Exterior.pfaffian_sq_eq_det_6x6
+diff --git a/studies/gale-tight-frame-pfaffian-plucker/check.sh b/studies/gale-tight-frame-pfaffian-plucker/check.sh
+new file mode 100755
+index 0000000..d74b0b1
+--- /dev/null
++++ b/studies/gale-tight-frame-pfaffian-plucker/check.sh
+@@ -0,0 +1,26 @@
++#!/bin/sh
++set -eu
++cd "$(dirname "$0")"
++tmp=$(mktemp -d)
++trap 'rm -rf "$tmp"' EXIT
++sha256sum -c SHA256SUMS
++script=verify_gale_tight_frame_pfaffian_plucker.py
++python3 -I -B "$script" > "$tmp/plain"
++python3 -I -O -B "$script" > "$tmp/optimized"
++python3 -I -B -W error "$script" > "$tmp/strict"
++cmp "$tmp/plain" "$tmp/optimized"
++cmp "$tmp/plain" "$tmp/strict"
++cmp "$tmp/plain" GALE_TIGHT_FRAME_PFAFFIAN_PLUCKER_CERT.json
++echo 'Python parity passed'
++{
++  echo 'import Exterior'
++  sed -n 's/^theorem \([^ ]*\).*/#print axioms Exterior.\1/p' Exterior/*.lean
++} > "$tmp/audit"
++cmp "$tmp/audit" VerifyAxioms.lean
++lake build > "$tmp/build" 2>&1 || { cat "$tmp/build"; exit 1; }
++if grep -i 'warning:' "$tmp/build"; then exit 1; fi
++lake env lean VerifyAxioms.lean > "$tmp/report"
++count=$(grep -c '^#print axioms' VerifyAxioms.lean)
++test "$(grep -c 'does not depend on any axioms$' "$tmp/report")" = "$count"
++echo "$count declarations passed"
++lake env leanchecker --fresh Exterior
+diff --git a/studies/gale-tight-frame-pfaffian-plucker/lake-manifest.json b/studies/gale-tight-frame-pfaffian-plucker/lake-manifest.json
+new file mode 100644
+index 0000000..2ac548e
+--- /dev/null
++++ b/studies/gale-tight-frame-pfaffian-plucker/lake-manifest.json
+@@ -0,0 +1,6 @@
++{"version": "1.3.0",
++ "packagesDir": ".lake/packages",
++ "packages": [],
++ "name": "Exterior",
++ "lakeDir": ".lake",
++ "fixedToolchain": false}
+diff --git a/studies/gale-tight-frame-pfaffian-plucker/lakefile.toml b/studies/gale-tight-frame-pfaffian-plucker/lakefile.toml
+new file mode 100644
+index 0000000..f2a3300
+--- /dev/null
++++ b/studies/gale-tight-frame-pfaffian-plucker/lakefile.toml
+@@ -0,0 +1,10 @@
++name = "Exterior"
++version = "0.1.0"
++defaultTargets = ["Exterior", "VerifyAxioms"]
++
++[[lean_lib]]
++name = "Exterior"
++globs = ["Exterior", "Exterior.*"]
++
++[[lean_lib]]
++name = "VerifyAxioms"
+diff --git a/studies/gale-tight-frame-pfaffian-plucker/lean-toolchain b/studies/gale-tight-frame-pfaffian-plucker/lean-toolchain
+new file mode 100644
+index 0000000..00f8483
+--- /dev/null
++++ b/studies/gale-tight-frame-pfaffian-plucker/lean-toolchain
+@@ -0,0 +1 @@
++leanprover/lean4:v4.36.0
+diff --git a/studies/gale-tight-frame-pfaffian-plucker/verify_gale_tight_frame_pfaffian_plucker.py b/studies/gale-tight-frame-pfaffian-plucker/verify_gale_tight_frame_pfaffian_plucker.py
+new file mode 100644
+index 0000000..8ff5c99
+--- /dev/null
++++ b/studies/gale-tight-frame-pfaffian-plucker/verify_gale_tight_frame_pfaffian_plucker.py
+@@ -0,0 +1,147 @@
++"""Emit the sorted exact certificate on stdout. All indices start at zero."""
++from fractions import Fraction as Q
++from itertools import combinations, permutations, product
++import json
++
++checks = {}
++
++
++def check(name, condition):
++    if not condition:
++        raise ValueError(name)
++    checks[name] = checks.get(name, 0) + 1
++
++
++def transpose(a):
++    return list(zip(*a))
++
++
++def mul(a, b):
++    return [[sum(x*y for x, y in zip(row, col)) for col in transpose(b)] for row in a]
++
++
++def parity(p):
++    return (-1)**sum(i > j for i, j in combinations(p, 2))
++
++
++def det(a):
++    total = 0
++    for p in permutations(range(len(a))):
++        term = parity(p)
++        for i, j in enumerate(p):
++            term *= a[i][j]
++        total += term
++    return total
++
++
++def exterior(a):
++    return {s: det([[row[i] for i in s] for row in a])
++            for s in combinations(range(len(a[0])), len(a))}
++
++
++def gale(d, seed):
++    # Scale the identity block and append two rational columns.
++    n = d+2
++    scale = Q(seed+1, 3)
++    rows = [[Q((i*7+seed*3) % 9-4, i+1), Q((i*i+seed) % 7-3, seed+1)]
++            for i in range(d)]
++    if seed == 0:
++        rows[0] = [Q(0), Q(0)]
++    if seed == 1:
++        rows[1] = rows[0]
++    a = [[scale*int(i == j) for j in range(d)] + [-scale*x for x in rows[i]]
++         for i in range(d)]
++    g = rows + [[1, 0], [0, 1]]
++    check("kernel", mul(a, g) == [[0, 0]]*d)
++    p, q = exterior(a), exterior(transpose(g))
++    for (i, j), v in q.items():
++        comp = tuple(k for k in range(n) if k not in (i, j))
++        check("hodge", p[comp] == scale**d * (-1)**(i+j+1) * v)
++    check("cauchy_binet", det(mul(a, transpose(a))) ==
++          scale**(2*d)*det(mul(transpose(g), g)))
++    order = sorted(range(n), key=lambda i: (not g[i][0],
++                   Q(g[i][1], g[i][0]) if g[i][0] else 0))
++    signs = [1 if (g[i][0] or g[i][1]) >= 0 else -1 for i in order]
++    sorted_g = [[s*x for x in g[i]] for i, s in zip(order, signs)]
++    check("planar_order", min(exterior(transpose(sorted_g)).values()) >= 0)
++    b = [[row[i]*signs[k]*(-1)**k for k, i in enumerate(order)] for row in a]
++    orientation = parity(order)*(-1)**(signs.count(-1)+n*(n-1)//2+1)
++    b[0] = [orientation*x for x in b[0]]
++    check("signed_order", min(exterior(b).values()) >= 0)
++    frame(a)
++
++
++def frame(v):
++    d = len(v)
++    f, g = mul(v, transpose(v)), mul(transpose(v), v)
++
++    def trace(a):
++        return sum(row[i] for i, row in enumerate(a))
++
++    t = trace(f)
++    gap = d*trace(mul(f, f))-t*t
++    r = [d*x-t*(i == j) for i, row in enumerate(f) for j, x in enumerate(row)]
++    check("gram_trace", t == trace(g) and gap == d*trace(mul(g, g))-t*t)
++    check("sos", d*gap == sum(x*x for x in r) and gap >= 0)
++    check("tight_iff", (gap == 0) == (not any(r)))
++    return gap
++
++
++def pf(a):
++    if not a:
++        return 1
++    return sum((-1)**(j+1)*a[0][j]*pf([[x for k, x in enumerate(row[1:], 1) if k != j]
++               for i, row in enumerate(a[1:], 1) if i != j])
++               for j in range(1, len(a)))
++
++
++def quad(a, b, c, d, e, f):
++    return a*f-b*e+c*d
++
++
++def test_skew():
++    for n in (2, 4, 6):
++        for seed in range(8):
++            a = [[0]*n for _ in range(n)]
++            for i, j in combinations(range(n), 2):
++                a[i][j] = Q(i+j+1+seed*(i*j-3), seed+1)
++                a[j][i] = -a[i][j]
++            check(f"pf{n}", det(a) == pf(a)**2)
++            if n == 4:
++                check("closed_pf", pf(a) == quad(*(a[i][j] for i, j in combinations(range(n), 2))))
++
++
++def plucker(k, n):
++    for seed in range(5):
++        a = [[Q((i+seed+1)**r, i+1) for i in range(n)] for r in range(k)]
++        p = exterior(a)
++        check("full_rank", all(p.values()))
++        for core in combinations(range(n), k-2):
++            for four in combinations([i for i in range(n) if i not in core], 4):
++                vals = [p[tuple(sorted(core+pair))] for pair in combinations(four, 2)]
++                check(f"gr{k}{n}", quad(*vals) == 0)
++                check("wrong_sign_detected", quad(*vals)+2*vals[1]*vals[4] != 0)
++
++
++def main():
++    for d in range(2, 6):
++        for seed in range(8):
++            gale(d, seed)
++    check("tight", frame([[Q(3, 5), Q(4, 5)], [-Q(4, 5), Q(3, 5)]]) == 0)
++    check("strict", frame([[1, 0], [0, 2]]) == 9)
++    check("singular", frame([[1, 0], [0, 0]]) == 1)
++    test_skew()
++    plucker(2, 4)
++    plucker(4, 7)
++    check("obstruction", quad(1, 0, 0, 0, 0, 1) == 1)
++    for signs in product((-1, 1), repeat=3):
++        possible = any(sum(x*y for x, y in zip(signs, weights)) == 0
++                       for weights in product((1, 2), repeat=3))
++        check("exclude", possible == (len(set(signs)) == 2))
++    print(json.dumps(dict(checks=sum(checks.values()), counts=checks, failures=0,
++                          strict_gap=9, obstruction=[1, 0, 0, 0, 0, 1]),
++                     indent=2, sort_keys=True))
++
++
++if __name__ == "__main__":
++    main()
