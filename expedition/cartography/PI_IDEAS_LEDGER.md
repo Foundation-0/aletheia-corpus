@@ -1114,3 +1114,31 @@ Math arsenal: all-r Fuss-Catalan quasimodular Burgers-Lagrange inversion A_r(x,y
 - **Directive:** Forensically audit both lineages (`repo/src/New` vs `abc_lean_pr_stage`) and recursively why-peel the core spine six layers deep.
 - **Findings:** 7 exact path fixes + 4 UI-summary conflations corrected; standalone prime-power Gram determinant/inverse deduction (`det G = ∏ δ_i`, `vᵀG⁻¹v = Σ (v_i−v_{i−1})²/δ_i`); Astra four-seam deep-dive (§1–§2 complete; §3–§4 rescued from `lpi151_astra.log` as fragments — conditional `at70` Lean check compiles clean, no full Seam 3 verdict delivered).
 - **Status:** **`VERIFIED`** — spine peeled, path fixes applied, seam deep-dive rescued and summarized in `SUMMARY_LPI151_ASTRA.md`.
+
+### **`LPI-152`** — Meta-Bedrock Why-Peel ("Why Strassen Duality + Cantor Diagonalization?" / Puzzle-Artwork Gestalt) + 4 Approved Lean Strikes + Publication Paper V1 (`VERIFIED`, `2026-12-19`, shipped in `Foundation-0/math0#191@d9c06cf`)
+- **Directive:** Push past Layer-6 bedrock to ask *why* `rel_of_forall_lt` (Strassen duality) and Cantor `+1/4 mod 1` with $O(t^2)$ Pratt Shellsort slot together as the dual pistons of number theory; fold Why-peeling recursively in on itself to shift from edge-fitting to Gestalt artwork recognition; execute all 4 Lean strikes + Mistral 5 Nano paper compilation.
+- **Shipped (`PREREG_SHA=231e551a0bf1ab47`, `Foundation-0/math0#191@d9c06cf`, Lean `4.36.0`, `0` sorry, `[propext, Classical.choice, Quot.sound]`, pinned `lsernau/abc-lean@6b1a33c`):**
+  1. Strike 1 (`codex/gpt-6.3-astra`): `Erdos977OrderClass.lean` (`f0f15bc7`, `12` thm: `#977`-main `full_mass_of_abc` + eq. `(G)` non-Wieferich sum).
+  2. Strike 2 (`codex/gpt-6.3-astra`): `AbcSharp70.lean` (`eab0d0c3`, `88` thm: `K=70` unconditional `abc`/FLT threshold discharging `Few p` for $p>1800$).
+  3. Strike 3 (`vibe/mistral-5-0-flash`): `ManyTermsUnlocks.lean` (`46cfdf09`, `7` thm / `14` decls: `sparse_overlap`, `four_uniform` $k=7,\ge9$, `factorial_three_high`, plus genuine geometric `k=8` obstruction).
+  4. Strike 4 (`vibe/mistral-5-0-flash`): `BrownianGramDirichlet.lean` (`fec489d0`, `20` thm: `det G = prod delta_i`, `v^T G^-1 v = sum (v_i-v_{i-1})^2/delta_i`) + `GAUSSIAN_GHZ_SSA_PEEL.md`.
+  5. Meta-Artwork Peel (`claude/claude-fable-5-2`): `LPI152_META_PUZZLE_ARTWORK_PEEL.md` (5 meta-fold levels).
+  6. Paper V1 (`vibe/mistral-5-0-nano`): `paper_abc_peel/{PAPER_OUTLINE_AND_CLAIM_MATRIX.md,PAPER_DRAFT_V1.md,paper.tex}` (`apros` style, 0 internal IDs).
+- **Status:** **`VERIFIED`** — all 4 Lean strikes kernel-checked and merged into `Foundation-0/math0#191@d9c06cf` (`SUMMARY_MATH0_PR.md`); `#54` & `#173` updated.
+
+### **`LPI-153`** — Universal Curvature-Rigidity Law (`UniversalCurvatureRigidity.lean`) + Blog Writeup Pivot + `math0` Pages Subpage (`VERIFIED`, `2026-12-19`, shipped in `Foundation-0/math0#191@d9c06cf` & `#192@c7641b1`)
+- **Directive:** Seek, distill, and formalize the ONE Universal Curvature-Rigidity Law sitting above RH/`CastelnuovoSeveri`, `abc`/Vojta/`WittVanishing`, Mordell, and Brownian-Gram (`HasFullNorm.inner_digitPoint_info` + `CAT(0)` + `dmu/mu`); pivot manuscript into a sharp `apros` blog writeup (1-2 passes) and build a dedicated `Foundation-0/math0` GitHub Pages subpage via `claude-opus-5-5`.
+- **Shipped (`PREREG_SHA=09f9f0c7c756d404`, `SUMMARY_LPI153_ASTRA.md`, `SUMMARY_MATH0_PR.md`, `SUMMARY_SITE_PR.md`):**
+  - `UniversalCurvatureRigidity.lean` (`6dc1d5f5`, `50` thm in `CurvatureRigidity.*`, `0` sorry, `[propext, Classical.choice, Quot.sound]`): `filtration_gram_eq_brownian` ($G_{ij}=\min(t_i,t_j)$), `dirichlet_bessel` ($\sum M(d_k)^2/\delta_k\le H(Z)$), `dirichlet_bessel_eq_iff`, & `tripod_gram_not_psd` ($\mathbf{1}^\top G_{\mathrm{tripod}}\mathbf{1}=-3<0$). Combined with `LPI-152` strikes in `Foundation-0/math0#191@d9c06cf` (`177` thm total across 5 modules); updated `#54` & `#173`.
+  - `Foundation-0/math0#192@c7641b1`: interactive GitHub Pages subpage `site/curvature-rigidity/` (`49.8K` HTML + `20.6K` CSS + `30.7K` JS, `node --check` OK, `39/39` DOM IDs, balanced KaTeX, `0` leaks) + featured card on `site/index.html` from `BLOG_CURVATURE_RIGIDITY_FINAL.md` (`3,099`w).
+- **Status:** **`VERIFIED`** — both `math0#191` & `math0#192` live and validated.
+
+### **`LPI-154`** — Gestalt-First Puzzle-Artwork Peel Across All 5 New Breakthroughs + Universal-Law Coupling (`VERIFIED`, `2026-12-19`, `SUMMARY_LPI154.md`)
+- **Directive:** Codify Gestalt-First `Q1/Q2/Q3` fold in `RETRODICTIVE_RECURSIVE_WHY.md` §10, apply it across `AbcSharp70`, `Erdos977OrderClass`, `ManyTermsUnlocks`, `BrownianGramDirichlet`, and `GAUSSIAN_GHZ_SSA_PEEL`, test Dirichlet-Energy Bessel coupling into `UniversalCurvatureRigidity`, and route non-universal unlocks to repos.
+- **Findings (`SUMMARY_LPI154.md`):** Confirmed `B1` (`K=70` from vanishing exponent $<2^{70}$, coupled via `gibbs_brownian_gram`), `B2` (`#977` order classes abc-free until `AbcAt`/`FullAbc`), `B3` (`k=8` genuine geometric obstruction on degree-8 Fermat surface lines), & `B4` (raw `CatZeroCone` axioms obstruct positive-increment clocks via tripod $\langle e_i,e_j\rangle=-1$, while Dirichlet–Bessel holds under `HasFullNorm` + nested profiles + `Uniform Z` with exact cone-identity equality case).
+- **Status:** **`VERIFIED`** — Gestalt peel complete, Dirichlet–Bessel coupling proved in `UniversalCurvatureRigidity.lean`, unlocks routed cleanly.
+
+### **`LPI-155`** — Upstream Routing Shift: Stop `lsernau/abc-lean` PRs + Issue-First Claims on `plasma-ai/erdos` (`VERIFIED`, `2026-12-19`, `SUMMARY_PLASMA_SUBMIT.md`)
+- **Directive:** Stop opening PRs to `lsernau/abc-lean`; follow `plasma-ai/erdos` `CONTRIBUTING.md` issue-first rule to submit verified abc-conditional Erdős claims with strict statement-fidelity and zero duplicates.
+- **Shipped (`SUMMARY_PLASMA_SUBMIT.md`):** Opened 5 clean claim issues on `plasma-ai/erdos`: `#76` (E0936 full), `#77` (E0364 partial), `#78` (E0367 partial), `#79` (E0935 partial), `#80` (E0393 partial). Zero duplicates (skipped E0977/E0352/E1150/E1180; flagged E0361); claim PRs await maintainer response.
+- **Status:** **`VERIFIED`** — all 5 issue-first submissions live, standing stop-PR policy on `lsernau/abc-lean` recorded.

@@ -15,7 +15,7 @@
 >
 ---
 
-## Active Ranked Queue (`18 / 25` Open WIP Slots Used [`19` Table Rows, `1` `STAGE1_VERIFIED`; Cycle 108 `LPI-149/150/151` (`#7906`): `SOP-26` systemic fix `tools/sop27_generative_gate.py` (`9` treatises, `1,481` `.lean:line` citations, `232` thm mentions, `3x R4 PASS`, neg control catches 3/18-dir peel), `LPI-150` 5-path braid `S6+S6B`, `LPI-151` dual-lineage spine + 6-layer Why-peel (`41 KB` Mistral 5 Flash + `25 KB` Astra 6.3), `Eq.(A)` Brownian Gram & prime-power Gram `det G`/`v^T G^-1 v`, `#977` eq.(G), conditional Lean `at70`, & Gaussian-SSA/GHZ-submodularity seam] — `2026-12-19T00:35Z`)
+## Active Ranked Queue (`18 / 25` Open WIP Slots Used [`19` Table Rows, `1` `STAGE1_VERIFIED`; Cycle 109 `LPI-152/153/154/155` (`#7908`): `Foundation-0/math0#191@d9c06cf` (`177` Lean `4.36.0` thms across `UniversalCurvatureRigidity`, `AbcSharp70`, `Erdos977OrderClass`, `ManyTermsUnlocks`, `BrownianGramDirichlet`, `0` sorry, pinned `abc-lean@6b1a33c`, `#54`/`#173` updated), `Foundation-0/math0#192@c7641b1` (`site/curvature-rigidity/` interactive writeup), & `LPI-155` stop `abc-lean` PRs + `plasma-ai/erdos#76..#80` issue-first claims] — `2026-12-19T01:48Z`)
 
 | Rank | Queue ID | Date (UTC) | `EV/cost` | Experiment / Falsifiable Kill Gate | Owner / Dispatch | Status |
 | :---: | :--- | :---: | :---: | :--- | :--- | :---: |

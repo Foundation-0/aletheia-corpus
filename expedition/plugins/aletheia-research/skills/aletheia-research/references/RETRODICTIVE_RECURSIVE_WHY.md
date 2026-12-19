@@ -169,3 +169,16 @@ Before closing an `SOP-27` peel on any multi-module proof architecture or breakt
 5. **`G5` (Concrete Targets + Kill Gates):** Zero vague unlock bullet lists; every proposed mathematical discovery carries a concrete statement, upstream dependencies, and a falsifiable Stage-1 kill gate.
 6. **`G6` (Multi-Family Adversarial Interrogation):** At least 2 independent model families / adversarial lenses cross-check `B3`/`B4` structural peels.
 
+---
+
+## 10. Gestalt-First Puzzle-Artwork Recursive Fold (`LPI-152`/`LPI-154` — From Edge-Fitting to Picture Recognition)
+
+> **Motivation:** Even after clearing `G1..G6`, stopping at *"these are the two/three bedrock primitives"* still behaves like trial-and-error edge-fitting. Folding *"Why?"* back onto the primitives themselves exposes the **artwork on the puzzle box**—the global attractor, the scaffolding erasure boundary, and the dual pistons—so empty slots and new theorems jump out by structural intuition rather than brute-force local checks.
+
+Before grinding local edge-fits on any new breakthrough, portal, or proof architecture, require **three source-cited Gestalt gates** (every answer MUST cite exact `file:line` or exact bare equations — zero vague storytelling per Law 5):
+1. **`Q1` (Universal Fixed-Point Attractor):** Name the unique downstream geometric/analytic attractor in one bare-operator sentence (e.g., $\nu(t,1)=1+t^2+o(t^2) \to (s-t)^2/2 \to \mathrm{CAT}(0)$ + Brownian Gram). *Kill gate:* if you cannot state the attractor cleanly without handwaving, STOP local patching and keep peeling upward.
+2. **`Q2` (Exact Erasure Boundary):** Pinpoint the exact `file:line` interface where upstream construction scaffolding disappears (`grep` downstream = `0` hits; e.g., `Model/Geodesic/Main.lean:3,135` erasing `Seed`/Shellsort/`+1/4 mod 1`). Everything upstream of `Q2` is interchangeable scaffolding; everything downstream depends ONLY on the attractor's invariants.
+3. **`Q3` (Dual Pistons & Collision Line):** Identify BOTH opposing primitives (typically an **anti-collapse / complexity / diagonalization piston** colliding with a **duality / separation / spectral-extraction piston**) and the exact `file:line` where their collision forces geometric existence. *Kill gate:* seeing only one piston means you have not hit true bedrock yet.
+4. **Empty-Slot & Universal-Law Coupling Check:** Once `Q1..Q3` snap the puzzle artwork into focus, immediately map **(a)** every glaring empty slot on the canvas (missing degree/exponent, higher-order residual, reverse complexity/arithmetic arrow) and **(b)** whether the breakthrough strengthens or specializes the active **Universal Master Law** (`LPI-153`); if yes, fold it directly into the universal theorem; if branch-specific, ship it cleanly to its target repository with exact Law-4 provenance.
+
+

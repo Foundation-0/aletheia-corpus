@@ -538,3 +538,15 @@ All three PI-approved upstream contributions shipped with `3x R4` parity, `leanc
 **Tracker issues (read-only check `2026-12-18`):** Breakthrough Tracker = `Foundation-0/math0#54` ("[Breakthrough Tracker] Active Exact-Arithmetic Witnesses, Formal Obstructions & Cross-Domain Bridges"); Erdős Problems Tracker = `Foundation-0/math0#173` ("Erdős Problems — Solves, Records, and Open-Problem Progress"). `formal-conjectures#10589` (OpenAI reference, +9 lines) and `#10776` (21 solved variants, +23 lines) only touch `BealConjecture.lean` — neither proves Beal finiteness from abc.
 
 **Tracker comment URLs (appended `2026-12-18`):** `Foundation-0/math0#54` → https://github.com/Foundation-0/math0/issues/54#issuecomment-7856402068 ; `Foundation-0/math0#173` → https://github.com/Foundation-0/math0/issues/173#issuecomment-7856402555
+
+---
+
+## §9 LPI-152/153/154/155 Universal Curvature-Rigidity Wave + `plasma-ai/erdos` Issue-First Claims (`2026-12-19`, `SOP-7` Additive Append)
+
+> **Standing Policy (`LPI-155`):** **STOP opening PRs to `lsernau/abc-lean`.** Route Erdős claim submissions to `plasma-ai/erdos` strictly **issue-first** per `CONTRIBUTING.md`.
+
+| Item | Repo | Commit / Issue | Summary | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| **PR #191** | `Foundation-0/math0` | `d9c06cf` | 5 Lean `4.36.0` modules (`177` thm, `0` sorry, `[propext, Classical.choice, Quot.sound]`, pinned `lsernau/abc-lean@6b1a33c`): `UniversalCurvatureRigidity.lean` (`50` thm), `AbcSharp70.lean` (`88` thm, `K=70` uncond `abc`/FLT), `Erdos977OrderClass.lean` (`12` thm), `ManyTermsUnlocks.lean` (`7` thm/`14` decls, `k=8` obs), `BrownianGramDirichlet.lean` (`20` thm). Trackers updated: `#54` (`issuecomment-7858314654`) & `#173` (`issuecomment-7858315726`). | `OPEN` |
+| **PR #192** | `Foundation-0/math0` | `c7641b1` | Interactive GitHub Pages subpage `site/curvature-rigidity/` (`49.8K` HTML + `20.6K` CSS + `30.7K` JS, `node --check` OK, `39/39` DOM IDs, `0` leaks) + featured card on `site/index.html` from `BLOG_CURVATURE_RIGIDITY_FINAL.md` (`3,099`w). | `OPEN` |
+| **Issues #76–#80** | `plasma-ai/erdos` | `#76` (E0936 full), `#77` (E0364 partial), `#78` (E0367 partial), `#79` (E0935 partial), `#80` (E0393 partial) | Issue-first claim submissions (`0` duplicates; skipped E0977/E0352/E1150/E1180; flagged E0361). Claim pages follow maintainer response. | `OPEN` (issue-first) |

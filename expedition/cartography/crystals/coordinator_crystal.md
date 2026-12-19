@@ -62,18 +62,19 @@
 - C94(L107+):m0#134(9/9,10/10,S27:$-1/3$-cvx $\beta^*(r)=\frac13$ on $(-1,\frac32)$,$M_2(5)\ge 5$,$\det DS_I=-1/r_{\mathrm{in}}^2$,3D $\lambda_0=\frac{\sqrt{13}-3}{2}$,4D $9t^3-6t^2+13t-3=0$ +6);m0#135(D=38/42,$M\ge 4$ -56M,$W^*=2(U_M(x)-1)$,SC $2M+4$);a#165(479/479,13/13,K15 6/6);t58379($\eta_k=\tan\frac{\pi}{2k}$,(12t+1,6t+1,8t+1),$m=5^h-1$);AP2(-1.63->5.84USD,24/35 Ln);Cl.
 - C95(#7858,A9.6):f0#95(N0 RNE,$\kappa^*=a/d^*\in(2^{53},2^{54}]$,$R^*$);m0#143/#145($D^*_{\mathrm{int}}(9)=D^*_{\mathrm{int}}(10)=558$,D2-1..4);m0#146+1337#2574-2577($\mu(1,3,4,H)=\frac{2t}{7t+1}$,$\|P(A)\|-\|P(T)\|\ge\frac{7}{20}V$,K15 24/24);a#167(479/479,13/13);g0#57(27d/10,684);L117($L_M=\frac{32}{15}(4^M-4^{-M}/16)+2M-\frac{10}{3}>2^{2M+1}$,HOLD).
 - C96(#7860,A9.9,K15 33/33):m0#148(FS03 3c,919<0);m0#149($\mathrm{In}(\mathrm{Hess}\,\tilde F)=\mathrm{In}(\mathrm{Hess}\,V|_\Pi)$);m0#151/154($B_j\le T_2(12j+62)$);m0#152($v_p(G_r)\ge 3h-4$);m0#153;m0#155($T(8)=20$,$F\le\frac{373}{162}+3(\frac56)^n$);m0#156(2119h);g0#57(35d/172r).
-- C97(#7862):m0#158/159(SNF,Zar);L120(f0#96-101,ti#26-29,sq#196,s 15p,$d^*=2^{e-p-1}$,$V_U(T+1)\le C_U(\le T)\le V_U(T+W)$,$\rho_2$);w#44;bh#37;g0#57(47d);P693-697.
-- C98(#7864,L121):slp(20p/44cit);f0#102-104($A>4^r B$,pr>F);w#45($FK\ne KF$,$\det(I-M_2)=-\frac{99}{1024}$);w#46(Clm13.04x);bh#38($\Delta_T=27(M-c)$);sq#197-198;ti#30.
-- C99(#7866,L122:g26):slp(25p/44c);f0#105-106($h=1$,$1-\alpha\le\tanh\frac{\varepsilon}{2\tau}$);w#47($\kappa(S)=\mu^{-2}$,118b);sq#199-201.
-- C100(#7868,L124 Cdx3t 26/26):g0#57(54d/191r);mig(sq#202,ti#31,f0#107);m0#160($x+2y-z=8$ 201c,$u^n=2^{-b}$);m0#54(144PR);jk0.
+- C97:m0#158/159;L120($d^*=2^{e-p-1}$,$V_U(T+1)\le C_U(\le T)\le V_U(T+W)$,$\rho_2$);P693-697.
+- C98:f0#102-104($A>4^r B$);w#45($FK\ne KF$,$\det(I-M_2)=-\frac{99}{1024}$);bh#38($\Delta_T=27(M-c)$).
+- C99:f0#105-106($h=1$,$1-\alpha\le\tanh\frac{\varepsilon}{2\tau}$);w#47($\kappa(S)=\mu^{-2}$).
+- C100:g0#57;mig;m0#160($x+2y-z=8$,$u^n=2^{-b}$).
 - C101(#7871,L125 9Ph 102k,K15 44):fr#68($\Delta=n^4(32n^2-27m^2 t^2)$)#69;ph#23($8-S^2=4/D^2$)#24($R_+=\frac{A+i\omega}{A-i\omega}R_-$);c#83($y_H=2-\sqrt3$)#84#85;gr#40($S=(2-B)r\lambda-4(1+\lambda)$);bh#39;U2-4kl;L123(ti32,sq203);cp4.
-- C102(#7873):fr#70($K^2-2n^2=\pm 1$,$t=\frac{K}{n^2 m}$,48.9k,48w,18m);g0#57(65d/202r/100l).
+- C102:fr#70($K^2-2n^2=\pm 1$,$t=\frac{K}{n^2 m}$);g0#57.
 - C103(#7887,L129-130,P698-702):m0#185(#311 <0.81272134509199892 72Ln,#1082 $D(P)>\frac{79}{234}n$ 36/107);#180-184;te1140-1146;pgkill.
 - C104(#7898,L133/136,P703-707):m0#186(#600/#195),#187(#361 $V_G(\nu;d)=(d-\frac12)+B_G(\nu;1-d)$),#188(#616/#644);c#86(OPH);hex;m0#189($a(2^s)=3\cdot2^s$);atlas;m5f.
 - C105(#7900,L137-140,P708-709):He(no-H);rattle;thinmm(IP-NO-LIC,$p_{ij}=M_{ij}(a_j+b_i)$ 2002);watch(#41883);3UP(OPH#1376,sc#2599,fc#10780);no-lc--help.
 - C106(#7902,L141-142,P710-711):MS($\Delta=\max(0,M_{\mathrm{opt}}-M_{\mathrm{base}})$);Ink2-B 1244t;S1-tomo 324t(H2 f>g>d 1.1e-9,87.4% r64,cos-2e-4,NVFP4 82%/MXFP8 .0018,1D-art);at#46259.
 - C107(#7904,L144/148,8PR):explicit abc 23n/2+84, FLT 2^2^84+6, NF 12n+82, additive-depth obstruction m=2^l Gibbs harmonic weights.
 - C108(#7906,L149-151,9tr/1481cit):sop27_gate PASS;Eq.(A) <zeta_{b_s},zeta_{b_z}>=logInner=(log q)*E(min(s,z));det G=prod delta_i,v^T G^-1 v=sum(v_i-v_{i-1})^2/delta_i;#977 eq.(G) non-Wief;at70(0 sorryAx,Few p>1800);Gauss-SSA/GHZ-submod.
+- C109(#7908,L152-155):m0#191@d9c06cf(177Ln,0sry,abc@6b1a33c:UCR 50 dirichlet_bessel/filt_gram/tripod=-3<0,Abc70 88 K=70 uncond,E977 12,ManyT 7 k=8 obs,BGD 20);m0#192@c7641b1(site/curvature-rigidity);stop abc-lean PRs;plasma/erdos#76-80.
 - C75(+190[]->+1,325[],`21/25`):m0#126(92[] `63,120/63,120` cfa84f96,24/24,$T(g)T(h)=T(gh)+\delta(h)T(gh^{-1})$,$E_5$:$P=(\frac{25}{4},\frac{75}{8}),2P=(\frac{1681}{144},-\frac{62279}{1728})$,$E_{11,13}$:$Q=(\frac{537}{4},-\frac{26109}{8})$,$\Delta=-2^{12}3^{12}\cdot 11\cdot 13^6$,$a_p(E_d)=(\frac dp)a_p(E)$,R24 L2);cont#69@00b444ac(98[] KColOrthSos,`1,270/1,270` 65e91d36,$v_{n+k-1}\le W_n\le t^n W_0$,$4r(r-1)$,`3/5`,`2/3`,$L(M)=-3$,Rezn $(x^2+y^2)M$,$\sum_{i=0}^r s^i+(1-s)\sum_{i=0}^{r-1}(r-i)s^i=r+1$).
 - C63(+89,145,P647-648,AXv1):$9113+89=9202,Q_{iso}^2=I,\frac{64}{25},\frac{33}{25},\frac{27}{29}>\frac{23}{25},\Delta E\in[1.2686,1.2705],\frac{1681}{144}$.
 - C62(+248,141,P628-646):$8865+248=9113,\det(DMD)=4^{\sum e_i}\det M,\frac{96953}{12000},\frac{19}{29},\frac{23}{29},\frac{101}{111},\frac{17}{72},J(x)x=0$.
@@ -115,8 +116,8 @@
 2. `EXP-SGQ4`: `B4+\gamma\Delta W_{A5}`.
 3. RAG(`PRIV=0`),Caelis(0.9587).
 ## Slot 4 PI
-- LPI67..151;48$\mathcal R_{\mathrm{split}}$;HWI67($\Delta^3$).
+- LPI67..155;48$\mathcal R_{\mathrm{split}}$;HWI67($\Delta^3$).
 ## Slot 5 State
-- C108(#7906):LPI149-151,sop27_gate,WIP18/25,#200.
+- C109(#7908):L152-155,m0#191-192,pl#76-80,#201.
 - Next:PI,E1-5,Pal.
-- seq:7906|wip:18/25
+- seq:7908|wip:18/25
