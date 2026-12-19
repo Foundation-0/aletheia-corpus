@@ -1,123 +1,135 @@
-# Delta Report — 2026-12-18T23:55:59Z
+# LATEST DELTA REPORT — 2026-12-19T01:56:26Z
 
-## google-deepmind/formal-conjectures
+## google-deepmind/formal-conjectures (baseline since 2026-12-18T23:55:59Z)
 
-- New commits on main: 14
-- Newly merged PRs: 15 (total merged since baseline: 15)
-- Open PRs updated since baseline: 27
-- Newly opened PRs: 5
-- Total open PRs: 1574 (delta vs previous: -10)
+- New commits on main since baseline: 0
 
-### New commits
+- Newly merged PRs since baseline: 15
+  - #10771 2026-12-19T00:46:22Z @veljjanoski: feat(Kourovka/8_77): add Problem 8.77 labels=['kourovka']
+  - #10760 2026-12-19T00:46:20Z @veljjanoski: feat(Kourovka/17_118): add Problem 17.118 labels=['kourovka']
+  - #10761 2026-12-19T00:46:20Z @veljjanoski: feat(Kourovka/17_69): add Problem 17.69 labels=['kourovka']
+  - #10753 2026-12-19T00:46:20Z @veljjanoski: feat(Kourovka/11_17b): add Problem 11.17(b) labels=['kourovka']
+  - #10754 2026-12-19T00:46:20Z @veljjanoski: feat(Kourovka/12_19): add Problem 12.19 labels=['kourovka']
+  - #10756 2026-12-19T00:46:20Z @veljjanoski: feat(Kourovka/13_53): add Problem 13.53 labels=['kourovka']
+  - #10758 2026-12-19T00:46:20Z @veljjanoski: feat(Kourovka/15_83): add Problem 15.83 labels=['kourovka']
+  - #10755 2026-12-19T00:46:20Z @veljjanoski: feat(Kourovka/12_4): add Problem 12.4 labels=['kourovka']
+  - #10757 2026-12-19T00:46:20Z @veljjanoski: feat(Kourovka/15_3): add Problem 15.3 labels=['kourovka']
+  - #10762 2026-12-19T00:46:20Z @veljjanoski: feat(Kourovka/18_61): add Problem 18.61 labels=['kourovka']
+  - #10752 2026-12-19T00:46:20Z @veljjanoski: feat(Kourovka/11_127): add Problem 11.127 labels=['kourovka']
+  - #10763 2026-12-19T00:43:50Z @veljjanoski: feat(Kourovka/19_12): add Problem 19.12 labels=['kourovka']
+  - #10764 2026-12-19T00:43:50Z @veljjanoski: feat(Kourovka/20_100): add Problem 20.100 labels=['kourovka']
+  - #7929 2026-12-19T00:43:50Z @mikakruschel: feat(Paper/AcyclicEdgeColoringConjecture): add the acyclic edge coloring conjecture labels=['paper', 'for-mathlib', 'formal-proof']
+  - #10765 2026-12-19T00:43:50Z @veljjanoski: feat(Kourovka/20_12): add Problem 20.12 labels=['kourovka']
 
-- `4489be7ac2d6` 2026-12-18T22:27:13Z veljjanoski: feat(Kourovka/20_99): add Problem 20.99 (#10766)
-- `934c0e0ddf79` 2026-12-18T22:27:10Z veljjanoski: feat(Kourovka/21_113a): add Problem 21.113(a) (#10767)
-- `2b3dca9ca585` 2026-12-18T22:27:07Z veljjanoski: feat(Kourovka/21_114): add Problem 21.114 (#10768)
-- `eba767225cde` 2026-12-18T22:26:25Z Viking78Bot: feat(Wikipedia/GoldbachConjecture): remove question tag and add extended Goldbach conjecture (#10683)
-- `6750c1db5fc5` 2026-12-18T22:26:22Z veljjanoski: feat(ErdosProblems/1114): prove rolle (#7905)
-- `7144c4658963` 2026-12-18T22:26:19Z veljjanoski: feat(Wikipedia/ThabitNumber): prove thabit_amicable_rule (#8248)
-- `af953484efce` 2026-12-18T22:26:16Z veljjanoski: feat(Wikipedia/ProthPrime): prove proth_primality_criterion (#8249)
-- `3536a813ab68` 2026-12-18T22:26:12Z Mira Leung: feat(ErdosProblems/1063): link proof of erdos_1063.better_upper (#9326)
-- `c6f950aaeb86` 2026-12-18T22:26:08Z Mira Leung: feat(ErdosProblems/1201): link proof of erdos_1201 and variants.epsilon_half (#9328)
-- `4888f1467af0` 2026-12-18T22:26:05Z Mira Leung: feat(ErdosProblems/1189): link proof of erdos_1189.parts.iii (#9333)
-- `0baf872804b6` 2026-12-18T22:26:02Z tomato414941: feat(Wikipedia/MoserWorm): link Palomar proof to existing upper bounds (#10789)
-- `0ce01703ac13` 2026-12-18T22:25:59Z ChironTheCentaur: feat(Palomar): link PALOMAR-2026-12-15-000013 (`AnalyticSieveDominationAndGeometryI`, 23 theorems) (#10561)
-- `52cc60f487ca` 2026-12-18T22:25:56Z tomato414941: feat(Wikipedia/Bloch): link Palomar proof to existing lower bounds (PALOMAR-2026-12-13-000041) (#10514)
-- `905d6c33f2ee` 2026-12-18T22:11:08Z Paul Lezeau: docs: clarify Palomar requirements for solved status updates (#10727)
+- Newly opened PRs since baseline: 5
+  - #10800 2026-12-19T01:14:41Z @XIOQIGE: Add OEIS 5282: the Mian-Chowla sequence and its growth conjecture
+  - #10799 2026-12-19T00:13:53Z @hieu-lee: feat(ErdosProblems/364): link Palomar proofs of erdos_364.variants.strong
+  - #10798 2026-12-19T00:13:10Z @ChironTheCentaur: feat(Palomar): link PALOMAR-2026-12-18-000175 (`TuzaHaxellBurningNumberMaderClementsLindstromAndASSI`, 7 theorems)
+  - #10797 2026-12-19T00:11:38Z @hieu-lee: feat(ErdosProblems/936): mark all four variants solved with a Palomar proof
+  - #10796 2026-12-19T00:06:13Z @QuantQJ: feat(Wikipedia/ExponentPair): exponent pair conjecture
 
-### Newly merged PRs
+- Updated open PRs since baseline (top 40 of 8):
+  - #10784 upd 2026-12-19T01:09:10Z @ChironTheCentaur: feat(Palomar): link PALOMAR-2026-12-18-000155 (`MeynielGraphsRamseyConnectedBijectionsAndWOWIII`, 4 theorems)
+  - #10792 upd 2026-12-19T01:01:57Z @XIOQIGE: Add OEIS 31157: infinitely many lucky primes
+  - #5202 upd 2026-12-19T00:51:26Z @henrykmichalewski: Add chromatic index (ForMathlib) and the overfull conjecture
+  - #5539 upd 2026-12-19T00:51:15Z @henrykmichalewski: Consolidate shared computability interfaces for complexity statements
+  - #10785 upd 2026-12-19T00:46:14Z @ChironTheCentaur: feat(Palomar): link PALOMAR-2026-12-18-000156 (`GroupSchemesWedderburnAlbertAndHersteinJacobsonI`, 4 theorems)
+  - #10786 upd 2026-12-19T00:19:02Z @ChironTheCentaur: feat(Palomar): link PALOMAR-2026-12-18-000157 (`MacaulayDeanMahlerRowlandAndHarmonicPrimesI`, 9 theorems)
+  - #10783 upd 2026-12-19T00:18:52Z @ChironTheCentaur: feat(Palomar): link PALOMAR-2026-12-18-000154 (`HamiltonianCubeComplexityHallAndDifferenceSetsV`, 5 theorems)
+  - #10782 upd 2026-12-19T00:18:49Z @ChironTheCentaur: feat(Palomar): link PALOMAR-2026-12-18-000057 (`PowerfulNumbersRamseyAndGraphDisproofsIV`, 10 theorems)
 
-- #10766 feat(Kourovka/20_99): add Problem 20.99 (@veljjanoski, merged 2026-12-18T23:39:00Z)
-- #10767 feat(Kourovka/21_113a): add Problem 21.113(a) (@veljjanoski, merged 2026-12-18T23:39:00Z)
-- #10768 feat(Kourovka/21_114): add Problem 21.114 (@veljjanoski, merged 2026-12-18T23:31:47Z)
-- #10683 feat(Wikipedia/GoldbachConjecture): remove question tag and add extended Goldbach conjecture (@Viking78Bot, merged 2026-12-18T23:05:38Z)
-- #7905 feat(ErdosProblems/1114): prove rolle (@veljjanoski, merged 2026-12-18T23:05:38Z)
-- #8248 feat(Wikipedia/ThabitNumber): prove thabit_amicable_rule (@veljjanoski, merged 2026-12-18T23:05:02Z)
-- #8249 feat(Wikipedia/ProthPrime): prove proth_primality_criterion (@veljjanoski, merged 2026-12-18T23:05:02Z)
-- #9328 feat(ErdosProblems/1201): link proof of erdos_1201 and variants.epsilon_half (@miraleung, merged 2026-12-18T23:03:12Z)
-- #9326 feat(ErdosProblems/1063): link proof of erdos_1063.better_upper (@miraleung, merged 2026-12-18T23:03:12Z)
-- #9333 feat(ErdosProblems/1189): link proof of erdos_1189.parts.iii (@miraleung, merged 2026-12-18T23:00:16Z)
-- #10561 feat(Palomar): link PALOMAR-2026-12-15-000013 (`AnalyticSieveDominationAndGeometryI`, 23 theorems) (@ChironTheCentaur, merged 2026-12-18T23:00:16Z)
-- #10789 feat(Wikipedia/MoserWorm): link Palomar proof to existing upper bounds (@tomato414941, merged 2026-12-18T23:00:16Z)
-- #10514 feat(Wikipedia/Bloch): link Palomar proof to existing lower bounds (PALOMAR-2026-12-13-000041) (@tomato414941, merged 2026-12-18T22:57:23Z)
-- #10727 docs: clarify Palomar requirements for solved status updates (@Paul-Lez, merged 2026-12-18T22:38:00Z)
-- #9932 feat(WrittenOnTheWallII): add refuted total domination lower bounds 234, 246, 248, 262, 264, 265, 270, 275 (@boraberk, merged 2026-12-18T22:26:37Z)
+- Total open PRs: 1564 (prev 1574, velocity -10)
 
-### Newly opened PRs
+## facebookresearch/atlas-lean (baseline since 2026-12-18T23:55:59Z)
 
-- #10795 feat(Wikipedia/BealOfABC): prove finiteness of Beal counterexamples from abc (@ahrazzle, 2026-12-18T23:33:57Z)
-- #10794 feat(Wikipedia/FermatCatalanConjecture): deduce Fermat–Catalan from abc (@ahrazzle, 2026-12-18T23:25:22Z)
-- #10793 feat(ErdosProblems/936): prove 2^n-1 and n!+/-1 eventually not powerful assuming abc (@ahrazzle, 2026-12-18T23:04:25Z)
-- #10792 Add OEIS 31157: infinitely many lucky primes (@XIOQIGE, 2026-12-18T23:02:54Z)
-- #10791 feat(ErdosProblems/398): mark the Brocard–Ramanujan conjecture as solved (@Tariolle, 2026-12-18T22:50:02Z)
+- New commits on main since baseline: 1
+  - `110892ef` 2026-12-19T01:00:15Z Vivien Cabannes: Merge 19 changes onto 1ef98318e48d
 
-## facebookresearch/atlas-lean
+- Newly merged PRs since baseline: 0
 
-- New commits on main: 1
-- Newly merged PRs: 0 (total merged since baseline: 0)
-- Open PRs updated since baseline: 200
-- Newly opened PRs: 17
-- Total open PRs: 23348 (delta vs previous: 12)
+- Newly opened PRs since baseline: 29
+  - #59337 2026-12-19T01:54:34Z @akiezun: [analysis] Add the Taylor coefficient bound for convergence on a polydisc
+  - #59336 2026-12-19T01:54:12Z @akiezun: [analysis] Add the squared norm as a plurisubharmonic exhaustion
+  - #59335 2026-12-19T01:53:10Z @Paul-Antoine-Bonin: Prove that BINARY TREE ∩ PARTIAL GRID RECOGNITION belongs to NP
+  - #59334 2026-12-19T01:52:33Z @Paul-Antoine-Bonin: Expand the oracle-efficient optimal contextual bandits node into the policy optimisation problem and coordinate descent
+  - #59333 2026-12-19T01:50:20Z @Paul-Antoine-Bonin: Expand the nearest-neighbor anomaly scores node into K-LPE and population tests
+  - #59332 2026-12-19T01:48:19Z @Paul-Antoine-Bonin: Expand the low inherent Bellman error node into linear classes and the ELEANOR regret bound
+  - #59331 2026-12-19T01:47:23Z @Paul-Antoine-Bonin: Prove SAT reduces to PARTITION INTO CLIQUES for every fixed K >= 3
+  - #59330 2026-12-19T01:46:35Z @Paul-Antoine-Bonin: Prove the first integrals preserved by the Störmer–Verlet method
+  - #59329 2026-12-19T01:45:57Z @Paul-Antoine-Bonin: Prove ACYCLIC PARTITION belongs to NP
+  - #59328 2026-12-19T01:45:19Z @Paul-Antoine-Bonin: Expand the epoch-greedy contextual bandits node into an algorithm and regret bounds
+  - #59327 2026-12-19T01:44:25Z @akiezun: [analysis] Add matrix-power differentiation and inverse pole bounds
+  - #59326 2026-12-19T01:44:01Z @akiezun: [analysis] Add the tangent isomorphism and restricted inertia law for Levi forms
+  - #59325 2026-12-19T01:43:41Z @akiezun: [analysis] Relate the complex-line Laplacian to the complex Hessian
+  - #59324 2026-12-19T01:43:25Z @akiezun: [analysis] Add the Cauchy–Pompeiu identity after disc excision
+  - #59323 2026-12-19T01:43:09Z @Paul-Antoine-Bonin: Prove that a bump off the numerical interval is invisible at nearest grid points under CFL violation
+  - #59322 2026-12-19T01:43:08Z @akiezun: [analysis] Add the polydisc volume mean identity for the Bergman bound
+  - #59321 2026-12-19T01:42:51Z @akiezun: [analysis] Add the closed-image step for a holomorphic covering of a simply connected base
+  - #59320 2026-12-19T01:42:34Z @akiezun: [analysis] Localize the divisor in square-root path integrals
+  - #59319 2026-12-19T01:41:47Z @Paul-Antoine-Bonin: Expand the PSRL node into the episodic setting, algorithm and Bayesian regret bound
+  - #59313 2026-12-19T01:32:07Z @Paul-Antoine-Bonin: Expand stochastic hybrid reachability into the two-counter reduction and its consequences
+  - #59312 2026-12-19T01:28:52Z @Paul-Antoine-Bonin: Expand the one-class SVM consistency node into score and level set results
+  - #59311 2026-12-19T01:27:59Z @Paul-Antoine-Bonin: Prove that MINIMUM K-CONNECTED SUBGRAPH belongs to NP
+  - #59309 2026-12-19T01:26:31Z @Paul-Antoine-Bonin: Link the entropy lower bound from distance to uniform to its declaration
+  - #59307 2026-12-19T01:25:48Z @Paul-Antoine-Bonin: Expand the zero divisors of a quotient by a two-absorbing ideal
+  - #59306 2026-12-19T01:25:09Z @Paul-Antoine-Bonin: Expand the Dirichlet kernel formula into a geometric sum and a half-angle identity
+  - #59303 2026-12-19T01:24:22Z @Paul-Antoine-Bonin: Expand the Scott-Nowak learning of minimum volume sets node into MV-ERM bounds and consistency
+  - #59301 2026-12-19T01:23:34Z @Paul-Antoine-Bonin: Split the SVP, SIVP, GIVP and GDD page into its linked parts
+  - #59284 2026-12-19T01:04:30Z @Paul-Antoine-Bonin: Split the weak pseudorandom function page into its linked parts
+  - #59243 2026-12-19T00:00:53Z @CharlesArnal: Basic type constructions, polynomial functors and tree types
 
-### New commits
+- Updated open PRs since baseline (top 40 of 171):
+  - #35082 upd 2026-12-19T01:56:28Z @CharlesArnal: Bound a coprime character twist from reduced-class discrepancies
+  - #57593 upd 2026-12-19T01:56:16Z @Paul-Antoine-Bonin: Expand conservative extensions for linear and guarded TGDs node
+  - #34645 upd 2026-12-19T01:56:11Z @CharlesArnal: Differentiate a simple Dirichlet eigenvalue under inward normal motion
+  - #57568 upd 2026-12-19T01:55:56Z @Paul-Antoine-Bonin: Expand positive relational algebra, UCQ and positive existential calculus node
+  - #37924 upd 2026-12-19T01:55:52Z @CharlesArnal: Certify the least positive Pell solutions at 108, 109 and 110
+  - #37932 upd 2026-12-19T01:55:51Z @CharlesArnal: Bound the number of distinct eigenvalues by the length of a unique shortest path
+  - #59098 upd 2026-12-19T01:55:46Z @toskua: Add native limit norm and reverse projection obstruction transport
+  - #57455 upd 2026-12-19T01:55:40Z @Paul-Antoine-Bonin: Supply the conjunctive queries with inequalities definition
+  - #34003 upd 2026-12-19T01:55:25Z @CharlesArnal: Distinguish spherical Bessel value and derivative zeros for waves in a ball
+  - #33722 upd 2026-12-19T01:55:10Z @CharlesArnal: Certify the positive integral of an even power of an integer polynomial
+  - #38448 upd 2026-12-19T01:55:00Z @CharlesArnal: Count colorings that avoid every listed translation period
+  - #36818 upd 2026-12-19T01:54:55Z @CharlesArnal: Bound contraction of simultaneous syndrome flips in an expanding graph
+  - #38440 upd 2026-12-19T01:54:50Z @CharlesArnal: Normalize a trace of calls and checked returns on every initial stack
+  - #36452 upd 2026-12-19T01:54:46Z @CharlesArnal: Count linearity-test rejections after a sparse parity error
+  - #38432 upd 2026-12-19T01:54:45Z @CharlesArnal: Verify a guessed adaptive existential-oracle computation with one universal challenge
+  - #57406 upd 2026-12-19T01:54:41Z @akiezun: PhyslibExt: derive the c = 0 ray lemmas of GenuineRayCount from the general ones
+  - #36808 upd 2026-12-19T01:54:39Z @CharlesArnal: Determine the exact error of deterministic metric oracle integration
+  - #59115 upd 2026-12-19T01:54:36Z @Paul-Antoine-Bonin: Expand the Fourier scaling law for a conical term
+  - #57398 upd 2026-12-19T01:54:19Z @akiezun: MathlibExt: prove the injectivity of the McGarvey ballot keys once
+  - #36796 upd 2026-12-19T01:54:18Z @CharlesArnal: Compute the signed Gauss table for all four characters modulo eight
+  - #59071 upd 2026-12-19T01:54:05Z @Paul-Antoine-Bonin: Expand the stochastic integral extension under the usual conditions
+  - #56159 upd 2026-12-19T01:54:05Z @akiezun: Locate the planned steps of the retarded-potentials node
+  - #36788 upd 2026-12-19T01:54:04Z @CharlesArnal: Invert the scalar sign-rounding error at every defect
+  - #59119 upd 2026-12-19T01:53:57Z @Paul-Antoine-Bonin: Expand the computationally bounded strategic ability node into family and single-game results
+  - #56379 upd 2026-12-19T01:53:40Z @akiezun: Name the steps of six potential-theory and heat-equation nodes
+  - #36780 upd 2026-12-19T01:53:14Z @CharlesArnal: Identify every case of attainment in the reciprocal Hellinger variational formula
+  - #36774 upd 2026-12-19T01:52:57Z @CharlesArnal: Lower-bound the expected operator norm from Gaussian entry marginals
+  - #36771 upd 2026-12-19T01:52:36Z @CharlesArnal: Optimize binary reconstruction of a standard Gaussian at fixed error mass
+  - #36435 upd 2026-12-19T01:52:19Z @CharlesArnal: Simulate adaptive outer queries with randomized local inner decoders
+  - #36710 upd 2026-12-19T01:52:17Z @CharlesArnal: Find the first prime of transposition factorization type for a sextic polynomial
+  - #28912 upd 2026-12-19T01:52:13Z @Anuj-meta: Define acyclic trading networks with full substitutability and prove Ostrovsky's chain-stability theorems
+  - #57410 upd 2026-12-19T01:52:08Z @akiezun: Domains: run the common middle of the fixed-x Moran estimates once
+  - #56402 upd 2026-12-19T01:52:05Z @akiezun: [logic] Expand PHFL hardness with the four-state arithmetic encoding
+  - #57485 upd 2026-12-19T01:51:57Z @akiezun: [biology] Expand multisite modification steady states with Laplacian elimination
+  - #36859 upd 2026-12-19T01:51:56Z @CharlesArnal: Eliminate one empty production by expanding its occurrence choices
+  - #36442 upd 2026-12-19T01:51:56Z @CharlesArnal: Control the bias factor in the low-degree norm comparison
+  - #38141 upd 2026-12-19T01:51:51Z @CharlesArnal: Bound a smooth real function by polynomials with a prescribed gap
+  - #37530 upd 2026-12-19T01:51:48Z @CharlesArnal: Exhibit generators of all six split pure-cubic primes over 31 and 43
+  - #56386 upd 2026-12-19T01:51:47Z @akiezun: [logic] Expand the Self reduction and define white-bordered rectangle tilings
+  - #37892 upd 2026-12-19T01:51:42Z @CharlesArnal: Optimize expected successful probes in a chained dictionary
 
-- `90a31f493077` 2026-12-18T22:51:49Z Vivien Cabannes: Merge 1 changes onto 47eafb0d3b09
+- Total open PRs: 23432 (prev 23348, velocity +84)
 
-### Newly opened PRs
+## Collision Alerts (Erdos targets)
+  - NONE
 
-- #59239 [algebra] Add closed-ray root-count lemmas for the two compatibility tests (@akiezun, 2026-12-18T23:48:30Z)
-- #59238 [algebra] Add shear conjugation, finite differences, and coefficient translation lemmas (@akiezun, 2026-12-18T23:48:17Z)
-- #59237 [algebra] Expand the proof of the Hermite Wronskian coefficient formula (@akiezun, 2026-12-18T23:48:05Z)
-- #59236 [algebra] Add augmentation-ideal lemmas for functional degree (@akiezun, 2026-12-18T23:47:48Z)
-- #59235 [algebra] Record the explicit inverse of a quadratic Riordan array (@akiezun, 2026-12-18T23:47:36Z)
-- #59233 Add Fermat–Catalan and Beal finiteness from abc (@ahrazzle, 2026-12-18T23:34:39Z)
-- #59232 Native boundary naturality, split primitives and range criteria (@toskua, 2026-12-18T23:33:16Z)
-- #59231 Add Erdős #367, #935, and #393 consecutive-block powerful-part bounds from abc (@ahrazzle, 2026-12-18T23:30:33Z)
-- #59230 [algebra] Expand the coefficient estimates for Cauchy multipliers (@akiezun, 2026-12-18T23:25:07Z)
-- #59229 Add Erdős #936, #977, and #364 powerful-number finiteness from abc (@ahrazzle, 2026-12-18T23:22:22Z)
-- #59228 Add cards for Maschke's theorem and Tannaka duality for finite groups (@CharlesArnal, 2026-12-18T23:12:08Z)
-- #59226 State the nonce CPA security of nonce-based counter mode (@Paul-Antoine-Bonin, 2026-12-18T22:22:55Z)
-- #59225 Expected query cost of a probabilistic oracle program (@Anuj-meta, 2026-12-18T22:05:47Z)
-- #59224 Ideal cipher model (@Anuj-meta, 2026-12-18T22:04:24Z)
-- #59223 Split the rank-one constraint system page into its linked parts (@Paul-Antoine-Bonin, 2026-12-18T22:03:23Z)
-- #59222 Prove oracle substitution for probabilistic oracle programs (@Anuj-meta, 2026-12-18T22:02:58Z)
-- #59221 Define Sigma protocols with aborts (@Paul-Antoine-Bonin, 2026-12-18T22:01:15Z)
-
-## Collision Alerts (Erdős targets)
-
-- None
-
-## High-Signal Items (pillar keywords)
-
-- [atlas] open_pr 57348: [analysis] Expand stable phase retrieval with a small-ball criterion and Gaussian subspaces (hits: gaussian)
-- [atlas] open_pr 56971: [order] Expand modular lattice consistency with frame encoding lemmas (hits: lattice)
-- [atlas] open_pr 34543: Estimate a parity correlation from independent labelled examples (hits: bell)
-- [atlas] open_pr 57004: [computerscience] Define the Gaussian approximation error for one-step feature learning (hits: gaussian)
-- [atlas] open_pr 55772: MathlibExt: omit 15 unused typeclass instances across 11 public theorems in ValuationBijection and FejerKernel (hits: fejer)
-- [atlas] open_pr 57557: State the boundary lattice-point count of a dilated convex lattice polygon (hits: lattice)
-- [atlas] open_pr 34544: Estimate the Gaussian profile of rare threshold tests (hits: gaussian)
-- [atlas] open_pr 57200: [order] Expand the modular lattice word problem with frames and the collapse test (hits: lattice)
-- [atlas] open_pr 59233: Add Fermat–Catalan and Beal finiteness from abc (hits: catalan)
-- [atlas] open_pr 34679: Prove Gaussian resampling contracts every probability norm (hits: gaussian)
-- [atlas] open_pr 59231: Add Erdős #367, #935, and #393 consecutive-block powerful-part bounds from abc (hits: erdős)
-- [atlas] open_pr 42945: The cutoff error when moving a Gaussian slice (hits: gaussian)
-- [atlas] open_pr 59233: Add Fermat–Catalan and Beal finiteness from abc (hits: catalan)
-- [atlas] open_pr 59231: Add Erdős #367, #935, and #393 consecutive-block powerful-part bounds from abc (hits: erdős)
-- [fc] open_pr 10794: feat(Wikipedia/FermatCatalanConjecture): deduce Fermat–Catalan from abc (hits: catalan)
-- [fc] open_pr 10794: feat(Wikipedia/FermatCatalanConjecture): deduce Fermat–Catalan from abc (hits: catalan)
-- [atlas] open_pr 59229: Add Erdős #936, #977, and #364 powerful-number finiteness from abc (hits: erdős)
-- [fc] merged_pr 7905: feat(ErdosProblems/1114): prove rolle (hits: erdos)
-- [fc] open_pr 10793: feat(ErdosProblems/936): prove 2^n-1 and n!+/-1 eventually not powerful assuming abc (hits: erdos)
-- [fc] open_pr 10793: feat(ErdosProblems/936): prove 2^n-1 and n!+/-1 eventually not powerful assuming abc (hits: erdos)
-- [fc] merged_pr 9328: feat(ErdosProblems/1201): link proof of erdos_1201 and variants.epsilon_half (hits: erdos)
-- [fc] merged_pr 9326: feat(ErdosProblems/1063): link proof of erdos_1063.better_upper (hits: erdos)
-- [fc] merged_pr 9333: feat(ErdosProblems/1189): link proof of erdos_1189.parts.iii (hits: erdos)
-- [fc] merged_pr 10561: feat(Palomar): link PALOMAR-2026-12-15-000013 (`AnalyticSieveDominationAndGeometryI`, 23 theorems) (hits: erdos)
-- [fc] open_pr 10609: feat(ErdosProblems/398): prove Overholt's finiteness theorem assuming abc (hits: erdos)
-- [fc] open_pr 10791: feat(ErdosProblems/398): mark the Brocard–Ramanujan conjecture as solved (hits: erdos)
-- [fc] open_pr 10791: feat(ErdosProblems/398): mark the Brocard–Ramanujan conjecture as solved (hits: erdos)
-- [fc] commit 6750c1db5fc5: feat(ErdosProblems/1114): prove rolle (#7905) (hits: erdos)
-- [fc] commit 3536a813ab68: feat(ErdosProblems/1063): link proof of erdos_1063.better_upper (#9326) (hits: erdos)
-- [fc] commit c6f950aaeb86: feat(ErdosProblems/1201): link proof of erdos_1201 and variants.epsilon_half (#9328) (hits: erdos)
-- [fc] commit 4888f1467af0: feat(ErdosProblems/1189): link proof of erdos_1189.parts.iii (#9333) (hits: erdos)
-- [fc] commit 0ce01703ac13: feat(Palomar): link PALOMAR-2026-12-15-000013 (`AnalyticSieveDominationAndGeometryI`, 23 theorems) (#10561) (hits: erdos)
+## High-Signal Items (targets + pillars)
+  - [50] fc open_pr #10784: feat(Palomar): link PALOMAR-2026-12-18-000155 (`MeynielGraphsRamseyConnectedBijectionsAndWOWIII`, 4 theorems) :: created=2026-12-18T19:55:44Z updated=2026-12-19T01:09:10Z targets=[] pillars=['Ramsey/hypergraph/Kneser']
+  - [50] fc open_pr #10782: feat(Palomar): link PALOMAR-2026-12-18-000057 (`PowerfulNumbersRamseyAndGraphDisproofsIV`, 10 theorems) :: created=2026-12-18T19:55:24Z updated=2026-12-19T00:18:49Z targets=[] pillars=['Ramsey/hypergraph/Kneser']
+  - [50] atlas open_pr #56374: [logic] Expand the open-set lattice roadmap with arithmetic coding :: created=2026-12-17T06:42:38Z updated=2026-12-19T01:50:05Z targets=[] pillars=['Leech/E8/lattices/Banaszczyk']
+  - [50] atlas open_pr #57006: [order] Expand the finite modular lattice reduction with frames and group-ring models :: created=2026-12-17T16:10:50Z updated=2026-12-19T01:49:02Z targets=[] pillars=['Leech/E8/lattices/Banaszczyk']
+  - [50] atlas open_pr #59332: Expand the low inherent Bellman error node into linear classes and the ELEANOR regret bound :: created=2026-12-19T01:48:19Z updated=2026-12-19T01:48:25Z targets=[] pillars=['Bell/Touchard/54767']
+  - [50] atlas open_pr #36578: Compare the scaled square-root-of-two lattice at good primes :: created=2026-12-11T15:48:07Z updated=2026-12-19T01:44:43Z targets=[] pillars=['Leech/E8/lattices/Banaszczyk']
+  - [50] atlas open_pr #57481: [computerscience] Expand hypergraph confluence with the marker reduction lemma :: created=2026-12-17T23:57:32Z updated=2026-12-19T01:43:48Z targets=[] pillars=['Ramsey/hypergraph/Kneser']

@@ -15,7 +15,7 @@
 >
 ---
 
-## Active Ranked Queue (`18 / 25` Open WIP Slots Used [`19` Table Rows, `1` `STAGE1_VERIFIED`; Cycle 109 `LPI-152/153/154/155` (`#7908`): `Foundation-0/math0#191@d9c06cf` (`177` Lean `4.36.0` thms across `UniversalCurvatureRigidity`, `AbcSharp70`, `Erdos977OrderClass`, `ManyTermsUnlocks`, `BrownianGramDirichlet`, `0` sorry, pinned `abc-lean@6b1a33c`, `#54`/`#173` updated), `Foundation-0/math0#192@c7641b1` (`site/curvature-rigidity/` interactive writeup), & `LPI-155` stop `abc-lean` PRs + `plasma-ai/erdos#76..#80` issue-first claims] — `2026-12-19T01:48Z`)
+## Active Ranked Queue (`18 / 25` Open WIP Slots Used [`19` Table Rows, `1` `STAGE1_VERIFIED`; Cycle 110 `LPI-156/157/158` (`#7911+#7912`): `GI-1`/`GALILEI-1` Stage-1 `VERIFIED` (`941` modules, `96` axioms, `16/16` neg controls), shipped `Foundation-0/continuum#87@2269124` (`TapTripod.lean` `22` thm), `Foundation-0/fractals#71` (`SabraPrime.lean` `13` thm), & `Foundation-0/continuum#88@c73b51bb` (`SchurGreenMaster.lean` `30` thm `0` sorry + `3x R4` exact-$\mathbb{Q}$), plus `LPI-158` `SOP-27` Why-Peel bedrock $H-Q_T=(H-Q_U)+\|(\Pi_U-\Pi_T)Y\|^2$, Second Pivot $C_T^\perp=G_T-v_Tv_T^\top/H$, Tripod 3-op split, & Thms A–E `3x R4`] — `2026-12-19T03:23Z`)
 
 | Rank | Queue ID | Date (UTC) | `EV/cost` | Experiment / Falsifiable Kill Gate | Owner / Dispatch | Status |
 | :---: | :--- | :---: | :---: | :--- | :--- | :---: |

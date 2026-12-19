@@ -550,3 +550,13 @@ All three PI-approved upstream contributions shipped with `3x R4` parity, `leanc
 | **PR #191** | `Foundation-0/math0` | `d9c06cf` | 5 Lean `4.36.0` modules (`177` thm, `0` sorry, `[propext, Classical.choice, Quot.sound]`, pinned `lsernau/abc-lean@6b1a33c`): `UniversalCurvatureRigidity.lean` (`50` thm), `AbcSharp70.lean` (`88` thm, `K=70` uncond `abc`/FLT), `Erdos977OrderClass.lean` (`12` thm), `ManyTermsUnlocks.lean` (`7` thm/`14` decls, `k=8` obs), `BrownianGramDirichlet.lean` (`20` thm). Trackers updated: `#54` (`issuecomment-7858314654`) & `#173` (`issuecomment-7858315726`). | `OPEN` |
 | **PR #192** | `Foundation-0/math0` | `c7641b1` | Interactive GitHub Pages subpage `site/curvature-rigidity/` (`49.8K` HTML + `20.6K` CSS + `30.7K` JS, `node --check` OK, `39/39` DOM IDs, `0` leaks) + featured card on `site/index.html` from `BLOG_CURVATURE_RIGIDITY_FINAL.md` (`3,099`w). | `OPEN` |
 | **Issues #76–#80** | `plasma-ai/erdos` | `#76` (E0936 full), `#77` (E0364 partial), `#78` (E0367 partial), `#79` (E0935 partial), `#80` (E0393 partial) | Issue-first claim submissions (`0` duplicates; skipped E0977/E0352/E1150/E1180; flagged E0361). Claim pages follow maintainer response. | `OPEN` (issue-first) |
+
+---
+
+## §10 LPI-157 Physics–Continuum & Fractals Bridge PRs (`2026-12-19`, `SOP-7` Additive Append)
+
+| PR | Repo | Commit SHA | Theorem Summary | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| **PR #87** | `Foundation-0/continuum` | `2269124` | `studies/brownian-tap-schur-tripod/TapTripod.lean` (`22` thms, `0` sorry, `[propext, Classical.choice, Quot.sound]`, `3x R4` `120` chains / `1,434` taps / `4,302` dets; tripod `-3, -4, 4/3, -32`). | `OPEN` |
+| **PR #71** | `Foundation-0/fractals` | — (live PR) | `SabraPrime.lean` (`13` thms, `0` sorry, Jacobsthal `(2^n-(-1)^n)/3 -> P^+ > n^{2-eta}`, `3x R4` `128` shells, cubic fix `(X+3)(X^2-3X+1)=X^3-8X+3`). | `OPEN` |
+| **PR #88** | `Foundation-0/continuum` | `c73b51bb` | `studies/schur-green-information-bessel/SchurGreenMaster.lean` (`7ddf4823`, `30` Lean `4.36.0` thms, `0` sorry, `[propext, Classical.choice, Quot.sound]`: `schur_green_trace`, `schur_green_information_bessel`, `bordered_bessel`, `second_pivot`, `nested_loss`, `rayleigh_excess`, `cycle_decomposition`, `k4_presentations`) + `verify_schur_green_master.py` `3x R4 PASS`. | `OPEN` |
