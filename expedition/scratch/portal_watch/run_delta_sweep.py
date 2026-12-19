@@ -139,10 +139,14 @@ def main():
 
     # New watermark
     new_wm = {"baseline": wm["baseline"] if wm else "2026-12-18T14:00:00Z", "generated": now, "repos": {}}
+    old_repos = (wm or {}).get("repos", {})
     for key, res in results.items():
+        old = old_repos.get(key, {})
         new_wm["repos"][key] = {
-            "repo": res["repo"], "latest_main_sha": res["latest_main_sha"],
-            "latest_merged_pr": res["latest_merged_pr"], "latest_open_pr": res["latest_open_pr"],
+            "repo": res["repo"],
+            "latest_main_sha": res["latest_main_sha"] or old.get("latest_main_sha"),
+            "latest_merged_pr": res["latest_merged_pr"] or old.get("latest_merged_pr"),
+            "latest_open_pr": res["latest_open_pr"] or old.get("latest_open_pr"),
             "total_open_prs": res["total_open_prs"], "timestamp": now,
         }
     with open(WM_PATH, "w") as f:

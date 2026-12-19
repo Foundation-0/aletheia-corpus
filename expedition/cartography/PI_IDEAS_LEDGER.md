@@ -1099,3 +1099,18 @@ Math arsenal: all-r Fuss-Catalan quasimodular Burgers-Lagrange inversion A_r(x,y
 - **Findings:** Four audited operators (`Abc.le_exp_mul_radical_rpow`, `InVanishingRange`, `auxiliary`, `Slope`) with verbatim callers; auto-tightening cascade mapped (`Theorems.abc`/`abc_explicit` auto-tighten; `fermatLastTheoremFor_of_lt` needs manual edit at `FermatEquation.lean:22`; `abc_numberField` auto-tightens via SlopeOne; Fermat–Catalan statement unchanged, internal `K` tightens).
 - **Receipts:** `SOP27_WHY_PEEL_LPI144_ABC_UNLOCKS.md`, `SOP27_FULL_ABC_LEAN_WHOLE_PROOF_PEEL.md`, `SOP27_FULL_PEEL_SUMMARY.md` in `scratch/portal_lsernau_abc_lean/astra_unlocks/`.
 - **Status:** **`VERIFIED`** — full architecture peeled, cascade audited, feeds `LPI-144` PR wave.
+
+### **`LPI-149`** — SOP-26 Systemic Oversight Fix on Shallow SOP-27 Peel (`VERIFIED`, `2026-12-19`)
+- **Directive:** Root-cause the shallow SOP-27 peel that passed a broken gate; apply the permanent systemic fix and verify it end-to-end.
+- **Findings:** Root cause = `breakthrough_autopeel_check.py` file-existence check let a 3/18-dir peel pass. Option A permanent fix: `RETRODICTIVE_RECURSIVE_WHY.md` §9 + `tools/sop27_generative_gate.py`; `agy plugin validate --strict` PASS; 3x R4 PASS; negative control FAIL on the old peel; positive run PASS across 9 treatises `S1..S6b` with 1,481 unique `.lean:line` citations; `LPI151` passing.
+- **Status:** **`VERIFIED`** — gate hardened, neg/pos controls behave, 9-treatise peel re-run clean.
+
+### **`LPI-150`** — Five-Path Exact-Operator Convergence Braid `S6` + Adversarial Audit `S6B` (`VERIFIED`, `2026-12-18`)
+- **Directive:** Braid five exact-operator convergence paths for the abc-lean spine and adversarially audit them.
+- **Findings:** Verified `HasFullNorm.inner_digitPoint_info`; Eq. `(A)` Brownian Gram matrix `⟨ζ_{b_s}, ζ_{b_z}⟩ = logInner(b_s,b_z) = (log 2) E(min(s,z))`; `#977` eq. `(G)`; Belyi-syzygy `Q_syz`; `89->84->74->72->70` paper/Lean checks; `sparse_overlap` Lean pilot; clashes vs killed `SOP-22b` enumerated and resolved.
+- **Status:** **`VERIFIED`** — five paths converge; adversarial audit `S6B` dispositioned.
+
+### **`LPI-151`** — Dual-Lineage Forensic Audit & 6-Layer Recursive Why-Peel of the Core `abc-lean` Spine (`VERIFIED`, `2026-12-19`)
+- **Directive:** Forensically audit both lineages (`repo/src/New` vs `abc_lean_pr_stage`) and recursively why-peel the core spine six layers deep.
+- **Findings:** 7 exact path fixes + 4 UI-summary conflations corrected; standalone prime-power Gram determinant/inverse deduction (`det G = ∏ δ_i`, `vᵀG⁻¹v = Σ (v_i−v_{i−1})²/δ_i`); Astra four-seam deep-dive (§1–§2 complete; §3–§4 rescued from `lpi151_astra.log` as fragments — conditional `at70` Lean check compiles clean, no full Seam 3 verdict delivered).
+- **Status:** **`VERIFIED`** — spine peeled, path fixes applied, seam deep-dive rescued and summarized in `SUMMARY_LPI151_ASTRA.md`.

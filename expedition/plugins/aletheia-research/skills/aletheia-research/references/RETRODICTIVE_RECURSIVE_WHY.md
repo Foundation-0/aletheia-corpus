@@ -154,3 +154,18 @@ Whenever `SOP-27` produces buildable unlocks targeting an active org repository:
 - **Hook (`aletheia-breakthrough-autopeel`):** `PostToolUse` (`run_command|write_file`) queues newly written breakthroughs as `pending` and always returns `{}`, because agy's PostToolUse contract cannot inject messages. `PreInvocation` emits one `[ALETHEIA AUTO-SOP27 TRIGGER] ...` `injectSteps` system message (at most 3 clusters per message; the rest go out on the next call). **Sent once only:** each `(cluster_id, artifact_sha256[:12])` key is recorded in `alerted` and never fires again. A rewritten artifact with a new SHA fires once more. Workers and subagents get no message and do not use up the alert. Any error, malformed stdin, or time over the `1.2 s` scan budget produces silent `{}`.
 - **On trigger:** run `SOP-27` L0->L5 peel + `LPI-95` U-1..U-5 neighbor excavation + an exact-Q verifier, write `SOP27_WHY_PEEL_<topic>.md` into the cluster directory, then persist `docs/FUTURE_BACK_UNLOCKS.md` in the **target repo** per `§7` (`LPI-103`). Leaving the treatise only in scratch is not enough.
 - **`K-15` (`epistemic_health_check.py`, `unpeeled_breakthroughs`):** advisory only. It reports `PASS` when nothing is unpeeled and `WARN` when anything is, and never `ALERT`, so the run stays `HEALTHY`. It also passes (fail-open) if the detector script is missing.
+
+---
+
+## 9. Generative Multi-Axis Inversion & Anti-Skim Coverage Gate (`LPI-149`, Mandatory for `B3`/`B4` Proof Architectures)
+
+> **Systemic Root Cause (`SOP-26`):** File-existence checks (`§8`) allowed a single-pass descriptive summary covering only `3/18` engine modules (`Seed`, `Zeta`, `WittVanishing`) and `0` derived downstream proofs to silently clear `SOP-27`, missing deeper mathematical generalizations, cross-theorem braids, and cross-domain operator transfers.
+
+Before closing an `SOP-27` peel on any multi-module proof architecture or breakthrough wave, run `python3 -I -B $HOME/Projects/expedition/tools/sop27_generative_gate.py --files <reports...> --modules <all-engine-dirs...> --derived <all-derived-proofs...>` and require `VERDICT=PASS` across all **6 objective gates (`G1..G6`)**:
+1. **`G1` (Architecture Coverage $\ge 90\%$):** Every engine directory/pillar in the target codebase is accounted for (zero silent `3/18` truncation).
+2. **`G2` (Derived-Proof Self-Peel Mandatory):** Both the upstream portal AND our own derived downstream proofs are peeled together as a unified mathematical structure (extracting shared syzygies/defects and inverting proved obstructions via `SOP-25`).
+3. **`G3` (Generative Inversion > Descriptive Anatomy):** Must move beyond *"how does the code work?"* to explicitly cover all 5 generative axes: *(i) Minimal-Axiom Stripping (`Law 5` Stage A->B), (ii) Constraint-Drop / Future-Back Inversion, (iii) Higher-Order / Unextracted Residual Excavation, (iv) Bypass-the-Bottleneck Lifting, and (v) Cross-Domain Bare-Operator Transfer OR Formal Obstruction*.
+4. **`G4` (Law-3 Trust-Boundary Grounding):** Explicit `file:line` citations (`>=10` unique locations) and explicit trust-tier tagging (`PURE_MATHLIB_STRONG` vs `CUSTOM_DEF_FAITHFUL` vs `CUSTOM_DEF_RESTRICTED_OR_WEAK`) to prevent vacuous downstream builds.
+5. **`G5` (Concrete Targets + Kill Gates):** Zero vague unlock bullet lists; every proposed mathematical discovery carries a concrete statement, upstream dependencies, and a falsifiable Stage-1 kill gate.
+6. **`G6` (Multi-Family Adversarial Interrogation):** At least 2 independent model families / adversarial lenses cross-check `B3`/`B4` structural peels.
+

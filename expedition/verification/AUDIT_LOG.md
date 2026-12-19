@@ -9626,3 +9626,15 @@ Accrued Cycle 106 ML Re-Entry + Live `$0` Inkling-2-Mini Tomography (`#7902`, st
 ### 2026-12-18T23:40Z · KAIZEN-C107-LPI144-148-ABC-8PRS-CRYSTAL-PASS199 · PASS
 
 Sealed Cycle 107 (`#7904`) `LPI-144/148` ABC wave (`8` live PRs: `lsernau/abc-lean#1`, `Foundation-0/math0#190@e5a2b33`, `formal-conjectures#10793/#10794/#10795`, `atlas-lean#59229/#59231/#59233`; `25/25` `leanchecker v4.36.0 PASS`; `math0#54/#173` updated) into `EXPERIMENTATION_QUEUE.md` (`18/25 <= 25`), `CONVERGENCE_WEAVES.md`, `KAIZEN_CHANGELOG.md`, `weaver_watermark.json` (`seq=7904`, `cycle=112`), and both crystals (`0` formula loss, `crystal_formula_check RC=0`; verbatim anchors: explicit abc `23n/2+84`, FLT `2^2^84+6`, NF `12n+82`, additive-depth obstruction `m=2^l` Gibbs harmonic weights); verified `audit-check PASS`, `epistemic_health_check HEALTHY (0/0)`, `PYCACHE=0`, & `SOP-8` Pass `#199`.
+
+### [2026-12-19T00:28:00Z] AUDIT-SOP27-LPI149-151 — SOP-27 Generative Gate Verification Receipt
+- **Target / Claim:** `tools/sop27_generative_gate.py` verifies the SOP-27 recursive why-peel across the LPI-149/150/151 abc-lean spine treatises.
+- **Gates Tested:** R4 parity (3x), negative control, positive control (9 treatises `S1..S6b`).
+- **Oracle Class:** `exact` (deterministic gate script + Lean `.lean:line` citation cross-check).
+- **Results:** 3x R4 parity PASS; live negative control FAIL on the old shallow peel (correctly rejected); live positive PASS across all 9 treatises — 1,481 unique `.lean:line` citations, 232 theorem mentions. Law-4 status split recorded exactly: `VERIFIED_LEAN` vs `PAPER_DERIVATION` per claim.
+- **Verdict:** **`VERIFIED`** — gate behaves correctly on both controls; peel citations confirmed.
+- **Script / Evidence:** `tools/sop27_generative_gate.py`; `RETRODICTIVE_RECURSIVE_WHY.md` §9; treatises under `$HOME/Projects/expedition/scratch/portal_lsernau_abc_lean/astra_unlocks/DEEP_GENERATIVE_PEEL_LPI149/`.
+
+### 2026-12-19T00:35Z · KAIZEN-C108-LPI149-151-SOP27-GATE-BRAID-PASS200 · PASS
+
+Sealed Cycle 108 (`#7906`) `LPI-149` (`SOP-26` systemic gate fix `tools/sop27_generative_gate.py`, `1,481` `.lean:line` citations, `232` thm mentions across `9` treatises, `3x R4 PASS`, neg control rejects shallow 3/18-dir peel), `LPI-150` (5-path braid `S6+S6B`), & `LPI-151` (dual-lineage core spine + 6-layer Why-peel: `41 KB` Mistral 5 Flash + `25 KB` Astra 6.3) into `EXPERIMENTATION_QUEUE.md` (`18/25 <= 25`), `CONVERGENCE_WEAVES.md`, `KAIZEN_CHANGELOG.md`, `weaver_watermark.json` (`seq=7906`, `cycle=113`), and both crystals (`0` formula loss, `crystal_formula_check RC=0`; verbatim anchors: `Eq.(A) <zeta_{b_s},zeta_{b_z}>=logInner=(log q)*E(min(s,z))`, prime-power Gram `det G=prod delta_i` & `v^T G^-1 v=sum (v_i-v_{i-1})^2/delta_i`, `#977` eq.(G) full-mass non-Wieferich sum, conditional Lean `at70` [`0 sorryAx`, `Few p` for `p>1800`], & rescued Gaussian-SSA/GHZ-submodularity seam); verified `audit-check PASS`, `epistemic_health_check HEALTHY (0/0)`, `PYCACHE=0`, & `SOP-8` Pass `#200` (after Pass `#199` pushed `35de7e232740`).

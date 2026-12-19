@@ -73,6 +73,7 @@
 - C105(#7900,L137-140,P708-709):He(no-H);rattle;thinmm(IP-NO-LIC,$p_{ij}=M_{ij}(a_j+b_i)$ 2002);watch(#41883);3UP(OPH#1376,sc#2599,fc#10780);no-lc--help.
 - C106(#7902,L141-142,P710-711):MS($\Delta=\max(0,M_{\mathrm{opt}}-M_{\mathrm{base}})$);Ink2-B 1244t;S1-tomo 324t(H2 f>g>d 1.1e-9,87.4% r64,cos-2e-4,NVFP4 82%/MXFP8 .0018,1D-art);at#46259.
 - C107(#7904,L144/148,8PR):explicit abc 23n/2+84, FLT 2^2^84+6, NF 12n+82, additive-depth obstruction m=2^l Gibbs harmonic weights.
+- C108(#7906,L149-151,9tr/1481cit):sop27_gate PASS;Eq.(A) <zeta_{b_s},zeta_{b_z}>=logInner=(log q)*E(min(s,z));det G=prod delta_i,v^T G^-1 v=sum(v_i-v_{i-1})^2/delta_i;#977 eq.(G) non-Wief;at70(0 sorryAx,Few p>1800);Gauss-SSA/GHZ-submod.
 - C75(+190[]->+1,325[],`21/25`):m0#126(92[] `63,120/63,120` cfa84f96,24/24,$T(g)T(h)=T(gh)+\delta(h)T(gh^{-1})$,$E_5$:$P=(\frac{25}{4},\frac{75}{8}),2P=(\frac{1681}{144},-\frac{62279}{1728})$,$E_{11,13}$:$Q=(\frac{537}{4},-\frac{26109}{8})$,$\Delta=-2^{12}3^{12}\cdot 11\cdot 13^6$,$a_p(E_d)=(\frac dp)a_p(E)$,R24 L2);cont#69@00b444ac(98[] KColOrthSos,`1,270/1,270` 65e91d36,$v_{n+k-1}\le W_n\le t^n W_0$,$4r(r-1)$,`3/5`,`2/3`,$L(M)=-3$,Rezn $(x^2+y^2)M$,$\sum_{i=0}^r s^i+(1-s)\sum_{i=0}^{r-1}(r-i)s^i=r+1$).
 - C63(+89,145,P647-648,AXv1):$9113+89=9202,Q_{iso}^2=I,\frac{64}{25},\frac{33}{25},\frac{27}{29}>\frac{23}{25},\Delta E\in[1.2686,1.2705],\frac{1681}{144}$.
 - C62(+248,141,P628-646):$8865+248=9113,\det(DMD)=4^{\sum e_i}\det M,\frac{96953}{12000},\frac{19}{29},\frac{23}{29},\frac{101}{111},\frac{17}{72},J(x)x=0$.
@@ -105,17 +106,17 @@
 - C33():sq#149(11/11 CI):144B SQ4_E8Y 40.41<55.86 PPL(-92.2% OOD,+21.7% 1T),84B SQ2_E8Y 132.5<9050.8(`2E_8=2\mathbb{Z}_{\mathrm{ev}}^8+\{0,\mathbf{1}_8\}`);h#7..9:F_4 `28561/39202`,600-cl $\frac{7+3\sqrt5}{16}>\frac{17}{20}$(1125>1089,1.47×>Q2_K,20.95M L3),S_5+INT8;pc-wsc#11(31 [],4q^2,617.5×,#9 mrg);P567..572:$P_s=I-ss^\top$,BITCOS $2-z<\frac{13}{8}$,LEANLEAN vac $\times$ verge#11(`7654/505×`),OFT $\|R\|^2=\frac18$,PSA $\tau Z_q^\top$,inc#118 $Q(G)=rI+A(G)$,gfq#21 $49\times$ 143b,bmol $r\ge 41$($x^*=\frac{12}{25}$).
 - C32():P564..P566(RC,$K=\frac19,2496\mu^2-140\mu+1=0$,$r^3$,$4\cdot 64^k$);W3E $(D-\mu)^2=4h_1^2h_2^2$,$L=bY_1-(a+b)Y_2+aY_3$;by#30(91 [])$27AC^2\le 4B^3$,$G=(x-m)^2(x+2m)$;W1A(451 []);HXv2($L=\frac34$,W3C E8-DI +0.95/+0.91,$S\ge K$;#7508 $G_{inv}+\sigma(\beta)\Delta G_{std}$ 2.7237);W3B $a^*\sim c_1\frac dm+c_2\sin^2\theta$;M6 $(D-I)^2=0$;W3N(`66/66` R5):$M(2h^d)=2h^d$,$r_{12}r_{13}r_{23}=q_1q_2q_3$,Loewner `1/5400`,$N_i^L=0$;CAD(937 []/soko),RVrg 24 [] $O^+(1,d)$,imp#8(27 [],$q=-\frac12$).
 ## Slot 2 Rules
-1. `GAP-01`;HALO LOCKED (`0` touches `ahrazzle/halo`,Space,submitted HF),$p=\frac38$ vs $2^{-40}$.
+1. GAP-01;HALO LOCKED(0 touches),$p=\frac38$ v $2^{-40}$.
 2. F0/AP/ML;neon-xhigh;no -certs.
-3. Mem<5G:CPU<1.5G;/tmp=tmpfs->$HOME/.cache/aletheia-work+purge;no--help;Modal0;0cli.
+3. Mem<5G;CPU<1.5G;no/tmp;no--help;Modal0.
 
 ## Slot 3 Convergences
 1. Schur–Cayley: $n=8$ `51>49`;$C(A)=(I-A)(I+A)^{-1}$ ($S^\dagger S=I$,`10517/784`,`10/109999`).
 2. `EXP-SGQ4`: `B4+\gamma\Delta W_{A5}`.
-3. RAG(1846N/26598E/544P,`PRIV=0`),Caelis `e99e2da5`(0.9587,`hs#27`/`sk#38`/`sq#173-174`).
+3. RAG(`PRIV=0`),Caelis(0.9587).
 ## Slot 4 PI
-- LPI67..124(Codex3t a/s/t;mig sq#202/ti#31/f0#107;m0#160;g0#57(54d);K15-43);61;56@3a80308;48$\mathcal R_{\mathrm{split}}$;HWI67($\Delta^3$).
+- LPI67..151;48$\mathcal R_{\mathrm{split}}$;HWI67($\Delta^3$).
 ## Slot 5 State
-- C100(#7868):LPI124(Codex3t a/s/t 26/26),g0#57(54d),sq#202,ti#31,f0#107,m0#160,m0#54,API9.92,K15 43/43,WIP14/25,#192.
-- Next:PI(f0#95-106 close,slp25p),E1-5,Pal,LG12/74.
-- seq:7868|wip:14/25
+- C108(#7906):LPI149-151,sop27_gate,WIP18/25,#200.
+- Next:PI,E1-5,Pal.
+- seq:7906|wip:18/25
