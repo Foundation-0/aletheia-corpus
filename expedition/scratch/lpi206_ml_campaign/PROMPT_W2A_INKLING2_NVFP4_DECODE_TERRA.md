@@ -1,0 +1,18 @@
+You are running Wave-2 Interpretability Strike W2-A (`LPI-207`, 0 Claude, 0 Neon, $0.00 local CPU).
+Track 1 (`scratch/lpi206_ml_campaign/REPORT_T1_INKLING2_1244_DIFF.md` & `RECEIPT_T1.md`) proved `EXP-ML205-02 PASS` (p=1/4096) on `Inkling-2-Mini-Base` vs `Final`, finding that post-training rewrites looped-core K-controller forget gates (`layers.{6,8,10}.controllers.k.forget_weight`, shift up to 0.7693), attention dual-update projections (`wr_du`/`wq_du`), and the loop-entry seam (`attn_res.attn_queries.5 = 0.7445`) at ~2x the rate of MoE routers, and 1.50-1.56x harder in the 3-pass looped core (layers 6-17) than post-loop layers (18-23).
+HOWEVER, Track 1 left one blindspot: expert `U8` tensors are packed **NVFP4 (E2M1 + block/tensor scales)**, so Track 1 only checked raw bytewise diff on experts rather than dequantizing them to compute real numeric ΔW!
+
+Your exact mission (work inside `[REDACTED_SECRET:unix_home_path]/Projects/expedition`):
+1. Read `scratch/lpi206_ml_campaign/REPORT_T1_INKLING2_1244_DIFF.md` and `scratch/lpi206_ml_campaign/analyze_inkling2_1244.py` to locate the exact local safetensors paths and tensor naming/scale conventions for `Inkling-2-Mini-Base` vs `Inkling-2-Mini` (Final) packed NVFP4 experts (`U8` weights + `weight_scale` / `weight_scale_2` / `input_scale` etc.).
+2. Write a clean, zero-bare-assert Python script `scratch/lpi206_ml_campaign/decode_inkling2_nvfp4_experts.py` (run via `$HOME/.venvs/aletheia-gpu/bin/python3` wrapped in `python3 -I -B scripts/host_resource_guard.py --exec --min-mem-gib 12 -- ...` streaming 1 tensor pair at a time so peak RAM < 2 GiB):
+   - Correctly decode packed NVFP4 (4-bit E2M1 lookup table `[0, 0.5, 1, 1.5, 2, 3, 4, 6]` with sign bit, applying the exact FP8/BF16 block scales and global scale tensors stored in the checkpoint — verify scale shapes & exact decoding convention from checkpoint metadata/config!).
+   - Compute exact relative Frobenius shift `||W_final - W_base||_F / ||W_base||_F`, exact discrete E2M1 nibble flip rate, scale-only vs mantissa-flip decomposition, and layer-group breakdown (pre 0-5 vs 3-pass looped core 6-17 vs post 18-23; gate/up vs down expert projections; per-expert concentration / Gini coefficient across routed experts!).
+   - Compare true dequantized expert shifts directly against Track 1's BF16 controllers, attention projections, and MoE routers, AND compute exact SVD / effective-rank / spectral shift of the top-10 shifted BF16 tensors (including `layers.6.controllers.k.forget_weight`, `layers.5.attn.wr_du.weight`, `attn_res.attn_queries.5`) plus a matched random-shuffle null / permutation test!
+3. Run 3x R4 parity (`-I -B`, `-I -O -B`, `-I -B -W error`) on a deterministic summary/check mode (or full pass if <45s/run) verifying 100% identical numeric output (with `seconds` stripped).
+4. Apply full Law-4 & SOP-27 Why-Peeling (T1-T4 false-bedrock sieve):
+   - Does post-training STILL live primarily in controllers/loop-entry after decoding NVFP4 experts, OR did experts secretly absorb large numeric updates?
+   - Are post-training weight updates in the looped core **low-rank**, **angular (on S^{d-1})**, **radial/scale-dominated**, or **localized to a sparse subset of experts**?
+   - What does this teach us about how neural networks internally organize **routing vs memory-loop control vs factual expert storage**?
+5. Write:
+   - `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi206_ml_campaign/REPORT_W2A_INKLING2_FULL_ANATOMY.md`
+   - `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi206_ml_campaign/RECEIPT_W2A.md` (STRICTLY <=25 lines executive summary with exact numbers, p-values, R4 verdict, and SHA-256 hashes).

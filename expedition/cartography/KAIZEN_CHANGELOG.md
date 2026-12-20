@@ -3455,3 +3455,9 @@
 - **Oversight:** `bsd-further` PRs #22/#23 linked issues #1/#2 after closure.
 - **Option A:** `scripts/upstream_pr_preflight.py` adds read-only fail-closed live issue, base drift, PR overlap and body hygiene checks. Run immediately before creating a PR.
 - **Alternates:** B: require a PR wrapper and CI recheck; C: require an independently reviewed structured evidence manifest including the branch census.
+
+### LPI-206 — Track 5 Live Credits Audit & Dollar-Exact Flagship Launch Plan (2026-12-20)
+- **SOP-26 anti-stall diagnosis:** ML campaign stall was ledger fragmentation (Modal FROZEN ~$0 + White Circle HALO hackathon grant EXPIRED 2026-12-13 23:59 PT), not true compute exhaustion — HF Jobs ~$34.39–$40.97 of $150 grants rem (~$13.35–$19.80 of $100 Dec-13 PI approval rem, 0 running jobs, ZeroGPU 300/300 live), Baseten ~$99.99, Daytona ~$299.60 CPU-only, Nebius $25 B300 + ~$117.96 TF all live; Brev ~$6.12 ledger (<$1.315 usable); Anthropic API $1,490.08 rem excluded (H4 non-ML + ZERO-Claude).
+- **Option A applied (active auto-dispatch):** pre-capped 4-flagship ladder — F1 Muse-Glimmer-1.5 Dyadic-PC-WSC-Schur+DFlash (HF H200 $8.00 cap) / F2 Inkling-2-Mini Loop-Core+REINFORCE-K band (HF H200 $4.00 cap, fail-closed) / F3 Hone-HoloLoop-v3 FERN+CAT(0)+Muon (HF L4 $1.50 cap) / F4 Interpretability Tomography Dataset/Toolkit ($0.50 cap) — total HF $14.50, no per-strike PI re-approval within Dec-13 approval caps and kill gates; all other pools $0 committed.
+- **Alternates held:** B: hard K-13 ledger closure gate; C: automated external adversarial Bedrock Prosecutor peer (H4).
+- **Verification:** `$0.00` spend, live read-only CLI checks only (`hf auth whoami`/`hf jobs ps`/`hf spaces zero-gpu quota`, `modal billing report`, `brev ls`, `tools/halo_client.py usage`); 0 secrets printed, 0 `chabi/*`/`.env` reads, 0 Claude. Receipts: `scratch/lpi206_ml_campaign/REPORT_T5_CREDITS_AND_FLAGSHIP_PLAN.md`, `scratch/lpi206_ml_campaign/RECEIPT_T5.md`.

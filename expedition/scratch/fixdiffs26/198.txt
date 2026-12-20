@@ -1,0 +1,413 @@
+COMMIT 4dee74a46e selberg-nonintegrality: 'sharp' -> 'necessary' bound, narrow tail/verifier claims; add study Lake package and CI
+  FILE added .github/workflows/selberg-nonintegrality-ci.yml (+132/-0)
+  PATCH:
+    @@ -0,0 +1,132 @@
+    +name: Selberg non-integrality CI
+    +
+    +on:
+    +  push:
+    +    branches: [main]
+    +    paths:
+    +      - "studies/selberg-nonintegrality/**"
+    +      - ".github/workflows/selberg-nonintegrality-ci.yml"
+    +  pull_request:
+    +    paths:
+    +      - "studies/selberg-nonintegrality/**"
+    +      - ".github/workflows/selberg-nonintegrality-ci.yml"
+    +  workflow_dispatch:
+    +
+    +permissions:
+    +  contents: read
+    +
+    +jobs:
+    +  verify:
+    +    name: Lean build, axiom audit, leanchecker and exact Python verifier
+    +    runs-on: ubuntu-latest
+    +    timeout-minutes: 90
+    +    env:
+    +      LEAN_NUM_THREADS: "2"
+    +      PYTHONDONTWRITEBYTECODE: "1"
+    +    steps:
+    +      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+    +        with:
+    +          persist-credentials: false
+    +
+    +      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+    +        with:
+    +          python-version: "3.12"
+    +
+    +      # Installs the toolchain named in studies/selberg-nonintegrality/lean/lean-toolchain (Lean v4.36.0)
+    +      # and fetches the prebuilt cache for the Mathlib v4.36.0 pin in its lakefile. This study is
+    +      # its own Lake package: it is not part of lean/Math0 or catalog.json.
+    +      - name: Install Lean and fetch Mathlib's prebuilt cache
+    +        uses: leanprover/lean-action@v1
+    +        with:
+    +          lake-package-directory: studies/selberg-nonintegrality/lean
+    +          use-github-cache: false
+    +          build: false
+    +
+    +      - name: Toolchain is Lean 4.36.0
+    +        working-directory: studies/selberg-nonintegrality/lean
+    +        run: |
+    +          set -euo pipefail
+    +          lake env lean --version | tee "$RUNNER_TEMP/lean-version.txt"
+    +          grep -Fq "version 4.36.0" "$RUNNER_TEMP/lean-version.txt"
+    +
+    +      - name: No unfinished proofs, added axioms or native evaluation in the Lean sources
+    +        working-directory: studies/selberg-nonintegrality/lean
+    +        run: |
+    +          set -euo pipefail
+    +          if grep -nE '\b(sorry|admit|native_decide)\b|^[[:space:]]*(axiom|unsafe|opaque)[[:space:]]' \
+    +              SelbergNonIntegrality.lean Audit.lean; then
+    +            echo "Forbidden Lean token" >&2
+    +            exit 1
+    +          fi
+    +
+    +      - name: Audit.lean covers every theorem and lemma
+    +        working-directory: studies/selberg-nonintegrality/lean
+    +        run: |
+    +          set -euo pipefail
+    +          decls="$(grep -cE '^(theorem|lemma) ' SelbergNonIntegrality.lean)"
+    +          audited="$(grep -cE '^#print axioms ' Audit.lean)"
+    +          echo "theorems/lemmas: $decls, audited: $audited"
+    +          test "$decls" = "$audited"
+    +
+    +      - name: lake build
+    +        working-directory: studies/selberg-nonintegrality/lean
+    +        run: lake build
+    +
+    +      - name: Axiom audit lists only propext, Classical.choice and Quot.sound
+    +        working-directory: studies/selberg-nonintegrality/lean
+    +        run: |
+    +          set -euo pipefail
+    +          lake env lean Audit.lean > "$RUNNER_TEMP/axioms.out"
+    +          cat "$RUNNER_TEMP/axioms.out"
+    +          python3 -I -B - "$RUNNER_TEMP/axioms.out" Audit.lean <<'PY'
+    +          import re
+    +          import sys
+    +
+    +          allowed = {"propext", "Classical.choice", "Quot.sound"}
+    +          out = open(sys.argv[1], encoding="utf-8").read()
+    +          wanted = re.findall(r"^#print axioms\s+(\S+)", open(sys.argv[2], encoding="utf-8").read(), flags=re.MULTILINE)
+    +          # Lean may wrap a long report over several lines, so normalise whitespace first.
+    +          flat = re.sub(r"\s+", " ", out).strip()
+    +          entry = re.compile(r"'([^']+)' (?:does not depend on any axioms|depends on axioms: \[([^\]]*)\])")
+    +          seen = []
+    +          pos = 0
+    +          for m in entry.finditer(flat):
+    +              if flat[pos:m.start()].strip():
+    +                  raise SystemExit(f"Unexpected audit output: {flat[pos:m.start()]!r}")
+    +              pos = m.end()
+    +              name = m.group(1)
+    +              axioms = {a.strip() for a in (m.group(2) or "").split(",") if a.strip()}
+    +              if not axioms <= allowed:
+    +                  raise SystemExit(f"{name} uses disallowed axioms: {sorted(axioms - allowed)}")
+    +              seen.append(name)
+    +          if flat[pos:].strip():
+    +              raise SystemExit(f"Unexpected audit output: {flat[pos:]!r}")
+    +          short = [n.split(".")[-1] for n in seen]
+    +          if short != [w.split(".")[-1] for w in wanted] or not seen:
+    +              raise SystemExit(f"Audit covered {len(seen)} declarations; Audit.lean lists {len(wanted)}")
+    +          print(f"AXIOM_AUDIT_PASS={len(seen)}/{len(wanted)}")
+    +          PY
+    +
+    +      - name: leanchecker --fresh on the module
+    +        working-directory: studies/selberg-nonintegrality/lean
+    +        run: |
+    +          set -euo pipefail
+    +          lake env leanchecker --fresh SelbergNonIntegrality
+    +
+    +      - name: Exact-arithmetic verifier, 3x interpreter-mode parity
+    +        working-directory: studies/selberg-nonintegrality/scripts
+    +        run: |
+    +          set -euo pipefail
+    +          out="$(mktemp -d)"
+    +          trap 'rm -rf "${out:?}"' EXIT
+    +          python3 -I -B verify_selberg_nonintegrality.py > "$out/v.1"
+    +          python3 -I -O -B verify_selberg_nonintegrality.py > "$out/v.2"
+    +          python3 -I -B -W error verify_selberg_nonintegrality.py > "$out/v.3"
+    +          cmp "$out/v.1" "$out/v.2"
+    +          cmp "$out/v.1" "$out/v.3"
+    +          cat "$out/v.1"
+    +          tail -n 1 "$out/v.1" | grep -Fx 'PASS: exact rational Sturm and non-integrality boundary checks'
+    +
+    +      - name: Verify clean working tree
+    +        run: |
+    +          git status --porcelain --untracked-files=all | grep -q . && { echo "Dirty working tree"; exit 1; } || true
+  FILE modified studies/selberg-nonintegrality/README.md (+31/-12)
+  PATCH:
+    @@ -1,6 +1,6 @@
+    -# Unconditional Selberg non-integrality
+    +# Selberg non-integrality: local arithmetic of Henriksson's degree-25 factor
+     
+    -A fully unconditional Lean 4.36.0 formalisation of the local arithmetic rigidity of Henriksson's degree-25 Selberg-class local factor. 42 theorems, standard Mathlib imports only, zero dependency on `abc` or any external conjecture.
+    +A Lean 4.36.0 formalisation of local arithmetic facts about Henriksson's degree-25 local factor. 42 theorems, standard Mathlib imports only, no dependency on `abc` or any external conjecture. ("No external dependency" is about the imports; the tail theorems below carry explicit hypotheses.)
+     
+     ## The object
+     
+    @@ -21,13 +21,13 @@ with exact anti-reciprocity `X^25 · P_t(1/X) = -P_t(X)`. The factor `Q_t` is de
+     
+     **Unit-circle control.** For `|t| ≤ 1` every root of `P_t` lies on the unit circle (`root_on_circle`), via the modulus identity `|1 - tX|² - |X - t|² = (1 - t²)(1 - |X|²)` together with reciprocity.
+     
+    -**Sharp parameter bound.** If all roots lie on the unit circle then `-1 ≤ t ≤ 25/23` (`unit_circle_parameter_bound`). Outside this interval the intermediate value theorem on `Q_t` — using the explicit values above — produces an inner real root, and reciprocity an outer one.
+    +**Necessary parameter bound.** If all roots lie on the unit circle then `-1 ≤ t ≤ 25/23` (`unit_circle_parameter_bound`). This is a *necessary* condition only: outside this interval the intermediate value theorem on `Q_t` — using the explicit values above — produces an inner real root, and reciprocity an outer one. Lean does not prove the bound is attained: `root_on_circle` covers only `|t| ≤ 1`, so nothing in Lean shows all roots lie on the circle at `t = 25/23`. The endpoint check at `t = 25/23` (Sturm count: 11 interior roots, 1 boundary root of `Q_t`) is done only by the Python verifier, for that single rational value, and is not a Lean proof.
+     
+     **Integral collapse.** `P_t ∈ ℤ[X]` if and only if `t ∈ ℤ` (`integral_coefficients_iff`; the coefficient of `X` is `-t`). The integer parameters for which all roots lie on the unit circle are exactly `t ∈ {-1, 0, 1}` (`integer_parameter_iff`).
+     
+     **Cyclotomic classification.** At `t = -1, 0, 1` the roots are roots of unity of order dividing 24, 25, 48 respectively (`root_of_unity_*`). The headline result is `integral_unit_circle_rigidity`.
+     
+    -**Non-integrality wall.** Every `t` with `1 < t ≤ 12/11` is non-integral (`nonintegral_window`). For strict tails: prime coefficients with `|t_p| < 1` that are eventually integral are eventually zero (`tail_eventually_zero`), so an unbounded nonzero tail forces infinitely many non-integral coefficients (`infinitely_many_nonintegral_prime_coeffs`).
+    +**Non-integrality wall.** Every `t` with `1 < t ≤ 12/11` is non-integral (`nonintegral_window`). For strict tails: for an arbitrary real sequence `t_p` indexed by primes, *assumed* to satisfy `|t_p| < 1`, being eventually integral forces being eventually zero (`tail_eventually_zero`); hence if infinitely many `t_p` are nonzero, infinitely many are non-integral (`infinitely_many_nonintegral_prime_coeffs`). Both are stated purely as hypotheses on the sequence `t_p`: nothing in Lean connects `t_p` to Henriksson's construction or to any Selberg-class function, so these are elementary lemmas about integers in `(-1, 1)`, not a statement about that construction.
+     
+     **Finite-product core.** `∏_{p∈T} (1 - 1/p) > 0` for any finite set of primes `T` (`prod_one_sub_inv_prime_pos`).
+     
+    @@ -37,17 +37,36 @@ The collapse of integral all-circle parameters to `t ∈ {-1, 0, 1}` sits in sha
+     
+     ## Scope
+     
+    -This is local and finite-product arithmetic only. It does not reprove analytic continuation of the Selberg class, nor the global construction of zeros off the critical line. Those remain open.
+    +This is local and finite-product arithmetic only; its hypotheses (notably on the tail sequences) are stated above. It does not reprove analytic continuation of the Selberg class, nor the global construction of zeros off the critical line. Those remain open.
+     
+    -## Verification
+    +## Verification and CI
+     
+    -- Lean `4.36.0` elaboration: exit `0`
+    -- `leanchecker -v` on the compiled module: exit `0`
+    -- `#print axioms` across all 42 theorems: confined to `[propext, Classical.choice, Quot.sound]`
+    -- Zero `sorry`, `admit`, custom `axiom`, or `native_decide`
+    -- Python exact-rational verifier (`scripts/verify_selberg_nonintegrality.py`): 3× R4 PASS under `python3 -I -B`, `python3 -I -O -B`, `python3 -I -B -W error`
+    +This study is its own Lake package: `lean/lakefile.toml`, `lean/lean-toolchain` (`leanprover/lean4:v4.36.0`), Mathlib pinned to the `v4.36.0` tag, and `lean/lake-manifest.json`. It is deliberately not part of `lean/Math0` or `catalog.json`: the repository root project pins Lean and Mathlib `v4.33.1` and its audit counts catalog statement checks. `.github/workflows/selberg-nonintegrality-ci.yml` runs on every change under this directory and:
+    +
+    +1. installs the pinned toolchain and Mathlib cache, and checks `lean --version` is 4.36.0;
+    +2. rejects `sorry`, `admit`, `native_decide`, `axiom`, `unsafe`, `opaque` in the Lean sources;
+    +3. checks `lean/Audit.lean` has a `#print axioms` line for each of the 42 theorems;
+    +4. runs `lake build` and `lake env lean Audit.lean`, failing unless every theorem reports no axioms or a subset of `propext`, `Classical.choice`, `Quot.sound` (so `sorryAx` or a custom axiom fails the job);
+    +5. runs `lake env leanchecker --fresh SelbergNonIntegrality`;
+    +6. runs the Python verifier under `python3 -I -B`, `-I -O -B` and `-I -B -W error`, requiring identical output.
+    +
+    +The Lean file was written against Lean 4.36.0 by the author; earlier README text quoting local exit codes is replaced by the CI above, which is the repository's check. If it is red, the Lean claims are not established.
+    +
+    +Reproduce locally (needs [elan](https://github.com/leanprover/elan)):
+    +
+    +```bash
+    +cd studies/selberg-nonintegrality/lean
+    +lake exe cache get
+    +lake build
+    +lake env lean Audit.lean
+    +lake env leanchecker --fresh SelbergNonIntegrality
+    +cd ../scripts
+    +for m in "-I -B" "-I -O -B" "-I -B -W error"; do python3 $m verify_selberg_nonintegrality.py; done
+    +```
+     
+     ## Files
+     
+     - `lean/SelbergNonIntegrality.lean` — the Lean formalisation
+    -- `scripts/verify_selberg_nonintegrality.py` — independent exact-rational Python cross-check (Sturm sequences, cyclotomic cases, sign changes)
+    +- `lean/Audit.lean` — `#print axioms` for every theorem, checked by CI
+    +- `lean/lakefile.toml`, `lean/lean-toolchain`, `lean/lake-manifest.json` — study-local pins
+    +- `scripts/verify_selberg_nonintegrality.py` — exact-rational cross-check on samples: Sturm-sequence root counts at selected rational `t` (including the endpoint `t = 25/23`), cyclotomic cases and integer sign changes. It does not check the tail, finite-product or integral-coefficients theorems, so it is a spot check of the polynomial facts, not an independent verification of the file.
+  FILE added studies/selberg-nonintegrality/lean/.gitignore (+1/-0)
+  PATCH:
+    @@ -0,0 +1 @@
+    +.lake/
+  FILE added studies/selberg-nonintegrality/lean/Audit.lean (+43/-0)
+  PATCH:
+    @@ -0,0 +1,43 @@
+    +import SelbergNonIntegrality
+    +#print axioms SelbergNonIntegrality.P_expand
+    +#print axioms SelbergNonIntegrality.P_factor
+    +#print axioms SelbergNonIntegrality.P_zero
+    +#print axioms SelbergNonIntegrality.P_at_zero
+    +#print axioms SelbergNonIntegrality.P_one_root
+    +#print axioms SelbergNonIntegrality.P_negative
+    +#print axioms SelbergNonIntegrality.P_reciprocal
+    +#print axioms SelbergNonIntegrality.int_collapse
+    +#print axioms SelbergNonIntegrality.intCast_collapse
+    +#print axioms SelbergNonIntegrality.tail_eventually_zero
+    +#print axioms SelbergNonIntegrality.tail_collapse_local_factor
+    +#print axioms SelbergNonIntegrality.infinitely_many_nonintegral_prime_coeffs
+    +#print axioms SelbergNonIntegrality.modulus_identity
+    +#print axioms SelbergNonIntegrality.no_inner_root
+    +#print axioms SelbergNonIntegrality.root_on_circle
+    +#print axioms SelbergNonIntegrality.root_margin_lower
+    +#print axioms SelbergNonIntegrality.root_margin_upper
+    +#print axioms SelbergNonIntegrality.root_annulus_margin
+    +#print axioms SelbergNonIntegrality.prod_one_sub_inv_prime_pos
+    +#print axioms SelbergNonIntegrality.factor_identity
+    +#print axioms SelbergNonIntegrality.P_factor_Q
+    +#print axioms SelbergNonIntegrality.Q_at_zero
+    +#print axioms SelbergNonIntegrality.Q_at_one
+    +#print axioms SelbergNonIntegrality.Q_at_neg_one
+    +#print axioms SelbergNonIntegrality.Q_continuous
+    +#print axioms SelbergNonIntegrality.positive_inner_root
+    +#print axioms SelbergNonIntegrality.negative_inner_root
+    +#print axioms SelbergNonIntegrality.outer_root_of_inner
+    +#print axioms SelbergNonIntegrality.outer_real_root
+    +#print axioms SelbergNonIntegrality.unit_circle_parameter_bound
+    +#print axioms SelbergNonIntegrality.integer_outer_root
+    +#print axioms SelbergNonIntegrality.P_positive
+    +#print axioms SelbergNonIntegrality.integer_parameter_iff
+    +#print axioms SelbergNonIntegrality.root_of_unity_neg_one
+    +#print axioms SelbergNonIntegrality.root_of_unity_zero
+    +#print axioms SelbergNonIntegrality.root_of_unity_one
+    +#print axioms SelbergNonIntegrality.PPoly_eval
+    +#print axioms SelbergNonIntegrality.PPoly_coeff_one
+    +#print axioms SelbergNonIntegrality.PPoly_factor_Q
+    +#print axioms SelbergNonIntegrality.integral_coefficients_iff
+    +#print axioms SelbergNonIntegrality.nonintegral_window
+    +#print axioms SelbergNonIntegrality.integral_unit_circle_rigidity
+  FILE modified studies/selberg-nonintegrality/lean/SelbergNonIntegrality.lean (+1/-1)
+  PATCH:
+    @@ -3,7 +3,7 @@ Unconditional local arithmetic rigidity for Henriksson's degree-25 factor.
+     
+     The polynomial is P(t,X) = 1 - tX - X^24(X-t). Its quotient by 1-X
+     has 23 intermediate coefficients 1-t, hence Q(1)=25-23t and Q(-1)=1+t.
+    -The upper necessary bound 25/23 is sharper than 12/11.
+    +The upper necessary bound 25/23 is tighter than 12/11.
+     
+     The strict-tail and finite-product lemmas are the arithmetic core of a
+     pole obstruction argument. The analytic continuation step and the
+  FILE added studies/selberg-nonintegrality/lean/lake-manifest.json (+117/-0)
+  PATCH:
+    @@ -0,0 +1,117 @@
+    +{
+    + "version": "1.3.0",
+    + "packagesDir": ".lake/packages",
+    + "packages": [
+    +  {
+    +   "url": "https://github.com/leanprover-community/mathlib4",
+    +   "type": "git",
+    +   "subDir": null,
+    +   "scope": "",
+    +   "rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842",
+    +   "name": "mathlib",
+    +   "manifestFile": "lake-manifest.json",
+    +   "inputRev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842",
+    +   "inherited": false,
+    +   "configFile": "lakefile.lean"
+    +  },
+    +  {
+    +   "url": "https://github.com/leanprover-community/plausible",
+    +   "type": "git",
+    +   "subDir": null,
+    +   "scope": "leanprover-community",
+    +   "rev": "054b228ce0ac61d767c6e71ba73a24728f191b72",
+    +   "name": "plausible",
+    +   "manifestFile": "lake-manifest.json",
+    +   "inputRev": "main",
+    +   "inherited": true,
+    +   "configFile": "lakefile.toml"
+    +  },
+    +  {
+    +   "url": "https://github.com/leanprover-community/LeanSearchClient",
+    +   "type": "git",
+    +   "subDir": null,
+    +   "scope": "leanprover-community",
+    +   "rev": "4fb58e749ef3fc0395fe274f6cab70c2ea85f1c9",
+    +   "name": "LeanSearchClient",
+    +   "manifestFile": "lake-manifest.json",
+    +   "inputRev": "main",
+    +   "inherited": true,
+    +   "configFile": "lakefile.toml"
+    +  },
+    +  {
+    +   "url": "https://github.com/leanprover-community/import-graph",
+    +   "type": "git",
+    +   "subDir": null,
+    +   "scope": "leanprover-community",
+    +   "rev": "8370c640afcd1cc3fb1cb9bf1560cc66eafee5e0",
+    +   "name": "importGraph",
+    +   "manifestFile": "lake-manifest.json",
+    +   "inputRev": "main",
+    +   "inherited": true,
+    +   "configFile": "lakefile.toml"
+    +  },
+    +  {
+    +   "url": "https://github.com/leanprover-community/ProofWidgets4",
+    +   "type": "git",
+    +   "subDir": null,
+    +   "scope": "leanprover-community",
+    +   "rev": "2f0f3520daeac2d9310ff25b7a877a0e5cdaa203",
+    +   "name": "proofwidgets",
+    +   "manifestFile": "lake-manifest.json",
+    +   "inputRev": "main",
+    +   "inherited": true,
+    +   "configFile": "lakefile.lean"
+    +  },
+    +  {
+    +   "url": "https://github.com/leanprover-community/aesop",
+    +   "type": "git",
+    +   "subDir": null,
+    +   "scope": "leanprover-community",
+    +   "rev": "66ff77cf0c4c898799e4b94d14db55f7a02d0c5a",
+    +   "name": "aesop",
+    +   "manifestFile": "lake-manifest.json",
+    +   "inputRev": "master",
+    +   "inherited": true,
+    +   "configFile": "lakefile.toml"
+    +  },
+    +  {
+    +   "url": "https://github.com/leanprover-community/quote4",
+    +   "type": "git",
+    +   "subDir": null,
+    +   "scope": "leanprover-community",
+    +   "rev": "ff055a2fcc835935e0ae607339b455a5f5896b4b",
+    +   "name": "Qq",
+    +   "manifestFile": "lake-manifest.json",
+    +   "inputRev": "master",
+    +   "inherited": true,
+    +   "configFile": "lakefile.toml"
+    +  },
+    +  {
+    +   "url": "https://github.com/leanprover-community/batteries",
+    +   "type": "git",
+    +   "subDir": null,
+    +   "scope": "leanprover-community",
+    +   "rev": "b4b25a3886a16daacaf6615c2eea7170a6e8f458",
+    +   "name": "batteries",
+    +   "manifestFile": "lake-manifest.json",
+    +   "inputRev": "main",
+    +   "inherited": true,
+    +   "configFile": "lakefile.toml"
+    +  },
+    +  {
+    +   "url": "https://github.com/leanprover/lean4-cli",
+    +   "type": "git",
+    +   "subDir": null,
+    +   "scope": "leanprover",
+    +   "rev": "50810f72af7618bee62fe9800dc26e806c188703",
+    +   "name": "Cli",
+    +   "manifestFile": "lake-manifest.json",
+    +   "inputRev": "v4.36.0",
+    +   "inherited": true,
+    +   "configFile": "lakefile.toml"
+    +  }
+    + ],
+    + "name": "SelbergNonIntegrality",
+    + "lakeDir": ".lake",
+    + "fixedToolchain": false
+    +}
+  FILE added studies/selberg-nonintegrality/lean/lakefile.toml (+16/-0)
+  PATCH:
+    @@ -0,0 +1,16 @@
+    +name = "SelbergNonIntegrality"
+    +defaultTargets = ["SelbergNonIntegrality"]
+    +
+    +[leanOptions]
+    +autoImplicit = false
+    +
+    +# Mathlib at tag v4.36.0, the toolchain this study claims. The repository's root Lean
+    +# project (lean/) pins v4.33.1 separately; this study is its own Lake package and is built
+    +# by its own workflow, not by lean/Math0 or catalog.json.
+    +[[require]]
+    +name = "mathlib"
+    +git = "https://github.com/leanprover-community/mathlib4"
+    +rev = "fc4f59e577feb1a4956671bc04ac18aaaf8cd842" # tag v4.36.0
+    +
+    +[[lean_lib]]
+    +name = "SelbergNonIntegrality"
+  FILE added studies/selberg-nonintegrality/lean/lean-toolchain (+1/-0)
+  PATCH:
+    @@ -0,0 +1 @@
+    +leanprover/lean4:v4.36.0
+MERGE fd8743ecb6 Merge origin/main into fix-pr198 (skipped, diff vs first parent includes main)

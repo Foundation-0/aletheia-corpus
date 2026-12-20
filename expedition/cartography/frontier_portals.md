@@ -6311,3 +6311,77 @@ The source is `[REDACTED_SECRET:unix_home_path]/Documents/aletheia/share/12-18/3
 - **SOP-10 author graph:** 15 public repos for `yuj1r0` (Tuomo Kiiskinen); notable siblings: `dao42` (Lean, 53 stars), `cugen` (Python, 13 stars), `integer-mult-bounds`, `rfi-qm` (Lean). All 3 target repos: single `main` branch, 0 PRs, 0 issues, 0 actual `sorry`/`admit` in code.
 - **Bare operators (Law 5):** murph = proof-length hierarchy separation ∀k ∃A: ℓ_pair(A) > (ℓ_joint(A)+2)^k (⇒ NP≠coNP, conjecture unproved, Lean states it as proposition only); claude-01 = May_C(P) := ¬RefutedBy over finite Boolean W={0,1}^8, vacuous truth from empty refutation corpus C=[] (Lean 4.16.0 zero-axiom, but "proof" is epistemic-possibility bookkeeping, not biology); tractacus = involution-forced P=1/2 + Pinsker 2Δ² ≤ D_KL(θ‖½) (fully proved, zero sorry).
 - **SOP-19 interposition (`interpose_yuj1r0.json`):** murph 1/7 pillars (pure_math_formal score 3); claude 0/7; tractacus 2/7 (pure_math_formal + verification_swarm KL). No exact-operator convergence with our 7 pillars. Top strike: murph-conjecture's NP≠coNP implication is the only research-grade open problem in the cluster — all others are either fully formalized or vacuous-by-construction.
+
+- **[2026-12-20T09:59Z] LPI-140 Delta Sweep (Iter 9):** `formal-conjectures` `ecc6eb8f` (open PRs 1555→1561, merged `#7625` Erdős 508, new Palomar links `#10920`/`#10921`); `atlas-lean` `98eed09c` (open PRs 24796→24813, 20 merged incl. `#61179` Hecke double cosets/modular forms, `#60995` quadratic-form isometries). **0 target collisions.** (`scratch/portal_watch/LATEST_DELTA_SUMMARY.md`)
+
+
+## LPI-205 — ML/CS wave, 2026-12-20 (28/28)
+
+Source: `scratch/portals/ml_wave_dec20/SOP27_WHY_PEEL_ML_WAVE_DEC20.md`, SHA-256 `56f320249f69c60683bda68c1100f88fe8601fabbabd7408299dcab628aeea1c`; findings and scope tags below follow the six batch receipts.
+
+| # | Portal | Primary finding | Oracle / scope |
+|---|---|---|---|
+| 1 | `maximus-powers/muat` | observation quotient, fiber errors, selection gap and non-section | Lean and exact identities; tiny synthetic models; no universal large-model claim |
+| 2 | `kongtou20070406/FERN-Looped-LM` | positive-ray descent; duplicate-mass bias −ln2 | algebraic identity; long-context results PE-confounded |
+| 3 | https://coherence.greenloom.org | spectral map and Procrustes representation recovery | reported experiments; preliminary |
+| 4 | https://arxiv.org/abs/2610.39302 | JEPA shared positives, orthogonal alignment and spectral bound | paper theorem and reported results |
+| 5 | https://arxiv.org/abs/2612.15100 | deterministic dynamic dictionary lower bound | Lean-verified paper; methodological, no ML operator map |
+| 6 | `siliglimmer` | BF16 continuous gauge fails; dyadic probe exact on two layers | original gate FAIL; dyadic CHECKED HERE limited |
+| 7 | `Nibbling` | on-policy distillation gains with OOD accuracy erosion | reported benchmark; no distribution-free OOD conclusion |
+| 8 | `Inkling-2-Mini-Base` | looped 26.4B MoE; 1244 headers match | header check 1244/1244; payload diff 324/1244 |
+| 9 | `TinkerBench` | 20 task quality/cost benchmark | reported; hidden evaluation and paid runs |
+| 10 | `Google Specializer` | profiling and prompt/SFT routing with auditor veto | simulated research prototype |
+| 11 | `inference-optimization` | searchable inference technique catalog | catalog, not kernel package |
+| 12 | `pretrain-index` | literature and graph index | index, not training corpus |
+| 13 | https://github.com/anthropics/rattle | contracts become MIR proof obligations; verified x86 backend | research preview; stated threat model |
+| 14 | https://github.com/Cranot/roam-code | local SQLite code graph for caller and impact analysis | source-described; 28 languages |
+| 15 | `galilei/who-specs-the-provers` | checker/spec biconditional does not establish intended specification | logical scope distinction |
+| 16 | `letta/swarm-harness` | fresh-context workers share memory | reported benchmarks |
+| 17 | https://github.com/riverai-org/godel | proof-carrying systems/GPU language | 2398/2973 conformance; zero axioms does not establish coverage |
+| 18 | https://github.com/jaycewalzer1/open-edith | calibrated decision API and trajectory tracing | source-described; security-sensitive and untested |
+| 19 | https://loom.loom-gateway.workers.dev | thin client of Inky frontend | public endpoint; no independent architecture |
+| 20 | https://github.com/deepfates/inky | branching continuations and loop-pass introspection | source-described; trace required for pass parity |
+| 21 | https://arxiv.org/abs/2612.21906 | row-group local IVF with pruning | paper-reported vector search benchmarks |
+| 22 | https://arxiv.org/abs/2405.07987 | representation alignment via mutual kNN | paper-reported correlation |
+| 23 | https://arxiv.org/abs/2510.02670 | Lipschitz equivariant dynamics preserve topology below critical step | paper theorem and MNIST measurements |
+| 24 | https://arxiv.org/abs/2612.27713 | reverse-KL log-ratio variance bound | certified inside band only; average penalty alone insufficient |
+| 25 | https://cs221m.github.io | mechanistic interpretability curriculum | course material |
+| 26 | https://github.com/alesha-pro/weird-silicon | PTE adapter swaps and silicon experiments | swap lists CHECKED HERE; performance author-reported |
+| 27 | https://github.com/jonathanmuller/NoModem | ESP32 radio SDR and modem | author-reported lab results |
+| 28 | https://github.com/1337isnot1337/cops | Lean declaration reader misses forms and reads commented theorem | sample CHECKED HERE; later parity PR #212 per supplied update |
+
+Batch B receipt supplies names rather than canonical URLs for entries 6–12; identification is retained at receipt scope. Batch B does not certify K-11 zero-skim. The master corrects Batch A's stronger T4 conjunction: target variation is not necessary for non-section.
+
+### LPI-140 Recurring Delta Sweep — Iteration 10 (`2026-12-20T11:59Z`, `vibe/mistral-5-0-nano`)
+- **Window:** `2026-12-20T09:59Z` → `2026-12-20T11:59Z` | **Counts:** `0` new commits (`fc=ecc6eb8fff`, `atlas=0400680878`), `5` newly merged PRs (`atlas=5`), `15` newly opened PRs (`fc open_total=2686`, `atlas open_total=27340`).
+- **Collision Alert (1):** `google-deepmind/formal-conjectures#10063` (open PR) touches tracked target `Erdos #644`.
+- **High-Signal Items:** `fc#10944` (`Erdos #1171` multi-color Ramsey monotonicity proof), `fc#3716` (Farey $L^2$ discrepancy / Möbius Dirichlet), `fc#10128` (Cooper level-11 Apéry-like supercongruences), `fc#10495` (Bell primes), `fc#10586` (`arXiv:2501.03234` reciprocity & survivor reduction). Receipt: `scratch/portal_watch/LATEST_DELTA_SUMMARY.md` (`8df740841804`).
+
+### LPI-140 Recurring Delta Sweep — Iteration 11 (`2026-12-20T13:59Z`, `vibe/mistral-5-0-nano`)
+- **Window:** `2026-12-20T11:59Z` → `2026-12-20T13:59Z` | **Counts:** `fc` 0 commits / 0 merged / 32 updated open (`open_total=1598`); `atlas-lean` 1 commit (`e6512cab6298`) / 18 merged / 100 updated open (`open_total=24887`).
+- **Target Collisions:** `0` confirmed target file collisions (5 broad pillar-keyword hits only: `fc#10957` OrdinalGraphRamsey, `atlas#61275` Dedekind domains merged, `atlas#44785`/`#44725` Gaussian orbits/type-A limit). Receipt: `scratch/portal_watch/LATEST_DELTA_SUMMARY.md` (`b4c0a168f689`).
+
+### LPI-140 Recurring Delta Sweep — Iteration 12 (`2026-12-20T16:00Z`, `vibe/mistral-5-0-nano`)
+- **Window:** `2026-12-20T13:59Z` → `2026-12-20T16:00Z` | **Counts:** `39` new commits, `41` newly merged PRs, `215` open PRs updated (`18` newly opened); `fc main=eba4bb653e77` (`open=1603`), `atlas-lean main=2e0d1005b84d` (`open=24860`).
+- **Target Collisions:** `0` confirmed target collisions.
+- **High-Signal Items:** `fc#10736` MERGED (`Erdos #555` Chung–Graham bound), `atlas#61336` MERGED (Hales–Jewett card), `atlas#61302` MERGED (high-dim probability cards), `atlas#61291/#61304` MERGED (Boolean/Heyting/complete lattices), `atlas#46026` open (Dual Regev lattice encryption), `atlas#45926` open (parity obstruction in cyclic 3-bin mean displacements). Receipt: `scratch/portal_watch/LATEST_DELTA_SUMMARY.md` (`03a711fc183f`).
+
+### Portal 722 (`LPI-214`) — `kellerjordan/modded-nanogpt` + Epoch AI NanoGPT Speedrun Curve (`2026-12-20`, SOP-9/10/18/19/25×27, `N0` External)
+- **Provenance:** `https://github.com/kellerjordan/modded-nanogpt` (`master` HEAD `4ea6b937`, 6,109★, 950 forks, MIT) and `https://epoch.ai/data/nanogpt-speedrun-record-time?view=graph` (public CSV `/data/ai-impacts/series/nanogpt-speedrun-record-time.csv`, 92 rows in seconds, no CAPTCHA). Latest official record **#92: 0.665 min = 39.9 s**, ANVIL2, PR `#360` (`devenpzak`, merged 2026-09-28, merge `f9b6266f`). Read-only clone at `scratch/lpi206_ml_campaign/modded_nanogpt_repo`.
+- **SOP-9 counts:** 92 open PRs, 234 closed, 20 open issues, 14 branches (13 non-master, all stale 2024-09→2026-04), 50 `kellerjordan` repos at the API cap. Best unmerged Track-1 claims: `#433` 26.968 s, `#430` 27.604 s, `#380` 9.65 s (extra hints); `#382` ANVIL2 stack 38.2 s; Track-3 `#434` 2,265 steps.
+- **Bare-operator anatomy (full read of `train_gpt.py`, `model/gpt.py`, `optim/anvil.py`):** six-map quintic Gram flow `σ←σ(a+bσ²+cσ⁴)` after Frobenius normalization; twin-rail two-pole momentum filter (0.85/0.98, blend 0.4385 at step 514); Adafactor/NorMuon lane equalizer; cautious sign-gated decay on the slow rail; bf16 mantissa error-feedback; PSD ReLU² gate; RMSNorm/QK-norm; half-truncate YaRN RoPE; bounded sigmoid logit softcap; zero-init projections; MUDD data-dependent low-rank residual mixing; value-embedding injection with `2σ` gates; XSA oblique projection; hashed ±1-sign n-gram table with row-sparse `β₁=0` Adam; FP8 e4m3/e5m2 delayed-amax scaling; sampled softmax; sliding-window/packed-head attention; CUDA-graph capture.
+- **SOP-19 (`SOP19_MODDED_NANOGPT_INTERPOSE.json`, `b7e8c108…bdf6f`):** **2/7 pillars** — `architecture_silicon` 3 (spectral, multi-token, CUDA), `optimization_quantization` 2 (low-rank, sparse). RAG #1 `astra:findings_astra_w6k_optimizer_conditioning_certs_dec11`; also `w5o_sparse_obs_certs`, `track-s104`, `track-s164-fourier-mux`.
+- **SOP-27 convergence A (`T1–T3` measured, `T4` deduction):** SwiGLU Value branch `W_down diag(silu(g)) W_up` carries 94.6/85.9/79.5% of negative Attn–MLP feedback and Hone-Muon is 17× gentler with top-1 residual 11.04% vs 99.7% AdamW; ReLU²'s `D = 2 diag(relu) ⪰ 0` removes the gate-switch source of indefinite damping, so any remaining opposition must be non-normality of `W_down D W_up`. Zero-init `c_proj` makes the waiting operator trained, not architectural.
+- **SOP-27 convergence B (`CERTIFIED` finite panel):** polar-orthogonalized weights are rotation-blind (Hadamard 0.01441 vs 0.01439) while grouping and endpoints win (group-16 −36.1%, Cathedral5 −31.5%, Muon_std −41.0%). Predicts ANVIL weights are even blinder, FP8 grouping gains shrink vs 4-bit, and Adam-side tensors (embed/head/value/ngram) carry the rotation-remediable error.
+- **Top strikes:** E1 ReLU²-vs-SwiGLU gain decomposition; E2 exact ANVIL-map cascade × {Hadamard, group-16, Cathedral}; E5 ReLU² gauge `(c,c⁻²)` (PR `#434` teleportation) as a quantization gauge tying to Cathedral/dyadic gauge. Kill gates in the report.
+- **Receipts:** `scratch/lpi206_ml_campaign/REPORT_W13B_MODDED_NANOGPT_AND_SPEEDRUN.md` · `RECEIPT_W13B_MODDED_NANOGPT.md` · `SOP19_MODDED_NANOGPT_INTERPOSE.json`. No upstream writes.
+
+### LPI-215 — Prime Intellect NanoGPT speedrun (`2026-12-20`)
+
+[Portal](https://www.primeintellect.ai/research/nanogpt-speedrun) · [report](../scratch/lpi206_ml_campaign/REPORT_W13D_PRIME_INTELLECT_SPEEDRUN.md) · [receipt](../scratch/lpi206_ml_campaign/RECEIPT_W13D_PRIME_INTELLECT.md). Track-3 selected-agent results: Fable 2726 and Terra 3214 optimizer steps versus 3290 baseline, 8×H200; source-reported, not independently reproduced. Fixed-seed verification, staged paired comparisons, re-ablation and surrogate failure yield testable transfer candidates; beware selection, repeated-seed reuse and the distinct H100 wall-clock track. Public PR/branch inventory is linked from the report.
+
+### W14-B · speedrun portals and LPI-140 watcher watermark (2026-12-20)
+
+- [modded-nanogpt](https://github.com/kellerjordan/modded-nanogpt) and [Epoch AI graph](https://epoch.ai/data/nanogpt-speedrun-record-time?view=graph), CSV path `/data/ai-impacts/series/nanogpt-speedrun-record-time.csv`: receipt reports 92 CSV rows, 2700 to 39.9 seconds; record #92, PR #360 merged, master `4ea6b937`. W13-B E1/E2/E5 are proposed tests, not verified transfers.
+- [Prime Intellect NanoGPT speedrun](https://www.primeintellect.ai/research/nanogpt-speedrun): W13-D reports Fable 2726 and Terra 3214 versus 3290 baseline on fixed 124M / 8×H200; selected results and seed reuse confound comparison; no independent GPU runs.
+- LPI-140 watcher iteration 14: 0 tracked collisions; next-sweep watermark `2026-12-20T20:06:52.873292Z`, formal-conjectures main `25efabe072ae`, latest merged #10736, latest open #10981, 1607 open; atlas-lean main `696b1189bef6`, latest merged #55991, latest open #61501, 24869 open. Source `scratch/portal_watch/LATEST_DELTA_SUMMARY.md`.

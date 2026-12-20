@@ -1,0 +1,1342 @@
+ 
+ Constant-Time Dynamic Dictionaries Need Randomness 
+ Skip to main content 
+ Report GitHub Issue 
+ × 
+ Title: 
+ Content selection saved. Describe the issue below:
+ Description: 
+ Submit without GitHub 
+ Submit in GitHub 
+ [IMG: archive] 
+ Why HTML? 
+ Report Issue 
+ Back to Abstract 
+ Download PDF 
+ Contents 
+ Reading mode 
+ Colour theme 
+ Abstract 
+ 1 Introduction 
+ 1.1 Results 
+ The model. 
+ The form of the lower bound. 
+ Key lengths and headroom. 
+ Space. 
+ 1.2 Why the problem is hard 
+ There is no hard distribution. 
+ Amortization. 
+ One-bit answers. 
+ 1.3 The proof in brief 
+ 1.4 Related work 
+ Deterministic dictionaries. 
+ Lower bounds for restricted algorithms. 
+ Our proof and Sundar’s. 
+ Cell-probe lower bounds. 
+ Randomness and failure probability. 
+ 1.5 Organization and verification 
+ Formal verification. 
+ AI Disclosure. 
+ 2 The model and the game 
+ 2.1 Data structures 
+ 2.2 Lookups as read-only trees 
+ 2.3 Schemes, advice and valid states 
+ First cells. 
+ 2.4 The game 
+ 3 Warm-up and main ideas 
+ 3.1 Depth zero 
+ 3.2 A first probe that cannot move 
+ 3.3 The obstacle: the first probe moves 
+ 3.4 The remedy: chase and replay 
+ Chase. 
+ Replay. 
+ One-sided errors. 
+ 3.5 The induction 
+ 4 Two lemmas on first probes 
+ 4.1 Pinned cells that tolerate small moves 
+ Why the choice is made in two steps. 
+ 4.2 Replaying snapshots without the first probe 
+ 5 The induction 
+ 5.1 The statement 
+ 5.2 The induction step: set-up 
+ 5.3 Stages and chases 
+ A stage. 
+ A chase. 
+ 5.4 The replayed player and the contradiction 
+ 5.5 Bookkeeping 
+ (N1) The hypotheses of . 
+ (N2) The inner use. 
+ (N3) The hypotheses of . 
+ (N4) The outer use. 
+ (N5) Room. 
+ 6 Lower bounds for data structures 
+ 6.1 The trade-off 
+ 6.2 Proofs of the theorems of the introduction 
+ Remarks. 
+ 7 Open problems 
+ The true complexity. 
+ The trade-off. 
+ Space. 
+ References 
+ A Constant time for short keys 
+ B Formal verification 
+ Checking process. 
+ Correspondence with the text. 
+ License: CC BY 4.0
+arXiv:2612.15100v1 [cs.DS] 09 Dec 2026
+ Constant-Time Dynamic Dictionaries Need Randomness
+ Sorrachai Yingchareonthawornchai
+ † † thanks: Supported by Dr.˜Max Rössler, the Walter Haefner Foundation, and the ETH Zürich Foundation. 
+ Affiliation:  Institute for Theoretical Studies, ETH Zurich 
+ Goran Zuzic
+ Affiliation:  Google Research 
+ Abstract 
+ Can we derandomize hash tables? For a fixed set of keys, such a deterministic structure exists, by a classical theorem of Fredman, Komlós and Szemerédi. Whether one exists for a dynamic dictionary is the first problem on Thorup’s list of open problems in memory of Pătraşcu; they regarded it as the most important derandomization problem left in theoretical computer science apart from $\mathrm{RP}=\mathrm{P}$ .
+ We prove that no deterministic data structure maintains a set of $N$ keys from a universe of size $N^{2}$ in $O(N)$ words of memory with constant time per insertion and lookup, not even amortized. In fact, we prove a stronger bound in the cell-probe model. Starting from the empty set, there exists a sequence of $O(N)$ insertions and lookups that takes $\Omega(N\log\log\log N)$ time.
+The bound follows from a trade-off: if lookups take constant time, then insertions take polynomial time.
+Lower bounds of this kind were known for restricted classes of hashing schemes.
+We also completely classify the key lengths for which constant time is possible: keys of at most $\log N+O(\log\log N)$ bits and keys of $N^{\Omega(1)}$ bits, and no others.
+The proof uses an adversary that looks at the contents of the memory before it chooses the next operation.
+All main results have been formally verified in Lean.
+ 1 Introduction
+ Hash tables maintain a set of keys under insertions, deletions and lookups in constant time per operation and with memory proportional to the number of keys  [ DKM+94 , ANS10 ] .
+They rely on random hash functions, and their guarantees hold in expectation or with high probability.
+We prove that the randomness is necessary: for a set of $N$ keys from a universe of size $N^{2}$ , no deterministic data structure with $O(N)$ words of memory supports insertions and lookups in constant time, not even amortized.
+ For a set that does not change, randomness is not needed.
+Fredman, Komlós and Szemerédi  [ FKS84 ] showed that every set of $N$ keys can be stored in $O(N)$ words so that a lookup takes constant time in the worst case, and the table can be built deterministically in $O(N\log N)$ time  [ HMP01 ] .
+For a set that changes, no deterministic structure with constant time and linear space is known that works for all key lengths.
+Whether one exists is an old question  [ Sun91 ] .
+It is the first problem on Thorup’s list of open problems in memory of Mihai Pătraşcu  [ Tho13 ] :
+ Problem 1 of  [ Tho13 ] : deterministic dictionaries 
+ “Does there exist a perfect deterministic dictionary using linear space while supporting both lookups and updates in worst-case constant time?” 
+ Thorup adds: “Apart from RP=P, we thought of this as the most important derandomization problem left in theoretical computer science.”
+A positive answer, he writes, would be a major breakthrough even with amortization.
+He continues: “We believe that the true answer is negative, but how can we prove it?”
+ Our result answers the question in the negative, even with amortization.
+The proof works in the cell-probe model, so it applies to every algorithm on a random-access machine.
+Lower bounds for dictionaries were known before only for restricted classes of algorithms.
+ 1.1 Results
+ The model.
+ We use the cell-probe model of Yao  [ Yao81 ] .
+The memory consists of $S$ cells, and each cell holds a word of $w$ bits.
+A key is a word, and the set contains at most $N$ keys.
+Space is linear: $S=O(N)$ .
+An operation reads and writes cells, and its cost is the number of times it reads or writes a cell.
+All computation is free.
+A lower bound in this model therefore holds for every program on a random-access machine with word length $w$ , whatever its instruction set.
+The data structure is deterministic: which cells an operation touches depends only on the operation and on the contents of the memory.
+We ask only for membership : a lookup reports whether its key is in the set.
+ Theorem 1.1 (no constant time) . 
+ Let $w=2\lceil\log_{2}N\rceil$ , so that keys come from a universe of size about $N^{2}$ .
+Every deterministic membership structure with $O(N)$ cells has a sequence of at most $2N$ insertions and lookups, starting from the empty set, on which it makes $\Omega(N\log\log\log N)$ cell probes. 
+ That is, the amortized cost is $\Omega(\log\log\log N)$ probes per operation.
+A hash table performs every sequence of $2N$ operations with $O(N)$ probes in expectation.
+ Theorem   1.1 therefore separates deterministic from randomized data structures for one of the most basic problems.
+The model is the standard one.
+In particular, the theorem does not restrict how the structure organizes its memory, unlike earlier lower bounds, which applied to restricted classes of algorithms ( Section   1.4 ).
+ The bound is small, however: the best deterministic structure known for these parameters takes $O\bigl((\log\log N)^{2}/\log\log\log N\bigr)$ time per operation  [ AT07 ] , so an exponential gap remains ( Section   7 ).
+ Theorem   1.1 is a consequence of a trade-off between lookups and insertions.
+ Theorem 1.2 (fast lookups force slow insertions) . 
+ Let $w=2\lceil\log_{2}N\rceil$ and let $d\geq 1$ .
+Consider a deterministic membership structure with $O(N)$ cells in which every lookup makes at most $d$ probes.
+If $N$ is large enough, then some sequence of at most $N$ insertions into the empty structure changes the contents of memory cells at least $N^{1+\varepsilon_{d}}$ times, where $\varepsilon_{d}=2^{-O(2^{d})}$ depends only on $d$ . 
+ So if lookups take constant time, insertions take polynomial time on average.
+This is tight in form: for every constant $t$ , Hagerup, Miltersen and Pagh  [ HMP01 ] give a deterministic dictionary with lookup time $O(t)$ and insertion time $O(N^{1/t})$ .
+The exponents are far apart, however ( Section   7 ).
+The trade-off remains true when lookups make $d$ probes only on average ( Theorem   6.1 ).
+ Theorem   1.1 then follows by balancing.
+A structure with amortized time $T$ has lookups of amortized cost $T$ , so its insertions cost $N^{\varepsilon_{d}}$ with $d\approx 2T$ , and $N^{\varepsilon_{d}}$ is larger than $T$ unless $T=\Omega(\log\log\log N)$ .
+ Table   1 summarizes the situation.
+ Table 1: Deterministic structures for a set of $N$ keys of $2\log_{2}N$ bits in $O(N)$ words. The lower bounds are Theorems   1.2 and  1.1 . With randomness, all operations take $O(1)$ time  [ DKM+94 , ANS10 ] . 
+ Insertions, if lookups take $O(1)$ time 
+ All operations, amortized 
+ Best upper bound 
+ $O(N^{\varepsilon})$ for every constant $\varepsilon>0$   [ HMP01 ] 
+ $O\bigl((\log\log N)^{2}/\log\log\log N\bigr)$   [ AT07 ] 
+ Lower bound (this paper) 
+ $N^{\varepsilon_{d}}$ for $d$ probes, with $\varepsilon_{d}=2^{-O(2^{d})}$ 
+ $\Omega(\log\log\log N)$ 
+ The form of the lower bound.
+ Both theorems hold in a strong form: the task is as easy, and the cost measure as generous, as one could ask for.
+ • 
+ Lookups return one bit. 
+A dictionary that stores a value with each key can answer membership queries, so the lower bounds hold for dictionaries.
+The converse fails, and membership is the harder problem for a lower bound ( Section   1.2 ).
+ • 
+ There are no deletions. 
+The hard sequences consist of insertions of distinct keys and of lookups.
+ • 
+ Lookups may write. 
+A lookup may reorganize the memory.
+ • 
+ Insertions pay only for changes. 
+In Theorem   1.2 an insertion may read as many cells as it likes.
+ • 
+ Preprocessing and long sequences. 
+Both bounds allow arbitrary free preprocessing of the empty structure.
+With deletions, repeating the hard sequence and deleting the inserted keys after each round yields arbitrarily long hard sequences of the same amortized cost, so no start-up cost $P(N)$ , however large, lets a structure run fast afterwards ( Corollary   6.5 ).
+Without deletions, an additive cost of $O(N^{1+\varepsilon})$ does allow $O(1/\varepsilon)$ amortized time on long sequences  [ HMP01 ] .
+ Key lengths and headroom.
+ Theorems   1.1 and  1.2 use keys of $2\log_{2}N$ bits, but any key length works as long as it stays away from two easy extremes.
+Changing the word length $w$ pulls the problem in opposite directions: a smaller $w$ shrinks the universe of $2^{w}$ possible keys, while a larger $w$ widens every cell of the memory.
+At both ends, deterministic structures achieve constant time in linear space:
+ • 
+ Short keys. 
+When $w\leq\log_{2}N+O(\log\log N)$ , the universe has only $2^{w}/N=w^{O(1)}$ elements per key.
+The first $\log_{2}N$ bits of a key select a bucket among $O(N)$ cells.
+If $2^{w}/N\leq w$ , that bucket is a single cell storing one bit for each remaining possibility; if $2^{w}/N\leq w^{c}$ for a constant $c$ , a trie of height $O(c)$ whose nodes are single cells takes $O(1)$ amortized time ( Appendix   A ).
+ • 
+ Long keys. 
+When $w=N^{\Omega(1)}$ , the set itself has only $N=w^{O(1)}$ keys.
+The dynamic fusion trees of Pătraşcu and Thorup  [ PT14 ] take $O(\log_{w}N)$ time per operation, which is $O(c)=O(1)$ when $N\leq w^{c}$ .
+ Both structures succeed because one of the two basic counts, the size $N$ of the set or the number $2^{w}/N$ of universe elements per key, is at most a constant power of $w$ .
+Between the two ends, both counts grow faster than every fixed power of $w$ .
+To measure by how much, write the smaller of the two as $w^{\Phi}$ :
+ $\widehat{N}:=\min\Bigl(N,\;\frac{2^{w}}{N}\Bigr)\qquad\text{and}\qquad\Phi:=\log_{w}\widehat{N}=\frac{\min(\log_{2}N,\;w-\log_{2}N)}{\log_{2}w}.$ 
+ We call $\Phi$ the headroom : it is the largest exponent for which both $N$ and $2^{w}/N$ are at least $w^{\Phi}$ , or equivalently the height of a $w$ -ary tree with $\widehat{N}$ leaves.
+ Theorem 1.3 (all key lengths) . 
+ Let $w\geq\log_{2}N$ , with headroom $\Phi$ . 
+ (a) 
+ If $\Phi$ is at least a suitable absolute constant, then every deterministic membership structure with $O(N)$ cells has a sequence of at most $2N$ insertions and lookups, starting from the empty set, on which it makes $\Omega(N\log\log\Phi)$ cell probes. 
+ (b) 
+ If $\Phi=O(1)$ , then there is a deterministic membership structure with $O(N)$ cells that performs every sequence of at most $2N$ insertions, deletions and lookups, starting from the empty set, with $O(N)$ cell probes. 
+ So constant amortized time is possible if and only if the headroom is bounded ( Figure   1 ).
+As $w$ increases from $\log_{2}N$ , the headroom starts at $0$ , rises to its peak around $w=2\log_{2}N$ , where $N$ and $2^{w}/N$ match and $\Phi=(1-o(1))\log_{2}N/\log_{2}\log_{2}N$ , and falls back to $O(1)$ once $w=N^{\Omega(1)}$ .
+At the peak, part (a) becomes Theorem   1.1 .
+Written in terms of $N$ and $w$ directly, $\Phi\to\infty$ precisely when $w-\log_{2}N$ grows faster than $\log\log N$ and $w=N^{o(1)}$ ( Observation   6.4 ).
+ The same headroom governs the lower bound for a matching reason.
+As the adversary removes probes one by one, it loses factors polynomial in $w$ at each step and needs room both in the number $N$ of keys it may insert and in the number $2^{w}/N$ of universe elements per key; so the number of steps it can sustain grows with $\Phi$ .
+Likewise, the trade-off of Theorem   1.2 holds for other key lengths with $\widehat{N}^{\varepsilon_{d}}$ in place of $N^{\varepsilon_{d}}$ , whenever $\Phi$ is large enough ( Theorem   6.1 ).
+ $\Phi=O(1)$ $\log_{w}(2^{w}/N)$ $\log_{w}N$ constant time ( Appendix   A ) no constant time: $\Omega(\log\log\Phi)$ per operation ( Theorem   1.3 (a)) constant time [ PT14 ] $w$ $\Phi$ $\log_{2}N$ $\log_{2}N+O(\log\log N)$ $2\log_{2}N$ $N^{\Omega(1)}$ 
+ Figure 1: The headroom $\Phi=\log_{w}\min(N,2^{w}/N)$ as a function of the key length $w$ (schematic, not to scale). It rises as $\log_{w}(2^{w}/N)$ on the left, peaks around $w=2\log_{2}N$ (dot, Theorems   1.1 and  1.2 ), and falls as $\log_{w}N$ on the right. Constant amortized time in linear space is possible precisely when $\Phi=O(1)$ . 
+ Space.
+ For keys of $O(\log N)$ bits, the restriction to linear space matters: with $N^{1+\varepsilon}$ cells, a trie performs every operation in $O(1/\varepsilon)$ time.
+Our bounds survive a little extra space.
+With $N^{1+\varepsilon}$ cells and $w=2\lceil\log_{2}N\rceil$ they give $\Omega(\log\log(1/\varepsilon))$ amortized time ( Corollary   6.6 ).
+ 1.2 Why the problem is hard
+ Three features of the problem defeat the usual approaches.
+ There is no hard distribution.
+ Cell-probe lower bounds for dynamic problems are usually proved by fixing a distribution over sequences of operations and showing that every data structure is slow on average  [ FS89 , PD06 ] .
+Such a proof applies to randomized data structures as well.
+For dictionaries it cannot work.
+A hash table with a random hash function performs every fixed sequence in $O(1)$ expected time per operation, so by averaging  [ Yao77 ] , for every distribution over sequences some fixed hash function is good, and this gives a deterministic structure with $O(1)$ expected time per operation.
+A lower bound must come from an adversary that looks at the data structure, and at the current contents of its memory, before it chooses the next operation.
+Against a deterministic structure this is no extra power: the choices of the adversary are determined by the structure, so in the end there is one fixed bad sequence.
+A randomized structure is safe because the adversary cannot see its random choices.
+ Amortization.
+ A structure with good amortized time may be slow on a few operations.
+It can rebuild itself from time to time, and a lookup can reorganize the memory for later lookups.
+An adversary gains nothing by forcing one expensive operation.
+ One-bit answers.
+ For a dictionary that stores a $w$ -bit value with each key there is an obvious obstacle to very fast lookups.
+Two keys whose lookups read the same single cell cannot both find their values in it.
+Counting such collisions rules out lookups with one probe.
+Membership has no such obstacle ( Figure   2 ).
+Let $w=2\log_{2}N$ .
+Send each key to one of $4N$ cells according to its first $\log_{2}N+2$ bits, and store in that cell the remaining $\log_{2}N-2$ bits of each key sent there.
+A cell has room for two keys.
+A random set of $N^{0.6}$ keys sends no three keys to the same cell, with high probability, and can then be stored with one-probe lookups.
+So collisions of pairs of keys prove nothing about membership, and our argument has to continue until lookups read no cells at all.
+ count rest of key $x$ rest of key $y$ one cell of $2\log_{2}N$ bits $2$ bits $\log_{2}N-2$ bits $\log_{2}N-2$ bits 
+ Figure 2: Why membership is harder to bound than key-value storage. For keys of $2\log_{2}N$ bits, a cell indexed by the first $\log_{2}N+2$ bits of a key can hold the remaining bits of two keys. Two keys that collide in a cell cost nothing. 
+ 1.3 The proof in brief
+ By a simple reduction, a lookup that makes at most $d$ probes is a decision tree of depth $d$ over the contents of the memory, one tree for every key.
+The adversary inserts keys.
+After each batch of insertions the structure must have changed the memory so that the trees of the inserted keys answer “present”, and we count the cells it changes.
+We show by induction on $d$ that the adversary can force many changes.
+ For the induction we give the structure, in addition to the memory, a short string of advice .
+The trees may depend on the advice, and the structure may change the advice for free.
+The induction step removes one probe from the lookups and makes the advice longer.
+At depth zero a lookup sees only the advice, and advice that is much shorter than the number of inserted keys cannot tell which random keys were inserted.
+In the language of lower bounds for static data structures, the advice consists of published bits, and the induction step is a cell-probe elimination  [ PT06 ] .
+The difficulty here is that the structure is dynamic.
+ The step that removes a probe has the following form.
+ Removing the first probe 
+ 1. 
+ Pin. Copy the contents of a few cells into the advice. A key whose first probe goes to a pinned cell now needs one probe fewer. 
+ 2. 
+ Chase. The structure can escape by changing the advice so that first probes go to other cells. This costs it nothing. After each escape we record the new state as a snapshot and pin its first cells as well. 
+ 3. 
+ Replay. After many escapes during which few cells changed, a typical key has many possible first cells, one for each snapshot. A small random set of cells contains one of them for a large part of the keys. With the contents of this set and a list of the few changed cells in the advice, the lookup of the snapshot can be replayed on the old memory without its first probe. 
+ The structure is caught either way.
+If it stops escaping, it has become a structure of depth $d-1$ on the keys that go through pinned cells, and the adversary for depth $d-1$ makes it change many cells.
+If it escapes many times without changing many cells, the replay turns it into a structure of depth $d-1$ on a large part of all keys, and the adversary for depth $d-1$ is applied once more.
+ One point needs care, and it is the reason why the argument works for membership without deletions.
+The replayed state has the old memory, but it answers for each key like one of the snapshots, and the snapshots were taken later, after more keys had been inserted.
+So it is correct for no single set.
+It errs in one direction only: keys are never deleted, so every snapshot answers “present” for all keys that were in the set when the chase began.
+We therefore relax correctness: a state may answer “present” for a bounded number of absent keys, but never “absent” for a present key.
+With this notion the replayed state is acceptable for the set as it was when the chase began.
+ The adversary for depth $d-1$ is used twice in each step, once inside the other.
+This squares the parameters with every probe that is removed.
+It is the source of the double exponential in Theorem   1.2 and of the triple logarithm in Theorem   1.1 .
+ The plan of this induction is not new.
+Sundar  [ Sun91 ] used it in 1991 for a restricted class of hashing schemes, with a cost measure that charges a scheme whenever it sends lookups to other cells.
+In the cell-probe model, sending lookups to other cells is free.
+The chase and the replay are our way of dealing with this ( Section   1.4 ).
+ 1.4 Related work
+ Deterministic dictionaries.
+ The best deterministic dictionaries are far from constant time.
+Exponential search trees  [ AT07 ] take $O(\sqrt{\log N/\log\log N})$ time per operation for every word length, and $O\bigl((\log\log N)^{2}/\log\log\log N\bigr)$ for keys of $O(\log N)$ bits.
+With lookups in time $O(t)$ , insertions take time $O(N^{1/t})$   [ HMP01 ] .
+For keys of $N^{\Omega(1)}$ bits, dynamic fusion trees take constant time  [ PT14 ] .
+ Lower bounds for restricted algorithms.
+ Along with their randomized dictionary, Dietzfelbinger et al.  [ DKM+94 ] proved a tight bound of $\Theta(\log N)$ on the amortized time of a class of deterministic hashing schemes.
+Mehlhorn, Näher and Rauch  [ MNR89 ] proved $\Theta(\log\log N)$ for a larger class that includes search trees.
+Sundar  [ Sun91 ] observed that these models allow cells of unbounded size.
+He considered multilevel hashing schemes with cells of $b$ bits: the memory is organized in levels, and a search reads one location on each level, beginning with a root location.
+For these schemes he proved an amortized lower bound of $\Omega(\log(\log N/\log b))$ , which is $\Omega(\log\log N)$ for universes of size $N^{\Theta(\log\log N)}$ .
+His proof is an induction on the number $r$ of probes of a search, and it gives a worst-case trade-off of the same form as Theorem   1.2 : searches with worst-case cost $r$ force updates of worst-case cost $\Omega(N^{1/2^{r}}/b)$ .
+Sundar’s cost measure, the refresh cost , charges an operation for the locations that newly lie on the search path of a stored key.
+So the scheme pays when it reroutes searches, even if it changes no contents.
+He remarks that a lower bound for the number of locations whose contents change “would translate into a similar lower bound for the problem in the cell probe model”, and adds: “We believe that such a lower bound exists, but we can only prove a lower bound under the refresh cost model.”
+ Theorem   1.2 is such a bound, for arbitrary structures, with a much worse exponent: $2^{-O(2^{d})}$ instead of $2^{-r}$ (for single-level schemes, with two probes per search, Sundar notes an $\Omega(N^{\alpha})$ bound on content changes as well).
+The restricted models do not capture all algorithms: exponential search trees  [ AT07 ] beat the $\Theta(\log N)$ bound of  [ DKM+94 ] .
+ Our proof and Sundar’s.
+ The plan of our proof is close to the plan of Sundar’s.
+He, too, generalizes the schemes so that the content of the root location determines a working subset of the universe (with an uncharged advice location answering outside it); this corresponds to our advice and our active keys.
+His induction step splits into two phases, each invoking the adversary for $r-1$ probes: a narrow phase moves the most used second-level locations into the root, which is our pinning, and when the scheme avoids heavy locations a wide phase follows the sequence of root hash functions.
+If that sequence moves many keys it pays a large refresh cost at once; if it moves few keys, a random sample of second-level locations is moved into the root for the second recursive call.
+In the cell-probe model rerouting keys is free, and a cell need not store full keys at all.
+This is the obstacle of Section   3.3 : our pinning groups cells by load to handle heavy and light cells together, and the chase and the replay of Section   3.4 take the place of the refresh cost.
+ Cell-probe lower bounds.
+ The standard techniques for dynamic problems, the chronogram method  [ FS89 ] and information transfer  [ PD06 ] , prove lower bounds against a fixed distribution of inputs, and such bounds hold for randomized structures as well ( Section   1.2 ).
+Lower bounds for dictionaries that hold for randomized structures are known when the space is close to the information-theoretic minimum  [ LLYZ23 ] ; they are consequences of the space restriction and do not apply to structures with $O(N)$ words.
+Published bits and cell-probe elimination were introduced for static predecessor search  [ PT06 ] .
+ Randomness and failure probability.
+ For keys of $(1+\Theta(1))\log_{2}N$ bits, Kuszmaul  [ Kus22 ] gives succinct constant-time dictionaries with per-operation failure probability $N^{-N^{1-\varepsilon}}$ (for any constant $\varepsilon>0$ ) using $O(N)$ random bits, or $1/\operatorname{poly}(N)$ using $\widetilde{O}(\log N)$ random bits.
+In contrast, Theorem   1.1 rules out deterministic constant time, even amortized and with $O(N)$ words.
+ 1.5 Organization and verification
+ Section   2 defines the model and the game between a player and an adversary, and reduces Theorem   1.2 to the game.
+ Section   3 contains the warm-up and the ideas: the case without probes, a first probe that cannot move, the difficulty when it can, and the remedy.
+ Section   4 proves the two lemmas behind “pin” and “replay”.
+ Section   5 carries out the induction.
+ Section   6 returns to data structures: it treats amortized lookups and proves the theorems stated above.
+ Section   7 lists open problems.
+The first four subsections of Section   3 contain all the ideas; the remainder of the paper makes them precise.
+ Formal verification.
+ Every numbered theorem, observation, corollary, and upper bound in this paper, together with symmetric transfers to the word RAM, has been formalized and checked in Lean 4 on top of cslib-frontier .
+ Appendix   B summarizes the formalization, the checking process, and the exact correspondence with the text.
+ AI Disclosure.
+ The proofs and Lean 4 formalization were generated by an automated proof-search system under light human steering, iteratively asking it to build upon previous results toward stronger claims.
+Human effort focused on verifying, simplifying, and rewriting the paper for presentation (the initial unified draft was $100$ pages).
+ 2 The model and the game
+ This section fixes the model and turns the lower bound into a game.
+A player plays the role of the data structure, and an adversary inserts keys.
+ 2.1 Data structures
+ Throughout, $N\geq 2$ is an integer, the largest number of keys in the set, $w\geq\log_{2}N$ is an integer, the word length, and $S=CN$ is the number of memory cells, for an integer $C\geq 1$ .
+Let $\mathcal{W}:=\{0,1\}^{w}$ be the set of words.
+Keys are words.
+A memory is a vector $M\in\mathcal{W}^{S}$ , and $M(c)$ is the content of cell $c$ .
+For two memories $M$ and $M^{\prime}$ we write $\operatorname{dist}(M,M^{\prime})$ for the number of cells in which they differ.
+ A structure assigns a finite decision tree to each of the operations $\mathrm{Insert}(x)$ , $\mathrm{Lookup}(x)$ and $\mathrm{Delete}(x)$ , for every key $x$ .
+An inner node of a tree either reads a cell and branches on its content, or writes a fixed word into a cell.
+A leaf of the tree of a lookup carries an answer, $0$ or $1$ .
+To perform an operation, the structure follows the tree of the operation on the current memory.
+The inner nodes on the path are the probes of the operation, and their number is its cost.
+The trees are arbitrary, so the structure can compute anything from what it has read, and it keeps no information between operations except in the memory.
+At the beginning the memory has a fixed content, which represents the empty set.
+ The lower bounds use only two kinds of operations.
+In this paper a sequence is a finite sequence of insertions and lookups in which no key is inserted twice and at most $N$ keys are inserted.
+A sequence is applied to the initial memory.
+The structure is correct on a sequence if every lookup in it answers $1$ when its key has been inserted before, and $0$ otherwise.
+An operation changes a cell if the content of the cell after the operation differs from its content before.
+Deletions appear only in Corollary   6.5 and in the upper bound of Appendix   A ; there sequences may also contain deletions, the set contains at most $N$ keys after every step, and every lookup must answer $1$ if its key is currently in the set and $0$ otherwise.
+ 2.2 Lookups as read-only trees
+ A lookup may write, and it may probe the same cell several times.
+For its answer, only the cells that it reads before it has touched them matter.
+A read-only tree is a decision tree without write nodes whose leaves carry answers.
+Its depth is the largest number of read nodes on a path from the root to a leaf, and $R(M)$ denotes the answer of the read-only tree $R$ on the memory $M$ .
+ Lemma 2.1 (lookups as read-only trees) . 
+ Let $d\geq 0$ .
+For every key $x$ there is a read-only tree $R_{x}$ of depth at most $d$ with the following property.
+If $\mathrm{Lookup}(x)$ makes at most $d$ probes on a memory $M$ , then $R_{x}(M)$ is the answer of $\mathrm{Lookup}(x)$ on $M$ . 
+ Proof. 
+ Simulate the tree of $\mathrm{Lookup}(x)$ and keep a table of the cells that have been read or written so far, with their current contents.
+A write updates the table.
+A read of a cell in the table is answered from the table.
+A read of a cell that is not in the table becomes a read node of $R_{x}$ , and its answer is entered into the table.
+After $d$ read nodes on a path, replace every further read node by a leaf with answer $0$ .
+The result is a read-only tree of depth at most $d$ .
+If $\mathrm{Lookup}(x)$ makes at most $d$ probes on $M$ , then the simulation on $M$ passes at most $d$ read nodes and reaches no replaced node.
+At every step the table agrees with the memory of the real execution, and the cells outside the table still have their contents from $M$ .
+So the two answers are the same.
+∎ 
+ 2.3 Schemes, advice and valid states
+ Each step of the induction removes the first probe of the lookups, and this leads out of the world of data structures in three ways.
+ Advice. 
+The contents of the pinned cells are given to the trees for free.
+We call this information advice, and the player may replace it at no cost.
+ Active keys. 
+Only the keys whose first probe is pinned lose a probe.
+The other keys are dropped, and the density $\rho$ is the fraction of the keys that are kept.
+ One-sided errors. 
+A replayed state mixes snapshots that were taken at different times.
+It may answer $1$ for a key that is absent, but never $0$ for a key that is present.
+The next two definitions make this precise, and Section   3 explains where the three features come from.
+ Definition 2.2 (scheme) . 
+ Let $U\subseteq\mathcal{W}$ be a set of keys, let $L\geq 0$ be an integer, and let $B\geq 0$ and $0 scheme of depth $L$ on $U$ with $B$ bits of advice and density $\rho$ consists of
+ • 
+ a set $V$ of at most $2^{B}$ advice strings ;
+ • 
+ for every $v\in V$ , a set $F(v)\subseteq U$ of active keys with $|F(v)|\geq\rho|U|$ ;
+ • 
+ for every $v\in V$ and every $x\in F(v)$ , a read-only tree $R^{v}_{x}$ of depth at most $L$ .
+ A state of the scheme is a pair $(M,v)$ of a memory $M$ and an advice string $v\in V$ .
+ In the state $(M,v)$ the scheme answers $R^{v}_{x}(M)$ for an active key $x$ , and it gives no answer for the other keys.
+The advice stands for information that the data structure can change at no cost.
+The set of active keys depends on the advice but not on the memory.
+We write $L$ for the depth of a scheme.
+In the induction it starts at the number $d$ of probes of the lookups and goes down to $0$ .
+ Definition 2.3 (valid state) . 
+ Let $X\subseteq\mathcal{W}$ and let $\Lambda\geq 1$ .
+A state $(M,v)$ is $\Lambda$ -valid for $X$ if
+ (i) 
+ $R^{v}_{x}(M)=1$ for every $x\in X\cap F(v)$ , and
+ (ii) 
+ $R^{v}_{x}(M)=1$ for at most $\Lambda N$ keys $x\in F(v)$ .
+ The first condition says that there are no false negatives.
+The second condition allows false positives, but at most $\Lambda N$ of them.
+A state that answers correctly for a set $X$ of at most $N$ keys is $1$ -valid for $X$ .
+Condition (ii) cannot be dropped: a state that answers $1$ for every key has no false negatives for any set.
+Apart from the count, the definition has no condition for the keys outside $X$ .
+This makes validity monotone.
+ Observation 2.4 . 
+ If a state is $\Lambda$ -valid for $X$ and $X^{\prime}\subseteq X$ , then it is $\Lambda$ -valid for $X^{\prime}$ . 
+ First cells.
+ Let the depth be $L\geq 1$ .
+We assume that every tree $R^{v}_{x}$ begins with a read node.
+This is no restriction: a tree that is a single leaf can be replaced by a read of cell  $1$ that leads to this leaf on every branch.
+We write $a(x,v)$ for the cell that $R^{v}_{x}$ reads first.
+For two advice strings we count the keys that are active for both and have the same first cell:
+ $\operatorname{agree}(v,v^{\prime}):=\bigl|\{x\in F(v)\cap F(v^{\prime}):a(x,v)=a(x,v^{\prime})\}\bigr|.$ 
+ 2.4 The game
+ In the game an adversary inserts keys in batches, and a player maintains a state of a scheme.
+The adversary chooses the batches one at a time and sees the states of the player before it chooses the next batch.
+The player answers every batch with a new state.
+It pays for every cell in which the new memory differs from the old one, and it replaces the advice for free.
+The adversary wins if a state of the player is not valid for the current set, or if the player has paid too much.
+ Formally, fix a scheme $\mathcal{S}$ on $U$ , a set $X_{0}\subseteq\mathcal{W}$ of keys that are already present, and a number $N^{\prime}\geq 1$ of keys that may be inserted, with $|X_{0}|+N^{\prime}\leq N$ .
+A batch is a nonempty set of keys of $U$ .
+A history is a sequence $H=(Y_{1},\dots,Y_{k})$ of $k\geq 0$ batches that are disjoint from each other and from $X_{0}$ and contain at most $N^{\prime}$ keys in total.
+After the history the set is $X_{H}:=X_{0}\cup Y_{1}\cup\dots\cup Y_{k}$ .
+For $k\geq 1$ we write $H^{-}$ for the history $(Y_{1},\dots,Y_{k-1})$ .
+ Definition 2.5 (player) . 
+ A player for $(\mathcal{S},X_{0},N^{\prime})$ assigns to every history $H$ a state $(M_{H},v_{H})$ of $\mathcal{S}$ , and to every nonempty history a cost $c_{H}\geq\operatorname{dist}(M_{H^{-}},M_{H})$ .
+The cost of a history is $\operatorname{cost}(H):=\sum_{H^{\prime}}c_{H^{\prime}}$ , where $H^{\prime}$ ranges over the nonempty prefixes of $H$ .
+ Let $\Lambda\geq 1$ and $T\geq 1$ .
+The player survives the history $H$ , with respect to $\Lambda$ and $T$ , if
+ (i) 
+ for every prefix $H^{\prime}$ of $H$ , including the empty history and $H$ itself, the state $(M_{H^{\prime}},v_{H^{\prime}})$ is $\Lambda$ -valid for $X_{H^{\prime}}$ , and
+ (ii) 
+ $\operatorname{cost}(H)\leq TN^{\prime}$ .
+ A structure with fast lookups is a player.
+In the next lemma the scheme has no advice, and the cost counts the cells that insertions change.
+ Lemma 2.6 (from structures to players) . 
+ Let $d\geq 1$ , and let $\mathcal{D}$ be a structure in which, after every sequence of at most $N$ insertions, every lookup answers correctly and makes at most $d$ probes.
+Let $\mathcal{S}$ be the scheme of depth $d$ on $\mathcal{W}$ that has a single advice string, for which all keys are active, and whose trees are the trees $R_{x}$ of Lemma   2.1 .
+Then there is a player for $(\mathcal{S},\emptyset,N)$ such that, for every history $H$ , 
+ • 
+ the state of the player is $1$ -valid for $X_{H}$ , and 
+ • 
+ there is a sequence of $|X_{H}|$ insertions during which $\mathcal{D}$ changes cells at least $\operatorname{cost}(H)$ times in total. 
+ Proof. 
+ Let $H=(Y_{1},\dots,Y_{k})$ .
+Let $\mathcal{D}$ insert the keys of $Y_{1}$ in increasing order, then the keys of $Y_{2}$ , and so on.
+Let $M_{H}$ be the memory at the end, and let $c_{H}$ be the number of cells changed by the insertions of the keys of $Y_{k}$ , summed over these insertions.
+By the triangle inequality, $c_{H}\geq\operatorname{dist}(M_{H^{-}},M_{H})$ , and $\operatorname{cost}(H)$ is the total number of changes during the $|X_{H}|$ insertions.
+After these insertions every lookup is correct and makes at most $d$ probes.
+By Lemma   2.1 , $R_{x}(M_{H})=1$ exactly for the keys $x\in X_{H}$ , and there are at most $N$ of them.
+∎ 
+ 3 Warm-up and main ideas
+ We prove by induction on the depth $L$ that no player survives every history, as long as its advice is much shorter than the number of keys that the adversary may insert ( Theorem   5.1 ).
+With Lemma   2.6 this gives the trade-off of Theorem   1.2 .
+This section explains the induction.
+It contains complete proofs for lookups without probes and for lookups with one probe.
+The rest of the section describes ideas, and Sections   4 and  5 contain the proofs.
+ 3.1 Depth zero
+ At depth zero the trees are leaves.
+The answer for a key depends only on the advice, and the memory plays no role.
+If the advice is short, it cannot tell which keys were inserted.
+ Lemma 3.1 (depth zero) . 
+ Consider a scheme of depth $0$ on $U$ with $B$ bits of advice and density $\rho$ , and let $X_{0}$ , $N^{\prime}$ and $\Lambda$ be as in the game.
+If $\rho|U|\geq 8\Lambda N$ and $B\leq\rho N^{\prime}$ , then there is a batch $Y$ of $N^{\prime}$ keys such that no state is $\Lambda$ -valid for $X_{0}\cup Y$ .
+In particular, no player survives the history $(Y)$ . 
+ Proof. 
+ Call an advice string $v$ admissible if it answers $1$ for at most $\Lambda N$ active keys.
+Only admissible advice strings occur in $\Lambda$ -valid states.
+For an admissible $v$ , let $Z_{v}$ be the set of the active keys outside $X_{0}$ for which $v$ answers $0$ .
+Since $|X_{0}|\leq N$ , 
+ $|Z_{v}|\;\geq\;\rho|U|-\Lambda N-N\;\geq\;\tfrac{3}{4}\rho|U|.$ 
+ Choose $Y$ uniformly at random among the sets of $N^{\prime}$ keys of $U\setminus X_{0}$ ; such sets exist, because $|U\setminus X_{0}|\geq 7N$ .
+A state with advice $v$ can be $\Lambda$ -valid for $X_{0}\cup Y$ only if $Y$ contains no key of $Z_{v}$ , and 
+ $\Pr[Y\cap Z_{v}=\emptyset]\;\leq\;\Bigl(1-\frac{|Z_{v}|}{|U|}\Bigr)^{N^{\prime}}\;\leq\;e^{-\frac{3}{4}\rho N^{\prime}}.$ 
+ There are at most $2^{B}\leq 2^{\rho N^{\prime}}$ advice strings, and $2 
+ 3.2 A first probe that cannot move
+ Now let the depth be $L\geq 1$ , and suppose first that there is no advice.
+Then the cell $a(x)$ that the tree of the key $x$ reads first is a fixed function of $x$ .
+Choose a set $Q$ of $q$ cells and write the contents of these cells into the advice.
+We say that we pin the cells of $Q$ .
+For a key $x$ with $a(x)\in Q$ the answer to the first read is now part of the advice, and the tree of $x$ loses its first node.
+We obtain a scheme of depth $L-1$ on the set $U_{Q}:=\{x:a(x)\in Q\}$ with $qw$ bits of advice ( Figure   3 (a)).
+Every state of the old scheme gives a state of the new scheme with the same memory and with the same answers on $U_{Q}$ .
+If $Q$ consists of the $q$ cells that are the first cells of the most keys, then $U_{Q}$ contains at least a fraction $q/S$ of all keys.
+ For $L=1$ this is already a proof.
+Take a structure with one-probe lookups and keys of $2\log_{2}N$ bits, and let $q:=\lfloor N/w\rfloor$ .
+The new scheme has depth $0$ , at most $N$ bits of advice and density $1$ on $U_{Q}$ , and $U_{Q}$ has at least $(q/S)\,2^{w}\geq 8N$ keys if $N$ is large.
+By Lemma   3.1 with $N^{\prime}=N$ , some set of $N$ keys of $U_{Q}$ has no valid state.
+No memory represents this set.
+So lookups with one probe are impossible in linear space, however expensive the insertions are.
+ For $L\geq 2$ the new scheme has depth $L-1\geq 1$ , and it has advice.
+Its first probes are the second probes of the structure.
+They depend on the contents of the pinned cells, that is, on the advice.
+So even if we start without advice, after one step we face first probes that depend on the advice.
+ (a) Pin pinned cells $Q$ : their contents are in the advice the keys of $U_{Q}$ need one probe fewer (b) Escape first table second table advice $v$ advice $v^{\prime}$ changing $v$ to $v^{\prime}$ is free and avoids all pinned cells 
+ Figure 3: (a) Pinning. The contents of the cells in $Q$ are written into the advice. A key whose first probe goes to a pinned cell then has a tree of depth $L-1$ . (b) Escape. If the first probes depend on the advice, the player changes the advice, and the first probes go elsewhere. 
+ 3.3 The obstacle: the first probe moves
+ With advice, the first cell $a(x,v)$ of a key depends on the advice $v$ , and the player may change the advice for free.
+This defeats pinning.
+Suppose that the scheme keeps two tables in two halves of the memory, and that one bit of the advice tells every tree in which table to begin ( Figure   3 (b)).
+If we pin cells of the first table, the player switches to the second table.
+No first probe goes to a pinned cell any more, and the player has paid nothing.
+We can neither forbid the switch nor charge for it: when the advice consists of the contents of pinned cells, the switch is a single write of the original structure.
+ The player does pay for the switch in another way.
+At the moment of the switch the second table must be ready, that is, it must answer correctly for the present set.
+So the player has been maintaining both tables.
+Maintaining two tables is cheap, and so is maintaining a hundred.
+But consider a player that switches $r$ times in a row, through $r+1$ tables, and changes few cells while it does so.
+Take a snapshot of the state at the beginning and after each switch.
+The $r+1$ snapshots have almost the same memory, and they read it in $r+1$ different ways: a typical key has $r+1$ different first cells, one in each snapshot.
+The remedy exploits this.
+ 3.4 The remedy: chase and replay
+ Chase.
+ We keep a list of snapshots, which at first contains only the current state, and we pin cells for all snapshots in the list.
+The player escapes when its advice $v$ has few first cells in common with every snapshot in the list, that is, when $\operatorname{agree}(v,v^{\prime}) Lemma   4.2 provides such a choice: it works for all advice strings that do not escape, at once.
+Against a player that does not escape, the adversary for depth $L-1$ forces many changes.
+When the player escapes, we add its state to the list as a new snapshot, pin cells for it as well, and continue.
+Because we pin cells for all snapshots in the list, a return to an earlier table is not an escape.
+ Replay.
+ Suppose that the player has escaped $r$ times and has changed at most $D$ cells in the meantime.
+We have snapshots $(M^{(0)},v^{(0)}),\dots,(M^{(r)},v^{(r)})$ , and any two of their advice strings agree on few keys.
+So a typical key has many different first cells, one for each snapshot in which it is active.
+A random set $Z$ of about $S/(\rho r)$ cells therefore contains, for a constant fraction of the keys, the first cell in at least one snapshot.
+Put into the advice the contents of $Z$ in $M^{(0)}$ , the advice strings of all snapshots, and a list of the at most $D$ changes between consecutive snapshots.
+From this advice and from the memory $M^{(0)}$ one can evaluate the tree of a key $x$ in a snapshot $j$ with $a(x,v^{(j)})\in Z$ without its first probe.
+Indeed, the advice gives the content in $M^{(j)}$ of every cell that lies in $Z$ or was changed, and all other cells have the same content in $M^{(0)}$ and in $M^{(j)}$ .
+This is Lemma   4.3 .
+It gives a state of a scheme of depth $L-1$ and density $\rho/3$ , with the memory $M^{(0)}$ and with about $(r+1)B+(S/(\rho r)+D)w$ bits of advice.
+This is much less than $N$ if $r$ is large and $D$ is small.
+ One-sided errors.
+ The state obtained by the replay answers for a key $x$ like some snapshot $j$ , and snapshot $j$ was taken after further keys had been inserted.
+So the new state answers $1$ for all keys that were present when the chase began, and also for some keys that were inserted during the chase.
+It is correct for no single set.
+But it is valid in the sense of Definition   2.3 for the set at the beginning of the chase.
+It has no false negatives, and it answers $1$ at most $(r+1)\Lambda N$ times if every snapshot answers $1$ at most $\Lambda N$ times.
+This is the reason for the definition of validity, and it is why the adversary never has to delete a key.
+ 3.5 The induction
+ The adversary for depth $L$ uses the adversary for depth $L-1$ in two ways.
+ Inside the chase it plays against the player restricted to the keys with pinned first cells.
+This restricted player has depth $L-1$ .
+The adversary for depth $L-1$ makes it change many cells, unless it escapes.
+ Outside it plays against the states produced by the replay.
+They also have depth $L-1$ .
+Each time this outer adversary asks for a batch of insertions, we pass the batch to the real player, start a chase, and continue until a replay succeeds.
+The state produced by the replay is the answer to the outer adversary.
+A chase that becomes too expensive is abandoned, and a new one is started.
+All changes are changes made by the real player.
+If the real player makes few changes in total, then few chases are abandoned, the replays succeed, and the states that they produce differ from each other in few cells.
+This contradicts the lower bound for depth $L-1$ .
+ The two uses determine the parameters.
+Measure all quantities in powers of a number $\beta$ , and suppose that the adversary for depth $L-1$ wins against a scheme of density $\beta^{-s}$ as long as the advice has at most $N/\beta^{As}$ bits, for some number $A$ .
+For the outer use the advice after the replay, which has about $Sw/r$ bits, must be this short.
+This forces $r$ to be about $\beta^{A}$ .
+Then the pinned scheme has a small density: of the keys on which it is played, only a fraction of order $1/r^{3}=\beta^{-3A}$ is guaranteed to have a pinned first cell.
+So the inner use starts from density $\beta^{-3A}$ , and it wins only if the advice has at most $N/\beta^{3A^{2}}$ bits.
+This is what the adversary for depth $L$ can tolerate.
+The exponent $A$ squares with every level, and it is $2^{O(2^{L})}$ at depth $L$ .
+ 4 Two lemmas on first probes
+ This section proves the two lemmas behind the chase and the replay.
+Both concern a scheme $\mathcal{S}$ of depth $L\geq 1$ on $U$ with $B$ bits of advice and density $\rho$ , with the notation $a(x,v)$ and $\operatorname{agree}(v,v^{\prime})$ of Section   2 .
+Neither involves the game.
+We use the following standard bounds.
+ Fact 4.1 (Chernoff bounds  [ Hoe63 ] ) . 
+ Let $Z$ be a sum of independent random variables with values in $[0,1]$ , and let $\mu:=\mathbb{E}[Z]$ .
+Then $\Pr[Z\leq\mu/2]\leq e^{-\mu/8}$ and $\Pr[Z\geq 2\mu]\leq e^{-\mu/3}$ . 
+ 4.1 Pinned cells that tolerate small moves
+ Fix an advice string $v_{0}$ , the advice of a snapshot.
+We want to pin a small set $Q$ of cells and to restrict the game to a set $U^{\prime}$ of keys whose first cell under $v_{0}$ is pinned.
+The choice must also serve every advice string $v$ that agrees with $v_{0}$ on at least $\varepsilon|U|$ keys: many keys of $U^{\prime}$ must have their first cell under $v$ in $Q$ .
+ Lemma 4.2 (pinning lemma) . 
+ There is an absolute constant $c_{0}$ for which the following holds.
+Let $v_{0}\in V$ , let $0 
+ $u:=\frac{\varepsilon q}{Sw}\,|U|.$ 
+ Assume that $q$ and $u$ are at least $c_{0}\,w(B+w)/\varepsilon$ .
+Then there are a set $Q$ of at most $c_{0}\,wq$ cells and a set $U^{\prime}\subseteq F(v_{0})$ of keys with $u/c_{0}\leq|U^{\prime}|\leq c_{0}\,wu$ such that 
+ (a) 
+ $a(x,v_{0})\in Q$ for every $x\in U^{\prime}$ , and 
+ (b) 
+ for every $v\in V$ with $\operatorname{agree}(v,v_{0})\geq\varepsilon|U|$ , at least $\varepsilon u/(c_{0}w)$ keys $x\in U^{\prime}\cap F(v)$ have $a(x,v)\in Q$ . 
+ In words: we pin about $q$ of the $S$ cells and keep about a fraction $\varepsilon q/S$ of the keys.
+An advice string that agreed with $v_{0}$ on a fraction $\varepsilon$ of all keys still sends a fraction of order $\varepsilon/w^{2}$ of the kept keys to pinned cells.
+Up to factors that are polynomial in $w$ , nothing is lost.
+ Why the choice is made in two steps.
+ Call the number of keys of $F(v_{0})$ with first cell $c$ the load of $c$ .
+Neither of the two obvious choices of $Q$ works.
+If $Q$ consists of the cells with the largest loads, then an advice string $v$ may agree with $v_{0}$ only on keys of cells with small loads.
+If $Q$ is a uniformly random set of cells, it misses the few cells with large loads, and $v$ may agree with $v_{0}$ only there.
+We therefore group the cells into $w+1$ classes by their load, up to a factor of two, and sample the cells of each class separately ( Figure   4 ).
+Within a class the loads are almost equal, and a random sample is representative.
+A second difficulty remains.
+A class with few cells is kept whole, and it may contribute far more keys than a class that is sampled.
+An advice string that agrees with $v_{0}$ inside a sampled class would then account for a negligible fraction of the kept keys.
+So in a second step we thin out the keys of every class to the same number.
+ Classes of cells by load few cells $m^{\prime}$ $m^{\prime\prime}$ $A_{v}$ $m(v)$ many cells not large Step 1: sample cells Keys of the chosen cells kept whole $P_{m^{\prime}}$ $A_{v}$ $P_{m(v)}$ $P_{m^{\prime\prime}}$ $2\bar{u}$ Step 2: thin out keys The kept keys $U^{\prime}$ $P^{\prime}_{m^{\prime}}$ $A_{v}$ $P^{\prime}_{m(v)}$ $P^{\prime}_{m^{\prime\prime}}$ about $\bar{u}$ keys in each class 
+ Figure 4: The proof of Lemma   4.2 . Cells are grouped into classes by their load; a bar is the set of keys of a class, and a slice of a bar is one cell. An advice string $v$ that agrees with $v_{0}$ on many keys has many of these keys, the set $A_{v}$ , in one large class $m(v)$ . Step 1 keeps a class with at most $q$ cells whole and samples about $q/2$ cells from each other large class; afterwards every large class has at least $2\bar{u}$ keys (dashed line), where $\bar{u}=u/64$ . Step 2 thins out the keys of every large class to about $\bar{u}$ keys, so that no class dominates and $A_{v}$ remains a fraction of order $\varepsilon/w$ of its class. 
+ Proof of Lemma   4.2 . 
+ We prove the lemma with $c_{0}:=2^{15}$ .
+Let $\bar{u}:=u/64$ .
+By assumption, $q\geq 512\,w(B+w)/\varepsilon$ and $\bar{u}\geq 512\,w(B+w)/\varepsilon$ .
+Moreover $2^{w}\geq|U|\geq u\geq c_{0}$ , so $w\geq 4$ . 
+ For a cell $c$ let $F_{c}:=\{x\in F(v_{0}):a(x,v_{0})=c\}$ .
+The load $|F_{c}|$ is at most $|U|\leq 2^{w}$ .
+For $m=0,\dots,w$ let $C_{m}$ be the set of the cells with load in $[2^{m},2^{m+1})$ , and let $W_{m}:=\bigcup_{c\in C_{m}}F_{c}$ be the set of the keys of these cells.
+The sets $W_{0},\dots,W_{w}$ partition $F(v_{0})$ , and 
+ $2^{m}\,|C_{m}|\;\leq\;|W_{m}|\;\leq\;|U|.$ 
+ (1) 
+ Call the class $m$ large if $|W_{m}|\geq\varepsilon|U|/(2(w+1))$ .
+The classes that are not large contain fewer than $\varepsilon|U|/2$ keys in total.
+Since $|F(v_{0})|\geq\rho|U|\geq 2\varepsilon|U|$ , at least one class is large. 
+ Let $V_{0}$ be the set of the advice strings $v$ with $\operatorname{agree}(v,v_{0})\geq\varepsilon|U|$ .
+For $v\in V_{0}$ let $A_{v}:=\{x\in F(v)\cap F(v_{0}):a(x,v)=a(x,v_{0})\}$ , so that $|A_{v}|\geq\varepsilon|U|$ .
+More than half of the keys of $A_{v}$ lie in large classes, and there are at most $w+1$ large classes.
+So we can fix a large class $m(v)$ with 
+ $|A_{v}\cap W_{m(v)}|\;\geq\;\frac{\varepsilon\,|U|}{2(w+1)}.$ 
+ (2) 
+ Step 1: cells. 
+For every large class $m$ we choose a set $Q_{m}\subseteq C_{m}$ of cells, and we let $P_{m}:=\bigcup_{c\in Q_{m}}F_{c}$ be the set of the keys of the chosen cells.
+If $|C_{m}|\leq q$ , we take $Q_{m}:=C_{m}$ .
+Otherwise we put every cell of $C_{m}$ into $Q_{m}$ independently with probability $p_{m}:=q/(2|C_{m}|)$ .
+We claim that, with positive probability, for all large classes $m$ and all $v\in V_{0}$ with $m(v)=m$ , 
+ $|Q_{m}|\leq q,\qquad|P_{m}|\geq 2\bar{u},\qquad|A_{v}\cap P_{m}|\geq\frac{\varepsilon}{16w}\,|P_{m}|.$ 
+ (3) 
+ If $|C_{m}|\leq q$ , this holds with certainty.
+Indeed, $P_{m}=W_{m}$ has at least $\varepsilon|U|/(2(w+1))\geq 2\bar{u}$ keys because $q\leq S$ , and the third inequality follows from ( 2 ) and $|P_{m}|\leq|U|$ . 
+ Let $|C_{m}|>q$ .
+The expected size of $Q_{m}$ is $q/2$ .
+The number $|P_{m}|/2^{m+1}$ is a sum of independent random variables with values in $[0,1]$ , one for each cell of $C_{m}$ , and by ( 1 ) its expectation $p_{m}|W_{m}|/2^{m+1}$ is at least $q/4$ .
+In the same way, $|A_{v}\cap P_{m}|/2^{m+1}$ is such a sum, and by ( 2 ) and ( 1 ) its expectation is 
+ $\frac{p_{m}\,|A_{v}\cap W_{m}|}{2^{m+1}}\;\geq\;\frac{q}{2|C_{m}|}\cdot\frac{\varepsilon\,|U|}{2(w+1)}\cdot\frac{|C_{m}|}{2|U|}\;=\;\frac{\varepsilon q}{8(w+1)}.$ 
+ By Fact   4.1 and the assumption on $q$ , each of the events 
+ $|Q_{m}|>q,\qquad|P_{m}| 2p_{m}|W_{m}|,\qquad|A_{v}\cap P_{m}| 
+ has probability at most $\exp\bigl(-\varepsilon q/(64(w+1))\bigr)\leq e^{-4(B+w)}$ ; for the first three events, whose probability is at most $e^{-q/32}$ , we use $\varepsilon\leq 1/2$ .
+There are at most $3(w+1)+2^{B}\leq 2^{B+w}$ such events, so with positive probability none of them occurs.
+In this case 
+ $|P_{m}|\;\geq\;\tfrac{1}{2}\,p_{m}|W_{m}|\;\geq\;\frac{q}{4S}\cdot\frac{\varepsilon\,|U|}{2(w+1)}\;\geq\;4\bar{u}\qquad\text{and}\qquad|A_{v}\cap P_{m}|\;\geq\;\frac{p_{m}\,\varepsilon\,|U|}{4(w+1)}\;\geq\;\frac{\varepsilon}{8(w+1)}\,|P_{m}|,$ 
+ where the last step uses $|P_{m}|\leq 2p_{m}|W_{m}|\leq 2p_{m}|U|$ .
+This proves ( 3 ). 
+ Step 2: keys. 
+Fix sets $Q_{m}$ with ( 3 ).
+For every large class $m$ , put every key of $P_{m}$ into a set $P^{\prime}_{m}$ independently with probability $\bar{u}/|P_{m}|\leq 1/2$ .
+The expected size of $P^{\prime}_{m}$ is $\bar{u}$ , and for $v\in V_{0}$ with $m(v)=m$ the expected size of $A_{v}\cap P^{\prime}_{m}$ is at least $\varepsilon\bar{u}/(16w)$ by ( 3 ).
+By Fact   4.1 and the bound on $\bar{u}$ , each of the events 
+ $|P^{\prime}_{m}| 2\bar{u},\qquad|A_{v}\cap P^{\prime}_{m}| 
+ has probability at most $\exp\bigl(-\varepsilon\bar{u}/(128w)\bigr)\leq e^{-4(B+w)}$ ; for the first two events, whose probability is at most $e^{-\bar{u}/8}$ , we use $\varepsilon\leq 1/2$ .
+There are at most $2(w+1)+2^{B}\leq 2^{B+w}$ such events, so we can fix sets $P^{\prime}_{m}$ for which none of them occurs. 
+ Let $Q$ be the union of the sets $Q_{m}$ , and let $U^{\prime}$ be the union of the sets $P^{\prime}_{m}$ , over the large classes $m$ .
+There are between $1$ and $w+1$ large classes and the sets $P^{\prime}_{m}$ are disjoint.
+So $|Q|\leq(w+1)q\leq c_{0}\,wq$ and $\bar{u}/2\leq|U^{\prime}|\leq 2(w+1)\bar{u}$ , which gives $u/c_{0}\leq|U^{\prime}|\leq c_{0}\,wu$ .
+A key of $P^{\prime}_{m}\subseteq P_{m}$ has its first cell under $v_{0}$ in $Q_{m}$ , which is (a).
+For $v\in V_{0}$ , every key $x\in A_{v}\cap P^{\prime}_{m(v)}$ lies in $U^{\prime}\cap F(v)$ and has $a(x,v)=a(x,v_{0})\in Q$ .
+There are at least $\varepsilon\bar{u}/(32w)\geq\varepsilon u/(c_{0}w)$ such keys, which gives (b).
+∎ 
+ 4.2 Replaying snapshots without the first probe
+ The second lemma turns $r+1$ snapshots that have almost the same memory, but few first cells in common, into one state of depth $L-1$ ( Figure   5 ).
+We call this state the replayed state .
+ Lemma 4.3 (replay lemma) . 
+ Let $r\geq 10/\rho$ be an integer and $D\geq 1$ a real number, with $S,r,D\leq 2^{w}$ .
+There is a scheme $\mathcal{S}^{\prime}$ of depth $L-1$ on $U$ with density $\rho/3$ and with 
+ $B^{\prime}:=(r+1)B+c_{0}\Bigl(\frac{S}{\rho r}+D\Bigr)w$ 
+ bits of advice that has the following property, where $c_{0}$ is the constant of Lemma   4.2 .
+Let $X\subseteq\mathcal{W}$ and $\Lambda\geq 1$ , and let $(M^{(j)},v^{(j)})$ , for $j=0,\dots,r$ , be states of $\mathcal{S}$ such that 
+ (a) 
+ $\sum_{j=1}^{r}\operatorname{dist}(M^{(j-1)},M^{(j)})\leq D$ , 
+ (b) 
+ $\operatorname{agree}(v^{(i)},v^{(j)}) for all $i , and 
+ (c) 
+ for every $j$ , the state $(M^{(j)},v^{(j)})$ is $\Lambda$ -valid for $X$ . 
+ Then there is an advice string $v^{\prime}$ of $\mathcal{S}^{\prime}$ such that the state $(M^{(0)},v^{\prime})$ of $\mathcal{S}^{\prime}$ is $(r+1)\Lambda$ -valid for $X$ . 
+ The scheme $\mathcal{S}^{\prime}$ depends only on $\mathcal{S}$ , $r$ and $D$ , and not on the snapshots.
+The new advice has three parts, of $(r+1)B$ , of about $Sw/(\rho r)$ and of about $Dw$ bits.
+The first and the third favour a small $r$ and few changes, the second favours a large $r$ .
+ (a) The snapshots and the random set $Z$ $M^{(0)}$ $M^{(1)}$ $M^{(2)}$ $M^{(j)}$ $M^{(r)}$ at most $D$ changes in total; the advice lists them the cells of $Z$ are shaded; the advice has their contents in $M^{(0)}$ $a(x,v^{(0)})$ $j=j(x)$ (b) The tree of $x$ in $\mathcal{S}^{\prime}$ first read: cell $a(x,v^{(j)})$ answered by the advice depth $\leq L-1$ cells known from the advice: no read other cells: read in $M^{(0)}$ 
+ Figure 5: The replay lemma ( Lemma   4.3 ). (a) The first cells of a typical key $x$ in the $r+1$ snapshots are different, so a small random set $Z$ of cells contains one of them. (b) With the contents of $Z$ and the list of changes in the advice, the tree of $x$ in the first such snapshot $j$ can be evaluated on the memory $M^{(0)}$ without its first read. 
+ Proof of Lemma   4.3 . 
+ Let $p:=10/(\rho(r+1))$ ; then $p\leq 1$ . 
+ The scheme $\mathcal{S}^{\prime}$ . 
+An advice string of $\mathcal{S}^{\prime}$ consists of 
+ • 
+ a set $Z$ of at most $4pS$ cells and a word $c(z)$ for every $z\in Z$ ,
+ • 
+ advice strings $v_{0},\dots,v_{r}$ of $\mathcal{S}$ , and
+ • 
+ a list of at most $D$ changes ; a change is a triple $(z,j,y)$ of a cell $z$ , an index $j\in\{1,\dots,r\}$ and a word $y$ , and the list contains at most one change for every pair $(z,j)$ .
+ We read the advice as a partial description of memories with the numbers $0,1,\dots,r$ .
+The words $c(z)$ are the contents of the cells of $Z$ in memory  $0$ , and a change $(z,j,y)$ says that the cell $z$ has the content $y$ from memory  $j$ on, until its next change.
+Accordingly, for a cell $z$ and an index $j\in\{0,\dots,r\}$ we let $\mathrm{val}_{j}(z)$ be the word $y$ of the change $(z,i,y)$ with the largest $i\leq j$ .
+If there is no such change and $z\in Z$ , we let $\mathrm{val}_{j}(z):=c(z)$ .
+Otherwise $\mathrm{val}_{j}(z)$ is undefined. 
+ A key $x\in U$ is active if $x\in F(v_{j})$ and $a(x,v_{j})\in Z$ for some $j$ .
+For an active key let $j(x)$ be the smallest such $j$ .
+The tree of $x$ in $\mathcal{S}^{\prime}$ is obtained from the tree $R^{v_{j}}_{x}$ with $j=j(x)$ : every read of a cell $z$ for which $\mathrm{val}_{j}(z)$ is defined is replaced by its subtree for the answer $\mathrm{val}_{j}(z)$ .
+The first read of $R^{v_{j}}_{x}$ is replaced, so the new tree has depth at most $L-1$ .
+We admit only those advice strings for which at least $\rho|U|/3$ keys are active. 
+ There are at most $2^{B^{\prime}}$ advice strings.
+Since $S,r,D\leq 2^{w}$ , there are at most $2^{w}$ choices for a cell, an index or a word, and $|Z|\leq S\leq 2^{w}$ .
+Hence there are at most $(S+1)\cdot 2^{2w\cdot 4pS}\leq 2^{8wpS+w+1}$ choices for $Z$ and $c$ , at most $(2^{B})^{r+1}=2^{(r+1)B}$ choices for $v_{0},\dots,v_{r}$ , and at most $(D+1)\cdot 2^{3wD}\leq 2^{3wD+w+1}$ choices for the list of changes.
+The product is at most $2^{B^{\prime}}$ , because $4pS\leq 40S/(\rho r)$ and $D,w\geq 1$ . 
+ A valid state. 
+Let the states $(M^{(j)},v^{(j)})$ satisfy (a)–(c).
+We choose $v^{\prime}$ as follows.
+Let $v_{j}:=v^{(j)}$ .
+Let the list of changes consist of the triples $(z,j,M^{(j)}(z))$ with $M^{(j)}(z)\neq M^{(j-1)}(z)$ ; by (a) there are at most $D$ of them.
+Let $c(z):=M^{(0)}(z)$ for $z\in Z$ , where $Z$ is a set that we choose below.
+Then $\mathrm{val}_{j}(z)=M^{(j)}(z)$ whenever $\mathrm{val}_{j}(z)$ is defined.
+When it is not defined, the cell $z$ did not change between $M^{(0)}$ and $M^{(j)}$ , and $M^{(j)}(z)=M^{(0)}(z)$ .
+Hence, for every active key $x$ , the tree of $x$ in $\mathcal{S}^{\prime}$ gives on $M^{(0)}$ the answer that $R^{v^{(j)}}_{x}$ gives on $M^{(j)}$ , where $j=j(x)$ .
+If $x\in X$ is active, this answer is $1$ by (c), because $x\in F(v^{(j)})$ .
+If the answer is $1$ for an active key $x$ , then $x$ is one of the at most $\Lambda N$ keys for which the snapshot $j(x)$ answers $1$ , so this happens for at most $(r+1)\Lambda N$ keys.
+Thus $(M^{(0)},v^{\prime})$ is $(r+1)\Lambda$ -valid for $X$ , provided that $v^{\prime}$ is admitted. 
+ The set $Z$ . 
+It remains to find a set $Z$ of at most $4pS$ cells for which at least $\rho|U|/3$ keys are active.
+For a key $x$ let $I(x)$ be the set of the indices $j$ with $x\in F(v^{(j)})$ .
+Since $\sum_{x}|I(x)|=\sum_{j}|F(v^{(j)})|\geq(r+1)\rho|U|$ and $|I(x)|\leq r+1$ , at least $\rho|U|/2$ keys have $|I(x)|\geq\rho(r+1)/2$ .
+By (b), fewer than $\binom{r+1}{2}\cdot\rho|U|/(4(r+1)^{2}) good if $|I(x)|\geq\rho(r+1)/2$ and its first cells $a(x,v^{(j)})$ , $j\in I(x)$ , are all different.
+There are more than $3\rho|U|/8$ good keys. 
+ Put every cell into $Z$ independently with probability $p$ .
+A good key fails to be active with probability at most $(1-p)^{\rho(r+1)/2}\leq e^{-5} \rho|U|/3$ keys are active.
+∎ 
+ 5 The induction
+ This section carries out the induction of Section   3.5 .
+ Theorem   5.1 says that the player loses at every depth.
+The proof has three layers.
+A stage is one run of the adversary for depth $L-1$ against the player restricted to the keys with pinned first cells; it ends with an escape or with a large cost ( Claim   5.2 ).
+A chase is a sequence of stages; it ends when the player has escaped $r$ times at small cost, and then the replay lemma applies, or when it has become too expensive ( Claim   5.3 ).
+The replayed player answers a second adversary for depth $L-1$ with the states that the completed chases produce ( Section   5.4 ).
+ Section   5.5 only compares exponents.
+ 5.1 The statement
+ Let $A_{0}:=4$ and $A_{L}:=40A_{L-1}^{2}$ for $L\geq 1$ .
+Then $40A_{L}=(40A_{L-1})^{2}$ , so
+ $A_{L}=\tfrac{1}{40}\cdot 160^{2^{L}}=2^{O(2^{L})}.$ 
+ Theorem 5.1 (the player loses) . 
+ There is an absolute constant $\beta_{0}$ for which the following holds.
+Let $L\geq 0$ and $s\geq 1$ be integers, let $T\geq 1$ be a real number, and let $\beta\geq\max(\beta_{0},w,C,21^{L}T)$ be an integer.
+Let $\mathcal{S}$ be a scheme of depth $L$ on $U$ with $B$ bits of advice and density $\rho$ , let $\Lambda\geq 1$ , and let $X_{0}$ and $N^{\prime}$ be as in the game.
+Assume that 
+ (H1) 
+ $\rho\geq\beta^{-s}$ and $N^{\prime}\geq N/\beta^{s}$ , 
+ (H2) 
+ $B\leq N/\beta^{A_{L}s}$ , and 
+ (H3) 
+ $N\geq\beta^{2A_{L}s}$ and $|U|\geq\beta^{2A_{L}s}\,\Lambda N$ . 
+ Then no player for $(\mathcal{S},X_{0},N^{\prime})$ survives all histories with at most $\beta^{A_{L}s}$ batches. 
+ Recall that a player fails to survive a history if one of its states is not $\Lambda$ -valid or if its cost exceeds $TN^{\prime}$ .
+All quantities of the theorem are measured in powers of one number $\beta$ .
+We call the integer $s$ the slack : it says how far the density and the number of insertions are from their largest possible values.
+Hypothesis (H2) says that the advice is short, and (H3) says that there is room: $N$ is large, and $U$ has many more keys than a valid state may answer with $1$ .
+The cost bound $T$ may be as large as $\beta/21^{L}$ .
+To get a strong lower bound one therefore takes $\beta$ as large as (H3) allows, which is $\beta\approx\min(N,2^{w}/N)^{1/(2A_{L})}$ when $s=1$ , $\Lambda=1$ and $U=\mathcal{W}$ .
+ For $L=0$ the theorem is Lemma   3.1 .
+Indeed, $A_{0}=4$ , so (H1) and (H2) give $B\leq N/\beta^{4s}\leq\rho N^{\prime}$ , and (H1) and (H3) give $\rho|U|\geq\beta^{7s}\Lambda N\geq 8\Lambda N$ .
+The lemma yields a history with one batch that no player survives.
+ 5.2 The induction step: set-up
+ Let $L\geq 1$ , write $A:=A_{L-1}$ , and assume that the theorem holds for depth $L-1$ .
+Let $\mathcal{S}$ , $\beta$ , $s$ , $T$ , $\Lambda$ , $X_{0}$ and $N^{\prime}$ satisfy the hypotheses for depth $L$ , and put $K:=\beta^{A_{L}s}=\beta^{40A^{2}s}$ .
+Call a history short if it has at most $K$ batches.
+Suppose, for a contradiction, that some player $\mathcal{P}$ survives every short history.
+ Table   2 lists the parameters of the proof; $c_{0}$ is the constant of Lemmas   4.2 and  4.3 .
+We fix, for every advice string $v\in V$ , a set $Q_{v}$ of cells and a set $U_{v}\subseteq F(v)$ of keys as in Lemma   4.2 , applied with $v_{0}:=v$ and with the $\varepsilon$ and $q$ of the table (N1).
+We say that an advice string $v$ follows $v^{\prime}$ if $\operatorname{agree}(v,v^{\prime})\geq\varepsilon|U|$ .
+Every advice string follows itself, since $\operatorname{agree}(v,v)=|F(v)|\geq\rho|U|$ .
+In the terms of Section   3.4 , the player escapes when its advice follows the advice of no snapshot.
+ All constructions below make choices: a history provided by the induction hypothesis, an advice string provided by Lemma   4.3 .
+We assume that every choice is made by a fixed rule, so that the constructed objects are functions of the histories.
+The proof also uses a number of inequalities between the parameters.
+We mark them (N1)–(N5) where they are used and verify them together in Section   5.5 .
+ Table 2: The parameters of the induction step. Here $A=A_{L-1}$ , so that $A_{L}=40A^{2}$ , and $c_{0}$ is the constant of Lemmas   4.2 and  4.3 . 
+ Parameter 
+ Value 
+ Role 
+ $r$ 
+ $\beta^{4As}$ 
+ number of escapes in a completed chase 
+ $\varepsilon$ 
+ $\rho/(4(r+1)^{2})$ 
+ threshold for “follows”, as in Lemma   4.3 (b) 
+ $n$ 
+ $\lfloor N/\beta^{8As}\rfloor$ 
+ number of keys that a stage may insert 
+ $D$ 
+ $20\,Trn$ 
+ cost at which a chase is abandoned 
+ $q$ 
+ $\lfloor N/\beta^{22A^{2}s}\rfloor$ 
+ number of pinned cells per snapshot, up to the factor $c_{0}w$ 
+ $u$ 
+ $\varepsilon q|U|/(Sw)$ 
+ number of pinned keys per snapshot, up to factors $c_{0}$ and $w$ 
+ slack, cost bound 
+ $20As$ ,  $21\,T$ 
+ in the inner use of depth $L-1$ ( Claim   5.2 ) 
+ slack, cost bound 
+ $s+1$ ,  $4\,T$ 
+ in the outer use of depth $L-1$ ( Section   5.4 ) 
+ 5.3 Stages and chases
+ A stage.
+ A stage starts from a short history $H$ and a list $v^{(0)},\dots,v^{(\ell-1)}$ of advice strings, $1\leq\ell\leq r$ , such that $v_{H}$ follows a member of the list.
+The list holds the advice strings of the snapshots taken so far.
+We assume that there is room : $H$ has at most $N^{\prime}-n$ keys and at most $K-\beta^{20A^{2}s}$ batches.
+ Claim 5.2 (one stage) . 
+ There is a history $H^{+}$ that extends $H$ by at most $n$ keys and at most $\beta^{20A^{2}s}$ batches such that 
+ (A) 
+ $v_{H^{+}}$ follows no member of the list, or 
+ (B) 
+ $v_{H^{+}}$ follows a member of the list, and $\operatorname{cost}(H^{+})-\operatorname{cost}(H)>21\,Tn$ . 
+ In case (A) the player has escaped.
+In case (B) it has stayed and paid.
+ Proof of the claim. 
+ The pinned scheme. 
+Let $Q$ be the union of the sets $Q_{v^{(i)}}$ and let $U^{\circ}$ be the union of the sets $U_{v^{(i)}}$ , over the members of the list.
+By Lemma   4.2 , 
+ $|Q|\leq c_{0}\,wqr\qquad\text{and}\qquad u/c_{0}\leq|U^{\circ}|\leq c_{0}\,wur.$ 
+ (4) 
+ We define a scheme $\mathcal{S}^{\circ}$ of depth $L-1$ on $U^{\circ}$ .
+Its advice strings are the pairs $(v,c)$ of an advice string $v\in V$ that follows a member of the list and an assignment $c$ of a word to every cell of $Q$ .
+The active keys for $(v,c)$ are the keys $x\in U^{\circ}\cap F(v)$ with $a(x,v)\in Q$ .
+The tree of such a key is $R^{v}_{x}$ in which every read of a cell $z\in Q$ is replaced by its subtree for the answer $c(z)$ .
+The first read is replaced, so the depth is at most $L-1$ .
+The scheme has $B^{\circ}:=B+w|Q|$ bits of advice.
+If $v$ follows the member $v^{(i)}$ of the list, then by Lemma   4.2 (b) at least $\varepsilon u/(c_{0}w)$ keys of $U_{v^{(i)}}\cap F(v)$ have their first cell under $v$ in $Q_{v^{(i)}}\subseteq Q$ .
+By ( 4 ), the density of $\mathcal{S}^{\circ}$ is therefore at least 
+ $\rho^{\circ}:=\frac{\varepsilon u/(c_{0}w)}{c_{0}\,wur}=\frac{\varepsilon}{c_{0}^{2}\,w^{2}r}.$ 
+ Let $M$ be a memory and let $v$ follow a member of the list.
+Then $(M,(v,M|_{Q}))$ is a state of $\mathcal{S}^{\circ}$ , where $M|_{Q}$ denotes the contents of the cells of $Q$ in $M$ , and it gives the same answers as the state $(M,v)$ of $\mathcal{S}$ on its active keys.
+Consequently, 
+ if $(M,v)$ is $\Lambda$ -valid for a set $X$ in $\mathcal{S}$ , then $(M,(v,M|_{Q}))$ is $\Lambda$ -valid for $X$ in $\mathcal{S}^{\circ}$ . 
+ (5) 
+ The pinned player. 
+We define a player $\mathcal{P}^{\circ}$ for $(\mathcal{S}^{\circ},X_{H},n)$ .
+A history $H^{\circ}$ of this game consists of batches of keys of $U^{\circ}$ outside $X_{H}$ with at most $n$ keys in total.
+Since there is room, the concatenation $HH^{\circ}$ is a history of $\mathcal{P}$ .
+Call $H^{\circ}$ calm if $v_{HH^{\prime\prime}}$ follows a member of the list for every prefix $H^{\prime\prime}$ of $H^{\circ}$ .
+The empty history is calm.
+For a calm history $H^{\circ}$ , the state of $\mathcal{P}^{\circ}$ is $(M,(v,M|_{Q}))$ , where $(M,v)$ is the state of $\mathcal{P}$ after $HH^{\circ}$ , and its cost is the cost $c_{HH^{\circ}}$ of $\mathcal{P}$ .
+For a history that is not calm, $\mathcal{P}^{\circ}$ takes the state of the longest calm prefix and the cost $0$ .
+In other words, $\mathcal{P}^{\circ}$ copies $\mathcal{P}$ until the first escape and stands still from then on.
+Its costs cover the changes of its memory, so it is a player. 
+ The inner use. 
+We apply the theorem for depth $L-1$ to $\mathcal{S}^{\circ}$ and $\mathcal{P}^{\circ}$ , with the slack $20As$ and the cost bound $21\,T$ (N2).
+It gives a history $H^{\circ}$ with at most $\beta^{A\cdot 20As}$ batches that $\mathcal{P}^{\circ}$ does not survive.
+If $H^{\circ}$ is not calm, let $H^{+}$ be $H$ followed by the shortest prefix of $H^{\circ}$ that is not calm; this is case (A).
+If $H^{\circ}$ is calm, let $H^{+}:=HH^{\circ}$ .
+Since there is room, $HH^{\prime\prime}$ is a short history for every prefix $H^{\prime\prime}$ of $H^{\circ}$ .
+The player $\mathcal{P}$ survives it, so its state after $HH^{\prime\prime}$ is $\Lambda$ -valid for $X_{HH^{\prime\prime}}$ , and by ( 5 ) so is the state of $\mathcal{P}^{\circ}$ after $H^{\prime\prime}$ .
+Since $\mathcal{P}^{\circ}$ does not survive $H^{\circ}$ , its cost on $H^{\circ}$ exceeds $21\,Tn$ .
+This cost is $\operatorname{cost}(HH^{\circ})-\operatorname{cost}(H)$ , and we are in case (B).
+∎ 
+ A chase.
+ A chase starts from a short history $G$ .
+Its list is at first $(v_{G})$ , and its current history is $G$ .
+The chase performs stages.
+Each stage replaces the current history $H$ by the history $H^{+}$ of Claim   5.2 , and in case (A) it appends $v_{H^{+}}$ to the list.
+In both cases the advice of the new current history follows a member of the list, as the next stage requires.
+After each stage we check two conditions, in this order.
+If the cost of the chase, $\operatorname{cost}(H)-\operatorname{cost}(G)$ , exceeds $D$ , the chase is abandoned .
+Otherwise, if the list has $r+1$ members, the chase is completed .
+In both cases the chase ends at the current history.
+ Claim 5.3 (one chase) . 
+ Consider a chase that starts from $G$ , and suppose that there was room before each of its stages so far. 
+ (i) 
+ If the chase has not ended, it has performed at most $2r-2$ stages. In particular, a chase ends after at most $2r-1$ stages. 
+ (ii) 
+ If the chase is completed, there is an advice string $v^{\prime}$ of the scheme $\mathcal{S}^{\prime}$ of Lemma   4.3 , for the $r$ and $D$ of Table   2 , such that the state $(M_{G},v^{\prime})$ of $\mathcal{S}^{\prime}$ is $(r+1)\Lambda$ -valid for $X_{G}$ . 
+ Proof of the claim. 
+ (i) Suppose that the chase has not ended.
+Then its cost is at most $D=20\,Trn$ .
+Every stage of type (B) adds more than $21\,Tn$ to the cost, so there were fewer than $r$ of them.
+The list has at most $r$ members, so there were at most $r-1$ stages of type (A). 
+ (ii) Let $H^{(0)}:=G$ , and for $j=1,\dots,r$ let $H^{(j)}$ be the current history after the $j$ th stage of type (A).
+Let $(M^{(j)},v^{(j)})$ be the state of $\mathcal{P}$ after $H^{(j)}$ ; these states are the snapshots.
+We check the hypotheses of Lemma   4.3 (N3) for $X:=X_{G}$ .
+(a) The costs of $\mathcal{P}$ cover the changes of its memory, so by the triangle inequality $\sum_{j}\operatorname{dist}(M^{(j-1)},M^{(j)})$ is at most the cost of the chase, which is at most $D$ .
+(b) The advice $v^{(j)}$ follows no earlier member of the list, so $\operatorname{agree}(v^{(i)},v^{(j)}) Observation   2.4 .
+The lemma gives $v^{\prime}$ .
+∎ 
+ 5.4 The replayed player and the contradiction
+ (a) A completed chase $v^{(0)}$ $v^{(1)}$ $v^{(2)}$ $v^{(r)}$ (A): escape (B): cost $>21Tn$ (A): escape (A): escape cost at most $D$ in total Lemma   4.3 : a state of depth $L-1$ with the memory of the first snapshot (b) The history of the player $\mathcal{P}$ abandoned completed $Y^{\prime}_{1}$ abandoned completed $Y^{\prime}_{2}$ completed $Y^{\prime}_{3}$ $\cdots$ $G_{0}$ $H_{0}$ $G_{1}$ $H_{1}$ $G_{2}$ $H_{2}$ $\Delta_{1}=\operatorname{cost}(G_{1})-\operatorname{cost}(G_{0})$ $\Delta_{2}$ 
+ Figure 6: (a) A chase consists of stages. A stage of type (A) ends with an escape and a new snapshot; a stage of type (B) costs the player more than $21\,Tn$ . A chase with $r$ escapes and cost at most $D$ is completed, and Lemma   4.3 turns its snapshots into one state of depth $L-1$ . (b) The history of $\mathcal{P}$ consists of chases and of the batches $Y^{\prime}_{i}$ of the outer adversary. The replayed player $\mathcal{P}^{\prime}$ answers the $i$ th batch with the state obtained from the first completed chase after it, which started at the history $G_{i}$ and ended at $H_{i}$ . 
+ Let $\mathcal{S}^{\prime}$ be the scheme of Lemma   4.3 for the $r$ and $D$ of Table   2 .
+It has depth $L-1$ .
+We define a player $\mathcal{P}^{\prime}$ for $(\mathcal{S}^{\prime},X_{0},N_{\mathrm{out}})$ , where $N_{\mathrm{out}}:=\lfloor N^{\prime}/2\rfloor$ , and we let $K_{\mathrm{out}}:=\beta^{A(s+1)}$ .
+ Let $(Y^{\prime}_{1},\dots,Y^{\prime}_{k})$ be a history of the new game: the batches $Y^{\prime}_{i}$ are disjoint sets of keys of $U$ outside $X_{0}$ with at most $N_{\mathrm{out}}$ keys in total.
+We build histories $G_{0},H_{0},G_{1},H_{1},\dots$ of the player $\mathcal{P}$ ( Figure   6 ).
+ • 
+ Start chases from the empty history, each from the history at which the previous one ended, until a chase is completed.
+Let $G_{0}$ be the history from which the completed chase started, and $H_{0}$ the history at which it ended.
+ • 
+ For $i=1,\dots,\min(k,K_{\mathrm{out}})$ : remove from $Y^{\prime}_{i}$ the keys that are in $X_{H_{i-1}}$ ; if keys remain, append them to $H_{i-1}$ as a batch.
+From the resulting history start chases as before, until a chase is completed.
+Let $G_{i}$ be the history from which the completed chase started, and $H_{i}$ the history at which it ended.
+ By Claim   5.3 (ii) there is an advice string $v^{\prime}_{i}$ such that $(M_{G_{i}},v^{\prime}_{i})$ is $(r+1)\Lambda$ -valid for $X_{G_{i}}$ in $\mathcal{S}^{\prime}$ .
+For $k\leq K_{\mathrm{out}}$ , the state of $\mathcal{P}^{\prime}$ after $(Y^{\prime}_{1},\dots,Y^{\prime}_{k})$ is the replayed state $(M_{G_{k}},v^{\prime}_{k})$ , and for $k\geq 1$ its cost is
+ $\Delta_{k}:=\operatorname{cost}(G_{k})-\operatorname{cost}(G_{k-1}).$ 
+ For $k>K_{\mathrm{out}}$ , the player $\mathcal{P}^{\prime}$ keeps the state that it has after the first $K_{\mathrm{out}}$ batches, at cost $0$ .
+ Claim 5.4 (room) . 
+ In the construction of $G_{0},H_{0},\dots,G_{k},H_{k}$ for $k\leq K_{\mathrm{out}}$ , there is room before every stage, fewer than $N^{\prime}/(20rn)$ chases are abandoned, and all histories that occur are short histories of $\mathcal{P}$ . 
+ Proof of the claim. 
+ We go through the stages of the construction in order.
+Consider the beginning of a stage, and assume that there was room before every earlier stage.
+Then all earlier histories are short.
+Every chase so far, including the one in progress, has had fewer than $2r$ stages by Claim   5.3 (i), and every stage has added at most $n$ keys and at most $\beta^{20A^{2}s}$ batches.
+Let $f$ be the number of chases that have been abandoned.
+The history at which the last of them ended is short, so $\mathcal{P}$ survives it and its cost is at most $TN^{\prime}$ .
+The abandoned chases are disjoint parts of this history and each has cost more than $D=20\,Trn$ .
+Hence $f 
+ $\frac{N^{\prime}}{2}+\Bigl(\frac{N^{\prime}}{20rn}+K_{\mathrm{out}}+1\Bigr)\cdot 2rn\;\leq\;N^{\prime}-n$ 
+ keys and at most 
+ $K_{\mathrm{out}}+\Bigl(\frac{N^{\prime}}{20rn}+K_{\mathrm{out}}+1\Bigr)\cdot 2r\,\beta^{20A^{2}s}\;\leq\;K-\beta^{20A^{2}s}$ 
+ batches (N5).
+So the current history is a short history of $\mathcal{P}$ , there is room before the stage, and the history after the stage is short.
+This applies in particular to the first stage after the keys of a batch $Y^{\prime}_{i}$ have been appended.
+Since fewer than $N^{\prime}/(20rn)$ chases are abandoned, each of the histories $G_{i}$ and $H_{i}$ is reached.
+∎ 
+ Proof of Theorem   5.1 . 
+ The case $L=0$ was treated above.
+For $L\geq 1$ we continue with the set-up and show that $\mathcal{P}^{\prime}$ survives every history with at most $K_{\mathrm{out}}$ batches.
+This contradicts the theorem for depth $L-1$ , applied to $\mathcal{S}^{\prime}$ and $\mathcal{P}^{\prime}$ with the slack $s+1$ , the cost bound $4\,T$ and $(r+1)\Lambda$ in place of $\Lambda$ (N4). 
+ Let $(Y^{\prime}_{1},\dots,Y^{\prime}_{k})$ be a history of $\mathcal{P}^{\prime}$ with $k\leq K_{\mathrm{out}}$ .
+First, $\mathcal{P}^{\prime}$ is a player: the history $G_{i-1}$ is a prefix of $G_{i}$ , and the costs of $\mathcal{P}$ cover the changes of its memory, so $\Delta_{i}\geq\operatorname{dist}(M_{G_{i-1}},M_{G_{i}})$ by the triangle inequality.
+Second, its states are valid.
+The set $X_{G_{i}}$ contains $X_{0}$ and the batches $Y^{\prime}_{1},\dots,Y^{\prime}_{i}$ , because the keys of $Y^{\prime}_{i}$ are either in $X_{H_{i-1}}$ or are appended to $H_{i-1}$ .
+The state $(M_{G_{i}},v^{\prime}_{i})$ is $(r+1)\Lambda$ -valid for $X_{G_{i}}$ , hence by Observation   2.4 also for $X_{0}\cup Y^{\prime}_{1}\cup\dots\cup Y^{\prime}_{i}$ .
+Third, its cost is small.
+The history $H_{k}$ is short by Claim   5.4 , so $\mathcal{P}$ survives it, and 
+ $\sum_{i=1}^{k}\Delta_{i}\;=\;\operatorname{cost}(G_{k})-\operatorname{cost}(G_{0})\;\leq\;\operatorname{cost}(H_{k})\;\leq\;TN^{\prime}\;\leq\;4\,TN_{\mathrm{out}},$ 
+ where the last step uses $N^{\prime}\geq 2$ .
+So $\mathcal{P}^{\prime}$ survives $(Y^{\prime}_{1},\dots,Y^{\prime}_{k})$ .
+∎ 
+ 5.5 Bookkeeping
+ This subsection verifies the inequalities (N1)–(N5).
+It contains no ideas and can be skipped.
+Every inequality compares powers of $\beta$ , and we use the following facts without mention: $w,C,T\leq\beta$ ; $A\geq 4$ and $s\geq 1$ ; $r+1\leq 2r$ ; and $\beta\geq\beta_{0}$ , where we take $\beta_{0}:=c_{0}^{3}$ .
+So a constant factor of at most $c_{0}^{3}$ is absorbed by one factor $\beta$ .
+By (H3), $N\geq\beta^{80A^{2}s}$ .
+So the rounding in the definitions of $n$ , $q$ and $N_{\mathrm{out}}$ loses at most a factor $2$ , and $w\leq\beta\leq N/\beta^{40A^{2}s}$ , which gives $B+w\leq 2N/\beta^{40A^{2}s}$ by (H2).
+Also $2^{w}\geq|U|\geq\beta^{80A^{2}s}\Lambda N$ by (H3).
+ (N1) The hypotheses of Lemma   4.2 .
+ Clearly $1\leq q\leq N\leq S$ and $\varepsilon\leq\rho/2$ .
+Since $1/\varepsilon\leq 16r^{2}/\rho\leq 16\beta^{8As+s}$ ,
+ $\frac{c_{0}\,w(B+w)}{\varepsilon}\;\leq\;32c_{0}\,\beta^{\,1+8As+s-40A^{2}s}\,N\;\leq\;\frac{N}{2\beta^{22A^{2}s}}\;\leq\;q,$ 
+ because $18A^{2}s\geq 8As+s+3$ .
+For $u$ we use (H3):
+ $u\;=\;\frac{\varepsilon q\,|U|}{Sw}\;\geq\;\frac{\beta^{-s}}{16\beta^{8As}}\cdot\frac{N}{2\beta^{22A^{2}s}}\cdot\frac{\beta^{80A^{2}s}\Lambda N}{\beta^{2}N}\;\geq\;\beta^{50A^{2}s}\Lambda N,$ 
+ (6) 
+ because $8A^{2}s\geq 8As+s+3$ .
+In particular $u\geq N\geq q\geq c_{0}\,w(B+w)/\varepsilon$ .
+ (N2) The inner use.
+ We check the hypotheses of the theorem for depth $L-1$ , the scheme $\mathcal{S}^{\circ}$ on $U^{\circ}$ , the slack $s^{\circ}:=20As$ and the cost bound $21\,T$ .
+First, $\beta\geq 21^{L-1}\cdot 21\,T$ .
+Since there is room, $|X_{H}|+n\leq|X_{0}|+N^{\prime}\leq N$ , and $n\geq 1$ .
+For (H1),
+ $\rho^{\circ}\;=\;\frac{\varepsilon}{c_{0}^{2}\,w^{2}r}\;\geq\;\frac{\rho}{16c_{0}^{2}\,r^{3}w^{2}}\;\geq\;\beta^{-(s+12As+3)}\;\geq\;\beta^{-20As}\qquad\text{and}\qquad n\;\geq\;\frac{N}{2\beta^{8As}}\;\geq\;\frac{N}{\beta^{20As}}.$ 
+ For (H2), by ( 4 ),
+ $B^{\circ}\;\leq\;B+c_{0}\,w^{2}qr\;\leq\;\frac{N}{\beta^{40A^{2}s}}+\frac{c_{0}\,\beta^{2+4As}\,N}{\beta^{22A^{2}s}}\;\leq\;\frac{N}{\beta^{20A^{2}s}}\;=\;\frac{N}{\beta^{As^{\circ}}},$ 
+ because $2A^{2}s\geq 4As+3$ .
+For (H3), $N\geq\beta^{40A^{2}s}=\beta^{2As^{\circ}}$ , and $|U^{\circ}|\geq u/c_{0}\geq\beta^{40A^{2}s}\Lambda N$ by ( 4 ) and ( 6 ).
+ (N3) The hypotheses of Lemma   4.3 .
+ We have $r=\beta^{4As}\geq 10\beta^{s}\geq 10/\rho$ .
+Further, $S=CN\leq\beta N\leq 2^{w}$ , $r\leq N\leq 2^{w}$ , and $1\leq D=20\,Trn\leq 20\beta^{1+4As-8As}N\leq N$ .
+ (N4) The outer use.
+ We check the hypotheses of the theorem for depth $L-1$ , the scheme $\mathcal{S}^{\prime}$ on $U$ , the slack $s+1$ , the cost bound $4\,T$ and $\Lambda^{\prime}:=(r+1)\Lambda$ .
+First, $\beta\geq 21^{L-1}\cdot 4\,T$ , and $|X_{0}|+N_{\mathrm{out}}\leq N$ with $N_{\mathrm{out}}\geq 1$ .
+For (H1), the density of $\mathcal{S}^{\prime}$ is $\rho/3\geq\beta^{-(s+1)}$ , and $N_{\mathrm{out}}\geq N^{\prime}/3\geq N/\beta^{s+1}$ .
+For (H2) we bound the three parts of $B^{\prime}=(r+1)B+c_{0}Sw/(\rho r)+c_{0}Dw$ separately.
+Each is at most a third of $N/\beta^{A(s+1)}$ :
+ $(r+1)B\leq 2\beta^{4As-40A^{2}s}\,N,\qquad\frac{c_{0}\,Sw}{\rho r}\leq c_{0}\,\beta^{s+2-4As}\,N,\qquad c_{0}\,Dw\leq 20c_{0}\,\beta^{2-4As}\,N,$ 
+ and the exponents satisfy $40A^{2}s-4As\geq A(s+1)+1$ and $4As-s-2\geq A(s+1)+1$ .
+For (H3), $N\geq\beta^{2A(s+1)}$ , and $|U|\geq\beta^{80A^{2}s}\Lambda N\geq\beta^{2A(s+1)}\cdot 2r\Lambda N\geq\beta^{2A(s+1)}\Lambda^{\prime}N$ .
+ (N5) Room.
+ By (H1), $N^{\prime}\geq N/\beta^{s}\geq\beta^{79A^{2}s}$ , and $n\leq N/\beta^{8As}\leq N^{\prime}/10$ .
+The number of chases is at most $N^{\prime}/(20rn)+K_{\mathrm{out}}+1$ .
+For the keys,
+ $\frac{N^{\prime}}{20rn}\cdot 2rn=\frac{N^{\prime}}{10}\qquad\text{and}\qquad(K_{\mathrm{out}}+1)\cdot 2rn\;\leq\;4\beta^{A(s+1)+4As-8As}\,N\;\leq\;\frac{N}{10\beta^{s}}\;\leq\;\frac{N^{\prime}}{10},$ 
+ because $3As\geq A+s+2$ .
+So the number of keys is at most $N^{\prime}/2+N^{\prime}/10+N^{\prime}/10\leq N^{\prime}-n$ .
+For the batches, $N^{\prime}/(20rn)\leq N/(20rn)\leq\beta^{4As}$ and $K_{\mathrm{out}}+1\leq\beta^{4As}$ , so the number of chases is at most $2\beta^{4As}$ and the number of batches is at most
+ $\beta^{A(s+1)}+2\beta^{4As}\cdot 2\beta^{4As}\cdot\beta^{20A^{2}s}\;\leq\;\beta^{20A^{2}s+8As+1}\;\leq\;\beta^{40A^{2}s}-\beta^{20A^{2}s}\;=\;K-\beta^{20A^{2}s}.$ 
+ 6 Lower bounds for data structures
+ We return from the game to data structures and prove the theorems of the introduction.
+Recall that $\widehat{N}=\min(N,2^{w}/N)$ , that $\Phi=\log_{w}\widehat{N}$ is the headroom, that $A_{d}=\frac{1}{40}\cdot 160^{2^{d}}$ , and that $\beta_{0}$ is the constant of Theorem   5.1 .
+ 6.1 The trade-off
+ Theorem 6.1 (trade-off, general form) . 
+ Let $d\geq 1$ be an integer, and let $\beta\geq\max(\beta_{0},w,C)$ be an integer with $\beta^{2A_{d}}\leq\widehat{N}$ .
+Consider a structure with $S=CN$ cells. 
+ (a) 
+ Worst-case lookups. 
+Suppose that after every sequence of at most $N$ insertions every lookup answers correctly and makes at most $d$ probes.
+If $\beta\geq 21^{d}$ , then during some sequence of at most $N$ insertions the structure changes cells more than $(\beta/21^{d})\,N$ times in total. 
+ (b) 
+ Amortized lookups. 
+Let $t_{\mathrm{ins}}\geq 0$ and $t_{\mathrm{look}}\geq 0$ be real numbers with $\lfloor 2t_{\mathrm{look}}\rfloor+1=d$ .
+Suppose that the structure is correct on every sequence of $m\in[N,2N]$ operations and makes at most $t_{\mathrm{ins}}m_{\mathrm{ins}}+t_{\mathrm{look}}m_{\mathrm{look}}$ probes on it, where $m_{\mathrm{ins}}$ is the number of insertions and $m_{\mathrm{look}}$ the number of lookups of the sequence.
+Then 
+ $t_{\mathrm{ins}}\;>\;\frac{\beta}{2(d+1)\,21^{d}}-2.$ 
+ Part (a) charges an insertion only for the cells that it changes, and it allows lookups to write.
+Part (b) counts all probes and lets the lookups be fast only on average.
+In both parts the best choice is $\beta=\lfloor\widehat{N}^{1/(2A_{d})}\rfloor$ .
+This choice satisfies $\beta\geq w$ exactly when the headroom $\Phi$ is at least $2A_{d}$ , and this is how $\Phi$ enters.
+For constant $d$ and large $\Phi$ , an insertion then costs $\widehat{N}^{\,2^{-O(2^{d})}}$ .
+ Proof of Theorem   6.1 (a) . 
+ Let $\mathcal{S}$ and the player be as in Lemma   2.6 .
+We apply Theorem   5.1 with $L:=d$ , $s:=1$ , $T:=\beta/21^{d}$ , $\Lambda:=1$ , $X_{0}:=\emptyset$ and $N^{\prime}:=N$ .
+The scheme has $U=\mathcal{W}$ , $B=0$ and $\rho=1$ .
+Hypotheses (H1) and (H2) are clear, and (H3) holds because $\beta^{2A_{d}}\leq N$ and $\beta^{2A_{d}}N\leq 2^{w}$ .
+So the player does not survive some history $H$ .
+Its states are $1$ -valid, so $\operatorname{cost}(H)>TN$ , and Lemma   2.6 gives the sequence of insertions.
+∎ 
+ For part (b) we first make the lookups fast in the worst case.
+The player performs extra lookups until the memory is in a state in which every lookup is fast.
+This is the only place where it matters that lookups may change the memory.
+ Lemma 6.2 (cleaning) . 
+ Let $t_{\mathrm{ins}}$ , $t_{\mathrm{look}}$ and $d$ be as in Theorem   6.1 (b) , let $k:=\lceil t_{\mathrm{ins}}\rceil+1$ and $N^{\prime}:=\lfloor(N-1)/k\rfloor$ , and assume that $N>2k+2$ .
+Let $\mathcal{D}$ be a structure that satisfies the hypothesis of Theorem   6.1 (b) , and let $\mathcal{S}$ be the scheme of Lemma   2.6 .
+Then there is a player for $(\mathcal{S},\emptyset,N^{\prime})$ such that, for every history $H$ , its state is $1$ -valid for $X_{H}$ and $\operatorname{cost}(H)\leq 2(d+1)k\,N^{\prime}$ . 
+ Proof. 
+ Call a memory clean if every lookup makes at most $d$ probes on it.
+To clean the memory means to repeat the following step until the memory is clean: perform the lookup of the smallest key whose lookup makes more than $d$ probes. 
+ The player is defined as follows.
+Clean the initial memory.
+For every batch of the history, insert its keys in increasing order and then clean the memory.
+Let $M_{H}$ be the memory at the end, and let $c_{H}$ be the number of probes of the insertions of the last batch and of the cleaning lookups after them.
+A cell that changes is written by a probe, so $c_{H}\geq\operatorname{dist}(M_{H^{-}},M_{H})$ . 
+ Fewer than $N$ cleaning lookups are performed in total; in particular, every cleaning ends.
+Suppose not, and consider the sequence of all operations up to the $N$ th cleaning lookup.
+It has $m_{\mathrm{ins}}\leq N^{\prime}$ insertions and $m_{\mathrm{look}}=N$ lookups, so its length is in $[N,2N]$ .
+Every cleaning lookup makes at least $d+1$ probes, so the structure makes at least $(d+1)N$ probes.
+The hypothesis allows at most $t_{\mathrm{ins}}N^{\prime}+t_{\mathrm{look}}N 
+ Let $\Pi_{H}$ be the sequence of all operations that the player performs for the history $H$ .
+It has at most $N^{\prime}+N-1\leq 2N-2$ operations.
+Let $x$ be a key.
+Append $\mathrm{Lookup}(x)$ to $\Pi_{H}$ , and then further lookups until the length is at least $N$ .
+The structure is correct on this sequence, so $\mathrm{Lookup}(x)$ answers correctly on $M_{H}$ .
+It makes at most $d$ probes, because $M_{H}$ is clean.
+By Lemma   2.1 , $R_{x}(M_{H})=1$ exactly for $x\in X_{H}$ , and the state is $1$ -valid for $X_{H}$ . 
+ For the cost, append lookups to $\Pi_{H}$ until the length $m$ is at least $N$ .
+Then $m\leq 2N-2$ , and $\operatorname{cost}(H)$ is at most the number of probes on this sequence, which is at most 
+ $t_{\mathrm{ins}}N^{\prime}+t_{\mathrm{look}}\cdot 2N\; 
+ Here we used $2t_{\mathrm{look}} 2k+2$ .
+∎ 
+ Proof of Theorem   6.1 (b) . 
+ Suppose that $t_{\mathrm{ins}}\leq\beta/(2(d+1)21^{d})-2$ .
+Then $k=\lceil t_{\mathrm{ins}}\rceil+1 2k+2$ , and $N^{\prime}=\lfloor(N-1)/k\rfloor\geq N/(4k)\geq N/\beta$ .
+We apply Theorem   5.1 to the scheme and the player of Lemma   6.2 , with $L:=d$ , $s:=1$ , $T:=2(d+1)k$ , $\Lambda:=1$ and $X_{0}:=\emptyset$ .
+The hypotheses hold as in part (a), and $\beta\geq 21^{d}\,T$ .
+So the player does not survive some history, but by Lemma   6.2 it survives all of them.
+∎ 
+ 6.2 Proofs of the theorems of the introduction
+ Proof of Theorem   1.2 . 
+ Let $w=2\lceil\log_{2}N\rceil$ , so that $\widehat{N}=N$ , and let $d$ and $C$ be fixed.
+Put $\beta:=\lfloor N^{1/(2A_{d})}\rfloor$ .
+If $N$ is large enough, then $\beta\geq\max(\beta_{0},w,C,21^{d})$ , and Theorem   6.1 (a) gives a sequence of at most $N$ insertions with more than $(\beta/21^{d})N$ changes.
+This is at least $N^{1+\varepsilon_{d}}$ for $\varepsilon_{d}:=1/(4A_{d})$ and large $N$ .
+∎ 
+ The next theorem is the explicit form of Theorem   1.3 (a), and hence of Theorem   1.1 .
+ Theorem 6.3 (no constant time, explicit form) . 
+ Let $C\geq 1$ .
+For all sufficiently large $N$ and every $w\geq\log_{2}N$ with $\Phi\geq 2^{32}$ , every structure with $CN$ cells errs or makes more than 
+ $\Bigl(\tfrac{1}{2}\log_{2}\log_{2}\Phi-\tfrac{5}{2}\Bigr)\cdot m$ 
+ probes on some sequence of $m\in[N,2N]$ operations. 
+ Proof. 
+ Let $T:=\frac{1}{2}\log_{2}\log_{2}\Phi-\frac{5}{2}$ ; then $T\geq 0$ .
+Suppose that some structure is correct and makes at most $Tm$ probes on every sequence of $m\in[N,2N]$ operations.
+This is the hypothesis of Theorem   6.1 (b) with $t_{\mathrm{ins}}=t_{\mathrm{look}}=T$ and $d:=\lfloor 2T\rfloor+1$ .
+We choose $\beta$ and show that $T\leq\beta/(2(d+1)21^{d})-2$ , which contradicts the theorem. 
+ Since $d\leq 2T+1=\log_{2}\log_{2}\Phi-4$ , we have $2^{d}\leq\frac{1}{16}\log_{2}\Phi$ .
+Hence $A_{d} 
+ $\frac{\beta}{2(d+1)\,21^{d}}-2\;\geq\;\frac{w^{3}}{2(\log_{2}w)^{6}}-2\;\geq\;\log_{2}w\;\geq\;T.\qed$ 
+ Proof of Theorem   1.3 (a) and of Theorem   1.1 . 
+ For $\Phi\geq 2^{64}$ , the number of probes in Theorem   6.3 is more than $(\frac{1}{2}\log_{2}\log_{2}\Phi-\frac{5}{2})N\geq\frac{1}{12}N\log_{2}\log_{2}\Phi$ .
+This is Theorem   1.3 (a).
+For $w=2\lceil\log_{2}N\rceil$ we have $\Phi=\log_{2}N/\log_{2}w=(1-o(1))\log_{2}N/\log_{2}\log_{2}N$ , so $\log_{2}\log_{2}\Phi=(1-o(1))\log_{2}\log_{2}\log_{2}N$ .
+This is Theorem   1.1 .
+∎ 
+ Observation 6.4 . 
+ Let $w=w(N)\geq\log_{2}N$ .
+Then $\Phi\to\infty$ as $N\to\infty$ if and only if 
+ $\frac{w-\log_{2}N}{\log_{2}\log_{2}N}\to\infty\qquad\text{and}\qquad\frac{\log_{2}w}{\log_{2}N}\to 0.$ 
+ Proof. 
+ By definition, $\Phi\to\infty$ if and only if $\log_{2}N/\log_{2}w\to\infty$ and $(w-\log_{2}N)/\log_{2}w\to\infty$ .
+The first condition is the second condition of the observation.
+Since $\log_{2}w\geq\log_{2}\log_{2}N$ , the condition $(w-\log_{2}N)/\log_{2}w\to\infty$ implies the first condition of the observation.
+For the converse, assume both conditions of the observation.
+If $w\leq 2\log_{2}N$ , then $\log_{2}w\leq 2\log_{2}\log_{2}N$ and $(w-\log_{2}N)/\log_{2}w\geq\frac{1}{2}(w-\log_{2}N)/\log_{2}\log_{2}N$ .
+If $w>2\log_{2}N$ , then $(w-\log_{2}N)/\log_{2}w>w/(2\log_{2}w)$ .
+Both lower bounds tend to infinity.
+∎ 
+ Proof of Theorem   1.3 (b) . 
+ Let $\Phi\leq c$ for a constant $c\geq 1$ .
+Then $\log_{2}N\leq c\log_{2}w$ or $w-\log_{2}N\leq c\log_{2}w$ .
+In the first case $w\geq N^{1/c}$ , and dynamic fusion trees  [ PT14 ] take $O(\log N/\log w)=O(c)$ time per operation in linear space.
+In the second case either $w\leq 2\log_{2}N$ , and then $w\leq\log_{2}N+2c\log_{2}\log_{2}N$ and Proposition   A.1 applies with $\lceil 2c\rceil$ in place of $c$ if $N$ is large; or $w>2\log_{2}N$ , and then $w 
+ Corollary 6.5 (long sequences and start-up costs) . 
+ Let $C\geq 1$ .
+In both parts below, sequences may contain insertions, deletions and lookups, start from the empty set, and keep at most $N$ keys in the set at all times; the initial memory is arbitrary. 
+ (a) 
+ For all sufficiently large $N$ , every $w\geq\log_{2}N$ with $\Phi\geq 2^{32}$ , every structure with $CN$ cells and every integer $m_{0}\geq N$ , some such sequence of $m\in[m_{0},m_{0}+3N)$ operations makes the structure err or make more than 
+ $\Bigl(\tfrac{1}{4}\log_{2}\log_{2}\Phi-\tfrac{5}{4}\Bigr)\cdot m$ 
+ probes.
+In particular, for $\Phi\geq 2^{64}$ and every real $P\geq 0$ , some such sequence makes the structure err or make more than $P+\frac{1}{48}(\log_{2}\log_{2}\Phi)\cdot m$ probes. 
+ (b) 
+ Let $w=2\lceil\log_{2}N\rceil$ and $d\geq 1$ , and let $\varepsilon_{d}>0$ be as in Theorem   1.2 .
+For all sufficiently large $N$ , every integer $m_{0}\geq N$ , and every structure with $CN$ cells in which, after every such sequence of insertions and deletions, every lookup answers correctly and makes at most $d$ probes, some such sequence of $m\in[m_{0},m_{0}+2N)$ insertions and deletions changes cells at least $\frac{1}{2}N^{\varepsilon_{d}}\cdot m$ times. 
+ Proof. 
+ (a) Let $N$ be large enough for Theorem   6.3 , and put $T:=\frac{1}{2}\log_{2}\log_{2}\Phi-\frac{5}{2}\geq 0$ ; the threshold on $N$ depends only on $C$ , not on the structure or its initial memory.
+Build the sequence in rounds from the empty sequence and the initial memory of the structure, maintaining that the set is empty at the start of every round.
+While the length so far is less than $m_{0}$ , apply Theorem   6.3 to the structure with its current memory as the initial memory.
+This gives a sequence $\Gamma$ of $m^{\prime}\in[N,2N]$ insertions of distinct keys and lookups.
+If the structure errs on $\Gamma$ , append $\Gamma$ , pad with lookups if needed to reach length $m_{0}$ , and stop; the total length lies in $[m_{0},m_{0}+2N)$ .
+Otherwise $\Gamma$ leaves a set $Y$ of at most $N$ keys in the structure and costs more than $Tm^{\prime}$ probes.
+Append $\Gamma$ and delete each key of $Y$ once, in increasing order.
+This restores the empty set, adds $s:=m^{\prime}+|Y|\in[N,3N]$ operations with $s\leq 2m^{\prime}$ , and adds more than $Tm^{\prime}\geq\frac{1}{2}Ts$ probes.
+After at most $\lceil m_{0}/N\rceil$ rounds the length reaches $m\in[m_{0},m_{0}+3N)$ , with more than $\frac{1}{2}Tm$ probes in total.
+For $\Phi\geq 2^{64}$ we have $\frac{1}{2}T\geq\frac{1}{24}\log_{2}\log_{2}\Phi$ , so taking $m_{0}:=\max\bigl(N,\lceil 48P/\log_{2}\log_{2}\Phi\rceil\bigr)$ gives the second claim. 
+ (b) Run the same loop with Theorem   1.2 in place of Theorem   6.3 .
+From the current memory, Theorem   1.2 gives $m^{\prime}\in[1,N]$ insertions of distinct keys that change cells at least $N^{1+\varepsilon_{d}}$ times; deleting those $m^{\prime}$ keys restores the empty set, adds $2m^{\prime}\in[2,2N]$ operations in total, and adds at least $N^{1+\varepsilon_{d}}\geq\frac{1}{2}N^{\varepsilon_{d}}\cdot 2m^{\prime}$ changes.
+Stopping once the length is at least $m_{0}$ gives $m\in[m_{0},m_{0}+2N)$ and at least $\frac{1}{2}N^{\varepsilon_{d}}\cdot m$ changes.
+∎ 
+ Corollary 6.6 (slightly more space) . 
+ Let $w=2\lceil\log_{2}N\rceil$ , and let $\varepsilon>0$ be a sufficiently small constant.
+For all sufficiently large $N$ , every structure with at most $N^{1+\varepsilon}$ cells errs or makes more than $c\,\log\log(1/\varepsilon)\cdot m$ probes on some sequence of $m\in[N,2N]$ operations, where $c>0$ is an absolute constant. 
+ Proof. 
+ Theorem   6.1 allows any number $C$ of cells per key with $C\leq\beta$ .
+Let $C:=\lceil N^{\varepsilon}\rceil$ , and let $d$ be the largest integer with $160^{2^{d}}\leq 1/(4\varepsilon)$ , so that $d=\Omega(\log\log(1/\varepsilon))$ and $1/(2A_{d})>2\varepsilon$ .
+Then $\beta:=\lfloor N^{1/(2A_{d})}\rfloor$ is at least $\max(\beta_{0},w,C)$ for large $N$ , and $\beta/(2(d+1)21^{d})-2$ tends to infinity with $N$ .
+By Theorem   6.1 (b) with $t_{\mathrm{ins}}=t_{\mathrm{look}}:=(d-1)/2$ , the structure cannot be correct with at most $\frac{d-1}{2}m$ probes on all sequences of $m\in[N,2N]$ operations.
+∎ 
+ Remarks.
+ A program for a random-access machine with word length $w$ that uses $O(N)$ words of memory is a structure in the sense of Section   2 .
+Each of its steps reads or writes a constant number of words; for fixed $N$ and $w$ there are finitely many memories and operations, so a program that halts on every reachable memory gives finite decision trees once unreachable branches are cut off.
+So all lower bounds hold for the running time on such a machine, whatever its instruction set, up to a constant factor.
+They hold for every fixed initial content of the memory, and the decision trees may depend arbitrarily on $N$ and $w$ : the structure is not charged for preprocessing the empty set or for reading any fixed table computed during preprocessing, and by Corollary   6.5 no additive start-up cost reduces the amortized bound when deletions are allowed.
+ 7 Open problems
+ The true complexity.
+ For keys of $c\log_{2}N$ bits with a constant $c>1$ , the amortized time of the best deterministic dictionary with $O(N)$ words lies between $\Omega(\log\log\log N)$ and $O\bigl((\log\log N)^{2}/\log\log\log N\bigr)$   [ AT07 ] .
+We do not know which bound is closer to the truth.
+The triple logarithm comes from the squaring in Section   3.5 : the pinned scheme has density about $1/r^{3}$ , and this multiplies the exponent $A_{L}$ by itself.
+In Sundar’s restricted model the corresponding exponent only doubles with every probe, which gives $\Omega(\log\log N)$   [ Sun91 ] .
+If the exponent in Theorem   5.1 could be made to grow like $2^{O(L)}$ , the same argument would give $\Omega(\log\log N)$ in the cell-probe model.
+ The trade-off.
+ With lookups in time $O(d)$ , insertions in time $O(N^{1/d})$ are possible  [ HMP01 ] , and by Theorem   6.1 they cost at least $N^{1/(2A_{d})}$ , up to the factor $21^{d}$ , where $2A_{d}=2^{O(2^{d})}$ .
+For constant $d$ the truth lies between these bounds.
+When $d$ grows with $N$ , exponential search trees  [ AT07 ] show that the exponent $2A_{d}$ of Theorem   6.1 cannot be replaced by anything smaller than $2^{\Omega(\sqrt{d\log d})}$ .
+What is the right exponent?
+ Space.
+ With $N^{1+\varepsilon}$ cells a trie achieves $O(1/\varepsilon)$ time, and Corollary   6.6 gives $\Omega(\log\log(1/\varepsilon))$ .
+For longer keys, the question that Sundar posed in 1991 asks for constant amortized time in space polynomial in $N$   [ Sun91 ] , and it remains open.
+For dictionaries that store a value of $w$ bits with every key, collisions of two keys are already an obstacle ( Section   1.2 ), and one can hope for better exponents and for bounds with polynomial space.
+This paper does not treat these variants.
+ References
+ [ANS10] 
+Y. Arbitman, M. Naor, and G. Segev.
+ Backyard cuckoo hashing: Constant worst-case operations with a succinct representation.
+ In Proceedings of the 51st Annual IEEE Symposium on Foundations of Computer Science (FOCS) , pages 787–796, 2010.
+ [AT07] 
+A. Andersson and M. Thorup.
+ Dynamic ordered sets with exponential search trees.
+ Journal of the ACM , 54(3), Article 13, 2007.
+ [DKM+94] 
+M. Dietzfelbinger, A. Karlin, K. Mehlhorn, F. Meyer auf der Heide, H. Rohnert, and R. E. Tarjan.
+ Dynamic perfect hashing: Upper and lower bounds.
+ SIAM Journal on Computing , 23(4):738–761, 1994.
+ [FKS84] 
+M. L. Fredman, J. Komlós, and E. Szemerédi.
+ Storing a sparse table with $O(1)$ worst case access time.
+ Journal of the ACM , 31(3):538–544, 1984.
+ [FS89] 
+M. L. Fredman and M. E. Saks.
+ The cell probe complexity of dynamic data structures.
+ In Proceedings of the 21st Annual ACM Symposium on Theory of Computing (STOC) , pages 345–354, 1989.
+ [HMP01] 
+T. Hagerup, P. B. Miltersen, and R. Pagh.
+ Deterministic dictionaries.
+ Journal of Algorithms , 41(1):69–85, 2001.
+ [Hoe63] 
+W. Hoeffding.
+ Probability inequalities for sums of bounded random variables.
+ Journal of the American Statistical Association , 58(301):13–30, 1963.
+ [Kus22] 
+W. Kuszmaul.
+ A hash table without hash functions, and how to get the most out of your random bits.
+ In Proceedings of the 63rd Annual IEEE Symposium on Foundations of Computer Science (FOCS) , pages 991–1001, 2022.
+ [LLYZ23] 
+T. Li, J. Liang, H. Yu, and R. Zhou.
+ Tight cell-probe lower bounds for dynamic succinct dictionaries.
+ In Proceedings of the 64th Annual IEEE Symposium on Foundations of Computer Science (FOCS) , pages 1842–1862, 2023.
+ [MNR89] 
+K. Mehlhorn, S. Näher, and M. Rauch.
+ On the complexity of a game related to the dictionary problem.
+ In Proceedings of the 30th Annual IEEE Symposium on Foundations of Computer Science (FOCS) , pages 546–548, 1989.
+ [PD06] 
+M. Pătraşcu and E. D. Demaine.
+ Logarithmic lower bounds in the cell-probe model.
+ SIAM Journal on Computing , 35(4):932–963, 2006.
+ [PT06] 
+M. Pătraşcu and M. Thorup.
+ Time-space trade-offs for predecessor search.
+ In Proceedings of the 38th Annual ACM Symposium on Theory of Computing (STOC) , pages 232–240, 2006.
+ [PT14] 
+M. Pătraşcu and M. Thorup.
+ Dynamic integer sets with optimal rank, select, and predecessor search.
+ In Proceedings of the 55th Annual IEEE Symposium on Foundations of Computer Science (FOCS) , pages 166–175, 2014.
+ [Sun91] 
+R. Sundar.
+ A lower bound for the dictionary problem under a hashing model.
+ In Proceedings of the 32nd Annual IEEE Symposium on Foundations of Computer Science (FOCS) , pages 612–621, 1991.
+ [Tho13] 
+M. Thorup.
+ Mihai Pătraşcu: Obituary and open problems.
+ ACM SIGACT News , 44(1):110–114, 2013. Also in Bulletin of the EATCS , 109:7–13, 2013.
+ [Yao77] 
+A. C.-C. Yao.
+ Probabilistic computations: Toward a unified measure of complexity.
+ In Proceedings of the 18th Annual IEEE Symposium on Foundations of Computer Science (FOCS) , pages 222–227, 1977.
+ [Yao81] 
+A. C.-C. Yao.
+ Should tables be sorted?
+ Journal of the ACM , 28(3):615–628, 1981.
+ Appendix A Constant time for short keys
+ This appendix proves the upper bound for short keys in Theorem   1.3 (b).
+In this appendix sequences of operations may contain deletions, and the set contains at most $N$ keys at any time.
+ Proposition A.1 (short keys) . 
+ Let $c\geq 1$ be an integer.
+For all sufficiently large $N$ and every $w$ with $\log_{2}N\leq w\leq\log_{2}N+c\log_{2}\log_{2}N$ , there is a deterministic structure with $(4c+3)N$ cells of $w$ bits that is correct on every sequence of $m\leq 2N$ insertions, deletions and lookups, starting from the empty set, and makes at most $(6c+2)\,m$ probes on it. 
+ Proof. 
+ Let $t:=\lceil\log_{2}N\rceil$ and $\ell:=w-t$ , so that $0\leq\ell\leq c\log_{2}\log_{2}N$ .
+We split a key into its first $t$ bits, the bucket , and its last $\ell$ bits, the remainder .
+There are $2^{t} 
+ Case $2^{\ell}\leq w$ . 
+We use one cell for every bucket.
+The cell holds a vector of $2^{\ell}$ bits, one for every remainder, and a bit is $1$ if the key with this bucket and this remainder is in the set.
+A lookup makes one probe, and an insertion or a deletion makes two. 
+ Case $2^{\ell}>w$ . 
+Then $\ell>\log_{2}w\geq\log_{2}\log_{2}N$ .
+We store the remainders of every bucket in a trie whose leaves are single cells that hold several remainders.
+Let 
+ $b:=\Bigl\lfloor\frac{w-\lceil\log_{2}w\rceil-2}{\ell}\Bigr\rfloor,$ 
+ let $g$ be the largest power of two with $g\leq b$ , and let $h:=\lceil\ell/\log_{2}g\rceil$ .
+For large $N$ we have $b\geq\log_{2}N/(2c\log_{2}\log_{2}N)$ , hence $\log_{2}g\geq\frac{3}{4}\log_{2}\log_{2}N$ and 
+ $h\;\leq\;\bigl\lceil\tfrac{4}{3}\,c\bigr\rceil\;\leq\;2c.$ 
+ The memory consists of one root cell for every bucket, one cell that holds a counter, and a pool of $4cN$ cells.
+Every root cell and every pool cell is a leaf or a pointer , and one bit of the cell says which.
+A leaf holds a number $k\leq b$ and $k$ remainders.
+This takes $1+\lceil\log_{2}w\rceil+b\ell\leq w-1$ bits, and the zero word is an empty leaf.
+A pointer holds the address of a block of $g$ consecutive pool cells.
+An address fits into $w-1$ bits for large $N$ , because $w>\log_{2}N+\log_{2}\log_{2}N$ .
+The root cell of a bucket has depth $0$ , and the cells of the block of a pointer of depth $j$ have depth $j+1$ .
+They are indexed by the next $\log_{2}g$ bits of the remainder, where the last group of bits is padded with zeros.
+After $h$ levels all bits of the remainder have been used, so a cell of depth $h$ receives at most one remainder. 
+ Every operation first descends from the root cell of its bucket along the pointers given by its remainder until it reaches a leaf.
+This takes at most $h+1$ reads.
+A lookup then checks whether the remainder is in the leaf.
+A deletion removes the remainder from the leaf, with one write.
+An insertion does nothing if the remainder is already in the leaf.
+Otherwise it adds the remainder to the leaf with one write if the leaf holds fewer than $b$ remainders.
+If the leaf is full, the insertion splits it.
+It takes the next $g$ unused cells of the pool as a block, which costs two probes for the counter, writes a pointer to the block into the cell, and distributes the $b+1$ remainders among the cells of the block, with at most $g$ writes.
+If all $b+1$ remainders belong to the same cell of the block, this cell is not written as a leaf but is split at once in the same way.
+This ends at depth $h$ at the latest, where a cell receives at most one remainder. 
+ An operation makes at most $h+2$ probes outside of splits, and a split makes at most $g+3\leq 2g$ probes.
+Every split moves $b+1$ remainders one level down, a remainder moves down at most $h$ levels after its insertion, and there are at most $m$ insertions.
+So there are at most $mh/(b+1)$ splits.
+They use at most $g\cdot mh/(b+1) 
+ $(h+2)\,m+2g\cdot\frac{mh}{b+1}\; 
+ The proposition is stated for $2N$ operations because the structure never reuses cells of the pool.
+Rebuilding the structure from time to time in a second copy of the memory extends it to sequences of any length; we omit the details.
+ Appendix B Formal verification
+ All main theorems, corollaries, and cell-probe upper bounds were formalized in Lean 4 (v4.37.0-rc1; Mathlib 31ce06e ; cslib 5d861be ) on top of cslib-frontier ( 50d84f40 ), reusing its cell-probe, dynamic dictionary, and word-RAM definitions to minimize the custom specification surface.
+It consists of Challenge.lean (358 lines; 285 non-comment; 8 definitions, 17 theorems; no helpers) and a 15-module proof Solution (19,672 lines; 18,435 non-comment: 11,951 lower bounds and word-RAM, 7,721 upper bounds), generated automatically with zero sorry and only the standard axioms ( propext , Classical.choice , Quot.sound ).
+ Checking process.
+ Verification followed five steps:
+ 1. 
+ Minimal statement. All 17 theorems live in Challenge.lean (locked read-only, no proof helpers) over cslib-frontier ’s cell-probe, dynamic dictionary, and word-RAM interfaces.
+ 2. 
+ Complete proof. Solution proves all 17 theorems with zero sorry and the standard axioms.
+ 3. 
+ Kernel and comparator check. Lean’s leanchecker accepts Solution , and a kernel comparator confirms exact term equality with Challenge on all 8 definitions and 17 theorems.
+ 4. 
+ Statement audit. An independent automated auditor checked Challenge.lean for vacuity and loopholes, compiling concrete witnesses (including a parametric word-RAM dictionary).
+ 5. 
+ Faithfulness audit. A second independent auditor checked all 17 statements and upstream cslib-frontier definitions against this paper’s claims.
+ Correspondence with the text.
+ For lower bounds, Lean uses a four-exponent induction ( $E(d)\leq 128^{2^{d}}$ , exposed as $128^{2^{d}}$ ; smaller than $2A_{d}$ for $d\geq 4$ ) rather than the single-slack proof of Section   5 (checked by hand and script).
+For long keys in Theorem   1.3 (b), Lean proves a self-contained cell-probe B + -tree with compressed sketches rather than  [ PT14 ] on the word RAM ( Table   3 ).
+ Table 3: Formal verification coverage of the paper’s results. 
+ Result 
+ What is verified in Lean 
+ What is not verified in Lean 
+ No constant time 
+ ( Theorems   1.1 and  1.3 (a), Theorem   6.3 , Observation   6.4 ) 
+ thm_main ( $c=1/24$ ), thm_lengths_lower ( $\Phi\geq 2^{64}$ , $1/12$ ), thm_explicit (uniform in $w$ , $\Phi\geq 2^{32}$ , exact), obs_phi ( $\leftrightarrow$ ); arbitrary P.init , $V\geq 1$ , distinct inserts. 
+ Single-slack proof ( Theorem   5.1 , Lemma   6.2 ); $N_{0}$ formally sits inside fixed $V\geq 1$ (independent of $V$ in proof). 
+ Worst-case trade-off 
+ ( Theorems   1.2 and  6.1 (a)) 
+ thm_tradeoff ( $\varepsilon_{d}=1/(2\cdot 128^{2^{d}})$ ), thm_general_worst_case : write-only cellChanges , reachable-only $\leq d$ -probe (write-capable) lookups, distinct inserts. 
+ Paper’s $2A_{d}$ and constant $1$ (vs. $128^{2^{d}}$ , $10^{6}$ thresholds, and $2\cdot 10^{6}$ denominator). 
+ Amortized trade-off 
+ ( Theorem   6.1 (b)) 
+ thm_general_amortized : finite- $N$ trade-off, $d=\lfloor 2t_{\mathrm{look}}\rfloor+1$ , arbitrary P.init , free $C\leq\beta/10^{6}$ , delete-free distinct inserts. 
+ Paper’s $2A_{d}$ and constant $2$ (vs. $128^{2^{d}}$ and $10^{7}$ ). 
+ Long seqs. & space 
+ ( Corollaries   6.5 and  6.6 ) 
+ cor_long_amortized ( $1/4,5/4$ ), cor_long_amortized_startup ( $P\in\mathbb{R}$ , $1/48$ ), cor_long_worst_case ( $\frac{1}{2}N^{\varepsilon_{d}}m$ ), cor_space ( $\varepsilon\leq 2^{-64}$ , $c=1/12$ ). 
+ Paper’s $\varepsilon_{d}=1/(4A_{d})$ (Lean uses $1/(2\cdot 128^{2^{d}})$ ). 
+ Word RAM 
+ ( Section   6 remarks) 
+ wordRAM_symmetric_quantitative_bound , wordRAM_positive_resolution , wordRAM_long_positive_resolution ( OfWordRAM , any Basis ; deletions kill initPotential ). 
+ Asymmetric/space transfers; uniform-in- $w$ bounds; flat step counts vs. StateTransitionImpl budget and persistentRegCount spill. 
+ Upper bounds 
+ ( Theorem   1.3 (b), Proposition   A.1 ) 
+ prop_short (exact $(4c+3)N$ , $(6c+2)m$ ), long_keys_upper_bound (cell-probe B + -tree), thm_lengths_upper (full Theorem   1.3 (b), $V=1$ , $m\leq 2N$ ). 
+ Prior literature bounds ( [ AT07 , HMP01 , DKM+94 , ANS10 ] ), word-RAM  [ PT14 ] fusion trees, and rebuilding beyond $2N$ ops. 
+ Experimental support, please
+ view the build logs 
+ for errors. Generated by
+ L
+ A 
+ T
+ E 
+ xml 
+ [IMG: [LOGO]] 
+ .
+ Instructions for reporting errors
+ We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+ support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+ methods listed below:
+ Click the "Report Issue" ( 
+ ) button, located in the page header.
+ Tip: You can select the relevant text first, to include it in your report.
+ Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we
+ may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+ should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+ all.
+ Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions .
+ We gratefully acknowledge support from our major funders ,
+ member institutions , ,
+ and all contributors.
+ About · 
+ Help · 
+ Contact · 
+ Subscribe · 
+ Copyright · 
+ Privacy · 
+ Accessibility · 
+ Operational Status (opens in new tab) 

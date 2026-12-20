@@ -1,0 +1,820 @@
+MERGE efa7077ea3 Merge origin/main into fix-pr204 (skipped, diff vs first parent includes main)
+COMMIT d050b8c35e Address review: reproducible Lean/CI, squared-form geometry lemma, genuine 1+3 family
+  FILE added .github/workflows/lorentzian-causal-reconstruction-ci.yml (+166/-0)
+  PATCH:
+    @@ -0,0 +1,166 @@
+    +name: Lorentzian Causal Reconstruction CI
+    +
+    +on:
+    +  push:
+    +    branches: [main]
+    +    paths:
+    +      - "studies/lorentzian-causal-reconstruction/**"
+    +      - ".github/workflows/lorentzian-causal-reconstruction-ci.yml"
+    +  pull_request:
+    +    paths:
+    +      - "studies/lorentzian-causal-reconstruction/**"
+    +      - ".github/workflows/lorentzian-causal-reconstruction-ci.yml"
+    +  workflow_dispatch:
+    +
+    +permissions:
+    +  contents: read
+    +
+    +# A newer push to a pull request cancels that pull request's older run. Runs on main are never cancelled.
+    +concurrency:
+    +  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+    +  cancel-in-progress: true
+    +
+    +jobs:
+    +  verify:
+    +    name: Lean 4.36.0 build, leanchecker and axiom audit; Python oracle ${{ matrix.python-version }}
+    +    runs-on: ubuntu-latest
+    +    timeout-minutes: 30
+    +    strategy:
+    +      fail-fast: false
+    +      matrix:
+    +        python-version: ["3.10", "3.12", "3.13"]
+    +    steps:
+    +      - uses: actions/checkout@v4
+    +        with:
+    +          persist-credentials: false
+    +
+    +      - uses: actions/setup-python@v5
+    +        with:
+    +          python-version: ${{ matrix.python-version }}
+    +
+    +      - name: Cache Lean 4.36.0 toolchain
+    +        id: cache-lean4
+    +        uses: actions/cache@v4
+    +        with:
+    +          path: ${{ runner.tool_cache }}/lean-4.36.0
+    +          key: lean4-v4.36.0-${{ runner.os }}-${{ runner.arch }}-2b7ab1ed
+    +
+    +      - name: Install Lean 4.36.0 from SHA-256-verified official release
+    +        if: steps.cache-lean4.outputs.cache-hit != 'true'
+    +        env:
+    +          LEAN_TARBALL_URL: "https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst"
+    +          LEAN_TARBALL_SHA256: "2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb"
+    +          LEAN_DIR: ${{ runner.tool_cache }}/lean-4.36.0
+    +          TMP_ARCHIVE: ${{ runner.temp }}/lean-4.36.0-linux.tar.zst
+    +        run: |
+    +          set -euo pipefail
+    +          [ "$(uname -m)" = "x86_64" ]
+    +          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-delay 5 \
+    +            -o "$TMP_ARCHIVE" "$LEAN_TARBALL_URL"
+    +          printf '%s  %s\n' "$LEAN_TARBALL_SHA256" "$TMP_ARCHIVE" | sha256sum -c -
+    +          mkdir -p "$LEAN_DIR"
+    +          tar --zstd -xf "$TMP_ARCHIVE" --strip-components=1 -C "$LEAN_DIR"
+    +          rm -f "$TMP_ARCHIVE"
+    +
+    +      - name: Add Lean 4.36.0 to PATH and verify version
+    +        env:
+    +          LEAN_DIR: ${{ runner.tool_cache }}/lean-4.36.0
+    +        run: |
+    +          set -euo pipefail
+    +          echo "$LEAN_DIR/bin" >> "$GITHUB_PATH"
+    +          "$LEAN_DIR/bin/lean" --version | grep -Fq "version 4.36.0"
+    +
+    +      - name: Hygiene (no build artefacts, CRLF, path leaks, bare assert, sorry/axiom/native_decide)
+    +        env:
+    +          PYTHONDONTWRITEBYTECODE: "1"
+    +        run: |
+    +          python3 -I -B - <<'PY'
+    +          import ast
+    +          import re
+    +          from pathlib import Path
+    +
+    +          slash = chr(47)
+    +          rx_home = re.compile(slash + "ho" + "me" + slash + r"[A-Za-z0-9._-]+")
+    +          rx_users = re.compile(slash + "Us" + "ers" + slash + r"[A-Za-z0-9._-]+")
+    +          forbidden = (r"\bsorry\b", r"\badmit\b", r"\bnative_decide\b", r"^axiom\s", r"\bunsafe\b", r"^import\s+Mathlib")
+    +          for p in sorted(Path("studies/lorentzian-causal-reconstruction").rglob("*")):
+    +              if p.is_symlink():
+    +                  raise SystemExit(f"Symlink forbidden: {p}")
+    +              if ".lake" in p.parts or p.name == "__pycache__" or p.suffix in (".pyc", ".pyo", ".olean", ".ilean"):
+    +                  raise SystemExit(f"Build/bytecode artifact forbidden: {p}")
+    +              if not p.is_file():
+    +                  continue
+    +              raw = p.read_bytes()
+    +              if raw.startswith(b"\x7fELF") or b"\r" in raw:
+    +                  raise SystemExit(f"ELF or CRLF forbidden: {p}")
+    +              txt = raw.decode("utf-8")
+    +              if rx_home.search(txt) or rx_users.search(txt):
+    +                  raise SystemExit(f"Host path leak in {p}")
+    +              if p.suffix == ".py":
+    +                  for node in ast.walk(ast.parse(txt, filename=str(p))):
+    +                      if isinstance(node, ast.Assert):
+    +                          raise SystemExit(f"Bare assert in {p}:{node.lineno}")
+    +              if p.suffix == ".lean" and p.name != "VerifyAxioms.lean":
+    +                  for tok in forbidden:
+    +                      if re.search(tok, txt, flags=re.MULTILINE):
+    +                          raise SystemExit(f"Forbidden Lean token {tok} in {p}")
+    +          print("HYGIENE_PASS=1")
+    +          PY
+    +
+    +      - name: Lean lake build (-DwarningAsError=true), leanchecker --fresh, and axiom audit
+    +        env:
+    +          PYTHONDONTWRITEBYTECODE: "1"
+    +        run: |
+    +          python3 -I -B - <<'PY'
+    +          import re
+    +          import shutil
+    +          import subprocess
+    +          import tempfile
+    +          from pathlib import Path
+    +
+    +          study = Path("studies/lorentzian-causal-reconstruction")
+    +          lean_src = (study / "LorentzianCausalReconstruction.lean").read_text(encoding="utf-8")
+    +          verify_src = (study / "VerifyAxioms.lean").read_text(encoding="utf-8")
+    +          thms = re.findall(r"^theorem\s+([A-Za-z0-9_']+)\b", lean_src, flags=re.MULTILINE)
+    +          checked = re.findall(r"^#print axioms\s+(?:[A-Za-z0-9_']+\.)?([A-Za-z0-9_']+)\s*$", verify_src, flags=re.MULTILINE)
+    +          missing = sorted(set(thms) - set(checked))
+    +          if missing:
+    +              raise SystemExit(f"theorems without #print axioms: {missing}")
+    +          expected_log = (study / "axiom_audit.log").read_text(encoding="utf-8")
+    +          with tempfile.TemporaryDirectory() as td:
+    +              proj = Path(td) / "leanproj"
+    +              shutil.copytree(study, proj, ignore=shutil.ignore_patterns(".lake", "__pycache__"))
+    +              subprocess.run(["lake", "build"], cwd=proj, check=True)
+    +              subprocess.run(["lake", "env", "leanchecker", "--fresh", "LorentzianCausalReconstruction"], cwd=proj, check=True)
+    +              ax = subprocess.run(["lake", "env", "lean", "VerifyAxioms.lean"],
+    +                                  cwd=proj, capture_output=True, text=True, check=True)
+    +              if ax.stdout != expected_log:
+    +                  raise SystemExit("VerifyAxioms.lean stdout != axiom_audit.log")
+    +              if "sorryAx" in ax.stdout:
+    +                  raise SystemExit("sorryAx in axiom audit")
+    +          print("LEAN_BUILD_LEANCHECKER_AXIOM_AUDIT_PASS=1")
+    +          PY
+    +
+    +      - name: Python oracle under -I, -I -O and -I -B -W error (outputs must be identical)
+    +        working-directory: studies/lorentzian-causal-reconstruction
+    +        env:
+    +          PYTHONDONTWRITEBYTECODE: "1"
+    +        run: |
+    +          set -euo pipefail
+    +          out_b="$(mktemp)"
+    +          out_ob="$(mktemp)"
+    +          out_we="$(mktemp)"
+    +          trap 'rm -f "$out_b" "$out_ob" "$out_we"' EXIT
+    +          for script in verify_causal_reconstruction.py; do
+    +            python3 -I -B "$script" > "$out_b"
+    +            python3 -I -O -B "$script" > "$out_ob"
+    +            python3 -I -B -W error "$script" > "$out_we"
+    +            cmp -s "$out_b" "$out_ob"
+    +            cmp -s "$out_b" "$out_we"
+    +            cat "$out_b"
+    +          done
+    +          sha256sum -c SHA256SUMS
+    +
+    +      - name: Verify clean working tree
+    +        run: |
+    +          git status --porcelain --untracked-files=all | grep -q . && { echo "Dirty working tree"; exit 1; } || true
+  FILE modified README.md (+1/-0)
+  PATCH:
+    @@ -23,6 +23,7 @@ What is here today:
+     - **[packages/strassen-spectrum-dsi/](packages/strassen-spectrum-dsi/VERIFICATION_RECEIPT.md)** — pure-`Init` Lean 4.36.0 library `StrassenSpectrumDSI` (292 declarations): exact certificates for Strassen asymptotic-spectrum preorders, a $\chi^2$ data-processing inequality with exact drop, a rational polymatroid fibring identity, discrete spectral-invariant obstructions for doubly-stochastic open-system baths, and a finite Ville bound on betting trees. Every declaration depends on at most `[propext, Quot.sound]`; an exact-rational Python cross-check and its test suite are included. MIT.
+     - **[packages/series-parallel-resistance-lean/](packages/series-parallel-resistance-lean/README.md)** — pure-`Init` Lean 4.36.0 library `SeriesParallelResistance` (31 theorems): exact cross-multiplied `Nat` positive-rational effective resistance on finite AND-OR series-parallel trees, Thomson–Rayleigh monotonicity, strict back-pressure / Lyapunov propagation, and *Physarum* channel-addition/erosion strict descent. Every theorem depends on at most `[propext]` (6 zero-axiom); an exact `Fraction` oracle (50 seeded trees) and live negative-control suite are included. MIT.
+     - **[Sharp graph response](packages/graph-rayleigh-lean/README.md)** — pure-`Init` Lean 4.36.0 proofs of Dirichlet's principle and Rayleigh monotonicity for finite multigraphs ([#75 B2](https://github.com/Foundation-0/math0/issues/75)). Three observations give sharp bounds on the gain at one chosen rational conductance scale. Four vertices suffice to realize every admissible quadruple, and a matching obstruction excludes three in general. Includes a separate exact-rational Python oracle.
+    +- **[Lorentzian causal reconstruction](studies/lorentzian-causal-reconstruction/README.md)** — exact saturation law $\Delta(k)=\min\{A+k,B\}$ for the Hamming separation of causal-relation reconstruction under substitutions and erasures, with minimum redundancy $k_{\min}=\max\{0,2e+z+1-A\}$. Pure-`Init` Lean 4.36.0 theorems for the combinatorial core and the rational-height normalisation lemma, plus an exact-rational Python oracle on four fixed configurations including a $1+3$ one; both run in [CI](.github/workflows/lorentzian-causal-reconstruction-ci.yml). Calibration step not formalised; not peer reviewed.
+     - **[studies/ROUND9_PURE_MATH_PROVENANCE.md](studies/ROUND9_PURE_MATH_PROVENANCE.md)** — Wave 2 Round 9 independently verified (`AUDIT-078R`, `AUDIT-079R`, `AUDIT-080R`, `AUDIT-082R`, `AUDIT-083R`) zero-float exact rational epistemic-weighting and off-policy RL geometry quartet (`RIPO`, `Score Centering`, `RL Triad`, `Bellman BPO`) studies (`361/361` `100.0%` `aletheia v1.4.0` R5 mutation killed).
+     - **[studies/ROUND8_PURE_MATH_PROVENANCE.md](studies/ROUND8_PURE_MATH_PROVENANCE.md)** — Wave 2 Round 8 independently verified (`AUDIT-075R`, `AUDIT-076R`, `AUDIT-077R`) zero-float exact rational DNS-over-TCP channel-capacity, Knowledge-Factory Curator governance, and `CPU-ARC` reasoning-cache governance studies (`325/325` `100.0%` `aletheia v1.4.0` R5 mutation killed).
+     - **[studies/ROUND7_PURE_MATH_PROVENANCE.md](studies/ROUND7_PURE_MATH_PROVENANCE.md)** — Wave 2 Round 7 independently verified (`AUDIT-069R`, `AUDIT-070R`, `AUDIT-071R`) zero-float exact rational complexity, SAT-forensics, and benchmark-identifiability studies (`191/191` `100.0%` `aletheia v1.4.0` R5 mutation killed).
+  FILE modified studies/lorentzian-causal-reconstruction/.gitignore (+3/-0)
+  PATCH:
+    @@ -1,2 +1,5 @@
+     .lake/
+     *.olean
+    +__pycache__/
+    +*.pyc
+    +!axiom_audit.log
+  FILE modified studies/lorentzian-causal-reconstruction/LorentzianCausalReconstruction.lean (+24/-21)
+  PATCH:
+    @@ -9,19 +9,22 @@ def readout (mag s t : Bool) : Int :=
+       if s = t then 0 else if mag || s then 1 else -1
+     
+     def time (a : Int) (s : Bool) := if s then a else -a
+    -def cone (x y d : Int) : Int :=
+    -  if y < x ∧ d ≤ x - y then 1 else if x < y ∧ d ≤ y - x then -1 else 0
+    -
+    -theorem geometry (a b d : Int) (ha : 0 < a) (hb : 0 < b) (s t : Bool) :
+    -    cone (time a s) (time b t) d =
+    -      if b < a ∧ d ≤ a - b then time 1 s
+    -      else if a < b ∧ d ≤ b - a then -time 1 t
+    -      else if d ≤ a + b then readout false s t else 0 := by
+    -  cases s <;> cases t <;> simp [cone, time, readout] <;>
+    -    repeat' first | rfl | split
+    -  all_goals
+    -    try simp only [Decidable.not_and_iff_or_not] at *
+    -    omega
+    +
+    +/-- Directed causal comparison of events at times `x`, `y` whose squared spatial
+    +separation is `D`.  The condition is stated in the squared form
+    +`D ≤ (x - y)^2`, so `D` may be any (rational, after scaling) squared distance and
+    +the spatial distance `√D` itself is never required to be rational. -/
+    +def cone (x y D : Int) : Int :=
+    +  if y < x ∧ D ≤ (x - y) * (x - y) then 1
+    +  else if x < y ∧ D ≤ (y - x) * (y - x) then -1 else 0
+    +
+    +theorem geometry (a b D : Int) (ha : 0 < a) (hb : 0 < b) (s t : Bool) :
+    +    cone (time a s) (time b t) D =
+    +      if b < a ∧ D ≤ (a - b) * (a - b) then time 1 s
+    +      else if a < b ∧ D ≤ (b - a) * (b - a) then -time 1 t
+    +      else if D ≤ (a + b) * (a + b) then readout false s t else 0 := by
+    +  have hab : 0 < a * b := Int.mul_pos ha hb
+    +  cases s <;> cases t <;> simp only [cone, time, readout] <;> grind
+     
+     def sq (x : Int) := x * x
+     
+    @@ -64,16 +67,16 @@ variable {V : Type}
+     abbrev Sign (V : Type) := V → Bool
+     abbrev Graph (V : Type) := List (Edge V)
+     def obs (s : Sign V) (e : Edge V) := readout e.mag (s e.i) (s e.j)
+    -def normal (r i j : V) (a b d : Int) : Edge V :=
+    -  if b < a ∧ d ≤ a - b then ⟨r,i,false⟩
+    -  else if a < b ∧ d ≤ b - a then ⟨r,j,false⟩
+    -  else if d ≤ a + b then ⟨i,j,false⟩ else ⟨r,r,false⟩
+    +def normal (r i j : V) (a b D : Int) : Edge V :=
+    +  if b < a ∧ D ≤ (a - b) * (a - b) then ⟨r,i,false⟩
+    +  else if a < b ∧ D ≤ (b - a) * (b - a) then ⟨r,j,false⟩
+    +  else if D ≤ (a + b) * (a + b) then ⟨i,j,false⟩ else ⟨r,r,false⟩
+     
+    -theorem normalise (r i j : V) (a b d : Int) (ha : 0 < a) (hb : 0 < b)
+    +theorem normalise (r i j : V) (a b D : Int) (ha : 0 < a) (hb : 0 < b)
+         (s t : Sign V) (hs : s r = true) (ht : t r = true) :
+    -    cone (time a (s i)) (time b (s j)) d = cone (time a (t i)) (time b (t j)) d ↔
+    -    obs s (normal r i j a b d) = obs t (normal r i j a b d) := by
+    -  rw [geometry a b d ha hb, geometry a b d ha hb]
+    +    cone (time a (s i)) (time b (s j)) D = cone (time a (t i)) (time b (t j)) D ↔
+    +    obs s (normal r i j a b D) = obs t (normal r i j a b D) := by
+    +  rw [geometry a b D ha hb, geometry a b D ha hb]
+       unfold normal
+       split
+       · simp only [obs, hs, ht]
+  FILE modified studies/lorentzian-causal-reconstruction/README.md (+13/-9)
+  PATCH:
+    @@ -2,7 +2,9 @@
+     
+     Ahraz Arifuddin
+     
+    -Calibrating a finite set of events against a fixed spacelike frame in Minkowski space $\mathbb{R}^{1+d}$ pins down every spatial coordinate $p_i \in \mathbb{R}^d$ and every absolute time $h_i > 0$, because $q(X - E_j) - q(X - O) = 2p_j - 1$ and $t^2 = q(X - O) + \|p\|^2$; what remains unknown is one time-orientation bit $s_i \in \{0,1\}$ per event, with a single trusted reference event anchored at $s_r = 1$. From a finite list of squared Lorentzian intervals $M_{ij}(s) = (\tau_i - \tau_j)^2 - \|p_i - p_j\|^2$ and directed causal comparisons $R_{ij}(s) \in \{-1, 0, 1\}$ (null boundaries included, coincidence mapped to $0$), we want to recover the directed causal relation $R_{uv}$ of a switching target pair $(u,v)$ under adversarial substitutions and erasures.
+    +**Status.** The combinatorial theorems (channel criterion, pointwise weighted-cut reduction, saturation law, minimum redundancy) and the geometric normalisation lemma for rational heights and rational squared distances are formally verified by the Lean 4.36.0 kernel, re-run by [CI](../../.github/workflows/lorentzian-causal-reconstruction-ci.yml). The calibration step in the first paragraph, the reduction of the 1+d measurements to the lemma's hypotheses, and the remarks marked *(computed, not proved)* below are not formalised. Not peer reviewed; publication priority is unconfirmed.
+    +
+    +*Background (calibration, prose only, not formalised in Lean or checked by the oracle).* Calibrating a finite set of events against a fixed spacelike frame in Minkowski space $\mathbb{R}^{1+d}$ pins down every spatial coordinate $p_i \in \mathbb{R}^d$ and every absolute time $h_i > 0$, because $q(X - E_j) - q(X - O) = 2p_j - 1$ and $t^2 = q(X - O) + \|p\|^2$; what remains unknown is one time-orientation bit $s_i \in \{0,1\}$ per event, with a single trusted reference event anchored at $s_r = 1$. From a finite list of squared Lorentzian intervals $M_{ij}(s) = (\tau_i - \tau_j)^2 - \|p_i - p_j\|^2$ and directed causal comparisons $R_{ij}(s) \in \{-1, 0, 1\}$ (null boundaries included, coincidence mapped to $0$), we want to recover the directed causal relation $R_{uv}$ of a switching target pair $(u,v)$ under adversarial substitutions and erasures.
+     
+     Appending $k$ independently corruptible copies of the target interval measurement $M_{uv}$ raises the worst-case Hamming separation one for one only until a direction-reversal obstruction locks the ceiling:
+     
+    @@ -20,26 +22,28 @@ Because a squared interval only detects parity $s_u \oplus s_v$, it catches sing
+     
+     ## Main theorems
+     
+    -* **Geometric normalisation (`geometry`, `intervals`, `normalise`).** Every interval measurement $M_{ij}$ has the exact equality classes of binary parity $P(s_i, s_j) = [s_i \ne s_j]$ whenever $h_i, h_j > 0$. Every directed comparison $R_{ij}$ collapses to a switching comparison $F(s_i, s_j) = s_i - s_j$, an anchor-coupled comparison $F(s_r, s_i)$ or $F(s_r, s_j)$ when one height dominates ($h_i > h_j$ and $d_{ij} \le h_i - h_j$, or symmetrically), or the constant loop $F(s_r, s_r)$ when $d_{ij} > h_i + h_j$.
+    +* **Geometric normalisation (`geometry`, `intervals`, `normalise`).** The causal comparison is stated in the squared form $D_{ij} \le (h_i \mp h_j)^2$ with $D_{ij} = \|p_i - p_j\|^2$ (`cone x y D`, `D ≤ (x - y)*(x - y)`), so the spatial distance $\sqrt{D_{ij}}$ may be irrational. Heights $h_i$ and $D_{ij}$ are `Int` in Lean, i.e. the formal statement covers configurations with rational heights and rational squared distances (clear denominators by a common scale; $D$ scales by the square). Configurations with irrational heights are not covered by the formal statement. Every interval measurement $M_{ij}$ has the exact equality classes of binary parity $P(s_i, s_j) = [s_i \ne s_j]$ whenever $h_i, h_j > 0$. Every directed comparison $R_{ij}$ collapses to a switching comparison $F(s_i, s_j) = s_i - s_j$, an anchor-coupled comparison $F(s_r, s_i)$ or $F(s_r, s_j)$ when one height dominates ($h_i > h_j$ and $d_{ij} \le h_i - h_j$, or symmetrically), or the constant loop $F(s_r, s_r)$ when $d_{ij} > h_i + h_j$.
+     * **Exact error-and-erasure channel (`channel`).** Two configurations $s, t$ admit a common received record within $a$ substitutions from $s$, $b$ substitutions from $t$, and $z$ erasures if and only if $H_G(s, t) \le a + b + z$. Guaranteed recovery under $e$ substitutions and $z$ erasures therefore holds if and only if $\Delta > 2e + z$.
+     * **Pointwise weighted-cut reduction (`doubled`, `pointwise`).** For any fixed anchored configuration $s$, write $t = s \oplus x$ with $x_r = 0$. The identity $2[x_i \lor x_j] = [x_i \ne x_j] + x_i + x_j$ turns $2 H_G(s, s \oplus x)$ into the exact cut capacity of $x$ in an undirected weighted multigraph $L_s$ (capacity $2$ on $ij$ when $e \in M$ or $s_i = s_j$; capacity $1$ on each of $ij, ir, jr$ otherwise). The nearest conflicting explanation is therefore determined by at most two ordinary binary min-cuts: $\Delta_s = \lambda_{L_s}(u, v)/2$ when $s_u = s_v$, and $\Delta_s = \min\{\lambda_{L_s}(r, u), \lambda_{L_s}(r, v)\}/2$ when $s_u \ne s_v$.
+     * **Uniform saturation and minimum redundancy (`copies`, `uniform`, `minimumCopies`).** Writing $c_i = s_i - t_i \in \{0, +, -\}$ yields $H_G(s, t) = W_G(c)$ with every anchored three-colouring realised by a valid pair $(s, t)$. Splitting on whether $\alpha_u = \alpha_v$ gives $\Delta(k) = \min\{A + k, B\}$. Consequently, recovery under $e$ substitutions and $z$ erasures is achievable for some finite $k$ if and only if $B > 2e + z$, in which case the exact minimum redundancy is $k_{\min} = \max\{0,\; 2e + z + 1 - A\}$.
+    -* **Three-terminal barrier.** Under a trusted opposite-sign target promise ($s_u \ne s_v$ and $t_u \ne t_v$), the separation is $B$ independently of $k$. On comparison-only graphs ($M = \emptyset$), $B$ equals the ordinary minimum three-terminal multiway cut on $(r, u, v)$, and every finite graph is realised as a switching configuration already in $1+1$ dimensions ($h_i = 1$, $p_i = i / (n + 1)$). Mixed graphs can also reach $B < A$ (saturation already at $k = 0$), whereas fixed-orientation separation $\Delta_s$ always reduces to binary min-cuts.
+    +* **Three-terminal barrier.** Under a trusted opposite-sign target promise ($s_u \ne s_v$ and $t_u \ne t_v$), the separation is $B$ independently of $k$ (the `trust` clause of `uniform`). The following are *(computed, not proved)* by the oracle only, on small instances, and are not Lean theorems: on comparison-only graphs ($M = \emptyset$), $B$ equals the ordinary minimum three-terminal multiway cut on $(r, u, v)$ (checked on all 1024 labelled simple graphs on 5 vertices); every pair of $n \le 12$ events is a switching edge in $1+1$ dimensions with $h_i = 1$, $p_i = i / (n + 1)$ (for general $n$ this is the one-line inequality $(i-j)^2/(n+1)^2 < 4$); mixed graphs can reach $B < A$ (a single interval edge $(u,v)$ has $A = 1$, $B = 0$, and 179 of the 2916 scanned graphs contain an interval edge and have $B < A$). The fixed-orientation separation $\Delta_s$ equals half a max-flow value in $L_s$ by the capacity identity (`doubled`, proved) together with max-flow/min-cut, which is not formalised; the oracle confirms it with an integer max-flow computation on all 23,328 (graph, orientation) pairs.
+     
+     ## Proof and verification scope
+     
+    -* `LorentzianCausalReconstruction.lean` builds on pure Lean 4.36.0 `Init` with zero Mathlib imports, zero `sorry` or `axiom` declarations, and `-DwarningAsError=true`. All 130 declarations pass standalone `leanchecker -v` and `leanchecker --fresh -v`, and every public theorem depends at most on `[propext, Quot.sound]` (no `Classical.choice`). The geometric cone lemma is formalised over integer linear distances $d$ (covering rational $d_{ij}$ after denominator clearing), while the graph, channel, pointwise-cut, saturation, and minimum-redundancy theorems are polymorphic over arbitrary vertex types.
+    -* `verify_causal_reconstruction.py` uses exact `int` and `fractions.Fraction` arithmetic with zero floating-point operations and zero bare `assert` statements. It evaluates the squared condition $(\tau_i - \tau_j)^2 \ge D_{ij}$ directly (including irrational spatial distances such as $\sqrt{10}/3$ in the planar family), exhaustively tests 2,187 measurement graphs across $1+1$, $1+2$, and $1+3$ dimensions (139,968 ordered configuration pairs, 10,935 redundancy checks, 448 channel checks), reproduces the switching triangle plateau $A = 3, B = 6 \implies \Delta(k) = (3, 4, 5, 6, 6, 6)$, and rejects 12 explicit negative controls covering both null boundaries, coincidence, zero height, missing calibration or spatial projections, missing anchor, grouped faults, binary-cut insufficiency, non-saturation, edge-type substitution, and weak threshold equality.
+    -* Neighbouring methods in distance geometry, pairwise-difference cuts, function-correcting codes, multiterminal cuts, and causal-set embeddings were reviewed; publication priority for this combined characterisation remains unconfirmed.
+    +* `LorentzianCausalReconstruction.lean` builds on pure Lean 4.36.0 `Init` with zero Mathlib imports and no `sorry`, `axiom`, `native_decide` or `unsafe`. It has 44 top-level declarations, of which 16 are theorems. `lakefile.toml` sets `-DwarningAsError=true` and CI runs `lake build`, `leanchecker --fresh` and `VerifyAxioms.lean`, whose output must equal the committed `axiom_audit.log`. The audit shows that `geometry` and `normalise` depend on `[propext, Classical.choice, Quot.sound]` (the `grind` tactic used for the nonlinear square comparison introduces `Classical.choice`), and that every other theorem depends on at most `[propext, Quot.sound]`.
+    +* The geometric lemma `geometry` is formalised for integer heights and an integer squared distance `D` (see above for exactly what this covers); the graph, channel, pointwise-cut, saturation, and minimum-redundancy theorems are polymorphic over arbitrary vertex types. The calibration identities and the identification of the measured geometry with these hypotheses are not formalised.
+    +* `verify_causal_reconstruction.py` uses exact `int` and `fractions.Fraction` arithmetic with no floating-point operations and no bare `assert` statements. It evaluates the squared condition $(\tau_i - \tau_j)^2 \ge D_{ij}$ directly (including the irrational distance $\sqrt{10}/3$ in the planar family). It checks all 729 edge-type masks on the six pairs of four events for each of four fixed configurations, $2916$ measurement graphs in total: a $1+1$ line, a $1+2$ plane, a *flat* configuration (all third coordinates $0$, i.e. planar although written with three spatial coordinates), and a genuinely $1+3$ configuration of four affinely independent points. "Exhaustive" means exhaustive over edge-type masks for these fixed point sets, not over geometries. The $1+1$, $1+2$ and $1+3$ families exercise the normalisation branches (loop / anchor-coupled / switching) as printed in the output (the line family only switching; the $1+2$ and $1+3$ families all three; the flat one anchor and switching), and pairs lie exactly on a null boundary in the $1+2$ family (one outer, one inner), the $1+3$ family (one outer, one inner) and the flat family (inner only). Per graph it checks the cost and doubling identities, the promise value $B$, the saturation law over $k \le 4$ and the minimum-redundancy rule; 186,624 ordered configuration pairs, 14,580 redundancy checks, 23,328 max-flow checks and 448 channel checks in total. It reproduces the switching triangle plateau $A = 3, B = 6 \implies \Delta(k) = (3, 4, 5, 6, 6, 6)$.
+    +* *Negative controls.* Six are mutation tests: the oracle is rerun with a deliberately broken rule (open cone boundary, closed outer or open inner null boundary, interval read as an arrow, out-of-cone pair kept, dominated pair not anchored) and must fail its cost identity; the output lists the families that catch each. Twelve more are literal arithmetic sanity statements that do **not** run the oracle on a mutated input (outer/inner null, coincidence, zero height, missing calibration or projection, missing anchor, grouped faults, binary-cut insufficiency, non-saturation, interval-as-arrow, weak threshold); they document the intended failure modes but are not mutation tests of the verifier.
+    +* Related areas: distance geometry (Liberti, Lavor, Maculan, Mucherino, *Euclidean distance geometry and applications*, SIAM Review 2014), multiterminal cuts (Dahlhaus, Johnson, Papadimitriou, Seymour, Yannakakis, *The complexity of multiterminal cuts*, SIAM J. Comput. 1994), function-correcting codes (Lenz, Bitar, Wachter-Zeh, Yaakobi, Rosnes, *Function-correcting codes*, IEEE Trans. Inf. Theory 2023), and causal-set theory (Bombelli, Lee, Meyer, Sorkin, *Space-time as a causal set*, Phys. Rev. Lett. 1987). These are pointers for orientation only: the exact relation of the present combined characterisation to them has not been worked out here, and publication priority remains unconfirmed.
+     
+     ## Reproduce
+     
+    -Run from this directory with Lean 4.36.0 and Python 3 (standard library only):
+    +Run from this directory with Lean 4.36.0 and Python 3.10 or later (standard library only; CI uses 3.10, 3.12 and 3.13):
+     
+     ```sh
+     lake build
+    -lake env leanchecker -v LorentzianCausalReconstruction
+    -lake env leanchecker --fresh -v LorentzianCausalReconstruction
+    +lake env leanchecker --fresh LorentzianCausalReconstruction
+    +lake env lean VerifyAxioms.lean | diff - axiom_audit.log
+     python3 -I -B verify_causal_reconstruction.py
+     python3 -I -O -B verify_causal_reconstruction.py
+     python3 -I -B -W error verify_causal_reconstruction.py
+  FILE modified studies/lorentzian-causal-reconstruction/SHA256SUMS (+7/-4)
+  PATCH:
+    @@ -1,5 +1,8 @@
+    -f185f004f6e6c35f94456bdfaa212c91d0c3536d3ca53028fbc75e2e88aad0c4  LorentzianCausalReconstruction.lean
+    -84b957a5e8c963e46245beb2523d8a88fd776d6a2bae292156e6134c9a8f8439  verify_causal_reconstruction.py
+    -ec624f712fbc8317c992ddc4df4ca96848f6001f4fe997c56e433b776b4f6261  README.md
+    -1607d7122a46b7df96295a56dc1371d65ab549fdf19531a4d776931296ed45dc  lakefile.toml
+    +dcf94590723af0be05d5a0cd318f1ff8e3112909813f83952c917f811f46179b  LorentzianCausalReconstruction.lean
+    +434d40594e0c3dd78b4e43879f9bd4e3127ae7856cb97196dd43fc5cd1a88d30  verify_causal_reconstruction.py
+    +abdcb5de84903279f2124ed70a7fbbb4dfe73c4471624c97b54ab91ea1153768  README.md
+    +6e07e413ffc5acb771654f26abe19d7e7ac1024014c658967e2d996a238548e1  lakefile.toml
+     582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a  lean-toolchain
+    +b0040d807fc84b35f19ace466a8289f6c5c18e1f91efcf7da941e02fe770f70a  VerifyAxioms.lean
+    +aeeaa9bf4363ee57a90b2344e0aa8e903b82d0761a8d4f6d879fdd5fbdc0087d  axiom_audit.log
+    +3e3f534e0936f860c34c70fbc09d4f18cf6bdc4c6f3c4f7b8bbf3d2bd10eab8b  lake-manifest.json
+  FILE added studies/lorentzian-causal-reconstruction/VerifyAxioms.lean (+18/-0)
+  PATCH:
+    @@ -0,0 +1,18 @@
+    +import LorentzianCausalReconstruction
+    +
+    +#print axioms Causal.geometry
+    +#print axioms Causal.intervals
+    +#print axioms Causal.localColour
+    +#print axioms Causal.localFixed
+    +#print axioms Causal.changed
+    +#print axioms Causal.fixedChange
+    +#print axioms Causal.normalise
+    +#print axioms Causal.cost
+    +#print axioms Causal.doubled
+    +#print axioms Causal.project
+    +#print axioms Causal.liftCost
+    +#print axioms Causal.channel
+    +#print axioms Causal.pointwise
+    +#print axioms Causal.copies
+    +#print axioms Causal.uniform
+    +#print axioms Causal.minimumCopies
+  FILE added studies/lorentzian-causal-reconstruction/axiom_audit.log (+16/-0)
+  PATCH:
+    @@ -0,0 +1,16 @@
+    +'Causal.geometry' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Causal.intervals' depends on axioms: [propext, Quot.sound]
+    +'Causal.localColour' does not depend on any axioms
+    +'Causal.localFixed' does not depend on any axioms
+    +'Causal.changed' does not depend on any axioms
+    +'Causal.fixedChange' does not depend on any axioms
+    +'Causal.normalise' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Causal.cost' depends on axioms: [propext, Quot.sound]
+    +'Causal.doubled' does not depend on any axioms
+    +'Causal.project' depends on axioms: [propext, Quot.sound]
+    +'Causal.liftCost' depends on axioms: [propext, Quot.sound]
+    +'Causal.channel' depends on axioms: [propext, Quot.sound]
+    +'Causal.pointwise' depends on axioms: [propext, Quot.sound]
+    +'Causal.copies' depends on axioms: [propext, Quot.sound]
+    +'Causal.uniform' depends on axioms: [propext, Quot.sound]
+    +'Causal.minimumCopies' depends on axioms: [propext, Quot.sound]
+  FILE added studies/lorentzian-causal-reconstruction/lake-manifest.json (+5/-0)
+  PATCH:
+    @@ -0,0 +1,5 @@
+    +{"version": "1.1.0",
+    + "packagesDir": ".lake/packages",
+    + "packages": [],
+    + "name": "lorentzianCausalReconstruction",
+    + "lakeDir": ".lake"}
+  FILE modified studies/lorentzian-causal-reconstruction/lakefile.toml (+1/-0)
+  PATCH:
+    @@ -3,3 +3,4 @@ defaultTargets = ["LorentzianCausalReconstruction"]
+     
+     [[lean_lib]]
+     name = "LorentzianCausalReconstruction"
+    +moreLeanArgs = ["-DwarningAsError=true"]
+  FILE modified studies/lorentzian-causal-reconstruction/verify_causal_reconstruction.py (+318/-102)
+  PATCH:
+    @@ -1,127 +1,343 @@
+    +"""Exact oracle for the Lorentzian causal-reconstruction saturation law.
+    +
+    +Standard library only; exact `int` and `Fraction` arithmetic,
+    +no floating point, no bare `assert`.  Run with `python3 -I -B`.
+    +
+    +Sections
+    +  1. Exhaustive check, for four fixed point configurations (1+1, 1+2, a planar
+    +     family inside 3 spatial coordinates, and a genuinely 3-dimensional one),
+    +     over all 729 edge-type masks on the six pairs of four events:
+    +       normalisation, cost identity, pointwise doubling identity, a
+    +       max-flow computation of the fixed-orientation separation, the promise
+    +       value B, the saturation law Delta(k) = min{A+k, B} and minimum redundancy.
+    +  2. Error-and-erasure channel criterion.
+    +  3. 1+1 realisation of every graph (h_i = 1, p_i = i/(n+1)), B = three-terminal
+    +     multiway cut for comparison-only graphs, and mixed graphs with B < A.
+    +  4. The switching-triangle plateau.
+    +  5. Negative controls: mutations of the oracle that must be rejected, then
+    +     literal arithmetic sanity controls (these do not run the oracle).
+    +"""
+     from fractions import Fraction as F
+    +from itertools import product
+    +
+     
+     def check(ok, why):
+         if not ok:
+             raise RuntimeError(why)
+     
+    +
+     def words(n, b):
+    -    if n == 0:
+    -        yield ()
+    -    else:
+    -        for w in words(n-1, b):
+    -            for i in range(b):
+    -                yield w + (i,)
+    -
+    -def arrow(dt, D):
+    -    return ((dt > 0) - (dt < 0)) if dt*dt >= D else 0
+    -
+    -def raw(s, i, j, m):
+    -    dt = (2*s[i]-1)*h[i] - (2*s[j]-1)*h[j]
+    -    D = sum((x-y)**2 for x,y in zip(P[i], P[j]))
+    -    return dt*dt-D if m else arrow(dt, D)
+    -
+    -def normal(i, j, m):
+    +    return product(range(b), repeat=n)
+    +
+    +
+    +class Mut:
+    +    """Switches for deliberately broken oracles (all False = the real oracle)."""
+    +    def __init__(self, *on):
+    +        self.on = set(on)
+    +
+    +    def __contains__(self, k):
+    +        return k in self.on
+    +
+    +
+    +NONE = Mut()
+    +
+    +
+    +def sqdist(P, i, j):
+    +    return sum((x - y) ** 2 for x, y in zip(P[i], P[j]))
+    +
+    +
+    +def arrow(dt, D, mut=NONE):
+    +    hit = dt * dt > D if "open-cone" in mut else dt * dt >= D
+    +    return ((dt > 0) - (dt < 0)) if hit else 0
+    +
+    +
+    +def raw(s, i, j, m, h, P, mut=NONE):
+    +    dt = (2 * s[i] - 1) * h[i] - (2 * s[j] - 1) * h[j]
+    +    D = sqdist(P, i, j)
+    +    return dt * dt - D if m else arrow(dt, D, mut)
+    +
+    +
+    +def normal(i, j, m, h, P, mut=NONE):
+    +    """Normalised edge (a, b, is_interval); vertex 0 is the anchor r."""
+         if m:
+    -        return (i,j,1)
+    -    D = sum((x-y)**2 for x,y in zip(P[i], P[j]))
+    -    if D > (h[i]+h[j])**2:
+    -        return (0,0,0)
+    -    if h[i] != h[j] and D <= (h[i]-h[j])**2:
+    -        return (0,i if h[i] > h[j] else j,0)
+    -    return (i,j,0)
+    -
+    -def binary(G,x):
+    -    return sum(x[i] != x[j] for i,j,m in G)
+    -
+    -def triple(G,c):
+    -    return sum((bool(c[i]) != bool(c[j])) if m else (c[i] != c[j])
+    -               for i,j,m in G)
+    -
+    -def twice(G,s,x):
+    -    return sum(2*(x[i] != x[j]) if m or s[i] == s[j]
+    -               else (x[i] != x[j]) + x[i] + x[j] for i,j,m in G)
+    -
+    -E = [(i,j) for i in range(4) for j in range(i+1,4)]
+    -S = [(1,)+z for z in words(3,2)]
+    -X = [(0,)+z for z in words(3,2) if z[0] != z[1]]
+    -C = [(0,1,2,z) for z in range(3)]
+    -line = ((2,2,2,2), ((0,),(1,),(2,),(3,)))
+    -plane = ((3,2,1,1), ((0,0),(1,0),(1,3),(6,0)))
+    -space = ((1,2,2,4), ((0,0,0),(1,0,0),(1,0,0),(1,2,0)))
+    -count = 0
+    -for H,points in (plane,space,line):
+    -    h = [F(z,3) for z in H]
+    -    P = [[F(z,3) for z in row] for row in points]
+    -    Q = {s:raw(s,1,2,0) for s in S}
+    -    check(set(Q.values()) == {-1,0,1}, "target")
+    -    obs = {(s,i,j,m):raw(s,i,j,m) for s in S for i,j in E for m in (0,1)}
+    -    for mask in words(6,3):
+    -        L = [(i,j,z-1) for (i,j),z in zip(E,mask) if z]
+    -        G = [normal(*e) for e in L]
+    -        A = min(binary(G,x) for x in X)
+    -        B = min(triple(G,c) for c in C)
+    +        return (i, j, 0) if "interval-as-arrow" in mut else (i, j, 1)
+    +    D = sqdist(P, i, j)
+    +    outer = (h[i] + h[j]) ** 2
+    +    if (D >= outer) if "closed-outer" in mut else (D > outer):
+    +        return (i, j, 0) if "loop-kept" in mut else (0, 0, 0)
+    +    inner = (h[i] - h[j]) ** 2
+    +    if h[i] != h[j] and ((D < inner) if "open-inner" in mut else (D <= inner)):
+    +        if "anchor-dropped" in mut:
+    +            return (i, j, 0)
+    +        return (0, i if h[i] > h[j] else j, 0)
+    +    return (i, j, 0)
+    +
+    +
+    +def kind(i, j, h, P):
+    +    """Which normalisation branch a comparison edge falls in."""
+    +    D = sqdist(P, i, j)
+    +    if D > (h[i] + h[j]) ** 2:
+    +        return "loop"
+    +    if h[i] != h[j] and D <= (h[i] - h[j]) ** 2:
+    +        return "anchor"
+    +    return "switch"
+    +
+    +
+    +def binary(G, x):
+    +    return sum(x[i] != x[j] for i, j, m in G)
+    +
+    +
+    +def triple(G, c, mut=NONE):
+    +    return sum((bool(c[i]) != bool(c[j])) if (m and "interval-as-arrow" not in mut)
+    +               else (c[i] != c[j]) for i, j, m in G)
+    +
+    +
+    +def twice(G, s, x):
+    +    return sum(2 * (x[i] != x[j]) if m or s[i] == s[j]
+    +               else (x[i] != x[j]) + x[i] + x[j] for i, j, m in G)
+    +
+    +
+    +def maxflow(n, cap, src, dst):
+    +    """Integer Edmonds-Karp on a symmetric capacity matrix."""
+    +    res = [row[:] for row in cap]
+    +    total = 0
+    +    while True:
+    +        prev = {src: None}
+    +        queue = [src]
+    +        for a in queue:
+    +            for b in range(n):
+    +                if b not in prev and res[a][b] > 0:
+    +                    prev[b] = a
+    +                    queue.append(b)
+    +        if dst not in prev:
+    +            return total
+    +        path, b = [], dst
+    +        while prev[b] is not None:
+    +            path.append((prev[b], b))
+    +            b = prev[b]
+    +        f = min(res[a][b] for a, b in path)
+    +        for a, b in path:
+    +            res[a][b] -= f
+    +            res[b][a] += f
+    +        total += f
+    +
+    +
+    +def capacities(G, s):
+    +    cap = [[0] * 4 for _ in range(4)]
+    +    for i, j, m in G:
+    +        if i == j:
+    +            continue
+    +        if m or s[i] == s[j]:
+    +            cap[i][j] += 2
+    +            cap[j][i] += 2
+    +        else:
+    +            for a, b in ((i, j), (i, 0), (j, 0)):
+    +                if a != b:
+    +                    cap[a][b] += 1
+    +                    cap[b][a] += 1
+    +    return cap
+    +
+    +
+    +E = [(i, j) for i in range(4) for j in range(i + 1, 4)]
+    +S = [(1,) + z for z in words(3, 2)]
+    +X = [(0,) + z for z in words(3, 2) if z[0] != z[1]]
+    +C = [(0, 1, 2, z) for z in range(3)]
+    +
+    +# (heights, points) in units of 1/3.
+    +line = ((2, 2, 2, 2), ((0,), (1,), (2,), (3,)))
+    +plane = ((3, 2, 1, 1), ((0, 0), (1, 0), (1, 3), (6, 0)))
+    +flat = ((1, 2, 2, 4), ((0, 0, 0), (1, 0, 0), (1, 0, 0), (1, 2, 0)))
+    +# four affinely independent points: a genuine 1+3 configuration.
+    +space = ((1, 2, 1, 1), ((0, 0, 0), (0, -1, 0), (2, 0, 0), (0, 1, 1)))
+    +FAMILIES = (("1+1", line), ("1+2", plane), ("flat-in-3", flat), ("1+3", space))
+    +
+    +
+    +def suite(H, points, mut=NONE, stats=None):
+    +    """Run the section-1 checks on one configuration; raise on the first failure."""
+    +    h = [F(z, 3) for z in H]
+    +    P = [[F(z, 3) for z in row] for row in points]
+    +    Q = {s: raw(s, 1, 2, 0, h, P, mut) for s in S}
+    +    check(set(Q.values()) == {-1, 0, 1}, "target")
+    +    obs = {(s, i, j, m): raw(s, i, j, m, h, P, mut)
+    +           for s in S for i, j in E for m in (0, 1)}
+    +    graphs = pairs_seen = flows = mixed_below = 0
+    +    for mask in words(6, 3):
+    +        L = [(i, j, z - 1) for (i, j), z in zip(E, mask) if z]
+    +        G = [normal(i, j, m, h, P, mut) for i, j, m in L]
+    +        A = min(binary(G, x) for x in X)
+    +        B = min(triple(G, c, mut) for c in C)
+    +        mixed_below += (B < A) and any(m for _, _, m in L)
+             pairs = []
+             for s in S:
+                 for t in S:
+    -                n = sum(obs[(s,)+e] != obs[(t,)+e] for e in L)
+    -                c = [i-j for i,j in zip(s,t)]
+    -                x = list(map(abs,c))
+    -                check(n == triple(G,c) and 2*n == twice(G,s,x), "cost")
+    +                n = sum(obs[(s,) + e] != obs[(t,) + e] for e in L)
+    +                c = [i - j for i, j in zip(s, t)]
+    +                x = list(map(abs, c))
+    +                check(n == triple(G, c, mut) and 2 * n == twice(G, s, x), "cost")
+                     change = x[1] != x[2] if not Q[s] else bool(x[1] or x[2])
+                     check((Q[s] != Q[t]) == change, "pointwise")
+                     if change:
+    -                    bit = obs[s,1,2,1] != obs[t,1,2,1]
+    -                    pairs.append((n,bit))
+    -                count += 1
+    -        check(min(n for n,b in pairs if not b) == B, "promise")
+    +                    bit = obs[s, 1, 2, 1] != obs[t, 1, 2, 1]
+    +                    pairs.append((n, bit))
+    +                pairs_seen += 1
+    +        # Fixed-orientation separation Delta_s against a max-flow computation.
+    +        for s in S:
+    +            delta_s = min(n for (s2, t2, n) in
+    +                          ((s, t, sum(obs[(s,) + e] != obs[(t,) + e] for e in L))
+    +                           for t in S) if Q[s] != Q[t2])
+    +            cap = capacities(G, s)
+    +            lam = (maxflow(4, cap, 1, 2) if s[1] == s[2]
+    +                   else min(maxflow(4, cap, 0, 1), maxflow(4, cap, 0, 2)))
+    +            check(lam == 2 * delta_s, "maxflow")
+    +            flows += 1
+    +        check(min(n for n, b in pairs if not b) == B, "promise")
+             for k in range(5):
+    -            delta = min(n+k*b for n,b in pairs)
+    -            check(delta == min(A+k,B), "uniform")
+    +            delta = min(n + k * b for n, b in pairs)
+    +            check(delta == min(A + k, B), "uniform")
+                 for T in range(8):
+    -                check((delta > T) == (B > T and k >= max(0,T+1-A)), "copies")
+    -print("graphs",count//64,"ordered pairs",count,"k-tests",5*(count//64))
+    +                check((delta > T) == (B > T and k >= max(0, T + 1 - A)), "copies")
+    +        graphs += 1
+    +    if stats is not None:
+    +        stats.update(graphs=graphs, pairs=pairs_seen, flows=flows,
+    +                     mixed_below=mixed_below,
+    +                     kinds=sorted({kind(i, j, h, P) for i, j in E}))
+    +
+    +
+    +def attempt(H, points, mut):
+    +    try:
+    +        suite(H, points, mut)
+    +    except RuntimeError as e:
+    +        return str(e)
+    +    return None
+    +
+    +
+    +# 1. exhaustive families --------------------------------------------------
+    +count = graphs = flows = mixed_below = 0
+    +all_kinds = set()
+    +for name, (H, points) in FAMILIES:
+    +    st = {}
+    +    suite(H, points, NONE, st)
+    +    count += st["pairs"]
+    +    graphs += st["graphs"]
+    +    flows += st["flows"]
+    +    mixed_below += st["mixed_below"]
+    +    all_kinds |= set(st["kinds"])
+    +    print("family", name, "graphs", st["graphs"], "branches", *st["kinds"])
+    +check(all_kinds == {"loop", "anchor", "switch"}, "branches")
+    +check(set(kind(i, j, *[[F(z, 3) for z in space[0]],
+    +                       [[F(z, 3) for z in r] for r in space[1]]])
+    +          for i, j in E) == {"loop", "anchor", "switch"}, "1+3-branches")
+    +print("graphs", graphs, "ordered pairs", count, "k-tests", 5 * graphs,
+    +      "maxflow checks", flows)
+     
+    +# 2. error-and-erasure channel ---------------------------------------------
+     # Enumerate disagreements only. An equal coordinate can be left intact.
+     tests = 0
+     for n in range(7):
+    -    costs = [(w.count(1)+w.count(2), w.count(0)+w.count(2), w.count(3))
+    -             for w in words(n,4)]
+    -    for a,b,d in words(3,4):
+    -        possible = any(i <= a and j <= b and k <= d for i,j,k in costs)
+    -        check(possible == (n <= a+b+d), "channel")
+    +    costs = [(w.count(1) + w.count(2), w.count(0) + w.count(2), w.count(3))
+    +             for w in words(n, 4)]
+    +    for a, b, d in words(3, 4):
+    +        possible = any(i <= a and j <= b and k <= d for i, j, k in costs)
+    +        check(possible == (n <= a + b + d), "channel")
+             tests += 1
+    -print("channel tests",tests)
+    -
+    -G = [(0,1,0)]*2 + [(0,2,0)]*3 + [(1,2,0)]
+    -A = min(binary(G,x) for x in X)
+    -B = min(triple(G,c) for c in C)
+    -law = [min(A+k,B) for k in range(6)]
+    -check(law == [3,4,5,6,6,6], "plateau")
+    -direct = [(sum(raw(s,i,j,m) != raw(t,i,j,m) for i,j,m in G),
+    -           raw(s,1,2,1) != raw(t,1,2,1)) for s in S for t in S if Q[s] != Q[t]]
+    -check(law == [min(n+k*b for n,b in direct) for k in range(6)], "direct")
+    -print("A",A,"B",B,"distances",*law)
+    +print("channel tests", tests)
+    +
+    +# 3. realisation, multiway cut, mixed graphs with B < A -----------------------
+    +# 1+1 realisation: h_i = 1, p_i = i/(n+1).  Every pair is a switching edge,
+    +# because (i-j)^2/(n+1)^2 < 4 = (h_i+h_j)^2 and h_i = h_j (no dominance).
+    +realised = 0
+    +for n in range(2, 13):
+    +    h = [F(1)] * n
+    +    P = [[F(i, n + 1)] for i in range(n)]
+    +    for i in range(n):
+    +        for j in range(i + 1, n):
+    +            check(normal(i, j, 0, h, P) == (i, j, 0)
+    +                  and normal(i, j, 1, h, P) == (i, j, 1), "realise-1+1")
+    +            realised += 1
+    +print("1+1 realised pairs", realised)
+    +
+    +# B equals the three-terminal multiway cut (r, u, v) when M is empty.
+    +V5 = [(i, j) for i in range(5) for j in range(i + 1, 5)]
+    +
+    +
+    +def multiway(G):
+    +    best = None
+    +    for rest in product(range(3), repeat=2):          # terminals r=0, u=1, v=2
+    +        lab = (0, 1, 2) + rest
+    +        cost = sum(lab[i] != lab[j] for i, j in G)
+    +        best = cost if best is None or cost < best else best
+    +    return best
+    +
+    +
+    +graphs5 = 0
+    +for mult in product(range(2), repeat=len(V5)):
+    +    G = [e for e, z in zip(V5, mult) if z]
+    +    G1 = [(i, j, 0) for i, j in G]
+    +    b = min(triple(G1, (0, u, 3 - u) + rest)
+    +            for u in (1, 2) for rest in product(range(3), repeat=2))
+    +    check(b == multiway(G), "multiway")
+    +    graphs5 += 1
+    +print("multiway-cut graphs", graphs5)
+    +
+    +# Mixed graphs with B < A: one interval edge (u,v) has A = 1 and B = 0.
+    +Gmix = [(1, 2, 1)]
+    +check(min(binary(Gmix, x) for x in X) == 1 and min(triple(Gmix, c) for c in C) == 0,
+    +      "mixed")
+    +check(mixed_below > 0, "mixed-exhaustive")
+    +print("mixed graphs with B<A in the exhaustive scan", mixed_below)
+    +
+    +# 4. plateau (the 1+1 family) ---------------------------------------------------------------
+    +h = [F(z, 3) for z in line[0]]
+    +P = [[F(z, 3) for z in row] for row in line[1]]
+    +Q = {s: raw(s, 1, 2, 0, h, P) for s in S}
+    +G = [(0, 1, 0)] * 2 + [(0, 2, 0)] * 3 + [(1, 2, 0)]
+    +A = min(binary(G, x) for x in X)
+    +B = min(triple(G, c) for c in C)
+    +law = [min(A + k, B) for k in range(6)]
+    +check(law == [3, 4, 5, 6, 6, 6], "plateau")
+    +direct = [(sum(raw(s, i, j, m, h, P) != raw(t, i, j, m, h, P) for i, j, m in G),
+    +           raw(s, 1, 2, 1, h, P) != raw(t, 1, 2, 1, h, P))
+    +          for s in S for t in S if Q[s] != Q[t]]
+    +check(law == [min(n + k * b for n, b in direct) for k in range(6)], "direct")
+    +print("A", A, "B", B, "distances", *law)
+    +
+    +# 5. negative controls ---------------------------------------------------------
+    +MUTATIONS = {
+    +    "open-cone": "cost",            # null boundary of the cone dropped (dt^2 > D)
+    +    "closed-outer": "cost",         # outer null boundary treated as loop
+    +    "open-inner": "cost",           # inner null boundary treated as switching
+    +    "interval-as-arrow": "cost",    # interval edge read as a directed comparison
+    +    "loop-kept": "cost",            # out-of-cone pair not collapsed to a loop
+    +    "anchor-dropped": "cost",       # dominated pair not coupled to the anchor
+    +}
+    +for name, why in MUTATIONS.items():
+    +    caught = [fam for fam, (H, pts) in FAMILIES if attempt(H, pts, Mut(name)) == why]
+    +    check(caught, "accepted mutation " + name)
+    +    print("rejected mutation", name, "caught by", *caught)
+    +
+     
+     def reject(name, claim):
+    -    check(not claim, "accepted "+name)
+    -    print("rejected",name)
+    -
+    -reject("outer-null-lost", arrow(2+1,9) == 0)
+    -reject("inner-null-switches", arrow(2-1,1) == 0)
+    -reject("coincidence-directed", arrow(0,0) != 0)
+    -reject("zero-height-parity", (0-2)**2 != (0+2)**2)
+    -reject("unknown-calibration", arrow(-2-4,25) == arrow(6-4,25)
+    -       or (-2-2)**2 != (6-2)**2)
+    -reject("unknown-projection", arrow(0,1) != arrow(2,9)
+    -       or arrow(2,1) == arrow(0,1))
+    -s = (1,1,0,0)
+    -t = tuple(1-i for i in s)
+    -reject("unanchored-unique", Q[s] == raw(t,1,2,0) or
+    -       any(raw(s,i,j,1) != raw(t,i,j,1) for i,j in E))
+    -reject("grouped-faults", min(binary([(0,1,0),(0,2,0),(1,2,0)],x)
+    -       for x in X) == A)
+    +    check(not claim, "accepted " + name)
+    +    print("rejected sanity", name)
+    +
+    +
+    +# Literal arithmetic sanity controls: these do NOT run the oracle on mutated input.
+    +reject("outer-null-lost", arrow(2 + 1, 9) == 0)
+    +reject("inner-null-switches", arrow(2 - 1, 1) == 0)
+    +reject("coincidence-directed", arrow(0, 0) != 0)
+    +reject("zero-height-parity", (0 - 2) ** 2 != (0 + 2) ** 2)
+    +reject("unknown-calibration", arrow(-2 - 4, 25) == arrow(6 - 4, 25)
+    +       or (-2 - 2) ** 2 != (6 - 2) ** 2)
+    +reject("unknown-projection", arrow(0, 1) != arrow(2, 9)
+    +       or arrow(2, 1) == arrow(0, 1))
+    +s = (1, 1, 0, 0)
+    +t = tuple(1 - i for i in s)
+    +reject("unanchored-unique", Q[s] == raw(t, 1, 2, 0, h, P)
+    +       or any(raw(s, i, j, 1, h, P) != raw(t, i, j, 1, h, P) for i, j in E))
+    +reject("grouped-faults", min(binary([(0, 1, 0), (0, 2, 0), (1, 2, 0)], x)
+    +                             for x in X) == A)
+     reject("binary-only", A == B)
+    -reject("no-saturation", law[-1] == A+5)
+    -reject("interval-as-arrow", triple([(1,2,1)],C[0]) == 1)
+    +reject("no-saturation", law[-1] == A + 5)
+    +reject("interval-as-arrow", triple([(1, 2, 1)], C[0]) == 1)
+     reject("weak-threshold", not any(w.count(1) <= 1 and w.count(0) <= 1
+    -       and w.count(3) <= 1 for w in words(A,4) if 2 not in w))
+    +                                 and w.count(3) <= 1 for w in words(A, 4) if 2 not in w))

@@ -1,0 +1,15 @@
+You are finishing Wave-2 Core Research Strike W2-C (`LPI-207`: Deep Mathematical Interpretability — Universal Internal Arrangement of Neural Networks; 0 Claude, 0 Neon, $0.00 local CPU, `CUDA_VISIBLE_DEVICES="" HF_HUB_OFFLINE=1`).
+The previous worker already wrote the 64 KB tomography suite `scratch/lpi206_ml_campaign/probe_w2c_universal_cathedral.py` and hit the 540s deadline while running/finishing it.
+
+Your exact mission (work inside `[REDACTED_SECRET:unix_home_path]/Projects/expedition`):
+1. Inspect `scratch/lpi206_ml_campaign/probe_w2c_universal_cathedral.py` (verify 0 bare `assert`s via AST check) and check `w2c_universal_cathedral_mistral5.log` tail + any partial JSON files in `scratch/lpi206_ml_campaign/` to see where it stopped.
+2. Run `probe_w2c_universal_cathedral.py` cleanly on CPU (`CUDA_VISIBLE_DEVICES="" HF_HUB_OFFLINE=1` with `$HOME/.venvs/aletheia-gpu/bin/python3` wrapped in `python3 -I -B scripts/host_resource_guard.py --exec --min-mem-gib 12 -- ...` — note host GPU0 needs reset so DO NOT use `--require-gpu-idle`). If 1 full pass exceeds 60s, profile which loop is slow and optimize cleanly (preserving full statistical rigor, all model families, and matched permutation nulls) so 3x R4 (`-I -B`, `-I -O -B`, `-I -B -W error`) completes cleanly in <=180s total and proves 100% deterministic metric identity (`seconds` stripped)!
+3. Verify ALL FOUR experiments produce real, non-vacuous, null-controlled numbers:
+   - **Exp 1:** Cross-Architecture Universality of the Two-Gate Cathedral (`Qwen2.5` vs `SmolLM2-360M` vs 3rd lineage such as `Hone-0-v2-600Cell-Muon-125M` / another cached distinct family — layer-by-layer `κ_l`, angular vs radial S^{d-1} fraction, `HasFullNorm` dyadic entropy `H_l`, matched permutation nulls).
+   - **Exp 2:** Cross-Family `NeDO` SO(k) Chirality vs Gram-CKA / PRH (`det(Q_opt) ∈ {+1, -1}`, `res_SO` vs `res_O`, CKA, random-sign/perm null — testing whether independently trained model families genuinely sit in opposite chiral components invisible to CKA/PRH!).
+   - **Exp 3:** Fixed `muat` Quotient-Section T4 Rerun (`n >= 256` token representations on disjoint prompt train/test split + matched nulls on `Qwen2.5-1.5B` & `SmolLM2-360M`, effective behavioral rank `r = 4, 8, 16, 32`) AND layer-by-layer **4-point CAT(0) / Gromov hyperbolicity vs spherical S^{d-1} curvature excess**!
+   - **Exp 4:** Concrete architectural & quantization laws emerging from Exps 1–3 (including Muse Glimmer 1.5 and looped/MoE architectures).
+4. Apply full Law-3 / Law-4 / Law-5 / SOP-27 Recursive Why-Peeling (T1-T4 false-bedrock sieve) + Puzzle-Artwork synthesis, clearly separating VERIFIED universal laws vs PARTIAL/FAMILY-SPECIFIC vs FALSIFIED hypotheses.
+5. Write:
+   - `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi206_ml_campaign/REPORT_W2C_UNIVERSAL_CATHEDRAL_INTERP.md`
+   - `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi206_ml_campaign/RECEIPT_W2C.md` (STRICTLY <=25 lines executive summary with exact numbers across all models/experiments, p-values, R4 verdict, and SHA-256 hashes).

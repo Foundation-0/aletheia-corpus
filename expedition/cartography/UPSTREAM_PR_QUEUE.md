@@ -587,3 +587,23 @@ Audit receipt: `scratch/ext_pr_teorth_opt/RECEIPT.md`. All three URLs returned H
 | **PR #295** | https://github.com/Foundation-0/math0/pull/295 | `72f074a8` | Stacked on `#294`; `HasseWeilZeros` 10 thms + `HasseWeilRealAxis` 16 thms = 26 `leanchecker -v`-verified theorems, `52/52` axioms clean. | **`SHIPPED LIVE`** |
 | **PR #296** | https://github.com/Foundation-0/math0/pull/296 | `16775ee3` | Stacked on `#295`; `HasseWeilGlobalParity` 14 `leanchecker -v`-verified theorems on the 1,378-module core, `66/66` axioms clean. | **`SHIPPED LIVE`** |
 | **Portal audit** | `yuj1r0/murph-conjecture` | `@7d49fdd` | `LEAN_DEF_GAP` author-disclosed + TeX $\Psi_B$ = `GENUINE_OPEN_CONJECTURE`. | **`NO_PR_FILED`** |
+
+
+### 2026-12-20 — LPI-205 related live PRs
+
+- **[Foundation-0/math0#297](https://github.com/Foundation-0/math0/pull/297)** — `SUBMITTED` / LIVE; head `c5b02621`; 268 Lean 4.36.0 theorems; `qwen/qwen4-max` Round-3 blinded audit `VERDICT=PASS` (reported).
+- **[1337isnot1337/cops#212](https://github.com/1337isnot1337/cops/pull/212)** — `SUBMITTED` / LIVE; closes claim issue [#211](https://github.com/1337isnot1337/cops/issues/211); head `8b21e95c`; Python+C17 `112` Lean parity; `vibe/mistral-5-0-nano` blinded parity audit `VERDICT=PASS` (reported).
+
+### 2026-12-20 · LPI-212 ML cross-pollination
+
+| Item | Repo | Revision | Evidence / next step | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| [PR #25](https://github.com/lxe/inference-optimization/pull/25) | `lxe/inference-optimization` | `c6bb7e4dc8a9d087ae5838449e85b34f4d523a97` | W8-E reports 7/7 tests and production build PASS; `scratch/lpi206_ml_campaign/RECEIPT_W8E_LXE_READY.md`, draft `scratch/lpi206_ml_campaign/LXE_PR_DRAFT_READY.md`. PR opened following PI approval. | `OPEN` |
+| [PR #1](https://github.com/Moissanite-Labs/siliglimmer/pull/1) non-weight receipts | `Moissanite-Labs/siliglimmer` | `7322bfae0b3b424f838141df3a7f6314f766ddd7` | W8-E reports three non-weight files live; `receipt.json` SHA-256 `a1d6c2e1a17b7a9c8bfa37368b9f81f562819f72f06f5e2cc526e1538fb4dd67`. | `LIVE` (receipt-reported) |
+
+### 2026-12-20 · W14-B campaign PR status (receipt snapshot)
+
+- **weft → lxe W13-C5: HOLD / CONDITIONAL ONLY.** 331/331 dispositioned, 0 pending; 0 ready-to-post real-model lxe entries. [#275](https://github.com/Moissanite-Labs/weft/pull/275) is an open synthetic router-pinning upgrade contingent on team merge and real-model PPL/KL/latency; [#242](https://github.com/Moissanite-Labs/weft/pull/242) is merged synthetic adaptive CG contingent on a real-model LLM benchmark. Source: `scratch/lpi206_ml_campaign/RECEIPT_W13C_WEFT_LXE.md`.
+- https://github.com/lxe/inference-optimization/pull/25 — `OPEN`, head `c6bb7e4dc8a9d087ae5838449e85b34f4d523a97`; hA16BG128 and siliglimmer-cathedral-v1; prior preflight 7/7 tests and build PASS.
+- https://github.com/Moissanite-Labs/transverse-interp/pull/35 — `OPEN`, head `a5b6befb98287c6eb74bf943ccd5079a815ddb18`; 12/12 in each R4 mode, 0 bare asserts and 0 specified leak-pattern matches; CI was queued.
+- Batches 2–4 — `AWAITING_TEAM_MERGE`: batch 2 [siliquant #149](https://github.com/Moissanite-Labs/siliquant/pull/149), [#151](https://github.com/Moissanite-Labs/siliquant/pull/151); batch 3 [#142](https://github.com/Moissanite-Labs/siliquant/pull/142), [silikernels #38](https://github.com/Moissanite-Labs/silikernels/pull/38); batch 4 [siliquant #153](https://github.com/Moissanite-Labs/siliquant/pull/153), [silikernels #35](https://github.com/Moissanite-Labs/silikernels/pull/35), [#36](https://github.com/Moissanite-Labs/silikernels/pull/36) negative-control reference, [#27](https://github.com/Moissanite-Labs/silikernels/pull/27). No follow-up lxe PRs claimed.

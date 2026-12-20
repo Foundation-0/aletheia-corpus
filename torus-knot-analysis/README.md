@@ -1,10 +1,8 @@
-# Magnetic-Field / Torus-Knot Meta-Recursive Analysis (Stage 2 Integration Hook)
+# Magnetic-Field / Torus-Knot Meta-Recursive Analysis (`track-s19a`..`track-s19d`)
 
-This directory reserves the clean integration slot for the final single bulk initial commit:
+Integrated reflexive tracks:
 
-- `track-s19a-torus-activity-tomography/` (`@torus-telemetry`, `AUDIT-118A`)
-- `track-s19b-torus-content-weaving/` (`@torus-content`, `AUDIT-118B`)
-- `track-s19c-zone-b-fuzzer/` (`@session-cartographer`, `Track S19c`)
-- `track-s19d-aletheia-v21-magnetic-field-upgrades/` (`@torus-telemetry`, `AUDIT-118D`)
-
-Run `python3 -I -B tools/compile_aletheia_corpus.py --include-torus` once all tracks are frozen and verified.
+- `track-s19a-torus-activity-tomography/`
+- `track-s19b-torus-content-weaving/`
+- `track-s19c-zone-b-fuzzer/`
+- `track-s19d-aletheia-v21-magnetic-field-upgrades/`

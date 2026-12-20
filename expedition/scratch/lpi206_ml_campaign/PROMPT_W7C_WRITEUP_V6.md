@@ -1,0 +1,26 @@
+# W7-C: Exploratory Writeup V6 (Single-Pass, Mistral 5 Nano — Complete Through W7-A & W7-B)
+
+Write `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi206_ml_campaign/EXPLORATORY_WRITEUP_ML_BREAKTHROUGHS_V6.md` for Raz.
+**Rules:** Single-pass exploratory & explanatory narrative for Raz's own understanding (NO review/verification passes, NO internal ticket/SOP/LPI/track jargon in prose — clear, vivid, rigorous conceptual and mathematical writing, keeping every number 100% faithful to the source reports!).
+
+## Source Files to Read in Full First
+1. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi206_ml_campaign/EXPLORATORY_WRITEUP_ML_BREAKTHROUGHS_V5.md` (base narrative up through W6-B + Glimmer Run 2 — preserve the strongest parts and seamlessly weave in the huge W7-A & W7-B reveals!)
+2. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi206_ml_campaign/REPORT_W7A_JACOBIAN_PEEL_AND_PAYOFF.md` (Pure MLP Jacobian vs RMSNorm2 proof, targeted attention-subspace erasure vs global contraction falsification, live behavioral causality `cancel_off` KL `1.8x-3.2x` above matched orthogonal null, and the `V=512` `Muon_shell` PTQ surprise!)
+3. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi206_ml_campaign/SOP27_WHY_PEEL_W7A_SURPRISE_AND_SWIGLU_CIRCUIT.md` (SwiGLU exact Value-branch vs Gate-branch factorization — `94.0% / 86.8% / 68.4%` lives in the Value branch!, static neuron concentration `18.0% / 16.3% / 3.3%`, `W_O` same-vs-neighbor layer trace `22/46`, AND the full peel of why `Muon_shell` inverted at `V=512` + why Hadamard rotation gives ~0 gain on polar-orthogonalized Muon weights while `group-16` and `Cathedral5` slash KL!)
+
+## Required New Chapters & Updates in V6
+1. **Live Muse Glimmer 1.5 Status Update:**
+   - Run 2 `312/312` clean sweep (`4.4927 bpw`, `KL = 0.05377`), Run 3 fast-fail BF16 diagnostic (`case 6` slashed pixel-zero `43-907 -> 43-987` on unquantized BF16 in 50s / `$0.11`), and Run 4 currently live on H200 after clearing the zero-cherry-picking paired 12-case BF16 OCR gate (`11/12` exact, real heldout image exact).
+2. **The W7-A Peel — Proving the Negative-Feedback Controller Lives Inside the Pure MLP Jacobian (Not RMSNorm2!):**
+   - Freezing RMSNorm2's scalar denominator keeps `95%–97%` of the negative-feedback gain (`-0.3925` vs `-0.4027` in Qwen, `-0.2229` vs `-0.2339` in SmolLM2, `-0.0300` vs `-0.0229` in Hone-Muon; pure RMSNorm2 radial scaling is only `~1%`).
+   - Falsifying global Lyapunov contraction: frozen gain is strictly more negative on attention writes `a` than on tail random directions `z_tail` in `40/46` middle layers, and prompt-rotated writes `a_rot` also trigger excess opposition.
+   - Live behavioral causality: surgically deleting only the negative-feedback projection along `a` (`cancel_off`) causes `1.81x–3.17x` more next-token KL (`0.218 vs 0.109` Qwen, `0.0373 vs 0.0206` Smol, `0.000365 vs 0.000115` Hone) than equal-norm orthogonal perturbations.
+3. **The W7-B Deep SwiGLU Peel — The Built-In Linear Damping Channel (`Value Branch` vs `Gate Branch`):**
+   - Explain the startling geometric reveal clearly: `94.0%` (Qwen), `86.8%` (Smol), and `68.4%` (Hone) of the negative-feedback Jacobian comes from the **Value branch** `W_down diag(silu(W_gate u)) W_up`, NOT the gate switch (`5–18%`)! That means the active SwiGLU neurons ALREADY form a waiting linear operator `M(x)` whose quadratic form is negative along the attention-write subspace before `a` even arrives!
+   - Neuron localization (`18.0% / 16.3% / 3.3%` in static top 1% of channels — distributed with modest static concentration, far smoother under Muon) and `W_O` weight-space trace (`22/46` own-layer beats both neighbors — both same-layer and shared cross-layer attention subspace coupling).
+4. **The W7-B Quantization Law — Why Hadamard Rotation Fails on Polar-Orthogonalized (Muon) Weights:**
+   - Unpack the `V=512` `Muon_shell` surprise cleanly (`0.01439` full-4b KL vs `AdamW_std 0.00664`), showing where the KL sits (`lm_head 0.00486` + `L3 0.00326`, especially `L3.V 0.00143`) and the jaw-dropping practical lesson: **Hadamard rotation (`0.01441`) gives virtually zero relief on `Muon_shell`** because Muon's polar factor already flattened away the directional outliers that rotations exist to smear out! Instead, **smaller quantization groups (`group-16 -> 0.00919`, `-36%`)**, **Cathedral 5-bit exit/entry protection (`0.00986`, `-31%`; cuts `Muon_std` `-41%` to `0.00555`)**, and LR/scale control (`half LR -> 0.00471` at lower clean accuracy) are the real levers.
+5. **The Bigger Picture & What Just Launched Next (`W8-A` & `lxe/inference-optimization`):**
+   - Briefly preview Raz's brand-new **minimal unambiguous-input cross-model fingerprinting experiment** (`W8-A`: pure integers, true/false elementary formulae, monosemous concrete nouns vs polysemous contrast across distinct pretraining lineages — measuring whether negative Attn-MLP opposition *increases* or *decreases* cross-model Platonic alignment!) and the two-way inference-optimization exchange with `lxe/inference-optimization`.
+
+Also write a tiny receipt (<=15 lines) to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi206_ml_campaign/RECEIPT_W7C_V6.md` with word count, SHA-256, and sections covered.

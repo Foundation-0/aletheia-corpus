@@ -1,0 +1,395 @@
+COMMIT ea6a403997 Rectangular Davenport study: add CI, axiom audit, status label, real negative controls
+  FILE added .github/workflows/rectangular-davenport-spectrum-ci.yml (+86/-0)
+  PATCH:
+    @@ -0,0 +1,86 @@
+    +name: Rectangular Davenport Spectrum CI
+    +
+    +on:
+    +  push:
+    +    branches: [main]
+    +    paths:
+    +      - "studies/rectangular-davenport-spectrum/**"
+    +      - ".github/workflows/rectangular-davenport-spectrum-ci.yml"
+    +  pull_request:
+    +    paths:
+    +      - "studies/rectangular-davenport-spectrum/**"
+    +      - ".github/workflows/rectangular-davenport-spectrum-ci.yml"
+    +  workflow_dispatch:
+    +
+    +permissions:
+    +  contents: read
+    +
+    +jobs:
+    +  python-oracle:
+    +    name: Python oracle (3 modes)
+    +    runs-on: ubuntu-latest
+    +    timeout-minutes: 30
+    +    strategy:
+    +      fail-fast: false
+    +      matrix:
+    +        python-version: ["3.11", "3.12", "3.13"]
+    +    steps:
+    +      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+    +        with:
+    +          persist-credentials: false
+    +
+    +      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+    +        with:
+    +          python-version: ${{ matrix.python-version }}
+    +
+    +      - name: Checksums
+    +        run: cd studies/rectangular-davenport-spectrum && sha256sum -c SHA256SUMS
+    +
+    +      - name: Replay the oracle in three isolated modes and compare with expected_output.txt
+    +        env:
+    +          PYTHONDONTWRITEBYTECODE: "1"
+    +        run: |
+    +          set -euo pipefail
+    +          cd studies/rectangular-davenport-spectrum
+    +          for mode in "-I -B" "-I -O -B" "-I -B -W error"; do
+    +            python3 $mode verify_rectangular_davenport.py | cmp - expected_output.txt
+    +          done
+    +
+    +  lean:
+    +    name: Lean build, leanchecker, axiom audit
+    +    runs-on: ubuntu-latest
+    +    timeout-minutes: 30
+    +    steps:
+    +      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+    +        with:
+    +          persist-credentials: false
+    +
+    +      - name: Install Lean and fetch the pinned toolchain
+    +        uses: leanprover/lean-action@v1
+    +        with:
+    +          lake-package-directory: studies/rectangular-davenport-spectrum
+    +          use-github-cache: false
+    +          build: false
+    +
+    +      - name: Build
+    +        working-directory: studies/rectangular-davenport-spectrum
+    +        run: lake build
+    +
+    +      - name: Replay with leanchecker
+    +        working-directory: studies/rectangular-davenport-spectrum
+    +        run: |
+    +          set -euo pipefail
+    +          lake env leanchecker -v RectangularDavenportSpectrum
+    +          lake env leanchecker --fresh RectangularDavenportSpectrum
+    +
+    +      - name: Axiom audit (only propext, Classical.choice, Quot.sound; no sorryAx or ofReduceBool)
+    +        working-directory: studies/rectangular-davenport-spectrum
+    +        run: |
+    +          set -euo pipefail
+    +          lake env lean -DwarningAsError=true CheckAxioms.lean | tee axioms_now.txt
+    +          diff axioms_now.txt axioms_audit.txt
+    +          test "$(grep -c 'depends on axioms' axioms_now.txt)" -eq 10
+    +          if grep -v 'axioms: \[propext, Classical.choice, Quot.sound\]$' axioms_now.txt; then
+    +            echo "unexpected axioms"; exit 1
+    +          fi
+    +          rm -f axioms_now.txt
+  FILE added studies/rectangular-davenport-spectrum/CheckAxioms.lean (+14/-0)
+  PATCH:
+    @@ -0,0 +1,14 @@
+    +import RectangularDavenportSpectrum
+    +
+    +open RectangularDavenport
+    +
+    +#print axioms test_iff_spectrumTest
+    +#print axioms collinear_le_threshold
+    +#print axioms minimal3_bezout
+    +#print axioms rank2_normalizes_to_circuit
+    +#print axioms circuit_to_minZeroSum3
+    +#print axioms minZeroSum3_iff_circuit
+    +#print axioms band
+    +#print axioms spectrum_above_threshold
+    +#print axioms sharp
+    +#print axioms exact_davenport_three_support
+  FILE removed studies/rectangular-davenport-spectrum/HEADLINER_ENTRY.json (+0/-8)
+  PATCH:
+    @@ -1,8 +0,0 @@
+    -{
+    -  "title": "Exact three-support Davenport spectrum of centered integer rectangles",
+    -  "tex": "D^{(3)}\\big(([-m,m]\\times[-n,n])\\cap\\mathbb{Z}^2\\big)=4mn-\\min_{\\substack{i,j\\ge1\\\\\\gcd(i,m)=\\gcd(j,n)=\\gcd(2m-i,2n-j)=1}}ij",
+    -  "text": "For integers $2\\le m\\le n$, every minimal zero-sum sequence supported on exactly three vectors in $[-m,m]\\times[-n,n]$ with length $L>4mn-2m$ is forced to be rank two, span the full box, have unit index, and satisfy $L=4mn-ij$ for a coprime corner pair $(i,j)$. The witness $(2m-1,1)$ keeps $D^{(3)}(R)\\ge 4mn-2m+1$, and whenever $\\gcd(2m-1,2n-1)=1$ (such as $n=m+1$) the extremum hits $4mn-1$, a ceiling squares never reach.",
+    -  "evidence": "Full end-to-end Init-only Lean 4.36.0 formalization (collinear exclusion, rank-two normalization, Bezout-coprimality equivalence, exact spectrum and extremum) replayed with leanchecker (-v and --fresh); exact-integer Python oracle checked all 13,420,684 triples across 27 rectangles and rejected 208 negative controls across three execution modes.",
+    -  "url": "https://github.com/Foundation-0/math0/tree/main/studies/rectangular-davenport-spectrum",
+    -  "problem": "Determine the maximum length D^(3)(R) and near-extremal length spectrum of minimal zero-sum sequences supported on exactly three vectors in centered integer rectangles R = ([-m,m] x [-n,n]) cap Z^2 for 2 <= m <= n."
+    -}
+  FILE modified studies/rectangular-davenport-spectrum/README.md (+23/-13)
+  PATCH:
+    @@ -3,6 +3,8 @@
+     Let $2 \le m \le n$ be integers and write $R = ([-m, m] \times [-n, n]) \cap \mathbb{Z}^2$. Let $D^{(3)}(R)$ denote the maximum length $a_1 + a_2 + a_3$ of a minimal zero-sum sequence $a_1 v_1 + a_2 v_2 + a_3 v_3 = (0, 0)$ ($a_i \in \mathbb{Z}_{>0}$) supported on exactly three pairwise distinct vectors $v_1, v_2, v_3 \in R$. Define
+     $$A(m, n) = \{(i, j) \in \mathbb{Z}_{>0}^2 : \gcd(i, m) = \gcd(j, n) = \gcd(2m - i, 2n - j) = 1\}, \qquad \delta(m, n) = \min_{(i, j) \in A(m, n)} ij.$$
+     
+    +**Status.** Formally verified by the Lean 4.36.0 kernel (`import Init` only; the build, `leanchecker` replay and axiom list are re-run in [CI](../../.github/workflows/rectangular-davenport-spectrum-ci.yml)). The Lean statements have not been independently read against this prose, and the result has not been peer reviewed.
+    +
+     **Theorem.** For all integers $2 \le m \le n$:
+     1. **Exact near-extremal spectrum.** An integer $L > 4mn - 2m$ occurs as the length of a minimal zero-sum sequence in $R$ supported on exactly three distinct vectors if and only if $L = 4mn - ij$ for some $(i, j) \in A(m, n)$.
+     2. **Exact extremum.**
+    @@ -26,24 +28,32 @@ Whether the unrestricted Davenport constant $D(R)$ equals $D^{(3)}(R)$ on rectan
+     
+     ## Files
+     
+    -- [`RectangularDavenportSpectrum.lean`](RectangularDavenportSpectrum.lean): complete end-to-end `Init`-only Lean 4.36.0 proof covering collinear exclusion, Bézout primitivity, rank-two normalization, converse minimality, coprimality equivalence, exact near-extremal spectrum (`spectrum_above_threshold`), and exact extremum (`exact_davenport_three_support`), depending only on `[propext, Classical.choice, Quot.sound]`.
+    -- [`verify_rectangular_davenport.py`](verify_rectangular_davenport.py): exact-integer Python oracle exhaustively checking all 13,420,684 triples across 27 rectangles ($2 \le m \le 7$, $m \le n \le 8$) and rejecting 208 single-element spectrum perturbations.
+    -- [`HEADLINER_ENTRY.json`](HEADLINER_ENTRY.json): structured summary record.
+    -- [`SHA256SUMS`](SHA256SUMS): integrity checksums.
+    +- [`RectangularDavenportSpectrum.lean`](RectangularDavenportSpectrum.lean): `Init`-only Lean 4.36.0 proof covering collinear exclusion, Bézout primitivity, rank-two normalization, converse minimality, coprimality equivalence, exact near-extremal spectrum (`spectrum_above_threshold`) and exact extremum (`exact_davenport_three_support`).
+    +- [`CheckAxioms.lean`](CheckAxioms.lean), [`axioms_audit.txt`](axioms_audit.txt): the `#print axioms` output for the ten headline lemmas, produced by `lake env lean CheckAxioms.lean`; every line lists exactly `[propext, Classical.choice, Quot.sound]`. CI regenerates it and fails on any difference.
+    +- [`verify_rectangular_davenport.py`](verify_rectangular_davenport.py), [`expected_output.txt`](expected_output.txt): exact-integer Python oracle, three parts (below).
+    +- [`lakefile.toml`](lakefile.toml), [`lean-toolchain`](lean-toolchain), [`SHA256SUMS`](SHA256SUMS): build configuration and integrity checksums.
+    +
+    +## What the oracle does and does not check
+    +
+    +1. **Spectrum above the threshold, via the gcd criterion.** All 13,420,684 triples of distinct points across 27 rectangles ($2 \le m \le 7$, $m \le n \le 8$) are enumerated; the lengths $L > 4mn - 2m$ of minimal rank-two triples are compared with $\{4mn - ij : (i,j) \in A(m,n)\}$. This uses the same "minimal iff $\gcd = 1$" reduction that Lean proves (`minimal3_bezout`), so it tests the corner-area and coprimality parts, not that reduction. Only lengths above $4mn - 2m$ and only $m \le 7$, $n \le 8$ are exercised.
+    +2. **Direct-definition cross-check, no gcd shortcut.** For $(m,n) \in \{(2,2),(2,3),(3,3),(2,4),(3,4),(2,5)\}$ every triple of distinct points (collinear triples and triples through the origin included) is examined, all non-negative integer solutions with entries $\le 2mn$ are listed, the componentwise-minimal ones with all multiplicities positive are kept, and the maximum length is compared with $4mn - \delta(m,n)$. This covers collinear exclusion on small boxes.
+    +3. **Negative controls.** Six mutations of the criterion (drop each of the three gcd conditions, lower the bound $ij \le 2m-1$ by one, swap $m$ and $n$ in the first two gcds, shift every length by one) are each compared with the data of part 1; the script fails unless every mutation disagrees with the data on at least one rectangle.
+    +
+    +The oracle is a finite check on the stated range and does not substitute for the Lean proof for larger boxes.
+     
+     ## Reproduce
+     
+    -Requires Lean 4.36.0 (`lean`, `leanchecker`) and Python 3.10+ (standard library only).
+    +Requires Lean 4.36.0 (`lake`, `lean`, `leanchecker`) and Python 3.10+ (standard library only). CI runs all of this.
+     
+     ```sh
+     sha256sum -c SHA256SUMS
+    -lean -DwarningAsError=true -o RectangularDavenportSpectrum.olean RectangularDavenportSpectrum.lean
+    -LEAN_PATH=. leanchecker -v RectangularDavenportSpectrum
+    -LEAN_PATH=. leanchecker --fresh RectangularDavenportSpectrum
+    -rm -f RectangularDavenportSpectrum.olean
+    -python3 -I -B verify_rectangular_davenport.py
+    -python3 -I -O -B verify_rectangular_davenport.py
+    -python3 -I -B -W error verify_rectangular_davenport.py
+    +lake build
+    +lake env leanchecker -v RectangularDavenportSpectrum
+    +lake env leanchecker --fresh RectangularDavenportSpectrum
+    +lake env lean -DwarningAsError=true CheckAxioms.lean | diff - axioms_audit.txt
+    +python3 -I -B verify_rectangular_davenport.py | diff - expected_output.txt
+    +python3 -I -O -B verify_rectangular_davenport.py | diff - expected_output.txt
+    +python3 -I -B -W error verify_rectangular_davenport.py | diff - expected_output.txt
+     ```
+     
+    -All three Python invocations produce byte-identical output: `27 13420684 208`.
+    +The output `27 13420684 6 6` is: rectangles checked, triples enumerated in part 1, direct cross-check rectangles, mutations rejected.
+  FILE modified studies/rectangular-davenport-spectrum/SHA256SUMS (+7/-3)
+  PATCH:
+    @@ -1,4 +1,8 @@
+    +84c5cd0f21bf9de5db2fed4e49d325a42dba91a2178667b753eb4e571c250067  README.md
+     da4ecf121091a9945ef1a245b034868edb741d63bb9221bc637b6fa6235c54fd  RectangularDavenportSpectrum.lean
+    -892c879bff8348de9b95981f371dc0aee7e1f53525bd98207cc77093d5ea0edf  verify_rectangular_davenport.py
+    -77d4dbd9faa2d3a2dba129eb4cceb34cb47aaf04e86556812f3b78e8f5c3cadb  HEADLINER_ENTRY.json
+    -e360c5d336858dc3fda74414c0238fbbb55b18c524a9e0cc5a49fe92fc04a958  README.md
+    +e76c5a490afcad743369968f7f02d2852c12af7e4b1d83b94e691bb983cf1798  CheckAxioms.lean
+    +00266eadcf5b2b952c806540dc7049a6de17011c5d19aea7cfaf90b7233d82ff  verify_rectangular_davenport.py
+    +00e40684c713d0ca6a35e8725ed0946dc85877dd47e32e246bc0d055977e53ff  expected_output.txt
+    +47bc963889dfe4d5b510053f97534d997df781df1e7e78a6ef9ccedf258ca207  lakefile.toml
+    +582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a  lean-toolchain
+    +51ee74b1e23e04270e87da5c54731cabf8831945b33b85b972e04b0fbe814abd  axioms_audit.txt
+  FILE added studies/rectangular-davenport-spectrum/axioms_audit.txt (+10/-0)
+  PATCH:
+    @@ -0,0 +1,10 @@
+    +'RectangularDavenport.test_iff_spectrumTest' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'RectangularDavenport.collinear_le_threshold' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'RectangularDavenport.minimal3_bezout' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'RectangularDavenport.rank2_normalizes_to_circuit' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'RectangularDavenport.circuit_to_minZeroSum3' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'RectangularDavenport.minZeroSum3_iff_circuit' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'RectangularDavenport.band' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'RectangularDavenport.spectrum_above_threshold' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'RectangularDavenport.sharp' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'RectangularDavenport.exact_davenport_three_support' depends on axioms: [propext, Classical.choice, Quot.sound]
+  FILE added studies/rectangular-davenport-spectrum/expected_output.txt (+1/-0)
+  PATCH:
+    @@ -0,0 +1 @@
+    +27 13420684 6 6
+  FILE added studies/rectangular-davenport-spectrum/lakefile.toml (+6/-0)
+  PATCH:
+    @@ -0,0 +1,6 @@
+    +name = "RectangularDavenportSpectrum"
+    +version = "0.1.0"
+    +defaultTargets = ["RectangularDavenportSpectrum"]
+    +
+    +[[lean_lib]]
+    +name = "RectangularDavenportSpectrum"
+  FILE added studies/rectangular-davenport-spectrum/lean-toolchain (+1/-0)
+  PATCH:
+    @@ -0,0 +1 @@
+    +leanprover/lean4:v4.36.0
+  FILE modified studies/rectangular-davenport-spectrum/verify_rectangular_davenport.py (+125/-23)
+  PATCH:
+    @@ -1,36 +1,138 @@
+    +"""Exact oracle for the three-support Davenport spectrum of centred integer rectangles.
+    +
+    +Part 1 (gcd criterion). For every rectangle 2 <= m <= 7, m <= n <= 8 it enumerates all
+    +triples of distinct points of the box, keeps rank-two triples with all cross determinants
+    +of one strict sign, takes the length |a+b+c| / gcd(a,b,c) and collects every length
+    +> 4mn - 2m. This uses the gcd reduction (the same reduction the Lean file proves as
+    +`minimal3_bezout`), so it tests the corner-area / coprimality part of the theorem only.
+    +Collinear triples are skipped here; they are covered by part 2 and by Lean.
+    +
+    +Part 2 (direct definition, no gcd shortcut). For (m, n) in DIRECT_CASES it enumerates every
+    +triple of distinct points (collinear triples and triples containing the origin included),
+    +finds all non-negative integer solutions of a1 v1 + a2 v2 + a3 v3 = 0 with every entry
+    +<= 2mn, keeps the componentwise-minimal ones (no smaller non-zero solution below them)
+    +that have all three multiplicities positive, and compares max length with 4mn - delta(m,n).
+    +The cap 2mn is not a restriction: a minimal rank-two solution is (D1,D2,D3)/g with
+    +|D_i| <= 2mn, and a minimal collinear one has entries below 2n.
+    +
+    +Part 3 (negative controls). Each mutation of the criterion (drop one gcd condition, change
+    +the bound i*j <= 2m-1 down by one, swap m and n in two gcds, shift the length by one) is compared with
+    +the part 1 data; the oracle must reject every mutation on at least one rectangle.
+    +
+    +This is a finite check on the stated range. It does not prove the theorem for larger boxes;
+    +that is the Lean file's job.
+    +"""
+     from itertools import combinations, product
+     from math import gcd
+     
+    +DIRECT_CASES = [(2, 2), (2, 3), (3, 3), (2, 4), (3, 4), (2, 5)]
+    +
+    +
+     def check(actual, claim):
+         if claim != actual:
+             raise RuntimeError((actual, claim))
+     
+    -cases = triples = rejected = 0
+    +
+    +def predicted_spectrum(m, n, drop=None, bound_shift=0, length_shift=0, swap=False):
+    +    top = 4 * m * n
+    +    out = set()
+    +    for i in range(1, 2 * m + 2):
+    +        for j in range(1, 2 * m + 2):
+    +            if i * j > 2 * m - 1 + bound_shift:
+    +                continue
+    +            conds = [gcd(i, m) == 1, gcd(j, n) == 1, gcd(2 * m - i, 2 * n - j) == 1]
+    +            if swap:
+    +                conds[:2] = [gcd(i, n) == 1, gcd(j, m) == 1]
+    +            if drop is not None:
+    +                conds[drop] = True
+    +            if all(conds):
+    +                out.add(top - i * j + length_shift)
+    +    return out
+    +
+    +
+    +def delta(m, n):
+    +    best = None
+    +    for i in range(1, 4 * m * n):
+    +        for j in range(1, 4 * m * n):
+    +            if gcd(i, m) == gcd(j, n) == gcd(2 * m - i, 2 * n - j) == 1:
+    +                if best is None or i * j < best:
+    +                    best = i * j
+    +    return best
+    +
+    +
+    +def direct_max_length(m, n):
+    +    """Maximum length of a minimal zero-sum triple on three distinct points, from the definition."""
+    +    cap = 2 * m * n
+    +    pts = list(product(range(-m, m + 1), range(-n, n + 1)))
+    +    best = 0
+    +    for tri in combinations(pts, 3):
+    +        tri = sorted(tri, key=lambda p: p != (0, 0))  # put a non-zero vector last
+    +        (x1, y1), (x2, y2), (x3, y3) = tri
+    +        k = 0 if x3 != 0 else 1
+    +        c1, c2, c3 = (x1, x2, x3) if k == 0 else (y1, y2, y3)
+    +        sols = []
+    +        for a1 in range(cap + 1):
+    +            for a2 in range(cap + 1):
+    +                num = -(a1 * c1 + a2 * c2)
+    +                if num % c3:
+    +                    continue
+    +                a3 = num // c3
+    +                if not 0 <= a3 <= cap:
+    +                    continue
+    +                if a1 * x1 + a2 * x2 + a3 * x3 == 0 and a1 * y1 + a2 * y2 + a3 * y3 == 0 \
+    +                        and (a1, a2, a3) != (0, 0, 0):
+    +                    sols.append((a1, a2, a3))
+    +        for s in sols:
+    +            if min(s) <= 0:
+    +                continue
+    +            if any(t != s and all(t[q] <= s[q] for q in range(3)) for t in sols):
+    +                continue
+    +            best = max(best, sum(s))
+    +    return best
+    +
+    +
+    +cases = triples = 0
+    +data = {}
+     for m in range(2, 8):
+         for n in range(m, 9):
+    -        top = 4*m*n
+    +        top = 4 * m * n
+             seen = set()
+    -        points = product(range(-m, m+1), range(-n, n+1))
+    -        for (x,u),(y,v),(z,w) in combinations(points, 3):
+    +        for (x, u), (y, v), (z, w) in combinations(product(range(-m, m + 1), range(-n, n + 1)), 3):
+                 triples += 1
+    -            a,b,c = y*w-z*v, z*u-x*w, x*v-y*u
+    -            if min(a,b,c) > 0 or max(a,b,c) < 0:
+    -                length = abs(a+b+c)//gcd(a,b,c)
+    -                if length > top-2*m:
+    +            a, b, c = y * w - z * v, z * u - x * w, x * v - y * u
+    +            if min(a, b, c) > 0 or max(a, b, c) < 0:
+    +                length = abs(a + b + c) // gcd(a, b, c)
+    +                if length > top - 2 * m:
+                         seen.add(length)
+    -        predicted = {top-i*j for i in range(1, 2*m)
+    -                     for j in range(1, (2*m-1)//i+1)
+    -                     if gcd(i,m) == gcd(j,n) == gcd(2*m-i,2*n-j) == 1}
+    -        check(seen, predicted)
+    -        check(top-2*m+1 in seen, True)
+    +        check(seen, {k for k in predicted_spectrum(m, n) if k > top - 2 * m})
+    +        check(top - 2 * m + 1 in seen, True)
+    +        data[(m, n)] = seen
+             cases += 1
+    -        for k in range(top-2*m+1, top+1):
+    -            try:
+    -                check(seen, predicted ^ {k})
+    -            except RuntimeError:
+    -                rejected += 1
+    -            else:
+    -                raise RuntimeError("accepted altered spectrum")
+    -if rejected < 10:
+    -    raise RuntimeError("too few controls")
+    -print(cases, triples, rejected)
+    +
+    +direct = 0
+    +for m, n in DIRECT_CASES:
+    +    got = direct_max_length(m, n)
+    +    check(got, 4 * m * n - delta(m, n))
+    +    direct += 1
+    +
+    +MUTATIONS = {
+    +    "drop gcd(i,m)": dict(drop=0),
+    +    "drop gcd(j,n)": dict(drop=1),
+    +    "drop gcd(2m-i,2n-j)": dict(drop=2),
+    +    "bound ij<=2m-2": dict(bound_shift=-1),
+    +    "swap m,n in the first two gcds": dict(swap=True),
+    +    "length shifted by +1": dict(length_shift=1),
+    +}
+    +rejected = 0
+    +for name, kw in MUTATIONS.items():
+    +    hit = 0
+    +    for (m, n), seen in data.items():
+    +        top = 4 * m * n
+    +        mutated = {k for k in predicted_spectrum(m, n, **kw) if k > top - 2 * m}
+    +        if mutated != seen:
+    +            hit += 1
+    +    if hit == 0:
+    +        raise RuntimeError("mutation not detected: " + name)
+    +    rejected += 1
+    +
+    +print(cases, triples, direct, rejected)
+MERGE b95877465f Merge remote-tracking branch 'origin/main' into fix-pr208 (skipped, diff vs first parent includes main)
+COMMIT 3b33d9097c Index rectangular-davenport-spectrum in root README
+  FILE modified README.md (+1/-0)
+  PATCH:
+    @@ -14,6 +14,7 @@ What is here today:
+     
+     - **[Coprime neighbours and small prime factors of binomial coefficients](studies/erdos_1100_1095/README.md)** — Erdős #1100 and #1095. An exhaustive search over subset orders gives G(k) = 1, 2, 4, 7, 13, 22, 38, 62 for k = 1..8, checked against a stored certificate, together with an upper bound on the growth of g(k) that rests on an analytic argument, not on a machine check. The check is a Python verifier with a C++ search, run by [its CI workflow](.github/workflows/erdos-1100-1095-ci.yml). Not Lean-verified.
+     - **[Stepanov and Padé auxiliary polynomials](studies/stepanov/README.md)** — exact Python synthesis and independent replay for 72 finite-field curves, effective binomial irrationality measures and a sharp bivariate index obstruction. [Comparison tables](studies/stepanov/RESULTS.md).
+    +- **[Three-support Davenport spectrum of integer rectangles](studies/rectangular-davenport-spectrum/README.md)** — exact near-extremal lengths of minimal zero-sum triples in $[-m,m]\times[-n,n]$ and $D^{(3)}(R)=4mn-\delta(m,n)$, extending Girard–Plagne from squares. Lean 4.36 (`Init` only) proof, rebuilt and replayed with `leanchecker` in [CI](.github/workflows/rectangular-davenport-spectrum-ci.yml) together with an exact Python oracle; the Lean statements are not yet independently read, no peer review, priority unconfirmed.
+     - **[Progression-free sets and delayed additive bases](studies/erdos-142-28/README.md)** — four-term progressions in $(\mathbb Z/4\mathbb Z)^5$ ($424\le r_4\le450$), transversal multiplicities for prime lengths and horizons of capped additive bases, variants of [Erdős 142](https://www.erdosproblems.com/142) and [28](https://www.erdosproblems.com/28). Four independent exact programs, replayed in CI on Python 3.11 to 3.13.
+     - **[AREAS.md](AREAS.md)** — survey of where Foundation-0 can make progress in mathematics.
+     - **[Future-back unlocks for big descents](docs/FUTURE_BACK_UNLOCKS.md)** with its [deterministic minor scan](docs/future_back_unlocks_scan.py) and [exact checks](docs/future_back_unlocks_checks.py) — where ordinary log-concavity outlives real-rootedness in the big-descent rows, with exact counts.

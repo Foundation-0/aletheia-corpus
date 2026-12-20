@@ -1,0 +1,3 @@
+### E3 · Does 32/32 conceal the same loss?
+
+Write x for the incoming residual, a for the attention update, y = x + a and h = y + MLP(y). Define g = ⟨MLP(y) − MLP(x), a⟩ / ‖a‖² and q = min(g, 0) a. In each selected layer, subtract q from h at positions 0–3, namely the first operand, operator, intervening space and second operand. The equals token and final space remain live. All edited trajectories recompute g and propagate their own states and attention. Δ means intervention minus native. Log P is the natural log probability of the true token. Margin is its logit minus the largest **other** logit over the full vocabulary. Each minimum is over prompts. U is taken at h23 for B/I and h20 for Q.

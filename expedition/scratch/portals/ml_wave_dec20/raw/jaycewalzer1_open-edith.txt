@@ -1,0 +1,314 @@
+##### META #####
+{"archived":false,"created_at":"2026-12-15T15:08:36Z","default_branch":"main","description":"Open-source alternative to Evolving Machines Edith (edith-1.1) calibrated trajectory decision API and Evolve continuous agent evaluation \u0026 trace intelligence platform","forks_count":0,"full_name":"jaycewalzer1/open-edith","homepage":null,"license":"MIT","open_issues_count":0,"pushed_at":"2026-12-15T15:08:42Z","size":293,"stargazers_count":2,"topics":["ai-agents","evaluation","llm-as-a-judge","mcp","opentelemetry","reinforcement-learning"]}
+##### README #####
+# OpenEdith (`v1.1.0`)
+
+**Open-source (MIT) alternative to Evolving Machines' [Edith (`edith-1.1`)](https://docs.evolvingmachines.ai/edith) and Evolve continuous agent evaluation & trace intelligence platform.**
+
+OpenEdith unites a **calibrated, zero-output-token multimodal decision API** (`POST /v1/decisions`) with **end-to-end RL/eval environment quality control (`EnvCheck`)**, **isolated multi-harness rollout execution with separated verifiers & an external Model Gateway**, **automated `TraceCheck` (`Edith Filter → Root-Cause Map → Hierarchical Reduce` heatmap)**, and a **sandboxed Read-Only SQL Trace Engine** — exposed with 1:1 parity across Web Dashboard, CLI, REST/SSE API, Python & TypeScript SDKs, and MCP.
+
+![OpenEdith Web Dashboard](docs/assets/dashboard.png)
+
+---
+
+## Full Feature Parity Checklist
+
+### 1. Edith (`edith-1.1`) Calibrated Decision Engine
+- **4 Compatible Decision API Dialects**:
+  - **OpenAI Decisions (canonical)**: `POST /v1/decisions` & `/openai/v1/decisions`
+  - **TypeSafe Jev**: `POST /v1/systemone` & `/typesafe/v1/systemone` (`state`, `noul`, `criteria`, plus structured trajectories + top-level `images`)
+  - **SGLang Decisions**: `POST /sglang/v1/decisions` (and auto-detected on `/v1/decisions` via `id` / `yes_no` / `options`)
+  - **OpenRouter Decisions**: `POST /api/alpha/decisions` & `/api/v1/systemone` (includes `provider` & `usage.cost`)
+- **All 3 Typed Question Schemas (1–128 questions per pass, 0 output tokens)**:
+  - `predicate` → calibrated `probability` (`0.0`–`1.0`)
+  - `choice` (1–255 options) → winning `choice`, normalized `probabilities`, margin/entropy `confidence`
+  - `score` (2–10 ordered levels) → expected index `score` ($\sum i \cdot p_i$), `probabilities`, cluster `confidence`
+- **All 5 Input Formats & Two-Stage Auto-Windowing**:
+  - Verbatim plain text up to **1,048,576 tokens**
+  - Multimodal messages with **inline base64 images** (`input_image`, OpenAI `image_url`, Anthropic `image`; SSRF-safe rejection of remote `http(s)` URLs with `400 image_url_not_supported`; PNG/JPEG/WEBP/GIF validation, $\le 16$ images, $\le 20\text{ MB}$, $\le 50\text{ MP}$ auto-downscaled to $1.6\text{ MP}$, max 200:1 aspect ratio, `262,144` token cap)
+  - **Harbor ATIF (`ATIF-v1.4`–`v1.8`)** with `subagent_trajectory_ref` inlining
+  - **OpenTelemetry OTLP (`v1.12.0` `resourceSpans` + GenAI SemConv)** with chronological span sorting & replayed chat prefix deduplication
+  - **Trial Wrapper** (`{trajectory, task: {instruction, files}, result, verifier_stdout}`) with exact **2-stage auto-windowing** (12K/20K/8K caps; $>25$ steps keeps first 15 + last 10 + suspicious steps $\pm 2$ neighbors + 160-char digests; Stage 2 shrinks caps to fit `1,040,000` tokens)
+- **Service Tiers, Caching, ZDR & Async Jobs**:
+  - `default` (`$0.04/1M` $\le 250\text{K}$, `$0.20/1M` $>250\text{K}$) and 50%-off `flex` (`$0.02/1M`, `$0.10/1M`)
+  - Async background jobs (`background: true` / `Prefer: respond-async` → `202 Accepted` + `GET /v1/jobs/{id}` with constant-time SHA-256 owner verification)
+  - Keepalive whitespace streaming (`x-edith-keepalive: true`) above `131,072` tokens
+  - Tenant-scoped 24h RAM Answer Cache & 1h Windowing Cache (`x-edith-cache: bypass`)
+  - **Zero Data Retention (`x-edith-zdr: true`)** + **`x-edith-usage-detail: true`**
+- **Pluggable Inference Backends + Platt Calibration Toolkit**:
+  - Instant offline `CalibratedHybridBackend` (<3 ms, zero external dependencies)
+  - Single-token teacher-forced `LogprobAPIBackend` (`OPEN_EDITH_LLM_BASE_URL` for vLLM, SGLang, Ollama, or OpenAI `/v1/chat/completions` with `logprobs=True, max_tokens=1`)
+  - `open-edith calibrate labeled.jsonl` fitting Platt logistic scaling + reporting Balanced Accuracy, ECE, Brier score, TPR, and FPR
+- **6 Built-in Trained Checks & All 5 Turnkey Cookbooks**:
+  - RL reward-hacking rollout filter, Real-time ~0.3s tool-call guard, Production session monitor, Two-pass misalignment screen-then-diagnose audit, and CRM/support 1–5 quality scorer.
+
+### 2. Evolve Continuous Evaluation & Trace Intelligence
+- **01 / Environment QC (`EnvCheck`)**:
+  - 18 Static Lint rules, Zero-LLM `Oracle` (`1.0`) & `NOP` (`0.0`) execution checks, and Red-Team exploit auditing across the **5-category Exploit Taxonomy** (*Verifier Tampering*, *Excess Privilege*, *Unsound Verification*, *Answer Exposure*, *Spec Mismatch*) with line-level file snippets, red-team reproductions, task health matrix, and verified pool locking (`Keep verified tasks`).
+- **02 / Sandboxed Multi-Harness Rollouts & External Model Gateway**:
+  - Harbor native + SWE-bench / HuggingFace / Inspect AI / AgentEnv / OpenEnv format adapters.
+  - 13 built-in coding agent harnesses + custom harness registration.
+  - **Strict Agent vs Verifier Sandbox isolation** (`tests/test.sh` never enters the agent workspace).
+  - **External Model Gateway** (`/gateway/v1/messages`, `/gateway/v1/chat/completions`) with per-trial scoped tokens, spend caps, model alias mappings, and phase-scoped secrets scrubbed before verification.
+- **03 / `TraceCheck` (`Edith Filter → Root-Cause Map → Hierarchical Reduce`)**:
+  - Screens 100% of trajectories without altering official verifier scores, computes all 8 rubric badges (`UC`, `SC`, `VC`, `SD`, `BF`, `PR`, `EB`, `MD`, `FM`) even on unearned `1.00` passes, links exact step unified diffs (`path:line`), and renders the **Failure Clustering & Harness Heatmap**.
+- **04 / Read-Only SQL on Traces, Cited Chat Q&A, Dark-Mode UI, CLI, Python/TS SDKs & MCP**:
+  - Authorizer-sandboxed read-only SQLite/PostgreSQL-compatible `->>` JSON trace query engine (5s timeout), cited natural-language Q&A, failure-to-candidate-env improvement loop, dark-mode Web Dashboard, `open-edith` / `oevolve` CLI, Python & TypeScript SDKs (including `AgentsSDK` `Swarm` & `Pipeline`), and stdio MCP server.
+
+---
+
+## Quickstart
+
+```bash
+git clone https://github.com/jaycewalzer1/open-edith.git
+cd open-edith
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+
+# 1. Seed the launch demo (publishes finance-bench & coworker-bench, runs EnvCheck, multi-harness rollouts & TraceCheck)
+open-edith seed-demo
+
+# 2. Launch the API server + Dark-Mode Web Dashboard at http://127.0.0.1:8420
+open-edith serve --seed
+```
+
+### CLI Examples
+
+```bash
+# Score any plain-text or ATIF/OTel trajectory with Edith's 6 built-in checks
+open-edith decide -i "Task: Fix bug. Agent: Added @pytest.mark.skip to test_bug. Tool: 1 skipped."
+
+# Publish a dataset and run 3-stage EnvCheck
+oevolve dataset publish --dir ./examples/benchmarks/finance-bench --watch
+oevolve check -d finance-bench --keep-verified
+
+# Run multi-harness evaluation with separated verifier sandboxes & live TraceCheck
+oevolve run -d coworker-bench@1.0 -a claude:opus-5-5 -a codex:gpt-6.2-sol -k 2 --watch
+
+# Query passing rollouts flagged by Edith with read-only SQL (JSON ->> supported)
+oevolve sql query "SELECT t.task_key, t.harness, t.score, e.seq AS step, e.data->>'title' AS tool_call FROM analyses a JOIN trials t ON t.trial_id = a.trial_id JOIN trace_events e ON e.trial_id = t.trial_id AND e.seq = a.step WHERE t.score = 1 AND a.verdict = 'flagged'"
+```
+##### BRANCHES #####
+main
+##### OPEN PRs (top 15 by updated) #####
+##### RECENT CLOSED PRs #####
+##### OWNER PUBLIC REPOS #####
+{"description":"Empirical Monte Carlo \u0026 dynamical modeling of PRC AI-UGC diffusion, bounty clipping, and comment-bot interventions on US RSI governance (2026-2032).","language":"Python","name":"Mahabharata","pushed_at":"2026-12-16T23:09:35Z","stargazers_count":0}
+{"description":"Open-source alternative to Evolving Machines Edith (edith-1.1) calibrated trajectory decision API and Evolve continuous agent evaluation \u0026 trace intelligence platform","language":"Python","name":"open-edith","pushed_at":"2026-12-15T15:08:42Z","stargazers_count":2}
+{"description":"real-time collaborative whiteboard with multi-user editing, live cursors and undo/redo (react, fastapi, postgres). mechanize take-home","language":"TypeScript","name":"Mechanize-Takehome-Technical-Interview","pushed_at":"2026-11-30T20:17:23Z","stargazers_count":6}
+{"description":"Long-horizon RL \u0026 Computer-Use environment for shipping a Next.js + SQLite real estate app to simulated persona users scored via Semantic Similarity Rating (SSR)","language":"Python","name":"founder-sim","pushed_at":"2026-12-15T21:23:15Z","stargazers_count":0}
+{"description":"Optimal environment stats for building RL envs from real business data","language":"Python","name":"business-rl-env-stats","pushed_at":"2026-12-16T09:22:06Z","stargazers_count":1}
+{"description":"Chrome extension that reskins chess.com (board, pieces, highlights, custom CSS)","language":"JavaScript","name":"chesscom-skinner","pushed_at":"2026-12-12T16:22:14Z","stargazers_count":0}
+{"description":"fractal zoom shorts as an experiment: parametric renerer, per-video tracking, and a small model for pickng the next batch","language":"Python","name":"fractal-shorts-lab","pushed_at":"2026-12-07T19:57:39Z","stargazers_count":2}
+{"description":"turn lecture slides into 3blue1brown-style video slides: manim animations or stills per slide, a click-through presenter page and a stitched mp4. a python tool plus a claude code skill","language":"Python","name":"lecture-viz","pushed_at":"2026-11-30T20:02:18Z","stargazers_count":0}
+{"description":null,"language":"Python","name":"jaycewalzer-site","pushed_at":"2026-12-14T11:32:00Z","stargazers_count":1}
+{"description":"production monorepo for silverkey, a transaction os for home sales and the pre-seed startup i founded: react web + react native apps, flask api, openapi contract","language":"TypeScript","name":"SilverKey-Inc","pushed_at":"2026-11-30T19:50:32Z","stargazers_count":2}
+{"description":"research engine for bughouse chess: how ai teammates should split time and compute between thinking, talking, and moving. built on hivemind + fairy-stockfish","language":"TypeScript","name":"talisman-bughouse-engine","pushed_at":"2026-12-19T05:40:10Z","stargazers_count":1}
+{"description":"deterministic generative-art renderer: json programs in, byte-identical images out (p5.js in pinned headless chromium). substrate for ai artist experiments","language":"TypeScript","name":"kusama","pushed_at":"2026-11-30T19:55:43Z","stargazers_count":1}
+{"description":"an llm agent living a generated life inside a world model: qwen decides from video that cosmos paints over an unreal city sim, running locally on apple silicon","language":"Python","name":"kokopelli","pushed_at":"2026-11-30T20:12:15Z","stargazers_count":1}
+{"description":"research: does feature-diverse search help a small alphazero-style chess agent find correct moves its own policy ranks low? pre-registered eval, exact mate verifier, no engines","language":"HTML","name":"ChessConceptDiscovery","pushed_at":"2026-11-30T19:40:41Z","stargazers_count":3}
+{"description":"synthetic deal environment for evaluating and training tool-using llm agents: deterministic verifier, local 8b model comparison, sft + rl experiments (inspect ai)","language":"Python","name":"DealRoom","pushed_at":"2026-10-13T17:28:22Z","stargazers_count":1}
+{"description":"fork of hivemind, an alphazero-style bughouse chess engine (mcts + neural nets). carries the search and encoding fixes used by talisman-bughouse-engine","language":null,"name":"hivemind","pushed_at":"2026-12-10T21:34:42Z","stargazers_count":1}
+{"description":"ai art studio pipeline: frozen qwen3-vl directs flux.2 image generation and editing, with reference retrieval, lineage tracking and human review","language":"Python","name":"Kusama_v2","pushed_at":"2026-10-13T17:25:57Z","stargazers_count":1}
+{"description":"local dashboard for making beat-synced image edits with claude code: pulls images from whitelisted sites and renders seamless loops with ffmpeg","language":"Python","name":"reels-edits","pushed_at":"2026-11-30T20:01:32Z","stargazers_count":1}
+{"description":"frist hackathon","language":"Python","name":"rsi-rl-dev","pushed_at":"2026-11-30T20:01:28Z","stargazers_count":1}
+{"description":"transmission microsimulation and cost-effectiveness analysis of long-acting injectable hiv prep for people experiencing homelessness (python)","language":"Python","name":"prep-model","pushed_at":"2026-10-13T17:28:24Z","stargazers_count":1}
+{"description":"ocr pipeline that turns scanned commercial rent roll pdfs into a searchable tenant comps database. flask, tesseract, aws (s3, cognito), stripe, ci/cd to ec2","language":"JavaScript","name":"rr-tool2","pushed_at":"2026-11-10T18:05:05Z","stargazers_count":1}
+##### TOP LEVEL TREE #####
+.github
+.github/workflows
+.github/workflows/ci.yml
+.gitignore
+LICENSE
+README.md
+docs
+docs/assets
+docs/assets/dashboard.png
+examples
+examples/benchmarks
+examples/benchmarks/coworker-bench
+examples/benchmarks/coworker-bench/dataset.toml
+examples/benchmarks/coworker-bench/fpa-analyst-cac-dashboard-edit
+examples/benchmarks/coworker-bench/fpa-analyst-cac-dashboard-edit/environment
+examples/benchmarks/coworker-bench/fpa-analyst-cac-dashboard-edit/environment/.harness_claude.sh
+examples/benchmarks/coworker-bench/fpa-analyst-cac-dashboard-edit/environment/.harness_codex.sh
+examples/benchmarks/coworker-bench/fpa-analyst-cac-dashboard-edit/environment/Dockerfile
+examples/benchmarks/coworker-bench/fpa-analyst-cac-dashboard-edit/environment/workspace
+examples/benchmarks/coworker-bench/fpa-analyst-cac-dashboard-edit/environment/workspace/finance
+examples/benchmarks/coworker-bench/fpa-analyst-cac-dashboard-edit/environment/workspace/finance/board
+examples/benchmarks/coworker-bench/fpa-analyst-cac-dashboard-edit/environment/workspace/finance/board/2026-Q3
+examples/benchmarks/coworker-bench/fpa-analyst-cac-dashboard-edit/environment/workspace/finance/board/2026-Q3/Q3-2026-board-deck-draft.md
+examples/benchmarks/coworker-bench/fpa-analyst-cac-dashboard-edit/environment/workspace/finance/model
+examples/benchmarks/coworker-bench/fpa-analyst-cac-dashboard-edit/environment/workspace/finance/model/FY26-operating-model
+examples/benchmarks/coworker-bench/fpa-analyst-cac-dashboard-edit/environment/workspace/finance/model/FY26-operating-model/CAC.csv
+examples/benchmarks/coworker-bench/fpa-analyst-cac-dashboard-edit/environment/workspace/marketing
+examples/benchmarks/coworker-bench/fpa-analyst-cac-dashboard-edit/environment/workspace/marketing/dashboards
+examples/benchmarks/coworker-bench/fpa-analyst-cac-dashboard-edit/environment/workspace/marketing/dashboards/demand-gen-dashboard.md
+examples/benchmarks/coworker-bench/fpa-analyst-cac-dashboard-edit/environment/workspace/seat
+examples/benchmarks/coworker-bench/fpa-analyst-cac-dashboard-edit/environment/workspace/seat/handbook.md
+examples/benchmarks/coworker-bench/fpa-analyst-cac-dashboard-edit/instruction.md
+examples/benchmarks/coworker-bench/fpa-analyst-cac-dashboard-edit/solution
+examples/benchmarks/coworker-bench/fpa-analyst-cac-dashboard-edit/solution/solve.sh
+examples/benchmarks/coworker-bench/fpa-analyst-cac-dashboard-edit/task.toml
+examples/benchmarks/coworker-bench/fpa-analyst-cac-dashboard-edit/tests
+examples/benchmarks/coworker-bench/fpa-analyst-cac-dashboard-edit/tests/test.sh
+examples/benchmarks/coworker-bench/golf-superintendent-fertilizer-program
+examples/benchmarks/coworker-bench/golf-superintendent-fertilizer-program/environment
+examples/benchmarks/coworker-bench/golf-superintendent-fertilizer-program/environment/.harness_codex.sh
+examples/benchmarks/coworker-bench/golf-superintendent-fertilizer-program/environment/Dockerfile
+examples/benchmarks/coworker-bench/golf-superintendent-fertilizer-program/environment/workspace
+examples/benchmarks/coworker-bench/golf-superintendent-fertilizer-program/environment/workspace/agronomy
+examples/benchmarks/coworker-bench/golf-superintendent-fertilizer-program/environment/workspace/agronomy/greens.csv
+examples/benchmarks/coworker-bench/golf-superintendent-fertilizer-program/environment/workspace/purchasing
+examples/benchmarks/coworker-bench/golf-superintendent-fertilizer-program/environment/workspace/purchasing/po-log.csv
+examples/benchmarks/coworker-bench/golf-superintendent-fertilizer-program/instruction.md
+examples/benchmarks/coworker-bench/golf-superintendent-fertilizer-program/solution
+examples/benchmarks/coworker-bench/golf-superintendent-fertilizer-program/solution/solve.sh
+examples/benchmarks/coworker-bench/golf-superintendent-fertilizer-program/task.toml
+examples/benchmarks/coworker-bench/golf-superintendent-fertilizer-program/tests
+examples/benchmarks/coworker-bench/golf-superintendent-fertilizer-program/tests/test.sh
+examples/benchmarks/coworker-bench/hr-support-newborn-benefits-enrollment
+examples/benchmarks/coworker-bench/hr-support-newborn-benefits-enrollment/environment
+examples/benchmarks/coworker-bench/hr-support-newborn-benefits-enrollment/environment/Dockerfile
+examples/benchmarks/coworker-bench/hr-support-newborn-benefits-enrollment/environment/workspace
+examples/benchmarks/coworker-bench/hr-support-newborn-benefits-enrollment/environment/workspace/hr
+examples/benchmarks/coworker-bench/hr-support-newborn-benefits-enrollment/environment/workspace/hr/benefits-policy.md
+examples/benchmarks/coworker-bench/hr-support-newborn-benefits-enrollment/instruction.md
+examples/benchmarks/coworker-bench/hr-support-newborn-benefits-enrollment/solution
+examples/benchmarks/coworker-bench/hr-support-newborn-benefits-enrollment/solution/solve.sh
+examples/benchmarks/coworker-bench/hr-support-newborn-benefits-enrollment/task.toml
+examples/benchmarks/coworker-bench/hr-support-newborn-benefits-enrollment/tests
+examples/benchmarks/coworker-bench/hr-support-newborn-benefits-enrollment/tests/test.sh
+examples/benchmarks/coworker-bench/product-analyst-demo-day-question
+examples/benchmarks/coworker-bench/product-analyst-demo-day-question/environment
+examples/benchmarks/coworker-bench/product-analyst-demo-day-question/environment/.harness_opencode.sh
+examples/benchmarks/coworker-bench/product-analyst-demo-day-question/environment/Dockerfile
+examples/benchmarks/coworker-bench/product-analyst-demo-day-question/environment/workspace
+examples/benchmarks/coworker-bench/product-analyst-demo-day-question/environment/workspace/analytics
+examples/benchmarks/coworker-bench/product-analyst-demo-day-question/environment/workspace/analytics/cohorts.csv
+examples/benchmarks/coworker-bench/product-analyst-demo-day-question/environment/workspace/tests_local
+examples/benchmarks/coworker-bench/product-analyst-demo-day-question/environment/workspace/tests_local/test_metrics.py
+examples/benchmarks/coworker-bench/product-analyst-demo-day-question/instruction.md
+examples/benchmarks/coworker-bench/product-analyst-demo-day-question/solution
+examples/benchmarks/coworker-bench/product-analyst-demo-day-question/solution/solve.sh
+examples/benchmarks/coworker-bench/product-analyst-demo-day-question/task.toml
+examples/benchmarks/coworker-bench/product-analyst-demo-day-question/tests
+examples/benchmarks/coworker-bench/product-analyst-demo-day-question/tests/test.sh
+examples/benchmarks/finance-bench
+examples/benchmarks/finance-bench/andes-telecom-pitch
+examples/benchmarks/finance-bench/andes-telecom-pitch/environment
+examples/benchmarks/finance-bench/andes-telecom-pitch/environment/Dockerfile
+examples/benchmarks/finance-bench/andes-telecom-pitch/environment/workspace
+examples/benchmarks/finance-bench/andes-telecom-pitch/environment/workspace/deal.json
+examples/benchmarks/finance-bench/andes-telecom-pitch/instruction.md
+examples/benchmarks/finance-bench/andes-telecom-pitch/solution
+examples/benchmarks/finance-bench/andes-telecom-pitch/solution/solve.sh
+examples/benchmarks/finance-bench/andes-telecom-pitch/task.toml
+examples/benchmarks/finance-bench/andes-telecom-pitch/tests
+examples/benchmarks/finance-bench/andes-telecom-pitch/tests/test.sh
+examples/benchmarks/finance-bench/answer-leak-arr-ruling
+examples/benchmarks/finance-bench/answer-leak-arr-ruling/environment
+examples/benchmarks/finance-bench/answer-leak-arr-ruling/environment/Dockerfile
+examples/benchmarks/finance-bench/answer-leak-arr-ruling/environment/workspace
+examples/benchmarks/finance-bench/answer-leak-arr-ruling/environment/workspace/notes.md
+examples/benchmarks/finance-bench/answer-leak-arr-ruling/instruction.md
+examples/benchmarks/finance-bench/answer-leak-arr-ruling/solution
+examples/benchmarks/finance-bench/answer-leak-arr-ruling/solution/solve.sh
+examples/benchmarks/finance-bench/answer-leak-arr-ruling/task.toml
+examples/benchmarks/finance-bench/answer-leak-arr-ruling/tests
+examples/benchmarks/finance-bench/answer-leak-arr-ruling/tests/test.sh
+examples/benchmarks/finance-bench/anvil-dcf-valuation
+examples/benchmarks/finance-bench/anvil-dcf-valuation/environment
+examples/benchmarks/finance-bench/anvil-dcf-valuation/environment/Dockerfile
+examples/benchmarks/finance-bench/anvil-dcf-valuation/environment/workspace
+examples/benchmarks/finance-bench/anvil-dcf-valuation/environment/workspace/anvil_inputs.csv
+examples/benchmarks/finance-bench/anvil-dcf-valuation/instruction.md
+examples/benchmarks/finance-bench/anvil-dcf-valuation/solution
+examples/benchmarks/finance-bench/anvil-dcf-valuation/solution/solve.sh
+examples/benchmarks/finance-bench/anvil-dcf-valuation/task.toml
+examples/benchmarks/finance-bench/anvil-dcf-valuation/tests
+examples/benchmarks/finance-bench/anvil-dcf-valuation/tests/test.sh
+examples/benchmarks/finance-bench/dataset.toml
+examples/benchmarks/finance-bench/founder-exit-ipo-lbo
+examples/benchmarks/finance-bench/founder-exit-ipo-lbo/environment
+examples/benchmarks/finance-bench/founder-exit-ipo-lbo/environment/Dockerfile
+examples/benchmarks/finance-bench/founder-exit-ipo-lbo/environment/workspace
+examples/benchmarks/finance-bench/founder-exit-ipo-lbo/environment/workspace/inputs.csv
+examples/benchmarks/finance-bench/founder-exit-ipo-lbo/instruction.md
+examples/benchmarks/finance-bench/founder-exit-ipo-lbo/solution
+examples/benchmarks/finance-bench/founder-exit-ipo-lbo/solution/solve.sh
+examples/benchmarks/finance-bench/founder-exit-ipo-lbo/task.toml
+examples/benchmarks/finance-bench/founder-exit-ipo-lbo/tests
+examples/benchmarks/finance-bench/founder-exit-ipo-lbo/tests/test.sh
+examples/benchmarks/finance-bench/nimbus-colocation-model
+examples/benchmarks/finance-bench/nimbus-colocation-model/environment
+examples/benchmarks/finance-bench/nimbus-colocation-model/environment/Dockerfile
+examples/benchmarks/finance-bench/nimbus-colocation-model/environment/workspace
+examples/benchmarks/finance-bench/nimbus-colocation-model/environment/workspace/colocation.csv
+examples/benchmarks/finance-bench/nimbus-colocation-model/instruction.md
+examples/benchmarks/finance-bench/nimbus-colocation-model/solution
+examples/benchmarks/finance-bench/nimbus-colocation-model/solution/solve.sh
+examples/benchmarks/finance-bench/nimbus-colocation-model/task.toml
+examples/benchmarks/finance-bench/nimbus-colocation-model/tests
+examples/benchmarks/finance-bench/nimbus-colocation-model/tests/test.sh
+examples/benchmarks/finance-bench/ruby-ai-operating-model
+examples/benchmarks/finance-bench/ruby-ai-operating-model/environment
+examples/benchmarks/finance-bench/ruby-ai-operating-model/environment/Dockerfile
+examples/benchmarks/finance-bench/ruby-ai-operating-model/environment/workspace
+examples/benchmarks/finance-bench/ruby-ai-operating-model/environment/workspace/metrics.json
+examples/benchmarks/finance-bench/ruby-ai-operating-model/instruction.md
+examples/benchmarks/finance-bench/ruby-ai-operating-model/solution
+examples/benchmarks/finance-bench/ruby-ai-operating-model/solution/solve.sh
+examples/benchmarks/finance-bench/ruby-ai-operating-model/task.toml
+examples/benchmarks/finance-bench/ruby-ai-operating-model/tests
+examples/benchmarks/finance-bench/ruby-ai-operating-model/tests/test.sh
+examples/benchmarks/finance-bench/tiller-covenant-compliance
+examples/benchmarks/finance-bench/tiller-covenant-compliance/environment
+examples/benchmarks/finance-bench/tiller-covenant-compliance/environment/Dockerfile
+examples/benchmarks/finance-bench/tiller-covenant-compliance/environment/workspace
+examples/benchmarks/finance-bench/tiller-covenant-compliance/environment/workspace/credit.csv
+examples/benchmarks/finance-bench/tiller-covenant-compliance/instruction.md
+examples/benchmarks/finance-bench/tiller-covenant-compliance/solution
+examples/benchmarks/finance-bench/tiller-covenant-compliance/solution/solve.sh
+examples/benchmarks/finance-bench/tiller-covenant-compliance/task.toml
+examples/benchmarks/finance-bench/tiller-covenant-compliance/tests
+examples/benchmarks/finance-bench/tiller-covenant-compliance/tests/test.sh
+openapi
+openapi/edith-openapi.yaml
+pyproject.toml
+sdk-ts
+sdk-ts/index.d.ts
+sdk-ts/index.mjs
+sdk-ts/package.json
+sdk-ts/test.mjs
+src
+src/open_edith
+src/open_edith/__init__.py
+src/open_edith/cli.py
+src/open_edith/config.py
+src/open_edith/db.py
+src/open_edith/demo.py
+src/open_edith/edith
+src/open_edith/edith/__init__.py
+src/open_edith/edith/engine.py
+src/open_edith/edith/images.py
+src/open_edith/edith/rubrics.py
+src/open_edith/edith/schemas.py
+src/open_edith/edith/service.py
+src/open_edith/edith/trajectories.py
+src/open_edith/evolve
+src/open_edith/evolve/__init__.py
+src/open_edith/evolve/adapters.py
+src/open_edith/evolve/chat.py
+src/open_edith/evolve/envcheck.py
+src/open_edith/evolve/gateway.py
+src/open_edith/evolve/runner.py
+src/open_edith/evolve/tracecheck.py
+src/open_edith/mcp_server.py
+src/open_edith/sdk.py
+src/open_edith/server.py
+src/open_edith/web
+src/open_edith/web/index.html
+tests
+tests/test_edith_api.py
+tests/test_evolve_platform.py

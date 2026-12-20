@@ -1,0 +1,13 @@
+# Local tomography staging receipt — partial
+- Worktree: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi206_ml_campaign/transverse_interp_pr_wt`
+- Branch: `feat/swiglu-damper-and-fingerprint-tomography`
+- Base: `6460996fef30d520dd834c1c56245be8919387e3` (local `origin/main`)
+- Commit: `b082bbf333320247040df40dfce14e65b302c712`
+- Added: `mechanistic_tomography/{__init__.py,swiglu_damper.py,fingerprint_tomography.py,README.md}` and `tests/test_mechanistic_tomography.py`; modified `.github/workflows/ci.yml`.
+- New deterministic tests: 8/8 in each of `-I -B`, `-I -O -B`, `-I -B -W error`.
+- Existing hygiene: PASS in each mode; existing theory: 23 tamper and 6 scientific controls PASS in each mode.
+- Existing paper-asset tests: 0 executed in each mode; blocked by missing Matplotlib in the requested interpreter.
+- Existing empirical-arm verifiers: 6/6 PASS in each mode, byte-identical outputs.
+- AST bare asserts: 0; `aletheia audit-check` leaks 0 and safety findings 0 for all added and changed files.
+- Original checkpoint probe runners and per-item empirical observations are not packaged; benchmark replay is not self-contained.
+- No push or PR creation. Full requested verification and capture are incomplete.
