@@ -1,0 +1,23 @@
+# Combo 5 (Mistral 5 Flash ↔ Opus 5.5): PR #211 × math0#268 — SUMMARY
+
+- **Status:** PARTIAL. Verified soundness package. `CURVE-ℤ ∈ NP` is NOT closed because Lemma R (polynomial-size conic models) is still open.
+- **Theorems proved (Lean 4.36.0, Pure `Init`):**
+  - `PellCompactCert.exists_of_verifyRes`: an accepted squaring chain gives `∃ x y, x²−Dy²=N ∧ x%M=X ∧ y%M=Y`.
+  - `CurveCert.exists_curve_point_of_verify`: an accepted conic-model certificate gives `∃ x y, F(x,y)=0`.
+  - `pell_1000033_*` and `pell_100000037_*`: 1997-bit and 4380-bit solutions, 8-step chains of 1134 and 1714 bits, closed by `decide`.
+  - `curve_deg4_1000033_exists` and `curve_deg6_100000037_exists`: irreducible genus-0 curves `(x−y^k)²−Dy²+1` in the PR #211 open class. Every integer point has `|y|` ≥ 1987 or ≥ 4366 bits respectively.
+- **Track B (exact, not Lean):** Rényi sandwich, so the union bound is tight. Inside the stock Witt count, `(t−g)/g ≥ κ/(H_m+κ)` with `κ ≥ 0.6654`, so the double exponential is forced there.
+- **Track C (exact):** `E(2)=86` and `E(5)=110`, tight and wrapper-optimal (numeric audit only).
+- **Suggested PR title:** Compact Pell and conic-model curve certificates in Pure Init, with a Gibbs barrier for the stock Witt count
+- **Lean:** 32 theorems, 0 sorry, 0 `native_decide`. The 11 headline theorems use only `[propext, Classical.choice, Quot.sound]`. Built with `-DwarningAsError=true`, which a probe confirmed is live.
+- **leanchecker:** `-v` on all 6 modules rc=0; `--fresh CurveInstances` rc=0 (45 s); `--fresh PellInstances` rc=0 (43 s).
+- **Python R4 (3 modes, byte-identical):** 1788 exact checks, 0 failures, 0 float, 0 bare assert, 6 scripts AST-audited.
+  - stdout SHA-256: pell `1d24e1fb…8ace` · curve `705fa76c…1827` · trackB `20a8ef7d3f88f3d2…` · trackC `10dc3985…b479`
+- **Lean file SHA-256:** PellCompactCert `a0cc52a2…66a3` · PellInstances `530da1a3…6961` · Poly `6250379d…38f5` · CurveCert `d8cbdb95…c4be` · CurveInstances `3570306a…e9bc`
+- **Commit:** `06bfcf8d7c2b32a49858b8264fa8faa95ceff67a` (author and committer Ahraz Arifuddin; no trailers; not pushed).
+- **Branch:** `feat/compact-pell-curve-cert-and-gibbs-barrier`, study `studies/compact-pell-curve-cert-and-gibbs-barrier/` (18 files).
+- **What the ping-pong uniquely unlocked:**
+  - R2 killed R1's CF-period premise and its modular/CRT certificates (`x²−34y²=−1`), which led to the ideal-free three-product verifier with residues.
+  - R3 formalised it and added the conic-model layer and the `Poly` zero test.
+  - R2 also refuted "beat the union bound", which turned Track B into a certified barrier.
+  - R4 caught that every R3 curve instance was vacuous (trivial points, reducible or conic). It replaced them with genuine gap-class curves whose points need thousands of bits, and closed the leak and receipt gaps.

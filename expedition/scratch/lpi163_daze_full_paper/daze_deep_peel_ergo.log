@@ -1,0 +1,279 @@
+│ scratch/lpi163_daze_full_paper/check_env.py
+│ @@ -0,0 +1,7 @@
+│ +import importlib
+│ +for name in ("numpy", "scipy", "mpmath", "sympy"):
+│ +    try:
+│ +        mod = importlib.import_module(name)
+│ +        print(name, getattr(mod, "__version__", "available"))
+│ +    except Exception as exc:
+│ +        print(name, "MISSING", repr(exc))
+│ scratch/lpi163_daze_full_paper/daze_w_selberg_probe.py
+│ @@ -0,0 +1,387 @@
+│ +#!/usr/bin/env python3
+│ +"""LPI-165 independent stdlib probes for DAZE W, Henriksson cells, Schur inlet,
+│ +and the archimedean scattering phase.
+│ +
+│ +Exact rational checks: polynomial/series algebra and Laurent pole-order bookkeeping.
+│ +Numerical checks (explicit tolerances): Durand--Kerner roots, matrix identities,
+│ +Julia defects, and the Gamma-factor phase. No third-party packages.
+│ +"""
+│ +from fractions import Fraction
+│ +from math import pi, sin, sqrt, cos, exp
+│ +import cmath
+│ +
+│ +
+│ +def require(cond, msg):
+│ +    if not cond:
+│ +        raise RuntimeError(msg)
+│ +
+│ +
+│ +def close(a, b, tol=2e-9):
+│ +    return abs(a - b) <= tol * max(1.0, abs(a), abs(b))
+│ +
+│ +
+│ +# ---------- small dense complex matrix kit ----------
+│ +def eye(n):
+│ +    return [[1.0 + 0j if i == j else 0.0 + 0j for j in range(n)] for i in range(n)]
+│ +
+│ +
+│ +def zeros(n, m=None):
+│ +    if m is None:
+│ +        m = n
+│ +    return [[0.0 + 0j for _ in range(m)] for _ in range(n)]
+│ +
+│ +
+│ +def madd(a, b):
+│ +    return [[x + y for x, y in zip(ra, rb)] for ra, rb in zip(a, b)]
+│ +
+│ +
+│ +def msub(a, b):
+│ +    return [[x - y for x, y in zip(ra, rb)] for ra, rb in zip(a, b)]
+│ +
+│ +
+│ +def mscale(c, a):
+│ +    return [[c * x for x in row] for row in a]
+│ +
+│ +
+│ +def mm(a, b):
+│ +    n, k, m = len(a), len(b), len(b[0])
+│ +    return [[sum(a[i][t] * b[t][j] for t in range(k)) for j in range(m)] for i in range(n)]
+│ +
+│ +
+│ +def mv(a, x):
+│ +    return [sum(aij * xj for aij, xj in zip(row, x)) for row in a]
+│ +
+│ +
+│ +def adj(a):
+│ +    return [list(row) for row in zip(*[[x.conjugate() for x in r] for r in a])]
+│ +
+│ +
+│ +def inv(a):
+│ +    n = len(a)
+│ +    aug = [list(a[i]) + [1.0 + 0j if i == j else 0.0 + 0j for j in range(n)] for i in range(n)]
+│ +    for col in range(n):
+│ +        piv = max(range(col, n), key=lambda r: abs(aug[r][col]))
+│ +        require(abs(aug[piv][col]) > 1e-15, "singular matrix in probe")
+│ +        aug[col], aug[piv] = aug[piv], aug[col]
+│ +        q = aug[col][col]
+│ +        aug[col] = [x / q for x in aug[col]]
+│ +        for r in range(n):
+│ +            if r == col:
+│ +                continue
+│ +            q = aug[r][col]
+│ +            aug[r] = [x - q * y for x, y in zip(aug[r], aug[col])]
+│ +    return [row[n:] for row in aug]
+│ +
+│ +
+│ +def maxdiff(a, b):
+│ +    return max(abs(x - y) for ra, rb in zip(a, b) for x, y in zip(ra, rb))
+│ +
+│ … omitted 309 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/lpi163_daze_full_paper/daze_w_selberg_probe.py
+│ @@ -249,7 +249,7 @@
+│           771.32342877765313, -176.61502916214059, 12.507343278686905,
+│           -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7]
+│      if z.real < 0.5:
+│ -        return pi / (sin(pi * z) * gamma(1 - z))
+│ +        return pi / (cmath.sin(pi * z) * gamma(1 - z))
+│      z = z - 1
+│      x = p[0] + 0j
+│      for i in range(1, 9):
+│ scratch/lpi163_daze_full_paper/daze_w_selberg_probe.py
+│ @@ -255,7 +255,7 @@
+│      for i in range(1, 9):
+│          x += p[i] / (z + i)
+│      t = z + 7.5
+│ -    return sqrt(2 * pi) * t ** (z + 0.5) * exp(-t) * x
+│ +    return sqrt(2 * pi) * t ** (z + 0.5) * cmath.exp(-t) * x
+│
+│
+│  def chi(s):
+│ scratch/lpi163_daze_full_paper/daze_w_selberg_probe.py
+│ @@ -157,30 +157,84 @@
+│      return y
+│
+│
+│ -def dk_roots(t, degree=25, maxiter=4000, tol=2e-14):
+│ -    coeff = [0.0 + 0j] * (degree + 1)
+│ -    coeff[0], coeff[1], coeff[24], coeff[25] = 1.0 + 0j, -t + 0j, t + 0j, -1.0 + 0j
+│ -    roots = []
+│ -    for k in range(degree):
+│ -        ang = 2 * pi * k / degree
+│ -        roots.append((1.05 + 0.03j) * cmath.exp(1j * ang))
+│ -    for _ in range(maxiter):
+│ -        maxstep = 0.0
+│ -        new = list(roots)
+│ -        for i in range(degree):
+│ -            den = 1.0 + 0j
+│ -            for j in range(degree):
+│ -                if i != j:
+│ -                    den *= roots[i] - roots[j]
+│ -            step = polyval_asc(coeff, roots[i]) / den
+│ -            new[i] = roots[i] - step
+│ -            maxstep = max(maxstep, abs(step))
+│ -        roots = new
+│ -        if maxstep < tol:
+│ -            break
+│ -    residual = max(abs(polyval_asc(coeff, r)) for r in roots)
+│ -    require(residual < 2e-8, f"Durand-Kerner residual too large: {residual}")
+│ -    return roots, residual
+│ +def reciprocal_reduced(t):
+│ +    """R_t(y) with Q_t(x)=x^12 R_t(x+x^-1), exact over Q."""
+│ +    s = [[Fraction(2)], [Fraction(0), Fraction(1)]]
+│ +    for _ in range(2, 13):
+│ +        s.append(padd([Fraction(0)] + s[-1], pscale(s[-2], -1)))
+│ +    middle = [Fraction(1)]
+│ +    for poly in s[1:12]:
+│ +        middle = padd(middle, poly)
+│ +    return padd(s[12], pscale(middle, 1 - t))
+│ +
+│ +
+│ +def Q_poly(t):
+│ +    return [Fraction(1)] + [1 - t] * 23 + [Fraction(1)]
+│ +
+│ +
+│ +def peval_float(p, x):
+│ +    y = 0.0
+│ +    for c in reversed(p):
+│ +        y = y * x + float(c)
+│ +    return y
+│ +
+│ +
+│ +def bisect_root(p, lo, hi, flo=None, fhi=None, iterations=200):
+│ +    if flo is None:
+│ +        flo = peval_float(p, lo)
+│ +    if fhi is None:
+│ +        fhi = peval_float(p, hi)
+│ +    require(flo == 0 or fhi == 0 or flo * fhi < 0, "bisection needs a sign change")
+│ +    for _ in range(iterations):
+│ +        mid = (lo + hi) / 2
+│ +        fm = peval_float(p, mid)
+│ +        if fm == 0:
+│ +            return mid
+│ +        if flo * fm < 0:
+│ +            hi, fhi = mid, fm
+│ +        else:
+│ +            lo, flo = mid, fm
+│ +    return (lo + hi) / 2
+│ +
+│ +
+│ +def roots_from_reciprocity(t, expected_interior, expected_off):
+│ +    """Unit-circle roots from R_t(y)=0 on (-2,2), plus x=1. For t=12/11,
+│ +    append the two real reciprocal roots obtained from Q_t on (0,1)."""
+│ +    red = reciprocal_reduced(t)
+│ +    steps = 20000
+│ +    ys = []
+│ +    x0 = -2.0
+│ +    f0 = peval_float(red, x0)
+│ +    for j in range(1, steps + 1):
+│ +        x1 = -2.0 + 4.0 * j / steps
+│ +        f1 = peval_float(red, x1)
+│ … omitted 30 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/lpi163_daze_full_paper/daze_w_selberg_probe.py
+│ @@ -383,7 +383,7 @@
+│          require(P_poly(t) != [Fraction(1), Fraction(-1)], "unexpected scalar pivot")
+│      print("   PASS: no t makes P_t(X)=1-X (X coefficient forces t=1, X^24 then fails)")
+│      print("5) Nonintegral root-channel lift at t=13/12 (25 unit-modulus roots)")
+│ -    roots, res = dk_roots(Fraction(13, 12))
+│ +    roots, res, ys = roots_from_reciprocity(Fraction(13, 12), 12, 0)
+│      unit_err = max(abs(abs(r) - 1) for r in roots)
+│      require(unit_err < 2e-8, f"t=13/12 roots not unit: {unit_err}")
+│      print(f"   roots residual={res:.3e}, max ||root|-1|={unit_err:.3e}")
+│ scratch/lpi163_daze_full_paper/daze_w_selberg_probe.py
+│ @@ -420,7 +420,7 @@
+│              "root-channel identities failed")
+│      print(f"   PASS (defect err {worst_def:.2e}, seam err {worst_G:.2e}, product err {worst_prod:.2e})")
+│      print("6) t=12/11 negative control: two roots leave the unit circle")
+│ -    roots12, res12 = dk_roots(Fraction(12, 11))
+│ +    roots12, res12, ys12 = roots_from_reciprocity(Fraction(12, 11), 11, 2)
+│      unit = [r for r in roots12 if abs(abs(r) - 1) < 1e-6]
+│      off = [r for r in roots12 if abs(abs(r) - 1) >= 1e-6]
+│      print(f"   residual={res12:.2e}, unit roots={len(unit)}, off-circle roots={len(off)}")
+│ scratch/lpi163_daze_full_paper/DazeSchurDichotomy.lean
+│ @@ -0,0 +1,64 @@
+│ +/-
+│ +LPI-165 — Schur-inlet dichotomy and the exact obstruction to a regular
+│ +boundary-triple renormalization at b* = 0.
+│ +
+│ +The algebraic core is unconditional. It says that a zero source either
+│ +produces a genuine kernel vector, or the inlet state is trivial; if the
+│ +response is injective, a normalized inlet cannot be divisible by b*.
+│ +-/
+│ +import DazeConservedCurrent
+│ +
+│ +open scoped ComplexConjugate
+│ +noncomputable section
+│ +
+│ +variable {R : Type*} [CommRing R] {E : Type*} [AddCommGroup E] [Module R E]
+│ +
+│ +/-- Exact dichotomy at b*=0: either the response loses injectivity (a genuine
+│ +closed-channel resonance), or the inlet state is zero. -/
+│ +theorem schur_inlet_dichotomy (B Q : E →ₗ[R] E) (x e0 : E) (E0 bstar : R)
+│ +    (hinlet : (B - Q) x = (E0 * bstar) • e0) (hb : bstar = 0) :
+│ +    ¬ Function.Injective (B - Q) ∨ x = 0 := by
+│ +  by_cases hx : x = 0
+│ +  · exact Or.inr hx
+│ +  · left
+│ +    intro hinj
+│ +    exact hx (schur_inlet_injective_zero B Q x e0 E0 bstar hinlet hb hinj)
+│ +
+│ +/-- A normalized inlet functional makes the injective branch impossible. -/
+│ +theorem schur_inlet_inlet_one_false [Nontrivial R]
+│ +    (B Q : E →ₗ[R] E) (x e0 : E) (E0 bstar : R) (ℓ : E →ₗ[R] R)
+│ +    (hinlet : (B - Q) x = (E0 * bstar) • e0) (hb : bstar = 0)
+│ +    (hinj : Function.Injective (B - Q)) (hlx : ℓ x = 1) : False := by
+│ +  have hx : x = 0 :=
+│ +    schur_inlet_injective_zero B Q x e0 E0 bstar hinlet hb hinj
+│ +  rw [hx, map_zero] at hlx
+│ +  exact zero_ne_one hlx
+│ +
+│ +/-- If an inlet-one state were x=b*•y for a regular renormalized state y,
+│ +then b* could not be zero. Equivalently, division by b* cannot be performed
+│ +on a fixed inlet-one state through a zero of b*. -/
+│ +theorem inlet_one_not_divisible [Nontrivial R]
+│ +    (ℓ : E →ₗ[R] R) (x y : E) (b : R)
+│ +    (hxy : x = b • y) (hlx : ℓ x = 1) : b ≠ 0 := by
+│ +  intro hb
+│ +  rw [hxy, hb, zero_smul, map_zero] at hlx
+│ +  exact zero_ne_one hlx
+│ +
+│ +/-- The contrapositive form used at a zero: if b*=0 and x=b*•y then every
+│ +linear inlet functional vanishes on x. -/
+│ +theorem inlet_vanishes_of_divisible (ℓ : E →ₗ[R] R)
+│ +    (x y : E) (b : R) (hb : b = 0) (hxy : x = b • y) : ℓ x = 0 := by
+│ +  rw [hxy, hb, zero_smul, map_zero]
+│ +
+│ +/-- A regular inverse-response produces a nonzero renormalized vector away
+│ +from e0=0, but multiplying it by b* still gives the zero state at b*=0. -/
+│ +theorem regular_resolvent_renormalization (M : E ≃ₗ[R] E)
+│ +    (E0 b : R) (e0 : E) :
+│ +    b • (E0 • M.symm e0) = (E0 * b) • M.symm e0 := by
+│ +  rw [smul_smul, mul_comm]
+│ +
+│ +#print axioms schur_inlet_dichotomy
+│ +#print axioms schur_inlet_inlet_one_false
+│ +#print axioms inlet_one_not_divisible
+│ +#print axioms inlet_vanishes_of_divisible
+│ +#print axioms regular_resolvent_renormalization
+
+session_id: local-e48f88fb759230e722e85f9577a5769e359fdf274bc898bf2ee5bfb93d3ca117

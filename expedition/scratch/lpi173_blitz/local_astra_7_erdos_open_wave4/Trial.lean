@@ -1,0 +1,29 @@
+import Erdos700
+open Finset
+#check Nat.factorization_choose
+#check Nat.Prime.dvd_iff_one_le_factorization
+#check Nat.Prime.factorization_pos_of_dvd
+#check Nat.add_mod_eq_add_mod_right
+#check Nat.add_mod_of_add_mod_lt
+#check Nat.mod_add_mod_lt
+#check Nat.mul_mod_mul_left
+#check Nat.add_mul_mod_self_left
+#check Nat.Coprime.mul_dvd_of_dvd_of_dvd
+#check Nat.Prime.eq_two_or_odd
+#check Nat.prime_two
+#check Nat.Prime.odd_of_ne_two
+#check Nat.mod_eq_sub_mod
+#check Nat.mul_lt_mul_left
+#check Nat.mul_div_add_mod
+#check Nat.div_add_mod
+#check Nat.div_mul_le_self
+#check Nat.lt_div_add_one_mul_self
+#check Nat.mul_div_le
+#check Nat.Prime.dvd_mul
+#check Nat.dvd_prime
+#check Nat.not_dvd_of_pos_of_lt
+#check Nat.Coprime.dvd_of_dvd_mul_right
+#check Nat.le_of_dvd
+#check Nat.mod_lt
+example (x y : ℕ) (h : x < y) : x^2 < y^2 := by nlinarith
+example (x y : ℕ) : (x+y)^2=x^2+2*x*y+y^2 := by ring

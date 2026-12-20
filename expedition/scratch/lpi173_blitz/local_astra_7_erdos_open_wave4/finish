@@ -1,0 +1,66 @@
+/-- Products of five distinct primes in increasing order. -/
+def fivePrimes (n : ℕ) : Prop :=
+  ∃ a b c d e : ℕ, a.Prime ∧ b.Prime ∧ c.Prime ∧ d.Prime ∧ e.Prime ∧
+    a < b ∧ b < c ∧ c < d ∧ d < e ∧ n = a*b*c*d*e
+
+private theorem first_product : fivePrimes 21630 ∧ P 21630 = 103 := by
+  refine ⟨⟨2, 3, 5, 7, 103, by decide⟩, ?_⟩
+  exact last_factor (a := 2) (b := 3) (c := 5) (d := 7) (e := 103)
+    (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide) (by decide)
+
+private theorem first_cap : fivePrimes 48174 ∧ P 48174 = 37 := by
+  refine ⟨⟨2, 3, 7, 31, 37, by decide⟩, ?_⟩
+  exact last_factor (a := 2) (b := 3) (c := 7) (d := 31) (e := 37)
+    (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide) (by decide)
+
+/-- Complete equality classification up to either of the two sharp thresholds. -/
+theorem classification (hn : fivePrimes n) (h : P n ≤ 37 ∨ n ≤ 21630) :
+    f n = n / P n ↔ n = 48174 ∨ n = 21630 := by
+  constructor
+  · intro hf
+    obtain ⟨a,b,c,d,e,ha,hb,hc,hd,he,h1,h2,h3,h4,rfl⟩ := hn
+    rw [last_factor ha hb hc hd he h1 h2 h3 h4] at h hf
+    by_contra! hne
+    obtain ⟨hle, hmem⟩ := in_rows ha hb hc hd h1 h2 h3 h4 h hne.1 hne.2
+    exact (covered (dvd_mul_left _ _) (verified (primes103 he hle)) hmem).ne hf
+  · rintro (rfl | rfl)
+    · rw [first_cap.2, equality_48174]
+    · rw [first_product.2, equality_21630]
+
+/-- The smallest product attaining equality. -/
+theorem least_product :
+    IsLeast {n | fivePrimes n ∧ f n = n / P n} 21630 := by
+  refine ⟨⟨first_product.1, by rw [first_product.2, equality_21630]⟩, ?_⟩
+  rintro n ⟨hn, hf⟩
+  by_contra! h
+  have := (classification hn (Or.inr h.le)).mp hf
+  omega
+
+/-- The smallest possible largest prime factor is attained just once. -/
+theorem least_cap :
+    IsLeast {p | ∃ n, fivePrimes n ∧ f n = n / P n ∧ P n = p} 37 ∧
+      ∀ n, fivePrimes n → P n ≤ 37 → (f n = n / P n ↔ n = 48174) := by
+  have unique : ∀ n, fivePrimes n → P n ≤ 37 → (f n = n / P n ↔ n = 48174) := by
+    intro n hn h
+    rw [classification hn (Or.inl h)]
+    have hne : n ≠ 21630 := by
+      rintro rfl
+      rw [first_product.2] at h
+      omega
+    exact or_iff_left hne
+  refine ⟨⟨⟨48174, first_cap.1, by rw [first_cap.2, equality_48174], first_cap.2⟩, ?_⟩, unique⟩
+  rintro p ⟨n, hn, hf, rfl⟩
+  by_contra! h
+  rw [(unique n hn h.le).mp hf, first_cap.2] at h
+  omega
+
+end Five
+end Erdos700
+
+#print axioms Erdos700.Five.equality_21630
+#print axioms Erdos700.Five.equality_48174
+#print axioms Erdos700.Five.classification
+#print axioms Erdos700.Five.least_product
+#print axioms Erdos700.Five.least_cap

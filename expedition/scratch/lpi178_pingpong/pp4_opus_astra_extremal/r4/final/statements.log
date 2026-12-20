@@ -1,0 +1,72 @@
+EvenRows.formulaBound (k n t : Nat) (x : EvenRows.Grid) (hn : List.length x = n) :
+  EvenRows.formula k n t ≤ EvenRows.copies k t x ∧
+    (EvenRows.lawProfile k n x = true → EvenRows.copies k t x = EvenRows.formula k n t)
+EvenRows.residueBound (d u j t : Nat) (hj : 1 ≤ j) (hd : j < d) (x : EvenRows.Grid)
+  (hn : List.length x = (4 * d + 2) * u + 4 * j + 1) :
+  have k := d + 1;
+  have m := d * u + j;
+  have q := List.length x * EvenRows.massK k / EvenRows.slots k;
+  have c := k * min j (d - j) + if k % 2 = 1 ∧ j % 2 = 1 then 1 else 0;
+  EvenRows.slots k * EvenRows.B q (t + 2) +
+        (List.length x * EvenRows.massK k - EvenRows.slots k * q) * EvenRows.B q (t + 1) +
+      c * EvenRows.B (m - 1) t ≤
+    EvenRows.copies k t x
+EvenRows.oddBound {α β : Type} (x : List α) (y : List β) (f : α → β → Bool) {k : Nat} (h : y.length = k + k)
+  (hn : x.length % 2 = 1) (m : Nat) :
+  x.length * EvenRows.massK k + EvenRows.massK k + EvenRows.bump k m ≤
+    EvenRows.slots k * m + EvenRows.S (EvenRows.L x y f) (EvenRows.over m) * 2
+EvenRows.all_iff_rectangles (k n : Nat) (hp : 0 < EvenRows.anchor k n) (x : EvenRows.Grid) (hn : List.length x = n) :
+  (∀ (t : Nat), EvenRows.copies k t x = EvenRows.formula k n t) ↔ EvenRows.copies k 0 x = EvenRows.formula k n 0
+EvenRows.boundaryObstruction (k : Nat) (hk : 4 ≤ k) (x : EvenRows.Grid) (h : List.length x = 2 * k - 1) :
+  EvenRows.formula k (2 * k - 1) 0 < EvenRows.copies k 0 x
+EvenRows.extendLaw {d n : Nat} {x y : EvenRows.Grid} (h : EvenRows.lawProfile (d + 1) n x = true)
+  (l : List.length y = 4 * d + 2) (z : ((EvenRows.loads (d + 1) y).all fun i => i == d) = true) :
+  EvenRows.lawProfile (d + 1) (4 * d + 2 + n) (y ++ x) = true
+EvenRows.nextBound (k : Nat) (x : EvenRows.Grid) (h : List.length x % 2 = 1) :
+  EvenRows.copies k 0 x + EvenRows.massK k ≤ EvenRows.copies k 1 x * 3 + EvenRows.slots k
+EvenRows.Ten.exactTenAll (n t : Nat) :
+  List.length (EvenRows.Ten.best n) = n ∧
+    EvenRows.copies 5 t (EvenRows.Ten.best n) = EvenRows.Ten.answer n t ∧
+      ∀ (x : EvenRows.Grid), List.length x = n → EvenRows.Ten.answer n t ≤ EvenRows.copies 5 t x
+EvenRows.Twelve.exactTwelve (n t : Nat) (h : 12 ≤ n) :
+  List.length (EvenRows.Twelve.build n) = n ∧
+    EvenRows.copies 6 t (EvenRows.Twelve.build n) = EvenRows.formula 6 n t ∧
+      ∀ (x : EvenRows.Grid), List.length x = n → EvenRows.formula 6 n t ≤ EvenRows.copies 6 t x
+EvenRows.Fourteen.exactFourteen (n t : Nat) (h : 14 ≤ n) (hne : n ≠ 17) :
+  List.length (EvenRows.Fourteen.build n) = n ∧
+    EvenRows.copies 7 t (EvenRows.Fourteen.build n) = EvenRows.formula 7 n t ∧
+      ∀ (x : EvenRows.Grid), List.length x = n → EvenRows.formula 7 n t ≤ EvenRows.copies 7 t x
+EvenRows.Ten.optimal_iff (n : Nat) (h : 10 ≤ n) (x : EvenRows.Grid) (hx : List.length x = n) :
+  (∀ (y : EvenRows.Grid), List.length y = n → EvenRows.copies 5 0 x ≤ EvenRows.copies 5 0 y) ↔
+    ∀ (t : Nat) (y : EvenRows.Grid), List.length y = n → EvenRows.copies 5 t x ≤ EvenRows.copies 5 t y
+EvenRows.Twelve.optimal_iff (n : Nat) (h : 12 ≤ n) (x : EvenRows.Grid) (hx : List.length x = n) :
+  (∀ (y : EvenRows.Grid), List.length y = n → EvenRows.copies 6 0 x ≤ EvenRows.copies 6 0 y) ↔
+    ∀ (t : Nat) (y : EvenRows.Grid), List.length y = n → EvenRows.copies 6 t x ≤ EvenRows.copies 6 t y
+EvenRows.Fourteen.optimal_iff (n : Nat) (h : 14 ≤ n) (hne : n ≠ 17) (x : EvenRows.Grid) (hx : List.length x = n) :
+  (∀ (y : EvenRows.Grid), List.length y = n → EvenRows.copies 7 0 x ≤ EvenRows.copies 7 0 y) ↔
+    ∀ (t : Nat) (y : EvenRows.Grid), List.length y = n → EvenRows.copies 7 t x ≤ EvenRows.copies 7 t y
+def EvenRows.B : Nat → Nat → Nat :=
+fun x x_1 => Nat.brecOn (motive := fun x => Nat → Nat) x EvenRows.B._f x_1
+def EvenRows.copies : Nat → Nat → EvenRows.Grid → Nat :=
+fun k t x => EvenRows.S (EvenRows.loads k x) fun x => EvenRows.B x (t + 1 + 1)
+def EvenRows.P : {α : Type} → List α → List (α × α) :=
+fun {α} x => List.brecOn x EvenRows.P._f
+def EvenRows.L : {α β : Type} → List α → List β → (α → β → Bool) → List Nat :=
+fun {α β} x y f => EvenRows.W x y f ++ EvenRows.W x y fun i j => !f i j
+def EvenRows.formula : Nat → Nat → Nat → Nat :=
+fun k n t => EvenRows.value k n (EvenRows.anchor k n) (EvenRows.gain k n (EvenRows.anchor k n)) t
+def EvenRows.anchor : Nat → Nat → Nat :=
+fun k n =>
+  have q := n * EvenRows.massK k / EvenRows.slots k;
+  if n % 2 = 1 ∧ n * EvenRows.massK k % EvenRows.slots k < EvenRows.massK k then q - 1 else q
+def EvenRows.gain : Nat → Nat → Nat → Nat :=
+fun k n a =>
+  if n % 2 = 1 then (n * EvenRows.massK k + EvenRows.massK k + EvenRows.bump k (a + 1) - EvenRows.slots k * (a + 1)) / 2
+  else 0
+def EvenRows.Ten.answer : Nat → Nat → Nat :=
+fun n t =>
+  if n < 10 then if t = 0 then EvenRows.Ten.rectangles n else if t = 1 ∧ n = 9 then 12 else 0
+  else EvenRows.formula 5 n t
+@[irreducible] def EvenRows.Fourteen.build : Nat → EvenRows.Grid :=
+WellFounded.Nat.fix (fun x => x) fun n a =>
+  if h : n < 40 ∨ n = 43 then EvenRows.Fourteen.seed n else EvenRows.Fourteen.seed 26 ++ a (n - 26) ⋯

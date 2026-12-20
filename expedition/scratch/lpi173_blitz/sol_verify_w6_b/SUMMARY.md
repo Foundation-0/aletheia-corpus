@@ -1,0 +1,10 @@
+- **Both PRs PASS**, compiled with Lean 4.36.0, both kernel replays passed, and all six oracle runs passed.
+- **Track 1:** `feat/three-term-egyptian-fraction-thresholds` — commit `24bb32ea7770e3d82e2b6a58286668bdc94eca1b`
+- **Verified:** 2 theorems, 182 threshold cases, 1,785 obstruction cases, 3 composite controls.
+- **Lean SHA-256:** `9aaad44c92d983dd97f9aa69a2633e8589f89262c8a1ec52eca915e3f9e739bc`
+- **Python SHA-256:** `0559b00f368ffd2e2901cdf677b8f0b89dcb75ab084d1c16941ccd915d2018e9`
+- **Track 2:** `feat/minmax-multiplicity-avoidance-words` — commit `23ff63030c6f53326727aae4ce7c87a2b0a2b218`
+- **Verified:** 11 theorems, 26 exhaustive cases, 125 additional construction checks.
+- **Lean SHA-256:** `9efd99d6a0226bae9beb231b5367b5a810ec0f94db63b9b7a7a0f94d9ec6987c`
+- **Python SHA-256:** `738ef6017d38b6d12e17261b16618c0659f888cca4e3e4659c703838fdd9da36`
+- **Clean:** Standard axioms only (`propext`, `Classical.choice`, `Quot.sound`), zero forbidden constructs, floats, `.olean` files or leaks. All six requested documents written. Both checkouts use disk-backed symlinks due to the `/tmp` quota. **Nothing pushed.**

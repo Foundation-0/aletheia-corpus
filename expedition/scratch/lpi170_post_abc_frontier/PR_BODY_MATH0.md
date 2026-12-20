@@ -1,0 +1,7 @@
+The rational Witt threshold can be tightened by retaining its exact range multiplier and inducting on the exponent of that multiplier. At step 16 this gives slope 91/8, and at step 32 it gives 181/16, with a proved strict improvement of the second branch for every t ≥ 4464. The analytical infimum of this family is 1437/128. The two finite-step bounds are formalised in Lean.
+
+Separating the height budget from the complexity of relations in the short-tangent argument gives a fixed-arity exponent of order O(q log(q+1)) and explicit bounds for many-term S-unit heights, primitive integer solutions and indices of power-sum zeros under the stated support, height and subsum hypotheses. The same analysis of the two-centre count forces 16(l+3) > 59(t+2) at the shared shift, and identifies a three-level exponential floor for its raw threshold.
+
+The four-point cycle metric gives an explicit rational witness with pairing sums 4, 2, 2 and a violation stable under perturbations below 1/2. It exhibits the geometric inequality in the upstream non-tree functional construction. Realisation of this specific metric by a tensor functional is a separate question, as are metric properties of candidate distances in the discrete log-volume search.
+
+The study credits [lsernau/abc-lean](https://github.com/lsernau/abc-lean) (Apache-2.0) for its Witt and Vojta infrastructure, pins the modified-range dependency to the public rational refinement, and supplies reproducible build and verification commands.

@@ -1,0 +1,5 @@
+import Closure
+open Box3DSupport5GapClosure
+#print axioms box3d_rank3_support5_le_ceiling_sub_two
+#print axioms box3d_rank3_support5_exact
+#check @box3d_rank3_support5_le_ceiling_sub_two

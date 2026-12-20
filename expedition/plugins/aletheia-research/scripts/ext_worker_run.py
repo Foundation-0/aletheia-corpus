@@ -203,7 +203,8 @@ def build_argv(
         return ["claude", "-p", "--model", m, "--effort", (t_level or "high"), "--output-format", "stream-json", "--verbose",
                 "--permission-mode", "bypassPermissions", "--no-session-persistence", prompt_text]
     if cli == "vibe":
-        argv = ["vibe", "--workdir", cwd, "--trust", "--auto-approve", "--output", "json", "--max-turns", "48",
+        vibe_turns = "35" if read_only else "120"
+        argv = ["vibe", "--workdir", cwd, "--trust", "--auto-approve", "--output", "json", "--max-turns", vibe_turns,
                 "--time-limit", str(timeout), "--thinking", (t_level or "low")]
         if read_only:
             argv += ["--enabled-tools", "read_file"]
@@ -662,8 +663,9 @@ def main(argv: list[str] | None = None) -> int:
             hrg._release_lock(pool_fd)
     elapsed = time.monotonic() - t0
 
+    log_size = os.path.getsize(log_path) if os.path.isfile(log_path) else 0
     header = [
-        f"[ext_worker_run] cli={ns.cli} rc={rc} elapsed={elapsed:.1f}s log={_short(log_path)} ({os.path.getsize(log_path)} B)",
+        f"[ext_worker_run] cli={ns.cli} rc={rc} elapsed={elapsed:.1f}s log={_short(log_path)} ({log_size} B)",
         pool_summary(cap, snapshot),
     ]
     homing = homing_summary(log_path)

@@ -1,0 +1,2776 @@
+diff --git a/studies/cross-field-bridges/AUDIT_LOG.md b/studies/cross-field-bridges/AUDIT_LOG.md
+new file mode 100644
+index 00000000..5b9975d4
+--- /dev/null
++++ b/studies/cross-field-bridges/AUDIT_LOG.md
+@@ -0,0 +1,92 @@
++# Audit log
++
++Every check run for this study, in the order it was run, with what was not done. Claims are labelled `exact` (exhaustive over the stated range), `sampled` (random cases from a fixed seed) or `anchor` (taken from a source and not re-derived).
++
++## Scope
++
++- Repository snapshot: main at `b56aa33`, 62 open pull requests on 19 December 2026. 58 are result pull requests, and their descriptions were read in full. The four infrastructure ones (#136, #192, #221, #257) were skipped.
++- READMEs read in full on the branches of #201, #208, #209, #251 and #258, plus the atlas in #211. For the other pull requests only the description was read.
++- Merged work: 57 packages, studies and projects were summarised from their READMEs by a helper pass. About eight quotes were spot-checked against the files.
++- No Lean proof was rebuilt. Source theorems are anchors. The probes re-derive small cases only.
++
++## Probe runs
++
++All probes use the Python standard library, integers and exact fractions, an explicit failure exit in place of `assert`, and at least two controls that must fail.
++
++| Probe | Claim tested | Label | Range | Checks | Result |
++|---|---|---|---|---|---|
++| `probe_lattice_sis.py` | R1 map, values of $\mu(n,2,3)$, rank-three peak of #251, rank-two peak at $q=4$ | exact | $n=2..20$ at rank 2, $n=7,8,9$ at rank 3 | 45 | PASS |
++| `probe_ip_circuits.py` | R2: maximum circuit 1-norm equals $4mn-\delta(m,n)$ | exact | $2\le m\le5$, $m\le n\le6$ | 30 | PASS |
++| `probe_padic_generators.py` | R3: period $2^{k-2}$, class modulo 4, step-2 failure, odd primes | exact on the listed cases | $k=3..14$, 7 polynomials, 8 seeds, primes 3, 5, 7 | 1126 | PASS |
++| `probe_ising_frustration.py` | R4: energy identity and the formulas of #219, #244, #256 | exact | see README | 95 | PASS |
++| `probe_floquet_lens_cell.py` | R5: trace law, alternating-gradient case, range test | trace law and range test sampled (seed 20261219), special case exact on a grid | 400 and 3000 random pairs | 3585 | PASS |
++
++`./verify.sh probes` ran the five probes under `python3 -I -B`, `-I -O -B` and `-I -B -W error`. Every run exited 0, and the standard output of each probe was byte-identical in the three modes. The replay used about six minutes of processor time and 28 minutes on the clock, on a machine loaded by other work.
++
++| Probe | SHA-256 of standard output |
++|---|---|
++| `probe_lattice_sis.py` | `47475ee457c24ec013ab7fc8110e0cc5c4f570229f021f9050522dab8ce2266a` |
++| `probe_ip_circuits.py` | `c6582f3840ba5440d8252d882ca57f7e903cfb555b7cae0877aae5d2fd119154` |
++| `probe_padic_generators.py` | `786de417fd270b261d0c88a2f8ed541365db78d1c0025b775825b3f7341f7bda` |
++| `probe_ising_frustration.py` | `2d8d4a1f3bf2cd3d12842c1472063f2af00bbc30ea0ddd5d8d7aff1e36693ddf` |
++| `probe_floquet_lens_cell.py` | `d8fc2735bce8a6d623869ca7eef34fb817d378c3bcb76f8e52dbc2926f1370c6` |
++
++## Independent check
++
++A second checker received the five claims as plain statements and was told not to open `probes/`. It was a different model from the one that wrote the probes. It wrote the five scripts in `verification/checks/` and its own log, [verification/AUDIT_LOG.md](verification/AUDIT_LOG.md). That log is kept as the checker wrote it and was not edited for style.
++
++Its verdict: all five claims hold under its own methods, and none was falsified. Each script has at least two controls that must fail, and every control was rejected.
++
++| Claim | Verdict | Label | Coverage |
++|---|---|---|---|
++| R1, values of $\mu(n,2,3)$ | verified | exact | $n=2..20$ by two methods that agree, including $\mu(8)=4>\mu(9)=3$ |
++| R1, rank-three peak of #251 | verified with a caveat | exact | $n=7,8,9$ through a reduction to cyclic kernel codes |
++| R1, Minkowski bound | verified | exact | 22 cases, strict in 12 |
++| R2, circuit 1-norm | verified | exact | 14 of 14 cases, 1,397,232 triples |
++| R3, periods and step-2 failure | verified | exact for low degree, sampled beyond | degree up to 3 and a family of 12 polynomials exhaustively, 4000 random cases with no counterexample |
++| R4, frustration formulas | verified | exact | 28 cases with the exceptional sizes, energy identity on 300 random signed graphs |
++| R5, trace law and range test | verified | exact per case, sampled over cases | 46,838 triples for the range test, 6,488 of them stable |
++
++Three points from its log change how the entries should be read.
++
++- The rank-three check rests on a reduction the checker proved by hand: when there is one more column than rows, the worst lattice can be taken with a cyclic kernel. It cross-checked the reduction against a direct column search at rank two only. A direct search at rank three was too large.
++- In R3 the odd-prime case kept its full period when the constant term was divisible by the prime (tested at $p=5$, $k=3$). The hypothesis that excludes this case may be unnecessary. This was not followed up.
++- The checker reads the range test of R5 as the Bernstein-form criterion for a quadratic on an interval. If so, the test is a known fact applied to this trace, and R5 now says that.
++
++`./verify.sh verification/checks` replayed the checker's five scripts in the same three modes. All five exited 0 with byte-identical output, in about one minute of processor time.
++
++| Check | SHA-256 of standard output |
++|---|---|
++| `check_001_lattice.py` | `7005b75537ef67104775377463294c8ff1fd441d6121e6d9daa5bd4f02757fb6` |
++| `check_002_circuits.py` | `cb8a21e49e7ff88bbccd6fa55d78ec825da76e2256a584160767994992bc9c06` |
++| `check_003_generators.py` | `cfa4e7094f4b0983b2fe7cd43255c1a7837fd29220598f7512e20a57b38a1627` |
++| `check_004_ising.py` | `7f656b4b16c7d1c3ae21b9a07d92b0f02a657c770bfa8f6f9e8bbba1868ea4a5` |
++| `check_005_lens_cell.py` | `5f4540b0fdf5a12a781a9a1c6fb7b7e73b87f09520a3e32b9c50d82bb45827a2` |
++
++## Prior-art checks
++
++One web search per bridge, then four papers read in part through a fetch tool that returned the first 40,000 characters of each paper verbatim and a summary of the rest. Claims that rest on the summary part are marked.
++
++| Bridge | Query vocabulary | Finding | Effect on the entry |
++|---|---|---|---|
++| R1 | weighted Davenport constant, Short Integer Solution, shortest vector | No source links the two. A coding-theory link exists (arXiv:1407.1966). | Kept as an elementary restatement, no novelty claim. |
++| R2 | Davenport constant of a box, Graver basis, Steinitz, proximity | arXiv:2611.14140 states the equality with the largest 1-norm of a Graver element. arXiv:2611.14052 gives a sharp largest-entry bound for two rows. | The link is credited to those authors. Only the exact value is attributed to #208. |
++| R3 | ergodic polynomial, 2-adic, single cycle, Hull and Dobell | Anashin's theory and the Wang and Qi coefficient conditions cover single-cycle polynomials modulo $2^n$. | The period statement is marked as known. Larin's criterion is cited from memory. |
++| R4 | maximum frustration, signed graph, Ising | arXiv:2606.11108 treats a clique joined to independent vertices. Its value 6 for $K_4$ with three vertices was read verbatim and agrees with #256. Its general formulas come from the summary part. | Overlap recorded. Only #219 cites the paper. |
++| S1 | total squared correlation, binary signature sets | Karystinos and Pados (2003) bound the minimum. The formula for lengths 2 modulo 4 was not reached. | Left as stated, not run. |
++| S7 | Aaronson-Ambainis, degree 2, explicit constant | arXiv:2611.09773 claims a proof with constant $\sqrt{15}/(500\pi^4)$ and $\operatorname{Var}^{5/2}/d^6$ on the uniform cube, with a Lean formalisation that was not opened. | The entry now presents #209 as a sharper degree-2 case on product spaces, not as progress on an open conjecture. |
++
++No search was run for R5, S2 to S6, S9 or S10.
++
++## Failed and partial runs
++
++- The first version of the spin-glass probe did not finish in ten minutes. Its dominance pruning grew quadratically on paired pages. It was rewritten to build pruned sum sets for single and paired pages separately. The five-vertex range was then cut from 8 pages to 5, because one case took four minutes.
++- The first draft of this study listed the R2 link as an observation of its own. The prior-art search found it published in November 2026, and the entry was rewritten.
++- The helper pass over merged work spawned further helpers that were not requested. Its output was used after spot checks only, and only for the short section on merged work.
++
++## Not done
++
++- No CI workflow was added. `verify.sh` is the replay.
++- No bridge in the "stated" list was executed.
++- No contact was made with the authors of the source pull requests. The lead in R1 and the citations in R3 and R4 are recorded here for them.
++- No outside paper was read in full.
+diff --git a/studies/cross-field-bridges/README.md b/studies/cross-field-bridges/README.md
+new file mode 100644
+index 00000000..a8ff0966
+--- /dev/null
++++ b/studies/cross-field-bridges/README.md
+@@ -0,0 +1,199 @@
++# Which math0 results carry over to other fields?
++
++This study reads the 58 open result pull requests and the merged studies of this repository and asks one question of each: is there an object in another field that the theorem describes exactly? It lists 15 such bridges. Five were tested here with exact arithmetic. Ten are stated with their map and a first test, and were not run. Seven tempting links are rejected because they rest on shared words only.
++
++A bridge counts only if both sides are written down as explicit objects and the map between them runs as a computation. No entry below is a claim that a result is new. Every entry stays at "treat as known" until someone reads the outside literature in full.
++
++Snapshot: main at `b56aa33`, open pull requests as of 19 December 2026.
++
++## The bridges at a glance
++
++| Id | math0 result | Outside object | Status | What is already known |
++|---|---|---|---|---|
++| R1 | Interval-weighted Davenport constants (#251, #242) | Shortest vectors of modular lattices, as in lattice cryptography | Ran here | The restatement is elementary. One search found no source for it. |
++| R2 | Three-support Davenport constant of a rectangle (#208) | Largest circuit of an integer program with two rows | Ran here | The link is published (Kuhlmann, Oertel, Wengiel 2026). The exact value is the new part. |
++| R3 | Exact 2-adic orbit laws (#216, #231) | Full-period nonlinear random number generators | Ran here | The period follows from known 2-adic ergodic theory. |
++| R4 | Maximum frustration of clique books (#219, #244, #256) | Highest ground-state energy of a small spin glass | Ran here | The link is textbook. Part of the family overlaps Gadouleau and Zeng 2026. |
++| R5 | Trace law for a sheared two-arc loop (#258) | Stability of periodic lens and magnet cells | Ran here | The special case is the textbook alternating-gradient condition. |
++| S1 | Schatten-4 spectrum of sign matrices (#229, #245) | Total squared correlation of binary spreading codes | Stated | The minimum is likely the Karystinos and Pados bound. |
++| S2 | Signed Schur networks, Laurent-jet realization (#217, #248) | Circuit synthesis from response data | Stated | Not searched. |
++| S3 | Causal-interval reconstruction (#204) | Error correction for a computed function | Stated | Not searched. |
++| S4 | Wells of Riesz energy (#225) | Trap sites in crystals of repelling particles | Stated | Not searched. |
++| S5 | Synchronizing interval-rotation automata (#233) | Orienting parts without sensors | Stated | Not searched. |
++| S6 | Krein hierarchy, four-point witness (#209, #201) | Tests for tree-like distance data | Stated | Not searched. |
++| S7 | Variance and influence in degree 2 (#209) | Classical simulation of one-query quantum algorithms | Stated | The general conjecture now has a claimed proof (Turturean 2026). |
++| S8 | Zero index of power sums (#201) | Termination of linear loops | Stated | Covered in part by the atlas in #211. |
++| S9 | Parametric unsatisfiability certificates (#213, #222, #230, #255) | Cutoff proofs in verification | Stated | Not searched. |
++| S10 | Pick-matrix inertia equals winding (#203) | Counting unstable poles from data | Stated | Classical (Krein and Langer). |
++
++Pull request #211 already maps the number theory that follows from the upstream abc formalisation. This study covers the other direction, out of mathematics, and does not repeat that atlas.
++
++## Bridges tested here
++
++Each probe is a standalone Python file in [probes](probes) that uses integers and exact fractions only and shares no code with the study it tests. [verify.sh](verify.sh) runs all five in three interpreter modes. A second checker, written without sight of the probes, is in [verification](verification), and [AUDIT_LOG.md](AUDIT_LOG.md) records every run.
++
++### R1. Weighted zero-sums are shortest vectors of a lattice
++
++**Source.** `interval_weighted_davenport_peak` (#251) and the rank-two spectrum (#242). $D_q(G)$ is the least length at which every sequence in $G$ has a nonempty zero sum with weights in $\{\pm1,\dots,\pm(q-1)\}$.
++
++**Map.** Write a sequence of $k$ elements of $(\mathbb Z/n)^R$ as the columns of an $R\times k$ matrix $A$. Its kernel lattice is $L(A)=\{a\in\mathbb Z^k : Aa\equiv 0 \bmod n\}$. The sequence has no weighted zero sum exactly when the shortest nonzero vector of $L(A)$ has largest entry at least $q$. So
++
++$$D_q(C_n^R)\le k \iff \mu(n,R,k)<q,\qquad \mu(n,R,k)=\max_A \lambda_\infty(L(A)).$$
++
++$L(A)$ is the lattice of the Short Integer Solution problem, on which much lattice cryptography rests. The number $\mu$ is the exact worst case of that problem: the largest shortest vector any matrix can force. Minkowski's theorem gives only the upper bound $\mu\le\lfloor n^{R/k}\rfloor$.
++
++**What ran.** [probe_lattice_sis.py](probes/probe_lattice_sis.py) computes $\mu(n,2,3)$ for $2\le n\le 20$ by exhaustive search. The values match the source theorem for $m=2$ and $m=3$. The exact value sits below Minkowski's bound at ten of the nineteen moduli. The rank-three peak of #251 at $n=7,8,9$ is reproduced by this independent route.
++
++| $n$ | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 |
++|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
++| exact $\mu(n,2,3)$ | 1 | 1 | 2 | 2 | 2 | 3 | 4 | 3 | 4 | 4 | 4 | 4 | 5 | 5 | 5 | 5 | 6 | 6 | 6 |
++| Minkowski bound | 1 | 2 | 2 | 2 | 3 | 3 | 4 | 4 | 4 | 4 | 5 | 5 | 5 | 6 | 6 | 6 | 6 | 7 | 7 |
++
++**A lead for the source study.** The table is not monotone: $\mu(8,2,3)=4$ but $\mu(9,2,3)=3$. In the source's language, $D_4(C_7^2)=3$, $D_4(C_8^2)=4$ and $D_4(C_9^2)=3$. This is an isolated peak in rank two at $q=4$, which is outside the family $q=(m-1)m^{R-1}$ that #251 treats. The witness at $n=8$ is the sequence $(1,0),(0,1),(2,4)$. It is exact for this range only and has no proof for a general family yet.
++
++**What it could open.** Security estimates for lattice schemes use Minkowski's bound or a Gaussian estimate for the shortest vector. The source theorems give the exact worst case for whole ranges of the modulus, and they show the worst case can drop when the modulus grows. The moduli here are tiny next to cryptographic ones, so the use is as a test bed for those estimates, not as an attack or a parameter choice.
++
++**Next test.** Compute $\mu$ for rank three and four at small moduli and compare its gap to Minkowski's bound against the gap the Gaussian heuristic predicts. **Kill test.** If the exact values track $\lfloor n^{R/k}\rfloor$ with a bounded number of exceptions as $n$ grows, the bridge adds nothing to existing estimates.
++
++### R2. A Davenport constant is the largest circuit of a two-row integer program
++
++**Source.** `studies/rectangular-davenport-spectrum` (#208). For the box $B=[-m,m]\times[-n,n]$ with $2\le m\le n$, the longest minimal zero-sum sequence on three distinct vectors has length $4mn-\delta(m,n)$, where $\delta(m,n)=\min\{ij : \gcd(i,m)=\gcd(j,n)=\gcd(2m-i,2n-j)=1\}$.
++
++**Map.** Take an integer matrix with two rows and columns in $B$. A circuit is a kernel vector with coprime entries and minimal support. For three pairwise non-parallel columns $u,v,w$ it is $(\det(v,w),-\det(u,w),\det(u,v))/g$, and its 1-norm is the length of a minimal zero-sum sequence on $\pm u,\pm v,\pm w$. So the source theorem is the exact maximum 1-norm of a circuit over all such matrices.
++
++**What ran.** [probe_ip_circuits.py](probes/probe_ip_circuits.py) recomputes the maximum over all triples of columns for $2\le m\le5$, $m\le n\le6$. All 14 values equal $4mn-\delta(m,n)$, from 13 at $(2,2)$ to 119 at $(5,6)$. The bound from the size of the minors alone is $6mn$.
++
++**Already known.** Kuhlmann, Oertel and Wengiel (2026) state that the Davenport constant of a symmetric set equals the largest 1-norm of a Graver basis element, and they treat cubes in high dimension. Kuhlmann and Xu (2026) prove a sharp bound for Graver elements of two-row matrices in the largest-entry norm. The link is theirs. What #208 adds is an exact value in the 1-norm for unequal row bounds, on three columns.
++
++**What it could open.** Circuit norms bound the step length of circuit-augmentation methods and the distance between a linear-programming optimum and an integer optimum. An exact constant in place of $6mn$ tightens both for programs with two constraints.
++
++**Next test.** Extend the probe to four columns to see where Graver elements that are not circuits first exceed $4mn-\delta$.
++
++**Kill test.** If they exceed it already at small $m,n$, the three-column value is not the binding one for proximity.
++
++### R3. An orbit law is a full-period random number generator
++
++**Source.** `studies/nested-nonlinear-2adic-determinants` (#216) and the thresholds in #231. With $B(x)=1+x+x^2$, any integer polynomial $P$ and $F(x)=x+4(B(x)+2P(x))$, every orbit satisfies $v_2(x_{j+m}-x_j)=2+v_2(m)$.
++
++**Map.** Reduce the orbit modulo $2^k$. The law says $x_{j+m}\equiv x_j$ exactly when $2^{k-2}$ divides $m$. So $x\mapsto F(x)\bmod 2^k$ has period exactly $2^{k-2}$ from every seed and visits each residue in the seed's class modulo 4 once per period. On that class the map reduces modulo 8 to $y\mapsto5y+c$ with $c$ odd, which is the Hull and Dobell condition for a full-period linear generator.
++
++**What ran.** [probe_padic_generators.py](probes/probe_padic_generators.py) checks the period by direct cycle detection for $k=3,\dots,14$, seven polynomials and eight seeds. With step 2 in place of 4, all 252 tested orbits fall short of the full period, which is the boundary the source finds. For the primes 3, 5 and 7 the full period holds at step $p$, matching the source threshold $r_0(p)=1$.
++
++**Already known.** Anashin's theory of ergodic maps on the 2-adic integers covers this: a polynomial map has a single cycle modulo every power of two once it has one modulo 8. That criterion is recalled from memory as Larin's and was not re-read here. The source studies cite Poonen (2014) but not this literature, which is worth a look before any priority statement.
++
++**What it could open.** In the other direction the transfer is real. The source proves exact valuations of determinants built from such orbits, and those are statements about every lagged difference of a generator at once. That is a route to exact lattice-structure results for nonlinear generators, where the standard tests are numerical.
++
++**Next test.** State the #216 determinant law as a bound on the serial correlation of the generator at lag $m$ and check it against a spectral test for $k\le16$.
++
++**Kill test.** If the determinant law says nothing beyond the period, the bridge is a restatement only.
++
++### R4. Maximum frustration is the worst ground state of a spin glass
++
++**Source.** #219, #244, #256. $F(G)$ is the largest, over all sign patterns on the edges of $G$, of the least number of negative edges reachable by switching vertices. The studies give exact formulas for cliques $K_3$, $K_4$, $K_5$ joined to many single vertices and disjoint edges.
++
++**Map.** Put a spin $s_v=\pm1$ on each vertex and a coupling $J_e=\pm1$ on each edge. The energy is $H(s)=-\sum_e J_e s_u s_v$. Switching a vertex is the gauge change $s_v\to-s_v$, so the ground-state energy is $E_0(J)=-|E|+2\,l(J)$ and
++
++$$\max_J E_0(J) = -|E| + 2F(G).$$
++
++The graphs are a small cluster of central spins coupled to many separate bath groups.
++
++**What ran.** [probe_ising_frustration.py](probes/probe_ising_frustration.py) recomputes $F$ by full enumeration of couplings and spin states on 16 small cases, and by conditioning on the central spins for more pages: triangle spines up to 8 single and 4 paired pages, four-vertex spines up to 8 single pages and up to 6 with two paired pages, five-vertex spines up to 5 pages.
++
++All 95 checks agree with the source formulas, including the exceptional cases.
++
++**Already known.** The energy identity is textbook. Gadouleau and Zeng (2026) study the same maximum for a clique joined to independent vertices, which is the slice of this family with no paired pages. Their value 6 for $K_4$ with three extra vertices agrees with #256. Only #219 cites them. They give no general formula when the clique is the smaller side, and they do not treat paired pages.
++
++**What it could open.** Exact worst-case energies give benchmark instances with certified optima for annealers and Max-Cut solvers. The instances have small treewidth, so they are easy for exact solvers and test heuristics only. The more useful output is the list of exceptional sizes, where the worst case drops by one bond: those are finite-size effects that an averaging argument misses.
++
++**Kill test.** If a transfer-matrix code reproduces every exception without the studies' certificates, the transfer to physics is bookkeeping.
++
++### R5. A trace law is a stability test for periodic focusing
++
++**Source.** `studies/spectral-online-conservation` (#258). For $2\times2$ matrices $A,B$ of determinant one and $H_s=\left(\begin{smallmatrix}1&0\\s&1\end{smallmatrix}\right)$, the loop $H_{-s}AH_sB$ has trace $T(s)=T_0+Ls-A_{12}B_{12}s^2$. The study gives a finite test, in three numbers per sign, for $|T(s)|\le2$ over a whole range of $s$.
++
++**Map.** In ray optics and in beam dynamics a thin lens of focal length $f$ is $H_{-1/f}$ and a free stretch of length $d$ is $\left(\begin{smallmatrix}1&d\\0&1\end{smallmatrix}\right)$. A periodic cell keeps rays bounded exactly when the trace of its matrix lies in $[-2,2]$.
++
++So the loop is a cell with one focusing and one defocusing lens of equal strength between two arbitrary lossless sections, and the source test decides stability over a whole range of lens strength at once.
++
++**What ran.** [probe_floquet_lens_cell.py](probes/probe_floquet_lens_cell.py) checks the trace law on 400 random rational pairs. With two equal free stretches it gives $T=2-d^2s^2$, the textbook alternating-gradient condition $f\ge d/2$. The range test agrees with a direct evaluation at endpoints and vertex on 3000 random cases, of which 25 are stable.
++
++**Already known.** The trace condition and the alternating-gradient case are textbook. The independent checker reads the three-number test as the Bernstein-form criterion for a quadratic on an interval, which is standard. The trace law is a direct matrix computation, so nothing on this bridge is new mathematics.
++
++**What it could open.** The source example has a stable cell at both ends of a strength range and an unstable band between, which endpoint checks miss. The test is exact over the rationals, so it can certify a tuning range for a resonator or a storage-ring cell with no sampling. It covers one transverse plane and thin lenses only.
++
++**Next test.** Apply it to a published cell with thick elements split into thin slices.
++
++**Kill test.** If the three-number test fails to extend beyond two lenses, it covers too few real designs to matter.
++
++## Bridges stated, not run
++
++Each entry gives the objects on both sides, the map, and the first test. None was executed here.
++
++**S1. Sign-matrix spectra and spreading codes.** For an $L\times K$ matrix $S$ of signs whose columns are code sequences, the total squared correlation $\sum_{i,j}\langle s_i,s_j\rangle^2$ equals $\operatorname{tr}((S^TS)^2)$, the fourth power of the Schatten-4 norm.
++
++#229 and #245 determine which values occur. The minimum is likely the bound of Karystinos and Pados (2003). The search here did not reach their formula for lengths that are 2 modulo 4. First test: compare the source minimum with their table.
++
++**S2. Signed networks and circuit synthesis.** #217 counts the vertices needed to realize a prescribed response at several contrasts, and #248 realizes a truncated Laurent series by a Hankel matrix.
++
++The outside objects are the conductance function of a two-phase network and the Loewner matrix of sampled frequency data. The source allows negative elements, so a physical network needs a passivity check that is not done. First test: find which source realizations stay passive.
++
++**S3. Causal intervals and codes for functions.** #204 gives the least redundancy $k_{\min}=\max\{0,\,2e+z+1-A\}$ to recover an interval under $e$ errors and $z$ erasures. The outside object is a code that protects only the value of a function of the message. First test: write the source bound in the function-distance form used in that field and compare.
++
++**S4. Energy wells and trap sites.** #225 bounds the number of wells of the Riesz potential of $N$ points in the plane from below by $2N-5$ for $N\le7$ and by $2N-O(\sqrt N)$ in general. The outside object is the set of sites where a probe particle rests among fixed repelling particles. First test: compare the count with interstitial sites of the triangular lattice.
++
++**S5. Synchronizing words and part feeders.** #233 gives the exact reset threshold $1+\lfloor(n-2)/k\rfloor(1+\lceil(n-k)/d\rceil)$ for automata built from an interval map and a rotation. The outside object is a sequence of pushes that orients a part from any start, with rotation as the conveyor step. First test: model one polygonal part and compare the shortest plan.
++
++**S6. Indefinite signatures and tree-like data.** #209 separates levels of an obstruction hierarchy for embedding finite metrics in spaces of indefinite signature, and #201 gives a four-point witness. The outside objects are distance matrices of evolutionary trees and the tests that decide whether data fits a tree. First test: compute the hierarchy level of the four-point condition itself.
++
++**S7. Degree-2 influence and one-query quantum algorithms.** #209 proves $\operatorname{Var}(f)^2\le86.92\,B^2M$ for degree at most 2 on any finite product space. The acceptance probability of a one-query quantum algorithm is such a polynomial.
++
++Turturean (2026) claims the general conjecture on the uniform cube with constant about $8\times10^{-5}$ and exponent $5/2$ on the variance. At degree 2 the source bound is stronger by about four orders of magnitude and holds for any alphabet. The two normalisations of influence were not matched here.
++
++**S8. Power sums and loop termination.** #201 bounds the index at which a power sum with no vanishing proper subsum can be zero. Whether a linear loop halts on one input is the question of where a linear recurrence vanishes. The upstream library already has a decision statement, and #211 covers this reading. The bound is conditional on the upstream abc code and is far too large for practical use.
++
++**S9. Certificates with a parameter.** #213, #222, #230 and #255 prove thresholds by a finite family of unsatisfiability certificates that extends by induction on a period. Cutoff arguments in the verification of parameterized systems have the same form. This is a transfer of method, not of a theorem. First test: recast one certificate family as a cutoff proof and check it in a model checker.
++
++**S10. Pick matrices and unstable poles.** #203 proves that the number of negative eigenvalues of a Pick matrix equals a winding number. Counting unstable poles of a system from samples of its response is the same count. The identity is classical. The contribution would be an exact rational certifier.
++
++## Merged work that already states an outside link
++
++`packages/unified-schur-cayley-lean`, the three `studies/qldpc-*` studies, `packages/gauge-sterbenz-frobenius-lean`, `studies/physics-positivity-lumpability` and `studies/s82-vpvnp-cross-field-propagation` each carry a runnable computation on the outside object. They are not repeated here. Several other merged studies name an outside field in a title or a theorem name only, and their own READMEs say so.
++
++## Links rejected as shared words
++
++| Suggested link | Why it fails |
++|---|---|
++| "Jordan-Wigner sign split" (#206) and fermion systems | No operator map to fermions is written down. |
++| "Lorentzian signature" in the Hilbert book studies and spacetime | The Gram matrix $2I-J$ has one negative direction. No metric, causal order or dynamics follows. |
++| Cayley scattering cells (#197) and the Riemann hypothesis | The study itself lists the steps that would carry it as open. |
++| Bessel polynomial valuations (#234, #236) and Bessel filters | The filter question is about root location, the theorems are about 2-adic valuation. |
++| "Curvature rigidity" (#209, merged abc studies) and general relativity | The curvature is a quadratic defect on a finite set. |
++| Belyi-map ambiguity and isospectral drums | Both involve non-conjugate subgroups, but no common group data was exhibited. |
++| Strassen spectrum package and quantum decoherence | The package README disclaims any quantum statement. |
++
++## Limits
++
++- Results built on the upstream `lsernau/abc-lean` library are as strong as that code, which was not audited here. Their bounds, such as $\exp(2^{2^{415}})$, are too large for any applied use, and sharpening the constant from 12 to $12233/1600$ does not change that.
++- Prior-art checks were one web search per bridge plus four papers read in part through a fetch tool. Absence of a hit is not evidence of novelty.
++- The source theorems were taken from the pull requests as stated. This study re-derives small cases by independent computation and does not re-check the Lean proofs.
++- The open pull requests may change before they merge. Entries name the pull request so a reader can check the current statement.
++
++## Reproduce
++
++```
++./verify.sh
++```
++
++Python 3 standard library only. The probes take about six minutes of processor time, most of it the lattice and spin-glass searches in three interpreter modes. The independent checks then run the same way. `./verify.sh probes` replays the probes alone.
++
++## Sources
++
++- V. Anashin, *Non-Archimedean ergodic theory and pseudorandom generators*, arXiv:0710.1418.
++- M. Gadouleau, H. Zeng, *On the maximum frustration index of a graph*, arXiv:2606.11108.
++- B. Girard, A. Plagne, *The Davenport constant of balls and boxes*, arXiv:2510.20412.
++- T. E. Hull, A. R. Dobell, *Random number generators*, SIAM Review 4 (1962).
++- G. N. Karystinos, D. A. Pados, *New bounds on the total squared correlation and optimum design of DS-CDMA binary signature sets*, IEEE Trans. Commun. 51 (2003).
++- S. Kuhlmann, T. Oertel, N. Wengiel, *Davenport constants of high-dimensional integer sets*, arXiv:2611.14140.
++- S. Kuhlmann, L. Xu, *Sharp proximity bounds for integer programs with few rows*, arXiv:2611.14052.
++- L. E. Marchan, O. Ordaz, I. Santos, W. A. Schmid, *Multi-wise and constrained fully weighted Davenport constants and interactions with coding theory*, arXiv:1407.1966.
++- D. Turturean, *A proof of the Aaronson-Ambainis conjecture*, arXiv:2611.09773.
+diff --git a/studies/cross-field-bridges/SHA256SUMS b/studies/cross-field-bridges/SHA256SUMS
+new file mode 100644
+index 00000000..8b0cb3d8
+--- /dev/null
++++ b/studies/cross-field-bridges/SHA256SUMS
+@@ -0,0 +1,15 @@
++b3724030d5f594afde1f001f8a15e5c6fd36890fdd1dc8bb98eb418068ebf0d4  AUDIT_LOG.md
++425d7f220292f4b4e813bf5f5513dbc935092f3343c9dd3dd07339ce952dced9  README.md
++9c281b646395b7138372f8103c55dace1b74400907a535692fe7f4bf2fd53d00  portals.json
++4a6979582c3bf2ff4ca9b57ce81674974a1015814edb55618c1dc40e6137f702  probes/probe_floquet_lens_cell.py
++e6d2006862d6d965d082144c934d868c4f50d9e83f0e5b827e212301edeff1e3  probes/probe_ip_circuits.py
++0e86988f48da29ab8dccec6072db958d473f87f461f2980ae7ffbf90b7e07248  probes/probe_ising_frustration.py
++e483394f509b0eb860a6dfd57d1b63540ef978cbd6dafeeadde2ef73e5ba8e7b  probes/probe_lattice_sis.py
++3341d623a81e327aaa7ec1dc33e3d3c92e4e59c56f8f5c056df6afb09da06eb6  probes/probe_padic_generators.py
++debd8f666823814e4aca2aa8f9b8d69dedb36f039149deb07280a58084d8a1ef  verification/AUDIT_LOG.md
++72358a9fa5f01671dc913b7799565574ef9b7dd67c3afcaa9ae8145fde42f165  verification/checks/check_001_lattice.py
++e38ef7986afb304548c10077db0c284eee3bc31b21657424d5a6e2279bcb175e  verification/checks/check_002_circuits.py
++6430ae717b30d0978787dc664f3314469b48fde51df0459401591979e50f7ae2  verification/checks/check_003_generators.py
++b06b41ac539aee67408799c76047a33775f961ff8b85ae2e28d9b972963b60f6  verification/checks/check_004_ising.py
++e4b6902f30fb5d98a10af1add861e04bb980c49bacc6756f3429345d6a96f38c  verification/checks/check_005_lens_cell.py
++dda48f4cc54f9d3f5b95ec636e3eaebce338b13291ebe6eb1ccbb76df33bf67d  verify.sh
+diff --git a/studies/cross-field-bridges/portals.json b/studies/cross-field-bridges/portals.json
+new file mode 100644
+index 00000000..52e4f657
+--- /dev/null
++++ b/studies/cross-field-bridges/portals.json
+@@ -0,0 +1,356 @@
++{
++ "schema": "aletheia.frontier_portal.v1",
++ "generated_by": "studies/cross-field-bridges",
++ "updated_date": "2026-12-19",
++ "domain": "cross-field",
++ "sources": [
++  "Foundation-0/math0 main at b56aa33",
++  "Foundation-0/math0 open pull requests as of 2026-12-19",
++  "README.md Sources section of this study"
++ ],
++ "portals": [
++  {
++   "id": "XFB-R1",
++   "title": "Weighted Davenport constants as worst-case shortest vectors of modular lattices",
++   "status": "verified",
++   "priority": "high",
++   "trigger_type": "peer_seam",
++   "raw_anchors": [
++    "math0#251:interval_weighted_davenport_peak/README.md",
++    "math0#242",
++    "studies/cross-field-bridges/probes/probe_lattice_sis.py"
++   ],
++   "prototype_friction": [
++    "Moduli in the source are tiny next to cryptographic ones.",
++    "The restatement is elementary; one web search found no source that states it, which is not evidence of novelty."
++   ],
++   "steelmanned_hypothesis": "D_q(C_n^R) <= k if and only if every R x k matrix over Z/n has a nonzero kernel vector of sup norm below q; the exact worst case mu(n,2,3) sits below Minkowski's bound floor(n^(2/3)) at ten of the moduli 2..20.",
++   "exact_operator_or_object": "mu(n,R,k) = max over A in (Z/n)^(R x k) of the sup-norm shortest nonzero vector of {a in Z^k : A a = 0 mod n}",
++   "oracle_class": "exact",
++   "falsification_criterion": "An exhaustive search at some (n,R,k,q) in the source range gives mu(n,R,k) >= q where the source theorem says D_q(C_n^R) <= k, or the reverse."
++  },
++  {
++   "id": "XFB-R1a",
++   "title": "Isolated rank-two peak D_4(C_8^2) = 4 between D_4(C_7^2) = D_4(C_9^2) = 3",
++   "status": "probing",
++   "priority": "medium",
++   "trigger_type": "anomaly",
++   "raw_anchors": [
++    "studies/cross-field-bridges/probes/probe_lattice_sis.py",
++    "math0#251"
++   ],
++   "prototype_friction": [
++    "q = 4 is outside the family q = (m-1) m^(R-1) of the source study.",
++    "Exact for n = 7, 8, 9 only; no general family and no proof."
++   ],
++   "steelmanned_hypothesis": "There is an infinite family of (n,q), outside q = (m-1) m^(R-1), where D_q(C_n^2) is not monotone in n.",
++   "exact_operator_or_object": "witness (1,0),(0,1),(2,4) in (Z/8)^2 with sup-norm shortest kernel vector 4",
++   "oracle_class": "exact",
++   "falsification_criterion": "The second checker finds a nonzero kernel vector of sup norm below 4 for every triple over Z/8, or a triple over Z/7 or Z/9 with none."
++  },
++  {
++   "id": "XFB-R2",
++   "title": "Three-support Davenport constant of a rectangle as the largest circuit of a two-row integer program",
++   "status": "verified",
++   "priority": "high",
++   "trigger_type": "peer_seam",
++   "raw_anchors": [
++    "math0#208:studies/rectangular-davenport-spectrum/README.md",
++    "arXiv:2611.14140",
++    "arXiv:2611.14052",
++    "studies/cross-field-bridges/probes/probe_ip_circuits.py"
++   ],
++   "prototype_friction": [
++    "The link between Davenport constants and Graver basis norms is published (arXiv:2611.14140); only the exact value is from math0.",
++    "Circuits on three columns need not be the largest Graver elements."
++   ],
++   "steelmanned_hypothesis": "The maximum 1-norm of a circuit over all two-row integer matrices with columns in [-m,m] x [-n,n] is 4mn - delta(m,n).",
++   "exact_operator_or_object": "c(u,v,w) = (|det(v,w)| + |det(u,w)| + |det(u,v)|) / gcd, maximised over column triples of the box",
++   "oracle_class": "exact",
++   "falsification_criterion": "A triple of columns in the box with circuit 1-norm above 4mn - delta(m,n), or no triple reaching it, for some 2 <= m <= n."
++  },
++  {
++   "id": "XFB-R3",
++   "title": "Exact 2-adic orbit law as a full-period nonlinear congruential generator",
++   "status": "verified",
++   "priority": "medium",
++   "trigger_type": "peer_seam",
++   "raw_anchors": [
++    "math0#216:studies/nested-nonlinear-2adic-determinants",
++    "math0#231",
++    "arXiv:0710.1418",
++    "studies/cross-field-bridges/probes/probe_padic_generators.py"
++   ],
++   "prototype_friction": [
++    "The period statement follows from known 2-adic ergodic theory (single cycle modulo 8 implies single cycle modulo every power of two); recalled from memory as Larin's criterion and not re-read.",
++    "The source studies do not cite that literature."
++   ],
++   "steelmanned_hypothesis": "x -> x + 4(1 + x + x^2 + 2P(x)) mod 2^k has least period exactly 2^(k-2) from every seed and visits each residue of the seed's class mod 4 once per period; with step 2 the full period fails.",
++   "exact_operator_or_object": "induced map y -> y + B(x0+4y) + 2P(x0+4y), congruent mod 8 to y -> 5y + c with c odd",
++   "oracle_class": "exact",
++   "falsification_criterion": "A polynomial P, seed and k >= 3 where direct cycle detection gives a least period other than 2^(k-2)."
++  },
++  {
++   "id": "XFB-R4",
++   "title": "Maximum frustration of clique books as the highest ground-state energy of a +-J Ising cluster",
++   "status": "verified",
++   "priority": "medium",
++   "trigger_type": "peer_seam",
++   "raw_anchors": [
++    "math0#219",
++    "math0#244",
++    "math0#256",
++    "arXiv:2606.11108",
++    "studies/cross-field-bridges/probes/probe_ising_frustration.py"
++   ],
++   "prototype_friction": [
++    "The energy identity is textbook.",
++    "Instances have small treewidth, so they do not stress exact solvers.",
++    "The slice with no paired pages overlaps arXiv:2606.11108; only math0#219 cites it."
++   ],
++   "steelmanned_hypothesis": "max over +-1 couplings J on G of the Ising ground-state energy equals -|E| + 2 F(G), with F as given by the source formulas including their exceptional sizes.",
++   "exact_operator_or_object": "E0(J) = min_s ( - sum_e J_e s_u s_v ) = -|E| + 2 l(J)",
++   "oracle_class": "exact",
++   "falsification_criterion": "A full enumeration of couplings and spin states on a graph of the family whose maximum differs from the source formula."
++  },
++  {
++   "id": "XFB-R5",
++   "title": "Two-arc shear trace law as an exact stability test for periodic thin-lens cells",
++   "status": "verified",
++   "priority": "medium",
++   "trigger_type": "peer_seam",
++   "raw_anchors": [
++    "math0#258:studies/spectral-online-conservation/README.md",
++    "studies/cross-field-bridges/probes/probe_floquet_lens_cell.py"
++   ],
++   "prototype_friction": [
++    "One transverse plane and thin lenses only.",
++    "The special case with two free stretches is the textbook alternating-gradient condition."
++   ],
++   "steelmanned_hypothesis": "A cell H_{-s} A H_s B is stable for every lens strength between 0 and k exactly when the source's three-number test passes for both signs.",
++   "exact_operator_or_object": "T(s) = tr(AB) + L s - A12 B12 s^2, stability |T(s)| <= 2",
++   "oracle_class": "exact",
++   "falsification_criterion": "A rational unimodular pair A, B and a range k where the three-number test and exact evaluation of the quadratic on the interval disagree."
++  },
++  {
++   "id": "XFB-S1",
++   "title": "Schatten-4 spectrum of sign matrices and total squared correlation of binary spreading codes",
++   "status": "open",
++   "priority": "medium",
++   "trigger_type": "peer_seam",
++   "raw_anchors": [
++    "math0#229",
++    "math0#245",
++    "math0#231",
++    "Karystinos and Pados, IEEE Trans. Commun. 51 (2003)"
++   ],
++   "prototype_friction": [
++    "The minimum is likely the Karystinos and Pados bound; their formula for lengths 2 mod 4 was not reached."
++   ],
++   "steelmanned_hypothesis": "The set of total squared correlation values of K binary signatures of length L is the source's Schatten-4 spectrum, and its minimum equals the Karystinos and Pados bound.",
++   "exact_operator_or_object": "TSC(S) = sum_{i,j} <s_i,s_j>^2 = tr((S^T S)^2)",
++   "oracle_class": "anchor",
++   "falsification_criterion": "A length and count where the source minimum differs from the published bound and neither side has an error."
++  },
++  {
++   "id": "XFB-S2",
++   "title": "Signed Schur networks and Laurent-jet Hankel realization against circuit synthesis from response data",
++   "status": "open",
++   "priority": "medium",
++   "trigger_type": "peer_seam",
++   "raw_anchors": [
++    "math0#217",
++    "math0#248",
++    "packages/graph-rayleigh-lean",
++    "packages/series-parallel-resistance-lean"
++   ],
++   "prototype_friction": [
++    "The source allows negative elements; passivity of the realizations is not checked."
++   ],
++   "steelmanned_hypothesis": "A source realization with all elements nonnegative is a two-phase network with the prescribed conductance at each contrast.",
++   "exact_operator_or_object": "V(k,m) = k + (k-1)(m-2) vertices for k contrasts; Hankel matrix of a truncated Laurent series",
++   "oracle_class": "anchor",
++   "falsification_criterion": "Every source realization in the tested range needs a negative element."
++  },
++  {
++   "id": "XFB-S3",
++   "title": "Causal-interval reconstruction and codes that protect a function value",
++   "status": "open",
++   "priority": "low",
++   "trigger_type": "peer_seam",
++   "raw_anchors": [
++    "math0#204"
++   ],
++   "prototype_friction": [
++    "Not searched."
++   ],
++   "steelmanned_hypothesis": "The source bound k_min = max(0, 2e + z + 1 - A) is the optimal redundancy of a function-correcting code for the interval function.",
++   "exact_operator_or_object": "k_min = max(0, 2e + z + 1 - A), valid iff B > 2e + z",
++   "oracle_class": "anchor",
++   "falsification_criterion": "The function-distance bound of that field gives a different optimum for the same function."
++  },
++  {
++   "id": "XFB-S4",
++   "title": "Wells of planar Riesz energy and trap sites for a probe particle",
++   "status": "open",
++   "priority": "low",
++   "trigger_type": "peer_seam",
++   "raw_anchors": [
++    "math0#225",
++    "studies/reduced-quotient-inertia-equivalence"
++   ],
++   "prototype_friction": [
++    "Not searched."
++   ],
++   "steelmanned_hypothesis": "The lower bound 2N - O(sqrt N) on wells matches the count of interstitial sites of a finite triangular patch.",
++   "exact_operator_or_object": "local minima of x -> sum_i |x - x_i|^(-s)",
++   "oracle_class": "anchor",
++   "falsification_criterion": "A triangular patch with fewer wells than interstitial sites by more than O(sqrt N)."
++  },
++  {
++   "id": "XFB-S5",
++   "title": "Synchronizing interval-rotation automata and orienting parts without sensors",
++   "status": "open",
++   "priority": "low",
++   "trigger_type": "peer_seam",
++   "raw_anchors": [
++    "math0#233"
++   ],
++   "prototype_friction": [
++    "Not searched."
++   ],
++   "steelmanned_hypothesis": "The reset threshold 1 + floor((n-2)/k)(1 + ceil((n-k)/d)) is the length of a shortest orienting plan for a part whose push map is an interval collapse and whose conveyor step is a rotation.",
++   "exact_operator_or_object": "rt(n,k,d) = 1 + floor((n-2)/k) (1 + ceil((n-k)/d))",
++   "oracle_class": "anchor",
++   "falsification_criterion": "No polygonal part has a push map of interval-collapse type."
++  },
++  {
++   "id": "XFB-S6",
++   "title": "Krein obstruction hierarchy and tests for tree-like distance data",
++   "status": "open",
++   "priority": "low",
++   "trigger_type": "peer_seam",
++   "raw_anchors": [
++    "math0#209",
++    "math0#201",
++    "math0#203"
++   ],
++   "prototype_friction": [
++    "Not searched.",
++    "Shared word risk: 'Lorentzian' in the source studies is a signature count, not spacetime."
++   ],
++   "steelmanned_hypothesis": "The four-point condition for tree metrics sits at a definite level of the source hierarchy.",
++   "exact_operator_or_object": "signature of the Gram matrix of a finite metric; star metric gives 2I - J with signature (n-1,1)",
++   "oracle_class": "anchor",
++   "falsification_criterion": "Tree metrics occupy more than one level, so the hierarchy does not test tree-likeness."
++  },
++  {
++   "id": "XFB-S7",
++   "title": "Degree-2 variance and influence bound against one-query quantum algorithms",
++   "status": "open",
++   "priority": "medium",
++   "trigger_type": "sharpness_wall",
++   "raw_anchors": [
++    "math0#209:studies/q2-sub-87-and-krein-hierarchy/README.md",
++    "arXiv:2611.09773",
++    "arXiv:2611.11626"
++   ],
++   "prototype_friction": [
++    "The general conjecture has a claimed proof on the uniform cube (arXiv:2611.09773), not checked here.",
++    "Influence normalisations of the two sources were not matched."
++   ],
++   "steelmanned_hypothesis": "For one-query quantum algorithms over any finite alphabet and product distribution, the source bound gives a classical simulation with fewer queries than the bound of arXiv:2611.09773 at d = 2.",
++   "exact_operator_or_object": "Var(f)^2 <= 86.92 B^2 max_i Inf_i(f) for Efron-Stein degree <= 2",
++   "oracle_class": "anchor",
++   "falsification_criterion": "After matching normalisations the general bound is at least as strong at degree 2."
++  },
++  {
++   "id": "XFB-S8",
++   "title": "Zero index of power sums and termination of linear loops",
++   "status": "open",
++   "priority": "low",
++   "trigger_type": "peer_seam",
++   "raw_anchors": [
++    "math0#201:studies/post-abc-internal-engine",
++    "math0#211:studies/post-abc-frontier-atlas",
++    "lsernau/abc-lean"
++   ],
++   "prototype_friction": [
++    "Conditional on upstream code not audited here.",
++    "Bounds far too large for practical use.",
++    "Already covered in part by math0#211."
++   ],
++   "steelmanned_hypothesis": "The source bound, applied to each minimal vanishing subsum, bounds the zero set of a simple non-degenerate linear recurrence.",
++   "exact_operator_or_object": "power_sum_index",
++   "oracle_class": "anchor",
++   "falsification_criterion": "A simple non-degenerate recurrence with a zero beyond the composed bound."
++  },
++  {
++   "id": "XFB-S9",
++   "title": "Periodic unsatisfiability certificate families and cutoff proofs in verification",
++   "status": "open",
++   "priority": "low",
++   "trigger_type": "peer_seam",
++   "raw_anchors": [
++    "math0#213",
++    "math0#222",
++    "math0#230",
++    "math0#255"
++   ],
++   "prototype_friction": [
++    "Transfer of method, not of a theorem."
++   ],
++   "steelmanned_hypothesis": "One source certificate family can be recast as a cutoff proof that a model checker accepts.",
++   "exact_operator_or_object": "finite seed certificates plus a period-p extension step",
++   "oracle_class": "anchor",
++   "falsification_criterion": "The extension step has no counterpart for transition systems."
++  },
++  {
++   "id": "XFB-S10",
++   "title": "Pick-matrix inertia and counting unstable poles from samples",
++   "status": "open",
++   "priority": "low",
++   "trigger_type": "peer_seam",
++   "raw_anchors": [
++    "math0#203"
++   ],
++   "prototype_friction": [
++    "The identity is classical (Krein and Langer)."
++   ],
++   "steelmanned_hypothesis": "The source's exact rational certifier counts unstable poles of a rational transfer function from finitely many samples.",
++   "exact_operator_or_object": "number of negative eigenvalues of the Pick matrix = winding number",
++   "oracle_class": "anchor",
++   "falsification_criterion": "The certifier needs more samples than the classical count."
++  }
++ ],
++ "rejected": [
++  {
++   "link": "Jordan-Wigner sign split (math0#206) and fermion systems",
++   "reason": "no operator map to fermions is written down"
++  },
++  {
++   "link": "Lorentzian signature in the Hilbert book studies and spacetime",
++   "reason": "a signature count only; no metric, causal order or dynamics"
++  },
++  {
++   "link": "Cayley scattering cells (math0#197) and the Riemann hypothesis",
++   "reason": "the study lists the steps that would carry it as open"
++  },
++  {
++   "link": "Bessel polynomial valuations (math0#234, math0#236) and Bessel filters",
++   "reason": "root location against 2-adic valuation"
++  },
++  {
++   "link": "curvature rigidity and general relativity",
++   "reason": "the curvature is a quadratic defect on a finite set"
++  },
++  {
++   "link": "Belyi-map ambiguity and isospectral drums",
++   "reason": "no common group data exhibited"
++  },
++  {
++   "link": "Strassen spectrum package and quantum decoherence",
++   "reason": "the package README disclaims any quantum statement"
++  }
++ ]
++}
+diff --git a/studies/cross-field-bridges/probes/probe_floquet_lens_cell.py b/studies/cross-field-bridges/probes/probe_floquet_lens_cell.py
+new file mode 100644
+index 00000000..fc23ae35
+--- /dev/null
++++ b/studies/cross-field-bridges/probes/probe_floquet_lens_cell.py
+@@ -0,0 +1,171 @@
++#!/usr/bin/env python3
++"""Bridge B5: the two-arc shear trace law and stability of periodic
++focusing cells.
++
++Source statement (studies/spectral-online-conservation, math0 pull request
++258).  For 2x2 matrices A, B of determinant one and H_s = [[1,0],[s,1]], the
++loop M_s = H_{-s} A H_s B has trace
++    T(s) = T0 + L s - bA bB s^2,
++    T0 = tr(AB),  L = bA (B11 - B22) + (A22 - A11) bB,  bA = A12, bB = B12,
++and both roots of z^2 - T z + 1 lie on the unit circle exactly when T^2 <= 4.
++With s = k v/(u+v), u > 0, v >= 0, the roots stay on the circle for every
++pitch exactly when, for e = +1 and e = -1,
++    alpha >= 0, gamma >= 0, (beta >= 0 or beta^2 <= 4 alpha gamma),
++    alpha = 2 + e T0, beta = 2 alpha + e L k, gamma = alpha + e L k - e bA bB k^2.
++
++Map.  In ray-transfer (ABCD) optics and in linear beam dynamics a thin lens
++of focal length f is [[1,0],[-1/f,1]] = H_{-1/f}, and a drift of length d is
++[[1,d],[0,1]].  A periodic cell is stable (rays stay bounded) exactly when
++|trace| <= 2.  So M_s is a cell made of two arbitrary lossless sections with a
++focusing and a defocusing thin lens of equal strength s between them, and the
++source statement is an exact stability test over a whole range of lens
++strength.  With both sections equal to a drift of length d this is the
++alternating-gradient (FODO) cell, and the law gives T(s) = 2 - d^2 s^2, hence
++the textbook condition |s d| <= 2, that is f >= d/2.
++
++This file checks the trace law, the FODO special case and the range test with
++exact rational arithmetic.  The range test is checked against an independent
++criterion: the exact minimum of each quadratic on the interval.  No code from
++the study.
++"""
++import sys
++from fractions import Fraction as Fr
++
++
++def fail(msg):
++    print("FAIL " + msg)
++    sys.exit(1)
++
++
++def mul(X, Y):
++    return ((X[0][0] * Y[0][0] + X[0][1] * Y[1][0], X[0][0] * Y[0][1] + X[0][1] * Y[1][1]),
++            (X[1][0] * Y[0][0] + X[1][1] * Y[1][0], X[1][0] * Y[0][1] + X[1][1] * Y[1][1]))
++
++
++def H(s):
++    return ((Fr(1), Fr(0)), (s, Fr(1)))
++
++
++def drift(d):
++    return ((Fr(1), d), (Fr(0), Fr(1)))
++
++
++class Lcg:
++    """Small deterministic generator so that runs are reproducible."""
++    def __init__(self, seed):
++        self.x = seed
++
++    def next(self, lo, hi):
++        self.x = (self.x * 6364136223846793005 + 1442695040888963407) % (1 << 64)
++        return lo + (self.x >> 33) % (hi - lo + 1)
++
++
++def unimodular(rng):
++    # product of elementary matrices with small rational entries: det = 1
++    M = ((Fr(1), Fr(0)), (Fr(0), Fr(1)))
++    for _ in range(3):
++        a = Fr(rng.next(-6, 6), rng.next(1, 4))
++        b = Fr(rng.next(-6, 6), rng.next(1, 4))
++        M = mul(M, ((Fr(1), a), (Fr(0), Fr(1))))
++        M = mul(M, ((Fr(1), Fr(0)), (b, Fr(1))))
++    return M
++
++
++def trace_law(A, B, s):
++    T0 = mul(A, B)[0][0] + mul(A, B)[1][1]
++    L = A[0][1] * (B[0][0] - B[1][1]) + (A[1][1] - A[0][0]) * B[0][1]
++    return T0 + L * s - A[0][1] * B[0][1] * s * s
++
++
++def passes(A, B, k):
++    T0 = mul(A, B)[0][0] + mul(A, B)[1][1]
++    L = A[0][1] * (B[0][0] - B[1][1]) + (A[1][1] - A[0][0]) * B[0][1]
++    bb = A[0][1] * B[0][1]
++    for e in (1, -1):
++        alpha = 2 + e * T0
++        beta = 2 * alpha + e * L * k
++        gamma = alpha + e * L * k - e * bb * k * k
++        if not (alpha >= 0 and gamma >= 0 and (beta >= 0 or beta * beta <= 4 * alpha * gamma)):
++            return False
++    return True
++
++
++def stable_on_range(A, B, k):
++    """Independent criterion: 2 + e T(s) >= 0 on the closed interval between
++    0 and k, by evaluating at the end points and at the vertex if inside."""
++    lo, hi = (Fr(0), k) if k >= 0 else (k, Fr(0))
++    T0 = mul(A, B)[0][0] + mul(A, B)[1][1]
++    L = A[0][1] * (B[0][0] - B[1][1]) + (A[1][1] - A[0][0]) * B[0][1]
++    bb = A[0][1] * B[0][1]
++    pts = [lo, hi]
++    if bb != 0:
++        vertex = L / (2 * bb)
++        if lo < vertex < hi:
++            pts.append(vertex)
++    for s in pts:
++        T = T0 + L * s - bb * s * s
++        if T > 2 or T < -2:
++            return False
++    return True
++
++
++def main():
++    checks = 0
++    rng = Lcg(20261219)
++    # 1. trace law on random rational unimodular pairs
++    for _ in range(400):
++        A, B = unimodular(rng), unimodular(rng)
++        s = Fr(rng.next(-9, 9), rng.next(1, 7))
++        M = mul(mul(mul(H(-s), A), H(s)), B)
++        if M[0][0] * M[1][1] - M[0][1] * M[1][0] != 1:
++            fail("determinant")
++        if M[0][0] + M[1][1] != trace_law(A, B, s):
++            fail("trace law")
++        checks += 1
++    # 2. FODO cell: two equal drifts, T = 2 - d^2 s^2, stable iff |s d| <= 2
++    for dn in range(1, 8):
++        for sn in range(-12, 13):
++            d, s = Fr(dn, 3), Fr(sn, 4)
++            M = mul(mul(mul(H(-s), drift(d)), H(s)), drift(d))
++            T = M[0][0] + M[1][1]
++            if T != 2 - d * d * s * s:
++                fail("FODO trace")
++            if (T * T <= 4) != (abs(s * d) <= 2):
++                fail("FODO stability")
++            checks += 1
++    # 3. the range test against the independent criterion
++    agree = stable = 0
++    for _ in range(3000):
++        A, B = unimodular(rng), unimodular(rng)
++        k = Fr(rng.next(-8, 8), rng.next(1, 5))
++        a, b = passes(A, B, k), stable_on_range(A, B, k)
++        if a != b:
++            fail("range test disagrees, k=%s" % k)
++        agree += 1
++        stable += 1 if a else 0
++        checks += 1
++    if stable == 0 or stable == agree:
++        fail("range test sample is one-sided")
++    # 4. the source example: T(s) = 1/4 + 16 s (1 - s)
++    def J(t):
++        return ((t, Fr(-1)), (Fr(1), Fr(0)))
++    A = mul(mul(mul(J(Fr(4)), J(Fr(1, 4))), J(Fr(4))), J(Fr(0)))
++    B = mul(mul(J(Fr(6)), J(Fr(-1, 2))), J(Fr(-21, 8)))
++    for sn in range(0, 9):
++        s = Fr(sn, 8)
++        if trace_law(A, B, s) != Fr(1, 4) + 16 * s * (1 - s):
++            fail("source example")
++        checks += 1
++    # 5. control: a wrong sign in the quadratic term must be caught
++    A, B = drift(Fr(1)), drift(Fr(1))
++    s = Fr(3)
++    M = mul(mul(mul(H(-s), A), H(s)), B)
++    if M[0][0] + M[1][1] == 2 + s * s:
++        fail("control not rejected")
++    checks += 1
++    print("range test: %d cases, %d stable" % (agree, stable))
++    print("PASS checks=%d" % checks)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/studies/cross-field-bridges/probes/probe_ip_circuits.py b/studies/cross-field-bridges/probes/probe_ip_circuits.py
+new file mode 100644
+index 00000000..6b4bd961
+--- /dev/null
++++ b/studies/cross-field-bridges/probes/probe_ip_circuits.py
+@@ -0,0 +1,124 @@
++#!/usr/bin/env python3
++"""Bridge B2: three-support Davenport constants and circuits of two-row
++integer programs.
++
++Source statement (studies/rectangular-davenport-spectrum, math0 pull request
++208).  For 2 <= m <= n and the box B = [-m,m] x [-n,n] in Z^2,
++    D3(B) = 4mn - delta(m,n),
++    delta(m,n) = min{ i*j : i,j >= 1, gcd(i,m) = gcd(j,n) = gcd(2m-i,2n-j) = 1 },
++where D3 is the largest length of a minimal zero-sum sequence supported on
++exactly three distinct vectors of B.
++
++Map.  Take an integer matrix A with two rows whose columns lie in B.  A
++circuit of A is a nonzero integer kernel vector with coprime entries and
++minimal support.  For three pairwise non-parallel columns u, v, w the circuit
++is (det(v,w), -det(u,w), det(u,v)) / g with g the gcd, and its 1-norm is the
++length of the corresponding minimal zero-sum sequence (replace a column by its
++negative, which is again in B, whenever its coefficient is negative).  Hence
++
++    max 1-norm of a circuit of any two-row matrix with columns in B
++        = max( D3(B), largest circuit on two parallel columns ),
++
++and the source statement gives the exact value 4mn - delta(m,n).  Circuit
++norms control step lengths in circuit-augmentation algorithms for integer
++programs.  The general link is published: Kuhlmann, Oertel and Wengiel
++(arXiv:2611.14140) state that the Davenport constant of a symmetric set is
++the largest 1-norm of a Graver basis element.  What the source adds is the
++exact value on three columns for unequal row bounds.
++
++This file recomputes the maximum directly in circuit language, by brute force
++over all triples of columns, with no code from the study's verifier.
++"""
++import sys
++from math import gcd
++
++
++def fail(msg):
++    print("FAIL " + msg)
++    sys.exit(1)
++
++
++def delta(m, n):
++    best = None
++    for i in range(1, 2 * m + 1):
++        if gcd(i, m) != 1:
++            continue
++        for j in range(1, 2 * n + 1):
++            if gcd(j, n) == 1 and gcd(2 * m - i, 2 * n - j) == 1:
++                if best is None or i * j < best:
++                    best = i * j
++    return best
++
++
++def max_circuit(m, n):
++    """Largest 1-norm of a circuit over all two-row matrices with columns in
++    the box, split by support size 3 and support size 2."""
++    pts = [(x, y) for x in range(-m, m + 1) for y in range(-n, n + 1) if (x, y) != (0, 0)]
++    # one representative per pair {v, -v}: circuits are defined up to column sign
++    half = [p for p in pts if p > (0, 0)]
++    best3 = 0
++    best2 = 0
++    L = len(half)
++    for a in range(L):
++        ux, uy = half[a]
++        for b in range(a + 1, L):
++            vx, vy = half[b]
++            d3 = ux * vy - uy * vx
++            if d3 == 0:
++                # parallel columns: circuit (|v|/g, |u|/g) along the common line
++                gu = gcd(abs(ux), abs(uy))
++                gv = gcd(abs(vx), abs(vy))
++                s = (gu + gv) // gcd(gu, gv)
++                if s > best2:
++                    best2 = s
++                continue
++            for c in range(b + 1, L):
++                wx, wy = half[c]
++                d1 = vx * wy - vy * wx
++                d2 = ux * wy - uy * wx
++                if d1 == 0 or d2 == 0:
++                    continue
++                g = gcd(gcd(abs(d1), abs(d2)), abs(d3))
++                s = (abs(d1) + abs(d2) + abs(d3)) // g
++                if s > best3:
++                    best3 = s
++    return best3, best2
++
++
++def main():
++    checks = 0
++    rows = []
++    for m in range(2, 6):
++        for n in range(m, 7):
++            b3, b2 = max_circuit(m, n)
++            want = 4 * m * n - delta(m, n)
++            if b3 != want:
++                fail("m=%d n=%d circuit max %d, statement %d" % (m, n, b3, want))
++            if b2 > 4 * m * n - 2 * m:
++                fail("parallel circuits exceed the collinear ceiling at m=%d n=%d" % (m, n))
++            hadamard = 3 * 2 * m * n      # three minors, each at most 2mn
++            steinitz = (4 * n + 1) ** 2   # (2*rows*Delta + 1)^rows with Delta = n
++            rows.append((m, n, b3, hadamard, steinitz))
++            checks += 2
++    # negative controls: the formula with delta replaced by a wrong value
++    # must disagree somewhere
++    bad = 0
++    for m in range(2, 6):
++        for n in range(m, 7):
++            b3, _ = max_circuit(m, n)
++            if b3 != 4 * m * n - 1:
++                bad += 1
++    if bad == 0:
++        fail("control: ceiling 4mn-1 would fit every case")
++    b3, _ = max_circuit(3, 3)
++    if b3 == 4 * 9 - 1:
++        fail("control: the square 3x3 reaches 4mn-1")
++    checks += 2
++    print("m n  max-circuit-1-norm  bound-from-minors(6mn)  steinitz-type-bound((4n+1)^2)")
++    for r in rows:
++        print("%d %d  %d  %d  %d" % r)
++    print("PASS checks=%d" % checks)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/studies/cross-field-bridges/probes/probe_ising_frustration.py b/studies/cross-field-bridges/probes/probe_ising_frustration.py
+new file mode 100644
+index 00000000..be5a34d0
+--- /dev/null
++++ b/studies/cross-field-bridges/probes/probe_ising_frustration.py
+@@ -0,0 +1,246 @@
++#!/usr/bin/env python3
++"""Bridge B4: maximum frustration of clique books and Ising ground states.
++
++Source statements (math0 pull requests 219, 244, 256).  For a signed graph,
++l(sigma) is the least number of negative edges over all vertex switchings and
++F(G) is the maximum of l over all signings.
++    F(K3 v (n K1 + m K2)) = floor((6 + 3n + 10m)/4)
++    F(K4 v (m K1 + n K2)) = floor((24 + 10m + 25n)/8) - [(m,n) in E]
++    F(K5 v m K1)          = floor((80 + 25m)/16) - [m mod 16 in {0,11} or m in {4,9}]
++with E = {(4t,0)} u {(0,8t), t>=1} u {(1,8t+7)} u {(0,2),(1,6),(2,5),(3,2),(4,8)}.
++
++Map.  Put a spin s_v = +-1 on each vertex and a coupling J_e = +-1 on each
++edge (J_e = -1 exactly on the negative edges).  The Ising energy is
++H(s) = - sum_e J_e s_u s_v.  Switching a vertex is the gauge change
++s_v -> -s_v, and the number of unsatisfied bonds at s is the number of
++negative edges after switching.  So the ground-state energy is
++    E0(J) = -|E| + 2 l(J)
++and F(G) gives the highest ground-state energy any +-1 bond disorder on G can
++force: max_J E0(J) = -|E| + 2 F(G).  For the all-negative signing this is
++|E| minus the maximum cut.  A clique book is a small cluster of central spins
++(the spine) coupled to many separate groups of bath spins (the pages).
++
++This file recomputes F in two ways that share no code with the studies:
++  (1) raw enumeration of every coupling pattern up to gauge and every spin
++      state, for the small graphs;
++  (2) conditioning on the spine spins, where the pages decouple, for more
++      pages.  (1) and (2) are compared wherever both run.
++Integers only.
++"""
++import sys
++from itertools import product
++
++
++def fail(msg):
++    print("FAIL " + msg)
++    sys.exit(1)
++
++
++def book_edges(r, singles, pairs):
++    edges = [(i, j) for i in range(r) for j in range(i + 1, r)]
++    v = r
++    for _ in range(singles):
++        edges += [(i, v) for i in range(r)]
++        v += 1
++    for _ in range(pairs):
++        edges += [(i, v) for i in range(r)] + [(i, v + 1) for i in range(r)] + [(v, v + 1)]
++        v += 2
++    return v, edges
++
++
++def raw_max_frustration(nv, edges):
++    """max over couplings of min over spin states of the number of
++    unsatisfied bonds.  Couplings on the star at vertex 0 are gauged to +1."""
++    star = [k for k, (i, j) in enumerate(edges) if i == 0]
++    free = [k for k, (i, j) in enumerate(edges) if i != 0]
++    if len(star) != nv - 1:
++        fail("vertex 0 is not adjacent to all")
++    cuts = []
++    for s in range(1 << (nv - 1)):
++        spins = [0] + [(s >> b) & 1 for b in range(nv - 1)]
++        mask = 0
++        for k, (i, j) in enumerate(edges):
++            if spins[i] != spins[j]:
++                mask |= 1 << k
++        cuts.append(mask)
++    best = -1
++    for f in range(1 << len(free)):
++        neg = 0
++        for b, k in enumerate(free):
++            if (f >> b) & 1:
++                neg |= 1 << k
++        low = min((neg ^ c).bit_count() for c in cuts)
++        if low > best:
++            best = low
++    return best
++
++
++def spine_states(r):
++    return [(0,) + t for t in product((0, 1), repeat=r - 1)]
++
++
++def _translations(r, states):
++    """Index permutations of the spine states under x -> x xor y."""
++    pos = {x: i for i, x in enumerate(states)}
++    perms = []
++    for y in states:
++        perms.append([pos[tuple(a ^ b for a, b in zip(x, y))] for x in states])
++        # y has first entry 0, so the image again has first entry 0
++    return perms
++
++
++def _prune(vs):
++    """Drop vectors that are entrywise at most some other vector: they can
++    never give a larger minimum after adding a common vector."""
++    vs = sorted(set(vs), key=lambda v: (-sum(v), v))
++    kept = []
++    for v in vs:
++        dominated = False
++        for u in kept:
++            ok = True
++            for a, b in zip(u, v):
++                if a < b:
++                    ok = False
++                    break
++            if ok:
++                dominated = True
++                break
++        if not dominated:
++            kept.append(v)
++    return kept
++
++
++def _sums(base, count, size):
++    out = [tuple([0] * size)]
++    for _ in range(count):
++        out = _prune([tuple(a + b for a, b in zip(f, v)) for f in out for v in base])
++    return out
++
++
++def conditioned_max_frustration(r, singles, pairs):
++    """Condition on the spine spins.  Each page then contributes its own
++    minimum, a vector indexed by the spine state.  Maximise the minimum entry
++    of core + sum of page vectors over all choices of couplings."""
++    states = spine_states(r)
++    size = len(states)
++    perms = _translations(r, states)
++    sp_edges = [(i, j) for i in range(r) for j in range(i + 1, r)]
++    cores = set()
++    for sg in product((0, 1), repeat=len(sp_edges)):
++        vec = tuple(sum(sg[k] ^ x[i] ^ x[j] for k, (i, j) in enumerate(sp_edges)) for x in states)
++        # one representative per gauge class: the page sets below are closed
++        # under the same relabelling of spine states
++        cores.add(max(tuple(vec[q] for q in perm) for perm in perms))
++    single_vecs = set()
++    for tau in product((0, 1), repeat=r):
++        vec = []
++        for x in states:
++            w = sum(a ^ b for a, b in zip(tau, x))
++            vec.append(min(w, r - w))
++        single_vecs.add(tuple(vec))
++    pair_vecs = set()
++    if pairs:
++        for tau1 in product((0, 1), repeat=r):
++            for tau2 in product((0, 1), repeat=r):
++                for eps in (0, 1):
++                    vec = []
++                    for x in states:
++                        w1 = sum(a ^ b for a, b in zip(tau1, x))
++                        w2 = sum(a ^ b for a, b in zip(tau2, x))
++                        vec.append(min((w1 if t1 == 0 else r - w1) + (w2 if t2 == 0 else r - w2) + (eps ^ t1 ^ t2)
++                                       for t1 in (0, 1) for t2 in (0, 1)))
++                    pair_vecs.add(tuple(vec))
++    a_sums = _sums(_prune(single_vecs), singles, size)
++    b_sums = _sums(_prune(pair_vecs), pairs, size) if pairs else [tuple([0] * size)]
++    best = -1
++    for c in cores:
++        for a in a_sums:
++            ca = tuple(x + y for x, y in zip(c, a))
++            if min(ca) + max(max(b) for b in b_sums) <= best:
++                continue
++            for b in b_sums:
++                low = min(x + y for x, y in zip(ca, b))
++                if low > best:
++                    best = low
++    return best
++
++
++def formula_k3(n, m):
++    return (6 + 3 * n + 10 * m) // 4
++
++
++EXC = {(0, 2), (1, 6), (2, 5), (3, 2), (4, 8)}
++
++
++def formula_k4(m, n):
++    exc = (n == 0 and m % 4 == 0) or (m == 0 and n >= 8 and n % 8 == 0) or (m == 1 and n % 8 == 7) or (m, n) in EXC
++    return (24 + 10 * m + 25 * n) // 8 - (1 if exc else 0)
++
++
++def formula_k5(m):
++    exc = (m % 16 in (0, 11)) or m in (4, 9)
++    return (80 + 25 * m) // 16 - (1 if exc else 0)
++
++
++def main():
++    checks = 0
++    # (1) raw enumeration against (2) conditioning and against the formulas
++    raw_cases = [(3, 0, 0), (3, 2, 0), (3, 0, 1), (3, 1, 1), (3, 3, 1), (3, 0, 2), (3, 5, 0),
++                 (4, 0, 0), (4, 1, 0), (4, 2, 0), (4, 3, 0), (4, 0, 1), (4, 1, 1),
++                 (5, 0, 0), (5, 1, 0), (5, 2, 0)]
++    for r, a, b in raw_cases:
++        nv, edges = book_edges(r, a, b)
++        raw = raw_max_frustration(nv, edges)
++        cond = conditioned_max_frustration(r, a, b)
++        if r == 3:
++            want = formula_k3(a, b)
++        elif r == 4:
++            want = formula_k4(a, b)
++        else:
++            want = formula_k5(a)
++        if not (raw == cond == want):
++            fail("r=%d pages=(%d,%d): raw %d, conditioned %d, formula %d" % (r, a, b, raw, cond, want))
++        checks += 1
++    # (2) conditioning alone, further out, including the exceptional points
++    rows = []
++    for n in range(0, 9):
++        for m in range(0, 5):
++            got = conditioned_max_frustration(3, n, m)
++            if got != formula_k3(n, m):
++                fail("K3 book n=%d m=%d: %d vs %d" % (n, m, got, formula_k3(n, m)))
++            checks += 1
++    for m in range(0, 9):
++        for n in range(0, 3):
++            if n > 0 and m > 6:
++                continue
++            got = conditioned_max_frustration(4, m, n)
++            if got != formula_k4(m, n):
++                fail("K4 book m=%d n=%d: %d vs %d" % (m, n, got, formula_k4(m, n)))
++            nv, edges = book_edges(4, m, n)
++            rows.append((m, n, len(edges), got, -len(edges) + 2 * got))
++            checks += 1
++    for m in range(0, 6):
++        got = conditioned_max_frustration(5, m, 0)
++        if got != formula_k5(m):
++            fail("K5 book m=%d: %d vs %d" % (m, got, formula_k5(m)))
++        checks += 1
++    # negative controls: the plain floor without the exceptions must fail
++    if conditioned_max_frustration(4, 4, 0) == (24 + 40) // 8:
++        fail("control: (4,0) should be an exception")
++    if conditioned_max_frustration(5, 4, 0) == (80 + 100) // 16:
++        fail("control: K5 with 4 pages should be an exception")
++    if conditioned_max_frustration(4, 0, 2) == (24 + 50) // 8:
++        fail("control: (0,2) should be an exception")
++    if conditioned_max_frustration(4, 3, 2) == (24 + 30 + 50) // 8:
++        fail("control: (3,2) should be an exception")
++    if conditioned_max_frustration(4, 8, 0) == (24 + 80) // 8:
++        fail("control: (8,0) should be an exception")
++    checks += 5
++    print("K4 spine, m single pages, n pair pages: bonds, F, highest ground-state energy")
++    for r in rows:
++        print("m=%d n=%d  bonds=%d  F=%d  maxE0=%d" % r)
++    print("PASS checks=%d" % checks)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/studies/cross-field-bridges/probes/probe_lattice_sis.py b/studies/cross-field-bridges/probes/probe_lattice_sis.py
+new file mode 100644
+index 00000000..9108f979
+--- /dev/null
++++ b/studies/cross-field-bridges/probes/probe_lattice_sis.py
+@@ -0,0 +1,188 @@
++#!/usr/bin/env python3
++"""Bridge B1: interval-weighted Davenport constants and q-ary lattices.
++
++Source statement (interval_weighted_davenport_peak, math0 pull request 251):
++D_q(G) is the least length that forces a nonempty zero sum with weights in
++{+-1, ..., +-(q-1)}.  For R, m >= 2 and q = (m-1) m^(R-1):
++    D_q(C_n^R) = R+1 for q <= n < mq,   D_q(C_n^R) = R+2 at n = mq if m^R < q^2.
++
++Map.  A sequence g_1..g_k in (Z/n)^R is the k columns of an R x k matrix A
++over Z/n.  Its kernel lattice is L(A) = {a in Z^k : A a = 0 mod n}.  The
++sequence has no nonempty weighted zero sum exactly when L(A) has no nonzero
++vector of sup norm < q, that is lambda(A) >= q, where lambda is the length of
++a shortest nonzero vector of L(A) in the sup norm.  So
++
++    D_q(C_n^R) <= k   <=>   mu(n, R, k) < q,
++    mu(n, R, k) := max over A of lambda(A).
++
++In lattice cryptography L(A) is the lattice of the Short Integer Solution
++problem with modulus n, and mu(n, R, k) < q says every instance with R
++equations and k unknowns has a solution of sup norm below q.
++
++This file shares no code with the study's own verifier.  It computes mu by
++exhaustive search (one column is put in a normal form under GL_R(Z/n), the
++other columns run over all multisets) and compares with
++  (a) the Davenport statement, and
++  (b) the Minkowski / Siegel-lemma bound mu <= floor(n^(R/k)).
++Exact integer arithmetic only.
++"""
++import sys
++from itertools import product
++
++
++def fail(msg):
++    print("FAIL " + msg)
++    sys.exit(1)
++
++
++def divisors(n):
++    return [d for d in range(1, n + 1) if n % d == 0]
++
++
++def has_free(n, R, k, q):
++    """True iff some k vectors in (Z/n)^R admit no nonzero kernel vector of
++    sup norm < q.  Depth-first search.  State: the set of all sums
++    sum a_i g_i with |a_i| < q over the vectors chosen so far."""
++    size = n ** R
++    vecs = list(product(range(n), repeat=R))
++    index = {v: i for i, v in enumerate(vecs)}
++
++    def add(i, j):
++        return index[tuple((x + y) % n for x, y in zip(vecs[i], vecs[j]))]
++
++    def mul(c, i):
++        return index[tuple((c * x) % n for x in vecs[i])]
++
++    multiples = [[mul(c, i) for c in range(-(q - 1), q)] for i in range(size)]
++    pos = [[multiples[i][q - 1 + c] for c in range(1, q)] for i in range(size)]
++
++    def extend(span, g):
++        """Return the new span, or None if g creates a short kernel vector."""
++        for m in pos[g]:
++            if m in span:
++                # c*g = -(element of span) up to sign symmetry of span
++                return None
++        new = set()
++        for m in multiples[g]:
++            for s in span:
++                new.add(add(s, m))
++        return new
++
++    def dfs(span, start, left):
++        if left == 0:
++            return True
++        for g in range(start, size):
++            nxt = extend(span, g)
++            if nxt is not None and dfs(nxt, g, left - 1):
++                return True
++        return False
++
++    zero = index[tuple([0] * R)]
++    # one column in normal form d*e1 for a divisor d of n (orbits of GL_R(Z/n))
++    for d in divisors(n):
++        g1 = index[tuple([d % n] + [0] * (R - 1))]
++        span = extend({zero}, g1)
++        if span is None:
++            continue
++        if dfs(span, 0, k - 1):
++            return True
++    return False
++
++
++def mu(n, R, k):
++    """Largest q such that a free sequence exists (0 if none for q = 1)."""
++    best = 1  # q = 1 allows no nonzero weight, every sequence is free
++    q = 2
++    while has_free(n, R, k, q):
++        best = q
++        q += 1
++    return best
++
++
++def iroot_floor(x, k):
++    r = int(round(x ** (1.0 / k)))
++    while r ** k > x:
++        r -= 1
++    while (r + 1) ** k <= x:
++        r += 1
++    return r
++
++
++def shortest_sup(n, cols):
++    """Sup-norm length of a shortest nonzero kernel vector, by brute force."""
++    k = len(cols)
++    R = len(cols[0])
++    t = 1
++    while True:
++        for a in product(range(-t, t + 1), repeat=k):
++            if max(abs(x) for x in a) != t:
++                continue
++            if all(sum(a[i] * cols[i][r] for i in range(k)) % n == 0 for r in range(R)):
++                return t
++        t += 1
++
++
++def main():
++    checks = 0
++    # 1. Rank 2: mu(n, 2, 3) for 2 <= n <= 20, against the Davenport statement
++    #    and against Minkowski.
++    table = {}
++    for n in range(2, 21):
++        table[n] = mu(n, 2, 3)
++        if table[n] > iroot_floor(n * n, 3):
++            fail("Minkowski bound violated at n=%d" % n)
++        checks += 1
++    # Davenport statement, m = 2 (q = 2) and m = 3 (q = 6), R = 2:
++    #   D_q = 3 for q <= n < mq  <=> mu(n,2,3) < q
++    #   D_q = 4 at n = mq        <=> mu(mq,2,3) >= q
++    for m in (2, 3):
++        q = (m - 1) * m
++        for n in range(q, m * q):
++            if not table[n] < q:
++                fail("below-peak statement fails at m=%d n=%d" % (m, n))
++            checks += 1
++        if m * m < q * q:
++            if not table[m * q] >= q:
++                fail("peak statement fails at m=%d" % m)
++            checks += 1
++    # 2. Rank 3, m = 2, q = 4: the isolated peak (4, 5, 4) at n = 7, 8, 9.
++    peak = {n: has_free(n, 3, 4, 4) for n in (7, 8, 9)}
++    if peak != {7: False, 8: True, 9: False}:
++        fail("rank-3 peak pattern %r" % peak)
++    checks += 3
++    # 2b. A rank-2 peak outside the source family (q = 4 is not of the form
++    #     (m-1)m): D_4(C_n^2) = 3, 4, 3 at n = 7, 8, 9.
++    if not (table[7] < 4 <= table[8] and table[9] < 4):
++        fail("rank-2 peak at q=4")
++    if has_free(8, 2, 4, 4):
++        fail("a free sequence of length 4 at n=8, q=4")
++    if shortest_sup(8, [(1, 0), (0, 1), (2, 4)]) != 4:
++        fail("rank-2 witness at n=8")
++    checks += 3
++    # 3. The witness lattice at the peak meets Minkowski's bound exactly.
++    w8 = [(1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 2, 4)]
++    if shortest_sup(8, w8) != 4 or iroot_floor(8 ** 3, 4) != 4:
++        fail("witness lattice at n=8")
++    w18 = [(1, 0), (0, 1), (2, 6)]
++    if shortest_sup(18, w18) != 6 or iroot_floor(18 ** 2, 3) != 6:
++        fail("witness lattice at n=18")
++    checks += 2
++    # 4. Negative controls: damaged witnesses must have a shorter vector.
++    if shortest_sup(8, [(1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 2, 3)]) >= 4:
++        fail("control 1 not rejected")
++    if shortest_sup(18, [(1, 0), (0, 1), (2, 5)]) >= 6:
++        fail("control 2 not rejected")
++    if has_free(9, 3, 4, 4):
++        fail("control 3 not rejected")
++    checks += 3
++    print("mu(n,2,3) for n=2..20:", " ".join("%d:%d" % (n, table[n]) for n in sorted(table)))
++    print("Minkowski floor(n^(2/3)):", " ".join("%d:%d" % (n, iroot_floor(n * n, 3)) for n in sorted(table)))
++    gap = [n for n in sorted(table) if table[n] < iroot_floor(n * n, 3)]
++    print("moduli where the exact value is below Minkowski:", gap)
++    print("rank-3 pattern at n=7,8,9 (free length-4 sequence exists):", [peak[n] for n in (7, 8, 9)])
++    print("rank-2, q=4: D_4(C_n^2) at n=7,8,9 = 3, 4, 3 (witness at n=8: (1,0),(0,1),(2,4))")
++    print("PASS checks=%d" % checks)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/studies/cross-field-bridges/probes/probe_padic_generators.py b/studies/cross-field-bridges/probes/probe_padic_generators.py
+new file mode 100644
+index 00000000..41524993
+--- /dev/null
++++ b/studies/cross-field-bridges/probes/probe_padic_generators.py
+@@ -0,0 +1,148 @@
++#!/usr/bin/env python3
++"""Bridge B3: exact 2-adic orbit laws and full-period congruential generators.
++
++Source statements (studies/nested-nonlinear-2adic-determinants, math0 pull
++request 216, theorem `gap`; studies/grand-convergence-universal-obstructions,
++pull request 231, the threshold r_0(2) = 2 against r_0(p) = 1 for odd p).
++With B(x) = 1 + x + x^2, P any integer polynomial and
++    F(x) = x + 4 (B(x) + 2 P(x)),
++every orbit x_{j+1} = F(x_j) satisfies v_2(x_{j+m} - x_j) = 2 + v_2(m).
++
++Map.  Reduce the orbit modulo 2^k.  The law says x_{j+m} = x_j mod 2^k exactly
++when 2^(k-2) divides m.  So the generator x -> F(x) mod 2^k has period exactly
++2^(k-2) from every seed and visits every residue congruent to the seed mod 4
++once per period: it is a full-period nonlinear congruential generator on each
++class mod 4.  On the class x0 + 4y the map is y -> y + B(x0 + 4y) + 2P(x0 + 4y),
++which modulo 8 is the linear generator y -> 5y + c with c odd.  Multiplier
++congruent to 1 mod 4 and odd increment are the Hull-Dobell conditions (1962)
++for a full-period linear congruential generator modulo a power of two.
++With step 2 in place of 4 the induced multiplier is 3 mod 4, the Hull-Dobell
++condition fails, and so does the full period: the same boundary the source
++finds for its determinant law at step 2.  For an odd prime p the condition is
++only multiplier = 1 mod p, which matches the source threshold r_0(p) = 1.
++
++The period statement itself is covered by known theory of ergodic maps on the
++2-adic integers (Anashin, arXiv:0710.1418).
++
++This file tests the period statement by direct cycle detection, with no
++valuation arithmetic and no code from the studies.  Integers only.
++"""
++import sys
++
++
++def fail(msg):
++    print("FAIL " + msg)
++    sys.exit(1)
++
++
++def poly(coeffs, x, mod):
++    acc = 0
++    for c in reversed(coeffs):
++        acc = (acc * x + c) % mod
++    return acc
++
++
++def make_map(step, pcoeffs, mod):
++    def F(x):
++        b = (1 + x + x * x) % mod
++        return (x + step * (b + 2 * poly(pcoeffs, x, mod))) % mod
++    return F
++
++
++def period(F, seed):
++    x = F(seed)
++    n = 1
++    while x != seed:
++        x = F(x)
++        n += 1
++    return n
++
++
++def orbit_set(F, seed):
++    out = {seed}
++    x = F(seed)
++    while x != seed:
++        out.add(x)
++        x = F(x)
++    return out
++
++
++def odd_prime_map(p, a0, c, mod):
++    # G(x) = a0 + c (x - x^p) with p not dividing a0, c: the class singled out
++    # by the source for odd primes; F(x) = x + p G(x).
++    def F(x):
++        return (x + p * (a0 + c * (x - pow(x, p, mod)))) % mod
++    return F
++
++
++def main():
++    checks = 0
++    polys = [[0], [1], [3, 1], [0, 0, 5], [7, 2, 0, 1], [1, 1, 1, 1, 1], [9, 0, 4, 0, 0, 6]]
++    # 1. step 4: period exactly 2^(k-2) from every seed, orbit = class mod 4
++    for k in range(3, 15):
++        mod = 1 << k
++        for pc in polys:
++            F = make_map(4, pc, mod)
++            for seed in (0, 1, 2, 3, 5, 10, 123, 4095):
++                seed %= mod
++                if period(F, seed) != mod // 4:
++                    fail("step 4 period at k=%d P=%r seed=%d" % (k, pc, seed))
++                checks += 1
++    for k in (6, 9, 12):
++        mod = 1 << k
++        for pc in polys[:4]:
++            F = make_map(4, pc, mod)
++            for seed in range(4):
++                want = set(range(seed, mod, 4))
++                if orbit_set(F, seed) != want:
++                    fail("step 4 orbit is not the class mod 4, k=%d" % k)
++                checks += 1
++    # 2. the induced map on a class is y -> 5y + c (mod 8) with c odd
++    for pc in polys:
++        for x0 in range(4):
++            F = make_map(4, pc, 1 << 7)
++            for y in range(8):
++                img = (F((x0 + 4 * y) % 128) - x0) // 4 % 8
++                c = (F(x0) - x0) // 4 % 8
++                if c % 2 != 1 or img != (5 * y + c) % 8:
++                    fail("mod 8 reduction, P=%r x0=%d y=%d" % (pc, x0, y))
++                checks += 1
++    # 3. control, step 2: full period 2^(k-1) on a class mod 2 must FAIL
++    short = 0
++    total = 0
++    for k in range(4, 13):
++        mod = 1 << k
++        for pc in polys:
++            F = make_map(2, pc, mod)
++            for seed in (0, 1, 2, 3):
++                total += 1
++                if period(F, seed) < mod // 2:
++                    short += 1
++    if short != total:
++        fail("step 2 control: %d of %d orbits are short" % (short, total))
++    checks += 1
++    # 4. odd primes: step p already gives full period p^(k-1) on a class mod p
++    for p in (3, 5, 7):
++        for k in (2, 3, 4):
++            mod = p ** k
++            for a0 in (1, 2):
++                for c in (1, p - 1):
++                    F = odd_prime_map(p, a0, c, mod)
++                    for seed in range(p):
++                        if period(F, seed) != mod // p:
++                            fail("odd prime period p=%d k=%d" % (p, k))
++                        checks += 1
++    # 5. control: a polynomial outside the source class.  G = 1 + x + x^3
++    #    has a root mod 3, so x -> x + 3 G(x) has a fixed point mod 9.
++    def Fbad(x):
++        return (x + 3 * (1 + x + x ** 3)) % 9
++    if period(Fbad, 1) != 1:
++        fail("control with a root mod 3 was expected to be a fixed point")
++    checks += 1
++    print("step 4: period 2^(k-2) for k=3..14, %d polynomials, 8 seeds each" % len(polys))
++    print("step 2 control: %d of %d orbits shorter than 2^(k-1)" % (short, total))
++    print("PASS checks=%d" % checks)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/studies/cross-field-bridges/verification/AUDIT_LOG.md b/studies/cross-field-bridges/verification/AUDIT_LOG.md
+new file mode 100644
+index 00000000..82040959
+--- /dev/null
++++ b/studies/cross-field-bridges/verification/AUDIT_LOG.md
+@@ -0,0 +1,38 @@
++# Audit log: independent verification of five claims
++
++Scripts: `checks/check_001_lattice.py` ... `check_005_lens_cell.py`. Python 3.14 standard library only, exact integer/Fraction arithmetic, no bare asserts.
++Three-mode result (all five scripts): `python3 -I -B`, `-I -O -B`, `-I -B -W error` all exit 0 with byte-identical stdout (compared with cmp). Each script ends with `PASS ...`.
++No file under probes/ or elsewhere in the study was read.
++
++## Claim 1 (lattices)
++Method: two independent exact methods. (X) Column search: for each n and target t, decide if columns c1,c2,c3 in (Z/n)^2 exist with no nonzero a in [-(t-1),t-1]^3 giving A a = 0; symmetry c1 ~ (d,0), d|n (GL2(Z/n) acts on rows and does not change the kernel), cross-checked against the symmetry-free search for n=2..6 (same results). (K) Kernel-code method (my own derivation, see below).
++Derivation for K: ker(A) mod n is a subgroup C of (Z/n)^k whose quotient embeds in (Z/n)^R, i.e. has rank <= R. Rank of the quotient mod p equals k - dim(image of C in (Z/p)^k). For k-R=1 this holds iff C contains an element nonzero mod every prime p|n. A cyclic <c> with such c suffices and shrinking C only raises lam. So mu = max over c of min_j cw(j c), cw(0)=n. It was validated against method X on all of (a), n=2..20.
++- (a) VERIFIED, exact. n=2..20 (19 of 19), both methods agree and give 1,1,2,2,2,3,4,3,4,4,4,4,5,5,5,5,6,6,6. mu(8)=4>mu(9)=3. Controls rejected: "mu(8)=3", "mu(9)=4".
++- (b) VERIFIED, exact, resting on the K-method reduction above. mu(7,3,4)=3, mu(8,3,4)=4, mu(9,3,4)=3, over all 7^4, 8^4, 9^4 generators c. The witness (1,0,0),(0,1,0),(0,0,1),(1,2,4) has lam=4 by direct enumeration. Caveat: R=3,k=4 was not independently enumerated column-wise (n^12 too large); the reduction was cross-validated only on R=2,k=3. A further sanity check: 300 random column sets (seed 20261219) never exceeded the K-method maximum. Controls rejected: wrong witness (1,2,3) has lam<4; the same columns over Z/9 have lam=3; "Z/9 admits lam>=4".
++- (c) VERIFIED, exact on 22 computed cases (19 for (2,3) plus n=7,8,9 for (3,4)). Minkowski bound (largest m with m^k <= n^R) never violated. Strict (mu<bound) at (n,R,k,mu,bound): (3,2,3,1,2), (6,2,3,2,3), (9,2,3,3,4), (12,2,3,4,5), (13,2,3,4,5), (15,2,3,5,6), (16,2,3,5,6), (17,2,3,5,6), (19,2,3,6,7), (20,2,3,6,7), (7,3,4,3,4), (9,3,4,3,5). Equality in the other 10. Controls (bound-1; wrong exponent) rejected.
++
++## Claim 2 (circuits)
++Method: all unordered triples of nonzero box vectors with all three determinants nonzero, c computed with Fractions; delta by search over i,j<=300 (min found <= 300 asserted, so the search is complete).
++- VERIFIED, exact, 14 of 14 cases (2<=m<=5, m<=n<=6), 1,397,232 triples. Max c = 4mn-delta in every case; 13 at (2,2), 34 at (3,3), 119 at (5,6). Controls rejected: delta+1, dropping the gcd(2m-i,2n-j)=1 condition, constant delta=3. Nothing beyond n=6 or m=5 was run.
++
++## Claim 3 (generators)
++- (a) VERIFIED within scope. Exact: all P of degree <=3 with coefficients mod 2^(k-3) (8P mod 2^k depends only on those), k=3..6, all 2^k seeds (270,600 cases). Exact for the family of 12 P (degree up to 13, negative, 10^20-size coefficients), k=3..10, all seeds (24,480). Sampled: k=11..16, 6 seeds each (seed 3003); random counterexample search of 4000 (P,k,x0) with deg<=12, coefficients up to 1e9, k=3..13 (seed 777): none found. Pure periodicity, least period 2^(k-2) and visited set = residues congruent to x0 mod 4 were all checked. Controls rejected: 4->2, 4->8, B replaced by x+x^2. Not covered by exhaustion: P of degree >3 beyond the family.
++- (b) VERIFIED, exact in scope: all P of degree <=3 with coefficients mod 4 plus the family, x0 in -8..23, y in -16..16 (283,008 checks): y' - 5y mod 8 is constant and odd. Hand proof: y' = y + B(x0+4y) + 2P(x0+4y) = 5y + B(x0) + 2P(x0) mod 8, and B(x0) is always odd. Control rejected: with 2 in place of 4 the map is not 5y+c.
++- (c) VERIFIED within scope. Exact: family, k=4..10 all seeds (24,384); all P deg<=2 coeffs mod 2^(k-2), k=4..6, all seeds (279,552). Sampled: family k=11..15, 5 seeds (seed 4004); 2000 random (P,k,x0) k=4..13 (seed 4005). Every eventual cycle length was < 2^(k-1). Controls rejected: x->x+1, and "B replaced by 1" (x->x+2, period 2^(k-1)).
++- (d) VERIFIED, exact in scope: full cycle structure (every seed) for p=3 k<=4, p=5,7 k<=3, p=11 k=2, over all unit (a0,c) mod p^(k-1); plus random large (a0,c) with all seeds for p=3,5,7,11 at k=3,4 (including 11^4 residues; seed 5005). All cycles have length exactly p^(k-1). Controls rejected: p|a0; prefactor p^2 instead of p.
++  Surprise (not a failure): p|c with a0 a unit does not break the period (tested p=5,k=3,c=5). The hypothesis "c not divisible by p" appears unnecessary, at least there.
++
++## Claim 4 (signed graphs)
++Method: l is switching invariant, so fix a spanning tree to +1 (each switching class of a connected graph has exactly one such representative), enumerate every sign on the remaining edges and every assignment (vertex 0 fixed, valid by global flip). The reduction was cross-checked against unreduced brute force (all 2^E signings, all 2^V assignments) on (r,a,b) = (3,1,0),(3,0,1),(3,2,0),(4,0,0),(4,1,0).
++- VERIFIED, exact. r=3: all seven requested (a,b); F = 1,3,4,4,6,6,5 for (0,0),(2,0),(0,1),(1,1),(3,1),(0,2),(5,0). r=4: all eight requested, F = 2,4,5,6,7,6,7,8 including the exceptions (0,0),(4,0),(0,2). r=5,b=0: F=4,6,8 for a=0,1,2. Plus 24 extra (r,a,b) cases with r in {3,4}, V<=9 and <=16 free signs: all match the formulas. 28 distinct cases total (the r=5 cases are checked against stated values only, no formula for r=5 was claimed).
++- Identity min_s(-sum sign s_u s_v) = -|E|+2l: verified on 300 random signed graphs (seed 4242, V 2..8, no fixed vertex; sampled over graphs, exact per graph).
++- Controls rejected: r=3 formula +1; r=3 ceil instead of floor; r=4 formula without the exceptional -1 (wrong at all three pairs); identity with +2.
++
++## Claim 5 (lens cell)
++- (a) VERIFIED, exact per case, sampled over inputs: 3000 random rational det-1 pairs x 7 values of s (seed 55555) with exact Fractions; T(s) is quadratic. Controls rejected: L sign flipped, +A12B12 s^2.
++- (b) VERIFIED. 3016 cases (3000 random d,s; exact boundary |sd|=2 and +-1e-9 around it). Control "|sd|<=1" rejected.
++- (c) VERIFIED, exact per case, sampled over cases. 46,838 (A,B,k) triples: 116 integer SL2 matrices with entries in [-3,3] (subsample with structured k: vertex, 2x vertex, roots of q=+-2, small values) plus 40,000 random rational (seed 55555, k of both signs, 0 not excluded). LHS decided independently by exact endpoint and vertex evaluation of the quadratic. Agreement in every case. Coverage: 6,488 stable, 40,350 unstable, 2,654 endpoint-equality hits (alpha or gamma = 0), 122 exact tangent cases (beta<0 and beta^2 = 4 alpha gamma), 4,736 cases with interior vertex. Mutant rules rejected: drop the discriminant clause (97 disagreements), keep only beta>=0 (144), flip the discriminant inequality (159). Note the rule is the Bernstein-form criterion for a quadratic on [0,1] after the substitution s = k u, so it also holds for negative k (tested).
++- (d) VERIFIED, exact: A = [[0,4],[-1/4,0]], B = [[9/2,4],[5/16,1/2]]; both have det 1, and T(s) = 1/4+16s(1-s) at 8 points (3 determine a quadratic). Controls rejected: J(-21/8) replaced by J(21/8); 16s(1+s).
++
++## Summary
++No claim was falsified. No FAIL. Residual limits: 1(b) relies on the K-method reduction (proved by hand, cross-validated on R=2,k=3 only); 3(a),(c) are exhaustive only for degree <=3 (resp. <=2) P and the 12-polynomial family, with higher degree sampled; Claim 2 and Claim 4 cover only the stated ranges.
+diff --git a/studies/cross-field-bridges/verification/checks/check_001_lattice.py b/studies/cross-field-bridges/verification/checks/check_001_lattice.py
+new file mode 100644
+index 00000000..9f174596
+--- /dev/null
++++ b/studies/cross-field-bridges/verification/checks/check_001_lattice.py
+@@ -0,0 +1,220 @@
++"""Claim 1 (lattices). Two independent exact methods.
++
++Method X (columns): for each n, t decide whether there are columns c1,c2,c3 in (Z/n)^2
++with NO nonzero a in [-(t-1),t-1]^3 with sum a_i c_i = 0 mod n.  Uses GL2(Z/n) symmetry on c1
++(c1 ~ (d,0), d | n); cross-checked against the symmetry-free search for small n.
++
++Method K (kernel codes): ker(A) mod n is a subgroup C of (Z/n)^k with quotient embeddable in
++(Z/n)^R, i.e. quotient rank <= R.  For k-R = 1 this is equivalent to: C contains a cyclic
++subgroup <c> with c nonzero mod every prime p | n (rank of quotient mod p = k - dim image of C
++in (Z/p)^k).  Shrinking C only raises the min norm, so mu(n,R,k) = max over such c of
++lam(<c>), where lam(<c>) = min over j in Z/n of cw(j*c) with cw(0)=n (min nonzero lift norm)
++and cw(v) = max_i min(v_i, n - v_i).
++"""
++import sys
++from math import gcd
++from itertools import product
++
++
++def fail(msg):
++    print("FAIL " + msg)
++    sys.exit(1)
++
++
++def primes_of(n):
++    ps, p, m = [], 2, n
++    while p * p <= m:
++        if m % p == 0:
++            ps.append(p)
++            while m % p == 0:
++                m //= p
++        p += 1
++    if m > 1:
++        ps.append(m)
++    return ps
++
++
++def mu_kernel(n, k):
++    """max over c in (Z/n)^k nonzero mod each prime of lam(<c>)  (valid for k-R=1)."""
++    ps = primes_of(n)
++    best = 0
++    for c in product(range(n), repeat=k):
++        if any(all(x % p == 0 for x in c) for p in ps):
++            continue
++        lam = n
++        for j in range(1, n):
++            w = 0
++            for x in c:
++                r = (j * x) % n
++                r = min(r, n - r)
++                if r > w:
++                    w = r
++            if w < lam:
++                lam = w
++        if lam > best:
++            best = lam
++    return best
++
++
++def exists_cols(n, t, use_sym):
++    """exists columns c1,c2,c3 in (Z/n)^2 with no nonzero a in box(t-1) killing them."""
++    T = t - 1
++    vecs = [(x, y) for x in range(n) for y in range(n)]
++    divs = [d for d in range(1, n + 1) if n % d == 0]
++    c1s = [(d % n, 0) for d in divs] if use_sym else vecs
++    rng = range(-T, T + 1)
++    for c1 in c1s:
++        for c2 in vecs:
++            S = {}
++            ok = True
++            for a1 in rng:
++                for a2 in rng:
++                    s = ((a1 * c1[0] + a2 * c2[0]) % n, (a1 * c1[1] + a2 * c2[1]) % n)
++                    if s == (0, 0) and (a1, a2) != (0, 0):
++                        ok = False
++                        break
++                    S[s] = 1
++                if not ok:
++                    break
++            if not ok:
++                continue
++            for c3 in vecs:
++                good = True
++                for a3 in range(1, T + 1):
++                    if ((a3 * c3[0]) % n, (a3 * c3[1]) % n) in S:
++                        good = False
++                        break
++                if good:
++                    return True
++    return False
++
++
++def mu_cols(n, use_sym):
++    t = 1
++    while exists_cols(n, t + 1, use_sym):
++        t += 1
++    return t
++
++
++def lam_direct(cols, n, bound):
++    """smallest sup norm of nonzero a in Z^k, A a = 0 mod n, searching norms 1..bound."""
++    k = len(cols)
++    R = len(cols[0])
++    for t in range(1, bound + 1):
++        for a in product(range(-t, t + 1), repeat=k):
++            if max(abs(x) for x in a) != t:
++                continue
++            if all(sum(a[i] * cols[i][r] for i in range(k)) % n == 0 for r in range(R)):
++                return t
++    return bound + 1
++
++
++def iroot_floor(N, k):
++    m = 0
++    while (m + 1) ** k <= N:
++        m += 1
++    return m
++
++
++EXPECT = [1, 1, 2, 2, 2, 3, 4, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6]
++
++
++def check_a(expect, n_lo, n_hi):
++    res = {}
++    for n in range(n_lo, n_hi + 1):
++        mx = mu_cols(n, True)
++        mk = mu_kernel(n, 3)
++        if mx != mk:
++            return False, "methods disagree n=%d cols=%d kernel=%d" % (n, mx, mk), res
++        res[n] = mx
++    got = [res[n] for n in range(n_lo, n_hi + 1)]
++    exp = expect[n_lo - 2:n_hi - 1]
++    if got != exp:
++        return False, "mismatch got %s expected %s" % (got, exp), res
++    return True, "", res
++
++
++def main():
++    # --- cross-check: symmetric vs symmetry-free column search, n=2..6 (all full) ---
++    for n in range(2, 7):
++        a = mu_cols(n, True)
++        b = mu_cols(n, False)
++        if a != b:
++            fail("symmetry reduction changes result n=%d: %d vs %d" % (n, a, b))
++    print("symmetry-free column search agrees with GL2-reduced search for n=2..6")
++
++    # --- (a) ---
++    ok, msg, res = check_a(EXPECT, 2, 20)
++    if not ok:
++        fail("(a) " + msg)
++    print("(a) mu(n,2,3) n=2..20 =", [res[n] for n in range(2, 21)], "(19 of 19 run, both methods)")
++    if not (res[8] == 4 and res[9] == 3 and res[8] > res[9]):
++        fail("(a) mu(8)>mu(9) fails")
++
++    # must-fail controls for (a)
++    bad1 = list(EXPECT)
++    bad1[8 - 2] = 3  # claim mu(8)=3
++    if check_a(bad1, 2, 20)[0]:
++        fail("control1 not rejected")
++    bad2 = list(EXPECT)
++    bad2[9 - 2] = 4  # claim mu(9)=4
++    if check_a(bad2, 2, 20)[0]:
++        fail("control2 not rejected")
++    print("(a) controls (mu(8)=3, mu(9)=4) rejected")
++
++    # --- (b) ---
++    w = [(1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 2, 4)]
++    lw = lam_direct(w, 8, 8)
++    if lw != 4:
++        fail("(b) witness lam=%d, expected 4" % lw)
++    print("(b) witness columns over Z/8: lam = 4 (direct enumeration)")
++    wbad = [(1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 2, 3)]
++    if lam_direct(wbad, 8, 8) >= 4:
++        fail("control witness (1,2,3) should have lam<4")
++    print("(b) control witness (1,2,3) has lam <", 4, "-> rejected as a >=4 witness")
++    m = {n: mu_kernel(n, 4) for n in (7, 8, 9)}
++    print("(b) mu(n,3,4) for n=7,8,9 =", m, "(all 7^4,8^4,9^4 generators run)")
++    if not (m[8] >= 4 and m[7] < 4 and m[9] < 4):
++        fail("(b) claim fails: %s" % m)
++    # control: wrong claim 'Z/9 has lam>=4' must be rejected by the same machinery
++    if m[9] >= 4:
++        fail("control (b) 9 not rejected")
++    # control 2: witness test on Z/9 with the same columns reduced: lam<4
++    if lam_direct(w, 9, 9) >= 4:
++        fail("same columns over Z/9 should have lam<4")
++    print("(b) controls: 'Z/9 admits lam>=4' and same columns over Z/9 rejected (lam =",
++          lam_direct(w, 9, 9), ")")
++    # column-method cross-check of mu(n,3,4)? sample: random columns never beat kernel max
++    import random
++    rng = random.Random(20261219)
++    for _ in range(300):
++        n = rng.choice((7, 8, 9))
++        cols = [tuple(rng.randrange(n) for _ in range(3)) for _ in range(4)]
++        if lam_direct(cols, n, 8) > m[n]:
++            fail("random columns exceed kernel max: %s n=%d" % (cols, n))
++    print("(b) 300 random column sets (seed 20261219) never exceed kernel-method max")
++
++    # --- (c) Minkowski ---
++    cases = [(n, 2, 3, res[n]) for n in range(2, 21)] + [(n, 3, 4, m[n]) for n in (7, 8, 9)]
++    strict = []
++    for n, R, k, v in cases:
++        bound = iroot_floor(n ** R, k)
++        if v > bound:
++            fail("(c) Minkowski violated n=%d R=%d k=%d mu=%d bound=%d" % (n, R, k, v, bound))
++        if v < bound:
++            strict.append((n, R, k, v, bound))
++    print("(c) Minkowski holds on all %d computed cases; strict (mu<bound) at (n,R,k,mu,bound):" % len(cases))
++    print("   ", strict)
++    # control: tighter bound floor-1 must be violated somewhere
++    viol = [1 for n, R, k, v in cases if v > iroot_floor(n ** R, k) - 1]
++    if not viol:
++        fail("control (c) bound-1 not violated")
++    # control 2: wrong exponent bound floor((n^R)^(1/(k+1))) must be violated somewhere
++    viol2 = [1 for n, R, k, v in cases if v > iroot_floor(n ** R, k + 1)]
++    if not viol2:
++        fail("control (c) wrong exponent not violated")
++    print("(c) controls (bound-1, wrong exponent) rejected")
++    print("PASS check_001_lattice")
++
++
++main()
+diff --git a/studies/cross-field-bridges/verification/checks/check_002_circuits.py b/studies/cross-field-bridges/verification/checks/check_002_circuits.py
+new file mode 100644
+index 00000000..ffac1a6c
+--- /dev/null
++++ b/studies/cross-field-bridges/verification/checks/check_002_circuits.py
+@@ -0,0 +1,97 @@
++"""Claim 2 (circuits): exhaustive over all unordered triples in the box."""
++import sys
++from math import gcd
++from fractions import Fraction
++from itertools import combinations
++
++
++def fail(msg):
++    print("FAIL " + msg)
++    sys.exit(1)
++
++
++def best_c(m, n):
++    pts = [(x, y) for x in range(-m, m + 1) for y in range(-n, n + 1) if (x, y) != (0, 0)]
++    N = len(pts)
++    det = [[pts[i][0] * pts[j][1] - pts[i][1] * pts[j][0] for j in range(N)] for i in range(N)]
++    best = Fraction(0)
++    wit = None
++    cnt = 0
++    for i in range(N):
++        di = det[i]
++        for j in range(i + 1, N):
++            duv = abs(di[j])
++            if duv == 0:
++                continue
++            dj = det[j]
++            for k in range(j + 1, N):
++                a = abs(di[k])
++                b = abs(dj[k])
++                if a == 0 or b == 0:
++                    continue
++                cnt += 1
++                g = gcd(gcd(a, b), duv)
++                v = Fraction(a + b + duv, g)
++                if v > best:
++                    best = v
++                    wit = (pts[i], pts[j], pts[k])
++    return best, wit, cnt
++
++
++def delta(m, n, drop=None, bound=300):
++    best = None
++    for i in range(1, bound + 1):
++        for j in range(1, bound + 1):
++            if best is not None and i * j >= best:
++                break
++            if gcd(i, m) != 1 or gcd(j, n) != 1:
++                continue
++            if drop != "third" and gcd(2 * m - i, 2 * n - j) != 1:
++                continue
++            best = i * j
++    if best is None or best > bound:
++        fail("delta search bound too small")
++    return best
++
++
++CASES = [(m, n) for m in range(2, 6) for n in range(m, 7)]
++
++
++def main():
++    computed = {}
++    total = 0
++    for (m, n) in CASES:
++        b, w, c = best_c(m, n)
++        computed[(m, n)] = (b, w)
++        total += c
++        print("m=%d n=%d max c=%s witness=%s delta=%d 4mn-delta=%d triples=%d" %
++              (m, n, b, w, delta(m, n), 4 * m * n - delta(m, n), c))
++    print("cases run: %d of %d, valid triples examined: %d" % (len(CASES), len(CASES), total))
++
++    def verify(formula):
++        bad = []
++        for (m, n) in CASES:
++            if computed[(m, n)][0] != formula(m, n):
++                bad.append((m, n, computed[(m, n)][0], formula(m, n)))
++        return bad
++
++    bad = verify(lambda m, n: 4 * m * n - delta(m, n))
++    if bad:
++        fail("claim mismatch (m,n,computed,formula): %s" % bad[:5])
++    for (m, n, v) in [(2, 2, 13), (3, 3, 34), (5, 6, 119)]:
++        if computed[(m, n)][0] != v:
++            fail("expected value %d at (%d,%d) got %s" % (v, m, n, computed[(m, n)][0]))
++    print("claim verified on all cases; expected values 13,34,119 confirmed")
++
++    # controls
++    if not verify(lambda m, n: 4 * m * n - delta(m, n) - 1):
++        fail("control delta+1 not rejected")
++    if not verify(lambda m, n: 4 * m * n - delta(m, n, drop="third")):
++        fail("control (drop gcd(2m-i,2n-j) condition) not rejected")
++    if not verify(lambda m, n: 4 * m * n - 3):
++        fail("control constant delta=3 not rejected")
++    print("controls (delta+1, drop third gcd condition, constant delta=3) rejected")
++    print("PASS check_002_circuits")
++
++
++main()
+diff --git a/studies/cross-field-bridges/verification/checks/check_003_generators.py b/studies/cross-field-bridges/verification/checks/check_003_generators.py
+new file mode 100644
+index 00000000..af64e335
+--- /dev/null
++++ b/studies/cross-field-bridges/verification/checks/check_003_generators.py
+@@ -0,0 +1,298 @@
++"""Claim 3 (generators). Exact integer arithmetic; random parts use random.Random(seed)."""
++import sys
++import random
++from itertools import product
++
++
++def fail(msg):
++    print("FAIL " + msg)
++    sys.exit(1)
++
++
++def ev(P, x, mod):
++    """Horner; P = coefficient list, lowest degree first."""
++    r = 0
++    for c in reversed(P):
++        r = (r * x + c) % mod
++    return r
++
++
++def mkF(P, c, mod):
++    def F(x):
++        return (x + c * (1 + x + x * x + 2 * ev(P, x, mod))) % mod
++    return F
++
++
++def walk_return(F, x0, cap):
++    """least j>=1 with F^j(x0)=x0 (purely periodic) else None; also visited set."""
++    seen = {x0}
++    x = F(x0)
++    j = 1
++    while x != x0:
++        if j > cap:
++            return None, seen
++        seen.add(x)
++        x = F(x)
++        j += 1
++    return j, seen
++
++
++def cycle_len(F, x0, cap):
++    """eventual cycle length from x0 (Brent-free: dict of first-visit times)."""
++    first = {}
++    x = x0
++    j = 0
++    while x not in first:
++        first[x] = j
++        x = F(x)
++        j += 1
++        if j > cap:
++            return None
++    return j - first[x]
++
++
++def claim_a_on(P, k, x0, c=4):
++    mod = 1 << k
++    F = mkF(P, c, mod)
++    per, seen = walk_return(F, x0 % mod, mod)
++    if per != (1 << (k - 2)):
++        return "period %s != %d (P=%s k=%d x0=%d c=%d)" % (per, 1 << (k - 2), P, k, x0, c)
++    if seen != {y for y in range(mod) if y % 4 == x0 % 4}:
++        return "visited set wrong"
++    return None
++
++
++def claim_c_on(P, k, x0, c=2):
++    mod = 1 << k
++    F = mkF(P, c, mod)
++    L = cycle_len(F, x0 % mod, mod + 2)
++    if L is None or not (L < (1 << (k - 1))):
++        return "least period %s not < %d (P=%s k=%d x0=%d c=%d)" % (L, 1 << (k - 1), P, k, x0, c)
++    return None
++
++
++def poly_family():
++    fam = [[0], [1], [-1], [3], [0, 1], [0, -1], [5, -7, 3], [0, 0, 1], [1, 1, 1, 1],
++           [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 13], [-123456789, 987654321, -5, 77, -1000003],
++           [10 ** 20 + 1, -(10 ** 18), 3, 0, 0, -9, 8, 7, 6, 5, 4, 3, 2, 1]]
++    return fam
++
++
++def main():
++    fam = poly_family()
++    # ---------- (a) ----------
++    cnt = 0
++    # exhaustive: all P of degree<=3 with coeffs mod 2^(k-3) (8P mod 2^k depends only on that), all seeds
++    for k in range(3, 7):
++        mod = 1 << k
++        cm = 1 << (k - 3)
++        for P in product(range(cm), repeat=4):
++            for x0 in range(mod):
++                r = claim_a_on(list(P), k, x0)
++                cnt += 1
++                if r:
++                    fail("(a) " + r)
++    print("(a) exhaustive: k=3..6, all P deg<=3 (coeffs mod 2^(k-3)), all 2^k seeds: %d (P,k,seed) cases" % cnt)
++    cnt2 = 0
++    for k in range(3, 11):
++        for P in fam:
++            for x0 in range(1 << k):
++                r = claim_a_on(P, k, x0)
++                cnt2 += 1
++                if r:
++                    fail("(a) " + r)
++    print("(a) family of %d P (high degree, negative, huge coeffs): k=3..10 all seeds: %d cases" % (len(fam), cnt2))
++    rng = random.Random(3003)
++    cnt3 = 0
++    for k in range(11, 17):
++        for P in fam:
++            for _ in range(6):
++                x0 = rng.randrange(-10 ** 6, 10 ** 6)
++                r = claim_a_on(P, k, x0)
++                cnt3 += 1
++                if r:
++                    fail("(a) " + r)
++    print("(a) family, k=11..16, 6 random seeds each (seed 3003): %d cases" % cnt3)
++    rng = random.Random(777)
++    cnt4 = 0
++    for _ in range(4000):
++        deg = rng.randrange(0, 13)
++        P = [rng.randrange(-10 ** 9, 10 ** 9) for _ in range(deg + 1)]
++        k = rng.randrange(3, 14)
++        x0 = rng.randrange(-10 ** 9, 10 ** 9)
++        r = claim_a_on(P, k, x0)
++        cnt4 += 1
++        if r:
++            fail("(a) random counterexample: " + r)
++    print("(a) random counterexample search (seed 777): %d random (P,k,x0), none found [sampled]" % cnt4)
++    # controls (a)
++    if claim_a_on([0], 8, 1, c=2) is None:
++        fail("control (a) c=2 not rejected")
++    if claim_a_on([0], 8, 1, c=8) is None:
++        fail("control (a) c=8 not rejected")
++    # B replaced by x+x^2 (always even): period fails
++    def claim_a_even():
++        k = 8
++        mod = 1 << k
++        F = lambda x: (x + 4 * (x + x * x)) % mod
++        per, _ = walk_return(F, 1, mod)
++        return per == (1 << (k - 2))
++    if claim_a_even():
++        fail("control (a) even-B not rejected")
++    print("(a) controls (4->2, 4->8, B->x+x^2) rejected")
++
++    # ---------- (b) ----------
++    cb = 0
++    for P in list(product(range(4), repeat=4)) + [tuple(p) for p in fam]:
++        P = list(P)
++        for x0 in range(-8, 24):
++            vals = set()
++            for y in range(-16, 17):
++                x = x0 + 4 * y
++                yp = y + 1 * 0 + (1 + x + x * x + 2 * ev(P, x, 1 << 20))  # (F(x)-x)/4 + y with c=4
++                vals.add((yp - 5 * y) % 8)
++                cb += 1
++            if len(vals) != 1:
++                fail("(b) not of form 5y+c mod 8: %s" % vals)
++            cc = next(iter(vals))
++            if cc % 2 == 0:
++                fail("(b) c even")
++    print("(b) exhaustive P deg<=3 coeffs mod 4 + family, x0 in -8..23, y in -16..16: %d checks" % cb)
++    # control: with 2 instead of 4 the induced map isn't 5y+c
++    # (x=x0+2y): y' = y + B(x)+2P ; B(x0+2y) = ... 2y*(1+2x0)+4y^2 : coefficient of y is odd-ish not 4 -> not 5y mod 8
++    bad = 0
++    for x0 in range(8):
++        vals = set()
++        for y in range(16):
++            x = x0 + 2 * y
++            vals.add((y + 1 + x + x * x - 5 * y) % 8)
++        if len(vals) != 1:
++            bad += 1
++    if bad == 0:
++        fail("control (b) c=2 version not rejected")
++    print("(b) control (2 in place of 4, map not 5y+c) rejected")
++
++    # ---------- (c) ----------
++    cc = 0
++    for k in range(4, 11):
++        for P in fam:
++            for x0 in range(1 << k):
++                r = claim_c_on(P, k, x0)
++                cc += 1
++                if r:
++                    fail("(c) " + r)
++    print("(c) family, k=4..10, all seeds: %d cases" % cc)
++    rng = random.Random(4004)
++    cc2 = 0
++    for k in range(11, 16):
++        for P in fam:
++            for _ in range(5):
++                x0 = rng.randrange(-10 ** 6, 10 ** 6)
++                r = claim_c_on(P, k, x0)
++                cc2 += 1
++                if r:
++                    fail("(c) " + r)
++    print("(c) family, k=11..15, 5 random seeds each (seed 4004): %d cases" % cc2)
++    # exhaustive small P for k=4..6
++    cc3 = 0
++    for k in range(4, 7):
++        mod = 1 << k
++        for P in product(range(1 << (k - 2)), repeat=3):
++            for x0 in range(mod):
++                r = claim_c_on(list(P), k, x0)
++                cc3 += 1
++                if r:
++                    fail("(c) " + r)
++    print("(c) exhaustive k=4..6, P deg<=2 coeffs mod 2^(k-2), all seeds: %d cases" % cc3)
++    rng = random.Random(4005)
++    for _ in range(2000):
++        P = [rng.randrange(-10 ** 9, 10 ** 9) for _ in range(rng.randrange(1, 12))]
++        k = rng.randrange(4, 14)
++        r = claim_c_on(P, k, rng.randrange(-10 ** 9, 10 ** 9))
++        if r:
++            fail("(c) random: " + r)
++    print("(c) 2000 random (P,k,x0), seed 4005 [sampled]: none violate")
++    # controls (c)
++    if claim_c_on([0], 8, 1, c=1) is None and claim_c_on([0], 8, 1, c=1) is None:
++        pass
++    # x -> x+1 has full period 2^k
++    mod = 256
++    if cycle_len(lambda x: (x + 1) % mod, 0, mod + 2) < (1 << 7):
++        fail("control setup")
++    # B replaced by 1: x+2+4P, P=0 : period 2^(k-1)
++    L = cycle_len(lambda x: (x + 2) % mod, 0, mod + 2)
++    if L < (1 << 7):
++        fail("control (c) B->1 not full period")
++    print("(c) controls: x->x+1 (period 256) and B->1 (x->x+2, period %d=2^(k-1)) violate the claimed bound -> rejected" % L)
++
++    # ---------- (d) ----------
++    def check_d(p, k, a0, c, mult=None):
++        if mult is None:
++            mult = p
++        mod = p ** k
++        img = [(x + mult * (a0 + c * (x - pow(x, p, mod)))) % mod for x in range(mod)]
++        seen = [False] * mod
++        for s in range(mod):
++            if seen[s]:
++                continue
++            x = s
++            L = 0
++            while not seen[x]:
++                seen[x] = True
++                x = img[x]
++                L += 1
++            if x != s:
++                return "not purely periodic p=%d k=%d a0=%d c=%d seed=%d" % (p, k, a0, c, s)
++            if L != p ** (k - 1):
++                return "cycle len %d != %d p=%d k=%d a0=%d c=%d seed=%d" % (L, p ** (k - 1), p, k, a0, c, s)
++        return None
++
++    cd = 0
++    # exhaustive over all (a0,c) units mod p^(k-1) (map depends on them only mod p^(k-1))
++    for p, kmax in ((3, 4), (5, 3), (7, 3), (11, 2)):
++        for k in range(2, kmax + 1):
++            M = p ** (k - 1)
++            for a0 in range(1, M + 1):
++                if a0 % p == 0:
++                    continue
++                for c in range(1, M + 1):
++                    if c % p == 0:
++                        continue
++                    r = check_d(p, k, a0, c)
++                    cd += 1
++                    if r:
++                        fail("(d) " + r)
++    print("(d) exhaustive p=3 k<=4, p=5,7 k<=3, p=11 k=2: all unit (a0,c) mod p^(k-1), ALL seeds: %d (p,k,a0,c) maps" % cd)
++    rng = random.Random(5005)
++    for p in (3, 5, 7, 11):
++        for k in (3, 4):
++            if p ** k > 15000:
++                continue
++            for _ in range(3 if p ** k > 5000 else 10):
++                a0 = rng.randrange(-10 ** 6, 10 ** 6)
++                c = rng.randrange(-10 ** 6, 10 ** 6)
++                if a0 % p == 0 or c % p == 0:
++                    continue
++                r = check_d(p, k, a0, c)
++                if r:
++                    fail("(d) " + r)
++    # p=11,k=4 : 14641 residues allowed too
++    for _ in range(3):
++        a0, c = rng.randrange(1, 10 ** 6), rng.randrange(1, 10 ** 6)
++        if a0 % 11 and c % 11:
++            r = check_d(11, 4, a0, c)
++            if r:
++                fail("(d) " + r)
++    print("(d) random large (a0,c), p in {3,5,7,11}, k=3,4 incl. 11^4 (seed 5005), all seeds each")
++    # controls (d)
++    if check_d(3, 3, 3, 1) is None:
++        fail("control (d) a0 divisible by p not rejected")
++    if check_d(5, 3, 1, 1, mult=25) is None:
++        fail("control (d) prefactor p^2 not rejected")
++    if check_d(5, 3, 1, 5) is not None:
++        fail("unexpected: c divisible by p breaks period")
++    print("(d) controls (p | a0; prefactor p^2) rejected.  Note: p | c (a0 unit) does NOT break the period (hypothesis on c is not needed in tested case)")
++    print("PASS check_003_generators")
++
++
++main()
+diff --git a/studies/cross-field-bridges/verification/checks/check_004_ising.py b/studies/cross-field-bridges/verification/checks/check_004_ising.py
+new file mode 100644
+index 00000000..c86caadf
+--- /dev/null
++++ b/studies/cross-field-bridges/verification/checks/check_004_ising.py
+@@ -0,0 +1,210 @@
++"""Claim 4 (signed graphs). F(G)=max over signings of frustration index l.
++Exact: switching reduction (fix a spanning tree to +; every switching class has exactly one such
++representative since G is connected; l is switching invariant), then exhaustive over the
++remaining edge signs and all vertex assignments (vertex 0 fixed +, valid by global flip symmetry)."""
++import sys
++import random
++from itertools import product
++
++
++def fail(msg):
++    print("FAIL " + msg)
++    sys.exit(1)
++
++
++def build(r, a, b):
++    V = r + a + 2 * b
++    E = []
++    for i in range(r):
++        for j in range(i + 1, r):
++            E.append((i, j))
++    nxt = r
++    for _ in range(a):
++        for i in range(r):
++            E.append((i, nxt))
++        nxt += 1
++    for _ in range(b):
++        u, v = nxt, nxt + 1
++        E.append((u, v))
++        for i in range(r):
++            E.append((i, u))
++            E.append((i, v))
++        nxt += 2
++    return V, E
++
++
++def spanning_tree_idx(V, E):
++    par = list(range(V))
++
++    def find(x):
++        while par[x] != x:
++            par[x] = par[par[x]]
++            x = par[x]
++        return x
++    tree = set()
++    for idx, (u, v) in enumerate(E):
++        ru, rv = find(u), find(v)
++        if ru != rv:
++            par[ru] = rv
++            tree.add(idx)
++    if len(tree) != V - 1:
++        fail("graph disconnected")
++    return tree
++
++
++def cutmasks(V, E):
++    out = []
++    for bits in range(1 << (V - 1)):
++        s = bits << 1  # vertex 0 has s=0 (+1)
++        m = 0
++        for idx, (u, v) in enumerate(E):
++            if ((s >> u) & 1) != ((s >> v) & 1):
++                m |= 1 << idx
++        out.append(m)
++    return out
++
++
++def Fval(r, a, b):
++    V, E = build(r, a, b)
++    tree = spanning_tree_idx(V, E)
++    free = [i for i in range(len(E)) if i not in tree]
++    cuts = cutmasks(V, E)
++    best = -1
++    wit = None
++    for pat in range(1 << len(free)):
++        neg = 0
++        for t, i in enumerate(free):
++            if (pat >> t) & 1:
++                neg |= 1 << i
++        lval = len(E)
++        improved = True
++        for c in cuts:
++            v = (neg ^ c).bit_count()
++            if v <= best:
++                improved = False
++                break
++            if v < lval:
++                lval = v
++        if improved and lval > best:
++            best = lval
++            wit = neg
++    return best, V, len(E), len(free)
++
++
++def f3(a, b):
++    return (6 + 3 * a + 10 * b) // 4
++
++
++def f4(a, b):
++    return (24 + 10 * a + 25 * b) // 8 - (1 if (a, b) in ((0, 0), (4, 0), (0, 2)) else 0)
++
++
++def main():
++    budget = 4_000_000_0  # cap on patterns*assignments per case for the extra range
++    results = {}
++
++    def get(r, a, b):
++        if (r, a, b) not in results:
++            results[(r, a, b)] = Fval(r, a, b)[0]
++        return results[(r, a, b)]
++
++    # required cases
++    req3 = [(0, 0), (2, 0), (0, 1), (1, 1), (3, 1), (0, 2), (5, 0)]
++    req4 = [(0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (0, 1), (1, 1), (0, 2)]
++    req5 = [(0, 4), (1, 6), (2, 8)]
++    for a, b in req3:
++        v = get(3, a, b)
++        print("r=3 a=%d b=%d F=%d formula=%d" % (a, b, v, f3(a, b)))
++        if v != f3(a, b):
++            fail("r=3 (%d,%d): computed %d formula %d" % (a, b, v, f3(a, b)))
++    for (a, b), e in zip(req4, [2, 4, 5, 6, 7, 6, 7, 8]):
++        v = get(4, a, b)
++        print("r=4 a=%d b=%d F=%d formula=%d expected=%d" % (a, b, v, f4(a, b), e))
++        if v != f4(a, b) or v != e:
++            fail("r=4 (%d,%d): computed %d formula %d expected %d" % (a, b, v, f4(a, b), e))
++    for a, e in ((0, 4), (1, 6), (2, 8)):
++        v = get(5, a, 0)
++        print("r=5 a=%d b=0 F=%d expected=%d" % (a, v, e))
++        if v != e:
++            fail("r=5 a=%d: computed %d expected %d" % (a, v, e))
++    # extra range: every (r,a,b) with r in 3,4 and non-tree edges <= 16, V<=9
++    extra = 0
++    for r in (3, 4):
++        for a in range(0, 8):
++            for b in range(0, 4):
++                V, E = build(r, a, b)
++                if V > 9 or len(E) - V + 1 > 16:
++                    continue
++                v = get(r, a, b)
++                extra += 1
++                f = f3(a, b) if r == 3 else f4(a, b)
++                if v != f:
++                    fail("extra r=%d (%d,%d): computed %d formula %d" % (r, a, b, v, f))
++    print("extra range: %d (r,a,b) cases total with r in {3,4}, V<=9, <=16 free signs: all match formula" % extra)
++    print("total distinct cases run:", len(results))
++
++    # cross-check of switching reduction: no reduction, all 2^E signings, all 2^V assignments
++    for (r, a, b) in ((3, 1, 0), (3, 0, 1), (3, 2, 0), (4, 0, 0), (4, 1, 0)):
++        V, E = build(r, a, b)
++        bestfull = 0
++        for sg in product((1, -1), repeat=len(E)):
++            lm = min(sum(1 for (u, v), g in zip(E, sg) if g * s_[u] * s_[v] == -1)
++                     for s_ in product((1, -1), repeat=V))
++            bestfull = max(bestfull, lm)
++        if bestfull != results[(r, a, b)]:
++            fail("reduction mismatch %s: %d vs %d" % ((r, a, b), bestfull, results[(r, a, b)]))
++    print("switching reduction cross-checked against unreduced brute force on 5 small cases")
++
++    # controls
++    mism = [1 for (r, a, b), v in results.items() if r == 3 and v == f3(a, b) + 1]
++    if any(v == f3(a, b) + 1 for (r, a, b), v in results.items() if r == 3):
++        fail("control +1 accepted")
++    if all(results[(4, a, b)] != (24 + 10 * a + 25 * b) // 8 for (a, b) in ((0, 0), (4, 0), (0, 2))) is False:
++        pass
++    # control: r=4 formula WITHOUT exceptional correction must be rejected at the exceptional pairs
++    rej = [(a, b) for (a, b) in ((0, 0), (4, 0), (0, 2)) if results[(4, a, b)] != (24 + 10 * a + 25 * b) // 8]
++    if len(rej) != 3:
++        fail("control (no exceptional correction) not rejected at all three pairs: %s" % rej)
++    # control: r=3 formula with floor->ceil must differ somewhere
++    if all(results[(3, a, b)] == -((-(6 + 3 * a + 10 * b)) // 4) for (a, b) in req3):
++        fail("control ceil not rejected")
++    print("controls (r=3 formula+1, r=4 without exceptions at (0,0),(4,0),(0,2), r=3 ceil) rejected")
++
++    # identity on random signed graphs
++    rng = random.Random(4242)
++    n_id = 0
++    for _ in range(300):
++        V = rng.randrange(2, 9)
++        E = [(i, j) for i in range(V) for j in range(i + 1, V) if rng.random() < 0.6]
++        sg = [rng.choice((1, -1)) for _ in E]
++        lmin = len(E)
++        emin = None
++        for s in product((1, -1), repeat=V):
++            fr = sum(1 for (u, v), g in zip(E, sg) if g * s[u] * s[v] == -1)
++            en = -sum(g * s[u] * s[v] for (u, v), g in zip(E, sg))
++            lmin = min(lmin, fr)
++            emin = en if emin is None else min(emin, en)
++        n_id += 1
++        if emin != -len(E) + 2 * lmin:
++            fail("identity fails V=%d E=%s sg=%s" % (V, E, sg))
++        if emin == -len(E) + 2 * lmin + 1:
++            fail("impossible")
++    print("identity min_s(-sum sign s_u s_v) = -|E|+2l holds on %d random signed graphs (seed 4242, no fixed vertex)" % n_id)
++    # control: wrong identity -|E|+2l+2 must fail on some graph
++    wrongs = 0
++    rng = random.Random(4242)
++    for _ in range(20):
++        V = rng.randrange(2, 7)
++        E = [(i, j) for i in range(V) for j in range(i + 1, V) if rng.random() < 0.6]
++        sg = [rng.choice((1, -1)) for _ in E]
++        lmin = min(sum(1 for (u, v), g in zip(E, sg) if g * s[u] * s[v] == -1) for s in product((1, -1), repeat=V))
++        emin = min(-sum(g * s[u] * s[v] for (u, v), g in zip(E, sg)) for s in product((1, -1), repeat=V))
++        if emin != -len(E) + 2 * lmin + 2:
++            wrongs += 1
++    if wrongs == 0:
++        fail("identity control not rejected")
++    print("identity control (+2) rejected")
++    print("PASS check_004_ising")
++
++
++main()
+diff --git a/studies/cross-field-bridges/verification/checks/check_005_lens_cell.py b/studies/cross-field-bridges/verification/checks/check_005_lens_cell.py
+new file mode 100644
+index 00000000..840f5ed0
+--- /dev/null
++++ b/studies/cross-field-bridges/verification/checks/check_005_lens_cell.py
+@@ -0,0 +1,252 @@
++"""Claim 5 (lens cell). All Fractions."""
++import sys
++import random
++from fractions import Fraction as Fr
++
++
++def fail(msg):
++    print("FAIL " + msg)
++    sys.exit(1)
++
++
++def mm(X, Y):
++    return [[X[0][0] * Y[0][0] + X[0][1] * Y[1][0], X[0][0] * Y[0][1] + X[0][1] * Y[1][1]],
++            [X[1][0] * Y[0][0] + X[1][1] * Y[1][0], X[1][0] * Y[0][1] + X[1][1] * Y[1][1]]]
++
++
++def tr(X):
++    return X[0][0] + X[1][1]
++
++
++def det(X):
++    return X[0][0] * X[1][1] - X[0][1] * X[1][0]
++
++
++def H(s):
++    return [[Fr(1), Fr(0)], [Fr(s), Fr(1)]]
++
++
++def T(A, B, s):
++    return tr(mm(mm(H(-s), A), mm(H(s), B)))
++
++
++def J(t):
++    return [[Fr(t), Fr(-1)], [Fr(1), Fr(0)]]
++
++
++def rand_fr(rng, big=6):
++    return Fr(rng.randrange(-big, big + 1), rng.randrange(1, 5))
++
++
++def rand_sl2(rng):
++    while True:
++        a, b, c = rand_fr(rng), rand_fr(rng), rand_fr(rng)
++        if a == 0:
++            continue
++        d = (1 + b * c) / a
++        M = [[a, b], [c, d]]
++        if det(M) != 1:
++            fail("construction")
++        return M
++
++
++def coeffs(A, B):
++    T0 = tr(mm(A, B))
++    L = A[0][1] * (B[0][0] - B[1][1]) + (A[1][1] - A[0][0]) * B[0][1]
++    P = A[0][1] * B[0][1]
++    return T0, L, P
++
++
++def lhs_stable(A, B, k):
++    """exact: -2<=q(s)<=2 for all s in [min(0,k), max(0,k)] via endpoints + vertex."""
++    T0, L, P = coeffs(A, B)
++    lo, hi = (min(Fr(0), k), max(Fr(0), k))
++    q = lambda s: T0 + L * s - P * s * s
++    pts = [lo, hi]
++    if P != 0:
++        v = L / (2 * P)
++        if lo < v < hi:
++            pts.append(v)
++    return all(-2 <= q(s) <= 2 for s in pts)
++
++
++def rhs_rule(A, B, k, mode="full"):
++    T0, L, P = coeffs(A, B)
++    for e in (1, -1):
++        al = 2 + e * T0
++        be = 2 * al + e * L * k
++        ga = al + e * L * k - e * P * k * k
++        if mode == "full":
++            ok = al >= 0 and ga >= 0 and (be >= 0 or be * be <= 4 * al * ga)
++        elif mode == "no_disc":
++            ok = al >= 0 and ga >= 0
++        elif mode == "beta_only":
++            ok = al >= 0 and ga >= 0 and be >= 0
++        elif mode == "swap_sign":
++            ok = al >= 0 and ga >= 0 and (be >= 0 or be * be >= 4 * al * ga)
++        if not ok:
++            return False
++    return True
++
++
++def main():
++    rng = random.Random(55555)
++    # ---- (a) ----
++    na = 0
++    for _ in range(3000):
++        A, B = rand_sl2(rng), rand_sl2(rng)
++        T0, L, P = coeffs(A, B)
++        if T0 != tr(mm(A, B)):
++            fail("T0")
++        for s in (Fr(0), Fr(1), Fr(-1), Fr(2), Fr(1, 3), rand_fr(rng), rand_fr(rng)):
++            na += 1
++            if T(A, B, s) != T0 + L * s - P * s * s:
++                fail("(a) identity fails A=%s B=%s s=%s" % (A, B, s))
++    print("(a) identity verified on 3000 random rational SL2 pairs x 7 s-values = %d evals (seed 55555); degree 2 in s so 3 pts already determine it" % na)
++    # control: sign flip of L, and coefficient on s^2
++    A, B = rand_sl2(rng), rand_sl2(rng)
++    bad_L = bad_P = 0
++    for _ in range(200):
++        A, B = rand_sl2(rng), rand_sl2(rng)
++        T0, L, P = coeffs(A, B)
++        s = rand_fr(rng) + 1
++        if T(A, B, s) != T0 - L * s - P * s * s:
++            bad_L += 1
++        if T(A, B, s) != T0 + L * s + P * s * s:
++            bad_P += 1
++    if bad_L == 0 or bad_P == 0:
++        fail("control (a) not rejected")
++    print("(a) controls (L sign flipped, +P s^2) rejected (%d, %d of 200 differ)" % (bad_L, bad_P))
++    # ---- (b) ----
++    nb = 0
++    for _ in range(3000):
++        d = rand_fr(rng)
++        s = rand_fr(rng)
++        Aa = [[Fr(1), d], [Fr(0), Fr(1)]]
++        t = T(Aa, Aa, s)
++        if t != 2 - d * d * s * s:
++            fail("(b) formula")
++        if (t * t <= 4) != (abs(s * d) <= 2):
++            fail("(b) equivalence d=%s s=%s" % (d, s))
++        nb += 1
++    for d in (Fr(1), Fr(2, 3), Fr(-5, 7), Fr(3)):
++        for s in (2 / d, -2 / d, 2 / d + Fr(1, 10 ** 9), 2 / d - Fr(1, 10 ** 9)):
++            Aa = [[Fr(1), d], [Fr(0), Fr(1)]]
++            t = T(Aa, Aa, s)
++            if (t * t <= 4) != (abs(s * d) <= 2):
++                fail("(b) boundary")
++            nb += 1
++    print("(b) %d cases incl. exact boundary |sd|=2 and +-1e-9 around it" % nb)
++    Aa = [[Fr(1), Fr(1)], [Fr(0), Fr(1)]]
++    if not (T(Aa, Aa, Fr(2)) ** 2 <= 4 and T(Aa, Aa, Fr(21, 10)) ** 2 > 4):
++        fail("(b) sanity")
++    # control: claim |sd|<=1 must be rejected
++    if all((T(Aa, Aa, s) ** 2 <= 4) == (abs(s) <= 1) for s in (Fr(3, 2), Fr(2))):
++        fail("(b) control")
++    print("(b) control (|sd|<=1 instead of <=2) rejected")
++    # ---- (c) ----
++    stats = {"stable": 0, "unstable": 0, "tangent_beta": 0, "endpoint_eq": 0, "interior_vertex_in_range": 0}
++    ncase = 0
++    mats = []
++    # small-integer SL2 matrices
++    rngI = range(-3, 4)
++    for a in rngI:
++        for b in rngI:
++            for c in rngI:
++                for d in rngI:
++                    if a * d - b * c == 1:
++                        mats.append([[Fr(a), Fr(b)], [Fr(c), Fr(d)]])
++    print("(c) integer SL2 matrices with entries in [-3,3]:", len(mats))
++
++    def test(A, B, k):
++        nonlocal ncase
++        l = lhs_stable(A, B, k)
++        r = rhs_rule(A, B, k)
++        ncase += 1
++        if l != r:
++            fail("(c) disagreement A=%s B=%s k=%s lhs=%s rhs=%s" % (A, B, k, l, r))
++        stats["stable" if l else "unstable"] += 1
++        T0, L, P = coeffs(A, B)
++        for e in (1, -1):
++            al = 2 + e * T0
++            be = 2 * al + e * L * k
++            ga = al + e * L * k - e * P * k * k
++            if be < 0 and be * be == 4 * al * ga and al > 0:
++                stats["tangent_beta"] += 1
++            if al == 0 or ga == 0:
++                stats["endpoint_eq"] += 1
++        if P != 0 and L / (2 * P) * (1 if k >= 0 else 1) and min(0, k) < L / (2 * P) < max(0, k):
++            stats["interior_vertex_in_range"] += 1
++        return l, r
++
++    # mutants tracking
++    mut_disagree = {m: 0 for m in ("no_disc", "beta_only", "swap_sign")}
++
++    def test_mut(A, B, k):
++        l = lhs_stable(A, B, k)
++        for m in mut_disagree:
++            if rhs_rule(A, B, k, m) != l:
++                mut_disagree[m] += 1
++
++    # integer matrices with structured k (vertex, endpoints of stability) for dense boundary hits
++    sub = mats[::3]
++    for A in sub:
++        for B in mats[::5]:
++            T0, L, P = coeffs(A, B)
++            ks = {Fr(1), Fr(-1), Fr(2), Fr(1, 2), Fr(0), Fr(5, 3)}
++            if P != 0:
++                v = L / (2 * P)
++                ks.add(v)
++                ks.add(2 * v)
++                ks.add(-v)
++                # k where q(k)=+-2 exactly if rational root: solve P k^2 - L k + (e*2 - T0)=0 via integer sqrt
++                for tgt in (2, -2):
++                    disc = L * L - 4 * P * (tgt - T0)
++                    if disc >= 0:
++                        num, den = disc.numerator, disc.denominator
++                        from math import isqrt
++                        sn, sd = isqrt(num), isqrt(den)
++                        if sn * sn == num and sd * sd == den:
++                            root = Fr(sn, sd)
++                            for sgn in (1, -1):
++                                ks.add((L + sgn * root) / (2 * P))
++            for k in ks:
++                test(A, B, k)
++                test_mut(A, B, k)
++    for _ in range(40000):
++        A, B = rand_sl2(rng), rand_sl2(rng)
++        k = rand_fr(rng, 3) * rng.choice((1, -1, Fr(1, 7)))
++        test(A, B, k)
++        test_mut(A, B, k)
++    print("(c) %d (A,B,k) cases; LHS (endpoints+vertex, exact) == RHS rule in every case" % ncase)
++    print("(c) coverage:", stats)
++    if stats["stable"] < 1000 or stats["unstable"] < 1000:
++        fail("(c) sample imbalance")
++    print("(c) mutant rules disagree with LHS (rejected):", mut_disagree)
++    if any(v == 0 for v in mut_disagree.values()):
++        fail("(c) a control mutant was not rejected")
++    # ---- (d) ----
++    def prod(ms):
++        r = ms[0]
++        for m in ms[1:]:
++            r = mm(r, m)
++        return r
++    A = prod([J(4), J(Fr(1, 4)), J(4), J(0)])
++    B = prod([J(6), J(Fr(-1, 2)), J(Fr(-21, 8))])
++    if det(A) != 1 or det(B) != 1:
++        fail("(d) det")
++    pts = [Fr(0), Fr(1), Fr(-1), Fr(2), Fr(1, 2), Fr(1, 3), Fr(-7, 5), Fr(10)]
++    for s in pts:
++        if T(A, B, s) != Fr(1, 4) + 16 * s * (1 - s):
++            fail("(d) T(s) mismatch at s=%s: %s" % (s, T(A, B, s)))
++    print("(d) A =", A, " B =", B, "; T(s) = 1/4+16s(1-s) at %d points (quadratic: 3 suffice)" % len(pts))
++    Bbad = prod([J(6), J(Fr(-1, 2)), J(Fr(21, 8))])
++    if all(T(A, Bbad, s) == Fr(1, 4) + 16 * s * (1 - s) for s in pts):
++        fail("(d) control 1")
++    if all(T(A, B, s) == Fr(1, 4) + 16 * s * (1 + s) for s in pts):
++        fail("(d) control 2")
++    print("(d) controls (J(21/8) sign flipped; 16s(1+s)) rejected")
++    print("PASS check_005_lens_cell")
++
++
++main()
+diff --git a/studies/cross-field-bridges/verify.sh b/studies/cross-field-bridges/verify.sh
+new file mode 100755
+index 00000000..f64ab986
+--- /dev/null
++++ b/studies/cross-field-bridges/verify.sh
+@@ -0,0 +1,26 @@
++#!/usr/bin/env bash
++# Runs every probe and every independent check in three interpreter modes and
++# checks that the output is identical across modes. Standard library only.
++# About six minutes of processor time for the probes; the independent checks
++# add their own time. Pass a folder name to replay only that folder:
++#   ./verify.sh probes
++#   ./verify.sh verification/checks
++set -euo pipefail
++root="$(cd "$(dirname "$0")" && pwd)"
++if [ "$#" -gt 0 ]; then dirs=("$@"); else dirs=(probes verification/checks); fi
++for d in "${dirs[@]}"; do
++  cd "$root/$d"
++  for f in *.py; do
++    a=$(python3 -I -B "$f" | shasum -a 256 | cut -d' ' -f1)
++    b=$(python3 -I -O -B "$f" | shasum -a 256 | cut -d' ' -f1)
++    c=$(python3 -I -B -W error "$f" | shasum -a 256 | cut -d' ' -f1)
++    if [ "$a" != "$b" ] || [ "$a" != "$c" ]; then
++      echo "MISMATCH $d/$f"; exit 1
++    fi
++    if grep -nE '^\s*assert\b' "$f"; then
++      echo "BARE ASSERT $d/$f"; exit 1
++    fi
++    echo "OK $d/$f $a"
++  done
++done
++echo "ALL OK"

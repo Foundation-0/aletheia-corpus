@@ -11,7 +11,7 @@ Standard research workflows suffer from two symmetric failure modes:
 1. **Incremental Tunnel Vision (`CS-37a`):** Starting from today's architecture, tooling, or textbook framing and asking *"How do we improve X by 5%?"* inherits every hidden collective assumption of the present era. Divergent explorations forced into premature utility get bent toward problems you already know how to state.
 2. **Unfalsifiable Regress (`CS-37b`):** Conversely, unconstrained philosophical questioning (*"Why?"* asked forever without an engineering stop gate) slides past physical limits into tautology or unfalsifiable metaphysics — violating **Law 4** (Honest Novelty & Scope Accounting) and wasting effort on claims that cannot fail.
 
-**`SOP-27`** bridges both traps: it uses **retrodictive inversion** to break out of local optima using pre-accumulated exact invariants, immediately turns **recursive skepticism inward onto its own fresh synthesis**, and **halts deterministically** the moment marginal buildable/falsifiable engineering gain reaches `0` or hits a fundamental physical/mathematical bedrock wall.
+**`SOP-27`** bridges both traps: it uses **retrodictive inversion** to break out of local optima using pre-accumulated exact invariants, immediately turns **recursive skepticism inward onto its own fresh synthesis**, and applies the deterministic stop gate after testing zero yield or an apparent bedrock wall with §3.4.
 
 ---
 
@@ -37,7 +37,7 @@ The moment of synthesis is precisely when enthusiasm makes a researcher blindest
 - **Layer 1 (`L1` — Era's Inherited Defaults):** *"Why does the field do it this way?"* Peels collective contemporary defaults exposed by Stage 3.
 - **Layer 2 (`L2` — Our Own Fresh Assumptions):** *"Why did our own Layer-1 design keep doing THIS?"* Peels defaults unconsciously carried into the brand-new synthesis.
 - **Layers 3–4 (`L3–L4` — Deeper Structural Axioms):** *"What deeper representational, dynamical, or substrate assumptions still sit unexamined beneath Layer 2?"*
-- **Layer 5 (`L5` — Physical / Mathematical Bedrock Walls):** Continue only until reaching hard physical or logical bounds where no further buildable mechanism can cross the wall — then **STOP deterministically**.
+- **Layer 5 (`L5` — Physical / Mathematical Bedrock Walls):** Continue until the hard physical or logical bound is certified by §3.4 — then **STOP deterministically**.
 
 Every concrete buildable layer (`L1..LK-1`) is **immediately sealed** into:
 1. A **SHA-256 pre-registration** with explicit falsifiers and kill gates (`Law 3`),
@@ -56,7 +56,7 @@ Every transition from Layer $n$ to Layer $n+1$ MUST satisfy:
 
 ### 3.2 Three-Way Epistemic Partition & Deterministic Stop Gate
 
-Every candidate output emitted at Layer $k$ is classified strictly into one of three categories:
+Every candidate output emitted at Layer $k$ is classified strictly into one of three categories. Before accepting any halt, apply the T1–T4 sieve in §3.4 to its premises:
 
 | Category | Admission to Preregistered Queue | Effect on Recursive Peeling | Required Action |
 |---|---|---|---|
@@ -73,7 +73,22 @@ Peeling halts deterministically upon reaching any of these four fundamental limi
 
 **Diminishing-Returns Stop Law:**
 $$\mathrm{shouldContinuePeeling}(L_k) = \bigl(\mathrm{countBuildable}(L_k) \ge 1\bigr) \land \bigl(\mathrm{wallHit}(L_k) = \mathrm{None}\bigr)$$
-Once `shouldContinuePeeling(L_k) = false`, any monotone deeper layer (`countBuildable(L_{k+1}) <= countBuildable(L_k)` and persistent wall state) MUST remain halted.
+Once `shouldContinuePeeling(L_k) = false`, any monotone deeper layer (`countBuildable(L_{k+1}) <= countBuildable(L_k)` and persistent wall state) MUST remain halted, subject to the mandatory discrimination gate in §3.4 before accepting the premises of that stop.
+
+### 3.4 False-Bedrock Discrimination & Mandatory Surprise/Anomaly Auto-Peel (`SOP-25 × SOP-27`)
+
+**Mandatory trigger (`LPI-160`):** Immediately recurse on ANY unexpected expectation mismatch, `FALSIFIED`, `KILLED`, `PARTIAL`, `SURPRISE` or `KILL_GATE_TRIPPED` verdict, anomaly, or stalled wall. Preserve the original prediction, observed result and exact discrepancy. Apply `SOP-25` inversion to the assumptions retained by the failed layer and `SOP-27` to each resulting concrete question, even if no breakthrough has landed.
+
+**4-Test False-Bedrock Sieve:** Before accepting ANY stopping wall or apparent zero-yield layer, document all four tests in the peel.
+
+1. **T1 — Prototype/Capacity/Bug Split (`Law 2`).** Isolate implementation defects, insufficient resources or prototype restrictions from the intrinsic obstruction using exact or independently verified controls.
+2. **T2 — Basis/Metric/Representation Swap.** Test whether the obstruction survives a representation change (Euclidean → Green, scalar → Pontryagin, tuples → pushforward); state the invariant and matched null.
+3. **T3 — Dual/Quotient/Inversion Flip.** Invert the obstruction, pass to the dual or quotient, and test whether the failure itself classifies a phase boundary or yields a constructive operator.
+4. **T4 — True Bedrock Certificate.** Explicitly cite the applicable physical/logical limit (Kolmogorov/Rice, Shannon, Landauer, Gödel/Lawvere), or supply a tight unconditional impossibility proof. State its hypotheses and demonstrate that they cover the actual claim after T1–T3. A citation alone cannot establish applicability.
+
+Without T4, tag the wall `FALSE_BEDROCK_SUSPECT` and continue peeling retained assumptions, preregistering each buildable layer with falsifiers, matched nulls and exact verification. If the current finite investigation exhausts its available assumptions or resources, record an unresolved boundary for the next falsifiable investigation. Reject metaphysical padding under Law 4. The formal stop law in §3.3 applies once its premises have passed this sieve; its existing Lean proof establishes the conditional stop rule, while T1–T4 are the methodological admission criteria.
+
+**Automated reminder:** The existing §8 hook additionally checks `STAGE1_*VERDICT*.json`, `SUMMARY_*.md` and receipt formats for unexpected-result markers (including `CAVEAT` in summaries). It emits `[ALETHEIA AUTO-SOP27 SURPRISE/FALSE-BEDROCK TRIGGER]` for recent unpeeled results, with separate surprise debt and existing per-artifact deduplication. A fresh `SOP27_WHY_PEEL_*.md` or `FALSE_BEDROCK_PEEL_*.md` companion records T1–T4 or the still-open boundary. Companion detection is a reminder clearance, with certificate validity governed by the sieve itself. Manual recognition of surprises remains mandatory outside the hook's bounded scan scope.
 
 ---
 
@@ -147,13 +162,13 @@ Whenever `SOP-27` produces buildable unlocks targeting an active org repository:
 
 ## 8. Automated Breakthrough Auto-Peel (`SOP-27` Hook + `K-15`, `LPI-108`)
 
-> **Rule:** The PI should never have to ask for a Why-Peel. Every newly landed `N1`/`N2`/`B2+` breakthrough triggers `SOP-27` automatically.
+> **Rule:** The PI should never have to ask for a Why-Peel. Every newly landed `N1`/`N2`/`B2+` breakthrough triggers `SOP-27` automatically. Unexpected results also trigger the coupled §3.4 sieve (`LPI-160`).
 
-- **Detector:** `scripts/breakthrough_autopeel_check.py` scans `~/Projects/expedition/scratch` (depth `<= 3`, last `72h`) for `*_receipt.txt`, `*_CERT.json`, `*_REPORT.md`, and `FULL_PAPER_DOSSIER.md` that carry `VERDICT=N1|N2` (or JSON `"verdict": "N1..."`), `N1 exact`, `N1 candidate`, `PROMOTE_TO_STAGE2`, `TIER=B2..B4`, or `STATUS=PASS` together with `CERT_SHA256=`/`TOP_PURE_INIT_LEAN_TARGETS=`. Packaging, PR, PDF and audit receipts are excluded: anything with `PR_URL=` in its content, or with `pr_receipt`, `sop26_`, `palomar_`, `persist_`, `baseten_`, `aletheia_corpus`, `pdf_layout`, or `audit_` in its path. The cluster is the first directory under `scratch/`, or the receipt stem for files directly in `scratch/`.
-- **Cleared when:** `SOP27_WHY_PEEL*.md`, `*WHY_PEEL*.md`, or `COMPANION_AND_KMS_ANALYSIS.md` exists in the cluster directory, a Why-Peel treatise in `scratch/` names the cluster, or the cluster is marked peeled in `~/.cache/aletheia-state/autopeel_state.json` (`--mark-peeled <cluster_id> --treatise <path>`).
+- **Detector:** `scripts/breakthrough_autopeel_check.py` scans `$HOME/Projects/expedition/scratch` (depth `<= 3`, last `72h`) for `*_receipt.txt`, `*_CERT.json`, `*_REPORT.md`, and `FULL_PAPER_DOSSIER.md` that carry `VERDICT=N1|N2` (or JSON `"verdict": "N1..."`), `N1 exact`, `N1 candidate`, `PROMOTE_TO_STAGE2`, `TIER=B2..B4`, or `STATUS=PASS` together with `CERT_SHA256=`/`TOP_PURE_INIT_LEAN_TARGETS=`. Packaging, PR, PDF and audit receipts are excluded: anything with `PR_URL=` in its content, or with `pr_receipt`, `sop26_`, `palomar_`, `persist_`, `baseten_`, `aletheia_corpus`, `pdf_layout`, or `audit_` in its path. The cluster is the first directory under `scratch/`, or the receipt stem for files directly in `scratch/`.
+- **Cleared when:** `SOP27_WHY_PEEL*.md`, `*WHY_PEEL*.md`, or `COMPANION_AND_KMS_ANALYSIS.md` exists in the cluster directory, a Why-Peel treatise in `scratch/` names the cluster, or the cluster is marked peeled in `$HOME/.cache/aletheia-state/autopeel_state.json` (`--mark-peeled <cluster_id> --treatise <path>`).
 - **Hook (`aletheia-breakthrough-autopeel`):** `PostToolUse` (`run_command|write_file`) queues newly written breakthroughs as `pending` and always returns `{}`, because agy's PostToolUse contract cannot inject messages. `PreInvocation` emits one `[ALETHEIA AUTO-SOP27 TRIGGER] ...` `injectSteps` system message (at most 3 clusters per message; the rest go out on the next call). **Sent once only:** each `(cluster_id, artifact_sha256[:12])` key is recorded in `alerted` and never fires again. A rewritten artifact with a new SHA fires once more. Workers and subagents get no message and do not use up the alert. Any error, malformed stdin, or time over the `1.2 s` scan budget produces silent `{}`.
 - **On trigger:** run `SOP-27` L0->L5 peel + `LPI-95` U-1..U-5 neighbor excavation + an exact-Q verifier, write `SOP27_WHY_PEEL_<topic>.md` into the cluster directory, then persist `docs/FUTURE_BACK_UNLOCKS.md` in the **target repo** per `§7` (`LPI-103`). Leaving the treatise only in scratch is not enough.
-- **`K-15` (`epistemic_health_check.py`, `unpeeled_breakthroughs`):** advisory only. It reports `PASS` when nothing is unpeeled and `WARN` when anything is, and never `ALERT`, so the run stays `HEALTHY`. It also passes (fail-open) if the detector script is missing.
+- **`K-15` (`epistemic_health_check.py`, `unpeeled_breakthroughs`):** advisory only. It consumes the checker's combined unpeeled breakthrough and surprise counts, reports `PASS` when nothing is unpeeled and `WARN` when anything is, and never `ALERT`, so the run stays `HEALTHY`. It also passes (fail-open) if the detector script is missing.
 
 ---
 

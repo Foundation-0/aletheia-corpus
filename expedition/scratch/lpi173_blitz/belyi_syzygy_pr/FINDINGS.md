@@ -1,0 +1,22 @@
+# FINDINGS — Belyi–Syzygy Master Criterion (`Foundation-0/math0` PR Staged)
+
+- **Verdict:** `VERIFIED_PASS` (Pure-Init Lean 4.36.0 + 4.37.1, `leanchecker -v` & `--fresh` PASS, `3× R4` exact-$\mathbb{Q}$ oracle PASS, zero-leak & `apros` prose PASS, staged locally — NOT pushed).
+- **Verbatim Master Statement:** On $\mathbf{P}^1$, three-fibre Riemann–Hurwitz balance $n_i + e_i = D$, $\sum e_i + R_{\mathrm{out}} = 2D - 2$ fixes $w = D + 2 + R_{\mathrm{out}} - s$; for $d = D$ and $w > 0$, $Q_{\mathrm{syz}}(\Phi; S) = d/w > 1 \iff s > 2 + R_{\mathrm{out}}$ (and on genus $g_X$, $w = D + 2 - 2g_X + R_{\mathrm{out}} - s$, $Q_{\mathrm{syz}} > 1 \iff s > 2 - 2g_X + R_{\mathrm{out}}$). Whenever $h \ge dL - a_0$, $\rho \le wL + b_0$, $h \le \lambda \rho + E$ ($\lambda \ge 0$), $(d - \lambda w)L \le E + a_0 + \lambda b_0$, sharp at $d \le \lambda w$ via $(h, \rho) = (dL, wL)$.
+- **Lean 4.36.0 Kernel Verification (`BelyiSyzygyMaster.lean`, `import Init` ONLY, 0 Mathlib):**
+  - `lean -DwarningAsError=true` EXIT 0; `leanchecker -v BelyiSyzygyMaster` EXIT 0; `leanchecker --fresh BelyiSyzygyMaster` EXIT 0 (also replayed clean on Lean 4.37.1).
+  - **60 public theorems (62 total incl. 2 private helpers)** — strictly supersedes `CLOUD_OUTPUT.md`'s 23 theorems by adding arbitrary genus $g_X$, slope sharpness + admissible-loss iff, universal Fermat–Catalan (`41/42`) and Beal (`11/12`) sharp reciprocal gaps, all-order Chebyshev (`∀ j`), `ZPoly` residual degree/lead certificates, elliptic pre/post-squaring `R_out` jump, many-term arity thresholds, and the infinite square-scale van Doorn 3-AP powerful family (`u^2 - 7v^2 = 2`, `7 | v_{7m+3}`) alongside the full 5-adic Pell Hensel lift (`19601 + 6930√8`, `z^2 | n(n+1)(n+2)`, `C n^2 < z^2`).
+  - Axiom audit (`CheckAxioms.lean`, 60/60): union `['Classical.choice', 'Quot.sound', 'propext']`; strict forbidden-keyword grep = 0 matches.
+- **Exact-$\mathbb{Q}$ Python Oracle (`verify_belyi_syzygy.py`, `3× R4`):**
+  - Bit-identical PASS across `-I -B`, `-I -O -B`, `-I -B -W error`: `0` AST `Assert` nodes, `0` floats; verified 18 family ratios, general binomial blocks $k = 1..6$, Chebyshev $j = 1..8$ + separability $\gcd(S, S') = 1$, elliptic 9-root separability, van Doorn 3-APs, 6-level 5-adic Pell lift; **39/39 negative controls rejected**.
+- **Staged PR (`DO NOT PUSH` honored):**
+  - Repo: `/tmp/pr_math0_belyi_syzygy` | Branch: `feat/belyi-syzygy-master-criterion`
+  - Commit: `f77e7175f9394f37ce11fbe371508d872760ff0b` (`Ahraz Arifuddin <ahraz.arifuddin@gmail.com>`)
+  - Study path: `studies/belyi-syzygy-master-criterion/` (6 files: `BelyiSyzygyMaster.lean`, `CheckAxioms.lean`, `verify_belyi_syzygy.py`, `README.md`, `lean-toolchain`, `lakefile.toml`).
+  - PR companions (zero-leak CLEAN, `math0#200` schema PASS): `PR_BODY.md`, `HEADLINER_ENTRY.json` in `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi173_blitz/belyi_syzygy_pr/`.
+- **SHA-256 Receipts:**
+  - `BelyiSyzygyMaster.lean`: `5b44ed639c10b74fd1640bf1361b4d24322b486fc3227a4bb63c7166fca3b6e6`
+  - `CheckAxioms.lean`: `c7f2cfca3d714c07f7867783f71fa1dc8d1b4ee4989b244b5191e3d45aed5507`
+  - `verify_belyi_syzygy.py`: `cffdad232a9c247ccda2e16ea2b6747c4233a4a6e4d6cbec3023f037f53c734a`
+  - `README.md`: `09418d641e338bb0c31cc19dac366a0d3923deb510d5239bbc76444e59f14bd3`
+  - `PR_BODY.md`: `b371cfd54a55ea1628bb32118d05380651646f512f6a8e88834fa6ea23f73190`
+  - `HEADLINER_ENTRY.json`: `540d2cf9d75a31f0e25ad98ba673d14e13f93e28c2cae095f7c0e3a3bcc963b8`

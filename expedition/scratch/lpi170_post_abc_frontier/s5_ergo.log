@@ -1,0 +1,114 @@
+│ /tmp/prellberg_replay/ast_audit.py
+│ @@ -0,0 +1,12 @@
+│ +import ast, re, os
+│ +os.chdir('/tmp/prellberg_replay/prime-tail')
+│ +for fn in ['verify.py','patch.py']:
+│ +    src=open(fn).read(); tree=ast.parse(src)
+│ +    floats=[n.lineno for n in ast.walk(tree) if isinstance(n,ast.Constant) and isinstance(n.value,float)]
+│ +    floatcalls=[n.lineno for n in ast.walk(tree) if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id=='float']
+│ +    divs=[n.lineno for n in ast.walk(tree) if isinstance(n,ast.BinOp) and isinstance(n.op,ast.Div)]
+│ +    mathimp=[n.lineno for n in ast.walk(tree) if isinstance(n,(ast.Import,ast.ImportFrom)) and any(a.name=='math' or a.name.startswith('math.') for a in n.names)]
+│ +    print(fn, 'float_literals=',floats,'float_calls=',floatcalls,'div_lines=',divs,'math_imports=',mathimp)
+│ +cpp=open('/tmp/prellberg_inputs/m83_verify_int128.cpp').read()
+│ +print('cpp float/double tokens:', re.findall(r'\b(?:float|double|long\s+double)\b', cpp)[:20])
+│ +print('cpp int128 count:', cpp.count('__int128'))
+│ /tmp/prellberg_replay/independent_check.py
+│ @@ -0,0 +1,69 @@
+│ +import ast, re, os, sys, json, hashlib
+│ +from fractions import Fraction as Q
+│ +from decimal import Decimal, localcontext
+│ +from pathlib import Path
+│ +
+│ +base=Path('/tmp/prellberg_replay/prime-tail')
+│ +# 1. AST zero-float audit
+│ +for fn in ['verify.py','patch.py']:
+│ +    src=(base/fn).read_text(); tree=ast.parse(src)
+│ +    floats=[n.lineno for n in ast.walk(tree) if isinstance(n,ast.Constant) and isinstance(n.value,float)]
+│ +    floatcalls=[n.lineno for n in ast.walk(tree) if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id=='float']
+│ +    divs=[n.lineno for n in ast.walk(tree) if isinstance(n,ast.BinOp) and isinstance(n.op,ast.Div)]
+│ +    mathimp=[n.lineno for n in ast.walk(tree) if isinstance(n,(ast.Import,ast.ImportFrom)) and any(a.name=='math' or a.name.startswith('math.') for a in n.names)]
+│ +    print(f'AST {fn}: float_literals={floats} float_calls={floatcalls} div_lines={divs} math_imports={mathimp}')
+│ +
+│ +# 2. independent exact-rational certificate recomputation from archived log + checked-in changed.dat
+│ +log=(base/'fortyeight.log').read_text()
+│ +line=Q(re.search(r'^line_ub (\d+/\d+)$',log,re.M)[1])
+│ +tail=Q(re.search(r'remaining 0 K0_accepted_ub 0/1 K1_accepted_ub (\d+/\d+)',log)[1])
+│ +old_a=Q(17279991828882727034256,17280000000000000000000)
+│ +old_b=Q(4423679998341573347235636,4423680000000000000000000)
+│ +s=Q('1.00000073888263036')
+│ +data=list(map(int,(base/'changed.dat').read_text().split()))
+│ +assert data[:7]==[96,17,1,4,1,100000,1000000] and len(data)==7+2*96**2+97**2
+│ +mass=sum(data[7:7+2*96**2])
+│ +assert mass==1445362690, mass
+│ +assert max(old_a,tail)<old_b<1
+│ +assert s*line<2
+│ +def atan(q,count):
+│ +    return sum(Q((-1)**j,(2*j+1)*q**(2*j+1)) for j in range(count))
+│ +pi_lo=16*atan(5,18)-4*atan(239,7)
+│ +assert s*s*old_b*3 < Q(303964,10**6)*pi_lo**2
+│ +bound=s*Q(mass,921600000)
+│ +assert bound>Q('1.568320049862615')
+│ +with localcontext() as ctx:
+│ +    ctx.prec=70
+│ +    dec=Decimal(bound.numerator)/Decimal(bound.denominator)
+│ +print('mass numerator:',mass)
+│ +print('line_ub:',line,'tail K1 ub:',tail)
+│ +print('s*line < 2:',s*line<2,'s^2*old_b*3 < (303964/10^6)*pi_lo^2:',s*s*old_b*3 < Q(303964,10**6)*pi_lo**2)
+│ +print('EXACT bound fraction:',bound)
+│ +print('EXACT bound decimal:',dec)
+│ +print('EXACT bound > 1.568320049862615: True')
+│ +
+│ +# 3. generated changed.dat identity vs checked-in artifact
+│ +sys.path.insert(0,str(base))
+│ +import patch
+│ +out=Path('/tmp/prellberg_generated'); out.mkdir(exist_ok=True)
+│ +m=patch.build('/tmp/prellberg_inputs', base/'f2000000.json', out)
+│ +gen=(out/'changed.dat').read_bytes(); checked=(base/'changed.dat').read_bytes()
+│ +print('generated changed.dat sha256:',hashlib.sha256(gen).hexdigest())
+│ +print('checked-in changed.dat sha256:',hashlib.sha256(checked).hexdigest())
+│ +print('generated == checked-in:',gen==checked)
+│ +
+│ +# 4. normalize replay log vs archived fortyeight.log (strip timing fields)
+│ +def norm(txt):
+│ +    txt=re.sub(r'elapsed_ns \d+','elapsed_ns X',txt)
+│ +    txt=re.sub(r'elapsed_s [0-9.]+','elapsed_s X',txt)
+│ +    txt=re.sub(r'ms/tri [0-9.]+','ms/tri X',txt)
+│ +    txt=re.sub(r'\nreal\t.*','',txt,flags=re.S)
+│ +    return txt.strip()
+│ +replay=Path('/tmp/prellberg_replay/replay_run.log').read_text()
+│ +# replay_run.log includes shell time footer; drop from first blank after PASS
+│ +replay=replay.split('\n\nreal\t')[0]
+│ +a=norm(replay); b=norm(log)
+│ +print('normalized replay == normalized archived fortyeight.log:',a==b)
+│ +if a!=b:
+│ +    import difflib
+│ +    print('\n'.join(list(difflib.unified_diff(b.splitlines(),a.splitlines(),lineterm=''))[:40]))
+│ /tmp/tsp_c21c_audit/ast_audit.py
+│ @@ -0,0 +1,9 @@
+│ +import ast, re
+│ +src=open('/tmp/tsp_c21c_audit/verify_c21c.py').read()
+│ +t=ast.parse(src)
+│ +print('float_literals=',[n.lineno for n in ast.walk(t) if isinstance(n,ast.Constant) and isinstance(n.value,float)])
+│ +print('float_calls=',[n.lineno for n in ast.walk(t) if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id=='float'])
+│ +print('true_div=',[n.lineno for n in ast.walk(t) if isinstance(n,ast.BinOp) and isinstance(n.op,ast.Div)])
+│ +print('math_imports=',[(type(n).__name__,[a.name for a in n.names],n.lineno) for n in ast.walk(t) if isinstance(n,(ast.Import,ast.ImportFrom)) and any(a.name=='math' or a.name.startswith('math.') for a in n.names)])
+│ +print('native_div_tokens=',len(re.findall(r'(?<!/)/(?!/)',src)))
+│ +print('sorry/axiom/native_decide=',re.findall(r'\b(?:sorry|axiom|native_decide|admit)\b',src))
+│ /tmp/tsp_c21c_audit/ast_audit.py
+│ @@ -1,9 +1,10 @@
+│ -import ast, re
+│ +import ast, io, tokenize
+│  src=open('/tmp/tsp_c21c_audit/verify_c21c.py').read()
+│  t=ast.parse(src)
+│  print('float_literals=',[n.lineno for n in ast.walk(t) if isinstance(n,ast.Constant) and isinstance(n.value,float)])
+│  print('float_calls=',[n.lineno for n in ast.walk(t) if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id=='float'])
+│ -print('true_div=',[n.lineno for n in ast.walk(t) if isinstance(n,ast.BinOp) and isinstance(n.op,ast.Div)])
+│ -print('math_imports=',[(type(n).__name__,[a.name for a in n.names],n.lineno) for n in ast.walk(t) if isinstance(n,(ast.Import,ast.ImportFrom)) and any(a.name=='math' or a.name.startswith('math.') for a in n.names)])
+│ -print('native_div_tokens=',len(re.findall(r'(?<!/)/(?!/)',src)))
+│ -print('sorry/axiom/native_decide=',re.findall(r'\b(?:sorry|axiom|native_decide|admit)\b',src))+print('true_div_AST=',[n.lineno for n in ast.walk(t) if isinstance(n,ast.BinOp) and isinstance(n.op,ast.Div)])
+│ +print('math_imports=',[(type(n).__name__,getattr(n,'module',None),[a.name for a in n.names],n.lineno) for n in ast.walk(t) if isinstance(n,(ast.Import,ast.ImportFrom)) and (getattr(n,'module',None)=='math' or any(a.name=='math' for a in n.names))])
+│ +ops=[(tok.start[0],tok.string) for tok in tokenize.generate_tokens(io.StringIO(src).readline) if tok.type==tokenize.OP and tok.string=='/']
+│ +print('tokenize_slash_OP=',ops)
+│ +print('sorry/axiom/native_decide=',__import__('re').findall(r'\b(?:sorry|axiom|native_decide|admit)\b',src))
+
+session_id: local-8de775b2e7a3221c09b60d6484b5314816896c91fa746be56050b44bb960defa

@@ -1,135 +1,170 @@
-# LATEST DELTA REPORT — 2026-12-19T01:56:26Z
+# LPI-140 Delta Report — 2026-12-20T02:01:33Z
 
-## google-deepmind/formal-conjectures (baseline since 2026-12-18T23:55:59Z)
+Baseline: `2026-12-20T00:29:49Z`
 
-- New commits on main since baseline: 0
+## Collision Alerts (0)
 
-- Newly merged PRs since baseline: 15
-  - #10771 2026-12-19T00:46:22Z @veljjanoski: feat(Kourovka/8_77): add Problem 8.77 labels=['kourovka']
-  - #10760 2026-12-19T00:46:20Z @veljjanoski: feat(Kourovka/17_118): add Problem 17.118 labels=['kourovka']
-  - #10761 2026-12-19T00:46:20Z @veljjanoski: feat(Kourovka/17_69): add Problem 17.69 labels=['kourovka']
-  - #10753 2026-12-19T00:46:20Z @veljjanoski: feat(Kourovka/11_17b): add Problem 11.17(b) labels=['kourovka']
-  - #10754 2026-12-19T00:46:20Z @veljjanoski: feat(Kourovka/12_19): add Problem 12.19 labels=['kourovka']
-  - #10756 2026-12-19T00:46:20Z @veljjanoski: feat(Kourovka/13_53): add Problem 13.53 labels=['kourovka']
-  - #10758 2026-12-19T00:46:20Z @veljjanoski: feat(Kourovka/15_83): add Problem 15.83 labels=['kourovka']
-  - #10755 2026-12-19T00:46:20Z @veljjanoski: feat(Kourovka/12_4): add Problem 12.4 labels=['kourovka']
-  - #10757 2026-12-19T00:46:20Z @veljjanoski: feat(Kourovka/15_3): add Problem 15.3 labels=['kourovka']
-  - #10762 2026-12-19T00:46:20Z @veljjanoski: feat(Kourovka/18_61): add Problem 18.61 labels=['kourovka']
-  - #10752 2026-12-19T00:46:20Z @veljjanoski: feat(Kourovka/11_127): add Problem 11.127 labels=['kourovka']
-  - #10763 2026-12-19T00:43:50Z @veljjanoski: feat(Kourovka/19_12): add Problem 19.12 labels=['kourovka']
-  - #10764 2026-12-19T00:43:50Z @veljjanoski: feat(Kourovka/20_100): add Problem 20.100 labels=['kourovka']
-  - #7929 2026-12-19T00:43:50Z @mikakruschel: feat(Paper/AcyclicEdgeColoringConjecture): add the acyclic edge coloring conjecture labels=['paper', 'for-mathlib', 'formal-proof']
-  - #10765 2026-12-19T00:43:50Z @veljjanoski: feat(Kourovka/20_12): add Problem 20.12 labels=['kourovka']
+- None
 
-- Newly opened PRs since baseline: 5
-  - #10800 2026-12-19T01:14:41Z @XIOQIGE: Add OEIS 5282: the Mian-Chowla sequence and its growth conjecture
-  - #10799 2026-12-19T00:13:53Z @hieu-lee: feat(ErdosProblems/364): link Palomar proofs of erdos_364.variants.strong
-  - #10798 2026-12-19T00:13:10Z @ChironTheCentaur: feat(Palomar): link PALOMAR-2026-12-18-000175 (`TuzaHaxellBurningNumberMaderClementsLindstromAndASSI`, 7 theorems)
-  - #10797 2026-12-19T00:11:38Z @hieu-lee: feat(ErdosProblems/936): mark all four variants solved with a Palomar proof
-  - #10796 2026-12-19T00:06:13Z @QuantQJ: feat(Wikipedia/ExponentPair): exponent pair conjecture
+## High-Signal Hits
 
-- Updated open PRs since baseline (top 40 of 8):
-  - #10784 upd 2026-12-19T01:09:10Z @ChironTheCentaur: feat(Palomar): link PALOMAR-2026-12-18-000155 (`MeynielGraphsRamseyConnectedBijectionsAndWOWIII`, 4 theorems)
-  - #10792 upd 2026-12-19T01:01:57Z @XIOQIGE: Add OEIS 31157: infinitely many lucky primes
-  - #5202 upd 2026-12-19T00:51:26Z @henrykmichalewski: Add chromatic index (ForMathlib) and the overfull conjecture
-  - #5539 upd 2026-12-19T00:51:15Z @henrykmichalewski: Consolidate shared computability interfaces for complexity statements
-  - #10785 upd 2026-12-19T00:46:14Z @ChironTheCentaur: feat(Palomar): link PALOMAR-2026-12-18-000156 (`GroupSchemesWedderburnAlbertAndHersteinJacobsonI`, 4 theorems)
-  - #10786 upd 2026-12-19T00:19:02Z @ChironTheCentaur: feat(Palomar): link PALOMAR-2026-12-18-000157 (`MacaulayDeanMahlerRowlandAndHarmonicPrimesI`, 9 theorems)
-  - #10783 upd 2026-12-19T00:18:52Z @ChironTheCentaur: feat(Palomar): link PALOMAR-2026-12-18-000154 (`HamiltonianCubeComplexityHallAndDifferenceSetsV`, 5 theorems)
-  - #10782 upd 2026-12-19T00:18:49Z @ChironTheCentaur: feat(Palomar): link PALOMAR-2026-12-18-000057 (`PowerfulNumbersRamseyAndGraphDisproofsIV`, 10 theorems)
+- [google-deepmind/formal-conjectures] open PR #10456: feat(ErdosProblems/338): mark bounded_by_order solved and link Lean 4 proof | pillars: ['kneser']
+- [google-deepmind/formal-conjectures] open PR #10736: feat(ErdosProblems/555): add Chung and Graham's bound as a solved variant | pillars: ['ramsey']
+- [facebookresearch/atlas-lean] merged PR #61173: CategoryTheory: Mathlib cards for resolutions, monoidal categories and monads | pillars: ['e8']
+- [facebookresearch/atlas-lean] merged PR #61172: CategoryTheory: Mathlib cards for additive categories, shapes of limits, complexes and homotopy | pillars: ['e8']
+- [facebookresearch/atlas-lean] open PR #58898: Expand the single-cue error-correction and zero-discount TD(0) node | pillars: ['e8']
+- [facebookresearch/atlas-lean] open PR #60790: Expand the Langmuir isotherm from independent binding sites into a planned theorem page | pillars: ['lattice']
+- [facebookresearch/atlas-lean] open PR #36048: Prove Dirichlet density one for relative-degree-one unramified primes upstairs | pillars: ['dedekind']
+- [facebookresearch/atlas-lean] open PR #35683: Idealizing a vector space over the residue field | pillars: ['e8', 'gaussian']
+- [facebookresearch/atlas-lean] open PR #58971: Expand the hierarchical π-term membership node into the termination reduction and its prerequisites | pillars: ['e8']
+- [facebookresearch/atlas-lean] open PR #59831: [algebra] Add coset representatives and leading-term lemmas for plane automorphisms | pillars: ['e8']
+- [facebookresearch/atlas-lean] open PR #59845: [biology] Add the biomass threshold estimate for chemostat washout | pillars: ['e8']
+- [facebookresearch/atlas-lean] open PR #59874: [analysis] Link the quasiuniform subsequence theorem and add the interior cutoff lemma | pillars: ['e8']
+- [facebookresearch/atlas-lean] open PR #57665: Electrostatics: state the electrostatic energy of a uniformly charged ball | pillars: ['e8']
+- [facebookresearch/atlas-lean] open PR #57725: Gaussian comparison: define the regularized M-estimation setting in the proportional regime | pillars: ['gaussian']
+- [facebookresearch/atlas-lean] open PR #59791: [algebra] Expand the two-factor convex combination for scaled Bessel polynomials | pillars: ['e8']
+- [facebookresearch/atlas-lean] open PR #58929: Expand the orbit-finite integer linear programming node into counter reachability and path constraints | pillars: ['e8']
+- [facebookresearch/atlas-lean] open PR #57784: Expand the atomic commitment blocking node with four definitions | pillars: ['e8']
+- [facebookresearch/atlas-lean] open PR #57517: Expand CQL abstract stream/relation semantics node into 8 planned pages | pillars: ['e8']
+- [facebookresearch/atlas-lean] open PR #59871: Expand the earthmover flow formula via real path and cycle decomposition | pillars: ['e8']
+- [facebookresearch/atlas-lean] open PR #59882: Expand the GRPO policy improvement lower bound node into per-prompt and averaged bounds | pillars: ['e8']
+- [facebookresearch/atlas-lean] open PR #59561: [analysis] Recover the unique root from the next coefficient of a split monic polynomial | pillars: ['e8']
+- [facebookresearch/atlas-lean] open PR #57768: Ising model: state the canonical energy of one Ising bond | pillars: ['e8']
+- [facebookresearch/atlas-lean] open PR #59701: PhyslibExt: prove the unit-coupling Russo bound once for the TriHex sharpness files | pillars: ['lattice']
+- [facebookresearch/atlas-lean] open PR #58096: Expand the safety and co-safety monitorability node into seven pages | pillars: ['e8']
+- [facebookresearch/atlas-lean] open PR #58072: Expand the size-change termination node into PSPACE membership and hardness | pillars: ['e8']
+- [facebookresearch/atlas-lean] open PR #58926: Expand the regularity characterization of testable dense graph properties | pillars: ['e8']
+- [facebookresearch/atlas-lean] open PR #57944: Expand the Euclidean minimum spanning tree node into the question and bounds | pillars: ['e8']
 
-- Total open PRs: 1564 (prev 1574, velocity -10)
+## google-deepmind/formal-conjectures — new commits (0)
 
-## facebookresearch/atlas-lean (baseline since 2026-12-18T23:55:59Z)
 
-- New commits on main since baseline: 1
-  - `110892ef` 2026-12-19T01:00:15Z Vivien Cabannes: Merge 19 changes onto 1ef98318e48d
+### merged PRs (0)
 
-- Newly merged PRs since baseline: 0
 
-- Newly opened PRs since baseline: 29
-  - #59337 2026-12-19T01:54:34Z @akiezun: [analysis] Add the Taylor coefficient bound for convergence on a polydisc
-  - #59336 2026-12-19T01:54:12Z @akiezun: [analysis] Add the squared norm as a plurisubharmonic exhaustion
-  - #59335 2026-12-19T01:53:10Z @Paul-Antoine-Bonin: Prove that BINARY TREE ∩ PARTIAL GRID RECOGNITION belongs to NP
-  - #59334 2026-12-19T01:52:33Z @Paul-Antoine-Bonin: Expand the oracle-efficient optimal contextual bandits node into the policy optimisation problem and coordinate descent
-  - #59333 2026-12-19T01:50:20Z @Paul-Antoine-Bonin: Expand the nearest-neighbor anomaly scores node into K-LPE and population tests
-  - #59332 2026-12-19T01:48:19Z @Paul-Antoine-Bonin: Expand the low inherent Bellman error node into linear classes and the ELEANOR regret bound
-  - #59331 2026-12-19T01:47:23Z @Paul-Antoine-Bonin: Prove SAT reduces to PARTITION INTO CLIQUES for every fixed K >= 3
-  - #59330 2026-12-19T01:46:35Z @Paul-Antoine-Bonin: Prove the first integrals preserved by the Störmer–Verlet method
-  - #59329 2026-12-19T01:45:57Z @Paul-Antoine-Bonin: Prove ACYCLIC PARTITION belongs to NP
-  - #59328 2026-12-19T01:45:19Z @Paul-Antoine-Bonin: Expand the epoch-greedy contextual bandits node into an algorithm and regret bounds
-  - #59327 2026-12-19T01:44:25Z @akiezun: [analysis] Add matrix-power differentiation and inverse pole bounds
-  - #59326 2026-12-19T01:44:01Z @akiezun: [analysis] Add the tangent isomorphism and restricted inertia law for Levi forms
-  - #59325 2026-12-19T01:43:41Z @akiezun: [analysis] Relate the complex-line Laplacian to the complex Hessian
-  - #59324 2026-12-19T01:43:25Z @akiezun: [analysis] Add the Cauchy–Pompeiu identity after disc excision
-  - #59323 2026-12-19T01:43:09Z @Paul-Antoine-Bonin: Prove that a bump off the numerical interval is invisible at nearest grid points under CFL violation
-  - #59322 2026-12-19T01:43:08Z @akiezun: [analysis] Add the polydisc volume mean identity for the Bergman bound
-  - #59321 2026-12-19T01:42:51Z @akiezun: [analysis] Add the closed-image step for a holomorphic covering of a simply connected base
-  - #59320 2026-12-19T01:42:34Z @akiezun: [analysis] Localize the divisor in square-root path integrals
-  - #59319 2026-12-19T01:41:47Z @Paul-Antoine-Bonin: Expand the PSRL node into the episodic setting, algorithm and Bayesian regret bound
-  - #59313 2026-12-19T01:32:07Z @Paul-Antoine-Bonin: Expand stochastic hybrid reachability into the two-counter reduction and its consequences
-  - #59312 2026-12-19T01:28:52Z @Paul-Antoine-Bonin: Expand the one-class SVM consistency node into score and level set results
-  - #59311 2026-12-19T01:27:59Z @Paul-Antoine-Bonin: Prove that MINIMUM K-CONNECTED SUBGRAPH belongs to NP
-  - #59309 2026-12-19T01:26:31Z @Paul-Antoine-Bonin: Link the entropy lower bound from distance to uniform to its declaration
-  - #59307 2026-12-19T01:25:48Z @Paul-Antoine-Bonin: Expand the zero divisors of a quotient by a two-absorbing ideal
-  - #59306 2026-12-19T01:25:09Z @Paul-Antoine-Bonin: Expand the Dirichlet kernel formula into a geometric sum and a half-angle identity
-  - #59303 2026-12-19T01:24:22Z @Paul-Antoine-Bonin: Expand the Scott-Nowak learning of minimum volume sets node into MV-ERM bounds and consistency
-  - #59301 2026-12-19T01:23:34Z @Paul-Antoine-Bonin: Split the SVP, SIVP, GIVP and GDD page into its linked parts
-  - #59284 2026-12-19T01:04:30Z @Paul-Antoine-Bonin: Split the weak pseudorandom function page into its linked parts
-  - #59243 2026-12-19T00:00:53Z @CharlesArnal: Basic type constructions, polynomial functors and tree types
+### open PRs new/updated (12), total open=1544
 
-- Updated open PRs since baseline (top 40 of 171):
-  - #35082 upd 2026-12-19T01:56:28Z @CharlesArnal: Bound a coprime character twist from reduced-class discrepancies
-  - #57593 upd 2026-12-19T01:56:16Z @Paul-Antoine-Bonin: Expand conservative extensions for linear and guarded TGDs node
-  - #34645 upd 2026-12-19T01:56:11Z @CharlesArnal: Differentiate a simple Dirichlet eigenvalue under inward normal motion
-  - #57568 upd 2026-12-19T01:55:56Z @Paul-Antoine-Bonin: Expand positive relational algebra, UCQ and positive existential calculus node
-  - #37924 upd 2026-12-19T01:55:52Z @CharlesArnal: Certify the least positive Pell solutions at 108, 109 and 110
-  - #37932 upd 2026-12-19T01:55:51Z @CharlesArnal: Bound the number of distinct eigenvalues by the length of a unique shortest path
-  - #59098 upd 2026-12-19T01:55:46Z @toskua: Add native limit norm and reverse projection obstruction transport
-  - #57455 upd 2026-12-19T01:55:40Z @Paul-Antoine-Bonin: Supply the conjunctive queries with inequalities definition
-  - #34003 upd 2026-12-19T01:55:25Z @CharlesArnal: Distinguish spherical Bessel value and derivative zeros for waves in a ball
-  - #33722 upd 2026-12-19T01:55:10Z @CharlesArnal: Certify the positive integral of an even power of an integer polynomial
-  - #38448 upd 2026-12-19T01:55:00Z @CharlesArnal: Count colorings that avoid every listed translation period
-  - #36818 upd 2026-12-19T01:54:55Z @CharlesArnal: Bound contraction of simultaneous syndrome flips in an expanding graph
-  - #38440 upd 2026-12-19T01:54:50Z @CharlesArnal: Normalize a trace of calls and checked returns on every initial stack
-  - #36452 upd 2026-12-19T01:54:46Z @CharlesArnal: Count linearity-test rejections after a sparse parity error
-  - #38432 upd 2026-12-19T01:54:45Z @CharlesArnal: Verify a guessed adaptive existential-oracle computation with one universal challenge
-  - #57406 upd 2026-12-19T01:54:41Z @akiezun: PhyslibExt: derive the c = 0 ray lemmas of GenuineRayCount from the general ones
-  - #36808 upd 2026-12-19T01:54:39Z @CharlesArnal: Determine the exact error of deterministic metric oracle integration
-  - #59115 upd 2026-12-19T01:54:36Z @Paul-Antoine-Bonin: Expand the Fourier scaling law for a conical term
-  - #57398 upd 2026-12-19T01:54:19Z @akiezun: MathlibExt: prove the injectivity of the McGarvey ballot keys once
-  - #36796 upd 2026-12-19T01:54:18Z @CharlesArnal: Compute the signed Gauss table for all four characters modulo eight
-  - #59071 upd 2026-12-19T01:54:05Z @Paul-Antoine-Bonin: Expand the stochastic integral extension under the usual conditions
-  - #56159 upd 2026-12-19T01:54:05Z @akiezun: Locate the planned steps of the retarded-potentials node
-  - #36788 upd 2026-12-19T01:54:04Z @CharlesArnal: Invert the scalar sign-rounding error at every defect
-  - #59119 upd 2026-12-19T01:53:57Z @Paul-Antoine-Bonin: Expand the computationally bounded strategic ability node into family and single-game results
-  - #56379 upd 2026-12-19T01:53:40Z @akiezun: Name the steps of six potential-theory and heat-equation nodes
-  - #36780 upd 2026-12-19T01:53:14Z @CharlesArnal: Identify every case of attainment in the reciprocal Hellinger variational formula
-  - #36774 upd 2026-12-19T01:52:57Z @CharlesArnal: Lower-bound the expected operator norm from Gaussian entry marginals
-  - #36771 upd 2026-12-19T01:52:36Z @CharlesArnal: Optimize binary reconstruction of a standard Gaussian at fixed error mass
-  - #36435 upd 2026-12-19T01:52:19Z @CharlesArnal: Simulate adaptive outer queries with randomized local inner decoders
-  - #36710 upd 2026-12-19T01:52:17Z @CharlesArnal: Find the first prime of transposition factorization type for a sextic polynomial
-  - #28912 upd 2026-12-19T01:52:13Z @Anuj-meta: Define acyclic trading networks with full substitutability and prove Ostrovsky's chain-stability theorems
-  - #57410 upd 2026-12-19T01:52:08Z @akiezun: Domains: run the common middle of the fixed-x Moran estimates once
-  - #56402 upd 2026-12-19T01:52:05Z @akiezun: [logic] Expand PHFL hardness with the four-state arithmetic encoding
-  - #57485 upd 2026-12-19T01:51:57Z @akiezun: [biology] Expand multisite modification steady states with Laplacian elimination
-  - #36859 upd 2026-12-19T01:51:56Z @CharlesArnal: Eliminate one empty production by expanding its occurrence choices
-  - #36442 upd 2026-12-19T01:51:56Z @CharlesArnal: Control the bias factor in the low-degree norm comparison
-  - #38141 upd 2026-12-19T01:51:51Z @CharlesArnal: Bound a smooth real function by polynomials with a prescribed gap
-  - #37530 upd 2026-12-19T01:51:48Z @CharlesArnal: Exhibit generators of all six split pure-cubic primes over 31 and 43
-  - #56386 upd 2026-12-19T01:51:47Z @akiezun: [logic] Expand the Self reduction and define white-bordered rectangle tilings
-  - #37892 upd 2026-12-19T01:51:42Z @CharlesArnal: Optimize expected successful probes in a chained dictionary
+- #8102 upd 2026-12-20T01:39:28Z heathsanchez: fix(ErdosProblems/349): use indexed completeness in source question
+- #10897 NEW 2026-12-20T01:15:21Z shaivsaga: feat(Wikipedia/TightClosure): link Brenner-Monsky formal proof
+- #10896 NEW 2026-12-20T01:15:07Z shaivsaga: feat(Arxiv/2504.17644): link Huang-Shi formal proof
+- #10895 NEW 2026-12-20T01:14:11Z alpalbayrak91-boop: feat(ErdosProblems/633): link Palomar formal proof of IsSimiliCuttable.of_ne_zero_two_three_five
+- #10872 upd 2026-12-20T01:12:39Z GurdjieffTrader: feat(ErdosProblems/222): link proofs of the Bambah–Chowla bound and of unbounded gaps
+- #10827 upd 2026-12-20T01:06:24Z agolkjaoi: feat(Arxiv/2505.12941): mark the Frame–Stewart conjecture as solved
+- #10836 upd 2026-12-20T00:59:35Z mimaowang: feat(Paper/KnuthStableMarriage): mark the maximum and uniqueness conjectures as solved
+- #10456 upd 2026-12-20T00:54:00Z abdulrahimiqbal: feat(ErdosProblems/338): mark bounded_by_order solved and link Lean 4 proof | pillars=['kneser']
+- #10725 upd 2026-12-20T00:49:07Z 8crsk: fix(Wikipedia/FermatCatalanConjecture): spell out pairwise coprimality in darmon_granville
+- #10894 NEW 2026-12-20T00:44:29Z ChironTheCentaur: feat(Palomar): link PALOMAR-2026-12-19-000291 (`DeligneGroupSchemesCancellationQuantumLoopsAndSemiringsVI`, 10 theorems)
+- #10785 upd 2026-12-20T00:44:23Z ChironTheCentaur: feat(Palomar): link PALOMAR-2026-12-18-000156 (`GroupSchemesWedderburnAlbertAndHersteinJacobsonI`, 4 theorems)
+- #10736 upd 2026-12-20T00:34:43Z tunaovul: feat(ErdosProblems/555): add Chung and Graham's bound as a solved variant | pillars=['ramsey']
 
-- Total open PRs: 23432 (prev 23348, velocity +84)
+## facebookresearch/atlas-lean — new commits (0)
 
-## Collision Alerts (Erdos targets)
-  - NONE
 
-## High-Signal Items (targets + pillars)
-  - [50] fc open_pr #10784: feat(Palomar): link PALOMAR-2026-12-18-000155 (`MeynielGraphsRamseyConnectedBijectionsAndWOWIII`, 4 theorems) :: created=2026-12-18T19:55:44Z updated=2026-12-19T01:09:10Z targets=[] pillars=['Ramsey/hypergraph/Kneser']
-  - [50] fc open_pr #10782: feat(Palomar): link PALOMAR-2026-12-18-000057 (`PowerfulNumbersRamseyAndGraphDisproofsIV`, 10 theorems) :: created=2026-12-18T19:55:24Z updated=2026-12-19T00:18:49Z targets=[] pillars=['Ramsey/hypergraph/Kneser']
-  - [50] atlas open_pr #56374: [logic] Expand the open-set lattice roadmap with arithmetic coding :: created=2026-12-17T06:42:38Z updated=2026-12-19T01:50:05Z targets=[] pillars=['Leech/E8/lattices/Banaszczyk']
-  - [50] atlas open_pr #57006: [order] Expand the finite modular lattice reduction with frames and group-ring models :: created=2026-12-17T16:10:50Z updated=2026-12-19T01:49:02Z targets=[] pillars=['Leech/E8/lattices/Banaszczyk']
-  - [50] atlas open_pr #59332: Expand the low inherent Bellman error node into linear classes and the ELEANOR regret bound :: created=2026-12-19T01:48:19Z updated=2026-12-19T01:48:25Z targets=[] pillars=['Bell/Touchard/54767']
-  - [50] atlas open_pr #36578: Compare the scaled square-root-of-two lattice at good primes :: created=2026-12-11T15:48:07Z updated=2026-12-19T01:44:43Z targets=[] pillars=['Leech/E8/lattices/Banaszczyk']
-  - [50] atlas open_pr #57481: [computerscience] Expand hypergraph confluence with the marker reduction lemma :: created=2026-12-17T23:57:32Z updated=2026-12-19T01:43:48Z targets=[] pillars=['Ramsey/hypergraph/Kneser']
+### merged PRs (3)
+
+- #61173 2026-12-20T01:47:44Z CharlesArnal: CategoryTheory: Mathlib cards for resolutions, monoidal categories and monads | pillars=['e8']
+- #61172 2026-12-20T00:59:42Z CharlesArnal: CategoryTheory: Mathlib cards for additive categories, shapes of limits, complexes and homotopy | pillars=['e8']
+- #61177 2026-12-20T00:44:08Z CharlesArnal: Place Euler's totient function in its concept card
+
+### open PRs new/updated (100), total open=24771
+
+- #58898 upd 2026-12-20T02:01:13Z Paul-Antoine-Bonin: Expand the single-cue error-correction and zero-discount TD(0) node | pillars=['e8']
+- #60790 upd 2026-12-20T02:01:07Z Paul-Antoine-Bonin: Expand the Langmuir isotherm from independent binding sites into a planned theorem page | pillars=['lattice']
+- #39129 upd 2026-12-20T02:00:51Z CharlesArnal: Cancel an oscillatory walk mode with the least expected waiting time
+- #58831 upd 2026-12-20T02:00:06Z Paul-Antoine-Bonin: Correct the proof prerequisites for strong normalization of λP
+- #39128 upd 2026-12-20T02:00:02Z CharlesArnal: Prove Hlawka’s determinant inequality for positive semidefinite matrices
+- #36048 upd 2026-12-20T01:59:58Z CharlesArnal: Prove Dirichlet density one for relative-degree-one unramified primes upstairs | pillars=['dedekind']
+- #35683 upd 2026-12-20T01:59:14Z CharlesArnal: Idealizing a vector space over the residue field | pillars=['e8', 'gaussian']
+- #39115 upd 2026-12-20T01:59:06Z CharlesArnal: Characterize products of two nilpotent endomorphisms over any field
+- #39126 upd 2026-12-20T01:59:05Z CharlesArnal: Evaluate the three regimes of the Laplace location testing curve
+- #58971 upd 2026-12-20T01:58:48Z Paul-Antoine-Bonin: Expand the hierarchical π-term membership node into the termination reduction and its prerequisites | pillars=['e8']
+- #36044 upd 2026-12-20T01:58:46Z CharlesArnal: Count ordinary extractor tables that use the entropy of the seed
+- #39123 upd 2026-12-20T01:58:16Z CharlesArnal: Prove the odd-core Lucas formula for cyclic compositions
+- #59893 upd 2026-12-20T01:58:09Z akiezun: [analysis] Attach the uniform continuity lemma for periodic kernel recovery
+- #59925 upd 2026-12-20T01:58:07Z akiezun: CSLibExt: prove the empty-subtree step of interval tree deletion once
+- #59900 upd 2026-12-20T01:58:05Z akiezun: Prove TWO-PROCESSOR UNIT-TIME NO-WAIT JOB-SHOP SCHEDULING WITH CHAINS belongs to NP
+- #59801 upd 2026-12-20T01:58:03Z akiezun: CSLibExt: prove the Featherweight Java method-search step once
+- #44134 upd 2026-12-20T01:58:03Z CharlesArnal: Realize the abstract wave Hamiltonian unitarily on its homogeneous energy space
+- #59879 upd 2026-12-20T01:58:00Z akiezun: [algebraicgeometry] Separate the exact Hermite constants and Blichfeldt's bound
+- #59839 upd 2026-12-20T01:57:58Z akiezun: [ringtheory] Define shape dominance and its determinantal weight criterion
+- #39118 upd 2026-12-20T01:57:57Z CharlesArnal: Compute invariants in a nonsurjective prime-square exact sequence
+- #59831 upd 2026-12-20T01:57:56Z akiezun: [algebra] Add coset representatives and leading-term lemmas for plane automorphisms | pillars=['e8']
+- #59863 upd 2026-12-20T01:57:54Z akiezun: [algebraicgeometry] Define restriction of blow-up sequences to closed subschemes
+- #37333 upd 2026-12-20T01:57:54Z CharlesArnal: Compute restriction in cyclic degree-one cohomology by a partial norm
+- #59951 upd 2026-12-20T01:57:52Z Paul-Antoine-Bonin: Prove SAT reduces to FILE TRANSFER SCHEDULING
+- #59845 upd 2026-12-20T01:57:50Z akiezun: [biology] Add the biomass threshold estimate for chemostat washout | pillars=['e8']
+- #59874 upd 2026-12-20T01:57:48Z akiezun: [analysis] Link the quasiuniform subsequence theorem and add the interior cutoff lemma | pillars=['e8']
+- #59836 upd 2026-12-20T01:57:45Z akiezun: CSLibExt & Domains: delete 3 unlinked duplicate public Mathlib wrappers
+- #59833 upd 2026-12-20T01:57:43Z akiezun: Prove SAT reduces to MAXIMUM n-TIMES COVERAGE
+- #59948 upd 2026-12-20T01:57:41Z Paul-Antoine-Bonin: Expand the adjoint isomorphism for semisimple Lie algebras
+- #59803 upd 2026-12-20T01:57:39Z akiezun: [algebra] Add the last-column truncation lemma for subresultants
+- #59812 upd 2026-12-20T01:57:37Z akiezun: Prove SAT reduces to CODE GENERATION WITH UNLIMITED REGISTERS
+- #57665 upd 2026-12-20T01:57:35Z neelsomani: Electrostatics: state the electrostatic energy of a uniformly charged ball | pillars=['e8']
+- #39121 upd 2026-12-20T01:57:33Z CharlesArnal: Compute the best distinguishing event with a bounded number of intervals
+- #57701 upd 2026-12-20T01:57:33Z neelsomani: Discrete geometry: state Beck's theorem on hyperplanes spanned by a point set
+- #36032 upd 2026-12-20T01:57:32Z CharlesArnal: Compute the exact expected distance of a random image of a flat source
+- #57725 upd 2026-12-20T01:57:31Z neelsomani: Gaussian comparison: define the regularized M-estimation setting in the proportional regime | pillars=['gaussian']
+- #59791 upd 2026-12-20T01:57:28Z akiezun: [algebra] Expand the two-factor convex combination for scaled Bessel polynomials | pillars=['e8']
+- #58929 upd 2026-12-20T01:57:27Z Paul-Antoine-Bonin: Expand the orbit-finite integer linear programming node into counter reachability and path constraints | pillars=['e8']
+- #59774 upd 2026-12-20T01:57:26Z akiezun: Prove SAT reduces to KD45 SATISFIABILITY (single-agent belief)
+- #59772 upd 2026-12-20T01:57:24Z akiezun: Prove SAT reduces to MAXIMUM ROOTED TRIPLETS CONSISTENCY
+- #59777 upd 2026-12-20T01:57:22Z akiezun: Prove SAT reduces to MONROE MULTIWINNER (approval misrepresentation)
+- #59785 upd 2026-12-20T01:57:20Z akiezun: [physics] Isolate the two endpoint calculations for positive hinged-beam eigenvalues
+- #59788 upd 2026-12-20T01:57:18Z akiezun: MathlibExt & PhyslibExt: delete 3 unlinked duplicate public Mathlib wrappers
+- #59778 upd 2026-12-20T01:57:16Z akiezun: Prove SAT reduces to INTERSECTION PATTERN
+- #39114 upd 2026-12-20T01:57:14Z CharlesArnal: Identify a four-leaf sign tree from its six pair moments
+- #59688 upd 2026-12-20T01:57:13Z akiezun: Prove SAT reduces to MPM OPEN SHOP OMPM2|chains;p_ij=1|ΣU_i
+- #59580 upd 2026-12-20T01:57:11Z akiezun: Prove SAT reduces to PRECEDENCE CONSTRAINED SCHEDULING (deadline 3)
+- #57784 upd 2026-12-20T01:57:09Z Paul-Antoine-Bonin: Expand the atomic commitment blocking node with four definitions | pillars=['e8']
+- #59652 upd 2026-12-20T01:57:07Z akiezun: [dynamics] Add the entropy identity for independent-line extensions
+- #57517 upd 2026-12-20T01:57:06Z Paul-Antoine-Bonin: Expand CQL abstract stream/relation semantics node into 8 planned pages | pillars=['e8']
+- #59871 upd 2026-12-20T01:57:05Z Paul-Antoine-Bonin: Expand the earthmover flow formula via real path and cycle decomposition | pillars=['e8']
+- #59882 upd 2026-12-20T01:57:02Z Paul-Antoine-Bonin: Expand the GRPO policy improvement lower bound node into per-prompt and averaged bounds | pillars=['e8']
+- #59646 upd 2026-12-20T01:57:00Z akiezun: Prove SAT reduces to MULTIPLE CHOICE BRANCHING
+- #59561 upd 2026-12-20T01:56:58Z akiezun: [analysis] Recover the unique root from the next coefficient of a split monic polynomial | pillars=['e8']
+- #59665 upd 2026-12-20T01:56:56Z akiezun: Prove SAT reduces to GRAPH HOMOMORPHISM
+- #59642 upd 2026-12-20T01:56:53Z akiezun: [ringtheory] Add product-minimum and fiber lemmas for the finite-grid bound
+- #45832 upd 2026-12-20T01:56:51Z CharlesArnal: Classify the cutoff-dependent point terms in the Newtonian Hessian
+- #57768 upd 2026-12-20T01:56:51Z neelsomani: Ising model: state the canonical energy of one Ising bond | pillars=['e8']
+- #35994 upd 2026-12-20T01:56:51Z CharlesArnal: Prove the threshold implementation of finite profit extraction
+- #59781 upd 2026-12-20T01:56:49Z Paul-Antoine-Bonin: Add 3-COLOR tripartite Eulerian digraph construction for DCJ median (part 3 of 6)
+- #35909 upd 2026-12-20T01:56:48Z CharlesArnal: Identify the finite refinement coefficients and the two moments of the Daubechies D4 wavelet
+- #59637 upd 2026-12-20T01:56:47Z akiezun: [biology] Define the ESS Lyapunov product and isolate its maximum and derivative
+- #37331 upd 2026-12-20T01:56:46Z CharlesArnal: Separate a prime-power cyclotomic tower from every prime-to-p conductor together
+- #59621 upd 2026-12-20T01:56:45Z akiezun: [measuretheory] Add open-ball indicator differentiation and positive ball volume
+- #59779 upd 2026-12-20T01:56:43Z Paul-Antoine-Bonin: Add uniform 6-wire bubble-sort switch network for DCJ median (part 2 of 6)
+- #59702 upd 2026-12-20T01:56:40Z akiezun: [fieldtheory] Isolate the constant-outer-polynomial step
+- #59647 upd 2026-12-20T01:56:38Z akiezun: Prove SAT reduces to GRAPH K-COLORABILITY ON (4K₁, NET)-FREE GRAPHS
+- #59701 upd 2026-12-20T01:56:36Z akiezun: PhyslibExt: prove the unit-coupling Russo bound once for the TriHex sharpness files | pillars=['lattice']
+- #59684 upd 2026-12-20T01:56:34Z akiezun: Prove SAT reduces to GRAPH MINOR TESTING
+- #59613 upd 2026-12-20T01:56:32Z akiezun: Prove SAT reduces to PARTITION INTO PERFECT MATCHINGS
+- #59694 upd 2026-12-20T01:56:30Z akiezun: Prove SAT reduces to PARTITION INTO CLIQUES on locally connected graphs
+- #57740 upd 2026-12-20T01:56:27Z Paul-Antoine-Bonin: Expand the universal composition theorem node with caller compliance and subroutine exposure
+- #59668 upd 2026-12-20T01:56:25Z akiezun: MathlibExt & CSLibExt: delete 5 unlinked duplicate public Mathlib wrappers
+- #59682 upd 2026-12-20T01:56:23Z akiezun: Prove SAT reduces to `OMPT2|chains; p_ij = 1|ΣU_i`
+- #59689 upd 2026-12-20T01:56:21Z akiezun: Prove SAT reduces to ALL-K-SIMPLICIAL GRAPH RECOGNITION for every fixed `K ≥ 3`
+- #39113 upd 2026-12-20T01:56:20Z CharlesArnal: Compute rational multiquadratic square support and its sign pairing
+- #58137 upd 2026-12-20T01:56:19Z Paul-Antoine-Bonin: Add natural-deduction substitution and weakening lemmas for IQC
+- #59746 upd 2026-12-20T01:56:17Z akiezun: MathlibExt & CSLibExt: delete 4 unlinked duplicate public Mathlib wrappers
+- #59679 upd 2026-12-20T01:56:14Z akiezun: [analysis] Add weighted modulus constraints and rounded monomial series
+- #59696 upd 2026-12-20T01:56:12Z akiezun: Prove SAT reduces to PARTIALLY ORDERED KNAPSACK
+- #59655 upd 2026-12-20T01:56:10Z akiezun: [ringtheory] Extend factorial closedness to intersections of derivation kernels
+- #58096 upd 2026-12-20T01:56:08Z Paul-Antoine-Bonin: Expand the safety and co-safety monitorability node into seven pages | pillars=['e8']
+- #37330 upd 2026-12-20T01:56:05Z CharlesArnal: Compute the Eisenstein polynomial and norm of a primitive sparse Lubin–Tate layer
+- #41452 upd 2026-12-20T01:56:05Z CharlesArnal: Place the source in the last initial datum for higher-time-order Duhamel superposition
+- #58072 upd 2026-12-20T01:56:05Z Paul-Antoine-Bonin: Expand the size-change termination node into PSPACE membership and hardness | pillars=['e8']
+- #59611 upd 2026-12-20T01:56:03Z akiezun: Prove SAT reduces to `PMPM|prec; pᵢ = 1|∑Cᵢ`
+- #58926 upd 2026-12-20T01:56:03Z Paul-Antoine-Bonin: Expand the regularity characterization of testable dense graph properties | pillars=['e8']
+- #57944 upd 2026-12-20T01:56:01Z Paul-Antoine-Bonin: Expand the Euclidean minimum spanning tree node into the question and bounds | pillars=['e8']
+- #59645 upd 2026-12-20T01:55:59Z akiezun: Prove SAT reduces to `OMPT3||C_max`
+- #59651 upd 2026-12-20T01:55:57Z akiezun: Prove SAT reduces to k-CHINESE POSTMAN
+- #59680 upd 2026-12-20T01:55:55Z akiezun: Prove CLIQUE reduces to INDUCED SUBGRAPH ISOMORPHISM
+- #59664 upd 2026-12-20T01:55:52Z akiezun: Prove SAT reduces to `OMPM2|chains|C_max`
+- #58511 upd 2026-12-20T01:55:52Z CharlesArnal: Merge task: lean graph
+- #59734 upd 2026-12-20T01:55:50Z akiezun: MathlibExt: prove the real digamma recurrence once
+- #59599 upd 2026-12-20T01:55:48Z akiezun: [analysis] Add the frozen-field integral formula for an Euler polygon
+- #57583 upd 2026-12-20T01:55:46Z Paul-Antoine-Bonin: [logic] Prove models of the Clark completion are the supported models
+- #57973 upd 2026-12-20T01:55:44Z Paul-Antoine-Bonin: Define pointer machines with unit instruction costs
+- #60697 upd 2026-12-20T01:55:44Z toskua: Augmented row totals, signed cofiber charts and coefficient naturality
+- #58141 upd 2026-12-20T01:55:41Z Paul-Antoine-Bonin: Define ropes
+- #59577 upd 2026-12-20T01:55:39Z akiezun: Prove SAT reduces to PRECEDENCE CONSTRAINED SCHEDULING

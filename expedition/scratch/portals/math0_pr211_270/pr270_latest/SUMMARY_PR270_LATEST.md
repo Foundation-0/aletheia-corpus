@@ -1,0 +1,13 @@
+# Executive Summary: `math0` PR #270 New Commit `3fe0448` + PR #211 Live Check
+
+- **PR #270 live head:** `3fe04486b04baf7a8e4eb658ae4626021093b06f` (new since `2d8d9702`, +1111/-18, 10 files). Adds `WHY_PEEL_AND_UNLOCKS.md`, `FUTURE_BACK_UNLOCKS.md`, `probe_peel_cliff.py`, `check_007_cliff.py`, `AUDIT_LOG_007.md`; promotes `XFB-R1b` to verified, adds `XFB-R1c`.
+- **New mathematical claims:** hand proof of cliff `μ(m^{R+1}+1,R)<m^R` for all `R>=2,m>=2`; hand proof of rank-2 left neighbour `μ(m^3-1,2)=m^2-1`; exact rank-2 free-`q` rule `q<=(m-1)m or q=m^2` at `n=mq` for `m=2..5`; failed higher-rank rule recorded; rank-3 left neighbour `5<7` at `n=15`, `22<26` at `n=80`.
+- **Replay (3-mode R4, byte-identical):** `24/24 SHA256SUMS OK`; probe `PASS checks=799` hash `14220d70...`; check_007 `all checks passed, 6 controls rejected` hash `4fc00339...`; both match audit logs.
+- **Independent verifier `verify_pr270_latest.py`:** `1,846` exact checks, 0 floats/0 bare asserts, parity hash `73c2c262...` (~12.8s/run).
+  - A1 cliff proof identities/inequality verified `R=1..10,m=2..60` (equality `R=1`, strict `R>=2`); A2 all 8 quoted exact μ values certified; A3 left neighbour volume/rotation/exact `m=2..7`; A5 recorded higher-rank sets and rank-3 values recomputed.
+  - **A4 new extension:** Claim 3 rule verified at `m=6,7,8,9` (free-set sizes `30,42,56,72`); the stated `m=6` kill test clears (`q<=30` and `q=36` free; `31..35` not free).
+  - **Q1–Q5 overlap:** new commit proves the torus cliff conjecture (all `R>=2,m>=2`) but does **not** resolve our Hessenberg cyclic peak `D_{m^R}(C_{(m^{R+1}+1)^R})=R+2` / group-exponent split, 4,088-element Graver basis, 2-adic Vandermonde residual & `p|c` dichotomy, split-graph agreement sets, or radical-free Sturm decision; all re-verified (B1–B5).
+- **PR #211 live head:** `87d4800f...` unchanged (9 commits, 35 files, 0 comments); prior 17/17 ladder + upstream signature audit remain current.
+- **SOP-19 interposition:** `5/7` pillars; top RAG hits `stat-mech-ising-certs`, Ising/Onsager certificates, Dittert/Conway/Butson/Golay certificates, `vp-vnp` cross-field propagation.
+- **Deliverables:** `REPORT_PR270_LATEST.md`, `SUMMARY_PR270_LATEST.md`, `COMMENT_PR211.md`, `COMMENT_PR270.md`, `verify_pr270_latest.py`, `interpose_latest.json`, `r4_parity/` (temporary checkout removed).
+- **Top next steps:** (1) pure-`Init` Lean PR combining tiling family + cliff + left neighbour + Hessenberg cyclic peak; (2) prove/attack rank-2 free-`q` rule now exact `m<=9`; (3) update PR #270 R3/R5/FUTURE text with our answers; (4) PR #211 `#268` Waring `E(2)=86` / Pillai `E(5)=110`, Lagarias Pell bridge, Witt `F_p`-rank probe, prior-art credit.

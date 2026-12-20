@@ -1,0 +1,23 @@
+# PEEL_PR_FINDINGS: Hilbert-Book SOP-27 Why-Peel, Tightening Breakthrough & Clean `math0` PR
+
+- **Status:** **VERIFIED_PASS** (pure-Neon local execution; zero external CLIs; zero leaks; zero bare asserts; NOT pushed).
+- **SOP-27 Verdict Counts (`SOP27_WHY_PEEL_DUO_SYMBOL.md`, SHA-256 `52d4496e229134988cb10216c53789a7283c8bce66021750b18fd5c1acbf990e`):**
+  - **6 `TRUE_BEDROCK`**, **5 `FALSE_BEDROCK_SUSPECT`** (`sop27_generative_gate.py` **6/6 gates PASS**, 21/21 modules = 100%, 74 `.lean:line` citations).
+  - **(a)** `8r + 3` upper bound (`FALSE_BEDROCK_SUSPECT`) **SHATTERED & CRACKED** in Lean 4.36.0 (`TiltedSharp.lean`); lower bounds `TRUE_BEDROCK` (exact for $r \in \{1..7\}$), `FALSE_BEDROCK_SUSPECT` for tightness at $r \ge 8$.
+  - **(b)** `Fold.conservation` + algebraic four-way Blaschke equality `TRUE_BEDROCK`; `(8r+2)²` (artifact of suboptimal odd $n=8r+3$ on unit arms) & "prime-log"/zeta framing `FALSE_BEDROCK_SUSPECT`.
+  - **(c)** Dual-cone minimax $P_Q(x,y)$ `TRUE_BEDROCK` for ALL closed convex cones including non-polyhedral SOC/PSD cones; `[ProperSpace H]` `FALSE_BEDROCK_SUSPECT` (weak compactness suffices); dropping convexity/scaling or using indefinite Krein ambient are `TRUE_BEDROCK` catastrophic obstructions.
+- **Cracked Bonus Theorems (`TiltedSharp.lean`, SHA-256 `f47867cc1810dfb1e1e17f7c13d93d770aea87fd60cc85c0e25b8507df858458` — 19 new Lean 4.36.0 theorems):**
+  - **Five new exact sharp minima (`IsLeast {n | feasibleDim r n}`):** `sharp_three` ($n_{\min}(3)=16$), `sharp_four` ($n_{\min}(4)=19$), `sharp_five` ($n_{\min}(5)=20$), `sharp_six` ($n_{\min}(6)=22$), `sharp_seven` ($n_{\min}(7)=24$), joining $n_{\min}(1)=11, n_{\min}(2)=14$.
+  - **Tightened universal upper bounds:** `tilted_feasible` ($n \ge 3r \land n > r+4\sqrt{r}+6 \Rightarrow \text{feasibleDim } r\, n$), `feasible_three_r` ($r \ge 10 \Rightarrow \text{feasibleDim } r\,(3r)$), and **sub-$3r$ breakthrough** `feasible_sub_three` ($r \ge 19 \Rightarrow \text{feasibleDim } r\,(8\lfloor r/3\rfloor + 3(r\bmod 3) + 5) \le \frac{8}{3}r + 5 < 3r$) via rational $(5,12,13)$ 8-row 3-blocks with uniform column sum $-37/13$ + 5 diagonal arms.
+- **Clean Staged `Foundation-0/math0` PR (Local Only — NOT Pushed):**
+  - **Repo:** `/tmp/pr_math0_hilbert_book` · **Branch:** `feat/hilbert-book-signed-inertia-cone` · **Commit:** `3e2e8b291c20572dc5868944c2589cdd1ae6649c` (27 files, author/committer `Ahraz Arifuddin <ahraz.arifuddin@gmail.com>`, 0 `Co-Authored-By`).
+  - **Study dir:** `studies/hilbert-book-signed-inertia/` (100% Mathlib-only self-contained: bundled `CatZeroCone.lean` + `DazeCounting.lean` + 20 modules).
+  - **Lean 4.36.0 Kernel Audit (`check_all.py`):** **22/22 `lean -DwarningAsError=true` + `leanchecker -v` PASS**, **204/204 audited theorems**, `0` forbidden tokens, axiom union strictly `[Classical.choice, Quot.sound, propext]`.
+  - **Exact-$\mathbb{Q}$ Oracle (`verify_hilbert_book.py`, SHA-256 `7929433ffba5ad80088671518495c19aa0bd0a42719c2a2db51fd102b0fa94eb`):** **3× R4 PASS** (`-I -B`, `-I -O -B`, `-I -B -W error`), **119/119 PASS**, `0` AST `Assert` nodes.
+  - **Leak Grep:** `0` leaks across all 27 staged files + `PR_BODY_HILBERT_BOOK.md` + `HEADLINER_ENTRY.json`.
+- **Additional Receipts (SHA-256):**
+  - `PR_BODY_HILBERT_BOOK.md`: `ac9d5c1b5556ce4543118b9a58a65c55d3553d43bca332e8f4804b1737a39b92`
+  - `HEADLINER_ENTRY.json`: `dccfb2529fd35470ba3ca466321cda373306a8fd3a9f8ad92420532a103ead2a` (`title, tex, text, evidence, url, problem` valid JSON)
+  - `studies/hilbert-book-signed-inertia/README.md`: `040d44cd1b4bda164e497f01a309426ccad1c13f714e73b82286e61b0f1da2e2`
+  - `studies/hilbert-book-signed-inertia/lean/HilbertBookMaster.lean`: `94bd5859684b0f027b4fee306768632d694469fca93949a72556648f8f07b15e`
+  - `studies/hilbert-book-signed-inertia/lean/TiltedSharp.lean`: `9e83b255a855cd054ff397205e94d883be6bcbcab240f0b382355c304812e677`

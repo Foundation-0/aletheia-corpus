@@ -1,0 +1,19 @@
+import SixWeightDavenport
+#print axioms clash
+#print axioms diff
+#print axioms upper
+#print axioms scale
+#print axioms step
+#print axioms rad
+#print axioms bounds
+#print axioms chooseDigit
+#print axioms cover
+#print axioms peel
+#print axioms liftFree
+#print axioms outside
+#print axioms spectrum
+#print axioms size
+#print axioms formula
+#print axioms units
+#print axioms sharp
+#print axioms family

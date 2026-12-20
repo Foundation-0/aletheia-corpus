@@ -1,0 +1,207 @@
+theorem min2_3d_lt_ceiling {m1 m2 m3 x1 y1 z1 x2 y2 z2 a1 a2 : Int}
+    (hm1 : 2 ≤ m1) (hm2 : m1 ≤ m2) (hm3 : m2 ≤ m3)
+    (hb1 : InBox3 m1 m2 m3 x1 y1 z1) (hb2 : InBox3 m1 m2 m3 x2 y2 z2)
+    (ha1 : 0 < a1) (ha2 : 0 < a2)
+    (hz : a1 * x1 + a2 * x2 = 0 ∧ a1 * y1 + a2 * y2 = 0 ∧ a1 * z1 + a2 * z2 = 0)
+    (hmin : ∀ b1 b2 : Int, 0 ≤ b1 → b1 ≤ a1 → 0 ≤ b2 → b2 ≤ a2 → 0 < b1 + b2 →
+      b1 * x1 + b2 * x2 = 0 → b1 * y1 + b2 * y2 = 0 → b1 * z1 + b2 * z2 = 0 →
+      b1 = a1 ∧ b2 = a2) :
+    a1 + a2 < Ceiling3D m1 m2 m3 := by
+  rcases hb1 with ⟨bx1l, bx1r, by1l, by1r, bz1l, bz1r⟩
+  rcases hb2 with ⟨bx2l, bx2r, by2l, by2r, bz2l, bz2r⟩
+  have hlt := four_m3_lt_ceiling hm1 hm2 hm3
+  have hg1 : Int.gcd a1 a2 = 1 := by
+    let g := Int.gcd a1 a2
+    obtain ⟨c1, hc1⟩ := Int.gcd_dvd_left a1 a2
+    obtain ⟨c2, hc2⟩ := Int.gcd_dvd_right a1 a2
+    have hc1' : a1 = (g : Int) * c1 := hc1
+    have hc2' : a2 = (g : Int) * c2 := hc2
+    have hg_pos : 0 < (g : Int) := by
+      have hne : g ≠ 0 := by intro h0; rw [h0] at hc1'; omega
+      dsimp [g]; omega
+    have hc1_pos : 0 < c1 := Int.pos_of_mul_pos_right (show 0 < (g : Int) * c1 by omega) hg_pos
+    have hc2_pos : 0 < c2 := Int.pos_of_mul_pos_right (show 0 < (g : Int) * c2 by omega) hg_pos
+    have hc1_le : c1 ≤ a1 := by have := Int.mul_le_mul_of_nonneg_right (show 1 ≤ (g : Int) by omega) (show 0 ≤ c1 by omega); omega
+    have hc2_le : c2 ≤ a2 := by have := Int.mul_le_mul_of_nonneg_right (show 1 ≤ (g : Int) by omega) (show 0 ≤ c2 by omega); omega
+    have hzx : c1 * x1 + c2 * x2 = 0 := by
+      rcases Int.mul_eq_zero.1 (show (g : Int) * (c1 * x1 + c2 * x2) = 0 by clear hmin; grind) with h | h <;> omega
+    have hzy : c1 * y1 + c2 * y2 = 0 := by
+      rcases Int.mul_eq_zero.1 (show (g : Int) * (c1 * y1 + c2 * y2) = 0 by clear hmin; grind) with h | h <;> omega
+    have hzz : c1 * z1 + c2 * z2 = 0 := by
+      rcases Int.mul_eq_zero.1 (show (g : Int) * (c1 * z1 + c2 * z2) = 0 by clear hmin; grind) with h | h <;> omega
+    have heq := hmin c1 c2 (by omega) hc1_le (by omega) hc2_le (by omega) hzx hzy hzz
+    have : (g : Int) * c1 = 1 * c1 := by omega
+    have : ((g : Int) - 1) * c1 = 0 := by clear hmin; grind
+    rcases Int.mul_eq_zero.1 this with h | h <;> omega
+  obtain ⟨u, v, huv⟩ := (int_gcd_eq_one_iff a1 a2).1 hg1
+  have bound_coord : ∀ c1 c2 : Int, -m3 ≤ c1 → c1 ≤ m3 → -m3 ≤ c2 → c2 ≤ m3 → c1 ≠ 0 →
+      a1 * c1 + a2 * c2 = 0 → a1 + a2 ≤ 2 * m3 := by
+    intro c1 c2 hc1l hc1r hc2l hc2r hc1ne hsum
+    have hc2ne : c2 ≠ 0 := by
+      intro h0; rw [h0, Int.mul_zero] at hsum
+      rcases Int.mul_eq_zero.1 (show a1 * c1 = 0 by omega) with h | h <;> omega
+    have hd1 : a1 ∣ c2 := int_dvd_of_dvd_mul_coprime (a := a2) ⟨v, u, by omega⟩ ⟨-c1, by clear hmin; grind⟩
+    have hd2 : a2 ∣ c1 := int_dvd_of_dvd_mul_coprime (a := a1) ⟨u, v, by omega⟩ ⟨-c2, by clear hmin; grind⟩
+    have ha1_le : a1 ≤ m3 := by
+      by_cases hp : 0 < c2
+      · have := Int.le_of_dvd hp hd1; omega
+      · have := Int.le_of_dvd (show 0 < -c2 by omega) (Int.dvd_neg.2 hd1); omega
+    have ha2_le : a2 ≤ m3 := by
+      by_cases hp : 0 < c1
+      · have := Int.le_of_dvd hp hd2; omega
+      · have := Int.le_of_dvd (show 0 < -c1 by omega) (Int.dvd_neg.2 hd2); omega
+    omega
+  have hnz1 : x1 ≠ 0 ∨ y1 ≠ 0 ∨ z1 ≠ 0 := by
+    by_cases hx : x1 = 0
+    · by_cases hy : y1 = 0
+      · by_cases hz' : z1 = 0
+        · exfalso
+          have := hmin 1 0 (by omega) (by omega) (by omega) (by omega) (by omega)
+            (by simp [hx]) (by simp [hy]) (by simp [hz'])
+          omega
+        · exact Or.inr (Or.inr hz')
+      · exact Or.inr (Or.inl hy)
+    · exact Or.inl hx
+  rcases hnz1 with hx1 | hy1 | hz1
+  · have := bound_coord x1 x2 (by omega) (by omega) (by omega) (by omega) hx1 hz.1; omega
+  · have := bound_coord y1 y2 (by omega) (by omega) (by omega) (by omega) hy1 hz.2.1; omega
+  · have := bound_coord z1 z2 (by omega) (by omega) (by omega) (by omega) hz1 hz.2.2; omega
+
+theorem min3_3d_lt_ceiling {m1 m2 m3 x1 y1 z1 x2 y2 z2 x3 y3 z3 a1 a2 a3 : Int}
+    (hm1 : 2 ≤ m1) (hm2 : m1 ≤ m2) (hm3 : m2 ≤ m3)
+    (hb1 : InBox3 m1 m2 m3 x1 y1 z1) (hb2 : InBox3 m1 m2 m3 x2 y2 z2) (hb3 : InBox3 m1 m2 m3 x3 y3 z3)
+    (ha1 : 0 < a1) (ha2 : 0 < a2) (ha3 : 0 < a3)
+    (hz : a1 * x1 + a2 * x2 + a3 * x3 = 0 ∧ a1 * y1 + a2 * y2 + a3 * y3 = 0 ∧ a1 * z1 + a2 * z2 + a3 * z3 = 0)
+    (hmin : ∀ b1 b2 b3 : Int, 0 ≤ b1 → b1 ≤ a1 → 0 ≤ b2 → b2 ≤ a2 → 0 ≤ b3 → b3 ≤ a3 → 0 < b1 + b2 + b3 →
+      b1 * x1 + b2 * x2 + b3 * x3 = 0 → b1 * y1 + b2 * y2 + b3 * y3 = 0 → b1 * z1 + b2 * z2 + b3 * z3 = 0 →
+      b1 = a1 ∧ b2 = a2 ∧ b3 = a3) :
+    a1 + a2 + a3 < Ceiling3D m1 m2 m3 := by
+  have h4lt := four_m2m3_lt_ceiling hm1 hm2 hm3
+  have h2lt := four_m3_lt_ceiling hm1 hm2 hm3
+  by_cases hyz : y1 * z2 - z1 * y2 ≠ 0
+  · have := min3_3d_proj_bound (by omega) hm3 hb1 hb2 hb3 ha1 ha2 ha3 hz hmin hyz; omega
+  · by_cases hxz : x1 * z2 - z1 * x2 ≠ 0
+    · have := min3_3d_proj_bound (m1 := m2) (m2 := m1) (m3 := m3) hm1 (by omega)
+        ⟨hb1.2.2.1, hb1.2.2.2.1, hb1.1, hb1.2.1, hb1.2.2.2.2.1, hb1.2.2.2.2.2⟩
+        ⟨hb2.2.2.1, hb2.2.2.2.1, hb2.1, hb2.2.1, hb2.2.2.2.2.1, hb2.2.2.2.2.2⟩
+        ⟨hb3.2.2.1, hb3.2.2.2.1, hb3.1, hb3.2.1, hb3.2.2.2.2.1, hb3.2.2.2.2.2⟩
+        ha1 ha2 ha3 ⟨hz.2.1, hz.1, hz.2.2⟩
+        (fun b1 b2 b3 h1 h2 h3 h4 h5 h6 hp hby hbx hbz => hmin b1 b2 b3 h1 h2 h3 h4 h5 h6 hp hbx hby hbz) hxz
+      have p : m1 * m3 ≤ m2 * m3 := Int.mul_le_mul_of_nonneg_right hm2 (by omega)
+      have h4a : 4 * m1 * m3 = 4 * (m1 * m3) := by clear hmin; grind
+      have h4b : 4 * m2 * m3 = 4 * (m2 * m3) := by clear hmin; grind
+      omega
+    · by_cases hxy : x1 * y2 - y1 * x2 ≠ 0
+      · have := min3_3d_proj_bound (m1 := m3) (m2 := m1) (m3 := m2) hm1 hm2
+          ⟨hb1.2.2.2.2.1, hb1.2.2.2.2.2, hb1.1, hb1.2.1, hb1.2.2.1, hb1.2.2.2.1⟩
+          ⟨hb2.2.2.2.2.1, hb2.2.2.2.2.2, hb2.1, hb2.2.1, hb2.2.2.1, hb2.2.2.2.1⟩
+          ⟨hb3.2.2.2.2.1, hb3.2.2.2.2.2, hb3.1, hb3.2.1, hb3.2.2.1, hb3.2.2.2.1⟩
+          ha1 ha2 ha3 ⟨hz.2.2, hz.1, hz.2.1⟩
+          (fun b1 b2 b3 h1 h2 h3 h4 h5 h6 hp hbz hbx hby => hmin b1 b2 b3 h1 h2 h3 h4 h5 h6 hp hbx hby hbz) hxy
+        have p1 : m1 * m2 ≤ m2 * m2 := Int.mul_le_mul_of_nonneg_right hm2 (by omega)
+        have p2 : m2 * m2 ≤ m2 * m3 := Int.mul_le_mul_of_nonneg_left hm3 (by omega)
+        have h4a : 4 * m1 * m2 = 4 * (m1 * m2) := by clear hmin; grind
+        have h4b : 4 * m2 * m3 = 4 * (m2 * m3) := by clear hmin; grind
+        omega
+      · -- Rank 1 (collinear): apply min1D_bound!
+        rcases hb1 with ⟨bx1l, bx1r, by1l, by1r, bz1l, bz1r⟩
+        rcases hb2 with ⟨bx2l, bx2r, by2l, by2r, bz2l, bz2r⟩
+        rcases hb3 with ⟨bx3l, bx3r, by3l, by3r, bz3l, bz3r⟩
+        have e12 : y1 * z2 - z1 * y2 = 0 ∧ x1 * z2 - z1 * x2 = 0 ∧ x1 * y2 - y1 * x2 = 0 := by omega
+        have e13 : y1 * z3 - z1 * y3 = 0 ∧ x1 * z3 - z1 * x3 = 0 ∧ x1 * y3 - y1 * x3 = 0 := by
+          refine ⟨?_, ?_, ?_⟩
+          · rcases Int.mul_eq_zero.1 (show a3 * (y1 * z3 - z1 * y3) = 0 by clear hmin; grind) with h | h <;> omega
+          · rcases Int.mul_eq_zero.1 (show a3 * (x1 * z3 - z1 * x3) = 0 by clear hmin; grind) with h | h <;> omega
+          · rcases Int.mul_eq_zero.1 (show a3 * (x1 * y3 - y1 * x3) = 0 by clear hmin; grind) with h | h <;> omega
+        have hnz : ∀ (x y z : Int), (x, y, z) ≠ (0, 0, 0) → x ≠ 0 ∨ y ≠ 0 ∨ z ≠ 0 := by
+          intro x y z hne
+          by_cases hx : x = 0
+          · by_cases hy : y = 0
+            · by_cases hz' : z = 0
+              · exact False.elim (hne (mk3_eq hx hy hz'))
+              · exact Or.inr (Or.inr hz')
+            · exact Or.inr (Or.inl hy)
+          · exact Or.inl hx
+        have hnz1 : x1 ≠ 0 ∨ y1 ≠ 0 ∨ z1 ≠ 0 := hnz x1 y1 z1 (by
+          intro h; have h1 := Prod.mk.inj h; have h2 := Prod.mk.inj h1.2
+          have := hmin 1 0 0 (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
+            (by simp [h1.1]) (by simp [h2.1]) (by simp [h2.2]); omega)
+        have hnz2 : x2 ≠ 0 ∨ y2 ≠ 0 ∨ z2 ≠ 0 := hnz x2 y2 z2 (by
+          intro h; have h1 := Prod.mk.inj h; have h2 := Prod.mk.inj h1.2
+          have := hmin 0 1 0 (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
+            (by simp [h1.1]) (by simp [h2.1]) (by simp [h2.2]); omega)
+        have hnz3 : x3 ≠ 0 ∨ y3 ≠ 0 ∨ z3 ≠ 0 := hnz x3 y3 z3 (by
+          intro h; have h1 := Prod.mk.inj h; have h2 := Prod.mk.inj h1.2
+          have := hmin 0 0 1 (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
+            (by simp [h1.1]) (by simp [h2.1]) (by simp [h2.2]); omega)
+        rcases hnz1 with hx1 | hy1 | hz1
+        · have hx2 : x2 ≠ 0 := by
+            intro h0; rw [h0] at e12
+            have hy2 : y2 = 0 := by rcases Int.mul_eq_zero.1 (show x1 * y2 = 0 by omega) with h | h; exact False.elim (hx1 h); exact h
+            have hz2 : z2 = 0 := by rcases Int.mul_eq_zero.1 (show x1 * z2 = 0 by omega) with h | h; exact False.elim (hx1 h); exact h
+            rcases hnz2 with h | h | h <;> contradiction
+          have hx3 : x3 ≠ 0 := by
+            intro h0; rw [h0] at e13
+            have hy3 : y3 = 0 := by rcases Int.mul_eq_zero.1 (show x1 * y3 = 0 by omega) with h | h; exact False.elim (hx1 h); exact h
+            have hz3 : z3 = 0 := by rcases Int.mul_eq_zero.1 (show x1 * z3 = 0 by omega) with h | h; exact False.elim (hx1 h); exact h
+            rcases hnz3 with h | h | h <;> contradiction
+          have h1d := min1D_bound (M := m3) (by omega) (by omega) hx1 (by omega) (by omega) hx2
+            (by omega) (by omega) hx3 ha1 ha2 ha3 hz.1
+            (fun b1 b2 b3 h1 h2 h3 h4 h5 h6 hp hbx => by
+              have hby : b1 * y1 + b2 * y2 + b3 * y3 = 0 := by
+                rcases Int.mul_eq_zero.1 (show x1 * (b1 * y1 + b2 * y2 + b3 * y3) = 0 by clear hmin; grind) with h | h
+                · exact False.elim (hx1 h)
+                · exact h
+              have hbz : b1 * z1 + b2 * z2 + b3 * z3 = 0 := by
+                rcases Int.mul_eq_zero.1 (show x1 * (b1 * z1 + b2 * z2 + b3 * z3) = 0 by clear hmin; grind) with h | h
+                · exact False.elim (hx1 h)
+                · exact h
+              exact hmin b1 b2 b3 h1 h2 h3 h4 h5 h6 hp hbx hby hbz)
+          omega
+        · have hy2 : y2 ≠ 0 := by
+            intro h0; rw [h0] at e12
+            have hx2 : x2 = 0 := by rcases Int.mul_eq_zero.1 (show y1 * x2 = 0 by omega) with h | h; exact False.elim (hy1 h); exact h
+            have hz2 : z2 = 0 := by rcases Int.mul_eq_zero.1 (show y1 * z2 = 0 by omega) with h | h; exact False.elim (hy1 h); exact h
+            rcases hnz2 with h | h | h <;> contradiction
+          have hy3 : y3 ≠ 0 := by
+            intro h0; rw [h0] at e13
+            have hx3 : x3 = 0 := by rcases Int.mul_eq_zero.1 (show y1 * x3 = 0 by omega) with h | h; exact False.elim (hy1 h); exact h
+            have hz3 : z3 = 0 := by rcases Int.mul_eq_zero.1 (show y1 * z3 = 0 by omega) with h | h; exact False.elim (hy1 h); exact h
+            rcases hnz3 with h | h | h <;> contradiction
+          have h1d := min1D_bound (M := m3) (by omega) (by omega) hy1 (by omega) (by omega) hy2
+            (by omega) (by omega) hy3 ha1 ha2 ha3 hz.2.1
+            (fun b1 b2 b3 h1 h2 h3 h4 h5 h6 hp hby => by
+              have hbx : b1 * x1 + b2 * x2 + b3 * x3 = 0 := by
+                rcases Int.mul_eq_zero.1 (show y1 * (b1 * x1 + b2 * x2 + b3 * x3) = 0 by clear hmin; grind) with h | h
+                · exact False.elim (hy1 h)
+                · exact h
+              have hbz : b1 * z1 + b2 * z2 + b3 * z3 = 0 := by
+                rcases Int.mul_eq_zero.1 (show y1 * (b1 * z1 + b2 * z2 + b3 * z3) = 0 by clear hmin; grind) with h | h
+                · exact False.elim (hy1 h)
+                · exact h
+              exact hmin b1 b2 b3 h1 h2 h3 h4 h5 h6 hp hbx hby hbz)
+          omega
+        · have hz2 : z2 ≠ 0 := by
+            intro h0; rw [h0] at e12
+            have hx2 : x2 = 0 := by rcases Int.mul_eq_zero.1 (show z1 * x2 = 0 by omega) with h | h; exact False.elim (hz1 h); exact h
+            have hy2 : y2 = 0 := by rcases Int.mul_eq_zero.1 (show z1 * y2 = 0 by omega) with h | h; exact False.elim (hz1 h); exact h
+            rcases hnz2 with h | h | h <;> contradiction
+          have hz3 : z3 ≠ 0 := by
+            intro h0; rw [h0] at e13
+            have hx3 : x3 = 0 := by rcases Int.mul_eq_zero.1 (show z1 * x3 = 0 by omega) with h | h; exact False.elim (hz1 h); exact h
+            have hy3 : y3 = 0 := by rcases Int.mul_eq_zero.1 (show z1 * y3 = 0 by omega) with h | h; exact False.elim (hz1 h); exact h
+            rcases hnz3 with h | h | h <;> contradiction
+          have h1d := min1D_bound (M := m3) (by omega) (by omega) hz1 (by omega) (by omega) hz2
+            (by omega) (by omega) hz3 ha1 ha2 ha3 hz.2.2
+            (fun b1 b2 b3 h1 h2 h3 h4 h5 h6 hp hbz => by
+              have hbx : b1 * x1 + b2 * x2 + b3 * x3 = 0 := by
+                rcases Int.mul_eq_zero.1 (show z1 * (b1 * x1 + b2 * x2 + b3 * x3) = 0 by clear hmin; grind) with h | h
+                · exact False.elim (hz1 h)
+                · exact h
+              have hby : b1 * y1 + b2 * y2 + b3 * y3 = 0 := by
+                rcases Int.mul_eq_zero.1 (show z1 * (b1 * y1 + b2 * y2 + b3 * y3) = 0 by clear hmin; grind) with h | h
+                · exact False.elim (hz1 h)
+                · exact h
+              exact hmin b1 b2 b3 h1 h2 h3 h4 h5 h6 hp hbx hby hbz)
+          omega
+

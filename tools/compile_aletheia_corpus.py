@@ -78,6 +78,7 @@ EXCLUDED_DIR_NAMES: frozenset[str] = frozenset({
     "node_modules",
     "__pycache__",
     ".venv",
+    "venv",
     "target",
     "repos",
     "private-publish",
@@ -1389,8 +1390,12 @@ def scrub_bytes(
 
             return _repl
 
-        new_buf = rule.pattern.sub(_make_sub(rule, tag), buf)
-        if new_buf is not buf:
+        sub_fn = _make_sub(rule, tag)
+        passes = 16 if (rule.left_word_boundary and rule.mode == "replace_all") else 1
+        for _ in range(passes):
+            new_buf = rule.pattern.sub(sub_fn, buf)
+            if new_buf == buf:
+                break
             buf = new_buf
             low_buf = None
 

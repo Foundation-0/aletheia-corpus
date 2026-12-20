@@ -1,0 +1,16 @@
+# FINDINGS — Quadratic-Orbit 3x3 Hankel Minor Exact p-adic Valuations
+- **Verdict:** VERIFIED_PASS (Lean 4.36.0 Pure-Init, `leanchecker -v` & `--fresh` PASS, 3x R4 Python PASS, 0-leak `apros` PR staged locally — NOT pushed).
+- **Main Result:** For $u_0=v$, $u_{n+1}=qu_n(1+u_n)$ ($q,v\ne0$), every $3\times3$ Hankel minor on $i<j<k$, $r<s<t$ satisfies $D=q^E v^6(dm-2)$ ($E=3i+2j+k+3r+2s+t$) for every $d\mid\gcd(q,v)$, giving universal non-singularity for $\gcd(q,v)>2$ and $\nu_p(D)=E\nu_p(q)+6\nu_p(v)+\nu_p(2)$ for every odd prime $p\mid\gcd(q,v)$ and for $p=2$ when $4\mid\gcd(q,v)$.
+- **Lean 4.36.0 (`QuadraticOrbitHankel.lean`, `import Init` only):** `-DwarningAsError=true` EXIT 0; `leanchecker -v` & `--fresh` EXIT 0.
+- **Theorems & Axioms:** 19/19 public theorems audited (`CheckAxioms.lean`), preserving all 11 verbatim base theorems and adding `hankel_ne_zero`, `hankel_odd_prime_val`, `hankel_dyadic_val`, `dyadic_sharpness_witness` ($\nu_2=19\ne15$ at $q=6,v=2$), and `chebyshev_orbit` ($1+2u_n=T_{2^n}(1+2v)$); axioms $\subseteq$ `[propext, Classical.choice, Quot.sound]`; 0 forbidden keywords.
+- **Exact-Z Oracle (`verify_hankel_padic.py`, 3x R4):** byte-identical PASS (`4800 4400 12`: 4,800 congruences, 4,400 valuations, 12/12 weight mutations rejected) across `-I -B`, `-I -O -B`, `-I -B -W error`; 0 AST `Assert`, 0 floats.
+- **SOP-27 Peel (`SOP27_PEEL.md`):** Constant `2` is the $t^2$-coefficient of $t(1+t)^2$ via discrete Taylor Vandermonde extraction; sharp dyadic wall at $\gcd(q,v)=2$; direct $4\times4$ probe uncovers $E_4=(4i_0+3i_1+2i_2+i_3)+(4j_0+3j_1+2j_2+j_3)$, $v^{10}$, and a new prime wall at $p=5$ ($5\mid C_4$). **`LPI174_ESCALATE: YES`**.
+- **Staged PR (NOT pushed):** `/tmp/pr_math0_hankel_padic` | branch `feat/quadratic-orbit-hankel-minor-valuations` | commit `1641eb69facd6728a38d59c64408ab1848633d6d` (`Ahraz Arifuddin <ahraz.arifuddin@gmail.com>`, `studies/quadratic-orbit-hankel-valuations/`, 6 files, 0 `.olean`).
+- **Companions:** `PR_BODY.md`, `HEADLINER_ENTRY.json` (6-key & `build_site.check_records` PASS, 0 leaks), `SOP27_PEEL.md` in `verified/`.
+- **SHA-256 Receipts:**
+  - `QuadraticOrbitHankel.lean`: `ac5dfbb58940352e68760fd985ae544f535a30e04f2ab84062e6811621c349c9`
+  - `CheckAxioms.lean`: `d719f0bdbe2e7bf174e941b90e46b5a32272c263c190b38790a3906a41f339b4`
+  - `verify_hankel_padic.py`: `5a9e57284726ecce09ba5610e96cbf18e2a56d9633501dc3edb7f8953cccdc05`
+  - `README.md`: `3af6b35891f10f42c6b305b4eb8641a4004b4f818fccc231edadc48834ebd8ec`
+  - `PR_BODY.md`: `a75bb803b6c0da58665a9999e9418f0260157ccb73736b67776beeab8a4799f0`
+  - `HEADLINER_ENTRY.json`: `8668a7ca8a2a0ffc25bed1fd74baaa67f9908e8259f51620fac7ac7f13f5faef` | `SOP27_PEEL.md`: `46eb9511978e69be304d38808e681fbb888db6824bb214bb9291c9fb26e38045`

@@ -1,0 +1,19 @@
+# Executive Brief: `Foundation-0/math0` PR #211 & PR #270 (`LPI-179`)
+
+- **Portals (read-only archived, 100% `SHA256SUMS` PASS):**
+  - **PR #211** (`@abu-aska`, OPEN, `87d4800f`, 35 files): `post-abc-frontier-atlas` (H10-2V / NP short curve certificates from poly-shape `siegel_effective`/`mordell_effective`, Lean 4.36.0 `WaringIdeal` $k \ge 2^{2^{113}+6}$, exact 17-check prize ladder, 60-target atlas + GRH-flavour matrix) + `erdos-373-artin-closures` (Lean 4.36.0 compositions over `abc-lean@6b1a33c` for Erdős #373, Artin primitive roots via 3-line `HooleyHypothesis` bridge, and Pillai crediting our `HallPillai.lean`).
+  - **PR #270** (`@zero-aska`, DRAFT, `eadd2fa1`, 16 files): `cross-field-bridges` surveying 58 open PRs + 57 merged studies (`main@b56aa33`): 5 verified exact bridges (`R1` SIS $\mu(n,R,k) \leftrightarrow D_q(C_n^R)$, `R2` 3-col IP Graver $4mn-\delta$, `R3` 2-adic/$p$-adic NCGs, `R4` Ising $\max_J E_0 = -|E|+2F(G)$, `R5` Floquet/ABCD Bernstein stability), 10 stated (`S1–S10`), 7 vocabulary-only kills.
+- **Verification (0 floats, 0 bare asserts, 3-mode R4 parity PASS):**
+  - PR #211: `ladder.py --check` 17/17 PASS; upstream `lsernau/abc-lean@6b1a33c` `{Siegel,Mordell,Abc,SumProduct}.lean` signatures match verbatim; 0 `sorry`/extra axioms.
+  - PR #270: `./verify.sh verification/checks` **5/5 ALL OK** (`3m5.1s`, byte-identical 3-mode hashes).
+  - Our `verify_our_leads.py` (`600dbbda...`, 3-mode PASS): proves & verifies 3 brand-new results!
+- **Law-4 Prior-Art & Overlap Catches:**
+  - `markprizmic1-source/{erdos373-lean,artin-lean}` already closed BOTH via OpenAI (Dec 15–16, 2026), and our own **`math0#224`** already closed `Erdos373` PNT-free over `abc-lean` — PR #211's genuine novelty (`N1`) is independent Alpöge–Sernau **Artin** closure, `CURVES_SHORT_CERTIFICATES` (absent from `amosturchet/0812-consequences`), and parametric `MahlerWaring.lean`.
+  - PR #270 caught real prior-art gaps in our PRs: Kuhlmann–Oertel–Wengiel/Xu (`#208`), Anashin/Larin/Wang–Qi (`#216`/`#231`), Gadouleau–Zeng (`#244`/`#256`), and Turturean `arXiv:2611.09773` (`#209`/`#266`).
+- **Original Discoveries & Deepest Convergences (`verify_our_leads.py`):**
+  1. **R1 Infinite $m$-Adic Minkowski Peak Theorem:** CRT/SNF proves K-method = discrete Lonely Runner for ALL $n,R,k=R+1$; $c=(1,m,\dots,m^R)$ attains $\mu(m^{R+1},R,R+1)=m^R$ ($q^{R+1}=n^R$) $\implies D_{m^R}(C_{m^{R+1}-1}^R)=R+1, D_{m^R}(C_{m^{R+1}}^R)=R+2$ ($\forall m\ge 2,R\ge 1$), all-$R\ge 2$ isolated dyadic peaks at $2^{R+1}$, universal divisor ceiling $\mu \le \lfloor d/2\rfloor(n/d)$, AND a brand-new ternary peak $D_9(C_{26}^2)=3, D_9(C_{27}^2)=4, D_9(C_{28}^2)=3$!
+  2. **R3 $p \mid c$ Resolution:** $x - x^p \equiv 0 \pmod p$ identically $\implies F(x) \equiv x + pa_0 \pmod{p^2}\;\forall c \in \mathbb{Z}$ (1,620/1,620 orbits PASS); `p ∤ c` is needed only for Vandermonde valuations.
+  3. **`#268` $\times$ PR #211 Collapse:** Our `projAtlas` witness `(n=2, l=13, r=1191, B_exp=43)` cuts PR #211 Waring $E(2): 113 \to \mathbf{86}$ ($k \ge 2^{2^{86}+6}$, $2^{27}\times$ $\log_2 D$ drop) and Pillai $E(5): 149 \to \mathbf{110}$ ($2^{39}\times$).
+- **SOP-19/16:** PR #211 RAG hits `w13z` Pell–Lagarias certs + `w4e` Stepanov + `T1` Bayt al-Ḥikma (`0/7` kw); PR #270 hits **5/7 pillars** + `stat-mech-ising-certs` + `vp-vnp` propagation.
+- **Top 4 Strikes:** (1) Pure-`Init` Lean PR for the infinite $m$-adic Minkowski / Lonely-Runner peak theorem; (2) `#268` $\times$ PR #211 Waring `E(2)=86` & Pillai `E(5)=110` fusion PR + peer review; (3) `LPI-178` Ping-Pong on Witt $\mathbb{F}_p$-rank (`r=512(l+3)`), Witt–Padé Mahler, & Lagarias Pell NP closure; (4) Extend PR #270 `R2`/`S1`/`S2`/`S7` with `#263`, `#266`, `#267`, `continuum#90`.
+- **Full Report:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/portals/math0_pr211_270/REPORT.md`

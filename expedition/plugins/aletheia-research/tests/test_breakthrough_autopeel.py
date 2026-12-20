@@ -31,6 +31,7 @@ from typing import Any, Callable
 PLUGIN = Path(__file__).resolve().parent.parent
 SCRIPT = PLUGIN / "scripts" / "breakthrough_autopeel_check.py"
 TRIGGER = "[ALETHEIA AUTO-SOP27 TRIGGER] Unpeeled breakthrough detected: "
+SURPRISE_TRIGGER = "[ALETHEIA AUTO-SOP27 SURPRISE/FALSE-BEDROCK TRIGGER]"
 CERT = "CERT_SHA256=" + "c" * 64 + "\n"
 
 
@@ -79,8 +80,14 @@ class Sandbox:
         return env
 
     def run(self, args: list[str], stdin: str = "", role: str = "root") -> tuple[int, str]:
+        flags = ["-I", "-B"]
+        if sys.flags.optimize:
+            flags.append("-O")
+        if sys.warnoptions:
+            for option in sys.warnoptions:
+                flags.extend(("-W", option))
         proc = subprocess.run(
-            [sys.executable, "-I", "-B", str(SCRIPT), *args],
+            [sys.executable, *flags, str(SCRIPT), *args],
             input=stdin,
             capture_output=True,
             text=True,
@@ -364,12 +371,94 @@ def test_prose_agnostic_second_order_emergence_and_bedrock_stop(sb: Sandbox) -> 
     _check("bedrock_wave__emergence" not in by_id, f"bedrock stop marker ignored: {by_id}")
 
 
+def test_surprise_markers_and_controls(sb: Sandbox) -> None:
+    json_markers = ("FALSIFIED", "PARTIAL", "SURPRISE", "KILL", "KILLED", "ANOMALY", "KILL_GATE_TRIPPED")
+    summary_markers = ("FALSIFIED", "PARTIAL", "CAVEAT", "MISMATCH", "FALSE_BEDROCK_SUSPECT", "stalled wall", "unexpected")
+    for i, marker in enumerate(json_markers):
+        sb.write(f"v{i}/STAGE1_TEST_VERDICT.json", json.dumps({"result": {"verdict": marker}}))
+    for i, marker in enumerate(summary_markers):
+        sb.write(f"s{i}/SUMMARY_TEST.md", f"# Result\n{marker}\n")
+    sb.write("pass/STAGE1_VERDICT.json", '{"verdict":"PASS","kill_gates":{"ANOMALY":true}}')
+    sb.write("pass/SUMMARY_TEST.md", "All matched controls passed.")
+    sb.write("failed/STAGE1_VERDICT.json", '{"overall_verdict":"FAIL"}')
+    sb.write("tripped/STAGE1_VERDICT.json", '{"kill_gate_tripped":true}')
+    sb.write("passing/STAGE1_VERDICT.json", '{"verdict":"PASS","kill_gate_tripped":false}')
+    sb.write("stale/SUMMARY_TEST.md", "FALSIFIED", age_hours=96)
+    sb.write("sop26_fix/SUMMARY_FIX.md", "FALSE_BEDROCK_SUSPECT")
+    sb.write("legacy/positive_receipt.txt", "VERDICT=N1\n")
+    res = sb.scan()
+    expected = {f"v{i}__surprise" for i in range(len(json_markers))} | {f"s{i}__surprise" for i in range(len(summary_markers))}
+    expected.update(("failed__surprise", "tripped__surprise"))
+    _check(set(_ids(res["unpeeled"])) == expected | {"legacy"}, f"wrong surprise detection: {res}")
+    _check(res["breakthrough_clusters"] == 1 and res["surprise_clusters"] == len(expected), "incorrect counts")
+    _check(sb.run(["--scan", "--strict"])[0] == 1, "strict scan must flag surprise debt")
+
+
+def test_surprise_hook_and_clearance(sb: Sandbox) -> None:
+    sb.write("mixed/positive_receipt.txt", "VERDICT=N1\n")
+    sb.write("mixed/COMPANION_AND_KMS_ANALYSIS.md", "# Existing breakthrough companion")
+    sb.write("mixed/FALSE_BEDROCK_PEEL_OLD.md", "# Old peel", age_hours=1)
+    artifact = sb.write("mixed/STAGE1_TEST_VERDICT.json", '{"verdict":"FALSIFIED"}')
+    _check(_ids(sb.scan()["unpeeled"]) == ["mixed__surprise"], "legacy or stale peel cleared surprise")
+    _check(sb.hook("posttool", {"toolCall": {"name": "write_file", "args": {"TargetFile": str(artifact)}}}) == {}, "posttool contract")
+    _check(sb.hook("preinvocation", {}, role="worker") == {}, "worker consumed surprise alert")
+    messages = _messages(sb.hook("preinvocation", {}))
+    _check(len(messages) == 1 and SURPRISE_TRIGGER in messages[0], f"missing surprise trigger: {messages}")
+    for marker in ("T1", "T2", "T3", "T4", "FALSE_BEDROCK_SUSPECT"):
+        _check(marker in messages[0], f"missing sieve requirement {marker}")
+    _check(sb.hook("preinvocation", {}) == {}, "duplicate surprise alert")
+    artifact.write_text('{"verdict":"PARTIAL"}', encoding="utf-8")
+    _check(SURPRISE_TRIGGER in "\n".join(_messages(sb.hook("preinvocation", {}))), "revision did not re-alert")
+    sb.write("mixed/FALSE_BEDROCK_PEEL_NEW.md", "# T1–T4 peel")
+    _check(sb.scan()["unpeeled_count"] == 0, "fresh false-bedrock companion did not clear")
+    sb.write("SUMMARY_ROOT.md", "MISMATCH")
+    sb.write("SOP27_WHY_PEEL_ROOT.md", "# T1–T4 peel")
+    _check(sb.scan()["unpeeled_count"] == 0, "root-level topic companion did not clear")
+
+
+def test_deep_surprise_pending(sb: Sandbox) -> None:
+    artifact = sb.write("deep/a/b/c/STAGE1_VERDICT.json", '{"verdict":"KILL_GATE_TRIPPED"}')
+    payload = {"toolCall": {"name": "write_file", "args": {"TargetFile": str(artifact)}}}
+    _check(sb.hook("posttool", payload) == {}, "deep surprise posttool failed")
+    _check(SURPRISE_TRIGGER in "\n".join(_messages(sb.hook("preinvocation", {}))), "deep surprise not delivered")
+    _check(sb.hook("preinvocation", {}) == {}, "deep surprise repeated")
+    artifact.write_text('{"verdict":"SURPRISE"}', encoding="utf-8")
+    sb.hook("posttool", payload)
+    sb.write("deep/a/b/c/SOP27_WHY_PEEL_TEST.md", "# T1–T4 peel")
+    _check(sb.hook("preinvocation", {}) == {}, "deep companion failed to cancel pending surprise")
+
+
+def test_coupled_triggers(sb: Sandbox) -> None:
+    sb.write("coupled/REPORT_TEST.md", "N1 exact\nVERDICT=PARTIAL\n")
+    message = "\n".join(_messages(sb.hook("preinvocation", {})))
+    _check(TRIGGER in message and SURPRISE_TRIGGER in message, "mixed result must emit both triggers")
+    sb.write("coupled/FALSE_BEDROCK_PEEL_TEST.md", "# T1–T4 peel")
+    _check(_ids(sb.scan()["unpeeled"]) == ["coupled"], "surprise companion changed breakthrough clearance")
+    sb.write("coupled/SOP27_WHY_PEEL_TEST.md", "# L0–L5 peel")
+    _check(sb.scan()["unpeeled_count"] == 0, "coupled peels failed to clear")
+
+
+def test_surprise_baseline(sb: Sandbox) -> None:
+    old = sb.write("old/REPORT_TEST.md", "N1 exact\nPARTIAL\n")
+    os.utime(old, (MOD.SURPRISE_BASELINE_TS - 1, MOD.SURPRISE_BASELINE_TS - 1))
+    sb.write("new/REPORT_TEST.md", "UNEXPECTED\n")
+    result = sb.scan()
+    _check(_ids(result["unpeeled"]) == ["new__surprise", "old"], "baseline must filter only historical surprises")
+    rc, out = sb.run(["--scan", "--json", "--include-historical-surprises"])
+    _check(rc == 0 and "old__surprise" in _ids(json.loads(out)["unpeeled"]), "historical opt-in failed")
+
+
 TESTS: list[Callable[[Sandbox], None]] = [
     test_positive_detection,
     test_negative_filters,
     test_verify_3x_i_and_report_prefix_regression,
     test_same_pass_peel_rejected_and_second_order_emergence_triggers,
     test_prose_agnostic_second_order_emergence_and_bedrock_stop,
+    test_surprise_markers_and_controls,
+    test_surprise_baseline,
+    test_surprise_hook_and_clearance,
+    test_deep_surprise_pending,
+    test_coupled_triggers,
     test_clearance_by_treatise,
     test_preinvocation_one_shot_dedup,
     test_worker_role_silent_and_non_consuming,

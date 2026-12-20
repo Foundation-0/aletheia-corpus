@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """
-`scripts/breakthrough_autopeel_check.py`: Aletheia `LPI-108` Automated SOP-27 Why-Peel Trigger.
+`scripts/breakthrough_autopeel_check.py`: Aletheia `LPI-108` / `LPI-160` SOP-27 Why-Peel Trigger.
 
 Every newly landed `N1`/`N2`/`B2+` breakthrough must be followed by SOP-27 Recursive Why-Peeling
 (L0->L5), LPI-95 5-Lens Neighbor Excavation (U-1..U-5), an exact-Q verifier and an LPI-103
 target-repo `FUTURE_BACK_UNLOCKS.md` WITHOUT the PI having to ask. This script detects
 breakthrough receipts that have no Why-Peel treatise yet and nudges the agent exactly once.
+Unexpected results also require SOP-25 x SOP-27 peeling and the four-test false-bedrock sieve.
+Stage-1 verdict JSON, summaries and existing receipt formats are checked for surprise markers.
+Surprise debt has its own cluster ID and requires a fresh SOP27_WHY_PEEL or FALSE_BEDROCK_PEEL
+companion. The hook prompts for the sieve; file detection does not certify a bedrock proof.
 
 Modes:
   --scan [--json] [--strict]       Read-only summary of peeled vs unpeeled breakthroughs
@@ -41,6 +45,7 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 import hashlib
+from itertools import chain
 import json
 import os
 from pathlib import Path
@@ -58,6 +63,8 @@ ENV_ROOT = "ALETHEIA_AUTOPEEL_ROOT"
 ENV_STATE = "ALETHEIA_AUTOPEEL_STATE"
 ENV_ROLE = "ALETHEIA_AUTOPEEL_ROLE"
 
+SURPRISE_BASELINE_UTC = "2026-12-19T04:00:00Z"
+SURPRISE_BASELINE_TS = datetime.strptime(SURPRISE_BASELINE_UTC, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
 DEFAULT_LOOKBACK_HOURS = 72.0
 MAX_DEPTH = 3
 SCAN_BUDGET_S = 1.2
@@ -108,7 +115,8 @@ _NEG_PATH_TOKENS = (
 )
 _SKIP_DIRS = frozenset({".git", ".lake", "node_modules", "__pycache__", ".venv", "venv", ".cache"})
 _RELEVANT_ARG_RE = re.compile(
-    r"_receipt\.txt|_CERT\.json|_REPORT\.md|REPORT_[^/\s]+\.md|FULL_PAPER_DOSSIER|WHY_PEEL|COMPANION_AND_KMS|scratch",
+    r"_receipt\.txt|_CERT\.json|_REPORT\.md|REPORT_[^/\s]+\.md|FULL_PAPER_DOSSIER|WHY_PEEL|COMPANION_AND_KMS|scratch"
+    r"|STAGE1_[^/\s]*VERDICT[^/\s]*\.json|SUMMARY_[^/\s]+\.md|FALSE_BEDROCK_PEEL",
     re.IGNORECASE,
 )
 _PATH_ARG_KEYS = ("targetfile", "absolutepath", "path", "file_path", "filepath", "target_file")
@@ -136,6 +144,16 @@ _BEDROCK_STOP_RE = re.compile(
 )
 _TERMINAL_PEEL_RE = re.compile(r"(?:_D2|_DEPTH2|_EMERGENCE)(?=\.md\Z)", re.IGNORECASE)
 _PEEL_NOISE_TOKENS = ("sop26_", "palomar_", "aletheia_corpus", "autopeel", "auto_sop27")
+_STAGE1_VERDICT_RE = re.compile(r"STAGE1_.*VERDICT.*\.json\Z", re.IGNORECASE)
+_SUMMARY_RE = re.compile(r"SUMMARY_.+\.md\Z", re.IGNORECASE)
+_SURPRISE_RE = re.compile(
+    r"(?<![A-Za-z0-9])(?:FALSIFIED|KILLED|PARTIAL|SURPRISE|ANOMALY|MISMATCH|UNEXPECTED|"
+    r"FALSE[_ -]BEDROCK(?:[_ -]SUSPECT)?|KILL[_ -]GATE[_ -]TRIPPED|STALLED[_ -]WALL)(?![A-Za-z0-9])",
+    re.IGNORECASE,
+)
+_KILL_RE = re.compile(r"(?<![A-Za-z0-9_])KILL\b(?![ _-]GATES?\b)", re.IGNORECASE)
+_CAVEAT_RE = re.compile(r"\bCAVEATS?\b", re.IGNORECASE)
+_FAIL_VERDICT_RE = re.compile(r"\AFAIL(?:ED|URE)?(?![A-Za-z0-9])", re.IGNORECASE)
 
 
 def _detect_peel_emergences(path: Path, ptxt: str, peel_mtime: float) -> list[str]:
@@ -179,6 +197,14 @@ TRIGGER_TEMPLATE = (
     "[ALETHEIA AUTO-SOP27 TRIGGER] Unpeeled breakthrough detected: {cid} ({artifact}). "
     "Automatically launch SOP-27 Recursive Why-Peeling (L0->L5) + LPI-95 5-Lens Neighbor Excavation "
     "(U-1..U-5) + exact-Q verifier + LPI-103 target-repo FUTURE_BACK_UNLOCKS.md without waiting for PI prompt."
+)
+SURPRISE_TRIGGER_TEMPLATE = (
+    "[ALETHEIA AUTO-SOP27 SURPRISE/FALSE-BEDROCK TRIGGER] Unpeeled unexpected result: {cid} ({artifact}). "
+    "Immediately apply SOP-25 x SOP-27 recursive Why-Peeling and the four-test false-bedrock sieve: "
+    "T1 prototype/capacity/bug split, T2 basis/metric/representation swap, T3 dual/quotient/inversion flip, "
+    "T4 explicit true-bedrock certificate. Without T4 tag FALSE_BEDROCK_SUSPECT and keep peeling. "
+    "Record the tested layers and certificate or open boundary in SOP27_WHY_PEEL_*.md or FALSE_BEDROCK_PEEL_*.md "
+    "in the cluster, without waiting for PI prompt."
 )
 
 
@@ -224,11 +250,17 @@ def _is_candidate_name(name: str) -> bool:
         or name.endswith("_REPORT.md")
         or (name.startswith("REPORT_") and name.endswith(".md"))
         or name == "FULL_PAPER_DOSSIER.md"
+        or bool(_STAGE1_VERDICT_RE.fullmatch(name))
+        or bool(_SUMMARY_RE.fullmatch(name))
     )
 
 
 def _is_peel_name(name: str) -> bool:
     return name.endswith(".md") and ("WHY_PEEL" in name.upper() or name == "COMPANION_AND_KMS_ANALYSIS.md")
+
+
+def _is_surprise_peel_name(name: str) -> bool:
+    return name.upper().startswith(("SOP27_WHY_PEEL_", "FALSE_BEDROCK_PEEL_")) and name.lower().endswith(".md")
 
 
 def _is_terminal_peel_name(name: str) -> bool:
@@ -308,6 +340,44 @@ def classify_text(text: str) -> list[str]:
     return found
 
 
+def classify_surprise(name: str, text: str) -> list[str]:
+    """Detect result markers, ignoring JSON field names such as kill_gates."""
+    if any(neg in text for neg in _NEG_CONTENT):
+        return []
+    found: set[str] = set()
+    if name.lower().endswith(".json"):
+        try:
+            values = [json.loads(text)]
+        except (ValueError, RecursionError):
+            return []
+        parts = []
+        while values:
+            value = values.pop()
+            if isinstance(value, dict):
+                values.extend(value.values())
+                if _STAGE1_VERDICT_RE.fullmatch(name):
+                    for key, result in value.items():
+                        key = key.lower()
+                        if key.endswith(("verdict", "status", "outcome", "result")) and isinstance(result, str):
+                            if _FAIL_VERDICT_RE.match(result):
+                                found.add("FAIL")
+                        if key == "kill_gate_tripped" and result is True:
+                            found.add("KILL_GATE_TRIPPED")
+                        if key in ("overall_pass", "all_checks_pass") and result is False:
+                            found.add("FAIL")
+            elif isinstance(value, list):
+                values.extend(value)
+            elif isinstance(value, str):
+                parts.append(value)
+        text = "\n".join(parts)
+    found.update(match.group().upper().replace("-", "_").replace(" ", "_") for match in _SURPRISE_RE.finditer(text))
+    if _KILL_RE.search(text):
+        found.add("KILL")
+    if _SUMMARY_RE.fullmatch(name) and _CAVEAT_RE.search(text):
+        found.add("CAVEAT")
+    return sorted(found)
+
+
 # ---------------------------------------------------------------------------
 # Filesystem walk (bounded depth, no symlink following, hard time budget)
 # ---------------------------------------------------------------------------
@@ -324,6 +394,8 @@ def _walk(root: Path, deadline: float) -> Iterable[tuple[Path, tuple[str, ...], 
         except OSError:
             continue
         for entry in entries:
+            if time.monotonic() > deadline:
+                return
             name = entry.name
             try:
                 if entry.is_symlink():
@@ -332,7 +404,9 @@ def _walk(root: Path, deadline: float) -> Iterable[tuple[Path, tuple[str, ...], 
                     if len(rel) + 1 < MAX_DEPTH and name not in _SKIP_DIRS and not name.startswith("."):
                         stack.append((Path(entry.path), rel + (name,)))
                     continue
-                if entry.is_file(follow_symlinks=False) and (_is_candidate_name(name) or _is_peel_name(name)):
+                if entry.is_file(follow_symlinks=False) and (
+                    _is_candidate_name(name) or _is_peel_name(name) or _is_surprise_peel_name(name)
+                ):
                     yield Path(entry.path), rel + (name,), entry.stat(follow_symlinks=False)
             except OSError:
                 continue
@@ -351,6 +425,7 @@ def _find_peel_in_dir(
     *,
     min_mtime: float | None = None,
     exclude_rel: str | None = None,
+    surprise: bool = False,
 ) -> str | None:
     stack: list[tuple[Path, int]] = [(cluster_dir, 0)]
     while stack:
@@ -363,10 +438,13 @@ def _find_peel_in_dir(
         except OSError:
             continue
         for entry in entries:
+            if time.monotonic() > deadline:
+                return None
             try:
                 if entry.is_symlink():
                     continue
-                if entry.is_file(follow_symlinks=False) and _is_peel_name(entry.name):
+                is_peel = _is_surprise_peel_name(entry.name) if surprise else _is_peel_name(entry.name)
+                if entry.is_file(follow_symlinks=False) and is_peel:
                     rel_hit = Path(entry.path).relative_to(cluster_dir).as_posix()
                     if exclude_rel is not None and rel_hit == exclude_rel:
                         continue
@@ -462,8 +540,9 @@ def scan(
     extra_paths: Sequence[Path] = (),
     now: float | None = None,
     budget_s: float = SCAN_BUDGET_S,
+    include_historical_surprises: bool = False,
 ) -> dict[str, Any]:
-    """Classify recent breakthroughs under `root` as peeled / unpeeled. Never writes state."""
+    """Classify recent breakthroughs and surprises as peeled / unpeeled. Never writes state."""
     t0 = time.monotonic()
     deadline = t0 + budget_s
     root = (root or default_root()).expanduser()
@@ -482,29 +561,36 @@ def scan(
         root_ok = root.is_dir() and not root.is_symlink()
     except OSError:
         root_ok = False
-    if root_ok:
-        items.extend(_walk(root, deadline))
+    root_resolved = root.resolve() if root_ok else None
+    seen: set[tuple[str, ...]] = set()
+    for extra in extra_paths:
         if time.monotonic() > deadline:
             truncated = True
-    seen = {p for p, _r, _s in items}
-    root_resolved = root.resolve() if root_ok else None
-    for extra in extra_paths:
+            break
         try:
             ep = Path(extra)
-            if root_resolved is None or ep in seen or ep.is_symlink() or not ep.is_file():
+            if root_resolved is None or ep.is_symlink() or not ep.is_file():
                 continue
-            rel = ep.resolve().relative_to(root_resolved).parts
-            if rel and _is_candidate_name(ep.name):
+            resolved = ep.resolve()
+            rel = resolved.relative_to(root_resolved).parts
+            if resolved != root_resolved.joinpath(*ep.absolute().relative_to(root.absolute()).parts):
+                continue
+            if rel and rel not in seen and _is_candidate_name(ep.name):
                 items.append((ep, tuple(rel), ep.stat()))
+                seen.add(rel)
         except (OSError, ValueError):
             continue
 
-    for path, rel, st in items:
+    walked = (item for item in _walk(root, deadline) if item[1] not in seen) if root_ok else ()
+    for path, rel, st in chain(items, walked):
+        if time.monotonic() > deadline:
+            truncated = True
+            break
         name = rel[-1]
-        if _is_peel_name(name):
+        if _is_peel_name(name) or _is_surprise_peel_name(name):
             if len(rel) == 1:
                 root_peels.append((name, path))
-            elif st.st_mtime >= cutoff and not _is_terminal_peel_name(name):
+            elif _is_peel_name(name) and st.st_mtime >= cutoff and not _is_terminal_peel_name(name):
                 rel_posix = "/".join(rel)
                 low_rel = rel_posix.lower()
                 if not any(tok in low_rel for tok in _PEEL_NOISE_TOKENS):
@@ -542,16 +628,25 @@ def scan(
         if text is None:
             continue
         markers = classify_text(text)
-        if not markers:
+        surprise_markers = classify_surprise(name, text) if include_historical_surprises or st.st_mtime >= SURPRISE_BASELINE_TS else []
+        if not markers and not surprise_markers:
             continue
         cid = cluster_for(rel)
-        rec = clusters.setdefault(cid, {"cluster_id": cid, "artifacts": []})
-        rec["artifacts"].append({
+        artifact = {
             "artifact": rel_posix,
             "sha12": _sha256_file(path)[:12],
-            "markers": markers,
             "mtime": st.st_mtime,
-        })
+        }
+        if markers:
+            rec = clusters.setdefault(cid, {"cluster_id": cid, "artifacts": []})
+            rec["artifacts"].append({**artifact, "markers": markers})
+        if surprise_markers:
+            surprise_cid = f"{cid[:118]}__surprise"
+            rec = clusters.setdefault(surprise_cid, {
+                "cluster_id": surprise_cid, "surprise": True, "base_cid": cid,
+                "artifacts": [],
+            })
+            rec["artifacts"].append({**artifact, "markers": surprise_markers})
 
     peeled_state = state.get("peeled", {}) if isinstance(state.get("peeled"), dict) else {}
     peeled: list[dict[str, Any]] = []
@@ -562,7 +657,8 @@ def scan(
         rec["artifacts"].sort(key=lambda a: (-a["mtime"], a["artifact"]))
         newest = rec["artifacts"][0]
         evidence: str | None = None
-        if cid in peeled_state:
+        surprise = rec.get("surprise", False)
+        if not surprise and cid in peeled_state:
             entry = peeled_state[cid]
             marked_ts = _parse_iso_ts(entry.get("marked_at")) if isinstance(entry, dict) else None
             if marked_ts is None or marked_ts + 5.0 >= newest["mtime"]:
@@ -570,28 +666,46 @@ def scan(
                 evidence = f"state:{treatise}" if treatise else "state"
         if evidence is None and root_ok:
             dir_cid = rec.get("base_cid", cid)
+            if surprise and "/" in newest["artifact"]:
+                dir_cid = newest["artifact"].split("/", 1)[0]
             cdir = root / dir_cid
             try:
-                if cdir.is_dir() and not cdir.is_symlink():
+                if surprise and "/" in newest["artifact"]:
+                    parent = (root / newest["artifact"]).parent
+                    if parent != cdir:
+                        hit = _find_peel_in_dir(parent, deadline, min_mtime=newest["mtime"], surprise=True)
+                        if hit:
+                            evidence = (parent / hit).relative_to(root).as_posix()
+                if evidence is None and cdir.is_dir() and not cdir.is_symlink():
                     hit = _find_peel_in_dir(
                         cdir,
                         deadline,
                         min_mtime=newest["mtime"],
                         exclude_rel=rec.get("exclude_rel"),
+                        surprise=surprise,
                     )
                     if hit:
                         evidence = f"{dir_cid}/{hit}"
             except OSError:
                 pass
-        if evidence is None and "base_cid" not in rec:
-            low = cid.lower()
+        if evidence is None and (surprise or "base_cid" not in rec):
+            low = rec.get("base_cid", cid).lower()
             for pname, ppath in root_peels:
+                if time.monotonic() > deadline:
+                    truncated = True
+                    break
+                if not (_is_surprise_peel_name(pname) if surprise else _is_peel_name(pname)):
+                    continue
                 try:
                     if ppath.stat().st_mtime < newest["mtime"]:
                         continue
                 except OSError:
                     continue
-                if low in pname.lower():
+                # A root-level summary can share its topic with the companion filename.
+                topic = low.removeprefix("summary_") if surprise else low
+                if surprise and topic.startswith("stage1_"):
+                    topic = topic.removeprefix("stage1_").removesuffix("_verdict")
+                if low in pname.lower() or (surprise and pname.lower().endswith(f"_{topic}.md")):
                     evidence = pname
                     break
                 if pname not in root_peel_heads:
@@ -609,15 +723,19 @@ def scan(
             "artifact_count": len(rec["artifacts"]),
             "peel_evidence": evidence,
         }
+        if surprise:
+            summary["surprise"] = True
         (peeled if evidence else unpeeled).append(summary)
 
+    truncated = truncated or time.monotonic() > deadline
     return {
         "schema": SCHEMA_VERSION,
         "root": _display(root),
         "root_exists": root_ok,
         "lookback_hours": float(lookback_hours),
         "candidates_scanned": candidates,
-        "breakthrough_clusters": len(clusters),
+        "breakthrough_clusters": sum(not rec.get("surprise", False) for rec in clusters.values()),
+        "surprise_clusters": sum(bool(rec.get("surprise", False)) for rec in clusters.values()),
         "peeled_count": len(peeled),
         "unpeeled_count": len(unpeeled),
         "peeled": peeled,
@@ -677,6 +795,8 @@ def handle_posttool(payload: dict[str, Any], *, root: Path | None = None, state_
     sp = state_path or default_state_path()
     state = load_state(sp)
     res = scan(root, state=state, extra_paths=extra)
+    if res["truncated"]:
+        return {}
     pending = state["pending"]
     alerted = state["alerted"]
     changed = False
@@ -684,6 +804,8 @@ def handle_posttool(payload: dict[str, Any], *, root: Path | None = None, state_
         for key in item["dedup_keys"]:
             if key not in alerted and key not in pending:
                 pending[key] = {"cluster_id": item["cluster_id"], "artifact": item["artifact"], "ts": time.time()}
+                if item.get("surprise"):
+                    pending[key]["surprise"] = True
                 changed = True
     if changed:
         save_state(sp, state)
@@ -698,7 +820,13 @@ def handle_preinvocation(
         return {}
     sp = state_path or default_state_path()
     state = load_state(sp)
-    res = scan(root, state=state)
+    # Recheck deep surprise artifacts before firing queued alerts, including newly landed companions.
+    scan_root = (root or default_root()).expanduser()
+    extra = [scan_root / val["artifact"] for val in state["pending"].values()
+             if isinstance(val, dict) and val.get("surprise") and isinstance(val.get("artifact"), str)]
+    res = scan(scan_root, state=state, extra_paths=extra)
+    if res["truncated"]:
+        return {}
     alerted: dict[str, Any] = state["alerted"]
     pending: dict[str, Any] = state["pending"]
     changed = False
@@ -720,7 +848,7 @@ def handle_preinvocation(
         if key in alerted or not isinstance(val, dict):
             continue
         cid = val.get("cluster_id")
-        if not isinstance(cid, str) or cid in seen_ids or cid in state["peeled"]:
+        if not isinstance(cid, str) or cid in seen_ids or cid in state["peeled"] or val.get("surprise"):
             continue
         fire.append({"cluster_id": cid, "artifact": str(val.get("artifact", "?")), "fresh_keys": [key]})
         seen_ids.add(cid)
@@ -729,13 +857,15 @@ def handle_preinvocation(
     if fire:
         now_ts = time.time()
         batch = fire[:MAX_PER_MESSAGE]
-        lines = [TRIGGER_TEMPLATE.format(cid=it["cluster_id"], artifact=it["artifact"]) for it in batch]
+        lines = [(SURPRISE_TRIGGER_TEMPLATE if it.get("surprise") else TRIGGER_TEMPLATE).format(
+            cid=it["cluster_id"], artifact=it["artifact"]) for it in batch]
         if len(fire) > len(batch):
             lines.append(f"(+{len(fire) - len(batch)} more unpeeled breakthrough(s) queued for the next invocation.)")
-        lines.append(
-            "When the treatise lands (SOP27_WHY_PEEL_*.md in the cluster dir), clear with: "
-            "python3 -I -B ./scripts/breakthrough_autopeel_check.py --mark-peeled <cluster_id> --treatise <path>"
-        )
+        if any(not it.get("surprise") for it in batch):
+            lines.append(
+                "When the treatise lands (SOP27_WHY_PEEL_*.md in the cluster dir), clear with: "
+                "python3 -I -B ./scripts/breakthrough_autopeel_check.py --mark-peeled <cluster_id> --treatise <path>"
+            )
         out = {"injectSteps": [{"systemMessage": {"systemMessage": "\n".join(lines)}}]}
         for it in batch:
             for key in it["fresh_keys"]:
@@ -785,6 +915,7 @@ def _print_text_summary(res: dict[str, Any]) -> None:
     print(
         f"[autopeel] root={res['root']} lookback={res['lookback_hours']:g}h candidates={res['candidates_scanned']} "
         f"breakthroughs={res['breakthrough_clusters']} peeled={res['peeled_count']} unpeeled={res['unpeeled_count']} "
+        f"surprises={res['surprise_clusters']} "
         f"({res['elapsed_ms']} ms{', TRUNCATED' if res['truncated'] else ''})"
     )
     for item in res["unpeeled"]:
@@ -804,6 +935,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--root", default=None, help=f"Scan root (default: ${ENV_ROOT} or ~/Projects/expedition/scratch)")
     parser.add_argument("--state", default=None, help=f"State file (default: ${ENV_STATE} or ~/.cache/aletheia-state/autopeel_state.json)")
     parser.add_argument("--lookback-hours", type=float, default=DEFAULT_LOOKBACK_HOURS)
+    parser.add_argument("--include-historical-surprises", action="store_true", help="Include surprises before the baseline (still subject to lookback)")
     args = parser.parse_args(argv)
 
     root = Path(args.root).expanduser() if args.root else None
@@ -830,7 +962,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0 if res["ok"] else 1
 
     if args.scan:
-        res = scan(root, state_path=state_path, lookback_hours=args.lookback_hours)
+        res = scan(root, state_path=state_path, lookback_hours=args.lookback_hours, include_historical_surprises=args.include_historical_surprises)
         if args.json:
             sys.stdout.write(json.dumps(res, indent=2, sort_keys=True) + "\n")
         else:

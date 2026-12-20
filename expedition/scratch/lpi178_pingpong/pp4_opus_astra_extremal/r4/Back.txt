@@ -1,0 +1,58 @@
+/-- The entry in position three starts at 43 instead of 17. -/
+def width (i : Nat) := if i = 3 then 43 else i+14
+
+def seed (n : Nat) : Grid :=
+  let data : List (List Nat) := [
+TABLE]
+  data[(n-14)%26]!.map Nat.testBit
+
+theorem starts : ∀ i : Fin 26, profile 7 (width i.val) (base (width i.val)) (extra (width i.val))
+    (seed (width i.val)) := by decide +kernel
+
+def build (n : Nat) : Grid :=
+  if n < 40 ∨ n = 43 then seed n else seed 26 ++ build (n-26)
+
+theorem good (n : Nat) (h : 14 ≤ n) (hne : n ≠ 17) :
+    profile 7 n (base n) (extra n) (build n) := by
+  induction n using Nat.strongRecOn with
+  | ind n ih =>
+    rw [build]
+    split
+    · have z := starts ⟨(n-14)%26, Nat.mod_lt _ (by decide)⟩
+      have e : width ((n-14)%26) = n := by unfold width; split <;> omega
+      simpa only [e] using z
+    · have z := extend (r := 26) (d := 6) (y := seed 26)
+        (ih (n-26) (by omega) (by omega) (by omega)) (by decide) (by decide +kernel) (by decide)
+      have a : base (26+(n-26)) = 6 + base (n-26) := by
+        unfold base
+        rw [Nat.add_mod_left]
+        split <;> omega
+      have b : extra (26+(n-26)) = extra (n-26) := by unfold extra; rw [Nat.add_mod_left]
+      rwa [← a, ← b, Nat.add_sub_of_le (show 26 ≤ n by omega)] at z
+
+/-- A common minimizer at every target size t+2, with width 17 excluded. -/
+theorem exactFourteen (n t : Nat) (h : 14 ≤ n) (hne : n ≠ 17) :
+    (build n).length = n ∧ copies 7 t (build n) = formula 7 n t ∧
+    ∀ x : Grid, x.length = n → formula 7 n t ≤ copies 7 t x := by
+  have p := good n h hne
+  have l := p
+  simp only [profile, Bool.and_eq_true, beq_iff_eq] at l
+  exact ⟨l.1.1.1, (law n t _ l.1.1.1).2 p, fun x hx => (law n t x hx).1⟩
+
+theorem optimal_iff (n : Nat) (h : 14 ≤ n) (hne : n ≠ 17) (x : Grid) (hx : x.length = n) :
+    (∀ y : Grid, y.length = n → copies 7 0 x ≤ copies 7 0 y) ↔
+    (∀ t, ∀ y : Grid, y.length = n → copies 7 t x ≤ copies 7 t y) := by
+  refine ⟨fun H => ?_, fun H => H 0⟩
+  obtain ⟨l,e,lb⟩ := exactFourteen n 0 h hne
+  have p := H _ l
+  rw [e] at p
+  have hp : 0 < anchor 7 n := by
+    rw [(parameters n).1]
+    unfold base
+    split <;> omega
+  have eq := (all_iff_rectangles 7 n hp x hx).2 (Nat.le_antisymm p (lb x hx))
+  intro t y hy
+  rw [eq t]
+  exact (formulaBound 7 n t y hy).1
+
+end EvenRows.Fourteen

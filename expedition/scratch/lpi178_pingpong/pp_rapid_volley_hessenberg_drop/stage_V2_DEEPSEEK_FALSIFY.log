@@ -1,0 +1,690 @@
+│ scratch/lpi178_pingpong/pp_rapid_volley_hessenberg_drop/work/rand_surv.py
+│ @@ -0,0 +1,28 @@
+│ +from math import gcd
+│ +import random
+│ +
+│ +def cnorm(x,n):
+│ +    r=x%n
+│ +    return r if r<=n-r else n-r
+│ +
+│ +m=15; n=m**3+1; t=m*m
+│ +def minnorm(c):
+│ +    best=n
+│ +    for j in range(1,n):
+│ +        v=max(cnorm(j*x,n) for x in c)
+│ +        if v<best:
+│ +            best=v
+│ +            if best<=1: break
+│ +    return best
+│ +
+│ +random.seed(1)
+│ +cnt=0; trials=40
+│ +for _ in range(trials):
+│ +    a=random.randrange(1,n); b=random.randrange(1,n)
+│ +    if gcd(gcd(a,b),n)!=1: continue
+│ +    c=(1,a,b)
+│ +    mn=minnorm(c)
+│ +    if mn>=t:
+│ +        cnt+=1
+│ +        print("FOUND survivor", c, mn)
+│ +print("survivors in",trials,":",cnt)
+│ scratch/lpi178_pingpong/pp_rapid_volley_hessenberg_drop/work/count_k.py
+│ @@ -0,0 +1,20 @@
+│ +from math import gcd
+│ +import random
+│ +
+│ +def cnorm(x,n):
+│ +    r=x%n
+│ +    return r if r<=n-r else n-r
+│ +
+│ +m=15; n=m**3+1; t=m*m
+│ +random.seed(2)
+│ +counts=[]
+│ +for _ in range(200):
+│ +    a=random.randrange(1,n); b=random.randrange(1,n)
+│ +    c=0
+│ +    for k in range(1,t):
+│ +        if cnorm(k*a,n)<t and cnorm(k*b,n)<t:
+│ +            c+=1
+│ +    counts.append(c)
+│ +from collections import Counter
+│ +print(Counter(counts))
+│ +print("zero frac", sum(1 for c in counts if c==0)/len(counts))
+│ scratch/lpi178_pingpong/pp_rapid_volley_hessenberg_drop/work/chk_env.py
+│ @@ -0,0 +1,10 @@
+│ +import shutil, subprocess
+│ +print("numpy:", end=" ")
+│ +try:
+│ +    import numpy as np
+│ +    print(np.__version__)
+│ +except Exception as e:
+│ +    print("MISSING", e)
+│ +print("gcc:", shutil.which("gcc"))
+│ +if shutil.which("gcc"):
+│ +    print(subprocess.run(["gcc","--version"],capture_output=True,text=True).stdout.splitlines()[0])
+│ scratch/lpi178_pingpong/pp_rapid_volley_hessenberg_drop/work/test_v2_claims.py
+│ @@ -0,0 +1,267 @@
+│ +#!/usr/bin/env python3
+│ +"""Exact integer test harness for V2 falsification (no floats, explicit checks)."""
+│ +from fractions import Fraction
+│ +from itertools import product, permutations
+│ +from math import gcd, isqrt
+│ +
+│ +RESULTS = []
+│ +def rec(ok, tag, detail=""):
+│ +    RESULTS.append((ok, tag, detail))
+│ +    print(("PASS" if ok else "FAIL"), tag, detail)
+│ +
+│ +def cnorm(x, n):
+│ +    r = x % n
+│ +    return r if r <= n - r else n - r
+│ +
+│ +def build_M(R, m):
+│ +    d = R + 1
+│ +    M = [[0]*d for _ in range(d)]
+│ +    for i in range(d):
+│ +        for j in range(d):
+│ +            if j == i + 1:
+│ +                M[i][j] = 1
+│ +            elif j <= i:
+│ +                k = i - j
+│ +                M[i][j] = ((-1)**k) * (m ** (R - k))
+│ +    return M
+│ +
+│ +def det_bareiss(M):
+│ +    A = [row[:] for row in M]
+│ +    n = len(A)
+│ +    sign = 1
+│ +    prev = 1
+│ +    for k in range(n - 1):
+│ +        if A[k][k] == 0:
+│ +            piv = None
+│ +            for r in range(k + 1, n):
+│ +                if A[r][k] != 0:
+│ +                    piv = r; break
+│ +            if piv is None:
+│ +                return 0
+│ +            A[k], A[piv] = A[piv], A[k]
+│ +            sign = -sign
+│ +        pivot = A[k][k]
+│ +        for i in range(k + 1, n):
+│ +            for j in range(k + 1, n):
+│ +                A[i][j] = (A[i][j]*pivot - A[i][k]*A[k][j]) // prev
+│ +        prev = pivot
+│ +    return sign * A[n-1][n-1]
+│ +
+│ +def inv_exact(M):
+│ +    n = len(M)
+│ +    A = [[Fraction(M[i][j]) for j in range(n)] + [Fraction(1 if i==j else 0) for j in range(n)] for i in range(n)]
+│ +    for col in range(n):
+│ +        piv = None
+│ +        for r in range(col, n):
+│ +            if A[r][col] != 0:
+│ +                piv = r; break
+│ +        if piv is None:
+│ +            return None
+│ +        A[col], A[piv] = A[piv], A[col]
+│ +        pv = A[col][col]
+│ +        for j in range(2*n):
+│ +            A[col][j] /= pv
+│ +        for r in range(n):
+│ +            if r != col and A[r][col] != 0:
+│ +                fac = A[r][col]
+│ +                for j in range(2*n):
+│ +                    A[r][j] -= fac * A[col][j]
+│ +    return [row[n:] for row in A]
+│ +
+│ +def adj_from_inv(M):
+│ +    n = len(M)
+│ +    inv = inv_exact(M)
+│ +    dt = det_bareiss(M)
+│ +    return [[int(inv[i][j]*dt) for j in range(n)] for i in range(n)], inv, dt
+│ +
+│ +# ---------- structural Hessenberg checks ----------
+│ +def test_hessenberg_structure():
+│ … omitted 189 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/lpi178_pingpong/pp_rapid_volley_hessenberg_drop/work/run_claims.py
+│ @@ -0,0 +1,19 @@
+│ +import sys
+│ +sys.path.insert(0, ".")
+│ +import test_v2_claims as T
+│ +mode = sys.argv[1] if len(sys.argv)>1 else "struct"
+│ +if mode == "struct":
+│ +    T.test_hessenberg_structure()
+│ +    print("RESULTS", sum(1 for r in T.RESULTS if r[0]), "PASS", sum(1 for r in T.RESULTS if not r[0]), "FAIL")
+│ +elif mode == "rig":
+│ +    m0 = int(sys.argv[2]) if len(sys.argv)>2 else 2
+│ +    m1 = int(sys.argv[3]) if len(sys.argv)>3 else 4
+│ +    # limit test one m at a time
+│ +    for m in range(m0, m1+1):
+│ +        T.test_rigidity_R2(m)
+│ +        print("DONE m", m, flush=True)
+│ +elif mode == "rigone":
+│ +    m = int(sys.argv[2])
+│ +    # hack: call loop only m
+│ +    import test_v2_claims as TT
+│ +    print("running rigidity m=", m, flush=True)
+│ scratch/lpi178_pingpong/pp_rapid_volley_hessenberg_drop/work/rig_one.py
+│ @@ -0,0 +1,27 @@
+│ +import sys, time
+│ +sys.path.insert(0, ".")
+│ +import test_v2_claims as T
+│ +m = int(sys.argv[1])
+│ +t0=time.time()
+│ +T.TEST_ONE_M = m
+│ +# custom run same logic for one m
+│ +n=m**3+1; t=m*m; N=n*n
+│ +M=T.build_M(2,m); Mhnf=T.hnf_canonical(M)
+│ +from itertools import permutations, product
+│ +orbit=set()
+│ +for perm in permutations(range(3)):
+│ +    for signs in product((1,-1), repeat=3):
+│ +        B=[[M[i][perm[j]]*signs[j] for j in range(3)] for i in range(3)]
+│ +        orbit.add(T.hnf_canonical(B))
+│ +total=0; survivors=[]
+│ +for H in T.hnf_lattices(N):
+│ +    total+=1
+│ +    if T.lambda_lt_witness(H,t) is None:
+│ +        survivors.append(tuple(tuple(r) for r in H))
+│ +    if total % 20000 == 0:
+│ +        print("progress", total, "time", round(time.time()-t0,1), "surv", len(survivors), flush=True)
+│ +nonsym=[H for H in survivors if H not in orbit]
+│ +print(f"m={m} total={total} survivors={len(survivors)} orbit={len(orbit)} nonsym={len(nonsym)} time={round(time.time()-t0,1)}")
+│ +print("Mhnf=",Mhnf,"in survivors?",Mhnf in survivors)
+│ +print("survivors sample:", survivors[:10])
+│ +print("nonsym sample:", nonsym[:5])
+│ scratch/lpi178_pingpong/pp_rapid_volley_hessenberg_drop/work/dbg.py
+│ @@ -0,0 +1,9 @@
+│ +import sys
+│ +sys.path.insert(0,".")
+│ +import test_v2_claims as T
+│ +H=[[9,1,5],[0,9,2],[0,0,1]]
+│ +print(T.lambda_lt_witness(H,4))
+│ +H2=[[1,0,0],[0,3,0],[0,0,27]]
+│ +print(T.lambda_lt_witness(H2,4))
+│ +print("det M",T.det_bareiss(T.build_M(2,2)))
+│ +print("canonical",T.hnf_canonical(T.build_M(2,2)))
+│ scratch/lpi178_pingpong/pp_rapid_volley_hessenberg_drop/work/test_v2_claims.py
+│ @@ -74,194 +74,140 @@
+│      dt = det_bareiss(M)
+│      return [[int(inv[i][j]*dt) for j in range(n)] for i in range(n)], inv, dt
+│
+│ -# ---------- structural Hessenberg checks ----------
+│  def test_hessenberg_structure():
+│ -    all_ok = True
+│      pairs = [(R,m) for R in range(1,5) for m in range(2,7)]
+│ -    bad_gcd = []
+│ -    bad_adj00 = []
+│ -    bad_obstruction = []
+│ -    bad_det = []
+│ -    bad_lambda_cert = []
+│ -    bad_adj0R = []
+│ +    bad_gcd = []; bad_adj00 = []; bad_obstruction = []; bad_det = []
+│ +    bad_lambda_cert = []; bad_adj0R = []; bad_EM = []; bad_short = []
+│      for R, m in pairs:
+│ -        M = build_M(R, m)
+│ -        d = R + 1
+│ +        M = build_M(R, m); d = R + 1
+│          n = m**(R+1) + 1
+│          dt = det_bareiss(M)
+│          if dt != n**R:
+│              bad_det.append((R,m,dt,n**R))
+│ -        # E*M
+│ -        E = [[0]*d for _ in range(d)]
+│ -        E[0][0] = 1
+│ +        E = [[0]*d for _ in range(d)]; E[0][0] = 1
+│          for i in range(1,d):
+│              E[i][i-1] = 1; E[i][i] = m
+│          EM = [[sum(E[i][k]*M[k][j] for k in range(d)) for j in range(d)] for i in range(d)]
+│ -        okEM = all(EM[i][j]==0 for i in range(d) for j in range(d) if j<i)
+│ -        okdiag = all(EM[i][i] == (m**R if i==0 else n) for i in range(d))
+│ -        if not (okEM and okdiag):
+│ -            rec(False, f"EM form R={R} m={m}")
+│ -            all_ok = False
+│ +        okEM = all(EM[i][j]==0 for i in range(d) for j in range(d) if j<i) and \
+│ +               all(EM[i][i] == (m**R if i==0 else n) for i in range(d))
+│ +        if not okEM: bad_EM.append((R,m))
+│          adj, inv, dt2 = adj_from_inv(M)
+│          if adj[0][R] != (-1)**R:
+│              bad_adj0R.append((R,m,adj[0][R]))
+│ -        # lambda lower bound certificate via max col l1 of inv
+│          maxcol = max(sum(abs(inv[i][k]) for i in range(d)) for k in range(d))
+│          bound = Fraction(m**R - 1) * maxcol
+│ -        if not (bound < 1):
+│ +        if not (bound < 2):  # floor(bound) <= 1
+│              bad_lambda_cert.append((R,m,str(bound)))
+│ -        # lambda upper row 0
+│ +        # exhaustive coefficient check c in {-1,0,1}^d (valid when floor(bound)<=1)
+│ +        for c in product((-1,0,1), repeat=d):
+│ +            if all(x==0 for x in c): continue
+│ +            v = [sum(c[i]*M[i][j] for i in range(d)) for j in range(d)]
+│ +            if max(abs(x) for x in v) < m**R:
+│ +                bad_short.append((R,m,c,v)); break
+│          row0norm = max(abs(x) for x in M[0])
+│ -        if row0norm != m**R:
+│ -            rec(False, f"row0 norm R={R} m={m}")
+│ -            all_ok = False
+│ -        # V1 obstruction subclaims
+│ -        # adj00 claimed (m^R+1)^(R-1)
+│ +        if row0norm != m**R: rec(False, f"row0 norm R={R} m={m}")
+│          claimed = (m**R + 1)**(R-1)
+│          if adj[0][0] != claimed:
+│              bad_adj00.append((R,m,adj[0][0],claimed))
+│ -        # gcd(m^(R+1)+1, m^R+1)=1 claimed
+│          g = gcd(n, m**R + 1)
+│          if g != 1:
+│              bad_gcd.append((R,m,g))
+│ -        # obstruction for R>=2: n*inv not integral
+│          if R >= 2:
+│              nonint = [(i,j,inv[i][j]*n) for i in range(d) for j in range(d) if (inv[i][j]*n).denominator != 1]
+│              if not nonint:
+│                  bad_obstruction.append((R,m,None))
+│      rec(not bad_det, "Hessenberg det=(m^(R+1)+1)^R R=1..4 m=2..6", str(bad_det[:3]))
+│ +    rec(not bad_EM, "E*M upper triangular diag (m^R,n,...,n)", str(bad_EM[:3]))
+│      rec(not bad_adj0R, "adj(M)_{0,R}=(-1)^R R=1..4 m=2..6", str(bad_adj0R[:3]))
+│ -    rec(not bad_lambda_cert, "lambda_inf >= m^R certificate (m^R-1)*maxcol_l1(inv)<1", str(bad_lambda_cert[:3]))
+│ -    rec(len(bad_adj00)==0, "V1 subclaim adj_{0,0}=(m^R+1)^{(R-1)}", f"counterexamples={bad_adj00[:4]}")
+│ … omitted 194 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/lpi178_pingpong/pp_rapid_volley_hessenberg_drop/work/rig_one.py
+│ @@ -3,10 +3,11 @@
+│  import test_v2_claims as T
+│  m = int(sys.argv[1])
+│  t0=time.time()
+│ -T.TEST_ONE_M = m
+│ -# custom run same logic for one m
+│  n=m**3+1; t=m*m; N=n*n
+│  M=T.build_M(2,m); Mhnf=T.hnf_canonical(M)
+│ +print("Mhnf", Mhnf, flush=True)
+│ +# verify Mhnf is in generated enumeration and same lattice det
+│ +print("det hnf", T.det_bareiss(Mhnf), "target", T.det_bareiss(M), flush=True)
+│  from itertools import permutations, product
+│  orbit=set()
+│  for perm in permutations(range(3)):
+│ @@ -18,10 +19,6 @@
+│      total+=1
+│      if T.lambda_lt_witness(H,t) is None:
+│          survivors.append(tuple(tuple(r) for r in H))
+│ -    if total % 20000 == 0:
+│ -        print("progress", total, "time", round(time.time()-t0,1), "surv", len(survivors), flush=True)
+│ -nonsym=[H for H in survivors if H not in orbit]
+│ -print(f"m={m} total={total} survivors={len(survivors)} orbit={len(orbit)} nonsym={len(nonsym)} time={round(time.time()-t0,1)}")
+│ -print("Mhnf=",Mhnf,"in survivors?",Mhnf in survivors)
+│ +print(f"m={m} total={total} survivors={len(survivors)} orbit={len(orbit)} Mhnf_in={Mhnf in survivors} orbit_subset_surv={all(x in survivors for x in orbit)} time={round(time.time()-t0,1)}")
+│  print("survivors sample:", survivors[:10])
+│ -print("nonsym sample:", nonsym[:5])
+│ +print("orbit sample:", sorted(orbit)[:5])
+│ scratch/lpi178_pingpong/pp_rapid_volley_hessenberg_drop/work/test_v2_claims.py
+│ @@ -186,28 +186,34 @@
+│
+│  def hnf_canonical(B):
+│      A = [row[:] for row in B]
+│ -    # upper triangular elimination
+│ +    # triangularize columns via gcd-style Euclidean row ops
+│      for col in range(3):
+│ -        piv=None
+│ -        for r in range(col,3):
+│ -            if A[r][col]!=0: piv=r; break
+│ -        if piv is None: continue
+│ -        A[col],A[piv]=A[piv],A[col]
+│ -        if A[col][col]<0: A[col]=[-x for x in A[col]]
+│ -        for r in range(col+1,3):
+│ -            q = A[r][col] // A[col][col]
+│ -            for j in range(3):
+│ -                A[r][j] -= q*A[col][j]
+│ -    # ensure diag positive
+│ -    for i in range(3):
+│ -        if A[i][i]<0:
+│ -            A[i]=[-x for x in A[i]]
+│ -    # reduce entries above pivots using rows j (column j pivot)
+│ +        while True:
+│ +            nz = [r for r in range(col,3) if A[r][col] != 0]
+│ +            if not nz:
+│ +                break
+│ +            # pick smallest abs pivot
+│ +            piv = min(nz, key=lambda r: abs(A[r][col]))
+│ +            A[col], A[piv] = A[piv], A[col]
+│ +            if A[col][col] < 0:
+│ +                A[col] = [-x for x in A[col]]
+│ +            changed = False
+│ +            for r in range(col+1,3):
+│ +                if A[r][col] != 0:
+│ +                    q = A[r][col] // A[col][col]  # floor, remainder in [0, pivot)
+│ +                    for j in range(3):
+│ +                        A[r][j] -= q*A[col][j]
+│ +                    if A[r][col] != 0:
+│ +                        changed = True
+│ +            if not changed and all(A[r][col]==0 for r in range(col+1,3)):
+│ +                break
+│ +    # reduce entries above pivots, column by column ascending
+│      for j in range(1,3):
+│ -        pj=A[j][j]
+│ -        if pj==0: continue
+│ +        pj = A[j][j]
+│ +        if pj == 0:
+│ +            continue
+│          for i in range(j):
+│ -            q = A[i][j]//pj
+│ +            q = A[i][j] // pj  # floor -> remainder 0<=r<pj
+│              for k in range(3):
+│                  A[i][k] -= q*A[j][k]
+│      return tuple(tuple(row) for row in A)
+│ scratch/lpi178_pingpong/pp_rapid_volley_hessenberg_drop/work/test_v2_claims.py
+│ @@ -26,7 +26,7 @@
+│      return M
+│
+│  def det_bareiss(M):
+│ -    A = [row[:] for row in M]
+│ +    A = [list(row) for row in M]
+│      n = len(A)
+│      sign = 1
+│      prev = 1
+│ scratch/lpi178_pingpong/pp_rapid_volley_hessenberg_drop/work/rig_scan.py
+│ @@ -0,0 +1,39 @@
+│ +import sys, time
+│ +sys.path.insert(0, ".")
+│ +import test_v2_claims as T
+│ +
+│ +def in_lattice(H, v):
+│ +    d1,a,b = H[0]; d2,c = H[1][1], H[1][2]; d3 = H[2][2]
+│ +    v0,v1,v2 = v
+│ +    if v2 % d3 != 0: return False
+│ +    z = v2 // d3
+│ +    r1 = v1 - z*c
+│ +    if r1 % d2 != 0: return False
+│ +    y = r1 // d2
+│ +    r0 = v0 - y*a - z*b
+│ +    if r0 % d1 != 0: return False
+│ +    return True
+│ +
+│ +def scan(m):
+│ +    t0=time.time()
+│ +    n=m**3+1; t=m*m; N=n*n
+│ +    M=T.build_M(2,m); Mhnf=T.hnf_canonical(M)
+│ +    total=0; surv=[]; surv_torus=[]
+│ +    for H in T.hnf_lattices(N):
+│ +        total+=1
+│ +        if T.lambda_lt_witness(H,t) is None:
+│ +            Ht=tuple(tuple(r) for r in H)
+│ +            surv.append(Ht)
+│ +            # n Z^3 subset L ?
+│ +            if all(in_lattice(H, (n if i==0 else 0, n if i==1 else 0, n if i==2 else 0)) for i in range(3)):
+│ +                surv_torus.append(Ht)
+│ +    print(f"m={m} n={n} t={t} total_hnf={total} survivors={len(surv)} torus_sublattice_survivors={len(surv_torus)} Mhnf={Mhnf} in_surv={Mhnf in surv} time={round(time.time()-t0,2)}", flush=True)
+│ +    if surv_torus:
+│ +        print("  TORUS SURVIVORS:", surv_torus[:5], flush=True)
+│ +    nonsym = [H for H in surv if H != Mhnf]
+│ +    print("  first_nonsym:", nonsym[0] if nonsym else None)
+│ +    print("  first_survivors:", surv[:3])
+│ +
+│ +if __name__ == "__main__":
+│ +    for arg in sys.argv[1:]:
+│ +        scan(int(arg))
+│ scratch/lpi178_pingpong/pp_rapid_volley_hessenberg_drop/work/mu_lib.py
+│ @@ -0,0 +1,107 @@
+│ +#!/usr/bin/env python3
+│ +"""Exact mu(n,2,3) threshold decision, independent brute cross-check, 0 floats."""
+│ +from math import gcd
+│ +
+│ +def cnorm(x,n):
+│ +    r=x%n
+│ +    return r if r<=n-r else n-r
+│ +
+│ +def has_mu_ge_r2(n, t, trace=False):
+│ +    """Exact decision: exists primitive c in (Z/n)^3 with min_{j!=0} max_i cnorm(j c_i,n) >= t."""
+│ +    half = n//2
+│ +    # handle t-1 possibly >= n? cap
+│ +    if t <= 1:
+│ +        return (1,1,1) if n>1 else None
+│ +    if t > half:
+│ +        return None
+│ +    span = min(t-1, n-1)  # bits for j=1..span (unit-coordinate case uses t-1)
+│ +    all_mask = (1 << (t-1)) - 1
+│ +    cover = [0]*(half+1)
+│ +    for a in range(0, half+1):
+│ +        m = 0
+│ +        for j in range(1, t):
+│ +            if cnorm(j*a, n) >= t:
+│ +                m |= 1 << (j-1)
+│ +        cover[a] = m
+│ +    # unit coordinate normalized to 1; other coords a<=b in 0..half
+│ +    for a in range(0, half+1):
+│ +        need = all_mask ^ cover[a]
+│ +        if need == 0:
+│ +            return (1, a, 0)
+│ +        for b in range(a, half+1):
+│ +            if (cover[b] & need) == need:
+│ +                return (1, a, b)
+│ +    # No unit coordinate case: all coordinates non-units (gcd >1) or zero.
+│ +    # Enumerate divisor g as first coordinate (g|n, 2<=g<=n; g=n means coordinate 0)
+│ +    divs = [d for d in range(2, n+1) if n % d == 0]
+│ +    non_units = [x for x in range(0, half+1) if gcd(x, n) > 1 or x == 0]
+│ +    for g in divs:
+│ +        # j (up to half) where coordinate g is bad: cnorm(j*g,n) < t
+│ +        bad_j = [j for j in range(1, half+1) if cnorm(j*g, n) < t]
+│ +        k = len(bad_j)
+│ +        if k == 0:
+│ +            # g alone covers all j in 1..half; need primitive triple with g non-unit? g could n
+│ +            # pick two coordinates coprime jointly
+│ +            # test pairs for primitiveness
+│ +            for x1 in non_units:
+│ +                for x2 in non_units:
+│ +                    if gcd(gcd(g, x1), gcd(x2, n)) == 1:
+│ +                        return (g, x1, x2)
+│ +            continue
+│ +        full = (1 << k) - 1
+│ +        # group non_units by mask over bad_j
+│ +        by_mask = {}
+│ +        for x in non_units:
+│ +            m = 0
+│ +            for idx_j, j in enumerate(bad_j):
+│ +                if cnorm(j*x, n) >= t:
+│ +                    m |= 1 << idx_j
+│ +            if m not in by_mask:
+│ +                by_mask[m] = x
+│ +        items = list(by_mask.items())
+│ +        for i, (m1, x1) in enumerate(items):
+│ +            need = full ^ m1
+│ +            if need == 0:
+│ +                # find partner making primitive (could use x1 twice)
+│ +                for m2, x2 in items[i:]:
+│ +                    if gcd(gcd(g, x1), gcd(x2, n)) == 1:
+│ +                        return (g, x1, x2)
+│ +            else:
+│ +                for m2, x2 in items[i:]:
+│ +                    if (m2 & need) == need:
+│ +                        if gcd(gcd(g, x1), gcd(x2, n)) == 1:
+│ +                            return (g, x1, x2)
+│ +    return None
+│ +
+│ +def direct_min_norm(c, n):
+│ +    best = n
+│ +    for j in range(1, n):
+│ … omitted 29 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/lpi178_pingpong/pp_rapid_volley_hessenberg_drop/work/mu_lib.py
+│ @@ -49,28 +49,28 @@
+│                          return (g, x1, x2)
+│              continue
+│          full = (1 << k) - 1
+│ -        # group non_units by mask over bad_j
+│ +        # group non_units by (mask, gcd class), keeping one representative
+│          by_mask = {}
+│          for x in non_units:
+│              m = 0
+│              for idx_j, j in enumerate(bad_j):
+│                  if cnorm(j*x, n) >= t:
+│                      m |= 1 << idx_j
+│ -            if m not in by_mask:
+│ -                by_mask[m] = x
+│ -        items = list(by_mask.items())
+│ -        for i, (m1, x1) in enumerate(items):
+│ +            gx = gcd(x, n)
+│ +            d = by_mask.setdefault(m, {})
+│ +            if gx not in d:
+│ +                d[gx] = x
+│ +        items = [(m, list(gdict.values())) for m, gdict in by_mask.items()]
+│ +        for i, (m1, xs1) in enumerate(items):
+│              need = full ^ m1
+│ -            if need == 0:
+│ -                # find partner making primitive (could use x1 twice)
+│ -                for m2, x2 in items[i:]:
+│ -                    if gcd(gcd(g, x1), gcd(x2, n)) == 1:
+│ -                        return (g, x1, x2)
+│ -            else:
+│ -                for m2, x2 in items[i:]:
+│ -                    if (m2 & need) == need:
+│ -                        if gcd(gcd(g, x1), gcd(x2, n)) == 1:
+│ -                            return (g, x1, x2)
+│ +            for m2, xs2 in items[i:]:
+│ +                if (m2 & need) == need:
+│ +                    for x1 in xs1:
+│ +                        for x2 in xs2:
+│ +                            if gcd(gcd(g, x1), gcd(x2, n)) == 1:
+│ +                                return (g, x1, x2)
+│ +                elif need == 0:
+│ +                    continue
+│      return None
+│
+│  def direct_min_norm(c, n):
+│ scratch/lpi178_pingpong/pp_rapid_volley_hessenberg_drop/work/xcheck_mu.py
+│ @@ -0,0 +1,16 @@
+│ +import sys, time
+│ +sys.path.insert(0,".")
+│ +import mu_lib as M
+│ +
+│ +for n in [2,3,4,5,6,7,8,9,10,12,15,16,17,20,21,25,28,30,33,35,40,45,49,65]:
+│ +    t0=time.time()
+│ +    bm, bc = M.brute_mu(n)
+│ +    em, ew = M.exact_mu_r2(n)
+│ +    # verify witness direct
+│ +    if ew is not None:
+│ +        # normalize witness maybe direct check
+│ +        wmn = M.direct_min_norm(ew, n)
+│ +    else:
+│ +        wmn = None
+│ +    ok = (bm==em) and (ew is None or wmn==em)
+│ +    print(f"n={n}: brute={bm} alg={em} witness={ew} direct_witness_mn={wmn} ok={ok} time={round(time.time()-t0,2)}", flush=True)
+│ scratch/lpi178_pingpong/pp_rapid_volley_hessenberg_drop/work/test_r2_table.py
+│ @@ -0,0 +1,53 @@
+│ +import sys, time, json
+│ +sys.path.insert(0,".")
+│ +import mu_lib as M
+│ +from math import gcd
+│ +
+│ +def optimal_generators(n, t):
+│ +    """All unit-normalized optimal generators (1,a,b) with a<=b in 0..half whose
+│ +    min_j max norm == t (assuming threshold t attainable and t+1 not)."""
+│ +    half=n//2
+│ +    all_mask=(1<<(t-1))-1
+│ +    cover=[0]*(half+1)
+│ +    for a in range(0,half+1):
+│ +        m=0
+│ +        for j in range(1,t):
+│ +            if M.cnorm(j*a,n)>=t:
+│ +                m|=1<<(j-1)
+│ +        cover[a]=m
+│ +    res=[]
+│ +    for a in range(0,half+1):
+│ +        need=all_mask ^ cover[a]
+│ +        for b in range(a,half+1):
+│ +            if (cover[b]&need)==need:
+│ +                # verify exact min norm = t (not just >=t? threshold t is optimal so >=t implies =t)
+│ +                res.append((a,b))
+│ +    return res
+│ +
+│ +def congruence_ok(m, a, b):
+│ +    n=m**3+1
+│ +    d1=m+1; d2=m*m-m+1
+│ +    # a ≡ ±m mod d1, b ≡ ±m^2 mod d2, or swapped assignment
+│ +    def in_set(x, mod, target):
+│ +        r=x%mod; tr=target%mod
+│ +        return r==tr or r==(-tr)%mod
+│ +    return (in_set(a,d1,m) and in_set(b,d2,m*m)) or (in_set(b,d1,m) and in_set(a,d2,m*m))
+│ +
+│ +print("=== R=2 exact mu table m=2..15 and V2-4 optimal generator congruence ===", flush=True)
+│ +r2={}
+│ +for m in range(2,16):
+│ +    n=m**3+1; t0=time.time()
+│ +    mu,w = M.exact_mu_r2(n, m*m)
+│ +    r2[m]=(n,mu,w)
+│ +    print(f"m={m} n={n} mu={mu} gap={m*m-mu} witness={w} time={round(time.time()-t0,2)}", flush=True)
+│ +print("TABLE_R2=", json.dumps({str(k):v for k,v in r2.items()}), flush=True)
+│ +
+│ +print("\n=== V2-4 congruence test on all optimal generators m=2..10 ===", flush=True)
+│ +for m in range(2,11):
+│ +    n=m**3+1; mu=r2[m][1]
+│ +    opts=optimal_generators(n,mu)
+│ +    bad=[(a,b) for a,b in opts if not congruence_ok(m,a,b)]
+│ +    good=[(a,b) for a,b in opts if congruence_ok(m,a,b)]
+│ +    print(f"m={m} mu={mu} num_opts(a<=b)={len(opts)} congruence_ok={len(good)} not_ok={len(bad)} opts_sample={opts[:6]}", flush=True)
+│ +    if not good:
+│ +        print(f"  V2-4 FAIL minimal m={m}: all {len(opts)} optimal unit-normalized generators violate congruence; sample {opts[:5]}", flush=True)
+│ scratch/lpi178_pingpong/pp_rapid_volley_hessenberg_drop/work/test_v2_3.py
+│ @@ -0,0 +1,41 @@
+│ +import sys, time, json
+│ +sys.path.insert(0,".")
+│ +import mu_lib as M
+│ +from math import gcd
+│ +
+│ +def icbrt_floor(x):
+│ +    lo, hi = 0, 1
+│ +    while hi**3 <= x: hi *= 2
+│ +    while lo + 1 < hi:
+│ +        mid = (lo+hi)//2
+│ +        if mid**3 <= x: lo = mid
+│ +        else: hi = mid
+│ +    return lo
+│ +
+│ +def exact_mu(n):
+│ +    start = min(n//2, icbrt_floor(n*n))
+│ +    return M.exact_mu_r2(n, start)
+│ +
+│ +print("=== V2-3 CRT product bound test ===", flush=True)
+│ +known_mu_n = {2:3,3:8,4:14,5:23,6:32,7:47,8:61,9:78,10:97,11:117,12:139,13:166,14:189,15:219}
+│ +rows=[]
+│ +for m in range(2, 31):
+│ +    d1 = m+1; d2 = m*m - m + 1; n = m**3+1
+│ +    g = gcd(d1,d2)
+│ +    t0=time.time()
+│ +    mu1,_ = exact_mu(d1)
+│ +    mu2,_ = exact_mu(d2)
+│ +    rhs = mu1*d2 + mu2*d1 - mu1*mu2
+│ +    row = dict(m=m,n=n,d1=d1,d2=d2,gcd=g,mu1=mu1,mu2=mu2,rhs=rhs,m2=m*m)
+│ +    if m in known_mu_n:
+│ +        row['mu_n']=known_mu_n[m]
+│ +        row['rhs_ge_mu_n']= (rhs >= known_mu_n[m])
+│ +        row['mu_n_lt_m2']= (known_mu_n[m] < m*m)
+│ +    row['rhs_lt_m2']= (rhs < m*m)
+│ +    rows.append(row)
+│ +    print(f"m={m} n={n} d1={d1} d2={d2} gcd={g} mu1={mu1} mu2={mu2} rhs={rhs} m^2={m*m} rhs<m^2={rhs<m*m} rhs>=mu_n={row.get('rhs_ge_mu_n')} time={round(time.time()-t0,2)}", flush=True)
+│ +print("JSON=", json.dumps(rows), flush=True)
+│ +coprime_rows=[r for r in rows if r['gcd']==1]
+│ +print("coprime cases:", len(coprime_rows), "of", len(rows))
+│ +print("rhs_ge_mu_n violations among m<=15:", [(r['m'],r['rhs'],r['mu_n']) for r in coprime_rows if 'rhs_ge_mu_n' in r and not r['rhs_ge_mu_n']])
+│ +print("rhs_lt_m2 coprime count:", sum(1 for r in coprime_rows if r['rhs_lt_m2']), "/", len(coprime_rows))
+│ scratch/lpi178_pingpong/pp_rapid_volley_hessenberg_drop/work/bench_drop.py
+│ @@ -0,0 +1,8 @@
+│ +import sys, time
+│ +sys.path.insert(0,".")
+│ +import mu_lib as M
+│ +for m in [16,17,18,19,20,22,25,30]:
+│ +    n=m**3+1; t=m*m
+│ +    t0=time.time()
+│ +    w=M.has_mu_ge_r2(n,t)
+│ +    print(f"m={m} n={n} t={t} has_mu_ge={w} time={round(time.time()-t0,2)}", flush=True)
+│ scratch/lpi178_pingpong/pp_rapid_volley_hessenberg_drop/work/test_drop_r2.py
+│ @@ -0,0 +1,13 @@
+│ +import sys, time, json
+│ +sys.path.insert(0,".")
+│ +import mu_lib as M
+│ +res=[]
+│ +t0all=time.time()
+│ +for m in range(2,31):
+│ +    n=m**3+1; t=m*m
+│ +    t0=time.time()
+│ +    w=M.has_mu_ge_r2(n,t)
+│ +    res.append({"m":m,"n":n,"t":t,"has_ge": w is not None,"witness":w})
+│ +    print(f"R=2 m={m} n={n} t=m^2={t} drop_holds={w is None} witness={w} time={round(time.time()-t0,2)}", flush=True)
+│ +print("TOTAL_TIME", round(time.time()-t0all,1))
+│ +print("JSON=",json.dumps(res))
+
+session_id: local-6bb99ba254e3af131caf39ea1769ae8014b11381364bfab35873436a334defb7

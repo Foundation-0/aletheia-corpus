@@ -1,0 +1,11 @@
+# Findings: Mixed Linear-Reciprocal Rado Numbers $F(k, \ell)$ (`cloud5_w2`)
+- **Verdict:** **PASS (100% KERNEL + 3x R4 VERIFIED, PR STAGED LOCAL)**
+- **Main Result:** For $k \ge 4, \ell \ge k^2$: $k\ell + k - 1 \le F(k, \ell) \le k\ell + k(2 - (\ell \bmod 2))$; if $1 \le t \le k - 2$ and $(kt + k - 1) \mid (k - 1)(\ell - t)$, then $F(k, \ell) = k\ell + k - 1$ (e.g. $\ell = 1 + (2k-1)j$).
+- **Lean 4.36.0 (`Init`-only):** `MixedLinearReciprocalRado.lean` (`sha256: cf7d5cd6fd95da94b9830dc6904702cd7fa1bc583179fcf88e085308c2ff10c9`) compiled with `-DwarningAsError=true`; `leanchecker -v` PASS; `leanchecker --fresh` PASS.
+- **Axioms & Token Audit:** All public theorems (`Mixed.lower`, `initial`, `finish`, `sharp`, `near`, `progression`) use strictly `[propext, Classical.choice, Quot.sound]`; zero `sorry`/`admit`/`axiom`/`native_decide`/`unsafe`.
+- **Python 3x R4 Oracle:** `verify_mixed_rado.py` (`sha256: dd4121755348df267047c57b1ed0ac794f843606689fb96489df528fe1559ec8`), AST 0 asserts / 0 floats; `-I -B`, `-I -O -B`, `-I -B -W error` byte-identical: `bounds 680 sharp 510 rejected 16`.
+- **SOP-27 Peel (`SOP27_PEEL.md`):** At $q = k-1$, $ka(q+s) = q(k\ell-s)$ forces $k \mid s$ via $\gcd(k,k-1)=1$, locking $s=kt$ and $(kt+k-1) \mid (k-1)(\ell-t)$ (always composite $k\ell+k-1$).
+- **Odd-$\ell$ Tightness:** Whenever $p = k\ell+k-1$ is prime, placing $p \in B$ avoids $U_\ell$ by $v_p$, proving $F(k,\ell) = k\ell+k$ for infinitely many odd $\ell$ (odd bound unimprovable).
+- **LPI174_ESCALATE: YES** — Even-$\ell$ wall: for even $\ell \ge k^2$ with $\ell+1$ prime, does every avoiding colouring on $[1, k\ell+k]$ force $(k-1)(\ell+1) \in B$ (closing $F(k,\ell) \le k\ell+k$), or can $(k-1)(\ell+1) \in R$ push $F > k\ell+k$?
+- **Staged PR (DO NOT PUSH):** `/tmp/pr_math0_mixed_rado` | branch `feat/mixed-linear-reciprocal-rado-thresholds` | commit `13f5081e486dd25786c2a1b6bfacf9ba5d4164a3` | dir `studies/mixed-linear-reciprocal-rado/` | 0-leak + schema PASS.
+- **Artifacts:** `PR_BODY.md`, `HEADLINER_ENTRY.json`, `SOP27_PEEL.md`, `MixedLinearReciprocalRado.lean`, `verify_mixed_rado.py`.

@@ -1,0 +1,5 @@
+import CubeLaw
+open Box3DCubeLaw
+#print axioms cube3d_davenport4_sandwich
+#print axioms cube3d_family_closed_forms
+#print axioms box3d_davenport4_nonattaining_le_sub_two
