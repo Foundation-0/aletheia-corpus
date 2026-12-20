@@ -1,0 +1,60 @@
+From 210542352dda56721a7eb5672f6cc1228caf5b38 Mon Sep 17 00:00:00 2001
+From: Ahraz Arifuddin <ahraz.arifuddin@gmail.com>
+Date: Sat, 19 Dec 2026 23:26:17 -0600
+Subject: [PATCH] Isolate the quantitative Behrend input
+
+---
+ .../Transcendence/TensorRate/Triangle.lean    | 23 +++++++++++--------
+ 1 file changed, 14 insertions(+), 9 deletions(-)
+
+diff --git a/OAI/NumberTheory/Transcendence/TensorRate/Triangle.lean b/OAI/NumberTheory/Transcendence/TensorRate/Triangle.lean
+index 0f5f0e0b..763c940b 100644
+--- a/OAI/NumberTheory/Transcendence/TensorRate/Triangle.lean
++++ b/OAI/NumberTheory/Transcendence/TensorRate/Triangle.lean
+@@ -67,6 +67,16 @@ lemma pull {n : ℕ} {s : Finset ℕ}
+ 
+ open Real Filter Topology
+ 
++private lemma behrend_log {n : ℕ} (hn : 1 < n) :
++    ∃ s : Finset ℕ, (s : Set ℕ) ⊆ Finset.range n ∧ ThreeAPFree (s : Set ℕ) ∧
++      0 < s.card ∧ Real.log n - 4 * Real.sqrt (Real.log n) ≤ Real.log s.card := by
++  obtain ⟨s, hs, card, free⟩ := rothNumberNat_spec n
++  have large : (n : ℝ) * exp (-4 * √(log n)) ≤ s.card := card ▸ Behrend.roth_lower_bound
++  have logS := log_le_log (by positivity) large
++  rw [log_mul (by positivity) (by positivity), log_exp] at logS
++  exact ⟨s, hs, free, by
++    have := lt_of_lt_of_le (by positivity) large; exact_mod_cast this, by linarith⟩
++
+ public lemma tri (p : LabelPrice K S) (a : Fin 3 → S) :
+     2 * p.width a ≤ p.d (a 0) (a 1) + p.d (a 1) (a 2) + p.d (a 2) (a 0) := by
+   let D := p.d (a 0) (a 1) + p.d (a 1) (a 2) + p.d (a 2) (a 0)
+@@ -79,13 +89,9 @@ public lemma tri (p : LabelPrice K S) (a : Fin 3 → S) :
+       ((tendsto_const_nhds (x := 4*w)).div_atTop (tendsto_sqrt_atTop.comp hL))
+   refine ge_of_tendsto hg ?_
+   filter_upwards [eventually_gt_atTop 1] with n hn
+-  have hn' : 0 < n := by omega
+-  obtain ⟨s, hs, card, free⟩ := rothNumberNat_spec n
+-  have large : (n : ℝ) * exp (-4 * √(log n)) ≤ s.card := card ▸ Behrend.roth_lower_bound
+-  have spos : 0 < (s.card : ℝ) := lt_of_lt_of_le (by positivity) large
+-  have logS := log_le_log (by positivity) large
+-  have : NeZero n := ⟨hn'.ne'⟩
+-  have : Nonempty (s : Type) := (Finset.card_pos.mp (by exact_mod_cast spos)).to_subtype
++  obtain ⟨s, hs, free, spos, logS⟩ := behrend_log (n := n) hn
++  have : NeZero n := ⟨by omega⟩
++  have : Nonempty (s : Type) := (Finset.card_pos.mp spos).to_subtype
+   have h : w * bits (Fin n × s) ≤ D * bits (Fin (3*n)) := by
+     rw [show w = p.width a from rfl, ← LabelPrice.label]
+     refine (p.res (Triple.pull hs free a)).trans ((p.mul_le ..).trans
+@@ -94,8 +100,7 @@ public lemma tri (p : LabelPrice K S) (a : Fin 3 → S) :
+   simp only [bits_eq, Fintype.card_prod, Fintype.card_fin, Fintype.card_coe,
+     Nat.cast_mul, Nat.cast_ofNat, Real.logb, ← mul_div_assoc] at h
+   rw [div_le_div_iff_of_pos_right (log_pos (by norm_num)),
+-    log_mul (by positivity) spos.ne', log_mul (by norm_num) (by positivity)] at h
+-  rw [log_mul (by positivity) (by positivity), log_exp] at logS
++    log_mul (by positivity) (by exact_mod_cast spos.ne'), log_mul (by norm_num) (by positivity)] at h
+   have t : 0 < log n := log_pos (by exact_mod_cast hn)
+   rw [show 4*w/√(log n) = (4*w*√(log n))/log n by
+     rw [div_eq_div_iff (by positivity) t.ne', mul_assoc (4*w), ← sq, sq_sqrt t.le],
+-- 
+2.56.0
+

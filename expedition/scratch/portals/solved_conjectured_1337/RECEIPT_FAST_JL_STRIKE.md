@@ -1,0 +1,14 @@
+# Receipt: Fast JL Walsh-Block Boosting & Submatrix Walls
+
+- **Boosting recurrence:** baseline `a_{n+1} = (3/2) a_n` from `a_0 = 1/128` crosses `1/4` first at `n = 9` (`a_9 = 19683/65536`); sharpened `a_{n+1} = 2 a_n - delta` (any fixed `delta > 0` via log absorption) with `delta = 1/4096` crosses at `n = 6` (`a_6 = 1985/4096 < 1/2`).
+- **Proved tightness barrier:** under strict doubling cap `A_{n+1} < 2 A_n` from `A_0 = 32` (scaled 4096), `A_5 <= 993 < 1024` so five steps can never reach `1/4`; six is necessary and sufficient (vs nine in the written proof).
+- **Lean package:** pure `Init`, Lean `4.36.0`, `0` `sorry`, `0` custom axioms, `0` `native_decide`.
+- **Modules/theorems:** 4 modules (`FastJL`, `FastJL.WalshOrthogonal`, `FastJL.ExponentBoost`, `FastJL.SubmatrixWall`), `115` declared theorems (115 unique), `0` warnings.
+- **Build:** `lake clean && lake build --wfail` exit `0`, 0 warnings (both draft `pkg/` and staged repo path).
+- **Axiom audit:** `#print axioms` on all `115` theorems; only `propext`, `Classical.choice`, `Quot.sound` (8 propext-only, 27 propext+Quot.sound, 69 all three, 1 Quot.sound-only; 0 unexpected).
+- **Kernel replay:** `leanchecker -v FastJL` exit `0`; `leanchecker --fresh` exit `0` on all four modules.
+- **Exact verifier:** `scripts/verify_fast_jl_walsh.py`, zero floats, zero bare asserts, `635` exact `Z/Q` checks (N=4..64 orthogonality, signed-perm isometry, Frobenius/Schatten-4 moments, extremal all-ones witness, both trajectories, 5-step barrier, 200-vector top-s wall).
+- **3x R4:** 3 flag sets (`-I -B`, `-I -O -B`, `-I -B -W error`), each run 3x (9 runs): RC `0`, stderr `0` bytes, identical stdout SHA-256 `4ac7fec59b3db921e9705b620080563c9c5691fbefc9e794f4519c0c9b09ee3e`.
+- **Leak scan:** `rg` on staged study returned `RG_EXIT=1` (zero matches for paths, program IDs, vendor/model/CLI names, `Co-Authored-By`, `sorry`).
+- **Staged commit:** `7d739207e1daea3d4bb7b5aace0f064f436721ab` on branch `feat/fast-jl-walsh-block-boosting-and-submatrix-walls`, path `studies/fast-jl-walsh-block-boosting/`; author/committer `Ahraz Arifuddin <ahraz.arifuddin@gmail.com>`; NOT pushed, no PR opened. `.lake/` removed.
+- **Issue #1726 port note:** the core finite-N proposition (`H_k^T H_k = 2^k I`, all-ones wall witness, top-left flat spectrum, `s×s` submatrix Frobenius `s^2`, Lagrange Cauchy–Schwarz, and the exact `3/2` vs `2a - delta` rational trajectories with the 5-step optimality barrier) maps directly into `results/fast-johnson-lindenstrauss/` in `1337isnot1337/solved-conjectures`: register the modules under its `lean/` shared package/ProofAudit (or vendor the self-contained pure-`Init` package), link the sharpened six-step result to `power.md`/`embedding.md` where nine layers were used, and cite the exact verifier as a replacement/extension of `check_constants`.

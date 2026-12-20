@@ -1,0 +1,17 @@
+import HasseWeilRealAxisDraft
+#print axioms Math0.HasseWeilRealAxis.L_conj
+#print axioms Math0.HasseWeilRealAxis.lambda_conj
+#print axioms Math0.HasseWeilRealAxis.L_real_im
+#print axioms Math0.HasseWeilRealAxis.lambda_real_im
+#print axioms Math0.HasseWeilRealAxis.L_pos_of_three_halves_lt
+#print axioms Math0.HasseWeilRealAxis.lambda_pos_of_three_halves_lt
+#print axioms Math0.HasseWeilRealAxis.lambda_real_sign_of_lt_half
+#print axioms Math0.HasseWeilRealAxis.deriv_L_zero_eq_LSeries_two
+#print axioms Math0.HasseWeilRealAxis.deriv_L_zero_real_im
+#print axioms Math0.HasseWeilRealAxis.sign_eq_one_iff_deriv_L_zero_pos
+#print axioms Math0.HasseWeilRealAxis.sign_eq_neg_one_iff_deriv_L_zero_neg
+#print axioms Math0.HasseWeilRealAxis.trivial_zero_deriv_sign
+#print axioms Math0.HasseWeilRealAxis.analyticOrderAt_lambda_conj
+#print axioms Math0.HasseWeilRealAxis.analyticOrderAt_lambda_reflect_conj
+#print axioms Math0.HasseWeilRealAxis.finite_zeros_of_abs_im_le
+#print axioms Math0.HasseWeilRealAxis.finite_L_zeros_in_strip_of_abs_im_le

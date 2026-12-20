@@ -1,0 +1,25 @@
+import Inverse
+#print axioms Inverse.circle
+#print axioms Inverse.recover
+#print axioms Inverse.reproject
+#print axioms Inverse.pole
+#print axioms Inverse.spin
+#print axioms Inverse.spinDet
+#print axioms Inverse.spinPole
+#print axioms Inverse.rotationRow
+#print axioms Inverse.passive
+#print axioms Inverse.port
+#print axioms Inverse.mass
+#print axioms Inverse.sqInjective
+#print axioms Inverse.affineMass
+#print axioms Inverse.oblique
+#print axioms Inverse.diagonal
+#print axioms Inverse.valuation
+#print axioms Inverse.parallelogram
+#print axioms Inverse.variance
+#print axioms Inverse.flip
+#print axioms Inverse.eval
+#print axioms Inverse.onChart
+#print axioms Inverse.denom
+#print axioms Inverse.domain
+#print axioms Inverse.roundTrip

@@ -3450,3 +3450,8 @@
 ## 2026-12-19 20:53Z — SOP-26 Oversight (`LPI-175`): Named-Theorem Stranding Audit
 - **Defect:** `Belyi-Syzygy Master Theorem` (`Q_syz(Phi; S) > 1 <=> s > 2 + R_out`, `S3_DERIVED_SYZYGY_ASTRA.md`) was cited in chat and `PAPER_DRAFT_V1.md` §6 (`A6`) but never queued in `UPSTREAM_PR_QUEUE.md` or included in `math0#191`/`#192`.
 - **Systemic Fix:** Every `[A]` named theorem in a `PAPER_OUTLINE_AND_CLAIM_MATRIX.md` or user-facing summary must be logged in `UPSTREAM_PR_QUEUE.md` with an explicit `SHIPPED_PR` or `QUEUED_LEAN_PR` status; paper-to-blog pivots must diff claim matrices and flag any dropped theorem before staging.
+
+### SOP-26 — upstream PR freshness and closed issues (`LPI-194`, 2026-12-20)
+- **Oversight:** `bsd-further` PRs #22/#23 linked issues #1/#2 after closure.
+- **Option A:** `scripts/upstream_pr_preflight.py` adds read-only fail-closed live issue, base drift, PR overlap and body hygiene checks. Run immediately before creating a PR.
+- **Alternates:** B: require a PR wrapper and CI recheck; C: require an independently reviewed structured evidence manifest including the branch census.

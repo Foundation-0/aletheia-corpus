@@ -1,0 +1,8 @@
+# LPI-196 Fast Ops: Log Claim-Issue-First Protocol & Confirm `upstream_pr_preflight.py` Support
+
+1. Persist **`LPI-196`** (`2026-12-20T06:25:24Z`, `ACTIVE`) across:
+   - `[REDACTED_SECRET:unix_home_path]/Projects/expedition/cartography/PI_INBOX.jsonl` (1 valid JSONL line)
+   - `[REDACTED_SECRET:unix_home_path]/Projects/expedition/cartography/PI_IDEAS_LEDGER.md` (`LPI-196` `ALIVE` entry: Claim-Issue-First anti-collision protocol on active collaborative repos like `1337isnot1337/bsd-further`, `1337isnot1337/solved-conjectures`, `1337isnot1337/cops`: (a) verify live `origin/main`, open issues, and open PRs are collision-free, (b) open a concise `apros` claim issue naming the exact target module(s)/conjecture before starting heavy proof work, (c) reference `Closes #<N>` in the resulting PR so it auto-closes cleanly, (d) close the claim issue promptly with a brief note if abandoned/obstructed so others aren't blocked).
+   - `[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/AUDIT_LOG.md` (short protocol entry).
+2. Inspect `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scripts/upstream_pr_preflight.py` briefly: confirm whether `--body-file` `Closes #<N>` + `--issues` already supports validating an open claim issue (returning `PASS` when our claim issue is `OPEN` and `FAIL_CLOSED_ISSUE` if someone closed/superseded it), and add a 1-line `--claim-issue <N>` alias if helpful (re-verifying `3x R4` `--self-test` if edited; if already supported cleanly via `--issues`/`Closes #N`, leave untouched and note it!).
+3. Write a `<=12L` receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/portals/verge_foundation0/RECEIPT_LPI196_CLAIM_PROTOCOL.md`.

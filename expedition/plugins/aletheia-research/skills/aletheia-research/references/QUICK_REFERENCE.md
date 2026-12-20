@@ -2,6 +2,9 @@
 
 Compact cheat-sheet for agents running **The Aletheia Method** (`https://github.com/Foundation-0/aletheia`). For complete formal definitions see [spec/LAWS_AND_GATES.md](../../../../../../spec/LAWS_AND_GATES.md) and [THEORY.md](../../../../../../THEORY.md).
 
+Use `scripts/verge_run.py` with an independent Verge checkout for Lean scans.
+See [Verge proof verification protocol](../../../references/VERGE_PROOF_VERIFICATION_PROTOCOL.md).
+
 ## 1. Oracle-Class Decision Matrix
 
 | Problem Class | Oracle Class | Mandatory Standard | Disallowed Shortcuts |

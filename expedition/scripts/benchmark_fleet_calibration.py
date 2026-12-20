@@ -298,12 +298,22 @@ def grade_p1(answer: Path | None, sandbox: Path) -> Checks:
            if re.search(r"\b%s\b" % re.escape(tok), code)]
     checks.add("static_hygiene_no_forbidden_tokens", not bad,
                "forbidden: %s" % ",".join(bad) if bad else "")
-    nospace = re.sub(r"\s+", "", code)
-    checks.add("verbatim_def_sumSquares", P1_REQUIRED_NOSPACE[0] in nospace)
-    checks.add("verbatim_theorem_signature", P1_REQUIRED_NOSPACE[1] in nospace)
-    if bad or P1_REQUIRED_NOSPACE[0] not in nospace or P1_REQUIRED_NOSPACE[1] not in nospace:
+    # Normalize ASCII `->` to Unicode `→` (and strip all whitespace) before the
+    # verbatim signature check: Lean accepts both spellings, and the prompt
+    # requires an ASCII-only file, so ASCII `->` must not fail the probe.
+    nospace = re.sub(r"\s+", "", code).replace("->", "→")
+    def_ok = P1_REQUIRED_NOSPACE[0] in nospace
+    thm_ok = P1_REQUIRED_NOSPACE[1] in nospace
+    checks.add("verbatim_def_sumSquares", def_ok,
+               "" if def_ok else "expected normalized declaration: %s" % P1_REQUIRED_NOSPACE[0])
+    checks.add("verbatim_theorem_signature", thm_ok,
+               "" if thm_ok else "expected normalized signature: %s" % P1_REQUIRED_NOSPACE[1])
+    # Only a hygiene failure short-circuits the real Lean pipeline. A verbatim
+    # formatting miss must still be graded by actual compilation so the score
+    # reflects whether the proof compiles.
+    if bad:
         for name in P1_PIPELINE_CHECKS:
-            checks.add(name, False, "skipped: gating checks failed")
+            checks.add(name, False, "skipped: hygiene check failed")
         return checks
     grade_dir = sandbox / "grade"
     grade_dir.mkdir(parents=True, exist_ok=True)

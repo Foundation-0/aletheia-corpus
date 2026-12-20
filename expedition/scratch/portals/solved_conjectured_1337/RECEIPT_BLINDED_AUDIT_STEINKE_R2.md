@@ -1,0 +1,10 @@
+# Blinded Round-2 Audit — ThresholdCMI (`c108bcc7`)
+VERDICT=PASS
+- Commit: `c108bcc7e6cb49995a7bc590a25e100442f82981`, author/committer `Ahraz Arifuddin <ahraz.arifuddin@gmail.com>`; `git status --short` empty; `.lake/` not tracked.
+- Item 5 direction: `ExpressionFloor.lean` and `README.md` frame `2ln2+2ln(1+√2) ≥ 3` (true value `>3`) strictly as a floor on the upper-bound template expression, explicitly NOT a lower bound on proper CMI; `TightnessBarrier.lean` is deleted in commit and absent on disk.
+- `ThresholdCMI/StructuralTheorems.lean` (264 lines read): 17 theorems (12 universal parameterized + 5 ground); all non-vacuous (hypotheses satisfiable, Lean instantiations RC=0); exact math matches `PROOF.md` (node charge Eq. (13), transport Eq. (12), geometric CS identity); 0 `sorry`/`axiom`/`native_decide`/`set_option`/`admit`.
+- Python verifier: 0 `float(` occurrences (only word "floats" in docstring), 0 bare `assert` tokens; 3× R4 (`-I -B`, `-I -O -B`, `-I -B -W error`) all RC=0, 50/50 PASS, identical stdout SHA-256 `91e65eea7ec8b74a7cbfc6a35278acaa300ab5e52b7ec1bea91bf51477daa838`; internal JSON SHA-256 `d3af37e36e8a5564076cd415b36383f1cc9dd11971244b799224c4aafb224f43`.
+- Lean build: `lake build --wfail` RC=0 (12 jobs, 0 warnings); `lake env $HOME/.local/bin/leanchecker --fresh` RC=0 for `ExactKLBudget`, `PrivateTagSharpening`, `ExpressionFloor`, `StructuralTheorems`, `ThresholdCMI`.
+- Axioms: `#print axioms` on 56 theorems — 2 axiom-free, 54 only subsets of `{propext, Classical.choice, Quot.sound}`; nonstandard=[]; key theorems verified (`node_charge`/`geom_cs_identity`/`transport_bound_int`: `[propext]`; √2 brackets/ExpressionFloor/PrivateTagSharpening: standard three).
+- Hygiene: zero `/home/` paths, zero internal leak IDs (`SOP-27`/`LPI-`/`EXP-`), zero `Co-Authored-By` in study files or study commits `c108bcc7`/`f6d4ec1`; `(P5)/(P6)` are PROOF.md equation labels and `R4` is the requested mode name; upstream base `f467429` trailer is outside the study diff.
+- No files inside `pr_math0_steinke_cmi_sharp/repo` were modified by this audit.

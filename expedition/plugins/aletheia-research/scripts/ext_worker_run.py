@@ -222,7 +222,7 @@ def build_argv(
     if cli == "opencode":
         return ["opencode", "run", "--auto", "--format", "json"] + (["--model", m] if m else []) + [prompt_text]
     if cli == "hermes":
-        return ["hermes", "chat", "--query-file", prompt_path, "--oneshot", "-Q", "--max-turns", "48",
+        return ["hermes", "chat", "--query-file", prompt_path, "--oneshot", "-Q", "--max-turns", "200",
                 "--run-budget", str(timeout), "--in", cwd] + (["-m", m] if m else [])
     if cli == "commandcode":
         perm_args = ["--permission-mode", "plan", "--max-turns", "48"] if read_only else ["--yo" + "lo", "--max-turns", "80"]

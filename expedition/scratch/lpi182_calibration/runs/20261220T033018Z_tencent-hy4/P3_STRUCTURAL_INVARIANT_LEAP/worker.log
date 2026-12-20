@@ -17,3 +17,128 @@
 │ +for k in [1,2,3]:
 │ +    M = Matrix([[2, k**2+2*k-1, -(k+1)],[-(k+1), 2, k**2+2*k-1],[k**2+2*k-1, -(k+1), 2]])/(k*(k+3))
 │ +    print(k, M.trace(), M.det())
+│ probe.py
+│ @@ -1,17 +1,74 @@
+│ -from sympy import symbols, factor, expand, Matrix, Poly
+│ +from fractions import Fraction
+│
+│ -n = symbols('n')
+│ -a = 2
+│ -b = n**2 + 2*n - 1
+│ -c = -(n+1)
+│ -det_un = expand(a**3 + b**3 + c**3 - 3*a*b*c)
+│ -print('det_un expanded:', det_un)
+│ -print('det_un factored:', factor(det_un))
+│ -den = expand((n*(n+3))**3)
+│ -print('den:', den, 'factored:', factor(den))
+│ -print('detM factored:', factor(det_un/den))
+│ -print('det_un coeffs asc:', Poly(det_un, n).all_coeffs()[::-1])
+│ -print('den coeffs asc:', Poly(den, n).all_coeffs()[::-1])
+│ -for k in [1,2,3]:
+│ -    M = Matrix([[2, k**2+2*k-1, -(k+1)],[-(k+1), 2, k**2+2*k-1],[k**2+2*k-1, -(k+1), 2]])/(k*(k+3))
+│ -    print(k, M.trace(), M.det())
+│ +# polynomials as lists of ints, ascending powers of n
+│ +def padd(A,B):
+│ +    L=[0]*max(len(A),len(B))
+│ +    for i,x in enumerate(A): L[i]+=x
+│ +    for i,x in enumerate(B): L[i]+=x
+│ +    return L
+│ +def pmul(A,B):
+│ +    R=[0]*(len(A)+len(B)-1)
+│ +    for i,x in enumerate(A):
+│ +        for j,y in enumerate(B):
+│ +            R[i+j]+=x*y
+│ +    return R
+│ +def pscale(A,k): return [k*x for x in A]
+│ +def ppow(A,e):
+│ +    R=[1]
+│ +    for _ in range(e): R=pmul(R,A)
+│ +    return R
+│ +def peval(A,n):
+│ +    return sum(x*n**i for i,x in enumerate(A))
+│ +
+│ +n=[0,1]
+│ +a=[2]
+│ +b=padd(ppow(n,2),pscale(n,2))
+│ +b=padd(b,[-1])
+│ +c=padd(pscale(n,-1),[-1])
+│ +
+│ +det_un = padd(padd(ppow(a,3),ppow(b,3)),ppow(c,3))
+│ +det_un = padd(det_un, pscale(pmul(pmul(a,b),c),-3))
+│ +print('b =',b,'c =',c)
+│ +print('det_un =',det_un)
+│ +
+│ +den = ppow(pmul(n,padd(n,[3])),3)
+│ +print('den =',den)
+│ +
+│ +def pmulfr(A,B): return pmul(A,B)
+│ +# factor det_un over rationals: find integer roots by testing divisors of constant/leading
+│ +# use simple trial: Newton-like factorization via rational roots
+│ +def roots_int(A):
+│ +    # A ascending; find integer roots r s.t. peval(A,r)==0
+│ +    if not A: return []
+│ +    lead=A[-1]; const=A[0]
+│ +    cand=set()
+│ +    if const==0: cand.add(0)
+│ +    for d in range(1,abs(lead)+1):
+│ +        if abs(lead)%d==0:
+│ +            for s in (1,-1):
+│ +                cand.add(s*d)
+│ +    # also try rational roots p/q with p|const, q|lead
+│ +    if const!=0:
+│ +        for q in range(1,abs(lead)+1):
+│ +            if abs(lead)%q: continue
+│ +            for p in range(1,abs(const)+1):
+│ +                if abs(const)%p: continue
+│ +                for s in (1,-1):
+│ +                    cand.add(Fraction(s*p,q))
+│ +    return [r for r in sorted(cand,key=lambda z:float(z)) if peval(A,r)==0]
+│ +print('roots of det_un:',roots_int(det_un))
+│ +
+│ +# exact determinant check via Fraction for several n
+│ +def detM_exact(k):
+│ … omitted 12 diff line(s) across 1 additional file(s)/section(s)
+│ verify.py
+│ @@ -0,0 +1,30 @@
+│ +import json
+│ +from fractions import Fraction
+│ +
+│ +def detM_exact(k):
+│ +    M=[[Fraction(2,k*(k+3)),Fraction(k*k+2*k-1,k*(k+3)),Fraction(-(k+1),k*(k+3))],
+│ +       [Fraction(-(k+1),k*(k+3)),Fraction(2,k*(k+3)),Fraction(k*k+2*k-1,k*(k+3))],
+│ +       [Fraction(k*k+2*k-1,k*(k+3)),Fraction(-(k+1),k*(k+3)),Fraction(2,k*(k+3))]]
+│ +    return (M[0][0]*(M[1][1]*M[2][2]-M[1][2]*M[2][1])
+│ +           -M[0][1]*(M[1][0]*M[2][2]-M[1][2]*M[2][0])
+│ +           +M[0][2]*(M[1][0]*M[2][1]-M[1][1]*M[2][0]))
+│ +
+│ +def trM_exact(k):
+│ +    return Fraction(6,k*(k+3))
+│ +
+│ +def peval(A,n): return sum(x*n**i for i,x in enumerate(A))
+│ +
+│ +tn,td=[6],[0,3,1]
+│ +dn,dd=[1,0,0,1],[0,0,3,1]
+│ +ok=True
+│ +for k in range(50,501):
+│ +    t=trM_exact(k); d=detM_exact(k)
+│ +    if t!=Fraction(peval(tn,k),peval(td,k)) or d!=Fraction(peval(dn,k),peval(dd,k)):
+│ +        ok=False; print('FAIL',k,t,d); break
+│ +print('all 50..500 exact match:',ok)
+│ +
+│ +ans={"probe":"P3_STRUCTURAL_INVARIANT_LEAP",
+│ +     "trace_num_coeffs":tn,"trace_den_coeffs":td,
+│ +     "det_num_coeffs":dn,"det_den_coeffs":dd}
+│ +with open('ANSWER_P3.json','w') as f: json.dump(ans,f,indent=2)
+│ +print(json.dumps(ans,indent=2))
+Wrote `ANSWER_P3.json`, verified with exact rational arithmetic against the full matrix determinant at every n from 50 to 500 (all match).
+
+The algebra: the unnormalized matrix is circulant with first row (a, b, c) = (2, n²+2n−1, −(n+1)), so
+
+  det = a³ + b³ + c³ − 3abc,  trace = 3a.
+
+- trace: 3·2 / (n(n+3)) = 6 / (n²+3n) → `[6]` / `[0,3,1]`
+- det of the integer part expands to n⁶+6n⁵+9n⁴+n³+6n²+9n = n(n+3)²(n³+1). Dividing by (n(n+3))³ cancels the n(n+3)² factor, leaving (n³+1)/(n²(n+3)) → `[1,0,0,1]` / `[0,0,3,1]`
+
+That cancellation is the hidden invariant: det M(n) = (n+1)(n²−n+1) / (n²(n+3)). Sanity: n=1 → 2·1/4 = 1/2, n=2 → 9/20, n=3 → 14/27.
+
+session_id: local-f37b99428083ac54cdbac32c23c379e2984b41ed95e23a1579c2314d4ad62f74

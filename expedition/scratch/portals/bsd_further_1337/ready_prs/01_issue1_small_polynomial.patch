@@ -1,0 +1,82 @@
+From 203220c16e3d9e8ed5fba1ad0568ea1d25ede132 Mon Sep 17 00:00:00 2001
+From: Ahraz Arifuddin <ahraz.arifuddin@gmail.com>
+Date: Sat, 19 Dec 2026 23:25:30 -0600
+Subject: [PATCH] Clarify prime mass selection by a stopping argument
+
+---
+ .../BSD/RADCOM/C15/SmallPolynomial.lean       | 55 ++++++++++---------
+ 1 file changed, 29 insertions(+), 26 deletions(-)
+
+diff --git a/OAI/NumberTheory/BSD/RADCOM/C15/SmallPolynomial.lean b/OAI/NumberTheory/BSD/RADCOM/C15/SmallPolynomial.lean
+index 1fb4a97c..64ecbbd7 100644
+--- a/OAI/NumberTheory/BSD/RADCOM/C15/SmallPolynomial.lean
++++ b/OAI/NumberTheory/BSD/RADCOM/C15/SmallPolynomial.lean
+@@ -1,3 +1,4 @@
++/- Modified by the bsd-further project from OpenAI Math, result 386. -/
+ module
+ public import Mathlib.Algebra.Polynomial.Homogenize
+ public import Mathlib.Analysis.SpecialFunctions.Log.Basic
+@@ -34,32 +35,34 @@ private lemma mass {P : Nat.Primes → Prop} (hP : ∀ᶠ q in cofinite, P q) (L
+       (∑ q ∈ S, Real.log q.val / q.val) ∈ Set.Icc ((L:ℝ) ^ 2) (L ^ 2 + 1 : ℝ) := by
+   classical
+   let w (q : Nat.Primes) := Real.log q.val / q.val
+-  by_contra! hn
+-  have bd (S : Finset Nat.Primes) (h : ∀ q ∈ S, P q) :
+-      ∑ q ∈ S, w q ≤ (L:ℝ) ^ 2 := by
+-    induction S using Finset.cons_induction with
+-    | empty => simp
+-    | cons q S hq ih =>
+-      by_contra! hgt
+-      refine hn _ h ⟨hgt.le, ?_⟩
+-      rw [sum_cons, add_comm]
+-      refine add_le_add (ih (fun p hp => h p (mem_cons.mpr (.inr hp)))) ?_
+-      have hq' := q.property.pos
+-      rw [div_le_one (by positivity)]
+-      exact Real.log_le_self (by positivity)
+-  have ht : Summable fun q => if P q then w q else 0 := by
+-    refine summable_of_sum_le (c := (L:ℝ) ^ 2) ?_ (fun S => ?_)
+-    · intro q
+-      have hq : (1:ℝ) ≤ q.val := by exact_mod_cast q.property.one_lt.le
+-      exact ite_nonneg (div_nonneg (Real.log_nonneg hq) (by positivity)) le_rfl
+-    · rw [← sum_filter]
+-      exact bd _ fun _ h => (mem_filter.mp h).2
+-  have hw : Summable w := ht.congr_cofinite (hP.mono fun _ h => ite_eq_left h)
+-  apply Nat.Primes.not_summable_one_div
+-  refine (hw.div_const (Real.log 2)).of_nonneg_of_le (fun q => by positivity) (fun q => ?_)
+-  have hq : (2:ℝ) ≤ q.val := by exact_mod_cast q.property.two_le
+-  rw [le_div_iff₀ (Real.log_pos (by norm_num)), one_div, inv_mul_eq_div]
+-  exact div_le_div_of_nonneg_right (Real.log_le_log (by norm_num) hq) (by positivity)
++  have hw_le (q : Nat.Primes) : w q ≤ 1 := by
++    have hq : 0 < (q.val : ℝ) := by exact_mod_cast q.property.pos
++    rw [div_le_one hq]; exact Real.log_le_self hq.le
++  have hlarge : ∃ T : Finset Nat.Primes, (∀ q ∈ T, P q) ∧ (L : ℝ) ^ 2 < ∑ q ∈ T, w q := by
++    by_contra! h
++    have ht : Summable fun q => if P q then w q else 0 := by
++      refine summable_of_sum_le (c := (L : ℝ) ^ 2) (fun q => ?_) (fun T => ?_)
++      · have hq : (1 : ℝ) ≤ q.val := by exact_mod_cast q.property.one_lt.le
++        exact ite_nonneg (div_nonneg (Real.log_nonneg hq) (by positivity)) le_rfl
++      · rw [← sum_filter]; exact h _ fun _ hq => (mem_filter.mp hq).2
++    have hw : Summable w := ht.congr_cofinite (hP.mono fun _ hq => ite_eq_left hq)
++    apply Nat.Primes.not_summable_one_div
++    refine (hw.div_const (Real.log 2)).of_nonneg_of_le (fun q => by positivity) (fun q => ?_)
++    have hq : (2 : ℝ) ≤ q.val := by exact_mod_cast q.property.two_le
++    rw [le_div_iff₀ (Real.log_pos (by norm_num)), one_div, inv_mul_eq_div]
++    exact div_le_div_of_nonneg_right (Real.log_le_log (by norm_num) hq) (by positivity)
++  obtain ⟨T, hT, hsum⟩ := hlarge
++  have stop (T : Finset Nat.Primes) : (L : ℝ) ^ 2 ≤ ∑ q ∈ T, w q →
++      ∃ S ⊆ T, (∑ q ∈ S, w q) ∈ Set.Icc ((L : ℝ) ^ 2) ((L : ℝ) ^ 2 + 1) := by
++    induction T using Finset.cons_induction with
++    | empty =>
++      intro h; exact ⟨∅, empty_subset _, by
++        simp [Set.mem_Icc] at *; constructor <;> nlinarith [sq_nonneg (L : ℝ)]⟩
++    | cons q T hq ih =>
++      intro h; by_cases ht : (L : ℝ) ^ 2 ≤ ∑ q ∈ T, w q
++      · obtain ⟨S, hS, hm⟩ := ih ht; exact ⟨S, fun x hx => mem_cons.mpr (.inr (hS hx)), hm⟩
++      · refine ⟨cons q T hq, Subset.rfl, h, ?_⟩; rw [sum_cons]; linarith [hw_le q]
++  rcases stop T hsum.le with ⟨S, hS, hm⟩; exact ⟨S, fun q hq => hT q (hS hq), hm⟩
+ 
+ /-- The first `q*r` coefficients of the remainder, recorded modulo `q^r`. -/
+ private def transcript (q r : ℕ) (g : ℤ[X]) (i : Fin (q*r)) : ZMod (q^r) :=
+-- 
+2.56.0
+

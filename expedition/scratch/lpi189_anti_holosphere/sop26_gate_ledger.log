@@ -1,0 +1,326 @@
+│ tools/sop27_generative_gate.py
+│ @@ -1,17 +1,20 @@
+│  #!/usr/bin/env python3
+│ -"""SOP-27 v2 Generative Multi-Axis Inversion & Anti-Skim Coverage Gate (LPI-149).
+│ +"""SOP-27 v2 Generative Multi-Axis Inversion & Anti-Skim Coverage Gate (LPI-149 / LPI-189).
+│
+│  Prevents descriptive 1-pass code summaries and partial-architecture skims (e.g.
+│  3/18 engine modules) from silently clearing SOP-27 Why-Peel gates.
+│
+│ -Checks 6 objective gates (G1..G6) over one or more peel markdown files:
+│ +Checks 8 objective gates (G1..G8) over one or more peel markdown files:
+│    G1: Architecture coverage >= threshold (default 90% of required modules/dirs).
+│    G2: Derived-proof self-peel coverage (when derived proofs exist, peel must cover them).
+│    G3: Generative inversion axes present (minimal-axiom stripping, constraint-drop,
+│        higher-order/unextracted residuals, bottleneck bypass, cross-domain transfer/obstruction).
+│ -  G4: Law-3 trust-boundary audit + file:line citations (exact code grounding).
+│ +  G4: Law-3 trust-boundary audit + exact file:line citations
+│ +      (.lean/.py/.md/.tex/.rs/.c with backward-compatible .lean support).
+│    G5: Concrete new theorem targets paired with falsifiable Stage-1 kill gates.
+│    G6: Multi-family / multi-lens coverage (>=2 distinct model/lens reports for B3/B4).
+│ +  G7: Explicit per-wall T1..T4 False-Bedrock Sieve tests (never just "T1-T4" heading).
+│ +  G8: Explicit Gestalt Q1..Q3 puzzle-artwork recursive fold + inverse/cancellation self-peel.
+│  """
+│
+│  from __future__ import annotations
+│ tools/sop27_generative_gate.py
+│ @@ -94,7 +94,32 @@
+│      "obstruction",
+│  )
+│
+│ -FILE_LINE_RE = re.compile(r"[A-Za-z0-9_./-]+\.lean:\d+")
+│ +FILE_LINE_RE = re.compile(
+│ +    r"[A-Za-z0-9_./-]+\.(?:lean|py|md|tex|rs|c):\d+"
+│ +)
+│ +
+│ +FALSE_BEDROCK_TESTS: dict[str, tuple[str, ...]] = {
+│ +    "T1": ("prototype", "tooling", "imprint", "artifact"),
+│ +    "T2": ("basis", "metric", "coordinate", "gauge"),
+│ +    "T3": ("dual", "quotient", "inversion", "flip"),
+│ +    "T4": ("bedrock", "certificate", "false_bedrock_suspect", "false-bedrock"),
+│ +}
+│ +
+│ +GESTALT_GATES: dict[str, tuple[str, ...]] = {
+│ +    "Q1": ("attractor", "universal"),
+│ +    "Q2": ("erasure", "boundary"),
+│ +    "Q3": ("piston", "collision", "dual"),
+│ +}
+│ +
+│ +SELF_PEEL_MARKERS = (
+│ +    "inverse",
+│ +    "cancellation",
+│ +    "self-peel",
+│ +    "self peel",
+│ +    "recursive peel",
+│ +    "turn the why",
+│ +    "why? back",
+│ +)
+│
+│
+│  def _load_corpus(paths: list[Path]) -> tuple[str, int]:
+│ tools/sop27_generative_gate.py
+│ @@ -182,6 +182,7 @@
+│
+│      # G4: Law-3 trust-boundary audit + file:line grounding
+│      citations = set(FILE_LINE_RE.findall(text))
+│ +    lean_citations = {c for c in citations if ".lean:" in c}
+│      trust_hits = [t for t in TRUST_TAGS if t in low]
+│      g4_pass = len(citations) >= min_file_line_citations and len(trust_hits) >= 2
+│
+│ @@ -192,6 +193,30 @@
+│
+│      # G6: Multi-family / multi-lens coverage
+│      g6_pass = non_empty_files >= min_files_for_multi_lens
+│ +
+│ +    # G7: Explicit per-wall T1..T4 False-Bedrock Sieve (reject bare "T1-T4" heading)
+│ +    no_range = re.sub(r"\bT1\s*[–—-]\s*T4\b", " ", text, flags=re.IGNORECASE)
+│ +    sieve_missing: list[str] = []
+│ +    sieve_hits: dict[str, bool] = {}
+│ +    for tag, tokens in FALSE_BEDROCK_TESTS.items():
+│ +        has_tag = re.search(rf"\b{tag}\b", no_range, flags=re.IGNORECASE) is not None
+│ +        has_body = any(tok in low for tok in tokens)
+│ +        sieve_hits[tag] = has_tag and has_body
+│ +        if not sieve_hits[tag]:
+│ +            sieve_missing.append(tag)
+│ +    g7_pass = len(sieve_missing) == 0
+│ +
+│ +    # G8: Explicit Gestalt Q1..Q3 fold + inverse/cancellation or self-peel check
+│ +    gestalt_missing: list[str] = []
+│ +    gestalt_hits: dict[str, bool] = {}
+│ +    for tag, tokens in GESTALT_GATES.items():
+│ +        has_tag = re.search(rf"\b{tag}\b", text, flags=re.IGNORECASE) is not None
+│ +        has_body = any(tok in low for tok in tokens)
+│ +        gestalt_hits[tag] = has_tag and has_body
+│ +        if not gestalt_hits[tag]:
+│ +            gestalt_missing.append(tag)
+│ +    self_peel_hits = [tok for tok in SELF_PEEL_MARKERS if tok in low]
+│ +    g8_pass = len(gestalt_missing) == 0 and len(self_peel_hits) > 0
+│
+│      gates = {
+│          "G1_arch_coverage": {
+│ @@ -210,7 +235,8 @@
+│          },
+│          "G4_law3_grounding": {
+│              "pass": g4_pass,
+│ -            "unique_lean_citations": len(citations),
+│ +            "unique_citations": len(citations),
+│ +            "unique_lean_citations": len(lean_citations),
+│              "trust_markers": trust_hits,
+│          },
+│          "G5_concrete_targets_and_killgates": {
+│ @@ -222,6 +248,17 @@
+│              "pass": g6_pass,
+│              "non_empty_reports": non_empty_files,
+│              "required": min_files_for_multi_lens,
+│ +        },
+│ +        "G7_per_wall_T1_T4_sieve": {
+│ +            "pass": g7_pass,
+│ +            "hits": sieve_hits,
+│ +            "missing": sieve_missing,
+│ +        },
+│ +        "G8_gestalt_Q1_Q3_and_self_peel": {
+│ +            "pass": g8_pass,
+│ +            "gestalt_hits": gestalt_hits,
+│ +            "gestalt_missing": gestalt_missing,
+│ +            "self_peel_markers": self_peel_hits,
+│          },
+│      }
+│      overall = all(bool(g["pass"]) for g in gates.values())
+│ tools/sop27_generative_gate.py
+│ @@ -284,21 +284,50 @@
+│      if res_bad["gates"]["G1_arch_coverage"]["pass"]:  # type: ignore[index]
+│          raise RuntimeError("Negative control unexpectedly passed G1")
+│
+│ -    # Positive control: full multi-lens generative peel MUST pass all 6 gates
+│ +    # Positive control: full multi-lens generative peel MUST pass all 8 gates
+│      good1 = tmp_dir / "good1.md"
+│      good2 = tmp_dir / "good2.md"
+│ -    cites = "\n".join(f"- `src/New/Mod{i}.lean:{10 + i}`" for i in range(12))
+│ +    cites = "\n".join(
+│ +        [
+│ +            "- `src/New/Mod0.lean:10`",
+│ +            "- `src/New/Mod1.lean:11`",
+│ +            "- `src/New/Mod2.lean:12`",
+│ +            "- `tools/mod3.py:13`",
+│ +            "- `tools/mod4.py:14`",
+│ +            "- `tools/mod5.py:15`",
+│ +            "- `docs/mod6.md:16`",
+│ +            "- `docs/mod7.md:17`",
+│ +            "- `notes/mod8.tex:18`",
+│ +            "- `notes/mod9.tex:19`",
+│ +            "- `src/mod10.rs:20`",
+│ +            "- `src/mod11.c:21`",
+│ +        ]
+│ +    )
+│ +    base_lines = [
+│ +        "# Generative Peel S1",
+│ +        "Modules: `Seed`, `Zeta`, `WittVanishing`, `ModP`, `Lift`, `Period`, `Vojta`, `Shimura`.",
+│ +        "Derived: Erdos364, FermatCatalan, Beal.",
+│ +        "Minimal-axiom stripping (Stage A -> bare operator) and constraint-drop future-back inversion.",
+│ +        "Higher-order unextracted residuals and bottleneck bypass via AbcManyTerms + Vojta.",
+│ +        "Cross-domain exact-operator transfer to Strassen spectrum or formal obstruction.",
+│ +        "Law-3 trust-boundary audit: PURE_MATHLIB_STRONG vs CUSTOM_DEF_FAITHFUL (non-vacuous).",
+│ +        "Theorem 1, Theorem 2, Lemma 3, Conjecture 4, Metatheorem 5.",
+│ +        "Stage-1 falsifiable kill gate 1, kill gate 2, kill gate 3.",
+│ +    ]
+│ +    sieve_lines = [
+│ +        "T1 prototype/tooling split: separates genuine math prototype from tooling artifact imprint.",
+│ +        "T2 basis/metric swap: swaps basis and metric to test coordinate gauge invariance.",
+│ +        "T3 dual/quotient/inversion flip: dual quotient inversion flip test.",
+│ +        "T4 true bedrock certificate (or FALSE_BEDROCK_SUSPECT): explicit bedrock certificate tag.",
+│ +    ]
+│ +    gestalt_lines = [
+│ +        "Q1 universal attractor: universal attractor check.",
+│ +        "Q2 erasure boundary: erasure boundary check.",
+│ +        "Q3 dual pistons / collision line: dual pistons collision line check.",
+│ +        "Inverse/cancellation self-peel: recursive peel turns the Why? back onto prior claims.",
+│ +    ]
+│      good1.write_text(
+│ -        "# Generative Peel S1\n"
+│ -        "Modules: `Seed`, `Zeta`, `WittVanishing`, `ModP`, `Lift`, `Period`, `Vojta`, `Shimura`.\n"
+│ -        "Derived: Erdos364, FermatCatalan, Beal.\n"
+│ -        "Minimal-axiom stripping (Stage A -> bare operator) and constraint-drop future-back inversion.\n"
+│ -        "Higher-order unextracted residuals and bottleneck bypass via AbcManyTerms + Vojta.\n"
+│ -        "Cross-domain exact-operator transfer to Strassen spectrum or formal obstruction.\n"
+│ -        "Law-3 trust-boundary audit: PURE_MATHLIB_STRONG vs CUSTOM_DEF_FAITHFUL (non-vacuous).\n"
+│ -        "Theorem 1, Theorem 2, Lemma 3, Conjecture 4, Metatheorem 5.\n"
+│ -        "Stage-1 falsifiable kill gate 1, kill gate 2, kill gate 3.\n"
+│ -        + cites + "\n",
+│ +        "\n".join(base_lines + sieve_lines + gestalt_lines) + "\n" + cites + "\n",
+│          encoding="utf-8",
+│      )
+│      good2.write_text("# Adversarial Lens S2\nIndependent verification of Seed and Period.\n", encoding="utf-8")
+│ @@ -310,11 +339,57 @@
+│      if res_good["verdict"] != "PASS":
+│          raise RuntimeError(f"Expected positive control PASS, got {res_good}")
+│
+│ +    # Negative control G7: bare "T1-T4" heading without separate T1..T4 markers MUST fail G7
+│ +    neg_t = tmp_dir / "neg_t.md"
+│ +    neg_t.write_text(
+│ +        "\n".join(base_lines + ["## T1–T4 False-Bedrock Sieve (heading only)"] + gestalt_lines)
+│ +        + "\n" + cites + "\n",
+│ +        encoding="utf-8",
+│ +    )
+│ +    res_neg_t = evaluate_bundle(
+│ +        files=[neg_t, good2],
+│ +        required_modules=["Seed", "Zeta", "WittVanishing", "ModP", "Lift", "Period", "Vojta", "Shimura"],
+│ +        derived_targets=["Erdos364", "FermatCatalan", "Beal"],
+│ +    )
+│ … omitted 43 diff line(s) across 1 additional file(s)/section(s)
+│ cartography/PI_INBOX.jsonl
+│ @@ -187,3 +187,4 @@
+│  {"id":"LPI-186","kind":"directive","ts_utc":"2026-12-20T01:55:00Z","text":"Restart Holospheric Recursion runs using free 4M-ctx opencode/subq-savant-1.4-free with the Holospheric Recursion protocol guide across our massive recent corpus of mathematical breakthroughs (math0 PRs #200-#273, continuum#90, math0#211/#270, openai/math#10 Family 386).","status":"ALIVE","active_operators":["holospheric_recursion_protocol","subq_savant_4m_ctx","cross_breakthrough_braiding","bare_operator_convergence"],"pointers":["scratch/lpi186_holospheric_recursion/"]}
+│  {"id":"LPI-187","kind":"portal","ts_utc":"2026-12-20T02:04:00Z","text":"Excavate new peer contribution in Foundation-0/math0 PR #274: full read, independent exact-arithmetic/Lean replay, Law-4 prior-art audit, SOP-19 interposition, SOP-27 layer-peeling, and draft direct collaborative technical review comment.","status":"ALIVE","active_operators":["math0_pr274_excavation","independent_exact_verification","sop27_layer_peel","peer_review_collab"],"pointers":["scratch/portals/math0_pr274/"]}
+│  {"id":"LPI-188","kind":"meta_inquiry","ts_utc":"2026-12-20T04:11:00Z","text":"SOP-27 recursive why-peel on why fundamental mathematical unifications repeatedly converge on holospheric geometries (CAT(0) interior <-> spherical boundary), auditing selection bias vs mathematical uniqueness theorems (Jordan-von Neumann, SOS degree-2 sweet spot, Fisher-Rao spherical isometry, Cartan fixed-point/Haar-John) and isolating the exact 3 failure walls (discrete Z-covolume math0#284, L^infty/CRT math0#282, Lorentzian/Krein/odd-moment Sym^2 E) -> Adelic/Polarized CAT(0) synthesis.","status":"ACTIVE","active_operators":["CAT0_symmetric_cone","degree2_SOS_uniqueness","FisherRao_Hellinger_sphere","BruhatTits_ultrametric_CAT0","Hodge_Krein_polarization"],"pointers":["scratch/SOP27_WHY_HOLOSPHERIC_GEOMETRIES.md"]}
+│ +{"id":"LPI-189","kind":"hypothesis_and_oversight","ts_utc":"2026-12-20T04:22:00Z","text":"PI anti-holospheric inverse/cancellation theory: if repeated convergence onto holospheric geometries (S^{d-1}, unit-norm Fisher-Rao/Jordan-von Neumann projections, Cayley/CAT(0) compactifications) is partly an artifact of information geometry and/or our own tooling imprints, applying the explicit inverse/cancellation must strip synthetic holospheric bias to reveal the pure untainted original form and sharply isolate irreducible non-cancellable residue; plus SOP-26 oversight that the LPI-188 40-line 1-pass prose peel lacked the per-wall T1-T4 False-Bedrock Sieve, G1..G8 gate, Q1-Q3 Gestalt recursive fold, and self-peel of prior claims. Option A systemic fix applied and verified in tools/sop27_generative_gate.py (G7 per-wall T1-T4, G8 Q1-Q3 Gestalt + inverse/cancellation self-peel, multi-extension G4 citations).","status":"ACTIVE","active_operators":["anti_holospheric_inverse_cancellation","FisherRao_de_squaring","Cayley_inverse_pole_wall","conic_denormalization","SOP27_G7_T1_T4_sieve","SOP27_G8_Q1_Q3_gestalt_fold","recursive_self_peel"],"pointers":["scratch/lpi189_anti_holosphere/SPEC_lpi189_anti_holosphere.md","scratch/lpi189_anti_holosphere/RECEIPT_SOP26_LEDGER.md"]}
+│ cartography/PI_IDEAS_LEDGER.md
+│ @@ -1317,3 +1317,13 @@
+│  ### LPI-182 (2026-12-20T01:07:23Z) — Independent Model Capability Atlas & Blinded Calibration Suite [ACTIVE]
+│  - Combine (a) public benchmarks (FrontierMath/PutnamBench/ProofNet/HLE/GPQA/SWE-bench/LiveCodeBench), (b) full in-house empirical telemetry across our 100+ local/cloud runs (`scratch/lpi173_blitz/`, `scratch/lpi178_pingpong/`, `AUDIT_LOG.md`), and (c) a 5-probe automated blinded calibration harness (`scripts/benchmark_fleet_calibration.py`) for brand-new models.
+│  - Deliverables: `cartography/MODEL_CAPABILITY_ATLAS.md`, `data/model_empirical_profiles.json`, `scripts/benchmark_fleet_calibration.py`.
+│ +
+│ +### LPI-189 — Anti-Holospheric Inverse/Cancellation Experiment & Full Recursive SOP-27 Bedrock Peel (`ALIVE`, 2026-12-20)
+│ +- **Logged:** 2026-12-20T04:22:00Z | **Kind:** `hypothesis_and_oversight` | **Status:** `ALIVE`
+│ +- **Hypothesis:** If repeated convergence onto holospheric geometries ($S^{d-1}$, unit-norm Fisher–Rao/Jordan–von Neumann projections, $\\hat u = u/\\|u\\|_2$, $G = \\hat X \\hat X^\\top$, Cayley $SO(d)/SU(2)$ compactifications, CAT(0) circumcenters) is partially or wholly an artifact of information geometry and/or our own tooling imprints, then applying the explicit inverse/cancellation operation must strip synthetic holospheric bias and expose the pure untainted original form underneath, while sharply isolating the non-cancellable irreducible residue where cancellation algebraically/topologically fails.
+│ +- **Spec / Preregistration:** `scratch/lpi189_anti_holosphere/SPEC_lpi189_anti_holosphere.md`, SHA-256 `8afae8b0152f4b0fedb9a1d33122d57f3c16bf1a36214c0b440d5967633d55c6`; kill gates `KG-TOOL`, `KG-MATH`, `KG-GATE`.
+│ +- **SOP-26 Oversight Entry:** Root cause on `LPI-188` (`scratch/SOP27_WHY_HOLOSPHERIC_GEOMETRIES.md`): a 40-line 1-pass prose answer cleared mentally while omitting explicit per-wall `§3.4` `T1–T4` False-Bedrock Sieve tests, the `G1..G8` gate, `§10` Gestalt `Q1–Q3` recursive fold, and multi-family recursive self-peel of prior claims.
+│ +  - **Option A (Applied & Verified):** Upgraded `tools/sop27_generative_gate.py` to `G1..G8`: `G7` requires distinct `T1`, `T2`, `T3`, `T4` markers/substantive tests (rejecting bare `T1–T4` headings); `G8` requires separate `Q1`, `Q2`, `Q3` Gestalt gates plus inverse/cancellation or self-peel marker; `G4` recognizes `.lean/.py/.md/.tex/.rs/.c:\d+` citations (`.lean` backward-compatible). `_self_test()` includes negative controls for `T1–T4`-only (`G7` FAIL) and missing `Q1/Q2/Q3` (`G8` FAIL), with full positive control passing `G1..G8`; `3x R4` byte-identical `110378b162a645d86bcea76e33dbf183b51de965acb109f77e709f6fdffd6d51` (`self_test: PASS`, 0 floats, 0 bare asserts, stdlib-only). Mechanical replay confirms legacy `scratch/SOP27_WHY_HOLOSPHERIC_GEOMETRIES.md` now FAILS the upgraded gate (`G1`, `G2`, `G3`, `G4`, `G5`, `G6`, `G7`, `G8` all FAIL; `RC=1`), proving the systemic fix catches the flagged defect.
+│ +  - **Option B (Alternate):** Backfill a full recursive `G1..G8` peel of `LPI-188` and wire a fail-closed pre-commit/hook requiring `G7`/`G8` PASS for every SOP-27 peel report.
+│ +  - **Option C (Alternate):** Require structured machine-readable per-wall `T1..T4` + Gestalt `Q1..Q3` JSON annex with automatic `FALSE_BEDROCK_SUSPECT` tagging and independent model-family cross-checks.
+│ +- **Pointers:** `scratch/lpi189_anti_holosphere/SPEC_lpi189_anti_holosphere.md`, `scratch/lpi189_anti_holosphere/RECEIPT_SOP26_LEDGER.md`, `scratch/lpi189_anti_holosphere/PROMPT_SOP26_GATE_AND_LEDGER.md`.
+│ cartography/EXPERIMENTATION_QUEUE.md
+│ @@ -39,6 +39,7 @@
+│  | 33 | **`EXP-LPI119-REPLAY`** (LPI-119) | 2026-12-16 | 8/1 | [Local preflight](../scratch/portal_jenw1n/FUTURE_BACK_UNLOCKS.md) for tree and release manifests. Reject normalization hiding a digit change, missing checker success or any optimized-mode acceptance drift. External work on HOLD. | Local Codex CLI · Python 3 isolated modes · CPU | **`QUEUED`** |
+│  | 34 | **`EXP-PULSE13-SPHERICAL-STRESS-CONES`** (`P698` `arXiv:2612.21204`, `SOP-28` Orthogonal) | `2026-12-17` | `26/1` | Stage-1 exact-$\mathbb{Q}$ & Pure-`Init` Lean `v4.36.0` verification of Schläfli product `81` ($s=1/4,\mathbb{R}^{12}$), antipodal `162` ($s=1/3$), and hexagonal `486` ($s=1/2$) kissing lifts preserving $\mathcal{M}\cong\mathbb{R}^6$, Farkas stress completion, & `Thm 7.1` stress-PD obstruction ($\mathcal{M}_2=\{0\}$ vs $Q_\omega\not\succ 0$). **Kill Gate:** Fails if equilibrium $\sum_j\omega_{ij}p_j=\lambda_i p_i$ or $\omega_{ij}\ge 0$ breaks or any globally PD stress exists on `Thm 7.1` ($d=2$). | `Foundation-0/rigid-realizations` / `point-charges` / `incentre-lattices` (`$0` CPU/Lean) | **`QUEUED`** |
+│  | 35 | **`EXP-PULSE13-IWAPE-LOOP-BRAID`** (`P699` `arXiv:2612.24572` + `P700` `arXiv:2609.30820`) | `2026-12-17` | `24/1` | Stage-1 exact-$\mathbb{Q}$ & BF16 numerical test (`$0` GPU): (a) `P699` Elliptic Bounce $L^*=\pi/(\theta\sqrt{1-\rho^2})$ & SRAM tile-relative vs global BF16 shear cancellation ($\kappa_2(S_m)=\Theta((2\theta m)^2)$) in `silikernels`/`f0`; (b) `P700` feedback-exposed $\rho>1$ / IIR pole escape vs identity-bypass contraction & trajectory Hessian rank ($H_{\mathrm{deploy}}=\sum_t H_t$) vs step-0 blindness on looped checkpoints (`siliquant`/`Nanbeige`). **Kill Gate:** Fails if tile-relative BF16 RMSE exceeds global at $L\ge 2048$ or trajectory $H_{\mathrm{deploy}}$ fails to raise rank coverage above step-0. | `Moissanite-Labs/silikernels` + `siliquant` + `transverse-interp` (`$0` CPU/BF16 sim) | **`QUEUED`** |
+│ +| 36 | **`EXP-LPI189-ANTI-HOLOSPHERE`** (`LPI-189`, `SOP-26`) | `2026-12-20` | `50/1` | Anti-holospheric inverse/cancellation experiment + full recursive SOP-27 `T1–T4`/`Q1–Q3` bedrock peel; spec `scratch/lpi189_anti_holosphere/SPEC_lpi189_anti_holosphere.md` SHA-256 `8afae8b0...`. **Kill Gates:** `KG-TOOL` exact-`Z/Q` tooling-imprint cancellation benchmark; `KG-MATH` Pure-`Init` Lean `4.36.0` + exact-`Q` inverse-Cayley/Fisher–Rao dichotomy & irreducible residue; `KG-GATE` `sop27_generative_gate.py` `G1..G8` PASS on recursive multi-family treatise. | `codex` / `opencode` / local exact-`Z/Q` + Lean (`$0` CPU, 0 Neon) | **`IN_PROGRESS`** |
+│
+│  ---
+│
+│ cartography/EXPERIMENTATION_QUEUE.md
+│ @@ -15,7 +15,7 @@
+│  >
+│  ---
+│
+│ -## Active Ranked Queue (`19 / 25` Open WIP Slots Used [`20` Table Rows, `1` `STAGE1_VERIFIED`; Cycle 110 `LPI-156/157/158` (`#7911+#7912`): `GI-1`/`GALILEI-1` Stage-1 `VERIFIED` (`941` modules, `96` axioms, `16/16` neg controls), shipped `Foundation-0/continuum#87@2269124` (`TapTripod.lean` `22` thm), `Foundation-0/fractals#71` (`SabraPrime.lean` `13` thm), & `Foundation-0/continuum#88@c73b51bb` (`SchurGreenMaster.lean` `30` thm `0` sorry + `3x R4` exact-$\mathbb{Q}$), plus `LPI-158` `SOP-27` Why-Peel bedrock $H-Q_T=(H-Q_U)+\|(\Pi_U-\Pi_T)Y\|^2$, Second Pivot $C_T^\perp=G_T-v_Tv_T^\top/H$, Tripod 3-op split, & Thms A–E `3x R4`] — `2026-12-19T03:23Z`)
+│ +## Active Ranked Queue (`20 / 25` Open WIP Slots Used [`21` Table Rows, `1` `STAGE1_VERIFIED`; Cycle 110 `LPI-156/157/158` (`#7911+#7912`): `GI-1`/`GALILEI-1` Stage-1 `VERIFIED` (`941` modules, `96` axioms, `16/16` neg controls), shipped `Foundation-0/continuum#87@2269124` (`TapTripod.lean` `22` thm), `Foundation-0/fractals#71` (`SabraPrime.lean` `13` thm), & `Foundation-0/continuum#88@c73b51bb` (`SchurGreenMaster.lean` `30` thm `0` sorry + `3x R4` exact-$\mathbb{Q}$), plus `LPI-158` `SOP-27` Why-Peel bedrock $H-Q_T=(H-Q_U)+\|(\Pi_U-\Pi_T)Y\|^2$, Second Pivot $C_T^\perp=G_T-v_Tv_T^\top/H$, Tripod 3-op split, & Thms A–E `3x R4`] — `2026-12-19T03:23Z`)
+│
+│  | Rank | Queue ID | Date (UTC) | `EV/cost` | Experiment / Falsifiable Kill Gate | Owner / Dispatch | Status |
+│  | :---: | :--- | :---: | :---: | :--- | :--- | :---: |
+│ verification/AUDIT_LOG.md
+│ @@ -9705,3 +9705,9 @@
+│  - **Receipt SHA-256 (HEADLINER_ENTRY.json / HEADLINER_ENTRIES.json):** `#253` `b17a9d1738b09f9c6d0b475938264bfe604729bbc0090039cb9a499574b269eb`; `#254` `36353f8057adf679f2b12d45372b88506dbcf0820060ec3f5e4c59c0ceb8fbd1`; `#255` `93d4141989983df36a21de8b4efbb8a3263be5e70127b874120dfd7687139c31`; `#256` `2fc80958ee2524d3500b1ca0e687c6de0f82fa2b00196055c2776508013d0e17`; `#258` `709d8e14a6ff8fcc730d20f73bf0c5be5832ccb78656d50a093aa054029854be`; `#259` `7914936a6fceb98cb9d6df9d040d2a3d51871c4c959ac08d477a03901225efbc`; `#260` `2831e353fa1ccc50ea826b46299a2a62b059cb07cc7d254d165c903524432d70`; `#261` `8d2797216eb150511c8b5b02994c86ac8e8c19b302d1a41f04a034784eab3363`; `#262` `f2686eb6acc6e6c3652be657954da084cf91a10c25245010c8f3ec8dbe92a21c`; `#263` `e42fbb2592685326e93e5c311512ffd0049529914e78650ae88fe072e528bacd`; `#264` `7853bf8eeba91362d03dd0f3ef3f947fe316619ea4e505025e16b1b3fddd0426`; `#265` `a713659607ddecbad2ed479e5da41afaec25501d8fd3c94ef2d186770e86c9b6`; `#266` `d2596dd38a7db8f690228e22f38caae68cbf9726d722027957b7e3d41241d8c3`.
+│  - **Gates Tested:** `python3 -I -B scripts/test_build_site_records.py` PASS (21 tests), `scripts/build_site.py::check_records` 0 errors, offline `scripts/build_site.py --no-prs` exit 0; 85 unique headliners (68 theorems + 17 solves), 0 duplicate titles, 0 duplicate proof links, 0 internal-ID/path/model/CLI leak matches; updated `site/records.json` SHA-256 `957d2365531ef1b6ad01f8f60b13f6d00c41b1c1202ca14f810e69622d8ba95d`; local commit `9356601e434fa9d921db6e42667d74701984b99f` on `site/headliners-first` (author/committer Ahraz Arifuddin, not pushed).
+│  - **Verdict:** **`VERIFIED`** — receipt-based aggregation only; no fresh Lean replay in this task. Ledgers updated: `LPI-176` closed at 64 PRs, `LPI-177` active routing, `LPI-178` four-combo Ping-Pong launched.
+│ +
+│ +### [2026-12-20T04:22:00Z] PREREG — `LPI-189` (`PREREG-LPI-189-V1`, SOP-12 / SOP-26)
+│ +- **Preregistration:** `scratch/lpi189_anti_holosphere/SPEC_lpi189_anti_holosphere.md`, timestamp `2026-12-20T04:22:00Z`, SHA-256 `8afae8b0152f4b0fedb9a1d33122d57f3c16bf1a36214c0b440d5967633d55c6`. Registered before experiment execution.
+│ +- **Hypotheses / Kill Gates:** `KG-TOOL` (tooling-imprint cancellation): deterministic exact-`Z/Q` benchmark ($\ge 20$ balanced queries, 0 floats, 0 bare asserts) compares unmodified vs cancelled tooling (strip hardcoded `cayley_su2_unitary` / `holosphere` / `lattice_sphere_packing` hub tags, $S^{d-1}$ Cayley projection, replace $L^2$/cosine/spectral rerank with exact $\ell_1$/Jaccard/rank-order) and reports exact rational drop $\Delta_{\mathrm{holo}}$ on non-spherical vs geometric queries. `KG-MATH` (inverse-cancellation dichotomy): Pure-`Init` Lean `4.36.0` (0 Mathlib, 0 `sorry`, 0 custom axioms, `lake build --wfail`, `leanchecker -v` + `--fresh` `RC=0`) AND exact-`Z/Q` Python (0 floats/asserts, `3x R4`) verify (1) rational Cayley/inverse-Cayley bijection away from antipodal pole $\det(I+U)=0$, (2) exact Fisher–Rao de-squaring $\Phi_{\mathrm{FR}}^{-1}(x)=x^2$ cancelling $S^{n-1}_+ \to \Delta^{n-1}$, (3) pure Strassen/ultrametric forms without $L^2$ plus exact non-cancellable residue tags. `KG-GATE`: final multi-family recursive bedrock treatise passes `tools/sop27_generative_gate.py` `G1..G8` (`>=10` exact `file:line` citations, per-wall `T1–T4`, Gestalt `Q1–Q3`, self-peel of `LPI-188`, `>=2` model families).
+│ +- **SOP-26 Gate Upgrade Receipt:** `tools/sop27_generative_gate.py` upgraded to `G1..G8` (`G7` per-wall `T1–T4`, `G8` `Q1–Q3` + inverse/cancellation self-peel, `G4` multi-extension `.lean/.py/.md/.tex/.rs/.c` citations). `--self-test` `3x R4` (`-I -B`, `-I -O -B`, `-I -B -W error`) byte-identical SHA-256 `110378b162a645d86bcea76e33dbf183b51de965acb109f77e709f6fdffd6d51`, `"self_test": "PASS"`. Mechanical replay of legacy `scratch/SOP27_WHY_HOLOSPHERIC_GEOMETRIES.md` FAILS upgraded gate on `G1`, `G2`, `G3`, `G4`, `G5`, `G6`, `G7`, `G8` (`RC=1`), proving the systemic fix catches the flagged `LPI-188` 1-pass defect.
+│ +- **Verdict:** **`PREREGISTERED`** — ledger persistence only; no experiment results claimed yet.
+│ KAIZEN_CHANGELOG.md
+│ @@ -29,3 +29,12 @@
+│    - Wired non-breaking **`K-11b`** gate into `scripts/epistemic_health_check.py` validating `scratch/portal_receipts/*.json` SHA-256 digests, `SOP-9` (`branches_checked`, `open_prs_checked`), `SOP-10` (`contributors_expanded`, `author_repos_enumerated`), and `isPrivate==False` hygiene (`3x` R4 self-test PASS, `aletheia audit-check` PASS, `agy plugin validate --strict` PASS, live `--expedition` `HEALTHY` `alerts=0` `K-11b: PASS`).
+│    - Exercised immediately on `mit-han-lab/EvolvingInfra`, `kongtou20070406/FERN-Looped-LM`, `kunwuz/ikey`, and `KohsukeIde/next-token-diffs` + `user/kohsukeide` (`5/5` valid SHA-256 receipts; logged as Portals `631–634` + `LPI-76..79`).
+│  - **Alternates (`SOP-26`):** **Option B** — Fail-closed PreToolUse/pre-commit hook blocking `frontier_portals.md` GitHub URL writes without a verified matching `scratch/portal_receipts/<owner>__<repo>.json`; **Option C** — Fold `portal_repo_excavate.py` into `tools/portal_ingest_interpose.py --github-repo` as a single combined `SOP-9+10+19` Turn-0 command.
+│ +
+│ +## 2026-12-20T04:22:00Z — SOP-26 Systemic Fix (`LPI-189`): `sop27_generative_gate.py` `G7` Per-Wall `T1–T4` + `G8` Gestalt `Q1–Q3` + Multi-Extension `G4` Citations
+│ +- **Trigger:** PI caught `LPI-188` (`scratch/SOP27_WHY_HOLOSPHERIC_GEOMETRIES.md`) clearing mentally as a 40-line 1-pass prose peel while skipping explicit per-wall `T1–T4` False-Bedrock Sieve tests, `Q1–Q3` Gestalt recursive fold, and self-peel of prior claims.
+│ +- **Action (Option A — Applied & Verified):**
+│ +  - Upgraded `tools/sop27_generative_gate.py` from 6 to 8 gates: **`G7`** requires distinct `\bT1\b`, `\bT2\b`, `\bT3\b`, `\bT4\b` markers plus substantive per-wall tokens after stripping bare `T1–T4` range headings; **`G8`** requires separate `\bQ1\b`, `\bQ2\b`, `\bQ3\b` Gestalt markers plus an explicit inverse/cancellation or self-peel marker; **`G4`** citation regex broadened to `.lean|.py|.md|.tex|.rs|.c` with `.lean` backward compatibility.
+│ +  - Extended `_self_test()` with targeted negative controls: `T1–T4`-heading-only report fails `G7`; missing `Q1/Q2/Q3` report fails `G8`; complete positive control passes all `G1..G8`. Stdlib-only, zero floats, zero bare asserts.
+│ +  - `3x R4` (`-I -B`, `-I -O -B`, `-I -B -W error`) byte-identical SHA-256 `110378b162a645d86bcea76e33dbf183b51de965acb109f77e709f6fdffd6d51`, `"self_test": "PASS"`; legacy `LPI-188` peel mechanically FAILS upgraded gate (`G1..G8`, `RC=1`).
+│ +  - Persisted `LPI-189` across `cartography/PI_INBOX.jsonl`, `cartography/PI_IDEAS_LEDGER.md`, `cartography/EXPERIMENTATION_QUEUE.md` (`20/25` open WIP, `<= 25`), `verification/AUDIT_LOG.md` (`PREREG-LPI-189-V1`), and `scratch/lpi189_anti_holosphere/RECEIPT_SOP26_LEDGER.md`.
+│ +- **Alternates (`SOP-26`):** **Option B** — Backfill full recursive `G1..G8` peel of `LPI-188` and add fail-closed pre-commit hook requiring `G7`/`G8` PASS for all SOP-27 reports; **Option C** — Require structured `T1..T4`/`Q1..Q3` JSON annex with automatic `FALSE_BEDROCK_SUSPECT` tagging and independent model-family cross-checks.
+│ cartography/PI_IDEAS_LEDGER.md
+│ @@ -1320,7 +1320,7 @@
+│
+│  ### LPI-189 — Anti-Holospheric Inverse/Cancellation Experiment & Full Recursive SOP-27 Bedrock Peel (`ALIVE`, 2026-12-20)
+│  - **Logged:** 2026-12-20T04:22:00Z | **Kind:** `hypothesis_and_oversight` | **Status:** `ALIVE`
+│ -- **Hypothesis:** If repeated convergence onto holospheric geometries ($S^{d-1}$, unit-norm Fisher–Rao/Jordan–von Neumann projections, $\\hat u = u/\\|u\\|_2$, $G = \\hat X \\hat X^\\top$, Cayley $SO(d)/SU(2)$ compactifications, CAT(0) circumcenters) is partially or wholly an artifact of information geometry and/or our own tooling imprints, then applying the explicit inverse/cancellation operation must strip synthetic holospheric bias and expose the pure untainted original form underneath, while sharply isolating the non-cancellable irreducible residue where cancellation algebraically/topologically fails.
+│ +- **Hypothesis:** If repeated convergence onto holospheric geometries ($S^{d-1}$, unit-norm Fisher–Rao/Jordan–von Neumann projections, unit-normalized vector and Gram matrix $G$, Cayley $SO(d)/SU(2)$ compactifications, CAT(0) circumcenters) is partially or wholly an artifact of information geometry and/or our own tooling imprints, then applying the explicit inverse/cancellation operation must strip synthetic holospheric bias and expose the pure untainted original form underneath, while sharply isolating the non-cancellable irreducible residue where cancellation algebraically/topologically fails.
+│  - **Spec / Preregistration:** `scratch/lpi189_anti_holosphere/SPEC_lpi189_anti_holosphere.md`, SHA-256 `8afae8b0152f4b0fedb9a1d33122d57f3c16bf1a36214c0b440d5967633d55c6`; kill gates `KG-TOOL`, `KG-MATH`, `KG-GATE`.
+│  - **SOP-26 Oversight Entry:** Root cause on `LPI-188` (`scratch/SOP27_WHY_HOLOSPHERIC_GEOMETRIES.md`): a 40-line 1-pass prose answer cleared mentally while omitting explicit per-wall `§3.4` `T1–T4` False-Bedrock Sieve tests, the `G1..G8` gate, `§10` Gestalt `Q1–Q3` recursive fold, and multi-family recursive self-peel of prior claims.
+│    - **Option A (Applied & Verified):** Upgraded `tools/sop27_generative_gate.py` to `G1..G8`: `G7` requires distinct `T1`, `T2`, `T3`, `T4` markers/substantive tests (rejecting bare `T1–T4` headings); `G8` requires separate `Q1`, `Q2`, `Q3` Gestalt gates plus inverse/cancellation or self-peel marker; `G4` recognizes `.lean/.py/.md/.tex/.rs/.c:\d+` citations (`.lean` backward-compatible). `_self_test()` includes negative controls for `T1–T4`-only (`G7` FAIL) and missing `Q1/Q2/Q3` (`G8` FAIL), with full positive control passing `G1..G8`; `3x R4` byte-identical `110378b162a645d86bcea76e33dbf183b51de965acb109f77e709f6fdffd6d51` (`self_test: PASS`, 0 floats, 0 bare asserts, stdlib-only). Mechanical replay confirms legacy `scratch/SOP27_WHY_HOLOSPHERIC_GEOMETRIES.md` now FAILS the upgraded gate (`G1`, `G2`, `G3`, `G4`, `G5`, `G6`, `G7`, `G8` all FAIL; `RC=1`), proving the systemic fix catches the flagged defect.
+│ scratch/lpi189_anti_holosphere/RECEIPT_SOP26_LEDGER.md
+│ @@ -0,0 +1,20 @@
+│ +# RECEIPT — SOP-26 Gate Upgrade + LPI-189 Ledger & Preregistration
+│ +timestamp_utc=2026-12-20T04:22:00Z
+│ +SPEC_PATH=scratch/lpi189_anti_holosphere/SPEC_lpi189_anti_holosphere.md
+│ +SPEC_SHA256=8afae8b0152f4b0fedb9a1d33122d57f3c16bf1a36214c0b440d5967633d55c6
+│ +SELF_TEST_3X_R4_SHA256=110378b162a645d86bcea76e33dbf183b51de965acb109f77e709f6fdffd6d51
+│ +SELF_TEST_3X_R4_MODES=-I -B; -I -O -B; -I -B -W error (all RC=0, "self_test":"PASS")
+│ +SELF_TEST_NEG_CONTROLS=bad_peel FAIL; T1-T4-heading-only fails G7; missing-Q1/Q2/Q3 fails G8; full positive PASS G1..G8
+│ +GATE_UPGRADE=G7 per-wall T1..T4 + G8 Gestalt Q1..Q3 + inverse/cancellation self-peel + G4 multi-extension (.lean/.py/.md/.tex/.rs/.c)
+│ +LEGACY_LPI188_PEEL_VERDICT=FAIL (RC=1)
+│ +LEGACY_GATES_FAILED=G1,G2,G3,G4,G5,G6,G7,G8
+│ +LEGACY_GATES_FAILED_EXPECTED_MATCH=G1,G4,G6,G7,G8 all among failed set
+│ +OPEN_WIP_COUNT=20/25 (<= 25; no archive needed; 19 open before +1 added)
+│ +UPDATED_FILES=tools/sop27_generative_gate.py
+│ +UPDATED_FILES+=cartography/PI_INBOX.jsonl (valid JSONL, jq PASS)
+│ +UPDATED_FILES+=cartography/PI_IDEAS_LEDGER.md (LPI-189 ALIVE + SOP-26 Oversight Entry)
+│ +UPDATED_FILES+=cartography/EXPERIMENTATION_QUEUE.md (EXP-LPI189-ANTI-HOLOSPHERE IN_PROGRESS, 20/25)
+│ +UPDATED_FILES+=verification/AUDIT_LOG.md (PREREG-LPI-189-V1)
+│ +UPDATED_FILES+=KAIZEN_CHANGELOG.md (SOP-26 systemic fix)
+│ +UPDATED_FILES+=scratch/lpi189_anti_holosphere/RECEIPT_SOP26_LEDGER.md
+│ +VERDICT=PASS
+Done.
+
+Part 1 — `tools/sop27_generative_gate.py` upgraded to `G1..G8`:
+- `G7`: rejects bare `T1–T4` ranges; requires separate `T1`, `T2`, `T3`, `T4` markers with substantive per-wall tokens.
+- `G8`: requires separate `Q1`, `Q2`, `Q3` Gestalt markers plus inverse/cancellation or self-peel marker.
+- `G4`: broadened citation regex to `.lean/.py/.md/.tex/.rs/.c:\d+` with `.lean` backward compatibility.
+- `_self_test()` includes new negative controls for `T1–T4`-only and missing `Q1/Q2/Q3`; positive control passes all 8 gates. Stdlib-only, zero floats, zero bare asserts.
+- `3x R4` self-test output byte-identical SHA-256 `110378b162a645d86bcea76e33dbf183b51de965acb109f77e709f6fdffd6d51`, `"self_test": "PASS"`.
+- Legacy `scratch/SOP27_WHY_HOLOSPHERIC_GEOMETRIES.md` mechanically FAILS updated gate (`RC=1`) on `G1,G2,G3,G4,G5,G6,G7,G8` (covering the expected `G1,G4,G6,G7,G8`).
+
+Part 2 — `LPI-189` persisted:
+- Appended valid `LPI-189` JSON line to `cartography/PI_INBOX.jsonl` (`jq` validation PASS).
+- Added `LPI-189` (`ALIVE`) + `SOP-26` Oversight Entry (root cause, Option A applied/verified, Options B/C) to `cartography/PI_IDEAS_LEDGER.md`.
+- Added `EXP-LPI189-ANTI-HOLOSPHERE` as `IN_PROGRESS` in `cartography/EXPERIMENTATION_QUEUE.md`; open WIP now `20/25` (`<= 25`).
+- Appended `PREREG-LPI-189-V1` block with spec SHA-256 `8afae8b0152f4b0fedb9a1d33122d57f3c16bf1a36214c0b440d5967633d55c6`, kill gates, and gate-upgrade receipt to `verification/AUDIT_LOG.md`.
+- Appended `SOP-26` systemic fix entry to `KAIZEN_CHANGELOG.md`.
+
+Receipt written to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi189_anti_holosphere/RECEIPT_SOP26_LEDGER.md` (20 lines, includes `VERDICT=PASS`).
+
+session_id: local-241fddbdf8e3c9cb593c39dc1c4ed80e1bc5c52997fb6fcb2b42e7e65d132ee3

@@ -9,6 +9,8 @@ Run **The Aletheia Method** in a **multi-agent swarm** or **single-agent session
 
 ## References & Canonical Specs
 
+- `scripts/verge_run.py`: external Verge tool; [protocol](../../references/VERGE_PROOF_VERIFICATION_PROTOCOL.md).
+
 - [QUICK_REFERENCE.md](references/QUICK_REFERENCE.md) — Oracle matrix, Cave-Shadows (`CS-01..CS-38`), CLI matrix, & repo map
 - [R4_AST_LEAN_HYGIENE.md](references/R4_AST_LEAN_HYGIENE.md) — Canonical `R1`-`R7` Pure-Q AST, Lean lexer, strict JSON, & CLI guards
 - [RETRODICTIVE_RECURSIVE_WHY.md](references/RETRODICTIVE_RECURSIVE_WHY.md) — `SOP-27` Future-Back Inversion + recursive Why-peel stop gate

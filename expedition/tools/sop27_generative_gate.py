@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""SOP-27 v2 Generative Multi-Axis Inversion & Anti-Skim Coverage Gate (LPI-149).
+"""SOP-27 v2 Generative Multi-Axis Inversion & Anti-Skim Coverage Gate (LPI-149 / LPI-189).
 
 Prevents descriptive 1-pass code summaries and partial-architecture skims (e.g.
 3/18 engine modules) from silently clearing SOP-27 Why-Peel gates.
 
-Checks 6 objective gates (G1..G6) over one or more peel markdown files:
+Checks 8 objective gates (G1..G8) over one or more peel markdown files:
   G1: Architecture coverage >= threshold (default 90% of required modules/dirs).
   G2: Derived-proof self-peel coverage (when derived proofs exist, peel must cover them).
   G3: Generative inversion axes present (minimal-axiom stripping, constraint-drop,
       higher-order/unextracted residuals, bottleneck bypass, cross-domain transfer/obstruction).
-  G4: Law-3 trust-boundary audit + file:line citations (exact code grounding).
+  G4: Law-3 trust-boundary audit + exact file:line citations
+      (.lean/.py/.md/.tex/.rs/.c with backward-compatible .lean support).
   G5: Concrete new theorem targets paired with falsifiable Stage-1 kill gates.
   G6: Multi-family / multi-lens coverage (>=2 distinct model/lens reports for B3/B4).
+  G7: Explicit per-wall T1..T4 False-Bedrock Sieve tests (never just "T1-T4" heading).
+  G8: Explicit Gestalt Q1..Q3 puzzle-artwork recursive fold + inverse/cancellation self-peel.
 """
 
 from __future__ import annotations
@@ -91,7 +94,32 @@ KILL_GATE_MARKERS = (
     "obstruction",
 )
 
-FILE_LINE_RE = re.compile(r"[A-Za-z0-9_./-]+\.lean:\d+")
+FILE_LINE_RE = re.compile(
+    r"[A-Za-z0-9_./-]+\.(?:lean|py|md|tex|rs|c):\d+"
+)
+
+FALSE_BEDROCK_TESTS: dict[str, tuple[str, ...]] = {
+    "T1": ("prototype", "tooling", "imprint", "artifact"),
+    "T2": ("basis", "metric", "coordinate", "gauge"),
+    "T3": ("dual", "quotient", "inversion", "flip"),
+    "T4": ("bedrock", "certificate", "false_bedrock_suspect", "false-bedrock"),
+}
+
+GESTALT_GATES: dict[str, tuple[str, ...]] = {
+    "Q1": ("attractor", "universal"),
+    "Q2": ("erasure", "boundary"),
+    "Q3": ("piston", "collision", "dual"),
+}
+
+SELF_PEEL_MARKERS = (
+    "inverse",
+    "cancellation",
+    "self-peel",
+    "self peel",
+    "recursive peel",
+    "turn the why",
+    "why? back",
+)
 
 
 def _load_corpus(paths: list[Path]) -> tuple[str, int]:
@@ -154,6 +182,7 @@ def evaluate_bundle(
 
     # G4: Law-3 trust-boundary audit + file:line grounding
     citations = set(FILE_LINE_RE.findall(text))
+    lean_citations = {c for c in citations if ".lean:" in c}
     trust_hits = [t for t in TRUST_TAGS if t in low]
     g4_pass = len(citations) >= min_file_line_citations and len(trust_hits) >= 2
 
@@ -164,6 +193,30 @@ def evaluate_bundle(
 
     # G6: Multi-family / multi-lens coverage
     g6_pass = non_empty_files >= min_files_for_multi_lens
+
+    # G7: Explicit per-wall T1..T4 False-Bedrock Sieve (reject bare "T1-T4" heading)
+    no_range = re.sub(r"\bT1\s*[–—-]\s*T4\b", " ", text, flags=re.IGNORECASE)
+    sieve_missing: list[str] = []
+    sieve_hits: dict[str, bool] = {}
+    for tag, tokens in FALSE_BEDROCK_TESTS.items():
+        has_tag = re.search(rf"\b{tag}\b", no_range, flags=re.IGNORECASE) is not None
+        has_body = any(tok in low for tok in tokens)
+        sieve_hits[tag] = has_tag and has_body
+        if not sieve_hits[tag]:
+            sieve_missing.append(tag)
+    g7_pass = len(sieve_missing) == 0
+
+    # G8: Explicit Gestalt Q1..Q3 fold + inverse/cancellation or self-peel check
+    gestalt_missing: list[str] = []
+    gestalt_hits: dict[str, bool] = {}
+    for tag, tokens in GESTALT_GATES.items():
+        has_tag = re.search(rf"\b{tag}\b", text, flags=re.IGNORECASE) is not None
+        has_body = any(tok in low for tok in tokens)
+        gestalt_hits[tag] = has_tag and has_body
+        if not gestalt_hits[tag]:
+            gestalt_missing.append(tag)
+    self_peel_hits = [tok for tok in SELF_PEEL_MARKERS if tok in low]
+    g8_pass = len(gestalt_missing) == 0 and len(self_peel_hits) > 0
 
     gates = {
         "G1_arch_coverage": {
@@ -182,7 +235,8 @@ def evaluate_bundle(
         },
         "G4_law3_grounding": {
             "pass": g4_pass,
-            "unique_lean_citations": len(citations),
+            "unique_citations": len(citations),
+            "unique_lean_citations": len(lean_citations),
             "trust_markers": trust_hits,
         },
         "G5_concrete_targets_and_killgates": {
@@ -194,6 +248,17 @@ def evaluate_bundle(
             "pass": g6_pass,
             "non_empty_reports": non_empty_files,
             "required": min_files_for_multi_lens,
+        },
+        "G7_per_wall_T1_T4_sieve": {
+            "pass": g7_pass,
+            "hits": sieve_hits,
+            "missing": sieve_missing,
+        },
+        "G8_gestalt_Q1_Q3_and_self_peel": {
+            "pass": g8_pass,
+            "gestalt_hits": gestalt_hits,
+            "gestalt_missing": gestalt_missing,
+            "self_peel_markers": self_peel_hits,
         },
     }
     overall = all(bool(g["pass"]) for g in gates.values())
@@ -219,21 +284,50 @@ def _self_test() -> int:
     if res_bad["gates"]["G1_arch_coverage"]["pass"]:  # type: ignore[index]
         raise RuntimeError("Negative control unexpectedly passed G1")
 
-    # Positive control: full multi-lens generative peel MUST pass all 6 gates
+    # Positive control: full multi-lens generative peel MUST pass all 8 gates
     good1 = tmp_dir / "good1.md"
     good2 = tmp_dir / "good2.md"
-    cites = "\n".join(f"- `src/New/Mod{i}.lean:{10 + i}`" for i in range(12))
+    cites = "\n".join(
+        [
+            "- `src/New/Mod0.lean:10`",
+            "- `src/New/Mod1.lean:11`",
+            "- `src/New/Mod2.lean:12`",
+            "- `tools/mod3.py:13`",
+            "- `tools/mod4.py:14`",
+            "- `tools/mod5.py:15`",
+            "- `docs/mod6.md:16`",
+            "- `docs/mod7.md:17`",
+            "- `notes/mod8.tex:18`",
+            "- `notes/mod9.tex:19`",
+            "- `src/mod10.rs:20`",
+            "- `src/mod11.c:21`",
+        ]
+    )
+    base_lines = [
+        "# Generative Peel S1",
+        "Modules: `Seed`, `Zeta`, `WittVanishing`, `ModP`, `Lift`, `Period`, `Vojta`, `Shimura`.",
+        "Derived: Erdos364, FermatCatalan, Beal.",
+        "Minimal-axiom stripping (Stage A -> bare operator) and constraint-drop future-back inversion.",
+        "Higher-order unextracted residuals and bottleneck bypass via AbcManyTerms + Vojta.",
+        "Cross-domain exact-operator transfer to Strassen spectrum or formal obstruction.",
+        "Law-3 trust-boundary audit: PURE_MATHLIB_STRONG vs CUSTOM_DEF_FAITHFUL (non-vacuous).",
+        "Theorem 1, Theorem 2, Lemma 3, Conjecture 4, Metatheorem 5.",
+        "Stage-1 falsifiable kill gate 1, kill gate 2, kill gate 3.",
+    ]
+    sieve_lines = [
+        "T1 prototype/tooling split: separates genuine math prototype from tooling artifact imprint.",
+        "T2 basis/metric swap: swaps basis and metric to test coordinate gauge invariance.",
+        "T3 dual/quotient/inversion flip: dual quotient inversion flip test.",
+        "T4 true bedrock certificate (or FALSE_BEDROCK_SUSPECT): explicit bedrock certificate tag.",
+    ]
+    gestalt_lines = [
+        "Q1 universal attractor: universal attractor check.",
+        "Q2 erasure boundary: erasure boundary check.",
+        "Q3 dual pistons / collision line: dual pistons collision line check.",
+        "Inverse/cancellation self-peel: recursive peel turns the Why? back onto prior claims.",
+    ]
     good1.write_text(
-        "# Generative Peel S1\n"
-        "Modules: `Seed`, `Zeta`, `WittVanishing`, `ModP`, `Lift`, `Period`, `Vojta`, `Shimura`.\n"
-        "Derived: Erdos364, FermatCatalan, Beal.\n"
-        "Minimal-axiom stripping (Stage A -> bare operator) and constraint-drop future-back inversion.\n"
-        "Higher-order unextracted residuals and bottleneck bypass via AbcManyTerms + Vojta.\n"
-        "Cross-domain exact-operator transfer to Strassen spectrum or formal obstruction.\n"
-        "Law-3 trust-boundary audit: PURE_MATHLIB_STRONG vs CUSTOM_DEF_FAITHFUL (non-vacuous).\n"
-        "Theorem 1, Theorem 2, Lemma 3, Conjecture 4, Metatheorem 5.\n"
-        "Stage-1 falsifiable kill gate 1, kill gate 2, kill gate 3.\n"
-        + cites + "\n",
+        "\n".join(base_lines + sieve_lines + gestalt_lines) + "\n" + cites + "\n",
         encoding="utf-8",
     )
     good2.write_text("# Adversarial Lens S2\nIndependent verification of Seed and Period.\n", encoding="utf-8")
@@ -245,11 +339,57 @@ def _self_test() -> int:
     if res_good["verdict"] != "PASS":
         raise RuntimeError(f"Expected positive control PASS, got {res_good}")
 
+    # Negative control G7: bare "T1-T4" heading without separate T1..T4 markers MUST fail G7
+    neg_t = tmp_dir / "neg_t.md"
+    neg_t.write_text(
+        "\n".join(base_lines + ["## T1–T4 False-Bedrock Sieve (heading only)"] + gestalt_lines)
+        + "\n" + cites + "\n",
+        encoding="utf-8",
+    )
+    res_neg_t = evaluate_bundle(
+        files=[neg_t, good2],
+        required_modules=["Seed", "Zeta", "WittVanishing", "ModP", "Lift", "Period", "Vojta", "Shimura"],
+        derived_targets=["Erdos364", "FermatCatalan", "Beal"],
+    )
+    if res_neg_t["verdict"] != "FAIL":
+        raise RuntimeError(f"Expected T1-T4-only control FAIL, got {res_neg_t}")
+    if res_neg_t["gates"]["G7_per_wall_T1_T4_sieve"]["pass"]:  # type: ignore[index]
+        raise RuntimeError("T1-T4-only control unexpectedly passed G7")
+
+    # Negative control G8: missing Q1/Q2/Q3 Gestalt gates MUST fail G8
+    neg_q = tmp_dir / "neg_q.md"
+    neg_q.write_text(
+        "\n".join(base_lines + sieve_lines + ["Inverse/cancellation self-peel present."])
+        + "\n" + cites + "\n",
+        encoding="utf-8",
+    )
+    res_neg_q = evaluate_bundle(
+        files=[neg_q, good2],
+        required_modules=["Seed", "Zeta", "WittVanishing", "ModP", "Lift", "Period", "Vojta", "Shimura"],
+        derived_targets=["Erdos364", "FermatCatalan", "Beal"],
+    )
+    if res_neg_q["verdict"] != "FAIL":
+        raise RuntimeError(f"Expected missing-Gestalt control FAIL, got {res_neg_q}")
+    if res_neg_q["gates"]["G8_gestalt_Q1_Q3_and_self_peel"]["pass"]:  # type: ignore[index]
+        raise RuntimeError("Missing-Gestalt control unexpectedly passed G8")
+
     bad.unlink(missing_ok=True)
     good1.unlink(missing_ok=True)
     good2.unlink(missing_ok=True)
+    neg_t.unlink(missing_ok=True)
+    neg_q.unlink(missing_ok=True)
     tmp_dir.rmdir()
-    print(json.dumps({"self_test": "PASS", "neg_verdict": res_bad["verdict"], "pos_verdict": res_good["verdict"]}))
+    print(
+        json.dumps(
+            {
+                "self_test": "PASS",
+                "neg_verdict": res_bad["verdict"],
+                "pos_verdict": res_good["verdict"],
+                "neg_t_verdict": res_neg_t["verdict"],
+                "neg_q_verdict": res_neg_q["verdict"],
+            }
+        )
+    )
     return 0
 
 

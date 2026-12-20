@@ -562,3 +562,28 @@ All three PI-approved upstream contributions shipped with `3x R4` parity, `leanc
 | **PR #88** | `Foundation-0/continuum` | `c73b51bb` | `studies/schur-green-information-bessel/SchurGreenMaster.lean` (`7ddf4823`, `30` Lean `4.36.0` thms, `0` sorry, `[propext, Classical.choice, Quot.sound]`: `schur_green_trace`, `schur_green_information_bessel`, `bordered_bessel`, `second_pivot`, `nested_loss`, `rayleigh_excess`, `cycle_decomposition`, `k4_presentations`) + `verify_schur_green_master.py` `3x R4 PASS`. | `OPEN` |
 
 - `[QUEUED_HIGH]` **`Foundation-0/math0` (`studies/belyi-syzygy-master-criterion/`)** — `LPI-175` / `S3` Belyi-Syzygy Master Theorem (`Q_syz(Phi; S) > 1 <=> s > 2 + R_out`, orbifold defect `w = D + 2 + R_out - s`, classical exponents, binomial/Chebyshev/elliptic syzygies, square-collapse & Pell obstructions) -> Pure-Init/Mathlib Lean 4.36.0 + `3x R4` oracle + `headliners` JSON.
+
+- `[HELD]` **Erdős #811 → `google-deepmind/formal-conjectures` + `plasma-ai/erdos`** (from `Foundation-0/math0#277` @ `fc7d7b24`) — nothing posted. Prior Lean proof of the full conjecture by Kitamura (`KitaKen1/erdos-811-lean`, 2026-09-15; FC issue #956; plasma-ai `E0811/claims/2026_09_15_kitamura.md`) makes the novelty claims in math0#277 wrong. FC forbids proofs over 50 lines in-repo, so the only route is a `formal_proof` link to an accepted Palomar entry (none yet). PI decision needed. Receipt: `scratch/ext_pr_erdos811/RECEIPT.md`.
+
+---
+
+## §11 teorth optimization bounds — existing upstream submissions audited (2026-12-19)
+
+| Upstream PR | Source | Exact record summary | Status |
+| :--- | :--- | :--- | :--- |
+| [#1306](https://github.com/teorth/optimizationproblems/pull/1306) | Math0 #206 | Exact K5 and K6 upper witnesses, with q = 70438/228317 and 135935/313467 respectively. Both equal the existing PR entries. | ALREADY OPEN / MERGEABLE, duplicate skipped |
+| [#1307](https://github.com/teorth/optimizationproblems/pull/1307) | Math0 #239 | K7 lower bound 323/31250000000 = 1.0336 × 10⁻⁸. | ALREADY OPEN / MERGEABLE, duplicate skipped |
+| [#1308](https://github.com/teorth/optimizationproblems/pull/1308) | Math0 #247 | Signed autoconvolution lower bound 10¹²/749999999769. | ALREADY OPEN / MERGEABLE, duplicate skipped |
+
+Audit receipt: `scratch/ext_pr_teorth_opt/RECEIPT.md`. All three URLs returned HTTP 200. Four exact record comparisons and three-mode arithmetic replays passed. No new upstream PRs were opened.
+
+---
+
+## §12 Dec-20 Housekeeping — SHIPPED LIVE PRs + `NO_PR_FILED` Portal Audit (`2026-12-20`, `SOP-7` Additive Append)
+
+| Item | Repo / URL | Commit | Summary | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| **PR #10924** | https://github.com/google-deepmind/formal-conjectures/pull/10924 | `2eee24ab` | Option B `Wikipedia/ModularityConjecture.lean` `qExpansion 1` + `E.LFunction p` `ℚ`-invariance fix; preserves CLA-verified `Co-authored-by:` for `#5519` `@Deicyde` and `#10567` `@Diuven`. | **`SHIPPED LIVE`** |
+| **PR #295** | https://github.com/Foundation-0/math0/pull/295 | `72f074a8` | Stacked on `#294`; `HasseWeilZeros` 10 thms + `HasseWeilRealAxis` 16 thms = 26 `leanchecker -v`-verified theorems, `52/52` axioms clean. | **`SHIPPED LIVE`** |
+| **PR #296** | https://github.com/Foundation-0/math0/pull/296 | `16775ee3` | Stacked on `#295`; `HasseWeilGlobalParity` 14 `leanchecker -v`-verified theorems on the 1,378-module core, `66/66` axioms clean. | **`SHIPPED LIVE`** |
+| **Portal audit** | `yuj1r0/murph-conjecture` | `@7d49fdd` | `LEAN_DEF_GAP` author-disclosed + TeX $\Psi_B$ = `GENUINE_OPEN_CONJECTURE`. | **`NO_PR_FILED`** |

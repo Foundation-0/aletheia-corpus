@@ -1,0 +1,28 @@
+import CheckGlobalParity
+open Math0.GlobalParity
+#check @meromorphicOrderAt_L_one
+#check @analyticOrderAt_L_one
+#check @rank_eq_analyticOrderNatAt_L_one
+#check @global_parity_conjecture
+#check @even_rank_iff_sign_eq_one
+#check @odd_rank_iff_sign_eq_neg_one
+#check @rank_pos_of_sign_eq_neg_one
+#check @central_nonvanishing_iff_rank_zero
+#check @central_nonvanishing_iff_finite_points
+#check @infinite_points_of_sign_eq_neg_one
+#check @two_le_rank_of_central_zero_and_sign_one
+#check @rank_one_of_simple_central_zero
+#check @deriv_L_zero_determines_rank_parity
+#print axioms meromorphicOrderAt_L_one
+#print axioms analyticOrderAt_L_one
+#print axioms rank_eq_analyticOrderNatAt_L_one
+#print axioms global_parity_conjecture
+#print axioms even_rank_iff_sign_eq_one
+#print axioms odd_rank_iff_sign_eq_neg_one
+#print axioms rank_pos_of_sign_eq_neg_one
+#print axioms central_nonvanishing_iff_rank_zero
+#print axioms central_nonvanishing_iff_finite_points
+#print axioms infinite_points_of_sign_eq_neg_one
+#print axioms two_le_rank_of_central_zero_and_sign_one
+#print axioms rank_one_of_simple_central_zero
+#print axioms deriv_L_zero_determines_rank_parity

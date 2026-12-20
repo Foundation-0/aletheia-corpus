@@ -1,0 +1,12 @@
+# SOP-26 / LPI-194 receipt
+- Gate: `scripts/upstream_pr_preflight.py`, SHA-256 `c7ee1d7e860e71ea7832533b85f3312f8c79baf4527f235076360ef9906c0dc1`.
+- Self-test: 3x R4 PASS; identical stdout SHA-256 `902abc1f55a20d03ead61956b66429241533f728825f685ee2a296c0bb37ec38`.
+- Offline gate regression: 7 tests PASS, including drift, open/merged PR collision, hygiene, and incomplete/network evidence.
+- Live PR1 body: #1 closed at 2025-placeholder; `FAIL_CLOSED_ISSUE`, RC=2.
+- Live PR2 body: #2 closed at 2026-12-20T05:09:23Z; `FAIL_CLOSED_ISSUE`, RC=2.
+- Live current-base check with a synthetic non-overlapping filename: PASS; not a real PR validation.
+- Older PR comparison exceeded completeness limits and failed closed.
+- LPI-194 recorded in inbox and ideas ledger; `EXP-Q-LPI194-VERGE-BSD` IN_PROGRESS, WIP 23/25.
+- Preregistration: `SPEC_LPI194_VERGE_BSD.md`, SHA-256 `361f551eea20ff753373606f062523088d97c948e83e280ae1ad6e7e3a279e7f`; follow-up census pending.
+- SOP-26 Option A implemented; B wrapper/CI enforcement, C independent evidence manifest.
+- Pass is a point-in-time result; recheck immediately before creating or merging a PR.

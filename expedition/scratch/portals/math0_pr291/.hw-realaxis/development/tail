@@ -1,0 +1,72 @@
+
+/-- The conjugation identity is preserved by every complex derivative. -/
+private theorem iteratedDeriv_conj {f : ℂ → ℂ} (hf : ∀ z, f (conj z) = conj (f z))
+    (n : ℕ) (s : ℂ) : iteratedDeriv n f (conj s) = conj (iteratedDeriv n f s) := by
+  have he : conj ∘ iteratedDeriv n f ∘ conj = iteratedDeriv n f := by
+    induction n with
+    | zero => funext z; simp [hf]
+    | succ n ih => rw [iteratedDeriv_succ, ← deriv_conj_conj, ih]
+  simpa using (congrFun he (conj s)).symm
+
+/-- At -k, removing the two signs leaves the positive factor k! / arch(-k)
+times the positive reflected completion. -/
+theorem trivial_zero_deriv_sign (k : ℕ) :
+    (deriv (L E) (-k)).im = 0 ∧ 0 < (sign E * (-1 : ℂ) ^ k * deriv (L E) (-k)).re := by
+  constructor
+  · rw [← Complex.conj_eq_iff_im]
+    simpa using (iteratedDeriv_conj (L_conj E) 1 (-k)).symm
+  have ht : -(k : ℝ) < 1 / 2 := by linarith [Nat.cast_nonneg (α := ℝ) k]
+  have hp := lambda_real_sign_of_lt_half E ht
+  obtain ⟨a, ha, harch⟩ := arch_real_pos E (-k)
+  rw [Complex.ofReal_neg, Complex.ofReal_natCast] at hp harch
+  have he : sign E * (-1 : ℂ) ^ k * deriv (L E) (-k) =
+      (((k.factorial : ℝ) * a⁻¹ : ℝ) : ℂ) * (sign E * Lambda (level E) (L E) (-k)) := by
+    rw [trivial_zero_deriv, harch, Complex.ofReal_mul, Complex.ofReal_natCast, Complex.ofReal_inv]
+    have hsq : (-1 : ℂ) ^ k * (-1 : ℂ) ^ k = 1 := by rw [← mul_pow]; simp
+    conv_rhs => rw [← one_mul (_ * _), ← hsq]
+    ac_rfl
+  rw [he, Complex.re_ofReal_mul]
+  exact mul_pos (mul_pos (by exact_mod_cast k.factorial_pos) (inv_pos.mpr ha)) hp
+
+/-- Multiplicity is detected by the vanishing of successive derivatives. -/
+theorem analyticOrderAt_lambda_conj (s : ℂ) :
+    analyticOrderAt (Lambda (level E) (L E)) (conj s) =
+      analyticOrderAt (Lambda (level E) (L E)) s := by
+  obtain ⟨_, _, _, _, ha, _⟩ := continuation E
+  apply ENat.eq_of_forall_natCast_le_iff
+  intro n
+  rw [natCast_le_analyticOrderAt_iff_iteratedDeriv_eq_zero (ha _),
+    natCast_le_analyticOrderAt_iff_iteratedDeriv_eq_zero (ha _)]
+  simp [iteratedDeriv_conj (lambda_conj E)]
+
+theorem analyticOrderAt_lambda_reflect_conj (s : ℂ) :
+    analyticOrderAt (Lambda (level E) (L E)) (2 - conj s) =
+      analyticOrderAt (Lambda (level E) (L E)) s := by
+  rw [analyticOrderAt_lambda_reflect, analyticOrderAt_lambda_conj]
+
+/-- The strip and the height bound confine these isolated zeros to a compact rectangle. -/
+theorem finite_zeros_of_abs_im_le (T : ℝ) :
+    Set.Finite {s : ℂ | Lambda (level E) (L E) s = 0 ∧ |s.im| ≤ T} := by
+  obtain ⟨_, _, _, _, ha, _⟩ := continuation E
+  have han : AnalyticOnNhd ℂ (Lambda (level E) (L E)) Set.univ := fun z _ => ha z
+  have hn := han.eqOn_zero_or_eventually_ne_zero_of_preconnected isPreconnected_univ
+  have h2 := (LSeries_ne_zero_of_three_halves_lt E (s := 2) (by norm_num)).2.2
+  have hd := hn.resolve_left (fun h => h2 (h (Set.mem_univ 2)))
+  let K := Complex.equivRealProdCLM.toHomeomorph ⁻¹'
+    (Set.Icc (1 / 2) (3 / 2) ×ˢ Set.Icc (-T) T)
+  have hc : IsCompact K :=
+    Complex.equivRealProdCLM.toHomeomorph.isCompact_preimage.mpr (isCompact_Icc.prod isCompact_Icc)
+  refine (hc.finite_sdiff_of_mem_codiscreteWithin
+    (hd.filter_mono (codiscreteWithin_mono (Set.subset_univ K)))).subset ?_
+  rintro s ⟨hs, ht⟩
+  exact ⟨⟨lambda_zero_mem_critical_strip E hs, abs_le.mp ht⟩, fun h => h hs⟩
+
+theorem finite_L_zeros_in_strip_of_abs_im_le (T : ℝ) :
+    Set.Finite {s : ℂ | L E s = 0 ∧ 1 / 2 ≤ s.re ∧ |s.im| ≤ T} := by
+  obtain ⟨_, _, _, _, _, _, hprod, _⟩ := (certified E).choose_spec.choose_spec.choose_spec
+  refine (finite_zeros_of_abs_im_le E T).subset ?_
+  rintro s ⟨hs, hre, ht⟩
+  refine ⟨?_, ht⟩
+  rw [hprod s (Complex.Gamma_ne_zero_of_re_pos (by linarith)), hs, mul_zero]
+
+end Math0.HasseWeilRealAxis

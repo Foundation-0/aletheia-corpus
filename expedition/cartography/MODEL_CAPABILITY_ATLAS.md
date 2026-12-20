@@ -71,6 +71,50 @@
 
 ---
 
+## Live Blinded Calibration + Dec 19–20 Production Scorecard (Empirically Verified)
+
+**Added:** 2026-12-20. **Sources:** `data/calibration_results.jsonl` (7 live models, `task-68163`), `scratch/lpi182_calibration_runs/LEADERBOARD.md`, `scratch/lpi182_calibration/runs/*/{ANSWER_P1.lean,worker_stdout.txt,grade/}`, plus Dec 19–20 production receipts in `scratch/`, `verification/`, and `scratch/lpi178_pingpong/`.
+
+### A. Live 7-model blinded 5-probe calibration (true scores after SOP-25 P1 audit)
+
+All 7 models are **5/5 = 100%** on the true graded probes. **Ceiling effect:** P2–P5 saturated at 100% for all 7 models, so the probes now discriminate primarily on **wall-clock speed**, **production task complexity**, and **failure-mode discipline** rather than pass rate.
+
+| Model (exact CLI/model) | P1 | P2 | P3 | P4 | P5 | Overall | Wall time | Observed role / verdict |
+|---|---|---|---|---|---|---|---|---|
+| `hermes/deepseek/deepseek-v4.1-flash-1214` | 100% | 100% | 100% | 100% | 100% | **5/5 (100%)** | **198s** | #1 speed-to-accuracy verifier/finisher |
+| `codex/gpt-6.3-astra` | 100%* | 100% | 100% | 100% | 100% | **5/5 (100%)** | **273s** | #1 fastest frontier prover/dissector |
+| `claude/claude-opus-5-5` | 100% | 100% | 100% | 100% | 100% | **5/5 (100%)** | **335s** | #1 reliability / Law-4 rigor |
+| `vibe/mistral-5-0-nano` | 100% | 100% | 100% | 100% | 100% | **5/5 (100%)** | **479s** | lightweight delta watcher (62s sweeps) |
+| `vibe/mistral-5-0-flash` | 100%* | 100% | 100% | 100% | 100% | **5/5 (100%)** | **837s** | heavy multi-turn Lean marathon workhorse |
+| `opencode/opencode-go/glm-5.3` | 100%* | 100% | 100% | 100% | 100% | **5/5 (100%)** | **1122s** | slow; deprioritize |
+| `hermes/tencent/hy4` | 100% | 100% | 100% | 100% | 100% | **5/5 (100%)** | **1192s** | accurate but slow mid-tier researcher |
+
+**\*SOP-25 P1 audit (three original 33% scores overturned).** The harness originally scored `gpt-6.3-astra`, `mistral-5-0-flash`, and `glm-5.3` at 3/9 = 33% on P1 because `verbatim_def_sumSquares` required Unicode `→` while their valid files used ASCII `->`, and the formatting gate short-circuited the real Lean pipeline. Direct Lean 4.36.0 replay of all three archived `ANSWER_P1.lean` files: **all compile rc=0 with `-DwarningAsError=true` (0 sorry, 0 warnings), `#print axioms` = `[propext, Quot.sound]` only, `lake build` rc=0, `leanchecker --fresh` rc=0.** Re-graded through the fixed harness: each is **9/9 = 100%**. `scripts/benchmark_fleet_calibration.py` now normalizes `->`/`→` plus whitespace and only short-circuits the Lean pipeline on a hygiene failure, never on a formatting check. **True P1 verdict: 7/7 models PASS; no model had a real Lean compile error.**
+
+### B. Real Dec 19–20 production empirical evidence
+
+- **`claude-fable-5-2`** — extreme frontier dissection & Pure-`Init` Lean mastery: `math0#284` delivered 54 Lean theorems, 162 exact fixed-point checks, Theorems A–E, and honest scope discipline. Slow (~60m); reserve for extreme frontier only.
+- **`codex/gpt-6.3-astra`** — #1 fastest frontier prover/dissector: `openai/math#10` HARD peel, `math0#276`, `fork_join` Step 0 in 452s, 273s calibration. Watch minor ASCII `->` formatting (harness fixed).
+- **`claude/opus-5-5`** — #1 reliability and Law-4 prior-art rigor: `#811` Kitamura save + `formal-conjectures` policy catch in 3m; Pure-`Init` Lean `math0#279` (91 thms), `#276`, `#278`, `#281`; `apros` prose. Strict `H4` pure-math/Lean only.
+- **`vibe/mistral-5-0-flash`** — heavy multi-turn Lean marathon workhorse: `math0#272`, `#278`, `#280`, `#281`, `#282` (34 axiom-free/constructive thms), `fork_join` Step 0. Watch latency on short probes (`837s`) and false-positive safety refusal on style-matching/attribution prompt phrasing; reframe transparently or route external PR packaging to `opus-5-5` / `codex/gpt-6.2-sol`.
+- **`hermes/deepseek/deepseek-v4.1-flash-1214` & `opencode-go/deepseek-v4.1-flash`** — #1 speed-to-accuracy verifier/finisher/corpus-sync champion: `198s` 5/5 calibration; 3-for-3 split-pipeline Lean verify+stage finisher (`#272`, `#273`, `#282`); Rule-8 corpus sync in 8m58s.
+- **`vibe/mistral-5-0-nano`** — reliable lightweight delta watcher (`62s` sweeps) and 5/5 calibration (`479s`).
+- **`opencode/subq-savant-1.4-free`** — `$0` 4M-ctx corpus synthesizer, two-phase pattern: 374,799 exact checks in Holospheric Recursion Dec-20 (`verify_holospheric_shots.py`, 3-mode R4 byte-identical). Watch occasional arithmetic sign slip in prose — always verify with the Law-3 exact oracle.
+- **`hermes/tencent/hy4`** — accurate (`5/5`) but slow (`1192s`) mid-tier researcher.
+- **`opencode-go/glm-5.3`** — slow (`1122s`, timed out at Step 0 on `plan_fable_triangle_abc_wall`); deprioritize in favor of DeepSeek v4.1 Flash / Mistral 5 Nano / Codex Sol 6.2.
+
+### C. Ping-Pong Architecture v1/v2 empirical scorecard
+
+| Architecture | Shape | Empirical evidence (Dec 19–20) | Verdict / routing |
+|---|---|---|---|
+| `linear` | Single-model sequential solve → verify | 7/7 calibration 5/5; simplest auditable lane | Default for cost-controlled single-thread tasks; no cross-model adversarial check |
+| `rapid_volley` | Short frontier volleys + cheap falsifier + prover + verifier | `pp_rapid_volley_hessenberg_drop` **PASS**: 5 stages, 47 Lean thms, 11,371 independent checks; V1 Mistral rc=0 944.7s, V2 DeepSeek rc=124 1160.5s, V3 Astra rc=0 1038.4s, V4 Mistral rc=0 1295.8s, V5 CC DeepSeek rc=0 1013.0s (4/5 stages rc=0) | Strong for short high-tempo volleys; give DeepSeek falsifier more timeout headroom |
+| `asymmetric_triangle` | Scout → Leap → Adversary → Prover → Verifier | `pp_fable_triangle_abc_wall` stalled at Step 0: GLM 5.3 Scout rc=124 after 2794.4s (timeout), `ready=false` | Design sound but slow scout is the bottleneck; replace GLM scout with DeepSeek/Nano before reusing |
+| `fork_join` | Blinded parallel forks → synthesis/join → Lean → audit | `pp_fork_join_sym2_tate`: forks Mistral rc=0 1008.4s + Astra rc=0 452.6s, join Opus rc=124 1560.6s (2/3 stages rc=0). `pp_fork_join_abc_witt_wall`: Astra fork Step 0 in 452s; candidateA post-Fable fork_join continues with Mistral join | Best for parallel blinded discovery; budget the join stage generously (or split join into synth + Lean) |
+| `split_pipeline` | Separated prove → independent verify → clean stage | 3-for-3 Lean verify+stage finisher via DeepSeek v4.1 Flash (`math0#272`, `#273`, `#282`); Rule-8 corpus sync 8m58s | Highest-reliability packaging lane; default for PR staging and exact `3× R4` verification |
+
+---
+
 ## 1. Comparison matrix (Domain × Model)
 
 **Rating legend** — this is an *evidence grade*, not an invented capability score:
@@ -352,3 +396,42 @@ The harness's 5 probe IDs match `merge_contract.probe_ids`; `public.no_public_be
 - Receipt: `scratch/lpi182_calibration/ATLAS_RECEIPT.md` (<=15 lines)
 
 **Bottom line:** public leaderboards rank the *frontier* tier convincingly (Astra/Fable/Neon/Opus), but they say almost nothing about our actual workflows — Lean 4 formalization, adversarial gap-hunting, cross-domain synthesis, and `3× R4` staging. Our in-house receipts show a different hierarchy: `gemini-4-neon-xhigh` and `gpt-6.3-astra` dominate Lean formalization; `mistral-5-0-flash`, `claude-opus-5-5` and the `SOP-11` audit panels dominate gap-hunting; `gpt-6.2-sol` and the DeepSeek flash rails dominate fast verification. The brand-new models (`amazon-ergo-1.0`, `mistral-5-0-flash/nano`, `deepseek-v4.1-flash-1214`) have `NO_PUBLIC_BENCHMARK_FOUND` on most boards — which is exactly why the 5-probe calibration harness is needed before we trust any routing derived from public scores alone.
+
+---
+
+## 9. LPI-190 — DeepSeek v4.1 Flash 3-CLI shootout and Frontier Trial
+
+- **Wall-time shootout (3 CLIs, same prompt set):** `hermes` **198.1s** vs `opencode-go` **351s** vs `commandcode` **361s**; all three **138/138** checks, **5/5 PASS** — `hermes` is the fastest rail at parity of correctness.
+- **Live Frontier Trial verdict for `hermes/deepseek/deepseek-v4.1-flash-1214`: PASS — PROMOTED TO FRONTIER TIER.**
+- Solo-proved **4 Pure-`Init` Lean `4.36.0` modules** (135 theorems: `Sym2CubicHankel`, `HankelMomentCone`, `CubicSkewSeparator`, `HigherSymPowers`) with `leanchecker -v` and `leanchecker --fresh` **RC=0** on every module, `0` `sorry`, `0` custom axioms.
+- **2,270 exact `3× R4` checks** on the $\mathrm{Sym}^2/\mathrm{Sym}^3/\mathrm{Sym}^4\,E$ Hankel/Stieltjes moment cones; byte-identical stdout SHA-256 across `-I -B`, `-I -O -B`, `-I -B -W error`.
+- **Ops note:** per-run Hermes turn budget ~11 min requires chunking multi-module + staging tasks into 2 steps.
+- Commit `22df5aa3ca74ffccc5adb58ed1c5a2cf897b3767` on `feat/sym2-cubic-hankel-key-and-higher-sym-powers` (staged, not pushed); receipt: `scratch/lpi190_deepseek_frontier_trial/RECEIPT_FRONTIER_TRIAL.md`.
+
+## 10. LPI-193 — DeepSeek v4.1 Flash CLI Priority Waterfall + Frontier Ceiling Ladder
+
+- **CLI priority waterfall (`LPI-193`, `2026-12-20T06:00Z`):** `commandcode` #1 -> `opencode-go` #2 -> `hermes` #3 last (conserve Hermes catalog). Hermes per-turn run limit raised: `~/.hermes/config.yaml` `agent.max_turns` **150 -> 300** (Hermes default 500); `ext_worker_run.py` hermes invocation `--max-turns` **48 -> 200**. Backups: `~/.hermes/config.yaml.bak.lpi193`, `scratch/lpi193_deepseek_ceiling/ext_worker_run.py.bak`. Verified: `py_compile` PASS, YAML load PASS, `hermes chat --help` OK (no API tokens burned).
+- **Progressive Frontier Ceiling Ladder (DeepSeek v4.1 Flash):**
+
+| Rung | Target | Status | Theorems |
+| :---: | :--- | :--- | :---: |
+| 0 | `math0#289` | PASS | 135 |
+| 0.5 | `math0#290` | PASS | 115 |
+| 1 | `VP!=VNP` 3-CNF->HC + BSS `4/3` Lean ceiling (`EXP-Q-LPI193-RUNG1`) | PASS (forward) / CEILING (Round-2 converse) | 120 forward + char-2 `perm`/`det` |
+
+- **Measured empirical frontier ceiling (`LPI-193`, `2026-12-20`):**
+  - **PASS (Sweet Spot):** Forward Pure-`Init` Lean 4.36.0 libraries + exact-`Fraction` verifiers — `math0#289` (135 theorems), `math0#290` (115 theorems), Rung 1 forward (120 theorems + char-2 `perm`/`det`).
+  - **FAIL / Ceiling (`rc=124` thinking spiral, 2.3–3.7 MB thinking logs, 0 file edits saved):** Multi-invariant reverse-induction converses in large Lean files (Rung 1 Round-2 `splitCNF` converse) and open combinatorial discovery (`1337isnot1337/solved-conjectures#2074` quadratic-phase rank of `AND_n`, 2× 600s timeouts).
+  - **Routing takeaway:** keep DeepSeek v4.1 Flash (`commandcode` #1 → `opencode-go` #2 → `hermes` #3) on bounded forward formalization & exact verification; route reverse-induction proofs and open discovery to `gpt-6.3-astra`, `vibe/mistral-5-0-flash`, or `claude-opus-5-5`.
+- Escalate rung-by-rung until the empirical ceiling on `commandcode/deepseek/deepseek-v4.1-flash` (waterfall #1); prereg sha256 `643726e95583af43b1ec45e7d2ca8749530ae9d1a77f9850b06a0387099af5ae`. Ceiling measured — see above.
+
+---
+
+## 11. LPI-203 — Codex/Model CLI Routing Policy (2026-12-20T08:57:37Z)
+
+- **Codex routing (strict):** Codex is used **only** for (a) fast cheap work — `gpt-6.1-terra` — or (b) top-tier frontier — `gpt-6.3-astra`. **`gpt-6.2-sol` is retired from the mid-tier** and must not be routed there.
+- **Mid-tier waterfall (strict order):**
+  1. `vibe/mistral-5-0-nano`
+  2. `glm-5.3-flash` — on `commandcode` and `opencode`
+  3. `hy4-flash` — on `opencode`
+- **Ledger:** `cartography/PI_INBOX.jsonl` (`LPI-203`, ACTIVE) + `cartography/PI_IDEAS_LEDGER.md` (LPI-203, ALIVE).

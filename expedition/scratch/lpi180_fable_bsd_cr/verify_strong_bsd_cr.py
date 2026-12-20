@@ -279,6 +279,43 @@ def poly_bezout_const(p, q):
         raise ValueError("bezout identity failed")
     return D
 
+def icbrt(n):
+    """floor of the cube root of a nonnegative integer"""
+    lo, hi = 0, 1
+    while hi**3 <= n:
+        hi *= 2
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        if mid**3 <= n:
+            lo = mid
+        else:
+            hi = mid
+    return lo
+
+
+def divisors(n):
+    ds = [1]
+    for p, e in factor(n):
+        ds = [d * p**k for d in ds for k in range(e + 1)]
+    return ds
+
+
+def int_roots(coeffs):
+    """all integer roots of an integer polynomial (coefficient list, low degree first)"""
+    c = list(coeffs); roots = set()
+    while len(c) > 1 and c[0] == 0:
+        roots.add(0); c = c[1:]
+    if len(c) > 1:
+        for d in divisors(abs(c[0])):
+            for m in (d, -d):
+                v = 0
+                for a in reversed(c):
+                    v = v*m + a
+                if v == 0:
+                    roots.add(m)
+    return sorted(roots)
+
+
 class EC:
     def __init__(self, ai):
         a1, a2, a3, a4, a6 = ai
@@ -393,23 +430,24 @@ class EC:
         denominator dividing 4, so f(x) | 4*phi(x); with u*phi + v*f = D (u, v in Z[x],
         D a positive integer) this forces f(x) | 4D, a finite search."""
         a1, a2, a3, a4, a6 = self.ai
-        f = [self.b6, 2*self.b4, self.b2, 4]
-        phi = [-self.b8, -2*self.b6, -self.b4, 0, 1]
+        b2, b4, b6 = self.b2, self.b4, self.b6
+        f = [b6, 2*b4, b2, 4]
+        phi = [-self.b8, -2*b6, -b4, 0, 1]
         D = poly_bezout_const(phi, f)
-        S = abs(self.b2) + 2*abs(self.b4) + abs(self.b6) + 1
-        B = S
-        while 3*B**3 <= 4*D:
-            B += 1
         cands = []
-        for n in range(-4*B, 4*B + 1):
-            x = Fraction(n, 4)
-            if x.denominator != 1:
-                if 4*x**3 + self.b2*x*x + 2*self.b4*x + self.b6 == 0:
-                    cands.append(x)
-            else:
-                fx = 4*x**3 + self.b2*x*x + 2*self.b4*x + self.b6
-                if fx == 0 or (4*D) % abs(int(fx)) == 0:
-                    cands.append(x)
+        # order 2: x = m/4 with m an integer root of the monic cubic 16*f(m/4)
+        for m in int_roots([16*b6, 8*b4, b2, 1]):
+            cands.append(Fraction(m, 4))
+        # order >= 3: integral x with f(x) | 4D; |f(x)| >= 3|x|^3 once |x| >= S
+        S = abs(b2) + 2*abs(b4) + abs(b6) + 1
+        B = S
+        if 3*B**3 <= 4*D:
+            B = icbrt(4*D // 3) + 1
+        D4 = 4*D
+        for x in range(-B, B + 1):
+            fx = ((4*x + b2)*x + 2*b4)*x + b6
+            if fx != 0 and D4 % fx == 0:
+                cands.append(Fraction(x))
         pts = []
         for x in cands:
             bb = a1*x + a3
@@ -928,7 +966,8 @@ def is_square_fraction(q):
 # =====================================================================
 def sec_audit():
     section("S0  source self-audit")
-    src = open(__file__, encoding="utf-8").read()
+    with open(__file__, encoding="utf-8") as fh:
+        src = fh.read()
     tree = ast.parse(src)
     n_float = 0; n_assert = 0; n_floatcall = 0; bad_import = []
     for node in ast.walk(tree):
@@ -1366,7 +1405,7 @@ def sec_explicit(F, cdata):
             if minR is None or R < minR:
                 minR = R
             Ghat = B0 - div(M0, T) + r * (F.ln(T) + F.GAMMA - F.ONE) - div(alpha1, T)
-            hw = div(2 * Z2, T2) + div(2 * (F.ONE // n), T2)
+            hw = div(Z2, T2) + div(2 * (F.ONE // n), T2)
             dev = abs(Ghat - logcr)
             if dev > hw:
                 encl = False
@@ -1406,7 +1445,7 @@ def sec_explicit(F, cdata):
               name + ": RH window 0 <= R(T) <= 2*Z2 on all of [0, log X] (R concave between breakpoints)",
               "min R=%s  sup R<=%s  2*Z2=%s  mean R=%s" % (F.dec(minR, 8), F.dec(maxR, 8), F.dec(2 * Z2, 8), F.dec(mean, 8)))
         check(fail_up and (fail_dn or r == 0), name + ": the same window is violated if r is replaced by r+1" + ("" if r == 0 else " or r-1") + " (it pins the rank, not c_r)")
-        check(encl, name + ": bridge enclosure |Ghat(T) - log c_r| <= 2*Z2/T^2 + 2e^-T/T^2 at every prime-power breakpoint",
+        check(encl, name + ": bridge enclosure |Ghat(T) - log c_r| <= Z2/T^2 + 2e^-T/T^2 at every prime-power breakpoint",
               "worst |dev|/halfwidth = " + F.dec(F.fr(worst), 4))
         check(enclB, name + ": the same prime-side enclosure contains log(Omega*Reg*|Sha|*prod c_p/|tors|^2) at every breakpoint")
         summary[name] = rows[-1]
