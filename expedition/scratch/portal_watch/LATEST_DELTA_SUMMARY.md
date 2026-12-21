@@ -1,23 +1,47 @@
-# LPI-140 Delta Summary — 2026-12-21T13:59:07Z
+# LPI-140 Delta Summary
 
-**Window:** since 2026-12-21T11:59:09Z (~6h) | **Repos:** google-deepmind/formal-conjectures, facebookresearch/atlas-lean
+Window: `2026-12-21T13:59:07Z` → `2026-12-21T15:59:33Z` (~2h)
 
 ## Counts
-- formal-conjectures: 6 new commits, 6 newly merged PRs, 300 open PRs updated; total open **1644** (was 2768, Δ -1124)
-- atlas-lean: 0 new commits, 40 newly merged PRs, 200 open PRs updated; total open **24512** (was 27378, Δ -2866)
 
-## Collision Alerts: **0** — no touches of active Erdős targets
+- formal-conjectures: 2 new commits, 2 newly merged PRs, 11 newly opened PRs; open PRs 1652 (+8 vs last sweep)
+- atlas-lean: 0 new commits, 40 newly merged PRs, 0 newly opened PRs (top-200 updated window); open PRs 24068 (-444 vs last sweep, +621 vs 23,447 baseline)
+- **Collision Alerts: 0**
 
-## Top High-Signal Items (first 10)
-- [go/commit] 2b2948b7: fix(ErdosProblems/133): characterize the guaranteed degree threshold (#10971)
-- [go/commit] 644b358e: test(ErdosProblems/265): prove cantor_example (#10972)
-- [go/commit] bf138c75: feat(ErdosProblems/399): link Palomar proof of Erdős–Obláth (#10969)
-- [go/merged_pr] #10971: fix(ErdosProblems/133): characterize the guaranteed degree threshold
-- [go/merged_pr] #10972: test(ErdosProblems/265): prove cantor_example
-- [go/merged_pr] #10969: feat(ErdosProblems/399): link Palomar proof of Erdős–Obláth
-- [go/open_pr] #10066: feat(ErdosProblems/436): add the lower bound Λ(5, 3) ≥ 3669607237
-- [go/open_pr] #10639: feat(ErdosProblems/1020): state the classical matching lower bound
-- [go/open_pr] #11042: feat(ErdosProblems/142): link PALOMAR-2026-12-20-000128 k=3 upper bounds
-- [go/open_pr] #10978: feat(ErdosProblems/943): add a lower bound and two conditional rates for the exponent
+## Top High-Signal Items
 
-## Next-sweep watermark: `2026-12-21T13:59:07Z` | fc main `2b2948b719`, merged #10977, open #11054 | atlas main `696b1189be`, merged #60789, open #61496
+- [fc/open] 11069: feat(Wikipedia): mark the Grünbaum–Nash-Williams conjecture as solved
+- [fc/open] 11065: feat(Wikipedia/BrauerKBConjecture): link Brauer–Feit formal proof
+- [fc/open] 11064: Prove Written on the Wall II conjecture 177
+- [fc/open] 10980: Formalize Hilbert's twelfth problem and the Stark conjectures
+- [fc/open] 10983: Formalize Zauner's conjecture and Belnap multilattice embedding
+- [fc/open] 10832: feat(ErdosProblems/952): add the uniform Gaussian moat strengthening
+- [fc/open] 10779: Add arXiv:2010.13249 Conjecture 5.1: HG(K_{n,n}) ≤ n, with HG(K_{4,4}) = 4
+- [fc/open] 10776: feat(Wikipedia/BealConjecture): add solved variants for 21 signatures (p, p, q) linked to Palomar
+- [fc/open] 11060: feat(ErdosProblems/161): link PALOMAR-2026-12-21-000075 unconditional Hypergraph Nikiforov & jump classification
+- [fc/open] 10821: feat(Wikipedia): add Vinogradov's least quadratic nonresidue conjecture
+
+## Next-sweep watermark
+
+```json
+{
+  "fc": {
+    "repo": "google-deepmind/formal-conjectures",
+    "latest_main_sha": "5f895c05f41b1e370046994efbea9156eccb9252",
+    "latest_merged_pr": 10968,
+    "latest_open_pr": 11069,
+    "total_open_prs": 1652,
+    "timestamp": "2026-12-21T15:59:33Z"
+  },
+  "atlas": {
+    "repo": "facebookresearch/atlas-lean",
+    "latest_main_sha": "4186b1c6eb1f9c2f7ff508b2ddc8a51e647ab0c9",
+    "latest_merged_pr": 61430,
+    "latest_open_pr": 61516,
+    "total_open_prs": 24068,
+    "timestamp": "2026-12-21T15:59:33Z"
+  }
+}
+```
+
+Next baseline: `2026-12-21T15:59:33Z`

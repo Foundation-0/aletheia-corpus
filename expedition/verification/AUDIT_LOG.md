@@ -10206,3 +10206,88 @@ These are recorded prior verification receipts, not new Lean or Python runs. Fil
 - **Verdict:** `NO_GO_WITH_NEXT_PEEL` (`G1 FAIL 5/6 [0.790x AR]`, `G2 FAIL 5/10 [Val BPB 4.777844 vs v2.2 4.846770, AR 2.455890]`, `G3 PASS 25/25`, `G4 PASS 13/13 [W4 KL 0.005753 -> 0.001010, prior_max_w4_logit_delta 0.200870 -> 0.000000]`, `G5 FAIL 21/25 [scan savings 0.2573 PASS, cert 1.0, 0 flips, speed 0.9912 < 1.10 under host loadavg 4.3-4.6]`, `G6 PASS 15/15`)
 - **Key Diagnostic:** Frozen diagnostics run on both v2.2 and v2.3 weights; residual drag `-0.531303`; self-test `79/79` PASS, W4 parity `16/16`, `WEIGHTS=0`, `0` em dashes.
 - **Artifacts:** `scratch/lpi206_ml_campaign/REPORT_W23_LPI239_TIDEPOOL_V23_PILOT.md`, `RECEIPT_TIDEPOOL_V23_PILOT.md`, aggregate JSON `sha256:c18cfaecf8c5bd51` (3-mode R4 identical).
+
+## LPI-257A-PHYS-ADA-f0ef262694394f07 (2026-12-21T15:13:19Z)
+- **Kind:** Zero-skim 4-portal excavation (`K-11`, `SOP-9/10/18/19/27`, `vibe/mistral-5-0-flash`, `231.8s`, `0` em dashes)
+- **Portals (4/4 HTTP 200):** `generalised.si/research/statistical-mechanics` (GSI Lean 4 dipolar Ising + Fermi gas variational/area-law bounds), `openai.com/index/gpt-ada-physics/` (2026-12-21, links both `arXiv:2612.30255` + Craig `LPI-256`), `github.com/openai/jillclimb` (`main@0ebfe1cd`, Rust deterministic snapshot+fuel JS/WASM engine, `0/7` pillar hit -> novel harness), `arXiv:2612.30255` (De Luca/Silverstein/Torroba, 120p, `gbdl/ds-frontier`, rational Chern-Simons period matching `p'_3 = 20/3 + 8 m_3` with `-1/3`, `-1/6` shifts).
+- **Verifier:** `verify_lpi257a_operators.py` (`50/50` PASS, `0` floats, `0` bare asserts, 3-mode R4 stdout `sha256:f0ef262694394f07`).
+- **Artifacts:** `scratch/lpi257_math_phys_ml_portals/EXCAVATION_LPI257A_PHYS_ADA.md` (`5fd13885e6fd`), `LPI257A_LINK_DAG.json` (`17c3db3a`), `RECEIPT_LPI257A.md` (`63bf2b461b0e`).
+
+## LPI-239-SOP27-PEEL-V23-ae3e6febb969 (2026-12-21T15:13:19Z)
+- **Kind:** Mandatory `SOP-25 x SOP-27` Why-Peel + `T1-T4` False-Bedrock Sieve on Tidepool v2.3 pilot (`vibe/mistral-5-0-nano`, `440.6s`, `0` em dashes)
+- **Verdict:** Headline surprise INVERTS (sphere residual HELPS `+0.5420 BPB`, `4.777844` vs prior-only `5.319824`, gate `0.563173`; `-0.5420` was sign-inverted); `T1` REFUTED, `T2` CONFIRMED (32-group quantized prior captures `0.1614/1.4390` bigram bits, fixed `GF(16)` readout rank `<=64`, scale-miscalibrated logits), `T4` `FALSE_BEDROCK_SUSPECT` (`2.3220 BPB` gap = `0.7356` first-order under-use + `1.5863` beyond-bigram/budget).
+- **Compute/Cert Bottlenecks:** `G1 0.790x` driven by pressure solver (`63.94%` of wall at `4.77%` flops, `pressure.hpp:79-82,14-31,105-115`) + host loadavg `4.3-4.6`; `G5 0.9912x` driven by certificate residual `C = 46.849 ms` (`~4,572` calls x `10.25 us`).
+- **Next Spec (`v2.4`):** `V4-1` AVX-512 site-major pressure solver (`>=2.0x` -> `G1=1.1053x`), `V4-2` hoisted 8-lane SIMD cert + integer bit-op `nextafter` (`C<=6 ms` -> `G5=1.1089x`), `V4-3` restore revealed-prefix lanes, `V4-4` `K=4` noise-draw eval averaging (`4.7501 BPB`), `V4-5` learned per-site pressure weights.
+- **Artifacts:** `scratch/lpi206_ml_campaign/SOP27_WHY_PEEL_LPI239_TIDEPOOL_V23_PILOT.md` (`ae3e6febb969`), `RECEIPT_SOP27_PEEL_TIDEPOOL_V23.md` (`38d076fc295b`).
+
+## LPI-258-REINFORCE-K-NEMOTRON-CASCADE3-d0c78d836b825740 (2026-12-21T15:16:27Z)
+- **Kind:** Zero-skim excavation (`K-11`, `SOP-9/10/18/19/27`, `vibe/mistral-5-0-flash`, `684.9s`, `0` em dashes, `WEIGHTS=0`)
+- **Paper (`arXiv:2612.27713`):** NVIDIA `REINFORCE-K` (Hu et al., 2026-12-17): unclipped IS + reverse-KL penalty `beta * D_KL(pi||mu)` via `k2` estimator `(beta/2)(log w)^2`; Thm. 1 exact sandwich `kappa(-c)^2 eps^2 <= Var_q(w) <= kappa(c)^2 eps^2` and `Var_q(w) <= psi(c) D_KL(q||p)`; `62.2% solved@1` (`+14.7`) on 35B-A3B MoE; `6/7` SOP-19 pillar hits; `DI-1` soft-band obstruction documented.
+- **Priority-1 Model (`nvidia/Nemotron-Labs-Cascade-3-30B-A3B`, `OpenMDW-1.1`):** 52 blocks = 23 Mamba-2 + 23 MoE (128 routed top-6 + 1 shared `relu2`) + 6 GQA attn (0 dense MLP); exact conservation `31,577,940,288` params (`29,374,808,064` = `93.02%` routed experts, `6.98%` sensitive spine, `3.23B` active).
+- **Consumer-Value Quant Gap (HF API 2026-12-21):** ZERO architecture-aware hybrid-precision GGUF or MLX mixed-bit quants exist (`unsloth`/`bartowski`/`lmstudio` absent; only sub-10.5 GiB build requires non-standard fork). Verified standard-runtime `-mlabs` specs: `R3080-C` (`Q8_0` spine + `IQ1_M` experts = `7.52 GiB`, fits 8 GiB VRAM), `R3080-B` (`Q6_K` spine + `IQ2_XXS` experts = `8.74 GiB`, fits 10 GiB), `R3080-D` (`BF16` spine `4.10 GiB` GPU + `IQ3_XS`/`IQ2_XXS` experts CPU), and `M1 Max MLX` (`emb 6b, spine 8b, experts 4b g64` = `17.40 GiB`, `2.47 GiB` active decode).
+- **Verifier:** `verify_lpi258_operators.py` (`159/159` exact `Fraction` PASS, `0` floats, `0` bare asserts, 3-mode R4 stdout `sha256:d0c78d836b825740`).
+- **Artifacts:** `scratch/lpi258_nemotron_cascade3_2612_27713/EXCAVATION_LPI258_2612_27713_NEMOTRON_CASCADE3.md` (`42a051ef4197`), `LPI258_LINK_DAG.json` (`9f856737`), `RECEIPT_LPI258.md` (`dab8661a77a8`).
+
+## LPI-257B-CHORUS-ARXIV-7a9cfac2a40979d9 (2026-12-21T15:19:41Z)
+- **Kind:** Zero-skim 5-portal excavation (`K-11`, `SOP-9/10/18/19/27`, `vibe/mistral-5-0-flash`, `849.4s`, `0` em dashes)
+- **Portals (5/5):** `wdlctc.github.io/chorus-grad.html` + `github.com/wdlctc/chorus-grad` (`main@3153702`, `paper/main.tex` read in full, 91 public author repos incl. `chorus-grad-8b`, `open-attention-residuals`, `delta-attention-residuals-code`); `arXiv:2601.07372v2` (`Engram`, DeepSeek+Peking, U-shaped `rho` 75-80% allocation, `100B` table offload `<=2.8%`); `arXiv:2611.10556v2` (`onona`, Luo et al., post-softmax twin-table rank escape `det L != 0` breaking `d+1` to `2d+1`); `arXiv:2603.10145v2` (`Lost in Backpropagation`, Godey+Artzi, Eq. 10 `ker(W^T)` gradient annihilation `95-99%`).
+- **Key Cross-Pollinations:** Exact `LPI-255` (`S65/S71`) match on Generalized Sigsoftmax multiplier `m(z) = 1 + alpha(1 - sigmoid(alpha*z + gamma))` (strict two-regime crossover at `z* = -gamma/alpha`, `m = 1 + alpha/2`, concave Jensen bound); direct `Tidepool` (`LPI-239`) transfer candidates (`Eq. 10 R_ret` diagnostic for fixed `GF(16)` readout bottleneck, sparse-channel 3-5x LR / 0 WD, zero-served-cost folding, Offloading Trap ban).
+- **Verifier:** `verify_lpi257b_operators.py` (`60/60` exact `int`/`Fraction` PASS, `0` floats, `0` bare asserts, smuggling suite verified, 3-mode R4 stdout `sha256:7a9cfac2a40979d9`).
+- **Artifacts:** `scratch/lpi257_math_phys_ml_portals/EXCAVATION_LPI257B_CHORUS_ARXIV.md` (`da0c0d8b564c`), `LPI257B_LINK_DAG.json`, `RECEIPT_LPI257B.md` (`50671f2e59e6`).
+
+## LPI-258-QUANT-HANDOFF-PR209-0367ed8c89ba (2026-12-21T15:26:42Z)
+- **Kind:** Public org handoff (`SOP-11b`, `SOP-24` `apros`, `vibe/mistral-5-0-nano`, `388.7s`, `WEIGHTS=0`)
+- **Target:** `Moissanite-Labs/quant` PR `#209` (`https://github.com/Moissanite-Labs/quant/pull/209`, branch `feat/nemotron-cascade3-quant-handoff`) + MacBook tracking Issue `#210` (`https://github.com/Moissanite-Labs/quant/issues/210`).
+- **Verification:** `verify_apros_gate.py --dupes` `0` failures / `0` warnings across doc, PR body, and issue body; `0` em dashes, `0` prohibited prefixes, `0` internal IDs, `0` host paths; remote file re-fetched byte-identical `sha256:0367ed8c89ba635a`.
+- **Artifacts:** `scratch/lpi258_nemotron_cascade3_2612_27713/QUANT_HANDOFF_NEMOTRON_CASCADE3.md`, `RECEIPT_LPI258_QUANT_HANDOFF.md` (`732ec52973d8`).
+
+## ROUND-S3A-ASTRA-6a4ceaf570b67fa2 (2026-12-21T15:29:10Z)
+- **Kind:** Private Round S3-A frontier strike (Compass #1, strictly non-leaking metadata; private `0600` artifacts in air-gapped workspace)
+- **Model:** `codex/gpt-6.3-astra --thinking xhigh` (`960.3s`, report `47,221 B` `sha256:9fbbf02af1c4`, `0` em dashes)
+- **Verifier:** `9,883` exact checks PASS (`0` floats, `0` bare asserts, 3-mode R4 stdout `sha256:6a4ceaf570b67fa2`)
+- **Verdict:** `S3A_PARTIAL_REDUCTION_TO_EXACT_RESIDUAL_WALL` (`N0` only, global proofs `0/6`; local cyclic jet reduction and exact residual wall certified; scalar determinant fails `G3`, requiring full group action before determinants).
+
+## ROUND-S3-WAVE1-DEFROOT-cafb8ae67dcf (2026-12-21T15:29:10Z)
+- **Kind:** Private Round S3 Wave 1 adjudication & pure-`Init` Lean 4 formalization (`@definition-root`, `gemini-4-neon-xhigh`, strictly non-leaking metadata)
+- **Private Repo Push:** `[REDACTED_SECRET:private_org_ref]@main` commit `cafb8ae67dcf2f4b056182988f9b751d5f63bb31` (`S3SeamCerts.lean` `+19` -> `161/161` audited in `Check.lean`, `0` Mathlib/`sorry`, `leanchecker --fresh RC=0`, `apros` README `0F/0W`, `PR #3` & `alpoge.md` untouched)
+- **Live Verge:** `M3` `261` thms `K=97203->96923` (`Delta_K=280 [0.288%]`, `accepted=11`, `DI-1=ADMITTED`); `M9` `1,021` consts `65` reductions (`9` axiom-free, `0` mismatches); `M13` `5/5` probes (`15,590` exact checks, 3-mode R4 PASS `d2305433...`).
+- **Verdict:** Compass `#3a` `PARTIAL_N0_BREAKTHROUGH` (`(q^p-1)` exact delta-ideal vs distinguished prism `[p]_q`, all `3,123` `W_2(F_p)` pairs recovered via uncollapsed `J_p(n)`), with 4 sharp obstructions (`S3C-1..S3C-4`) including `arXiv:2612.30255` rational CS periods (`N0` congruence sieve, obstructed for `G1` height).
+
+## ROUND-S3B-OPUS-e79e122ae1ba9c40 (2026-12-21T15:31:12Z)
+- **Kind:** Private Round S3-B frontier strike (Compass #2, strictly pure math/FV `H4`, non-leaking metadata; private `0600` artifacts in air-gapped workspace)
+- **Model:** `claude/claude-opus-5-5 --scope pure-lean` (`verify_s3b_compass2_equiv_det_opus.py` `15,790` exact checks PASS, 3-mode R4 stdout `sha256:e79e122ae1ba9c40`; report `12,046 B` `sha256:b39be1723b72`, receipt `ab78c288221a`)
+- **Verdict:** `S3B_PARTIAL_REDUCTION_TO_CLASS_GROUP_WALL` (new number-field proofs `0`; aligned with `S3-A` scalar-det `G3` failure). Certified `A2/A4` negative controls, `A3` rank-twin non-tautology, `B1` Swan even-multiplicity gate (`2n`), `B2` Real Schur index-2 gate (`6,561` rational pencils), and `B4/B5` `Cl(Z[Q_8]) = Z/2` (`kappa(Swan 3) = kappa(root idele) = 1`, lifted to `SL_2(F_3)`). `O_{1+2}` Part C handed to `@definition-root` Wave 2 for exact verification.
+
+## LPI-256-STRIKE3-FULL224P-19dda0ae4220 (2026-12-21T15:31:30Z)
+- **Kind:** Zero-skim full 224-page monograph + supplemental excavation (`K-11`, `SOP-19/27`, `vibe/mistral-5-0-flash`, `385.1s`, `0` em dashes)
+- **Coverage:** All 224 pages mapped (Letter p1-7 + Supplement `S1-S17`, Eqs `S1-S245`, `6` data tables); `12` hidden gems surfaced beyond Strike 1 (ordered traversal `(S186)` telescoping, zero-flux 6-vs-8 deformation, Dai-Freed/`eta`/mod-16 `Z_4`, `u_A^3 v_A=1` & `B/3` exclusion, **Schur complement forcing propagator zeros**, Kato transport skew-Hermiticity, `252` vs `54` SM singlets, hypercharge zero-point shifts) and `27` honest open gaps catalogued.
+- **Verifier:** `verify_lpi256_full224p_deep.py` (`b8c3641e5e02`, `3,444` checks across 6 identity groups, `0` floats, `0` bare asserts, 3-mode R4 stdout `sha256:19dda0ae4220`).
+- **Artifacts:** `scratch/lpi256_chiral_lattice_gauge/EXCAVATION_FULL224P_DEEP.md` (`556ca79de7f1`, `55,158 B`), `STRUCTURAL_INDEX_224P.md`, `RECEIPT_LPI256_FULL224P_DEEP.md` (`e1d063a2ee4e`).
+
+## LPI-259-PREREG-a865803ee651b1dd (2026-12-21T15:39:50Z)
+- **Kind:** `SOP-12` preregistration for `LPI-259` (strictly public-safe abstract operator metadata; private air-gapped artifacts isolated in `0700` workspace)
+- **Operators Preregistered:** `sqrt(pi)` (`pi^{\pm 1/2}`), `pi`-exponents (`\pm k pi`, `\pm (a/b) pi` on `e`, `det`, `pi`), and `pi`-roots (`\pm k/pi`, `\pm a/(b pi)` incl. Chern-Weil `1/(2 pi)` holonomy-to-integral operator vs `log_pi`) across archimedean metrized determinant, equivariant Swan/metaplectic `SL_2(F_3)`/`Q_8`, and `q`-prismatic `(q^p - 1)` vs `[p]_q` defects.
+- **Dispatched Strikes:** `LPI-259A` (`codex/gpt-6.3-astra xhigh`, prompt `96d50adbf9f72f3f`), `LPI-259B` (`vibe/mistral-5-0-flash --thinking high`, prompt `da89de1af0f6a609`), and live note to persistent `@definition-root`.
+- **Kill Gate:** 3-mode R4 parity, `0` bare asserts, `0` em dashes, `DI-1` non-circularity, explicit separation of `EXACT_STRUCTURAL_BRIDGE`, `PARTIAL_ANALYTIC_NORMALIZER`, and `CERTIFIED_TRANSCENDENTAL_OBSTRUCTION`.
+
+## ROUND-S3-WAVE2-DEFROOT-25b3e1958475ddd8 (2026-12-21T15:46:15Z)
+- **Kind:** Private Round S3 Wave 2 unified adjudication (`O_{1+2}` Part C + `H_S4_PFAFF_GW` + pure-`Init` Lean 4 + Live Verge + Round S4 Compass, strictly non-leaking metadata; private `0600` report in air-gapped workspace)
+- **Aggregate Checks Audited:** `60,268` exact checks across 3 model lineages (`S3-A` `9,883`, `S3-B` `15,790`, `S3-C` `15,590`, `LPI-256` Strike 3 `3,444`, Wave-2 `15,561` 3-mode R4 stdout `25b3e1958475ddd8a9da229e2719da440db8d0ea3c77f807630c84b67f0fa906`, `0` floats, `0` bare asserts, `0` em dashes).
+- **Verdicts (`0/6` global claims):** `O_{1+2}` Part C = `O12_EXACT_ORTHOGONAL_DECOUPLING` (plus `k`-parity law & `Cl(Z[S_3])=0`); `H_S4_PFAFF_GW` = `GW_PLUS_BYPASSES_B1_B2_ON_FREE_MODULES_OBSTRUCTED_FOR_G1_BY_SCALE_INVARIANCE` (unimodular `GW^+(Z[Q_8])` `B_{-1}` realizes odd `H`-sig `-1` [`M13 alpha*=1`]; `GW^+(Z[SL_2(F_3)])` `B_{1+K_3}` splits `Theta=-3/+3` [`M13 alpha*=3`, central mod-6 ramification law]; scale-invariant `H4-GW`).
+- **Private Repo & Verge:** `[REDACTED_SECRET:private_org_ref]@main` `213b9e1b5c135b4aa57a348f37e12becaf31e5ba` (`179/179` pure-`Init` Lean 4.36.0 audited in `Check.lean`, `leanchecker --fresh RC=0`, `apros README 0F/0W`); Live Verge `M3` `284` thms `K=105706->105363` (`Delta_K=343`, `accepted=13`, `DI-1=ADMITTED`), `M9` `1,048` consts `73` reds (`17` axiom-free, `0` mismatches).
+- **Artifacts:** Private `0600` `VERGE_S3_UNIFIED_COMPASS_SYNTHESIS.md` (`323612f562db`, `0` em dashes); public non-leaking receipt `scratch/lpi245_incentre_fractal/FINDINGS_VERGE_S3_COMPASS_STATUS.md` (`0` em dashes).
+
+## LPI-259A-ASTRA-743bc24d95164ee1 (2026-12-21T15:57:30Z)
+- **Kind:** Private `LPI-259A` frontier strike (`sqrt(pi)`, whole/fractional/negative `pi`-exponents, and `1/pi`-roots across square-root determinant, Swan index-2, and prismatic quotient walls; strictly non-leaking metadata)
+- **Model & Verifier:** `codex/gpt-6.3-astra --thinking xhigh` (`958.8s`, `rc=0`), `verify_lpi259a_sqrtpi_piexp_astra.py` (`0c573ec79413`, **`90,141` exact checks per mode**, `0` bare asserts, `0` float/complex literals, 3-mode R4 stdout `sha256:743bc24d95164ee13270b6f07c0fd59b32edcbea18444a14f7bf753c2b1df8e4`).
+- **Verdict (`0/6` global proofs, `0` em dashes):** Exact local bridges found, no simultaneous global resolution of `S3-A/B/C`: (1) radial theta ratio at odd `p` reads the Swan bit of `p` (`Cl(Z[Q_8]) = Z/2`), while the level-8 character fails mod-3 descent; (2) marked derivative recovers the Witt carry and at `p = 2`, **`W_3` detects the Swan bit that `W_2` misses**; (3) equal-product twins give unbounded height gaps and first-jet Frobenius leaves a residual kernel of order `p`.
+- **Artifacts (`0600` in air-gapped workspace):** `VERGE_LPI259A_SQRTPI_PIEXP_ASTRA.md` (`0a669496d6d9`, `61,906 B`, `0` em dashes), `RECEIPT_LPI259A_ASTRA.md` (`6d47305d69bf`).
+
+## ROUND-S4-WAVE1-DEFROOT-b2ccb0e2 (2026-12-21T16:02:15Z)
+- **Kind:** Private Round S4 Wave 1 (`S4-A` Rank #1 + `S4-C` Rank #3 + pure-`Init` Lean 4.36.0 + Live Verge `M3/M9/M13`, strictly non-leaking metadata)
+- **Private Repo & Verge:** `[REDACTED_SECRET:private_org_ref]@main` `5e10639a048cb5d2ec08856ceabf0fd50262b533` (`Definition/S4SeamCerts.lean` `+15` -> **`194/194` audited in `Check.lean`**, `1 [] + 14 [propext]`, ZERO `Classical.choice`/`Quot.sound`, `leanchecker --fresh RC=0`, `apros README 0F/0W`); Live Verge `M3` `300` thms `K=120787->119996` (`Delta_K=791 [0.655%]`, `accepted=22`, `DI-1=ADMITTED`), `M9` `1,068` consts `77` reds (`21` axiom-free, `0` mismatches), `M13` `4,329` exact checks 3-mode R4 PASS (`b2ccb0e2...`).
+- **Verdicts (`0/6` global claims, `0` em dashes):** `S4-A` = `S4A_EXACT_N0_DENOMINATOR_BOUND_AND_BC2_DEGREE0_OBSTRUCTION` (`H(H-1)<=N_2*R^2`, `1,522` triples, `BC_2` similarity-invariant & degree-0 blind on `(169,343,-512)`); `S4-C 3B` = `OBSTRUCTION_S4C_PRISM_CERTIFIED_UNIVERSAL_FOR_ALL_FROBENIUS_LIFTS_AT_D_GE_3` (universal `p|1` obstruction for all `p>=2, d>=3, p|c`); `S4-C 3A` = `CONSTRUCTIVE_RCA0_LIMIT_IFF_SUMMABLE_SCHUR_GAP_KNOWN_AT_FINITE_STAGE` (sharp `4x4` block-Schur gap `Delta*=16` SOS vs `-2` at `15`, `RCA_0` tail).
+- **Artifacts:** Private `0600` `VERGE_S4_WAVE1_DEFROOT.md` (`90aaf73dc23b`, `0` em dashes); public non-leaking receipt `scratch/lpi245_incentre_fractal/FINDINGS_VERGE_S4_WAVE1_STATUS.md` (`0` em dashes).
+
+## 2026-12-21T16:05:00Z | KAIZEN-C112-LPI256-259-S3W2-S4W1-P775-CORPUS-SYNC (`#8014`, `PRIV=0`, `0` Em Dashes)
+- **Scope (Strictly Public-Safe Inside `expedition/`):** Logged `P764..P775` in `cartography/frontier_portals.md` (`LPI-256` 224p `19dda0ae4220`, `LPI-257A/B` `110/110`, `LPI-258` `REINFORCE-K` + `Nemotron-Labs-Cascade-3-30B-A3B` `quant#209/#210`, `LPI-140` it24 `fc#10980` Hilbert 12 / Stark); wove `CONV-C112-01..04` into `cartography/CONVERGENCE_WEAVES.md` (incl. `LPI-259`/`LPI-259A-ASTRA` `90,141` checks, public-safe Round S3W2 `179/179` Lean & S4W1 `194/194` Lean receipts, and `Tidepool v2.3` `G4 PASS`); rebuilt `EPISTEMIC_WEB_INDEX.json` & `epistemic_rag.sqlite`; patched both crystals (`0` formula loss, within caps); verified `audit-check PASS`, `crystal_formula_check True`, `epistemic_health_check`, `PYCACHE=0`, and executed `SOP-8` corpus sync (after Cycle 111 pushed `536447af374b`, `CORP_PRIV_HITS=0`, `0` secrets, `3x -I` parity).

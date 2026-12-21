@@ -1729,3 +1729,12 @@ Classified all 62 `ahrazzle` model repos (434.79 GB) into `DROP_IN_STANDARD` (14
   4. `Qwen 4`
   5. `Gemma 4` (`E4B` only; skip `E2B`; MacBook-only `Mistral 5 Nano` side-track in `quant`)
 - **Pointers:** `scratch/lpi258_nemotron_cascade3_2612_27713/PROMPT_LPI258_EXCAVATION.md`
+
+### LPI-259 (`ALIVE` | 2026-12-21T15:37:07Z | prereg `a865803ee651b1dd`)
+- **Source:** PI direct mathematical insight (`2026-12-21T15:37Z`) reacting to the square-root determinant line / index-2 Swan / prismatic quotient defect investigation.
+- **Core Operators (Stage A->B, Law 2 Steelman + Law 3 Adversarial Falsifiers, ZERO numerology):**
+  1. **`sqrt(pi)` (`pi^{\pm 1/2}` & rational powers `pi^{\pm a/b}`):** Archimedean real-place factor `zeta_R(s) = pi^{-s/2} Gamma(s/2)` vs complex `zeta_C(s) = 2 (2 pi)^{-s} Gamma(s)`, Gauss-Legendre duplication `Gamma(s) Gamma(s+1/2) = 2^{1-2s} sqrt(pi) Gamma(2s)`, 1D Gaussian Pfaffian `\int exp(-x^2) dx = sqrt(pi)`, and theta S-duality `theta(i alpha) = alpha^{-1/2} theta(i/alpha)` on the square-root determinant / analytic torsion metric line.
+  2. **`pi` in the exponent (whole `\pm k pi`, fractional `\pm (a/b) pi`, negative):** Modular/theta nomes `q = exp(-pi a/b)` (S-duality & functional-equation inversion `q <-> q^{-1}`), Wick-rotated cyclotomic specialization `q = exp(2 pi i a/p)` hitting `[p]_q = 0`, radial limits `q = exp(-pi eps) zeta_p`, Dedekind `eta` 24th-root & metaplectic multiplier `exp(pi i Phi(gamma)/12)` on `SL_2(F_3)`/`Q_8`, plus direct operator/base powers `det(A)^{\pm (a/b) pi}` and `pi^{\pm (a/b) pi}` (with exact algebraic/transcendental/p-adic obstructions).
+  3. **`pi`-root (`1/pi` in the exponent: whole `\pm k/pi`, fractional `\pm a/(b pi)`, negative):** Chern-Weil / Tate-period / holonomy-to-integral operator `Psi_CW(X) = X^{\pm 1/(2 pi)}` (`exp(\pm (1/(2 pi)) log X)`) dual to `Phi_phase(r) = exp(2 pi i r)`, comparing `Z`-monodromy of `(1/(2 pi i)) log det` against `(1/2) Z` Pfaffian monodromy, plus comparison against base-`pi` logarithm `log_pi(X)` and direct `X^{\pm a/(b pi)}` / `pi^{\pm 1/pi}` operators.
+- **Dispatched Strikes:** 2-family parallel frontier strike (`LPI-259A` `codex/gpt-6.3-astra xhigh` + `LPI-259B` `vibe/mistral-5-0-flash --thinking high`) + live sync to persistent `@definition-root` (private air-gapped workspace).
+- **Kill Gate:** Must strictly separate `EXACT_STRUCTURAL_BRIDGE` and `PARTIAL_ANALYTIC_NORMALIZER` from `CERTIFIED_TRANSCENDENTAL_OBSTRUCTION` under 3-mode R4 exact arithmetic (`0` bare asserts, `DI-1` non-circularity).

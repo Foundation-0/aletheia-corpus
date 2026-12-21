@@ -1,208 +1,118 @@
-# LPI-140 Delta Report — 2026-12-21T13:59:07Z
+# LPI-140 Delta Report — formal-conjectures & atlas-lean
 
-## FC — google-deepmind/formal-conjectures
+Baseline: `2026-12-21T13:59:07Z` → Generated: `2026-12-21T15:59:33Z`
 
-- New commits on main since baseline: **6** (latest SHA `2b2948b719`)
-- Newly merged PRs: **6** (latest #10977)
-- Open PRs fetched: 300 | Total open PRs: **1644** (latest #11054)
+## google-deepmind/formal-conjectures
 
-### Commits
-- `2b2948b7` 2026-12-21T12:43:08Z AItoBit: fix(ErdosProblems/133): characterize the guaranteed degree threshold (#10971)
-- `644b358e` 2026-12-21T12:38:14Z Anton Kukushkin: test(ErdosProblems/265): prove cantor_example (#10972)
-- `41ac37c5` 2026-12-21T12:34:44Z Gonzalo Olivares Velázquez: feat(Wikipedia/RotaBasisConjecture): link a proof of the halfway theorem (#10973)
-- `667e4fd3` 2026-12-21T10:39:59Z Matheus Cavalcante Monteiro: feat(Other/EvenOddLatinSquares): prove alon_tarsi.variants.odd (#10975)
-- `bf138c75` 2026-12-21T10:36:07Z Kevin Buehler: feat(ErdosProblems/399): link Palomar proof of Erdős–Obláth (#10969)
-- `d0b02dda` 2026-12-21T10:29:27Z Kevin Buehler: feat(FormalConjectures/Other): Four-colour Sands, Sauer and Woodrow: a formalization (the answer is no) (#10977)
+- latest main SHA: `5f895c05f41b1e370046994efbea9156eccb9252`
+- total open PRs: 1652 (prev 1644, delta +8)
+- new commits since baseline: 2
+  - `5f895c05f41b` 2026-12-21T14:28:38Z AItoBit: feat(GroupTheory): simplify prime divisor counts for infinite groups (#10954)
+  - `0dbb250724a9` 2026-12-21T14:27:50Z AItoBit: test(ErdosProblems/1199): distinguish diagonal and distinct sums (#10968)
+- merged PRs since baseline: 2
+  - #10954 2026-12-21T15:53:00Z @AItoBit: feat(GroupTheory): simplify prime divisor counts for infinite groups ['for-mathlib']
+  - #10968 2026-12-21T14:54:32Z @AItoBit: test(ErdosProblems/1199): distinguish diagonal and distinct sums ['erdos-problems']
+- newly opened PRs (in fetched window): 11
+  - #11069 2026-12-21T15:44:40Z @FireflySentinel: feat(Wikipedia): mark the Grünbaum–Nash-Williams conjecture as solved
+  - #11067 2026-12-21T15:39:13Z @shaivsaga: feat(ErdosProblems/635): link two formal proofs for admissible sets
+  - #11066 2026-12-21T15:39:07Z @shaivsaga: feat(ErdosProblems/822): link positive lower density formal proof
+  - #11065 2026-12-21T15:39:02Z @shaivsaga: feat(Wikipedia/BrauerKBConjecture): link Brauer–Feit formal proof
+  - #11064 2026-12-21T15:37:41Z @Dragons382: Prove Written on the Wall II conjecture 177
+  - #11062 2026-12-21T14:57:46Z @AuraFamerCode: feat(ErdosProblems/1215): add the statement of the polynomial path problem
+  - #11061 2026-12-21T14:47:07Z @AuraFamerCode: feat(ErdosProblems/1216): add the statement of the tournament problem
+  - #11057 2026-12-21T14:04:26Z @patators-commits: feat(ErdosProblems/30, GreensOpenProblems/31): link PALOMAR-2026-12-21-000082 all-N Sidon bound & constant 5a
+  - #11060 2026-12-21T14:24:36Z @patators-commits: feat(ErdosProblems/161): link PALOMAR-2026-12-21-000075 unconditional Hypergraph Nikiforov & jump classification
+  - #11058 2026-12-21T14:23:38Z @zblore: feat(OpenQuantumProblems/34): algebraic nature of quantum nonlocality
+  - #11059 2026-12-21T14:23:57Z @patators-commits: feat(ErdosProblems/687, ErdosProblems/970): link PALOMAR-2026-12-21-000035 improved 2+10/69 logarithmic gain
+- high-signal hits: 29
+  - [open] 11069: feat(Wikipedia): mark the Grünbaum–Nash-Williams conjecture as solved kw=['conjecture'] targets=[]
+  - [open] 11065: feat(Wikipedia/BrauerKBConjecture): link Brauer–Feit formal proof kw=['conjecture'] targets=[]
+  - [open] 11064: Prove Written on the Wall II conjecture 177 kw=['conjecture'] targets=[]
+  - [open] 10980: Formalize Hilbert's twelfth problem and the Stark conjectures kw=['conjecture'] targets=[]
+  - [open] 10983: Formalize Zauner's conjecture and Belnap multilattice embedding kw=['lattice', 'conjecture'] targets=[]
+  - [open] 10832: feat(ErdosProblems/952): add the uniform Gaussian moat strengthening kw=['gaussian'] targets=[]
+  - [open] 10779: Add arXiv:2010.13249 Conjecture 5.1: HG(K_{n,n}) ≤ n, with HG(K_{4,4}) = 4 kw=['conjecture'] targets=[]
+  - [open] 10776: feat(Wikipedia/BealConjecture): add solved variants for 21 signatures (p, p, q) linked to Palomar kw=['conjecture'] targets=[]
+  - [open] 11060: feat(ErdosProblems/161): link PALOMAR-2026-12-21-000075 unconditional Hypergraph Nikiforov & jump classification kw=['hypergraph'] targets=[]
+  - [open] 10821: feat(Wikipedia): add Vinogradov's least quadratic nonresidue conjecture kw=['conjecture'] targets=[]
+  - [open] 10818: Prove WrittenOnTheWallII.GraphConjecture137.conjecture137 kw=['conjecture'] targets=[]
+  - [open] 10839: feat(Wikipedia/LonelyRunnerConjecture): up to ten runners (n <= 9) kw=['conjecture'] targets=[]
+  - [open] 4557: Formalise WOW-284 as a solved conjecture kw=['conjecture'] targets=[]
+  - [open] 10987: feat(Wikipedia/WilfNumericalSemigroupConjecture): add embedding dimension 4, ≤ 5 and ≤ 6 with Palomar proofs kw=['conjecture'] targets=[]
+  - [open] 10928: feat(WrittenOnTheWallII): mark Conjecture 384b as solved and cite solution kw=['conjecture'] targets=[]
+  - [open] 11044: feat(WrittenOnTheWallII): mark Conjecture 189 as solved and cite proof kw=['conjecture'] targets=[]
+  - [open] 10902: feat(Arxiv/2603.04174): mark Conjecture 1.4 as disproved kw=['conjecture'] targets=[]
+  - [open] 10944: feat(ErdosProblems/1171): prove the multi-color Ramsey monotonicity kw=['ramsey'] targets=[]
+  - [open] 10929: fix(scripts): read every labelled Erdős declaration in the status check kw=['bell'] targets=[]
+  - [open] 10047: feat(Arxiv/2311.15334): Conjecture 1 on independent sets of trees kw=['conjecture'] targets=[]
+  - [open] 9936: Add the 1/2-stability conjecture for Boolean functions (arXiv 2611.00868) kw=['conjecture'] targets=[]
+  - [open] 9806: feat(Arxiv/2612.09658): Daykin minimum degree conjecture kw=['conjecture'] targets=[]
+  - [open] 9802: feat(Arxiv/2612.03591): Erdős threshold and Subocz conjecture on Olson constants kw=['conjecture'] targets=[]
+  - [open] 10924: fix(Wikipedia/ModularityConjecture): use cusp width 1 and minimal-model L-function coefficients kw=['conjecture'] targets=[]
+  - [open] 10795: feat(Wikipedia/BealConjecture): prove finiteness of Beal counterexamples from abc kw=['conjecture'] targets=[]
+  - [open] 10794: feat(Wikipedia/FermatCatalanConjecture): deduce Fermat–Catalan from abc kw=['catalan', 'conjecture'] targets=[]
+  - [open] 11014: Add Lean 4 formal_proof link for TxGraffiti Conjecture 1 kw=['conjecture'] targets=[]
+  - [open] 10589: BealConjecture: add OpenAI reference (claimed proof) kw=['conjecture'] targets=[]
+  - [open] 10992: feat(WrittenOnTheWallII): mark Graph Conjecture 157 as solved kw=['conjecture'] targets=[]
 
-### Newly merged PRs
-- #10971 2026-12-21T13:19:24Z AItoBit: fix(ErdosProblems/133): characterize the guaranteed degree threshold ['erdos-problems']
-- #10972 2026-12-21T13:17:11Z kukushking: test(ErdosProblems/265): prove cantor_example ['erdos-problems']
-- #10973 2026-12-21T13:12:38Z GurdjieffTrader: feat(Wikipedia/RotaBasisConjecture): link a proof of the halfway theorem ['wikipedia']
-- #10975 2026-12-21T11:14:22Z matheusmonteiro15: feat(Other/EvenOddLatinSquares): prove alon_tarsi.variants.odd ['other']
-- #10969 2026-12-21T11:14:22Z kbuehler17: feat(ErdosProblems/399): link Palomar proof of Erdős–Obláth ['erdos-problems']
-- #10977 2026-12-21T11:02:38Z kbuehler17: feat(FormalConjectures/Other): Four-colour Sands, Sauer and Woodrow: a formalization (the answer is no) ['other']
+## facebookresearch/atlas-lean
 
-## ATLAS — facebookresearch/atlas-lean
+- latest main SHA: `4186b1c6eb1f9c2f7ff508b2ddc8a51e647ab0c9`
+- total open PRs: 24068 (prev 24512, delta -444)
+- new commits since baseline: 0
+- merged PRs since baseline: 40
+  - #53174 2026-12-21T15:55:01Z @akiezun: Link the Cauchy-Riemann and regularity results from the harmonicity node ['CLA Signed', 'stage:ready-to-merge']
+  - #54007 2026-12-21T15:55:01Z @akiezun: Expand non-recursive-enumerability of the predicate logic of omega: the tiling problem, its reduction from halting and its hardness ['CLA Signed', 'stage:ready-to-merge']
+  - #55503 2026-12-21T15:55:00Z @akiezun: Expand the energy of a one-dimensional Hermite factor ['CLA Signed', 'stage:ready-to-merge']
+  - #54491 2026-12-21T15:55:00Z @akiezun: Expand the undecidability of almost-sure termination of order-2 recursion schemes ['CLA Signed', 'stage:ready-to-merge']
+  - #56248 2026-12-21T15:54:59Z @akiezun: Graph: expand the linear-in-dimension DDPM KL bound into the steps of its proof ['CLA Signed', 'stage:ready-to-merge']
+  - #55568 2026-12-21T15:54:59Z @akiezun: Expand the several-variable McCoy theorem ['CLA Signed', 'stage:ready-to-merge']
+  - #53979 2026-12-21T15:54:59Z @akiezun: Expand the Kurosh subgroup theorem node with the Ribes-Steinberg wreath product proof ['CLA Signed', 'stage:ready-to-merge']
+  - #55536 2026-12-21T15:54:58Z @akiezun: [analysis] Expand ODE endpoint extension criterion with atomic Peano and join steps ['CLA Signed', 'stage:ready-to-merge']
+  - #61378 2026-12-21T15:54:58Z @CharlesArnal: Localization of rings and modules ['CLA Signed', 'stage:ready-to-merge']
+  - #55968 2026-12-21T15:54:58Z @akiezun: Break down decidability of Petri net reachability into steps ['CLA Signed', 'stage:ready-to-merge']
+  - #61393 2026-12-21T15:54:57Z @CharlesArnal: Mathlib cards: borel growth ['CLA Signed', 'stage:ready-to-merge']
+  - #61377 2026-12-21T15:54:57Z @CharlesArnal: Probability: stochastic processes cards ['CLA Signed', 'stage:ready-to-merge']
+  - #61388 2026-12-21T15:54:57Z @CharlesArnal: Kähler differentials: presentations and conormal splittings ['CLA Signed', 'stage:ready-to-merge']
+  - #61365 2026-12-21T15:54:56Z @CharlesArnal: Add a Mathlib card on fixed-point-free automorphisms ['CLA Signed', 'stage:ready-to-merge']
+  - #61375 2026-12-21T15:54:56Z @CharlesArnal: The inherited distributive lattice on a closed upper ray ['CLA Signed', 'stage:ready-to-merge']
+  - #61389 2026-12-21T15:54:56Z @CharlesArnal: The Jacobi–Zariski sequence at the differentials term ['CLA Signed', 'stage:ready-to-merge']
+  - #61358 2026-12-21T15:54:55Z @CharlesArnal: Add Mathlib cards on extremal set theory ['CLA Signed', 'stage:ready-to-merge']
+  - #60148 2026-12-21T15:54:55Z @akiezun: [computerscience] State the empirical total variation upper bound with explicit constants ['CLA Signed', 'stage:ready-to-merge']
+  - #61410 2026-12-21T15:54:54Z @CharlesArnal: Mathlib cards: vitali families ['CLA Signed', 'stage:ready-to-merge']
+  - #61381 2026-12-21T15:54:54Z @CharlesArnal: Probability: stochastic calculus cards ['CLA Signed', 'stage:ready-to-merge']
+  - #61400 2026-12-21T15:54:54Z @CharlesArnal: CategoryTheory: Mathlib cards for homotopy equivalences and Ind-completions ['CLA Signed', 'stage:ready-to-merge']
+  - #61430 2026-12-21T15:54:53Z @CharlesArnal: Reversing a preorder preserves its Krull dimension ['CLA Signed', 'stage:ready-to-merge']
+  - #61407 2026-12-21T15:54:53Z @CharlesArnal: Algebra: Mathlib cards for orders on groups ['CLA Signed', 'stage:ready-to-merge']
+  - #61368 2026-12-21T15:54:53Z @CharlesArnal: Integer compositions by blocks and cuts ['CLA Signed', 'stage:ready-to-merge']
+  - #52833 2026-12-21T15:54:52Z @akiezun: Expand Kiselev-Sverak double-exponential vorticity gradient growth in 2D Euler ['CLA Signed', 'stage:ready-to-merge']
+  - #53774 2026-12-21T15:54:52Z @akiezun: Expand the Schreier-basis node with the standard wreath-product embedding and its coset projections ['CLA Signed', 'stage:ready-to-merge']
+  - #54323 2026-12-21T15:54:52Z @akiezun: Expand small divisors in the rotation coordinate (Yoccoz 1984) ['CLA Signed', 'stage:ready-to-merge']
+  - #54152 2026-12-21T15:54:52Z @akiezun: Expand the alpha family in the Adams–Novikov spectral sequence at odd primes (Ravenel §5.2) ['CLA Signed', 'stage:ready-to-merge']
+  - #61420 2026-12-21T15:54:52Z @CharlesArnal: Atoms of lower sets and principal order filters ['CLA Signed', 'stage:ready-to-merge']
+  - #54944 2026-12-21T15:54:52Z @akiezun: Expand the generalized quaternion center and conjugacy-class nodes with Conrad's Theorem 3.2 ['CLA Signed', 'stage:ready-to-merge']
+  - #54191 2026-12-21T15:54:52Z @akiezun: Expand convergence and the vanishing line of the Adams spectral sequence (Ravenel §2.1, §3.4) ['CLA Signed', 'stage:ready-to-merge']
+  - #53464 2026-12-21T15:54:52Z @akiezun: Link the prerequisites of the Hilbert–Samuel function node ['CLA Signed', 'stage:ready-to-merge']
+  - #55071 2026-12-21T15:54:52Z @akiezun: Locate the steps of the SL2 Sylow and cyclicity-test nodes ['CLA Signed', 'stage:ready-to-merge']
+  - #61423 2026-12-21T15:54:52Z @CharlesArnal: Order: a card for the prime-ideal separation theorem ['CLA Signed', 'stage:ready-to-merge']
+  - #55334 2026-12-21T15:54:51Z @akiezun: [analysis] Expand periodic linear stability from Floquet multipliers via Jordan structure ['CLA Signed', 'stage:ready-to-merge']
+  - #55064 2026-12-21T15:54:51Z @akiezun: Expand the squared residuum between distinct powers ['CLA Signed', 'stage:ready-to-merge']
+  - #55600 2026-12-21T15:54:51Z @akiezun: Expand the Wigner leading log-characteristic maximum ['CLA Signed', 'stage:ready-to-merge']
+  - #55479 2026-12-21T15:54:51Z @akiezun: Split the attach item of the bounded separated modes on the disc into single-claim steps ['CLA Signed', 'stage:ready-to-merge']
+  - #55488 2026-12-21T15:54:51Z @akiezun: Link multivariate polynomial rings from the finite-chart presentation node ['CLA Signed', 'stage:ready-to-merge']
+  - #54978 2026-12-21T15:54:51Z @akiezun: Locate the steps of the Q8 central-quotient and division-ring Sylow nodes ['CLA Signed', 'stage:ready-to-merge']
+- newly opened PRs (in fetched window): 0
+- high-signal hits: 10
+  - [merged] 61375: The inherited distributive lattice on a closed upper ray kw=['lattice'] targets=[]
+  - [open] 51050: Orthogonal root pairs distinguish the two rank-sixteen lattices kw=['lattice'] targets=[]
+  - [open] 58440: [algebra] Add the Charlier bi-lattice measure, Pearson identity, and moments kw=['lattice'] targets=[]
+  - [open] 58388: [algebraicgeometry] Expand the Jorgenson–Kramer bound with density and lattice-count definitions kw=['lattice'] targets=[]
+  - [open] 58395: [analysis] Expand Gaussian PhaseLift with dual certificates and a matrix error bound kw=['gaussian'] targets=[]
+  - [open] 58312: [dynamics] Expand Abelian sandpile scaling with the lattice least-action principle kw=['lattice'] targets=[]
+  - [open] 58223: [computerscience] Expand linear MDP action values with policy Bellman and transition backup lemmas kw=['bell'] targets=[]
+  - [open] 58223: [computerscience] Expand linear MDP action values with policy Bellman and transition backup lemmas kw=['bell'] targets=[]
+  - [open] 31628: MathlibExt: Refute the Berger–Coburn heat-flow conjecture on Fock space (closes BergerCoburnHeatFlowWanted) kw=['conjecture'] targets=[]
+  - [open] 58163: [computerscience] Expand Gaussian mixture density-estimation hardness with hCLWE variation bounds kw=['gaussian'] targets=[]
 
-- New commits on main since baseline: **0** (latest SHA `696b1189be`)
-- Newly merged PRs: **40** (latest #60789)
-- Open PRs fetched: 200 | Total open PRs: **24512** (latest #61496)
-
-### Newly merged PRs
-- #35625 2026-12-21T13:25:16Z CharlesArnal: Classify prime-index sublattices of a based complex lattice ['CLA Signed']
-- #34095 2026-12-21T13:25:15Z akiezun: Prove Balance and stall load of the two-temperature ratchet and pawl ['CLA Signed', 'stage:ready-to-merge']
-- #58742 2026-12-21T13:25:23Z Deicyde: PhyslibExt: reuse proof arguments for the index-three Lane–Emden equation ['CLA Signed', 'stage:ready-to-merge']
-- #58484 2026-12-21T13:25:24Z neelsomani: Analytic combinatorics: the radius of disc continuation equals the Taylor radius ['CLA Signed', 'stage:ready-to-merge']
-- #36269 2026-12-21T13:25:15Z CharlesArnal: Compute the prime ideal factorizations at two and 4027 in the cubic field defined by X^3+10X+1 ['CLA Signed']
-- #35716 2026-12-21T13:25:15Z CharlesArnal: Bound both directions of the radial homeomorphism of a convex body ['CLA Signed']
-- #35621 2026-12-21T13:25:15Z CharlesArnal: Bound ordered directed triangles by the sum of squared outdegrees ['CLA Signed']
-- #59211 2026-12-21T13:25:23Z Paul-Antoine-Bonin: State and prove the integer smudging lemma ['CLA Signed', 'stage:ready-to-merge']
-- #58743 2026-12-21T13:25:23Z Deicyde: CSLibExt: reuse proof arguments for normalization by evaluation for simply typed terms ['CLA Signed', 'stage:ready-to-merge']
-- #58741 2026-12-21T13:25:23Z Deicyde: CSLibExt: reuse proof arguments for planar convex hulls ['CLA Signed', 'stage:ready-to-merge']
-- #58739 2026-12-21T13:25:23Z Deicyde: Domains: reuse proof arguments for dominance sweep diffusions ['CLA Signed', 'stage:ready-to-merge']
-- #58738 2026-12-21T13:25:23Z Deicyde: CSLibExt: reuse proof arguments for CRC register updates ['CLA Signed', 'stage:ready-to-merge']
-- #36239 2026-12-21T13:25:14Z CharlesArnal: Cube a half-integral Pell unit into the integral coordinate order ['CLA Signed']
-- #35644 2026-12-21T13:25:15Z CharlesArnal: Recover the rational root 9495 over 3847 from two exact Newton steps ['CLA Signed']
-- #35208 2026-12-21T13:25:15Z CharlesArnal: Bound exact-length reachability from a spectral contraction ['CLA Signed']
-- #56089 2026-12-21T13:25:12Z akiezun: MathlibExt: share the EGF product lemmas of the median Euler and Genocchi modules ['CLA Signed', 'stage:ready-to-merge']
-- #55727 2026-12-21T13:25:13Z akiezun: PhyslibExt/MathlibExt: remove 5 unused hypotheses from 4 public theorems ['CLA Signed', 'stage:ready-to-merge']
-- #36407 2026-12-21T13:25:15Z CharlesArnal: Factor an integral diagonal conic using a known point ['CLA Signed']
-- #58805 2026-12-21T13:25:11Z Anuj-meta: Prove that ALGEBRAIC EQUATIONS OVER GF[2] with at most two variables per term belongs to NP ['CLA Signed', 'stage:ready-to-merge']
-- #58246 2026-12-21T13:25:12Z Anuj-meta: Prove the extinction-free distance modulus ['CLA Signed', 'stage:ready-to-merge']
-- #57957 2026-12-21T13:25:12Z Anuj-meta: Define the hypsographic area of a lake ['CLA Signed', 'stage:ready-to-merge']
-- #60267 2026-12-21T13:25:10Z akiezun: MathlibExt & Domains: delete 3 unlinked duplicate public Mathlib wrappers ['CLA Signed', 'stage:ready-to-merge']
-- #58779 2026-12-21T13:25:11Z Anuj-meta: Prove the planted-query guessing bound for latched bad events ['CLA Signed', 'stage:ready-to-merge']
-- #58762 2026-12-21T13:25:11Z Anuj-meta: Prove the Kron reduction of the complex-graph Laplacian ['CLA Signed', 'stage:ready-to-merge']
-- #59612 2026-12-21T13:25:11Z akiezun: CSLibExt & PhyslibExt: delete 4 unlinked duplicate public Mathlib wrappers ['CLA Signed', 'stage:ready-to-merge']
-- #59162 2026-12-21T13:25:10Z Anuj-meta: Prove the coin-fixing lemma for probabilistic oracle programs ['CLA Signed', 'stage:ready-to-merge']
-- #60345 2026-12-21T13:25:10Z akiezun: MathlibExt: delete 2 unlinked duplicate public Mathlib wrappers ['CLA Signed', 'stage:ready-to-merge']
-- #59668 2026-12-21T13:25:10Z akiezun: MathlibExt & CSLibExt: delete 5 unlinked duplicate public Mathlib wrappers ['CLA Signed', 'stage:ready-to-merge']
-- #59164 2026-12-21T13:25:10Z Anuj-meta: Prove that oracle programs are Lipschitz in their oracle's reply distributions ['CLA Signed', 'stage:ready-to-merge']
-- #60051 2026-12-21T13:25:10Z akiezun: MathlibExt, CSLibExt & PhyslibExt: delete 5 unlinked duplicate public Mathlib wrappers ['CLA Signed', 'stage:ready-to-merge']
-- #59912 2026-12-21T13:25:10Z akiezun: Domains & PhyslibExt: delete 3 unlinked duplicate public Mathlib wrappers ['CLA Signed', 'stage:ready-to-merge']
-- #60789 2026-12-21T13:25:16Z zibo-yang: Derive the probability instance in the bounded Hoeffding inequalities ['CLA Signed', 'stage:ready-to-merge']
-- #60739 2026-12-21T13:25:16Z zibo-yang: Drop the nonnegativity of the doubling constant from the kernel convolution bound ['CLA Signed', 'stage:ready-to-merge']
-- #59792 2026-12-21T13:25:10Z akiezun: CSLibExt: prove the Popek-Goldberg visible-memory steps once ['CLA Signed', 'stage:ready-to-merge']
-- #59788 2026-12-21T13:25:10Z akiezun: MathlibExt & PhyslibExt: delete 3 unlinked duplicate public Mathlib wrappers ['CLA Signed', 'stage:ready-to-merge']
-- #59746 2026-12-21T13:25:10Z akiezun: MathlibExt & CSLibExt: delete 4 unlinked duplicate public Mathlib wrappers ['CLA Signed', 'stage:ready-to-merge']
-- #58819 2026-12-21T13:25:16Z zibo-yang: Derive finite dimensionality from dimension one in the injective holomorphic manifold results ['CLA Signed', 'stage:ready-to-merge']
-- #58815 2026-12-21T13:25:16Z zibo-yang: Derive the kernel-pair commuting square in the descent action effectiveness theorem ['CLA Signed', 'stage:ready-to-merge']
-- #58554 2026-12-21T13:25:16Z zibo-yang: Derive 0 < m in the fundamental-domain imaginary-part bound ['CLA Signed', 'stage:ready-to-merge']
-- #58544 2026-12-21T13:25:16Z zibo-yang: Derive 1 < y i in the prefix-product comparison lemma ['CLA Signed', 'stage:ready-to-merge']
-
-## Collision Alerts (Erdos targets)
-
-- **NONE** — no commits/PRs touch active targets #151,#195,#243,#273,#311,#361,#600,#616,#628,#642,#644,#686,#1056,#1082
-
-## High-Signal Items (keyword matches)
-
-- [google-deepmind/formal-conjectures/commit] 2b2948b7 2026-12-21T12:43:08Z: fix(ErdosProblems/133): characterize the guaranteed degree threshold (#10971) — kw: erdos
-- [google-deepmind/formal-conjectures/commit] 644b358e 2026-12-21T12:38:14Z: test(ErdosProblems/265): prove cantor_example (#10972) — kw: erdos
-- [google-deepmind/formal-conjectures/commit] bf138c75 2026-12-21T10:36:07Z: feat(ErdosProblems/399): link Palomar proof of Erdős–Obláth (#10969) — kw: erdos,erdős
-- [google-deepmind/formal-conjectures/merged_pr] #10971 2026-12-21T13:19:24Z: fix(ErdosProblems/133): characterize the guaranteed degree threshold — kw: erdos
-- [google-deepmind/formal-conjectures/merged_pr] #10972 2026-12-21T13:17:11Z: test(ErdosProblems/265): prove cantor_example — kw: erdos
-- [google-deepmind/formal-conjectures/merged_pr] #10969 2026-12-21T11:14:22Z: feat(ErdosProblems/399): link Palomar proof of Erdős–Obláth — kw: erdos,erdős
-- [google-deepmind/formal-conjectures/open_pr] #10066 2026-12-21T13:03:09Z: feat(ErdosProblems/436): add the lower bound Λ(5, 3) ≥ 3669607237 — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10639 2026-12-21T12:31:22Z: feat(ErdosProblems/1020): state the classical matching lower bound — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #11042 2026-12-21T11:27:23Z: feat(ErdosProblems/142): link PALOMAR-2026-12-20-000128 k=3 upper bounds — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10978 2026-12-21T11:04:20Z: feat(ErdosProblems/943): add a lower bound and two conditional rates for the exponent — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10907 2026-12-21T09:35:10Z: solve(ErdosProblems/887): record the optimal bound of five — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #8045 2026-12-21T09:23:53Z: Erdős 593: mark as solved and fill in the answer — kw: erdos,erdős
-- [google-deepmind/formal-conjectures/open_pr] #11053 2026-12-21T09:22:55Z: Erdős 625: state the sharp limit under arbitrary couplings — kw: erdos,erdős
-- [google-deepmind/formal-conjectures/open_pr] #11049 2026-12-21T08:17:59Z: fix(scripts): read formal_proof per theorem in the Erdős status check — kw: erdős
-- [google-deepmind/formal-conjectures/open_pr] #11048 2026-12-21T08:10:20Z: feat(ErdosProblems/116): link a Lean proof of variants.log — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #11045 2026-12-21T08:07:55Z: feat(ErdosProblems/611): mark parts.i and parts.ii as solved and link Palomar proof — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #11046 2026-12-21T08:07:52Z: feat(ErdosProblems/145): mark erdos_145 as solved and link Palomar proof — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #11047 2026-12-21T08:07:48Z: feat(ErdosProblems/738): mark erdos_738 as solved and link Palomar proof — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10944 2026-12-21T06:56:40Z: feat(ErdosProblems/1171): prove the multi-color Ramsey monotonicity — kw: ramsey,erdos
-- [google-deepmind/formal-conjectures/open_pr] #10873 2026-12-21T06:56:19Z: feat(ErdosProblems): add formalization and disproof for Problem #574 — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10929 2026-12-21T06:49:20Z: fix(scripts): read every labelled Erdős declaration in the status check — kw: bell,erdős
-- [google-deepmind/formal-conjectures/open_pr] #9802 2026-12-21T06:43:06Z: feat(Arxiv/2612.03591): Erdős threshold and Subocz conjecture on Olson constants — kw: erdős
-- [google-deepmind/formal-conjectures/open_pr] #10794 2026-12-21T06:25:50Z: feat(Wikipedia/FermatCatalanConjecture): deduce Fermat–Catalan from abc — kw: catalan
-- [google-deepmind/formal-conjectures/open_pr] #10793 2026-12-21T06:25:43Z: feat(ErdosProblems/936): link three conditional proofs under abc — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #11038 2026-12-21T06:11:18Z: feat(ErdosProblems/373): link the Lean proof of Hickerson's maximal solution — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10640 2026-12-21T05:55:43Z: docs(ErdosProblems/349): correct the description of 3/2 as a dyadic rational — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #11018 2026-12-21T05:54:35Z: feat(ErdosProblems/256): link a proof of the Belov–Konyagin and Odlyzko bounds — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #11017 2026-12-21T05:53:46Z: feat(ErdosProblems/265): link a proof of the Kovač–Tao doubly exponential construction — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10994 2026-12-21T05:41:20Z: feat(ErdosProblems): add Erdős Problem 1012 and link PALOMAR-2026-12-20-000115 — kw: erdos,erdős
-- [google-deepmind/formal-conjectures/open_pr] #10989 2026-12-21T05:36:38Z: feat(ErdosProblems/201): link a proof of the Komlós–Sulyok–Szemerédi comparison — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10983 2026-12-21T05:34:29Z: Formalize Zauner's conjecture and Belnap multilattice embedding — kw: lattice
-- [google-deepmind/formal-conjectures/open_pr] #10981 2026-12-21T05:34:01Z: feat(ErdosProblems/530): link a proof of the first part — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10974 2026-12-21T05:31:14Z: feat(ErdosProblems/122): state two historical clustering variants — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10970 2026-12-21T05:28:05Z: feat(ErdosProblems/138): link formal proof of Berlekamp's bound — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10968 2026-12-21T05:27:03Z: test(ErdosProblems/1199): distinguish diagonal and distinct sums — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10967 2026-12-21T05:26:21Z: feat(ErdosProblems/459): prove the strict bound for composite inputs — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10957 2026-12-21T05:25:23Z: feat(ForMathlib): move OrdinalGraphRamsey into the ordinal partition relations — kw: ramsey,erdos
-- [google-deepmind/formal-conjectures/open_pr] #10943 2026-12-21T05:23:01Z: feat(ErdosProblems/617): add r_eq_12 and link Qiankai Tong's Palomar proof — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10959 2026-12-21T05:21:57Z: feat(ErdosProblems/967): mark the two finite variants as solved — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10956 2026-12-21T05:21:00Z: docs: clarify domains and quantifiers in mathematical statements — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10952 2026-12-21T05:18:54Z: test(ErdosProblems/647): reject the supremum bound at 360 — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #8880 2026-12-21T05:18:01Z: feat(ErdosProblems/332): link Palomar formal proof for erdos_332.variants.sufficient_condition — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10933 2026-12-21T05:16:31Z: feat(ErdosProblems/629): link Palomar proof for erdos_629.variants.hmt_recursion — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10931 2026-12-21T05:15:25Z: feat(ErdosProblems/619): link Palomar proofs for add_edges_diam_three and h_three_le — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #8482 2026-12-21T05:15:23Z: fix(ErdosProblems/20): mark the sunflower problem as solved — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10930 2026-12-21T05:15:12Z: feat(ErdosProblems/15): add Tao's reductions to the parity of π(m), with their Palomar proof — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10932 2026-12-21T05:15:02Z: feat(ErdosProblems/781): link Palomar proof for erdos_781.variants.brown_erdos_freedman — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10923 2026-12-21T05:14:32Z: docs(Wikipedia/ErdosUlamProblem): cite Desai, Corollary 1.3 — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10921 2026-12-21T05:11:38Z: feat(Palomar): link PALOMAR-2026-12-19-000270 (Erdos778 star game) — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10920 2026-12-21T05:10:59Z: feat(Palomar): link PALOMAR-2026-12-19-000280 (Erdos989) — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10919 2026-12-21T05:10:31Z: feat(ErdosProblems/1142): link formal proof of erdos_1142.variants.mientka_weitzenkamp — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10918 2026-12-21T05:09:58Z: feat(ErdosProblems/98): link a Lean proof of upper_bound — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10917 2026-12-21T05:09:13Z: feat(ErdosProblems/97): link a Lean proof of three_unit_distance — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10916 2026-12-21T05:08:35Z: feat(ErdosProblems/91): link Lean proofs of variants.eight and variants.nine — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10915 2026-12-21T05:08:02Z: feat(ErdosProblems/1154): link formal proof of erdos_1154.variants.analytic_ring — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #11028 2026-12-21T05:07:48Z: feat(ErdosProblems/64): add bipartite minimal-counterexample and two-attachment gadget variants — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #11032 2026-12-21T05:04:13Z: feat(ErdosProblems/460): prove invariance of the rough subsum under the zero test — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10909 2026-12-21T05:04:12Z: feat(Palomar): link PALOMAR-2026-12-20-000035 (Erdos320.erdos_320) — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10908 2026-12-21T05:04:07Z: feat(Palomar): link PALOMAR-2026-12-20-000034 (Erdos916.erdos_916) — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10610 2026-12-21T05:02:12Z: feat(ErdosProblems/1097): finite sums-differences reductions — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10144 2026-12-21T05:01:44Z: feat(ErdosProblems/762): prove erdos_762.variants.steiner — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10142 2026-12-21T05:00:18Z: feat(ErdosProblems/1127): prove erdos_1127.variants.erdos_kakutani — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10141 2026-12-21T04:59:58Z: feat(ErdosProblems/1127): prove erdos_1127.variants.erdos_hajnal — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10904 2026-12-21T04:59:01Z: feat(ErdosProblems/367): record that abc implies part (i) — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10899 2026-12-21T04:57:40Z: feat(ErdosProblems/1033): add the upper bound 385n/263 on 3682k vertices and the exact value h(3682) = 5390 — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10895 2026-12-21T04:56:12Z: feat(ErdosProblems/633): link Palomar formal proof of IsSimiliCuttable.of_ne_zero_two_three_five — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10878 2026-12-21T04:56:07Z: feat(ErdosProblems/663): mark the growing-k variant as disproved — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10893 2026-12-21T04:54:29Z: feat(ErdosProblems/223): link a proof of the planar case — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10891 2026-12-21T04:54:25Z: feat(ErdosProblems/811): link proofs that K₄ does not have the rainbow property — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #11034 2026-12-21T04:53:00Z: feat(ErdosProblems/169): state Gerver’s bound and the improvement over one half — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #11033 2026-12-21T04:53:00Z: feat(ErdosProblems/1157): state the Brown–Erdős–Sós conjecture and lower bound — kw: erdos,erdős
-- [google-deepmind/formal-conjectures/open_pr] #10882 2026-12-21T04:52:15Z: feat(Other): add Order-6 Gaussian-Pythagorean linear recurrence Ultimate Positivity problem — kw: gaussian
-- [google-deepmind/formal-conjectures/open_pr] #10871 2026-12-21T04:49:51Z: feat(ErdosProblems/112): link proof of the Erdős–Rado bound — kw: erdos,erdős
-- [google-deepmind/formal-conjectures/open_pr] #10872 2026-12-21T04:49:22Z: feat(ErdosProblems/222): link proofs of the Bambah–Chowla bound and of unbounded gaps — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #4585 2026-12-21T04:40:43Z: Formalize both parts of Erdős Problem 1131 — kw: erdos,erdős
-- [google-deepmind/formal-conjectures/open_pr] #11030 2026-12-21T04:39:24Z: feat(ErdosProblems/293): state both bounds for the first missing denominator — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10842 2026-12-21T04:39:07Z: feat(ErdosProblems/373): mark `erdos_373.variants.suranyi` solved with Palomar proof — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #11031 2026-12-21T04:38:44Z: feat(ErdosProblems/696): record both normal orders and the ratio limit — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #11029 2026-12-21T04:38:44Z: feat(ErdosProblems/278): state the maximum covered density question — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10390 2026-12-21T04:36:35Z: feat(ErdosProblems/373): mark erdos_373 solved with Palomar proof — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10802 2026-12-21T04:30:30Z: Erdős 432: add solved variants for finite coprime sumsets — kw: erdos,erdős
-- [google-deepmind/formal-conjectures/open_pr] #10817 2026-12-21T04:30:04Z: feat(ErdosProblems/872): link Palomar proof for part (i) and quantitative bounds — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10808 2026-12-21T04:27:43Z: feat(ErdosProblems/540): add Balandraud's theorem for prime moduli as a solved variant — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #11026 2026-12-21T04:26:26Z: feat(ErdosProblems): add 1163 for uniformly sampled subgroups of Sₙ — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10807 2026-12-21T04:26:16Z: feat(ErdosProblems/41): add the even case (Nash, Chen) as a solved variant — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10801 2026-12-21T04:25:58Z: Erdős 1073: add solved variant with an X / log X upper bound — kw: erdos,erdős
-- [google-deepmind/formal-conjectures/open_pr] #6528 2026-12-21T04:25:14Z: Erdős 257: add weighted and mixed-support irrationality variants — kw: erdos,erdős
-- [google-deepmind/formal-conjectures/open_pr] #10799 2026-12-21T04:23:38Z: feat(ErdosProblems/364): link Palomar proofs of erdos_364.variants.strong — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10797 2026-12-21T04:23:33Z: feat(ErdosProblems/936): mark all four variants solved with a Palomar proof — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10616 2026-12-21T04:19:27Z: feat(ErdosProblems/588): mark as solved and cite the Lean proof — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10780 2026-12-21T04:19:01Z: feat(OEIS/54767): link formal proof of a_5 = 781 — kw: 54767
-- [google-deepmind/formal-conjectures/open_pr] #10742 2026-12-21T04:18:33Z: feat(ErdosProblems/1052): add the v_2(n) <= 6 classification as a solved variant — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10777 2026-12-21T04:17:58Z: Add Lean-verified second-order estimates for Erdős problem 963 — kw: erdos,erdős
-- [google-deepmind/formal-conjectures/open_pr] #11024 2026-12-21T04:17:50Z: feat(ErdosProblems/676): add the Selfridge–Wagstaff variant with arbitrary bases — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #11023 2026-12-21T04:17:50Z: feat(ErdosProblems/155): state the square-root increment question for Sidon sets — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10475 2026-12-21T04:15:42Z: feat(ErdosProblems/910): link Lean 4 formal proof for erdos_910.variants.rudin_CH — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10746 2026-12-21T04:13:26Z: feat(ErdosProblems/943): link the Palomar proof of the subpower bound — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10747 2026-12-21T04:13:22Z: feat(ErdosProblems/850): add two-consecutive and Erdős–Woods variants — kw: erdos,erdős
-- [google-deepmind/formal-conjectures/open_pr] #3716 2026-12-21T04:13:05Z: Add two open conjectures: density-one Farey L² discrepancy sign pattern; Möbius Dirichlet-polynomial avoidance — kw: farey
-- [google-deepmind/formal-conjectures/open_pr] #10621 2026-12-21T04:12:48Z: fix(scripts): handle multiline attributes, inline comments, and lemmas in check_erdos_status.py — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #6756 2026-12-21T04:10:32Z: feat(ErdosProblems): 177 — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10476 2026-12-21T04:09:09Z: chore(ErdosProblems/137): mark the uniform exponent-one variant as solved — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10636 2026-12-21T04:00:49Z: feat(ErdosProblems/650): reduce open-window matching to finitely many starts — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10680 2026-12-21T03:52:49Z: feat(ErdosProblems/117): relate the exact profile to the least cover bound — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #10526 2026-12-21T01:47:25Z: feat(ErdosProblems/631): planar graphs are 5-choosable — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #9375 2026-12-21T01:27:24Z: Mark Erdős Problem 490 limit variant as solved — kw: erdős
-- [google-deepmind/formal-conjectures/open_pr] #8914 2026-12-21T01:05:01Z: feat(ErdosProblems/1002): mark as solved and link a formal proof — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #9703 2026-12-21T00:29:39Z: Erdős #242: prove the reduction to odd primes — kw: erdos,erdős
-- [google-deepmind/formal-conjectures/open_pr] #9914 2026-12-20T20:33:34Z: feat(ErdosProblems/649): prove erdos_649 inline — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #9918 2026-12-20T20:06:03Z: Add Behrend’s lower bound for Erdős #139 — kw: erdos,erdős
-- [google-deepmind/formal-conjectures/open_pr] #9069 2026-12-20T20:05:35Z: feat(ErdosProblems/90): add optimization constant 84a — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #7630 2026-12-20T11:40:20Z: Mark Erdős 802 solved with verified Lean proof — kw: erdos,erdős
-- [google-deepmind/formal-conjectures/open_pr] #9161 2026-12-20T10:39:00Z: feat(ErdosProblems/697): prove density_exists and delta_lt — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #9436 2026-12-20T10:38:59Z: feat(ErdosProblems/105): prove `erdos_105.variants.hickerson` — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #9921 2026-12-20T10:38:35Z: feat(Wikipedia/ABCConsequences): proved implications from the abc conjecture — kw: erdos
-- [google-deepmind/formal-conjectures/open_pr] #9962 2026-12-20T10:38:30Z: Prove Erdős 548 (erdos_548) — port of tadamcz/erdos548 — kw: erdos,erdős
-- [google-deepmind/formal-conjectures/open_pr] #9964 2026-12-20T10:38:29Z: Prove Erdős 74 (erdos_74) — port of tadamcz/erdos74 — kw: erdos,erdős
-- [google-deepmind/formal-conjectures/open_pr] #9963 2026-12-20T10:38:29Z: Prove Erdős 1 (erdos_1) — port of tadamcz/erdos1 — kw: erdos,erdős
-- [google-deepmind/formal-conjectures/open_pr] #9965 2026-12-20T10:38:23Z: Prove Erdős 126 (erdos_126) — port of tadamcz/erdos126 — kw: erdos,erdős
-- [google-deepmind/formal-conjectures/open_pr] #9966 2026-12-20T10:38:21Z: Prove Erdős 1196 (erdos_1196) — port of math-inc/Erdos1196 — kw: erdos,erdős
-- [google-deepmind/formal-conjectures/open_pr] #9967 2026-12-20T10:38:20Z: Prove Erdős 571 (erdos_571) — port of tadamcz/erdos571 — kw: erdos,erdős
-- [google-deepmind/formal-conjectures/open_pr] #9968 2026-12-20T10:38:18Z: Prove Erdős 1207 (erdos_1207) — port of tadamcz/erdos1207 — kw: erdos,erdős
-- [google-deepmind/formal-conjectures/open_pr] #10059 2026-12-20T10:38:13Z: feat(ErdosProblems/647): add 6-divisibility and 360-Cunningham structural variants — kw: erdos
-- [facebookresearch/atlas-lean/merged_pr] #35625 2026-12-21T13:25:16Z: Classify prime-index sublattices of a based complex lattice — kw: lattice
-- [facebookresearch/atlas-lean/open_pr] #39312 2026-12-21T13:57:38Z: Compute the two-sided Bayes boundary for a Gaussian shift of unknown sign — kw: gaussian
-- [facebookresearch/atlas-lean/open_pr] #57422 2026-12-21T13:56:30Z: [biology] Add the mean of the inverse-Gaussian interspike-interval law — kw: gaussian
-- [facebookresearch/atlas-lean/open_pr] #57409 2026-12-21T13:54:57Z: [analysis] Expand the Wirtinger flow basin proof with Gaussian estimates and a regularity criterion — kw: gaussian
-- [facebookresearch/atlas-lean/open_pr] #40278 2026-12-21T13:50:27Z: Read reciprocal Gaussian prime characters from a coordinate dot product — kw: gaussian
-- [facebookresearch/atlas-lean/open_pr] #57387 2026-12-21T13:47:20Z: [analysis] Expand Gaussian Gabor phase retrieval with lag identities and anchor stability — kw: gaussian
-- [facebookresearch/atlas-lean/open_pr] #57361 2026-12-21T13:47:17Z: [analysis] Expand spectral initialization with Gaussian moments and eigenvector overlap — kw: gaussian
+## Collision Alerts (Erdős targets)
+0
