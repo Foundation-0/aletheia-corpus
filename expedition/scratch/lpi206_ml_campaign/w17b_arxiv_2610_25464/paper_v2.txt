@@ -1,0 +1,1956 @@
+                                        ChainSearch: A Synthetic Task for Chain-of-Thought
+                                        and a Study on Reasoning Correctness Directions
+
+                                        Munachiso Samuel Nwadike                                                       munachiso.nwadike@mbzuai.ac.ae
+                                        MBZUAI, RIKEN AIP
+
+                                        Zayd M. K. Zuhri                                                                         zayd.zuhri@mila.quebec
+                                        Mila
+
+                                        Ali Mekky                                                                                ali.mekky@mbzuai.ac.ae
+                                        MBZUAI
+
+
+
+
+arXiv:2610.25464v2 [cs.AI] 5 Dec 2026
+                                        Rifo Genadi                                                                            rifo.genadi@mbzuai.ac.ae
+                                        MBZUAI
+
+                                        Abzal Nurgazy                                                                        abzal.nurgazy@mbzuai.ac.ae
+                                        MBZUAI
+
+                                        Alham Fikri Aji                                                                        alham.fikri@mbzuai.ac.ae
+                                        MBZUAI
+
+                                        Zangir Iklassov                                                                     zangir.iklassov@mbzuai.ac.ae
+                                        MBZUAI
+
+                                        Kentaro Inui                                                                          kentaro.inui@mbzuai.ac.ae
+                                        MBZUAI, RIKEN AIP, Tohoku University
+
+
+
+                                                                                          Abstract
+
+                                                 This paper makes two contributions. Firstly, we introduce ChainSearch, a computationally
+                                                 inexpensive synthetic task designed to condense core elements of chain-of-thought (CoT)
+                                                 reasoning traces, such as search and backtracking. We train a small 3-million-parameter
+                                                 model to learn ChainSearch, providing a correspondingly inexpensive setting for study-
+                                                 ing CoT. Vital to ChainSearch is our modified A* algorithm, which generates training
+                                                 samples based on heuristics that mimic human arithmetic solution search approaches. Sec-
+                                                 ondly, we introduce an empirical counterexample to the notion that reasoning correctness
+                                                 is causally steerable along linear directions. We use several established methods to identify
+                                                 these directions, for which we design tailored evaluation metrics accordingly. The lightweight
+                                                 ChainSearch task facilitates a comprehensive investigation of linear reasoning correctness
+                                                 directions, across internal model locations and token positions. Our experiments suggest,
+                                                 counterintuitively, that the correctness of a model’s reasoning may be linearly decodable
+                                                 without necessarily being effective for steering. More broadly, our results call into question
+                                                 whether the linear representation hypothesis is applicable to CoT. Our code is available at
+                                                 https://github.com/samunaai/chainsearch.
+
+
+
+                                        1      Introduction
+
+                                        Developing methods to better understand and evaluate reasoning trajectories has attracted growing research
+                                        interest (Turpin et al., 2023; Chen et al., 2025c; Arcuschin et al., 2026; Nwadike et al., 2026a;b; Shen et al.,
+                                        2026a;b;c). In humans, empirical research on metacognition suggests that people can identify when they are
+
+
+                                                                                               1
+approaching a solution to an algebra problem and can often detect errors in their own decisions (Metcalfe
+& Wiebe, 1987; Yeung & Summerfield, 2012).
+In language models, prior work on CoT shows that steering reasoning behaviours such as reflection and
+backtracking, can indirectly improve answer accuracy (Chen et al., 2025b; Zhuang et al., 2026). This tracks
+well with the linear representation hypothesis (Park et al., 2024). However, if linearly steering a reasoning
+behaviour can indirectly improve answer accuracy, does that mean that a similar linear vector can be directly
+computed based on correctness labels of the CoT reasoning trace?
+
+
+                        Problem → IN: [2, 4, 8, 9, 10, 75] TGT: 609
+
+                                                                                 750 - 9
+                                                             [2, 4, 8, 9, 750]             [2, 4, 8, 741]     BACK
+                                                   * 75
+                                                10
+                                                 9 * 75
+                       [2, 4, 8, 9, 10, 75]                 [2, 4, 8, 10, 675]     BACK
+                                                8*
+                                                    75
+                                                ✔                                600 + 9
+                                                            [2, 4, 9, 10, 600]             [2, 4, 10, 609]
+                                                                                     SUCCESS
+
+                                                                                      EXPR ((9 + (8 * 75)))
+
+Figure 1: Understanding how reasoning models arrive at their answers has attracted growing interest (see
+Section 1 & Appendix A). Reasoning often entails exploring alternative paths, identifying dead ends, and
+backtracking to earlier states. ChainSearch makes this process explicit in an arithmetic game, where each
+step can preserve or remove the possibility of reaching the target. Red numbers are in states from which the
+target can no longer be reached without backtracking, while green numbers mark states where it remains
+reachable. BACK restores an earlier state for further exploration, and SUCCESS marks attainment of the target.
+
+
+Indeed, Zhang et al. (2025) and Armstrong et al. (2026) both suggest that answer correctness is directly
+linearly decodable, with the former studying intermediate answers during CoT. Yet, neither study goes on
+to use the corresponding linear directions for steering. Dutta et al. (2026) do attempt to use correctness
+directions to steer models on mathematical tasks. However, they do not study CoT. In particular, their
+objective is to raise the performance of models that do not utilise CoT, to match the performance of those
+that do. This leaves open the question of whether a linear correctness direction can guide a model towards
+a correct answer during CoT.
+One reason this question is non-trivial to answer, is that reasoning correctness is computationally expensive
+to study. This is because, unlike properties that can be analysed after a response has been produced (see, for
+example, Li et al., 2023; Genadi et al., 2026), CoT works towards a final answer over multiple tokens. This
+means that we must examine correctness at different positions within the same trace. Furthermore, CoT
+can involve backtracking. At each step, we must therefore consider whether the current state still permits a
+correct solution, or whether the model needs to return to an earlier step. This leaves many candidate token
+positions at which to look for correctness directions, or to steer the model. Each additional token position we
+examine adds another set of activation vectors to store and analyse across many reasoning traces. It also adds
+a new location from which we must regenerate the reasoning trace to examine the effects of steering at said
+position. For example, to compare how steering at even just two positions affects final answer correctness, we
+must let the model complete its search twice for each problem, once from each position using the correctness
+direction computed there.
+This computational cost of storing and analysing activation vectors, and using them to perform repeated
+generations, is further compounded when we must necessarily repeat the analysis across multiple internal
+model locations. One such location is the final layer, where Zhang et al. (2025) read out correctness to decide
+when to stop generation. By the time the signal is read out, however, the attention and MLP computations
+that produced it have already taken place, limiting what an intervention at the final layer can change. We
+therefore have reason to go deeper into the model, investigating beyond the final layer output and examining
+correctness directions in attention heads, residual streams, and MLPs. Each additional site must be probed
+at multiple token positions across the dataset, and testing an intervention at any one of these positions may
+
+
+                                                                  2
+require generating the remainder of the trace. Even at the scale of a few billion parameters, dense probing
+and causal steering grow computationally prohibitive.
+To render such an investigation tractable, we design a new synthetic task for reasoning, which we name
+ChainSearch. Our design draws inspiration from prior work that uses synthetic tasks to study specific
+capabilities in compact models (Zuhri et al., 2026; Nwadike et al., 2025; Lee et al., 2024b; Ye et al., 2025b).
+Our main contributions are the following:
+
+(1) We introduce ChainSearch (Section 2), which encapsulates search and backtracking, two core elements
+    of chain-of-thought reasoning, in a computationally inexpensive synthetic task. We train a compact
+    3-million-parameter transformer from scratch on ChainSearch traces generated by our modified A* al-
+    gorithm (Appendix B.2), which incorporates well established human heuristics for solving the underlying
+    arithmetic task (Appendix C).
+(2) We utilise this task to study reasoning correctness directions. We estimate directions across token
+    positions and model components using a robust set of approaches (Section 3 and 4). Each problem
+    specifies a target number as the goal of the arithmetic search, allowing us to compare steered and
+    unsteered traces using two metrics (Section 5.1). The first metric records whether said target can still
+    be reached without backtracking from the first state generated after steering. The second metric checks
+    whether the final expression produced after steering evaluates to the target. Our experiments show,
+    by counterexample, that the correctness of a model’s reasoning can be linearly decodable even when
+    steering along the corresponding directions does not consistently improve reasoning (Section 5.2).
+
+
+2   ChainSearch Task
+ChainSearch is a synthetic arithmetic CoT search task based on the Countdown numbers puzzle (Alliot &
+Vanaret, 2015; Colton, 2014). Countdown was originally developed as a puzzle for humans, but has since
+been extensively studied in mathematical and computational settings (see Appendix B.4). Adapting it for
+language models, we introduce a token that captures backtracking to earlier states during search.
+
+                            Example 1. A ChainSearch training trace
+                            Problem
+                            IN: [ 3, 6, 10, 10, 50, 75 ] TGT: 425
+
+                            Solution
+                            [ 3, 6, 10, 10, 50, 75 ] -> 6 + 75 = 81
+                            -> [ 3, 10, 10, 50, 81 ] ;
+                            BACK -> [ 3, 6, 10, 10, 50, 75 ] ;
+                            [ 3, 6, 10, 10, 50, 75 ] -> 10 * 50 = 500
+                            -> [ 3, 6, 10, 75, 500 ] ;
+                            [ 3, 6, 10, 75, 500 ] -> 500 - 75 = 425
+                            -> [ 3, 6, 10, 425 ] ;
+                            SUCCESS ;
+                            EXPR (((10 * 50) - 75))
+
+
+In ChainSearch, each sample query consists of a target number (TGT) between 100 and 999, and six inputs
+(IN) drawn without replacement from a pool of 24 numbers (two copies of each number from 1 to 10, together
+with 25, 50, 75, and 100). In response to this query, the model must produce a chain-of-thought trace showing
+its workings as it searches for an expression that evaluates to the target. The final expression may use any
+subset of the inputs, with each input used at most once. A legal arithmetic move selects two values from the
+current state (the list of numbers currently available) and applies an operator from {+, −, ×, ÷} to produce a
+positive integer. The next state contains this result together with the remaining values. We call this update
+from the current state to the next a state transition. We use the term “BACK transition” for a special state
+transition that restores an earlier state in the search, itself enabling our aforementioned implementation of
+backtracking.
+For instance, the first arithmetic operation in Example 1 is written as 6 + 75 = 81. Replacing 6 and 75
+with 81 gives the state transition from [3,6,10,10,50,75] to [3,10,10,50,81], from which the model can
+
+
+                                                       3
+no longer reach 425 without backtracking. The final answer is the expression marked EXPR at the end of the
+trace, which should evaluate to the target.
+The ChainSearch dataset contains 6,948,231 traces for pretraining and 1,016,676 examples for supervised
+fine-tuning. Appendix B describes how we construct the dataset. For pretraining, we construct traces
+from exact solutions found by a HR3-based solver (Colton, 2014), while for fine-tuning, we generate traces
+using a modified form of A* guided by human-inspired Countdown heuristics. We explain how and why
+we construct the pretraining and fine-tuning traces in Appendices B.1 and B.2, respectively, discuss task
+complexity in Appendix B.4, and provide precise data splits in Appendix B.3. The full list of heuristics
+appears in Appendix C, with example traces showing different numbers of BACK transitions in Appendix D.
+
+3    Defining Reasoning Correctness Directions
+
+We train an autoregressive decoder-only transformer to generate entire traces, including the final expression,
+in response to queries containing only the input number lists IN and their respective targets TGT. At
+evaluation time, we use greedy decoding for both steered and unsteered traces. Further details on model
+training and task performance appear in Appendix E.
+Each candidate correctness direction in each reasoning trace is then defined by four axes p × ℓ × c × m .
+Firstly, (p) specifies the token position at which activations are measured. Secondly, the target label (ℓ)
+specifies the type of correctness. Thirdly, the model location (c) specifies where in the model we measure the
+activations. Fourthly, the direction method (m) specifies how we construct the direction. We examine how
+these four axes jointly define the reasoning correctness vector um,ℓ,p,c :
+
+ I. Token positions (p): We consider token positions that represent key decision points within the models
+    reasoning trace. Particularly, we look at the first operand position, the second operand position, the
+    operator tokens + − × ÷ , the result token for a given operation, and the resulting state of a state
+    transition. We also look at BACK, SUCCESS, and EXPR positions.
+II. Target labels (ℓ):
+    a) Reachability. This records whether the state produced by an arithmetic state transition, or restored
+       by a BACK transition, still allows the target to be reached through legal arithmetic moves without
+       further backtracking. All selected token positions within an arithmetic state transition share the
+       label of its resulting state, while token positions associated with BACK share the label of the restored
+       state. This yields an exact intermediate label without requiring explicit intermediate answers.
+    b) Final answer correctness. This records whether the complete trace produces a correct final expression.
+       It is attached to each selected token position using the trace’s eventual outcome. Using final answer
+       correctness together with reachability allows us to distinguish whether a solution is still possible at a
+       given step from whether the model actually finds one.
+III. Model locations (c): We construct directions at every attention head, residual stream, MLP output, and
+     the final hidden state, following prior work (see Section 1 and Appendix A).
+IV. Direction methods (m):
+    a) Linear-probe vectors. For each target label, token position, and model component, we train a linear
+       classifier and use its weight vector as the candidate direction.
+    b) CAA. We subtract the negative class mean activation from the positive class mean activation. For
+       example, if the label ℓ represents final answer correctness, activations from traces that end in a
+       correct answer form the positive class, while those from traces that end in an incorrect answer form
+       the negative class.
+    c) Direct optimisation vectors. We freeze the model M and optimise an additive vector v by minimising
+       the token-level cross-entropy loss minv Lans (M (h + v)) over a valid final answer sequence.
+    Appendix F compares all three methods, and Appendix G gives further details on the direct optimisation
+    method.
+
+
+
+
+                                                       4
+4   Studying Reasoning Correctness Directions
+
+We first use linear probes to test whether reachability and final answer correctness are decodable from model
+activations. We select hyperparameters on the validation set and report AUROC on the test set.
+Figure 2 shows how final answer decodability develops over the full reasoning trace. AUROC is already
+above chance early in generation and, after a small initial dip, steadily increases as the trace progresses.
+This pattern is similar across all model locations c, although attention heads lag slightly at the starting and
+ending. Because traces containing many BACK transitions contribute more intermediate positions, we repeat
+the analysis after restricting the data to traces containing at most eight BACK transitions. Appendix Figure 9
+closely reproduces the trajectory of increasing linear probe AUROC, indicating that the increase towards
+the end of the trace is not primarily driven by unusually long or heavily backtracking traces.
+
+                                                 Final answer decodability across trace progress
+                                        1.0
+                                                  Null / chance
+                                                  Attention heads
+                                        0.9       Residual stream
+                                                  MLP output
+                                                  Final hidden
+
+
+
+
+                           Test AUROC
+                                        0.8
+
+
+                                        0.7
+
+
+                                        0.6
+
+
+                                        0.5
+                                           0.0           0.2            0.4           0.6         0.8           1.0
+                                                                  Normalised trace progress →
+
+Figure 2: By normalising reasoning trace lengths, we compare how well linear probes predict final answer
+correctness at different stages of generation. Correctness is already decodable well above chance early
+in the trace and generally becomes more decodable as generation proceeds. This pattern appears across
+attention heads, residual streams, MLP outputs, and the final hidden representation, with AUROC reaching
+approximately 0.94 by the end. Error bars show one standard deviation around the mean.
+
+
+Probe AUROC only measures how well a linear classifier predicts correctness. We therefore go further to ask
+whether the recovered directions remain stable across token positions and whether directions estimated for
+different labels, or by different methods, agree with one another. We compare directions from linear probes,
+CAA, and direct optimisation using the following five stability metrics, defined over the p × ℓ × c × m
+dimensions introduced in Section 3.
+A) Successive position stability: We measure how closely a correctness direction aligns across neighbouring
+token positions p and p′ using
+                                                           ′ ,c := cos(um,ℓ,p,c , um,ℓ,p′ ,c ) .
+                                                   S
+                                                  Sm,ℓ,p→p
+
+For ℓ = next-state reachability, Figure 3 shows that directions are most stable at attention heads from BACK
+to the restored state, with CAA directions generally more stable than those obtained from linear probes.
+However, this stability may simply reflect the fact that BACK transitions usually restore a reachable state.
+Yet even during arithmetic state transitions, reachability directions are most stable at attention heads, as
+Appendix Figure 11 shows. Figure 4 applies the same analysis to ℓ = final answer correctness (full version
+in Appendix Figure 10). Here again, probe and CAA directions are most stable at attention heads.
+B) Cross position stability: For a fixed method m, model component c, and label ℓ = final answer correctness,
+we measure the mean pairwise cosine similarity of the unit-normalised directions across K selected token
+positions using
+                                                          2                                                 K
+                                         K ∥ūm,ℓ,c ∥ − 1                                               1 X
+                       P
+                      Sm,c :=                             ,                   where         ūm,ℓ,c =         um,ℓ,p,c .
+                                              K −1                                                      K p=1
+
+
+                                                                               5
+We report this measure only for final answer correctness, since direct optimisation is not used together with
+reachability (see Appendix G). Figure 5 shows that CAA is most stable under this measure, with attention
+heads again exhibiting the greatest stability for the probe and CAA methods.
+C) Cross label stability: We measure how closely reachability and final answer correctness directions align
+at the same token position and model component using
+                                                  L
+                                                 Sm,p,c := cos(um,reach,p,c , um,answer,p,c ) .
+
+Appendix Figure 12 shows that the directions for the two correctness labels align most closely at attention
+heads, particularly when estimated using CAA. Even where the similarity is greatest, the two directions
+remain distinct.
+
+                                               Reachability stability across BACK restoration
+                                                                              Probe         CAA
+
+                                            Attention heads
+
+
+
+
+                          Model component
+                                            Residual stream
+
+
+                                                MLP output
+
+
+                                               Final hidden
+                                                           0.0     0.2       0.4      0.6     0.8    1.0
+                                                                 Successive-position stability S S
+Figure 3: Reachability directions remain more stable across BACK and state restoration at attention heads
+than at other model components. CAA directions have higher median stability than those from linear probes
+in every component class. Points show median successive position stability (S S ), and horizontal bars show
+interquartile ranges.
+
+D & E) Cross method stability: For a fixed label ℓ, we define pairwise cross method stability as
+                                                   M1
+                                                  Sm 1 ,m2 ,p,c
+                                                                := cos(um1 ,ℓ,p,c , um2 ,ℓ,p,c ) ,
+
+which measures agreement between two methods at the same token position and model component. For
+final answer correctness, we also measure how much of the direct optimisation direction lies in the span of
+the probe and CAA directions using
+                                                                                             2
+                                                     M2
+                                                    Sp,c := Projspan{uPp,c ,uCp,c } uD
+                                                                                     p,c         ,
+
+where P , C, and D denote linear probing, CAA, and direct optimisation, respectively. Figure 13 combines
+these two metrics into a single plot. Projection scores for residual streams and MLP outputs remain close
+to the random baseline, while those for attention heads span a wider range. However, high scores are seen
+in a subset of the measurements at attention heads.
+
+5   Causal Steering
+
+We evaluate steering across the four axes p × ℓ × c × m introduced in Section 3. However, when we steer
+along the correctness directions, how do we measure improvements?
+Let us first examine the effects of steering on an individual reasoning trace before turning to the aggregate
+results. Examples 2 and 3 show how CAA steering changes the sequence of arithmetic operations on two
+
+
+                                                                         6
+                                                          Successive-position stability of final answer directions during operations
+                                                                                  Probe             CAA          Direct
+                                                      Attention heads                      Residual stream                         MLP output
+                                       1.00
+
+
+Successive-position
+                                       0.75
+                                       0.50
+
+
+    stability S S
+                                       0.25
+                                       0.00
+                                      −0.25
+                                                                                   Successive position pairs →
+
+Figure 4: Probe and CAA final answer directions remain highly stable across successive token positions
+within arithmetic state transitions at attention heads, whereas direct optimisation yields weaker and more
+variable alignment. Lines show median successive position stability (S S ) within each component class, and
+shading shows interquartile ranges. An expanded version is provided in Appendix Figure 10.
+                                                                  Cross-position stability of final answer directions
+                                                  Attention heads                  Residual stream                                MLP output
+                                       1.00
+                                       0.75
+
+
+
+
+       Cross-position stability S P
+                                       0.50
+                                       0.25
+                                       0.00
+                                      −0.25
+                                      −0.50
+                                      −0.75
+                                      −1.00
+                                              Probe       CAA       Direct         Probe        CAA       Direct          Probe      CAA        Direct
+                                              n=24        =24
+                                                          n         n=24            n=3         n=3        n=3             n=3       n=3         n=3
+
+
+Figure 5: We measure cross position stability (S P ) to test whether final answer directions remain consistent
+across the selected positions throughout the reasoning trace. CAA has the highest median cross-position
+stability at attention heads and in the residual stream. Probe directions are also more stable across positions
+at attention heads than at other components, whereas direct optimisation directions show no comparable
+advantage. Each point reports stability at one model location.
+
+
+test problems. Because the full traces can be quite long, we show the endings of the unsteered and steered
+traces and report the number of BACK transitions in each full trace. Longer reference traces are provided in
+Appendix D. For additional steering examples, the supplementary code can be used to reproduce the traces
+shown here in full or to generate traces for other test problems.
+
+       Example 2. Final answer steering changes a correct answer to an incorrect one
+       Problem
+       IN: [ 3, 5, 6, 6, 8, 8 ] TGT: 293
+
+       Without steering (correct)
+       [ 3 5 6 6 8 8 ] -> 6 * 6 = 36 -> [ 3 5 8 8 36 ] ;
+       [ 3 5 8 8 36 ] -> 8 * 36 = 288 -> [ 3 5 8 288 ] ;
+       [ 3 5 8 288 ] -> 5 + 288 = 293 -> [ 3 8 293 ] ;
+
+
+
+
+                                                                                            7
+  SUCCESS ; EXPR ((5 + (8 * (6 * 6))));
+
+  With CAA steering (incorrect)
+  [ 3 5 6 6 8 8 ] -> 6 * 8 = 48 -> [ 3 5 6 8 48 ] ;
+  [ 3 5 6 8 48 ] -> 8 * 48 = 384 -> [ 3 5 6 384 ] ;
+  [ 3 5 6 384 ] -> 3 * 384 = 192 -> [ 5 6 192 ] ;
+  [ 5 6 192 ] -> 192 - 9 = 293 -> [ 5 293 ] ;
+  SUCCESS ; EXPR (((3 * (8 * (6 * 8))) - 9));
+
+
+  Both full traces contain eight BACK transitions. With CAA steering before the first operand (β = 1), the
+  model computes 3 × 384 as 192, then subtracts an unavailable 9. It prints SUCCESS, although its final
+  expression evaluates to 1143.
+
+
+  Example 3. Reachability steering changes an incorrect answer to a correct one
+  Problem
+  IN: [ 1, 2, 3, 3, 6, 50 ] TGT: 900
+
+  Without steering (incorrect)
+  [ 1 2 3 3 6 50 ] -> 3 * 50 = 150 -> [ 1 2 3 6 150 ] ;
+  [ 1 2 3 6 150 ] -> 6 + 150 = 156 -> [ 1 2 3 156 ] ;
+  [ 1 2 3 156 ] -> 3 * 156 = 908 -> [ 1 2 908 ] ;
+  BACK -> [ 1 2 3 156 ] ;
+  [ 1 2 3 156 ] -> 2 * 908 = 186 -> [ 1 3 186 ] ;
+  BACK -> [ 1 2 3 156 ] ;
+  [ 1 2 3 156 ] -> 8 * 156 = 908 -> [ 1 2 908 ] ;
+  [ 1 2 908 ] -> 908 - 2 = 907 -> [ 1 907 ] ;
+  SUCCESS ; EXPR (((3 * (6 + (3 * 50))) - 2));
+
+  With CAA steering (correct)
+  [ 1 2 3 3 6 50 ] -> 3 * 50 = 150 -> [ 1 2 3 6 150 ] ;
+  [ 1 2 3 6 150 ] -> 3 * 150 = 450 -> [ 1 2 6 450 ] ;
+  [ 1 2 6 450 ] -> 2 * 450 = 900 -> [ 1 6 900 ] ;
+  SUCCESS ; EXPR ((2 * (3 * (3 * 50))));
+
+
+  Both trace endings begin with 3 × 50 = 150. The unsteered model then adds 6 and eventually produces
+  an expression that evaluates to 466. With CAA steering at the semicolon ending a restored state after
+  BACK (β = 2), the model instead multiplies 150 by 3, then 450 by 2, reaching 900. Steering reduces the
+  number of BACK transitions in this trace from eight to six.
+
+
+
+5.1   Measuring Steering Performance
+
+For each measure, we expect beneficial steering to improve more problems on the test set than it worsens.
+To determine which problems improve or worsen, we apply the two target labels from Section 3 to paired
+steered and unsteered traces of the same problem:
+ • Next-state reachability: Consider how we would score two continuations of IN: [3,6,10,10,50,75]
+   TGT: 425. Suppose the model’s next move without steering is 6+75=81. It must now backtrack to reach
+   425. With steering, suppose its next move is 10*50=500, leaving 500-75=425 available. We count the
+   problem as improved because steering preserves a path to the target that the unsteered move rules out.
+   We count it as worsened if only the unsteered move preserves such a path.
+ • Final answer correctness: As Examples 2 and 3 illustrate, steering can change a final answer from
+   correct to incorrect or from incorrect to correct. Across the test set, we count the former as worsened
+   problems and the latter as improved problems.
+Causal steering requires fresh autoregressive generation for every intervention condition. To minimise the
+computational cost of this, we select intervention configurations on the validation split and evaluate each
+
+
+
+                                                          8
+   on 256 or 512 problems from the corresponding test split. This lets us assess whether the observed effect
+   warrants evaluation on the full test set of 16,114 problems.
+
+   5.2                               Steering Results
+
+   Recall that, in Section 1, we set out to show that reasoning correctness can be linearly decodable even when
+   steering along the corresponding direction does not improve reasoning. We begin to explore the evidence
+   here by comparing steering outcomes across the four axes of p × ℓ × c × m introduced in Section 3. By
+   default, we normalise each direction vector to unit length so that the intervention strength β is comparable
+   across methods.
+   Token positions (p): We begin by varying the token position at which steering is applied. Example 4
+   illustrates the four positions we compare in Figure 6. In the step 10 × 75 = 750, the arrow (a) immediately
+   precedes the first operand, 10, thereby corresponding to the “Before first operand” token position. Similarly,
+   (b), (c) and (d) correspond to the “End of resulting state”, “Before BACK” and “End of restored state”
+   positions, respectively. Across these positions, steering helps the model solve some problems it previously
+   answered incorrectly, but also leads it to make errors on problems it previously solved. Appendix Figure 14
+   shows that steering at multiple positions rather than just once corrects more errors but also introduces
+   more. Could steering change whether the final answer is correct while leaving the sequence of tokens the
+   model emits during its search largely unchanged? To eliminate this possibility, Figure 7 compares trace
+   length, backtracking and final expression parseability with and without steering. We find that the steering
+   interventions change how long the model searches and how often it backtracks, but barely change whether
+   the final expression can be parsed. This tells us that steering can change both the model’s final answer and
+   the sequence of tokens it emits during the search, even as the model continues to produce well formed final
+   expressions.
+
+                                                                                             Effects of steering on trace properties
+                                                              Net increase or improvement          Equal opposing changes           Net decrease or loss           No changes
+                                                                 Generated length                     Generated BACK count                        EXPR parseability
+                                   Before first operand    ↑0       ↑3       ↑3                    ↑0       ↑2        ↑2
+                                                  Probe    ↓1       ↓4       ↓4                    ↓1       ↓2        ↓3
+                                   Before first operand    ↑8       ↑8       ↑1       ↑4           ↑3       ↑6        ↑0       ↑1           ↑0                          ↑1
+                                                   CAA     ↓3       ↓4       ↓5       ↓6           ↓2       ↓1        ↓3       ↓6           ↓2                          ↓0
+                                   Before first operand    ↑10      ↑12                            ↑4       ↑8                              ↑0       ↑1
+                                                           ↓7       ↓7                             ↓6       ↓5                              ↓1       ↓1
+
+
+
+
+Intervention position and method
+                                                  Direct
+                                        Resulting state    ↑6       ↑11               ↑1           ↑3       ↑7                 ↑1           ↑2       ↑2
+                                                  Probe    ↓3       ↓16               ↓0           ↓1       ↓10                ↓0           ↓0       ↓0
+                                        Resulting state    ↑24      ↑1       ↑1       ↑1           ↑19      ↑1        ↑1       ↑1           ↑2
+                                                   CAA     ↓17      ↓0       ↓0       ↓0           ↓7       ↓0        ↓0       ↓0           ↓0
+                                        Resulting state    ↑14      ↑7                             ↑12      ↑2                              ↑2       ↑2
+                                                  Direct   ↓11      ↓11                            ↓4       ↓6                              ↓1       ↓1
+                                          Before BACK      ↑0       ↑7       ↑4                             ↑5        ↑2                             ↑0       ↑0
+                                                  Probe    ↓1       ↓9       ↓10                            ↓7        ↓6                             ↓1       ↓1
+                                          Before BACK      ↑6       ↑13      ↑2                     ↑5      ↑7        ↑1                             ↑0       ↑0
+                                                   CAA     ↓5       ↓21      ↓7                     ↓3      ↓18       ↓5                             ↓1       ↓1
+                                          Before BACK      ↑1       ↑4                              ↑1      ↑3                                       ↑0
+                                                  Direct   ↓2       ↓3                              ↓2      ↓3                                       ↓1
+                                        Restored state              ↑14      ↑12                            ↑9       ↑7                              ↑2       ↑0
+                                                  Probe             ↓9       ↓9                             ↓2       ↓4                              ↓1       ↓1
+                                        Restored state     ↑17      ↑12      ↑13                    ↑9      ↑8       ↑11                    ↑1       ↑1       ↑0
+                                                   CAA     ↓16      ↓10      ↓6                     ↓9      ↓3       ↓4                     ↓2       ↓1       ↓1
+                                        Restored state     ↑3       ↑5                              ↑2      ↑3                              ↑0       ↑0
+                                                  Direct   ↓8       ↓17                             ↓2      ↓7                              ↓1       ↓1
+
+                                                              ads       am      put        en       ads       am      put        en       ads       am      put        en
+                                                   n t io n he dual stre MLP out Final hidd ntion he dual stre MLP out Final hidd ntion he dual stre MLP out Final hidd
+                                              Atte          Resi                            Atte  Resi                            Atte  Resi
+                                                                                                              Model component
+   Figure 7: Steering changes trace length and backtracking far more often than final expression parseability.
+   As anticipated in Section 1, steering at internal model locations such as attention heads or residual streams
+   has far more substantial effects on how the model searches for a solution (as reflected in trace length and
+   backtracking) than steering at the final hidden state. Across 256 test problems per setting, ↑ / ↓ count
+   increases/decreases in the number of generated tokens, in the number of BACK tokens, and in parseability.
+
+
+
+
+                                                                                                     9
+  Example 4. Token positions for steering during an arithmetic operation and a backtrack
+  Problem
+  IN: [ 2, 4, 8, 9, 10, 75 ] TGT: 602
+
+  Generated Reasoning trace
+  [ 2 4 8 9 10 75 ] -> a 8 * 75 = 600 -> [ 2 4 9 10 600 ] ; b,c
+  BACK -> [ 2 4 8 9 10 75 ] ; d
+  [ 2 4 8 9 10 75 ] -> a 10 * 75 = 750 -> [ 2 4 8 9 750 ] ; b,c
+  BACK -> [ 2 4 8 9 10 75 ] ; d
+  [ 2 4 8 9 10 75 ] -> a 8 * 75 = 600 -> [ 2 4 9 10 600 ] ; b
+  [ 2 4 9 10 600 ] -> a 2 + 600 = 602 -> [ 4 9 10 602 ] ; b
+  SUCCESS ; EXPR ((2 + (8 * 75)))
+
+  a := Before first operand                                              b := End of resulting state                                 c := Before BACK                 d := End of restored state
+
+
+
+                                                                                     Final answer effects of individual steering settings
+                                                                                                                      No changes
+                                                                                                           Probe • 16 settings
+
+
+
+
+    Changed test problems
+                             12
+                              9
+                              6                                                                                                           +5
+                              3                      +3                                        +3                                                 +2
+                                                            +1                  +1                                   +1                                                                  +1
+                              0
+                             −3                      −2     −3                                                                            −3      −2                            −3       −3
+                             −6
+                             −9                                                                −9
+                            −12
+                                               Before first operand                           Resulting state                             Before BACK                         Restored state
+
+                                         H6
+                                                 ual
+                                                     L2      L2     den     H6    l L2                  L3     den     H6    l L1                 L1     den     H6    l L1             L1     den
+                                 t n. L3
+                                              sid         MLP al hid ttn. L2 sidua                   MLP al hid ttn. L2 sidua                  MLP al hid ttn. L3 sidua              MLP al hid
+                              At           Re                 Fin      A      Re                         Fin      A      Re                        Fin      A      Re                    Fin
+
+                                                                                                             CAA • 16 settings
+
+
+
+
+    Changed test problems
+                             12
+                              9
+                              6                                                 +3                                                                                  +3
+                              3        +1            +1     +1           +2                    +1       +1           +1         +2        +2      +1                            +1       +1
+                              0
+                             −3        −2            −3     −2                                                                  −2                −1                −3          −3       −2
+                             −6                                                                                                           −6
+                             −9
+                            −12                                                −10
+                                               Before first operand                           Resulting state                             Before BACK                         Restored state
+
+                                        H4    l L2           L2     den     H1    l L3                  L3     den     H6    l L0                 L2     den     H4    l L1             L1     den
+                               t t n. L1 sidua            MLP al hid ttn. L2 sidua                   MLP al hid ttn. L2 sidua                  MLP al hid ttn. L1 sidua              MLP al hid
+                              A           Re                  Fin      A      Re                         Fin      A      Re                        Fin      A      Re                    Fin
+
+                                                                                                             Direct • 8 settings
+
+
+
+
+    Changed test problems
+                             12
+                              9
+                              6                                                                                                                                                                +3
+                              3                +1                  +2                   +2                      +2                   +1                 +1               +1
+                              0
+                             −3                −3                                                                                                       −1               −1
+                             −6                                    −4                                           −4
+                             −9                                                         −7
+                            −12
+                                                Before first operand                          Resulting state                             Before BACK                         Restored state
+
+                                                 4                   2                    1                     2                     6                  2                3                    1
+                                               1H                al L                   2H                  al L                    2H               al L               1H                 al L
+                                           n. L               idu                   n. L                 idu                    n. L              idu               n. L                idu
+                                     Att                   Res                Att                     Res                 Att                  Res            Att                    Res
+
+                                                                                                     Token position       • Model component
+Figure 6: Across token positions and model components, steering corrects some final answers (upward
+bars) but introduces errors on previously solved problems (downward bars). Even with direct optimisation
+(Appendix G), gains do not consistently outweigh losses. Bars show problem counts. We select settings on
+validation data and evaluate each on the same 256 test problems with and without steering.
+
+
+                                                                                                                     10
+Target labels (ℓ): The two correctness labels let us assess how steering affects whether the target remains
+reachable after the next move and whether the model ultimately reaches it. Figure 8 and Appendix Figure 14
+show that steering generally changes final answer correctness on more problems than it changes reachability.
+Appendix Figure 15 shows that this contrast persists even when we reverse the CAA direction. With
+either sign, steering seldom changes next-state reachability, yet it corrects the model’s final answer on some
+problems and introduces errors on others it previously solved.
+                                                                    Attention-head selection and intervention scaling
+                                                                            Probe          CAA              Direct             No changes
+                                                 Next-state reachability                                                            Final answer correctness
+                                                                                                        8
+
+
+
+    Changed test cases
+                          4                                                                             6                                          5                                 5
+                                                                                           2            4
+                          2                        1       1                1         1                         1 2              2 2 2        2        2   2 3 3           3 3
+                                                                                                        2
+                          0                                                                             0
+                               −1                                           −1       −1                −2                 −1
+                                                                                                                                 −2 −2
+                         −2         −2                    −2   −2      −2                              −4            −3                  −3   −3           −3        −3        −3 −3
+                                                                                                               −4                                  −4 −4
+                         −4                                                               −3           −6                                                       −5
+                                                  −4                                                   −8                                                                 −7
+
+                                Top 4        Top 12        Top 12 Random 12           All 24                     Top 4            Top 12       Top 12 Random 12             All 22
+                              fixed total   fixed total   per head fixed total      fixed total                fixed total      fixed total   per head fixed total        fixed total
+
+Figure 8: Changing the number of steered attention heads yields no consistent improvement in next-state
+reachability or final answer correctness. Each condition compares the same 256 test problems with and
+without steering. Solid upward bars count problems improved by steering, hatched downward bars count
+problems worsened, and diamonds indicate no change.
+
+Model locations (c): We examine attention heads, the residual stream, MLP outputs and the final hidden
+state. As discussed in Section 1, we expect steering earlier in the model to have greater influence on the
+computations that follow. As anticipated, Figure 6 shows that steering at the final hidden state seldom
+changes whether the model solves a problem. The prevalence of diamonds in the last column of all three
+panels of Figure 7 shows that steering there also seldom changes trace length, backtracking or final expression
+parseability. Both figures support our hypothesis that intervening earlier, particularly at attention heads or
+in the residual stream, gives us greater influence over how the model searches and which problems it solves.
+This greater influence is evident both in the errors steering corrects and in those it introduces on previously
+solved problems. Figure 8 shows that even when we hold the number of attention heads fixed, both counts
+can depend on which heads we steer.
+Direction methods (m): The results of Section 4 give us particular reason to expect CAA to be effective
+for steering at attention heads. Figures 4 and 5 show that its final answer directions remain closely aligned
+over successive tokens and have the highest median stability across the search. Yet, as Figure 6 shows, we
+observe the same pattern of gains and losses with CAA as with linear probes and direct optimisation. At
+each of the four positions, steering with CAA at the selected head introduces at least as many errors as it
+corrects. Even when we steer several attention heads jointly with CAA, the right panel of Figure 8 shows
+gains on some problems and losses on others in every setting. A correctness direction can thus remain stable
+across token positions without reliably steering the model towards a correct answer.
+
+6   Conclusion
+In this paper, we introduce ChainSearch, a synthetic task for studying chain-of-thought reasoning. Given
+a set of input numbers and a target, a language model must search for a sequence of arithmetic operations
+that combines the inputs to reach the target. To generate fine-tuning data, we use a modified A* solver
+guided by heuristics used by human Countdown players. We tailor the traces to language model training
+by linearising the solver’s search and making backtracking explicit. From these traces, the model learns
+both which arithmetic move to try next and when to use the BACK token to return to an earlier state. We
+fine-tune a 3-million-parameter transformer on these traces using a standard next-token cross-entropy loss.
+The model’s small size makes it practical to intervene at many token positions and internal model locations,
+since we can regenerate the remainder of each trace at modest computational cost. Through extensive
+intervention experiments, we verify by counterexample that the correctness of a model’s reasoning can be
+linearly decodable without the corresponding direction being useful for steering.
+
+
+                                                                                                  11
+References
+Jean-Marc Alliot and Charlie Vanaret. (The Final) Countdown. In GCAI 2015. Global Conference on
+  Artificial Intelligence, volume 36 of EPiC Series in Computer Science, pp. 14–26, 2015. URL https:
+  //easychair.org/publications/paper/2L76.
+Iván Arcuschin, Jett Janiak, Robert Krzyzanowski, Senthooran Rajamanoharan, Neel Nanda, and Arthur
+  Conmy. Chain-of-Thought Reasoning In The Wild Is Not Always Faithful. In Proceedings of the 43rd Inter-
+  national Conference on Machine Learning, 2026. URL https://openreview.net/forum?id=emjPKK11Oo.
+Marcus Armstrong, Navid Ayoobi, Pradham Mummaleti, Alexander Chulzhanov, and Arjun Mukherjee.
+ Correctness Is a Direction: Geometric Answer Selection in Language Models, 2026. URL https://
+ arxiv.org/abs/2610.04512.
+
+Yuanpu Cao, Tianrong Zhang, Bochuan Cao, Ziyi Yin, Lu Lin, Fenglong Ma, and Jinghui Chen.
+  Personalized Steering of Large Language Models: Versatile Steering Vectors Through Bi-directional
+  Preference Optimization. In Advances in Neural Information Processing Systems, volume 37, 2024.
+  doi: 10.52202/079017-1567. URL https://proceedings.neurips.cc/paper_files/paper/2024/hash/
+  58cbe393b4254da8966780a40d023c0b-Abstract-Conference.html.
+
+Runjin Chen, Andy Arditi, Henry Sleight, Owain Evans, and Jack Lindsey. Persona Vectors: Monitoring and
+  Controlling Character Traits in Language Models, 2025a. URL https://arxiv.org/abs/2507.21509.
+Runjin Chen, Zhenyu Zhang, Junyuan Hong, Souvik Kundu, and Zhangyang Wang. SEAL: Steerable Rea-
+  soning Calibration of Large Language Models for Free. In Proceedings of the Conference on Language
+  Modeling (COLM), 2025b. URL https://openreview.net/forum?id=klPszYDIRT.
+
+Yanda Chen, Joe Benton, Ansh Radhakrishnan, Jonathan Uesato, Carson Denison, John Schulman, Arushi
+  Somani, Peter Hase, Misha Wagner, Fabien Roger, Vlad Mikulik, Samuel R. Bowman, Jan Leike, Jared
+  Kaplan, and Ethan Perez. Reasoning Models Don’t Always Say What They Think. arXiv preprint
+  arXiv:2505.05410, 2025c. URL https://arxiv.org/abs/2505.05410.
+Simon Colton. Countdown Numbers Game: Solved, Analysed, Extended. In Proceedings of the
+  AISB Symposium on AI and Games, 2014. URL https://doc.gold.ac.uk/aisb50/AISB50-S02/
+  AISB50-S2-Colton-paper.pdf.
+Countdown Wiki. Numbers Game — Techniques. https://wiki.apterous.org/Standard_Method, 2024.
+  Accessed 2025-09-11.
+
+DataGenetics. Countdown Game Show (Numbers Round), 2014. URL https://datagenetics.com/blog/
+ august32014/. Accessed 2025-09-11.
+Daniel Defays. Numbo: A Study in Cognition and Recognition. Basic Books, 1995. URL https://www.
+ researchgate.net/publication/262363566_Numbo_a_study_in_cognition_and_recognition.
+Jacob Dunefsky and Arman Cohan. One-shot Optimized Steering Vectors Mediate Safety-relevant Behaviors
+  in LLMs. In Second Conference on Language Modeling, 2025. URL https://openreview.net/forum?
+  id=teW4nIZ1gy.
+Pratyay Dutta, Kowshik Thopalli, and Vivek Narayanaswamy. COMPASS: Finding Where Reasoning Lives
+  in Language Models, 2026. URL https://arxiv.org/abs/2610.07469.
+
+Rifo Ahmad Genadi, Munachiso Samuel Nwadike, Nurdaulet Mukhituly, Tatsuya Hiraoka, Hilal AlQuabeh,
+  and Kentaro Inui. Sycophancy Hides Linearly in the Attention Heads. In Vera Demberg, Kentaro Inui,
+  and Lluís Marquez (eds.), Proceedings of the 19th Conference of the European Chapter of the Association
+  for Computational Linguistics (Volume 1: Long Papers), pp. 6896–6912, Rabat, Morocco, March 2026.
+  Association for Computational Linguistics. ISBN 979-8-89176-380-7. doi: 10.18653/v1/2026.eacl-long.324.
+  URL https://aclanthology.org/2026.eacl-long.324/.
+
+
+
+                                                   12
+Peter E. Hart, Nils J. Nilsson, and Bertram Raphael. A Formal Basis for the Heuristic Determination of
+  Minimum Cost Paths. IEEE Transactions on Systems Science and Cybernetics, 4(2):100–107, 1968. doi:
+  10.1109/TSSC.1968.300136. URL https://ieeexplore.ieee.org/document/4082128.
+Gabriel Ilharco, Marco Tulio Ribeiro, Mitchell Wortsman, Suchin Gururangan, Ludwig Schmidt, Hannaneh
+ Hajishirzi, and Ali Farhadi. Editing Models with Task Arithmetic. In International Conference on Learning
+ Representations, 2023. URL https://openreview.net/forum?id=6t0Kwf8-jrj.
+
+Michael Katz, Harsha Kokel, and Sarath Sreedharan. Seemingly Simple Planning Problems are Compu-
+ tationally Challenging: The Countdown Game. arXiv preprint arXiv:2508.02900, 2025. URL https:
+ //arxiv.org/abs/2508.02900.
+Andrew Lee, Xiaoyan Bai, Itamar Pres, Martin Wattenberg, Jonathan K. Kummerfeld, and Rada Mihal-
+ cea. A Mechanistic Understanding of Alignment Algorithms: A Case Study on DPO and Toxicity. In
+ Proceedings of the 41st International Conference on Machine Learning, volume 235 of Proceedings of Ma-
+ chine Learning Research, pp. 26361–26378. PMLR, 2024a. URL https://proceedings.mlr.press/v235/
+ lee24a.html.
+Nayoung Lee, Kartik Sreenivasan, Jason D. Lee, Kangwook Lee, and Dimitris Papailiopoulos. Teaching
+  Arithmetic to Small Transformers. In International Conference on Learning Representations, 2024b. URL
+  https://openreview.net/forum?id=dsUB4bst9S.
+Kenneth Li, Oam Patel, Fernanda Viégas, Hanspeter Pfister, and Martin Wattenberg. Inference-Time
+ Intervention: Eliciting Truthful Answers from a Language Model. In Advances in Neural Information
+ Processing Systems, volume 36, pp. 41451–41530, 2023. URL https://proceedings.neurips.cc/paper_
+ files/paper/2023/hash/81b8390039b7302c909cb769f8b6cd93-Abstract-Conference.html.
+
+Janet Metcalfe and David Wiebe. Intuition in Insight and Noninsight Problem Solving. Memory & Cognition,
+  15(3):238–246, 1987. doi: 10.3758/BF03197722. URL https://doi.org/10.3758/BF03197722.
+Munachiso Samuel Nwadike, Zangir Iklassov, Toluwani Aremu, Tatsuya Hiraoka, Benjamin Heinzerling,
+ Velibor Bojkovic, Hilal AlQuabeh, Martin Takáč, and Kentaro Inui. Library-Like Behavior In Language
+ Models is Enhanced by Self-Referencing Causal Cycles. In Proceedings of the 63rd Annual Meeting of the
+ Association for Computational Linguistics (Volume 1: Long Papers), pp. 25365–25377. Association for
+ Computational Linguistics, 2025. doi: 10.18653/v1/2025.acl-long.1232. URL https://aclanthology.
+ org/2025.acl-long.1232/.
+Munachiso Samuel Nwadike, Zangir Iklassov, Kareem Ali, Rifo Genadi, and Kentaro Inui. Measuring AI
+ Reasoning: A Guide for Researchers, 2026a. URL https://arxiv.org/abs/2605.02442.
+
+Munachiso Samuel Nwadike, Zangir Iklassov, Ali Mekky, Zayd M Kawakibi Zuhri, and Kentaro Inui. Einstein
+ World Models, 2026b. URL https://arxiv.org/abs/2606.26969.
+Kiho Park, Yo Joong Choe, and Victor Veitch. The Linear Representation Hypothesis and the Geometry
+  of Large Language Models. In Proceedings of the 41st International Conference on Machine Learning,
+  volume 235 of Proceedings of Machine Learning Research, pp. 39643–39666. PMLR, 2024. URL https:
+  //proceedings.mlr.press/v235/park24c.html.
+Countdown Resources. Countdown Resources — 6 Small, 2024. URL https://countdownresources.
+  wordpress.com/6-small/. Accessed 2025-09-11.
+Nina Rimsky, Nick Gabrieli, Julian Schulz, Meg Tong, Evan Hubinger, and Alexander Turner. Steering
+  Llama 2 via Contrastive Activation Addition. In Lun-Wei Ku, Andre Martins, and Vivek Srikumar (eds.),
+  Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long
+  Papers), pp. 15504–15522, Bangkok, Thailand, August 2024. Association for Computational Linguistics.
+  doi: 10.18653/v1/2024.acl-long.828. URL https://aclanthology.org/2024.acl-long.828/.
+
+
+
+
+                                                   13
+Jingyan Shen, Ang Li, Salman Rahman, Yifan Sun, Micah Goldblum, Matus Telgarsky, and Pavel Izmailov.
+  Understanding Reasoning from Pretraining to Post-Training. arXiv preprint arXiv:2607.16097, 2026a.
+  doi: 10.48550/arXiv.2607.16097. URL https://arxiv.org/abs/2607.16097.
+Xu Shen, Zhen Tan, Song Wang, Pingjun Hong, Rui Miao, Xin Wang, and Tianlong Chen. Detecting
+ Unfaithful Chain-of-Thought via Circuit-Guided Internal-External Discrepancy, 2026b. URL https://
+ arxiv.org/abs/2605.25603.
+
+Xu Shen, Song Wang, Zhen Tan, Laura Yao, Xinyu Zhao, Kaidi Xu, Xin Wang, and Tianlong Chen.
+ FaithCoT-Bench: Benchmarking Instance-Level Faithfulness of Chain-of-Thought Reasoning. In The
+ Fourteenth International Conference on Learning Representations, 2026c. URL https://openreview.
+ net/forum?id=lN3yKqqzF1.
+Kaya Stechly, Karthik Valmeekam, and Subbarao Kambhampati. On the Self-Verification Limita-
+ tions of Large Language Models on Reasoning and Planning Tasks. In International Conference on
+ Learning Representations, 2025. URL https://proceedings.iclr.cc/paper_files/paper/2025/hash/
+ f3c5e56274140e0420baa3916c529210-Abstract-Conference.html.
+Miles Turpin, Julian Michael, Ethan Perez, and Samuel R. Bowman. Language Models Don’t Always Say
+ What They Think: Unfaithful Explanations in Chain-of-Thought Prompting. In Advances in Neural
+ Information Processing Systems, volume 36, 2023. URL https://arxiv.org/abs/2305.04388.
+Constantin Venhoff, Iván Arcuschin, Philip Torr, Arthur Conmy, and Neel Nanda. Understanding Reasoning
+  in Thinking Language Models via Steering Vectors. In Workshop on Reasoning and Planning for Large
+  Language Models, 2025. URL https://openreview.net/forum?id=OwhVWNOBcz.
+
+Shunyu Yao, Dian Yu, Jeffrey Zhao, Izhak Shafran, Tom Griffiths, Yuan Cao, and Karthik Narasimhan.
+  Tree of Thoughts: Deliberate Problem Solving with Large Language Models. In Advances in Neural In-
+  formation Processing Systems, volume 36, 2023. URL https://proceedings.neurips.cc/paper/2023/
+  hash/271db9922b8d1f4dd7aaef84ed5ac703-Abstract.html.
+Jiacheng Ye, Jiahui Gao, Shansan Gong, Lin Zheng, Xin Jiang, Zhenguo Li, and Lingpeng Kong. Beyond
+  Autoregression: Discrete Diffusion for Complex Reasoning and Planning. In International Conference
+  on Learning Representations, 2025a. URL https://proceedings.iclr.cc/paper_files/paper/2025/
+  hash/c1b3d1e2cf53bb28cabd801bd58b3521-Abstract-Conference.html.
+Tian Ye, Zicheng Xu, Yuanzhi Li, and Zeyuan Allen-Zhu. Physics of Language Models: Part 2.1, Grade-
+  School Math and the Hidden Reasoning Process. In The Thirteenth International Conference on Learning
+  Representations, 2025b. URL https://openreview.net/forum?id=Tn5B6Udq3E.
+
+Nick Yeung and Christopher Summerfield. Metacognition in Human Decision-Making: Confidence and Error
+  Monitoring. Philosophical Transactions of the Royal Society B: Biological Sciences, 367(1594):1310–1321,
+  2012. doi: 10.1098/rstb.2011.0416. URL https://doi.org/10.1098/rstb.2011.0416.
+Anqi Zhang, Yulin Chen, Jane Pan, Chen Zhao, Aurojit Panda, Jinyang Li, and He He. Reasoning Models
+ Know When They’re Right: Probing Hidden States for Self-Verification. In Conference on Language
+ Modeling, 2025. URL https://openreview.net/forum?id=O6I0Av7683.
+Haomin Zhuang, Hojun Yoo, Xiaonan Luo, Kehan Guo, and Xiangliang Zhang. Reliable Control-Point
+  Selection for Steering Reasoning in Large Language Models. arXiv preprint arXiv:2604.02113, 2026. URL
+  https://arxiv.org/abs/2604.02113.
+
+Zayd Muhammad Kawakibi Zuhri, Munachiso Samuel Nwadike, Kentaro Inui, and Alham Fikri Aji. Tasklets:
+  A unit-test benchmark for language model architectures, 2026. URL https://arxiv.org/abs/2611.
+  27607.
+
+
+
+
+                                                   14
+Appendix
+
+A    Extended Related Work
+
+A key distinction from prior work is our focus on whether reasoning correctness itself is associated with
+internal linear directions. Venhoff et al. (2025) instead steer behavioural patterns such as backtracking and
+explorativeness. However, Chen et al. (2025b) and Zhuang et al. (2026) show that regulating such patterns,
+including suppressing excessive reflection and transitions between approaches, can improve answer correct-
+ness. Yet, if linear steering improves correctness through behavioural changes, then a direction optimised
+directly for correctness should, in theory, recover both the improvement and the behavioural changes un-
+derlying it. Accordingly, we measure both aforementioned correctness changes, as well as changes in trace
+properties (see Figure 7).
+One study in this direction is by Zhang et al. (2025), who train linear probes to predict this intermediate
+answer correctness in a reasoning trace. A notable drawback of their setup is that it considers reasoning
+trace activations at the last model layer. This last-layer focus is also seen in the work of Ye et al. (2025b),
+who study GSM8K-style arithmetic traces with linear probes. However, the last model layer comes after
+the model has completed all core computations relevant to its top-k token ranking, which leaves much of the
+model under-examined with regards to causal steering effects.
+Indeed, Zhang et al. (2025) avoid causal steering altogether, and instead use their linear probes for early-
+exit, to decide when to halt token output. However, this experimental design decision leaves an evidence
+gap regarding their central question as to whether reasoning models know when they are right.
+Another concern is that Zhang et al. (2025) exclude unfinished generations from parts of their analysis.
+Their early-exit setup allows at most 10,000 tokens per problem. In our AIME 2025 reproduction with
+DeepSeek-R1-Distill-Qwen-7B, 56.7% of reasoning traces exceeded this limit. This leaves the behaviour of
+these unfinished cases unresolved.
+Test-set contamination is another concern. Because MATH was public before the evaluated models were
+trained, an early-exit probe may partly detect memorised answer patterns rather than online correctness.
+One way to rule out this concern completely would be to train the model from scratch with full control over
+its training data. However, training a language model on a reasoning task from scratch is non-trivial, and is
+therefore an important component of the gap in the research literature that ChainSearch addresses.
+Causal steering, in any case, may take on a number of definitions, which we discuss in greater detail in
+Appendix Section F. In brief, this work uses probe-based, mean-difference, and direct optimisation activation
+steering. For P probe-based steering, the steering vector is learned by minimising a binary prediction loss,
+v ∗ = arg minv i L(yi , v ⊤ hi +b), and is then used directly as the intervention direction (Li et al., 2023; Genadi
+et al., 2026). We compare probe-based steering with mean-difference steering, whereby we adapt contrastive
+activation addition (CAA) (Li et al., 2023; Rimsky et al., 2024) using a direction constructed by contrasting
+correct and incorrect traces v = Ei [hi | correct] − Ei [hi | incorrect]. For completeness, weP also consider direct
+optimisation activation steering, where the steering vector v is obtained as v ∗ = arg minv i L(M (hi +v), yi )
+(Cao et al., 2024; Dunefsky & Cohan, 2025). In this objective, yi denotes the target answer-token sequence
+for example i. Such direct optimisation is less common in the literature, due to the high cost of repeated
+forward and backward passes through the model. However, ChainSearch makes it practical because our
+model has only 3 million parameters.
+To keep our steering findings relevant beyond the ChainSearch setting, we also restrict interventions to
+localised model components such as attention heads, residual streams, and MLPs (Li et al., 2023; Chen
+et al., 2025a; Lee et al., 2024a; Genadi et al., 2026). Model-wide interventions, while feasible in our 3-
+million parameter setting, may be less extensible to larger models and datasets. Unlike Dutta et al. (2026),
+whose computationally heavy study of larger models looks at a single prompt position, our small-model
+synthetic task makes analysis across token positions tractable. Furthermore, they solely focus on improving
+a no-CoT baseline, unlike our CoT-native setting.
+
+
+
+
+                                                        15
+B     Dataset Details
+
+B.1   Constructing Pretraining Traces from HR3 Solutions
+
+We use pretraining to give the model more examples of how to express arithmetic operations, their results,
+state transitions, and final answers in our tokenised CoT format. In preliminary experiments, training
+converged more readily with pretraining than when we trained the model from scratch on the fine-tuning
+traces described in Appendix B.2.
+We use a Countdown solver based on the HR3 system of Colton (2014) to find exact solutions for pretraining.
+For each distinct multiset of six input numbers, the solver identifies which targets from 100 to 999 can be
+reached and records the arithmetic steps for one solution to each reachable target. We exclude problems
+where the target is already among the inputs. We then introduce random detours into the solution paths.
+During a detour, the trace explores alternative arithmetic moves and uses BACK to return to the solution path
+before continuing to the target. To ensure that the pretraining and fine-tuning data share no input-target
+pairs, we exclude from pretraining every such pair in the A* dataset (see Appendix B.3).
+
+B.2   Constructing Fine-Tuning Traces with Modified A*
+
+To construct the ChainSearch fine-tuning split used on our 3-million parameter model, we solve Countdown
+instances with a modified form of A* (Hart et al., 1968). A* is characterised by a graph search cost function:
+
+                                             f (n) = g(n) + h(n).
+
+In the ChainSearch setting, n is simply a state in the reasoning trace, equivalent to the list of numbers
+remaining at a given point in our arithmetic CoT. g(n) counts the number of arithmetic operations already
+taken to get to said state. h(n) is computed by the heuristics described in Appendix C. Naturally, if the
+current state already contains the target, then h(n) = 0. As is standard in A*, the search for the next state
+prioritises states with lower f (n).
+We make two modifications when applying A* as a tool for generating ChainSearch SFT data:
+• Firstly, we do not require h(n) to be admissible. In standard A*, admissibility means that h(n) never
+  overestimates the true remaining cost, which helps guarantee that the resulting path is optimal. However,
+  our objective is not to recover the shortest possible trace (we already have exact solutions using the simpler
+  HR3 algorithm mentioned in Appendix B.1). Rather, our goal is to generate search behaviour shaped by
+  strategies human Countdown players use. We therefore set h(n) based on the heuristics of Appendix C.
+• Secondly, because A* is a best-first search algorithm, it keeps a list of states to explore, and always
+  chooses the state with the lowest estimated total cost. However, this can create a problem of producing
+  invalid reasoning traces, if the chosen next state is impossible to reach in one move from the current
+  state. For example, starting from [3, 3, 9, 9, 25, 50], we can get to [9, 12, 28, 50] (using 25 + 3 = 28 and
+  9 + 3 = 12). However, if the state with the lowest cost is now [3, 27, 50, 225] (reached from the original
+  inputs through 9 × 25 = 225 and 9 × 3 = 27), then the trace would jump directly from [9, 12, 28, 50] to
+  [3, 27, 50, 225]. Such a jump would violate the rules of ChainSearch. Thus, whenever A* selects a lower
+  cost state that would require such a jump, our generator inserts BACK to restore the last state the two
+  paths shared, and then records the moves leading to the selected state.
+We use A* only to generate the fine-tuning traces. As in pretraining, the model learns to predict the next
+token in each trace using standard cross-entropy loss.
+
+B.3   Dataset Splits
+
+In ChainSearch, changing only one input can yield a distinct problem that follows the same search path
+to the same target, while changing the target requires a different final expression even if some intermediate
+steps remain the same. This property of ChainSearch leads us to take particular care to avoid giving the
+
+
+
+                                                      16
+model a shortcut at test time through a solution path it has already seen during fine-tuning. To illustrate
+the importance of this point, consider the two problems in Example 5 below.
+
+
+  Example 5. Nearby inputs can share the same three-backtrack solution structure
+  A ChainSearch Problem
+  IN: [ 1, 2, 6, 8, 25, 50 ] TGT: 202
+
+  [ 1, 2, 6, 8, 25, 50 ] -> 8 * 25 = 200 -> [ 1, 2, 6, 50, 200 ] ;
+  BACK -> [ 1, 2, 6, 8, 25, 50 ] ;
+  [ 1, 2, 6, 8, 25, 50 ] -> 6 * 25 = 150 -> [ 1, 2, 8, 50, 150 ] ;
+  BACK -> [ 1, 2, 6, 8, 25, 50 ] ;
+  [ 1, 2, 6, 8, 25, 50 ] -> 6 * 50 = 300 -> [ 1, 2, 8, 25, 300 ] ;
+  BACK -> [ 1, 2, 6, 8, 25, 50 ] ;
+  [ 1, 2, 6, 8, 25, 50 ] -> 8 * 25 = 200 -> [ 1, 2, 6, 50, 200 ] ;
+  [ 1, 2, 6, 50, 200 ] -> 2 + 200 = 202 -> [ 1, 6, 50, 202 ] ;
+  SUCCESS ;
+  EXPR ((2 + (8 * 25)))
+
+  A Different Problem with the Same Solution
+  IN: [ 2, 3, 6, 8, 25, 50 ] TGT: 202
+
+  [ 2, 3, 6, 8, 25, 50 ] -> 8 * 25 = 200 -> [ 2, 3, 6, 50, 200 ] ;
+  BACK -> [ 2, 3, 6, 8, 25, 50 ] ;
+  [ 2, 3, 6, 8, 25, 50 ] -> 6 * 25 = 150 -> [ 2, 3, 8, 50, 150 ] ;
+  BACK -> [ 2, 3, 6, 8, 25, 50 ] ;
+  [ 2, 3, 6, 8, 25, 50 ] -> 6 * 50 = 300 -> [ 2, 3, 8, 25, 300 ] ;
+  BACK -> [ 2, 3, 6, 8, 25, 50 ] ;
+  [ 2, 3, 6, 8, 25, 50 ] -> 8 * 25 = 200 -> [ 2, 3, 6, 50, 200 ] ;
+  [ 2, 3, 6, 50, 200 ] -> 2 + 200 = 202 -> [ 3, 6, 50, 202 ] ;
+  SUCCESS ;
+  EXPR ((2 + (8 * 25)))
+
+
+
+Notice in the example above that although the two problems differ in one input, both reach 202 through the
+same arithmetic operations and the same three backtracks, since they share a TGT and overlapping IN.
+“Target-disjoint splitting” is the name we give to our approach to avoiding this problem. In order to avoid
+the model seeing a familiar solution path at test time even when the inputs differ, we split the fine-tuning
+data into training, validation, and test sets based on the target specified in each problem. One side effect
+of this target-disjoint splitting is that once the validation and test sets reach their designated sizes, any
+remaining examples with those targets cannot be used for training. This is why 83,376 examples appear as
+unassigned at the bottom of stage 2 in Table 2.
+Target-disjoint splitting works well because changing the target, even between consecutive integers, can lead
+to substantially different solutions while the inputs remain fixed (see Table 1 below).
+
+Table 1: Target-disjoint splitting is motivated by the observation that even consecutive targets can lead to
+substantially different solution structures for a fixed input, here IN: [1,8,8,9,9,100].
+                                  Target Final EXPR                    Steps
+                                    101    (100+1)                       1
+                                    102    (100+(9-(8-1)))               3
+                                    103    (100+(9-((8-(9-8))-1)))       5
+                                    104    (100+(8/(9-(8-1))))           4
+
+
+Table 2 gives the resulting allocation across model training, correctness direction evaluation, and causal
+steering. For probe evaluation, we use the full 16,114-trace test set. For steering, we use an initial subset
+of 256 or 512 problems per intervention configuration because each condition requires fresh autoregressive
+generation. These subsets allow us to assess whether an intervention produces an effect large and consistent
+enough to warrant evaluation on the full test set. Appendix D shows additional ChainSearch traces.
+
+
+                                                       17
+  Table 2: Dataset splits for ChainSearch and total comparisons between steered and unsteered traces.
+
+Stage                                                      Size Purpose
+Stage 1: Pretraining
+      ◦   Pretraining data                      6,948,231 traces Familiarise the model with the trace format
+                                                                 to help fine-tuning converge
+           •   Pretraining train                6,947,727 traces Training split
+           •   Pretraining validation                 504 traces Used to select the best model checkpoint
+Stage 2: Fine-tuning enabled by modified A*
+      ◦   All examples generated with        1,016,676 examples Fine-tuning and studying correctness direc-
+          modified A*                                           tions
+           • Fine-tuning train                 808,033 examples Model training
+           • Fine-tuning validation                900 examples Checkpoint selection
+           • Fine-tuning test                    9,000 examples Final model evaluation
+           • Set aside for stage 3             115,367 examples Studying correctness directions
+           • Unassigned                         83,376 examples Leftovers due to target-disjoint splitting (as
+                                                                explained above)
+Stage 3: Studying correctness directions
+      ◦   Generated traces for correctness        115,367 traces Used for linear probing, CAA, and direct
+          direction analysis                                     optimisation. Across these traces, we label
+                                                                 6,877,165 token positions and cache activa-
+                                                                 tions at 6,335,310 positions.
+           •   Train split                         83,354 traces Correctness direction construction
+           •   Validation split                    15,899 traces Select probe hyperparameters and steering
+                                                                 configurations
+           •   Test split                          16,114 traces All traces for probe evaluation, subsets for
+                                                                 steering
+Stage 4: Steering evaluation
+      ◦   Steering experiments                    68,096 paired Compare steered and unsteered traces on 256
+                                                    evaluations or 512 test problems per configuration, across
+                                                                236 configurations in four experiments.
+
+
+B.4       ChainSearch Complexity
+
+As mentioned in Sections 1 and 2, ChainSearch is based on the six-input version of Countdown, in which
+numbers must be combined to reach a target. The four-input version of the game, known as “Game of 24”,
+has become a common testbed for language-model reasoning (Yao et al., 2023; Stechly et al., 2025). The
+six-input version used in ChainSearch has also recently been used as a reasoning benchmark (Ye et al.,
+2025a). Unlike Game of 24, Countdown permits larger input sets and variable targets. Its state space grows
+rapidly with the number of inputs, and its general decision problem is NP-complete (Katz et al., 2025).
+For six inputs, the state-space bound derived by Katz et al. (2025) is over 5,400 times larger than for the
+four-input Game of 24 setting.
+More generally, the search space grows exponentially with the number of inputs. The six-input version
+of Countdown used in ChainSearch contains approximately 1.2 × 107 distinct input-target pairs (Colton,
+2014). For a fixed input such as [3,6,10,10,50,75], there are 6! · Catalan(5) · 45 = 30,965,760 ways to
+order the inputs, group them with parentheses, and choose an operator for each calculation before removing
+equivalent constructions or invalid calculations. For example, ((75 * 6) - (50 / 10)) - (10 + 3) and
+((75 - 50) * (10 + 6)) + (10 * 3) are two different fully parenthesised expressions constructed from
+the same six inputs. Thus, even a single compact problem permits millions of possible arithmetic construc-
+tions.
+
+
+
+                                                      18
+C     ChainSearch Heuristics
+
+Our account of ChainSearch heuristics draws on extensive documentation of how human players approach
+Countdown problems (Defays, 1995; Alliot & Vanaret, 2015; Countdown Wiki, 2024; DataGenetics, 2014;
+Resources, 2024). Appendix C.1 describes the heuristics our modified A* solver uses to generate ChainSearch
+fine-tuning traces, and Appendix C.2 discusses four additional heuristics of pedagogical interest.
+
+C.1   Heuristics in Our Implementation
+
+As mentioned in Appendix B.2, the A* search cost function is f (n) = g(n) + h(n). Here, g(n) favours
+shorter reasoning paths to a solution (Heuristic 5), while h(n) is computed from Heuristics 1 to 4 as h(n) =
+h1 (n) + h2 (n) + h3 (n) + h4 (n). Note that in Countdown, a human player may settle for a result within 10
+of the target to earn partial credit. However, in ChainSearch, we ensure that every CoT trace ends in an
+exact solution, for effective model training.
+
+
+    1. Factorising the target
+    Heuristic Description: This simple Countdown heuristic says that before committing to any operation,
+    we can check whether any available number greater than 1 divides the target exactly.
+    ChainSearch Implementation (h1 ): For each value x > 1 in the current state, our solver checks
+    whether y = T /x is an integer. It sets h1 = 1 if no x is a factor of T , 0 if it finds a matching y among
+    the other values in the state, and 0.5 if a factor is available but no match is found. For example, if the
+    target is 744, constructing 93 while 8 is available gives h1 = 0. This allows states with numbers that
+    are factors of the target to have a lower cost, and therefore to be prioritised when creating reasoning
+    traces for arithmetic solution search.
+
+    2. The Difference method
+    Heuristic Description: In this heuristic, the player prioritises forming a number close to the target,
+    often through a large multiplication. From there, the player can then focus the rest of the search on
+    making up the difference with the numbers still available. For example, with a target of 397 and an
+    input of [1, 2, 4, 5, 7, 100], a human player can make 4 × 100 = 400. This leaves a difference of 3, which
+    the player can make using 2 + 1, before subtracting it from 400 to reach 397.
+    ChainSearch Implementation (h2 ): For each candidate state, our solver checks every available number
+    and finds its absolute difference from the target T . The minimum of these differences, d, gives a
+    contribution of min(d/(T + 1), 1) to h(n). Consider, for instance, the above example (with inputs
+    [1, 2, 4, 5, 7, 100] and target 397). Adding 4 + 100 = 104 leaves a minimum gap of 293, whereas
+    multiplying 4×100 = 400 leaves a gap of just 3. The multiplication therefore has lower cost h2 = 3/398
+    (rather than h2 = 293/398 for the addition).
+
+    3. Building common multiples
+    Heuristic Description: Intermediate numbers with several familiar factors can make it easier for a
+    player to spot a useful next operation. A player who recognises 72 as 8 × 9 or 6 × 12, for example, can
+    see how to make 9 by dividing 72 by 8, or 12 by dividing it by 6, depending on which divisor remains
+    available. In practice, a natural way to operationalise this preference for familiar factors is to favour
+    numbers divisible by at least two of the common divisors 2, 3, and 5.
+    ChainSearch Implementation (h3 ): When iterating through possible next states, our solver checks the
+    number r produced by the operation that creates each such state. If fewer than two of the numbers
+    2, 3, and 5 divide r, then it sets h3 = 1. Otherwise, it sets h3 = 0. For example, with a target of
+    425, making 72 gives h3 = 0 because both 2 and 3 divide 72. Making 64 gives h3 = 1 because, among
+
+
+
+                                                       19
+   the three numbers tested, only 2 divides 64. In other words, we use this cost term to encourage the
+   search to build highly divisible intermediate numbers.
+
+   4. Favouring progress towards the target
+   Heuristic Description: A Countdown player can judge a move by how much closer it brings the
+   available numbers to the target. Returning to the example in Heuristic 2 above, after 4 × 100 = 400
+   the state is [1, 2, 5, 7, 400], and 400 is the closest available number to the target of 397. From this
+   state, the player can make 400 − 2 = 398, narrowing the gap from 3 to 1 and leaving the 1 available
+   to reach 397 on the next operation. Alternatively, making 5 + 7 = 12, instead of 400 − 2, would have
+   left 400 as the closest available number to the target of 397, so the gap would remain at 3.
+   ChainSearch Implementation (h4 ): When scoring a candidate state, our solver compares the minimum
+   gap to the target before and after the move that produced it. If the move leaves the gap unchanged
+   or makes it larger, h4 contributes 1 to h(n). For moves that leave the target unreached, the cost falls
+   to 2/3 if the gap narrows by 1, to 1/3 if the gap narrows by 2, and to 0 if it narrows by 3 or more.
+   The move in the example above leaves a gap of 1, an improvement of 2 over the previous gap of 3, so
+   h4 = 1/3.
+
+   5. Favouring simplicity
+   Heuristic Description: Players need to favour a shorter path to the same result. For example, say a
+   player sees that they have the inputs 25 and 1 remaining. Regardless of the target, computing 25 × 1
+   uses up the 1 and adds an extra step to our reasoning. Yet 25 × 1 equals 25, so the extra step does
+   not assist in bringing us closer to the target. Human players therefore tend to skip operations that
+   would clearly make a solution longer without helping them reach the target.
+   ChainSearch Implementation: Our solver favours shorter paths in two ways. Firstly, each additional
+   arithmetic operation adds 1 to the g(n) component of the overall A* search cost. Secondly, we
+   explicitly exclude multiplication by 1 when generating candidate states.
+
+
+C.2   Other Interesting Countdown Heuristics
+
+Beyond the ChainSearch heuristics of Appendix C.1, we include below a number of additional heuristics
+which guide human Countdown players’ strategy. While these heuristics lend themselves more readily to
+human judgement than to programmable search rules, they are provided here primarily to deepen the reader’s
+intuition for the ChainSearch task.
+
+
+   1. Strategic doubling and halving
+   Heuristic Description: A player who plans to finish by doubling can first aim for half the target. For
+   example, if the target is 196, and they have a 2 in the inputs, it may be easier to first make 98. The
+   same reasoning works in reverse when the player plans to finish by halving. For example, to reach
+   938, the player can first aim for 1876, and then halve the result.
+   Relation to ChainSearch: This heuristic effectively says to set aside a 2 (if it is available) from the
+   six starting inputs, and to then determine whether the other five inputs can produce half or twice the
+   target. However, setting aside 2 from the six starting inputs simply amounts to creating a smaller,
+   five-input ChainSearch problem. We therefore let our solver search directly for the original target,
+   rather than using this heuristic. For example, if the search reaches half the target while a 2 remains
+   available, Heuristic 1 in Appendix C.1 will, at that point, recognise that we have two factors which
+   multiply to give the target.
+
+
+
+
+                                                     20
+2. Preserving high value pairs
+Heuristic Description: A human player will often keep two numbers aside when they can see a use for
+them later. For example, if 303 is the target, a player might notice that 75 ÷ 25 supplies the 3 needed
+to turn 300 into 303. Since 300 is a multiple of 2, 3 and 5, Heuristic 3 in Appendix C.1 tells us that it
+is a natural number to aim for with other inputs. Once the player makes 300 with the other inputs,
+they can then use the two numbers they saved, 75 and 25, to add the final 3.
+Relation to ChainSearch: Programming this heuristic is non-trivial, as several pairs in a state may
+offer useful calculations later in the search. For example, with [2, 6, 25, 50, 75, 100] and a target of 303,
+either 75 ÷ 25 or 6 ÷ 2 could supply the final 3. Choosing which to preserve would require checking
+what the remaining inputs could produce in each case.
+
+3. Building useful operands
+Heuristic Description: When a potentially useful operand is missing, a player can use an intermediate
+operation to build it. For example, to reach a target of 200 using 25 as a factor, the player needs a
+multiplier of 8. If a 3 and a 5 are available, 3+5 can first be performed to produce 8, and 25×8 = 200.
+Relation to ChainSearch: Determining whether the remaining inputs can produce an operand would
+make the operand a target in its own right. Similarly to Heuristic 1 in Appendix C.2, this simply
+creates a smaller ChainSearch problem. We therefore let the search discover such operands as it
+explores legal operations, without adding a separate term to h(n). In the example above, if the search
+tries 3+5 = 8, the contribution from Heuristic 1 in Appendix C.1 falls from 0.5 to 0, since the resulting
+state makes 25 × 8 = 200 available on the next move. In other words, the search can build a useful
+operand through exploration, and the factorisation heuristic recognises its value once it is available.
+
+4. Grouping the inputs for a final move
+Heuristic Description: Here, a player can perform a one-step look ahead at the final move, grouping
+the inputs to build the two numbers they require. For example, with inputs [1, 2, 3, 7, 9, 25], a player
+who recognises that 224 = 28 × 8 may group the inputs as (25 + 3) × (7 + 1) to reach the target.
+Relation to ChainSearch: We do not explicitly program groupings into our solver, but they may
+emerge from the operations it attempts. If the solver tries 25 + 3 followed by 7 + 1, it reaches the state
+[2, 8, 9, 28]. At that point, Heuristic 1 recognises that two available values multiply to 224. Allowing
+our solver room for exploration is always desirable, since backtracking (via the BACK token) is central
+to the chain-of-thought behaviour we model with ChainSearch.
+
+
+
+
+                                                     21
+D    Additional ChainSearch Trace Examples
+The examples below provide one SFT sample reasoning trace per number of BACK transitions, from one
+through eight. The traces are reference trajectories rather than unique solutions, as a problem may admit
+multiple valid traces.
+
+  Example 6. An A* reference trace with one BACK transition
+  Problem
+  IN: [ 1, 1, 2, 9, 25, 50 ] TGT: 675
+
+  Solution
+  [ 1, 1, 2, 9, 25, 50 ] -> 9 * 50 = 450
+  -> [ 1, 1, 2, 25, 450 ] ;
+  BACK -> [ 1, 1, 2, 9, 25, 50 ] ;
+  [ 1, 1, 2, 9, 25, 50 ] -> 25 + 50 = 75
+  -> [ 1, 1, 2, 9, 75 ] ;
+  [ 1, 1, 2, 9, 75 ] -> 9 * 75 = 675
+  -> [ 1, 1, 2, 675 ] ;
+  SUCCESS ;
+  EXPR ((9 * (25 + 50)))
+
+
+
+  Example 7. An A* reference trace with two BACK transitions
+  Problem
+  IN: [ 3, 3, 9, 9, 25, 50 ] TGT: 275
+
+  Solution
+  [ 3, 3, 9, 9, 25, 50 ] -> 3 * 50 = 150
+  -> [ 3, 9, 9, 25, 150 ] ;
+  BACK -> [ 3, 3, 9, 9, 25, 50 ] ;
+  [ 3, 3, 9, 9, 25, 50 ] -> 9 * 50 = 450
+  -> [ 3, 3, 9, 25, 450 ] ;
+  BACK -> [ 3, 3, 9, 9, 25, 50 ] ;
+  [ 3, 3, 9, 9, 25, 50 ] -> 9 * 25 = 225
+  -> [ 3, 3, 9, 50, 225 ] ;
+  [ 3, 3, 9, 50, 225 ] -> 50 + 225 = 275
+  -> [ 3, 3, 9, 275 ] ;
+  SUCCESS ;
+  EXPR ((50 + (9 * 25)))
+
+
+
+  Example 8. An A* reference trace with three BACK transitions
+  Problem
+  IN: [ 5, 7, 7, 9, 25, 100 ] TGT: 108
+
+  Solution
+  [ 5, 7, 7, 9, 25, 100 ] -> 7 + 100 = 107
+  -> [ 5, 7, 9, 25, 107 ] ;
+  BACK -> [ 5, 7, 7, 9, 25, 100 ] ;
+  [ 5, 7, 7, 9, 25, 100 ] -> 5 + 100 = 105
+  -> [ 7, 7, 9, 25, 105 ] ;
+  BACK -> [ 5, 7, 7, 9, 25, 100 ] ;
+  [ 5, 7, 7, 9, 25, 100 ] -> 9 + 100 = 109
+  -> [ 5, 7, 7, 25, 109 ] ;
+  BACK -> [ 5, 7, 7, 9, 25, 100 ] ;
+  [ 5, 7, 7, 9, 25, 100 ] -> 5 + 7 = 12
+  -> [ 7, 9, 12, 25, 100 ] ;
+  [ 7, 9, 12, 25, 100 ] -> 9 * 12 = 108
+  -> [ 7, 25, 100, 108 ] ;
+  SUCCESS ;
+  EXPR ((9 * (5 + 7)))
+
+
+
+
+                                                      22
+Example 9. An A* reference trace with four BACK transitions
+Problem
+IN: [ 1, 5, 9, 9, 25, 75 ] TGT: 120
+
+Solution
+[ 1, 5, 9, 9, 25, 75 ] -> 25 + 75 = 100
+-> [ 1, 5, 9, 9, 100 ] ;
+BACK -> [ 1, 5, 9, 9, 25, 75 ] ;
+[ 1, 5, 9, 9, 25, 75 ] -> 9 + 75 = 84
+-> [ 1, 5, 9, 25, 84 ] ;
+BACK -> [ 1, 5, 9, 9, 25, 75 ] ;
+[ 1, 5, 9, 9, 25, 75 ] -> 5 * 25 = 125
+-> [ 1, 9, 9, 75, 125 ] ;
+BACK -> [ 1, 5, 9, 9, 25, 75 ] ;
+[ 1, 5, 9, 9, 25, 75 ] -> 5 + 75 = 80
+-> [ 1, 9, 9, 25, 80 ] ;
+BACK -> [ 1, 5, 9, 9, 25, 75 ] ;
+[ 1, 5, 9, 9, 25, 75 ] -> 25 - 1 = 24
+-> [ 5, 9, 9, 24, 75 ] ;
+[ 5, 9, 9, 24, 75 ] -> 5 * 24 = 120
+-> [ 9, 9, 75, 120 ] ;
+SUCCESS ;
+EXPR ((5 * (25 - 1)))
+
+
+
+
+Example 10. An A* reference trace with five BACK transitions
+Problem
+IN: [ 2, 3, 3, 5, 9, 50 ] TGT: 135
+
+Solution
+[ 2, 3, 3, 5, 9, 50 ] -> 3 * 50 = 150
+-> [ 2, 3, 5, 9, 150 ] ;
+BACK -> [ 2, 3, 3, 5, 9, 50 ] ;
+[ 2, 3, 3, 5, 9, 50 ] -> 2 * 50 = 100
+-> [ 3, 3, 5, 9, 100 ] ;
+BACK -> [ 2, 3, 3, 5, 9, 50 ] ;
+[ 2, 3, 3, 5, 9, 50 ] -> 3 * 50 = 150
+-> [ 2, 3, 5, 9, 150 ] ;
+[ 2, 3, 5, 9, 150 ] -> 150 - 9 = 141
+-> [ 2, 3, 5, 141 ] ;
+BACK -> [ 2, 3, 5, 9, 150 ] ;
+[ 2, 3, 5, 9, 150 ] -> 150 - 5 = 145
+-> [ 2, 3, 9, 145 ] ;
+BACK -> [ 2, 3, 5, 9, 150 ] ;
+[ 2, 3, 5, 9, 150 ] -> 150 - 3 = 147
+-> [ 2, 5, 9, 147 ] ;
+BACK -> [ 2, 3, 3, 5, 9, 50 ] ;
+[ 2, 3, 3, 5, 9, 50 ] -> 5 * 9 = 45
+-> [ 2, 3, 3, 45, 50 ] ;
+[ 2, 3, 3, 45, 50 ] -> 3 * 45 = 135
+-> [ 2, 3, 50, 135 ] ;
+SUCCESS ;
+EXPR ((3 * (5 * 9)))
+
+
+
+
+Example 11. An A* reference trace with six BACK transitions
+Problem
+IN: [ 3, 7, 7, 8, 10, 75 ] TGT: 248
+
+Solution
+[ 3, 7, 7, 8, 10, 75 ] -> 3 * 75 = 225
+-> [ 7, 7, 8, 10, 225 ] ;
+BACK -> [ 3, 7, 7, 8, 10, 75 ] ;
+[ 3, 7, 7, 8, 10, 75 ] -> 3 + 75 = 78
+
+
+
+
+                                                    23
+-> [ 7, 7, 8, 10, 78 ] ;
+BACK -> [ 3, 7, 7, 8, 10, 75 ] ;
+[ 3, 7, 7, 8, 10, 75 ] -> 3 * 75 = 225
+-> [ 7, 7, 8, 10, 225 ] ;
+[ 7, 7, 8, 10, 225 ] -> 10 + 225 = 235
+-> [ 7, 7, 8, 235 ] ;
+BACK -> [ 7, 7, 8, 10, 225 ] ;
+[ 7, 7, 8, 10, 225 ] -> 7 + 225 = 232
+-> [ 7, 8, 10, 232 ] ;
+BACK -> [ 3, 7, 7, 8, 10, 75 ] ;
+[ 3, 7, 7, 8, 10, 75 ] -> 8 * 10 = 80
+-> [ 3, 7, 7, 75, 80 ] ;
+[ 3, 7, 7, 75, 80 ] -> 3 * 80 = 240
+-> [ 7, 7, 75, 240 ] ;
+BACK -> [ 3, 7, 7, 8, 10, 75 ] ;
+[ 3, 7, 7, 8, 10, 75 ] -> 3 * 75 = 225
+-> [ 7, 7, 8, 10, 225 ] ;
+[ 7, 7, 8, 10, 225 ] -> 8 + 225 = 233
+-> [ 7, 7, 10, 233 ] ;
+BACK -> [ 3, 7, 7, 8, 10, 75 ] ;
+[ 3, 7, 7, 8, 10, 75 ] -> 10 + 75 = 85
+-> [ 3, 7, 7, 8, 85 ] ;
+[ 3, 7, 7, 8, 85 ] -> 3 * 85 = 255
+-> [ 7, 7, 8, 255 ] ;
+[ 7, 7, 8, 255 ] -> 255 - 7 = 248
+-> [ 7, 8, 248 ] ;
+SUCCESS ;
+EXPR (((3 * (10 + 75)) - 7))
+
+
+
+
+Example 12. An A* reference trace with seven BACK transitions
+Problem
+IN: [ 1, 2, 5, 7, 8, 75 ] TGT: 515
+
+Solution
+[ 1, 2, 5, 7, 8, 75 ] -> 7 * 75 = 525
+-> [ 1, 2, 5, 8, 525 ] ;
+BACK -> [ 1, 2, 5, 7, 8, 75 ] ;
+[ 1, 2, 5, 7, 8, 75 ] -> 8 * 75 = 600
+-> [ 1, 2, 5, 7, 600 ] ;
+BACK -> [ 1, 2, 5, 7, 8, 75 ] ;
+[ 1, 2, 5, 7, 8, 75 ] -> 2 * 75 = 150
+-> [ 1, 5, 7, 8, 150 ] ;
+BACK -> [ 1, 2, 5, 7, 8, 75 ] ;
+[ 1, 2, 5, 7, 8, 75 ] -> 5 * 75 = 375
+-> [ 1, 2, 7, 8, 375 ] ;
+BACK -> [ 1, 2, 5, 7, 8, 75 ] ;
+[ 1, 2, 5, 7, 8, 75 ] -> 7 * 75 = 525
+-> [ 1, 2, 5, 8, 525 ] ;
+[ 1, 2, 5, 8, 525 ] -> 525 - 8 = 517
+-> [ 1, 2, 5, 517 ] ;
+BACK -> [ 1, 2, 5, 7, 8, 75 ] ;
+[ 1, 2, 5, 7, 8, 75 ] -> 5 + 75 = 80
+-> [ 1, 2, 7, 8, 80 ] ;
+BACK -> [ 1, 2, 5, 7, 8, 75 ] ;
+[ 1, 2, 5, 7, 8, 75 ] -> 7 * 75 = 525
+-> [ 1, 2, 5, 8, 525 ] ;
+[ 1, 2, 5, 8, 525 ] -> 525 - 2 = 523
+-> [ 1, 5, 8, 523 ] ;
+BACK -> [ 1, 2, 5, 8, 525 ] ;
+[ 1, 2, 5, 8, 525 ] -> 525 - 8 = 517
+-> [ 1, 2, 5, 517 ] ;
+[ 1, 2, 5, 517 ] -> 517 - 2 = 515
+-> [ 1, 5, 515 ] ;
+SUCCESS ;
+EXPR ((((7 * 75) - 8) - 2))
+
+
+
+
+                                                   24
+Example 13. An A* reference trace with eight BACK transitions
+
+Problem
+IN: [ 4, 6, 7, 9, 75, 100 ] TGT: 193
+
+Solution
+[ 4, 6, 7, 9, 75, 100 ] -> 75 + 100 = 175
+-> [ 4, 6, 7, 9, 175 ] ;
+[ 4, 6, 7, 9, 175 ] -> 9 + 175 = 184
+-> [ 4, 6, 7, 184 ] ;
+BACK -> [ 4, 6, 7, 9, 175 ] ;
+[ 4, 6, 7, 9, 175 ] -> 7 + 175 = 182
+-> [ 4, 6, 9, 182 ] ;
+BACK -> [ 4, 6, 7, 9, 175 ] ;
+[ 4, 6, 7, 9, 175 ] -> 6 + 175 = 181
+-> [ 4, 7, 9, 181 ] ;
+BACK -> [ 4, 6, 7, 9, 175 ] ;
+[ 4, 6, 7, 9, 175 ] -> 4 + 175 = 179
+-> [ 6, 7, 9, 179 ] ;
+BACK -> [ 4, 6, 7, 9, 75, 100 ] ;
+[ 4, 6, 7, 9, 75, 100 ] -> 9 + 100 = 109
+-> [ 4, 6, 7, 75, 109 ] ;
+BACK -> [ 4, 6, 7, 9, 75, 100 ] ;
+[ 4, 6, 7, 9, 75, 100 ] -> 7 + 100 = 107
+-> [ 4, 6, 9, 75, 107 ] ;
+BACK -> [ 4, 6, 7, 9, 75, 100 ] ;
+[ 4, 6, 7, 9, 75, 100 ] -> 6 + 100 = 106
+-> [ 4, 7, 9, 75, 106 ] ;
+[ 4, 7, 9, 75, 106 ] -> 4 + 106 = 110
+-> [ 7, 9, 75, 110 ] ;
+BACK -> [ 4, 6, 7, 9, 75, 100 ] ;
+[ 4, 6, 7, 9, 75, 100 ] -> 4 + 100 = 104
+-> [ 6, 7, 9, 75, 104 ] ;
+BACK -> [ 4, 6, 7, 9, 75, 100 ] ;
+[ 4, 6, 7, 9, 75, 100 ] -> 4 * 75 = 300
+-> [ 6, 7, 9, 100, 300 ] ;
+[ 6, 7, 9, 100, 300 ] -> 300 - 100 = 200
+-> [ 6, 7, 9, 200 ] ;
+[ 6, 7, 9, 200 ] -> 200 - 7 = 193
+-> [ 6, 9, 193 ] ;
+SUCCESS ;
+EXPR ((((4 * 75) - 100) - 7))
+
+
+
+
+                                                    25
+E   Model Training
+
+We train the model using standard token-level cross-entropy over the trace, with the problem specification
+masked from the loss. The trajectories themselves provide supervision for arithmetic and search behaviour
+(without additional losses that explicitly reward correct operations or other desired behaviours).
+We use digit-wise tokenisation, representing 899 as 8 9 9, so that a fixed vocabulary can express the larger
+values produced by intermediate calculations. For correctness direction analysis, the last token position
+within a given number is considered as representative of the entire number when varying the token position
+p (introduced in Section 3).
+In preliminary experiments, we trained the model directly on traces generated using these heuristics within
+a modified A* algorithm (see Appendix B.2). However, the model’s generated traces contained arithmetic
+errors, inconsistent states, and repetitive arithmetic operations despite stable training loss. We therefore
+include a pretraining phase, where the model is exposed to randomly generated exploratory traces containing
+valid arithmetic operations, state transitions, and backtracking, without requiring that they reach the target.
+This stage is intended to familiarise the model with valid trace structure before subsequent fine-tuning on
+A* solution traces.
+Below, Table 3 reports how reliably our model generates valid arithmetic operations, consistent state tran-
+sitions, and correct final expressions after each training stage.
+
+Table 3: The model achieves high arithmetic operation validity and state transition consistency, suggesting its
+competence. A final answer accuracy of (71%) provides a useful middle ground where performance is strong,
+while the remaining (29%) of traces provide enough negative examples to limit class imbalance during probe
+training and CAA construction. Pretraining results use 504 validation examples, and fine-tuning results use
+9,000 test examples (matching the corresponding data splits outlined in Appendix B.3 Table 2).
+
+                                                                                     After            After
+Metric                       What it measures                                     pretraining      fine-tuning
+
+Expression parseability      The final EXPR can be parsed                              95.63%           99.33%
+Arithmetic operation va-     A generated arithmetic operation is legal                 93.58%           96.37%
+lidity
+State consistency            The resulting state from a state transition cor-          92.93%           95.16%
+                             rectly reflects the arithmetic operation
+ Final answer
+                             The final EXPR evaluates to the target                    25.20%           71.12%
+  correctness
+
+
+
+
+                                                       26
+F      Discussions on Types of Linear Steering
+
+In which space can a steering direction be defined? Table 4 illustrates the distinction between parameter
+space and activation space using a task vector and the three activation-space directions we test:
+
+
+Table 4: Four constructions for linear intervention directions. Here, hi,p,c denotes the activation for example
+i at token position p and model component c, yi ∈ {0, 1} denotes the corresponding binary label, and θf t
+and θpre denote the parameters of the finetuned and pretrained model respectively. Here, M denotes the
+frozen model, v denotes the direction produced by each construction, b denotes the learned probe bias, with
+its joint optimisation omitted from the notation for brevity, ai denotes the target answer-token sequence for
+example i, and L denotes the classification loss for the probe or the answer token loss for direct optimisation.
+
+                   Parameter-                                           Mean-difference
+                                                                                                   Direct optimisation
+                   space task         Probe direction                 activation direction
+                                                                                                        direction
+                     vector                                                 (CAA)
+                                                       X                                                             X
+                                     vp,c = arg min         {                                       vp,c = arg min        {
+                                                   v                 vp,c = E[hi,p,c | yi = 1] −                 v
+Construction       v = θf t − θpre                      i                                                             i
+                                                                         E[hi,p,c | yi = 0]
+                                     L(yi , v ⊤ hi,p,c + b)}                                       L (M (hi,p,c + v), ai )}
+
+Space             Parameter space     Activation space                   Activation space            Activation space
+
+
+     I. Parameter-space task vectors: Task vectors measure the parameter difference between two models,
+        typically reflecting the changes introduced by task adaptation (Ilharco et al., 2023). We do not use
+        this approach, and instead focus on the activation-space constructions in Items II., III., and IV..
+        This is because the parameter difference is not conditioned on correctness and may therefore capture
+        broader task-related changes rather than correctness specifically. In particular, the direction vector
+        v = θf t − θpre is not defined at a specific token position p or model component c, and is therefore not
+        denoted vp,c like the activation-space methods.
+    II. Probe-based steering: A linear probe learns a discriminative direction that separates activations asso-
+        ciated with the two classes. The learned probing weight vector vp,c can then be used directly as an
+        intervention direction, as in prior work on properties such as truthfulness and sycophancy (Li et al.,
+        2023; Genadi et al., 2026).
+    III. Mean-difference activation steering: Contrastive Activation Addition constructs the steering direction
+         vp,c from the displacement between the mean activations of two classes (Rimsky et al., 2024). Related
+         approaches have been used to steer truthfulness and other high-level behaviours (Li et al., 2023;
+         Rimsky et al., 2024), as well as reasoning behaviours including uncertainty, backtracking, reflection,
+         and transition (Venhoff et al., 2025; Chen et al., 2025b; Zhuang et al., 2026). We compute these
+         directions at the same token positions and model components as the linear probes. This gives a direct
+         comparison between a discriminatively learned direction (in II above) and the corresponding difference
+         between class means.
+
+    IV. Direct optimisation activation steering: Unlike probe-based and mean-difference steering, this approach
+        does not derive its direction from a classifier or class-conditional activation statistics. Instead, it
+        backpropagates through the frozen model while updating only an additive activation-space vector vp,c
+        (Cao et al., 2024; Dunefsky & Cohan, 2025). In our setting, a reusable vector is optimised over many
+        training examples and their target answers ai , for a given token position and model component. This
+        provides a control for distinguishing failures of direction construction from broader limits of local
+        additive steering.
+
+
+
+
+                                                                27
+G     Direct Steering Vector Optimisation Details
+As discussed in Section 3 and Appendix Section F, direct optimisation provides an optimisation-based control
+experiment for comparison with probe- and CAA-based steering.
+
+G.1   Direct Steering Vector Optimisation Objective
+For direct optimisation, we freeze the model M and optimise only the additive vector,
+                                                X
+                                  opt
+                                 vp,c = arg min   Lans (M (hi,p,c + v), ai ) ,
+                                               v
+                                                   i
+
+where ai is the selected valid final answer token sequence. When the model’s generated expression is correct,
+we use that expression as ai . Otherwise, we use the corresponding A* reference expression. This avoids
+penalising valid expressions that differ syntactically from the reference.
+The loss is computed on ai conditioned on the model’s original generated prefix,
+                                                             |ai |
+                                                        1 X
+                      Lans (M (hi,p,c + v), ai ) = −               log pM (ai,t | ai,<t , hi,p,c + v) ,
+                                                       |ai | t=1
+where the fixed preceding prefix is omitted from the conditioning notation. Thus, optimising v maximises the
+mean log-probability assigned to the selected valid final answer tokens. We select the vector with the lowest
+loss on final answer tokens in the validation data, then evaluate whether it improves final answer correctness
+when the model generates a new response in the later steering experiments. Where multiple selected token
+positions from the same trace can contribute, examples are weighted so that each trace contributes equally,
+and we apply a small L2 penalty to v.
+
+G.2   Optimisation Convergence
+During direct optimisation, we evaluate the vector every 20 optimisation steps. At each validation point t,
+we measure the cosine similarity between the current vector and the vector from the preceding validation
+point, st = cos(vt , vt−20 ) . We treat a run as directionally stable when both the final value of st and its
+median over the final four validation intervals, corresponding to the last 80 optimisation steps, are at least
+0.999. Values close to 1 indicate that the vector’s orientation has stabilised even if its norm or validation
+loss continues to change.
+
+G.3   Supervision Signal
+Reachability has no equally direct objective because M never predicts whether a state is reachable. One
+option is to introduce a reachability classifier, but then direct optimisation would depend on a probe. Another
+option is to let v affect subsequent generation and supervise whether the resulting states remain reachable.
+Because reachability can change at every step, this becomes repeated supervision over the evolving trace
+rather than optimisation of a single local reachability direction.
+We therefore use final answer supervision for direct optimisation, while the probe and CAA constructions
+retain both reachability and final answer labels. SUCCESS remains eligible because EXPR follows it, while the
+final parenthesis of EXPR is excluded because the answer has already been produced.
+
+G.4   Gradient Considerations
+Backpropagation imposes a further constraint because direct optimisation requires a differentiable path
+from v to the logits for later answer tokens. In our four-layer model, interventions at layers 0 to 2 can
+still influence later tokens through subsequent attention layers, so ∂Lans /∂v ̸= 0. At layer 3 and the final
+hidden representation, no subsequent attention layer remains to carry the perturbation forward, giving
+∂Lans /∂v = 0. We therefore exclude these locations from direct optimisation, leaving 30 eligible model
+locations per token position rather than the 41 used for probe and CAA vectors. Probe and CAA vectors
+from the excluded locations are retained because they can still affect free generation by changing the next
+emitted token, even though this discrete path cannot carry gradients.
+
+
+                                                           28
+H    Additional Correctness Direction Results
+
+                                                                                                                    Final answer decodability with at most 8 BACKs
+                                                                                                   1.0
+                                                                                                                       Null / chance
+                                                                                                                       Attention heads
+                                                                                                   0.9                 Residual stream
+                                                                                                                       MLP output
+                                                                                                                       Final hidden
+
+
+
+
+                                                                        Test AUROC
+                                                                                                   0.8
+
+
+                                                                                                   0.7
+
+
+                                                                                                   0.6
+
+
+                                                                                                   0.5
+                                                                                                      0.0                     0.2             0.4              0.6            0.8             1.0
+                                                                                                                                       Normalised trace progress →
+
+
+Figure 9: As in Figure 2, final answer correctness becomes more decodable as generation progresses, even
+when we restrict traces to at most eight BACK transitions. This suggests that the increase is not primarily
+driven by traces with unusually frequent backtracking. Error bars show one standard deviation around the
+mean.
+
+
+
+                                                               Successive-position stability of final answer directions during operations
+                                                                                                                                          Probe          CAA         Direct
+                                                                    Attention heads                                                                                                 Residual stream
+                                           1.00
+
+
+
+
+      Successive-position stability S S
+                                           0.75
+                                           0.50
+                                           0.25
+                                           0.00
+                                          −0.25
+                                          −0.50
+                                          −0.75
+                                          −1.00
+                                           Before operand 1 Operand 1                   Operator                         Operand 2      Result       Before operand 1 Operand 1          Operator     Operand 2      Result
+                                             vs Operand 1 vs Operator                 vs Operand 2                       vs Result vs Resulting state vs Operand 1 vs Operator         vs Operand 2   vs Result vs Resulting state
+                                                                                                                                             MLP output
+                                                                                                               1.00
+
+
+
+
+                                                                          Successive-position stability S S
+                                                                                                               0.75
+                                                                                                               0.50
+                                                                                                               0.25
+                                                                                                               0.00
+                                                                                                              −0.25
+                                                                                                              −0.50
+                                                                                                              −0.75
+                                                                                                              −1.00
+                                                                                                               Before operand 1 Operand 1       Operator       Operand 2      Result
+                                                                                                                 vs Operand 1 vs Operator     vs Operand 2     vs Result vs Resulting state
+                                                                                                                                         Successive position pairs →
+
+Figure 10: We measure successive position stability (S S ) to examine whether final answer directions remain
+similar as the model constructs an arithmetic state transition. Probe and CAA final answer directions show
+high stability at attention heads, remaining similar across successive token positions. Directions obtained
+through direct optimisation show lower stability, while residual-stream and MLP directions are less stable
+or vary more in stability across positions. Lines show medians across locations within each component class,
+and shading shows interquartile ranges.
+
+
+
+
+                                                                                                                                                    29
+                                                                                Successive-position stability of reachability directions during operations
+                                                                                                                             Probe         CAA
+                                                                                   Attention heads                                                              Residual stream
+                                       1.00
+
+
+
+
+  Successive-position stability S S
+                                       0.75
+                                       0.50
+                                       0.25
+                                       0.00
+                                      −0.25
+                                      −0.50
+                                      −0.75
+                                      −1.00
+                                       Before operand 1 Operand 1                        Operator      Operand 2      Result       Before operand 1 Operand 1        Operator      Operand 2      Result
+                                         vs Operand 1 vs Operator                      vs Operand 2    vs Result vs Resulting state vs Operand 1 vs Operator       vs Operand 2    vs Result vs Resulting state
+                                                                                      MLP output                                                                  Final hidden
+                                       1.00
+
+
+
+
+  Successive-position stability S S
+                                       0.75
+                                       0.50
+                                       0.25
+                                       0.00
+                                      −0.25
+                                      −0.50
+                                      −0.75
+                                      −1.00
+                                       Before operand 1 Operand 1                        Operator      Operand 2      Result       Before operand 1 Operand 1        Operator      Operand 2      Result
+                                         vs Operand 1 vs Operator                      vs Operand 2    vs Result vs Resulting state vs Operand 1 vs Operator       vs Operand 2    vs Result vs Resulting state
+                                               Successive position pairs →
+Figure 11: We measure successive position stability (S S ) to examine how reachability directions change as
+an arithmetic state transition is constructed. Probe and CAA reachability directions remain similar across
+successive token positions at attention heads, with lower stability in other model components. Successive
+position stability for CAA directions at the final hidden representation approaches zero at later transitions.
+Lines show medians across locations within each component class, and shading shows interquartile ranges.
+
+
+                                                                                                          Cross-label stability across operation positions
+                                                                                                                                Probe         CAA
+                                                                                 Attention heads                            Residual stream                               MLP output
+                                                                          1.0
+
+
+
+
+                                             Cross-label stability S L
+                                                                          0.5
+
+                                                                          0.0
+
+                                                                         −0.5
+
+                                                                   −1.0
+                                                                       ore       d 1 tor d 2     ul t i ng         ore     d 1 tor d 2     ul t i ng         ore     d 1 tor d 2     ul t i ng
+                                                                    Bef nd 1peran Opera peran Res Resultstate Bef nd 1peran Opera peran Res Resultstate Bef nd 1peran Opera peran Res Resultstate
+                                                                      a
+                                                                     r O               O                          a
+                                                                                                                 r O             O                          a
+                                                                                                                                                           r O             O
+                                                                  ope                                         ope                                       ope
+                                                   Token position →
+Figure 12: Cross label stability (S L ) measures whether next-state reachability and final answer correctness
+are associated with similar directions at the same token position and model location. CAA generally yields
+higher cross label stability than linear probes, particularly at attention heads and the residual stream,
+although the two correctness labels do not share an identical direction. Lines show median cosine similarity
+within each component class, and shading shows interquartile ranges.
+
+
+
+
+                                                                                                                                30
+                                                                               Direct Optimisation in the Probe–CAA span
+                                       Attention heads                                        Residual stream                                         MLP output
+                          1.0                 Direct Optimisation directions                         Direct Optimisation directions                      Direct Optimisation directions
+                                              Random unit-vector baseline                            Random unit-vector baseline                         Random unit-vector baseline
+
+                          0.8
+
+
+   Cross-method
+                          0.6
+
+
+stability (Type 2) S M2
+                          0.4
+
+                          0.2
+
+                          0.0
+                             −1.0    −0.5      0.0          0.5           1.0       −1.0    −0.5      0.0          0.5           1.0   −1.0    −0.5       0.0          0.5           1.0
+                                    Probe–CAA cross-method                                 Probe–CAA cross-method                             Probe–CAA cross-method
+                                      stability (Type 1) S M1                                stability (Type 1) S M1                            stability (Type 1) S M1
+
+Figure 13: Plotting cross method stability Type 2 (S M2 ) against probe-CAA cross method stability Type
+1 (S M1 ) reveals that the strongest agreement with direct optimisation is concentrated at a small subset of
+attention head locations. S M2 measures how much of a direct optimisation direction lies within the plane
+spanned by the linear probe and CAA, even when its cosine similarity with either vector individually is low.
+Some attention head directions have substantial projections onto this plane, while projections at residual
+streams and MLP outputs remain close to the random baseline. Each point compares directions at the same
+token position and model location. Dashed lines show median projections of random unit vectors.
+
+
+
+
+                                                                                                                         31
+ I                      Additional Causal Steering Analyses
+
+
+
+                                                                                            Effects of single, repeated, and multipoint steering
+                                                                                                   Probe           CAA           Direct            No changes
+                                                                       Next-state reachability                                                                Final answer correctness
+
+
+
+
+Changed test problems
+                                                                   1                    1                     1                80
+                         1                                                                                                     60
+                                                                                                                               40                                                                  22      23        25
+                                                                                                                               20                  3      6          10       7      9
+                         0                                                                                                      0         −2      −2     −1                  −5
+                                                                                                                              −20                                    −6            −10                    −17
+                                                                                                                              −40                                                                  −39
+                        −1                                                                                                    −60
+                                                                                                                              −80                                                                                −70
+                                                          Single               Repeated               Multipoint                                Single                    Repeated                   Multipoint
+                                                                                                              Intervention schedule
+ Figure 14: Steering more frequently changes more outcomes, but does not consistently improve them. The
+ largest increases in the number of worsened outcomes occur when steering is applied at multiple positions.
+ Single steering acts before the first arithmetic state transition, repeated steering acts before every arithmetic
+ state transition, and multipoint steering additionally acts after resulting and restored states, with settings
+ chosen separately for each position. The left panel shows next-state reachability and the right panel shows
+ final answer correctness. Positive bars count problems improved, while negative bars count problems wors-
+ ened. Each setting is evaluated on 512 test problems, with and without steering.
+
+
+
+                                                                                                      Effects of reversing CAA directions
+                                                                           Next-state reachability                                                         Final answer correctness
+                                                                                                                                          ↑+6
+                                                                                                                                  6       ↓−1
+                                                                                                                                  5
+
+
+
+
+                             Changed test problems
+                                                      0                                                                                         ↑+5      ↑+6          ↑+4
+                                                                                                                                  4             ↓−2      ↓−3          ↓−1                ↑+4 ↑+5
+                                                                                                                                  3                            ↑+4                       ↓−2 ↓−3         ↑+4
+                                                                                                                                  2                            ↓−3                                       ↓−3
+                                                                                                                                  1
+                                                                                                                                  0
+                                                                                                                                 −1
+                                                                                                                                                                             ↑+2
+                                                     −1       CAA direction (+β)                                                 −2                                          ↓−3
+                                                              Reversed CAA direction (−β)                                        −3            CAA direction (+β)
+                                                                                                              ↑+0 ↑+0                                                                                          ↑+3
+                                                              No changes                                      ↓−1 ↓−1            −4            Reversed CAA direction (−β)                                     ↓−6
+
+                                            d               d             r           d              lt                                      d               d             r           d              lt
+                                        eran            eran        erato         eran          Resu±2                                   eran            eran        erato         eran          Resu±2
+                             e first o=p±0.125First oβp=±0.25 O=p±0.12e5cond o, pβ=±0.5       s , β=                          e first o=p±0.125First oβp=±0.25 O=p±0.12e5cond o, pβ=±0.5       s , β=
+                            r
+                        Befohead, β 8 heads,                            S eads             ad                                r
+                                                                                                                         Befohead, β 8 heads,                            S eads             ad
+                                                             ads,                      8 he                                                                   ads,                      8 he
+                                                                  β                                                                                                β
+                          1                              4 he           2h                                                 1                              4 he           2h
+
+                                                  Intervention position
+ Figure 15: We reverse the CAA sign chosen using validation data to test whether the opposite direction
+ reverses its effect on next-state reachability and final answer correctness. Bar heights show the number of
+ problems improved minus the number worsened, with annotations reporting both counts. Both signs yield
+ identical counts for next-state reachability. For final answer correctness, the validation-selected sign yields
+ more correct answers in four settings and the same number in the fifth.
+
+
+
+
+                                                                                                                         32
+

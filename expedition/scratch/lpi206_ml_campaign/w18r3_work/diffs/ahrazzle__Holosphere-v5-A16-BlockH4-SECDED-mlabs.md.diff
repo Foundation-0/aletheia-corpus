@@ -1,0 +1,140 @@
+--- ahrazzle/Holosphere-v5-A16-BlockH4-SECDED-mlabs:before
++++ ahrazzle/Holosphere-v5-A16-BlockH4-SECDED-mlabs:after
+@@ -7,6 +7,6 @@
+   - en
+ tags:
+-  - siliquant
+-  - silisphere
++  - moissanite-labs
++  - holosphere
+   - holosphere
+   - aletheia
+@@ -21,5 +21,5 @@
+ <p align="center">
+   <a href="https://huggingface.co/ahrazzle/Holosphere-v5-A16-BlockH4-SECDED-mlabs">Hugging Face</a> |
+-  <a href="https://huggingface.co/collections/ahrazzle/siliquant-flagships-6b09fd348ec8b911eb469008">Collection</a> |
++  <a href="https://huggingface.co/collections/ahrazzle/best-in-class-custom-stack-6b09fd348ec8b911eb469008">Collection</a> |
+   <a href="https://github.com/Moissanite-Labs/holosphere">GitHub</a> |
+   <a href="https://huggingface.co/ahrazzle/Holosphere-v5-A16-BlockH4-SECDED-mlabs/blob/main/LICENSE">License</a>
+@@ -29,9 +29,9 @@
+ </p>
+ 
+-# SiliSphere (`HoloSphere-V5` 15M)
++# Holosphere-v5-A16-BlockH4-SECDED-mlabs
+ 
+ ## In plain words
+ 
+-SiliSphere is a tiny byte-level language model with 15 million parameters, trained from scratch, that predicts the next byte of text and is built to test a geometric idea: a transformer whose vocabulary is a set of directions on a hypersphere instead of a large lookup table. It is the V5 generation of the HoloSphere line and improves slightly on HoloSphere-V4 15M on the same held-out split, reaching 2.7350 bits per byte (perplexity 6.658) against 2.7412 bits per byte (perplexity 6.686). It is meant for research evaluation and for reproducing bare-metal `sm_86` experiments on lattice quantization, error-correcting codes and integrity checks, not for production use or conversation: at this size it produces short byte sequences of limited quality. Running it needs an NVIDIA Ampere GPU (`sm_86`; the published numbers come from an RTX 3080 Laptop with 8 GiB) or the bundled CPU reference path, plus PyTorch and safetensors. The honest trade-off is that the quality gain over the previous version is small, 0.0062 bits per byte, and the release's own preregistered gate failed on two hardware targets: batch-16 scaling reached `3.919x` instead of `>= 4.0x`, and the Woodbury adapter overhead was `3.245%` instead of `<= 3.0%`.
++Holosphere-v5-A16-BlockH4-SECDED-mlabs is a tiny byte-level language model with 15 million parameters, trained from scratch, that predicts the next byte of text and is built to test a geometric idea: a transformer whose vocabulary is a set of directions on a hypersphere instead of a large lookup table. It is the V5 generation of the HoloSphere line and improves slightly on HoloSphere-V4 15M on the same held-out split, reaching 2.7350 bits per byte (perplexity 6.658) against 2.7412 bits per byte (perplexity 6.686). It is meant for research evaluation and for reproducing bare-metal `sm_86` experiments on lattice quantization, error-correcting codes and integrity checks, not for production use or conversation: at this size it produces short byte sequences of limited quality. Running it needs an NVIDIA Ampere GPU (`sm_86`; the published numbers come from an RTX 3080 Laptop with 8 GiB) or the bundled CPU reference path, plus PyTorch and safetensors. The honest trade-off is that the quality gain over the previous version is small, 0.0062 bits per byte, and the release's own preregistered gate failed on two hardware targets: batch-16 scaling reached `3.919x` instead of `>= 4.0x`, and the Woodbury adapter overhead was `3.245%` instead of `<= 3.0%`.
+ 
+ | Quick read | Result |
+@@ -42,5 +42,5 @@
+ | Speed | `3,678.63 tok/s` at `B=1`; `14,418.36 tok/s` at `B=16` |
+ | Quality vs baseline | `2.7350` BPB / `6.658` PPL vs `HoloSphere-V4 15M` `2.7412` BPB / `6.686` PPL |
+-| Quantization | `SiliQuant A_16` over `54` linear layers (`936,960` blocks, `0` syndrome errors) |
++| Quantization | `A_16` over `54` linear layers (`936,960` blocks, `0` syndrome errors) |
+ | Integrity | `Hamming(72, 64)` SECDED with fail-closed rollback, plus an on-device `IRIS` digest watchdog |
+ | Licence | Apache 2.0 |
+@@ -48,5 +48,5 @@
+ ### What is new here, in simple terms
+ 
+-- **`SiliQuant A_16` lattice quantization.** Weights are rounded to the nearest point of a fixed 16-dimensional lattice, `A_16 = 2 Z^16 + C_[16,11,4]`, rather than to a plain 4-bit grid. It is like snapping values to a dense honeycomb instead of widely spaced grid lines, so the rounded weight stays closer to the original at the same bit cost.
++- **`A_16` lattice quantization.** Weights are rounded to the nearest point of a fixed 16-dimensional lattice, `A_16 = 2 Z^16 + C_[16,11,4]`, rather than to a plain 4-bit grid. It is like snapping values to a dense honeycomb instead of widely spaced grid lines, so the rounded weight stays closer to the original at the same bit cost.
+ - **`Block-H4` Hadamard rotation.** Before rounding, each 16-weight block is rotated by an orthogonal transform that spreads outliers across the block, the way turning a lopsided pile of sand makes it lie flatter. It was chosen over `Sloane Had.16.3` on a separate calibration split, not on the evaluation data.
+ - **Vocabulary on the sphere, with no dense table.** The 256 byte tokens plus 4 special tokens are represented as 260 pairwise orthogonal unit vectors generated analytically, and the output head's factors are streamed into shared memory. No large learned embedding table has to sit in GPU memory.
+@@ -58,5 +58,5 @@
+ 
+ 
+-**SiliSphere (`HoloSphere-V5` 15M)** is an Apache-2.0, from-scratch bare-metal `sm_86` $SU(2) \cong S^3$ hypersphere byte-level language model (`D=512, H=16, L=6, d_ff=800`, `15,142,912` effective parameters) unifying zero-dense-HBM-vocab geometry (`0 B` input table, `33,280 B` `Monarch-3` FP16 head factors streamed to SMEM), `SiliQuant A_16` Extended Hamming `[16, 11, 4]` quantization, full-tile 64-bit `Hamming(72, 64)` SECDED error correction with fail-closed rollback, and an on-device `Murmur3-fmix32` (`sum, xor`) `IRIS` arena watchdog (paired with IEEE CRC-32 `.slhs` header/payload verification).
++**Holosphere-v5-A16-BlockH4-SECDED-mlabs (`HoloSphere-V5` 15M)** is an Apache-2.0, from-scratch bare-metal `sm_86` $SU(2) \cong S^3$ hypersphere byte-level language model (`D=512, H=16, L=6, d_ff=800`, `15,142,912` effective parameters) unifying zero-dense-HBM-vocab geometry (`0 B` input table, `33,280 B` `Monarch-3` FP16 head factors streamed to SMEM), `A_16` Extended Hamming `[16, 11, 4]` quantization, full-tile 64-bit `Hamming(72, 64)` SECDED error correction with fail-closed rollback, and an on-device `Murmur3-fmix32` (`sum, xor`) `IRIS` arena watchdog (paired with IEEE CRC-32 `.slhs` header/payload verification).
+ 
+ * **Zero-Dense-HBM Vocabulary Geometry** – Generates `260/260` pairwise orthogonal unit basis vectors via `H_2 x (H_256 x bent4)` (`0/4` special-token aliases across `BOS=256..UNK=259`, `max_offdiag_dot=0`, strict `BOS=256` & bounds enforcement across all batch rows `0 <= b < B`) paired with a streaming shared-memory `V5B Monarch-3` (`16x32 -> 16x16 -> 16x16`) CTA head (`0 B` learned input table / dense `512x256` HBM projection; `33,280 B` FP16 factors streamed to `22,528 B` SMEM).
+@@ -66,15 +66,15 @@
+ ## **Models Overview**
+ 
+-All `54` quantized linear layers (`936,960` 16-weight blocks, `0` syndrome errors) are packed in `A_16 = 2 Z^16 + C_{[16,11,4]}` (`SiliQuant A_16` with `Block-H4` Hadamard rotation, selected over `Sloane Had.16.3` on a strictly disjoint calibration split). Each of the `6` recurrent layers combines exact rational `Cayley-SU(2)` holonomy (`norm_drift = 1.172e-7`), an `FP32` `32x32` `S_fast` delta-rule state, an `8`-slot `V_ring` (`t0=0, t1=0` causal lookahead constraint), `SwiGLU` FFN (`d_ff=800`), a hoisted `256 B` `8x8` rank-4 Cayley–Woodbury adapter (`norm_drift = 1.709e-8`), and a `LoopCD-Hidden` recurrent guard (calibrated to `K=1, omega=0.0`). All `14/14` CUDA kernels across both the verification bench and shared library compile under `nvcc --Werror all-warnings` at `<= 40` registers (`<= 48` cap), `0 B` stack, `0 B` local/spill, `0` `LDL`/`STL` instructions, `0`-ULP `tree_reduce` (`0.0` diff across 4 multi-scale vectors), and `0 B` coarse `cudaMemGetInfo` delta over `1,000` CUDA Graph decode steps (pre-allocated arena post-instantiation).
++All `54` quantized linear layers (`936,960` 16-weight blocks, `0` syndrome errors) are packed in `A_16 = 2 Z^16 + C_{[16,11,4]}` (`A_16` with `Block-H4` Hadamard rotation, selected over `Sloane Had.16.3` on a strictly disjoint calibration split). Each of the `6` recurrent layers combines exact rational `Cayley-SU(2)` holonomy (`norm_drift = 1.172e-7`), an `FP32` `32x32` `S_fast` delta-rule state, an `8`-slot `V_ring` (`t0=0, t1=0` causal lookahead constraint), `SwiGLU` FFN (`d_ff=800`), a hoisted `256 B` `8x8` rank-4 Cayley–Woodbury adapter (`norm_drift = 1.709e-8`), and a `LoopCD-Hidden` recurrent guard (calibrated to `K=1, omega=0.0`). All `14/14` CUDA kernels across both the verification bench and shared library compile under `nvcc --Werror all-warnings` at `<= 40` registers (`<= 48` cap), `0 B` stack, `0 B` local/spill, `0` `LDL`/`STL` instructions, `0`-ULP `tree_reduce` (`0.0` diff across 4 multi-scale vectors), and `0 B` coarse `cudaMemGetInfo` delta over `1,000` CUDA Graph decode steps (pre-allocated arena post-instantiation).
+ 
+ | Property | Specification |
+ | :--- | :--- |
+ | **Architecture / Scale** | From-scratch `HoloSphere-V5` (`D=512, H=16, L=6, d_ff=800`, `15,142,912` effective params) |
+-| **Format / Recipe** | `SiliQuant A_16` (`Block-H4`, `had_mode=0`, `16`-weight group) + `slhs` bare-metal arena |
++| **Format / Recipe** | `A_16` (`Block-H4`, `had_mode=0`, `16`-weight group) + `slhs` bare-metal arena |
+ | **Quantized Linear Layers** | `54` layers (`936,960` blocks, `0` syndrome errors) |
+ | **Error-Correcting Code** | Full-tile 64-bit `Hamming(72, 64)` SECDED + on-device `Murmur3-fmix32` (`sum, xor`) `IRIS` watchdog (IEEE CRC-32 `.slhs` header/payload) |
+-| **Checkpoints (`safetensors` / `.slhs`)** | `model.safetensors`: `9,020,624 B` (`8.60 MiB`) · `silisphere_v5_15m.slhs`: `9,942,656 B` (`9.48 MiB`) |
++| **Checkpoints (`safetensors` / `.slhs`)** | `model.safetensors`: `9,020,624 B` (`8.60 MiB`) · `*.slhs`: `9,942,656 B` (`9.48 MiB`) |
+ | **Verified `model.safetensors` SHA-256** | `a951e07b5c33c66d8ff37f738c2c3c028d541d0c8c44f5d080f998f4c04a0da3` |
+-| **Verified `silisphere_v5_15m.slhs` SHA-256** | `5e59786b83e814909368198a366fc071b36c9887b06b35a12b20ac91abf61b3a` |
++| **Verified `*.slhs` SHA-256** | `5e59786b83e814909368198a366fc071b36c9887b06b35a12b20ac91abf61b3a` |
+ 
+ ## **Benchmark Results & Pareto Evaluations**
+@@ -85,7 +85,7 @@
+ | :--- | :---: | :---: | :--- |
+ | `HoloSphere-V4 15M` (Baseline, identical split) | `1.9001` / `2.7412` / `6.686` | — | Live baseline on identical split |
+-| **`SiliSphere` (`Block-H4`, `K=1`, `wb=1`)** | **`1.8958`** / **`2.7350`** / **`6.658`** | `cal_bpb=2.2554`; `B=1` parity `2.084e-4` (`32/32`) | `9,020,624 B` `.safetensors` |
+-| `SiliSphere` (`Sloane Had.16.3` candidate) | — | `cal_bpb=2.2621` (`17.52 dB` SQNR) | Rejected on `cal` (`Block-H4` won) |
+-| `SiliSphere` (`B=16, K=1, wb=1`) | — | `B=16` parity `2.632e-4` (`256/256`); `4/4` `B=16` SEC `0.0` | `3.919x` speedup vs `B=1` (below `4.0x` gate) |
++| **`Holosphere-v5-A16-BlockH4-SECDED-mlabs` (`Block-H4`, `K=1`, `wb=1`)** | **`1.8958`** / **`2.7350`** / **`6.658`** | `cal_bpb=2.2554`; `B=1` parity `2.084e-4` (`32/32`) | `9,020,624 B` `.safetensors` |
++| `Holosphere-v5-A16-BlockH4-SECDED-mlabs` (`Sloane Had.16.3` candidate) | — | `cal_bpb=2.2621` (`17.52 dB` SQNR) | Rejected on `cal` (`Block-H4` won) |
++| `Holosphere-v5-A16-BlockH4-SECDED-mlabs` (`B=16, K=1, wb=1`) | — | `B=16` parity `2.632e-4` (`256/256`); `4/4` `B=16` SEC `0.0` | `3.919x` speedup vs `B=1` (below `4.0x` gate) |
+ 
+ ### **Energy Efficiency & Power Profile**
+@@ -116,19 +116,21 @@
+ 
+ ```bash
+-hf download ahrazzle/Holosphere-v5-A16-BlockH4-SECDED-mlabs --local-dir ./SiliSphere
+-cd ./SiliSphere
++hf download ahrazzle/Holosphere-v5-A16-BlockH4-SECDED-mlabs --local-dir ./Holosphere-v5-A16-BlockH4-SECDED-mlabs
++cd ./Holosphere-v5-A16-BlockH4-SECDED-mlabs
+ sha256sum -c SHA256SUMS
+-python3 -B run_e2e_inference.py --model-dir . --verify --generate --prompt "The SiliSphere manifold:" --max-new-bytes 24
++python3 -B run_e2e_inference.py --model-dir . --verify --generate --prompt "The Holosphere-v5-A16-BlockH4-SECDED-mlabs manifold:" --max-new-bytes 24
+ ```
+ 
+-Load programmatically via the bundled standalone `modeling_silisphere_v5.py`:
++Load programmatically via the bundled standalone `modeling_*.py`:
+ 
+ ```python
+ import torch
+-from modeling_silisphere_v5 import BOS_ID, HoloSphereV5ForCausalLM
++import glob, importlib
++_modeling = importlib.import_module(glob.glob("modeling_*.py")[0][:-3])
++BOS_ID, HoloSphereV5ForCausalLM = _modeling.BOS_ID, _modeling.HoloSphereV5ForCausalLM
+ 
+ device = "cuda:0" if torch.cuda.is_available() else "cpu"
+ model = HoloSphereV5ForCausalLM.from_pretrained(".", device=device, strict_syndrome=True)
+-generated = model.generate_bytes(b"The SiliSphere manifold:", max_new_bytes=32, temperature=0.0, seed=42)
++generated = model.generate_bytes(b"The Holosphere-v5-A16-BlockH4-SECDED-mlabs manifold:", max_new_bytes=32, temperature=0.0, seed=42)
+ print(generated.decode("utf-8", errors="replace"))
+ ```
+@@ -142,5 +144,5 @@
+ ```
+ 
+-`run_e2e_inference.py --verify` fails closed if `verification_receipt.json` is absent or if either `model.safetensors` or `silisphere_v5_15m.slhs` disagrees with its pinned SHA-256 digest, checks all `936,960` `[16, 11, 4]` Extended Hamming weight blocks for `0` syndrome errors, and verifies finite logits under the `BOS=256` input contract.
++`run_e2e_inference.py --verify` fails closed if `verification_receipt.json` is absent or if either `model.safetensors` or `*.slhs` disagrees with its pinned SHA-256 digest, checks all `936,960` `[16, 11, 4]` Extended Hamming weight blocks for `0` syndrome errors, and verifies finite logits under the `BOS=256` input contract.
+ 
+ </details>
+@@ -164,9 +166,9 @@
+ | Stack Layer | Component | Role in This Release | Public Repository |
+ | :--- | :--- | :--- | :--- |
+-| **Model & Engine Source** | **HoloSphere** | `SiliSphere (HoloSphere-V5)` CUDA/C++20 kernels, PyTorch reference, & CPU/SASS verifiers | [`Moissanite-Labs/holosphere`](https://github.com/Moissanite-Labs/holosphere) |
+-| **Lattice Quantization & ECC** | **SiliQuant** | `[16, 11, 4]` Extended Hamming `A_16` + `Block-H4` quantization | [`Moissanite-Labs/siliquant`](https://github.com/Moissanite-Labs/quant) |
+-| **Bare-Metal Silicon Kernels** | **SiliKernels** | Zero-spill Ampere `sm_86` CUDA/PTX kernel architecture | [`Moissanite-Labs/silikernels`](https://github.com/Moissanite-Labs/kernels) |
++| **Model & Engine Source** | **HoloSphere** | `Holosphere-v5-A16-BlockH4-SECDED-mlabs (HoloSphere-V5)` CUDA/C++20 kernels, PyTorch reference, & CPU/SASS verifiers | [`Moissanite-Labs/holosphere`](https://github.com/Moissanite-Labs/holosphere) |
++| **Lattice Quantization & ECC** | **Moissanite Quant** | `[16, 11, 4]` Extended Hamming `A_16` + `Block-H4` quantization | [`Moissanite-Labs/quant`](https://github.com/Moissanite-Labs/quant) |
++| **Bare-Metal GPU Kernels** | **Moissanite Kernels** | Zero-spill Ampere `sm_86` CUDA/PTX kernel architecture | [`Moissanite-Labs/kernels`](https://github.com/Moissanite-Labs/kernels) |
+ | **Verified Zero-Spill Compiler** | **HoloEmit** | Formally verified pure-`Init` `Lean 4.36.0` invariants for zero-spill `sm_86` kernels | [`Moissanite-Labs/holoemit`](https://github.com/Moissanite-Labs/holoemit) |
+-| **Metrology & Telemetry** | **SiliSense** | Pure-stdlib silicon physics metrology & `.sys` hardware fault-canary telemetry | [`Moissanite-Labs/silisense`](https://github.com/Moissanite-Labs/sense) |
++| **Metrology & Telemetry** | **Moissanite Sense** | Pure-stdlib hardware physics metrology & `.sys` hardware fault-canary telemetry | [`Moissanite-Labs/sense`](https://github.com/Moissanite-Labs/sense) |
+ | **Verification & Audit Harness** | **Aletheia** | Isolated execution parity, mutation auditing, & safety/leak scanning | [`Foundation-0/aletheia`](https://github.com/Foundation-0/aletheia) |
+ | **Five-Layer Stack Blueprint** | **Siliconcordat** | Open L1–L5 stack specification ([`loom`](https://github.com/siliconcordat/loom) · [`weft`](https://github.com/siliconcordat/weft) · [`warp`](https://github.com/siliconcordat/warp) · [`exo`](https://github.com/siliconcordat/exo) · [`mde`](https://github.com/siliconcordat/mde)) | [`siliconcordat/.github`](https://github.com/siliconcordat/.github) |
+@@ -182,6 +184,6 @@
+ 
+ ```bibtex
+-@misc{moissanitelabs2026silisphere,
+-  title={SiliSphere (HoloSphere-V5 15M)},
++@misc{moissanitelabs2026holosphere,
++  title={Holosphere-v5-A16-BlockH4-SECDED-mlabs (HoloSphere-V5 15M)},
+   author={Moissanite Labs and Foundation-0},
+   year={2026},

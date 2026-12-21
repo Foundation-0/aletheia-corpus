@@ -1,30 +1,43 @@
-# Delta Summary — 2026-12-20T20:06:52.873292Z
+# Delta Summary — 2026-12-21T01:58:57Z
 
-Window: `2026-12-20T18:00:02Z` → `2026-12-20T20:06:52.873292Z` (~2h). Baseline open-PR counts: fc 1605, atlas 24844 (earlier baseline 23447 → **+1422**).
+Window: `2026-12-20T23:59:33Z` → `2026-12-21T01:58:57Z`
 
-## Exact counts
-| Repo | New commits | Newly merged PRs | Newly opened PRs | Open PRs updated | Total open PRs (delta) |
-|---|---|---|---|---|---|
-| formal-conjectures | 0 | 1 | 4 | 24 | 1607 (+2) |
-| atlas-lean | 0 | 0 | 14 | 200 | 24869 (+25) |
+**google-deepmind/formal-conjectures** — new commits: 0, newly merged PRs: 3, open PRs updated: 8 (new: 1), total open: 1605
+**facebookresearch/atlas-lean** — new commits: 0, newly merged PRs: 0, open PRs updated: 100 (new: 1), total open: 24865
 
-Open PR velocity: fc +2 / 2h; atlas +25 / 2h (~+300/day pace vs 23447 baseline).
+**Collision Alerts: 0**
 
-## Collision Alerts
-**0** — no touches of Erdős targets #151/#195/#243/#273/#311/#361/#600/#616/#628/#642/#644/#686/#1056/#1082 or tracked pillars.
+## Top High-Signal Items
 
-## Top high-signal items
-- [fc] merged PR #9681: feat: add FormalConjecturesFrontier for non-Mathlib dependencies
-- [fc] new open PR #10980: Formalize Hilbert's twelfth problem and the Stark conjectures
-- [fc] new open PR #10978: feat(ErdosProblems/943): add a lower bound and two conditional rates for the exponent
-- [fc] updated open PR #9918: Add Behrend’s lower bound for Erdős #139
-- [fc] updated open PR #9593: feat(Millennium/RiemannHypothesis): prove ERH for ℚ is RH, and add the abelian case
-- [atlas] new open PR #61495: Mathlib cards: cliques in simple graphs
-- [atlas] new open PR #61500: Mathlib cards: enumerating walks of a prescribed length in simple graphs
-- [atlas] updated open PR #40303: Determine when a passed tape audit raises held-out error
-- [atlas] updated open PR #40304: Compute normal generators and their trace duals in a biquadratic field
+- [new open] google-deepmind/formal-conjectures PR #10994: feat(ErdosProblems): add Erdős Problem 1012 and link PALOMAR-2026-12-20-000115 (TWildberger)
+- [new open] facebookresearch/atlas-lean PR #61526: Filled cofiber squares, pasting and coefficient cubes (toskua)
+- [merged] google-deepmind/formal-conjectures PR #7725: docs(OEIS/111291): cite claimed proof of colton_conjecture and fix a theorem number (leandrejack-afk)
+- [merged] google-deepmind/formal-conjectures PR #8049: feat(Kourovka/20_15): add Problem 20.15 (sunnylovelyday)
+- [merged] google-deepmind/formal-conjectures PR #3807: feat: Formalize Degree-1 Fourier Weight Conjecture (O'Donnell) (AlexeyMilovanov)
 
 ## Next-sweep watermark
-- fc: main `25efabe072ae`, latest merged PR #10736, latest open PR #10981, total open 1607
-- atlas: main `696b1189bef6`, latest merged PR #55991, latest open PR #61501, total open 24869
-- timestamp: `2026-12-20T20:06:52.873292Z`
+```json
+{
+  "baseline": "2026-12-20T23:59:33Z",
+  "generated": "2026-12-21T01:58:57Z",
+  "previous_generated": "2026-12-20T23:59:33Z",
+  "repos": {
+    "fc": {
+      "repo": "google-deepmind/formal-conjectures",
+      "latest_main_sha": "280e5a84ca27025aa43f8cc96d3ff972b7f4a3d6",
+      "latest_merged_pr": 8049,
+      "latest_open_pr": 10994,
+      "total_open_prs": 1605,
+      "timestamp": "2026-12-21T01:58:57Z"
+    },
+    "atlas": {
+      "repo": "facebookresearch/atlas-lean",
+      "latest_main_sha": "696b1189bef69016b9ea711fa068979f635f58c8",
+      "latest_merged_pr": null,
+      "latest_open_pr": 61526,
+      "total_open_prs": 24865,
+      "timestamp": "2026-12-21T01:58:57Z"
+    }
+  }
+}
+```

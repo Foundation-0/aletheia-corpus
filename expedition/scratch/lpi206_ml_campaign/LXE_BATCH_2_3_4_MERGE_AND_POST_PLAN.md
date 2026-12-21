@@ -5,6 +5,8 @@ Once your team reviews and merges the `Moissanite-Labs` PRs below (and notifies 
 
 Source audit: `scratch/lpi206_ml_campaign/REPORT_W12D_MOISSANITE_TO_LXE_RETROACTIVE.md` · `RECEIPT_W12D_MOISSANITE_LXE.md`.
 
+> Naming note (W18-R2, LPI-218): `Moissanite-Labs/siliquant` is now `Moissanite-Labs/quant` and `Moissanite-Labs/silikernels` is now `Moissanite-Labs/kernels`; the links below still redirect. Full audit: `scratch/lpi206_ml_campaign/RENAME_EXECUTION_LOG_W18R2.json`.
+
 ---
 
 ## Batch 2 — CPU Packed Lattice Quantization (2 entries)

@@ -1,0 +1,11 @@
+# W18-A4 receipt — INCOMPLETE
+- Single guarded -I -B run failed Base batched/unbatched logit parity: max 0.00009632110595703125 > 1e-5 across 142 prompts.
+- Full two-model runtime target unsupported: Base FP32 prose + arithmetic forwards 56.526 s, before scoring.
+- Base cache from h_23 and h_26: max logits and hidden differences 0 for prose and arithmetic.
+- Base FP32 NLL/PPL/arithmetic: 3.3990171515020946 / 29.934664344462103 / 140/142.
+- Base isolated/E2/E3: NOT MEASURED.
+- Instruct FP32/isolated/E2/E3: NOT MEASURED.
+- Complete 3× R4 SHA-256: NOT AVAILABLE; only one guarded run attempted and it failed.
+- Bare asserts: 0, verified by AST.
+- T4 for all W18-A4 isolated/E2/E3 comparisons: OPEN_BOUNDARY.
+- W18-A3 prior Base results are reported separately in the report; they do not establish W18-A4 replication.

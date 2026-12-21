@@ -6289,7 +6289,7 @@ All four blobs at `00c2c529` matched the earlier portal. Convergences and Smith 
 
 ### LPI-195 — DAZE image 3 · Occupation, winding and physical registration (2026-12-20T06:39:30Z)
 
-The source is `[REDACTED_SECRET:unix_home_path]/Documents/aletheia/share/12-18/3/image.jpg` with the 53-page PDF and the 12-19 core archive. All 233 regular tar members matched the existing extraction. The PDF supplies compensated continuation and a separate fixed Green determinant. The archive supplies the orbit-to-occupation trace formula and the nonzero scalar null vector $(1,1)$. The prime spike lies in $\ell^2$ precisely on the strict right within $\Re s>0$, where the return contracts.
+The source is `Documents/aletheia/share/12-18/3/image.jpg (under the user home directory)` with the 53-page PDF and the 12-19 core archive. All 233 regular tar members matched the existing extraction. The PDF supplies compensated continuation and a separate fixed Green determinant. The archive supplies the orbit-to-occupation trace formula and the nonzero scalar null vector $(1,1)$. The prime spike lies in $\ell^2$ precisely on the strict right within $\Re s>0$, where the return contracts.
 
 - **Steelman** — The logarithms satisfy $\log b^*=L(s)-L(s+1)$ on $\Re s>1$, and the continued quotient keeps the full strip divisor. A proposed marked-dimer transform recovers the primitive row counts.
 - **Obstruction** — `FirstWindingNativeRootRows.lean` 12–40 retains a physical closure correction. `RootCollisionAssembly.lean` 105–127 ends at the frame-agreement goal. Critical-line crossings of the native diagonal model are dense. The PDF graph has approximate eigenvectors at every real frequency.
@@ -6385,3 +6385,30 @@ Batch B receipt supplies names rather than canonical URLs for entries 6–12; id
 - [modded-nanogpt](https://github.com/kellerjordan/modded-nanogpt) and [Epoch AI graph](https://epoch.ai/data/nanogpt-speedrun-record-time?view=graph), CSV path `/data/ai-impacts/series/nanogpt-speedrun-record-time.csv`: receipt reports 92 CSV rows, 2700 to 39.9 seconds; record #92, PR #360 merged, master `4ea6b937`. W13-B E1/E2/E5 are proposed tests, not verified transfers.
 - [Prime Intellect NanoGPT speedrun](https://www.primeintellect.ai/research/nanogpt-speedrun): W13-D reports Fable 2726 and Terra 3214 versus 3290 baseline on fixed 124M / 8×H200; selected results and seed reuse confound comparison; no independent GPU runs.
 - LPI-140 watcher iteration 14: 0 tracked collisions; next-sweep watermark `2026-12-20T20:06:52.873292Z`, formal-conjectures main `25efabe072ae`, latest merged #10736, latest open #10981, 1607 open; atlas-lean main `696b1189bef6`, latest merged #55991, latest open #61501, 24869 open. Source `scratch/portal_watch/LATEST_DELTA_SUMMARY.md`.
+
+### LPI-216 · six mathematical portals (2026-12-20)
+
+- [Goldbach-Proofs](https://github.com/Goldbach-Proofs) and [goldbach.tech](https://goldbach.tech): source survey does not establish a classical Goldbach proof; see `scratch/lpi206_ml_campaign/RECEIPT_W15A_GOLDBACH_COLLATZ.md`.
+- [lsernau/grh-lean](https://github.com/lsernau/grh-lean): source theorem type inspected; complete proof replay remains open. `scratch/lpi206_ml_campaign/RECEIPT_W15A3_GRH_SHELLS_COLLATZ.md`.
+- [Zenodo 25445161](https://zenodo.org/records/25445161): K64 construction; exact check of 63 matchings, 2,016 edges and 1,953 Hamilton unions, not a Goldbach proof.
+- [pml777/collatz-cycle-bound](https://github.com/pml777/collatz-cycle-bound): determinant and logarithm checks passed; stated cycle bounds depend on external floor and row-2 verification, not replayed.
+- [aviv-stack/matmul-explicit-schemes](https://github.com/aviv-stack/matmul-explicit-schemes): W15-B3 sample 60/1,245 exact PASS, full corpus not certified by that receipt.
+- [Jacob Budnitz mathematics catalog](https://jacobbudnitz.com/mathematics/): 504 manuscript entries; reduced-graphs inertia examples exact-Q 5/5; Haynsworth PASS, unmodified standard Laplacian Kron FAIL. `scratch/lpi206_ml_campaign/RECEIPT_W15B3_FULL_MATMUL_BUDNITZ_SCHUR.md`.
+
+### LPI-217 · W17-B ChainSearch and W17-D DAZE (2026-12-20)
+
+- [ChainSearch arXiv:2610.25464v2](https://arxiv.org/html/2610.25464v2), [code](https://github.com/samunaai/chainsearch) at Git commit `56c27ad07a937e7e7b141a665aa5b400cad2cf7b`; v2 PDF SHA-256 `edfda5d133c3727b91371f23df9aa21eb4b3e129f49f1b066d5836c900cd1d9e`, 3× R4 output `b08ae425d85c6c316fdfc81665627012c1fd51f229b77cb9b369f45fda0548b6`. T4 `CERTIFIED_BEDROCK`: scoped finite reachability, witness and raw count; `FALSE_BEDROCK_SUSPECT`: decode implies steer; `OPEN_BOUNDARY`: empirical replication and universal failure. [Receipt](../scratch/lpi206_ml_campaign/RECEIPT_W17B_ARXIV_2610_25464.md).
+- DAZE `share/12-19/` local images and pinned `daze-core-2026-12-19.tar.gz` archive SHA-256 `e2d4de138acc5447b6a61ef664445bc5c733d6bc952fcdf18950def735aa06d8`; stored 3× R4 output SHA-256 `3ed021e0a0d4bd16f7b9ad6a25547d0e47eca6c7cdaa38f999760d458b0bcb47`. T4 `OPEN_BOUNDARY`: infinite closure and listed transfers. No full replay; PNT blowup derivation absent from report. [Receipt](../scratch/lpi206_ml_campaign/w17d_daze_12_19/RECEIPT_W17D_DAZE_12_19.md).
+
+
+### LPI-219 · lxe author graph, ferrite, mgx (partial)
+
+- [lxe public portfolio](https://github.com/lxe?tab=repositories): 301-public-repo snapshot; metadata triage and full JSON in `scratch/lpi206_ml_campaign/`. Deep review pending.
+- [ferrite](https://github.com/lxe/ferrite) `6b761b943e8f`: no_std Linux-ABI OS; source/benchmark audit incomplete.
+- [mgx](https://github.com/lxe/mgx) `60410b4a762b`: FQ4 inference, CUDA/Metal; code review and runtime validation incomplete.
+
+### LPI-221 · AutoPrize (autoprize.org) — scouted, NO_HIGH_LEVERAGE_MATCH (2026-12-21)
+
+- [autoprize.org/docs](https://autoprize.org/docs): API/MCP reference; [matmul prize](/challenge) $1,000 FP32 GEMM vs OpenBLAS, closes 2027-01-01, 20,942 entries; [additional challenges](/challenges): 7,646 Lean 4.36.0 specs, 2,185 open (2,180 Linux Kernel Verification + Raft/PBFT/red-black-delete/Montgomery-REDC/TLS1.3-Dolev-Yao); MCP Open Problems Registry `mcp.autoprize.org/mcp` (~3,000 problems).
+- Raw snapshots + full inventory: `scratch/portals/autoprize/raw/`; SOP-19 hits: `scratch/portals/autoprize/interpose_hits.json`.
+- Law-5 verdict vs verified corpus: **NO_HIGH_LEVERAGE_MATCH** (0 IMMEDIATE_SOLVE / 0 STRONG_ADVANTAGE / 1 WATCH_ONLY / 5 SKIP). No external submission (SOP-23 intact). [Report](../scratch/portals/autoprize/REPORT_W18_AUTOPRIZE_EXCAVATION.md) · [Receipt](../scratch/portals/autoprize/RECEIPT_W18_AUTOPRIZE.md).

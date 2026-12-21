@@ -607,3 +607,14 @@ Audit receipt: `scratch/ext_pr_teorth_opt/RECEIPT.md`. All three URLs returned H
 - https://github.com/lxe/inference-optimization/pull/25 — `OPEN`, head `c6bb7e4dc8a9d087ae5838449e85b34f4d523a97`; hA16BG128 and siliglimmer-cathedral-v1; prior preflight 7/7 tests and build PASS.
 - https://github.com/Moissanite-Labs/transverse-interp/pull/35 — `OPEN`, head `a5b6befb98287c6eb74bf943ccd5079a815ddb18`; 12/12 in each R4 mode, 0 bare asserts and 0 specified leak-pattern matches; CI was queued.
 - Batches 2–4 — `AWAITING_TEAM_MERGE`: batch 2 [siliquant #149](https://github.com/Moissanite-Labs/siliquant/pull/149), [#151](https://github.com/Moissanite-Labs/siliquant/pull/151); batch 3 [#142](https://github.com/Moissanite-Labs/siliquant/pull/142), [silikernels #38](https://github.com/Moissanite-Labs/silikernels/pull/38); batch 4 [siliquant #153](https://github.com/Moissanite-Labs/siliquant/pull/153), [silikernels #35](https://github.com/Moissanite-Labs/silikernels/pull/35), [#36](https://github.com/Moissanite-Labs/silikernels/pull/36) negative-control reference, [#27](https://github.com/Moissanite-Labs/silikernels/pull/27). No follow-up lxe PRs claimed.
+
+### LPI-219 · candidate cross-pollination (2026-12-20)
+
+- **QUEUED_FOR_PI_SIGNOFF — mgx:** collision-safe image prefix identity, with valid-image regression; 31-bit tag non-injectivity demonstrated on arbitrary bytes only.
+- **QUEUED_FOR_PI_SIGNOFF — mgx:** checked model-file length/offset arithmetic and malformed fixtures; static concern pending reproducer.
+- **QUEUED_FOR_PI_SIGNOFF — inference-optimization:** acceptance-vs-communication-precision note, contingent on independent reproduction and live overlap check.
+
+### LPI-219 · W18-LXE2 source candidates (2026-12-20)
+
+- **QUEUED_FOR_PI_SIGNOFF — lxe/q4x:** `quant/quantize_trellis.py` Cholesky retry uses chained boolean indexing and modifies a copy. CPU PyTorch repro: diag `[1,-0.1]` remains unchanged after +0.15; direct in-place diagonal update restores positive definiteness. Add mixed-batch regression; check branch overlap before submission.
+- **QUEUED_FOR_PI_SIGNOFF — lxe/qfnx:** cache key omits source/calibration and quantizer parameters, and equal-size cache files are accepted; stale results possible. Reproduce end-to-end and fingerprint inputs/config before PR. No PR submitted.

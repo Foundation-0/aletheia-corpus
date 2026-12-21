@@ -1,0 +1,14 @@
+# W18-C2 — Draft PR receipt
+- PR: https://github.com/Foundation-0/math0/pull/299 (draft)
+- Branch: `w18c-exact-matmul-collatz-grh-audits`
+- Commit: `6125a9a6569a187b62c2bc8e2554ed00a988ad5d`; 12 files.
+- Author and committer: Ahraz Arifuddin <ahraz.arifuddin@gmail.com>.
+- Fresh 3× R4 output SHA-256, identical across modes:
+- Collatz: `63a4d4d745f0bbd57238a052e631f5ffd4d2cda2bdec0ef63fffbebfeed56ae4`.
+- K64: `279e9dbba2b110794f426f7c49eb93ff5849efd11354455400e4e1092e25379c`.
+- DAZE: `bf4576c5ac34699f26debfa2dd5c38773db310bf6df444409b7a25cbbef9aebb`.
+- Budnitz: `5047b974bb8f63c6adab0639a3234326be7975162261e558509eded0f62fd271`.
+- AST asserts=0; host_paths=0; secrets=0 for requested patterns; WEIGHTS=0.
+- Five Python files compile; staged whitespace check passed; checkout clean.
+- Matmul sweep not rerun; Lean replay and external corpus reproduction remain OPEN.
+- Automatic review rejected the requested force-removal; run directory relocated outside checkout to `scratch/w18c2_recovered_runs`, not deleted. A partial copy remains in `/tmp/w18c2-recovery/`.

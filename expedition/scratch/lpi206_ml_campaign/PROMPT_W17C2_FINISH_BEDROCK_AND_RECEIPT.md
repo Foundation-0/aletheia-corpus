@@ -1,0 +1,11 @@
+# W17-C2: Emit Companion `SOP27_WHY_PEEL_W17C_E1_E3_BEDROCK.md` & `RECEIPT_W17C_DEEP_PEEL_E1_E3.md`
+
+`W17-C` (`gpt-6.3-astra`) ALREADY completed the entire mathematical analysis, 3× R4 verification (`w17c_peel8_deep_theory/{analysis.json,verification.json,peel9.json,R4.sha256}`), AND wrote the 27 KB report `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi206_ml_campaign/REPORT_W17C_DEEP_PEEL_E1_E3_PUZZLE_ARTWORK.md`. It timed out right before emitting the two linked companion files.
+
+## Your Bounded Task (~60–90s)
+1. Read `REPORT_W17C_DEEP_PEEL_E1_E3_PUZZLE_ARTWORK.md` and `w17c_peel8_deep_theory/R4.sha256`, plus check `w17c_peel8_deep_theory/verification.json` and `peel9.json` for exact numbers and verify `0` bare `assert`s in `analyze_w16a_microstructure.py` and `audit_peel9_snapshot.py`.
+2. Verify all 3 modes (`-I -B`, `-I -O -B`, `-I -B -W error`) in `R4.sha256` match byte-identically (if `verification_werr.json` is missing, run the 1-second `-I -B -W error` check to complete `3×` parity!).
+3. Write `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi206_ml_campaign/SOP27_WHY_PEEL_W17C_E1_E3_BEDROCK.md`:
+   - Full `SOP-25 × SOP-27` recursive "Why?" layer-peel summary + mandatory **T1–T4 False-Bedrock Sieve Table** covering EVERY proposition discovered by `W17-C` (including: all `60/60` Value-27 brake flips return to original spoken answer; 4-corner Gate sign reversal at L25 & L27 depending on clean vs live Value; `98.93%/98.37%` synthetic routing gap already present with clean residual input; `R\Gamma n` non-orthogonality under RMS gain $\Gamma$ vs raw $U$; `Gate`/`Value` SwiGLU Hessian asymmetry $\partial^2/\partial v^2 = 0$ vs $\mathrm{SiLU}''(g) > 0$; puzzle-artwork synthesis; and ranked falsifiable quantization/architecture unlock hypotheses for `SiliQuant`/`SiliGlimmer`).
+   - Strict Law-4 tagging (`CERTIFIED_BEDROCK`, `FALSE_BEDROCK_SUSPECT`, `OPEN_BOUNDARY`) backed only by verified numbers from `REPORT_W17C` and `w17c_peel8_deep_theory/*.json`.
+4. Write `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi206_ml_campaign/RECEIPT_W17C_DEEP_PEEL_E1_E3.md` (**strictly `<=20` lines**, with verified `3× R4` SHA-256s, exact headline counts, T4 verdicts, and pointers).

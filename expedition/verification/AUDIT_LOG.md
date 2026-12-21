@@ -9824,3 +9824,30 @@ These are recorded prior verification receipts, not new Lean or Python runs. Fil
 - W14-ORG https://github.com/Moissanite-Labs/transverse-interp/pull/35 OPEN head `a5b6befb98287c6eb74bf943ccd5079a815ddb18`; 12/12 in each of three R4 modes, 0 AST asserts, 0 specified leak-pattern matches; CI queued at receipt time.
 - W13-B/W13-D portals: https://github.com/kellerjordan/modded-nanogpt and https://www.primeintellect.ai/research/nanogpt-speedrun; source-reported speedrun results, no independent GPU runs. E1/E5 gauge experiments remain open.
 - W14-A Peel 7 prompt registration: `scratch/lpi206_ml_campaign/PROMPT_W14A_PEEL7_UNEMBED_SCALPEL_AND_Q_INVERSION.md` SHA-256 `bda9735a50f9e2ffa055f419cb927d3e70e68e1c79574fc80713973020baee59`; timing relative to any execution is not established, so prospective preregistration is not asserted.
+
+### W14-C / W14-ORG / W15-A2–B3 · receipt synchronization (2026-12-20)
+
+- W14-C: R4 3/3; result SHA-256 `6916e84ba364daf516eb15aba8e2166e317fb722f27dced3a4d8991d8da2ae39`. T4 CERTIFIED_BEDROCK for stated finite panels; full-model causality OPEN_BOUNDARY.
+- W14-ORG: transverse-interp#35 open at receipt, 12/12 in each R4 mode; receipt SHA-256 `9f7bc188379201ecc50bdce978b54f34b5235c46161d063725a3794667a69bd0`. T4 OPEN_BOUNDARY for later merge/CI.
+- W15-A2/A3: receipts SHA-256 `1cf22d3e4061aa8d89ab4f8764ce0b8ac9f8b7ecc44e841ddb83b95532150367` / `73f76663e81a3cf8df7b3fdb866dfddb5b30550f2cc069c74b8b028980ad5446`; K64 finite checks pass; GRH proof replay and external Collatz inputs T4 OPEN_BOUNDARY.
+- W15-B2/B3: receipts SHA-256 `dcb96d1adc66e6e8193e08d18d63d724a1f57950fab81907b58f80c9ad1e265b` / `a443df6805807fe45f97488e04c65ec55d44ced0656436b7e146a220cf1cfa74`; sample 60/1,245 exact PASS, Schur/Haynsworth examples PASS and standard Laplacian Kron FAIL; full-corpus and practical kernel claims at that time T4 OPEN_BOUNDARY.
+
+- W15-C partial: new sparse verifier SHA-256 `01e00234475917f1956efc67eda147529a7eaceb4d6af705f07698dddd4dd8cf`; 60/60 sample metrics agree with prior verifier; 25 sample references and 60 corrupted controls passed. Sample result SHA-256 `21ad8672218a30b38566c5181aeb73f31fdf7b0ce8f2f28c89af5716ca1518a9`. Full results and corpus-wide parity T4 OPEN_BOUNDARY; under-30-second target not met.
+
+- W15-C verifier revision: SHA-256 `9f6a99764240373ab287a7d88a02096f9ac62e54509b2e92a4335a7b4beda8a7`; Pareto-layer selection and a provisional checkpoint replace the previous cross-ranking selection. Corrected 60-file sample: 60/60 exact metric agreement, 5 eligible reference checks, 60 corruptions rejected, and 3/3 R4 SHA-256 `6bdad363050b5c8a3bd1db1ade6fd69ffa13f4561bd3eac9e8309f6375acedaf`. Full-corpus results remain OPEN_BOUNDARY.
+
+### W16-A / W16-B2 · receipt synchronization (2026-12-20)
+
+- W16-A: 3/3 R4 byte-identical output SHA-256 `017245b214d61e5a5a3767b9721b9b405253d564f378657177239b2708794f19`; receipt SHA-256 `097c5bd44a66c6992726bc386a95abe54a04af566593ba257a5765819fcece40`. T4 `CERTIFIED_BEDROCK` for tested MLP26 intervention and finite checkpoint pattern; unique circuit and general invariance `OPEN_BOUNDARY`. Receipt-reported, not rerun.
+- W16-B2: `Foundation-0/math0#298` draft at receipt; commit `6b096119f4fd919c5ae972261399bb4b5a03b952`; 3/3 Python SHA-256 `5f65e3e4a9512c39e64ac1cb0e7896fd534192ede3cd4ba61f22f4b82d0d880d`; receipt SHA-256 `8bb3d5bf4864a92c315282a70e8d09c3bf87352cc4c9fd7d755604480a69445f`. T4 `CERTIFIED_BEDROCK` for reported finite checks and submitted Lean theorem scope; inverse/kernel/split generalization, non-matching deletions and k=5 reducedness `OPEN_BOUNDARY`. Receipt-reported, not rerun.
+
+- W16-C: 1,245/1,245 exact Brent PASS, 0 FAIL / 0 SKIP; 25/25 Fraction references, 60/60 corrupted controls per mode; R4 3/3 byte-identical SHA-256 `4f5d8e2c2292b1635cd8d069f9e34d167e3cc79766bade74675f906c35a97a33`; verifier SHA-256 `497c17fb20857be65620ea295b196567c5d99b31e9cbc24db5747784c71fea3c`. Min G/(mnp) `803/20`; 29 nondominated eligible schemes. T4 `CERTIFIED_BEDROCK` for finite corpus and parity; performance and numerical deployment `OPEN_BOUNDARY`.
+
+### W17-A/B/C/D receipt sync and W18-A prompt registration (2026-12-20T22:43Z)
+
+- W17-A: R4 output SHA-256 `65c5b60a808a13ab908ba4ad3094098fa4627c5d5c1077e7b856a67b37c0db29`; T4 retention and scoped Q motif `SUPPORTED`, static top64 `FALSE_BEDROCK_SUSPECT`, tested symmetry `CERTIFIED_BEDROCK`, universal and unique-circuit claims `OPEN_BOUNDARY`.
+- W17-B: R4 output SHA-256 `b08ae425d85c6c316fdfc81665627012c1fd51f229b77cb9b369f45fda0548b6`; T4 finite reachability/witness/count `CERTIFIED_BEDROCK`, decode-implies-steer `FALSE_BEDROCK_SUSPECT`, empirical replication `OPEN_BOUNDARY`.
+- W17-C: R4 output SHA-256 analysis `f37a8e5ef27763944481f94db9bb9f58584fc20217836ab964cda911dce5d51a`, verification `3b0ba7f5d7d8e62c9f3207d1d971e172558a81bf50ded505376221e634c22d18`, peel9 `a2afb04076a3a9509291571bb111e6ae8e9e1d87c2610f88a288cfcfaadf1486`; T4 scoped returns, MLP26 replacement and Hessian `CERTIFIED_BEDROCK`, norm-only and natural-routing inference `FALSE_BEDROCK_SUSPECT`, unique circuit `OPEN_BOUNDARY`.
+- W17-D: recorded R4 output SHA-256 `3ed021e0a0d4bd16f7b9ad6a25547d0e47eca6c7cdaa38f999760d458b0bcb47`; T4 closure and transfers `OPEN_BOUNDARY`. Receipt checks stored hashes; no fresh replay claimed.
+- W18-A registration: `scratch/lpi206_ml_campaign/PROMPT_W18A_SILIQUANT_GATE_VALUE_BRAID.md`, SHA-256 `404846820281dc2654331f56757360cc080aae868b8cadce14d40e6d5944c7e8`; execution activity already logged, so this entry is retrospective, not evidence of prospective preregistration.
+

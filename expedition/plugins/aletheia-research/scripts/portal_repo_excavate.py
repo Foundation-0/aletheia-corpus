@@ -89,10 +89,33 @@ def verify_receipt_integrity(payload: dict[str, Any]) -> tuple[bool, list[str]]:
     if not isinstance(author_repos_enumerated, int) or isinstance(author_repos_enumerated, bool) or author_repos_enumerated < 0:
         errors.append("SOP-10 author_repos_enumerated must be a non-negative integer")
 
-    for author in sop10.get("authors", []) if isinstance(sop10.get("authors"), list) else []:
+    authors = sop10.get("authors")
+    if not isinstance(authors, list) or not authors:
+        errors.append("SOP-10 authors must be a non-empty list with coverage evidence")
+    for author in authors if isinstance(authors, list) else []:
         if not isinstance(author, dict):
+            errors.append("SOP-10 author record is not an object")
             continue
-        for r in author.get("public_repos", []) if isinstance(author.get("public_repos"), list) else []:
+        rows = author.get("public_repos")
+        expected_count = author.get("expected_public_repos")
+        fetched = author.get("fetched_public_repos")
+        unique = author.get("unique_public_repos")
+        cap = author.get("max_author_repos")
+        valid_int = lambda n: isinstance(n, int) and not isinstance(n, bool) and n >= 0
+        names = [r.get("full_name", "").lower() if isinstance(r, dict) and isinstance(r.get("full_name"), str) else "" for r in rows] if isinstance(rows, list) else []
+        valid_counts = all(valid_int(n) for n in (expected_count, fetched, unique, cap))
+        if not valid_counts or not isinstance(rows, list) or any(not n for n in names):
+            errors.append(f"author {author.get('login')!r}: missing or invalid coverage evidence")
+        elif fetched != len(rows) or unique != len(set(names)) or unique != fetched:
+            errors.append(f"author {author.get('login')!r}: duplicate or inconsistent repository counts")
+        else:
+            complete = fetched == expected_count
+            truncated = cap > 0 and fetched == cap and fetched < expected_count
+            if author.get("author_graph_complete") is not complete or author.get("author_graph_truncated") is not truncated:
+                errors.append(f"author {author.get('login')!r}: inconsistent coverage flags")
+            if not complete and not truncated:
+                errors.append(f"author {author.get('login')!r}: incomplete author graph ({fetched}/{expected_count})")
+        for r in rows if isinstance(rows, list) else []:
             if isinstance(r, dict) and r.get("isPrivate") is not False:
                 errors.append(f"private or unverified repo leaked in author {author.get('login')!r}: {r.get('full_name')!r}")
     for r in sop10.get("org_recent_public_repos", []) if isinstance(sop10.get("org_recent_public_repos"), list) else []:
@@ -231,28 +254,33 @@ def _expand_author(
                 "company": prof_raw.get("company"),
                 "blog": prof_raw.get("blog"),
                 "twitter_username": prof_raw.get("twitter_username"),
-                "public_repos_total": int(prof_raw.get("public_repos") or 0),
+                "public_repos_total": prof_raw.get("public_repos"),
                 "followers": int(prof_raw.get("followers") or 0),
                 "html_url": prof_raw.get("html_url") or f"https://github.com/{login}",
             }
     except RuntimeError as exc:
         profile = {"error": str(exc)[:200]}
 
-    per_page = max(1, min(100, max_author_repos))
+    if max_author_repos < 0:
+        raise ValueError("max_author_repos must be non-negative")
     repos_raw = api_fn(
-        f"users/{login}/repos?type=owner&sort=pushed&direction=desc&per_page={per_page}",
-        paginate=False,
+        f"users/{login}/repos?type=owner&sort=pushed&direction=desc&per_page=100",
+        paginate=True,
     )
     repos_list = repos_raw if isinstance(repos_raw, list) else []
     public_repos: list[dict[str, Any]] = []
     for item in repos_list:
         if not isinstance(item, dict):
             continue
-        if bool(item.get("private", False)):
+        if item.get("private") is not False:
             continue
         public_repos.append(_compact_repo_record(item))
     public_repos.sort(key=lambda r: (r["pushed_at"], r["stargazers_count"]), reverse=True)
-    public_repos = public_repos[:max_author_repos]
+    if max_author_repos:
+        public_repos = public_repos[:max_author_repos]
+    expected_count = profile.get("public_repos_total")
+    fetched = len(public_repos)
+    unique = len({r["full_name"].lower() for r in public_repos})
 
     # Deep SOP-9 check (branches + open PRs) on top active non-fork personal repos
     deep_candidates = [
@@ -276,7 +304,13 @@ def _expand_author(
         "login": login,
         "contributions": contributions,
         "profile": profile,
-        "public_repos_count": len(public_repos),
+        "expected_public_repos": expected_count,
+        "fetched_public_repos": fetched,
+        "unique_public_repos": unique,
+        "max_author_repos": max_author_repos,
+        "author_graph_complete": isinstance(expected_count, int) and not isinstance(expected_count, bool) and fetched == expected_count and unique == fetched,
+        "author_graph_truncated": isinstance(expected_count, int) and not isinstance(expected_count, bool) and max_author_repos > 0 and fetched == max_author_repos and fetched < expected_count,
+        "public_repos_count": fetched,
         "public_repos": public_repos,
         "sibling_sop9_inspected": sibling_sop9,
     }
@@ -287,7 +321,7 @@ def excavate_repo(
     *,
     max_contributors: int = 8,
     max_branch_compares: int = 50,
-    max_author_repos: int = 30,
+    max_author_repos: int = 0,
     max_author_repo_deep: int = 4,
     max_org_repos: int = 30,
     max_org_repo_deep: int = 5,
@@ -543,7 +577,7 @@ def excavate_repo(
 def excavate_user(
     username: str,
     *,
-    max_author_repos: int = 30,
+    max_author_repos: int = 0,
     max_author_repo_deep: int = 8,
     api_fn: Callable[..., Any] = _gh_api_json,
 ) -> dict[str, Any]:
@@ -672,11 +706,11 @@ def _self_test() -> dict[str, Any]:
             "company": "Lab",
             "blog": "https://alice.example",
             "twitter_username": None,
-            "public_repos": 2,
+            "public_repos": 1,
             "followers": 100,
             "html_url": "https://github.com/alice",
         },
-        "users/alice/repos?type=owner&sort=pushed&direction=desc&per_page=30": [
+        "users/alice/repos?type=owner&sort=pushed&direction=desc&per_page=100": [
             {
                 "full_name": "alice/secret-private",
                 "name": "secret-private",
@@ -718,7 +752,7 @@ def _self_test() -> dict[str, Any]:
             "followers": 5,
             "html_url": "https://github.com/bob",
         },
-        "users/bob/repos?type=owner&sort=pushed&direction=desc&per_page=30": [],
+        "users/bob/repos?type=owner&sort=pushed&direction=desc&per_page=100": [],
         "orgs/demo-org/repos?type=public&sort=pushed&direction=desc&per_page=30": [
             {
                 "full_name": "demo-org/demo-repo",
@@ -805,7 +839,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", help="Output JSON receipt path (default: ~/Projects/expedition/scratch/portal_receipts/<owner>__<repo>.json)")
     ap.add_argument("--max-contributors", type=int, default=8, help="Max human contributors to expand (default: 8)")
     ap.add_argument("--max-branch-compares", type=int, default=50, help="Max non-default branches to compare ahead/behind (default: 50)")
-    ap.add_argument("--max-author-repos", type=int, default=30, help="Max public repos per contributor (default: 30)")
+    ap.add_argument("--max-author-repos", type=int, default=0, help="Max public repos per contributor (0: unlimited; default: 0)")
     ap.add_argument("--max-author-repo-deep", type=int, default=4, help="Max sibling repos per author to inspect branches/PRs (default: 4)")
     ap.add_argument("--max-org-repos", type=int, default=30, help="Max recent public org repos (default: 30)")
     ap.add_argument("--max-org-repo-deep", type=int, default=5, help="Max recent org sibling repos to inspect branches/PRs (default: 5)")
@@ -839,6 +873,10 @@ def main(argv: list[str] | None = None) -> int:
             max_author_repos=ns.max_author_repos,
             max_author_repo_deep=max(ns.max_author_repo_deep, 8),
         )
+
+    valid, errors = verify_receipt_integrity(receipt)
+    if not valid:
+        raise RuntimeError("Receipt integrity verification failed: " + "; ".join(errors))
 
     out_path = Path(os.path.expanduser(ns.out)) if ns.out else _default_output_path(ns.repo, ns.user)
     out_path.parent.mkdir(parents=True, exist_ok=True)

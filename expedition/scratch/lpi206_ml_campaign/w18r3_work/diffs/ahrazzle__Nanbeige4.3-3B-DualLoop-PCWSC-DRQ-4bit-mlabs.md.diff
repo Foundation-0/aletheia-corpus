@@ -1,0 +1,51 @@
+--- ahrazzle/Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-4bit-mlabs:before
++++ ahrazzle/Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-4bit-mlabs:after
+@@ -32,9 +32,9 @@
+ </p>
+ 
+-# Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-4bit
++# Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-4bit-mlabs
+ 
+ ## In plain words
+ 
+-Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-4bit is a 4-bit compressed copy of Nanbeige's 4.3-3B model, a "looped" transformer that runs the same 22 layers twice, so one forward pass behaves like 44 layers. It is built from the upstream weights, with all 154 decoder linear matrices packed to 4.125 bits per weight, while embeddings, the output head and norms stay in 16-bit. It is for people who want to run the model on a small GPU (about 3.44 GiB resident memory) and for research on post-training quantization of looped models, not as a new model or a full reasoning benchmark. It loads through standard transformers with trust_remote_code=True, and a bundled Triton kernel speeds up single-batch decoding on CUDA. The honest trade-off: WikiText-2 perplexity is 31.8153 against 31.7334 for the 16-bit original (+0.258%), a small loss, and the 16-prompt exact check scores 9/16 for both. The checkpoint is 3.6655 GB, 2.275x smaller than the 8.34 GB original, built in 6.3 minutes on one L4 with no training.
++Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-4bit-mlabs is a 4-bit compressed copy of Nanbeige's 4.3-3B model, a "looped" transformer that runs the same 22 layers twice, so one forward pass behaves like 44 layers. It is built from the upstream weights, with all 154 decoder linear matrices packed to 4.125 bits per weight, while embeddings, the output head and norms stay in 16-bit. It is for people who want to run the model on a small GPU (about 3.44 GiB resident memory) and for research on post-training quantization of looped models, not as a new model or a full reasoning benchmark. It loads through standard transformers with trust_remote_code=True, and a bundled Triton kernel speeds up single-batch decoding on CUDA. The honest trade-off: WikiText-2 perplexity is 31.8153 against 31.7334 for the 16-bit original (+0.258%), a small loss, and the 16-prompt exact check scores 9/16 for both. The checkpoint is 3.6655 GB, 2.275x smaller than the 8.34 GB original, built in 6.3 minutes on one L4 with no training.
+ 
+ | Quick read | Result |
+@@ -60,5 +60,5 @@
+ Standard post-training quantisation assumes every weight matrix sees a single stationary input covariance, which breaks directly on a weight-tied recurrent transformer. [`Nanbeige/Nanbeige4.3-3B`](https://huggingface.co/Nanbeige/Nanbeige4.3-3B) executes `22` physical decoder layers twice per forward pass (`num_loops = 2`, `44` effective layers) with shared parameters; across all `88` unique layer/projection sites, the Loop-2 calibration covariance shifts away from Loop-1 by `2.27x` in Frobenius distance and `7.44x` in generalised condition ratio relative to a matched split-half null (`87/88` sites above null, with QKV projections reaching `3.72x` Frobenius and `15.42x` generalised condition). Because Loop 1 acts as an intermediate latent pass (logit-lens perplexity `5,013.95` on Loop 1 versus `31.73` at Loop 2, matching the Direct Mixture Optimization (`DMO`, `arXiv:2612.14712`) finite-mixture Jensen-gap identity $L_{\mathrm{Exp\text{-}CE}}(\pi) = L_{\mathrm{DMO}}(\pi) + \mathrm{KL}(\pi \| r)$ to `7.11e-15` residual), calibrating Hessians on Loop 1 alone leaves the second pass exposed to out-of-regime curvature, while weight reuse compounds worst-case spectral amplification across iterations.
+ 
+-**Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-4bit** resolves both failure modes in pure post-training quantisation—zero quantisation-aware training, zero distillation, and zero 8-bit fallback layers—by pairing **Joint Dual-Loop Wishart-Damped PC-WSC** ($H_{\mathrm{joint}} = \tfrac{1}{2}(H^{(1)} + H^{(2)}) + 0.15\,\bar{h}\,I$) with **Distributionally Robust Refinement (`DRQ`, `arXiv:2610.11226`)** across all `154` decoder linear matrices (`3,148,873,728` unique weights packed as symmetric `int4`, `g = 128`, `4.125 bpw`). The resulting `model.safetensors` occupies **`3.6655 GB` (`3.4138 GiB`, `3,665,532,632` bytes)**—`2.275x` smaller than upstream BF16 (`8.34 GB`) and `0.32 GiB` smaller than upstream's QAD + RL-QAT mixed-precision `Nanbeige4.3-3B-INT4` (`3.73 GiB`)—and loads natively through standard `transformers` (`AutoModelForCausalLM.from_pretrained(..., trust_remote_code=True)`).
++**Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-4bit-mlabs** resolves both failure modes in pure post-training quantisation—zero quantisation-aware training, zero distillation, and zero 8-bit fallback layers—by pairing **Joint Dual-Loop Wishart-Damped PC-WSC** ($H_{\mathrm{joint}} = \tfrac{1}{2}(H^{(1)} + H^{(2)}) + 0.15\,\bar{h}\,I$) with **Distributionally Robust Refinement (`DRQ`, `arXiv:2610.11226`)** across all `154` decoder linear matrices (`3,148,873,728` unique weights packed as symmetric `int4`, `g = 128`, `4.125 bpw`). The resulting `model.safetensors` occupies **`3.6655 GB` (`3.4138 GiB`, `3,665,532,632` bytes)**—`2.275x` smaller than upstream BF16 (`8.34 GB`) and `0.32 GiB` smaller than upstream's QAD + RL-QAT mixed-precision `Nanbeige4.3-3B-INT4` (`3.73 GiB`)—and loads natively through standard `transformers` (`AutoModelForCausalLM.from_pretrained(..., trust_remote_code=True)`).
+ 
+ Reloaded cold from disk in a fresh subprocess on NVIDIA L4 after discarding the BF16 checkpoint, this release reaches **`31.8153` WikiText-2 validation perplexity** (`+0.0819` / `+0.258%` over BF16's `31.7334`, versus `35.2420` for 4-bit RTN and `33.0871` for Pass-1-only PC-WSC), **`0.1931` KL divergence** (`81.81%` top-1 token match to BF16), and **`9/16` (`56.25%`)** on the exact-check prompt suite—matching BF16 per category on both the bundled Triton W4A16 GEMV kernel (`13.64 tok/s`, `3.442 GiB` resident VRAM) and the pure PyTorch fallback.
+@@ -126,6 +126,6 @@
+ 
+ ```bash
+-hf download ahrazzle/Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-4bit-mlabs --local-dir ./Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-4bit
+-cd ./Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-4bit
++hf download ahrazzle/Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-4bit-mlabs --local-dir ./Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-4bit-mlabs
++cd ./Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-4bit-mlabs
+ sha256sum -c SHA256SUMS
+ ```
+@@ -167,5 +167,5 @@
+ ```bash
+ python3 -B load_and_infer.py \
+-  --model ./Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-4bit \
++  --model ./Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-4bit-mlabs \
+   --prompt "What is 2^12 - 1000? Reply with only the integer." \
+   --max-new-tokens 64
+@@ -181,5 +181,5 @@
+ | :--- | :--- | :--- | :--- |
+ | **Weight-Space Compiler** | **PC-WSC** | Wishart ridge damping ($H_a = H + a I$) and blocked Schur-complement Cholesky error feedback | [`Moissanite-Labs/pc-wsc`](https://github.com/Moissanite-Labs/pc-wsc) |
+-| **Quantisation Format & Kernels** | **SiliQuant** | Packed integer quantisation tooling and cross-stack verification conventions | [`Moissanite-Labs/siliquant`](https://github.com/Moissanite-Labs/quant) |
++| **Quantisation Format & Kernels** | **Moissanite Quant** | Packed integer quantisation tooling and cross-stack verification conventions | [`Moissanite-Labs/quant`](https://github.com/Moissanite-Labs/quant) |
+ | **Verification & Audit Harness** | **Aletheia** | Disjoint split checking, checksum sealing, and public-release hygiene audits | [`Foundation-0/aletheia`](https://github.com/Foundation-0/aletheia) |
+ 
+@@ -196,5 +196,5 @@
+ ```bibtex
+ @misc{moissanitelabs2026nanbeige43dualloopint4,
+-  title={Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-4bit},
++  title={Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-4bit-mlabs},
+   author={Moissanite Labs and Foundation-0},
+   year={2026},
