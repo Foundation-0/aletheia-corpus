@@ -1,0 +1,10 @@
+# Round S6 Wave 4 Status Receipt (`@definition-root`, Metadata-Only)
+
+- **Date / Commit:** 2026-12-21 | `[REDACTED_SECRET:private_org_ref]@main` `27406f397074484a873da02712a1c6204d2e136c` (`PR #3`, `alpoge.md`, `PEELING_AND_FRONTIERS.md` / PR `#6`, and `#5` untouched; zero overlap).
+- **Lean 4.36.0 (`AdelicAlignment.lean` + `TowerObstruction.lean`):** Pure-`Init` (`0` sorry), **26 new theorems (`26/26` zero `Classical.choice` & zero `Quot.sound`: `5 [] + 21 [propext]`) -> 348/348 audited decls** (`67 []`, `155 [propext]`, `25 [propext, Quot.sound]`, `101 [propext, Classical.choice, Quot.sound]`).
+- **Build & Fresh Kernel Replay:** `lake build` `1.482s` (`0E/0W`); `leanchecker --fresh` `AdelicAlignment` `44.54s`, `TowerObstruction` `44.60s`, `Definition` `81.67s`, `Check` `82.23s` (all `RC=0`); APROS `0F/0W`; `0` em/en dashes; `0` leaks.
+- **Exact Verifier (`verify_s6_wave4_adelic_tower.py`, `0600`):** `12,230` exact checks PASS (`~0.020s/mode`, `0` fails/floats/complex/asserts/em/en dashes), 3-mode R4 stdout SHA-256 `148b09ec04858be311da53fe1ea0f6c86adf3d40138102e6a2c0d5b2875ed417`.
+- **Live Verge (`def_lean_iso_s6w4` auto-cleaned):**
+  - `M3`: `568` decls, `K = 354,438 -> 345,533`, **`Delta_K = 8,905` (`2.512%`, ratio `1.025772`, new record)**, `accepted = 64` (`max_rounds`), `rejected_kernel = 0`, `rejected_di1 = 0`, **`DI-1 = ADMITTED`** (`1,546` checked; JSON `348a21d35eff...`).
+  - `M9`: `proof_constants = 1,576`, **`certified_reductions = 135`**, **`became_axiom_free = 73`** (`P1:25, P1X:72, P2:31, P4:7`), `kernel_rejected = 0`, `mismatches = 0` (`1,018` covered; JSON `a2729b08ee6b...`).
+- **Scope & Handoff:** Field-by-field 8-slot `AdelicModel` alignment + 7 model-theoretic independence counterexamples + zero-smuggling functor; exact period-63 room iff, `235/21` necessary slope, unconditional global `e(0) >= 75` optimality within the certificate system (`3.85%` margin), `AmplificationLedger`/R1 split, and log-vs-poly tower collapse (`0/6` new conjecture proofs by us). Private report (`0600`): `[REDACTED_SECRET:private_org_ref]/VERGE_S6_WAVE4_DEFROOT.md`.

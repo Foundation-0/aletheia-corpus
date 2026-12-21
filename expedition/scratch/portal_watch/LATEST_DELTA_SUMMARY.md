@@ -1,47 +1,51 @@
-# LPI-140 Delta Summary
+# LPI-140 Delta Summary — 2026-12-21T17:59:15Z
 
-Window: `2026-12-21T13:59:07Z` → `2026-12-21T15:59:33Z` (~2h)
+Since: `2026-12-21T15:59:33Z`
 
 ## Counts
 
-- formal-conjectures: 2 new commits, 2 newly merged PRs, 11 newly opened PRs; open PRs 1652 (+8 vs last sweep)
-- atlas-lean: 0 new commits, 40 newly merged PRs, 0 newly opened PRs (top-200 updated window); open PRs 24068 (-444 vs last sweep, +621 vs 23,447 baseline)
-- **Collision Alerts: 0**
+- formal-conjectures: 0 new commits, 2 merged PRs, 4 newly opened PRs (42 open PRs updated), total open 1654
+- atlas-lean: 0 new commits, 0 merged PRs, 0 newly opened PRs (788 open PRs updated), total open 24068 (baseline 24068)
+
+## Collision Alerts (6)
+
+- **fc open-pr #10882**: feat(Other): add Order-6 Gaussian-Pythagorean linear recurrence Ultimate Positivity problem -> ['pillar:Gaussian']
+- **fc open-pr #10957**: feat(ForMathlib): move OrdinalGraphRamsey into the ordinal partition relations -> ['pillar:Ramsey']
+- **fc open-pr #10950**: feat(Arxiv/2303.02832): evaluate iterated harmonic numbers at two -> ['pillar:harmonic']
+- **atlas open-pr #54425**: Expand the undecidability of quasi-identities of Hilbert lattices: linear systems to hypergraphs and undecidable quantum representations -> ['pillar:lattice']
+- **atlas open-pr #53442**: Attach the random lattice Schrodinger operator inputs behind the almost-sure spectrum of the planar Anderson operator -> ['pillar:lattice']
+- **atlas open-pr #55954**: [statistics] Prove the truncated Gaussian pivot for polyhedral selection -> ['pillar:Gaussian']
 
 ## Top High-Signal Items
 
-- [fc/open] 11069: feat(Wikipedia): mark the Grünbaum–Nash-Williams conjecture as solved
-- [fc/open] 11065: feat(Wikipedia/BrauerKBConjecture): link Brauer–Feit formal proof
-- [fc/open] 11064: Prove Written on the Wall II conjecture 177
-- [fc/open] 10980: Formalize Hilbert's twelfth problem and the Stark conjectures
-- [fc/open] 10983: Formalize Zauner's conjecture and Belnap multilattice embedding
-- [fc/open] 10832: feat(ErdosProblems/952): add the uniform Gaussian moat strengthening
-- [fc/open] 10779: Add arXiv:2010.13249 Conjecture 5.1: HG(K_{n,n}) ≤ n, with HG(K_{4,4}) = 4
-- [fc/open] 10776: feat(Wikipedia/BealConjecture): add solved variants for 21 signatures (p, p, q) linked to Palomar
-- [fc/open] 11060: feat(ErdosProblems/161): link PALOMAR-2026-12-21-000075 unconditional Hypergraph Nikiforov & jump classification
-- [fc/open] 10821: feat(Wikipedia): add Vinogradov's least quadratic nonresidue conjecture
+- [fc merged PR #10071] chore: upgrade Lean and Mathlib to v4.35.0
+- [fc merged PR #10955] test(Wikipedia): check zero multiplicity in word representations
+- [fc open PR #11073] feat(Palomar): link PALOMAR-2026-12-21-000087 (Erdos921.erdos_921)
+- [fc open PR #11072] feat(Palomar): link PALOMAR-2026-12-21-000088 (Erdos223 variants)
+- [fc open PR #11071] feat(Palomar): link PALOMAR-2026-12-21-000091 (Erdos800.erdos_800)
+- [fc open PR #11070] feat(ErdosProblems): record stronger bounds for 687 and 970
+- [fc open PR #10840] feat(Wikipedia/LonelyRunnerConjecture): crossing-2n Palomar theorems and general-n variants
+- [fc open PR #10839] feat(Wikipedia/LonelyRunnerConjecture): up to ten runners (n <= 9)
+- [fc open PR #11048] feat(ErdosProblems/116): link a Lean proof of variants.log
+- [fc open PR #11037] test(OEIS/113213): characterize the cubic bound by a prime pair
 
 ## Next-sweep watermark
 
 ```json
 {
   "fc": {
-    "repo": "google-deepmind/formal-conjectures",
-    "latest_main_sha": "5f895c05f41b1e370046994efbea9156eccb9252",
-    "latest_merged_pr": 10968,
-    "latest_open_pr": 11069,
-    "total_open_prs": 1652,
-    "timestamp": "2026-12-21T15:59:33Z"
+    "latest_main_sha": "b1e4c59e2f8f9b924da1132f80320e74cf840b20",
+    "latest_merged_pr": 10071,
+    "latest_open_pr": 11073,
+    "total_open_prs": 1654,
+    "timestamp": "2026-12-21T17:59:15Z"
   },
   "atlas": {
-    "repo": "facebookresearch/atlas-lean",
     "latest_main_sha": "4186b1c6eb1f9c2f7ff508b2ddc8a51e647ab0c9",
-    "latest_merged_pr": 61430,
-    "latest_open_pr": 61516,
+    "latest_merged_pr": 53174,
+    "latest_open_pr": 61578,
     "total_open_prs": 24068,
-    "timestamp": "2026-12-21T15:59:33Z"
+    "timestamp": "2026-12-21T17:59:15Z"
   }
 }
 ```
-
-Next baseline: `2026-12-21T15:59:33Z`
