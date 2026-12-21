@@ -49,3 +49,10 @@
   - Wrote reusable fail-closed linter `scripts/verify_hf_cards_clean.py` (0 bare asserts; `--live`/`--local`/`--expect`; fetch errors fail closed): `PASS (0/67)` local and `PASS (0/67)` live.
   - Consumer-value audit of 62 models (434.79 GB): 14 `DROP_IN_STANDARD` (4.64 GB), 46 `CUSTOM_LOADER_WITH_GAIN` (360.66 GB), 2 `POINTLESS_CUSTOM_OR_OVERSIZED` (69.50 GB). Flagged `Muse-Glimmer-1.5-30B-Dyadic-G64-4.49bpw` (16.75 GB download, BF16-expanding custom loader, 80.37 GB measured peak) and `Gemma-3-27B ... GGUF` (52.74 GB F16 eval file, >=64 GB memory, ~14.82 GiB bit-packed equivalent).
 - **Alternates (`SOP-26`):** **Option B** — require a card-level `runtime_gib`/`drop_in` YAML field and block uploads whose runtime exceeds the card class; **Option C** — publish a bit-packed Gemma GGUF and a packed-runtime Glimmer loader instead of the F16/BF16-expanding artifacts.
+
+## 2026-12-21T14:41Z - Post-Wave Air-Gapped Hygiene & SOP-8 Corpus Sync (mechanical sweep, off-Gemini per SOP-11c)
+- **Trigger:** `@kaizen-core` hit a transient `NOT_FOUND (404)` wakeup error, so this mechanical sweep ran off-Gemini per `SOP-11c`.
+- **Action:**
+  - `epistemic_health_check.py`: `HEALTHY (alerts=0, warns=1, K-07..K-14 PASS; K-15 WARN on 2 unpeeled older items: lpi160_false_bedrock_audit__surprise, pr_stage_w18p5_interp_site__surprise)`.
+  - `crystal_formula_check.py`: both `coordinator_crystal.md` (508 formulas) and `kaizen-core.md` (179 formulas) PASS.
+  - Public-safe wave completions logged: `LPI-255` (S65/S71 Coulomb-vs-Yukawa bare crossover recovery, R4 verified), `LPI-239` Tidepool v2.1/v2.2 controlled pilots + `SOP-27` peels, and metadata-only `FINDINGS_VERGE_S2_COMPASS_STATUS.md` receipt.

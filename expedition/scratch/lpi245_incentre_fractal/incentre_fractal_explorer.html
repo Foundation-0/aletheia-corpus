@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Incentre lattice · LPI 245</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f4ec;color:#122e30;font:15px/1.45 system-ui,sans-serif}main{max-width:1280px;margin:auto;padding:3vw}header,footer,.line{display:flex;align-items:center;justify-content:space-between;gap:12px}header{padding-bottom:18px;border-bottom:1px solid #adbab1}h1{font:normal clamp(32px,4.5vw,63px)/1.15 Georgia;margin:8px 0}small,label,.key{font:600 11px/1.4 ui-monospace,monospace;letter-spacing:.12em;text-transform:uppercase}small{color:#247568}.layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:3vw;margin:24px 0}section{position:relative;border-radius:14px;overflow:hidden;background:#092328;color:white;align-self:start}canvas{display:block;width:100%;height:clamp(420px,67vh,840px);touch-action:none}section .line{padding:16px 20px;color:#d6e9de;background:#103237;font-size:12px}button,select{font:inherit;color:inherit;border:1px solid #adbbb1;border-radius:7px;background:none;padding:10px;cursor:pointer}select{width:100%;margin:6px 0 17px}button:hover{background:#e0e9df}button:disabled{opacity:.3;cursor:default}input{accent-color:#167965;min-width:0;width:100%}input[type=checkbox]{width:auto}output{font:32px Georgia}aside .line{margin-bottom:14px}aside p{font-size:14px}strong{font:normal 25px Georgia;display:block}#note{border-left:3px solid #d67e45;padding-left:12px}#bar{flex:1;max-width:310px;height:7px;border-radius:6px}#info{font:13px/1.6 monospace;min-height:52px;padding:12px 0;border-top:1px solid #adbab1}footer{font-size:12px;color:#476561;flex-wrap:wrap}#probe{display:none}#probe svg{width:100%;height:130px;background:#eeeade;border-radius:8px}#probe p{margin-top:4px} @media(max-width:760px){.layout{display:flex;flex-direction:column}section{width:100%}canvas{height:90vw}header button{font-size:12px}aside{display:grid;grid-template-columns:1fr 1fr;gap:10px}aside>*{min-width:0}.wide{grid-column:1/-1}select{font-size:13px}section .line{font-size:10px}}
+</style>
+<main><header><div><small>LPI 245 &nbsp; / &nbsp; Geometry notebook</small><h1>Incentre lattice</h1></div><button id="reset">Reset view</button></header>
+<div class="layout"><section><canvas id="art" aria-label="Subdivision of a square or radially projected cube. Use the controls to change the construction."></canvas>
+<div class="line"><span id="lo"></span><div id="bar"></div><span id="hi"></span></div></section>
+<aside><div class="wide"><div class="line"><label for="depth">Generation</label><output id="num"></output></div>
+<div class="line"><button id="prev" aria-label="Previous generation">−</button><input id="depth" type="range" min="0" max="5" value="2"><button id="next" aria-label="Next generation">+</button></div></div>
+<div><label for="rule">Triangle centre</label><select id="rule"><option value="I">Incentre</option><option value="G">Centroid</option><option value="O">Circumcentre</option></select></div>
+<div><label for="view">Domain</label><select id="view"><option value="1">Single square</option><option value="3">3 × 3 tessellation</option><option value="S">Spherical cube</option></select></div>
+<div class="wide"><label for="color">Colour by</label><select id="color"><option value="H">Heptagonal proximity</option><option value="A">Aspect ratio</option><option value="K">Schur generation</option></select></div>
+<div class="line wide" aria-live="polite"><div><small>Triangles</small><strong id="count"></strong></div><div><small>Min angle</small><strong id="min"></strong></div></div>
+<div id="info" class="wide"></div><p id="note" class="wide"></p>
+<div id="probe" class="wide"><svg viewBox="0 0 280 132" role="img" aria-label="Outside circumcentre of the 135 degree incentre child"><path d="M70 56L91.54 4V108Z" fill="#75bda9" stroke="#123f40"/><path d="M70 56H143.54M91.54 4L143.54 56L91.54 108" fill="none" stroke="#b04d29" stroke-dasharray="4 3"/><circle cx="143.54" cy="56" r="4" fill="#b04d29"/><text x="155" y="60">O</text><text x="26" y="60" font-size="12">135°</text><text x="30" y="124" font-size="12">Obtuse test · first incentre child</text></svg><p>On this child the circumcentre crosses the square boundary. In side-two coordinates it lies at (2, 0). The main view keeps only valid right-triangle halves.</p></div></aside></div>
+<footer><span id="hint"></span><span>Planar angles and lengths before projection · offline</span></footer></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),cv=$('art'),c=cv.getContext('2d'),D=$('depth'),mode=$('rule'),view=$('view'),colour=$('color');
+let faces=[],yaw=.52,pitch=-.38,drag=null,hit=[],K,raf;
+const lerp=(a,b,t)=>a.map((x,i)=>x+(b[i]-x)*t), len=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+function mesh(){
+ K=Number(D.value);$('num').value=K;$('prev').disabled=!K;$('next').disabled=K===5;
+ const corners=[[-1,-1],[1,-1],[1,1],[-1,1]];
+ faces=corners.map((p,i)=>({v:[[0,0],p,corners[(i+1)%4]],e:[0,0,0]}));
+ for(let k=1;k<=K;k++){
+  let newF=[];
+  for(let {v,e} of faces){
+   const s=v.map((_,i)=>len(v[(i+1)%3],v[(i+2)%3])),r=s.indexOf(Math.max(...s));
+   const w=mode.value==='O'?s.map((_,i)=>i===r?0:1):mode.value==='G'?[1,1,1]:s;
+   const y=[0,1].map(j=>v.reduce((a,p,i)=>a+p[j]*w[i],0)/(w[0]+w[1]+w[2]));
+   for(let i=0;i<3;i++){
+    if(!w[i])continue;
+    const u=v.slice(),b=e.map((v,j)=>j===i?v:k);
+    u[i]=y;newF.push({v:u,e:b});
+   }
+  }faces=newF;
+ }
+ for(let f of faces){
+  let s=f.v.map((_,i)=>len(f.v[(i+1)%3],f.v[(i+2)%3])).sort((a,b)=>a-b);
+  let [a,b,d]=s,twice=Math.sqrt((a+b+d)*(a+b-d)*(a+d-b)*(d+b-a))/2;
+  f.angles=s.map((x,i)=>Math.atan2(2*twice,s[(i+1)%3]**2+s[(i+2)%3]**2-x*x)/Math.PI);
+  f.aspect=d*d/twice;f.birth=Math.min(...f.e);
+  f.error=Math.max(...f.angles.map((x,i)=>Math.abs(x-2**i/7)));
+ }
+ let sphere=view.value==='S',o=mode.value==='O';
+ $('count').textContent=(faces.length*(sphere?6:view.value**2)).toLocaleString('en');
+ $('min').textContent=(180*Math.min(...faces.map(f=>f.angles[0]))).toFixed(2)+'°';
+ $('note').textContent=(o?'The right angle puts O on the hypotenuse. One child vanishes at each split.':mode.value==='I'?'Each spoke bisects a vertex angle. A repeating 1, 2, 3 address tends to angles π/7, 2π/7 and 4π/7.':'Each child takes one third of the area. The worst aspect ratio triples at every step.')+(colour.value==='K'?' Fill shows the oldest edge on each triangle. Newest stars are eliminated first.'+(o?' Midpoint splits lack the three-spoke Schur law.':''):'');
+ $('probe').style.display=o?'block':'none';
+ $('hint').textContent=sphere?'Drag to rotate the sphere.':'Point at a triangle to inspect it.';
+ $('info').textContent=sphere?'Radial projection · drag to rotate':'Hover or tap for local angles and aspect ratio.';
+ cv.style.cursor=sphere?'grab':'crosshair';
+ draw();
+}
+function draw(){
+ let w=cv.clientWidth,h=cv.clientHeight,dpr=Math.min(2,devicePixelRatio||1),S=Math.min(w,h)*.454;
+ cv.width=w*dpr;cv.height=h*dpr;c.setTransform(dpr,0,0,dpr,w*dpr/2,h*dpr/2);
+ let sphere=view.value==='S',m=colour.value;
+ const pal=m==='K'?['#345279','#4a91a3','#62c8ac','#ebd78d','#ef985d','#ed5f47']:['#263a67','#286485','#279785','#68bc90','#e6dc89','#ffa25a'];
+ $('bar').style.background='linear-gradient(90deg,'+pal.join(',')+')';
+ $('lo').textContent=m==='H'?'≥ 27° error':m==='A'?'Aspect ≤ 2':'Seed edge';
+ $('hi').textContent=m==='H'?'Exact 1 : 2 : 4':m==='A'?'Aspect ≥ 256':'Generation 5';
+ function paint(f){
+  let z=Math.max(0,Math.min(5,m==='K'?f.birth:m==='A'?5*Math.log2(f.aspect/2)/7:5*(1-f.error/.15)));
+  let i=Math.min(4,Math.floor(z)),rgb=v=>v.slice(1).match(/../g).map(x=>parseInt(x,16));
+  return 'rgb('+lerp(rgb(pal[i]),rgb(pal[i+1]),z-i).map(Math.round).join(',')+')'
+ }
+ hit=[];
+ function poly(p,f){
+  let path=new Path2D();path.moveTo(...p[0]);for(let v of p.slice(1))path.lineTo(...v);path.closePath();
+  c.fillStyle=f.fill;c.fill(path);c.strokeStyle='#092328';c.lineWidth=Math.max(.35,1.25-K*.15)*(view.value==='3'?.7:1);c.stroke(path);
+  if(!sphere)hit.push([path,f]);
+ }
+ for(let f of faces)f.fill=paint(f);
+ if(!sphere){
+  let n=+view.value;
+  for(let i=1-n;i<n;i+=2)for(let j=1-n;j<n;j+=2)for(let f of faces)
+   poly(f.v.map(([x,y])=>[(x+i)*S/n,(y+j)*S/n]),f);
+ }else{
+  let co=Math.cos(yaw),si=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
+  for(let axis=0;axis<3;axis++)for(let sign of [-1,1]){
+   function rot(v){
+    let a=v.slice();a.splice(axis,0,sign);
+    let [x,y,z]=a,X=x*co-z*si,Z=x*si+z*co;
+    return [X,y*cp-Z*sp,Z*cp+y*sp]
+   }
+   for(let f of faces){
+    let vs=f.v.map(rot),p=[];
+    for(let i=0;i<3;i++){
+     let a=vs[i],b=vs[(i+1)%3];
+     if(a[2]>=0)p.push(a);
+     if((a[2]>=0)!==(b[2]>=0))p.push(lerp(a,b,a[2]/(a[2]-b[2])));
+    }
+    if(p.length<3)continue;
+    let path=[];
+    p.forEach((a,i)=>{
+      let b=p[(i+1)%p.length],n=Math.ceil(Math.hypot(...a.map((v,j)=>v-b[j]))*18);
+      for(let l=0;l<n;l++){let v=lerp(a,b,l/n),s=S/Math.hypot(...v);path.push([s*v[0],s*v[1]])}
+    });
+    if(path.length)poly(path,f);
+   }
+  }
+ }
+}
+function inspect(e){
+ if(view.value==='S')return;
+ const box=cv.getBoundingClientRect(),x=(e.clientX-box.left)*cv.width/box.width,y=(e.clientY-box.top)*cv.height/box.height;
+ let found=hit.find(([p])=>c.isPointInPath(p,x,y));
+ if(found){let f=found[1];$('info').textContent=f.angles.map(v=>(180*v).toFixed(2)+'°').join(' · ')+' | Aspect '+f.aspect.toFixed(2)+' | Oldest edge k='+f.birth}
+}
+cv.onpointerdown=e=>{inspect(e);drag=[e.clientX,e.clientY];cv.setPointerCapture(e.pointerId)};
+cv.onpointermove=e=>{
+ if(view.value!=='S')return inspect(e);
+ if(drag){yaw+=(e.clientX-drag[0])*.009;pitch+=(e.clientY-drag[1])*.009;drag=[e.clientX,e.clientY];cancelAnimationFrame(raf);raf=requestAnimationFrame(draw)}
+};
+cv.onpointercancel=cv.onpointerup=()=>drag=null;
+$('prev').onclick=()=>{D.stepDown();mesh()};$('next').onclick=()=>{D.stepUp();mesh()};
+$('reset').onclick=()=>{D.value=2;mode.value='I';view.value='1';colour.value='H';yaw=.52;pitch=-.38;mesh()};
+for(let el of [D,mode,view,colour])el.oninput=mesh;
+window.onresize=draw;mesh();
+</script></html>

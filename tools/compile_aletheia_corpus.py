@@ -118,6 +118,11 @@ _PRIV_TOK_MLX = "moissanite-" + "labs/mlx"
 _PRIV_TOK_HC = "moissanite-" + "labs/hillclimb"
 _PRIV_TOK_TD = "tissue-" + "dielectrics"
 _PRIV_TOK_BQE = "blueprint-" + "quote-engine"
+_PRIV_TOK_DEF_REPO = "ahrazzle/" + "definiton"
+_PRIV_TOK_DEF_REPO2 = "ahrazzle/" + "definition"
+_PRIV_TOK_DEF_DIR = "definition_" + "soft_pp"
+_PRIV_TOK_DEF_TMP = "/tmp/" + _PRIV_TOK_DEF_DIR
+_PRIV_TOK_DEF_PROJ = "Projects/" + "definition"
 
 PRIVATE_ISOLATION_PATH_TOKENS: tuple[str, ...] = (
     "private-publish",
@@ -125,6 +130,7 @@ PRIVATE_ISOLATION_PATH_TOKENS: tuple[str, ...] = (
     _PRIV_TOK_AS,
     _PRIV_TOK_ST,
     _PRIV_TOK_ET,
+    _PRIV_TOK_DEF_DIR,
 )
 
 PRIVATE_ISOLATION_REMOTE_TOKENS: tuple[str, ...] = (
@@ -136,6 +142,8 @@ PRIVATE_ISOLATION_REMOTE_TOKENS: tuple[str, ...] = (
     _PRIV_TOK_HC,
     _PRIV_TOK_TD,
     _PRIV_TOK_BQE,
+    _PRIV_TOK_DEF_REPO,
+    _PRIV_TOK_DEF_REPO2,
 )
 
 EXCLUDED_FILE_SUFFIXES: tuple[str, ...] = (
@@ -1153,7 +1161,7 @@ def build_scrub_rules() -> tuple[ScrubRule, ...]:
     cookie_u = b"Coo" + b"kie:"
     set_cookie_u = b"Set-" + b"Cookie:"
     priv_org_needles = tuple(
-        tok.encode("ascii")
+        tok.lower().encode("ascii")
         for tok in (
             _PRIV_TOK_AD,
             _PRIV_TOK_AS,
@@ -1163,6 +1171,11 @@ def build_scrub_rules() -> tuple[ScrubRule, ...]:
             _PRIV_TOK_HC,
             _PRIV_TOK_TD,
             _PRIV_TOK_BQE,
+            _PRIV_TOK_DEF_TMP,
+            _PRIV_TOK_DEF_DIR,
+            _PRIV_TOK_DEF_REPO,
+            _PRIV_TOK_DEF_REPO2,
+            _PRIV_TOK_DEF_PROJ,
         )
     )
     priv_org_pat = re.compile(

@@ -94,7 +94,14 @@ def utc_now() -> str:
 
 
 def run_gh(args: list[str], timeout: int = 240) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["gh", *args], capture_output=True, text=True, timeout=timeout)
+    try:
+        return subprocess.run(["gh", *args], capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        stdout = exc.stdout.decode("utf-8", "replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+        stderr = exc.stderr.decode("utf-8", "replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+        return subprocess.CompletedProcess(
+            ["gh", *args], 124, stdout=stdout,
+            stderr=(stderr + f"\n[timeout after {timeout}s]").strip())
 
 
 def gh_api(path: str, paginate: bool = False, slurp: bool = False, refresh: bool = False):

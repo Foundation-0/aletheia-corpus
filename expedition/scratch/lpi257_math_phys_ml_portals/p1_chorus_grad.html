@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="CHORUS-GRAD combines shared n-gram memory, gradient-scaled input embeddings and a two-scalar Sigsoftmax gate. See how one vocabulary projection shapes predictions and gradients.">
+    <title>CHORUS-GRAD: Escaping the Vocabulary Bottleneck at Zero LM-Head Overhead</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            max-width: 820px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        nav {
+            text-align: right;
+            margin-bottom: 18px;
+        }
+        nav a {
+            margin-left: 15px;
+            text-decoration: none;
+            color: #0066cc;
+        }
+        h1, h2, h3 { color: #2c3e50; text-wrap: balance; }
+        h1 { font-size: 1.85em; line-height: 1.3; }
+        code {
+            background-color: #f4f4f4;
+            padding: 2px 4px;
+            border-radius: 4px;
+            font-size: 0.9em;
+        }
+        pre {
+            background-color: #f4f4f4;
+            padding: 12px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 0.9em;
+        }
+        .result {
+            background-color: #e6f3ff;
+            border-left: 4px solid #3498db;
+            padding: 12px 14px;
+            margin: 14px 0;
+        }
+        .key-finding {
+            background-color: #eafaf1;
+            border-left: 4px solid #2ecc71;
+            padding: 12px 14px;
+            margin: 14px 0;
+        }
+        .warning {
+            background-color: #fdf2e9;
+            border-left: 4px solid #e67e22;
+            padding: 12px 14px;
+            margin: 14px 0;
+        }
+        table {
+            border-collapse: collapse;
+            width: 100%;
+            margin: 15px 0;
+            font-size: 0.90em;
+        }
+        .table-wrap { overflow-x: auto; }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 6px 10px;
+            text-align: left;
+        }
+        th { background-color: #f2f2f2; font-weight: bold; }
+        tr:nth-child(even) { background-color: #fafafa; }
+        img { max-width: 100%; height: auto; margin: 15px 0; border-radius: 4px; }
+        .caption { color: #666; font-size: 0.9em; margin-top: -8px; margin-bottom: 18px; }
+        .authors { color: #666; font-style: italic; margin-bottom: 16px; }
+        .links a {
+            display: inline-block;
+            margin-right: 16px;
+            text-decoration: none;
+            color: #0066cc;
+            font-weight: bold;
+        }
+        .links { margin-bottom: 24px; }
+        a { color: #065fae; }
+        [id] { scroll-margin-top: 1rem; }
+        .comparison th, .comparison td { vertical-align: top; }
+        .comparison th[scope="row"] { background: #f5f8fb; }
+        .comparison tr > :last-child { background: #edf7ff; }
+        .equation {
+            margin: 1em 0;
+            font: 1.15em/1.7 Georgia, serif;
+            text-align: center;
+        }
+        .equation span { display: inline-block; margin: 0 .5em; }
+        .gate-demo {
+            margin: 1.3em 0;
+            padding: 14px;
+            border: 1px solid #c6d6e3;
+            border-radius: 6px;
+            color: #233e54;
+            font-variant-numeric: tabular-nums;
+        }
+        .gate-demo form { margin: .7em 0; }
+        .gate-demo label { font-size: .9em; }
+        .gate-demo output { float: right; font-size: .9em; font-weight: bold; }
+        .gate-demo input { width: 100%; margin: 0; accent-color: #126ca6; }
+        .gate-demo button {
+            padding: 5px 10px;
+            font: inherit;
+            font-size: .85em;
+            color: #065fae;
+            border: 1px solid #b7cedf;
+            background: white;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        .gate-controls {
+            display: grid;
+            grid-template-columns: 1fr 1fr auto;
+            gap: 20px;
+            align-items: center;
+        }
+        .gate-demo table { table-layout: fixed; margin: 10px 0 6px; }
+        .gate-demo th, .gate-demo td { border: 0; padding: 6px; }
+        .gate-demo thead th { background: white; line-height: 1.35; }
+        .gate-demo th:first-child { width: 13%; text-align: center; }
+        .gate-demo td { text-align: right; }
+        .gate-demo td span { display: inline-block; width: 4em; }
+        .gate-demo small { color: #475c6c; display: block; }
+        .gate-demo .forward { color: #126ca6; }
+        .gate-demo .backward { color: #8b4319; }
+        .gate-demo meter {
+            width: calc(100% - 4em);
+            vertical-align: middle;
+            appearance: none;
+            height: .6em;
+            background: #e3ebf1;
+            border: 0;
+            border-radius: 2px;
+        }
+        .gate-demo meter::-webkit-meter-bar { background: #e3ebf1; border: 0; border-radius: 2px; }
+        .gate-demo meter::-webkit-meter-optimum-value { background: var(--bar); }
+        .gate-demo meter::-moz-meter-bar { background: var(--bar); }
+        .gate-demo td:nth-child(2) { --bar: #1876ae; }
+        .gate-demo td:nth-child(3) { --bar: #bb6025; }
+        @media (max-width: 540px) {
+            body { padding: 14px; }
+            h1 { font-size: 1.6em; }
+            .comparison, .comparison thead, .comparison tbody { display: block; }
+            .comparison tr { display: grid; grid-template-columns: 42% 58%; }
+            .comparison thead th:first-child { display: none; }
+            .comparison th[scope="row"] { grid-column: 1 / -1; }
+            .comparison th, .comparison td { padding: 7px; border: 0; border-bottom: 1px solid #d8e0e7; }
+            .equation { font-size: 1.04em; }
+            code, .links a, .caption { overflow-wrap: anywhere; }
+            .gate-demo { padding: 10px; }
+            .gate-controls { gap: 10px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+            .gate-demo button { justify-self: start; }
+            .gate-demo meter { width: 100%; display: block; margin: 5px 0; }
+            .gate-demo td { text-align: center; }
+        }
+    </style>
+</head>
+<body>
+    <nav>
+        <a href="index.html">About</a>
+        <a href="research.html">Research</a>
+        <a href="blogs.html">Blogs</a>
+    </nav>
+
+    <h1>Escaping the Vocabulary Bottleneck at Zero LM-Head Overhead: From the Offloading Trap to CHORUS-GRAD</h1>
+
+    <p class="authors">Cheng Luo &mdash; December 2026</p>
+
+    <div class="links">
+        <a href="chorus-grad.pdf">Paper (PDF)</a>
+        <a href="https://github.com/wdlctc/chorus-grad">Code (142M&ndash;1B)</a>
+        <a href="https://github.com/wdlctc/chorus-grad-8b">8B FSDP Code</a>
+        <a href="https://huggingface.co/wdlctc/chorus-grad">Model Weights (HF)</a>
+        <a href="https://arxiv.org/abs/2611.10556">Related: on&oacute;na</a>
+        <a href="https://arxiv.org/abs/2603.10145">Related: Lost in Backpropagation</a>
+    </div>
+
+    <p><a href="https://arxiv.org/html/2601.07372v1#S1.F1">Engram</a> gives selected Transformer layers a memory for familiar token sequences. It leaves the input embeddings and output projection unchanged. <strong>What if we also change how the model reads a token and learns from predicting it?</strong></p>
+
+    <p>In <strong>CHORUS-GRAD</strong>, we combine <a href="#from-engram">shared <em>n</em>-gram memory and gradient-scaled input embeddings</a> with a <a href="#generalized-sigsoftmax">two-scalar gate on the output logits</a>. We train and serve the same prediction rule. By &ldquo;zero LM-head overhead&rdquo; we mean zero extra vocabulary projections. The gate adds a small amount of elementwise work.</p>
+
+    <div class="result">
+        Both 1B dense models have 20 layers. With 500M weights in memory tables, the full CHORUS-GRAD design increases total stored parameters by <strong>50.65%</strong> and <a href="#linear-cost">linear FLOPs per token</a> by <strong>0.91%</strong>. After the same 20.66B training tokens, LAMBADA perplexity falls from 17.58 to 15.71, a <strong>10.6% reduction</strong>.
+    </div>
+
+    <h2>TL;DR</h2>
+    <div class="key-finding">
+        <ul style="margin:0; padding-left: 20px;">
+            <li>At 142M, combining 150M memory weights with gradient-scaled tying and Generalized Sigsoftmax reduced validation loss by <strong>0.0325 nats</strong>. The separate gains summed to 0.0296 nats.</li>
+            <li>The <strong>two-scalar gate alone</strong> reached 3.0246 validation loss at 16 layers, close to 3.0249 for an 18-layer baseline. It lowered LAMBADA perplexity by 12.3% relative to the standard 16-layer model.</li>
+            <li>In our <strong>Offloading Trap</strong> experiments, models that relied on an extra wide head during training lost ground when we removed it. Validation loss rose by 0.09 to 0.30 nats relative to the standard model.</li>
+            <li>At <strong>330M dense</strong>, the 24-layer model improved validation loss by 0.0162 nats over a 28-layer baseline after 13.2B tokens. It reached 1.67&times; token efficiency on the training plateau, reduced LAMBADA perplexity by 12.2% and averaged 53.70% accuracy across eight tasks.</li>
+            <li>At <strong>1B dense</strong>, CHORUS-GRAD reached 1.40&times; token efficiency on the training plateau and lowered final validation loss by 0.0152 nats. Mean accuracy rose by 1.62 percentage points to <strong>58.51%</strong>, with gains on 7 of 8 tasks. For context, <em>on&oacute;na</em> reached 58.08% with twice the training tokens and two vocabulary projections.</li>
+            <li>On the <strong>1B top-2 MoE</strong>, validation loss fell by 0.0185 nats after 5.24B tokens. CHORUS-GRAD improved 7 of 8 tasks, but a drop on BoolQ brought the eight-task mean down from 54.84% to 54.67%.</li>
+        </ul>
+    </div>
+
+    <h2 id="from-engram">1. From Engram to CHORUS-GRAD</h2>
+    <p>Consider the phrase <em>to the bank</em>. The same three tokens can follow a story about depositing a check or a story about crossing a river. The local sequence gives us the same memory address in both cases. The hidden state carries the longer context, so a layer can use different parts of the retrieved vector.</p>
+
+    <p>That distinction between retrieval and use is central to <a href="https://arxiv.org/html/2601.07372v1#S1.F1">Engram (Cheng et al., Figure 1)</a>. We extend the design to cover the two places where the model interacts directly with the vocabulary. Only the Transformer blocks use the retrieved vectors. The input embedding and LM head each have their own mechanism.</p>
+
+    <table class="comparison" aria-label="Where Engram and the 1B dense CHORUS-GRAD model intervene">
+        <thead>
+            <tr><th scope="col">Stage</th><th scope="col">Engram</th><th scope="col">CHORUS-GRAD (1B dense)</th></tr>
+        </thead>
+        <tbody>
+            <tr>
+                <th scope="row">Input</th>
+                <td>Standard token embedding</td>
+                <td>A low-rank input residual and a scaled gradient into the shared vocabulary weights</td>
+            </tr>
+            <tr>
+                <th scope="row">Transformer</th>
+                <td>Selected layers gate hashed <em>n</em>-gram memories using context</td>
+                <td>Ten layers reuse one memory vector per token, each with its own gate over individual features</td>
+            </tr>
+            <tr>
+                <th scope="row">LM head</th>
+                <td>Standard vocabulary projection and softmax</td>
+                <td>One vocabulary projection and a learned sigmoid gate on each token score</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <h3>Why change both ends?</h3>
+    <p>In a model with tied embeddings, the row for <em>bank</em> has two jobs. On input, the model reads it when the token occurs. On output, the model scores it at <em>every</em> position, including positions where the correct answer is another token. <a href="https://aclanthology.org/2026.findings-acl.2027/">Lopardo et al.</a> found that output gradients dominate early in training. We give the input its own trainable residual while keeping a shared vocabulary matrix.</p>
+
+    <p>The output projection also constrains what the rest of the model can learn. For hidden width <var>d</var> and vocabulary size <var>V</var>, the matrix <var>E</var> maps a hidden state <var>h</var> to <var>V</var> logits. Across contexts, the raw logit matrix has rank at most <var>d</var>. Standard log-softmax adds at most one more dimension, the <a href="https://arxiv.org/abs/1711.03953">softmax bottleneck</a>.</p>
+
+    <p>On the backward pass, the model sends the prediction error through <var>E</var><sup>T</sup>. Any component in the null space of <var>E</var><sup>T</sup> disappears. In <a href="https://arxiv.org/html/2603.10145v1#S2.SS3.SSS1.Px2"><em>Lost in Backpropagation</em></a>, Godey &amp; Artzi ask whether a different output function could preserve more useful feedback despite the same rank limit. That question motivated our experiment with a gate on the logits.</p>
+
+    <h2>2. The Offloading Trap in Training-Only Wide Heads</h2>
+    <p>A natural zero-inference-overhead idea is to attach a wide unembedding <code>W_wide &isin; R^{V &times; d_ff}</code> to pre-compression SwiGLU activations during training, then anneal it away during WSD cooldown. On the synthetic high-rank copying task <code>SpamLang</code> (<code>V = 65,536</code>), exact-token wide supervision (<code>Wide-FFN Oracle</code>) works remarkably well (<strong>&minus;0.6468 nats</strong>, <strong>+8.98 pp</strong> copy accuracy at strict 0 inference cost), whereas random-hash codebooks (<code>PWR-Aux</code>) hurt served loss despite reducing numerical null-space loss to <code>96.57%</code>&mdash;proving that <em>token-identity geometric alignment</em> is indispensable.</p>
+
+    <div class="warning">
+        <strong>The Offloading Trap on Real Natural Language (142M ClimbMix, 1.05B tok):</strong> Across 7 training-only wide-head designs, every variant that couples wide logits into the main probability distribution (including KD distillation, residual blending, and post-softmax mixing) causes the model to offload hard discrimination onto <code>W_wide</code> while the served base head coasts on the plateau. Once <code>W_wide</code> anneals away during cooldown, served validation loss collapses by <strong>+0.09 to +0.30 nats</strong> (<code>ResidWide: 3.3340</code>, <code>ResidPostSM: 3.1259</code> vs. Standard <code>3.0311</code>).
+    </div>
+
+    <h2>3. The CHORUS-GRAD Architecture</h2>
+    <p>The wide-head experiments led us to keep the prediction rule in place at inference. <strong>CHORUS-GRAD</strong> rethinks how language models remember, learn, and predict words&mdash;while keeping a single vocabulary projection.</p>
+
+    <img src="chorusgrad_fig0.png" alt="CHORUS-GRAD four-module architecture walkthrough on 'I live in New [York]'">
+    <p class="caption">Figure 1 from the paper: end-to-end <strong>CHORUS-GRAD</strong> architecture illustrated on <em>&ldquo;I live in New [York]&rdquo;</em> across all four modules&mdash;Chorus-PLE local phrase memory with odd-layer gates, Gradient-Scaled Residual Tying, Foldable Byte-CNN, and 2-scalar Generalized Sigsoftmax&mdash;preserving a single vocabulary projection.</p>
+
+    <h3>3.1 Giving input embeddings room to adapt</h3>
+    <p>With <a href="https://github.com/wdlctc/chorus-grad/blob/main/src/heads.py#L1484-L1494">Gradient-Scaled Residual Tying</a>, the input embedding is <var>E</var><sub>in</sub> = <var>E</var><sub>out</sub> + <var>UV</var><sup>T</sup>. The low-rank term lets the model adjust how it reads a token independently of how it scores that token. During training we scale the input branch&rsquo;s gradient into the shared matrix by 0.25. The output branch keeps its full gradient. We also train a Byte-CNN on each token&rsquo;s UTF-8 bytes and fold its contribution into the vocabulary weights before serving.</p>
+
+    <h3>3.2 Sharing one memory vector across ten layers</h3>
+    <p><a href="https://github.com/wdlctc/chorus-grad/blob/main/src/embeddings.py#L384-L405">Chorus-PLE</a> reads seven short rows per token before the first block. It combines a unigram, two factors for a bigram and four hashed bigram and trigram features into a 256-dimensional vector. Each odd-indexed block in the 20-layer model uses its own hidden state to gate individual features of that same vector. A larger table gives the model more entries while keeping the number of rows read per token fixed.</p>
+
+    <h3 id="generalized-sigsoftmax">3.3 How Generalized Sigsoftmax changes the gradient</h3>
+    <p><a href="https://arxiv.org/html/2603.10145v1#S2.E9">Godey &amp; Artzi&rsquo;s analysis of the LM head</a> motivated us to ask which prediction errors reach the backbone. We started with <a href="https://proceedings.neurips.cc/paper/2018/hash/9dcb88e0137649590b755372b040afad-Abstract.html">Sigsoftmax (Kanai et al., 2018)</a> and made the slope <var>&alpha;</var> and offset <var>&gamma;</var> of its sigmoid gate learnable. The two scalars are shared across the entire vocabulary.</p>
+
+    <p>One projection gives the raw scores <var>z</var> = <var>E</var><sub>out</sub><var>h</var>. For each candidate token <var>i</var>, we multiply its unnormalized weight by a gate <var>g</var><sub>i</sub> before normalizing over the vocabulary.</p>
+    <div class="equation">
+        <span><var>g</var><sub>i</sub> = &sigma;(&alpha;<var>z</var><sub>i</sub> + &gamma;)</span>
+        <span><var>p</var><sub>i</sub> = exp(<var>z</var><sub>i</sub>) <var>g</var><sub>i</sub> / (&sum;<sub>j</sub> exp(<var>z</var><sub>j</sub>) <var>g</var><sub>j</sub>)</span>
+    </div>
+    <p>Equivalently, we apply softmax to <var>z</var><sub>i</sub> + log <var>g</var><sub>i</sub>. This nonlinear transformation can raise the rank of the log-probability matrix across contexts. For positive <var>&alpha;</var>, it preserves the ordering of any fixed set of logits. During training it also changes the learning signal. For cross-entropy with one-hot target <var>y</var>, the chain rule gives</p>
+    <div class="equation">
+        <span>&part;&#8466; / &part;<var>z</var><sub>i</sub> = (<var>p</var><sub>i</sub> &minus; <var>y</var><sub>i</sub>) <strong>[1 + &alpha;(1 &minus; <var>g</var><sub>i</sub>)]</strong></span>
+    </div>
+    <p><strong>A low logit gets a smaller forward gate and a larger backward multiplier.</strong> Suppose the correct token is <em>bank</em> and the model gives it a score of &minus;2. At initialization, the gate multiplies its unnormalized weight by 0.12. On the way back, the model multiplies that token&rsquo;s prediction error by 1.88 before projecting it into the hidden state.</p>
+
+    <figure class="gate-demo" id="gate-demo">
+        <figcaption><strong>One gate, two effects</strong><br>At &alpha; = 1 and &gamma; = 0, the gate recovers the original Sigsoftmax. <span hidden>Adjust either scalar to see how three example logits respond.</span></figcaption>
+        <form hidden>
+            <div class="gate-controls">
+                <div>
+                    <label for="gate-slope">Slope &alpha;</label>
+                    <output for="gate-slope">1.0</output>
+                    <input type="range" id="gate-slope" value="1" min="0.1" max="4" step="0.1">
+                </div>
+                <div>
+                    <label for="gate-offset">Offset &gamma;</label>
+                    <output for="gate-offset">0.0</output>
+                    <input type="range" id="gate-offset" value="0" min="-4" max="4" step="0.1">
+                </div>
+                <button type="reset">Reset</button>
+            </div>
+        </form>
+        <table aria-label="Forward gate and backward multiplier for three example scores">
+            <thead>
+                <tr><th scope="col">Logit</th><th scope="col" class="forward">Forward gate <var>g</var></th><th scope="col" class="backward">Backward multiplier</th></tr>
+            </thead>
+            <tbody>
+                <tr data-z="-2">
+                    <th scope="row">&minus;2</th>
+                    <td><meter aria-hidden="true" max="1" value="0.1192"></meter><span>0.12</span></td>
+                    <td><meter aria-hidden="true" max="5" value="1.8808"></meter><span>1.88&times;</span></td>
+                </tr>
+                <tr data-z="0">
+                    <th scope="row">0</th>
+                    <td><meter aria-hidden="true" max="1" value="0.50"></meter><span>0.50</span></td>
+                    <td><meter aria-hidden="true" max="5" value="1.50"></meter><span>1.50&times;</span></td>
+                </tr>
+                <tr data-z="2">
+                    <th scope="row">+2</th>
+                    <td><meter aria-hidden="true" max="1" value="0.8808"></meter><span>0.88</span></td>
+                    <td><meter aria-hidden="true" max="5" value="1.1192"></meter><span>1.12&times;</span></td>
+                </tr>
+            </tbody>
+        </table>
+        <small>Bar scales run from 0 to 1 for the gate and 0 to 5 for the multiplier. The values follow from the formula above.</small>
+    </figure>
+    <script>
+        (() => {
+            const demo = document.getElementById('gate-demo');
+            const form = demo.querySelector('form');
+            const [slope, offset] = form.querySelectorAll('input');
+            const [slopeText, offsetText] = form.querySelectorAll('output');
+            function updateGate() {
+                const alpha = slope.valueAsNumber;
+                const gamma = offset.valueAsNumber;
+                slopeText.value = alpha.toFixed(1);
+                offsetText.value = gamma.toFixed(1);
+                for (const row of demo.querySelectorAll('tr[data-z]')) {
+                    const gate = 1 / (1 + Math.exp(-(alpha * Number(row.dataset.z) + gamma)));
+                    const multiplier = 1 + alpha * (1 - gate);
+                    const [forward, backward] = row.querySelectorAll('meter');
+                    forward.value = gate;
+                    backward.value = multiplier;
+                    forward.nextElementSibling.textContent = gate.toFixed(2);
+                    backward.nextElementSibling.textContent = multiplier.toFixed(2) + '×';
+                }
+            }
+            form.addEventListener('input', updateGate);
+            form.addEventListener('reset', () => requestAnimationFrame(updateGate));
+            updateGate();
+            form.hidden = false;
+            demo.querySelector('figcaption span').hidden = false;
+        })();
+    </script>
+
+    <p>Each candidate contributes its own error times its vocabulary vector to the hidden-state gradient. The gate reweights those contributions <em>before</em> they are summed. This can change both the direction and the magnitude of the gradient reaching the backbone, even though the per-token Jacobian still has rank at most <var>d</var>. We measure the resulting gradient norms <a href="#gradient-measurements">in Section 4.4</a>.</p>
+
+    <div class="result" id="linear-cost">
+        <strong>What does one projection cost?</strong> Both 1B models spend 206.0M linear FLOPs per token on the vocabulary projection. The <a href="https://github.com/wdlctc/chorus-grad/blob/main/src/heads.py#L1496-L1507">gate</a> adds elementwise work and no extra vocabulary matrix multiply. Across the whole model, the ten memory adapters add 17.69M linear FLOPs and the input residual adds 1.05M. That takes the total from 2.062B to 2.081B (<strong>+0.91%</strong>). These counts cover learned linear maps only. They exclude memory traffic, attention score and value products, and elementwise operations. Latency depends on the deployment.
+    </div>
+
+    <div class="table-wrap">
+    <table aria-label="Training versus serving computation accounting across CHORUS-GRAD modules">
+        <thead>
+            <tr><th scope="col">Module</th><th scope="col">Training Role</th><th scope="col">Serving Status</th></tr>
+        </thead>
+        <tbody>
+            <tr><td><strong>Chorus-PLE</strong></td><td>Learn multi-granularity phrase memory</td><td>Retained (<em>O</em>(1) lookup, 7 short rows/token)</td></tr>
+            <tr><td><strong>Per-Layer Gate</strong></td><td>Context-dependent memory recall</td><td>Retained (odd-layer lightweight RMS gate)</td></tr>
+            <tr><td><strong>Gradient Scaling</strong></td><td>Dampen input gradient into shared <em>E</em></td><td><strong>0 cost</strong> (backward-only)</td></tr>
+            <tr><td><strong>Low-Rank Input Residual</strong></td><td>Decouple input reading from output scoring</td><td><strong>Foldable</strong> into <em>E</em><sub>in</sub> before serving</td></tr>
+            <tr><td><strong>Foldable Byte-CNN</strong></td><td>Share UTF-8 subword morphology</td><td><strong>Foldable</strong> into <em>E</em><sub>eff</sub> before serving (dropped at 8B)</td></tr>
+            <tr><td><strong>Generalized Sigsoftmax</strong></td><td>Nonlinear output probability &amp; gradient gate</td><td>Retained (elementwise ops, <strong>1.0&times;</strong> LM-head projection)</td></tr>
+        </tbody>
+    </table>
+    </div>
+
+    <h2>4. Empirical Results &amp; Comparison Fairness</h2>
+
+    <p>At 142M we can isolate the output gate or compare memory designs at similar storage budgets. For the larger runs we compare models with similar active compute and report the extra 250M&ndash;500M memory weights separately. The 1B dense baseline is a standard Transformer. The comparison with Engram comes from the smaller experiment.</p>
+
+    <h3 id="joint-ablation">4.1 What does the joint design buy us at 142M?</h3>
+    <p>With roughly 38.6M sparse weights each, our Engram baseline reached 3.0143 validation loss and Chorus-PLE reached 3.0166. Engram had the edge at that budget. To measure the contribution of the changes at the two ends, we then held the Chorus-PLE memory budget fixed at 150M.</p>
+    <p>Adding gradient-scaled tying and Generalized Sigsoftmax to that memory reduced validation loss from <strong>3.0077 to 2.9986</strong>. The same pair improved loss by 0.0062 nats without memory and 0.0091 nats with memory. The extra 0.0029 nats is the interaction we observed in this run.</p>
+    <img src="chorusgrad_fig1.png" alt="142M ClimbMix Shootout and SpamLang Bottleneck Diagnostic">
+    <p class="caption">(a) ClimbMix validation loss at step 4,000 after 1.05B tokens. The standard 16-layer model reached 3.0311. The joint design reached 2.9986. (b) The SpamLang diagnostic tests the effect of the output bottleneck on a synthetic copying task.</p>
+
+    <h3>4.2 Scaling from 330M Dense to 1B Dense &amp; 1B 8-Expert MoE</h3>
+    <img src="chorusgrad_fig2.png" alt="330M Dense, 1B Dense, and 1B 8-Expert MoE Scaling Curves">
+    <p class="caption">Validation loss trajectories on ClimbMix for (a) 330M Dense 40-TPP (13.2B tok vs. deeper 28L), (b) 1B Dense 20-TPP (20.7B tok), and (c) 1B 8-Expert Top-2 MoE (5.24B zero-repetition tok). Plateau token efficiency reaches 1.67&times;, 1.40&times;, and 1.17&times; respectively.</p>
+
+    <div class="table-wrap">
+    <table>
+        <tr>
+            <th>Scale / Budget</th>
+            <th>Model</th>
+            <th>Layers / Active</th>
+            <th>Val Loss (&darr;)</th>
+            <th>LAMBADA PPL (&darr;)</th>
+            <th>WT2 PPL (&darr;)</th>
+            <th>8-Task Avg (&uarr;)</th>
+        </tr>
+        <tr>
+            <td><strong>330M Dense</strong><br>40 TPP (13.2B)</td>
+            <td>Std 28L Iso-FLOP</td>
+            <td>28L / 376.4M</td>
+            <td>2.5535</td>
+            <td>30.41</td>
+            <td>42.44</td>
+            <td>52.97%</td>
+        </tr>
+        <tr>
+            <td></td>
+            <td><strong>CHORUS-GRAD 24L</strong> (+250M PLE)</td>
+            <td><strong>24L / 349.0M</strong> (&minus;4L)</td>
+            <td><strong>2.5373</strong> (&minus;0.0162)</td>
+            <td><strong>26.71</strong> (&minus;12.2%)</td>
+            <td><strong>40.71</strong> (&minus;4.1%)</td>
+            <td><strong>53.70%</strong> (+0.73 pp)</td>
+        </tr>
+        <tr>
+            <td><strong>1B Dense</strong><br>20 TPP (20.7B)</td>
+            <td>Std 20L</td>
+            <td>20L / 1.031B</td>
+            <td>2.3819</td>
+            <td>17.58</td>
+            <td>31.05</td>
+            <td>56.89%</td>
+        </tr>
+        <tr>
+            <td></td>
+            <td><strong>CHORUS-GRAD 20L</strong> (+500M PLE)</td>
+            <td><strong>20L / 1.053B</strong></td>
+            <td><strong>2.3667</strong> (&minus;0.0152)</td>
+            <td><strong>15.71</strong> (&minus;10.6%)</td>
+            <td><strong>30.90</strong> (&minus;0.5%)</td>
+            <td><strong>58.51%</strong> (+1.62 pp, 7/8)</td>
+        </tr>
+        <tr>
+            <td><strong>1B 8E MoE</strong><br>5.24B zero-rep</td>
+            <td>Std 1B MoE (8E top-2)</td>
+            <td>20L / 3.06B tot.</td>
+            <td>2.4828</td>
+            <td>23.99</td>
+            <td>37.52</td>
+            <td>54.84%*</td>
+        </tr>
+        <tr>
+            <td></td>
+            <td><strong>CHORUS-GRAD 1B MoE</strong> (+400M PLE)</td>
+            <td><strong>20L / 3.08B tot.</strong></td>
+            <td><strong>2.4643</strong> (&minus;0.0185)</td>
+            <td><strong>21.84</strong> (&minus;9.0%)</td>
+            <td><strong>35.73</strong> (&minus;4.8%)</td>
+            <td><strong>7/8 wins</strong> (+0.90 pp 7-task*)</td>
+        </tr>
+    </table>
+    </div>
+    <p class="caption">*On 1B MoE (5.24B zero-repetition tokens), CHORUS-GRAD wins 7 of 8 tasks and leads by +0.90 pp across all 7 multi-choice/generative benchmarks (54.97% vs. 54.07%: ARC-E +2.06, SciQ +1.70, HellaSwag +1.02, ARC-C +0.60, PIQA +0.43, MMLU +0.29, LAMBADA +0.16); binary yes/no BoolQ exhibits early 5-TPP threshold variance (52.63% vs. 60.24%), bringing the raw 8-task mean to 54.67% vs. 54.84%.</p>
+
+    <h3>4.3 Downstream Reasoning Gains Double with Scale</h3>
+    <img src="chorusgrad_fig3.png" alt="Downstream 8-Task Accuracy Gains and External Perplexity">
+    <p class="caption">(a) Per-task accuracy gains amplify dramatically from 330M (+0.73 pp) to 1B Dense (+1.62 pp), led by reasoning and knowledge benchmarks (BoolQ +5.96 pp, ARC-E +3.49 pp, SciQ +1.50 pp, LAMBADA +1.03 pp, 5-shot MMLU +0.70 pp). (b) External word perplexity drops across 330M Dense, 1B Dense, and 1B MoE.</p>
+
+    <h3 id="gradient-measurements">4.4 How much gradient reaches the backbone?</h3>
+    <p>In the <a href="https://github.com/wdlctc/chorus-grad/blob/main/paper/main.tex#L470-L485">142M ablation</a>, changing only the output normalization increased the final hidden-state gradient norm from 0.00771 to 0.00926 (<strong>1.20&times;</strong>). LAMBADA perplexity fell from 210.05 to 184.21, while mean accuracy across eight tasks slipped from 45.17% to 44.71%.</p>
+    <p>For the <strong>full architecture</strong>, the final checkpoint showed a <strong>1.81&times;</strong> gradient norm relative to the 1B dense baseline and <strong>2.17&times;</strong> relative to the 330M baseline. These runs changed the memory and embeddings too, so they measure the joint effect.</p>
+    <img src="chorusgrad_fig4.png" alt="Eq. 10 Gradient Retention and Cooldown Advantage Dynamics">
+    <p class="caption">(a) The curves plot 1 &minus; <var>L</var><sub>null</sub> using the <a href="https://arxiv.org/html/2603.10145v1#S3.E10">Equation 10</a> null-space norm ratio for the base output matrix. At 1B the score rises from 2.12% to 2.40%. The <a href="https://github.com/wdlctc/chorus-grad/blob/main/src/diagnostics.py#L216-L231">hidden-state gradient measurements</a> above come directly from backpropagation. (b) The validation loss gap narrows during learning-rate cooldown.</p>
+
+    <h2>5. Scaling Next to 8B (Open-Source FSDP Codebase)</h2>
+    <p>Distilling our 142M&ndash;1B ablations, we open-sourced a clean, standalone 8B pretraining scaffold at <a href="https://github.com/wdlctc/chorus-grad-8b">github.com/wdlctc/chorus-grad-8b</a> implementing the leanest Pareto core:</p>
+    <img src="chorusgrad_arch.png" alt="Lean 8B CHORUS-GRAD End-to-End Architecture Blueprint">
+    <p class="caption">The lean 8B CHORUS-GRAD design: 1B-weight Chorus-PLE shared across 16 odd-indexed layers, Gradient-Scaled Residual Tying, and 2-scalar Generalized Sigsoftmax (dropping Byte-CNN and CP-bigram).</p>
+    <ul>
+        <li>The 8B design keeps a 1B-weight Chorus-PLE bank shared across 16 odd-indexed layers with eight RMS gate groups, Grad-Tied Residual and two-scalar Generalized Sigsoftmax. It drops the Byte-CNN and CP-bigram features. Active parameters rise by 0.45% with one vocabulary projection.</li>
+        <li><strong>Chunked Memory-Efficient Sigsoftmax CE:</strong> avoids materializing <code>[B&middot;S, V]</code> FP32 logits at <code>V = 128k</code>, saving <strong>&gt;16 GB VRAM/GPU</strong> with exact forward/backward gradients.</li>
+        <li><strong>Sharded FSDP (<code>FULL_SHARD</code> / <code>HYBRID_SHARD</code>):</strong> shards the 1.0B <code>Chorus-PLE</code> bank across GPUs (<code>+2.0 GB/GPU</code> on 8 GPUs), enabling 10B-token scaling-law verification in <strong>~18 hours on 8&times;B200</strong> or full 20-TPP (160B tokens) Chinchilla 8B pretraining in <strong>~3 days on 32&times;B200</strong> (<code>~7 days</code> on <code>32&times;H100</code>).</li>
+    </ul>
+
+    <h2>Citation</h2>
+<pre>@article{luo2026chorusgrad,
+  title   = {Escaping the Vocabulary Bottleneck at Zero LM-Head Overhead: Multi-Granularity Conditional Memory and Gradient-Balanced Unembeddings},
+  author  = {Cheng Luo},
+  year    = {2026},
+  note    = {Preprint}
+}</pre>
+</body>
+</html>
