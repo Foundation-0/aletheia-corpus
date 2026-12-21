@@ -1,0 +1,14 @@
+# W19 CPP20 DSSC Stage 2 Neural | LPI-230..235
+Verdict: 6 PASS / 1 FAIL; N1 3/4, N2 3/3. KG-N1-2 FAIL (committed flips). No threshold relaxation.
+GCC 16.2.1: -std=c++20 -O3 -march=native -fopenmp -ffp-contract=off -Wall -Wextra -Werror, exit 0, zero diagnostics, AVX-512 ZMM verified.
+N1 exact failed rows/4096 per seed 0..4: naive=[1908, 1930, 1924, 1967, 1897]; unhysteretic=[1862, 1899, 1887, 1927, 1898]; shared_head=[1780, 1829, 1854, 1830, 1773]; full_dense=[939, 983, 873, 913, 932]; random_reset=[2539, 2545, 2476, 2577, 2537]; full valve identical.
+N1 violation rates naive 47.0020 +/- 0.6531%, full 22.6562 +/- 0.9775%; reduction 51.79721587367546%, 5/5 wins p=1/16 two-sided; vs random 63.38961653779391%; flips full 3155 vs unhysteretic 601.8 per seed.
+N1 skip 0.40938110351562496, 0 scan parity diffs, 0 reset-budget diffs; full valid 147/2560, exact target 0/2560.
+N2 NFE=8 MSE seeds 0..4: vanilla=[0.014987589310280214, 0.013331790750896744, 0.012412997039206175, 0.030881084456524377, 0.018798379714667135]; laminar=[0.013803558169211527, 0.011065038719964448, 0.011324456134399696, 0.016274053223067853, 0.010965076953660002]; overdamped=[0.16451329617848387, 0.17511852227835334, 0.15846170041731966, 0.14072216222484712, 0.17475872596605768].
+N2 NFE=16 MSE seeds 0..4: vanilla=[0.015280807341014224, 0.013711450516041168, 0.012809924609030077, 0.03105003764204639, 0.019141486869671098]; laminar=[0.01132972254834641, 0.008961392931240653, 0.009223845653668405, 0.013994248092711103, 0.008954469095435513]; overdamped=[0.14827137784777733, 0.1510119230415512, 0.14561452667544472, 0.14084365114194952, 0.15073848790598277].
+N2 NFE=8 means (vanilla/laminar/null): sliced_w2=0.09569502340679487/0.08052870806577962/0.46944287816746005; curvature=0.004385380176399391/0.05286402945712847/0.014841141742325448; curl_rms=0.5597750182633934/0.8792679149844279/0.8176170286663033. NFE=8 MSE reduction 29.840845725319265%; curvature and curl worsen.
+Native wall runs 1/2: 12.131978477/13.556334386s | N1 2.643700832/2.793871978s | N2 9.385771744/10.648282395s. 73,312 / 61,392 params, train hot bytes 1,190,912 / 1,213,056.
+Disjoint global splits: N1 10,240/2,560, N2 20,480/5,120, 0 overlap. 2x identical science SHA-256 bc13eb1c1d1c53a39f287db863d442d44cca78a1469541d0a9f6bd43eabea82f.
+3x R4 byte-identical; stdout SHA-256 a5e8c2f3fec8b101c61edcdff8a28dee2036bd1937992bb1a8c7bac0dfee1a6a. Audit JSON SHA-256 bb7be30ae617e52ad1452ba0a5c349de4e99a23892b2234495a2c2b8ad921094. 0 bare asserts.
+Engine and audit: [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi206_ml_campaign/dssc_stage2_neural_cpp20/ (dssc_stage2_neural.cpp, dssc_stage2_neural, verify_stage2_neural.py, stage2_audit_results.json).
+Report: [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi206_ml_campaign/REPORT_W19_CPP20_DSSC_STAGE2_NEURAL.md

@@ -9851,3 +9851,58 @@ These are recorded prior verification receipts, not new Lean or Python runs. Fil
 - W17-D: recorded R4 output SHA-256 `3ed021e0a0d4bd16f7b9ad6a25547d0e47eca6c7cdaa38f999760d458b0bcb47`; T4 closure and transfers `OPEN_BOUNDARY`. Receipt checks stored hashes; no fresh replay claimed.
 - W18-A registration: `scratch/lpi206_ml_campaign/PROMPT_W18A_SILIQUANT_GATE_VALUE_BRAID.md`, SHA-256 `404846820281dc2654331f56757360cc080aae868b8cadce14d40e6d5944c7e8`; execution activity already logged, so this entry is retrospective, not evidence of prospective preregistration.
 
+
+### W19 · LPI-231/LPI-232 SOP-12 preregistration (2026-12-21T04:05Z)
+
+- LPI-231 (Omnidirectional Flow Control + PLC Logic/Gates/Interlocks applied to Diffusion Models) and LPI-232 (Diffusion as Synchronous Scan Cycle braided with `Moissanite-Labs/hone`, `Foundation-0/verge`, historical looping accuracy-amplification) preregistered as ALIVE.
+- Stage-1 kill gates preregistration file: `scratch/lpi206_ml_campaign/PREREG_LPI231_232_KILLGATES.txt`, SHA-256 `4496ab756a94347d4d6795d585cd01684fb95323097ed0fd464e9f639b3f19ad`.
+- KG-231-1/2/3: exact-Q scan-cycle contraction, SR-latch anti-Zeno deadband, Control-Barrier tangent-cone projection feasibility.
+- KG-232-1/2/3: exact-Q scan-cycle convergence, hone/verge zero-claim-collision replay, looping amplification beats non-looped baseline.
+- Queue WIP 1-for-1: `EXP-LPI118` and `EXP-LPI192` closed `CLOSED_SHIPPED`; `EXP-LPI231-FLOW-PLC-DIFFUSION` and `EXP-LPI232-DIFFUSION-SYNC-SCAN-BRAID` added QUEUED. Open WIP count `25/25`.
+
+### W19 · LPI-233 SOP-12 preregistration (2026-12-21T04:15Z)
+
+- LPI-233 (Diffusion as Relaminarization: Turbulent-to-Laminar Fluid Operators Ported to Neural Networks & Diffusion Flows, plus Electricity=Turbulent vs Data=Laminar Operator Audit) preregistered as ALIVE in `cartography/PI_IDEAS_LEDGER.md`, `cartography/PI_INBOX.jsonl` (233/233 lines parse cleanly), and `cartography/EXPERIMENTATION_QUEUE.md` as `EXP-LPI233-RELAMINARIZATION-DIFFUSION` (QUEUED, rank 45).
+- Stage-1 kill gates preregistration file: `scratch/lpi206_ml_campaign/PREREG_LPI233_KILLGATES.txt`, SHA-256 `ccd2d46170ce7f08d3d28e48b82f41773eebb2baf8ed044ae99104d08988147a`.
+- KG-233-1: exact-Q Reynolds-Orr turbulent-energy proxy strictly reduced by relaminarization operator vs identity null at matched cost.
+- KG-233-2: Helmholtz-Hodge curl-free projection removes >= 50% curl energy vs unprojected updates on synthetic fields.
+- KG-233-3: spectral vanishing hyperviscosity gives strict high-k > low-k error decay separation at matched compute.
+- KG-233-4: Electricity=Turbulent / Data=Laminar analogy must map to an exact operator identity or be marked FALSIFIED / metaphor-only (Law 5 no forced bridge); collision check vs prior Track S172 Laminar Data Flow (`PREREG-W22-LAMINAR-FLOW`) mandatory before novelty claims.
+- SOP-19 Turn-0 interposition: `scratch/lpi206_ml_campaign/sop19_interpose_lpi233.json`, SHA-256 `af5880cdc91f4f2e2a955f158acee967adbe7efbe422e7ffabdad9df59005cd8`, pillars 2/7 (architecture_silicon 4 hits, pure_math_formal 4 hits), 8 RAG hits.
+- Queue WIP 1-for-1: `EXP-PI-RESCUED-QWEN4-TOKGROUP` closed `CLOSED_STALE` (stale QUEUED since 2026-12-06); `EXP-LPI233-RELAMINARIZATION-DIFFUSION` added QUEUED. Open WIP count `25/25 <= 25`.
+- Bounded archive check (rg --max-filesize 2M -g '*.md' -g '*.txt', -m 5): prior laminar/turbulent exposition recovered at `publish/aletheia-corpus/expedition/track-s172-laminar-data-flow-stage1/STAGE1_REPORT.md` (Track S172, KG-A1 turbulence-sensitivity rho=+0.7339); no direct "electricity=turbulent" exposition found in local markdown archive.
+
+
+### W19 · LPI-234 SOP-12 preregistration (2026-12-21T04:25Z)
+
+- LPI-234 (C++20 / Native Stack Rewrite Roofline Audit & Fused Synchronous Scan-Cycle Engine for Diffusion, PLC Interlocks, Relaminarization, and Quant/Inference Hot Paths) preregistered as ALIVE in `cartography/PI_IDEAS_LEDGER.md`, `cartography/PI_INBOX.jsonl` (234/234 lines parse cleanly), and `cartography/EXPERIMENTATION_QUEUE.md` as `EXP-LPI234-CPP20-NATIVE-SCAN-CYCLE` (QUEUED, rank 46).
+- Stage-1 kill gates preregistration file: `scratch/lpi206_ml_campaign/PREREG_LPI234_KILLGATES.txt`, SHA-256 `682334e4a820bf312bb487a3e2b56efe9ffb53e92b5714c9552f362d26e37cef`.
+- KG-234-1: exact numerical parity vs Python eager reference (max abs diff <= 1e-6 FP32, max rel diff <= 1e-5) on Stage-1 Laminar-PLC-Loop diffusion scan cycle vectors.
+- KG-234-2: C++20 engine beats Python eager baseline by >= 20x wall-clock at matched problem size and thread count.
+- KG-234-3: roofline model (arithmetic intensity vs machine balance) required for any 10x-1000x native claim; cuBLAS-bound dense GEMMs excluded (expected 1.0x-1.2x).
+- KG-234-4: no regression to existing C++/CUDA stacks (`silikernels`, `holosphere`, `silqing`, `siliqwen`, `siligemma`, track-s49/s52/s58/s60/s63/s68/s69/s74); bit-compat parity receipt required for any shared-code change.
+- Queue WIP 1-for-1: `EXP-LPI119-REPLAY` closed `CLOSED_STALE` (stale QUEUED since 2026-12-16); `EXP-LPI234-CPP20-NATIVE-SCAN-CYCLE` added QUEUED. Open WIP count `25/25 <= 25`.
+- Read-only infrastructure audit: CPU 11th Gen Intel i9-11900H with AVX2 + AVX-512 (incl. VNNI, VP2INTERSECT); g++ 16.2.1; nvcc 13.4 (CUDA 13.4); RTX 3080 Laptop GPU sm_86; rustc/cargo present. Native repos found under `$HOME/Projects/`: `silikernels` (cpu avx2/avx512/rapl + cuda sm86), `holosphere` (CMake + cuda), `silqing` (AVX-512 C + sm_86 .cu), `siliqwen`/`siligemma` (sm_86 kernels); plus expedition track-s49/s52/s58/s60/s63/s68/s69/s74 CUDA kernels. No Metal toolchain on this Linux host. Full report: `scratch/lpi206_ml_campaign/REPORT_W19_CPP20_ROOFLINE_AUDIT.md`; receipt: `scratch/lpi206_ml_campaign/RECEIPT_W19_LPI234_CPP_AUDIT.md`.
+
+### W19 · LPI-235 SOP-12 preregistration (2026-12-21T05:00Z)
+
+- LPI-235 (Naked-on-Chip Bare-Metal Latent Diffusion Mirror: External Language Codec, Chip-Geometry SRAM/Warp Isomorphism, Thomson Least-Resistance Equivalence, and From-Scratch C/C++ Stack) preregistered as ALIVE in `cartography/PI_IDEAS_LEDGER.md`, `cartography/PI_INBOX.jsonl` (235/235 lines parse cleanly), and `cartography/EXPERIMENTATION_QUEUE.md` as `EXP-LPI235-SILICON-MIRROR-DIFFUSION` (QUEUED, rank 47).
+- Stage-1 kill gates preregistration file: `scratch/lpi206_ml_campaign/PREREG_LPI235_KILLGATES.txt`, SHA-256 `44eb9c1f42b0f2670a1e5227b7f346246710b93f438bed23c8487947b75d2185`.
+- KG-235-1: Thomson/curl exactness on rational resistive graph (B,R); Kirchhoff L V = b, I* = R^-1 B^T V, B I* = b; for ANY divergence-free c (B c = 0), (I*+c)^T R (I*+c) = I*^T R I* + c^T R c with exact zero cross-term 2 c^T B^T V = 0.
+- KG-235-2: CMOS memory-hierarchy energy ratio (Reg=1, L1=5, L2=20, HBM=640) persistent-L1 vs HBM-streaming; SRAM overflow cliff at exact 128x marginal tier ratio (640/5) when working set exceeds L1 by even 1 element.
+- KG-235-3: external language codec crossover K* = (C_enc+C_dec)/C_vocab exact; negative control: codec distortion eps_codec caps end-to-end fidelity regardless of K (error floor eps_codec + K*eps_step >= eps_codec).
+- KG-235-4: digital CMOS vs analog silicon peel honesty (SOP-27 T1-T4); Thomson/RC-relaxation exact on analog only; digital "least resistance" = min sum_tier E_tier*Bytes_tier + alpha_i*C_i*V^2; rail restoration alpha*C*V^2 (latched alpha=0 zero dynamic) vs analog continuous dissipation (1/2)C(V0^2-Vf^2) > 0; LPI-231 hysteresis anti-Zeno tie-back.
+- KG-235-5: unified weighted Dirichlet/transport action E(v) = sum_e w_e||v_e||^2 (w_e=R_e resistive, w_tier=E_tier CMOS, w=rho Benamou-Brenier); solenoidal curl strictly increases dissipation in ALL THREE (c^T W c > 0).
+- KG-235-6: bare-metal C/C++ speedup roofline honesty; 10x-1000x only for latency-bound sequential scan/interlock/rollout loops (zero Python/Ray/gRPC glue, flat static arena, persistent kernels, zero XLA recompilation, lock-free RL ring); cuBLAS/HBM-roofline-bound dense GEMMs capped at 1.0x-1.2x.
+- Queue WIP 1-for-1: `EXP-ERDOS-ASTRA-MATH-1` closed `CLOSED_STALE` (stale QUEUED since 2026-12-18, superseded by `EXP-LPI129-ERDOS-FULL-CLOSURE`); `EXP-LPI235-SILICON-MIRROR-DIFFUSION` added QUEUED. Open WIP count `25/25 <= 25`.
+- Exact-Q machine verification: `scratch/lpi206_ml_campaign/scripts/verify_silicon_mirror_diffusion.py` (49/49 PASS, 0 FAIL, 0 floats, 0 bare asserts (AST-audited at runtime), 3x R4 byte-identical (`-I -B` / `-I -O -B` / `-I -B -W error`) at 3817 bytes, SHA-256 `ecde2eea762324a4e3505dd0df93a20d2ab366028a59503751aaa30d246c5dc7` (outputs in `scratch/lpi206_ml_campaign/w19silicon_r4/out_{A,B,C}.txt`).
+- Reports: `scratch/lpi206_ml_campaign/REPORT_W19_SILICON_MIRROR_DIFFUSION.md`; SOP-27 peel: `scratch/lpi206_ml_campaign/SOP27_WHY_PEEL_W19_SILICON_MIRROR.md`; receipt: `scratch/lpi206_ml_campaign/RECEIPT_W19_SILICON_MIRROR.md`.
+
+## Wave 21 ledger and preregistration receipt (2026-12-21)
+- Wave 1B-2 Qwen3-0.6B-diffusion-mdlm-v0.1: PARTIAL/FRAGILE, 0/2 publish gates, withheld from HF. PCWSC KL advantage over byte-matched RandProt 5.910x / 2.643x; SwiGLU L2 99.995% / 6942.3x and L27 88.677% / 302.1x. Packed AVX-512: VB 1.265x faster than FP32; PCWSC 67.48% less RSS and 3.083e-11 KL vs expanded. These are different arms. R4 3x PASS; 0 bare asserts.
+- SOP-25 x SOP-27 Why-Peel: `scratch/lpi206_ml_campaign/SOP27_WHY_PEEL_W21_HOLOSPHERE_DLLM_CONVERGENCE.md`, 9 CERTIFIED_BEDROCK exact identities and OPEN_BOUNDARY tags.
+- Wave 2A preregistration SHA-256 `41d97a5eb1d226fa1418f5e46caf217e12fd0bbbfae7d782e33eee3d09aeb945`; gates as recorded in the preregistration:
+- - `KG-ODC-1` (Quant Fidelity): Winning quant arm achieves `>= 3.0x` storage compression vs BF16, beats byte-matched `RandProt-Q4` by `>= 2.0x` on KL at 50% & 80% masking, achieves KL `< 0.030` at ALL THREE mask rates (20%, 50%, 80%), AND matches FP32 executable Python pass rate within `<= 1` problem!
+- - `KG-ODC-2` (Sampler Speed & Quality): Winning sampler (`PACT` or `PACT+DSSC`) achieves `>= 1.8x` real wall-clock speedup over `Stock-64` while keeping executable Python pass rate `>= Stock-64` (and strictly beating `A1-Random`), `D2 >= 0.90 * Stock-64`, and pad fraction `< 25%`!
+- - `KG-ODC-3` (Native C++20 Value): Packed C++20 AVX-512 forward achieves `<= 1e-7` KL vs expanded, `>= 1.25x` speedup over FP32 (and `>= 2.5x` over BF16), AND `>= 60%` peak RSS reduction vs FP32!
+- atlas-lean shipped and reported MERGEABLE: #59229 `9dff85177324333f053a5d6bfbb38f106fe51df1`; #59231 `9c788a52fd7412759cfaff009ebee6473899b43f`; #59233 `a6117e4dea1ec26ad131fdac0f52a7030bb585e9`. Canonical AbcConjecture.lean SHA-256 `8437b3c1c25fba48bb61b992f40c80d213b93d7bf818f6c93634df735f7e5d45`. Status is from the shipped receipt.

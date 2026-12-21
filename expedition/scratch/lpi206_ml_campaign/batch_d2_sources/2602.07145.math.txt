@@ -1,0 +1,1309 @@
+Convex Dominance in Deep Learning I: A Scaling Law of Loss and Learning Rate
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+1.1 Related work
+Convex to deep learning.
+Scaling laws.
+Learning rate transfer.
+1.2 Contributions
+2 Convergence of SGD under convex loss
+2.1 Revisiting non-asymptotic bound of SGD
+2.2 Asymptotic loss bound at last iteration
+2.3 Optimal convergence under scaled learning rate
+2.4 Qualifying exam for learning rate schedules
+3 Generalizations to deep learning and adaptive optimizers
+3.1 Abstract form of any-iteration loss
+3.2 Generalizing to deep learning
+3.3 Generalizing to adaptive optimizers
+4 Loss characterization at last iteration
+4.1 Loss under any peak learning rate
+4.2 Loss under optimal peak learning rate
+5 Two-dimensional scaling law for learning rate
+5.1 Experiment settings
+5.2 Scaling across training horizons
+5.3 Scaling across training horizons and model sizes
+5.4 Scaling on multi-modal models
+6 Conclusion
+References
+A Proofs
+A.1 Derivation of
+Constant learning rate
+Square-root inverse learning rate
+Linear decay learning rate
+Cosine decay learning rate
+Warmup-stable-decay learning rate
+A.2 Derivation of
+A.3 Summary of generalizations
+B More experiment settings
+: ‣ B More experiment settings
+: ‣ B More experiment settings
+‣ B More experiment settings
+and
+‣ B More experiment settings
+C Details of
+C.1
+C.2 and
+D Additional experiments
+D.1 Effect of overfitting
+D.2 Parameter-efficient v.s. full model training
+D.3 Ablation study on hyperparameters
+License: arXiv.org perpetual non-exclusive license
+arXiv:2602.07145v1 [cs.LG] 06 Feb 2026
+Convex Dominance in Deep Learning I: A Scaling Law of Loss and Learning Rate
+Zhiqi Bu
+Affiliation: FAIR, Meta Superintelligence Labs
+Shiyun Xu
+Joint second authors.
+Affiliation: Independent Researcher
+Jialin Mao
+Joint second authors.
+Affiliation: Independent Researcher
+Abstract
+Deep learning has non-convex loss landscape and its optimization dynamics is hard to analyze or control. Nevertheless, the dynamics can be empirically convex-like across various tasks, models, optimizers, hyperparameters, etc. In this work, we examine the applicability of convexity and Lipschitz continuity in deep learning, in order to precisely control the loss dynamics via the learning rate schedules. We illustrate that deep learning quickly becomes weakly convex after a short period of training, and the loss is predicable by an upper bound on the last iterate, which further informs the scaling of optimal learning rate.
+Through the lens of convexity, we build scaling laws of learning rates and losses that extrapolate as much as 80\times across training horizons and 70\times across model sizes.
+††correspondence: zhiqibu@meta.com
+1 Introduction
+Deep learning has highly non-convex and complex loss landscape, e.g. the global minimum may not be unique, and there may be many local minima and saddle points where the optimization can be trapped (Garipov et al., 2018; Choromanska et al., 2015; Dauphin et al., 2014; Jin et al., 2017; Sagun et al., 2016). Nevertheless, the empirical success of optimization in deep learning has implied that some benign properties may hold and be leveraged.
+In fact, there has been a long history of empirically exploring convexity in deep learning. For example, Llama training (non-convex) with AdamW (Loshchilov and Hutter, 2019) is closely similar to convex optimization with SGD, in terms of the shapes of loss curves in Figure 1 of (Schaipp et al., 2025). Empirical evidence by (Zhou et al., 2019) has shown that SGD follows a star-convex path during the optimization of neural networks. In addition, convexity is universally observed along the direction of gradients in vision and language models by (Bu and Xu, 2025).
+Another line of research has focused on
+the two-dimensional loss landscape, by (Li et al., 2018; Im et al., 2016) (along two random and normalized directions) and (Allen-Zhu et al., 2019b) (along the gradient and the negatively curved direction of the Hessian), which is approximately locally convex for residual neural networks with various depth and width. Furthermore, these convex-like loss landscapes are also observed on large language models such as RoBERTa, LLaMA, Qwen, and Mistral in (Zhong et al., 2022; Chen et al., 2025; Lee et al., 2024).
+Besides these low-dimensional loss landscapes,
+the Hessian spectrum provides a rigorous local notion of curvature: a positive-definite Hessian (all eigenvalues positive) indicates that the loss landscape is locally convex around that point. Empirical observations show that at initialization, the Hessian often contains many large negative eigenvalues, which quickly shift toward zero and become much smaller in magnitude than the positive eigenvalues. Consequently, the spectrum becomes dominated by positive eigenvalues and the loss landscape becomes approximately convex (Yao et al., 2020; Papyan, 2018; Sankar et al., 2021; Zhang et al., 2024).
+In addition, theoretical analysis shows that two-layer and deeper neural networks can be regarded as convex in the wide-network limit, under neural tangent kernel (Jacot et al., 2018; Lee et al., 2019; Du et al., 2018; Du et al., 2019; Li and Liang, 2018; Allen-Zhu et al., 2019a), neural repopulation (Fang et al., 2019; Fang et al., 2022), and mean field (Mei et al., 2018; Chizat and Bach, 2018).
+As a matter of fact, many works in deep learning have been drawing useful understanding from convex analysis to non-convex deep learning: Sutskever et al. (2013) shows that momentum significantly accelerates the convergence; Defazio et al. (2023) explains the effectiveness of learning rate warmup and decay from a convex viewpoint; the effect of weight decay (Krogh and Hertz, 1991) is first understood in ridge regression (Hoerl and Kennard, 1970).
+Specifically,the relationship between the learning rate sequence \{\eta_{t}\} and the upper bounds of loss sequence \{L_{t}\} has been heavily studied. These bounds come from different settings, studying convex or strongly convex loss, Lipschitz continuous or smooth loss, finite-iteration or asymptotic bound, averaged or last iterate, etc. Our work is directly based on Corollary 12 of (Defazio et al., 2023) (re-stated in (2.4)), and a simplified version can be found in (2.3), which already provides some insights as we will summarize in Example 2.3.
+1.1 Related work
+Convex to deep learning.
+It is well-known in convex regime that loss can converge at O(1/\sqrt{T}) and optimal learning rate is O(1/\sqrt{T}) . However, whether or when these conclusions hold in deep learning is largely unclear. From this perspective, our work is most closely related to (Schaipp et al., 2025), both following from (Defazio et al., 2023). In contrast, we not only extend major findings of (Schaipp et al., 2025) theoretically (e.g. our qualifying exam in Condition 2.5 covers any schedule), but also focus more on empirical validation. For example, O(1/\sqrt{T}) convergence of loss and consistent patterns across models and optimizers in our Figures 6-12 are not presented in (Schaipp et al., 2025), which focuses on one model and single training horizon like our Figures 2-5. In particular, our empirical approach is data-driven and practically applicable in large-scale deep learning.
+Scaling laws.
+Current popular scaling laws are primarily about loss (Kaplan et al., 2020; Hoffmann et al., 2022) (i.e. scaling laws of loss), predicting how loss changes as model sizes and training horizons change, assuming optimal learning rate. As a result, learning rate is not explicitly presented in these laws. Other laws (i.e. scaling laws of learning rate) can scale learning rate across training horizons \eta_{\textup{peak}}^{*}=\lambda T^{-\alpha} , where \alpha=0.125 in (Bi et al., 2024), \alpha\in\{0.32,0.38,0.42,0.65,0.70\} by Table 5 in (Bjorck et al., 2024), and some are horizon-unaware in (Porian et al., 2024; Wang et al., 2024) (i.e. \alpha=0 ). Nevertheless, these laws may not predict loss. In this work, we propose a law that simultaneously predict loss and optimal learning rate for the fixed value \alpha=0.5 .
+Learning rate transfer.
+Maximal update parameterization (muP) (Yang et al., 2022) is a technique to transfer optimal learning rate across model size. While Table 1 of (Yang et al., 2022) claimed it also transfers across training horizons, this contradicts with empirical evidence in (Bjorck et al., 2024) (see Section 3.3) and our analysis.
+1.2 Contributions
+In this work, we study the scaling law of deep learning loss and learning rate, through the lens of convex loss (non-smooth) and bounded gradient. We will establish a series of generalizations from convex theory to deep learning, which is presented in Table 3 and summarized as follows.
+1.
+We study the convex-like behaviors in deep learning for general model architectures, optimizers and learning rate schedules, hence establishing a non-asymptotic mapping from learning rate sequence to loss sequence.
+2.
+We generalize to an asymptotic upper bound of loss, achieving O(1/\sqrt{T}) convergence when (I) the peak learning rate is scaled by 1/\sqrt{T} and (II) the learning rate schedule is qualified.
+3.
+We propose a data-driven method to fit the asymptotic bound, establishing a scaling law across training horizons and model sizes.
+2 Convergence of SGD under convex loss
+2.1 Revisiting non-asymptotic bound of SGD
+We consider the stochastic gradient descent (SGD) as
+\mathbf{w}_{t+1}=\mathbf{w}_{t}-\eta_{t+1}\mathbf{g}(\mathbf{w}_{t}) ,
+where \mathbf{w} is the parameters, \eta is the learning rate, \mathbf{g} is the mini-batch gradient with \mathbb{E}\mathbf{g}(\mathbf{w})=\nabla L , 0\leq t<T is the iteration and T is the training horizon (i.e. number of iterations). The learning rate is defined by two factors via \eta_{\textup{peak}}\cdot s_{t}(T) : (I) the learning rate schedule, which is a function s_{t}\in[0,1] (e.g. linear decay is s_{t}(T)=1-t/T ), and (II) the peak learning rate \eta_{\textup{peak}}\in\mathbb{R}^{+} which is a positive scalar.
+We briefly review the convergence analysis under the convex and bounded gradient conditions.
+Condition 2.1.
+Denoting a differentiable function as L and its gradient as \nabla L , then L is
+\displaystyle\textit{convex if }\forall(\mathbf{w},\bm{x}),L(\mathbf{w})-L(\bm{x})\leq(\mathbf{w}-\bm{x})^{\top}\nabla L(\mathbf{w})
+(2.1)
+\displaystyle\textit{bounded in gradient if }\exists G\text{ s.t. }\forall\mathbf{w},\mathbb{E}\|\mathbf{g}(\mathbf{w})\|^{2}\leq G^{2}
+(2.2)
+Remark 2.2.
+In Condition 2.1, the convexity is not necessary for our analysis as it can be replaced by star-convexity and iterate-wise convexity along the optimization path, i.e.
+L(\mathbf{w}_{t})-L(\mathbf{w}_{*})\leq(\mathbf{w}_{t}-\mathbf{w}_{*})^{\top}\nabla L(\mathbf{w}_{t})
+where \mathbf{w}_{*}\in\text{argmin}_{\mathbf{w}}L(\mathbf{w}) is the minimizer, and
+L(\mathbf{w}_{t})-L(\mathbf{w}_{s})\leq(\mathbf{w}_{t}-\mathbf{w}_{s})^{\top}\nabla L(\mathbf{w}_{t}).
+Additionally, the bounded gradient condition reduces to Lipschitz continuity when SGD is full-batch.
+In the parameter space, with \mathbf{g}_{t}:=\mathbf{g}(\mathbf{w}_{t}) ,
+\displaystyle\|\mathbf{w}_{t+1}-\mathbf{w}_{*}\|^{2}
+\displaystyle=\|\mathbf{w}_{t}-\mathbf{w}_{*}\|^{2}-2\eta_{t+1}(\mathbf{w}_{t}-\mathbf{w}_{*})^{\top}\mathbf{g}_{t}+\eta_{t+1}^{2}\|\mathbf{g}_{t}\|^{2}
+For bounded gradient and convex loss, denoting L_{*}=\min_{\mathbf{w}}L(\mathbf{w}) , we have in expectation
+\displaystyle\mathbb{E}\|\mathbf{w}_{t+1}-\mathbf{w}_{*}\|^{2}
+\displaystyle\leq\mathbb{E}\|\mathbf{w}_{t}-\mathbf{w}_{*}\|^{2}-2\eta_{t+1}(L_{t}-L_{*})+\eta_{t+1}^{2}G^{2}
+Telescoping sum gives
+\displaystyle 0
+\displaystyle\leq\mathbb{E}\|\mathbf{w}_{\tau}-\mathbf{w}_{*}\|^{2}\leq\|\mathbf{w}_{0}-\mathbf{w}_{*}\|^{2}-2\sum_{t=0}^{\tau-1}\eta_{t+1}(L_{t}-L_{*})+\sum_{t=0}^{\tau-1}\eta_{t+1}^{2}G^{2}
+Dividing by 2\sum_{t}\eta_{t+1} and applying Jensen’s inequality, we obtain an upper bound of L(\bar{\mathbf{w}}_{\tau}) , where \bar{\mathbf{w}}_{\tau}=\frac{\sum_{t=0}^{\tau-1}\eta_{t+1}\mathbf{w}_{t}}{\sum_{t=0}^{\tau-1}\eta_{t+1}} is the averaged iterate and D:=\|\mathbf{w}_{0}-\mathbf{w}_{*}\| ,
+\displaystyle\mathbb{E}L(\bar{\mathbf{w}}_{\tau})\leq\frac{\sum_{t=0}^{\tau-1}\eta_{t+1}L_{t}}{\sum_{t=0}^{\tau-1}\eta_{t+1}}
+\displaystyle\leq L_{*}+\frac{D^{2}}{2\sum_{t=1}^{\tau}\eta_{t}}+\frac{G^{2}\sum_{t=1}^{\tau}\eta_{t}^{2}}{2\sum_{t=1}^{\tau}\eta_{t}}:=L_{\text{SGD-ave}}(\{\eta_{t}\}).
+(2.3)
+Example 2.3.
+For constant learning rate \eta , the loss upper bound derived from convex analysis in (2.3) simplifies to L_{*}+\frac{D^{2}}{2T\eta}+\frac{\eta G^{2}}{2} .
+This aligns with the empirical trade-off in deep learning that larger \eta converges faster but to a higher loss, and vice versa [See Fig 10.14 (WikiDocs, 2025)]. Furthermore, this loss bound is minimized by \eta_{*}=\frac{D}{\sqrt{T}G} in convex analysis, which underlies the fast convergence observed in deep learning such as D-adaptation (Defazio and Mishchenko, 2023), Prodigy (Mishchenko and Defazio, 2023), DoG (Ivgi et al., 2023), and DoWG (Khaled et al., 2023).
+With one extra term in (Defazio et al., 2023, Corollary 12), we have a bound of any single iterate:
+\displaystyle\mathbb{E}L(\mathbf{w}_{\tau})\leq L_{*}+\frac{D^{2}}{2\sum_{t=1}^{\tau}\eta_{t}}+\frac{G^{2}\sum_{t=1}^{\tau}\eta_{t}^{2}}{2\sum_{t=1}^{\tau}\eta_{t}}+\frac{G^{2}}{2}\sum_{k=1}^{\tau-1}\frac{\eta_{k}}{\sum_{t=k+1}^{\tau}\eta_{t}}\frac{\sum_{t=k}^{\tau}\eta_{t}^{2}}{\sum_{t=k}^{\tau}\eta_{t}}
+(2.4)
+Note that (2.3) and (2.4) translate an arbitrary learning rate sequence \{\eta_{t}\} to an upper bound of the loss value. While both bounds shed some insights on the loss dynamics, we focus on the bound from (2.4), since (2.3) can be less precise in characterizing the loss curves (c.f. Figure 2 and Figure 13 in (Schaipp et al., 2025)).
+2.2 Asymptotic loss bound at last iteration
+For any training horizon T , we can characterize the loss at the last iteration \mathbf{w}_{T} via (2.4). We show the upper bounds on the loss in terms of different learning rate schedules, the optimal peak learning rate \eta_{\textup{peak}}^{*} , and the optimal loss bound in Table 1, where the results are derived in Theorem 1 in Appendix A.
+Table 1: Convergence of optimal loss and optimal learning rate by Theorem 1 under different schedules.
+learning rate schedule
+\eta_{t} formula
+upper bound of \mathbb{E}L(\mathbf{w}_{T})
+optimal loss bound
+optimal \eta_{\textup{peak}}^{*}(T)
+constant
+\eta_{\textup{peak}}
+L_{*}+\frac{D^{2}}{2T\eta_{\textup{peak}}}+\frac{\eta_{\textup{peak}}G^{2}}{2}\ln T
+L_{*}+DG\sqrt{\frac{\ln T}{T}}
+\frac{D}{G\sqrt{\ln T\cdot T}}
+square-root inverse
+\eta_{\textup{peak}}/\sqrt{t}
+L_{*}+\frac{D^{2}}{4\sqrt{T}\eta_{\textup{peak}}}+\frac{\eta_{\textup{peak}}G^{2}\ln T}{4\sqrt{T}}
+L_{*}+DG\sqrt{\frac{\ln T}{4T}}
+\frac{D}{G\sqrt{\ln T}}
+linear decaying
+\eta_{\text{peak }}(1-t/T)
+L_{*}+\frac{D^{2}}{T\eta_{\text{peak }}}+\eta_{\text{peak }}G^{2}
+L_{*}+2DG\sqrt{\frac{1}{T}}
+\frac{D}{G\sqrt{T}}
+cosine decaying
+\eta_{\text{peak }}\frac{1+\cos(\pi t/T)}{2}
+L_{*}+\frac{D^{2}}{T\eta_{\text{peak }}}+\eta_{\text{peak }}G^{2}\cdot 1.061
+L_{*}+2DG\sqrt{\frac{1.061}{T}}
+\frac{D}{G\sqrt{1.061T}}
+warmup-stable-decay
+\begin{cases}\eta_{\textup{peak}}&\text{if }t<cT\\
+\eta_{\textup{peak}}\frac{T-t}{T-cT}&\text{if }t\geq cT\end{cases}
+L_{*}+\frac{D^{2}}{(1+c)T\eta_{\textup{peak}}}+\eta_{\textup{peak}}G^{2}\left[1+\frac{1}{2}\ln\left(\frac{1+c}{1-c}\right)\right]
+L_{*}+2DG\sqrt{\frac{1+\frac{1}{2}\ln\left(\frac{1+c}{1-c}\right)}{(1+c)T}}
+\frac{D}{G\sqrt{(1+c)\left(1+\frac{1}{2}\ln\left(\frac{1+c}{1-c}\right)\right)T}}
+We summarize some insightful observations in Table 1.
+•
+The optimal loss convergence rate is O(1/\sqrt{T}) and it can be achieved by some schedules like linear, cosine decay and warmup-stable-decay (WSD or trapezoid; (Xing et al., 2018; Hägele et al., 2024)), which we term as the qualified schedules. In contrast, some other schedules like constant learning rate only achieve a suboptimal rate O(\sqrt{\ln T/T}) .
+•
+The qualified schedules have common patterns: (1) the schedules are horizon-aware, i.e. \eta_{t} is dependent on T , in constrast to the constant and square-root inverse schedules; (2) the loss bounds take the following form for some constants q_{1},q_{2} :
+\displaystyle\mathbb{E}L(\mathbf{w}_{T})\lesssim L_{*}+\frac{q_{1}^{2}}{T\eta_{\textup{peak}}}+\eta_{\textup{peak}}q_{2}^{2}:=L_{\text{SGD-last}}(\eta_{\textup{peak}},T)
+(2.5)
+•
+The optimal learning rate of a qualified schedule is O(1/\sqrt{T}) .
+While Theorem 1 have considered specific schedules and optimal peak learning rate, in what follows, we will generalize to non-optimal peak learning rates in Section 2.3 and introduce an exam to select qualified schedules in Section 2.4.
+2.3 Optimal convergence under scaled learning rate
+We show in Corollary 2.4 that any scaled \eta_{\textup{peak}} can achieve the optimal O(1/\sqrt{T}) loss convergence, regardless of whether \eta_{\textup{peak}} is optimal. Here, we scale \eta_{\textup{peak}} by dividing any reference learning rate \eta_{\textup{ref}} to \sqrt{T} .
+Corollary 2.4.
+Consider a learning rate schedule and \eta_{\textup{peak}} that satisfy (2.5) for SGD under Condition 2.1.
+1.
+Any \eta_{\textup{ref}}\in\mathbb{R}_{+} achieves the asymptotically optimal convergence rate:
+L_{\text{SGD-last}}(\eta_{\textup{peak}}=\eta_{\textup{ref}}/\sqrt{T},T)-L_{*}\sim Q(\eta_{\textup{ref}})/\sqrt{T}=O\left(1/\sqrt{T}\right),
+in which we define Q(\eta_{\textup{ref}}):={q_{1}^{2}}/\eta_{\textup{ref}}+\eta_{\textup{ref}}q_{2}^{2} .
+2.
+Additionally, the optimal \eta_{\textup{ref}}^{*}=\textup{argmin}_{\eta_{\textup{ref}}}Q=q_{1}/q_{2} , and L_{\text{SGD-last}}(T)-L_{*}\sim\frac{2q_{1}q_{2}}{\sqrt{T}} .
+2.4 Qualifying exam for learning rate schedules
+We qualify a learning rate schedule function s_{t}(T) if (2.5) satisfies the following
+\displaystyle L_{\text{SGD-last}}(\eta_{\textup{peak}}={1}/{\sqrt{T}},T)-L_{*}=O\left(1/{\sqrt{T}}\right),
+where we simply choose \eta_{\textup{ref}}=1 as supported by Corollary 2.4 part 1.
+We highlight that the qualifying exam can be conducted in a training-free way without running any model optimization. We propose to employ symbolic analysis in Condition 2.5, and the full derivation from discrete summation in (2.4) to continuous definite integrals can be found in Section A.2.
+Condition 2.5.
+We claim a learning rate schedule function s_{t}(T)\in[0,1] is qualified, if the following holds with \eta_{t}(T):=s_{t}(T)/\sqrt{T} :
+\displaystyle\frac{D^{2}}{2\int_{0}^{T}\eta_{t}dt}+\frac{G^{2}}{2}\int_{0}^{T}\left(\frac{\eta_{t}^{2}}{\int_{t}^{T}\eta_{k}dk}\right)dt=O(1/\sqrt{T}).
+Theoretically, we prove in Theorem 1 that
+•
+linear decaying, cosine decaying, and WSD schedules pass the qualifying exam;
+•
+constant and square-root inverse schedules fail.
+Empirically, we validate the effectiveness of our qualifying exam in Figure 1.
+Figure 1: Upper bound of SGD loss in Equation 2.4 with peak learning rate \eta_{\textup{peak}}=1/\sqrt{T} . Left-most is linear decaying schedule. Center is constant schedule.
+3 Generalizations to deep learning and adaptive optimizers
+3.1 Abstract form of any-iteration loss
+Our goal is to generalize the understanding from convex analysis with SGD beyond the scope of (2.4), to non-convex deep learning and to general optimizers. However, we cannot use (2.4) directly as we do not know D,G,L_{*} . Alternatively, we will estimate these quantities in a data-driven manner and work with an abstract form of the loss in (3.1).
+Generalization 1 (generalized from (2.4)).
+For general optimizers and for deep learning, we have
+\displaystyle\mathbb{E}L(\mathbf{w}_{\tau})\leq\tilde{L}_{\infty}+\frac{\tilde{D}^{2}}{2\sum_{t=1}^{\tau}\eta_{t}}+\frac{\tilde{G}^{2}}{2}\left(\frac{\sum_{t=1}^{\tau}\eta_{t}^{2}}{\sum_{t=1}^{\tau}\eta_{t}}+\sum_{k=1}^{\tau-1}\frac{\eta_{k}}{\sum_{t=k+1}^{\tau}\eta_{t}}\frac{\sum_{t=k}^{\tau}\eta_{t}^{2}}{\sum_{t=k}^{\tau}\eta_{t}}\right)
+(3.1)
+In contrast to (2.4), we require the following
+modifications:
+•
+The quantities \tilde{D} and \tilde{G} are no longer tied to D=\|\mathbf{w}_{0}-\mathbf{w}_{*}\| and G^{2}=\max_{\mathbf{w}}\mathbb{E}\|\mathbf{g}(\mathbf{w})|\|^{2} , i.e. we renounce the physical meaning of these quantities, because
+–
+general optimizers (e.g. momentum SGD, AdamW, Muon, parameter-efficient training such as LoRA) are not covered by (2.4) ever under the convex setting in Condition 2.1.
+–
+D,G depend on the model architectures and datasets, which are hard to derive in practice.
+•
+The irreducible loss is now \tilde{L}_{\infty}=L(\lim_{\tau\to\infty}\mathbf{w}_{\tau}) instead of L_{*}=L(\mathbf{w}_{*}) . This accommodates the fact that there are infinite minima in deep learning, hence \mathbf{w}_{*} is not unique and L_{*} is not well-defined.
+As we will observe in the following sections, (3.1) holds well at all iterations and becomes tight after some initial training. To be clear, we examine (3.1) on various
+•
+models: ResNet (He et al., 2016), ViT (Dosovitskiy et al., 2020), GPT2 (Radford et al., 2019), vision-language models (which use LLAMA3 architecture (Dubey et al., 2024) as the language backbone).
+•
+tasks: ImageNet (Deng et al., 2009), OpenWebText (Gokaslan et al., 2019), and Cauldron (Laurençon et al., 2024).
+•
+optimizers: SGD, AdamW Loshchilov and Hutter (2019), Muon (Jordan et al., 2024), parameter-efficient training (LoRA (Hu et al., 2022)), etc.
+•
+learning rate schedules: linear decay, cosine decay, WSD, constant, and square-root inverse.
+3.2 Generalizing to deep learning
+We start with SGD (same as (2.4)) but in the deep learning setting. In Figure 2, we train ResNet18 on ImageNet dataset with SGD under 4 learning rate schedules. The goodness of fit11
+1
+We fit a non-negative linear regression \bm{y}\sim\bm{X}\bm{\beta}+\tilde{L}_{\infty} where \bm{y}\in\mathbb{R}^{T},\bm{\beta}=[\tilde{D},\tilde{G}]^{\top},\bm{X}\in\mathbb{R}^{T\times 2} , and specifically y_{\tau}=L(\mathbf{w}_{\tau}),X_{\tau,1}=\frac{1}{2\sum_{t=1}^{\tau}\eta_{t}},X_{\tau,2}=\frac{1}{2}\left(\frac{\sum_{t=1}^{\tau}\eta_{t}^{2}}{\sum_{t=1}^{\tau}\eta_{t}}+\sum_{k=1}^{\tau-1}\frac{\eta_{k}}{\sum_{t=k+1}^{\tau}\eta_{t}}\frac{\sum_{t=k}^{\tau}\eta_{t}^{2}}{\sum_{t=k}^{\tau}\eta_{t}}\right) . for (3.1) is particularly evident for WSD and cyclic schedules: for WSD schedule, we see a sudden decrease of loss matching the decay of learning rate; for cyclic schedule, we see the periodic oscillation of loss matching that of learning rate. In particular, we use half the iterations to fit (solid line) and half to predict (dashed line). Our loss prediction by (3.1) is tight after a short period of training, with R^{2} score \geq 0.95 , highlighting the strong applicability of Generalization 1.
+(a) schedules
+(b) Linear
+(c) Cosine
+(d) Cyclic
+(e) WSD
+Figure 2: Sequence-to-sequence prediction by (3.1) for ResNet18 on ImageNet with SGD.
+3.3 Generalizing to adaptive optimizers
+We further test adaptive optimizers beyond SGD.
+Firstly, we compare ResNet18 trained with AdamW in Figure 3 to SGD in Figure 2 and observe the same patterns that (3.1) holds with R^{2} score \geq 0.95 .
+(a) schedules
+(b) Linear
+(c) Cosine
+(d) Cyclic
+(e) WSD
+Figure 3: Sequence-to-sequence prediction by (3.1) for ResNet18 on ImageNet with AdamW.
+We further pre-train GPT2 (124M) with AdamW and Muon-NSGD (Boreiko et al., 2025) optimizers, and observe consistent patterns in Figure 4 and Figure 5. The prediction R^{2} scores are \geq 0.95 in all cases.
+(a) schedules
+(b) Linear
+(c) Cosine
+(d) Cyclic
+(e) WSD
+Figure 4: Sequence-to-sequence prediction by (3.1) for GPT2 on OpenWebText with AdamW.
+(a) schedules
+(b) Linear
+(c) Cosine
+(d) Cyclic
+(e) WSD
+Figure 5: Sequence-to-sequence prediction by (3.1) for GPT2 on OpenWebText with Muon-NSGD.
+4 Loss characterization at last iteration
+Towards building a scaling law of loss and learning rate, we focus on the last iterate \mathbf{w}_{T} and further abstract the loss characterization in (3.1).
+Generalization 2 (generalized from (2.5)).
+For general optimizers under deep learning and for a qualified learning rate schedule with any peak learning rate \eta_{\textup{peak}} , we have
+\displaystyle\mathbb{E}L(\mathbf{w}_{T})\sim\tilde{L}_{\infty}+\frac{\tilde{q}_{1}^{2}}{T\eta_{\textup{peak}}}+\eta_{\textup{peak}}\tilde{q}_{2}^{2}:=L_{\text{DL-last}}(\eta_{\textup{peak}},T)
+(4.1)
+In contrast to Generalization 1, we require the following modifications:
+•
+We restrict our analysis to the qualified schedules that satisfy Condition 2.5, such as linear and cosine decay, instead of any schedules.
+•
+We renounce the exact forms of \tilde{q}_{1} and \tilde{q}_{2} (e.g. \tilde{q}_{1}=\tilde{D},\tilde{q}_{2}=\tilde{G} for linear decay; \tilde{q}_{2}=\sqrt{1.061}\tilde{G} for cosine decay; \tilde{q}_{1}=\tilde{D}/(1+c) for WSD) and will derive these quantities in a data-driven manner.
+•
+We focus on \mathbf{w}_{T} rather than any iterate \mathbf{w}_{\tau} and transform the inequality (3.1) to an approximate equality for moderately large T .
+4.1 Loss under any peak learning rate
+We test (4.1) using losses reported in (Li et al., 2025). These results were obtained under optimally tuned hyperparameters, where the language models (dense and Mixture-of-Experts; MoE) were trained on a mixture of web text, mathematics, and code. The training used AdamW optimizer with cosine decaying schedule (see details in Section 3.2 and Appendix A of (Li et al., 2025)).
+We observe high R^{2} scores ( \geq 0.95) across different model sizes as well as model architectures, which empirically validates Generalization 2.
+Figure 6: Loss versus learning rate for dense models (left) and MoE models (right) by (Li et al., 2025). In the right plot, the orange and green curves correspond to different architectures despite having the same model size. Specific model configurations are summarized in Section C.1.
+4.2 Loss under optimal peak learning rate
+We further derive and test (4.1) under the optimal \eta_{\textup{peak}} in Generalization 3.
+Generalization 3 (generalized from Corollary 2.4, part 2).
+For general optimizers under deep learning and for a qualified learning rate schedule with optimal peak learning rate \eta_{\textup{peak}} , we have \mathbb{E}L(\mathbf{w}_{T})\sim\tilde{L}_{\infty}+2\tilde{q}_{1}\tilde{q}_{2}/\sqrt{T} .
+To validate Generalization 3, we scrutinize the loss values and training horizons in (Hoffmann et al., 2022) for various models from 0.074B to 12.56B , which were used to establish the compute-optimal scaling law for large language models. These runs trained Chinchilla models (same as Gopher (Rae et al., 2021)) with AdamW under cosine decaying schedule. The original loss values are not publicized in (Hoffmann et al., 2022) but they are reconstructed by (Besiroglu et al., 2024). Note that Hoffmann et al. (2022) only gives FLOPs22
+2
+FLOP \approx 6\times\text{token size}\times\text{model size}=6\times\text{batch size}\times\text{iterations}\times\text{model size} . The batch size is not released in this work and assumed to be constant across all runs., rather than the training iterations. Therefore, we translate the training horizon to token size = FLOPs /6/ model size =\text{batch size}\times T .
+Table 2: Summary of linear regression on \mathbb{E}L(\mathbf{w}_{T}) and 1/\sqrt{T\cdot\text{batch size}} from (Hoffmann et al., 2022; Besiroglu et al., 2024). Full table is deferred to Table 6. Runs for 2B model is visualized in Figure 7.
+model size(B)
+num of horizons
+2\tilde{q}_{1}\tilde{q}_{2}
+\tilde{L}_{\infty}
+R^{2} score
+0.074
+5
+3.22e+04
+2.825
+0.991
+0.140
+7
+3.04e+04
+2.670
+0.991
+0.279
+8
+3.29e+04
+2.498
+0.999
+0.425
+8
+3.27e+04
+2.430
+0.998
+0.632
+8
+3.17e+04
+2.367
+0.998
+1.143
+10
+3.10e+04
+2.275
+0.998
+1.429
+9
+3.18e+04
+2.253
+0.996
+1.611
+9
+3.36e+04
+2.228
+0.995
+2.004
+8
+3.62e+04
+2.178
+0.999
+2.280
+7
+4.41e+04
+2.128
+1.000
+2.979
+10
+5.90e+04
+2.016
+0.990
+4.519
+6
+3.83e+04
+2.106
+0.978
+6.792
+8
+4.66e+04
+2.023
+0.999
+9.290
+4
+4.29e+04
+2.046
+0.988
+12.56
+3
+4.23e+04
+2.053
+1.000
+Figure 7: Upper: 2B model precisely fits Generalization 3 across a wide range of training horizons. Lower: As model size increases, \tilde{L}_{\infty} log-linearly decreases and 2\tilde{q}_{1}\tilde{q}_{2} roughly increases.
+In Section 4.2, we consistently observe precise fitting of Generalization 3 with R^{2}\geq 0.978 , up to FLOPs=1e22 and over 300B tokens. We note that all loss values are within 1% relative error of our prediction in Figure 7.
+5 Two-dimensional scaling law for learning rate
+The success of transferring insights from convex analysis to deep learning underscores the appeal of predicting and controlling the loss via learning rate. In this section, we propose two-dimensional scaling law of optimal loss and learning rate at various model sizes (N) and training horizons (T) .
+Notably, we must take one step further from Generalization 3, because we do not know the optimal \eta_{\textup{peak}} , except it has a form \frac{\tilde{q}_{1}}{\tilde{q}_{2}\sqrt{T}} with unknown \tilde{q}_{1} and \tilde{q}_{2} .
+Generalization 4 (generalized from Corollary 2.4, part 1).
+For general optimizers under deep learning and for a qualified learning rate schedule with scaled peak learning rate \eta_{\textup{peak}}={\eta_{\textup{ref}}}/{\sqrt{T}} , we have
+\mathbb{E}L(\mathbf{w}_{T})\sim\tilde{L}_{\infty}+\tilde{Q}(\eta_{\textup{ref}})/\sqrt{T},\forall\eta_{\textup{ref}}.
+In words, we have O(1/\sqrt{T}) loss convergence under 1/\sqrt{T} -scaled \eta_{\textup{peak}} , including but not limited to the optimal \eta_{\textup{ref}} in Generalization 3. Notice this expression is linear in 1/\sqrt{T} and can be visualized by a straight line. We seek the optimal \eta_{\textup{ref}} by multiple small-scale runs and we estimate \tilde{L}_{\infty} and \tilde{Q} via linear regression in Section 5.2 and Section 5.3.
+Finally, we present a scaling law that predicts both loss and optimal learning rate:
+\displaystyle\begin{split}\mathbb{E}L(N,T)\sim\tilde{L}_{\infty}(\eta_{\textup{ref}}^{*};N)+\tilde{Q}(\eta_{\textup{ref}}^{*};N)/\sqrt{T}\\
+\eta_{\textup{peak}}^{*}(N,T)\sim\eta_{\textup{peak}}^{*}(N_{\text{small}},T_{\text{small}})/\sqrt{T/T_{\text{small}}}\end{split}
+(5.1)
+where
+N_{\text{small}} is a smaller model with N_{\text{small}}\leq N , and T_{\text{small}} is a shorter training horizon with T_{\text{small}}\leq T , so that we can use small-scale training to inform the large-scale training’s hyperparameter.
+5.1 Experiment settings
+We train GPT2 language models on OpenWebText for various training horizons, following nanoGPT codebase (Karpathy, 2023). We apply two optimizers: AdamW and Muon-NSGD, both with 0.01 weight decay and without gradient clipping. Here Muon-NSGD is adapted from the original Muon by (1) optimizing all 2D tensors with Muon and other tensors with normalized SGD, i.e. NSGD, and (2) using a single learning rate for Muon and NSGD. We use the cosine decaying learning rate schedule that decays to 0 with 2% warm-up. We conduct 240 runs, which are 4 settings (0.1B/AdamW, 0.1B/Muon-NSGD, 1B/Muon-NSGD, and 7B/Muon-NSGD), 10 training horizons from 100 to 500k iterations, and 6 \eta_{\textup{ref}} from 0.01 to 30.0). See more details in Appendix B.
+To illustrate the generality of our approach, we conduct additional experiments in Appendix D for
+parameter-efficient training (LoRA (Hu et al., 2022)) and ablations over key hyperparameters, such as weight decay, gradient clipping, momentum coefficient, batch size, and random seeds. We consistently observe O(1/\sqrt{T}) loss convergence with scaled learning rate across different regimes.
+5.2 Scaling across training horizons
+We train GPT2 (0.1B) for T ranging from 100 to 500k steps. We obtain good fitting of linear regression over 1/\sqrt{T}<0.02 , i.e. T>2.5k which indicates that Generalization 4 becomes predictive very early during training. This observation is consistent for two optimizers – AdamW in Figure 8 and Muon-NSGD in Figure 9.
+From the intercepts of fitted lines, we determine leverage the optimal \eta_{\textup{peak}}^{*}=\eta_{\textup{ref}}^{*}/\sqrt{T} where \eta_{\textup{ref}}^{*}=10 for Muon-NSGD and \eta_{\textup{ref}}^{*}=0.3 for AdamW. As we observe from the zoom-in plots in Figure 9 and later in Figure 10, the extrapolation of our scaling law across training horizons is \approx 80\times .
+Figure 8: Loss values (dots) and 1/\sqrt{T} prediction for GPT2 (0.1B) with AdamW.
+Figure 9: Loss values (dots) and 1/\sqrt{T} prediction for GPT2 (0.1B) with Muon-NSGD.
+5.3 Scaling across training horizons and model sizes
+We further train GPT2 1B and 7B models with Muon-NSGD, using the same \eta_{\textup{ref}}^{*} that we transfer from GPT 0.1B model by (5.1). Taking a closer look at 7B model losses, we observe precise fitting of our scaling law, extrapolating across model sizes by 70\times .
+Figure 10: Loss values (dots) and 1/\sqrt{T} or 1/\sqrt{\text{FLOPs}} prediction for 4 settings.
+5.4 Scaling on multi-modal models
+We finetune vision-language models (VLM) with \approx 1B parameters on the Cauldron dataset (Laurençon et al., 2024), following nanoVLM codebase (Wiedmann et al., 2025). We apply AdamW optimizer with cosine decaying learning rate and 3% warmup. We test three values of \eta_{\textup{ref}} across training horizons up to 14.4k iterations. In Figure 11, we observe good fitting when T>2000 , thus generalizing our scaling law to multi-modal models. We note that VLM has multiple components (language backbone, vision backbone, and modality projector) and each has a separate learning rate, all of which are 1/\sqrt{T} scaled.
+Figure 11: Loss values (dots) and 1/\sqrt{T} prediction for multi-modal VLM with AdamW. Right plot is zoomed.
+6 Conclusion
+This paper presents a path, starting from a rigorous analysis that is restricted to SGD and convex loss, and generalizing to non-convex deep learning with general optimizers beyond the support of theory. Along the path, we heavily rely on data-driven method to fit our prediction of loss and learning rate. Our findings support (I) convex-like behavior in deep learning, which can be characterized by sequence-to-sequence prediction in (2); (II) asymptotic prediction of O(1/\sqrt{T}) loss convergence and O(1/\sqrt{T}) learning rate in deep learning; (III) a scaling law that extrapolates across training horizons and model sizes.
+We note some limitations of this paper, including the fact that our approach fails to predict test loss but continues to predict training loss when overfitting is severe (see Figure 12), and the lack of understanding why convex-like behaviors exist in various architectures and how many iterations it takes for deep learning to be characterizable by such behaviors.
+References
+Allal et al. (2025)
+L. B. Allal, A. Lozhkov, E. Bakouch, G. M. Blázquez, G. Penedo, L. Tunstall, A. Marafioti, H. Kydlíček, A. P. Lajarín, V. Srivastav, J. Lochner, C. Fahlgren, X. Nguyen, C. Fourrier, B. Burtenshaw, H. Larcher, H. Zhao, C. Zakka, M. Morlon, C. Raffel, L. von Werra, and T. Wolf
+SmolLM2: when smol goes big – data-centric training of a small language model.
+External Links: 2502.02737,
+Link
+Cited by: Appendix B.
+Allen-Zhu et al. (2019a)
+Z. Allen-Zhu, Y. Li, and Y. Liang
+Learning and generalization in overparameterized neural networks, going beyond two layers.
+Advances in neural information processing systems 32.
+Cited by: §1.
+Allen-Zhu et al. (2019b)
+Z. Allen-Zhu, Y. Li, and Z. Song
+A convergence theory for deep learning via over-parameterization.
+In International conference on machine learning,
+pp. 242–252.
+Cited by: §1.
+Besiroglu et al. (2024)
+T. Besiroglu, E. Erdil, M. Barnett, and J. You
+Chinchilla scaling: a replication attempt.
+arXiv preprint arXiv:2404.10102.
+Cited by: §C.2,
+§4.2,
+Table 2,
+Table 2.
+Bi et al. (2024)
+X. Bi, D. Chen, G. Chen, S. Chen, D. Dai, C. Deng, H. Ding, K. Dong, Q. Du, Z. Fu, et al.
+Deepseek llm: scaling open-source language models with longtermism.
+arXiv preprint arXiv:2401.02954.
+Cited by: §1.1.
+Bjorck et al. (2024)
+J. Bjorck, A. Benhaim, V. Chaudhary, F. Wei, and X. Song
+Scaling optimal lr across token horizons.
+arXiv preprint arXiv:2409.19913.
+Cited by: §1.1,
+§1.1.
+Boreiko et al. (2025)
+V. Boreiko, Z. Bu, and S. Zha
+Towards understanding of orthogonalization in muon.
+In High-dimensional Learning Dynamics 2025,
+External Links: Link
+Cited by: Appendix B,
+§3.3.
+Bu and Xu (2025)
+Z. Bu and S. Xu
+Gradient descent with generalized newton’s method.
+In The Thirteenth International Conference on Learning Representations,
+External Links: Link
+Cited by: §1.
+Chen et al. (2025)
+H. Chen, Y. Dong, Z. Wei, Y. Huang, Y. Zhang, H. Su, and J. Zhu
+Understanding pre-training and fine-tuning from loss landscape perspectives.
+arXiv preprint arXiv:2505.17646.
+Cited by: §1.
+Chizat and Bach (2018)
+L. Chizat and F. Bach
+On the global convergence of gradient descent for over-parameterized models using optimal transport.
+Advances in neural information processing systems 31.
+Cited by: §1.
+Choromanska et al. (2015)
+A. Choromanska, M. Henaff, M. Mathieu, G. B. Arous, and Y. LeCun
+The loss surfaces of multilayer networks.
+In Artificial intelligence and statistics,
+pp. 192–204.
+Cited by: §1.
+Dauphin et al. (2014)
+Y. N. Dauphin, R. Pascanu, C. Gulcehre, K. Cho, S. Ganguli, and Y. Bengio
+Identifying and attacking the saddle point problem in high-dimensional non-convex optimization.
+Advances in neural information processing systems 27.
+Cited by: §1.
+Defazio et al. (2023)
+A. Defazio, A. Cutkosky, H. Mehta, and K. Mishchenko
+Optimal linear decay learning rate schedules and further refinements.
+arXiv preprint arXiv:2310.07831.
+Cited by: §1.1,
+§1,
+§1,
+§2.1.
+Defazio and Mishchenko (2023)
+A. Defazio and K. Mishchenko
+Learning-rate-free learning by d-adaptation.
+In International Conference on Machine Learning,
+pp. 7449–7479.
+Cited by: Example 2.3.
+Deng et al. (2009)
+J. Deng, W. Dong, R. Socher, L. Li, K. Li, and L. Fei-Fei
+Imagenet: a large-scale hierarchical image database.
+In 2009 IEEE conference on computer vision and pattern recognition,
+pp. 248–255.
+Cited by: 2nd item.
+Dosovitskiy et al. (2020)
+A. Dosovitskiy, L. Beyer, A. Kolesnikov, D. Weissenborn, X. Zhai, T. Unterthiner, M. Dehghani, M. Minderer, G. Heigold, S. Gelly, et al.
+An image is worth 16x16 words: transformers for image recognition at scale.
+In International Conference on Learning Representations,
+Cited by: 1st item.
+Du et al. (2019)
+S. Du, J. Lee, H. Li, L. Wang, and X. Zhai
+Gradient descent finds global minima of deep neural networks.
+In International conference on machine learning,
+pp. 1675–1685.
+Cited by: §1.
+Du et al. (2018)
+S. S. Du, X. Zhai, B. Poczos, and A. Singh
+Gradient descent provably optimizes over-parameterized neural networks.
+arXiv preprint arXiv:1810.02054.
+Cited by: §1.
+Dubey et al. (2024)
+A. Dubey, A. Jauhri, A. Pandey, A. Kadian, A. Al-Dahle, A. Letman, A. Mathur, A. Schelten, A. Yang, A. Fan, et al.
+The llama 3 herd of models.
+arXiv e-prints, pp. arXiv–2407.
+Cited by: 1st item.
+Fang et al. (2019)
+C. Fang, H. Dong, and T. Zhang
+Over parameterized two-level neural networks can learn near optimal feature representations.
+arXiv preprint arXiv:1910.11508.
+Cited by: §1.
+Fang et al. (2022)
+C. Fang, Y. Gu, W. Zhang, and T. Zhang
+Convex formulation of overparameterized deep neural networks.
+IEEE Transactions on Information Theory 68 (8), pp. 5340–5352.
+Cited by: §1.
+Garipov et al. (2018)
+T. Garipov, P. Izmailov, D. Podoprikhin, D. P. Vetrov, and A. G. Wilson
+Loss surfaces, mode connectivity, and fast ensembling of dnns.
+Advances in neural information processing systems 31.
+Cited by: §1.
+Gokaslan et al. (2019)
+A. Gokaslan, V. Cohen, E. Pavlick, and S. Tellex
+OpenWebText corpus.
+Note: http://Skylion007.github.io/OpenWebTextCorpus
+Cited by: 2nd item.
+Hägele et al. (2024)
+A. Hägele, E. Bakouch, A. Kosson, L. Von Werra, M. Jaggi, et al.
+Scaling laws and compute-optimal training beyond fixed training durations.
+Advances in Neural Information Processing Systems 37, pp. 76232–76264.
+Cited by: 1st item.
+He et al. (2016)
+K. He, X. Zhang, S. Ren, and J. Sun
+Deep residual learning for image recognition.
+In Proceedings of the IEEE conference on computer vision and pattern recognition,
+pp. 770–778.
+Cited by: 1st item.
+Hoerl and Kennard (1970)
+A. E. Hoerl and R. W. Kennard
+Ridge regression: biased estimation for nonorthogonal problems.
+Technometrics 12 (1), pp. 55–67.
+Cited by: §1.
+Hoffmann et al. (2022)
+J. Hoffmann, S. Borgeaud, A. Mensch, E. Buchatskaya, T. Cai, E. Rutherford, D. de Las Casas, L. A. Hendricks, J. Welbl, A. Clark, et al.
+Training compute-optimal large language models.
+In Proceedings of the 36th International Conference on Neural Information Processing Systems,
+pp. 30016–30030.
+Cited by: §1.1,
+§4.2,
+Table 2,
+Table 2.
+Hu et al. (2022)
+E. J. Hu, Y. Shen, P. Wallis, Z. Allen-Zhu, Y. Li, S. Wang, L. Wang, and W. Chen
+LoRA: low-rank adaptation of large language models.
+In International Conference on Learning Representations,
+External Links: Link
+Cited by: 3rd item,
+§5.1.
+Im et al. (2016)
+D. J. Im, M. Tao, and K. Branson
+An empirical analysis of the optimization of deep network loss surfaces.
+arXiv preprint arXiv:1612.04010.
+Cited by: §1.
+Ivgi et al. (2023)
+M. Ivgi, O. Hinder, and Y. Carmon
+DoG is sgd’s best friend: a parameter-free dynamic step size schedule.
+In International Conference on Machine Learning,
+pp. 14465–14499.
+Cited by: Example 2.3.
+Jacot et al. (2018)
+A. Jacot, F. Gabriel, and C. Hongler
+Neural tangent kernel: convergence and generalization in neural networks.
+Advances in neural information processing systems 31.
+Cited by: §1.
+Jin et al. (2017)
+C. Jin, R. Ge, P. Netrapalli, S. M. Kakade, and M. I. Jordan
+How to escape saddle points efficiently.
+In International conference on machine learning,
+pp. 1724–1732.
+Cited by: §1.
+Jordan et al. (2024)
+K. Jordan, Y. Jin, V. Boza, Y. Jiacheng, F. Cesista, L. Newhouse, and J. Bernstein
+Muon: an optimizer for hidden layers in neural networks.
+External Links: Link
+Cited by: 3rd item.
+Kaplan et al. (2020)
+J. Kaplan, S. McCandlish, T. Henighan, T. B. Brown, B. Chess, R. Child, S. Gray, A. Radford, J. Wu, and D. Amodei
+Scaling laws for neural language models.
+arXiv preprint arXiv:2001.08361.
+Cited by: §1.1.
+Karpathy (2023)
+A. Karpathy
+NanoGPT.
+Note: https://github.com/karpathy/nanoGPT
+Cited by: §5.1.
+Khaled et al. (2023)
+A. Khaled, K. Mishchenko, and C. Jin
+DoWG unleashed: an efficient universal parameter-free gradient descent method.
+Advances in Neural Information Processing Systems 36, pp. 6748–6769.
+Cited by: Example 2.3.
+Krogh and Hertz (1991)
+A. Krogh and J. Hertz
+A simple weight decay can improve generalization.
+Advances in neural information processing systems 4.
+Cited by: §1.
+Laurençon et al. (2024)
+H. Laurençon, L. Tronchon, M. Cord, and V. Sanh
+What matters when building vision-language models?.
+External Links: 2405.02246
+Cited by: 2nd item,
+§5.4.
+Lee et al. (2019)
+J. Lee, L. Xiao, S. Schoenholz, Y. Bahri, R. Novak, J. Sohl-Dickstein, and J. Pennington
+Wide neural networks of any depth evolve as linear models under gradient descent.
+Advances in neural information processing systems 32.
+Cited by: §1.
+Lee et al. (2024)
+J. Lee, J. Bae, B. Kim, S. J. Kwon, and D. Lee
+To fp8 and back again: quantifying the effects of reducing precision on llm training stability.
+arXiv preprint arXiv:2405.18710.
+Cited by: §1.
+Li et al. (2018)
+H. Li, Z. Xu, G. Taylor, C. Studer, and T. Goldstein
+Visualizing the loss landscape of neural nets.
+Advances in neural information processing systems 31.
+Cited by: §1.
+Li et al. (2025)
+H. Li, W. Zheng, J. Hu, Q. Wang, H. Zhang, Z. Wang, S. Xuyang, Y. Fan, S. Zhou, X. Zhang, et al.
+Predictable scale: part i–optimal hyperparameter scaling law in large language model pretraining.
+arXiv preprint arXiv:2503.04715.
+Cited by: §C.1,
+Figure 6,
+Figure 6,
+§4.1.
+Li and Liang (2018)
+Y. Li and Y. Liang
+Learning overparameterized neural networks via stochastic gradient descent on structured data.
+Advances in neural information processing systems 31.
+Cited by: §1.
+Loshchilov and Hutter (2019)
+I. Loshchilov and F. Hutter
+Decoupled weight decay regularization.
+In International Conference on Learning Representations,
+Cited by: §1,
+3rd item.
+Mei et al. (2018)
+S. Mei, A. Montanari, and P. Nguyen
+A mean field view of the landscape of two-layer neural networks.
+Proceedings of the National Academy of Sciences 115 (33), pp. E7665–E7671.
+Cited by: §1.
+Mishchenko and Defazio (2023)
+K. Mishchenko and A. Defazio
+Prodigy: an expeditiously adaptive parameter-free learner.
+arXiv preprint arXiv:2306.06101.
+Cited by: Example 2.3.
+Papyan (2018)
+V. Papyan
+The full spectrum of deepnet hessians at scale: dynamics with sgd training and sample size.
+arXiv preprint arXiv:1811.07062.
+Cited by: §1.
+Porian et al. (2024)
+T. Porian, M. Wortsman, J. Jitsev, L. Schmidt, and Y. Carmon
+Resolving discrepancies in compute-optimal scaling of language models.
+Advances in Neural Information Processing Systems 37, pp. 100535–100570.
+Cited by: §1.1.
+Radford et al. (2019)
+A. Radford, J. Wu, R. Child, D. Luan, D. Amodei, I. Sutskever, et al.
+Language models are unsupervised multitask learners.
+OpenAI blog 1 (8), pp. 9.
+Cited by: 1st item.
+Rae et al. (2021)
+J. W. Rae, S. Borgeaud, T. Cai, K. Millican, J. Hoffmann, F. Song, J. Aslanides, S. Henderson, R. Ring, S. Young, et al.
+Scaling language models: methods, analysis & insights from training gopher.
+arXiv preprint arXiv:2112.11446.
+Cited by: §4.2.
+Sagun et al. (2016)
+L. Sagun, L. Bottou, and Y. LeCun
+Eigenvalues of the hessian in deep learning: singularity and beyond.
+arXiv preprint arXiv:1611.07476.
+Cited by: §1.
+Sankar et al. (2021)
+A. R. Sankar, Y. Khasbage, R. Vigneswaran, and V. N. Balasubramanian
+A deeper look at the hessian eigenspectrum of deep neural networks and its applications to regularization.
+In Proceedings of the AAAI Conference on Artificial Intelligence,
+Vol. 35, pp. 9481–9488.
+Cited by: §1.
+Schaipp et al. (2025)
+F. Schaipp, A. Hägele, A. Taylor, U. Simsekli, and F. Bach
+The surprising agreement between convex optimization theory and learning-rate scheduling for large model training.
+In Forty-second International Conference on Machine Learning,
+Cited by: §1.1,
+§1,
+§2.1.
+Sutskever et al. (2013)
+I. Sutskever, J. Martens, G. Dahl, and G. Hinton
+On the importance of initialization and momentum in deep learning.
+In International conference on machine learning,
+pp. 1139–1147.
+Cited by: §1.
+Tschannen et al. (2025)
+M. Tschannen, A. Gritsenko, X. Wang, M. F. Naeem, I. Alabdulmohsin, N. Parthasarathy, T. Evans, L. Beyer, Y. Xia, B. Mustafa, O. Hénaff, J. Harmsen, A. Steiner, and X. Zhai
+SigLIP 2: multilingual vision-language encoders with improved semantic understanding, localization, and dense features.
+External Links: 2502.14786,
+Link
+Cited by: Appendix B.
+Wang et al. (2024)
+S. Wang, Z. Chen, B. Li, K. He, M. Zhang, and J. Wang
+Scaling laws across model architectures: a comparative analysis of dense and moe models in large language models.
+In EMNLP,
+Cited by: §1.1.
+Wiedmann et al. (2025)
+L. Wiedmann, A. R. Gosthipaty, and A. Marafioti
+NanoVLM.
+GitHub.
+Note: https://github.com/huggingface/nanoVLM
+Cited by: §5.4.
+WikiDocs (2025)
+WikiDocs“Deep learning bible – 1. from scratch: z_10. optimizers”(Website)
+Note: Accessed Nov. 16, 2025
+External Links: Link
+Cited by: Example 2.3.
+Xing et al. (2018)
+C. Xing, D. Arpit, C. Tsirigotis, and Y. Bengio
+A walk with sgd.
+arXiv preprint arXiv:1802.08770.
+Cited by: 1st item.
+Yang et al. (2022)
+G. Yang, E. J. Hu, I. Babuschkin, S. Sidor, X. Liu, D. Farhi, N. Ryder, J. Pachocki, W. Chen, and J. Gao
+Tensor programs v: tuning large neural networks via zero-shot hyperparameter transfer.
+arXiv preprint arXiv:2203.03466.
+Cited by: §1.1.
+Yao et al. (2020)
+Z. Yao, A. Gholami, K. Keutzer, and M. W. Mahoney
+PyHessian: neural networks through the lens of the hessian.
+In IEEE BigData,
+Cited by: §1.
+Zhang et al. (2024)
+Y. Zhang, C. Chen, T. Ding, Z. Li, R. Sun, and Z. Luo
+Why transformers need adam: a hessian perspective.
+Advances in neural information processing systems 37, pp. 131786–131823.
+Cited by: §1.
+Zhong et al. (2022)
+Q. Zhong, L. Ding, L. Shen, P. Mi, J. Liu, B. Du, and D. Tao
+Improving sharpness-aware minimization with fisher mask for better generalization on language models.
+In Findings of the Association for Computational Linguistics: EMNLP 2022,
+pp. 4064–4085.
+Cited by: §1.
+Zhou et al. (2019)
+Y. Zhou, J. Yang, H. Zhang, Y. Liang, and V. Tarokh
+SGD converges to global minimum in deep learning via star-convex path.
+In International Conference on Learning Representations,
+Cited by: §1.
+Appendix A Proofs
+A.1 Derivation of Table 1
+Theorem 1.
+For SGD under Condition 2.1, Equation 2.4 gives:
+Case 1:
+Constant learning rate ( \eta_{t}=\eta_{\textup{peak}} for all t ):
+\mathbb{E}L(\mathbf{w}_{T})\lesssim L_{*}+\frac{D^{2}}{2T\eta_{\textup{peak}}}+\frac{\eta_{\textup{peak}}G^{2}}{2}\ln T:=L_{\text{SGD-last-constant}}(\eta_{\textup{peak}};T)
+The upper bound is minimized at:
+\displaystyle\min_{\eta}L_{\text{SGD-last-constant}}(\eta_{\textup{peak}};T)=L_{*}+DG\sqrt{\frac{\ln T}{T}},\quad\text{with }\eta_{\textup{peak}}^{*}(T)=\frac{D}{G\sqrt{\ln T\cdot T}}.
+(A.1)
+Case 2:
+Square-root inverse learning rate ( \eta_{t}=\eta_{\textup{peak}}/\sqrt{t} ):
+\mathbb{E}L(\mathbf{w}_{T})\lesssim L_{*}+\frac{D^{2}}{4\sqrt{T}\eta_{\textup{peak}}}+\frac{\eta_{\textup{peak}}G^{2}\ln T}{4\sqrt{T}}:=L_{\text{SGD-last-sqrt-inv}}(\eta_{\textup{peak}};T)
+The upper bound is minimized at:
+\displaystyle\min_{\eta_{\textup{peak}}}L_{\text{SGD-last-sqrt-inv}}(\eta_{\textup{peak}};T)=L_{*}+DG\sqrt{\frac{\ln T}{4T}},\quad\text{with }\eta_{\textup{peak}}^{*}(T)=\frac{D}{G\sqrt{\ln T}}.
+(A.2)
+Case 3:
+Linearly decaying learning rate ( \eta_{t}=\eta_{\textup{peak}}(1-t/T) ):
+\mathbb{E}L(\mathbf{w}_{T})\lesssim L_{*}+\frac{D^{2}}{T\eta_{\textup{peak}}}+\eta_{\textup{peak}}G^{2}:=L_{\text{SGD-last-linear}}(\eta_{\textup{peak}};T)
+The upper bound is minimized at:
+\displaystyle\min_{\eta_{\textup{peak}}}L_{\text{SGD-last-linear}}(\eta_{\textup{peak}};T)=L_{*}+2DG\sqrt{\frac{1}{T}},\quad\text{with }\eta_{\textup{peak}}^{*}(T)=\frac{D}{G\sqrt{T}}.
+(A.3)
+Case 4:
+Cosine decaying learning rate ( \eta_{t}=\eta_{\textup{peak}}\frac{1+\cos(\pi t/T)}{2} ):
+\mathbb{E}L(\mathbf{w}_{T})\lesssim L_{*}+\frac{D^{2}}{T\eta_{\textup{peak}}}+\eta_{\textup{peak}}G^{2}\cdot 1.061:=L_{\text{SGD-last-cosine}}(\eta_{\textup{peak}};T)
+The upper bound is minimized at:
+\displaystyle\min_{\eta_{\textup{peak}}}L_{\text{SGD-last-cosine}}(\eta_{\textup{peak}};T)=L_{*}+2DG\sqrt{\frac{1.061}{T}},\quad\text{with }\eta_{\textup{peak}}^{*}(T)=\frac{D}{G\sqrt{1.061T}}.
+(A.4)
+Case 5:
+Warmup-stable-decay learning rate ( \eta_{t}=\begin{cases}\eta_{\textup{peak}}&\text{if }t<cT\\
+\eta_{\textup{peak}}\frac{T-t}{T-cT}&\text{if }t\geq cT\end{cases} ):
+\mathbb{E}L(\mathbf{w}_{T})\lesssim L_{*}+\frac{D^{2}}{(1+c)\eta_{\textup{peak}}T}+\eta_{\textup{peak}}G^{2}\left[1+\frac{1}{2}\ln\left(\frac{1+c}{1-c}\right)\right]:=L_{\text{SGD-last-wsd}}(\eta_{\textup{peak}};T).
+The upper bound is minimized at:
+\displaystyle\min_{\eta_{\textup{peak}}}L_{\text{SGD-last-wsd}}(\eta_{\textup{peak}};T)=L_{*}+2DG\sqrt{\frac{1+\frac{1}{2}\ln\left(\frac{1+c}{1-c}\right)}{(1+c)T}},\quad
+(A.5)
+\displaystyle\text{with }\quad\eta_{\textup{peak}}^{*}(T)=\frac{D}{G}\sqrt{(1+c)\left(1+\frac{1}{2}\ln\left(\frac{1+c}{1-c}\right)\right)T}.
+(A.6)
+Proof of Theorem 1.
+For the ease of presentation, we work in the continuous regime and translate (2.3) to
+L_{\text{SGD-any}}(\tau)=L_{*}+\frac{D^{2}}{2\int_{0}^{\tau}\eta_{t}dt}+\frac{\int_{0}^{\tau}\eta_{t}^{2}dt}{2\int_{0}^{\tau}\eta_{t}dt}G^{2}+\frac{G^{2}}{2}\int_{0}^{\tau-1}\frac{\eta_{k}\left(\int_{k-1}^{\tau}\eta_{t}^{2}dt\right)}{\int_{k}^{\tau}\eta_{t}dt\int_{k-1}^{\tau}\eta_{t}dt}dk.
+We will later show Condition 2.5 is also the continuous version of (2.3).
+Constant learning rate
+\eta_{t}=\eta . Hence, \int_{k}^{T}\eta_{t}dt=(T-k)\eta , \int_{k}^{T}\eta_{t}^{2}dt=(T-k)\eta^{2} . Then
+\displaystyle L_{\text{SGD-last-constant}}(T)-L_{*}
+\displaystyle=\frac{D^{2}}{2T\eta}+\frac{G^{2}\eta}{2}+\frac{G^{2}}{2}\int_{0}^{T-1}\frac{\eta_{k}\left(\int_{k-1}^{T}\eta_{t}^{2}dt\right)}{\int_{k}^{T}\eta_{t}dt\int_{k-1}^{T}\eta_{t}dt}dk
+\displaystyle=\frac{D^{2}}{2T\eta}+\frac{G^{2}\eta}{2}+\frac{G^{2}}{2}\int_{0}^{T-1}\frac{\eta}{T-k}dk
+\displaystyle=\frac{D^{2}}{2T\eta}+\frac{G^{2}}{2}\eta\ln T.
+Square-root inverse learning rate
+\eta_{t}=\eta_{\textup{peak}}/\sqrt{t+1} , then \int_{k}^{T}=2\eta(\sqrt{T+1}-\sqrt{k+1}) and \int_{k}^{T}\eta_{t}^{2}=\eta^{2}\ln\left(\frac{T+1}{k+1}\right) , and we can write
+\displaystyle L_{\text{SGD-last-sqrt-inv}}(T)-L_{*}=
+\displaystyle\frac{D^{2}}{4\eta(\sqrt{T+1}-1)}+\frac{\eta\ln(T+1)}{4(\sqrt{T+1}-1)}G^{2}
+\displaystyle+\frac{\eta G^{2}}{8}\int_{0}^{T-1}\frac{\ln\left(\frac{T+1}{k}\right)}{\sqrt{k+1}(\sqrt{T+1)}-\sqrt{k+1})(\sqrt{T+1}-\sqrt{k})}dk.
+Let A=\sqrt{T+1} and with the change of variable u=A-\sqrt{k} , du=-\frac{1}{2(A-u)}dk we can write \sqrt{T+1}-\sqrt{k}=u , \sqrt{T+1}-\sqrt{k+1}=u+O(\frac{1}{A}) , \sqrt{k+1}=A-u+O(\frac{1}{A}) . Therefore,
+\frac{1}{\sqrt{k+1}(\sqrt{T+1)}-\sqrt{k+1})(\sqrt{T+1}-\sqrt{k})}\approx\frac{1}{(A-u)u^{2}}
+and
+\ln\left(\frac{T+1}{k}\right)=-2\ln\left(1-\frac{u}{A}\right).
+Also notice the upper limit k=T-1 corresponds to u\approx\frac{1}{2A} and the lower limit is u=A , so the integral can be approximated by
+I(T)=\int_{0}^{T-1}\frac{\ln\left(\frac{T+1}{k}\right)}{\sqrt{k+1}(\sqrt{T+1)}-\sqrt{k+1})(\sqrt{T+1}-\sqrt{k})}dk\approx-4\int_{1/(2A)}^{A}\frac{\ln(1-u/A)}{u^{2}}du.
+This integral can be calculated exactly with a change of variable \epsilon=\frac{1}{2A^{2}} as
+-\frac{4}{A}\left(\frac{\ln(1-\epsilon)}{\epsilon}+\ln\epsilon-\ln(1-\epsilon)\right)=-\frac{4}{A}(\ln\epsilon-1+o(1))\approx\frac{4\ln(T+1)+6.7726}{\sqrt{T+1}}+o(1/\sqrt{T}).
+Combining the above we have
+\displaystyle L_{\text{SGD-last-sqrt-inv}}(T)-L_{*}
+\displaystyle\approx\frac{D^{2}}{4\eta(\sqrt{T+1}-1)}+\frac{\eta\ln(T+1)}{4(\sqrt{T+1}-1)}G^{2}+\frac{4\ln(T+1)+6.7726}{\sqrt{T+1}}+o(1/\sqrt{T})
+\displaystyle\sim\frac{D^{2}}{4\eta\sqrt{T}}+\frac{\eta\ln(T)}{4\sqrt{T}}G^{2}+O(\frac{\ln(T)}{\sqrt{T}}).
+Linear decay learning rate
+\eta_{t}=\eta(1-t/T) and it is not hard to get \int_{k}^{T}\eta_{t}dt=\eta(T-k)^{2}/2T , \int_{k}^{T}\eta_{t}^{2}dt=\eta^{2}(T-k)^{3}/3T^{2} .
+We can write down
+\displaystyle L_{\text{SGD-last-linear}}(T)-L_{*}
+\displaystyle=\frac{D^{2}}{\eta T}+\frac{\eta^{2}T/3}{\eta T}G^{2}+\frac{G^{2}}{2}\int_{0}^{T-1}\frac{\eta_{k}\eta^{2}(T-k+1)^{3}/3T^{2}}{\eta(T-k)^{2}/2T*(T-k+1)^{2}/2T}dk
+\displaystyle=\frac{D^{2}}{\eta T}+\frac{\eta G^{2}}{3}+\frac{2\eta G^{2}}{3T}\int_{0}^{T-1}(1+\frac{1}{(T-k)})dk
+\displaystyle=\frac{D^{2}}{\eta T}+\frac{\eta G^{2}}{3}+\frac{2\eta G^{2}}{3T}(T-1+\ln T)
+\displaystyle=\frac{D^{2}}{\eta T}+\frac{\eta G^{2}}{3}(3+2\ln T/T-2/T).
+Cosine decay learning rate
+\eta_{t}=\frac{1}{2}(1+\cos(\pi t/T))\eta .
+We derive
+\displaystyle A(k):=\int_{k}^{T}\eta_{t}dt
+\displaystyle=\eta\int_{k}^{T}\frac{1+\cos\!\bigl(\tfrac{\pi t}{T}\bigr)}{2}\,dt
+\displaystyle=\eta(\frac{1}{2}\Bigl[(T-k)\Bigr]\;+\;\frac{1}{2}\int_{k}^{T}\cos\!\Bigl(\tfrac{\pi t}{T}\Bigr)\,dt)
+\displaystyle=\eta(\frac{T-k}{2}\;+\;\frac{1}{2}\cdot\frac{T}{\pi}\Bigl[\sin\!\bigl(\tfrac{\pi t}{T}\bigr)\Bigr]_{t=k}^{t=T})
+\displaystyle=\eta(\frac{T-k}{2}\;-\;\frac{T}{2\pi}\,\sin\!\Bigl(\frac{\pi k}{T}\Bigr)).
+and
+\displaystyle B(k):=\int_{k}^{T}\eta_{t}^{2}dt
+\displaystyle=\eta^{2}\int_{k}^{T}\Bigl(\tfrac{3}{8}+\tfrac{1}{2}\cos\!\tfrac{\pi t}{T}+\tfrac{1}{8}\cos\!\tfrac{2\pi t}{T}\Bigr)\,dt
+\displaystyle=\eta^{2}(\frac{3(T-k)}{8}+\frac{1}{2}\cdot\frac{T}{\pi}\Bigl[\sin\!\tfrac{\pi t}{T}\Bigr]_{k}^{T}+\frac{1}{8}\cdot\frac{T}{2\pi}\Bigl[\sin\!\tfrac{2\pi t}{T}\Bigr]_{k}^{T})
+\displaystyle=\eta^{2}(\frac{3(T-k)}{8}-\frac{T}{2\pi}\sin\!\Bigl(\tfrac{\pi k}{T}\Bigr)-\frac{T}{16\pi}\sin\!\Bigl(\tfrac{2\pi k}{T}\Bigr)).
+Finally, substituting them into main expression gives
+\displaystyle\frac{D^{2}}{2A(0)}+\frac{B(0)}{2A(0)}\,G^{2}+\frac{G^{2}}{2}\int_{0}^{T-1}\frac{\eta_{k}B(k-1)}{A(k)A(k-1)}dk,
+\displaystyle=\frac{D^{2}}{T\eta}+\frac{3\eta G^{2}}{8}+\frac{\eta G^{2}}{2}\int_{0}^{T-1}\frac{\tfrac{1}{2}\bigl(1+\cos(\tfrac{\pi k}{T})\bigr)\,B(k-1)}{A(k)\,A(k-1)}dk
+\displaystyle=\frac{D^{2}}{T\eta}+\frac{3\eta G^{2}}{8}+\frac{\eta G^{2}}{4}\int_{0}^{T-1}\frac{\bigl(1+\cos(\tfrac{\pi k}{T})\bigr)\,\bigl[\tfrac{3(T-k+1)}{8}-\tfrac{T}{2\pi}\sin\!\bigl(\tfrac{\pi(k-1)}{T}\bigr)-\tfrac{T}{16\pi}\sin\!\bigl(\tfrac{2\pi(k-1)}{T}\bigr)\bigr]}{\bigl(\tfrac{T-k}{2}-\tfrac{T}{2\pi}\sin(\tfrac{\pi k}{T})\bigr)\,\bigl(\tfrac{T-k+1}{2}-\tfrac{T}{2\pi}\sin\!\bigl(\tfrac{\pi(k-1)}{T}\bigr)\bigr)}\,dk.
+By a change of variable x=\frac{k}{T} , the last integral behaves like
+\displaystyle T\int_{0}^{1-1/T}\!\Bigl(\frac{(1+\cos(\pi x))B(Tx)}{A^{2}(Tx)}+O\!\bigl(\tfrac{1}{T^{2}}\bigr)\Bigr)\,dx
+\displaystyle=\int_{0}^{1}\frac{(1+\cos\pi x)\Bigl[\frac{3(1-x)}{8}-\frac{1}{2\pi}\sin(\pi x)-\frac{1}{16\pi}\sin(2\pi x)\Bigr]}{\Bigl(\frac{1-x}{2}-\frac{1}{2\pi}\sin(\pi x)\Bigr)^{2}}\,dx\;+\;O\!\Bigl(\tfrac{1}{T}\Bigr)
+\displaystyle\approx 2.7443+\;O(\tfrac{1}{T}).
+Therefore,
+L_{\text{SGD-last-cosine}}(T)-L_{*}\approx\frac{D^{2}}{T\eta}+\frac{3\eta G^{2}}{8}+\frac{\eta G^{2}}{4}\times(2.7443+O(\frac{1}{T}))\approx\frac{D^{2}}{T\eta}+\eta G^{2}(1.061+O(\frac{1}{T})).
+Warmup-stable-decay learning rate
+\eta_{t}=\begin{cases}\eta&\text{if }t<cT\\
+\eta\frac{T-t}{T-cT}&\text{if }t\geq cT\end{cases} . We can get
+\int_{k}^{T}\eta_{t}dt=\begin{cases}\eta(cT-k)+\frac{(1-c)\eta T}{2}&\text{if }k<cT,\\
+\frac{\eta(T-k)^{2}}{2(T-cT)}&\text{if }k\geq cT,\end{cases}
+and
+\int_{k}^{T}\eta_{t}^{2}dt=\begin{cases}\eta^{2}(cT-k)+\frac{\eta^{2}}{3}(T-cT)&\text{if }k<cT,\\
+\frac{\eta^{2}}{3(T-cT)^{2}}(T-k)^{3}&\text{if }k\geq cT.\end{cases}
+We can write
+\displaystyle L_{\text{SGD-last-WSD}}(T)-L_{*}
+\displaystyle=\frac{D^{2}}{(1+c)\eta T}+\frac{\frac{1+2c}{3}\eta^{2}T}{(1+c)\eta T}G^{2}
+\displaystyle+\frac{G^{2}}{2}\left[\int_{0}^{cT}\frac{\eta_{k}\left(\int_{k-1}^{T}\eta_{t}^{2}dt\right)}{\int_{k}^{T}\eta_{t}dt\int_{k-1}^{T}\eta_{t}dt}dk+\int_{cT}^{T-1}\frac{\eta_{k}\left(\int_{k-1}^{T}\eta_{t}^{2}dt\right)}{\int_{k}^{T}\eta_{t}dt\int_{k-1}^{T}\eta_{t}dt}dk\right]
+\displaystyle\approx\frac{D^{2}}{(1+c)\eta T}+\frac{\frac{1+2c}{3}\eta^{2}T}{(1+c)\eta T}G^{2}
+\displaystyle+\frac{G^{2}}{2}\left[\int_{0}^{cT}\frac{\eta\left(\eta^{2}(cT-k)+\frac{\eta^{2}}{3}(T-cT)\right)}{(\eta(cT-k)+\frac{(1-c)\eta T}{2})^{2}}dk+\int_{cT}^{T-1}\frac{\eta\frac{T-t}{T-cT}\left(\frac{\eta^{2}}{3(T-cT)^{2}}(T-k)^{3}\right)}{(\frac{\eta(T-k)^{2}}{2(T-cT)})^{2}}dk\right]
+\displaystyle=\frac{D^{2}}{(1+c)\eta T}+\frac{(1+2c)\eta}{3(1+c)}G^{2}+\frac{\eta G^{2}}{2}\left[\ln\left(\frac{1+c}{1-c}\right)-\frac{2c}{3(1+c)}+\frac{4}{3}\left(1-\frac{1}{(1-c)T}\right)\right]
+\displaystyle\sim\frac{D^{2}}{(1+c)\eta T}+\frac{(1+2c)\eta}{3(1+c)}G^{2}+\frac{\eta G^{2}}{2}\left[\ln\left(\frac{1+c}{1-c}\right)-\frac{2c}{3(1+c)}+\frac{4}{3}\right]
+\displaystyle=\frac{D^{2}}{(1+c)\eta T}+\eta G^{2}\left[1+\frac{1}{2}\ln\left(\frac{1+c}{1-c}\right)\right]
+∎
+A.2 Derivation of Condition 2.5
+Recall the loss bound at last iterate in (2.4) is
+L_{*}+\frac{D^{2}}{2\sum_{t=1}^{T}\eta_{t}}+\frac{G^{2}}{2}\left(\frac{\sum_{t=1}^{T}\eta_{t}^{2}}{\sum_{t=1}^{T}\eta_{t}}+\sum_{k=1}^{T-1}\frac{\eta_{k}}{\sum_{t=k+1}^{T}\eta_{t}}\frac{\sum_{t=k}^{T}\eta_{t}^{2}}{\sum_{t=k}^{T}\eta_{t}}\right)
+We can rewrite the last term by applying Theorem 2, with x_{t}=\eta_{t}^{2} .
+Theorem 2.
+For any sequence \{x_{t}\} , if x_{T}/\eta_{T}=0 , then
+\frac{1}{\sum_{t=1}^{T}\eta_{t}}\sum_{t=1}^{T}x_{t}+\sum_{k=1}^{T-1}\frac{\eta_{k}}{\sum_{t=k+1}^{T}\eta_{t}\sum_{t=k}^{T}\eta_{t}}\sum_{t=k}^{T}x_{t}=\sum_{t=1}^{T-1}\left(\frac{x_{t}}{\sum_{k=t+1}^{T}\eta_{k}}\right)
+Proof of Theorem 2.
+We firstly simplify the notation by denoting A_{k}=\frac{\eta_{k}}{\sum_{t=k+1}^{T}\eta_{t}\sum_{t=k}^{T}\eta_{t}}=\frac{1}{\sum_{t=k+1}^{T}\eta_{t}}-\frac{1}{\sum_{t=k}^{T}\eta_{t}} for k<T .
+With this notation, we write the left hand side of Theorem 2 as
+\frac{1}{\sum_{t=1}^{T}\eta_{t}}\sum_{t=1}^{T}x_{t}+\sum_{k=1}^{T-1}\left(A_{k}\sum_{t=k}^{T}x_{t}\right)=\frac{1}{\sum_{t=1}^{T}\eta_{t}}\sum_{t=1}^{T}x_{t}+\sum_{k=1}^{T-1}\left(A_{k}\sum_{t=k}^{T-1}x_{t}\right)+\sum_{k=1}^{T-1}A_{k}x_{T}
+Now we can exchange the double sum by noticing that
+\sum_{k=1}^{T-1}\left(A_{k}\sum_{t=k}^{T-1}x_{t}\right)=\sum_{t=1}^{T-1}\left(x_{t}\sum_{k=1}^{t}A_{k}\right)=\sum_{1\leq k\leq t\leq T-1}A_{k}x_{t}
+Therefore the left hand side of Theorem 2 becomes
+\frac{1}{\sum_{t=1}^{T}\eta_{t}}\sum_{t=1}^{T}x_{t}+\sum_{t=1}^{T-1}\left(x_{t}\sum_{k=1}^{t}A_{k}\right)+x_{T}\left(\sum_{k=1}^{T-1}A_{k}\right)
+Splitting the first term, we get
+\displaystyle\sum_{t=1}^{T-1}x_{t}\left(\frac{1}{\sum_{t=1}^{T}\eta_{t}}+\sum_{k=1}^{t}A_{k}\right)+x_{T}\left(\frac{1}{\sum_{t=1}^{T}\eta_{t}}+\sum_{k=1}^{T-1}A_{k}\right)
+(A.7)
+in which the term in big bracket can be greatly simplified by telescoping the sum,
+\frac{1}{\sum_{t=1}^{T}\eta_{t}}+\sum_{k=1}^{t}A_{k}=\frac{1}{\sum_{s=1}^{T}\eta_{s}}+\sum_{k=1}^{t}\left(\frac{1}{\sum_{s=k+1}^{T}\eta_{s}}-\frac{1}{\sum_{s=k}^{T}\eta_{s}}\right)=\frac{1}{\sum_{s=t+1}^{T}\eta_{s}}.
+In particular, with t=T-1 , this is just 1/\eta_{T} .
+Substituting back to right hand side of (A.7), we finally obtain an equivalent form of the left hand side of Theorem 2 as follows, after using x_{T}/\eta_{T}=0 :
+\sum_{t=1}^{T-1}x_{t}\left(\frac{1}{\sum_{s=t+1}^{T}\eta_{s}}\right)+\frac{x_{T}}{\eta_{T}}
+∎
+Now we have
+\displaystyle L_{*}+\frac{D^{2}}{2\sum_{t=1}^{T}\eta_{t}}+\frac{G^{2}}{2}\sum_{t=1}^{T-1}\left(\frac{\eta_{t}^{2}}{\sum_{k=t+1}^{T}\eta_{k}}\right)
+(A.8)
+However, (A.8) has some singularity in the last term at t=T , where the denominator may be zero (if learning rate decays) and not divisible. To work around, we replace the discrete summation by continuous integral to get
+L_{*}+\frac{D^{2}}{2\int_{0}^{T}\eta_{t}dt}+\frac{G^{2}}{2}\int_{0}^{T}\left(\frac{\eta_{t}^{2}}{\int_{t}^{T}\eta_{k}dk}\right)dt
+A.3 Summary of generalizations
+Table 3: Summary of generalizations in this work and coefficients to be fitted in a data-driven way.
+related experiments
+coefficients to fit
+Generalization 1
+Figure 2-5
+\tilde{L}_{\infty},\tilde{D},\tilde{G}
+Generalization 2
+Figure 6
+\tilde{L}_{\infty},\tilde{q_{1}},\tilde{q_{2}}
+Generalization 3
+Figure 7, Table 2
+\tilde{L}_{\infty},\tilde{q_{1}}\tilde{q_{2}}
+Generalization 4
+Figure 8-11
+\tilde{L}_{\infty},\tilde{Q}(\eta_{\textup{ref}})
+Appendix B More experiment settings
+Figure 1:
+WSD uses 10% warmup and 10% decay.
+Figure 2:
+Optimizer is SGD without momentum or weight decay, batch size 256 .
+Linear decays from peak learning rate 0.225 to 0.
+Cosine uses peak learning rate 0.225 .
+Cyclic uses 5 triangular cycles and peak learning rate is 0.056 .
+WSD uses 10% warmup and 10% decay, peak learning rate 0.113 .
+Figure 3
+Optimizer is AdamW: \beta_{1}=0.9,\beta_{2}=0.999 , weight decay =0.01 , batch size 256 .
+Linear decays from peak learning rate 0.0003 to 0.
+Cosine uses peak learning rate 0.0003 .
+Cyclic uses 5 triangular cycles and peak learning rate is 0.0003 .
+WSD uses 10% warmup and 10% decay, peak learning rate 0.00014 .
+Figure 4 and Figure 5
+We use two optimizers: AdamW and Muon-NSGD. Here Muon-NSGD uses Muon and NSGD with the same learning rate as in (Boreiko et al., 2025): denoting \mathbf{W} as a layer’s parameter and ignoring weight decay for brevity,
+Muon:
+\displaystyle\mathbf{W}_{t+1}=\mathbf{W}_{t}-\eta\cdot\textup{NS}(\mathbf{m}_{t})
+NSGD:
+\displaystyle\mathbf{W}_{t+1}=\mathbf{W}_{t}-\eta\cdot\mathbf{m}_{t}/\|\mathbf{m}_{t}\|_{2}
+where NS is the Newton-Schulz matrix iteration and \mathbf{m}_{t} is the momentum.
+Each optimizer is trained under four learning rate schedulers, i.e., linear decay with warm-up, cosine decay with warm-up, cyclic and WSD. For schedulers with warm-up, we allocate 2% of the total steps (i.e., 100 of 5000 steps) to warmup. For WSD, we start to decay the learning rate from the last 10% of the steps. For AdamW, the peak learning rate is 2e-3. For Muon-NSGD, the peak learning rate is 2e-2.
+Section 5
+All runs are trained with bf16 mixed-precision training. AdamW uses \beta_{1}=0.9,\beta_{2}=0.95 . Muon-NSGD uses momentum 0.95.
+0.1B models use batch size 512. 1B/7B models use batch size 64. We train with 1024 sequence length.
+VLM models use SmolLM2-360M-Instruct (Allal et al., 2025) as the language model and siglip2-base-patch16-512 (Tschannen et al., 2025) as the vision model. These models use different learning rates instead of a single one. For example, when \eta_{\textup{ref}}=5e-3 , the vision and language backbones use \eta_{\textup{ref}}/\sqrt{T} as the learning rate while the modality projector uses 100\eta_{\textup{ref}}/\sqrt{T} . As a consequence, all learning rates are 1/\sqrt{T} scaled. AdamW uses default hyperparameters with batch size being 64. Sequence length 8192, max image size 2048, max images per example 8, max images per knapsack 36.
+Appendix C Details of Section 4
+C.1 Figure 6
+The model configurations of Figure 6 can be found in Table 4 and Table 5.
+All other parameters not specified here follow the default setting in (Li et al., 2025).
+Table 4: Dense model configurations. Model size is measured in billions of parameters (B). In columns, d_{\text{model}} = hidden dimension, d_{\text{ff}} = feed-forward width,
+n_{\text{heads}} = number of attention heads, n_{\text{layers}} = number of layers,
+B = batch size, T = total iterations.
+Model Size (B)
+d_{\text{model}}
+d_{\text{ff}}
+n_{\text{heads}}
+n_{\text{layers}}
+B
+T
+1.07
+2048
+8192
+16
+16
+352
+27743
+0.54
+1280
+9048
+10
+13
+352
+39464
+0.43
+1280
+9472
+10
+10
+512
+21696
+0.21
+960
+9368
+15
+7
+128
+76293
+Table 5: MoE model configurations. Model size is measured in billions of parameters (B). In columns, n_{\text{exp}} = number of experts, d_{\text{exp}} = per-expert hidden size,
+SED = selected expert dimension, B = batch size, T = total iterations.
+Model Size (B)
+n_{\text{exp}}
+d_{\text{exp}}
+SED
+B
+T
+2.16
+8
+2888
+8664
+32
+30517
+2.15 (Green)
+88
+352
+704
+32
+30517
+2.15 (Orange)
+89
+352
+352
+32
+30517
+C.2 Figure 7 and Section 4.2
+We give the comprehensive table of all datapoints from (Besiroglu et al., 2024), where the linear regression fits well in all cases.
+model size(B)
+num of horizons
+2\tilde{q}_{1}\tilde{q}_{2}
+\tilde{L}_{\infty}
+R^{2} score
+0.074
+5
+3.22e+04
+2.825
+0.991
+0.090
+3
+3.19e+04
+2.774
+0.991
+0.106
+4
+3.38e+04
+2.706
+1.000
+0.117
+3
+3.27e+04
+2.692
+0.996
+0.140
+7
+3.04e+04
+2.670
+0.991
+0.163
+3
+3.11e+04
+2.619
+1.000
+0.175
+7
+3.08e+04
+2.619
+0.995
+0.196
+4
+3.14e+04
+2.582
+0.999
+0.217
+6
+3.54e+04
+2.526
+0.998
+0.251
+3
+3.37e+04
+2.517
+1.000
+0.279
+8
+3.29e+04
+2.498
+0.999
+0.305
+7
+3.14e+04
+2.488
+0.997
+0.425
+8
+3.27e+04
+2.430
+0.998
+0.489
+4
+3.30e+04
+2.404
+0.999
+0.552
+8
+3.24e+04
+2.382
+0.999
+0.586
+8
+3.25e+04
+2.368
+0.994
+0.632
+8
+3.17e+04
+2.367
+0.998
+0.664
+3
+3.46e+04
+2.330
+0.999
+0.724
+3
+3.53e+04
+2.320
+0.999
+0.817
+10
+3.28e+04
+2.315
+0.994
+0.893
+3
+3.35e+04
+2.304
+0.998
+1.019
+7
+3.06e+04
+2.305
+0.997
+1.143
+10
+3.10e+04
+2.275
+0.998
+1.265
+10
+3.05e+04
+2.286
+0.986
+1.426
+3
+4.07e+04
+2.214
+0.984
+1.429
+9
+3.18e+04
+2.253
+0.996
+1.592
+4
+4.22e+04
+2.182
+0.997
+1.611
+9
+3.36e+04
+2.228
+0.995
+1.730
+7
+3.53e+04
+2.207
+0.998
+1.795
+11
+3.41e+04
+2.211
+0.997
+2.004
+8
+3.62e+04
+2.178
+0.999
+2.280
+7
+4.41e+04
+2.128
+1.000
+2.636
+6
+4.08e+04
+2.113
+0.998
+2.979
+10
+5.90e+04
+2.016
+0.990
+4.519
+6
+3.83e+04
+2.106
+0.978
+6.792
+8
+4.66e+04
+2.023
+0.999
+9.290
+4
+4.29e+04
+2.046
+0.988
+12.560
+3
+4.23e+04
+2.053
+1.000
+Table 6: Comprehensive version of Section 4.2.
+Appendix D Additional experiments
+D.1 Effect of overfitting
+Our experiments are primarily conducted when the train loss and test loss are similar, without much overfitting. For example, our GPT2 runs in Section 5 use up to 260B tokens (about 30 epochs of OpenWebText) and test loss is close to train loss.
+In order to validate our generalization in the overfitting regime, we train ViT models and ResNet models on ImageNet for multiple runs up to 1 epoch, and a ResNet50 on CIFAR10 for multiple runs up to 820 epochs. As expected, within 1 epoch when overfitting is insignificant, O(1/\sqrt{T}) convergence holds for both train loss and test loss, although the coefficients of fitting may be slightly different. However, with overfitting (e.g. after 50 epochs), we observe that O(1/\sqrt{T}) convergence only holds for train loss but no longer for test loss (see the last plot in Figure 12).
+Figure 12: Loss of multiple runs with scaled peak learning rate and AdamW. Upper left: ViT model on ImageNet (within 1 epoch). Upper right: ResNet models on ImageNet (within 1 epoch). Lower: ResNet50 on CIFAR10 (over 1 epoch), where we have marked the number of epochs along x-axis.
+All models are optimized by AdamW with \beta_{1}=0.9,\beta_{2}=0.999 , weight decay =0.01 , batch size 128 . Learning rate schedule is cosine decay with peak learning rate 0.01/\sqrt{T} .
+D.2 Parameter-efficient v.s. full model training
+We experiment with full model training and parameter-efficient fine-tuning of GPT2 models. We test small/medium/large sizes on E2E dataset. For parameter-efficient fine-tuning, we apply low-rank adaptation (LoRA) with rank 4. Our experiments in Figure 13 show that O(1/\sqrt{T}) convergence holds within both training regimes.
+All models are optimized by AdamW with \beta_{1}=0.9,\beta_{2}=0.999 , weight decay =0.01 , batch size 8 . Learning rate schedule is linear with peak learning rate 0.0005/\sqrt{T} for LoRA and 0.00005/\sqrt{T} for full model fine-tuning.
+Figure 13: Loss of multiple fine-tuning runs with scaled peak learning rate and AdamW, on E2E dataset. Left: full model fine-tuning. Right: LoRA fine-tuning.
+D.3 Ablation study on hyperparameters
+We further evaluate our Generalization 4 through the ablation study over five key hyperparameters, such as weight decay, gradient clipping, momentum coefficient, batch size, and random seeds. For each new row in Table 7, we launch 5 runs with T\in[60^{2},70^{2},80^{2},90^{2},100^{2}] , so in total we summarize the statistics of 35 runs. We fit linear regression of validation loss against 1/\sqrt{T} , and we consistently observe goodness of fit.
+\tilde{Q} estimation (std err)
+\tilde{L}_{\infty} estimation (std err)
+R^{2} fit score
+default (seed=1337)
+23.9094 (0.469)
+2.8298 (0.004)
+0.998
+seed=3333
+24.1820 (0.220)
+2.8321 (0.003)
+1.000
+seed=8888
+25.0086 (0.914)
+2.8146 (0.012)
+0.995
+default (batch size=512)
+23.9094 (0.469)
+2.8298 (0.004)
+0.998
+batch size=64
+39.5403 (1.238)
+2.9670 (0.016)
+0.996
+default (clipping=0.0)
+23.9094 (0.469)
+2.8298 (0.004)
+0.998
+clipping=1.0
+24.3836 (0.481)
+2.8207 (0.006)
+0.998
+default (momentum=0.95)
+23.9094 (0.469)
+2.8298 (0.004)
+0.998
+momentum=0.9
+23.8508 (0.497)
+2.8432 (0.007)
+0.998
+default (weight decay=0.01)
+23.9094 (0.469)
+2.8298 (0.004)
+0.998
+weight decay=0.0
+25.1154 (0.416)
+2.8158 (0.005)
+0.999
+Table 7: Ablation study of Generalization 4 over weight decay, gradient clipping, momentum coefficient, batch size, and random seeds. High R^{2} score supports our O(1/\sqrt{T}) loss convergence with 1/\sqrt{T} -scaled learning rate.
+Here, the default setting is \eta_{\textup{ref}}=1.0 for GPT2 0.1B, batch size 512(*1024 context length), weight decay 0.01, momentum 0.95, random seed 1337, clipping norm 0.0, Muon-NSGD optimizer and cosine learning rate schedule (with 2% warmup), the same as in Section 5.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

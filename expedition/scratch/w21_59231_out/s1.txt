@@ -1,0 +1,40 @@
+1704-    paths = sorted(paths)
+1705-    if not isinstance(tree, Revision):
+1706-        return {path for path in paths if tree.kind(path) == "file"}
+1707-    found: dict[str, tuple[str, str]] = {}
+1708-    for start in range(0, len(paths), 1000):  # a run of paths well within the command line's limit
+1709-        found.update(tree._list(*paths[start:start + 1000], recursive=False))
+1710-    return {path for path in paths if found.get(path, ("", ""))[0] in (REGULAR, EXECUTABLE, LINK)}
+1711-
+1712-
+1713-def _layouts(revision: Revision, commit: str) -> set[str]:
+1714-    """The layouts the commit *commit* holds data in, `legacy` and `fragments`, read from its tree's names alone."""
+1715-    names = revision.git("ls-tree", "-z", "--name-only", "--full-tree", commit, "--", LEGACY_TAXONOMY,
+1716-                         LEGACY_REFERENCES, f"{GRAPH}/links/", f"{GRAPH}/taxonomy.json", f"{GRAPH}/taxonomy",
+1717-                         f"{GRAPH}/references")
+1718-    found = set()
+1719-    for name in names.decode("utf-8", "surrogateescape").split("\0"):
+1720-        if name in (LEGACY_TAXONOMY, LEGACY_REFERENCES) or is_legacy_link_file(name):
+1721-            found.add("legacy")
+1722-        elif name in (f"{GRAPH}/taxonomy.json", f"{GRAPH}/taxonomy", f"{GRAPH}/references") or (
+1723-                posixpath.dirname(name) == f"{GRAPH}/links" and SHARD.fullmatch(posixpath.basename(name))):
+1724-            found.add("fragments")
+1725-    return found
+1726-
+1727-
+1728-def _holds_legacy(revision: Revision, commit: str) -> bool:
+1729-    """Whether the commit *commit* holds a file of the legacy layout, read from its tree's names alone."""
+1730-    return "legacy" in _layouts(revision, commit)
+1731-
+1732-
+1733-def _uncut(git: Revision, tips: list[str], bottoms: list[str]) -> None:
+1734:    """MissingObjects when this clone is shallow and its history stops on the way from the commits *tips* down to
+1735-    *bottoms*, them included: a commit there whose parents it lacks hides the rest of the way, which a walk then
+1736-    takes for none."""
+1737-    cut = git.cut()
+1738-    if not cut:
+1739-        return
+1740-    walked = git.git("rev-list", *tips, "--not", *bottoms).decode("ascii").split()
+1741-    if stopped := [commit for commit in [*walked, *bottoms] if commit in cut]:
+1742-        bottom = bottoms[0][:12] if bottoms else "the first commit"
+1743:        raise MissingObjects(f"this clone is shallow: its history stops at {stopped[0][:12]}, on the way from "

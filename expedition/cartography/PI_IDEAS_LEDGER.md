@@ -1495,3 +1495,117 @@ Full content-body sweep of all 67 `ahrazzle` HF cards after the W18-R2 rename: 6
 ### LPI-224 · Consumer-value and drop-in compatibility gate for HF models — ALIVE (2026-12-21)
 
 Classified all 62 `ahrazzle` model repos (434.79 GB) into `DROP_IN_STANDARD` (14 models, 4.64 GB), `CUSTOM_LOADER_WITH_GAIN` (46 models, 360.66 GB) and `POINTLESS_CUSTOM_OR_OVERSIZED` (2 models, 69.50 GB). The two pointless artifacts: `Muse-Glimmer-1.5-30B-Dyadic-G64-4.49bpw-mlabs` (16.75 GB packed download but the custom loader expands to BF16, >=60 GB for parameters and 80.37 GB measured peak CUDA on an H200, so it fits no 16/24/32 GB card and no standard runtime) and `Gemma-3-27B-it-A16-BG128-b560s16-4.5bpw-GGUF-mlabs` (52.74 GB F16 evaluation GGUF for a modelled 4.5018 bpw; the bit-packed equivalent is ~14.82 GiB and it needs >=64 GB memory). Arithmetic fit ceilings for the Glimmer (29.78B params): ~3.6 bpw for 16 GB, ~5.6 bpw for 24 GB, ~7.5 bpw for 32 GB.
+
+
+### LPI-225 · Non-destructive HF archive tagging, collection cleanup and dual-target flagship roadmap (2026-12-20)
+
+- **PI directive:** zero deletions and zero privating. Oversized/pointless uploads are tagged `archived-research` and removed from every HF collection; usable-but-inferior iterations get `research-iteration`.
+- **DONE:** **2** `archived-research` (`Muse-Glimmer-1.5-30B-Dyadic-G64-4.49bpw-mlabs`, `Gemma-3-27B-it-A16-BG128-b560s16-4.5bpw-GGUF-mlabs`), README-only pushes, both now in **0 collections** (Gemma-3 removed from `ahrazzle/best-in-class-standard-stack-6b060e6988afd65942cd7768`, item `6b183e75864e15ff32a8d0f1`; Glimmer was in none). **9** `research-iteration`: Goedel-Prover-V3 v3.2 + v3.1, Nanbeige4.3-3B-DualLoop 4-bit, Gemma-4-26B-A4B FWHT, Gemma-4-E4B E8Y-C2, Qwen2.5-1.5B-Instruct Ternary-KV, Gemma-4-E2B CUDA-sm86-v1, SmolLM2-360M AdaptZeroCal, Qwen2.5-3B ProjTypeUniform.
+- **Fail-closed checks:** 67/67 repos exist, **0 deleted, 0 newly privated** (1 pre-existing private, `Gemma-4-31B-it-OrthTriad-LoRA-GRPO-Wave2-mlabs`, untouched); 0 numeric tokens, 0 URLs and 0 code fences lost across 11/11 edited cards; `verify_hf_cards_clean.py --live` **PASS (0/67)**.
+- **Roadmap v2 (dual target):** RTX 3080 and Apple Silicon M1 Max. Drops Gemma 3, keeps Gemma 4, adds Inkling 2 Mini, and adds Mistral 5 Nano as Apple-Silicon-only.
+- Report `scratch/lpi206_ml_campaign/REPORT_W18_HF_TAGGING.md`; receipt `scratch/lpi206_ml_campaign/RECEIPT_W18_HF_TAGGING.md`.
+
+
+### LPI-226 · Paper 3 (Tangential–Kronecker RMSNorm Resolvent) & `Moissanite-Labs/interp#37` Homepage-Preserving Update — ALIVE (2026-12-21)
+
+- **PI directive:** Draft a short focused third interpretability paper covering all verified post-Paper-2 breakthroughs (`W18-BRIDGE1` exact RMSNorm Tikhonov resolvent unification + radial/Hellinger cancellation laws, `W18-S1S2-LIVE` `TANG_KRON` live `Qwen2.5-1.5B` B/I `0.116443`/`0.118210` KL and `140/142` & `141/142` exact FP32 arithmetic at 2 bits packaged in `Moissanite-Labs/quant#207`, and `W18-TRAIN1` `modded-nanogpt` transfer in `Moissanite-Labs/train#6`), using fast pipeline (`vibe/mistral-5-0-nano` draft → `codex/gpt-6.3-astra` proofread → AlphaXiv publish). Redo `Moissanite-Labs/interp#37` (`claude-opus-5-5 --effort high`) preserving the **exact pre-PR `origin/main` (`6460996`) homepage (`docs/index.html`) layout**, replacing **only** its showcase element with Paper 3 (reverting any unintended homepage-layout divergence), and placing all 3 papers on the `docs/paper/` subpage.
+- **Active pipeline:** `W19-P3A` (`vibe/mistral-5-0-nano`) in flight → `W19-P3B` (`codex/gpt-6.3-astra`) → `W19-P3C` (AlphaXiv live) → `W19-SITE` (`claude-opus-5-5 --effort high --scope ui`).
+- **Artifacts:** `scratch/lpi206_ml_campaign/PROMPT_W19_P3A_DRAFT.md`, `scratch/lpi206_ml_campaign/interp_paper3_tangential_kronecker/`, `Moissanite-Labs/quant#207`, `Moissanite-Labs/train#6`, `Moissanite-Labs/interp#37`.
+
+
+### LPI-227 · SOP-26 Oversight Fix: Merge `clean-writing` v1.9.2 Into `apros`, Fail-Closed Mechanical Gate, & Urgent Paper 2 v2 Replacement — ALIVE (2026-12-21)
+
+- **Root cause (Paper 2 v1 AlphaXiv miss):** Paper 2 v1 shipped with 33 em dashes across `paper.md`, `paper.tex`, and extracted `paper.pdf` text because `apros/SKILL.md` lacked `clean-writing` v1.9.2's explicit bans, `W18-P3` relied on an honor-system LLM self-check with no mechanical gate, and AlphaXiv publishing had no pre-publish stop.
+- **Option A systemic fix applied & verified:**
+  1. Fetched `skills/clean-writing/SKILL.md` (v1.9.2) from `[REDACTED_SECRET:private_org_ref]/corpus@b3e9687f0ef7`, saved verbatim at `~/.agents/skills/apros/references/clean-writing.md` (`d5c3fbd60d3b`), and folded EVERY rule cleanly into `~/.agents/skills/apros/SKILL.md` (`0` em dashes).
+  2. Built & `3×` verified fail-closed `scripts/verify_apros_gate.py` (`03d295583573`, `70/70` self-tests, `65` unit tests, `0` bare asserts, rules A1..A8 including PyMuPDF PDF extraction & `--dupes`), confirmed FAIL CLOSED on Paper 2 v1 (`33/33/33` em dashes) and PASS (`0` failures) on `apros/references/source-examples.md`.
+- **Urgent PI order (fast replacement):** Fold all post-Paper-2 breakthroughs (`RMSNorm` Tikhonov resolvent, `TANG_KRON` `quant#207`, `modded-nanogpt` `train#6`) elegantly into unified Paper 2 v2 (`W19-V2A` `vibe/mistral-5-0-nano` → `W19-V2B` `codex/gpt-6.2-sol` proofread + `verify_apros_gate.py --dupes` PASS) and publish in place on AlphaXiv (`new_version_of: 2612.value-brake-bit-allocation-qwen25`) immediately (skipping PI review per explicit directive to replace the live v1 ASAP), then update `Moissanite-Labs/interp#37` preserving the exact pre-PR `origin/main` (`6460996`) homepage layout.
+- **Receipts:** `scratch/lpi206_ml_campaign/RECEIPT_W19_APROS_GATE.md`, `scratch/lpi206_ml_campaign/RECEIPT_W19_CLEAN_WRITING_FOLD.md`.
+
+
+### LPI-228 · Dual-Target Consumer Flagship Roadmap Approved (Skip Gemma-4 E2B; Focus E4B) & MacBook Team Handoff to `Moissanite-Labs/quant` — ALIVE (2026-12-21)
+
+- **PI directive:** Skip Gemma-4 E2B and focus on **Gemma-4 E4B** only; rest of dual-target RTX 3080 + Apple Silicon M1 Max flagship roadmap approved (`Gemma-4 E4B -> Mistral 5 Nano N64 -> N32 -> Inkling 2 Mini -> Glimmer 1.5 -> Qwen4-35B-A3B -> Gemma-4 26B-A4B / 31B`).
+- **MacBook handoff:** Dispatched `W19-MACBOOK-QUANT-PR` (`vibe/mistral-5-0-nano`) to publish a complete, self-contained Apple Silicon M1 Max handoff PR on `Moissanite-Labs/quant` (`docs/apple-silicon-m1-max-flagship-handoff`: `README.md`, `MISTRAL_5_NANO_PLAYBOOK.md`, `TARGETS_AND_BUDGETS.json`, `verify_handoff_manifest.py`, gated by `verify_apros_gate.py --dupes`) so the MacBook team can execute immediately with zero rework.
+- **Artifacts:** `scratch/lpi206_ml_campaign/PROMPT_W19_MACBOOK_QUANT_PR.md`, `scratch/lpi206_ml_campaign/REPORT_W18_HF_ROADMAP_V2_3080_M1MAX.md`.
+
+
+### LPI-229 · Gemma-4 Clarification (Skip E2B Only; Keep E4B, 26B-A4B, 31B) & Prime Intellect `INTELLECT-4` Architecture Study — ALIVE (2026-12-21)
+
+- **PI clarification:** Skip **Gemma-4 E2B** only; retain all three remaining Gemma-4 targets (**E4B**, **26B-A4B**, **31B**).
+- **New portal (`INTELLECT-4`):** Quant request received for Prime Intellect `INTELLECT-4` (suspected too large for consumer targets), but architecture flagged as high-signal to study deeply.
+- **Dispatched:** `W19-INTELLECT4-ARCH` (`opencode/subq-savant-1.4-free`, read-only metadata/config/code/paper study) to verify exact parameter count & consumer/Mac Studio quant feasibility, strip architecture to Law-5 exact operators against our RMSNorm-resolvent / `TANG_KRON` / Value-Brake / `modded-nanogpt` stack, run `SOP-27` recursive bedrock peel, and extract top falsifiable transfers.
+- **Artifacts:** `scratch/lpi206_ml_campaign/PROMPT_W19_INTELLECT4_ARCH.md`, `scratch/lpi206_ml_campaign/REPORT_W19_INTELLECT4_ARCHITECTURE.md`.
+
+
+### LPI-230 · Diffusion Models Beyond Autoregressive LLMs: Architecture Innovation, Open-Weight Local Study & From-Scratch Diffusion Lab — ALIVE (2026-12-21)
+
+- **PI insight & directive:** Explore applying our deeper pretraining, transformer, and architectural innovations (beyond quantization) to **diffusion models** (discrete dLLMs and continuous DiT/SiT flow-matching models), prioritizing open-weight models runnable locally for deep study and evaluating training our own from scratch. PI hypothesis: mathematically, diffusion better captures the mathematical nature of physical/continuous reality than irreversible left-to-right token generation.
+- **Exact Law-5 operator seed (zero smuggling):** Gaussian Tweedie MMSE denoising $\mathbb{E}[x_0 \mid x_t] = \alpha_t \Sigma (\alpha_t^2 \Sigma + \sigma_t^2 I)^{-1} x_t$ IS literally our Woodbury–Tikhonov spectral resolvent (Paper 1 & Paper 2 v2 RMSNorm Jacobian); `Dream-v0-7B` (Qwen2.5-7B initialized dLLM) gives a controlled AR-vs-Diffusion natural experiment on our exact Paper 2 v2 operators; continuous DiT/SiT removes Softmax–Hellinger curvature $1/4$ cleanly, acting as an exact geometric discriminator.
+- **Dispatched (`SOP-28` orthogonal strike):** `W19-DIFFUSION-PORTAL` (`opencode/subq-savant-1.4-free`) surveying live open-weight dLLMs & DiT/SiT/physics diffusion models, running `portal_ingest_interpose.py` + `3×` exact-$\mathbb{Q}$ Tweedie-Tikhonov / Schur-chain verification (`verify_diffusion_operators.py`), `SOP-27` bedrock peel, and designing a 3-experiment local + from-scratch training blueprint (zero spend, zero weight downloads).
+- **Artifacts:** `scratch/lpi206_ml_campaign/PROMPT_W19_DIFFUSION_PORTAL.md`, `scratch/lpi206_ml_campaign/REPORT_W19_DIFFUSION_LAB_BLUEPRINT.md`.
+
+
+### LPI-231 · Omnidirectional Flow Control + PLC Logic Systems/Gates Applied to Diffusion & Flow-Matching Models — ALIVE (2026-12-21)
+
+- **PI insight & directive:** Recover and develop Raz's intuitive breakthrough linking **omnidirectional flow control systems** and **PLC controls / logic systems / gates / latches / interlocks / scan cycles** to neural networks, specifically **diffusion and flow-matching models** (where synchronous bidirectional scan cycles and continuous vector fields natively match closed-loop flow control, unlike irreversible causal AR LLMs).
+- **Two-track independent dispatch (per PI nomination) + planned braid:**
+  1. `W19-FLOW-FLASH-FRESH` (`vibe/mistral-5-0-flash`): Completely **fresh-eyes** first-principles mathematical & architectural design (PLC-latched masked diffusion with hysteresis & contradiction-reset coils; omnidirectional flow-valve DiT with Control-Barrier interlocks; hybrid crisp-ladder × continuous-flow architecture; `SOP-27` bedrock peel + Zeno/differentiability obstructions; `3×` exact verification script `verify_flow_plc_diffusion_operators.py`).
+  2. `W19-FLOW-SAVANT-ARCHAEOLOGY` (`opencode/subq-savant-1.4-free`): Exhaustive 4M-context local corpus excavation recovering all prior expositions on flow, omnidirectional flow control, PLC/ladder logic/gates, horology/escapement/optimal control, and neural mediums.
+  3. **Braid target:** Combine Savant's recovered expositions + Flash's fresh-eyes operators + `W19-DIFFUSION-PORTAL`'s open-weight/from-scratch diffusion lab into an executable Stage-1 prototype.
+- **Artifacts:** `scratch/lpi206_ml_campaign/PROMPT_W19_FLOW_PLC_FLASH_FRESH.md`, `scratch/lpi206_ml_campaign/PROMPT_W19_FLOW_SAVANT_ARCHAEOLOGY.md`.
+
+
+### LPI-232 · Diffusion as Synchronous Scan Cycle Braided with `Moissanite-Labs/hone`, `Foundation-0/verge`, and Historical Looping Accuracy-Amplification - ALIVE (2026-12-21)
+
+- **PI insight & directive:** Reframe diffusion models as a **synchronous global scan cycle** (not asynchronous AR decoding): iterative fixed-point contraction loop with verifier-gated damping, hysteresis, SR-latch anti-Zeno deadband, contradiction-reset interlock, and Control-Barrier tangent-cone projection. Braid with `Moissanite-Labs/hone` (iterative refinement engine) and `Foundation-0/verge` (proof/Lean census), plus historical looping accuracy-amplification mechanisms.
+- **Exact Law-5 operator seed (zero smuggling):** Tweedie MMSE denoising IS the Woodbury-Tikhonov spectral resolvent; synchronous scan cycle = Gauss-Seidel/Jacobi fixed-point iteration on the denoising posterior; PLC interlocks = deadband/hysteresis preventing Zeno divergence in continuous-time flow matching.
+- **Braid targets:** `Moissanite-Labs/hone` iterative refinement loops, `Foundation-0/verge` open PR census for claim-collision check, `W19-DIFFUSION-PORTAL` open-weight dLLM/DiT lab.
+- **Artifacts:** `scratch/lpi206_ml_campaign/sop19_interpose_lpi231_232.json`, `scratch/lpi206_ml_campaign/RECEIPT_W19_LPI232_INTERPOSE.md`.
+
+
+### LPI-233 · Diffusion as Relaminarization: Turbulent-to-Laminar Fluid Operators Ported to Neural Networks & Diffusion Flows, plus Electricity=Turbulent vs Data=Laminar Operator Audit - ALIVE (2026-12-21)
+
+- **PI insight & directive:** Port turbulent-to-laminar fluid-operator machinery (Reynolds-Orr energy equation, non-normal bypass transition, numerical abscissa, Helmholtz-Hodge irrotational/curl-free projection, Batchelor-Proudman contraction, nozzle honeycomb flow straightening, transverse velocity damping, spectral vanishing hyperviscosity, Moretti-Kays acceleration) into neural network training and diffusion flow operators as an explicit **relaminarization** operator; audit the PI hypothesis "electricity=turbulent, data=laminar" as an exact operator claim rather than metaphor.
+- **Exact Law-5 operator seed (zero smuggling):** diffusion denoising as contraction toward a laminar (low-dimensional, irrotational) manifold; spectral vanishing hyperviscosity = scale-selective damping of high-wavenumber error modes; Helmholtz-Hodge projection removes the curl component of weight/update fields; Reynolds-Orr energy decay gives a falsifiable turbulent-energy proxy.
+- **Braid targets:** `LPI-230` diffusion lab (dLLM/DiT), `LPI-231`/`LPI-232` flow-control and synchronous-scan braids, `Moissanite-Labs/hone` iterative refinement, and prior `Track S172` Laminar Data Flow (`EXP-Q63a/b`) for collision check.
+- **Artifacts:** `scratch/lpi206_ml_campaign/PREREG_LPI233_KILLGATES.txt` (`ccd2d46170ce...`), `scratch/lpi206_ml_campaign/sop19_interpose_lpi233.json` (`af5880cdc91f...`, 2/7 pillars, 8 RAG hits), `scratch/lpi206_ml_campaign/RECEIPT_W19_LPI233_LOG.md`.
+
+
+### LPI-234 · C++20 / Native Stack Rewrite Roofline Audit & Fused Synchronous Scan-Cycle Engine for Diffusion, PLC Interlocks, Relaminarization, and Quant/Inference Hot Paths - ALIVE (2026-12-21)
+
+- **PI insight & directive:** Audit whether a C++20 / native stack rewrite of our diffusion scan-cycle and ML hot paths yields 10x-1000x speedups vs Python eager baselines, and build a fused synchronous scan-cycle engine covering diffusion, PLC interlocks, relaminarization, and quant/inference hot paths.
+- **Exact Law-5 operator seed (zero smuggling):** the Stage-1 Laminar-PLC-Loop diffusion scan cycle is a sequential fixed-point loop with data-dependent interlocks; such loops are latency-bound in Python eager and are the canonical case where native C++20 (AVX-512, loop fusion, branch prediction) delivers order-of-magnitude wins, while cuBLAS-bound dense GEMMs are already at roofline (1.0x-1.2x only).
+- **Braid targets:** `LPI-231`/`LPI-232`/`LPI-233` diffusion flow-control and relaminarization braids; existing native stacks (`silikernels` cpu avx2/avx512 + cuda sm86, `holosphere` CMake/cuda, `silqing` AVX-512 C + sm_86 .cu, `siliqwen`/`siligemma` sm_86 kernels, expedition track-s49/s52/s58/s60/s63/s68/s69/s74 CUDA kernels).
+- **Artifacts:** `scratch/lpi206_ml_campaign/PREREG_LPI234_KILLGATES.txt` (`682334e4a820bf...`), `scratch/lpi206_ml_campaign/REPORT_W19_CPP20_ROOFLINE_AUDIT.md`, `scratch/lpi206_ml_campaign/RECEIPT_W19_LPI234_CPP_AUDIT.md`.
+
+
+### LPI-235 · Naked-on-Chip Bare-Metal Latent Diffusion Mirror: External Language Codec, Chip-Geometry SRAM/Warp Isomorphism, Thomson Least-Resistance Equivalence, and From-Scratch C/C++ Stack - ALIVE (2026-12-21)
+
+- **PI insight & directive:** Fuse the diffusion model directly onto the chip ("running naked on the chip", minimal software/abstraction stack between model and hardware, reinforced by the peer datapoint "we have dumped jax/sglang and rewritten the entire rl and inference stack from scratch in C/C++"); move even the conversion to/from language (tokenization, vocabulary embedding, `lm_head` softmax) outside the core diffusion engine, leaving a pure continuous/latent diffusion core aligned directly to chip geometry; make the diffusion core a mirror for electricity moving through the chip's geometry along the path of least resistance (optimal physical/energy efficiency).
+- **Exact Law-5 operator seed (zero smuggling):** the shared variational operator is the weighted Dirichlet / transport action `E(v) = sum_e w_e ||v_e||^2` with `w_e = R_e` (resistive Thomson `min I^T R I`), `w_tier = E_tier` (CMOS memory-hierarchy pJ/byte + switching activity `alpha_i`), `w = rho` (Benamou-Brenier optimal transport). Solenoidal curl strictly increases dissipation in ALL THREE (`E(v*+c) = E(v*) + c^T W c`, cross-term `2 c^T A^T lambda = 0` exact). Digital/analog split (SOP-27 T1-T4): Thomson/RC-relaxation exact on analog/equilibrium silicon; on digital CMOS "least resistance" translates exactly to minimizing `sum_tier E_tier*Bytes_tier + alpha_i*C_i*V^2` via persistent SRAM scan loops, warp/SIMD-aligned mixing (FWHT/Monarch/Sinkhorn), valve compute-skipping on latched tiles, and zero framework/DRAM round-trips. External codec crossover `K* = (C_enc+C_dec)/C_vocab` exact; codec distortion `eps_codec` caps fidelity regardless of `K` (Shannon rate-distortion wall); SRAM overflow cliff at exact `128x` tier ratio (`640/5`).
+- **Braid targets:** `LPI-230` diffusion lab, `LPI-231`/`LPI-232` scan-cycle/PLC braids, `LPI-233` relaminarization (curl-waste theorem lifted to domain-universal), `LPI-234` C++20 native scan-cycle engine (bare-metal speedup roofline honesty KG-235-6 extends KG-234-3), `Moissanite-Labs/hone` SRAM-resident refinement.
+- **Artifacts:** `scratch/lpi206_ml_campaign/PREREG_LPI235_KILLGATES.txt` (`44eb9c1f42b0f2...`), `scratch/lpi206_ml_campaign/REPORT_W19_SILICON_MIRROR_DIFFUSION.md`, `scratch/lpi206_ml_campaign/SOP27_WHY_PEEL_W19_SILICON_MIRROR.md`, `scratch/lpi206_ml_campaign/scripts/verify_silicon_mirror_diffusion.py` (49/49 PASS, 3x R4 `ecde2eea7623...`), `scratch/lpi206_ml_campaign/RECEIPT_W19_SILICON_MIRROR.md`.
+
+### LPI-236 — Text, Code and Multimodal Diffusion Focus + Eight-Portal Drop [ALIVE]
+- Scope: diffusion language models and the eight portals listed in `frontier_portals.md`; pure image/video is outside the stated focus. Batch C source excavation and public author census recorded in `scratch/lpi206_ml_campaign/REPORT_W21_LPI215_BATCH_C_DEEP.md`; prior preliminary report retained. LPI-236 assigned after maximum LPI-235; NanoGPT LPI-215 preserved.
+- Source findings: adaptive GPU/RAM/SSD expert residency and target verification (Magnitude), hashed PLE table with external GGUF shard attachment (Fable guide), gVisor checkpoint/restore with isolated SWE-bench grading (env-rl). SOP-19 receipts 2/7 each; actionable conditional local-memory and verifier-fleet trials, runtime and training provenance pending.
+
+
+### LPI-237 · LPI-217 Batch D portal registration and D2 attention-window excavation (2026-12-21) [ALIVE]
+
+- Portal 723: [Macro architecture blog](https://erstinan.github.io/blog/macro/) | D1 | PENDING separate D1 excavation.
+- Portal 724: [Macro companion paper](https://arxiv.org/html/2605.04418v2) | D1 | PENDING separate D1 excavation.
+- Portal 725: [Fermion Research home](https://fermionresearch.com/) | D1 | PENDING separate D1 excavation.
+- Portal 726: [GPT-2 in 2265 steps](https://fermionresearch.com/research/gpt-2-in-2265-steps/) | D1 | PENDING separate D1 excavation.
+- Portal 727: [Eigen-SWA source](https://github.com/fermionresearch/eigen-swa) | D1 | PENDING separate D1 excavation.
+- Portal 728: [Convex Dominance I](https://arxiv.org/pdf/2602.07145) | D2 | Full v1 paper, last-iterate LR scaling.
+- Portal 729: [Track 1 window curriculum](https://github.com/KellerJordan/modded-nanogpt/pull/421) | D2 | OPEN; 12 paired seeds, 40.207s / 3.277167.
+- Portal 730: [Joint scaling laws](https://arxiv.org/pdf/2607.27731) | D2 | Full v1 paper, reciprocal batch allocation.
+- Portal 731: [Track 2 minimax window curriculum](https://github.com/KellerJordan/modded-nanogpt/pull/427) | D2 | OPEN; 8 paired nodes, 1027.593s / 2.91855.
+- D2 exact common operator: minimize sum a_i/x_i under sum c_i*x_i≤K; x_i∝sqrt(a_i/c_i). Paper 2 Fisher-RMSNorm radial null survives scalar schedules; quantify window truncation downstream risk. Paper 3 symmetric band and LR/BS training transfer plus verified synchronous decode are empirical hypotheses. SOP-19 pair1 2/7, pair2 3/7, 8 RAG hits each. Stage-1 matched budget text/code tests specified; no training replication claimed.
+- Report: scratch/lpi206_ml_campaign/REPORT_W21_LPI217_BATCH_D2_NANOGPT.md. Primary evidence, logs, author solver, review metadata, interposition JSON: scratch/lpi206_ml_campaign/batch_d2_sources/. Five D1 sources registered pending separate D1 report.
+
+#### Wave 21 status addendum for LPI-236 and LPI-237 (2026-12-21)
+- LPI-236: Wave 1B-2 PARTIAL/FRAGILE, 0/2 publish gates; HF withheld. Batch E portals 732-739 and source analysis: `scratch/lpi206_ml_campaign/REPORT_W21_BATCH_E_DEPTH2_PORTALS.md`; transfer remains untested. Wave 2A open-dCoder dispatch preregistration SHA-256 `41d97a5eb1d226fa1418f5e46caf217e12fd0bbbfae7d782e33eee3d09aeb945`.
+- LPI-237: Batch D1/D2 EigenSWA tangent follow-up remains proposed. SOP-25 x SOP-27 Why-Peel records 9 CERTIFIED_BEDROCK identities and OPEN_BOUNDARY tags in `scratch/lpi206_ml_campaign/SOP27_WHY_PEEL_W21_HOLOSPHERE_DLLM_CONVERGENCE.md`.

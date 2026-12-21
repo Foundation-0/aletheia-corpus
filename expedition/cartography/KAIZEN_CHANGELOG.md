@@ -3465,3 +3465,12 @@
 ### LPI-219 · 2026-12-20 — author graph pagination and coverage
 
 `~/.gemini/config/plugins/aletheia-research/scripts/portal_repo_excavate.py` now paginates public author repositories, defaults to unlimited, records expected/fetched/unique counts and cap/completeness flags, and checks receipt integrity before CLI output. Missing profile counts, duplicate names and unaccounted shortages fail closed; explicitly reached caps are recorded. Offline 301/200/duplicate/cap/missing-profile tests pass in all three R4 modes, and live lxe census is 301/301/301. `agy plugin validate --strict` passes. Legacy receipts lacking coverage evidence fail validation; profile and listing snapshots can race. Organization graph coverage remains separate.
+
+
+## 2026-12-21 · SOP-26 Systemic Fix (`LPI-227`): `clean-writing` v1.9.2 Folded Into `apros` + Fail-Closed Mechanical Gate (`verify_apros_gate.py`)
+- **Defect caught by PI:** Paper 2 v1 published to AlphaXiv with 33 em dashes across `paper.md`, `paper.tex`, and rendered `paper.pdf`.
+- **Systemic root cause:** (1) `~/.agents/skills/apros/SKILL.md` omitted the `clean-writing` v1.9.2 hard rules (despite `source-examples.md` having 0 em dashes); (2) no mechanical fail-closed prose linter ran before publication; (3) no pre-publish stop guarded `alphaxiv:publish_paper`.
+- **Recommended Fix Applied & Verified (Option A):**
+  - Folded `[REDACTED_SECRET:private_org_ref]/corpus@b3e9687f0ef7:skills/clean-writing/SKILL.md` (v1.9.2) verbatim to `~/.agents/skills/apros/references/clean-writing.md` (`d5c3fbd60d3b`) and completely into `~/.agents/skills/apros/SKILL.md` (`0` em dashes).
+  - Created fail-closed `scripts/verify_apros_gate.py` (`03d295583573`) + `scripts/test_verify_apros_gate.py` (`70/70` self-test checks, `65` unit tests, `3×` byte-identical, `0` bare asserts) enforcing A1..A8 (em dashes, spaced dashes, `clean-writing` v1.9.2 tells/openers, leaks, @-mentions, `--dupes`, paragraph warnings, and PyMuPDF `.pdf` extracted text check). Regression-confirmed FAIL CLOSED on Paper 2 v1 (`33/33/33`) and PASS on `source-examples.md`.
+- **Two Pairwise-Distinct Alternates Offered to PI:** Option B (local `PreToolUse` hook physically blocking `alphaxiv:publish_paper`/`gh pr create`/`publish_hf_artifact.sh` unless `verify_apros_gate.py` exits 0); Option C (blinded adversarial `apros` voice judge emitting `APROS_REVIEW_PACKET.md` against `source-examples.md`).

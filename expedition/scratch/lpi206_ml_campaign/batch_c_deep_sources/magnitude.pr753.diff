@@ -1,0 +1,140 @@
+diff --git a/.changeset/fix-recurrent-value-head-groups.md b/.changeset/fix-recurrent-value-head-groups.md
+new file mode 100644
+index 000000000..63d85cab2
+--- /dev/null
++++ b/.changeset/fix-recurrent-value-head-groups.md
+@@ -0,0 +1,5 @@
++---
++"@magnitudedev/cli": patch
++---
++
++Fix GLM-5.3-Flash failing to load on 3, 5, 6 or 7 CUDA GPUs by giving every GPU whole groups of four recurrent value heads.
+diff --git a/inference/engine/cost-model/src/placement.rs b/inference/engine/cost-model/src/placement.rs
+index 97114ab03..4ad6b14f5 100644
+--- a/inference/engine/cost-model/src/placement.rs
++++ b/inference/engine/cost-model/src/placement.rs
+@@ -713,6 +713,11 @@ pub struct RecurrentGeometry {
+ 
+ const RECURRENT_BASE_N_ALIGN: u64 = 32;
+ 
++/// Value heads the CUDA recurrent kernels group together: the CUDA step and
++/// chunk entries of `gated_delta`, `kimi_delta` and `delta_product` in
++/// `recurrent.seismic` require `NV % 4 == 0` of the rank-local head count.
++const RECURRENT_VALUE_HEAD_ALIGN: u64 = 4;
++
+ const fn gcd_u64(mut a: u64, mut b: u64) -> u64 {
+     while b != 0 {
+         let t = b;
+@@ -798,6 +803,12 @@ pub fn validate_recurrent_head_partition_rect(
+         }
+         v_cursor = v_r.end;
+         let v_len = v_r.len();
++        if !v_len.is_multiple_of(RECURRENT_VALUE_HEAD_ALIGN) {
++            return Err(format!(
++                "rank {r} recurrent value_heads {:?} violates VALUE_HEAD_ALIGN={RECURRENT_VALUE_HEAD_ALIGN}",
++                v_r
++            ));
++        }
+         if !(v_r.start * value_width).is_multiple_of(k_align)
+             || !(v_len * value_width).is_multiple_of(k_align)
+             || !(v_r.start * value_width).is_multiple_of(RECURRENT_BASE_N_ALIGN)
+@@ -868,7 +879,10 @@ pub fn partition_recurrent_heads_rect(
+     let v_k_head_align = k_align / gcd_u64(k_align, value_width);
+     let v_n_head_align = RECURRENT_BASE_N_ALIGN / gcd_u64(RECURRENT_BASE_N_ALIGN, value_width);
+     let k_n_head_align = RECURRENT_BASE_N_ALIGN / gcd_u64(RECURRENT_BASE_N_ALIGN, key_width);
+-    let base_v_align = lcm_u64(v_k_head_align, v_n_head_align);
++    let base_v_align = lcm_u64(
++        lcm_u64(v_k_head_align, v_n_head_align),
++        RECURRENT_VALUE_HEAD_ALIGN,
++    );
+ 
+     let v_align = if tiled {
+         base_v_align
+@@ -923,7 +937,8 @@ pub fn partition_recurrent_heads_rect(
+ /// VRAM accounting, and runtime weight/state slicing.
+ ///
+ /// Enforces `k_align` on `RecurrentOutput` K-columns, `RECURRENT_BASE_N_ALIGN`
+-/// (`32`) on both K and V channel row slices, and exact preservation of
++/// (`32`) on both K and V channel row slices, `RECURRENT_VALUE_HEAD_ALIGN`
++/// (`4`) on the rank-local value-head count, and exact preservation of
+ /// `Grouped` (`tiled == false`) or `Tiled` (`tiled == true`) head mappings.
+ /// Returns `None` if no valid aligned head partition exists.
+ pub fn partition_recurrent_heads(
+@@ -6658,6 +6673,33 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn recurrent_partition_gives_every_rank_whole_value_head_groups() {
++        // GLM-5.3-Flash KDA: 64 grouped heads of width 128. The 256-column output
++        // packing alone allows 2-head steps, which split 5 ranks 14/14/12/12/12.
++        let heads = |ranks: usize| -> Vec<u64> {
++            partition_recurrent_heads(64, 64, 128, false, &vec![1; ranks], 256)
++                .unwrap()
++                .iter()
++                .map(|(_, v)| v.len())
++                .collect()
++        };
++        assert_eq!(heads(4), [16, 16, 16, 16]);
++        assert_eq!(heads(5), [16, 12, 12, 12, 12]);
++        assert_eq!(heads(6), [12, 12, 12, 12, 8, 8]);
++
++        // A stored plan with the old split is refused before any kernel is prepared.
++        let mut start = 0;
++        let stale: Vec<_> = [14, 14, 12, 12, 12]
++            .map(|n| {
++                let range = IndexRange::new(start, start + n);
++                start += n;
++                (range, range)
++            })
++            .to_vec();
++        assert!(validate_recurrent_head_partition(64, 64, 128, false, &stale, 5, 256).is_err());
++    }
++
+     #[test]
+     fn recurrent_sharding_priced_by_link_economics() {
+         // Qwen3.6-like hybrid recurrent model (30 GatedDelta layers, H=2048, NK=16, NV=32, W=128)
+diff --git a/inference/engine/executor/src/mesh/tests.rs b/inference/engine/executor/src/mesh/tests.rs
+index bca446aea..208b2cfdd 100644
+--- a/inference/engine/executor/src/mesh/tests.rs
++++ b/inference/engine/executor/src/mesh/tests.rs
+@@ -994,13 +994,13 @@ fn recurrent_gated_delta_sharding_tiled_grouped_and_fallback() {
+         "overlapping recurrent value_heads must be rejected"
+     );
+ 
+-    // 3b. Stale incompatible alignment: plan with `[0..6), [6..12)` for W=64 (384 elems, valid
++    // 3b. Stale incompatible alignment: plan with `[0..4), [4..8)` for W=32 (128 elems, valid
+     //     at k_align=32) rejected when artifact requires recurrent_k_align=256.
+-    let def_12 = synthetic_gated_delta_definition(
++    let def_8 = synthetic_gated_delta_definition(
+         2048,
+-        12,
+-        12,
+-        64,
++        8,
++        8,
++        32,
+         RecurrentHeadMapping::Grouped,
+         false,
+         false,
+@@ -1009,16 +1009,16 @@ fn recurrent_gated_delta_sharding_tiled_grouped_and_fallback() {
+     let mut stale_align = p2_nvlink;
+     stale_align.recurrent_mixers = RecurrentPlacement::Sharded {
+         ranges: vec![
+-            (IndexRange::new(0, 6), IndexRange::new(0, 6)),
+-            (IndexRange::new(6, 12), IndexRange::new(6, 12)),
++            (IndexRange::new(0, 4), IndexRange::new(0, 4)),
++            (IndexRange::new(4, 8), IndexRange::new(4, 8)),
+         ],
+     };
+     assert!(
+-        MeshShardPlan::from_definition_with_k_align(&def_12, &stale_align, 256, 256, 256).is_err(),
++        MeshShardPlan::from_definition_with_k_align(&def_8, &stale_align, 256, 256, 256).is_err(),
+         "stale k_align=32 recurrent plan must be rejected when load requires recurrent_k_align=256"
+     );
+     assert!(
+-        MeshShardPlan::from_definition_with_k_align(&def_12, &stale_align, 256, 256, 32).is_ok(),
++        MeshShardPlan::from_definition_with_k_align(&def_8, &stale_align, 256, 256, 32).is_ok(),
+         "exact matching recurrent_k_align=32 must succeed"
+     );
+ 

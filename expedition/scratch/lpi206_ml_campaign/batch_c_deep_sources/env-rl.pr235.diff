@@ -1,0 +1,2832 @@
+diff --git a/.agents/skills/maintain-docs/SKILL.md b/.agents/skills/maintain-docs/SKILL.md
+index 620274c8..ea2c3b3f 100644
+--- a/.agents/skills/maintain-docs/SKILL.md
++++ b/.agents/skills/maintain-docs/SKILL.md
+@@ -97,7 +97,8 @@ authoritative code entry points:
+   `internal/mcp/server.go` (MCP tool mapping to `DialGuest`).
+ - **In-actor daemon, PID 1 init, and processes**: Inspect `cmd/ate-env-guest/init_linux.go`
+   (`runIfPID1`, `supervise`), `cmd/ate-env-guest/sidecar.go` (readiness URL probing on `/readyz`),
+-  `guest/process/tracker.go` (process groups, PTY allocation, spooling, signal delivery), and
++  `guest/process/tracker.go` (process groups, PTY allocation, signal delivery),
++  `guest/process/output.go` (the copy of the output pipes into the spool), and
+   `guest/filesystem/service.go` (path confinement and read chunk buffers).
+ - **Python SDK and concurrency**: Inspect `clients/python/src/ate_env_rl/loop_runner.py`,
+   `handle.py`, `client.py`, `fleet.py`, and `backend/substrate.py`. Check how coroutines are
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index c468e76c..be08477f 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -758,6 +758,32 @@ user needs to know across them.
+   instant queries as before, and `-interval` takes no window.
+ 
+ ### Changed
++- `ate-env-guest` reports the exit of a process when the process itself has
++  ended, and no longer waits for a child that still holds its stdout or
++  stderr (`server &` with no redirection). Before, `StreamProcessOutput` and
++  `shell` returned only when that child ended or the timeout killed it, and
++  the process kept its concurrency slot until then. Now the guest waits for
++  the output for at most 250 ms after the exit, which covers a short-lived
++  child such as the reader of `exec > >(tee log) 2>&1`. It drops what a
++  child writes to that stdout or stderr later: redirect the output of a
++  background service to a file. Once the exit is reported, the timeout of
++  the command is stopped and `SignalProcess` returns `FailedPrecondition`,
++  so neither kills such a child: run a command that kills it. A PTY process
++  is unchanged. Output that a child carries for longer than the 250 ms is
++  thus missing from a result with exit code 0: the reader of
++  `exec > >(slow-filter)`, or the child of a command that forks and exits
++  (`setsid` as the command). The guest makes that visible. For each stdout
++  or stderr that is still open when it reports the exit, it logs the process
++  ID, the stream and the reason, and with `--enable-metrics` it counts the
++  stream in the new `ate_env_guest_process_output_detached_total{reason}`
++  (`grace`, or `drain_limit` when the last read stopped at 1 MiB). A stream
++  that a background service holds and never writes to counts too.
++  The new `ate-env-guest` flag `--output-exit-grace` sets the 250 ms on a
++  deployed guest (`guest.Config.ProcessOutputExitGrace`, which sets
++  `TrackerConfig.OutputExitGrace` in `guest/process`); a process keeps its
++  concurrency slot during the wait. Environments get this with a guest
++  image from this release; a golden snapshot keeps the guest it was baked
++  with (`WF-22` to `WF-24`, `WF-26`, `WF-27`, #43).
+ - `ate-env-api`: `WarmImage` and `CheckImagePull` probe polling (`waitRunning`)
+   now stops immediately on control-plane `PermissionDenied` or `Unauthenticated`
+   errors instead of retrying until the probe timeout (#285).
+diff --git a/clients/go/process.go b/clients/go/process.go
+index 43518234..70dd6dcc 100644
+--- a/clients/go/process.go
++++ b/clients/go/process.go
+@@ -117,8 +117,10 @@ func (p *Process) Kill(ctx context.Context) (*ateenvv1alpha.Process, error) {
+ // Output streams the process's stdout and stderr as ateenvv1alpha.ProcessOutput
+ // messages. req may be nil for a snapshot of the output so far; its
+ // process_id is always set to this process. With follow, the stream ends
+-// with an exit message once the process has exited and all output has been
+-// delivered. Cancel ctx to stop early. Recv (and RecvMsg) returns io.EOF at
++// with an exit message once the process has exited and the output the guest
++// spooled has been delivered. What a descendant of the process writes to
++// the same stdout or stderr after the guest recorded the exit is dropped.
++// Cancel ctx to stop early. Recv (and RecvMsg) returns io.EOF at
+ // the end of the stream and otherwise the errors of every other call: a StartError when
+ // the environment cannot start, an error wrapping a sentinel, ... Output
+ // does not reopen a broken stream: pass the bytes received so far as the
+diff --git a/clients/python/README.md b/clients/python/README.md
+index f88c6da9..150a2cc4 100644
+--- a/clients/python/README.md
++++ b/clients/python/README.md
+@@ -653,6 +653,19 @@ info = await server.kill()                     # SIGKILL + wait; idempotent
+ Signals and stdin need a running process; once it has exited they raise
+ `ProcessExitedError`. `write_input()` on a process started without
+ `stdin=True`, or after `close=True`, raises `FailedPreconditionError`.
++A process counts as exited when the command itself has ended, also while a
++child it left in the background (`server &`) still runs. Once the exit is
++reported, a signal, `kill()` and the timeout of the command no longer reach
++that child: to stop it, run a command that kills it. The guest drops what
++the child writes to the stdout or stderr of the command after that. The guest
++waits at most 250 ms for a child that still holds them, so output that a
++child carries for longer is missing from a result with exit code 0: the
++reader of `exec > >(slow-filter)`, or the child of a command that forks and
++exits (`setsid` as the command). The guest logs each such stream with the
++process ID, and counts it in `ate_env_guest_process_output_detached_total`
++(`--enable-metrics` on the guest). Make the command wait for such a child, or
++send that output to a file. The operator of the guest can make the wait longer
++with `--output-exit-grace` in the guest arguments of the ActorTemplate.
+ 
+ ### Read and write files
+ 
+diff --git a/clients/python/src/ate_env_rl/_gen/ateenv/v1alpha/guest_pb2_grpc.py b/clients/python/src/ate_env_rl/_gen/ateenv/v1alpha/guest_pb2_grpc.py
+index f1df6ddb..490a0909 100644
+--- a/clients/python/src/ate_env_rl/_gen/ateenv/v1alpha/guest_pb2_grpc.py
++++ b/clients/python/src/ate_env_rl/_gen/ateenv/v1alpha/guest_pb2_grpc.py
+@@ -122,12 +122,17 @@ def GetProcess(self, request, context):
+ 
+     def StreamProcessOutput(self, request, context):
+         """StreamProcessOutput streams stdout and stderr from a process. Once the
+-        process has exited and all output has been delivered, the stream ends
+-        with a final exit message carrying the finished Process. Following with
+-        no interest in output (offsets past the end of the spool) is the way to
+-        wait for a process to exit. When the guest prunes an exited process
+-        before the stream reads all its output, the stream fails with NOT_FOUND
+-        and sends no exit message, as a new stream for that process does.
++        process has exited and the output the guest spooled has been delivered,
++        the stream ends with a final exit message carrying the finished Process.
++        The guest spools the output until it records the exit. It waits only a
++        short time (250 ms by default for a process without a PTY) for a
++        descendant that still holds the stdout or stderr of the process. It then
++        reads what each still holds, about 1 MiB at most, and it drops the rest
++        and what that descendant writes later. Following with no interest in
++        output (offsets past the end of the spool) is the way to wait for a
++        process to exit. When the guest prunes an exited process before the
++        stream reads all its output, the stream fails with NOT_FOUND and sends
++        no exit message, as a new stream for that process does.
+         """
+         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+         context.set_details('Method not implemented!')
+diff --git a/clients/python/src/ate_env_rl/types.py b/clients/python/src/ate_env_rl/types.py
+index b9429484..ddc3299d 100644
+--- a/clients/python/src/ate_env_rl/types.py
++++ b/clients/python/src/ate_env_rl/types.py
+@@ -605,8 +605,10 @@ def running(self) -> bool:
+ class ProcessOutput:
+     """One message from a process output stream; exactly one field is set.
+ 
+-    exit is the final message: the process has exited and all output was
+-    delivered. It is absent if the stream ends while the process runs.
++    exit is the final message: the process has exited and the output the
++    guest spooled was delivered. What a descendant of the process writes to
++    the same stdout or stderr after the guest recorded the exit is dropped.
++    It is absent if the stream ends while the process runs.
+     """
+ 
+     stdout: bytes | None = None
+diff --git a/cmd/ate-env-guest/main.go b/cmd/ate-env-guest/main.go
+index fb48a338..6b4c1ba1 100644
+--- a/cmd/ate-env-guest/main.go
++++ b/cmd/ate-env-guest/main.go
+@@ -57,8 +57,12 @@ func main() {
+ 	flag.Var(&sidecarReadyz, "sidecar-readyz", "URL that must answer 2xx before /readyz reports ready, e.g. http://127.0.0.1:44772/ready (repeatable)")
+ 	sidecarEnvRequired := flag.Bool(sidecarenv.RequiredFlag, false, "exit unless the container has at least one "+sidecarenv.Prefix+"NAME variable for the sidecars; ate-env manifest template --sidecar-env sets it, thus a guest without sidecar-only variable support fails at flag parse instead of starting sidecars without them")
+ 	enableTracing := flag.Bool("enable-tracing", false, "export OpenTelemetry traces over OTLP/gRPC, configured by OTEL_EXPORTER_OTLP_ENDPOINT and OTEL_EXPORTER_OTLP_INSECURE; continues the trace context ate-env-api sends")
+-	enableMetrics := flag.Bool("enable-metrics", false, "serve Prometheus metrics (ate_env_guest_process_duration_seconds) at /metrics on the guest listener, without authentication, like the guest API on the same listener. The listener is reachable only inside the environment and through the atenet router (a request that names the environment in the ate-target-actor header); ate-env-api's port proxy refuses port 80 and ate-env manifest configures no scraper, so scrape it from inside the environment or from a client that can reach the router")
++	enableMetrics := flag.Bool("enable-metrics", false, "serve Prometheus metrics (ate_env_guest_process_duration_seconds, ate_env_guest_process_output_detached_total) at /metrics on the guest listener, without authentication, like the guest API on the same listener. The listener is reachable only inside the environment and through the atenet router (a request that names the environment in the ate-target-actor header); ate-env-api's port proxy refuses port 80 and ate-env manifest configures no scraper, so scrape it from inside the environment or from a client that can reach the router")
++	outputExitGrace := flag.Duration("output-exit-grace", 0, "how long the guest waits, after a process started without a PTY exited, for a child that still holds its stdout or stderr, before it reports the exit and drops what the child writes later; the process keeps its concurrency slot during the wait. 0 means 250ms. Raise it when the guest logs output streams left open with the reason grace")
+ 	flag.Parse()
++	if *outputExitGrace < 0 {
++		log.Fatalf("-output-exit-grace is negative: %v", *outputExitGrace)
++	}
+ 	if *sidecarEnvRequired && len(sidecarEnv) == 0 {
+ 		log.Fatalf("-%s is set, but the container has no %sNAME variable: the sidecars would start without their sidecar-only environment", sidecarenv.RequiredFlag, sidecarenv.Prefix)
+ 	}
+@@ -87,6 +91,8 @@ func main() {
+ 		EnableProcess:    true,
+ 		EnableFileSystem: true,
+ 		EnableNetwork:    true,
++
++		ProcessOutputExitGrace: *outputExitGrace,
+ 	}
+ 	if *enableTracing {
+ 		shutdown, err := telemetry.SetupOTel(context.Background(), "ate-env-guest")
+@@ -100,6 +106,7 @@ func main() {
+ 	if *enableMetrics {
+ 		metrics = telemetry.NewGuestMetrics()
+ 		cfg.OnProcessExit = metrics.ObserveProcess
++		cfg.OnProcessOutputDetached = metrics.CountOutputDetached
+ 	}
+ 
+ 	grpcServer, cleanup, err := guest.NewServer(cfg)
+diff --git a/cmd/ate-env-guest/main_test.go b/cmd/ate-env-guest/main_test.go
+index ac2d1982..2f320055 100644
+--- a/cmd/ate-env-guest/main_test.go
++++ b/cmd/ate-env-guest/main_test.go
+@@ -16,13 +16,20 @@ package main
+ 
+ import (
+ 	"context"
++	"errors"
+ 	"io"
+ 	"net"
+ 	"net/http"
+ 	"path/filepath"
++	"strconv"
++	"strings"
++	"syscall"
+ 	"testing"
++	"time"
+ 
+ 	"github.com/agent-substrate/env/guest"
++	"github.com/agent-substrate/env/guest/process"
++	"github.com/agent-substrate/env/internal/telemetry"
+ 	ateenvv1alpha "github.com/agent-substrate/env/proto/ateenv/v1alpha"
+ 	"google.golang.org/grpc"
+ 	"google.golang.org/grpc/credentials/insecure"
+@@ -118,3 +125,168 @@ func TestServerHealthzAndGRPC(t *testing.T) {
+ 		t.Fatalf("expected %d bytes, got %d", len("hello world"), writeRes.BytesWritten)
+ 	}
+ }
++
++// TestWF26GuestCountsOutputDetached checks WF-26 through the guest server
++// with the metrics that --enable-metrics wires: a command that leaves a
++// descendant with its stdout and stderr adds 2 to
++// ate_env_guest_process_output_detached_total{reason="grace"}. The reasons
++// of guest/process are the ones the family has from the start, so no reason
++// makes a series that the documentation does not name.
++func TestWF26GuestCountsOutputDetached(t *testing.T) {
++	tempDir := t.TempDir()
++	metrics := telemetry.NewGuestMetrics()
++	grpcServer, cleanup, err := guest.NewServer(guest.Config{
++		Workspace:               tempDir,
++		LogDir:                  tempDir,
++		EnableProcess:           true,
++		OnProcessExit:           metrics.ObserveProcess,
++		OnProcessOutputDetached: metrics.CountOutputDetached,
++	})
++	if err != nil {
++		t.Fatalf("failed to initialize guest server: %v", err)
++	}
++	t.Cleanup(cleanup)
++	lis, err := net.Listen("tcp", "127.0.0.1:0")
++	if err != nil {
++		t.Fatalf("failed to listen: %v", err)
++	}
++	go func() { _ = grpcServer.Serve(lis) }()
++	conn, err := grpc.NewClient(lis.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
++	if err != nil {
++		t.Fatalf("failed to dial gRPC: %v", err)
++	}
++	t.Cleanup(func() { _ = conn.Close() })
++	client := ateenvv1alpha.NewProcessServiceClient(conn)
++
++	ctx := context.Background()
++	proc, err := client.StartProcess(ctx, &ateenvv1alpha.StartProcessRequest{Command: []string{"sh", "-c", `sleep 30 & echo $!`}})
++	if err != nil {
++		t.Fatal(err)
++	}
++	stream, err := client.StreamProcessOutput(ctx, &ateenvv1alpha.StreamProcessOutputRequest{ProcessId: proc.GetProcessId(), Follow: true})
++	if err != nil {
++		t.Fatal(err)
++	}
++	var stdout strings.Builder
++	for {
++		msg, err := stream.Recv()
++		if errors.Is(err, io.EOF) {
++			break
++		}
++		if err != nil {
++			t.Fatalf("stream recv: %v", err)
++		}
++		stdout.Write(msg.GetStdout())
++	}
++	pid, err := strconv.Atoi(strings.TrimSpace(stdout.String()))
++	if err != nil {
++		t.Fatalf("descendant pid from output %q: %v", stdout.String(), err)
++	}
++	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
++
++	series := func() map[string]float64 {
++		t.Helper()
++		mfs, err := metrics.Registry().Gather()
++		if err != nil {
++			t.Fatal(err)
++		}
++		got := map[string]float64{}
++		for _, mf := range mfs {
++			if mf.GetName() != telemetry.MetricGuestProcessOutputDetachedTotal {
++				continue
++			}
++			for _, m := range mf.GetMetric() {
++				got[m.GetLabel()[0].GetValue()] = m.GetCounter().GetValue()
++			}
++		}
++		return got
++	}
++	if got := series(); len(got) != 2 || got[process.OutputDetachGrace] != 2 || got[process.OutputDetachDrainLimit] != 0 {
++		t.Errorf("%s = %v after the exit, want %s 2 and %s 0", telemetry.MetricGuestProcessOutputDetachedTotal, got, process.OutputDetachGrace, process.OutputDetachDrainLimit)
++	}
++	metrics.CountOutputDetached(process.OutputDetachDrainLimit)
++	if got := series(); len(got) != 2 || got[process.OutputDetachDrainLimit] != 1 {
++		t.Errorf("%s = %v after one %s, want that reason at 1 and no third series", telemetry.MetricGuestProcessOutputDetachedTotal, got, process.OutputDetachDrainLimit)
++	}
++}
++
++// TestWF27GuestOutputExitGrace checks WF-27 through the guest server:
++// guest.Config.ProcessOutputExitGrace, which --output-exit-grace sets, is the
++// output grace of the tracker. A child that holds the stdout of its command
++// for 0.6 s loses its output with the default grace of 250 ms. With a grace
++// of 30 s the output is in the stream, no stream is counted as left open, and
++// the exit does not wait for the rest of the grace. NewServer refuses a
++// negative grace.
++func TestWF27GuestOutputExitGrace(t *testing.T) {
++	tempDir := t.TempDir()
++	metrics := telemetry.NewGuestMetrics()
++	grpcServer, cleanup, err := guest.NewServer(guest.Config{
++		Workspace:               tempDir,
++		LogDir:                  tempDir,
++		EnableProcess:           true,
++		OnProcessOutputDetached: metrics.CountOutputDetached,
++		ProcessOutputExitGrace:  30 * time.Second,
++	})
++	if err != nil {
++		t.Fatalf("failed to initialize guest server: %v", err)
++	}
++	t.Cleanup(cleanup)
++	lis, err := net.Listen("tcp", "127.0.0.1:0")
++	if err != nil {
++		t.Fatalf("failed to listen: %v", err)
++	}
++	go func() { _ = grpcServer.Serve(lis) }()
++	t.Cleanup(grpcServer.Stop)
++	conn, err := grpc.NewClient(lis.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
++	if err != nil {
++		t.Fatalf("failed to dial gRPC: %v", err)
++	}
++	t.Cleanup(func() { _ = conn.Close() })
++	client := ateenvv1alpha.NewProcessServiceClient(conn)
++
++	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
++	defer cancel()
++	started := time.Now()
++	proc, err := client.StartProcess(ctx, &ateenvv1alpha.StartProcessRequest{Command: []string{"sh", "-c", `(sleep 0.6; echo late) &`}})
++	if err != nil {
++		t.Fatal(err)
++	}
++	stream, err := client.StreamProcessOutput(ctx, &ateenvv1alpha.StreamProcessOutputRequest{ProcessId: proc.GetProcessId(), Follow: true})
++	if err != nil {
++		t.Fatal(err)
++	}
++	var stdout strings.Builder
++	for {
++		msg, err := stream.Recv()
++		if errors.Is(err, io.EOF) {
++			break
++		}
++		if err != nil {
++			t.Fatalf("stream recv after %v, so the exit waited for more than the child: %v", time.Since(started), err)
++		}
++		stdout.Write(msg.GetStdout())
++	}
++	if got := stdout.String(); got != "late\n" {
++		t.Errorf("stdout = %q with a grace of 30 s, want %q", got, "late\n")
++	}
++	mfs, err := metrics.Registry().Gather()
++	if err != nil {
++		t.Fatal(err)
++	}
++	for _, mf := range mfs {
++		if mf.GetName() != telemetry.MetricGuestProcessOutputDetachedTotal {
++			continue
++		}
++		for _, m := range mf.GetMetric() {
++			if v := m.GetCounter().GetValue(); v != 0 {
++				t.Errorf("%s{%s} = %v, want 0", mf.GetName(), m.GetLabel()[0].GetValue(), v)
++			}
++		}
++	}
++
++	_, refusedCleanup, err := guest.NewServer(guest.Config{LogDir: tempDir, EnableProcess: true, ProcessOutputExitGrace: -time.Millisecond})
++	if err == nil {
++		refusedCleanup()
++		t.Error("NewServer took a negative ProcessOutputExitGrace")
++	}
++}
+diff --git a/docs/dev/concurrency-and-pitfalls.md b/docs/dev/concurrency-and-pitfalls.md
+index 37a58113..b98796a4 100644
+--- a/docs/dev/concurrency-and-pitfalls.md
++++ b/docs/dev/concurrency-and-pitfalls.md
+@@ -21,7 +21,10 @@ Companion to [architecture](../architecture.md) and [code layout](./code-layout.
+   process itself through `os.Process`. That signals through a pidfd, or, without one, `Process.Wait`
+   marks the process done before `wait4` reaps it, so it never reaches a reused PID. A process that
+   left its group while descendants stayed in it is not reached, because `kill(-pid)` succeeds on the
+-  descendants.
++  descendants. Once the exit of the process is recorded, `Tracker.Signal` returns `ErrExited` and
++  signals nothing: descendants that stay in the group are then out of reach of `SignalProcess` and
++  of the timeout, with or without the output of the process (`WF-22`, `WF-24`). The group ID can be
++  reused once the group is empty, so a signal to it after the exit is not safe.
+ 
+ ### 3. Spool cursor subscription and concurrency-slot release before exit
+ 
+@@ -29,18 +32,37 @@ Companion to [architecture](../architecture.md) and [code layout](./code-layout.
+   `waitReaped`)**: Subscribing after reading misses concurrent disk writes, and marking
+   `PROCESS_STATE_EXITED` before releasing the slot fails chained `StartProcess` calls at
+   `MaxConcurrentProcesses` (`ErrTooManyProcesses`). `StreamProcessOutput` acquires `OutputChanged()`
+-  before reading (writers close it under mutex after flushing), and `Tracker.reap` syncs spools and
+-  calls `decrementActive()` before setting `PROCESS_STATE_EXITED`, closing `done`, and notifying
+-  `output`. A syscall error (`ESRCH`, `EPIPE`, `os.ErrClosed`) does not prove an exit: it can arrive
+-  before the slot release, or from a process that still runs. `Tracker.Signal` and
+-  `Tracker.WriteInput` then wait for `reap` (`waitReaped`) and return `ErrExited` only once `reap`
+-  has released the slot (`#25`). If `reap` has not finished within `reapWaitTimeout` (a slow spool
+-  sync, or a descendant outside the group that still holds the output pipes, so `cmd.Wait` does not
+-  return), `WriteInput` returns `ErrStdinClosed` and `Signal` returns `nil` (nothing is left to
+-  signal), as `GetProcess` still reports the process as running. `WriteInput` releases `stdinMu`
+-  before it waits, because `reap` takes it before it closes `done`. `Tracker.Resize` waits the same
+-  way when `ioctl` finds the PTY master closed (`os.ErrClosed`), and returns `nil` on the timeout
+-  (`#37`).
++  before reading (writers close it under mutex after flushing), and `Tracker.reap` calls
++  `decrementActive()` before setting `PROCESS_STATE_EXITED`, closing `done`, and notifying `output`.
++  The tracker owns the output pipes (`outputCopier` in `guest/process/output.go`), so `cmd.Wait`
++  returns when the process is reaped, also while a descendant holds the pipes. Handing `os/exec` an
++  `io.Writer` instead brings the old fault back: `cmd.Wait` then waits for every holder of the pipe
++  (`#43`). After `cmd.Wait`, `reap` waits up to the output grace (`TrackerConfig.OutputExitGrace`,
++  250 ms by default, `ate-env-guest --output-exit-grace`, `WF-27`) for the pipes to reach end of
++  file, so that output a short-lived child still carries (the reader of `exec > >(tee log)`) is in
++  the spool. It then drains what the pipes hold (`outputCopier.drain`) and detaches the copiers
++  (`outputCopier.detach`), and only then records the exit: the spool does not change once the exit
++  is observable, which `StreamProcessOutput` relies on when it reads an exited process to the end.
++  `detach` tells `reap` whether the copy had reached end of file (`done` closes before `drained`, so
++  a drain that the end of file ends leaves no reason). For a stream that had not, `reap` logs one
++  line (process ID, stream, reason) and calls `TrackerConfig.OnOutputDetached`, which
++  `ate-env-guest --enable-metrics` counts in `ate_env_guest_process_output_detached_total`
++  (`WF-26`). Without that, output that a child carries past the grace (a slow reader of a process
++  substitution, the child of a command that forks and exits) is cut from an exit code 0 result and
++  nothing shows it. The spool sync comes after the exit. A detached copier keeps reading and drops
++  the output, so a descendant never blocks on a full pipe or gets `SIGPIPE`. Until that descendant
++  closes the output, the guest keeps two copier goroutines and two pipe read ends for it, with no
++  slot or timeout to bound them. A syscall error (`ESRCH`, `EPIPE`, `os.ErrClosed`) does not prove
++  an exit: it can arrive before the slot release, or from a process that still runs.
++  `Tracker.Signal` and `Tracker.WriteInput` then wait for `reap` (`waitReaped`) and return
++  `ErrExited` only once `reap` has released the slot (`#25`). If `reap` has not finished within
++  `reapWaitTimeout` (a slow copy of the output into the spool; the wait for a descendant that holds
++  the output ends after the output grace, which a configured `OutputExitGrace` can make longer than
++  `reapWaitTimeout`), `WriteInput` returns `ErrStdinClosed` and `Signal` returns `nil` (nothing is
++  left to signal), as `GetProcess` still reports the process as running. `WriteInput` releases
++  `stdinMu` before it waits, because `reap` takes it before it closes `done`. `Tracker.Resize` waits
++  the same way when `ioctl` finds the PTY master closed (`os.ErrClosed`), and returns `nil` on the
++  timeout (`#37`).
+ 
+ ## Server networking and Substrate boundaries
+ 
+diff --git a/docs/metrics.md b/docs/metrics.md
+index eac2c46e..df0e2484 100644
+--- a/docs/metrics.md
++++ b/docs/metrics.md
+@@ -29,7 +29,7 @@ instead of the server's receipt of the call.
+ 
+ ## ate-env-guest
+ 
+-With `--enable-metrics`, ate-env-guest serves this family at `/metrics` on its
++With `--enable-metrics`, ate-env-guest serves these families at `/metrics` on its
+ own listener, next to `/readyz`, on a private registry.
+ 
+ Who can scrape it: the guest listener has no authentication, like the guest
+@@ -44,6 +44,7 @@ router.
+ | Name | Type | Labels | Description |
+ |---|---|---|---|
+ | `ate_env_guest_process_duration_seconds` | histogram | `exit_class` | Seconds from a process starting in the environment to its exit, by exit_class: zero, nonzero, signal (killed by a signal) or timeout (killed by the process timeout). The command is never a label. |
++| `ate_env_guest_process_output_detached_total` | counter | `reason` | Output streams (stdout and stderr count separately) that had not reached end of file when the guest reported the exit of their process, for a process started without a PTY. The guest drops what is written to such a stream later, so the output of the command can lack its end. reason is grace (the stream was still open at the end of the output grace, 250 ms unless --output-exit-grace sets another one, which a descendant of the process causes when it holds the stream) or drain_limit (the read of the stream at the exit copied its limit of 1 MiB and stopped). A stream that a descendant holds and never writes to counts too. The guest logs each one with the process id. The command is never a label. |
+ 
+ ## ate-env-reporter
+ 
+diff --git a/docs/observability.md b/docs/observability.md
+index 28e0d2ca..daf822aa 100644
+--- a/docs/observability.md
++++ b/docs/observability.md
+@@ -199,7 +199,7 @@ Labels carry a bounded vocabulary only:
+ | `tier`, `category` | the 13 closed fault-tier pairs (`tier1_before_episode`, `tier2_policy`, `tier3_during_episode`) |
+ | `operation` | the 14 classified `ate_env_client.<op>` span suffixes (`acquire`, `create_environment`, `get_environment`, `suspend_environment`, `set_environment_time_to_live`, `fork_environment`, `set_environment_egress_policy`, `get_environment_egress_policy`, `check_environment_egress`, `exec`, `read_file`, `write_file`, `shell`, `start_process`) |
+ | `method`, `code` | registered gRPC full method names and status codes |
+-| `atespace`, `state`, `outcome`, `exit_class` | as documented in [metrics.md](metrics.md); on `ate_env_fleet_ttl_lost_environments_total`, `state` is `held` or `pooled` |
++| `atespace`, `state`, `outcome`, `exit_class`, `reason` | as documented in [metrics.md](metrics.md); on `ate_env_fleet_ttl_lost_environments_total`, `state` is `held` or `pooled` |
+ 
+ An environment id, actor id, run id, command line, file path or image tag never
+ becomes a metric label or a span name. They go in span attributes, where a
+diff --git a/docs/plans/ate-env-api/acceptance-criteria.md b/docs/plans/ate-env-api/acceptance-criteria.md
+index 0e9a58c8..0bf5cfe6 100644
+--- a/docs/plans/ate-env-api/acceptance-criteria.md
++++ b/docs/plans/ate-env-api/acceptance-criteria.md
+@@ -12,13 +12,15 @@ by [469f18a](https://github.com/gke-labs/env-rl/commit/469f18a0697c7e3818961bc84
+ `AE-11` (the atespaces that `ListEnvironments` reads, #32) is met by #33. `WF-9` to `WF-13` (pooled
+ router connections, reactive wake, and `StartProcess` `request_id` deduplication) are met by #371.
+ `WF-14` (a process reported as exited holds no concurrency slot, #25, #37) is met by #42 and #80.
+-`AE-12` and `AE-13` (`ForkEnvironment`) are met by #70. #82 extends `AE-13` to a `NotFound` refusal.
+-`AE-18` and `AE-19` (a copy gets the rules of its source's egress policy, #101) are met by #103.
+-`AE-14` to `AE-17` (verifying the control plane's certificate) are met by #96. `WF-18`
+-(`ate-env manifest` renders the router pool and reactive wake flags, #142) is met by #171. `AE-20`
+-to `AE-22` (the crash reason of an environment in reads, clients, and `ate-env get`, #138) are met
+-by #160. `WF-15` to `WF-17` (fast-fail on crashed guest calls under reactive wake, non-empty egress
+-checks, and transient state reads, #138; `WF-15` refines `WF-11`) are met by #161. `AE-23` to
++`WF-22` to `WF-24`, `WF-26` and `WF-27` (the exit of a process does not wait for a descendant that
++holds its output, the guest reports the streams it leaves open, and the grace is a setting, #43) are
++met by #235. `AE-12` and `AE-13` (`ForkEnvironment`) are met by #70. #82 extends `AE-13` to a
++`NotFound` refusal. `AE-18` and `AE-19` (a copy gets the rules of its source's egress policy, #101)
++are met by #103. `AE-14` to `AE-17` (verifying the control plane's certificate) are met by #96.
++`WF-18` (`ate-env manifest` renders the router pool and reactive wake flags, #142) is met by #171.
++`AE-20` to `AE-22` (the crash reason of an environment in reads, clients, and `ate-env get`, #138)
++are met by #160. `WF-15` to `WF-17` (fast-fail on crashed guest calls under reactive wake, non-empty
++egress checks, and transient state reads, #138; `WF-15` refines `WF-11`) are met by #161. `AE-23` to
+ `AE-29`, `AE-31` and `AE-32` (`ProbeEnvironment`, the identity of an environment, and `is_alive` in
+ the clients, #140) are met by #208 (#267 adds property-based tests for `AE-23` to `AE-26`, `AE-31`
+ and `AE-32`, and aligns try `Canceled` at budget expiry with `AE-26` and `AE-32`); `AE-30` (the
+@@ -30,15 +32,15 @@ cluster run) is met by #302; `AE-40` to `AE-43` are the shutdown criteria of #27
+ [preflight-checks.md](../fleet-sdk/preflight-checks.md). `WF-21` (`ate-env manifest` renders the
+ no-capacity grace, #217) is met by #233. `TS-1` to `TS-5` (the snapshot fidelity and the golden
+ snapshot mode of a template in `ate-env manifest template`, #216) are met by #234. Every criterion
+-in this file is scoped Go `ate-env-api` server (with `WF-13` and `WF-14` also covering
+-`guest/process` in `ate-env-guest`, `AE-21` and `AE-22` covering the Go client, Python client, and
+-CLI, `AE-27` covering `guest/process`, `AE-28` and `AE-29` covering the Go and Python clients,
+-`AE-33` covering the Python client, `AE-37` covering the Go and Python clients, and `AE-17`, `EM-2`,
+-`WF-18`, `WF-21` and `TS-1` to `TS-4` covering `ate-env manifest`) and names the tests that check it
+-on every pull request in the Go job (`go test -race ./...`), with Python client checks in the Python
+-job. `AE-30`, `AE-39`, `WF-20` and `TS-5` are manual cluster runs. `WF-25` (an actor larger than
+-every eligible worker counts as no-capacity, issue #255) is met by #273. `AE-40` to `AE-43`
+-(requests in flight when the server shuts down, #250) are met by #275.
++in this file is scoped Go `ate-env-api` server (with `WF-13`, `WF-14`, `WF-22` to `WF-24`, `WF-26`
++and `WF-27` also covering `guest/process` in `ate-env-guest`, `AE-21` and `AE-22` covering the Go
++client, Python client, and CLI, `AE-27` covering `guest/process`, `AE-28` and `AE-29` covering the
++Go and Python clients, `AE-33` covering the Python client, `AE-37` covering the Go and Python
++clients, and `AE-17`, `EM-2`, `WF-18`, `WF-21` and `TS-1` to `TS-4` covering `ate-env manifest`) and
++names the tests that check it on every pull request in the Go job (`go test -race ./...`), with
++Python client checks in the Python job. `AE-30`, `AE-39`, `WF-20` and `TS-5` are manual cluster
++runs. `WF-25` (an actor larger than every eligible worker counts as no-capacity, issue #255) is met
++by #273. `AE-40` to `AE-43` (requests in flight when the server shuts down, #250) are met by #275.
+ 
+ ## Derived image templates
+ 
+@@ -395,7 +397,12 @@ is not in these criteria.
+ | WF-19 | `StartProcess` retries pre-guest router `Unavailable` errors carrying Substrate's `AssignWorker prerequisite not met` text (and without the `x-ate-env-guest-caps` guest trailer) up to three times (four total attempts, an exception to `WF-9`'s single dial per call, with each forced wake probe bounded by `WakeBudget` for up to four wake budgets total across the call) with jittered context-aware backoff and a forced wake probe before each retry, under both `-reactive-wake=false` and `-reactive-wake=true` (including cold calls and older guests without `start-request-id`, while still respecting `WF-15` fast-fail and no-replay on fast-path `ACTOR_STATE_CRASHED` with transient actor read errors). A response carrying `x-ate-env-guest-caps`, another status code, or another `Unavailable` message is never retried; the trailer check does not protect an older guest that sends no `x-ate-env-guest-caps` if that guest itself ever returned `Unavailable` with the matching text (current repository guest builds do not). A done caller context ends retries at once without another probe (including during backoff). After the final attempt fails, the last router error is returned.                                                                      | met by #165     | `TestWF19StartProcessRetriesTransientAssignWorkerUnavailable`, `TestWF19StartProcessAssignWorkerRetryBoundsAndFilter`, `TestWF19StartProcessReactiveWakeAssignWorkerRetry`, `TestWF19WaitWithContextCancelsImmediately`                                                                                                                                                                                                                                                                                                             |
+ | WF-20 | Live, on a GKE cluster with gVisor and a Substrate that moves an actor to `CRASHED` when its guest container exits (agent-substrate/substrate#2972). After the guest server of a `RUNNING` environment is killed and `GetEnvironment` reports `CRASHED`, the next guest call fails with `FailedPrecondition` and the `ate-env-start-failure: crashed` trailer in less than `WakeRunningBudget` (`WF-2`, `WF-15`), with no change in `ate-env-api`. Until Substrate reports the exit, the status stays `RUNNING` and each guest call fails with `Unavailable` after the whole `WakeRunningBudget`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | open            | manual cluster run, recorded in the pull request                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+ | WF-21 | A positive `ate-env manifest --wake-no-capacity-grace=D` renders `-wake-no-capacity-grace` with the same duration on the `ate-env-api` container, in Go's form (`90s` as `1m30s`), which the server flag parses. `0` and a flag that is not set render nothing, so the server default (`0`, wait the whole `-wake-budget`) applies. A negative value fails the command and prints no manifest.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | met by #233     | `TestWF21ManifestWakeNoCapacityGrace` in `cmd/ate-env`                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
++| WF-22 | In `ate-env-guest`, a process started without a PTY that exits while a descendant still holds its stdout or stderr is reported as exited, by `GetProcess` and by the exit message of `StreamProcessOutput`, with its exit status and with its concurrency slot free, about the output grace (250 ms by default, `WF-27`) after its exit. The report does not wait for the descendant to end, nor for the sync of the spool. Once the exit is reported, `SignalProcess` returns `FailedPrecondition` ("has exited") and does not reach the descendant (#43).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | met by #235     | `TestWF22ExitIsRecordedWhileDescendantHoldsOutput` in `guest/process`                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
++| WF-23 | When `ate-env-guest` reports the exit of such a process, the spool holds the output that reached the pipes until then: what the process itself wrote, although no end of file marks it, and what a child that ended within the output grace wrote on either stream, such as the reader of a process substitution. The one bound is `outputDrainLimit`: from a pipe that still holds more than 1 MiB at the end of the grace, the guest reads 1 MiB, and one buffer of 32 KiB more at most, and drops the rest (`WF-26`, reason `drain_limit`). The spool does not change after that, so the output stream ends with the exit message. What a descendant writes later is dropped, and its writes do not fail or block. `WF-26` reports the stream.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | met by #235     | `TestWF23OutputOfTheProcessIsInTheSpoolAtExit`, `TestWF23DrainBringsPendingOutputIntoTheSpool`, `TestWF23OutputThroughShortLivedChildIsInTheStream`, `TestWF23StreamEndsAtExitWhileDescendantWrites`, `TestOutputCopierDrain`, `TestOutputCopierDrainReadsWhatThePipeHolds`, `TestOutputCopierDrainStopsAtTheLimit`, `TestOutputCopierDetach`, `TestOutputCopierDetachWaitsForWriteInFlight`, `TestOutputCopierDrainWithoutDeadline` in `guest/process`                                                                             |
++| WF-24 | The timeout of a process stops when `ate-env-guest` reaps the process. It does not kill a descendant that is in the process group and holds the output, after the process ended on its own.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | met by #235     | `TestWF24TimeoutDoesNotKillDescendantAfterExit`, `TestBackgroundServiceOutlivesItsCommand` in `guest/process`                                                                                                                                                                                                                                                                                                                                                                                                                       |
+ | WF-25 | A router `Unavailable` that carries Substrate's `the actor is larger than every eligible worker` text (Substrate `v1.1.0` and newer, for an actor that exceeds each eligible worker) is a no-capacity answer, the same as one that carries `no worker has room for the actor`. It starts or continues the run of `WF-3` and `WF-4`, a change between the two texts does not restart the run, and the call that ends at the grace carries `StartFailureNoCapacity` (`WF-8`). Without a grace the call ends at `WakeBudget` with `Unavailable` and no trailer (`WF-5`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | met by #273     | `TestWF25ActorLargerThanEveryWorkerFailsAfterTheGrace`, `TestWF25BothNoCapacityTextsContinueOneRun`, `TestWF25ActorLargerThanEveryWorkerWaitsWithoutAGrace`, `TestAwaitWakeProperties`                                                                                                                                                                                                                                                                                                                                              |
++| WF-26 | When `ate-env-guest` reports the exit of a process started without a PTY while its stdout or its stderr has not reached end of file, the guest has written one log line for that stream and has called `TrackerConfig.OnOutputDetached` once for it. The line has the process ID, the stream and the reason, and it has neither the command line nor output. The reason is `grace` when the stream was still open at the end of the output grace, and `drain_limit` when the drain at the exit stopped at `outputDrainLimit` (1 MiB). A stream that the guest read to its end of file gives no line and no call. A stream with the reason `drain_limit` can have lost nothing: the drain stops at the limit and does not look for more. A stream that a descendant holds and never writes to gives both. With `--enable-metrics`, `ate-env-guest` counts the calls in `ate_env_guest_process_output_detached_total{reason}`, which has both reasons at 0 from the start. A command whose output a child carries for longer than the grace (the reader of `exec > >(sleep 3; cat)`, or `setsid`, which forks when it is the command) returns exit code 0 without that output, with a line and a count for each stream that the child holds.                                                  | met by #235     | `TestWF26StreamLeftOpenIsLoggedAndReported`, `TestWF26ReportOutputDetached`, `TestWF26OutputOfSlowChildIsCutAndReported`, `TestWF26DrainLimitIsReported`, `TestOutputCopierDetach`, `TestOutputCopierDetachAfterEndOfFile`, `TestOutputCopierDetachAfterDrainToEndOfFile`, `TestOutputCopierDrainStopsAtTheLimit` in `guest/process`, `TestWF26GuestCountsOutputDetached` in `cmd/ate-env-guest`, `TestGuestMetrics` in `internal/telemetry`                                                                                        |
++| WF-27 | `TrackerConfig.OutputExitGrace` sets the output grace of `WF-22`. Zero means 250 ms, and `NewTracker` refuses a negative value. With a grace longer than the time a child carries the output of its command, that output is complete when the exit is reported. The exit is then reported when the child closes the output, without a wait for the rest of the grace, and `WF-26` gives no line and no call. `guest.Config.ProcessOutputExitGrace` passes the grace to the tracker, and `NewServer` refuses a negative value. The `ate-env-guest` flag `--output-exit-grace` sets that field; without the flag the guest runs with 250 ms, and a negative flag value ends the guest at start.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | met by #235     | `TestWF27LongerGraceKeepsOutputOfSlowChild`, `TestWF27OutputExitGraceDefaultAndRange` in `guest/process`, `TestWF27GuestOutputExitGrace` in `cmd/ate-env-guest`                                                                                                                                                                                                                                                                                                                                                                     |
+ 
+ ### What the property and `synctest` tests found
+ 
+diff --git a/docs/plans/harbor/acceptance-criteria.md b/docs/plans/harbor/acceptance-criteria.md
+index 911838e6..bfdd441c 100644
+--- a/docs/plans/harbor/acceptance-criteria.md
++++ b/docs/plans/harbor/acceptance-criteria.md
+@@ -124,7 +124,7 @@ in issue #58). `hypothesis` is included in the test extra of `integrations/harbo
+ 
+ | ID    | Criterion                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Status           | Tests                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+ | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+-| HB-48 | A command on a lost sandbox maps lower-level client errors through `guest_infra_error`: gRPC `NOT_FOUND` naming the environment or actor, `UNAVAILABLE`, `DEADLINE_EXCEEDED`, `ABORTED`, and `INTERNAL` (including guest `Tracker.Start` log, PTY, and stdin pipe faults) map to `SandboxUnavailableError` (`retryable=True`). A guest `starting process: ` `INTERNAL` error on command calls maps to `CommandStartError` (`retryable=False`). A guest concurrent-process limit `RESOURCE_EXHAUSTED` (`maximum concurrent processes limit reached (...)` from `guest/process/tracker.go` and `service.go`) stays raw `RpcError` on command calls (non-infrastructure; `integrations/uni-agent` applies this exemption on public `exec` only), while other `RESOURCE_EXHAUSTED` errors map to `SandboxProtocolError` (`retryable=False`). The `ate-env-start-failure: crashed` trailer maps to `SandboxStartError` with `reason == "crashed"` (`retryable=True`, supplied on the remaining server paths by `WF-15` to `WF-17`, met in #161). `InvalidArgumentError`, `PermissionDeniedError`, and non-exit `FailedPreconditionError` map to `SandboxProtocolError` (`retryable=False`). A non-environment `NotFoundError` maps to `CommandStartError` (`retryable=False`). `ProcessExitedError` stays excluded from lost-sandbox mapping. The provider sends one command call with zero retries on `SandboxStartError(reason="crashed")`. A command that exits non-zero or times out inside a live sandbox still returns as a result.                                                                       | met (#196, #228) | `test_hb48_exec_maps_lost_sandbox_via_guest_infra_error`, `test_hb48_provider_exec_sends_zero_retries_on_crashed`, `test_hb48_exec_failed_or_timed_out_in_live_sandbox_is_a_result`, `test_hb48_guest_process_start_regex_matches_tracker_go` in `test_environment.py`                                                                                                                                                                                                                                                                                                                                                                                                     |
++| HB-48 | A command on a lost sandbox maps lower-level client errors through `guest_infra_error`: gRPC `NOT_FOUND` naming the environment or actor, `UNAVAILABLE`, `DEADLINE_EXCEEDED`, `ABORTED`, and `INTERNAL` (including guest `Tracker.Start` log, PTY, output pipe and stdin pipe faults) map to `SandboxUnavailableError` (`retryable=True`). A guest `starting process: ` `INTERNAL` error on command calls maps to `CommandStartError` (`retryable=False`). A guest concurrent-process limit `RESOURCE_EXHAUSTED` (`maximum concurrent processes limit reached (...)` from `guest/process/tracker.go` and `service.go`) stays raw `RpcError` on command calls (non-infrastructure; `integrations/uni-agent` applies this exemption on public `exec` only), while other `RESOURCE_EXHAUSTED` errors map to `SandboxProtocolError` (`retryable=False`). The `ate-env-start-failure: crashed` trailer maps to `SandboxStartError` with `reason == "crashed"` (`retryable=True`, supplied on the remaining server paths by `WF-15` to `WF-17`, met in #161). `InvalidArgumentError`, `PermissionDeniedError`, and non-exit `FailedPreconditionError` map to `SandboxProtocolError` (`retryable=False`). A non-environment `NotFoundError` maps to `CommandStartError` (`retryable=False`). `ProcessExitedError` stays excluded from lost-sandbox mapping. The provider sends one command call with zero retries on `SandboxStartError(reason="crashed")`. A command that exits non-zero or times out inside a live sandbox still returns as a result.                                                           | met (#196, #228) | `test_hb48_exec_maps_lost_sandbox_via_guest_infra_error`, `test_hb48_provider_exec_sends_zero_retries_on_crashed`, `test_hb48_exec_failed_or_timed_out_in_live_sandbox_is_a_result`, `test_hb48_guest_process_start_regex_matches_tracker_go` in `test_environment.py`                                                                                                                                                                                                                                                                                                                                                                                                     |
+ | HB-49 | File and directory uploads and downloads on a lost sandbox map environment or actor `NotFoundError` and transport errors through `guest_infra_error` to `SandboxUnavailableError` or `SandboxStartError` (with `reason == "crashed"` on `ate-env-start-failure: crashed`), instead of raising raw client errors or a runtime error. A `NotFoundError` matching the guest missing-file format (`file "<path>" not found` from `guest/filesystem/service.go:136`, without trailing newline) stays `NotFoundError` and does not run the `"actor"` or `"environment"` substring check on the path (so missing paths containing `"actor"`, such as `/testbed/factory.py`, stay `NotFoundError`). Guest filesystem `INTERNAL` errors from `ReadFile` and `WriteFile` stay `RpcError` (while transport `INTERNAL` maps to `SandboxUnavailableError`), guest filesystem `PermissionDeniedError` (path outside sandbox root or permission denied reading or opening) stays `PermissionDeniedError`, and guest filesystem `InvalidArgumentError` (empty path, negative `seek_offset`, or empty write stream) stays `InvalidArgumentError` (matching `integrations/uni-agent`), while non-guest `PermissionDeniedError` and `InvalidArgumentError` map to `SandboxProtocolError`. `upload_dir` and `download_dir` skip scratch `rm -f` cleanup on `SandboxStartError` and missing-environment `SandboxUnavailableError` (keeping cleanup on transient transport `SandboxUnavailableError` per `HB-17`), and `download_dir` suppresses `Exception` during cleanup so dropped-stream errors do not mask the read error. | met (#196, #228) | `test_hb49_file_ops_map_lost_sandbox_via_guest_infra_error`, `test_hb49_download_missing_file_with_actor_in_path_stays_not_found`, `test_hb49_guest_fs_internal_stays_rpc_error_while_transport_internal_maps`, `test_hb49_guest_fs_perm_and_invalid_arg_stay_raw_while_api_errors_map`, `test_hb49_dir_ops_skip_cleanup_on_crashed_and_suppress_cleanup_errors`, `test_hb49_download_dir_suppresses_runtime_error_during_cleanup`, `test_hb49_guest_filesystem_regexes_match_service_go` in `test_environment.py`                                                                                                                                                         |
+ | HB-50 | During `start`, retryable transport `RpcError` codes (`UNAVAILABLE`, `DEADLINE_EXCEEDED`, `UNKNOWN`, `INTERNAL`, `ABORTED`, `CANCELLED`) from create (including class-template fallback) map to `SandboxUnavailableError`, while `FailedPreconditionError`, `NotFoundError`, `PermissionDeniedError`, `InvalidArgumentError`, and non-retryable `RpcError` (such as `UNAUTHENTICATED` and `RESOURCE_EXHAUSTED`) stay raw (HB-21). After create, a lost sandbox (crashed, deleted, being deleted, or unreachable before readiness completes) raises `SandboxStartError` (with `reason == "crashed"` on `ate-env-start-failure: crashed`) or `SandboxUnavailableError` instead of raw `NotFoundError` or `RpcError`. When the readiness deadline expires while the actor control-plane state is still `RUNNING`, `start` keeps raising `TimeoutError`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | met (#196, #228) | `test_hb50_start_raises_infrastructure_error_on_lost_sandbox`, `test_hb50_create_maps_retryable_rpc_errors_and_keeps_others`, `test_hb50_start_deadline_while_running_keeps_timeout_error`, `test_hb50_probes_propagate_lost_sandbox_errors`, `test_hb50_probes_propagate_lost_sandbox_during_start`, `test_hb50_write_tool_profile_propagates_lost_sandbox_and_warns_on_fs_errors`, `test_hb50_check_start_state_classifies_errors_and_fails_fast`, `test_hb50_check_start_state_handles_info_statuses`, `test_hb50_wait_ready_throttles_state_checks_and_bounds_info_timeout`, `test_hb50_start_fails_fast_on_non_retryable_state_lookup_error` in `test_environment.py` |
+ | HB-51 | For direct callers of `AteEnvEnvironment.stop(delete=False)` outside Harbor's trial runner, stopping ignores `FailedPreconditionError` returned by `suspend` on a crashed environment, just as it ignores `NotFoundError`, so teardown does not hide the original infrastructure error. Server refusals to delete a crashed actor on `stop(delete=True)` remain out of scope (tracked in issue #58).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | met (#196)       | `test_hb51_stop_without_delete_ignores_crashed_environment_on_suspend`, `test_hb51_stop_without_delete_confirms_state_and_reraises_if_running` in `test_environment.py`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+diff --git a/docs/plans/telemetry/interfaces.md b/docs/plans/telemetry/interfaces.md
+index 11e064ea..9cabe370 100644
+--- a/docs/plans/telemetry/interfaces.md
++++ b/docs/plans/telemetry/interfaces.md
+@@ -157,7 +157,7 @@ and an `ate_env_client_wake_seconds` histogram.
+ | `SetupOTel(ctx, serviceName string) (func(), error)`                   | OTLP/gRPC exporter from `OTEL_EXPORTER_OTLP_ENDPOINT` (default `localhost:4317`; an `http://` endpoint also means plaintext) and `OTEL_EXPORTER_OTLP_INSECURE`; resource `service.name`; W3C propagator only; returns the shutdown func |
+ | `Untraced(ctx) context.Context`                                        | a context whose calls start no span; used for the scrape-time `ListActors`                                                                                                                                                              |
+ | `Metrics`, `NewMetrics()`                                              | the `ate_env_api_*` families on a private registry (no Go runtime or process collectors)                                                                                                                                                |
+-| `GuestMetrics`, `NewGuestMetrics()`                                    | `ate_env_guest_process_duration_seconds` on a private registry                                                                                                                                                                          |
++| `GuestMetrics`, `NewGuestMetrics()`                                    | `ate_env_guest_process_duration_seconds` and `ate_env_guest_process_output_detached_total` on a private registry                                                                                                                        |
+ | `Definition`, `Definitions`                                            | the metric definitions `hack/metrics-docs` renders into `docs/metrics.md`                                                                                                                                                               |
+ | `RequestedAtHeader`                                                    | `"x-ate-env-requested-at"`; a client may send it (RFC 3339) on `CreateEnvironment`; the server uses it as the start of `create_to_ready` when present, else its receipt time                                                            |
+ | `EnvironmentSource`, `EnvironmentCount`, `DefaultEnvironmentsCacheTTL` | the control-plane read behind `ate_env_api_environments`, cached for 60 s                                                                                                                                                               |
+@@ -211,10 +211,10 @@ none was added.
+ 
+ ## Guest (#150)
+ 
+-| Flag              | Meaning                                                                                                                                                                         |
+-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+-| `-enable-tracing` | otelgrpc server handler after the unknown-field interceptors; exports over OTLP configured by `OTEL_EXPORTER_OTLP_*`                                                            |
+-| `-enable-metrics` | serves `ate_env_guest_process_duration_seconds{exit_class}` at `/metrics` on the guest listener, without authentication; `exit_class` in `zero`, `nonzero`, `signal`, `timeout` |
++| Flag              | Meaning                                                                                                                                                                                                                                                                           |
++| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
++| `-enable-tracing` | otelgrpc server handler after the unknown-field interceptors; exports over OTLP configured by `OTEL_EXPORTER_OTLP_*`                                                                                                                                                              |
++| `-enable-metrics` | serves `ate_env_guest_process_duration_seconds{exit_class}` and `ate_env_guest_process_output_detached_total{reason}` at `/metrics` on the guest listener, without authentication. `exit_class` is `zero`, `nonzero`, `signal` or `timeout`. `reason` is `grace` or `drain_limit` |
+ 
+ Notes: the plan had one flag for both. The stripped binary grew by 2.6 MiB.
+ 
+diff --git a/docs/plans/telemetry/verify/modelled-code.json b/docs/plans/telemetry/verify/modelled-code.json
+index dcf4a9f6..020ffa76 100644
+--- a/docs/plans/telemetry/verify/modelled-code.json
++++ b/docs/plans/telemetry/verify/modelled-code.json
+@@ -368,7 +368,7 @@
+         "models": [
+           "output_resume.dfy"
+         ],
+-        "sha256": "0565aab8c1b8dcf37d7d24d0a17f480ce9a837f7b1465c6fc372ecd8c0b7c720"
++        "sha256": "0555315790971a9c1f95af04b05d0132181f4663b89f7e32408991ab561574c6"
+       },
+       "Tracker.pruneExpired": {
+         "models": [
+diff --git a/docs/plans/telemetry/verify/output_resume.dfy b/docs/plans/telemetry/verify/output_resume.dfy
+index b0dab445..68c64249 100644
+--- a/docs/plans/telemetry/verify/output_resume.dfy
++++ b/docs/plans/telemetry/verify/output_resume.dfy
+@@ -227,7 +227,8 @@ module OutputResume {
+ 
+   // ------------------------------------------------------------ the process
+   // The process writes to a spool. Spools are append-only (the guest's
+-  // reaper flushes them before it marks the process exited).
++  // reaper brings the output into them and closes them to its writers
++  // before it marks the process exited).
+   function Write(s: State, d: seq<Byte>, stdout: bool): State
+     requires !s.exited
+   {
+diff --git a/docs/security/threat-model.md b/docs/security/threat-model.md
+index 12d25079..2aa86cb4 100644
+--- a/docs/security/threat-model.md
++++ b/docs/security/threat-model.md
+@@ -104,7 +104,7 @@ update this document in the same pull request. The pull request template asks fo
+ | Use of a guest without the API | The router runs in `ate-system`; its TLS listeners (the only ones Substrate v0.6.0+ serves) require a client certificate (`spiffe://cluster.local/ns/<namespace>/sa/ate-env-api`) whose SPIFFE ID the operator adds to the router's `--ingress-allowed-spiffe-ids` (see README). `ate-env manifest` mounts the certificate by default (`--api-router-tls`), and the guest listens only inside the actor on port 80. | Without `-atenet-client-cert` (`--api-router-tls=false`), `ate-env-api` dials plaintext ports that only test fakes serve (calls against a Substrate v0.6.0+ router fail). Inside the cluster between the router and the actor, traffic on port 80 is unauthenticated HTTP/h2c and the guest does not authenticate callers: any workload permitted to reach the router (or an actor's network directly) can run commands as the guest user. `NetworkService.ResolveHosts` answers DNS lookups to the same callers. It sends queries only to the nameservers of the environment's `/etc/resolv.conf`, for at most 256 names per call, and grants nothing a command could not do. The wait of `SetEnvironmentEgressPolicy` calls it too, without a wake, for the names without a wildcard that the old policy allowed and no hostname of the new one matches. `ProbeEnvironment` reads the actor first and sends `ProcessService.GetProcess` for the wake probe ID over `routerConn` without `ensureAwake` only when the actor reads `RUNNING`, so a suspended environment is not resumed unless a suspend races between the state read and router delivery. `ate-env-guest` attaches a random 16-byte hex value in the `x-ate-env-guest-boot-id` trailer of every `GetProcess` response. Because the guest port is unauthenticated and a process inside the environment can answer on it, `ate-env-api` does not trust that trailer: it accepts only a single 32-character hexadecimal value and drops invalid, non-UTF-8, oversized, or multi-value trailers to an empty `guest_boot_id`. A process in the environment can still spoof a valid 32-character hex value, so `uid` (from the control plane) remains the trusted actor-replacement identifier and `guest_boot_id` carries no secret or privilege. |
+ | Code in an environment attacks the node or other environments | Each actor runs in gVisor, the sandbox class of the WorkerPool. An environment created without `egress_policy` has no actor egress policy, so Substrate denies all its egress (DNS gets `NXDOMAIN`), unless the operator set `--default-egress-policy-file`: the server then writes that policy for such an environment, in the same way. The default is off unless the flag is set, and a request's `egress_policy` replaces it, down to a policy with no rules. `CreateEnvironment` with `egress_policy` writes that policy before the create returns, while the actor is suspended, and a policy with no rules denies all egress. A rule Substrate would refuse fails the create, and a failed write deletes the actor. | Each token holder can allow any host in the environments it creates, `*` included, and the code in an environment can then send data to those hosts. An `https` rule needs the task image to trust the egress gateway CA, which then decrypts that traffic. `SetEnvironmentEgressPolicy` replaces a policy and `GetEnvironmentEgressPolicy` reads it, for each token holder on each environment without `-authz-policy-file`, and for each principal bound to the environment's atespace with it. A change applies to new connections within the egress gateway's cache TTL, and connections already open stay open ([docs/plans/egress-policy](../plans/egress-policy/README.md)). With `wait_for_enforcement`, `SetEnvironmentEgressPolicy` returns once each removed hostname answers `NXDOMAIN` inside the environment and `max(--egress-policy-cache-ttl + 5s, 7s)` has passed since a write that removes access, or since the old policy's last update when it was updated after its create. The wait probes DNS only, and only hostnames without a wildcard that no new hostname matches. For new connections it trusts the operator to set that flag to the gateway's TTL, which no live run has checked yet (`EG-48`). It leaves open connections open, so a phase that must start with none runs in a new environment created with the narrower policy. It probes only an environment it reads as `RUNNING`, so it does not resume a suspended one, and once it reads a suspend it rests on the time condition. A suspend between that read and the probe can still resume the environment once. A wait that ends with `DeadlineExceeded` (at 60 seconds, or 1 second before the caller's deadline) or `FailedPrecondition` (a guest that predates `NetworkService`) leaves the new policy written and does not roll back. A retry with the same policy probes nothing. It still waits out the time condition of the earlier write, so the caller confirms DNS with `CheckEnvironmentEgress`. The wait does not cover hosts a change adds: they fail closed until the change applies ([enforcement.md](../plans/egress-policy/enforcement.md)). A default policy applies to every environment created without `egress_policy`, in every atespace, for the whole life of the environment, also to callers that did not ask for network: the code in each of them can send data to every host the default allows. The default should name the hosts tasks install from and avoid `*`. `WarmImage` and `CheckImagePull` probes do not get it. A `ForkEnvironment` copy gets the rules of its source, thus the default's when its source got them. An environment keeps the default of its create when the operator changes the file. `ate-env manifest --default-egress-policy-file` carries the file in a ConfigMap of the namespace, which the pod mounts read-only: the flag adds no Kubernetes API token and no permission for it, and whoever can edit ConfigMaps in the namespace can change the default of the next rollout. With `--environment-metadata`, the Role of the environment store (`ate-env-api-environment-store`) also covers the default policy ConfigMap, so `ate-env-api`, or whoever controls it, can update or delete it. `GetEnvironmentEgressPolicy` tells each token holder whether a policy matches the server's default now, which shows nothing more than a create without `egress_policy` followed by a get ([default-policy.md](../plans/egress-policy/default-policy.md)). `CheckEnvironmentEgress` lets each token holder resolve up to 256 names per call from inside any environment, which wakes it. The guest sends only A and AAAA queries for names the server has checked, to the environment's own nameservers, so it adds no egress beyond the DNS the policy allows. |
+ | Ambiguous transport failures cause duplicate command execution under `-reactive-wake` | When `-reactive-wake` (`ATE_ENV_REACTIVE_WAKE`, off by default) is enabled on `ate-env-api`, fast-path `codes.Unavailable` responses evict the `boundedAwakeCache` entry and only replay operations that are idempotent (`GetProcess`, `ResizeProcess`, `ReadFile`, `CheckEnvironmentEgress`, `StreamProcessOutput` before the first message) or deduplicated by `StartProcessRequest.request_id`. `StartProcess` attaches a UUID or preserves the caller's `request_id` (deduplicated in `ate-env-guest` over deterministic protobuf SHA-256 request fingerprints, rejecting parameter mismatches with `InvalidArgument`) only after observing the `x-ate-env-guest-caps: start-request-id` response trailer from that guest. Calls without replay deduplication (`SignalProcess`, or `StartProcess` against an older guest without `start-request-id`) clear any `request_id` and return `Unavailable` without replaying. | On an environment suspended outside this `ate-env-api` replica (for example by another replica or idle timeout), the first `SignalProcess` or `StartProcess` to an older guest returns `Unavailable` while evicting the stale cache entry. Cached guest capabilities in `ate-env-api` can also outlive an environment delete-and-recreate performed through a different `ate-env-api` replica for up to the 10m cache TTL: a `StartProcess` to an older guest in the new environment can then be sent again, and the command can run two times. |
+-| Processes escape supervision | When the guest is PID 1, it runs as an init: it reaps orphans and forwards signals. A process timeout kills the process group. The guest refuses PTY window sizes that do not fit the 16-bit kernel fields. | — |
++| Processes escape supervision | When the guest is PID 1, it runs as an init: it reaps orphans and forwards signals. A process timeout kills the process group while the process runs. The guest refuses PTY window sizes that do not fit the 16-bit kernel fields. | A descendant that a command leaves behind (`server &`) outlives the command: once the exit of the command is reported, its timeout is stopped and `SignalProcess` returns `FailedPrecondition`, so neither reaches the descendant, whether it kept the output of the command or redirected it (`WF-22`, `WF-24` in the `ate-env-api` criteria). Such descendants hold no concurrency slot, and nothing bounds their number. One ends when it exits, when a later command kills it, or with the environment. For each that still holds the output of its command, the guest keeps two pipe ends and two goroutines, and drops what it writes. When such a command ends, the guest writes one log line for each stream the descendant holds, at most two for a command, with the process ID and no command line or output (`WF-26`). |
+ | A sidecar gains extra privilege | Only a template author sets sidecars (`--sidecar`, `--sidecar-readyz`, `--sidecar-env`), and that author already controls the image and its command. Sidecars run inside the CPU and memory limits of the actor. | — |
+ | A template widens the privileges of the code in an environment | An actor's container has Substrate's default capabilities (`AUDIT_WRITE`, `KILL`, `NET_BIND_SERVICE`). `ate-env manifest template --add-capability NAME` adds one to the template, and adds none by default. Substrate accepts only `AUDIT_WRITE`, `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `FSETID`, `KILL`, `NET_BIND_SERVICE`, `SETFCAP`, `SETGID`, `SETPCAP`, `SETUID` and `SYS_CHROOT`, and rejects a template with another name. The flag refuses another name with the same list (`addCapabilityNames` in `cmd/ate-env/manifest.go`, a copy of the Substrate list at the pin in `go.mod`). gVisor implements them in the sandbox kernel of the actor: they are not capabilities on the node. Only a template author sets the flag. | The capabilities are those of the container, not of one sidecar: when the container runs as root, the guest, each sidecar and each command that a caller starts hold them. Substrate runs the container as the image's `USER` and sets no ambient capabilities: a process of a non-root `USER` starts with no effective capability (`CapEff` is 0), thus the flag does not help a daemon there, while the added capabilities stay in the bounding set (`CapBnd`), which is the limit of what a setuid-root program in the image can gain. A derived template (an environment created with `rootfs_image`) keeps them, thus they also apply to an image that the caller chooses. |
+ | A command reads a credential of a sidecar | `ate-env manifest template --sidecar-env NAME=VALUE` sets `ATE_SIDECAR_ENV_NAME` on the container. At start, before it starts anything, the guest removes each such variable from its own environment and adds `NAME` to the environment of its sidecars only (`internal/sidecarenv`, `cmd/ate-env-guest/main.go`). The process service builds the environment of each command from the guest's environment (`guest/process/tracker.go`), thus the commands that the guest starts through `ate-env-api` and their children do not inherit the variable. A suspend checkpoints the memory of the guest, thus a resumed guest keeps the environment without the variable, and a sidecar that it restarts gets the variable again. The template also carries the guest flag `-sidecar-env-required`. A guest older than `--sidecar-env` does not know the flag and exits at flag parse, thus the actor crashes at start and does not run the sidecars without the variable. A new guest exits before it listens or starts a sidecar when the flag is set and no prefixed variable exists. | A `--env` variable reaches each command: use `--sidecar-env` for a credential. The sidecars run in the same container as the code in the environment, and as the same user, because the guest starts both as the container's user. At the Substrate pin in `go.mod`, which runs containers as the image's `USER` (since Substrate `5d226a50`), the guest, the sidecars and each command run as that one user, and a process reads `/proc/<pid>/environ` of another process of the same user. On a Substrate from before `5d226a50`, that user is root, and root reads each `/proc/<pid>/environ`. Thus that code can read a `--sidecar-env` variable from `/proc/<pid>/environ` of a sidecar, which gets it through its environment, or of the guest, whose `/proc/<pid>/environ` keeps the environment it was started with. When the guest is PID 1, the same holds for `/proc/1/environ`. Each caller of `ate-env-api` (a token holder, or each network peer when authentication is off) can also read `/proc/1/environ` or `/proc/<pid>/environ` with `ReadFile`, without a command; this was also true before `--sidecar-env`. The guest keeps the values in its memory to give them to a restarted sidecar, and the sidecar holds them too, thus each snapshot of the environment holds them. Follow-up options: `prctl(PR_SET_DUMPABLE, 0)` in the guest after it takes the variables, and in a small launcher for the sidecar, can block same-user reads of `environ` and `mem` (not verified on gVisor; a process with `CAP_SYS_PTRACE` still reads them). The real boundary is a separate user for the sidecar. Refer to the OpenHands agent-server. |
+diff --git a/guest/process/output.go b/guest/process/output.go
+new file mode 100644
+index 00000000..f7d59a96
+--- /dev/null
++++ b/guest/process/output.go
+@@ -0,0 +1,228 @@
++// Copyright 2026 Google LLC
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package process
++
++import (
++	"errors"
++	"io"
++	"os"
++	"sync"
++	"sync/atomic"
++	"syscall"
++	"time"
++)
++
++// outputExitGrace is how long reap waits, after a process exited, for its
++// output pipes to reach end of file, unless TrackerConfig.OutputExitGrace
++// sets another time. Without a descendant that holds them that is at once.
++// The grace is for a short-lived child that carries output of the process,
++// such as the reader of a process substitution; a descendant that outlives
++// it does not delay the exit further. It stays well under reapWaitTimeout,
++// so SignalProcess and WriteProcessInput on a process that is gone still
++// see the exit recorded within their wait.
++const outputExitGrace = 250 * time.Millisecond
++
++// outputDrainLimit bounds how many bytes a copier reads for one drain. A
++// drain has to bring in what the pipe held when it started, which is at
++// most the pipe's capacity: 64 KiB by default on Linux, and 1 MiB
++// (fs.pipe-max-size) at most for a process without CAP_SYS_RESOURCE. The
++// limit keeps a descendant that writes without pause from holding the drain
++// open. A process that made its pipe larger than the limit can have output
++// left in it when the drain ends: that output is dropped.
++const outputDrainLimit = 1 << 20
++
++// Why the tracker stopped the copy of an output stream that had not reached
++// end of file, as passed to TrackerConfig.OnOutputDetached. A bounded
++// vocabulary, fit for a metric label.
++const (
++	// OutputDetachGrace: the stream was still open at the end of the output
++	// grace.
++	OutputDetachGrace = "grace"
++	// OutputDetachDrainLimit: the drain copied outputDrainLimit bytes and
++	// stopped. The pipe can hold more output, which the copier drops. The
++	// drain does not look, so the pipe can also be empty.
++	OutputDetachDrainLimit = "drain_limit"
++)
++
++// outputDrainFallback bounds a drain on a pipe that takes no read deadline,
++// where the copier cannot be asked to report an empty pipe. It is the bound
++// reap uses for a PTY.
++const outputDrainFallback = 100 * time.Millisecond
++
++// outputCopier copies one output pipe of a process into its spool. It owns
++// the read end, so the process can exit, and reap can record that exit,
++// while a descendant still holds the write end: os/exec's own copier would
++// keep cmd.Wait from returning until the descendant closed it (#43).
++//
++// The copier runs until every holder of the write end closed it. Before
++// that, drain tells when the output the process itself wrote is in the
++// spool, and detach makes the copier drop what comes later.
++type outputCopier struct {
++	r   *os.File
++	dst io.Writer
++
++	// drained is closed once a drain has emptied the pipe or read
++	// outputDrainLimit bytes, or at the end of the copy. done is closed at
++	// the end of the copy, before drained: a drain that returns because the
++	// copy ended finds done closed, so detach gives no reason for it.
++	drained   chan struct{}
++	done      chan struct{}
++	drainOnce sync.Once
++
++	// limited is set when a drain stopped at outputDrainLimit.
++	limited atomic.Bool
++
++	// discard is set by detach: the copier then reads and drops the output.
++	// writeMu guards discard, dst and every write to dst, so no write is in
++	// flight once detach has returned. detach also sets dst to nil.
++	writeMu sync.Mutex
++	discard bool
++}
++
++func newOutputCopier(r *os.File, dst io.Writer) *outputCopier {
++	return &outputCopier{r: r, dst: dst, drained: make(chan struct{}), done: make(chan struct{})}
++}
++
++func (c *outputCopier) markDrained() { c.drainOnce.Do(func() { close(c.drained) }) }
++
++// write copies p to the destination, unless the copier is detached.
++func (c *outputCopier) write(p []byte) {
++	c.writeMu.Lock()
++	defer c.writeMu.Unlock()
++	if !c.discard {
++		_, _ = c.dst.Write(p)
++	}
++}
++
++// detach makes the copier drop the output from now on: when it returns, the
++// copier writes nothing more to the destination, and the owner can close
++// it. The copier keeps reading until the last holder closes the pipe, so
++// that holder never blocks on a full pipe or gets SIGPIPE.
++//
++// detach returns "" when the copy had ended, which is at the end of file
++// unless a read failed: the copier then wrote all that it read. Else the
++// pipe can still give output, which the copier drops, and detach returns
++// why the copy stopped before the end of file: OutputDetachDrainLimit after
++// a drain that stopped at its limit, else OutputDetachGrace. The copy can
++// end right after that with no output dropped, when the last holder closes
++// the pipe and leaves nothing in it, or closed it before a drain that
++// stopped at its limit with the pipe just empty.
++//
++// detach also sets the destination to nil, so the garbage collector can
++// free it while a descendant keeps the pipe open.
++func (c *outputCopier) detach() (reason string) {
++	c.writeMu.Lock()
++	defer c.writeMu.Unlock()
++	c.discard = true
++	c.dst = nil
++	// done is read under writeMu: the copier takes writeMu for each write,
++	// so a write that comes after this one finds discard set, and a copy
++	// that has ended writes nothing more.
++	select {
++	case <-c.done:
++		return ""
++	default:
++	}
++	if c.limited.Load() {
++		return OutputDetachDrainLimit
++	}
++	return OutputDetachGrace
++}
++
++// run copies until EOF or a read error, then closes the read end.
++func (c *outputCopier) run() {
++	defer c.markDrained()
++	defer close(c.done) // before drained: see the fields
++	defer c.r.Close()
++	buf := make([]byte, 32*1024)
++	for {
++		n, err := c.r.Read(buf)
++		if n > 0 {
++			c.write(buf[:n])
++		}
++		switch {
++		case err == nil:
++		case errors.Is(err, os.ErrDeadlineExceeded):
++			// drain interrupted the read. A read past its deadline returns
++			// without looking at the pipe, so read what the pipe holds now
++			// before reporting it empty.
++			_ = c.r.SetReadDeadline(time.Time{})
++			if c.readAvailable(buf) {
++				return
++			}
++			c.markDrained()
++		default:
++			return
++		}
++	}
++}
++
++// readAvailable copies what the pipe holds without waiting. It stops once it
++// has copied outputDrainLimit bytes, so at most one buffer more than that,
++// and then sets limited. It reports whether it reached EOF.
++func (c *outputCopier) readAvailable(buf []byte) (eof bool) {
++	rc, err := c.r.SyscallConn()
++	if err != nil {
++		return false
++	}
++	for left := outputDrainLimit; left > 0; {
++		var n int
++		var rerr error
++		if err := rc.Read(func(fd uintptr) bool {
++			n, rerr = syscall.Read(int(fd), buf)
++			return true // never wait: an empty pipe ends the drain
++		}); err != nil {
++			return false
++		}
++		switch {
++		case n > 0:
++			c.write(buf[:n])
++			left -= n
++		case rerr == nil:
++			return true
++		case rerr == syscall.EINTR:
++		default:
++			// EAGAIN: the pipe is empty. The read loop reports any other
++			// error.
++			return false
++		}
++	}
++	c.limited.Store(true)
++	return false
++}
++
++// drain returns once the output written to the pipe before the call is in
++// the spool, up to outputDrainLimit bytes. Call it after the process
++// exited: its own output is then complete, and only a descendant can add
++// more. A descendant that keeps writing does not hold drain open.
++func (c *outputCopier) drain() {
++	if err := c.r.SetReadDeadline(time.Now()); err != nil {
++		select {
++		case <-c.done:
++			return
++		default:
++		}
++		// The pipe takes no deadline, so the copier cannot be interrupted.
++		// Give it a bounded time, as reap gives a PTY.
++		timer := time.NewTimer(outputDrainFallback)
++		defer timer.Stop()
++		select {
++		case <-c.drained:
++		case <-timer.C:
++		}
++		return
++	}
++	<-c.drained
++}
+diff --git a/guest/process/output_test.go b/guest/process/output_test.go
+new file mode 100644
+index 00000000..4e371b36
+--- /dev/null
++++ b/guest/process/output_test.go
+@@ -0,0 +1,1205 @@
++// Copyright 2026 Google LLC
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package process
++
++import (
++	"bytes"
++	"context"
++	"errors"
++	"log"
++	"os"
++	"os/exec"
++	"path/filepath"
++	"runtime"
++	"slices"
++	"strconv"
++	"strings"
++	"sync"
++	"syscall"
++	"testing"
++	"time"
++
++	ateenvv1alpha "github.com/agent-substrate/env/proto/ateenv/v1alpha"
++)
++
++// lockedBuffer is a bytes.Buffer that a copier and a test share.
++type lockedBuffer struct {
++	mu  sync.Mutex
++	buf bytes.Buffer
++}
++
++func (b *lockedBuffer) Write(p []byte) (int, error) {
++	b.mu.Lock()
++	defer b.mu.Unlock()
++	return b.buf.Write(p)
++}
++
++func (b *lockedBuffer) String() string {
++	b.mu.Lock()
++	defer b.mu.Unlock()
++	return b.buf.String()
++}
++
++func (b *lockedBuffer) Len() int {
++	b.mu.Lock()
++	defer b.mu.Unlock()
++	return b.buf.Len()
++}
++
++// killAtCleanup kills the process whose PID is the first line of out when
++// the test ends, and returns that PID.
++func killAtCleanup(t *testing.T, out string) int {
++	t.Helper()
++	line, _, _ := strings.Cut(out, "\n")
++	pid, err := strconv.Atoi(strings.TrimSpace(line))
++	if err != nil {
++		t.Fatalf("descendant pid from output %q: %v", out, err)
++	}
++	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
++	return pid
++}
++
++// TestWF22ExitIsRecordedWhileDescendantHoldsOutput checks WF-22: a process
++// that exits while a descendant still holds its stdout and stderr is
++// recorded as exited about the output grace after its exit, with its exit
++// status and a free slot, and
++// SignalProcess then reports the exit. Before #43 the exit was recorded only
++// when the descendant ended.
++func TestWF22ExitIsRecordedWhileDescendantHoldsOutput(t *testing.T) {
++	cfg := DefaultConfig(t.TempDir())
++	cfg.MaxConcurrentProcesses = 1
++	tracker, err := NewTracker(cfg)
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(tracker.Close)
++
++	started := time.Now()
++	proc, err := tracker.Start(StartOptions{Command: []string{"sh", "-c", `sleep 30 & echo $!; echo to-stderr >&2; exit 3`}})
++	if err != nil {
++		t.Fatal(err)
++	}
++	select {
++	case <-proc.Done():
++	case <-time.After(10 * time.Second):
++		out, _, _ := ReadSpool(proc.StdoutPath, 0)
++		killAtCleanup(t, string(out))
++		t.Fatal("the exit was not recorded while the descendant held the output")
++	}
++	elapsed := time.Since(started)
++	out, _, err := ReadSpool(proc.StdoutPath, 0)
++	if err != nil {
++		t.Fatal(err)
++	}
++	pid := killAtCleanup(t, string(out))
++	if err := syscall.Kill(pid, 0); err != nil {
++		t.Fatalf("the descendant %d is gone, so it did not hold the output: %v", pid, err)
++	}
++	if elapsed > 5*time.Second {
++		t.Errorf("exit recorded after %v; want soon after the process exits", elapsed)
++	}
++	if p := proc.ToProto(); p.GetState() != ateenvv1alpha.ProcessState_PROCESS_STATE_EXITED || p.GetExitCode() != 3 {
++		t.Errorf("state %v, exit_code %d; want EXITED, 3", p.GetState(), p.GetExitCode())
++	}
++	if errOut, _, _ := ReadSpool(proc.StderrPath, 0); string(errOut) != "to-stderr\n" {
++		t.Errorf("stderr spool = %q, want %q", errOut, "to-stderr\n")
++	}
++	if err := tracker.Signal(context.Background(), proc.ProcessID, syscall.SIGTERM); !errors.Is(err, ErrExited) {
++		t.Errorf("Signal after the exit: %v, want ErrExited", err)
++	}
++	next, err := tracker.Start(StartOptions{Command: []string{"true"}})
++	if err != nil {
++		t.Fatalf("Start at MaxConcurrentProcesses = 1 after the exit: %v", err)
++	}
++	<-next.Done()
++}
++
++// TestWF23OutputOfTheProcessIsInTheSpoolAtExit checks WF-23: when the exit is
++// recorded, the spool holds all that the process wrote, although a
++// descendant keeps the pipes open, so no end of file tells the copier that
++// the output is complete. The output is larger than a pipe, and the process
++// exits right after its last write.
++func TestWF23OutputOfTheProcessIsInTheSpoolAtExit(t *testing.T) {
++	tracker, err := NewTracker(DefaultConfig(t.TempDir()))
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(tracker.Close)
++
++	const size = 300000
++	script := `sleep 30 & echo $!; head -c ` + strconv.Itoa(size) + ` /dev/zero | tr '\0' x; head -c ` + strconv.Itoa(size) + ` /dev/zero | tr '\0' y >&2; echo END; echo END >&2`
++	for i := range 5 {
++		proc, err := tracker.Start(StartOptions{Command: []string{"sh", "-c", script}})
++		if err != nil {
++			t.Fatal(err)
++		}
++		select {
++		case <-proc.Done():
++		case <-time.After(20 * time.Second):
++			out, _, _ := ReadSpool(proc.StdoutPath, 0)
++			killAtCleanup(t, string(out))
++			t.Fatalf("run %d: the exit was not recorded", i)
++		}
++		// Read at once: the test is about what the spool holds at the exit.
++		stdout, err := os.ReadFile(proc.StdoutPath)
++		if err != nil {
++			t.Fatal(err)
++		}
++		stderr, err := os.ReadFile(proc.StderrPath)
++		if err != nil {
++			t.Fatal(err)
++		}
++		pid := killAtCleanup(t, string(stdout))
++		_, rest, _ := strings.Cut(string(stdout), "\n")
++		if want := strings.Repeat("x", size) + "END\n"; rest != want {
++			t.Fatalf("run %d: stdout spool has %d bytes after the pid line, want %d ending in END", i, len(rest), len(want))
++		}
++		if want := strings.Repeat("y", size) + "END\n"; string(stderr) != want {
++			t.Fatalf("run %d: stderr spool has %d bytes, want %d ending in END", i, len(stderr), len(want))
++		}
++		_ = syscall.Kill(pid, syscall.SIGKILL)
++	}
++}
++
++// TestWF23StreamEndsAtExitWhileDescendantWrites checks WF-23 on the RPC: the
++// output stream of a process ends with its exit message while a descendant
++// keeps writing, it holds what the process wrote, and the spool does not
++// change after it: what the descendant writes later is dropped, and the
++// descendant keeps running.
++func TestWF23StreamEndsAtExitWhileDescendantWrites(t *testing.T) {
++	client, tracker := setupTestServerWithTracker(t, DefaultConfig(t.TempDir()))
++	pidFile := filepath.Join(t.TempDir(), "pid")
++	descendant := func() (int, error) {
++		b, err := os.ReadFile(pidFile)
++		if err != nil {
++			return 0, err
++		}
++		return strconv.Atoi(strings.TrimSpace(string(b)))
++	}
++	killDescendant := func() {
++		if pid, err := descendant(); err == nil {
++			_ = syscall.Kill(pid, syscall.SIGKILL)
++		}
++	}
++	t.Cleanup(killDescendant)
++	// Without WF-23 the stream below does not end, so kill the descendant
++	// after a time: the test then fails on the elapsed time.
++	watchdog := time.AfterFunc(10*time.Second, killDescendant)
++	defer watchdog.Stop()
++
++	started := time.Now()
++	// Not the start helper: this process can exit before StartProcess
++	// returns, and the helper wants it RUNNING.
++	proc, err := client.StartProcess(context.Background(), &ateenvv1alpha.StartProcessRequest{
++		Command: []string{"sh", "-c", `(while :; do echo late; done) & echo $! > ` + pidFile + `; echo own`},
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	stdout, _, exit := collect(t, client, &ateenvv1alpha.StreamProcessOutputRequest{ProcessId: proc.GetProcessId(), Follow: true})
++	if elapsed := time.Since(started); elapsed > 5*time.Second {
++		t.Fatalf("the stream ended after %v; want soon after the process exits", elapsed)
++	}
++	if exit == nil || exit.GetExitCode() != 0 {
++		t.Fatalf("exit = %v, want an exit message with exit_code 0", exit)
++	}
++	if !strings.Contains("\n"+stdout, "\nown\n") {
++		t.Fatalf("stream stdout %q lacks the line the process wrote", stdout)
++	}
++
++	state, err := tracker.Get(proc.GetProcessId())
++	if err != nil {
++		t.Fatal(err)
++	}
++	size, err := spoolSize(state.StdoutPath)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if size != int64(len(stdout)) {
++		t.Fatalf("the spool holds %d bytes after the exit, the stream delivered %d", size, len(stdout))
++	}
++	// The descendant writes without pause. Nothing of it reaches the spool
++	// any more, and none of its writes fails: it still runs.
++	time.Sleep(300 * time.Millisecond)
++	if after, err := spoolSize(state.StdoutPath); err != nil || after != size {
++		t.Fatalf("the spool went from %d to %d bytes after the exit (%v), want no change", size, after, err)
++	}
++	pid, err := descendant()
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := syscall.Kill(pid, 0); err != nil {
++		t.Fatalf("the descendant %d is gone after the exit of its command: %v", pid, err)
++	}
++	again, _, exit := collect(t, client, &ateenvv1alpha.StreamProcessOutputRequest{ProcessId: proc.GetProcessId(), StdoutOffset: int64(len(stdout))})
++	if again != "" || exit == nil {
++		t.Fatalf("a read from the end of the stream gave %q and exit %v, want no output and the exit message", again, exit)
++	}
++}
++
++// TestWF24TimeoutDoesNotKillDescendantAfterExit checks WF-24: the timeout of
++// a process stops when the process is reaped, so it does not kill a
++// descendant that holds the output and is in the group of the process. The
++// test keeps reap waiting for the output past the timeout: until the exit
++// is recorded, a timeout that fires still signals the group.
++// TestBackgroundServiceOutlivesItsCommand is the same for a descendant with
++// its output redirected.
++func TestWF24TimeoutDoesNotKillDescendantAfterExit(t *testing.T) {
++	cfg := DefaultConfig(t.TempDir())
++	cfg.OutputExitGrace = 3 * time.Second
++	tracker, err := NewTracker(cfg)
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(tracker.Close)
++
++	started := time.Now()
++	proc, err := tracker.Start(StartOptions{Command: []string{"sh", "-c", `sleep 20 & echo $!`}, Timeout: time.Second})
++	if err != nil {
++		t.Fatal(err)
++	}
++	// The pid line is in the spool before the exit is recorded.
++	var pid int
++	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
++		out, _, err := ReadSpool(proc.StdoutPath, 0)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if strings.HasSuffix(string(out), "\n") {
++			pid = killAtCleanup(t, string(out))
++			break
++		}
++		if time.Now().After(deadline) {
++			t.Fatalf("the process did not print the pid of its descendant, stdout %q", out)
++		}
++	}
++	// Past the timeout, within the grace.
++	time.Sleep(1600*time.Millisecond - time.Since(started))
++	if err := syscall.Kill(pid, 0); err != nil {
++		t.Fatalf("descendant %d is gone after the timeout of its command: %v", pid, err)
++	}
++	select {
++	case <-proc.Done():
++	case <-time.After(10 * time.Second):
++		t.Fatal("the exit was not recorded after the grace")
++	}
++	if p := proc.ToProto(); p.GetExitCode() != 0 || p.GetTimedOut() {
++		t.Fatalf("exit_code = %d, timed_out = %v; want 0, false", p.GetExitCode(), p.GetTimedOut())
++	}
++}
++
++// TestWF23OutputThroughShortLivedChildIsInTheStream checks WF-23: output
++// that the process sends through a child that ends right after it, here the
++// reader of a process substitution, is in the stream before the exit
++// message. The pipes reach end of file within outputExitGrace.
++func TestWF23OutputThroughShortLivedChildIsInTheStream(t *testing.T) {
++	bash, err := exec.LookPath("bash")
++	if err != nil {
++		t.Skip("bash not found")
++	}
++	client := setupTestServer(t)
++	for _, tc := range []struct{ script, stdout, stderr string }{
++		{`exec > >(cat) 2>&1; echo line1; echo line2`, "line1\nline2\n", ""},
++		{`echo hello > >(sed s/h/H/)`, "Hello\n", ""},
++		{`exec 2> >(cat >&2); echo e1 >&2`, "", "e1\n"},
++	} {
++		for i := range 20 {
++			proc, err := client.StartProcess(context.Background(), &ateenvv1alpha.StartProcessRequest{Command: []string{bash, "-c", tc.script}})
++			if err != nil {
++				t.Fatal(err)
++			}
++			stdout, stderr, exit := collect(t, client, &ateenvv1alpha.StreamProcessOutputRequest{ProcessId: proc.GetProcessId(), Follow: true})
++			if exit == nil {
++				t.Fatalf("%q run %d: no exit message", tc.script, i)
++			}
++			if stdout != tc.stdout || stderr != tc.stderr {
++				t.Fatalf("%q run %d: stream stdout %q, stderr %q; want %q, %q", tc.script, i, stdout, stderr, tc.stdout, tc.stderr)
++			}
++		}
++	}
++}
++
++// TestWF23DrainBringsPendingOutputIntoTheSpool checks WF-23 when the copier
++// is behind at the exit: the test holds the copier in a write to the spool
++// while the process fills its stdout pipe and exits, and a descendant holds
++// the pipe. reap must bring what the pipe holds into the spool before it
++// records the exit. The process makes the pipe 1 MiB, so the copier needs
++// many reads for it.
++func TestWF23DrainBringsPendingOutputIntoTheSpool(t *testing.T) {
++	if runtime.GOOS != "linux" {
++		t.Skip("needs F_SETPIPE_SZ")
++	}
++	python, err := exec.LookPath("python3")
++	if err != nil {
++		t.Skip("python3 not found")
++	}
++	tracker, err := NewTracker(DefaultConfig(t.TempDir()))
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(tracker.Close)
++	tracker.outputGrace = 0
++
++	// The process prints the pid of its child and how many bytes it writes
++	// after the next line on stdin: half of what its stdout pipe holds, so
++	// the write does not block while the copier is held.
++	proc, err := tracker.Start(StartOptions{Stdin: true, Command: []string{python, "-c", `
++import fcntl, os, sys, time
++child = os.fork()
++if child == 0:
++    time.sleep(30)
++    os._exit(0)
++try:
++    fcntl.fcntl(1, 1031, 1 << 20)  # F_SETPIPE_SZ
++except OSError:
++    pass
++size = fcntl.fcntl(1, 1032) // 2  # F_GETPIPE_SZ
++os.write(1, b"%d %d\n" % (child, size))
++sys.stdin.readline()
++os.write(1, b"x" * size)
++`}})
++	if err != nil {
++		t.Fatal(err)
++	}
++	deadline := time.Now().Add(10 * time.Second)
++	var size int
++	for {
++		out, _, err := ReadSpool(proc.StdoutPath, 0)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if line, _, ok := strings.Cut(string(out), "\n"); ok {
++			pidText, sizeText, _ := strings.Cut(line, " ")
++			killAtCleanup(t, pidText)
++			if size, err = strconv.Atoi(sizeText); err != nil {
++				t.Fatalf("first line %q: %v", line, err)
++			}
++			break
++		}
++		if time.Now().After(deadline) {
++			t.Fatalf("the process did not print its first line, stdout %q", out)
++		}
++		time.Sleep(5 * time.Millisecond)
++	}
++	// Hold the copier in its next write to the spool: cappedWriter reports
++	// each write to the notifier, which takes this lock.
++	proc.output.mu.Lock()
++	held := true
++	defer func() {
++		if held {
++			proc.output.mu.Unlock()
++		}
++	}()
++	if _, err := tracker.WriteInput(context.Background(), proc.ProcessID, []byte("\n")); err != nil {
++		t.Fatal(err)
++	}
++	for !errors.Is(proc.proc.Signal(syscall.Signal(0)), os.ErrProcessDone) {
++		if time.Now().After(deadline) {
++			t.Fatal("the process did not exit")
++		}
++		time.Sleep(5 * time.Millisecond)
++	}
++	// Let reap reach the drain. A shorter wait only makes the test weaker.
++	time.Sleep(50 * time.Millisecond)
++	if proc.Exited() {
++		t.Fatal("reap recorded the exit while the copier was held in a write")
++	}
++	proc.output.mu.Unlock()
++	held = false
++	select {
++	case <-proc.Done():
++	case <-time.After(10 * time.Second):
++		t.Fatal("the exit was not recorded")
++	}
++	out, err := os.ReadFile(proc.StdoutPath)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if _, rest, _ := strings.Cut(string(out), "\n"); len(rest) != size {
++		t.Fatalf("the stdout spool at the exit holds %d bytes after the first line, want %d", len(rest), size)
++	}
++}
++
++// TestOutputCopierDrain checks the copier behind WF-23: drain returns once
++// what the pipe held is in the destination, the copy goes on after it, and
++// it ends when the write end closes.
++func TestOutputCopierDrain(t *testing.T) {
++	r, w, err := os.Pipe()
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer w.Close()
++	var dst lockedBuffer
++	c := newOutputCopier(r, &dst)
++	go c.run()
++
++	if _, err := w.WriteString("before"); err != nil {
++		t.Fatal(err)
++	}
++	c.drain()
++	if got := dst.String(); got != "before" {
++		t.Fatalf("after drain the destination holds %q, want %q", got, "before")
++	}
++	select {
++	case <-c.done:
++		t.Fatal("the copier ended although the write end is open")
++	default:
++	}
++	if _, err := w.WriteString(" after"); err != nil {
++		t.Fatal(err)
++	}
++	w.Close()
++	select {
++	case <-c.done:
++	case <-time.After(10 * time.Second):
++		t.Fatal("the copier did not end after the write end closed")
++	}
++	if got := dst.String(); got != "before after" {
++		t.Fatalf("at the end the destination holds %q, want %q", got, "before after")
++	}
++}
++
++// refillingWriter writes each chunk it gets back into a pipe, so the pipe
++// never runs empty while a copier reads it, and counts the bytes.
++type refillingWriter struct {
++	w     *os.File
++	total int
++	limit int
++}
++
++func (r *refillingWriter) Write(p []byte) (int, error) {
++	r.total += len(p)
++	if r.total < r.limit {
++		// The copier just took len(p) bytes out, so this does not block.
++		if _, err := r.w.Write(p); err != nil {
++			return 0, err
++		}
++	}
++	return len(p), nil
++}
++
++// TestOutputCopierDrainStopsAtTheLimit checks the bound behind WF-23: a pipe
++// that a writer keeps full does not hold a drain open. readAvailable copies
++// outputDrainLimit bytes, and one buffer more at most, and returns. For
++// WF-26, detach then gives the drain limit as the reason while the pipe is
++// open, and no reason once the copier read the pipe to its end of file.
++func TestOutputCopierDrainStopsAtTheLimit(t *testing.T) {
++	r, w, err := os.Pipe()
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer r.Close()
++	defer w.Close()
++	buf := make([]byte, 32*1024)
++	if _, err := w.Write(buf); err != nil {
++		t.Fatal(err)
++	}
++	// Without the limit, the copy ends only when dst stops the refill.
++	dst := &refillingWriter{w: w, limit: 4 * outputDrainLimit}
++	c := newOutputCopier(r, dst)
++	if eof := c.readAvailable(buf); eof {
++		t.Fatal("readAvailable reported end of file on an open pipe")
++	}
++	if dst.total < outputDrainLimit || dst.total > outputDrainLimit+len(buf) {
++		t.Fatalf("readAvailable copied %d bytes, want %d to %d", dst.total, outputDrainLimit, outputDrainLimit+len(buf))
++	}
++	// WF-26: the copier knows that the drain stopped at the limit, and
++	// detach gives that as the reason while the pipe is open.
++	if reason := c.detach(); reason != OutputDetachDrainLimit {
++		t.Fatalf("detach after a drain that stopped at the limit = %q, want %q", reason, OutputDetachDrainLimit)
++	}
++
++	// A second copier stops at the limit too, and then reads the pipe to
++	// its end of file before detach: nothing is lost, so no reason.
++	r2, w2, err := os.Pipe()
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer w2.Close()
++	if _, err := w2.Write(buf); err != nil {
++		t.Fatal(err)
++	}
++	dst2 := &refillingWriter{w: w2, limit: 4 * outputDrainLimit}
++	c2 := newOutputCopier(r2, dst2)
++	if eof := c2.readAvailable(buf); eof || !c2.limited.Load() {
++		t.Fatalf("readAvailable on a pipe that stays full: end of file %v, limited %v; want false, true", eof, c2.limited.Load())
++	}
++	dst2.limit = 0 // no more refill
++	w2.Close()
++	go c2.run()
++	select {
++	case <-c2.done:
++	case <-time.After(10 * time.Second):
++		t.Fatal("the copier did not end after the write end closed")
++	}
++	if reason := c2.detach(); reason != "" {
++		t.Fatalf("detach after a drain that stopped at the limit and a copy to the end of file = %q, want no reason", reason)
++	}
++}
++
++// TestOutputCopierDetach checks the copier behind WF-23 after detach: it
++// writes nothing more to the destination, it keeps reading, so the writer
++// does not block on a full pipe, and it ends when the write end closes. For
++// WF-26, detach from an open pipe that the drain emptied gives the grace as
++// the reason.
++func TestOutputCopierDetach(t *testing.T) {
++	r, w, err := os.Pipe()
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer w.Close()
++	var dst lockedBuffer
++	c := newOutputCopier(r, &dst)
++	go c.run()
++	if _, err := w.WriteString("kept"); err != nil {
++		t.Fatal(err)
++	}
++	c.drain()
++	// WF-26: the pipe is open and the drain emptied it.
++	if reason := c.detach(); reason != OutputDetachGrace {
++		t.Fatalf("detach from an open pipe = %q, want %q", reason, OutputDetachGrace)
++	}
++	// detach sets the destination to nil, so it can be freed while a
++	// descendant holds the pipe. The write below shows that the copier
++	// does not use it any more.
++	c.writeMu.Lock()
++	kept := c.dst
++	c.writeMu.Unlock()
++	if kept != nil {
++		t.Fatal("the copier still holds the destination after detach")
++	}
++	// More than a pipe holds: the write returns only if the copier reads.
++	wrote := make(chan error, 1)
++	go func() {
++		_, err := w.Write(make([]byte, 4*outputDrainLimit))
++		wrote <- err
++	}()
++	select {
++	case err := <-wrote:
++		if err != nil {
++			t.Fatal(err)
++		}
++	case <-time.After(20 * time.Second):
++		t.Fatal("a write to the pipe blocked after detach")
++	}
++	w.Close()
++	select {
++	case <-c.done:
++	case <-time.After(10 * time.Second):
++		t.Fatal("the copier did not end after the write end closed")
++	}
++	if got := dst.String(); got != "kept" {
++		t.Fatalf("the destination holds %d bytes, want only %q from before detach", len(got), "kept")
++	}
++}
++
++// gatedWriter lets one Write through for each value sent on release.
++type gatedWriter struct {
++	lockedBuffer
++	entered chan struct{}
++	release chan struct{}
++}
++
++func (g *gatedWriter) Write(p []byte) (int, error) {
++	g.entered <- struct{}{}
++	<-g.release
++	return g.lockedBuffer.Write(p)
++}
++
++// TestOutputCopierDrainReadsWhatThePipeHolds checks the copier behind WF-23
++// when it is behind: a read past its deadline returns without a look at the
++// pipe, so the copier must read what the pipe holds before it reports the
++// pipe drained.
++func TestOutputCopierDrainReadsWhatThePipeHolds(t *testing.T) {
++	r, w, err := os.Pipe()
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer w.Close()
++	dst := &gatedWriter{entered: make(chan struct{}), release: make(chan struct{})}
++	c := newOutputCopier(r, dst)
++	go c.run()
++	if _, err := w.WriteString("first"); err != nil {
++		t.Fatal(err)
++	}
++	<-dst.entered // the copier is in the write of "first"
++	if _, err := w.WriteString(" second"); err != nil {
++		t.Fatal(err)
++	}
++	drained := make(chan struct{})
++	go func() { c.drain(); close(drained) }()
++	// Let drain set the read deadline. A shorter wait only makes the test
++	// weaker: it does not make it fail.
++	time.Sleep(50 * time.Millisecond)
++	dst.release <- struct{}{} // "first" is written
++	<-dst.entered             // the copier is in the write of " second"
++	select {
++	case <-c.drained:
++		t.Fatal("the copier reported the pipe drained before it wrote what the pipe held")
++	default:
++	}
++	dst.release <- struct{}{}
++	<-drained
++	if got := dst.String(); got != "first second" {
++		t.Fatalf("after drain the destination holds %q, want %q", got, "first second")
++	}
++}
++
++// TestOutputCopierDetachWaitsForWriteInFlight checks the copier behind
++// WF-23: detach returns only when no write to the destination is in flight,
++// so the owner can take the destination as final.
++func TestOutputCopierDetachWaitsForWriteInFlight(t *testing.T) {
++	r, w, err := os.Pipe()
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer w.Close()
++	dst := &gatedWriter{entered: make(chan struct{}), release: make(chan struct{})}
++	c := newOutputCopier(r, dst)
++	go c.run()
++	if _, err := w.WriteString("in flight"); err != nil {
++		t.Fatal(err)
++	}
++	<-dst.entered
++	detached := make(chan struct{})
++	go func() { c.detach(); close(detached) }()
++	select {
++	case <-detached:
++		t.Fatal("detach returned while a write to the destination was in flight")
++	case <-time.After(50 * time.Millisecond):
++	}
++	dst.release <- struct{}{}
++	<-detached
++	if got := dst.String(); got != "in flight" {
++		t.Fatalf("the destination holds %q, want %q", got, "in flight")
++	}
++}
++
++// TestOutputCopierDrainWithoutDeadline checks the copier behind WF-23 on a
++// pipe that takes no read deadline: drain returns after outputDrainFallback
++// at most, with what the copier had read by then.
++func TestOutputCopierDrainWithoutDeadline(t *testing.T) {
++	var fds [2]int
++	if err := syscall.Pipe(fds[:]); err != nil {
++		t.Fatal(err)
++	}
++	// A blocking descriptor is not registered with the poller, so the file
++	// refuses a deadline.
++	r := os.NewFile(uintptr(fds[0]), "blocking-pipe-read")
++	w := os.NewFile(uintptr(fds[1]), "blocking-pipe-write")
++	if err := r.SetReadDeadline(time.Now().Add(time.Hour)); err == nil {
++		t.Skip("this platform takes a deadline on a blocking pipe")
++	}
++	var dst lockedBuffer
++	c := newOutputCopier(r, &dst)
++	go c.run()
++	if _, err := w.WriteString("before"); err != nil {
++		t.Fatal(err)
++	}
++	for dst.Len() == 0 {
++		time.Sleep(time.Millisecond)
++	}
++	began := time.Now()
++	c.drain()
++	if took := time.Since(began); took > 5*time.Second {
++		t.Errorf("drain took %v, want about %v", took, outputDrainFallback)
++	}
++	if got := dst.String(); got != "before" {
++		t.Errorf("after drain the destination holds %q, want %q", got, "before")
++	}
++	w.Close()
++	select {
++	case <-c.done:
++	case <-time.After(10 * time.Second):
++		t.Fatal("the copier did not end after the write end closed")
++	}
++}
++
++// TestOutputCopierDetachAfterEndOfFile checks the copier behind WF-26: a
++// copy that reached end of file lost nothing, so detach gives no reason.
++func TestOutputCopierDetachAfterEndOfFile(t *testing.T) {
++	r, w, err := os.Pipe()
++	if err != nil {
++		t.Fatal(err)
++	}
++	var dst lockedBuffer
++	c := newOutputCopier(r, &dst)
++	go c.run()
++	if _, err := w.WriteString("all"); err != nil {
++		t.Fatal(err)
++	}
++	w.Close()
++	select {
++	case <-c.done:
++	case <-time.After(10 * time.Second):
++		t.Fatal("the copier did not end after the write end closed")
++	}
++	c.drain()
++	if reason := c.detach(); reason != "" {
++		t.Fatalf("detach after end of file = %q, want no reason", reason)
++	}
++	if got := dst.String(); got != "all" {
++		t.Fatalf("the destination holds %q, want %q", got, "all")
++	}
++}
++
++// TestOutputCopierDetachAfterDrainToEndOfFile checks the copier behind
++// WF-26 when the drain itself finds the end of file, as reap does for a
++// pipe that closes while the copier is behind: drain and detach come one
++// after the other, and detach must give no reason. A copier that closed
++// drained before done gave a reason here a few times in 3000 runs, so the
++// test repeats.
++func TestOutputCopierDetachAfterDrainToEndOfFile(t *testing.T) {
++	for i := range 3000 {
++		r, w, err := os.Pipe()
++		if err != nil {
++			t.Fatal(err)
++		}
++		if _, err := w.WriteString("all"); err != nil {
++			t.Fatal(err)
++		}
++		w.Close()
++		var dst lockedBuffer
++		c := newOutputCopier(r, &dst)
++		go c.run()
++		c.drain()
++		reason := c.detach()
++		<-c.done
++		if reason != "" || dst.String() != "all" {
++			t.Fatalf("run %d: detach = %q with %q in the destination, want no reason and %q", i, reason, dst.String(), "all")
++		}
++	}
++}
++
++// captureLog sends the standard logger to a buffer until the test ends.
++func captureLog(t *testing.T) *lockedBuffer {
++	t.Helper()
++	buf := &lockedBuffer{}
++	prev := log.Writer()
++	log.SetOutput(buf)
++	t.Cleanup(func() { log.SetOutput(prev) })
++	return buf
++}
++
++// linesWith returns the lines of text that contain every one of parts.
++func linesWith(text string, parts ...string) []string {
++	var found []string
++	for _, line := range strings.Split(text, "\n") {
++		if !slices.ContainsFunc(parts, func(p string) bool { return !strings.Contains(line, p) }) {
++			found = append(found, line)
++		}
++	}
++	return found
++}
++
++// detachRecorder collects what TrackerConfig.OnOutputDetached gets.
++type detachRecorder struct {
++	mu      sync.Mutex
++	reasons []string
++}
++
++func (d *detachRecorder) add(reason string) {
++	d.mu.Lock()
++	defer d.mu.Unlock()
++	d.reasons = append(d.reasons, reason)
++}
++
++func (d *detachRecorder) get() []string {
++	d.mu.Lock()
++	defer d.mu.Unlock()
++	return slices.Clone(d.reasons)
++}
++
++// TestWF26StreamLeftOpenIsLoggedAndReported checks WF-26: when the exit of a
++// process is recorded while a descendant holds its stdout and stderr, the
++// tracker has logged one line for each stream, with the process ID, the
++// stream and the reason, and has called OnOutputDetached once for each. The
++// line has neither the command line nor the output. A process whose output
++// reached end of file gives no line and no call, and a stream that reached
++// end of file gives none while the other stream of its process does.
++func TestWF26StreamLeftOpenIsLoggedAndReported(t *testing.T) {
++	logs := captureLog(t)
++	var got detachRecorder
++	cfg := DefaultConfig(t.TempDir())
++	cfg.OnOutputDetached = got.add
++	tracker, err := NewTracker(cfg)
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(tracker.Close)
++
++	proc, err := tracker.Start(StartOptions{Command: []string{"sh", "-c", `sleep 30 & echo $!; echo wf26-in-the-output; : wf26-in-the-command`}})
++	if err != nil {
++		t.Fatal(err)
++	}
++	select {
++	case <-proc.Done():
++	case <-time.After(10 * time.Second):
++		out, _, _ := ReadSpool(proc.StdoutPath, 0)
++		killAtCleanup(t, string(out))
++		t.Fatal("the exit was not recorded while the descendant held the output")
++	}
++	// Read at once: the calls and the lines come before the exit.
++	reasons, logged := got.get(), logs.String()
++	out, _, err := ReadSpool(proc.StdoutPath, 0)
++	if err != nil {
++		t.Fatal(err)
++	}
++	killAtCleanup(t, string(out))
++	if want := []string{OutputDetachGrace, OutputDetachGrace}; !slices.Equal(reasons, want) {
++		t.Errorf("OnOutputDetached got %q when the exit was recorded, want %q", reasons, want)
++	}
++	for _, stream := range []string{"stdout", "stderr"} {
++		if lines := linesWith(logged, "process "+proc.ProcessID+":", " "+stream+" ", "reason "+OutputDetachGrace, outputExitGrace.String()); len(lines) != 1 {
++			t.Errorf("the log has %d lines for %s of %s with the reason and the grace, want 1; log:\n%s", len(lines), stream, proc.ProcessID, logged)
++		}
++	}
++	for _, secret := range []string{"wf26-in-the-output", "wf26-in-the-command", "sleep"} {
++		if strings.Contains(logged, secret) {
++			t.Errorf("the log has %q of the command or its output:\n%s", secret, logged)
++		}
++	}
++
++	whole, err := tracker.Start(StartOptions{Command: []string{"sh", "-c", `echo out; echo err >&2`}})
++	if err != nil {
++		t.Fatal(err)
++	}
++	select {
++	case <-whole.Done():
++	case <-time.After(10 * time.Second):
++		t.Fatal("the second process did not exit")
++	}
++	if reasons := got.get(); len(reasons) != 2 {
++		t.Errorf("OnOutputDetached got %q after a process whose output reached end of file, want the 2 calls from before", reasons)
++	}
++	if lines := linesWith(logs.String(), whole.ProcessID); len(lines) != 0 {
++		t.Errorf("the log has lines for a process whose output reached end of file:\n%s", strings.Join(lines, "\n"))
++	}
++
++	// A descendant that holds stderr only: one call, and the line names
++	// stderr.
++	half, err := tracker.Start(StartOptions{Command: []string{"sh", "-c", `sleep 30 >/dev/null & echo $!`}})
++	if err != nil {
++		t.Fatal(err)
++	}
++	select {
++	case <-half.Done():
++	case <-time.After(10 * time.Second):
++		out, _, _ := ReadSpool(half.StdoutPath, 0)
++		killAtCleanup(t, string(out))
++		t.Fatal("the third process did not exit")
++	}
++	reasons, logged = got.get(), logs.String()
++	if out, _, err = ReadSpool(half.StdoutPath, 0); err != nil {
++		t.Fatal(err)
++	}
++	killAtCleanup(t, string(out))
++	if want := []string{OutputDetachGrace, OutputDetachGrace, OutputDetachGrace}; !slices.Equal(reasons, want) {
++		t.Errorf("OnOutputDetached got %q after a process whose descendant holds stderr only, want %q", reasons, want)
++	}
++	if lines := linesWith(logged, "process "+half.ProcessID+":"); len(lines) != 1 || !strings.Contains(lines[0], " stderr ") {
++		t.Errorf("the log has %q for a process whose descendant holds stderr only, want 1 line that names stderr", lines)
++	}
++}
++
++// TestWF26ReportOutputDetached checks the line and the call of WF-26 for
++// each reason, and that the line has the grace of the tracker.
++func TestWF26ReportOutputDetached(t *testing.T) {
++	logs := captureLog(t)
++	var got detachRecorder
++	cfg := DefaultConfig(t.TempDir())
++	cfg.OnOutputDetached = got.add
++	tracker, err := NewTracker(cfg)
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(tracker.Close)
++
++	tracker.reportOutputDetached("proc-0a", "stderr", OutputDetachDrainLimit)
++	tracker.reportOutputDetached("proc-0b", "stdout", OutputDetachGrace)
++	if want := []string{OutputDetachDrainLimit, OutputDetachGrace}; !slices.Equal(got.get(), want) {
++		t.Errorf("OnOutputDetached got %q, want %q", got.get(), want)
++	}
++	logged := logs.String()
++	if lines := linesWith(logged, "process proc-0a:", " stderr ", "reason "+OutputDetachDrainLimit, strconv.Itoa(outputDrainLimit)+" bytes"); len(lines) != 1 {
++		t.Errorf("want 1 line for stderr of proc-0a with the reason and the limit; log:\n%s", logged)
++	}
++	if lines := linesWith(logged, "process proc-0b:", " stdout ", "reason "+OutputDetachGrace, outputExitGrace.String()); len(lines) != 1 {
++		t.Errorf("want 1 line for stdout of proc-0b with the reason and the grace; log:\n%s", logged)
++	}
++
++	// Without the callback, the tracker still logs.
++	plain, err := NewTracker(DefaultConfig(t.TempDir()))
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(plain.Close)
++	plain.reportOutputDetached("proc-0c", "stdout", OutputDetachGrace)
++	if lines := linesWith(logs.String(), "process proc-0c:"); len(lines) != 1 {
++		t.Errorf("want 1 line for proc-0c from a tracker without OnOutputDetached; log:\n%s", logs.String())
++	}
++
++	// The line has the grace that the tracker uses.
++	cfg = DefaultConfig(t.TempDir())
++	cfg.OutputExitGrace = 700 * time.Millisecond
++	slow, err := NewTracker(cfg)
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(slow.Close)
++	slow.reportOutputDetached("proc-0d", "stdout", OutputDetachGrace)
++	if lines := linesWith(logs.String(), "process proc-0d:", "700ms"); len(lines) != 1 {
++		t.Errorf("want 1 line for proc-0d with the grace of 700ms; log:\n%s", logs.String())
++	}
++}
++
++// TestWF26DrainLimitIsReported checks WF-26 for a drain that stops at its
++// limit: a child keeps the stdout pipe of its command full, at 1 MiB, and
++// holds its stderr. The test holds the copier of stdout in a write to the
++// spool until reap drains, so the drain finds the limit in the pipe. The
++// tracker reports the drain limit for stdout and the grace for stderr.
++func TestWF26DrainLimitIsReported(t *testing.T) {
++	if runtime.GOOS != "linux" {
++		t.Skip("needs F_SETPIPE_SZ")
++	}
++	python, err := exec.LookPath("python3")
++	if err != nil {
++		t.Skip("python3 not found")
++	}
++	logs := captureLog(t)
++	var got detachRecorder
++	cfg := DefaultConfig(t.TempDir())
++	cfg.OnOutputDetached = got.add
++	tracker, err := NewTracker(cfg)
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(tracker.Close)
++
++	// The process prints the pid of its child and the size of its stdout
++	// pipe on stderr, and exits after the next line on stdin. The child
++	// writes to stdout without pause.
++	proc, err := tracker.Start(StartOptions{Stdin: true, Command: []string{python, "-c", `
++import fcntl, os, sys
++try:
++    fcntl.fcntl(1, 1031, 1 << 20)  # F_SETPIPE_SZ
++except OSError:
++    pass
++size = fcntl.fcntl(1, 1032)  # F_GETPIPE_SZ
++child = os.fork()
++if child == 0:
++    os.close(0)
++    block = b"y" * 65536
++    while True:
++        os.write(1, block)
++os.write(2, b"%d %d\n" % (child, size))
++sys.stdin.readline()
++`}})
++	if err != nil {
++		t.Fatal(err)
++	}
++	deadline := time.Now().Add(10 * time.Second)
++	for {
++		out, _, err := ReadSpool(proc.StderrPath, 0)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if line, _, ok := strings.Cut(string(out), "\n"); ok {
++			pidText, sizeText, _ := strings.Cut(line, " ")
++			killAtCleanup(t, pidText)
++			if size, err := strconv.Atoi(sizeText); err != nil {
++				t.Fatalf("first line %q: %v", line, err)
++			} else if size < outputDrainLimit {
++				t.Skipf("the pipe holds %d bytes, less than the drain limit", size)
++			}
++			break
++		}
++		if time.Now().After(deadline) {
++			t.Fatalf("the process did not print its first line, stderr %q", out)
++		}
++		time.Sleep(5 * time.Millisecond)
++	}
++	// Hold the copier of stdout in its next write to the spool, as
++	// TestWF23DrainBringsPendingOutputIntoTheSpool does. The child then
++	// fills the pipe and blocks.
++	proc.output.mu.Lock()
++	held := true
++	defer func() {
++		if held {
++			proc.output.mu.Unlock()
++		}
++	}()
++	if _, err := tracker.WriteInput(context.Background(), proc.ProcessID, []byte("\n")); err != nil {
++		t.Fatal(err)
++	}
++	for !errors.Is(proc.proc.Signal(syscall.Signal(0)), os.ErrProcessDone) {
++		if time.Now().After(deadline) {
++			t.Fatal("the process did not exit")
++		}
++		time.Sleep(5 * time.Millisecond)
++	}
++	// Let the grace pass and reap reach the drain, with the pipe full.
++	time.Sleep(outputExitGrace + time.Second)
++	if proc.Exited() {
++		t.Fatal("reap recorded the exit while the copier was held in a write")
++	}
++	proc.output.mu.Unlock()
++	held = false
++	select {
++	case <-proc.Done():
++	case <-time.After(10 * time.Second):
++		t.Fatal("the exit was not recorded")
++	}
++	if want := []string{OutputDetachDrainLimit, OutputDetachGrace}; !slices.Equal(got.get(), want) {
++		t.Errorf("OnOutputDetached got %q, want %q for stdout, then stderr", got.get(), want)
++	}
++	logged := logs.String()
++	if lines := linesWith(logged, "process "+proc.ProcessID+":", " stdout ", "reason "+OutputDetachDrainLimit); len(lines) != 1 {
++		t.Errorf("want 1 line for stdout with the reason %s; log:\n%s", OutputDetachDrainLimit, logged)
++	}
++	if lines := linesWith(logged, "process "+proc.ProcessID+":", " stderr ", "reason "+OutputDetachGrace); len(lines) != 1 {
++		t.Errorf("want 1 line for stderr with the reason %s; log:\n%s", OutputDetachGrace, logged)
++	}
++}
++
++// slowChildCommands are commands whose output a child still carries when
++// the command ends. The child waits for delay first. The bash command sends
++// its output through a process substitution. setsid forks when it leads a
++// process group, as each command of the tracker does, and its parent exits
++// at once.
++func slowChildCommands(t *testing.T, delay string) map[string][]string {
++	t.Helper()
++	commands := map[string][]string{}
++	if bash, err := exec.LookPath("bash"); err == nil {
++		commands["SUMMARY: 1 passed\n"] = []string{bash, "-c", `exec > >(sleep ` + delay + `; cat); echo "SUMMARY: 1 passed"`}
++	}
++	if setsid, err := exec.LookPath("setsid"); err == nil {
++		commands["done\n"] = []string{setsid, "sh", "-c", `sleep ` + delay + `; echo done`}
++	}
++	if len(commands) == 0 {
++		t.Skip("neither bash nor setsid found")
++	}
++	return commands
++}
++
++// TestWF26OutputOfSlowChildIsCutAndReported checks WF-26 for a command whose
++// output a child carries for longer than the output grace: the command
++// returns with exit code 0 and without that output, and the tracker has
++// logged and reported both streams, which the child holds.
++func TestWF26OutputOfSlowChildIsCutAndReported(t *testing.T) {
++	for want, command := range slowChildCommands(t, "3") {
++		logs := captureLog(t)
++		var got detachRecorder
++		cfg := DefaultConfig(t.TempDir())
++		cfg.OnOutputDetached = got.add
++		tracker, err := NewTracker(cfg)
++		if err != nil {
++			t.Fatal(err)
++		}
++		t.Cleanup(tracker.Close)
++
++		proc, err := tracker.Start(StartOptions{Command: command})
++		if err != nil {
++			t.Fatal(err)
++		}
++		select {
++		case <-proc.Done():
++		case <-time.After(10 * time.Second):
++			t.Fatalf("%q: the exit was not recorded", command)
++		}
++		reasons, logged := got.get(), logs.String()
++		out, err := os.ReadFile(proc.StdoutPath)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if p := proc.ToProto(); p.GetExitCode() != 0 || len(out) != 0 {
++			t.Errorf("%q: exit_code %d, stdout %q; want 0 and no output, because %q comes after the grace", command, p.GetExitCode(), out, want)
++		}
++		if wantReasons := []string{OutputDetachGrace, OutputDetachGrace}; !slices.Equal(reasons, wantReasons) {
++			t.Errorf("%q: OnOutputDetached got %q, want %q", command, reasons, wantReasons)
++		}
++		for _, stream := range []string{"stdout", "stderr"} {
++			if lines := linesWith(logged, "process "+proc.ProcessID+":", " "+stream+" ", "reason "+OutputDetachGrace); len(lines) != 1 {
++				t.Errorf("%q: the log has %d lines for %s, want 1; log:\n%s", command, len(lines), stream, logged)
++			}
++		}
++	}
++}
++
++// TestWF27LongerGraceKeepsOutputOfSlowChild checks WF-27: with
++// TrackerConfig.OutputExitGrace longer than the child takes, the output the
++// child carries is complete when the exit is recorded, the exit does not
++// wait for the rest of the grace, and the tracker logs and reports nothing.
++func TestWF27LongerGraceKeepsOutputOfSlowChild(t *testing.T) {
++	for want, command := range slowChildCommands(t, "0.6") {
++		logs := captureLog(t)
++		var got detachRecorder
++		cfg := DefaultConfig(t.TempDir())
++		cfg.OutputExitGrace = 30 * time.Second
++		cfg.OnOutputDetached = got.add
++		tracker, err := NewTracker(cfg)
++		if err != nil {
++			t.Fatal(err)
++		}
++		t.Cleanup(tracker.Close)
++
++		started := time.Now()
++		proc, err := tracker.Start(StartOptions{Command: command})
++		if err != nil {
++			t.Fatal(err)
++		}
++		select {
++		case <-proc.Done():
++		case <-time.After(20 * time.Second):
++			t.Fatalf("%q: the exit was not recorded 20 s after the start, so it waited for more than the child", command)
++		}
++		out, err := os.ReadFile(proc.StdoutPath)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if p := proc.ToProto(); p.GetExitCode() != 0 || string(out) != want {
++			t.Errorf("%q: exit_code %d, stdout %q after %v; want 0 and %q", command, p.GetExitCode(), out, time.Since(started), want)
++		}
++		if reasons := got.get(); len(reasons) != 0 {
++			t.Errorf("%q: OnOutputDetached got %q, want no call", command, reasons)
++		}
++		if lines := linesWith(logs.String(), proc.ProcessID); len(lines) != 0 {
++			t.Errorf("%q: the log has lines for the process:\n%s", command, strings.Join(lines, "\n"))
++		}
++	}
++}
++
++// TestWF27OutputExitGraceDefaultAndRange checks WF-27: a zero
++// TrackerConfig.OutputExitGrace means 250 ms, and NewTracker refuses a
++// negative one.
++func TestWF27OutputExitGraceDefaultAndRange(t *testing.T) {
++	tracker, err := NewTracker(DefaultConfig(t.TempDir()))
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(tracker.Close)
++	if tracker.outputGrace != 250*time.Millisecond {
++		t.Errorf("the grace of a tracker with no OutputExitGrace is %v, want 250ms", tracker.outputGrace)
++	}
++
++	cfg := DefaultConfig(t.TempDir())
++	cfg.OutputExitGrace = -time.Millisecond
++	if refused, err := NewTracker(cfg); err == nil {
++		refused.Close()
++		t.Error("NewTracker took a negative OutputExitGrace")
++	} else if !strings.Contains(err.Error(), "OutputExitGrace") {
++		t.Errorf("NewTracker with a negative OutputExitGrace: %v, want an error that names the field", err)
++	}
++}
+diff --git a/guest/process/service.go b/guest/process/service.go
+index 7ffae0b0..4cf2516a 100644
+--- a/guest/process/service.go
++++ b/guest/process/service.go
+@@ -190,9 +190,10 @@ func (s *Service) StreamProcessOutput(req *ateenvv1alpha.StreamProcessOutputRequ
+ 		}
+ 
+ 		if state.Exited() {
+-			// The reaper flushed the spool before marking the process exited;
+-			// pick up anything written after our last read, then finish. The
+-			// spool no longer grows, so this read has no bound.
++			// The reaper put the output in the spool and closed it to its
++			// writers before marking the process exited; pick up anything
++			// written after our last read, then finish. The spool no longer
++			// grows, so this read has no bound.
+ 			cursor.stdoutEnd, cursor.stderrEnd = -1, -1
+ 			if err := cursor.flush(); err != nil {
+ 				return err
+diff --git a/guest/process/service_test.go b/guest/process/service_test.go
+index d5ef1fd5..4416bf98 100644
+--- a/guest/process/service_test.go
++++ b/guest/process/service_test.go
+@@ -1869,11 +1869,13 @@ time.sleep(30)
+ 
+ // TestSignalAndWriteInputWhileDescendantHoldsOutput covers a process that is
+ // gone while reap has not recorded its exit: its child moved to its own
+-// session and still holds the output pipes, so cmd.Wait in reap does not
+-// return. Neither call may report ErrExited. Signal returns the caller's
+-// context error at once, or nil after reapWaitTimeout, since nothing is left
+-// to signal. WriteInput returns ErrStdinClosed. Both match GetProcess, which
+-// still reports the process as running (WF-14, #25).
++// session and still holds the output pipes, and reap waits for that output
++// for outputGrace, which the test raises above reapWaitTimeout. Neither
++// call may report ErrExited. Signal returns the caller's context error at
++// once, or nil after reapWaitTimeout, since nothing is left to signal.
++// WriteInput returns ErrStdinClosed. Both match GetProcess, which still
++// reports the process as running (WF-14, #25). With the grace as shipped,
++// reap records the exit within it (WF-22, #43).
+ func TestSignalAndWriteInputWhileDescendantHoldsOutput(t *testing.T) {
+ 	python, err := exec.LookPath("python3")
+ 	if err != nil {
+@@ -1884,6 +1886,7 @@ func TestSignalAndWriteInputWhileDescendantHoldsOutput(t *testing.T) {
+ 		t.Fatal(err)
+ 	}
+ 	t.Cleanup(tracker.Close)
++	tracker.outputGrace = time.Minute
+ 
+ 	proc, err := tracker.Start(StartOptions{Stdin: true, Command: []string{python, "-c", `
+ import os, time
+@@ -1918,7 +1921,7 @@ print(child, flush=True)
+ 		}
+ 		time.Sleep(10 * time.Millisecond)
+ 	}
+-	// Wait until cmd.Wait has reaped the process itself.
++	// Wait until reap has reaped the process itself.
+ 	for !errors.Is(proc.proc.Signal(syscall.Signal(0)), os.ErrProcessDone) {
+ 		if time.Now().After(deadline) {
+ 			t.Fatal("the process did not exit")
+@@ -1964,7 +1967,8 @@ print(child, flush=True)
+ // redirected outlives the command: the command's exit is reported at once,
+ // and the timeout of the command, which kills the process group, does not
+ // fire after the command ended. NeMo Gym's preserve_background_services
+-// relies on this (docs/plans/nemo-gym, NG-19).
++// relies on this (docs/plans/nemo-gym, NG-19). WF-24 is the same for a
++// service that keeps the output of the command.
+ func TestBackgroundServiceOutlivesItsCommand(t *testing.T) {
+ 	client := setupTestServer(t)
+ 	started := time.Now()
+diff --git a/guest/process/tracker.go b/guest/process/tracker.go
+index 3033313b..96e0f4b6 100644
+--- a/guest/process/tracker.go
++++ b/guest/process/tracker.go
+@@ -21,6 +21,7 @@ import (
+ 	"errors"
+ 	"fmt"
+ 	"io"
++	"log"
+ 	"math"
+ 	"os"
+ 	"os/exec"
+@@ -87,6 +88,22 @@ type TrackerConfig struct {
+ 	// OnExit, if set, is called once per process after it is reaped, with
+ 	// its run time and how it ended: one of the ExitClass values.
+ 	OnExit func(d time.Duration, exitClass string)
++	// OutputExitGrace is how long the tracker waits, after a process started
++	// without a PTY exited, for a descendant that still holds the stdout or
++	// stderr of the process to close them, before it records the exit. The
++	// tracker drops what is written to them after that. Zero means 250 ms,
++	// and NewTracker refuses a negative value. The process keeps its
++	// concurrency slot during the grace. With a grace of reapWaitTimeout
++	// (1 s) or more, SignalProcess and WriteProcessInput on a process that
++	// is gone can return during the grace, before the exit is recorded: the
++	// first with no error, the second with ErrStdinClosed.
++	OutputExitGrace time.Duration
++	// OnOutputDetached, if set, is called once for each output stream
++	// (stdout, stderr) that had not reached end of file when the tracker
++	// stopped its copy, with the reason: OutputDetachGrace or
++	// OutputDetachDrainLimit. The tracker also logs each one. The call
++	// comes before the exit is recorded, so it must not block.
++	OnOutputDetached func(reason string)
+ }
+ 
+ // How a process ended, as passed to TrackerConfig.OnExit. A bounded
+@@ -198,8 +215,8 @@ func (p *ProcessState) Exited() bool {
+ 	return p.State == ateenvv1alpha.ProcessState_PROCESS_STATE_EXITED
+ }
+ 
+-// Done returns a channel closed once the process has exited and its output
+-// has been flushed to the log spool.
++// Done returns a channel closed once the process has exited, its exit is
++// recorded and its log spool is final.
+ func (p *ProcessState) Done() <-chan struct{} { return p.done }
+ 
+ // reapWaitTimeout bounds how long Signal, WriteInput and Resize wait for reap
+@@ -296,6 +313,13 @@ type Tracker struct {
+ 	processes       map[string]*ProcessState
+ 	activeProcesses int
+ 	stopPruner      chan struct{}
++
++	// outputGrace is how long reap waits for the output pipes of an exited
++	// process to reach end of file before it records the exit:
++	// config.OutputExitGrace, or outputExitGrace when that is zero. Tests
++	// also set it here, to zero for no grace, which the configuration
++	// cannot ask for.
++	outputGrace time.Duration
+ }
+ 
+ // NewTracker creates a new process Tracker.
+@@ -303,14 +327,22 @@ func NewTracker(cfg TrackerConfig) (*Tracker, error) {
+ 	if cfg.LogDir == "" {
+ 		cfg.LogDir = filepath.Join(os.TempDir(), "ate-jobs")
+ 	}
++	outputGrace := cfg.OutputExitGrace
++	switch {
++	case outputGrace < 0:
++		return nil, fmt.Errorf("OutputExitGrace is negative: %v", outputGrace)
++	case outputGrace == 0:
++		outputGrace = outputExitGrace
++	}
+ 	if err := os.MkdirAll(cfg.LogDir, 0755); err != nil {
+ 		return nil, fmt.Errorf("creating log directory: %w", err)
+ 	}
+ 
+ 	t := &Tracker{
+-		config:     cfg,
+-		processes:  make(map[string]*ProcessState),
+-		stopPruner: make(chan struct{}),
++		config:      cfg,
++		processes:   make(map[string]*ProcessState),
++		stopPruner:  make(chan struct{}),
++		outputGrace: outputGrace,
+ 	}
+ 	go t.prunerLoop()
+ 	return t, nil
+@@ -435,6 +467,18 @@ func (t *Tracker) Start(opts StartOptions) (*ProcessState, error) {
+ 		}
+ 	}
+ 	var ttySlave *os.File
++	// Without a PTY, the process writes to two pipes that the tracker owns,
++	// and copiers move them into the spool. outW and errW are the write ends,
++	// closed here once the process holds its own copies.
++	var outW, errW *os.File
++	var copiers []*outputCopier
++	closeAll := func(files ...*os.File) {
++		for _, f := range files {
++			if f != nil {
++				_ = f.Close()
++			}
++		}
++	}
+ 	if opts.TTY != nil {
+ 		ptmx, slave, err := openPTY(opts.TTY.Rows, opts.TTY.Cols)
+ 		if err != nil {
+@@ -452,18 +496,39 @@ func (t *Tracker) Start(opts StartOptions) (*ProcessState, error) {
+ 		cmd.Stderr = ttySlave
+ 		cmd.SysProcAttr = ptySysProcAttr()
+ 	} else {
+-		// Wrap output writers with byte limiters to prevent disk fill-up and
+-		// wake output streamers on every write.
+-		cmd.Stdout = &cappedWriter{w: stdoutFile, limit: t.config.MaxLogBytes, onWrite: state.output.notify}
+-		cmd.Stderr = &cappedWriter{w: stderrFile, limit: t.config.MaxLogBytes, onWrite: state.output.notify}
++		// The tracker makes the output pipes itself, and does not hand
++		// os/exec an io.Writer: with a writer, cmd.Wait returns only when
++		// every holder of the pipe closed it, so a descendant that outlives
++		// the process would keep its exit from being recorded (#43).
++		outR, w, err := os.Pipe()
++		if err != nil {
++			closeAll(stdoutFile, stderrFile)
++			t.decrementActive()
++			return nil, fmt.Errorf("opening stdout pipe: %w", err)
++		}
++		outW = w
++		errR, w, err := os.Pipe()
++		if err != nil {
++			closeAll(outR, outW, stdoutFile, stderrFile)
++			t.decrementActive()
++			return nil, fmt.Errorf("opening stderr pipe: %w", err)
++		}
++		errW = w
++		cmd.Stdout = outW
++		cmd.Stderr = errW
++		// Wrap the spool writers with byte limiters to prevent disk fill-up
++		// and wake output streamers on every write.
++		copiers = []*outputCopier{
++			newOutputCopier(outR, &cappedWriter{w: stdoutFile, limit: t.config.MaxLogBytes, onWrite: state.output.notify}),
++			newOutputCopier(errR, &cappedWriter{w: stderrFile, limit: t.config.MaxLogBytes, onWrite: state.output.notify}),
++		}
+ 		// Give the process its own group so signals reach the whole tree.
+ 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+ 
+ 		if opts.Stdin {
+ 			stdin, err := cmd.StdinPipe()
+ 			if err != nil {
+-				stdoutFile.Close()
+-				stderrFile.Close()
++				closeAll(outR, outW, errR, errW, stdoutFile, stderrFile)
+ 				t.decrementActive()
+ 				return nil, fmt.Errorf("opening stdin pipe: %w", err)
+ 			}
+@@ -479,11 +544,21 @@ func (t *Tracker) Start(opts StartOptions) (*ProcessState, error) {
+ 		if state.ptmx != nil {
+ 			_ = state.ptmx.Close()
+ 		}
++		closeAll(outW, errW)
++		for _, c := range copiers {
++			_ = c.r.Close()
++		}
+ 		stdoutFile.Close()
+ 		stderrFile.Close()
+ 		t.decrementActive()
+ 		return nil, fmt.Errorf("starting process: %w", err)
+ 	}
++	// The process holds its own copies of the write ends. Close these, so
++	// the copiers reach EOF when the last holder closes its copy.
++	closeAll(outW, errW)
++	for _, c := range copiers {
++		go c.run()
++	}
+ 	if ttySlave != nil {
+ 		// Close the parent's copy of the slave PTY so master reads observe
+ 		// EIO/EOF as soon as the child closes its slave descriptor.
+@@ -510,7 +585,7 @@ func (t *Tracker) Start(opts StartOptions) (*ProcessState, error) {
+ 	t.processes[processID] = state
+ 	t.mu.Unlock()
+ 
+-	go t.reap(state, cmd, stdoutFile, stderrFile)
++	go t.reap(state, cmd, stdoutFile, stderrFile, copiers)
+ 	return state, nil
+ }
+ 
+@@ -530,17 +605,25 @@ func copyPTY(ptmx *os.File, dst io.Writer, done chan<- struct{}) {
+ 	}
+ }
+ 
+-// reap waits for the process to exit, records its exit status, and flushes
+-// the output spool before signalling waiters.
+-func (t *Tracker) reap(state *ProcessState, cmd *exec.Cmd, stdoutFile, stderrFile *os.File) {
+-	_ = cmd.Wait() // Wait also closes the stdin pipe, if any.
++// reap waits for the process to exit, brings its output into the spool,
++// releases its concurrency slot, records its exit and syncs the spool.
++//
++// The exit waits for a descendant that still holds the output for
++// outputGrace at most, and not for the spool sync (#43). What such a
++// descendant writes after that is dropped, as it is for a PTY: the spool
++// does not change once the exit is recorded. reap reports each stream that
++// it leaves before its end of file (reportOutputDetached).
++func (t *Tracker) reap(state *ProcessState, cmd *exec.Cmd, stdoutFile, stderrFile *os.File, copiers []*outputCopier) {
++	// Wait returns once the process is reaped: the output goes through the
++	// tracker's own pipes or a PTY, so os/exec has no copier to wait for.
++	// Wait also closes the stdin pipe, if any.
++	_ = cmd.Wait()
+ 	finishedAt := time.Now()
+ 	// Stop the timeout as soon as the process is reaped. A timer that fires
+-	// during the PTY drain and the spool sync below would SIGKILL the
+-	// process group after the process ended, and set timedOut, which turns
+-	// a process that another signal killed into a "timeout" exit class.
+-	// state.timer is set before this goroutine starts, so reading it here
+-	// needs no lock.
++	// during the waits below would SIGKILL the process group after the
++	// process ended, and set timedOut, which turns a process that another
++	// signal killed into a "timeout" exit class. state.timer is set before
++	// this goroutine starts, so reading it here needs no lock.
+ 	if state.timer != nil {
+ 		state.timer.Stop()
+ 	}
+@@ -548,7 +631,7 @@ func (t *Tracker) reap(state *ProcessState, cmd *exec.Cmd, stdoutFile, stderrFil
+ 	if state.ptyDone != nil {
+ 		select {
+ 		case <-state.ptyDone:
+-		case <-time.After(100 * time.Millisecond):
++		case <-time.After(outputDrainFallback):
+ 			// A descendant still holds the slave open. Closing the master
+ 			// ends copyPTY's read; output the descendant writes later is lost.
+ 		}
+@@ -561,13 +644,35 @@ func (t *Tracker) reap(state *ProcessState, cmd *exec.Cmd, stdoutFile, stderrFil
+ 		state.stdinMu.Unlock()
+ 		<-state.ptyDone
+ 	}
+-
+-	// Wait returned only after the stdout/stderr copiers finished, so the
+-	// spool is complete once synced.
+-	_ = stdoutFile.Sync()
+-	_ = stderrFile.Sync()
+-	_ = stdoutFile.Close()
+-	_ = stderrFile.Close()
++	if len(copiers) > 0 {
++		// Output of the process can still be on its way through a child
++		// that ends right after it: the reader of a process substitution
++		// (exec > >(tee log) 2>&1) writes what the process wrote. Give the
++		// pipes outputGrace to reach end of file, which they do at once
++		// when no descendant holds them. A descendant that lives longer
++		// does not delay the exit past the grace.
++		grace, cancel := context.WithTimeout(context.Background(), t.outputGrace)
++		for _, c := range copiers {
++			select {
++			case <-c.done:
++			case <-grace.Done():
++			}
++		}
++		cancel()
++		// Then bring what the pipes hold now into the spool, up to
++		// outputDrainLimit for each, so a reader that sees the exit also
++		// sees the output up to this point, and close the spool to the
++		// copiers: a reader that sees the exit can take the spool as final.
++		for _, c := range copiers {
++			c.drain()
++		}
++		streams := [...]string{"stdout", "stderr"} // the order of copiers in Start
++		for i, c := range copiers {
++			if reason := c.detach(); reason != "" {
++				t.reportOutputDetached(state.ProcessID, streams[i], reason)
++			}
++		}
++	}
+ 
+ 	// Release the concurrency slot before the exit becomes observable.
+ 	// Invariant: a process a caller has observed as PROCESS_STATE_EXITED
+@@ -599,6 +704,36 @@ func (t *Tracker) reap(state *ProcessState, cmd *exec.Cmd, stdoutFile, stderrFil
+ 
+ 	close(state.done)
+ 	state.output.notify()
++
++	// The spool is final: copyPTY ended, or the copiers are detached. A
++	// reader does not need the sync: it reads the spool through the same
++	// file system. A descendant that still holds the pipes keeps its two
++	// copiers and their read ends, which drop what it writes, until it
++	// closes them. No slot and no timeout bounds those.
++	_ = stdoutFile.Sync()
++	_ = stderrFile.Sync()
++	_ = stdoutFile.Close()
++	_ = stderrFile.Close()
++}
++
++// reportOutputDetached logs that the copy of one output stream of a process
++// stopped before the end of file, and calls TrackerConfig.OnOutputDetached.
++// Without it, a command whose output a child still carried would return
++// that output cut, and nothing would show it (WF-26). The line has the
++// process ID, the stream, the reason, and the grace or the limit. It has no
++// command line and no output.
++func (t *Tracker) reportOutputDetached(processID, stream, reason string) {
++	switch reason {
++	case OutputDetachDrainLimit:
++		log.Printf("guest/process: process %s: the drain of %s at the exit stopped at its limit of %d bytes (reason %s); the guest drops what the pipe still holds and what is written to it later",
++			processID, stream, outputDrainLimit, reason)
++	default:
++		log.Printf("guest/process: process %s: %s was still open at the end of the output grace of %v (reason %s); the guest drops what is written to it later",
++			processID, stream, t.outputGrace, reason)
++	}
++	if t.config.OnOutputDetached != nil {
++		t.config.OnOutputDetached(reason)
++	}
+ }
+ 
+ // exitClassOf classifies a reaped process for TrackerConfig.OnExit.
+@@ -697,10 +832,10 @@ func (t *Tracker) Signal(ctx context.Context, processID string, sig syscall.Sign
+ 	case err == nil:
+ 		return ErrExited
+ 	case errors.Is(err, errReapWaitTimeout):
+-		// reap has not recorded the exit, for example because a descendant
+-		// outside the group still holds the output. Nothing is left to
+-		// signal, and GetProcess still reports the process as running, so
+-		// this is not an exit either (WF-14).
++		// reap has not recorded the exit: it still waits for the output of
++		// the process, up to outputGrace, or drains it into the spool.
++		// Nothing is left to signal, and GetProcess still reports the
++		// process as running, so this is not an exit either (WF-14).
+ 		return nil
+ 	default:
+ 		return err
+@@ -750,8 +885,8 @@ func (t *Tracker) WriteInput(ctx context.Context, processID string, data []byte)
+ 	case err == nil:
+ 		return n, ErrExited
+ 	case errors.Is(err, errReapWaitTimeout):
+-		// reap has not recorded an exit: the process runs, or a descendant
+-		// still holds its output. Its stdin takes no input either way, and
++		// reap has not recorded an exit: the process runs, or reap still
++		// waits for its output. Its stdin takes no input either way, and
+ 		// later writes fail at once instead of waiting again.
+ 		state.stdinMu.Lock()
+ 		state.stdinClosed = true
+diff --git a/guest/server.go b/guest/server.go
+index c72609e8..12644866 100644
+--- a/guest/server.go
++++ b/guest/server.go
+@@ -55,6 +55,16 @@ type Config struct {
+ 	// OnProcessExit, if set, is called once per process after it exits with
+ 	// its run time and exit class (process.ExitClassZero and siblings).
+ 	OnProcessExit func(d time.Duration, exitClass string)
++	// OnProcessOutputDetached, if set, is called once for each output
++	// stream of a process whose copy the guest stopped before the end of
++	// file, with the reason (process.OutputDetachGrace and sibling).
++	OnProcessOutputDetached func(reason string)
++	// ProcessOutputExitGrace is how long the guest waits, after a process
++	// started without a PTY exited, for a descendant that still holds its
++	// stdout or stderr, before it reports the exit
++	// (process.TrackerConfig.OutputExitGrace). Zero means 250 ms, and
++	// NewServer refuses a negative value.
++	ProcessOutputExitGrace time.Duration
+ }
+ 
+ // DefaultConfig returns the default configuration with all services enabled.
+@@ -106,6 +116,8 @@ func NewServer(cfg Config) (*grpc.Server, func(), error) {
+ 			trackerCfg.Workspace = cfg.Workspace
+ 		}
+ 		trackerCfg.OnExit = cfg.OnProcessExit
++		trackerCfg.OnOutputDetached = cfg.OnProcessOutputDetached
++		trackerCfg.OutputExitGrace = cfg.ProcessOutputExitGrace
+ 		tracker, err := process.NewTracker(trackerCfg)
+ 		if err != nil {
+ 			return nil, nil, fmt.Errorf("initializing process tracker: %w", err)
+diff --git a/hack/metrics-docs/main.go b/hack/metrics-docs/main.go
+index cfe60e6e..793824af 100644
+--- a/hack/metrics-docs/main.go
++++ b/hack/metrics-docs/main.go
+@@ -75,7 +75,7 @@ instead of the server's receipt of the call.
+ 
+ ## ate-env-guest
+ 
+-With `+"`--enable-metrics`"+`, ate-env-guest serves this family at `+"`/metrics`"+` on its
++With `+"`--enable-metrics`"+`, ate-env-guest serves these families at `+"`/metrics`"+` on its
+ own listener, next to `+"`/readyz`"+`, on a private registry.
+ 
+ Who can scrape it: the guest listener has no authentication, like the guest
+diff --git a/integrations/harbor/src/ate_env_harbor/environment.py b/integrations/harbor/src/ate_env_harbor/environment.py
+index 93b37dcd..641d9ae7 100644
+--- a/integrations/harbor/src/ate_env_harbor/environment.py
++++ b/integrations/harbor/src/ate_env_harbor/environment.py
+@@ -165,7 +165,7 @@
+ )
+ # Guest Tracker.Start command-start INTERNAL format from guest/process/tracker.go.
+ # Only cmd.Start() ("starting process: ...") is a caller command-start failure; the
+-# other Tracker.Start errors (log creation, PTY allocation, stdin pipe) are guest
++# other Tracker.Start errors (log creation, PTY allocation, output and stdin pipes) are guest
+ # OS/resource faults and map through guest_infra_error to SandboxUnavailableError.
+ # Known limit (shared with integrations/uni-agent): cmd.Start() resource errors such
+ # as EAGAIN ("starting process: fork/exec ...: resource temporarily unavailable")
+diff --git a/integrations/harbor/tests/test_environment.py b/integrations/harbor/tests/test_environment.py
+index 27e41f95..a58bafc0 100644
+--- a/integrations/harbor/tests/test_environment.py
++++ b/integrations/harbor/tests/test_environment.py
+@@ -2253,6 +2253,8 @@ async def read_file_bytes(self, path):
+                     "creating stdout log",
+                     "creating stderr log",
+                     "allocating pty",
++                    "opening stdout pipe",
++                    "opening stderr pipe",
+                     "opening stdin pipe",
+                     "starting process",
+                 ]
+@@ -2528,6 +2530,8 @@ def test_hb48_guest_process_start_regex_matches_tracker_go(make_env):
+         "creating stdout log",
+         "creating stderr log",
+         "allocating pty",
++        "opening stdout pipe",
++        "opening stderr pipe",
+         "opening stdin pipe",
+         "starting process",
+     ]
+diff --git a/integrations/nemo-gym/README.md b/integrations/nemo-gym/README.md
+index 840d94e7..e05c8e95 100644
+--- a/integrations/nemo-gym/README.md
++++ b/integrations/nemo-gym/README.md
+@@ -319,10 +319,12 @@ caller-owned `client=`, because that client has one channel for both.
+ 
+ Gym's `preserve_background_services=True` is an ordinary `exec` here, and that is correct: a
+ service that a command starts in the background keeps running after the command returns, also
+-past the command's `timeout_s`. The service must redirect its stdout and stderr, as Gym requires
+-on each provider (`nohup server > /tmp/server.log 2>&1 < /dev/null &`). A background process that
+-keeps the command's stdout or stderr open holds the command until its timeout, and the timeout
+-kills the command's process group, the service included. One sandbox runs at most 10 commands at
++past the command's `timeout_s`. Redirect the stdout and stderr of the service, as Gym requires
++on each provider (`nohup server > /tmp/server.log 2>&1 < /dev/null &`). With a guest from before
++#235, a background process that keeps the command's stdout or stderr open holds the command until
++its timeout, and the timeout kills the command's process group, the service included. With a newer
++guest the command returns about a quarter of a second after it exits, and the guest drops what the
++service writes to that stdout or stderr later. One sandbox runs at most 10 commands at
+ a time (the guest's limit); a command past it returns `error_type="sandbox"`.
+ 
+ ### Services inside the sandbox: the NeMo runtime layer
+diff --git a/integrations/nemo-gym/src/nemo_gym_substrate/provider.py b/integrations/nemo-gym/src/nemo_gym_substrate/provider.py
+index 00de8b6c..0f6abf47 100644
+--- a/integrations/nemo-gym/src/nemo_gym_substrate/provider.py
++++ b/integrations/nemo-gym/src/nemo_gym_substrate/provider.py
+@@ -598,8 +598,9 @@ async def exec(
+ 
+         argv = ["sh", "-c", command]
+         # The guest enforces the deadline itself and kills the process group
+-        # with SIGKILL when it elapses, so a runaway process never outlives the
+-        # call that started it and the image needs no `timeout` binary. `is not
++        # with SIGKILL when it elapses, so a command that runs on never
++        # outlives its call and the image needs no `timeout` binary. A child
++        # that the command left in the background does outlive it. `is not
+         # None` so an explicit 0 means "shortest deadline", not "unlimited".
+         guest_timeout = (
+             None if timeout_s is None else max(_MIN_GUEST_TIMEOUT_S, float(timeout_s))
+diff --git a/integrations/uni-agent/src/uni_agent_substrate/provider.py b/integrations/uni-agent/src/uni_agent_substrate/provider.py
+index 1fe4f7bf..0d8d0e8e 100644
+--- a/integrations/uni-agent/src/uni_agent_substrate/provider.py
++++ b/integrations/uni-agent/src/uni_agent_substrate/provider.py
+@@ -897,8 +897,8 @@ class AteEnvShell:
+ 
+     Each ``run`` executes one ``bash -c`` command that first restores the working
+     directory and exported variables saved by the previous command, then saves them
+-    again, so ``cd`` and ``export`` persist across tool calls. Background jobs and
+-    shell functions do not survive between commands.
++    again, so ``cd`` and ``export`` persist across tool calls. The job table of
++    the shell and shell functions do not survive between commands.
+     """
+ 
+     def __init__(self, sandbox: AteEnvSandbox, *, cwd: str, env: dict[str, str]) -> None:
+diff --git a/internal/telemetry/metrics.go b/internal/telemetry/metrics.go
+index 1f99e468..a95d7780 100644
+--- a/internal/telemetry/metrics.go
++++ b/internal/telemetry/metrics.go
+@@ -433,8 +433,11 @@ func (c *environmentsCollector) refresh(src EnvironmentSource) {
+ 	c.refreshing = false
+ }
+ 
+-// MetricGuestProcessDurationSeconds is the one family ate-env-guest serves.
+-const MetricGuestProcessDurationSeconds = "ate_env_guest_process_duration_seconds"
++// The families ate-env-guest serves.
++const (
++	MetricGuestProcessDurationSeconds     = "ate_env_guest_process_duration_seconds"
++	MetricGuestProcessOutputDetachedTotal = "ate_env_guest_process_output_detached_total"
++)
+ 
+ // GuestDefinitions lists the families ate-env-guest serves with
+ // --enable-metrics, in documentation order.
+@@ -447,6 +450,15 @@ var GuestDefinitions = []Definition{
+ 		Labels:  []string{"exit_class"},
+ 		Buckets: SecondsBuckets,
+ 	},
++	{
++		Name: MetricGuestProcessOutputDetachedTotal,
++		Type: TypeCounter,
++		Help: "Output streams (stdout and stderr count separately) that had not reached end of file when the guest reported the exit of their process, for a process started without a PTY. " +
++			"The guest drops what is written to such a stream later, so the output of the command can lack its end. " +
++			"reason is grace (the stream was still open at the end of the output grace, 250 ms unless --output-exit-grace sets another one, which a descendant of the process causes when it holds the stream) or drain_limit (the read of the stream at the exit copied its limit of 1 MiB and stopped). " +
++			"A stream that a descendant holds and never writes to counts too. The guest logs each one with the process id. The command is never a label.",
++		Labels: []string{"reason"},
++	},
+ }
+ 
+ // GuestMetrics holds the ate-env-guest collectors on a private registry. A
+@@ -454,21 +466,28 @@ var GuestDefinitions = []Definition{
+ type GuestMetrics struct {
+ 	registry        *prometheus.Registry
+ 	processDuration *prometheus.HistogramVec
++	outputDetached  *prometheus.CounterVec
+ }
+ 
+-// NewGuestMetrics creates the ate-env-guest family on a new private registry,
+-// with a series per exit class so all four show before the first exit.
++// NewGuestMetrics creates the ate-env-guest families on a new private
++// registry, with a series per exit class and per reason so all show before
++// the first exit.
+ func NewGuestMetrics() *GuestMetrics {
+-	d := GuestDefinitions[0]
++	d, o := GuestDefinitions[0], GuestDefinitions[1]
+ 	m := &GuestMetrics{
+ 		registry:        prometheus.NewRegistry(),
+ 		processDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: d.Name, Help: d.Help, Buckets: d.Buckets}, d.Labels),
++		outputDetached:  prometheus.NewCounterVec(prometheus.CounterOpts{Name: o.Name, Help: o.Help}, o.Labels),
+ 	}
+-	m.registry.MustRegister(m.processDuration)
++	m.registry.MustRegister(m.processDuration, m.outputDetached)
+ 	// The exit classes of guest/process (ExitClassZero and siblings).
+ 	for _, c := range []string{"zero", "nonzero", "signal", "timeout"} {
+ 		m.processDuration.WithLabelValues(c)
+ 	}
++	// The reasons of guest/process (OutputDetachGrace and sibling).
++	for _, r := range []string{"grace", "drain_limit"} {
++		m.outputDetached.WithLabelValues(r)
++	}
+ 	return m
+ }
+ 
+@@ -488,6 +507,15 @@ func (m *GuestMetrics) ObserveProcess(d time.Duration, exitClass string) {
+ 	m.processDuration.WithLabelValues(exitClass).Observe(d.Seconds())
+ }
+ 
++// CountOutputDetached records one output stream that the guest left before
++// its end of file; it fits guest.Config.OnProcessOutputDetached.
++func (m *GuestMetrics) CountOutputDetached(reason string) {
++	if m == nil {
++		return
++	}
++	m.outputDetached.WithLabelValues(reason).Inc()
++}
++
+ // MetricReporterPollDurationSeconds is the one family ate-env-reporter serves.
+ const MetricReporterPollDurationSeconds = "ate_env_reporter_poll_duration_seconds"
+ 
+diff --git a/internal/telemetry/metrics_test.go b/internal/telemetry/metrics_test.go
+index 4dba11aa..0c3367d6 100644
+--- a/internal/telemetry/metrics_test.go
++++ b/internal/telemetry/metrics_test.go
+@@ -441,17 +441,22 @@ func TestEnvironmentsCacheTTL(t *testing.T) {
+ 	}
+ }
+ 
+-// The guest registry serves its one family with every exit class, and
+-// records an exit in its class.
++// The guest registry serves its two families with every exit class and
++// every reason, records an exit in its class, and counts an output stream
++// that the guest left before its end of file under its reason (WF-26).
+ func TestGuestMetrics(t *testing.T) {
+ 	m := NewGuestMetrics()
+ 	m.ObserveProcess(1500*time.Millisecond, "nonzero")
++	m.CountOutputDetached("grace")
++	m.CountOutputDetached("grace")
++	m.CountOutputDetached("drain_limit")
+ 	mfs, err := m.Registry().Gather()
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	if len(mfs) != 1 || mfs[0].GetName() != MetricGuestProcessDurationSeconds {
+-		t.Fatalf("guest families = %v, want only %s", mfs, MetricGuestProcessDurationSeconds)
++	// Gather sorts the families by name.
++	if len(mfs) != 2 || mfs[0].GetName() != MetricGuestProcessDurationSeconds || mfs[1].GetName() != MetricGuestProcessOutputDetachedTotal {
++		t.Fatalf("guest families = %v, want only %s and %s", mfs, MetricGuestProcessDurationSeconds, MetricGuestProcessOutputDetachedTotal)
+ 	}
+ 	classes := map[string]uint64{}
+ 	for _, metric := range mfs[0].GetMetric() {
+@@ -461,8 +466,22 @@ func TestGuestMetrics(t *testing.T) {
+ 	if !reflect.DeepEqual(classes, want) {
+ 		t.Errorf("exit_class counts = %v, want %v", classes, want)
+ 	}
++	reasons := map[string]float64{}
++	for _, metric := range mfs[1].GetMetric() {
++		if name := metric.GetLabel()[0].GetName(); name != "reason" {
++			t.Errorf("%s has the label %q, want reason", MetricGuestProcessOutputDetachedTotal, name)
++		}
++		reasons[metric.GetLabel()[0].GetValue()] = metric.GetCounter().GetValue()
++	}
++	if wantReasons := map[string]float64{"grace": 2, "drain_limit": 1}; !reflect.DeepEqual(reasons, wantReasons) {
++		t.Errorf("reason counts = %v, want %v", reasons, wantReasons)
++	}
++	if fresh, err := NewGuestMetrics().Registry().Gather(); err != nil || len(fresh) != 2 || len(fresh[1].GetMetric()) != 2 {
++		t.Errorf("a new guest registry serves %v (%v), want both reasons of %s before the first count", fresh, err, MetricGuestProcessOutputDetachedTotal)
++	}
+ 	var nilM *GuestMetrics
+ 	nilM.ObserveProcess(time.Second, "zero")
++	nilM.CountOutputDetached("grace")
+ }
+ 
+ // FS-15: the reporter registry serves its one family with both statuses, and
+diff --git a/proto/ateenv/v1alpha/guest.pb.go b/proto/ateenv/v1alpha/guest.pb.go
+index 4dd51981..08e8c770 100644
+--- a/proto/ateenv/v1alpha/guest.pb.go
++++ b/proto/ateenv/v1alpha/guest.pb.go
+@@ -725,7 +725,10 @@ type ProcessOutput_Stderr struct {
+ }
+ 
+ type ProcessOutput_Exit struct {
+-	// Final message: the process has exited and all output has been delivered.
++	// Final message: the process has exited and the output the guest spooled
++	// has been delivered. Output that a descendant of the process writes
++	// after the guest recorded the exit is not part of it (see
++	// StreamProcessOutput).
+ 	// Absent if the stream ends while the process is still running (follow=false).
+ 	Exit *Process `protobuf:"bytes,3,opt,name=exit,proto3,oneof"`
+ }
+diff --git a/proto/ateenv/v1alpha/guest.proto b/proto/ateenv/v1alpha/guest.proto
+index 199299d3..75fa8c49 100644
+--- a/proto/ateenv/v1alpha/guest.proto
++++ b/proto/ateenv/v1alpha/guest.proto
+@@ -48,12 +48,17 @@ service ProcessService {
+   rpc GetProcess(GetProcessRequest) returns (Process);
+ 
+   // StreamProcessOutput streams stdout and stderr from a process. Once the
+-  // process has exited and all output has been delivered, the stream ends
+-  // with a final exit message carrying the finished Process. Following with
+-  // no interest in output (offsets past the end of the spool) is the way to
+-  // wait for a process to exit. When the guest prunes an exited process
+-  // before the stream reads all its output, the stream fails with NOT_FOUND
+-  // and sends no exit message, as a new stream for that process does.
++  // process has exited and the output the guest spooled has been delivered,
++  // the stream ends with a final exit message carrying the finished Process.
++  // The guest spools the output until it records the exit. It waits only a
++  // short time (250 ms by default for a process without a PTY) for a
++  // descendant that still holds the stdout or stderr of the process. It then
++  // reads what each still holds, about 1 MiB at most, and it drops the rest
++  // and what that descendant writes later. Following with no interest in
++  // output (offsets past the end of the spool) is the way to wait for a
++  // process to exit. When the guest prunes an exited process before the
++  // stream reads all its output, the stream fails with NOT_FOUND and sends
++  // no exit message, as a new stream for that process does.
+   rpc StreamProcessOutput(StreamProcessOutputRequest) returns (stream ProcessOutput);
+ 
+   // WriteProcessInput feeds bytes to the stdin of a process started with
+@@ -237,7 +242,10 @@ message ProcessOutput {
+     bytes stdout = 1;
+     // A chunk of standard error.
+     bytes stderr = 2;
+-    // Final message: the process has exited and all output has been delivered.
++    // Final message: the process has exited and the output the guest spooled
++    // has been delivered. Output that a descendant of the process writes
++    // after the guest recorded the exit is not part of it (see
++    // StreamProcessOutput).
+     // Absent if the stream ends while the process is still running (follow=false).
+     Process exit = 3;
+   }
+diff --git a/proto/ateenv/v1alpha/guest_grpc.pb.go b/proto/ateenv/v1alpha/guest_grpc.pb.go
+index c14f50c2..e6b85826 100644
+--- a/proto/ateenv/v1alpha/guest_grpc.pb.go
++++ b/proto/ateenv/v1alpha/guest_grpc.pb.go
+@@ -65,12 +65,17 @@ type ProcessServiceClient interface {
+ 	// GetProcess returns the current state of a process.
+ 	GetProcess(ctx context.Context, in *GetProcessRequest, opts ...grpc.CallOption) (*Process, error)
+ 	// StreamProcessOutput streams stdout and stderr from a process. Once the
+-	// process has exited and all output has been delivered, the stream ends
+-	// with a final exit message carrying the finished Process. Following with
+-	// no interest in output (offsets past the end of the spool) is the way to
+-	// wait for a process to exit. When the guest prunes an exited process
+-	// before the stream reads all its output, the stream fails with NOT_FOUND
+-	// and sends no exit message, as a new stream for that process does.
++	// process has exited and the output the guest spooled has been delivered,
++	// the stream ends with a final exit message carrying the finished Process.
++	// The guest spools the output until it records the exit. It waits only a
++	// short time (250 ms by default for a process without a PTY) for a
++	// descendant that still holds the stdout or stderr of the process. It then
++	// reads what each still holds, about 1 MiB at most, and it drops the rest
++	// and what that descendant writes later. Following with no interest in
++	// output (offsets past the end of the spool) is the way to wait for a
++	// process to exit. When the guest prunes an exited process before the
++	// stream reads all its output, the stream fails with NOT_FOUND and sends
++	// no exit message, as a new stream for that process does.
+ 	StreamProcessOutput(ctx context.Context, in *StreamProcessOutputRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ProcessOutput], error)
+ 	// WriteProcessInput feeds bytes to the stdin of a process started with
+ 	// stdin enabled. Multiple calls may be made over the life of a process;
+@@ -184,12 +189,17 @@ type ProcessServiceServer interface {
+ 	// GetProcess returns the current state of a process.
+ 	GetProcess(context.Context, *GetProcessRequest) (*Process, error)
+ 	// StreamProcessOutput streams stdout and stderr from a process. Once the
+-	// process has exited and all output has been delivered, the stream ends
+-	// with a final exit message carrying the finished Process. Following with
+-	// no interest in output (offsets past the end of the spool) is the way to
+-	// wait for a process to exit. When the guest prunes an exited process
+-	// before the stream reads all its output, the stream fails with NOT_FOUND
+-	// and sends no exit message, as a new stream for that process does.
++	// process has exited and the output the guest spooled has been delivered,
++	// the stream ends with a final exit message carrying the finished Process.
++	// The guest spools the output until it records the exit. It waits only a
++	// short time (250 ms by default for a process without a PTY) for a
++	// descendant that still holds the stdout or stderr of the process. It then
++	// reads what each still holds, about 1 MiB at most, and it drops the rest
++	// and what that descendant writes later. Following with no interest in
++	// output (offsets past the end of the spool) is the way to wait for a
++	// process to exit. When the guest prunes an exited process before the
++	// stream reads all its output, the stream fails with NOT_FOUND and sends
++	// no exit message, as a new stream for that process does.
+ 	StreamProcessOutput(*StreamProcessOutputRequest, grpc.ServerStreamingServer[ProcessOutput]) error
+ 	// WriteProcessInput feeds bytes to the stdin of a process started with
+ 	// stdin enabled. Multiple calls may be made over the life of a process;

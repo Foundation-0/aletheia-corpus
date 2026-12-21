@@ -1,43 +1,23 @@
-# Delta Summary — 2026-12-21T01:58:57Z
+# LPI-140 Delta Summary — fc & atlas-lean
+Baseline `2026-12-20T23:59:33Z` → now `2026-12-21T07:59:09Z` (~8h sweep)
 
-Window: `2026-12-20T23:59:33Z` → `2026-12-21T01:58:57Z`
+## Exact counts
+- fc: 0 new commits | 3 newly merged PRs | 37 newly opened | open PRs 1646 (+9)
+- atlas: 0 new commits | 0 newly merged PRs | 0 newly opened | open PRs 24864 (-1; earlier baseline 23,447)
 
-**google-deepmind/formal-conjectures** — new commits: 0, newly merged PRs: 3, open PRs updated: 8 (new: 1), total open: 1605
-**facebookresearch/atlas-lean** — new commits: 0, newly merged PRs: 0, open PRs updated: 100 (new: 1), total open: 24865
+## Collision Alerts: 0
+No commit/PR touches any active Erdős target (#151,#195,#243,#273,#311,#361,#600,#616,#628,#642,#644,#686,#1056,#1082).
 
-**Collision Alerts: 0**
+## Top high-signal items
+Merged (fc):
+- #7725 docs(OEIS/111291): cite claimed proof of colton_conjecture and fix a theorem number
+- #8049 feat(Kourovka/20_15): add Problem 20.15
+- #3807 feat: Formalize Degree-1 Fourier Weight Conjecture (O'Donnell)
+Open PRs of note (fc): #11047 (Erdős 738 solved), #11045 (Erdős 611 parts solved), #11038 (Hickerson maximal solution), #10944 (multi-color Ramsey monotonicity), #10957 (OrdinalGraphRamsey), #10983 (Zauner + Belnap multilattice)
+Open PRs of note (atlas): #53504 (Wirsing constant bound), #38924 (kernel homomorphism-density undecidability), #53574 (isoradial graph/rhombic lattice), #39003 (indefinite quadratic Fourier transform)
 
-## Top High-Signal Items
-
-- [new open] google-deepmind/formal-conjectures PR #10994: feat(ErdosProblems): add Erdős Problem 1012 and link PALOMAR-2026-12-20-000115 (TWildberger)
-- [new open] facebookresearch/atlas-lean PR #61526: Filled cofiber squares, pasting and coefficient cubes (toskua)
-- [merged] google-deepmind/formal-conjectures PR #7725: docs(OEIS/111291): cite claimed proof of colton_conjecture and fix a theorem number (leandrejack-afk)
-- [merged] google-deepmind/formal-conjectures PR #8049: feat(Kourovka/20_15): add Problem 20.15 (sunnylovelyday)
-- [merged] google-deepmind/formal-conjectures PR #3807: feat: Formalize Degree-1 Fourier Weight Conjecture (O'Donnell) (AlexeyMilovanov)
+Note: pillar keyword hits are noisy (e.g. generic "lattice"); 0 target collisions is the authoritative signal.
 
 ## Next-sweep watermark
-```json
-{
-  "baseline": "2026-12-20T23:59:33Z",
-  "generated": "2026-12-21T01:58:57Z",
-  "previous_generated": "2026-12-20T23:59:33Z",
-  "repos": {
-    "fc": {
-      "repo": "google-deepmind/formal-conjectures",
-      "latest_main_sha": "280e5a84ca27025aa43f8cc96d3ff972b7f4a3d6",
-      "latest_merged_pr": 8049,
-      "latest_open_pr": 10994,
-      "total_open_prs": 1605,
-      "timestamp": "2026-12-21T01:58:57Z"
-    },
-    "atlas": {
-      "repo": "facebookresearch/atlas-lean",
-      "latest_main_sha": "696b1189bef69016b9ea711fa068979f635f58c8",
-      "latest_merged_pr": null,
-      "latest_open_pr": 61526,
-      "total_open_prs": 24865,
-      "timestamp": "2026-12-21T01:58:57Z"
-    }
-  }
-}
-```
+- fc: main `280e5a84ca27`, merged PR 8049, open PR 11047, total open 1646, ts 2026-12-21T07:59:09Z
+- atlas: main `696b1189bef6`, merged PR None, open PR 61526, total open 24864, ts 2026-12-21T07:59:09Z

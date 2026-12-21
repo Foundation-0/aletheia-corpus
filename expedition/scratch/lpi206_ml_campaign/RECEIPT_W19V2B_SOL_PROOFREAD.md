@@ -1,0 +1,16 @@
+# W19V2B SOL proofread receipt (20 December 2026)
+- Audit complete in `interp_headline_paper_v2/`. Initial gate: 12 failures, 124 A8 warnings.
+- Rewrote abstract, introduction, operator resolution, live results, transfer and conclusion. Removed A4 cliché, A6 handles' mention prefixes and duplicate URL. Split long prose, aligned British spelling and references.
+- Verified all H1/H2/H3 numbers against receipts and archived JSON. TANG_KRON KL 0.116443/0.118210, gains 5.58%/5.71%, 5.30×/5.38× over RTN, FP32 correct totals 140/142 and 141/142.
+- Clarified finite-epsilon radial suppression (predicted medians 3.01e-16 B, 3.83e-16 I), Hellinger radius 2 and curvature 1/4, two exact obstructions, 345 zero-float rational checks (quant PR 207, 698cb122a840).
+- Corrected full activation second moment versus covariance and unit-row-weight shuffled controls. Preserved speedrun transfer (train PR 6, 4ea6b93) and single-tensor CPU scope.
+- Regenerated synchronised TeX and checked all 21 citation/BibTeX keys, 12 numbered tables plus scope table, and six figures. TeX source was regenerated, with PDF rendered through Chromium.
+- Extended fail-closed gate for SVG/XML, decoded JSON and HTML prose, raw source hygiene and PDF duplicate/mention/double-hyphen checks. Gate regression suite: 70/70 PASS.
+- SVG regeneration: 3/3 byte-identical across `-I -B`, `-I -O -B`, `-I -B -W error` (six SVGs); output digest `ed65ffe35e8a34d6492382aee7826d3c52a311c5b7879aebac4b314f981071db`.
+- Final `verify_apros_gate.py --dupes` (aletheia-gpu Python `-I -B`): exit 0, 11/11 PASS (MD, TeX, HTML, PDF, six SVGs, metadata JSON).
+- Exact summary: `summary: 0 failure(s), 66 warning(s) | A8=66` (paragraph-length warnings only: MD 16, TeX 37, HTML 12, JSON 1).
+- A1/A2/A3/A4/A5/A6/A7 = 0 each, including zero em dashes, spaced en dashes, spaced double hyphens, AI tells, host paths/internal IDs, mentions and duplicate references.
+- Rebuilt via `build_pdf.py`: 22 letter pages, 960 vector drawings, cover 720px wide. KaTeX 301 expressions/0 errors. PDF raw-TeX leaks 0 (`\frac`, `\operatorname`, `\sum`, `$$`, `\sqrt`, `\begin{`).
+- PDF SHA-256: `bed2072319f6536287616bb479f05197311447856059b4699a55a2a1316b775d`
+- Cover SHA-256: `9e3cef68171e3e6541db8bd0e6c08bb48ae194d21196ecd842e8ac86465646f0`
+- `ALPHAXIV_V2_META.json` contains exact title, one-paragraph paper abstract and authors ["Ahraz Arifuddin"]. Gated, ready for PI review.

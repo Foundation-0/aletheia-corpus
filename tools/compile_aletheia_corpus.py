@@ -74,6 +74,7 @@ CORE_AGENTS: tuple[tuple[str, str], ...] = (
 
 EXCLUDED_DIR_NAMES: frozenset[str] = frozenset({
     ".git",
+    ".ssh",
     ".lake",
     "node_modules",
     "__pycache__",
@@ -577,6 +578,8 @@ def is_excluded_secret_filename(name: str) -> bool:
     """Return True if `name` is a credential/key filename that must NEVER be read or archived."""
     low = name.lower()
     if low in EXCLUDED_SECRET_FILENAMES:
+        return True
+    if low.startswith(("id_rsa", "id_ed25519", "id_ecdsa", "id_dsa")):
         return True
     if low.startswith(".env."):
         return True
@@ -2394,6 +2397,9 @@ class CorpusBuilder:
         self._compile_expedition()
         self._compile_publish_branches_index()
         self._compile_torus_knot_analysis()
+        outside_root = self.corpus_root / "outside"
+        if outside_root.is_dir():
+            self._copy_filtered_tree(outside_root, "outside", "outside")
 
         # Sort compiled records deterministically
         self.records.sort(key=lambda r: r.rel_path)
@@ -2611,7 +2617,8 @@ class CorpusBuilder:
             "publish-branches-index": "Exact `git diff <base>...HEAD` patches & commit metadata for every public local PR branch in `publish/` (strictly excluding `private-publish/` & private-org remotes)",
             "torus-knot-analysis": "Reflexive magnetic-field / torus-knot tracks (`track-s19a`..`track-s19d`)",
         }
-        for sec in MANAGED_TOP_DIRS:
+        section_desc["outside"] = "Preserved external pulse-check evidence, scrubbed and hashed"
+        for sec in (*MANAGED_TOP_DIRS, "outside"):
             st = section_stats.get(sec, {"files": 0, "bytes": 0})
             readme_lines.append(
                 f"| `{sec}/` | `{st['files']}` | `{st['bytes'] / (1024 * 1024):.2f}` | {section_desc[sec]} |"
@@ -2684,7 +2691,7 @@ class CorpusBuilder:
             "excluded_secret_filenames": sorted(EXCLUDED_SECRET_FILENAMES),
             "excluded_secret_suffixes": list(EXCLUDED_SECRET_SUFFIXES),
             "excluded_counts": dict(sorted(self.excluded_counts.items())),
-            "section_summary": {k: section_stats.get(k, {"files": 0, "bytes": 0}) for k in MANAGED_TOP_DIRS},
+            "section_summary": {k: section_stats.get(k, {"files": 0, "bytes": 0}) for k in (*MANAGED_TOP_DIRS, "outside")},
             "total_files_in_manifest": len(manifest_files),
             "total_uncompressed_bytes": total_bytes_all,
             "max_single_file_bytes": max(int(e["size_bytes"]) for e in manifest_files),

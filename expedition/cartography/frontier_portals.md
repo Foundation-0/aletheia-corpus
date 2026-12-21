@@ -6412,3 +6412,42 @@ Batch B receipt supplies names rather than canonical URLs for entries 6–12; id
 - [autoprize.org/docs](https://autoprize.org/docs): API/MCP reference; [matmul prize](/challenge) $1,000 FP32 GEMM vs OpenBLAS, closes 2027-01-01, 20,942 entries; [additional challenges](/challenges): 7,646 Lean 4.36.0 specs, 2,185 open (2,180 Linux Kernel Verification + Raft/PBFT/red-black-delete/Montgomery-REDC/TLS1.3-Dolev-Yao); MCP Open Problems Registry `mcp.autoprize.org/mcp` (~3,000 problems).
 - Raw snapshots + full inventory: `scratch/portals/autoprize/raw/`; SOP-19 hits: `scratch/portals/autoprize/interpose_hits.json`.
 - Law-5 verdict vs verified corpus: **NO_HIGH_LEVERAGE_MATCH** (0 IMMEDIATE_SOLVE / 0 STRONG_ADVANTAGE / 1 WATCH_ONLY / 5 SKIP). No external submission (SOP-23 intact). [Report](../scratch/portals/autoprize/REPORT_W18_AUTOPRIZE_EXCAVATION.md) · [Receipt](../scratch/portals/autoprize/RECEIPT_W18_AUTOPRIZE.md).
+
+### LPI-236 — Eight-portal drop, Batch C source excavation
+- https://github.com/ai4s-research/awesome-diffusion-llm — PENDING Batch A.
+- https://presenc.ai/research/diffusion-language-models-landscape-2026 — PENDING Batch A.
+- https://arxiv.org/abs/2610.33391 — PENDING Batch B.
+- https://github.com/meta-models/muse-inference — PENDING Batch B.
+- https://github.com/jesdga95/basalt — PENDING Batch B.
+- https://github.com/gke-labs/env-rl — ALIVE Batch C source excavation; see `scratch/lpi206_ml_campaign/REPORT_W21_LPI215_BATCH_C_DEEP.md`.
+- https://github.com/RitOnchain/awesome-free-fable — ALIVE Batch C source excavation; see deep report.
+- https://github.com/magnitudedev/magnitude — ALIVE Batch C source excavation; see deep report.
+
+
+### LPI-237 · LPI-217 Batch D portal registration and D2 attention-window excavation (2026-12-21) [ALIVE]
+
+- Portal 723: [Macro architecture blog](https://erstinan.github.io/blog/macro/) | D1 | PENDING separate D1 excavation.
+- Portal 724: [Macro companion paper](https://arxiv.org/html/2605.04418v2) | D1 | PENDING separate D1 excavation.
+- Portal 725: [Fermion Research home](https://fermionresearch.com/) | D1 | PENDING separate D1 excavation.
+- Portal 726: [GPT-2 in 2265 steps](https://fermionresearch.com/research/gpt-2-in-2265-steps/) | D1 | PENDING separate D1 excavation.
+- Portal 727: [Eigen-SWA source](https://github.com/fermionresearch/eigen-swa) | D1 | PENDING separate D1 excavation.
+- Portal 728: [Convex Dominance I](https://arxiv.org/pdf/2602.07145) | D2 | Full v1 paper, last-iterate LR scaling.
+- Portal 729: [Track 1 window curriculum](https://github.com/KellerJordan/modded-nanogpt/pull/421) | D2 | OPEN; 12 paired seeds, 40.207s / 3.277167.
+- Portal 730: [Joint scaling laws](https://arxiv.org/pdf/2607.27731) | D2 | Full v1 paper, reciprocal batch allocation.
+- Portal 731: [Track 2 minimax window curriculum](https://github.com/KellerJordan/modded-nanogpt/pull/427) | D2 | OPEN; 8 paired nodes, 1027.593s / 2.91855.
+
+- D2 report: scratch/lpi206_ml_campaign/REPORT_W21_LPI217_BATCH_D2_NANOGPT.md; raw source bundle: scratch/lpi206_ml_campaign/batch_d2_sources/. D1 pending separate excavation; Stage-1 tests proposed.
+
+
+### W21 Batch E | SOP-18 Depth-2 nested portals (2026-12-21) [ALIVE]
+
+- Portal 732: [JoDD](https://arxiv.org/html/2612.29437v1) | Batch A child | Full v1 HTML/PDF; frozen rank-16 joint CRF, exact normalization and sampling; Stage-1 frozen head, diversity recovery unverified.
+- Portal 733: [PACT](https://arxiv.org/html/2611.04152v1) | Batch A child | Full v1 HTML/PDF; sampled-token prefix certificate and spacing, singleton exception; zero-training absorbing sampler transfer proposed.
+- Portal 734: [Denoising Residuals](https://arxiv.org/html/2612.11920v1) | Batch A child | Full v1 HTML/PDF; subtract state/progress clock from preceding raw attention snapshot; DiffusionVL calibration proposed.
+- Portal 735: [ErstinAn/bd3lms](https://github.com/ErstinAn/bd3lms/tree/1c3e8f43d88dfbcee5ff2aa6932a9e74b31ae1d7) | D1 child | Full clone; upstream-identical main, 0 open PRs; reuse native mask/kernel/cache.
+- Portal 736: [ErstinAn/HDLM](https://github.com/ErstinAn/HDLM/tree/1f50d3520b8adc7dba24dacacc1fd7a491a6f819) | D1 child | Full clone; upstream-identical main, 0 open PRs; semantic cluster corruption schedule, checkpoint-specific.
+- Portal 737: [ErstinAn/titanprecond](https://github.com/ErstinAn/titanprecond/tree/e154c667fbc6460520eee1ca882b521a3825aa72) | D1 child | Full clone, 7 branches, 0 open PRs; MACRO training optimizer, no public diffusion integration found.
+- Portal 738: [Fermion One-eighth the bits](https://fermionresearch.com/research/one-eighth-the-bits/) | D1 child | Full HTML; ternary QAT sign occupancy, separate lossless transport and resident size; linked FV5 dual-scale bit planes, matched PTQ comparisons absent.
+- Portal 739: [Fermion Neutrino-8B](https://fermionresearch.com/research/neutrino-8b/) | D1 child | Full HTML; Qwen3-derived architecture, QAT and behavior stages, native speed and greedy draft evidence; training hyperparameters undisclosed.
+
+- Batch E report: [REPORT_W21_BATCH_E_DEPTH2_PORTALS.md](../scratch/lpi206_ml_campaign/REPORT_W21_BATCH_E_DEPTH2_PORTALS.md). Raw source bundle and SOP-19 receipts: `scratch/lpi206_ml_campaign/batch_e_sources/`. Two Stage-1 matched-null experiments proposed, no transfer promoted as experimentally verified.

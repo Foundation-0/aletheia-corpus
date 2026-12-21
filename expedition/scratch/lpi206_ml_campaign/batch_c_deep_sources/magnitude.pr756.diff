@@ -1,0 +1,135 @@
+diff --git a/.changeset/fix-static-search-device-reads.md b/.changeset/fix-static-search-device-reads.md
+new file mode 100644
+index 0000000000..a9445eed90
+--- /dev/null
++++ b/.changeset/fix-static-search-device-reads.md
+@@ -0,0 +1,5 @@
++---
++"@magnitudedev/cli": patch
++---
++
++Refuse a static search, walk or validation of a native declaration whose `where` reads a device property as `Unbound`, instead of trying every static assignment: the tuning pin test and coverage search statics on the backend floor.
+diff --git a/inference/engine/executor/src/native/tuning/pinned.rs b/inference/engine/executor/src/native/tuning/pinned.rs
+index cda2a0c747..b117051e49 100644
+--- a/inference/engine/executor/src/native/tuning/pinned.rs
++++ b/inference/engine/executor/src/native/tuning/pinned.rs
+@@ -276,10 +276,11 @@ mod tests {
+     /// under the declared defaults, a replay of a configuration recorded at
+     /// other values, and a replay that recorded none of it. The pinned
+     /// configuration keeps its statics alone. Each implementation is the
+-    /// one tuning resolves, at its element bindings (a declaration whose
+-    /// `where` reads its weights' forms, `form(QW, PACK)`, admits nothing
+-    /// unbound), keyed at statics its own search admits, so the test
+-    /// follows its declaration's statics.
++    /// one tuning resolves, at its element bindings on the Metal floor (a
++    /// declaration whose `where` reads its weights' forms, `form(QW, PACK)`,
++    /// or the device, `device.tensor_ops`, admits nothing unbound), keyed at
++    /// statics its own search admits, so the test follows its declaration's
++    /// statics.
+     #[test]
+     fn a_unit_fixed_at_a_parameter_resolves_under_every_pin() {
+         // What a decision was, where it was not the one expected.
+@@ -288,11 +289,7 @@ mod tests {
+             Ok(Pinned::Tune) => "tune".to_owned(),
+             Ok(Pinned::Chosen(_, choice)) => format!("{choice:?}"),
+         };
+-        let check = |implementation: NativeImplementation, key: TuningKey, (name, value): (&str, u64), other: u64| {
+-            let implementation = implementation
+-                .device_independent()
+-                .expect("the declaration reads no device property")
+-                .owned();
++        let check = |implementation: OnDevice, key: TuningKey, (name, value): (&str, u64), other: u64| {
+             let defaults = Installed::of(TuningPin::Defaults);
+             let decided = decide(&defaults, &key, &implementation);
+             let Ok(Pinned::Chosen(chosen, PinnedChoice::Defaults)) = decided else {
+@@ -333,11 +330,13 @@ mod tests {
+                 panic!("{} runs its default where another build's configuration was recorded: {}", key.0, what(&decided));
+             };
+         };
+-        let metal = |implementation: Result<Option<std::sync::Arc<NativeImplementation>>, _>| (*implementation.unwrap().unwrap()).clone();
++        let metal = |implementation: Result<Option<std::sync::Arc<NativeImplementation>>, _>| {
++            implementation.unwrap().unwrap().at_device(&seismic::device::BackendFloor(BackendName::Metal))
++        };
+         // A unit's key at the first statics its implementation admits (its
+         // own search, so the key follows the declaration's statics) and
+         // the parameter its call site fixes.
+-        let at = |entry: &'static str, implementation: &NativeImplementation, fixed: (&str, u64)| {
++        let at = |entry: &'static str, implementation: &OnDevice, fixed: (&str, u64)| {
+             let statics = implementation.search_statics(&[]).unwrap().expect("the implementation admits some statics");
+             let statics = statics.statics().iter().map(|(name, &value)| (name.as_str(), value)).collect::<Vec<_>>();
+             key(entry, &statics, &[fixed])
+diff --git a/inference/seismic/lang/src/checked.rs b/inference/seismic/lang/src/checked.rs
+index 8276006497..7869b6f87b 100644
+--- a/inference/seismic/lang/src/checked.rs
++++ b/inference/seismic/lang/src/checked.rs
+@@ -1739,14 +1739,24 @@ impl NativeImplementation {
+     }
+ 
+     /// Whether the configurations of the implementation are those of every
+-    /// formation of it: its `where` reads no element, as it does once
+-    /// instantiated at its bindings ([`Self::at_elements`]). Otherwise which
+-    /// configurations are admissible depends on the bindings, and
+-    /// enumerating or validating them is `Unbound`.
++    /// formation of it on every device: its `where` reads no element, as it
++    /// does once instantiated at its bindings ([`Self::at_elements`]), and no
++    /// device property, as it does once bound on a device
++    /// ([`Self::at_device`]). Otherwise which configurations are admissible
++    /// depends on the bindings or the device, and enumerating or validating
++    /// them is `Unbound`.
+     fn enumerable(&self) -> Result<(), NativeSpecializationError> {
+-        match self.constraint.as_ref().and_then(NativeCondition::element_read) {
++        let Some(constraint) = &self.constraint else {
++            return Ok(());
++        };
++        if let Some((element, query)) = constraint.element_read() {
++            return Err(NativeSpecializationError::Unbound(query.spelled(element)));
++        }
++        let mut devices = Vec::new();
++        constraint.device_reads(&mut devices);
++        match devices.first() {
+             None => Ok(()),
+-            Some((element, query)) => Err(NativeSpecializationError::Unbound(query.spelled(element))),
++            Some(name) => Err(NativeSpecializationError::Unbound(format!("device.{name}"))),
+         }
+     }
+ 
+@@ -3439,9 +3449,10 @@ pub enum NativeSpecializationError {
+         low: u64,
+         high: u64,
+     },
+-    /// The `where` condition reads an element (this read), so the
+-    /// configurations are those of the implementation at its bindings
+-    /// ([`NativeImplementation::at_elements`]), not of the declaration.
++    /// The `where` condition reads an element or a device property (this
++    /// read), so the configurations are those of the implementation at its
++    /// bindings ([`NativeImplementation::at_elements`]) or on a device
++    /// ([`NativeImplementation::at_device`]), not of the declaration.
+     Unbound(String),
+ }
+ 
+diff --git a/inference/seismic/runtime/src/native/coverage.rs b/inference/seismic/runtime/src/native/coverage.rs
+index e51a9b3aec..45eaf6aabc 100644
+--- a/inference/seismic/runtime/src/native/coverage.rs
++++ b/inference/seismic/runtime/src/native/coverage.rs
+@@ -949,8 +949,8 @@ impl<'m> Subject<'m> {
+             .expect("a subject's entry has a native implementation")
+     }
+ 
+-    /// [`NativeImplementation::search_statics`] of `implementation`, once per
+-    /// `fixed`.
++    /// [`NativeImplementation::search_statics`] of `implementation` on the
++    /// backend's floor, once per `fixed`.
+     fn statics(
+         &self,
+         implementation: &'m NativeImplementation,
+@@ -968,8 +968,9 @@ impl<'m> Subject<'m> {
+             .entry((Bound::of(implementation), key))
+             .or_insert_with(|| {
+                 implementation
++                    .at_device(&seismic_lang::device::BackendFloor(implementation.backend))
+                     .search_statics(fixed)
+-                    .expect("an implementation at bindings reads no element")
++                    .expect("an implementation at bindings on a device reads no element")
+             })
+             .clone()
+     }

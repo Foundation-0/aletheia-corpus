@@ -1,0 +1,16 @@
+# Diffusion repository creation receipt
+- Repo: https://github.com/Moissanite-Labs/diffusion (public).
+- Issue #1: https://github.com/Moissanite-Labs/diffusion/issues/1
+- Initial PR: https://github.com/Moissanite-Labs/diffusion/pull/2 (GitHub shares issue/PR numbering).
+- Branch: `feat/dssc-relaminarization-cpp20-foundation`
+- HEAD: `eb00706e3e6ee6adf651777a80c66a25f2715794`
+- Daily guard: `allowed: true`, requested 1.
+- Main protection: PR required, 0 approvals required, admins enforced; force pushes/deletions blocked.
+- CodeQL default setup checked: not-configured.
+- `bash tests/run_all.sh`: exit 0, 420/420 exact-rational checks in each of three modes.
+- Ordering audit: 435/435 pairs, 210 unequal witnesses, 225 finite agreements.
+- Stage-1: 100/100 gates, 66/66 mutant detections, zero parity diff; fresh parallel speedups 709.35x/779.61x/481.24x.
+- Stage-2 excluded: receipt 6 PASS / 1 FAIL (committed flips); follow-up after gate passes.
+- `verify_apros_gate.py --dupes`: exit 0, 0 violations, 0 warnings across all public Markdown and drafts.
+- Hygiene grep count: 0; 0 ELF, weights, cache dirs, bare asserts or secret-pattern matches.
+- Both commits use Ahraz Arifuddin <ahraz.arifuddin@gmail.com>; live issue and PR bodies verified.
