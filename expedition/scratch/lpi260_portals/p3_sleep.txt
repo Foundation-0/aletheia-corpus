@@ -1,0 +1,4013 @@
+Sample-Efficient In-Context Adaptation via Sleep
+
+Sangyun Lee 1 † Zhang Enyan 2 Michael Xu 3 Hao Tang 3 Zinan Lin 3 Weijia Xu 3 Chris Quirk 3
+Jianfeng Gao 3 Giulia Fanti 1 Xiaodong Liu 3
+
+arXiv:2611.32802v1 [cs.LG] 24 Nov 2026
+
+Abstract
+
+Sleep z z z
+
+Wake
+
+The ability to learn and generalize from limited
+experience, or sample efficiency, is a cornerstone
+of intelligence. How can we build language models that turn a few user interactions, a few snippets of unfamiliar code, or a handful of experimental results provided in context into knowledge that generalizes? Prior work has found that
+sleep, a process where the model performs N recurrent forward passes to refine its representations
+of a chunk of context, can improve long-context
+reasoning (specifically, within SSM-attention hybrid models). We study whether this method also
+improves in-context adaptation on general, nonsynthetic tasks for transformer language models. We pre-train language models up to 1.2Bparameters on up to 100B tokens with sleep mechanisms. Notably, longer sleep (i.e., using a larger
+number of recurrent forward passes N ) enables
+the model to learn faster in-context on multiple
+few-shot algorithmic, question-answering tasks,
+while also achieving lower next-token prediction
+loss on out-of-distribution evaluations. On heldout code, models with N = 2 and N = 4
+match the no-sleep baseline’s loss using 2.10×
+and 2.39× fewer tokens in-context, respectively.
+More broadly, we view our work as a step toward
+building models that have better tradeoffs between
+in-context adaptation and decoding latency.
+
+Wake
+
+KV cache
+
+KV cache
+
+KV cache
+
+LLM
+
+LLM
+
+LLM
+
+Machines
+
+of
+
+N−1 loops
+
+loving
+
+grace
+
+Figure 1. During the wake phase, our model decodes tokens at a
+normal speed without using any depth recurrence. Once the sleep
+boundary is reached (i.e., once the sleep window is full), the model
+performs additional recurrent passes over the window tokens to
+refine the KV cache. It then resumes decoding at a normal speed.
+This is done both during training and at inference time.
+
+Yet within that time, a teenager can become a professional
+mathematician, chess player, rocket scientist, or a programmer, among many other professions. Can language models learn from new experience as efficiently as humans?
+In contrast with pre-training, where language models are
+many orders of magnitude less sample-efficient than humans, language models learn with much better efficiency
+via in-context adaptation: at deploy-time, language models can adapt their behavior based on its preceding input
+(also known as “context”), such as material published after
+their training-data cutoff, user preferences, and environment
+feedback. Yet, a substantial gap still remains between their
+sample efficiency and that of humans (Liu et al., 2026).
+Model scaling improves sample efficiency at a high cost.
+One way to improve the sample efficiency of in-context
+adaptation is to increase model size. Kaplan et al. (2020)
+show that per-token loss decreases following a predictable
+power law, and larger models achieve a faster decrease in
+loss as context accumulates.1 This observation is later validated at scale by Brown et al. (2020) on several in-context
+adaptation benchmarks.
+
+1. Introduction
+The ability to learn and generalize from limited experience,
+or sample efficiency, is a cornerstone of intelligence (Chollet, 2019). Human learning is extremely sample efficient:
+a generous upper estimate of linguistic exposure over ten
+years is only 1.4 billion tokens (Brysbaert et al., 2016).
+
+However, larger models increase both training and inference
+costs. Inference cost is particularly limiting because it recurs
+with every use, whereas training cost can be amortized over
+
+†
+
+The initial phase of this work was conducted during SL’s
+summer internship at Microsoft Research.
+1
+Carnegie Mellon University 2 Yale University
+3
+Microsoft Research. Correspondence to: Sangyun Lee
+<sangyunl@andrew.cmu.edu>.
+
+1
+
+Note that this is a separate result from more widely known
+scaling law results from the same paper, which describes average
+loss as a function of model/dataset size.
+
+Preprint. November 25, 2026.
+
+1
+
+Sample-Efficient In-Context Adaptation via Sleep
+In-context scaling curves
+
+OOD code (2025 repos)
+100
+
+R > 0.999
+
+1.4
+1.23×
+1.28×
+
+1.2
+
+1.3
+1.2
+
+1.45×
+1.56×
+
+1.1
+1.0
+
+2.10×
+2.39×
+
+0.9
+256
+
+1k
+
+4k
+
+16k
+
+.08
+
+−.08
+
+40
+
+0
+0
+
+2048
+
+4096
+
+Token position
+N=1
+
+60
+
+20
+
+.00
+
+Preceding context T (tokens)
+Sleep duration:
+
+First sleep
+
+80
+
+Accuracy (%)
+
+1.3
+
+Loss
+
+1.4
+
+LN − L1
+
+Final 256-token loss
+
+Few-shot learning
+
+1.5
+
+2
+
+N=2
+
+N=4
+
+1
+
+2
+
+4
+
+8
+
+16
+
+32
+
+64 128
+
+Demonstrations
+Sleep boundaries
+
+Figure 2. Longer sleep (i.e., a larger N ) leads to better in-context adaptation. Left: Mean next-token prediction loss on the final 256
+tokens from an out-of-distribution (OOD) code dataset with varying prefix length. Models with sleep reach losses of models with no sleep
+at faster rates, and the sample efficiency gain increases as context grows. Middle: Loss per token position on the OOD code dataset. Sleep
+models have higher loss than the no-sleep baseline in the first window, and loss improves steeply at sleep boundaries (shown as vertical
+dashed lines). Right: On a few-shot learning task (selective recall), models with longer sleep duration are significantly better than those
+with less or no sleep.
+
+the model’s deployment lifetime. For instance, doubling
+the model depth doubles KV cache size and weight size,
+and approximately doubles per-token decoding latency. Demand for inference is growing rapidly, with inference-time
+compute soon projected to dominate the compute market;
+for instance, OpenAI reported that they process more than
+20 trillion tokens per day (OpenAI, 2026) in March 2026,
+which is about 2.5 times its reported volume six months
+earlier (OpenAI, 2025).2 This cost also matters during
+reinforcement-learning post-training, where rollout generation accounts for much of the computation . Larger models
+also have a larger memory footprint, limiting the hardware
+on which they can run. For instance, Kimi K3 (Kimi Team
+et al., 2026a) has 2.8 trillion parameters, and its released
+weights do not fit in the GPU memory of a node with eight
+NVIDIA B200s without additional quantization.
+
+its efficacy for in-context adaptation on general tasks.
+Result: In-context sample efficiency. Figure 2 demonstrates in-context adaptation performance as a model processes more context, tested on a 1.2B parameter model
+trained on 32B tokens on DCLM (Li et al., 2024) with different sleep durations N . We observe that across tasks of
+different nature and complexity, from algorithmic in-context
+adaptation tasks to next-token prediction on unseen code,
+models that sleep exhibit markedly better in-context sample efficiency than models that do not, and this gap increases with a longer sleep duration N . In the leftmost
+panel, we see that at a 16k context token cap, a model with
+N = 2 and N = 4 sleep duration achieves equal nexttoken prediction loss with 16k prefix tokens with 2.10×
+and 2.39× less context, respectively. As shown in the middle and the rightmost panels, sleep models have higher
+loss/lower accuracy than the no-sleep baseline in the first
+window, when little context is available and predictions rely
+more on knowledge stored in the weights. Their advantage
+grows as context accumulates over successive sleep phases,
+suggesting that using sleep during the training and inference
+yields a model that adapts better to new context and relies
+less on memorized knowledge.
+
+Sleep as a mechanism for in-context adaptation. We introduce a transformer-based model architecture that learns
+more effectively from context without increasing the model
+size. As shown in Figure 1, the model periodically goes to
+sleep (Lee et al., 2026), using recurrent forward passes over
+a chunk of context to iteratively refine its key-value cache,
+thereby achieving better in-context adaptation. While Lee
+et al. (2026) have shown that sleep improves long-range
+reasoning on synthetic datasets, (a) they do not evaluate
+in-context adaptation on general, non-synthetic datasets, focusing instead on reasoning about evicted context, and (b)
+their experiments are on hybrid state-space model (SSM)attention models. Our paper adapts the sleep idea to transformer architectures and, more importantly, demonstrates
+
+Result: Performance-efficiency Pareto frontier. Compared to a no-sleep variant, the model adds less than 2% to
+the parameter count, with no increase in KV-cache size. Additionally, since the recurrent passes are performed offline
+during sleep, it incurs no additional wake-time latency overhead. Overall, including sleep-time overhead, end-to-end
+decoding latency increases by less than 3% with one sleep
+iteration and 8% for three sleep iteration with 128k prefix
+for 1.2B models, allowing us to achieve Pareto-frontier compared to other looped transformer baselines (Section 5.3). In
+
+2
+OpenAI (2026) wrote “Our APIs now process more than 15
+billion tokens per minute.” OpenAI (2025) wrote “6B tokens per
+minute on the API platform”.
+
+2
+
+Sample-Efficient In-Context Adaptation via Sleep
+
+aggregate, our results suggest that sleep may be a promising
+direction for improving in-context adaptation abilities of
+transformers, while incurring limited additional overhead in
+terms of inference latency.
+
+circuit (Olsson et al., 2022), which performs associative
+in-context recall, can emerge only when two or more attention operations are composed. k-hop induction appears
+to require at least log k compositions of attention (Sanford
+et al., 2024). Function vectors (Hendel et al., 2023; Todd
+et al., 2024), a more complex form of in-context adaptation,
+can emerge when the model has enough depth to extract and
+apply the task vector. Von Oswald et al. (2023) show that
+transformers with multiple layers can emulate multi-step
+gradient descent in linear regression tasks. These observations motivate the hypothesis that increasing computational
+depth is key for sophisticated in-context adaptation algorithms to emerge. However, token generation latency grows
+linearly with the number of layers, limiting how far the
+model depth can be increased.
+
+2. Background and related work
+2.1. Attention
+Attention (Vaswani et al., 2017) is a sequence-mixing operation where token representations are mixed according
+to query-key similarity. For the token representation ht at
+timestep t, define
+q t = WQ ht ,
+
+kt = WK ht ,
+
+v t = WV ht ,
+
+(1)
+
+where q t , kt , v t ∈ Rd are column vectors, and
+WQ , WK , WV are learned projection matrices. For generating an output vector ot for the t-th token, self-attention
+stores all previous keys kt and values v t in K1:t =
+[k1 , . . . , kt ]⊤ ∈ Rt×d and V1:t = [v 1 , . . . , v t ]⊤ ∈ Rt×d ,
+then computes
+
+
+K1:t q t
+⊤
+√
+ot = V1:t
+softmax
+.
+(2)
+d
+
+2.4. Depth-recurrent models
+Depth-recurrence (or “looping”) is one major pathway to increasing depth without increasing the number of parameters
+(Dehghani et al., 2018; Graves, 2016; Elbayad et al., 2019;
+Schwarzschild et al., 2021; Bansal et al., 2022). Recent work
+applies depth recurrence to language models through pretraining (Geiping et al., 2026; Zhu et al., 2025) or retrofitting
+pretrained models (McLeish et al., 2025). Other studies examine design choices that improve optimization and performance (Prairie et al., 2026; Schwethelm et al., 2026; Huang
+et al., 2026a; Saunshi et al., 2025; Wang et al., 2026a). Although depth recurrence reduces parameter memory, its
+decoding latency and KV cache memory grow linearly with
+the number of loops. Inspired by methods that share KV
+cache across layers in non-recurrent transformers (Brandon
+et al., 2024; Sun et al., 2024; Wu & Tu, 2024), prior work
+has proposed sharing the KV cache across loops either in a
+training-free manner (Zhu et al., 2025; Geiping et al., 2026)
+or with training (Wu et al., 2025; Vendrell et al., 2026; Bae
+et al., 2026). Among these approaches, Vendrell et al. (2026)
+is closest to ours. We discuss their approach in Section 3
+and compare it with ours in Section 5.3.
+
+Here, K1:t and V1:t are called the key-value (KV) cache.
+For parallel computation, let Q1:t = [q 1 , . . . , q t ]⊤ and
+O1:t = [o1 , . . . , ot ]⊤ and compute
+
+
+Q1:t K⊤
+1:t
+√
+O1:t = softmax
++ M V1:t ,
+(3)
+d
+where softmax is applied row-wise and M is an additive
+causal mask.
+2.2. Sample efficiency
+Prior work attempts to improve the data efficiency of
+language-model pre-training by increasing training epochs,
+model scaling, and ensembles of independently trained models (Lovelace et al., 2026; Mandal et al., 2026; Muennighoff
+et al., 2023; Kim et al., 2026). We instead study sample
+efficiency during in-context adaptation by scaling computational depth.
+
+2.5. Sleep
+Several machine learning methods (Hafner et al., 2019; Sutton, 1991; Ha & Schmidhuber, 2018; Mnih et al., 2015; Hinton et al., 1995; Carreira-Perpinan & Hinton, 2005; Lin et al.,
+2025; Behrouz et al.) use offline processing phases inspired
+by the role of biological sleep in animal learning (Rasch
+& Born, 2013; McClelland et al., 1995). Recently, Lee
+et al. (2026) proposed a sleep-like depth-recurrence mechanism where the model converts recent context into fast
+weights before clearing its key-value cache. Once the context size reaches the sleep window size W , the model goes
+to sleep, during which it performs N − 1 additional depthrecurrent steps to iteratively refine fast weights, providing
+enough computational depth for learning. After sleep, the
+
+2.3. In-context adaptation and computational depth
+Kaplan et al. (2020) analyze the next-token prediction loss
+at each token position and show that bigger models have
+steeper in-context adaptation curves. Although we have
+yet to fully understand why this happens (rather than, for
+instance, having a curve with the same slope but only a
+different offset), existing evidence suggests that some incontext adaptation algorithms benefit from sufficient computational depth. For example, the standard induction head
+3
+
+Sample-Efficient In-Context Adaptation via Sleep
+
+Sleep
+
+Loop N
+
+LLM
+
+Gate
+1−α
+
+KV cache
+
+α
+
+⋮
+Loop 2
+
+LLM
+
+watched
+
+Wake
+
+Loop 1
+
+,
+
+LLM
+
+All
+
+by
+
+α Updated KV
+
+the
+
+Targets
+
+KV cache
+
+watched
+
+over
+
+,
+
+Window 1
+
+by
+
+Inputs
+
+KV cache
+
+α
+
+⋮
+
+1−α
+
+KV cache
+
+over
+
+LLM
+
+Final KV
+
+Gate
+1−α
+
+LLM
+
+machines
+
+Initial KV
+
+loving
+
+LLM
+
+the
+
+α Updated KV
+
+grace
+
+…
+
+Targets
+
+KV cache
+
+machines
+
+of
+
+loving
+
+Final KV
+
+1−α
+
+KV cache
+
+of
+
+…
+
+grace
+
+Window 2
+
+Inputs
+
+Initial KV
+
+Figure 3. Training transformers with sleep. The first loop of the language model is used to produce the next-token predictions. Additional
+loops (“sleep”), performed only at chunk boundaries, are used refine the completed window’s KV cache.
+
+model evicts context tokens and resumes decoding at normal
+latency, incurring no additional cost between sleeps. On
+synthetic tasks, they show that increasing sleep duration N
+improves the model’s ability to retrieve and reason about
+evicted context. However, Lee et al. (2026) conducted experiments on synthetic datasets explicitly designed to evaluate
+reasoning over evicted context, and it is unclear whether
+this same mechanism can (a) improve in-context adaptation
+(rather than just reasoning) of language models trained on
+web text, and (b) do so even without context eviction. In
+this paper, we study whether this mechanism can be scaled
+to transformer pre-training to improve general in-context
+sample-efficiency.
+
+accounting for inference cost.
+2.6. Amortizing training compute during inference
+When inference demand is large, spending more compute
+during training can be worthwhile because that cost is amortized over the model’s deployment lifetime. One approach is
+to train smaller models well beyond the Chinchilla-optimal
+token budget (Sardana et al., 2023). For example, Qwen20.5B is pretrained on 12T tokens (Yang et al., 2024), approximately 1,200 times the Chinchilla-optimal token budget.
+However, the supply of useful training data limits how far
+overtraining can extend (Villalobos et al., 2022; Kim et al.,
+2026; Sutskever, 2024). This motivates methods that spend
+more computation per training example while preserving
+inference cost.
+
+Motivated by the memory consolidation process in the brain,
+Oomerjee et al. (2026) add a lightweight adapter network
+to a frozen language model to refine its KV cache after the
+frozen model predicts each chunk of tokens. The adapter
+is trained to minimize the next-token prediction loss on the
+following chunk, without backpropagating losses from later
+chunks through the current refinement, as they use truncated
+backpropagation through time. They train the adapter on
+supervised reasoning traces and observe that it improves
+performance on downstream reasoning tasks. Sleep also refines the KV cache, but instead of introducing a lightweight
+adapter, we use the main network itself to iteratively refine
+the cache through depth recurrence, increasing computational depth and the expressivity of the update. We also
+do not truncate gradients across windows. Our focus is the
+sample efficiency of in-context adaptation, and whether increasing N can yield further sample efficiency gains while
+
+Recent temporal-recurrence architectures illustrate this approach (Cai et al., 2026; Wang et al., 2026b; Huang et al.,
+2026b). They use additional parallel refinement steps during training to approximate recurrent computations across
+token positions. During autoregressive decoding, the preceding token’s recurrent state is already available, so each
+new token requires only one forward pass. These methods
+therefore spend additional training compute while retaining
+approximately the decoding cost of a standard Transformer.
+Sleep follows a similar philosophy: it spends approximately
+N times the training compute of the no-sleep baseline to
+learn more effective in-context adaptation but concentrates
+additional compute into periodic offline phases, leaving
+wake-time decoding latency unchanged. In Section 5.3, we
+4
+
+Sample-Efficient In-Context Adaptation via Sleep
+Table 1. Model configurations for N = 1, with tied embeddings.
+N > 1 adds approximately 2% non-embedding parameters.
+
+show that the resulting end-to-end decoding overhead is
+marginal in our benchmark.
+
+3. Method
+We adapt sleep (Lee et al., 2026) to attention-only Transformer models trained on natural language, with the aim of
+improving in-context sample efficiency. Lee et al. (2026) let
+the model periodically revisits a window of context to refine
+its fast weight. Since we use attention-only transformers, we
+instead refine their KV cache during sleep. Unlike Lee et al.
+(2026), we retain the full context without evicting tokens.
+We provide pseudocode for a toy example in Figure 4.
+
+Width (d)
+
+Layers (L)
+
+Non-embed. / total (M)
+
+Batch (Mi tokens)
+
+512
+768
+1024
+1280
+1536
+2048
+
+6
+8
+12
+14
+16
+18
+
+22.93 / 48.10
+69.46 / 107.21
+182.95 / 233.28
+331.02 / 393.93
+548.35 / 623.84
+1096.20 / 1196.86
+
+0.5
+0.5
+1
+1
+2
+4
+
+Gated cache refinement. Each refinement step produces
+candidate keys and values, which we combine with the
+previous cache through a GRU-style gated update. Specifically, for the sleep window size W and window index i,
+new
+let Knew
+(i−1)W +1:iW , V(i−1)W +1:iW denote the candidates
+from the current step and K(i−1)W +1:iW , V(i−1)W +1:iW
+the retained cache for the i-th window. We first compute
+an elementwise retention gate (omitting window indices for
+readability):
+
+
+αK = σ [Knew , K]θ ⊤
++
+b
+,
+(4)
+α,K
+α,K
+
+Wake–sleep cycle. During the wake phase, the model
+autoregressively decodes tokens with a single forward pass
+per token (Figure 1). After every W tokens, it sleeps: it
+performs N − 1 additional depth-recurrent forward passes
+over the completed window to refine its KV cache. Each
+token therefore receives N forward passes in total, including
+the initial wake pass. After sleep, decoding resumes at its
+normal speed until the next window is complete.
+
+where θ α,K ∈ RdKV ×2dKV and bα,K ∈ RdKV are learned
+parameters, dKV is the total width of the KV heads, [·, ·]
+denotes concatenation along the feature dimension, and σ is
+the sigmoid function. We then update
+
+Training through sleep. Figure 3 shows how this computation is organized for parallel training within each window. The model is recurrent in depth and block-recurrent
+in time. For each window of W tokens, we apply the standard language modeling loss only to the first-loop output.
+The remaining N − 1 steps refine the cache without changing the current window’s predictions. Their effect on the
+loss comes from subsequent windows, whose predictions
+attend to the refined cache. Figure 4 shows how the forward
+pass works during training for a 1-layer transformer model.
+After forward pass, we backpropagate through the entire
+computation (including N recursions) and update the model
+parameters. Since refinement steps at l ≥ 2 do not need to
+obey causality within the current window, we use bidirectional attention during sleep. In Figure 4, we see that during
+sleep, the mask M is not applied to the attention. During
+training, after the forward pass finishes, we backpropagate
+through the entire computation (including recursions) and
+update the model parameters.
+
+K ← (1 − αK ) ⊙ Knew + αK ⊙ K,
+
+(5)
+
+where ⊙ denotes elementwise multiplication. We apply the
+same update to values using separate gate parameters. As
+shown in Figure 4, this gating does not affect the attention
+output in the current window, as it affects K, V but not
+Knew , Vnew . Unlike gating that modulates the forward pass
+activations (Vendrell et al., 2026), our gate controls what
+is retained in the cache independently of the forward-pass
+dynamics, which are controlled by AttnRes. In Figure 9,
+we show that adding a separate gating mechanism on top
+of AttnRes for retained KV cache is crucial. The gating
+increases the number of parameters by less than 2%.
+Connection with looped transformers In Figure 4, if we
+instead use final loop outputs ON
+1:3 (with a causal mask enabled) and ON
+to
+compute
+L,
+this
+becomes block-recurrent
+4:6
+looped transformers with KV cache sharing, similar to Vendrell et al. (2026) but with our gating. We call this blockrecurrent loops. If we further make W the same as the
+sequence length, we recover the standard looped transformers (Dehghani et al., 2018) (gating does not affect the loss
+in this case). We call this full-context loops. In Section 5.3,
+we compare our method against these baselines.
+
+Attention Residuals. To support signal propagation
+through depth recurrence, we use Attention Residuals (AttnRes) (Kimi Team et al., 2026b) with block size four. Following Su (2026), we compute depth-wise attention weights
+using a subset of the hidden coordinates. Rather than keeping the routing dimension constant across model sizes, we
+allocate 1/16 of the hidden dimension to routing. We select
+these architectural choices using the N = 1 baseline, where
+they improve validation loss, and transfer them to the sleep
+models.
+
+4. Experimental setup
+Pretraining and learning rates. We pretrain on
+DCLM (Li et al., 2024) with a context length of 4,096
+5
+
+Sample-Efficient In-Context Adaptation via Sleep
+Example: one-layer transformer with sleep
+Consider processing the first 6 tokens x1 , . . . , x6 in a sequence with the sleep window size W = 3. Let our model be a simplified
+one-layer, single-head transformer without MLPs, normalization, or positional encodings. hlt and olt are its attention input and
+output at each loop l. First, we start by obtaining token embeddings via h1t = Embed(xt ) for all t in order to obtain the first loop
+input. Initialize L with zero. Then, we proceed to step 1 and then to step 2. During training, after the forward pass finishes, we
+backpropagate through the entire computation (including recursions) and update the model parameters.
+Step 1: Window 1, positions 1 : 3
+
+Step 2: Window 2, positions 4 : 6
+
+Wake
+Project h11:3 to Q11:3 , K1:3 , V1:3
+√.
+O11:3 ← softmax(Q11:3 K⊤
+1:3 / d + M)V1:3
+L ← L + CE(Unembed(O11:3 ), x2:4 )
+
+Wake
+Project h14:6 to Q14:6 , K4:6 , V4:6
+√.
+O14:6 ← softmax(Q14:6 K⊤
+1:6 / d + M)V1:6
+L ← L + CE(Unembed(O14:6 ), x5:7 )
+
+Sleep
+for l = 2, . . . , N do
+hlt ← ol−1
+for t = 1, 2, 3
+t
+new
+Project hl1:3 to Ql1:3 , Knew
+1:3 , V1:3 .√
+l
+l
+new ⊤
+new
+O1:3 ← softmax(Q1:3 (K1:3 ) / d)V1:3
+new
+⊤
+αK ← σ([K1:3 , K1:3 ]θ α,K + bα,K )
+new
+αV ← σ([V1:3
+, V1:3 ]θ ⊤
+α,V + bα,V )
+K1:3 ← (1 − αK ) ⊙ Knew
+1:3 + αK ⊙ K1:3
+new
+V1:3 ← (1 − αV ) ⊙ V1:3
++ αV ⊙ V1:3
+end for
+
+Sleep
+for l = 2, . . . , N do
+hlt ← ol−1
+for t = 4, 5, 6
+t
+new
+Project hl4:6 to Ql4:6 , Knew
+4:6 , V4:6 .
+!
+
+⊤
+
+√
+K1:3
+V1:3
+l
+l
+/ d
+O4:6 ← softmax Q4:6
+new
+new
+K4:6
+V4:6
+⊤
+αK ← σ([Knew
+4:6 , K4:6 ]θ α,K + bα,K )
+new
+αV ← σ([V4:6
+, V4:6 ]θ ⊤
+α,V + bα,V )
+K4:6 ← (1 − αK ) ⊙ Knew
+4:6 + αK ⊙ K4:6
+new
+V4:6 ← (1 − αV ) ⊙ V4:6
++ αV ⊙ V4:6
+end for
+
+Figure 4. One-layer transformer forward pass with sleep.
+
+tokens. We build upon the SmolLM-2 (Allal et al., 2025)
+architecture and tokenizer, varying width and depth following the Marin (Marin Community) scaling ladder (Table 1).
+We use Kimi-style Muon (Liu et al., 2025), which ties the
+learning rates of the Muon and AdamW parameter groups.
+Following Marin, we linearly warm up the learning rate over
+the first 1% of optimizer updates, then linearly decay it to
+5% of its peak value over the remaining updates. Learning
+rates are tuned for the N = 1 baseline and reused for models with sleep. In some of our sweeps, the best-performing
+learning rate differs across loop counts, so this transfer may
+leave our sleep models undertuned.
+
+cluding inference cost profile, ablation studies, and comparison with other looped baselines.
+5.1. Negative log-likelihood evaluation
+Our development was largely guided by next-token negative log-likelihood (NLL) evaluation. Although multiple
+choices or generative evaluations such as MMLU or MATH
+are common, they can be highly sensitive to minor details
+such as formatting and scoring rules (Sclar et al., 2024), and
+widely used ones are prone to contamination. Moreover,
+benchmarks can be too hard for small models and thus fail
+to provide informative guidance at those scales (Heineman
+et al., 2026). On the other hand, NLL evaluation provides
+a smooth signal, is less prone to minor variations such as
+formatting, and aligns well with downstream capabilities
+(Du et al., 2024; Gadre et al., 2025), especially when the
+evaluation corpus is carefully decontaminated and selected
+for quality. In our setting, we leverage the fact that our
+training datasets, DCLM and ProLong, were released before
+2025, to collect long-context data released in 2025 or later
+for testing purposes. arXiv2025 contains arXiv papers released in 2025 and extracted into Markdown.3 Additionally,
+we created Repo2025, which contains 13 popular GitHub
+
+We use labels such as 1.2B/32B to denote a configuration
+with 1.2B-parameter model trained on 32B tokens. We
+also interchangeably use d2048/TP30, where d2048 denotes
+a hidden width of 2,048 and TP30 denotes a pretraining
+budget of 30 tokens per non-embedding parameter. See
+Section A.1 for more details.
+
+5. Evaluation
+We start by presenting our main results on negative loglikelihood evaluations (Section 5.1). We then proceed to
+few-shot learning tasks, where the model should infer hidden rules from in-context demonstrations (Section 5.2). In
+Section 5.3, we discuss additional experimental results in-
+
+3
+https://huggingface.co/datasets/
+SlowGuess/Arxiv_2025_OCR
+
+6
+
+Sample-Efficient In-Context Adaptation via Sleep
+600M parameters, 16B tokens
+
+1.2B parameters, 32B tokens
+
+1.2B parameters, 98B tokens
+
+Loss
+
+2.5
+
+2.0
+
+LN − L1
+
+1.5
+
+0.00
+
+-0.10
+0
+
+2k
+
+4k
+
+0
+
+2k
+
+4k
+
+0
+
+2k
+
+4k
+
+Token position
+N=1
+
+N=2
+
+N=4
+
+Figure 5. Next-token prediction loss as context accumulates. The upper panels of each subplot show LN , the loss for a model with N
+loops. Each point shows the mean next-token loss across evaluation sequences within a non-overlapping 256-token position bin. Lower
+panels show LN − L1 , the difference from the no-sleep baseline. The evluation dataset combines arXiv2025 and Repo2025. We show
+three configurations: d1536/TP30 (or 600M/16B), d2048/TP30 (or 1.2B/32B), and d2048/TP90 (or 1.2B/98B). We observe similar trends
+on held-out ProLong dataset. Full plot can be found in Figure 13.
+
+N = 1’s measured loss at its longest context.
+
+repositories whose earliest commits date to 2025. These
+datasets let us test how well the model can adapt to scientific text and unfamiliar codebases; it is of course likely that
+both arXiv2025 and Repo2025 include AI-generated text,
+so our evaluation may not be fully uncontaminated. Dataset
+construction is described in Section B.
+
+5.2. Few-shot learning tasks
+Setup. Although the NLL evaluation provides a robust
+predictor of in-context adaptation ability, we additionally
+evaluate on several few-shot learning tasks to complement
+our NLL results. CoQA (Reddy et al., 2019) is a standard
+benchmark (Radford et al., 2019; Brown et al., 2020; Chowdhery et al., 2023) where the model answers questions about
+a passage through a conversation. Unlike other evaluations,
+this is a generative evaluation. Here, we use greedy decoding and report F1. For 1-, 2-, and 4-shot results, we
+average the scores over two fixed demonstration sets shared
+across models. Algorithmic word tasks test whether sleep
+improves models’ ability to infer the correct algorithmic
+rule from in-context demonstrations and apply it correctly.
+We consider five tasks: word reversal, cyclic rotation, selective recall, symbol removal, and latest assignment. For
+character manipulation tasks, we separate characters with
+spaces to reduce dependence on word tokenization. We
+report the probability of the correct answer, computed from
+teacher-forced token probabilities, averaged over all subtasks. We also evaluate on three tasks from the widely used
+(Abdin et al., 2024; Kimi Team et al., 2025; Zeng et al.,
+2026) ICL subset of HELMET dataset (Yen et al., 2025):
+TREC-coarse, TREC-fine (Li & Roth, 2002), and NLU (Liu
+et al., 2021). These are text classification tasks with 6, 50,
+and 68 labels, respectively, for TREC-coarse, TREC-fine,
+and NLU. For each sequence, we randomly assign numeric
+labels to classes and keep the mapping fixed throughout,
+so the model can infer the label meanings from in-context
+demonstrations. As in the algorithmic tasks, we report the
+
+NLL Results. Figure 5 plots loss against token position,
+averaged within 256-token windows. Loss decreases as
+more context becomes available. Our main finding is that beyond the first few hundred tokens, models that are trained
+and tested with sleep achieve lower loss than the N = 1
+(no sleep) baseline; the gap grows with context length,
+and longer sleep produces larger gains.
+The middle panel of Figure 2 shows this behavior at finer resolution, using a 10-token running mean. The loss difference
+becomes more negative immediately after sleep boundaries,
+showing that sleep is the driving factor of the loss gap. The
+loss difference typically drops sharply at sleep boundaries
+and then rises within each window. We also sometimes observe similar trends in few-shot learning tasks (Figure 15).
+We speculate that sleep pre-computes useful representations
+for upcoming tokens. Since near-future tokens are easier
+to anticipate, the model may learn to devote more computation to preparing for them, making the benefit largest
+immediately after sleep and smaller farther into the window.
+How much context does a model need to reach the same
+prediction loss? The right panel of Figure 2 shows loss on
+the same final 256 tokens of Repo2025 sequences as we
+vary the preceding context, using the d2048/TP30 models
+after 16k extension. N = 2 and N = 4 require 2.10×
+and 2.39× fewer prefix tokens, respectively, to match
+7
+
+Sample-Efficient In-Context Adaptation via Sleep
+
+60
+55
+1
+
+2
+
+50
+
+45
+
+30
+
+15
+
+0
+0.0
+
+Demonstrations
+
+HELMET-ICL
+
+1×
+0×
+0.5
+
+1.0
+
+20
+
+N=2
+
+16
+
+768
+
+1k
+
+32k
+
+128k
+
+4
+3
+2
+1
+0
+1k
+
+1024
+
+8k
+
+(c) Time to first token
+
+8k
+
+32k
+
+128k
+
+Prompt length (tokens)
+N=2
+
+N=4
+
+Figure 7. Inference cost profile comparison between N = 1, 2, 4:
+(a) cumulative decoding latency, excluding time to first token. (b)
+peak memory allocation, (c) time to first token relative to N = 1.
+All panels are measured using a 1.2B model with W = 256, batch
+size 8, and 1,024 generated tokens on an RTX 6000 Ada GPU. We
+see that a model with longer sleep incurs a proportionally higher
+time to first token, but otherwise incurs no additionally overhead
+during wake-time decoding, and only minimally increases overall
+memory footprint and cumulative latency at decoding stage.
+
+40
+
+4
+
+512
+
+N=1
+
+60
+
+1
+
+256
+
+0
+
+64
+
+Demonstrations
+
+Normalized
+demonstration count
+N=1
+
+20
+
+Output token
+
+0
+0.0
+
+30
+
+0
+
+SST-2
+
+2×
+
+40
+
+1.0
+
+0
+
+1.0
+
+80
+
+Accuracy (%)
+
+Accuracy / chance
+
+0.5
+
+Normalized
+demonstration count
+
+3×
+
++2.6%
+
+10
+
+4
+
+4×
+
+(b) Peak memory
+
++7.6%
+
+Relative to N = 1
+
+65
+
+60
+
+Seconds
+
+F1 (%)
+
+70
+
+0
+
+(a) Cumulative decoding latency
+
+Word tasks
+Average accuracy (%)
+
+CoQA
+
+N=4
+
+Random guessing
+
+Figure 6. Few-shot learning performance as demonstrations accumulate. We evaluate on four few-shot learning tasks, CoQA, algorithmic word tasks, HELMET-ICL, and SST-2. The d2048/TP30
+(or 1.2B/32B) model is used, where we see longer sleep duration
+leads to significant improvements as the number of demonstration
+increases. Other configurations follow similar trends (Section A.6).
+
+answer set in-context can be challenging for small models
+on this task. We sometimes see that N = 2 is tied with
+N = 4 or even outperforms it, e.g., in CoQA and SST-2,
+at certain demonstration counts. This is consistent with
+the fact that for d2048/TP30, the gap between N = 2 and
+N = 4 is smaller than that between N = 1 and N = 2 on
+the NLL evaluation, and that an individual few-shot learning
+task does not necessarily reflect a model’s general ability to
+adapt in context.
+
+probability of the correct answer averaged over all subtasks.
+Finally, we evaluate in-context sentiment classification on
+SST-2, replacing negative and positive with foo and
+bar, respectively, following Wei et al. (2023). These labels
+do not reveal their sentiment meanings, so the model must
+learn the mapping from demonstrations. Learning new association solely from context can be surprisingly hard: Wei
+et al. (2023) shows that even GPT-3 achieves around 60%
+accuracy with 32 demonstrations. For a detailed explanation
+of the tasks used, see Section B.
+
+5.3. Additional analyses
+Inference cost profile. Figure 7 measures inference cost
+for N = 1, 2, 4 using d2048 (or 1.2B) models with W =
+256. We use BF16 weights, batch size 8, and CUDA graphs
+for decoding on an RTX 6000 Ada GPU.
+Figure 7(a) shows that sleep adds no decoding latency between sleep boundaries. The additional latency is concentrated in periodic spikes, when the model refines the completed window’s KV cache. Sleep processes the window’s
+tokens in parallel, and its cost is amortized over subsequent
+decoding steps. As a result, with a 128k token prefix, end-toend cumulative decoding time (excluding time to first token)
+increases by only 2.6% for N = 2 and 7.6% for N = 4.
+Figure 7(b) shows that memory overhead is also small: at
+the longest prompt length, peak memory increases by about
+1% for N = 4 (mainly due to AttnRes cache and KV gating).
+The main latency trade-off is prefilling: time to first token
+scales approximately with N , as shown in Figure 7(c). This
+additional computation lets the model process its context
+more deeply before generating a response, improving the
+sample efficiency of in-context adaptation.
+
+Few-shot learning results. Figure 6 presents the results
+for d2048/TP30 (or 1.2B/32B). These results show that
+models with sleep outperform the N = 1 baseline on
+few-shot learning across all four datasets. In Section A.6,
+we find that the similar trend holds for d1536/TP30 (or
+600M/16B) and d2048/TP90 (or 1.2B/98B) configurations.
+For CoQA, the advantage is also present without prepended
+demonstrations because even zero-shot CoQA prompts can
+exceed the first sleep boundary at 256 tokens. In algorithmic
+tasks, the N = 1 baseline often plateaus, while models with
+sleep continue to improve as demonstrations accumulate. In
+SST-2, the N = 1 baseline’s gains diminish as context accumulates, while models with sleep continue to benefit from
+additional examples. All models struggle to even achieve
+50% accuracy initially, showing that even identifying a valid
+8
+
+ProLong
+
+OOD code
+
+N=1
+
+N=1
+
+2.16
+
+1.65
+
+N=2
+
+2.04
+
+N=2
+
+N=4
+
+N=2
+
+2.08
+
+1.55
+1.50
+
+N=4
+
+2.7
+
+N=4
+
+N=2
+
+N=2
+N=4
+
+N = 2, KV gating
+
+2.8
+
+N=2
+
+1.60
+
+2.12
+
+N = 2, no KV gating
+
+N=1
+2.9
+
+Loss
+
+Final 256-token loss
+
+Sample-Efficient In-Context Adaptation via Sleep
+
+N=4
+
+N=4
+
+2.6
+2.5
+2.4
+
+1×
+
+2×
+
+3×
+
+4×
+
+1×
+
+2×
+
+3×
+
+4×
+
+2.3
+
+Decoding latency (relative to N = 1)
+Block-recurrent loops
+1×
+
+2×
+
+Full-context loops
+
+Boundary spikes
+
+L2 − L1
+
+Sleep (ours)
+KV cache / token:
+
+4×
+
+Figure 8. Loss on the final 256 tokens of 4k-token sequences
+for 230M-parameter models on ProLong and Out-of-distribution
+code datasets. N is the number of loops. Our models achieve
+comparable loss to looped transformer baselines (see Section 3 for
+descriptions) with better latency and memory footprint. Decoding
+time is the cumulative latency for generating 1k tokens after a
+128k-token prefix (excluding prefill). Circle area is proportional to
+KV-cache size per token.
+
+0.00
+−0.05
+−0.10
+0
+
+1024
+
+2048
+
+3072
+
+4096
+
+Token position
+
+Figure 9. Loss comparison, with and without KV gating. Circles
+highlight sharp boundary spikes without gating; learned KV write
+gates substantially reduce them. d768/TP30 models are used.
+
+Training overhead. As with other looped transformer
+baselines, our model incurs approximately N × training
+FLOPs over the no-sleep baseline (KV gating FLOPs are
+negligible). The sleep window size W does not change
+the FLOPs, but it affects parallelism. Using too small of a
+W can lead to poor GPU utilization, so unless otherwise
+mentioned, we use W = 256 to ensure that training is
+FLOPs-bound.
+
+sleep allows recurrent computation to focus on preparing
+the KV cache for predicting distant future tokens, whereas
+block-recurrent loops must use recurrence for immediate
+next-token prediction as well as cache preparation, potentially creating competition between these two roles (Monea
+et al., 2026). This result is surprising because these baselines incur approximately 3.7× more decoding latency,
+and full-context loops costs 4× more KV cache memory
+on top of that (see Figure 8); nevertheless, when there is
+enough context for the model to adapt, sleep appears to
+outperform them eventually.
+
+Comparison with other looped models. We compare
+our method against two looped baselines we discussed in
+Section 3: block-recurrent loops and full-context loops. For
+that, we train d1024/TP30 models with N = 1, 2, and 4.
+
+KV gating. KV gating separates what the model computes during sleep from what it retains for subsequent windows. Later loops can develop features useful for refinement
+without forcing those features to replace the existing cache.
+Without gating, the final-loop KV overwrites earlier representations, potentially displacing low-level features that
+subsequent windows may need.
+
+Figure 8 shows the final 256-token losses as a function of
+the cumulative decoding time relative to N = 1 on ProLong
+and Repo2025. Unlike both looped baselines, which require
+N steps to generate each token, our models do not incur
+wake time latency overhead and instead hide that additional
+FLOPs to sleep phases. Since sleep is FLOPs intensive, it
+achieves superior cumulative decoding latency compared
+to these looped baselines which incur N times longer
+latency. Moreover, sleep could be flexibly scheduled during
+otherwise idle periods, such as while awaiting tool results
+or user input, without harming interactivity.
+
+Although AttnRes could limit cache changes by letting the
+query vector attend to previous-loop representations rather
+than current-loop updates, this also constrains the features
+being generated. Consistent with this interpretation, the
+lower panel of Figure 9 shows that boundary spikes persist
+without KV gating even when AttnRes is used. Gating suppresses these spikes and improves loss at later positions.
+A useful analogy is the observation that people often cannot recall REM sleep (Crick & Mitchison, 1983), implying
+that it is useful to have the separation of generating neural
+activities from what is retained in memory.
+
+Figure 10 compare the in-context adaptation curves of these
+methods. We can see that full-context loops start from a
+lower position than our method, but eventually fall behind it,
+despite having N × larger KV cache and being much slower
+in decoding. We believe this is because full-context loops do
+not use block-recurrence and thus their computational depth
+do not grow in temporal dimension. Block-recurrent loops
+show steeper learning curves than full-context loops and
+outperform sleep at most token positions at the cost of increased decoding latency, but sleep eventually outperforms
+it at later positions. We hypothesize that this is because
+
+Changing W during inference. Figure 11 shows that
+the model tolerates moderate changes to W at test time,
+with some smaller windows even improving loss without
+retraining. This flexibility may partly arise from document
+9
+
+Sample-Efficient In-Context Adaptation via Sleep
+Sleep
+
+Block-recurrent loops
+
+N=4
+
+N=2
+1.8
+
+1.7
+
+1.7
+
+1.6
+
+1.6
+
+1.5
+
+1.5
+
+0.00
+
+0.00
+
+−0.08
+
+−0.08
+
+−0.16
+
+−0.16
+
+LN − L1
+
+Loss
+
+1.8
+
+0
+
+Full-context loops
+
+1024
+
+2048
+
+3072
+
+4096
+
+0
+
+1024
+
+2048
+
+3072
+
+4096
+
+Token position
+
+Loss (final 256 tokens)
+
+Figure 10. Learning curve comparison for sleep, block-recurrent loops, and full-context loops. Loss per token is measured on
+Repo2025 using d1024/TP30 models with N = 2 (left) and N = 4 (right). Upper panels show loss, and lower panels show the loss
+difference from the shared N = 1 baseline.
+
+6. Conclusion
+
+1.280
+
+We study periodic context refinement via depth recurrence,
+or sleep, as a way to improve in-context sample efficiency
+of transformer language models without increasing model
+size. Across NLL and few-shot evaluations, we show that
+models with sleep make more effective use of their context
+and that longer sleep duration N improves results further.
+
+1.278
+1.276
+1.274
+1.272
+1.270
+64
+
+96
+
+128
+
+192
+
+256
+
+Test-time window W (tokens)
+N=4
+
+Our experiments are not iso-FLOPs. We instead match training tokens, and sleep requires approximately N times the
+training computation of the no-sleep baseline per training
+token. This trade-off is attractive when inference demand is
+large enough to amortize the additional training cost. Also,
+our method makes prefill approximately N times slower.
+Therefore, we expect the benefit to be the greatest in a
+decoding-heavy scenario.
+
+Training W = 256
+
+Figure 11. Changing the sleep window at test time. Repo2025
+loss on the final 256 tokens of 4,096-token sequences for the
+d1536/TP30 model with N = 4, trained with W = 256. W =
+192 achieves the lowest loss among the tested windows.
+
+When a model has enough context and time to adapt, the
+slope of its learning curve may matter more than what it
+already knows. Our results strongly suggest that the performance gap between models with and without sleep will
+continue to widen as the context accumulates. Future work
+should scale this work to larger, more capable models to
+investigate if this trend persists at longer context and after
+post-training, and by investigating other opportunities for
+language models to improve on in-context adaptation.
+
+packing during training: if attention largely ignores tokens
+before the preceding <eos>, the model effectively learns to
+refine within-document segments shorter than W . Randomizing W during training could further support flexible sleep
+schedules, allowing the model to sleep while awaiting tool
+results or user input and thereby reduce interruptions during
+interaction. We leave such adaptive training and scheduling
+strategies to future work.
+Other ablations. In Section A, we present additional experiments on standard tasks from lm-eval-harness,
+recurrence layout, effect of bidirectional attention during
+sleep, and window size ablation.
+10
+
+Sample-Efficient In-Context Adaptation via Sleep
+
+Acknowledgement
+
+Brysbaert, M., Stevens, M., Mandera, P., and Keuleers, E.
+How many words do we know? practical estimates of
+vocabulary size dependent on word definition, the degree
+of language input and the participant’s age. Frontiers in
+psychology, 7:1116, 2016. 1
+
+We thank Zhengyang Geng for valuable contribution to the
+initial phase of this project during his time at CMU, Sean
+McLeish for comments on the draft, and Yelong Shen for
+discussions.
+
+Cai, Z., Zhu, X., Dong, Y., He, Y., and Arora, S. Tˆ
+2mlr: Transformer with temporal middle-layer recurrence.
+arXiv preprint arXiv:2607.15178, 2026. 4
+
+References
+Abdin, M., Aneja, J., Behl, H., Bubeck, S., Eldan, R.,
+Gunasekar, S., Harrison, M., Hewett, R. J., Javaheripi,
+M., Kauffmann, P., et al. Phi-4 technical report. arXiv
+preprint arXiv:2412.08905, 2024. 7, 25
+
+Carreira-Perpinan, M. A. and Hinton, G. On contrastive divergence learning. In International workshop on artificial
+intelligence and statistics, pp. 33–40. PMLR, 2005. 3
+Chollet, F. On the measure of intelligence. arXiv preprint
+arXiv:1911.01547, 2019. 1
+
+Ainslie, J., Lee-Thorp, J., De Jong, M., Zemlyanskiy, Y., Lebrón, F., and Sanghai, S. Gqa: Training generalized multiquery transformer models from multi-head checkpoints.
+In Proceedings of the 2023 conference on empirical methods in natural language processing, pp. 4895–4901, 2023.
+16
+
+Chowdhery, A., Narang, S., Devlin, J., Bosma, M., Mishra,
+G., Roberts, A., Barham, P., Chung, H. W., Sutton, C.,
+Gehrmann, S., et al. Palm: Scaling language modeling
+with pathways. Journal of machine learning research, 24
+(240):1–113, 2023. 7
+
+Allal, L. B., Lozhkov, A., Bakouch, E., Blázquez, G. M.,
+Penedo, G., Tunstall, L., Marafioti, A., Kydlíček, H.,
+Lajarín, A. P., Srivastav, V., et al. Smollm2: When smol
+goes big–data-centric training of a small language model.
+arXiv preprint arXiv:2502.02737, 2025. 6, 16
+
+Crick, F. and Mitchison, G. The function of dream sleep.
+Nature, 304(5922):111–114, 1983. 9
+Dehghani, M., Gouws, S., Vinyals, O., Uszkoreit, J., and
+Kaiser, Ł. Universal transformers. arXiv preprint
+arXiv:1807.03819, 2018. 3, 5
+
+Bae, S., Kim, Y., Bayat, R., Kim, S., Ha, J., Schuster,
+T., Fisch, A., Harutyunyan, H., Ji, Z., Courville, A.,
+et al. Mixture-of-recursions: Learning dynamic recursive
+depths for adaptive token-level computation. Advances
+in Neural Information Processing Systems, 38:96572–
+96617, 2026. 3
+
+Du, Z., Zeng, A., Dong, Y., and Tang, J. Understanding
+emergent abilities of language models from the loss perspective. Advances in neural information processing
+systems, 37:53138–53167, 2024. 6
+
+Bansal, A., Schwarzschild, A., Borgnia, E., Emam, Z.,
+Huang, F., Goldblum, M., and Goldstein, T. End-toend algorithm synthesis with recurrent networks: Extrapolation without overthinking. Advances in Neural
+Information Processing Systems, 35:20232–20242, 2022.
+3
+
+Duan, Y., Schulman, J., Chen, X., Bartlett, P. L., Sutskever,
+I., and Abbeel, P. RL2 : Fast reinforcement learning via slow reinforcement learning. arXiv preprint
+arXiv:1611.02779, 2016. 18
+Elbayad, M., Gu, J., Grave, E., and Auli, M. Depth-adaptive
+transformer. arXiv preprint arXiv:1910.10073, 2019. 3
+
+Behrouz, A., Hashemi, F., and Mirrokni, V. Language models need sleep: Learning to self modify and consolidate
+memories. 3
+
+Eyuboglu, S., Ehrlich, R., Arora, S., Guha, N., Zinsley, D.,
+Liu, E., Rudra, A., Zou, J. Y., Mirhoseini, A., and Re,
+C. Cartridges: Lightweight and general-purpose long
+context representations via self-study. In International
+Conference on Learning Representations, volume 2026,
+pp. 42642–42687, 2026. 18
+
+Brandon, W., Mishra, M., Nrusimha, A., Panda, R., and
+Ragan-Kelley, J. Reducing transformer key-value cache
+size with cross-layer attention. Advances in Neural Information Processing Systems, 37:86927–86957, 2024.
+3
+
+Finn, C., Abbeel, P., and Levine, S. Model-agnostic metalearning for fast adaptation of deep networks. In International conference on machine learning, pp. 1126–1135.
+PMLR, 2017. 18
+
+Brown, T., Mann, B., Ryder, N., Subbiah, M., Kaplan, J. D.,
+Dhariwal, P., Neelakantan, A., Shyam, P., Sastry, G.,
+Askell, A., et al. Language models are few-shot learners.
+Advances in neural information processing systems, 33:
+1877–1901, 2020. 1, 7, 25
+
+Gadre, S. Y., Smyrnis, G., Shankar, V., Gururangan, S.,
+Wortsman, M., Shao, R., Mercat, J., Fang, A., Li, J.,
+11
+
+Sample-Efficient In-Context Adaptation via Sleep
+
+Keh, S., et al. Language models scale reliably with overtraining and on downstream tasks. In International Conference on Learning Representations, volume 2025, pp.
+67661–67682, 2025. 6
+
+Kaplan, J., McCandlish, S., Henighan, T., Brown, T. B.,
+Chess, B., Child, R., Gray, S., Radford, A., Wu, J., and
+Amodei, D. Scaling laws for neural language models.
+arXiv preprint arXiv:2001.08361, 2020. 1, 3
+
+Gao, T., Wettig, A., Yen, H., and Chen, D. How to train
+long-context language models (effectively). In Proceedings of the 63rd Annual Meeting of the Association for
+Computational Linguistics (Volume 1: Long Papers), pp.
+7376–7399, 2025. 16
+
+Kazemnejad, A., Padhi, I., Natesan Ramamurthy, K., Das,
+P., and Reddy, S. The impact of positional encoding on
+length generalization in transformers. Advances in Neural
+Information Processing Systems, 36:24892–24928, 2023.
+16
+
+Geiping, J., McLeish, S., Jain, N., Kirchenbauer, J., Singh,
+S., Bartoldson, B., Kailkhura, B., Bhatele, A., and Goldstein, T. Scaling up test-time compute with latent reasoning: A recurrent depth approach. Advances in Neural
+Information Processing Systems, 38:41340–41391, 2026.
+3, 17
+
+Kim, K., Kotha, S., Liang, P., and Hashimoto, T. Pretraining under infinite compute. In International Conference on Learning Representations, volume 2026, pp.
+74596–74636, 2026. 3, 4
+Kimi Team, Zhang, Y., Lin, Z., Yao, X., Hu, J., Meng, F.,
+Liu, C., Men, X., Yang, S., Li, Z., et al. Kimi linear: An
+expressive, efficient attention architecture. arXiv preprint
+arXiv:2510.26692, 2025. 7, 25
+
+Graves, A. Adaptive computation time for recurrent neural
+networks. arXiv preprint arXiv:1603.08983, 2016. 3
+Ha, D. and Schmidhuber, J. World models. arXiv preprint
+arXiv:1803.10122, 2(3):440, 2018. 3
+
+Kimi Team, Bai, T., Bai, Y., Bao, Y., Cai, J., Cai, X., Cao,
+P., Cao, Y., Chai, Z., Charles, Y., et al. Kimi k3: Open
+frontier intelligence. arXiv preprint arXiv:2607.24653,
+2026a. 2
+
+Hafner, D., Lillicrap, T., Ba, J., and Norouzi, M. Dream to
+control: Learning behaviors by latent imagination. arXiv
+preprint arXiv:1912.01603, 2019. 3
+
+Kimi Team, Chen, G., Zhang, Y., Su, J., Xu, W., Pan, S.,
+Wang, Y., Wang, Y., Chen, G., Yin, B., et al. Attention
+residuals. arXiv preprint arXiv:2603.15031, 2026b. 5, 16
+
+Heineman, D., Hofmann, V., Magnusson, I., Gu, Y., Smith,
+N., Hajishirzi, H., Lo, K., and Dodge, J. Signal and noise:
+A framework for reducing uncertainty in language model
+evaluation. Advances in Neural Information Processing
+Systems, 38:17073–17114, 2026. 6
+
+Kirsch, L., Harrison, J., Sohl-Dickstein, J., and Metz, L.
+General-purpose in-context learning by meta-learning
+transformers. arXiv preprint arXiv:2212.04458, 2022. 18
+
+Hendel, R., Geva, M., and Globerson, A. In-context learning creates task vectors. In Findings of the Association
+for Computational Linguistics: EMNLP 2023, pp. 9318–
+9333, 2023. 3
+
+Lee, S., McLeish, S., Goldstein, T., and Fanti, G. Do language models need sleep? offline recurrence for improved
+online inference. arXiv preprint arXiv:2605.26099, 2026.
+2, 3, 4, 5
+
+Hinton, G. E., Dayan, P., Frey, B. J., and Neal, R. M. The"
+wake-sleep" algorithm for unsupervised neural networks.
+Science, 268(5214):1158–1161, 1995. 3
+
+Li, J., Fang, A., Smyrnis, G., Ivgi, M., Jordan, M., Gadre, S.,
+Bansal, H., Guha, E., Keh, S., Arora, K., et al. Datacomplm: In search of the next generation of training sets for
+language models. Advances in Neural Information Processing Systems, 37:14200–14282, 2024. 2, 5
+
+Hochreiter, S., Younger, A. S., and Conwell, P. R. Learning
+to learn using gradient descent. In International conference on artificial neural networks, pp. 87–94. Springer,
+2001. 18
+
+Li, X. and Roth, D. Learning question classifiers. In Coling
+2002: The 19th international conference on computational linguistics, 2002. 7, 25
+
+Huang, B., Shi, C., Chen, J., Wen, S., Liu, Z., Xing, E.,
+and Ma, X. Towards looped models done right, part i:
+Topology, input injection, recurrent-state design. arXiv
+preprint arXiv:2610.23036, 2026a. 3
+
+Lin, K., Snell, C., Wang, Y., Packer, C., Wooders, S.,
+Stoica, I., and Gonzalez, J. E. Sleep-time compute:
+Beyond inference scaling at test-time. arXiv preprint
+arXiv:2504.13171, 2025. 3
+
+Huang, Z., He, X., Ren, L., Wang, Y., Peng, B., Cheng, H.,
+Wang, S., He, P., Gao, J., Lee, Y. J., et al. Latent recurrent
+transformer: Architecture exploration, training strategies,
+and scaling behavior. arXiv preprint arXiv:2605.26797,
+2026b. 4
+
+Liu, J., Su, J., Yao, X., Jiang, Z., Lai, G., Du, Y., Qin, Y.,
+Xu, W., Lu, E., Yan, J., et al. Muon is scalable for llm
+training. arXiv preprint arXiv:2502.16982, 2025. 6
+12
+
+Sample-Efficient In-Context Adaptation via Sleep
+
+Liu, K., Mang, Q., Peng, B., Chai, W., Li, H., Pimpalgaonkar, S., Zettlemoyer, L., Dimakis, A., and Cheung, A.
+When agents slow down: Understanding llm agents’ testtime strategies via elo-per-token analysis. arXiv preprint
+arXiv:2609.15309, 2026. 1
+
+Oomerjee, A., Fountas, Z., Bou Ammar, H., and Wang,
+J. Bottlenecked transformers: Periodic kv cache consolidation for generalised reasoning. In International
+Conference on Learning Representations, volume 2026,
+pp. 43350–43368, 2026. 4
+
+Liu, X., Eshghi, A., Swietojanski, P., and Rieser, V. Benchmarking natural language understanding services for
+building conversational agents. In Increasing naturalness and flexibility in spoken dialogue interaction: 10th
+international workshop on spoken dialogue systems, pp.
+165–183. Springer, 2021. 7, 25
+
+OpenAI.
+OpenAI
+https://openai.com/devday/2025/,
+Event held October 6, 2025. 2
+
+DevDay
+October
+
+2025.
+2025.
+
+OpenAI. OpenAI raises $122 billion to accelerate the next
+phase of AI. https://openai.com/index/accelerating-thenext-phase-ai/, March 2026. Published March 31, 2026.
+2
+
+Lovelace, J., Belardi, C., Kundurthy, S., Sudhakar, S., and
+Weinberger, K. Q. Prescriptive scaling laws for data
+constrained training. arXiv preprint arXiv:2605.01640,
+2026. 3
+
+Peng, B., Quesnelle, J., Fan, H., and Shippole, E. Yarn: Efficient context window extension of large language models.
+In International Conference on Learning Representations,
+volume 2024, pp. 31932–31951, 2024. 16
+
+Mandal, B., Berman, S., Vegesna, A., and Dahal, S. q0:
+Primitives for hyper-epoch pretraining. arXiv preprint
+arXiv:2606.03938, 2026. 3
+
+Prairie, H., Novack, Z., Berg-Kirkpatrick, T., and Fu, D. Y.
+Parcae: Scaling laws for stable looped language models.
+arXiv preprint arXiv:2604.12946, 2026. 3
+
+Marin Community. Marin: Open-source framework for the
+research and development of foundation models. https:
+//github.com/marin-community/marin. Accessed: 2026-11-10. 6, 16
+
+Radford, A., Wu, J., Child, R., Luan, D., Amodei, D.,
+Sutskever, I., et al. Language models are unsupervised
+multitask learners. OpenAI blog, 1(8):9, 2019. 7
+
+McClelland, J. L., McNaughton, B. L., and O’Reilly, R. C.
+Why there are complementary learning systems in the hippocampus and neocortex: insights from the successes and
+failures of connectionist models of learning and memory.
+Psychological review, 102(3):419, 1995. 3
+
+Rasch, B. and Born, J. About sleep’s role in memory. Physiological reviews, 2013. 3
+Reddy, S., Chen, D., and Manning, C. D. Coqa: A conversational question answering challenge. Transactions of the
+Association for Computational Linguistics, 7:249–266,
+2019. 7
+
+McLeish, S., Li, A., Kirchenbauer, J., Kalra, D. S., Bartoldson, B. R., Kailkhura, B., Schwarzschild, A., Geiping, J.,
+Goldstein, T., and Goldblum, M. Teaching pretrained language models to think deeper with retrofitted recurrence.
+arXiv preprint arXiv:2511.07384, 2025. 3, 17
+
+Sanford, C., Hsu, D., and Telgarsky, M. Transformers, parallel computation, and logarithmic depth. arXiv preprint
+arXiv:2402.09268, 2024. 3
+
+Mnih, V., Kavukcuoglu, K., Silver, D., Rusu, A. A., Veness,
+J., Bellemare, M. G., Graves, A., Riedmiller, M., Fidjeland, A. K., Ostrovski, G., et al. Human-level control
+through deep reinforcement learning. nature, 518(7540):
+529–533, 2015. 3
+
+Sardana, N., Portes, J., Doubov, S., and Frankle, J. Beyond
+chinchilla-optimal: Accounting for inference in language
+model scaling laws. arXiv preprint arXiv:2401.00448,
+2023. 4
+
+Monea, G., Godey, N., Brantley, K., and Artzi, Y. The
+state-prediction separation hypothesis. arXiv preprint
+arXiv:2607.01218, 2026. 9
+
+Saunshi, N., Dikkala, N., Li, Z., Kumar, S., and J Reddi, S.
+Reasoning with latent thoughts: On the power of looped
+transformers. In International Conference on Learning
+Representations, volume 2025, pp. 14855–14881, 2025.
+3, 17
+
+Muennighoff, N., Rush, A., Barak, B., Le Scao, T., Tazi, N.,
+Piktus, A., Pyysalo, S., Wolf, T., and Raffel, C. Scaling
+data-constrained language models. Advances in Neural
+Information Processing Systems, 36:50358–50376, 2023.
+3
+
+Schwarzschild, A., Borgnia, E., Gupta, A., Huang, F.,
+Vishkin, U., Goldblum, M., and Goldstein, T. Can you
+learn an algorithm? generalizing from easy to hard problems with recurrent networks. Advances in Neural Information Processing Systems, 34:6695–6706, 2021. 3
+
+Olsson, C., Elhage, N., Nanda, N., Joseph, N., DasSarma,
+N., Henighan, T., Mann, B., Askell, A., Bai, Y., Chen,
+A., et al. In-context learning and induction heads. arXiv
+preprint arXiv:2209.11895, 2022. 3
+13
+
+Sample-Efficient In-Context Adaptation via Sleep
+
+Schwethelm, K., Rueckert, D., and Kaissis, G. How much is
+one recurrence worth? iso-depth scaling laws for looped
+language models. arXiv preprint arXiv:2604.21106, 2026.
+3, 17
+
+memory in looped language models. arXiv preprint
+arXiv:2605.07721, 2026. 3, 5
+Villalobos, P., Ho, A., Sevilla, J., Besiroglu, T., Heim, L.,
+and Hobbhahn, M. Will we run out of data? limits of llm
+scaling based on human-generated data. arXiv preprint
+arXiv:2211.04325, 2022. 4
+
+Sclar, M., Choi, Y., Tsvetkov, Y., and Suhr, A. Quantifying language models’ sensitivity to spurious features
+in prompt design or: How i learned to start worrying
+about prompt formatting. In International Conference
+on Learning Representations, volume 2024, pp. 25055–
+25083, 2024. 6
+
+Von Oswald, J., Niklasson, E., Randazzo, E., Sacramento,
+J., Mordvintsev, A., Zhmoginov, A., and Vladymyrov,
+M. Transformers learn in-context by gradient descent.
+In International Conference on Machine Learning, pp.
+35151–35174. PMLR, 2023. 3
+
+Shazeer, N. Glu variants improve transformer. arXiv
+preprint arXiv:2002.05202, 2020. 16
+Su, J. Low-rank attention residuals.
+arXiv:2607.09694, 2026. 5, 16
+
+Wang, J. X., Kurth-Nelson, Z., Tirumala, D., Soyer, H.,
+Leibo, J. Z., Munos, R., Blundell, C., Kumaran, D., and
+Botvinick, M. Learning to reinforcement learn. arXiv
+preprint arXiv:1611.05763, 2016. 18
+
+arXiv preprint
+
+Sun, Y., Dong, L., Zhu, Y., Huang, S., Wang, W., Ma,
+S., Zhang, Q., Wang, J., and Wei, F. You only cache
+once: Decoder-decoder architectures for language models.
+Advances in Neural Information Processing Systems, 37:
+7339–7361, 2024. 3
+
+Wang, S., Zhang, G., Luo, K., Wu, Y., Liu, S., Liu, J.,
+Huang, W., Yan, S., and Li, J. Smelt: Scaling laws
+for compute-matched moe looped transformers. arXiv
+preprint arXiv:2609.01343, 2026a. 3, 17
+
+Sutskever, I. Sequence to sequence learning with neural
+networks: What a decade. NeurIPS 2024 Test of Time
+Award Talk, December 2024. URL https://www.
+youtube.com/watch?v=1yvBqasHLZs. December 13, 2024, Vancouver, Canada. 4
+Sutton, R. S. Dyna, an integrated architecture for learning,
+planning, and reacting. ACM Sigart Bulletin, 2(4):160–
+163, 1991. 3
+
+Wang, X., Cai, Z., Zhan, Z., Dong, H., Fan, Y., de Rosa, G.,
+Pearce, T., and Langford, J. Full-bandwidth transformer.
+arXiv preprint arXiv:2608.08888, 2026b. 4
+Wei, J., Wei, J., Tay, Y., Tran, D., Webson, A., Lu, Y., Chen,
+X., Liu, H., Huang, D., Zhou, D., et al. Larger language
+models do in-context learning differently. arXiv preprint
+arXiv:2303.03846, 2023. 8, 26
+Wu, B., Chen, M., Luo, X., Yan, S., Yu, Q., Xia, F., Zhang,
+T., Zhan, H., Zhong, Z., Zhou, X., et al. Parallel loop
+transformer for efficient test-time computation scaling.
+arXiv preprint arXiv:2510.24824, 2025. 3
+
+Tandon, A., Dalal, K., Li, X., Koceja, D., Rød, M.,
+Buchanan, S., Wang, X., Leskovec, J., Koyejo, S.,
+Hashimoto, T., et al. End-to-end test-time training for
+long context. arXiv preprint arXiv:2512.23675, 2025. 18,
+19
+
+Wu, H. and Tu, K. Layer-condensed kv cache for efficient
+inference of large language models. In Proceedings of
+the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), pp. 11175–
+11188, 2024. 3
+
+Thinking Machines Lab. Inkling: Our open-weights model.
+https://thinkingmachines.ai/news/
+introducing-inkling/, July 2026. Published
+July 15, 2026. 16
+
+Yang, A., Yang, B.-S., Hui, B., Zheng, B., Yu, B.-W., Zhou,
+C., Li, C.-P., Li, C.-Y., Liu, D., Huang, F., Dong, G.,
+Wei, H.-R., Lin, H., Tang, J.-L., Wang, J.-L., Yang, J.,
+Tu, J.-H., Zhang, J.-W., Ma, J.-X., Yang, J.-X., Xu, J.,
+Zhou, J.-R., Bai, J.-Z., He, J.-Z., Lin, J.-Y., Dang, K.,
+Lu, K.-M., Chen, K.-Y., Yang, K., Li, M., Xue, M.,
+Ni, N., Zhang, P., Wang, P., Peng, R., Men, R., Gao,
+R.-Z., Lin, R.-J., Wang, S.-J., Bai, S., Tan, S.-N., Zhu,
+T., Li, T.-H., Liu, T., Ge, W.-B., Deng, X., Zhou, X.H., Ren, X.-Z., Zhang, X., Wei, X., Ren, X., Liu, X.-J.,
+Fan, Y., Yao, Y., Zhang, Y.-C., Wan, Y., Chu, Y.-F., Liu,
+Y.-Q., Cui, Z., Zhang, Z.-R., Guo, Z.-F., and Fan, Z.W. Qwen2 technical report. ArXiv, abs/2407.10671,
+
+Todd, E., Li, M., Sen Sharma, A., Mueller, A., Wallace, B.,
+and Bau, D. Function vectors in large language models.
+In International conference on learning representations,
+volume 2024, pp. 17282–17333, 2024. 3
+Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones,
+L., Gomez, A. N., Kaiser, Ł., and Polosukhin, I. Attention is all you need. In Advances in Neural Information
+Processing Systems, 2017. 3
+Vendrell, V. C., Masdemont, A. P., Grillo, N., RosGiralt, J., Behboodi, A., and Massoli, F. V. Memoryefficient looped transformer: Decoupling compute from
+14
+
+Sample-Efficient In-Context Adaptation via Sleep
+
+2024. URL https://api.semanticscholar.
+org/CorpusID:271212307. 4
+Yang, S., Kautz, J., and Hatamizadeh, A. Gated delta networks: Improving mamba2 with delta rule. In International Conference on Learning Representations, volume
+2025, pp. 29687–29707, 2025. 16
+Yen, H., Gao, T., Hou, M., Ding, K., Fleischer, D., Izsak,
+P., Wasserblat, M., and Chen, D. Helmet: How to evaluate long-context models effectively and thoroughly. In
+International Conference on Learning Representations,
+volume 2025, pp. 98914–98965, 2025. 7, 25
+Zeng, A., Lv, X., Hou, Z., Du, Z., Zheng, Q., Chen, B.,
+Yin, D., Ge, C., Huang, C., Xie, C., et al. Glm-5:
+from vibe coding to agentic engineering. arXiv preprint
+arXiv:2602.15763, 2026. 7, 25
+Zhu, R.-J., Wang, Z., Hua, K., Zhang, T., Li, Z., Que, H.,
+Wei, B., Wen, Z., Yin, F., Xing, H., et al. Scaling latent
+reasoning via looped language models. arXiv preprint
+arXiv:2510.25741, 2025. 3
+
+15
+
+Sample-Efficient In-Context Adaptation via Sleep
+Table 2. Zero-shot downstream evaluation on the standard lm-eval-harness tasks. Accuracy is reported in percent; * denotes
+length-normalized accuracy. Average is the unweighted mean of the six accuracy metrics, excluding LAMBADA perplexity.
+Sleep (Ours): ≈1.2B, 32.89B tokens
+
+Sleep (Ours): ≈1.2B, 98.66B tokens
+
+Transformer++
+
+N =1
+
+N =2
+
+N =4
+
+N =1
+
+N =4
+
+1.3B, 100B tokens
+
+LAMBADA PPL ↓
+LAMBADA
+HellaSwag*
+PIQA
+ARC-E
+ARC-C*
+WinoGrande
+
+6.21
+60.20
+58.23
+73.83
+68.01
+33.28
+60.14
+
+6.37
+59.17
+58.63
+74.05
+66.20
+32.59
+61.25
+
+6.43
+59.29
+58.71
+73.56
+67.47
+32.34
+59.91
+
+5.25
+63.90
+64.25
+74.92
+70.88
+37.54
+62.35
+
+5.56
+62.93
+62.65
+74.76
+70.66
+35.41
+61.09
+
+18.32
+42.60
+50.23
+70.02
+68.83
+35.10
+53.51
+
+Average ↑
+
+58.95
+
+58.65
+
+58.55
+
+62.31
+
+61.25
+
+53.38
+
+Metric
+
+A. Additional setup, analyses, and discussions
+A.1. Additional experimental setup
+We build upon the SmolLM-2 (Allal et al., 2025) architecture and tokenizer, varying width and depth following the
+Marin (Marin Community) scaling ladder. The models are dense, global-attention only Transformers with grouped-query
+attention (Ainslie et al., 2023) and SwiGLU activations (Shazeer, 2020). We tie the embedding and unembedding weights,
+use NoPE (Kazemnejad et al., 2023) in every fourth layer, and include Inkling-style residual short convolutions (Thinking
+Machines Lab, 2026).
+To support signal propagation through depth recurrence, we use Attention Residuals (Kimi Team et al., 2026b) with block
+size four. Following Su (2026), we compute depth-wise attention weights using a subset of the hidden coordinates. Rather
+than keeping the routing dimension constant across model sizes, we allocate 1/16 of the hidden dimension to routing. We
+select these architectural choices using the N = 1 baseline, where they improve validation loss, and transfer them to the
+sleep models. Table 2 shows that these combined result in improved performance on the standard lm-eval-harness
+tasks compared to an external Transformer++ baseline. Unless otherwise stated, models with sleep recur the full Transformer
+stack except for embedding and unembedding layers every W = 256 tokens.
+Following Marin’s fitting approach, we obtain the heuristic
+η = 0.97082 T −0.308625 d−0.687709 B 0.5 ,
+where η is the learning rate, T is the total number of training tokens, d is the hidden dimension, and B is the global batch
+size in tokens. The fit uses sweeps for d512, d768, and d1024 at TP30, TP60, TP150, and TP300, together with sweeps for
+d1280/TP30 and d1536/TP30. We extrapolate this heuristic to d2048/TP90.
+In our initial d2048/TP90 experiments, we observed large RMS magnitudes in activations. To control their scale, we add
+normalization after both the attention and MLP outputs while retaining the existing pre-normalization, yielding sandwich
+normalization. We also set the peak learning rate to 0.7× the heuristic prediction. Both N = 1 and N = 4 in the reported
+TP90 comparison use these modifications. We were unfortunately unable to run N = 2 for d2048/TP90 because our
+compute access was terminated.
+Long-context extension. For the d2048/TP30 checkpoints, we extend the context length to 16,384 tokens through an
+additional 3.3B tokens of training using YaRN (Peng et al., 2024). We linearly decay the learning rate from 0.05× to 0.01×
+the base learning rate during this stage. This stage uses a mixture of 70% DCLM and 30% ProLong (Gao et al., 2025). From
+ProLong, we use the thestackv1, book, and textbooks subsets to obtain contiguous sequences.
+A.2. Short-context tasks
+Table 2 shows short-context evaluation results. All evaluated tasks are shorter than W = 256 tokens, so models do not use
+any sleep. As expected, results are similar to the baseline (if anything, models with sleep obtain slightly lower accuracies).
+This shows that indeed advantage of sleep comes from better in-context adaptation, not from the model already
+memorizing more knowledge or skills than the baseline. Transformer++ results are from Yang et al. (2025); this model
+is trained on 100B FineWeb-Edu tokens. Our models achieve better performance likely because of several differences,
+such as Muon, AttnRes, and heavy use of short convolution layers. These improvements allow us to conduct meaningful
+16
+
+Sample-Efficient In-Context Adaptation via Sleep
+Table 3. ProLong validation loss for d1024/TP300 models trained with a 4k-token context window. Layout denotes prelude–recurrent
+layers × loops–coda. 0–12–0 is the no-sleep baseline. Bold denotes the layout with lower loss for each logical depth.
+Layout
+
+Avg. loss
+
+Last-1k loss
+
+Logical depth
+
+0–12–0
+
+2.084
+
+1.971
+
+12
+
+4–4 × 3–4
+2–8 × 2–2
+
+2.057
+2.053
+
+1.940
+1.934
+
+20
+20
+
+2–8 × 4–2
+0–12 × 3–0
+
+2.043
+2.035
+
+1.925
+1.910
+
+36
+36
+
+Table 4. Causal-masking ablation for d1536/TP30 models with N = 2, W = 256, and 4k training context. The causal mask is varied
+only during sleep.
+ProLong
+
+DCLM
+
+Causal mask during sleep
+
+Avg.
+
+Last-1k
+
+Avg.
+
+With
+Without
+
+1.978
+1.977
+
+1.861
+1.858
+
+2.687
+2.680
+
+experiments even at small scales.
+A.3. Recurrence layout
+We first compare which layers to recur while holding logical depth fixed. Table 3 shows that recurring more layers with
+fewer loops achieves lower ProLong loss. At logical depth 20, recurring eight layers twice outperforms recurring four layers
+three times. At logical depth 36, recurring the entire network three times outperforms recurring only the middle eight layers
+four times. These results motivate our choice to recur the entire network.
+This is contrary to findings in depth-recurrence literature, where looping the middle part achieves better performance in
+iso-FLOPs comparison (Saunshi et al., 2025; Wang et al., 2026a) and is thus a standard practice (Geiping et al., 2026;
+McLeish et al., 2025; Schwethelm et al., 2026). We hypothesize that this difference arises because, unlike looped models
+that retain separate KV caches for different loops, sleep repeatedly refines the same cache. Information from successive
+sleep recurrence must therefore share a fixed cache capacity, potentially creating a trade-off between preserving earlier
+information and incorporating later refinements. At the same logical depth, a larger recurrent block provides more space for
+sleep to retain and refine information across loops.
+A.4. Bidirectional attention during sleep
+During sleep, self-attention does not need to be causal because refinement steps do not contribute to predictions for tokens in
+the current window. We compare causal and bidirectional attention during sleep. Table 4 shows that bidirectional refinement
+achieves slightly lower loss on all three validation metrics.
+A.5. Window size ablation
+Table 5 shows the benefit of using smaller W . Decreasing W makes sleep more frequent, increasing the computational
+depth to process a sequence. However, reducing W also reduces the number of tokens processed in parallel and thus can
+negatively impact the model FLOPs utilization (MFU). Therefore, we mostly use W = 256 in our experiments so the
+forward pass can remain close to being FLOPs-bound.
+A.6. Few-shot learning tasks
+Figures 13 to 15 and 17 show results on NLL, CoQA, algorithmic word tasks, and HELMET-ICL, respectively for three
+different configurations: d1536/TP30, d2048/TP30, and d2048/TP90. We see that models with sleep improve faster as
+demonstrations accumulate.
+17
+
+Sample-Efficient In-Context Adaptation via Sleep
+Table 5. Window-size ablation for d768/TP30 models with N = 2.
+W
+
+DCLM train
+
+ProLong avg.
+
+Last-1k
+
+256
+512
+1024
+
+3.1592
+3.1714
+3.1772
+
+2.4330
+2.4626
+2.4698
+
+2.3062
+2.3404
+2.3489
+
+A.7. Discussion on test-time training
+Tandon et al. (2025) propose a test-time training method called TTT-E2E where the model performs gradient descent on
+next-token loss within context. TTT-E2E originally aims to preserve the model’s long-context ability after sliding-window
+token eviction, but since its sliding window size is 8k and test-time update happens every 1k tokens, we can also examine its
+loss improvement over the Transformer baseline before eviction to see if it can improve in-context adaptation. In Figure 12,
+we show the plot digitized from Figure 6 (left) of Tandon et al. (2025), where we display loss curves of their Transformer
+baseline and TTT-E2E. We restrict the x-axis to positions up to 8K, before token eviction. TTT-E2E improves loss over
+the baseline, but the gap remains approximately constant over this range, unlike our Figures 2 and 5, where the gap grows
+as context accumulates. We also see that the advantage is already present before the first test-time update. Why does this
+happen? This comparison between transformer and TTT-E2E in Figure 12 is not matched in terms of the size of per-sequence
+inference state, because unlike sleep, which updates the same KV cache that is used by a vanilla transformer, TTT-E2E
+introduces additional context-specific fast-weight states that are learned from context tokens in a sequence and thus cannot
+be shared across other independent sequences in a batch. Having larger per-sequence inference state increases decoding
+latency through additional memory traffic because decoding is already memory-bound, while also improving in-context
+adaptation ability as noted by the authors. For example, in their 3B parameter model, we estimate their in-context memory
+overhead (size of KV cache and fast weights combined) to be more than 1.5× that of the Transformer baseline, which
+has only the KV cache. We obtain this estimate as follows. Their 3B model has 32 layers, and they update the final 8
+layers’ SwiGLU parameters in-context. Their SwiGLU hidden and intermediate widths are 2,560 and 5,632, respectively,
+and the updated state is stored in 32-bit precision. So in total, their SwiGLU state occupy 8 · 5632 · 2560 · 3 · 4 bytes, or
+approximately 1.29GB. On the other hand, their KV cache is stored in 16-bit precision, and since they do not use GQA, the
+size is 32 · 2560 · 2 · 2 · 8192 =2.5GB for 8k context. So TTT-E2E incurs roughly 51.6% larger per-sequence inference
+state size at 8k. Moreover, TTT-E2E only performs a single in-context gradient step, whereas we show that increasing sleep
+duration leads to better performance.
+Why does sleep benefit from accumulated context in loss whereas TTT-E2E does not? One reason could be that sleep can be
+seen as a form of black-box meta learning method (Hochreiter et al., 2001; Kirsch et al., 2022; Duan et al., 2016; Wang et al.,
+2016), where the model can execute flexible learned updates to train the KV cache without relying on a prescribed inner-loop
+loss function or update rule. On the other hand, TTT-E2E relies on prescribed inner loss (next-token loss) and update rule
+(gradient descent), which makes it more similar to MAML (Finn et al., 2017) than the black-box meta-learning approaches
+and may limit the flexibility of its updates when learning from few examples. Aligned with this intuition, Eyuboglu et al.
+(2026) find that using next-token loss as an inner loss for TTT can improve memorization but does not benefit other tasks
+such as mathematical reasoning as much.
+
+B. In-context adaptation tasks
+B.1. NLL eval
+Repo2025 We use the following repositories:
+• OpenCode (https://github.com/anomalyco/opencode)
+• Gemini CLI (https://github.com/google-gemini/gemini-cli)
+• Open Lovable (https://github.com/firecrawl/open-lovable)
+• Microsoft Edit (https://github.com/microsoft/edit)
+• FlashMLA (https://github.com/deepseek-ai/FlashMLA)
+• OpenPipe ART (https://github.com/OpenPipe/ART)
+• tweakcn (https://github.com/jnsahaj/tweakcn)
+• DeepEP (https://github.com/deepseek-ai/DeepEP)
+18
+
+Sample-Efficient In-Context Adaptation via Sleep
+Transformer (full attention)
+TTT-E2E
+
+Loss (nats/token)
+
+2.6
+
+LTTT − LTF
+
+TTT update boundaries
+
+0.00
+
+2.5
+2.4
+2.3
+
+−0.01
+−0.02
+128
+
+512
+
+1K
+
+2K
+
+4K
+
+8K
+
+Token index (log scale)
+Figure 12. Plot extracted from Figure 6 of Tandon et al. (2025). The top panel shows the next-token loss per token position, comparing
+their Transformer baseline and the proposed TTT-E2E. The bottom panel shows loss differences. Vertical dashed lines mark test-time
+updates every 1k tokens.
+
+• smallpond (https://github.com/deepseek-ai/smallpond)
+• DuckLake (https://github.com/duckdb/ducklake)
+• LangExtract (https://github.com/google/langextract)
+• ADK Python (https://github.com/google/adk-python)
+• DeepGEMM (https://github.com/deepseek-ai/DeepGEMM)
+. In total, these are 41,238,528 tokens. We pack these to suitable lengths while ensuring each sequence is from one repository.
+arXiv2025 We use huggingface.co/datasets/SlowGuess/Arxiv_2025_OCR, a collection of arXiv papers
+released in 2025 extracted as a markdown format. We additionally remove Markdown image links. We keep every paper
+with at least 32,768 tokens, take its first 32,768 tokens, and split into eight independent 4k rows. These are 42,860,544
+tokens in total.
+B.2. Algorithmic word tasks
+Here, we provide three-shot examples of each word task. Words used here are from the 10,000 most common English
+words 4 . We further filtered to words that are one token both with and without a leading space.
+B.2.1. S ELECTIVE COPYING
+Input: updated echo ships [chair] spread sk bridge infrared
+Output: chair
+Input: rc gc spring [account] thin exists psi coat
+Output: account
+Input: pk af focused tuning checked shop word [birds]
+Output: birds
+Input: math though star sharing [egg] lab when rotation
+Output:
+
+4
+github.com/first20hours/google-10000-english/blob/d0736d492489198e4f9d650c7ab4143bc14c1e9e/
+google-10000-english.txt
+
+19
+
+Sample-Efficient In-Context Adaptation via Sleep
+
+d1536 / TP30
+
+d2048 / TP30
+
+d2048 / TP90
+
+arXiv2025
+2.6
+
+2.4
+
+2.4
+
+Loss
+
+2.4
+
+2.2
+
+2.2
+2.2
+
+2.0
+
+2.0
+2.0
+
+1.8
+
+1.8
+
+LN − L1
+
+1.8
+0.02
+
+0.02
+
+0.04
+
+0.00
+
+0.00
+
+0.02
+
+−0.02
+
+−0.02
+
+0.00
+
+−0.04
+
+−0.04
+
+−0.02
+
+−0.06
+
+−0.04
+
+−0.06
+0
+
+1024
+
+2048
+
+3072
+
+4096
+
+0
+
+1024
+
+Token position
+
+2048
+
+3072
+
+4096
+
+0
+
+Token position
+
+1024
+
+2048
+
+3072
+
+4096
+
+Token position
+
+Repo2025
+2.4
+
+2.4
+2.4
+
+2.1
+
+Loss
+
+2.1
+2.1
+
+1.8
+
+1.8
+1.8
+
+1.5
+
+1.5
+
+1.5
+
+1.2
+
+LN − L1
+
+1.2
+0.08
+
+0.08
+
+0.04
+
+0.04
+
+−0.04
+
+0.00
+
+−0.08
+
+−0.04
+
+−0.12
+
+0.00
+−0.04
+−0.08
+0
+
+1024
+
+2048
+
+3072
+
+4096
+
+−0.08
+
+0.00
+
+−0.16
+0
+
+1024
+
+Token position
+
+2048
+
+3072
+
+4096
+
+0
+
+Token position
+
+1024
+
+2048
+
+3072
+
+4096
+
+Token position
+
+ProLong: weighted average
+2.6
+
+Loss
+
+2.4
+
+2.4
+
+2.4
+
+2.2
+
+2.2
+
+2.2
+
+2.0
+
+2.0
+
+2.0
+
+1.8
+
+1.8
+
+LN − L1
+
+1.8
+0.02
+
+0.00
+
+0.025
+
+0.00
+
+−0.02
+
+0.000
+
+−0.02
+
+−0.04
+
+−0.025
+
+−0.04
+
+−0.06
+0
+
+1024
+
+2048
+
+3072
+
+4096
+
+−0.050
+0
+
+1024
+
+Token position
+
+2048
+
+3072
+
+Token position
+N=1
+
+N=2
+
+4096
+
+0
+
+1024
+
+2048
+
+3072
+
+4096
+
+Token position
+N=4
+
+Figure 13. Next-token prediction loss as context accumulates. Upper panels show LN , the loss for a model with N loops, averaged
+within 256-token windows. Lower panels show LN − L1 , the difference from the no-sleep baseline.
+
+20
+
+Sample-Efficient In-Context Adaptation via Sleep
+d1536 / TP30
+
+d2048 / TP30
+
+d2048 / TP90
+
+CoQA
+75
+
+80
+
+70
+
+76
+
+65
+
+72
+
+60
+
+68
+
+55
+
+64
+
+66
+
+F1 (%)
+
+60
+
+54
+
+48
+
+0
+
+1
+
+2
+
+4
+
+0
+
+Demonstrations
+
+1
+
+2
+
+4
+
+Demonstrations
+N=1
+
+N=2
+
+0
+
+1
+
+2
+
+4
+
+Demonstrations
+N=4
+
+Figure 14. Few-shot CoQA.
+
+Expected answer is egg. This example uses [chair] to mark the target word chair. We explored seven total formatting
+methods:
+# word
+Input: updated echo ships # chair spread sk bridge infrared
+Output: chair
+
+Asterisk: * word
+Input: updated echo ships * chair spread sk bridge infrared
+Output: chair
+
+[word]
+Input: updated echo ships [chair] spread sk bridge infrared
+Output: chair
+
+(word)
+Input: updated echo ships (chair) spread sk bridge infrared
+Output: chair
+
+keep / ignore
+Input: ignore updated; ignore echo; ignore ships; keep chair; ignore spread; ignore sk;
+ignore bridge; ignore infrared
+Output: chair
+
+select / skip
+Input: skip updated; skip echo; skip ships; select chair; skip spread; skip sk; skip
+bridge; skip infrared
+Output: chair
+
+yes / no
+Input: no updated; no echo; no ships; yes chair; no spread; no sk; no bridge; no infrared
+Output: chair
+
+As shown in Figure 18, the subtle choice of formatting leads to a large variation in performance, which further motivated us
+to focus on NLL evaluation as a more reliable signal.
+21
+
+Sample-Efficient In-Context Adaptation via Sleep
+
+d1536 / TP30
+
+d2048 / TP30
+
+d2048 / TP90
+
+Average accuracy (%)
+
+Average over five tasks
+32
+
+40
+
+45
+24
+
+30
+30
+
+16
+
+20
+15
+
+8
+0
+0.0
+
+0.2
+
+0.4
+
+0.6
+
+0.8
+
+1.0
+
+10
+
+0
+0.0
+
+Normalized demonstration count
+
+0.2
+
+0.4
+
+0.6
+
+0.8
+
+1.0
+
+0
+0.0
+
+Normalized demonstration count
+
+0.2
+
+0.4
+
+0.6
+
+0.8
+
+1.0
+
+Normalized demonstration count
+
+Word reversal
+Accuracy (%)
+
+4.5
+
+10.0
+
+4
+
+7.5
+
+3
+
+5.0
+
+2
+
+2.5
+
+1
+
+3.0
+
+1.5
+
+0.0
+
+1
+
+2
+
+4
+
+8
+
+16
+
+32
+
+64
+
+0.0
+
+128
+
+1
+
+2
+
+4
+
+Demonstrations
+
+8
+
+16
+
+32
+
+64
+
+0
+
+128
+
+1
+
+2
+
+4
+
+Demonstrations
+
+8
+
+16
+
+32
+
+64
+
+128
+
+64
+
+128
+
+Demonstrations
+
+Cyclic rotation
+Accuracy (%)
+
+32
+20
+
+20
+
+24
+
+15
+
+15
+16
+
+10
+
+10
+8
+
+5
+0
+
+1
+
+2
+
+4
+
+8
+
+16
+
+32
+
+64
+
+0
+
+128
+
+5
+
+1
+
+2
+
+Demonstrations
+
+4
+
+8
+
+16
+
+32
+
+64
+
+0
+
+128
+
+1
+
+2
+
+Demonstrations
+
+4
+
+8
+
+16
+
+32
+
+Demonstrations
+
+Selective recall
+60
+
+Accuracy (%)
+
+80
+60
+
+45
+
+60
+
+30
+15
+0
+
+40
+
+40
+
+20
+
+20
+
+1
+
+2
+
+4
+
+8
+
+16
+
+32
+
+64
+
+128
+
+0
+
+1
+
+2
+
+Demonstrations
+
+4
+
+8
+
+16
+
+32
+
+64
+
+128
+
+0
+
+1
+
+2
+
+Demonstrations
+
+4
+
+8
+
+16
+
+32
+
+64
+
+128
+
+64
+
+128
+
+64
+
+128
+
+Demonstrations
+
+Accuracy (%)
+
+Symbol removal
+60
+
+60
+
+45
+
+45
+
+30
+
+30
+
+15
+
+15
+
+32
+24
+16
+8
+0
+
+1
+
+2
+
+4
+
+8
+
+16
+
+32
+
+64
+
+128
+
+0
+
+1
+
+2
+
+Demonstrations
+
+4
+
+8
+
+16
+
+32
+
+64
+
+128
+
+0
+
+1
+
+2
+
+Demonstrations
+
+4
+
+8
+
+16
+
+32
+
+Demonstrations
+
+Latest assignment
+Accuracy (%)
+
+80
+
+60
+
+45
+60
+30
+
+15
+
+0
+
+1
+
+2
+
+4
+
+8
+
+16
+
+32
+
+64
+
+128
+
+45
+
+40
+
+30
+
+20
+
+15
+
+0
+
+1
+
+2
+
+Demonstrations
+
+4
+
+8
+
+16
+
+32
+
+64
+
+Demonstrations
+N=1
+
+N=2
+
+128
+
+0
+
+1
+
+2
+
+4
+
+8
+
+16
+
+32
+
+Demonstrations
+N=4
+
+Figure 15. In-context adaptation on five algorithmic word tasks. The top row shows the average accuracy over all tasks, where x-axis
+is normalized between 0 and 1. Vertical dotted lines show median sleep boundaries, and the shaded areas around them represent the
+1st–99th percentile range (as boundaries can occur at different demonstration counts across examples). Sleep boundaries are omitted for
+the plots that average over multiple formats (selective recall and symbol removal).
+
+22
+
+Sample-Efficient In-Context Adaptation via Sleep
+
+d1536 / TP30
+
+d2048 / TP30
+
+d2048 / TP90
+
+SST-2: nonsemantic
+80
+
+80
+
+60
+
+60
+
+40
+
+40
+
+20
+
+20
+
+Accuracy (%)
+
+60
+45
+30
+15
+0
+
+1
+
+2
+
+4
+
+8
+
+16
+
+32
+
+0
+
+64
+
+1
+
+2
+
+4
+
+Demonstrations
+
+8
+
+16
+
+32
+
+0
+
+64
+
+1
+
+2
+
+4
+
+Demonstrations
+N=2
+
+N=1
+
+N=4
+
+8
+
+16
+
+32
+
+64
+
+Demonstrations
+Random guessing
+
+Figure 16. SST-2, where instead of using positive/ labels, the labels are replaced by {foo, bar}, so the model must learn the correct
+correspondence between these placeholders and the correct semantic labels via in-context demonstrations. Vertical dotted lines show
+median sleep boundaries, and the shaded areas around them represent the 1st–99th percentile range.
+
+d1536 / TP30
+
+d2048 / TP30
+
+d2048 / TP90
+
+Accuracy relative
+to random guessing
+
+Average over three tasks
+4×
+
+2×
+
+2.4×
+3×
+1.6×
+0.8×
+0×
+0.0
+
+0.2
+
+0.4
+
+0.6
+
+0.8
+
+1.0
+
+1.5×
+
+2×
+
+1×
+
+1×
+
+0.5×
+
+0×
+0.0
+
+Normalized demonstration count
+
+0.2
+
+0.4
+
+0.6
+
+0.8
+
+1.0
+
+0×
+0.0
+
+Normalized demonstration count
+
+0.2
+
+0.4
+
+0.6
+
+0.8
+
+1.0
+
+Normalized demonstration count
+
+HELMET: TREC-Coarse
+40
+
+Accuracy (%)
+
+32
+
+32
+
+30
+
+24
+
+24
+
+16
+
+20
+
+16
+
+8
+
+10
+
+8
+
+0
+
+0
+
+1
+
+2
+
+4
+
+8
+
+16
+
+32
+
+1
+
+2
+
+Shots per class
+
+4
+
+8
+
+16
+
+32
+
+0
+
+1
+
+Shots per class
+
+2
+
+4
+
+8
+
+16
+
+32
+
+3
+
+4
+
+Shots per class
+
+HELMET: TREC-Fine
+
+Accuracy (%)
+
+10.0
+
+6.0
+
+3.2
+
+4.5
+
+2.4
+
+5.0
+
+3.0
+
+1.6
+
+2.5
+
+1.5
+
+0.8
+
+7.5
+
+0.0
+
+1
+
+2
+
+3
+
+4
+
+0.0
+
+1
+
+2
+
+Shots per class
+
+3
+
+4
+
+0.0
+
+1
+
+Shots per class
+
+2
+
+Shots per class
+
+Accuracy (%)
+
+HELMET: NLU
+10.0
+
+4.5
+
+4.5
+
+7.5
+3.0
+
+3.0
+5.0
+1.5
+
+0.0
+
+1.5
+
+2.5
+
+1
+
+2
+
+3
+
+0.0
+
+1
+
+2
+
+Shots per class
+
+3
+
+0.0
+
+Shots per class
+N=1
+
+N=2
+
+N=4
+
+1
+
+2
+
+3
+
+Shots per class
+Random guessing
+
+Figure 17. In-context adaptation on three HELMET-ICL tasks. The top row shows the average accuracy divided by the random
+baseline’s accuracy over all tasks, where x-axis is normalized between 0 and 1. Vertical dotted lines show median sleep boundaries, and
+the shaded areas around them represent the 1st–99th percentile range.
+
+23
+
+Sample-Efficient In-Context Adaptation via Sleep
+* word
+
+40
+20
+
+1
+
+2
+
+4
+
+8
+
+16
+
+32
+
+64
+
+60
+40
+20
+0
+
+128
+
+1
+
+2
+
+Demonstrations
+
+40
+20
+
+4
+
+8
+
+16
+
+32
+
+32
+
+64
+
+40
+20
+
+128
+
+1
+
+2
+
+64
+
+128
+
+8
+
+16
+
+32
+
+64
+
+60
+40
+20
+0
+
+128
+
+1
+
+2
+
+4
+
+8
+
+16
+
+32
+
+Demonstrations
+
+yes / no
+
+Average
+
+64
+
+128
+
+64
+
+128
+
+80
+
+80
+60
+40
+20
+0
+
+4
+
+80
+
+Demonstrations
+
+80
+
+Accuracy (%)
+
+Accuracy (%)
+
+Accuracy (%)
+
+60
+
+2
+
+16
+
+select / skip
+
+100
+
+80
+
+1
+
+8
+
+60
+
+Demonstrations
+
+keep / ignore
+
+0
+
+4
+
+80
+
+0
+
+(word)
+
+100
+
+1
+
+Demonstrations
+
+2
+
+4
+
+8
+
+16
+
+32
+
+64
+
+60
+40
+20
+0
+
+128
+
+Demonstrations
+N=1
+
+Accuracy (%)
+
+0
+
+Accuracy (%)
+
+Accuracy (%)
+
+Accuracy (%)
+
+60
+
+[word]
+
+100
+
+80
+
+Accuracy (%)
+
+# word
+80
+
+1
+
+2
+
+4
+
+8
+
+16
+
+32
+
+64
+
+128
+
+60
+40
+20
+0
+
+1
+
+Demonstrations
+N=2
+
+2
+
+4
+
+8
+
+16
+
+32
+
+Demonstrations
+
+N=4
+
+Figure 18. Selective recall accuracy with respect to the number of demonstrations depending on the formatting choice. 1.2B N = 1, 2, 4
+models trained on 32B tokens are used.
+
+B.2.2. R EVERSAL
+Input: g r o w n
+Output: n w o r g
+Input: w h e r e
+Output: e r e h w
+Input: r e p a i r
+Output: r i a p e r
+Input: m e d
+Output:
+
+Expected answer is d e m.
+B.2.3. L ATEST ASSIGNMENT
+Context:
+gender is watching. scores is experienced. scores is confirmed. super is solved.
+Input: scores
+Output: confirmed
+Context:
+balls is asp. balls is oven. cr is icon. cm is units.
+Input: balls
+Output: oven
+Context:
+bound is rep. mess is dollar. bound is crime. suggest is other.
+Input: bound
+Output: crime
+Context:
+align is pleasant. align is local. pub is gt. should is city.
+Input: align
+Output:
+
+Expected answer is local. This task tests whether the model can keep tracking of state overriding.
+B.2.4. S YMBOL REMOVAL
+Input: p 4 l 4 a 4 n 5 e 1 s
+
+24
+
+Sample-Efficient In-Context Adaptation via Sleep
+Remove digits
+
+Remove ! . /
+80
+
+Accuracy (%)
+
+Accuracy (%)
+
+40
+30
+20
+10
+0
+
+1
+
+2
+
+4
+
+8
+
+16
+
+32
+
+64
+
+60
+40
+20
+0
+
+128
+
+1
+
+2
+
+Demonstrations
+N=1
+
+4
+
+8
+
+16
+
+32
+
+64
+
+128
+
+Demonstrations
+N=2
+
+N=4
+
+Figure 19. Symbol removal accuracy with respect to the number of demonstrations depending on the formatting choice. 1.2B N = 1, 2, 4
+models trained on 32B tokens are used. Vertical dotted lines show median sleep boundaries, and the shaded areas around them represent
+the 1st–99th percentile range.
+
+Output: p l a n e s
+Input: p 8 e 9 r 5 c 6 e 2 p 6 t 9 i 0 o 4 n
+Output: p e r c e p t i o n
+Input: p 7 o 0 p 1 u 6 l 2 a 2 t 8 i 2 o 2 n
+Output: p o p u l a t i o n
+Input: u 4 n 2 d 4 e 5 r 4 s 9 t 5 a 1 n 1 d
+Output:
+
+Expected answer is u n d e r s t a n d. Unlike Brown et al. (2020), we insert spacing between each character,
+because the goal here is to test whether a model can recognize a symbol manipulating rule and execute it correctly, and
+we do not want to couple this with the effects of tokenizers and learned word embeddings. Instead of inserting random
+digits, we can also insert special characters such as ., !, and / following Brown et al. (2020). As shown in in Figure 19,
+this choice leads to a large variance in accuracy, again motivating us to rely more on NLL evaluations.
+B.2.5. C YCLIC ROTATION
+Input: a p t
+Output: a p t
+Input: r s y e a
+Output: y e a r s
+Input: f a c e s u r
+Output: s u r f a c e
+Input: l e s c y c
+Output:
+
+Expected answer is c y c l e s. Every demonstration in this sequence rotates right by three letters. Unlike Brown
+et al. (2020), we insert spacing between each character. Each sequence randomly samples the shift and shares it across
+demonstrations so the model can infer the shift from demonstrations.
+B.3. HELMET-ICL
+Here, we take three tasks from the widely used (Abdin et al., 2024; Kimi Team et al., 2025; Zeng et al., 2026) ICL subset of
+HELMET dataset (Yen et al., 2025): TREC-coarse, TREC-fine (Li & Roth, 2002), and NLU (Liu et al., 2021). These are text
+classification tasks with 6, 50, 68 labels respectively for TREC-coarse, TREC-fine, and NLU. An example demonstration of
+TREC-coarse:
+What are some tips for building a fire in a fireplace ?
+label: 4
+How many Canadians emmigrate each year ?
+label: 3
+
+25
+
+Sample-Efficient In-Context Adaptation via Sleep
+
+What do the letters CE stand for on so many products , particularly electrical , purchased
+now ?
+label: 5
+Why do movie and TV stars get paid so much ?
+label: 2
+What building are British monarchs crowned in ?
+label: 1
+Name the creator of ‘‘ The Muppets ’’ .
+label: 0
+How far is it from Denver to Aspen ?
+label: 3
+
+Demonstrations like this are presented to the model multiple times so the model can infer the classification rule.
+B.4. SST-2 nonsemantic
+Input: seagal ran out of movies years ago , and this is just the proof .
+Output: foo
+Input: like the rugrats movies , the wild thornberrys movie does n’t offer much more than
+the series , but its emphasis on caring for animals and respecting other cultures is
+particularly welcome .
+Output: bar
+Input: this is cruel , misanthropic stuff with only weak claims to surrealism and black
+comedy .
+Output:
+
+Expected answer is foo. Here, the model has to infer that foo means negative, and bar means positive. This task is
+introduced in Wei et al. (2023) to decouple the model’s in-context adaptation ability from learned semantic prior.
+
+26
+
+

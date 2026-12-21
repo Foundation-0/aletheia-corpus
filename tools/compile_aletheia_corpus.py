@@ -39,6 +39,7 @@ SCRUB_RECEIPT_SCHEMA = "aletheia.secret_scrub_receipt.v1"
 PUBLISH_INDEX_SCHEMA = "aletheia.publish_branches_index.v1"
 
 SHARD_THRESHOLD_BYTES = 90 * 1024 * 1024  # 90 MiB
+TRANSCRIPT_SHARD_THRESHOLD_BYTES = 44 * 1024 * 1024  # 44 MiB (<50 MB GitHub warning)
 HARD_MAX_FILE_BYTES = 95 * 1024 * 1024    # 95 MiB (GitHub hard limit is 100 MiB)
 
 COORDINATOR_CID = "e0430754-5639-4194-91e2-3172eb96863c"
@@ -1565,6 +1566,7 @@ class CorpusBuilder:
         *,
         executable: bool = False,
         validate_json_kind: str | None = None,
+        shard_threshold: int = SHARD_THRESHOLD_BYTES,
     ) -> list[CompiledFileRecord]:
         scrubbed, red_counts, ben_counts = scrub_bytes(raw, self.rules)
 
@@ -1574,8 +1576,8 @@ class CorpusBuilder:
             validate_jsonl_bytes(scrubbed, rel_path)
 
         emitted: list[CompiledFileRecord] = []
-        if len(scrubbed) > SHARD_THRESHOLD_BYTES:
-            parts = split_bytes_on_newlines(scrubbed, SHARD_THRESHOLD_BYTES)
+        if len(scrubbed) > shard_threshold:
+            parts = split_bytes_on_newlines(scrubbed, shard_threshold)
             part_paths: list[str] = []
             for idx, part in enumerate(parts, start=1):
                 part_rel = f"{rel_path}.part{idx:03d}"
@@ -1720,6 +1722,7 @@ class CorpusBuilder:
                     "transcripts",
                     snapshot,
                     validate_json_kind="jsonl",
+                    shard_threshold=TRANSCRIPT_SHARD_THRESHOLD_BYTES,
                 )
 
     def _compile_tasks(self) -> None:
@@ -2613,7 +2616,7 @@ class CorpusBuilder:
             f"- **Agents Archived:** `{len(self.agents)}` (`transcript.jsonl` + `transcript_full.jsonl` each)",
             f"- **Compiled Corpus Files:** `{len(self.records)}` (`{sum(r.size_bytes for r in self.records) / (1024 * 1024):.2f} MiB` uncompressed, excluding root receipts/tooling)",
             f"- **Max Single File Size:** `{post_verify['max_file_bytes'] / (1024 * 1024):.2f} MiB` (`{post_verify['max_file_path']}`, strictly `< 95 MiB`)",
-            f"- **Size-Sharded Sources (`< 95 MiB` GitHub cap):** `{len(self.sharded_sources)}` oversized file(s) split deterministically into `.part001`/`.part002`... shards (including `transcripts/coordinator/transcript_full.jsonl` when `> 90 MiB`) and indexed verbatim in `CORPUS_MANIFEST.json` (`sharded_sources`)",
+            f"- **Size-Sharded Sources (`< 95 MiB` GitHub cap; transcripts `< 44 MiB`):** `{len(self.sharded_sources)}` oversized file(s) split deterministically into `.part001`/`.part002`... shards and indexed verbatim in `CORPUS_MANIFEST.json` (`sharded_sources`)",
             f"- **Secret Scrubbing:** `{scrub_receipt['total_redactions']}` tokens/fixtures redacted across `{scrub_receipt['redacted_file_count']}` files; **`0` live secrets remaining** (verified by independent post-scrub scan in `SECRET_SCRUB_RECEIPT.json`)",
             f"- **Torus-Knot Analysis Integrated:** `{', '.join(self.torus_tracks_integrated) if self.torus_tracks_integrated else 'pending Stage 2 (track-s19a, track-s19b)'}`",
             "",
@@ -2692,6 +2695,7 @@ class CorpusBuilder:
             "torus_tracks_integrated": self.torus_tracks_integrated,
             "carried_forward_subtrees": self.carried_forward_subtrees,
             "shard_threshold_bytes": SHARD_THRESHOLD_BYTES,
+            "transcript_shard_threshold_bytes": TRANSCRIPT_SHARD_THRESHOLD_BYTES,
             "hard_max_file_bytes": HARD_MAX_FILE_BYTES,
             "sharded_sources": self.sharded_sources,
             "excluded_top_expedition_dirs": sorted(EXCLUDED_TOP_EXPEDITION_DIRS),

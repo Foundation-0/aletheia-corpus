@@ -1,0 +1,354 @@
+Skip to main content
+
+Report GitHub Issue
+
+×
+
+Title:
+
+Content selection saved. Describe the issue below:
+
+Description:
+
+Submit without GitHub
+
+Submit in GitHub
+
+[archive]
+
+[]
+
+Why HTML?
+
+[]Report Issue
+
+[]Back to Abstract []Download PDF
+
+[]Contents
+
+[]Reading mode
+
+[][][]Colour theme
+
+1.  Abstract
+2.  1 Introduction
+3.  2 Method
+    1.  Critical Claim Extraction.
+    2.  Falsification-Based Claim Assessment.
+    3.  Reliability Scoring and Aggregation.
+    4.  Budget and Scope.
+4.  3 Experiments
+    1.  3.1 Experimental Setup
+        1.  Models and benchmarks.
+        2.  Baselines and test-time settings.
+        3.  Metrics.
+    2.  3.2 Main Results
+    3.  3.3 Decomposing the Gains of CLR
+    4.  3.4 Rescuing Incorrect Consensus
+    5.  3.5 Effect of the Number of Claims
+    6.  3.6 Cross-Budget Accuracy–Efficiency Scaling
+5.  4 Conclusion
+6.  References
+7.  A Experimental Details
+    1.  A.1 Decoding Configuration
+    2.  A.2 Raw Counts for Rescue Rate
+8.  B Prompt Templates and Output Formats
+    1.  B.1 Regular Solution Sampling
+    2.  B.2 Stage 1: Solution and Claim Generation
+    3.  B.3 Stage 2: Claim-Level Reliability Assessment
+        1.  Claim rendering.
+        2.  Output parsing and fallbacks.
+
+License: CC Zero
+
+arXiv:2608.11994v1 [cs.AI] 12 Aug 2026
+
+Claim-Level Reliability Assessment for Efficient Test-Time ReasoningThanks: Code is available at https://github.com/WeiboAI/CLR.
+
+Sen Xu  Wei Wang  Shixi Liu  Jixin Min  Yingwei Dai Affiliation: Zhibin Yin  Yirong Chen  Junlin Zhang Affiliation: Sina Weibo Inc. Email: {xusen1,junlin6}@staff.weibo.com
+
+Abstract
+
+We propose claim-level falsification as a principle for test-time scaling and instantiate it through Claim-Level Reliability Assessment (CLR), a training-free framework that reallocates test-time compute from additional solution sampling to targeted verification. Since whole-trace evaluation often obscures decisive errors due to signal dilution from routine tokens, CLR condenses each reasoning trace into a compact set of decision-critical claims, thereby isolating its logical anchors. Furthermore, recognizing the inherent difficulty of generating entirely correct solutions under fixed model capabilities, CLR shifts the focus to semantic falsification. This approach exploits a fundamental asymmetry between solution construction and claim refutation. Constructing a valid solution requires a flawless reasoning path, whereas refuting an incorrect claim requires identifying only a single decisive flaw. This targeted search for negative evidence systematically compresses the survival space of high-confidence incorrect traces, effectively suppressing erroneous consensus via nonlinear reliability scoring. Across four LLMs and four reasoning benchmarks under matched budgets, CLR generally improves upon pass@1 and self-consistency. On GPT-OSS-20B/CMIMC25, for instance, CLR exceeds pass@1 by 27.15 percentage-points and raises self-consistency accuracy from 77.50% to 82.19% with 37.0% fewer tokens.
+
+  --
+  --
+
+1 Introduction
+
+Test-time scaling has emerged as an effective paradigm for enhancing the reasoning capabilities of large language models (LLMs) without parameter updates (Snell et al., 2025; Muennighoff et al., 2025; Wang et al., 2023). Existing methods can be broadly categorized based on where reliability signals are applied during the reasoning process. The first category derives intrinsic signals, such as token probabilities, entropy, or hidden states (Fu et al., 2025; Wang et al., 2025), to estimate the overall uncertainty of a single completed trace. The second operates across multiple parallel traces, producing final predictions via answer aggregation or Best-of-N selection (Cobbe et al., 2021; Toshniwal et al., 2025; Weng et al., 2023; Zhao et al., 2025; Singhi et al., ; Chen et al., ). The third intervenes during generation by using explicit evaluation signals to guide structured searches like branching, pruning, or backtracking (Yao et al., 2023). Despite their differences, these approaches share a fundamental bottleneck. As inference budgets grow, extracting accurate and highly discriminative reliability signals remains challenging, which ultimately limits the extent to which additional compute translates into trustworthy answers.
+
+Crucially, existing reliability signals often fail to capture the decision-critical semantic content that dictates answer correctness. Methods relying on token probabilities or internal states implicitly treat statistical confidence as a proxy for logical reliability. However, high statistical confidence does not guarantee logical soundness, and a highly confident trace may still harbor a decisive flaw (Xiong et al., 2024). Furthermore, whole-trace evaluation suffers from severe signal dilution. Because most tokens correspond to routine reasoning steps, they create a weakly discriminative background that degrades the signal-to-noise ratio. This background often obscures localized but fatal mistakes within an otherwise plausible trace. While step-level verification can isolate such errors, it is computationally exhaustive and typically requires process-level supervision or separately trained verifiers (Lightman et al., 2024). These limitations highlight the critical need for an intermediate granularity that bridges the gap between whole-trace and step-by-step evaluation by directly targeting the semantic content anchoring a reasoning trace.
+
+Building on these observations, we formulate claim-level falsification as a principle for test-time scaling and instantiate it through Claim-Level Reliability Assessment (CLR), a training-free framework for consensus-based answer aggregation. CLR extracts more discriminative reliability signals through two complementary mechanisms: (1) Claim-level evaluation. Instead of evaluating the full trace, CLR condenses it into a compact set of decision-critical claims. By filtering out routine tokens that dilute the reliability signal, this representation directs test-time compute exclusively toward the logical anchors that determine answer correctness. (2) Falsification-based verification. Treating each claim as a falsifiable proposition, CLR prompts the model to actively search for disconfirming evidence. This establishes a fundamental asymmetry: while constructing a correct solution demands a completely valid reasoning path, refuting an incorrect claim requires identifying only a single decisive flaw. By replacing open-ended re-solving with targeted refutation, CLR effectively repurposes the base model into a rigorous verifier. Crucially, this focused, one-sided check can expose critical errors overlooked during generation, even within erroneous traces produced with high statistical confidence.
+
+Operationally, CLR follows a two-stage inference pipeline. In the first stage, it samples K solution traces, each accompanied by a compact set of decision-critical claims. In the second stage, the same model independently verifies the claims associated with each trace using only the original problem and the extracted claims. We use Cons@K to denote self-consistency (Wang et al., 2023) with K sampled traces. CLR@K therefore requires K calls for solution generation and K calls for claim verification, matching the 2K solution generation calls used by Cons@2K. Finally, CLR maps claim-level verdicts into nonlinear trace-level reliability scores for reliability-weighted aggregation, allowing a reliable minority to overturn an incorrect consensus formed by a majority of flawed traces.
+
+We evaluate CLR on four LLMs across multiple challenging reasoning benchmarks. Under matched model call budgets, CLR improves accuracy, token efficiency, or both across the evaluated model regimes. On HMMT25 (HMMT, 2025), CLR@32 raises the accuracy of Gemma-4-12B-it (Gemma Team, 2026) from 76.67% with Cons@64 to 88.75%. On CMIMC25 (CMIMC, 2025), CLR@32 improves GPT-OSS-20B (Agarwal et al., 2025) from 77.50% with Cons@64 to 82.19% while using 37.0% fewer generated tokens, outperforming Pass@1 by 27.15 percentage points.
+
+2 Method
+
+Given a problem q and a solution-sampling count K, CLR independently samples K traces under a fixed decoding configuration. For each trace, a Stage-1 request generates a complete reasoning trace t_(k), its final prediction y_(k), and an ordered list of M decision-critical claims C_(k) = (c_(k, 1), …, c_(k, M)). A Stage-2 request then reuses the same model to search for refutations using only q and C_(k). CLR converts the resulting verdicts into a trace-level reliability score and aggregates equivalent predictions by their total reliability. The second stage therefore reweights sampled candidates without generating new predictions. Fig. 1 illustrates how claim-level reliability can suppress an erroneous five-trace consensus and select a smaller, better-supported answer group from the same eight samples.
+
+Critical Claim Extraction.
+
+Stage 1 outputs y_(k) in a task-specific structured format and appends exactly M concise intermediate claims whose failure would undermine the prediction, excluding generic summaries and prediction restatements. Typical claims encode intermediate conclusions, constraints, decision points, transformations, or evidence linking q to y_(k), as illustrated by the factorization, primality, and maximality statements in Fig. 1. This fixed-size representation compresses each trace into focused semantic assertions. The full prompt appears in Appendix B.2.
+
+Falsification-Based Claim Assessment.
+
+For each trace, CLR makes one joint Stage-2 request containing q and the ordered claim list C_(k), without the original trace or final prediction as separate inputs. The same model searches each claim for a decisive contradiction, counterexample, factual or logical error, missing condition, or unsupported inference, while also checking for conflicts across claims. We encode the outcome as
+
+  -- -------------------------------------------------------------------------- -- -----
+     $$v_{k,m}=\begin{cases}0,&\text{refuted, if a decisive flaw is found},\\      (1)
+     1,&\text{not refuted, otherwise}.\end{cases}$$                                
+  -- -------------------------------------------------------------------------- -- -----
+
+The VALID output token denotes only not refuted by this assessment, rather than formal proof of correctness. This one-sided objective focuses compute on negative-evidence search, where one decisive witness can refute a claim without constructing an alternative complete solution. We treat this asymmetry as an inductive bias rather than a guarantee that falsification is uniformly easier than generation. The complete prompt appears in Appendix B.3.
+
+Reliability Scoring and Aggregation.
+
+Let s_(k) be the fraction of claims that survive falsification. We map this fraction to the trace score
+
+  -- ------------------------------------------------------------------------ -- -----
+     $$r_{k}=s_{k}^{M}=\left(\frac{1}{M}\sum_{m=1}^{M}v_{k,m}\right)^{M}.$$      (2)
+  -- ------------------------------------------------------------------------ -- -----
+
+For M > 1, the exponent makes a refuted decision-critical claim more consequential than under linear averaging, increasingly suppressing a trace as more of its decision-critical claims are refuted. Compared to linear averaging, this nonlinear penalty reduces the aggregate influence of error-prone traces even when they are numerically dominant, allowing a smaller but more reliable answer group to overturn an incorrect majority, as illustrated in Fig. 1. This monotone transformation is a heuristic, not a joint correctness probability, and does not assume claim independence. We use the claim count M as the exponent in all experiments.
+
+CLR extracts y_(k) with a task-specific output parser and omits traces without a parsed prediction. It then partitions the predictions into equivalence groups 𝒢 according to a task-appropriate equivalence criterion. For each group G ∈ 𝒢, the reliability support is
+
+  -- ------------------------------------------------------------------------------------------------------------------------------------ -- -----
+     $$R(G)=\sum_{k:y_{k}\in G}r_{k},\qquad\widehat{y}=\operatorname{canon}\!\left(\underset{G\in\mathcal{G}}{\arg\max}\;R(G)\right),$$      (3)
+  -- ------------------------------------------------------------------------------------------------------------------------------------ -- -----
+
+where canon (G) denotes the canonical candidate answer for group G. Eq. 3 reduces to ordinary self-consistency when all traces receive the same positive score; otherwise, refuted claims reduce a trace’s influence on the final consensus. Ties, including the all-zero-score case, are resolved by the earliest equivalence group in sampling order.
+
+Budget and Scope.
+
+One CLR@K flow uses K solution-generation requests and K claim-assessment requests, so it matches the request count of Cons@2K. Request parity does not imply token parity because claim assessment operates on q and M claims rather than generating another complete solution; we therefore report both matched-request and realized-token comparisons. CLR only reweights parsed candidates, so ŷ ∈ {y_(k) : y_(k) is parsed} and cannot recover a correct prediction absent from the Stage-1 samples. Its role is to convert candidate coverage into a more reliable selection under a fixed request or token budget.
+
+3 Experiments
+
+3.1 Experimental Setup
+
+Models and benchmarks.
+
+We evaluate CLR with Gemma-4-12B-it (Gemma Team, 2026), GPT-OSS-20B, GPT-OSS-120B (Agarwal et al., 2025), and Qwen3.5-27B (Qwen Team, 2026) on multiple reasoning benchmarks: HMMT25 (HMMT, 2025), HMMT26 (HMMT, 2026), CMIMC25 (CMIMC, 2025), and Apex-shortlist (Dekoninck et al., 2026).
+
+Baselines and test-time settings.
+
+Our primary baseline is self-consistency (Wang et al., 2023), which samples K independent solutions and aggregates their final answers. We evaluate Cons@K with K ∈ {8, 16, 32, 64} and CLR@K with K ∈ {4, 8, 16, 32}. Following the request accounting defined in Section 2, our primary matched-request comparison is CLR@32 versus Cons@64. Regular sampling uses a minimal solution prompt consisting of the problem and a single step-by-step instruction. CLR Stage 1 extends this base prompt by appending the claim-generation instructions; both templates are provided in Appendix B. Unless otherwise stated, CLR extracts M = 5 claims per trace, and its accuracy is averaged over N = 8 independent complete flows.
+
+Metrics.
+
+For regular sampling, single-rollout pass@1 is the accuracy averaged over the 64 individual solution rollouts, whereas Cons@K reports the accuracy obtained by aggregating K sampled solutions. For CLR, CLR@K denotes a complete two-stage TTS flow comprising K solution-generation calls and K claim-assessment calls. We report pass@1 as the mean accuracy across N = 8 independent executions of the full flow. We measure efficiency using the average number of generated tokens per problem. CLR token counts include both solution generation and claim-level assessment. To account for their different output lengths, we report matched-request results together with accuracy as a function of realized token consumption. Model-specific decoding configurations are summarized in Appendix A.
+
+3.2 Main Results
+
++----------------+----------------+--------+---------------------+---------------------+----------------------+
+| Model          | Benchmark      | Pass@1 | Cons@64             | CLR@32              | Δ vs. Cons@64        |
+|                |                |        +-------+-------------+-------+-------------+-----------+----------+
+|                |                |        | Acc.  | Tok. (×10³) | Acc.  | Tok. (×10³) | Acc. (pp) | Tok. (%) |
++================+================+========+=======+=============+=======+=============+===========+==========+
+| Gemma-4-12B-it | HMMT25         | 64.58  | 76.67 | 1342.3      | 88.75 | 1791.0      | +12.08    | +33.4    |
+|                +----------------+--------+-------+-------------+-------+-------------+-----------+----------+
+|                | HMMT26         | 57.72  | 69.70 | 1543.5      | 77.27 | 2203.8      | +7.57     | +42.8    |
+|                +----------------+--------+-------+-------------+-------+-------------+-----------+----------+
+|                | CMIMC25        | 55.23  | 68.75 | 1521.3      | 80.62 | 1858.9      | +11.87    | +22.2    |
+|                +----------------+--------+-------+-------------+-------+-------------+-----------+----------+
+|                | Apex-shortlist | 21.35  | 32.98 | 1829.4      | 40.10 | 2704.2      | +7.12     | +47.8    |
++----------------+----------------+--------+-------+-------------+-------+-------------+-----------+----------+
+| GPT-OSS-20B    | HMMT25         | 58.23  | 80.00 | 968.1       | 79.58 | 616.4       | -0.42     | -36.3    |
+|                +----------------+--------+-------+-------------+-------+-------------+-----------+----------+
+|                | HMMT26         | 57.72  | 72.73 | 1037.1      | 73.48 | 624.5       | +0.75     | -39.8    |
+|                +----------------+--------+-------+-------------+-------+-------------+-----------+----------+
+|                | CMIMC25        | 55.04  | 77.50 | 926.3       | 82.19 | 583.3       | +4.69     | -37.0    |
+|                +----------------+--------+-------+-------------+-------+-------------+-----------+----------+
+|                | Apex-shortlist | 15.82  | 20.83 | 1292.4      | 24.22 | 795.0       | +3.39     | -38.5    |
++----------------+----------------+--------+-------+-------------+-------+-------------+-----------+----------+
+| Qwen3.5-27B    | HMMT25         | 91.41  | 93.33 | 2012.9      | 95.00 | 2004.8      | +1.67     | -0.4     |
+|                +----------------+--------+-------+-------------+-------+-------------+-----------+----------+
+|                | HMMT26         | 82.53  | 90.91 | 2134.8      | 90.91 | 2083.3      | 0.00      | -2.4     |
+|                +----------------+--------+-------+-------------+-------+-------------+-----------+----------+
+|                | CMIMC25        | 85.90  | 95.00 | 2150.0      | 97.50 | 2096.9      | +2.50     | -2.5     |
+|                +----------------+--------+-------+-------------+-------+-------------+-----------+----------+
+|                | Apex-shortlist | 54.72  | 72.92 | 3625.1      | 75.52 | 3099.3      | +2.60     | -14.5    |
++----------------+----------------+--------+-------+-------------+-------+-------------+-----------+----------+
+| GPT-OSS-120B   | HMMT25         | 61.46  | 86.67 | 459.1       | 87.08 | 350.1       | +0.41     | -23.7    |
+|                +----------------+--------+-------+-------------+-------+-------------+-----------+----------+
+|                | HMMT26         | 59.19  | 72.73 | 457.3       | 75.38 | 350.7       | +2.65     | -23.3    |
+|                +----------------+--------+-------+-------------+-------+-------------+-----------+----------+
+|                | CMIMC25        | 59.18  | 75.00 | 423.6       | 80.00 | 332.1       | +5.00     | -21.6    |
+|                +----------------+--------+-------+-------------+-------+-------------+-----------+----------+
+|                | Apex-shortlist | 18.39  | 23.96 | 489.7       | 27.86 | 382.4       | +3.90     | -21.9    |
++----------------+----------------+--------+-------+-------------+-------+-------------+-----------+----------+
+
+At the primary operating point reported in Tab. 1, accuracy deltas are given in percentage points, while token deltas are relative changes; both are measured against Cons@64. The accuracy–efficiency profile varies across base models. For Gemma-4-12B-it, CLR improves accuracy on all four benchmarks by 7.12–12.08 points, including an increase from 76.67% to 88.75% on HMMT25. These gains, however, come with 22.2–47.8% more generated tokens. The results for GPT-OSS-20B follow a different pattern. CLR uses 36.3–39.8% fewer tokens on every benchmark while improving accuracy in three of four cases. On CMIMC25, it raises accuracy from 77.50% to 82.19% with 37.0% fewer tokens. GPT-OSS-120B similarly improves accuracy by up to 5.00 percentage points while reducing token consumption by 21.6–23.7%. For Qwen3.5-27B, whose Cons@64 accuracy already exceeds 90% on three benchmarks, the remaining headroom is smaller. CLR matches or improves accuracy by up to 2.60 percentage points, with its largest token reduction of 14.5% occurring on Apex-shortlist.
+
+The matched-call comparison indicates that test-time compute need not be spent exclusively on generating more solutions. Reallocating half of the calls to claim-level falsification can either improve accuracy over count-based consensus or retain competitive accuracy with substantially fewer generated tokens, with the dominant benefit depending on the base model’s operating regime.
+
+3.3 Decomposing the Gains of CLR
+
++----------------+---------------------+---------------------+----------+--------------+
+| Benchmark      | Regular Sampling    | CLR Stage 1 Only    | Full CLR | Stage-2 Gain |
+|                +----------+----------+----------+----------+----------+--------------+
+|                | Pass@1   | Cons@64  | Pass@1   | Cons@32  | CLR@32   | Δ (pp)       |
++================+==========+==========+==========+==========+==========+==============+
+| HMMT25         | 58.23    | 80.00    | 53.67    | 75.10    | 79.58    | +4.48        |
++----------------+----------+----------+----------+----------+----------+--------------+
+| HMMT26         | 57.72    | 72.73    | 54.88    | 66.47    | 73.48    | +7.01        |
++----------------+----------+----------+----------+----------+----------+--------------+
+| CMIMC25        | 55.04    | 77.50    | 54.39    | 77.19    | 82.19    | +5.00        |
++----------------+----------+----------+----------+----------+----------+--------------+
+| Apex-shortlist | 15.82    | 20.83    | 14.68    | 17.93    | 24.22    | +6.29        |
++----------------+----------+----------+----------+----------+----------+--------------+
+
+Tab. 2 separates Stage-1 claim prompting from falsification-based reliability weighting. Unweighted aggregation over the same 32 candidates isolates Stage 2, while 64-sample self-consistency provides the matched-call reference in Tab. 1 because full CLR uses 32 calls per stage. The claim prompt alone reduces single-rollout accuracy by 0.65–4.56 percentage points relative to regular sampling. After claim-level assessment and reweighting, however, accuracy improves by 4.48–7.01 points over the same unweighted candidates. The gains therefore arise from falsification-based reliability weighting rather than claim prompting itself, complementing the matched-call comparison in Tab. 1.
+
+3.4 Rescuing Incorrect Consensus
+
+Fig. 1 illustrates CLR overturning an incorrect count-based consensus when the correct answer is already present among the candidates. To quantify how often this occurs, we report the rescue rate in Fig. 2. For a single TTS flow, the metric is defined as
+
+  -- ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- -- -----
+     $$\mathrm{RescueRate@}K=\frac{\sum_{q}\mathbf{1}\!\left[\exists k:\hat{y}_{q,k}=y_{q},\ \hat{y}^{\mathrm{Cons}}_{q}\neq y_{q},\ \hat{y}^{\mathrm{CLR}}_{q}=y_{q}\right]}{\sum_{q}\mathbf{1}\!\left[\exists k:\hat{y}_{q,k}=y_{q},\ \hat{y}^{\mathrm{Cons}}_{q}\neq y_{q}\right]}.$$      (4)
+  -- ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- -- -----
+
+The denominator counts recoverable consensus failures, in which Cons@K is incorrect despite the presence of a correct Stage-1 candidate. The numerator counts the subset corrected by CLR, so RescueRate@K measures the fraction of such failures that CLR overturns.
+
+Across the 16 benchmark–budget settings, pooled rescue rates span roughly 16–48% and average about 37%, with raw counts in Appendix A.2. Without changing the underlying model or adding a separate verifier, CLR overturns a substantial fraction of erroneous consensus outcomes while preserving reliable minority traces.
+
+3.5 Effect of the Number of Claims
+
++----------------+--------------------------------------------------------------------------------------+
+| Benchmark      | Number of Claims                                                                     |
+|                +----------------------------+----------------------------+----------------------------+
+|                | M = 1                      | M = 3                      | M = 5                      |
+|                +------------+---------------+------------+---------------+------------+---------------+
+|                | Acc. (%) ↑ | Tok. (×10³) ↓ | Acc. (%) ↑ | Tok. (×10³) ↓ | Acc. (%) ↑ | Tok. (×10³) ↓ |
++================+============+===============+============+===============+============+===============+
+| HMMT25         | 72.50      | 533.3         | 75.83      | 623.0         | 79.58      | 616.4         |
++----------------+------------+---------------+------------+---------------+------------+---------------+
+| HMMT26         | 70.83      | 547.2         | 74.62      | 644.2         | 73.48      | 624.5         |
++----------------+------------+---------------+------------+---------------+------------+---------------+
+| CMIMC25        | 77.19      | 511.3         | 80.62      | 591.7         | 82.19      | 583.3         |
++----------------+------------+---------------+------------+---------------+------------+---------------+
+| Apex-shortlist | 20.83      | 682.5         | 23.96      | 792.6         | 24.22      | 795.0         |
++----------------+------------+---------------+------------+---------------+------------+---------------+
+
+In Tab. 3, we examine the claim-set size. At M = 1, Eq. 2 reduces to r_(k) = v_(k, 1) ∈ {0, 1}, yielding binary filtering, while multiple claims provide broader decision-critical coverage and graded nonlinear weights. Increasing M from 1 to 3 improves accuracy by 3.13–3.79 percentage points across all benchmarks. Increasing M to 5 yields further gains on three, while HMMT26 peaks at M = 3. The main benefit therefore comes from moving beyond a single claim, with task-dependent returns thereafter.
+
+The multi-claim settings use 14.1–17.7% more generated tokens than M = 1, while M = 3 and M = 5 differ by at most 3.1% with no consistent direction. Because M controls both the number of claims and the exponent in Eq. 2, this ablation jointly varies semantic coverage, score resolution, and penalty sharpness rather than isolating claim count alone.
+
+3.6 Cross-Budget Accuracy–Efficiency Scaling
+
+Fig. 3 compares CLR with self-consistency over increasing test-time budgets for all four evaluated models and benchmarks. The methods allocate requests differently, so the horizontal axis reports realized token consumption rather than treating equally sized K values as equivalent budgets. Unlike the matched-call comparison in Tab. 1, these curves show how each method responds as its test-time budget grows. In several settings, self-consistency saturates or fluctuates as more solutions are added, while CLR improves more steadily, yielding a more favorable accuracy–compute scaling trajectory than count-based aggregation. This pattern is especially visible across the four Gemma-4-12B-it benchmarks and on CMIMC25 and Apex-shortlist for both GPT-OSS models, suggesting that the gains are not confined to the primary operating point.
+
+The curves can nevertheless cross at intermediate budgets, and the two methods remain closer on the near-saturated Qwen3.5-27B settings; CLR is therefore not uniformly dominant at every operating point. Across budgets, the value of additional compute depends on the reliability signal it produces. Claim-level falsification can move the accuracy–token frontier outward when additional count-based samples provide noisy or weakly informative support, while offering less headroom when the base consensus is already reliable.
+
+4 Conclusion
+
+In this work, we explore claim-level falsification as a principle for test-time scaling (TTS). Unlike common forward-search approaches that rely on additional sampling or iterative revision to find a correct reasoning trace, claim-level falsification uses decision-critical semantic anchors to systematically constrain erroneous reasoning paths, allowing reliable paths to exert greater influence. CLR provides an initial instantiation and validation of this idea within consensus-based aggregation framework. Our experiments show that reallocating part of the reasoning budget from additional forward generation to targeted falsification can substantially improve the performance frontier at test time. Future work will explore broader applications of this principle across different TTS paradigms.
+
+References
+
+- Agarwal et al. (2025) S. Agarwal, L. Ahmad, J. Ai, S. Altman, A. Applebaum, E. Arbus, R. K. Arora, Y. Bai, B. Baker, H. Bao, et al. Gpt-oss-120b & gpt-oss-20b model card. arXiv preprint arXiv:2508.10925. Cited by: §1, §3.1.
+- [2] J. Chen, J. Ren, X. Chen, C. Yang, R. Sun, J. Yoon, and S. O. Arik SETS: leveraging self-verification and self-correction for improved test-time scaling. Transactions on Machine Learning Research. Cited by: §1.
+- CMIMC (2025) CMIMC Carnegie Mellon Informatics and Mathematics Competition 2025: problems and solutions. External Links: Link Cited by: §1, §3.1.
+- Cobbe et al. (2021) K. Cobbe, V. Kosaraju, M. Bavarian, M. Chen, H. Jun, L. Kaiser, M. Plappert, J. Tworek, J. Hilton, R. Nakano, et al. Training verifiers to solve math word problems. arXiv preprint arXiv:2110.14168. Cited by: §1.
+- Dekoninck et al. (2026) J. Dekoninck, N. Jovanović, T. Gehrunger, K. Rögnvaldsson, I. Petrov, C. Sun, and M. Vechev Beyond benchmarks: MathArena as an evaluation platform for mathematics with LLMs. arXiv preprint arXiv:2605.00674. External Links: Document Cited by: §3.1.
+- Fu et al. (2025) Y. Fu, X. Wang, Y. Tian, and J. Zhao Deep think with confidence. Cited by: §1.
+- Gemma Team (2026) Gemma Team Gemma 4 technical report. External Links: 2607.02770 Cited by: §1, §3.1.
+- HMMT (2025) HMMT Harvard–MIT Mathematics Tournament February 2025: problems and solutions. External Links: Link Cited by: §1, §3.1.
+- HMMT (2026) HMMT Harvard–MIT Mathematics Tournament February 2026: problems and solutions. External Links: Link Cited by: §3.1.
+- Lightman et al. (2024) H. Lightman, V. Kosaraju, Y. Burda, H. Edwards, B. Baker, T. Lee, J. Leike, J. Schulman, I. Sutskever, and K. Cobbe Let’s verify step by step. In International Conference on Learning Representations, Vol. 2024, pp. 39578–39601. Cited by: §1.
+- Muennighoff et al. (2025) N. Muennighoff, Z. Yang, W. Shi, X. L. Li, L. Fei-Fei, H. Hajishirzi, L. Zettlemoyer, P. Liang, E. Candès, and T. B. Hashimoto S1: simple test-time scaling. In Proceedings of the 2025 Conference on Empirical Methods in Natural Language Processing, pp. 20286–20332. Cited by: §1.
+- Qwen Team (2026) Qwen Team Qwen3.5: towards native multimodal agents. External Links: Link Cited by: §3.1.
+- [13] N. Singhi, H. Bansal, A. Hosseini, A. Grover, K. Chang, M. Rohrbach, and A. Rohrbach When to solve, when to verify: compute-optimal problem solving and generative verification for llm reasoning. In Second Conference on Language Modeling, Cited by: §1.
+- Snell et al. (2025) C. Snell, J. Lee, K. Xu, and A. Kumar Scaling llm test-time compute optimally can be more effective than scaling model parameters. In International Conference on Learning Representations, Cited by: §1.
+- Toshniwal et al. (2025) S. Toshniwal, I. Sorokin, A. Ficek, I. Moshkov, and I. Gitman GenSelect: a generative approach to best-of-n. In 2nd AI for Math Workshop@ ICML 2025, Cited by: §1.
+- Wang et al. (2023) X. Wang, J. Wei, D. Schuurmans, Q. Le, E. Chi, S. Narang, A. Chowdhery, and D. Zhou Self-consistency improves chain of thought reasoning in language models. In International Conference on Learning Representations, Cited by: §1, §1, §3.1.
+- Wang et al. (2025) Y. Wang, P. Zhang, B. Yang, D. Wong, and R. Wang Latent space chain-of-embedding enables output-free llm self-evaluation. In International Conference on Learning Representations, Vol. 2025, pp. 70938–70970. Cited by: §1.
+- Weng et al. (2023) Y. Weng, M. Zhu, F. Xia, B. Li, S. He, S. Liu, B. Sun, K. Liu, and J. Zhao Large language models are better reasoners with self-verification. In Findings of the Association for Computational Linguistics: EMNLP 2023, pp. 2550–2575. Cited by: §1.
+- Xiong et al. (2024) M. Xiong, Z. Hu, X. Lu, Y. Li, J. Fu, J. He, and B. Hooi Can llms express their uncertainty? an empirical evaluation of confidence elicitation in llms. In International Conference on Learning Representations, Vol. 2024, pp. 23650–23678. Cited by: §1.
+- Yao et al. (2023) S. Yao, D. Yu, J. Zhao, I. Shafran, T. Griffiths, Y. Cao, and K. Narasimhan Tree of thoughts: deliberate problem solving with large language models. Advances in neural information processing systems 36, pp. 11809–11822. Cited by: §1.
+- Zhao et al. (2025) E. Zhao, P. Awasthi, and S. Gollapudi Sample, scrutinize and scale: effective inference-time search by scaling verification. In International Conference on Machine Learning, pp. 77272–77309. Cited by: §1.
+
+Appendix A Experimental Details
+
+A.1 Decoding Configuration
+
+We use the default inference settings of each model unless explicitly stated otherwise. For all models, we enable thinking mode and keep the thinking effort at the model default. The same sampling configuration is used for solution generation and claim-level reliability assessment. Tab. 4 summarizes the model-specific sampling hyperparameters.
+
+  Model            Temperature   Top-p   Top-k   Presence penalty
+  ---------------- ------------- ------- ------- ------------------
+  Gemma-4-12B-it   1.0           1.00    40      0.0
+  GPT-OSS-20B      1.0           1.00    40      0.0
+  GPT-OSS-120B     1.0           1.00    40      0.0
+  Qwen3.5-27B      1.0           0.95    20      1.5
+
+A.2 Raw Counts for Rescue Rate
+
+Tab. 5 reports the raw counts underlying Fig. 2. Because the reported rates pool results from N = 8 independent flows, each denominator counts recoverable question–flow pairs rather than unique benchmark questions. Specifically, it counts pairs in which at least one Stage-1 candidate has the correct final answer but unweighted Cons@K is incorrect. The numerator counts the subset corrected by CLR using the same candidates.
+
+  K    HMMT25           HMMT26           CMIMC25          Apex-shortlist
+  ---- ---------------- ---------------- ---------------- -----------------
+  4    15/43 (34.88%)   15/35 (42.86%)   33/72 (45.83%)   26/63 (41.27%)
+  8    18/43 (41.86%)   16/41 (39.02%)   28/69 (40.58%)   24/113 (21.24%)
+  16   15/49 (30.61%)   19/44 (43.18%)   32/70 (45.71%)   42/156 (26.92%)
+  32   14/40 (35.00%)   20/55 (36.36%)   29/61 (47.54%)   32/199 (16.08%)
+
+Appendix B Prompt Templates and Output Formats
+
+This appendix reports the base prompt used for regular solution sampling and the two prompt templates used by CLR. The placeholder {question} is replaced by the benchmark problem, and {num_claims} corresponds to M in the main text and specifies the number of claims and verdicts. The XML tag sequences and {claims_block} are assembled dynamically according to this hyperparameter. Both stages use the same sampling parameters.
+
+B.1 Regular Solution Sampling
+
+Regular sampling uses the following base prompt. CLR Stage 1 extends this template by appending the claim-generation instructions shown in the next subsection.
+
+  {question}    Let’s think step by step and output the final answer within \boxed{}.
+
+B.2 Stage 1: Solution and Claim Generation
+
+Stage 1 asks the model to generate a step-by-step solution, place the final answer in \boxed{}, and append a fixed number of verification claims. The template, including its runtime placeholders, is shown below.
+
+  {question}    Let’s think step by step and output the final answer within \boxed{}.    After the final answer, append exactly **{num_claims}** verification claims selected from your completed   solution.    ### Claim Rules    - **Relevance:** Each claim should be an intermediate mathematical statement used to reach the final answer.    - **Diagnostic Value:** Prefer claims whose failure would strongly undermine the final answer.    - **Non-triviality:** Do not use claims that merely restate the problem, repeat the final answer, duplicate   another claim, or only describe a trivial final arithmetic step.    - **Clarity:** Use precise mathematical objects, variables, equations, constraints, transformations, case   distinctions, or counting formulas.    The final answer must appear before the claims and must be written as:   \boxed{final answer}    Then output exactly:   <claims>   {claim_tags}   </claims>
+
+For compactness, {claim_tags} denotes exactly {num_claims} entries of the form <claim>CLAIM_CONTENT</claim>, assembled at runtime.
+
+B.3 Stage 2: Claim-Level Reliability Assessment
+
+Stage 2 stress-tests the extracted claims and returns an ordered binary verdict for each claim. The placeholder {claims_block} contains the claims extracted in Stage 1. The template is shown below.
+
+  You are a rigorous mathematical verifier.    ## Problem   {question}    ## Claims to Verify   The following {num_claims} claims were made during a solution attempt:   {claims_block}    ## Your Task   Treat every claim as a suspicious assertion rather than a fact.    For each claim, try to FALSIFY it by checking whether it:    - contradicts the problem conditions,    - conflicts with another claim in the list,    - relies on an unjustified inference or hidden assumption,    - fails on a simple test case or counterexample,    - contains a calculation or logical error.    Do NOT assume that a claim is true just because you cannot immediately find a counterexample. Actively   search for flaws.    After your analysis of each claim, give a final verdict.    ## Output Format   After your analysis, you MUST end your response with verdicts in this format:    <verdicts>   {verdict_tags}   </verdicts>    Output exactly {num_claims} verdict tags in order. Replace each VERDICT with exactly one token: VALID or   REFUTED.   Do not output VERDICT literally. Do not output "VALID or REFUTED" literally.   Do not put any text after </verdicts>.
+
+For compactness, {verdict_tags} denotes exactly {num_claims} entries of the form <verdict>VERDICT</verdict>, assembled at runtime.
+
+Claim rendering.
+
+Before insertion into the prompt, line breaks within each extracted claim are collapsed to spaces. The dynamically assembled {claims_block} has the following form:
+
+ 1. <claim text 1> 2. <claim text 2> ... {num_claims}. <claim text {num_claims}>
+
+Output parsing and fallbacks.
+
+Malformed XML tags or truncated traces may prevent complete claim extraction. If fewer than M claims are successfully parsed, the remaining slots are padded with empty claims, while missing or unparseable verdicts default to not refuted.
+
+Experimental support, please view the build logs for errors. Generated by L A T E xml [[LOGO]] .
+
+Instructions for reporting errors
+
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:
+
+- Click the "Report Issue" ([]) button, located in the page header.
+
+Tip: You can select the relevant text first, to include it in your report.
+
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all.
+
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+
+We gratefully acknowledge support from our major funders, member institutions, , and all contributors.
+
+About · Help · Contact · Subscribe · Copyright · Privacy · Accessibility · Operational Status (opens in new tab)
+
+[]

@@ -78,6 +78,7 @@
 - C110(#7911+#7912,L156-158):GI-1+GALILEI-1;c#87@2269124(22Ln)+fr#71(13Ln,Jac);c#88(30Ln);L158:H-Q_T=(H-Q_U)+||(Pi_U-Pi_T)Y||^2,C_T^perp=G_T-v_Tv_T^T/H(s_T/H),K4 H/logp=15v12,3-op(X=D_p-R_eff,D^2,def=2),ThmsA-E.
 - C111(#8005,W21):P763 LPI140-it23(0 col,fc1644/at24512);WIP 20/25;RAG/WebIdx fresh(1310n);L255->S174;TPv2.1/2.2->S164;S2 M3/9/13;K11 P717-722,763.
 - C112(#8014):P764-775(L256 224p S186/3444c;L257 110c SigsoftxL255,CS 20/3+8m3;L258 REINF-K+NemC3 q#209/210 159c;L140it24 0col fc#10980 H12/Stark);L259A 90141c(W3 p=2);S3W2 179Ln GW+(Q8/SL2F3);S4W1 194Ln H(H-1)<=N2R^2,d>=3 prism,Delta*=16;TPv2.3 G4.
+- C113(#8021):P776-778(L260A OBD/MM/Sleep 76c;L260B mkanat 412kc L4;L261 VT-3B 174c kerW^T);TPv2.4 5/6 1.28x,v2.5 -1.51BPB Engram;NemC3 Stg1/1B 63.2G;S4B a*=1;S4W2 213Ln k=3 d>=3;S5A 26kc Milg;S5W1 231Ln v2>=8,v3>=3,d2>=3;tr<44M.
 - C75(+190[]->+1,325[],`21/25`):m0#126(92[] `63,120/63,120` cfa84f96,24/24,$T(g)T(h)=T(gh)+\delta(h)T(gh^{-1})$,$E_5$:$P=(\frac{25}{4},\frac{75}{8}),2P=(\frac{1681}{144},-\frac{62279}{1728})$,$E_{11,13}$:$Q=(\frac{537}{4},-\frac{26109}{8})$,$\Delta=-2^{12}3^{12}\cdot 11\cdot 13^6$,$a_p(E_d)=(\frac dp)a_p(E)$,R24 L2);cont#69@00b444ac(98[] KColOrthSos,`1,270/1,270` 65e91d36,$v_{n+k-1}\le W_n\le t^n W_0$,$4r(r-1)$,`3/5`,`2/3`,$L(M)=-3$,Rezn $(x^2+y^2)M$,$\sum_{i=0}^r s^i+(1-s)\sum_{i=0}^{r-1}(r-i)s^i=r+1$).
 - C63(+89,145,P647-648,AXv1):$9113+89=9202,Q_{iso}^2=I,\frac{64}{25},\frac{33}{25},\frac{27}{29}>\frac{23}{25},\Delta E\in[1.2686,1.2705],\frac{1681}{144}$.
 - C62(+248,141,P628-646):$8865+248=9113,\det(DMD)=4^{\sum e_i}\det M,\frac{96953}{12000},\frac{19}{29},\frac{23}{29},\frac{101}{111},\frac{17}{72},J(x)x=0$.
@@ -119,8 +120,8 @@
 2. `EXP-SGQ4`: `B4+\gamma\Delta W_{A5}`.
 3. RAG(`PRIV=0`),Caelis(0.9587).
 ## Slot 4 PI
-- LPI67..259;48$\mathcal R_{\mathrm{split}}$;HWI67($\Delta^3$).
+- LPI67..261;48$\mathcal R_{\mathrm{split}}$;HWI67($\Delta^3$).
 ## Slot 5 State
-- C112(#8014):L256-259,P775,q#209-210,S4W1,#204.
+- C113(#8021):L260-261,TP2.5,S5W1,#205.
 - Next:PI,E1-5,Pal.
-- seq:8014|wip:20/25
+- seq:8021|wip:20/25
