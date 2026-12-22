@@ -1,9 +1,9 @@
 # Aletheia Hyperspheric Epistemic Web Index (`S^3` Cross-Org & Historical Interposition)
 
 - **Schema Version:** `aletheia.hyperspheric_epistemic_web_index.v1`
-- **Canonical Index SHA-256:** `f68bff2e8fbde430bf03011b47d83efd19d551d59f4fac01d6ebf136c8562efc`
-- **Built (UTC):** `2026-12-22T08:37:08Z`
-- **Total Indexed Public Nodes:** `1273` (`24` Law-5 operators, `10` obstructions)
+- **Canonical Index SHA-256:** `053c0a43528a26979e9863e96baf4b86fbdcf9dde7b1f2ee5f311525cc20e782`
+- **Built (UTC):** `2026-12-22T09:22:59Z`
+- **Total Indexed Public Nodes:** `1274` (`24` Law-5 operators, `10` obstructions)
 - **Total Cross-Org Bridges:** `118958` | **Total Historical Interpositions (`SOP-16`):** `85796`
 
 ## Node Breakdown by Kind & Organization
@@ -11,7 +11,7 @@
 | Kind | Count |
 |---|---:|
 | `expedition_track` | `298` |
-| `frontier_portal` | `608` |
+| `frontier_portal` | `609` |
 | `hf_release` | `30` |
 | `historical_treatise` | `188` |
 | `public_repo` | `149` |
@@ -22,7 +22,7 @@
 | `Moissanite-Labs` | `43` |
 | `Proven-Commons` | `41` |
 | `aska-physical` | `12` |
-| `expedition` | `906` |
+| `expedition` | `907` |
 | `historical_corpus` | `188` |
 | `huggingface_public` | `30` |
 | `siliconcordat` | `6` |
