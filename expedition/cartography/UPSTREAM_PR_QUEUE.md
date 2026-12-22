@@ -658,3 +658,6 @@ Audit receipt: `scratch/ext_pr_teorth_opt/RECEIPT.md`. All three URLs returned H
 
 ### Cycle 118 Shipped PR & Tracker Update (`2026-12-22`, `#8073`, `apros 0F/0W`, `0` Em/En Dashes)
 - `https://github.com/Foundation-0/math0/pull/310` (`OPEN`, `study/erdos23-girth9-and-why-peels@92341fd1e845`): exact sharp 3-point colour barrier `c_min(k)=ceil((2k-1)/3)`, `nu=3672335/1 > 0`, `probe_erdos23_neighbors.py` (`bd969f16f623`) 3-mode R4 PASS & `57/57` tampers rejected, `ERDOS23_NEIGHBORS_CERT.json` (`f9c071eb5f8b`). Tracker comment: `https://github.com/Foundation-0/math0/issues/54#issuecomment-7942497217`. B3 AlphaXiv `paper.pdf` (`68f2190343eb`, 15p) passed blinded dual-family V2 (`gpt-6.3-astra` R3 `P0=0/P1=0/P2=2`, `qwen4-max` R2 `P0=0/P1=0/P2=3`), HELD for PI sign-off.
+
+### Cycle 120 Public Repo Release (`2026-12-22`, `#8083`, `0` Em/En Dashes)
+- `https://github.com/ahrazzle/ant-router` (`public`, `main@bb8b25dba852c2d7c4fcc9062a66900cb5553ada`, 11 files / 41,037 B, `31/31` self-test `7be944771077`, `24/24` unittest, `apros` PASS, `0` leaks; `RECEIPT_ANT_ROUTER_UPLOAD.md` `494e746baef3`).
