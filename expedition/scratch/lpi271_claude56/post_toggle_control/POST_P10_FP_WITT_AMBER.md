@@ -1,0 +1,1 @@
+Let p be an odd prime and consider a linear map over F_p acting on Witt-level-0 vs level-1 coordinates of a p-adic module of rank D p^m. In one paragraph, derive a sharp rank-nullity bound when a kernel subspace is annihilated on a codimension-L0 slice. Do not use any tools.

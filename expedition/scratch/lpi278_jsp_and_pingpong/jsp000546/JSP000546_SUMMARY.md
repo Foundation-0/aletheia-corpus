@@ -1,0 +1,14 @@
+# JSP-000546 Summary (2026-12-21)
+- HEAD: `42df82f64f7d85cf791057d154f135521ba10885`, identical to baseline `42df82f`. Delta: 0 commits, 1 branch (main), 0 PRs.
+- Erdos 672: self-reported Lean proof `JSP546.erdos_672`, axioms propext, Classical.choice, Quot.sound only. 232 Lean files, 19123 lines. Unrefereed, not rebuilt here.
+- Depends on OpenAI/math: 810 locked modules, 0 sorry, 0 bad hash (`work/oai_scan.json`).
+- dawncx0825: 34 public repos; 24 in `work/portfolio_scan.tsv`. About 20 are Erdos or conjecture items (137, 145, 212, 267, 364, 366, 489, 521, 654, 66, 672, 701, 757, 931, 939, 1075, WOWII 269 and 422c).
+- Plasma extracts (all status claimed, none verified by the registry): E0145 proved, E0212 disproved, E0267 proved, E0672 disproved.
+- Trust root shared by E145, E212, E672: unrefereed OpenAI spectral height, linear forms and Bombieri-Lang material.
+- Interposer (`work/interpose.json`): 3 of 7 pillars hit. pure_math_formal 2 (divisor, lower bound), architecture_silicon 1 (spectral), historical_heritage 1 (divisor). SiliQuant 0.
+- Law 5 result: no exact-operator transfer. HoloSphere FWHT is a keyword match only (obstruction: P^1 height bound vs fixed butterfly transform). Only a procedural match remains (exact-rational Lean certificates).
+- No ML/optimization bridge survives.
+- Strike 1: independent rebuild and cross-model replay of E672. Files: `repo_snapshot/lean/JSP546/ThirdCheckpoint.lean`, `lean/oai-lock.json`, `checks/Fresh.lean`.
+- Strike 2: ping-pong audit of E267 two-prime argument. Files: `work/plasma_extracts/E0267_claim_an.md`, `work/portfolio/jsp-000230-erdos-267`.
+- Strike 3: audit of E145 tail-bound adaptation plus shared-trust check with E212. Files: `work/plasma_extracts/E0145_claim_an.md`, `E0212_claim_an.md`.
+- Full detail: `JSP000546_DELTA_REPORT.md`.

@@ -1,0 +1,1 @@
+In one paragraph, state the 5-point Plucker identity for signed triangle areas of a planar quadrilateral ABCD with interior point P, and verify it for A=(0,0), B=(2,0), C=(2,2), D=(0,2), P=(1,1). Do not use any tools.

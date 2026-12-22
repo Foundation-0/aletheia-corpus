@@ -1,0 +1,14 @@
+# W31C | Tidepool v2.6d staging
+- CPU only, CUDA_VISIBLE_DEVICES empty, OMP_NUM_THREADS=4, zero project weight writes.
+- Final g++ -O3 AVX-512 build 0W in 41.911 s. Binary /tmp/tidepool_v26d_stage/tidepool_v26d
+- Final verification 29.153 s. Self-test PASS 298/298, 298/298, 298/298.
+- TwinHead + B FD PASS. E0 error 5.64649e-11, C error 1.15296e-12. C starts at 229712.
+- ngram4 double offset fixed 254285 to 221195. Same h and tolerance. ngram2 corrected too.
+- Smoke DIAGNOSTIC, seed 23901, rank 16, 16 steps and 10240 sites each, identical streams, zero NaNs.
+- v25_clean 25559.621229876306 sites/s, R_ret 0.25531965229791681, B absent.
+- v26d_orth 22733.786237569235 sites/s, R_ret 0.33726072744051772, ||W^T B||_F 9.5915022329805588e-15.
+- v26d_rand_null 27446.743059440363 sites/s, R_ret 0.31515367329074923, ||W^T B_rand||_F 4.3836545643781805e-15.
+- Compute rates above. R_ret_excess +0.02210705414976849, same-gradient excess +0.022117861080475143.
+- Patch SHA-256 3fc160714a8bed65ffaca7df01348942b5e3c89d2a06887213c27b89bcf8c284
+- Untouched tidepool SHA-256 01acba059cf8832b3746225d1b7cd24925854cd4ed1b26ff10ed80570c36e456
+- Smoke data /tmp/tidepool_v26d_stage/smoke_out/ . No 220 s benchmark run.

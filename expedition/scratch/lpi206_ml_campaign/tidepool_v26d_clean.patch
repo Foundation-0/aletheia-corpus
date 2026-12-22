@@ -1,0 +1,717 @@
+diff -ruN [REDACTED_SECRET:unix_home_path]/Projects/tidepool/src/config.hpp /tmp/tidepool_v26d_stage/src/config.hpp
+--- [REDACTED_SECRET:unix_home_path]/Projects/tidepool/src/config.hpp	2026-12-21 12:30:25.620478009 -0600
++++ /tmp/tidepool_v26d_stage/src/config.hpp	2026-12-21 14:16:57.635562350 -0600
+@@ -443,11 +443,15 @@
+ }
+ 
+ // Frozen before entering a worker team. --v2 uses fixed gain unless explicitly requested.
++inline constexpr int V26_NULL_DIM=192;
++inline constexpr int V26D_MAX_RANK=32;
+ struct Variant {
+   bool rank=false,fast=false,bent=false,confidence=false,supervise=false,anchor=false,cert=false;
+   bool cosine=true,v21=false,v22=false,v23=false,v24=false,qat=true,deterministic_prefix=true;
+   // v2.5 switches. v25 implies the full v24 chain; the sub-switches ablate V5-2..V5-4.
+   bool v25=false,v25_notwin=false,v25_noengram=false,v25_nosig=false,v24_noprefix=false;
++  int clean_rank=0;
++  bool clean_mode=false,clean_frozen=false;
+   bool v26=false,v26_no_orth=false;
+   double lr=1,beta=.95,v26_alpha=.5,v26_obd_fraction=.01;
+ };
+@@ -455,7 +459,20 @@
+ // Total gradient-buffer width: the frozen w region plus the v2.5 region when active.
+ // Equals TRAINABLE_PARAMS whenever variant.v25 is off, preserving every v2.3/v2.4
+ // buffer size, reduction trip count and golden hash bit-for-bit.
+-inline size_t grad_size() { return TRAINABLE_PARAMS + (variant.v25?size_t(V25_PARAMS):0); }
++inline size_t v26d_count() { return V26_NULL_DIM*variant.clean_rank; }
++inline size_t grad_size() {
++  return TRAINABLE_PARAMS+(variant.v25?V25_PARAMS:0)+(variant.clean_frozen?0:v26d_count());
++}
++static_assert(V26_NULL_DIM%16==0);
++inline void configure_v26d(int rank,bool frozen) {
++  variant={};
++  variant.v25=variant.v24=variant.v23=variant.v22=variant.v21=true;
++  variant.rank=variant.fast=variant.bent=variant.supervise=variant.anchor=variant.cert=true;
++  variant.cosine=false;
++  variant.clean_mode=true;
++  variant.clean_rank=rank;
++  variant.clean_frozen=frozen;
++}
+ inline bool v25_twin_active() { return variant.v25&&!variant.v26&&!variant.v25_notwin; }
+ inline bool v25_engram_active() { return variant.v25&&!variant.v25_noengram; }
+ inline bool v25_sig_active() { return variant.v25&&!variant.v25_nosig; }
+@@ -483,6 +500,7 @@
+   double slice_seconds = 10;
+   int slices = 3;
+   int profile_steps = 0;
++  int max_steps=0,bypass_rank=16;
+   std::string save_ckpt;
+   bool has_save_ckpt = false;
+   bool has_slice_seconds = false;
+@@ -495,7 +513,7 @@
+ };
+ 
+ inline bool valid_mode(const std::string& m) {
+-  return m == "v21-diagnostics" || m == "ablation" || m == "self-test-v2" || m == "scalar-check" || m == "simd-check" || m == "data-audit" || m == "pilot" || m == "train" ||
++  return m == "v26d-clean" || m == "v21-diagnostics" || m == "ablation" || m == "self-test-v2" || m == "scalar-check" || m == "simd-check" || m == "data-audit" || m == "pilot" || m == "train" ||
+          m == "evaluate" || m == "pack" || m == "replay" || m == "all" || m == "replay-check" || m == "interleaved-pilot" || m == "profile";
+ }
+ 
+@@ -526,7 +544,17 @@
+   for (int i = 1; i < argc; ++i) {
+     const std::string a = argv[i];
+     if (!seen_flags.insert(a).second) o.errors.push_back("duplicate flag: " + a);
+-    if(a=="--self-test-v2"){seen_mode=true;o.mode="self-test-v2";}
++    if(a=="--v26d-clean"){seen_mode=true;o.mode="v26d-clean";}
++    else if(a=="--max-steps"||a=="--r-b"){
++      const auto arg=need_value(i,a);
++      try {
++        size_t end;int n=std::stoi(arg,&end);
++        if(end!=arg.size()||n<1||(a=="--r-b"&&n>V26D_MAX_RANK))o.errors.push_back("invalid "+a);
++        else if(a=="--r-b")o.bypass_rank=n;
++        else o.max_steps=n;
++      }catch(...){o.errors.push_back("invalid "+a);}
++    }
++    else if(a=="--self-test-v2"){seen_mode=true;o.mode="self-test-v2";}
+     else if(a=="--v21"){
+       variant.v21=variant.rank=variant.fast=variant.bent=variant.supervise=variant.anchor=variant.cert=true;
+       variant.cosine=false;
+@@ -635,6 +663,20 @@
+     }
+   }
+   if(seen_flags.contains("--ce-only")&&seen_flags.contains("--ce-cos"))o.errors.push_back("conflicting loss flags");
++  if(o.mode=="v26d-clean"){
++    if(!seen_arm)o.arm="all";
++    if(!seen_seed)o.seed=23901;
++    if(!seen_threads)o.threads_arg="4";
++    seen_arm=seen_seed=seen_threads=true;
++    if(o.receipt.empty()&&!o.out.empty())o.receipt=o.out+"/receipt.json";
++    if(!o.has_data||o.arm!="all"||o.threads_arg!="4")o.errors.push_back("v26d-clean requires data, all arms and four threads");
++    if(o.has_slice_seconds==(o.max_steps>0)||(o.max_steps&&seen_flags.count("--slices")))
++      o.errors.push_back("choose --max-steps or --slice-seconds [--slices]");
++    const std::set<std::string> allowed={"--v26d-clean","--mode","--seed","--arm","--threads","--data","--out","--receipt","--r-b","--max-steps","--slice-seconds","--slices"};
++    for(const auto& flag:seen_flags)if(!allowed.count(flag))o.errors.push_back("incompatible with v26d-clean: "+flag);
++    if(seen_flags.count("--mode")&&seen_flags.count("--v26d-clean"))o.errors.push_back("duplicate mode");
++  }else if(seen_flags.count("--v26d-clean")||seen_flags.count("--max-steps")||seen_flags.count("--r-b"))
++    o.errors.push_back("invalid v26d-clean mode");
+   if(o.mode=="self-test-v2"){
+     if(!seen_arm)o.arm="tidepool";
+     if(!seen_seed)o.seed=23901;
+diff -ruN [REDACTED_SECRET:unix_home_path]/Projects/tidepool/src/experiment.hpp /tmp/tidepool_v26d_stage/src/experiment.hpp
+--- [REDACTED_SECRET:unix_home_path]/Projects/tidepool/src/experiment.hpp	2026-12-21 11:56:32.545974741 -0600
++++ /tmp/tidepool_v26d_stage/src/experiment.hpp	2026-12-21 14:16:57.635877037 -0600
+@@ -796,11 +796,12 @@
+ // TwinHead is inactive). R_ret = sum_s ||P_im(M_s) delta_s||^2 / sum_s ||delta_s||^2.
+ // When the map is site-independent (TwinHead inactive) the historical aggregate
+ // protocol (project the summed gradient) is also reported as agg_ratio.
+-struct RRetResult {double ratio=0,projected=0,total=0,agg_ratio=0;int sites=0;bool agg=false,twin=false;};
++inline constexpr int RRET_WIDTH=64+V26D_MAX_RANK;
++struct RRetResult {double matched_null=0,bpb=0;double ratio=0,projected=0,total=0,agg_ratio=0;int sites=0;bool agg=false,twin=false;};
+ inline double rret_solve_retention(double* G,double* h,int n) {
+   // Long-double Cholesky limits avoidable loss of orthogonality in the small
+   // dense solve. Returns -1 when a pivot is nonpositive.
+-  long double L[80*80]{},y[80]{},num=0;
++  long double L[RRET_WIDTH*RRET_WIDTH]{},y[RRET_WIDTH]{},num=0;
+   for(int j=0;j<n;++j)for(int i=j;i<n;++i) {
+     long double s=G[i*n+j];
+     for(int k=0;k<j;++k)s-=L[i*n+k]*L[j*n+k];
+@@ -811,10 +812,10 @@
+   return double(num);
+ }
+ inline int rret_map_width(const Model<float>& m) {
+-  return 64+(variant.v26&&m.arm==Arm::tidepool&&v26_orth_active()?V26_K:0);
++  return 64+(m.arm==Arm::tidepool?bypass_rank():0);
+ }
+ // One row of the actual deployed map. The v2.6 bypass occupies independent
+-// context columns, so the concatenated map has 80 columns when it is active.
++// context columns, so the concatenated map has 64 + rank columns when it is active.
+ inline void rret_map_row(const Model<float>& m,const Example& e,int site,int b,double* row) {
+   std::fill_n(row,rret_map_width(m),0.0);
+   if(m.arm!=Arm::tidepool) {
+@@ -835,37 +836,45 @@
+     double tr[64];v25_twin_row(m,alpha,b,tr);
+     for(int c=0;c<64;++c)row[c]+=tr[c];
+   }
+-  if(variant.v26&&v26_orth_active()) {
++  if(const int k=bypass_rank()) {
+     const double* B=m.v26_bypass_rows();
+-    for(int j=0;j<V26_K;++j)row[64+j]=V26_BYPASS_SCALE*B[b*V26_K+j];
++    for(int j=0;j<k;++j)row[64+j]=V26_BYPASS_SCALE*B[b*k+j];
+   }
+ }
+ // ||P_im(M) delta||^2 for one site's map and gradient.
+-inline double rret_site_retention(const Model<float>& m,const Example& e,int site,const double* delta) {
++inline double rret_site_retention(const Model<float>& m,const Example& e,int site,const double* delta,const double* alternate_b=nullptr) {
+   const int n=rret_map_width(m);
+-  alignas(64) double M[256*80];
++  alignas(64) double M[256*RRET_WIDTH];
+   for(int b=0;b<256;++b)rret_map_row(m,e,site,b,M+b*n);
+-  double h[80]{},G[80*80]{};
++  // Keep the site's base map and CE gradient fixed for the geometric control.
++  if(alternate_b)for(int b=0;b<256;++b)for(int j=0;j<n-64;++j)
++    M[b*n+64+j]=V26_BYPASS_SCALE*alternate_b[b*(n-64)+j];
++  double h[RRET_WIDTH]{},G[RRET_WIDTH*RRET_WIDTH]{};
+   for(int b=0;b<256;++b) {
+     const double d=delta[b];const double* row=M+b*n;
+     for(int c=0;c<n;++c)h[c]+=row[c]*d;
+     for(int a=0;a<n;++a){const double ra=row[a];for(int c=0;c<=a;++c)G[a*n+c]+=ra*row[c];}
+   }
++  if(variant.clean_mode) {
++    const double energy=rret_solve_retention(G,h,n);
++    // Fail closed on a rank-deficient combined map, even inside an OpenMP team.
++    return energy<0?std::numeric_limits<double>::quiet_NaN():energy;
++  }
+   double retained=-1,jitter=0;
+   for(int attempt=0;attempt<6&&retained<0;++attempt) {
+-    double Gc[80*80];std::copy_n(G,n*n,Gc);
++    double Gc[RRET_WIDTH*RRET_WIDTH];std::copy_n(G,n*n,Gc);
+     if(jitter>0)for(int a=0;a<n;++a)Gc[a*n+a]+=jitter;
+-    double hc[80];std::copy_n(h,n,hc);
++    double hc[RRET_WIDTH];std::copy_n(h,n,hc);
+     retained=rret_solve_retention(Gc,hc,n);
+     jitter=jitter==0?1e-12:jitter*100;
+   }
+   return retained<0?0:retained;
+ }
+-inline RRetResult measure_rret(const Model<float>& m,const Split& s,int seed,int threads) {
++inline RRetResult measure_rret(const Model<float>& m,const Split& s,int seed,int threads,const double* alternate_b=nullptr) {
+   constexpr int W=128;
+   RRetResult result;
+   result.twin=variant.v25&&m.arm==Arm::tidepool&&v25_twin_active()&&m.v25.size()>=size_t(V25_OFF_E1+V25_TWIN_ROW);
+-  std::vector<double> proj(W,0),tot(W,0);
++  std::vector<double> proj(W,0),tot(W,0),control(W,0),bits(W,0);
+   std::vector<std::array<double,256>> deltas(result.twin?0:W*8);
+   #pragma omp parallel num_threads(threads)
+   {
+@@ -884,6 +893,8 @@
+         double dnorm=0;
+         for(int b=0;b<256;++b){delta[b]=p[b]-(b==label);dnorm+=delta[b]*delta[b];}
+         lproj+=rret_site_retention(m,e,j,delta);
++        if(alternate_b)control[i]+=rret_site_retention(m,e,j,delta,alternate_b);
++        bits[i]-=std::log2(p[label]);
+         ltot+=dnorm;
+         if(!result.twin)std::copy_n(delta,256,deltas[i*8+(j-56)].data());
+         e.obs[j]=true;
+@@ -894,6 +905,8 @@
+   result.projected=std::accumulate(proj.begin(),proj.end(),0.);
+   result.total=std::accumulate(tot.begin(),tot.end(),0.);
+   result.sites=W*8;
++  result.bpb=std::accumulate(bits.begin(),bits.end(),0.)/result.sites;
++  if(alternate_b)result.matched_null=std::accumulate(control.begin(),control.end(),0.)/result.total;
+   result.ratio=result.total>0?result.projected/result.total:0;
+   if(!result.twin) {
+     // Historical aggregate protocol: project the summed gradient once.
+diff -ruN [REDACTED_SECRET:unix_home_path]/Projects/tidepool/src/main.cpp /tmp/tidepool_v26d_stage/src/main.cpp
+--- [REDACTED_SECRET:unix_home_path]/Projects/tidepool/src/main.cpp	2026-12-21 12:08:27.778062114 -0600
++++ /tmp/tidepool_v26d_stage/src/main.cpp	2026-12-21 14:15:30.447384102 -0600
+@@ -1,5 +1,6 @@
+ #include "experiment.hpp"
+ #include "v26_pilot.hpp"
++#include "v26d_clean.hpp"
+ #include "self_test_v2.hpp"
+ #include "ablation.hpp"
+ #include "diagnostics_v21.hpp"
+@@ -34,6 +35,7 @@
+     omp_set_dynamic(0);omp_set_num_threads(o.threads);std::fesetround(FE_TONEAREST);
+     _MM_SET_FLUSH_ZERO_MODE(_MM_FLUSH_ZERO_OFF);_MM_SET_DENORMALS_ZERO_MODE(_MM_DENORMALS_ZERO_OFF);
+     if(o.mode=="self-test-v2")self_test_v2(r,o);
++    else if(o.mode=="v26d-clean"){auto c=audit(o.data,r);v26d_clean(o,c,r);}
+     else if(o.mode=="interleaved-pilot"){auto c=audit(o.data,r);interleaved_pilot(o,c,r);}
+     else if(o.mode=="profile"){auto c=audit(o.data,r);profile_run(o,c,r);}
+     else if(o.mode=="v21-diagnostics"){auto c=audit(o.data,r);v21_diagnostics(o,c,r);}
+diff -ruN [REDACTED_SECRET:unix_home_path]/Projects/tidepool/src/model.hpp /tmp/tidepool_v26d_stage/src/model.hpp
+--- [REDACTED_SECRET:unix_home_path]/Projects/tidepool/src/model.hpp	2026-12-21 12:16:28.806770827 -0600
++++ /tmp/tidepool_v26d_stage/src/model.hpp	2026-12-21 14:16:57.635757926 -0600
+@@ -82,7 +82,7 @@
+   std::vector<uint8_t> packed;
+   std::vector<size_t> pack_offsets;
+   explicit Model(Arm a,int seed):arm(a),slots(layout(a)),w(TRAINABLE_PARAMS),
+-      v25(variant.v25&&a==Arm::tidepool?size_t(V25_PARAMS):0) {
++      v25(variant.v25&&a==Arm::tidepool?V25_PARAMS+v26d_count():0) {
+     SpecRng rng(seed,1+int(a));
+     for(size_t j=0;j<slots.size();++j) {
+       auto p=slots[j];
+@@ -115,7 +115,7 @@
+             v25[v26_c_index(a,j)]=T(.02*(bypass_rng.uniform()-.5));
+         }
+       } else {
+-        // V5-2 TwinHead init remains available only to the v2.5 reference arm.
++        // V5-2 TwinHead init is shared by the reference and all clean arms.
+         for(int b=0;b<256;++b) {
+           int c0[4],c1[4];byte_code_coords(b,c0);byte_code_coords(b^0xff,c1);
+           for(int c=0;c<4;++c) {
+@@ -124,6 +124,14 @@
+           }
+         }
+       }
++      // The learned and frozen arms start with the same isotropic draw.
++      if(variant.clean_rank) {
++        SpecRng random(seed,26101);
++        for(size_t i=V25_PARAMS;i<v25.size();i+=2) {
++          double x,y;random.gauss_pair(x,y);
++          v25[i]=T(.006*x);v25[i+1]=T(.006*y);
++        }
++      }
+       // Pressure, n-gram rows, router and Sigsoftmax start at their neutral values.
+       v25_version+=1;
+       refresh_v25_cache();
+@@ -142,6 +150,23 @@
+         }
+       } else twin_cache.clear();
+     }
++    if(variant.clean_rank&&arm==Arm::tidepool) {
++      const int k=variant.clean_rank;
++      if(variant.clean_frozen&&!v26_b.empty())return;
++      const auto& space=v26_null_space();
++      v26_b.assign(256*k,0.);
++      for(int b=0;b<256;++b) {
++        double* dst=v26_b.data()+b*k;
++        for(int a=0;a<V26_NULL_DIM;++a) {
++          const double n=space.n[b*V26_NULL_DIM+a];
++          const T* c=v25.data()+v26d_c_index(a,0);
++          #pragma omp simd
++          for(int j=0;j<k;++j)dst[j]+=n*c[j];
++        }
++      }
++      charge(2ull*256*k*V26_NULL_DIM,256ull*k*V26_NULL_DIM*sizeof(T),256ull*k*sizeof(double));
++      return;
++    }
+     if(!variant.v26||arm!=Arm::tidepool||v25.size()<size_t(V25_PARAMS)) {
+       v26_b.clear();
+       return;
+@@ -219,12 +244,14 @@
+ }
+ 
+ template<class T> double v26_orthogonality(const Model<T>& m) {
+-  if(!variant.v26||m.arm!=Arm::tidepool||m.v26_b.size()!=size_t(V26_B_PARAMS))return 0;
++  const int k=bypass_rank();
++  if(!k||m.arm!=Arm::tidepool)return 0;
++  if(m.v26_b.size()!=size_t(256*k))abort_invalid("missing bypass");
+   const double* B=m.v26_bypass_rows();
+   long double sum=0;
+-  for(int c=0;c<64;++c)for(int j=0;j<V26_K;++j) {
++  for(int c=0;c<64;++c)for(int j=0;j<k;++j) {
+     long double ip=0;
+-    for(int b=0;b<256;++b)ip+=static_cast<long double>(v26_w_row(b)[c])*static_cast<long double>(B[b*V26_K+j]);
++    for(int b=0;b<256;++b)ip+=static_cast<long double>(v26_w_row(b)[c])*static_cast<long double>(B[b*k+j]);
+     sum+=ip*ip;
+   }
+   return std::sqrt(double(sum));
+@@ -539,30 +566,36 @@
+   }
+ }
+ template<class T> void v26_bypass_logits(const Model<T>& m,const Example& e,int site,double* out) {
+-  if(!v26_orth_active()||m.v26_b.size()!=size_t(V26_B_PARAMS)) {
++  const int k=bypass_rank();
++  if(!k||m.v26_b.size()!=size_t(256*k)) {
+     std::fill_n(out,256,0.);
+     return;
+   }
+-  double features[V26_K];v26_context_features(e.bytes.data(),e.obs.data(),site,features);
++  double features[V26D_MAX_RANK];v26_context_features(e.bytes.data(),e.obs.data(),site,features,k);
+   const double* B=m.v26_bypass_rows();
+   for(int b=0;b<256;++b) {
+     double sum=0;
+-    for(int j=0;j<V26_K;++j)sum+=B[b*V26_K+j]*features[j];
++    for(int j=0;j<k;++j)sum+=B[b*k+j]*features[j];
+     out[b]=V26_BYPASS_SCALE*sum;
+   }
+-  charge(256*V26_K*2+V26_K*2,256*V26_K*sizeof(double),256*sizeof(double));
++  charge(256*k*2+k*2,256*k*sizeof(double),256*sizeof(double));
+ }
+ template<class T> void v26_readout_backward(const Model<T>& m,const Example& e,int site,const double* delta,Abuf<T>& grad) {
+-  if(!v26_orth_active()||m.v26_b.size()!=size_t(V26_B_PARAMS))return;
+-  double features[V26_K];v26_context_features(e.bytes.data(),e.obs.data(),site,features);
++  const int k=bypass_rank();
++  if(!k||variant.clean_frozen||m.v26_b.size()!=size_t(256*k))return;
++  double features[V26D_MAX_RANK];v26_context_features(e.bytes.data(),e.obs.data(),site,features,k);
+   const auto& space=v26_null_space();
+   double projected[V26_NULL_DIM]{};
+-  for(int a=0;a<V26_NULL_DIM;++a)for(int b=0;b<256;++b)
+-    projected[a]+=space.n[b*V26_NULL_DIM+a]*delta[b];
++  for(int b=0;b<256;++b) {
++    #pragma omp simd
++    for(int a=0;a<V26_NULL_DIM;++a)projected[a]+=space.n[b*V26_NULL_DIM+a]*delta[b];
++  }
+   T* g25=grad.data()+TRAINABLE_PARAMS;
+-  for(int a=0;a<V26_NULL_DIM;++a)for(int j=0;j<V26_K;++j)
+-    g25[v26_c_index(a,j)]+=T(V26_BYPASS_SCALE*projected[a]*features[j]);
+-  charge(V26_NULL_DIM*256*2+V26_C_PARAMS*2,V26_NULL_DIM*256*sizeof(double),V26_C_PARAMS*sizeof(T));
++  for(int a=0;a<V26_NULL_DIM;++a) {
++    T* row=g25+(variant.clean_rank?v26d_c_index(a,0):v26_c_index(a,0));
++    for(int j=0;j<k;++j)row[j]+=T(V26_BYPASS_SCALE*projected[a]*features[j]);
++  }
++  charge(V26_NULL_DIM*(256+k)*2,V26_NULL_DIM*256*sizeof(double),V26_NULL_DIM*k*sizeof(T));
+ }
+ 
+ template<class T> void contextual_readout(const Model<T>& m,const Example& e,int site,double* logits,const T* z=nullptr,
+@@ -620,6 +653,10 @@
+       const double twin=alpha*t0[b]+(1-alpha)*t1[b];
+       logits[b]=gate*logits[b]+twin+bias[bias_groups[b]]+prior[prior_groups[b]];
+     }
++    if(variant.clean_rank) {
++      double bypass[256];v26_bypass_logits(m,e,site,bypass);
++      for(int b=0;b<256;++b)logits[b]+=bypass[b];
++    }
+     charge(3*256,(32+63)*sizeof(T)+3*sizeof(double)*256,2*sizeof(double)*256);
+     return;
+   }
+@@ -685,7 +722,7 @@
+     g25[V25_OFF_SIG]+=T(gate_grad*da);
+     g25[V25_OFF_SIG+1]+=T(gate_grad*db);
+   }
+-  if(variant.v26)v26_readout_backward(m,e,site,delta,grad);
++  if(variant.v26||variant.clean_rank)v26_readout_backward(m,e,site,delta,grad);
+   if(!v25_twin_active()||!z||!t0||!t1)return;
+   // V5-2 router gradient through alpha=sigmoid(router[previous byte]).
+   const int previous=previous_byte(e,site);
+@@ -994,7 +1031,7 @@
+         // A value-based top-2 scan needs only 2 nextafter calls instead of 510.
+         double row[64],l[256];std::copy_n(t.z[t.depth].data()+i*64,64,row);
+         byte_logits_from_double(row,l);
+-        if(variant.v26)contextual_readout(m,e,i,l,t.z[t.depth].data()+i*64);
++        if(variant.v26||variant.clean_mode)contextual_readout(m,e,i,l,t.z[t.depth].data()+i*64);
+         else contextual_readout(m,e,i,l);
+         int w=int(std::max_element(l,l+256)-l);
+         double best_second=-std::numeric_limits<double>::infinity();
+diff -ruN [REDACTED_SECRET:unix_home_path]/Projects/tidepool/src/optimizer.hpp /tmp/tidepool_v26d_stage/src/optimizer.hpp
+--- [REDACTED_SECRET:unix_home_path]/Projects/tidepool/src/optimizer.hpp	2026-12-21 12:20:45.204867061 -0600
++++ /tmp/tidepool_v26d_stage/src/optimizer.hpp	2026-12-21 14:13:43.814910199 -0600
+@@ -80,8 +80,8 @@
+       const size_t total=grad_size();
+       // Lazy allocation of sparse update state (first call only).
+       if(touch_mark.empty()) {
+-        touched_v25.reserve(V25_PARAMS);
+-        touch_mark.resize(V25_PARAMS,0);
++        touched_v25.reserve(total-TRAINABLE_PARAMS);
++        touch_mark.resize(total-TRAINABLE_PARAMS,0);
+       }
+       // Phase 1: scan for touched indices (g!=0 || mom!=0 || second!=0).
+       const uint64_t t_scan=prof?steady_ns():0;
+@@ -140,7 +140,7 @@
+       const uint64_t t_refresh=prof?steady_ns():0;
+       m.v25_version+=1;m.refresh_v25_cache();
+       if(prof){refresh_ns+=steady_ns()-t_refresh;prof->b_rebuild_count+=1;}
+-      charge(21ull*V25_PARAMS,4ull*V25_PARAMS*sizeof(float),4ull*V25_PARAMS*sizeof(float));
++      charge(21ull*(total-TRAINABLE_PARAMS),4ull*(total-TRAINABLE_PARAMS)*sizeof(float),4ull*(total-TRAINABLE_PARAMS)*sizeof(float));
+     }
+     const uint64_t t_manifold=prof?steady_ns():0;
+     size_t offsets[24]{};
+diff -ruN [REDACTED_SECRET:unix_home_path]/Projects/tidepool/src/self_test_v2.hpp /tmp/tidepool_v26d_stage/src/self_test_v2.hpp
+--- [REDACTED_SECRET:unix_home_path]/Projects/tidepool/src/self_test_v2.hpp	2026-12-21 12:32:08.053726286 -0600
++++ /tmp/tidepool_v26d_stage/src/self_test_v2.hpp	2026-12-21 14:16:57.635443087 -0600
+@@ -703,19 +703,33 @@
+     Abuf<double> grad(grad_size());
+     example_loss(m,e,*t,&grad);
+     auto fd=[&](size_t off,const std::string& key){
++      require(off<m.v25.size()&&TRAINABLE_PARAMS+off<grad.size(),"FD offset outside buffer: "+key);
+       const double v=m.v25[off],h=1e-5;
+       m.v25[off]=v+h;m.v25_version+=1;const double plus=example_loss(m,e,*t);
+       m.v25[off]=v-h;m.v25_version+=1;const double minus=example_loss(m,e,*t);
+       m.v25[off]=v;m.v25_version+=1;
+       const double fdv=(plus-minus)/(2*h),analytic=grad[TRAINABLE_PARAMS+off];
++      if(key.starts_with("v25.fd.ngram")) {
++        check(r,key+".active",std::abs(analytic),0,std::abs(analytic)>0);
++        RunEntry trace;trace.arm="tidepool";trace.point=key;
++        trace.metrics={{"offset",std::to_string(off)},{"plus",real(plus)},{"minus",real(minus)},
++                       {"analytic",real(analytic)},{"central",real(fdv)}};
++        if(key=="v25.fd.ngram4")for(double step:{1e-4,1e-6}) {
++          m.v25[off]=v+step;m.v25_version+=1;const double hi=example_loss(m,e,*t);
++          m.v25[off]=v-step;m.v25_version+=1;const double lo=example_loss(m,e,*t);
++          m.v25[off]=v;m.v25_version+=1;
++          trace.metrics[step==1e-4?"central_h1e-4":"central_h1e-6"]=real((hi-lo)/(2*step));
++        }
++        r.runs.push_back(trace);
++      }
+       const double scale=std::max(std::abs(fdv),std::abs(analytic));
+       le_check(r,key,std::abs(fdv-analytic)/(2e-7+5e-2*scale),1);
+     };
+     fd(V25_OFF_E0+3*64+7,"v25.fd.twin_e0");
+     fd(V25_OFF_E1+200*64+13,"v25.fd.twin_e1");
+     fd(V25_OFF_ROUTER+e.bytes[55],"v25.fd.router");
+-    fd(V25_OFF_NGRAM+v25_ngram_index(2,v25_ngram_bucket(e.bytes.data()+54,2),3),"v25.fd.ngram2");
+-    fd(V25_OFF_NGRAM+v25_ngram_index(4,v25_ngram_bucket(e.bytes.data()+52,4),9),"v25.fd.ngram4");
++    fd(v25_ngram_index(2,v25_ngram_bucket(e.bytes.data()+54,2),3),"v25.fd.ngram2");
++    fd(v25_ngram_index(4,v25_ngram_bucket(e.bytes.data()+52,4),9),"v25.fd.ngram4");
+     fd(V25_OFF_PRESSURE+5,"v25.fd.pressure");
+     fd(V25_OFF_SIG,"v25.fd.sig_a");
+     fd(V25_OFF_SIG+1,"v25.fd.sig_b");
+@@ -848,7 +862,7 @@
+     eq_check(r,"v25.snapshot.optimizer_bits",identical_optimizer(opt,opt2)?1:0,1);
+     eq_check(r,"v25.snapshot.cache_fresh",m2.twin_cache_version==m2.v25_version?1:0,1);
+     // Checkpoint sidecar roundtrip.
+-    Options o;o.seed=23901;o.out="/tmp/tp_v25_selftest_ckpt";o.threads=4;
++    Options o;o.seed=23901;o.out=std::filesystem::temp_directory_path().string()+"/tp_v25_selftest_ckpt";o.threads=4;
+     Receipt ck;
+     save_model(o,m,"wall",ck,1,1000,64,1000,"teststream");
+     auto m4=read_model(o,Arm::tidepool,"wall");
+@@ -1029,7 +1043,7 @@
+   }
+   // FP32 sidecar reload preserves every trainable table and the null invariant.
+   {
+-    Options o;o.seed=23901;o.out="/tmp/tidepool-v26-selftest-checkpoint";o.threads=4;
++    Options o;o.seed=23901;o.out=std::filesystem::temp_directory_path().string()+"/tidepool-v26-selftest-checkpoint";o.threads=4;
+     std::filesystem::remove_all(o.out);Model<float> saved(Arm::tidepool,23901);Receipt ck;
+     save_model(o,saved,"wall",ck,1,1000,64,1000,"selftest");
+     auto loaded=read_model(o,Arm::tidepool,"wall");
+@@ -1046,7 +1060,7 @@
+     for(int i=0;i<128;++i)c.train.windows.push_back(i*64);
+     for(int b=0;b<256;++b)c.unigram[b]=1+((b*7)%13);
+     Options o;o.seed=23901;o.threads=4;o.profile_steps=2;o.arm="tidepool";
+-    o.out="/tmp/tidepool-v26-saveckpt-selftest";
++    o.out=std::filesystem::temp_directory_path().string()+"/tidepool-v26-saveckpt-selftest";
+     std::filesystem::remove_all(o.out);ensure_dir(o.out);
+     const std::string dummy=o.out+"/binary.dummy";
+     write_file(dummy,"selftest",8);
+@@ -1072,6 +1086,90 @@
+   variant={};
+ }
+ 
++inline void self_test_v26d(Receipt& r){
++  constexpr int k=16;
++  configure_v26d(0,false);
++  Model<float> base(Arm::tidepool,23901);
++  eq_check(r,"v26d.base.width",rret_map_width(base),64);
++  auto reference=base;
++  Optimizer ref_opt(reference);Abuf<float> ref_g(grad_size());
++  ref_g[TRAINABLE_PARAMS+V25_OFF_NGRAM]=.25f;
++  ref_opt.step(reference,ref_g);
++  configure_v26d(k,false);
++  Model<float> learned(Arm::tidepool,23901);
++  eq_check(r,"v26d.base.identical",same_bytes(base.w,learned.w)&&
++           std::equal(base.v25.begin(),base.v25.end(),learned.v25.begin())&&
++           same_bytes(base.twin_cache,learned.twin_cache)&&v25_twin_active(),1);
++  eq_check(r,"v26d.C.disjoint",v26d_c_index(0,0)==V25_PARAMS&&
++           size_t(v26d_c_index(191,k-1)+1)==learned.v25.size()&&
++           grad_size()==TRAINABLE_PARAMS+learned.v25.size(),1);
++  auto e=fixture(23901,83);hide(e,8,true);
++  Model<double> m(Arm::tidepool,23901);
++  m.w[m.slots[visual_gain_slot].offset+63]=.75;
++  auto tape=std::make_unique<Tape<double>>();
++  Abuf<double> grad(grad_size());
++  example_loss(m,e,*tape,&grad);
++  auto fd=[&](int begin,int count,const std::string& name){
++    const double* g=grad.data()+TRAINABLE_PARAMS;
++    int off=int(std::max_element(g+begin,g+begin+count,[](double a,double b){
++      return std::abs(a)<std::abs(b);
++    })-g);
++    const double v=m.v25[off],h=1e-5;
++    m.v25[off]=v+h;m.touch_v25();const double plus=example_loss(m,e,*tape);
++    m.v25[off]=v-h;m.touch_v25();const double minus=example_loss(m,e,*tape);
++    m.v25[off]=v;m.touch_v25();
++    const double error=std::abs((plus-minus)/(2*h)-g[off]);
++    check(r,"v26d.fd."+name,error,2e-7,std::abs(g[off])>1e-7&&error<=2e-7);
++  };
++  fd(V25_OFF_E0,V25_TWIN_ROW,"twin_e0");
++  fd(V25_PARAMS,V26_NULL_DIM*k,"C");
++  le_check(r,"v26d.double.orth",v26_orthogonality(m),1e-6);
++  const auto initial=learned.v26_b;
++  Optimizer opt(learned);Abuf<float> g(grad_size());
++  g[TRAINABLE_PARAMS+V25_PARAMS]=.25f;
++  g[TRAINABLE_PARAMS+V25_OFF_NGRAM]=.25f;
++  opt.step(learned,g);
++  eq_check(r,"v26d.C.updated",!same_bytes(initial,learned.v26_b)&&
++           same_bytes(base.twin_cache,learned.twin_cache),1);
++  eq_check(r,"v26d.ngram.full_step",learned.v25[V25_OFF_NGRAM],
++           reference.v25[V25_OFF_NGRAM]);
++  le_check(r,"v26d.orth.wt_b_fro",v26_orthogonality(learned),1e-6);
++  auto projection=[&](const Model<float>& model,const std::string& label){
++    eq_check(r,label+".width",rret_map_width(model),64+k);
++    double delta[256],norm2=0;
++    for(int b=0;b<256;++b){
++      delta[b]=model.v26_b[b*k+k-1];norm2+=delta[b]*delta[b];
++    }
++    le_check(r,label+".retained_last_column",std::abs(rret_site_retention(model,e,56,delta)/norm2-1),1e-9);
++  };
++  // An untouched zero gate removes W entirely. Exercise both full maps
++  // at the same nonzero gate as the double FD fixture.
++  learned.w[learned.slots[visual_gain_slot].offset+63]=.75f;
++  projection(learned,"v26d.orth");
++  configure_v26d(k,true);
++  Model<float> frozen(Arm::tidepool,23901);
++  const auto before=frozen.v25;
++  Optimizer fixed(frozen);Abuf<float> gf(grad_size());
++  auto ft=std::make_unique<Tape<float>>();
++  example_loss(frozen,e,*ft,&gf);fixed.step(frozen,gf);
++  eq_check(r,"v26d.null.frozen",grad_size()==TRAINABLE_PARAMS+V25_PARAMS&&
++           std::equal(before.begin()+V25_PARAMS,before.end(),frozen.v25.begin()+V25_PARAMS)&&
++           same_bytes(initial,frozen.v26_b),1);
++  le_check(r,"v26d.null.wt_b_fro",v26_orthogonality(frozen),1e-6);
++  frozen.w[frozen.slots[visual_gain_slot].offset+63]=.75f;
++  projection(frozen,"v26d.null");
++  double column[256],energy=0;
++  for(int b=0;b<256;++b) {
++    column[b]=initial[b*k];energy+=column[b]*column[b];
++  }
++  le_check(r,"v26d.same_gradient.swap",
++           std::abs(rret_site_retention(learned,e,56,column,initial.data())/energy-1),1e-9);
++  configure_v26d(23,false);
++  Model<float> other(Arm::tidepool,23901);
++  eq_check(r,"v26d.rank23",rret_map_width(other)==87&&grad_size()%16==0&&v26_orthogonality(other)<=1e-6,1);
++  variant={};
++}
++
+ inline void self_test_v2(Receipt& r,const Options& o){
+   require(detect_cpu_features().avx512_usable,"AVX-512 unavailable");
+   g_use_simd=true;variant={};
+@@ -1130,6 +1228,7 @@
+   self_test_v24(r);
+   self_test_v25(r);
+   self_test_v26(r);
++  self_test_v26d(r);
+   variant={};
+ }
+ }
+diff -ruN [REDACTED_SECRET:unix_home_path]/Projects/tidepool/src/v26.hpp /tmp/tidepool_v26d_stage/src/v26.hpp
+--- [REDACTED_SECRET:unix_home_path]/Projects/tidepool/src/v26.hpp	2026-12-21 11:55:59.763676600 -0600
++++ /tmp/tidepool_v26d_stage/src/v26.hpp	2026-12-21 14:13:43.814377995 -0600
+@@ -3,7 +3,10 @@
+ namespace tp {
+ 
+ inline constexpr int V26_K=16;
+-inline constexpr int V26_NULL_DIM=192;
++inline int bypass_rank() { return variant.clean_rank?variant.clean_rank:(v26_orth_active()?V26_K:0); }
++inline int v26d_c_index(int row,int col) {
++  return V25_PARAMS+row*variant.clean_rank+col;
++}
+ inline constexpr int V26_C_ROW=64;
+ inline constexpr int V26_C_PARAMS=V26_NULL_DIM*V26_K;
+ inline constexpr int V26_B_PARAMS=256*V26_K;
+@@ -82,9 +85,9 @@
+ 
+ // Independent observed-left-context features make the deployed readout the
+ // concatenated map [W B]. Missing or hidden context coordinates are exactly zero.
+-inline void v26_context_features(const unsigned char* bytes,const bool* observed,int site,double* out) {
+-  for(int j=0;j<V26_K;++j) {
+-    const int position=site-V26_K+j;
++inline void v26_context_features(const unsigned char* bytes,const bool* observed,int site,double* out,int rank=V26_K) {
++  for(int j=0;j<rank;++j) {
++    const int position=site-rank+j;
+     out[j]=position>=0&&observed[position]?2.0*double(bytes[position])/255.0-1.0:0.0;
+   }
+ }
+diff -ruN [REDACTED_SECRET:unix_home_path]/Projects/tidepool/src/v26_pilot.hpp /tmp/tidepool_v26d_stage/src/v26_pilot.hpp
+--- [REDACTED_SECRET:unix_home_path]/Projects/tidepool/src/v26_pilot.hpp	2026-12-21 12:51:36.230753739 -0600
++++ /tmp/tidepool_v26d_stage/src/v26_pilot.hpp	2026-12-21 14:14:48.270082620 -0600
+@@ -272,7 +272,7 @@
+   for(size_t i=0;i<c.train.bytes.size();++i)c.train.bytes[i]=char((i*37+11)&255);
+   for(int i=0;i<128;++i)c.train.windows.push_back(i*64);
+   for(int b=0;b<256;++b)c.unigram[b]=1+((b*7)%13);
+-  Options o;o.seed=23901;o.out="/tmp/tidepool-v26-resume-selftest";o.threads=4;o.slices=3;o.slice_seconds=.01;
++  Options o;o.seed=23901;o.out=std::filesystem::temp_directory_path().string()+"/tidepool-v26-resume-selftest";o.threads=4;o.slices=3;o.slice_seconds=.01;
+   o.argv={"tidepool"};
+   std::filesystem::remove_all(o.out);ensure_dir(o.out);
+   V26States original,restored;
+diff -ruN [REDACTED_SECRET:unix_home_path]/Projects/tidepool/src/v26d_clean.hpp /tmp/tidepool_v26d_stage/src/v26d_clean.hpp
+--- [REDACTED_SECRET:unix_home_path]/Projects/tidepool/src/v26d_clean.hpp	1969-12-31 18:00:00.000000000 -0600
++++ /tmp/tidepool_v26d_stage/src/v26d_clean.hpp	2026-12-21 14:15:30.444448987 -0600
+@@ -0,0 +1,110 @@
++#pragma once
++#include "v26_pilot.hpp"
++namespace tp {
++
++inline void v26d_clean(const Options& o,const Corpus& c,Receipt& r) {
++  external_output(o);
++  require(detect_cpu_features().avx512_usable,"v26d requires AVX-512");
++  g_use_simd=true;
++  ensure_dir(o.out);
++  const std::array<std::string,3> names={"v25_clean","v26d_orth","v26d_rand_null"};
++  auto activate=[&](int i){configure_v26d(i?o.bypass_rank:0,i==2);};
++  V26States states;
++  std::array<std::unique_ptr<TrainingWorkspace>,3> work;
++  std::array<Abuf<float>,3> gradients;
++  std::array<uint64_t,3> wall{};
++  std::array<double,3> worst{},raw{};
++  for(int i=0;i<3;++i) {
++    activate(i);
++    states[i]=std::make_unique<V26ArmState>(names[i],Arm::tidepool,o,c);
++    work[i]=std::make_unique<TrainingWorkspace>();
++    gradients[i].resize(grad_size());
++    const auto& m=states[i]->m;
++    const auto& base=states[0]->m;
++    require(same_bytes(m.w,base.w)&&std::equal(base.v25.begin(),base.v25.end(),m.v25.begin()),
++            "mismatched base initialization");
++    worst[i]=v26_orthogonality(m);
++    require(worst[i]<=1e-6,"initial orthogonality");
++  }
++  const auto initial=states[2]->m.v26_b;
++  require(same_bytes(initial,states[1]->m.v26_b),"unpaired bypass initialization");
++  const auto alloc=suffix_kkt_alloc();
++  std::ostringstream slices;
++  slices<<"round,arm,steps,sites,wall_ns,compute_ns\n";
++  // Accumulate actual wall time so a final whole-step overrun costs time
++  // in the following round. Setup, reporting and evaluation are outside.
++  for(int round=0;round<(o.max_steps?1:o.slices);++round)for(int slot=0;slot<3;++slot) {
++    const int i=(round+slot)%3;
++    activate(i);
++    auto& s=*states[i];auto& g=gradients[i];
++    const auto updates=s.opt.update,sites=s.sites,charged=s.ns;
++    const double deadline=(round+1)*o.slice_seconds*1e9;
++    Timer timer;
++    while(o.max_steps?s.opt.update<uint64_t(o.max_steps):wall[i]+timer.ns()<deadline) {
++      auto batch=s.stream.batch(alloc[s.opt.update%256+1]);
++      const uint64_t start=steady_ns();
++      const double loss=work[i]->gradient(s.m,batch,o.threads,g);
++      s.opt.step(s.m,g);
++      s.ns+=steady_ns()-start;
++      s.sites+=batch.size()*64;
++      require(std::isfinite(loss)&&all_finite(g.data(),g.size())&&
++              all_finite(s.m.w.data(),s.m.w.size())&&all_finite(s.m.v25.data(),s.m.v25.size()),
++              "nonfinite v26d training state");
++      if(i==1) {
++        const double fro=v26_orthogonality(s.m);
++        require(fro<=1e-6,"orthogonality after update");
++        worst[i]=std::max(worst[i],fro);
++      }else if(i==2)require(same_bytes(initial,s.m.v26_b),"frozen bypass mutated");
++    }
++    const auto elapsed=timer.ns();wall[i]+=elapsed;
++    slices<<round+1<<','<<names[i]<<','<<s.opt.update-updates<<','<<s.sites-sites
++          <<','<<elapsed<<','<<s.ns-charged<<'\n';
++  }
++  auto emit=[&](const std::string& name,const std::string& data){
++    const auto path=o.out+"/"+name;
++    write_file(path,data.data(),data.size());artifact(r,path);
++  };
++  emit("slices.csv",slices.str());
++  std::ostringstream csv;
++  csv<<"arm,steps,sites,compute_ns,wall_ns,sites_per_s,wall_sites_per_s,columns,R_ret_raw,wt_b_fro,max_wt_b_fro,suffix_bpb\n";
++  csv<<std::setprecision(17);
++  std::array<RunEntry,3> entries;
++  for(int i=0;i<3;++i) {
++    activate(i);
++    auto& s=*states[i];const auto& m=s.m;
++    require(s.ns&&s.sites&&v25_twin_active()&&!variant.v26&&!m.v26_pruned_total,"invalid clean arm");
++    if(o.max_steps)require(s.opt.update==uint64_t(o.max_steps)&&s.stream.digest()==states[0]->stream.digest(),
++                           "unmatched training exposure");
++    const auto rr=measure_rret(m,c.val,o.seed,o.threads,i==1?initial.data():nullptr);
++    raw[i]=rr.ratio;
++    require(rr.twin&&rr.total>0&&std::isfinite(rr.total)&&std::isfinite(rr.bpb)&&
++            rr.ratio>=0&&rr.ratio<=1+1e-8&&rr.matched_null>=0&&rr.matched_null<=1+1e-8,
++            "invalid readout projection");
++    const int width=rret_map_width(m);
++    const double fro=v26_orthogonality(m);
++    require(width==64+(i?o.bypass_rank:0)&&fro<=1e-6,"invalid final readout");
++    const double rate=1e9*s.sites/s.ns,wall_rate=1e9*s.sites/wall[i];
++    csv<<names[i]<<','<<s.opt.update<<','<<s.sites<<','<<s.ns<<','<<wall[i]<<','<<rate<<','<<wall_rate
++       <<','<<width<<','<<raw[i]<<','<<fro<<','<<worst[i]<<','<<rr.bpb<<'\n';
++    auto& e=entries[i];
++    e.arm=names[i];e.point=o.max_steps?"steps":"wall";e.update=s.opt.update;e.ns=s.ns;e.sites=s.sites;
++    e.params=grad_size();e.stream=s.stream.digest();
++    Sha256 h;h.update(m.w.data(),m.w.size()*sizeof(float));h.update(m.v25.data(),m.v25.size()*sizeof(float));
++    e.weights=hex32(h.digest());
++    e.metrics={{"wall_ns",std::to_string(wall[i])},{"sites_per_s",real(rate)},{"wall_sites_per_s",real(wall_rate)},
++               {"rank",std::to_string(width-64)},{"columns",std::to_string(width)},{"twin","1"},
++               {"ngram_step","1"},{"obd","0"},{"wt_b_fro",real(fro)},{"max_wt_b_fro",real(worst[i])},
++               {"R_ret_raw",real(raw[i])},{"eval_sites",std::to_string(rr.sites)},{"suffix_bpb",real(rr.bpb)},
++               {"gradient_norm2",real(rr.total)},{"projected_norm2",real(rr.projected)}};
++    if(i==1) {
++      e.metrics["R_ret_null_same_gradient"]=real(rr.matched_null);
++      e.metrics["R_ret_excess_same_gradient"]=real(raw[i]-rr.matched_null);
++    }
++  }
++  entries[1].metrics["R_ret_excess"]=real(raw[1]-raw[2]);
++  r.runs.insert(r.runs.end(),entries.begin(),entries.end());
++  emit("summary.csv",csv.str());
++  std::cout<<csv.str()<<"R_ret_excess="<<real(raw[1]-raw[2])
++           <<" R_ret_excess_same_gradient="<<entries[1].metrics.at("R_ret_excess_same_gradient")<<"\n";
++}
++}

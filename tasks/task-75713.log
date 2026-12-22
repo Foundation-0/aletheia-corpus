@@ -1,0 +1,18 @@
+[ext_worker_run] cli=claude rc=0 elapsed=99.4s log=~/Projects/expedition/scratch/lpi271_claude56/audit_aletheia_sys.jsonl (338050 B)
+pool_cap=8 (mem=16.3G load=2.8 heavy=idle)
+homing=CONVERGING p_fail=0.10 score=+0.81 (0.3ms)
+--- receipt ---
+# Reliability audit: `ext_worker_run.py` (EWR), `host_resource_guard.py` (HRG)
+I read both files in full. This is static analysis only: I ran nothing and edited nothing. CPython and kernel behaviour is from knowledge, not reproduced here.
+## Top 5 hazards
+**1. P0: a signalled guard frees the heavy lock while the model process keeps running**
+- **Where:** `host_resource_guard.py:1670-1675`, `host_resource_guard.py:1666`, `host_resource_guard.py:1849-1851`
+- **Failure:**
+  - HRG installs no SIGTERM handler. A SIGTERM or SIGKILL sent to its PID ends it without cleanup, and the kernel drops the flock because the child never inheri
+  - With `--timeout-seconds > 0` the child is in its own session, so Ctrl-C reaches only the guard. `proc.wait` raises `KeyboardInterrupt`, only `TimeoutExpired
+  - A second multi-GB loader can then start. The `/proc` scan catches the orphan only if it is a Python process matching a known pattern.
+- **Fix:**
+  - Pass the lock FD to the child with `pass_fds=(held_fd,)`, so the lock survives guard death.
+  - Handle SIGTERM and SIGINT, and kill the group on any exception, not just timeout.
+  - If the group is still alive after SIGKILL, close the FD without `LOCK_UN`. An explicit `LOCK_UN` releases it for every inherited copy.
+... [+44 receipt lines on disk]

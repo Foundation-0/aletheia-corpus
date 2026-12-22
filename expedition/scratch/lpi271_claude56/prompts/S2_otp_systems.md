@@ -1,0 +1,3 @@
+Task: Pure Linux OS & distributed-systems engineering (no file edits needed, answer inline).
+Design a fail-closed Python 3.12 process admission guard for a 32 GiB RAM Linux workstation using /proc/pressure/memory (PSI some avg10), /proc/meminfo MemAvailable, and fcntl.flock slot pools with Erlang/OTP one_for_one restart intensity limits (max_restarts=3 per 60s) and zombie-free process-group SIGTERM->SIGKILL teardown.
+Provide: (1) the exact state machine transitions, (2) 3 concrete race conditions and how to close each, and (3) a 25-line Python skeleton. No em or en dashes.

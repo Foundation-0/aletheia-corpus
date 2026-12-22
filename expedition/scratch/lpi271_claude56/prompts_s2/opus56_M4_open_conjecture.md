@@ -1,0 +1,3 @@
+Task: Public open-problem number theory research (answer inline, no file edits).
+Consider the Erdos-Straus conjecture: for every integer n >= 2, does 4/n = 1/x + 1/y + 1/z have a solution in positive integers x, y, z? Focus specifically on the hardest remaining residue classes mod 840 (specifically n = 1 mod 24, square-free prime p = 1 mod 840 where all quadratic residues mod 4 fail Mordell's covering).
+Propose a genuinely sharp structural obstruction or a new modular/lattice-point strategy (beyond Mordell's standard polynomial identities) to attack the remaining residue classes mod 840, and state explicitly where your strategy would still stall. Under 40 lines. No em or en dashes.

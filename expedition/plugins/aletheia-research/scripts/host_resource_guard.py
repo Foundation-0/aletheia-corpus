@@ -48,6 +48,13 @@ DEFAULT_MIN_MEM_GIB = 12.0
 DEFAULT_MAX_GPU_MIB = 300.0
 DEFAULT_MAX_PSI_AVG10 = 25.0
 DEFAULT_WAIT_SECONDS = 0
+# Zero-wait acquirers still retry briefly so a momentary shared probe is not reported as a held lock.
+ZERO_WAIT_FLOOR_S = 0.2
+ZERO_WAIT_POLL_S = 0.05
+NVIDIA_SMI_TIMEOUT_S = 10
+NVIDIA_SMI_KILL_WAIT_S = 2
+# Below the 2 s SIGTERM grace of ext_worker_run.py, so a nested guard escalates before it is killed itself.
+SIGNAL_GRACE_S = 1.5
 BACKPRESSURE_MEM_GIB = 8.0
 BACKPRESSURE_LOAD_1M = 12.0
 BACKPRESSURE_TMPFS_PCT = 70.0
@@ -461,15 +468,39 @@ def _parse_gpu_memory_rows(stdout: str) -> float:
     return max(vals)
 
 
+def _run_nvidia_smi(*query: str) -> subprocess.CompletedProcess[str]:
+    """Run nvidia-smi with every wait bounded, even if it is stuck in D state and ignores SIGKILL.
+
+    `subprocess.run(timeout=...)` is unsuitable: after kill() it waits without a limit.
+    """
+    cmd = ["nvidia-smi", *query]
+    try:
+        proc = subprocess.Popen(
+            cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+    except OSError as exc:
+        raise HostResourceGuardError("NVIDIA_SMI_FAILED", f"nvidia-smi could not start: {exc.strerror or exc}") from None
+    try:
+        stdout, stderr = proc.communicate(timeout=NVIDIA_SMI_TIMEOUT_S)
+        return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
+    except subprocess.TimeoutExpired:
+        raise HostResourceGuardError("NVIDIA_SMI_FAILED", f"nvidia-smi timed out after {NVIDIA_SMI_TIMEOUT_S}s") from None
+    except OSError as exc:
+        raise HostResourceGuardError("NVIDIA_SMI_FAILED", f"nvidia-smi I/O failed: {exc.strerror or exc}") from None
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            try:
+                proc.wait(timeout=NVIDIA_SMI_KILL_WAIT_S)
+            except subprocess.TimeoutExpired:
+                pass
+        for pipe in (proc.stdout, proc.stderr):
+            if pipe is not None:
+                pipe.close()
+
+
 def _default_gpu_probe() -> tuple[float, list[str]]:
-    mem_proc = subprocess.run(
-        ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=10,
-        check=False,
-    )
+    mem_proc = _run_nvidia_smi("--query-gpu=memory.used", "--format=csv,noheader,nounits")
     if _has_gpu_reset_signal(mem_proc.stdout) or _has_gpu_reset_signal(mem_proc.stderr):
         raise HostResourceGuardError(
             "GPU_NEEDS_RESET",
@@ -478,14 +509,7 @@ def _default_gpu_probe() -> tuple[float, list[str]]:
     _require(mem_proc.returncode == 0, "NVIDIA_SMI_FAILED", f"nvidia-smi memory query failed: {mem_proc.stderr.strip()}")
     used_mib = _parse_gpu_memory_rows(mem_proc.stdout)
 
-    app_proc = subprocess.run(
-        ["nvidia-smi", "--query-compute-apps=pid,process_name,used_memory", "--format=csv,noheader"],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=10,
-        check=False,
-    )
+    app_proc = _run_nvidia_smi("--query-compute-apps=pid,process_name,used_memory", "--format=csv,noheader")
     if _has_gpu_reset_signal(app_proc.stdout) or _has_gpu_reset_signal(app_proc.stderr):
         raise HostResourceGuardError(
             "GPU_NEEDS_RESET",
@@ -494,6 +518,16 @@ def _default_gpu_probe() -> tuple[float, list[str]]:
     _require(app_proc.returncode == 0, "NVIDIA_SMI_FAILED", f"nvidia-smi apps query failed: {app_proc.stderr.strip()}")
     apps = [ln.strip() for ln in app_proc.stdout.splitlines() if ln.strip()]
     return used_mib, apps
+
+
+def _lockfile_replaced(lock_fd: int, lock_path: Path) -> bool:
+    """True when `lock_path` no longer names the open inode (unlinked or recreated since open)."""
+    held = os.fstat(lock_fd)
+    try:
+        named = os.stat(lock_path, follow_symlinks=False)
+    except OSError:
+        return True
+    return (held.st_dev, held.st_ino) != (named.st_dev, named.st_ino)
 
 
 def _try_open_and_lock(
@@ -519,6 +553,8 @@ def _try_open_and_lock(
 
         st = os.fstat(lock_fd)
         _require(stat.S_ISREG(st.st_mode), "NOT_REGULAR_FILE", f"lockfile must be regular file: {lock_path}")
+        if st.st_nlink == 0:
+            return None, "lockfile replaced during acquisition"
         _require(st.st_nlink == 1, "HARDLINK_REFUSED", f"hardlink lockfile refused (st_nlink={st.st_nlink}): {lock_path}")
         os.fchmod(lock_fd, 0o600)
 
@@ -533,14 +569,21 @@ def _try_open_and_lock(
                 holder = ""
             return None, holder
 
+        # A lock on an unlinked inode excludes nobody: report contention so the caller retries.
+        if _lockfile_replaced(lock_fd, lock_path):
+            return None, "lockfile replaced during acquisition"
+
         payload: dict[str, Any] = {"pid": os.getpid(), "lock_path": str(lock_path)}
         if meta_extra:
             payload.update(meta_extra)
         meta = json.dumps(payload, sort_keys=True) + "\n"
-        os.lseek(lock_fd, 0, os.SEEK_SET)
-        os.ftruncate(lock_fd, 0)
-        os.write(lock_fd, meta.encode("utf-8"))
-        os.fsync(lock_fd)
+        try:
+            os.lseek(lock_fd, 0, os.SEEK_SET)
+            os.ftruncate(lock_fd, 0)
+            os.write(lock_fd, meta.encode("utf-8"))
+            os.fsync(lock_fd)
+        except OSError as exc:
+            raise HostResourceGuardError("IO_ERROR", f"lockfile write failed ({exc.strerror or exc}): {lock_path}") from None
         ret_fd = lock_fd
         lock_fd = -1
         return ret_fd, meta.strip()
@@ -571,7 +614,7 @@ def _acquire_pool_slot(
     """Acquire one free slot from `slot_paths` under bounded wait; fail closed on contention."""
     _require(bool(slot_paths), "INVALID_ARGUMENT", "slot_paths must be non-empty")
     wait_s = _require_nonneg_int(wait_seconds, "wait_seconds")
-    deadline = time.monotonic() + float(wait_s)
+    deadline = time.monotonic() + max(float(wait_s), ZERO_WAIT_FLOOR_S)
     total_slots = len(slot_paths)
     while True:
         holders: list[str] = []
@@ -589,7 +632,7 @@ def _acquire_pool_slot(
                 "POOL_FULL",
                 f"pool {pool_name!r} exhausted ({total_slots}/{total_slots} slots held): {', '.join(holders)}",
             )
-        time.sleep(0.25)
+        time.sleep(0.25 if wait_s else ZERO_WAIT_POLL_S)
 
 
 def _probe_slot_occupancy(lock_path: Path) -> dict[str, Any]:
@@ -618,7 +661,8 @@ def _probe_slot_occupancy(lock_path: Path) -> dict[str, Any]:
         _require(stat.S_ISREG(st.st_mode), "NOT_REGULAR_FILE", f"lockfile must be regular file: {lock_path}")
         _require(st.st_nlink == 1, "HARDLINK_REFUSED", f"hardlink lockfile refused (st_nlink={st.st_nlink}): {lock_path}")
         try:
-            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            # Shared, so concurrent probes never mistake each other for a holder.
+            fcntl.flock(lock_fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
         except BlockingIOError:
             holder = ""
             try:
@@ -701,7 +745,7 @@ def acquire_dynamic_ext_cli_slot(
     wait_s = _require_nonneg_int(wait_seconds, "wait_seconds")
     if max_slots is not None:
         _require(1 <= max_slots <= MAX_EXT_CLI_SLOTS, "INVALID_ARGUMENT", "ext-cli max_slots must be in 1..16")
-    deadline = time.monotonic() + wait_s
+    deadline = time.monotonic() + max(wait_s, ZERO_WAIT_FLOOR_S)
     paths = pool_slot_paths("ext-cli", max_slots=MAX_EXT_CLI_SLOTS, lock_dir=lock_dir)
     admission_path = paths[0].parent / "pool_ext_cli_admission.lock"
     while True:
@@ -721,7 +765,7 @@ def acquire_dynamic_ext_cli_slot(
                 _release_lock(admission_fd)
         if time.monotonic() >= deadline:
             raise HostResourceGuardError("POOL_FULL", f"pool 'ext-cli' unavailable (pool_cap={cap})")
-        time.sleep(min(0.25, max(0.0, deadline - time.monotonic())))
+        time.sleep(min(0.25 if wait_s else ZERO_WAIT_POLL_S, max(0.0, deadline - time.monotonic())))
 
 
 def read_tmpfs_pressure(
@@ -1659,37 +1703,125 @@ def _raise_exec_os_error(cmd: list[str], exc: OSError) -> None:
     ) from None
 
 
-def _run_guarded_subprocess(cmd: list[str], *, env: dict[str, str], timeout_seconds: float) -> int:
-    """Run guarded child command, killing its whole process group on `timeout_seconds` expiry."""
-    if timeout_seconds <= 0.0:
+class _SignalGate:
+    """Signal policy around one child: defer until its pid is known, raise once, ignore in teardown.
+
+    Handlers are used instead of `pthread_sigmask`, whose blocked mask the child would inherit.
+    """
+
+    def __init__(self, signums: tuple[int, ...]) -> None:
+        self._signums = signums
+        self._previous: dict[int, Any] = {}
+        self._armed = False
+        self.pending = 0
+        self.raised = 0
+
+    def _raise(self, signum: int) -> None:
+        self.raised = signum
+        if signum == signal.SIGINT:
+            raise KeyboardInterrupt
+        raise SystemExit(128 + signum)
+
+    def _handle(self, signum: int, _frame: Any) -> None:
+        if not self._armed:
+            self.pending = self.pending or signum
+        elif not self.raised:
+            self._raise(signum)
+
+    def install(self) -> None:
+        for signum in self._signums:
+            # Keep SIGINT/SIGHUP ignored if the caller ignored them (nohup, `cmd &`).
+            if signum != signal.SIGTERM and signal.getsignal(signum) is signal.SIG_IGN:
+                continue
+            try:
+                self._previous[signum] = signal.signal(signum, self._handle)
+            except ValueError:  # Not the main thread: handlers cannot be installed.
+                return
+
+    def arm(self) -> None:
+        """Call once the child pid is recorded; delivers a signal deferred during spawn."""
+        self._armed = True
+        if self.pending and not self.raised:
+            self._raise(self.pending)
+
+    def ignore(self) -> None:
+        for signum in self._previous:
+            signal.signal(signum, signal.SIG_IGN)
+
+    def restore(self) -> None:
+        for signum, previous in self._previous.items():
+            signal.signal(signum, signal.SIG_DFL if previous is None else previous)
+
+
+def _signal_group(pgid: int, signum: int, proc: subprocess.Popen[Any], wait_seconds: float) -> bool:
+    """Signal process group `pgid`, then poll; True once no member is left."""
+    try:
+        os.killpg(pgid, signum)
+    except OSError:
+        pass
+    deadline = time.monotonic() + wait_seconds
+    while True:
+        proc.poll()  # Reap the leader, else its zombie keeps the group alive.
         try:
-            return int(subprocess.run(cmd, env=env, check=False).returncode)
+            os.killpg(pgid, 0)
+        except ProcessLookupError:
+            return True
+        except OSError:
+            pass
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.02)
+
+
+def _run_guarded_subprocess(
+    cmd: list[str],
+    *,
+    env: dict[str, str],
+    timeout_seconds: float,
+    held_fd: int | None = None,
+) -> int:
+    """Run the guarded child in its own process group, killing the group on timeout, signal or error.
+
+    Takes ownership of `held_fd`. The child inherits it, so the flock outlives a SIGKILLed guard.
+    """
+    # SIGHUP is included because the child's own session no longer gets the terminal's hangup.
+    gate = _SignalGate((signal.SIGTERM, signal.SIGINT, signal.SIGHUP))
+    proc: subprocess.Popen[Any] | None = None
+    finished = False
+    try:
+        gate.install()
+        try:
+            proc = subprocess.Popen(
+                cmd, env=env, start_new_session=True, pass_fds=() if held_fd is None else (held_fd,),
+            )
         except OSError as exc:
             _raise_exec_os_error(cmd, exc)
-    try:
-        proc = subprocess.Popen(cmd, env=env, start_new_session=(os.name == "posix"))
-    except OSError as exc:
-        _raise_exec_os_error(cmd, exc)
-    try:
-        return int(proc.wait(timeout=timeout_seconds))
-    except subprocess.TimeoutExpired:
-        if os.name == "posix":
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            except OSError:
-                proc.kill()
-        else:
-            proc.kill()
+        gate.arm()
         try:
-            proc.wait(timeout=5)
+            rc = int(proc.wait(timeout=timeout_seconds if timeout_seconds > 0.0 else None))
         except subprocess.TimeoutExpired:
-            pass
-        raise HostResourceGuardError(
-            "EXEC_TIMEOUT",
-            f"guarded command exceeded timeout_seconds={timeout_seconds:g}",
-        ) from None
+            raise HostResourceGuardError(
+                "EXEC_TIMEOUT",
+                f"guarded command exceeded timeout_seconds={timeout_seconds:g}",
+            ) from None
+        finished = True
+        gate.ignore()
+        return rc
+    finally:
+        gate.ignore()
+        group_gone = finished or proc is None
+        if proc is not None and not finished:
+            if gate.raised:  # Forward the signal first so the child can clean up.
+                group_gone = _signal_group(proc.pid, gate.raised, proc, SIGNAL_GRACE_S)
+            if not group_gone:
+                group_gone = _signal_group(proc.pid, signal.SIGKILL, proc, 5.0)
+        if held_fd is not None:
+            if group_gone:
+                _release_lock(held_fd)
+            else:
+                # LOCK_UN would drop the lock for the survivors' inherited copies too.
+                os.close(held_fd)
+        gate.restore()
 
 
 class _GuardArgumentParser(argparse.ArgumentParser):
@@ -1836,19 +1968,15 @@ def main(argv: list[str] | None = None) -> int:
                 pool_name=eff_pool,
                 pool_slot=int(rep["pool_slot"]),
             )
-            try:
-                rc = _run_guarded_subprocess(cmd, env=child_env, timeout_seconds=timeout_s)
-                if args.json:
-                    payload = {
-                        "schema": SCHEMA_EXEC,
-                        "guard": rep,
-                        "returncode": rc,
-                    }
-                    sys.stdout.write(json.dumps(payload, sort_keys=True) + "\n")
-                return rc
-            finally:
-                if held_fd is not None:
-                    _release_lock(held_fd)
+            rc = _run_guarded_subprocess(cmd, env=child_env, timeout_seconds=timeout_s, held_fd=held_fd)
+            if args.json:
+                payload = {
+                    "schema": SCHEMA_EXEC,
+                    "guard": rep,
+                    "returncode": rc,
+                }
+                sys.stdout.write(json.dumps(payload, sort_keys=True) + "\n")
+            return rc
 
         rep, _ = evaluate_host_resources(
             min_mem_gib=eff_min_mem,

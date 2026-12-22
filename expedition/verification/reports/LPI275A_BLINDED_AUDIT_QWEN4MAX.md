@@ -1,0 +1,19 @@
+# LPI-275A Blinded Cross-Family Audit (`qwen/qwen4-max`)
+
+Audit complete. All ten files read in full; every lemma, reduction, and enumeration rule independently reconstructed. No implementation is planned (read-only audit), so the verdict report is the deliverable. Note: re-execution was not possible — this run is read-only plan mode, non-interactive, and the delegation skill was declined by the runtime — so verification is by full static analysis plus internal-consistency checks of `REPLAY.log`.
+
+---
+
+**VERDICT: PASS_WITH_MINOR_NOTES**
+
+**CRITICAL DEFECTS (Blocking):** None
+
+**MINOR NOTES / HARDENING SUGGESTIONS:**
+1. `SHA256SUMS:6,11` list `transitions.bin` and `REPORT_LPI275A.md`, both absent from the snapshot; `verify.py:158-161` reads `transitions.bin` (regenerated only with `--emit`, which `replay.sh` never passes). The verify.py layer cannot replay from this snapshot alone. Ship the binary or add `--emit` to replay.
+2. `replay.sh:4` hardcodes an absolute external repo path; `verify.py:31` `exec`s upstream code (SHA-pinned at `verify.py:18-27`, mitigating supply-chain risk). The Walsh/rectangle application layer is not self-contained; the lower-bound core (`obstruction.py`, `dual.py`, both `.lean`) is.
+3. `Residual.lean:27` (`budget : … = 10`) relies on the nonzero-mask test convention asserted at `PROOF.md:60`; a `≤ 10` budget would be more robust (zero A-masks only strengthen the contradiction). Valid as stated, since tests are nonzero forms and `Joint.size_and_legal` enforces this.
+4. `obstruction.py:92-93` hardcodes replay counts ({0:856, 80:168}, 3,850,560); these are integrity checks, not shortcuts — logical force comes from the exhaustive loop and `obstruction.py:65` (`require(max(u+v) < 8)` fires on any high-mask completion). The 168×80 low completions and `dual.py`'s 4-of-8 positive control rule out vacuous failure.
+5. Audit limitation: checkers and Lean were not re-executed here (read-only, non-interactive run). `REPLAY.log` is internally consistent with independent arithmetic: 11,900 = 4×2,975 (≥2-hit classes from its own histogram), 13,824,000 = 4096×3375, 140,800/142,848 incidence sums, and axiom lists matching the `#print axioms` lines (only `propext`, `Quot.sound`, `Classical.choice`; no `sorryAx`/`native_decide`/`ofReduceBool`).
+
+**SCOPE & SOUNDNESS SUMMARY:**
+The 19-row lower bound survives adversarial reconstruction: Griesmer slicing (`Residual.puncture/tight`) forces an 8-row minimum slice S; eight-row rigidity (weight sum 64, excess 4, `Residual.multiplicity`) makes each column an affine hyperplane with a unique constant-one query; the key step that queries x and x+x₀ select *identical* outside rows (x₀ vanishes off S) is correct, so repeated tests, row order, and independent basis changes cannot evade it — the dedup argument (`PROOF.md` rule 1) preserves high status via the intrinsic constant-one query. Finite fact 2's "fewer than five" clause is sound by coverage monotonicity (any <5 completion pads with a high row to a 5-completion, which the exhaustive multiset×permutation enumeration and the independent, complete XOR-closure basis search in `dual.py` — which even permits zero C-masks — both exclude); `Residual.noHigh`'s seven incidence sets were verified elementwise and its integer contradiction is genuine, yielding the final forbidden triangle, checked globally in `dual.py` (30 vertices, degree 8, triangle-free). f(2)=8 and f(1)=4 are fully proved; the 19-row witness, first-ownership, separation, and the exact scaled Walsh identity over all 65,536 classes are kernel-checked in `Joint.lean` with no unsafe axioms, and the Lean witness matches the hex list digit-for-digit. Scope disclaimers are honest (`PROOF.md:13`, closing section): no end-to-end Lean lower bound, no asymptotic κ or priority claim. Safe to present publicly as a finite-model computer-assisted result once the two missing manifest files are restored.

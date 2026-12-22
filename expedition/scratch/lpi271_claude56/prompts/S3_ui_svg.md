@@ -1,0 +1,2 @@
+Task: Pure frontend UI/UX and SVG engineering (no file edits needed, answer inline).
+Write a clean, accessible, zero-dependency HTML+CSS+inline-SVG card component for a static research showcase page featuring: title, abstract summary, three action buttons (Read Online, Download PDF, External Archive), and a crisp inline SVG diagram of a 3-node directed dependency graph. Use prefers-color-scheme support and clean typography. Keep response under 55 lines. No em or en dashes.

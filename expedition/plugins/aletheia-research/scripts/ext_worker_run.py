@@ -18,8 +18,11 @@
   flags for muse/hermes/commandcode; muse keeps its OS sandbox).
 * On exit prints ONLY a bounded <=18-line / <=1,800 B summary: exit code,
   elapsed seconds, artifact SHA-256 prefixes and the concise receipt text.
+* For `--cli claude`, audits `message.model` in the stream-json log and prints one
+  `claude_models:` row (SOP-26); `--fail-on-fallback` turns a silent fallback into rc=4.
 
-Exit codes: worker rc | 2 usage/routing guard | 3 H4 blocked | 4 expected artifact missing | 5 ext-cli pool full | 124 timeout.
+Exit codes: worker rc | 2 usage/routing guard | 3 H4 blocked | 4 expected artifact missing or
+`--fail-on-fallback` tripped | 5 ext-cli pool full | 124 timeout.
 """
 
 from __future__ import annotations
@@ -53,7 +56,7 @@ MAX_PROMPT_ARGV = 120_000
 CLIS = ("qwen", "claude", "vibe", "muse", "opencode", "hermes", "commandcode", "devin", "codex")
 DEFAULT_MODELS = {
     "qwen": "qwen4-max",
-    "claude": "claude-opus-5-5",
+    "claude": "claude-opus-5-6",
     "opencode": "opencode-go/glm-5.3",
     "vibe": "mistral-5-0-flash",
     "devin": "fusion-gpt-6-2-astra-high-sidekick-swe-2-1-medium",
@@ -66,6 +69,10 @@ RETIRED_MODELS = ("gpt-6-luna", "gpt-5.6-luna", "gpt-5-6-luna")
 RETIRED_LUNA_RE = re.compile(r"gpt-[a-z0-9._-]*-luna\b")
 ANTHROPIC_MODEL_MARKERS = ("claude", "opus", "sonnet", "haiku", "fable")
 DEVIN_OPAQUE_AUTO_MODELS = ("adaptive",)
+CLAUDE_AUX_PREFIX = "claude-haiku-"
+CLAUDE_SYNTHETIC_MODEL = "<synthetic>"  # Claude Code placeholder for client-side messages; no model served it.
+CLAUDE_DATE_SUFFIX_RE = re.compile(r"-20\d{2}-?\d{2}-?\d{2}")
+MAX_STREAM_LINE = 16 * 1024 * 1024
 COMMANDCODE_MARKUP_MARKERS = ("-ultrafast", "-ultraspeed", "-fast", "max-prime", "highspeed", "flashx")
 
 
@@ -163,12 +170,24 @@ def _short(path: str) -> str:
     return "~" + path[len(home):] if path == home or path.startswith(home + os.sep) else path
 
 
-def _sha(path: str) -> str:
+def _sha_size(path: str) -> tuple[str, int]:
+    """Hash prefix and byte count from the same single read pass."""
     h = hashlib.sha256()
+    size = 0
     with open(path, "rb") as handle:
         for chunk in iter(lambda: handle.read(1 << 20), b""):
             h.update(chunk)
-    return h.hexdigest()[:12]
+            size += len(chunk)
+    return h.hexdigest()[:12], size
+
+
+def _file_state(target: str | int) -> tuple[int, int, int] | None:
+    """Identity of a path or open fd, compared across the run to spot files the worker never wrote."""
+    try:
+        st = os.stat(target)
+    except OSError:
+        return None
+    return st.st_ino, st.st_size, st.st_mtime_ns
 
 
 def build_argv(
@@ -435,6 +454,110 @@ def _result_from_log(log_path: str) -> list[str]:
     return plain[-8:] if plain else ["(no final result found in log)"]
 
 
+def _norm_claude_model(model: str) -> str:
+    """Lowercase, drop a context-window tag such as `[1m]`, and keep the ID safe for a one-line receipt."""
+    m = re.sub(r"\[[^\]]*\]$", "", model.strip().lower())
+    return re.sub(r"[^a-z0-9._:@/<>-]", "?", m)[:96]
+
+
+def _same_claude_model(a: str, b: str) -> bool:
+    """Equal IDs, or one is exactly the other plus a snapshot date (two different dates do not match)."""
+    short, long = sorted((a, b), key=len)
+    return long.startswith(short) and (
+        len(long) == len(short) or CLAUDE_DATE_SUFFIX_RE.fullmatch(long[len(short):]) is not None
+    )
+
+
+def audit_claude_stream_models(log_path: Path, requested_model: str) -> dict[str, Any]:
+    """Compare every `message.model` in a Claude stream-json log with the requested model.
+
+    `models_seen` maps model -> number of stream events (one API turn can emit several);
+    `seq` lists `[line, model]` at each change of model. Line numbers are 1-indexed.
+    Haiku helpers (unless Haiku was requested) and client-side synthetic messages are
+    recorded but never count as a fallback. A short alias such as `opus` is resolved
+    through the model named by the stream's first init event.
+    """
+    requested = _norm_claude_model(requested_model)
+    target = requested
+    alias = not requested.startswith("claude-")
+    models_seen: dict[str, int] = {}
+    seq: list[list[Any]] = []
+    fallback_models: list[str] = []
+    first_fallback_line: int | None = None
+    primary_events = 0
+    skipped_lines = 0
+    try:
+        with open(log_path, "rb") as handle:
+            lineno = 0
+            while raw := handle.readline(MAX_STREAM_LINE):
+                lineno += 1
+                if len(raw) == MAX_STREAM_LINE and not raw.endswith(b"\n"):
+                    while (rest := handle.readline(MAX_STREAM_LINE)) and not rest.endswith(b"\n"):
+                        pass
+                    skipped_lines += 1
+                    continue
+                if not raw.strip():
+                    continue
+                try:
+                    obj = json.loads(raw.decode("utf-8", "replace"))
+                except (ValueError, RecursionError):
+                    skipped_lines += 1
+                    continue
+                if not isinstance(obj, dict):
+                    continue
+                if alias and obj.get("type") == "system" and obj.get("subtype") == "init":
+                    init_model = obj.get("model")
+                    if isinstance(init_model, str) and init_model.strip():
+                        target, alias = _norm_claude_model(init_model), False
+                message = obj.get("message")
+                served = message.get("model") if isinstance(message, dict) else None
+                if not isinstance(served, str) or not served.strip():
+                    continue
+                model = _norm_claude_model(served)
+                models_seen[model] = models_seen.get(model, 0) + 1
+                if not seq or seq[-1][1] != model:
+                    seq.append([lineno, model])
+                if model == CLAUDE_SYNTHETIC_MODEL:
+                    continue
+                if model.startswith(CLAUDE_AUX_PREFIX) and "haiku" not in target:
+                    continue
+                primary_events += 1
+                if not _same_claude_model(model, target):
+                    if first_fallback_line is None:
+                        first_fallback_line = lineno
+                    if model not in fallback_models:
+                        fallback_models.append(model)
+    except OSError:
+        pass  # Unreadable log: report what was seen; the summary body already flags the log.
+    return {
+        "requested_model": requested,
+        "models_seen": models_seen,
+        "seq": seq,
+        "primary_events": primary_events,
+        "silent_fallback": bool(fallback_models),
+        "first_fallback_line": first_fallback_line,
+        "fallback_models": fallback_models,
+        "skipped_lines": skipped_lines,
+    }
+
+
+def claude_models_row(audit: dict[str, Any]) -> str | None:
+    """One receipt row (<= LINE_COLS) for the audit, or None when the log named no model."""
+    if not audit["models_seen"]:
+        return None
+    # `claude-` is dropped inside counts only, so typical rows fit LINE_COLS unclipped.
+    counts = ",".join(f"{m.removeprefix('claude-')}:{n}" for m, n in audit["models_seen"].items())
+    requested = audit["requested_model"]
+    if audit["silent_fallback"]:
+        row = (f"claude_models: SILENT_FALLBACK_DETECTED requested={requested} "
+               f"served={','.join(audit['fallback_models'])} first_line={audit['first_fallback_line']} counts={counts}")
+    elif audit["primary_events"]:
+        row = f"claude_models: pure={requested} counts={counts}"
+    else:  # Only helper/synthetic events: nothing shows the requested model ever answered.
+        row = f"claude_models: UNVERIFIED requested={requested} counts={counts}"
+    return row if len(row) <= LINE_COLS else row[:LINE_COLS - 3] + "..."
+
+
 HOMING_SCRIPT = os.path.join(os.path.expanduser("~"), "Projects", "expedition",
                              "track-s254-aletheia-micromodels", "m1_homing_cx", "homing_infer.py")
 HOMING_MODEL_DIR = os.path.join(os.path.expanduser("~"), "hf-releases", "aletheia-micromodels", "m1-homing-cx")
@@ -524,6 +647,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-pool-slots", type=int, default=None, help="External CLI ceiling (1..16; env ALETHEIA_EXT_CLI_MAX_SLOTS, default 8).")
     ap.add_argument("--pool-lock-dir", default="", help="Override external CLI pool lock directory.")
     ap.add_argument("--read-only", action="store_true")
+    ap.add_argument("--fail-on-fallback", action="store_true",
+                    help="With --cli claude: return rc=4 when rc would be 0 but another model silently served the run.")
     ap.add_argument("--dry-run", action="store_true")
     ns = ap.parse_args(argv)
 
@@ -618,49 +743,50 @@ def main(argv: list[str] | None = None) -> int:
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     if devin_env_mode:
         env["DEVIN_PERMISSION_MODE"] = devin_env_mode
+    receipt = os.path.abspath(os.path.expanduser(ns.receipt)) if ns.receipt else ""
+    expected = [os.path.abspath(os.path.expanduser(item)) for item in ns.expect]
+    before = {p: _file_state(p) for p in (receipt, *expected) if p}
     t0 = time.monotonic()
     log_fd = -1
     proc: subprocess.Popen[Any] | None = None
     pgid = 0
-    prev_sigterm = None
-    sigterm_installed = False
+    gate = hrg._SignalGate((signal.SIGTERM, signal.SIGINT))
     rc: int
     try:
-        os.makedirs(os.path.dirname(log_path) or ".", exist_ok=True)
-        log_fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
-
-        def _on_sigterm(_signum: int, _frame: Any) -> None:
-            raise SystemExit(143)
-
         try:
-            prev_sigterm = signal.signal(signal.SIGTERM, _on_sigterm)
-            sigterm_installed = True
-        except ValueError:
-            sigterm_installed = False
+            os.makedirs(os.path.dirname(log_path) or ".", exist_ok=True)
+            log_fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
+        except OSError as exc:
+            print(f"[ext_worker_run] ERROR log not writable: {_short(log_path)} ({exc.strerror})")
+            return 2
+        gate.install()
         try:
+            # The worker inherits the slot lock, so the slot stays held if this launcher is SIGKILLed.
             proc = subprocess.Popen(argv_list, stdin=subprocess.DEVNULL, stdout=log_fd, stderr=subprocess.STDOUT,
-                                    cwd=cwd, env=env, start_new_session=True)
+                                    cwd=cwd, env=env, start_new_session=True, pass_fds=(pool_fd,))
             pgid = proc.pid
         except OSError as exc:
             print(f"[ext_worker_run] cli={ns.cli} rc=127 spawn failed: {exc.strerror}\n{pool_summary(cap, snapshot)}")
             return 127
+        gate.arm()
         try:
             rc = proc.wait(timeout=ns.timeout + 60)
         except subprocess.TimeoutExpired:
             _kill_process_group(pgid, proc, grace_seconds=5.0)
             rc = 124
+        gate.ignore()
     finally:
+        gate.ignore()
         if pgid > 0:
             _kill_process_group(pgid, proc, grace_seconds=2.0)
-        if sigterm_installed and prev_sigterm is not None:
-            try:
-                signal.signal(signal.SIGTERM, prev_sigterm)
-            except ValueError:
-                pass
         if log_fd >= 0:
             os.close(log_fd)
         if pool_fd is not None:
-            hrg._release_lock(pool_fd)
+            if _pgroup_alive(pgid):
+                os.close(pool_fd)  # No LOCK_UN: survivors of SIGKILL keep the slot through their copy.
+            else:
+                hrg._release_lock(pool_fd)
+        gate.restore()
     elapsed = time.monotonic() - t0
 
     log_size = os.path.getsize(log_path) if os.path.isfile(log_path) else 0
@@ -673,21 +799,26 @@ def main(argv: list[str] | None = None) -> int:
         header.append(homing)
     missing = 0
     body: list[str]
-    receipt = os.path.abspath(os.path.expanduser(ns.receipt)) if ns.receipt else ""
     if receipt and os.path.isfile(receipt):
-        header.append(f"receipt={_short(receipt)} sha={_sha(receipt)} ({os.path.getsize(receipt)} B)")
         with open(receipt, "rb") as handle:
-            body = handle.read(65_536).decode("utf-8", "replace").splitlines()
+            stale = _file_state(handle.fileno()) == before[receipt]
+            data = handle.read()  # One buffer, so hash, size and body always agree.
+        detail = f" sha={hashlib.sha256(data).hexdigest()[:12]} ({len(data)} B)"
+        detail += (" STALE" if stale else "") + (" PARTIAL?" if rc else "")
+        # Clip the path, not the tags, when the row would exceed LINE_COLS.
+        header.append(f"receipt={_short(receipt)[:LINE_COLS - len('receipt=') - len(detail)]}{detail}")
+        body = data[:65_536].decode("utf-8", "replace").splitlines()
     else:
         if receipt:
             header.append(f"receipt={_short(receipt)} MISSING (showing final result from log)")
             missing += 1
         body = _result_from_log(log_path)
     exp_rows: list[str] = []
-    for item in ns.expect:
-        p = os.path.abspath(os.path.expanduser(item))
+    for p in expected:
         if os.path.isfile(p):
-            exp_rows.append(f"{os.path.basename(p)}={_sha(p)}({os.path.getsize(p)}B)")
+            tag = "[STALE]" if _file_state(p) == before[p] else ""
+            sha, size = _sha_size(p)
+            exp_rows.append(f"{os.path.basename(p)}={sha}({size}B){tag}")
         else:
             exp_rows.append(f"{os.path.basename(p)}=MISSING")
             missing += 1
@@ -702,8 +833,15 @@ def main(argv: list[str] | None = None) -> int:
             line += row + " "
         if line.strip() != "expect:" and len(header) < 7:
             header.append(line.rstrip())
+    silent_fallback = False
+    if ns.cli == "claude":
+        audit = audit_claude_stream_models(Path(log_path), effective_model)
+        silent_fallback = audit["silent_fallback"]
+        row = claude_models_row(audit)
+        if row:
+            header.insert(2, row)  # Inserted last so it cannot use up the expect-row budget above.
     print(bounded_summary(header, body))
-    if rc == 0 and missing:
+    if rc == 0 and (missing or (ns.fail_on_fallback and silent_fallback)):
         return 4
     return rc
 

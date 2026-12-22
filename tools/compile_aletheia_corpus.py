@@ -121,6 +121,8 @@ _PRIV_TOK_TD = "tissue-" + "dielectrics"
 _PRIV_TOK_BQE = "blueprint-" + "quote-engine"
 _PRIV_TOK_DEF_REPO = "ahrazzle/" + "definiton"
 _PRIV_TOK_DEF_REPO2 = "ahrazzle/" + "definition"
+_PRIV_TOK_DEF_REPO3 = "foundation-0/" + "definition"
+_PRIV_TOK_DEF_REPO4 = "foundation-0/" + "definiton"
 _PRIV_TOK_DEF_DIR = "definition_" + "soft_pp"
 _PRIV_TOK_DEF_TMP = "/tmp/" + _PRIV_TOK_DEF_DIR
 _PRIV_TOK_DEF_PROJ = "Projects/" + "definition"
@@ -145,6 +147,8 @@ PRIVATE_ISOLATION_REMOTE_TOKENS: tuple[str, ...] = (
     _PRIV_TOK_BQE,
     _PRIV_TOK_DEF_REPO,
     _PRIV_TOK_DEF_REPO2,
+    _PRIV_TOK_DEF_REPO3,
+    _PRIV_TOK_DEF_REPO4,
 )
 
 EXCLUDED_FILE_SUFFIXES: tuple[str, ...] = (
@@ -1011,7 +1015,7 @@ def _sanitize_pass107_expedition_bytes(rel_path: str, raw: bytes) -> tuple[bytes
 
     if (
         rel_path.startswith("expedition/scratch/")
-        and rel_path.endswith((".log", ".md", ".txt", ".json"))
+        and rel_path.endswith((".log", ".md", ".txt", ".json", ".jsonl"))
         and find_pass107_privacy_leaks(raw)
     ):
         text = _scrub_pass107_privacy_tokens(raw.decode("utf-8", errors="replace"))
@@ -1176,6 +1180,8 @@ def build_scrub_rules() -> tuple[ScrubRule, ...]:
             _PRIV_TOK_DEF_DIR,
             _PRIV_TOK_DEF_REPO,
             _PRIV_TOK_DEF_REPO2,
+            _PRIV_TOK_DEF_REPO3,
+            _PRIV_TOK_DEF_REPO4,
             _PRIV_TOK_DEF_PROJ,
         )
     )

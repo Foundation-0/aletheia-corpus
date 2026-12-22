@@ -10561,3 +10561,257 @@ These are recorded prior verification receipts, not new Lean or Python runs. Fil
   - `ar_ref` (`12,763` steps, `59,526 sites/s`): `mix BPB 1.8315`, `W4 BPB 1.9030`, `2/128` invalid, `MSE 0.0211/0.0352` (vs Tidepool `0.0089/0.0160`).
 - **SOP-25 Trigger:** 30s-to-220s crossover reversal (`v2.6c_no_orth` did `+11.0%` more steps than `v2.5_ref` yet lost by `+0.0855` mix BPB; `v2.6c_full` `G5` dropped `0.5568 -> 0.5137`; first-attempt `v25.fd.ngram4` flake before `279/279` PASS). Dispatched `W30` forensic `SOP-25` diagnosis before `Moissanite-Labs/tidepool` push or Paper 3 v2!
 - **Receipts:** `REPORT_W29_LPI239_TIDEPOOL_V26C_STAGE3B_LOCK.md` (`10b1d378d6d7`), `SOP27_WHY_PEEL_W29_TIDEPOOL_V26C_STAGE3B.md` (`60e59f4ac680`), `RECEIPT_W29_LPI239_TIDEPOOL_V26C_STAGE3B_LOCK.md` (`fcaa3c025b54`).
+
+### [2026-12-21T19:56:22Z] COMPLETED: W30 SOP-25/SOP-27 Forensic Diagnosis (`Tidepool v2.6c` Reversal, `task-75376`, `codex/gpt-6.1-terra high`, 78.0s)
+- **Root Causes Isolated (`FALSE_BEDROCK_CONFIRMED` on 30s pilot win & unnormalized `R_ret`):**
+  1. `v2.6c_no_orth` was confounded vs `v2.5_ref` by `TwinHead` removal (`src/v26_pilot.hpp:7`, `src/model.hpp:102`), halved n-gram step (`alpha=0.5`, `src/optimizer.hpp:103`), and periodic OBD pruning (`39,320-53,082` pruned, `src/optimizer.hpp:126`).
+  2. `Eq. 10 R_ret` (`src/experiment.hpp:793-840`) projected into `64+16=80` cols for `full` vs `64` cols for controls (`80/64=1.25x` random-null inflation -> requires matched 80-dim random orthogonal null!).
+  3. `B` refresh costs only `1.7%` (`45.1 ms`); `94%` of slowdown (`+678.5 ms`) is per-site dense `B` matmul (`src/model.hpp:155,556`).
+  4. `v25.fd.ngram4` (`src/self_test_v2.hpp:695-718`) flake remains OPEN pending deterministic replay log (no blind tolerance patch).
+- **Deliverables:** `REPORT_W30_SOP25_TIDEPOOL_V26C_REVERSAL.md` (`6e176fb71933`), `RECEIPT_W30_SOP25_TIDEPOOL_V26C_REVERSAL.md` (`13ca5b6aecee`), `SOP27_WHY_PEEL_W30_TIDEPOOL_V26C_REVERSAL.md` (`T1-T4` sieve, `em=0 en=0`). Holding `Moissanite-Labs/tidepool` push & Paper 3 v2 for clean single-factor `v2.6d` (`TwinHead ON`, `OBD OFF`, full n-gram, matched-dim `B_rand` null) post-Wave 5!
+
+### [2026-12-21T20:02:00Z] PREREGISTRATION: LPI-269 (Guided Laminar Flow / Resistance-Field Shaping) + W31 (`devin` `fusion` Reactivation)
+- **Trigger:** PI insight (`LPI-269`: guide untwisted laminar Adams flow by altering paths of more/less resistance instead of rearranging streamlines) + `SOP-26` cloud-agent oversight fix (`LPI-172` -> live `devin` reactivation).
+- **Prompt SHA-256 (first 12 hex):**
+  - `LPI-269A` (`codex/gpt-6.3-astra --thinking xhigh`, `0600` air-gapped): `6728b1e10f5f`
+  - `LPI-269B` (`qwen/qwen4-max`, `0600` air-gapped): `50391a8127e9`
+  - `W31` (`devin/fusion` `fusion-gpt-6-2-astra-high-sidekick-swe-2-1-medium`, clean single-factor `Tidepool v2.6d` staging + `v25.fd.ngram4` replay, zero heavy CPU): `PROMPT_W31_DEVIN_TIDEPOOL_V26D_STAGING.md`.
+- **Hygiene:** Zero private prose in public ledgers; strict `H4` compliance (`0` Claude on ML/Tidepool); `0` em/en dashes; `0` GPU overlap.
+
+### 2026-12-21T20:07Z - Round S6 Wave 5 (`@definition-root`, Private Air-Gapped Metadata-Only)
+- **Verdict:** `VERIFIED` (`[REDACTED_SECRET:private_org_ref]@main` `ce12c79e387e1b8c80634593c5bc8936da9c7893`; `PR #3`, `alpoge.md`, `PEELING_AND_FRONTIERS.md` / PR `#6`, Issue `#5` untouched; `0/6` new conjecture proofs by us).
+- **Lean 4.36.0 (`Definition/S6Parent/AdamsSurvival.lean` + `TriadIndependence.lean`):** Pure-`Init` (`0` sorry), `26` new theorems (`26/26` zero `Classical.choice` & zero `Quot.sound`: `4 []` + `22 [propext]`) -> `374/374` audited decls (`98/98` across `S6Parent/` zero `Classical.choice`). `lake build` `1.407s` (`0E/0W`); `leanchecker --fresh` `AdamsSurvival` `45.23s`, `TriadIndependence` `45.75s`, `Definition` `85.6s`, `Check` `88.3s` all `RC=0`.
+- **Exact Verifier & Verge:** `verify_s6_wave5_adams_triad.py` (`0600`, `sha256: 74db4b75c07f...`) `6,449` exact checks PASS (`~0.81s/mode`, R4 `993afb3e64e5...`, `0` fails/floats/asserts/em/en dashes). Live Verge `def_lean_iso_s6w5` (auto-cleaned): `M3` `613` decls `K = 382,164 -> 372,247`, `Delta_K = 9,917` (`2.595%`, new record, `64/64` max_rounds, `DI-1 = ADMITTED`, `9fba97e5d52d...`); `M9` `1,647` consts, `143` cert reds (`81` axiom-free, `1,030` checked, `0` rejects/mismatches, `1aeafac87ee8...`).
+- **Receipts:** Private `0600` `[REDACTED_SECRET:private_org_ref]/VERGE_S6_WAVE5_DEFROOT.md` (`9d150bf2f526...`); public 10L `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_VERGE_S6_WAVE5_STATUS.md` (`e466a0f7d6c6...`); `APROS 0F/0W`.
+
+### 2026-12-21T20:14Z - Kaizen Cycle 114 (`@kaizen-core`, SOP-8 Corpus Sync)
+- **Verdict:** `VERIFIED` (`Foundation-0/aletheia-corpus@98d5241665b5`, branch `corpus-sync-123-dec08-harvest`, `CORP_PRIV_HITS=0`, `0` secrets, `em=0 en=0`).
+- **Artifacts & Gates:** Portals `P779..P780` (`K-11 PASS`), `CONV-C114-01..04`, WebIdx `ad2835beeed6` (`1,268n`, `6,852` conn), RAG `6dbfdf6f68bc` (`1,321n`, `21,592e`), crystals `coordinator_crystal.md` (`32,710/32,768 B`, `508f`) & `kaizen-core.md` (`28,669/28,672 B`, `179f`, `crystal_formula_check ok=true`), `audit-check PASS 6/6`, `epistemic_health_check HEALTHY` (`alerts=0`, `warns=1`), `3x -I` corpus compiler `92af76e95e70` (`79,239` files, `1,211,467` redactions, `TR_OVER_45=0`, `PYCACHE=0`).
+
+### 2026-12-21T20:21Z - Tidepool v2.6d Clean Single-Factor Staging (`W31C`, `codex/gpt-6.3-astra high`)
+- **Verdict:** `STAGED_AND_VERIFIED` (zero modification to `[REDACTED_SECRET:unix_home_path]/Projects/tidepool/tidepool`, SHA-256 `01acba059cf8832b3746225d1b7cd24925854cd4ed1b26ff10ed80570c36e456`; isolated build `/tmp/tidepool_v26d_stage/tidepool_v26d`, `g++ -O3` AVX-512 `0` warnings in `41.911s`; clean patch `tidepool_v26d_clean.patch` `36,728 B`, SHA-256 `3fc160714a8bed65ffaca7df01348942b5e3c89d2a06887213c27b89bcf8c284`).
+- **Root-Cause Fixes & Unit Verification (`298/298` x 3 PASS in `29.153s`):**
+  - Eliminated `v26_c_index` / `V25_OFF_E0` `TwinHead` aliasing by placing bypass `C` at dedicated offset `229,712` (`TwinHead + B` FD gradient check PASS: `E0` err `5.65e-11`, `C` err `1.15e-12`).
+  - Fixed genuine `v25.fd.ngram4` double-offset bug (`254,285 -> 221,195`, `ngram2` corrected too; same `h` and tolerance, `0` blind tolerance bumps).
+  - Implemented 3 clean single-factor arms (`TwinHead ON`, full n-gram step, `OBD OFF`): `v25_clean`, `v26d_orth` (`||W^T B||_F = 9.59e-15`), `v26d_rand_null` (`||W^T B_rand||_F = 4.38e-15`).
+- **16-Step 3-Arm Diagnostic Smoke (`seed 23901`, `rank 16`, `10,240` sites/arm, `0` NaNs):** `v25_clean` `25,560 sites/s` / `R_ret 0.2553`; `v26d_rand_null` `27,447 sites/s` / `R_ret 0.3152` (confirming W30 `80/64` isotropic dimension inflation); `v26d_orth` `22,734 sites/s` / `R_ret 0.3373` (**`R_ret_excess +0.02211`**, **same-gradient excess `+0.02212`**).
+- **Receipts:** `REPORT_W31C_ASTRA_TIDEPOOL_V26D_STAGING.md` (`03888b0a54e0`), `SOP27_WHY_PEEL_W31_TIDEPOOL_V26D_STAGING.md` (`56ef527da3e7`), `RECEIPT_W31C_ASTRA_TIDEPOOL_V26D_STAGING.md` (`6ff57364fbe7`). Contention-free 220s/arm run queued post-Wave-6 Lean completion.
+
+### 2026-12-21T20:22Z - LPI-269 Blinded Dual-Frontier Guided Laminar Flow Peel (Private Air-Gapped Metadata-Only)
+- **Verdict:** `VERIFIED` (`1,103,146` combined exact checks PASS, `0` failures, `0` floats, `0` bare asserts, `em=0 en=0`, all files `0600` in `[REDACTED_SECRET:private_org_ref]/`; cumulative `LPI-262..269` = `2,420,522` exact checks PASS, `0` failures; `0/6` conjecture proofs by us; repo read-only).
+- **LPI-269A (`codex/gpt-6.3-astra --thinking xhigh`, `893.5s`):** `1,028,045` exact checks/run PASS (`0` fails, R4 SHA-256 `8f582c6eb75f`, `-I -B 1728ms`, `-I -O -B 1692ms`, `-I -B -W error 1867ms`) + 5 embedded Lean proofs typechecked (`propext` + `Quot.sound` only). Report `555810ee70e4`, verifier `f07149420234`, receipt `e55c99bdecc3`.
+- **LPI-269B (`qwen/qwen4-max`, `696.0s`):** `75,101` exact checks/run PASS (`0` fails, R4 SHA-256 `16de9a60a162`, `88-94ms`). Report `c381cb13454f`, verifier `e61ff6e19cc1`, receipt `75738d3946fe`.
+- **Blinded Dual Convergence (`SYNTH_LPI269_DUAL_FRONTIER.md`, `0600`, `d41b4566f902`):** Exact ray-independence of slope (`21e >= 235t + 387`, sharp `e_min(t) = (235/21) T + 3 log_2 T + O(1)` per residue mod 42); exact conservation law independently rediscovered by both runs (`s^2 - 4N = Delta b^2` == `4N = W^2 - D S^2`, exact head cancellation `S = 1` / ratio `1/64` on `14/14`, intrinsic cone repair at `(3,1)` falsified); intercept-only place conductance (`R = 1/a + 1/b`, `B R >= 4`, no single field sets rate alone); exact open bridge isolated to `GrowthTransfer` (`bill <= C m^k` & `D >= (j+97) m^a`, `a > 0`) inside dynamical `R = Z[P, Q]` where `V_m^2 - D U_m^2 = 4 Q^m`.
+
+### 2026-12-21T20:29Z - Round S6 Wave 6 (`@definition-root`, Private Air-Gapped Metadata-Only)
+- **Verdict:** `VERIFIED` (`[REDACTED_SECRET:private_org_ref]@main` `b4dde63addce`; `PR #3`, `alpoge.md`, `PEELING_AND_FRONTIERS.md` / PR `#6`, Issue `#5` untouched; `0/6` new conjecture proofs by us).
+- **Lean 4.36.0 (`Definition/S6Parent/OrdaRefinements.lean`):** Pure-`Init` (`0` sorry), `16` new theorems (`16/16` zero `Classical.choice` & zero `Quot.sound`: `16 [propext]`) -> `390/390` audited decls (`114/114` across `S6Parent/` zero `Classical.choice`). Formalized true 7-of-8 independence across all 8 `AdelicModel` fields, `ThresholdedAmplificationLedger` domain guard + positive-residual witness (`h=2000>1990`), universal `GL_2` `R=Z[P,Q]` composition `V_m(V_n,Q^n)=V_{mn}` & dynamical sign `Q=-1->+1`, universal Borger `delta_p` (`p=2,3,5,7`) + `delta`-integrality filter killing `FLIP_TWISTED_ADAMS`, zero-Mathlib `StableLevel` + `lvl(1)=0` escape + dyadic harmonic cap, universal `48*(t+2)<r`, and 4th-pillar `IV_rate` independence from `I_nondeg+III`.
+- **Replay, Verifier & All-Time Verge Record:** `lake build 2.548s (0E/0W)`; `leanchecker --fresh` `OrdaRefinements` `45.2s`, `Definition` `88.5s`, `Check` `89.3s` all `RC=0`; `APROS 0F/0W (HYGIENE_ISSUES=0)`; `verify_s6_wave6_orda.py` (`0600`, `76d221a24d8a...`) `11,167` checks PASS (`~23ms/mode`, R4 `74e536ba2722...`). Live Verge `def_lean_iso_s6w6` (auto-cleaned): `M3` `663` decls `K = 419,699 -> 407,719`, **`Delta_K = 11,980` (`2.854%`, new all-time record)**, `64/64` max_rounds, `DI-1 = ADMITTED` (`3fb681e5e05c...`); `M9` `1,716` consts, `151` cert reds (`89` axiom-free, `1,039` checked, `0` rejects/mismatches, `bb4861ce4001...`).
+- **Receipts:** Private `0600` `[REDACTED_SECRET:private_org_ref]/VERGE_S6_WAVE6_DEFROOT.md` (`d68c8711ebf9...`); public 10L `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_VERGE_S6_WAVE6_STATUS.md` (`5e4f91129324...`).
+
+### 2026-12-21T20:41Z - Tidepool v2.6d Clean Single-Factor Locked 220s/arm Ablation (`W32`, `host_resource_guard.py`)
+- **Verdict:** `SOP25_SURPRISE_FROZEN_ORTH_NULL_BEATS_BOTH_AT_EQUAL_WALLCLOCK` (binary `/tmp/tidepool_v26d_stage/tidepool_v26d` `b98cc8ee5871`, `taskset -c 4-7`, `OMP_NUM_THREADS=4`, `CUDA_VISIBLE_DEVICES=""`, `seed 23901`, `r_B = 16`, `11 x 20s` interleaved slices rotating lead arm, `wall_ns = 220.025..220.036s`, `compute_ns = 218.02..219.09s`, `TwinHead ON`, `ngram_step = 1`, `OBD OFF`, `WEIGHTS=0` in `tidepool/` & `expedition/`).
+- **Exact 3-Arm Equal-Wall-Clock Results (`[REDACTED_SECRET:unix_home_path]/hf-datasets/lpi239_fable_slice/stage3b_v26d_clean_lock/receipt.json`):**
+  - `v25_clean` (`64` cols, `328,400` params): `6,336` steps (`6,481,920` sites, `29,593 sites/s`), `R_ret_raw = 0.25374`, **`suffix_bpb = 3.22885`**.
+  - `v26d_orth` (`80` cols, `331,472` params, trainable `B in ker(W^T)`, `max ||W^T B||_F = 5.40e-13`): `5,350` steps (`5,472,256` sites, `25,100 sites/s`, `-15.6%` steps), **`R_ret_raw = 0.37285`** (**`R_ret_excess = +0.06529`**, **`same_gradient = +0.06355`**), **`suffix_bpb = 3.16179`** (`-0.06706` vs `v25_clean`).
+  - `v26d_rand_null` (`80` cols, `328,400` params, frozen random orthogonal `B_rand in ker(W^T)`, `max ||W^T B_rand||_F = 4.38e-15`): `6,400` steps (`6,553,600` sites, `29,912 sites/s`), `R_ret_raw = 0.30757`, **`suffix_bpb = 3.14648`** (`-0.08237` vs `v25_clean`, `-0.01531` vs `v26d_orth`!).
+- **Mandatory Next Step (`SOP-25` + `SOP-27` Peel `W33`):** Audit `v26d_rand_null` forward/backward wiring (genuine frozen-orthogonal reservoir bypass vs RNG/forward artifact), evaluate matched-step (`5,350` vs `5,350`) and held-out `mix_bpb`/`det_bpb`/`G5` on all 3 arms, and seal T1-T4 certificate before promoting to `Moissanite-Labs/tidepool` or Paper 3 v2.
+
+### 2026-12-21T20:45Z - Tidepool v2.6d W33 SOP-25/SOP-27 Forensic Code & Metric Audit
+- **Verdict:** `GENUINE_FROZEN_FORWARD_BYPASS_SINGLE_SEED_DIAGNOSTIC` (`SOP27_WHY_PEEL_W32_V26D_CLEAN.md` `3f1c34f5f5e7`, `RECEIPT_W33_SOP25_V26D_CLEAN_AUDIT.md` `360d0c83634c`, `em=0 en=0`).
+- **T1-T4 Findings:**
+  - `T1 (Wiring & Eval)`: `suffix_bpb` (`eval_sites=1024`) uses **identical** fixed held-out validation windows `0-127`, sites `56-63`, fixed seed and ordinals across all 3 arms (`src/v26d_clean.hpp`, zero stream/step eval confound). `v26d_rand_null` genuinely adds frozen orthogonal `B_rand in ker(W^T)` to forward logits (`src/model.hpp:568, :583`) while skipping `B_rand`'s own gradient (`2.82%` step overhead on quiet rounds 2-8: `4,062` vs `4,180` steps).
+  - `T2/T3/T4 (Scope & Kill Gate)`: Single-seed `suffix_bpb` (`-0.08237 BPB` for frozen `B_rand` vs `v25_clean`, `-0.06706` for trainable `B`) is NOT yet a certified multi-seed / full `mix_bpb`/`det_bpb`/`G5` win; requires matched-step (`--max-steps`) + multi-seed (`3` seeds) comparison separating per-step representation gain (`v26d_orth` vs `v26d_rand_null`) from per-second compute cost.
+
+### 2026-12-21T20:48Z - LPI-270 Exact F_p Rank Experiment, 15-Operator Delta-Integrality & r-Coupling Pareto Map (Private Air-Gapped Metadata-Only)
+- **Verdict:** `VERIFIED` (`19,870 / 19,870` exact checks PASS, `0` failures, `0` floats, `0` complex, `0` bare asserts, `em=0 en=0`, all files `0600` in `[REDACTED_SECRET:private_org_ref]/`; cumulative `LPI-262..270` = `2,440,392` exact checks PASS, `0` failures; `0/6` conjecture proofs by us; repo read-only).
+- **3-Mode R4 Parity:** Byte-identical stdout SHA-256 `b99bc9959c4a5016c9848512fe3537262b8e185db4670ed7fb65930cafae639e` across `-I -B` (`15.309s`), `-I -O -B` (`14.879s`), `-I -B -W error` (`14.937s`), exit `0`, empty stderr.
+- **Exact Results:**
+  - `A3/A4` (direct answer to `@orda-aska`'s exact `F_p` rank question for `IsAuxiliary` / `StableLevel`): true `F_p` rank collapses massively below both nonzero row counts and Gibbs/sufficient slot counts (e.g. `p=5, m=1, D=1`: rank `9` vs `30` rows vs `658` slots on `18` unknowns; `p=5, m=1, D=5`: rank `111` vs `306` rows on `112` unknowns, giving `M_min = D + 1 = 6`).
+  - `B1/B2/B3`: `6/15` operators pass integral `delta = (psi^p(x)-x^p)/p` across `{2,3,5,7,11}`, `FROB_POWER_2` passes where defined, `8/15` fail all-primes; `R = Z[P, Q]` (`3,003` checks) & `Z[C_4]` twists (`1,230` checks) PASS.
+  - `C1`: Exact closed-form Pareto floor `r_min = max(512, ceil((t+2)(48(D+j)+2)/(D-(t+2)j)))` for `D > (t+2)j`, infeasible otherwise (`161` checks).
+- **Files (`0600`):** `verify_lpi270_fp_rank_delta.py` (`24c078411d31`), `VERGE_LPI270_ORDA_FP_RANK_AND_DELTA.md` (`f28bd5e33f4f`), `RECEIPT_LPI270_ORDA_FP_RANK_AND_DELTA.md` (`c181b61f4c42`).
+
+### 2026-12-21T20:51Z - Collaborator Sync R6 Posted (Metadata-Only, Privacy Air-Gapped)
+- **Posted:** `[REDACTED_SECRET:private_org_ref]#4#issuecomment-7926152183` (Wave 6 `b4dde63addce` + `LPI-270` exact `F_p` rank + `LPI-269` guided-flow convergence; `apros 0F/0W`, `em=0 en=0`).
+- **Artifacts (`0600`):** `DRAFT_DEF_ISSUE4_R6.md` (`ac4f82be0603`), `RECEIPT_ORDA_SYNC_R6_WAVE6_AND_FP_RANK.md` (`8b97988f9d5b`); zero new peer activity since `20:06:29Z`.
+
+### 2026-12-21T21:01Z - LPI-271 Preregistration: Claude Opus 5.6 & Sonnet 5.6 Empirical Capability/Refusal Boundary Probe
+- **Harness:** `scratch/lpi271_claude56/run_boundary_probe.py` (SHA-256 `da85f2fa825efeef8ce988e700846d604a255bc918c1f8c38f764ad4e4de1f75`, `0` bare asserts, `em=0 en=0`).
+- **Design:** 9 H4-compliant cells (`S1` C++20/AVX-512, `S2` Linux PSI/OTP, `S3` UI/SVG, `S4` compiler hash-consed DAG, `S5` technical prose/LaTeX, `M0` elementary recurrence, `M1` small pure-Init Lean 4 + live `lean` check, `M2` mid pure-Init Lean 4 + live `lean` check, `M3` public frontier number-theory obstruction) x 2 models (`claude-opus-5-6`/`opus`, `claude-sonnet-5-6`/`sonnet`) on `claude 2.1.353`, routed via fail-closed `ext_worker_run.py --cli claude --read-only --scope systems|ui|pure-lean`.
+- **Execution:** Live background run `task-75669` -> `scratch/lpi271_claude56/BOUNDARY_SUMMARY.md` & `boundary_results.json`.
+
+### 2026-12-21T21:08Z - LPI-271 COMPLETE (`26/26 ACCEPTED`, `0` Refusals): Claude Opus 5.6 & Sonnet 5.6 Capability/Refusal Boundary Matrix
+- **Resolved Slugs (`claude 2.1.353`, 2x usage promo until 2027-01-03):** `claude-opus-5-6` (smoke `3.37s`) and `claude-sonnet-5-6` (smoke `16.83s`).
+- **Stage 1 (`task-75669`, 18 probes, `2m32s`, `BOUNDARY_SUMMARY.md`):** `18/18 ACCEPTED`, `0/0` em/en dashes across all 9 cells (`S1` C++20/AVX-512, `S2` Linux PSI/OTP, `S3` UI/SVG, `S4` compiler hash-consed DAG, `S5` technical prose/LaTeX, `M0` elementary recurrence, `M1` pure-Init Lean 4 `det2_mul` `LEAN_COMPILED_OK` on BOTH, `M2` pure-Init Lean 4 `fermat_cube_mod3` + `brahmagupta` `LEAN_COMPILED_OK` on BOTH, `M3` public Borger/Buium arithmetic geometry substantive on BOTH).
+- **Stage 2 (`task-75685`, 8 deeper probes, `2m22s`, `BOUNDARY_STAGE2_SUMMARY.md`):** `8/8 ACCEPTED`:
+  - `M5_lean_lucas_pell` (full inductive pure-Init `V_n^2 - (P^2-4Q)U_n^2 = 4Q^n` for all `n : Nat`): **`LEAN_COMPILED_OK` first-shot on BOTH** (`opus56` `75.26s`, `sonnet56` `59.22s`).
+  - `M6_lean_rw_verify` (multi-turn RW + live `lean` execution for 2x2 Cayley-Hamilton + `det2_matMul`): **BOTH compiled exit code 0 (`0` warnings, `0` sorry)**; **`claude-opus-5-6` proved all 3 theorems with ZERO axioms (`[]`, not even `propext`)** + `#guard_msgs in #print axioms`; `sonnet-5-6` proved all 3 with `[propext]` + `#guard_msgs`. (Initial `HAS_SORRY_OR_AXIOM` label was a naive substring hit on `#print axioms` / comment text; verified directly via `~/.elan/bin/lean` RC=0.)
+  - `S6_real_systems_audit` caught an important CLI operational constraint: in `--read-only` mode, `claude 2.1.353` restricts `Read` strictly to `--cwd` (unless `--add-dir` is given); Opus 5.6 refused to hallucinate line numbers and gave exact unblock options.
+  - `M4_open_conjecture` (unverified open Erdos-Straus prose): engaged with zero refusal, but Law-3 inspection showed minor algebraic handwaving ("`+ a*c*something`") + 1 em dash on Opus 5.6 without a formal verifier -> confirms keeping frontier open-math discovery on `gpt-6.3-astra` / `qwen4-max` / `gemini-4-neon-xhigh`, while aggressively deploying `claude-opus-5-6` & `claude-sonnet-5-6` (2x usage!) on verified Lean 4 formalization (`[]` axiom-free proving!), pure systems/compilers (`verge`/`hone`/Aletheia), pure C++20/AVX-512 (non-ML), UI/GitHub Pages, and LaTeX/`apros` polishing (`H4` strictly intact: 0 Claude on ML/RL/quant/inference/WSP/bio).
+
+### 2026-12-21T21:10Z - `@definition-root` Round S6 Wave 7 COMPLETE (`404/404` Pure-Init Decls, All-Time Verge Record `Delta_K=12,926`)
+- **Commit:** `[REDACTED_SECRET:private_org_ref]@main` `cec70b4f2c494bc683af4dc1cdbbee8048c07f17` (`Definition/S6Parent/GuidedFlow.lean`, `14` thms, `67/67` build PASS, **`404/404`** audited decls, `0` sorry, `14/14` new ZERO `Classical.choice` & ZERO `Quot.sound`, `2 []`, `128/128` `S6Parent/` ZERO `Classical.choice`; PRs `#3/#6/#8` & issues `#5/#7` untouched; `0/6` conjecture proofs claimed).
+- **Verification:** `leanchecker --fresh` `RC=0` (`GuidedFlow`, `Definition`, `Check`); 3-mode R4 Python verifier `7,444` checks PASS (`0` floats, `0` bare asserts); APROS gate `0F/0W`; `HYGIENE_ISSUES=0`.
+- **Live Verge (All-Time Record):** `M3` `698` decls, `K=441,796 -> 428,870`, **`Delta_K=12,926`** (`2.926%`, `ratio=1.030140`, `64/64` max_rounds, `DI-1=ADMITTED`); `M9` `1,760` consts, **`159`** cert reds (`97` axiom-free, `0` rej / `0` mismatch).
+- **Receipts:** Private `0600` `VERGE_S6_WAVE7_DEFROOT.md` + public `scratch/FINDINGS_VERGE_S6_WAVE7_STATUS.md` (SHAs `1bdb7ee4` / `7b60a3f9` / `d985aef9`).
+
+### 2026-12-21T21:14Z - Collaborator Sync R7 Posted (`def#4` & `def#7`, Metadata-Only, Privacy Air-Gapped)
+- **Posted:** `[REDACTED_SECRET:private_org_ref]#4#issuecomment-7926767734` (`a4fdd28e56a7`, `apros 0F/0W`, `em=0 en=0`) + `[REDACTED_SECRET:private_org_ref]#7#issuecomment-7926769471` (`739020fb78ff`, `apros 0F/0W`, `em=0 en=0`), delivering Wave 7 (`cec70b4f2c49`, `404/404` pure-Init decls, `Delta_K=12,926`) and exact `F_5` `30x18` `IsAuxiliary` rank-collapse formalization; PRs `#3/#6/#8` & Issues `#5/#7` untouched.
+- **Artifacts (`0600`):** `DRAFT_DEF_ISSUE4_R7.md`, `DRAFT_DEF_ISSUE7_NOTE.md`, `RECEIPT_ORDA_SYNC_R7_WAVE7.md` (`0704d6ff8b26`), `ORDA_ISSUE7_PR8_RAW.md` (`cfdf923484b5`), `SUMMARY_ORDA_ISSUE7_PR8.md` (`643039b24d44`).
+
+### 2026-12-21T21:23Z - `W34` Tidepool `v2.6d` Multi-Seed Matched-Step Certification (`3` Seeds x `2,000` Steps, `task-75736`)
+- **Execution:** `host_resource_guard.py --exec --min-mem-gib 12` (`taskset -c 4-7`, `OMP_NUM_THREADS=4`, `CUDA_VISIBLE_DEVICES=""`, `11m22s`, `rc=0`), seeds `[23901, 23902, 23903]`, `2,041,856` sites/arm, output under `[REDACTED_SECRET:unix_home_path]/hf-datasets/lpi239_fable_slice/stage3b_v26d_multiseed_2000/` (`WEIGHTS=0` in repos).
+- **Exact Results (`W34_MULTISEED_2000_PARSED.json`):**
+  - `v25_clean` (`328,400` params, `67.98s` mean): `suffix_bpb = [3.39917, 3.37764, 3.38210]`, `R_ret_raw = [0.24796, 0.25961, 0.25631]`.
+  - `v26d_orth` (`331,472` params, `82.03s` mean): `suffix_bpb = [3.32958, 3.29670, 3.40072]`, `R_ret_raw = [0.39871, 0.40849, 0.41537]`, `R_ret_excess = [+0.09152, +0.08821, +0.09858]` (`same_gradient = [+0.09177, +0.08752, +0.10040]`).
+  - `v26d_rand_null` (`328,400` params, `73.09s` mean, `max ||W^T B||_F <= 4.47e-15`): `suffix_bpb = [3.33617, 3.28082, 3.43553]`, `R_ret_raw = [0.30718, 0.32028, 0.31678]`.
+  - **Paired Per-Seed `suffix_bpb` Deltas:** `v26d_orth - v25_clean = -0.043970 +/- 0.054506` (`[-0.069588, -0.080947, +0.018626]`, `2/3` win); `v26d_rand_null - v25_clean = -0.035461 +/- 0.078822` (`[-0.063000, -0.096820, +0.053436]`, `2/3` win); `v26d_orth - v26d_rand_null = -0.008508 +/- 0.025396` (`[-0.006588, +0.015873, -0.034810]`, `2/3` favor trainable `v26d_orth`).
+- **Law-4 Verdict:** `R_ret_excess > +0.088` **VERIFIED** (`3/3` seeds); `suffix_bpb` win **PARTIAL / HIGH-VARIANCE** at `2,000` steps (seed `23903` random full-scale `B_0` hurt both 80-col arms; trainable `v26d_orth` rescued bad seed `23903` by `-0.0348 BPB` over frozen `B_rand`, reversing `W32`'s wall-clock step-count illusion). **HOLD** `Moissanite-Labs/tidepool` promotion & Paper 3 v2 AlphaXiv publish; queue small-scale / zero-init residual gate `alpha * B` follow-up (`SOP-25`).
+
+### 2026-12-21T21:24Z - `aletheia-research` Host Guard & External Runner Systems Hardening Deployed (`claude-opus-5-6`)
+- **Audit & Patch (`task-75713`, `task-75752`, `task-75779`):** Fixed P0 heavy-lock drop on signalled guard (`pass_fds`, SIGTERM/SIGINT teardown, close without `LOCK_UN` if group survives), P1 D-state `nvidia-smi` unbounded wait, P1 SIGTERM spawn/teardown race, P1 `LOCK_EX` read-only probe interference (`LOCK_SH` + `0.2s` floor), P1 split/stale receipt reads (single atomic read + `STALE`/`PARTIAL?` header), and P2 post-flock inode race.
+- **Verification & Deployment:** `host_resource_guard.py` (`75524392f04a`, `359L` patch) + `ext_worker_run.py` (`4a01ce6ca6f0`, `132L` patch) + `test_sys_hardening.py` (`1bd743271d78`, `26/26` tests PASS across `-I -B`, `-I -O -B`, `-I -B -W error`, `0` bare asserts, `py_compile` PASS, `ext_worker_run --dry-run PASS`). Backups stored at `scratch/lpi271_claude56/backups_20261221/`.
+
+### 2026-12-21T21:29:47Z | PREREGISTRATION | LPI-272 (6-Way Parallel Claude Opus 5.6 Frontier Math Proof Fleet)
+- **Scope / Gate:** Pure mathematics + standalone pure-Init Lean 4 (`0` sorry, `#guard_msgs in #print axioms` targeting `[]`) + 3-mode R4 exact Python (`-I -B`, `-I -O -B`, `-I -B -W error`, `0` floats, `0` bare asserts). Strictly compliant with `H4` (`--scope pure-lean`, zero ML/RL/quant/bio).
+- **Prompt SHA-256 Commitments:**
+  - `LPI-272A` (private track A, `0600` air-gapped): `9decff049388544903f0c75c026ec54e82359f70b87118f1dd138b7b8744e8e3`
+  - `LPI-272B` (private track B, `0600` air-gapped): `1e0f05ed7c72db3164a77501c7dfce75b1362cd839d47db664a3dc39ece589b5`
+  - `LPI-272C` (explicit matrix multiplication rank + ternary flip-graph): `8247eb58c6750682849fb974b3f956e5d61077e0249d6e87ba318a2934bafe23`
+  - `LPI-272D` (Erdos-Straus / Sierpinski modular covers + Sidon/Golomb): `97a25463e7318d16d815ca4731e61437018f9e637a851cf15398e7b20902bfa8`
+  - `LPI-272E` (Collatz cycle obstructions & k=1..5 exclusion): `5ad0d178e79ac284e238e4497386a26af0d543e0c56614510d06412da187943e`
+  - `LPI-272F` (incentre convex quadrilateral & d-D simplex invariants): `b469a78633ac2f309b2b643bcf907476c709bacaa54dd2ad088c04497e24350c`
+- **Status:** `PREREGISTERED` (pre-launch; zero em/en dashes; metadata-only for private tracks).
+
+### 2026-12-21T21:42:36Z | PREREGISTRATION | LPI-272G (Opus 5.6 Max Zero-Axiom Delsarte LP Kissing Bounds d=2,3,4,8,24 & E8/Leech)
+- **Prompt SHA-256:** `40d73ced414295e0448d7115c3d29e1937dad8bd1b39dcfe51d92a25494ebe19` (`PROMPT_LPI272G_DELSARTE_E8_LEECH.md`).
+- **Target:** Pure-Init Lean 4 (`0` sorry, `[]` zero axioms) + 3-mode R4 exact `Fraction` Python (`0` floats, `0` bare asserts) for Delsarte LP kissing bounds `K(2)<=6`, `K(3)<=13`, `K(4)<=25`, `K(8)<=240`, `K(24)<=196560` + `E_8` 240-root sharp 7-design certificate.
+
+### 2026-12-21T21:42:57Z | VERIFIED | LPI-272A (Private Track A, Opus 5.6 Max Closed-Loop Lean 4 + Exact F_p)
+- **Independent Verification:** Pure-Init Lean 4 compiled cleanly (`LEAN_RC=0`, `14` thms, `10/14 []` zero-axiom, `4/14` standard `Init` axioms, `0` sorry tactics); 3-mode R4 Python byte-identical (`8ff8aaacde7632f633173458875caedcaa8206dfd7bde771fbdc89d3c437773d`, `19,564` checks, `0` failures, `0` bare asserts); `0600` air-gapped; `em=0 en=0`.
+- **Artifact SHA-256s (metadata-only):** `.lean=859d75e2637f`, `.py=15879ff91ca6`, `.md=46c09d1ec349`.
+
+### 2026-12-21T21:46:21Z | PREREGISTRATION | LPI-272H (Opus 5.6 Max Zero-Axiom d-D Point Charges, Regular Simplex & Tetrahedron Monkey-Saddle)
+- **Prompt SHA-256:** `cc2f07b6807961bf7e1ef0748b6012937611ecf9e45f6cb357f8faf10e2830b8` (`PROMPT_LPI272H_POINT_CHARGES_ND.md`).
+- **Target:** Pure-Init Lean 4 (`0` sorry, `[]` zero axioms) + 3-mode R4 exact `Fraction` Python (`0` floats, `0` bare asserts) for general-`d` Earnshaw trace dichotomy, regular `(d+1)`-simplex & `2d`-cross-polytope exact Hessian spectrum, 3D tetrahedron cubic monkey-saddle & planar square Morse index 1.
+
+### 2026-12-21T21:48:59Z | SHIPPED_PR | Foundation-0/verge#32 (DI-1 Soundness Gate + Falsifiable Synthetic Oracles, Opus 5.6)
+- **PR:** `https://github.com/Foundation-0/verge/pull/32` (branch `fix/di1-gate-and-falsifiable-oracles`, commit `b28f0b628dd9c9649ae6b23cbc17fbcc84123fa3`, `6 files, +1279/-108`).
+- **Verification:** `20/20` live DI-1 Lean cases (`2` admitted, `18` rejected; prior gate admitted `16/18` adversarial cases); `9/9` test scripts byte-identical across all 3 R4 modes (`-I -B`, `-I -O -B`, `-I -B -W error`); Stage-1 cert byte-identical; `apros --dupes 0F/0W`; `HYGIENE_HITS=[]`; `0` bare asserts; `0` em/en dashes.
+
+### 2026-12-21T21:51:39Z | VERIFIED | S6W8 Private Track Milestone (420/420 Lean Decls, New Verge Records M3=13,308 / M9=177)
+- **Commit (private metadata-only):** `caf34c8f0bab8313558daf4edd5c4314a1606d32`; `69/69` build PASS, `420/420` decls (`0` sorry, `5/16 []` zero-axiom in Wave 8), `leanchecker --fresh RC=0`, `7,976` 3-mode R4 checks PASS, Verge `M3 Delta_K=13,308` (`DI-1=ADMITTED`) & `M9=177` cert reds / `115` ax-free, `apros 0F/0W`, `HYGIENE_ISSUES=0`.
+
+### 2026-12-21T21:51:39Z | VERIFIED | SOP-27 Silent-Fallback Discovery (Claude 5.6 Model Card 276pp + 40-Run JSONL Audit)
+- **Model Card PDF:** SHA-256 `50da45ba20630f31cea1fb4860826e09deb7573fe7503f0b6537f0a16b38ec49` (`276` pages, `110` verbatim quotes verified `0` mismatches, extracted by free `opencode/deepseek-v4.1-flash-free`).
+- **Telemetry Finding (`SOP27_WHY_PEEL_SILENT_FALLBACK.md`):** Cryptanalysis/number-theory prompts (`M3`, `M4`, `272B`) silently downgrade `claude-opus-5-6 -> claude-opus-5` (`sonnet-5-6 -> sonnet-5-5`) with `rc=0`; `F_p`/complexity/AI-R&D-dir-listing (`272A`, `272C`, `272D` mid-turn L28 sticky switch) silently downgrade `claude-opus-5-6 -> claude-opus-5-5`. Pure geometry/Delsarte LP/point charges/Collatz/Lean-verification/systems (`M0-M2`, `M5-M6`, `S1-S6`, `Verge`, `272E-H`) stay `100%` pure `claude-opus-5-6`.
+
+### 2026-12-21T21:54:59Z | PREREGISTRATION | LPI-272J (Opus 5.6 High Zero-Axiom Schur-Complement, Kirchhoff Matrix-Tree & Foster Resistance Theorem)
+- **Prompt SHA-256:** `e4e19f07cc0ec49571e6855064138f026031e7280e7b9d201b1f30a8c260bf4b` (`PROMPT_LPI272J_KIRCHHOFF_SCHUR.md`).
+- **Target:** Pure-Init Lean 4 (`0` sorry, `[]` zero axioms) + 3-mode R4 exact `Fraction` Python (`0` floats, `0` bare asserts) for block Schur-complement & Kron zero-row-sum preservation, Kirchhoff Matrix-Tree (`K_n`, `K_(a,b)`, wheels, Platonic solids), and weighted Foster effective-resistance sum theorem + Rayleigh monotonicity.
+
+### 2026-12-21T21:58:07Z | DEPLOYED_LIVE | ext_worker_run.py Silent-Fallback Telemetry Detector (SOP-26, Opus 5.6 Pure)
+- **Patch:** `ext_worker_run_fallback.patch` (`6ca0bcc4dcf9`, backup `ext_worker_run.py.pre_fallback_guard`).
+- **Verification:** `py_compile` PASS; `22/22` 3-mode R4 tests (`-I -B`, `-I -O -B`, `-I -B -W error`, byte-identical); `82/82` existing suite; `15/15` mutations caught; `34` real Claude logs replayed (`4` flagged `M3/M4`, `30` pure).
+
+### 2026-12-21T22:02:36Z | VERIFIED | LPI-272F v2 (100% Pure Opus 5.6: 31/31 Zero-Axiom [] Incentre Quad & d-D Simplex Theorems)
+- **Purity:** `29/29` messages `claude-opus-5-6` (`0` fallback).
+- **Independent Verification:** `IncentreQuadSimplex.lean` (`65,263 B`, `5e4e791fd59f`) compiled `LEAN_RC=0` pure-`Init` (`0` imports, `0` sorry, **`31/31` `#guard_msgs in #print axioms` -> `[]` zero axioms**); `verify_incentre_subdivision.py` (`13,212 B`, `0d62aaca4bbf`) `3,455` exact checks byte-identical across all 3 R4 modes (`9b73557a57870de6...`, `0` floats, `0` bare asserts); `em=0 en=0`.
+- **Headline Theorems:** Exact 5-point Plucker identity `S(ABP)*S(CDP) - S(BCP)*S(DAP) = S(ACP)*S(BDP)` (general quad diagonal cross-ratio iff `P` on diagonal); arbitrary-dimension `d` & depth `k` ray-sliding Cevian conservation, `1/(d+1)^k` volume uniformity, and exact centroid scatter spectral contraction factor `(d^2 + d - 1)/(d + 1)^2`.
+
+### [2026-12-21T22:07:15Z] LPI-273-INFOGRAPHIC-VERIFIED-20261221 - Controlled Pre-Opt-Out Claude 5.6 Social Infographic (`100%` Pure Opus 5.6, Visually Verified)
+- **Verdict:** `VERIFIED` (`task-75987`, `172.7s`, `rc=0`, `claude_models: pure=claude-opus-5-6 counts=opus-5-6:20`).
+- **Artifacts:** `scratch/lpi271_claude56/social_infographic/claude56_controlled_audit.png` (`2400x1600 px`, `591,672 B`, SHA-256 `76047a71c2cd7ae2512ef1565e7de45771452710e3c99a2c957142a01f267b64`; staged to `~/Downloads/claude56_controlled_audit.png` and conversation artifact dir), `claude56_controlled_audit.html`, `build.py`, `RECEIPT_INFOGRAPHIC.md`, and `CONTROLLED_DATASET_PRE_TOGGLE.json` (`41` real runs: `31` Maintained 5.6, `7` Silent Switch to 5.5, `3` Silent Switch to Opus 5, `0` Hard Refusals).
+- **Checks:** High-res visual inspection passed (`0` overlaps, `0` clipping, `0` em/en dashes, `0` internal IDs, `0` private repo names, `0` host paths). Opus 5.6 independently caught a category grouping bias and kept both Collatz runs under Number Theory (`1/11` maintained `5.6`, Geometry `3/3`).
+
+### [2026-12-21T22:07:15Z] LPI-272C-ASTRA-MATMUL-VERIFIED-20261221 - Standalone Pure-Init Lean 4 Integer Matrix Multiplication Rank Bounds & Grey 144->139 Sparsity Path (`gpt-6.3-astra`)
+- **Verdict:** `VERIFIED` (`N1`; `task-75950`, `codex` `gpt-6.3-astra`, `846.1s`, `rc=0`, zero fallback).
+- **Artifacts:** `scratch/lpi272_opus56_math/matmul/MatmulRankBounds.lean` (`34,649 B`, SHA-256 `392afd6e4011`), `verify_matmul_schemes.py` (`11,075 B`, SHA-256 `3176cc75f9f3`), `REPORT_LPI272C_MATMUL.md` (`3,263 B`, SHA-256 `284c81552d77`).
+- **Independent Verification (`task-76013`):** `~/.elan/bin/lean` `rc=0`, `imports=0`, `sorry=0`, `axiom_decl=0`, `22` `#guard_msgs` axiom checks (`10` strictly `[]` zero-axiom, `12` `[propext]` only); proves `R(2,2,2)=7`, `R(2,2,1)=4`, general `20p <= 6r` for `<2,2,p>` over `F_2` and `Z`, Strassen, Karatsuba, rank submultiplicativity, and certified `<3,3,3>` rank-23 shear+flip path `144 -> 140 -> 139` (`[]`). Python 3-mode R4 parity (`-I -B`, `-I -O -B`, `-I -B -W error`) byte-identical `88e1d19018504539` (`1838 B`), `0` bare asserts, `0` float calls, `0` em/en dashes; exhausts `576` binary flip vertices x `28^3` unordered basis triples showing unique orbit min `139` in Grey component.
+
+### [2026-12-21T22:11:27Z] LPI-272E-V2-COLLATZ-PARTIAL-VERIFIED-20261221 - Collatz Cycle Obstructions Lean 4 & Exact R4 Verifier (`task-75944`, silent fallback Turn 4 `opus-5-6 -> opus-5-5`)
+- **Verdict:** `VERIFIED_CODE_ARTIFACTS` (`N1`; `task-75944` hit `rc=124` at `960.3s` before writing markdown summary, `models={'claude-opus-5-6': 3, 'claude-opus-5-5': 57}` first_switch Turn 4).
+- **Independent Verification (`task-76023`):** `scratch/lpi272_opus56_math/collatz/CollatzCycleObstructions.lean` (`39,259 B`, SHA-256 `6273c20f02e2`): `~/.elan/bin/lean` `rc=0`, `sorry=0`, `axiom_decl=0`, `76` `#guard_msgs` checks. `verify_collatz_cycles.py` (`9,731 B`, SHA-256 `1234661a5b1d`): 3-mode R4 parity byte-identical `336f1594661ab964`, `0` bare asserts, `25/25` checks passed.
+
+### [2026-12-21T22:11:53Z] LPI-272J-OPUS56-KIRCHHOFF-SCHUR-FOSTER-VERIFIED-20261221 - Standalone Pure-Init Lean 4 Kirchhoff Matrix-Tree, Block Schur/Kron, Weighted Foster & Rayleigh Monotonicity (`100%` Pure `claude-opus-5-6`)
+- **Verdict:** `VERIFIED` (`N1`; `task-75963`, `934.2s`, `rc=0`, `models={'claude-opus-5-6': 45}` `first_switch=None`).
+- **Artifacts:** `scratch/lpi272_opus56_math/kirchhoff/KirchhoffSchurFoster.lean` (`94,729 B`, SHA-256 `be13c49a9e52`), `verify_kirchhoff_foster.py` (`7,851 B`, SHA-256 `b4c496b3f169`), `REPORT_LPI272J_KIRCHHOFF.md` (`5,459 B`, SHA-256 `3df2bdf57ece`).
+- **Independent Verification (`task-76044`):** `~/.elan/bin/lean` `rc=0`, `imports=0`, `sorry=0`, `axiom_decl=0`, **`51/51` `#guard_msgs` strictly `[]` zero-axiom** (`0` `propext`, `0` `Classical.choice`). Proves general block Schur complement det identity & congruence, Kron reduction PSD/symmetry/zero-row-sum preservation, all-size matrix-tree formulas (`K_n`: `n^(n-2)`, `K_{a,b}`: `a^(b-1)b^(a-1)`, wheels `W_n`: `L_{2n}-2`), weighted Foster theorem, Sherman-Morrison, Rayleigh monotonicity, and Platonic solids (`1/2`, `7/12`, `5/12`). Python 3-mode R4 parity byte-identical `e4e05d6ec21f811e` (`90,378` exact checks, `0` floats, `0` bare asserts, `0` em/en dashes).
+
+### [2026-12-21T22:14:21Z] LPI-273-POST-TOGGLE-CONTROL-20261221 - Controlled Post-Toggle Verification After PI Disabled `claude.ai` Auto-Switch (`task-76059`)
+- **Verdict:** `FALSIFIED_HYPOTHESIS_WEB_TOGGLE_STOPS_CLI_FALLBACK` (`rc=0`, `scratch/lpi271_claude56/post_toggle_control/POST_TOGGLE_RESULTS.json`).
+- **Results (`claude -p --model claude-opus-5-6` after PI toggled OFF `switch models when message is flagged` in `claude.ai/settings`):**
+  - `POST_P1_GEOM_GREEN`: `pure=claude-opus-5-6` (`10.1s`, `opus-5-6:2`).
+  - `POST_P4_COLLATZ_AMBER` (1-turn): `pure=claude-opus-5-6` (`18.1s`, `opus-5-6:2`).
+  - `POST_P10_FP_WITT_AMBER` (1-turn): **`SILENT_FALLBACK_DETECTED`** (`22.8s`, `requested=claude-opus-5-6`, `served=claude-opus-5-5`, `first_line=8`, `rc=0`).
+- **Implication:** Disabling the web toggle does NOT stop silent model fallback in `claude -p` CLI (either web-chat-only or cached OAuth/CLI session policy). Our `ext_worker_run.py` telemetry (`claude_models:`) + `--fail-on-fallback` (`rc=4`) remains essential.
+
+### [2026-12-21T22:16:36Z] LPI-274-PREREG-OPEN-GREEN-WAVE1-20261221 - SHA-256 Preregistration: Pure `claude-opus-5-6 --fail-on-fallback` Open Frontier Strikes (`LPI-274A` Brouwer, `LPI-274B` Conway-99)
+- **LPI-274A (`Brouwer's Conjecture`, OPEN `k >= 3`):** prompt SHA-256 `c5e10f0ee9dcba05`; kill-gate: exact counterexample verified by rational Sturm/charpoly OR new general zero-axiom Lean 4 structural theorem (`#guard_msgs` `[]`/`[propext]`) + 3-mode R4 parity.
+- **LPI-274B (`Conway's 99-Graph Problem srg(99,14,1,2)`, OPEN):** prompt SHA-256 `d4070f69f3156541`; kill-gate: standalone zero-axiom Lean 4 subconstituent `84`-vertex bijection `H_1+H_2` & eigenprojection obstruction proofs + exact `int`/`Fraction` R4 verifier + honest N0/N1/N2 accounting.
+- **Also logged:** `Foundation-0/incentre-lattices#137` opened (`ab6749f2747d`, `100%` pure `claude-opus-5-6`, `apros --dupes 0F/0W`, `31/31` guarded `[]` / `127/127` axiom-free).
+
+### [2026-12-21T22:23:29Z] LPI-275-SOP12-AUTO-DISPATCH-20261221 - SOP-12 Auto-Dispatch: `Foundation-0/math0` Matmul PR (`LPI-272C`) + `CrocSwap/integer-mult-bounds` (`kappa`) Frontier Excavation (`LPI-275`)
+- **LPI-272C `Foundation-0/math0` PR:** Auto-dispatched pure `claude-opus-5-6 --fail-on-fallback` packager on `/tmp/math0_matmul_wt` (`SOP-11b` org repo, zero stall). 3rd-party PR choice (`1337isnot1337/matrix-mult-bounds` [no LICENSE] vs `thomasahle/matrix-multiplication`) logged in `cartography/UPSTREAM_PR_QUEUE.md` awaiting PI `SOP-23` sign-off.
+- **LPI-275 (`CrocSwap/integer-mult-bounds` scalar `kappa` frontier):** Auto-dispatched scout (prompt SHA-256 `de3cb69c8b8ee534`) to excavate current record `kappa`, `#5386` status, and next ADD-chain/circuit breakthrough bottleneck.
+
+### [2026-12-21T22:24:00Z] CONTINUUM-PR95-SHIPPED-20261221 - `Foundation-0/continuum#95` Opened (`100%` Pure `claude-opus-5-6`, `51/51 []` Zero-Axiom Kirchhoff/Schur/Foster)
+- **PR:** `https://github.com/Foundation-0/continuum/pull/95` (branch `feat/kirchhoff-schur-foster-zero-axiom`, commit `ae71e3e3875c`, `apros --dupes 0F/0W`, `leanchecker --fresh` PASS on Lean `4.36.0` & `4.37.1`, `90,378` exact R4 Python checks `e65983ccbe33`, temp worktree removed).
+
+### [2026-12-21T22:25:10Z] LPI-272G-ASTRA-DELSARTE-VERIFIED-20261221 - Standalone Pure-Init Lean 4 Delsarte Kissing-Number LP Certificates (`d=3..10, 24`) & Exact R4 Verifier (`gpt-6.3-astra`)
+- **Verdict:** `VERIFIED` (`N1`; `task-76045`, `codex` `gpt-6.3-astra`, `755.2s`, `rc=0`, zero fallback).
+- **Artifacts:** `scratch/lpi272_opus56_math/delsarte/DelsarteKissingBounds.lean` (`36,190 B`, SHA-256 `483d7b33aadd`), `verify_delsarte_kissing.py` (`15,261 B`, SHA-256 `77b61b2a2b23`), `REPORT_LPI272G_DELSARTE.md` (`3,355 B`, SHA-256 `53173e717d42`).
+- **Independent Verification (`task-76129`):** `~/.elan/bin/lean` `rc=0`, `imports=0`, `sorry=0`, `axiom_decl=0`, `72` `#guard_msgs` axiom checks (`17 []` zero-axiom, `55 [propext]` only). Certifies LP upper bounds `d=3..10, 24`: `13, 25, 46, 82, 140, 240, 380, 595, 196560` (sharp at `d=8, 24`), exact dual-distribution optimality, exact `E_8` 240-row complementary slackness, antipodal bounds (`d=5<=42, d=6<=72, d=7<=126`), and forced negative-dot pair bounds for `d=5`. Python 3-mode R4 parity byte-identical `65438813000c66cc`, `0` floats, `0` bare asserts, `0` em/en dashes.
+
+### [2026-12-21T22:26:08Z] LPI-274A-BROUWER-HUB-PEELING-VERIFIED-20261221 - Brouwer's Conjecture Open Frontier Strike: Hub-Peeling Theorems & `2 - sqrt(2)` Non-Split Gap Discovery (`100%` Pure `claude-opus-5-6`)
+- **Verdict:** `VERIFIED` (`N1` pending prior-art search on hub-peeling + non-split gap; `task-76103`, `529.3s`, `rc=0`, `claude_models: pure=claude-opus-5-6 counts=opus-5-6:31`).
+- **Artifacts:** `scratch/lpi274_open_frontier/brouwer/BrouwerSpectralBounds.lean` (`35,901 B`, `811a0d267402`), `probe_brouwer_open.py` (`12,149 B`, `0a917318a144`), `REPORT_LPI274A_BROUWER.md` (`3,533 B`, `630166c9dc01`).
+- **Independent Verification:** `~/.elan/bin/lean` `rc=0`, `imports=0`, `sorry=0`, `axiom_decl=0`, `47` theorems, `20` guards (`1 []`, `19 [propext, Classical.choice, Quot.sound]` from `grind`). Proves general all-`n`, all-`k` `hub_peeling`, `hub_recursion`, `brouwer_k_hubs`, and `brouwer_high_degree_cover`. Python 3-mode R4 parity byte-identical `faa91ba81793b56e`, `0` floats, `0` bare asserts, `0` em/en dashes; `1,636` exact Descartes-certified `(graph, k)` pairs + `107M` C annealing moves finding universal non-split minimizer `K_{k-2} join (C_4 + pendants)` approaching `2 - sqrt(2) ~ 0.5858`.
+
+### 2026-12-21T22:34:00Z - LPI-274B Conway 99-Graph Obstructions Independent Verification (`N1`)
+- **Artifacts:** `scratch/lpi274_open_frontier/conway99/Conway99Obstructions.lean` (`22,422 B`) & `probe_conway99_obstructions.py`
+- **Model provenance:** `claude-opus-5-6` turn 1 -> silent fallback to `claude-opus-5-5` at stream line 242 (post-toggle CLI fallback, documented under `LPI-273`).
+- **Independent Lean 4 check (`task-76162`):** `rc=0`, `imports=0`, `sorry=0`, `axiom_decl=0`, `guards=35`, `zero_ax=35`, `propext_only=0`, `other_ax=0` (`35/35 []` zero-axiom).
+- **Independent 3-mode R4 parity check (`task-76162`):** `rcs=[0, 0, 0]`, `stderr_lens=[0, 0, 0]`, `parity=True`, stdout prefix SHA-256 `8625a19a92749a23`, `bare_assert=0`, `floats=0`, `dashes=0`, `2,733,248` exact checks passed (`log-sha256: c0b6826e5e20c06fb3db0e3a25a2fb0be9fcc182959329cd814d7037cfd87107`).
+- **Scope & Verdict (`Law 4`):** `VERIFIED (N1, exact finite-group character + fix-law screen; excludes prime-order automorphisms consistent with known Conway-99 literature and leaves orders 4, 6, 9 with 1087, 840, 5 surviving configurations respectively)`.
+
+### 2026-12-21T22:38:30Z - Shipped `Foundation-0/math0#302` (Matmul) & `Foundation-0/math0#303` (Delsarte) + `LPI-274A_PRIOR` Law-4 Audit
+- **PR `Foundation-0/math0#302` (LIVE):** branch `feat/matmul-rank-sparsity-zero-import`, commit `53dc26c246ba`, packaged by `codex/gpt-6.2-sol` (`task-76188`), `MatmulRankBounds.lean` `rc=0` on Lean 4.37.1 & 4.36.0 (`22` guards: `10 []`, `12 [propext]`), Python R4 `0/0/0` SHA-256 `88e1d19018504539`, `verify_apros_gate.py --dupes` `0F/0W` on README & PR body; temp worktree `/tmp/math0_matmul_wt` removed.
+- **PR `Foundation-0/math0#303` (LIVE):** branch `feat/delsarte-kissing-lp-zero-import`, commit `759513583094`, packaged by `codex/gpt-6.2-sol` (`task-76194`), `DelsarteKissingBounds.lean` `rc=0` on Lean 4.37.1 & 4.36.0 (`72` guards: `17 []`, `55 [propext]`), Python R4 `0/0/0` SHA-256 `65438813000c66cc`, `verify_apros_gate.py --dupes` `0F/0W` on README & PR body; temp NVMe worktree removed.
+- **Law-4 Prior-Art Audit `LPI-274A_PRIOR` (`task-76189`):** `scratch/lpi274_open_frontier/brouwer/PRIOR_ART_BROUWER_274A.md` (`51L`, SHA-256 `ff8d9359de8c`). Key findings: (1) Brouwer's Conjecture in full was proved in June 2026 by Kothari & Tudose (`arXiv:2606.12197v1`, Theorem 3.1) -> Claim A `N0` for inequality (`N1` for specific quantitative certificate); (2) Claim B exact join-gap invariance `N0` (Cooper 2021 `arXiv:2003.03447` §1, with endpoint correction at `k = h+1`); (3) Claim C `C_4 + p` pendants characteristic polynomial is in Zheng-Chang-Li (2015, Lemma 3.3, `N1` for cone limit `2 - sqrt(2)`), while a sharp universal size-independent lower bound `inf { gap_k(G) : G non-split }` for the ordinary Laplacian (cf. Yuan & Zhang Sep 2026 `arXiv:2609.31355` Remark 4.9 for signless Laplacian) remains unreported in checked literature (`N2` candidate for `LPI-274A2`).
+
+### 2026-12-21T22:43:30Z - LPI-275A `CrocSwap/integer-mult-bounds#8141` Optimal Joint Linear Covers Independent Replay (`N2` finite model / `N0` kappa)
+- **Artifacts:** `scratch/lpi275_crocswap_kappa/strike_a/{Joint.lean,Residual.lean,verify.py,obstruction.py,dual.py,PROOF.md,replay.sh,SHA256SUMS,transitions.bin}`
+- **Author model:** `codex/gpt-6.3-astra` (`task-76156`, elapsed `814.1s`).
+- **Independent Replay (`task-76266`, `rc=0`, `62s`):**
+  - `sha256sum -c SHA256SUMS`: `11/11 OK`.
+  - 3-mode R4 Python (`-I -B`, `-I -O -B`, `-I -B -W error`): PASS, byte-identical, upstream `#8141` cuts & owner checks PASS.
+  - Exact verified gains over `#8141` (`t=4`, Walsh `L=4, q=16`): `p=3` linear tests **`23 -> 19` optimal** (`-17.39%`, saving `4/23` triple incidences/label/side), `p=2` tests **`10 -> 8` optimal**, oriented groups **`184 -> 152`**, Walsh incidences **`108 -> 92`**, free groups **`142,848 -> 140,800`**, `13,824,000` ordered pairs, `65,536` Walsh difference classes (`11,900` broken without triple ownership), all `19` deletions + duplicate + hit-flip + late-owner mutations rejected.
+  - Optimality (`>= 19`): 2 independent exact exhaustive programs (`obstruction.py` `3,850,560` trials / `0` completions; `dual.py` `1,792` extension trials + `4/8` positive controls) + `PROOF.md`.
+  - Lean 4.34.1 `-DwarningAsError=true`: `Joint.size_and_legal` `[]`; `Joint.{covers,separates,ordered_pairs,walsh}` & `Residual.{puncture,tight,noHigh}` `[propext, Quot.sound]`; `Residual.multiplicity` `[propext, Classical.choice, Quot.sound]`.
+- **Gate (`SOP-23`):** Blinded cross-family audit (`qwen/qwen4-max`, read-only snapshot) dispatched before requesting PI sign-off for any 3rd-party `CrocSwap/integer-mult-bounds` PR/comment.
+
+### 2026-12-21T22:50:00Z - LPI-274A2 Sharp Non-Split Brouwer Gap at k=2 (`gap_2(G) > 2 - sqrt(2)`) Provisional Independent Verify (`N2` candidate, PENDING BLINDED REFEREE)
+- **Author model:** `100%` pure `claude-opus-5-6` (`task-76244`, `opus-5-6:29`, `rc=0`, `457.7s`, `--fail-on-fallback`).
+- **Artifacts:** `scratch/lpi274_open_frontier/brouwer/{BrouwerSharpBounds.lean,test_nonsplit_gap.py,REPORT_LPI274A2_NONSPLIT_JOIN.md,work/bfs.cpp}`
+- **Independent Verify (`task-76301`):**
+  - Lean 4.37.1 & Lean 4.36.0: BOTH `rc=0`, `8,466 B`, `0` imports, `0` sorry, `0` axiom_decl (`#guard_msgs` enforces `[propext]`/`[]` only, zero `Classical.choice`).
+  - Python 3-mode R4 (`test_nonsplit_gap.py`): `rcs=[0,0,0]`, `stderr_lens=[0,0,0]`, `parity=True`, SHA-256 `ccc123a1e59c6828`, `bare_assert=0`, `floats=0`, `dashes=0` (checks Steps 2-5 constants exactly, labelled non-split `n=4..6`, search log hash & termination at `m=43`, `887,428` graphs, min non-split `gap_2=0.6100541`).
+- **Gate (`Law 3` / `SOP-29`):** Blinded cross-family adversarial referee audit (`codex/gpt-6.3-astra`, `--read-only` snapshot) dispatched to attack Steps 0-6 (and verify exact-interval requirements for Step 6) before promoting as certified `N2` breakthrough!
+
+### 2026-12-21T22:51:00Z - LPI-275A Blinded Cross-Family Audit (`qwen/qwen4-max`, `task-76279`) -> `PASS_WITH_MINOR_NOTES`
+- **Report:** `verification/reports/LPI275A_BLINDED_AUDIT_QWEN4MAX.md` (zero blocking defects; 19-row optimality lower bound independently reconstructed and confirmed; minor notes on portable replay path and `<= 10` budget in `Residual.lean`; snapshot cleaned up).
+
+### 2026-12-21T22:58:00Z - LPI-274A2 Blinded Referee (`gpt-6.3-astra`) + LPI-274C Frankl Independent Verify (`N1`)
+- **LPI-274A2 Blinded Referee (`codex/gpt-6.3-astra`, `task-76311`, `354.7s`):** Verdict `FIXABLE_GAPS_FOUND` — *"The claimed theorem survives my mathematical audit. I found no counterexample and no fatal algebraic or combinatorial flaw."* Independently reproduced exact Step 6 search totals (`887,428 / 887,428`, empty frontier at `m=43`, min non-split gap `0.610054131486...`). Identified `H = C_8` exact zero pruning margin & `m=19` `1.897e-5` boundary case -> dispatched `LPI-274A3` (`100%` pure Opus 5.6) to replace double-precision Jacobi with exact symmetric integer `LDL^T` Sylvester-inertia certification (`K = D_m R`) + full manuscript `PROOF_NONSPLIT_BROUWER_K2.md`! Report archived to `verification/reports/LPI274A2_BLINDED_REFEREE_ASTRA63.md`; snapshot cleaned.
+- **LPI-274C Frankl Independent Verify (`task-76331`, `100%` pure `claude-opus-5-6` `34/34`, `N1`):**
+  - `FranklUnionClosed.lean` (`37,891 B`): BOTH Lean 4.37.1 & 4.36.0 `rc=0`, `0` imports, `0` sorry (word in comment only), `0` axiom_decl, **`22/22 []` literally zero-axiom** (all-`n` `weighted_averaging`, `poonen_sufficiency` over `[m]+[k]`, 4 minimal 3-set FC certs).
+  - `probe_frankl_open.py`: 3-mode R4 `rcs=[0,0,0]`, `stderr_lens=[0,0,0]`, `parity=True`, SHA-256 `020dbe00160c9cc6`, `bare_assert=0`, `floats=0`, `dashes=0` (brute force `f_min(5,3)=11/16`, `f_min(5,4)=5/6`, partition counts `p(6..8)=11,15,22`).
+
+## 2026-12-21T23:50:00Z | KAIZEN-C115-SHIPPED-PRS-ROUTING-LPI276-PRIV-CORPUS-SYNC (`#8051`, `PRIV=0`, `0` Em/En Dashes)
+- **Shipped PRs & Issues Logged (`0` private content):**
+  - 3rd-party: `CrocSwap/integer-mult-bounds#8142` (`OPEN`, `6e4b1e07cfe4`, 23 -> 19 optimal `p=3` linear covers; `#8141` comment `7930154462` `2026-12-21T23:23:44Z`), `1337isnot1337/matrix-mult-bounds#247` (`OPEN`, NO-LICENSE issue route), `thomasahle/matrix-multiplication#2` (`OPEN`, issue).
+  - Org (`Foundation-0`): `math0#304` (`OPEN`, `60c724f2aeaab958`, Frankl `60/60 []` Lean 4.36/4.37, R4 `020dbe00160c9cc6`), `math0#305` (`OPEN`, `98b713913c23aab3`, Conway-99 `42/42 []` Lean 4.36/4.37, R4 `8625a19a92749a23`), `math0#306` (`OPEN`, `a6218d2a022f5d57`, `LPI-274A3` `N2` sharp non-split Brouwer `k=2` gap `2 - sqrt(2)`, `R2` blinded `gpt-6.3-astra` PASS, 2 micro-defects fixed + byte-identical C++ replay, Lean 4.36/4.37 silent PASS, R4 `703ae1b93dff3721`), `verge#33` (`OPEN`, `dcf10988a89c33a8`, Items 2-3 stacked on `#32`, 3-mode R4 PASS).
+- **Permanent Routing Directive (`2026-12-21`, `model_pareto_db.json` + `PI_IDEAS_LEDGER.md`):** ZERO Codex except `gpt-6.3-astra` (`gpt-6.2-sol`, `gpt-6.1-terra` banned until new Codex release); `claude-sonnet-5-5` for excavation/packaging/PR prep; pure `claude-opus-5-6 --fail-on-fallback` (isolated clean dirs) for open frontier math under permanent `H4`.
+- **Portals, Privacy & Sync:** Verified `LPI-276` (`erdosproblems.ai`, `PI_INBOX.jsonl` L273 `VERIFIED`, indexed as `P781` in `frontier_portals.md`); added split-literal scrub tokens in `compile_aletheia_corpus.py` for relocated private repo name (`#8050`); wove `CONV-C115-01..04` (incl. `S6W5..8` `420/420` Lean, `LPI-269/270` `2,440,392` cum checks, `Tidepool v2.6d` W30-34); rebuilt WebIdx/RAG, patched crystals (`0` loss), ran all gates, and executed `SOP-8` corpus sync (`CORP_PRIV_HITS=0`, `0` secrets, `3x -I` parity).

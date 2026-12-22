@@ -1,0 +1,81 @@
+# Fail-closed admission guard
+
+**Policy values** (my choices, so tune them): 4 slots, a 4 GiB budget per job, a 4 GiB floor, and PSI `some avg10 < 10`. A job is admitted only if:
+
+`MemAvailable >= 4 GiB + (busy_slots + 1) * 4 GiB`
+
+This counts memory that running jobs already use a second time, on purpose. The fourth job therefore needs 20 GiB available.
+
+## 1. State machine
+
+| State | Event or guard | Next state |
+|---|---|---|
+| `INIT` | subreaper set, signal handlers installed | `GATE` |
+| `INIT` | `prctl` fails | `FAULT` (70) |
+| `GATE` | global gate lock acquired | `CHECK` |
+| `CHECK` | free slot, PSI OK, memory OK | `SPAWN` (slot held, gate released) |
+| `CHECK` | any condition false | `DENIED` (75) |
+| `SPAWN` | `exec` succeeds in a new session | `RUNNING` |
+| `RUNNING` | leader exits (observed, **not reaped**) | `TERM` |
+| `RUNNING` | guard gets TERM, INT or HUP | `TERM` |
+| `TERM` | `SIGTERM` to group, 5 s grace elapsed | `KILL` |
+| `KILL` | `SIGKILL` sent to group | `REAP` |
+| `REAP` | `waitpid(-pgid)` returns `ECHILD`, slot closed | `DECIDE` |
+| `DECIDE` | stop requested | `STOPPED` (143) |
+| `DECIDE` | clean exit 0 | `DONE` (0) |
+| `DECIDE` | abnormal exit, at most 3 restarts in 60 s | `GATE` |
+| `DECIDE` | abnormal exit, 4th restart within 60 s | `TRIPPED` (70) |
+
+Any unhandled read, parse or spawn error exits nonzero without admitting. A task stuck in `D` state keeps the guard in `REAP` with the slot held.
+
+Restart semantics are OTP `transient` (only abnormal exits restart) under `one_for_one`. Each guard supervises one child. With several children under one supervisor, only the failed child restarts, but they all share one intensity window.
+
+## 2. Race conditions
+
+**A. Two guards pass the memory check at once.**
+Both read the same `MemAvailable`, and neither child has allocated yet. PSI `avg10` is a lagging average, so it does not catch this either.
+*Fix:* hold a global gate `flock` across counting slots, reading memory and claiming a slot. Charge every held slot its full budget, whatever it has allocated so far. The budget is only a promise unless you also enforce it with cgroup `memory.max`.
+
+**B. The guard dies but its job keeps running.**
+If only the guard holds the slot fd, `SIGKILL` or the OOM killer releases the lock and a replacement over-admits.
+*Fix:* pass the slot fd to the child (`pass_fds`). An `flock` belongs to the open file description, so it stays held while any inheritor keeps it open. Never unlink lock files, because a new inode would allow a second "exclusive" holder. A descendant that closes the fd defeats this, so use a cgroup if jobs are untrusted.
+
+**C. PGID reuse during teardown.**
+If you `wait()` the leader and then call `killpg()`, the group may be empty and the number recycled, so you signal an unrelated group.
+*Fix:* detect exit with `waitid(..., WNOWAIT)`. The unreaped leader pins the PID and PGID until both signals have been sent. Only then reap. `PR_SET_CHILD_SUBREAPER` makes orphaned grandchildren reparent to the guard so it can reap them too.
+
+## 3. Skeleton (25 lines, not executed)
+
+```python
+import ctypes, fcntl, os, signal, subprocess, sys, time; from contextlib import suppress; from pathlib import Path as P
+def lock(n, nb=fcntl.LOCK_NB):
+    fd = os.open(f"{os.environ['XDG_RUNTIME_DIR']}/guard-{n}", os.O_RDWR | os.O_CREAT, 0o600)
+    try: fcntl.flock(fd, fcntl.LOCK_EX | nb); return fd
+    except BlockingIOError: os.close(fd)
+def admit():
+    gate = lock("gate", 0)  # blocking; held only for this check
+    free = [f for i in range(4) if (f := lock(i)) is not None]
+    psi = float(P("/proc/pressure/memory").read_text().split()[1].removeprefix("avg10="))
+    ok = bool(free) and psi < 10 and int(P("/proc/meminfo").read_text().split("MemAvailable:")[1].split()[0]) >= (4 + 4 * (5 - len(free))) << 20  # KiB
+    for f in [gate, *free[ok:]]: os.close(f)  # if ok, keeps free[0]
+    return free[0] if ok else None
+def main(argv, stop=[], starts=[]):
+    if ctypes.CDLL(None).prctl(36, 1, 0, 0, 0): return 70  # PR_SET_CHILD_SUBREAPER
+    for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP): signal.signal(s, lambda *_: stop.append(1))
+    while not stop and (slot := admit()) is not None:
+        p = subprocess.Popen(argv, start_new_session=True, pass_fds=(slot,))
+        while not (r := os.waitid(os.P_PID, p.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)) and not stop: time.sleep(0.2)
+        os.killpg(p.pid, signal.SIGTERM); time.sleep(5); os.killpg(p.pid, signal.SIGKILL)
+        with suppress(ChildProcessError), os.fdopen(slot):  # closes slot after reaping
+            while os.waitpid(-p.pid, 0): pass
+        if stop or (r.si_code, r.si_status) == (os.CLD_EXITED, 0): return 143 if stop else 0
+        if len(starts := [t for t in starts if time.monotonic() - t < 60] + [time.monotonic()]) > 3: return 70
+    return 143 if stop else 75
+sys.exit(main(sys.argv[1:]))
+```
+
+## Limits of the skeleton
+
+- **Fixed grace:** it always waits 5 s, even if the group is already empty. To exit early, scan `/proc/*/stat` for non-zombie members of the group.
+- **Escapes:** a descendant that calls `setsid()` leaves the process group. For real containment, run each job in a cgroup v2 scope and use `cgroup.kill`.
+- **Restart history:** it lives in memory. If systemd or another parent restarts the guard, the 3-per-60 s window resets, so limit that layer too (`StartLimitBurst=`).

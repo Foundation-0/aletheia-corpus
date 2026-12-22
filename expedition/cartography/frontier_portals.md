@@ -6546,6 +6546,10 @@ Source inventory and deep-inspection receipts: `scratch/lpi206_ml_campaign/savan
 - **Provenance & Verifier:** `https://github.com/Foundation-0/math0/pull/301`; `scratch/math0_pr301/verify_math0_pr301_indep.py` (`9d4df1790126`, `83` exact `int`/`Fraction` checks PASS, 3-mode R4 `ec47895cd66e43d9`), `SOP27_WHY_PEEL_MATH0_PR301.md` (`df13ac152b8c`), `RECEIPT_SOP27_MATH0_PR301.md` (`7b050f5dbe0d`, `em=0 en=0`).
 - **Verified Finding & Review:** Within the stated certificate system, `e(0) = 75` is globally sharp (`19 * 1031 * 211815584 * 4000 * 2304 * 513 = 19,616,883,228,635,332,608,000`, `3.85%` over `2^74`), with derived necessary leading lower slope `235/21` (`11.190476...`). Public `apros`-gated review (`0F/0W`) posted at `https://github.com/Foundation-0/math0/pull/301#issuecomment-7923583638`.
 
+### Portal 781 (`LPI-276`: `erdosproblems.ai` / Plasma AI 7 Solved Erdos Problems, `2026-12-21`, `K-11` / `SOP-19/27`, `N0` External)
+- **Provenance & Receipts:** `https://erdosproblems.ai/about`, `https://erdosproblems.ai/problems`, `https://github.com/plasma-ai/erdos` (`#361, #535, #1017, #1132, #1160, #1162, #1163`, Apache-2.0, Lean/Mathlib `v4.35.0..v4.36.0`); `scratch/lpi276_erdos_ai/{ERDOS_AI_SUMMARY,SOP27_WHY_PEEL_ERDOS_AI,ERDOS_AI_FULL_REPORT}.md`; `PI_INBOX.jsonl` line 273 (`VERIFIED`).
+- **Key Operators & Open Gap:** Valuation meet (`#535`), incidence LP dual + graphon compactness (`#1017`), sine rigidity + Baire (`#1132`), `G -> G x C_2` + odd-part/Higman/CFSG (`#1160`, 4 named Lean hypotheses still open), orbit-block conditioned Poisson (`#1162/#1163`). N0 strike proposals: `#1160` scalar cutoff + `smallOddPartOrders`, `#539` valuation encoding, `#1017` interval-cert Laplacian quotient test.
+
 - **[2026-12-21T13:59:07Z] LPI-140 Delta Sweep (Iteration 23, compact log):** `formal-conjectures` open_total=1,644 (delta -1,124 vs 2,768), 6 new commits, 6 newly merged PRs; `atlas-lean` open_total=24,512 (delta -2,866 vs 27,378), 40 newly merged PRs. **Collision alerts: 0.** Next watermark `2026-12-21T13:59:07Z`. Source: `scratch/portal_watch/LATEST_DELTA_SUMMARY.md`. Detailed entry: Portal 763 above.
 
 ### Portal LPI-256 (2026-12-21T14:46:39Z) | OpenAI Breakthrough: Hamiltonian Formulation of Chiral Lattice Gauge Theories
@@ -6564,3 +6568,9 @@ Source inventory and deep-inspection receipts: `scratch/lpi206_ml_campaign/savan
 - `https://openai.com/index/gpt-ada-physics/`
 - `https://github.com/openai/jillclimb`
 - **Status:** Dispatched zero-skim dual-shard excavation (`LPI-257A` stat-mech/Ada/jillclimb/2612.30255; `LPI-257B` chorus-grad + 3 arXiv HTML papers).
+
+### Portal LPI-276 (2026-12-21) | erdosproblems.ai Plasma AI 7 solved Erdos problems (#361, #535, #1017, #1132, #1160, #1162, #1163)
+- `https://erdosproblems.ai/about`
+- `https://erdosproblems.ai/problems`
+- `https://github.com/plasma-ai/erdos`
+- **Status:** Excavated (public only). Turn-0 interposition done, SOP-27 Why-Peel done, #1160 Lean gap mapped. See `scratch/lpi276_erdos_ai/`.

@@ -618,3 +618,35 @@ Audit receipt: `scratch/ext_pr_teorth_opt/RECEIPT.md`. All three URLs returned H
 
 - **QUEUED_FOR_PI_SIGNOFF — lxe/q4x:** `quant/quantize_trellis.py` Cholesky retry uses chained boolean indexing and modifies a copy. CPU PyTorch repro: diag `[1,-0.1]` remains unchanged after +0.15; direct in-place diagonal update restores positive definiteness. Add mixed-batch regression; check branch overlap before submission.
 - **QUEUED_FOR_PI_SIGNOFF — lxe/qfnx:** cache key omits source/calibration and quantizer parameters, and equal-size cache files are accepted; stale results possible. Reproduce end-to-end and fingerprint inputs/config before PR. No PR submitted.
+
+### 2026-12-21T21:14Z - Claude Opus 5.6 (`LPI-271`) Systems & Compiler Audits (`SOP-23` Zero-Drop Capture)
+- **`Foundation-0/verge` (`AUDIT_VERGE_DAG_OPUS56.md`):**
+  1. **P0 Soundness (Merge First):** Close live `DI-1` gate hole in `verge/lean_axiom_auditor.py:500-503` (enforce `efTotal < baseTotal`, per-theorem axiom subset matching by name + statement digest, include private/synthesized theorems & local `def` bodies).
+  2. **P1 Scientific Integrity:** Hash-cons `ProofDAG` `(op, args)` in `verge/ef_compression.py:121-129` (removes un-interned `VAR` duplication; exact interned ratio `53.4x` at `N=10`, `76.1x` at `N=12`, still clears `10x` kill gate) + charge opcode/pointer/literal bits.
+  3. **P1 Falsifiability:** Make synthetic oracles falsifiable (`reverse_math.py:36-42` real axiom matching rejecting `0=1`; `ef_compression.py:343-348` full adjacent transpositions; real bounded factoring search on nulls) + fix `KeyError: 'unused_hypotheses'` in `verify-physics-conservation-braid.yml:76`.
+  4. **P1 Major `Delta_K` Unlock (Post-1/2/4):** Library-wide shared interning table + recursive `stripMData` + closed-subterm greedy factoring + shared-closure reuse metric (`lean_axiom_auditor.py:58-60, 132-137, 363-367`).
+- **`aletheia-research` plugin (`AUDIT_ALETHEIA_SYS_OPUS56.md`):**
+  - Fix Hazards 1-5 + P2 inode check in `host_resource_guard.py` & `ext_worker_run.py` (`P0` `pass_fds` lock survival + SIGTERM/SIGINT teardown, `P1` bounded D-state `nvidia-smi` wait, `P1` SIGTERM spawn/teardown race, `P1` `LOCK_SH` read-only probes, `P1` atomic single-read receipt + `STALE`/`PARTIAL?`, `P2` post-flock inode check). Staged in `scratch/lpi271_claude56/hardening_stage/`.
+
+### 2026-12-21 · LPI-272C · Matrix-Multiplication Upstream Triage (`SOP-23` PI Sign-Off Required for 3rd-Party PRs)
+- **`1337isnot1337/matrix-mult-bounds`:** Not a fork; `0` Lean files, `0` scheme tables, `0` nnz/flip-graph work; **NO `LICENSE` file** (`0` prior `ahrazzle` PRs). Flagged for license inquiry before any 3rd-party PR.
+- **`thomasahle/matrix-multiplication` (`Apache-2.0`):** Already proves `R(2,2,2)=7` in Lean/Mathlib; missing `<3,3,3>` `144->140->139` certified shear+flip path & `576`-vertex component optimality check. Staged first in our org repo `Foundation-0/math0` (`feat/matmul-rank-sparsity-zero-import`).
+- **`CrocSwap/integer-mult-bounds` (`Apache-2.0`, forked by `1337isnot1337`):** Scalar integer multiplication (`kappa`), NOT matmul; `ahrazzle` has 5 merged PRs (`#5349,#5350,#5385,#7540,#7543`) + open `#5386`. Dispatched dedicated `LPI-275` scout.
+
+### UPQ-275A | `CrocSwap/integer-mult-bounds` (3rd-Party Public, builds on PR `#8141`)
+- **Status:** `INDEPENDENTLY_VERIFIED_PENDING_BLINDED_AUDIT_AND_PI_SIGNOFF` (`SOP-23`)
+- **Finding (`N2` finite linear-cover model / `N0` asymptotic kappa):** Optimal joint linear covers for `t=4` (`p=3`: `23 -> 19` proven optimal `-17.39%`; `p=2`: `10 -> 8` proven optimal; Walsh incidences `108 -> 92`; oriented triple groups `184 -> 152`), Lean 4.34.1 kernel-checked (`Joint.lean`, `Residual.lean`) + 2 independent exhaustive optimality checkers (`obstruction.py`, `dual.py`) + `PROOF.md`, passing upstream `#8141` cuts and owner checkers.
+- **License / Target check:** `CrocSwap/integer-mult-bounds` is public MIT/Apache (verify exact LICENSE before PR), `ahrazzle` has 5 prior merged PRs (`#5349,#5350,#5385,#7540,#7543`).
+- **Artifacts:** `scratch/lpi275_crocswap_kappa/strike_a/` (`SHA256SUMS` 11/11 OK, `task-76266` replay PASS).
+
+### Cycle 115 Shipped PRs & Issues Log (`2026-12-21`, `#8051`, Strictly Public, `0` Em/En Dashes)
+- **3rd-Party Upstream (PI `SOP-23` Executed):**
+  - `https://github.com/CrocSwap/integer-mult-bounds/pull/8142` (`OPEN`, head `6e4b1e07cfe470d2a1347fe40caae7eea156b414`): *Research: optimal joint linear covers for 4-bit masked rectangles (23 -> 19)* (`LPI-275A`, `qwen4-max` blinded audit `PASS_WITH_MINOR_NOTES`, `SHA256SUMS` 11/11 OK); companion comment on `#8141` at `https://github.com/CrocSwap/integer-mult-bounds/pull/8141#issuecomment-7930154462` (`2026-12-21T23:23:44Z`).
+  - `https://github.com/1337isnot1337/matrix-mult-bounds/issues/247` (`OPEN`): *Lean certificates for integer matrix multiplication schemes and a small flip component* (`LPI-272C`, issue filed per NO-LICENSE gate).
+  - `https://github.com/thomasahle/matrix-multiplication/issues/2` (`OPEN`): *Integer certificates for 15-product rectangular multiplication and Grey support reduction* (`LPI-272C`).
+- **Org Repos (`Foundation-0/*`):**
+  - `https://github.com/Foundation-0/math0/pull/304` (`OPEN`, head `60c724f2aeaab958d653bd8e746482fc7ae03265`): Frankl union-closed sets (`60/60 []` zero-axiom Lean 4.36/4.37, 3-mode R4 `020dbe00160c9cc6`, `apros 0F/0W`).
+  - `https://github.com/Foundation-0/math0/pull/305` (`OPEN`, head `98b713913c23aab33256c1ece1a0be8dc6f829e4`): Conway-99 graph obstructions (`42/42 []` zero-axiom Lean 4.36/4.37, 3-mode R4 `8625a19a92749a23`, `apros 0F/0W`).
+  - `https://github.com/Foundation-0/math0/pull/306` (`OPEN`, head `a6218d2a022f5d57f7b86bc587f6975ffab880f5`): `LPI-274A3` `N2` sharp non-split Brouwer `k=2` gap `2 - sqrt(2)` (`R2` blinded `gpt-6.3-astra` PASS, 2 micro-defects fixed + byte-identical C++ replay, Lean 4.36/4.37 silent PASS, 3-mode R4 `703ae1b93dff3721`).
+  - `https://github.com/Foundation-0/verge/pull/33` (`OPEN`, head `dcf10988a89c33a8862eb5f1f7d3f20408d551d4`): Items 2-3 stacked on `#32` (hash-consed `ProofDAG` bit accounting, library-wide Lean interning, closed-subterm factoring; 3-mode R4 PASS).
+- **Prior Batch CI Verified (`PR_CI_STATUS_LATEST.md`, 2026-12-21T23:03Z, all `MERGEABLE`):** `math0#302` (`6/6`), `math0#303` (`4/4`), `verge#32` (`1/1`), `incentre-lattices#137` (`8/8`), `continuum#95` (`38/39`, Pages deploy skipped).
