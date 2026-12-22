@@ -1,138 +1,307 @@
-# Delta Report — generated 2026-12-22T05:59:12Z (baseline 2026-12-22T03:59:03Z)
+# LPI-140 Delta Report — 2026-12-22T07:59:52Z
+Baseline (since): `2026-12-22T05:59:12Z`
 
 ## google-deepmind/formal-conjectures
-- New commits on main since baseline: **0** (latest SHA d4399c975595)
-- Newly merged PRs: **0**
-- Open PRs updated since baseline: **16** (showing up to 100)
-- Total open PRs: **1634** (prev 13, delta +1621)
+- New commits on main: **0**
+- Newly merged PRs: **0** (showing up to 40)
+- Open PRs updated since baseline: **52** (cap 100)
+- Total open PRs: **1681** (prev 1634, delta +47)
 
 ### New commits
 
 ### Newly merged PRs
 
-### Open PRs updated since baseline (top 40 shown)
-- #10735 upd 2026-12-22T05:56:56Z tunaovul: feat(ErdosProblems/552): add Parsons' theorems as solved variants
-- #10742 upd 2026-12-22T05:56:53Z tunaovul: feat(ErdosProblems/1052): add the v_2(n) <= 6 classification as a solved variant
-- #11025 upd 2026-12-22T05:37:20Z ohhyeongeun: feat(Wikipedia): add basic API lemmas and tests for word-representable graphs
-- #11114 upd 2026-12-22T05:32:07Z AIandLabor: feat(Wikipedia/PiltzDivisorProblem): formalize the Piltz divisor problem
-- #11113 upd 2026-12-22T05:28:29Z AIandLabor: feat(Wikipedia/WolstenholmeConverse): formalize the converse of Wolstenholme's theorem
-- #10156 upd 2026-12-22T05:18:37Z SatoriYoukai: feat(OEIS/153330): cite a solution of conjecture 2
-- #11112 upd 2026-12-22T05:06:00Z AIandLabor: feat(Wikipedia/ShalevCommutator): formalize Shalev's conjecture on commutators in SL_n(Z_p)
-- #11111 upd 2026-12-22T05:05:59Z AIandLabor: feat(Wikipedia/PrimeQuadruplets): formalize the prime quadruplet conjecture
-- #11110 upd 2026-12-22T05:01:23Z AIandLabor: feat(Wikipedia/OctalGamePeriodicity): formalize Guy's periodicity problem for finite octal games
-- #11109 upd 2026-12-22T05:01:18Z AIandLabor: feat(OEIS/3415): formalize the Ufnarovski–Åhlander conjecture on cycles of the arithmetic derivative
-- #10928 upd 2026-12-22T04:45:39Z rosewei201796: feat(WrittenOnTheWallII): mark Conjecture 384b as solved and cite solution
-- #10614 upd 2026-12-22T04:45:06Z 0thernes: feat(ErdosProblems/142): add Real.ExpLogExpr Hardy-field AST and anti-trivialization variants
-- #11107 upd 2026-12-22T04:44:10Z AIandLabor: feat(Wikipedia/IntegralSumTree): formalize Chen's integral sum tree conjecture
-- #11106 upd 2026-12-22T04:43:36Z AIandLabor: feat(Wikipedia/SuperEdgeMagicTree): formalize the super edge-magic tree conjecture
-- #11104 upd 2026-12-22T04:25:11Z AIandLabor: feat(Wikipedia/TriangularBilliards): formalize the periodic billiard path problem for triangles
-- #11103 upd 2026-12-22T04:20:50Z AIandLabor: feat(Wikipedia/ThrackleConjecture): formalize Conway's thrackle conjecture
+### Open PRs updated since baseline
+- #11161 (upd 2026-12-22T07:52:54Z, created 2026-12-22T07:52:23Z) feat(Wikipedia/LucasCarmichaelNumber): formalize the question of numbers that are both Lucas-Carmichael and Carmichael (@AIandLabor)
+- #11160 (upd 2026-12-22T07:52:51Z, created 2026-12-22T07:52:21Z) feat(Wikipedia/SublimeNumber): formalize the question of odd sublime numbers (@AIandLabor)
+- #11159 (upd 2026-12-22T07:50:27Z, created 2026-12-22T07:49:55Z) feat(Wikipedia/DiskCoveringProblem): formalize the disk covering problem (@AIandLabor)
+- #4558 (upd 2026-12-22T07:42:41Z, created 2026-07-23T00:51:36Z) feat(KageyProblems): 13 (@DomTheDeveloper)
+- #11158 (upd 2026-12-22T07:42:36Z, created 2026-12-22T07:42:06Z) feat(Wikipedia/TammesProblem): formalize the Tammes problem (@AIandLabor)
+- #11157 (upd 2026-12-22T07:38:24Z, created 2026-12-22T07:37:54Z) feat(Wikipedia/HighlyAbundantNumber): formalize the conjecture that highly abundant numbers greater than 10 are practical (@AIandLabor)
+- #11156 (upd 2026-12-22T07:38:23Z, created 2026-12-22T07:37:51Z) feat(Wikipedia/PerfectTotientNumber): formalize the question on perfect totient numbers of the form 3^k p (@AIandLabor)
+- #11155 (upd 2026-12-22T07:28:09Z, created 2026-12-22T07:28:03Z) feat(ErdosProblems/654): mark the one-third bound in part (ii) as solved (@dawncx0825)
+- #11154 (upd 2026-12-22T07:18:07Z, created 2026-12-22T07:17:36Z) feat(Wikipedia/CapSet): formalize the cap set problem (@AIandLabor)
+- #11153 (upd 2026-12-22T07:18:06Z, created 2026-12-22T07:17:33Z) feat(Wikipedia/Superpermutations): formalize the superpermutation problem (@AIandLabor)
+- #11151 (upd 2026-12-22T07:15:34Z, created 2026-12-22T07:15:00Z) feat(Wikipedia/SociableNumber): formalize the question of sociable numbers of order 3 (@AIandLabor)
+- #11152 (upd 2026-12-22T07:15:33Z, created 2026-12-22T07:15:03Z) feat(Wikipedia/DoubleMersennePrime): formalize the double Mersenne prime conjecture (@AIandLabor)
+- #11147 (upd 2026-12-22T07:09:05Z, created 2026-12-22T06:41:35Z) chore(Wikipedia/TarskiExponentialFunctionProblem): link the Palomar entry for `tarski_exponential_function_problem` (@barislabs)
+- #11142 (upd 2026-12-22T07:08:57Z, created 2026-12-22T06:41:16Z) chore(Wikipedia/FermatCatalanConjecture): link the Palomar entry for `fermat_catalan` (@barislabs)
+- #11141 (upd 2026-12-22T07:08:50Z, created 2026-12-22T06:41:12Z) chore(Wikipedia/Hall): link the Palomar entry for `weak_hall_conjecture` (@barislabs)
+- #11136 (upd 2026-12-22T07:08:41Z, created 2026-12-22T06:40:53Z) chore(Wikipedia/Catalan): link the Palomar entry for `pillais_conjecture` (@barislabs)
+- #11127 (upd 2026-12-22T07:08:33Z, created 2026-12-22T06:40:17Z) chore(Wikipedia/Buchi): link the Palomar entry for `buchi_problem` (@barislabs)
+- #11124 (upd 2026-12-22T07:07:33Z, created 2026-12-22T06:40:05Z) chore(ErdosProblems/324): link the Palomar entry for `erdos_324` (@barislabs)
+- #11025 (upd 2026-12-22T06:50:28Z, created 2026-12-21T04:16:20Z) feat(Wikipedia): add basic API lemmas and tests for word-representable graphs (@ohhyeongeun)
+- #11150 (upd 2026-12-22T06:48:54Z, created 2026-12-22T06:48:27Z) feat(Wikipedia/KobonTriangleProblem): formalize the Kobon triangle problem (@AIandLabor)
+- #11149 (upd 2026-12-22T06:48:52Z, created 2026-12-22T06:48:25Z) feat(Wikipedia/KusnerConjecture): formalize Kusner's conjecture on equilateral sets in L1 spaces (@AIandLabor)
+- #11148 (upd 2026-12-22T06:45:46Z, created 2026-12-22T06:45:19Z) chore(ErdosProblems/1144): link the Palomar entry for `erdos_1144` (@barislabs)
+- #11146 (upd 2026-12-22T06:42:03Z, created 2026-12-22T06:41:32Z) chore(ErdosProblems/267): link the Palomar entry for `erdos_267` (@barislabs)
+- #11145 (upd 2026-12-22T06:42:00Z, created 2026-12-22T06:41:28Z) chore(ErdosProblems/436): link the Palomar entry for `erdos_436.parts.ii` (@barislabs)
+- #11144 (upd 2026-12-22T06:41:59Z, created 2026-12-22T06:41:24Z) chore(ErdosProblems/1127): link the Palomar entry for `erdos_1127.variants.davies` (@barislabs)
+- #11143 (upd 2026-12-22T06:41:50Z, created 2026-12-22T06:41:20Z) chore(ErdosProblems/509): link the Palomar entry for `erdos_509` (@barislabs)
+- #11140 (upd 2026-12-22T06:41:43Z, created 2026-12-22T06:41:08Z) chore(HilbertProblems/5): link the Palomar entry for `hilbert_fifth_problem` (@barislabs)
+- #11139 (upd 2026-12-22T06:41:36Z, created 2026-12-22T06:41:05Z) chore(HilbertProblems/5): link the Palomar entry for `hilbert_smith_conjecture` (@barislabs)
+- #11138 (upd 2026-12-22T06:41:33Z, created 2026-12-22T06:41:01Z) chore(ErdosProblems/291): link the Palomar entry for `erdos_291.variants.wu_yan` (@barislabs)
+- #11137 (upd 2026-12-22T06:41:28Z, created 2026-12-22T06:40:57Z) chore(ErdosProblems/367): link the Palomar entry for `erdos_367.parts.i` (@barislabs)
+- #11135 (upd 2026-12-22T06:41:20Z, created 2026-12-22T06:40:49Z) chore(ErdosProblems/521): link the Palomar entry for `erdos_521` (@barislabs)
+- #11134 (upd 2026-12-22T06:41:17Z, created 2026-12-22T06:40:45Z) chore(ErdosProblems/757): link the Palomar entry for `erdos_757` (@barislabs)
+- #11133 (upd 2026-12-22T06:41:13Z, created 2026-12-22T06:40:41Z) chore(ErdosProblems/895): link the Palomar entry for `erdos_895.variants.hindman` (@barislabs)
+- #11132 (upd 2026-12-22T06:41:06Z, created 2026-12-22T06:40:37Z) chore(Arxiv/2608.27697/DiophantineTriangularNumbers): link the Palomar entry for `infinite_sporadic_no_triangular_pair` (@barislabs)
+- #11131 (upd 2026-12-22T06:41:03Z, created 2026-12-22T06:40:33Z) chore(Arxiv/2605.14229/LinearMultiplicityRulers): link the Palomar entry for `lm_diameter_attains_gap_bound` (@barislabs)
+- #11130 (upd 2026-12-22T06:40:58Z, created 2026-12-22T06:40:29Z) chore(ErdosProblems/1032): link the Palomar entry for `erdos_1032.variants.five` (@barislabs)
+- #11129 (upd 2026-12-22T06:40:55Z, created 2026-12-22T06:40:25Z) chore(Wikipedia/ColossallyAbundantNumber): link the Palomar entry for `alaoglu_erdos_prime_powers_rational_conjecture` (@barislabs)
+- #11128 (upd 2026-12-22T06:40:51Z, created 2026-12-22T06:40:22Z) chore(ErdosProblems/208): link the Palomar entry for `erdos_208.parts.i` (@barislabs)
+- #11126 (upd 2026-12-22T06:40:42Z, created 2026-12-22T06:40:13Z) chore(ErdosProblems/935): link the Palomar entry for `erdos_935.parts.i`, `erdos_935.parts.iii` (@barislabs)
+- #11125 (upd 2026-12-22T06:40:38Z, created 2026-12-22T06:40:09Z) chore(ErdosProblems/778): link the Palomar entry for `erdos_778.variants.clique_succ`, `erdos_778.variants.clique_add_three`, `erdos_778.variants.clique_density`, `erdos_778.variants.biased_four` (@barislabs)
+- #11123 (upd 2026-12-22T06:40:35Z, created 2026-12-22T06:40:01Z) chore(OEIS/402155): link the Palomar entry for `opposite_landing_counts` (@barislabs)
+- #11122 (upd 2026-12-22T06:40:27Z, created 2026-12-22T06:39:57Z) chore(GreensOpenProblems/69): link the Palomar entry for `green_69` (@barislabs)
+- #11121 (upd 2026-12-22T06:40:26Z, created 2026-12-22T06:39:53Z) chore(WrittenOnTheWallII/GraphConjecture298): link the Palomar entry for `conjecture298` (@barislabs)
+- #11120 (upd 2026-12-22T06:40:08Z, created 2026-12-22T06:39:36Z) chore(ErdosProblems/264): link the Palomar entry for `erdos_264.variants.ko_tao_pos` (@barislabs)
+- #11119 (upd 2026-12-22T06:28:16Z, created 2026-12-22T06:27:47Z) feat(Wikipedia/ZumkellerNumber): formalize the even Zumkeller / half-Zumkeller question (@AIandLabor)
+- #11118 (upd 2026-12-22T06:28:12Z, created 2026-12-22T06:27:44Z) feat(Wikipedia/RuthAaronPair): formalize the Ruth-Aaron pair infinitude questions (@AIandLabor)
+- #11117 (upd 2026-12-22T06:27:30Z, created 2026-12-22T06:27:01Z) feat(Wikipedia/TalagrandCombinatorics): formalize Talagrand's combinatorics problem (@AIandLabor)
+- #10680 (upd 2026-12-22T06:27:10Z, created 2026-12-16T20:32:55Z) feat(ErdosProblems/117): relate the exact profile to the least cover bound (@CombinatoricsMada)
+- #11116 (upd 2026-12-22T06:18:59Z, created 2026-12-22T06:18:27Z) feat(ErdosProblems/643): add the exact formula for every n ≥ 2t+1 as a solved variant (@tunaovul)
+- #11115 (upd 2026-12-22T06:07:55Z, created 2026-12-22T06:07:22Z) feat(Wikipedia/MapFolding): formalize the map folding enumeration problem (@AIandLabor)
+- #10742 (upd 2026-12-22T06:05:59Z, created 2026-12-18T01:56:04Z) feat(ErdosProblems/1052): add the v_2(n) <= 6 classification as a solved variant (@tunaovul)
+- #10650 (upd 2026-12-22T06:05:36Z, created 2026-12-16T02:50:55Z) feat(ErdosProblems/132): prove the four-point counterexample (@barislabs)
 
 ## facebookresearch/atlas-lean
-- New commits on main since baseline: **0** (latest SHA e3648d35d4c9)
-- Newly merged PRs: **0**
-- Open PRs updated since baseline: **200** (showing up to 200)
-- Total open PRs: **24021** (prev 1746, delta +22275)
+- New commits on main: **0**
+- Newly merged PRs: **0** (showing up to 40)
+- Open PRs updated since baseline: **200** (cap 200)
+- Total open PRs: **24022** (prev 24021, delta +1)
 
 ### New commits
 
 ### Newly merged PRs
 
-### Open PRs updated since baseline (top 40 shown)
-- #48971 upd 2026-12-22T05:59:07Z CharlesArnal: A real quadratic Stark–Heegner candidate of discriminant 101 at level eleven
-- #48974 upd 2026-12-22T05:59:03Z CharlesArnal: Choose between centered and tail shortfall probes at a prescribed spacing
-- #45753 upd 2026-12-22T05:58:27Z neelsomani: Biology: state the full conditionals of the multiple-trait Bayesian LASSO
-- #37628 upd 2026-12-22T05:58:23Z CharlesArnal: Diameters of zero-divisor graphs under content extensions
-- #41307 upd 2026-12-22T05:58:03Z CharlesArnal: Realize optimal success quotas simultaneously for all cyclic seed-window lengths
-- #59536 upd 2026-12-22T05:57:45Z akiezun: [analysis] Identify spatial limits of classical Dirichlet data by their left primitives
-- #53077 upd 2026-12-22T05:57:43Z akiezun: Expand the nonvanishing of top local cohomology of a Noetherian local ring
-- #45240 upd 2026-12-22T05:57:40Z neelsomani: Expand FLAMBE learns low-rank MDP models
-- #45116 upd 2026-12-22T05:57:38Z neelsomani: Expand transfer of expansions at several dominant singularities
-- #45134 upd 2026-12-22T05:57:36Z neelsomani: Expand monomial encoding of finite boundary heights
-- #37623 upd 2026-12-22T05:57:34Z CharlesArnal: Clearing denominators in a finite family
-- #61124 upd 2026-12-22T05:57:33Z akiezun: [logic] Add empty-TBox lower bounds for eventuality-only and next-only branching-time ALC
-- #44505 upd 2026-12-22T05:57:32Z neelsomani: State: Phase transition in the optimal per-capita incentive
-- #45272 upd 2026-12-22T05:57:31Z neelsomani: Expand minimax-optimal episodic regret without burn-in
-- #58150 upd 2026-12-22T05:57:29Z Paul-Antoine-Bonin: Expand undecidability of the logic of subintervals over discrete orders
-- #36568 upd 2026-12-22T05:57:29Z CharlesArnal: Polynomial models for localization
-- #42727 upd 2026-12-22T05:57:26Z CharlesArnal: The quotient of two regular holomorphic equations for a hypersurface
-- #42720 upd 2026-12-22T05:57:24Z CharlesArnal: The logarithmic term of the modulus at a zero or pole
-- #45407 upd 2026-12-22T05:57:22Z neelsomani: Expand PAC-Bayes bound (McAllester form)
-- #61094 upd 2026-12-22T05:57:19Z akiezun: [biology] Define host-versus-tumor STING knockout contrasts in melanoma
-- #60549 upd 2026-12-22T05:57:17Z toskua: Receive published submodule quotient rows and connecting maps in Main
-- #61126 upd 2026-12-22T05:57:15Z akiezun: [analysis] Add the inner-product scaling law for complex multiplication
-- #38244 upd 2026-12-22T05:57:12Z CharlesArnal: Expander credits: cite Hoory–Linial–Wigderson bare; add Vadhan and Levin–Peres
-- #61118 upd 2026-12-22T05:57:10Z akiezun: [representationtheory] Add iterated Hecke stacks and Grassmannian factorization
-- #61102 upd 2026-12-22T05:57:08Z akiezun: [biology] Add the least-element encoding of coalescent partitions
-- #61086 upd 2026-12-22T05:57:06Z akiezun: [settheory] Add compatibility and normality of pre-extender components
-- #61125 upd 2026-12-22T05:57:04Z akiezun: [computerscience] Explain tag preservation in the linear-order query reduction
-- #61070 upd 2026-12-22T05:57:00Z akiezun: [numbertheory] Detail the Frobenius lattice steps in the proof of graded purity
-- #24387 upd 2026-12-22T05:56:58Z knz2026: [Biology] Add a biochemistry page on the temperature optimum of an enzyme with reversible unfolding
-- #61119 upd 2026-12-22T05:56:55Z akiezun: [probability] Add FedAvg cohort averaging and gradient drift lemmas
-- #42814 upd 2026-12-22T05:56:53Z CharlesArnal: The symmetric coefficients of a sheet component extend across the discriminant
-- #45713 upd 2026-12-22T05:56:51Z neelsomani: Prove Fokker–Planck equation for a population of leaky integrate-and-fire neurons
-- #42816 upd 2026-12-22T05:56:51Z CharlesArnal: Finite sheets off a discrete set for an irreducible Weierstrass plane curve
-- #42810 upd 2026-12-22T05:56:49Z CharlesArnal: The zero set of a component factor is the closure of its sheets
-- #61130 upd 2026-12-22T05:56:46Z akiezun: [analysis] Record the Möbius group under composition
-- #61122 upd 2026-12-22T05:56:44Z akiezun: [biology] Distinguish pooled allele counts from the random-mating baseline
-- #38417 upd 2026-12-22T05:56:42Z CharlesArnal: Prove the internal congruence for (4,9)-regular partitions
-- #61067 upd 2026-12-22T05:56:39Z akiezun: [biology] Add eventual biomass persistence for the single-species chemostat
-- #61117 upd 2026-12-22T05:56:37Z akiezun: [algebra] Add binomial expansion and divisibility lemmas for congruence preservation
-- #61127 upd 2026-12-22T05:56:35Z akiezun: [logic] Define the finite chain models underlying the Q¹K counterexample
+### Open PRs updated since baseline
+- #38216 (upd 2026-12-22T07:59:23Z, created 2026-12-11T21:17:46Z) The regular locus and pure dimension of the plane cusp (@CharlesArnal)
+- #48862 (upd 2026-12-22T07:58:58Z, created 2026-12-13T10:33:37Z) Determine the hidden gauge of a two-stage walk under intermediate relabelings and a reset (@CharlesArnal)
+- #48863 (upd 2026-12-22T07:58:53Z, created 2026-12-13T10:34:04Z) Minimum order bills reveal the indispensable packs on a quantity menu (@CharlesArnal)
+- #48864 (upd 2026-12-22T07:58:49Z, created 2026-12-13T10:34:38Z) Too large a rank prize removes every pure effort equilibrium (@CharlesArnal)
+- #48865 (upd 2026-12-22T07:58:45Z, created 2026-12-13T10:34:48Z) Prove reversibility of stationary birth–death processes (@CharlesArnal)
+- #48866 (upd 2026-12-22T07:58:40Z, created 2026-12-13T10:35:05Z) Find the sharp worst-label coverage of two independent probes on an odd directory (@CharlesArnal)
+- #48867 (upd 2026-12-22T07:58:36Z, created 2026-12-13T10:35:18Z) Prove the common ancestor law for random recursive trees (@CharlesArnal)
+- #48868 (upd 2026-12-22T07:58:32Z, created 2026-12-13T10:35:36Z) A population-independent flat toll can be unique or an open interval (@CharlesArnal)
+- #41535 (upd 2026-12-22T07:57:58Z, created 2026-12-12T06:37:22Z) Characterize common word reports with conflicting error sites (@CharlesArnal)
+- #41533 (upd 2026-12-22T07:57:46Z, created 2026-12-12T06:36:59Z) Condition away nuisance intensity in a two-exposure Poisson rate test (@CharlesArnal)
+- #41530 (upd 2026-12-22T07:57:31Z, created 2026-12-12T06:36:34Z) Characterize saturated biased pairwise-independent bit designs (@CharlesArnal)
+- #41528 (upd 2026-12-22T07:57:17Z, created 2026-12-12T06:36:11Z) Identify quadratic production costs from capped best responses (@CharlesArnal)
+- #59060 (upd 2026-12-22T07:57:08Z, created 2026-12-18T17:27:15Z) Expand the reverting FIFO network safety node into ordered error reachability and the AMDL lower bound (@Paul-Antoine-Bonin)
+- #41524 (upd 2026-12-22T07:57:06Z, created 2026-12-12T06:35:45Z) Recover a categorical source from adjacent-repeat winners (@CharlesArnal)
+- #41522 (upd 2026-12-22T07:56:50Z, created 2026-12-12T06:35:21Z) Recognize words accepted after exchanging two adjacent variable-length blocks (@CharlesArnal)
+- #57554 (upd 2026-12-22T07:56:48Z, created 2026-12-18T00:43:30Z) Prove the five-cycle lemma for the three-term Hofstadter-like recurrence (@Anuj-meta)
+- #58376 (upd 2026-12-22T07:56:44Z, created 2026-12-18T08:29:53Z) Magnetic diffusion in a homogeneous Ohmic conductor (@neelsomani)
+- #58472 (upd 2026-12-22T07:56:40Z, created 2026-12-18T09:22:54Z) Prove electrostatic shielding in a bounded empty cavity (@Deicyde)
+- #40864 (upd 2026-12-22T07:56:36Z, created 2026-12-12T04:45:11Z) Expand the sum-check protocol (@neelsomani)
+- #57834 (upd 2026-12-22T07:56:33Z, created 2026-12-18T02:50:01Z) Runoff monitoring: define the sampled event sediment load (@neelsomani)
+- #57856 (upd 2026-12-22T07:56:29Z, created 2026-12-18T03:00:48Z) Graph algorithms: define the shortest-path distance in a directed graph with edge costs (@neelsomani)
+- #58506 (upd 2026-12-22T07:56:25Z, created 2026-12-18T09:49:25Z) Prove that NOT-ALL-EQUAL 3-SAT belongs to NP (@Anuj-meta)
+- #58450 (upd 2026-12-22T07:56:20Z, created 2026-12-18T09:07:43Z) Prove that 1-IN-3-SAT belongs to NP (@Anuj-meta)
+- #59834 (upd 2026-12-22T07:56:16Z, created 2026-12-19T06:46:45Z) [logic] Define TBI proofs and state soundness for basic Grothendieck models (@akiezun)
+- #59818 (upd 2026-12-22T07:56:14Z, created 2026-12-19T06:43:42Z) State Pointwise recovery by concentrating Euclidean kernels (@akiezun)
+- #48883 (upd 2026-12-22T07:56:13Z, created 2026-12-13T10:41:50Z) Recover an affine symbol selector despite crossings of the two polynomial words (@CharlesArnal)
+- #55057 (upd 2026-12-22T07:56:11Z, created 2026-12-16T05:34:58Z) Expand Brauer's count of simple modules in characteristic p (Webb 2016) (@akiezun)
+- #48884 (upd 2026-12-22T07:56:09Z, created 2026-12-13T10:42:17Z) Identical passage at every turnout size can hide unbounded differences in pivotal reach (@CharlesArnal)
+- #59826 (upd 2026-12-22T07:56:09Z, created 2026-12-19T06:45:28Z) State Goldman domain (@akiezun)
+- #28643 (upd 2026-12-22T07:56:06Z, created 2026-12-08T22:36:53Z) Expand the well-structured program equivalence node (@Logan-Cole-Luna)
+- #61171 (upd 2026-12-22T07:56:04Z, created 2026-12-19T21:53:41Z) State Three defining equations for two crossing complex lines (@akiezun)
+- #57552 (upd 2026-12-22T07:56:01Z, created 2026-12-18T00:43:19Z) Prove the roofline bound, its regimes and its shape (@Anuj-meta)
+- #58504 (upd 2026-12-22T07:55:57Z, created 2026-12-18T09:47:38Z) Prove that MATRIX DOMINATION belongs to NP (@Anuj-meta)
+- #53369 (upd 2026-12-22T07:55:53Z, created 2026-12-15T00:12:28Z) Define PROPX for chores and goods, and prove PROPX allocations of goods need not exist (@Anuj-meta)
+- #58203 (upd 2026-12-22T07:55:48Z, created 2026-12-18T06:29:54Z) Define quota production economies and quota equilibrium (@Anuj-meta)
+- #57760 (upd 2026-12-22T07:55:44Z, created 2026-12-18T02:11:15Z) Highway runoff: define the event-mean concentration as a volume-weighted mean (@neelsomani)
+- #57544 (upd 2026-12-22T07:55:39Z, created 2026-12-18T00:41:22Z) Realize quantitative Hoare logic for time bounds (@Anuj-meta)
+- #58215 (upd 2026-12-22T07:55:35Z, created 2026-12-18T06:38:40Z) Define the synthetic control estimator under a linear factor model (@Anuj-meta)
+- #58301 (upd 2026-12-22T07:55:30Z, created 2026-12-18T07:38:47Z) Define relational transducer networks and coordination-free transducers (@Anuj-meta)
+- #58429 (upd 2026-12-22T07:55:26Z, created 2026-12-18T08:55:09Z) [ringtheory] Expand the finite-length product decomposition with localization vanishing lemmas (@akiezun)
+- #58437 (upd 2026-12-22T07:55:22Z, created 2026-12-18T08:57:39Z) [ringtheory] Expand the division-stage roadmap with ordinal norms and first entry (@akiezun)
+- #58443 (upd 2026-12-22T07:55:18Z, created 2026-12-18T09:03:34Z) [algebra] Expand finite-difference convolution with root mesh and translation (@akiezun)
+- #41479 (upd 2026-12-22T07:55:13Z, created 2026-12-12T06:29:18Z) Lift topological group laws to marked connected covers (@CharlesArnal)
+- #58269 (upd 2026-12-22T07:55:13Z, created 2026-12-18T07:23:07Z) Define the nested CES production network economy (@Anuj-meta)
+- #58427 (upd 2026-12-22T07:55:09Z, created 2026-12-18T08:53:15Z) Revenue approximation complexity of finite menus for one additive buyer (@Anuj-meta)
+- #58381 (upd 2026-12-22T07:55:04Z, created 2026-12-18T08:32:22Z) Sparse models for optimal instruments, Lasso with penalty loadings, and restricted and sparse eigenvalues (@Anuj-meta)
+- #58394 (upd 2026-12-22T07:55:00Z, created 2026-12-18T08:37:29Z) Prove that 3-COLOR reduces to GRAPH K-COLORABILITY for every fixed K ≥ 4 (@Anuj-meta)
+- #58356 (upd 2026-12-22T07:54:56Z, created 2026-12-18T08:16:01Z) Taylor smoothness classes and linear estimators in a regression-discontinuity model (@Anuj-meta)
+- #58424 (upd 2026-12-22T07:54:51Z, created 2026-12-18T08:52:40Z) Second-moment matrix of activity profiles and linear decodability (@Anuj-meta)
+- #41519 (upd 2026-12-22T07:54:49Z, created 2026-12-12T06:34:59Z) Resolve hitting-time variance into local continuation noise (@CharlesArnal)
+- #58357 (upd 2026-12-22T07:54:47Z, created 2026-12-18T08:16:23Z) Prove that the scaled classical Lagrange and Markoff spectra lie in the n-spectra (@Anuj-meta)
+- #58362 (upd 2026-12-22T07:54:42Z, created 2026-12-18T08:18:38Z) Add the two-part hurdle model for single-cell expression (@Anuj-meta)
+- #58410 (upd 2026-12-22T07:54:38Z, created 2026-12-18T08:46:52Z) Prove that HITTING SET with subsets of size at most 2 belongs to NP (@Anuj-meta)
+- #41499 (upd 2026-12-22T07:54:34Z, created 2026-12-12T06:31:30Z) Identify the same projective tangent line in every affine chart (@CharlesArnal)
+- #58330 (upd 2026-12-22T07:54:33Z, created 2026-12-18T07:58:06Z) [computerscience] Expand POMDP disclosure with the two-copy reduction (@akiezun)
+- #58293 (upd 2026-12-22T07:54:29Z, created 2026-12-18T07:34:10Z) [Computability] Fractran programs, halting and the uniform halting problem (@Anuj-meta)
+- #58300 (upd 2026-12-22T07:54:25Z, created 2026-12-18T07:38:36Z) Prove that HAMILTONIAN CYCLE (UNDIRECTED) belongs to NP (@Anuj-meta)
+- #48885 (upd 2026-12-22T07:54:24Z, created 2026-12-13T10:43:18Z) Prove the optimal worst-case fidelity of the universal qubit NOT gate (@CharlesArnal)
+- #58314 (upd 2026-12-22T07:54:20Z, created 2026-12-18T07:50:11Z) State the regime-switching cash-flow model of Hackbarth, Miao and Morellec (@Anuj-meta)
+- #48886 (upd 2026-12-22T07:54:20Z, created 2026-12-13T10:49:40Z) Cusp-width splitting for the level-forty-eight diamond subgroup (@CharlesArnal)
+- #41492 (upd 2026-12-22T07:54:20Z, created 2026-12-12T06:30:39Z) Parametrize the primitive dyadic trace characters in the square-root-ten field (@CharlesArnal)
+- #48880 (upd 2026-12-22T07:54:16Z, created 2026-12-13T10:39:31Z) Determine sharp covering radii for real sumsets with fixed endpoints (@CharlesArnal)
+- #58206 (upd 2026-12-22T07:54:16Z, created 2026-12-18T06:30:18Z) State the ancestor counts under nth-cousin mating and their n-anacci growth (@Anuj-meta)
+- #48881 (upd 2026-12-22T07:54:13Z, created 2026-12-13T10:40:10Z) Characterize idempotent commutators in rings where two is invertible (@CharlesArnal)
+- #58297 (upd 2026-12-22T07:54:11Z, created 2026-12-18T07:35:47Z) Staggered-adoption panel design with no anticipation and parallel trends (@Anuj-meta)
+- #48882 (upd 2026-12-22T07:54:09Z, created 2026-12-13T10:40:20Z) Compute circle homology and cohomology with monodromy and finite-cover norms (@CharlesArnal)
+- #53867 (upd 2026-12-22T07:54:08Z, created 2026-12-15T06:45:29Z) Derive zero-field susceptibility of the periodic Ising chain (@jcguu95)
+- #58334 (upd 2026-12-22T07:54:07Z, created 2026-12-18T08:01:57Z) Posterior correction of cell barcodes at Hamming distance one (@Anuj-meta)
+- #58326 (upd 2026-12-22T07:54:02Z, created 2026-12-18T07:56:22Z) Bayesian networks: expectations of products of factors as probabilities of evidence on auxiliary binary children (@Anuj-meta)
+- #41507 (upd 2026-12-22T07:54:00Z, created 2026-12-12T06:32:57Z) Normalize the inseparable residue model and compute its trace ideals (@CharlesArnal)
+- #58254 (upd 2026-12-22T07:53:58Z, created 2026-12-18T07:13:16Z) Count the points in the intersection of two Hamming spheres (@Anuj-meta)
+- #58261 (upd 2026-12-22T07:53:53Z, created 2026-12-18T07:19:10Z) Define guarded and weakly guarded tuple-generating dependencies, with query entailment and the chase (@Anuj-meta)
+- #36996 (upd 2026-12-22T07:53:51Z, created 2026-12-11T17:04:44Z) Prove positive information between two times of a symmetric random walk (@CharlesArnal)
+- #58255 (upd 2026-12-22T07:53:49Z, created 2026-12-18T07:13:55Z) Prove that 3-colorability of (K_{1,5}, triangle)-free graphs is in NP (@Anuj-meta)
+- #36730 (upd 2026-12-22T07:53:45Z, created 2026-12-11T16:20:58Z) The first nonzero coordinate of a Witt vector (@CharlesArnal)
+- #41512 (upd 2026-12-22T07:53:45Z, created 2026-12-12T06:33:47Z) Determine the least simultaneous square obstruction for decimal repdigits (@CharlesArnal)
+- #36521 (upd 2026-12-22T07:53:41Z, created 2026-12-11T15:41:11Z) Approximate in norm with signed kernels of converging mass (@CharlesArnal)
+- #41516 (upd 2026-12-22T07:53:39Z, created 2026-12-12T06:34:38Z) Determine the forward power image and fibers in the field of order 3793 (@CharlesArnal)
+- #61611 (upd 2026-12-22T07:53:37Z, created 2026-12-22T07:09:05Z) Add locators to eleven Sources entries, state the range of two lower bounds, fix a proof sketch and the count of the main theorem, complete the dependency lists and state missing symbols and hypotheses on the classical shadows and shadow tomography pages (@Robertboy18)
+- #41470 (upd 2026-12-22T07:53:17Z, created 2026-12-12T06:28:08Z) Compute two finite primitive-root censuses (@CharlesArnal)
+- #41477 (upd 2026-12-22T07:53:17Z, created 2026-12-12T06:29:01Z) Identify the ramified 503-adic factor of Dedekind’s nonmonogenic cubic (@CharlesArnal)
+- #41471 (upd 2026-12-22T07:53:02Z, created 2026-12-12T06:28:11Z) Prove the unified access bound reduction to recency ranks (@CharlesArnal)
+- #41484 (upd 2026-12-22T07:52:36Z, created 2026-12-12T06:29:50Z) Compute the split node at eleven and its rational torsion lifts (@CharlesArnal)
+- #48870 (upd 2026-12-22T07:51:32Z, created 2026-12-13T10:36:10Z) Charging for report-priced trades can make honesty one of exactly three optimal choices (@CharlesArnal)
+- #48873 (upd 2026-12-22T07:51:28Z, created 2026-12-13T10:36:37Z) Two extreme reserve prices are necessary under unresolved joint participation (@CharlesArnal)
+- #48875 (upd 2026-12-22T07:51:24Z, created 2026-12-13T10:37:03Z) Repeating an antithetic threshold survey separates hidden class mass from its sharing rate (@CharlesArnal)
+- #48876 (upd 2026-12-22T07:51:20Z, created 2026-12-13T10:37:32Z) Three repeat depths calibrate two different response memories after conditioning on the first bit (@CharlesArnal)
+- #48877 (upd 2026-12-22T07:51:15Z, created 2026-12-13T10:38:01Z) Two equilibria under one price floor can reverse their welfare ordering (@CharlesArnal)
+- #48878 (upd 2026-12-22T07:51:11Z, created 2026-12-13T10:38:22Z) Count all minimum spanning trees by Kruskal weight layers (@CharlesArnal)
+- #48879 (upd 2026-12-22T07:51:07Z, created 2026-12-13T10:38:30Z) Mandating a common bonus can increase the outside supplement needed for three teams (@CharlesArnal)
+- #36552 (upd 2026-12-22T07:50:59Z, created 2026-12-11T15:45:04Z) Compute the power-order index form for the cubic field of radicand fifty-two (@CharlesArnal)
+- #58695 (upd 2026-12-22T07:48:49Z, created 2026-12-18T12:18:13Z) [GraphTheory] Split planar graphs and minors into 3 subfields and place 64 not-yet-classified modules (@Deicyde)
+- #41543 (upd 2026-12-22T07:48:49Z, created 2026-12-12T06:38:32Z) Add 19 thermodynamics, coagulation, reaction-network and transport theorem pages to the Chemistry, Physics and Statistical Mechanics roadmaps (@akiezun)
+- #31810 (upd 2026-12-22T07:48:46Z, created 2026-12-10T21:29:52Z) Prove Gromov's polynomial growth theorem (@akiezun)
+- #50563 (upd 2026-12-22T07:46:24Z, created 2026-12-13T22:12:15Z) [algebra] Classify and count reducible arithmetic-progression quadratics (@akiezun)
+- #48887 (upd 2026-12-22T07:46:21Z, created 2026-12-13T10:49:43Z) Prove the degree-parity mixing cutoff in random graphs (@CharlesArnal)
+- #48888 (upd 2026-12-22T07:46:18Z, created 2026-12-13T10:49:53Z) Two certified period intervals for the first curve of conductor twenty-four (@CharlesArnal)
+- #48889 (upd 2026-12-22T07:46:14Z, created 2026-12-13T10:50:12Z) Compute a minimum-latency visiting order on a weighted path (@CharlesArnal)
+- #48892 (upd 2026-12-22T07:46:10Z, created 2026-12-13T10:50:50Z) Two rank-eighteen root fibers at infinity on the Shioda–Hall surfaces (@CharlesArnal)
+- #48895 (upd 2026-12-22T07:44:24Z, created 2026-12-13T10:51:17Z) Determine all directed adjacent-letter inventories hidden by binary recodings (@CharlesArnal)
+- #48898 (upd 2026-12-22T07:44:20Z, created 2026-12-13T10:51:54Z) Determine when a fixed two-bit labeling matches the best squared-loss regret lottery (@CharlesArnal)
+- #48900 (upd 2026-12-22T07:44:17Z, created 2026-12-13T10:52:00Z) Compute projective correlations of three quartic Kummer traces (@CharlesArnal)
+- #48902 (upd 2026-12-22T07:44:13Z, created 2026-12-13T10:52:54Z) Prescribe when the second letter first loses and then regains a shorter codeword (@CharlesArnal)
+- #48904 (upd 2026-12-22T07:44:09Z, created 2026-12-13T10:53:24Z) Calibrate an additive pedestal from anonymous fixed-size sign panels (@CharlesArnal)
+- #58243 (upd 2026-12-22T07:43:36Z, created 2026-12-18T07:00:28Z) Checking stack automata with reversal-bounded counters (@Anuj-meta)
+- #58257 (upd 2026-12-22T07:43:31Z, created 2026-12-18T07:14:24Z) Construct the semantics of multidimensional combinatorial substitutions (@Anuj-meta)
+- #58256 (upd 2026-12-22T07:43:27Z, created 2026-12-18T07:14:11Z) Define the stairs2 index and prove its root recursion, bounds and equality case (@Anuj-meta)
+- #58234 (upd 2026-12-22T07:43:22Z, created 2026-12-18T06:57:30Z) Prove that ENSEMBLE COMPUTATION with sets of size at most 3 is in NP (@Anuj-meta)
+- #58019 (upd 2026-12-22T07:43:18Z, created 2026-12-18T04:19:08Z) Flotation: state the prefix invariant of the vessel loading fold (@neelsomani)
+- #44609 (upd 2026-12-22T07:43:13Z, created 2026-12-12T15:06:42Z) Link the character of an induced representation (@neelsomani)
+- #57959 (upd 2026-12-22T07:43:09Z, created 2026-12-18T03:46:42Z) Flotation of a prism: state when the band lookup inverts displaced volume (@neelsomani)
+- #58170 (upd 2026-12-22T07:43:05Z, created 2026-12-18T06:06:04Z) Eigenspectrum distance between molecules: pseudometric, invariance and continuity (@Anuj-meta)
+- #58034 (upd 2026-12-22T07:43:00Z, created 2026-12-18T04:29:07Z) Kinetic theory: state the Golse-Lions-Perthame-Sentis velocity-averaging compactness (@neelsomani)
+- #58108 (upd 2026-12-22T07:42:56Z, created 2026-12-18T05:24:27Z) Characterize joinability, confluence and convergence of a relation (@Anuj-meta)
+- #57996 (upd 2026-12-22T07:42:51Z, created 2026-12-18T04:06:03Z) Coulomb problem: define the Laguerre polynomial factor of a radial bound state (@neelsomani)
+- #57975 (upd 2026-12-22T07:42:47Z, created 2026-12-18T03:55:49Z) Equiangular lines: state the common angle at Gerzon's bound (@neelsomani)
+- #58009 (upd 2026-12-22T07:42:42Z, created 2026-12-18T04:13:26Z) Prove haploid and recessive mutation–selection balance (@Anuj-meta)
+- #32726 (upd 2026-12-22T07:42:40Z, created 2026-12-11T01:40:36Z) Realize a two-sided full shift from a transverse homoclinic point (@CharlesArnal)
+- #57974 (upd 2026-12-22T07:42:38Z, created 2026-12-18T03:55:13Z) General equilibrium: state that the local intersection property implies continuous inclusion (@neelsomani)
+- #58059 (upd 2026-12-22T07:42:34Z, created 2026-12-18T04:52:38Z) Realize the semantics of realtime quantum finite automata (@Anuj-meta)
+- #58041 (upd 2026-12-22T07:42:29Z, created 2026-12-18T04:37:20Z) Prove the Fermi–Dirac occupation of independent modes (@Anuj-meta)
+- #58048 (upd 2026-12-22T07:42:25Z, created 2026-12-18T04:44:30Z) Define verification of uninterpreted programs modulo axioms (@Anuj-meta)
+- #48906 (upd 2026-12-22T07:42:24Z, created 2026-12-13T10:53:58Z) Recover two folded uniform offsets from ranks of quantile crossings alone (@CharlesArnal)
+- #45703 (upd 2026-12-22T07:42:21Z, created 2026-12-12T18:31:52Z) Prove the cycle-median step toward three-row block-interchange median (@neelsomani)
+- #48907 (upd 2026-12-22T07:42:20Z, created 2026-12-13T10:54:23Z) The roots and discriminant of the rank-seventeen lattice at level fifty-seven (@CharlesArnal)
+- #57990 (upd 2026-12-22T07:42:20Z, created 2026-12-18T04:02:48Z) Prove the correctness of the Chandy–Lamport snapshot algorithm (@Anuj-meta)
+- #48908 (upd 2026-12-22T07:42:16Z, created 2026-12-13T10:54:28Z) Determine invariant factors of small Drinfeld reductions (@CharlesArnal)
+- #57951 (upd 2026-12-22T07:42:16Z, created 2026-12-18T03:41:54Z) Prove the change in expected species richness under Poisson counts (@Anuj-meta)
+- #48901 (upd 2026-12-22T07:42:13Z, created 2026-12-13T10:52:26Z) A higher first-success prize can concentrate effort without increasing its total (@CharlesArnal)
+- #57931 (upd 2026-12-22T07:42:12Z, created 2026-12-18T03:33:28Z) Prove the rare-disease limit of the odds-ratio interaction (@Anuj-meta)
+- #48903 (upd 2026-12-22T07:42:09Z, created 2026-12-13T10:53:11Z) Determine the spectrum of two finite Voronoi transforms (@CharlesArnal)
+- #38773 (upd 2026-12-22T07:42:08Z, created 2026-12-11T23:14:21Z) Locate possible accumulation of Dirac gap eigenvalues at the mass thresholds (@CharlesArnal)
+- #38781 (upd 2026-12-22T07:42:05Z, created 2026-12-11T23:15:40Z) Holomorphic pullbacks preserve plurisubharmonicity (@CharlesArnal)
+- #61160 (upd 2026-12-22T07:42:03Z, created 2026-12-19T20:53:13Z) State A double zero approached by nonreal roots (@akiezun)
+- #57898 (upd 2026-12-22T07:42:00Z, created 2026-12-18T03:19:15Z) Mean ionic activity coefficient, mean ionic molality and mean ionic activity (@Anuj-meta)
+- #57892 (upd 2026-12-22T07:41:56Z, created 2026-12-18T03:15:41Z) Prove the open-circuit voltage of an ideal lattice-gas electrode (@Anuj-meta)
+- #57739 (upd 2026-12-22T07:41:51Z, created 2026-12-18T02:04:39Z) Define synchronizability of peer-to-peer communicating machines (@Anuj-meta)
+- #57717 (upd 2026-12-22T07:41:47Z, created 2026-12-18T01:55:52Z) Prove the odd part of a dyadic factorial as a product of odd blocks (@Anuj-meta)
+- #57777 (upd 2026-12-22T07:41:42Z, created 2026-12-18T02:19:51Z) Prove the conditional maximum-likelihood estimate for 1:1 matched pairs (@Anuj-meta)
+- #57689 (upd 2026-12-22T07:41:38Z, created 2026-12-18T01:44:22Z) Define siphons, traps and marked traps of place/transition nets (@Anuj-meta)
+- #57435 (upd 2026-12-22T07:41:33Z, created 2026-12-17T23:20:45Z) Lorentzian polynomials: state that partial derivatives preserve M-convex supports (@neelsomani)
+- #57480 (upd 2026-12-22T07:41:29Z, created 2026-12-17T23:57:03Z) Add the vanishing Fourier transform page for Gaussian-weighted moments (@akiezun)
+- #57570 (upd 2026-12-22T07:41:25Z, created 2026-12-18T00:49:28Z) Define the epsilon-return mixing time of a stationary policy (@Anuj-meta)
+- #41466 (upd 2026-12-22T07:41:24Z, created 2026-12-12T06:27:42Z) Classify finite spaces up to homeomorphism by signed incidence matrices (@CharlesArnal)
+- #41422 (upd 2026-12-22T07:41:21Z, created 2026-12-12T06:20:10Z) Recover Gaussian location priors from local posterior means (@CharlesArnal)
+- #57594 (upd 2026-12-22T07:41:20Z, created 2026-12-18T01:04:25Z) Supply the Knuth–Bendix ordering on first-order terms (@Anuj-meta)
+- #41420 (upd 2026-12-22T07:41:20Z, created 2026-12-12T06:19:50Z) Prove the Johnson–Loewy–London trace inequalities and characterize equality (@CharlesArnal)
+- #41402 (upd 2026-12-22T07:41:18Z, created 2026-12-12T06:10:42Z) Prove directed aggregate-combine semantics and exact class-count reduction (@CharlesArnal)
+- #41421 (upd 2026-12-22T07:41:17Z, created 2026-12-12T06:19:53Z) Determine the convergents and exact integral errors of reciprocal-integer exponentials (@CharlesArnal)
+- #41417 (upd 2026-12-22T07:41:17Z, created 2026-12-12T06:18:58Z) Compute two finite censuses of power-smooth integers (@CharlesArnal)
+- #38763 (upd 2026-12-22T07:41:16Z, created 2026-12-11T23:12:14Z) Coefficients of orbit polynomials for Möbius transformations (@CharlesArnal)
+- #41461 (upd 2026-12-22T07:41:14Z, created 2026-12-12T06:27:18Z) Identify the two local norm images at conductor fifteen (@CharlesArnal)
+- #41428 (upd 2026-12-22T07:41:13Z, created 2026-12-12T06:21:36Z) Classify flex tangents through marked points of order three (@CharlesArnal)
+- #57575 (upd 2026-12-22T07:41:13Z, created 2026-12-18T00:54:00Z) Define the distance to stationarity and the total-variation mixing time (@Anuj-meta)
+- #41425 (upd 2026-12-22T07:41:12Z, created 2026-12-12T06:20:44Z) Classify pointed isomorphisms of quadratic twists at exceptional j (@CharlesArnal)
+- #57588 (upd 2026-12-22T07:41:09Z, created 2026-12-18T00:58:00Z) Rendez-vous protocols with non-blocking semantics (@Anuj-meta)
+- #57355 (upd 2026-12-22T07:41:05Z, created 2026-12-17T22:04:41Z) Monotone and maximally monotone operators (@Anuj-meta)
+- #57572 (upd 2026-12-22T07:41:00Z, created 2026-12-18T00:50:21Z) Prove the resultant identity for pairwise products (@Anuj-meta)
+- #56747 (upd 2026-12-22T07:40:56Z, created 2026-12-17T11:05:26Z) [numbertheory] Expand Demeyer's proof with stride and pairing pages (@akiezun)
+- #53777 (upd 2026-12-22T07:40:51Z, created 2026-12-15T05:41:04Z) Prove the explicit Ising four-spin BPZ blocks and crossing (@jcguu95)
+- #57585 (upd 2026-12-22T07:40:51Z, created 2026-12-18T00:57:25Z) Prove the Good–Turing identity for species seen r times (@Anuj-meta)
+- #57345 (upd 2026-12-22T07:40:47Z, created 2026-12-17T21:58:36Z) State that the LP relaxation bounds a mixed-integer maximum (@Anuj-meta)
+- #57502 (upd 2026-12-22T07:40:42Z, created 2026-12-18T00:18:41Z) Evaluate a complex integral along a parabolic arc and along a diagonal segment (@Anuj-meta)
+- #61161 (upd 2026-12-22T07:40:38Z, created 2026-12-19T21:04:46Z) State Node depths with an infinite time of origin (@akiezun)
+- #57352 (upd 2026-12-22T07:40:36Z, created 2026-12-17T22:01:52Z) State a valid big-M bound for an indicator inequality (@Anuj-meta)
+- #43543 (upd 2026-12-22T07:40:31Z, created 2026-12-12T12:03:23Z) Expand the Büchi–Elgot–Trakhtenbrot theorem (@neelsomani)
+- #43560 (upd 2026-12-22T07:40:29Z, created 2026-12-12T12:08:20Z) Expand the collapse of MSO over infinite words to weak MSO (@neelsomani)
+- #44016 (upd 2026-12-22T07:40:27Z, created 2026-12-12T13:27:48Z) Expand the existence of Nash equilibria in concurrent games node (@neelsomani)
+- #30360 (upd 2026-12-22T07:40:24Z, created 2026-12-10T06:48:54Z) Number of Type-A double-perfect partitions (@Anuj-meta)
+- #48797 (upd 2026-12-22T07:40:22Z, created 2026-12-13T10:03:57Z) Classify the onset of binding for a planar rank-one attraction (@CharlesArnal)
+- #45663 (upd 2026-12-22T07:36:45Z, created 2026-12-12T18:24:40Z) State the sub-Gaussian bound for the univariate trimmed mean (@neelsomani)
+- #45787 (upd 2026-12-22T07:35:26Z, created 2026-12-12T18:46:25Z) Prove Treatment-effect variable importance measures (@neelsomani)
+- #45679 (upd 2026-12-22T07:31:34Z, created 2026-12-12T18:27:19Z) Link the phase-free IBD detection page to its Lean statement (@neelsomani)
+- #57350 (upd 2026-12-22T07:28:10Z, created 2026-12-17T22:00:21Z) State a binary formulation for a semicontinuous variable (@Anuj-meta)
+- #57476 (upd 2026-12-22T07:28:06Z, created 2026-12-17T23:53:31Z) State the sharpness of the moment bound for weakly correlated sums (@Anuj-meta)
+- #57367 (upd 2026-12-22T07:28:02Z, created 2026-12-17T22:18:37Z) State the deep ReLU approximation of squaring and multiplication (@Anuj-meta)
+- #57240 (upd 2026-12-22T07:27:57Z, created 2026-12-17T20:31:28Z) [analysis] Add boundary density bounds for the Borel transform (@akiezun)
+- #57019 (upd 2026-12-22T07:27:53Z, created 2026-12-17T16:27:03Z) [computerscience] Expand the 3-graph dichotomy with the case split and infinite-path lemma (@akiezun)
+- #57065 (upd 2026-12-22T07:27:49Z, created 2026-12-17T17:32:35Z) [numbertheory] Expand mixed-prefix undecidability with fixed-base encoding (@akiezun)
+- #42899 (upd 2026-12-22T07:27:45Z, created 2026-12-12T10:17:01Z) Replace the PRG composition node by a page for each composition (@neelsomani)
+- #57071 (upd 2026-12-22T07:27:41Z, created 2026-12-17T17:38:33Z) Link the principal-series prerequisites of the complete list of finite GL₂ irreducibles (@akiezun)
+- #53793 (upd 2026-12-22T07:27:37Z, created 2026-12-15T05:54:29Z) [statistical mechanics] Expand the incompressible Navier–Stokes hydrodynamic limit (@neelsomani)
+- #43444 (upd 2026-12-22T07:27:33Z, created 2026-12-12T11:40:26Z) Link the eluder dimension of linear models page to its Lean statement (@neelsomani)
+- #41942 (upd 2026-12-22T07:27:28Z, created 2026-12-12T07:42:57Z) Cauchy's integral formula for a null-homologous plane cycle (@CharlesArnal)
+- #59975 (upd 2026-12-22T07:27:26Z, created 2026-12-19T07:47:59Z) Expand the flat CR counterexample via the one-sided exponential (@Paul-Antoine-Bonin)
+- #53469 (upd 2026-12-22T07:27:24Z, created 2026-12-15T01:05:46Z) Expand Artin's representability criterion into the lemmas its proof uses (@akiezun)
+- #53528 (upd 2026-12-22T07:27:21Z, created 2026-12-15T01:48:18Z) Expand the Cauchy integral formula for a circle through homotopic closed paths (@akiezun)
+- #58944 (upd 2026-12-22T07:27:18Z, created 2026-12-18T15:48:34Z) Expand local products for smooth proper submersions (@Paul-Antoine-Bonin)
+- #38667 (upd 2026-12-22T07:27:16Z, created 2026-12-11T22:53:42Z) Compare resolvents after compact perturbations at the form level (@CharlesArnal)
+- #31559 (upd 2026-12-22T07:27:13Z, created 2026-12-10T20:40:31Z) Add planned pages for Voight's moduli of complex QM abelian surfaces and Boutot–Carayol's principal *-polarization (@Deicyde)
+- #33996 (upd 2026-12-22T07:27:11Z, created 2026-12-11T06:31:52Z) Regroup the Koenigsmann and Robinson pages of "Defining the integers in the rationals" by the steps of the proofs (@Deicyde)
+- #43143 (upd 2026-12-22T07:27:09Z, created 2026-12-12T10:51:05Z) Link the wave neutral modes need three components page to its Lean statement (@neelsomani)
+- #55614 (upd 2026-12-22T07:27:04Z, created 2026-12-16T16:44:44Z) Define palm trees (@Anuj-meta)
+- #55400 (upd 2026-12-22T07:27:00Z, created 2026-12-16T12:36:36Z) Realize nowhere equivalence of σ-algebras (@Anuj-meta)
+- #45951 (upd 2026-12-22T07:26:56Z, created 2026-12-12T19:15:00Z) [applied theory] Add 100 flagship trade, public economics, labor, and environmental theorems (@akiezun)
+- #42695 (upd 2026-12-22T07:26:52Z, created 2026-12-12T09:37:46Z) State Integral dependence over an ideal (@akiezun)
+- #39477 (upd 2026-12-22T07:26:47Z, created 2026-12-12T01:09:50Z) State A finite group is presented by its multiplication table (@akiezun)
+- #57195 (upd 2026-12-22T07:26:43Z, created 2026-12-17T19:53:07Z) Every Thick Cross holds three tokens of an Impartial Tak penult (@Anuj-meta)
+- #57187 (upd 2026-12-22T07:26:39Z, created 2026-12-17T19:46:26Z) First player wins Snort on the king's graph (@Anuj-meta)
+- #40435 (upd 2026-12-22T07:26:35Z, created 2026-12-12T03:42:33Z) Expand two-counter-machine universality (@neelsomani)
 
-## COLLISION ALERTS (target issues touched)
-atlas OPEN PR #58746 touches target: Prove Basins of attraction of the infinite quasispecies system
+## COLLISION ALERTS (Erdos targets)
+- None.
 
-## High-signal keyword hits
-fc OPEN PR #10735 [2026-12-22T05:56:56Z] kw=['ramsey']: feat(ErdosProblems/552): add Parsons' theorems as solved variants
-fc OPEN PR #11107 [2026-12-22T04:44:10Z] kw=['bell']: feat(Wikipedia/IntegralSumTree): formalize Chen's integral sum tree conjecture
-fc OPEN PR #11106 [2026-12-22T04:43:36Z] kw=['bell']: feat(Wikipedia/SuperEdgeMagicTree): formalize the super edge-magic tree conjecture
-atlas OPEN PR #45753 [2026-12-22T05:58:27Z] kw=['gaussian']: Biology: state the full conditionals of the multiple-trait Bayesian LASSO
-atlas OPEN PR #61124 [2026-12-22T05:57:33Z] kw=['e8']: [logic] Add empty-TBox lower bounds for eventuality-only and next-only branching-time ALC
-atlas OPEN PR #58150 [2026-12-22T05:57:29Z] kw=['e8']: Expand undecidability of the logic of subintervals over discrete orders
-atlas OPEN PR #45407 [2026-12-22T05:57:22Z] kw=['gaussian']: Expand PAC-Bayes bound (McAllester form)
-atlas OPEN PR #61094 [2026-12-22T05:57:19Z] kw=['e8']: [biology] Define host-versus-tumor STING knockout contrasts in melanoma
-atlas OPEN PR #61086 [2026-12-22T05:57:06Z] kw=['e8']: [settheory] Add compatibility and normality of pre-extender components
-atlas OPEN PR #61070 [2026-12-22T05:57:00Z] kw=['lattice']: [numbertheory] Detail the Frobenius lattice steps in the proof of graded purity
-atlas OPEN PR #61119 [2026-12-22T05:56:55Z] kw=['e8']: [probability] Add FedAvg cohort averaging and gradient drift lemmas
-atlas OPEN PR #42814 [2026-12-22T05:56:53Z] kw=['e8']: The symmetric coefficients of a sheet component extend across the discriminant
-atlas OPEN PR #61085 [2026-12-22T05:56:24Z] kw=['e8']: [topology] Add prenilpotence criteria for Johnson–Wilson smashing
-atlas OPEN PR #61084 [2026-12-22T05:56:17Z] kw=['e8']: [theoryofcomputation] Make the six-by-six correspondence matrix construction effective
-atlas OPEN PR #61025 [2026-12-22T05:56:06Z] kw=['e8']: [biology] Add the joint genotype distribution for the dihybrid F2
-atlas OPEN PR #61092 [2026-12-22T05:56:01Z] kw=['e8']: [measuretheory] Define the linearized quadratic transport distance
-atlas OPEN PR #61038 [2026-12-22T05:55:59Z] kw=['e8']: [ringtheory] Define weak relative cleanness and characterize zero-clean rings
-atlas OPEN PR #61060 [2026-12-22T05:55:41Z] kw=['e8']: [biology] Define empirical trait frequencies for Mendel's F2 counts
-atlas OPEN PR #61054 [2026-12-22T05:55:35Z] kw=['lattice']: [physics] Explain kagome flat-band touching with plaquette and winding states
-atlas OPEN PR #61022 [2026-12-22T05:55:29Z] kw=['e8']: [geometry] Prove the projection formula and symmetry of the second fundamental form
-atlas OPEN PR #32726 [2026-12-22T05:55:29Z] kw=['e8']: Realize a two-sided full shift from a transverse homoclinic point
-atlas OPEN PR #36516 [2026-12-22T05:55:26Z] kw=['lattice']: Strong Sobolev convergence of pointwise minima
-atlas OPEN PR #58857 [2026-12-22T05:55:18Z] kw=['e8']: Prove Well-posedness of the tumor-density state equation
-atlas OPEN PR #34754 [2026-12-22T05:55:18Z] kw=['e8']: Periodic interval band edges and eigenfunction zeros
-atlas OPEN PR #58903 [2026-12-22T05:55:16Z] kw=['e8']: Prove General spectrum realization
-atlas OPEN PR #58861 [2026-12-22T05:55:12Z] kw=['e8']: Prove Balanced rankings superpolynomial
-atlas OPEN PR #58628 [2026-12-22T05:55:01Z] kw=['e8']: Prove The mode of the PDA cherry law
-atlas OPEN PR #58614 [2026-12-22T05:54:59Z] kw=['e8']: Prove The PDA cherry recursion
-atlas OPEN PR #36702 [2026-12-22T05:54:57Z] kw=['lattice']: Classify the intermediate fields of a monomial rational-function extension
-atlas OPEN PR #58611 [2026-12-22T05:54:53Z] kw=['e8']: Prove Strict log-concavity of the PDA cherry law
-atlas OPEN PR #58501 [2026-12-22T05:54:49Z] kw=['e8', 'matrix multiplication']: Prove Pan's 1978 bound on the square exponent
-atlas OPEN PR #37310 [2026-12-22T05:54:31Z] kw=['riesz']: Identify strong convergence from finite-power norms and contrast spreading unit mass
-atlas OPEN PR #56566 [2026-12-22T05:53:50Z] kw=['e8']: [computerscience] Expand transformer in-context learning with ReLU attention and ridge regularization
-atlas OPEN PR #41311 [2026-12-22T05:53:12Z] kw=['gaussian']: Choose the optimal soft threshold on a sparse normal-means class
-atlas OPEN PR #48980 [2026-12-22T05:51:22Z] kw=['e8']: Compute the torus-knot complement group with both core circles marked
-atlas OPEN PR #56520 [2026-12-22T05:47:58Z] kw=['e8']: [computerscience] Expand three-process FIFO undecidability with simulation lemmas
-atlas OPEN PR #58421 [2026-12-22T05:43:57Z] kw=['e8']: Prove Exists finite pa of grammar
-atlas OPEN PR #58430 [2026-12-22T05:43:53Z] kw=['e8']: Prove Exists well Nested of expression
-atlas OPEN PR #61071 [2026-12-22T05:43:49Z] kw=['e8']: [topology] Define the smooth unknot in codimension two
-atlas OPEN PR #58411 [2026-12-22T05:43:46Z] kw=['e8']: Prove Post's theorem: $\Delta_{n+1}$ sets and the jump
-atlas OPEN PR #58280 [2026-12-22T05:43:42Z] kw=['e8']: Prove Independent taxon deletion commutes with the multispecies coalescent
-atlas OPEN PR #58359 [2026-12-22T05:43:35Z] kw=['e8']: Prove Inherent ambiguity of $\{a^i b^j c^k : i = j \text{ or } j = k\}$
-atlas OPEN PR #58284 [2026-12-22T05:43:32Z] kw=['e8']: Prove Convergence of the normalized criterion
-atlas OPEN PR #61068 [2026-12-22T05:43:30Z] kw=['e8', 'resistance']: [probability] Define Kenyon’s finite Dirichlet Green function with unit-current normalization
-atlas OPEN PR #58346 [2026-12-22T05:43:28Z] kw=['e8']: Prove Stability of the endemic equilibrium for small behavioral sensitivities
-atlas OPEN PR #56830 [2026-12-22T05:43:18Z] kw=['lattice']: [algebraicgeometry] Expand orthogonal addition with period lattice lemmas
-atlas OPEN PR #61057 [2026-12-22T05:42:55Z] kw=['e8']: [grouptheory] Relate augmentation rank to the Hattori–Stallings trace
-atlas OPEN PR #61056 [2026-12-22T05:42:53Z] kw=['gaussian']: [physics] Add Gaussian fluctuation and short-lag regression lemmas for Onsager reciprocity
-atlas OPEN PR #61034 [2026-12-22T05:42:48Z] kw=['e8']: [measuretheory] Add variance estimates for Brenier potentials
-atlas OPEN PR #60736 [2026-12-22T05:42:42Z] kw=['e8']: Partly expand the bounded-degree recursive color gap with Schmerl's witnesses
-atlas OPEN PR #61018 [2026-12-22T05:42:36Z] kw=['e8']: [ringtheory] Identify the action of a diagonal difference with a commutator
-atlas OPEN PR #61040 [2026-12-22T05:42:30Z] kw=['lattice']: [geometry] Expand the cocompact real-hyperbolic steps of Mostow–Prasad rigidity
+## High-signal items (pillar keyword hits + all merged PRs)
+- [fc] open_updated 4558: feat(KageyProblems): 13 (hits: e8)
+- [fc] open_updated 11140: chore(HilbertProblems/5): link the Palomar entry for `hilbert_fifth_problem` (hits: e8)
+- [atlas] open_updated 48868: A population-independent flat toll can be unique or an open interval (hits: lattice)
+- [atlas] open_updated 41530: Characterize saturated biased pairwise-independent bit designs (hits: e8)
+- [atlas] open_updated 59834: [logic] Define TBI proofs and state soundness for basic Grothendieck models (hits: e8)
+- [atlas] open_updated 28643: Expand the well-structured program equivalence node (hits: e8)
+- [atlas] open_updated 61171: State Three defining equations for two crossing complex lines (hits: e8)
+- [atlas] open_updated 57760: Highway runoff: define the event-mean concentration as a volume-weighted mean (hits: e8)
+- [atlas] open_updated 58443: [algebra] Expand finite-difference convolution with root mesh and translation (hits: e8)
+- [atlas] open_updated 58293: [Computability] Fractran programs, halting and the uniform halting problem (hits: e8)
+- [atlas] open_updated 41507: Normalize the inseparable residue model and compute its trace ideals (hits: dedekind)
+- [atlas] open_updated 41477: Identify the ramified 503-adic factor of Dedekind’s nonmonogenic cubic (hits: dedekind)
+- [atlas] open_updated 58695: [GraphTheory] Split planar graphs and minors into 3 subfields and place 64 not-yet-classified modules (hits: lattice)
+- [atlas] open_updated 41543: Add 19 thermodynamics, coagulation, reaction-network and transport theorem pages to the Chemistry, Physics and Statistical Mechanics roadmaps (hits: penrose)
+- [atlas] open_updated 58257: Construct the semantics of multidimensional combinatorial substitutions (hits: e8)
+- [atlas] open_updated 44609: Link the character of an induced representation (hits: e8)
+- [atlas] open_updated 32726: Realize a two-sided full shift from a transverse homoclinic point (hits: e8)
+- [atlas] open_updated 48907: The roots and discriminant of the rank-seventeen lattice at level fifty-seven (hits: lattice)
+- [atlas] open_updated 57892: Prove the open-circuit voltage of an ideal lattice-gas electrode (hits: lattice)
+- [atlas] open_updated 41402: Prove directed aggregate-combine semantics and exact class-count reduction (hits: e8)
+- [atlas] open_updated 41421: Determine the convergents and exact integral errors of reciprocal-integer exponentials (hits: continued fraction)
+- [atlas] open_updated 43543: Expand the Büchi–Elgot–Trakhtenbrot theorem (hits: e8)
+- [atlas] open_updated 43143: Link the wave neutral modes need three components page to its Lean statement (hits: e8)
+- [atlas] open_updated 40435: Expand two-counter-machine universality (hits: e8)

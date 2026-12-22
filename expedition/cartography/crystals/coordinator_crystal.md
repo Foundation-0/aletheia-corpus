@@ -78,11 +78,12 @@
 - C110(#7911+#7912,L156-158):GI-1+GALILEI-1;c#87@2269124(22Ln)+fr#71(13Ln,Jac);c#88(30Ln);L158:H-Q_T=(H-Q_U)+||(Pi_U-Pi_T)Y||^2,C_T^perp=G_T-v_Tv_T^T/H(s_T/H),K4 H/logp=15v12,3-op(X=D_p-R_eff,D^2,def=2),ThmsA-E.
 - C111(#8005,W21):P763 LPI140-it23(0 col,fc1644/at24512);WIP 20/25;RAG/WebIdx fresh(1310n);L255->S174;TPv2.1/2.2->S164;S2 M3/9/13;K11 P717-722,763.
 - C112(#8014):P764-775(L256 3.4kc;L257 110c;L258 q#209/210;it24 H12);L259A 90kc;S3W2 179Ln;S4W1 194Ln D*=16;TP2.3 G4.
-- C113(#8021):P776-778(L260A OBD/MM/Sleep 76c;L260B mkanat 412kc L4;L261 VT-3B 174c kerW^T);TPv2.4 5/6 1.28x,v2.5 -1.51BPB Engram;NemC3 Stg1/1B 63.2G;S4B a*=1;S4W2 213Ln k=3 d>=3;S5A 26kc Milg;S5W1 231Ln v2>=8,v3>=3,d2>=3;tr<44M.
+- C113(#8021):P776-778(L260/261);TP2.4/5;NemC3;S4W2 213Ln;S5W1 231Ln;tr<44M.
 - C114(#8041):P779-780(DEIXIV 40p/66Ln/1439c;m0#301 83c e0=75,235/21);L258 O1-3(q#210,GPUrst,Gl1.5 ok/Ink2 m256);L262-267 1.32Mc+L268;S5W2 H6;S6W1-4 348Ln dK=8905;TPv2.6c W28/29 220s(full 3.32/R.38 vs v2.5 3.21).
 - C115(#8051):PR(CS#8142 23->19,mm#247,ah#2,m0#304 60[]/#305 42[]/#306 N2 2-sq2,v#33);P781 L276 erdos.ai;ROUTE:0Codex!=astra,s55=pkg,o56=math(H4);L269-270 2.44Mc;S6W5-8 420Ln dK=13308;TP2.6d R+0.088;priv-reloc-scrub.
 - C116(#8058):P782-783;m0#309(k3 1/49,C5/60k),#308(Bk3 D3<=39,41Ln),#307(pd h7=6,N1);JSP546(34r,0ML);S6W9 434Ln;O56->A/W10;0Cdx!=A.
-- C117(#8070):L280(Trio),FS13k3/4(1/49,1/81,EGS92,C7/C9),Bk3R3(1/200),pdR2(h10=8),W11(448Ln).
+- C117(#8070):L280,FS13k3/4(1/49,1/81,EGS92),Bk3R3,pdR2,W11(448Ln).
+- C118(#8073):m0#310(cmin,nu>0,57/57),B3V2(A0/0/2,Q0/0/3,HOLD),W12(457Ln,M9=198/136,15012),it32.
 - C75(+190[]->+1,325[],`21/25`):m0#126(92[] `63,120/63,120` cfa84f96,24/24,$T(g)T(h)=T(gh)+\delta(h)T(gh^{-1})$,$E_5$:$P=(\frac{25}{4},\frac{75}{8}),2P=(\frac{1681}{144},-\frac{62279}{1728})$,$E_{11,13}$:$Q=(\frac{537}{4},-\frac{26109}{8})$,$\Delta=-2^{12}3^{12}\cdot 11\cdot 13^6$,$a_p(E_d)=(\frac dp)a_p(E)$,R24 L2);cont#69@00b444ac(98[] KColOrthSos,`1,270/1,270` 65e91d36,$v_{n+k-1}\le W_n\le t^n W_0$,$4r(r-1)$,`3/5`,`2/3`,$L(M)=-3$,Rezn $(x^2+y^2)M$,$\sum_{i=0}^r s^i+(1-s)\sum_{i=0}^{r-1}(r-i)s^i=r+1$).
 - C63(+89,145,P647-648,AXv1):$9113+89=9202,Q_{iso}^2=I,\frac{64}{25},\frac{33}{25},\frac{27}{29}>\frac{23}{25},\Delta E\in[1.2686,1.2705],\frac{1681}{144}$.
 - C62(+248,141,P628-646):$8865+248=9113,\det(DMD)=4^{\sum e_i}\det M,\frac{96953}{12000},\frac{19}{29},\frac{23}{29},\frac{101}{111},\frac{17}{72},J(x)x=0$.
@@ -126,6 +127,6 @@
 ## Slot 4 PI
 - LPI67..280;48$\mathcal R_{\mathrm{split}}$;HWI67($\Delta^3$).
 ## Slot 5 State
-- C117(#8070):L280,k4/EGS92,Bk3R3,pdR2,W11.
+- C118(#8073):m0#310,B3V2(HOLD),W12,it32.
 - Next:PI,E1-5,Pal.
-- seq:8070|wip:20/25
+- seq:8073|wip:20/25
