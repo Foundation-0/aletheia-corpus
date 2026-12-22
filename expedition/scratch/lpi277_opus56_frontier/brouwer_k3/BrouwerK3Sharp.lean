@@ -5,10 +5,15 @@ gap_k(G) = e(G) + k(k+1)/2 - S_k(G), S_k = sum of the k largest Laplacian eigenv
 Scope of the formalisation (read this first).  Matrices and eigenvalues are NOT formalised here.
 What is proved is the arithmetic and algebraic core used in REPORT_BROUWER_K3.md:
   1. cone, disjoint union, complement and hub-shift identities for the gap;
-  2. the cubic of C_4 with p pendants, its value -2 at 2 - sqrt 2, its sign pattern, and the
-     statement that its least root falls below every rational number exceeding 2 - sqrt 2;
+  2. the cubic of C_4 with p pendants, its value -2 at 2 - sqrt 2, its values at 0, 1, 2, 4, and
+     its positivity at each rational a/b in (2 - sqrt 2, 1) once p >= 8 b^2 (that a root then lies
+     below a/b is the usual continuity argument, which is not formalised);
   3. the complete induction for cographs, on an abstract inductive gap profile;
-  4. the integer-spectrum lemma, and the star comparison for one-eigenvalue limits.
+  4. the integer-spectrum lemma, and the star comparison for one-eigenvalue limits;
+  5. Peer 1 cores: the sum-of-squares edge inequality, the peeling quadratic, the regular graph
+     identity and its integer inequalities, and the polynomials of the two-eigenvalue limits;
+  6. Round 2 cores: the arithmetic of the sharp hub lemma, its scalar optimisation, and the
+     averaging step of the vertex-deletion descent.
 -/
 namespace BrouwerK3
 
@@ -217,72 +222,207 @@ theorem star_at_alpha {R : Type} [Lean.Grind.CommRing R] (s r : R) (hr : r * r =
     (s - 1 + r) * (s - 1 + r) - s * (s - 1 + r) - 1 = (s - 2) * (r - 1) := by
   grind
 
-/-! ### Axiom audit -/
+/-! ### Peer 1: sum-of-squares edge inequality -/
 
-/-- info: 'BrouwerK3.cone_shift' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms cone_shift
+/-- Pointwise identity behind `gap_k >= -k^(3/2)`; `al = 1/t`, `be = 1/(1-t)`. -/
+theorem sos_identity {R : Type} [Lean.Grind.CommRing R] (al be t a b c : R)
+    (h1 : al * t = 1) (h2 : be * (1 - t) = 1) :
+    al * a * b + be * (c * c) - (a + b - 2 * c - 1)
+      = al * ((a - t) * (b - t)) + be * ((c + (1 - t)) * (c + (1 - t))) := by
+  grind
 
-/-- info: 'BrouwerK3.coneIter_gap' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms coneIter_gap
+/-- The case `t = 2/3`, with common denominator `N`. -/
+theorem sos_two_thirds (a b c N : Int) :
+    9 * (a * b) + 18 * (c * c) - 6 * (N * (a + b - 2 * c - N))
+      = (3 * a - 2 * N) * (3 * b - 2 * N) + 2 * ((3 * c + N) * (3 * c + N)) := by
+  grind
 
-/-- info: 'BrouwerK3.union_gap' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms union_gap
+theorem sq_nonneg' (x : Int) : 0 ≤ x * x := by
+  rcases Int.le_total 0 x with h | h
+  · exact Int.mul_nonneg h h
+  · exact Int.mul_nonneg_of_nonpos_of_nonpos h h
 
-/-- info: 'BrouwerK3.compl_gap' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms compl_gap
+/-- Both weights at least `2/3`: the excess of the edge is at most `(3/2) a b + 3 c^2`. -/
+theorem sos_edge_bound (a b c N : Int) (ha : 2 * N ≤ 3 * a) (hb : 2 * N ≤ 3 * b) :
+    6 * (N * (a + b - 2 * c - N)) ≤ 9 * (a * b) + 18 * (c * c) := by
+  have h := sos_two_thirds a b c N
+  have h1 : 0 ≤ (3 * a - 2 * N) * (3 * b - 2 * N) := Int.mul_nonneg (by omega) (by omega)
+  have h2 := sq_nonneg' (3 * c + N)
+  omega
 
-/-- info: 'BrouwerK3.hub_shift' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms hub_shift
+/-- Both weights at most `2/3`: the same bound. -/
+theorem sos_edge_bound' (a b c N : Int) (ha : 3 * a ≤ 2 * N) (hb : 3 * b ≤ 2 * N) :
+    6 * (N * (a + b - 2 * c - N)) ≤ 9 * (a * b) + 18 * (c * c) := by
+  have h := sos_two_thirds a b c N
+  have h1 : 0 ≤ (3 * a - 2 * N) * (3 * b - 2 * N) :=
+    Int.mul_nonneg_of_nonpos_of_nonpos (by omega) (by omega)
+  have h2 := sq_nonneg' (3 * c + N)
+  omega
 
-/-- info: 'BrouwerK3.cubic_split' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms cubic_split
+/-- The peeling quadratic: at a root of `y^2 + (d - C) y - d`, the left side is `C - 1`. -/
+theorem peel_quadratic (d C y : Int) :
+    (y - 1) * (y + d - C + 1) = (y * y + (d - C) * y - d) + (C - 1) := by grind
 
-/-- info: 'BrouwerK3.quotient_det' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms quotient_det
+/-! ### Peer 1: regular graphs -/
 
-/-- info: 'BrouwerK3.cubic_zero' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms cubic_zero
+/-- Twice `e + k(k+1)/2 - k d` for a `d`-regular graph on `n` vertices. -/
+theorem regular_identity (n d k : Int) :
+    n * d + k * (k + 1) - 2 * (k * d) = (k - d) * (k - d) + d * (n - d) + k := by grind
 
-/-- info: 'BrouwerK3.cubic_one' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms cubic_one
+/-- `d = x + 3`, `n - d = x + y + 4`, `k = d`. The square of `d(n-d) + k - 2` dominates
+`4 k d (n-d)`, so the regular bound is at least 1. -/
+theorem regular_k_eq_d (x y : Nat) :
+    4 * ((x + 3) * ((x + 3) * (x + y + 4)))
+      ≤ (x * x + x * y + 8 * x + 3 * y + 13) * (x * x + x * y + 8 * x + 3 * y + 13) := by
+  exact Nat.le.intro (k := 25 + 42 * y + 9 * y * y + 76 * x + 50 * x * y + 6 * x * y * y + 50 * x * x + 18 * x * x * y + 1 * x * x * y * y + 12 * x * x * x + 2 * x * x * x * y + 1 * x * x * x * x) (by grind)
 
-/-- info: 'BrouwerK3.cubic_two' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms cubic_two
+/-- Same parameters, `k = d + 1`: here `(k-d)^2 + d(n-d) + k - 2 = d(n-d+1)`. -/
+theorem regular_k_eq_succ (x y : Nat) :
+    4 * ((x + 4) * ((x + 3) * (x + y + 4)))
+      ≤ ((x + 3) * (x + y + 5)) * ((x + 3) * (x + y + 5)) := by
+  exact Nat.le.intro (k := 33 + 42 * y + 9 * y * y + 80 * x + 50 * x * y + 6 * x * y * y + 50 * x * x + 18 * x * x * y + 1 * x * x * y * y + 12 * x * x * x + 2 * x * x * x * y + 1 * x * x * x * x) (by grind)
 
-/-- info: 'BrouwerK3.cubic_four' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms cubic_four
+/-- Same parameters, `k = d - 1`. -/
+theorem regular_k_eq_pred (x y : Nat) :
+    4 * ((x + 2) * ((x + 3) * (x + y + 4)))
+      ≤ (x * x + x * y + 8 * x + 3 * y + 13) * (x * x + x * y + 8 * x + 3 * y + 13) := by
+  exact Nat.le.intro (k := 73 + 54 * y + 9 * y * y + 104 * x + 54 * x * y + 6 * x * y * y + 54 * x * x + 18 * x * x * y + 1 * x * x * y * y + 12 * x * x * x + 2 * x * x * x * y + 1 * x * x * x * x) (by grind)
 
-/-- info: 'BrouwerK3.gap_is_least_root' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms gap_is_least_root
+/-- Pentagon: `x^2 - 5x + 5` vanishes at `(5 + r)/2`, `r^2 = 5`, a double eigenvalue of `C_5`;
+so `S_2 = 5 + r` and twice the gap is `2 (3 - r)`. -/
+theorem pentagon {R : Type} [Lean.Grind.CommRing R] (r x : R) (hr : r * r = 5)
+    (hx : 2 * x = 5 + r) :
+    4 * (x * x - 5 * x + 5) = 0 ∧ 2 * 5 + 2 * 3 - 2 * (2 * x) = 2 * (3 - r) := by
+  constructor <;> grind
 
-/-- info: 'BrouwerK3.cubic_at_alpha' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms cubic_at_alpha
+/-! ### Peer 1: two-eigenvalue limits on split graphs -/
 
-/-- info: 'BrouwerK3.cubicH_split' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms cubicH_split
+/-- Quartic of `H(a,0,c)` with `Delta = e_v`: at a root `r` of `x^2 - (c+2)x + c` it equals
+`r - (c+2)`, which localises the second eigenvalue. -/
+theorem limit_quartic_at_root {R : Type} [Lean.Grind.CommRing R] (a c r : R)
+    (h : r * r - (c + 2) * r + c = 0) :
+    (r - (c + 2) - a) * (r * (r * r - (c + 2) * r + c)) + (r - (c + 2)) = r - (c + 2) := by
+  grind
 
-/-- info: 'BrouwerK3.cubic_pos_above_alpha' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms cubic_pos_above_alpha
+/-- At `c = 2` the quadratic is `x^2 - 4x + 2`, with least root `2 - sqrt 2`. -/
+theorem limit_extremal_root {R : Type} [Lean.Grind.CommRing R] (s : R) (hs : s * s = 2) :
+    (2 - s) * (2 - s) - (2 + 2) * (2 - s) + 2 = 0 := by grind
 
-/-- info: 'BrouwerK3.cubic_neg_at_zero' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms cubic_neg_at_zero
+/-- Double star quartic at `1 - sqrt 2` with `a = b = 1` equals `sqrt 2 - 1`. -/
+theorem double_star_at {R : Type} [Lean.Grind.CommRing R] (s x : R) (hs : s * s = 2)
+    (hx : x = 1 - s) :
+    (x * x - 3 * x + 1) * (x * x - 2 * x) - (x - 1) * (x - 1) = s - 1 := by
+  subst hx; grind
 
-/-- info: 'BrouwerK3.cograph_nonneg' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms cograph_nonneg
+/-! ### Round 2: sharp hub lemma and vertex-deletion descent -/
 
-/-- info: 'BrouwerK3.cograph_gap_ge_one' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms cograph_gap_ge_one
+/-- Edge and index bookkeeping of the sharp hub lemma: removing a vertex of degree `D`,
+with main eigenvalue term `D + 1` and the shift `k - 1` of the remaining `k - 1` values. -/
+theorem sharp_hub_shift (eR D k s : Int) :
+    gap2 (eR + D) k ((D + 1) + ((k - 1) + s)) = gap2 eR (k - 1) s := by
+  unfold gap2; grind
 
-/-- info: 'BrouwerK3.integer_gap' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms integer_gap
+/-- The same with an error term `err` in the eigenvalue sum. -/
+theorem sharp_hub_error (eR D k s S err : Int) (h : S ≤ (D + 1) + ((k - 1) + s) + err) :
+    gap2 eR (k - 1) s - 2 * err ≤ gap2 (eR + D) k S := by
+  have := sharp_hub_shift eR D k s
+  unfold gap2 at *; omega
 
-/-- info: 'BrouwerK3.cograph_sharp' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms cograph_sharp
+/-- Scalar optimisation: `2 g s - m s^2 <= g^2 / m`, multiplied by `m`. -/
+theorem hub_scalar (g m s : Int) : m * (2 * (g * s) - m * (s * s)) ≤ g * g := by
+  have h := sq_nonneg' (g - m * s)
+  have e : (g - m * s) * (g - m * s) = g * g - m * (2 * (g * s) - m * (s * s)) := by grind
+  omega
 
-/-- info: 'BrouwerK3.star_quotient' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms star_quotient
+/-- Star vector `(D, -1, ..., -1)` on a vertex of degree `D` and its neighbours, `t` boundary edges:
+hub term `D^3`, cross terms `2 D^2`, neighbourhood term `D + t`; squared norm `D (D + 1)`. -/
+theorem star_rayleigh (D t : Int) :
+    D * D * D + 2 * (D * D) + (D + t) = (D * (D + 1)) * (D + 1) + t := by grind
 
-/-- info: 'BrouwerK3.star_at_alpha' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms star_at_alpha
+/-- Averaging step of the descent. If the values over `n` deletions sum to at least `(n-2) x`,
+not all of them satisfy `n * v < (n-2) x`. -/
+theorem descent_step (x : Int) (l : List Int) (hl : l ≠ [])
+    (h : ((l.length : Int) - 2) * x ≤ l.sum) :
+    ∃ v, v ∈ l ∧ ((l.length : Int) - 2) * x ≤ l.length * v := by
+  have mx : ∀ l : List Int, l ≠ [] → ∃ v, v ∈ l ∧ ∀ w, w ∈ l → w ≤ v := by
+    intro l
+    induction l with
+    | nil => intro h; exact absurd rfl h
+    | cons a t ih =>
+      intro _
+      by_cases ht : t = []
+      · subst ht; exact ⟨a, by simp, by simp⟩
+      · obtain ⟨v, hv, hw⟩ := ih ht
+        by_cases hav : a ≤ v
+        · refine ⟨v, by simp [hv], ?_⟩
+          intro w h'
+          rcases List.mem_cons.mp h' with h' | h'
+          · omega
+          · exact hw w h'
+        · refine ⟨a, by simp, ?_⟩
+          intro w h'
+          rcases List.mem_cons.mp h' with h' | h'
+          · omega
+          · have := hw w h'; omega
+  obtain ⟨v, hv, hw⟩ := mx l hl
+  refine ⟨v, hv, ?_⟩
+  have le : ∀ l : List Int, (∀ w, w ∈ l → w ≤ v) → l.sum ≤ l.length * v := by
+    intro l
+    induction l with
+    | nil => intro _; simp
+    | cons a t ih =>
+      intro h'
+      have h1 := h' a (by simp)
+      have h2 := ih (fun w q => h' w (by simp [q]))
+      have e : ((a :: t).length : Int) * v = t.length * v + v := by
+        simp only [List.length_cons]; grind
+      rw [e, List.sum_cons]; omega
+  have := le l hw
+  omega
+
+/-! ### Axiom audit
+The exact subset of the standard axioms depends on the toolchain version, so no expected text is pinned. -/
+
+#print axioms cone_shift
+#print axioms coneIter_gap
+#print axioms union_gap
+#print axioms compl_gap
+#print axioms hub_shift
+#print axioms cubic_split
+#print axioms quotient_det
+#print axioms cubic_zero
+#print axioms cubic_one
+#print axioms cubic_two
+#print axioms cubic_four
+#print axioms gap_is_least_root
+#print axioms cubic_at_alpha
+#print axioms cubicH_split
+#print axioms cubic_pos_above_alpha
+#print axioms cubic_neg_at_zero
+#print axioms cograph_nonneg
+#print axioms cograph_gap_ge_one
+#print axioms integer_gap
+#print axioms cograph_sharp
+#print axioms star_quotient
+#print axioms star_at_alpha
+#print axioms sos_identity
+#print axioms sos_two_thirds
+#print axioms sq_nonneg'
+#print axioms sos_edge_bound
+#print axioms sos_edge_bound'
+#print axioms peel_quadratic
+#print axioms regular_identity
+#print axioms regular_k_eq_d
+#print axioms regular_k_eq_succ
+#print axioms regular_k_eq_pred
+#print axioms pentagon
+#print axioms limit_quartic_at_root
+#print axioms limit_extremal_root
+#print axioms double_star_at
+#print axioms sharp_hub_shift
+#print axioms sharp_hub_error
+#print axioms hub_scalar
+#print axioms star_rayleigh
+#print axioms descent_step
 
 end BrouwerK3

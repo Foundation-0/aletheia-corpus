@@ -1852,3 +1852,9 @@ Classified all 62 `ahrazzle` model repos (434.79 GB) into `DROP_IN_STANDARD` (14
 ### PI Permanent Routing Directive (2026-12-21, `#8051`, `PERMANENT`)
 - **ZERO Codex except `gpt-6.3-astra`:** Ban `codex/gpt-6.2-sol` and `codex/gpt-6.1-terra` until a new Codex model releases (persisted in `model_pareto_db.json`: `status="exhausted"` + `banned_rules.retired_regexes`).
 - **Claude 5.5 / 5.6 Roles Under Permanent `H4` (`0` Claude on ML/RL/quant/arch/inference/WSP/bio):** Use `claude-sonnet-5-5` for excavation, packaging, and PR prep; use pure `claude-opus-5-6 --fail-on-fallback` (isolated clean dirs) for open frontier math and verified Lean 4 proving.
+
+### LPI-277 (`VERIFIED` | 2026-12-21, `#8058`): Pure `claude-opus-5-6` Frontier Ping-Pong Fleet (Erdos #23, Brouwer `k=3`, `posdiff`)
+- **Outcome:** All 3 combos shipped to `Foundation-0/math0` (`#309@1b0c483d` `Erdos23EndToEnd.lean` `D_2<=N^2/49` `N2_OPEN_CONJECTURE_SOLVED`, `#308@257fddc4` Brouwer `k=3` stability `41` Lean thms / `D_3<=39`, `#307@ad2a10d7` `posdiff` `h(n)=n` `n<=6` / `h(7)=6` + honest `N1` ProofCouncil/Sarfraz-Ahmed credit). Domain-stripped warm-starting eliminated Opus 5.6 Turn-2 silent fallback (`40/40` pure turns on Combo 3).
+
+### LPI-278 (`VERIFIED` | 2026-12-21, `#8058`): Cross-Architecture Ping-Pong Combos + `JSP-000546` Audit + Opus 5.6 Boundary Respect
+- **Findings:** `gpt-6.3-astra <-> opus-5-6` strongest theorem-closer/referee (`185/185` pure turns); `gemini-4-neon-xhigh <-> opus-5-6` strongest structural/SOS synthesizer (`103/103`); `mistral-5-flash <-> opus-5-6` clean NT-free warm-starter (`40/40`). `dawncx0825/JSP-000546` audited (`34` repos, unrefereed `OpenAI/math` trust root, `0` ML transfer). Opus 5.6 safety boundary respected cleanly (zero bypass attempts; routed strictly to Astra/Wave 10). Permanent routing directive reinforced: **ZERO Codex except `gpt-6.3-astra`**.

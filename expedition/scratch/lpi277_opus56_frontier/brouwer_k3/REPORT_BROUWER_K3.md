@@ -12,21 +12,34 @@ Note gap_0(G) = e(G). Brouwer's conjecture is gap_k(G) >= 0. For symmetric M, S_
 
 G is split iff V(G) is a clique K plus an independent set; equivalently G has no induced 2K_2, C_4, C_5. Adding isolated vertices preserves splitness, non-splitness, and gap_k.
 
-| Statement | Status |
-|---|---|
-| Join, union, complement identities (Section 1) | proved |
-| gap_k(G) >= 1 for every non-split cograph, 0 <= k <= n; sharp for 1 <= k <= n-2 (Section 2) | proved |
-| c_1 = 1 (Section 3) | proved |
-| c_k <= 2 - sqrt 2 for every k >= 2, with explicit rate (Section 4) | proved |
-| c_(k+1) <= c_k (Section 1) | proved |
-| S_k(G) <= e(G) + 4k(k+1) for all graphs, so c_k >= -7k(k+1)/2 (Section 5) | proved |
-| Limit theorem and compactness: c_k is attained by a finite graph or by a limit configuration (Section 6) | proved |
-| Limit configurations with l <= 1 (at least k-1 hubs) have value >= 2 - sqrt 2; equality only at P_3 (Section 7) | proved |
-| gap_k(G) > 2 - sqrt 2 for every non-split G with n <= 10, all k with 1 <= k <= n; so in particular k = 3 (Section 8) | finite, exact computation |
-| Clique-hub limit configurations with \|H\| <= 10, 1 <= l <= \|H\| have value >= 2 - sqrt 2 (Section 8) | finite, exact computation |
-| c_3 = 2 - sqrt 2, or even c_3 > 0 | **open** (Section 9) |
+**Answer in brief.** c_3 <= 2 - sqrt 2 is proved. Neither c_3 = 2 - sqrt 2 nor c_3 > 0 is proved. What is new since Round 1: every limit configuration at k = 3 is controlled by c_2 (Peer 1), and a sharp one-hub inequality with an explicit error is proved (Round 2). The error has order D^(-2) when the boundary is bounded and D + 1 - nu_k stays bounded away from 0. A bounded boundary alone is not enough (Remark 12d). If c_3 < 2 - sqrt 2, then c_3 is attained by a finite graph (Corollary 10b).
 
-No positive universal lower bound for c_3 is claimed. Section 9 explains why such a bound contains the k = 3 case of Brouwer's conjecture for non-split graphs.
+Origin: R1 = Round 1, P1 = Peer 1, R2 = Round 2. "HMT" means two results of Haemers, Mohammadian and Tayfeh-Rezaie (2010): gap_2(G) >= 0 for all G, and S_k(T) <= e(T) + 2k - 1 for every tree T on n vertices and 1 <= k <= n.
+
+| Statement | Origin | Status |
+|---|---|---|
+| Join, union, complement identities (Section 1) | R1 | proved |
+| gap_k >= 1 for non-split cographs, sharp (Section 2) | R1 | proved |
+| c_1 = 1 (Section 3) | R1 | proved |
+| c_(k+1) <= c_k, and c_k <= 2 - sqrt 2 for k >= 2 with explicit rate (Sections 1, 4) | R1 | proved |
+| Compactness: c_k is attained by a finite graph or a limit configuration (Section 6) | R1 | proved |
+| Limit configurations with l <= 1 have value >= 2 - sqrt 2 (Section 7) | R1 | proved |
+| gap_k > 2 - sqrt 2 for every non-split G with n <= 10 (Section 8) | R1 | finite, exact; n <= 6 is recomputed by the standalone verifier, 7 <= n <= 10 rests on the external log |
+| gap_k(G) >= -k^(3/2) for every G, so c_3 >= -3 sqrt 3 (Section 9) | P1 | proved |
+| Fourth largest degree below 39 if gap_3(G) < 2 - sqrt 2 (Section 9) | P1 | proved |
+| Fourth largest degree below 19 in the same situation | P1 | conditional on gap_3 >= 0 for all graphs |
+| Phi_2(H, Delta) > 2 - sqrt 2 for split H (Section 10) | P1 | proved, computer-assisted finite part, exact |
+| Every l = 2 limit has value >= min(2 - sqrt 2, c_2) (Section 10) | P1 | proved, uses HMT |
+| Multi-hub peeling inequality (Lemma 10.1) | P1 | proved |
+| Either c_3 = 2 - sqrt 2, or c_3 < 2 - sqrt 2 and a finite non-split graph attains it (Section 10) | P1, R2 | proved, uses HMT |
+| Non-split regular graphs: gap_k >= 3 - sqrt 5, equality only C_5 at k = 2, otherwise >= 1 (Section 11) | P1 | proved |
+| Trees: gap_k >= (k-1)(k-2)/2 for k >= 3; non-split trees: gap_k >= 1 for k != 2 (Section 11) | P1 | immediate from HMT, and Section 3 for k = 1 |
+| Sharp hub lemma, all k, no hypothesis on the size of G - u (Section 12) | R2 | proved |
+| Effective lower bounds at k = 2 and k = 3 near a single hub (Section 12) | R2 | proved, uses HMT and Section 10 where stated |
+| Bounded boundary without spectral separation: the loss can be of order 1/D (Remark 12d) | R2 | proved, explicit family |
+| Vertex-deletion descent, 1 <= k <= n-1 (Section 13) | R2 | proved |
+| No non-split G with gap_2 <= 2 - sqrt 2 for 11 <= n <= 16, or gap_3 <= 2 - sqrt 2 for n = 11, 12 (Section 13) | R2 | **floating-point evidence, not a certificate** |
+| c_2 = 2 - sqrt 2; c_3 = 2 - sqrt 2; c_3 > 0 | | **open** (Section 14) |
 
 ## 1. Exact identities
 
@@ -92,7 +105,7 @@ Now alpha^2 - 4 alpha + 2 = 0, so f_p(alpha) = (alpha-1)(alpha-2)(alpha-4) = -2 
 
 **Corollary.** c_k <= 2 - sqrt 2 for every k >= 2. No member of this family attains it.
 
-## 5. A universal bound with additive constant
+## 5. A universal bound with additive constant (superseded by Section 9)
 
 **Theorem 5.** For every graph G and 1 <= k <= n, S_k(G) <= e(G) + 4k(k+1). Hence c_k >= k(k+1)/2 - 4k(k+1) = -7k(k+1)/2.
 
@@ -153,9 +166,17 @@ l = 1: lowering the diagonal cannot raise eigenvalues, so Phi_1(H,Delta) >= gap_
 A = b - 1 + sqrt 2 - a/(x_0-1), B = a - 1 + sqrt 2 - b/(x_0-1), and a, b < x_0 - 1 = a+b-1+sqrt 2.
 For a = b = 1, A = B = 1. If a, b >= 2, both exceed sqrt 2. If b = 1 and a >= 2 (or symmetrically), A > sqrt 2 - 1 and B >= a - 1 + sqrt 2 - 1/(a + sqrt 2). For a >= 3 the product exceeds 0.41 * 3.18 > 1. For a = 2, A = sqrt 2 - 2/(2+sqrt 2) = 2 sqrt 2 - 2 and B = 1 + sqrt 2 - (2 - sqrt 2)/2 = 3 sqrt 2 / 2, product 6 - 3 sqrt 2 > 1. So A, B > 0 and AB >= 1 at x_0, hence there is no root beyond x_0, and gap_1(H) >= alpha with equality only for a = b = 1, that is P_4. Finally {centres} is a covering clique, so Delta is nonzero at a centre; the top eigenvector of L(H) on a connected bipartite graph has no zero entry, so lambda_1 drops strictly and Phi_1 > alpha. QED.
 
-**Corollary.** For k = 2, c_2 = min(2 - sqrt 2, min over finite non-split G of gap_2(G)). For k = 3, any value below 2 - sqrt 2 must come from a finite graph or from a configuration with exactly one hub and l = 2. If gap_k(G) < 2 - sqrt 2 - eps for infinitely many non-split G without isolated vertices, then some configuration with 1 <= t <= k-2 has Phi(C) < 2 - sqrt 2.
+**Corollary (attainment dichotomy at k = 2).** Exactly one of the following holds.
+- c_2 = 2 - sqrt 2.
+- c_2 < 2 - sqrt 2, and c_2 = gap_2(G) for some finite non-split G.
 
-## 8. Exact finite certificate
+Proof. c_2 <= 2 - sqrt 2 by Section 4. At k = 2 every configuration has l <= 1, so its value is at least 2 - sqrt 2 by Theorem 7. If c_2 is smaller, Theorem 6c leaves only a finite graph. QED.
+
+In the first case nothing is claimed about whether a finite graph attains c_2. For k = 3, a value of c_3 below 2 - sqrt 2 must come from a finite graph or from a configuration with exactly one hub and l = 2; Section 10 treats the latter. If gap_k(G) < 2 - sqrt 2 - eps for infinitely many non-split G without isolated vertices, then some configuration with 1 <= t <= k-2 has Phi(C) < 2 - sqrt 2.
+
+## 8. Exact finite certificate (Round 1)
+
+**What is standalone.** The verifier alone, with no other file, recomputes every labelled non-split graph with n <= 6. The range 7 <= n <= 10 and the limit table below rest on the external program and its log. The log is not needed by the verifier and is checked only when passed with `--cert-file`. No theorem in Sections 1 to 7 and 9 to 13 uses the range 7 <= n <= 10.
 
 `work/run_cert.sh` compiles `work/bfs_k3_exact.cpp` with `g++ -O3 -std=c++20 -Wall -Wextra -Werror -pthread` and writes `work/cert_k3_exact.txt`. Only integers are used: characteristic polynomials by Faddeev-LeVerrier with checked divisibility, and Descartes' sign count on the shifted polynomial, exact for real-rooted polynomials. Each eigenvalue is bounded above by a multiple of 1/256, so each printed number divided by 256 is a rigorous lower bound for the gap. The test t/256 > 2 - sqrt 2 is the integer test (512-t)^2 < 2 * 256^2 (or t > 512).
 
@@ -191,20 +212,313 @@ For k = 3 the relevant new column is l = 2.
 
 By the cone identity the graph certificate also covers K_r join G for all r >= 0 and n(G) <= 10. Not covered: non-split graphs with n >= 11 that are not such joins (or such graphs plus isolated vertices), and configurations with |H| >= 11. The enumeration is not a proof for all n.
 
-## 9. What remains open
+## 9. The sum-of-squares floor (Peer 1)
 
-Conjecture: c_k = 2 - sqrt 2 for every k >= 2. Section 4 proves the upper bound. By Theorem 6c and Theorem 7, c_3 = 2 - sqrt 2 is equivalent to the conjunction of
+**Theorem 9.** For every graph G and 1 <= k <= n, S_k(G) <= e(G) + k(k+1)/2 + k^(3/2). Equivalently gap_k(G) >= -k^(3/2).
 
-1. gap_3(G) >= 2 - sqrt 2 for every finite non-split G (certified for n <= 10), and
-2. Phi_2(H,Delta) >= 2 - sqrt 2 for every one-hub configuration, Delta in {0,1}^H, with non-split blow-ups (certified for |H| <= 10).
+Proof. Use P, p_u and x_uv from Section 5. Fix t in [1/2, 1) and put A = 1/t, B = 1/(1-t). For real a, b, c,
 
-Item 2 follows from item 1 by Theorem 6b, so item 1 alone is the exact boundary. The proof of Theorem 6c gives explicit bounds on the (k+1)-st degree and on the edges off the hubs, but these are far too large to enumerate (for k = 3 the degree bound is above 200), and hub degrees are unbounded, with no effective rate established here.
+    A a b + B c^2 - (a + b - 2c - 1) = A (a-t)(b-t) + B (c + 1 - t)^2.
 
-A positive universal lower bound for c_3 would imply gap_3(G) > 0 for all non-split G, that is, Brouwer's inequality at k = 3 for that class. The results here do not prove this. What is proved unconditionally in that direction is Theorem 5, c_3 >= -42.
+Let X = {p_u > t}, Y = {p_u <= t}, s_X and s_Y the sums of p over them, so s_X + s_Y = k and |X| <= A s_X. Inside X and inside Y the right side is nonnegative, so with E_X = sum of P_uu'^2 over ordered pairs u != u' in X, and E_Y likewise,
 
-## 10. Artifacts and external facts used
+    sum over E(X) of x_uv <= (A/2) s_X^2 + (B/2) E_X,
+    sum over E(Y) of x_uv <= (A/2) s_Y^2 + (B/2) s_Y,
 
-- `BrouwerK3Sharp.lean`: zero imports. It checks the arithmetic of the cone, union, complement and hub identities, the cubic and its value at 2 - sqrt 2, the existence for each rational above 2 - sqrt 2 of p making the cubic positive there, and the induction of Theorem 2 on an abstract gap profile. It does **not** formalise graphs, matrices, eigenvalues, or Sections 3, 5, 6 and 7. Axioms reported are at most the three standard ones (propext, Classical.choice, Quot.sound).
-- `verify_brouwer_k3.py`: rechecks the identities, the family for k = 2, 3, 4, 5, all labelled non-split graphs for n = 4, 5, 6 independently of the C++ code, all cograph spectra up to n = 10, sample limits, and the certificate file. For n >= 7 it checks the format, class counts and bounds of the log; it does not recompute it.
-- Standard facts used: Ky Fan's variational principle and subadditivity, Laplacian spectra of joins and complements, mu_1 <= n, Merris' bound, characterisation of split graphs by 2K_2, C_4, C_5 (Foldes and Hammer), the Hammer-Simeone degree test, and Descartes' rule for real-rooted polynomials.
-- `work/explore.cpp`, `work/phi.cpp`, `work/anneal.cpp` are floating-point exploration from Round 1. Nothing above relies on them.
+the second because E_Y <= sum of p_v(1-p_v) <= s_Y. For u in X put q = 1 - p_u < 1/B. If q > 0 then x_uv = p_v - q - 2P_uv <= p_v + P_uv^2/q. Since the sum of P_uv^2 over v in Y is p_u q minus its part in X, and 1/q > B, the positive parts at u sum to at most s_Y + p_u - B (part of E_X at u); if q = 0 this is trivial. Summing over u in X gives at most |X| s_Y + s_X - B E_X. Add the three bounds. The E_X terms total at most 0, |X| s_Y <= A s_X s_Y, and s_X + (B/2) s_Y <= (B/2) k as B >= 2. Thus S_k - e <= A k^2/2 + B k/2. Take t = sqrt k/(sqrt k + 1). QED.
+
+**Degree cut at k = 3.** If the fourth largest degree is at least 3 + 4s, the star extraction of Theorem 6c together with Theorem 9 gives gap_3(G) >= s - 3 - 3 sqrt 3. At s = 9 this exceeds 2 - sqrt 2, because (4 + sqrt 2)^2 = 18 + 8 sqrt 2 > 27. So gap_3(G) < 2 - sqrt 2 forces the fourth largest degree to be at most 38. If Brouwer's inequality held at k = 3 for all graphs, s = 4 would suffice and the bound would be 18. Round 2 did not improve these two numbers.
+
+## 10. Limits with l = 2 (Peer 1, completed in Round 2)
+
+This section is self-contained apart from Theorem 7, HMT and the Grone-Merris theorem. For d > 0 and real C let
+
+    y(d, C) = (sqrt((d-C)^2 + 4d) - (d-C))/2,
+
+the positive root of y^2 + (d-C)y - d = 0. It is increasing in C. It satisfies (y-1)(y+d-C+1) = C-1, so for C >= 1 we have y >= 1 and y is nonincreasing in d. For x > 0,
+
+    y(d, C) - 1 < x   iff   x^2 + (d-C+2)x - (C-1) > 0.                                  (10.0)
+
+### 10.1 The multi-hub peeling inequality
+
+**Lemma 10.1.** Let H be a finite graph, Delta >= 0 integral, 1 <= l <= |H|, and U a set of t <= l vertices. Put W = V(H) - U, R = H[W], d_u = |N(u) cap W|, and assume d_u >= 1 for u in U. For w in W let delta(w) be the number of vertices of U not adjacent to w. Let M' = L(R) - diag(Delta + delta) on W, and let Lambda >= 0 be an upper bound for the (l-t+1)-st eigenvalue of M' (Lambda = 0 if there is none). Then
+
+    Phi_l(H, Delta) >= Phi_(l-t)(R, Delta + delta) + t(t-1)/2 - e(U) + sum over U of Delta(u)
+                       - sum over U of (y(d_u, t + Delta(u) + Lambda) - 1).
+
+Proof. Let M = L(H) - diag Delta, let P be an orthogonal projection of rank l with S_l(M) = tr(PM), p_x = P_xx and q_u = 1 - p_u. An edge xy contributes p_x + p_y - 2P_xy to tr(P L(H)).
+
+(i) An edge inside U contributes at most 2, since 0 <= P <= I and |e_x - e_y|^2 = 2.
+(ii) An edge uw with u in U, w in W contributes 1 + (-q_u - 2P_uw) + p_w. As P^2 = P, the sum of P_uw^2 over w != u is p_u q_u, so by Cauchy-Schwarz the middle terms at u sum to at most 2 sqrt(d_u p_u q_u) - d_u q_u. The terms p_w sum to the sum over W of p_w (t - delta(w)).
+(iii) The edges inside W, the diagonal -Delta on W and the last sum in (ii) together give tr(P_WW (tI + M')).
+
+Here 0 <= P_WW <= I has trace l - t + s with s = sum over U of q_u. By the fractional Ky Fan bound tr(P_WW M') <= S_(l-t)(M') + s Lambda. Since e(H) = e(U) + e(U,W) + e(R) and -Delta(u)p_u = -Delta(u) + Delta(u)q_u, we get
+
+    S_l(M) - e(H) <= e(U) - e(R) + t(l-t) + S_(l-t)(M') - sum Delta(u)
+                     + sum over U of [2 sqrt(d_u q_u (1-q_u)) - (d_u - C_u) q_u],   C_u = t + Delta(u) + Lambda.
+
+With q = sin^2(theta) the bracket is sqrt(d) sin(2 theta) - (d-C)(1 - cos(2 theta))/2, whose maximum is y(d, C). Finally l(l+1)/2 - (l-t)(l-t+1)/2 - t(l-t) = t(t-1)/2 + t. Rearranging gives the claim. QED.
+
+### 10.2 Statement and reductions
+
+**Theorem 10.** Let H be split and let Delta be such that the one-hub configuration has non-split blow-ups. Then Phi_2(H, Delta) > 2 - sqrt 2.
+
+Call a clique K of H *covering* if V(H) - K is independent. The blow-ups are split iff Delta = 0 on some covering clique. So Delta is nonzero somewhere on every covering clique. Lowering Delta does not increase Phi_2, so we may take Delta to be the indicator of an inclusion-minimal set meeting all covering cliques; call it a minimal support. H has an edge, since otherwise the empty clique covers.
+
+**Isolated vertices.** H is split with an edge, so it has one nontrivial component H_0, and all covering cliques lie in H_0. Isolated vertices give eigenvalues -Delta <= 0. If the second eigenvalue on H_0 is at most 0, then Phi_2(H, Delta) >= Phi_1(H_0, Delta) + 2 >= 4 - sqrt 2 by Theorem 7. Otherwise they do not enter S_2. So let H be connected.
+
+Let r be the least size of a covering clique K, and I = V(H) - K. Every u in K has a neighbour in I: otherwise K - u would be a smaller covering clique (for r = 1, H would have no edge). So every vertex of K has degree at least r.
+
+**Case r = 1.** H = K_(1,s) has S_2(L(H)) <= s + 2 and e(H) = s, so Phi_2 >= gap_2(H) >= 1.
+
+**Case r >= 4, or r = 3 and some vertex of I has degree at least 3.** Let n_1 be the number of leaves of H; all lie in I. By the Grone-Merris theorem (Bai 2011) S_2(L(H)) <= |H| + (|H| - n_1), the numbers of vertices of degree at least 1 and at least 2. Also e(H) = r(r-1)/2 + 2|I| - n_1 + s, where s is the sum of d_w - 2 over w in I with d_w >= 3. With |H| = r + |I|,
+
+    Phi_2 >= gap_2(H) >= (r-2)(r-3)/2 + s >= 1.
+
+What remains is r = 2 (10.3), and r = 3 with all degrees in I equal to 1 or 2 (10.4).
+
+### 10.3 Case r = 2
+
+H = H(a,b,c): an edge uv, a leaves at u, b leaves at v, c common neighbours, with a + c >= 1 and b + c >= 1. Here e = 1 + a + b + 2c, so Phi_2 = a + b + 2c + 4 - S_2. Exchanging u and v exchanges a and b. Up to this exchange the minimal supports are:
+
+| Range | Minimal supports |
+|---|---|
+| a = b = 0, c = 1 (K_3) | any two of the three vertices |
+| b = 0, c = 1, a >= 1, common neighbour w | {u} and {v, w} |
+| every other case | {u} and {v} |
+
+Indeed, for K_3 the covering cliques are the pairs and the triple. For b = 0, c = 1, a >= 1 they are uv, uw and uvw, because a leaf edge at u forces u. In every other case each covering clique contains both u and v: a leaf at u forces u, and so do two common neighbours, since the edges from them to u cannot be covered otherwise; the same holds for v.
+
+**(A0) a = b = 0, c = 1.** L(K_3) - diag(1,1,0) has polynomial (x-2)(x^2-2x-2), so S_2 = 3 + sqrt 3 and Phi_2 = 3 - sqrt 3.
+
+**(A1) b = 0, c = 1, a >= 1, support {v, w}.** The vector odd in v, w has eigenvalue 2, sums zero on leaves give 1, and the even quotient has polynomial f(x) = x^3 - (a+3)x^2 + 2. Now f(0) = 2, f(1) = -a, f(2) = -2 - 4a and f(a+3) = 2. So f has one root in (2, a+3), one in (0,1) and one negative. Hence S_2 < (a+3) + 2 and Phi_2 > (a+6) - (a+5) = 1.
+
+**(A2) b = 0, c = 1, a >= 1, support {u}.** The odd vector has eigenvalue 3 and the even quotient has polynomial (x-1)(x^2-(a+2)x-1). Its largest root exceeds a + 2 >= 3, so with s = a + 2 >= 3,
+
+    Phi_2 = 1 - (sqrt(s^2+4) - s)/2 >= (5 - sqrt 13)/2 > 2 - sqrt 2.                     (10.1)
+
+The expression in (10.1) is increasing in s.
+
+**(B) a = b = 0, c >= 2.** By symmetry the support is {v}. The quotient on (u, v, common neighbours) has polynomial (x-c-2)(x^2-(c+1)x-1), and the other eigenvalues are 2. Here **lambda_1 = c + 2 exactly**; for c = 2 it is 4. So lambda_1 = a + c + 2, and the strict inequality used in (C2) is false at a = 0. The quadratic has a root in (c+1, c+2), which is lambda_2. So Phi_2 is given by (10.1) with s = c + 1 >= 3, and Phi_2 >= (5 - sqrt 13)/2.
+
+**(C) b = 0, c >= 2, a >= 1.** The eigenvalues outside the quotient on (u, v, leaves, common neighbours) are 1 and 2.
+*(C1) Support {u}.* The quotient polynomial is (x-c-2)(x-1)(x^2-(a+c+1)x-1). The top two eigenvalues are c + 2 and the large root of the quadratic, so Phi_2 is given by (10.1) with s = a + c + 1 >= 4, and Phi_2 >= 3 - sqrt 5.
+*(C2) Support {v}.* The quotient polynomial is
+
+    p(x) = (x-c-2-a) x (x^2-(c+2)x+c) + (x-c-2).
+
+Let r_- < r_+ be the roots of x^2-(c+2)x+c. Its values at 0, 1, c+1, c+2 are c, -1, -1, c, so 0 < r_- < 1 and c+1 < r_+ < c+2. Then p(0) < 0, p(r_-) = r_- - c - 2 < 0, p(2) = 2c(a+c) - c > 0, p(r_+) = r_+ - c - 2 < 0, and p(a+c+2) = a > 0, where a >= 1 is used. The four roots therefore lie in (-infinity, 0), (r_-, 2), (2, r_+) and (r_+, a+c+2). So lambda_1 < a+c+2 and lambda_2 < r_+, and
+
+    Phi_2 > (a+2c+4) - (a+c+2) - r_+ = c + 2 - r_+ = r_- = (c + 2 - sqrt(c^2+4))/2 >= 2 - sqrt 2.
+
+The last expression is increasing in c and equals 2 - sqrt 2 at c = 2. This is the extremal family.
+
+**(D) c = 0, a, b >= 1 (double stars).** By symmetry the support is {v}. The eigenvalues outside the quotient are 1. The quotient has trace a + b + 3 = e + 2 and polynomial
+
+    p(x) = (x^2-(a+2)x+1)(x^2-(b+1)x) - (x-1)^2.
+
+p(0) = -1, p(1) = ab > 0 and p(b+1) = -b^2 < 0, so there are two roots above 1, one root lambda_3 in (0,1), and one negative root lambda_4. For x = -y with y > 0, p is nondecreasing in a and b, so p(-y) >= y^4 + 5y^3 + 6y^2 - 1. This increases in y and equals sqrt 2 - 1 > 0 at y = sqrt 2 - 1. So lambda_4 > 1 - sqrt 2, and Phi_2 = e + 3 - S_2 = 1 + lambda_3 + lambda_4 > 2 - sqrt 2.
+
+**(E) a, b, c >= 1.** By symmetry the support is {v}. Use Lemma 10.1 with l = 2, t = 1. Note 2 - sqrt 2 < 293/500 = 0.586.
+- *Peel u.* d = 1 + a + c. On W there is a star with centre v and b + c leaves, and M' <= L(R), so Lambda <= 1 and C = 2. In M' the b leaves at v and v itself are lowered by 1. With s = b + c >= 2, the quotient polynomial g(x) = x^3 - s x^2 - x + b is increasing for x >= s, and g(s + 1/4) = s^2/4 - 7s/8 - 15/64 + b >= 1/64. So Phi_1 > (s + 1) - (s + 1/4) = 3/4. By (10.0) the error is below 41/250 for d >= 6, so Phi_2 > 2 - sqrt 2 if a + c >= 5.
+- *Peel v.* d = 1 + b + c, Delta(v) = 1, Lambda <= 1, C = 3, and Phi_1 >= gap_1(R) >= 0. So Phi_2 >= 1 - error, and the error is below 207/500 for d >= 6. This settles b + c >= 5.
+- *The rest.* a + c <= 4 and b + c <= 4 leave 14 triples. Exact computation gives Phi_2 >= 47/64 for each.
+
+### 10.4 Case r = 3, all degrees in I equal to 1 or 2
+
+Let K = {u_0, u_1, u_2}. A covering clique omitting u_i would contain all neighbours of u_i, hence a vertex of I of degree 3. So K is the only covering clique, and the minimal supports are the three single vertices. Let s_i >= 1 be the number of neighbours of u_i in I. By symmetry the support is {u_2} and s_0 >= s_1. Some or all of the u_i may have no leaf; the arguments use only s_i. Write a tuple (a_0, a_1, a_2, b_01, b_02, b_12) for the numbers of leaves and of common neighbours. Four peels are used.
+
+- **(P1) U = {u_0, u_1}.** d = 1 + s_0 and 1 + s_1. R is a star with centre u_2 and s_2 leaves, plus isolated vertices. In M' the centre is lowered by 1 and every leaf by at least 1, so Lambda <= s_2. With C = 2 + Lambda for both: Phi_2 >= s_2 - errors.
+- **(P2) U = {u_0, u_2}.** d = 1 + s_0 and 1 + s_2. R is a star with centre u_1 and s_1 leaves, so Lambda <= s_1 + 1, and C = 3 + s_1 and 4 + s_1: Phi_2 >= 1 + s_1 - errors.
+- **(P3) U = {u_0}.** d = 2 + s_0. Deleting u_1 or u_2 from M' and interlacing gives Lambda <= min(s_2 + 1, s_1 + 2), and C = 1 + Lambda. By the claim below, Phi_2 > 9/10 - error.
+- **(P4) U = {u_2}.** d = 2 + s_2, Delta = 1. Deleting u_0 gives Lambda <= s_1 + 2, so C = 4 + s_1. As Phi_1 >= gap_1(R) >= 0: Phi_2 >= 1 - error.
+
+*Claim for (P3): lambda_1(M') < x := s_1 + s_2 + 11/10.* Since e(R) = 1 + s_1 + s_2, this gives Phi_1 > 9/10. Outside u_1, u_2 the diagonal entries of M' are at most 1: a leaf has at most 1, and a common neighbour of u_1 and u_2 has 2 - 1, as it is not adjacent to u_0. Raise them to 1. Eliminating these vertices from xI - M' leaves the 2 x 2 Schur complement with diagonal
+
+    A = x - 1 - s_1 - s_1/(x-1),   B = x - s_2 - s_2/(x-1),
+
+and off-diagonal entry 1 - b_12/(x-1), which lies in [0, 1] because b_12 <= min(s_1, s_2) < x - 1. So common neighbours only help, and AB > 1 with A, B > 0 suffices. Multiplying by x - 1, F = x(x - s_1 - 2) + 1 = x(s_2 - 9/10) + 1 > 0 and G = x(x - s_2 - 1) = x(s_1 + 1/10) > 0, and FG - (x-1)^2 expands in s_1 - 1 and s_2 - 1 with all coefficients positive.
+
+**Elimination.** Errors are bounded by (10.0) at the least d and largest C.
+1. s_1 >= 6, s_2 >= s_1: (P2). For s_1 >= 8 the errors are below (s_1 - 1)/2 and (s_1 + 1)/2, because s_1^2 - 6s_1 - 7 > 0 and s_1^2 - 4s_1 - 13 > 0. So Phi_2 > 1. The values s_1 = 6, 7 are checked with explicit rational splits.
+2. s_1 >= 6, s_2 = 1: (P3) with d >= 8, C = 3.
+3. s_1 >= 6, 2 <= s_2 <= 5: (P1) with d >= 7.
+4. s_1 > s_2 >= 6: (P1) with d >= s_2 + 2. Taking C = s_2 + 7/3 and x = (s_2 - 3/5)/2 in (10.0), the left side is u^2/4 + 38u/15 + 1337/300 > 0 with u = s_2 - 6.
+5. s_1 <= 5, s_0 >= 26: (P3) with d >= 28, C <= 8.
+6. s_1 <= 5, s_2 >= 24: (P4) with d >= 26, C <= 9.
+7. In the box 1 <= s_1 <= 5, s_1 <= s_0 <= 25, 1 <= s_2 <= 23 the same peels with rational splits of the error leave 165 degree triples. These comprise 3,230 tuples, with zero entries allowed, and exact computation gives Phi_2 >= 29/32 for each.
+
+In (P1) the verifier uses upper bounds for (s_2 + sqrt(s_2^2 + 4))/2 in place of s_2. This is a larger Lambda, so its eliminations are valid. QED.
+
+### 10.5 Consequences
+
+**Corollary 10a.** Every configuration with l = 2 and non-split blow-ups has Phi(C) >= min(2 - sqrt 2, c_2) = c_2.
+
+Proof. If U is not complete, Phi(C) >= gap_2(H) + 1 >= 1 by HMT. If U is complete, splitness depends only on where Delta = 0, and replacing Delta by its support indicator does not increase Phi, so one hub suffices. If H is non-split, Phi_2 >= gap_2(H) >= c_2. Otherwise use Theorem 10. Finally c_2 <= 2 - sqrt 2 by Section 4. QED.
+
+**Corollary 10b (attainment dichotomy at k = 3).** Exactly one of the following holds.
+- c_3 = 2 - sqrt 2.
+- c_3 < 2 - sqrt 2, and c_3 = gap_3(G) for some finite non-split G.
+
+In particular c_3 > 0 iff gap_3(G) > 0 for every finite non-split G.
+
+Proof. c_3 <= c_2 <= 2 - sqrt 2. At k = 3 every configuration has l <= 2, so its value is at least c_2 by Theorem 7 and Corollary 10a. If c_3 < c_2, Theorem 6c leaves only a finite graph. If c_3 = c_2 < 2 - sqrt 2, then c_2 = gap_2(G) for a finite non-split G by Section 7, and K_1 join G attains c_3 by the cone identity (2 <= |G| - 1). QED.
+
+If c_2 = 2 - sqrt 2, then every limit configuration at k = 3 has value at least 2 - sqrt 2. In the first case nothing is claimed about whether a finite graph attains c_3. Configurations with l = 3 first matter for k = 4; no theorem about them was obtained, only the exact computation for |H| <= 10 in Section 8.
+
+## 11. Two infinite families (Peer 1)
+
+**Theorem 11a.** A non-split d-regular graph has gap_k >= 3 - sqrt 5 for 0 <= k <= n, with equality only for C_5 and k = 2. In every other case gap_k >= 1.
+
+Proof. By complementation let 1 <= d <= (n-1)/2; the endpoints k = 0, n give at least 2. The adjacency eigenvalues other than d have square sum d(n-d), so S_k <= kd + sqrt(k d(n-d)) for 1 <= k <= n-1 by Cauchy-Schwarz, and
+
+    gap_k >= (k-d)^2/2 + (sqrt(d(n-d)) - sqrt k)^2/2.
+
+If |k-d| >= 2 this is at least 2. If d >= 3 then n-d >= 4: k = d gives at least 3/2 and |k-d| = 1 gives more than 1. If d = 2 and n >= 6, k = 1, 2, 3 give at least 1. Graphs with d = 1 and C_4 are cographs. For C_5 the values are gap_2 = 3 - sqrt 5 and gap_1 = gap_3 = (7 - sqrt 5)/2. QED.
+
+**Theorem 11b.** A non-split tree has gap_k >= 1 for every k != 2.
+
+Proof. For k = 0 a non-split graph has at least two edges, and k = 1 is Section 3. For k >= 3 the HMT tree bound S_k(T) <= e(T) + 2k - 1 gives, for every tree,
+
+    gap_k(T) >= k(k+1)/2 - 2k + 1 = (k-1)(k-2)/2 >= 1. QED.
+
+At k = 2 this fails: gap_2(P_5) = 3 - sqrt 5 < 1.
+
+## 12. The sharp hub lemma (Round 2)
+
+Let u have degree D >= 1, R = G - u, Delta(w) = 1 if w is not adjacent to u and 0 otherwise. For w in R let c_w be the number of neighbours of w in R lying on the other side of the partition into N(u) and its complement. Put
+
+    kappa = e(N(u), V(R) - N(u)),   Q = sum of c_w^2,   a = D + 1 + kappa/(D(D+1)),
+    B = L(R) + I - diag Delta  (the principal submatrix of L(G) on V(R)),   nu_1 >= nu_2 >= ... its eigenvalues.
+
+**Theorem 12.** If 1 <= k <= n-1 and a > nu_k, then
+
+    gap_k(G) >= Phi_(k-1)(R, Delta) - kappa/(D(D+1)) - Q/(D(D+1)(a - nu_k)).
+
+Proof. Let f be D at u, -1 on N(u), 0 elsewhere. Then |f|^2 = D(D+1). The star at u contributes (D+1)f to Lf, and the edges of R contribute a vector with entries +-c_w, zero at u. Hence <f, Lf> = D(D+1)^2 + kappa, and the normalized f has Rayleigh quotient a. The part g of L f/|f| orthogonal to f satisfies |g|^2 <= Q/(D(D+1)).
+
+Let M be the compression of L to the orthogonal complement of f, which is {x : D x_u = sum of x_w over N(u)}. There
+
+    <x, Lx> = <x_R, B x_R> - D x_u^2 <= <x_R, B x_R>,   |x|^2 >= |x_R|^2,
+
+and x -> x_R is a bijection onto the vectors on R. Since the forms are nonnegative, the max-min principle gives lambda_i(M) <= nu_i for 1 <= i <= n-1.
+
+Let P be the projection for S_k(G), with weight 1-q at the normalized f. The off-diagonal part of P against f has norm sqrt(q(1-q)), and the block on the complement has trace k-1+q and lies between 0 and I. So
+
+    S_k(G) <= (1-q)a + 2|g| sqrt q + S_(k-1)(B) + q nu_k
+           <= a + S_(k-1)(B) + |g|^2/(a - nu_k),
+
+where the last step is 2|g|s - ms^2 <= |g|^2/m with s = sqrt q. (The bound S_(k-1)(M) + q lambda_k(M) is increasing in each eigenvalue, so B may replace M.) Finally S_(k-1)(B) = k-1 + S_(k-1)(L(R) - diag Delta) and e(G) = e(R) + D. Substituting gives the claim. QED.
+
+Equality holds for a cone vertex, where kappa = Q = 0 and the lemma is the cone identity.
+
+**Order of the error.** The numbers c_w sum to kappa over N(u) and to kappa over its complement, so Q <= 2 kappa^2. If D + 1 - nu_k >= c > 0 then
+
+    gap_k(G) >= Phi_(k-1)(R, Delta) - (kappa + 2 kappa^2/c)/(D(D+1)).
+
+So the error is O(D^(-2)) along any family in which kappa is bounded **and** the separation D + 1 - nu_k >= c > 0 is uniform. Bounded e(G-u) = m with D >= m + 2 is sufficient for both (Corollary 12a). A bounded kappa alone is not sufficient (Remark 12d). For comparison, Lemma 10.1 handles several hubs at once and has error O(1/D) for bounded C.
+
+**Corollary 12a (explicit error).** If e(R) <= m and D >= m + 2, then
+
+    gap_k(G) >= Phi_(k-1)(R, Delta) - err(D, m),
+    err(D, m) = m/(D(D+1)) + m(m+1)/(D(D+1)(D-1-m)).
+
+Proof. kappa <= m, Q <= sum of deg_R(w)^2 <= m(m+1), nu_k <= 1 + mu_1(R) <= m+2, as mu_1(R) <= e(R) + 1, and a >= D+1. So a - nu_k >= D - 1 - m >= 1. QED.
+
+For D <= m + 1 the simplified denominator is not positive and the corollary says nothing.
+
+**Corollary 12b.** Let G be non-split, with u, m, D as in 12a.
+- k = 2: gap_2(G) >= 2 - sqrt 2 - err(D, m), unconditionally, by Theorem 7.
+- k = 3: gap_3(G) >= min(2 - sqrt 2, c_2) - err(D, m) >= -err(D, m), by Corollary 10a and HMT.
+- k = 3 and G - u split: gap_3(G) > 2 - sqrt 2 - err(D, m), with no assumption on c_2, by Theorem 10.
+
+The configuration (one hub, R, Delta) has non-split blow-ups because they contain G. For example err < 1/100 once D >= 20, 28, 38 for m = 3, 6, 10. In particular the third item gives gap_3(G) > 0 for those graphs. Corollary 12b does not give the exact value 2 - sqrt 2 for finite graphs, since the error is subtracted.
+
+**Remark 12d (sharpness of the separation hypothesis).** For D >= 3 let G have adjacent vertices u and v with D - 2 common neighbours, which are pairwise non-adjacent, let u and v each have one private pendant, and add a disjoint K_(D+1). Then G is non-split, u has degree D, and for 1 <= k <= D:
+
+- The only edge from N(u) to its complement in R joins v to its pendant, so kappa = 1 and Q = 2.
+- nu_k = D + 1. The clique K_(D+1) has eigenvalue D + 1 with multiplicity D, and Delta = 1 there cancels the shift by I. On the rest of R, the matrix B is a star with centre entry D, D - 2 leaves with entry 2 and one with entry 1, plus an isolated entry 1. Its Schur complement at D + 1 is 1 - (D-2)/(D-1) - 1/D = 1/(D-1) - 1/D > 0, so all its eigenvalues are below D + 1.
+- Hence a - nu_k = 1/(D(D+1)), and the second error term equals Q/(D(D+1)(a - nu_k)) = **2** for every D.
+- The loss is really of order 1/D. The vectors odd under exchange of u and v give the eigenvalue lambda with lambda = D + 1 + 1/(lambda - 1). It is the only eigenvalue of L(G) above D + 1: the even vectors have Schur complement 2/(D-1) - 1/D > 0 at D + 1, and the other eigenvalues of that component are at most 2. So S_k(G) = lambda + (k-1)(D+1) and S_(k-1)(B) = (k-1)(D+1), and
+
+        Phi_(k-1)(R, Delta) - gap_k(G) = lambda - D - 1 = (sqrt(D^2 + 4) - D)/2,
+
+  which lies strictly between 1/(D+1) and 1/D.
+
+Thus no bound of the form C(kappa, Q) D^(-2) can hold without a separation hypothesis. Theorem 12 itself is not contradicted; its error term is simply large here. The verifier checks this family exactly for D = 3, ..., 8.
+
+## 13. Vertex-deletion descent (Round 2)
+
+Write ex_k(G) = S_k(G) - e(G).
+
+**Theorem 13.** Let n >= 3 and 1 <= k <= n-1. Every graph G on n vertices has a vertex v with ex_k(G - v) >= ((n-2)/n) ex_k(G). Hence, for fixed k, the maximum of ex_k(G)/(n(n-1)) over graphs on n vertices is nonincreasing for n >= max(k, 2).
+
+Proof. Each edge survives n-2 of the n deletions, so the sum of L(G-v), extended by zero, is (n-2)L(G). Taking the trace against P gives sum of S_k(G-v) >= (n-2) S_k(G); the extension only adds a zero eigenvalue, and k <= n-1, so each S_k(G-v) is defined and unchanged. The edge counts add to (n-2) e(G). So the average of ex_k(G-v) is at least ((n-2)/n) ex_k(G). QED.
+
+For k >= n the same statement holds if spectra are padded with zeros, that is S_k = S_n for k > n. The verifier uses this convention on the small levels of the descent.
+
+**Use.** If a graph on N vertices has gap_k <= 2 - sqrt 2, it can be built one vertex at a time through graphs on j vertices with
+
+    ex_k >= (k(k+1)/2 - 2 + sqrt 2) j(j-1)/(N(N-1)).
+
+Generating only these graphs replaces full enumeration. The verifier runs this exactly in integers for N = 7, k = 2, 3, as an independent check of the method.
+
+**Floating-point numerical evidence only (N = 11 to 16).** Nothing in this paragraph is a proof or a certificate. `work/r2/bfs1.cpp` runs the same descent in double precision, with a safety margin of 1e-7 on each threshold. Its logs `work/r2/run_k*_N*.txt` report no non-split graph on N vertices with gap_k <= 2 - sqrt 2 in these cases:
+
+| k | N | graphs at final level | non-split among them |
+|---|---|---|---|
+| 2 | 11, 12, 13, 14, 15, 16 | 126, 162, 204, 253, 309, 373 | 0 in each |
+| 3 | 11, 12 | 1182, 2070 | 0 in each |
+
+These runs are not exact arithmetic and are not used in any theorem here. Making them exact is the most direct way to extend Section 8. The minima they show at intermediate sizes n <= 10 agree with the exact table there.
+
+## 14. What remains open
+
+Conjecture: c_k = 2 - sqrt 2 for every k >= 2. The upper bound is Section 4. For the lower bound:
+
+1. **k = 2.** By Theorem 7 all limits are at least 2 - sqrt 2, so c_2 = 2 - sqrt 2 is equivalent to gap_2(G) >= 2 - sqrt 2 for all finite non-split G. This is exact for n <= 10 (Section 8) and has floating-point support only for 11 <= n <= 16.
+2. **k = 3.** By Corollary 10b, c_3 = 2 - sqrt 2 is equivalent to gap_3(G) >= 2 - sqrt 2 for all finite non-split G. This is exact for n <= 10 (Section 8) and has floating-point support only for n = 11, 12. Item 2 implies item 1, because c_3 <= c_2.
+3. **c_3 > 0** is equivalent, by Corollary 10b, to gap_3(G) > 0 for every finite non-split G, that is, to strict Brouwer at k = 3 for all non-split graphs. The best unconditional universal bound here is c_3 >= -3 sqrt 3.
+
+What is missing is a finite reduction that decides the exact value. The degree cut leaves up to three vertices of unbounded degree. Theorem 12 controls one of them, at rate D^(-2) only under uniform spectral separation, and it subtracts an error. So it closes the case only where Phi_(k-1)(R, Delta) is bounded away from 2 - sqrt 2. The configurations near P_3 (k = 2) and near the family of Theorem 10 (k = 3) approach 2 - sqrt 2 and need a second-order comparison with a definite sign.
+
+## 15. Artifacts and verification receipts
+
+**`BrouwerK3Sharp.lean`** (zero imports, zero `sorry`, no custom axioms, no `native_decide`). It checks arithmetic and algebra only. Its exact scope is:
+- R1: five bookkeeping identities for the gap (cone, iterated cone, union, complement, hub shift); the witness cubic, its quotient determinant, its values at 0, 1, 2, 4 and at 2 - sqrt 2, and its positivity at rationals a/b strictly between 2 - sqrt 2 and 1 for p >= 8b^2; the cograph induction on an abstract integer-valued profile; the integer-gap and sharpness arithmetic; two star identities.
+- P1: the sum-of-squares identity, and its edge inequality at t = 2/3 with denominators cleared; the peeling quadratic; the regular identity with three integer comparisons; the pentagon identity; three evaluations of the polynomials of Section 10.
+- R2: the edge and index bookkeeping of Theorem 12, its scalar step, the star Rayleigh identity, and the averaging step of Theorem 13.
+
+Not formalised: graphs, Laplacians, the spectral theorem, the existence or ordering of roots, compactness, any enumeration, and the spectral inequalities of Lemma 10.1 and Theorems 12 and 13. In particular `gap_is_least_root` assumes r_1 + r_2 + r_3 = p + 7 for integers and proves only the resulting identity; it does not show that r_3 is a root or the least one. Theorems 5 to 13, Lemma 10.1 and Remark 12d are not formalised as stated.
+
+| Toolchain | Exit code | Errors | Warnings |
+|---|---|---|---|
+| Lean 4.36.0 | 0 | 0 | 0 |
+| Lean 4.37.1 | 0 | 0 | 0 |
+
+The file prints 41 axiom reports as information messages. All are subsets of propext, Classical.choice, Quot.sound. Three of them omit Classical.choice under 4.36.0 but not under 4.37.1. The earlier version pinned the 4.37.1 text and so failed under 4.36.0; the text is no longer pinned.
+
+**`verify_brouwer_k3.py`** (standard library, integers and fractions, no floats, no `assert`; a failure raises RuntimeError). It is standalone: copied alone into an empty directory it exits 0. All three modes give byte-identical output and 329910 checks, in place and in an empty directory:
+
+    python3 -I -B verify_brouwer_k3.py
+    python3 -I -O -B verify_brouwer_k3.py
+    python3 -I -B -W error verify_brouwer_k3.py
+
+With the optional log the count is 330110:
+
+    python3 -I -B verify_brouwer_k3.py --cert-file work/cert_k3_exact.txt
+
+What it does and does not establish:
+- It recomputes the finite parts of Sections 4, 7 and 10, all labelled non-split graphs with n <= 6, and all cograph spectra with n <= 10.
+- Without `--cert-file` it says nothing about 7 <= n <= 10 and prints that it skipped this.
+- With `--cert-file` it rejects duplicate records, missing or repeated indices, and wrong class counts. It checks `checked_pairs` for graphs against (non-split classes) times (number of k), and for limits by recomputation for |H| <= 6 and by divisibility and a lower bound for 7 <= |H| <= 10. It does not recompute the eigenvalue bounds of the log for n >= 7.
+- For Section 10 it checks the boundary cases, all minimal supports of Delta for H(a,b,c) with at most 7 vertices, ten examples with r = 3, and all tuples left by the peels. It tests Lemma 10.1 on 1472 small cases; this shows non-violation only.
+- For Theorem 11 it checks the algebra, and tests 74 non-split circulants (n <= 10) and 74 non-split trees (n <= 9).
+- For Theorem 12 it checks the vector identities on 1105 graphs. In 579 cases it compares the lower end of the left side with the upper end of the right side, which shows only that the inequality is not violated. In 481 of these the opposite ends also compare correctly, which certifies the inequality there. The proof is in the text.
+- For the witness family with k = 3, 4, 5 it checks only that the enclosure of the gap overlaps that of the cubic root. Equality comes from the exact factorisation at k = 2 and the cone identity. The rate in Theorem 4 is checked exactly in Q(sqrt 2) at five values of p.
+- For Remark 12d it checks kappa, Q, nu_k, the second error term and the loss exactly for D = 3, ..., 8.
+- It does not verify the floating-point runs of Section 13.
+
+**External facts used.** Ky Fan's principle and subadditivity, Laplacian spectra of joins and complements, mu_1 <= n, Merris' bound, the split graph characterisation (Foldes and Hammer), the Hammer-Simeone degree test, Descartes' rule for real-rooted polynomials, HMT (2010), and the Grone-Merris theorem (Bai 2011).
+
+`work/explore.cpp`, `work/phi.cpp`, `work/anneal.cpp`, `work/r2/t1.cpp` and `work/r2/bfs1.cpp` are floating-point exploration. No theorem relies on them.
