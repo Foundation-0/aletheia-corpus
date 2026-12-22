@@ -1,0 +1,14 @@
+# C5 independent audit receipt · 2026-12-22
+- Claim 1 **VERDICT: PASS · N1**. Komlós §3 gives coefficient \(2e\) in these units. The proof gives \(2\).
+- Support-face stationarity and unordered factors pass. Cancel \(s_0>0\) before AM–GM. The pilot's universal half-density remark fails for root twins.
+- Claim 2 **VERDICT: PASS · provisional N2** for the weighted three-term obstruction only. Rank-two precedent exists. Two large-rank preprints were checked via index records only.
+- Require nonzero inputs, ordered numerator, full Gram denominator, and an edge or explicit zero convention. No unweighted conclusion from this witness.
+- 330 four-sets, no \(K_4\), clique number 3 on host and support, 35 host edges, 28 positive. All three tamper tests rejected.
+- Exact Gram bound \(466042/696303=2/3+1840/696303\).
+- Exact spectral ratio \(R=(\alpha_1^2+\alpha_2^2+\alpha_3^2)/466042\) with algebraic roots defined by the report's polynomial and isolating intervals.
+- \(6700261238694162651655908747486736620665<10^{40}R<6700261238694162651655908747486736620666\).
+- Python 3.14.8 R4 PASS in -I -B, -I -O -B, -I -B -W error. Identical bytes, zero bytecode caches.
+- SHA-256 stdout c736b6e10423afa6746ca4303648e5f199f07ebf4f8e7f55620252598274ecd1
+- SHA-256 CLAIMS_UNDER_AUDIT.md eb7f47aa4f7ceddd2dc76508d7765a989aaa9c1301ab1a21c19e9b3348371077
+- SHA-256 independent_audit_claims12.py b3db3e768e0e13f948196eef9c02084157258da3252d6c65f51cc5689cdc1fa3
+- SHA-256 AUDIT_REPORT_CLAIMS12.md 30c618fe0e4f12c2cd9aae6fe1f7ea4c803197d9dac25b035b7a74934da7d3ca

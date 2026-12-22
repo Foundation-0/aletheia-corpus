@@ -669,3 +669,7 @@ Audit receipt: `scratch/ext_pr_teorth_opt/RECEIPT.md`. All three URLs returned H
 ### Cycle 122 Shipped `Foundation-0/math0` PRs (`2026-12-22`, `#8087`, `0` Em/En Dashes)
 - `https://github.com/Foundation-0/math0/pull/311` (`OPEN`, `feat/odd-girth-k5-frankl-efgw@456ee7ba9ab3`): `studies/{erdos23-odd-girth-11-k5,union-closed-frontier-27-55,efgw-square-energy-cones-joins}` (`ERDOS23_K5_CERT.json` `9486070a`, `FranklFrontierBounds.lean` `4.37.1` `rc=0`, `SquareEnergyConesJoins.lean` `4.36.0` `rc=0`, 4x 3-mode R4 bit-identical, `0/0/0/0` hygiene; `693bb8b6ae08`).
 - `https://github.com/Foundation-0/math0/pull/312` (`DRAFT`, `content/blog-writeups-batch-1@49a6cb1c9c3c`): 4 staged blog posts + `INDEX.md` under `content/blog/` (PR `#311` linked in Post 1, uniform 7-key YAML `status: draft`, zero `site/` edits, `0/0/0/0` hygiene; `e7846367906e`).
+
+### Cycle 123 PR Update (`2026-12-22`, `#8089`, `0` Em/En Dashes)
+- `https://github.com/Foundation-0/math0/pull/310` (`OPEN`, updated to `433237f5e94cfcf996dc2a7d099ee195a2684ce3`, `#issuecomment-7952427021`): shipped audited Corollary 2 (`ed(G)<=K_n eps^{1/3} N^2`, `K_7=864`, `K_9=2250`, 9/9 runs + 57/57 tampers; `RECEIPT_PR310_SHIP.md` `0618a2d3b5dd`). Bonus `O(eps^{1/2} N^2)` proof staged for audit.
+- **Queued Next PRs (`LPI-290`):** `math0` (`1152/577` + `WeightedSpectralTuranCounterexample.lean` 15 `[]` thms + UC 12/66 exact 4 Lean files), `point-charges`/`continuum` (Maxwell `6->4` + 3D Gram envelope), `verge` (live `bridge4_verge_copositivity.py` + pricing-oracle hook).

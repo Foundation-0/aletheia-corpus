@@ -1,0 +1,15 @@
+# Cluster 1 receipt
+- SHA-256 WHY_PEEL_ODD_GIRTH_CLUSTER.md cf6d780b7a5c6101c069424ed1a55428af466c0e1ee4f6bce28a19f7e90ce31b
+- SHA-256 verify_cluster1_exact.py 3454d0596db34d9c9fab1e4d97b7809f59aa80a05732d1a2a8badda6206520f3
+- SHA-256 check_sym.c 3906a2807052664a37a7a8e1eecdb6d0ff5dfbf89c2813cce805569016d3ac67
+- SHA-256 input certificate 9486070a64a341defddc8e3dd96d457e83449d86e7f29a1ad37bd7678309179a
+- R4 stdout SHA-256 ff6d30a03e5970ff7e0c8550a87d8f4b8b5a0ddea4c3528f0b7e7792948fb387
+- Passed -I -B, -I -O -B, -I -B -W error. No bytecode or bare verification asserts.
+- 1A T4 pair reversal proves C=1152/577. All 18 LPs checked. Weaker base gives 2/(k+4/5)^2.
+- 1B T4 parity decomposition implies redundancy in the closed cut system. 461 orbits, 12 rows, reversed controls rejected.
+- Reduced C14 fibre reaches 1/98. Extra cut gives 5/686. Historical four-colour optimum unverified.
+- Five colours verified 1/121, 1359 orbits, 190 tight, 234 pivots. Separate input run rejected 10 mutations.
+- 1B T4 Clebsch witness 3/64 blocks 1/22 and 2/47 in six-point probe, 1031 orbits. Unrestricted 2/51 rejected.
+- 1C T4 cycle quotient, 75 tight of 246 tuples. No violation in 384 tests through 14 vertices, maximum 1/98.
+- 1C T4 padded LP in [2/75,1/32] fails 1/60. T4 volume correction exact, isolate defeats naive transfer.
+- Next add the labelled price variance equality to exclude the Clebsch mixture before increasing point count.

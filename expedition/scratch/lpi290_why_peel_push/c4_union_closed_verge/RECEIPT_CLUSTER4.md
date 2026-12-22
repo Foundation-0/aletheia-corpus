@@ -1,0 +1,17 @@
+# Receipt: Cluster 4, union-closed 3-set fibres (all 12 triple types solved exactly)
+- bridge5_fibre_pricing.py `eee259a5155cd61fdf55d9983b9b1485a322978a7b93d9b5e8a9564ad05bc7ad`
+- verify_cluster4_union_closed.py `8dca564f64bd28ba59419cc2132b9a51981311696cb6f6749dbe59303eb49bd3`
+- WHY_PEEL_UNION_CLOSED_BRIDGE5.md `9a8cb934947a13cc25e02945a9935ee1f70f1cc793787a68d31060be4421c4f1`
+- UnionClosedTriplesBounds.lean `4520734c745a5cb43c6f867bc0432dce9f4e3714874caceabfbb7f704454e2b2`; UnionClosedTriples6A.lean `c6d583ad6f12d712144e05e513bd71ec85ec5a261e4b3ea2f0352e7e9de345ea`
+- UnionClosedTriples6B.lean `328160ed83def4d568c680d6bf2e38ff40dffc607e3b475c87037a014dfac3c3`; UnionClosedTriples6C.lean `4db3149f148d98d0d21d8f1ae44acd4ab6656b6dced0fa3eb34ef8208ad378ea`
+- R4: `-I -B`, `-I -O -B`, `-I -B -W error` all rc=0, 1,782,918 checks, 13 tampers rejected, same stdout SHA-256 `34a4097d0c9a3494b172d03c51ddcea2ec15b9a0a2c447b3e9dd2bf506a7e8e4`
+- Control 123,124 = 27/55: 3 of 2,216 fibres generated (739x), 13 nodes, 3 tight; time about 2x faster than enumeration. 27/55 + 1/10000 rejected by F_215.
+- Control 123,145 = 23/47: 3 of 808,154 generated (269,385x), 23 nodes, 9 tight; time about 700x faster. 23/47 + 1/10000 rejected by F_294.
+- Retention ablation: same generated fibres and nodes with or without it; only the master pool shrinks (for example 7 to 4). The oracle gives the speedup.
+- **Triples at 1/2 (7 winners, all previously known, N0):** 123,124,134; 123,124,125; 123,124,345; 123,124,235; 123,124,156; 123,345,256; 123,145,167
+- **Triples below 1/2 (5, sharp and strict):** 123,124,456 = 278/559; 123,124,567 = 27/55; 123,145,678 = 23/47; 123,456,367 = 233/469; 123,456,789 = 4/9
+- Sharp families: 278/559 by (1112m+37)/(2236m+71); 233/469 by (3728m+70)/(7504m+136); the other three by product fibres
+- Four 3-sets: 66 types, 56 at 1/2, 10 below; new connected values 123,234,456,678 = 2171/4345 and 123,456,678,389 = 1093/2189
+- Lean 4.37.1: 4 files rc=0, 0 sorry, axioms propext, Classical.choice, Quot.sound. Lower bounds for both controls, 278/559 and 6 of 7 winners.
+- Not proved in Lean: 123,145,167 (65 s limit), 233/469 (stopped near 14 GB), and all sharpness and strictness (Python only).
+- Constants below 1/2 for triples and quadruples: N1 candidates after a short search. Closest prior work: Pulaj, arXiv 1903.02317.

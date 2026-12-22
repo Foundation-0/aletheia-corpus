@@ -6620,3 +6620,11 @@ Source inventory and deep-inspection receipts: `scratch/lpi206_ml_campaign/savan
 - **`math0#312` (`DRAFT`, `49a6cb1c9c3c`):** 4 blog posts + `INDEX.md` under `content/blog/`, zero `site/` edits (`e7846367906e`).
 - **`LPI-287` Roadmap (`36bf385c2b93`, `784bf6141325`):** 54 pure `opus-5-6` turns, 0 fallbacks, 11 pilots (`D_2<=2N^2/k^2`, weighted 3-eig Turan `466042/696303>2/3`, Maxwell 3-chg `6->4`, Erdos `#23` middle window, sparse halves `>=7`).
 - **`LPI-288` Routing:** retired `opencode/subq-savant-1.4-free`; registered `hermes/subquadratic/subq-savant-1.5` (low-cost paid 4M-ctx-only).
+
+### Portal 790 (`LPI-290` Five-Cluster Push `C1..C5` + `math0#310` Cor 2 Ship, `2026-12-22`, Strict `PRIV=0`)
+- **`C5` Blinded Audit (`a22cea8af93e`):** `D_2<=2N^2/k^2` PASS `N1`; weighted rank-3 Spectral Turan `K_4`-free PASS prov `N2` (`0.670026...>466042/696303>2/3`).
+- **`C1` (`820b8c71fe02`, R4 `ff6d30a03e59`):** `D_2<=(1152/577)N^2/k^2` + `2/(k+4/5)^2`, ball-row redundancy, Clebsch `3/64`, sparse halves `1/98`.
+- **`C2` (`5ce7dd23be9f`, R4 `d410ba462502`):** `n_min<=9`, `omega=4,5,6` broken, `DNN \ CP`, 15 `[]`-axiom Lean thms (`ef20920e7d6f`), Verge adapter `124`/`13,249`.
+- **`C3` (`28b89d6ebf6b`, R4 `eca17849a63c`):** Maxwell 3-chg `6->4` simple-caustic proof + 3D Gram envelope (`5/1/3`, `24/24/18`).
+- **`C4` (`a9b9acd258e1`, R4 `34a4097d0c9a`):** all 12 triple & 66 quadruple UC types (`278/559`, `233/469`, `2171/4345`, `1093/2189`), `269,385x` pricing oracle, 4 Lean files.
+- **`math0#310` (`433237f5e94c`, `0618a2d3b5dd`):** Cor 2 `K_7=864, K_9=2250` + bonus `O(eps^{1/2} N^2)` proof staged.

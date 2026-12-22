@@ -1,0 +1,16 @@
+# Receipt: Cluster 2
+- `36727f93b73ba7cd43eb93ffd7e6e71073e9993457d711d4eddf0fcf1fb108dc` bridge4_verge_copositivity.py
+- `41cd2d68d6a74fbbf36bfd727ab151bc83a68880815d0e442d703eb3326af31f` verify_cluster2_exact.py
+- `ef20920e7d6f10467e565b03641c83a4808c92ff86dae52a102f166a614afc4e` WeightedSpectralTuranCounterexample.lean
+- `9ecd7b1a0ca4865cee4da920dbacad1be4b0e155c3a41d85c80f94a02fa59489` WHY_PEEL_SPECTRAL_TURAN_VERGE.md
+- **n_min (omega=3):** at most 9 (exact witness). n <= 5 excluded by proof; n = 6 to 8 excluded only by floating point sweep of all maximal graphs.
+- **Exact ratios, n=9:** 194766224/292146085 (Lean) and 21153253411616/31727930590809 = 0.666708 > 2/3.
+- **Best ratio, n=10:** 6760457467824/10084301791405 = 0.670394; compact 30027/44911 (Lean). Supremum open.
+- **Mechanism:** 9-vertex witness with all Gram entries positive, 7036373351803/10554494680733 > 2/3, so not completely positive.
+- **omega=4:** violated with vectors in Z^3. n=13: 3596541599306/4782870540603; n=14: 28133/37472 (Lean), best 0.753430.
+- **omega=5, 6:** violated. n=16: 37689169582086/47050731899815 > 4/5; n=22: 160532286465298/192299638823703 > 5/6. All omega: open.
+- **Unweighted kill gate:** did not fire. No vertex-weighted violation found (float, n <= 9 plus families; exact on a bounded subset). No proof of safety.
+- **Verge adapter:** omega=3 admitted in 124 evaluations, omega=4 in 13249; rank-2 control max is exactly 1/2; 6 of 6 tampers rejected.
+- **Adapter limit:** four sibling Verge modules are absent from inputs/, so local stand-ins are used; Gate 0 and live M9 not exercised.
+- **Lean 4.37.1:** rc=0, 0 sorry, all 15 theorems report no axioms. The eigenvalue step (von Neumann, Cauchy-Schwarz) is not formalised.
+- **3-mode R4:** rc=0 in all modes, identical stdout SHA-256 `d410ba462502547a18135f8b6fb3351d665695a8a28ef0d045c8c52962dc6c3c`; zero __pycache__.
