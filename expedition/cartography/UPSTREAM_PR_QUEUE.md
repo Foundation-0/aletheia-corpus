@@ -673,3 +673,9 @@ Audit receipt: `scratch/ext_pr_teorth_opt/RECEIPT.md`. All three URLs returned H
 ### Cycle 123 PR Update (`2026-12-22`, `#8089`, `0` Em/En Dashes)
 - `https://github.com/Foundation-0/math0/pull/310` (`OPEN`, updated to `433237f5e94cfcf996dc2a7d099ee195a2684ce3`, `#issuecomment-7952427021`): shipped audited Corollary 2 (`ed(G)<=K_n eps^{1/3} N^2`, `K_7=864`, `K_9=2250`, 9/9 runs + 57/57 tampers; `RECEIPT_PR310_SHIP.md` `0618a2d3b5dd`). Bonus `O(eps^{1/2} N^2)` proof staged for audit.
 - **Queued Next PRs (`LPI-290`):** `math0` (`1152/577` + `WeightedSpectralTuranCounterexample.lean` 15 `[]` thms + UC 12/66 exact 4 Lean files), `point-charges`/`continuum` (Maxwell `6->4` + 3D Gram envelope), `verge` (live `bridge4_verge_copositivity.py` + pricing-oracle hook).
+
+### Cycle 124 Four Shipped Public PRs (`2026-12-22`, `#8094`, `audit_hygiene.py ok=True`, `0` Em/En Dashes)
+- `https://github.com/Foundation-0/point-charges/pull/47` (`OPEN`, `b099fa80e3fe`, R4 `eca17849a63c`): Maxwell `6->4` simple-caustic + 3D counts (`c7049b77c6df`).
+- `https://github.com/Foundation-0/math0/pull/314` (`OPEN`, `d2d908205cc2` + `cb552937d910`, `#issuecomment-7953773214`, `site/` untouched): `C1+C2+C4+C5` + Braid A (`BraidAUniversalRank3.lean` `14 []`, R4 `28a406b1e095`) + Braid B (`2K2` Clebsch `3/64->1/32`, R4 `91835c9494e5`, `19/19` tampers) + `O(eps^{1/2})` stability proof (`C_7<12368, C_9<55920`, `33da3594d643`).
+- `https://github.com/Foundation-0/continuum/pull/96` (`OPEN`, `dade02dedbae`, `6e34a398dc7c`): Lean `4.36.0` pure-`Init` `22` thms, `leanchecker --fresh rc=0`, R4 `476ae4e260f8`, `52` checks + `12` tampers.
+- `https://github.com/Foundation-0/verge/pull/35` (`OPEN`, `9520d5524a71`, `6dcc8a29ff54`, base PR `#34`): copositivity + fibre pricing adapters, 3-mode R4 verified.
