@@ -1,0 +1,11 @@
+# RECEIPT POST3 | ACO and Bees stripped for exact proof search | 2026-12-22
+- File: 03-stripping-aco-and-bees-for-exact-proof-search.md, 2419 body words, status draft. SHA-256: 080ff8247f81bd0b648d7dd9f8d7faa86b7c05a27080a2806f465c132aa7e9ba
+- Hygiene: em/en dashes 0, home paths 0, internal IDs 0, private repo names 0; YAML parses. apros gate --strict --dupes: rc=0, 0 failures, length warnings only.
+- Rerun at 21971f5 (= live PR 34 head, still open): confirm.py stdout SHA-256 44d4bec8... matches build receipt; search tests 1671 checks, 355/355; core verifier PASS; lake build rc 0; live auditor 87 public + 41 private, all axioms []; leanchecker --fresh rc 0.
+- Theory reruns: ACO verifier 11,422 checks, Bees self-test 5,729; 5.9e13 and 4,020 reproduced. The ACO source folder in the brief does not exist; used lpi284_verge_aco_upgrade.
+- NEW runs for this post (scripts in post3_evidence/, not public): credit rule changed alone in the hybrid; solved-block, sharing and decomposition ablations.
+- Brief corrected, S2: 80/80 at 1 evaluation comes from the analytical Rayleigh step, not gated repulsion, which the benchmark never activates. 72.5 is a per-seed total; the matching figure is 4.
+- Brief corrected, B: verified-only credit alone reaches 4/20 and 7/20; 20/20 needs circuit decomposition (11/20 without) plus solved-block retention (8/20 without). Equal-ratio grouping belongs to S2.
+- Brief corrected, trails: harm is significant only on G(16,8); on A to C it is directional. 13/40 was exploratory and confounded with retention.
+- Brief corrected, other: D 0/20 is a null control by design; the p-value is a sign-flip test, not a sign test; w is the repulsion ratio, not width; 5.9e13 is for G(32,8). The m(m^2+2) theorem is about S1, not B or G.
+- Added against our own result: plain greedy also solved 80/80 on S4a (median 420), and orbit enumeration beats the 3.5m policy.

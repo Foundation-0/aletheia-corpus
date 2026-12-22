@@ -661,3 +661,7 @@ Audit receipt: `scratch/ext_pr_teorth_opt/RECEIPT.md`. All three URLs returned H
 
 ### Cycle 120 Public Repo Release (`2026-12-22`, `#8083`, `0` Em/En Dashes)
 - `https://github.com/ahrazzle/ant-router` (`public`, `main@bb8b25dba852c2d7c4fcc9062a66900cb5553ada`, 11 files / 41,037 B, `31/31` self-test `7be944771077`, `24/24` unittest, `apros` PASS, `0` leaks; `RECEIPT_ANT_ROUTER_UPLOAD.md` `494e746baef3`).
+
+### Cycle 121 Shipped PR & Blog Pivot (`2026-12-22`, `#8085`, `0` Em/En Dashes)
+- `https://github.com/Foundation-0/verge/pull/34` (`OPEN`, `feat/regime-gated-meta-search@21971f5032815b8e3c62d5e86549f393f66d34e9`, completed by `codex/gpt-6.3-astra` after compliant zero-retry handoff on Opus 5.6 mid-session policy fallback): `27` files (`+3231/-94`), `7/7` Pure-`Init` Lean `4.36.0` guarantees + `2` witnesses, `128/128` (`87` pub + `41` priv) axioms `[]`, `lake build` & `leanchecker --fresh` `rc=0`, `sorry=0`, `1,671` checks, `355/355` tampers, 5x 3-mode R4 bit-identical, `0/23` Holm regressions, `0/3` null signals (`RECEIPT_VERGE_FINAL_BUILD.md` `4d0039b6dcad`).
+- **`LPI-286` Policy:** PDF/AlphaXiv publishing permanently dropped (`-EV`); B3 AlphaXiv draft superseded by staged `math0` blog posts (`scratch/math0_blog_writeups/`, zero edits to `math0/site/` during teammate rework).

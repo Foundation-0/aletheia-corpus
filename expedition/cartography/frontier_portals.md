@@ -6610,3 +6610,7 @@ Source inventory and deep-inspection receipts: `scratch/lpi206_ml_campaign/savan
 - **`LPI-283` GREEN 3-for-3 (`G2` catch):** `G1-R2` `[FS13, Conj. 14.12]` `k=5` `D_2<=N^2/121` (`9486070a64a3`, R4 `61004cb26a51`, blinded Astra R1 PASS `55a7b293be8c` R4 `58e530a623e7`, `N2` prov; Erdos `#23` `k=2` open); `G2` `arXiv:2607.07118` catch; `G3-R2` Frankl sharp `27/55` & `23/47` (`65a2cd2cdbae`, Lean `4.37.1`, `N1`); `G4` EFGW Square Energy cones/joins (`fd3187d34d80`, `35,576` checks, Lean `4.36.0`, `N1`).
 - **`LPI-284/285` Metaheuristic Convergence:** `284A` Astra (`11,422` checks, R4 `8494e9cc`), `284B-R2` Opus 5.6 (`941`, R4 `1de93e0b`), `285` Bees (`5,729`, R4 `890ea8e1`), `SOP-27 v2 8/8 PASS` (`e0d8fd217c03`, `bf4f3a00fc71`, `72d5feda6a9f`).
 - **Wave 14 Pointer-Only (`#8079`):** `be4cfd386d5b` (`465/465` decls, `31,836` checks, `SOP27_WHY_PEEL_LPI282_UNFOLD.md` `5c818dfda041`, `0/6` conj).
+
+### Portal 788 (`LPI-286` Blog Pivot + `Foundation-0/verge#34` + 4 Staged `math0` Blog Posts, `2026-12-22`, Strict `PRIV=0`)
+- **`Foundation-0/verge#34` (`OPEN`, `21971f503281`):** `27` files (`+3231/-94`), `128/128 []`-axiom Lean `4.36.0`, `leanchecker --fresh rc=0`, `1,671` checks, `355/355` tampers, 5x 3-mode R4 bit-identical, `0/23` Holm regressions (`4d0039b6dcad`).
+- **`LPI-286` Blog Pivot (`-EV` PDF/AlphaXiv dropped):** `scratch/math0_blog_writeups/` (`INDEX.md` `fb1e6bbfafa1`): Post 1 (`5ce0adde44d5`), Post 2 (`3897c15496f7`), Post 3 (`080ff8247f81`, fresh ablations `4ddb9e457192`), Post 4 (`5224aafff8bf`). All `apros --strict --dupes rc=0`.
