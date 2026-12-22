@@ -1,18 +1,21 @@
-# LPI-140 Delta Summary — 2026-12-21T23:59:23Z
+# Delta Summary — 2026-12-22T05:59:12Z (baseline 2026-12-22T03:59:03Z)
 
-Window since `2026-12-21T22:01:50Z` (~2h).
+**google-deepmind/formal-conjectures**: 0 new commits, 0 newly merged PRs, 16 open PRs updated since baseline, total open PRs 1634 (+1621 vs prev)
+**facebookresearch/atlas-lean**: 0 new commits, 0 newly merged PRs, 200 open PRs updated since baseline, total open PRs 24021 (+22275 vs prev)
 
-| Repo | New commits | New merged PRs | Open PRs updated | Total open PRs | Open delta |
-|---|---|---|---|---|---|
-| formal-conjectures | 0 | 27 | 2 | 1614 | -25 |
-| atlas-lean | 0 | 0 | 200 | 24010 | 2 |
+**Collision Alerts: 1 (1 likely false positive)**
+- atlas OPEN PR #58746 "Prove Basins of attraction of the infinite quasispecies system" — body references `#600`, but this is an atlas-lean internal issue ref, NOT fc #600 (600-cell/H4). No true collision with active Erdős targets.
 
-**Collision Alerts: 0**
+## Top high-signal items
+fc OPEN PR #10735 [2026-12-22T05:56:56Z] kw=['ramsey']: feat(ErdosProblems/552): add Parsons' theorems as solved variants
+fc OPEN PR #11107 [2026-12-22T04:44:10Z] kw=['bell']: feat(Wikipedia/IntegralSumTree): formalize Chen's integral sum tree conjecture
+fc OPEN PR #11106 [2026-12-22T04:43:36Z] kw=['bell']: feat(Wikipedia/SuperEdgeMagicTree): formalize the super edge-magic tree conjecture
+atlas OPEN PR #45753 [2026-12-22T05:58:27Z] kw=['gaussian']: Biology: state the full conditionals of the multiple-trait Bayesian LASSO
+atlas OPEN PR #61124 [2026-12-22T05:57:33Z] kw=['e8']: [logic] Add empty-TBox lower bounds for eventuality-only and next-only branching-time ALC
+atlas OPEN PR #58150 [2026-12-22T05:57:29Z] kw=['e8']: Expand undecidability of the logic of subintervals over discrete orders
+atlas OPEN PR #45407 [2026-12-22T05:57:22Z] kw=['gaussian']: Expand PAC-Bayes bound (McAllester form)
+atlas OPEN PR #61094 [2026-12-22T05:57:19Z] kw=['e8']: [biology] Define host-versus-tumor STING knockout contrasts in melanoma
+atlas OPEN PR #61086 [2026-12-22T05:57:06Z] kw=['e8']: [settheory] Add compatibility and normality of pre-extender components
+atlas OPEN PR #61070 [2026-12-22T05:57:00Z] kw=['lattice']: [numbertheory] Detail the Frobenius lattice steps in the proof of graded purity
 
-**Top 10 high-signal items**
-
-1. [merged_pr #10956](https://github.com/google-deepmind/formal-conjectures/pull/10956) (fc) 2026-12-21T22:23:00Z — docs: clarify domains and quantifiers in mathematical statements — *Krawtchouk/Delsarte/Cerny*
-2. [open_pr #38326](https://github.com/facebookresearch/atlas-lean/pull/38326) (atlas) 2026-12-21T23:42:47Z — Characterize stationary rectangular completions by zeros of the Moore–Penrose inverse — *Kerr/Penrose/Hawking*
-3. [open_pr #38707](https://github.com/facebookresearch/atlas-lean/pull/38707) (atlas) 2026-12-21T23:40:59Z — Avoid a small Jordan-measurable set with a unimodular lattice — *Leech/E8/lattice*
-
-**Next-sweep watermark:** fc main `37eea7f5`, merged PR #11022, open PR #11091, open count 1614; atlas main `e3648d35`, merged PR #61419, open PR #61598, open count 24010; generated `2026-12-21T23:59:23Z`.
+Next-sweep watermark: 2026-12-22T05:59:12Z; latest main SHAs fc=d4399c975595 atlas=e3648d35d4c9

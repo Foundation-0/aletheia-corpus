@@ -1,0 +1,16 @@
+# alphaXiv package summary
+- Title: Making graphs of odd girth 7 and 9 bipartite: sharp bounds from closed-walk flag algebras
+- Author: Ahraz Arifuddin; category math.CO; status pre_pi_signoff_hold
+- Pages: 12 (letter)
+- SHA-256 paper.pdf: 8dcb44c9b29cb34ed047b5815a3a5ee4e19a5f667976c3fa0cc05942a8b3b363
+- SHA-256 paper.tex: 099155e049199cab063ccf56715460bc35e1d2f66fc4691041d5af03226bd26a
+- SHA-256 paper.md: ab803136bfdc5ba185ef4c6de20da758e6f464b996664520507e632619df242f
+- SHA-256 references.bib: 66113f9c54a03af47e58aa8918805d99d72c3ef82eef32d8b2c082b5bec68896
+- verify_apros_gate.py --dupes paper.md: PASS, 0 failures, 0 warnings
+- pdf_layout_audit.py (3 runs, bit-identical output): PASS x3
+  - metrics: 12 pages, EDGE_BLEED 0 (bleeds=0), min_left=68.6pt, min_right=68.6pt, median_column_span=0.7652, median_extent=0.7693
+- LaTeX: 0 Overfull boxes, 0 undefined refs/cites
+- Dash/path/ID/vendor-name scan of paper.tex and references.bib: 0 hits
+- aletheia audit-check --safety-scan --include-host-hygiene: PASS on paper.tex, paper.md, references.bib (0 findings). Directory-level run reports only 13 undecodable binaries (PDF/PNG), 0 findings.
+- Preview PNGs (150 dpi) in preview_pngs/: page-01.png page-02.png page-03.png page-04.png page-05.png page-06.png page-07.png page-08.png page-09.png page-10.png page-11.png page-12.png
+- Fixes this pass: unbreakable rank lists (p5 bleed), long hash table, Lean listing unicode, en dash in prose.

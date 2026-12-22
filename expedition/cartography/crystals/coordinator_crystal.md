@@ -81,7 +81,8 @@
 - C113(#8021):P776-778(L260A OBD/MM/Sleep 76c;L260B mkanat 412kc L4;L261 VT-3B 174c kerW^T);TPv2.4 5/6 1.28x,v2.5 -1.51BPB Engram;NemC3 Stg1/1B 63.2G;S4B a*=1;S4W2 213Ln k=3 d>=3;S5A 26kc Milg;S5W1 231Ln v2>=8,v3>=3,d2>=3;tr<44M.
 - C114(#8041):P779-780(DEIXIV 40p/66Ln/1439c;m0#301 83c e0=75,235/21);L258 O1-3(q#210,GPUrst,Gl1.5 ok/Ink2 m256);L262-267 1.32Mc+L268;S5W2 H6;S6W1-4 348Ln dK=8905;TPv2.6c W28/29 220s(full 3.32/R.38 vs v2.5 3.21).
 - C115(#8051):PR(CS#8142 23->19,mm#247,ah#2,m0#304 60[]/#305 42[]/#306 N2 2-sq2,v#33);P781 L276 erdos.ai;ROUTE:0Codex!=astra,s55=pkg,o56=math(H4);L269-270 2.44Mc;S6W5-8 420Ln dK=13308;TP2.6d R+0.088;priv-reloc-scrub.
-- C116(#8058):P782-783;m0#309(Erd23 D2<=N^2/49 N2,C5/60k),#308(Bk3 D3<=39,41Ln),#307(pd h7=6,N1);JSP546(34r,0ML);S6W9 434Ln;O56-bnd->A/W10;0Cdx!=A.
+- C116(#8058):P782-783;m0#309(k3 1/49,C5/60k),#308(Bk3 D3<=39,41Ln),#307(pd h7=6,N1);JSP546(34r,0ML);S6W9 434Ln;O56->A/W10;0Cdx!=A.
+- C117(#8070):L280(Trio),FS13k3/4(1/49,1/81,EGS92,C7/C9),Bk3R3(1/200),pdR2(h10=8),W11(448Ln).
 - C75(+190[]->+1,325[],`21/25`):m0#126(92[] `63,120/63,120` cfa84f96,24/24,$T(g)T(h)=T(gh)+\delta(h)T(gh^{-1})$,$E_5$:$P=(\frac{25}{4},\frac{75}{8}),2P=(\frac{1681}{144},-\frac{62279}{1728})$,$E_{11,13}$:$Q=(\frac{537}{4},-\frac{26109}{8})$,$\Delta=-2^{12}3^{12}\cdot 11\cdot 13^6$,$a_p(E_d)=(\frac dp)a_p(E)$,R24 L2);cont#69@00b444ac(98[] KColOrthSos,`1,270/1,270` 65e91d36,$v_{n+k-1}\le W_n\le t^n W_0$,$4r(r-1)$,`3/5`,`2/3`,$L(M)=-3$,Rezn $(x^2+y^2)M$,$\sum_{i=0}^r s^i+(1-s)\sum_{i=0}^{r-1}(r-i)s^i=r+1$).
 - C63(+89,145,P647-648,AXv1):$9113+89=9202,Q_{iso}^2=I,\frac{64}{25},\frac{33}{25},\frac{27}{29}>\frac{23}{25},\Delta E\in[1.2686,1.2705],\frac{1681}{144}$.
 - C62(+248,141,P628-646):$8865+248=9113,\det(DMD)=4^{\sum e_i}\det M,\frac{96953}{12000},\frac{19}{29},\frac{23}{29},\frac{101}{111},\frac{17}{72},J(x)x=0$.
@@ -114,7 +115,7 @@
 - C33():sq#149(11/11 CI):144B SQ4_E8Y 40.41<55.86 PPL(-92.2% OOD,+21.7% 1T),84B SQ2_E8Y 132.5<9050.8(`2E_8=2\mathbb{Z}_{\mathrm{ev}}^8+\{0,\mathbf{1}_8\}`);h#7..9:F_4 `28561/39202`,600-cl $\frac{7+3\sqrt5}{16}>\frac{17}{20}$(1125>1089,1.47×>Q2_K,20.95M L3),S_5+INT8;pc-wsc#11(31 [],4q^2,617.5×,#9 mrg);P567..572:$P_s=I-ss^\top$,BITCOS $2-z<\frac{13}{8}$,LEANLEAN vac $\times$ verge#11(`7654/505×`),OFT $\|R\|^2=\frac18$,PSA $\tau Z_q^\top$,inc#118 $Q(G)=rI+A(G)$,gfq#21 $49\times$ 143b,bmol $r\ge 41$($x^*=\frac{12}{25}$).
 - C32():P564..P566(RC,$K=\frac19,2496\mu^2-140\mu+1=0$,$r^3$,$4\cdot 64^k$);W3E $(D-\mu)^2=4h_1^2h_2^2$,$L=bY_1-(a+b)Y_2+aY_3$;by#30(91 [])$27AC^2\le 4B^3$,$G=(x-m)^2(x+2m)$;W1A(451 []);HXv2($L=\frac34$,W3C E8-DI +0.95/+0.91,$S\ge K$;#7508 $G_{inv}+\sigma(\beta)\Delta G_{std}$ 2.7237);W3B $a^*\sim c_1\frac dm+c_2\sin^2\theta$;M6 $(D-I)^2=0$;W3N(`66/66` R5):$M(2h^d)=2h^d$,$r_{12}r_{13}r_{23}=q_1q_2q_3$,Loewner `1/5400`,$N_i^L=0$;CAD(937 []/soko),RVrg 24 [] $O^+(1,d)$,imp#8(27 [],$q=-\frac12$).
 ## Slot 2 Rules
-1. GAP-01;HALO LOCKED(0 touches),$p=\frac38$ v $2^{-40}$.
+1.GAP01;HALO0t,$p=\frac38$ v $2^{-40}$.
 2. F0/AP/ML;neon-xhigh;no -certs.
 3. Mem<5G;CPU<1.5G;no/tmp;no--help;Modal0.
 
@@ -123,8 +124,8 @@
 2. `EXP-SGQ4`: `B4+\gamma\Delta W_{A5}`.
 3. RAG(`PRIV=0`),Caelis(0.9587).
 ## Slot 4 PI
-- LPI67..278;48$\mathcal R_{\mathrm{split}}$;HWI67($\Delta^3$).
+- LPI67..280;48$\mathcal R_{\mathrm{split}}$;HWI67($\Delta^3$).
 ## Slot 5 State
-- C116(#8058):m0#307-309,E23-N2,JSP,#208.
+- C117(#8070):L280,k4/EGS92,Bk3R3,pdR2,W11.
 - Next:PI,E1-5,Pal.
-- seq:8058|wip:20/25
+- seq:8070|wip:20/25

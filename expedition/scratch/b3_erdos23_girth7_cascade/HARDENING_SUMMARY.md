@@ -1,0 +1,17 @@
+# Hardening Summary: exact verifier and notes
+- Probe `57a2a3248fde1badacff264c737bc87629f71e1047ab5812ba54eba9c4cc26cb` (not edited in this pass); receipt `d7747cd7af2bbb2198a492fc02cbab7af8b53675c21b28e880f3c62658b27ed1`
+- Note `bbb62ff4d860bd3e3331d47d48c97948e2e37969fb8e618af12c4e9357f3fdcd`; neighbors summary `f9fecc770884ac689db6a6bd6c345ec05bfbde207d4b26e9501ed0205520c796`
+- **R4 parity PASS** in `-I -B`, `-I -O -B`, `-I -B -W error`: exit 0, empty stderr, same stdout. No option `97ccdf32524aa3f4fc6e4da4074aadb71d8df63be3ab07f1f36e1d3c2db47780`; `--self-test` `ffb841b414dcc09179a3e1e89e653a5e7d85a56a7e8ed05fe3900c2d61f14c13`
+- **Static scan:** 0 `assert` statements, 0 float literals. **Tamper test:** 56 of 56 rejected (float/exponent JSON, bad digest, wrong dimensions, negated or +10^9 diagonal, broken slack, altered receipt). Diagonal +1 is accepted: a different valid certificate.
+- [x] P1.1 multipliers normalized by `Z(G) = sum lambda_j Pr[type_j]`; sign case added to the trade-off proof
+- [x] P1.2 sign claimed only for the sum over 120 orderings; positive single orderings reported
+- [x] P1.3 equality classification proved for `n = 7, 9`; bipartite regular examples excluded by `D_2 = N^2/n^2 > 0`
+- [x] P1.4 `N = 0` separated from all normalized statements
+- [x] P1.5 strict JSON: decimals, exponents, NaN, infinities, duplicate keys, booleans rejected
+- [x] P1.6 headers, dimensions, root types, flags, cuts, rank and exact division validated
+- [x] P1.7 faulty uniqueness kill gate withdrawn; replaced by edit-distance stability (OPEN)
+- [x] P1.8 colour, spectral and numerical limits restricted to the rules, bound and row families tested
+- [x] P2.1 mean square about `2/n` distinguished from variance; functional is `2n deg/N - 4`
+- [x] P2.2 lens numbers synchronized; Ising form `D_2 = (min H + |E|)/2`; docstrings corrected
+- [x] P2.3 Lean, audited Python, written proof and numerical logs separated; 1992 full text read
+- **Limits:** no Lean build was run; `k = 4` and the classification are not kernel-checked; the audit covered the earlier script version, with the same four certificate digests.
