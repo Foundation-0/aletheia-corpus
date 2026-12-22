@@ -1,79 +1,102 @@
-# Latest Delta Report — formal-conjectures & atlas-lean
+# LPI-140 Live Delta Report — formal-conjectures & atlas-lean
 
-Baseline: `2026-12-22T07:59:52Z`  Generated: `2026-12-22T13:59:13.998329+00:00`
+**Sweep generated (UTC):** 2026-12-22T~16:00Z (see watermark for exact)
+**Baseline (previous sweep):** 2026-12-22T13:59:13Z
+**Repos:** `google-deepmind/formal-conjectures` (fc), `facebookresearch/atlas-lean` (atlas)
 
-## google-deepmind/formal-conjectures
+## Counts since baseline
 
-- New commits since baseline: **1**
-- Merged PRs updated since baseline: **1**
-- Newly opened PRs since baseline: **89**
-- Total open issues+PRs now: **2895**
+| Repo | New commits on main | Newly merged PRs | Newly opened PRs | Updated open PRs | Total open PRs (prev → now) |
+|------|--------------------|------------------|------------------|------------------|------------------------------|
+| fc   | 0                  | 0                | 31               | 29               | 2895 → 1798*                 |
+| atlas| 0                  | 2                | 2                | 98               | 26027 → 23493*               |
 
-### New commits
-- `e67fd72ee1f4` 2026-12-22T09:08:38Z Paul Lezeau: chore: upgrade Lean and Mathlib to v4.36.0 (#10086)
+\* Total-open counts come from the search API and are known to fluctuate / disagree with the previous sweep's method; treat deltas with caution. The prior watermark recorded 23,447 for atlas earlier; the search API now reports 23,493.
 
-### Merged PRs (latest)
-- #10086 chore: upgrade Lean and Mathlib to v4.36.0 (Paul-Lez)
-
-### New open PRs (latest)
-- #11260 feat(Paper/AharoniBergerConjecture): formalize the Aharoni–Berger rainbow matching conjecture (AIandLabor)
-- #11259 feat(Paper/ThompsonConjugacyConjecture): formalize Thompson's conjecture on conjugacy class squares (AIandLabor)
-- #11258 feat(Paper/AtkinSerreConjecture): formalize the Atkin–Serre conjecture for Ramanujan's τ-function (AIandLabor)
-- #11257 feat(Paper/StrongNineDragonTree): add Strong Nine Dragon Tree conjecture (AIandLabor)
-- #11256 feat(Wikipedia/PolyaEigenvalueConjecture): formalize Pólya's conjecture on Dirichlet Laplacian eigenvalues (AIandLabor)
-- #11255 feat(Wikipedia/MalleConjecture): formalize the weak form of Malle's conjecture (AIandLabor)
-- #11254 feat(Paper/MeirMoserPacking): add Meir–Moser square and rectangle packing conjectures (AIandLabor)
-- #11253 feat(Paper): add El-Zahar's conjecture on vertex-disjoint cycles (AIandLabor)
-- #11252 feat(Paper): add the Alon–Jaeger–Tarsi conjecture (AIandLabor)
-- #11251 feat(Wikipedia/SupersingularPrimesImaginaryFields): formalize infinitely many supersingular primes over totally imaginary fields (AIandLabor)
-- #11250 feat(HilbertProblems): formalize the limit cycle part of Hilbert's sixteenth problem (AIandLabor)
-- #11249 feat(Paper/ThreeLongestPathsConjecture): formalize the three longest paths conjecture (AIandLabor)
-- #11248 feat(Paper/WhiteConjecture): formalize White's conjecture on symmetric basis exchange (AIandLabor)
-- #11247 Add Lean 4 formal_proof link for WOWII Conjecture 157 (ysf)
-- #11246 feat(Wikipedia/MahlerVolumeConjecture): add Mahler's volume conjecture (AIandLabor)
-
-## facebookresearch/atlas-lean
-
-- New commits since baseline: **0**
-- Merged PRs updated since baseline: **40**
-- Newly opened PRs since baseline: **7**
-- Total open issues+PRs now: **26027**
-
-### Merged PRs (latest)
-- #59387 [analysis] Bound the volume Bergman kernel on compact products (akiezun)
-- #59679 [analysis] Add weighted modulus constraints and rounded monomial series (akiezun)
-- #59011 State a lower bound on the success probability of one Schöning trial (Anuj-meta)
-- #59442 [analysis] Add radial integration lemmas for the Laplace kernels (akiezun)
-- #57951 Prove the change in expected species richness under Poisson counts (Anuj-meta)
-- #60147 [analysis] Add the tracial ultrapower unit and single-projection splitting criterion (akiezun)
-- #58314 State the regime-switching cash-flow model of Hackbarth, Miao and Morellec (Anuj-meta)
-- #57931 Prove the rare-disease limit of the odds-ratio interaction (Anuj-meta)
-- #57539 Prove that A* tree search is optimal under an admissible heuristic (Anuj-meta)
-- #57979 General equilibrium: define adapted norms and quadratic concavity (neelsomani)
-- #58179 Prove BinPackingApproximationWanted (p_eq_np_of_bin_packing_approximation_lt_three_halves) (raidwaleed)
-- #57975 Equiangular lines: state the common angle at Gerzon's bound (neelsomani)
-- #55400 Realize nowhere equivalence of σ-algebras (Anuj-meta)
-- #58261 Define guarded and weakly guarded tuple-generating dependencies, with query entailment and the chase (Anuj-meta)
-- #37233 Prove Sign-pattern alternative (akiezun)
-
-### New open PRs (latest)
-- #61624 Name the source and licence of the quotations on four polyregular function pages, reword one lead-in and, on the tree-depth page, reword a clause, drop a clause that no source states and fix a Sources entry (Robertboy18)
-- #61623 Reword four statements that repeat the paper on the expected run-time pages, introduce the letters of one, explain one notation and add one missing proof section (Robertboy18)
-- #61622 State the paper's linking convention, add a list entry and the missing proof section on the RTEP and robust safety page (Robertboy18)
-- #61621 Fix a quoted lemma, two quotations and a clash of notation on three directed polymer pages (Robertboy18)
-- #61614 Retire three duplicate HotStuff pages into their sibling pages and word two quorum axioms as properties (Robertboy18)
-- #61613 Fix soundness, the compression bound and the reduction theorems on eight MIP* = RE pages (Robertboy18)
-- #61612 Count the payment at time 0 in de Finetti's problem and fix eight pages of the barrier strategy card (Robertboy18)
+**No new commits landed on either `main` branch since baseline** (latest main SHAs unchanged: fc `e67fd72ee1f4…`, atlas `7498ee4815af…`).
 
 ## Collision Alerts (active Erdős targets)
 
-**NONE** — no new commit/PR touches #151, #195, #243, #273, #311, #361, #600, #616, #628, #642, #644, #686, #1056, #1082
+**NONE.** None of our 14 active targets (#151, #195, #243, #273, #311, #361, #600, #616, #628, #642, #644, #686, #1056, #1082) were touched by any new commit, merged PR, or new/updated open PR in this window.
 
-## High-Signal Items (pillar keyword matches)
+## Pillar / High-Signal Signals (4)
 
-- [fc/open_pr] 11243 — feat(Paper/KneserPoulsenConjecture): formalize the Kneser–Poulsen conjecture | targets=[] pillars=['kneser']
-- [fc/open_pr] 11233 — feat(Wikipedia/LostInAForest): formalize Bellman's lost-in-a-forest problem | targets=[] pillars=['bell']
-- [fc/open_pr] 11200 — feat(Wikipedia/CatalanPartialSum): formalize Sun's irreducibility conjecture for Catalan partial sums | targets=[] pillars=['catalan']
-- [atlas/merged] 58578 — Lattice cryptography: IND-CPA security of dual-Regev encryption | targets=[] pillars=['lattice']
-- [atlas/merged] 58487 — [algebra] Expand the single-lattice Charlier recurrence proof | targets=[] pillars=['lattice']
-- [atlas/merged] 57725 — Gaussian comparison: define the regularized M-estimation setting in the proportional regime | targets=[] pillars=['gaussian']
+All on **atlas-lean**, all in updated-open PRs (no merges, no target collisions):
+
+| PR | Title | Signal |
+|----|-------|--------|
+| #56200 | Lattice isoperimetric bound for finite sets | lattice pillar |
+| #42116 | Compute the j-fibers from the three lattice half-period values | lattice pillar |
+| #43520 | Solve the line Klein–Gordon problem with Gaussian initial velocity | Gaussian (discrete Gaussian / harmonic analysis) |
+| #42130 | Classify optimal accepting sets of fixed size on a labelled sample | Bell numbers / combinatorics of finite sets |
+
+## Newly merged PRs (atlas-lean, 2)
+
+1. **#59524** — `[analysis] Add the sector radial Euler basis and bounded-end selection` (merged 2026-12-22T15:20:07Z)
+2. **#59803** — `[algebra] Add the last-column truncation lemma for subresultants` (merged 2026-12-22T14:51:03Z)
+
+No merges on formal-conjectures.
+
+## Newly opened PRs — formal-conjectures (31, all "formalize X conjecture" paper intakes)
+
+Notable new conjecture formalizations (none on our target list):
+- #11291 Stein's Fourier restriction conjecture
+- #11290 Mader's conjecture on connectivity
+- #11289 Mahler's Cantor set problem
+- #11288 Sierksma's conjecture on Tverberg partitions
+- #11287 Sinai's positive entropy conjecture (standard map)
+- #11285 Wirsing's conjecture
+- #11286 Vizing's independence conjecture
+- #11284 Holroyd–Talbot conjecture
+- #11283 **Erdős Problem 993** (unimodality of f…) — new ErdosProblems entry, not one of our 14 targets
+- #11281 Linnik–Selberg–Kloosterman conjecture
+- #11278 Higman's unitriangular conjecture
+- #11279 Albertson–Berman conjecture
+- #11277 Merino–Welsh conjecture
+- #11276 Smith's longest cycles conjecture
+- #11275 Saari's conjecture (Newtonian n-body)
+- #11274 Poonen's conjecture (rational periodic points)
+- #11271 Charney–Davis conjecture
+- #11270 Vizing's planar graph conjecture
+- #11269 Olsson's conjecture
+- #11268 Kobayashi hyperbolicity conjecture
+- #11267 Rota's unimodality conjecture
+- #11266 Golomb–Welch conjecture
+- #11265 Stanley's matroid h-vector conjecture
+- #11264 L'vov–Kaplansky conjecture
+- #11263 Hajós's cycle decomposition conjecture
+- #11262 Transitive algebra problem
+- #11261 Segre's MDS conjecture
+- #11272 Valiant's VP vs VNP (Wikipedia)
+- #11282/#11280/#11273 chore Palomar-link PRs (ErdosProblems 1149, 877, 606)
+
+## Newly opened PRs — atlas-lean (2)
+
+- #61629 — Narrow two lower bounds, drop claim that a class has no proper le[a]… (TGD/complexity)
+- #61628 — Restrict two complexity bounds for guarded TGDs to a fixed set of TGDs
+
+## Top high-signal items (ranked)
+
+1. atlas #56200 — Lattice isoperimetric bound for finite sets (lattice pillar)
+2. atlas #42116 — j-fibers from lattice half-period values (lattice pillar)
+3. atlas #43520 — Klein–Gordon with Gaussian initial velocity (Gaussian pillar)
+4. atlas #42130 — Optimal accepting sets of fixed size (Bell/combinatorics pillar)
+5. atlas #59524 (merged) — sector radial Euler basis (analysis)
+6. atlas #59803 (merged) — subresultant last-column truncation (algebra)
+7. fc #11283 — Erdős Problem 993 formalization intake (adjacent to our Erdős tracking, not a target)
+8. fc #11291 — Stein Fourier restriction conjecture
+9. fc #11288 — Sierksma's conjecture (Tverberg)
+10. fc #11287 — Sinai standard-map entropy conjecture
+
+## Watermark (next sweep baseline)
+
+Recorded in `fc_atlas_watermark.json`:
+- fc: latest main `e67fd72ee1f47cc0f1056536be90f642ba124d55`, latest merged PR 10086, latest open PR seen 11291, total open 1798
+- atlas: latest main `7498ee4815af2f3e81214856ed624b3d4efc6377`, latest merged PR 59803, latest open PR seen 61629, total open 23493
+- New baseline timestamp = sweep generation time (UTC)
+
+## Notes / caveats
+
+- Commit list endpoint does not return touched-file lists; file-level scanning was limited to commit messages (no target collisions found either way in messages).
+- Open-PR totals via search API are noisy; velocity comparisons should use new/updated counts instead.
+- Raw data: `delta_raw.json` in this directory.

@@ -686,3 +686,8 @@ Audit receipt: `scratch/ext_pr_teorth_opt/RECEIPT.md`. All three URLs returned H
 - `https://github.com/Foundation-0/continuum/pull/96` (`OPEN`, updated `ae0db959f3f6`): LPI-292 Hadamard copy-tensor-contract update (`#96#issuecomment-7955695509`, tracker `#21#issuecomment-7955696108`, `a720d3dc069a`).
 - `https://github.com/Foundation-0/bayt-al-hikma/pull/41` (`OPEN`, `0354247f5a93`): LPI-293 historical C11 trace + 6 unopened doors (tracker `#14#issuecomment-7957397537`, `f3bc081ade52`).
 - **Earlier Tracker Comments Archived:** `math0#54#issuecomment-7955347419`, `point-charges#31#issuecomment-7955348746`, `verge#2#issuecomment-7955349324`.
+
+### Cycle 126 Shipped PRs & Tracker Comments (`2026-12-22`, `#8105`, `0` Em/En Dashes)
+- `https://github.com/Foundation-0/continuum/pull/96` (`OPEN`, updated `c454f27f7b2e`): LPI-294 Door 1 4D Tusi simplex Lean 4 formalization (`14` new `[]` theorems, `36` total, `leanchecker --fresh` RC=0, `f96d6763a449`).
+- `https://github.com/Foundation-0/bayt-al-hikma/pull/42` (`OPEN`, `32fb87e4513d`): LPI-294 Door 3 C++20 Madhava bench + Wave 2 `subq-savant-1.5` manuscript excavation + Tier-3 `36x14` sieve + Wave 3B Astra 6-door Why-Peel (`14` files, `615,737 B`, tracker `#14#issuecomment-7959331239`, `55a699c756f3`).
+- `https://github.com/Foundation-0/aletheia/pull/170` (`OPEN`, `6690715a8db6`): LPI-295 `aletheia alg-sieve` C11 Tier-3 deterministic matcher (`8` files, `42/42` C11 self-tests, `7/7` R4 unit/CLI, `488/488` full suite, `93dad8091d9e`).

@@ -77,6 +77,7 @@ EXCLUDED_DIR_NAMES: frozenset[str] = frozenset({
     ".git",
     ".ssh",
     ".lake",
+    ".ruff_cache",
     "node_modules",
     "__pycache__",
     ".venv",
@@ -321,6 +322,9 @@ EXCLUDED_NESTED_DIRS: dict[str, frozenset[str]] = {
     "expedition/scratch/portals_gw_qhw/p537": frozenset({
         "repo",
     }),
+    "expedition/scratch/lpi296_cale_bookmark_core": frozenset({
+        "cale_repo",
+    }),
     "expedition/studies": frozenset(),
 }
 EXCLUDED_CORPUS_FILENAMES: frozenset[str] = frozenset({
@@ -430,6 +434,24 @@ EXCLUDED_CORPUS_FILENAMES: frozenset[str] = frozenset({
     "pulse9_read_deep.py",
     "pulse9_read_details.py",
     "pulse9_update_state.py",
+    # Cycle 126 exclusions: keep private Wave 18 drafts/logs & bulky third-party dumps out of public corpus.
+    "_".join(("DEF", "ROOT", "WAVE18", "WHY", "PEEL.md")),
+    "_".join(("BRIEF", "WAVE18", "DEF", "ROOT", "WHY", "PEEL.md")),
+    "PROMPT_LPI294_BAYT_PR42_PACKAGE.md",
+    "wave1a_lean.log",
+    "wave3b_qwen.log",
+    "wave3b_astra.log",
+    "bayt_pr42_stage.log",
+    "opus56_aletheia.log",
+    "astra_aletheia.log",
+    "weekfiles.tsv",
+    "topics.tsv",
+    "map.hits",
+    "local.hits",
+    "tf.whl",
+    "madhava_bench_asan",
+    "madhava_bench_opt",
+    "definition-root.md",
 })
 EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({
     5681, 5684, 5786, 5787,
@@ -450,6 +472,7 @@ EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({
     7640,
     7643, 7644, 7645, 7646,
     7676, 7677, 7679, 7682,
+    8102, 8103,
 })
 EXCLUDED_BOARD_PRIVATE_HALO_CUTOFF_SEQ = 7240
 PRIVATE_WC_HALO_BOARD_TOKENS: tuple[str, ...] = (

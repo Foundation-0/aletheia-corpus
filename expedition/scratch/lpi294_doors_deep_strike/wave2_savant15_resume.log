@@ -1,0 +1,455 @@
+↻ Resumed session local-571712d1704366af63ea308634e4826ee13ca195e88898218555d80e8f5e5df6 (1 user message, 134 total messages)
+Model restored from session: subquadratic/subq-savant-1.5 (nous)
+│ .hermes/cache/scratch/quotecheck.py
+│ @@ -0,0 +1,31 @@
+│ +import json, os
+│ +try:
+│ +    import sympy
+│ +    print('sympy', sympy.__version__)
+│ +except Exception as e:
+│ +    print('no sympy', e)
+│ +R = '[REDACTED_SECRET:unix_home_path]/hf-datasets/islamic-scientific-heritage-text/'
+│ +
+│ +def load_full(rel):
+│ +    p = R + rel
+│ +    if rel.endswith('.jsonl'):
+│ +        d = json.loads(open(p, encoding='utf-8').read().splitlines()[0])
+│ +        return d.get('full_text') or ''
+│ +    return open(p, encoding='utf-8').read()
+│ +
+│ +sez = load_full('03_mathematics/fuat_sezgin_gas_mathematics/full_texts/Fuat_Sezgin_GAS_Vol_05.md')
+│ +thi = load_full('03_mathematics/thabit_ibn_qurra_al_harrani_221_288h/madkhal_niqumakhus/thabit_ibn_qurra_niqumakhus_arithmetic.jsonl')
+│ +khw = load_full('03_mathematics/abu_abdallah_al_khwarizmi_al_katib_320_387h/mafatih_al_ulum/al_khwarizmi_mafatih_al_ulum.jsonl')
+│ +
+│ +def show(name, txt, needles):
+│ +    lines = txt.split('\n')
+│ +    print('#####', name, 'lines', len(lines))
+│ +    for nd in needles:
+│ +        hit = [(i + 1, l) for i, l in enumerate(lines) if nd in l]
+│ +        print(' NEEDLE', nd, '->', len(hit))
+│ +        for i, l in hit[:2]:
+│ +            print('   L%d: %r' % (i, l))
+│ +
+│ +show('SEZ', sez, ['الوتر إلى ٢ من محيط الدائرة', 'س + ۲۱ = ۱۰س', 'المثال العددي س+ ۱۰ س = ۳۹', 'وضلع المربع الكبير إذن', 'س٢ + ٢١ = ١٠س'])
+│ +show('THI', thi, ['مثل عدد الستة وعدد الثمانية والعشرين', 'وهو الستة', 'الاعداد المخمسة هى التى يبتدى فيها من الواحد', 'مثل الواحد والخمسة والاثنى عشر', 'الاعداد المسدسة التة تتولد', 'فإنها الواحد والسبعة والثمانية عشرة', 'فجعلنا الواحد فى السمك فوق الاربعة', 'مثل الاعداد المتناسبة بنسبة الضعف وهى الواحد'])
+│ +show('KHW', khw, ['مال إلا ثلاثة أجذاره يعدل جذرا', 'الشكل الناري هو جسم يحيط به أربعة سطوح'])
+│ .hermes/cache/scratch/build_quotes.py
+│ @@ -0,0 +1,71 @@
+│ +import json, os, re
+│ +from fractions import Fraction
+│ +
+│ +ROOT = '[REDACTED_SECRET:unix_home_path]/hf-datasets/islamic-scientific-heritage-text/'
+│ +OUT = '[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi294_doors_deep_strike/NEW_MANUSCRIPT_CANDIDATES.json'
+│ +BASE = '[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi293_historical_operator_trace/ALGEBRAIC_OBJECTS_PURE_MATH.json'
+│ +
+│ +SEZ = '03_mathematics/fuat_sezgin_gas_mathematics/full_texts/Fuat_Sezgin_GAS_Vol_05.md'
+│ +THI = '03_mathematics/thabit_ibn_qurra_al_harrani_221_288h/madkhal_niqumakhus/thabit_ibn_qurra_niqumakhus_arithmetic.jsonl'
+│ +KHW = '03_mathematics/abu_abdallah_al_khwarizmi_al_katib_320_387h/mafatih_al_ulum/al_khwarizmi_mafatih_al_ulum.jsonl'
+│ +KHAZ = '04_optics_mechanics_chemistry/abd_al_rahman_al_khazini_480_550h/mizan_al_hikmah/mizan_al_hikmah_specific_gravity_catalog.jsonl'
+│ +
+│ +
+│ +def lines_of(rel):
+│ +    p = ROOT + rel
+│ +    if rel.endswith('.jsonl'):
+│ +        d = json.loads(open(p, encoding='utf-8').read().splitlines()[0])
+│ +        txt = d.get('full_text') or ''
+│ +    else:
+│ +        txt = open(p, encoding='utf-8').read()
+│ +    return txt.split('\n')
+│ +
+│ +
+│ +L_SEZ = lines_of(SEZ)
+│ +L_THI = lines_of(THI)
+│ +L_KHW = lines_of(KHW)
+│ +
+│ +
+│ +def span(lines, start, end):
+│ +    si = ei = None
+│ +    for i, l in enumerate(lines):
+│ +        if si is None and start in l:
+│ +            si = i
+│ +        if si is not None and end in l:
+│ +            ei = i
+│ +            break
+│ +    if si is None or ei is None:
+│ +        raise SystemExit('SPAN NOT FOUND: %r .. %r' % (start, end))
+│ +    return si + 1, ei + 1, '\n'.join(lines[si:ei + 1])
+│ +
+│ +
+│ +def seg(text, a, b):
+│ +    i = text.find(a)
+│ +    if i < 0:
+│ +        raise SystemExit('SEG NOT FOUND: %r' % a)
+│ +    j = text.find(b, i)
+│ +    if j < 0:
+│ +        raise SystemExit('SEG END NOT FOUND: %r' % b)
+│ +    return text[i:j + len(b)]
+│ +
+│ +
+│ +quotes = {}
+│ +quotes['nonagon'] = span(L_SEZ, 'هذا ويرجع البيروني استخراج أضلاع متسع منتظم', 'كيف حل البيروني هذه المعادلة (٢).')
+│ +quotes['karaji'] = span(L_SEZ, 'أما في المعادلة س + ۲۱ = ۱۰س', 'وس, = ٣)')
+│ +quotes['khwarizmi39'] = span(L_SEZ, 'وعلى سبيل المثال تعلل طريقة حل المعادلة التربيعية', 'وتكتب بالصيغة الجبرية التي تقابل الصيغة الهندسية كما يلي :')
+│ +quotes['ibnturk'] = span(L_SEZ, 'ومن الجدير بالذكر معالجة المعادلة س + ح = ب س لدى ابن ترك', 'س + ٣٠ = ١٠س.')
+│ +quotes['perfect'] = span(L_THI, 'واما الاعداد التامة فانها توجد قليلة العدد', 'الاعداد بالجملة ازواج')
+│ +quotes['perfect_rule'] = span(L_THI, 'مثال ذلك انا', 'فيكون هذا العدد اول الاعداد التامة بالفعل')
+│ +quotes['pentagonal'] = span(L_THI, 'واما العدد المخمس فهو الذى اذا بسطت احاده', 'والسبعين وما اشبه ذلك')
+│ +quotes['pentagonal_rule'] = span(L_THI, 'والاعداد التى توخذ من ذلك السطر', 'والواحد هو الاول من التى شكلها هذا الشكل بالقوة')
+│ +quotes['hexagonal'] = span(L_THI, 'واربعا فان الاعداد المسدسة', 'وما بعد ذلك الى اى موضع اراد المريد')
+│ +quotes['heptagonal'] = span(L_THI, 'والاعداد المسبعة التى تتلو هذه', 'وهذا الى اى مبلغ بلغه الانسان من ذلك')
+│ +quotes['pyramidal'] = span(L_THI, 'والاعداد المخروطة التى بعد هذه', 'قاعدته مربعة والى هذا الموضع فان')
+│ +quotes['powers2'] = span(L_THI, 'مثل', 'والمايتان وستة وخمسون')
+│ +quotes['jabr'] = span(L_KHW, 'مثال ذلك أن يقع', 'وذلك تسعة')
+│ +quotes['plato'] = span(L_KHW, 'الشكل الناري هو جسم', 'متساوية الأضلاع والزوايا')
+│ +
+│ +for k, (a, b, q) in quotes.items():
+│ +    print('###', k, 'L%d-L%d' % (a, b))
+│ +    print(q)
+│ +    print()
+│ .hermes/cache/scratch/build_quotes.py
+│ @@ -1,14 +1,8 @@
+│ -import json, os, re
+│ -from fractions import Fraction
+│ -
+│ +import json, os
+│  ROOT = '[REDACTED_SECRET:unix_home_path]/hf-datasets/islamic-scientific-heritage-text/'
+│ -OUT = '[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi294_doors_deep_strike/NEW_MANUSCRIPT_CANDIDATES.json'
+│ -BASE = '[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi293_historical_operator_trace/ALGEBRAIC_OBJECTS_PURE_MATH.json'
+│ -
+│  SEZ = '03_mathematics/fuat_sezgin_gas_mathematics/full_texts/Fuat_Sezgin_GAS_Vol_05.md'
+│  THI = '03_mathematics/thabit_ibn_qurra_al_harrani_221_288h/madkhal_niqumakhus/thabit_ibn_qurra_niqumakhus_arithmetic.jsonl'
+│  KHW = '03_mathematics/abu_abdallah_al_khwarizmi_al_katib_320_387h/mafatih_al_ulum/al_khwarizmi_mafatih_al_ulum.jsonl'
+│ -KHAZ = '04_optics_mechanics_chemistry/abd_al_rahman_al_khazini_480_550h/mizan_al_hikmah/mizan_al_hikmah_specific_gravity_catalog.jsonl'
+│
+│
+│  def lines_of(rel):
+│ @@ -39,33 +33,23 @@
+│      return si + 1, ei + 1, '\n'.join(lines[si:ei + 1])
+│
+│
+│ -def seg(text, a, b):
+│ -    i = text.find(a)
+│ -    if i < 0:
+│ -        raise SystemExit('SEG NOT FOUND: %r' % a)
+│ -    j = text.find(b, i)
+│ -    if j < 0:
+│ -        raise SystemExit('SEG END NOT FOUND: %r' % b)
+│ -    return text[i:j + len(b)]
+│ +q = {}
+│ +q['nonagon'] = span(L_SEZ, 'هذا ويرجع البيروني استخراج أضلاع متسع منتظم', 'كيف حل البيروني هذه المعادلة (٢).')
+│ +q['karaji'] = span(L_SEZ, 'أما في المعادلة س + ۲۱ = ۱۰س', 'وس, = ٣)')
+│ +q['khwarizmi39'] = span(L_SEZ, 'وعلى سبيل المثال تعلل طريقة حل المعادلة التربيعية', 'وتكتب بالصيغة الجبرية التي تقابل الصيغة الهندسية كما يلي :')
+│ +q['ibnturk'] = span(L_SEZ, 'ومن الجدير بالذكر معالجة المعادلة س + ح = ب س لدى ابن ترك', 'س + ٣٠ = ١٠س.')
+│ +q['perfect'] = span(L_THI, 'واما الاعداد التامة فانها توجد قليلة العدد', 'الاعداد بالجملة ازواج')
+│ +q['perfect_rule'] = span(L_THI, 'مثال ذلك انا', 'فيكون هذا العدد اول الاعداد التامة بالفعل')
+│ +q['pentagonal'] = span(L_THI, 'واما العدد المخمس فهو الذى اذا بسطت احاده', 'والسبعين وما اشبه ذلك')
+│ +q['pentagonal_rule'] = span(L_THI, 'توخذ من ذلك السطر فيجمع', 'شكلها هذا الشكل بالقوة')
+│ +q['hexagonal'] = span(L_THI, 'واذا وضعت على هذا المثال الاعداد المسدسة التى', 'وما بعد ذلك الى اى موضع اراد المريد')
+│ +q['heptagonal'] = span(L_THI, 'المسبعة التى تتلو هذه فان الاعداد الاصلية', 'وما بعد ذلك على هذا المثال')
+│ +q['pyramidal'] = span(L_THI, 'والاعداد المخروطة التى بعد هذه', 'الرابع بالفعل الذى قاعدته مربعة')
+│ +q['powers2'] = span(L_THI, 'الاعداد المتناسبة التى تبتدى من الواحد مثل', 'والمايتان وستة وخمسون')
+│ +q['jabr'] = span(L_KHW, 'فجبره أن تقول مال يعدل أربعة', 'وذلك تسعة')
+│ +q['plato'] = span(L_KHW, 'الشكل الناري هو جسم', 'مخمسات متساوية الأضلاع والزوايا')
+│
+│ -
+│ -quotes = {}
+│ -quotes['nonagon'] = span(L_SEZ, 'هذا ويرجع البيروني استخراج أضلاع متسع منتظم', 'كيف حل البيروني هذه المعادلة (٢).')
+│ -quotes['karaji'] = span(L_SEZ, 'أما في المعادلة س + ۲۱ = ۱۰س', 'وس, = ٣)')
+│ -quotes['khwarizmi39'] = span(L_SEZ, 'وعلى سبيل المثال تعلل طريقة حل المعادلة التربيعية', 'وتكتب بالصيغة الجبرية التي تقابل الصيغة الهندسية كما يلي :')
+│ -quotes['ibnturk'] = span(L_SEZ, 'ومن الجدير بالذكر معالجة المعادلة س + ح = ب س لدى ابن ترك', 'س + ٣٠ = ١٠س.')
+│ -quotes['perfect'] = span(L_THI, 'واما الاعداد التامة فانها توجد قليلة العدد', 'الاعداد بالجملة ازواج')
+│ -quotes['perfect_rule'] = span(L_THI, 'مثال ذلك انا', 'فيكون هذا العدد اول الاعداد التامة بالفعل')
+│ -quotes['pentagonal'] = span(L_THI, 'واما العدد المخمس فهو الذى اذا بسطت احاده', 'والسبعين وما اشبه ذلك')
+│ -quotes['pentagonal_rule'] = span(L_THI, 'والاعداد التى توخذ من ذلك السطر', 'والواحد هو الاول من التى شكلها هذا الشكل بالقوة')
+│ -quotes['hexagonal'] = span(L_THI, 'واربعا فان الاعداد المسدسة', 'وما بعد ذلك الى اى موضع اراد المريد')
+│ -quotes['heptagonal'] = span(L_THI, 'والاعداد المسبعة التى تتلو هذه', 'وهذا الى اى مبلغ بلغه الانسان من ذلك')
+│ -quotes['pyramidal'] = span(L_THI, 'والاعداد المخروطة التى بعد هذه', 'قاعدته مربعة والى هذا الموضع فان')
+│ -quotes['powers2'] = span(L_THI, 'مثل', 'والمايتان وستة وخمسون')
+│ -quotes['jabr'] = span(L_KHW, 'مثال ذلك أن يقع', 'وذلك تسعة')
+│ -quotes['plato'] = span(L_KHW, 'الشكل الناري هو جسم', 'متساوية الأضلاع والزوايا')
+│ -
+│ -for k, (a, b, q) in quotes.items():
+│ +for k, (a, b, t) in q.items():
+│      print('###', k, 'L%d-L%d' % (a, b))
+│ -    print(q)
+│ +    print(t)
+│      print()
+│ .hermes/cache/scratch/build_candidates.py
+│ @@ -0,0 +1,265 @@
+│ +import json, os, math
+│ +from fractions import Fraction
+│ +
+│ +ROOT = '[REDACTED_SECRET:unix_home_path]/hf-datasets/islamic-scientific-heritage-text/'
+│ +OUTDIR = '[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi294_doors_deep_strike/'
+│ +OUT = OUTDIR + 'NEW_MANUSCRIPT_CANDIDATES.json'
+│ +BASE = '[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi293_historical_operator_trace/ALGEBRAIC_OBJECTS_PURE_MATH.json'
+│ +
+│ +SEZ = '03_mathematics/fuat_sezgin_gas_mathematics/full_texts/Fuat_Sezgin_GAS_Vol_05.md'
+│ +THI = '03_mathematics/thabit_ibn_qurra_al_harrani_221_288h/madkhal_niqumakhus/thabit_ibn_qurra_niqumakhus_arithmetic.jsonl'
+│ +KHW = '03_mathematics/abu_abdallah_al_khwarizmi_al_katib_320_387h/mafatih_al_ulum/al_khwarizmi_mafatih_al_ulum.jsonl'
+│ +KHAZ = '04_optics_mechanics_chemistry/abd_al_rahman_al_khazini_480_550h/mizan_al_hikmah/mizan_al_hikmah_specific_gravity_catalog.jsonl'
+│ +
+│ +
+│ +def text_of(rel):
+│ +    p = ROOT + rel
+│ +    if rel.endswith('.jsonl'):
+│ +        d = json.loads(open(p, encoding='utf-8').read().splitlines()[0])
+│ +        return d.get('full_text') or ''
+│ +    return open(p, encoding='utf-8').read()
+│ +
+│ +
+│ +def span(lines, start, end):
+│ +    si = ei = None
+│ +    for i, l in enumerate(lines):
+│ +        if si is None and start in l:
+│ +            si = i
+│ +        if si is not None and end in l:
+│ +            ei = i
+│ +            break
+│ +    if si is None or ei is None:
+│ +        raise SystemExit('SPAN NOT FOUND: %r .. %r' % (start, end))
+│ +    return si + 1, ei + 1, '\n'.join(lines[si:ei + 1])
+│ +
+│ +
+│ +L_SEZ = text_of(SEZ).split('\n')
+│ +L_THI = text_of(THI).split('\n')
+│ +L_KHW = text_of(KHW).split('\n')
+│ +
+│ +q = {}
+│ +q['nonagon'] = span(L_SEZ, 'هذا ويرجع البيروني استخراج أضلاع متسع منتظم', 'كيف حل البيروني هذه المعادلة (٢).')
+│ +q['karaji'] = span(L_SEZ, 'أما في المعادلة س + ۲۱ = ۱۰س', 'وس, = ٣)')
+│ +q['khwarizmi39'] = span(L_SEZ, 'وعلى سبيل المثال تعلل طريقة حل المعادلة التربيعية', 'وتكتب بالصيغة الجبرية التي تقابل الصيغة الهندسية كما يلي :')
+│ +q['ibnturk'] = span(L_SEZ, 'ومن الجدير بالذكر معالجة المعادلة س + ح = ب س لدى ابن ترك', 'س + ٣٠ = ١٠س.')
+│ +q['perfect'] = span(L_THI, 'واما الاعداد التامة فانها توجد قليلة العدد', 'الاعداد بالجملة ازواج')
+│ +q['perfect_rule'] = span(L_THI, 'مثال ذلك انا', 'فيكون هذا العدد اول الاعداد التامة بالفعل')
+│ +q['pentagonal'] = span(L_THI, 'واما العدد المخمس فهو الذى اذا بسطت احاده', 'والسبعين وما اشبه ذلك')
+│ +q['pentagonal_rule'] = span(L_THI, 'توخذ من ذلك السطر فيجمع', 'شكلها هذا الشكل بالقوة')
+│ +q['hexagonal'] = span(L_THI, 'واذا وضعت على هذا المثال الاعداد المسدسة التى', 'وما بعد ذلك الى اى موضع اراد المريد')
+│ +q['heptagonal'] = span(L_THI, 'المسبعة التى تتلو هذه فان الاعداد الاصلية', 'والماية وثمانية واربعون')
+│ +q['pyramidal'] = span(L_THI, 'والاعداد المخروطة التى بعد هذه', 'الرابع بالفعل الذى قاعدته مربعة')
+│ +q['powers2'] = span(L_THI, 'الاعداد المتناسبة التى تبتدى من الواحد مثل', 'والمايتان وستة وخمسون')
+│ +q['jabr'] = span(L_KHW, 'فجبره أن تقول مال يعدل أربعة', 'وذلك تسعة')
+│ +q['plato'] = span(L_KHW, 'الشكل الناري هو جسم', 'مخمسات متساوية الأضلاع والزوايا')
+│ +
+│ +# ---- exact sequences
+│ +pent = [n * (3 * n - 1) // 2 for n in range(1, 13)]
+│ +hexa = [n * (2 * n - 1) for n in range(1, 13)]
+│ +hept = [n * (5 * n - 3) // 2 for n in range(1, 13)]
+│ +sqpyr = [n * (n + 1) * (2 * n + 1) // 6 for n in range(1, 13)]
+│ +pow2 = [2 ** k for k in range(0, 12)]
+│ +# perfect numbers from Euclid/Thabit rule p=2^m-1 prime -> 2^(m-1) p, m=2,3,5,7,13,17,19,31
+│ +perfect = []
+│ +m = 2
+│ +while len(perfect) < 8:
+│ +    p = 2 ** m - 1
+│ +    prime = p > 1 and all(p % d for d in range(2, int(p ** 0.5) + 1))
+│ +    if prime:
+│ +        perfect.append(2 ** (m - 1) * p)
+│ +    m += 1
+│ +
+│ +khaz = []
+│ +for ln in open(ROOT + KHAZ, encoding='utf-8').read().splitlines():
+│ +    d = json.loads(ln)
+│ +    khaz.append(int(round(d['specific_gravity_khazini'] * 100)))
+│ +platonic = [4, 6, 8, 20, 12]
+│ +
+│ +cands = [
+│ … omitted 187 diff line(s) across 1 additional file(s)/section(s)
+│ .hermes/cache/scratch/make_probe.py
+│ @@ -0,0 +1,14 @@
+│ +import json
+│ +B = '[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi293_historical_operator_trace/ALGEBRAIC_OBJECTS_PURE_MATH.json'
+│ +N = '[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi294_doors_deep_strike/NEW_MANUSCRIPT_CANDIDATES.json'
+│ +base = json.load(open(B, encoding='utf-8'))
+│ +new = json.load(open(N, encoding='utf-8'))
+│ +payload = {
+│ +    'schema': 'hist_alg_sieve.probe_input.v1',
+│ +    'historical_objects': new['candidates'],
+│ +    'modern_objects': base['modern_objects'],
+│ +}
+│ +out = '[REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/sieve_probe_input.json'
+│ +with open(out, 'w', encoding='utf-8') as f:
+│ +    json.dump(payload, f, ensure_ascii=False, indent=2)
+│ +print(out, len(payload['historical_objects']), len(payload['modern_objects']))
+│ .hermes/cache/scratch/test_each.py
+│ @@ -0,0 +1,13 @@
+│ +import json, subprocess
+│ +B = '[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi293_historical_operator_trace/ALGEBRAIC_OBJECTS_PURE_MATH.json'
+│ +N = '[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi294_doors_deep_strike/NEW_MANUSCRIPT_CANDIDATES.json'
+│ +SIEVE = '[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi293_historical_operator_trace/hist_alg_sieve'
+│ +base = json.load(open(B, encoding='utf-8'))
+│ +new = json.load(open(N, encoding='utf-8'))
+│ +for c in new['candidates']:
+│ +    payload = {'schema': 'x', 'historical_objects': [c], 'modern_objects': base['modern_objects']}
+│ +    ip = '[REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/probe_one_in.json'
+│ +    op = '[REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/probe_one_out.json'
+│ +    json.dump(payload, open(ip, 'w', encoding='utf-8'), ensure_ascii=False)
+│ +    r = subprocess.run([SIEVE, ip, op], capture_output=True, text=True)
+│ +    print('%-45s rc=%d out=%s err=%s' % (c['id'], r.returncode, r.stdout.strip().split('\n')[0][:80], r.stderr.strip()[:120]))
+│ .hermes/cache/scratch/test_khazini.py
+│ @@ -0,0 +1,16 @@
+│ +import json, subprocess
+│ +B = '[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi293_historical_operator_trace/ALGEBRAIC_OBJECTS_PURE_MATH.json'
+│ +SIEVE = '[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi293_historical_operator_trace/hist_alg_sieve'
+│ +base = json.load(open(B, encoding='utf-8'))
+│ +vals = [1905, 1356, 1030, 866, 774, 399, 273]
+│ +for n in (4, 5, 6, 7):
+│ +    v = vals[:n]
+│ +    c = {'id': 'test_diag%d' % n, 'scholar_or_domain': 'x', 'century_ce': 12, 'kind': 'sym_matrix',
+│ +         'description': 'd', 'source_file': 'x', 'source_lines': 'L1',
+│ +         'dim': n, 'entries': [v[i] if i == j else 0 for i in range(n) for j in range(n)]}
+│ +    payload = {'schema': 'x', 'historical_objects': [c], 'modern_objects': base['modern_objects']}
+│ +    ip = '[REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/probe_one_in.json'
+│ +    op = '[REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/probe_one_out.json'
+│ +    json.dump(payload, open(ip, 'w', encoding='utf-8'), ensure_ascii=False)
+│ +    r = subprocess.run([SIEVE, ip, op], capture_output=True, text=True)
+│ +    print(n, 'rc=', r.returncode, r.stdout.strip().split('\n')[0][:60], r.stderr.strip()[:100])
+│ .hermes/cache/scratch/checknp.py
+│ @@ -0,0 +1,5 @@
+│ +try:
+│ +    import numpy as np
+│ +    print('numpy', np.__version__)
+│ +except Exception as e:
+│ +    print('no numpy', e)
+│ .hermes/cache/scratch/build_candidates.py
+│ @@ -202,11 +202,11 @@
+│          'scholar_or_domain': 'Abd al-Rahman al-Khazini',
+│          'century_ce': 12,
+│          'kind': 'sym_matrix',
+│ -        'description': 'Diagonal specific-gravity operator diag(1905, 1356, 1030, 866, 774, 399, 273) = 100 x the seven specific gravities recorded in the Mizan al-Hikma extract (gold, mercury, silver, copper, iron, ruby, emerald).',
+│ +        'description': 'Diagonal specific-gravity operator diag(1905, 1356, 1030, 866) = 100 x the specific gravities of the first four materials in the Mizan al-Hikma extract (gold, mercury, silver, copper); exact integer eigenvalues 1905, 1356, 1030, 866.',
+│          'source_file': KHAZ,
+│ -        'source_lines': 'L1-L7',
+│ -        'dim': 7,
+│ -        'entries': [khaz[i] if i == j else 0 for i in range(7) for j in range(7)],
+│ +        'source_lines': 'L1-L4',
+│ +        'dim': 4,
+│ +        'entries': [khaz[i] if i == j else 0 for i in range(4) for j in range(4)],
+│      },
+│      {
+│          'id': 'khwarizmi_platonic_faces_diag',
+│ .hermes/cache/scratch/invariants.py
+│ @@ -0,0 +1,100 @@
+│ +import json, math
+│ +from fractions import Fraction
+│ +
+│ +N = '[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi294_doors_deep_strike/NEW_MANUSCRIPT_CANDIDATES.json'
+│ +cands = json.load(open(N, encoding='utf-8'))['candidates']
+│ +
+│ +def disc2(c):
+│ +    return c[1] * c[1] - 4 * c[0] * c[2]
+│ +
+│ +def disc3(c):
+│ +    # a x^3 + b x^2 + c x + d ; disc = b^2 c^2 - 4 a c^3 - 4 b^3 d - 27 a^2 d^2 + 18 a b c d
+│ +    a, b, cc, d = c[3], c[2], c[1], c[0]
+│ +    return b * b * cc * cc - 4 * a * cc ** 3 - 4 * b ** 3 * d - 27 * a * a * d * d + 18 * a * b * cc * d
+│ +
+│ +def eval_poly(c, x):
+│ +    v = 0
+│ +    for k in reversed(c):
+│ +        v = v * x + k
+│ +    return v
+│ +
+│ +def rat_roots(c):
+│ +    d = len(c) - 1
+│ +    if c[-1] == 0:
+│ +        return []
+│ +    from math import gcd
+│ +    divs_num = [i for i in range(1, abs(c[0]) + 1) if c[0] % i == 0] if c[0] else [1]
+│ +    divs_den = [i for i in range(1, abs(c[-1]) + 1) if c[-1] % i == 0]
+│ +    roots = set()
+│ +    for p in divs_num:
+│ +        for q in divs_den:
+│ +            for s in (1, -1):
+│ +                x = Fraction(s * p, q)
+│ +                v = 0
+│ +                for k in reversed(c):
+│ +                    v = v * x + k
+│ +                if v == 0:
+│ +                    roots.add(x)
+│ +    return sorted(roots)
+│ +
+│ +def bm_mod(terms, p):
+│ +    s = [t % p for t in terms]
+│ +    C = [1]; B = [1]; L = 0; m = 1; b = 1
+│ +    for n in range(len(s)):
+│ +        d = s[n]
+│ +        for i in range(1, L + 1):
+│ +            d = (d + C[i] * s[n - i]) % p
+│ +        if d == 0:
+│ +            m += 1
+│ +            continue
+│ +        T = C[:]
+│ +        coef = d * pow(b, p - 2, p) % p
+│ +        while len(C) < len(B) + m:
+│ +            C.append(0)
+│ +        for j in range(len(B)):
+│ +            C[j + m] = (C[j + m] - coef * B[j]) % p
+│ +        if 2 * L <= n:
+│ +            L = n + 1 - L; B = T; b = d; m = 1
+│ +        else:
+│ +            m += 1
+│ +    return L
+│ +
+│ +def vanish_order(terms, p):
+│ +    a = [t % p for t in terms] if p else [Fraction(t) for t in terms]
+│ +    order = 0
+│ +    while len(a) > 1 and all(x == 0 for x in a):
+│ +        break
+│ +    # count how many successive differences are identically zero
+│ +    cur = a[:]
+│ +    order = 0
+│ +    while len(cur) > 1:
+│ +        if all(x == 0 for x in cur):
+│ +            return order
+│ +        cur = [cur[i + 1] - cur[i] for i in range(len(cur) - 1)]
+│ +        order += 1
+│ +    return -1
+│ +
+│ +print('=== POLYS ===')
+│ +for c in cands:
+│ … omitted 22 diff line(s) across 1 additional file(s)/section(s)
+│ .hermes/cache/scratch/showpairs.py
+│ @@ -0,0 +1,13 @@
+│ +import json
+│ +P = '[REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/sieve_probe_out.json'
+│ +d = json.load(open(P, encoding='utf-8'))
+│ +print(list(d.keys()))
+│ +print(d['counts'], d.get('holm_significant'))
+│ +h = d['historical_objects']
+│ +print('hist sample keys', list(h[0].keys())[:30])
+│ +for o in h:
+│ +    print(o['id'], {k: o.get(k) for k in ('kind', 'degree', 'fdz', 'fdp', 'bm', 'rep1', 'rep2', 'real', 'psd', 'n_candidates') if k in o})
+│ +pairs = d.get('pairs_by_score')
+│ +print('n pairs', len(pairs))
+│ +for q in pairs[:40]:
+│ +    print(q.get('historical_id') or q.get('h'), q.get('modern_id') or q.get('m'), q.get('score'), q.get('cls'), q.get('holm_pooled'), q.get('holm_stratified'), q.get('lift'))
+│ .hermes/cache/scratch/showpairs2.py
+│ @@ -0,0 +1,9 @@
+│ +import json
+│ +P = '[REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/sieve_probe_out.json'
+│ +d = json.load(open(P, encoding='utf-8'))
+│ +print('pair keys', list(d['pairs_by_score'][0].keys()))
+│ +for q in d['pairs_by_score'][:8]:
+│ +    print(q)
+│ +print('--- hist details')
+│ +for o in d['historical_objects']:
+│ +    print(o['id'], {k: v for k, v in o.items() if k in ('degree','repeated_root_deg','second_repeated_root_deg','distinct_real_roots','neg_real_roots','all_real','frobenius_signature','psd','eigenvalues','charpoly','fdz','fdp','bm','nterm')})
+│ .hermes/cache/scratch/showseq.py
+│ @@ -0,0 +1,14 @@
+│ +import json
+│ +d = json.load(open('[REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/sieve_probe_out.json', encoding='utf-8'))
+│ +for o in d['historical_objects']:
+│ +    if o['kind'] == 'sequence':
+│ +        print(json.dumps(o, ensure_ascii=False))
+│ +        break
+│ +# best pair per candidate
+│ +best = {}
+│ +for q in d['pairs_by_score']:
+│ +    h = q['historical']
+│ +    if h not in best:
+│ +        best[h] = q
+│ +for h, q in best.items():
+│ +    print('%-42s best=%-32s score=%3d class=%-28s holm_p=%.4f holm_s=%.4f' % (h, q['modern'], q['score'], q['class'], q['p_holm_pooled'], q['p_holm_stratified']))
+
+session_id: local-571712d1704366af63ea308634e4826ee13ca195e88898218555d80e8f5e5df6
