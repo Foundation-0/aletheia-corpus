@@ -6635,3 +6635,9 @@ Source inventory and deep-inspection receipts: `scratch/lpi206_ml_campaign/savan
 - **Braid B (`91835c9494e5`, `19/19` tampers):** `2K2` Clebsch `3/64->1/32` (`0.046684<=R_6<0.046684212`), `52`-orbit rank-3 `DNN\CP` w/ CP Hadamard square.
 - **`O(eps^{1/2})` Audit (`33da3594d643`):** `C_7<12368, C_9<55920`, `PASS_WITH_EXPLICIT_CONSTANT_FIX`.
 - **Wave 15 (`8ed13403ae9c`, R4 `58674ccd3e7e`):** `LiftedConeDefect` `PARTIAL-SURVIVED`, `<W, G o G>=-261,387,886` exact match w/ Braid A.
+- **Wave 16 Addendum (`#8095/#8096`, `16c1f5459d10`, R4 `87aeda154564`, `5,933/5,933`):** `0d19826a2ccb` (`8` pure-`Init` thms, `5/8 []`, `473/473` decls), Universal Transpose Rigidity kills `A_m^{x2}<=B_m^{x2}` for all `m>=3`, two-sided Hadamard polarity Thm 6 (`-261387886` vs `+9`), PR `#12` comment `7954526682` (`0/6` conj).
+
+### Portal 792 (`LPI-292` Hadamard Bedrock + `LPI-293` Historical C11 Trace & 6 Doors + 4 PRs, `2026-12-22`, Strict `PRIV=0`)
+- **PRs:** `incentre-lattices#138@e9c9f5103c1e` (`#122#7955295984`), `definition#13@ac3b686c86ec` (pointer-only), `continuum#96@ae0db959f3f6` (`#21#7955696108`), `bayt-al-hikma#41@0354247f5a93` (`#14#7957397537`); earlier trackers `math0#54#7955347419`, `point-charges#31#7955348746`, `verge#2#7955349324`.
+- **`LPI-292`:** Wave 17 (`3949c2e71a96`), Astra (`e014ce911503`: CP `k=3`, DD `73/120`, `N=3` swap `351>271`, softmax `-1/48`), Qwen NN peel (`14697c1dec55`, `213/213`, Veronese lift, `H_a` vs Hadamard).
+- **`LPI-293`:** C11 `hist_alg_sieve.c` (`3a7fa3bc42e0`, Holm `17/308` / `7/308` vs `0` coarse tags) + Astra 6-door study (`1536c8530fbd`, `10,390` checks, `19` tampers, 4 exact thms + 2 partial).

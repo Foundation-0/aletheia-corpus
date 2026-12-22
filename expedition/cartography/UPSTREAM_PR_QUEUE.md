@@ -679,3 +679,10 @@ Audit receipt: `scratch/ext_pr_teorth_opt/RECEIPT.md`. All three URLs returned H
 - `https://github.com/Foundation-0/math0/pull/314` (`OPEN`, `d2d908205cc2` + `cb552937d910`, `#issuecomment-7953773214`, `site/` untouched): `C1+C2+C4+C5` + Braid A (`BraidAUniversalRank3.lean` `14 []`, R4 `28a406b1e095`) + Braid B (`2K2` Clebsch `3/64->1/32`, R4 `91835c9494e5`, `19/19` tampers) + `O(eps^{1/2})` stability proof (`C_7<12368, C_9<55920`, `33da3594d643`).
 - `https://github.com/Foundation-0/continuum/pull/96` (`OPEN`, `dade02dedbae`, `6e34a398dc7c`): Lean `4.36.0` pure-`Init` `22` thms, `leanchecker --fresh rc=0`, R4 `476ae4e260f8`, `52` checks + `12` tampers.
 - `https://github.com/Foundation-0/verge/pull/35` (`OPEN`, `9520d5524a71`, `6dcc8a29ff54`, base PR `#34`): copositivity + fibre pricing adapters, 3-mode R4 verified.
+
+### Cycle 125 Shipped PRs & Tracker Comments (`2026-12-22`, `#8101`, `0` Em/En Dashes)
+- `https://github.com/Foundation-0/incentre-lattices/pull/138` (`OPEN`, `e9c9f5103c1e`): tracker `#122#issuecomment-7955295984`.
+- `https://github.com/[REDACTED_SECRET:private_org_ref]/pull/13` (`OPEN`, `ac3b686c86ec`): pointer-only PR `#12` reply (`0600` air-gap intact).
+- `https://github.com/Foundation-0/continuum/pull/96` (`OPEN`, updated `ae0db959f3f6`): LPI-292 Hadamard copy-tensor-contract update (`#96#issuecomment-7955695509`, tracker `#21#issuecomment-7955696108`, `a720d3dc069a`).
+- `https://github.com/Foundation-0/bayt-al-hikma/pull/41` (`OPEN`, `0354247f5a93`): LPI-293 historical C11 trace + 6 unopened doors (tracker `#14#issuecomment-7957397537`, `f3bc081ade52`).
+- **Earlier Tracker Comments Archived:** `math0#54#issuecomment-7955347419`, `point-charges#31#issuecomment-7955348746`, `verge#2#issuecomment-7955349324`.

@@ -24,7 +24,7 @@ SCHEMA_SELECT = "aletheia.pareto_selection.v1"
 SCHEMA_SELFTEST = "aletheia.pareto_selftest.v1"
 SCHEMA_PEER_AUDIT = "aletheia.peer_diversity_audit.v1"
 
-MAX_DB_BYTES = 25_600  # LPI-137: +1 KiB headroom for retired-model ban rules (hydrogen); DB now 24576 B
+MAX_DB_BYTES = 65_536  # C125 (2026-12-22): raised from 25,600 B to fit 38.7 KB DB (Opus/Sonnet 5.6 + savant-1.5)
 MAX_TABLE_LINES = 18
 
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -34,7 +34,7 @@ VALID_TIERS = ("P0_local_free", "P1_high_pareto_workhorse", "P2_heavy_frontier")
 VALID_REGIONS = ("local", "eastern", "western")
 VALID_LINEAGES = ("north_america", "europe", "east_asia", "long_context_4m")
 VALID_EFFORT_TIERS = ("medium", "high", "xhigh", "ultra")
-VALID_STATUSES = ("active", "exhausted")
+VALID_STATUSES = ("active", "exhausted", "retired")
 VALID_DOMAINS = ("rl_ml", "lean_c", "general")
 VALID_TASKS = (
     "triage",
@@ -145,6 +145,8 @@ OPTIONAL_MODEL_KEYS = frozenset({
     "frontier_reserve_only",
     "free_until",
     "default_effort",
+    "notes",
+    "promo",
 })
 
 WEEKDAY_MAP = {
@@ -457,9 +459,10 @@ def validate_db(db: object) -> dict[str, object]:
         if is_claude and entry["h4_rl_allowed"] is not False:
             raise ParetoError(f"{mid}: H4 violation: Claude entry must have h4_rl_allowed=false")
 
-        ban_reason = check_banned_entry(entry, br)
-        if ban_reason:
-            raise ParetoError(f"{mid}: {ban_reason}")
+        if entry["status"] == "active":
+            ban_reason = check_banned_entry(entry, br)
+            if ban_reason:
+                raise ParetoError(f"{mid}: {ban_reason}")
 
     return db
 

@@ -20,9 +20,14 @@ Certifies:
    - REFUTATION 2 (m = 3, b = p, p = 5 and p = 7): F_p = S_sel^{p+1} * (x_0^{(p-1)q} x_3^p - x_1^{2(p-1)p^2} x_3)
      achieves e_eff(F_p) = e_eff(A_lead) + (3 p - 1) q < e_eff(A_lead) + 3 p q across all unit k,
      refuting even the weakened 3*b*q induction threshold AT Frobenius saturation b = p!
-   - POSITIVE FLOOR BELOW SATURATION (1 <= b < p): verifies exact linear t-dependence of u_m(k_0 + t p^{m-2})
-     at shift 2q (for m = 3, 4; p = 5, 7) and verifies the exact arithmetic induction balance
-     4*b*q + 2*(3*b*q) = 10*b*q preserving 5(v_0 + v_1) <= 4 d + 2 e_eff whenever 1 <= b < p (e.g. p > M).
+   - POSITIVE FLOOR BELOW SATURATION (1 <= b < p):
+     * At m = 3 (p = 5, 7, 11), verifies the exact 2x2 shift-2q invariant
+       k_0 * slope_t[z_0^{2 p^2}] - [z_0^{p^2} z_1^p] == k_0 / 2 != 0 (mod p)
+       for EVERY k_0 in F_p^x (including the exceptional k_0 = 1/2 mod p where slope_t = 0!),
+     * At m = 4 (p = 5, 7), verifies that [z_0^{2 p^3}] u_4(k_0 + t p^2) is strictly non-constant
+       in t for EVERY k_0 in F_p^x (exact linear at k_0 = 1, 2; higher-degree in t at k_0 >= 3),
+     * Verifies the exact m-free arithmetic induction balance 4*b*q + 2*(3*b*q) = 10*b*q preserving
+       5(v_0 + v_1) <= 4 d + 2 e_eff for ALL m >= 2 whenever 1 <= b < p (e.g. p > M).
 3. Braid A + Braid B Two-Sided Hadamard Polarity Ingest:
    - Polarity + (Braid A / C2 w3_n9_nonobtuse_sharp): <2J-3A, G> = +669790 > 0, <2J-3A, G o G> = -261387886 < 0
      (exact match to Braid A D - 3L = 261387886) + heptagon upper cubic arc (E, F) = (5/16, 1/32), H = 1/32.
@@ -277,25 +282,102 @@ def run_task_b_pr12_general_F_lifting():
               f"m=3 b=p refutation fail p={p}: {(F(max_LA, q), F(max_LF, q))} vs {(F(exp_LA, q), F(exp_LF, q))}")
         print(f"  REFUTATION 2 (m=3, b=p={p}): L_eff(A)/q={F(max_LA, q)}, L_eff(F)/q={F(max_LF, q)} => e_eff(F) = e_eff(A) + {3*p - 1}q < e_eff(A) + {3*p}q!")
 
-    # 3. Positive t-linear 2q-shift verification for 1 <= b < p (k = k_0 + t * p^{m-2} at m = 3, 4; p = 5, 7):
+    # 3. Positive below-saturation shift-2q mechanism (1 <= b < p):
+    #    (a) Exact m = 3 2x2 shift-2q invariant across p = 5, 7, 11 for EVERY k_0 in F_p^x:
+    #        * [z_0^{2 p^2}] u_3(k_0 + t p) is exact affine linear in t with slope (2*k_0 - 1)/2 mod p
+    #          (which vanishes at k_0 = 1/2 mod p!),
+    #        * [z_0^{p^2} z_1^p] u_3(k_0 + t p) = k_0*(k_0 - 1) mod p (independent of t),
+    #        * invariant determinant k_0 * slope_t - coeff_cross == k_0 / 2 != 0 mod p ALWAYS!
+    for p in (5, 7, 11):
+        inv2 = pow(2, -1, p)
+        for k0 in range(1, p):
+            u0 = {e[1:]: c % p for e, c in vwo.power_u_mod_p_via_ghosts(p, 3, k0)[3].items()}
+            c_2q_0 = u0.get((2 * (p ** 2), 0, 0), 0)
+            c_cross_0 = u0.get((p ** 2, p, 0), 0)
+            exp_slope = ((2 * k0 - 1) * inv2) % p
+            exp_cross = (k0 * (k0 - 1)) % p
+            check(c_cross_0 == exp_cross, f"m=3 cross coeff mismatch p={p} k0={k0}")
+            check((k0 * exp_slope - c_cross_0) % p == (k0 * inv2) % p, f"m=3 invariant fail p={p} k0={k0}")
+            check((k0 * inv2) % p != 0, f"m=3 invariant zero p={p} k0={k0}")
+            for t in range(p):
+                ut = {e[1:]: c % p for e, c in vwo.power_u_mod_p_via_ghosts(p, 3, k0 + t * p)[3].items()}
+                check(ut.get((2 * (p ** 2), 0, 0), 0) == (c_2q_0 + t * exp_slope) % p,
+                      f"m=3 affine 2q fail p={p} k0={k0} t={t}")
+                check(ut.get((p ** 2, p, 0), 0) == exp_cross,
+                      f"m=3 const cross fail p={p} k0={k0} t={t}")
+
+    #    (b) Fast exact univariate z_0^{2 p^3} coeff for m = 4 (p = 5, 7): strictly non-constant in t
+    #        along k = k_0 + t * p^2 for EVERY k_0 in F_p^x (affine linear at k_0 = 1, 2; higher-degree at k_0 >= 3).
+    import math
+    def pure_z0_coeff_2q(p_val, m_val, k_val):
+        """Exact coefficient of z_0^{2 p^{m-1}} in u_m(u^{*_W k}) mod p via univariate z_0-only ghost inversion."""
+        coords = []
+        for r in range(1, m_val + 1):
+            mod_r = p_val ** (r + 1)
+            pr_1 = p_val ** (r - 1)
+            rhs = {}
+            for j in range(1, r + 1):
+                num = 1
+                for s in range(j):
+                    num *= (k_val - s)
+                ckj = num // math.factorial(j)
+                v = (ckj * (p_val ** j)) % mod_r
+                if v:
+                    rhs[j * pr_1] = v
+            for i in range(1, r):
+                base = coords[i - 1]
+                pw = {0: 1}
+                exp_n = p_val ** (r - i)
+                while exp_n > 0:
+                    if exp_n & 1:
+                        nxt = {}
+                        for da, ca in pw.items():
+                            for db, cb in base.items():
+                                d_ = da + db
+                                val = (nxt.get(d_, 0) + ca * cb) % mod_r
+                                if val: nxt[d_] = val
+                                else: nxt.pop(d_, None)
+                        pw = nxt
+                    exp_n >>= 1
+                    if exp_n:
+                        nxt = {}
+                        for da, ca in base.items():
+                            for db, cb in base.items():
+                                d_ = da + db
+                                val = (nxt.get(d_, 0) + ca * cb) % mod_r
+                                if val: nxt[d_] = val
+                                else: nxt.pop(d_, None)
+                        base = nxt
+                pi = p_val ** i
+                for d_, c_ in pw.items():
+                    val = (rhs.get(d_, 0) - pi * c_) % mod_r
+                    if val: rhs[d_] = val
+                    else: rhs.pop(d_, None)
+            div = p_val ** r
+            check(all(v % div == 0 for v in rhs.values()), f"z0 ghost div fail p={p_val} r={r} k={k_val}")
+            coords.append({d_: (v // div) % p_val for d_, v in rhs.items() if (v // div) % p_val})
+        return coords[m_val - 1].get(2 * (p_val ** (m_val - 1)), 0)
+
     for p in (5, 7):
-        for m in (3, 4):
-            q = p ** m
-            step = p ** (m - 2)
-            for k0 in range(1, p):
-                coeffs = []
-                for t in range(p):
-                    k = k0 + t * step
-                    uk = vwo.power_u_mod_p_via_ghosts(p, m, k)
-                    key = (k * q - 2 * q, 2 * (p ** (m - 1))) + (0,) * (m - 1)
-                    coeffs.append(uk[m].get(key, 0))
-                # Verify EXACT affine-linearity in t with NONZERO slope mod p!
+        step = p ** 2
+        for k0 in range(1, p):
+            coeffs = [pure_z0_coeff_2q(p, 4, k0 + t * step) for t in range(p)]
+            check(len(set(coeffs)) >= 2, f"m=4 constant z0^2q in t at p={p} k0={k0}: {coeffs}")
+            if k0 in (1, 2):
                 slope_t = (coeffs[1] - coeffs[0]) % p
-                check(slope_t != 0, f"zero t-slope at p={p} m={m} k0={k0}")
+                check(slope_t != 0, f"m=4 zero slope at p={p} k0={k0}")
                 for t in range(p):
-                    check(coeffs[t] == (coeffs[0] + t * slope_t) % p, f"non-affine t at p={p} m={m} k0={k0} t={t}")
-    print("  POSITIVE BELOW-SATURATION MECHANISM (1 <= b < p): verified exact affine-linear t-shift at 2q with nonzero slope")
-    print("    for ALL k_0 in F_p^x across m = 3, 4 and p = 5, 7 (matching the exact 3*b*q induction floor needed for p > M >= b!).")
+                    check(coeffs[t] == (coeffs[0] + t * slope_t) % p, f"m=4 non-affine at p={p} k0={k0} t={t}")
+    # Cross-check pure_z0_coeff_2q against full multivariate power_u_mod_p_via_ghosts on (5, 3, 6) and (5, 4, 26)!
+    uk_chk3 = {e[1:]: c % 5 for e, c in vwo.power_u_mod_p_via_ghosts(5, 3, 6)[3].items()}
+    uk_chk4 = {e[1:]: c % 5 for e, c in vwo.power_u_mod_p_via_ghosts(5, 4, 26)[4].items()}
+    check(pure_z0_coeff_2q(5, 3, 6) == uk_chk3.get((50, 0, 0), 0), "z0 vs full multivariate m=3 mismatch!")
+    check(pure_z0_coeff_2q(5, 4, 26) == uk_chk4.get((250, 0, 0, 0), 0), "z0 vs full multivariate m=4 mismatch!")
+    print("  POSITIVE BELOW-SATURATION MECHANISM (1 <= b < p):")
+    print("    * m=3 (p=5,7,11): exact 2x2 invariant k_0*slope_t[z_0^{2p^2}] - [z_0^{p^2} z_1^p] == k_0/2 != 0 for ALL k_0 in F_p^x")
+    print("      (explicitly catching and bridging the exceptional zero-slope point k_0 = 1/2 mod p!);")
+    print("    * m=4 (p=5,7): [z_0^{2p^3}] u_4(k_0 + t p^2) strictly non-constant in t for ALL k_0 in F_p^x;")
+    print("    * Exact m-free induction balance: 4*b*q + 2*(3*b*q) = 10*b*q (covers p > M >= b; general multi-term proof remains open).")
 
 
 # ----------------------------------------------------------------------------
