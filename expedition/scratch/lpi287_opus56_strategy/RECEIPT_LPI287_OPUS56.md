@@ -1,0 +1,11 @@
+# Receipt: high-EV roadmap
+- **Report:** `OPUS56_HIGH_EV_ROADMAP.md` (diagnosis, five strikes, five bridges, two-week plan).
+- **#1 Uniform odd girth:** short proof that D_2(G) <= 2N^2/k^2 for every k; ball inequality exact on 110 circulants. Needs audit and priority check; beats our k=5 bound only for k >= 16.
+- **#2 Spectral Turán at rank 3:** exact K_4-free witness, 466042/696303 > 2/3, refutes the edge-weighted extension only. The unweighted conjecture is untouched.
+- **#3 Maxwell, three charges:** bound 6 to 4 is exactly "two minima or one"; 250 triangles, always 3 cusps, no caustic crossing (float).
+- **#4 Erdős 23 window:** 1,031 six-point orbits; best found in the window 1/35.6 (float, small sample).
+- **#5 Sparse halves, odd girth 7:** nothing above 1/98 found; 246 symmetric graphs peak at ratio 1.
+- **Avoid:** rank-2 Bollobás-Nikiforov (2026 proof announced, with Lean), general Maxwell (false at n=5), larger k by brute force.
+- **Not completed:** the direct two-minima search timed out. Literature was checked mostly from abstracts.
+- **Added:** one snippet, `v5_exact_witness.py`. No proof here has been independently audited.
+- **First action:** blinded audit of the #1 proof.

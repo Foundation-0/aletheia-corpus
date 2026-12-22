@@ -830,3 +830,10 @@
 - **Empirical Boundary (`26/26 ACCEPTED`, `scratch/lpi271_claude56/`):**
   - **Green-Light Powerhouse Lanes:** Pure-`Init` Lean 4 formalization & zero-axiom `[]` proof refactoring (`M1/M2/M5/M6` all `lean` exit 0, Opus 5.6 achieved `[]` zero-axiom Cayley-Hamilton + `det2_matMul` with `#guard_msgs`), pure systems/Linux/OTP/CLI tooling (`S2`), compiler/DAG proof-term compressors (`S4`, `verge`/`hone`), pure non-ML C++20/AVX-512 numerical kernels (`S1`), GitHub Pages/UI/SVG (`S3`), and technical prose/LaTeX (`S5`, `0/0` em/en dashes).
   - **Keep Off Claude:** ALL ML/RL/quant/inference/bio (`H4` + vendor blocks) and unverified open-conjecture frontier math prose (`M4` showed handwaving without a compiler/oracle; keep frontier math discovery on `gpt-6.3-astra` / `qwen4-max` / `gemini-4-neon-xhigh`).
+
+---
+
+## 57. Dec-22 (`LPI-288`, `#8087`) `subq-savant-1.4-free` Retired -> `hermes` `subquadratic/subq-savant-1.5` (Paid 4M-Only)
+- **Retired:** `opencode/subq-savant-1.4-free` preview is permanently retired (`status="retired"` in `model_pareto_db.json`, removed from `zdr_free_allowlist` and `AGENTS.md`).
+- **Registered:** **`subquadratic/subq-savant-1.5`** on **`hermes`** (`hermes/subquadratic/subq-savant-1.5`, extremely low-cost PAID 4M-context model).
+- **Strict Activation Gate:** Use ONLY when there is notable value from the 4M context window (massive retroactive convergence sweeps, cross-pollination across multiple orgs/repos, corpus-wide sweeps). Do not spend on short-context tasks.
