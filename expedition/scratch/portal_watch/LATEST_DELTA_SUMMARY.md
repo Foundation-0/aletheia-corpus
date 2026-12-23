@@ -1,39 +1,28 @@
-# LPI-140 Delta Summary — fc & atlas-lean
-
-**Sweep time (UTC):** 2026-12-22T~16:00Z · **Baseline:** 2026-12-22T13:59:13Z
+# DELTA SUMMARY — 2026-12-22T21:59:32Z
+Baseline: 2026-12-22T19:59:15Z | Next sweep watermark: see fc_atlas_watermark.json (timestamp 2026-12-22T21:59:32Z)
 
 ## Exact counts
-
-| Repo | New commits (main) | Newly merged PRs | Newly opened PRs | Updated open PRs | Open PR total (prev → now)* |
-|------|--------------------|------------------|------------------|------------------|------------------------------|
-| formal-conjectures | 0 | 0 | 31 | 29 | 2895 → 1798 |
-| atlas-lean | 0 | 2 | 2 | 98 | 26027 → 23493 |
-
-\* search-API totals are noisy; trust the new/updated counts, not the totals delta.
+| Repo | New commits (main) | Newly merged PRs | Open PRs updated | Newly opened PRs | Total open PRs (Δ) |
+|---|---|---|---|---|---|
+| formal-conjectures | 13 | 13 | 51 | 7 | 1825 (-30 vs 1855) |
+| atlas-lean | 0 (main quiet since 13:11Z) | 0 | 200 (cap 200) | 0 | 23486 (0 vs 23486; +39 vs 23447) |
 
 ## Collision Alerts
+**0** — no new commit/PR touches Erdős targets #151,#195,#243,#273,#311,#361,#600,#616,#628,#642,#644,#686,#1056,#1082.
+Pillar hits (atlas): #36967 Banaszczyk shifted Gaussian tail bound; #55270 lower Perron envelope harmonicity.
 
-**0.** No commits or PRs touching our 14 active Erdős targets (#151, #195, #243, #273, #311, #361, #600, #616, #628, #642, #644, #686, #1056, #1082).
+## Top 10 High-Signal Items
+1. **fc merged #10081** — 2026-12-22T21:37:54Z @Arav-Bhandari — Add arXiv 2201.04225: algebraic connectivity lower bound from vertices of high eccentricity
+2. **fc merged #9833** — 2026-12-22T21:37:54Z @Arav-Bhandari — feat(Arxiv): Stanley tree isomorphism question from 2609.13464
+3. **fc merged #9802** — 2026-12-22T21:37:54Z @Arav-Bhandari — feat(Arxiv/2612.03591): Erdős threshold and Subocz conjecture on Olson constants
+4. **fc merged #8117** — 2026-12-22T21:37:54Z @255541002AsimGokalp — feat(ErdosProblems/367): prove k_le_two variant
+5. **fc merged #11048** — 2026-12-22T21:37:54Z @nyapicom — feat(ErdosProblems/116): link a Lean proof of variants.log
+6. **fc merged #4508** — 2026-12-22T21:37:54Z @infinityscroll — Disprove WOWII Conjecture 209
+7. **fc commit 51d7a0b5e7a2** — 2026-12-22T21:01:26Z — feat(ErdosProblems/367): prove k_le_two variant (#8117)
+8. **fc commit b87e1b82668c** — 2026-12-22T21:01:23Z — Add arXiv 2201.04225: algebraic connectivity lower bound from vertices of high eccentricity (#10081)
+9. **fc commit 65fea27a2301** — 2026-12-22T21:01:19Z — feat(Arxiv): Stanley tree isomorphism question from 2609.13464 (#9833)
+10. **atlas open #36967** — Banaszczyk's shifted Gaussian tail bound (pillar: Banaszczyk/discrete Gaussian/lattices)
 
-**Pillar signals (4, all atlas open PRs):** #56200 (lattice isoperimetric), #42116 (lattice half-period j-fibers), #43520 (Klein–Gordon Gaussian), #42130 (optimal accepting sets / Bell-type combinatorics).
-
-## Top high-signal items
-
-1. atlas #56200 — Lattice isoperimetric bound for finite sets (open, updated)
-2. atlas #42116 — j-fibers from lattice half-period values (open, updated)
-3. atlas #43520 — Klein–Gordon with Gaussian initial velocity (open, updated)
-4. atlas #42130 — Optimal accepting sets of fixed size (open, updated)
-5. atlas #59524 — sector radial Euler basis (MERGED 15:20Z)
-6. atlas #59803 — subresultant truncation lemma (MERGED 14:51Z)
-7. fc #11283 — Erdős Problem 993 intake (new open PR)
-8. fc #11291 — Stein Fourier restriction conjecture (new open PR)
-9. fc #11288 — Sierksma's conjecture / Tverberg (new open PR)
-10. fc #11287 — Sinai standard-map entropy conjecture (new open PR)
-
-fc activity is almost entirely new conjecture-formalization intakes (31 new PRs); no merges, no main-branch commits on either repo.
-
-## Next-sweep watermark
-
-- fc: main `e67fd72ee1f47cc0f1056536be90f642ba124d55` · latest merged PR 10086 · latest open PR 11291 · open total 1798
-- atlas: main `7498ee4815af2f3e81214856ed624b3d4efc6377` · latest merged PR 59803 · latest open PR 61629 · open total 23493
-- Baseline timestamp for next sweep: this sweep's generation time (stored in `fc_atlas_watermark.json`)
+## Next-sweep watermark (recorded in fc_atlas_watermark.json)
+- fc: latest main 51d7a0b5e7a2, latest merged PR 11048, latest open PR 11357, total open 1825, ts 2026-12-22T21:59:32Z
+- atlas: latest main c9d567d5bb8f, latest merged PR 60092, latest open PR 61475, total open 23486, ts 2026-12-22T21:59:32Z

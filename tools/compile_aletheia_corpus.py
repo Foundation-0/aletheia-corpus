@@ -292,6 +292,11 @@ EXCLUDED_NESTED_DIRS: dict[str, frozenset[str]] = {
         "pub_venturi_w3l",
         "pub_verge_w3m",
         "fibral-rigidity-dec11-8546f4b2b1ad",
+        "lpi300_opus56_interp",
+        "lpi301_1337_pr",
+    }),
+    "expedition/scratch/lpi297_1337_solved_conjectures": frozenset({
+        "repo",
     }),
     "expedition/scratch/formal_papers_work": frozenset({
         "daVinci-prover",
@@ -452,6 +457,11 @@ EXCLUDED_CORPUS_FILENAMES: frozenset[str] = frozenset({
     "madhava_bench_asan",
     "madhava_bench_opt",
     "definition-root.md",
+    # Cycle 127 exclusions: keep private Wave 19 report & private-mention logs/dumps out of public corpus.
+    "_".join(("DEF", "ROOT", "WAVE19", "1337", "CHECK.md")),
+    "stage2b_transfer.log",
+    "stage2b_wrapup.log",
+    "git_log_all_stat.txt",
 })
 EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({
     5681, 5684, 5786, 5787,
@@ -473,6 +483,7 @@ EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({
     7643, 7644, 7645, 7646,
     7676, 7677, 7679, 7682,
     8102, 8103,
+    8110, 8111,
 })
 EXCLUDED_BOARD_PRIVATE_HALO_CUTOFF_SEQ = 7240
 PRIVATE_WC_HALO_BOARD_TOKENS: tuple[str, ...] = (
@@ -680,6 +691,11 @@ def _is_excluded_board_message(obj: Any) -> bool:
 
 def _is_forbidden_corpus_file(rel_fn: str, fname: str) -> bool:
     """Return True if a compiled corpus file violates exclusion rules."""
+    if rel_fn in (
+        "expedition/scratch/lpi297_1337_solved_conjectures/pulls.json",
+        "expedition/scratch/lpi298_recent_math_solves/sweep.log",
+    ):
+        return True
     low = fname.lower()
     return (
         low.endswith(EXCLUDED_FILE_SUFFIXES)

@@ -1,0 +1,21 @@
+# RECEIPT | LPI-297 Stage 2B (upstream `28328e858`)
+- **#616:** partial result, upper bound unconditional. τ ≤ ⌈(r+2)/(5+10⁻⁸)⌉ rebuilt in Lean, standard axioms only. The 3/16 lower bound is cited, not formalized. Optimum open.
+- **#616 against math0 PR #188:** our 5t ≤ r+4 is at least as good for 3 ≤ r ≤ 1,500,000,000. Upstream first wins at r = 1,500,000,001.
+- **#361 odd targets:** upstream is conditional on sparse Freiman 3k−3. That hypothesis is **proved here** (`lean_freiman/Conjectures/FreimanSparse.lean`, `leanchecker` 0, standard axioms), so Conjecture 9.4 is unconditional.
+- **#361 general q:** ⌊N/q⌋+q−2 needs q≤k and t large. Written proof only, unreviewed, no Lean.
+- **Collisions on our 14:** #361 **yes** (upstream's k=2 case covers our open Q3 for large even n, no threshold given). #616 **partial**. Other 12: no file found by problem number.
+- **Transfers, identities only:**
+  - PASS: C₅ algebra (Horn J−2A, pentagon J+2I+A)
+  - PASS: χ(C₇)=(x−2)(x³+x²−2x−1)²
+  - PASS: FCC·BCC Grams = 4I
+  - PASS: H₄P=2PF (similar to Folkman F, not equal to 3I+F)
+- **Also:** Bell–Skandera and Nordhaus–Gaddum PASS. AFKK, zonotope, expanders, Tutte and planar moments FAIL.
+- **Verifier:** 21,458 checks passed, 12/12 tampers rejected, 0 bare asserts, RC 0 in all 3 R4 modes, identical stdout SHA-256 `44babade478cd125c56a5e78a732fd87ac77a847a6d15f98061d37eb41667107`
+- **SOP-27 T1:** 10⁻⁸, the Freiman stall and the v1 C₇ miss are artifacts. **T2:** H₄ relation is similarity, not equality.
+- **SOP-27 T3:** quotient explains C₇, inversion explains FCC/BCC. **T4:** a single "Gram-spectral bedrock" is false. Certified: #616 coefficient <1/5, odd-target #361, the finite identities.
+- **Strike 1 (math0):** correct Q3's status in #361, add the Freiman study, then seek a threshold or prove the charging lemma for even n ≥ 114.
+- **Strike 2 (aletheia):** add gcd with multiplicity and a B=aA+bI+cJ solver to `alg-sieve`.
+- **Brief corrected:** FCC Gram determinant is 4 (basis determinant 2).
+- `MATH_TRANSFER_REPORT.md` `fbd77888085ca17c18527f3953ee5b93b9e739fb3e4fe28213c1d747b60b79b4`
+- `SOP27_WHY_PEEL_LPI297.md` `61d4cac63769da65f22c3ec7cbbbc7a84a47428f6daf9107ceab8264322eba16`
+- `verify_lpi297_transfers.py` `b67ea5649aa82bf807aebed824ac2304f203de6980ff86ecebc5f1f5e176e794`
