@@ -1,0 +1,21 @@
+# SOP-27 Recursive Why-Peel & T1–T4 False-Bedrock Sieve — Strike C1 (`hexagon:2612.04215v1`)
+
+**Trigger:** `strike_c1_hexagon_l28__surprise` (`STRIKE_C1_REPORT.md` / `SUMMARY.md`)
+**Observed Surprise:** Despite being explicitly flagged *"primarily AI-generated, no human understanding"* with zero published code or Lean artifacts, **all 4 core claims of `2612.04215v1` survived independent exact-$\mathbb{Z}$, exhaustive C-sieve, and zero-Mathlib Lean 4.37.1 (`leanchecker --fresh RC=0`) verification with zero counterexamples or missing hypotheses** — including confirming $L(28) = 14{,}189{,}300{,}403{,}201$ as the exact minimal integer polygonal in 28 ways (exhaustively verified over $[3, H]$ in 64 s, reproducing all 4 rows of Table 1 and OEIS $a(26), a(27)$).
+
+## Plain-English Summary (LPI-306)
+A number $N$ is an $s$-gonal number of rank $r \ge 3$ when $2N = r((s-2)r - (s-4))$, which rearranges to $(r-1) \mid 2(N-r)$ with $s \ge 3$. That single divisibility condition explains why $2^m$ and $2^m+1$ behave so cleanly: for $2^m$, the factor $2(2^m - r)$ forces $r$ to be a power of $2$ dividing $2^m$, turning polygonal multiplicity into pure divisor counting $\tau(m)-1$; for $2^m+1$, the $+1$ kills every even divisor of $m$ via 2-adic parity, collapsing the count to $\tau(\text{odd part of } m)$.
+
+## Recursive "Why?" Peeling (Layers 1–4)
+- **Layer 1 (Why did the AI paper have zero bugs on Claims 1–2?):** Because rewriting $P_s(r) = N$ as $s - 2 = \frac{2(N-r)}{r(r-1)}$ isolates a rigid algebraic congruence: for $N = 2^m$ (resp. $2^m+1$), $r(r-1) \mid 2(N-r)$ splits into coprime factors $r$ and $r-1$ with exact 2-adic valuation constraints, reducing solutions to exact divisibility of Mersenne/cyclotomic factors $2^d - 1 \mid 2^m - 1 \iff d \mid m$.
+- **Layer 2 (Why does $A(2^m+1)$ drop all powers of $2$ from $m$?):** Because $2^d + 1 \mid 2^m + 1$ holds if and only if $d \mid m$ AND $m/d$ is **odd** (the cyclotomic alternating-sign criterion). Changing $N$ by $+1$ switches from $(x^m-1)$ divisibility (all divisors of $m$) to $(x^m+1)$ divisibility (odd-quotient divisors, equivalently $\tau(\text{odd part of } m)$).
+- **Layer 3 (Why did the $L(28)$ sweep complete in 64 s up to $1.4189 \times 10^{13}$?):** Because every polygonal representation with $r \ge 3$ constrains $N \equiv r \pmod{\frac{r(r-1)}{2}}$ (for odd/even parity) and the sum of candidate ranks up to $\sqrt{2H}$ across valid $(r, s)$ pairs has only $354{,}724{,}730{,}553$ terms — small enough for a segmented C sieve to count exact multiplicities across $[3, H]$ without missing any candidate.
+- **Layer 4 (Bedrock Mechanism & Scope Boundary):** The entire analytic core rests on elementary multiplicative divisibility of $x^m \mp 1$ plus CRT compatibility of moduli $\frac{r(r-1)}{2}$ (`N = 148 mod 168` for $k=3, D=168$). Meanwhile, the witness $14{,}189{,}300{,}403{,}201$ itself was already Husnain Raza's 2024 OEIS upper bound; the new achievement is the exhaustive proof of *minimality* below that upper bound.
+
+## T1–T4 False-Bedrock Sieve
+- **T1 (Bug/prototype split):** Ruled out — 269 exact-$\mathbb{Z}$ checks pass in all 3 R4 modes (`277bd305...f2413b`, exit 0, byte-identical), independent C sieve (`sieve_l28.c`) matches the closed-form term count `354,724,730,553` and recovers OEIS $a(26), a(27)$, and zero-Mathlib Lean 4.37.1 builds with `leanchecker --fresh RC=0`.
+- **T2 (Representation swap):** Swapping polygonal geometry $P_s(r)$ into cyclotomic divisibility $2^d \mp 1 \mid 2^m \mp 1$ exposes the exact structural identity behind Claims 1 & 2 and shows why zero Mathlib is needed.
+- **T3 (Inversion flip):** Treating the paper adversarially ("find the smallest $N < H$ with $A(N)=28$ or edge-case bug in $A(2^m+1)$") yielded 0 counterexamples and certified the exact lower bound.
+- **T4 (True-Bedrock Certificate & Open Boundary):**
+  - **Certified Bedrock (`N0` independent replication + formalization):** Claims 1, 2, 3 (CRT class), and $A(L(28))=28$ are machine-checked in Lean 4 (`leanchecker --fresh RC=0`); minimality of $L(28)$ is verified computationally by independent C sieve.
+  - **Explicit Open Boundary:** Minimality up to $1.4189 \times 10^{13}$ and the natural density limit $\ge 1/(8D^2)$ remain computational / hand-verified rather than Lean-formalized.

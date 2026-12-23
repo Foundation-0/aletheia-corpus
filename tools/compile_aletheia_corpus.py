@@ -293,6 +293,18 @@ EXCLUDED_NESTED_DIRS: dict[str, frozenset[str]] = {
         "pub_verge_w3m",
         "fibral-rigidity-dec11-8546f4b2b1ad",
         "lpi304_fast_witt_rank",
+        # Cycle 132 air-gap exclusions (Waves 23-24 core-repo dirs).
+        "def_astra_verify",
+        "def_audit_mistral5flash",
+        "def_core_neon",
+        "def_reorg_helium",
+        "def_wave24",
+    }),
+    "expedition/scratch/strike_b_zeta_delsarte": frozenset({
+        ".build",
+    }),
+    "expedition/scratch/portal_sweep_dec23_b": frozenset({
+        "mlc_zenodo",
     }),
     "expedition/scratch/lpi302_math_repos_sweep": frozenset({
         "audit_616",
@@ -495,6 +507,9 @@ EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({
     8115, 8116,
     8127, 8133,
     8134, 8135,
+    # Cycle 132: Waves 23-24 core-repo board seqs.
+    8139, 8140,
+    8143, 8144, 8145, 8146,
 })
 EXCLUDED_BOARD_PRIVATE_HALO_CUTOFF_SEQ = 7240
 PRIVATE_WC_HALO_BOARD_TOKENS: tuple[str, ...] = (
@@ -529,6 +544,8 @@ NO_BINARY_PDF_PORTAL_PREFIXES: tuple[str, ...] = (
     "expedition/scratch/portals_gw_qhw/",
     "expedition/scratch/portals_nedo_eriksson/",
     "expedition/scratch/portal_thomasse/",
+    "expedition/scratch/portal_sweep_dec23/",
+    "expedition/scratch/portal_sweep_dec23_b/",
     "expedition/portal_vixhal_baraiya/",
     "expedition/portal_riemann_rev/",
     "expedition/portal_a105720_maymin/",
@@ -705,6 +722,50 @@ def _is_forbidden_corpus_file(rel_fn: str, fname: str) -> bool:
     if rel_fn in (
         "expedition/scratch/lpi297_1337_solved_conjectures/pulls.json",
         "expedition/scratch/lpi298_recent_math_solves/sweep.log",
+        # Cycle 132 air-gap exclusions (loose Wave 23-24 scripts/briefs, ELF, & core-repo-ref scratch files).
+        "expedition/scratch/BRIEF_def_wave24_converge.md",
+        "expedition/scratch/BRIEF_def-core-neon.md",
+        "expedition/scratch/BRIEF_def-reorg-helium.md",
+        "expedition/scratch/check_4_deletions.py",
+        "expedition/scratch/exact_loss_audit.py",
+        "expedition/scratch/check_def_md_diff.py",
+        "expedition/scratch/brief_astra_del.py",
+        "expedition/scratch/inspect_astra_decls.py",
+        "expedition/scratch/compare_cleanup.py",
+        "expedition/scratch/inspect_astra_diff.py",
+        "expedition/scratch/portal_sweep_dec23/PORTAL_CRYPTO_NOTES.md",
+        "expedition/scratch/portal_sweep_dec23/PORTAL_HEXAGON_AND_ZETA.md",
+        "expedition/scratch/portal_sweep_dec23/PROMPT_3PORTALS_MISTRAL5FLASH.md",
+        "expedition/scratch/portal_sweep_dec23/PROMPT_CRYPTO_NOTES.md",
+        "expedition/scratch/portal_sweep_dec23/PROMPT_HEXAGON_ZETA.md",
+        "expedition/scratch/portal_sweep_dec23/SUMMARY_CN.md",
+        "expedition/scratch/portal_sweep_dec23/mistral5_flash_portals.log",
+        "expedition/scratch/portal_sweep_dec23/vibe_crypto_notes.log",
+        "expedition/scratch/portal_sweep_dec23/vibe_crypto_notes_v2.log",
+        "expedition/scratch/portal_sweep_dec23/vibe_hexagon_zeta.log",
+        "expedition/scratch/portal_sweep_dec23_b/PORTAL_MLC_ZENODO.md",
+        "expedition/scratch/portal_sweep_dec23_b/PROMPT_PORTAL_MLC_ZENODO.md",
+        "expedition/scratch/portal_sweep_dec23_b/SOP27_WHY_PEEL_MLC_AND_KROMEMINT_NEON.md",
+        "expedition/scratch/portal_sweep_dec23_b/SUMMARY_MLC_ZENODO.md",
+        "expedition/scratch/portal_sweep_dec23_b/mlc_astra_whypeel.log",
+        "expedition/scratch/portal_sweep_dec23_b/portal_mlc_zenodo.log",
+        "expedition/scratch/strike_a_aletheia_claims_lock/PROMPT_STRIKE_A_ALETHEIA_LOCK.md",
+        "expedition/scratch/strike_a_aletheia_claims_lock/PROMPT_STRIKE_A_FINISH.md",
+        "expedition/scratch/strike_a_aletheia_claims_lock/SOP27_WHY_PEEL_STRIKE_A.md",
+        "expedition/scratch/strike_a_aletheia_claims_lock/STRIKE_A_REPORT.md",
+        "expedition/scratch/strike_a_aletheia_claims_lock/definition_core_claims.lock.json",
+        "expedition/scratch/strike_a_aletheia_claims_lock/strike_a_finish.log",
+        "expedition/scratch/strike_a_aletheia_claims_lock/strike_a_opus56.log",
+        "expedition/scratch/strike_b_zeta_delsarte/strike_b_astra63.log",
+        "expedition/scratch/strike_c1_hexagon_l28/sieve_l28",
+        "expedition/scratch/strike_c2_cryptonotes_n0/PROMPT_STRIKE_C2_CRYPTONOTES_N0.md",
+        "expedition/scratch/strike_c2_cryptonotes_n0/PROMPT_STRIKE_C2_FINISH.md",
+        "expedition/scratch/strike_c2_cryptonotes_n0/PROMPT_STRIKE_C2_WRAPUP.md",
+        "expedition/scratch/strike_c2_cryptonotes_n0/STRIKE_C2_REPORT.md",
+        "expedition/scratch/strike_c2_cryptonotes_n0/SUMMARY.md",
+        "expedition/scratch/strike_c2_cryptonotes_n0/strike_c2_finish.log",
+        "expedition/scratch/strike_c2_cryptonotes_n0/strike_c2_mistral5flash.log",
+        "expedition/scratch/strike_c2_cryptonotes_n0/strike_c2_wrapup.log",
     ):
         return True
     low = fname.lower()

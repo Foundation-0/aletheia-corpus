@@ -695,3 +695,7 @@ Audit receipt: `scratch/ext_pr_teorth_opt/RECEIPT.md`. All three URLs returned H
 ### Cycle 128 Shipped PRs (`2026-12-23`, `#8119`, `0` Em/En Dashes)
 - `https://github.com/Foundation-0/math0/pull/315` (`OPEN`, `441fb8c2c291`): LPI-301A Erdős `#361`/`#616` reconciliation & first crossover (`3` files, `f6bb46a1f9d8`).
 - `https://github.com/1337isnot1337/solved-conjectures/pull/2804` (`OPEN`, `5064a184a996`): LPI-301A `FreimanSparse.lean` (`leanchecker --fresh` RC=0, std axioms, closes `#361` odd-target conditional hyp, `13` files, cross-link to `math0`, `f6bb46a1f9d8`). Saxton-Yu float-ceiling patch (`e30e5226a883`) held locally.
+
+### Cycle 132 Queued / Unpushed Branches (`2026-12-23`, `#8152`, `0` Em/En Dashes)
+- `Foundation-0/aletheia` local branch `feat/claims-lock-and-planted-faults` (`UNPUSHED`, `e7fbbec9b517`, `26f3c71f061d`): Strike A `aletheia claims-lock` (`4/4` planted faults caught, `51/51` mutants, `32/32` + `297` full suite in 3 R4 modes, `claims_lock.py` `40697687407b`, `14d68bc22577`). Queued: `EXP-Q-STRIKE-A-PR`.
+- `riemannzeta.fun/challenges/simple-or-double` submission prep (`LOCAL_ARITHMETIC_RECORD`, `1821503/1864813 = 97.6775151181%` vs live `130144/133253 = 97.6668442737%`, `Arithmetic.lean` `leanchecker --fresh RC=0`, `d37b472c564a`): pending Strike B2 `Solution.lean`/`FourDetectors.lean` + `nanoda` verification (`EXP-Q-STRIKE-B2`).
