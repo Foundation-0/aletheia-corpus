@@ -3,18 +3,20 @@ set -euo pipefail
 cd [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi303_interp_suite
 PORT=8779
 TMP_CAP=$(mktemp -d /tmp/lpi303_e2e_cap.XXXXXX)
+TMP_GRP=$(mktemp -d /tmp/lpi303_e2e_grp.XXXXXX)
 SERVER_PID=""
 cleanup() {
   if [[ -n "${SERVER_PID}" ]]; then
     kill "${SERVER_PID}" 2>/dev/null || true
     wait "${SERVER_PID}" 2>/dev/null || true
   fi
-  rm -rf "${TMP_CAP}"
+  rm -rf "${TMP_CAP}" "${TMP_GRP}"
 }
 trap cleanup EXIT
 
 HF_HUB_OFFLINE=1 CUDA_VISIBLE_DEVICES="" [REDACTED_SECRET:unix_home_path]/.venvs/aletheia-gpu/bin/python3 -I -B live_interp_server.py \
-  --host 127.0.0.1 --port "${PORT}" --device cpu --preload smollm2-360m --captures-dir "${TMP_CAP}" \
+  --host 127.0.0.1 --port "${PORT}" --device cpu --preload smollm2-360m \
+  --captures-dir "${TMP_CAP}" --groups-dir "${TMP_GRP}" \
   >/tmp/lpi303_e2e_server.log 2>&1 &
 SERVER_PID=$!
 

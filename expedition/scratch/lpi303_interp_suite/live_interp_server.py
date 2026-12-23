@@ -69,11 +69,13 @@ from hook_engine import (
     get_model_layers,
     normalize_hook_program,
 )
+from weight_groups import WeightGroupStore
 
 V1_BUNDLE_FALLBACK = (
     SUITE_ROOT.parent / "lpi302_interp_panel_v1" / "app" / "data" / "panel_bundle.json"
 )
 CAPTURES_DIR = SUITE_ROOT / "captures"
+GROUPS_DIR = SUITE_ROOT / "groups"
 SAFE_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 
 
@@ -238,9 +240,10 @@ class SSEHub:
 class InterpEngine:
     """Stateful PyTorch model, hook program, pacing controller, and capture exporter."""
 
-    def __init__(self, captures_dir: Path = CAPTURES_DIR) -> None:
+    def __init__(self, captures_dir: Path = CAPTURES_DIR, groups_dir: Path = GROUPS_DIR) -> None:
         self.captures_dir = captures_dir
         self.captures_dir.mkdir(parents=True, exist_ok=True)
+        self.groups_store = WeightGroupStore(groups_dir, cache_dir=SUITE_ROOT / "cache")
         self.sse = SSEHub()
 
         self._model_lock = threading.RLock()
@@ -1170,7 +1173,7 @@ class InterpEngine:
             "layers": layer_metrics,
         }
 
-    def build_capture_payload(self, label: str = "", run_deep_probes: bool = True) -> dict[str, Any]:
+    def build_capture_payload(self, label: str = "", run_deep_probes: bool = True, group_ids: list[str] | None = None, group_names: list[str] | None = None) -> dict[str, Any]:
         run_rec = self._last_run
         if run_rec is None or self.bundle is None:
             raise RuntimeError("No completed run to capture; execute POST /api/run first")
@@ -1279,12 +1282,14 @@ class InterpEngine:
             "swiglu_summary": mlp_rows[:12],
             "scratchpad_summary": resid_rows[:12],
             "deep_probes": deep_probes,
+            "group_ids": list(group_ids) if group_ids else [],
+            "group_names": list(group_names) if group_names else [],
             "weights_disk_unmodified": True,
         }
 
-    def save_capture(self, label: str = "", run_deep_probes: bool = True) -> dict[str, Any]:
+    def save_capture(self, label: str = "", run_deep_probes: bool = True, group_ids: list[str] | None = None, group_names: list[str] | None = None) -> dict[str, Any]:
         with self._model_lock:
-            payload = self.build_capture_payload(label=label, run_deep_probes=run_deep_probes)
+            payload = self.build_capture_payload(label=label, run_deep_probes=run_deep_probes, group_ids=group_ids, group_names=group_names)
         out_path = self.captures_dir / f"{payload['id']}.json"
         _atomic_write_json(out_path, payload)
         return {
@@ -1315,6 +1320,8 @@ class InterpEngine:
                         "hook_count": sum(1 for o in ops if o.get("enabled", True)),
                         "mean_kl": c.get("mean_kl", 0.0),
                         "tokens_generated": c.get("tokens_generated", 0),
+                        "group_ids": c.get("group_ids", []),
+                        "group_names": c.get("group_names", []),
                     })
                 except Exception:
                     continue
@@ -1376,7 +1383,7 @@ class InterpRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
         self.end_headers()
         self.wfile.write(raw)
 
@@ -1398,7 +1405,7 @@ class InterpRequestHandler(BaseHTTPRequestHandler):
         self.send_response(HTTPStatus.NO_CONTENT)
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
         self.send_header("Content-Length", "0")
         self.end_headers()
 
@@ -1526,6 +1533,37 @@ class InterpRequestHandler(BaseHTTPRequestHandler):
             if path == "/api/captures":
                 self._send_json(engine.list_captures())
                 return
+            if path == "/api/groups":
+                req_mid = (qs.get("model_id") or [None])[0]
+                groups = engine.groups_store.list_groups(model_id=req_mid)
+                self._send_json({"ok": True, "groups": groups})
+                return
+            if path == "/api/groups/export":
+                req_mid = (qs.get("model_id") or [None])[0]
+                req_fmt = (qs.get("format") or ["json"])[0]
+                if req_fmt == "md":
+                    md_text = engine.groups_store.export_atlas(model_id=req_mid, fmt="md")
+                    raw = md_text.encode("utf-8") if isinstance(md_text, str) else json.dumps(md_text).encode("utf-8")
+                    self.send_response(HTTPStatus.OK)
+                    self.send_header("Content-Type", "text/markdown; charset=utf-8")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Access-Control-Allow-Origin", "*")
+                    self.send_header("Content-Disposition", 'attachment; filename="weight_cloud_atlas.md"')
+                    self.end_headers()
+                    self.wfile.write(raw)
+                    return
+                bundle = engine.groups_store.export_atlas(model_id=req_mid, fmt="json")
+                self._send_json({"ok": True, **bundle} if isinstance(bundle, dict) else {"ok": True, "data": bundle})
+                return
+            if path.startswith("/api/groups/"):
+                gid = urllib.parse.unquote(path[len("/api/groups/"):]).strip("/")
+                if not gid:
+                    self._send_json({"ok": False, "error": "Missing group id"}, status=400)
+                    return
+                group = engine.groups_store.get_group(gid)
+                self._send_json({"ok": True, "group": group})
+                return
             if path.startswith("/api/captures/"):
                 cap_id = urllib.parse.unquote(path[len("/api/captures/"):]).strip("/")
                 self._send_json(engine.get_capture(cap_id))
@@ -1588,7 +1626,51 @@ class InterpRequestHandler(BaseHTTPRequestHandler):
             if path == "/api/capture/save":
                 label = str(body.get("label") or "")
                 deep = bool(body.get("run_deep_probes", True))
-                self._send_json(engine.save_capture(label=label, run_deep_probes=deep))
+                group_ids = body.get("group_ids")
+                group_names = body.get("group_names")
+                gids = [str(g) for g in group_ids] if isinstance(group_ids, list) else None
+                gnames = [str(g) for g in group_names] if isinstance(group_names, list) else None
+                self._send_json(engine.save_capture(label=label, run_deep_probes=deep, group_ids=gids, group_names=gnames))
+                return
+            if path == "/api/groups":
+                mid = str(body.get("model_id", "")).strip()
+                if not mid:
+                    raise ValueError("model_id is required")
+                name = str(body.get("name", "")).strip()
+                if not name:
+                    raise ValueError("name is required")
+                node_ids = body.get("node_ids") or []
+                if not isinstance(node_ids, list) or not node_ids:
+                    raise ValueError("node_ids must be a non-empty list")
+                desc = str(body.get("description") or "")
+                color = str(body.get("color") or "#f59e0b")
+                pinned = bool(body.get("pinned_overlay", True))
+                geom = body.get("geometry") if isinstance(body.get("geometry"), dict) else None
+                group = engine.groups_store.create_group(
+                    model_id=mid,
+                    name=name,
+                    node_ids=[str(n) for n in node_ids],
+                    description=desc,
+                    color=color,
+                    pinned_overlay=pinned,
+                    geometry=geom,
+                )
+                self._send_json({"ok": True, "group": group})
+                return
+            if path.startswith("/api/groups/") and path.endswith("/notes"):
+                gid = urllib.parse.unquote(path[len("/api/groups/"):-len("/notes")]).strip("/")
+                text = str(body.get("text", ""))
+                if not text:
+                    raise ValueError("text is required")
+                tags = body.get("tags")
+                context = body.get("context")
+                note, group = engine.groups_store.add_note(
+                    gid,
+                    text,
+                    tags=[str(t) for t in tags] if isinstance(tags, list) else None,
+                    context=context if isinstance(context, dict) else None,
+                )
+                self._send_json({"ok": True, "note": note, "group": group})
                 return
             if path.startswith("/api/captures/") and path.endswith("/replay"):
                 mid_part = path[len("/api/captures/"):-len("/replay")].strip("/")
@@ -1605,14 +1687,97 @@ class InterpRequestHandler(BaseHTTPRequestHandler):
         except Exception as exc:
             self._send_json({"ok": False, "error": f"{type(exc).__name__}: {exc}"}, status=500)
 
+    def do_PATCH(self) -> None:
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+        engine: InterpEngine = self.server.engine  # type: ignore[attr-defined]
+
+        try:
+            body = self._read_json_body()
+            if path.startswith("/api/groups/") and "/notes/" in path:
+                # PATCH /api/groups/<id>/notes/<note_id>
+                rest = path[len("/api/groups/"):]
+                parts = rest.split("/notes/", 1)
+                gid = urllib.parse.unquote(parts[0]).strip("/")
+                nid = urllib.parse.unquote(parts[1]).strip("/") if len(parts) > 1 else ""
+                if not gid or not nid:
+                    raise ValueError("Missing group id or note id")
+                text = body.get("text")
+                tags = body.get("tags")
+                note = engine.groups_store.update_note(
+                    gid,
+                    nid,
+                    text=str(text) if text is not None else None,
+                    tags=[str(t) for t in tags] if isinstance(tags, list) else None,
+                )
+                self._send_json({"ok": True, "note": note})
+                return
+            if path.startswith("/api/groups/"):
+                # PATCH /api/groups/<id>
+                gid = urllib.parse.unquote(path[len("/api/groups/"):]).strip("/")
+                if not gid:
+                    raise ValueError("Missing group id")
+                geom = body.get("geometry") if isinstance(body.get("geometry"), dict) else None
+                group = engine.groups_store.update_group(gid, body, geometry=geom)
+                self._send_json({"ok": True, "group": group})
+                return
+            self._send_json({"ok": False, "error": f"Unknown PATCH endpoint: {path}"}, status=404)
+        except FileNotFoundError as exc:
+            self._send_json({"ok": False, "error": str(exc)}, status=404)
+        except ValueError as exc:
+            self._send_json({"ok": False, "error": str(exc)}, status=400)
+        except RuntimeError as exc:
+            self._send_json({"ok": False, "error": str(exc)}, status=409)
+        except Exception as exc:
+            self._send_json({"ok": False, "error": f"{type(exc).__name__}: {exc}"}, status=500)
+
+    def do_DELETE(self) -> None:
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+        engine: InterpEngine = self.server.engine  # type: ignore[attr-defined]
+
+        try:
+            if path.startswith("/api/groups/") and "/notes/" in path:
+                # DELETE /api/groups/<id>/notes/<note_id>
+                rest = path[len("/api/groups/"):]
+                parts = rest.split("/notes/", 1)
+                gid = urllib.parse.unquote(parts[0]).strip("/")
+                nid = urllib.parse.unquote(parts[1]).strip("/") if len(parts) > 1 else ""
+                if not gid or not nid:
+                    raise ValueError("Missing group id or note id")
+                deleted = engine.groups_store.delete_note(gid, nid)
+                self._send_json({"ok": True, "deleted_note": deleted})
+                return
+            if path.startswith("/api/groups/"):
+                # DELETE /api/groups/<id>
+                gid = urllib.parse.unquote(path[len("/api/groups/"):]).strip("/")
+                if not gid:
+                    raise ValueError("Missing group id")
+                deleted = engine.groups_store.delete_group(gid)
+                self._send_json({"ok": True, "deleted": deleted})
+                return
+            self._send_json({"ok": False, "error": f"Unknown DELETE endpoint: {path}"}, status=404)
+        except FileNotFoundError as exc:
+            self._send_json({"ok": False, "error": str(exc)}, status=404)
+        except ValueError as exc:
+            self._send_json({"ok": False, "error": str(exc)}, status=400)
+        except RuntimeError as exc:
+            self._send_json({"ok": False, "error": str(exc)}, status=409)
+        except Exception as exc:
+            self._send_json({"ok": False, "error": f"{type(exc).__name__}: {exc}"}, status=500)
+
 
 def create_server(
     host: str = "127.0.0.1",
     port: int = 8766,
     app_dir: Path | None = None,
     captures_dir: Path | None = None,
+    groups_dir: Path | None = None,
 ) -> InterpHTTPServer:
-    engine = InterpEngine(captures_dir=captures_dir or CAPTURES_DIR)
+    engine = InterpEngine(
+        captures_dir=captures_dir or CAPTURES_DIR,
+        groups_dir=groups_dir or GROUPS_DIR,
+    )
     return InterpHTTPServer((host, port), InterpRequestHandler, engine, app_dir or (SUITE_ROOT / "app"))
 
 
@@ -1624,6 +1789,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--device", default="auto", choices=["auto", "cuda", "cpu"])
     parser.add_argument("--app-dir", default=str(SUITE_ROOT / "app"))
     parser.add_argument("--captures-dir", default=str(CAPTURES_DIR))
+    parser.add_argument("--groups-dir", default=str(GROUPS_DIR))
     args = parser.parse_args(argv)
 
     server = create_server(
@@ -1631,6 +1797,7 @@ def main(argv: list[str] | None = None) -> int:
         port=args.port,
         app_dir=Path(args.app_dir),
         captures_dir=Path(args.captures_dir),
+        groups_dir=Path(args.groups_dir),
     )
 
     if args.preload:

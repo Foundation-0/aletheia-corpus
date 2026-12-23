@@ -137,8 +137,8 @@ def normalize_hook_program(raw: dict[str, Any] | None) -> dict[str, Any]:
         }
         if item.get("patch_id") is not None:
             norm_op["patch_id"] = str(item["patch_id"])
-        # Preserve optional future training-phase slots transparently
-        for extra_k in ("grad_mask", "optimizer_slot", "phase_meta"):
+        # Preserve optional future training-phase slots + group_id transparently
+        for extra_k in ("grad_mask", "optimizer_slot", "phase_meta", "group_id"):
             if extra_k in item:
                 norm_op[extra_k] = item[extra_k]
         norm_ops.append(norm_op)

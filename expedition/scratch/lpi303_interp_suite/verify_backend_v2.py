@@ -67,6 +67,7 @@ from hook_engine import (
     parse_node_id,
 )
 from live_interp_server import HeavyLoaderLock, InterpEngine, _kl_from_logits, create_server
+from weight_groups import WeightGroupStore, build_targets, compute_fingerprint
 
 
 def _check(cond: bool, msg: str) -> None:
@@ -94,6 +95,7 @@ def check_zero_bare_asserts() -> dict[str, int]:
         SUITE_ROOT / "hook_engine.py",
         SUITE_ROOT / "live_interp_server.py",
         SUITE_ROOT / "verify_backend_v2.py",
+        SUITE_ROOT / "weight_groups.py",
     ]
     counts: dict[str, int] = {}
     for p in targets:
@@ -176,6 +178,314 @@ def _param_sha(m: nn.Module) -> str:
         h.update(name.encode("utf-8"))
         h.update(p.detach().cpu().contiguous().numpy().tobytes())
     return h.hexdigest()
+
+
+def run_groups_unit_tests() -> dict[str, Any]:
+    """LPI-303C Weight Groups & Lab Notebook verification (offline, ephemeral)."""
+    t0 = time.perf_counter()
+    results: dict[str, Any] = {}
+
+    with tempfile.TemporaryDirectory(prefix="interp_groups_test_") as tmp_dir:
+        groups_dir = Path(tmp_dir) / "groups"
+        cache_dir = Path(tmp_dir) / "cache"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+
+        # Write a synthetic geometry cache for centroid computation
+        synth_geom = {
+            "schema": "weight_geometry_v1",
+            "model_id": "test-model",
+            "nodes": [
+                {"id": "L16:mlp:42", "layer": 16, "module": "mlp_neuron", "index": 42,
+                 "xyz": [0.3, -0.1, 0.2], "layer_xyz": [0.3, -0.1, 0.03]},
+                {"id": "L16:mlp:108", "layer": 16, "module": "mlp_neuron", "index": 108,
+                 "xyz": [0.32, -0.18, 0.24], "layer_xyz": [0.32, -0.18, 0.03]},
+                {"id": "L17:head:4", "layer": 17, "module": "attn_head", "index": 4,
+                 "xyz": [0.31, -0.14, 0.22], "layer_xyz": [0.31, -0.14, 0.06]},
+            ],
+        }
+        (cache_dir / "geom_test-model.json").write_text(json.dumps(synth_geom), encoding="utf-8")
+
+        store = WeightGroupStore(groups_dir, cache_dir=cache_dir)
+
+        # 1. Fingerprint invariant: order-independent & deduplicated
+        fp1 = compute_fingerprint("test-model", ["L16:mlp:42", "L16:mlp:108", "L17:head:4"])
+        fp2 = compute_fingerprint("test-model", ["L17:head:4", "L16:mlp:42", "L16:mlp:108"])
+        fp3 = compute_fingerprint("test-model", ["L16:mlp:42", "L16:mlp:108", "L17:head:4", "L16:mlp:42"])
+        _check(fp1 == fp2 == fp3, f"fingerprint not order-independent/dedup: {fp1} {fp2} {fp3}")
+        expected_fp = hashlib.sha256("test-model|L16:mlp:108,L16:mlp:42,L17:head:4".encode("utf-8")).hexdigest()
+        _check(fp1 == expected_fp, f"fingerprint mismatch: {fp1} != {expected_fp}")
+        results["fingerprint_invariant"] = True
+        results["fingerprint_sha256"] = fp1
+
+        # 2. build_targets deterministic parsing
+        targets = build_targets(["L17:head:4", "L16:mlp:42", "L16:mlp:108", "L16:mlp:42"])
+        _check(len(targets) == 2, f"expected 2 targets, got {len(targets)}")
+        _check(targets[0] == {"layer": 16, "module": "mlp_neuron", "indices": [42, 108]}, f"bad target[0]: {targets[0]}")
+        _check(targets[1] == {"layer": 17, "module": "attn_head", "indices": [4]}, f"bad target[1]: {targets[1]}")
+        # Test kind aliases
+        t_alias = build_targets(["L5:resid:3", "L5:channel:7", "L6:delta:0"])
+        _check(t_alias[0]["module"] == "resid_channel" and t_alias[0]["indices"] == [3, 7], f"resid/channel alias failed: {t_alias}")
+        _check(t_alias[1]["module"] == "delta_mode", f"delta alias failed: {t_alias}")
+        results["build_targets"] = True
+
+        # 3. Create group with geometry-aware summary
+        node_ids = ["L16:mlp:42", "L16:mlp:108", "L17:head:4"]
+        g = store.create_group(
+            model_id="test-model",
+            name="L16-L18 Capital Gate Cluster",
+            node_ids=node_ids,
+            description="High-norm SwiGLU cluster on upper-right cone",
+            color="#f59e0b",
+            pinned_overlay=True,
+        )
+        gid = g["id"]
+        _check(g["schema"] == "weight_group_v1", "bad schema")
+        _check(g["fingerprint_sha256"] == fp1, "fingerprint mismatch on create")
+        _check(g["summary"]["node_count"] == 3, f"bad node_count: {g['summary']}")
+        _check(g["summary"]["layers"] == [16, 17], f"bad layers: {g['summary']}")
+        _check(g["summary"]["counts_by_module"] == {"mlp_neuron": 2, "attn_head": 1}, f"bad counts: {g['summary']}")
+        _check(g["summary"]["centroid_xyz"] != [0.0, 0.0, 0.0], "centroid should be computed from geometry")
+        _check(len(g["notes"]) == 0, "expected empty notes")
+        results["create_group"] = {"id": gid, "summary": g["summary"]}
+
+        # 4. Persistence across store re-instantiation
+        store2 = WeightGroupStore(groups_dir, cache_dir=cache_dir)
+        g2 = store2.get_group(gid)
+        _check(g2["id"] == gid and g2["name"] == "L16-L18 Capital Gate Cluster", "persistence failed")
+        _check(g2["fingerprint_sha256"] == fp1, "fingerprint not persisted")
+        results["persistence"] = True
+
+        # 5. Path traversal rejection
+        traversal_ids = ["../etc/passwd", "..\\..\\evil", "a/b", "a\\b", ".hidden", "x" * 81, "grp;rm -rf", "grp$(id)"]
+        for bad_id in traversal_ids:
+            try:
+                store2.get_group(bad_id)
+                raise RuntimeError(f"VERIFY_FAIL: traversal id {bad_id!r} was not rejected")
+            except ValueError:
+                pass
+            except FileNotFoundError:
+                raise RuntimeError(f"VERIFY_FAIL: traversal id {bad_id!r} gave FileNotFoundError instead of ValueError")
+        results["path_traversal_rejection"] = {"tested": len(traversal_ids), "all_rejected": True}
+
+        # 6. Update group: mutable fields + node_ids immutability
+        g_upd = store2.update_group(gid, {"name": "Renamed Cluster", "color": "#ef4444"})
+        _check(g_upd["name"] == "Renamed Cluster", "name update failed")
+        _check(g_upd["color"] == "#ef4444", "color update failed")
+        _check(g_upd["fingerprint_sha256"] == fp1, "fingerprint changed on metadata-only update!")
+        _check(g_upd["node_ids"] == sorted(set(node_ids)), "node_ids changed on metadata-only update!")
+
+        # Update with explicit node_ids -> recomputes fingerprint
+        new_nodes = ["L16:mlp:42", "L20:head:0"]
+        g_upd2 = store2.update_group(gid, {"node_ids": new_nodes})
+        new_fp = compute_fingerprint("test-model", new_nodes)
+        _check(g_upd2["fingerprint_sha256"] == new_fp, "fingerprint not recomputed on node_ids update")
+        _check(g_upd2["node_ids"] == sorted(set(new_nodes)), "node_ids not updated")
+        # Restore original
+        store2.update_group(gid, {"node_ids": node_ids, "name": "L16-L18 Capital Gate Cluster", "color": "#f59e0b"})
+        results["update_group"] = True
+
+        # 7. Multi-note chronological comparison with structured context
+        note1, _ = store2.add_note(
+            gid,
+            "Gain 2.5x strengthened France/Paris certainty.",
+            tags=["gain-sweep", "factual-recall"],
+            context={
+                "op": "scale", "value": 2.5, "hooks_snapshot": [],
+                "prompt": "The capital of France is",
+                "baseline_text": " Paris.",
+                "steered_text": " Paris, the largest city",
+                "mean_kl": 0.1423, "max_ripple_layer": 31,
+                "tok_per_sec": 1.0, "capture_id": None,
+            },
+        )
+        time.sleep(0.01)
+        note2, _ = store2.add_note(
+            gid,
+            "Gain 0.0x shifted output toward generic article 'the'.",
+            tags=["gain-sweep", "knockout"],
+            context={
+                "op": "scale", "value": 0.0, "hooks_snapshot": [],
+                "prompt": "The capital of France is",
+                "baseline_text": " Paris.",
+                "steered_text": " the capital",
+                "mean_kl": 0.3891, "max_ripple_layer": 28,
+                "tok_per_sec": 1.0, "capture_id": None,
+            },
+        )
+        _check(note1["context"]["value"] == 2.5, "note1 context value wrong")
+        _check(note2["context"]["value"] == 0.0, "note2 context value wrong")
+        _check(note1["ts_utc"] <= note2["ts_utc"], "notes not chronological")
+
+        g_with_notes = store2.get_group(gid)
+        _check(len(g_with_notes["notes"]) == 2, f"expected 2 notes, got {len(g_with_notes['notes'])}")
+        results["multi_note_chronological"] = {
+            "note_count": 2,
+            "scale_2.5x_kl": note1["context"]["mean_kl"],
+            "scale_0.0x_kl": note2["context"]["mean_kl"],
+        }
+
+        # 8. Update & delete note
+        store2.update_note(gid, note1["id"], text="Updated: Gain 2.5x strengthened Paris certainty.", tags=["gain-sweep"])
+        g_check = store2.get_group(gid)
+        n1 = next(n for n in g_check["notes"] if n["id"] == note1["id"])
+        _check("Updated" in n1["text"], "note text update failed")
+        store2.delete_note(gid, note2["id"])
+        g_check2 = store2.get_group(gid)
+        _check(len(g_check2["notes"]) == 1, "note delete failed")
+        # Re-add note2 for export test
+        store2.add_note(gid, "Gain 0.0x shifted output toward generic article 'the'.",
+                        tags=["gain-sweep", "knockout"],
+                        context={"op": "scale", "value": 0.0, "mean_kl": 0.3891})
+        results["note_update_delete"] = True
+
+        # 9. JSON atlas export
+        atlas_json = store2.export_atlas(model_id="test-model", fmt="json")
+        _check(isinstance(atlas_json, dict), "JSON atlas should be dict")
+        _check(atlas_json["schema"] == "weight_cloud_atlas_v1", "bad atlas schema")
+        _check(atlas_json["group_count"] == 1, f"bad group_count: {atlas_json['group_count']}")
+        _check(len(atlas_json["groups"]) == 1, "bad groups length")
+        results["export_json"] = True
+
+        # 10. Markdown atlas export
+        atlas_md = store2.export_atlas(model_id="test-model", fmt="md")
+        _check(isinstance(atlas_md, str), "MD atlas should be str")
+        _check("# Weight Cloud Atlas" in atlas_md, "MD missing title")
+        _check("L16-L18 Capital Gate Cluster" in atlas_md, "MD missing group name")
+        _check("fingerprint" in atlas_md.lower() or "Fingerprint" in atlas_md, "MD missing fingerprint")
+        _check("Lab Notes" in atlas_md, "MD missing Lab Notes section")
+        _check("scale 2.5" in atlas_md or "2.5" in atlas_md, "MD missing op context")
+        results["export_markdown"] = True
+
+        # 11. List groups with model_id filter + newest-first sort
+        g_other = store2.create_group(model_id="other-model", name="Other", node_ids=["L0:head:0"])
+        all_groups = store2.list_groups()
+        _check(len(all_groups) == 2, f"expected 2 groups, got {len(all_groups)}")
+        filtered = store2.list_groups(model_id="test-model")
+        _check(len(filtered) == 1 and filtered[0]["id"] == gid, "model_id filter failed")
+        # Newest updated first
+        _check(all_groups[0]["updated_utc"] >= all_groups[1]["updated_utc"], "not sorted newest-first")
+        results["list_groups"] = True
+
+        # 12. Delete group
+        store2.delete_group(g_other["id"])
+        remaining = store2.list_groups()
+        _check(len(remaining) == 1, "delete_group failed")
+        results["delete_group"] = True
+
+        # 13. Live ephemeral HTTP round-trip on all 9 /api/groups* routes
+        http_groups_dir = Path(tmp_dir) / "http_groups"
+        server = create_server(host="127.0.0.1", port=0, captures_dir=Path(tmp_dir) / "caps", groups_dir=http_groups_dir)
+        port = int(server.server_address[1])
+        base_url = f"http://127.0.0.1:{port}"
+        srv_th = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
+        srv_th.start()
+
+        http_results: dict[str, Any] = {}
+        try:
+            # POST /api/groups (create)
+            create_resp = _http_json(base_url, "POST", "/api/groups", {
+                "model_id": "http-model",
+                "name": "HTTP Test Group",
+                "node_ids": ["L16:mlp:42", "L17:head:4"],
+                "description": "Created via HTTP",
+                "color": "#3b82f6",
+            })
+            _check(create_resp["ok"] is True, f"HTTP create failed: {create_resp}")
+            http_gid = create_resp["group"]["id"]
+            http_results["POST_/api/groups"] = True
+
+            # GET /api/groups (list)
+            list_resp = _http_json(base_url, "GET", "/api/groups")
+            _check(list_resp["ok"] is True and len(list_resp["groups"]) == 1, f"HTTP list failed: {list_resp}")
+            http_results["GET_/api/groups"] = True
+
+            # GET /api/groups?model_id=http-model (filter)
+            filter_resp = _http_json(base_url, "GET", "/api/groups?model_id=http-model")
+            _check(filter_resp["ok"] is True and len(filter_resp["groups"]) == 1, "HTTP filter failed")
+            http_results["GET_/api/groups?model_id"] = True
+
+            # GET /api/groups/<id>
+            get_resp = _http_json(base_url, "GET", f"/api/groups/{http_gid}")
+            _check(get_resp["ok"] is True and get_resp["group"]["id"] == http_gid, f"HTTP get failed: {get_resp}")
+            http_results["GET_/api/groups/<id>"] = True
+
+            # PATCH /api/groups/<id>
+            patch_resp = _http_json(base_url, "PATCH", f"/api/groups/{http_gid}", {"name": "HTTP Renamed", "color": "#22c55e"})
+            _check(patch_resp["ok"] is True and patch_resp["group"]["name"] == "HTTP Renamed", f"HTTP patch failed: {patch_resp}")
+            http_results["PATCH_/api/groups/<id>"] = True
+
+            # POST /api/groups/<id>/notes
+            note_resp = _http_json(base_url, "POST", f"/api/groups/{http_gid}/notes", {
+                "text": "HTTP note with context",
+                "tags": ["http-test"],
+                "context": {"op": "scale", "value": 1.5, "mean_kl": 0.05},
+            })
+            _check(note_resp["ok"] is True and note_resp["note"]["text"] == "HTTP note with context", f"HTTP note failed: {note_resp}")
+            http_nid = note_resp["note"]["id"]
+            http_results["POST_/api/groups/<id>/notes"] = True
+
+            # PATCH /api/groups/<id>/notes/<note_id>
+            note_patch = _http_json(base_url, "PATCH", f"/api/groups/{http_gid}/notes/{http_nid}", {"text": "HTTP note updated"})
+            _check(note_patch["ok"] is True and note_patch["note"]["text"] == "HTTP note updated", f"HTTP note patch failed: {note_patch}")
+            http_results["PATCH_/api/groups/<id>/notes/<note_id>"] = True
+
+            # GET /api/groups/export?format=json
+            exp_json = _http_json(base_url, "GET", "/api/groups/export?format=json")
+            _check(exp_json["ok"] is True and exp_json["group_count"] == 1, f"HTTP export json failed: {exp_json}")
+            http_results["GET_/api/groups/export?format=json"] = True
+
+            # GET /api/groups/export?format=md (raw markdown, not JSON)
+            md_req = urllib.request.Request(f"{base_url}/api/groups/export?format=md", method="GET")
+            with urllib.request.urlopen(md_req, timeout=10) as md_resp:
+                md_body = md_resp.read().decode("utf-8")
+                ct = md_resp.headers.get("Content-Type", "")
+                cd = md_resp.headers.get("Content-Disposition", "")
+            _check("text/markdown" in ct, f"bad content-type: {ct}")
+            _check("weight_cloud_atlas.md" in cd, f"bad content-disposition: {cd}")
+            _check("# Weight Cloud Atlas" in md_body, "MD body missing title")
+            _check("HTTP Renamed" in md_body, "MD body missing group name")
+            http_results["GET_/api/groups/export?format=md"] = True
+
+            # DELETE /api/groups/<id>/notes/<note_id>
+            note_del = _http_json(base_url, "DELETE", f"/api/groups/{http_gid}/notes/{http_nid}")
+            _check(note_del["ok"] is True and note_del["deleted_note"] == http_nid, f"HTTP note delete failed: {note_del}")
+            http_results["DELETE_/api/groups/<id>/notes/<note_id>"] = True
+
+            # DELETE /api/groups/<id>
+            del_resp = _http_json(base_url, "DELETE", f"/api/groups/{http_gid}")
+            _check(del_resp["ok"] is True and del_resp["deleted"] == http_gid, f"HTTP delete failed: {del_resp}")
+            http_results["DELETE_/api/groups/<id>"] = True
+
+            # Verify path traversal rejection over HTTP (400)
+            try:
+                _http_json(base_url, "GET", "/api/groups/../etc/passwd")
+                raise RuntimeError("VERIFY_FAIL: HTTP traversal not rejected")
+            except urllib.error.HTTPError as he:
+                _check(he.code == 400, f"expected 400 for traversal, got {he.code}")
+            http_results["HTTP_path_traversal_400"] = True
+
+            # Verify CORS headers include PATCH, DELETE
+            options_req = urllib.request.Request(f"{base_url}/api/groups", method="OPTIONS")
+            with urllib.request.urlopen(options_req, timeout=10) as opt_resp:
+                acam = opt_resp.headers.get("Access-Control-Allow-Methods", "")
+            _check("PATCH" in acam and "DELETE" in acam, f"CORS missing PATCH/DELETE: {acam}")
+            http_results["CORS_methods"] = acam
+
+            results["http_round_trip"] = http_results
+        finally:
+            server.engine.sse.close()
+            server.shutdown()
+            server.server_close()
+            srv_th.join(timeout=3.0)
+
+        # Verify ephemeral port cleanly closed
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s_chk:
+            err_code = s_chk.connect_ex(("127.0.0.1", port))
+            _check(err_code != 0, f"HTTP server port {port} still accepting connections after shutdown!")
+        results["http_server_cleanly_stopped"] = True
+
+    results["elapsed_s"] = round(time.perf_counter() - t0, 3)
+    return results
 
 
 def run_offline_unit_tests() -> dict[str, Any]:
@@ -318,6 +628,9 @@ def run_offline_unit_tests() -> dict[str, Any]:
     _check(not th.is_alive(), "interruptible sleeper did not wake")
     _check(wake_latency_ms < 50.0, f"pace wake latency too slow: {wake_latency_ms:.2f}ms")
 
+    # 4. LPI-303C Weight Groups & Lab Notebook tests
+    groups_results = run_groups_unit_tests()
+
     return {
         "mode": "offline-unit",
         "assert_counts": assert_counts,
@@ -325,6 +638,7 @@ def run_offline_unit_tests() -> dict[str, Any]:
         "op_diffs": op_diffs,
         "pace_wake_ms": round(wake_latency_ms, 2),
         "weights_unmodified": True,
+        "groups": groups_results,
         "elapsed_s": round(time.perf_counter() - t0, 3),
     }
 

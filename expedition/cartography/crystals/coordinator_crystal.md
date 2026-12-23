@@ -134,6 +134,6 @@
 ## Slot 4 PI
 - LPI67..303;48$\mathcal R_{\mathrm{split}}$;HWI67($\Delta^3$).
 ## Slot 5 State
-- C129(#8129):LPI303.
+- C130(#8137):L303C+.
 - Next:PI,E1-5,Pal.
-- seq:8129|wip:22/25
+- seq:8137|wip:22/25

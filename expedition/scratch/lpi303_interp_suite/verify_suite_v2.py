@@ -24,6 +24,11 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 APP, V1 = HERE / "app", HERE.parent / "lpi302_interp_panel_v1"
 ROUTES = ["health", "models", "model/load", "geometry", "hooks", "patch/snapshot", "pace", "run", "control", "events", "capture/save", "captures"]
+GROUP_ROUTES = [  # the nine weight-group calls, as api_client.js writes them
+    "call('GET', `/api/groups${", "call('POST', '/api/groups', ", "call('GET', `/api/groups/${id(g)}`)", "call('PATCH', `/api/groups/${id(g)}`, ", "call('DELETE', `/api/groups/${id(g)}`)",
+    "call('POST', `/api/groups/${id(g)}/notes`, ", "call('PATCH', `/api/groups/${id(g)}/notes/${id(n)}`, ", "call('DELETE', `/api/groups/${id(g)}/notes/${id(n)}`)", "call('GET', `/api/groups/export?format=${",
+]
+IDENTITY = "const { identity } = await import(process.argv[1]); console.log(JSON.stringify(identity('smollm2-360m', JSON.parse(process.argv[2]), null)));"
 REMOTE = re.compile(r"(?:https?:)?//(?!www\.w3\.org/)[a-z0-9-]+(?:\.[a-z0-9-]+)+|unpkg|jsdelivr|googleapis", re.I)
 BROWSER_LIMIT_S = 240  # each script normally takes 5 to 20 s
 passed = 0
@@ -103,7 +108,7 @@ def check_static():
     tree = ast.parse(Path(__file__).read_text())
     check(not any(isinstance(n, ast.Assert) for n in ast.walk(tree)), "bare assert in the verifier")
     code = [APP / "index.html", APP / "styles.css", *sorted((APP / "js").glob("*.js"))]
-    check(len(code) == 8, "expected 8 suite files")
+    check(len(code) == 10, "expected 10 suite files")
     insight = [APP / "insight/index.html", APP / "insight/styles.css", *sorted((APP / "insight/js").glob("*.js"))]
     for p in code + insight:
         check(not REMOTE.search(p.read_text()), f"remote address in {p.relative_to(APP)}")
@@ -114,7 +119,10 @@ def check_static():
     for r in ROUTES:
         check(f"/api/{r}" in client, f"client never calls /api/{r}")
     check("/replay" in client, "client never replays a capture")
-    print(f"PASS static: {len(code)} suite files and {len(insight)} v1 files, 0 remote addresses, 0 bare asserts, {len(ROUTES) + 1} API routes used")
+    api = (APP / "js/api_client.js").read_text()
+    for r in GROUP_ROUTES:
+        check(r in api, f"client lacks group call {r}")
+    print(f"PASS static: {len(code)} suite files and {len(insight)} v1 files, 0 remote addresses, 0 bare asserts, {len(ROUTES) + 1} API routes and {len(GROUP_ROUTES)} weight-group calls used")
 
 
 def check_data():
@@ -130,6 +138,20 @@ def check_data():
     check(all(i in ids for op in cap["hook_program"]["ops"] for i in op["target"]["node_ids"]), "capture edits a node missing from the geometry")
     check(abs(sum(t["total_kl"] for t in cap["tokens"]) / len(cap["tokens"]) - cap["mean_kl"]) < 1e-5, "capture mean KL")
     print(f"PASS data: {len(ids)} real SmolLM2 weight nodes; real capture, mean KL {cap['mean_kl']:.4f}, all edited nodes present")
+
+
+def check_groups():
+    """The browser's group identity against hashlib, with the nodes shuffled and repeated."""
+    cap = json.loads((APP / "data/demo_capture_smollm2.json").read_text())
+    ids = [i for op in cap["hook_program"]["ops"] for i in op["target"]["node_ids"]]
+    want = sorted(set(ids))
+    p = subprocess.run([shutil.which("node"), "--input-type=module", "-e", IDENTITY, (APP / "js/groups.js").as_uri(), json.dumps(ids[::-1] + ids[:3])], capture_output=True, text=True, timeout=30)
+    check(p.returncode == 0, f"group identity: {p.stderr[-500:]}")
+    got = json.loads(p.stdout)
+    check(got["node_ids"] == want, "group node order")
+    check(got["fingerprint_sha256"] == hashlib.sha256(f"smollm2-360m|{','.join(want)}".encode()).hexdigest(), "group fingerprint")
+    check(got["summary"]["node_count"] == len(want) == sum(len(t["indices"]) for t in got["targets"]), "group node count")
+    print(f"PASS groups: the browser's SHA-256 fingerprint of {len(want)} real nodes matches hashlib, in any order")
 
 
 def browser_runs():
@@ -153,6 +175,7 @@ def main():
     check_v1()
     check_static()
     check_data()
+    check_groups()
     out, v1, port = browser_runs()
     bad = [k for k, v in out["checks"].items() if not v]
     check(out["mode"] == "offline" and not (bad or out["errors"] or out["failed"] or out["outside"]), f"smoke: {bad} {out['errors']} {out['failed']} {out['outside']}")

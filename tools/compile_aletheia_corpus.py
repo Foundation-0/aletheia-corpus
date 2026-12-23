@@ -494,6 +494,7 @@ EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({
     8110, 8111,
     8115, 8116,
     8127, 8133,
+    8134, 8135,
 })
 EXCLUDED_BOARD_PRIVATE_HALO_CUTOFF_SEQ = 7240
 PRIVATE_WC_HALO_BOARD_TOKENS: tuple[str, ...] = (
