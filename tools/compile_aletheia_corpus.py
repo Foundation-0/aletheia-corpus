@@ -292,8 +292,11 @@ EXCLUDED_NESTED_DIRS: dict[str, frozenset[str]] = {
         "pub_venturi_w3l",
         "pub_verge_w3m",
         "fibral-rigidity-dec11-8546f4b2b1ad",
-        "lpi300_opus56_interp",
-        "lpi301_1337_pr",
+    }),
+    "expedition/scratch/lpi302_math_repos_sweep": frozenset({
+        "audit_616",
+        "audit_642",
+        "audit_abc",
     }),
     "expedition/scratch/lpi297_1337_solved_conjectures": frozenset({
         "repo",
@@ -462,6 +465,10 @@ EXCLUDED_CORPUS_FILENAMES: frozenset[str] = frozenset({
     "stage2b_transfer.log",
     "stage2b_wrapup.log",
     "git_log_all_stat.txt",
+    # Cycle 128 exclusions: logs containing private Wave 18-20 refs.
+    "astra_prs.log",
+    "astra_finish_push.log",
+    "vibe_repos_sweep.log",
 })
 EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({
     5681, 5684, 5786, 5787,
@@ -484,6 +491,7 @@ EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({
     7676, 7677, 7679, 7682,
     8102, 8103,
     8110, 8111,
+    8115, 8116,
 })
 EXCLUDED_BOARD_PRIVATE_HALO_CUTOFF_SEQ = 7240
 PRIVATE_WC_HALO_BOARD_TOKENS: tuple[str, ...] = (

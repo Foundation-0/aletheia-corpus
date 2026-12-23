@@ -691,3 +691,7 @@ Audit receipt: `scratch/ext_pr_teorth_opt/RECEIPT.md`. All three URLs returned H
 - `https://github.com/Foundation-0/continuum/pull/96` (`OPEN`, updated `c454f27f7b2e`): LPI-294 Door 1 4D Tusi simplex Lean 4 formalization (`14` new `[]` theorems, `36` total, `leanchecker --fresh` RC=0, `f96d6763a449`).
 - `https://github.com/Foundation-0/bayt-al-hikma/pull/42` (`OPEN`, `32fb87e4513d`): LPI-294 Door 3 C++20 Madhava bench + Wave 2 `subq-savant-1.5` manuscript excavation + Tier-3 `36x14` sieve + Wave 3B Astra 6-door Why-Peel (`14` files, `615,737 B`, tracker `#14#issuecomment-7959331239`, `55a699c756f3`).
 - `https://github.com/Foundation-0/aletheia/pull/170` (`OPEN`, `6690715a8db6`): LPI-295 `aletheia alg-sieve` C11 Tier-3 deterministic matcher (`8` files, `42/42` C11 self-tests, `7/7` R4 unit/CLI, `488/488` full suite, `93dad8091d9e`).
+
+### Cycle 128 Shipped PRs (`2026-12-23`, `#8119`, `0` Em/En Dashes)
+- `https://github.com/Foundation-0/math0/pull/315` (`OPEN`, `441fb8c2c291`): LPI-301A Erdős `#361`/`#616` reconciliation & first crossover (`3` files, `f6bb46a1f9d8`).
+- `https://github.com/1337isnot1337/solved-conjectures/pull/2804` (`OPEN`, `5064a184a996`): LPI-301A `FreimanSparse.lean` (`leanchecker --fresh` RC=0, std axioms, closes `#361` odd-target conditional hyp, `13` files, cross-link to `math0`, `f6bb46a1f9d8`). Saxton-Yu float-ceiling patch (`e30e5226a883`) held locally.

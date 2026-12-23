@@ -1287,3 +1287,10 @@ The selector witness counts all homomorphisms from a graph with a prescribed cyc
   2. **`CONV-C127-02` (`LPI-298` Active Collisions):** `145` new unportalled solves (`21` P0 / `49` P1 / `75` P2) surface `#642` (`2612.28629` + `dumbjack/erdos-642-lean`) and `#616` (`Javilop/erdos-616-local-transversals`).
   3. **`CONV-C127-03` (`LPI-299/300` Live Flow Telemetry + Read-Only Interp Lab):** SmolLM2-360M Phase 1 backend (`d56c0345cb76`, W6-B FP64 `7.105e-15`, `1.12..32.88 KB/tok` delta INT8) feeds Phase 2 GUI and PI-authorized read-only `claude-opus-5-6` interpretability lab (`LPI-300`).
   4. **`CONV-C127-04` (`LPI-140` Iters 37-39 + Pareto DB Fix):** `0` collisions across it37..39 (`bb6ed68cc3bb`, `0643a75f6b0a`, `c6890149637f`); `model_pareto_db.json` fixed (`"S+": 106`, `12.5->13`, `1.5->2`, `--table PASS`, `3x -I 413b8c1d52ec`, `23/28` selftest).
+
+### Cycle 128 (`LPI-300/301/302` + Retire Erdos `#642` + `LPI-140` Iter 40) (`2026-12-23T02:01:07Z`, `#8119`, Strict `PRIV=0`, `0` Em/En Dashes)
+- **4 Braided Convergence Seams (`P795`, `K-11 PASS`, `WIP=24/25`):**
+  1. **`CONV-C128-01` (`LPI-301A` Upstream Reconciliation):** `math0#315@441fb8c2c291` + `1337isnot1337/solved-conjectures#2804@5064a184a996` (`FreimanSparse.lean` `leanchecker --fresh` RC=0, cross-link to `math0`); Saxton-Yu patch held locally (`e30e5226a883`).
+  2. **`CONV-C128-02` (`LPI-300 -> LPI-301B -> LPI-302A` Interp Pipeline):** Opus 5.6 RO lab (`015010ff6460`) + blinded Astra audit (`b2f1886eb325`, `6/10`) -> `@neon-interp-gaps` 6 deep strikes closing 3/3 critiques (`4a8fda63d6f3`, `SOP27` `c199f8009a5b` `8/8 PASS`, `neon_deep_gui_stream.json` `b1181327d8b4`) -> Interp Panel v1 (`78c1791353ff`, R4 `232/232`, `GUI_OPENED=FALSE`).
+  3. **`CONV-C128-03` (`LPI-302B` Active Target Hygiene):** Retire Erdos `#642` (`CLOSED_UPSTREAM`, `13/14` active targets; `dumbjack@308a758bd4`), confirm `openai/math` unchanged since Dec 20, pin `#616` `10^-5` crossover `r*=1,500,001` (`Javilop@07da9a8fb6`).
+  4. **`CONV-C128-04` (`LPI-140` Iter 40):** `07afcfed9cd0`, `0` collisions, `fc +25` merged / open `1851`, `atlas` open `23486`, `44` pillar hits.

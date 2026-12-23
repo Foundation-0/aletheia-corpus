@@ -1,0 +1,1 @@
+| **143.** [Matijasevick’s odd-target conjecture](results/erdos-361/) | ✅ | **290.** [Heim–Neuhauser–Tröger’s plane-partition polynomial Turán conjecture](results/heim-neuhauser-troeger-plane-partition-turan/) | ✅ |

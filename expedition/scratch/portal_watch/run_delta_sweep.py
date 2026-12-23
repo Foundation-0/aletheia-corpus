@@ -1,115 +1,143 @@
-#!/usr/bin/env python3
-"""Delta sweep for formal-conjectures & atlas-lean. Usage: python3 -I -B run_delta_sweep.py"""
 import json, subprocess, sys, re
 from datetime import datetime, timezone
 
-BASE = "2026-12-22T19:59:15Z"  # last full-sweep timestamp from existing watermark
-NOW = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 DIR = "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/portal_watch"
-REPOS = {"fc": "google-deepmind/formal-conjectures", "atlas": "facebookresearch/atlas-lean"}
-TARGETS = [151,195,243,273,311,361,600,616,628,642,644,686,1056,1082]
-PILLARS = ["bell number","54767","touchard","fuss-catalan","fuss catalan","supercongruence",
- "600-cell","600 cell","h4","spherical design","kissing number","leech","e8","lattice","banaszczyk",
- "discrete gaussian","schur complement","effective resistance","strassen","matrix multiplication",
- "tensor rank","kerr","penrose","hawking","krawtchouk","delsarte","trifference","cerny","černý",
- "discrete harmonic","fejer","féjer","riesz","farey","stern-brocot","stern brocot","dedekind",
- "continued fraction","ramsey","hypergraph","transversal","kneser"]
+WM_PATH = DIR + "/fc_atlas_watermark.json"
+try:
+    wm = json.load(open(WM_PATH))
+    baseline = wm.get("baseline") or "2026-12-18T14:00:00Z"
+except Exception:
+    baseline = "2026-12-18T14:00:00Z"
+now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+FC, AT = "google-deepmind/formal-conjectures", "facebookresearch/atlas-lean"
 
 def gh(*args):
-    r = subprocess.run(["gh","api",*args], capture_output=True, text=True, timeout=120)
+    r = subprocess.run(["gh", "api", *args], capture_output=True, text=True, timeout=120)
     if r.returncode != 0:
-        return {"__error__": r.stderr[:300]}
+        return {"__error__": r.stderr.strip()[:300]}
     return json.loads(r.stdout)
 
-def search(q, per_page=100, pages=1):
-    out, total = [], None
-    for p in range(1, pages+1):
-        d = gh("-X","GET","search/issues","-f",f"q={q}","-f","sort=updated","-f","order=desc",
-               "-f",f"per_page={per_page}","-f",f"page={p}")
-        if "__error__" in d: return d, total
-        total = d.get("total_count")
-        out.extend(d.get("items",[]))
-        if len(out) >= total or not d.get("items"): break
-    return out, total
+def gh_all(*args):
+    out = []
+    page = 1
+    while True:
+        d = gh(*args, "-f", f"page={page}", "-f", "per_page=100")
+        if isinstance(d, dict) or not d:
+            break
+        out.extend(d)
+        if len(d) < 100:
+            break
+        page += 1
+        if page > 4:
+            break
+    return out
 
-def pr_num(item): return item.get("number")
-def pr_title(item): return item.get("title","")
-def pr_author(item): return (item.get("user") or {}).get("login","")
-def pr_labels(item): return [l["name"] for l in item.get("labels",[])]
+repos = {"fc": FC, "atlas": AT}
+data = {"baseline": baseline, "now": now, "repos": {}}
 
-def scan(text):
-    text_l = text.lower()
-    hits_t = [n for n in TARGETS if re.search(rf"#\s*{n}\b", text) or re.search(rf"\b(conjecture|problem|target|erdos|erdős)\s*(number\s*)?{n}\b", text_l)]
-    hits_p = [p for p in PILLARS if p in text_l]
-    return hits_t, hits_p
-
-data = {"baseline": BASE, "generated": NOW, "repos": {}}
-for key, repo in REPOS.items():
-    print(f"=== {repo} ===", file=sys.stderr)
+for key, repo in repos.items():
+    rd = {}
     # 1. commits on main since baseline
-    commits = gh("-X","GET",f"repos/{repo}/commits","-f","sha=main","-f",f"since={BASE}","-f","per_page=40")
-    if isinstance(commits, dict): commits = commits.get("__error__") or []
+    commits = gh_all("-X", "GET", f"/repos/{repo}/commits", "-f", f"since={baseline}", "-f", "sha=main")
     clist = []
     for c in commits[:40]:
-        msg = c["commit"]["message"]
-        clist.append({"sha": c["sha"][:12], "author": (c["commit"]["author"] or {}).get("name",""),
-                      "date": c["commit"]["author"]["date"], "message": msg.split("\n")[0][:200],
-                      "refs": re.findall(r"#\d+", msg), "targets": scan(msg)[0], "pillars": scan(msg)[1]})
-    # 2. merged PRs since baseline
-    latest_sha = clist[0]["sha"] if clist else None
-    if not latest_sha:  # record latest main SHA even when quiet
-        latest = gh("-X","GET",f"repos/{repo}/commits","-f","per_page=1")
-        if isinstance(latest, list) and latest:
-            latest_sha = latest[0]["sha"][:12]
-    merged, _ = search(f"repo:{repo} is:pr is:merged merged:>={BASE}", 100, 1)
-    if isinstance(merged, dict): merged = []
+        files = []
+        det = gh("-X", "GET", f"/repos/{repo}/commits/{c['sha']}")
+        if isinstance(det, dict) and "files" in det:
+            files = [f["filename"] for f in det["files"]]
+        clist.append({
+            "sha": c["sha"][:12], "author": (c["commit"]["author"] or {}).get("name"),
+            "date": c["commit"]["author"]["date"],
+            "message": c["commit"]["message"].split("\n")[0][:200],
+            "files": files[:15],
+        })
+    rd["commits"] = clist
+    rd["latest_main_sha"] = commits[0]["sha"][:12] if commits else None
+    # 2. merged PRs since baseline (search API)
+    merged = gh("-X", "GET", "/search/issues", "-f", f"q=repo:{repo} is:pr is:merged merged:>={baseline}",
+                "-f", "sort=updated", "-f", "order=desc", "-f", "per_page=40")
     mlist = []
-    for it in merged:
-        pr = it.get("pull_request",{})
-        ma = pr.get("merged_at","")
-        if ma and ma >= BASE:
-            t = pr_title(it)
-            mlist.append({"number": pr_num(it), "title": t[:150], "author": pr_author(it),
-                          "merged_at": ma, "labels": pr_labels(it), "targets": scan(t)[0], "pillars": scan(t)[1]})
-    mlist.sort(key=lambda x: x["merged_at"], reverse=True)
-    mlist = mlist[:40]
-    # 3. open PRs updated since baseline
-    per_page = 100
-    pages = 1 if key == "fc" else 2
-    opened, total_open = search(f"repo:{repo} is:pr is:open updated:>={BASE}", per_page, pages)
-    if isinstance(opened, dict): opened, total_open = [], None
-    # total open PR count (all, regardless of update)
-    _, total_open_all = search(f"repo:{repo} is:pr is:open", 1, 1)
-    olist = []
-    for it in opened:
-        t = pr_title(it)
-        olist.append({"number": pr_num(it), "title": t[:150], "author": pr_author(it),
-                      "created_at": it.get("created_at"), "updated_at": it.get("updated_at"),
-                      "labels": pr_labels(it), "targets": scan(t)[0], "pillars": scan(t)[1]})
-    olist.sort(key=lambda x: x["updated_at"] or "", reverse=True)
-    data["repos"][key] = {"repo": repo, "commits": clist, "latest_main_sha": latest_sha,
-                          "merged": mlist, "open_updated": olist,
-                          "total_open_prs": total_open_all}
-    print(f"  commits={len(clist)} merged={len(mlist)} open_updated={len(olist)} total_open={total_open_all}", file=sys.stderr)
+    if isinstance(merged, dict) and "items" in merged:
+        rd["merged_total"] = merged.get("total_count")
+        for it in merged["items"][:40]:
+            mlist.append({"pr": it["number"], "title": it["title"][:150],
+                          "author": (it.get("user") or {}).get("login"),
+                          "updated": it["updated_at"]})
+    else:
+        rd["merged_total"] = 0
+    rd["merged"] = mlist
+    # 3. open PRs
+    limit = 100 if key == "fc" else 200
+    openprs = gh_all("-X", "GET", f"/repos/{repo}/pulls", "-f", "state=open",
+                     "-f", "sort=updated", "-f", "direction=desc")[:limit]
+    olist = [{"pr": p["number"], "title": p["title"][:150],
+              "author": (p.get("user") or {}).get("login"),
+              "created": p["created_at"], "updated": p["updated_at"]} for p in openprs]
+    rd["open"] = olist
+    rd["total_open_prs"] = len(openprs) if len(openprs) < limit else None
+    # total open count via search
+    tot = gh("-X", "GET", "/search/issues", "-f", f"q=repo:{repo} is:pr is:open", "-f", "per_page=1")
+    rd["total_open_prs"] = tot.get("total_count") if isinstance(tot, dict) else None
+    if olist:
+        rd["latest_open_pr"] = max(p["pr"] for p in olist)
+    data["repos"][key] = rd
 
-with open(f"{DIR}/delta_raw.json","w") as f:
-    json.dump(data, f, indent=1)
+json.dump(data, open(DIR + "/delta_raw.json", "w"), indent=1)
 
-# ---------- watermark ----------
-try:
-    wm = json.load(open(f"{DIR}/fc_atlas_watermark.json"))
-except Exception:
-    wm = {"repos": {}}
-for key in REPOS:
-    r = data["repos"][key]
-    entry = wm.setdefault("repos", {}).setdefault(key, {})
-    entry["repo"] = r["repo"]
-    if r.get("latest_main_sha"): entry["latest_main_sha"] = r["latest_main_sha"]
-    if r["merged"]: entry["latest_merged_pr"] = max(m["number"] for m in r["merged"])
-    allnums = [o["number"] for o in r["open_updated"]]
-    if allnums: entry["latest_open_pr"] = max(allnums)
-    if r["total_open_prs"] is not None: entry["total_open_prs"] = r["total_open_prs"]
-    entry["timestamp"] = NOW
-wm["baseline"] = NOW
-json.dump(wm, open(f"{DIR}/fc_atlas_watermark.json","w"), indent=2)
-print("WATERMARK_UPDATED", file=sys.stderr)
+# ---- Scanner ----
+TARGETS = {151,195,243,273,311,361,600,616,628,642,644,686,1056,1082}
+PILLARS = ["bell","54767","touchard","fuss","catalan","supercongruence","600-cell","600 cell","h_4","h4",
+           "spherical design","kissing","leech","e8","lattice","banaszczyk","gaussian","schur","resistance",
+           "strassen","matrix multiplication","tensor rank","kerr","penrose","hawking","krawtchouk","delsarte",
+           "trifference","cerny","černý","fejer","fejér","riesz","farey","stern-brocot","stern–brocot",
+           "dedekind","continued fraction","ramsey","hypergraph","transversal","kneser","erdős","erdos"]
+collisions, pillar_hits = [], []
+
+def scan(kind, repo, num, text):
+    t = (text or "").lower()
+    nums = set(int(m) for m in re.findall(r"#(\d{1,5})", text or ""))
+    for m in re.findall(r"\b(\d{1,5})\b", text or ""):
+        nums.add(int(m))
+    hit = nums & TARGETS
+    if hit:
+        collisions.append({"kind": kind, "repo": repo, "ref": num, "targets": sorted(hit), "text": (text or "")[:200]})
+    ph = [p for p in PILLARS if p in t]
+    if ph:
+        pillar_hits.append({"kind": kind, "repo": repo, "ref": num, "pillars": ph, "text": (text or "")[:200]})
+
+for key, repo in repos.items():
+    rd = data["repos"][key]
+    for c in rd["commits"]:
+        scan("commit", key, c["sha"], c["message"] + " " + " ".join(c["files"]))
+    for m in rd["merged"]:
+        scan("merged_pr", key, m["pr"], m["title"])
+    for o in rd["open"]:
+        scan("open_pr", key, o["pr"], o["title"])
+
+data["collisions"] = collisions
+data["pillar_hits"] = pillar_hits
+json.dump(data, open(DIR + "/delta_raw.json", "w"), indent=1)
+
+# ---- watermark update ----
+wm["baseline"] = now
+wm["generated"] = now
+for key, repo in repos.items():
+    rd = data["repos"][key]
+    wm["repos"][key] = {
+        "repo": repo,
+        "latest_main_sha": rd.get("latest_main_sha"),
+        "latest_merged_pr": max([m["pr"] for m in rd["merged"]]) if rd["merged"] else wm["repos"][key].get("latest_merged_pr"),
+        "latest_open_pr": rd.get("latest_open_pr") or wm["repos"][key].get("latest_open_pr"),
+        "total_open_prs": rd.get("total_open_prs"),
+        "timestamp": now,
+    }
+json.dump(wm, open(WM_PATH, "w"), indent=2)
+
+# ---- counts ----
+for key in repos:
+    rd = data["repos"][key]
+    print(f"{key}: commits={len(rd['commits'])} merged={len(rd['merged'])} (total {rd.get('merged_total')}) open_fetched={len(rd['open'])} total_open={rd.get('total_open_prs')}")
+print("collisions:", len(collisions))
+for c in collisions:
+    print("  COLLISION:", c)
+print("pillar_hits:", len(pillar_hits))
