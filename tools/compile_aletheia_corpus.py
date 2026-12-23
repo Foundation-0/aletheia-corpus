@@ -292,6 +292,7 @@ EXCLUDED_NESTED_DIRS: dict[str, frozenset[str]] = {
         "pub_venturi_w3l",
         "pub_verge_w3m",
         "fibral-rigidity-dec11-8546f4b2b1ad",
+        "lpi304_fast_witt_rank",
     }),
     "expedition/scratch/lpi302_math_repos_sweep": frozenset({
         "audit_616",
@@ -492,6 +493,7 @@ EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({
     8102, 8103,
     8110, 8111,
     8115, 8116,
+    8127, 8133,
 })
 EXCLUDED_BOARD_PRIVATE_HALO_CUTOFF_SEQ = 7240
 PRIVATE_WC_HALO_BOARD_TOKENS: tuple[str, ...] = (

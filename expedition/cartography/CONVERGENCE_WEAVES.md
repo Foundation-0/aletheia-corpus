@@ -1294,3 +1294,8 @@ The selector witness counts all homomorphisms from a graph with a prescribed cyc
   2. **`CONV-C128-02` (`LPI-300 -> LPI-301B -> LPI-302A` Interp Pipeline):** Opus 5.6 RO lab (`015010ff6460`) + blinded Astra audit (`b2f1886eb325`, `6/10`) -> `@neon-interp-gaps` 6 deep strikes closing 3/3 critiques (`4a8fda63d6f3`, `SOP27` `c199f8009a5b` `8/8 PASS`, `neon_deep_gui_stream.json` `b1181327d8b4`) -> Interp Panel v1 (`78c1791353ff`, R4 `232/232`, `GUI_OPENED=FALSE`).
   3. **`CONV-C128-03` (`LPI-302B` Active Target Hygiene):** Retire Erdos `#642` (`CLOSED_UPSTREAM`, `13/14` active targets; `dumbjack@308a758bd4`), confirm `openai/math` unchanged since Dec 20, pin `#616` `10^-5` crossover `r*=1,500,001` (`Javilop@07da9a8fb6`).
   4. **`CONV-C128-04` (`LPI-140` Iter 40):** `07afcfed9cd0`, `0` collisions, `fc +25` merged / open `1851`, `atlas` open `23486`, `44` pillar hits.
+
+### Cycle 129 (`LPI-303` Interp-Suite v2 PASS + `LPI-140` Iter 41) (`2026-12-23T05:26:42Z`, `#8129`, Strict `PRIV=0`, `0` Em/En Dashes)
+- **2 Braided Convergence Seams (`P796`, `K-11 PASS`, `WIP=22/25`):**
+  1. **`CONV-C129-01` (`LPI-303A+B` Live Geometric Steering + Preserved Insight):** `@neon-interp-engine` (`4aa665772e4b`, 6-model geometry + `hook_program_v1` Training-Interface-compatible 5 ops, `0`-hook `0.0`, L16 `clamp=+3` `KL=1.0272`, `2.0 tok/s` `+4.3%`) fused with `claude-opus-5-6 --scope ui` (`0ac3c9866cd3`, `81/81` R4 `d2f5364c785b`, `16/16` v1 untouched, `746/746` Insight PASS) and live PyTorch E2E (`2dff4d03` vs `smollm2-360m`, `RC=0`).
+  2. **`CONV-C129-02` (`LPI-140` Iter 41):** `e8a05c8bf469`, `0` collisions across `13` active Erdos targets (`#642` retired), `fc +14` merged / open `1874`, `atlas` open `23455`.
