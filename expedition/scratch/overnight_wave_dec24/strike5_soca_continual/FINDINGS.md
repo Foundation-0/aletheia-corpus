@@ -1,0 +1,22 @@
+# Strike 5 Round 1 Findings: SOCA + Viterbi Continual World-Model Adapters (CPU-Only)
+
+1. **Architecture (`SOCA`):** Braids four exact operators for task-ID-free merged-weight continual learning: (i) zero-replay rank-$k$ Tikhonov activation-Gram sketch $(U_\ell, \Lambda_\ell, \rho_\ell, \bar{h}_\ell)$ with exact trace conservation; (ii) Woodbury-Schur projector $S_{\text{free}}(\alpha)=\alpha(C+\alpha I)^{-1}=I-\Phi^\top(\Phi\Phi^\top+\alpha I)^{-1}\Phi$ with dual task-subspace Schur complement $\Phi_B S_{\text{free}}(\alpha)\Phi_B^\top=S_{B|A}(\alpha)$, pre-training free-capacity ratio $\kappa_\ell^{(t)}=\operatorname{tr}(S_{B|A,\ell})/\operatorname{tr}(C_\ell^{(t)})$, and uniform AM-GM drift ceiling $\mathcal{D}_A(M S_{\text{free}}(\alpha))\le \frac{\alpha}{4}\|M\|_F^2$ (tight at $\sigma=\alpha$); (iii) forward-reparameterized adapter $A_{\text{eff}}=\widetilde{A}P_{\perp}(\alpha)$ eliminating AdamW coordinate-wise momentum leakage; (iv) budget-constrained Viterbi DP (braided from `NeuralSplice`) allocating per-layer ranks $r_\ell$ at bit-exact parameter & FLOP parity using depth multipliers $M_\ell$, Theorem 2.3 leakage $\mu_\ell^{\text{leak}}$, and Term III bilinear cascade coupling $T_\ell(r_{\ell-1},r_\ell)$.
+2. **SOP-27 Why-Peel Highlights:** Exact-$\mathbb{Q}$ counterwitnesses refute 5 false bedrocks: correlated-activation diagonal EWC (`S1`: drift `5/8 > 0` & `2x` weaker safe plasticity vs `SOCA` `0` drift), AdamW gradient-only projection leakage (`13/8 > 0` vs forward-reparam `0`), hard full-rank nullspace ceiling ($T>d$, cured by soft Schur + MemoryMosaics key routing with multiplicative suppression `1/45`), multi-layer ReLU cascade (`Delta W_2 h_1 = 0` yet Term III `Delta W_2 delta_1 = [2,1] != 0`, tight $\ell_1$ bound `5 <= 10`), and uniform/coupling-blind rank schedules (Viterbi `(0,0,2,0,2,2)` `-199` beats uniform `-64` and blind `-197`, globally optimal over all `4^6=4,096` schedules).
+3. **Exact-$\mathbb{Q}$ R4 Certificate (`verify_soca_exact_q.py`):** **47/47 checks PASS**, 0 bare asserts, 0 floats, 0 em/en dashes, 5/5 planted faults caught. All 3 R4 modes (`-I -B`, `-I -O -B`, `-I -B -W error`) exit 0 with **0 B stderr** and bit-identical stdout SHA-256: `74fcc8ec56202923e1c73254e0a264837d57162a59834f773e3b683256793678`.
+4. **Verified Offline LLM & Datasets (Host Cache, `HF_HUB_OFFLINE=1`):**
+   - Primary Track B checkpoint: **`Qwen/Qwen2.5-0.5B`** (`~/.cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B/snapshots/060db6499f32faf8b98477b0a26969ef7d8b9987`, 988 MB BF16 safetensors + tokenizer; 24 layers, `h=896`, exact `3,096,576` trainable adapter params at $\bar{r}=8$ across `q,v,o,gate,up` -> fits comfortably `< 3.5 GiB` VRAM with activation checkpointing). Also cached: `SmolLM2-360M`, `Qwen2.5-1.5B`.
+   - Verified offline Track B domains: `NuminaMath-LEAN` (31,634 Lean 4 proofs), `openai/gsm8k` (7,473 train / 1,319 test), CPython 3.12 stdlib (163 train / 39 disjoint eval `.py` files).
+5. **CPU-Only Smoke Verification (Zero GPU Touch, K-06 Compliant):** `py_compile` PASS, 0 bare asserts, tiny-Qwen2 `-W error` BF16 activation-checkpointing + SOCA + Kronecker-EWC test PASS (`grads_ok=True`). Track A CPU smoke (`1` seed, 3L, 35 steps): `soca_viterbi` achieved `6.94x` forgetting reduction vs `seq_lora` (`0.1855` vs `1.2868`) and beat `ewc_diag_lora` (`4.4929`), matched-DOF `rand_subspace_lora` (`4.4999`), and `soca_uniform` (`4.0748`) at `4.0461` final avg loss (`86.3%` T4 plasticity, curvature cos `0.0052`). Full RTX 3080 validation remains N2 open for Round 2.
+6. **Deliverables & SHA-256 (`strike5_soca_continual/`):**
+   - `SOCA_THEORY_AND_WHY_PEEL.md`: `cf6647e2e64b0bacecff617fa92354364004c50fbe43dc38405425305c79fb10`
+   - `verify_soca_exact_q.py`: `dd4557fa278d9be1fd29282dc5c7eb2f9e46aa4ce025145bbc0d59f22e01dbb1`
+   - `gpu_bench_soca_continual.py`: `a407dd841541463d2f2768c9b7ab7c8d5d2e523db5fec3c7f5f2a1be882fb0d5`
+   - `run_guarded.sh`: `5194ea35748eb6789f01ef4488746a515bcbc3f6bc8a976e75f3bba596302c2e`
+   - `receipts/r4_mode{1_IB,2_IOB,3_IBW}.{out,err}` + `receipts/CPU_SMOKE_VERDICT.json`
+7. **Round 2 Exact Commands for Astra 6.3 (RTX 3080, when GPU is idle):**
+   ```bash
+   cd [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/overnight_wave_dec24/strike5_soca_continual
+   ./run_guarded.sh --track A
+   ./run_guarded.sh --track B --include-ablations
+   ```
+   Verdicts + NVML traces + `memory_allocated()==0` checks write atomically to `STAGE1_VERDICT.json` & `receipts/`.

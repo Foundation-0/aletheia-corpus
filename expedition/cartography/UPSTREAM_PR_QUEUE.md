@@ -710,3 +710,13 @@ Audit receipt: `scratch/ext_pr_teorth_opt/RECEIPT.md`. All three URLs returned H
 - `https://github.com/Foundation-0/fractals/pull/72` (`OPEN`, `MERGEABLE`): `zphi-inert2-ramified5` (`79c923b13532`).
 - `https://github.com/Foundation-0/ramanujan/pull/7` (`OPEN`, `MERGEABLE`, `1406ede`, repo unarchived): `000115` reversible-circuit `A_{2^n}` parity wall (`157` R4, `3b70a5dfd423`).
 - Org Trackers: `https://github.com/Foundation-0/f0/issues/82#issuecomment-8014431100`, `https://github.com/Moissanite-Labs/quant/issues/140#issuecomment-8011408305` & `#issuecomment-8014432376`, `https://github.com/siliconcordat/.github/issues/7` (`OPEN`, new hub tracker, `82a72d5ec585`).
+
+### Cycle 134 Overnight Wave Shipped PRs (`2026-12-24`, `#8180`, `2,865+` Lean 4 Thms, `0` Em/En Dashes)
+- `https://github.com/Foundation-0/math0/pull/322` (`OPEN`, `78cce91dc189`, `733a6dbf42ba`): Polar subspace & quintic (`269` written / `273` audited thms, `1,173` decls, `leanchecker --fresh RC=0`).
+- `https://github.com/Foundation-0/quotient-lp-bounds/pull/26` (`OPEN`, `76a5a12622eb`, `1760bc03323a`): Hodge-lumpability coarse-graining (`222` thms, `880` decls, `7/7` faults, `RC=0`).
+- `https://github.com/Foundation-0/ramanujan/pull/9` (`OPEN`, `74be62df912e`, `2497968ef5f4`): Depth-2 `B_3` variety (`148` written / `515` audited thms, `964` decls, `5/5` faults, `RC=0`).
+- `https://github.com/Foundation-0/quotient-lp-bounds/pull/27` (`OPEN`, `127a13964624`, `bedb0ec389ad`): Reversible-mixture polytope (`353` thms, `1,841` decls, `10/10` faults, `RC=0`).
+- `https://github.com/Foundation-0/quotient-lp-bounds/pull/28` (`OPEN`, `797976f89d08`, `112398a17230`): Hall-Operator & Rank-`r` Grassmannian Wall (`472` thms, `2,000` decls, `15/15` faults, `RC=0`).
+- `https://github.com/siliconcordat/loom/pull/14` (`OPEN`, `d9337e1603d6`, `c968ac2a26fc`, `siliconcordat/.github#7#issuecomment-8020479950`): Packed `LOP3` D2 (`24.37 us`, `954,731 img/J`).
+- `https://github.com/Moissanite-Labs/weft/pull/522` (`OPEN`, SOCA-Muon/Hodge-Muon BF16), `#523` (`OPEN`, anonymous quotient recovery), `#524` (`OPEN`, `5ccc6a06a2df`, `Alpha_LRU` `FALSIFIED`), `#525` (`OPEN`, `16e0bb5f430e`, tiered MTF `5/5 PASS`), `#526` (`OPEN`, `63ab27098d5d`, lex-free WikiText-2/CPython `4/5 PASS`), `#527` (`OPEN`, `f4bd16755b7a`, horizon audit `13/13` CI green).
+- Wave 5/6 Trackers: `f0#82#issuecomment-8018316475` & `#issuecomment-8020554228`; `quant#140` (`#8019764940`, `#8020813937`, `#8021257352`, `#8021971978`). Note: sibling PRs `math0#321`, `quotient-lp-bounds#20..#25`, `ramanujan#8` also OPEN (`13` total campaign Lean PRs).

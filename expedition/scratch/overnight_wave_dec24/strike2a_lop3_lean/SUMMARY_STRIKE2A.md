@@ -1,0 +1,15 @@
+# Strike 2A: Lean 4 proof, LOP3 parity + thermometer (2026-12-23)
+**PR:** https://github.com/Foundation-0/ramanujan/pull/8 (OPEN, MERGEABLE, not merged; CodeQL checks pass). Branch `feat/lop3-parity-thermometer-lean`, commit `900d94b1612e5f586dbc30295ff02f8b139cd037`, off `origin/main` 80d4c87; test merge with the PR #7 branch has no conflict. Folder `certificates/lop3_parity_thermometer/`, zero Mathlib, Lean 4.37.1.
+**Receipts:** clean `lake build` rc=0, 0 warnings. `leanchecker --fresh Lop3Parity` **RC=0** (87 s, no output). `Audit.lean` covers all 111 theorems: only `propext, Classical.choice, Quot.sound`; a planted `sorry` is rejected. 0 `sorry`, 0 `native_decide`, 0 declared axioms. Repo `tests/run_all.py` rc=0. `verify_apros_gate.py`: 0 failures on README, WHY_PEEL and PR body (long-paragraph warnings only).
+**Thm 1:** `lop3_cubic_iff_odd_weight_iff_odd_lift`; polynomial uniqueness `anf_unique`; 1a `odd_even_split` (128/128); 1b `spectator_cancellation` (all n>=4, any 3 distinct wires, any permutation) and `parity_wall` (circuits of any length); 1c `twoLookups_eq_swap`, `twoLookups_odd` (14<->15). Sign is justified by `parity_comp` (homomorphism) and `parity_swap`.
+**Thm 2:** `parseval` (64), `degree_census` (2,14,112,128; 70 balanced), `affine_covering_radius_two_tight` (witness: majority, 0xE8), `spectrum_by_degree`.
+**Thm 3:** `thermometer_unique_affine_completion`, `one_channel_is_affine`, `two_channels_not_affine`, `even_completion_of_missing_word`.
+**Bonus:** `clebsch_spectrum` (5^1, 1^10, (-3)^5), `chi_orthogonal`, `cut_prices` (1/32 and 3/64), `inducedMatching_cut`, `inducedMatching_price`.
+**Correction to the brief:** channel mixing is necessary for cubics but not sufficient. If any one of the 8 words cannot occur, a completion with cubic coefficient 0 (even lift) exists; a cubic is forced only when all 8 words occur. Also, a cubic table on one channel keeps its odd lift as a full table; it only agrees with an even affine table on the legal words.
+**Not proved:** that reversible 3-wire gates generate all of A_(2^n). No CI job runs the Lean build.
+**SHA-256** (Lop3Parity/ unless noted): Sign `22329e4cbcdb79c0e0bc9ed4edafb07743f8c197529e837c7b647958f5118d67` | Table `c0bd12ac10f32d02525a53bf4b57b0b294123e29c27c9b1e0a4a1d46c63c28a2`
+Wires `4089a6a63feb6280e8a97e9a7f1b919e8b671a9d200dd60095c6d2b4b974d76d` | Walsh `419abd47ce2beb19a93e3eafaf1ed9794d242bc863289f49783b4eaa05519107`
+Thermometer `b895ff60445cdd4b6be34ea82a428fd5aa19c8256925c5cdb466e59aee8e2e28` | Clebsch `4955ac9e2024f3b011239a65cd7b64a71ef31a6b196833782d359e95e5b107f9` | Matching `596d3c3ff7d4a023c720baac7578eb6d0f676778cebefdccd0da99175406d03f`
+Root: Lop3Parity.lean `010075e47c8abaac9c5c820c3db85c879436de88932a9691eb5551578201a2e9` | Audit.lean `2be54f8c715a3fa45b904028b62d58ba04d5a6a032a651b61b836d88f4f8af7b`
+README.md `333f9dc1f015cddd6f10b631aa981fd29f7e180b4940a24b58bf25655aa33479` | WHY_PEEL.md `2d5e1f3c9bfb5ca73f3adb83b0ca335d63ab0d24a9869cc09cdcbb5dbd4d0325`
+**Cleanup:** `/tmp/wt_ramanujan_lop3_lean` and this session's scratch clone removed; other `/tmp/wt_*` worktrees untouched.

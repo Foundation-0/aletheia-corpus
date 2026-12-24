@@ -1,0 +1,27 @@
+# Strike 10 Round 1 Findings: `Schur-Spec-Credit` (CPU-Only)
+
+1. **Pillar A (`Schur-Splice`, `Hodge-Skip`, Coupled Viterbi DP):**
+   - **Thm A1 (`N1`):** Exact matrix Pythagorean split $E(W) = S_{B|A} + (W-W^*)G_{AA}(W-W^*)^\top \succeq S_{B|A}$; exact rank-$r$ minimum under any PSD $M \succeq 0$ is $\operatorname{tr}(M S_{B|A}) + \sum_{i>r}\sigma_i^2(M^{1/2} G_{BA}(G_{AA}^+)^{1/2})$ ($\mathbb{Q}$ witness: floor `2` < Schur-r1 `3` < unwhit-SVD `11` < naive `87`; singular-$M$ error `0` vs iso `1`). **Thm A1b:** Nested chain $S_{C|A} - S_{C|(A,B)} = S_{CB|A} S_{B|A}^+ S_{BC|A} \succeq 0$ (`358/27`, `269/135`).
+   - **Thm A2 (`N2`):** Matched single-layer error (`1/4`), skipping $m=4$ layers from output gives Euler curl / dissipative potential ratio **`625:1`** (Cayley curl zero damping `711.8x` at $\delta=14/25$); curl has `0%` diagonal recovery (`K_{ii}=0`), `>=50%` odd-rank residual (`1/4` of `1/2`), and `5x` downstream amplification (`5/16` vs `1/16`).
+   - **Thm A3 (`N1/N2`):** Coupled Viterbi DP over $(\ell, e, s)$ achieves exact brute-force optimum **`25`** over `5,632` schedules, beating additive skip (`29`), latency-only no-skip (`33`), single-engine (`37`), and distortion-blind skip (`64`).
+2. **Pillar B (`Spec-Credit` Multi-Width Minimax & Renewal Theory):**
+   - **Thm B1 (`N1`):** Exact difference $g(k+1)-g(k)=-c(k+1)(1-p)p^{k+1}<0$ proves strict unimodality ($k^*=3, S=25/16$); $\eta>0$ creates discontinuous $0 \to k^*\ge 2$ jump ($S_1=64/65<1<S_2=28/25$); Ratio-of-EMAs $\mathbb{E}[a]/\mathbb{E}[\min(k,a+1)]=p$ cures stopping bias (`39/64 < 3/4`); token-dwell harmonic dominance ($50/41 > 126/115$).
+   - **Thm B2 (`N2`, extends Strike 7):** Exact scaled deficit $\Delta(k,a)=E+Ak-qa$ + Credit-Safe Envelope $K_{\text{safe}}(d)=\min(K_{\max}, k_{\min}+\lfloor(D-1-d)/A\rfloor)$ + re-entry $D-1$ attains universal causal minimax floor $\rho^*=1+(E+A k_{\min})/(q(R+1))$ **unconditionally** for all weights (solves Strike 7's broken point -> exact `41/36`). Exact Bellman-Ford separation: Static `2` > SR `8/5` > AIMD `5/4` > Flat-DCA `10/9` > `+1` breach `23/22` > **`Spec-Credit` `37/36`**.
+3. **Pillar C (`Verify-Coupling` & Margin-Guarded Replay):**
+   - **Thm C1/C2 (`N2`):** Exact maximal coupling preserves $q$ (wrong-residual TV bias `1/16`). For multiplicative weight drift $r^{-1}w_i \le \tilde{w}_i \le r w_i$, exact algebraic identity $((r+1)p-1)^2 \ge 0$ proves tight $\operatorname{TV}(q,\tilde{q}) \le (r-1)/(r+1)=\tanh(\varepsilon/2)$ (`1/2001` at $r=1001/1000$, **`2001x`** below greedy argmax TV `1` flip!). At `T=877, pi=1/408`, greedy yields `34.87/300` identical sequences (matches Inkling `35/300`).
+   - **Thm C3 (`N1/N2`):** Observed batched margin $\tilde{\mu} > 2\hat{\varepsilon}_W$ certifies bit-exact serial argmax; scalar replay on $\tilde{\mu} \le 2\hat{\varepsilon}_W$ guarantees `100%` sequence identity.
+4. **R4 Exact-$\mathbb{Q}$ Verifier Certificate (`verify_spec_splice_exact.py`):** **6,236/6,236 checks PASS**, 0 bare asserts, 0 floats, 0 em dashes, **5/5 planted mutations caught**; 3x R4 modes (`-I -B`, `-I -O -B`, `-I -B -W error`) exit `0`, `0 B` stderr, bit-identical stdout SHA-256 `1513933d330e048517708b3990e5d0bd4d0d131f353af17748194b7e8e9f2205`.
+5. **CPU-Only Smoke Table (`smoke_spec_splice_cpu.py`, `4.449s`, zero GPU, `SMOKE_METRICS_STRIKE10.json`; `N2` live LLM open):**
+   | Metric | Baseline(s) | SSC (`Schur-Splice` / `Spec-Credit` / `Guard`) |
+   |---|---|---|
+   | 12L Rank-8 `M`-MSE / Skip-4 Terminal MSE | Naive `0.9750`, Unwhit `0.0422` / Naive `1.6654` | **`0.0203`** (`48x` vs naive) / **`0.3357`** (`4.96x` win) |
+   | Hodge Rollout `m=6` / Diag Recovery | Pot `0.1271` (`100%` diag) | Euler curl **`8.6128`** (`67.8x`), Cayley `3.8908` (`0%` diag) |
+   | Worst-Case Slowdown (5 Regimes) | Static `2.000`, SR `1.600`, AIMD `1.250`, Flat `1.111` | **`Spec-Credit-EMA` `1.0280`** (floor `1.0278`), drought `+44.5%` |
+   | 300x256 Perturbed Verify (`eps=0.005`) | Unguarded **`205/300`** id; Wrong-res TV `0.0888` | **Guarded `300/300`** (`0.68%` replay); MC TV `0.0027`, max `0.00215<=0.00250` |
+6. **Pure-Math Lean 4 Blueprint (`SPEC_SPLICE_THEORY_AND_WHY_PEEL.md`, Zero ML Jargon):** 5 standalone Lean 4.36 zero-Mathlib modules (`SchurBlock`, `SkewSymRollout`, `MultiWidthCredit`, `RenewalUnimodality`, `CouplingTVBound`) targeting `MultiWidthCredit.lean` + `CouplingTVBound.lean` first.
+7. **RTX 3080 Kill Gates (Round 2 `Astra 6.3`, offline `Qwen/Qwen2.5-0.5B` snapshot `060db6499f32faf8b98477b0a26969ef7d8b9987`):**
+   - **K1:** Rank-32 Metric-$M$ `Schur-Splice` cuts skip KL `>=2x` vs naive & beats unwhitened SVD/random on held-out GSM8K/code.
+   - **K2:** Real skip KL correlates (`rho > 0.45`) with `(Schur floor, curl)` OR cleanly falsifies curl predictor; Viterbi DP beats uniform/additive skip at `18/24` layers.
+   - **K3:** Live `Spec-Credit` retains `>=97%` good throughput, beats Static-$K$/SR on interleaved droughts, stays within `+2%` of minimax floor on bait trace.
+   - **K4/K5:** Margin-Guarded Replay hits `64/64` (`100%`) BF16/FP16 serial identity at `<3%` replay; `100%` softmax TV drifts `<= tanh(eps_W/2) + 1e-6`.
+8. **Deliverable SHA-256 (`strike10_spec_splice/`):** `SPEC_SPLICE_THEORY_AND_WHY_PEEL.md` `95f777c2...1143`, `verify_spec_splice_exact.py` `a2b84bb0...88ba`, `smoke_spec_splice_cpu.py` `42ca4105...4690`, `SMOKE_METRICS_STRIKE10.json` `b2c67ac0...dacf`, `receipts/r4_mode1_IB.out` `1513933d...2205`.

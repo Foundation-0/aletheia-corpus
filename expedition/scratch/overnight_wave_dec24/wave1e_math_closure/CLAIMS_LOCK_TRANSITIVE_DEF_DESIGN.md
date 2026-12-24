@@ -58,7 +58,7 @@ The last row is why replay stays mandatory.
 1. Add `TransitiveDigest.lean` as package data and `claims_lock_transitive.py` beside `claims_lock.py`.
 2. `claims-lock generate --transitive` writes the section to its own file, leaving the v1 schema and existing locks untouched.
 3. `claims-lock verify --transitive` rebuilds the section and adds its findings. Missing Lean or an unbuilt project is an error, never a pass.
-4. `claims-lock verify --challenge FILE` exports both sides, runs `con-leche --compare` and applies `compare_verdict`. It needs Lean 4.37's tools; 4.36's `con-leche` was only used on exported files.
+4. `claims-lock verify --challenge FILE` exports both sides, runs `con-leche --compare` and applies `compare_verdict`. Tested with the tools of Lean 4.37.0 only.
 5. Reuse #171's `_finding`, `AletheiaError` and `STANDARD_AXIOMS` in place of the prototype's copies.
 6. Add the 15 cases to CI as a job that installs Lean, and the per-module digest from "Scale".
 

@@ -1,0 +1,89 @@
+def closed_set(train, f, grammar):
+    if grammar:
+        return list(range(len(SYNTAX)))
+    return np.argsort(-np.bincount(train, minlength=V), kind="stable")[:f].tolist()
+
+
+def proxy(x, y, split, vocab):
+    packed = x * V + y
+    counts = np.bincount(packed[:split], minlength=V*V).reshape(V, V)
+    denom = counts.sum(1) + vocab
+    return float(np.log2(denom[x[split:]] / (counts[x[split:], y[split:]] + 1)).sum())
+
+
+def calibrate(train, grammar, reset):
+    split = len(train) * 9 // 10
+    trials = []
+    prev = np.r_[BOS, train[:-1]]
+    raw = train.astype(np.uint8).tobytes()
+    for f in ([len(SYNTAX)] if grammar else [16, 32, 64]):
+        closed = closed_set(train[:split], f, grammar)
+        for k in (16, 32, 64):
+            if f + k + 1 > 127:
+                continue
+            ids = np.array(encode(raw, closed, k, **reset)[0], dtype=np.int32)
+            miss = np.flatnonzero(ids == f+k)
+            macro = proxy(np.r_[BOS, ids[:-1]], ids, split, f+k+1)
+            literal = proxy(prev[miss], train[miss], np.searchsorted(miss, split), V-f)
+            trials.append(dict(f=f, k=k, macro_bits=macro, miss_bits=literal, bits=macro+literal))
+    best = min(trials, key=lambda t: (t["bits"], t["f"], t["k"]))
+    return closed_set(train, best["f"], grammar), best["k"], trials
+
+
+def bpe(streams, n):
+    # Each rule consumes two earlier codes. Expansion is therefore acyclic.
+    book = [bytes([i]) for i in range(n)]
+    train, test = streams
+    for code in range(n, 127):
+        a = np.frombuffer(train, np.uint8).astype(np.int32)
+        counts = np.bincount(a[:-1] * V + a[1:])
+        best = int(counts.argmax())
+        if counts[best] < 2:
+            break
+        u, v = divmod(best, V)
+        book.append(book[u] + book[v])
+        pair, new = bytes([u, v]), bytes([code])
+        train, test = train.replace(pair, new), test.replace(pair, new)
+    return [train, test], book
+
+
+def pointers(streams, grammar, audit, book, add):
+    reset = dict(marker=0) if grammar else dict(chunk=4096)
+    closed, k, trials = calibrate(streams[0], grammar, reset)
+    f = len(closed)
+    events, tails = zip(*(encode(a.astype(np.uint8).tobytes(), closed, k, **reset) for a in streams))
+    plain = list(map(bytes, events))
+    merged, pieces = bpe(plain, f+k+1)
+    features = []
+    for i, a in enumerate(streams):
+        decoded = expand(merged[i], pieces)
+        check(decoded == plain[i], "pointer BPE inversion")
+        # Only use cache contents known before the literal is read.
+        rows = np.full((len(tails[i]), 3+k), BOS, dtype=np.uint8)
+        rows[:, 0] = tails[i]
+        prior = np.pad(a, (2, 0), constant_values=BOS)
+        positions = np.flatnonzero(np.frombuffer(decoded, np.uint8) == f+k)
+        rows[:, 1], rows[:, 2] = prior[positions+1], prior[positions]
+        j = 0
+
+        def observe(pos, cache):
+            nonlocal j
+            check(pos == positions[j], "miss positions")
+            rows[j, 3:3+len(cache)] = cache
+            j += 1
+
+        result = decode(decoded, tails[i], closed, k, on_miss=observe, **reset)
+        check(j == len(rows) and np.array_equal(result, a), "pointer inversion")
+        audit(expand(result, book), i)
+        features.append(rows)
+    misses = len(tails[1])
+    hits = sum(f <= code < f+k for code in plain[1])
+    info = dict(closed=closed, f=f, k=k, calibration=trials, reset=reset,
+                hits=hits, misses=misses, hit_rate=hits/(hits+misses),
+                miss_rate=misses/(hits+misses), train_misses=len(tails[0]))
+    for arm, seq in zip(ARMS[4:], [plain, merged]):
+        ids = [np.frombuffer(a, np.uint8).astype(np.int32) for a in seq]
+        add(arm, ids, (closed, features), **info,
+            dictionary=[p.hex() for p in pieces] if arm == ARMS[5] else [])
+
+

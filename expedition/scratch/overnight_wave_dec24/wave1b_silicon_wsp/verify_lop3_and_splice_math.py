@@ -203,6 +203,29 @@ def ptx(branches, depth, width, votes, classes=10):
             classes*acc, (classes-1)*(size-1), (classes-2)*size)
 
 
+def a16():
+    """Low-bit parity only. Cross-check two 8-nibble words vs coordinate XOR."""
+    expand = [sum(bit(v,i)<<(4*i) for i in range(8)) for v in range(256)]
+    census = Counter()
+    for v in range(65536):
+        lo,hi = expand[v & 255], expand[v>>8]
+        folded = packed(0x28,(lo,hi,0x11111111))
+        check(folded == ((lo ^ hi) & 0x11111111), "A16 mask before reduction")
+        synd = sum(((folded & mask).bit_count()%2)<<j for j,mask in
+                   enumerate((0x10101010,0x11001100,0x11110000)))
+        synd |= ((hi.bit_count()%2)<<3) | ((folded.bit_count()%2)<<4)
+        ref = 0
+        for i in range(16):
+            if bit(v,i):
+                ref ^= 16+i
+        check(synd == ref,'A16 coordinate check')
+        census[synd] += 1
+    check(len(census)==32 and set(census.values())=={2048},'A16 fibers')
+    for i in range(16):
+        check(packed(0x6a,(i,15,8)) == (i ^ 8),'unsigned recenter')
+    return dict(syndromes=len(census),fiber=census[0])
+
+
 def silicon():
     cost = [ptx(16,4,60,6),ptx(16,4,54,5)]
     check(list(map(sum,cost)) == [5510,4742], 'static emitter model')
@@ -361,7 +384,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--journals',type=Path)
     args = parser.parse_args()
-    report = dict(cube=cube(),walk=walk(),clebsch=clebsch(),lift=lift(),silicon=silicon(),
+    report = dict(cube=cube(),walk=walk(),clebsch=clebsch(),lift=lift(),silicon=silicon(),a16=a16(),
                   splice=splice(),prefix=prefix(),journals=journals(args.journals),
                   data_mode='pinned-files' if args.journals else 'embedded-totals')
     print(json.dumps(report,default=str,sort_keys=True,allow_nan=False,separators=(',',':')))

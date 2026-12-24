@@ -1,0 +1,39 @@
+SYNTAX = (b"def pair(", b", ", b"):\n    if ", b" < ", b":\n        return ",
+          b"\n    return ", b" + ", b" - ", b" * ", b"\n\n")
+NAMES = tuple(f"v{i:02d}".encode() for i in range(64))
+
+
+def grammar(n, seed):
+    import random
+    rng = random.Random(seed)
+    ids = []
+    for _ in range(n):
+        x, y = rng.sample(range(len(SYNTAX), len(SYNTAX) + len(NAMES)), 2)
+        ids.extend([0, x, 1, y, 2, x, 3, y])
+        uses = [x] * rng.randint(2, 5) + [y] * rng.randint(2, 5)
+        rng.shuffle(uses)
+        split = rng.randint(2, len(uses) - 2)
+        for start, expr in [(4, uses[:split]), (5, uses[split:])]:
+            ids.extend([start, expr[0]])
+            for v in expr[1:]:
+                ids.extend([rng.randrange(6, 9), v])
+        ids.append(9)
+    return np.array(ids, dtype=np.int32)
+
+
+def expand(ids, book):
+    return b"".join(book[int(k)] for k in ids)
+
+
+def corpus(name):
+    if name == "grammar":
+        import re
+        book = dict(enumerate(SYNTAX + NAMES))
+        streams = (grammar(30000, 2026), grammar(2048, 2027))
+        raw = [expand(a, book) for a in streams]
+        inv = {v: k for k, v in book.items()}
+        lexer = re.compile(b"|".join(map(re.escape, inv)))
+        for a, b in zip(raw, streams):
+            check(np.array_equal([inv[x] for x in lexer.findall(a)], b), "grammar lexer")
+        return streams, book, raw, raw, 8
+

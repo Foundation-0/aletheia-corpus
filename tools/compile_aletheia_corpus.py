@@ -311,6 +311,15 @@ EXCLUDED_NESTED_DIRS: dict[str, frozenset[str]] = {
     "expedition/scratch/overnight_wave_dec24/wave1b_silicon_wsp": frozenset({
         ".sources",
     }),
+    "expedition/scratch/overnight_wave_dec24/wave1a_math_agentfound": frozenset({
+        ".work",
+    }),
+    "expedition/scratch/overnight_wave_dec24/strike2b_lop3_architecture/round2_gpu_out": frozenset({
+        "data",
+    }),
+    "expedition/scratch/overnight_wave_dec24/strike2b_lop3_architecture/round2_gpu_out/width40": frozenset({
+        "data",
+    }),
     "expedition/scratch/portal_sweep_dec23_b": frozenset({
         "mlc_zenodo",
     }),
@@ -490,6 +499,10 @@ EXCLUDED_CORPUS_FILENAMES: frozenset[str] = frozenset({
     "astra_prs.log",
     "astra_finish_push.log",
     "vibe_repos_sweep.log",
+    # Cycle 134: permanently exclude coordinator task logs pointing at def_* dirs.
+    "task-80128.log",
+    "task-80211.log",
+    "task-80308.log",
 })
 EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({
     5681, 5684, 5786, 5787,
@@ -520,6 +533,8 @@ EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({
     8143, 8144, 8145, 8146,
     # Cycle 133: Wave 25 core-repo board seqs.
     8154, 8155,
+    # Cycle 134: core-repo-ref board seqs in overnight wave.
+    8166, 8168, 8172, 8173, 8174, 8175, 8176, 8177, 8178, 8179,
 })
 EXCLUDED_BOARD_PRIVATE_HALO_CUTOFF_SEQ = 7240
 PRIVATE_WC_HALO_BOARD_TOKENS: tuple[str, ...] = (
@@ -809,6 +824,43 @@ def _is_forbidden_corpus_file(rel_fn: str, fname: str) -> bool:
         "expedition/scratch/strike_b_zeta_delsarte/track1_final_submit.log",
         "expedition/scratch/strike_b_zeta_delsarte/track1_finish.log",
         "expedition/scratch/strike_b_zeta_delsarte/track1_riemann_submit.log",
+        # Cycle 134 air-gap exclusions (all remaining overnight_wave_dec24 core-repo/collaborator-ref files).
+        "expedition/scratch/overnight_wave_dec24/BRIEF_definition-root_grand_braid.md",
+        "expedition/scratch/overnight_wave_dec24/BRIEF_strike12_rev_polytope.md",
+        "expedition/scratch/overnight_wave_dec24/PROMPT_SHIP_WAVE1AE_PRS.md",
+        "expedition/scratch/overnight_wave_dec24/PROMPT_STRIKE14_ROUND2_ASTRA_GPU.md",
+        "expedition/scratch/overnight_wave_dec24/PROMPT_WAVE2_SHIP_AND_TRACKERS.md",
+        "expedition/scratch/overnight_wave_dec24/strike10_opus_lean.log",
+        "expedition/scratch/overnight_wave_dec24/strike10_round2_astra_gpu.log",
+        "expedition/scratch/overnight_wave_dec24/strike11_opus_lean.log",
+        "expedition/scratch/overnight_wave_dec24/strike12_opus_lean.log",
+        "expedition/scratch/overnight_wave_dec24/strike12_round2_astra.log",
+        "expedition/scratch/overnight_wave_dec24/strike13_b3_variety/SUMMARY_STRIKE13_LEAN.md",
+        "expedition/scratch/overnight_wave_dec24/strike13_opus_lean.log",
+        "expedition/scratch/overnight_wave_dec24/strike14_opus_lean.log",
+        "expedition/scratch/overnight_wave_dec24/strike17_opus_lean.log",
+        "expedition/scratch/overnight_wave_dec24/strike19_lexfree_wikitext_gpu.log",
+        "expedition/scratch/overnight_wave_dec24/strike2a.log",
+        "expedition/scratch/overnight_wave_dec24/strike3_gpu.log",
+        "expedition/scratch/overnight_wave_dec24/strike4_simplex_curl.log",
+        "expedition/scratch/overnight_wave_dec24/strike7_deficit_credit.log",
+        "expedition/scratch/overnight_wave_dec24/strike8_grand_braid/GRAND_BRAID_OBJECT_AND_WHY_PEEL.md",
+        "expedition/scratch/overnight_wave_dec24/strike8_grand_braid/TRIO_ROUND2_3_SPEC.md",
+        "expedition/scratch/overnight_wave_dec24/strike8_round2_astra.log",
+        "expedition/scratch/overnight_wave_dec24/strike8_round3_opus.log",
+        "expedition/scratch/overnight_wave_dec24/strike9_hodge_parseval.log",
+        "expedition/scratch/overnight_wave_dec24/trio_round3_finish.log",
+        "expedition/scratch/overnight_wave_dec24/trio_round3_opus.log",
+        "expedition/scratch/overnight_wave_dec24/wave1_pr_ship/SUMMARY_PR_SHIP.md",
+        "expedition/scratch/overnight_wave_dec24/wave1_pr_ship.log",
+        "expedition/scratch/overnight_wave_dec24/wave1e_math_closure/MLC_AUDIT_DELTA_AND_HILBERT16_SURVEY.md",
+        "expedition/scratch/overnight_wave_dec24/wave1c_ml_theory/DISCRETE_CHUNKING_BEYOND_L1_WHY_PEEL.md",
+        "expedition/scratch/overnight_wave_dec24/wave2_ship_trackers/SUMMARY_WAVE2_SHIP.md",
+        "expedition/scratch/overnight_wave_dec24/wave2_ship_trackers.log",
+        "expedition/scratch/overnight_wave_dec24/wave3_4_finish_trackers.log",
+        "expedition/scratch/overnight_wave_dec24/wave3_wrap_ship.log",
+        "expedition/scratch/overnight_wave_dec24/wave5_f0_tracker_vibe.log",
+        "expedition/scratch/overnight_wave_dec24/wave6_f0_tracker.log",
     ):
         return True
     low = fname.lower()
@@ -1892,6 +1944,8 @@ class CorpusBuilder:
         task_logs = sorted(tasks_dir.glob("task-*.log"), key=lambda p: p.name)
         require_ok(len(task_logs) > 0, "NO_TASK_LOGS", f"no task-*.log found in {tasks_dir}")
         for p in task_logs:
+            if p.name in EXCLUDED_CORPUS_FILENAMES:
+                continue
             self._emit_bytes(f"tasks/{p.name}", "tasks", p.read_bytes())
 
         for extra_name in ("learning_proposal.md", "learning_proposal.md.metadata.json"):

@@ -10970,3 +10970,16 @@ These are recorded prior verification receipts, not new Lean or Python runs. Fil
 - **`LPI-309` (`DONE`, `P799`, `CONV-C133-02`, `a97bfb0ac662`):** Dec-23-C 4 portals + author-graph (`glazer/diophantine-z-q/comparator`, `openai/math` `242.md`, `dawncx0825/jsp-000230-erdos-267`, `plasma-ai/collatz`, `glazer/mlc-audit` cite-only, `plasma-ai/hilbert-16-quadratic`).
 - **`LPI-310` (`ALIVE`, `PI_INBOX.jsonl` L303, `f6c29ab73f99`):** Overnight directive (11 portals, SciBoard `0` hits, Math x ML convergence, PRs, trackers).
 - **Air-Gap:** Excluded Wave 25 core-repo dir, `wave1b_silicon_wsp/.sources`, `strike_b_zeta_delsarte/live/clean*`, board seqs `8154,8155`, C133 core-repo-ref logs, and pinned 4 transcripts to `62902b1b7b31`.
+
+## 2026-12-24T05:44:00Z | KAIZEN-C134-OVERNIGHT-WAVE-LPI310-311-LEAN2865-CORPUS-SYNC (`#8180`, `PRIV=0`, `0` Em/En Dashes)
+- **Prior Sync Closed:** Cycle 133 pushed `Foundation-0/aletheia-corpus@5c9112408719` (`311f`, `83,178` verified, `11.109 GB`, `1,269,509` redactions, `0` secrets, `3x -I 80d433331fa8`, `0` GH warnings).
+- **`Foundation-0` Zero-Mathlib Lean 4 PRs (`2,865+` thms, 13 open PRs, all `leanchecker --fresh RC=0`, std-3 axioms):**
+  - `math0#322` (`78cce91dc189`, `733a6dbf42ba`): `269` written / `273` audited thms, `1,173` decls, polar subspace & quintic.
+  - `quotient-lp-bounds#26` (`76a5a12622eb`, `1760bc03323a`): `222` thms, `880` decls, `7/7` faults, `tr(E_2(g))=||A||^2-g^2||B||^2`.
+  - `ramanujan#9` (`74be62df912e`, `2497968ef5f4`): `148` written / `515` audited thms, `964` decls, `5/5` faults, `|L_2(4)|=35,192`, `rho_2(4)=2`.
+  - `quotient-lp-bounds#27` (`127a13964624`, `bedb0ec389ad`): `353` thms, `1,841` decls, `10/10` faults, `F_N=cl(conv(R_N))=T_N`.
+  - `quotient-lp-bounds#28` (`797976f89d08`, `112398a17230`): `472` thms, `2,000` decls, `15/15` faults, Rank-`r` Grassmannian Wall & rank-2 obstructions.
+- **`Moissanite-Labs` & `siliconcordat` GPU PRs:**
+  - `loom#14` (`d9337e1603d6`, `c968ac2a26fc`): `24.37 us`, `954,731 img/J`, `5` `LOP3.LUT`, `24` regs, `0` spill (`K1/K4 PASS`, `K2/K3 FAIL`).
+  - `weft#522..#527`: `#522` SOCA/Hodge-Muon BF16; `#523` anonymous quotient recovery; `#524` (`5ccc6a06a2df`, `c2ef4292adca`, `Alpha_LRU` `FALSIFIED`); `#525` (`16e0bb5f430e`, `802929962104`, tiered MTF `5/5 PASS` `1.9775`); `#526` (`63ab27098d5d`, `94648334c4ca`, lex-free `171k` > `4.49M` `26.19x`, `4/5 PASS`); `#527` (`f4bd16755b7a`, `bfc6b9b39192`, horizon audit `Delta_horizon` `77.57%-92.89%`, `13/13` CI green).
+- **Cleanup & Air-Gap:** Deleted `/tmp/wt_strike5_soca` & `/tmp/wt_*.md`; HELD `/tmp/wt_strike2b_ship` (staged uncommitted `studies/packed-lop3/*` NOT on `kernels`/`loom` main). `aletheia diagnose`: `HEALTHY 100.0 (CS-01..12 CLEAR)`. Excluded 36 new core-repo/collaborator-ref files, `data/`, `.work/`, `task-{80128,80211,80308}.log`; pinned 4 transcripts to `62902b1b7b31`.
