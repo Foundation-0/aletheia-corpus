@@ -1,0 +1,13 @@
+# Receipt: Erdős #635 window theorem
+- PR title: Erdős #635: exact maximum for N < 5t and the boundary at N = 5t
+- Branch: feat/erdos-635-window-exact-max-card (local commit only; not pushed, no PR opened)
+- Commit: 11fdc0f6ba2e03e4630bae5b60e6b32e22d6f035 (author = committer = Ahraz Arifuddin), base origin/main b56aa33
+- Path: studies/erdos-635-window/ (15 files; no .lake, .olean or caches)
+- Proved, all t >= 1: M(t,N) = F(t,N) for N < 5t; M(t,5t) = F(t,5t) iff 8 does not divide t, else F(t,5t) - 1; M(t,N) <= F(t,N) for N < 6t
+- F(t,N) = N (N <= 2t-1); ceil(N/2) + t - 1 + max(0, floor(N/8) - floor((t-1)/2)) (N >= 2t); smallest failure M(8,40) = 28 < 29
+- Lean 4.36.0 core only, warningAsError: 41 stated theorems (180 declarations incl. auxiliary), 0 sorry/admit/native_decide/custom axiom
+- Axioms: every theorem's list is a subset of [propext, Classical.choice, Quot.sound] (CheckAxioms.lean)
+- leanchecker -v: 4/4 modules exit 0; leanchecker --fresh: 4/4 modules exit 0
+- verify.py: 9,157 exact integer checks pass; 3× R4 (-I -B, -I -O -B, -I -B -W error) byte-identical (sha256 a239eddc…)
+- Open: M(t,N) for N > 5t (#635 part (i) beyond the window); the Finset/maxCard bridge to formal-conjectures is not formalised (needs Mathlib)
+- PR body: PR_BODY.md (no push performed)

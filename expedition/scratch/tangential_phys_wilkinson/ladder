@@ -1,0 +1,31 @@
+def solver_cut(a, offset, t, p):
+    """Adjacent failing/passing last diagonals on one fixed POTRF path."""
+    y = op.rn(t-offset, p)
+    z = ieee(a, p)
+
+    def passed(v):
+        z[-1, -1] = float(v)
+        return potrf(z)
+
+    initial = passed(y)
+    for _ in range(4096):
+        w = op.adjacent(y, -1 if initial else 1, p)
+        if passed(w) != initial:
+            return offset+(y+w)/2
+        y = w
+    raise ArithmeticError("missing Cholesky bracket")
+
+
+def solver_ladder(p):
+    rows = []
+    for n in (14, 30, 57):
+        for seed in range(7001, 7021):
+            g = graph(n, seed)
+            a, b, c = op.kron(g)
+            t, fm, fs = op.cuts(a, b, c, p)
+            dm = solver_cut(g, F(0), t, p)
+            ds = solver_cut(op.storage([[a, -b], [-b, t-c]], p), c, t, p)
+            rows.append([n, seed, str(dm-t), str(ds-t), str(dm-fm), str(ds-fs)])
+    return rows
+
+

@@ -1,0 +1,19 @@
+# Integer partition certificates · verification receipt
+- [Public repository](https://github.com/Foundation-0/partitions-euler-pentagonal-ferrers-certs) · Apache-2.0 · clean main
+- Remote main, local HEAD and anonymous clone match `d810cdf8e6cd8e14614b49de04d78c4ffaa15327`.
+- Fresh public clone in /tmp passed `make check` with OMP_NUM_THREADS=1 in 6.542 s. Peak RSS 164,876 KiB. Clone removed.
+- 12 JSONL files, 2,150 rows. SHA256SUMS passed. Regeneration left the clone byte-identical.
+- Independent Euler and divisor recurrences agree for n=0..600. Zero inverse residuals. p(28)=3,718 and p(200)=3,972,999,029,388.
+- Franklin through 35 covered 4,310 distinct partitions with 2,150 sign-reversing pairs, 10 fixed points and zero exceptions.
+- Through 28, all 18,460 Ferrers involutions and 1,483 Glaisher pairs passed. Odd and distinct coefficients agree through 150.
+- Principal hooks through 30 gave 181 pairs. Rogers–Ramanujan gave 434 and 276 finite pairs through 25, with both series equal through 120.
+- Ramanujan mod 5/7/11 passed 40/28/18 cases through 200 and 120/86/55 through 600. Two obstructions per class mod 13.
+- Rank and crank checked per object through 28 and by coefficients through 200. Rank fails mod 11 at 6 and 17, with crank bins all 1 and all 27.
+- First p(n)>2^53 at 300. Binary64 loses one unit at 301 and adds 927 at 406. First false negatives at 304/306/314.
+- Strict C11 and ASan+UBSan PASS. Scalar, AVX2 and AVX-512F matched with zero differing bits. Python compared 2,204 coefficients and 667 histogram bin pairs per backend.
+- Python PASS in `-I -B`, `-I -O -B` and `-I -B -W error`. All 66 Python and 17 C mutations per backend rejected.
+- Fresh-clone timings use the median of seven samples. Speedups are relative to scalar on this host.
+- Series per pass, 384 passes/sample. Scalar 11.593 µs, AVX2 4.596 µs (2.52×), AVX-512F 3.462 µs (3.35×).
+- Packed partitions per pass, 24 passes/sample. Scalar 1,812.483 µs, AVX2 305.077 µs (5.94×), AVX-512F 168.272 µs (10.77×).
+- `aletheia audit-check` PASS. Extended script, safety and host-hygiene checks PASS. WEIGHTS=0.
+- 29 tracked text files. Zero bare asserts, caches, warnings, host paths, secrets, internal IDs or model/vendor names in the published files.

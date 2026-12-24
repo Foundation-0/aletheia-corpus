@@ -1,0 +1,74 @@
+```python
+from typing import NamedTuple
+
+type Node = tuple[str, tuple[int, ...]]  # (operator or leaf name, child IDs)
+
+class Cost(NamedTuple):
+    dag_nodes: int
+    tree_nodes: int
+    dag_bits: int
+    tree_bits: int
+
+class DAG:
+    def __init__(self) -> None:
+        self.nodes: dict[int, Node] = {}  # insertion order is topological
+        self.ids: dict[Node, int] = {}    # hash-consing table
+        self.next_id = 0                  # IDs are never reused
+
+    def mk(self, op: str, *kids: int) -> int:
+        if any(k not in self.nodes for k in kids):
+            raise KeyError("dead or unknown child")
+        node = (op, kids)
+        if (i := self.ids.get(node)) is None:
+            i, self.next_id = self.next_id, self.next_id + 1
+            self.nodes[i], self.ids[node] = node, i
+        return i
+
+    def live(self, *roots: int) -> list[int]:
+        """Reachable IDs, children before parents."""
+        seen = set(roots)
+        if missing := seen - self.nodes.keys():
+            raise KeyError(missing)
+        for i in reversed(self.nodes):  # one reverse topological mark pass
+            if i in seen:
+                seen.update(self.nodes[i][1])
+        return [i for i in self.nodes if i in seen]
+
+    def gc(self, *roots: int) -> int:
+        dead = self.nodes.keys() - set(self.live(*roots))
+        for i in dead:
+            del self.ids[self.nodes.pop(i)]
+        return len(dead)
+
+    def cost(self, root: int) -> Cost:
+        order = self.live(root)
+        size: dict[int, int] = {}
+        for i in order:  # exact bigint sizes, no tree expansion
+            size[i] = 1 + sum(size[k] for k in self.nodes[i][1])
+        symbols = {(self.nodes[i][0], len(self.nodes[i][1])) for i in order}
+        head = (len(symbols) - 1).bit_length()  # bits per symbol
+        ref = (len(order) - 1).bit_length()     # bits per DAG edge
+        edges = sum(len(self.nodes[i][1]) for i in order)
+        n, t = len(order), size[root]
+        return Cost(n, t, head * n + ref * edges, head * t)
+```
+
+The 5-line check:
+
+```python
+d = DAG(); x, y = d.mk("x"), d.mk("y")
+a, b = d.mk("+", x, y), d.mk("+", x, y); r = d.mk("*", a, b); d.mk("neg", r)
+assert a == b and d.gc(r) == 1 and len(d.nodes) == 4
+c = d.cost(r)
+assert c.dag_nodes == 4 < c.tree_nodes == 7 and (c.dag_bits, c.tree_bits) == (16, 14)
+```
+
+**Bit model.** The counts are exact for this encoding:
+- Each node or occurrence pays a fixed-width symbol code.
+- Each DAG edge also pays a fixed-width reference.
+- The tree uses prefix order, so it needs no references.
+- The symbol table and stream length are excluded.
+
+**Sharing does not always save bits.** In the check, the DAG has fewer nodes (4 vs 7) but costs more bits (16 vs 14), because references have a price. It wins once enough repeated structure outweighs that overhead.
+
+**Identity is syntactic.** `+(x, y)` and `+(y, x)` get different IDs. I had no way to execute code here, so I checked the assertions by hand only.

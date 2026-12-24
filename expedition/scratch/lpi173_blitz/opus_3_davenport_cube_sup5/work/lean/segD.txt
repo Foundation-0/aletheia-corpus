@@ -1,0 +1,169 @@
+theorem rank3_3d_min4_bound_and_lock {m1 m2 m3 x1 y1 z1 x2 y2 z2 x3 y3 z3 x4 y4 z4 a1 a2 a3 a4 : Int}
+    (hm1 : 2 ≤ m1) (hm2 : m1 ≤ m2) (hm3 : m2 ≤ m3)
+    (hb1 : InBox3 m1 m2 m3 x1 y1 z1) (hb2 : InBox3 m1 m2 m3 x2 y2 z2)
+    (hb3 : InBox3 m1 m2 m3 x3 y3 z3) (hb4 : InBox3 m1 m2 m3 x4 y4 z4)
+    (ha1 : 0 < a1) (ha2 : 0 < a2) (ha3 : 0 < a3) (ha4 : 0 < a4)
+    (hz : ZeroSum4_3D x1 y1 z1 x2 y2 z2 x3 y3 z3 x4 y4 z4 a1 a2 a3 a4)
+    (hmin : Minimal4_3D x1 y1 z1 x2 y2 z2 x3 y3 z3 x4 y4 z4 a1 a2 a3 a4)
+    (hdet : det3 x1 y1 z1 x2 y2 z2 x3 y3 z3 ≠ 0) :
+    a1 + a2 + a3 + a4 ≤ Ceiling3D m1 m2 m3 ∧
+    (a1 + a2 + a3 + a4 = Ceiling3D m1 m2 m3 →
+      IsChiralCeilSet m1 m2 m3 (x1, y1, z1) (x2, y2, z2) (x3, y3, z3) (x4, y4, z4) ∧
+      Box3DAttainsCeiling m1 m2 m3) := by
+  obtain ⟨p1, p2, p3, p4, hbez⟩ := minimal4_3d_bezout ha1 ha2 ha3 ha4 hz hmin
+  let D1 := det3 x2 y2 z2 x3 y3 z3 x4 y4 z4
+  let D2 := -det3 x1 y1 z1 x3 y3 z3 x4 y4 z4
+  let D3 := det3 x1 y1 z1 x2 y2 z2 x4 y4 z4
+  let D4 := -det3 x1 y1 z1 x2 y2 z2 x3 y3 z3
+  obtain ⟨hp1, hp2, hp3⟩ := cramer4_3d_prop hz
+  change D1 * a4 = D4 * a1 at hp1
+  change D2 * a4 = D4 * a2 at hp2
+  change D3 * a4 = D4 * a3 at hp3
+  let g := p1 * D1 + p2 * D2 + p3 * D3 + p4 * D4
+  have hD4 : D4 = g * a4 := by
+    have h1 : D4 = D4 * (p1 * a1 + p2 * a2 + p3 * a3 + p4 * a4) := by rw [hbez]; omega
+    dsimp [g]; clear hmin; grind
+  have hD1 : D1 = g * a1 := by
+    rcases Int.mul_eq_zero.1 (show a4 * (D1 - g * a1) = 0 by clear hmin; grind) with h | h <;> omega
+  have hD2 : D2 = g * a2 := by
+    rcases Int.mul_eq_zero.1 (show a4 * (D2 - g * a2) = 0 by clear hmin; grind) with h | h <;> omega
+  have hD3 : D3 = g * a3 := by
+    rcases Int.mul_eq_zero.1 (show a4 * (D3 - g * a3) = 0 by clear hmin; grind) with h | h <;> omega
+  have hvol_eq : vol6 x1 y1 z1 x2 y2 z2 x3 y3 z3 x4 y4 z4 = g * (a1 + a2 + a3 + a4) := by
+    have hsum : D1 + D2 + D3 + D4 = vol6 x1 y1 z1 x2 y2 z2 x3 y3 z3 x4 y4 z4 := (cramer4_3d _ _ _ _ _ _ _ _ _ _ _ _).2.2.2
+    clear hmin; grind
+  have hgne : g ≠ 0 := by intro h0; rw [h0] at hD4; simp at hD4; dsimp [D4] at hD4; omega
+  have h8lt : 8 * m1 * m2 * m3 < Ceiling3D m1 m2 m3 := by
+    dsimp [Ceiling3D]
+    have := Int.mul_pos (Int.mul_pos (show 0 < 2 * m1 - 1 by omega) (show 0 < 2 * m2 - 1 by omega)) (show 0 < 2 * m3 - 1 by omega)
+    omega
+  by_cases hg1 : g = 1 ∨ g = -1
+  · -- g = ±1: must have at least one non-extreme x, y, and z!
+    have hx_sh : (-(m1 - 1) ≤ x1 ∧ x1 ≤ m1 - 1) ∨ (-(m1 - 1) ≤ x2 ∧ x2 ≤ m1 - 1) ∨
+                 (-(m1 - 1) ≤ x3 ∧ x3 ≤ m1 - 1) ∨ (-(m1 - 1) ≤ x4 ∧ x4 ≤ m1 - 1) := by
+      by_cases h1 : -(m1 - 1) ≤ x1 ∧ x1 ≤ m1 - 1
+      · exact Or.inl h1
+      · by_cases h2 : -(m1 - 1) ≤ x2 ∧ x2 ≤ m1 - 1
+        · exact Or.inr (Or.inl h2)
+        · by_cases h3 : -(m1 - 1) ≤ x3 ∧ x3 ≤ m1 - 1
+          · exact Or.inr (Or.inr (Or.inl h3))
+          · by_cases h4 : -(m1 - 1) ≤ x4 ∧ x4 ≤ m1 - 1
+            · exact Or.inr (Or.inr (Or.inr h4))
+            · exfalso
+              have e1 : m1 ∣ x1 := by rcases hb1 with ⟨a, b, _⟩; by_cases h : x1 = m1; exact ⟨1, by omega⟩; exact ⟨-1, by omega⟩
+              have e2 : m1 ∣ x2 := by rcases hb2 with ⟨a, b, _⟩; by_cases h : x2 = m1; exact ⟨1, by omega⟩; exact ⟨-1, by omega⟩
+              have e3 : m1 ∣ x3 := by rcases hb3 with ⟨a, b, _⟩; by_cases h : x3 = m1; exact ⟨1, by omega⟩; exact ⟨-1, by omega⟩
+              have e4 : m1 ∣ x4 := by rcases hb4 with ⟨a, b, _⟩; by_cases h : x4 = m1; exact ⟨1, by omega⟩; exact ⟨-1, by omega⟩
+              rcases e1 with ⟨k1, hk1⟩; rcases e2 with ⟨k2, hk2⟩; rcases e3 with ⟨k3, hk3⟩; rcases e4 with ⟨k4, hk4⟩
+              have hd_det : ∀ (a b c ya za yb zb yc zc : Int),
+                  m1 ∣ det3 (m1 * a) ya za (m1 * b) yb zb (m1 * c) yc zc := by
+                intro a b c ya za yb zb yc zc
+                refine ⟨a * (yb * zc - zb * yc) - ya * (b * zc - zb * c) + za * (b * yc - yb * c), ?_⟩
+                dsimp [det3]; clear hmin; grind
+              have hd1 : m1 ∣ D1 := by dsimp [D1]; rw [hk2, hk3, hk4]; exact hd_det ..
+              have hd2 : m1 ∣ D2 := by dsimp [D2]; rw [hk1, hk3, hk4]; exact Int.dvd_neg.2 (hd_det ..)
+              have hd3 : m1 ∣ D3 := by dsimp [D3]; rw [hk1, hk2, hk4]; exact hd_det ..
+              have hd4 : m1 ∣ D4 := by dsimp [D4]; rw [hk1, hk2, hk3]; exact Int.dvd_neg.2 (hd_det ..)
+              rcases hd1 with ⟨q1, hq1⟩; rcases hd2 with ⟨q2, hq2⟩; rcases hd3 with ⟨q3, hq3⟩; rcases hd4 with ⟨q4, hq4⟩
+              have hdg : m1 ∣ g := ⟨p1 * q1 + p2 * q2 + p3 * q3 + p4 * q4, by dsimp [g]; clear hmin; grind⟩
+              have hd1' : m1 ∣ 1 := by
+                rcases hg1 with h1 | h1
+                · rw [h1] at hdg; exact hdg
+                · rw [h1] at hdg; exact Int.dvd_neg.1 hdg
+              have := Int.le_of_dvd (by omega) hd1'; omega
+    have hy_sh : (-(m2 - 1) ≤ y1 ∧ y1 ≤ m2 - 1) ∨ (-(m2 - 1) ≤ y2 ∧ y2 ≤ m2 - 1) ∨
+                 (-(m2 - 1) ≤ y3 ∧ y3 ≤ m2 - 1) ∨ (-(m2 - 1) ≤ y4 ∧ y4 ≤ m2 - 1) := by
+      by_cases h1 : -(m2 - 1) ≤ y1 ∧ y1 ≤ m2 - 1
+      · exact Or.inl h1
+      · by_cases h2 : -(m2 - 1) ≤ y2 ∧ y2 ≤ m2 - 1
+        · exact Or.inr (Or.inl h2)
+        · by_cases h3 : -(m2 - 1) ≤ y3 ∧ y3 ≤ m2 - 1
+          · exact Or.inr (Or.inr (Or.inl h3))
+          · by_cases h4 : -(m2 - 1) ≤ y4 ∧ y4 ≤ m2 - 1
+            · exact Or.inr (Or.inr (Or.inr h4))
+            · exfalso
+              have e1 : m2 ∣ y1 := by rcases hb1 with ⟨_, _, a, b, _⟩; by_cases h : y1 = m2; exact ⟨1, by omega⟩; exact ⟨-1, by omega⟩
+              have e2 : m2 ∣ y2 := by rcases hb2 with ⟨_, _, a, b, _⟩; by_cases h : y2 = m2; exact ⟨1, by omega⟩; exact ⟨-1, by omega⟩
+              have e3 : m2 ∣ y3 := by rcases hb3 with ⟨_, _, a, b, _⟩; by_cases h : y3 = m2; exact ⟨1, by omega⟩; exact ⟨-1, by omega⟩
+              have e4 : m2 ∣ y4 := by rcases hb4 with ⟨_, _, a, b, _⟩; by_cases h : y4 = m2; exact ⟨1, by omega⟩; exact ⟨-1, by omega⟩
+              rcases e1 with ⟨k1, hk1⟩; rcases e2 with ⟨k2, hk2⟩; rcases e3 with ⟨k3, hk3⟩; rcases e4 with ⟨k4, hk4⟩
+              have hd_det : ∀ (xa a za xb b zb xc c zc : Int),
+                  m2 ∣ det3 xa (m2 * a) za xb (m2 * b) zb xc (m2 * c) zc := by
+                intro xa a za xb b zb xc c zc
+                refine ⟨xa * (b * zc - zb * c) - a * (xb * zc - zb * xc) + za * (xb * c - b * xc), ?_⟩
+                dsimp [det3]; clear hmin; grind
+              have hd1 : m2 ∣ D1 := by dsimp [D1]; rw [hk2, hk3, hk4]; exact hd_det ..
+              have hd2 : m2 ∣ D2 := by dsimp [D2]; rw [hk1, hk3, hk4]; exact Int.dvd_neg.2 (hd_det ..)
+              have hd3 : m2 ∣ D3 := by dsimp [D3]; rw [hk1, hk2, hk4]; exact hd_det ..
+              have hd4 : m2 ∣ D4 := by dsimp [D4]; rw [hk1, hk2, hk3]; exact Int.dvd_neg.2 (hd_det ..)
+              rcases hd1 with ⟨q1, hq1⟩; rcases hd2 with ⟨q2, hq2⟩; rcases hd3 with ⟨q3, hq3⟩; rcases hd4 with ⟨q4, hq4⟩
+              have hdg : m2 ∣ g := ⟨p1 * q1 + p2 * q2 + p3 * q3 + p4 * q4, by dsimp [g]; clear hmin; grind⟩
+              have hd1' : m2 ∣ 1 := by
+                rcases hg1 with h1 | h1
+                · rw [h1] at hdg; exact hdg
+                · rw [h1] at hdg; exact Int.dvd_neg.1 hdg
+              have := Int.le_of_dvd (by omega) hd1'; omega
+    have hz_sh : (-(m3 - 1) ≤ z1 ∧ z1 ≤ m3 - 1) ∨ (-(m3 - 1) ≤ z2 ∧ z2 ≤ m3 - 1) ∨
+                 (-(m3 - 1) ≤ z3 ∧ z3 ≤ m3 - 1) ∨ (-(m3 - 1) ≤ z4 ∧ z4 ≤ m3 - 1) := by
+      by_cases h1 : -(m3 - 1) ≤ z1 ∧ z1 ≤ m3 - 1
+      · exact Or.inl h1
+      · by_cases h2 : -(m3 - 1) ≤ z2 ∧ z2 ≤ m3 - 1
+        · exact Or.inr (Or.inl h2)
+        · by_cases h3 : -(m3 - 1) ≤ z3 ∧ z3 ≤ m3 - 1
+          · exact Or.inr (Or.inr (Or.inl h3))
+          · by_cases h4 : -(m3 - 1) ≤ z4 ∧ z4 ≤ m3 - 1
+            · exact Or.inr (Or.inr (Or.inr h4))
+            · exfalso
+              have e1 : m3 ∣ z1 := by rcases hb1 with ⟨_, _, _, _, a, b⟩; by_cases h : z1 = m3; exact ⟨1, by omega⟩; exact ⟨-1, by omega⟩
+              have e2 : m3 ∣ z2 := by rcases hb2 with ⟨_, _, _, _, a, b⟩; by_cases h : z2 = m3; exact ⟨1, by omega⟩; exact ⟨-1, by omega⟩
+              have e3 : m3 ∣ z3 := by rcases hb3 with ⟨_, _, _, _, a, b⟩; by_cases h : z3 = m3; exact ⟨1, by omega⟩; exact ⟨-1, by omega⟩
+              have e4 : m3 ∣ z4 := by rcases hb4 with ⟨_, _, _, _, a, b⟩; by_cases h : z4 = m3; exact ⟨1, by omega⟩; exact ⟨-1, by omega⟩
+              rcases e1 with ⟨k1, hk1⟩; rcases e2 with ⟨k2, hk2⟩; rcases e3 with ⟨k3, hk3⟩; rcases e4 with ⟨k4, hk4⟩
+              have hd_det : ∀ (xa ya a xb yb b xc yc c : Int),
+                  m3 ∣ det3 xa ya (m3 * a) xb yb (m3 * b) xc yc (m3 * c) := by
+                intro xa ya a xb yb b xc yc c
+                refine ⟨xa * (yb * c - b * yc) - ya * (xb * c - b * xc) + a * (xb * yc - yb * xc), ?_⟩
+                dsimp [det3]; clear hmin; grind
+              have hd1 : m3 ∣ D1 := by dsimp [D1]; rw [hk2, hk3, hk4]; exact hd_det ..
+              have hd2 : m3 ∣ D2 := by dsimp [D2]; rw [hk1, hk3, hk4]; exact Int.dvd_neg.2 (hd_det ..)
+              have hd3 : m3 ∣ D3 := by dsimp [D3]; rw [hk1, hk2, hk4]; exact hd_det ..
+              have hd4 : m3 ∣ D4 := by dsimp [D4]; rw [hk1, hk2, hk3]; exact Int.dvd_neg.2 (hd_det ..)
+              rcases hd1 with ⟨q1, hq1⟩; rcases hd2 with ⟨q2, hq2⟩; rcases hd3 with ⟨q3, hq3⟩; rcases hd4 with ⟨q4, hq4⟩
+              have hdg : m3 ∣ g := ⟨p1 * q1 + p2 * q2 + p3 * q3 + p4 * q4, by dsimp [g]; clear hmin; grind⟩
+              have hd1' : m3 ∣ 1 := by
+                rcases hg1 with h1 | h1
+                · rw [h1] at hdg; exact hdg
+                · rw [h1] at hdg; exact Int.dvd_neg.1 hdg
+              have := Int.le_of_dvd (by omega) hd1'; omega
+    obtain ⟨hvl, hvu, hveq⟩ := vol6_shifted_bound_and_eq hm1 (by omega) (by omega) hb1 hb2 hb3 hb4 hx_sh hy_sh hz_sh
+    have hle_ceil : a1 + a2 + a3 + a4 ≤ Ceiling3D m1 m2 m3 := by
+      rcases hg1 with h1 | h1
+      · rw [h1, Int.one_mul] at hvol_eq; omega
+      · rw [h1] at hvol_eq
+        have : (-1 : Int) * (a1 + a2 + a3 + a4) = -(a1 + a2 + a3 + a4) := by omega
+        omega
+    refine ⟨hle_ceil, fun heq => ?_⟩
+    have hchiral : IsChiralCeilSet m1 m2 m3 (x1, y1, z1) (x2, y2, z2) (x3, y3, z3) (x4, y4, z4) := by
+      apply hveq
+      rcases hg1 with h1 | h1
+      · rw [h1, Int.one_mul] at hvol_eq; exact Or.inl (by omega)
+      · rw [h1] at hvol_eq
+        have : (-1 : Int) * (a1 + a2 + a3 + a4) = -(a1 + a2 + a3 + a4) := by omega
+        exact Or.inr (by omega)
+    have hprim : ∃ q1 q2 q3 q4 : Int, q1 * D1 + q2 * D2 + q3 * D3 + q4 * D4 = 1 := by
+      rcases hg1 with h1 | h1
+      · exact ⟨p1, p2, p3, p4, h1⟩
+      · exact ⟨-p1, -p2, -p3, -p4, by dsimp [g] at h1; clear hmin; grind⟩
+    exact ⟨hchiral, chiral_prim_imp_attains hchiral hprim⟩
+  · -- |g| ≥ 2: vol6 ≤ 16*m1*m2*m3 implies L ≤ 8*m1*m2*m3 < Ceiling3D!
+    obtain ⟨hvl, hvu⟩ := vol6_abs_le_16M (by omega) (by omega) (by omega) hb1 hb2 hb3 hb4
+    have hle8 : a1 + a2 + a3 + a4 ≤ 8 * m1 * m2 * m3 := by
+      have h16 : 16 * m1 * m2 * m3 = 2 * (8 * m1 * m2 * m3) := by clear hmin; grind
+      by_cases hgpos : 2 ≤ g
+      · have := Int.mul_le_mul_of_nonneg_right hgpos (show 0 ≤ a1 + a2 + a3 + a4 by omega); omega
+      · have hgneg : 2 ≤ -g := by omega
+        have := Int.mul_le_mul_of_nonneg_right hgneg (show 0 ≤ a1 + a2 + a3 + a4 by omega)
+        have : (-g) * (a1 + a2 + a3 + a4) = -(g * (a1 + a2 + a3 + a4)) := Int.neg_mul g _
+        omega
+    exact ⟨by omega, fun heq => by omega⟩
+

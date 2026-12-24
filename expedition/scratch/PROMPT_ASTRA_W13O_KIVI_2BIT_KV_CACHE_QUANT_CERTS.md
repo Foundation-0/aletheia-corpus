@@ -1,0 +1,24 @@
+# Exact Certificate & AVX-512F Verification Engine: `Moissanite-Labs/kivi-2bit-kv-cache-quant-certs`
+
+Build, verify, and publish a brand-new, self-contained **public Apache-2.0** repository for exact asymmetric 2-bit KV-cache quantization certificates and bit-exact SIMD kernels:
+- GitHub repo: **`Moissanite-Labs/kivi-2bit-kv-cache-quant-certs`** (create publicly under `Moissanite-Labs` with `gh repo create Moissanite-Labs/kivi-2bit-kv-cache-quant-certs --public --description "Exact rational certificates and AVX-512F verification kernels for asymmetric 2-bit KV-cache quantization, per-channel Key vs per-token Value error bounds, and residual-window exactness"`).
+- Local workspace: `[REDACTED_SECRET:unix_home_path]/Projects/kivi-2bit-kv-cache-quant-certs`
+
+## Core ML Systems Certificate Domains (Exact `int`/`fractions.Fraction` Oracle — ZERO Floats in Proofs!)
+1. **Exact Asymmetric 2-Bit Uniform Quantizer Geometry (`0, 1, 2, 3` Grid):**
+   - Exact asymmetric $B$-bit ($B=2$, $2^B-1=3$) quantization operator $Q(x) = z + s \cdot \operatorname{clamp}(\operatorname{round}((x-z)/s), 0, 3)$ with $z = \min(x)$, $s = (\max(x)-\min(x))/3$, proving exact worst-case point error $|Q(x)-x| \le s/2 = (\max-\min)/6$, exact zero-error endpoint preservation $Q(\min)=\min, Q(\max)=\max$, and exact tightness at midpoints $z + (k + 1/2)s$.
+   - Exact **Per-Channel Key vs Per-Token Key Separation Theorem**: construct exact Key cache matrices $K \in \mathbb{Q}^{T \times d}$ with persistent channel-wise outliers (matching real RoPE transformer Key distributions) and prove exact closed-form rational error separation where per-channel 2-bit Key quantization achieves `0` error (or $\ll$ error) while per-token 2-bit Key quantization suffers an unbounded $\Theta(M)$ error blowup on non-outlier channels!
+   - Exact **Per-Token Value vs Per-Channel Value Separation Theorem**: prove why Value cache quantization must operate per-token (each token's attention output is an exact convex combination $\sum_t \alpha_t V_t$, so per-token error satisfies exact attention-weighted bound $\|\sum_t \alpha_t (\hat{V}_t - V_t)\|_\infty \le \frac{1}{6} \sum_t \alpha_t \operatorname{span}(V_t)$ without needing cross-token buffering of $V$).
+2. **Exact Residual-Window Exactness, Group-Size Memory Compression & Attention-Logit Error Bound:**
+   - Exact rational KV-cache memory compression ratio for group size $G$, residual length $R$, sequence length $T$, and `binary16` metadata (`scale`, `zero_point`): exact rational bytes-per-element $\mathrm{bpe}(G,R,T)$ showing the exact overhead crossover where small $G$ or large $R/T$ degrades compression below the asymptotic `2 + 32/G` bits-per-element ceiling!
+   - Exact **Attention-Logit Perturbation Bound**: prove $|\langle q, \hat{k}_t - k_t \rangle| \le \frac{1}{2} \sum_{j=1}^d |q_j| s_{K,j}$ with sharp equality witness, AND construct an explicit counterexample where naive per-token Key quantization flips the argmax attended token whereas per-channel Key quantization preserves the exact argmax!
+3. **Exact `binary16`/`binary32` Scale/Zero-Point Drift Witness & Strict C11 + ASan/UBSan + Scalar / AVX2 / AVX-512F Engine:**
+   - Demonstrate an explicit `binary16` scale rounding witness where $\hat{z} + 3 \hat{s}$ overshoots or collapses the quantization bin boundaries relative to the exact rational operator.
+   - Implement packed 2-bit (4 codes per byte) Key-cache dequantize-and-dot (`q · K_hat`) and Value-cache weighted accumulation kernels in strict C11 with Scalar (`-fno-tree-vectorize`), AVX2, and AVX-512F integer/scaled-integer exact paths.
+   - Prove **0 differing bits** across Scalar, AVX2, and AVX-512F against the exact integer/rational oracle over thousands of KV blocks, kill `100%` of injected Python and native mutations, and benchmark 7-trial CPU-time medians (`OMP_NUM_THREADS=1`).
+
+## Mandatory Build, Audit & Publishing Hygiene
+- `Makefile` with `make check` running: exact Python certificate generator + verifier in all 3 strict modes (`python3 -I -B`, `python3 -I -O -B`, `python3 -I -B -W error`), `SHA256SUMS` byte-exact regeneration check, strict C11 + ASan + UBSan build & bit-exact SIMD + mutation suite, and 7-trial benchmark.
+- Clean `README.md` (natural British technical prose, **0 internal IDs**, **0 host paths**, **0 model/vendor/CLI names**, `WEIGHTS=0`, Apache-2.0 `LICENSE`).
+- Push clean `main` to `Moissanite-Labs/kivi-2bit-kv-cache-quant-certs`, verify in a fresh anonymous `/tmp` clone (`make check` with `OMP_NUM_THREADS=1`), remove `/tmp` clone, and pass `aletheia audit-check` cleanly (`0` bare assertions, `0` warnings, `0` `__pycache__`, `0` leaks).
+- Write a `<=20`-line receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_ASTRA_W13O_KIVI_2BIT_KV_CACHE_QUANT_CERTS_DEC12.md` with repo URL, remote SHA, exact theorem/counterexample counts, mutation kill counts, SIMD speedups, and `audit-check` verdict.

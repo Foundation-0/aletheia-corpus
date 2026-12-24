@@ -1,0 +1,163 @@
+--- a/scripts/ext_worker_run.py
++++ b/scripts/ext_worker_run.py
+@@ -18,8 +18,11 @@
+   flags for muse/hermes/commandcode; muse keeps its OS sandbox).
+ * On exit prints ONLY a bounded <=18-line / <=1,800 B summary: exit code,
+   elapsed seconds, artifact SHA-256 prefixes and the concise receipt text.
++* For `--cli claude`, audits `message.model` in the stream-json log and prints one
++  `claude_models:` row (SOP-26); `--fail-on-fallback` turns a silent fallback into rc=4.
+ 
+-Exit codes: worker rc | 2 usage/routing guard | 3 H4 blocked | 4 expected artifact missing | 5 ext-cli pool full | 124 timeout.
++Exit codes: worker rc | 2 usage/routing guard | 3 H4 blocked | 4 expected artifact missing or
++`--fail-on-fallback` tripped | 5 ext-cli pool full | 124 timeout.
+ """
+ 
+ from __future__ import annotations
+@@ -66,6 +69,10 @@
+ RETIRED_LUNA_RE = re.compile(r"gpt-[a-z0-9._-]*-luna\b")
+ ANTHROPIC_MODEL_MARKERS = ("claude", "opus", "sonnet", "haiku", "fable")
+ DEVIN_OPAQUE_AUTO_MODELS = ("adaptive",)
++CLAUDE_AUX_PREFIX = "claude-haiku-"
++CLAUDE_SYNTHETIC_MODEL = "<synthetic>"  # Claude Code placeholder for client-side messages; no model served it.
++CLAUDE_DATE_SUFFIX_RE = re.compile(r"-20\d{2}-?\d{2}-?\d{2}")
++MAX_STREAM_LINE = 16 * 1024 * 1024
+ COMMANDCODE_MARKUP_MARKERS = ("-ultrafast", "-ultraspeed", "-fast", "max-prime", "highspeed", "flashx")
+ 
+ 
+@@ -447,6 +454,110 @@
+     return plain[-8:] if plain else ["(no final result found in log)"]
+ 
+ 
++def _norm_claude_model(model: str) -> str:
++    """Lowercase, drop a context-window tag such as `[1m]`, and keep the ID safe for a one-line receipt."""
++    m = re.sub(r"\[[^\]]*\]$", "", model.strip().lower())
++    return re.sub(r"[^a-z0-9._:@/<>-]", "?", m)[:96]
++
++
++def _same_claude_model(a: str, b: str) -> bool:
++    """Equal IDs, or one is exactly the other plus a snapshot date (two different dates do not match)."""
++    short, long = sorted((a, b), key=len)
++    return long.startswith(short) and (
++        len(long) == len(short) or CLAUDE_DATE_SUFFIX_RE.fullmatch(long[len(short):]) is not None
++    )
++
++
++def audit_claude_stream_models(log_path: Path, requested_model: str) -> dict[str, Any]:
++    """Compare every `message.model` in a Claude stream-json log with the requested model.
++
++    `models_seen` maps model -> number of stream events (one API turn can emit several);
++    `seq` lists `[line, model]` at each change of model. Line numbers are 1-indexed.
++    Haiku helpers (unless Haiku was requested) and client-side synthetic messages are
++    recorded but never count as a fallback. A short alias such as `opus` is resolved
++    through the model named by the stream's first init event.
++    """
++    requested = _norm_claude_model(requested_model)
++    target = requested
++    alias = not requested.startswith("claude-")
++    models_seen: dict[str, int] = {}
++    seq: list[list[Any]] = []
++    fallback_models: list[str] = []
++    first_fallback_line: int | None = None
++    primary_events = 0
++    skipped_lines = 0
++    try:
++        with open(log_path, "rb") as handle:
++            lineno = 0
++            while raw := handle.readline(MAX_STREAM_LINE):
++                lineno += 1
++                if len(raw) == MAX_STREAM_LINE and not raw.endswith(b"\n"):
++                    while (rest := handle.readline(MAX_STREAM_LINE)) and not rest.endswith(b"\n"):
++                        pass
++                    skipped_lines += 1
++                    continue
++                if not raw.strip():
++                    continue
++                try:
++                    obj = json.loads(raw.decode("utf-8", "replace"))
++                except (ValueError, RecursionError):
++                    skipped_lines += 1
++                    continue
++                if not isinstance(obj, dict):
++                    continue
++                if alias and obj.get("type") == "system" and obj.get("subtype") == "init":
++                    init_model = obj.get("model")
++                    if isinstance(init_model, str) and init_model.strip():
++                        target, alias = _norm_claude_model(init_model), False
++                message = obj.get("message")
++                served = message.get("model") if isinstance(message, dict) else None
++                if not isinstance(served, str) or not served.strip():
++                    continue
++                model = _norm_claude_model(served)
++                models_seen[model] = models_seen.get(model, 0) + 1
++                if not seq or seq[-1][1] != model:
++                    seq.append([lineno, model])
++                if model == CLAUDE_SYNTHETIC_MODEL:
++                    continue
++                if model.startswith(CLAUDE_AUX_PREFIX) and "haiku" not in target:
++                    continue
++                primary_events += 1
++                if not _same_claude_model(model, target):
++                    if first_fallback_line is None:
++                        first_fallback_line = lineno
++                    if model not in fallback_models:
++                        fallback_models.append(model)
++    except OSError:
++        pass  # Unreadable log: report what was seen; the summary body already flags the log.
++    return {
++        "requested_model": requested,
++        "models_seen": models_seen,
++        "seq": seq,
++        "primary_events": primary_events,
++        "silent_fallback": bool(fallback_models),
++        "first_fallback_line": first_fallback_line,
++        "fallback_models": fallback_models,
++        "skipped_lines": skipped_lines,
++    }
++
++
++def claude_models_row(audit: dict[str, Any]) -> str | None:
++    """One receipt row (<= LINE_COLS) for the audit, or None when the log named no model."""
++    if not audit["models_seen"]:
++        return None
++    # `claude-` is dropped inside counts only, so typical rows fit LINE_COLS unclipped.
++    counts = ",".join(f"{m.removeprefix('claude-')}:{n}" for m, n in audit["models_seen"].items())
++    requested = audit["requested_model"]
++    if audit["silent_fallback"]:
++        row = (f"claude_models: SILENT_FALLBACK_DETECTED requested={requested} "
++               f"served={','.join(audit['fallback_models'])} first_line={audit['first_fallback_line']} counts={counts}")
++    elif audit["primary_events"]:
++        row = f"claude_models: pure={requested} counts={counts}"
++    else:  # Only helper/synthetic events: nothing shows the requested model ever answered.
++        row = f"claude_models: UNVERIFIED requested={requested} counts={counts}"
++    return row if len(row) <= LINE_COLS else row[:LINE_COLS - 3] + "..."
++
++
+ HOMING_SCRIPT = os.path.join(os.path.expanduser("~"), "Projects", "expedition",
+                              "track-s254-aletheia-micromodels", "m1_homing_cx", "homing_infer.py")
+ HOMING_MODEL_DIR = os.path.join(os.path.expanduser("~"), "hf-releases", "aletheia-micromodels", "m1-homing-cx")
+@@ -536,6 +647,8 @@
+     ap.add_argument("--max-pool-slots", type=int, default=None, help="External CLI ceiling (1..16; env ALETHEIA_EXT_CLI_MAX_SLOTS, default 8).")
+     ap.add_argument("--pool-lock-dir", default="", help="Override external CLI pool lock directory.")
+     ap.add_argument("--read-only", action="store_true")
++    ap.add_argument("--fail-on-fallback", action="store_true",
++                    help="With --cli claude: return rc=4 when rc would be 0 but another model silently served the run.")
+     ap.add_argument("--dry-run", action="store_true")
+     ns = ap.parse_args(argv)
+ 
+@@ -720,8 +833,15 @@
+             line += row + " "
+         if line.strip() != "expect:" and len(header) < 7:
+             header.append(line.rstrip())
++    silent_fallback = False
++    if ns.cli == "claude":
++        audit = audit_claude_stream_models(Path(log_path), effective_model)
++        silent_fallback = audit["silent_fallback"]
++        row = claude_models_row(audit)
++        if row:
++            header.insert(2, row)  # Inserted last so it cannot use up the expect-row budget above.
+     print(bounded_summary(header, body))
+-    if rc == 0 and missing:
++    if rc == 0 and (missing or (ns.fail_on_fallback and silent_fallback)):
+         return 4
+     return rc
+ 

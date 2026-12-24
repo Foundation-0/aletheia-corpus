@@ -1,0 +1,311 @@
+│ scratch/weft528/memory/README.md
+│ @@ -6,8 +6,19 @@
+│
+│  | Pillar | Path | What it does | Status |
+│  |---|---|---|---|
+│ -| Fast weights | [fast_weights/](fast_weights/) | Streaming ridge writes with multi-scale per-head decay and chunk-boundary reads | 2 of 4 outcomes pass |
+│ -| Gauge memory | [py_gauge/](py_gauge/) | Confound controls, barrier-safe pair merging, and a discounted lexical memory | 2 of 4 gates pass |
+│ +| Fast weights | [fast_weights/](fast_weights/) | Streaming ridge writes with multi-scale per-head decay and chunk-boundary reads | Overall FAIL: 2 of 4 documented outcomes, 1 of 4 formal gates |
+│ +| Gauge memory | [py_gauge/](py_gauge/) | Confound controls, barrier-safe pair merging, and a discounted lexical memory | Overall FAIL: 2 of 4 formal gates |
+│ +
+│ +Both pillars overall fail their original promotion criteria. The fast weights receipts
+│ +record 2 of 4 documented outcomes passing, which is 1 of 4 formal gates, not 2 of 4
+│ +formal gates. The gauge memory receipts record 2 of 4 formal gates passing. The
+│ +discounted memory misses both full-document ceilings (English by +0.04149 BPB and code
+│ +by +0.00446 BPB). The unrelated-cache swap still beats an empty cache, so a residual
+│ +generic prior remains and the sliding advantage does not collapse completely.
+│ +
+│ +The green CPU CI checks the implementation against its oracles and cross-checks the
+│ +receipts from three interpreter modes. It is not a full GPU benchmark promotion, a
+│ +fresh live-model run, or a latency replay.
+│
+│  Run both CPU test suites from the repository root:
+│
+│ scratch/weft528/memory/fast_weights/README.md
+│ @@ -20,10 +20,14 @@
+│
+│  ## Verified results
+│
+│ +The receipts record 2 of 4 documented outcomes passing and 1 of 4 formal gates
+│ +passing. The two PASS rows below are documented outcomes, not two passing formal
+│ +gates. This pillar fails its original promotion criteria overall.
+│ +
+│  All numbers are in bits per byte (BPB), where lower is better. The three seeds
+│  are 17, 29, and 43. Positive language-model gains mean lower loss.
+│
+│ -| Benchmark gate | Result | Measured outcome |
+│ +| Documented outcome | Result | Measured outcome |
+│  |---|---|---|
+│  | Isolated multi-scale decay with position encoding kept | PASS | Pure ridge 3.171 to 2.7470 mean BPB, a gain of 0.424 BPB; 2 of 3 seeds clear 2.770 |
+│  | Combined repair with position encoding removed | FAIL | Mean 3.2916 BPB; removing position encoding alone gave 3.5132 BPB |
+│ @@ -31,13 +35,19 @@
+│  | Correlated identifier recall | PASS | 99.49% hybrid against 0.39% windowed attention and 0.86% a recurrent state baseline; 0.43% when definition values are shuffled |
+│  | Mixer forward and backward latency at 8192 tokens | FAIL | Chunk boundary 6.56 ms versus full ridge 22.13 ms, a 3.5x cut; still 1.65x an optimized attention kernel against a 1.35x limit |
+│
+│ -The recall test uses 48 identifiers at cosine similarity 0.80, with queries at
+│ -positions 2049 through 4095 and 24576 queries per seed. The latency gap remains
+│ -because the chunk loop launches from Python even though it uses roughly eight
+│ -times fewer arithmetic operations than full attention. No trained weights are
+│ -included (`WEIGHTS=0`).
+│ +The isolated decay and correlated identifier recall results stand as recorded; the
+│ +overall promotion verdict still fails. The recall test uses 48 identifiers at cosine
+│ +similarity 0.80, with queries at positions 2049 through 4095 and 24576 queries per
+│ +seed. The latency gap remains because the chunk loop launches from Python even though
+│ +it uses roughly eight times fewer arithmetic operations than full attention. No
+│ +trained weights are included (`WEIGHTS=0`).
+│
+│  ## Checks
+│ +
+│ +The green CPU CI runs these three interpreter modes. It checks the implementation
+│ +against its explicit oracle, prefix causality, planted faults, and receipt values.
+│ +It does not rerun the language-model benchmark or the latency measurements, so it is
+│ +not a full GPU benchmark promotion.
+│
+│  ```bash
+│  CUDA_VISIBLE_DEVICES="" python3 -I -B test_fast_weights.py
+│ scratch/weft528/memory/fast_weights/README.md
+│ @@ -21,8 +21,8 @@
+│  ## Verified results
+│
+│  The receipts record 2 of 4 documented outcomes passing and 1 of 4 formal gates
+│ -passing. The two PASS rows below are documented outcomes, not two passing formal
+│ -gates. This pillar fails its original promotion criteria overall.
+│ +passing. Both PASS rows below are documented outcomes. This pillar fails its original
+│ +promotion criteria overall.
+│
+│  All numbers are in bits per byte (BPB), where lower is better. The three seeds
+│  are 17, 29, and 43. Positive language-model gains mean lower loss.
+│ scratch/weft528/memory/fast_weights/README.md
+│ @@ -35,9 +35,7 @@
+│  | Correlated identifier recall | PASS | 99.49% hybrid against 0.39% windowed attention and 0.86% a recurrent state baseline; 0.43% when definition values are shuffled |
+│  | Mixer forward and backward latency at 8192 tokens | FAIL | Chunk boundary 6.56 ms versus full ridge 22.13 ms, a 3.5x cut; still 1.65x an optimized attention kernel against a 1.35x limit |
+│
+│ -The isolated decay and correlated identifier recall results stand as recorded; the
+│ -overall promotion verdict still fails. The recall test uses 48 identifiers at cosine
+│ -similarity 0.80, with queries at positions 2049 through 4095 and 24576 queries per
+│ +The recall test uses 48 identifiers at cosine similarity 0.80, with queries at positions 2049 through 4095 and 24576 queries per
+│  seed. The latency gap remains because the chunk loop launches from Python even though
+│  it uses roughly eight times fewer arithmetic operations than full attention. No
+│  trained weights are included (`WEIGHTS=0`).
+│ scratch/weft528/memory/fast_weights/README.md
+│ @@ -35,8 +35,8 @@
+│  | Correlated identifier recall | PASS | 99.49% hybrid against 0.39% windowed attention and 0.86% a recurrent state baseline; 0.43% when definition values are shuffled |
+│  | Mixer forward and backward latency at 8192 tokens | FAIL | Chunk boundary 6.56 ms versus full ridge 22.13 ms, a 3.5x cut; still 1.65x an optimized attention kernel against a 1.35x limit |
+│
+│ -The recall test uses 48 identifiers at cosine similarity 0.80, with queries at positions 2049 through 4095 and 24576 queries per
+│ -seed. The latency gap remains because the chunk loop launches from Python even though
+│ +The recall test uses 48 identifiers at cosine similarity 0.80, with queries at
+│ +positions 2049 through 4095 and 24576 queries per seed. The latency gap remains because the chunk loop launches from Python even though
+│  it uses roughly eight times fewer arithmetic operations than full attention. No
+│  trained weights are included (`WEIGHTS=0`).
+│
+│ scratch/weft528/memory/fast_weights/README.md
+│ @@ -36,7 +36,8 @@
+│  | Mixer forward and backward latency at 8192 tokens | FAIL | Chunk boundary 6.56 ms versus full ridge 22.13 ms, a 3.5x cut; still 1.65x an optimized attention kernel against a 1.35x limit |
+│
+│  The recall test uses 48 identifiers at cosine similarity 0.80, with queries at
+│ -positions 2049 through 4095 and 24576 queries per seed. The latency gap remains because the chunk loop launches from Python even though
+│ +positions 2049 through 4095 and 24576 queries per seed. The latency gap remains
+│ +because the chunk loop launches from Python even though
+│  it uses roughly eight times fewer arithmetic operations than full attention. No
+│  trained weights are included (`WEIGHTS=0`).
+│
+│ scratch/weft528/memory/fast_weights/README.md
+│ @@ -37,9 +37,9 @@
+│
+│  The recall test uses 48 identifiers at cosine similarity 0.80, with queries at
+│  positions 2049 through 4095 and 24576 queries per seed. The latency gap remains
+│ -because the chunk loop launches from Python even though
+│ -it uses roughly eight times fewer arithmetic operations than full attention. No
+│ -trained weights are included (`WEIGHTS=0`).
+│ +because the chunk loop launches from Python even though it uses roughly eight
+│ +times fewer arithmetic operations than full attention. No trained weights are
+│ +included (`WEIGHTS=0`).
+│
+│  ## Checks
+│
+│ scratch/weft528/memory/py_gauge/README.md
+│ @@ -20,6 +20,9 @@
+│  adjacent pair counting, so a merge can never join two symbols across a barrier.
+│
+│  ## Verified results
+│ +
+│ +The receipts record 2 of 4 formal gates passing. This pillar fails its original
+│ +promotion criteria overall.
+│
+│  All numbers are in bits per byte (BPB), where lower is better. English and code
+│  results are given in that order. The three seeds are 17, 29, and 43.
+│ scratch/weft528/memory/py_gauge/README.md
+│ @@ -32,10 +32,11 @@
+│  | Beyond-window confound control | PASS | Sliding cache beats stride-one static window by 0.2396 English and 0.3599 code BPB; an equal-byte unrelated cache swap collapses the sliding advantage to -0.3674 and -0.1444 BPB, leaving 89.80% English and 73.20% code of the gain as document-specific |
+│  | Gauge-safe pair merging | PASS | Translating barriers before pair counting flips the code loss from -0.0766 / -0.0332 to +0.0621 / +0.0217 in both scopes, while English stays +0.0929 / +0.0598 |
+│  | Cold start with discounted memory | FAIL | 2.9595 / 2.3536 BPB versus ceilings of 2.7236 / 2.4565; the tied 2048-unit embedding budget takes 19.59% of the total parameter budget against 69.46% for the static window baseline |
+│ -| Full documents with discounted memory | FAIL | 2.4145 / 1.9755 BPB beats static sliding 2.6965 / 2.4084 and document-scoped merging 2.4779 / 2.0787, with per-document paired p = 8.94e-72 English and p = 1.54e-28 code, but misses the code ceiling 1.971 by 0.0045 BPB and fails the three-seed p < 0.001 gate |
+│ +| Full documents with discounted memory | FAIL | 2.4145 / 1.9755 BPB beats static sliding 2.6965 / 2.4084 and document-scoped merging 2.4779 / 2.0787, with per-document paired p = 8.94e-72 English and p = 1.54e-28 code, but misses both full-document ceilings by +0.04149 English (2.373) and +0.00446 code (1.971) BPB, and fails the three-seed p < 0.001 gate |
+│
+│  The unrelated cache swap still beats an empty cache by 0.0691 English and
+│ -0.1661 code BPB, so only part of the sliding advantage collapses. The paired
+│ +0.1661 code BPB, so the collapse is incomplete and a residual generic prior
+│ +remains (10.20% English and 26.80% code of the sliding gain). The paired
+│  seed test uses two-sided Student t with two degrees of freedom and a critical
+│  value of 31.60. No trained weights are included (`WEIGHTS=0`).
+│
+│ scratch/weft528/memory/py_gauge/README.md
+│ @@ -29,7 +29,7 @@
+│
+│  | Benchmark gate | Result | Measured outcome |
+│  |---|---|---|
+│ -| Beyond-window confound control | PASS | Sliding cache beats stride-one static window by 0.2396 English and 0.3599 code BPB; an equal-byte unrelated cache swap collapses the sliding advantage to -0.3674 and -0.1444 BPB, leaving 89.80% English and 73.20% code of the gain as document-specific |
+│ +| Beyond-window confound control | PASS | Sliding cache beats stride-one static window by 0.2396 English and 0.3599 code BPB; an equal-byte unrelated cache swap removes most of the sliding advantage, leaving 89.80% English and 73.20% code of the gain as document-specific |
+│  | Gauge-safe pair merging | PASS | Translating barriers before pair counting flips the code loss from -0.0766 / -0.0332 to +0.0621 / +0.0217 in both scopes, while English stays +0.0929 / +0.0598 |
+│  | Cold start with discounted memory | FAIL | 2.9595 / 2.3536 BPB versus ceilings of 2.7236 / 2.4565; the tied 2048-unit embedding budget takes 19.59% of the total parameter budget against 69.46% for the static window baseline |
+│  | Full documents with discounted memory | FAIL | 2.4145 / 1.9755 BPB beats static sliding 2.6965 / 2.4084 and document-scoped merging 2.4779 / 2.0787, with per-document paired p = 8.94e-72 English and p = 1.54e-28 code, but misses both full-document ceilings by +0.04149 English (2.373) and +0.00446 code (1.971) BPB, and fails the three-seed p < 0.001 gate |
+│ scratch/weft528/memory/py_gauge/README.md
+│ @@ -29,7 +29,7 @@
+│
+│  | Benchmark gate | Result | Measured outcome |
+│  |---|---|---|
+│ -| Beyond-window confound control | PASS | Sliding cache beats stride-one static window by 0.2396 English and 0.3599 code BPB; an equal-byte unrelated cache swap removes most of the sliding advantage, leaving 89.80% English and 73.20% code of the gain as document-specific |
+│ +| Beyond-window confound control | PASS | Sliding cache beats stride-one static window by 0.2396 English and 0.3599 code BPB; an equal-byte unrelated cache swap drops the sliding advantage to -0.3674 and -0.1444 BPB, leaving 89.80% English and 73.20% code of the gain as document-specific |
+│  | Gauge-safe pair merging | PASS | Translating barriers before pair counting flips the code loss from -0.0766 / -0.0332 to +0.0621 / +0.0217 in both scopes, while English stays +0.0929 / +0.0598 |
+│  | Cold start with discounted memory | FAIL | 2.9595 / 2.3536 BPB versus ceilings of 2.7236 / 2.4565; the tied 2048-unit embedding budget takes 19.59% of the total parameter budget against 69.46% for the static window baseline |
+│  | Full documents with discounted memory | FAIL | 2.4145 / 1.9755 BPB beats static sliding 2.6965 / 2.4084 and document-scoped merging 2.4779 / 2.0787, with per-document paired p = 8.94e-72 English and p = 1.54e-28 code, but misses both full-document ceilings by +0.04149 English (2.373) and +0.00446 code (1.971) BPB, and fails the three-seed p < 0.001 gate |
+│ scratch/weft528/memory/py_gauge/README.md
+│ @@ -42,6 +42,10 @@
+│
+│  ## Checks
+│
+│ +The green CPU CI runs these three interpreter modes. It checks the implementation
+│ +against its oracles and cross-checks the receipts. It does not rerun the live
+│ +benchmark or the latency measurements, so it is not a full GPU benchmark promotion.
+│ +
+│  ```bash
+│  CUDA_VISIBLE_DEVICES="" python3 -I -B test_py_gauge.py
+│  CUDA_VISIBLE_DEVICES="" python3 -I -O -B test_py_gauge.py
+│ scratch/weft528/README.md
+│ @@ -113,7 +113,20 @@
+│  One implements causal chunked ridge writes with per-head exponential decay; the
+│  other packages confound controls, barrier-safe pair merging, and a discounted
+│  lexical memory. Both ship compact receipts that state which benchmark gates
+│ -passed and which failed. Run their deterministic oracle tests with:
+│ +passed and which failed, and both pillars overall fail their original promotion
+│ +criteria. The fast weights receipts record 2 of 4 documented outcomes passing,
+│ +which is 1 of 4 formal gates, while the gauge memory receipts record 2 of 4 formal
+│ +gates passing. The isolated decay and correlated identifier recall results in
+│ +fast weights pass as documented outcomes and stay unchanged.
+│ +
+│ +In the gauge memory receipts, the discounted memory misses both full-document
+│ +ceilings by +0.04149 BPB in English and +0.00446 BPB in code. The unrelated-cache
+│ +swap still beats an empty cache, so a residual generic prior remains and the
+│ +sliding advantage does not collapse completely.
+│ +
+│ +The green CPU CI runs implementation, oracle, and receipt checks in three
+│ +interpreter modes. It is not a full GPU benchmark promotion, a fresh live-model
+│ +run, or a latency replay. Run their deterministic oracle tests with:
+│
+│  ```bash
+│  CUDA_VISIBLE_DEVICES="" python3 -I -B memory/fast_weights/test_fast_weights.py
+│ scratch/weft528/memory/README.md
+│ @@ -11,8 +11,9 @@
+│
+│  Both pillars overall fail their original promotion criteria. The fast weights receipts
+│  record 2 of 4 documented outcomes passing, which is 1 of 4 formal gates, not 2 of 4
+│ -formal gates. The gauge memory receipts record 2 of 4 formal gates passing. The
+│ -discounted memory misses both full-document ceilings (English by +0.04149 BPB and code
+│ +formal gates. The gauge memory receipts record 2 of 4 formal gates passing.
+│ +
+│ +The discounted memory misses both full-document ceilings (English by +0.04149 BPB and code
+│  by +0.00446 BPB). The unrelated-cache swap still beats an empty cache, so a residual
+│  generic prior remains and the sliding advantage does not collapse completely.
+│
+│ scratch/weft528/README.md
+│ @@ -117,7 +117,7 @@
+│  criteria. The fast weights receipts record 2 of 4 documented outcomes passing,
+│  which is 1 of 4 formal gates, while the gauge memory receipts record 2 of 4 formal
+│  gates passing. The isolated decay and correlated identifier recall results in
+│ -fast weights pass as documented outcomes and stay unchanged.
+│ +fast weights pass as documented outcomes.
+│
+│  In the gauge memory receipts, the discounted memory misses both full-document
+│  ceilings by +0.04149 BPB in English and +0.00446 BPB in code. The unrelated-cache
+│ scratch/weft528/README.md
+│ @@ -114,7 +114,9 @@
+│  other packages confound controls, barrier-safe pair merging, and a discounted
+│  lexical memory. Both ship compact receipts that state which benchmark gates
+│  passed and which failed, and both pillars overall fail their original promotion
+│ -criteria. The fast weights receipts record 2 of 4 documented outcomes passing,
+│ +criteria.
+│ +
+│ +The fast weights receipts record 2 of 4 documented outcomes passing,
+│  which is 1 of 4 formal gates, while the gauge memory receipts record 2 of 4 formal
+│  gates passing. The isolated decay and correlated identifier recall results in
+│  fast weights pass as documented outcomes.
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/weft528_pr_body.md
+│ @@ -0,0 +1,29 @@
+│ +## What changes
+│ +
+│ +Adds two self-contained CPU modules under `memory/`: streaming ridge writes with per-head exponential decay in `memory/fast_weights/`, and confound controls plus a discounted lexical memory in `memory/py_gauge/`. Both are pure standard library Python with compact receipts, deterministic oracle tests, and plain-language docs.
+│ +
+│ +The C1 to C7 runtime, existing tests, and existing workflows are unchanged. CI gains one step that runs the new CPU suites in three interpreter modes.
+│ +
+│ +## Evidence
+│ +
+│ +- 6 new CPU test runs pass: two suites across three isolated interpreter modes (`-I -B`, `-I -O -B`, `-I -B -W error`) with GPU visibility disabled.
+│ +- Checks cover an explicit Gram-sum oracle, prefix causality, planted fault detection, 52 illegal merge rejections, an independent O(K) memory oracle, paired t arithmetic, and exact receipt cross-checks.
+│ +- Lane, test coverage, link, and commit sign-off checks pass locally.
+│ +- All pre-existing Python test suites pass with the pinned CI dependencies except one live formal-proof synthesis test that fails on this host toolchain and is unrelated to these files.
+│ +- Checksums verify in both pillars. No trained weights, corpora, or raw logs are included (`WEIGHTS=0`).
+│ +- The green CPU CI runs implementation, oracle, and receipt checks. It is a three-mode CPU check of the code and receipts, with no fresh live-model or latency replay, so it does not promote the benchmark results.
+│ +
+│ +| Benchmark gate | Result | Measured outcome |
+│ +|---|---|---|
+│ +| Isolated multi-scale decay with position encoding kept | PASS | 3.171 to 2.7470 mean bits per byte, 2 of 3 seeds clear 2.770 |
+│ +| Correlated identifier recall | PASS | 99.49% hybrid against 0.39% windowed attention and 0.86% recurrent baseline |
+│ +| Beyond-window confound control | PASS | 0.2396 English / 0.3599 code gain; the unrelated-cache swap still beats an empty cache by 0.0691 English / 0.1661 code BPB, so a residual generic prior remains |
+│ +| Gauge-safe pair merging | PASS | Code sign flip resolved in both scopes |
+│ +| Hybrid language model and mixer latency | FAIL | 0.0190 mean gain against 0.05 target; chunk boundary 1.65x optimized attention against 1.35x limit |
+│ +| Cold start and full documents with discounted memory | FAIL | Misses both full-document ceilings by +0.04149 English (2.373) and +0.00446 code (1.971) BPB; fails three-seed p < 0.001 gate |
+│ +
+│ +## Notes for reviewers
+│ +
+│ +Both pillars overall fail their original promotion criteria. The fast weights receipts record 2 of 4 documented outcomes passing and 1 of 4 formal gates passing. Its two passing rows above (isolated decay and correlated identifier recall) are documented outcomes and stay as recorded. The gauge memory receipts record 2 of 4 formal gates passing. Reviewers can replay both suites with the commands in `memory/README.md`.
+│ +
+│ +> Automated posting by agentic team with human oversight.
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/weft528_reply.md
+│ @@ -0,0 +1,9 @@
+│ +Addressed in commit `9171864` across `README.md`, `memory/README.md`, `memory/fast_weights/README.md`, `memory/py_gauge/README.md`, and both `SHA256SUMS` files, plus the PR description.
+│ +
+│ +- Fast weights receipts are labelled 2 of 4 documented outcomes and 1 of 4 formal gates; gauge memory receipts are labelled 2 of 4 formal gates; both pillars overall fail their original promotion criteria.
+│ +- The discounted memory ceiling misses are given as +0.04149 BPB English and +0.00446 BPB code.
+│ +- The unrelated-cache swap still beats an empty cache by 0.0691 English and 0.1661 code BPB, so a residual generic prior remains and the sliding advantage does not collapse completely.
+│ +- Isolated decay and correlated identifier recall results are preserved with their passing documented outcomes.
+│ +- The green CPU CI is labelled as implementation, oracle, and receipt checks in three interpreter modes, with no fresh live-model or latency replay.
+│ +
+│ +All 6 CPU test runs pass across `-I -B`, `-I -O -B`, and `-I -B -W error` with `0` bare asserts, `WEIGHTS=0`, updated checksums OK, and byte-identical stdout to the prior commit.
+│ scratch/sprint_dec24/SUMMARY_WEFT528_REVIEW_FIX.md
+│ @@ -0,0 +1,13 @@
+│ +# Weft 528 Review Fix Receipt
+│ +
+│ +- PR: https://github.com/Moissanite-Labs/weft/pull/528
+│ +- Fix commit: `9171864` (pushed on `feat/memory-pillars-fast-weights-py-gauge`)
+│ +- Review comment addressed: `8037791377`; reply posted: `8038295578`
+│ +- Files changed: `README.md`, `memory/README.md`, `memory/fast_weights/README.md`, `memory/fast_weights/SHA256SUMS`, `memory/py_gauge/README.md`, `memory/py_gauge/SHA256SUMS`, PR description.
+│ +- Labels aligned: fast weights 2 of 4 documented outcomes and 1 of 4 formal gates; gauge memory 2 of 4 formal gates; both pillars overall FAIL.
+│ +- Exact misses stated: English +0.04149 BPB and code +0.00446 BPB against full-document ceilings; unrelated-cache swap still beats empty cache (0.0691 / 0.1661 BPB), so residual generic prior is nonzero.
+│ +- Isolated decay and correlated identifier recall results preserved.
+│ +- Green CPU CI scoped to implementation, oracle, and receipt checks in three interpreter modes; no live-model or latency replay.
+│ +- Verification: 6 of 6 runs PASS (`-I -B`, `-I -O -B`, `-I -B -W error`), 0 bare asserts, `WEIGHTS=0`, checksums OK, byte-identical stdout to `2be6548`.
+│ +- apros gate: 0 failures on all 4 docs, PR body, and reply comment; 0 em dashes, 0 internal IDs, 0 home paths.
+│ +- GitHub Actions: all 13 checks PASS on `9171864` (run 51617419073 / 51617409537).
+Done. Commit `917186485a5049b062b9672ecc91659c5f38ffc0` is pushed, PR description updated, reply posted (`8038295578`), and all 13 GitHub Actions checks pass.
+
+What changed across `README.md`, `memory/README.md`, `memory/fast_weights/README.md`, `memory/py_gauge/README.md`, both `SHA256SUMS`, and the PR body:
+- Fast weights: 2/4 documented outcomes, 1/4 formal gates; gauge memory: 2/4 formal gates; both pillars overall FAIL.
+- Discounted memory misses full-document ceilings by +0.04149 BPB English and +0.00446 BPB code.
+- Unrelated-cache swap still beats empty cache (0.0691 / 0.1661 BPB), leaving a nonzero residual generic prior.
+- Isolated decay and identifier-recall passing results preserved.
+- Green CPU CI labelled as implementation, oracle, and receipt checks, not a GPU benchmark promotion or live-model/latency replay.
+
+Verification: 6/6 three-mode runs PASS, 0 bare asserts, `WEIGHTS=0`, updated checksums OK, byte-identical stdout; apros gate 0 failures on all docs, PR body, and reply. Receipt: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/SUMMARY_WEFT528_REVIEW_FIX.md` (13 lines).
+
+session_id: local-7a2ce9fb22be1b84070ddcd860fdf07cf5885f4b134eb8f3eee773d93c72a7a5

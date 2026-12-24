@@ -1,0 +1,3 @@
+import Conjectures.Erdos616LocalTransversals
+#print axioms Erdos616LocalTransversals.lt_of_lt_transversalNumber
+#print axioms Erdos616LocalTransversals.transversalNumber_le

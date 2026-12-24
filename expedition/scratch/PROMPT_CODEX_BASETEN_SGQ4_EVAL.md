@@ -1,0 +1,22 @@
+Task: Preflight and execute (strictly within the PI-approved **`$25.00` hard spend cap**, `LPI-102`) the Baseten credit experiment from our `Portal 690` plan: a **paired `1024` vs `2048` proof-budget `pass@8` evaluation on `200` Pure-`Init` Lean 4 targets (`test_pure_init`) using our `SiliGoedel SGQ4 B4` checkpoint** (or report exact preflight blocker at `$0.00` spent if live custom-weight GPU serving cannot be deployed cleanly inside `$25.00`!).
+
+## Strict Constraints & Security Hygiene (H4 NON-CLAUDE — ZERO SECRET LEAKS!)
+1. **ZERO Claude/Anthropic models** (strictly `H4` compliant — open weights / Baseten only!).
+2. **ZERO Secret Leakage:** NEVER print, log, echo, commit, or embed ANY key bytes, tokens, prefixes, or HTTP `Authorization` headers from `$HOME/Documents/aletheia/setup/chabi/b10.txt`! Read strictly in-memory via `Path.home() / "Documents/aletheia/setup/chabi/b10.txt"` with `encoding="utf-8-sig"`.
+3. **HARD SPEND CAP (`<= $25.00`) & ZERO IDLE GPU LEAKS:**
+   - First inspect `$HOME/Projects/expedition/cartography/COMPUTE_CREDITS.md` §2 (Baseten endpoints) and locate:
+     (a) our exact `SiliGoedel SGQ4 B4` checkpoint (check `$HOME/hf-releases/`, `cartography/COMPUTE_CREDITS.md`, `scratch/`, and public HF `ahrazzle` repos via `hf` CLI / `huggingface_hub` if needed),
+     (b) our exact `200`-problem `test_pure_init` benchmark JSONL/JSON (search `$HOME/Projects/expedition/scratch/` and `publish/` via `rg`/`find`),
+     (c) whether `truss` CLI (`which truss` or inside `$HOME/.venvs/aletheia-gpu/bin/`) is installed and what live Baseten API endpoints (`GET https://api.baseten.co/v1/models`, `GET https://api.baseten.co/v1/training_projects`, `POST https://api.baseten.co/v1/token` sandboxes, `GET https://inference.baseten.co/v1/models`) return right now!
+   - **Check Exact Unit Economics BEFORE Spending `$0.01`:**
+     - Calculate exact GPU minute rate & worst-case runtime for `200 problems × 8 samples × (1024 + 2048) tokens` on `SiliGoedel SGQ4 B4` (4B/8B model — on 1× H100/A100/L40S with vLLM batching, `3,200` generations of `<=2048` tokens takes ~`5–12` minutes = `~$0.30–$1.50`!).
+     - Check whether Baseten **Sandboxes** (`api.baseten.co/v1/sandboxes` — microVM/GPU?) OR **Truss Dedicated GPU** (`api.baseten.co/v1/models`) OR **Baseten Training Job** (`api.baseten.co/v1/training_projects`) is the cleanest, lowest-overhead way to run `SiliGoedel SGQ4 B4` inference with GUARANTEED immediate teardown (`try ... finally: delete/scale-to-zero`)!
+     - **CRITICAL:** If deploying `SiliGoedel SGQ4 B4` on Baseten works cleanly AND estimated worst-case spend is `<= $20.00` (leaving `$5` safety margin under `$25`):
+       1. Deploy/run with `try ... finally:` GUARANTEED teardown/scale-to-zero (verify `GET https://api.baseten.co/v1/models` returns 0 running replicas post-run!).
+       2. Generate `8` samples at `max_tokens=1024` AND `8` paired samples at `max_tokens=2048` (same temperature/top_p/seed schedule!) across the `200` `test_pure_init` targets, saving raw generations to `$HOME/Projects/expedition/scratch/baseten_sgq4_eval/generations.jsonl`.
+       3. Verify EVERY generated Lean 4 proof locally with our exact Pure-`Init` `v4.36.0` verifier (`flock /tmp/lean_build.lock`, checking `0` `sorry`, `[]` axioms, `RC=0`!) and compute paired exact `pass@1`, `pass@8`, Wilson/McNemar paired significance (`1024` vs `2048`), token efficiency, and exact USD spent!
+     - **IF** `SiliGoedel SGQ4 B4` cannot be cleanly served on Baseten right now (e.g., `truss` not installed, checkpoint only local/unpushed, or Baseten sandbox is CPU-only / requires manual console billing setup), **DO NOT improvise a fake/unrelated serverless-model spend!** Instead, STOP cleanly at `$0.00` spent, stage the exact ready-to-run Truss config + eval harness in `$HOME/Projects/expedition/scratch/baseten_sgq4_eval/`, and report the exact 1-step blocker and exact cost estimate!
+4. **Outputs & Hygiene:**
+   - Directory: `$HOME/Projects/expedition/scratch/baseten_sgq4_eval/`
+   - Compact receipt (`<= 18` lines, ZERO host paths, ZERO secrets) at `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/baseten_sgq4_eval_receipt.txt`:
+     `STATUS=COMPLETED | PREFLIGHT_STAGED_BLOCKER`, `SGQ4_CHECKPOINT=...`, `BENCHMARK_FILE=...`, `BENCHMARK_N=...`, `BASETEN_SURFACE=...`, `PASS1_1024=...`, `PASS8_1024=...`, `PASS1_2048=...`, `PASS8_2048=...`, `MCNEMAR_P=...`, `ESTIMATED_USD_SPENT=...`, `BUDGET_CAP_USD=25.00`, `TEARDOWN_VERIFIED=YES`, `BLOCKER_IF_ANY=...`, `VERDICT=PASS|BLOCKED`.

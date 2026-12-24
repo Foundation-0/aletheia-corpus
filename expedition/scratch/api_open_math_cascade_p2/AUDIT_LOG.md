@@ -1,0 +1,9 @@
+# Pilot 2 evidence and scope
+
+The three paid manifests use the Pilot 1 rate table and model IDs. Each post has a durable intent. State is a projection of the atomic spend journal. Each status query is recorded with a timestamp. Amounts are decimal USD, calculated from usage at the supplied token prices with the batch multiplier and cache tariff. They do not include a separate invoice reconciliation.
+
+Initial response inspection found six P2 token-limit responses without text and one P5 empty array. Their initial verdicts remain in ORIGINAL_VERDICTS.json. The seven targeted follow-ups used separate IDs after the first batch ended. The final table retains the superseded records. In the final evaluation, a complete site and weight list with an irregular number of starting points uses every complete seed pair plus the centroid. Missing a certificate does not prove global nonexistence. The unrequested exponent 20 control fails the requested range test.
+
+PASS_EXACT applies to the specified object only. PARTIAL includes two certified wells, an integer moment exclusion, a feasible but large disk count, a long reset word or an already catalogued lift. Duplicate objects share a place in the counts. The Opus shortlist deduplicates by mathematical case and excludes weak or baseline examples except for the sharp path control. No candidate prose is used as a verifier premise.
+
+The two local pentagons, d=9 upper construction, full seven-state transposition enumeration, recursive row argument, direct lift search and symmetry extension were developed independently during the batch run. The SOP-27 document gives the arguments. Search scripts are optional. Replaying the standalone verifier uses only local arrays, raw results, signed rational arithmetic and polynomial algebra. The audit runs from the pilot directory with bytecode disabled.

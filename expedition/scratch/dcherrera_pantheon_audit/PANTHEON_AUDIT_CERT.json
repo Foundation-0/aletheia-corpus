@@ -1,0 +1,43 @@
+{
+  "repo": "dcherrera/Pantheon",
+  "audit": "clean-room mathematical and systems verification",
+  "license": "AGPL-3.0-or-later",
+  "license_evidence": "LICENSE (GNU AGPL v3 text), NOTICE and SPDX headers state AGPL-3.0-or-later; vendored exceptions in LICENSES/ and lib notices are third-party only",
+  "cla_required": "YES",
+  "cla_details": "CLA.md ICLA v1.0 and CLA-CORPORATE.md (CCLA); .cla/signatures.md append-only roster (owner entry only at audit time); DCO Signed-off-by on every commit; CI (.github/workflows/contributions.yml) enforces DCO + CLA roster + SPDX headers; siblings Foundry and tensorswarm show same AGPL + ICLA pattern",
+  "open_issues": 0,
+  "open_prs": 0,
+  "issue_pr_source": "GitHub REST API unauthenticated (gh CLI returned 401 auth required); issues and pulls endpoints returned empty lists, open_issues_count 0",
+  "oracle": "verify_pantheon_invariants.py",
+  "oracle_properties": "independent implementation from first principles; fractions.Fraction and arbitrary-precision int; exact round-to-nearest-even binary32/bf16 rounding from rational values; zero bare assert statements; no source copied from the audited repository",
+  "checks_passed": "45/45",
+  "r4_flags": {
+    "python3 -I -B": "PASS",
+    "python3 -I -O -B": "PASS",
+    "python3 -I -B -W error": "PASS",
+    "outputs_identical": true
+  },
+  "findings": [
+    "QWEN35_FUSE default 0xFF bits0-7 (ssm proj4, ssm out+res, attn qkv, attn norm+rope, moe pre, moe post, slots shexp gate/combine, slots attn gate); bit-identical claim holds per segment except documented bit3 qknorm+rope ~1ulp contraction, hence CPU reference at 0x37 with FLASH=0; flash prefill argmax-exact only (~1e-6 drift)",
+    "Fuse parse seams: cached strtol base-0; garbage parses to 0 (all off, silent), -1 enables all bits, 010 parses as octal 8, env changes after first read are ignored",
+    "Fused FMA error <= 0.5 ulp of exact result; unfused mul-then-add <= 2 ulp of operand scale; concrete rational triple differs fused vs unfused in f32 (oracle E05); bit identity only when intermediates exactly representable (E06)",
+    "f32 addition non-associative (2^24 witness, E07); reduction order changes sums (E08); sub-ulp logit margin collapses to tie and argmax flips to index tiebreak (E10); f32 overflow to inf past threshold (E09)",
+    "Charged host gate: bytes <= MemAvailable - outstanding - reserve, lock-held check+charge; boundary equal admits, +1 byte refuses, MemAvailable<=reserve refuses all positive (A01-A04); sequential charges cannot oversubscribe (A06)",
+    "Snapshot preflight (pn_admit_request) holds no reservation: TOCTOU reproduced, two 3500 needs pass one 4000 budget (B01); cross-process race documented in source headers",
+    "Fail-open: zero bytes always admit; MemAvailable read as 0 (unobservable) admits; PN_HOST_ADMIT=0 disables charged gate (A05, A09)",
+    "Die CAP seam: die_win = die_free/per_token ignores LUT/4 term in die cost, capped window can exceed die free (C08: win 100, cost 1738400 > free 100000)",
+    "Unchecked uint64 sums: fit_units wrap model passes a room test the exact sum fails (C09); same shape in model-load need = weights+kv+activation",
+    "Reserve via double 0.15*total differs from exact floor for totals >2^53 (C03); charged-gate reserve default 1536 MiB; preflight reserve max(1 GiB, 15% total)",
+    "LUT linear extrapolation past 32k underprices superlinear truth (C06); floored per-die KV shares sum below whole (C07); LUT truncation error <1 byte and cost monotone (C04, C05)",
+    "Stale anon baseline undercounts regrowth below baseline (A08); over-release floors at zero masking double-release desync (A10)",
+    "Ladder monotone: slots 8->8->4->1, window /2 then /4 with truncation (D01, D02)"
+  ],
+  "theorem_seams": [
+    "Saturating fit_units/load-need arithmetic restores the admission inequality for all uint64 inputs",
+    "CAP soundness requires solving die window against full die cost (KV + LUT/4); binary search on exact monotone cost is then sound",
+    "Charged-gate invariant (sum admitted <= MemAvailable - reserve under one lock) has no snapshot-preflight analogue without reservations",
+    "Fused/unfused bit identity iff no differing double-rounding: FMA <=0.5ulp vs unfused <=2ulp operand scale"
+  ],
+  "hygiene": "AGPL clone inspected read-only then removed; no source copied into artifacts; no push/PR/issue created; no absolute host paths in artifacts",
+  "verdict": "PASS"
+}

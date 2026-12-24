@@ -1,0 +1,20 @@
+# Sturm–Liouville and Bessel verification · 2026-12-11
+- Public [repository](https://github.com/Foundation-0/sturm-liouville-bessel-eigenfunction-certs) on `main`, Apache-2.0.
+- Remote SHA `c05eba4dfbe5c4db7f148ae74dd50a6dd831a5ad` matches local HEAD and the anonymous clone.
+- Fresh public clone in `/tmp` passed `make check` in 8.41 s with `OMP_NUM_THREADS=1`. Maximum child RSS was 190,664 KiB including compilation. Clone removed.
+- 4,919 rows across four JSONL files. SHA256SUMS passed. Regeneration produced no diff.
+- PASS in `python3 -I -B`, `python3 -I -O -B` and `python3 -I -B -W error`. Zero warnings.
+- Green identity passed 48 vector pairs and 1,312 basis coefficients. All separated traces vanished.
+- 60 pencils at N=1…12. Sturm and block LDLᵀ agreed in 1,982 comparisons including 95 singular probes.
+- 390 simple roots interlaced 330 leading roots. All 156 explicit eigenvectors had k variations after zero deletion.
+- 60 Krylov polynomial certificates passed. The split chain repeated 1 and 3. Drift skew was −4 and discriminant −12.
+- 141 Bessel rows. J/I orders 0…30, ODEs, ladders, addition and Parseval through degree 30 all passed.
+- Wronskians passed for 31 integer J/Y pairs, 13 half-integer pairs and 18 Frobenius orders. All 52 Lommel polynomials passed.
+- At x=1, forward first had wrong sign at n=10 and exceeded 1e9 relative error at n=13. At n=25 the error was ≈2.077e47.
+- Maximum relative errors over n=0…25 were <4.303e−16 for Miller and <6.945e−37 for rational Taylor.
+- Strict C11, ASan and UBSan PASS. Scalar, AVX2 and AVX-512F differed by zero bits on 3,072 spectral and 1,536 spherical rows.
+- Rejected 54/54 Python and 78/78 native mutations. Sanitized dump matched all native bytes.
+- Fresh-clone benchmark pinned to CPU 4, seven-trial medians, scalar / AVX2 / AVX-512F in ns per row.
+- Sturm + Green measured 28.796 / 11.428 / 7.793, giving 2.520× / 3.695× SIMD speedups.
+- Spherical measured 8.325 / 2.043 / 1.472, giving 4.075× / 5.657× SIMD speedups.
+- `aletheia audit-check` PASS, including separate safety and host hygiene scans. WEIGHTS=0. Zero leaks, host paths, bare asserts or bytecode.

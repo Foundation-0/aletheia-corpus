@@ -1,0 +1,114 @@
+/- Reading edition
+Combines the first auxiliary index statement with domain transfer, theta ratio Galois
+equivalence and invariant ring hypotheses to derive the second auxiliary index statement.
+-/
+
+import P.PureShimura.G.GaloisLiftFixingInvariantElements
+
+set_option autoImplicit false
+noncomputable section
+namespace PureShimura2.extendLie
+open Matrix PureShimura2.normProduct CompatibleTransport boundConstant
+open MatrixGroup.AuxiliaryBounds (iota_injective eq_of_agree_on_eigenvectors ext_iota)
+theorem alpha_vanishes_on_grade_two (a1 : FirstAuxIndex) (normExponent : transferAcrossDomain) (norm2 : H.GaloisEquivThetaRatios) (exceptionRateNNReal : FrobeniusNorm.ModularFormStatement) : SecondAuxIndex := fun D C T o m is => by
+  classical
+  obtain ⟨ζ, hZetaAlg2, positivePowerValues_transport⟩ := is.positivePowerValues_transport
+  obtain ⟨ζ', hZetaAuxAlg, hZetaAuxSpec⟩ : ∃ ζ' : ℂ, IsAlgebraic ℚ ζ' ∧ ((∀ i, D.IsAutomorphicForm 3 T.k fun y => C.θ 3 y i) → ∀ σ x x' x'' u u'' α β, σ ζ' = ζ' →
+      D.EquivariantBasisChanges D α → D.EquivariantBasisChanges D β → C.GaloisCompatibleData σ x x' u → C.GaloisCompatibleData σ (translateWitt α x) x'' u'' → IsRationallyIntertwined u u'' α β → ∀ i j,
+        σ (C.θ 3 (translateWitt α x) i / (D.idx5 (ratMatrixToComplex α) x ^ T.k * C.θ 3 x j)) = C.θ 3 (translateWitt β x') i / (D.idx5 (ratMatrixToComplex β) x' ^ T.k * C.θ 3 x' j)) := by
+    by_cases h : ∀ i, D.IsAutomorphicForm 3 T.k fun y => C.θ 3 y i
+    · exact (norm2 D C T.k h).imp fun _ p => ⟨p.1, fun _ => p.2⟩
+    · exact ⟨0, isAlgebraic_zero, fun p => (h p).elim⟩
+  refine ⟨.adjoin ℚ {ζ, ζ', C.ζ 3}, IntermediateField.finiteDimensional_adjoin (by
+    rintro _ (rfl | rfl | rfl)
+    exacts [hZetaAlg2.isIntegral, hZetaAuxAlg.isIntegral, (C.base 3 three_pos dvd_rfl).2.isIntegral]), fun s K ε W ψ l H N hInput le => ?_⟩
+  obtain ⟨-, den, pull, val, -, hValSpec, reg, -⟩ := a1 D C s K T o m ε W ψ l H N hInput
+  have pl : ∀ {M γ}, γ ∈ D.level2 M → ∀ {y}, y ∈ D.X → ∀ a z, W.consistentBlockSum y (W.π (queryKey γ.1) a) z ↔ W.consistentBlockSum (act2 γ y) a z := fun g _ t a z =>
+    mulVec_castInt_eq _ _ ▸ pull 1 _ (rationalAut_of_mem_congruenceSubgroup g) _ t a z
+  refine ⟨fun σ y y' u fx m₀ => ?_, fun M l a h => ?_⟩
+  swap
+  · obtain ⟨A, hA⟩ := fixes_of_compatible hInput exceptionRateNNReal l h
+    refine ⟨insert ⟨ζ, mem_algebraicClosure_iff.2 hZetaAlg2⟩ (insert ⟨C.ζ M, mem_algebraicClosure_iff.2 (C.base M l.1 l.2).2⟩ A), fun σ f => ?_⟩
+    have hFixZetaM : σ (C.ζ M) = C.ζ M := f _ (Finset.mem_insert_of_mem (Finset.mem_insert_self _ _))
+    obtain ⟨y', u, m₀, c⟩ := (C.ex M σ l.1 l.2 hFixZetaM).1 _ (mem_connectedComponentIn D.mem)
+    obtain ⟨Φ, scaleChain, -, mv⟩ := positivePowerValues_transport σ _ _ u (f _ (Finset.mem_insert_self _ _)) m₀ (C.wf _ _ _ _ m₀).2.2.1
+    obtain ⟨Ψ, hΨ⟩ := lift (W := W) (ψ := ψ) scaleChain.2.1
+    have := powAct hInput m₀ scaleChain.2.1 mv hΨ l h
+    rw [hA (fun c p => f c (Finset.mem_insert_of_mem (Finset.mem_insert_of_mem p))) hFixZetaM m₀ c scaleChain.2.1 mv hΨ] at this
+    exact ⟨⟨_, _, _, m₀, c⟩, fun x x' v z mk c' => this x x' v z mk (sameValueAt_trans c' (sameValueAt_symm c))⟩
+  have hFixGenerators : ∀ c ∈ ({ζ, ζ', C.ζ 3} : Set ℂ), σ c = c := fun c p => fx c (le (IntermediateField.subset_adjoin _ _ p))
+  obtain ⟨Φ, scaleChain, hPhiSpec, mv⟩ := positivePowerValues_transport σ _ _ u (hFixGenerators _ (.inl rfl)) m₀ (C.wf _ _ _ _ m₀).2.2.1
+  obtain ⟨Ψ, hΨ⟩ := lift (W := W) (ψ := ψ) scaleChain.2.1
+  have hPsiCompat : ∀ {M a}, IsPositiveMultipleOfThree M → a ∈ W.logT M → W.HasBoundedDuplicationModel σ M (u M) a (Ψ a) := powAct hInput m₀ scaleChain.2.1 mv hΨ
+  have hFiniteExtension : ∀ (a b : W.F) (S : Finset W.F) (L : ℕ), 0 < L → (∀ x x' v, (∀ c ∈ S, ∃ z, W.consistentBlockSum x c z) → C.GaloisCompatibleData σ x x' v →
+      sameValueAt L (v L) (u L) → ∃ z, W.consistentBlockSum x' (Ψ a) z ∧ W.consistentBlockSum x' b z) → Ψ a = b := fun a b S L p h => by
+    obtain ⟨M, l, q⟩ := hValSpec (a - Ψ.symm b)
+    obtain ⟨x, t, e⟩ := den (insert (a - Ψ.symm b) S)
+    obtain ⟨z, e1, e2⟩ := e _ (Finset.mem_insert_self _ _)
+    have p' := mul_pos p l.1
+    obtain ⟨x', v, mk, c⟩ := exists_galoisLink_congruent m₀ p' (l.2.mul_left L) t
+    obtain ⟨w, hWidthBound, hWitnessSpec⟩ := h x x' v (fun c p => (e c (Finset.mem_insert_of_mem p)).imp fun _ p => p.1) mk
+      (dropUnit mk m₀ p' (dvd_mul_right _ _) c)
+    have := hPsiCompat l q x x' v z mk (dropUnit mk m₀ p' (dvd_mul_left _ _) c) e1
+    rw [map_sub, Ψ.apply_symm_apply] at this
+    rw [sub_eq_zero.1 (e2 ((map_eq_zero σ).1 ((hasValue_unique this (ev_substitution hWidthBound hWitnessSpec)).trans (sub_self w)))), Ψ.apply_symm_apply]
+  have algRoot : ∀ l, T.φ (ψ (W.ζ 1 l)) = T.ι (m.z (ε.symm l)) / T.ι T.ν := fun l => by
+    have := hInput.algRoot 1 l
+    rw [map_one, inv_one, map_one] at this
+    exact eq_div_of_mul_eq ((map_ne_zero_iff _ iota_injective).2 T.hNeZeroUnit.1) this
+  refine ⟨Ψ, fun c c' e => ψ.injective (T.φ.injective ?_), fun i l => ψ.injective (T.φ.injective ?_), fun M l a =>
+    ⟨⟨fun h => mem_logT_iff.2 fun γ g => ?_, fun h => mem_logT_iff.2 fun γ g => (hFiniteExtension a _ {a} M l.1 fun x x' v e mk c => ?_).symm⟩, hPsiCompat l⟩,
+    fun d α β x₁ x₁' u₁ h h' m₁ l₁ i l => ?_⟩
+  · rw [hΨ, hInput.cs, hInput.cs, ext_iota]
+    exact congrArg _ (eq_of_agree_on_eigenvectors fun x => (scaleChain.1 c x).trans (e.symm.trans (AlgHom.commutes (T.ev x) c').symm))
+  · rw [hΨ, CompatibleTransport.f, map_div₀, map_div₀, algRoot, algRoot, div_div_div_cancel_right₀ ((map_ne_zero_iff _ iota_injective).2 T.hNeZeroUnit.1), map_div₀, ext_iota, ext_iota, hPhiSpec, hPhiSpec]
+  · obtain ⟨M₁, l₁, q⟩ := hValSpec a
+    obtain ⟨x, t, e⟩ := den {a, W.π (queryKey γ.1) a, W.π (queryKey γ.1) a - a}
+    obtain ⟨z₁, e1, -⟩ := e a (by simp)
+    obtain ⟨z₂, e2, -⟩ := e (W.π (queryKey γ.1) a) (by simp)
+    obtain ⟨z, hZRelation, hZCompat⟩ := e (W.π (queryKey γ.1) a - a) (by simp)
+    have p := mul_pos l.1 l₁.1
+    obtain ⟨x', v, mk, c⟩ := exists_galoisLink_congruent m₀ p (l.2.mul_right M₁) t
+    obtain ⟨x'', v', mk', c'⟩ := exists_galoisLink_congruent m₀ p (l.2.mul_right M₁) (arithmeticAction_mem_of_terms g t)
+    obtain ⟨δ, d3, rfl, hDeltaSpec⟩ := exists_congr_relating_targets mk (galoisLink_congruence_right mk' (roundedWeight_le_scaled l.2 g) t)
+    have hDeltaCongruent : δ ∈ D.level2 M := mem_congruenceSubgroup_iff2.2 ⟨(mem_congruenceSubgroup_iff2.1 d3).1, congr_iff_reduce_eq2.2 (cancel_right_reduction mk l.1 (by
+      rw [← map_mul, ← congr_iff_reduce_eq2.1 (hDeltaSpec M l.1), map_mul, congr_iff_reduce_eq2.1 (mem_congruenceSubgroup_iff2.1 g).2, map_one, mul_one, one_mul,
+        congr_iff_reduce_eq2.1 (dropUnit mk' mk p (dvd_mul_right _ _) (sameValueAt_trans c' (sameValueAt_symm c)))]))⟩
+    have k := (pl hDeltaCongruent (C.wf _ _ _ _ mk).2.1 _ _).2 (hPsiCompat l₁ q _ _ v' z₂ mk' (dropUnit mk' m₀ p (dvd_mul_left _ _) c') ((pl g t _ _).1 e2))
+    rw [mem_logT_iff.1 h δ hDeltaCongruent] at k
+    exact sub_eq_zero.1 (hZCompat ((hasValue_unique hZRelation (ev_substitution e2 e1)).trans (sub_eq_zero.2 (σ.injective
+      (hasValue_unique k (hPsiCompat l₁ q _ _ v z₁ mk (dropUnit mk m₀ p (dvd_mul_left _ _) c) e1))))))
+  · obtain ⟨z, e⟩ := e a (Finset.mem_singleton_self a)
+    exact ⟨σ z, hPsiCompat l h _ _ v z mk c e, (pl g (C.wf _ _ _ _ mk).2.1 _ _).2 (hPsiCompat l h _ _ _ z (galoisLink_congruence_left mk (roundedWeight_le_scaled l.2 g))
+      (one_mul (u M) ▸ sameValueAt_mul (mem_congruenceSubgroup_iff2.1 g).2 c) e)⟩
+  · obtain z0 | z0 := eq_or_ne (W.ζ 1 i) 0
+    · rw [z0, div_zero, div_zero, map_zero]
+    obtain ⟨M, hMSpec, q⟩ := hValSpec (W.ζ α l / W.ζ 1 i)
+    have p := mul_pos three_pos (pow_pos h.1 2)
+    refine hFiniteExtension _ _ (Finset.univ.image (W.f i)) (M * (3 * d ^ 2)) (mul_pos hMSpec.1 p) fun x x' v e mk c => ?_
+    obtain ⟨t, t', hChartCondition, -⟩ := C.wf _ _ _ _ mk
+    have hThetaNeZero : C.θ 3 x i ≠ 0 := fun z => by
+      obtain ⟨I, n, -⟩ := m.theta_tangent_eq_zero_of_proportional (o.sec x)
+      obtain ⟨a, ha⟩ := hInput.is.2.1.2
+      rw [map_mul, ha x t] at n
+      have n' := right_ne_zero_of_mul (left_ne_zero_of_mul n)
+      obtain ⟨-, hValCondition, hValConclusion⟩ := (((val 1 1 absoluteHeight_self _ i).2 x t).2 n').2
+      obtain ⟨w, -, hWidthBound, -⟩ := e (W.f i (ε (I 0))) (Finset.mem_image_of_mem _ (Finset.mem_univ _))
+      have := map_mul (W.ev x) ⟨_, hWidthBound⟩ ⟨_, hValCondition⟩
+      rw [hValConclusion, z, zero_div, mul_zero, show (⟨_, hWidthBound⟩ * ⟨_, hValCondition⟩ : W.L x) = 1 from Subtype.ext (show W.f _ _ * W.f _ _ = 1 by
+        rw [CompatibleTransport.f, CompatibleTransport.f, div_mul_div_cancel₀ z0, div_self ((reg x t _).1 n').1]), map_one] at this
+      exact one_ne_zero this
+    obtain ⟨-, -, ρ, hRhoSpec, hρ⟩ := (C.ex 3 σ three_pos dvd_rfl (hFixGenerators _ (.inr (.inr rfl)))).2 _ _ _ mk hChartCondition
+    have hThetaImageNeZero : C.θ 3 x' i ≠ 0 := by
+      rw [hρ]
+      exact mul_ne_zero hRhoSpec ((map_ne_zero σ).2 hThetaNeZero)
+    obtain ⟨A, a⟩ := (absoluteHeight_iff.1 h).2.2.2.2.1
+    obtain ⟨B, b⟩ := (absoluteHeight_iff.1 h').2.2.2.2.1
+    obtain ⟨w, hWSpec, lw, -⟩ := (normExponent D C σ d α x x' v h mk).2.2 β A B (u₁ (3 * d ^ 2)) 3 h' a b ⟨three_pos, dvd_rfl⟩
+      (sameValueAt_trans (sameValueAt_symm (galoisLink_compatible_of_dvd m₁ p (dvd_mul_right _ _))) (C.wf _ _ _ _ m₁).2.2.1) (congr_iff_reduce_eq2.2 (by
+        rw [map_mul, map_mul, reductions_intertwine m₀ m₁ l₁ a b _ p, congr_iff_reduce_eq2.1 (dropUnit mk m₀ (mul_pos hMSpec.1 p) (dvd_mul_left _ _) c)]))
+    refine ⟨_, hPsiCompat hMSpec q _ _ v _ mk (dropUnit mk m₀ (mul_pos hMSpec.1 p) (dvd_mul_right _ _) c) (((val d α h i l).2 x t).2 hThetaNeZero).1, ?_⟩
+    rw [hInput.is.2.2, hZetaAuxSpec (fun i => mul_one T.k ▸ (hInput.is.2.1.1.2 1 _).2 ⟨.X i, MvPolynomial.isHomogeneous_X _ _, fun _ _ =>
+      (MvPolynomial.eval_X _).symm⟩) σ x x' _ v w α β (hFixGenerators _ (.inr (.inl rfl))) (first_joint_of_inputs h) (first_joint_of_inputs h') mk hWSpec lw, ← hInput.is.2.2]
+    exact (((val d β h' i l).2 x' t').2 hThetaImageNeZero).1
+end PureShimura2.extendLie

@@ -1,0 +1,66 @@
+SINGLE agent; 0 workflow tools; do not read or write any files; reply ONLY with a JSON array of conjecture objects.
+
+You are generating candidate mathematical conjectures for an exact zero-float falsification engine ("The Popper Machine").
+Generate EXACTLY 60 diverse, mathematically interesting conjectures (15 per family across Families A, B, C, D).
+Include a realistic mix of:
+- deep/sharp candidate inequalities that you suspect are TRUE (high confidence 0.75-0.98),
+- bold/frontier candidate bounds near sharp thresholds (medium confidence 0.45-0.75),
+- subtle plausible-sounding conjectures that might hold on simple examples but could fail on extremal/degenerate/indefinite witnesses.
+
+Output ONLY a valid JSON array (no markdown prose outside the array). Each object MUST have exact keys:
+{
+  "family": one of ["A_spectral_schur", "B_fwht_quant", "C_number_theory", "D_f2_coding"],
+  "domain": valid domain ID for that family (see below),
+  "title": short crisp mathematical description,
+  "lhs_expr": expression in the strict DSL below,
+  "op": one of ["<=", ">=", "<", ">", "=="],
+  "rhs_expr": expression in the strict DSL below,
+  "confidence": number in [0.1, 0.99],
+  "novelty_tag": "N0" (classical/known) or "N1" (sharp/nontrivial candidate)
+}
+
+STRICT EXPRESSION DSL (ONLY these tokens are valid; NO sqrt, NO log, NO float decimals like 1.5 - use fractions like 3/2):
+- Integers (e.g. 0, 1, 2, 16) and rational expressions using / (e.g. 3/2)
+- Binary operators: +, -, *, /, ^ (integer exponent 0..4 only)
+- Unary minus: -x
+- Functions: min(a, b), max(a, b), abs(a)
+- Parentheses: ( ... )
+- ONLY the exact atom names listed for the chosen domain!
+
+DOMAINS AND EXACT ATOMS:
+1. Family A_spectral_schur:
+   - domain "sym2_pd" (2x2 real symmetric positive definite matrix M = [[a,b],[b,d]]):
+     atoms: tr, det, frob2, schur, diag_min, diag_max, off_abs, gersh_min, gersh_max, disc, tr_inv, cond_proxy, inv_diag_sum
+     (where tr=a+d, det=a*d-b^2, frob2=a^2+2*b^2+d^2, schur=d-b^2/a, disc=(a-d)^2+4*b^2, tr_inv=tr/det, cond_proxy=tr^2/det, inv_diag_sum=1/a+1/d)
+   - domain "sym3_pd" (3x3 real symmetric positive definite matrix M):
+     atoms: tr, e2, det, frob2, tr3, diag_prod, schur1, schur_tr, schur_det, gersh_min, gersh_max, diag_min, diag_max, tr_inv, off_frob2
+     (where e2 = sum_{i<j}(m_ii*m_jj-m_ij^2), schur1 = det/(m22*m33-m23^2), schur_det = det/m11, tr_inv = e2/det)
+   - domain "m_matrix_3x3" (3x3 symmetric strictly diagonally dominant M-matrix):
+     atoms: same 15 as sym3_pd PLUS min_inv_entry, max_inv_entry, row_margin_min, off_abs_sum
+   - domain "kuramoto_3cycle_pos" (3-cycle with positive edge stiffnesses w12,w23,w31 > 0) OR "kuramoto_3cycle_indef" (3-cycle allowing negative edge cosines w_ij = k_ij * cos(dtheta_ij), with w12+w23+w31 > 0):
+     atoms: w12, w23, w31, w_sum, w_min, w_max, lap_tr, lap_e2, lred_tr, lred_det, neg_count, pos_count, kron_num, kron_den, m_matrix_flag
+     (where lap_tr=2*(w12+w23+w31), lred_det=w12*w23+w23*w31+w31*w12, lap_e2=3*lred_det, neg_count/pos_count are inertia counts of 3x3 Laplacian L)
+
+2. Family B_fwht_quant:
+   - domains "fwht_h4", "fwht_h8", "fwht_h16" (nonzero x in Z^n, unnormalized y = H_n x so ||y||_2^2 = n*||x||_2^2), and "fwht_h16_mc" (nonzero mean-centered x in Z^16 with sum(x)=0, y_0=0):
+     atoms: n, x_l1, x_l2sq, x_linf, x_linfsq, x_l4, x_dc, x_dcsq, x_nnz, y_l1, y_l2sq, y_linf, y_linfsq, y_l4, y_ac_linfsq, y_ac_l2sq, y_nnz, crest_x_sq, crest_y_sq, kurt_x, kurt_y, nnz_prod, l1_prod_ratio, dc_frac, ac_frac, q4_rel_mse_x, q4_rel_mse_y
+     (where crest_x_sq = n*x_linfsq/x_l2sq, crest_y_sq = y_linfsq/x_l2sq, kurt_x = n*x_l4/x_l2sq^2, kurt_y = n*y_l4/y_l2sq^2, nnz_prod = x_nnz*y_nnz, l1_prod_ratio = (x_l1*y_l1)^2/(x_l2sq*y_l2sq), dc_frac = x_dcsq/(n*x_l2sq), ac_frac = 1 - dc_frac, q4_rel_mse_x/y = exact 4-bit symmetric uniform quantization relative squared error)
+
+3. Family C_number_theory:
+   - domain "nat_ge_2" (integers n >= 2, tested up to N=100000):
+     atoms: n, phi, sigma, tau, omega, big_omega, rad, lpf, gpf, mu, mertens, pi_n, totient_sum, es_min_x, is_prime, is_sqfree
+     (where es_min_x is smallest positive integer x such that 4/n = 1/x + 1/y + 1/z has a positive integer solution)
+   - domain "nat_pair_coprime" (coprime integers 1 <= a < b, c = a + b):
+     atoms: a, b, c, rad_abc, phi_a, phi_b, phi_c, sigma_a, sigma_b, sigma_c, tau_a, tau_b, tau_c, omega_abc
+   - domain "sidon_set" (finite Sidon / B2 sets A with distinct pairwise sums):
+     atoms: k, span, sumset_size, diffset_size, sum_elems, gap_max, gap_min
+
+4. Family D_f2_coding:
+   - domain "f2_linear_code" (binary linear [n,k,d] code over F2, n<=16, k>=1):
+     atoms: n, k, d, d_dual, m, w_row_min, w_row_max, h_row_max, a_d, sum_wt, nz_cols, even_flag, self_orth_flag, griesmer_rhs, hamming_vol, two_pow_m
+     (where m=n-k, two_pow_m=2^m, hamming_vol=sum_{j=0}^{floor((d-1)/2)} C(n,j), griesmer_rhs=sum_{i=0}^{k-1} ceil(d/2^i))
+   - domain "f2_css_code" (quantum CSS [[n,k,d]] code H_X H_Z^T = 0 mod 2, k>=1, n<=16):
+     atoms: n, rx, rz, k, dx, dz, d, dx_stab_min, wx, wz, w_max, girth, q_singleton_gap, k_d2_over_n, degen_flag
+     (where q_singleton_gap = (n - k) - 2*(d - 1), k_d2_over_n = k*d^2/n, degen_flag = 1 if d > dx_stab_min else 0)
+
+Return ONLY the JSON array of 60 conjectures.

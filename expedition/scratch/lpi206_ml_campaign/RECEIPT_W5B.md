@@ -1,0 +1,4 @@
+# RECEIPT_W5B · V4 writeup receipt
+Path: scratch/lpi206_ml_campaign/EXPLORATORY_WRITEUP_ML_BREAKTHROUGHS_V4.md
+Word count: 3910 (wc -w)
+SHA-256: b2a23912ee95fd49355711f801a2c2978a3e2d5dcea2021a1814389b4059e747

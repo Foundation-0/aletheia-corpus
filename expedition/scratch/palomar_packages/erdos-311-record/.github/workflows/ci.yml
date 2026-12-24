@@ -1,0 +1,36 @@
+name: CI
+
+# Builds the Lean 4.33.1 + Mathlib package and runs studies/erdos-311-record/scripts/check.sh --quick:
+# build, hygiene, Challenge/Solution parity, the 72-theorem axiom audit, both exact-arithmetic
+# runners in three interpreter modes, and SHA256SUMS. The leanchecker --fresh replay of Mathlib
+# is left to local runs and to Palomar's own pipeline.
+
+on:
+  push:
+    branches:
+      - palomar/erdos-311-record
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-erdos-311-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install elan (toolchain is pinned by lean-toolchain)
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Run all checks except the kernel replay
+        run: studies/erdos-311-record/scripts/check.sh --quick

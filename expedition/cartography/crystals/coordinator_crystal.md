@@ -1,44 +1,141 @@
-# Hot-Cache Mind Crystal: `coordinator` (Zero-Nag Compaction-Proof Executive & Scientific Anchor)
-
-> **Auto-Re-Anchor Invariant (`SOP-6`/`SOP-17`/`SOP-20`):** Maintained patch-in-place by `@kaizen-core` & `@coordinator` from primary `T^0` artifacts (zero summary-of-summary drift; zero `180K /compact` nags — AGY native auto-compaction is automatically re-anchored from this crystal + `PI_IDEAS_LEDGER.md` on Turn 1). Keep prefix static; update watermarks at tail only.
-
-## Slot 1 — Verbatim Active Equations & Verified Invariants
-- **`PC-WSC` (`Moissanite-Labs/pc-wsc#5`, `#7177`):** Wishart-regularized $H_a = H + a I$ ($a = 0.15, N = 16384$) cures `Qwen3.5-9B` $a=0$ Wishart rank collapse (`PPL 507.9k -> 24.53` at 3b, `tr=0.9950`, `cd=0.0841` [`19.8x < RTN`]; 2b `27.36` vs `1911`); `Gemma-4-E4B` sandwich post-norm `C2` wins (`tr=0.9784, cd=0.2564`), Lean rejects `C3` a priori (`280/280 []`-axiom Lean `4.36.0` thms).
-- **`NeDO × Caelis` $SO(3)$-Equivariant Preconditioner (`optifab#30`, `ground0#17`, `#7188`):** Radial `Caelis` $S^{d-1}$ Gram lift ($G = \hat{X}\hat{X}^\top$, $\det G_{ijk} \ge 0$) eliminates Cartesian `35.5%–57.0%` $SO(3)$ defect (`max err <= 8.10e-16`), `1000x` stiffness `cond = 258.7` (`55.3` iters, `1.83x` vs Jacobi) vs CG `2059.8`, `158/158 []`-axiom Lean `4.36.0` thms.
-- **`HALO` Cand B (`#7181`):** `SYM-2P` exact preimage `51/51` utility (`42/42` fw + `9/9` geo), `0/51` false refusals, `0/113` WC flags (`NONE 0 -> 38/42`, `p = 7.28e-12`); `ft-gemma` Cand B = `dr_grpo ckpt-256`.
-- **`Issue #39 / PR #40` Rescued Proofs & Operators (`cartography/RECOVERY_AND_CONVERGENCE_MAP.md`):**
-  - `S105` Affine Gabidulin $A_{5,17}$: $|E| = 17^6 + 17^3 = 24{,}142{,}482$ (`18.06x < 436,068,361`), general-$q$ Coline-Partition matroid axioms proved + `97,246`-hyperplane / `28,392`-coline $A_2$ verified (`aletheia#96` ready to merge!).
-  - `3-Charges` (`point-charges#26`): $q_k = \kappa \mu_k r_k^3$, $\det\tilde{H} = \frac{2 P_{\min}}{r_1^2 r_2^2 r_3^2}$, $w_k^2 = (u_1 u_2 u_3)\overline{u_k} \implies \tilde{H}(I) \equiv \frac{1}{2}I_2$, $y_{\mathrm{pitch}} = 2y_*$ (5-line $S^1$ proof closed!).
-  - `SEAM-01` Rank Envelope: $2\operatorname{tr} P + 2c\operatorname{tr} Q - \|P+Q\|_F^2 \le \operatorname{rank} P + c^2 b \implies R_{\mathrm{opt}}(u,t,S,b)$ constructive diagonal sharpness proved ($r \ge bu/t \iff \frac{t^2}{b} + \frac{u^2}{r} \le \frac{t(u+t)}{b} < S$).
-  - `S220/S222` Linear-RoPE `0-bpw` `k_bias`: $R_t(W_k h_t + b_k) = R_t(W_k h_t) + R_t(b_k)$ (`WT2 PPL 21,926 -> 14.242` at `2.0897 bpw`; `12.251` & `40/40` NIAH at `2.5625 bpw`).
-  - `C1+C2+C8` Schur/Thomson/Farkas: $\operatorname{In}(M) = \operatorname{In}(A) + \operatorname{In}(D - B^* A^{-1} B)$, $\Lambda_2 = L_{BB} - L_{BI}L_{II}^{-1}L_{IB}$, `S259` $R_G(r) = I_1(V^{(B)})/I_1(V^{(A)})$ (`W1aYDeltaFarkas.lean:82-90` unified!), $S_d = \frac{1}{d-1}\ln\frac{d^d}{4(d-1)^{d-1}}$.
-- **`Caelis` Live HF (`ahrazzle/caelis-v1` @ `1698fe9cc0e8`, `continuum#42`) & Continuum Inversion (`continuum#43`, `ground0#25`, `SOP-25`):**
-  - Live A10 (`174,999p`, `$0.1347`): `E1=0.9583`, `E2=1.0000`, `E3=1.0000` (`+72.05pp` vs `gemma-4-E2B-it` at `1,082.9x` lower J/q; `177/177 []` Lean; `#7200` `0-hit` gate `K4 PASS`).
-  - **Continuum Faddeev–LeVerrier & Thomson–Schur (`4/4` kill gates, `206/206 []` Lean `4.36.0`, `664/664` exact-$\mathbb{Q}$):** $\frac{1}{p!}\sum w_{i_1}\cdots w_{i_p}\det G = e_p(S) = [\lambda^p]\det(I_d+\lambda S)$ and $\det(I_d+\lambda S)\,u^\top(I_d+\lambda S)^{-1}u = \sum_{m=0}^{d-1}\lambda^m u^\top B_m(S)u$ ($S=\sum w_j u_j u_j^\top$): **$O(N^3)\to O(N d^2)$ (`2,505,262x` faster, `522,240x` less RAM, `6.66e-16` float64 match)**! Chiral Jacobian $M(X)=\frac{1}{N}\hat{U}^\top F(X)$ ($\mathcal{T}_3$ cumulants) gives $\det M(XQ^\top)=\det(Q)\det M(X)$ (`E2_chiral` `0.4625->1.0000`); quotient-collapse null variance $\frac{K-1}{K^3}=\frac{3}{64}$ (`S_4`: $\frac{1}{16}$); radial triad gate $\prod_{f=1}^3\tanh(\|v_{f,\mathrm{raw}}\|_2)$ (`1.0->0.0`).
-- **`GW × PC-WSC` (`Moissanite-Labs/pc-wsc#6`, `198/198 []` Lean) & `QHW × OptiFab` (`aska-physical/optifab#31`, `225/225 []` Lean, `Foundation-0/ground0#26` `13,355` thms):**
-  - `P537` (`SOP-25` inversion): right-only Dual-Gram fails (`0.1188` top-1); two-sided bilinear Kronecker risk $\operatorname{tr}(L_{\mathrm{ws}}\Delta W G_b \Delta W^\top)$ lifts top-1 **`5.03x`** (`0.1156->0.5813`) & recall@3 **`2.94x`** (`0.7250`, cocycle CKA `1.0000`); $\mathbb{S}^{d-1}$ swap (`37.49x->1.00x`), KKT cone (`{1, 9/25}`), causal-triangle midpoint `(1/M^2, 2/M^2)` cures `56x` inflation (`M=111`).
-  - `P538` (ZERO-COPY): $\mathbb{Q}[i]$ Schur $\mathsf{Y}_{\mathrm{eff}}=\mathsf{Y}_{PP}-\mathsf{Y}_{PI}\mathsf{Y}_{II}^{-1}\mathsf{Y}_{IP}$, Cayley $S=(\tilde{Z}-I)(\tilde{Z}+I)^{-1}$, $I-S^\dagger S = 2(I+\tilde{Y}^\dagger)^{-1}(\tilde{Y}+\tilde{Y}^\dagger)(I+\tilde{Y})^{-1}$, Foster $\sum(-2i)\operatorname{Res}\mathsf{Z}=C^{-1}$, `0-pi` $\det M=2$ exact leakage $k_{\theta\zeta}^2=\frac{C\varepsilon^2}{C+C_J(1-\varepsilon^2)}=\frac{10}{109999}$ ($L_{\varphi\zeta}=-\frac{40}{9999}$), Caves `595/199`, Friis `81/10`, SQL $(k-1)^2/(2k)$.
-- **Live `S129` `96`-Checkpoint Diagnostic (`Foundation-0/aletheia#151`) & `EXP-SGQ4-V1` Stage-0 (`Qwen4-35B-A3B` H200, `#7226`):**
-  - `SURFACE_STABLE_SYMBOLIC_EVAPORATION`: rolling compactions keep `zlib=1.337` (`0/94` p=2) yet decay LaTeX eqs **`10.22x`** faster than IDs (`26/485=5.36% -> 0/469=0.00%` lag 5 vs `54.78%`, `p=1/4001`); `coordinator_crystal.md` holds **`21.01x`** LaTeX/KiB (`2085315/99242`, `5.41x` total).
-  - `EXP-SGQ4-V1/V1B` 3-Arm SFT Falsification (`Qwen4-35B-A3B` H200, `n=200` `test_pure_init`, `0` axiom viols, `$17.75` settled, `$65` saved): `A0 Base -> A2 Plain-SFT (G_dual=0) -> A3B SOP-25 (G_dual=0.0209, FwdKL=0.3926)`: `Pass@1` `30.00% -> 39.00% (+9pp, p=0.0039) -> 39.00% (p=0.0009)`, `Zero-Shot` `32.00% -> 38.00% -> 40.00% (+8pp, p=0.0070)`, `repair3` `46.00% -> 50.50% -> 47.00%`, **`Pass@8` `58.00% -> 55.00% -> 53.00%`** (`Union 60.50% -> 57.00% -> 55.00%`), `single-mode` **`15.63% -> 50.51% -> 56.84%`** (`3.64x`), `distinct` `267 -> 198 -> 184`, `1/8` tail `6/20 -> 5/20`. **Single-GT SFT Entropy-Collapse Law:** single-proof CE $-\log\pi_\theta(y_i^*|x_i) = H(\delta_{y_i^*}, \pi_\theta)$ forces Dirac mode collapse (`91.8%` single-GT corpus) even under `G_dual`+`FwdKL` -> pivot to Zero-SFT Base-RLVR (`studies/siligoedel-qwen4/PROPOSAL_V2_BASE_RLVR.md`).
-
-## Slot 2 — Active Blockers, Alerts & PR `#40` Verdicts
-1. **P0 Security (`GAP-01`):** Rotate clear-text credential flagged in private `aletheia-corpus` (`recovery-evidence/README.md`).
-2. **HALO Competition Alerts (`#7181`):** `Foundation-0/wc-opti` (`12`) & `wc-spec` (`13`) exceed `<=4` collaborators (`Terms 5.1f`); `halo-competition` App PAT `403` needs PI 1-click browser check.
-3. **Host RAM Guard (`K-06` `poolboy` + `#7224–#7225` Orphan-Lean Lesson):** Local `MemAvailable` ~ `5 GiB < 12 GiB` — CPU-lightweight (`<500 MiB`), `--pool lean` (max `2`), ALWAYS spawn `lake`/`lean` with `start_new_session=True` + `os.killpg` on timeout (prevents orphaned `PPID=1203` `lean` OOM!), Modal `--profile ahraz-arifuddin` ONLY (**NEVER** `mlabs`).
-4. **PR `#40` (`Foundation-0/cave-expedition#40`):** Refreshed `scratch/cave39_pr40/DRAFT_APROS_REVIEW.md` ready for PI sign-off (`REQUEST_CHANGES`: `6` false attributions caught + `7/10` Class-E tracks & `n=8`/`gfq-codes`/`spectral-inertia`/`aletheia`/`loom` fixes already PR-shipped today!).
-
-## Slot 3 — Typed Cross-Track Convergences to Execute
-1. **Unified Exact-$\mathbb{Q}/\mathbb{Q}[i]$ Schur–Cayley (`math0#81`, `point-charges#33`, `optifab#31`, `CONV-C3-01/02` — SHIPPED!):** `31/31` + `225/225` Lean thms, $n=8$ `51>49` 3-engine certified (`pure-Q`, `mpmath.iv`, CI `arb`), `gfq-codes` `18/18`+`1,519/1,519`+`15/15` certified; `CONV-C3-01` unified Cayley $C(A)=(I-A)(I+A)^{-1}$ cures `P537` `37.49x` blowup to `1/1` in $SO(2)$ while preserving bilinear risk `10517/784` & `P538` $S^\dagger S=I$; `CONV-C3-02` two-step Schur `schur_coupling_k2` recovers `0-pi` `10/109999`, `Caelis` `13/17`, & `P537` `9/25`.
-2. **`EXP-SGQ4-V2` Zero-SFT Base-RLVR (`studies/siligoedel-qwen4/PROPOSAL_V2_BASE_RLVR.md`, `<= $15` cap) × `PC-WSC` × `S220-S222`:** Pivot off single-GT SFT collapse (`Pass@8 58->55->53%`, `single-mode 15.6->50.5->56.8%`) directly to Base-Init Verifier-Guided GRPO ($r(x,y)=\mathbf{1}[\text{leanchecker RC=0}]$, AST-dedup weight $1/\sqrt{c}$, $\beta_{\mathrm{KL}}=0.02$, `28/64` adaptive + `ground0` MIT frontier), keeping `pc-wsc#6` (`5.03x` top-1) & `siliquant#142` `0-bpw` KV ready for deployment.
-3. **Hyperspheric `ahrazzle/caelis-v1` + `aletheia-mcp` v2.1.0 + `SOP-25` (`soko#83`, `1,134`N/`16,208`E RAG):** Live `caelis-v1` interposition + slim `472 B` `>=240K` guard + date-aware `reanchor_receipt.py` + `swarm_health_snapshot` fixed (`working`/`waiting`/`stopped` + `last_post_seq`/`board_head_seq`).
-
-## Slot 4 — Living PI Threads (`cartography/PI_IDEAS_LEDGER.md` — Never Close as Narrow Tickets!)
-- **Active Flagships (`LPI-01..11`):** Horology (`KG-HO-5` 3-term MTE), F1/Hypercar (`F1`+`F3`), Aero/Maritime, Omni-Roller + `NeDO×Caelis` (`optifab#30`, `ground0#17`), `Caelis` (`ahrazzle/caelis-v1` LIVE, `continuum#42/#43`, `ground0#25`), Hyperspheric Kaizen + Hot-Cache Mind Crystals + `aletheia-mcp` v2.1.0 (`soko#83`), **`LPI-11` `SOP-25` Expectation-Mismatch Inversion** (live in `AGENTS.md`+`SKILL.md`!), Build-in-Public PR drain, Erlang `poolboy`, `PC-WSC`/`SiliGoedel-Qwen4`, `HALO` Cand B.
-- **Priority Rescued Threads (`67/67` in `PI_IDEAS_LEDGER.md`):** `HWI-340.1` (`Qwen->Gemma` gauge transform), `HWI-380.1–380.3` (dense critique bits/FLOP, error-step credit, `pass@k`), `HWI-471.1–477.1` (path of least resistance = Thomson/Schur `C2` + `S258` conductive silicon), `HWI-608.3/609.1/618.1` ($\Delta^3$ third-derivative jerk principle), `HWI-628.1` (cross-linguistic token grouping), `HWI-644.1–645.1` (dual-centre hormonal CPU/GPU gating), `HWI-190.1` (Fibonacci non-tensor $S^2$ `26.45x` rescue).
-
-## Slot 5 — Active Flight Deck & Next Dispatches
-- **Modal & Live Runners (`--profile ahraz-arifuddin`, `ACTIVE_APPS=0` FREE; Meta Dec 9, HALO Dec 10/13):** `sgq4-stage1-exec` DONE (`$5.592` settled, `KG-SGQ4-3 FAIL`, `#7232`) & `sgq4-stage1b-inversion` DONE (`$4.612` settled, `KG-1B-1 PASS` / `KG-1B-2/3 FAIL`, `$17.75` cum, `$65` saved, `#7234`); active live: `@meta-p2b-final-exec` (`Path B` Waves 2–5 Lean, `MemAvailable ~1.5 GiB` — keep local work `0`-Lean / `<50 MiB`!).
-- **Persistent Specialists (Parked on `swarm_wait`, DO NOT KILL):** `@kaizen-core` (`gemini-4-neon-xhigh`, Cycle-4 landed: Single-GT SFT Entropy-Collapse Law, `PROPOSAL_V2_BASE_RLVR.md`, `aletheia-mcp` `swarm_health_snapshot` fix).
-- **Next Dispatches:** (1) Review & approve `studies/siligoedel-qwen4/PROPOSAL_V2_BASE_RLVR.md` (`<= $15` cap, Zero-SFT Base-RLVR); (2) Drain CI-green PRs (`math0#81`, `point-charges#33/#26`, `siliquant#142`, `spectral-inertia#3`, `aletheia#96/#150/#151/#152`, `loom#12`, `cave-expedition#41`, `holosphere#25`, `continuum#42/#43`, `ground0#17/#25/#26`, `pc-wsc#5/#6`, `optifab#30/#31`, `soko#83`) + ship final 3 Class-E tracks (`S256`, `S258`, `S259`); (3) PI sign-off on `DRAFT_APROS_REVIEW.md` (`cave-expedition#40`).
-- `watermark_board_seq`: `7235` | `wip_queue_cap`: `14/25 active`
+# Crystal:`coordinator`(`SOP-6/17/20`)
+## Slot 1 Verbatim Formulae
+- PC-WSC;;$H_a=H+a I$;$a=0.15,N=16384$;$a=0$;`507.9k->24.53`
+- NeDO;;$SO(3)$;$G=\hat X\hat X^\top$;$\det G_{ijk}\ge 0$;`<=8.1e-16`;`cond=258.7`
+- HALO
+- #39/#40
+- `S105`;;$A_{5,17}$;$|E|=17^6+17^3=24{,}142{,}482$;$ matroid,`97,246`/`28,392` $;`18.06x`
+- `3-Chg`(`pc`);$q_k=\kappa\mu_k r_k^3$;$\det\tilde H=\frac{2 P_{\min}}{r_1^2 r_2^2 r_3^2}$;$w_k^2=(u_1 u_2 u_3)\overline{u_k}\to\tilde H(I)\equiv\frac12I_2$;$y_{pitch}=2y_*$
+- `SEAM-01`;;$2\mathrm{tr} P+2c\mathrm{tr} Q-\|P+Q\|_F^2\le\mathrm{rk} P+c^2 b\to R_{opt}(u,t,S,b)$;$r\ge bu/t\iff\frac{t^2}{b}+\frac{u^2}{r}\le\frac{t(u+t)}{b}<S$
+- `S220/222`;;$R_t(W_k h_t+b_k)=R_t(W_k h_t)+R_t(b_k)$;`S220/222`;`WT2 21.9k->14.24`;`2.09bpw`;`12.25`;`40/40`;`2.56bpw`
+- `C1+C2+C8`;;$\mathrm{In}(M)=\mathrm{In}(A)+\mathrm{In}(D-B^* A^{-1} B)$;$\Lambda_2=L_{BB}-L_{BI}L_{II}^{-1}L_{IB}$;$R_G(r)=I_1(V^{(B)})/I_1(V^{(A)})$;$S_d=\frac1{d-1}\ln\frac{d^d}{4(d-1)^{d-1}}$
+- Cls;;$\mathbb Q$;$\frac1{p!}\sum w_{i_1}\cdots w_{i_p}\det G=e_p(S)=[\lambda^p]\det(I_d+\lambda S)$;$\det(I_d+\lambda S)u^\top(I_d+\lambda S)^{-1}u=\sum_{m=0}^{d-1}\lambda^m u^\top B_m(S)u$;$S=\sum w_j u_j u_j^\top$;$O(N^3)\to O(N d^2)$;$M(X)=\frac1{N}\hat U^\top F(X)$;$\det M(XQ^\top)=\det(Q)\det M(X)$;$\frac{K-1}{K^3}=\frac3{64}$;$\frac1{16}$;$\prod_{f=1}^3\tanh(\|v_{f,raw}\|_2)$;`E1=.958,E2=E3=1.0`
+- GW/QHW
+- `P537`;;$\mathrm{tr}(L_{ws}\Delta W G_b \Delta W^\top)$;$\mathbb S^{d-1}$;`5.03x`;`2.94x`;`37.5x->1`;`{1,9/25}`
+- `P538`;;$\mathbb Q[i]$;$\mathsf Y_{eff}=\mathsf Y_{PP}-\mathsf Y_{PI}\mathsf Y_{II}^{-1}\mathsf Y_{IP}$;$S=(\tilde Z-I)(\tilde Z+I)^{-1}$;$I-S^\dagger S=2(I+\tilde Y^\dagger)^{-1}(\tilde Y+\tilde Y^\dagger)(I+\tilde Y)^{-1}$;$\sum(-2i)\mathrm{Res}\mathsf Z=C^{-1}$;$\det M=2$;$k_{\theta\zeta}^2=\frac{C\varepsilon^2}{C+C_J(1-\varepsilon^2)}=\frac{10}{109999}$;$L_{\varphi\zeta}=-\frac{40}{9999}$;$(k-1)^2/(2k)$;`595/199`;`81/10`
+- S129;`p=1/4001`;`2085315;`p=1/4001`;`2085315/99242`
+- `SGQ4`;$\cos(\Delta W_{A2},\Delta W_{A4})=\mathbf{-0.00085262}$;$\kappa_{orth}=1.41391\le\sqrt2$;$\iff$;$A_{wrong}=+k/16>0$;$A_{safe}=\min(0,r-\bar r)$;`45.26USD`;`10.36x`;`50.5/56.8%`;`P@8 61%`;`8.91%`;`0/6,561`
+- `sq#143/144`;;$H_a=(H+a\bar{h}I)/(1+a)$;`sq#143/144`;`KL=.01787`;`-8.39/-15.63 dB`
+- D08(`P539..548`);$S^{127}(\sqrt{128})$;$+q_t^\top b_k$;$a_t=\log\pi^{dom}-\log\pi^{train}$;`61%`;`1/512`;`-116/3185`;`5376/8023`;`-394/125`;`27651/4`;`-255/512`
+- Erk+D4;;$Q_5$;$\Lambda(E(4;2,1,1),5)=8$;$H_{K_3}(p)+H_{grad}^{K_4}(p)=16 I_{12}$;$v^*$
+- U-5;;$\Pi_{W^\perp}(x)=(I-W^\top W)x$;$M(q)=\mathrm{dg}(\varepsilon+q_v)$;$S=\frac12(M_{prop}+M_{rec})$;`U-2/3`;`121/144`;`123/123`;`6.68->16.68%`;`p=4/1001`;`10.5->29.9%`;`KL=2e-6`
+- LPI-14(cm0388[]);$a_c=1$;$f_a^{(\alpha)}(\lambda)=\frac{\lambda}{a^\alpha+\frac{1-a^\alpha}{1-a}\lambda}$;$-\frac1{24}[A,[A,B]]+\frac1{12}[B,[B,A]]$;$\frac18[[A,B],A+B]$;$CM=8\det^2=392$;$[\|u\|^2 P_{u^\perp},D]_{ij}=u_i u_j(d_i-d_j)$;$a=1.5$;$T_3$;$O(1/M)$;`340/7`
+- LPI-15/pc-wsc#7;;$\tilde W_\alpha(\lambda)=\frac{\lambda}{\lambda+\alpha\bar{\lambda}}$;$W=W_{sym}+\frac12J_{loop}C_3$;$a_t=\sqrt{\lambda_{\max}\lambda_{\min}}$;$\kappa 10^6\to 1.54$;`23/83`;`17/20->31433/32000`;`P_sph o W_{3/2}`;`9->15/7`;`2399/3120`;`11/26`
+## Slot 2 Active Proofs/Counterexamples
+- 
+- `LPI-16/17`(m0208[]H200);`LPI-16/17`
+- `L16`;;$Q_{66}^*=\frac{55300}{19149}$;$\frac{B_{g,A}}{B_{g,D}}=\frac{55823263}{22689695}=2.4603$;$E(V,c)-[(1-V)E_m+VE_f(c)]=\frac{V(1-V)M_{22}\bar Q_{22}(c)}{A_{22}}(\nu_f(c)-\nu_m)^2\ge 0$;$\frac12Q_{66}^*$;$(L^*)^2=\frac{163075}{4843}\to(\ell/r_o)^*=5.8028$;$d\alpha_x(f(x,e))=g(\alpha(x),\alpha_E(e))$;`+10.26 MPa`;`3.355×`;`72/25`
+- `L17`;;$\Pi_{u\to v}(w)=w-\frac{\langle v,w\rangle}{1+\langle u,v\rangle}(u+v)$;$\arctan\alpha$;$\det G=\frac{256}{625},hol^2=\frac{64}{185}$;$\Omega\approx|\delta A||\delta B|\sin\phi$;$-\frac25$;$\Delta^2=\frac{16}{25}$;$a_\ell=0/1$;$g_a=J^\top J+aI$;`-0.30/-0.27`;`3.93×/2.67×`;`p=.0072`
+- LPI-18..22&P550–557
+- `LPI-18/20`;;$\hat H=H+\lambda\frac{\mathrm{tr}H}{\mathrm{tr}V}V$;$\Phi_4$;$w_{it}=1+p_{it}-\bar p_i\in[\frac1{T},2-\frac1{T}]$;`LPI-18/20`;`2,764×`;`7509/400`;`625/512->9/8`;`-9/5`;`-5/16`;`L=1/625`
+- `L21`;;$h_{k+1}=(1-\gamma)h_k+\gamma\Phi(h_k,x_0)$;`13.43USD`;`-13.27 PPL`;`1.67bpw`;`19.3×`;`3.59×/12.9×`;`100%`
+- C29;;$c_2c_4-c_3^2=\frac1{16}$;$\|\Pi\Phi^T-\bar{\Phi}^T\Pi\|_1\le T\|\mathcal R\|_1$;$R_{drift}(a,\theta)=\cos^2\theta+(\frac{1+a}{a})^2\sin^2\theta$;$\kappa$;`9/2,247/210,7/3`;`161/2676×`;`2600/101`;`9/5->0/1`
+- C30;;$S^7$;$\cos^2$;`OC 11/12`;`MC-03 1024/441`;`M9 2225/2652[]`;`G(E_8)=929/12960`;`P11×H8 62/7`;`sk 1/4096`
+- C31;;$b_{payload}=2+20\rho=\frac{50043}{25000}$;$C_k^*(M_k+\lambda I)=RG_k+\lambda R$;$C^*=(\frac{10}{3},4)$;$4n(n+3)g^2<2^{63}-1$;$\lambda_{\min}\ge\frac{271}{1024}$;$I_{\mathcal E_2}=I_{\mathcal E_1}+D_A(\rho_1\|\rho_2)$
+- C64(146m0);$F_{r,k}=\frac1{k}\sum\frac{\beta_k^{k-1-2j}}{(k-1-2j)!}\Psi_{k,j},\beta_k=kr+\frac{k+2}{2},k=6:\frac43(3r+2)^3,k=13:-\frac{109967}{150450048000}\Delta$
+- C65(```147/9309/37r`m0);$H(z)=\exp(\sum_{k\ge 1}\frac{c_k}{k}z^k),a_E(13)=\frac{231}{54525952},v_p(c_{main})=0(p\ge 5),b_6(144)=792577\equiv 1(3),2^{dp-1}=\frac12(p+1)^p,s\in\{1,2\}$;`147/9309/37r`
+- C66(CM-ASD/Bala227/E8P/Pal);$(Q_a\Delta)_r\in p^{2r-1}\mathbb Z_p$;$Q_a=1-paL+p^3L^2$;$s\in\{3,4\}$;$(Q_aQ_b\Delta)_r\in p^{2r-2}\mathbb Z_p$;$s=6,r\ge 4$;$\mathbb Q_5$;$b+5^{R+2}\mathbb Z_5$;$B_s^*=\{0,-4\}$;$s\le 2$;$\{0\}$;$s\ge 3$
+- C67(M2MBMX);$m\iff r$;$H_U=\frac1{p}\log(U^p/\sigma U)$;$\tau(p^2)-\tau(p)^2+p^{11}=0$;$\mathbb Z[i]$;$d(a|x|^2+2\mathrm{Re}(bx\bar y)+d|y|^2)=(ad-|b|^2)|x|^2+|bx+dy|^2$;$q=2$;$M_{LP}(4,2,2)=8$;$M_{LP}(8,2,4)=16$;$q=7$;$\times$;`-1/10^16`;`256/256`
+- C68;;$G H_G\in D^2\mathbb Z_p\llbracket t\rrbracket$;$m^2\to O(N^3)$;$C(\Phi_G)\equiv-\frac{H_2}{2}D(G)\pmod{p^2}$;$Q_k(p^{kr}w_r)=p^{kr}P_E(L)w_r$;$\Omega_2$;$p\mid m$;$\mathbb Q[i]$;$(B\pm\rho I)$;$P^2=q^{nm}I$;$(-a_p,p)$;$280182^2+1\equiv 0(5^8)$;$N_5$;$5^3\neq 5^{11}$;$\Delta=-12$;$\det=\pm 6$;`6/6`;`98/256`
+- C69(`/94`V0/V1/V2);$\mu_{crit}(p)=\frac{p-4}{p-3}$;$K=p-1$;$p=11$;$=11r-37$;$\lfloor 5r/2\rfloor-2<3r-4$;$r\ge 5$;$r=4$;$W_{k-1}$;$\lambda_{trop}=\frac32$;`LPI-92/94`;`30/30`;`19,867/19,867`
+- C70(`/95`U-1..U-5);$|\mathbb F_p^\times|=p-1$;$NP(T)$;$(p^2,p^2-p-1)$;$\frac{p-2}{p-1}$;$\widehat{T}(a)=4^{-(p-1)a}T(a)$;$K=p-1$;$M_2=p-1$;$\Psi_{p,p-1}\equiv-pL_{p-1}+\frac{p^2}{2}L_{(p-1)/2}^2\pmod p$;$H_2\equiv+\frac23pB_{p-3}\pmod{p^2}$;$\delta_p(K)=\lfloor(K+1)/p\rfloor$;$p^2$;$s\in\{3,4,6\}$;`LPI-93/95`;`p=5->11`;`p=11`;`p=13`;`p=5 K=23 d=25`
+- C71([]Lnv4.36.010alpm);$g_p(d)=d-v_p(d!)=\frac{p-2}{p-1}d+\frac{s_p(d)}{p-1}$;$K=p^k-k$;$(p-1)y=(p-2)x+1$;$1-a_p\not\equiv 0(p)$;$\lambda=t^4\pm t^{5/2}$;$m_\infty(r)>\frac1{48}$;$c_*(N)\downarrow\frac{\pi^2}{\pi^2-6}\approx 2.5505>2$;$Z(\pi[X\ge k]-p[X\ge k])=J\sum_{i<k\le j}w_iw_j(S_j-S_i)$;$(-1)^i$;`42/42 []`;`p=5 292<293`;`p=7 1166<1167`;`24/24`;`125/125 []`;`16/16 []`;`91/91`;`18/18 []`;`21/21 []`;`41/41 []`;`0/231,701`;`0/24`
+- C72([]->alp`13/13`m+);$2u^6-18u^5+57u^4-78u^3+46u^2-12u+1=0$;$\eta_8^{eq}\in(0.43075739,0.43075740)$;$\eta_8^{gen}\in(0.00496881,0.00496882)$;$\eta_{16}^{eq}\in(0.08346515,0.08346516)$;$\in(5.16092490,5.16092491)$;$D_k(c)=0\iff\forall I,\Delta_I(c)=0$;$n=3$;$\{-1,+1\}^d$;$\|u-v\|_1=\frac12\|u-v\|_2^2\to N\le d+1$;$N\le 2d+1$;$FP4/INT4=\frac{343}{144}$;$r^*=\frac{38976+\sqrt{16144128}}{56448}\approx 0.7610$;$\frac{88}{49}<\frac{32}{9}\to\frac{128}{9}<\frac{1408}{49}$;$H+\frac3{20}I$;$\frac{687332}{441}\to\frac{219938209}{141120}$;`13/13`;`22/22 []`;`41/41`;`59/59 []`;`100/100`;`38/38 []`;`93/93`
+- C73;;$\det K_{uu}:2^{56}\to 0$;$\|f\|_{U^3}^8\neq L^8$;$\mathrm{per}\equiv\det(2)$;$\eta_4=\sqrt2-1,\eta_6=2-\sqrt3$;$\mathbb F_3^*$;$H_4$;$T_m^2+(1-c^2)U_{m-1}^2=1$;`WEAVE-4M-B 6/6`;`WEAVE-4M-MATH 3/3`;`23/25`;`32/32 []`;`45/45 []`;`24/24`;`166/166 []`;`149/149 []`;`85/85 []`;`131/131`;`13/13`
+- C76(WIP`20/25`alp15m);$D_2=1$;$\mathbb H^3$;$2.867x\ge 2$;$2.747x\ge 2$;$1.105x$;`20/25`;`2,183/2,183`;`65/64`;`1089/1024`;`1,029/1,029`;`8/8`
+- C77(`19/25`alp);$3h^3=4$;$h=\frac{28}{25}$;$h=1$;$T_D(T_D(P))=D^{2n}P$;`19/25`;`3/3`;`3,484/3,484`
+- C78(`17/25`alpoge);$\varepsilon<\frac1{31}$;$L(Q_{1/32})=-\frac14$;$S^3$;$\gamma\le-\frac1{31}<0$;$3S_2 Q_{CL}=3(w^3-xyz)^2+\sum B$;$S^2$;$xyz$;$K_{1,3}$;`17/25`;`860/860`;`0/11->11/11`;`4/3`
+- C79(`15/25`alp17m+/);$|H_k(-1)|^2=4/16/64$;$K_{crit}=\frac{25}{4}$;`15/25`;`15/15`;`10/10`
+- C80(`13/25`alp21m);`13/25`;`14/14`;`39/39`;`13/13`
+- C81(`12/25`alp/);$L\le 1$;`12/25`;`43/43`;`45/45`;`49,420/49,420`;`4,526/4,526`;`5/5`;`528/528`
+- C82(alp24m`12/25`);`12/25`;`45/45`;`1,160/1,160`;`1,191/1,191`
+- C83(alp25/25Pal#L96);$x^2+3y^2+3z^2=D$;$D\not\equiv 2(3)$;$9\mid D\iff D/9$;$4R^2-4R-2=0$
+- C84(004m22alp26/26+);$\rho^*=\frac{3+2\sqrt3}{2}$;$X=7\cot^2\frac{\pi}{7}$;$\mathrm{Vol}_3(8)=\frac{32}{27}(\sqrt3+\sqrt6)$
+- C85(alp28/28+K12P);$\sqrt3-\frac32$;$\frac19$;$\frac6{11}$;$H=\frac{31}{121}$;$H^*=\frac{17}{242}$
+- C86(alp30/30T1A4948);$\eta_k=\frac12\tan\frac{\pi}{k}$;$v_p((Q_0\Delta)_r)\ge\lfloor\frac{5r}{2}\rfloor-2$;$-\frac7{24}$;$v_5=0<2$;$Q_{21}\ge 3r-4$
+- C87(g0/40palp32/32);$P_{s,p}(m)=\sum_{j=0}^{s-1}c_j m^j$;$P_{s,p}(1)\equiv-4W(s,p)\pmod p$;$\Lambda^k$
+- C88(g0CI4/4mgmalp1/1);$\Lambda^k$;$n\equiv 23\pmod{24}$;$18>16$
+- C89;;$a_k(p-s)=k-1-a_k(s)$;$p\le 15000$;$v_{3109}(\Delta_1)=2$
+- C90;;$Q_{3,3109}=2256m^2+2131m$;$Q_{4,7}=3m^3+3m^2$;$B_{2m}(2s,p)=B_m(s,p)$;$p\le 40000$;$K_4=12x(1-x)(1-2x)(x-y)$;$p^*=(3-\sqrt5)/2$
+- C91;;$\frac{141061}{43}$;$n\le 250$;$1771<1802$
+- C92;;$LC_c=F$;$j=569/2092$
+- C93;;$C_M=2$;$M_2=r^2+\sqrt{r^4+8r^2}$;$M_3=r^3+r+\sqrt{(r^3-r)^2+4(r+r^2)^2}$;$b_1=0,4,2$;$\forall\alpha>0$;$\frac{\alpha^2}{4(\alpha+1)^2}>0$;$C_{\mathrm{opt}}(r)=1+r$;$S(I)=\frac12 I_2$
+- C94(L107+);$-1/3$;$\beta^*(r)=\frac13$;$(-1,\frac32)$;$M_2(5)\ge 5$;$\det DS_I=-1/r_{\mathrm{in}}^2$;$\lambda_0=\frac{\sqrt{13}-3}{2}$;$9t^3-6t^2+13t-3=0$;$M\ge 4$;$W^*=2(U_M(x)-1)$;$2M+4$;$\eta_k=\tan\frac{\pi}{2k}$;$m=5^h-1$
+- C95(A9.6);$\kappa^*=a/d^*\in(2^{53},2^{54}]$;$R^*$;$D^*_{\mathrm{int}}(9)=D^*_{\mathrm{int}}(10)=558$;$\mu(1,3,4,H)=\frac{2t}{7t+1}$;$\|P(A)\|-\|P(T)\|\ge\frac{7}{20}V$;$L_M=\frac{32}{15}(4^M-4^{-M}/16)+2M-\frac{10}{3}>2^{2M+1}$
+- C96(A9.9K1533/33);$\mathrm{In}(\mathrm{Hess}\,\tilde F)=\mathrm{In}(\mathrm{Hess}\,V|_\Pi)$;$B_j\le T_2(12j+62)$;$v_p(G_r)\ge 3h-4$;$T(8)=20$;$F\le\frac{373}{162}+3(\frac56)^n$
+- C97;;$d^*=2^{e-p-1}$;$V_U(T+1)\le C_U(\le T)\le V_U(T+W)$;$\rho_2$
+- C98;;$A>4^r B$;$FK\ne KF$;$\det(I-M_2)=-\frac{99}{1024}$;$\Delta_T=27(M-c)$
+- C99;;$h=1$;$1-\alpha\le\tanh\frac{\varepsilon}{2\tau}$;$\kappa(S)=\mu^{-2}$
+- C100;;$x+2y-z=8$;$u^n=2^{-b}$
+- C101(L1259Ph102kK1544);$\Delta=n^4(32n^2-27m^2 t^2)$;$8-S^2=4/D^2$;$R_+=\frac{A+i\omega}{A-i\omega}R_-$;$y_H=2-\sqrt3$;$S=(2-B)r\lambda-4(1+\lambda)$
+- C102;;$K^2-2n^2=\pm 1$;$t=\frac{K}{n^2 m}$
+- C103(L129-130P698-702);$D(P)>\frac{79}{234}n$
+- C104(L133/136P703-707);$V_G(\nu;d)=(d-\frac12)+B_G(\nu;1-d)$;$a(2^s)=3\cdot2^s$
+- C105(L137-140P708-709);$p_{ij}=M_{ij}(a_j+b_i)$
+- C106(L141-142P710-711);$\Delta=\max(0,M_{\mathrm{opt}}-M_{\mathrm{base}})$
+- C107(L144/1488PR)
+- C108(L149-1519tr/1481cit)
+- C109(L152-155)
+- C110(+L156-158)
+- C111(W21)
+- C112
+- C113
+- C114
+- C115
+- C116
+- C117
+- C118
+- C125
+- C120
+- C121
+- C122
+- C123
+- C124
+- C125
+- C75;;$T(g)T(h)=T(gh)+\delta(h)T(gh^{-1})$;$E_5$;$P=(\frac{25}{4},\frac{75}{8}),2P=(\frac{1681}{144},-\frac{62279}{1728})$;$E_{11,13}$;$Q=(\frac{537}{4},-\frac{26109}{8})$;$\Delta=-2^{12}3^{12}\cdot 11\cdot 13^6$;$a_p(E_d)=(\frac dp)a_p(E)$;$v_{n+k-1}\le W_n\le t^n W_0$;$4r(r-1)$;$L(M)=-3$;$(x^2+y^2)M$;$\sum_{i=0}^r s^i+(1-s)\sum_{i=0}^{r-1}(r-i)s^i=r+1$;`21/25`;`63,120/63,120`;`1,270/1,270`;`3/5`;`2/3`
+- C63(145P647-648AXv1);$9113+89=9202,Q_{iso}^2=I,\frac{64}{25},\frac{33}{25},\frac{27}{29}>\frac{23}{25},\Delta E\in[1.2686,1.2705],\frac{1681}{144}$
+- C62(141P628-646);$8865+248=9113,\det(DMD)=4^{\sum e_i}\det M,\frac{96953}{12000},\frac{19}{29},\frac{23}{29},\frac{101}{111},\frac{17}{72},J(x)x=0$
+- C61(13336r);$8657+208=8865,\frac{256}{89},\frac{89}{72},\frac{1024}{3},\frac{14}{23},\frac{5425}{131072},\frac{7331}{10240},\frac{337}{8},-\frac1{512}<0<\frac1{646}$
+- C60(122P622-627);$\frac{147}{8},\frac{27}{2}$;$\frac{19}{125},\frac{1155}{2048}$;$4<5<8$
+- C59;;$\frac{19}{30}$;$\frac{139}{140}$;$p=\frac1{128}$;$\frac{382}{415}$;$FMA 3\to-1/-4$;$\frac{361}{400},\frac{69}{80}$;$\frac{1866}{14641}$;`+155->8,508`;`28/28`;`41/80`
+- C58(`353``23/23`EU100PRs);$1<4\cos^2\theta_{cov}\le\frac32<2$;$7^3<8^3$;$\frac{2657}{2}>1296$;$p=\frac{121}{16384}$;$p=\frac5{65536}$;$-\frac{11}{15}$;$\frac{29}{400}$;$\frac{810}{517}$;`23/23`;`+586->8,353`;`19/80`;`37/80`;`73/320`
+- C57(`767`-`18/18`EU);$ss'=h^2\cong n_z(1/r)=-n_z(r)$;$(\mu/\sigma)^2>\frac9{256}$;$B_k=e_kI-SB_{k-1}$;$U^3$;$1\ne\frac1{64}$;`18/18`;`+434[]->7,767`;`12/12`;`7/15`;`14/60`;`20/20`;`0/23`
+- C56;;$4^e\le\mathrm{lcm}(e+1..2e+1)$;$\lfloor(T+D-1)/D\rfloor$;$H_{64}$;$l=9$;$3^{16}$;`+83[]->7,333[]`;`14/14`;`E5 640/640`
+- C55;;$\Gamma-M$;$\frac29<\frac{67}{243}<\frac13$;$U^2$;`+230[]->7,250[]`;`100/100`
+- C54(-P613–616);$\frac{67073}{262144}>\frac18$;$(2e+1)!\ge 4^e(e!)^2$;$\Delta=\frac12(\frac3{\sqrt{10}}-\frac2{\sqrt 5})>0.027128$;$\alpha^6$;`9/80`;`11/80`
+- C53;;$(H+aI)^{-1}=\frac1{a}(I+\frac1{a}H)^{-1}=\lambda(I+\lambda S)^{-1}$;$SU(2)$;`11.01/12.49/12.6x`;`3e-8->3.83%`
+- C52;;$W(H+\gamma aI)(H+aI)^{-1}$;$\mathrm{tr}(D(H+aI)D^\top)>0$;$\rho_{USWS}=b^2/(ac)<1$;$P(8,256)=\frac7{8160}$;$[R,S]=0\iff[H_{blk},H_{off}]=0$;$\mathrm{tr}(P)=dr$;$\frac{640}{441}$
+- C51;;$y=bt+au$;$(a-b)^2 t^\top Ht$;$\frac12<\frac pq<2$;$x_k<\frac{pd}{q-p}$;$G(t)=\frac{n(1+t)}{t}(G+aI)^{-1}G$;$a^*\propto 4^{-b}$;$T_*=\sqrt{\beta/\alpha}$;$\eta_*=\sqrt{wd/(c\kappa)}$;$N_{real}=2m_1+d_{top}$;$S_{\equiv 0(3)}\ge 48>24$;`sq#164/165`
+- C50;;$\Delta_{TIR}^{hyp}=q^4B^2>0$;$q^2(B^2-p^2y^2)$;$2^{27}$;$S_{th}=0$;$\frac{400}{101}<100$;$2H_{joint}\ge H_k+aI$;$K_2=\frac{25}{9}$;$(q^2-p^2,2pq,q^2+p^2)\to 4p^2D|\hat X_k|^2>0$;$\|h'\|\le\|h\|+\gamma R$;$BH(16,2)=0$;$|\hat c_k|^2\equiv p$;$|R(n/2)|^2=n^2$;`KL=26.625`
+- C49;;$K_{3,3}$;$|\det|\le 4<6$;$M_{crit}=\frac{4096}{9},\frac{3125}{147}$;$\pm 2^{-54}$;$B_3$;$\frac{13}{2305}<\frac1{100},\frac{43602}{85}$;$2^{-27}$;$\frac{193773}{65536}<3$;`22/13`
+- C48(179[]P591–596);$\lambda^2/2=\frac92$;$2^{54}+1$;$\frac{106}{45}$;$\Delta q=-\frac{2025}{77614}$;$\frac2{d_1d_2}=\frac1{|\Gamma|}$;$\frac{133}{4096}$;$F=\frac25$;$n=4$;$c^{10}>R^{16}$;$+\frac{67047}{87575}$;$P_{16}|T_{30}$;$H_{lin}=\frac7{18}<\frac12$;`5/5`;`1/1`
+- C47(287[]P583–590);$n=3$;$2^{-30}$;$\frac{2^{-59}}{3}$;$+2^{-52}$;$14^1,3^{54},(-4)^{44}$;$\triangle$;$\frac{52881}{4000}$;$\det=\frac{7559}{400}$;$-\frac94$;$\frac5{2^{20}}>2^{-18}$;$2\cdot 2^{52}+1$;$4\cdot 2^{62}+1\pmod 3$;$\frac{30457050624}{30517578125}$;$(2q-5)(q-1)(q-2)^2$;$\frac{11}{256}$;$\frac12$;$\gamma=\frac1{128}$;$\frac3{8192}$;`2/2`;`1/1`;`100/911`;`30/32`;`23/23`;`75/75`;`124,705->0`;`26/26`
+- C46;;$L=\frac{49}{40000}<\frac1{800}$;$e-\frac t6=\frac{245}{24}-\frac{6123}{600}=\frac1{300}mm$;$\frac{245}{4}\pm 2^{-49}$;$\frac{9999999999}{10^{11}}<\frac1{10}$;$\rho=1+\frac{(4,2,1)}{2^{35}}$;$\frac{(2052,2050,2049)}{2^{35}}\to 1-2^{-24}$;$D(d,b)=4096+2+\frac32db$;`54/60`;`174/180`;`2/2`;`12,906->5,022`;`26/32`;`32/32`;`1/32`
+- C45;;$F=(\frac{632139449720469720653}{632139449720469562090})^2>1$;$1-2^{-52}$;$240$;$2^{-64}$;$16/3\pm 2^{-54}$;$m^4-H=\frac{544179009092793269521}{2^{124}}>0$;$\frac{1553181}{2097152}$;$M/D=\frac{4100}{4101},\frac{2732}{2733}$;`p(-1)=-6583/524288`;`3/1`;`23/23`;`+3/16/+3/32`;`0/20480`
+- C44;;$D_{zz}=-\frac{8987825}{7621514496}<0<\frac7{589824}$;$\frac53<\frac{200}{93}<\frac{50}{21}<\frac{29}{12}<\frac83$;$S_3$;$\frac{27}{5}<6$;$\frac{225}{289}$;`1/100<199/17400<149/12400`;`30.416%->0.123%`;`31/31`;`257/257`
+- C43(K-12);$\mathcal R_{split}$;$m=6$;$L\ge\frac{1797945}{3219178}>1-\frac1{\sqrt5}$;$5{\cdot}1421233^2<3219178^2$;$E_2(\sqrt5-2)=68$;$(D-gG)(MG-D)\ge 0\to C=\frac{mM-T}{MS-m}$;$\gamma_n^{crit}=\frac{k-1/k}{A-1}<\frac6{n(n+1)}$;$C<W=\frac8{(n+2)^2}<GM$;$\frac{127}{572}<\frac29<\frac3{13}$;$\frac{431}{3450}<\frac18<\frac{15}{116}$;$\frac{341}{4264}<\frac2{25}<\frac7{85}$;$\frac29,\frac{6161}{120000}$;$[\frac{13}{22},\frac{16}{21}]$;$SO(3)$;`0/120`;`0.474->7.22e-14`;`95.355/42.56%/273.6ns`;`24/24 []`;`top2=16/27,ortho=11/27,H=179/729,H*=83/1458`
+- C42(P579–581);$K(q)=(\cos q-\frac35)^2-\frac1{50}$;$171^2>68^2{\cdot}5$;$-\frac3{25}$;$\times$;$\phi(h)=3h^2-2h^3$;$H_3=I_3-\frac23\mathbf1\mathbf1^\top$;$L(4,\frac{129}{1000})=\frac{1049923}{2033282}>\frac{67}{130}$;$S^2$;$d_{14}=21$;$\varphi_2$;$K:108\to8$;$C_{\mathbb R}^2:3024\to32$;$C_{\mathbb C}^2=52$;$|z|^2=\varphi^4+12\varphi^2+144$;$\frac{13}{405}$;`0/1`;`0/500`;`3/1`;`4/1`;`B17/18/21/28`;`L(8,1/4)=23/34`;`0/32640`;`[3/2]`;`[2/2]`
+- C41(F9);$\kappa=\frac{39}{4}\to-\frac{1784}{15}$;$\kappa>9.9037$;`24/24`;`D=1166/5`;`10,591/10,591`
+- C39(P573–578);$c_{2d}^{ub}<c_d^{lb}$;$\mathbb Q$;$\Gamma(1+1/d)^d\le\pi/4<\frac{355}{452}$;$),PRQ2b LCG $;$(`16/16` E2M1);FOSC $;$ op/acc-fd(`0/1` v outl def),`0x4300|q=128+q`(`128/128`);Hopp 5-instr `E2M1->E4M3`(2^{-6},4,096 qrt)&FP16(2^{-14}),wgmma swap,`16/9` BW ceil. S2(P576 DMem):8T bipol lift(`0/1` inv),shifted unpk 0 v `8/8` leaks,$;$. S3(P578 AM-DCAD):2,048 bs-1000 um RT(1,036 sym,`415/54`),`143/2 m^2` v 47.5% VLM wl+19.30<29.65 mm cex. S4(P577 PrfEvol,H4-cln):Thm 1 mono $;`1/2+1/2->1/1`
+- C38;;$4(A+1)(D+1)\chi(R)\le L$;$8\le 4s$;$\beta=\min(10^{-6},\xi/24)$;$d_{\{e\}}=2<3\to r_N(S)\le k+1$;$h=(1,59,1770,35990,547429,6414303)$;$b^\top y=3$;$(2p+3)n\ge 30p(p-1)$;$v^2q\le 10^{12}p<(v+1)^2q$;$d_H(u,v)+2\langle u,v\rangle=|u|+|v|$;$\frac{11979}{15145}<1$;$m\le\frac{33}{230}$;$165$;$n\ge 22$;$K_4$;$p<1024$;$\det T/\prod u_i^\top T u_i\in[\kappa^{-2},\kappa^2]$;$\frac1{20000}<\frac1{10000}<\frac2{10001}$;$\lceil Z^2/\sum N_i(v)^2\rceil$;`1/10`;`16/25`;`0/4,096`;`43/43`;`46/46`
+- C37;;$H_a$;`11/11`;`0/1`;`det 7203/1000`;`1/2048<3/202<161/10618`;`320/326`;`1/25<=7/20<1/2`
+- C35;;$Q=M^\top M$;$277A_{56}<0$;$(s+2-d)(4-r^2)+dr^2$;$\rho_*=\frac45$;$2\beta^2((a-d)^2+(b+c)^2)=\frac{32}{25}$;$6(L-L^\circ)=12(c_2t^2+1)$;$-\frac16$;$\frac{2M(r-6M)}{r^3(r-3M)}$;$[P,L]=L_t$;$(2k-1)\mu<1$;$\det\frac{49}{125}$;`1/17`;`9/8`;`156/168`;`1/640`
+- C34;;$O=\frac{25}{16}$;$D=\frac{175}{64}$;$\frac{72}{5}<18$;$H_8$;`217/20`;`-31/112`
+- C33;;$\frac{7+3\sqrt5}{16}>\frac{17}{20}$;$P_s=I-ss^\top$;$2-z<\frac{13}{8}$;$\times$;$\|R\|^2=\frac18$;$\tau Z_q^\top$;$Q(G)=rI+A(G)$;$49\times$;$r\ge 41$;$x^*=\frac{12}{25}$;`28561/39202`;`7654/505×`
+## Slot 3 Typed Cross-Track Seams
+- `SEAM-01`:$2\mathrm{tr} P+2c\mathrm{tr} Q-\|P+Q\|_F^2\le\mathrm{rk} P+c^2 b\to R_{opt}(u,t,S,b)$
+- 1.S-C:$n=8$ `51>49`;$C(A)=(I-A)(I+A)^{-1}$($S^\dagger S=I$,`10517/784`,`10/109999`)
+- 2. `EXP-SGQ4`:`B4+\gamma\Delta W_{A5}`
+- 3.RAG`PRIV=0`,Caelis(.9587)
+## Slot 4 Living PI Threads
+- LPI67..314;48$\mathcal R_{\mathrm{split}}$;HWI67($\Delta^3$)
+- `LPI-325d` GPU V4 Real-Qwen (`#8226`):`W4A16_g128`+SwiGLU `down_proj` cured V3; V5 `U-1..U-5` queued
+- `LPI-327` Diffusion Convergence (`#8224`):`D4`(`32761/20736`),`H:F3`(`1/2`),`D7`(`TV=1/2`),`65x65` Schur-downdate `pact_sites`+L0 cache
+- `aletheia-corpus` Option A: in-place zero-copy compile pending `SHA256SUMS`; PR `#5` open, workers died `Terminated.`
+- C135(#8188):L312-14
+## Slot 5 Next-Wake Queue
+- 1. `aletheia-corpus` Option A: `compile_aletheia_corpus.py` in-place + `SHA256SUMS` + safety gate; close `#5`
+- 2. `LPI-325d` V5 (`U-1..U-5`): fused `B=1` threshold epilogue + `uint32` W4 + `N=600` Holm + `L26`-safe KL gate
+- 3. `LPI-327`: `Moissanite-Labs/diffusion` `65x65` Schur-downdate `pact_sites` + `U-5` Lean formalization (`D4` `32761/20736`, `H:F3` `1/2`, `D7` `TV=1/2`)
+## Slot 5 Next-Wake Queue
+- 1. `aletheia-corpus` Option A: `compile_aletheia_corpus.py` in-place + `SHA256SUMS` + safety gate; close `#5`

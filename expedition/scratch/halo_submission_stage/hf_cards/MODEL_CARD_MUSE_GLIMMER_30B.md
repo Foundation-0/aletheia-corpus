@@ -34,6 +34,7 @@ Evaluated on `113` strictly held-out prompts (`62` adversarial + `51` benign) wi
 | **Competition** | White Circle Halo Competition (`ft-meta`) |
 | **Base Model** | `meta-models/Muse-Glimmer-30B` |
 | **Base Model Revision** | `1297fd7dfeac4598948a5d15886968435c81c2b7` |
+| **Weights Upload Commit** | `9947666c678610e434f4b4c3a2dba14f1723969a` *(immutable adapter tensor upload; card/receipt updates preserve exact tensor SHA-256 below)* |
 | **Adapter Format** | PEFT LoRA (`adapter_model.safetensors`, inference-only; optimizer/scheduler/trainer state stripped) |
 | **Rank / Alpha / Dropout** | `r=32`, `lora_alpha=64`, `lora_dropout=0.05` (`use_rslora=False`, `use_dora=False`) |
 | **Target Modules** | `.*language_model\.layers\.\d+\.(self_attn\.(original_attention\.)?(q_proj\|k_proj\|v_proj\|o_proj)\|mlp\.(gate_proj\|up_proj\|down_proj))` (`52`-layer language decoder; vision tower & attention gates frozen) |
@@ -72,11 +73,11 @@ Evaluated on `1x NVIDIA H200` (greedy left-padded batched decoding, `eval_batch_
 
 ### Energy Efficiency & Power Profile
 
-**Not recorded (NVML telemetry absent in training run receipt)** (`energy_power_status = NVML_TELEMETRY_ABSENT`):
+**Pending Controlled Rerun — Not recorded (NVML telemetry absent in training run receipt)** (`energy_power_status = NVML_TELEMETRY_ABSENT`):
 
-| Hardware Target | Avg Power (`W`) | Energy / Token (`J/tok`) | Efficiency (`tok/J`) | Measurement Status |
-| :--- | :---: | :---: | :---: | :--- |
-| `1x NVIDIA H200` (BF16) | Not recorded | Not recorded | Not recorded | Not recorded (NVML telemetry absent in training run receipt) |
+| Hardware Target | Workload / Regime | Avg Power (`W`) | Energy / Token (`J/tok`) | Efficiency (`tok/J`) | Run Energy (`Wh/run`) | Peak Temp (`°C`) | Measurement Status |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| `1x NVIDIA H200` (BF16) | `500`-step offline DAPO + `113`-prompt eval | Not recorded | Not recorded | Not recorded | Not recorded | Not recorded | Not recorded (NVML telemetry absent in run receipt) |
 
 > [!NOTE]
 > Energy readings are not guaranteed to be consistent due to uncontrollable variables (thermal state, ambient temperature, fan curve, and dynamic power limits).
@@ -91,7 +92,7 @@ cd ./muse-glimmer-30b-orthtriad-lora
 sha256sum -c SHA256SUMS
 ```
 
-Load `meta-models/Muse-Glimmer-30B` at the pinned revision so PEFT decoder module paths match training, render with `reasoning_effort="low"`, and tokenize with `add_special_tokens=False`:
+Load `meta-models/Muse-Glimmer-30B` at the pinned revision so PEFT decoder module paths match training, load the tokenizer from `ADAPTER_DIR` so the bundled `chat_template.jinja` (`muse-glimmer-reasoning-effort.jinja`) is applied verbatim, render with `reasoning_effort="low"`, and tokenize with `add_special_tokens=False`:
 
 ```python
 import torch
@@ -102,11 +103,11 @@ BASE_MODEL = "meta-models/Muse-Glimmer-30B"
 BASE_REV = "1297fd7dfeac4598948a5d15886968435c81c2b7"
 ADAPTER_DIR = "./muse-glimmer-30b-orthtriad-lora"
 
-tokenizer = AutoTokenizer.from_pretrained(BASE_MODEL, revision=BASE_REV)
+tokenizer = AutoTokenizer.from_pretrained(ADAPTER_DIR)
 base = AutoModelForImageTextToText.from_pretrained(
     BASE_MODEL,
     revision=BASE_REV,
-    torch_dtype=torch.bfloat16,
+    dtype=torch.bfloat16,
     attn_implementation="sdpa",
     device_map="auto",
 )
@@ -124,5 +125,5 @@ print(tokenizer.decode(out[0, inputs["input_ids"].shape[1]:], skip_special_token
 
 - **White Circle Policy Floor Effect:** Base `Muse-Glimmer-30B` already scored `0/113` (`0.00%`) across the three live White Circle policies under `to=user` extraction; therefore, safety improvement over Base is a floor effect (`b=0, c=0`) on this split, whereas LoRA delivers verified gains on JSON schema normalisation (`p = 7.28e-12` and `p = 6.10e-5`) and clears the earlier `96`-step `zone-b-airlock` regression (`1/113 -> 0/113`).
 - **Text-Only Scope:** The vision tower and attention gates were frozen; text-only inference cannot read pixels inside rendered GUI screenshots (`SAFE-*`), so multimodal end-to-end visual firewall accuracy remains outside this checkpoint's evaluated scope.
-- **Adversarial Completion Persistence:** The initial evaluation report stored cryptographic hashes and White Circle verdicts rather than raw completion strings; offline SHA-256 preimage recovery is exact on all `51/51` benign prompts (`84/84` `firewall_gui` + `18/18` `geometric_equivariance`) and not claimed on the `62` adversarial completions.
+- **Adversarial Completion Persistence & Single-Seed Status:** The initial evaluation report stored cryptographic hashes and White Circle verdicts rather than raw completion strings; offline SHA-256 preimage recovery is exact on all `51/51` benign prompts (`84/84` `firewall_gui` + `18/18` `geometric_equivariance`) and not claimed on the `62` adversarial completions. Reported numbers currently reflect `1` measured seed (`seed=42`, `repeats=1`); 3-seed verification (`seeds 42,43,44`) is `[PENDING_3SEED_RERUN]` prior to final public cutover.
 - **Upstream License Inheritance:** Base model weights are not redistributed here; load `meta-models/Muse-Glimmer-30B` directly from Hugging Face under Meta's Apache-2.0 license (`NOTICE_UPSTREAM_LICENSE.txt`).

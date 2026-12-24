@@ -1,0 +1,240 @@
+│ scratch/sprint_dec24/paired_rope_hermitian_probe/_bench.py
+│ @@ -0,0 +1,46 @@
+│ +import time, math, random
+│ +from operator import mul
+│ +
+│ +def matmul(A,B):
+│ +    BT=list(zip(*B))
+│ +    return [[sum(map(mul,row,col)) for col in BT] for row in A]
+│ +
+│ +def jacobi_eigh(a):
+│ +    n=len(a); m=[row[:] for row in a]
+│ +    v=[[1.0 if i==j else 0.0 for j in range(n)] for i in range(n)]
+│ +    for sweep in range(50):
+│ +        off=sum(m[i][j]*m[i][j] for i in range(n) for j in range(i+1,n))
+│ +        if off<1e-24: break
+│ +        for p in range(n-1):
+│ +            for q in range(p+1,n):
+│ +                apq=m[p][q]
+│ +                if abs(apq)<1e-13: continue
+│ +                app=m[p][p]; aqq=m[q][q]
+│ +                tau=(aqq-app)/(2.0*apq)
+│ +                t=(1.0 if tau>=0 else -1.0)/(abs(tau)+math.sqrt(tau*tau+1.0))
+│ +                c=1.0/math.sqrt(t*t+1.0); s=t*c
+│ +                m[p][p]=app-t*apq; m[q][q]=aqq+t*apq; m[p][q]=0.0; m[q][p]=0.0
+│ +                for k in range(n):
+│ +                    if k==p or k==q: continue
+│ +                    akp=m[k][p]; akq=m[k][q]
+│ +                    m[k][p]=m[p][k]=c*akp-s*akq
+│ +                    m[k][q]=m[q][k]=s*akp+c*akq
+│ +                for k in range(n):
+│ +                    vkp=v[k][p]; vkq=v[k][q]
+│ +                    v[k][p]=c*vkp-s*vkq
+│ +                    v[k][q]=s*vkp+c*vkq
+│ +    return [m[i][i] for i in range(n)], v
+│ +
+│ +rng=random.Random(1); n=64
+│ +X=[[rng.gauss(0,1) for _ in range(32)] for _ in range(n)]
+│ +A=matmul(X,list(zip(*X)))
+│ +t0=time.time(); ev,V=jacobi_eigh(A); t1=time.time()
+│ +print('jacobi 64',t1-t0,'recon err',max(abs(A[i][j]-sum(ev[k]*V[i][k]*V[j][k] for k in range(n))) for i in range(n) for j in range(n)))
+│ +t0=time.time()
+│ +for _ in range(32):
+│ +    C=matmul(A,V)
+│ +t1=time.time(); print('32 matmul 64x64', t1-t0)
+│ +X32=[[rng.gauss(0,1) for _ in range(16)] for _ in range(32)]
+│ +A32=matmul(X32,list(zip(*X32)))
+│ +t0=time.time(); ev32,V32=jacobi_eigh(A32); t1=time.time()
+│ +print('jacobi 32',t1-t0)
+│ scratch/sprint_dec24/paired_rope_hermitian_probe/verify_paired_rope_hermitian.py
+│ @@ -0,0 +1,918 @@
+│ +"""Paired-RoPE Hermitian Lift (U(1)=SO(2) gauge-invariant bilinear binding).
+│ +
+│ +CPU-only, pure stdlib Python verification:
+│ +  Part 1: exact fractions.Fraction algebraic proofs (>=40 checks)
+│ +  Part 2: exact double-precision CPU factorial replica of strike.py
+│ +          (16 episodes, seed 17, d=64, GAMMA=(0.25,0.70,0.96),
+│ +           t_write=0..m-1, t_query=2049..4095 and t_query=1e6..1e6+m-1)
+│ +  Part 3: valid counterfactual decoys (shuffle, deranged, cross_episode,
+│ +          marginal-matched non-XOR Latin squares, 2x2 intercalate swap)
+│ +  Part 4: planted fault injection (>=6 distinct faults, all detected)
+│ +
+│ +Zero bare asserts; every check is an explicit `if ...: raise AssertionError`.
+│ +"""
+│ +import hashlib
+│ +import json
+│ +import math
+│ +import os
+│ +import random
+│ +import sys
+│ +from fractions import Fraction
+│ +from operator import mul
+│ +
+│ +GAMMA = (0.25, 0.70, 0.96)
+│ +GAMMA_NODECAY = (1.0,)
+│ +LAM0 = 0.0001
+│ +D = 64
+│ +HALF = D // 2
+│ +C = 64
+│ +SEED = 17
+│ +EPISODES = 16
+│ +FAR_BASE = 1_000_000
+│ +
+│ +FREQS_ORIG = [10000.0 ** (-i / HALF) for i in range(HALF)]
+│ +FREQS_PAIR4 = [10000.0 ** (-(i // 2) / (HALF // 2)) for i in range(HALF)]
+│ +FREQS_GROUP8 = [10000.0 ** (-(i // 4) / (HALF // 4)) for i in range(HALF)]
+│ +
+│ +CHECKS = []
+│ +DETAILS = {}
+│ +
+│ +
+│ +def check(name, cond, detail=""):
+│ +    if not cond:
+│ +        raise AssertionError("CHECK FAILED: %s %s" % (name, detail))
+│ +    CHECKS.append((name, detail))
+│ +
+│ +
+│ +# ---------------------------------------------------------------------------
+│ +# Part 1: exact rational algebra
+│ +# ---------------------------------------------------------------------------
+│ +
+│ +def rot_tau(t):
+│ +    """Rational SO(2) point R(tau)."""
+│ +    den = 1 + t * t
+│ +    return (((1 - t * t) / den, -2 * t / den), (2 * t / den, (1 - t * t) / den))
+│ +
+│ +
+│ +def m2mul(a, b):
+│ +    return ((a[0][0] * b[0][0] + a[0][1] * b[1][0],
+│ +             a[0][0] * b[0][1] + a[0][1] * b[1][1]),
+│ +            (a[1][0] * b[0][0] + a[1][1] * b[1][0],
+│ +             a[1][0] * b[0][1] + a[1][1] * b[1][1]))
+│ +
+│ +
+│ +def m2det(a):
+│ +    return a[0][0] * a[1][1] - a[0][1] * a[1][0]
+│ +
+│ +
+│ +def m2tr(a):
+│ +    return ((a[0][0], a[1][0]), (a[0][1], a[1][1]))
+│ +
+│ +
+│ +def ap2(a, v):
+│ +    return (a[0][0] * v[0] + a[0][1] * v[1],
+│ +            a[1][0] * v[0] + a[1][1] * v[1])
+│ +
+│ +
+│ +def dot2(u, v):
+│ +    return u[0] * v[0] + u[1] * v[1]
+│ … omitted 840 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/sprint_dec24/paired_rope_hermitian_probe/verify_paired_rope_hermitian.py
+│ @@ -183,12 +183,17 @@
+│              check("untied_naive_%d_%d" % (pi, vi), ru[0] * rv[0] - u[0] * v[0] != 0)
+│
+│      # Naive coordinate product u_0 * v_0 fails even with tied frequencies
+│ +    # (except the trivial identity rotation tau = 0)
+│      for ti, t in enumerate(taus):
+│          m = rot_tau(t)
+│          for vi in range(3):
+│              u, v = vecpairs[vi]
+│              ru, rv = ap2(m, u), ap2(m, v)
+│ -            check("naive_u0v0_%d_%d" % (ti, vi), ru[0] * rv[0] - u[0] * v[0] != 0)
+│ +            diff = ru[0] * rv[0] - u[0] * v[0]
+│ +            if t == 0:
+│ +                check("naive_u0v0_identity_%d_%d" % (ti, vi), diff == 0)
+│ +            else:
+│ +                check("naive_u0v0_%d_%d" % (ti, vi), diff != 0)
+│
+│      # Non-orthogonal scaling 1.01 * R(t): exact-Q invariance MUST fail
+│      scale = F(101, 100)
+│ scratch/sprint_dec24/paired_rope_hermitian_probe/verify_paired_rope_hermitian.py
+│ @@ -91,10 +91,13 @@
+│
+│
+│  def rot4(x, m):
+│ -    """x = (u0, v0, u1, v1); apply m in SO(2) to u=(u0,u1) and v=(v0,v1)."""
+│ -    u = ap2(m, (x[0], x[2]))
+│ -    v = ap2(m, (x[1], x[3]))
+│ -    return (u[0], v[0], u[1], v[1])
+│ +    """x = concatenation of 4D blocks (u0,v0,u1,v1); apply m in SO(2) to each block's u,v."""
+│ +    out = []
+│ +    for i in range(0, len(x), 4):
+│ +        u = ap2(m, (x[i], x[i + 2]))
+│ +        v = ap2(m, (x[i + 1], x[i + 3]))
+│ +        out.extend((u[0], v[0], u[1], v[1]))
+│ +    return tuple(out)
+│
+│
+│  def s4(x):
+│ scratch/sprint_dec24/paired_rope_hermitian_probe/verify_paired_rope_hermitian.py
+│ @@ -274,7 +274,7 @@
+│          mq = rot_tau(taus[i % len(taus)])
+│          mk = rot_tau(taus[(i + 2) % len(taus)])
+│          ms = rot_tau(taus[(i + 3) % len(taus)])
+│ -        q, k = vecpairs[i], vecpairs[(i + 1) % len(vecpairs)]
+│ +        q, k = vecpairs[i][0], vecpairs[(i + 1) % len(vecpairs)][0]
+│          lhs = dot2(ap2(m2mul(ms, mq), q), ap2(m2mul(ms, mk), k))
+│          rhs = dot2(ap2(mq, q), ap2(mk, k))
+│          check("linear_relative_pos_%d" % i, lhs - rhs == 0)
+│ scratch/sprint_dec24/paired_rope_hermitian_probe/verify_paired_rope_hermitian.py
+│ @@ -386,7 +386,7 @@
+│  def addressed(x, pos, kind, freqs=None, scale=1.0, sign_a=1.0, query_side=False):
+│      """Exact replica of strike.py:addressed with the specified lift variant."""
+│      z = unit(x)
+│ -    if kind in ("linear", "naive_roll_rope", "naive_roll_nope",
+│ +    if kind in ("linear", "linear_rope", "naive_roll_rope", "naive_roll_nope",
+│                  "hermitian_pair4_rope", "hermitian_group8_rope",
+│                  "hermitian_group8_64_rope", "hermitian_sym_only_rope",
+│                  "hermitian_anti_only_rope", "fault_untied_freq",
+│ scratch/sprint_dec24/paired_rope_hermitian_probe/verify_paired_rope_hermitian.py
+│ @@ -395,7 +395,7 @@
+│          if kind != "naive_roll_nope":
+│              fr = FREQS_ORIG if freqs is None else freqs
+│              z = rotate(z, phase(pos, fr), scale)
+│ -        if kind == "linear":
+│ +        if kind in ("linear", "linear_rope"):
+│              return z
+│          if kind.startswith("naive_roll"):
+│              return lift_naive(z)
+│ scratch/sprint_dec24/paired_rope_hermitian_probe/verify_paired_rope_hermitian.py
+│ @@ -422,6 +422,7 @@
+│
+│  KIND_FREQS = {
+│      "linear": FREQS_ORIG,
+│ +    "linear_rope": FREQS_ORIG,
+│      "naive_roll_rope": FREQS_ORIG,
+│      "naive_roll_nope": None,
+│      "hermitian_pair4_rope": FREQS_PAIR4,
+│ scratch/sprint_dec24/paired_rope_hermitian_probe/verify_paired_rope_hermitian.py
+│ @@ -692,8 +692,12 @@
+│      n = ep["n"]
+│      table = [list(row) for row in sq]
+│      for (i1, i2, j1, j2) in swaps:
+│ -        table[i1][j1], table[i2][j2] = table[i2][j2], table[i1][j1]
+│ -        table[i1][j2], table[i2][j1] = table[i2][j1], table[i1][j2]
+│ +        a = table[i1][j1]
+│ +        b = table[i1][j2]
+│ +        table[i1][j1] = b
+│ +        table[i2][j2] = b
+│ +        table[i1][j2] = a
+│ +        table[i2][j1] = a
+│      base = ep["codes"] if alphabet is None else alphabet
+│      return [base[table[i][j]] for i in range(n) for j in range(n)]
+│
+│ scratch/sprint_dec24/paired_rope_hermitian_probe/verify_paired_rope_hermitian.py
+│ @@ -760,8 +760,11 @@
+│              # marginals preserved under the 2x2 trade
+│              sw1_sq = [list(row) for row in sq_x]
+│              i1, i2, j1, j2 = sw1[0]
+│ -            sw1_sq[i1][j1], sw1_sq[i2][j2] = sq_x[i2][j2], sq_x[i1][j1]
+│ -            sw1_sq[i1][j2], sw1_sq[i2][j1] = sq_x[i2][j1], sq_x[i1][j2]
+│ +            a, b = sq_x[i1][j1], sq_x[i1][j2]
+│ +            sw1_sq[i1][j1] = b
+│ +            sw1_sq[i2][j2] = b
+│ +            sw1_sq[i1][j2] = a
+│ +            sw1_sq[i2][j1] = a
+│              check("intercalate_marginals_n%d_ep" % n, marginals(sw1_sq) == mx)
+│              h_inter1_marg += accuracy(c, ep["rp"], lab1_perm,
+│                                        [lab1[i] for i in ep["rperm"]])
+
+session_id: local-4cc50af042adde26d1a2c0adb7dd814066da1c087873a1dddd2c50ec44c79e30

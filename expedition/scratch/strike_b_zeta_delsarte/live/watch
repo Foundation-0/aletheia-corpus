@@ -1,0 +1,19 @@
+#!/bin/bash
+set -eu
+umask 077
+r=$HOME/.local/bin/riemann
+rc=0
+timeout 175s "$r" status "$PWD/submission_receipt.json" --wait --log > live/verdict.json 2>live/wait.log || rc=$?
+echo "$rc" > live/watch.rc
+if test "$rc" = 124; then
+ timeout 7s "$r" status "$PWD/submission_receipt.json" --log >live/verdict.json || true
+fi
+"$r" record --track simple-or-double >live/after.json
+date -u
+tail -1 live/wait.log | cut -c1-280
+python3 -I -B - <<'PY'
+import json
+d=json.load(open('live/verdict.json'))
+print({k:d.get(k) for k in ('submissionId','jobId','status','stage','promotion','completedAt','queuePosition')})
+print(json.load(open('live/after.json'))['exactRational'])
+PY

@@ -1,0 +1,20 @@
+# Boolean Fourier, bent and resiliency certificates | 2026-12-11
+- https://github.com/Foundation-0/boolean-fourier-bent-resiliency-certs is public, Apache-2.0, clean main.
+- Remote HEAD and main match local and anonymous clone at `060f2e260573a6bed9c95799592365c435d2cd4d`.
+- Local and fresh anonymous clone `make check` PASS with OMP_NUM_THREADS=1. Clone took 16.82 s, peak RSS 140,640 KiB. Temporary clone removed.
+- SHA256SUMS verified. Byte-identical regeneration of 328 function, 7 bound and 3 drift records.
+- Checked 87,376 basis pairs for n=2 through 8 and 8,948 Walsh coefficients on 326 distinct truth tables.
+- Zero residuals for Parseval, Walsh inversion, Wiener–Khinchin, ANF inversion and weighted influence. 32 Poincaré equalities.
+- 10 bent records, 8 distinct. Dual involution and zero off-origin autocorrelation PASS. Nonlinearities 1, 6, 28, 120 for n=2, 4, 6, 8.
+- Odd n=3, 5, 7 peak lower bounds 4, 6, 12. All 256 n=3 functions give nonlinearity counts 16, 128, 112 for 0, 1, 2.
+- 15 nonlinear resilient examples attain t + degree = n − 1. At t = n − 1, parity and its complement have degree 1.
+- All 196,608 large coefficients matched closed forms. Three n=16 binary32 energy drifts, all integer residuals zero.
+- Five Python programs PASS in all modes `-I -B`, `-I -O -B`, `-I -B -W error`. Zero warnings or bare assertions.
+- Strict C11, ASan and UBSan PASS. Scalar, AVX2 and AVX-512F agree bitwise on 350 native tables and all 328 fixtures.
+- Rejected all mutations per run, 316 Python, 22 native fixture corruptions and 10,500 C faults.
+- Public clone median CPU µs/table at n=16 over 9 trials × 8 tables, in scalar, AVX2, AVX-512F order.
+- FWHT 319.38, 118.62 (2.69×), 110.25 (2.90×).
+- ANF 267.00, 96.38 (2.77×), 82.25 (3.25×).
+- Energy, peak, flatness and weighted influence 87.00, 32.50 (2.68×), 20.62 (4.22×).
+- `aletheia audit-check` PASS. Script replay 5/5 PASS. Clean source safety and host hygiene scans PASS.
+- WEIGHTS=0. No tracked caches, host paths, secrets, internal IDs or model/vendor names detected.

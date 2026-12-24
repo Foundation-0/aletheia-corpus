@@ -1,0 +1,21 @@
+# Foundation-0/stat-mech-ising-certs
+- Local repo `[REDACTED_SECRET:unix_home_path]/Projects/astra-w5x-stat-mech-ising-certs` on clean `main`, no remote or push.
+- Commit `8c817d7f28b4c13da01351a1877020aeb1a28e85` · MIT © 2026 Foundation-0 Contributors · WEIGHTS=0
+- SHA256SUMS SHA-256 `d38224add383ab1991cbd9ce2ddd2cf6c838d79303bac95bdc4c12c424a66ebb` · 28/28 files passed.
+- 86 records, 11,620 bytes, 516 record replays in 6 modes, 52 consistency checks and 39 boundary checks passed.
+- Record counts — TM 4, CHAIN 1, RING 14, TORUS 6, KW 7, FK 7, LY 42, DRIVE 5.
+- Ising traces match all 201,544 spin assignments across rings N=3–16 and six tori, including 65,536 on 4×4.
+- Ground degeneracy 2, eigenvalue square difference 4x, 119 finite-ring correlation numerators verified.
+- KW checked 270,912 subsets on six pairs, 1,240 even sets each covered twice, four twists per torus.
+- Cleared KW multiplier on the cut sum is 2^(m−n). The decreasing involution fixes √2−1 with sinh(2Kc)=1.
+- Lee–Yang certified 192/192 simple unit roots in 40 cases, including 16 at −1. Each of two controls lost two roots.
+- FK checked 8,880 subsets, 21 Potts polynomials and 21 chromatic limits across q=2,3,4.
+- Crooks passed 426/426 balanced paths, all four Jarzynski residuals zero. Broken control failed 4/8 with residual 1/12.
+- Partial reset to (5/8,3/8) gives β⟨W⟩ ≥ 1/6 > 1/16 ≥ entropy lost. Proportional weights give KL=0.
+- Four Python modes (-I -B with and without -O and -W error), C11 -O3 and ASan/UBSan matched byte for byte.
+- Verification SHA-256 `8143fb23419d44cd24af58148b7bd8c8b4af0c8a73ccd29a3973c631f93a0c1c`
+- Mutants killed 68/68 (100%) — records 32/32, Python source 18/18, C source 18/18. 150 executions, 0 sanitizer errors.
+- Full runs after one warmup, OMP_NUM_THREADS=1 CUDA_VISIBLE_DEVICES="". Median of three in ns — Python 725335878, C11 37856303.
+- C11 speedup 725335878/37856303 × (>19×). Benchmark peak RSS Python 17676 KiB, C11 2996 KiB.
+- Final six-mode verification peak RSS 26512 KiB including sanitizers, below 250 MiB.
+- Law-4 novelty tag — N0 statistical mechanics, N1 engineering candidate for independent cross-language exact certification.

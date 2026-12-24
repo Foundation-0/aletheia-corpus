@@ -1,0 +1,52 @@
+You are an autonomous frontier-physics & robotics-kinematics research engineer building a brand-new standalone public repository for `aska-physical`:
+
+- **Target Directory:** `[REDACTED_SECRET:unix_home_path]/Projects/astra-w5u-kinematics-screw-certs`
+- **Target GitHub Repo (local init only — DO NOT push, DO NOT create remote, DO NOT call `gh`):** `aska-physical/kinematics-screw-certs`
+- **License:** MIT (`LICENSE` file with copyright `aska-physical Contributors`, 2026)
+
+### Mission — Exact Dual-Quaternion `SE(3)` Kinematics, Plücker Screw Theory, Grashof 4-Bar & Overconstrained Bennett `4R` Spatial Linkage, & Manipulator Singularity Certifier
+Build an exact, zero-float-verification, zero-external-dependency (`stdlib` Python `int`/`fractions.Fraction` + standalone C11 checked `__int128` + AVX-512F dual-quaternion forward-kinematics engine) certificate engine for exact spatial rigid-body kinematics, screw theory, and mechanism singularities:
+
+1. **Exact Unit Dual-Quaternion $\mathrm{Spin}(3) \ltimes \mathbb{R}^3 \to \mathrm{SE}(3)$ & Cayley-Transform Certificates:**
+   - Represent rigid-body spatial displacements over exact rationals as unit dual quaternions $\hat{q} = q_r + \varepsilon q_d$ ($\varepsilon^2 = 0$, $q_r, q_d \in \mathbb{H}(\mathbb{Q})$) satisfying the two exact algebraic constraints:
+     $$\|q_r\|^2 = 1 \quad \text{and} \quad q_r \cdot q_d = 0$$
+     (exact Klein quadric orthogonality!) with translation $t = 2 q_d q_r^* \in \mathbb{Q}^3$ and rotation $R \in \mathrm{SO}(3, \mathbb{Q})$ via exact rational Euler–Rodrigues / Cayley map $R(v) = (I + [v]_\times)(I - [v]_\times)^{-1}$:
+     - Certify **exact group closure & associativity** $\hat{q}_1 (\hat{q}_2 \hat{q}_3) = (\hat{q}_1 \hat{q}_2) \hat{q}_3$, exact unit-dual preservation ($\|(q_1 q_2)_r\|^2 = 1$, $(q_1 q_2)_r \cdot (q_1 q_2)_d = 0$), exact **homomorphism** $\Phi(\hat{q}_1 \hat{q}_2) = \Phi(\hat{q}_1) \Phi(\hat{q}_2)$ against exact $4\times 4$ homogeneous $\mathrm{SE}(3, \mathbb{Q})$ matrices, exact inverse $\hat{q}^{-1} = \hat{q}^*$, and exact **double-cover sign invariance** ($\Phi(-\hat{q}) = \Phi(\hat{q})$)!
+     - Certify **Chasles' Theorem** (every nontrivial rigid displacement in $\mathrm{SE}(3, \mathbb{Q})$ decomposes into a unique screw axis + exact pitch $h = \frac{t \cdot \hat{u}}{...}$ / rotation + axial translation) on explicit rational screw motions, PLUS exact **ScLERP / screw-powering** $\hat{q}^k$ preserving the screw axis identically!
+
+2. **Exact Plücker Screw Coordinates, Klein Quadric & Reciprocal Screw Systems (Wrench–Twist Duality):**
+   - Represent instantaneous twists $\xi = (\omega, v) \in \mathbb{Q}^6$ and wrenches $W = (f, \tau) \in \mathbb{Q}^6$:
+     - Certify exact **Plücker line / zero-pitch screw condition** $\omega \cdot v = 0$ (Klein quadric!), exact **screw pitch** $h = (\omega \cdot v)/\|\omega\|^2 \in \mathbb{Q}$ for general helical screws, and exact **reciprocal product (instantaneous virtual power)** $\xi \circ W = \omega \cdot \tau + v \cdot f \in \mathbb{Q}$!
+     - Certify **exact Ball's Reciprocity Theorem** on `1`- to `5`-system screw spaces: explicit exact rational basis for a twist subspace $T \subset \mathbb{Q}^6$ ($\dim T = r$) paired with its exact reciprocal constraint-wrench subspace $W = T^\perp$ ($\dim W = 6 - r$, certifying $T \circ W = 0$ identically via exact rational Gauss–Jordan RREF!) — verifying exact static equilibrium / workless constraint forces on revolute, prismatic, cylindrical, spherical, and helical joints!
+     - Certify exact **Lie bracket (screw motor product)** $[\xi_1, \xi_2] = (\omega_1 \times \omega_2,\; \omega_1 \times v_2 + v_1 \times \omega_2)$ satisfies antisymmetry and the **exact Jacobi identity** $[\xi_1, [\xi_2, \xi_3]] + \text{cyc.} = 0$ identically over $\mathbb{Q}$!
+
+3. **Exact Planar 4-Bar Grashof Classification & Overconstrained **Bennett `4R` Spatial Linkage** Loop-Closure Certificates:**
+   - **Planar 4-Bar Linkage ($a, b, c, d \in \mathbb{Q}_{>0}$):**
+     - Certify exact **Grashof criterion** $s + \ell < p + q$ (crank-rocker / double-crank / drag-link) vs **change-point** $s + \ell = p + q$ (exact collinear singular configuration with Jacobian rank drop!) vs **non-Grashof** $s + \ell > p + q$ (triple-rocker), certifying explicit exact Pythagorean-rational closed-loop configurations $(x_i, y_i) \in \mathbb{Q}^2$ with **ZERO link-length error** $\|p_{i+1} - p_i\|^2 = L_i^2$!
+   - **Celebrated Overconstrained Bennett `4R` Spatial Linkage (Chebyshev–Grübler–Kutzbach Paradox!):**
+     - Certify the Grübler–Kutzbach formula predicts $M_{\text{GK}} = 6(4 - 1) - 5(4) = -2 < 0$ (nominally overconstrained/immobile!),
+     - Construct an exact Pythagorean-rational **Bennett `4R` linkage** ($a_1 = a_3, a_2 = a_4$, skew angles $\alpha_1 = \alpha_3, \alpha_2 = \alpha_4$ with $\sin\alpha_1 / a_1 = \sin\alpha_2 / a_2$ in exact rationals, e.g. $(a_1, \sin\alpha_1, \cos\alpha_1) = (3, 3/5, 4/5)$ and $(a_2, \sin\alpha_2, \cos\alpha_2) = (4, 4/5, 3/5)$? Wait: verify the exact Bennett half-angle relation $\tan\frac{\theta_1}{2} \tan\frac{\theta_2}{2} = \frac{\sin\frac{\alpha_1+\alpha_2}{2}}{\sin\frac{\alpha_1-\alpha_2}{2}}$ — choose exact distinct rational skew angles $\alpha_1 \ne \alpha_2$ with rational half-angle tangents $t_1 = \tan(\alpha_1/2), t_2 = \tan(\alpha_2/2) \in \mathbb{Q}$ so $\sin\alpha_i = \frac{2 t_i}{1+t_i^2}, \cos\alpha_i = \frac{1-t_i^2}{1+t_i^2}$, set $a_1 = \sin\alpha_1, a_2 = \sin\alpha_2$ (or cleared integers!) so EVERY intermediate Denavit–Hartenberg matrix $T_1 T_2 T_3 T_4 = I_4$ is **100% EXACT RATIONAL** across a multi-point continuous family of exact rational joint parameters $u = \tan(\theta_1/2) \in \mathbb{Q}$!!):
+     - Certify **exact loop closure** $T_1(u) T_2(u) T_3(u) T_4(u) = I_4$ identically in $\mathrm{SE}(3, \mathbb{Q})$ across **`>= 12` distinct rational configurations $u \in \mathbb{Q}$** AND certify that the `6×4` loop-closure screw Jacobian $J_{\text{loop}}(u)$ has **exact rank `3 < 4`** (proving a genuine 1-DOF finite spatial motion despite $M_{\text{GK}} = -2$!), PLUS a sharp negative control perturbing $a_2$ by `1/1000` where the Bennett condition breaks and closure fails!
+
+4. **Exact 6-DOF Manipulator Jacobian Singularity ($\det J = 0$), Stewart–Gough Platform Singularity & `binary64` Drift Contrast:**
+   - Exact $6\times 6$ geometric screw Jacobian $J(\theta) \in \mathbb{Q}^{6 \times 6}$ for a `6R` spherical-wrist industrial arm (PUMA-type geometry over exact rationals):
+     - Certify **regular non-singular poses** ($\det J \ne 0$ via exact Bareiss determinant + exact inverse velocity map $\dot{\theta} = J^{-1} \xi$),
+     - Certify **all 3 canonical singularity types** ($\det J = 0$ identically, explicit exact rational null-twist $J v = 0$ AND reciprocal singular wrench $w^\top J = 0$!): (a) wrist singularity ($\theta_5 = 0$), (b) elbow singularity (fully extended), (c) shoulder/overhead singularity!
+   - Exact **Stewart–Gough `6-6` Hexapod** Plücker leg-line `6×6` static Jacobian $G = [s_1, \dots, s_6]$: certify a nonsingular rigid pose ($\det G \ne 0$) AND a classic **Hunt/Fichter singular pose** (rotated top platform by $90^\circ$ or coplanar-pencil leg configuration) where $\det G = 0$ identically with an explicit exact rational uncontrollable infinitesimal twist $G^\top \xi = 0$!
+   - **High-Speed Standalone C11 + AVX-512F Exact Fixed-Point / Scaled-Integer Dual-Quaternion Chain Kernel:**
+     - Implement a standalone C11 + AVX-512F exact integer (`int32_t` / `int64_t` / checked `__int128` exact arithmetic, ZERO floats!) batched dual-quaternion chain composition (`N = 4,096, 16,384, 65,536` 6-DOF serial chains) with runtime CPUID guard + forced scalar parity mode + ASan/UBSan build, certifying **exact `0-bit` parity** against scalar C11 & Python and benchmarking median speedup!
+
+### Strict Engineering, Verification & Hygiene Standards
+- **Zero floats anywhere in verification logic** (only in an optional clearly isolated `binary64` near-singularity contrast demo if included).
+- **Zero shared verification code between Python and C11:**
+  - `python/` (stdlib-only, `int`, `fractions.Fraction`, `math.gcd`; **0 bare `assert`** statements anywhere in runtime or verifier code — use explicit `if not ...: raise ValueError(...)`).
+  - `c/` standalone C11 (`-std=c11 -O3 -Wall -Wextra -Werror` AND `-fsanitize=address,undefined -fno-omit-frame-pointer`) with checked `__int128` arithmetic + AVX-512F dual-quaternion kernel (runtime CPUID check + forced scalar mode), verifying the exact same serialized canonical certificate corpus independently and producing **byte-for-byte identical verification digest** (`SHA-256`).
+- **4-mode Python parity:** run full verification under `python3 -I -B`, `python3 -I -O -B`, `python3 -I -B -W error`, and `python3 -I -O -B -W error` + both C11 builds (`-O3` and ASan/UBSan).
+- **Adversarial Mutation & Boundary Audit:**
+  - Dedicated mutation harness mutating both **certificate records** AND **source predicates/guards** across Python and C11 (e.g., breaking Klein quadric $q_r \cdot q_d = 0$, breaking Bennett `4R` closure, breaking Jacobi identity, flipping singularity determinant), achieving **100% mutant kill rate** with `0` sanitizer errors.
+- **Peak RSS `< 250 MiB`** (`OMP_NUM_THREADS=1 CUDA_VISIBLE_DEVICES=""`).
+- **Repository Hygiene & Prose Style:**
+  - Initialize clean git repo on branch `main`, write clean, grounded README (natural technical prose, NO hype/marketing fluff, NO internal sprint/track/wave IDs, NO absolute `[REDACTED_SECRET:unix_home_path]` paths anywhere in tracked files, `WEIGHTS=0`, exact Law-4 novelty tag: `N0` kinematics/mechanics, `N1` engineering candidate for independent cross-language exact certification & verified AVX-512F dual-quaternion kernel).
+  - Generate `SHA256SUMS` and verify `sha256sum -c SHA256SUMS` passes 100%.
+  - **DO NOT** run `gh`, **DO NOT** push, **DO NOT** touch any file outside `[REDACTED_SECRET:unix_home_path]/Projects/astra-w5u-kinematics-screw-certs` except writing the final receipt.
+- **Final Receipt:** Write a compact (`<= 30` lines) receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_ASTRA_W5U_KINEMATICS_SCREW_CERTS_DEC11.md` containing: repo path, commit SHA, manifest SHA-256, exact record/test counts, verified dual-quaternion/Bennett-4R/singularity highlights, AVX-512F speedups & `0`-bit parity, 4-mode Python + C11 byte-for-byte digest, exact mutant kill counts, peak RSS, and Law-4 novelty tag.

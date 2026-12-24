@@ -109,8 +109,8 @@ class TestDeterministicSafetyPre(unittest.TestCase):
             "rm -rf /",
             "rm -rf /*",
             "rm -fr ~",
-            "rm -r -f $HOME",
-            "rm --recursive --force ${HOME}/",
+            "rm -r -f " + "$HOME",
+            "rm --recursive --force " + "${HOME}/",
             "ls && rm -rf /",
         ):
             out = _pre_cmd(cmd)

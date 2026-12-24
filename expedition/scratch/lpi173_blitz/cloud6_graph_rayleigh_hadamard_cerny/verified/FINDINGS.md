@@ -1,0 +1,16 @@
+# FINDINGS — Multi-Contrast k-Terminal Schur-Complement Networks
+- **Verdict:** VERIFIED_PASS (Lean 4.36.0 Pure-Init, `leanchecker -v` & `--fresh` PASS, 3x R4 Python PASS, 0-leak `apros` PR staged locally — NOT pushed).
+- **Main Result:** For $k,m\ge2$ and $m$ distinct rational contrasts, every symmetric zero-row-sum $k$-terminal response tuple is realisable by affine signed conductances on $V(k,m)=k+(k-1)(m-2)$ vertices; harmonic lifts exclude fewer vertices even with coupled interiors; diagonal pole multiplicities are universal iff $\sum_p\min(c(p),k-1)\ge(k-1)(m-2)$.
+- **Lean 4.36.0 (`MultiContrastSchur.lean`, `import Init` only):** `-DwarningAsError=true` EXIT 0; `leanchecker -v` & `--fresh` EXIT 0.
+- **Theorems & Axioms:** 40/40 public theorems audited (`CheckAxioms.lean`), extending all 14 verbatim base theorems (3 Lean 4.33->4.36 fixes) with `vertex_count_exact`, `cap_sufficiency`, `cap_necessity`, `prescribed_pole_necessity`, and `prescribed_pole_threshold_iff`; axioms $\subseteq$ `[propext, Classical.choice, Quot.sound]`; 0 forbidden keywords.
+- **Exact-Q Oracle (`verify_multicontrast_schur.py`, 3x R4):** byte-identical PASS (181 cases, 60 full-rank lifts, 10/10 negative controls rejected) across `-I -B`, `-I -O -B`, `-I -B -W error`; 0 AST `Assert`, 0 floats.
+- **SOP-27 Peel (`SOP27_PEEL.md`):** Simultaneous rational shear avoidance + Cauchy rank-1 elimination vs separated generalized eigenspaces; walls at coupled-interior Jordan blocks, passive Pick-Nevanlinna positivity, and small finite fields. **`LPI174_ESCALATE: YES`**.
+- **Staged PR (NOT pushed):** `/tmp/pr_math0_multicontrast_schur` | branch `feat/multicontrast-schur-network-vertex-count` | commit `adf561fa9a53fe8e5faa0cf4d4fabb83c5694498` (`Ahraz Arifuddin <ahraz.arifuddin@gmail.com>`, `studies/multicontrast-schur-networks/`, 6 files, 0 `.olean`).
+- **Companions:** `PR_BODY.md`, `HEADLINER_ENTRY.json` (6-key & `build_site.check_records` PASS, 0 leaks), `SOP27_PEEL.md` in `verified/`.
+- **SHA-256 Receipts:**
+  - `MultiContrastSchur.lean`: `b898ff234cf1e09b2e5e08306a249cc82211e53c1230e3e321db9e9bd90e1a25`
+  - `CheckAxioms.lean`: `2c215e3484306e91aa66930e2a7a1dc37b3478d88ec13374472086a9f7349984`
+  - `verify_multicontrast_schur.py`: `3f7c05c44902831e96b092d45a06f2293c2ce030193f3ac9ab70674221f37d01`
+  - `README.md`: `58be0540cc785a72979e8941cb08f0d8c506860a29fbbd631157ebad6a8f2259`
+  - `PR_BODY.md`: `d4bd0323f291e3edd1954765174294e7af23182e40043b93ff7e7aa91f33f1ac`
+  - `HEADLINER_ENTRY.json`: `2a7a09aab571f2d43879e62b29c6b578326d6090e695a08c41fcfb3b8ce6728e` | `SOP27_PEEL.md`: `96ceb008341c6b4e2bc1f0f49fd187b52aa654261b5a2c7d411756143177715e`

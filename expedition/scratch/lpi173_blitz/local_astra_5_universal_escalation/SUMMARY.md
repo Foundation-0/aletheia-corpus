@@ -1,0 +1,16 @@
+**VERIFIED PASS — both frontiers formalised and committed locally.**
+- **224 public theorems** across 10 proof modules, comprising 145 arithmetic and 79 matrix results, including foundations adapted from #231.
+- **Dyadic Schatten** — \(q=2^m,\ m\ge1:\ \operatorname{tr}(\prod A_i)^q\le\prod S_q(A_i)\), weighted AM–GM, Gram factorisation, exact equality tests and signed counterexamples. Selected this option over Hilbert-Book designs.
+- **Frobenius classification** — \(G\equiv cx+H(x^p)\), with \(H(r)+cr\ne0\) at every residue. The coefficient sum alone is insufficient.
+- **Exact density** — \(\displaystyle\frac{p-1}{p^{kp+1}}\sum_{j=0}^p(-1)^j\binom pj p^{\max(0,k+1-j)}\).
+- **Tree determinant** — \(v_p(\det)=W+v_p(V)\) iff the rightmost leading coefficient is a unit, for \(V\ne0\). Constructive unique Hensel lifting proved.
+- Lean 4.36.0, pure Init. All 11 modules passed warnings-as-errors and both kernel replay modes.
+- Axiom union `[propext, Classical.choice, Quot.sound]`, with 13 axiom-free theorems.
+- Exact Python verification passed **171,389 checks**, including 78 negative controls, byte-identically across all three runs.
+- Commit `6f979af1fcdfc824b451196716bfb8f415ffe376`
+- Branch `feat/higher-frobenius-padic-and-schatten-2m-locks`
+- [Staging directory]([REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/pr_stage/pr_math0_astra_universal_escalation) · [README]([REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/pr_stage/pr_math0_astra_universal_escalation/studies/higher-frobenius-and-schatten-2m/README.md)
+- [PR_BODY.md]([REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi173_blitz/local_astra_5_universal_escalation/PR_BODY.md) · [HEADLINER_ENTRY.json]([REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi173_blitz/local_astra_5_universal_escalation/HEADLINER_ENTRY.json) · [All source hashes]([REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi173_blitz/local_astra_5_universal_escalation/SOURCES.sha256)
+- Source manifest SHA-256 `ab428d196fbc8bedfad2539b7aa2c98be7895e3c8f901032fb19890ca4773224`
+- Oracle output SHA-256 `f7af6652339f0f57c9f44d371d98cd318a5ee92f1d7fb234a0953b0ab1d638ac`
+- Clean worktree, 16 committed files. **No push or PR creation.**

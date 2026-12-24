@@ -1,0 +1,12 @@
+# W18-A5B receipt — INCOMPLETE
+- AST bare asserts in runner: 0.
+- Legacy W18-A5 grid: 0.65–1.00; requested 0.50–1.00 and fine grid are separate conditions.
+- B fresh interrupted checkpoint: cache drift 0.0; FP32, 4 isolated and 6 E2 conditions match all 173 shared numbers (max abs diff 0.0).
+- Incomplete checkpoint SHA-256 `9cfd949a22ae4c68ba9ad1bd829952f7e6cd7cde718666e6291b5e10cc84e2b4`; not an R4 hash.
+- Historical B isolated G2/V2: KL 0.172089/0.229086; arithmetic 137/140 of 142.
+- Historical B G3/V3, G4/V2, G2/V4: KL 0.045284/0.233961/0.174501; 136/139/130 correct.
+- Historical B G4/V4, G5/V3, G3/V5: KL 0.009827/0.032065/0.021776.
+- Historical B E3 3b RTN/FROB/RAW/GAIN/ACT KL: 0.045774/0.033276/0.034378/0.037206/0.050017.
+- Historical B E3 2b RTN/FROB/RAW KL: 0.617648/0.152349/0.152349; GAIN and ACT unmeasured.
+- B/I 3× R4 full-run hashes: NOT VERIFIED. I: NOT MEASURED. Fine-grid: NOT MEASURED.
+- Entropy/norm mechanism: OPEN. T4: B patterns sample-specific; I replication and causal explanations OPEN.

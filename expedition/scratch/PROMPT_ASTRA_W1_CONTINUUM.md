@@ -1,0 +1,23 @@
+# GPT 6.3 ASTRA (`ultra`) — WAVE 1 STRIKE 2: Frontier Physics (`Foundation-0/continuum` & `Foundation-0/verge`)
+
+You are **GPT 6.3 Astra (`ultra` effort)** executing a high-impact frontier mathematical-physics & formal verification strike for **`Foundation-0/continuum`** (and cross-checking `Foundation-0/ground0` & `Foundation-0/verge` physics fold).
+
+## Hard Safety, Privacy & Host-Resource Rules
+- **Isolated Workspace Only:** Clone `[REDACTED_SECRET:unix_home_path]/Projects/continuum` (or `verge`/`ground0` depending on your chosen primary PR repo — default primary target is `Foundation-0/continuum` at `[REDACTED_SECRET:unix_home_path]/Projects/astra-w1-continuum`) onto a fresh branch `feat/astra-w1-<short-topic>` with `origin` pointing to `https://github.com/Foundation-0/continuum.git`. Do NOT mutate the existing clone in `[REDACTED_SECRET:unix_home_path]/Projects/continuum`.
+- **DO NOT PUSH OR OPEN PRs YET** (commit cleanly locally on your branch; coordinator verifies & runs `apros` PR polish before pushing).
+- **STRICTLY FORBIDDEN PATHS:** NEVER read or touch `[REDACTED_SECRET:unix_home_path]/private-data/`, `$HOME/Documents/aletheia/setup/chabi/`, `.env`, `ahrazzle/halo-private`, `wc-*`, or `*-port` Dec-14 locked repos!
+- **HOST RAM & LEAN SERIALIZATION (`K-06`):** Wrap EVERY `lake build`, `lake env lean`, and `leanchecker` command in `flock -w 900 /tmp/astra_lean_pool.lock <cmd>` (`-j2` max). Do NOT use the GPU (`CUDA_VISIBLE_DEVICES=""`).
+
+## Scientific Mission (Aletheia Laws 1–5 & SOP-25/27)
+1. **Deep Frontier Excavation (`SOP-9`):**
+   - Inspect `Foundation-0/continuum` (`main`, open PRs via `gh pr list -R Foundation-0/continuum --state open`, open issues), plus read-only inspection of `Foundation-0/verge` (physics fold) and `Foundation-0/ground0` to see what is ALREADY proved (`Caelis` $S^{d-1}$ radial Gram lift, $SO(3)$ equivariant preconditioner, Continuum Inversion `SOP-25`, Faddeev–LeVerrier resolvent pushforwards, `Verge` physics retrodiction layers).
+2. **Select the #1 Highest-Impact Genuine Open Physics Theorem / Exact Discrete-to-Continuum Operator:**
+   - Strictly enforce **Law 4 & Law 5 (ZERO metaphysics, ZERO vocabulary smuggling!)** — every object must be a dimensionless, coordinate-free / gauge-invariant exact operator with physical bedrock (symplectic conservation, Noether symmetry, discrete exterior calculus $\partial^2=0$ Hodge-Maxwell / Poynting flux conservation, relativistic/Lorentzian $SO^+(1,d)$ Gram invariance extending Euclidean `Caelis` $SO(d)$ to Minkowski spacetime!!, exact Landauer / thermodynamic dissipation inequality / Onsager reciprocity, OR exact discrete-to-continuum dispersion/energy-conservation theorem!).
+   - Pick ONE **crown-jewel open physics theorem/family** that genuinely elevates `Foundation-0/continuum` (for instance: **exact Minkowski/Lorentzian $O^+(1,d)$ Gram-matrix causal-cone & `Caelis` relativistic invariant lift**, OR **exact discrete Hodge–Maxwell / symplectic Noether conservation + gauge-invariance obstruction certificate**, OR **exact Onsager–Landauer thermodynamic minimum-dissipation bound on finite-state stochastic transitions** — choose whichever fills the sharpest real gap in `continuum` after inspecting the repo!).
+3. **Formalize & Prove in Pure-`Init` `[]`-Axiom Lean `4.36.0` + Independent Exact-$\mathbb{Q}$ R4/R5 Oracle:**
+   - Write clean, modular **Pure-`Init` Lean `4.36.0`** (**ZERO `sorry`**, **ZERO `axiom`**, **ZERO `native_decide`**, **`#print axioms` literally `[]`** for every public theorem, **ZERO dead `Prop` hypotheses**, non-vacuous explicit witnesses!).
+   - Verify with `flock -w 900 /tmp/astra_lean_pool.lock lake build` AND `flock -w 900 /tmp/astra_lean_pool.lock $HOME/.local/bin/leanchecker --fresh ...` (`RC=0`!).
+   - Pair with an independent **0-shared-code exact-$\mathbb{Q}$ / `Fraction` Python oracle + R5 negative-control mutant suite** (including symmetry-breaking / causality-violating / dissipation-violating counterexamples!) passing **`3x -I -B`** (`-I -B`, `-I -O -B`, `-I -B -W error`, `0` bare `assert`s).
+   - Commit cleanly on your branch inside `[REDACTED_SECRET:unix_home_path]/Projects/astra-w1-continuum` (`0` host paths, `0` secrets, `0` `__pycache__`).
+4. **Final Deliverable Receipt (`<=35L`):**
+   - Write a crisp `<=35L` receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_ASTRA_W1_CONTINUUM_DEC11.md` containing: exact repo/branch/commit SHA, physical & mathematical statement with verbatim equations, `#print axioms` (`[]`) & `leanchecker --fresh` receipt, `3x -I` R4/R5 oracle receipt, Law-4 novelty/scope tag, and SHA-256 checksums.

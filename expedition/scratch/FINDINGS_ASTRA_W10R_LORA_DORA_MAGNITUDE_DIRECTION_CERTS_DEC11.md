@@ -1,0 +1,15 @@
+# DoRA and LoRA verification receipt · 2026-12-11
+- [Public repository](https://github.com/Moissanite-Labs/lora-dora-magnitude-direction-certs) · Apache-2.0 · clean main
+- Remote main `b2f3f6379a1020fa30e5e8833a2e96e10e44c59c` matched local HEAD and the anonymous HTTPS clone.
+- Local and anonymous clone `make check` PASS. Temporary clone removed. OMP_NUM_THREADS=1.
+- Public clone elapsed time 6.857 s, peak RSS 150,312 KiB. SHA256SUMS and byte regeneration PASS for 3 JSONL files, 38 records.
+- All Python modes PASS with identical counts under `-I -B`, `-I -O -B`, `-I -B -W error`.
+- 18 rational matrix pairs, ranks 1–3, 171 columns. Initialization, merge, norms, coupling, Jacobian and energy residuals all zero.
+- 51 radial, 42 tangent and 78 mixed gradients. 36 signed collinear cases and 18 exact zero-column rejections.
+- 8 rescaling matrices, dimensions 2–9. LoRA had 44 positive minima and 8 full-rank zeros. DoRA had zero error at rank zero.
+- 12 binary32 witnesses, 144 words reproduced. All leaked radially and violated energy conservation. Exact residuals were zero.
+- Python rejected 518 record corruptions and 8 invalid inputs per mode.
+- Strict C11, ASan and UBSan PASS. Scalar, AVX2 and AVX-512F agreed on 16,391 columns × 17 fields with zero differing bits.
+- 1,343 mutations caught per kernel, plus wide residual, short batches and 2 input-domain rejections.
+- Public clone median ns/column over 7 trials of 2,048 × 1,024 columns, scalar 14.640, AVX2 5.218 (2.81×), AVX-512F 3.105 (4.71×).
+- `aletheia audit-check` PASS, including separate three-mode and safety/host scans. WEIGHTS=0. Zero leaks, warnings, bare asserts or bytecode caches.

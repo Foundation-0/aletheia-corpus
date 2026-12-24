@@ -1,0 +1,3 @@
+- `01_cartography_crystals_p01.md` first file: `expedition/cartography/RECOVERY_AND_CONVERGENCE_MAP.md`
+- `07_org_repos_p01.md` last file: `org/Moissanite-Labs/siliconcordat-loom/README.md`
+- Exact cross-chunk operator connection: the Schur/Haynsworth inertia-additivity operator `In(M)=In(A)+In(D−B^⊤A^{-1}B)` with Thomson DtN `Λ₂=L_BB−L_BI L_II^{-1}L_IB` appears at `expedition/cartography/RECOVERY_AND_CONVERGENCE_MAP.md:L146-L147` and is the same shipped `31/31`-Lean-certified `In(M)=In(D)+In(A−BD^{-1}B^*)`/Thomson–Schur operator at `expedition/studies/unified-schur-certifier-v1/FINDINGS.md:L5`.

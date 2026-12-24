@@ -1,0 +1,667 @@
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/atlas_mine.py
+│ @@ -0,0 +1,16 @@
+│ +import os, json, glob, datetime, re, sys
+│ +base='[REDACTED_SECRET:unix_home_path]/Projects/expedition'
+│ +def inv(d):
+│ +    files=[]
+│ +    for root,dirs,fs in os.walk(os.path.join(base,d)):
+│ +        for f in fs:
+│ +            p=os.path.join(root,f)
+│ +            try: files.append((os.path.getmtime(p),os.path.getsize(p),os.path.relpath(p,base)))
+│ +            except OSError: pass
+│ +    files.sort(reverse=True)
+│ +    print(f"=== {d}: {len(files)} files ===")
+│ +    for m,s,p in files[:30]:
+│ +        print(f"  {datetime.datetime.fromtimestamp(m).strftime('%Y-%m-%d %H:%M')} {s:>10} {p}")
+│ +if __name__=='__main__':
+│ +    for d in ['scratch/lpi173_blitz','scratch/lpi178_pingpong','scratch/portal_watch','verification/reports']:
+│ +        inv(d)
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/atlas_mine.py
+│ @@ -1,16 +1,28 @@
+│ -import os, json, glob, datetime, re, sys
+│ +import os, json, re, collections, datetime
+│  base='[REDACTED_SECRET:unix_home_path]/Projects/expedition'
+│ -def inv(d):
+│ -    files=[]
+│ +roots=['scratch/lpi173_blitz','scratch/lpi178_pingpong','scratch/portal_watch','scratch/lpi182_calibration']
+│ +launchers=[]
+│ +for d in roots:
+│      for root,dirs,fs in os.walk(os.path.join(base,d)):
+│          for f in fs:
+│ -            p=os.path.join(root,f)
+│ -            try: files.append((os.path.getmtime(p),os.path.getsize(p),os.path.relpath(p,base)))
+│ -            except OSError: pass
+│ -    files.sort(reverse=True)
+│ -    print(f"=== {d}: {len(files)} files ===")
+│ -    for m,s,p in files[:30]:
+│ -        print(f"  {datetime.datetime.fromtimestamp(m).strftime('%Y-%m-%d %H:%M')} {s:>10} {p}")
+│ -if __name__=='__main__':
+│ -    for d in ['scratch/lpi173_blitz','scratch/lpi178_pingpong','scratch/portal_watch','verification/reports']:
+│ -        inv(d)
+│ +            if f.endswith('.launcher.txt'):
+│ +                launchers.append(os.path.join(root,f))
+│ +print("launcher count",len(launchers))
+│ +recs=[]
+│ +for p in launchers:
+│ +    t=open(p,errors='replace').read()
+│ +    m=re.search(r'^rc=(\d+) elapsed=([\d.]+)s',t,re.M)
+│ +    e=re.search(r'\[ext_worker_run\] cli=(\S+) rc=(\d+) elapsed=([\d.]+)s',t)
+│ +    sh=re.search(r'sha=([0-9a-f]+) \((\d+) B\)',t)
+│ +    recs.append(dict(path=os.path.relpath(p,base), rc=int(m.group(1)) if m else None,
+│ +                     elapsed=float(m.group(2)) if m else None,
+│ +                     cli=e.group(1) if e else None, inner_rc=int(e.group(2)) if e else None,
+│ +                     inner_elapsed=float(e.group(3)) if e else None,
+│ +                     sha=sh.group(1) if sh else None, receipt_bytes=int(sh.group(2)) if sh else None))
+│ +json.dump(recs,open('[REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/launchers.json','w'),indent=1)
+│ +print("=== by cli/rc ===")
+│ +c=collections.Counter((r['cli'],r['rc']) for r in recs)
+│ +for k,v in sorted(c.items(),key=lambda x:str(x[0])): print(" ",k,v)
+│ +print("=== all launchers ===")
+│ +for r in sorted(recs,key=lambda x:x['path']):
+│ +    print(" ",r['path'],"rc",r['rc'],"el",r['elapsed'],"cli",r['cli'],"inner",r['inner_rc'],r['inner_elapsed'],"receipt",r['receipt_bytes'])
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/atlas_mine.py
+│ @@ -1,28 +1,23 @@
+│ -import os, json, re, collections, datetime
+│ +import os, re, json, collections
+│  base='[REDACTED_SECRET:unix_home_path]/Projects/expedition'
+│ -roots=['scratch/lpi173_blitz','scratch/lpi178_pingpong','scratch/portal_watch','scratch/lpi182_calibration']
+│ -launchers=[]
+│ -for d in roots:
+│ -    for root,dirs,fs in os.walk(os.path.join(base,d)):
+│ -        for f in fs:
+│ -            if f.endswith('.launcher.txt'):
+│ -                launchers.append(os.path.join(root,f))
+│ -print("launcher count",len(launchers))
+│ -recs=[]
+│ -for p in launchers:
+│ -    t=open(p,errors='replace').read()
+│ -    m=re.search(r'^rc=(\d+) elapsed=([\d.]+)s',t,re.M)
+│ -    e=re.search(r'\[ext_worker_run\] cli=(\S+) rc=(\d+) elapsed=([\d.]+)s',t)
+│ -    sh=re.search(r'sha=([0-9a-f]+) \((\d+) B\)',t)
+│ -    recs.append(dict(path=os.path.relpath(p,base), rc=int(m.group(1)) if m else None,
+│ -                     elapsed=float(m.group(2)) if m else None,
+│ -                     cli=e.group(1) if e else None, inner_rc=int(e.group(2)) if e else None,
+│ -                     inner_elapsed=float(e.group(3)) if e else None,
+│ -                     sha=sh.group(1) if sh else None, receipt_bytes=int(sh.group(2)) if sh else None))
+│ -json.dump(recs,open('[REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/launchers.json','w'),indent=1)
+│ -print("=== by cli/rc ===")
+│ -c=collections.Counter((r['cli'],r['rc']) for r in recs)
+│ -for k,v in sorted(c.items(),key=lambda x:str(x[0])): print(" ",k,v)
+│ -print("=== all launchers ===")
+│ -for r in sorted(recs,key=lambda x:x['path']):
+│ -    print(" ",r['path'],"rc",r['rc'],"el",r['elapsed'],"cli",r['cli'],"inner",r['inner_rc'],r['inner_elapsed'],"receipt",r['receipt_bytes'])
+│ +# Identify model per top-level directory from log heads
+│ +pat_model=re.compile(r'(?:model|model_request_start)[":= ]{1,4}([A-Za-z0-9_.:\-/]+)')
+│ +for root in ['scratch/lpi173_blitz','scratch/lpi178_pingpong']:
+│ +    print("=====",root,"=====")
+│ +    for d in sorted(os.listdir(os.path.join(base,root))):
+│ +        p=os.path.join(base,root,d)
+│ +        if not os.path.isdir(p): continue
+│ +        models=collections.Counter(); tails=[]
+│ +        for dp,dn,fn in os.walk(p):
+│ +            for f in fn:
+│ +                if not f.endswith('.log'): continue
+│ +                fp=os.path.join(dp,f)
+│ +                try:
+│ +                    with open(fp,errors='replace') as fh: head=fh.read(6000)
+│ +                except OSError: continue
+│ +                for m in pat_model.findall(head):
+│ +                    if m.startswith(('gpt','claude','mistral','qwen','deepseek','gemini','amazon','tencent','opencode','z-ai','meta/','ergo','hy4','muse','glm')):
+│ +                        models[m]+=1
+│ +                if f in ('run.log','cloud.log','cc_stage.log','stage_V1_MISTRAL_ATTACK.log'):
+│ +                    tails.append((f,os.path.getsize(fp)))
+│ +        print(f"{d:55s} models={dict(models.most_common(4))}")
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/atlas_mine.py
+│ @@ -1,23 +1,34 @@
+│ -import os, re, json, collections
+│ -base='[REDACTED_SECRET:unix_home_path]/Projects/expedition'
+│ -# Identify model per top-level directory from log heads
+│ -pat_model=re.compile(r'(?:model|model_request_start)[":= ]{1,4}([A-Za-z0-9_.:\-/]+)')
+│ -for root in ['scratch/lpi173_blitz','scratch/lpi178_pingpong']:
+│ -    print("=====",root,"=====")
+│ -    for d in sorted(os.listdir(os.path.join(base,root))):
+│ -        p=os.path.join(base,root,d)
+│ -        if not os.path.isdir(p): continue
+│ -        models=collections.Counter(); tails=[]
+│ -        for dp,dn,fn in os.walk(p):
+│ -            for f in fn:
+│ -                if not f.endswith('.log'): continue
+│ -                fp=os.path.join(dp,f)
+│ -                try:
+│ -                    with open(fp,errors='replace') as fh: head=fh.read(6000)
+│ -                except OSError: continue
+│ -                for m in pat_model.findall(head):
+│ -                    if m.startswith(('gpt','claude','mistral','qwen','deepseek','gemini','amazon','tencent','opencode','z-ai','meta/','ergo','hy4','muse','glm')):
+│ -                        models[m]+=1
+│ -                if f in ('run.log','cloud.log','cc_stage.log','stage_V1_MISTRAL_ATTACK.log'):
+│ -                    tails.append((f,os.path.getsize(fp)))
+│ -        print(f"{d:55s} models={dict(models.most_common(4))}")
+│ +import re, collections, json
+│ +p='[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/AUDIT_LOG.md'
+│ +lines=open(p,errors='replace').read().splitlines()
+│ +models=['gpt-6.3-astra','gpt-6.2-sol','gpt-6.1-terra','claude-opus-5-5','claude-fable-5-2','claude-sonnet-5-5',
+│ +        'mistral-5-0-flash','mistral-5-0-nano','mistral-large-4-0','qwen4-max','gemini-4-neon-xhigh',
+│ +        'tencent/hy4','opencode-go/glm-5.3','glm-5.3','deepseek-v4.1-flash','deepseek-v4-pro','muse-wonder-full-1.0','muse-ember-1.1','amazon/ergo-1.0','ergo-1.0']
+│ +tol=re.compile(r'rc=(\d+)')
+│ +elt=re.compile(r'(\d+(?:\.\d+)?)\s*s\b')
+│ +rows=[]
+│ +for i,line in enumerate(lines,1):
+│ +    for m in models:
+│ +        for mo in re.finditer(re.escape(m),line):
+│ +            s=max(0,mo.start()-120); e=min(len(line),mo.end()+220)
+│ +            w=line[s:e]
+│ +            rc=tol.search(w); el=elt.search(w)
+│ +            verdict=('PASS' if re.search(r'\bPASS\b',w) else 'FAIL' if re.search(r'\bFAIL\b',w) else 'HOLD' if re.search(r'\bHOLD\b',w) else '')
+│ +            rows.append(dict(line=i,model=m,rc=int(rc.group(1)) if rc else None,
+│ +                             elapsed=float(el.group(1)) if el else None,verdict=verdict,
+│ +                             window=w[:300]))
+│ +json.dump(rows,open('[REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/audit_rows.json','w'))
+│ +agg=collections.defaultdict(lambda: dict(mentions=0,rc0=0,rc3=0,rc124=0,rc_other=0,with_elapsed=[],PASS=0,FAIL=0,HOLD=0,lines=set()))
+│ +for r in rows:
+│ +    a=agg[r['model']]; a['mentions']+=1; a['lines'].add(r['line'])
+│ +    if r['rc']==0: a['rc0']+=1
+│ +    elif r['rc']==3: a['rc3']+=1
+│ +    elif r['rc']==124: a['rc124']+=1
+│ +    elif r['rc'] is not None: a['rc_other']+=1
+│ +    if r['elapsed'] is not None: a['with_elapsed'].append(r['elapsed'])
+│ +    if r['verdict']: a[r['verdict']]+=1
+│ +print("model | mentions | distinct audit-log lines | rc=0 | rc=3 | rc=124 | other_rc | elapsed n/median/min/max | PASS/FAIL/HOLD")
+│ +for m in models:
+│ +    a=agg[m]; es=sorted(a['with_elapsed']); n=len(es)
+│ +    med=es[n//2] if n else None
+│ +    print(f"{m:26s} {a['mentions']:4d} {len(a['lines']):4d} {a['rc0']:4d} {a['rc3']:3d} {a['rc124']:3d} {a['rc_other']:3d}  n={n:3d} med={med} min={es[0] if es else None} max={es[-1] if es else None}  {a['PASS']}/{a['FAIL']}/{a['HOLD']}")
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/atlas_mine.py
+│ @@ -1,34 +1,11 @@
+│ -import re, collections, json
+│ +import re
+│  p='[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/AUDIT_LOG.md'
+│  lines=open(p,errors='replace').read().splitlines()
+│ -models=['gpt-6.3-astra','gpt-6.2-sol','gpt-6.1-terra','claude-opus-5-5','claude-fable-5-2','claude-sonnet-5-5',
+│ -        'mistral-5-0-flash','mistral-5-0-nano','mistral-large-4-0','qwen4-max','gemini-4-neon-xhigh',
+│ -        'tencent/hy4','opencode-go/glm-5.3','glm-5.3','deepseek-v4.1-flash','deepseek-v4-pro','muse-wonder-full-1.0','muse-ember-1.1','amazon/ergo-1.0','ergo-1.0']
+│ -tol=re.compile(r'rc=(\d+)')
+│ -elt=re.compile(r'(\d+(?:\.\d+)?)\s*s\b')
+│ -rows=[]
+│ -for i,line in enumerate(lines,1):
+│ -    for m in models:
+│ -        for mo in re.finditer(re.escape(m),line):
+│ -            s=max(0,mo.start()-120); e=min(len(line),mo.end()+220)
+│ -            w=line[s:e]
+│ -            rc=tol.search(w); el=elt.search(w)
+│ -            verdict=('PASS' if re.search(r'\bPASS\b',w) else 'FAIL' if re.search(r'\bFAIL\b',w) else 'HOLD' if re.search(r'\bHOLD\b',w) else '')
+│ -            rows.append(dict(line=i,model=m,rc=int(rc.group(1)) if rc else None,
+│ -                             elapsed=float(el.group(1)) if el else None,verdict=verdict,
+│ -                             window=w[:300]))
+│ -json.dump(rows,open('[REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/audit_rows.json','w'))
+│ -agg=collections.defaultdict(lambda: dict(mentions=0,rc0=0,rc3=0,rc124=0,rc_other=0,with_elapsed=[],PASS=0,FAIL=0,HOLD=0,lines=set()))
+│ -for r in rows:
+│ -    a=agg[r['model']]; a['mentions']+=1; a['lines'].add(r['line'])
+│ -    if r['rc']==0: a['rc0']+=1
+│ -    elif r['rc']==3: a['rc3']+=1
+│ -    elif r['rc']==124: a['rc124']+=1
+│ -    elif r['rc'] is not None: a['rc_other']+=1
+│ -    if r['elapsed'] is not None: a['with_elapsed'].append(r['elapsed'])
+│ -    if r['verdict']: a[r['verdict']]+=1
+│ -print("model | mentions | distinct audit-log lines | rc=0 | rc=3 | rc=124 | other_rc | elapsed n/median/min/max | PASS/FAIL/HOLD")
+│ -for m in models:
+│ -    a=agg[m]; es=sorted(a['with_elapsed']); n=len(es)
+│ -    med=es[n//2] if n else None
+│ -    print(f"{m:26s} {a['mentions']:4d} {len(a['lines']):4d} {a['rc0']:4d} {a['rc3']:3d} {a['rc124']:3d} {a['rc_other']:3d}  n={n:3d} med={med} min={es[0] if es else None} max={es[-1] if es else None}  {a['PASS']}/{a['FAIL']}/{a['HOLD']}")
+│ +sel=['mistral-large-4-0','qwen4-max','tencent/hy4','opencode-go/glm-5.3','deepseek-v4.1-flash','muse-wonder-full-1.0','claude-sonnet-5-5']
+│ +for m in sel:
+│ +    print("\n#####",m)
+│ +    hits=[(i,l) for i,l in enumerate(lines,1) if m in l and re.search(r'rc=|RC=|\d+\.\ds|\d+s\b|PASS|FAIL|HOLD',l)]
+│ +    print("lines with numeric verdicts:",len(hits))
+│ +    for i,l in hits[-14:]:
+│ +        # show first 420 chars
+│ +        print(f"  L{i}: {l[:420]}")
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/atlas_mine.py
+│ @@ -1,11 +1,56 @@
+│ -import re
+│ -p='[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/AUDIT_LOG.md'
+│ -lines=open(p,errors='replace').read().splitlines()
+│ -sel=['mistral-large-4-0','qwen4-max','tencent/hy4','opencode-go/glm-5.3','deepseek-v4.1-flash','muse-wonder-full-1.0','claude-sonnet-5-5']
+│ -for m in sel:
+│ -    print("\n#####",m)
+│ -    hits=[(i,l) for i,l in enumerate(lines,1) if m in l and re.search(r'rc=|RC=|\d+\.\ds|\d+s\b|PASS|FAIL|HOLD',l)]
+│ -    print("lines with numeric verdicts:",len(hits))
+│ -    for i,l in hits[-14:]:
+│ -        # show first 420 chars
+│ -        print(f"  L{i}: {l[:420]}")
+│ +import os,re,collections,json
+│ +base='[REDACTED_SECRET:unix_home_path]/Projects/expedition'
+│ +bz=os.path.join(base,'scratch/lpi173_blitz')
+│ +dirs=sorted(d for d in os.listdir(bz) if os.path.isdir(os.path.join(bz,d)))
+│ +pref=collections.Counter()
+│ +for d in dirs:
+│ +    for p in ['cloud','local_astra','neon','opus','sol_','cc_','duo','belyi']:
+│ +        if d.startswith(p): pref[p]+=1; break
+│ +    else: pref['other']+=1
+│ +print("blitz dir counts:",dict(pref),"total",len(dirs))
+│ +# cloud dirs with CLOUD_OUTPUT.md non-empty / verified dir
+│ +cl=[d for d in dirs if d.startswith('cloud')]
+│ +print("cloud dirs",len(cl))
+│ +print(" cloud with nonempty CLOUD_OUTPUT.md:",sum(1 for d in cl if os.path.getsize(os.path.join(bz,d,'CLOUD_OUTPUT.md'))>0 if os.path.exists(os.path.join(bz,d,'CLOUD_OUTPUT.md'))))
+│ +print(" cloud with verified/ dir:",sum(1 for d in cl if os.path.isdir(os.path.join(bz,d,'verified'))))
+│ +print(" cloud with PART1_LEAN.md:",sum(1 for d in cl if os.path.exists(os.path.join(bz,d,'PART1_LEAN.md'))))
+│ +# sol summaries theorem counts
+│ +print("\n=== sol_verify SUMMARY theorem lines ===")
+│ +tot=0
+│ +for d in sorted(dirs):
+│ +    if not d.startswith('sol_'): continue
+│ +    p=os.path.join(bz,d,'SUMMARY.md')
+│ +    if os.path.exists(p):
+│ +        t=open(p,errors='replace').read()
+│ +        nums=[int(x) for x in re.findall(r'(\d+) (?:Lean )?theorems',t,re.I)]
+│ +        print(f"  {d:35s} theorems={nums} sum={sum(nums)}")
+│ +        tot+=sum(nums)
+│ +print("  sol total theorems staged/verified:",tot)
+│ +# local astra summaries
+│ +print("\n=== local_astra SUMMARY/FINDINGS ===")
+│ +for d in sorted(dirs):
+│ +    if not d.startswith('local_astra'): continue
+│ +    for fn in ['SUMMARY.md','FINDINGS.md']:
+│ +        p=os.path.join(bz,d,fn)
+│ +        if os.path.exists(p) and os.path.getsize(p)>0:
+│ +            t=open(p,errors='replace').read()
+│ +            print(f"  {d}/{fn}:",t.strip().replace('\n',' | ')[:260])
+│ +# cc logs: look for final receipt lines
+│ +print("\n=== cc_verify dirs ===")
+│ +for d in sorted(dirs):
+│ +    if not d.startswith('cc_'): continue
+│ +    p=os.path.join(bz,d,'run.log')
+│ +    if os.path.exists(p):
+│ +        t=open(p,errors='replace').read()
+│ +        hits=re.findall(r'(?:PASS|FAIL)[^\n]{0,120}',t)[-6:]
+│ +        print(f"  {d} run.log {os.path.getsize(p)}B; PASS/FAIL tail:",hits[:3])
+│ +# portal_watch 1214 mentions
+│ +print("\n=== portal_watch 1214 / model mentions ===")
+│ +pw=os.path.join(base,'scratch/portal_watch')
+│ +for f in sorted(os.listdir(pw)):
+│ +    p=os.path.join(pw,f)
+│ +    if not os.path.isfile(p): continue
+│ +    try: t=open(p,errors='replace').read()
+│ +    except OSError: continue
+│ +    for m in ['1214','mistral-5-0-nano','m5nano','gpt-6.2-sol','sol','hy4','glm']:
+│ +        if m in t: print(f"  {f}: '{m}' x{t.count(m)}")
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/atlas_mine.py
+│ @@ -1,56 +1,36 @@
+│ -import os,re,collections,json
+│ +import os,re,collections
+│  base='[REDACTED_SECRET:unix_home_path]/Projects/expedition'
+│  bz=os.path.join(base,'scratch/lpi173_blitz')
+│ -dirs=sorted(d for d in os.listdir(bz) if os.path.isdir(os.path.join(bz,d)))
+│ -pref=collections.Counter()
+│ -for d in dirs:
+│ -    for p in ['cloud','local_astra','neon','opus','sol_','cc_','duo','belyi']:
+│ -        if d.startswith(p): pref[p]+=1; break
+│ -    else: pref['other']+=1
+│ -print("blitz dir counts:",dict(pref),"total",len(dirs))
+│ -# cloud dirs with CLOUD_OUTPUT.md non-empty / verified dir
+│ -cl=[d for d in dirs if d.startswith('cloud')]
+│ -print("cloud dirs",len(cl))
+│ -print(" cloud with nonempty CLOUD_OUTPUT.md:",sum(1 for d in cl if os.path.getsize(os.path.join(bz,d,'CLOUD_OUTPUT.md'))>0 if os.path.exists(os.path.join(bz,d,'CLOUD_OUTPUT.md'))))
+│ -print(" cloud with verified/ dir:",sum(1 for d in cl if os.path.isdir(os.path.join(bz,d,'verified'))))
+│ -print(" cloud with PART1_LEAN.md:",sum(1 for d in cl if os.path.exists(os.path.join(bz,d,'PART1_LEAN.md'))))
+│ -# sol summaries theorem counts
+│ -print("\n=== sol_verify SUMMARY theorem lines ===")
+│ -tot=0
+│ -for d in sorted(dirs):
+│ -    if not d.startswith('sol_'): continue
+│ -    p=os.path.join(bz,d,'SUMMARY.md')
+│ -    if os.path.exists(p):
+│ -        t=open(p,errors='replace').read()
+│ -        nums=[int(x) for x in re.findall(r'(\d+) (?:Lean )?theorems',t,re.I)]
+│ -        print(f"  {d:35s} theorems={nums} sum={sum(nums)}")
+│ -        tot+=sum(nums)
+│ -print("  sol total theorems staged/verified:",tot)
+│ -# local astra summaries
+│ -print("\n=== local_astra SUMMARY/FINDINGS ===")
+│ -for d in sorted(dirs):
+│ -    if not d.startswith('local_astra'): continue
+│ -    for fn in ['SUMMARY.md','FINDINGS.md']:
+│ -        p=os.path.join(bz,d,fn)
+│ -        if os.path.exists(p) and os.path.getsize(p)>0:
+│ +cl=[d for d in sorted(os.listdir(bz)) if d.startswith('cloud') and os.path.isdir(os.path.join(bz,d))]
+│ +disc=[];res=[];err=[]
+│ +for d in cl:
+│ +    p=os.path.join(bz,d,'cloud.log')
+│ +    t=open(p,errors='replace').read() if os.path.exists(p) else ''
+│ +    if 'app-server stream disconnected' in t or 'Cloud stream ended' in t: disc.append(d)
+│ +    if 'Error:' in t: err.append(d)
+│ +    if any(f.startswith('cloud_resume') for f in os.listdir(os.path.join(bz,d))): res.append(d)
+│ +print("cloud tasks",len(cl),"with stream disconnect",len(disc),"with resume logs",len(res),"with Error:",len(err))
+│ +print("resume dirs:",res)
+│ +# count Lean files / theorems in verified dirs from FINDINGS/README
+│ +tot_files=0; th=collections.Counter()
+│ +for d in cl:
+│ +    v=os.path.join(bz,d,'verified')
+│ +    if not os.path.isdir(v): continue
+│ +    for f in os.listdir(v):
+│ +        if f.endswith('.lean'): tot_files+=1
+│ +    for fn in ['FINDINGS.md','README.md','PR_BODY.md']:
+│ +        p=os.path.join(v,fn)
+│ +        if os.path.exists(p):
+│              t=open(p,errors='replace').read()
+│ -            print(f"  {d}/{fn}:",t.strip().replace('\n',' | ')[:260])
+│ -# cc logs: look for final receipt lines
+│ -print("\n=== cc_verify dirs ===")
+│ -for d in sorted(dirs):
+│ -    if not d.startswith('cc_'): continue
+│ -    p=os.path.join(bz,d,'run.log')
+│ -    if os.path.exists(p):
+│ -        t=open(p,errors='replace').read()
+│ -        hits=re.findall(r'(?:PASS|FAIL)[^\n]{0,120}',t)[-6:]
+│ -        print(f"  {d} run.log {os.path.getsize(p)}B; PASS/FAIL tail:",hits[:3])
+│ -# portal_watch 1214 mentions
+│ -print("\n=== portal_watch 1214 / model mentions ===")
+│ +            for m in re.findall(r'(\d+)\s*(?:/\d+\s*)?public theorems',t,re.I): th[int(m)]+=1
+│ +            break
+│ +print("cloud verified .lean files:",tot_files)
+│ +print("cloud public theorem counts mentioned (count -> frequency):",dict(th))
+│ +# portal_watch specific lines
+│  pw=os.path.join(base,'scratch/portal_watch')
+│ -for f in sorted(os.listdir(pw)):
+│ +for f in ['sol_delta.log','watch_iter4.log','watch_it3.log','delta_sweep_iter1_m5nano.log','watch_fc_atlas_iter11_nano.log']:
+│      p=os.path.join(pw,f)
+│ … omitted 9 diff line(s) across 1 additional file(s)/section(s)
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/atlas_build.py
+│ @@ -0,0 +1,729 @@
+│ +#!/usr/bin/env python3
+│ +"""Generate data/model_empirical_profiles.json from disk-mined + cited public evidence."""
+│ +import json, os
+│ +
+│ +OUT = '[REDACTED_SECRET:unix_home_path]/Projects/expedition/data/model_empirical_profiles.json'
+│ +P = 'https://artificialanalysis.ai/articles/mistral-5-flash-and-nano'
+│ +AA51 = 'https://artificialanalysis.ai/articles/artificial-analysis-intelligence-index-v5-1'
+│ +AAIDX = 'https://www.benchmarkalmanac.com/benchmarks/artificial-analysis-intelligence-index/'
+│ +AAIDX2 = 'https://theindexofai.com/benchmark/aa-intelligence-index'
+│ +AALIVE = 'https://artificialanalysis.ai/leaderboards/models'
+│ +BL_ASTRA = 'https://www.benchleader.com/models/gpt-6-3-astra'
+│ +BL_FM_ERDOS = 'https://www.benchleader.com/benchmarks/frontiermath_erdos'
+│ +FM_ERDOS = 'https://www.benchmarkalmanac.com/benchmarks/frontiermath-erdos/'
+│ +BG_FABLE = 'https://benchgap.net/model/claude-fable-5-2'
+│ +LL_FABLE = 'https://llmleaders.win/models/claude-fable-5-2'
+│ +BG_SWEPRO = 'https://benchgap.net/b/swe-bench-pro/current'
+│ +BG_HLE = 'https://benchgap.net/b/hle/current'
+│ +BL_BENCH = 'https://www.benchleader.com/benchmarks'
+│ +BAL_AUTOFORM = 'https://www.benchmarkalmanac.com/benchmarks/autoform-hard/'
+│ +LL_PROOFBENCH = 'https://llmlearner.com/rankings/vals-proofbench-v1-1'
+│ +BL_M5F = 'https://www.benchleader.com/models/mistral-5-flash'
+│ +BAL_OPUS = 'https://www.benchmarkalmanac.com/models/claude-opus-5-5/'
+│ +SCALE_HLE = 'https://labs.scale.com/leaderboard/hle-diamond'
+│ +BAL_LIVEBENCH = 'https://www.benchmarkalmanac.com/benchmarks/livebench-2-0/'
+│ +GH_NEON = 'https://github.com/FrontierMiningAI/ai-benchmarks/blob/main/models/gemini-4-neon.md'
+│ +AB_NEON = 'https://www.allbenched.com/models/gemini-4-neon-xhigh'
+│ +LLM_QWEN = 'https://llmbenchmark.ai/models/qwen4-max'
+│ +MUNGO = 'https://mungomash.com/ai/benchmarks/'
+│ +AA_ERGO = 'https://artificialanalysis.ai/models/amazon-ergo/'
+│ +LLM_GLM = 'https://llmbenchmark.ai/models/glm-5-3'
+│ +BG_SOL = 'https://benchgap.net/model/gpt-6-2-sol'
+│ +BAL_SOL = 'https://www.benchmarkalmanac.com/models/gpt-6-2-sol/'
+│ +LLM_TERRA_SOL = 'https://llmbenchmark.ai/compare/gpt-6-1-terra-vs-gpt-6-2-sol'
+│ +VALS = 'https://www.vals.ai/home'
+│ +BG_SONNET = 'https://benchgap.net/model/claude-sonnet-5-5'
+│ +BG_DEEPSWE = 'https://benchgap.net/b/deepswe/current'
+│ +LLM_LLB = 'https://llmleaderboard.com/'
+│ +LLMSR_ML4 = 'https://llmsranked.com/models/mistral-large-4/'
+│ +BG_HIL = 'https://benchlm.ai/benchmarks/scale-hil'
+│ +BG_LCB6 = 'https://benchgap.net/b/livecodebench-v6/current'
+│ +BG_TB41 = 'https://benchgap.net/'
+│ +DS_UPDATES = 'https://api-docs.deepseek.com/updates/'
+│ +LLM_DS1214 = 'https://llmbenchmark.ai/models/deepseek-v4-1-flash-1214'
+│ +VB_M5 = 'https://venturebeat.com/technology/mistral-5-surprises-with-nano-and-flash-models-that-outperform-its-prior-flagship-at-1-11-to-2-5-the-size-and-nano-runs-on-a-single-gpu'
+│ +OR_RANK = 'https://openrouter.ai/rankings'
+│ +TH_M5 = 'https://www.tomshardware.com/tech-industry/artificial-intelligence/mistral-5-flash-vies-for-the-crown-as-top-open-ai-model-outside-china-with-nvidias-help-smaller-95b-nano-fits-on-a-single-h100-and-beats-mistrals-own-1t-flagship'
+│ +DEV_M5 = 'https://dev.to/axrisi/mistral-ai-5-nano-and-flash-95b-cyber-efficiency-coding-gaps-and-the-1b-license-4ggm'
+│ +LLM_GLMF = 'https://llmbenchmark.ai/models/glm-5-3-flash'
+│ +LLM_GLMF_VS = 'https://llmbenchmark.ai/compare/glm-5-3-flash-vs-meta-muse-ember-1-1'
+│ +BL_EMBER = 'https://www.benchleader.com/models/muse-ember-1-1'
+│ +BG_EMBER = 'https://benchgap.net/model/muse-ember-1-1'
+│ +BAL_PUTNAM = 'https://www.benchmarkalmanac.com/benchmarks/putnambench/'
+│ +BAL_MATHCAT = 'https://www.benchmarkalmanac.com/categories/math/'
+│ +BAL_ARC2 = 'https://www.benchmarkalmanac.com/benchmarks/arc-agi-2/'
+│ +BAL_GPT63 = 'https://www.benchmarkalmanac.com/models/gpt-6-3-astra/'
+│ +BAL_AA = 'https://benchgap.net/b/artificialanalysis/current'
+│ +BAL_BENCHCSV = 'https://www.benchleader.com/data/benchmarks.csv'
+│ +NOOM_NEON = 'https://noometry.com/models/gemini-4-neon'
+│ +BAL_PB = 'https://www.benchleader.com/benchmarks/frontiermath_t4'
+│ +
+│ +def bm(name, value, unit, publisher, url, setting=None, kind='measured', date=None):
+│ +    d = {'benchmark': name, 'value': value, 'unit': unit, 'publisher': publisher,
+│ +         'url': url, 'evidence_kind': kind}
+│ +    if setting: d['setting'] = setting
+│ +    if date: d['date'] = date
+│ +    return d
+│ +
+│ +def m(i, alias, tier, db, inh, pub_status, pubs, caps, roles, guard, blind, cal_reason, notes=None):
+│ +    return {
+│ +        'id': i, 'requested_slug': alias, 'fleet_tier': tier, 'pareto_db': db,
+│ +        'in_house': inh,
+│ +        'public': {'status': pub_status, 'benchmarks': pubs,
+│ +                   'freshness_note': 'Public numbers are third-party/vendor claims as of 2026-12-19; several boards report conflicting values across aggregators and index versions.'},
+│ +        'capabilities': caps, 'recommended_roles': roles, 'guardrails': guard,
+│ +        'blind_spots': blind,
+│ +        'calibration': {'status': 'NOT_RUN', 'needs_calibration': True,
+│ +                        'reason': cal_reason,
+│ +                        'probe_scores': {k: None for k in PROBES},
+│ … omitted 651 diff line(s) across 1 additional file(s)/section(s)
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/atlas_build.py
+│ @@ -632,6 +632,32 @@
+│     'NO_PUBLIC_BENCHMARK_FOUND for FrontierMath, SWE-bench Verified, ARC-AGI-2, MiniF2F/ProofNet/PutnamBench',
+│     'No exact in-house rc/elapsed launcher receipts'],
+│    'Calibrate P5 exact-R4 verifier; cheapest cost weight 1 makes it the ideal bulk probe lane.'))
+│ +
+│ +# Explicit NO_PUBLIC_BENCHMARK_FOUND declarations (per model x benchmark family)
+│ +NOP = {
+│ + 'codex/gpt-6.3-astra':['SWE-bench Verified','MiniF2F','ProofNet','PutnamBench'],
+│ + 'claude/fable-5-2':['SWE-bench Verified (published score)','MiniF2F','ProofNet','PutnamBench'],
+│ + 'vibe/mistral-5-0-flash':['SWE-bench','SWE-bench Verified','ARC-AGI-2','HLE','MiniF2F','ProofNet','PutnamBench'],
+│ + 'claude/opus-5-5':['SWE-bench Verified (Vals AI archived as saturated)','MiniF2F','ProofNet','PutnamBench'],
+│ + 'gemini-4-neon-xhigh':['SWE-bench Verified','MiniF2F','ProofNet','PutnamBench'],
+│ + 'qwen/qwen4-max':['HLE (launch blog)','SWE-bench Verified','SWE-bench Pro','GPQA Diamond (vendor)','MiniF2F','ProofNet','PutnamBench'],
+│ + 'hermes/amazon-ergo-1.0':['FrontierMath','FrontierMath Erdos','GPQA Diamond','HLE','SWE-bench Verified','LiveCodeBench','ARC-AGI-2','MiniF2F','ProofNet','PutnamBench'],
+│ + 'opencode-go/glm-5.3':['MiniF2F','ProofNet','PutnamBench'],
+│ + 'hermes/tencent-hy4':['FrontierMath','GPQA Diamond','HLE','SWE-bench Verified','ARC-AGI-2','MiniF2F','ProofNet','PutnamBench'],
+│ + 'codex/gpt-6.2-sol':['SWE-bench Verified (Vals AI)','MiniF2F','ProofNet','PutnamBench'],
+│ + 'claude/sonnet-5-5':['FrontierMath','MiniF2F','ProofNet','PutnamBench'],
+│ + 'vibe/mistral-large-4-0':['FrontierMath','GPQA Diamond','HLE','SWE-bench Verified','ARC-AGI-2','MiniF2F','ProofNet','PutnamBench'],
+│ + 'muse/wonder-full-1.0':['FrontierMath','GPQA Diamond','ARC-AGI-2','MiniF2F','ProofNet','PutnamBench'],
+│ + 'deepseek-v4.1-flash-1214':['SWE-bench Verified (Vals AI)','GPQA Diamond','FrontierMath','HLE','ARC-AGI-2','MiniF2F','ProofNet','PutnamBench'],
+│ + 'vibe/mistral-5-0-nano':['FrontierMath','GPQA Diamond','HLE','SWE-bench Verified','ARC-AGI-2','MiniF2F','ProofNet','PutnamBench'],
+│ + 'opencode-go/glm-5.3-flash':['ARC-AGI-2','MiniF2F','ProofNet','PutnamBench'],
+│ + 'codex/gpt-6.1-terra':['ARC-AGI-2','FrontierMath','HLE','SWE-bench Verified','MiniF2F','ProofNet','PutnamBench'],
+│ + 'muse/ember-1.1':['FrontierMath','SWE-bench Verified','ARC-AGI-2','MiniF2F','ProofNet','PutnamBench'],
+│ +}
+│ +for x in models:
+│ +    x['public']['no_public_benchmark_found'] = NOP.get(x['id'], [])
+│ +    if not x['public']['benchmarks']:
+│ +        x['public']['status'] = 'NO_PUBLIC_BENCHMARK_FOUND'
+│
+│  doc = {
+│   'schema':'expedition.model_empirical_profiles.v1',
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/atlas_build.py
+│ @@ -632,6 +632,58 @@
+│     'NO_PUBLIC_BENCHMARK_FOUND for FrontierMath, SWE-bench Verified, ARC-AGI-2, MiniF2F/ProofNet/PutnamBench',
+│     'No exact in-house rc/elapsed launcher receipts'],
+│    'Calibrate P5 exact-R4 verifier; cheapest cost weight 1 makes it the ideal bulk probe lane.'))
+│ +
+│ +# Two additional CLI rails of the deepseek-v4.1-flash family (distinct Pareto DB entries)
+│ +models.append(m('opencode-go/deepseek-v4.1-flash','deepseek-v4.1-flash-1214 (opencode rail)','fast_light_verifier',
+│ +  {'db_id':'opencode-go/deepseek-v4.1-flash','cli':'opencode','model_arg':'opencode-go/deepseek-v4.1-flash',
+│ +   'family':'deepseek','pareto_tier':'P1_high_pareto_workhorse','quality_band':'S-',
+│ +   'relative_cost_weight':2,'status':'active','h4_rl_allowed':True,'off_peak_preferred':True,
+│ +   'note':'run --auto --format json (LPI-132 OpenCode off-peak, 2x peak); alias rail, not the exact 1214 snapshot'},
+│ +  inh(task_count=0,task_count_basis='No dedicated opencode-go/deepseek-v4.1-flash run receipts in the three scratch dirs (cc_* and pp_* dirs use commandcode/hermes rails).',
+│ +      strengths=['Raw-token/volume king on OpenCode Go: $100=10x cap, 43,300 req/5h, 667M/167M tokens, 384K output, vision, ZDR (CLI_PRICING_MASTER_MATRIX.md sec.1)',
+│ +                 'Official vendor 1214 numbers apply at the alias level: Terminal-Bench 4.1 61.1, SWE-sweep 13.1, THU-ResearchMath 65.7'],
+│ +      pitfalls=['2x peak multiplier Mon-Fri 01-04 & 06-10 UTC','hard_block_clis includes opencode in peak windows',
+│ +                'needs Global region; P1 off-peak only'],
+│ +      evidence=['scratch/CLI_PRICING_MASTER_MATRIX.md sec.1','data/model_pareto_db.json','scratch/CLI_PRICING_MASTER_MATRIX.md sec.4']),
+│ +  'PARTIAL',
+│ +  [bm('Terminal-Bench 4.1',61.1,'index','DeepSeek official (alias rail)',DS_UPDATES,'Claude Code harness'),
+│ +   bm('SWE-sweep',13.1,'index','DeepSeek official (alias rail)',DS_UPDATES),
+│ +   bm('AA Intelligence Index v5.0.2',40.6,'index','Artificial Analysis',P,'max'),
+│ +   bm('LiveBench coding',67.3,'percent','LiveBench',LLM_DS1214)],
+│ +  caps('?','?','?','?','E','E+'),
+│ +  ['Fast Verifier (off-peak volume verification)','Scout (triage, delta_audit)'],
+│ +  ['2x peak UTC multiplier','opencode hard-blocked at peak','off_peak_preferred'],
+│ +  ['NO_PUBLIC_BENCHMARK_FOUND for this exact CLI rail on FrontierMath/GPQA/HLE/SWE-bench Verified/ARC-AGI-2/MiniF2F/ProofNet/PutnamBench',
+│ +   'No in-house rc/elapsed launcher receipts for the opencode rail'],
+│ +  'Calibrate P5 exact-R4 verifier on the off-peak rail (cheapest per-request volume).'))
+│ +
+│ +models.append(m('commandcode/deepseek-v4.1-flash','deepseek-v4.1-flash-1214 (commandcode rail)','fast_light_verifier',
+│ +  {'db_id':'commandcode/deepseek-v4.1-flash','cli':'commandcode','model_arg':'deepseek-v4.1-flash',
+│ +   'family':'deepseek','pareto_tier':'P1_high_pareto_workhorse','quality_band':'S-',
+│ +   'relative_cost_weight':3,'status':'active','h4_rl_allowed':True,'off_peak_preferred':True,
+│ +   'note':'--trust --no-session (LPI-132 lightweight flash); alias rail'},
+│ +  inh(task_count=5,task_count_basis='5 cc_* dirs under scratch/lpi173_blitz/ (cc_verify_w10_c1_c3, cc_verify_w10_c2_c4, cc_sync_headliners_253_266, cc_sync_headliners_corpus, cc_sync_corpus_rule8) all show deepseek/deepseek-v4.1-flash model_request_start.',
+│ +      leanchecker_fresh={'pass':None,'attempted':None,'note':'PROMPT_cc_verify_w10_c1_c3.md / c2_c4.md require leanchecker -v AND --fresh exit 0 on every item; run.log tails contain "PASS | Item 1/2" receipts but no aggregate machine-readable fresh count.'},
+│ +      strengths=['Fast 3x R4 verification & PR staging: cc_verify_w10_c1_c3/run.log "PASS | Item 1 - Exact eight-row bipartite Ramsey multiplicity", "PASS | Item 2 - Exact K-spine signed frustration law"; c2_c4 run.log PASS Item 1/2',
+│ +                 'cc_sync_headliners_253_266/run.log: PASS (21 tests, 0 errors/0 duplicates/0 leaks), 72->85 headliners (68 theorems + 17 solves)',
+│ +                 'cc_sync_corpus_rule8: PASS (49,326 files, 5,536,257,879 bytes, zero live secrets, cutoff 7912)',
+│ +                 'Planned S4_DEEPSEEK_VERIFY_STAGE and V5_CC_VERIFY_STAGE (independent 3x R4 verifier & clean PR stager)'],
+│ +      pitfalls=['AUDIT-LPI177: verifier/non-frontier until 6h reset',
+│ +                'hard_block_clis includes commandcode in peak UTC windows',
+│ +                'model_request_start shows deepseek/deepseek-v4.1-flash (alias), NOT the exact 1214 snapshot'],
+│ +      evidence=['scratch/lpi173_blitz/cc_verify_w10_c1_c3/run.log','scratch/lpi173_blitz/cc_verify_w10_c2_c4/run.log','scratch/lpi173_blitz/cc_sync_headliners_253_266/RECEIPT.md','scratch/lpi173_blitz/cc_sync_corpus_rule8/run2.log','scratch/lpi178_pingpong/plan_fable_triangle_abc_wall.json','verification/AUDIT_LOG.md [AUDIT-LPI177]']),
+│ +  'PARTIAL',
+│ +  [bm('Terminal-Bench 4.1',61.1,'index','DeepSeek official (alias rail)',DS_UPDATES,'Claude Code harness'),
+│ +   bm('Terminal-Bench Science 0.1',46.5,'index','DeepSeek official (alias rail)',DS_UPDATES),
+│ +   bm('OSWorld V2.1',83.3,'index','DeepSeek official (alias rail)',DS_UPDATES,'official offline subset'),
+│ +   bm('AA Coding Agent Index',49.0,'index','Artificial Analysis',VB_M5,'max'),
+│ +   bm('OpenRouter token rank',1,'rank','OpenRouter',OR_RANK,'85.1T tokens')],
+│ +  caps('?','E','E','?','E+','E+'),
+│ +  ['Fast Verifier (3x R4 staging / leanchecker --fresh)','Adversary (planned rapid falsifier)'],
+│ +  ['verifier/non-frontier until 6h reset (AUDIT-LPI177)','commandcode hard-blocked at peak UTC','--trust --no-session lightweight'],
+│ +  ['NO_PUBLIC_BENCHMARK_FOUND for this exact CLI rail on FrontierMath/GPQA/HLE/SWE-bench Verified/ARC-AGI-2/MiniF2F/ProofNet/PutnamBench',
+│ +   'No uniform rc/elapsed launcher ledger across cc_* dirs'],
+│ +  'Calibrate P5 exact-R4 verifier: this rail is the fleet default fast verifier.'))
+│
+│  # Explicit NO_PUBLIC_BENCHMARK_FOUND declarations (per model x benchmark family)
+│  NOP = {
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/atlas_build.py
+│ @@ -705,6 +705,8 @@
+│   'opencode-go/glm-5.3-flash':['ARC-AGI-2','MiniF2F','ProofNet','PutnamBench'],
+│   'codex/gpt-6.1-terra':['ARC-AGI-2','FrontierMath','HLE','SWE-bench Verified','MiniF2F','ProofNet','PutnamBench'],
+│   'muse/ember-1.1':['FrontierMath','SWE-bench Verified','ARC-AGI-2','MiniF2F','ProofNet','PutnamBench'],
+│ + 'opencode-go/deepseek-v4.1-flash':['FrontierMath','GPQA Diamond','HLE','SWE-bench Verified','ARC-AGI-2','MiniF2F','ProofNet','PutnamBench'],
+│ + 'commandcode/deepseek-v4.1-flash':['FrontierMath','GPQA Diamond','HLE','SWE-bench Verified','ARC-AGI-2','MiniF2F','ProofNet','PutnamBench'],
+│  }
+│  for x in models:
+│      x['public']['no_public_benchmark_found'] = NOP.get(x['id'], [])
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/atlas_build.py
+│ @@ -787,7 +787,8 @@
+│   'counts':{'models':len(models),
+│             'public_published':sum(1 for x in models if x['public']['status']=='PUBLISHED'),
+│             'public_partial':sum(1 for x in models if x['public']['status']=='PARTIAL'),
+│ -           'no_public_benchmark_found':sum(1 for x in models if x['public']['status']=='NO_PUBLIC_BENCHMARK_FOUND'),
+│ +           'no_public_benchmark_found_model_status':sum(1 for x in models if x['public']['status']=='NO_PUBLIC_BENCHMARK_FOUND'),
+│ +           'no_public_benchmark_found_board_markers':sum(len(x['public']['no_public_benchmark_found']) for x in models),
+│             'public_benchmark_datapoints':sum(len(x['public']['benchmarks']) for x in models),
+│             'models_needing_calibration':sum(1 for x in models if x['calibration']['needs_calibration'])}
+│  }
+│ cartography/MODEL_CAPABILITY_ATLAS.md
+│ @@ -0,0 +1,354 @@
+│ +# Independent Model Capability Atlas
+│ +## Public Benchmarks (2026-12-19 freshness audit) + In-House Empirical Telemetry
+│ +
+│ +**As of:** 2026-12-20 (UTC-window receipts on disk are 2026-12-19/20).
+│ +**Scope:** 20 active fleet entries (18 requested slugs; the `deepseek-v4.1-flash-1214` family is expanded to its 3 CLI rails because each is a distinct Pareto-DB entry).
+│ +**Companion machine-readable file:** `data/model_empirical_profiles.json` (schema `expedition.model_empirical_profiles.v1`, 20 models, 147 cited public datapoints, 122 explicit `NO_PUBLIC_BENCHMARK_FOUND` board markers, 20/20 flagged `needs_calibration`).
+│ +
+│ +### Honesty contract (read first)
+│ +
+│ +1. **Zero guessing.** In-house numbers come only from files actually read on disk: `~/.gemini/config/plugins/aletheia-research/data/model_pareto_db.json`, `scratch/CLI_PRICING_MASTER_MATRIX.md`, `scratch/lpi173_blitz/`, `scratch/lpi178_pingpong/`, `scratch/portal_watch/`, `verification/AUDIT_LOG.md`, `verification/reports/`. Counts are directory/receipt counts. `null` in the JSON means no evidence on disk.
+│ +2. **Receipt-based, not fresh replays.** This atlas did NOT re-run Lean 4.36.0, `leanchecker --fresh`, or `3x R4` Python. Every Lean theorem/kernel claim below is a *recorded receipt*, exactly as `AUDIT-LPI176` itself says ("verification of the mathematics is receipt-based; no fresh Lean replay was performed in this aggregation").
+│ +3. **Public numbers are third-party claims, not our measurements.** Each carries a publisher and URL. `measured` and `estimated` are kept distinct; **no number was invented or extrapolated**. Where brand-new models lack published results, the exact token `NO_PUBLIC_BENCHMARK_FOUND` is used.
+│ +4. **Aggregator disagreement is preserved, not averaged.** Artificial Analysis Intelligence Index v5.0.2, v5.1, and the live leaderboard disagree by 3–5 points on the same model; GPQA Diamond differs between Epoch AI and Vals AI runs. Version drift is reported as a finding, not smoothed over.
+│ +5. **This document is self-referential in one place:** the Hermes runtime model for this task is `hermes/tencent-hy4`. Its in-house audit record is independent (AUDIT_LOG rows), but its capability rating is not a self-evaluation.
+│ +
+│ +### Source registry (public)
+│ +
+│ +| Key | Publisher / source | URL |
+│ +|---|---|---|
+│ +| S1 | BenchLeader — GPT-6.3 Astra | https://www.benchleader.com/models/gpt-6-3-astra |
+│ +| S2 | BenchLeader — FrontierMath Erdős board | https://www.benchleader.com/benchmarks/frontiermath_erdos |
+│ +| S3 | Artificial Analysis — Mistral 5 Flash & Nano launch | https://artificialanalysis.ai/articles/mistral-5-flash-and-nano |
+│ +| S4 | Artificial Analysis — Intelligence Index v5.1 | https://artificialanalysis.ai/articles/artificial-analysis-intelligence-index-v5-1 |
+│ +| S5 | Artificial Analysis — live LLM leaderboard | https://artificialanalysis.ai/leaderboards/models |
+│ +| S6 | Benchmark Almanac — AA Intelligence Index v5 | https://www.benchmarkalmanac.com/benchmarks/artificial-analysis-intelligence-index/ |
+│ +| S7 | The Index of AI — AA Intelligence Index v5.0.2 | https://theindexofai.com/benchmark/aa-intelligence-index |
+│ +| S8 | Benchgap — Claude Fable 5.2 | https://benchgap.net/model/claude-fable-5-2 |
+│ +| S9 | LLM Leaders — Claude Fable 5.2 | https://llmleaders.win/models/claude-fable-5-2 |
+│ +| S10 | Benchgap — SWE-bench Pro | https://benchgap.net/b/swe-bench-pro/current |
+│ +| S11 | Benchgap — HLE | https://benchgap.net/b/hle/current |
+│ +| S12 | BenchLeader — benchmarks index | https://www.benchleader.com/benchmarks |
+│ +| S13 | Benchmark Almanac — Autoform-Hard | https://www.benchmarkalmanac.com/benchmarks/autoform-hard/ |
+│ +| S14 | LLMLearner — ProofBench v1.1 (Lean 4) | https://llmlearner.com/rankings/vals-proofbench-v1-1 |
+│ +| S15 | BenchLeader — Mistral 5 Flash | https://www.benchleader.com/models/mistral-5-flash |
+│ +| S16 | Benchmark Almanac — Claude Opus 5.5 | https://www.benchmarkalmanac.com/models/claude-opus-5-5/ |
+│ +| S17 | Scale Labs — HLE-Diamond | https://labs.scale.com/leaderboard/hle-diamond |
+│ +| S18 | Benchmark Almanac — LiveBench 2.0 | https://www.benchmarkalmanac.com/benchmarks/livebench-2-0/ |
+│ +| S19 | FrontierMiningAI/ai-benchmarks — gemini-4-neon | https://github.com/FrontierMiningAI/ai-benchmarks/blob/main/models/gemini-4-neon.md |
+│ +| S20 | AllBenched — Gemini 4 Neon Extra High | https://www.allbenched.com/models/gemini-4-neon-xhigh |
+│ +| S21 | Benchmark Almanac — FrontierMath Erdős | https://www.benchmarkalmanac.com/benchmarks/frontiermath-erdos/ |
+│ +| S22 | LLMBenchmark — Qwen4 Max | https://llmbenchmark.ai/models/qwen4-max |
+│ +| S23 | MungoMash — frontier benchmark scores | https://mungomash.com/ai/benchmarks/ |
+│ +| S24 | Artificial Analysis — Amazon Ergo page | https://artificialanalysis.ai/models/amazon-ergo/ |
+│ +| S25 | LLMBenchmark — GLM 5.3 | https://llmbenchmark.ai/models/glm-5-3 |
+│ +| S26 | Benchgap — GPT-6.2 Sol | https://benchgap.net/model/gpt-6-2-sol |
+│ +| S27 | Benchmark Almanac — GPT-6.2 Sol | https://www.benchmarkalmanac.com/models/gpt-6-2-sol/ |
+│ +| S28 | LLMBenchmark — Terra vs Sol | https://llmbenchmark.ai/compare/gpt-6-1-terra-vs-gpt-6-2-sol |
+│ +| S29 | Vals AI — benchmark suite | https://www.vals.ai/home |
+│ +| S30 | Benchgap — Claude Sonnet 5.5 | https://benchgap.net/model/claude-sonnet-5-5 |
+│ +| S31 | Benchgap — DeepSWE | https://benchgap.net/b/deepswe/current |
+│ +| S32 | LLMs Ranked — Mistral Large 4 | https://llmsranked.com/models/mistral-large-4/ |
+│ +| S33 | BenchLM — HiL-Bench | https://benchlm.ai/benchmarks/scale-hil |
+│ +| S34 | Benchgap — LiveCodeBench v6 | https://benchgap.net/b/livecodebench-v6/current |
+│ +| S35 | Benchgap — leaderboard hub (Terminal-Bench 4.1) | https://benchgap.net/ |
+│ +| S36 | DeepSeek API Docs — change log (1214 vendor scores) | https://api-docs.deepseek.com/updates/ |
+│ +| S37 | LLMBenchmark — DeepSeek V4.1 Flash 1214 | https://llmbenchmark.ai/models/deepseek-v4-1-flash-1214 |
+│ +| S38 | VentureBeat — Mistral 5 launch | https://venturebeat.com/technology/mistral-5-surprises-with-nano-and-flash-models-that-outperform-its-prior-flagship-at-1-11-to-2-5-the-size-and-nano-runs-on-a-single-gpu |
+│ +| S39 | OpenRouter — rankings | https://openrouter.ai/rankings |
+│ +| S40 | Tom's Hardware — Mistral 5 Nano/Flash | https://www.tomshardware.com/tech-industry/artificial-intelligence/mistral-5-flash-vies-for-the-crown-as-top-open-ai-model-outside-china-with-nvidias-help-smaller-95b-nano-fits-on-a-single-h100-and-beats-mistrals-own-1t-flagship |
+│ +| S41 | dev.to — Mistral 5 Nano/Flash coding-agent detail | https://dev.to/axrisi/mistral-ai-5-nano-and-flash-95b-cyber-efficiency-coding-gaps-and-the-1b-license-4ggm |
+│ +| S42 | LLMBenchmark — GLM 5.3 Flash | https://llmbenchmark.ai/models/glm-5-3-flash |
+│ +| S43 | LLMBenchmark — GLM 5.3 Flash vs Muse Ember 1.1 | https://llmbenchmark.ai/compare/glm-5-3-flash-vs-meta-muse-ember-1-1 |
+│ +| S44 | BenchLeader — Muse Ember 1.1 | https://www.benchleader.com/models/muse-ember-1-1 |
+│ +| S45 | Benchgap — Muse Ember 1.1 | https://benchgap.net/model/muse-ember-1-1 |
+│ +| S46 | Benchmark Almanac — PutnamBench | https://www.benchmarkalmanac.com/benchmarks/putnambench/ |
+│ +| S47 | Benchmark Almanac — math benchmark categories | https://www.benchmarkalmanac.com/categories/math/ |
+│ +| S48 | Benchgap — AA Intelligence Index | https://benchgap.net/b/artificialanalysis/current |
+│ +| S49 | BenchLeader — benchmarks.csv | https://www.benchleader.com/data/benchmarks.csv |
+│ +| S50 | LLM Leaderboard 2026 | https://llmleaderboard.com/ |
+│ +| S51 | Benchgap — HLE-Verified | https://benchgap.net/b/hleverified/current |
+│ +
+│ +---
+│ +
+│ +## 1. Comparison matrix (Domain × Model)
+│ +
+│ +**Rating legend** — this is an *evidence grade*, not an invented capability score:
+│ +
+│ +| Grade | Meaning |
+│ … omitted 276 diff line(s) across 1 additional file(s)/section(s)
+Partial completion — two of three deliverables are written and verified; the receipt is still missing.
+
+What was actually built:
+
+1. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/cartography/MODEL_CAPABILITY_ATLAS.md` (48,655 B) — full atlas with:
+   - Honesty contract (receipt-based, no fresh Lean replay, no invented/extrapolated numbers), 51-entry public source registry with URLs.
+   - 20-row Domain × Model evidence-grade matrix (PM / LF / AG / PG / FV / SQ), using `E+ / E / P / ? / X` rather than fabricated scores.
+   - Cited public benchmark survey by tier, plus a benchmark-family freshness audit for all eight requested families.
+   - In-house telemetry: 81-dir `lpi173_blitz` inventory, 5 launcher + 3 STATUS + 4 orchestrator pingpong receipts, portal-watch sweep counts, AUDIT_LOG audit rows.
+   - Task-to-Model Assignment Playbook (solo + exact Scout/Leap/Adversary/Lean Prover/Fast Verifier mapping from `plan_*.json`), Blind Spots table, guardrails, and merge contract.
+
+2. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/data/model_empirical_profiles.json` (148,751 B) — generated by a tracked script and validated with `json.load` + assertions: 20 models, 147 public datapoints each with publisher/URL/value, 122 explicit `NO_PUBLIC_BENCHMARK_FOUND` board markers, 20/20 `needs_calibration`, and `merge_contract` wired for `scripts/benchmark_fleet_calibration.py --merge` (probe IDs P1–P5, `calibration.probe_scores` null slots, `data/calibration_results.jsonl`).
+
+Key evidence findings:
+- `gpt-6.3-astra`: 50 blitz tasks, public FrontierMath Erdős #1 at 30.9%, but 26/41 cloud logs hit `app-server stream disconnected`.
+- `gemini-4-neon-xhigh`: 361 Pure-`Init` Lean 4.36.0 theorems with `leanchecker --fresh` PASS (pp3 Round 3); deliberately absent from the Pareto DB (swarm-only, LPI-137).
+- `mistral-5-0-flash`: 3/6 logged rc=0 (50%); `claude-opus-5-5`: 1/3 (33%, two `rc=124`); `rc=3` turn-limit at 3042.3 s and `rc=5` at 1800.2 s are real documented failure modes.
+- `gpt-6.2-sol`: 219 Lean theorems staged across 11 `sol_*` receipts; DeepSeek flash rails carry the `3× R4` staging receipts.
+- Fleet-wide: NO_PUBLIC_BENCHMARK_FOUND on MiniF2F/ProofNet/PutnamBench for every model; `hermes/amazon-ergo-1.0` has zero in-house receipts and only a composite AA index (35–38, version drift).
+
+Still outstanding: `scratch/lpi182_calibration/ATLAS_RECEIPT.md` (<=15 lines) was not written before the iteration limit. Also note `scripts/benchmark_fleet_calibration.py` does not yet exist on disk (the sibling harness task), so the merge contract is schema-ready but not executable yet.
+
+session_id: local-68b9422e66ec4968209c954f0cbdf923d2fe6c506d612ee9f80c3c3a332b31fb

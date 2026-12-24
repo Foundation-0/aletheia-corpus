@@ -1,0 +1,434 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ea182058..78c36344 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2020,6 +2020,9 @@ user needs to know across them.
+   before switching selectors) so reusing a `RUN_ID` does not attach to a still-terminating pod
+   from an earlier run (falling back to `job-name=<job>` with a stderr warning if the Job UID
+   cannot be read).
++- `ate-env-rl` (`SubstrateBackendDriver`): `_return_popped` now returns whether the actor was torn down
++  under the same lock hold so a concurrent reap of another run cannot cause cancelled recycles or
++  failed/cancelled unpooled releases to drop TTL renewal for a held environment (#236).
+ - `ate-env-api`: on `SIGTERM` or an interrupt, the server lets the requests in
+   flight end before it exits. It closes the listener, sends GOAWAY on each
+   HTTP/2 connection and waits up to 20 s. After that it closes the connections
+diff --git a/clients/python/src/ate_env_rl/backend/substrate.py b/clients/python/src/ate_env_rl/backend/substrate.py
+index 81f48d3a..0b12088b 100644
+--- a/clients/python/src/ate_env_rl/backend/substrate.py
++++ b/clients/python/src/ate_env_rl/backend/substrate.py
+@@ -2358,12 +2358,21 @@ def _may_pool(self, teardowns: int) -> bool:
+         Caller holds self._lock."""
+         return self._reaping == 0 and self._teardowns == teardowns
+ 
+-    def _restore_ttl_params(self, actor_id: str, teardowns: int) -> tuple[bool, str | None]:
++    def _restore_ttl_params(
++        self, actor_id: str, teardowns: int, *, check_teardowns: bool = True
++    ) -> tuple[bool, str | None]:
++        """Return whether TTL renewal may be restored and the actor's owner run.
++
++        Callers that already decided ownership in the same lock hold (such as
++        ``_return_popped`` returning ``torn_down=False``) pass
++        ``check_teardowns=False``; in that mode ``teardowns`` is unused because
++        a later reap of a different run does not make the held actor stale.
++        """
+         with self._lock:
+             inst = self._owned_actors.get(actor_id)
+             can_restore = (
+                 not self._closing
+-                and self._may_pool(teardowns)
++                and (not check_teardowns or self._may_pool(teardowns))
+                 and inst is not None
+             )
+             owner_run = (
+@@ -2372,18 +2381,34 @@ def _restore_ttl_params(self, actor_id: str, teardowns: int) -> tuple[bool, str
+         return can_restore, owner_run
+ 
+     async def _restore_ttl_after_failed_delete_async(
+-        self, actor_id: str, removed_ttl: _RenewalEntry, teardowns: int, delete_seq: int
++        self,
++        actor_id: str,
++        removed_ttl: _RenewalEntry,
++        teardowns: int,
++        delete_seq: int,
++        *,
++        check_teardowns: bool = True,
+     ) -> None:
+-        can_restore, owner_run = self._restore_ttl_params(actor_id, teardowns)
++        can_restore, owner_run = self._restore_ttl_params(
++            actor_id, teardowns, check_teardowns=check_teardowns
++        )
+         if can_restore:
+             await self._ttl.restore_after_failed_delete_async(
+                 actor_id, removed_ttl, run_id=owner_run, teardown_gen=delete_seq
+             )
+ 
+     def _restore_ttl_after_failed_delete_nowait(
+-        self, actor_id: str, removed_ttl: _RenewalEntry, teardowns: int, delete_seq: int
++        self,
++        actor_id: str,
++        removed_ttl: _RenewalEntry,
++        teardowns: int,
++        delete_seq: int,
++        *,
++        check_teardowns: bool = True,
+     ) -> None:
+-        can_restore, owner_run = self._restore_ttl_params(actor_id, teardowns)
++        can_restore, owner_run = self._restore_ttl_params(
++            actor_id, teardowns, check_teardowns=check_teardowns
++        )
+         if can_restore:
+             self._ttl.restore_after_failed_delete_nowait(
+                 actor_id, removed_ttl, run_id=owner_run, teardown_gen=delete_seq
+@@ -2459,7 +2484,7 @@ async def _delete_unpooled(
+             self._owned_actors.pop(actor_id, None)
+         return True
+ 
+-    def _return_popped(self, actor_id: str, instance: RawSandboxInstance, teardowns: int) -> None:
++    def _return_popped(self, actor_id: str, instance: RawSandboxInstance, teardowns: int) -> bool:
+         """Own again an actor that release popped and did not delete.
+ 
+         With no teardown since the pop (one read ``teardowns``), under its
+@@ -2471,7 +2496,8 @@ def _return_popped(self, actor_id: str, instance: RawSandboxInstance, teardowns:
+         close, joins it. A delete that fails or never runs leaves the actor
+         for any later reap (AC-15.9). The check and the update share one lock
+         hold, so a reap that starts in between cannot miss the actor. A copy,
+-        so the caller's handle keeps its run_id.
++        so the caller's handle keeps its run_id. Returns ``torn_down`` so
++        callers do not re-read teardown state under a second lock hold.
+         """
+         with self._lock:
+             torn_down = self._closing or not self._may_pool(teardowns)
+@@ -2481,6 +2507,7 @@ def _return_popped(self, actor_id: str, instance: RawSandboxInstance, teardowns:
+                 self._owned_actors.setdefault(actor_id, instance)
+         if torn_down and _loop_running():
+             self._spawn_background_delete(actor_id, "after a release lost across a teardown")
++        return torn_down
+ 
+     def _delete_unreaped_in_close(self, actor_id: str) -> None:
+         """During close() or close_async(), delete in the background an actor
+@@ -2836,10 +2863,7 @@ async def _release_internal(self, instance_id: str, recycle: bool) -> None:
+                 except BaseException:
+                     # Cancelled during suspend(): own it again, for the run's
+                     # reap; after a teardown since the pop, delete it.
+-                    self._return_popped(instance_id, instance, teardowns)
+-                    with self._lock:
+-                        torn_down = not self._may_pool(teardowns)
+-                    if torn_down:
++                    if self._return_popped(instance_id, instance, teardowns):
+                         self._ttl.remove_nowait(instance_id)
+                     raise
+ 
+@@ -2866,15 +2890,23 @@ async def _release_internal(self, instance_id: str, recycle: bool) -> None:
+                 # this delete) no reap of the run follows: a background delete
+                 # retries it, and the actor stays owned for any reap.
+                 if instance is not None:
+-                    self._return_popped(instance_id, instance, teardowns)
+-                    if removed_ttl is not None:
++                    torn_down = self._return_popped(instance_id, instance, teardowns)
++                    if removed_ttl is not None and not torn_down:
+                         if isinstance(exc, Exception):
+                             await self._restore_ttl_after_failed_delete_async(
+-                                instance_id, removed_ttl, teardowns, delete_seq
++                                instance_id,
++                                removed_ttl,
++                                teardowns,
++                                delete_seq,
++                                check_teardowns=False,
+                             )
+                         else:
+                             self._restore_ttl_after_failed_delete_nowait(
+-                                instance_id, removed_ttl, teardowns, delete_seq
++                                instance_id,
++                                removed_ttl,
++                                teardowns,
++                                delete_seq,
++                                check_teardowns=False,
+                             )
+                 raise
+             logger.info("Deleted environment %s", instance_id)
+diff --git a/clients/python/tests/test_fleet_time_to_live.py b/clients/python/tests/test_fleet_time_to_live.py
+index b188086d..0cd350e5 100644
+--- a/clients/python/tests/test_fleet_time_to_live.py
++++ b/clients/python/tests/test_fleet_time_to_live.py
+@@ -3492,3 +3492,110 @@ async def test_fl48_close_async_clears_cancelled_commit_on_cancel_call() -> None
+         assert driver._ttl._entries == {}
+         assert driver._ttl._task is None
+         assert not driver._ttl._pending_calls
++
++
++async def test_fl41_cancelled_recycle_keeps_ttl_when_other_run_reaps_after_return_popped(
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    """FL-41 (#236): a concurrent other-run teardown after _return_popped keeps TTL renewal."""
++    async with _ttl_driver() as (driver, client, clock):
++        inst = await driver.acquire_async("default-template", "run-A")
++        aid = inst.instance_id
++        client.suspend_entered = asyncio.Event()
++        client.suspend_gate = asyncio.Event()
++
++        orig_return_popped = driver._return_popped
++
++        def _return_popped_then_other_run_teardown(
++            actor_id: str, instance: Any, teardowns: int
++        ) -> bool:
++            torn_down = orig_return_popped(actor_id, instance, teardowns)
++            # Increment _teardowns directly to model a concurrent reap of another
++            # run starting right after _return_popped releases self._lock (a real
++            # reap of run-B on another thread also bumps _ttl_reap_seq and records
++            # a teardown generation for run-B, yielding the same outcome for run-A).
++            with driver._lock:
++                driver._teardowns += 1
++            return torn_down
++
++        monkeypatch.setattr(driver, "_return_popped", _return_popped_then_other_run_teardown)
++
++        rel_task = asyncio.create_task(driver.release_async(aid, recycle=True))
++        await asyncio.wait_for(client.suspend_entered.wait(), timeout=2.0)
++        rel_task.cancel()
++        with pytest.raises(asyncio.CancelledError):
++            await rel_task
++
++        assert driver._owned_actors[aid].run_id == "run-A"
++        assert aid in driver._ttl._entries
++        clock.advance(60.0)
++        await _wait_until(lambda: any(c[0] == aid for c in client.ttl_calls))
++
++
++async def test_fl42_failed_delete_restores_ttl_when_other_run_reaps_after_return_popped(
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    """FL-42 (#236): a concurrent other-run teardown after _return_popped still restores TTL on failed delete."""
++    async with _ttl_driver() as (driver, client, clock):
++        inst = await driver.acquire_async("default-template", "run-A")
++        aid = inst.instance_id
++        client.delete_fail_ids.add(aid)
++
++        orig_return_popped = driver._return_popped
++
++        def _return_popped_then_other_run_teardown(
++            actor_id: str, instance: Any, teardowns: int
++        ) -> bool:
++            torn_down = orig_return_popped(actor_id, instance, teardowns)
++            # Direct _teardowns bump models a concurrent other-run reap after
++            # _return_popped releases self._lock; a real run-B reap matches.
++            with driver._lock:
++                driver._teardowns += 1
++            return torn_down
++
++        monkeypatch.setattr(driver, "_return_popped", _return_popped_then_other_run_teardown)
++
++        await driver.release_async(aid, recycle=False)
++
++        assert driver._owned_actors[aid].run_id == "run-A"
++        assert aid in driver._ttl._entries
++        clock.advance(60.0)
++        await _wait_until(lambda: any(c[0] == aid for c in client.ttl_calls))
++
++
++async def test_fl42_cancelled_delete_restores_ttl_when_other_run_reaps_after_return_popped(
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    """FL-42 (#236): cancelling release_async(recycle=False) in delete() still restores TTL
++    via _restore_ttl_after_failed_delete_nowait when another run reaps after _return_popped."""
++    async with _ttl_driver() as (driver, client, clock):
++        inst = await driver.acquire_async("default-template", "run-A")
++        aid = inst.instance_id
++        client.delete_entered = asyncio.Event()
++        client.delete_gate = asyncio.Event()
++
++        orig_return_popped = driver._return_popped
++
++        def _return_popped_then_other_run_teardown(
++            actor_id: str, instance: Any, teardowns: int
++        ) -> bool:
++            torn_down = orig_return_popped(actor_id, instance, teardowns)
++            with driver._lock:
++                driver._teardowns += 1
++            return torn_down
++
++        monkeypatch.setattr(driver, "_return_popped", _return_popped_then_other_run_teardown)
++
++        try:
++            rel_task = asyncio.create_task(driver.release_async(aid, recycle=False))
++            await asyncio.wait_for(client.delete_entered.wait(), timeout=2.0)
++            rel_task.cancel()
++            with pytest.raises(asyncio.CancelledError):
++                await rel_task
++        finally:
++            client.delete_gate.set()
++
++        assert driver._owned_actors[aid].run_id == "run-A"
++        assert aid in driver._ttl._entries
++        clock.advance(60.0)
++        await _wait_until(lambda: any(c[0] == aid for c in client.ttl_calls))
+diff --git a/docs/plans/fleet-sdk/acceptance-criteria.md b/docs/plans/fleet-sdk/acceptance-criteria.md
+index 2ed108d3..2a6cef12 100644
+--- a/docs/plans/fleet-sdk/acceptance-criteria.md
++++ b/docs/plans/fleet-sdk/acceptance-criteria.md
+@@ -105,8 +105,8 @@ clients are `AE-34` to `AE-39` and `AE-44` of the
+ | FL-38  | `SandboxFleet.__init__` makes no RPC when `time_to_live_s` is set. `preflight()`, `setup()`, and `run()` with `preflight=True` (before image preflight probes) check `GetServerInfo` for the `time_to_live` feature and raise `PreflightError` before creating any environment when the feature is absent, `GetServerInfo` returns `UNIMPLEMENTED`, or `GetServerInfo` times out.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | met by #190          | `test_fl38_init_makes_no_rpc`, `test_fl38_preflight_and_setup_fail_without_feature`, `test_fl38_unimplemented_server_info_fails`, `test_fl38_server_info_timeout_without_timeout_s_raises_preflight_error`, `test_fl38_run_with_preflight_checks_ttl_before_image_preflight`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+ | FL-39  | When a caller skips `preflight()` and `setup()`, the first cold create or warm runs the `time_to_live` check before creating any environment and raises `PreflightError` on failure. In `acquire(..., timeout_s=...)`, the feature check bounds both lock acquisition and `GetServerInfo` by `timeout_s`, subtracts elapsed wait time from the remaining `acquire` timeout, and raises `SandboxStartError` caused by `TimeoutError` or `RpcError(DEADLINE_EXCEEDED)` (`create_timeout`) if the budget or RPC deadline expires. Once the check passes, later creates reuse the result. When `time_to_live_s` is set, `preflight_report()` adds a read-only `time_to_live` check (without calling `configure_time_to_live` or mutating driver state) that is `skipped` if `connectivity` failed and otherwise `ok` or `failed` (never `skipped` on `UNIMPLEMENTED`), and `preflight_report(strict=True)` raises `PreflightError` naming it when failed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | met by #190          | `test_fl39_first_create_or_warm_checks_when_preflight_skipped`, `test_fl39_concurrent_acquire_timeout_bounds_lock_wait_and_remaining_budget`, `test_fl39_fleet_acquire_timeout_bounds_ttl_check`, `test_fl39_acquire_server_info_deadline_exceeded_maps_to_create_timeout`, `test_fl39_lazy_ttl_check_obeys_acquire_timeout`, `test_fl39_passed_check_is_reused`, `test_fl39_preflight_report_reports_time_to_live_check`, `test_fl39_preflight_report_skips_on_connectivity_failure_without_mutating`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+ | FL-40  | `BackendDriver` adds non-abstract `check_time_to_live(self) -> None` and `configure_time_to_live(self, time_to_live_s: float) -> None` raising `NotImplementedError` by default. Built-in drivers validate `time_to_live_s` against `[MIN_TIME_TO_LIVE_S, MAX_TIME_TO_LIVE_S]` in `__init__` and `configure_time_to_live`, `configure_time_to_live` overrides an earlier `__init__` value and raises `PreflightError` when the driver already owns live or in-flight environments (held, pooled, cold/warm creating, or releasing) with a different or unset TTL, and a driver constructed with its own `time_to_live_s` keeps it (checking `GetServerInfo` lazily before its first create or warm) when `FleetConfig.time_to_live_s` is `None`. Both a `BackendDriver` subclass that does not override them and a duck-typed driver that defines neither attribute keep working when `time_to_live_s` is unset, do not fail in `__init__`, and raise `PreflightError` instead of `AttributeError` when `time_to_live_s` is set.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | met by #190          | `test_fl40_custom_backend_driver_works_without_ttl_and_fails_with_ttl`, `test_fl40_duck_typed_driver_without_methods_fails_with_preflight_error`, `test_fl40_driver_validates_and_configure_overrides_init`, `test_fl41_configure_time_to_live_rejects_existing_untracked_actors`, `test_fl41_configure_time_to_live_rejects_inflight_release_suspend_and_delete`, `test_fl41_shared_driver_conflicting_ttl_fails_and_matching_ttl_succeeds`, `test_fl41_shared_driver_rejects_inflight_create_and_post_preflight_conflict`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+-| FL-41  | With `FleetConfig.time_to_live_s` set, `SandboxFleet` renews every environment it owns via `SetEnvironmentTimeToLive` with `time_to_live_s`: an id enters the driver's renewal set when `create()` returns (cold or warm) and stays renewed through warm `suspend()`, idle time in `_warm_paused_pool`, claim, active rollout, and `recycle()` (`suspend()` and re-pool). A `recycle()` of an id that left the renewal set (a reap cancelled after its TTL removal) deletes it instead of pooling it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | met by #190          | `test_fl41_renews_active_environment`, `test_fl41_renews_pooled_and_recycled_environments`, `test_fl41_recycle_after_cancelled_reap_deletes_untracked_actor` in `clients/python/tests/test_fleet_time_to_live.py`, and `test_fl41_is_tracked_async_dead_injected_loop_recovers_before_reading`, `test_fl41_is_tracked_async_returns_false_while_closing`, `test_fl41_is_tracked_async_observes_queued_remove_nowait_fifo` in `clients/python/tests/test_ttl_controller.py`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+-| FL-42  | An id leaves the driver's renewal set just before any mid-run `DeleteEnvironment` is sent (such as `release(recycle=False)`, `unwarm_image`, pool shrink, or a failed `suspend()`) and on `acquire_async`'s warm-claim `NotFoundError` path. If a mid-run delete fails, the id returns to the set and is scheduled for immediate renewal, also when the caller is cancelled during the restore. A mid-run delete cancelled after the id left the set, but before its caller received the removed entry, returns the id to the set the same way, unless `close()` or a teardown ran since the delete started.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | met by #190          | `test_fl42_stops_renewing_before_mid_run_delete`, `test_fl42_restores_id_and_renews_immediately_when_mid_run_delete_fails`, `test_fl42_warm_claim_not_found_removes_id_and_counts_pooled_loss`, `test_fl42_release_cancel_during_restore_keeps_ttl`, `test_fl42_unwarm_cancel_during_restore_keeps_ttl`, `test_fl42_fl45_acquire_cancel_during_warm_claim_not_found_drops_actor`, `test_fl42_cancel_during_remove_for_delete_keeps_ttl`, `test_fl42_fl48_release_cancel_after_pop_then_reap_stops_renewal`, `test_fl42_fl48_unwarm_cancel_during_concurrent_reap_does_not_restore_ttl` in `clients/python/tests/test_fleet_time_to_live.py`, and `test_fl42_commit_on_cancel_post_resolve_cancel_and_closed_caller_loop`, `test_fl42_remove_for_delete_cancel_after_pop_restores_entry` in `clients/python/tests/test_ttl_controller.py`                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
++| FL-41  | With `FleetConfig.time_to_live_s` set, `SandboxFleet` renews every environment it owns via `SetEnvironmentTimeToLive` with `time_to_live_s`: an id enters the driver's renewal set when `create()` returns (cold or warm) and stays renewed through warm `suspend()`, idle time in `_warm_paused_pool`, claim, active rollout, and `recycle()` (`suspend()` and re-pool). A `recycle()` of an id that left the renewal set (a reap cancelled after its TTL removal) deletes it instead of pooling it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | met by #190          | `test_fl41_renews_active_environment`, `test_fl41_renews_pooled_and_recycled_environments`, `test_fl41_recycle_after_cancelled_reap_deletes_untracked_actor`, `test_fl41_cancelled_recycle_keeps_ttl_when_other_run_reaps_after_return_popped` in `clients/python/tests/test_fleet_time_to_live.py`, and `test_fl41_is_tracked_async_dead_injected_loop_recovers_before_reading`, `test_fl41_is_tracked_async_returns_false_while_closing`, `test_fl41_is_tracked_async_observes_queued_remove_nowait_fifo` in `clients/python/tests/test_ttl_controller.py`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
++| FL-42  | An id leaves the driver's renewal set just before any mid-run `DeleteEnvironment` is sent (such as `release(recycle=False)`, `unwarm_image`, pool shrink, or a failed `suspend()`) and on `acquire_async`'s warm-claim `NotFoundError` path. If a mid-run delete fails, the id returns to the set and is scheduled for immediate renewal, also when the caller is cancelled during the restore. A mid-run delete cancelled after the id left the set, but before its caller received the removed entry, returns the id to the set the same way, unless `close()` or a teardown ran since the delete started.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | met by #190          | `test_fl42_stops_renewing_before_mid_run_delete`, `test_fl42_restores_id_and_renews_immediately_when_mid_run_delete_fails`, `test_fl42_warm_claim_not_found_removes_id_and_counts_pooled_loss`, `test_fl42_release_cancel_during_restore_keeps_ttl`, `test_fl42_unwarm_cancel_during_restore_keeps_ttl`, `test_fl42_fl45_acquire_cancel_during_warm_claim_not_found_drops_actor`, `test_fl42_cancel_during_remove_for_delete_keeps_ttl`, `test_fl42_fl48_release_cancel_after_pop_then_reap_stops_renewal`, `test_fl42_fl48_unwarm_cancel_during_concurrent_reap_does_not_restore_ttl`, `test_fl42_failed_delete_restores_ttl_when_other_run_reaps_after_return_popped`, `test_fl42_cancelled_delete_restores_ttl_when_other_run_reaps_after_return_popped` in `clients/python/tests/test_fleet_time_to_live.py`, and `test_fl42_commit_on_cancel_post_resolve_cancel_and_closed_caller_loop`, `test_fl42_remove_for_delete_cancel_after_pop_restores_entry` in `clients/python/tests/test_ttl_controller.py`                                                                                                                                                                                                                                                                                                          |
+ | FL-43  | Each environment renews on its own schedule at `time_to_live_s / 3`, staggered with per-environment jitter in `[T / 6, T / 3)` from its create time (using injectable `clock` and `rng`), each `Client.set_time_to_live` call is wrapped in `asyncio.wait_for` with timeout `RENEWAL_CALL_TIMEOUT_S` (`10.0` s, keeping `Client.set_time_to_live`'s signature unchanged), and in-flight renewals never exceed the concurrency cap (default 16, matching `_REAP_CONCURRENCY`) and dispatch in earliest-deadline-first order when capped.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | met by #190          | `test_fl43_renewals_are_staggered_per_environment`, `test_fl43_slow_retried_create_anchors_ttl_to_create_start`, `test_fl43_renewal_call_uses_bounded_wait_for_timeout`, `test_fl43_inflight_renewals_are_capped`, `test_fl43_renewal_concurrency_validation`, `test_fl43_custom_renewal_concurrency_bounds_inflight`, `test_fl43_late_renewals_order_by_earliest_deadline`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+ | FL-44  | A failed `SetEnvironmentTimeToLive` call (other than `NotFoundError`) logs the first failure immediately, rate-limits repeated failure logs at the fleet level to at most one summary `WARNING` per `T / 3` interval (with failing environment count, attempt count, and one representative error, plus one `INFO` recovery line once all recover), does not fail any rollout, and retries before the next `T / 3` interval using jittered capped exponential backoff (`1 s, 2 s, 4 s`, capped at `RENEWAL_MAX_BACKOFF_S` = `5.0` s, continuing at jittered `5.0` s until success, `NotFoundError`, or id removal). When a renewal runs late (elapsed time since create or last renewal exceeds `2T / 3`), the fleet logs a `WARNING`, increments `ate_env_fleet_ttl_late_renewals_total` (label `("backend",)`), and increments `RunReport.ttl_late_renewals` (emitted under `RunReport.to_dict()["ttl"]["late_renewals"]`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | met by #190          | `test_fl44_failed_renewal_retries_with_jittered_backoff_until_success`, `test_fl44_repeated_renewal_failures_rate_limit_logs`, `test_fl44_late_renewal_warns_and_counts` (plus `FLEET_LABELS` and `REPORT_KEYS` updates in `clients/python/tests/test_observability.py`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+ | FL-45  | When `SetEnvironmentTimeToLive` returns `NotFoundError` for an id still in the renewal set, the driver removes that id so no further renewal is sent, logs once at `WARNING` with a message distinguishing an active rollout from a warm pool, and increments `ate_env_fleet_ttl_lost_environments_total` (labels `("backend", "state")`) and `RunReport.ttl_lost_held` or `ttl_lost_pooled` (emitted under `RunReport.to_dict()["ttl"]`). `NotFoundError` for an id already removed from the renewal set (for example, racing a delete or teardown) logs no warning and increments no counter.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | met by #190          | `test_fl45_not_found_stops_renewing_warns_with_state_and_counts`, `test_fl45_not_found_for_removed_id_is_silent`, `test_fl42_fl45_acquire_cancel_during_warm_claim_not_found_drops_actor` in `clients/python/tests/test_fleet_time_to_live.py`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+diff --git a/docs/plans/telemetry/verify/README.md b/docs/plans/telemetry/verify/README.md
+index 644ac2b7..2a6b1962 100644
+--- a/docs/plans/telemetry/verify/README.md
++++ b/docs/plans/telemetry/verify/README.md
+@@ -101,9 +101,8 @@ a claim that fails, a claim that finds the actor gone, and a `warm_pool` call wh
+ with and without a teardown. `RecycleCancelledNoTeardownWitness` shows that a recycle cancelled with
+ no teardown gives the actor back to its caller with its entry.
+ `RecycleCancelledAfterTeardownWitness` shows the removal after a recycle that is cancelled once a
+-teardown ran. `RecycleCancelledOtherRunReapWitness` shows a cancelled recycle whose entry leaves
+-renewal when the reap of another run starts before the handler reads `_may_pool` again. Each of the
+-25 actions is in one witness or more.
++teardown ran. `ExpireHeldWitness` shows a held actor whose renewal entry leaves when the environment
++expires on the server. Each of the 25 actions is in one witness or more.
+ 
+ In `output_resume.dfy` each action is one step of the process (`Write`, `ProcessExit`), the guest
+ (`Open`, `Send`, `SendExit`) or the client (`Recv`, `EndAttempt`, `Cancel`), and an attempt can end
+@@ -243,13 +242,11 @@ entry too.
+     starts no release or delete of the actor while a call for it is on its way (`!HasOp`). On two
+     loops the code can.
+   - Calls on their way land in any order. The first-in-first-out order of the queue is not modelled.
+-- The cancel handler of a recycle in `warm_pool_ttl.dfy`. `RecycleCancelled` is the lock hold of
+-  `_return_popped`. The handler then reads `_may_pool` again in a second lock hold, and calls
+-  `remove_nowait` when that read sees a teardown. A reap of another run that starts on another
+-  thread between the two lock holds does not take the actor, and `remove_nowait` drops the entry of
+-  an actor that stays owned under its run. The model has that removal as the step `Expire`
+-  (`RecycleCancelledOtherRunReapWitness`). The three properties hold, and the actor is no longer
+-  renewed.
++- The cancel handler of a recycle in `warm_pool_ttl.dfy`. `RecycleCancelled` models the single lock
++  hold of `_return_popped`: the handler uses the boolean returned by `_return_popped` directly (as
++  of #296) and calls `remove_nowait` only when `_return_popped` re-tagged the actor under
++  `WARM_POOL_RUN_ID`. A concurrent reap of another run after `_return_popped` releases the lock no
++  longer drops the renewal entry of an actor that stays owned under its run.
+ - Cancellation in `warm_pool_ttl.dfy`. A removal that is on its way always lands. Outside the model:
+   a background delete that never runs (no running loop, or cancelled before its first step); and a
+   cancel of `_delete_abandoned`, `_delete_unpooled_after_teardown` or `_delete_unpooled` while it
+diff --git a/docs/plans/telemetry/verify/modelled-code.json b/docs/plans/telemetry/verify/modelled-code.json
+index 74a398fe..351e546e 100644
+--- a/docs/plans/telemetry/verify/modelled-code.json
++++ b/docs/plans/telemetry/verify/modelled-code.json
+@@ -89,7 +89,7 @@
+           "warm_pool_drain.dfy",
+           "warm_pool_ttl.dfy"
+         ],
+-        "sha256": "6f2d0cd43b0e15ef1488577c758ff4249bb8ba321a6f82eefffa3eb49161de46"
++        "sha256": "06d9c9626c5f2599ae25916f80b982e0c44f7595eb53f4c5912e989d20d5364c"
+       },
+       "SubstrateBackendDriver._reap_internal": {
+         "models": [
+@@ -193,7 +193,7 @@
+           "warm_pool_drain.dfy",
+           "warm_pool_ttl.dfy"
+         ],
+-        "sha256": "a88ac964d155569b5543fad7f47d7bdb8b2210db7dbd3abfb456ef61fb990fb1"
++        "sha256": "7e9fede680fdf4c102fe65b72418ef2685ad8b90d077c117fd8a7c644d43b9b8"
+       },
+       "SubstrateBackendDriver._run_reaped_since": {
+         "models": [
+@@ -206,19 +206,19 @@
+         "models": [
+           "warm_pool_ttl.dfy"
+         ],
+-        "sha256": "41fc6f6dada7dfe8d393c5c7029fc33d9c3599802defcc48530ba818a7c0bf0d"
++        "sha256": "0fd9f94e8bba0a627b242ca9588a3562002d40ef465289e047da605b3520738a"
+       },
+       "SubstrateBackendDriver._restore_ttl_after_failed_delete_async": {
+         "models": [
+           "warm_pool_ttl.dfy"
+         ],
+-        "sha256": "759f1760eef702b1e4707e226422c76337c60017dc6a2c2220881caf6cb45bbf"
++        "sha256": "48d30713531143d283b786b1a510ac4e79924e3628e6cf08f271117a59a5c5fc"
+       },
+       "SubstrateBackendDriver._restore_ttl_after_failed_delete_nowait": {
+         "models": [
+           "warm_pool_ttl.dfy"
+         ],
+-        "sha256": "822572765ea631a6426864fc27a6272e81e25ce8a9ec4b68827348c24be3d9d9"
++        "sha256": "cce7b09742208d84c87e11232a89eecb36aa30f13d987ba7e28a796ede980eca"
+       },
+       "SubstrateBackendDriver._spawn_background_delete": {
+         "models": [
+diff --git a/docs/plans/telemetry/verify/warm_pool_ttl.dfy b/docs/plans/telemetry/verify/warm_pool_ttl.dfy
+index 46763fa3..1dc5b63f 100644
+--- a/docs/plans/telemetry/verify/warm_pool_ttl.dfy
++++ b/docs/plans/telemetry/verify/warm_pool_ttl.dfy
+@@ -360,20 +360,10 @@ module WarmPoolTtl {
+   // on its way (RemovalLands). With no teardown the caller holds the actor
+   // again, under its run, and the entry stays.
+   //
+-  // The handler does not take the answer of _return_popped: it reads
+-  // _may_pool again in a second lock hold, and calls remove_nowait when
+-  // that says a teardown ran. A reap on another thread can start between
+-  // the two lock holds, after the actor is owned again under its run:
+-  //   - a reap of the actor's run (any reap, for an actor under
+-  //     WARM_POOL_RUN_ID) takes the actor in its snapshot. The actor is
+-  //     torn, and remove_nowait is one more removal of its entry;
+-  //   - a reap of another run does not take it. The actor stays owned under
+-  //     its run and the caller holds it, and remove_nowait drops its entry.
+-  // In both cases the step after RecycleCancelled is Expire: an entry that
+-  // leaves renewal while the driver still lists the actor. STOPPED, OWNED
+-  // and STATE hold. In the second case the driver no longer renews an actor
+-  // that it owns and did not tear down; the model does not prove that each
+-  // owned actor is renewed (RecycleCancelledOtherRunReapWitness).
++  // The handler uses the boolean returned by _return_popped under the same
++  // lock hold (fixed in #296): when no teardown ran, it does not re-read
++  // _may_pool and does not call remove_nowait, so a concurrent reap of
++  // another run cannot drop the held actor's renewal entry.
+   function RecycleCancelled(s: State, a: Actor): State
+     requires a in s.releasing && !s.releasing[a].landed
+   {
+@@ -997,27 +987,6 @@ module WarmPoolTtl {
+     assert s6.tracks == {} && 5 !in s6.entries && s6.owned[5] == WARM && 5 in s6.torn;
+   }
+ 
+-  // A recycle of actor 5 of run 1 is cancelled in suspend() with no
+-  // teardown, and the reap of run 2 starts before the handler reads
+-  // _may_pool again. The reap does not take actor 5. The remove_nowait of
+-  // the handler drops the entry (Expire): actor 5 is owned by run 1, held,
+-  // not torn, and not renewed.
+-  lemma RecycleCancelledOtherRunReapWitness()
+-  {
+-    var op := TrackOp(5, Held, Some(1), 0);
+-    var s1 := AcquireOwn(Empty(), 5, 1, false);
+-    assert s1.tracks == {op};
+-    var s2 := TrackLands(s1, op);
+-    assert s2.tracks == {} && !HasOp(s2, 5);
+-    var s3 := ReleaseStart(s2, 5);
+-    var s4 := RecycleCancelled(s3, 5);
+-    assert s4.owned[5] == 1 && s4.entries[5] == Entry(Held, Some(1)) && s4.removing == {};
+-    var s5 := ReapSnapshot(s4, 2);
+-    assert s5.reaps[1].targets == {} && !MayPool(s5, 0);
+-    var s6 := Expire(s5, 5);
+-    assert 5 !in s6.entries && s6.owned[5] == 1 && 5 in s6.held && 5 !in s6.torn;
+-  }
+-
+   // A recycle of actor 5 of run 1 is cancelled in suspend() with no
+   // teardown since the release popped it. The caller holds the actor again
+   // under run 1, the entry stays, and no removal is on its way.
+@@ -1132,4 +1101,18 @@ module WarmPoolTtl {
+     var s8 := RemovalLands(s7, 5);
+     assert 5 !in s8.entries && s8.removing == {};
+   }
++
++  // An actor owned by run 1 expires on the server: the renewal controller
++  // drops the entry while the driver still lists the actor until a later
++  // release or reap observes it gone.
++  lemma ExpireHeldWitness()
++  {
++    var op := TrackOp(5, Held, Some(1), 0);
++    var s1 := AcquireOwn(Empty(), 5, 1, false);
++    assert s1.tracks == {op};
++    var s2 := TrackLands(s1, op);
++    assert s2.entries == map[5 := Entry(Held, Some(1))] && s2.tracks == {};
++    var s3 := Expire(s2, 5);
++    assert 5 !in s3.entries && s3.owned[5] == 1 && 5 in s3.held;
++  }
+ }

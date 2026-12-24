@@ -1,0 +1,17 @@
+# LPI-198 integration receipt
+- Files: SHA-256 followed by absolute path.
+- 96a2aa5f13ebf0d131172958d6300d6c37f92504eb1b1414e630ac8e468eb881  [REDACTED_SECRET:unix_home_path]/.gemini/config/plugins/aletheia-research/scripts/verge_run.py
+- ca0e7e173378e941eb2fafc067b55854f83e731803aafe40c6586e5fafecd59e  [REDACTED_SECRET:unix_home_path]/.gemini/config/plugins/aletheia-research/references/VERGE_PROOF_VERIFICATION_PROTOCOL.md
+- ba11a1a3f8c62ec07709639d65f8ae1fe4414ad6cec9d09e22cc01d24d520667  [REDACTED_SECRET:unix_home_path]/.gemini/config/plugins/aletheia-research/skills/aletheia-research/SKILL.md
+- 7da42ce96aeffdf987caece6b33c6289364afe19bde810958f6ebe292426dcd9  [REDACTED_SECRET:unix_home_path]/.gemini/config/plugins/aletheia-research/skills/aletheia-research/references/QUICK_REFERENCE.md
+- 8fc2fec8350da16aaa2a6554cddb4282d44d23b6bb776abb176bcc782c477059  [REDACTED_SECRET:unix_home_path]/Projects/expedition/scripts/upstream_pr_preflight.py
+- 403681da5273bff2dff77db9b6f2ff7b642a548b5dc93b09db8d671ef0fb0e20  [REDACTED_SECRET:unix_home_path]/Projects/expedition/cartography/PI_IDEAS_LEDGER.md
+- f68e4f2f05ae8503eb0a7bd567464ce2d620152f3262f314d511fa88f30f8e1b  [REDACTED_SECRET:unix_home_path]/Projects/expedition/cartography/PI_INBOX.jsonl
+- d5ebeb95dd44a1652c31a22959cb13d15a182430121e50077db2b3ec14f0a339  [REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/AUDIT_LOG.md
+- 26fa694ef90e90fe483bbdf4e13a7345ff8992e19814e5ac74a5f6796d13cedc  [REDACTED_SECRET:unix_home_path]/.gemini/config/plugins/aletheia-research/rules/AGENTS.md
+- Both self-tests: all three R4 modes PASS; each stdout SHA-256 902abc1f55a20d03ead61956b66429241533f728825f685ee2a296c0bb37ec38.
+- Status: [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/portals/verge_foundation0/pr28_mathlib; branch feat/m3-mathlib-lake-env-and-exclude; HEAD 73a9d24b50b6bec036c51cad14c8f3c22818ea7e; m3=true, use_lake_env=true, m9=false, m13=false.
+- PR27 m9 entry point: isolated Git clone status and --help passed; PR28 m3 --help passed.
+- Paginated API already existed; 253-file plus rename offline regression added; 3000-file cap fails closed.
+- agy plugin validate --strict: exit 0; rules/AGENTS.md: 23981 bytes, unchanged.
+- Existing edited plugin files backed up before modification: [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/portals/verge_foundation0/backups_lpi198.

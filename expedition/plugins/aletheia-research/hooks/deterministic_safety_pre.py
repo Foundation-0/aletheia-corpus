@@ -24,7 +24,10 @@ import re
 import shlex
 import sys
 import time
-from typing import Any
+
+TYPE_CHECKING = False  # Importing `typing` costs ~2 ms on every hook call.
+if TYPE_CHECKING:
+    from typing import Any
 
 
 _MLABS_RE = re.compile(

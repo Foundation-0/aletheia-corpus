@@ -1,0 +1,11 @@
+# Round S6 Wave 2 Status Receipt (`@definition-root`, Metadata-Only)
+
+- **Date / Commit:** 2026-12-21 | `[REDACTED_SECRET:private_org_ref]@main` `d9270200fee791332533829e5747bf0175a7662b` (`PR #3` & `alpoge.md` untouched; zero overlap with `@orda-aska` Issue `#5` / markdown-only PR `#6`).
+- **Lean 4.36.0 (`Definition/S6Parent/{Covariant,Op2Duality,Barrier,Amplification}.lean`):** Pure-`Init` (`0` Mathlib, `0` `sorry`), **26 new theorems** (`2 [] + 24 [propext]`, **26/26 zero `Classical.choice`/`Quot.sound`**) -> **302/302 audited decls** (`57 []`, `120 [propext]`, `24 [propext, Quot.sound]`, `101 [propext, Classical.choice, Quot.sound]`).
+- **Build & Fresh Kernel Replay:** `lake build` `1.052s` (`RC=0`); `leanchecker --fresh` `Covariant` `49.65s`, `Op2Duality` `47.76s`, `Barrier` `49.41s`, `Amplification` `43.22s`, `Definition` `87.80s`, `Check` `87.08s` (all `RC=0`).
+- **Hygiene & APROS:** `verify_apros_gate.py --dupes README.md` PASS (`0F/0W`); `0` em/en dashes; `0` leaks/codenames/internal IDs/host paths.
+- **Exact Verifier (`verify_s6_wave2_parent_bedrock.py`, `0600`):** `12,347` exact checks PASS (`0` fails/floats/complex/asserts/em/en dashes, `~0.030s/mode`), 3-mode R4 stdout SHA-256 `4207a6face2a9dd3657d17a380c427a2a7cba0eccb158eed3249eefd3e7399c0`.
+- **Live Verge (`def_lean_iso_s6w2` auto-cleaned):**
+  - `M3`: `469` decls, `K = 306,053 -> 298,974`, **`Delta_K = 7,079` (`2.313%`, ratio `1.023678`, `+100.5%` vs S6W1)**, `accepted = 64` (`max_rounds`), `rejected_kernel = 0`, `rejected_di1 = 0`, **`DI-1 = ADMITTED`** (`1,392` checked; JSON `d540d5a86582...`).
+  - `M9`: `proof_constants = 1,374`, **`certified_reductions = 106`**, **`became_axiom_free = 45`** (`P1:24, P1X:45, P2:31, P4:6`), `kernel_rejected = 0`, `mismatches = 0` (`976` covered; JSON `d09745e23e4a...`).
+- **Scope & Next Wave:** Formalizes syzygy/shear/d=5, exact `Op2` operator duality, root-flip/moment-kernel/`Z/4` barrier, universal Lucas/Pell uniformity iff `D <= 0`, escape levels `3/21/117/232`, and `PsiSemigroup`/`DualArmCompat` hook (`Op0` open; `0/6` new conjecture proofs by us). Private report (`0600`): `[REDACTED_SECRET:private_org_ref]/VERGE_S6_WAVE2_DEFROOT.md`. Ready for Wave 3 `Definition/S6Parent/P3Join.lean`.

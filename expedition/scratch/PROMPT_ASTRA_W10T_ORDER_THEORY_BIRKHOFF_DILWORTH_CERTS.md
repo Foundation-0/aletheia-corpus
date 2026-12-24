@@ -1,0 +1,39 @@
+# Build & Self-Publish `Foundation-0/order-theory-birkhoff-dilworth-certs` (Exact Finite-Poset Dilworth & Mirsky Duality, Birkhoff Distributive-Lattice Representation, Sperner & LYM Inequality, $M_3$/$N_5$ Non-Distributive Obstructions & AVX-512F Engine)
+
+Create, rigorously verify, and self-publish a brand-new public Apache-2.0 repository **`Foundation-0/order-theory-birkhoff-dilworth-certs`** at `[REDACTED_SECRET:unix_home_path]/Projects/order-theory-birkhoff-dilworth-certs`.
+
+## Mathematical & Order-Theory Core (Zero-Shared-Code Exact Integer/Rational Certificates + Obstructions)
+Establish exact `int` / `fractions.Fraction` algebraic certificates and order-theoretic obstructions for **Finite Posets, Dilworth's & Mirsky's Duality Theorems, Birkhoff's Representation Theorem for Finite Distributive Lattices, and Sperner/LYM Extremal Set Theory**:
+1. **Exact Dilworth Chain-Decomposition & Mirsky Dual-Height Certificates:**
+   - Across an extensive library of finite posets $(P, \le)$ (Boolean lattices $B_n$ for $n = 2..6$, divisor lattices $D_n$, Young's lattice intervals, crown posets $S_n^0$, fence/zigzag posets, standard example posets, series-parallel posets, and irregular Hasse diagrams):
+     - Certify **exact partial-order axioms** (reflexivity, antisymmetry, transitivity) and **exact Hasse-diagram cover reduction** ($a \prec b \iff a < b \land \neg\exists c,\, a < c < b$, proving transitive closure of covers equals $\le$ with `0` discrepancies!).
+     - Certify **exact Dilworth's Theorem** via explicit dual primal-dual witnesses (`width(P) = k`): exhibit BOTH a maximum antichain $A \subseteq P$ of size $k$ (every distinct pair incomparable) AND an explicit partition $P = C_1 \sqcup \dots \sqcup C_k$ into $k$ chains (every pair in each $C_j$ comparable), certifying exact equality $|A| = k = |\{C_j\}|$ (`0` gap — proving BOTH optimality of $A$ and minimality of the chain cover simultaneously!).
+     - Certify **exact Mirsky's Theorem** via explicit dual primal-dual witnesses (`height(P) = h`): exhibit BOTH a maximum chain $C$ of size $h$ AND an explicit partition $P = A_1 \sqcup \dots \sqcup A_h$ into $h$ antichains (exact rank-level partition), certifying exact equality $|C| = h = |\{A_j\}|$ (`0` gap!).
+     - Certify **exact Erdős–Szekeres Poset Bound**: $|P| \le \text{width}(P) \cdot \text{height}(P)$ with exact equality on rectangular grid posets $[a] \times [b]$!
+2. **Exact Birkhoff Representation Theorem ($L \cong J(\operatorname{Irr}(L))$) & Sperner / LYM Certificates:**
+   - For finite lattices $(L, \le, \wedge, \vee)$ (Boolean lattices $B_n$, divisor lattices $D_{12}, D_{24}, D_{30}, D_{36}, D_{60}$, chain products $[a] \times [b] \times [c]$, Young's lattice ideals $L(m, n)$, free distributive lattices $FD(2), FD(3)$ of sizes `4, 18`):
+     - Compute the subposet $P = \operatorname{Irr}(L)$ of **join-irreducible elements** (elements with exactly `1` lower cover), construct the lattice $J(P)$ of all order ideals (down-sets) of $P$ ordered by inclusion, and certify the **exact Birkhoff isomorphism** $\Phi : L \to J(\operatorname{Irr}(L))$, $\Phi(x) = \{p \in \operatorname{Irr}(L) : p \le x\}$:
+       - Certify bijection ($|L| = |J(\operatorname{Irr}(L))|$), exact join/meet preservation ($\Phi(x \vee y) = \Phi(x) \cup \Phi(y)$, $\Phi(x \wedge y) = \Phi(x) \cap \Phi(y)$ across ALL $|L|^2$ pairs!), and exact **distributive law** $x \wedge (y \vee z) = (x \wedge y) \vee (x \wedge z)$ across ALL $|L|^3$ triples (`0` violations!).
+   - Certify **exact Lubell–Yamamoto–Meshalkin (LYM) Inequality & Sperner's Theorem** on Boolean lattices $B_n$ ($n = 2..6$): for every tested antichain $\mathcal{A} \subseteq 2^{[n]}$ (including maximal, asymmetric, and non-uniform antichains!), prove in exact `fractions.Fraction`:
+     $$\sum_{A \in \mathcal{A}} \frac{1}{\binom{n}{|A|}} \le 1 \implies |\mathcal{A}| \le \binom{n}{\lfloor n/2 \rfloor}$$
+     certifying exact equality $= 1$ on middle layers (and on BOTH middle layers for odd $n$) and strict inequality $< 1$ on mixed-size antichains!
+3. **Exact $M_3$ (Diamond) & $N_5$ (Pentagon) Non-Distributive Obstructions, Non-Modularity & Binary32 LYM Boundary Drift:**
+   - **Birkhoff $M_3$ & $N_5$ Forbidden-Sublattice Obstructions:**
+     - On the 5-element **Diamond lattice $M_3$** ($\{0, a, b, c, 1\}$): certify constructively that $M_3$ IS **modular** ($x \le z \implies x \vee (y \wedge z) = (x \vee y) \wedge z$ for all $125$ triples!) YET **fails distributivity** ($a \wedge (b \vee c) = a \neq 0 = (a \wedge b) \vee (a \wedge c)$) AND fails Birkhoff representation ($|\operatorname{Irr}(M_3)| = 3$, $|J(\operatorname{Irr}(M_3))| = 8 \neq 5 = |M_3|$!).
+     - On the 5-element **Pentagon lattice $N_5$** ($\{0, a, b, c, 1\}$ with $a < c$): certify constructively that $N_5$ **fails modularity** ($a < c$ yet $a \vee (b \wedge c) = a \neq c = (a \vee b) \wedge c$!) AND fails Birkhoff representation ($|J(\operatorname{Irr}(N_5))| = 6 \neq 5 = |N_5|$!).
+     - Certify on larger non-distributive lattices (partition lattice $\Pi_4$ of size `15`, subspace lattice $L(\mathbb{F}_2^3)$ of size `16`) explicit embedded $M_3$ or $N_5$ witnesses!
+   - **Non-Transitive Cycle / Antisymmetry Obstruction:** Exhibit explicit directed relations failing antisymmetry (2-cycle) or transitivity, certifying failure of Dilworth/Mirsky bounds!
+   - Exhibit explicit **binary32 LYM sum rounding witnesses** (where summing $1/\binom{n}{k}$ in float32 exceeds `1.0` on a valid Sperner layer or under-reports a violating family exceeding `1` while exact `Fraction` gives exact comparison against `1`!).
+
+## Independent Native C11 + AVX2 + AVX-512F Verification & Benchmarking Engine
+- Build a strict C11 (`-std=c11 -Wall -Wextra -Werror -Wpedantic`) native verifier + SIMD engine with **scalar**, **AVX2**, and **AVX-512F** implementations (`__attribute__((target(...)))` + runtime CPUID dispatch, clean compile with ASan + UBSan) covering:
+  1. Exact `uint64_t` batched bitset poset closure/antichain-incomparability, chain-cover partition validity, & lattice distributive-triple checking $x \wedge (y \vee z) == (x \wedge y) \vee (x \wedge z)$ (**zero differing bits** across scalar, AVX2, and AVX-512F!).
+  2. Exact `int64_t` batched integer-scaled LYM inequality verification $\sum \frac{L}{\binom{n}{|A|}} \le L$ & order-ideal downward-closure checks (**zero differing bits**!).
+- Include full mutation testing (Python + C fault/corruption injection), deterministic dataset generation (`data/*.jsonl` + exact `SHA256SUMS`), and single-command `make check` (`OMP_NUM_THREADS=1`, peak RSS well below `1 GiB`).
+
+## Verification, Hygiene & Self-Publishing Rules (STRICT)
+- Run Python verification in ALL 3 strict modes: `python3 -I -B`, `python3 -I -O -B`, `python3 -I -B -W error` (0 bare `assert`s, 0 `__pycache__` committed, 0 warnings).
+- Run `aletheia audit-check [REDACTED_SECRET:unix_home_path]/Projects/order-theory-birkhoff-dilworth-certs` and ensure `PASS` (`WEIGHTS=0`, 0 host paths `[REDACTED_SECRET:unix_home_path]`, 0 secrets, 0 internal IDs, 0 model/vendor names in README/code!).
+- Write README in crisp, direct technical prose (no hype, no filler).
+- Create public repo `Foundation-0/order-theory-birkhoff-dilworth-certs` (`gh repo create Foundation-0/order-theory-birkhoff-dilworth-certs --public --description "Exact finite-poset Dilworth and Mirsky duality, Birkhoff distributive-lattice representation, Sperner and LYM certificates, M3 and N5 non-distributive obstructions, and AVX-512F engine"`), push clean `main`, verify a fresh public clone in `/tmp` passes `make check` cleanly, and remove the temp clone afterward.
+- Write a `<=24`-line verification receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_ASTRA_W10T_ORDER_THEORY_BIRKHOFF_DILWORTH_CERTS_DEC11.md` with exact remote commit SHA, counts, speedup numbers, sanitizer + 3-mode + `audit-check` verdicts.

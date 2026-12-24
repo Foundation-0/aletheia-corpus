@@ -1,0 +1,18 @@
+- **Item 1 PASS** — 8 Lean theorems, axioms `[propext, Classical.choice, Quot.sound]`
+  - Staging dir — `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/pr_stage/pr_math0_mixed_path_list_coloring`
+  - Branch — `feat/mixed-path-list-coloring-threshold`
+  - Commit — `4cba6ee2b8545a7d9cfbf178bf0df4ce6d34d247`
+  - PR title — Prove the exact mixed-path list-coloring obstruction threshold
+  - [PR_BODY.md]([REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi173_blitz/cloud1_w7_formal_conjectures_open_combo/verified/PR_BODY.md)
+  - Lean SHA-256 — `c1d1c9e971cf5a2e915e2a46dccfee8955340766b6599dec8d3205e87b890cf7`
+  - Python SHA-256 — `d3dfdcfcc73ef9478c781ac86ba8dedc1ed27d2e6abb0856bcb5617c30da0a9f`
+
+- **Item 2 PASS** — 15 Lean theorems, axioms `[propext, Classical.choice, Quot.sound]`
+  - Staging dir — `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/pr_stage/pr_math0_cubic_orbit_hankel_2adic`
+  - Branch — `feat/cubic-orbit-hankel-2adic-law`
+  - Commit — `88c65e5df3ea7cca131ba790ce6cf9e3cd19cfa2`
+  - PR title — Prove the exact 2-adic law for lacunary cubic-orbit Hankel minors
+  - [PR_BODY.md]([REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi173_blitz/cloud2_w7_number_theory_covering_systems_sierpinski/verified/PR_BODY.md)
+  - Lean SHA-256 — `026e35eaa58733c00769f92a0254595c3dd7a41aa7d6ac1cb84058b46b04988e`
+  - Python SHA-256 — `24674fa813249bc4f55d92c0a800dd6bc3637812865581b411498dc42c580a9f`
+- All mandatory gates passed. Lean sources unchanged, Python exception types normalised to `RuntimeError`. Both commits are clean and unpushed.

@@ -1,0 +1,25 @@
+# Exact Certificate & AVX-512F Verification Engine: `Moissanite-Labs/winograd-strassen-fast-conv-matmul-certs`
+
+Build, verify, and publish a brand-new, self-contained **public Apache-2.0** repository for exact Winograd minimal convolution filtering and Strassen fast matrix multiplication algebraic certificates and bit-exact SIMD kernels:
+- GitHub repo: **`Moissanite-Labs/winograd-strassen-fast-conv-matmul-certs`** (create publicly under `Moissanite-Labs` with `gh repo create Moissanite-Labs/winograd-strassen-fast-conv-matmul-certs --public --description "Exact integer and rational certificates and AVX-512F verification kernels for Winograd F(2,3)/F(4,3) minimal convolution, Strassen non-commutative matmul, and binary16 Vandermonde instability"`).
+- Local workspace: `[REDACTED_SECRET:unix_home_path]/Projects/winograd-strassen-fast-conv-matmul-certs`
+
+## Core ML Fast Linear-Algebra & Convolution Certificate Domains (Exact `int`/`fractions.Fraction` Oracle — ZERO Floats in Proofs!)
+1. **Exact Winograd Minimal Filtering ($F(2,3)$, $F(2\times 2, 3\times 3)$, $F(4,3)$) Algebraic Identities:**
+   - Exact Cook–Toom / Chinese Remainder Theorem matrix factorizations $Y = A^\top [(G g) \odot (B^\top d)]$ for 1D $F(2,3)$ (`4` multiplies vs `6` direct = `1.5×` MAC reduction), 2D $F(2\times 2, 3\times 3)$ (`16` multiplies vs `36` direct = **`2.25×` MAC reduction**), and 1D $F(4,3)$ (`6` multiplies vs `12` direct = **`2.0×` MAC reduction**): prove exact symbolic/rational polynomial identity matching direct convolution with **`0` error** for EVERY input tile and kernel!
+   - Exact **Winograd Minimal-Multiplication Bound**: certify the exact Winograd/Cook–Toom bound $\mu(F(m, r)) = m + r - 1$ (`1D`) and $(m + r - 1)^2$ (`2D`), proving exact arithmetic-intensity gain ratios across $m \in \{2, 4, 6\}$!
+   - Exact **Winograd Larger-Tile Vandermonde Instability Obstruction ($F(6,3)$ / $F(4\times 4, 3\times 3)$)**: prove that while exact $\mathbb{Q}$ Winograd is `0`-error for any $m$, the transform condition number / entry magnitude explodes with $m$ — constructing an explicit `binary16` witness where $F(4\times 4, 3\times 3)$ or $F(6,3)$ loses catastrophic digits relative to direct convolution and exact `F(2x2, 3x3)`!
+2. **Exact Strassen $2\times 2$ Fast Matrix Multiplication & Non-Commutative Ring Exactness:**
+   - Exact verification of all 7 Strassen products $M_1, \dots, M_7$ proving exact identity $C = A B$ using **`7` multiplications instead of `8`** (`12.5%` single-level saving; recursive $7^k$ vs $8^k$, e.g. $k=4$: `2,401` vs `4,096` = `1.706×` fewer multiplications!).
+   - Exact **Non-Commutative Ring Theorem**: verify Strassen's 7 products over **non-commutative $2\times 2$ block matrices** (and explicit quaternion / $2\times 2$ matrix ring elements where $X Y \ne Y X$), proving why Strassen recurses validly!
+   - Exact **Commutative-Swap Failure Counterexample**: swap a single product order ($A_{11} B_{12} \mapsto B_{12} A_{11}$) in a Strassen formula and prove it passes for scalar inputs yet FAILS on non-commutative block matrices!
+   - Exact **Strassen `binary32` Cancellation / Stability Amplification Witness**: exhibit an ill-scaled block matrix where direct multiplication is exact in `binary32` while Strassen's $(A_{11} + A_{22})(B_{11} + B_{22})$ loses small-block precision!
+3. **Exact Strict C11 + ASan/UBSan + Scalar / AVX2 / AVX-512F Engine:**
+   - Implement exact scaled-integer Winograd 1D $F(2,3)$ / 2D $F(2\times 2, 3\times 3)$ transform-multiply-inverse kernels and exact Strassen $2\times 2$-block integer matrix multiplication kernels in strict C11 with Scalar (`-fno-tree-vectorize`), AVX2, and AVX-512F paths.
+   - Prove **0 differing bits** across Scalar, AVX2, and AVX-512F against both direct convolution/matmul AND the exact Python oracle over thousands of tiles and matrices, kill `100%` of injected Python and native mutations, and benchmark 7-trial CPU-time medians (`OMP_NUM_THREADS=1`).
+
+## Mandatory Build, Audit & Publishing Hygiene
+- `Makefile` with `make check` running: exact Python certificate generator + verifier in all 3 strict modes (`python3 -I -B`, `python3 -I -O -B`, `python3 -I -B -W error`), `SHA256SUMS` byte-exact regeneration check, strict C11 + ASan + UBSan build & bit-exact SIMD + mutation suite, and 7-trial benchmark.
+- Clean `README.md` (natural British technical prose, **0 internal IDs**, **0 host paths**, **0 model/vendor/CLI names**, `WEIGHTS=0`, Apache-2.0 `LICENSE`).
+- Push clean `main` to `Moissanite-Labs/winograd-strassen-fast-conv-matmul-certs`, verify in a fresh anonymous `/tmp` clone (`make check` with `OMP_NUM_THREADS=1`), remove `/tmp` clone, and pass `aletheia audit-check` cleanly (`0` bare assertions, `0` warnings, `0` `__pycache__`, `0` leaks).
+- Write a `<=20`-line receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_ASTRA_W14J_WINOGRAD_STRASSEN_FAST_CONV_MATMUL_CERTS_DEC12.md` with repo URL, remote SHA, exact theorem/counterexample counts, mutation kill counts, SIMD speedups, and `audit-check` verdict.

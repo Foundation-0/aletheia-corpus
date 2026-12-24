@@ -1,0 +1,17 @@
+# Euler rigid-body verification · 2026-12-11
+- [aska-physical/classical-mechanics-euler-rigid-body-certs](https://github.com/aska-physical/classical-mechanics-euler-rigid-body-certs) is public, Apache-2.0, default branch main.
+- Remote main and anonymous clone HEAD match `855cd58744cc362760cef9d8f342c32186a88ea4`.
+- Local and fresh public clone `make check` PASS with OMP_NUM_THREADS=1. Clone clean and removed.
+- Clone run took 7.42 s, peak RSS 159,436 KiB. Timings below use 9 rounds × 256 batches.
+- scalar median 9.155 ns/row, 109.23 Mrows/s, 1.000× scalar.
+- AVX2 median 3.408 ns/row, 293.42 Mrows/s, 2.686× scalar.
+- AVX-512F median 3.011 ns/row, 332.16 Mrows/s, 3.041× scalar.
+- Four JSONL datasets reproduced byte-for-byte, 8,643 rows, SHA256SUMS 4/4 PASS.
+- Inertia 128/128 reconstructed, 65/125 diagonal triples realizable, Steiner and PSD residuals zero.
+- Euler 256 states, 201 strict triples, 143 moving, 32 moving separatrix states, both polynomial residuals zero.
+- Checked 12 rational escape points, 8 explicit-Euler blowup steps and squared rotation commutator norm 6.
+- Full midpoint 64/64 conserved both invariants. All 192 split stages conserved C, with energy changes in 62 runs.
+- Native 8,195 rows, 4,070 strict triangles, 10 equalities, 4,115 obstructions. Each kernel matched 90,145 outputs with zero differing bits.
+- 54 prefix tests PASS. Rejected 188 Python mutations and 23,247 native faults, plus 6 Python and 24 native file corruptions per corresponding build.
+- Python 3 modes PASS under `-I -B`, `-I -O -B`, `-I -B -W error`. Strict C11, ASan and UBSan PASS on all three paths.
+- `aletheia audit-check` PASS. Extended audit PASS on 5/5 scripts. WEIGHTS=0, no bare assertions, caches, leaks or safety findings.

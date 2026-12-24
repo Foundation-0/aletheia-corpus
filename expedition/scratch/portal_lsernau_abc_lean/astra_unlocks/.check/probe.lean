@@ -1,0 +1,19 @@
+import Mathlib.NumberTheory.Primorial
+import Mathlib.RingTheory.Radical.NatInt
+import Mathlib.Topology.Algebra.Order.Floor
+import Mathlib.Analysis.SpecialFunctions.Pow.Real
+import Mathlib.Tactic
+open Filter Nat UniqueFactorizationMonoid
+#check Nat.prod_primeFactors_pow_factorization
+#check Nat.Prime.dvd_factorial
+#check Nat.factorial_ne_zero
+#check Filter.eventually_atTop.1
+#check tendsto_pow_atTop_atTop_of_one_lt
+#check Real.rpow_mul_natCast
+#check Real.rpow_natCast_mul
+#check Real.rpow_natCast
+#check Nat.le_factorial
+#check Real.rpow_mul
+#check Nat.coprime_one_right
+#check Nat.maxPrimeFac
+#check Nat.le_maxPrimeFac_of_mem_primeFactors

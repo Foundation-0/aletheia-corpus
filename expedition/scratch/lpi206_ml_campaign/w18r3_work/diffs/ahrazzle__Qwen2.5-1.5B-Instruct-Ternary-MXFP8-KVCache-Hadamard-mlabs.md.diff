@@ -1,0 +1,78 @@
+--- ahrazzle/Qwen2.5-1.5B-Instruct-Ternary-MXFP8-KVCache-Hadamard-mlabs:before
++++ ahrazzle/Qwen2.5-1.5B-Instruct-Ternary-MXFP8-KVCache-Hadamard-mlabs:after
+@@ -13,13 +13,13 @@
+ - cuda
+ - sm86
+-- siliqwen
++- qwen
+ - research
+ ---
+ 
+-# SiliQwen-3.0 (`ahrazzle/Qwen2.5-1.5B-Instruct-Ternary-MXFP8-KVCache-Hadamard-mlabs`)
++# Qwen2.5-1.5B-Instruct-Ternary-MXFP8-KVCache-Hadamard-mlabs
+ 
+ ## In plain words
+ 
+-SiliQwen-3.0 is an ultra-low-bit inference release of Qwen2.5-1.5B-Instruct, a 1.5 billion parameter chat model, that reuses the `4.7304` bits-per-weight weight file from SiliQwen 2.0 and adds two things on top: a way to keep the attention key bias out of the compressed cache at no extra cost, and a key/value cache compressed to 3 bits without any calibration data. The key-bias trick works because rotary position encoding is linear, so rotating only the key projection and applying the bias on the query side is mathematically identical, and the ablation shows it is the difference between `40/40` and `0/40` retrieval. It is for researchers checking low-bit `KV` cache quality and bare-metal `sm_86` CUDA execution, not for production serving, and it runs through a custom engine in Moissanite-Labs/siliqwen with a Python verification path. Running it needs an `sm_86` GPU with 8 GiB (an RTX 3080 Laptop was used), where `B=1` at 128K context fits in a `1686.44 MiB` static arena (`2076.06 MiB` live). The honest trade-off: at `3.0625 bpw` the cache keeps `40/40` Passkey retrieval and actually improves `GSM8K` NLL to `1.3135` over the `1.3236` `BF16` baseline, but `WikiText-2` perplexity rises from `9.708` to `10.847`, `ARC-Easy` falls from `77.00%` to `75.00%`, and the preregistered throughput targets (`187.90` vs `190 tok/s`, `1263.09` vs `1300 tok/s`) and tight logit-cosine thresholds (`0.9055`/`0.9533` vs `0.9995`) were missed and disclosed as such.
++Qwen2.5-1.5B-Instruct-Ternary-MXFP8-KVCache-Hadamard-mlabs is an ultra-low-bit inference release of Qwen2.5-1.5B-Instruct, a 1.5 billion parameter chat model, that reuses the `4.7304` bits-per-weight weight file from Moissanite Qwen 2.0 and adds two things on top: a way to keep the attention key bias out of the compressed cache at no extra cost, and a key/value cache compressed to 3 bits without any calibration data. The key-bias trick works because rotary position encoding is linear, so rotating only the key projection and applying the bias on the query side is mathematically identical, and the ablation shows it is the difference between `40/40` and `0/40` retrieval. It is for researchers checking low-bit `KV` cache quality and bare-metal `sm_86` CUDA execution, not for production serving, and it runs through a custom engine in Moissanite-Labs/qwen with a Python verification path. Running it needs an `sm_86` GPU with 8 GiB (an RTX 3080 Laptop was used), where `B=1` at 128K context fits in a `1686.44 MiB` static arena (`2076.06 MiB` live). The honest trade-off: at `3.0625 bpw` the cache keeps `40/40` Passkey retrieval and actually improves `GSM8K` NLL to `1.3135` over the `1.3236` `BF16` baseline, but `WikiText-2` perplexity rises from `9.708` to `10.847`, `ARC-Easy` falls from `77.00%` to `75.00%`, and the preregistered throughput targets (`187.90` vs `190 tok/s`, `1263.09` vs `1300 tok/s`) and tight logit-cosine thresholds (`0.9055`/`0.9533` vs `0.9995`) were missed and disclosed as such.
+ 
+ | Quick read | Result |
+@@ -40,11 +40,11 @@
+ - **Zero-calibration `KV` quantization.** Cached keys and values are rotated by `H_8 x Had.16.3` and rounded with Lloyd-Max levels derived from a standard normal distribution, so no calibration dataset is needed. The rotation spreads the values out, like shaking a jar of mixed sizes before measuring.
+ - **`V720` spherical codebook (optional).** A `4.000 bpw` profile that snaps each value vector to a point on a fixed spherical codebook with a separate radius code, trading bits for shape accuracy.
+-- **Reused, verified `.slqw v2` container.** The weights are the same `912,714,688 B` file as SiliQwen 2.0, with inline `Hamming(72, 64)` SECDED over `255,950,400` words and `IRIS` step and full digests.
++- **Reused, verified `.slqw v2` container.** The weights are the same `912,714,688 B` file as Moissanite Qwen 2.0, with inline `Hamming(72, 64)` SECDED over `255,950,400` words and `IRIS` step and full digests.
+ - **Static arena with fail-closed guards.** Memory is sized up front with `0 B` of dynamic allocation over `1,000` decode steps, and an out-of-range position is trapped rather than read.
+ 
+-Code and technical detail: [siliqwen](https://github.com/Moissanite-Labs/qwen) for the `KV` compression, `.slqw v2` format and `sm_86` engine.
++Code and technical detail: [qwen](https://github.com/Moissanite-Labs/qwen) for the `KV` compression, `.slqw v2` format and `sm_86` engine.
+ 
+ 
+-Ultra-low-bit `Qwen2.5-1.5B-Instruct` release combining the verified `4.7304 bpw` mixed U-1 + MXFP8 `.slqw v2` weight container (`siliqwen_2.0_u1_mxfp8.slqw`, `0.0s` weight repack reuse) with **exact `0-bpw` Linear-RoPE `k_bias` separation** and **zero-calibration `H_8 x Had.16.3` / `V720-64B` KV compression** inside a zero-dynamic-allocation `sm_86` bare-metal CUDA engine.
++Ultra-low-bit `Qwen2.5-1.5B-Instruct` release combining the verified `4.7304 bpw` mixed U-1 + MXFP8 `.slqw v2` weight container (`*.slqw`, `0.0s` weight repack reuse) with **exact `0-bpw` Linear-RoPE `k_bias` separation** and **zero-calibration `H_8 x Had.16.3` / `V720-64B` KV compression** inside a zero-dynamic-allocation `sm_86` bare-metal CUDA engine.
+ 
+ All claims, metrics, and gates in this release are anchored to deterministic `PREREGISTRATION`, live RTX 3080 Laptop GPU (`8192 MiB`) verification logs, `verification_receipt.json`, and `SHA256SUMS`.
+@@ -55,5 +55,5 @@
+ - **Inherited License:** `apache-2.0` ([Upstream LICENSE](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct/blob/main/LICENSE), local copies in [`LICENSE`](./LICENSE) and [`NOTICE_UPSTREAM_LICENSE.txt`](./NOTICE_UPSTREAM_LICENSE.txt))
+ - **Root Config Parity:** Root [`config.json`](./config.json) preserves all `19` core architectural fields from `Qwen/Qwen2.5-1.5B-Instruct` verbatim (`rope_theta: 1000000.0`, `max_position_embeddings: 32768`, `bos_token_id: 151643`, `eos_token_id: 151645`, `tie_word_embeddings: true`), eliminating long-context RoPE configuration drift.
+-- **Weight Representation (`siliqwen_2.0_u1_mxfp8.slqw`, `912,714,688 B`):** `197` linear tensors (`183` U-1 `4.5 bpw` + `14` MXFP8 `8.25 bpw`) protected by Hamming `(72,64)` SECDED (`255,950,400` protected words, live `B=1` & `B=16` pre-commit DED rollback) and IRIS FMIX32 step/full integrity digests.
++- **Weight Representation (`*.slqw`, `912,714,688 B`):** `197` linear tensors (`183` U-1 `4.5 bpw` + `14` MXFP8 `8.25 bpw`) protected by Hamming `(72,64)` SECDED (`255,950,400` protected words, live `B=1` & `B=16` pre-commit DED rollback) and IRIS FMIX32 step/full integrity digests.
+ - **Exact `0-bpw` `k_bias` Separation:** Qwen2 attention carries large `k_proj.bias` vectors (`~5-30` magnitude). Because RoPE is linear (`RoPE(k + b_k) = RoPE(k) + RoPE(b_k)`), rotating and quantizing **only** `W_k * h` (`k_bias` excluded from KV cache) and evaluating `q_rot^T RoPE(b_k)` on the query side preserves full long-context retrieval at **zero** extra KV bits.
+ - **KV Profiles:**
+@@ -65,8 +65,8 @@
+ 
+ ```bash
+-hf download ahrazzle/Qwen2.5-1.5B-Instruct-Ternary-MXFP8-KVCache-Hadamard-mlabs --local-dir ./SiliQwen-3.0
+-cd ./SiliQwen-3.0
++hf download ahrazzle/Qwen2.5-1.5B-Instruct-Ternary-MXFP8-KVCache-Hadamard-mlabs --local-dir ./Qwen2.5-1.5B-Instruct-Ternary-MXFP8-KVCache-Hadamard-mlabs
++cd ./Qwen2.5-1.5B-Instruct-Ternary-MXFP8-KVCache-Hadamard-mlabs
+ sha256sum -c SHA256SUMS
+-python3 -I -B run_siliqwen3_inference.py --model-dir . --verify
++python3 -I -B *_inference.py --model-dir . --verify
+ ```
+ 
+@@ -74,5 +74,5 @@
+ 
+ ```bash
+-python3 -I -B run_siliqwen3_inference.py \
++python3 -I -B *_inference.py \
+   --model-dir . \
+   --kv-mode h8_had163_3b3b \
+@@ -89,7 +89,7 @@
+ | `Qwen2.5-1.5B-Instruct` BF16 (`bf16` KV) | `16.0000` | `9.708` | `1.3236` | `40/40 (100.0%)` | `77.00%` |
+ | `.slqw v2` + `bf16` KV | `16.0000` | `10.140` | `1.3303` | `40/40 (100.0%)` | `75.33%` |
+-| **SiliQwen-3.0 `h8_had163_3b3b`** | **`3.0625`** | **`10.847`** | **`1.3135`** | **`40/40 (100.0%)`** | **`75.00%`** |
+-| SiliQwen-3.0 `h8_had163_3b2b` | `2.5625` | `12.041` | `--` | `40/40 (100.0%)` | `70.67%` |
+-| SiliQwen-3.0 `v720_64b` | `4.0000` | `10.779` | `--` | `40/40 (100.0%)` | `75.33%` |
++| **Qwen2.5-1.5B-Instruct-Ternary-MXFP8-KVCache-Hadamard-mlabs `h8_had163_3b3b`** | **`3.0625`** | **`10.847`** | **`1.3135`** | **`40/40 (100.0%)`** | **`75.00%`** |
++| Qwen2.5-1.5B-Instruct-Ternary-MXFP8-KVCache-Hadamard-mlabs `h8_had163_3b2b` | `2.5625` | `12.041` | `--` | `40/40 (100.0%)` | `70.67%` |
++| Qwen2.5-1.5B-Instruct-Ternary-MXFP8-KVCache-Hadamard-mlabs `v720_64b` | `4.0000` | `10.779` | `--` | `40/40 (100.0%)` | `75.33%` |
+ | Causal Ablation (`k_bias_mode="none"`: unseparated, `b_k` folded directly into quantized KV without 0-bpw separation, `3b3b`) | `3.0625` | `26464.503` | `--` | `0/40 (0.0%)` | `--` |
+ | Causal Ablation (`wrong k_bias`, `3b3b`) | `3.0625` | `64368.240` | `--` | `0/40 (0.0%)` | `--` |
+@@ -118,5 +118,5 @@
+ ## Companion Source & Integrity Files
+ 
+-- Companion source repository: [Moissanite-Labs/siliqwen](https://github.com/Moissanite-Labs/qwen)
++- Companion source repository: [Moissanite-Labs/qwen](https://github.com/Moissanite-Labs/qwen)
+ - Full verification receipt: [`verification_receipt.json`](./verification_receipt.json)
+ - Cryptographic manifest: [`SHA256SUMS`](./SHA256SUMS)

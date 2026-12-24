@@ -1,0 +1,30 @@
+{
+ "number": 31320,
+ "title": "Prove Touchard\u2019s congruence for odd perfect numbers",
+ "user": "CharlesArnal",
+ "state": "open",
+ "draft": false,
+ "created_at": "2026-12-10T19:48:19Z",
+ "merged_at": null,
+ "body": "Touchard\u2019s congruence for odd perfect numbers. Use the existing Euler form. The 3-divisible case contributes a factor 9. In the other case a special prime 2 modulo 3 would give an even-length geometric divisor sum divisible by 3, a contradiction. Combine the resulting residue with N=1 modulo 4. Source: E. D. Yirdaw, [*Proving Touchard\u2019s theorem from Euler\u2019s form*](https://arxiv.org/abs/0804.0152v1), p. 1, equation (1) and the paragraph that follows.\n\nGraph: new\nPlace: MathlibExt/NumberTheory/TouchardOddPerfect -> NumberTheory/arithmetic-functions/perfect-numbers | Odd perfect numbers\n\nChecks: built the production and mirror test modules; checked the axioms of the substantive public results, whitespace, public references and bundle integrity.",
+ "additions": 108,
+ "deletions": 0,
+ "changed_files": 2,
+ "head": "charlesarnal/touchard-odd-perfect",
+ "files": [
+  {
+   "filename": "MathlibExt/NumberTheory/TouchardOddPerfect.lean",
+   "status": "added",
+   "additions": 89,
+   "deletions": 0,
+   "patch": "@@ -0,0 +1,89 @@\n+/-\n+Copyright (c) Meta Platforms, Inc. and affiliates.\n+All rights reserved.\n+\n+This source code is licensed under the license found in the\n+LICENSE file in the root directory of this source tree.\n+-/\n+\n+module\n+\n+public import Mathlib.NumberTheory.Divisors\n+import MathlibExt.NumberTheory.EulerPrime\n+import Mathlib.NumberTheory.ArithmeticFunction.Misc\n+import Mathlib.Data.ZMod.Basic\n+import Mathlib.Tactic.Ring\n+\n+/-!\n+# Touchard\u2019s congruence for odd perfect numbers\n+\n+## References\n+\n+* E. D. Yirdaw, [*Proving Touchard\u2019s theorem from Euler\u2019s form*](https://arxiv.org/abs/0804.0152v1),\n+  p. 1, equation (1) and the paragraph that follows.\n+-/\n+\n+namespace MetaMathlibExt\n+\n+open ArithmeticFunction Finset\n+\n+private lemma three_dvd_sigma {p : \u2115} (hp : p.Prime) (h : p % 3 = 2) (j : \u2115) :\n+    3 \u2223 sigma 1 (p ^ (2*j+1)) := by\n+  rw [sigma_one_apply_prime_pow hp]\n+  apply (ZMod.natCast_eq_zero_iff ..).mp\n+  push_cast\n+  have he : (p : ZMod 3) = -1 := (ZMod.natCast_eq_natCast_iff' p 2 3).mpr h\n+  rw [he]\n+  induction j with\n+  | zero => decide\n+  | succ j ih =>\n+    rw [show 2*(j+1)+1+1 = (2*j+1+1)+1+1 by omega, sum_range_succ, sum_range_succ, ih,\n+      pow_succ (-1 : ZMod 3) (2*j+1+1)]\n+    ring\n+\n+/-- **Touchard\u2019s congruence for odd perfect numbers.** If $N$ is odd and perfect, then\n+$N\\equiv1\\pmod{12}$ or $N\\equiv9\\pmod{36}$.\n+\n+Source: E. D. Yirdaw, [*Proving Touchard\u2019s theorem from Euler\u2019s form*](https://arxiv.org/abs/0804.0152v1),\n+p. 1, equation (1) and the paragraph that follows. -/\n+public theorem touchard_odd_perfect {N : \u2115} (ho : Odd N) (hperf : N.Perfect) :\n+    N % 12 = 1 \u2228 N % 36 = 9 := by\n+  obtain \u27e8p,k,m,hp,hN,hp\u2084,hk\u2084,hcop\u27e9 := euler_odd_perfect_form N ho hperf\n+  change p % 4 = 1 at hp\u2084\n+  change k % 4 = 1 at hk\u2084\n+  have hm : Odd m := by\n+    rw [hN, Nat.odd_mul, Nat.odd_pow_iff (by decide : 2 \u2260 0)] at ho; exact ho.2\n+  have hm\u2084 : m ^ 2 % 4 = 1 := by\n+    rw [Nat.pow_mod]; have h := Nat.odd_iff.mp hm\n+    rcases (show m % 4 = 1 \u2228 m % 4 = 3 by omega) with h|h <;> rw [h]\n+  have h\u2084 : N % 4 = 1 := by\n+    rw [hN,Nat.mul_mod,Nat.pow_mod,hp\u2084,one_pow,hm\u2084]; decide\n+  have hp\u2083 : \u00ac3 \u2223 p := fun h \u21a6 ((Nat.dvd_prime hp).mp h).elim (by decide) (by intro e; omega)\n+  by_cases h\u2083 : 3 \u2223 N\n+  \u00b7 right\n+    have hd : 3 \u2223 m := by\n+      rw [hN] at h\u2083; rcases Nat.prime_three.dvd_mul.mp h\u2083 with H|H\n+      \u00b7 exact False.elim (hp\u2083 (Nat.prime_three.dvd_of_dvd_pow H))\n+      \u00b7 exact Nat.prime_three.dvd_of_dvd_pow H\n+    have h\u2089 : 9 \u2223 N := hN \u25b8 dvd_mul_of_dvd_right (pow_dvd_pow_of_dvd hd 2) _\n+    omega\n+  \u00b7 left\n+    have hp\u2081 : p % 3 = 1 := by\n+      by_contra! H\n+      obtain \u27e8j,hj\u27e9 : \u2203 j : \u2115, k = 2*j+1 := \u27e8k/2,by omega\u27e9\n+      have hd : 3 \u2223 sigma 1 (p^k) := hj \u25b8 three_dvd_sigma hp (by omega) j\n+      have hc := (hcop.pow_left k).pow_right 2\n+      have he : sigma 1 N = 2*N := by\n+        rw [sigma_one_apply]; exact (Nat.perfect_iff_sum_divisors_eq_two_mul hperf.2).mp hperf\n+      nth_rw 1 [hN] at he\n+      rw [isMultiplicative_sigma.map_mul_of_coprime hc] at he\n+      have hh : 3 \u2223 2*N := he \u25b8 dvd_mul_of_dvd_left hd _\n+      exact (Nat.prime_three.dvd_mul.mp hh).elim (by decide) h\u2083\n+    have hm\u2083 : \u00ac3 \u2223 m := by\n+      intro hd; exact h\u2083 (hN \u25b8 dvd_mul_of_dvd_right (dvd_pow hd (by decide : 2 \u2260 0)) _)\n+    have h\u2081 : N % 3 = 1 := by\n+      rw [hN,Nat.mul_mod,Nat.pow_mod,hp\u2081,one_pow,Nat.pow_mod m]\n+      rcases (show m % 3 = 1 \u2228 m % 3 = 2 by omega) with h|h <;> rw [h] <;> decide\n+    omega\n+\n+end MetaMathlibExt"
+  },
+  {
+   "filename": "MathlibExtTest/NumberTheory/TouchardOddPerfect.lean",
+   "status": "added",
+   "additions": 19,
+   "deletions": 0,
+   "patch": "@@ -0,0 +1,19 @@\n+/-\n+Copyright (c) Meta Platforms, Inc. and affiliates.\n+All rights reserved.\n+\n+This source code is licensed under the license found in the\n+LICENSE file in the root directory of this source tree.\n+-/\n+\n+module\n+\n+import MathlibExt.NumberTheory.TouchardOddPerfect\n+\n+open MetaMathlibExt\n+\n+-- A conditional obstruction; no odd perfect number is assumed to exist.\n+example {n : \u2115} (hn : n % 36 = 21) : \u00ac n.Perfect := by\n+  intro h\n+  have ho : Odd n := Nat.odd_iff.mpr (by omega)\n+  rcases touchard_odd_perfect ho h with h\u2081 | h\u2082 <;> omega"
+  }
+ ]
+}

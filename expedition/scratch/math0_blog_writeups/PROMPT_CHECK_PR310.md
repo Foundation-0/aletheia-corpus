@@ -1,0 +1,3 @@
+Fetch the full PR description, all comments, and all reviews (including inline review comments) on `Foundation-0/math0` PR #310 (and also check if PR #312 has any new comments).
+Save the verbatim comments and exact action items requested by the peer to `PR310_PEER_REQUEST.md` (`<=35` lines, keeping every technical detail, file path, schema/frontmatter requirement, or build request exact and verbatim — do NOT truncate critical details, if longer put full verbatim text in `PR310_RAW.md` and a crisp `<=35L` actionable summary in `PR310_PEER_REQUEST.md`).
+Do NOT modify any git repo or post any comment on GitHub yet — just fetch and report accurately.

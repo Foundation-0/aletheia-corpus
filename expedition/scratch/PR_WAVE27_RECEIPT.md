@@ -1,0 +1,15 @@
+# Wave 27 Publication Receipt (2026-12-12)
+- Published `11/11` `apros`-vetted `Breakthrough tracker` Issue `#1`s (`OPEN`, `Apache-2.0`, `isPrivate=false`); `11/11` live readback, exact body parity, and hygiene `PASS`.
+- Grounded against all `11` `FINDINGS_ASTRA_W11{E..O}_*_DEC11.md` receipts and repo `README.md`/proof docs (`PROOFS.md`, `PHASE.md`, `TRANSPORT.md`, `DIRAC.md`, `DRIFT.md`, `DERIVATIONS.md`, `COSTS.md`).
+- https://github.com/Moissanite-Labs/mixture-of-depths-token-routing-certs/issues/1 | `OPEN` | `63f58dfcf6ac080f1239fbe916b4511ca1cc6f74` | `Breakthrough tracker` (`2,781 B`)
+- https://github.com/aska-physical/electrodynamics-multipole-larmor-certs/issues/1 | `OPEN` | `6c10062e3f597ef0c0ad5c53467275df0573a0eb` | `Breakthrough tracker` (`3,151 B`)
+- https://github.com/aska-physical/thermodynamics-clausius-vdw-phase-certs/issues/1 | `OPEN` | `5e0baeb850302f2824fb6706116834216ed260ff` | `Breakthrough tracker` (`2,861 B`)
+- https://github.com/Foundation-0/partitions-euler-pentagonal-ferrers-certs/issues/1 | `OPEN` | `d810cdf8e6cd8e14614b49de04d78c4ffaa15327` | `Breakthrough tracker` (`2,994 B`)
+- https://github.com/Foundation-0/finite-fields-berlekamp-frobenius-certs/issues/1 | `OPEN` | `0a9cec89108043116ff16ba0089ec4b7c42015b6` | `Breakthrough tracker` (`3,273 B`)
+- https://github.com/aska-physical/condensed-matter-hall-landau-levels-certs/issues/1 | `OPEN` | `72be955caae08a95371beef6bf39f4288d2885f5` | `Breakthrough tracker` (`3,078 B`)
+- https://github.com/aska-physical/statistical-mechanics-virial-mayer-cluster-certs/issues/1 | `OPEN` | `cfe8480f36d585bceaff5a0806f3c3410167aff7` | `Breakthrough tracker` (`2,963 B`)
+- https://github.com/aska-physical/atomic-hydrogen-runge-lenz-so4-certs/issues/1 | `OPEN` | `f1cd242627acd10354019991ecf44209534815ec` | `Breakthrough tracker` (`3,036 B`)
+- https://github.com/aska-physical/quantum-harmonic-ladder-coherent-certs/issues/1 | `OPEN` | `bbbd34b4a2a876ddbbe32b327df0f3260d8d9b3b` | `Breakthrough tracker` (`2,887 B`)
+- https://github.com/Moissanite-Labs/gradient-accumulation-microbatch-certs/issues/1 | `OPEN` | `5ac24b900830a8627ee33f41cb5d5695c468dd2d` | `Breakthrough tracker` (`3,351 B`)
+- https://github.com/Moissanite-Labs/multi-head-latent-mla-kv-absorb-certs/issues/1 | `OPEN` | `37e90d5dab532d29b31f997e027cd8f768654eec` | `Breakthrough tracker` (`3,168 B`)
+- Hygiene: `11/11` `OPEN` (`1` issue per repo), `0` host paths/secrets/internal IDs/model or vendor or CLI names/control chars, `WEIGHTS=0`, `0` `__pycache__`, `main` untouched across all `11` local and remote repos.

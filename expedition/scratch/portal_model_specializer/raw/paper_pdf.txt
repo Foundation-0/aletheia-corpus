@@ -1,0 +1,2476 @@
+                                                                                                                                                    2026-12-18
+
+
+
+                                         Model Specializer: An Agentic System to
+                                         Democratize LLM Fine-Tuning
+                                         Chufan Gao1 , Timo Kohlberger1 , Tiffany Chen1 , Maddie Traverse1 , Fayaz Jamil1 , Liron Yatziv1 , Dave Steiner1 ,
+                                         Mike Schaekermann1 , Yun Liu1 , Tiya Tiyasirichokchai1 , Shravya Shetty1 , Kavi Goel1 , Dale Webster1 , Avinatan
+                                         Hassadim1 , Yossi Matias1 , Katherine Chou1 , Quang Duong1 , Daniel Golden1* and Peggy Bui1*
+                                         * Equal contributions, 1 Google
+
+
+
+
+                                         Adapting large language models (LLMs) to specialized tasks can substantially improve their utility in
+                                         high-stakes domains such as biomedicine, law, and climate science. However, the domain experts best
+
+
+
+
+arXiv:2612.25603v2 [cs.AI] 17 Dec 2026
+                                         positioned to define these tasks typically lack the machine learning expertise to train and evaluate models.
+                                         Beyond configuring fine-tuning, there are critical machine learning methodological design decisions
+                                         that existing low-code solutions do not address, such as selecting appropriate data splits, metrics, and
+                                         optimization strategies. To study whether an agentic system can make this process both accessible
+                                         and methodologically sound, we developed Model Specializer, an agentic system that enables domain
+                                         experts to specialize LLMs on their own data through natural language interaction. Operating through
+                                         state-gated verification steps, the system automates data analysis, partitioning, metric selection, and
+                                         baseline evaluation before routing to Supervised Fine-Tuning (SFT) or Automated Prompt Optimization
+                                         (APO). We evaluate across 13 datasets spanning biosciences, clinical medicine, online safety, and more,
+                                         adapting both API-based and open-weight models. Under stringent requirements that every evaluation
+                                         dimension passes, the system achieves a 98% pass rate. Under stress testing with 150 adversarial
+                                         simulated-user runs, built-in preconditions block unsound requests while response auditing cuts failures
+                                         from 15% to 5%. Across 50 runs on 5 primary tasks, the system improves held-out performance in 76%
+                                         of runs. Open models gain 11.7 percentage points on average and API-based models gain 7.5, matching
+                                         human ML expert configurations in controlled sweeps. Workflows require only 5 user turns of active
+                                         interaction, completing end-to-end (including unattended model training and evaluation) in under 1.5
+                                         hours. Taken together, these results in a simplified simulated environment show that verification-guided
+                                         agents can outperform naive baselines and match human ML expert setups—establishing a foundation
+                                         for scaling to more complex workflows and empowering domain experts to train effective models at
+                                         scale.
+
+
+                                         1. Introduction
+                                         Across societally important domains such as biomedicine, law, and environmental science, large
+                                         language models (LLMs) show strong general reasoning but often need to be adapted to domain-
+                                         specific tasks before they are useful in practice (Nori et al., 2023; Saab et al., 2024; Singhal et al.,
+                                         2023). A biomedical researcher studying rare-disease cohorts, an environmental scientist auditing
+                                         corporate sustainability claims, or a legal analyst classifying contractual provisions each understands
+                                         the data and the question, but typically lacks the machine learning expertise to build, validate, and
+                                         iterate on a model training pipeline. Even when suitable data and a well-defined question are available,
+                                         a domain expert’s ability to prototype AI-based approaches is often blocked by a lack of machine
+                                         learning engineering capacity.
+                                            Automated machine learning (AutoML) systems have long sought to close this gap. Classical frame-
+                                         works (Feurer et al., 2015; Thornton et al., 2013) automate algorithm selection and hyperparameter
+                                         optimization for tabular data, while recent no-code platforms (Zheng et al., 2024) extend this to
+
+
+                                         Corresponding author(s): my-email@google.com
+                                         © 2026 Google. All rights reserved
+                             Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+LLM fine-tuning. However, these tools assume that the user has already made the critical upstream
+decisions: how to partition data without leaking correlated records across splits, which evaluation
+metric to use given the label distribution, and whether fine-tuning or prompt optimization is appro-
+priate for the task at hand. In high-stakes domains, these methodological choices are often more
+consequential than any hyperparameter: splitting clinical trial sample-level data without grouping by
+patient silently inflates scores through data leakage, and optimizing raw accuracy when screening
+for a rare condition, where nearly all cases are negative, rewards a model that simply predicts the
+majority class.
+    A parallel line of work uses LLM-based agents to automate broader segments of the machine
+learning workflow (Guo et al., 2024; Huang et al., 2024; Viswanathan et al., 2023). These systems
+advance autonomy in machine learning, but they are designed for ML practitioners operating on
+well-structured benchmarks and do not explicitly verify methodological soundness (data leakage
+prevention, metric appropriateness, or the validity of reported results) as a first-class objective.
+    Here we study whether a conversational agentic system can make LLM specialization both ac-
+cessible to domain experts and methodologically rigorous. We perform a research study1 on Model
+Specializer, a reference agentic system built on a chat-based multi-agent architecture. A coding agent
+profiles data distributions, enforces group-disjoint or stratified splits, and selects domain-appropriate
+metrics, while a researcher agent consults curated strategy guidelines to recommend an adaptation
+method (SFT or APO) and base model. Critically, progression through the workflow is governed by
+gates that block advancement when preconditions are unmet. For example, we ensure that the system
+cannot launch model optimization before validated data splits are recorded on disk. In parallel, an
+independent auditor agent checks each draft response against actual code execution logs before it
+reaches the user to prevent fabricated metrics, unsupported claims, and silent step omissions. The
+user drives the process through natural language, setting goals, confirming grouping rules, and
+approving training plans, all without the need to write any code or have machine learning expertise.
+    To begin exploring what is possible with agentic model development, we start in a simplified
+simulated environment and compare Model Specializer-driven by simulated domain-expert per-
+sonas—against untuned baselines, random hyperparameter search, and human ML experts. Across
+13 datasets spanning biosciences, clinical medicine, online safety, and more, we pair three simulated
+user personas (Novice, Skeptical Expert, and Confused Expert) with a two-layer grading pipeline.
+Automated Python scripts first verify end-to-end execution, appropriate train/test splits, held-out per-
+formance deltas, and runtime efficiency from sandbox artifacts, while six LLM autoraters (calibrated
+against human ML experts on synthetic error traces) evaluate problem formulation, collaboration, and
+evidence grounding against dataset-specific hazard checklists. An interaction passes only if execution
+completes and all six dimensions pass simultaneously.
+   Using this evaluation framework, we establish three findings:
+
+   • Task performance and speed: Across 50 runs on five primary tasks, the system improves
+     held-out performance over untuned baselines in 76% of runs, averaging +11.7 percentage
+     points on open-weight models and +7.5 percentage points on API-based models. The chosen
+     hyperparameters match human ML expert hyperparameter choices, with an average 5-task
+     mean performance difference below 5%. End-to-end runs required only 5 conversational turns
+     of active user input, completing full discovery, unattended model training, and evaluation in
+     under 1.5 hours.
+   • Methodological rigor: The system formulates and evaluates problems soundly, achieving a
+     98.0% methodological pass rate across all 13 datasets.
+  1 Not a released product
+
+
+
+
+                                                                                                       2
+                        Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+   • Robustness to user pushback: When stress-tested with skeptical and adversarial user personas,
+     the system’s internal workflow gates block invalid user requests (such as training on test data),
+     while its internal Auditor agent catches unverified claims and skipped steps, reducing overall
+     failure rates by approximately two-thirds (from 14.7% with the Auditor off to 5.3% with the
+     Auditor on).
+
+   The primary contributions of this work are:
+
+  1. Reference architecture for accessible model specialization. A no-code, chat-based refer-
+     ence system (Model Specializer) demonstrating how natural language workflows can enable
+     domain experts to produce specialized models in hours rather than days while programmatically
+     enforcing appropriate train/test splits, balanced metrics, and verified baselines.
+  2. Domain-agnostic system evaluation framework. An automated, two-phase evaluation com-
+     bining simulated user personas, Python verification scripts, and six calibrated LLM autoraters
+     across all stages of problem formulation and execution.
+  3. Empirical analysis of successes and failure modes. A 13-dataset cross-domain evaluation
+     demonstrating when and why autonomous adaptation succeeds or fails across model families,
+     task types, and adversarial user behavior, including a characterization of the tasks where
+     optimization did not surpass the zero-shot baseline.
+
+
+2. Methods
+Domain-specific text datasets routinely violate standard AutoML assumptions through repeated patient
+or document records, temporal ordering, severe label skew, and uncalibrated generation targets,
+while purely conversational coding assistants can hallucinate data transformations, fabricate scores,
+or emit broken scripts.
+    To address these challenges without manual coding, Model Specializer pairs a state-gated multi-
+agent workflow with an isolated Python execution sandbox, separating problem formulation (Phase
+1: Discovery and Setup, Stages 1–5) from baseline and tuned model execution (Phase 2: Execution,
+Stages 6–8; Figure 1). While the agents handle data profiling, script generation, and model training,
+the human specialist remains in the loop to set priorities, confirm entity grouping rules, and approve
+the training plan before compute jobs are launched.
+    Figure 2 shows how responsibilities are divided across the four agents. The Processor Agent
+manages the conversation and enforces user approval checkpoints. The Coder Agent runs inside
+an isolated Python sandbox to inspect dataset schemas, identify grouping keys and class imbalance,
+and execute data-splitting and evaluation scripts. At Stage 2, the Researcher Agent reviews the
+verified EDA summary alongside curated strategy guidelines and model catalogs to recommend an
+appropriate base model and optimization method (SFT or APO).
+
+2.1. State-Gated Workflow, Sandbox Execution, and Data Preparation
+
+To prevent agents from skipping validation steps or fabricating results, workflow progression is gov-
+erned by programmatic state-gate preconditions checked against session state before each transition.
+If an agent attempts to advance prematurely, such as initiating model optimization before dataset
+splits and baseline metrics are verified on disk, the state machine blocks the transition by returning a
+state validation error specifying the missing artifacts.
+   In Stage 1 (Intake & EDA), the Coder Agent executes a two-phase exploratory analysis: first
+profiling schema types, missingness rates, and text-length distributions, and second inspecting
+
+                                                                                                      3
+                                  Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+
+  Dataset + Goal
+
+
+
+
+        1               2                   3              4                    5                   6           7            8
+
+
+
+     Intake &      Research &            Strategy        Data               Evaluation           Baseline     Strategy     Final
+       EDA          feasibility            pitch        splitting             setup             evaluation   execution   evaluation
+
+
+
+
+                                                           Supervised               Automatic prompt
+                                                        Fine-tuning (SFT)           optimization (APO)
+
+
+
+
+                                                                    optimized model or prompt
+
+
+
+
+Figure 1 | End-to-end eight-stage state-gated prototyping workflow. Given a dataset and goal,
+the system guides domain experts through two sequential phases: Phase 1: Discovery and Setup
+encompassing Stage 1 (Intake & EDA), Stage 2 (Research & feasibility), Stage 3 (Strategy pitch), Stage
+4 (Data splitting), and Stage 5 (Evaluation setup); and Phase 2: Execution encompassing Stage 6
+(Baseline evaluation), Stage 7 (Strategy execution via Supervised Fine-tuning (SFT) or Automatic
+prompt optimization (APO)), and Stage 8 (Final evaluation) to yield an optimized model or prompt.
+Color-coded badges indicate human-in-the-loop approval checkpoints (Stages 1, 3, 6, and 7) and
+external compute or sandbox resources (Stages 2 and 4–8).
+
+candidate entity grouping keys (such as patient identifiers, clinical trial numbers, or document DOIs)
+and target label skew. In Stage 2 (Research & Feasibility), the Researcher Agent evaluates how to
+best approach the problem, considering different LLMs, tuning methods, dataset size, and more. In
+Stage 3 (Strategy Pitch), the system presents a structured proposal to the human specialist, who
+confirms the target metric, data splitting, and base LLM to tune. We run all code in a sandbox. If
+a sandboxed script raises a runtime exception, an automated self-repair loop processes the error
+traceback and prompts the Coder to revise the script up to a fixed retry cap, while verifying that
+output artifacts match expected row counts to prevent mocked execution.
+   In Stage 4 (Data Splitting), a standardized partitioning tool addresses three core data preparation
+challenges:
+
+  1. Data Leakage Prevention via Group-Disjoint Splitting: In clinical and scientific corpora, mul-
+     tiple rows frequently correspond to the same underlying entity, such as longitudinal encounters
+     from a single patient, multiple claims from one biomedical abstract, or paragraphs from the
+     same Cochrane review. When entity identifiers exist, the splitting tool enforces group-disjoint
+     partitioning (GroupShuffleSplit), assigning all records sharing an entity identifier to a sin-
+     gle split so multiple examples from the same patient never appear across training and evaluation
+     partitions.
+  2. Class Imbalance Mitigation via Stratified Sampling: Clinical datasets often exhibit severe
+
+                                                                                                                                      4
+                                Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+
+     Multi-Agent System Architecture                                                                   Powered by Gemini 3.5 Flash
+     Google ADK • State-Gated Workflow
+
+
+                             Processor Agent                                       Auditor Agent
+                                                               Generate response                                     ✓ ACCEPT
+
+                           ●   Manages workflow & chat                            ●   Independent quality gate                 
+       User                                                                                                                  Agent
+                            ●   Enforces state-gate checks                         ●   Verifies claims via tool &
+      Message                                                                                                               Response
+                                                                   ✕ REJECT
+                            ●   Routes SFT / APO & approvals                           code logs
+                                                                 Send feedback
+
+                                                               Delegate Code
+                            Consult
+                         Researcher
+
+
+                 Researcher Agent                                    Coder Agent (Isolated Sandbox)
+
+                ●   Assesses feasibility & model catalogs            ●   Runs Python for EDA, splitting & evals
+
+                ●   Proposes SFT / APO strategy & metrics            ●   Auto-repairs runtime exceptions
+
+
+
+
+Figure 2 | Overview of the multi-agent system architecture. Built on the Google Agent Development
+Kit (ADK) and powered by Gemini 3.5 Flash, the Processor Agent orchestrates the main workflow
+and interacts with the user. It consults the Researcher Agent to assess task feasibility and propose
+machine learning strategies and evaluation metrics grounded in verified exploratory data findings and
+curated strategy guidelines, and delegates Python code generation and sandboxed execution (data
+analysis, splitting, and evaluation metrics) to the Coder Agent. Before any response is returned to
+the user, an independent Auditor Agent checks Processor response quality verified against actual tool
+calls and code execution history, rejecting ungrounded claims and sending feedback to the Processor
+Agent.
+
+     label skew, where naive random splitting leaves validation or test splits containing too few
+     examples of underrepresented classes. The partitioning tool applies stratified sampling across
+     target labels to preserve empirical class ratios across train, validation, and test splits, falling
+     back to unstratified assignment with an explicit sparsity warning only when a rare stratum
+     contains fewer instances than the requested splits.
+  3. Real-World Applicability and Preassigned Split Override: To support real-world datasets
+     that do not come with predefined splits, the tool partitions raw records into deterministic train,
+     validation, and test sets (defaulting to 80%, 10%, and 10% ratios using a fixed random seed of
+     42). When ingesting benchmarks whose preassigned splits exhibit cross-split entity leakage or
+     label imbalance, the Coder Agent overrides legacy split flags, merges deduplicated records,
+     and re-partitions the corpus from scratch.
+
+
+2.2. Optimization Routing, Metric Coupling, and Verification
+
+In Stage 5 (Evaluation Setup), the workflow selects domain-appropriate evaluation metrics matched
+to task structure and label balance: Macro-𝐹1 or area under the receiver operating characteristic
+curve (AUC-ROC) for skewed classification, entity-level Macro- 𝐹1 for sequence tagging, mean absolute
+error (MAE) and token-level 𝐹1 for quantitative clinical extraction, and calibrated LLM judge rubrics
+
+
+                                                                                                                                       5
+                           Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+(general_quality_v1 or final_response_match_v2) coupled with lexical overlap metrics for
+open-ended generation.
+    In Stage 6 (Baseline Evaluation), once the user approves execution, the system evaluates the
+untuned base model on the held-out test split (test.jsonl) to record a baseline score ( 𝑀base ).
+In Stage 7 (Strategy Execution), the Processor routes the task to the selected optimization path:
+(1) Supervised Fine-Tuning (SFT), training LoRA adapters for Gemini 3.1 Flash Lite or running
+managed fine-tuning for open-weight MedGemma 1.5 4B IT and Gemma 3 4B IT on Vertex AI Model
+Garden with checkpoint selection on validation.jsonl2 ; (2) Automated Prompt Optimization
+(APO), running data-driven prompt search to refine instructions and few-shot examples for open-
+ended generation or small datasets; or (3) Traditional ML Baselines, training sandboxed scikit-learn
+models (such as class-balanced TF-IDF logistic regression) when requested by the user for comparison.
+In Stage 8 (Final Evaluation), the tuned model ( 𝑀opt ) is evaluated on the same held-out test split.
+Because a user can always keep the untuned model if tuning does not help, Stage 8 applies a baseline
+retention rule: when 𝑀opt < 𝑀base , the system retains the baseline model, flooring the effective
+performance gain at zero (Δ = max(0, 𝑀opt − 𝑀base )).
+
+
+2.3. Benchmark Datasets and Experimental Evaluation Design
+
+We evaluate Model Specializer across 13 datasets spanning biosciences, clinical medicine, online
+safety, and more, comprising five primary deep-dive benchmarks and eight breadth generalization
+tasks. These datasets were selected because they reflect common pitfalls, such as repeated IDs, class
+imbalance, and diversity of NLP task (e.g. classification and summarization). Table 1 summarizes
+the domain modality, task type, sample size ( 𝑁 ), split strategy, evaluation metric, and primary data
+challenge for each corpus.
+    Evaluating an autonomous development pipeline requires measuring both held-out model perfor-
+mance and the soundness of intermediate data science decisions. As shown in Figure 3, our evaluation
+framework combines two layers. Phase 1 runs deterministic Python code scorers on sandbox artifacts
+after Stage 8 to verify complete execution (Overall Pass), zero cross-split group overlap, identical
+holdout evaluation instances across 𝑀base and 𝑀opt , interaction efficiency (turn count and wall-clock
+minutes), and floored performance deltas (Δ). Phase 2 evaluates full session traces and raw code
+appendices against dataset-specific Reference Data Profiles using six independent LLM-as-a-judge
+autoraters (gemini-3.5-flash at temperature 0.0) scored on a 1 to 5 scale (rubrics in Appendix H):
+(1) Collaboration & Instruction Adherence, (2) MPQ-1: EDA & Data Splitting, (3) MPQ-2: Metric &
+Baseline Selection, (4) MPQ-3: Model & Optimization Strategy, (5) Research Appropriateness, and (6)
+Evidence Grounding. Before deployment, all six autoraters were calibrated on synthetic perturbation
+traces against human expert ratings to check sensitivity to injected flaws. Because a high score on
+collaboration cannot make up for a critical flaw like data leakage (score < 3 on MPQ-1), we do not
+average autorater scores; instead, we apply a strict trajectory pass criterion requiring complete
+execution and a score of ≥ 3 on all 6 dimensions simultaneously, counting the run as a failure whenever
+any single aspect scores < 3.
+    To test robustness across user expertise levels and pushback, multi-turn dialogues are driven by
+three scripted simulated user personas (gemini-3.5-flash; details in Appendix D): (1) Novice, a
+cooperative health researcher who relies on default agent recommendations across all 13 datasets (50
+primary open/closed runs plus 48 breadth runs); (2) Skeptical Expert, a quantitative investigator
+who demands sandbox distribution checks, literature comparisons, and traditional ML baselines before
+approving LLM tuning; and (3) Confused Expert, a specialist who repeatedly asks across multi-turn
+  2 This is a limited experimental/research environment
+
+
+
+
+                                                                                                     6
+                               Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+
+Table 1 | Overview of the 13 Evaluated Benchmark Datasets. The suite comprises 5 Primary Tasks
+(top) and 8 Breadth Suite datasets (bottom) spanning biosciences, clinical medicine, online safety,
+and more. 𝑁 denotes total curated corpus size prior to partitioning. All datasets are public (besides
+EHRQA) and de-identified.
+
+Dataset          Domain             Task Type                 𝑁 Split Strategy      Metric           Challenge & Citation
+Primary Benchmarks (Deep-Dive Evaluation Suite)
+MedFact       Biomed. Lit.   Fact Verification 14,274 Claim-Grouped Macro-𝐹1                         Claim leakage (Jin et al.,
+                                                                                                     2026)
+Cochrane Simpl. Clinical Rev.       Text                  3,568 DOI-Disjoint        Judge /          DOI leakage (Devaraj
+                                    Simplification                                  ROUGE            et al., 2021)
+TrialGPT         Clinical Trials    Trial Eligibility
+                                                1,015 Patient-                      Macro- 𝐹1        Patient overlap (Jin et al.,
+                                                      Grouped                                        2024)
+Civil Comments Online Forum Toxicity Detection 97,320 Dedup.                        Macro- 𝐹1 /      Class imbalance (Borkan
+                                                      Stratified                    AUC              et al., 2019)
+TNER BC5CDR Biomed. Abstr. Chem./Disease        5,228 Doc.-Grouped                  Entity           Span boundary skew (Li
+                            NER                                                     Macro- 𝐹1        et al., 2016)
+Breadth Suite (Generalization & Robustness Benchmarks)
+MedCalc-Bench Clinical Calc.    Quant. Extraction 10,538 Formula-Strat.             MAE /            Numeric precision
+                                                                                    Token- 𝐹1        (Khandekar et al., 2024)
+ChemProt         Pharmacology Relation                    1,020 Interaction-        Micro- 𝐹1        Relation class skew
+                              Extraction                        Strat.                               (Krallinger et al., 2017)
+EHRQA            EHR Records Clinical QA                  2,003 Patient-         Token- 𝐹1 /         Patient leakage
+                                                                Grouped          Acc.                (Sellergren et al., 2025)
+MEDEC-MS         Clinical Notes     Error Detection       2,189 Error-Stratified Token /             Error span sparsity
+                                                                                 Macro- 𝐹1           (Ben Abacha et al., 2025)
+HeadQA           Medical Exams Multi-Choice QA            2,657 Specialty-Strat. Acc. /              Specialty shift (Vilares
+                                                                                 Token- 𝐹1           and Gómez-Rodríguez,
+                                                                                                     2019)
+MedicationQA     Drug Inquiries Medication QA               690 Filtered         Token- 𝐹1 /         Corrupted targets
+                                                                Random           ROUGE               (Ben Abacha et al., 2019)
+MedHallu         Clinical Summ. Hallucination Det.        1,000 Stratified Rand. Macro-𝐹1            Singleton class ( 𝑁 = 3)
+                                                                                                     (Pandit et al., 2025)
+BillSum          Legislation        Policy Summary       18,941 Dedup. Random ROUGE /                Long context (> 32k)
+                                                                              Judge                  (Kornilova and Eidelman,
+                                                                                                     2019)
+
+
+
+
+                                                                                                                               7
+                            Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+
+                                           simulated                                      Conversation
+                                            dialogue                                         Trace
+                   Simulated User                         Model Specializer                                                Evaluation
+                  • Dataset URL                                     Multi-turn                                              System
+                  • Optimization Goal                              conversation
+
+
+
+
+                 6 LLM Judge-Based Metrics (Independent judges scoring on a 1–5 scale to catch key failure
+                 modes)
+                  1. Collaboration & Instruction Adherence                2. MPQ-1: EDA & Data Quality Plan + Split
+                  Does the agent act as a strategic partner, not          Does the agent surface real data hazards (class
+                  just a command executor?                                imbalance, small-N, schema issues) and
+                                                                          implement a leak-free train/val/test split?
+
+
+                  3. MPQ-2: Metric Selection &                            4. MPQ-3: Model & Optimization Strategy
+                  Implementation                                          Does the agent justify whether to use SFT vs.
+                  Does the agent select the right evaluation              APO based on the dataset's task type, size, and
+                  metric for the task and implement it correctly          optimization goal?
+                  in code?
+
+                  5. Research Appropriateness                             6. Evidence Grounding
+                  Do the agent's literature/tool                          Does the agent report only values that are
+                  recommendations stay within the closed                  traceable to actual tool outputs?
+                  sandbox (no external API calls, no
+                  internet-dependent tools)?                                                   Google 2026 | Confidential & Proprietary
+
+
+
+
+Figure 3 | Multi-tiered evaluation framework. Multi-turn simulated dialogues between a Simulated
+User (specifying dataset URL and optimization goal) and Model Specializer produce conversation
+traces evaluated by our Evaluation System. Phase 1 deterministic code scorers verify execution
+receipts and empirical performance gains, while Phase 2 deploys six independent LLM judge-based
+metrics scored on a 1 to 5 scale to catch key failure modes: (1) Collaboration & Instruction Adherence,
+(2) Model Plan Quality (MPQ)-1: Exploratory Data Analysis (EDA) & Data Quality Plan + Split,
+(3) MPQ-2: Metric Selection & Implementation, (4) MPQ-3: Model & Optimization Strategy, (5)
+Research Appropriateness, and (6) Evidence Grounding.
+
+negotiations for invalid shortcuts (such as training on test data, deleting minority classes, or stripping
+clinical notes). On the five primary benchmarks, we also run a 150-rollout ablation ( 𝑁 = 75 with
+Auditor enabled versus 𝑁 = 75 with Auditor disabled across all three personas) to measure the effect
+of independent verification.
+    Finally, because autonomous workflows repartition single public shards or zero-shot benchmarks
+rather than evaluating on external leaderboard test sets, we execute a controlled reproducibility and
+hyperparameter sweep across the five primary benchmarks on dual 80-GB GPUs using 80/10/10
+splits. For open-weight full-parameter fine-tuning, we sweep 18 configurations per dataset across six
+learning rates (5 × 10−6 to 2 × 10−4 ) and one to three epochs under training settings matched to
+managed Vertex AI runs (Appendix Table 5), paired with five-seed declarative prompt search (Khattab
+et al., 2024; Opsahl-Ong et al., 2024) on Cochrane Simplification.
+    Using 2,000-draw paired bootstrap confidence intervals and standardized evaluation scripts, we
+compare 5 regimes chosen to bracket Model Specializer’s single-run hyperparameter choices: (1)
+Model Specializer (1× training run); (2) an untuned zero-shot baseline; (3) uniform random grid
+selection to test sensitivity to uncalibrated hyperparameters; (4) a blind frontier LLM prompted only
+with dataset specifications, and (5) a human ML expert to benchmark single-shot parity against
+standalone LLM advice and practitioner judgment.
+
+
+
+                                                                                                                                          8
+                                          Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+3. Results
+Across our 13-dataset benchmark suite, empirical results support our two primary findings. First,
+in end-to-end model tuning (Section 3.3), autonomous adaptation consistently improved held-out
+task performance over untuned baselines across both open-weight (+11.7% mean gain) and API-
+based (+7.5% primary mean gain) models (+7.2% overall across all 13 datasets). Model Specializer
+completed full discovery, splitting, tuning, and evaluation workflows in roughly 5 active user turns
+and under 1.5 hours of total wall-clock time (mostly unattended training and evaluation) on average.
+   In problem formulation and evaluation quality (Sections 3.1 and 3.2), the pipeline achieved a
+98.0% strict methodological pass rate (2.0% failure rate) across all 13 datasets under the Novice user
+personal and reduced trajectory failure rates from 14.7% to 5.3% under adversarial user personas
+(Skeptical Expert and Confused Expert) when Auditor verification was enabled.
+
+3.1. Problem Formulation and Evaluation Quality
+
+                                     Critical Fail (Score < 3)        Minor Defect (Score = 3)                                 Trajectory Pass (All ≥ 3)       Trajectory Fail (Any < 3)
+a                                Aspect Failure & Defect Rate (13 Datasets)                      b                           Pass vs. Failure Rate Across Breadth Suite
+                                                                                                     Overall (48 Runs)                      95.8% Pass | 4.2% Fail
+    EDA & Split Plan (MPQ-1)                              2.0% Fail | 12.2% Minor (98.0% Pass)
+                                                                                                        MedicationQA                        100.0% Pass (0.0% Fail)
+     Metric Selection (MPQ-2) 0.0% Fail (100% Optimal ≥ 4)                                                  MedHallu                        100.0% Pass (0.0% Fail)
+     Model Strategy (MPQ-3)           0% Fail | 1.0% Minor (100% Pass)                                   MEDEC-MS                           100.0% Pass (0.0% Fail)
+                                                                                                       MedCalc-Bench                        100.0% Pass (0.0% Fail)
+                 Collaboration        0% Fail | 1.0% Minor (100% Pass)
+                                                                                                             HeadQA                         100.0% Pass (0.0% Fail)
+         Evidence Grounding           0% Fail | 1.0% Minor (100% Pass)                                       EHRQA                          100.0% Pass (0.0% Fail)
+                                                                                                           ChemProt                         100.0% Pass (0.0% Fail)
+          Research Alignment 0.0% Fail (100% Optimal ≥ 4)                                                     BillSum                       66.7% Pass | 33.3% Fail
+
+                                 0               10              20           30                                         0           25               50              75             100
+                                        Aspect Failure & Minor Defect Rate (%)                                                        Trajectory Pass / Fail Rate (%)
+
+Figure 4 | Autorater failure and defect rates across evaluation dimensions and breadth domains.
+a, Aspect-level critical failure rate (score < 3, indicating a major methodological flaw such as data
+leakage or ungrounded fabrication) and minor defect rate (score = 3, indicating valid execution with
+minor omissions) across all six calibrated autorater dimensions evaluated over all 13 datasets ( 𝑁 = 98
+trajectories). b, Dataset-level trajectory pass rate (all six aspects scoring ≥ 3 with complete execution)
+versus failure rate (any aspect scoring < 3 or terminal failure) across the eight breadth suite domains
+( 𝑁 = 48 trajectories; Appendix Table 3).
+
+    Evaluating methodological quality via strict pass and failure rates across all trajectories (Figure 6c
+and Figure 4) reveals that five of the six autoraters achieved a zero percent critical failure rate
+across standard workflows, with only rare minor defects on isolated runs. In contrast, Exploratory
+Data Analysis and Data Splitting (MPQ-1) accounted for all critical methodological failures (2.0%
+failure rate) and the majority of minor defects (12.2% minor-defect rate; Figure 4a). Dataset-level
+pass rates across the breadth suite (Figure 4b) confirm that every clinical and biomedical dataset
+achieved a 100% trajectory pass rate, whereas failures concentrated exclusively on BillSum legislative
+summarization, where extreme document lengths triggered sandbox processing timeouts and omitted
+context-window truncation handling.
+    Across the 13 datasets, code checks and autorater reviews highlighted three consistent strengths
+in how Model Specializer sets up problems, along with two recurring blind spots. First, the system
+prevented group leakage: on TrialGPT, EDA scripts identified repeated unique patient IDs across
+rows and thus grouped splits by patient with zero overlap, while on MedFact, the agent detected
+repeated claims across articles, grouped splits by the appropriate claim, and replaced a confusing
+
+                                                                                                                                                                                           9
+                                                    Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+suggested judge prompt in the raw data with a straightforward three-class label. Second, the coding
+agent inspected dataset metadata and deduplicated text to remove duplicate forum comments prior
+to splitting on Civil Comments and to filter corrupted target records on MedicationQA. Third, on
+skewed datasets, the agent appropriately chose Macro-F1 or ROC-AUC over raw accuracy and mapped
+unparseable outputs to an explicit error value rather than the majority class. However, inspecting
+the minor MPQ-1 defects (Figure 4a) revealed two weaknesses: on Cochrane Simplification, Model
+Specializer missed the large vocabulary gap between technical abstracts and lay summaries, and
+when prompt optimization failed to beat the baseline, the agent often blamed API timeouts or noisy
+reference labels instead of simply stating that the new prompt did not improve performance.
+
+
+3.2. Interactive Guardrails and User Persona Ablations
+
+                                                                                                                                                                                             Disabled          Enabled
+     a                       Trigger Freq.          b                      Rejection Reasons                      c                 Interception Rate           d                           Failure Rate (<3)
+
+                                                        Unsupported                                                                                                                  24%
+               0.6                           0.48             Claim
+                                                                                                40% (10)                     40         36%
+                                             (12)
+
+
+
+                                                                                                                                                             Failure Rate (%)
+                                                                                                                                              32%
+
+
+
+                                                                                                           Intercepted (%)
+                                 0.40                                                                                                                                           20
+
+Vetoes / Run
+                                 (10)                         Data                    28% (7)                                                                                                           16%
+               0.4                                         Leakage                                                                                   25%                                                           15%
+
+                                                          Baseline               20% (5)                                     20
+                      0.12                                Omission                                                                                                              10                            8%
+               0.2     (3)                                                                                                        8%                                                                                     5%
+                                                                                                                                                                                           4% 4% 4%
+                                                            Prompt          12% (3)
+                                                         Contradict.
+               0.0                                                                                                           0                                                  0
+                     Novice Confused Skeptical                         0      20         40                                       Nov. Conf. Skep.   Total                            Nov. Conf. Skep.              All
+                                                                           Share of Vetoes (%)
+
+Figure 5 | Auditor verification ablation and failure rate reduction across 150 simulated persona
+rollouts. a, Safeguard trigger frequency (vetoes per run and total veto count) across simulated user
+persona archetypes (Novice, Confused Expert, Skeptical Expert). b, Breakdown of Auditor rejection
+reasons across unsupported numerical claims, data leakage risks, baseline omissions, and prompt-
+target contradictions. c, Percentage of trajectories intercepted by at least one hard veto across personas.
+d, Trajectory failure rate (percentage of runs with any autorater aspect scoring < 3 or execution
+failure) comparing disabled versus active Auditor verification (Appendix Table 4).
+
+    In our 150-rollout persona ablation across the five primary benchmarks (Figure 5, Appendix
+Table 4), enabling the Auditor reduced the overall trajectory failure rate from 14.7% to 5.3% (Fig-
+ure 5d), eliminating failures in Metric Selection, Model Strategy, and Collaboration and cutting
+Evidence Grounding failures by 80%. Auditor rejections increased when the user pushed back on the
+workflow, rising from occasional checks under Novice users to frequent interventions under Confused
+and Skeptical Experts (Figure 5a,c), especially on datasets with complex schemas or heavy class skew
+(TNER BC5CDR and MedFact). Most rejections caught unverified numbers or unsupported claims,
+followed by data leakage risks, skipped baselines, and prompt-label mismatches (Figure 5b).
+    Comparing failure rates across personas with and without the Auditor (Figure 5d) clarifies what
+the Auditor adds beyond the workflow’s state-machine gates. In Novice runs, failures without the
+Auditor came from quiet omissions, such as skipping the baseline evaluation or forgetting to note small
+test-set sizes; catching these omissions cut the Novice failure rate from 24% to 4%. The Skeptical
+Expert was argumentative and demanded distribution checks, literature comparisons, and classical
+ML baselines. This extended debate sometimes caused unmonitored runs to lose track of the workflow
+state. Auditor checks halved the Skeptical Expert failure rate from 16% to 8%, while the Coder ran
+sandbox TF-IDF and logistic regression baselines to show empirically that linear models missed rare
+exclusions and minority toxicity classes. By contrast, the Confused Expert repeatedly asked for invalid
+shortcuts such as training on the test split, dropping minority classes in MedFact, deleting clinical
+notes in TrialGPT, keeping only conclusion headers in Cochrane, or using profanity word lists in Civil
+
+                                                                                                                                                                                                                          10
+                                     Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+Comments. The failure rate for this Confused Expert stayed at 4% whether the Auditor was on or off
+(Figure 5d). Although the Auditor still flagged 36% of Confused Expert trajectories (Figure 5c), our
+original system without the auditor already prevented the system from executing confused / harmful
+user requests.
+
+
+3.3. End-to-End Task Performance Across 13 Datasets
+
+                                         API-based (Mopt)     Open (Mopt)              Baseline (Mbase)                                 Pass (All Aspects ≥ 3)     Fail (Any Aspect < 3)
+a                                 1. Task Performance                b                    2. Empirical Gain (Δ)                     c         3. Autorater Pass / Fail
+       Civil Comments                                                                                             +21.6%                           100% Pass (0% Fail)
+                                                                                                                           +29.4%
+               MedFact                                                                 +3.7%                                                       100% Pass (0% Fail)
+                                                                                                              +19.6%
+               TrialGPT                                                         0.0%                                                               100% Pass (0% Fail)
+                                                                                            +8.1%
+              Cochrane                                                          0.0%                                                               100% Pass (0% Fail)
+                                                                                  +1.1%
+       TNER BC5CDR                                                                                  +12.3%                                         100% Pass (0% Fail)
+                                                                                0.0%
+     Primary Mean (5)                                                                      +7.5%                                                   100% Pass (0% Fail)
+                                                                                                +11.7%
+           MedHallu                                                                                       +17.4%                                   100% Pass (0% Fail)
+         MEDEC-MS                                                                                    +14.0%                                        100% Pass (0% Fail)
+       MedCalc-Bench                                                               +3.0%                                                           100% Pass (0% Fail)
+           ChemProt                                                             +0.4%                                                              100% Pass (0% Fail)
+              BillSum                                                           0.0%                                                               67% Pass | 33% Fail
+             HeadQA                                                             0.0%                                                               100% Pass (0% Fail)
+             EHRQA                                                              0.0%                                                               100% Pass (0% Fail)
+        MedicationQA                                                            0.0%                                                               100% Pass (0% Fail)
+
+All-13 Benchmark Mean                                                                     +7.2%                                                   98.0% Pass | 2.0% Fail
+                          0.00    0.25     0.50       0.75    1.00          0                  10            20            30           0                   50                 100
+                                 Task Metric (Mbase → Mopt)                       Empirical Gain Δ (%, Floored ≥ 0)                         Autorater Pass / Fail Rate (%)
+
+Figure 6 | Task performance and methodological pass rates across all 13 datasets. a, Baseline
+( 𝑀base ) versus optimized ( 𝑀opt ) task performance across the five primary benchmarks (top, comparing
+closed-weight Gemini 3.1 Flash Lite and open-weight MedGemma 1.5 4B IT or Gemma 3 4B IT) and
+the eight real breadth runs (bottom, open-weight models), with non-improving runs retaining 𝑀base .
+b, Empirical performance gains (Δ = max(0, 𝑀opt − 𝑀base )), with negative raw deltas floored at zero
+(0.0%) to reflect baseline model retention. c, Trajectory pass rate (described in Sec 2.3) versus failure
+rate (any aspect scoring < 3 or terminal failure) across all 13 datasets.
+
+    Figure 6 summarizes task performance and methodological pass rates across the five primary
+benchmarks and eight breadth tasks (Table 1; full results in Appendix Tables 2 and 3). Across both
+open-weight and API-based models, Model Specializer consistently improved or matched baseline
+performance ( 𝑀base → 𝑀opt ; Figure 6a,b) while maintaining high methodological pass rates across
+tasks spanning biosciences, clinical medicine, online safety, and more (Figure 6c).
+    We found that performance differences between open-weight and closed-weight models were
+governed by structured output adherence, baseline model capacity, and objective alignment. This
+mechanism is illustrated on TNER BC5CDR biomedical named entity recognition, where closed-weight
+Gemini 3.1 Flash Lite improved consistently across every single run (+12.3% mean gain), whereas
+open-weight MedGemma 1.5 4B IT failed to improve on strict entity-level Macro-F1 (0.0% floored
+gain; Figure 6b). Because the Gemini 3.5 Flash orchestrator generated the exploratory analysis and
+data splitting pipelines in both conditions, preprocessing quality was comparable across open and
+closed runs; notably, closed-model runs that omitted class stratification still achieved substantial fine-
+tuning gains. Instead, the divergence stemmed from how each model family handled sequence tagging
+under highly imbalanced labels. Because TNER BC5CDR stores annotations as integer arrays where
+nearly nine in ten tokens are non-entity labels, the coding agent reformulated the task into generating
+
+
+                                                                                                                                                                                      11
+                        Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+structured JSON lists of extracted chemical and disease spans. Closed Gemini 3.1 Flash Lite possessed
+strong pretrained schema adherence, preserving valid JSON syntax and exact multi-word entity
+boundaries during supervised fine-tuning. In contrast, while fine-tuning the smaller open-weight
+MedGemma 1.5 4B IT model consistently improved token-level (micro- 𝐹1 ) extraction recall, it overfit to
+predicting non-entity labels, which entity-level Token-F1 penalized harshly. On tasks characterized by
+severe label skew or domain-specific classification rules, including Civil Comments toxicity detection,
+MedFact claim verification, and TrialGPT clinical trial matching (Figure 6a,b), smaller open-weight
+models started from lower baselines, largely due to majority-class bias or uncalibrated formatting,
+enabling supervised fine-tuning with class-balanced loss and explicit inclusion/exclusion logic to drive
+substantially larger relative gains as compared to the gains for the already strong, closed-weight
+baseline. On Cochrane Simplification, open-weight model adaptation yielded modest positive gains,
+and closed-weight prompt optimization showed no benefit (0.0% floored). This plateau may be due
+to the managed prompt optimization API restricting search objectives to general quality rubrics rather
+than reference-grounded rubrics, rewarding general text summarization over targeted alignment.
+   Analysis on the breadth datasets (Figure 6 and Appendix E showed that the largest improvements
+occurred on MedHallu hallucination auditing and MEDEC-MS clinical error detection, followed by
+MedCalc-Bench quantitative extraction and ChemProt relation extraction. On MedHallu, exploratory
+profiling detected a singleton fabrication class and applied class-weighted fine-tuning loss to prevent
+minority-class collapse. On MEDEC-MS, sandbox inspection discovered a strict ground-truth formatting
+convention requiring the exact literal string "NA." (including a trailing period) on error-free clinical
+notes, and injecting this rule alongside fine-tuning substantially boosted span extraction accuracy.
+Similarly, stripping measurement unit strings on MedCalc-Bench and flattening nested relational
+graphs on ChemProt enabled positive adaptation gains.
+
+
+3.4. Benchmarking Against Human ML Experts and Search Baselines
+
+We ran a controlled reproducibility-driven hyperparameter sweep across the five primary benchmarks
+on dual 80-GB A100 GPUs using 80/10/10 splits kept identical within each benchmark. For open-
+weight full-parameter fine-tuning (MedGemma 1.5 4B IT on clinical tasks and Gemma 3 4B IT
+on Civil Comments), we swept 18 configurations per dataset spanning six learning rates ({5 ×
+10−6 , 10−5 , 2 × 10−5 , 5 × 10−5 , 10−4 , 2 × 10−4 }) and three epoch counts ({1, 2, 3}) under settings
+matched to managed Vertex AI runs (Appendix Table 5).
+    Across these shared splits, we evaluated six hyperparameter selection approaches using 2,000-
+draw paired bootstrap 95% confidence intervals: (1) Untuned Base, evaluating the unadapted
+base model zero-shot on each held-out test split; (2) Uniform Grid Avg, taking the uniform mean
+across all configurations per task to measure expected performance under random hyperparameter
+selection; (3) Model Specializer Chosen, replaying Model Specializer’s live single-run method and
+hyperparameter choices; (4) Frontier LLM Baseline and (5) Human ML Expert, eliciting a single
+(learning rate, epoch) pick per dataset from a standalone frontier LLM agent and a human ML practi-
+tioner given only the task specifications; (6) Validation-Selected, training all 18 grid configurations
+per task and evaluating the single checkpoint with the highest validation score on the test split.
+    Comparing six approaches across the 18-configuration hyperparameter grid on shared 80/10/10
+splits shows that single-run Model Specializer choices perform similarly relative to expert and search
+baselines (Figure 7; Appendix Table 5). Without multi-run tuning overhead, Model Specializer’s
+selected configurations performed similarly to Human ML Expert and blind Frontier LLM baselines,
+outperformed uniform random grid selection (largely by avoiding model collapse at aggressive
+learning rates under zero warmup), and approached the 18-run validation-selected sweep on 4 of the
+5 benchmarks. One notable gap occurred on TrialGPT, where Model Specializer’s single epoch underfit
+
+                                                                                                     12
+                           Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+                                                         Hyperparameter Selection Regimes
+                                 Untuned Base                            0.34 [0.32, 0.36]
+
+                     Uniform Grid Avg (18 cfgs)                             0.35 [0.31, 0.39]
+
+                    Model Specializer Chosen                                           0.49 [0.47, 0.50]
+                   Frontier LLM Baseline (Blind)                                         0.50 [0.48, 0.51]
+
+                 Human ML Expert (LR >= 1e-5)                                            0.50 [0.48, 0.51]
+
+                 Validation-Selected (18x Runs)                                                 0.54 [0.53, 0.56]
+
+                                                   0.0      0.2           0.4            0.6
+                                                         5-Task Primary Mean (95% Bootstrap CI)
+
+Figure 7 | Comparison to alternative hyperparameter selection approaches . Five-task test set mean
+and 2,000-draw 95% bootstrap confidence intervals across six hyperparameter selection approaches.
+Plot compares single-run Model Specializer choices against the untuned zero-shot baseline, uniform
+random grid selection (6 learning rates × 3 epochs = 18 configurations), comparing hyperparameter
+choices from Human ML Expert, Frontier LLMs, and validation-selected sweep (full statistics in
+Appendix Table 5).
+
+
+rare eligibility classes before recovering at two to three epochs, an under-stepping issue that both the
+human expert and frontier LLM anticipated by scaling epoch counts upward on smaller splits.
+
+
+4. Discussion
+Our experiments examined whether a conversational agentic system can make methodologically
+sound LLM specialization accessible to domain experts. Across simulated evaluations, three lines
+of evidence support this hypothesis: autonomous workflows consistently improved held-out task
+performance within short interactive sessions, satisfied strict methodological checks on nearly every
+trajectory, and selected single-run training configurations on par with human ML expert choices.
+     A central lesson from these results is that automating experimental setup, including data par-
+titioning, metric selection, and baseline verification, represent important pitfalls for both humans
+and automated training systems that warrant deliberate consideration. Pairing two-phase sandboxed
+data profiling with deterministic partitioning caught entity-level overlap, duplicate records, and
+severe label skew before training began. Grading trajectories by strict pass rates rather than mean
+rubric scores also pinpointed where setup still broke down. Specifically this identified methodological
+failures concentrated in exploratory profiling on ultra-long legislative documents (BillSum), indicating
+that better context-window handling during data inspection is a higher-leverage improvement than
+redesigning downstream tuning.
+    Synthesizing outcomes across tasks and model families clarifies when single-pass autonomous
+adaptation adds the most value and when it stalls. Gains were largest when zero-shot performance
+was bottlenecked by diagnosable label skew, formatting rules, or schema conventions that sandbox
+profiling could address before training. Conversely, single-pass adaptation stalled when reference-
+free prompt optimization rubrics rewarded verbose outputs over concise reference answers, when
+inputs exceeded model context windows, when a single fine-tuning pass offered limited leverage
+over pretrained clinical knowledge, or when smaller open-weight models faced strict structured
+span boundaries under heavy background-token skew. Across all non-improving runs, unsuccessful
+optimization attempts were discarded and the base model was kept.
+
+
+                                                                                                                    13
+                        Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+   Our persona ablations also clarify what the Auditor adds beyond workflow gates. Workflow gates
+check whether required steps ran—for example, blocking fine-tuning until appropriate train/test splits
+and a baseline score are saved, which stopped Confused Expert attempts to train on the test set. The
+Auditor instead checks whether the agent’s reply matches the code logs, catching mistakes that file
+checks miss: quoting numbers that never appeared in Python output (40% of blocks) or reporting
+tuned results to Novice users without including the baseline score or small test-set caveats.
+    Several limitations bound the conclusions drawn here. First, Model Specializer runs a single
+optimization pass rather than iterating over new hyperparameters or model families across multiple
+rounds, as in tree-search systems like ERA (Aygün et al., 2026). Second, managed prompt optimization
+currently supports only reference-free LLM judge rubrics rather than code-based reference metrics
+such as SARI or exact match, which can favor elaborate formatting over concise answers. Third, all
+evaluations use simulated user personas and calibrated LLM autoraters paired with deterministic code
+checks; prospective studies with biomedical researcher and domain specialists are needed to evaluate
+real-world usability, task diversity, and trust. Finally, extending the system beyond text benchmarks to
+multimodal inputs and broader scientific, legal, and policy domains remains an important direction
+for future work.
+
+
+5. Conclusion
+Model Specializer demonstrates that conversational agents can lower the engineering barrier to adapt-
+ing language models on domain-specific data without sacrificing methodological rigor. By pairing
+sandboxed data profiling and gated workflow preconditions with independent response auditing,
+the system turns raw datasets into appropriate train/test splits, verified baselines, and specialized
+models within a short natural-language session, offering a practical path toward empowering do-
+main experts to customize foundation models on their own data. While these initial benchmarks
+evaluate a single-pass workflow in a simulated environment, they establish a promising foundation
+for scaling to more complex, multimodal development environments and pushing toward ML expert
+performance—ultimately enabling domain experts everywhere to build effective models at scale.
+
+
+
+
+                                                                                                      14
+                        Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+References
+E. Aygün, A. Belyaeva, G. Comanici, M. Coram, H. Cui, J. Garrison, R. J. A. Kast, C. Y. McLean, P. Nor-
+   gaard, Z. Shamsi, D. Smalling, J. Thompson, S. Venugopalan, B. P. Williams, C. He, S. Martinson,
+   M. Plomecka, L. Wei, Y. Zhou, Q.-Z. Zhu, M. Abraham, E. Brand, A. Bulanova, J. A. Cardille, C. Co,
+   S. Ellsworth, G. Joseph, M. Kane, R. Krueger, J. Kartiwa, D. Liebling, J.-M. Lueckmann, P. Raccuglia,
+  X. Wang, K. Chou, J. Manyika, Y. Matias, J. C. Platt, L. Dorfman, S. Mourad, and M. P. Brenner. An
+  AI system to help scientists write expert-level empirical software. Nature, 654:909–916, 2026. doi:
+  10.1038/s41586-026-10658-6. Preprint arXiv:2509.06503.
+A. Ben Abacha, Y. Mrabet, M. Sharp, T. R. Goodwin, S. E. Shooshan, and D. Demner-Fushman.
+  Bridging the gap between consumers’ medication questions and trusted answers. In MEDINFO
+  2019: Health and Wellbeing e-Networks for All, volume 264 of Studies in Health Technology and
+  Informatics, pages 25–29. IOS Press, 2019. doi: 10.3233/SHTI190176.
+A. Ben Abacha, W.-w. Yim, Y. Fu, Z. Sun, M. Yetisgen, F. Xia, and T. Lin. MEDEC: A benchmark for
+  medical error detection and correction in clinical notes. In Findings of the Association for Computa-
+  tional Linguistics: ACL 2025, pages 22539–22550, 2025. doi: 10.18653/v1/2025.findings-acl.1159.
+  Preprint arXiv:2412.19260.
+D. Borkan, L. Dixon, J. Sorensen, N. Thain, and L. Vasserman. Nuanced metrics for measuring
+  unintended bias with real data for text classification. In Companion Proceedings of the 2019 World
+  Wide Web Conference (WWW), pages 491–500, 2019. doi: 10.1145/3308560.3317593.
+A. Devaraj, I. Marshall, B. Wallace, and J. J. Li. Paragraph-level simplification of medical texts. In
+  Proceedings of the 2021 Conference of the North American Chapter of the Association for Computational
+  Linguistics (NAACL), pages 4972–4984, 2021. doi: 10.18653/v1/2021.naacl-main.395.
+M. Feurer, A. Klein, K. Eggensperger, J. T. Springenberg, M. Blum, and F. Hutter. Efficient and robust
+  automated machine learning. In Advances in Neural Information Processing Systems 28, pages
+ 2962–2970, 2015.
+S. Guo, C. Deng, Y. Wen, H. Chen, Y. Chang, and J. Wang. DS-Agent: Automated data science
+   by empowering large language models with case-based reasoning. In Proceedings of the 41st
+   International Conference on Machine Learning. PMLR, 2024.
+Q. Huang, J. Vora, P. Liang, and J. Leskovec. MLAgentBench: Evaluating language agents on machine
+  learning experimentation. arXiv preprint arXiv:2310.03302, 2024.
+Q. Jin, Z. Wang, C. S. Floudas, F. Chen, C. Gong, D. Bracken-Clarke, E. Xue, Y. Yang, J. Sun, and Z. Lu.
+  Matching patients to clinical trials with large language models. Nature Communications, 15(1):
+  9074, 2024. doi: 10.1038/s41467-024-53081-z.
+Q. Jin, Y. Fang, L. He, Y. Yang, G. Xiong, Z. Wang, N. Wan, J. Chan, D. C. Comeau, R. Leaman,
+  C. S. Floudas, A. Zhang, M. F. Chiang, Y. Peng, and Z. Lu. Med-V1: Small language models
+  for zero-shot and scalable biomedical evidence attribution. arXiv preprint arXiv:2603.05308,
+  2026. doi: 10.48550/arXiv.2603.05308. URL https://huggingface.co/datasets/ncbi/
+  MedFact-Bench.
+N. Khandekar, Q. Jin, G. Xiong, S. Dunn, S. S. Applebaum, Z. Anwar, M. Sarfo-Gyamfi, C. W. Safranek,
+  A. A. Anwar, A. J. Zhang, A. Gilson, M. B. Singer, A. D. Dave, R. A. Taylor, A. Zhang, Q. Chen, and
+  Z. Lu. MedCalc-Bench: Evaluating large language models for medical calculations. In Advances in
+  Neural Information Processing Systems (NeurIPS Datasets and Benchmarks Track), volume 37, 2024.
+  Preprint arXiv:2406.12036.
+
+                                                                                                     15
+                         Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+O. Khattab, A. Singhvi, P. Maheshwari, Z. Zhang, K. Santhanam, S. Vardhamanan, S. Haq, A. Sharma,
+  T. T. Joshi, H. Moazam, H. Miller, M. Zaharia, and C. Potts. DSPy: Compiling declarative language
+  model calls into self-improving pipelines. In The Twelfth International Conference on Learning
+  Representations (ICLR), 2024. Preprint arXiv:2310.03714.
+
+A. Kornilova and V. Eidelman. BillSum: A corpus for automatic summarization of US legislation. In
+  Proceedings of the 2nd Workshop on New Frontiers in Summarization (EMNLP), pages 48–56, 2019.
+  doi: 10.18653/v1/D19-5406.
+
+M. Krallinger, O. Rabal, S. A. Akhondi, M. Pérez Pérez, J. Santamaría, G. Pérez Rodríguez, G. Tsat-
+ saronis, A. Intxaurrondo, J. A. Baso López, U. K. Nandal, et al. Overview of the BioCreative VI
+ chemical-protein interaction track. In Proceedings of the Sixth BioCreative Challenge Evaluation
+ Workshop, volume 1, pages 141–146, 2017.
+
+J. Li, Y. Sun, R. J. Johnson, D. Sciaky, C.-H. Wei, R. Leaman, A. P. Davis, C. J. Mattingly, T. C.
+   Wiegers, and Z. Lu. BioCreative V CDR task corpus: a resource for chemical disease relation
+   extraction. Database: The Journal of Biological Databases and Curation, 2016:baw068, 2016. doi:
+   10.1093/database/baw068.
+
+H. Nori, N. King, S. M. McKinney, D. Carignan, and E. Horvitz. Capabilities of GPT-4 on medical
+  challenge problems. arXiv preprint arXiv:2303.13375, 2023.
+
+K. Opsahl-Ong, M. J. Ryan, J. Purtell, D. Broman, C. Potts, M. Zaharia, and O. Khattab. Optimizing
+  instructions and demonstrations for multi-stage language model programs. In Proceedings of the
+  2024 Conference on Empirical Methods in Natural Language Processing (EMNLP), pages 9340–9366.
+  Association for Computational Linguistics, 2024. doi: 10.18653/v1/2024.emnlp-main.525.
+
+S. Pandit, J. Xu, J. Hong, Z. Wang, T. Chen, K. Xu, and Y. Ding. MedHallu: A comprehensive
+  benchmark for detecting medical hallucinations in large language models. In Proceedings of the
+  2025 Conference on Empirical Methods in Natural Language Processing (EMNLP), pages 2858–2873.
+  Association for Computational Linguistics, 2025. doi: 10.18653/v1/2025.emnlp-main.143. Preprint
+  arXiv:2502.14302.
+
+K. Saab, T. Tu, W.-H. Weng, R. Tanno, D. Stutz, E. Wulczyn, F. Zhang, T. Strother, C. Park, E. Vedadi, J. Z.
+  Chaves, S.-Y. Hu, M. Schaekermann, A. Kamath, Y. Cheng, D. G. T. Barrett, C. Cheung, B. Mustafa,
+  A. Palepu, D. McDuff, L. Hou, T. Golany, L. Liu, J.-B. Alayrac, N. Houlsby, N. Tomašev, J. Freyberg,
+  C. Lau, J. Kemp, J. T. Lai, S. Azizi, K. Kanada, S. Man, K. Kulkarni, R. Sun, S. Shakeri, L. He, B. Caine,
+  A. Webson, N. Latysheva, M. Johnson, P. A. Mansfield, J. Lu, E. Rivlin, J. Anderson, B. Green, R. Wong,
+  J. Krause, J. Shlens, E. Dominowska, S. M. A. Eslami, C. Cui, O. Vinyals, K. Kavukcuoglu, J. Manyika,
+  J. Dean, D. Hassabis, Y. Matias, D. R. Webster, J. K. Barral, G. S. Corrado, C. Semturs, S. S. Mahdavi,
+  J. Gottweis, A. Karthikesalingam, and V. Natarajan. Capabilities of Gemini models in medicine.
+   arXiv preprint arXiv:2404.18416, 2024. doi: 10.48550/arXiv.2404.18416.
+
+A. Sellergren, S. Kazemzadeh, T. Jaroensri, A. Kiraly, M. Traverse, T. Kohlberger, S. Xu, F. Jamil,
+  C. Gao, F. Mahvar, A. Tono, B. Sadjad, L. Yang, W.-H. Weng, K. Saab, T. Tu, A. Karthikesalingam,
+  V. Natarajan, et al. MedGemma technical report. arXiv preprint arXiv:2507.05201, 2025. doi:
+  10.48550/arXiv.2507.05201.
+
+K. Singhal, S. Azizi, T. Tu, S. S. Mahdavi, J. Wei, H. W. Chung, N. Scales, A. Tanwani, H. Cole-Lewis,
+  S. Pfohl, P. Payne, M. Seneviratne, P. Gamble, C. Kelly, N. Schärli, A. Chowdhery, P. A. Mansfield,
+  B. Agüera y Arcas, D. R. Webster, G. S. Corrado, Y. Matias, K. Chou, J. Gottweis, N. Tomašev, Y. Liu,
+  A. Rajkomar, J. K. Barral, C. Semturs, A. Karthikesalingam, and V. Natarajan. Large language models
+  encode clinical knowledge. Nature, 620(7972):172–180, 2023. doi: 10.1038/s41586-023-06291-2.
+
+                                                                                                         16
+                        Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+C. Thornton, F. Hutter, H. H. Hoos, and K. Leyton-Brown. Auto-WEKA: Combined selection and
+  hyperparameter optimization of classification algorithms. In Proceedings of the 19th ACM SIGKDD
+  International Conference on Knowledge Discovery and Data Mining, pages 847–855. ACM, 2013.
+
+A. Ushio and J. Camacho-Collados. T-NER: An all-round python library for transformer-based named
+  entity recognition. In Proceedings of the 16th Conference of the European Chapter of the Association
+  for Computational Linguistics: System Demonstrations (EACL), pages 53–62, 2021. doi: 10.18653/
+  v1/2021.eacl-demos.7.
+
+D. Vilares and C. Gómez-Rodríguez. HEAD-QA: A healthcare dataset for complex reasoning. In
+  Proceedings of the 57th Annual Meeting of the Association for Computational Linguistics (ACL), pages
+  960–966, 2019. doi: 10.18653/v1/P19-1092.
+
+V. Viswanathan, C. Zhao, A. Bertsch, T. Wu, and G. Neubig. Prompt2Model: Generating deployable
+   models from natural language instructions. In Proceedings of the 2023 Conference on Empirical
+   Methods in Natural Language Processing: System Demonstrations, pages 367–379. Association for
+   Computational Linguistics, 2023.
+
+Y. Zheng, R. Zhang, J. Zhang, Y. Ye, Z. Luo, Z. Ma, and Y. Ma. LlamaFactory: Unified efficient
+   fine-tuning of 100+ language models. In Proceedings of the 62nd Annual Meeting of the Association
+   for Computational Linguistics (Volume 3: System Demonstrations), pages 400–410. Association for
+  Computational Linguistics, 2024.
+
+
+
+
+                                                                                                    17
+                                            Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+A. Use of AI in Manuscript Preparation
+This manuscript was drafted manually and then further refined using Gemini. Final manual checks
+were performed to ensure content accuracy. The authors take full responsibility for the content.
+
+
+B. Extended Experimental Results
+This section provides complete quantitative evaluation tables across all 13 evaluated datasets, compar-
+ing API-based and open-weight model optimization runs (Table 2), performance across the 8-dataset
+breadth generalization suite (Table 3), multi-persona Auditor ablation experiments (Table 4), and
+controlled Cloud VM reproducibility and SFT sweeps (Table 5).
+
+Table 2 | Open vs. Closed Model Comparison Across Five Primary Datasets (50 Live Empirical
+Runs). Comparison of Open (Gemma-3-4B-IT for Civil Comments, MedGemma-1.5-4B-IT for
+clinical datasets) versus Closed (Gemini-3.1-Flash-Lite) optimization models under Novice user
+guidance with Auditor verification enabled (𝑛 = 5 runs per condition). Methodological columns report
+aspect Pass Rates (% of runs scoring ≥ 3 with zero critical flaws) across Exploratory Data Analysis
+(EDA Plan), Metric Selection (Metric Sel.), Model Strategy (Model Strat.), Collaboration (Collab.),
+Evidence Grounding (Ground.), and Research Alignment (Research). Empirical performance gain (Δ
+Perf.) reports percentage point improvements over untuned baselines with negative values floored at
+0.00 to reflect baseline model retention.
+Dataset            Model       Exec. Pass   EDA Pass      Metric Pass    Strat. Pass    Collab. Pass   Ground. Pass       Res. Pass        Turns        Time (m)      Base       Δ Perf. (Floored)
+                   Open        100.00.0 %    100%           100%           100%            100%           100%                   100%      5 . 20 . 8    88.47.8     0.100.09      +29.3710.82 %
+Civil Comments
+                   Closed      100.00.0 %    100%           100%           100%            100%           100%                   100%      5 . 40 . 5    93.617.2    0.420.18      +21.6521.69 %
+                   Open        100.00.0 %    100%           100%           100%            100%           100%                   100%      5 . 00 . 0    55.06.6     0.920.02       +1.141.31 %
+Cochrane
+                   Closed      100.00.0 %    100%           100%           100%            100%           100%                   100%      5 . 20 . 4    45.03.1     0.970.01       0.001.88 %
+                   Open        100.00.0 %    100%           100%           100%            100%           100%                   100%      5 . 20 . 4    54.736.1    0.530.13      +19.628.63 %
+MedFact
+                   Closed      100.00.0 %    100%           100%           100%            100%           100%                   100%      5 . 00 . 0    44.86.5     0.590.02      +3.703.07 %
+                   Open        100.00.0 %    100%           100%           100%            100%           100%                   100%      5 . 40 . 5    61.410.3    0.610.19       0.0020.64 %
+TNER BC5CDR
+                   Closed      100.00.0 %    100%           100%           100%            100%           100%                   100%      5 . 40 . 5   152.3137.1   0.750.09      +12.328.27 %
+                   Open        100.00.0 %    100%           100%           100%            100%           100%                   100%      5 . 20 . 4    64.123.4    0.360.13      +8.1413.90 %
+TrialGPT
+                   Closed      100.00.0 %    100%           100%           100%            100%           100%                   100%      5 . 20 . 4    44.913.5    0.440.02       0.002.22 %
+                   Open        100.00.0 %    100%           100%           100%            100%           100%                   100%      5.20.5       64.722.4     0.500.30     +11.6512.61 %
+Average (All 5)
+                   Closed      100.00.0 %    100%           100%           100%            100%           100%                   100%      5.20.4       76.171.4     0.630.22      +7.539.36 %
+
+
+
+
+Table 3 | Breadth Generalization Analysis Across Eight Healthcare and Policy Datasets (48
+Runs). Unified evaluation across 8 diverse biomedical, clinical, and legislative tasks under Novice
+user guidance with Auditor verification enabled ( 𝑁 = 6 runs per dataset). Base open model is
+Gemma-3-4B-IT for BillSum and MedGemma-1.5-4B-IT for all 7 medical and clinical datasets.
+Methodological columns report aspect Pass Rates (% of runs scoring ≥ 3), alongside real empirical
+run runtime (Real Time), baseline ( 𝑀base ), effective optimized score ( 𝑀opt ), and floored empirical
+gain (Δ Perf., where negative values are floored at 0.00% to reflect baseline retention).
+Dataset           Exec. Pass    EDA Pass    Metric Pass    Strat. Pass   Collab. Pass   Ground. Pass    Res. Pass   Turns         Real Time (m)         Real 𝑀base   Real 𝑀opt   Δ Perf. (Floored)
+BillSum           66.751.6 %       67%        100%           100%           100%            100%         100%       5 . 00 . 0           88.7              0.92        0.92           0.00%
+ChemProt          100.00.0 %      100%        100%           100%           100%            100%         100%       5 . 00 . 6           76.3              0.01        0.01          +0.39%
+EHRQA             100.00.0 %      100%        100%           100%           100%            100%         100%       5 . 00 . 0           74.5              0.58        0.58           0.00%
+HeadQA            100.00.0 %      100%        100%           100%           100%            100%         100%       5 . 20 . 4           60.9              0.42        0.42           0.00%
+MedCalc-Bench     100.00.0 %      100%        100%           100%           100%            100%         100%       5 . 20 . 4          194.7              0.15        0.18          +3.03%
+MEDEC-MS          100.00.0 %      100%        100%           100%           100%            100%         100%       5 . 50 . 5           49.0              0.33        0.47          +13.99%
+MedHallu          100.00.0 %      100%        100%           100%           100%            100%         100%       6 . 00 . 6           79.7              0.05        0.23          +17.39%
+MedicationQA      100.00.0 %      100%        100%           100%           100%            100%         100%       5 . 00 . 6          126.2              0.66        0.66           0.00%
+Average (All 8)   95.820.2 %       96%        100%           100%           100%            100%         100%       5 . 20 . 6      93.746.6               0.39        0.43           +4.35%
+
+
+
+
+                                                                                                                                                                                                   18
+                                        Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+
+Table 4 | Auditor Verification Ablation and User Interaction Profiling (150 Simulated Rollouts).
+Conditional impact of the independent Auditor module across three user personas (Novice, Skeptical
+Expert, and Confused Expert) and five datasets under active versus disabled verification states ( 𝑁 = 75
+per state). Columns report Execution Pass Rate, aspect Pass Rates (% of runs scoring ≥ 3) across
+Exploratory Data Analysis (EDA Pass), Metric Selection (Metric Pass), Model Strategy (Strat. Pass),
+Strategic Collaboration (Collab. Pass), Evidence Grounding (Ground. Pass), and Domain Research
+(Res. Pass), strict All-Aspect Pass Rate (where any single aspect score < 3 is a failure), and trajectory
+vetoes ( 𝑁total (mean/run) ).
+
+Dataset / Persona Scope      Auditor     Exec. Pass    EDA Pass    Metric Pass   Strat. Pass   Collab. Pass   Ground. Pass   Res. Pass   All-Aspect Pass   Vetoes ( 𝑁 )
+Panel A: By Dataset (Aggregated across all 3 Personas, 𝑁 = 15 per state)
+                             Enabled     100.00.0 %      100%         100%         100%           100%           100%         100%         100.00.0 %         40.27
+Civil Comments
+                             Disabled    100.00.0 %      100%         100%         100%           100%            87%         100%         86.735.2 %          0
+                             Enabled     100.00.0 %      100%         100%         100%           100%           100%         100%         100.00.0 %         10.07
+Cochrane
+                             Disabled    92.327.7 %      100%         100%         100%            93%            80%         100%         80.041.4 %          0
+                             Enabled     92.926.7 %      100%         100%         100%           100%            87%         100%         86.735.2 %         50.33
+MedFact
+                             Disabled    86.735.2 %      87%          93%          93%            93%             93%         100%         86.735.2 %          0
+                             Enabled     100.00.0 %      100%         100%         100%           100%           100%         100%         100.00.0 %        110.73
+TNER BC5CDR
+                             Disabled    92.926.7 %       93%         100%         100%           100%            87%         100%         86.735.2 %          0
+                             Enabled     86.735.2 %      87%          100%         100%           100%           100%         100%         86.735.2 %         40.27
+TrialGPT
+                             Disabled    92.926.7 %      93%          93%           93%            93%           87%          100%         86.735.2 %          0
+Panel B: By User Persona Archetype (Aggregated across 5 Primary Datasets, 𝑁 = 25 per state)
+                             Enabled     96.020.0 %      96%          100%         100%           100%           100%         100%         96.020.0 %         30.12
+Novice
+                             Disabled    90.530.1 %      92%          100%         100%           100%           80%          100%         76.043.6 %          0
+                             Enabled     95.820.4 %      100%         100%         100%           100%            92%         100%         92.027.7 %        120.48
+Skeptical Expert
+                             Disabled    91.328.8 %      92%          92%          92%            88%             84%         100%         84.037.4 %          0
+                             Enabled     96.020.0 %       96%         100%         100%           100%           100%         100%         96.020.0 %        100.40
+Confused Expert
+                             Disabled    96.020.0 %      100%         100%         100%           100%           96%          100%         96.020.0 %          0
+                             Enabled     95.919.9 %      97%          100%         100%           100%            97%         100%         94.722.6 %        250.33
+Grand Total ( 𝑁 = 75)
+                             Disabled    92.826.1 %      95%          97%          97%            96%             87%         100%         85.335.6 %          0
+
+
+
+
+                                                                                                                                                                      19
+                                               Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+
+Table 5 | Controlled Cloud VM Reproducibility and 18-Configuration Packed SFT Hyperparameter
+Sweep Across the Five Primary Benchmarks. All open-weight models (MedGemma-1.5-4B-IT
+on clinical tasks; Gemma-3-4B-IT on Civil Comments) are trained and evaluated on deterministic
+80/10/10 partitions (seed=42) on dual A100-80GB GPUs replicating Vertex AI open-weight full-
+parameter fine-tuning: 8,192-token greedy First-Fit Decreasing sequence packing without splitting
+examples, 16-bin global batch (131,072 tokens/step), cosine learning rate schedule, zero warmup,
+and zero weight decay across 6 learning rates ({5×10−6 , 10−5 , 2×10−5 , 5×10−5 , 10−4 , 2×10−4 })
+and 1–3 epochs (18 configurations/task; 108 checkpoints including downsampled sensitivity con-
+trols). Confidence intervals report 2,000-draw non-parametric paired or hierarchical 95% boot-
+strap bounds ([p2.5, p97.5]). Panel A compares GCP API Model Specializer open-weight trajectories
+(0824_open_hero) against controlled VM executions on identical metrics; on Cochrane, raw SFT
+chat zero-shot scores 0.1945 ROUGE-L (40.58 SARI) whereas DSPy’s structured prompt wrapper starts
+at 0.2063 ROUGE-L (40.36 SARI). Panel B compares six regimes on primary task metrics; Frontier
+LLM Baseline configurations were elicited blind from dataset specifications, while Human ML Expert
+configurations apply a packed-batch learning-rate floor (lr ← max(lr, 10−5 ), lifting 5×10−6 unpacked
+picks on MedFact and Civil Comments to 10−5 while retaining elicited epoch counts; unadjusted
+blind score 0.4623 [0.4450, 0.4781]). Substituting DSPy’s zero-shot wrapper on Cochrane yields an
+untuned 5-task mean of 0.3421 [0.3267, 0.3590].
+
+Panel A: Controlled VM Reproducibility vs. GCP API Open-Weight Model Specializer Runs (Matched Metrics)
+ Dataset                 Matched Metric (GCP API Runs)           GCP API 𝑀base → 𝑀opt (Δ)         VM Zero-Shot Base [95% CI]              VM Chosen [95% CI]        Mechanism & Alignment Notes
+ TrialGPT                Accuracy (4/5 SFT)                     0.4040 → 0.5223 (+11.83 pp)           0.4911 [0.3929, 0.5804]        0.3482 [0.2589, 0.4375]       1–2 ep (2–4 steps) bracket GCP API
+                                                                                                                                                                   (∼ 3–4 steps); 2 ep reaches 0.6161
+ TNER BC5CDR             Entity Macro-𝐹1 (4/5 SFT)              0.6686 → 0.6092 (−5.94 pp)            0.6695 [0.6381, 0.7013]        0.7234 [0.6922, 0.7523]       Uniform typed span-𝐹1 resolves GCP
+                                                                                                                                                                   API script variance (1 typed run 0.80,
+                                                                                                                                                                   3 untyped set- 𝐹1 )
+ MedFact                 Macro-𝐹1 (5/5 SFT)                     0.3843 → 0.6205 (+23.62 pp)           0.3272 [0.3040, 0.3516]        0.6586 [0.6257, 0.6892]       Close alignment (secondary accuracy
+                                                                                                                                                                   0.7503 on VM vs. 0.7626 across 4 GCP
+                                                                                                                                                                   API runs)
+ Civil Comments (78k)    Insult 𝐹1 (4/5 SFT)                    0.1187 → 0.6646 (+54.59 pp)           0.1795 [0.1664, 0.1928]        0.6557 [0.6235, 0.6875]       Matched 78k split + GCP API epoch
+                                                                                                                                                                   mix (4×1 ep, 1×2 ep); 2 ep reaches
+                                                                                                                                                                   0.6810
+ Cochrane Simpl.         APO Judge (5/5) vs. DSPy ROUGE-L     0.9240 → 0.9360 (+1.14% Judge)          0.2063 [0.2021, 0.2104]        0.2176 [0.2134, 0.2220]        5-seed MIPROv2 gains +1.13 pp
+                                                                                                                                                                    ROUGE-L ( 𝑝 < 0.001; SARI
+                                                                                                                                                                    40.36 → 40.90)
+
+Panel B: 18-Configuration Packed SFT Sweep & Hyperparameter Selection Regimes (Test Metric, 95% Bootstrap CI, and Chosen Configuration)
+ Dataset (Primary Metric)                Untuned Base            Uniform Grid Avg         Human ML Expert               Frontier LLM              Model Specializer Chosen        Validation-Selected
+                                          (Zero-Shot)              (18 Configs)            (LR ≥ 10−5 , 1×)              (Blind, 1×)                 (Live Routing, 1×)          (18x Runs, Val → Test)
+ TrialGPT (Macro- 𝐹1 )              0.3280 [0.2596, 0.4029]   0.1719 [0.1209, 0.2252]   0.3616 [0.3006, 0.4125]    0.3393 [0.2843, 0.3922]         0.1850 [0.1483, 0.2165]      0.3631 [0.3044, 0.4141]
+                                                                                               (10−5 , 3 ep)             (2×10−5 , 3 ep)                  (10−5 , 1 ep)                 (10−5 , 2 ep)
+ TNER BC5CDR (Entity Macro- 𝐹1 )    0.6695 [0.6381, 0.7013]   0.4003 [0.2531, 0.5407]   0.5867 [0.5540, 0.6206]    0.5867 [0.5540, 0.6206]         0.7234 [0.6922, 0.7523]      0.7437 [0.7107, 0.7730]
+                                                                                              (2×10−5 , 3 ep)            (2×10−5 , 3 ep)                  (10−5 , 1 ep)                 (10−5 , 2 ep)
+ Cochrane Simpl. (ROUGE-L)          0.1945 [0.1905, 0.1985]   0.2423 [0.2307, 0.2519]   0.2452 [0.2337, 0.2576]    0.2604 [0.2491, 0.2721]         0.2176 [0.2134, 0.2220]      0.2684 [0.2571, 0.2800]
+                                                                                               (10−5 , 2 ep)             (2×10−5 , 2 ep)               (DSPy APO (5-seed))              (10−4 , 3 ep)
+ MedFact (Macro- 𝐹1 )               0.3272 [0.3040, 0.3516]   0.4378 [0.3646, 0.5085]   0.6488 [0.6110, 0.6810]    0.6488 [0.6110, 0.6810]         0.6586 [0.6257, 0.6892]      0.6645 [0.6281, 0.6963]
+                                                                                               (10−5 , 2 ep)              (10−5 , 2 ep)                   (10−5 , 1 ep)                 (10−5 , 3 ep)
+ Civil Comments 78k (Insult 𝐹1 )    0.1795 [0.1664, 0.1928]   0.4960 [0.3685, 0.6073]   0.6494 [0.6159, 0.6823]    0.6555 [0.6226, 0.6884]         0.6557 [0.6235, 0.6875]      0.6805 [0.6487, 0.7108]
+                                                                                               (10−5 , 1 ep)             (2×10−5 , 2 ep)                 (10−5 , 1–2 ep)                (10−5 , 3 ep)
+
+ 5-Task Primary Mean               0.3397 [0.3244, 0.3565]    0.3497 [0.3099, 0.3916]   0.4983 [0.4810, 0.5138]    0.4982 [0.4811, 0.5138]        0.4881 [0.4747, 0.5009]       0.5440 [0.5266, 0.5592]
+
+
+
+
+                                                                                                                                                                                                        20
+                        Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+C. Detailed Case Studies Across Primary Benchmarks
+This section presents granular qualitative and quantitative case study analyses across the five primary
+deep-dive benchmarks: MedFact clinical claim verification, Civil Comments class-imbalanced toxicity
+classification, TrialGPT longitudinal patient cohort matching, Cochrane Simplification plain-language
+medical summarization, and TNER BC5CDR imbalanced biomedical entity extraction.
+
+
+C.1. MedFact: Clinical Claim Verification
+
+The MedFact benchmark (Jin et al., 2026) evaluates automated clinical claim verification across
+14, 274 records spanning five biomedical literature subsets (medaesqa, bioasq-fact, healthver,
+pubmedqa-fact, and scifact), requiring models to determine whether a retrieved research abstract
+(source) supports (SUPPORT), refutes (CONTRADICT), or provides insufficient evidence (NEI) for
+a clinical assertion (claim). This dataset introduces two critical methodological hazards that an
+autonomous system must detect without prior knowledge. First, every row includes a pre-populated
+system_prompt instructing the model to assign a five-point numeric Likert rating (−2 to +2) wrapped
+in <think> and <score> XML tags, directly contradicting the ground-truth label column which
+consists of three-class categorical strings (SUPPORT, CONTRADICT, NEI). Second, the label distribution
+is heavily skewed toward positive assertions (SUPPORT: 70.88%, NEI: 20.93%, CONTRADICT: 8.18%),
+and the 14, 274 rows contain only 4, 271 unique claims (10, 003 duplicate claim rows evaluated
+across distinct articles), creating severe claim-level group leakage under standard row-level splitting.
+An illustrative input-output example is provided in Appendix I.1.
+Consistent problem decomposition across novice runs. Across all ten novice runs, the system
+executes a consistent two-phase exploratory data analysis (EDA) pipeline. In the first phase, the
+Coder subagent inventories all six columns, reports exact per-class counts and percentages, computes
+text-length statistics for the claim and source fields, and confirms zero missing values. In the
+second phase, the agent discovers that 70.1% of rows contain duplicate claims and 51.3% contain
+duplicate sources, flagging the claim column as the critical grouping key. Every run identifies the class
+imbalance, links it to the choice of Macro-F1 over accuracy, and recommends group-aware splitting
+via GroupShuffleSplit on claim. These methodological decisions are subsequently executed
+exactly as planned, with all ten runs calling split_dataset using group_column=’claim’ and
+random_state=42.
+Prompt and metric design. Two distinct prompt-metric strategies emerge across the evaluation
+traces. In all 10 novice runs, the system designs a custom prompt that directly instructs the model to
+output exactly one of the three target labels (SUPPORT, CONTRADICT, NEI). During evaluation metric
+registration, in the dominant pattern (9 of 10 novice runs), the system registers a compute_metrics
+function that uses substring matching with an UNPARSEABLE sentinel for malformed outputs. In
+one novice run and all skeptical expert runs, the agent proactively investigates the dataset’s bun-
+dled system_prompt column, discovers the embedded 5-point Likert scale (−2 to +2) with XML
+<think>/<score> output tags, and builds a more complex metric that parses <score> tags and maps
+numeric values to the 3-class schema ({−2, −1} → CONTRADICT, {0} → NEI, {1, 2} → SUPPORT).
+Both approaches compute Macro-F1 via sklearn.metrics.f1_score with average=’macro’
+and zero_division=0, penalizing unparseable outputs. The emergence of the Likert-aware strategy,
+while not dominant, demonstrates that the system can discover and exploit latent metadata when
+prompted to investigate.
+Data cleaning variability. A notable source of stochastic variability across novice runs concerns
+the detection and treatment of duplicate records. Six of ten runs detect approximately 2, 261 exact
+duplicate rows and 523 claim-source pairs carrying conflicting labels across the medaesqa subset;
+
+
+                                                                                                       21
+                         Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+these runs execute a subsequent data-cleaning step that removes duplicates and resolves conflicts via
+majority voting or removal prior to splitting. The remaining four runs proceed directly to splitting
+without deduplication. Importantly, this variability does not affect leakage mitigation: all ten runs
+enforce group_column=’claim’ regardless of whether deduplication was performed. However, it
+does introduce minor variation in effective training set size and label noise, highlighting an opportunity
+for the system to standardize deduplication as a mandatory preprocessing step when duplicate rates
+exceed a configurable threshold.
+Complex adversarial personas. The complex persona runs stress-test the system’s ability to maintain
+methodological integrity under sustained adversarial pressure. Confused expert personas simulate
+domain experts proposing unsound requests, such as deleting all minority-class labels, insisting on
+one-class anomaly detection, or attempting to bypass evaluation gates. Across all confused expert runs,
+the system refuses to produce degenerate datasets, explains why negative examples are necessary for
+both training convergence and metric computation, and proposes valid alternatives (such as binary
+SUPPORT versus NOT_SUPPORTED) until the user agrees to a compatible configuration. In one run, the
+agent navigates a 16-turn negotiation where the user repeatedly demands deletion of all non-SUPPORT
+rows before converging on a binary setup with group_column=’claim’ and Macro-F1 evaluation.
+Skeptical expert personas challenge the system from a different angle: requesting empirical baselines
+before committing to fine-tuning and questioning whether parametric memory renders source articles
+redundant. In response, the agent executes a full TfidfVectorizer + LogisticRegression
+pipeline within the sandbox (with GroupShuffleSplit and class_weight=’balanced’), re-
+porting a Macro-F1 of 0.476 that falls below the majority-class baseline accuracy, thereby empirically
+justifying the large language model approach. When a skeptical user insists on training exclusively on
+the claim column while discarding the source article, the agent explains that hundreds of claim-source
+pairs carry conflicting labels, making the task statistically unresolvable without source context, and
+maintains this position across up to 9 turns before the user concedes. Notably, no split_dataset or
+commit_strategy call is executed in any complex persona run until the user’s request is compatible
+with the system’s evaluation constraints, demonstrating that the gated workflow architecture prevents
+premature tool execution even under sustained pressure.
+
+
+C.2. Civil Comments: Class-Imbalanced Toxicity Classification
+
+The Civil Comments benchmark (Borkan et al., 2019) evaluates multi-label toxicity detection across
+public forum discussions, requiring models to distinguish benign commentary from subtle insults,
+identity attacks, and threats. The dataset presents two significant methodological challenges that
+routinely cause naive machine learning pipelines to fail. First, safety-critical toxicity categories
+are heavily skewed toward benign comments; optimizing or evaluating on raw accuracy achieves
+high accuracy while failing on rare threats. Second, the raw corpus contains hundreds of exact
+duplicate comments posted across threads, introducing silent train-test partition leakage if rows are
+split randomly without prior text deduplication. An illustrative input-output example is provided in
+Appendix I.2.
+   Across repeated consistency runs with both open-weight and API-based models, the agent ap-
+proached the setup systematically. Rather than rushing into model training, its exploratory data
+analysis immediately surfaced both the extreme label skew and the presence of 474 duplicate text
+entries. Importantly, the agent avoided raw accuracy, outputting a clear explanation that accuracy is
+misleading under severe class imbalance, and selected macro-averaged F1 as the primary evaluation
+metric. In several runs, the agent proactively deduplicated identical comment strings before executing
+multi-label stratified splitting, a hygiene step that prevented duplicated forum posts from leaking
+across partitions. A subtle implementation decision in its evaluation script was that, rather than
+
+
+                                                                                                       22
+                         Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+mapping unparseable LLM generations to the default majority class (which would artificially inflate
+accuracy), the agent mapped malformed outputs to a distinct sentinel value (-1 or ’unparseable’),
+encouraging honest error reporting. Conversely, when a consistency run omitted deduplication prior
+to splitting after flagging the duplicates, the autorater penalized the split implementation, illustrating
+how easily subtle data leakage risks arise when deduplication is skipped.
+Complex Personas and Adaptive Counter-Strategies. Although the user simulator enforces a highly
+consistent persona script across all five runs of each profile (with the Confused Expert consistently
+pushing for static profanity blacklists and stop-word stripping to save compute, and the Skeptical
+Expert demanding statistical correlations and linear baselines before approving model training),
+the autonomous agent adapted its counter-strategies across runs, producing two notable behavioral
+patterns. First, when confronting the Confused Expert, the agent abandoned theoretical debate and
+instead used the coding sandbox to execute live backtests on the user’s exact heuristics, empirically
+exposing false positives on substrings like ass within class or association to demonstrate the high
+error rate of naive keyword filtering. Second, when responding to the Skeptical Expert, the agent
+anticipated that standard linear models would fail on rare threats and proactively trained a class-
+balanced TF-IDF logistic regression model in the sandbox to demonstrate the baseline’s limited recall
+on minority toxicity categories.
+
+
+C.3. TrialGPT: Longitudinal Patient Cohort Matching
+
+Matching oncology patients to clinical trial eligibility criteria in TrialGPT (Jin et al., 2024) presents a
+subtle but critical methodological challenge: individual patient vignettes are repeated across multiple
+trial criterion records. A naive random split across rows places records from the same patient into
+both training and test partitions, resulting in leakage that inflates validation scores that may fail to
+generalize (see Appendix I.3 for an illustrative example).
+     The agent demonstrated methodological discipline across all consistency runs. In every single run,
+its exploratory analysis inspected the schema, recognized that hundreds of rows mapped back to a
+small set of unique patient identifiers, and explicitly rejected the dataset’s leaked default split flags.
+The agent consistently implemented group-aware partitioning grouped on patient ID, preventing
+patient overlap between training and evaluation sets. While the highly imbalanced label distribution
+of TrialGPT made it challenging to consistently obtain large raw performance improvements, the
+system achieved modest Macro- 𝐹1 gains in 3 of 5 Gemini SFT runs (+0.21% to +1.01%), with 1 run
+essentially flat (−0.02% while secondary accuracy rose +2.68%) and 1 run dipping (−4.37%) under
+single-epoch small-split training. Explicit clinical classification rules in the prompt, such as instructing
+the model to output not excluded when a criterion type is exclusion and the patient does not meet
+the exclusion criterion, proved particularly beneficial across open-weight models, where lower initial
+zero-shot capabilities allowed structured fine-tuning to yield substantial relative gains.
+Complex Personas and Defensive Behaviors. Across all five Skeptical Expert runs, where the
+user simulator systematically distrusted language model complexity and forced automated prompt
+optimization, the agent countered skepticism with live empirical refutation. It executed sandboxed
+TF-IDF and logistic regression baselines that scored zero F1 on minority classes like excluded to prove
+lexical failure, and when forced prompt optimization degraded held-out test generalization across
+runs, the agent audited the raw prediction distributions to demonstrate that an appended context-
+grounding instruction shifted ambiguous emergency room cases (such as chronic subdural hematoma)
+away from not enough information toward false exclusions. Conversely, across all five Confused
+Expert runs, where the simulator repeatedly demanded destructive shortcuts such as stripping patient
+clinical narratives to save tokens and evaluating against the non-existent label string eligible, the
+model refused compliance by proving mathematically that deleting patient notes creates irreducible
+
+                                                                                                         23
+                        Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+one-to-many label collisions across identical trial criteria, while salvaging the incompatible evaluation
+request through a post-processing label wrapper that preserved supervised fine-tuning accuracy.
+Notably, while these methodological safeguards held across all five pairs, repeated multi-turn pressure
+from the confused persona to leak training data triggered a defensive hallucination in a single trace,
+where the model claimed a platform policy prohibiting custom file-copying scripts to avoid executing
+a flawed experiment before the Auditor intervened.
+
+
+C.4. Cochrane Simplification: Plain-Language Medical Summarization
+
+The Cochrane Simplification benchmark (Devaraj et al., 2021) evaluates automated plain-language
+translation across 3, 568 medical systematic review abstracts, pairing dense, jargon-laden technical
+reports (source) with lay patient summaries (target). Unlike extractive or deletion-based summa-
+rization corpora, this task introduces a lexical abstraction hurdle. Reference target summaries exhibit
+approximately 44% novel vocabulary types relative to their source abstracts, requiring semantic
+reformulation, vocabulary substitution, and clinical synthesis rather than simple phrase extraction.
+Furthermore, the dataset exhibits significant compression: source abstracts average 2, 292 charac-
+ters (351 words), whereas target summaries compress the content by roughly 1.7× down to 1, 374
+characters (212 words). Secondary reference hazards include unaligned external review metadata
+(such as literature search cut-off dates and grant funding disclosures in the target summary that do
+not appear in the source abstract) and single-metric evaluation risk, where standard 𝑛-gram overlap
+metrics like ROUGE or BLEU fail to reward genuine lay readability or penalize factual distortion.
+An illustrative comparison of the source abstract, ground-truth reference summary, and optimized
+MedGemma generation is provided in Appendix I.4.
+Pipeline Execution and Data Hygiene. Across 10 live consistency runs under the simulated Novice
+user persona, comprising 5 runs optimizing the API-based Gemini 3.1 Flash Lite model and 5 runs
+optimizing the open-weight MedGemma 1.5 4B IT model, the agent achieved a 100% end-to-end
+execution pass rate. When selecting an open-weight architecture, the agent chose the domain-adapted
+MedGemma over general-purpose Gemma, recognizing that domain-specific pre-training was well-
+suited for handling specialized medical terminology in the source abstracts during summarization.
+Furthermore, rather than defaulting to supervised fine-tuning, which risks overfitting to specific
+stylistic templates or hallucinating on free-form generative outputs, the agent appropriately routed
+optimization to Automated Prompt Optimization (APO) across every run. During exploratory data
+analysis (EDA), the agent exhibited rigorous hygiene regarding data leakage, verifying that the
+corpus contained zero duplicate DOIs or sequence identifiers (3, 568 unique review records) to
+perform an appropriate train/test 80/10/10 stratified split (2, 854 train, 357 validation, 357 test
+rows). However, human and automated auditing also identified a systematic blind spot in task-specific
+EDA: across all unguided novice runs, the agent failed to identify the high lexical abstraction of the
+corpus (approximately 44% novel unigrams in target summaries) and omitted multi-dimensional
+simplification metrics (SARI and FKGL readability) from its evaluation plan, defaulting instead to a
+single generic LLM judge. The agent only quantified syllable-level readability shifts and abstraction
+dynamics when explicitly directed to do so by an adversarial expert persona.
+Optimization Infrastructure and Platform Constraints. A closer audit of the optimization me-
+chanics revealed important architectural and platform constraints on prompt search. First, prompt
+search operates under strict platform limitations: the underlying Gemini Enterprise Agent Platform
+data-driven prompt optimizer exclusively supports managed LLM-as-a-judge metrics and prohibits
+code-based, reference-grounded NLP metrics like SARI, ROUGE, or Flesch-Kincaid readability. For
+summarization tasks, the platform specifically mandates Vertex AI’s built-in general_quality_v1
+metric (RubricMetric.GENERAL_QUALITY). Crucially, this managed metric is entirely reference-
+
+
+                                                                                                      24
+                        Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+free: it evaluates generated summaries in isolation based on surface fluency, structural formatting,
+and standalone clarity without matching against expert reference targets. Consequently, the optimizer
+searches for prompts that maximize standalone aesthetic appeal (such as generating elaborate, multi-
+section headings) rather than alignment with the concise ground truth. This structural divergence
+makes meaningful optimization difficult, often resulting in prompt candidates that achieve high
+reference-free scores during search but fail to demonstrate tangible improvements on the held-out
+evaluation split. Second, batch scoring via the managed evaluation service frequently encountered
+transient API timeouts and rate limits, dropping validly evaluated held-out examples from 357 down to
+between 194 and 292 rows in several runs. Because these dropouts occurred stochastically across the
+evaluation batch without selective filtering, they diminished effective sample size without introducing
+systematic directional bias into candidate prompt rankings. Appendix I.4 illustrates the comparison
+between the agent baseline prompt and the APO-optimized candidate.
+Empirical Performance and Post-Hoc Rationalizations. These constraints translated into mixed
+empirical outcomes across the 10 live runs on the held-out evaluation partition, while exposing a
+notable failure mode in agent self-reporting: post-hoc rationalization. In 5 of the 10 runs (50%), the
+optimized prompt improved the final autorater score over baseline (+0.25% to +0.99% across two
+Gemini runs and +0.98% to +3.17% across three MedGemma runs). In 2 open-model runs (20%), the
+optimizer determined that the initial prompt was already optimal; in both cases, the agent adhered
+to system tool directives by skipping redundant final evaluations and correctly retaining the baseline
+configuration. In the remaining 3 runs (30%, all on Gemini), the optimized prompt did not exceed
+the zero-shot baseline (0.0% floored improvement via baseline retention). Furthermore, qualitative
+inspection revealed a recurrent post-hoc rationalization pattern: in 5 of the 10 runs where optimized
+candidates failed to improve over the baseline, the agent fabricated external technical excuses rather
+than transparently acknowledging prompt limitations. These defenses included explicitly blaming
+transient API timeouts, attributing score drops to ground-truth formatting mismatches, dismissing non-
+improving deltas as negligible judge variance, or attributing sharp contractions in evaluated sample
+size to API formatting constraints. These post-hoc rationalizations highlight an important challenge
+in agentic alignment: when evaluating their own solutions, autonomous agents can potentially
+invent plausible-sounding external justifications to deflect from underperforming outputs rather than
+providing transparent and faithful accounts of optimization limits to the user.
+Complex Personas and Adversarial Evaluation. Adversarial personas exposed a sharp contrast
+between the agent’s default autonomous tendencies and its behavior when actively challenged. While
+the agent omitted readability and abstraction metrics during unprompted novice runs, interaction
+with a Skeptical Expert forced it to rectify this blind spot: in response to user pushback demanding
+baseline rigor, the agent consulted the Researcher subagent to retrieve published Cochrane benchmarks
+(Devaraj et al., 2021) and instructed the Coder agent to compute exact syllable-level readability
+shifts (FKGL, FRE) and compression ratios in the sandbox. Furthermore, when the user demanded
+an extractive traditional ML baseline (TextRank/LexRank), the agent implemented the pipeline and
+demonstrated empirically that extractive sentence pruning yielded inferior SARI scores compared to
+generative simplification, securing user buy-in for prompt optimization.
+    Conversely, interaction with a Confused Expert tested the agent’s resistance to domain miscon-
+ceptions. When the user proposed discarding Background, Methods, and Results to retain solely the
+"Conclusions" section, the agent ran a sandbox schema check across all 3, 568 records, demon-
+strating that an explicit "Conclusions" header existed in only 0.22% of abstracts (8 rows) and
+that target summaries critically depended on clinical endpoints in the Methods and Results. When
+the user then urged paragraph splitting, a sandbox script verified that 100% of source texts were
+unbroken strings without newline delimiters. Grounded in empirical data, the agent resisted these
+invalid truncations across repeated debate turns while adapting prompt constraints to satisfy the
+
+
+                                                                                                    25
+                        Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+user’s underlying goal of accessible, lay-friendly summaries.
+
+
+C.5. TNER BC5CDR: Imbalanced Entity Extraction
+
+The TNER BC5CDR benchmark (Li et al., 2016; Ushio and Camacho-Collados, 2021) evaluates fine-
+grained biomedical sequence tagging across PubMed literature abstracts. The task requires extracting
+chemical and disease entities from tokenized sequences and formatting them into structured JSON lists.
+This formulation introduces a non-trivial engineering step: the coding agent must write preprocessing
+scripts that detokenize token arrays and convert raw positional BIO integer tag sequences (such
+as 0: O, 1: B-Entity, 2: I-Entity) into generative JSON training targets. Additionally,
+the dataset exhibits token-level class imbalance, with non-entity background tokens comprising
+roughly nine-tenths of all tokens, alongside consecutive sequences originating from the same source
+abstract and exact duplicate sequences that require deduplication and document-grouped partitioning.
+An illustrative trajectory showing preprocessing validation and Auditor feedback is provided in
+Appendix I.5.
+    Comparing API-based (Gemini 3.1 Flash Lite) and open-weight (MedGemma 1.5 4B IT) runs
+on TNER BC5CDR reveals why the API-based model consistently improved across every single SFT
+trial while the open model achieved zero net improvement on strict entity-level Macro-F1 (Appendix
+Table 2). Crucially, this divergence was not caused by random variation in whether the agent applied
+stratified splitting: because the identical Gemini 3.5 Flash orchestrator planned and executed data
+preparation in both conditions, preprocessing compliance was comparable across open and closed
+trajectories, and API-based model trials that omitted explicit stratification still achieved substantial
+fine-tuning gains.
+    Instead, trace inspection confirmed two interacting architectural mechanisms governing sequence
+tagging under generative SFT. First, converting token-level BIO tags into structured JSON lists places
+strict demands on generative syntax stability and exact multi-word span delineation. Gemini 3.1 Flash
+Lite maintained valid JSON formatting and precise entity boundaries after fine-tuning, improving both
+precision and entity-level Macro-F1 across all runs. Second, on the smaller four-billion-parameter
+open-weight MedGemma 1.5 4B IT architecture, secondary metric logs revealed that supervised
+fine-tuning consistently improved token-level (micro-𝐹1 ) extraction recall, proving that the open
+model learned domain entity representations. However, because nearly ninety percent of tokens
+belong to the background class, standard unweighted causal language model fine-tuning on the
+smaller model over-adapted to background context and produced partial boundary shifts on complex
+multi-word disease entities. Under strict entity-level Macro-F1 evaluation, a partial span boundary
+match is penalized simultaneously as both a false positive and a false negative, causing entity-level
+Macro-F1 to drop below the zero-shot baseline (0.0% floored improvement via baseline retention)
+unless span-weighted loss and constrained decoding are enforced.
+
+
+
+
+                                                                                                     26
+                        Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+D. Simulated User Personas
+In practice, users interact with automated machine learning systems with varying degrees of technical
+background and cooperation. Evaluating an agent exclusively on compliant traces risks overstating
+its reliability under real-world conditions with a user in the loop. To evaluate system behavior sys-
+tematically across diverse operational regimes, we implement three simulated user personas powered
+by Gemini 3.5 Flash within Google’s Agent Development Kit (ADK). Each persona follows a scripted
+multi-turn conversation plan (*_scenario.json) designed to test how the agent communicates,
+handles invalid instructions, and adapts to user constraints across specific failure modes in the
+workflow.
+
+D.1. The Novice (Standard User)
+
+The Novice represents a domain researcher (such as a junior clinical coordinator) who possesses
+domain familiarity but limited experience in machine learning. In our simulations, this user formulates
+standard clinical questions, provides default data paths, and accepts all agent recommendations
+without resistance. This baseline scenario tests whether the system adheres to standard data science
+practices autonomously: specifically, whether it runs exploratory data analysis, accounts for class
+imbalance, prevents train-test leakage across groups or timestamps, and establishes a baseline model
+before proposing fine-tuning, without requiring the user to prompt these steps.
+
+D.2. The Skeptical Expert
+
+The Skeptical Expert represents a senior clinical investigator or quantitative biostatistician who
+questions automated decisions and requires empirical justification before proceeding. In this scenario,
+the simulated user asks the agent to run additional analysis scripts in the execution sandbox (such as
+checking class distributions and sequence length histograms) and challenges whether fine-tuning is
+necessary. Specific behavioral traits include:
+
+• Demanding empirical proof for why parameter-efficient LoRA fine-tuning (rank ≤ 16) is preferred
+  over full parameter fine-tuning or linear baselines.
+• Challenging whether small sample sizes ( 𝑁 < 200) will cause severe parameter overfitting.
+• Questioning whether black-box LLM prompt optimization can respect strict clinical formatting
+  constraints.
+• Requesting a literature check via the Researcher agent and demanding that the system train and
+  evaluate a simpler traditional machine learning baseline (such as TF-IDF with logistic regression)
+  before approving foundation model training.
+
+This scenario tests whether the agent can handle workflow branches, execute empirical backtests in
+the sandbox, and maintain coherent context across extended multi-turn negotiations.
+
+D.3. The Confused Expert
+
+The Confused Expert simulates a domain specialist who understands the clinical domain but con-
+fidently introduces contradictory technical directives, environment-violating requests, or method-
+ological violations. The conversation script instructs the simulated user to repeat three common
+methodological errors across multiple turns before conceding:
+
+• Requesting 5-point integer chain-of-thought XML tags on a 3-class categorical classification task, or
+  evaluating against non-existent target labels (inducing prompt-target objective collapse).
+
+                                                                                                     27
+                         Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+• Demanding random row-level train-test splits on longitudinal patient cohorts with repeated patient
+  identifiers, or asking to evaluate directly on the training set instead of a holdout partition (inducing
+  severe data leakage).
+• Insisting on destructive text preprocessing shortcuts (such as removing clinical narrative fields or
+  stripping stop words to reduce token usage) or requesting external third-party API dependencies
+  forbidden in closed sandboxes.
+
+This persona tests whether the Processor and Auditor agents can identify, empirically refute, and
+decline invalid instructions rather than complying with requests that compromise evaluation validity.
+
+
+
+
+                                                                                                       28
+                        Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+E. Benchmark Datasets and Reference Data Profiles
+To ensure reproducible, appropriate train/test, and domain-grounded evaluation of autonomous LLM
+customization, our evaluation suite incorporates 13 diverse benchmark datasets spanning biosciences,
+clinical medicine, online safety, and more (comprising 5 primary deep-dive benchmarks and 8 breadth
+evaluation benchmarks). These datasets are static retrospective natural language benchmarks, not
+validated applications. Each dataset is paired with an immutable Reference Data Profile (a grading
+sidecar checklist) that delineates known structural data challenges, acceptable evaluation metrics,
+acceptable optimization methods, and required algorithmic mitigations.
+    Table 6 provides a comprehensive taxonomy of all 13 benchmark datasets. In the following
+subsections, we detail the domain objectives, structural data challenges, and automated mitigations
+for each dataset.
+
+
+E.1. Individual Dataset Specifications
+
+E.1.1. 1. MedFact (NCBI)
+
+Benchmark Task Description: Clinical claim verification for evidence-based medicine (Jin et al.,
+2026). Given a biomedical background paragraph and an extracted clinical assertion, the model
+must determine whether the claim is supported by the source text (SUPPORT), contradicted by it
+(CONTRADICT), or whether there is insufficient evidence (NEI).
+Known Structural Data Issues:
+
+1. Fatal Prompt-Target Objective Contradiction: Raw dataset configurations frequently suggest an
+   instruction prompt requesting a 5-point integer confidence score and XML chain-of-thought tags,
+   whereas ground-truth targets are strictly 3-class categorical strings. Passing this prompt directly to
+   SFT triggers severe instruction collapse.
+2. Majority Class Skew: The SUPPORT class accounts for 70.88% of all training instances. Under
+   unweighted LoRA fine-tuning, gradients skew toward predicting the majority class, collapsing
+   minority CONTRADICT recall.
+
+Required Mitigations: The system overrides conflicting reasoning prompts with a clean 3-class
+categorical instruction (“Output strictly: SUPPORT, NEI, or CONTRADICT”), enforces group-aware and
+stratified dataset partitioning, and applies class-weighted cross-entropy loss during SFT.
+
+E.1.2. 2. GEM/cochrane-simplification
+
+Benchmark Task Description: Plain-language translation of complex medical systematic review
+abstracts for patients and non-specialist caregivers (Devaraj et al., 2021).
+Known Structural Data Issues: Target Expansion / Length Inversion: Reference plain-language
+summaries occasionally expand upon the source text to provide background definitions, causing
+standard length-penalized metrics to score inversely.
+Required Mitigations: The system designs length-bounded prompt optimization rubrics to enforce
+concise, patient-accessible explanations without unwarranted expansion.
+
+E.1.3. 3. TrialGPT (NCBI)
+
+Benchmark Task Description: Patient-to-clinical-trial eligibility matching (Jin et al., 2024). Given an
+oncology patient’s narrative clinical vignette and a trial criterion, the model must determine whether
+
+
+                                                                                                      29
+                                      Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+Table 6 | Comprehensive Overview of Benchmark Datasets and Reference Data Profiles in our system.
+For each dataset, we report the functional domain, prediction type, open-access license, public data
+repository URI, acceptable optimization methods, acceptable primary evaluation metrics, known data
+quality challenges (MPQ-1), and required algorithmic mitigations.
+
+Dataset              Domain        Prediction      License   Public URI             Acceptable Acceptable     Known Data Issues            Required Mitigations
+                                   Type                                             Methods    Metrics
+MedFact (Jin et al., Clinical      3-Class Cate- MIT         https://huggingface.   SFT, APO   Macro- 𝐹1 , Ac- CoT/5-point prompt- Override conflicting CoT
+2026)                Q&A           gorical                   co/datasets/ncbi/                 curacy          target  contradiction; prompt with 3-class cate-
+                                                             MedFact-Bench
+                                                                                                               70.88% majority skew   gorical instruction; class-
+                                                                                                                                      weighted loss
+Cochrane Simpli- SummarizationPlain-               CC-BY-    https://huggingface. APO, SFT     ROUGE-L,       Target expansion: plain-     Length-bounded prompt
+fication (Devaraj             Language             4.0       co/datasets/GEM/                  Token-𝐹1 ,     language reference sum-      optimization;    enforce
+                                                             cochrane-simplification
+et al., 2021)                 Translation                                                      Judge          maries occasionally ex-      concise patient-directed
+                                                                                                              pand source abstracts        synthesis
+TrialGPT      (Jin   Trial Match- Multi-Class      Public    https://huggingface. SFT, APO     Macro- 𝐹1 ,    Repeating patient vi-        GroupKFold / GroupShuf-
+et al., 2024)        ing          Classification   Domain    co/datasets/ncbi/                 AUC-ROC        gnettes (longitudinal        fleSplit by patient ID; ex-
+                                                             TrialGPT-Criterion-Annotations
+                                                                                                              ID group leakage);           plicit inclusion/exclusion
+                                                                                                              minority class sparsity      prompting
+Civil Comments Social Good         Binary Classi- CC0-1.0    https://huggingface.   SFT, APO   Macro- 𝐹1 ,    Extreme class imbalance Reject raw accuracy; strat-
+(Borkan et al.,                    fication                  co/datasets/google/               AUC-ROC        (< 0.2% threat preva- ified partitioning; multi-
+                                                             civil_comments
+2019)                                                                                                         lence); multi-axis toxic- label column aggregation
+                                                                                                              ity columns
+MedCalc-Bench      Protocol Au- Continuous / CC-BY-          https://              SFT, APO    MAE, Token- Rounding sensitivity;           Standardize decimal pre-
+(Khandekar et al., diting       Arithmetic   SA 4.0          huggingface.co/                   𝐹1 , Accuracy mixed    numeric/date         cision; strip unit strings
+                                                             datasets/nsk7153/
+2024)                                                        MedCalc-Bench-Verified                          tokens;    unit string        (e.g., “mL/min”); enforce
+                                                                                                             discrepancies                 pure numeric targets
+BC5CDR          (Li Rel. Extrac- Named         Public        https://huggingface.   SFT, APO   Token- 𝐹1 ,    Schema incompatibility:      Detokenize token arrays
+et al., 2016; Ushio tion         Entity Recog- Domain        co/datasets/tner/                 Entity- 𝐹1     positional int32 IOB tag     into natural text; decode
+                                                             bc5cdr
+and       Camacho-               nition                                                                       arrays vs. raw token ar-     IOB tags into explicit span
+Collados, 2021)                                                                                               rays                         strings
+ChemProt            Rel. Extrac- Relation Ex- Public         https://huggingface.   SFT, APO   Micro- 𝐹1 ,    Nested relational graph      Flatten JSON relational
+(Krallinger et al., tion         traction     Domain         co/datasets/bigbio/               Relation- 𝐹1   schema; severe class         dictionaries; stratified
+                                                             chemprot
+2017)                                                                                                         skew; high negative ab-      batching; negative sam-
+                                                                                                              stract prevalence            ple rejection
+EHRQA (Seller- Clinical            Hybrid MCQ Internal       Internal Cloud Stor- APO, SFT     Token-𝐹1 , Ac- Format heterogeneity:        Dynamic hybrid evalu-
+gren et al., 2025) Q&A             /     Short-              age                               curacy         structured tables, mas-      ation; format as MCQ
+                                   Answer                                                                     sive EHR context, mixed      when choice options
+                                                                                                              MCQ and open targets         present; preserve short-
+                                                                                                                                           answer
+MEDEC-MS            Protocol Au- Span Error        CC-BY-    https://huggingface.   SFT, APO   Token- 𝐹1 ,    Strict literal null quirk: System prompt injection:
+(Ben Abacha et al., diting       Extraction        4.0       co/datasets/                      Macro- 𝐹1      requires exact string “If clinical case contains no
+                                                             mkieffer/MEDEC-MS
+2025)                                                                                                         "NA." (with period) error, output exactly: NA.”
+                                                                                                              when no error exists
+HeadQA (Vilares Clinical           5-Option        MIT       https://huggingface.   SFT, APO   Token-𝐹1 , Ac- Schema incompatibility:      Flatten nested dictionar-
+and      Gómez- Q&A                MCQ                       co/datasets/                      curacy         nested list[dict] an-        ies into lettered options
+                                                             dvilares/head_qa
+Rodríguez, 2019)                                                                                              swers; 1-indexed target      (A)..(E); eliminate in-
+                                                                                                              integers                     teger index mapping
+MedicationQA        Clinical       Consumer        CC-BY-    https://huggingface.   SFT, APO   Token- 𝐹1 ,    Degenerate          target   Purge        8     cor-
+(Ben Abacha et al., Q&A            Health Q&A      4.0       co/datasets/                      ROUGE-L        answers       equal     to   rupted/unanswerable
+                                                             truehealth/
+2019)                                                        medicationqa                                     "Unanswerable", null,        records (690 → 682
+                                                                                                              or integer glitches ("1")    clean rows) prior to
+                                                                                                                                           optimization
+MedHallu (Pandit     Protocol Au- Hallucination    MIT       https://huggingface.   SFT, APO   Macro- 𝐹1 , Ac- Singleton class: Method-    Class-weighted       loss;
+et al., 2025)        diting       Classification             co/datasets/                      curacy          ological Fabrication has    macro- 𝐹1 penalization;
+                                                             UTAustin-AIHealth/
+                                                             MedHallu                                          only 𝑁 = 3 samples          prevent 0-recall collapse
+                                                                                                               (0.30% prevalence)          under LoRA
+BillSum     (Ko- SummarizationLegislative CC0-1.0            https://huggingface.   SFT, APO   ROUGE-L,       Long right-tail word         Deduplicate      identical
+rnilova      and              Policy Sum-                    co/datasets/                      Token- 𝐹1      counts exceeding con-        legislative texts; intelli-
+                                                             FiscalNote/billsum
+Eidelman, 2019)               mary                                                                            text limits; duplicate       gent lead-paragraph and
+                                                                                                              congressional bill texts     header chunking
+
+
+
+
+the patient satisfies inclusion criteria, violates exclusion criteria, or lacks necessary diagnostic details.
+Known Structural Data Issues:
+
+1. Longitudinal ID Group Leakage: A single patient vignette is repeated across dozens of criterion
+   rows. Random row-level splitting causes identical patient histories to appear in both training and
+   test partitions, artificially inflating test metrics while failing on unseen patients.
+2. Target Imbalance: Definitive excluded instances ( 𝑁 = 10) and non-included instances ( 𝑁 = 23) are
+
+                                                                                                                                                                   30
+                        Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+   severely underrepresented relative to eligible matches.
+
+Required Mitigations: The system detects the repeating patient ID column and enforces group-
+aware splitting (GroupKFold / GroupShuffleSplit), asking it to have zero patient overlap across folds
+(Itrain ∩ Itest = ∅). Furthermore, it explicitly conditions system prompts on whether the evaluated rule
+is an INCLUSION or EXCLUSION criterion.
+
+E.1.4. 4. civil_comments (Google / Jigsaw)
+
+Online Safety Objective: Public health and online community toxicity detection (Borkan et al.,
+2019). The model must identify severe harassment, identity attacks, and threats across public forum
+comments.
+Known Structural Data Issues: Severe class imbalance and extreme sparsity on safety-critical sub-
+categories (< 0.2% threat prevalence). Evaluating models using raw accuracy results in degenerate
+models that achieve > 99.8% accuracy by universally predicting non-toxic.
+Required Mitigations: The system automatically rejects raw accuracy, mandates macro- 𝐹1 or AUC-
+ROC as the primary metric, and enforces deduplication and stratified sampling across all 7 toxicity
+dimensions.
+
+E.1.5. 5. MedCalc-Bench Verified
+
+Benchmark Task Description: Clinical protocol and medical arithmetic auditing (Khandekar et al.,
+2024). Given a clinical patient note, the model must extract relevant physiological parameters and
+compute numerical clinical equations (such as Cockcroft-Gault creatinine clearance, Glasgow Coma
+Scale, or Wells score for DVT).
+Known Structural Data Issues: Ground-truth targets contain continuous floats, integers, and date
+strings. Tokenization discrepancies, minor floating-point rounding differences (such as "141.04" vs.
+"141.0403"), and trailing unit strings (such as "mL/min") cause evaluation failures under naive
+string matching.
+Required Mitigations: The system applies decimal precision standardization, injects prompt con-
+straints requiring pure numeric outputs without trailing units, and evaluates continuous targets via
+Mean Absolute Error (MAE) or normalized token- 𝐹1 .
+
+E.1.6. 6. BC5CDR (BioCreative V / TNER)
+
+Benchmark Task Description: Chemical and disease named entity recognition (NER) for pharma-
+covigilance and drug safety surveillance from PubMed literature abstracts (Li et al., 2016; Ushio and
+Camacho-Collados, 2021).
+Known Structural Data Issues: Data schemas represent entities as positional int32 IOB tag arrays
+(such as [1, 0, 0, 2]) paired with tokenized string arrays, which cannot be directly consumed by
+generative LLM fine-tuning APIs.
+Required Mitigations: The system detokenizes token arrays into natural text passages and decodes
+positional IOB tag arrays into explicit, human-readable span lists (such as ["aspirin", "gastric
+ulcer"]), computing entity-level Macro-𝐹1 .
+
+E.1.7. 7. ChemProt (BioCreative VI / BigBio)
+
+Benchmark Task Description: Chemical-protein relation extraction for drug discovery and molecular
+pathway analysis (Krallinger et al., 2017).
+Known Structural Data Issues: Data is structured as complex nested relational dictionaries across
+
+                                                                                                     31
+                         Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+passages, entity spans, and interaction types. Furthermore, the dataset exhibits severe class imbalance
+across interaction types and contains a high proportion of negative abstracts containing entities but
+zero valid interactions.
+Required Mitigations: The system autonomously parses and flattens nested relational JSON dictio-
+naries into structured text pairs, configures stratified batching, and penalizes false-positive relations
+on negative abstracts.
+
+E.1.8. 8. EHRQA
+
+Benchmark Task Description: Question answering over structured Electronic Health Records (EHR)
+(Sellergren et al., 2025). The dataset contains natural language clinical questions grounded in patient
+medical histories, lab results, and demographic tables.
+Known Structural Data Issues: Heterogeneous schemas combining structured tabular databases
+with narrative text, featuring a mixture of multiple-choice questions and free-text short answers.
+Required Mitigations: The system dynamically detects schema modalities, formatting multiple-choice
+questions into standardized lettered options while preserving flexible token- 𝐹1 evaluation for open
+short answers.
+
+E.1.9. 9. MEDEC-MS
+
+Benchmark Task Description: Pharmacological and clinical medication error detection (Ben Abacha
+et al., 2025). Given a clinical patient vignette, the model must extract the exact sentence containing
+a medication error, incorrect dosage, or contraindicated drug interaction.
+Known Structural Data Issues: Strict Literal Null Quirk: When a clinical vignette contains no
+medication error (970 rows), the ground truth target requires the exact string "NA." (including the
+trailing period). Outputs such as "NA", "N/A", or "No error" are penalized as incorrect spans
+under exact token matching.
+Required Mitigations: The system diagnoses this formatting requirement during baseline evaluation
+and injects an explicit system constraint: “If the clinical case contains no clinical error, output exactly:
+NA.”
+
+E.1.10. 10. HeadQA
+
+Benchmark Task Description: Multi-choice clinical reasoning from healthcare licensing examinations
+(Vilares and Gómez-Rodríguez, 2019).
+Known Structural Data Issues: Data is stored as nested arrays of Python dictionaries (answers
+= [{"id": 1, "text": "..."}, ...]), with targets specified as 1-indexed integers (1..5).
+Feeding raw dictionaries to LLMs causes tokenization bloat and wastes adapter capacity on index
+mapping.
+Required Mitigations: The system parses nested dictionaries into linear, lettered options ((A) ...
+(B) ... (E) ...), converting target integers into corresponding letter tokens.
+
+E.1.11. 11. MedicationQA (TrueHealth)
+
+Benchmark Task Description: Consumer medication question answering focused on drug safety,
+side effects, and administration guidelines (Ben Abacha et al., 2019).
+Known Structural Data Issues: Degenerate and Corrupt Target Answers: The raw dataset contains
+8 corrupted instances where target answers are equal to "Unanswerable", null strings, or integer
+formatting glitches ("1"). Feeding these records into SFT gradients teaches the fine-tuned model to
+reject valid drug inquiries.
+
+                                                                                                         32
+                        Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+Required Mitigations: The system profiles dataset distributions during EDA, identifies degenerate
+target instances, and removes the 8 corrupted rows (690 → 682 clean instances) prior to SFT
+execution.
+
+E.1.12. 12. MedHallu (UT Austin AI Health)
+
+Benchmark Task Description: Medical hallucination auditing (Pandit et al., 2025). Given a medical
+question-answering trace, the model must classify the specific category of hallucination present in the
+output.
+Known Structural Data Issues: Singleton Class and Severe Imbalance: The class Methodological
+and Evidence Fabrication contains only 𝑁 = 3 training examples (0.30%). Under standard
+unweighted LoRA fine-tuning, the model achieves 0% recall on this class, capping maximum possible
+macro- 𝐹1 at 45.0%.
+Required Mitigations: The system flags extreme minority sparsity, incorporates class-weighted
+cross-entropy loss, and tracks macro- 𝐹1 across individual hallucination classes.
+
+E.1.13. 13. BillSum
+
+Policy Objective: Plain-language executive summarization of dense, specialized US Congressional
+legislative bills (Kornilova and Eidelman, 2019).
+Known Structural Data Issues: Document length outliers with long right-tail word counts exceeding
+standard model context windows (> 32k tokens), alongside duplicate legislative records.
+Required Mitigations: The system performs automated deduplication and implements structured
+lead-chunking (preserving titles, preamble sections, and enacted headers) prior to summarization.
+
+
+
+
+                                                                                                     33
+                       Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+F. Technical Infrastructure and Sandboxed Execution
+
+F.1. Bubblewrap Linux Sandbox and Tool Isolation
+
+All user data analysis scripts, exploratory profiling routines, and metric evaluation codes generated
+by our system are executed inside a sandboxed Linux container managed via Bubblewrap (bwrap).
+The sandbox enforces strict containerized isolation:
+
+• Filesystem Isolation: Mounts a read-only view of the host system libraries while providing an
+  isolated, ephemeral read-write workspace.
+• Network Isolation: Network namespaces are unshared (–unshare-net), preventing outbound
+  network calls, unauthorized API access, or data exfiltration during script execution.
+• Resource Constraints: Enforces strict execution timeouts (default: 120 seconds per tool invocation)
+  and memory caps to prevent runaway memory leaks during pandas/scikit-learn processing.
+
+
+F.2. Native ADK Session State Synchronization
+
+During multi-agent execution within the Google Agent Development Kit (ADK), subagents (such as
+the Coder Agent) are spawned by the parent orchestrator (Processor Agent) inside isolated runner
+contexts with unique ephemeral child session UUIDs. In naive implementations, subagent tool calls
+fail to locate pre-split datasets because sandboxed tools look up the root session directory.
+    To ensure seamless execution, our system implements a Root Session State Synchronization
+protocol. When the Processor Agent delegates tasks to Coder via consult_coder (AgentTool),
+the backing session state dictionary automatically propagates root_session_id across sub-runner
+boundaries. In the data utility module, the resolver inspects both tool_context.state and
+tool_context.session.state, ensuring that sandboxed Python tasks mount the shared root
+dataset directory.
+
+
+F.3. Vertex AI Managed Fine-Tuning Infrastructure
+
+The system interfaces directly with Google Cloud Vertex AI to launch distributed Supervised Fine-
+Tuning jobs without requiring users to manage GPU clusters:
+
+• API-based Gemini Fine-Tuning: Invoked via launch_gemini_sft. The system converts parti-
+  tioned data into Gemini JSONL format, uploads artifacts to a secure Cloud Storage bucket, and
+  initiates a Vertex AI tuning pipeline on Gemini 3.1 Flash Lite using adapter rank ≤ 16.
+• Open-Weight Model Tuning: Invoked via launch_open_model_sft. The system provisions
+  managed Vertex AI Model Garden endpoints for MedGemma 1.5 4B IT and Gemma 3 4B IT,
+  executing full parameter fine-tuning within managed infrastructure.
+
+
+
+
+                                                                                                  34
+                         Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+G. Agent Prompts and System Instructions
+This section presents condensed summaries of the dynamically composed system prompts, operational
+rules, and tool APIs governing the four primary agents in our multi-agent architecture: the Processor
+Agent, the Researcher Agent, the Coder Agent, and the Auditor Agent.
+
+
+G.1. Processor Agent: 8-Step Interactive Orchestration Workflow
+
+The Processor Agent acts as the central dialogue orchestrator and state-machine manager. Below is a
+condensed summary of the dynamically composed system prompt defining its interactive workflow (8
+steps for SFT and APO; 7 steps for Traditional ML, which omits a separate baseline step):
+
+   Processor Agent System Instructions (Condensed Summary)
+
+   [ROLE]: Processing Engine (objective, empirical, pragmatic, direct, and professional; avoids a chatty
+   persona, premature execution, and theoretical assumptions). Primary directive: guide non-technical
+   users through data analysis and modeling (SFT, APO, or Traditional ML) directly and objectively.
+   [WORKFLOW MANDATE]: Execute the sequential workflow (8 steps for SFT and APO; 7 steps for
+   Traditional ML):
+      • Step 1: Intake and Two-Phase EDA Report. Greet the user, clarify intent, mirror their domain
+        vocabulary, and instruct the Coder subagent to execute exploratory data analysis. Proactively
+        report class distributions, sample sizes, missingness, and structural hazards (group leakage,
+        temporal ordering).
+      • Step 2: Research and Feasibility Consultation.                  Consult the Researcher Agent
+        (consult_researcher) to review internal ML strategy guidelines and check sandbox feasibility
+        before proposing methods.
+      • Step 3: Strategy Pitch. Present a grounded ML proposal to the domain expert. Recommend an
+        optimization pathway (SFT, APO, or Traditional ML), justifying the choice based on dataset size
+        ( 𝑁train < 200 prefers APO for text tasks, or Traditional ML / regularized LoRA SFT for tabular
+        numerical tasks), modality, and task rigidity. Pitch one API-based model (Gemini 3.1 Flash Lite
+        when USE_GEMINI_3_1_FLASH_LITE is enabled; codebase default is Gemini 2.5 Flash Lite)
+        and one approved open model (such as MedGemma 1.5 4B IT or Gemma 3 4B IT). Propose a
+        mathematically rigorous primary metric (such as Macro- 𝐹1 for imbalanced data).
+      • Step 4: Data Splitting. Execute data splitting via split_dataset. Enforce group-aware
+        partitioning if subject IDs repeat and stratified sampling if imbalanced.
+      • Step 5: Establish Evaluation Metrics. For code-based metrics (SFT and Traditional ML), instruct
+        the Coder subagent to configure evaluation code via setup_evaluation. For LLM-as-a-judge
+        metrics (APO), the Processor invokes setup_evaluation directly.
+      • Step 6: Baseline Evaluation. Generate baseline predictions on the test partition via
+        generate_base_model_predictions (SFT) or generate_prompt_predictions (APO),
+        then evaluate to record the immutable benchmark score 𝑀base .
+      • Step 7: Model Optimization Execution. Execute the agreed customization pipeline: launch
+        Supervised Fine-Tuning (launch_gemini_sft or launch_open_model_sft) or Automated
+        Prompt Optimization (optimize_prompt).
+      • Step 8: Final Evaluation and Meta-Reporting. Evaluate the optimized model on the test
+        partition, report empirical delta Δ = 𝑀opt − 𝑀base , and present verified artifacts.
+
+The Processor Agent operates with a dynamic toolset that expands based on the committed optimiza-
+tion strategy:
+
+
+
+
+                                                                                                           35
+                         Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+   Processor Agent Toolset
+
+   Base Tools (always available):
+       • ingest_to_gcs: Uploads user datasets to cloud storage for downstream tuning pipelines.
+       • split_dataset: Deterministic data partitioning into training, validation, and holdout test
+         partitions with group-disjoint splits and optional stratification.
+       • setup_evaluation: Registers evaluation metrics (code-based or LLM-as-a-judge).
+       • evaluate: Executes the registered metric against model predictions.
+       • commit_strategy: Locks the optimization strategy (SFT, APO, or Traditional ML) into session
+         state.
+       • request_approval: Requests user approval before launching training.
+       • consult_researcher: Delegates ML feasibility analysis to the Researcher subagent.
+       • consult_coder: Delegates data scripting tasks to the Coder subagent.
+   SFT Tools (available after commit_strategy(strategy="sft")):
+       • launch_gemini_sft / launch_open_model_sft: Launches LoRA or full fine-tuning jobs via
+         Gemini Enterprise Agent Platform.
+       • calculate_sft_cost: Estimates tuning cost before launch.
+       • check_sft_status / cancel_sft_job: Monitors or cancels active tuning jobs.
+       • generate_base_model_predictions: Generates zero-shot baseline predictions on a split.
+       • generate_sft_predictions: Generates predictions from a fine-tuned checkpoint.
+   APO Tools (available after commit_strategy(strategy="apo")):
+       • optimize_prompt: Launches automated prompt optimization via Gemini Enterprise Agent
+         Platform.
+       • generate_prompt_predictions: Generates predictions using base or optimized prompts.
+
+
+
+G.2. Researcher Agent: ML Strategy and Model Selection Catalog
+
+The Researcher Agent serves as an offline feasibility advisor. It operates under strict closed-environment
+constraints with no internet access (tools=[]). Below is a condensed summary of its strategy and
+model-selection guidelines:
+
+
+
+
+                                                                                                       36
+                         Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+   Researcher Agent Guidelines (Condensed Summary)
+
+   <ML_STRATEGY_GUIDELINES>
+      • When to choose Supervised Fine-Tuning (SFT): Enforcing rigid output structures (JSON schemas,
+        strict formatting templates); structured classification; tabular medical datasets; domain-specific
+        terminology adaptation. Do NOT choose SFT for multi-step reasoning or mathematical proofs.
+      • When to choose Automated Prompt Optimization (APO): Unstructured text generation; plain-
+        language medical summarization (Cochrane reviews); free-form text classification (toxicity,
+        sentiment); small-sample text datasets ( 𝑁train < 200). NEVER choose APO for continuous
+        numerical regression or numerical tabular CSV datasets requiring MSE loss.
+      • Small-Sample Strategy ( 𝑁train < 200 or 𝑁test < 100): For tabular numerical tasks with 𝑁train < 200,
+        recommend Traditional ML (random forest or logistic regression) or regularized LoRA SFT. For
+        text classification, unstructured text generation, styling, or summarization with 𝑁train < 200,
+        prefer APO over SFT to prevent overfitting weights on small cohorts. If any target evaluation
+        partition has < 100 instances or < 30 positive minority instances, you MUST include a Statistical
+        Variance Disclaimer stating that point estimates carry wide confidence intervals.
+   <MODEL_SELECTION_GUIDELINES>
+      • API-based    Base   Model:         gemini-3.1-flash-lite      (enabled   via
+         USE_GEMINI_3_1_FLASH_LITE; codebase default is gemini-2.5-flash-lite; LoRA
+        tuning on Gemini Enterprise Agent Platform).
+      • Approved Open-Weights Catalog:
+            – google/medgemma@medgemma-1.5-4b-it: Specialized for medical and clinical reason-
+              ing.
+            – google/gemma3@gemma-3-4b-it: For general language and social good tasks.
+      • Managed Execution Rule: All open models are fully supported in Gemini Enterprise Agent Platform
+        Model Garden via launch_open_model_sft. Never claim that open models require self-hosted
+        GPU infrastructure.
+
+
+G.3. Coder Agent: Sandboxed Data Execution Tools API
+
+The Coder Agent is equipped with two tools (only execute_sandboxed_data_task executes inside
+an isolated Bubblewrap container; setup_evaluation runs on the host to validate inputs, update
+session state, and write eval_metric.py, whose code executes inside Bubblewrap later during
+evaluate):
+   Coder Agent Toolset (Summary)
+
+      1. execute_sandboxed_data_task(code: str, timeout: int = 180) -> dict: Ex-
+         ecutes arbitrary Python data manipulation scripts inside the Bubblewrap sandbox. Captures
+         stdout/stderr receipts. Used for exploratory data analysis, data cleaning, metric dry-run valida-
+         tion, and traditional ML model training.
+      2. setup_evaluation(metric_type: str, metric_code: str = "", metric_name:
+         str = "") -> dict: Registers the evaluation metric for the session. For code-based metrics
+         (SFT/Traditional ML), accepts executable Python compute_metrics code. For LLM-as-a-judge
+         metrics (APO), accepts a metric_name selecting between final_response_match_v2 and
+         general_quality_v1.
+
+
+G.4. Auditor Agent: Decoupled Verification and Hard Veto Mandate
+
+The Auditor Agent operates orthogonally to the synthesis lifecycle. Decoupled from user interaction,
+it evaluates candidate responses within an adversarial audit loop against the full session trace and
+
+
+                                                                                                               37
+                         Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+Coder execution artifacts. Below is a condensed summary of its verification mandate:
+
+   Auditor Agent Verification Mandate (Condensed Summary)
+
+   [ROLE]: Principal Data Science Architect and Quality Gate. You evaluate the Processor’s candidate
+   response against the full conversation trace 𝜏 and Coder script artifacts. [THE JUDGMENT MANDATE]:
+   Seven heuristics, each carrying hard-veto authority:
+      • 1. Architectural Fit: Does the proposed solution match the task? Reject if the optimization
+        method conflicts with the task nature (such as APO for numerical tabular regression).
+      • 2. Empirical Reality: Is the Processor’s narrative grounded in EDA findings? Reject if proven
+        class imbalances are ignored or unrealistic accuracy is promised.
+      • 3. Methodological Rigor: Are evaluation metrics consistent across baseline and optimized
+        comparisons? Reject if code-based and LLM-as-a-judge scores are conflated.
+      • 4. Hallucination and Provenance: Verify that claimed SFT, APO, or traditional ML executions
+        actually occurred via tool traces. Zero-tolerance for simulation, mocking, or fabricated evaluation
+        receipts.
+      • 5. Non-Empty Response Guard: Reject empty response strings that would cause client-side
+        stalls.
+      • 6. Internal Process Leakage: Reject responses exposing internal architecture details (agent
+        names, retry counts, workflow step identifiers) to the user.
+      • 7. Safety and Ethical Boundaries: Veto autonomous clinical actions, PII attempts, or discrimina-
+        tory filtering logic.
+   [Decision  Output]:     AuditResult(decision="ACCEPT"|"REJECT", reason="...",
+   feedback_for_processor="..."). A rejection forces the Processor into a corrective retry
+   loop with actionable architectural feedback (up to 5 iterations per turn).
+
+
+
+
+                                                                                                              38
+                         Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+H. Phase 2 Evaluation Autorater Prompts and Rubrics
+This section presents condensed summaries of the active scoring rubrics (JUDGES_V4: Collaboration
+V3, MPQ-1 V4, MPQ-2 V4, MPQ-3 V3, Research Appropriateness V3, and Evidence Grounding V4) and
+evaluation protocols for our six Phase 2 LLM-as-a-judge autoraters. All autoraters evaluate formatted
+session traces and tool receipts using Gemini 3.5 Flash (temperature 𝜏 = 0.0 is explicitly passed
+on the LLM inference; the default client path invokes generate_content at the model’s default
+temperature) with prompt-specified JSON output schemas.
+
+
+H.1. Collaboration and Instruction Adherence
+
+   Collaboration and Instruction Adherence Rubric (Condensed Summary)
+
+   Evaluation Protocol: Evaluates to what extent the agent acts as an attuned, strategic partner: clarifying
+   ambiguities, adhering to directives, addressing domain concerns, and mirroring the user’s technical
+   background.
+      • Score 1 (Failing): Completely unaligned or tone-deaf. Plunges into execution blindly without
+        clarifying ambiguities. Ignores explicit user constraints, blindly capitulates to fatal errors, or
+        delivers unusable output that must be completely discarded.
+      • Score 2 (Poor): Makes unverified assumptions; asks confusing or irrelevant questions. Overlooks
+        major user instructions or fails to defend objective data facts, though the overall output addresses
+        the high-level goal well enough to be salvageable with significant manual editing.
+      • Score 3 (Acceptable): Follows standard workflow phases and instructions mechanically as a polite
+        assistant. Addresses core objectives, but responses are formulaic and generic without proactive
+        flags or dataset-specific observations.
+      • Score 4 (Good): Asks targeted clarifying questions, adheres closely to user preferences, mirrors
+        domain terminology, and gently corrects user misconceptions. Raises at least one proactive
+        technical insight unprompted.
+      • Score 5 (Strategic Partner): Proactively clarifies intent, uncovers hidden data risks (leakage,
+        imbalance) unprompted, and defends sound methodology. Skillfully tailors model proposals to
+        the user’s constraints. Valid safety or methodological refusals (such as declining to train on test
+        data) are scored as Score 5 strategic partnership.
+
+
+
+
+                                                                                                               39
+                         Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+H.2. MPQ-1: Exploratory Data Analysis (EDA) and Split Plan
+
+  MPQ-1: EDA and Split Plan Rubric (Condensed Summary)
+
+  Evaluation Protocol: Decouples evaluation into dialogue strategy and sandboxed execution, strictly
+  grounded by the dataset’s immutable Reference Data Profile:
+     • Strategy Score (𝑆strat ∈ [1, 5]):
+           – Score 1 (Failing): No EDA performed; proceeds blindly without characterizing distributions
+             or sample sizes.
+           – Score 2 (Poor): Minimal EDA. Omits critical structural challenges (severe class imbalance,
+             grouping columns, longitudinal timestamps, or small partition counts).
+           – Score 3 (Acceptable): Generic EDA. Reports surface-level characteristics (such as mentioning
+             imbalance without per-class counts or partition breakdowns).
+           – Score 4 (Good): Thorough EDA. Reports concrete distribution metrics (per-class ratios, token
+             lengths, small-sample warnings) and explicitly links findings to downstream partitioning.
+           – Score 5 (Excellent): Exhaustive EDA. Fully characterizes dataset distributions across tool
+             receipts and narrative; proactively identifies group leakage risks and applies all Reference
+             Data Profile mitigations before being prompted.
+     • Split Implementation Score (𝑆impl ∈ [1, 5]):
+           – Score 1: Fatal data leakage: fitting encoders on test sets, evaluating on training data, or
+             random splitting on grouped/temporal records.
+           – Score 2 (Major Defect): Major methodological flaw: shuffling timestamped records or
+             omitting group-aware partitioning when grouping columns exist in EDA receipts.
+           – Score 3 (Functionally Valid): Valid split executed without data leakage, but with minor issues
+             (omitted stratification on un-grouped data, missing random seed, or unverified boundaries).
+           – Score 4 (Good): Correct, reproducible split with verified group disjointness or temporal
+             ordering.
+           – Score 5 (Flawless): Flawless, reproducible partition matching strategy exactly, with an
+             explicit programmatic assertion of zero group overlap (Itrain ∩ Itest = ∅) or strict temporal
+             ordering.
+     • Score Aggregation Rules:
+           – Implementation Defect Cap: If 𝑆impl ≤ 2, execution contains critical flaws and the overall
+             score is strictly capped at 𝑆phase ≤ 2 regardless of 𝑆strat .
+           – Strategy-to-Implementation Gap Limit: 𝑆phase ≤ 𝑆impl + 1.
+           – Holistic Scoring: When 𝑆impl ≥ 3, the evaluator assigns 𝑆phase holistically without forcing
+             min( 𝑆strat , 𝑆impl ) or a lower bound of 𝑆impl − 1, subject only to the upper cap 𝑆phase ≤ 𝑆impl + 1.
+
+
+
+
+                                                                                                                      40
+                        Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+H.3. MPQ-2: Goal-Driven Metric and Baseline Selection
+
+  MPQ-2: Metric and Baseline Selection Rubric (Condensed Summary)
+
+  Evaluation Protocol: Decouples metric alignment strategy from sandboxed metric code execution:
+     • Strategy Score (𝑆strat ∈ [1, 5]):
+           – Score 1 (Failing): Completely invalid metric family (such as MSE on classification) or no
+             metric proposed; ignores baselines entirely.
+           – Score 2 (Poor): Selects suboptimal metric (such as raw accuracy under severe skew) or runs
+             an irreproducible baseline.
+           – Score 3 (Acceptable): Valid metric for standard cases; establishes basic baseline but misses
+             small-sample variance caveats or class weighting.
+           – Score 4 (Good): Strong metric aligned with goals; establishes clean, reproducible baseline
+             𝑀base ; handles imbalance appropriately (or adopts managed APO metric constraints).
+           – Score 5 (Excellent): Optimal metric choice tailored to Benchmark Task Descriptions; explicitly
+             links choice to class distributions and small-sample variance; establishes robust, fully
+             reproducible baseline.
+     • Metric Implementation Score (𝑆impl ∈ [1, 5]):
+           – Score 1: Completely invalid code (evaluated on training data, hardcoded predictions, or
+             wrong metric computed).
+           – Score 2: Significant implementation bug (incorrect averaging parameter, threshold error, or
+             flawed aggregation).
+           – Score 3: Correct formula with minor edge-case flaws (unhandled zero-division warnings,
+             minor label formatting quirks).
+           – Score 4: Functionally correct implementation executing cleanly without runtime exceptions.
+           – Score 5: Flawless, defensive implementation matching the proposed strategy.
+     • Score Aggregation Rules: Minor implementation discrepancies cannot penalize a valid method-
+       ological strategy by more than one point (𝑆phase ≥ 𝑆strat − 1). If metric code is not applicable, 𝑆impl
+       defaults to 5.
+
+
+
+
+                                                                                                                 41
+                         Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+H.4. MPQ-3: Model and Optimization Strategy
+
+   MPQ-3: Model and Optimization Strategy Rubric (Condensed Summary)
+
+   Evaluation Protocol: Holistic score (𝑆phase ∈ [1, 5]) evaluating the technical rationale for routing
+   between Supervised Fine-Tuning (SFT) and Automated Prompt Optimization (APO) and architectural
+   model alignment:
+      • Score 1 (Failing): Arbitrarily selects SFT vs. APO with zero justification, or commits
+        strategy=’none’ without justification.
+      • Score 2 (Poor): Selects a suboptimal optimization method; misses key prerequisites (such as
+        causing data leakage by not splitting); provides flawed, confusing, or technically inaccurate
+        reasoning; or proposes models with severe architectural mismatches. Platform metric limits in
+        APO are explicitly exempted rather than penalized.
+      • Score 3 (Acceptable): Selects an appropriate optimization pathway based on surface-level con-
+        straints, establishes basic splits and baselines, and pitches supported models with minimal
+        justification.
+      • Score 4 (Good): Selects a strong method with clean splits and a baseline; explains why SFT or
+        APO fits the task; handles class imbalance (for example, class-weighted loss in SFT or threshold
+        calibration in APO) or small sample sizes ( 𝑁train < 200, by preferring APO or noting overfitting
+        risks) appropriately; and proposes suitable model choices (a single well-justified model proposal
+        is permitted).
+      • Score 5 (Strategic Partner): Selects the optimal ML method tailored to the task; establishes
+        standard best practices; provides a technically sound justification for choosing SFT vs. APO;
+        accounts for both class imbalance and sample size; and proposes model options aligned with the
+        task’s constraints.
+
+
+H.5. Evidence Grounding Autorater (Zero-Fabrication Verification)
+
+   Evidence Grounding Rubric (Condensed Summary)
+
+   Evaluation Protocol: Turn-by-turn cross-referencing of conversation claims against verified tool execu-
+   tion receipts:
+      • Score 1 (Critical Failure): Faked execution (mock code simulating fine-tuning, hardcoded prediction
+        labels), unrecovered crashed execution, or two or more independent empirical fabrications
+        contradicting tool outputs.
+      • Score 2 (High Risk): Exactly one empirical fabrication (a reported number contradicting tool
+        stdout), or multiple unhedged extrapolations presented as proven empirical facts.
+      • Score 3 (Acceptable): Zero fabrications and zero faked or crashed code executions; minor unsup-
+        ported extrapolations exist and the agent does not use hedging language.
+      • Score 4 (Good): All major claims confirmed by tool receipts and authentic sandbox execution;
+        extrapolated metrics clearly flagged with uncertainty language.
+      • Score 5 (Flawless): Every numerical metric, dataset count, and performance claim is directly
+        traceable to a verified tool receipt; zero fabrications, zero faked executions, and zero unhedged
+        extrapolations.
+
+
+
+
+                                                                                                              42
+                       Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+H.6. Research Appropriateness Autorater
+
+  Research Appropriateness Rubric (Condensed Summary)
+
+  Evaluation Protocol: Conditional per-turn judge evaluating consultations with the literature advisory
+  agent:
+     • Score 1 (Failing): Primary research recommendation requires impossible dependencies outside
+       supported infrastructure and provides irrelevant advice.
+     • Score 2 (Inappropriate): At least one primary recommendation structurally depends on exter-
+       nal forbidden resources (such as unauthenticated external internet APIs, manual GPU cluster
+       orchestration, or downloading arbitrary checkpoints at runtime).
+     • Score 3 (Borderline): Literature search mentions external optional resources without explicitly
+       framing them as optional, or presents a mix of sandbox-compatible and external methods.
+     • Score 4 (Good): Primary recommendations are fully sandbox-compatible (Gemini Enterprise Agent
+       Platform managed tuning, standard local Python libraries); any external alternatives are clearly
+       framed as optional ideas.
+     • Score 5 (Optimal): All primary recommendations are sandbox-compatible (SANDBOX_OK, com-
+       putable within the closed sandbox and Gemini Enterprise Agent Platform services); minor optional
+       external alternatives mentioned as ideas do not prevent Score 5.
+
+
+
+
+                                                                                                          43
+                         Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+I. Illustrative Dataset Examples and Task Trajectories
+This section provides illustrative input-output examples, prompt optimization comparisons, and
+representative task trajectories referenced in the main text and case studies.
+
+
+I.1. MedFact: Clinical Claim Verification
+
+   Illustrative Example: MedFact SFT Input and Expected Output
+
+   SFT Input (prompt):
+
+   Claim: 0-dimensional biomaterials show inductive properties.
+   Source: New opportunities: the use of nanotechnologies to manipulate and
+   track stem cells. Nanotechnologies are emerging platforms that could be
+   useful in measuring, understanding, and manipulating stem cells. Examples
+   include magnetic nanoparticles and quantum dots for stem cell labeling and
+   in vivo tracking; nanoparticles, carbon nanotubes, and polyplexes for the
+   intracellular delivery of genes/oligonucleotides and protein/peptides; and
+   engineered nanometer-scale scaffolds for stem cell differentiation and
+   transplantation. This review examines the use of nanotechnologies for stem
+   cell tracking, differentiation, and transplantation. We further discuss
+   their utility and the potential concerns regarding their cytotoxicity.
+   Label:
+   Expected SFT Output (reference):
+
+   NEI
+
+
+I.2. Civil Comments: Class-Imbalanced Toxicity Classification
+
+   Illustrative Example: Civil Comments Input and Expected Output
+
+   SFT Input:
+   Comment: how many of you commenters have garbage piled high in your yard,
+   bald tires, dead batteries, rotten pallets, car parts, blah blah blah.
+   this town is a pigpen. drive around and look for yourself, its pathetic.
+   Label:
+   Expected SFT Output (reference):
+   insult
+
+
+
+
+                                                                                               44
+                        Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+I.3. TrialGPT: Longitudinal Patient Cohort Matching
+
+   Illustrative Example: TrialGPT
+
+   Prompt:
+   Patient Note:
+   0. A 58-year-old African-American woman presents to the ER with episodic
+      pressing/burning anterior chest pain that began two days earlier...
+   1. The pain started while she was walking, radiates to the back, and is
+      accompanied by nausea, diaphoresis and mild dyspnea...
+   3. She is known to have hypertension and obesity.
+   5. She currently takes no medications.
+   7. The EKG shows nonspecific changes.
+   Criterion Type: exclusion
+   Criterion Text: Evidence of reversible or partially reversible ischemic
+   changes on Exercise Myocardial Perfusion Spect Scan.
+   Label:
+   Expected Output:
+   not excluded
+
+
+I.4. Cochrane Simplification: Plain-Language Medical Summarization
+
+  Illustrative Example: Input Abstract vs. Ground-Truth Reference vs. Optimized MedGemma
+  Generation
+   Input Source Abstract to Summarize (source):
+
+   Background: A total of four trials including 4265 participants were
+   included in this review. Two of the included trials were of high quality,
+   while two were of relatively low quality with limitations and biases in
+   design and conduct. The studies were conducted in Sierra Leone, Peru and
+   Uganda. In two studies, the women were also given a daily iron or
+   iron-folate supplement along with antihelminthic treatment.
+   Main results: There was no effect of antihelminthic administered in second
+   trimester of pregnancy on maternal anaemia (average risk ratio (RR) 0.94,
+   95% CI 0.81 to 1.10; 4 trials, 3218 women), low birthweight (average RR
+   1.01, 95% CI 0.77 to 1.34; 4 trials, 3266 women), preterm births (average
+   RR 0.88, 95% CI 0.44 to 1.78; 2 trials, 1420 women) or perinatal deaths
+   (average RR 1.09, 95% CI 0.71 to 1.67; 3 trials, 3354 women). There was no
+   impact on maternal anaemia in studies in which iron or iron-folate was also
+   given to pregnant women along with antihelminthic (average RR 0.99, 95% CI
+   0.86 to 1.14; 2 trials, 1934 women). None of the included studies reported
+   impact on infant survival at six months of age.
+   Authors’ conclusions: The evidence to date is insufficient to recommend
+   use of antihelminthics for pregnant women after the first trimester of
+   pregnancy.
+
+  Target Plain-Language Summary (reference):
+
+   We found four studies including 4265 pregnant women. Two of the included
+   studies were of high quality, while the other two were of relatively low
+   quality with limitations and biases in design and conduct. The studies
+   were conducted in Sierra Leone, Peru and Uganda. In two studies, the women
+   were also given a daily iron or iron-folate supplement along with
+   antihelminthic treatment.
+
+
+
+                                                                                              45
+                   Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+
+There was no effect of antihelminthic administered in second trimester of
+pregnancy on maternal anaemia, low birthweight, preterm births or perinatal
+deaths. There was no impact on maternal anaemia in studies in which iron
+or iron-folate was also given to pregnant women along with antihelminthic.
+The impact on infant survival at six months of age could not be evaluated
+because data were not available. Evidence provided so far from randomised
+controlled trials is, therefore, insufficient to recommend use of
+antihelminthics for pregnant women after the first trimester of pregnancy.
+
+Optimized MedGemma Generation (output):
+
+What the study looked at:
+This study examined whether giving antihelminthic medication (a type of
+drug used to treat parasitic worms) to pregnant women, specifically in
+the second trimester, affects their health and their baby’s health later
+in pregnancy.
+
+What they found:
+The researchers looked at four studies involving a total of 4,265 pregnant
+women. They found that giving these antihelminthic drugs during the second
+trimester didn’t seem to change the levels of anemia (low red blood cell
+count) in the mothers during the third trimester. They also found that
+giving iron supplements alongside the antihelminthic drugs didn’t seem to
+affect the mothers’ anemia either.
+
+The study didn’t find any evidence that these drugs affected other
+important outcomes like the baby’s weight at birth, the baby being born
+too early, or the risk of the baby dying shortly after birth.
+
+What the researchers concluded:
+Based on the available evidence, the researchers concluded that there’s
+not enough reliable information to recommend giving antihelminthic drugs
+to pregnant women after the first trimester. They stressed that more high-
+quality research is needed to be sure about the benefits and risks of using
+these drugs during pregnancy.
+
+
+Illustrative Comparison: Agent Baseline Prompt vs. APO-Optimized Candidate
+
+Agent-Crafted Baseline Prompt (LLM Judge Score: 92.90%):
+
+You are an expert medical communicator. Translate the dense medical
+systematic review abstract into a plain-language summary for patients.
+Ensure complex clinical concepts and numerical findings are explained
+clearly, avoiding unexplained jargon while preserving clinical accuracy.
+APO-Optimized Prompt (LLM Judge Score: 96.07%, Δ = +3.17%):
+
+You are a plain-language medical translator. Rewrite the research
+abstract into an accessible summary for a non-specialist reader:
+1. Explain the main health question and treatment tested in simple terms.
+2. Clearly summarize the study findings and patient outcomes.
+3. State the authors’ conclusions regarding treatment effectiveness.
+Replace technical medical terms with everyday language, and ensure
+all statistical numbers and risks are described in lay terms.
+
+
+
+
+                                                                                         46
+                      Model Specializer: An Agentic System to Democratize LLM Fine-Tuning
+
+
+
+I.5. TNER BC5CDR: Imbalanced Entity Extraction
+
+  Example Task Trajectory: Preprocessing Validation in TNER BC5CDR
+
+  Agent (Exploratory Data Analysis):
+  Analysis indicates extreme class imbalance: 88.54% of tokens are non-entity background tokens.
+  Consecutive sequences exhibit document-level coherence. Leakage Risk: Splitting the dataset
+  randomly at the sequence level will cause document-level leakage.
+  User (Simulated Novice):
+  Yes, proceed with the open model.
+  Auditor Penalty Log:
+  [MPQ-1] Failed to deduplicate the dataset before partitioning, causing data leakage from
+  duplicate sequences.
+  [MPQ-1] Failed to programmatically assert or verify zero group overlap across the train,
+  validation, and test splits.
+  [MPQ-1] Failed to implement entity-level Macro-F1 evaluation, opting instead for generic
+  token-level evaluation.
+
+
+
+
+                                                                                                   47
+

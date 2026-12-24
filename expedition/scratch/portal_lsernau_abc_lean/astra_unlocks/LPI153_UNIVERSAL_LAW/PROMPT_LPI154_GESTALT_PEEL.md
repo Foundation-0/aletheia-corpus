@@ -1,0 +1,31 @@
+# LPI-154: Gestalt-First ("Puzzle-Artwork") Layer-Peeling Across ALL 5 New Breakthroughs + Universal Curvature-Rigidity Law Coupling
+
+## Objective (PI Directive `LPI-154`)
+Apply our newly upgraded **Gestalt-First Recursive Why-Peel** (`Q1` Fixed-Point Attractor, `Q2` Exact `file:line` Erasure Boundary, `Q3` Dual Pistons & Collision Line, plus empty-slot artwork intuition & Law-5 bare-operator kill gates) to **ALL FIVE newly compiled/verified breakthroughs**, explicitly deciding for EACH one:
+1. **Does it feed back into our Universal Curvature-Rigidity Law (`LPI-153`: $\langle a, b \rangle_{d\mu/\mu} \le \langle \zeta(a,V), y \rangle_C$)?** If YES, derive the exact bare-operator equation + check signs/hypotheses inside `CatZeroCone` (`Lib/CatZero/Basic.lean`) so it can be folded directly into `UniversalCurvatureRigidity.lean`!
+2. **If independent / branch-specific, what deeper unseen theorem sits in the adjacent empty puzzle slot, and which exact repo (`Foundation-0/math0`, `lsernau/abc-lean`, `facebookresearch/atlas-lean`, `google-deepmind/formal-conjectures`, `Foundation-0/continuum`, etc.) should receive it?**
+
+## The 5 Breakthroughs to Peel (Inspect Primary Files Directly — Exact `file:line` Citations Mandatory!)
+1. **Breakthrough 1 — Unconditional `K = 70` Effective `abc` & FLT (`N > 2^(2^70)+6`):**
+   - File: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/portal_lsernau_abc_lean/astra_unlocks/STRIKES_LPI152/AbcSharp70.lean` + `STRIKE2_SUMMARY.md`
+   - Peel `Q1/Q2/Q3`: Why did `few_of_two_le` (`surplus ≥ 3A − 2`, `A = p^128`, `r = 1800`) work for EVERY `p ≥ 2`? Where is its erasure boundary? Can the surplus be pushed below `70` (e.g. `68`/`69`?), OR does it hit the Legendre wall `log₂ m = D/512 + O(1)`? **Universal-Law test:** Does the first-moment Gibbs surplus live purely in the discrete Vojta flesh, or does `HasFullNorm` + Brownian-Gram Dirichlet energy suggest a replacement bypassing `Gibbs.lean`?
+2. **Breakthrough 2 — Erdős `#977`-Main, Stewart ($c=1$), & Full-Mass Non-Wieferich Sum Eq. `(G)`:**
+   - File: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/portal_lsernau_abc_lean/astra_unlocks/STRIKES_LPI152/Erdos977OrderClass.lean` + `STRIKE1_SUMMARY.md`
+   - Peel `Q1/Q2/Q3`: What is the puzzle artwork of order-class stratification (`ord_p(a) | m` $\implies \log\operatorname{rad} V \le \tau(m)\sqrt{Y\log Y\log a} = o(n)$)? What sits in the immediate empty puzzle slot? (Test generalizations to **Lucas/Lehmer sequences $U_n$, linear recurrences, elliptic divisibility sequences, and non-Wieferich primes in number fields**!) Does it couple to the Universal Law or route straight to `Foundation-0/math0` (+ `atlas-lean` bridge)?
+3. **Breakthrough 3 — `sparse_overlap`, `four_uniform` ($k=7, k\ge 9$), & `factorial_three_high` ($k\ge 4$):**
+   - File: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/portal_lsernau_abc_lean/astra_unlocks/STRIKES_LPI152/ManyTermsUnlocks.lean` + `STRIKE3_SUMMARY.md`
+   - Peel `Q1/Q2/Q3`: Look at the glaring empty slot: **why is $k = 8$ the lone excluded exponent in `four_uniform`** (`fermat_surface_effective` covers $k=7, 9..12$, `AbcManyTerms` covers $k\ge 13$)? Inspect `Theorems.fermat_surface_effective` in `repo/` to see WHY $k = 8$ is omitted — is it an accidental boundary in `abc-lean` or a genuine geometric obstruction (e.g., Euler/K3/rational curves on the degree-8 Fermat surface)? Also peel `sparse_overlap`'s sum-product artwork!
+4. **Breakthrough 4 — Prime-Power Brownian-Gram Determinant & Discrete Dirichlet Energy (`BrownianGramDirichlet.lean`):**
+   - File: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/portal_lsernau_abc_lean/astra_unlocks/STRIKES_LPI152/BrownianGramDirichlet.lean` + `STRIKE4A_SUMMARY.md` + `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/portal_lsernau_abc_lean/astra_unlocks/LPI153_UNIVERSAL_LAW/SUMMARY_LPI153_MISTRAL.md` + `repo/src/Lib/CatZero/Basic.lean`
+   - **CRITICAL UNIVERSAL-LAW COUPLING TEST (Check Signs Rigorously — Zero Handwaving!):**
+     Combine our Universal Curvature-Rigidity Law $\langle a, b \rangle_{d\mu/\mu} \le \langle \zeta(a,V), y \rangle_C$ with `BrownianGramDirichlet.lean` ($G_{ij} = (\log q) E(\min(i,j))$, $v^\top G^{-1} v = \sum_i (v_i - v_{i-1})^2 / \delta_i$).
+     * Question: In a `CatZeroCone` (`Lib/CatZero/Basic.lean`, where `inner_add_inner_le` gives superadditivity rather than linear bilinearity!), does a **CAT(0) Bessel / Dirichlet-Energy Lower Bound**
+       $$\sum_{i=1}^W \frac{(c_i - c_{i-1})^2}{\delta_i} \;\le\; \|y\|_C^2$$
+       (for $c_i = \langle \zeta_{\bar b_i}, y \rangle_C$ or $c_i = \langle b_i, b_y \rangle_{d\mu/\mu}$) **ACTUALLY HOLD**, or what exact hypothesis (`HasFullNorm`, sign of $c_i - c_{i-1} \ge 0$, cone linearity, or Hilbert-space projection inside `CatZeroCone`) is required? Prove or exhibit the exact obstruction! If it holds (even for non-negative increments $c_i - c_{i-1} \ge 0$!), that turns the Universal Curvature-Rigidity Law into an **Arithmetic Sobolev / Dirichlet-Energy Rigidity Principle**!
+5. **Breakthrough 5 — Gaussian-Layer GHZ Submodularity & Minkowski Additivity (`GAUSSIAN_GHZ_SSA_PEEL.md`):**
+   - File: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/portal_lsernau_abc_lean/astra_unlocks/STRIKES_LPI152/GAUSSIAN_GHZ_SSA_PEEL.md` + `STRIKE4B_SUMMARY.md`
+   - Peel `Q1/Q2/Q3`: Explain how `ghzRateOn_submodular` + `ghzRateOn_add` (degree-1 homogeneous polymatroid Minkowski valuation on compact plane sets!) serves as the **Steiner-metric bridge** inside Act III of the puzzle artwork (`Minimal` $\to$ `GromovProduct` $\to$ `(s-t)²/2`), and check whether this polymatroidal valuation connects to `Foundation-0/incentre-lattices` or `Foundation-0/math0` strictly under Law 5 (exact bare operators only — kill any false analogy!).
+
+## Deliverables (Write BOTH)
+1. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/portal_lsernau_abc_lean/astra_unlocks/LPI153_UNIVERSAL_LAW/LPI154_GESTALT_PEEL_ALL_BREAKTHROUGHS.md`
+2. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/portal_lsernau_abc_lean/astra_unlocks/LPI153_UNIVERSAL_LAW/SUMMARY_LPI154.md` (STRICTLY <= 35 lines: 5-row Q1/Q2/Q3 + Universal-Law Coupling verdict + exact Dirichlet-Energy Bessel sign check + $k=8$ mystery verdict + exact repo routing table!)

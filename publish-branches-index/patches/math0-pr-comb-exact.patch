@@ -1,0 +1,2087 @@
+diff --git a/combinatorial_optimization/exact_qpbo_farey_stopping/MONOGRAPH.md b/combinatorial_optimization/exact_qpbo_farey_stopping/MONOGRAPH.md
+new file mode 100644
+index 0000000..7cc65f8
+--- /dev/null
++++ b/combinatorial_optimization/exact_qpbo_farey_stopping/MONOGRAPH.md
+@@ -0,0 +1,254 @@
++# Exact results on budgeted signed QPBO, wave rounding, and tree stopping
++
++Every numeric claim here is checked by `test_all_exact.py`. Theorems are proved in the text. Statements marked
++**Measured** are observations on the listed instances, not theorems. Most ingredients are classical (section 4);
++the proofs are self-contained, and no novelty is claimed.
++
++**Where the brief's claims needed correcting**
++
++| Claim in the brief | What is true |
++|---|---|
++| Persistency of L(x,λ) fixes variables "globally" | Only for the unconstrained L(·,λ). Under the budget it can fail even on 3 variables without edges (1.4). A gap test repairs it (1.5). |
++| ≥ 85% of variables get fixed | Conditional (1.6). It fails on many strongly frustrated instances. |
++| B&B on the unlabeled set closes in sub-millisecond time | Zero gap is a theorem, the time is not. The node bound is 2^(\|U\|+1) − 1, and one instance with \|U\| = 56 took about 13 s (1.9). |
++| The stopping rule has denominator V₀ + k·c | Only if V has not grown yet. Otherwise use T_k = V(M_k) + k·c (3.4). |
++| The rule is "strictly optimal" against a static depth | For one known profile the rule's answer *is* a static depth. The gain needs profiles that vary between runs, or a non-level tree shape (3.6, 3.7). With varying profiles the threshold must be one common λ\*, not each profile's own ratio. |
++
++---
++
++## 1. Signed QPBO with a knapsack budget
++
++min f(x) = Σ cᵢxᵢ + Σ w_ij xᵢxⱼ subject to a·x ≤ B, with a > 0, x ∈ {0,1}ⁿ and w of either sign.
++Write cᵢ(λ) = cᵢ + λaᵢ, L(x,λ) = f(x) + λ(a·x − B), D(λ) = min_x L(x,λ), and f\* for the constrained optimum.
++For each vertex let Wᵢ = Σⱼ w_ij and Dᵢ = Σⱼ |w_ij|.
++
++### 1.1 Doubled network
++Give each vertex two bits (uᵢ, vᵢ), where vᵢ stands for 1 − xᵢ. Define
++
++F(u,v) = ½Σ cᵢ(λ)(uᵢ + 1 − vᵢ) + ½Σ_{w<0} w[uᵢuⱼ + (1−vᵢ)(1−vⱼ)] + ½Σ_{w>0} w[uᵢ(1−vⱼ) + uⱼ(1−vᵢ)] − λB.
++
++- F(x, 1−x) = L(x,λ).
++- Every product of two variables in F has a coefficient ≤ 0, so F is submodular and one s–t min cut on 2n+2 nodes minimises it.
++- F(u,v) = F(1−v, 1−u) (symmetry).
++
++Let ρ(λ) = min F, the roof dual. Then ρ(λ) ≤ D(λ) ≤ f\* for all λ ≥ 0.
++Call i *labelled* when (uᵢ,vᵢ) is (1,0), meaning label 1, or (0,1), meaning label 0.
++
++### 1.2 Theorem (persistency for L(·,λ))
++*(weak)* Let z be a minimiser of F with no (1,1) pair, and let y be its labels. Overwriting any x with y on the labelled set does not increase L(·,λ).
++*(strong)* The labels of the least minimiser of F hold in **every** minimiser of L(·,λ).
++
++*Proof.* Put ω = (x, 1−x) and z\* = (1−v, 1−u), which is also a minimiser by symmetry. Submodularity and minimality of z give
++F(z∨ω) ≤ F(ω) + F(z) − F(z∧ω) ≤ F(ω). Likewise F((z∨ω)∧z\*) ≤ F(z∨ω).
++On a labelled vertex (z∨ω)∧z\* equals z. On an unlabelled (0,0) vertex z\* is (1,1), so it equals ω. It is therefore the overlay of y on x, which proves the weak part.
++For the strong part, let z be the least minimiser. Then z ≤ z∧z\*, so it has no (1,1) pair. If x disagrees with a label, then z∧ω ≠ z lies strictly below z, so F(z∧ω) > F(z) and the first inequality is strict. The overlay is strictly better, so x was not a minimiser. ∎
++
++The least minimiser is the source-reachable set of the residual network, so the strongly labelled fraction is an exact reachability count.
++
++### 1.3 The dual curve
++ρ is a minimum of finitely many lines in λ with slopes a·x̂ − B, where x̂ = (u+1−v)/2 is half-integral. So ρ is concave and piecewise linear, with at most 2Σaᵢ breakpoints for integer a. The Eisner–Severance recursion finds all K pieces with at most 2K+1 cuts.
++
++*Monotonicity.* If all w ≤ 0, minimisers shrink as λ grows, so each label changes at most once. With mixed signs this fails: for f = −4x₁ − 3x₂ + 10x₁x₂ and a = (3,1), the strong label of x₂ is 0, 1, 0 at λ = 0, 1, 4.
++
++### 1.4 Labels do not transfer to the budgeted problem
++Take c = (−1,−1,−3), a = (2,2,3), B = 2 and no edges. The dual maximum is ρ(1) = −2, at λ\* = 1, where c(λ\*) = (1,1,0). So x₁ = x₂ = 0 is *strongly* persistent for L(·,1). But item 3 does not fit, f\* = −1, and every optimum has x₁ + x₂ = 1.
++
++**Measured:** on 500 random instances with n ≤ 10, imposing the raw labels at λ\* lost the optimum on 33.
++
++**Theorem (transfer at zero gap).** If ρ(λ) = f\* for some λ ≥ 0, every strong label at λ holds in every constrained optimum.
++*Proof.* For a constrained optimum x\*, L(x\*,λ) ≤ f(x\*) = ρ(λ) ≤ D(λ). So x\* minimises L(·,λ), and 1.2 applies. ∎
++
++### 1.5 Theorem (gap-certified fixing)
++Let UB ≥ f\* and let ρ(λ | xᵢ=v) be the roof dual after substituting xᵢ = v.
++1. If ρ(λ | xᵢ=v) > UB for some λ ≥ 0, every constrained optimum has xᵢ = 1−v.
++2. For integer data, if ρ(λ | xᵢ=v) > UB − 1, no solution better than UB has xᵢ = v.
++3. (Closed form.) With Γ(λ) = UB − ρ(λ), if **|cᵢ(λ) + Wᵢ/2| > Dᵢ/2 + Γ(λ)**, then (1) applies: xᵢ = 0 when the left-hand quantity is positive and xᵢ = 1 when it is negative.
++
++*Proof.* (1) A feasible x with xᵢ = v has f(x) ≥ L(x,λ) ≥ ρ(λ | xᵢ=v) > UB. (2) follows because f is integral.
++(3) Take the positive case. In the LP form of the roof dual, edge terms are w·min(xᵢ,xⱼ) for w < 0 and w·max(0, xᵢ+xⱼ−1) for w > 0. Moving xᵢ from 1 to 0 lowers the objective by cᵢ(λ) + Σⱼ w_ij xⱼ ≥ cᵢ(λ) + Wᵢ/2 − Dᵢ/2 > Γ. Hence ρ(λ | xᵢ=1) > ρ(λ) + Γ = UB. The negative case is symmetric. ∎
++
++**Tightness.** The strict inequality cannot be relaxed to ≥. In the example of 1.4, |c₁(λ\*)| = 1 = Γ, and x₁ is 1 in one optimum and 0 in another.
++
++### 1.6 Corollary (when at least 85% is fixed)
++Let T(λ) = {i : |cᵢ(λ) + Wᵢ/2| ≤ Dᵢ/2 + Γ(λ)}. At least 1 − |T(λ)|/n of the variables are fixed in all optima. So **|T(λ)| ≤ 0.15n at one λ suffices.**
++If Γ ≤ Γ̄ on a window of length ℓ, vertex i is in T only on an interval of length at most (Dᵢ + 2Γ̄)/aᵢ. Averaging over the window, a suitable λ exists whenever
++
++**Σᵢ (Dᵢ + 2Γ̄)/aᵢ ≤ 0.15·n·ℓ.**
++
++In words: weak coupling, a small gap, and break-even prices −(cᵢ + Wᵢ/2)/aᵢ that are spread out. This is sufficient, not necessary; the flow probes of 1.5(1) can fix more. No unconditional version holds: on a positive odd cycle with c = −w and slack budget, no vertex is labelled at λ = 0, and by rotation every vertex is 1 in one optimum and 0 in another, so *nothing* can be fixed in all optima.
++
++### 1.7 The roof-duality gap on signed graphs
++Edges with w < 0 want equal sides of a 2-colouring and edges with w > 0 want opposite sides. The *frustration* Fr is the least total |w| of violated edges over all 2-colourings. Fr = 0 means the graph is *balanced*: every cycle has an even number of positive edges.
++
++**Theorem.** (a) If the graph is balanced, ρ(λ) = D(λ) for every c, a, λ. (b) In general 0 ≤ D(λ) − ρ(λ) ≤ Fr/2. (c) The bound is attained for every value of Fr/2 ∈ ½ℤ≥0.
++(d) At fixed λ, ρ(λ) = D(λ) if and only if no vertex has uᵢ and vᵢ mutually reachable in the residual network, equivalently if and only if greedy weak labelling covers all vertices.
++
++*Proof.* (a) Complementing the variables on one colour class makes every quadratic coefficient ≤ 0. The LP is invariant under complementation, and a submodular f has an exact LP.
++(b) Let E′ be the violated edges of a best colouring. For e ∈ E′ with w > 0 let ℓ = w(xᵢ+xⱼ)/2 − w/4. On binary points |w·xᵢxⱼ − ℓ| = w/4. On fractional points w·max(0, xᵢ+xⱼ−1) ≥ w(xᵢ+xⱼ−1)/2 = ℓ − w/4. For w < 0, w·min(xᵢ,xⱼ) ≥ w(xᵢ+xⱼ)/2, and ℓ = w(xᵢ+xⱼ)/2 + |w|/4 gives the same two bounds. Replace each e ∈ E′ by ℓ. The remaining graph is balanced, so by (a) ρ ≥ min(balanced part + Σℓ) − Σ|w|/4 ≥ D − Σ_{E′}|w|/2.
++(c) On the positive odd cycle C_{2k+1} with c = −w, the binary minimum is −w·k (a maximum independent set), while x = ½ gives −w(2k+1)/2. The gap is w/2 and Fr = w. Disjoint unions add.
++(d) Minimum cuts are the residual-closed sets that contain s and not t. By the symmetry of F, reachability is skew-symmetric (uᵢ→uⱼ iff vⱼ→vᵢ, and so on). A closed set taking exactly one of uᵢ, vᵢ for each unlabelled i is a solution of a 2-SAT implication graph. One exists iff no vertex is in a strongly connected component with its negation, and unit propagation without backtracking finds it. ∎
++
++**Band plus hubs.** If deleting h hubs leaves a balanced graph (for example a band of width 1, which is a forest), then D(λ) is the minimum of 2^h conditioned roof duals, by (a).
++
++**Total gap.** Let λ_D maximise D and let x⁻ be a feasible minimiser of L(·,λ_D). Then
++
++**f\* − max_λ ρ(λ) ≤ λ_D(B − a·x⁻) + Fr/2,**
++
++since f\* ≤ f(x⁻) = D(λ_D) + λ_D(B − a·x⁻). The first term is budget granularity, the second is frustration. For the first term alone, f\* = max D iff some minimiser at λ_D is feasible with λ_D(B − a·x) = 0.
++
++### 1.8 What is guaranteed, and at what cost
++- With no edges the problem is the knapsack problem, so no polynomial zero-gap guarantee is possible unless P = NP.
++- For band width b and h hubs, dynamic programming over (last b bits, budget used) with an outer loop over hub bits is exact in **O(2^(b+h)·n·B)** table updates. This holds however frustrated the graph is.
++
++### 1.9 Theorem (closure over the unfixed set)
++Let U be the set left by 1.5. Depth-first search over U that prunes with any valid lower bound and keeps the incumbent returns f\* exactly, visiting at most 2^(|U|+1) − 1 nodes at O(|U| + deg) integer operations each.
++*Proof.* By 1.5 every solution better than UB agrees with the fixed values. The search covers all completions, and pruning removes only those that cannot improve. ∎
++
++Hence time ≤ τ·|U|·2^(|U|+1), where τ is the machine's cost per operation. "Sub-millisecond" follows only once |U| is small enough for that machine. It is not a mathematical property of the class.
++
++**Measured** (band 2, two hubs, n ∈ {28,40,52,64}, 32 instances per regime, every optimum equal to the DP of 1.8):
++
++| Regime (c range, w range) | ≥85% raw labels (not a certificate) | ≥85% fixed in all optima, 1.5(1) | ≥85% fixed for exact search, 1.5(2) | \|U\| median / max | Nodes max | Search under 1 ms |
++|---|---|---|---|---|---|---|
++| weak (20, 3) | 32/32 | 27/32 | 31/32 | 0 / 9 | 258 | 32/32 |
++| medium (10, 5) | 23/32 | 16/32 | 27/32 | 0 / 19 | 995 | 31/32 |
++| frustrated (4, 9) | 9/32 | 11/32 | 20/32 | 1 / 56 | 3,907,991 | 29/32 |
++
++The times cover the final search only. The whole pipeline (sweep, incumbent, probes, search) has a median of a few hundred milliseconds in pure Python.
++
++---
++
++## 2. Wave rounding and slack
++
++W(s) = ⌈ws/P⌉, slack r(s) = P·W(s) − ws = (−ws) mod P, C(s) = W(s)/s + α(1 − 1/s), g = gcd(w,P), 1 ≤ s ≤ S.
++
++### 2.1 Identity
++**C(s) = w/P + α + (r(s) − αP)/(P·s).** Minimising C means minimising (r(s) − αP)/s. Efficiency is ρ(s) = (w/P)/(W(s)/s), so maximising ρ is exactly the case α = 0.
++
++### 2.2 Theorem (candidates)
++The smallest minimiser s\* is a strict running minimum ("record") of r(1), r(2), …
++*Proof.* If s is not a record, some s′ < s has r(s′) ≤ r(s). With d = s − s′, r(d) ≡ r(s) − r(s′) and this lies in [0,P), so r(d) = r(s) − r(s′). Then (r(s) − αP)/s is the mediant of A = (r(s′) − αP)/s′ and B = r(d)/d. If A ≤ (r(s) − αP)/s, then s′ is at least as good. Otherwise B < (r(s) − αP)/s, and (r(d) − αP)/d ≤ B, so d is better. Either way a smaller s is at least as good. ∎
++
++The records are the denominators of the upper intermediate convergents of w/P. The Stern–Brocot walk (subtractive Euclid on P − (w mod P) and w mod P) lists them without scanning s.
++
++### 2.3 Theorem (exact phase diagram)
++Let (s₀,r₀), (s₁,r₁), … be the vertices of the lower convex hull of the records, with s₀ = 1, and let
++
++**αₖ = (sₖ₊₁rₖ − sₖrₖ₊₁) / (P(sₖ₊₁ − sₖ)).**
++
++The αₖ decrease, and sₖ is the smallest minimiser exactly for αₖ ≤ α < αₖ₋₁ (α₋₁ = ∞; restrict to α ≥ 0).
++*Proof.* Minimising (r − αP)/s is finding the tangent of least slope from the point (0, αP) to the points (s, r(s)). It touches the hull, and its leftmost contact is a vertex. The line through consecutive vertices meets s = 0 at height αₖP, and convexity makes these heights decrease. ∎
++
++Example, P = 142, w = 64, S = 32: s\* = 31 for α < 1/20, 11 for 1/20 ≤ α < 1/9, 2 for 1/9 ≤ α < 1, and 1 for α ≥ 1.
++
++### 2.4 Corollary (α = 0)
++min C is the least fraction ≥ w/P with denominator ≤ S (the upper Farey neighbour), and s\* is its reduced denominator. ρ = 1 iff P/g divides s, so if S ≥ P/g then s\* = P/g. In that case a power of two is optimal iff P/g is a power of two.
++
++| P | P/g on the ten canonical widths | Consequence |
++|---|---|---|
++| 48 = 16·3 | 3, 6 or 12 | never a power of two; s\* = P/g reaches ρ = 1 with s ≤ 12 |
++| 132 = 4·3·11 | always 33 | ρ = 1 needs s = 33; below that use the phase diagram |
++| 142 = 2·71 | always 71 | ρ = 1 needs s = 71; below that use the phase diagram |
++
++**Checked,** S = 32: s\* is not a power of two in 26 of 30 cases, at both α = 0 and α = 1/50, and beats every power of two strictly in those 26. The exceptions are P = 132 with w = 16, 32, 64, 128. The largest cost ratio is 31/28 at α = 0 (P = 142, w = 32, s\* = 31 against 4) and 281/256 at α = 1/50 (P = 142, w = 20, s\* = 7 against 32).
++
++### 2.5 Theorem (wave-slack upgrades)
++Fix s and raise w to w′.
++1. ΔW = max(0, ⌈((w′−w)s − r(s))/P⌉), so the upgrade is free iff (w′−w)s ≤ r(s).
++2. For w′ = qw with integer q ≥ 2: **ΔW = (q−1)W(s) − ⌊q·r(s)/P⌋.**
++3. **The q-fold upgrade is free iff q·w·s ≤ P.** In particular W(s) = 1.
++4. It costs strictly less than q−1 times the original waves iff r(s) ≥ P/q. For q = 2 the saving is then exactly one wave.
++
++*Proof.* (1) w′s = P·W(s) + ((w′−w)s − r(s)). (2) qws = qP·W(s) − q·r(s); divide by P and take ceilings. (3) If free, qws ≤ P·W(s) < ws + P, so (q−1)ws < P, so W(s) = 1 and qws ≤ P. The converse is immediate. (4) follows from (2); for q = 2, r < P gives ⌊2r/P⌋ ≤ 1. ∎
++
++So free doubling exists only for jobs that fill at most half of a single wave, s ≤ ⌊P/(2w)⌋:
++
++| P | Free (w: largest s) | No free doubling at any s |
++|---|---|---|
++| 48 | 16:1, 20:1 | 32, 40, 64, 76, 80, 128, 152, 160 |
++| 132 and 142 | 16:4, 20:3, 32:2, 40:1, 64:1 | 76, 80, 128, 152, 160 |
++
++Sub-proportional doublings among the 320 pairs with s ≤ 32: 131 (P = 48), 160 (P = 132), 163 (P = 142).
++
++### 2.6 Theorem (allocation)
++Maximise Σvⱼ over upgraded jobs subject to ΣΔWⱼ ≤ D.
++1. Every optimum upgrades all free jobs. The rest is a 0/1 knapsack with weights ΔWⱼ ≥ 1, solved exactly by H(j,b) = max(H(j−1,b), H(j−1,b−ΔWⱼ) + vⱼ) in O(mD).
++2. If every ΔWⱼ ≤ 1 (for example doubling with wⱼsⱼ ≤ P), take the free jobs plus the D most valuable others.
++3. In general the problem is NP-hard: wⱼsⱼ = kP gives ΔW = k under doubling, so every knapsack instance occurs. Value-density greedy is not exact (it lost on 32 of 300 random instances).
++4. If block count is also budgeted, "free in waves" is no longer dominant. With (ΔW, blocks, value) = (0,5,1) and (1,5,9), D = 1 and 5 blocks, the only optimum rejects the free job. The two-budget DP is exact in O(mDM).
++
++*Proof.* (1) Adding a free job keeps feasibility and raises the value; then the standard exchange on the last job. (2) Unit weights. (3), (4) by the stated instances. ∎
++
++When splits may be re-chosen or costs are rational, `allocate_multichoice` solves the one-option-per-job version exactly on the Pareto frontier.
++
++---
++
++## 3. Selection and stopping on weighted trees
++
++R(u) is the product of p(e) on the root path, R(root) = 1, and the root is always selected. Σ_{u∈S} R(u) is the expected number of selected nodes reached. It is an expected *path length* only when at most one child of a node can be matched, which forces **Σ_children p ≤ 1** (the *path model*).
++
++### 3.1 Theorem (greedy at fixed M)
++For p(e) ∈ (0,1], frontier greedy by R maximises E[L(S)] for every M. With θ the M-th largest R, S is optimal iff {R > θ} ⊆ S ⊆ {R ≥ θ}. The optimum is unique iff the M-th and (M+1)-th largest values differ.
++*Proof.* R does not increase along root paths, so the available node of largest R has the largest R among all unselected nodes. After M steps greedy holds M largest values, which bounds any S. The description of optima is the equality case. ∎
++
++**Converse.** What matters is that the weight does not increase from parent to child. Suppose greedy uses other weights g and some non-root u has a child v with g(v) > g(u); take the topmost such pair. On the tree consisting of the path to v plus one extra leaf x, a sibling of u with g(u) < g(x) < g(v), greedy takes x then u, while {u,v} is better by g(v) − g(x). So monotonicity is necessary for greedy to be optimal robustly, and p ≤ 1 supplies it for R.
++
++### 3.2 Size and depth costs
++Let T(S) = V(|S|) + Σ_{d<depth(S)} c_d. For each depth cap K and size M, 3.1 on the truncated tree gives the best numerator, so max E/T is found exactly by trying all (K,M). If V has constant slope ν, S\* is optimal with ratio λ\* and K = depth(S\*), then S\* contains every node of depth ≤ K with R > λ\*ν, and no non-root node with R < λ\*ν.
++*Proof.* S\* maximises E − λ\*T. Adding an available node of depth ≤ K costs exactly λ\*ν, and removing a leaf saves at least λ\*ν. ∎
++So a full-level tree of depth K is optimal only if every node down to depth K has R ≥ λ\*ν.
++
++### 3.3 Theorem (one-step rule)
++Let e_j = E_j − E_{j−1}, δ_j = T_j − T_{j−1} > 0, ρ_k = E_k/T_k. The test e_{k+1} ≤ E_k·δ_{k+1}/T_k is equivalent to ρ_{k+1} ≤ ρ_k. If e_j/δ_j is nonincreasing, stopping at the first k that passes the test maximises ρ. If the test is strict there, every later depth is strictly worse.
++*Proof.* Cross-multiply for the equivalence. If e_{k+1}/δ_{k+1} ≤ ρ_k, then ρ_{k+1} is a weighted mean of the two, so ρ_{k+1} ≥ e_{k+1}/δ_{k+1} ≥ e_{k+2}/δ_{k+2}, and the test passes again. By induction ρ never recovers. Before k it was strictly increasing. ∎
++
++**Non-monotone probabilities do no harm by themselves.** On a chain e_{k+1} = R_{k+1} = p_{k+1}R_k ≤ e_k for *every* p ∈ (0,1]. In the path model level mass is nonincreasing too, since Σ_children R ≤ R(parent). So with nondecreasing cost steps the rule is exactly optimal for every probability profile. As a condition on the next edge of a chain, stop iff **p_{k+1} ≤ (E_k/R_k)·δ_{k+1}/T_k**. What breaks the rule is decreasing cost steps, or child probabilities summing above 1.
++
++### 3.4 The denominator
++The brief's rule uses V₀ + k·c_step. The exact one uses **T_k = V(M_k) + k·c_step**. They agree iff V(M_k) = V₀. If V has grown, the brief's denominator is too small, its threshold is too high, and it can only stop too early.
++**Checked:** the worst loss on an exhaustive grid is a factor 16672/14905 ≈ 1.119, with p = (9/10, 9/10, 9/10, 1), V = (2, 5/2, 3, 7/2, 4), c = 1/10. It stops at depth 2 instead of 4.
++
++### 3.5 Theorem (loss with irregular costs or probabilities)
++If the rule stops at k, then
++
++**max_j ρ_j ≤ κ·ρ_k, where κ = max(1, max_{j>k+1} (e_j/δ_j)/(e_{k+1}/δ_{k+1})).**
++
++On chains and path-model trees κ ≤ max(1, δ_{k+1}/min_{j>k+1} δ_j). The constant is best possible.
++*Proof.* For K > k, ρ_K is a weighted mean of ρ_k and the e_j/δ_j with j > k. Each is at most κ·e_{k+1}/δ_{k+1} ≤ κρ_k. Depths before k are worse by 3.3. The second bound uses e_j ≤ e_{k+1}.
++Tightness: all p = 1, T₀ = 1, δ₁ = 1, δ_j = 1/κ afterwards. The rule stops at 0 with ρ = 1, while ρ_N = (N+1)/(2 + (N−1)/κ) → κ. ∎
++**Checked:** κ = 4, N = 1000 gives 4004/1007 ≈ 3.976. Of 3,000 random irregular-cost chains the rule was suboptimal on 166, with worst ratio 15/11.
++Growth trap: a level-1 node with p = 1/10 and ten children with p = 1 (not a path model), T = 4, 5, 6. The rule stops at 1/4, the optimum is 7/20.
++
++### 3.6 Theorem (profiles that vary between runs)
++Let profile θ occur with probability π_θ and be observed, and let the objective be long-run throughput ΣπE/ΣπT. Let λ\* be the best value when the depth may depend on θ.
++1. A policy is optimal iff for each θ it picks a maximiser of E_θ(k) − λ\*T_θ(k). λ\* is the unique root of Σπ_θ max_k(E_θ(k) − λT_θ(k)) = 0.
++2. With constant step cost c on chains, "continue iff R_{k+1} > λ\*c" is optimal even against policies that see the whole profile in advance.
++3. **A fixed depth attains λ\* iff the sets argmax_k(E_θ(k) − λ\*T_θ(k)) have a common element.** Otherwise adapting is strictly better.
++4. The advantage over the best fixed depth is unbounded.
++
++*Proof.* (1) A policy has ratio ≤ λ\* iff Σπ(E − λ\*T) ≤ 0, with equality only at termwise maximisers. The sum is strictly decreasing in λ. (2) The steps R_{k+1} − λ\*c are nonincreasing in k, so the first nonpositive one marks a maximiser. (3) If a common k exists, it gives Σπ(E − λ\*T) = 0. Conversely a fixed K with ratio λ\* must attain every termwise maximum. (4) Let the chain length ℓ satisfy P(ℓ ≥ j) = 1/j for j ≤ N, with p = 1 inside the chain and p = ε after it, T_k = v + k. Adapting gives at least H_N/(v + H_N − 1), which tends to 1 as N → ∞. A fixed K gives at most (H_{K+1} + 2ε)/(v + K), whose maximum over K tends to 0 as v → ∞. ∎
++
++**The brief's rule applied to each profile separately is therefore not throughput-optimal**: it compares with ρ_k(θ) rather than λ\*.
++
++**Checked** (two equally likely profiles, p = 19/20 twelve times, and p = 1/10 then 9/10 eleven times; T_k = 4 + k):
++
++| Policy | Depths | Throughput |
++|---|---|---|
++| common threshold λ\* | 12, 0 | 43963016537742941/81920000000000000 ≈ 0.5367 |
++| ratio rule per profile | 9, 0 | 4620933742199/8704000000000 ≈ 0.5309 |
++| best fixed depth | 7, 7 | 960383357/2560000000 ≈ 0.3751 |
++
++Adapting gains a factor ≈ 1.4305 over the best fixed depth. The finite heavy-tail families in the tests give about 1.97, 2.18 and 2.27 for v = 5, 10, 20.
++
++### 3.7 One known heterogeneous tree
++With a spine of eight edges at p = 9/10, two leaves at p = 1/25 beside each, V slope 1/4, c = 1/4 and V₀ = 4, the best subtree is the bare spine: 9 nodes, ratio 612579511/800000000 ≈ 0.7657. The best full-level tree (K = 6) reaches 27959391/50000000 ≈ 0.5592, so the spine is about 1.369 times better.
++
++---
++
++## 4. Sources and scope
++
++- Roof duality and persistency: Hammer, Hansen and Simeone (1984); Boros and Hammer (2002); Kolmogorov and Rother (2007). Related and seen only as search excerpts: [Rother et al., extended roof duality](https://pub.ista.ac.at/~vnk/papers/RKLS-TR07.pdf) and [posiform autarkies](https://arxiv.org/pdf/2610.20346).
++- Lagrangian bounds and fixing for quadratic knapsack: [Caprara, Pisinger and Toth](https://pubsonline.informs.org/doi/fpi/10.1287/ijoc.11.2.125) (search excerpt only).
++- One-sided approximation and Klein polygons: [One-sided Diophantine approximations](https://arxiv.org/pdf/1809.01013) (search excerpt only).
++- Problem 2 has the shape of summation splitting in GPU matrix kernels. [Tensile's documentation](https://rocm.docs.amd.com/projects/Tensile/en/latest/src/conceptual/kernel-parameters.html) and [AMD's tuning article](https://rocm.blogs.amd.com/artificial-intelligence/hipblaslt-tensilelite-tuning/README.html) describe the split and an extra reduction step. The pages read give **no** wave formula, power-of-two restriction or numeric merge cost. C(s) is the brief's model, and nothing here was measured on hardware.
++- Problem 3 has the shape of draft-tree selection. [OPT-Tree](https://arxiv.org/html/2406.17276v4) uses the same greedy selection and a one-step stopping threshold. The version read gives no concavity condition for that threshold; 3.3 to 3.6 say when such a test is exact.
+diff --git a/combinatorial_optimization/exact_qpbo_farey_stopping/README.md b/combinatorial_optimization/exact_qpbo_farey_stopping/README.md
+new file mode 100644
+index 0000000..1828983
+--- /dev/null
++++ b/combinatorial_optimization/exact_qpbo_farey_stopping/README.md
+@@ -0,0 +1,66 @@
++# Exact solvers for three combinatorial optimization problems
++
++This directory contains exact integer solvers for three problems: binary quadratic optimization with a knapsack budget, rounding a job split to wave counts with slack, and choosing where to stop expanding a weighted tree. It also gives proofs for three replacement rules, each backed by a counterexample to the simpler rule.
++
++All arithmetic uses integers and exact fractions, with no floating-point values in the solvers or tests.
++
++Full proofs are in [MONOGRAPH.md](MONOGRAPH.md). The code uses only the Python standard library.
++
++## Files
++
++| File | Problem | Exact method |
++|---|---|---|
++| `qpbo_knapsack_exact.py` | Signed quadratic binary objective under a linear budget | Roof duality on a doubled network, all Lagrangian breakpoints, gap-certified fixing, branch and bound on the remaining variables |
++| `diophantine_wave_scheduler.py` | Split factor and upgrade allocation under wave slack | Exact cost identity, upper intermediate convergents, lower hull of slack records, knapsack dynamic program |
++| `weighted_tree_stopping_exact.py` | Expansion size and stopping depth on a weighted tree | Reach-probability greedy, exact size and depth search, one-step test, common throughput threshold |
++| `test_all_exact.py` | Exhaustive and random checks against independent oracles | Seven parts, checked in exact integer or rational arithmetic |
++
++## Theorem 1: fixing variables in budgeted signed QPBO
++
++QPBO means minimizing a quadratic function over variables that take 0 or 1, where edges may have either sign. Adding a budget constraint breaks the usual label transfer. On three variables with no edges, c = (-1,-1,-3), a = (2,2,3) and B = 2, the strongest labels at the best multiplier exclude every true optimum. Imposing those raw labels lost the optimum on 33 of 500 random instances.
++
++The repair fixes a variable only when a gap certificate proves it safe. Let W_i be the sum of its edge weights, D_i the sum of their absolute values, and Gamma(lambda) the gap between the best known feasible value and the roof dual. If |c_i(lambda) + W_i/2| > D_i/2 + Gamma(lambda), every optimum fixes x_i to 0 when the left side is positive and to 1 when it is negative. The strict inequality cannot be weakened.
++
++At least 85% of variables are fixed in all optima when at most 15% fail this test at one multiplier. That condition is sufficient and often fails on frustrated instances.
++
++The roof duality gap is at most half the total weight of edges violated by the best two-colouring, a quantity called frustration, and odd cycles attain that bound. On balanced graphs the gap is zero. Any remaining variables are closed by branch and bound with at most 2^(|U|+1) - 1 nodes. All 96 instances with 28 to 64 variables matched an independent dynamic program.
++
++## Theorem 2: upper Farey convergents give the best split
++
++For a job of width w in a wave of capacity P and split factor s, the wave count is W(s) = ceil(ws/P) and the slack is r(s) = (-ws) mod P. With an overhead weight alpha, the exact cost is C(s) = w/P + alpha + (r(s) - alpha P)/(P s).
++
++The smallest minimizer is a denominator of an upper intermediate convergent of w/P, and the exact alpha breakpoints come from the lower convex hull of the slack records. At alpha = 0 this is the upper Farey neighbour of w/P.
++
++With split bound S = 32, the best s is not a power of two in 26 of 30 canonical cases at alpha = 0 and at alpha = 1/50, and it strictly beats every power of two in those 26. The largest advantage is 31/28 at alpha = 0 (P = 142, w = 32, s = 31 against 4). Raising w to 2w adds no waves exactly when 2ws <= P, so only jobs filling at most half a wave double for free. When r(s) >= P/2 the doubling saves one wave.
++
++Allocation takes all free jobs, then solves a 0/1 knapsack exactly on the remaining wave cost. The general problem is NP-hard, and value-density greedy lost on 32 of 300 random instances. A second budget on job blocks can force a free job to be rejected.
++
++## Theorem 3: exact stopping and a common threshold
++
++Reach probability R(u) is the product of edge probabilities on the path from the root to u. For a fixed size limit M, greedy by reach probability maximizes the expected number of selected nodes reached, and the exact set of optima is characterized by the M-th largest reach probability. The root is always selected.
++
++The exact stopping denominator is T_k = V(M_k) + k c, which includes the verification cost already accrued. Using V_0 + k c can stop too early, losing up to 16672/14905 on an exhaustive grid with p = (9/10, 9/10, 9/10, 1) and V = (2, 5/2, 3, 7/2, 4).
++
++The one-step test is exact whenever the gain per unit cost is nonincreasing. On a chain, or when child probabilities sum to at most 1, nonincreasing gain holds for every probability profile with nondecreasing cost steps. With irregular costs the loss is at most the tight factor kappa, largest later gain per cost divided by the one at the stopping depth.
++
++When the probability profile varies between runs, one global throughput threshold lambda* is required. A policy is optimal exactly when each profile picks a maximizer of E_theta(k) - lambda* T_theta(k), and a fixed depth attains lambda* only when those maximizers share an element.
++
++On a two-profile test, the common threshold gives 0.5367, the per-profile ratio rule gives 0.5309, and the best fixed depth gives 0.3751. The advantage over any fixed depth is unbounded.
++
++## Reproduce
++
++Run these commands from this directory. All three exit with code 0 and print 225470 checks passing.
++
++```bash
++python3 -I -B test_all_exact.py
++python3 -I -O -B test_all_exact.py
++python3 -I -B -W error test_all_exact.py
++```
++
++The `RESULT` lines are byte-identical across the three modes, with SHA-256 `19937a7a55186a061f9812e070b5b5340161f02abf0145a785635c34f334e2ba`. The four Python files contain zero bare `assert` statements and zero float literals.
++
++## Novelty and limits
++
++The mathematics rests on classical foundations: roof duality and persistency, continued fractions and Farey neighbours, and Lagrangian thresholding. No new theorem of general mathematics is claimed. The contribution is the exact statements and tight bounds for the three settings, verified counterexamples to the simpler rules, and exact solvers whose results match independent oracles on finite cases.
++
++Proofs are written in the monograph rather than machine-checked. The tests confirm them on finite cases. The wave cost formula is the stated model, and no hardware measurements were made. Timings are pure Python on a shared machine with the three modes running at once.
+diff --git a/combinatorial_optimization/exact_qpbo_farey_stopping/diophantine_wave_scheduler.py b/combinatorial_optimization/exact_qpbo_farey_stopping/diophantine_wave_scheduler.py
+new file mode 100644
+index 0000000..a1f5f51
+--- /dev/null
++++ b/combinatorial_optimization/exact_qpbo_farey_stopping/diophantine_wave_scheduler.py
+@@ -0,0 +1,220 @@
++"""Exact Diophantine wave rounding and wave-slack allocation (int / Fraction only).
++
++W(s) = ceil(w s / P),  slack r(s) = P W(s) - w s = (-w s) mod P,
++C(s) = W(s)/s + alpha (1 - 1/s) = w/P + alpha + (r(s) - alpha P)/(P s),   rho(s) = w s/(P W(s)).
++"""
++from fractions import Fraction
++from itertools import product
++from math import gcd
++
++PS = (48, 132, 142)
++WIDTHS = (16, 20, 32, 40, 64, 76, 80, 128, 152, 160)
++
++
++def waves(w, s, P):
++    return -((-w * s) // P)
++
++
++def slack(w, s, P):
++    return (-w * s) % P
++
++
++def cost(w, s, P, alpha):
++    return Fraction(waves(w, s, P), s) + Fraction(alpha) * (1 - Fraction(1, s))
++
++
++def efficiency(w, s, P):
++    return Fraction(w * s, P * waves(w, s, P))
++
++
++def slack_records(w, P, S):
++    """Strict running minima (s, r(s)) of the slack for s = 1..S, by the Stern-Brocot /
++    subtractive-Euclid walk (upper intermediate convergents of w/P); no scan over s."""
++    su, ru = 1, (-w) % P        # best from above: r = -w s mod P
++    sl, rl = 1, w % P           # best from below: l =  w s mod P
++    out = [(su, ru)]
++    if ru == 0:
++        return out
++    while su + sl <= S:
++        s = su + sl
++        if ru >= rl:
++            su, ru = s, ru - rl
++            out.append((su, ru))
++            if ru == 0:
++                return out
++        else:
++            sl, rl = s, rl - ru
++    return out
++
++
++def hull(records):
++    """Vertices of the lower convex hull of the records (the truncated Klein sail)."""
++    h = []
++    for s, r in records:
++        while len(h) >= 2:
++            (s1, r1), (s2, r2) = h[-2], h[-1]
++            if (r2 - r1) * (s - s1) >= (r - r1) * (s2 - s1):
++                h.pop()
++            else:
++                break
++        h.append((s, r))
++    return h
++
++
++def phase_diagram(w, P, S):
++    """[(s, alpha_lo, alpha_hi)]: s is the smallest minimiser of C on [1,S] exactly for
++    alpha_lo <= alpha < alpha_hi (alpha_hi = None means +infinity); alpha >= 0."""
++    h = hull(slack_records(w, P, S))
++    out, hi = [], None
++    for k, (s, r) in enumerate(h):
++        if k + 1 == len(h):
++            lo = Fraction(0)
++        else:
++            s2, r2 = h[k + 1]
++            lo = max(Fraction(0), Fraction(s2 * r - s * r2, P * (s2 - s)))
++        if hi is None or lo < hi:
++            out.append((s, lo, hi))
++        hi = lo
++        if lo == 0:
++            break
++    return out
++
++
++def optimal_split(w, P, S, alpha):
++    """Smallest optimal split factor, from the phase diagram (no search over s)."""
++    alpha = Fraction(alpha)
++    if alpha < 0:
++        raise ValueError("alpha >= 0 required")
++    for s, lo, hi in phase_diagram(w, P, S):
++        if lo <= alpha and (hi is None or alpha < hi):
++            return s
++    raise RuntimeError("phase diagram does not cover alpha")
++
++
++def optimal_split_exhaustive(w, P, S, alpha):
++    return min(range(1, S + 1), key=lambda s: (cost(w, s, P, alpha), s))
++
++
++def best_power_of_two(w, P, S, alpha):
++    c = []
++    s = 1
++    while s <= S:
++        c.append(s)
++        s *= 2
++    return min(c, key=lambda s: (cost(w, s, P, alpha), s))
++
++
++def upper_farey_neighbour(w, P, S):
++    """Smallest fraction >= w/P with denominator <= S (reduced), by scanning denominators."""
++    return min(Fraction(waves(w, s, P), s) for s in range(1, S + 1))
++
++
++# ---------------------------------------------------------------- upgrades
++def delta_waves(w, s, P, ratio=2):
++    """Closed form for integer ratio: (ratio-1) W - floor(ratio * slack / P)."""
++    return (ratio - 1) * waves(w, s, P) - ratio * slack(w, s, P) // P
++
++
++def delta_waves_general(w, w2, s, P):
++    """Any w2 >= w: ceil(((w2-w) s - slack)/P), floored at 0."""
++    return max(0, -((slack(w, s, P) - (w2 - w) * s) // P))
++
++
++def is_free(w, s, P, ratio=2):
++    return ratio * w * s <= P
++
++
++def is_subproportional(w, s, P, ratio=2):
++    return ratio * slack(w, s, P) >= P
++
++
++def allocate(jobs, D):
++    """jobs = [(delta_waves, value)], budget D extra waves. Free jobs first, DP on the rest."""
++    chosen = [j for j, (d, v) in enumerate(jobs) if d == 0]
++    total = sum(jobs[j][1] for j in chosen)
++    paid = [(j, d, v) for j, (d, v) in enumerate(jobs) if d > 0]
++    best = [0] * (D + 1)
++    take = []
++    for j, d, v in paid:
++        row = [False] * (D + 1)
++        for b in range(D, d - 1, -1):
++            if best[b - d] + v > best[b]:
++                best[b] = best[b - d] + v
++                row[b] = True
++        take.append(row)
++    b = D
++    for (j, d, v), row in zip(reversed(paid), reversed(take)):
++        if row[b]:
++            chosen.append(j)
++            b -= d
++    return total + best[D], sorted(chosen)
++
++
++def allocate_exhaustive(jobs, D):
++    best = 0
++    for bits in product((0, 1), repeat=len(jobs)):
++        if sum(d for (d, _), t in zip(jobs, bits) if t) <= D:
++            best = max(best, sum(v for (_, v), t in zip(jobs, bits) if t))
++    return best
++
++
++def allocate_two_budgets(jobs, D, M):
++    """jobs = [(delta_waves, delta_blocks, value)]; budgets D waves and M blocks."""
++    best = [[0] * (M + 1) for _ in range(D + 1)]
++    for d, m, v in jobs:
++        for b in range(D, d - 1, -1):
++            for k in range(M, m - 1, -1):
++                best[b][k] = max(best[b][k], best[b - d][k - m] + v)
++    return best[D][M]
++
++
++def allocate_two_exhaustive(jobs, D, M):
++    best = 0
++    for bits in product((0, 1), repeat=len(jobs)):
++        if (sum(j[0] for j, t in zip(jobs, bits) if t) <= D
++                and sum(j[1] for j, t in zip(jobs, bits) if t) <= M):
++            best = max(best, sum(j[2] for j, t in zip(jobs, bits) if t))
++    return best
++
++
++def allocate_multichoice(options, budget):
++    """options[j] = [(exact cost, value), ...]; pick one per job, total cost <= budget.
++    Pareto-frontier DP, exact for rational costs. Returns best value or None."""
++    front = [(Fraction(0), 0)]
++    for opts in options:
++        cand = sorted(((c + d, v + u) for c, v in front for d, u in opts if c + d <= budget),
++                      key=lambda t: (t[0], -t[1]))
++        front, top = [], None
++        for c, v in cand:
++            if top is None or v > top:
++                front.append((c, v))
++                top = v
++    return front[-1][1] if front else None
++
++
++def job_options(w, value, P, S, alpha, ratio=2):
++    """Undominated (cost, value) choices for a job: each mode at its own optimal split."""
++    out = []
++    for width, v in ((w, 0), (ratio * w, value)):
++        s = optimal_split(width, P, S, alpha)
++        out.append((cost(width, s, P, alpha), v))
++    return out
++
++
++def table(S, alpha):
++    rows = []
++    for P in PS:
++        for w in WIDTHS:
++            s = optimal_split(w, P, S, alpha)
++            t = best_power_of_two(w, P, S, alpha)
++            cs, ct = cost(w, s, P, alpha), cost(w, t, P, alpha)
++            rows.append((P, w, P // gcd(P, w), s, waves(w, s, P), cs, efficiency(w, s, P), t, ct, ct / cs))
++    return rows
++
++
++if __name__ == "__main__":
++    for S, alpha in ((32, Fraction(0)), (32, Fraction(1, 50))):
++        print("S_max", S, "alpha", alpha)
++        print("P w P/g s* W C* rho pow2 Cpow2 ratio")
++        for row in table(S, alpha):
++            print(*row)
+diff --git a/combinatorial_optimization/exact_qpbo_farey_stopping/qpbo_knapsack_exact.py b/combinatorial_optimization/exact_qpbo_farey_stopping/qpbo_knapsack_exact.py
+new file mode 100644
+index 0000000..2eb869c
+--- /dev/null
++++ b/combinatorial_optimization/exact_qpbo_farey_stopping/qpbo_knapsack_exact.py
+@@ -0,0 +1,634 @@
++"""Exact signed-graph QPBO with one knapsack constraint.
++
++    min f(x) = sum c_i x_i + sum w_ij x_i x_j   s.t.  sum a_i x_i <= B,  x in {0,1}^n
++
++All arithmetic is int / fractions.Fraction.  Pipeline:
++  1. roof dual rho(lambda) of L(x,lambda) = f(x) + lambda (a.x - B) by one Dinic min cut
++     on the 2n-node doubled network (strong labels = least minimiser);
++  2. exact breakpoints of the concave piecewise-linear lambda -> rho(lambda);
++  3. gap-certified fixing: x_i = v is imposed only when rho(lambda | x_i = 1-v) beats the
++     incumbent.  Raw persistency of L(.,lambda) is NOT used to fix (it is unsound for the
++     constrained problem; see `label_transfer_trap`);
++  4. branch and bound over the unfixed variables only.
++Independent oracles: Gray-code brute force (n <= 18) and a band+hub budget DP (any n).
++"""
++from fractions import Fraction
++from itertools import product
++import random
++import time
++
++
++class Instance:
++    def __init__(self, c, edges, a, B):
++        self.n = len(c)
++        self.c = list(c)
++        self.a = list(a)
++        self.B = B
++        self.edges = {}
++        for (i, j), w in edges.items():
++            if i == j or not (0 <= i < self.n and 0 <= j < self.n):
++                raise ValueError("bad edge")
++            key = (min(i, j), max(i, j))
++            self.edges[key] = self.edges.get(key, 0) + w
++        self.edges = {e: w for e, w in self.edges.items() if w != 0}
++        if len(self.a) != self.n or any(t <= 0 for t in self.a) or B < 0:
++            raise ValueError("need a_i > 0 and B >= 0")
++        for t in self.c + self.a + [B] + list(self.edges.values()):
++            if type(t) is not int:
++                raise ValueError("integer data required (scale rationals first)")
++        self.adj = [[] for _ in range(self.n)]
++        for (i, j), w in self.edges.items():
++            self.adj[i].append((j, w))
++            self.adj[j].append((i, w))
++
++    def f(self, x):
++        return (sum(ci for ci, xi in zip(self.c, x) if xi)
++                + sum(w for (i, j), w in self.edges.items() if x[i] and x[j]))
++
++    def weight(self, x):
++        return sum(ai for ai, xi in zip(self.a, x) if xi)
++
++
++# ---------------------------------------------------------------- max flow
++class Dinic:
++    def __init__(self, n):
++        self.n = n
++        self.head = [[] for _ in range(n)]
++        self.to = []
++        self.cap = []
++
++    def add(self, u, v, cap):
++        self.head[u].append(len(self.to))
++        self.to.append(v)
++        self.cap.append(cap)
++        self.head[v].append(len(self.to))
++        self.to.append(u)
++        self.cap.append(0)
++
++    def reach(self, s, blocked=None):
++        seen = set() if blocked is None else set(blocked)
++        if s in seen:
++            return seen
++        seen.add(s)
++        stack = [s]
++        while stack:
++            u = stack.pop()
++            for e in self.head[u]:
++                v = self.to[e]
++                if self.cap[e] > 0 and v not in seen:
++                    seen.add(v)
++                    stack.append(v)
++        return seen
++
++    def maxflow(self, s, t):
++        head, to, cap = self.head, self.to, self.cap
++        flow = 0
++        while True:
++            level = [-1] * self.n
++            level[s] = 0
++            queue = [s]
++            for u in queue:
++                for e in head[u]:
++                    v = to[e]
++                    if cap[e] > 0 and level[v] < 0:
++                        level[v] = level[u] + 1
++                        queue.append(v)
++            if level[t] < 0:
++                return flow
++            it = [0] * self.n
++            path = []
++            u = s
++            while True:
++                if u == t:
++                    push = min(cap[e] for e in path)
++                    flow += push
++                    cut = None
++                    for k, e in enumerate(path):
++                        cap[e] -= push
++                        cap[e ^ 1] += push
++                        if cut is None and cap[e] == 0:
++                            cut = k
++                    u = to[path[cut] ^ 1]
++                    del path[cut:]
++                    continue
++                advanced = False
++                hu = head[u]
++                while it[u] < len(hu):
++                    e = hu[it[u]]
++                    if cap[e] > 0 and level[to[e]] == level[u] + 1:
++                        path.append(e)
++                        u = to[e]
++                        advanced = True
++                        break
++                    it[u] += 1
++                if not advanced:
++                    if u == s:
++                        break
++                    level[u] = -1
++                    e = path.pop()
++                    u = to[e ^ 1]
++
++
++# ---------------------------------------------------------------- roof dual
++class Roof:
++    """Result of one roof-dual min cut.  value = rho(lambda); (F0, slope) is the supporting
++    line rho(mu) <= F0 + mu*slope with equality at mu = lambda."""
++    __slots__ = ("value", "F0", "slope", "strong", "weak", "half")
++
++
++def restrict(inst, fixed):
++    """Substitute fixed = {i: 0/1}.  Returns (free, const, c, edges, B_residual)."""
++    free = [i for i in range(inst.n) if i not in fixed]
++    const = 0
++    c = {i: inst.c[i] for i in free}
++    B = inst.B
++    for i, v in fixed.items():
++        if v:
++            const += inst.c[i]
++            B -= inst.a[i]
++    edges = []
++    for (i, j), w in inst.edges.items():
++        fi, fj = i in fixed, j in fixed
++        if fi and fj:
++            if fixed[i] and fixed[j]:
++                const += w
++        elif fi:
++            if fixed[i]:
++                c[j] += w
++        elif fj:
++            if fixed[j]:
++                c[i] += w
++        else:
++            edges.append((i, j, w))
++    return free, const, c, edges, B
++
++
++def roof_dual(inst, lam, fixed=None, want_weak=False):
++    lam = Fraction(lam)
++    p, q = lam.numerator, lam.denominator
++    free, const, c, edges, B = restrict(inst, fixed or {})
++    k = len(free)
++    pos = {i: t for t, i in enumerate(free)}
++    s, t = 2 * k, 2 * k + 1
++    g = Dinic(2 * k + 2)
++    # objective scaled by 2q; node value 1 <=> source side; u = pos, v = pos + k (v ~ 1 - x)
++    un = [0] * (2 * k)
++    base = 0
++    for i in free:
++        h = c[i] * q + p * inst.a[i]
++        un[pos[i]] += h
++        un[pos[i] + k] -= h
++        base += h
++    for i, j, w in edges:
++        i, j, w = pos[i], pos[j], w * q
++        if w < 0:
++            un[i] += w                 # w u_i u_j = w u_i + |w| u_i (1-u_j)
++            g.add(i, j, -w)
++            un[j + k] -= w             # w (1-v_i)(1-v_j) = w - w v_j + |w| v_i (1-v_j)
++            base += w
++            g.add(i + k, j + k, -w)
++        else:
++            g.add(i, j + k, w)         # w u_i (1-v_j)
++            g.add(j, i + k, w)         # w u_j (1-v_i)
++    for y, h in enumerate(un):
++        if h > 0:
++            g.add(y, t, h)
++        elif h < 0:
++            g.add(s, y, -h)
++            base += h
++    flow = g.maxflow(s, t)
++    r = Roof()
++    r.value = Fraction(base + flow, 2 * q) + const - lam * B
++    side = g.reach(s)
++    r.strong = {}
++    twice_x = {}
++    for i in free:
++        u, v = pos[i] in side, (pos[i] + k) in side
++        if u and v:
++            raise RuntimeError("least minimiser contains a (1,1) node")
++        if u != v:
++            r.strong[i] = 1 if u else 0
++        twice_x[i] = int(u) + 1 - int(v)
++    r.half = twice_x
++    r.slope = Fraction(sum(inst.a[i] * h for i, h in twice_x.items()), 2) - B
++    r.F0 = r.value - lam * r.slope
++    r.weak = None
++    if want_weak:
++        cur = set(side)
++        for i in free:
++            if pos[i] in cur or pos[i] + k in cur:
++                continue
++            for root in (pos[i], pos[i] + k):
++                cand = g.reach(root, cur)
++                if t in cand or any(y + k in cand and y in cand for y in range(k)):
++                    continue
++                cur = cand
++                break
++        r.weak = {i: (1 if pos[i] in cur else 0) for i in free
++                  if (pos[i] in cur) != (pos[i] + k in cur)}
++    return r
++
++
++def lambda_max(inst):
++    best = 1
++    for i in range(inst.n):
++        m = -inst.c[i] - sum(min(0, w) for _, w in inst.adj[i])
++        if m > 0:
++            best = max(best, m // inst.a[i] + 1)
++    return best
++
++
++def sweep(inst, fixed=None):
++    """All breakpoints of rho on [0, lambda_max] (Eisner-Severance).  Returns
++    (points, lines, flows): lines[k] = (F0, slope) is active on [points[k], points[k+1]]."""
++    lo, hi = Fraction(0), Fraction(lambda_max(inst))
++    flows = [2]
++    L, R = roof_dual(inst, lo, fixed), roof_dual(inst, hi, fixed)
++    breaks = []
++    stack = [((L.F0, L.slope), (R.F0, R.slope))]
++    lines = {(L.F0, L.slope), (R.F0, R.slope)}
++    while stack:
++        A, C = stack.pop()
++        if A == C:
++            continue
++        if A[1] <= C[1]:
++            raise RuntimeError("supporting slopes not decreasing: dual not concave")
++        mid = (C[0] - A[0]) / (A[1] - C[1])
++        flows[0] += 1
++        M = roof_dual(inst, mid, fixed)
++        env = A[0] + mid * A[1]
++        if M.value > env:
++            raise RuntimeError("rho above a supporting line")
++        if M.value == env:
++            breaks.append(mid)
++        else:
++            m = (M.F0, M.slope)
++            lines.add(m)
++            stack.append((A, m))
++            stack.append((m, C))
++    pts = [lo] + sorted(b for b in set(breaks) if lo < b < hi) + [hi]
++    ordered = []
++    for u, v in zip(pts, pts[1:]):
++        m = (u + v) / 2
++        ordered.append(min(lines, key=lambda l: l[0] + m * l[1]))
++    return pts, ordered, flows[0]
++
++
++def dual_max(points, lines):
++    """argmax and max of rho over lambda >= 0 (rho decreases beyond lambda_max)."""
++    best = None
++    for k, (F0, sl) in enumerate(lines):
++        for lam in (points[k], points[k + 1]):
++            v = F0 + lam * sl
++            if best is None or v > best[1]:
++                best = (lam, v)
++    return best
++
++
++# ---------------------------------------------------------------- primal side
++def local_search(inst, x):
++    """Repair to feasibility, then exact-improvement flips and swaps."""
++    x = list(x)
++    n, a, B = inst.n, inst.a, inst.B
++    m = [inst.c[i] + sum(w for j, w in inst.adj[i] if x[j]) for i in range(n)]
++    wt = inst.weight(x)
++
++    def flip(i):
++        nonlocal wt
++        d = -1 if x[i] else 1
++        x[i] ^= 1
++        wt += d * a[i]
++        for j, w in inst.adj[i]:
++            m[j] += d * w
++
++    while wt > B:
++        i = max((i for i in range(n) if x[i]), key=lambda i: (Fraction(m[i], a[i]), a[i], i))
++        flip(i)
++    while True:
++        best, move = 0, None
++        for i in range(n):
++            if x[i]:
++                if -m[i] < best:
++                    best, move = -m[i], (i,)
++            elif wt + a[i] <= B and m[i] < best:
++                best, move = m[i], (i,)
++        ones = [i for i in range(n) if x[i]]
++        for i in ones:
++            nb = dict(inst.adj[i])
++            for j in range(n):
++                if not x[j] and wt - a[i] + a[j] <= B:
++                    d = -m[i] + m[j] - nb.get(j, 0)
++                    if d < best:
++                        best, move = d, (i, j)
++        if move is None:
++            return x, inst.f(x)
++        for i in move:
++            flip(i)
++
++
++def incumbent(inst, points):
++    best = local_search(inst, [0] * inst.n)
++    step = max(1, len(points) // 8)
++    for lam in points[::step]:
++        r = roof_dual(inst, lam)
++        for up in (0, 1):
++            x = [(r.half[i] + up) // 2 for i in range(inst.n)]
++            cand = local_search(inst, x)
++            if cand[1] < best[1]:
++                best = cand
++    return best
++
++
++# ---------------------------------------------------------------- certified fixing
++def certified_fix(inst, UB, lams, strict, fixed=None):
++    """Fix x_i = v when rho(lam | x_i = 1-v) > UB for some lam in lams (strict: v holds in EVERY
++    constrained optimum) or, with strict=False and integral f, when it is > UB - 1 (no strictly
++    better solution has x_i = 1-v, so incumbent + residual search stays exact)."""
++    fixed = dict(fixed or {})
++    thr = UB if strict else UB - 1
++    probes = 0
++    changed = True
++    while changed:
++        changed = False
++        for i in range(inst.n):
++            if i in fixed:
++                continue
++            for bad in (1, 0):
++                trial = dict(fixed)
++                trial[i] = bad
++                resid = inst.B - sum(inst.a[j] for j, v in trial.items() if v)
++                excluded = resid < 0
++                if not excluded:
++                    for lam in lams:
++                        probes += 1
++                        if roof_dual(inst, lam, trial).value > thr:
++                            excluded = True
++                            break
++                if excluded:
++                    fixed[i] = 1 - bad
++                    changed = True
++                    break
++        if len(fixed) == inst.n:
++            break
++    return fixed, probes
++
++
++# ---------------------------------------------------------------- B&B on the free set only
++class Residual:
++    """Pre-built integer residual problem on the unfixed set U."""
++
++    def __init__(self, inst, fixed, lam):
++        free, const, c, edges, B = restrict(inst, fixed)
++        lam = Fraction(lam)
++        self.q, self.p = lam.denominator, lam.numerator
++        deg = {i: 0 for i in free}
++        for i, j, w in edges:
++            deg[i] += abs(w)
++            deg[j] += abs(w)
++        self.order = sorted(free, key=lambda i: (-deg[i], i))
++        pos = {i: t for t, i in enumerate(self.order)}
++        self.k = len(free)
++        self.c = [c[i] for i in self.order]
++        self.a = [inst.a[i] for i in self.order]
++        self.B, self.const = B, const
++        self.later = [[] for _ in range(self.k)]
++        for i, j, w in edges:
++            u, v = sorted((pos[i], pos[j]))
++            self.later[u].append((v, w))
++
++    def solve(self, UB):
++        """Best value < UB, or (UB, None, nodes).  Depth-first with an exact Lagrangian bound
++        at fixed lambda: each remaining i pays min(0, q m_i + p a_i + q*sum negative weights
++        to remaining earlier neighbours)."""
++        k, a, q, p, later = self.k, self.a, self.q, self.p, self.later
++        m = list(self.c)
++        neg = [0] * k
++        for u in range(k):
++            for v, w in later[u]:
++                if w < 0:
++                    neg[v] += w
++        x = [0] * k
++        best, best_x, nodes = UB, None, 0
++
++        def rec(d, val, B):
++            nonlocal best, best_x, nodes
++            nodes += 1
++            if d == k:
++                if val < best:
++                    best, best_x = val, list(x)
++                return
++            lb = q * val - p * B
++            for i in range(d, k):
++                t = q * (m[i] + neg[i]) + p * a[i]
++                if t < 0:
++                    lb += t
++            if lb > q * (best - 1):
++                return
++            for v, w in later[d]:
++                if w < 0:
++                    neg[v] -= w
++            first = 1 if q * m[d] + p * a[d] < 0 else 0
++            for val_d in (first, 1 - first):
++                if val_d:
++                    if a[d] <= B:
++                        for v, w in later[d]:
++                            m[v] += w
++                        x[d] = 1
++                        rec(d + 1, val + m[d], B - a[d])
++                        x[d] = 0
++                        for v, w in later[d]:
++                            m[v] -= w
++                else:
++                    rec(d + 1, val, B)
++            for v, w in later[d]:
++                if w < 0:
++                    neg[v] += w
++
++        rec(0, self.const, self.B)
++        return best, best_x, nodes
++
++
++def solve(inst):
++    pts, lines, flows = sweep(inst)
++    lam, dual = dual_max(pts, lines)
++    x, UB = incumbent(inst, pts)
++    raw = roof_dual(inst, lam, want_weak=True)
++    k = pts.index(lam)
++    lams = [lam] + [pts[t] for t in (k - 1, k + 1) if 0 <= t < len(pts)]
++    strict_fix, probes1 = certified_fix(inst, UB, lams, True)
++    fixed, probes2 = certified_fix(inst, UB, lams, False, strict_fix)
++    res = Residual(inst, fixed, lam)
++    t0 = time.perf_counter_ns()
++    val, sol, nodes = res.solve(UB)
++    t1 = time.perf_counter_ns()
++    if sol is not None:
++        x = [0] * inst.n
++        for i, v in fixed.items():
++            x[i] = v
++        for i, v in zip(res.order, sol):
++            x[i] = v
++    if inst.f(x) != val or inst.weight(x) > inst.B:
++        raise RuntimeError("returned solution does not certify its value")
++    return {"value": val, "x": x, "lambda": lam, "dual": dual, "gap": val - dual,
++            "breakpoints": len(pts) - 2, "flows": flows, "incumbent": UB,
++            "raw_strong": raw.strong, "raw_weak": raw.weak,
++            "strict": strict_fix, "fixed": fixed, "U": res.k, "nodes": nodes,
++            "probes": probes1 + probes2, "bb_ns": t1 - t0, "residual": res}
++
++
++# ---------------------------------------------------------------- oracles
++def brute_force(inst, constrained=True):
++    """Gray-code enumeration. Returns (min value, AND-mask, OR-mask over all optima)."""
++    n = inst.n
++    if n > 18:
++        raise ValueError("oracle limited to n <= 18")
++    m, x = list(inst.c), 0
++    val = wt = 0
++    best, land, lor = 0, 0, 0
++    a, adj = inst.a, inst.adj
++    B = inst.B if constrained else sum(a)
++    for g in range(1, 1 << n):
++        i = (g & -g).bit_length() - 1
++        if x >> i & 1:
++            x ^= 1 << i
++            val -= m[i]
++            wt -= a[i]
++            for j, w in adj[i]:
++                m[j] -= w
++        else:
++            x ^= 1 << i
++            val += m[i]
++            wt += a[i]
++            for j, w in adj[i]:
++                m[j] += w
++        if wt <= B:
++            if val < best:
++                best, land, lor = val, x, x
++            elif val == best:
++                land &= x
++                lor |= x
++    return best, land, lor
++
++
++def band_hub_dp(inst, hubs, b):
++    """Exact optimum by DP over (last b band bits, budget used), outer loop over hub bits.
++    O(2^h * n * 2^b * B).  Independent of every flow / bound routine above."""
++    hubs = list(hubs)
++    band = [i for i in range(inst.n) if i not in hubs]
++    pos = {i: t for t, i in enumerate(band)}
++    back = [[] for _ in band]
++    hubw = [[] for _ in band]
++    for (i, j), w in inst.edges.items():
++        if i in pos and j in pos:
++            u, v = sorted((pos[i], pos[j]))
++            if v - u > b:
++                raise ValueError("edge outside band")
++            back[v].append((v - u - 1, w))
++        elif i in pos:
++            hubw[pos[i]].append((j, w))
++        elif j in pos:
++            hubw[pos[j]].append((i, w))
++    mask = (1 << b) - 1
++    best = None
++    for bits in product((0, 1), repeat=len(hubs)):
++        hv = dict(zip(hubs, bits))
++        wt = sum(inst.a[i] for i in hubs if hv[i])
++        if wt > inst.B:
++            continue
++        val = sum(inst.c[i] for i in hubs if hv[i])
++        val += sum(w for (i, j), w in inst.edges.items() if hv.get(i) and hv.get(j))
++        table = {(0, wt): val}
++        for t, i in enumerate(band):
++            ci = inst.c[i] + sum(w for h, w in hubw[t] if hv[h])
++            gain = [ci + sum(w for d, w in back[t] if st >> d & 1) for st in range(1 << b)]
++            new = {}
++            ai = inst.a[i]
++            for (st, used), v in table.items():
++                key = (st << 1 & mask, used)
++                if key not in new or v < new[key]:
++                    new[key] = v
++                if used + ai <= inst.B:
++                    key = ((st << 1 | 1) & mask, used + ai)
++                    nv = v + gain[st]
++                    if key not in new or nv < new[key]:
++                        new[key] = nv
++            table = new
++        cand = min(table.values())
++        best = cand if best is None else min(best, cand)
++    return best
++
++
++def frustration(inst):
++    """Min total |w| of edges whose deletion makes f switchable to submodular (n <= 12)."""
++    if inst.n > 12:
++        raise ValueError("small n only")
++    best = None
++    for y in range(1 << max(0, inst.n - 1)):
++        t = 0
++        for (i, j), w in inst.edges.items():
++            same = (y >> i & 1) == (y >> j & 1)
++            if (w > 0) == same:
++                t += abs(w)
++        best = t if best is None else min(best, t)
++    return best
++
++
++# ---------------------------------------------------------------- generators
++def band_hub_instance(n, b, h, c_mag, w_mag, seed, p_neg=(1, 2), hub_every=3, a_max=9, tight=(2, 5)):
++    """Band of width b on 0..n-h-1 plus h boundary hubs, each joined to every hub_every-th node."""
++    rng = random.Random(seed)
++    m = n - h
++    edges = {}
++
++    def weight():
++        w = rng.randint(1, w_mag)
++        return -w if rng.randrange(p_neg[1]) < p_neg[0] else w
++
++    for i in range(m):
++        for d in range(1, b + 1):
++            if i + d < m:
++                edges[(i, i + d)] = weight()
++    for t in range(h):
++        for i in range(t, m, hub_every):
++            edges[(i, m + t)] = weight()
++    c = [rng.randint(-c_mag, c_mag // 2) for _ in range(n)]
++    a = [rng.randint(1, a_max) for _ in range(n)]
++    B = sum(a) * tight[0] // tight[1]
++    return Instance(c, edges, a, B), list(range(m, n)), b
++
++
++def odd_cycle_trap(k, w=1, B=None):
++    """Positive odd cycle C_{2k+1}, c = -w: roof dual labels nothing; gap is exactly w/2."""
++    n = 2 * k + 1
++    return Instance([-w] * n, {(i, (i + 1) % n): w for i in range(n)}, [1] * n,
++                    n if B is None else B)
++
++
++def label_transfer_trap():
++    """Edgeless, n=3. At the dual optimum lambda*=1, x_1=x_2=0 are STRONGLY persistent for
++    L(.,1), yet every constrained optimum has x_1 + x_2 = 1."""
++    return Instance([-1, -1, -3], {}, [2, 2, 3], 2)
++
++
++def nonmonotone_label():
++    """Strong label of x_2 goes 0 -> 1 -> 0 as lambda increases (impossible if all w <= 0)."""
++    return Instance([-4, -3], {(0, 1): 10}, [3, 1], 4)
++
++
++def deceptive_hub(m):
++    """Hub (last vertex) looks worst alone (c>0) but is synergistic with all m leaves; leaves
++    repel each other in odd triangles. Greedy from 0 is locally stuck."""
++    edges = {(i, m): -4 for i in range(m)}
++    for i in range(m):
++        edges[(i, (i + 1) % m)] = 3
++        edges[(i, (i + 2) % m)] = 2
++    return Instance([1] * m + [5], edges, [2] * m + [3], m + 3)
++
++
++if __name__ == "__main__":
++    for name, args in (("weak-coupling", (64, 2, 2, 20, 3, 7)), ("frustrated", (40, 2, 2, 4, 9, 7))):
++        I, hubs, b = band_hub_instance(*args)
++        r = solve(I)
++        print(name, "n", I.n, "opt", r["value"], "dual", r["dual"], "lambda", r["lambda"],
++              "gap", r["gap"], "breakpoints", r["breakpoints"], "strict-fixed", len(r["strict"]),
++              "U", r["U"], "nodes", r["nodes"], "DP", band_hub_dp(I, hubs, b))
+diff --git a/combinatorial_optimization/exact_qpbo_farey_stopping/test_all_exact.py b/combinatorial_optimization/exact_qpbo_farey_stopping/test_all_exact.py
+new file mode 100644
+index 0000000..1bcdcf6
+--- /dev/null
++++ b/combinatorial_optimization/exact_qpbo_farey_stopping/test_all_exact.py
+@@ -0,0 +1,651 @@
++"""Exhaustive exact test suite. No assert statements: every check is `if not ...: raise`.
++Deterministic results go to stdout as RESULT lines; wall-clock data as TIMING lines."""
++import ast
++import os
++import random
++import subprocess
++import sys
++import time
++from concurrent.futures import ThreadPoolExecutor
++from fractions import Fraction as F
++from itertools import product
++
++HERE = os.path.dirname(os.path.abspath(__file__))
++sys.path.insert(0, HERE)
++import qpbo_knapsack_exact as Q
++import diophantine_wave_scheduler as D
++import weighted_tree_stopping_exact as W
++
++CHECKS = 0
++
++
++def check(cond, msg):
++    global CHECKS
++    CHECKS += 1
++    if not cond:
++        raise RuntimeError(msg)
++
++
++def out(*a):
++    print("RESULT", *a)
++
++
++def median(v):
++    return sorted(v)[len(v) // 2]
++
++
++# ================================================================= Problem 1
++def lagr(inst, lam):
++    """Instance whose unconstrained value is q*(L(x,lam) + lam*B)."""
++    lam = F(lam)
++    p, q = lam.numerator, lam.denominator
++    return Q.Instance([q * c + p * a for c, a in zip(inst.c, inst.a)],
++                      {e: q * w for e, w in inst.edges.items()}, inst.a, inst.B), q
++
++
++def rand_inst(rng, n, cm=6, wm=6, dens=(1, 2), sign=None):
++    edges = {}
++    for i in range(n):
++        for j in range(i + 1, n):
++            if rng.randrange(dens[1]) < dens[0]:
++                w = rng.randint(1, wm)
++                edges[(i, j)] = w if sign == 1 or (sign is None and rng.randrange(2)) else -w
++    a = [rng.randint(1, 7) for _ in range(n)]
++    return Q.Instance([rng.randint(-cm, cm) for _ in range(n)], edges, a, rng.randint(0, sum(a)))
++
++
++def p1_roof():
++    rng = random.Random(1)
++    strong_total = weak_total = nodes = exact = 0
++    for t in range(400):
++        I = rand_inst(rng, rng.randint(2, 9))
++        for lam in (F(0), F(rng.randint(0, 12), rng.randint(1, 5))):
++            r = Q.roof_dual(I, lam, want_weak=True)
++            J, q = lagr(I, lam)
++            best, land, lor = Q.brute_force(J, constrained=False)
++            true = F(best, q) - lam * I.B
++            check(r.value <= true, "roof dual exceeds min L")
++            exact += r.value == true
++            check((r.value == true) == (len(r.weak) == I.n), "exact iff weak labels cover all nodes")
++            gap_cap = F(Q.frustration(I), 2)
++            check(true - r.value <= gap_cap, "gap exceeds half the frustration index")
++            for i, v in r.strong.items():
++                check((land >> i & 1) if v else not (lor >> i & 1), "strong persistency")
++            # weak labels: overlay never increases L, for every x
++            check(set(r.strong.items()) <= set(r.weak.items()), "weak extends strong")
++            if t < 60:
++                for bits in product((0, 1), repeat=I.n):
++                    y = [r.weak.get(i, b) for i, b in enumerate(bits)]
++                    check(J.f(y) <= J.f(bits), "weak autarky")
++            strong_total += len(r.strong)
++            weak_total += len(r.weak)
++            nodes += I.n
++            # LP value of the half-integral point equals the cut value
++            lp = sum((I.c[i] + lam * I.a[i]) * F(h, 2) for i, h in r.half.items())
++            for (i, j), w in I.edges.items():
++                xi, xj = F(r.half[i], 2), F(r.half[j], 2)
++                lp += w * (min(xi, xj) if w < 0 else max(F(0), xi + xj - 1))
++            check(lp - lam * I.B == r.value, "half-integral LP point")
++    out("P1 roof dual: 800 cuts; exact", exact, "strong labels", strong_total, "weak labels",
++        weak_total, "of", nodes)
++
++
++def p1_balanced_and_tight():
++    rng = random.Random(2)
++    for _ in range(150):                      # balanced graphs: switch a submodular one
++        n = rng.randint(2, 9)
++        side = [rng.randrange(2) for _ in range(n)]
++        e = {(i, j): (-1 if side[i] == side[j] else 1) * rng.randint(1, 6)
++             for i in range(n) for j in range(i + 1, n) if rng.randrange(2)}
++        I = Q.Instance([rng.randint(-8, 8) for _ in range(n)], e, [1] * n, n)
++        check(Q.frustration(I) == 0, "balanced has zero frustration")
++        check(Q.roof_dual(I, 0).value == Q.brute_force(I, False)[0], "balanced => exact roof dual")
++    for k in range(1, 9):
++        for w in (1, 2, 5):
++            I = Q.odd_cycle_trap(k, w)
++            r = Q.roof_dual(I, 0, want_weak=True)
++            check(not r.strong and not r.weak, "odd cycle must be unlabelled")
++            check(Q.brute_force(I, False)[0] - r.value == F(w, 2), "odd cycle gap w/2")
++            if I.n <= 12:
++                check(Q.frustration(I) == w, "odd cycle frustration w")
++    for m in range(1, 6):                      # disjoint triangles: gap m/2, bound attained
++        e = {}
++        for t in range(m):
++            e.update({(3 * t, 3 * t + 1): 1, (3 * t + 1, 3 * t + 2): 1, (3 * t, 3 * t + 2): 1})
++        I = Q.Instance([-1] * (3 * m), e, [1] * (3 * m), 3 * m)
++        check(Q.brute_force(I, False)[0] - Q.roof_dual(I, 0).value == F(m, 2), "additive gap")
++    # hub conditioning: path band + h hubs => exact after 2^h cuts
++    lifted = 0
++    for t in range(60):
++        I, hubs, b = Q.band_hub_instance(rng.randint(6, 11), 1, 2, 6, 6, 1000 + t, hub_every=1)
++        cond = min(Q.roof_dual(I, 0, dict(zip(hubs, bits))).value for bits in product((0, 1), repeat=2))
++        true = Q.brute_force(I, False)[0]
++        check(cond == true, "hub conditioning exact on a forest band")
++        lifted += Q.roof_dual(I, 0).value < true
++    out("P1 balanced exactness 150/150; odd-cycle gap w/2 for C_3..C_17; hub conditioning 60/60 exact,",
++        lifted, "of them had a positive unconditioned roof gap")
++
++
++def p1_sweep():
++    rng = random.Random(3)
++    total = 0
++    for _ in range(80):
++        I = rand_inst(rng, rng.randint(2, 10))
++        pts, lines, flows = Q.sweep(I)
++        K = len(lines)
++        check(all(u[1] > v[1] for u, v in zip(lines, lines[1:])), "slopes strictly decrease")
++        check(all((2 * s).denominator == 1 for _, s in lines), "slopes half-integral")
++        check(K <= 2 * sum(I.a) + 1, "breakpoint bound")
++        check(flows <= 2 * K + 1, "flow count bound")
++        for _ in range(6):
++            lam = F(rng.randint(0, 40), rng.randint(1, 7))
++            if lam <= pts[-1]:
++                check(Q.roof_dual(I, lam).value == min(a + lam * s for a, s in lines), "envelope")
++        lam, val = Q.dual_max(pts, lines)
++        check(val <= Q.brute_force(I)[0], "weak duality")
++        total += K - 1
++    I = Q.nonmonotone_label()
++    seq = [Q.roof_dual(I, l).strong.get(1) for l in (0, 1, 4)]
++    check(seq == [0, 1, 0], "non-monotone label")
++    out("P1 sweep: 80 instances,", total, "breakpoints; signed label of x_2 at lambda=0,1,4:", seq)
++
++
++def p1_transfer():
++    I = Q.label_transfer_trap()
++    lam, dual = Q.dual_max(*Q.sweep(I)[:2])
++    r = Q.roof_dual(I, lam)
++    best, land, lor = Q.brute_force(I)
++    check(lam == 1 and dual == -2 and best == -1, "trap numbers")
++    check(r.strong == {0: 0, 1: 0} and lor == 3 and land == 0, "trap labels")
++    # tightness: |c_i(lambda)| = Gamma = 1 and x_1 is genuinely not fixable
++    check(I.c[0] + lam * I.a[0] == best - dual == 1, "margin equals gap")
++    rng = random.Random(4)
++    bad = tested = zero_gap = 0
++    for _ in range(500):
++        I = rand_inst(rng, rng.randint(4, 10), 8, 4, (1, 3))
++        lam, dual = Q.dual_max(*Q.sweep(I)[:2])
++        r = Q.roof_dual(I, lam)
++        best, land, lor = Q.brute_force(I)
++        ok = all((land >> i & 1) if v else not (lor >> i & 1) for i, v in r.strong.items())
++        if best == dual:
++            zero_gap += 1
++            check(ok, "zero gap => labels transfer")
++        tested += 1
++        # restrict to raw labels and re-solve exactly
++        fixed = r.strong
++        resid = I.B - sum(I.a[i] for i, v in fixed.items() if v)
++        val = None
++        if resid >= 0:
++            val = Q.Residual(I, fixed, lam).solve(10 ** 9)[0]
++        bad += val != best
++    out("P1 naive transfer of raw labels at lambda*: wrong optimum/infeasible on", bad, "of", tested,
++        "random knapsack instances; zero-gap cases", zero_gap, "all transfer")
++    check(bad > 0, "naive transfer should fail somewhere")
++
++
++def p1_margin():
++    rng = random.Random(5)
++    fired = 0
++    for _ in range(150):
++        I = rand_inst(rng, rng.randint(3, 9), 12, 4, (1, 3))
++        lam = F(rng.randint(0, 8), rng.randint(1, 4))
++        UB, land, lor = Q.brute_force(I)
++        rho = Q.roof_dual(I, lam).value
++        gam = UB - rho
++        for i in range(I.n):
++            wsum = sum(w for _, w in I.adj[i])
++            dsum = sum(abs(w) for _, w in I.adj[i])
++            m = I.c[i] + lam * I.a[i] + F(wsum, 2)
++            if abs(m) > F(dsum, 2) + gam:
++                fired += 1
++                v = 0 if m > 0 else 1
++                check(Q.roof_dual(I, lam, {i: 1 - v}).value > UB, "margin => probe")
++                check((land >> i & 1) if v else not (lor >> i & 1), "margin => all optima")
++    out("P1 local margin test fired", fired, "times, every one confirmed by probe and oracle")
++
++
++def p1_solver_small():
++    rng = random.Random(6)
++    fam = {"random": [], "all-positive": [], "all-negative": [], "odd-cycle": [], "deceptive-hub": [],
++           "transfer-trap": [Q.label_transfer_trap()], "band-hub-n18": [], "dense-frustrated-n18": []}
++    for _ in range(250):
++        fam["random"].append(rand_inst(rng, rng.randint(2, 12)))
++    for _ in range(50):
++        fam["all-positive"].append(rand_inst(rng, rng.randint(3, 11), 9, 5, sign=1))
++        fam["all-negative"].append(rand_inst(rng, rng.randint(3, 11), 9, 5, sign=-1))
++    for k in range(1, 9):
++        for B in (k // 2 + 1, k, 2 * k + 1):
++            fam["odd-cycle"].append(Q.odd_cycle_trap(k, 2, B))
++    fam["deceptive-hub"] = [Q.deceptive_hub(m) for m in range(5, 14)]
++    for s in range(6):
++        fam["band-hub-n18"].append(Q.band_hub_instance(18, 2, 2, 8, 6, 50 + s)[0])
++    for s in range(4):
++        fam["dense-frustrated-n18"].append(rand_inst(rng, 18, 5, 7))
++    for name, insts in fam.items():
++        umax = nmax = inc = 0
++        for I in insts:
++            r = Q.solve(I)
++            best, land, lor = Q.brute_force(I)
++            check(r["value"] == best, name + ": solver != brute force")
++            check(I.f(r["x"]) == best and I.weight(r["x"]) <= I.B, "solution certificate")
++            check(r["dual"] <= best, "dual bound")
++            for i, v in r["strict"].items():
++                check((land >> i & 1) if v else not (lor >> i & 1), "strict fixing holds in all optima")
++            check(r["nodes"] <= 2 ** (r["U"] + 1) - 1, "node bound")
++            umax, nmax, inc = max(umax, r["U"]), max(nmax, r["nodes"]), inc + (r["incumbent"] != best)
++        out("P1 oracle", name, "instances", len(insts), "all exact; max |U|", umax, "max nodes", nmax,
++            "incumbent suboptimal", inc)
++
++
++REGIMES = {"weak": (20, 3), "medium": (10, 5), "frustrated": (4, 9)}
++
++
++def p1_large(*names):
++    for name in names:
++        cm, wm = REGIMES[name]
++        raw, strict, final, U, nodes, gaps, times, full = [], [], [], [], [], [], [], []
++        for n in (28, 40, 52, 64):
++            for seed in range(8):
++                I, hubs, b = Q.band_hub_instance(n, 2, 2, cm, wm, 100 * n + seed)
++                t0 = time.perf_counter_ns()
++                r = Q.solve(I)
++                full.append(time.perf_counter_ns() - t0)
++                check(r["value"] == Q.band_hub_dp(I, hubs, b), "solver != band-hub DP")
++                raw.append(F(len(r["raw_strong"]), n))
++                strict.append(F(len(r["strict"]), n))
++                final.append(F(len(r["fixed"]), n))
++                U.append(r["U"])
++                nodes.append(r["nodes"])
++                gaps.append(r["gap"])
++                best = r["bb_ns"]
++                v = (r["value"],)
++                for _ in range(5 if r["nodes"] < 20000 else 0):   # long searches: one timing is enough
++                    t0 = time.perf_counter_ns()
++                    v = r["residual"].solve(r["incumbent"])
++                    t1 = time.perf_counter_ns()
++                    best = min(best, t1 - t0)
++                check(v[0] == r["value"], "B&B replay")
++                times.append(best)
++        N = len(U)
++        th = F(85, 100)
++        out("P1 large", name, "instances", N, "all = DP;", "fraction >= 85%: raw labels",
++            sum(x >= th for x in raw), "strict", sum(x >= th for x in strict), "exact-search",
++            sum(x >= th for x in final), "| min/median exact-search fixed", min(final), median(final),
++            "| |U| median/max", median(U), max(U), "| nodes median/max", median(nodes), max(nodes),
++            "| gap median/max", median(gaps), max(gaps), "zero-gap", sum(g == 0 for g in gaps))
++        print("TIMING P1", name, "B&B-only microseconds median/max",
++              median(times) // 1000, max(times) // 1000, "sub-ms", sum(t < 10 ** 6 for t in times), "of", N,
++              "| whole pipeline ms median/max", median(full) // 10 ** 6, max(full) // 10 ** 6)
++
++
++# ================================================================= Problem 2
++def p2_split():
++    cases = 0
++    alphas = [F(0), F(1, 1000), F(1, 100), F(1, 50), F(1, 10), F(1, 3), F(1), F(7, 2)]
++    for P in D.PS:
++        for w in D.WIDTHS:
++            for S in (1, 2, 5, 8, 16, 32, 64, P, 2 * P):
++                rec = D.slack_records(w, P, S)
++                scan, low = [], None
++                for s in range(1, S + 1):
++                    if low is None or D.slack(w, s, P) < low:
++                        low = D.slack(w, s, P)
++                        scan.append((s, low))
++                check(rec == scan, "Stern-Brocot records = running minima")
++                pd = D.phase_diagram(w, P, S)
++                grid = set(alphas)
++                for _, lo, hi in pd:
++                    grid |= {lo, lo + F(1, 10 ** 6), max(F(0), lo - F(1, 10 ** 6))}
++                for al in grid:
++                    s = D.optimal_split(w, P, S, al)
++                    check(s == D.optimal_split_exhaustive(w, P, S, al), "closed form s*")
++                    cases += 1
++                check(D.cost(w, D.optimal_split(w, P, S, 0), P, 0) == D.upper_farey_neighbour(w, P, S),
++                      "alpha=0 optimum = upper Farey neighbour")
++                g = D.gcd(P, w)
++                s0 = D.optimal_split(w, P, S, 0)
++                check((D.efficiency(w, s0, P) == 1) == (S >= P // g), "rho=1 iff P/g reachable")
++                if S >= P // g:
++                    check(s0 == P // g, "s* = P/g")
++    small = 0
++    for P in range(2, 31):
++        for w in range(1, 2 * P + 1):
++            for al in (F(0), F(1, 37), F(1, 5), F(4, 3)):
++                for S in (3, 7, P + 1):
++                    check(D.optimal_split(w, P, S, al) == D.optimal_split_exhaustive(w, P, S, al), "small P")
++                    small += 1
++    out("P2 closed-form s* = exhaustive:", cases, "canonical cases (incl. exact alpha breakpoints),",
++        small, "cases over all P<=30")
++    for S, al in ((32, F(0)), (32, F(1, 50))):
++        rows = D.table(S, al)
++        non2 = [r for r in rows if r[3] & (r[3] - 1)]
++        strictly = [r for r in rows if r[9] > 1]
++        top = max(rows, key=lambda r: r[9])
++        out("P2 table S_max", S, "alpha", al, ": non-power-of-2 s* in", len(non2), "of 30; strictly beats best power of 2 in",
++            len(strictly), "; largest ratio", top[9], "at P,w,s*,pow2 =", top[0], top[1], top[3], top[7])
++    out("P2 phase diagram P=142 w=64 S=32:", [(s, str(lo), str(hi)) for s, lo, hi in D.phase_diagram(64, 142, 32)])
++
++
++def p2_upgrade():
++    total = 0
++    for P in D.PS:
++        cnt = free = sub = 0
++        for w in D.WIDTHS:
++            for s in range(1, 33):
++                W0 = D.waves(w, s, P)
++                for r in range(2, 7):
++                    d = D.waves(r * w, s, P) - W0
++                    check(d == D.delta_waves(w, s, P, r) == D.delta_waves_general(w, r * w, s, P), "delta waves")
++                    check((d == 0) == D.is_free(w, s, P, r), "free iff r w s <= P")
++                    check((d < (r - 1) * W0) == D.is_subproportional(w, s, P, r), "sub-proportional iff")
++                    total += 1
++                for w2 in range(w, 2 * w + 1, 3):
++                    d = D.waves(w2, s, P) - W0
++                    check(d == D.delta_waves_general(w, w2, s, P), "general width")
++                    check((d == 0) == ((w2 - w) * s <= D.slack(w, s, P)), "free iff slack covers")
++                cnt += 1
++                free += D.is_free(w, s, P)
++                sub += D.is_subproportional(w, s, P)
++        lst = [(w, P // (2 * w)) for w in D.WIDTHS if 2 * w <= P]
++        out("P2 doubling P", P, ": free", free, "sub-proportional", sub, "of", cnt,
++            "(w,s) with s<=32; free iff s <= floor(P/2w):", lst)
++    for P in range(2, 41):
++        for w in range(1, 3 * P):
++            for r in (2, 3, 5):
++                check((D.waves(r * w, 1, P) == D.waves(w, 1, P)) == (r * w <= P), "free iff, all x")
++    out("P2 upgrade identities checked on", total, "canonical (P,w,s,r)")
++
++
++def p2_dp():
++    rng = random.Random(8)
++    greedy_bad = 0
++    for _ in range(300):
++        m = rng.randint(1, 10)
++        P = rng.choice(D.PS)
++        jobs, two = [], []
++        for _ in range(m):
++            w, s, v = rng.choice(D.WIDTHS), rng.randint(1, 8), rng.randint(1, 20)
++            jobs.append((D.delta_waves(w, s, P), v))
++            two.append((D.delta_waves(w, s, P), w // 4, v))
++        B = rng.randint(0, 20)
++        val, ch = D.allocate(jobs, B)
++        check(val == D.allocate_exhaustive(jobs, B), "wave DP")
++        check(sum(jobs[j][0] for j in ch) <= B and sum(jobs[j][1] for j in ch) == val, "DP certificate")
++        check({j for j, t in enumerate(jobs) if t[0] == 0} <= set(ch), "free jobs all taken")
++        M = rng.randint(0, 80)
++        check(D.allocate_two_budgets(two, B, M) == D.allocate_two_exhaustive(two, B, M), "two-budget DP")
++        left, g = B, 0
++        for d, v in sorted(jobs, key=lambda t: (t[0] > 0, -F(t[1], max(1, t[0])))):
++            if d <= left:
++                left -= d
++                g += v
++        greedy_bad += g < val
++        if m <= 7:
++            al = F(rng.randint(0, 3), 40)
++            opts = [D.job_options(rng.choice(D.WIDTHS), rng.randint(1, 20), P, 16, al) for _ in range(m)]
++            bud = sum(o[0][0] for o in opts) + F(rng.randint(0, 60), 7)
++            ex = max(sum(o[1] for o in c) for c in product(*opts) if sum(o[0] for o in c) <= bud)
++            check(D.allocate_multichoice(opts, bud) == ex, "multichoice DP")
++    # hardness embedding: w s = k P  =>  delta = k exactly
++    for P in D.PS:
++        for k in range(1, 30):
++            check(D.delta_waves(k * P, 1, P) == k, "every knapsack weight is realised")
++    # two budgets: a free-in-waves job may be rejected in every optimum
++    j2 = [(0, 5, 1), (1, 5, 9)]
++    check(D.allocate_two_budgets(j2, 1, 5) == 9, "free job not dominant with a block budget")
++    out("P2 allocation: 300 instances DP = exhaustive (1 budget, 2 budgets, multichoice); density greedy suboptimal on",
++        greedy_bad)
++
++
++# ================================================================= Problem 3
++def rand_tree(rng, n, path_model=False):
++    parent, room, p = [None], [F(1)], [F(1)]
++    for v in range(1, n):
++        u = rng.randrange(max(0, v - 5), v)
++        q = F(rng.randint(1, 10), 10)
++        if path_model:
++            q = room[u] * F(rng.randint(1, 10), 11)
++            room[u] -= q
++        parent.append(u)
++        p.append(q)
++        room.append(F(1))
++    return W.Tree(parent, p)
++
++
++def p3_greedy():
++    rng = random.Random(9)
++    subs = 0
++    for _ in range(150):
++        T = rand_tree(rng, rng.randint(2, 11))
++        S = W.rooted_subtrees(T)
++        subs += len(S)
++        check(W.greedy_is_exact(T, T.R, S), "greedy optimal for every M")
++        order = sorted(T.R, reverse=True)
++        for A in S:                       # exact description of all optima
++            M = len(A)
++            th = order[M - 1]
++            opt = sum(T.R[v] for v in A) == sum(order[:M])
++            desc = all(T.R[v] >= th for v in A) and all(v in A for v in range(T.n) if T.R[v] > th)
++            check(opt == desc, "optimal set characterisation")
++    # converse: a child heavier than its non-root parent breaks greedy after adding one leaf
++    viol = 0
++    for a in range(1, 6):
++        for b in range(a + 2, 9):
++            T = W.Tree([None, 0, 1, 0], [1, 1, 1, 1])       # 0->1->2 and leaf 3
++            g = [F(10), F(a), F(b), F(2 * a + 1, 2)]
++            check(not W.greedy_is_exact(T, g), "non-monotone weight must break greedy")
++            viol += 1
++    out("P3 greedy: 150 trees,", subs, "rooted subtrees, optimal for every M;", viol, "converse gadgets all break greedy")
++
++
++def p3_joint():
++    rng = random.Random(10)
++    beat = 0
++    for _ in range(150):
++        T = rand_tree(rng, rng.randint(2, 11), True)
++        nu = F(rng.randint(1, 6), 10)
++        c = [F(rng.randint(1, 9), 10) for _ in range(T.height)]
++        linear = rng.randrange(2)
++        knots = [(1, 3), (2, 3 + nu)] if linear else [(1, 3), (4, 3 + 3 * nu), (6, 5 + 3 * nu), (9, 6 + 3 * nu)]
++        C = W.Cost(knots, c)
++        val, M, dep = W.best_subtree(T, C)
++        S = W.rooted_subtrees(T)
++
++        def ratio(A):
++            return sum(T.R[v] for v in A) / C.T(len(A), max(T.depth[v] for v in A))
++        rs = [ratio(A) for A in S]
++        check(val == max(rs), "joint optimum over all rooted subtrees")
++        if linear:                        # shape theorem: S* = {depth <= K, R > lambda* nu} up to ties
++            for A, r in zip(S, rs):
++                if r == val:
++                    K = max(T.depth[v] for v in A)
++                    check(all(T.R[v] >= val * nu for v in A if v != 0), "shape: nothing below threshold")
++                    check(all(v in A for v in range(T.n) if T.depth[v] <= K and T.R[v] > val * nu),
++                          "shape: everything above threshold included")
++        E, Ms = T.levels()
++        full = max(e / C.T(m, k) for k, (e, m) in enumerate(zip(E, Ms)))
++        beat += full < val
++    out("P3 joint size/depth optimum = exhaustive on 150 path-model trees; strictly beats best full-level depth on", beat)
++
++
++def p3_stop():
++    n = 0
++    grid = (F(1, 10), F(1, 2), F(9, 10), F(1))
++    for p in product(grid, repeat=5):     # every non-monotone profile on the grid
++        E = W.chain(p)
++        for V0, c in ((F(1), F(1, 2)), (F(5), F(1)), (F(2), F(3))):
++            for dv in ((0, 0, 0, 0, 0), (0, 0, 1, 1, 3)):   # convex T
++                T = [V0]
++                for d in dv:
++                    T.append(T[-1] + c + d)
++                k = W.myopic_stop(E, T)
++                check(E[k] / T[k] == max(W.ratios(E, T)), "myopic optimal on every chain with convex T")
++                check(k == W.global_stop(E, T), "first maximiser")
++                if not any(dv):
++                    check(W.literal_rule_stop(E, [V0] * 6, c) == k, "literal rule = myopic for constant V")
++                n += 1
++    rng = random.Random(11)
++    miss, worst = 0, F(1)
++    for _ in range(3000):                 # arbitrary positive cost increments
++        E = W.chain([F(rng.randint(1, 10), 10) for _ in range(8)])
++        T = [F(rng.randint(1, 8))]
++        for _ in range(8):
++            T.append(T[-1] + F(rng.randint(1, 20), 10))
++        k = W.myopic_stop(E, T)
++        best, got = max(W.ratios(E, T)), E[k] / T[k]
++        kap = W.loss_factor(E, T)
++        d = [b - a for a, b in zip(T, T[1:])]
++        cost_only = max([F(1)] + [d[k] / x for x in d[k + 1:]]) if k < len(d) else F(1)
++        check(best <= kap * got, "loss bound")
++        check(kap <= cost_only, "a-priori cost-ratio bound")
++        miss += best > got
++        worst = max(worst, best / got)
++    out("P3 stopping:", n, "exhaustive chain/cost cases exact; nonconvex cost: myopic suboptimal on", miss,
++        "of 3000, worst ratio", worst, "all within bound")
++    N, K = 1000, 4                        # tightness family
++    E = [F(1 + j) for j in range(N + 1)]
++    T = [F(1), F(2)] + [2 + F(j, K) for j in range(1, N)]
++    check(W.myopic_stop(E, T) == 0 and W.loss_factor(E, T) == K, "tightness family")
++    r = max(W.ratios(E, T))
++    check(r < K, "supremum not attained")
++    out("P3 tightness: kappa=4 family N=1000 attains", r, "of 4")
++    # literal denominator V_0 + k c is wrong once V has grown
++    bad = None
++    for p in product(grid, repeat=4):
++        for v in product((F(0), F(1, 2), F(2)), repeat=4):
++            E = W.chain(p)
++            V = [F(2)]
++            for x in sorted(v):
++                V.append(V[-1] + x)
++            T = [V[k] + k * F(1, 10) for k in range(5)]
++            i, j = W.literal_rule_stop(E, V, F(1, 10)), W.myopic_stop(E, T)
++            check(i <= j, "literal rule never stops later")
++            check(E[j] / T[j] == max(W.ratios(E, T)), "corrected rule optimal, convex V")
++            q = (E[j] / T[j]) / (E[i] / T[i])
++            if bad is None or q > bad[0]:
++                bad = (q, i, j, [str(t) for t in p], [str(t) for t in V])
++    check(bad[0] > 1, "literal rule should fail")
++    out("P3 literal denominator V_0+k*c: worst loss on grid", bad[0], "stops", bad[1], "instead of", bad[2],
++        "p =", bad[3], "V =", bad[4])
++    # growing level mass (needs child probabilities summing above 1)
++    T = W.Tree([None, 0] + [1] * 10, [1, F(1, 10)] + [1] * 10)
++    E, M = T.levels()
++    tt = [F(4 + k) for k in range(3)]
++    check(not T.is_path_model() and W.myopic_stop(E, tt) == 0 and W.global_stop(E, tt) == 2, "mass growth trap")
++    out("P3 level-mass growth trap: myopic 1/4, optimum", max(W.ratios(E, tt)))
++    for _ in range(200):
++        T = rand_tree(rng, 14, True)
++        E, _ = T.levels()
++        e = [b - a for a, b in zip(E, E[1:])]
++        check(all(x >= y for x, y in zip(e, e[1:])) and e[0] <= 1, "path model => level mass nonincreasing")
++
++
++def p3_random():
++    rng = random.Random(12)
++    strict = 0
++    for _ in range(150):
++        types, q = [], [rng.randint(1, 5) for _ in range(3)]
++        for x in q:
++            E = W.chain([F(rng.randint(1, 10), 10) for _ in range(5)])
++            types.append((F(x, sum(q)), E, [F(3) + k * F(1, 2) for k in range(6)]))
++        lam, ks = W.adaptive_optimum(types)
++        check(lam == max(W.throughput(types, k) for k in product(range(6), repeat=3)), "Dinkelbach = exhaustive")
++        thr = [sum(1 for a, b in zip(E, E[1:]) if b - a > lam * F(1, 2)) for _, E, _ in types]
++        check(W.throughput(types, thr) == lam, "non-anticipating threshold policy optimal")
++        st, _ = W.static_optimum(types)
++        check((st == lam) == W.static_matches_adaptive(types), "static = adaptive criterion")
++        strict += st < lam
++    out("P3 observed random profiles: 150 mixtures, static strictly worse on", strict)
++    ty = W.two_type_profile()
++    lam, ks = W.adaptive_optimum(ty)
++    st, k = W.static_optimum(ty)
++    own = [W.myopic_stop(E, T) for _, E, T in ty]
++    check(W.throughput(ty, own) < lam, "per-profile ratio rule is not throughput optimal")
++    out("P3 two-type: adaptive", lam, "depths", ks, "| best fixed", st, "K", k, "| gain", lam / st,
++        "| per-profile ratio rule depths", own, "value", W.throughput(ty, own))
++    prev = F(0)
++    for v, N in ((5, 40), (10, 80), (20, 160)):
++        ht = W.heavy_tail_types(N, v)
++        lam, _ = W.adaptive_optimum(ht)
++        st, k = W.static_optimum(ht)
++        check(lam / st > prev, "advantage grows")
++        prev = lam / st
++        out("P3 heavy tail V_0", v, "N", N, "best fixed K", k, "adaptive/static in thousandths (floor)", int(1000 * prev))
++    # one known heterogeneous tree: strong spine + weak siblings
++    parent, p, spine = [None], [F(1)], 0
++    for _ in range(8):
++        parent += [spine, spine, spine]
++        p += [F(9, 10), F(1, 25), F(1, 25)]
++        spine = len(parent) - 3
++    T = W.Tree(parent, p)
++    C = W.Cost([(1, 4), (2, F(17, 4))], [F(1, 4)] * 8)
++    val, M, dep = W.best_subtree(T, C)
++    E, Ms = T.levels()
++    lv = [e / C.T(m, k) for k, (e, m) in enumerate(zip(E, Ms))]
++    out("P3 spine tree: best subtree", val, "size", M, "depth", dep, "| best full-level", max(lv), "K",
++        lv.index(max(lv)), "| gain", val / max(lv))
++
++
++def hygiene():
++    for name in ("qpbo_knapsack_exact.py", "diophantine_wave_scheduler.py",
++                 "weighted_tree_stopping_exact.py", "test_all_exact.py"):
++        with open(os.path.join(HERE, name), encoding="utf-8") as fh:
++            tree = ast.parse(fh.read())
++        for node in ast.walk(tree):
++            check(not isinstance(node, ast.Assert), name + ": bare assert")
++            check(not (isinstance(node, ast.Constant) and isinstance(node.value, float)), name + ": float literal")
++    out("hygiene: no assert statements, no float literals in 4 files")
++
++
++PARTS = {
++    "p1a": (hygiene, p1_roof, p1_balanced_and_tight, p1_sweep, p1_transfer, p1_margin),
++    "p1b": (p1_solver_small,),
++    "p1c-weak": (lambda: p1_large("weak"),),
++    "p1c-medium": (lambda: p1_large("medium"),),
++    "p1c-frustrated": (lambda: p1_large("frustrated"),),
++    "p2": (p2_split, p2_upgrade, p2_dp),
++    "p3": (p3_greedy, p3_joint, p3_stop, p3_random),
++}
++
++
++def run_part(name):
++    t0 = time.perf_counter()
++    for fn in PARTS[name]:
++        fn()
++    print("TIMING part", name, "ms", int(1000 * (time.perf_counter() - t0)))
++    print("CHECKS", CHECKS)
++
++
++def run_all(jobs):
++    """Run every part in its own interpreter with the parent's flags; fail if any part fails."""
++    flags = ["-I"] * bool(sys.flags.isolated) + ["-B"] * bool(sys.flags.dont_write_bytecode)
++    flags += ["-O"] * sys.flags.optimize
++    for w in sys.warnoptions:
++        flags += ["-W", w]
++
++    def one(name):
++        return subprocess.run([sys.executable, *flags, os.path.abspath(__file__), name],
++                              capture_output=True, text=True)
++    with ThreadPoolExecutor(jobs) as pool:
++        results = list(zip(PARTS, pool.map(one, PARTS)))
++    total, failed = 0, []
++    for name, r in results:
++        for line in r.stdout.splitlines():
++            if line.startswith("CHECKS "):
++                total += int(line.split()[1])
++            else:
++                print(line)
++        if r.returncode != 0 or r.stderr or "CHECKS " not in r.stdout:
++            failed.append(name)
++            print("FAILED", name, r.stderr)
++    if failed:
++        raise RuntimeError("failed parts: " + ", ".join(failed))
++    out("ALL PASSED; parts", len(results), "checks", total)
++
++
++if __name__ == "__main__":
++    if len(sys.argv) > 1:
++        for part in sys.argv[1:]:
++            run_part(part)
++    else:
++        run_all(max(1, min(5, (os.cpu_count() or 2) // 3)))
+diff --git a/combinatorial_optimization/exact_qpbo_farey_stopping/weighted_tree_stopping_exact.py b/combinatorial_optimization/exact_qpbo_farey_stopping/weighted_tree_stopping_exact.py
+new file mode 100644
+index 0000000..d7e2985
+--- /dev/null
++++ b/combinatorial_optimization/exact_qpbo_farey_stopping/weighted_tree_stopping_exact.py
+@@ -0,0 +1,226 @@
++"""Exact optimal selection / stopping on weighted rooted trees (Fraction arithmetic).
++
++Convention: the root is in every S and has R(root)=1, so E_0 = 1.
++Level policy: E_k = sum_{depth<=k} R(u),  T_k = V(M_k) + sum_{d<k} c_d  (T_0 = V_0).
++"""
++from fractions import Fraction
++import heapq
++
++F = Fraction
++
++
++class Tree:
++    """parent[0] = None, parent[v] < v; p[v] in (0,1] is the probability of edge parent[v]->v."""
++
++    def __init__(self, parent, p):
++        self.parent, self.p = list(parent), [F(1)] + [F(q) for q in p[1:]]
++        self.n = len(self.parent)
++        self.children = [[] for _ in range(self.n)]
++        self.depth = [0] * self.n
++        self.R = [F(1)] * self.n
++        for v in range(1, self.n):
++            u = self.parent[v]
++            if not 0 <= u < v or not 0 < self.p[v] <= 1:
++                raise ValueError("bad tree")
++            self.children[u].append(v)
++            self.depth[v] = self.depth[u] + 1
++            self.R[v] = self.R[u] * self.p[v]
++        self.height = max(self.depth)
++
++    def is_path_model(self):
++        """Children events disjoint possible: sum of child probabilities <= 1 everywhere."""
++        return all(sum(self.p[v] for v in ch) <= 1 for ch in self.children)
++
++    def levels(self):
++        E, M = [], []
++        for k in range(self.height + 1):
++            lv = [v for v in range(self.n) if self.depth[v] == k]
++            E.append((E[-1] if E else 0) + sum(self.R[v] for v in lv))
++            M.append((M[-1] if M else 0) + len(lv))
++        return E, M
++
++
++def greedy(tree, M, weight=None, max_depth=None):
++    """Frontier greedy: repeatedly add the available node of largest weight (default R)."""
++    g = tree.R if weight is None else weight
++    D = tree.height if max_depth is None else max_depth
++    heap, S = [(-g[0], 0)], []
++    while heap and len(S) < M:
++        _, v = heapq.heappop(heap)
++        S.append(v)
++        if tree.depth[v] < D:
++            for c in tree.children[v]:
++                heapq.heappush(heap, (-g[c], c))
++    return S
++
++
++def rooted_subtrees(tree):
++    """All connected subsets containing the root (exhaustive oracle)."""
++    def below(v):
++        acc = [frozenset([v])]
++        for c in tree.children[v]:
++            sub = below(c)
++            acc = [a | b for a in acc for b in [frozenset()] + sub]
++        return acc
++    return below(0)
++
++
++def greedy_is_exact(tree, weight, subtrees=None):
++    """Is frontier greedy optimal for every M for these node weights?"""
++    best = {}
++    for S in subtrees or rooted_subtrees(tree):
++        val = sum(weight[v] for v in S)
++        if len(S) not in best or val > best[len(S)]:
++            best[len(S)] = val
++    return all(sum(weight[v] for v in greedy(tree, M, weight)) == b for M, b in best.items())
++
++
++class Cost:
++    """T(S) = V(|S|) + sum_{d < depth(S)} c_d; V piecewise linear through integer knots."""
++
++    def __init__(self, knots, c):
++        self.knots = [(m, F(v)) for m, v in knots]
++        self.c = [F(t) for t in c]
++
++    def V(self, M):
++        ks = self.knots
++        if M <= ks[0][0]:
++            return ks[0][1]
++        for (m0, v0), (m1, v1) in zip(ks, ks[1:]):
++            if M <= m1:
++                return v0 + (v1 - v0) * F(M - m0, m1 - m0)
++        (m0, v0), (m1, v1) = ks[-2], ks[-1]
++        return v1 + (v1 - v0) * F(M - m1, m1 - m0)
++
++    def T(self, M, depth):
++        return self.V(M) + sum(self.c[:depth], F(0))
++
++
++def best_subtree(tree, cost):
++    """max E/T over ALL rooted subtrees: greedy inside each depth cap, all sizes."""
++    best = None
++    for K in range(tree.height + 1):
++        order = greedy(tree, tree.n, max_depth=K)
++        E, depth = F(0), 0
++        for M, v in enumerate(order, 1):
++            E += tree.R[v]
++            depth = max(depth, tree.depth[v])
++            r = E / cost.T(M, depth)
++            if best is None or r > best[0]:
++                best = (r, M, depth)
++    return best
++
++
++# ---------------------------------------------------------------- level stopping
++def ratios(E, T):
++    return [e / t for e, t in zip(E, T)]
++
++
++def global_stop(E, T):
++    r = ratios(E, T)
++    return r.index(max(r))
++
++
++def myopic_stop(E, T):
++    """First k with E_{k+1}-E_k <= E_k (T_{k+1}-T_k)/T_k, i.e. first non-increase of E/T."""
++    for k in range(len(E) - 1):
++        if (E[k + 1] - E[k]) * T[k] <= E[k] * (T[k + 1] - T[k]):
++            return k
++    return len(E) - 1
++
++
++def literal_rule_stop(E, V, c_step):
++    """The rule exactly as written in the brief: denominator V_0 + k c_step (V frozen at V_0)."""
++    for k in range(len(E) - 1):
++        if E[k + 1] - E[k] <= E[k] * (c_step + V[k + 1] - V[k]) / (V[0] + k * c_step):
++            return k
++    return len(E) - 1
++
++
++def loss_factor(E, T):
++    """kappa in the a-posteriori bound  best ratio <= kappa * myopic ratio."""
++    k = myopic_stop(E, T)
++    if k + 2 >= len(E):
++        return F(1)
++    e = [b - a for a, b in zip(E, E[1:])]
++    d = [b - a for a, b in zip(T, T[1:])]
++    if e[k] == 0:
++        raise ValueError("zero gain")
++    return max([F(1)] + [(e[j] / d[j]) / (e[k] / d[k]) for j in range(k + 1, len(e))])
++
++
++def chain(p):
++    """E_k along a single branch with edge probabilities p_1.."""
++    E, R = [F(1)], F(1)
++    for q in p:
++        R *= F(q)
++        E.append(E[-1] + R)
++    return E
++
++
++# ---------------------------------------------------------------- random (observed) profiles
++def adaptive_optimum(types):
++    """types = [(prob, E, T)]. Long-run throughput sum pi E / sum pi T, stopping depth may
++    depend on the type. Dinkelbach iteration; exact and finite. Returns (lambda*, depths)."""
++    lam = F(0)
++    while True:
++        ks = [max(range(len(E)), key=lambda k: (E[k] - lam * T[k], -k)) for _, E, T in types]
++        new = throughput(types, ks)
++        if new == lam:
++            return lam, ks
++        if new < lam:
++            raise RuntimeError("Dinkelbach not monotone")
++        lam = new
++
++
++def throughput(types, ks):
++    return (sum(q * E[k] for (q, E, _), k in zip(types, ks))
++            / sum(q * T[k] for (q, _, T), k in zip(types, ks)))
++
++
++def static_optimum(types):
++    n = min(len(E) for _, E, _ in types)
++    r = [throughput(types, [k] * len(types)) for k in range(n)]
++    return max(r), r.index(max(r))
++
++
++def static_matches_adaptive(types):
++    """Exact criterion: the sets argmax_k (E - lambda* T) have a common element."""
++    lam, _ = adaptive_optimum(types)
++    common = None
++    for _, E, T in types:
++        g = [e - lam * t for e, t in zip(E, T)]
++        s = {k for k, v in enumerate(g) if v == max(g)}
++        common = s if common is None else common & s
++    return bool(common)
++
++
++def heavy_tail_types(N, v, eps=F(1, 2 ** 40)):
++    """Type L (prob 1/(L(L+1)), last type takes the tail): p=1 for L-1 edges, then eps.
++    Survival P(L>=j)=1/j; adaptive/static advantage grows without bound with v."""
++    types = []
++    for L in range(1, N + 1):
++        q = F(1, L * (L + 1)) if L < N else F(1, N)
++        types.append((q, chain([F(1)] * (L - 1) + [eps] * (N - L)), [F(v + k) for k in range(N)]))
++    return types
++
++
++# ---------------------------------------------------------------- named profiles
++def two_type_profile():
++    """Easy / hard branches, equal weight, c=1, V_0=4, depth <= 12."""
++    T = [F(4 + k) for k in range(13)]
++    return [(F(1, 2), chain([F(19, 20)] * 12), T),
++            (F(1, 2), chain([F(1, 10)] + [F(9, 10)] * 11), T)]
++
++
++if __name__ == "__main__":
++    ty = two_type_profile()
++    lam, ks = adaptive_optimum(ty)
++    st, k = static_optimum(ty)
++    own = [myopic_stop(E, T) for _, E, T in ty]
++    print("two-type adaptive", lam, float(lam), ks, "static", st, float(st), k,
++          "gain", float(lam / st), "per-type ratio rule", own, float(throughput(ty, own)))
++    ht = heavy_tail_types(200, 20)
++    lam, _ = adaptive_optimum(ht)
++    st, k = static_optimum(ht)
++    print("heavy tail N=200 v=20 adaptive", float(lam), "static", float(st), "K", k, "ratio", float(lam / st))

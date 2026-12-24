@@ -1,0 +1,38 @@
+# Frontier-8 | Proof audit and operator transfers | 12 December 2026
+
+**Decision.** Keep [#1739](https://github.com/1337isnot1337/solved-conjectures/pull/1739) as the sole submission. The latest checked head is [459e7e1de](https://github.com/orda-aska/solved-conjectures/commit/459e7e1de357099dc7e7a5e6db19cfecf0d27d22), rebased on [8b9b4119d](https://github.com/1337isnot1337/solved-conjectures/commit/8b9b4119de0c37e8c9ba796abcba3d46a1f369ea). GitHub reports **OPEN, MERGEABLE, BLOCKED**. Its proposed merge has the same tree as the local candidate. The five hosted workflows require action. No other pull request, review, issue or claim was changed.
+
+### Findings to route first
+
+| Finding | Evidence and decision |
+|---|---|
+| **N1 STRENGTHENED** · BEC | [Linear colour bound](https://github.com/orda-aska/solved-conjectures/blob/459e7e1de357099dc7e7a5e6db19cfecf0d27d22/results/bec-matched-triangle-factors/COLOUR-POOLS.md) at the exact order, with bounded external blue degree and arbitrary bounded-degree quotient. Folded into #1739. |
+| **N1 BUG_FOUND** · BEC | Two incorrect or insufficient estimates in the original sparse-cut and reserve proofs. Both repaired in #1739. The small cube obstruction is outside the published scope. |
+| **N1 BUG_FOUND** · worker33 | The marked-slice proof implicitly assumes a spanning property. Five binary columns break its rank inequality and arbitrary label choice. Send the coherent-label repair with the parent-rank hypothesis to the owner of #336. |
+| **N0 OBSTRUCTION** · fast JL | At practical dyadic widths the literal circuit is diagonal per block. Forced compression fails even on two points. No direct E8, model or sparse-kernel upgrade. Separate exact witnesses expose a cropped-frame claim in Hone and a threshold in Caelis. |
+| **N1 STRENGTHENED** · unsent | First review the Goodman threshold, planar half-integral witnesses and shorter JL schedule. The correspondence extension needs an additional check of the imported adjustment and concentration proof. The six-colour game update supersedes the interim fourteen-colour observation. |
+
+**Reading the labels.** N0 denotes a check, application or obstruction at existing scope. N1 denotes a local discovery relative to the pinned text. N2 would require evidence of broader novelty and an independent outside ruling. I assign no N2. VERIFIED refers to the stated calculation or argument, BUG_FOUND to a demonstrably false step or contract, STRENGTHENED to a proved or proposed improvement with its stated hypotheses, PARTIAL to incomplete coverage, and OBSTRUCTION to a specific failed extension. Unsent strengthenings are written review candidates. The proofs use cited results as inputs. None received external refereeing or new Lean verification. This report distinguishes the coverage of an audit from the breadth of the authors' theorem.
+
+## Branch and issue reconciliation
+
+Times are UTC. I ran `git fetch --all --prune` and compared the two permanent `AGENTS.md` files. Research adds 15 lines, including temporary owner instructions, and lacks no main publication rule. There was no policy port. The task's one-PR constraint and local resource limit governed the work. The original checkout and its local branch were left in place. The fork branch was checked in a separate detached worktree.
+
+| Pinned scan | Main | Research | Review refs / with fresh commits | Open PRs | Open non-PR issues | Updated discussion entries |
+|---|---|---|---:|---:|---:|---:|
+|08:53:24|`46484a501`|`cf90a73c1`|200 / 55|203|586|931|
+|09:25:52|`8b9b4119d`|`c09a07fae`|207 / 63|210|595|1,051|
+
+* The boundary is `080f6dbb8651f7b48dcdc600b2a7ac0d657a94d5`, 03:19:30. A Git range against a divergent research history includes much older commits. [Entry](astra_f8_dec12/entry/commits.tsv) and [exit](astra_f8_dec12/close/commits.tsv) enumerate the entire ancestry difference across origin, 7,093 and 7,162 unique commits. [Fresh entry](astra_f8_dec12/entry/fresh.tsv) and [fresh exit](astra_f8_dec12/close/fresh.tsv) apply `--since-as-filter` to that range, giving 351 and 424 unique commits. Main contributed one then two, research 260 then 304. Branch totals overlap. The raw [range](astra_f8_dec12/close/branch-range.tsv) and [fresh](astra_f8_dec12/close/branch-fresh.tsv) membership files also contain the symbolic `origin` alias. [The head-to-PR map](astra_f8_dec12/close/branch-summary.tsv) excludes it. The fork PR is indexed by GitHub separately.
+* [The research path ledger](astra_f8_dec12/close/research-map.tsv) lists each fresh research commit, date, subject, explicit issue references and changed paths. [The review directory comparison](astra_f8_dec12/close/review-topics.tsv) includes inherited differences against merge bases, so it is a screening tool only. [All PRs](astra_f8_dec12/close/open-pr.tsv), [all open issues](astra_f8_dec12/close/issues.tsv), [discussion updates](astra_f8_dec12/close/comments.tsv) and [selected full discussions](astra_f8_dec12/discussions/) are separate from mathematical evidence. GitHub REST pagination ran to exhaustion. There were no inline review comments updated in the window. No four-hour checkpoint fell due.
+* Of 97 immediate research `results` entries, the two missing from the 255 main slugs are an Erdős–Moser continued-fraction route and an explicitly open Erdős–Straus audit. The separate `research/` tree contains drafts and staged results. A directory count cannot establish resolution. [#1695](https://github.com/1337isnot1337/solved-conjectures/pull/1695) is a separate integration effort. The named publication owners retain their handoffs. I neither adjudicated every historical claim nor certified every newly listed commit. No newly established full resolution or prior-resolution withdrawal under this audit's ownership required closing an issue.
+* The [original Ulam claim](https://github.com/1337isnot1337/solved-conjectures/issues/1721#issuecomment-7649037576) now has [#1768](https://github.com/1337isnot1337/solved-conjectures/pull/1768) at `6e73e30b6`. Against `c41d1c6f0` only its README and sources changed. The larger range $k\ge r\ge4$ has order $(n^{r-1}/\log n)^{r(k-1)/(rk-1)}$, alongside the exceptional $k=3,r=4$ proof. [#1745](https://github.com/1337isnot1337/solved-conjectures/pull/1745) supplies a related unavoidability result. [#1519](https://github.com/1337isnot1337/solved-conjectures/pull/1519) concerns triples and [#1723](https://github.com/1337isnot1337/solved-conjectures/pull/1723) two odd-uniform systems. The residual higher-uniformity target stays open.
+* [#1748](https://github.com/1337isnot1337/solved-conjectures/pull/1748) moved from `d3cea6864` to `b288fee38` and [#1746](https://github.com/1337isnot1337/solved-conjectures/pull/1746) from `b1bd20d29` to `4417bb753`. Both proof directories were identical. [#1749](https://github.com/1337isnot1337/solved-conjectures/pull/1749) advanced from `ee7520d87` to `987fbd6db`, adding the cubic and near-diagonal results reviewed below. Its linear threshold remains $20(p-1)$. The Yan–Peng ref predates the date filter and is included by request. The six worker refs were present independently of the PR list. The unrestricted [#842 claim](https://github.com/1337isnot1337/solved-conjectures/issues/842#issuecomment-7648864776) is separate from #1754.
+
+### The 25 open PRs returned by gh at the exit scan
+
+The [entry list](astra_f8_dec12/entry/top25.tsv) and [exit list](astra_f8_dec12/close/top25.tsv) include full heads, bases and titles. The following states concern GitHub's merge calculation only. Every base here is main. The common `review/` prefix is omitted.
+
+| PR | Branch | Head | Merge calculation |
+|---:|---|---|---|
+

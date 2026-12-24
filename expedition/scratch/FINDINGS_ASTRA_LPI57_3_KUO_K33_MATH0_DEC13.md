@@ -1,0 +1,18 @@
+# Kuo condensation and the K₃,₃ obstruction
+- https://github.com/Foundation-0/math0/pull/99
+- feat/kuo-condensation-nonpfaffian-k33 at 0bb3ac9455c45a48b6d64fb7b83800efb985cd05
+- Verified origin and PR head. Only studies/kuo-condensation-nonpfaffian-k33/ changed.
+- Lean 4.36.0, Init only. All 99 theorem reports empty. Build and fresh replay both exited 0.
+- Peak replay RSS 175068 KiB. Universal DJ3/4, Pfaffian squares 4/6, Plücker6 and cycle parity.
+- All 512 signings give 96 at −4, 320 at 0 and 96 at +4. Divisible by four, sharp magnitude 4 < 6.
+- Every single-edge deletion admits determinant +4 equal to its permanent.
+- Kuo and signed determinant checks passed for 12 graphs and all six factors per graph.
+- Aztec counts 2, 8, 64, 1024. Grid counts 2, 5, 36. All five cycle counts 2.
+- At 2^54 binary64 yields 0 instead of 2, changing the residue mod 4. Both values are even.
+- Bash census, three isolated Python modes, strict optimized and ASan/UBSan C11 builds passed.
+- C benchmark 1498 complete checks/s. Both verifiers rejected 100 mutations in ten classes each.
+- Both readers rejected 100 rehashed files. Zero false accepts.
+- Certificate SHA-256 27b273f273015ace11cc5b0c877cf1bb6b40cb77965b6c306091f1fce3b2f30b
+- Safety, host hygiene and Lean audit passed with zero findings.
+- GitHub checks at 2026-12-13T06:57:15Z reported 21 QUEUED.
+- Temporary checkout removed after remote verification.

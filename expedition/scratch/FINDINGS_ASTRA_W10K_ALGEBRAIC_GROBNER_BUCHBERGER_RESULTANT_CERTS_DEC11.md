@@ -1,0 +1,18 @@
+# Exact algebra verification receipt · 2026-12-11
+- [Foundation-0/algebraic-grobner-buchberger-resultant-certs](https://github.com/Foundation-0/algebraic-grobner-buchberger-resultant-certs) is public under Apache-2.0.
+- Remote `main` SHA `97a00ef8aac30dd52f1db61b9f93a1c058ab0a52` matches the local and anonymous clone commits.
+- Fresh anonymous HTTPS clone in /tmp passed `make check` in 8.414 s with OMP_NUM_THREADS=1 and peak RSS 170,300 KiB. Clean clone removed.
+- Both JSONL hashes and byte-for-byte regeneration passed for 476 records.
+- 440 resultant pairs passed Bareiss, Bézout, rational elimination, PRS, gcd and antisymmetry checks. 370 integral cofactor proofs, 70 common factors, 165 product tests.
+- 275 discriminants included 45 repeated factors. Binary64 replay confirmed three wrong signs, one false zero and one false nonzero.
+- 36 reduced bases across 12 systems and three orders passed 100 S-pairs, 196 cross-order reductions and 834 permutation divisions on 108 probes.
+- Five lex intersections, six unit certificates, six ambiguous divisions and two lex degree and bit-length increases verified.
+- Additional tests covered 6,400 small integer pairs, 80 rational pairs and 144 generator transformations.
+- Python 3.14.8 PASS in `-I -B`, `-I -O -B` and `-I -B -W error`. No warnings.
+- Strict C11 PASS. ASan and UBSan PASS. Scalar, AVX2 and AVX-512F matched with zero differing bits.
+- Native checks covered 384 Sylvester determinants, 2,688 Bézout grid values and 2,000 multivariate rows. Python oracle PASS.
+- Rejected 1,089 Python mutations (465 + 624) and all 75 C faults (25 per backend).
+- Median of five kernel samples, scalar baseline 248.95 ns/row univariate and 4.76 ns/row multivariate.
+- AVX2 measured 99.51 ns/row (2.50×) univariate and 3.96 ns/row (1.20×) multivariate.
+- AVX-512F measured 58.55 ns/row (4.25×) univariate and 2.82 ns/row (1.69×) multivariate.
+- `aletheia audit-check` PASS. Extended clean-tree safety scan PASS. 24 text files, WEIGHTS=0, no bare asserts, bytecode, host paths, secrets, internal IDs or model/vendor names.

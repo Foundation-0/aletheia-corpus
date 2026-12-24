@@ -1,0 +1,1032 @@
+                                         REINFORCE-K: Stable Asynchronous RL
+                                         with KL-Regularized Importance Sampling
+                                         Jian Hu†1 , Yifan Zhang1 , Binfeng Xu1 , Hao Zhang1 , Linglin Jing1 , Shaokun Zhang1 , Yunheng Zou1 , Huiying Li1 ,
+                                         Jan Kautz1 and Yi Dong†1
+                                         1 NVIDIA
+
+
+
+
+                                         Abstract
+                                         Asynchronous reinforcement learning (RL) lets a language model keep learning while its rollouts are
+                                         still being generated, at the price of a mismatch: the rollout engine and the learner assign different
+
+
+
+
+arXiv:2612.27713v1 [cs.LG] 17 Dec 2026
+                                         probabilities to the same token, because the engine’s weights are older (weight lag) and its numerical
+                                         kernels differ (kernel mismatch). Common corrections such as masks and clipping buy stability by
+                                         giving up exactness, while trainer–inference invariance (TII) keeps importance sampling (IS) exact by
+                                         engineering the kernel mismatch away, which is hard even with a coding agent and leaves weight lag
+                                         untouched. We propose REINFORCE-K, a much simpler method: it keeps unclipped IS and adds one
+                                         loss term, a reverse-KL penalty that keeps the learner close to the probabilities the engine recorded,
+                                         whichever source the mismatch comes from. The penalty targets what makes IS unstable: we prove that,
+                                         for bounded ratios, it bounds the variance of the importance weights, while the reward update of each
+                                         token stays unbiased. On long-horizon tool-calling agents in real software environments, a far harder
+                                         task than reasoning, REINFORCE-K gives the best held-out result on a 35B mixture-of-experts model, and
+                                         it keeps a weaker, dense 9B model training where a sample mask collapses. In a controlled comparison
+                                         on a reasoning task, with no kernel engineering, it trains as stably and as accurately as IS with TII where
+                                         token caps and masks collapse and a sample mask degrades, and it remains stable at larger policy lags.
+
+
+                                         1. Introduction
+                                         Asynchronous reinforcement learning (RL) scales the post-training of language models by overlapping
+                                         generation with policy optimization (Espeholt et al., 2018; Fu et al., 2025; Hu et al., 2026b; Huang
+                                         et al., 2026; Noukhovitch et al., 2025; Piché et al., 2025). The overlap matters most for reasoning
+                                         and tool use, where response lengths vary so much that a synchronous learner leaves hardware idle
+                                         while it waits for the slowest rollout. Keeping this gain requires learning reliably from rollouts that
+                                         are already out of date.
+                                         The difficulty is that asynchronous rollouts are not on-policy. By the time a rollout is trained on, the
+                                         learner has moved on, and the rollout engine and the learner assign different probabilities to the
+                                         same token. There are two reasons (Hu et al., 2026a). The first is weight lag: the engine generated
+                                         the rollout with older weights. The second is kernel mismatch: the engine and the trainer compute
+                                         the same network with different low-level GPU kernels, the routines behind matrix multiplication,
+                                         attention and normalization, and their floating-point results differ even when the weights are identical
+                                         (He and Thinking Machines Lab, 2025; Yao et al., 2025). Either way, the learner is asked to improve
+                                         one policy with data from another, and if nothing corrects for the difference, training collapses (Liu
+                                         et al., 2025a).
+                                         Most corrections limit what a mismatched sample may contribute. PPO (Schulman et al., 2017)
+                                         and GRPO (Shao et al., 2024) clip the probability ratio, later methods mask tokens or drop whole
+                                            †
+                                                Contact: jianh@nvidia.com, yidong@nvidia.com.
+
+
+                                          © 2026 NVIDIA. All rights reserved.
+                     REINFORCE-K: Stable Asynchronous RL with KL-Regularized Importance Sampling
+
+
+
+                                                 REINFORCE-K (IS + reverse KL)                      IS + seq mask             IS + TII
+
+                                                a Rollout–learner KL                                b Held-out benchmarks
+
+
+
+
+                     Bernoulli KL per token                                      Macro pass@1 (%)
+                                                                                                    55
+                                              10−2
+                                                                                                    50
+                                                                  ≈40–70×
+                                              10−3                                                  45
+
+                                                                                                    40       base model
+
+                                                     0   2    4     6   8   10                           0     2    4     6      8       10
+                                                         Step (thousands)                                      Step (thousands)
+
+Figure 1: A reverse-KL penalty does the work of trainer–inference invariance (TII). Reasoning task: all
+three runs use unclipped importance sampling at policy lag 2. (a) Rollout–learner KL (Sec. 5.1) on the trained
+tokens. The penalty keeps it close to the level reached under TII; under a sample mask (seq mask) it grows to
+40–70× that under the penalty. (b) Accuracy on five held-out benchmarks. The penalty matches TII; the seq
+mask falls behind. Step 0 is the base model.
+
+responses on which the two policies disagree too much (Hu et al., 2026b; Li et al., 2026; Liu et al.,
+2025a; Qi et al., 2026), and score centering (Marek and Ryabinin, 2026) subtracts the mean score,
+the mean gradient of the log-probability, in place of reweighting. These rules are simple and they
+stabilize training, at the price of some exactness: each equals the true gradient when there is no
+mismatch and approximates it otherwise (Sec. 4). A token mask leaves a drift that moves probability
+regardless of which tokens earned the reward. A sample mask trains the learner only on the responses
+that stayed close to it, a selected subset. Score centering averages over the tokens the engine produced,
+while the policy gradient averages over those the learner would produce. None of these rules acts on
+the mismatch itself: a cap or a mask steps in once a ratio is already extreme, and none pulls the two
+policies back together.
+Importance sampling (IS) is the correction that is exact at every token: it reweights a token by
+the ratio 𝑤 of its probability under the learner to its probability under the engine. Its weakness is
+variance. When the two disagree, a few tokens receive large weights and dominate a batch, and
+training becomes unstable although each token’s update is right on average. Kernel mismatch is a
+main source of such weights, which is why REINFORCE Zero (Hu et al., 2026a) enforces trainer–
+inference invariance (TII): engine and learner are made to compute identical probabilities at identical
+parameters, and unclipped IS then trains stably. TII has two limits. It is hard to build, even with a
+coding agent: the two systems are matched kernel by kernel and then tuned again for performance.
+And it removes only kernel mismatch: weight lag is left to IS, and nothing limits it as rollouts become
+staler.
+This paper shows that a much simpler remedy does the work of TII. What makes IS unstable is a ratio
+𝑤 that strays far from one, so we keep IS as it is and penalize the ratio for straying. REINFORCE-K
+adds to unclipped IS one term: a penalty on the reverse KL divergence 𝐷KL (𝜋𝜃 ‖ 𝜇) of the learner 𝜋𝜃
+from the rollout policy 𝜇, estimated on the sampled tokens from the log-probabilities that IS already
+uses (Sec. 3; ten lines of code, Alg. 1). This is the right quantity to control: we prove that, for ratios
+within a band around one, the variance of the IS weights is within a constant factor of the penalty
+(Thm. 1), so a small penalty means a small variance. Score centering reaches a low variance by
+dropping the IS weights, at the price of a bias; REINFORCE-K keeps them, and with them a reward
+update that is unbiased at every token (Tab. 1). And because the penalty acts on the measured ratio,
+it does not need to know whether a mismatch comes from weight lag or from kernels.
+
+                                                                                                                                              2
+                    REINFORCE-K: Stable Asynchronous RL with KL-Regularized Importance Sampling
+
+
+
+The result is stable training (Sec. 5). We test it first where a correction matters most: long-horizon
+tool-calling agents that work in real software environments, in multi-turn episodes of up to 65k tokens.
+On a 35B mixture-of-experts model REINFORCE-K gives the best held-out result. On a weaker, dense
+9B model, whose training on this task is unstable, a sample mask collapses and score centering stalls,
+while REINFORCE-K trains for the whole run. In a controlled comparison on a reasoning task, on
+standard kernels, that is, without TII, a token cap and a token mask collapse within two thousand
+steps, and a sample mask slowly loses both stability and accuracy. REINFORCE-K keeps the mismatch
+close to the level reached under TII and matches its accuracy (Fig. 1); it gets there sooner than score
+centering, with a simpler implementation. At larger policy lags it still keeps the mismatch small, and
+added to IS with TII it limits the drift that a large lag brings.
+
+2. Background
+Asynchronous rollouts. A policy 𝜋𝜃 (𝑎𝑡 | ℎ𝑡 ) emits a token 𝑎𝑡 given the history ℎ𝑡 (the prompt, the
+earlier tokens, and any tool output), and a finished response 𝜏 receives a reward 𝑅(𝜏 ). The goal is to
+maximize 𝐽(𝜃) = E𝜏 ∼𝜋𝜃 [𝑅(𝜏 )]. Rollout engines hold weight snapshots, refreshed from time to time,
+and keep generating while the learner updates. Each token is stored with its probability 𝜇(𝑎𝑡 | ℎ𝑡 )
+under the engine’s rollout policy 𝜇. The importance ratio of a token is
+                                                        𝜋𝜃 (𝑎𝑡 | ℎ𝑡 )
+                                             𝑤𝑡 (𝜃) =                 ,                             (1)
+                                                        𝜇(𝑎𝑡 | ℎ𝑡 )
+the ratio that PPO and GRPO clip, with the probability the engine recorded as its denominator. Policy
+lag is the number of learner steps between the weights that wrote a token and the weights being
+updated.
+
+Two sources of mismatch. Let 𝜃𝑘 be the learner’s weights and 𝜃𝑣 the older weights of the rollout.
+Write 𝜋𝜃𝑣 for the old weights evaluated by the learner and 𝜇𝑣 for the same weights evaluated by the
+engine. Then (Hu et al., 2026a)
+                                         𝜋𝜃         𝜋𝜃          𝜋𝜃
+                              log 𝑤 = log 𝑘 = log 𝑘 + log 𝑣 .                                   (2)
+                                         𝜇𝑣         𝜋𝜃𝑣         𝜇𝑣
+                                                ⏟ ⏞         ⏟ ⏞
+                                                      weight lag    kernel mismatch
+
+Weight lag typically grows with the policy lag and with the step size, and vanishes when the two sets
+of weights are synchronized. Kernel mismatch is present even at lag zero; TII removes it by making
+both systems return the same token probabilities at identical weights and histories. We call kernels
+standard when each system runs its default implementation.
+
+The target update. Fix one history ℎ. Let 𝑝 = 𝜋𝜃 (· | ℎ) be the learner’s next-token distribution and
+𝑞 = 𝜇(· | ℎ) the rollout policy’s, with common support, so that 𝑤 = 𝑝/𝑞. Let 𝑠(𝑎) = ∇𝜃 log 𝑝(𝑎) be the
+score of a token, the direction in parameter space that makes it more likely, and 𝐴(𝑎) its advantage:
+the expected reward when 𝑎 is chosen at this history and the rollout policy writes the rest, minus a
+baseline that depends only on the prompt. The advantage is held fixed in differentiation. REINFORCE
+(Williams, 1992) multiplies the two and averages over the learner’s own tokens:
+
+                                         𝑔 ⋆ = E𝑝 [𝐴 𝑠] = Cov𝑝 (𝐴, 𝑠).                              (3)
+
+The second form holds because the score averages to zero under the learner, E𝑝 [𝑠] = 0; for the same
+reason a baseline leaves the update unchanged. We call 𝑔 ⋆ the per-token target and measure bias
+
+                                                                                                      3
+                    REINFORCE-K: Stable Asynchronous RL with KL-Regularized Importance Sampling
+
+
+
+against it. Every correction in this paper, like PPO and GRPO, takes the histories as the rollouts wrote
+them and corrects a token given its history. Without mismatch, the per-token targets of a rollout add
+up, in expectation, to the gradient of 𝐽. With mismatch they add up to the gradient of a token-level
+objective, which approximates 𝐽 to first order (Zheng et al., 2025), with a gap that trust-region
+analysis bounds in terms of the KL divergence between the rollout policy and the learner (Kakade
+and Langford, 2002; Schulman et al., 2015).
+
+Importance sampling. A rollout gives us tokens drawn from the engine’s 𝑞, not from the learner’s
+𝑝. Weighting each token by the importance ratio 𝑤 switches from one to the other exactly: since
+𝑞 𝑤 = 𝑝, E𝑞 [𝑤𝑓 ] = E𝑝 [𝑓 ] for any 𝑓 , and taking 𝑓 = 𝐴𝑠, 𝑠 and 1 gives
+
+                            E𝑞 [𝑤 𝐴 𝑠] = 𝑔 ⋆ ,        E𝑞 [𝑤 𝑠] = 0,           E𝑞 [𝑤] = 1.              (4)
+
+Unclipped IS therefore recovers 𝑔 ⋆ in expectation at any mismatch, and a baseline stays harmless.
+Its cost is variance. A token that the engine sampled rarely but that the learner now favors receives
+a large weight, and one such token can dominate a batch. The variance of the weights is itself a
+divergence between the two policies,
+
+                                 Var𝑞 (𝑤) = E𝑞 (𝑤 − 1)2 = 𝜒2 (𝑝 ‖ 𝑞),                             (5)
+                                               [︀       ]︀
+
+which is zero only when 𝑝 = 𝑞 and has no upper limit. One rare token is enough to make it large: with
+𝑝 = (0.9, 0.1) and 𝑞 = (0.99, 0.01), the second token has weight 10 and supplies 0.81 of a variance of
+0.82. REINFORCE Zero shows in a Gaussian model that this variance can by itself destabilize training:
+a step size that converges without mismatch diverges with it.
+
+
+3. REINFORCE-K
+
+                                         weight lag    kernel mismatch
+                                             𝜋𝜃                    𝜋𝜃 𝑣     TII removes
+                              log 𝑤 =     log 𝑘       +      log
+                                             𝜋𝜃𝑣                   𝜇𝑣       this term
+
+                               the reverse-KL penalty shrinks the whole ratio
+
+Figure 2: Where the two fixes act. TII removes one term of the mismatch. The reverse-KL penalty acts on the
+measured ratio, and therefore on both.
+
+Existing corrections change the estimator or remove one source of the mismatch (Sec. 4).
+REINFORCE-K keeps unclipped IS, the estimator that is unbiased at every token, and penalizes what
+makes it unstable: how far the ratio 𝑤 strays from one (Fig. 2).
+
+3.1. Objective
+REINFORCE-K keeps the unclipped IS objective and adds a penalty on the reverse KL divergence of
+the learner from the rollout policy. It minimizes
+
+                                                                                            (6)
+                                             [︀   ]︀
+                               ℒ(𝜃) = − E𝜇 𝐴 𝑤(𝜃) + 𝛽 𝐷KL (𝜋𝜃 ‖ 𝜇),
+                                        ⏟       ⏞    ⏟     ⏞
+                                              unclipped IS         reverse-KL penalty
+
+where the expectation and the KL average over the tokens of the rollouts (Eq. (8) gives both means),
+𝐴 is the advantage of Sec. 2, and 𝛽 sets the strength of the penalty. The reference 𝜇 is the engine
+
+                                                                                                         4
+                      REINFORCE-K: Stable Asynchronous RL with KL-Regularized Importance Sampling
+
+
+
+that wrote the batch, not a fixed model: it moves forward each time the engines receive new weights.
+The penalty therefore limits how far the learner runs ahead of its rollouts, not how far it travels over
+training.
+
+Estimating the reverse KL. The penalty can be computed in two ways. The exact one sums over
+the vocabulary at every position, 𝑎 𝜋𝜃 (𝑎 | ℎ𝑡 ) log 𝜋𝜇(𝑎|ℎ
+                                                       𝜃 (𝑎|ℎ𝑡 )
+                                                                 , and needs the engine’s full next-token
+                                   ∑︀
+                                                             𝑡)
+distribution for every token of every rollout. The other needs only the sampled tokens and the
+log-probabilities that IS already uses, with no sum over the vocabulary. REINFORCE-K takes the
+second route and estimates
+                                   𝐷KL (𝜋𝜃 ‖ 𝜇) ≈ E𝜇 21 (log 𝑤)2 ,                                     (7)
+                                                        [︀            ]︀
+
+which holds up to terms of third order in log 𝑤 (Schulman, 2020); to this order the KL is the same in
+both directions. The estimate is nonnegative on every token, and its gradient (log 𝑤) 𝑠 grows only
+logarithmically in the ratio, while that of a variance penalty (𝑤 − 1)2 grows as 𝑤2 : the penalty adds
+no large weights of its own.
+
+Implementation. In a PPO or GRPO trainer such as verl (Sheng et al., 2024), REINFORCE-K is a
+small change: remove the ratio clip, as in REINFORCE Zero, and add one term (Alg. 1). It needs
+no mismatch mask, no reference model, no extra forward pass and no kernel port: both terms use
+log-probabilities that the trainer already has. For each prompt we sample 𝐺 responses and give every
+token of response 𝑖 the group-mean advantage 𝐴𝑖 = 𝑅𝑖 − 𝐺−1 𝑗∈𝒢(𝑖) 𝑅𝑗 (Liu et al., 2025b), where
+                                                                    ∑︀
+
+𝒢(𝑖) holds the responses to the same prompt. For a batch of 𝐵 responses with 𝑇𝑖 tokens each, the loss
+is
+                                       1 ∑︁ 1 ∑︁            𝛽 ∑︁ 1
+                             ℒ̂︀ = −               𝐴𝑖 𝑤𝑖𝑡 +                    2
+                                                                   2 (log 𝑤𝑖𝑡 ) ,                 (8)
+                                      𝐵      𝑇𝑖 𝑡           𝑁
+                                          𝑖                    𝑖,𝑡
+
+where 𝑁 = 𝑖 𝑇𝑖 counts the tokens of the batch: the usual policy loss (seq-mean-token-mean) without
+             ∑︀
+
+the clip, plus the penalty averaged over all tokens (token-mean). Each token contributes
+                                  (︁ 𝐴 𝑤      𝛽        )︁
+                                      𝑖 𝑖𝑡
+                                            −   log 𝑤𝑖𝑡 ∇𝜃 log 𝜋𝜃 (𝑎𝑖𝑡 | ℎ𝑖𝑡 )                    (9)
+                                     𝐵 𝑇𝑖     𝑁
+to the update direction: its reward update, the usual IS-weighted advantage, minus a pull proportional
+to how far its log-probability has moved from the engine’s, with the same coefficient for every token
+of the batch.
+Algorithm 1 The REINFORCE-K loss in PyTorch
+
+               1    def rk_loss(logp, logq, adv, mask, beta=1e-3):
+               2        # logp, logq: [B, T] learner / engine log-probs
+               3        # adv:         [B, 1] reward minus group mean
+               4        # mask:        [B, T] 1 on tokens, 0 on padding
+               5        log_w = (logp - logq).masked_fill(mask == 0, 0.0)
+               6        pg = -adv * log_w.exp() * mask         # unclipped IS
+               7        kl = 0.5 * log_w ** 2                  # reverse KL
+               8        pg = (pg.sum(1) / mask.sum(1)).mean()      # seq mean
+               9        kl = kl.sum() / mask.sum()                 # token mean
+               10       return pg + beta * kl
+
+
+
+
+                                                                                                        5
+                    REINFORCE-K: Stable Asynchronous RL with KL-Regularized Importance Sampling
+
+
+
+3.2. The Penalty Bounds the Variance of IS
+Unclipped IS has no bias (Eq. (4)); what makes it unstable is the variance of its weights, Var𝑞 (𝑤) =
+E𝑞 [(𝑤 − 1)2 ] (Eq. (5)). At a history, the KL estimate of Eq. (7) is half of
+
+                                             𝜀2 = E𝑞 (log 𝑤)2 .                                  (10)
+                                                    [︀       ]︀
+
+The two expressions differ only in 𝑤 − 1 against log 𝑤, and these agree when the ratio is close to
+one, so the penalty measures the variance of the weights. With 𝑝 = (0.5, 0.5) and 𝑞 = (0.6, 0.4), for
+example, 𝜀2 = 0.040 and Var𝑞 (𝑤) = 0.042. Theorem 1 makes this precise.
+
+  Theorem 1 (The penalty bounds the variance of IS). Suppose the ratio of every token at a history
+  lies in the band [𝑒−𝑐 , 𝑒𝑐 ] for some 𝑐 > 0, and let 𝜅(𝑥) = (𝑒𝑥 − 1)/𝑥. Then
+
+                                    𝜅(−𝑐)2 𝜀2 ≤ Var𝑞 (𝑤) ≤ 𝜅(𝑐)2 𝜀2 .                              (11)
+
+  If moreover |𝐴| ≤ 𝐴max and ‖𝑠‖ ≤ 𝑠max , the IS update 𝑤 𝐴 𝑠, whose mean is 𝑔 ⋆ (Eq. (4)), has
+  variance Var𝑞 (𝑤 𝐴 𝑠) = E𝑞 ‖𝑤 𝐴 𝑠 − 𝑔 ⋆ ‖2 , which satisfies
+
+                               Var𝑞 (𝑤 𝐴 𝑠) = E𝑝 𝑤 ‖𝐴 𝑠‖2 − ‖𝑔 ⋆ ‖2
+                                                    [︀         ]︀
+
+                                               ≤ 𝐴2max 𝑠2max 1 + 𝜅(𝑐)2 𝜀2 .                (12)
+                                                            (︀           )︀
+
+
+The proof is short (App. A): on every token 𝑤 − 1 equals log 𝑤 times a factor between 𝜅(−𝑐) and 𝜅(𝑐).
+The constants of Eq. (11) tend to one as 𝑐 → 0, and for ratios between 12 and 2 they are 0.52 and
+2.08. Step 3 of the proof also bounds the variance by a KL divergence: if no ratio exceeds 𝑒𝑐 , then
+Var𝑞 (𝑤) ≤ 𝜓(𝑐) 𝐷KL (𝑞 ‖ 𝑝) with 𝜓(𝑐) = (𝑒𝑐 − 1)2 /(𝑒𝑐 − 1 − 𝑐). In the REINFORCE-K run of Fig. 4a
+the approximate KL, the mean of − log 𝑤, is near 5 × 10−4 : on average (App. B), the variance bound
+of the IS update is within 0.2% of the on-policy one for ratios up to 2, and within 6% up to 100, while
+IS alone allows 100 times (Tab. 1).
+Three remarks make the result concrete. First, the equality in Eq. (12) shows where the variance
+of the IS update comes from: its second moment is that of on-policy REINFORCE with every token
+counted once more by its ratio, so the variance is at most 1 + Var𝑞 (𝑤) times the on-policy bound
+𝐴2max 𝑠2max . Second, within the band Var𝑞 (𝑤) is the penalty up to a constant factor, in both directions,
+so keeping the penalty small keeps the variance of the weights small and 1 + Var𝑞 (𝑤) near one. Third,
+the penalty makes leaving the band rare: whatever the other ratios, the tokens with 𝑤 ≤ 𝑒𝑐 add at
+most 𝜅(𝑐)2 𝜀2 to Var𝑞 (𝑤), and the engine samples a token outside the band with probability at most
+𝜀2 /𝑐2 .
+
+
+4. Relation to Existing Corrections
+Every correction is a way of getting from an average over the engine’s 𝑞 to an average over the learner’s
+𝑝. We read each by the bias and the variance of its reward update for a single token at one history,
+against the per-token target 𝑔 ⋆ (Tab. 1). None of them corrects the distribution of the histories, so
+the sequence-level gap between the token-level objective and 𝐽 (Sec. 2) remains for all of them; it is
+bounded in terms of the divergence that REINFORCE-K penalizes. A cap, a mask and score centering
+reach a low variance and accept a bias; unclipped IS has no bias and a variance that nothing limits; TII
+removes one source of that variance, the kernel term; REINFORCE-K keeps IS unbiased and penalizes
+what drives its variance (Thm. 1).
+
+
+                                                                                                          6
+                     REINFORCE-K: Stable Asynchronous RL with KL-Regularized Importance Sampling
+
+
+Table 1: Bias and variance of each correction for a single token at one history, where the biases can be
+compared term by term. Every row, score centering included, leaves out the sequence-level bias from the
+distribution of histories (Sec. 4). Bias: the expected reward update minus the per-token target 𝑔 ⋆ (Eq. (3)).
+Variance: against 𝑉0 = 𝐴2max 𝑠2max , the on-policy bound. 𝐶: the largest weight a cap or a token mask leaves;
+E𝑀 : the mean over the responses a sample mask keeps. The last three rows share one reward update, of
+variance at most (1 + 𝜒2 (𝑝 ‖ 𝑞)) 𝑉0 : under IS, 1 + 𝜒2 = E𝑝 [𝑤] ≤ max 𝑤, which nothing limits; under
+REINFORCE-K, 𝜒2 ≤ 𝜓(𝑐) 𝐷KL (𝑞 ‖ 𝑝) for weights up to 𝑒𝑐 (Sec. 3.2): on average in our main run (Sec. 5.3,
+App. B), 1.002 𝑉0 for weights up to 2, 1.06 𝑉0 up to 100.
+
+Correction                       Bias                                      Variance
+
+Token cap (TIS)                  −E𝑝 [(1 − 𝑚) 𝐴 𝑠], 𝑚 = min(1, 𝐶/𝑤)        low    ≤ 𝐶 𝑉0 = 2 𝑉0
+Token mask (IcePop)              −E𝑝 [(1 − 𝑚) 𝐴 𝑠], 𝑚 ∈ {0, 1}             low    ≤ 𝐶 𝑉0 = 5 𝑉0
+Sample mask (FlashREINFORCE)     E𝑀 [𝑤 𝐴 𝑠] − 𝑔 ⋆                          low    high-mismatch responses dropped
+Score centering                  Cov𝑞 (𝐴, 𝑠) − Cov𝑝 (𝐴, 𝑠)                 low    ≤ 1 𝑉0
+
+Unclipped IS                     0                                         high ≤ (1 + 𝜒2 ) 𝑉0 , with no upper limit:
+                                                                                100 𝑉0 when the largest weight is 100
+IS + TII                         0                                         low at a small lag (e.g., 8)
+                                                                           high at a very large lag (e.g., 1024)
+
+REINFORCE-K (ours)               0                                         low    ≤ (1 + 𝜓(𝑐) 𝐷KL ) 𝑉0 ; in our main run:
+                                                                                  1.06 𝑉0 when the largest weight is 100
+
+
+4.1. Masks and Clipping Limit the Weights
+Masks and clipping start from the IS estimator of Eq. (4) and limit its weights. A cap, as in truncated
+IS (TIS) (Yao et al., 2025), limits the ratio to a constant 𝐶. A token mask drops the tokens whose
+ratio or divergence has moved too far (Ling Team, 2025; Qi et al., 2026); the clip of PPO and GRPO
+(Schulman et al., 2017; Shao et al., 2024) acts as a one-sided one, since a token gets no gradient once
+its ratio leaves the clip range in the direction its advantage favors. A sample mask, or sequence mask
+(seq mask), drops whole responses (Li et al., 2026; Liu et al., 2025a), as does FlashREINFORCE (Hu
+et al., 2026b). Each multiplies the weight by a factor 𝑚 between 0 and 1, held fixed in differentiation:
+𝑚 = min(1, 𝐶/𝑤) for a cap and 𝑚 ∈ {0, 1} for a mask. With the factor set token by token, Eq. (4)
+becomes
+
+                               E𝑞 [𝑚 𝑤 𝐴 𝑠] = E𝑝 [𝑚 𝐴 𝑠]
+                                              = Cov𝑝 (𝐴, 𝑚𝑠) + E𝑝 [𝐴] E𝑝 [𝑚𝑠],                                     (13)
+                                                               ⏟      ⏞
+                                                                        score drift
+
+which is 𝑔 ⋆ when nothing is capped or dropped (𝑚 ≡ 1).
+A token mask adds a score drift. The second term is new: a masked score need not average to
+zero. For a mask that keeps a set 𝑆 of tokens, E𝑝 [𝑚𝑠] = 𝑎∈𝑆 ∇𝜃 𝑝(𝑎) = ∇𝜃 𝑝𝜃 (𝑆): this term pushes
+                                                            ∑︀
+
+probability into or out of the kept set as a whole, in proportion to the average advantage E𝑝 [𝐴] at that
+history, whether or not the individual tokens were good. Centering the advantage across responses
+does not remove this term, because the average advantage at a given history need not be zero: a prefix
+that tends to succeed has a positive one.
+A sample mask shifts the sample distribution. A sample mask leaves the IS update of each kept
+response as it is. What changes is which responses are kept: IS assumes that its data follow the
+engine’s distribution, while the learner trains only on the responses that passed the mask, those on
+which it has moved least.
+
+
+
+                                                                                                                       7
+                    REINFORCE-K: Stable Asynchronous RL with KL-Regularized Importance Sampling
+
+
+
+In practice. On standard kernels, the token cap and the token mask collapse in our runs, and the
+sample mask loses accuracy (Sec. 5.3).
+
+4.2. Score Centering Uses No Weights
+Score centering (Marek and Ryabinin, 2026) uses no weights, so it has none that could explode;
+confidence-dependent corrections (Yu et al., 2026) are another alternative to reweighting. Without
+any correction, the update on rollout tokens is E𝑞 [𝐴 𝑠] = Cov𝑞 (𝐴, 𝑠) + E𝑞 [𝐴] E𝑞 [𝑠] (Hu et al., 2026a):
+under 𝑞 the score no longer averages to zero, which adds a drift. Score centering subtracts the mean
+score and removes it:
+                                     [︀             ]︀
+                           𝑔SC = E𝑞 𝐴 (𝑠 − E𝑞 [𝑠]) = Cov𝑞 (𝐴, 𝑠)
+                                        ∑︁
+                               = 𝑔⋆ +                                                                 (14)
+                                                       (︀            )︀
+                                           (𝑞 − 𝑝)(𝑎) 𝐴(𝑎) − E𝑞 [𝐴] 𝑠(𝑎).
+                                             𝑎
+
+The second line uses E𝑝 [𝑠] = 0 to write 𝑔 ⋆ = E𝑝 (𝐴 − E𝑞 [𝐴]) 𝑠 . What remains is the last term: the
+                                                 [︀             ]︀
+
+covariance is taken over the tokens the engine produced, not over those the learner would produce.
+It is zero when 𝑝 = 𝑞 and in general of first order in the mismatch otherwise. Score centering is
+an additive correction: subtracting the mean score keeps the on-policy variance bound, but cannot
+turn an average under 𝑞 into one under 𝑝. IS is multiplicative: weighting by the ratio makes exactly
+that change, at the price of a variance that grows with the ratios, the variance that REINFORCE-K
+penalizes.
+
+4.3. TII Removes One of Two Sources
+REINFORCE Zero (Hu et al., 2026a) enforces TII and thereby sets the kernel term of Eq. (2) to zero:
+with batch-invariant kernels (He and Thinking Machines Lab, 2025) and a matched forward pass,
+engine and learner return the same probabilities at the same weights. Related work reduces the
+mismatch with FP16 arithmetic (Qi et al., 2025) or uses a zero-mismatch reference as a diagnostic
+(Zhong et al., 2026). With TII, unclipped IS trains stably. It is a principled fix, and it has two limits.
+It is an engineering project. Attention, normalization, matrix multiplication and expert routing
+each have to be ported, verified and tuned for performance in both systems, and again whenever the
+architecture or the engine changes.
+Weight lag is left to IS. TII removes the second term of Eq. (2) and leaves the first. At a moderate lag
+that term is small and IS handles it, but nothing in TII limits it: as rollouts become staler or updates
+larger, the variance of the IS weights grows with it (Eq. (5)).
+
+4.4. Earlier KL Penalties
+Trust-region and KL-regularized methods constrain or penalize a KL between the policy and a previous
+or reference one (Kakade and Langford, 2002; Schulman et al., 2015, 2017; Zhang et al., 2026).
+PPO’s KL-penalized variant, which also leaves the ratio unclipped, penalizes a KL from probabilities
+that the trainer recomputes; ours penalizes the KL from the probabilities the engine recorded, so that
+it also acts on kernel mismatch. A rollout–learner KL penalty on sampled tokens is used alongside
+score centering (Zhang, 2026), an estimator that has no weights. New here are its pairing with
+unclipped IS, the estimator whose variance it penalizes; the proof that, for bounded ratios, it bounds
+the variance of the weights (Thm. 1); and the evidence that with it alone IS on standard kernels
+matches IS with TII.
+
+                                                                                                        8
+                                                 REINFORCE-K: Stable Asynchronous RL with KL-Regularized Importance Sampling
+
+
+
+5. Experiments
+5.1. Setup
+We run two tasks, with rollouts from vLLM engines (Kwon et al., 2023). The agent task trains
+Qwen3.5-35B-A3B, a mixture-of-experts (MoE) model, and Qwen3.5-9B, a weaker dense model
+(Qwen Team, 2026), as agents in the real software environments of skill2env-lite (skill2env, 2026).
+The reasoning task trains DeepSeek-R1-Distill-Qwen-1.5B (DeepSeek-AI, 2025) on MATH problems
+(Qi et al., 2025, 2026), as REINFORCE Zero does (Hu et al., 2026a); there, three main runs use
+unclipped IS at policy lag 2 and differ only in what keeps it stable. REINFORCE-K adds the penalty
+with 𝛽 = 10−3 . IS + seq mask drops a response whose mismatch exceeds a threshold (Hu et al.,
+2026b). IS + TII runs batch-invariant kernels in engine and trainer. Four further runs serve as
+baselines: IS alone adds nothing to unclipped IS, TIS caps the ratio (Yao et al., 2025), IcePop
+masks tokens whose ratio leaves a fixed range (Ling Team, 2025), and score centering (SC) (Marek
+and Ryabinin, 2026) drops the ratio and subtracts the engine’s mean score, computed over its 32
+most likely tokens. All runs except IS + TII use standard kernels. Every run with the penalty uses the
+same 𝛽, and IS with it stays stable throughout: three models from 1.5B to 35B, two tasks, policy lags
+from 2 to 64, with and without TII.
+Every experiment in this paper uses a deliberately large learning rate: a larger value makes each
+update move the policy further, as under a larger weight lag, so that training is harder to keep stable.
+On the reasoning task it is 3 × 10−6 , although in our tests 10−6 gives better accuracy for this model
+and batch size. We measure the mismatch with two estimates of the divergence 𝐷KL (𝜇 ‖ 𝜋𝜃 ) on the
+trained tokens. The approximate KL is the mean of − log 𝑤; every run logs it. The rollout–learner KL,
+the quantity that the seq mask thresholds, is a Bernoulli lower bound on it, so the main runs are
+compared on the seq mask’s own measure. On the reasoning task we report pass@1 over 16 samples:
+held-out accuracy averages five math benchmarks, and AIME averages AIME 2025 (one of the five)
+and AIME 2026. Appendix C gives the configuration.
+                                      REINFORCE-K (IS + reverse KL)         IS + seq mask       Score centering (SC)              SC + reverse KL                       Base model
+                a Solved@1 (35B MoE)                       b Best checkpoint (35B MoE)                      c Training reward (9B dense)                      d Approx. KL (9B dense)
+                65                                                                                                                                          10−1
+                                                                                 60.5 62.2
+                                                           60          56.6 59.0                           0.6
+
+
+
+
+ Solved@1 (%)                                                                                Mean reward                                   Mean of −log w
+                60                                              47.5
+                                                                                                           0.4                                              10−2
+                                                           40
+                55
+
+                50                                         20                                              0.2                                              10−3
+                         base model
+                45                                          0                                              0.0
+                     0        100          200    300                   Correction                               0   50    100   150                               0   50    100     150
+                                    Step                                                                                  Step                                              Step
+
+
+Figure 3: Tool-calling agents: REINFORCE-K gives the best held-out result on the 35B model and holds
+the unstable 9B model (skill2env-lite). (a) Solved@1 of Qwen3.5-35B-A3B (MoE) on the held-out tasks of
+TBLite at steps 100, 200 and 300, from the base model. (b) The same at each run’s best checkpoint.
+(c) Training reward and (d) approximate KL of Qwen3.5-9B (dense), as 10-step means; a marker ends each
+run.
+
+
+5.2. Long-Horizon Tool-Calling Agents
+Setup. The agent task is a complex, real environment, far harder than the reasoning task. Every task
+is a container with its own files and programs, in which the agent works for dozens of turns: it runs
+commands, reads their output and writes code, and one verdict of a verifier at the end rewards every
+token of the episode. An episode holds up to 65k tokens of context, eight times a response of the
+
+                                                                                                                                                                                           9
+                         REINFORCE-K: Stable Asynchronous RL with KL-Regularized Importance Sampling
+
+
+
+reasoning task. For each model four runs differ only in the loss: REINFORCE-K, IS + seq mask and
+score centering, as above, and SC + reverse KL, which adds the penalty to score centering (Sec. 4.4).
+Training is short, a few hundred steps, yet separates the corrections. We evaluate on the held-out
+tasks of TBLite (OpenThoughts-Agent Team et al., 2026) and report solved@1, the share of attempts
+that pass every check of the verifier, for the 35B model at steps 100, 200 and 300 and at each run’s
+best checkpoint.
+REINFORCE-K gives the best held-out result. Training the 35B MoE model is stable, and the
+corrections differ in how far they get (Fig. 3a, b). The best checkpoint of REINFORCE-K, at step 300,
+solves 62.2% of the held-out tasks, 14.7 points above the base model, against 13.0 for the seq mask,
+11.5 for SC + reverse KL and 9.1 for score centering; the mean verifier reward gives the same order
+(App. C).
+A weaker model is unstable, and REINFORCE-K holds it. As a complement, the dense 9B model is
+small for a task this complex, and its training is unstable: runs collapse easily (Fig. 3c, d). The seq
+mask pulls ahead for a while and pays for it: its KL takes off, and its per-step reward falls to zero
+within ten steps. Score centering stalls: its training reward peaks at 0.55 and falls back to 0.47 by
+step 110. With score centering as the reward term, the same penalty keeps the KL low for 63 steps,
+until it jumps after a single large-gradient update and the run ends; its reward stays near 0.39: it is
+the IS term that learns. Under REINFORCE-K the KL stays flat over the whole run of 178 steps, while
+the training reward rises from 0.43 to a peak of 0.61, and its checkpoint of step 100 solves 5.6 points
+more of the held-out tasks than the base model.
+Table 2: Main results on the reasoning task, each run at its best checkpoint: the saved checkpoint (one per
+1,000 steps) with the highest held-out accuracy. The learning rate is deliberately large, to stress stability, and
+not the best one for accuracy (Sec. 5.1). “KL”: the rollout–learner KL at step 5,000. “Steps to reward 0.95”:
+steps until the mean training reward of the last 100 reaches 0.95. Bold green: the best value of each column.
+†
+  Runs that fail (Sec. 5.3) end before step 5,000 and list only the approximate KL of their last 200-step window,
+a measure on which REINFORCE-K is near 5 (Fig. 4a).
+
+                                                                        Training               Best checkpoint (accuracy in %)
+
+Method                                   Kernels    KL (×10   −4
+                                                                     ) ↓ Steps to reward 0.95 ↓ Step ↓ Held-out ↑ AIME 25/26 ↑
+
+IS alone (KL runs away after step 1,000) standard      617   †
+                                                                                     –           –        –            –
+TIS (collapses at step 821)              standard     86,000     †
+                                                                                     –           –        –            –
+IcePop (collapses at step 1,586)         standard       98†                          –           –        –            –
+Score centering                          standard        4                         1,858       5,000     56.2         29.1
+IS + seq mask                            standard       135                        1,781       2,000     55.8         26.9
+IS + TII (REINFORCE Zero)                TII             3                         1,529       8,000     56.6         27.1
+REINFORCE-K (IS + reverse KL)            standard        3                         1,524       2,000    56.8          29.2
+
+
+
+
+5.3. Masks Fail; REINFORCE-K Holds
+The reasoning task adds a controlled, long-run comparison: seven runs, up to 10,000 steps each,
+including TII as a reference.
+IS alone, a token cap and a token mask fail. With nothing added to unclipped IS, the approximate
+KL grows more than a hundredfold after step 1,000 and the reward falls to 0.80. Under TIS the KL
+runs away within a thousand steps and the reward collapses at step 821; IcePop follows about 750
+steps later and recovers only in part (Fig. 4).
+
+
+
+                                                                                                                             10
+                                           REINFORCE-K: Stable Asynchronous RL with KL-Regularized Importance Sampling
+
+
+                        REINFORCE-K (IS + reverse KL)                            IS + seq mask                     IS + TII           Score centering       IS alone                    IcePop (token mask)       TIS (token cap)
+                   a Approximate KL to the rollout policy                                                b Training reward                                                         c AIME 2025 + 2026
+                  10                                                                                    1.00                                                                       30
+
+
+
+
+Mean of −log w                                                                            Mean reward                                                                 Pass@1 (%)
+                   1                                                                                    0.75
+                                                                                                                                                                                   25
+                 10−1                                                                                   0.50
+                 10−2                                                                                   0.25                                                                       20
+                 10−3                                                                                                                                                                       base model
+                                                                                                        0.00
+                        0      2      4          6                      8        10                            0       2          4       6       8       10                            0       2        4    6        8    10
+                                   Step (thousands)                                                                        Step (thousands)                                                         Step (thousands)
+
+
+Figure 4: IS alone, caps and masks lose control of the mismatch; REINFORCE-K holds it at the level of
+TII. (a) Approximate KL between rollout policy and learner and (b) training reward, as 200-step means.
+(c) AIME 2025 and 2026 at the saved checkpoints. IS alone breaks down and TIS and IcePop collapse as their
+KL runs away; the seq mask’s KL grows after step 2,000 and its accuracy falls; REINFORCE-K keeps its KL flat,
+tracks TII and peaks at step 2,000; score centering is stable but rises more slowly.
+
+A sample mask loses control. The seq mask holds for about 2,000 steps. Then its KL grows to
+40–70 times that of REINFORCE-K (Fig. 1a) and its accuracy falls: at step 8,000 it is 6.2 points below
+REINFORCE-K on the held-out benchmarks and 6.1 on AIME (Fig. 1b, Fig. 4c).
+The penalty holds. With REINFORCE-K the rollout–learner KL stays at 3–4 × 10−4 and held-out
+accuracy at 54.8–56.8% throughout 10,000 steps of training. The penalty is the one term that pulls
+the learner back toward its rollouts: IS alone is the same run without it.
+REINFORCE-K converges fastest. Its training reward reaches 0.95 after 1,524 steps, the fastest on
+standard kernels and level with TII (1,529); the seq mask needs 17% more steps and score centering
+22% more (Tab. 2). Its best checkpoint, the highest in Tab. 2, comes at step 2,000: by then its accuracy
+has saturated, and it holds through step 10,000 while that of the seq mask falls (Fig. 1b). At step
+2,000 score centering is still at 53.9% on the held-out benchmarks and 25.9% on AIME, against 56.8%
+and 29.2%, and reaches 56.2% and 29.1% only at step 5,000 (Fig. 4c). Score centering also needs
+the engine’s 32 most likely tokens, while REINFORCE-K uses only the sampled token’s log-probability.
+
+5.4. Larger Policy Lag
+
+                                                                        a Standard kernels, lag 16                                      b TII, lag 64
+
+
+
+
+                                             Bernoulli KL per token
+                                                                      10−2                                                                                         IS + TII
+                                                                                                               IS + seq mask
+
+                                                                      10−3
+
+                                                                                                               REINFORCE-K                                IS + TII + reverse KL
+
+                                                                             0        1                   2        3          4               0       1        2               3            4
+                                                                                      Step (thousands)                                                Step (thousands)
+
+Figure 5: With a large lag on top of the large learning rate, the penalty keeps the KL stable, with and
+without TII. Rollout–learner KL. (a) Standard kernels at lag 16: the seq mask’s KL runs away; the penalty
+keeps it below 10−3 . (b) IS + TII at lag 64: the KL drifts after step 2,000; the penalty keeps it flat.
+
+On the same task, we make weight lag larger still: on top of the large learning rate, we raise the
+policy lag in two settings (Fig. 5). Standard kernels, lag 16. The seq mask’s KL takes off earlier
+than at lag 2 and settles 25–40 times above that of REINFORCE-K, which stays below 10−3 while
+its training reward keeps rising. TII, lag 64. TII leaves weight lag to IS (Sec. 4.3). With engines
+
+                                                                                                                                                                                                                              11
+                     REINFORCE-K: Stable Asynchronous RL with KL-Regularized Importance Sampling
+
+
+
+that receive new weights only every 64 steps, the KL of IS + TII drifts upward: after step 2,000 it
+is 2–7 times that of the same run with the penalty, which stays at 5–7 × 10−4 at no cost in held-out
+accuracy (55.8–56.9% with the penalty, 55.4–56.5% without). The penalty thus helps IS with TII as
+well: under a large lag and a large learning rate, it is what keeps the KL stable.
+
+5.5. REINFORCE-K Matches TII
+TII is the reference for stable unclipped IS, and it costs a kernel port. REINFORCE-K reaches the same
+point on standard kernels (Tab. 2, Fig. 1). At their best checkpoints the held-out accuracy is 56.8%
+against 56.6% and AIME 29.2% against 27.1%, gaps within a run’s movement between neighboring
+checkpoints, and the rollout–learner KL at step 5,000 is 3 × 10−4 in both runs. One loss term gives
+the stability and accuracy of TII without the port.
+
+                       Approximate KL per step
+                                     TIS                                                  44,000×
+                                 IcePop                                 1,400×
+                          IS + seq mask                              580×
+                         REINFORCE-K             3.5×
+                                 IS + TII         4.7×
+                                            1     10       102      103       104         105
+                                                  Multiple of the median under IS + TII
+
+Figure 6: KL peaks stay as tight as under TII. Approximate KL per step of the five runs that correct IS, in
+units of the median under IS + TII. Tick: median over all steps; marker: peak.
+
+KL peaks. With the penalty, the approximate KL never strays far from its usual level: its peak is 3.5
+times the median under IS + TII, as tight as under TII itself (4.7), while the seq mask peaks at 580
+times and IcePop and TIS above a thousand (Fig. 6).
+
+
+6. Limitations
+The penalty is a soft constraint: every step also pulls toward the rollout policy, and too large a
+coefficient 𝛽 slows learning. With 𝛽 = 10−3 we saw no such cost on the reasoning task: REINFORCE-K
+converges fastest (Tab. 2), and added to IS + TII the penalty costs no held-out accuracy (Sec. 5.4).
+The same value served both tasks and all three models. Adapting 𝛽 during training is left to future
+work.
+
+
+7. Conclusion
+We presented REINFORCE-K, a simple method for stable asynchronous RL. It keeps the unclipped
+importance-sampling update and adds one loss term, a reverse-KL penalty that keeps the learner’s
+token probabilities close to the ones the rollout engine recorded, whether the mismatch comes from
+weights or from kernels. On long-horizon tool-calling agents, the hardest of our tasks, it gives the
+best held-out result on a 35B model, and it keeps a weaker 9B model training where a sample mask
+collapses. In a controlled comparison on a reasoning task it matches trainer–inference invariance
+(TII) on standard kernels where masks collapse or degrade, learns faster than score centering, and
+keeps the mismatch small at larger policy lags, with or without TII. The whole loss is ten lines of
+PyTorch (Alg. 1).
+
+
+
+                                                                                                              12
+                     REINFORCE-K: Stable Asynchronous RL with KL-Regularized Importance Sampling
+
+
+
+ References
+DeepSeek-AI. DeepSeek-R1: Incentivizing reasoning capability in LLMs via reinforcement learning. arXiv
+   preprint arXiv:2501.12948, 2025. 9
+Lasse Espeholt, Hubert Soyer, Rémi Munos, Karen Simonyan, Volodymyr Mnih, Tom Ward, Yotam Doron,
+   Vlad Firoiu, Tim Harley, Iain Dunning, Shane Legg, and Koray Kavukcuoglu. IMPALA: Scalable distributed
+   deep-RL with importance weighted actor-learner architectures. In Proceedings of the 35th International
+   Conference on Machine Learning, 2018. 1
+Wei Fu, Jiaxuan Gao, Xujie Shen, Chen Zhu, Zhiyu Mei, Chuyi He, Shusheng Xu, Guo Wei, Jun Mei, Jiashu
+   Wang, Tongkai Yang, Binhang Yuan, and Yi Wu. AReaL: A large-scale asynchronous reinforcement learning
+   system for language reasoning. In Advances in Neural Information Processing Systems, 2025. 1
+Chaoqun He, Renjie Luo, Yuzhuo Bai, Shengding Hu, Zhen Leng Thai, Junhao Shen, Jinyi Hu, Xu Han, Yujie
+   Huang, Yuxiang Zhang, Jie Liu, Lei Qi, Zhiyuan Liu, and Maosong Sun. OlympiadBench: A challenging
+   benchmark for promoting AGI with olympiad-level bilingual multimodal scientific problems. In Proceedings
+   of the 62nd Annual Meeting of the Association for Computational Linguistics, 2024. 18
+Horace He and Thinking Machines Lab. Defeating nondeterminism in LLM inference. Thinking Machines Lab:
+   Connectionism, 2025. URL https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/.
+   1, 8
+Dan Hendrycks, Collin Burns, Saurav Kadavath, Akul Arora, Steven Basart, Eric Tang, Dawn Song, and Jacob
+   Steinhardt. Measuring mathematical problem solving with the MATH dataset. In Proceedings of the Neural
+   Information Processing Systems Track on Datasets and Benchmarks, 2021. 18
+Jian Hu, Hao Zhang, Yifan Zhang, Binfeng Xu, Ao Shen, Shaokun Zhang, Yunheng Zou, Yan Bai, Jan Kautz, and
+   Yi Dong. REINFORCE Zero: Kernel alignment unlocks stable asynchronous RL with importance sampling.
+   Technical report, 2026a. URL https://github.com/hijkzzz/REINFORCE-Zero. 1, 2, 3, 8, 9
+Jian Hu, Yifan Zhang, Hao Zhang, Binfeng Xu, Shaokun Zhang, Hongqing Peng, Zhiding Yu, Pavlo Molchanov,
+   Jan Kautz, and Yi Dong. FlashREINFORCE: Critic-free single-rollout asynchronous RL for agentic language
+   models. Technical report, 2026b. URL https://yifanzhang-pro.github.io/FlashREINFORCE/FlashREINFOR
+   CE.pdf. 1, 2, 7, 9
+Luke J. Huang, Zhuoyang Zhang, Qinghao Hu, Shang Yang, and Song Han. Stable asynchrony: Variance-
+   controlled off-policy RL for LLMs. arXiv preprint arXiv:2602.17616, 2026. 1
+Sham M. Kakade and John Langford. Approximately optimal approximate reinforcement learning. In Proceedings
+   of the 19th International Conference on Machine Learning, 2002. 4, 8
+Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, Ying Sheng, Lianmin Zheng, Cody Hao Yu, Joseph E. Gonzalez, Hao
+   Zhang, and Ion Stoica. Efficient memory management for large language model serving with PagedAttention.
+   In Proceedings of the 29th Symposium on Operating Systems Principles, 2023. 9
+Aitor Lewkowycz, Anders Andreassen, David Dohan, Ethan Dyer, Henryk Michalewski, Vinay Ramasesh,
+   Ambrose Slone, Cem Anil, Imanol Schlag, Theo Gutman-Solo, Yuhuai Wu, Behnam Neyshabur, Guy Gur-Ari,
+   and Vedant Misra. Solving quantitative reasoning problems with language models. In Advances in Neural
+   Information Processing Systems, 2022. 18
+Yingru Li, Jiacai Liu, Jiawei Xu, Yuxuan Tong, Ziniu Li, Qian Liu, and Baoxiang Wang. Trust region masking
+   for long-horizon LLM reinforcement learning. arXiv preprint arXiv:2512.23075, 2026. 2, 7
+Ling Team. Every step evolves: Scaling reinforcement learning for trillion-scale thinking model. arXiv preprint
+   arXiv:2510.18855, 2025. 7, 9
+Jiacai Liu, Yingru Li, Yuqian Fu, Jiawei Wang, Qian Liu, and Yu Shen. When speed kills stability: Demystifying
+   RL collapse from the training–inference mismatch. Technical article, 2025a. URL https://richardli.xyz/rl-col
+   lapse. 1, 2, 7
+Zichen Liu, Changyu Chen, Wenjun Li, Penghui Qi, Tianyu Pang, Chao Du, Wee Sun Lee, and Min Lin.
+   Understanding R1-Zero-Like training: A critical perspective. arXiv preprint arXiv:2503.20783, 2025b. 5
+Martin Marek and Max Ryabinin. Score centering stabilizes off-policy reinforcement learning. arXiv preprint
+   arXiv:2609.20807, 2026. 2, 8, 9, 17
+
+
+
+                                                                                                            13
+                     REINFORCE-K: Stable Asynchronous RL with KL-Regularized Importance Sampling
+
+
+
+Michael Noukhovitch, Shengyi Huang, Sophie Xhonneux, Arian Hosseini, Rishabh Agarwal, and Aaron Courville.
+   Asynchronous RLHF: Faster and more efficient off-policy RL for language models. In The Thirteenth Interna-
+   tional Conference on Learning Representations, 2025. 1
+OpenThoughts-Agent Team, Snorkel AI, and Bespoke Labs. OpenThoughts-TBLite: A high-signal benchmark
+   for iterating on terminal agents. Benchmark release, 2026. URL https://www.openthoughts.ai/blog/opent
+   houghts-tblite. 10
+Alexandre Piché, Ehsan Kamalloo, Rafael Pardinas, Xiaoyin Chen, and Dzmitry Bahdanau. PipelineRL: Faster
+   on-policy reinforcement learning for long sequence generation. arXiv preprint arXiv:2509.19128, 2025. 1
+Penghui Qi, Zichen Liu, Xiangxin Zhou, Tianyu Pang, Chao Du, Wee Sun Lee, and Min Lin. Defeating the
+   training-inference mismatch via FP16. arXiv preprint arXiv:2510.26788, 2025. 8, 9
+Penghui Qi, Xiangxin Zhou, Zichen Liu, Tianyu Pang, Chao Du, Min Lin, and Wee Sun Lee. Rethinking the
+   trust region in LLM reinforcement learning. arXiv preprint arXiv:2602.04879, 2026. 2, 7, 9, 17
+Qwen Team. Qwen3.5: Towards native multimodal agents. Technical blog and model release, 2026. URL
+   https://qwen.ai/blog?id=qwen3.5. 9
+John Schulman. Approximating KL divergence. Blog post, 2020. URL http://joschu.net/blog/kl-approx.html.
+   5
+John Schulman, Sergey Levine, Philipp Moritz, Michael I. Jordan, and Pieter Abbeel. Trust region policy
+   optimization. In Proceedings of the 32nd International Conference on Machine Learning, 2015. 4, 8
+John Schulman, Filip Wolski, Prafulla Dhariwal, Alec Radford, and Oleg Klimov. Proximal policy optimization
+   algorithms. arXiv preprint arXiv:1707.06347, 2017. 1, 7, 8
+Zhihong Shao, Peiyi Wang, Qihao Zhu, Runxin Xu, Junxiao Song, Xiao Bi, Haowei Zhang, Mingchuan Zhang,
+   Y. K. Li, Y. Wu, and Daya Guo. DeepSeekMath: Pushing the limits of mathematical reasoning in open
+   language models. arXiv preprint arXiv:2402.03300, 2024. 1, 7
+Guangming Sheng, Chi Zhang, Zilingfeng Ye, Xibin Wu, Wang Zhang, Ru Zhang, Yanghua Peng, Haibin Lin,
+   and Chuan Wu. HybridFlow: A flexible and efficient RLHF framework. arXiv preprint arXiv:2409.19256,
+   2024. 5
+skill2env. skill2env-lite: 1,508 skill2env tasks sized for small models. Dataset on Harbor Hub, 2026. URL
+   https://hub.harborframework.com/datasets/skill2env/skill2env-lite. 9
+Ronald J. Williams. Simple statistical gradient-following algorithms for connectionist reinforcement learning.
+   Machine Learning, 8(3–4):229–256, 1992. 3
+Feng Yao, Liyuan Liu, Dinghuai Zhang, Chengyu Dong, Jingbo Shang, and Jianfeng Gao. On the rollout-training
+   mismatch in modern RL systems. In OPT 2025: Optimization for Machine Learning Workshop, 2025. URL
+   https://opt-ml.org/papers/2025/paper116.pdf. 1, 7, 9
+Tianrun Yu, Kaixiang Zhao, Shangzhe Li, Yuxiao Yang, Porter Jenkins, Weitong Zhang, and Taylor W. Killian.
+   Rethinking training-inference mismatch in LLM reinforcement learning: Where it arises and how to correct
+   it. arXiv preprint arXiv:2609.32444, 2026. 8
+Yifan Zhang, Yifeng Liu, Huizhuo Yuan, Yang Yuan, Quanquan Gu, and Andrew Chi-Chih Yao. On the design
+   of KL-regularized policy gradient algorithms for LLM reasoning. In The Fourteenth International Conference
+   on Learning Representations, 2026. 8
+Yihua Zhang. Score function centering: Your stale rollout does not have to be importance sampled and stabilize
+   your async RL training with trainer-generator KL. Technical blog, 2026. URL https://huggingface.co/blog/
+   NormalUhr/sfc-kl. 8
+Chujie Zheng, Kai Dang, Bowen Yu, Mingze Li, Huiqiang Jiang, Junrong Lin, Yuqiong Liu, Hao Lin, Chencan
+   Wu, Feng Hu, An Yang, Jingren Zhou, and Junyang Lin. Stabilizing reinforcement learning with LLMs:
+   Formulation and practices. arXiv preprint arXiv:2512.01374, 2025. 4
+Tianle Zhong, Neiwen Ling, Yifan Pi, Zijun Wei, Tianshu Yu, Geoffrey Fox, Peng Wu, and Xiao Yu. Diagnosing
+   training inference mismatch in LLM reinforcement learning via a zero-mismatch reference. arXiv preprint
+   arXiv:2605.14220, 2026. 8
+
+
+
+
+                                                                                                           14
+                    REINFORCE-K: Stable Asynchronous RL with KL-Regularized Importance Sampling
+
+
+
+A. Proof of Theorem 1
+We work at one history, with 𝑤 = 𝑝/𝑞 and 𝜀2 = E𝑞 [(log 𝑤)2 ], and assume | log 𝑤| ≤ 𝑐 on every token.
+
+Step 1: a function that compares 𝑤 − 1 with log 𝑤. Let 𝜅(𝑥) = (𝑒𝑥 − 1)/𝑥 for 𝑥 ̸= 0 and 𝜅(0) = 1,
+                                                 ∫︀ 1
+so that 𝑒𝑥 − 1 = 𝜅(𝑥) 𝑥 for every 𝑥. Since 𝜅(𝑥) = 0 𝑒𝜆𝑥 𝑑𝜆, it is positive and increases with 𝑥.
+
+Step 2: one token. Put 𝑥 = log 𝑤, so that 𝑤 − 1 = 𝑒𝑥 − 1 = 𝜅(𝑥) 𝑥. As −𝑐 ≤ 𝑥 ≤ 𝑐 and 𝜅 increases,
+𝜅(−𝑐) ≤ 𝜅(𝑥) ≤ 𝜅(𝑐), hence
+
+                             𝜅(−𝑐)2 (log 𝑤)2 ≤ (𝑤 − 1)2 ≤ 𝜅(𝑐)2 (log 𝑤)2 .
+
+Step 3: average over the tokens. The weights average to one, E𝑞 [𝑤] = 1, so their variance is
+Var𝑞 (𝑤) = E𝑞 [(𝑤 − 1)2 ]. Taking E𝑞 of the three terms of Step 2 gives Eq. (11). The right-hand
+inequality uses only 𝑥 ≤ 𝑐. Likewise (𝑤 − 1)2 ≤ 𝜓(𝑐) (𝑤 − 1 − log 𝑤) for 𝑤 ≤ 𝑒𝑐 : the ratio of the two
+sides, which tends to 2 as 𝑤 → 1, increases with 𝑤, as its derivative has the sign of (𝑤 − 1) 𝜑(𝑤 − 1),
+where 𝜑(𝑧) = 2(𝑧 − log(1 + 𝑧)) − 𝑧 2 /(1 + 𝑧) has 𝜑(0) = 0 and 𝜑′ (𝑧) = 𝑧 2 /(1 + 𝑧)2 ≥ 0. Taking E𝑞 ,
+with E𝑞 [𝑤 − 1] = 0, gives Var𝑞 (𝑤) ≤ 𝜓(𝑐) 𝐷KL (𝑞 ‖ 𝑝).
+
+Step 4: the update. The IS update 𝑤 𝐴 𝑠 has mean 𝑔 ⋆ (Eq. (4)), so its variance is Var𝑞 (𝑤 𝐴 𝑠) =
+E𝑞 ‖𝑤 𝐴 𝑠 − 𝑔 ⋆ ‖2 = E𝑞 ‖𝑤 𝐴 𝑠‖2 − ‖𝑔 ⋆ ‖2 . Since 𝑞 𝑤 = 𝑝, an average under 𝑞 that carries one factor 𝑤
+is an average under 𝑝: E𝑞 [𝑤2 𝑓 ] = E𝑝 [𝑤 𝑓 ] for any 𝑓 . With 𝑓 = ‖𝐴 𝑠‖2 this turns the first term into
+E𝑝 [𝑤 ‖𝐴 𝑠‖2 ], which is the equality in Eq. (12). Then 𝑓 ≤ 𝐴2max 𝑠2max and E𝑝 [𝑤] = E𝑞 [𝑤2 ] = 1+Var𝑞 (𝑤)
+give E𝑝 [𝑤 ‖𝐴 𝑠‖2 ] ≤ 𝐴2max 𝑠2max (1 + Var𝑞 (𝑤)), Step 3 bounds Var𝑞 (𝑤) by 𝜅(𝑐)2 𝜀2 , and −‖𝑔 ⋆ ‖2 ≤ 0 can
+be dropped. Without mismatch, 𝑤 ≡ 1 and the bound is 𝐴2max 𝑠2max , that of on-policy REINFORCE.
+
+
+B. Bias and Variance of Each Correction
+This appendix derives the entries of Tab. 1, for a single token. At one history the engine draws a
+token 𝑎 ∼ 𝑞 and a method applies a reward update 𝑢(𝑎). Its bias is E𝑞 [𝑢] − 𝑔 ⋆ , and its variance is the
+expected squared distance from its mean,
+                                          ⃦          ⃦2
+                            Var𝑞 (𝑢) = E𝑞 ⃦𝑢 − E𝑞 [𝑢]⃦
+                                                         ⃦2
+                                     = E𝑞 ‖𝑢‖2 − ⃦E𝑞 [𝑢]⃦ ≤ E𝑞 ‖𝑢‖2 .                               (15)
+                                                  ⃦
+
+We use two facts: 𝑞 𝑤 = 𝑝, so that E𝑞 [𝑤 𝑓 ] = E𝑝 [𝑓 ] for any 𝑓 ; and ‖𝐴 𝑠‖2 ≤ 𝑉0 = 𝐴2max 𝑠2max for
+|𝐴| ≤ 𝐴max and ‖𝑠‖ ≤ 𝑠max . On-policy REINFORCE draws 𝑎 ∼ 𝑝 and applies 𝐴 𝑠: it has no bias, and
+its variance is at most E𝑝 ‖𝐴 𝑠‖2 ≤ 𝑉0 .
+
+Cap and token mask. Both replace the weight 𝑤 by 𝑚 𝑤 with 0 ≤ 𝑚 ≤ 1 (Sec. 4.1). The mean of the
+update becomes E𝑞 [𝑚 𝑤 𝐴 𝑠] = E𝑝 [𝑚 𝐴 𝑠], so the bias is −E𝑝 [(1 − 𝑚) 𝐴 𝑠]. If the weights that remain
+are at most 𝐶, as under a cap at 𝐶 (TIS) or a mask that drops every ratio above 𝐶 (IcePop), then
+(𝑚 𝑤)2 ≤ 𝐶 𝑚 𝑤 ≤ 𝐶 𝑤 and, by Eq. (15),
+
+                              Var𝑞 (𝑚 𝑤 𝐴 𝑠) ≤ 𝐶 E𝑞 𝑤 ‖𝐴 𝑠‖2
+                                                      [︀         ]︀
+
+                                                     = 𝐶 E𝑝 ‖𝐴 𝑠‖2 ≤ 𝐶 𝑉0 .
+
+
+
+
+                                                                                                        15
+                    REINFORCE-K: Stable Asynchronous RL with KL-Regularized Importance Sampling
+
+
+
+Sample mask. A sample mask drops the responses whose mismatch, averaged over the response,
+exceeds a threshold. Most large weights go with them, which lowers the variance of what is kept.
+The update is then averaged over the kept responses only, E𝑀 [𝑤 𝐴 𝑠]: their tokens no longer follow 𝑞,
+and their advantages change with them, so this mean is no longer 𝑔 ⋆ in general.
+
+Score centering. The update is 𝑢 = 𝐴 (𝑠 − E𝑞 [𝑠]). Its mean is E𝑞 [𝐴 𝑠] − E𝑞 [𝐴] E𝑞 [𝑠] = Cov𝑞 (𝐴, 𝑠),
+while the target is 𝑔 ⋆ = Cov𝑝 (𝐴, 𝑠) (Eq. (3)): the bias is Cov𝑞 (𝐴, 𝑠) − Cov𝑝 (𝐴, 𝑠), which Eq. (14)
+writes as a sum over tokens. Its variance is at most 𝐴2max E𝑞 ‖𝑠 − E𝑞 [𝑠]‖2 ≤ 𝐴2max E𝑞 ‖𝑠‖2 ≤ 𝑉0 , the
+on-policy bound.
+
+Unclipped IS, with or without TII. The update is 𝑢 = 𝑤 𝐴 𝑠. Its mean is E𝑞 [𝑤 𝐴 𝑠] = 𝑔 ⋆ (Eq. (4)), so
+it has no bias, and by Eq. (15) its variance is
+
+                               Var𝑞 (𝑢) = E𝑝 𝑤 ‖𝐴 𝑠‖2 − ‖𝑔 ⋆ ‖2
+                                             [︀       ]︀
+
+                                        ≤ E𝑝 [𝑤] 𝑉0 = 1 + 𝜒2 (𝑝 ‖ 𝑞) 𝑉0 ,
+                                                     (︀             )︀
+
+because E𝑞 [𝑤2 𝑓 ] = E𝑝 [𝑤 𝑓 ] and E𝑝 [𝑤] = E𝑞 [𝑤2 ] = 1 + 𝜒2 (𝑝 ‖ 𝑞) (Eq. (5)). The variance has no upper
+limit: ‖𝑔 ⋆ ‖2 does not depend on 𝑞, and a token 𝑎 with 𝐴(𝑎) 𝑠(𝑎) ̸= 0 alone adds 𝑝(𝑎)2 ‖𝐴(𝑎) 𝑠(𝑎)‖2 /𝑞(𝑎)
+to the first term, which grows without bound as 𝑞(𝑎) → 0 with 𝑝 fixed. Since 1 + 𝜒2 = E𝑝 [𝑤] is the
+mean weight under the learner, it is at most the largest weight, the counterpart of 𝐶 under a cap:
+when the largest weight is 100 the bound is at most 100 𝑉0 . TII removes the kernel term of the ratio
+(Eq. (2)) and leaves the weight lag as the only mismatch: the variance is low at a small policy lag and
+high at a very large one.
+
+REINFORCE-K. The reward update of REINFORCE-K is that of unclipped IS: it has no bias and a
+variance of at most (1 + 𝜒2 ) 𝑉0 . If no weight exceeds 𝑒𝑐 , then 𝜒2 (𝑝 ‖ 𝑞) = Var𝑞 (𝑤) ≤ 𝜓(𝑐) 𝐷KL (𝑞 ‖ 𝑝)
+(App. A), so the variance is at most (1 + 𝜓(𝑐) 𝐷KL (𝑞 ‖ 𝑝)) 𝑉0 . With the approximate KL of our main
+run, 5.3 × 10−4 , this is at most 1.002 𝑉0 for weights up to 2 (𝜓 = 3.26) and 1.06 𝑉0 for weights up to
+100 (𝜓 = 104). The bound is linear in the KL, so with the same cap at every history it also holds on
+average over a batch.
+
+
+
+
+                                                                                                       16
+                    REINFORCE-K: Stable Asynchronous RL with KL-Regularized Importance Sampling
+
+
+
+C. Experimental Details
+Notes on the comparison. Table 3 lists the configuration. In Tab. 2, AIME is the score of the
+checkpoint chosen by held-out accuracy, so AIME 2026 has no part in the choice; Fig. 1b and Fig. 4c
+show the main runs at every saved checkpoint.
+
+Rollout–learner KL. For a sampled token with engine probability 𝜇𝑡 = 𝜇(𝑎𝑡 | ℎ𝑡 ) and learner
+probability 𝜋𝑡 = 𝜋𝜃 (𝑎𝑡 | ℎ𝑡 ), the Bernoulli KL (Qi et al., 2026) is 𝑑Bern (𝜇𝑡 , 𝜋𝑡 ) = 𝜇𝑡 log 𝜇𝜋𝑡𝑡 + (1 −
+𝜇𝑡 ) log 1−𝜇
+         1−𝜋𝑡 . The rollout–learner KL is its mean over the tokens of each response, then over responses.
+            𝑡
+
+
+Reducing a next-token distribution to the two outcomes {sampled token, any other token} can only
+lower a KL divergence, so it is a lower bound on the per-token divergence 𝐷KL (𝜇 ‖ 𝜋𝜃 ). The seq mask
+thresholds the per-response mean of the same quantity. Table 2 and Fig. 1 report the mean over the
+500 steps before each checkpoint; Fig. 5 shows means over consecutive windows of about 200 steps.
+
+Score centering. Score centering uses the loss of Marek and Ryabinin (2026) without an importance
+ratio, −𝐴𝑖 log 𝑝(𝑎𝑡 ) − 𝑎∈𝐻 𝛾𝑎 log 𝑝(𝑎) with 𝛾𝑎 = 𝑞(𝑎) − 𝜌 𝑝(𝑎) held fixed in differentiation: 𝐻 holds
+           (︀          ∑︀                )︀
+
+the engine’s 32 most likely tokens, and 𝜌 = (1 − 𝐻 𝑞)/(1 − 𝐻 𝑝) models the rest of the engine’s
+                                                  ∑︀          ∑︀
+
+distribution as the learner’s, rescaled.
+
+Tool-calling agents. We train on the 1,496 tasks of skill2env-lite that have a built image, with
+a context limit of 65,536 tokens. The agent runs inside the sandbox of its task, without network
+access; an episode of the 35B model has 40 to 60 turns. Each step uses 16 prompts with 8 rollouts
+each, with two batches in flight (policy lag 2); 𝛽 and the mask threshold are those of the main
+runs. Qwen3.5-9B is trained with a peak learning rate of 2 × 10−6 and up to 16,384 new tokens
+per turn, and Qwen3.5-35B-A3B with 10−6 and 8,192. Evaluation uses 83 tasks of TBLite with five
+attempts each; solved@1 is the share of attempts that pass every check of the verifier, averaged over
+the tasks. On the 35B model the mean verifier reward gives the same order: 0.512 (base model),
+0.609 (score centering), 0.632 (SC + reverse KL), 0.651 (seq mask) and 0.666 (REINFORCE-K),
+at the best checkpoints (steps 300, 100, 200 and 300). On the 9B model the step-100 checkpoint
+of REINFORCE-K raises solved@1 from 33.0% to 38.6%; the 9B baselines were stopped once their
+reward had stalled or collapsed (Fig. 3c).
+
+Numerical check. The identities of Sec. 4.1 and the bounds of Thm. 1 were also checked on random
+examples; the scripts are part of the supplementary material.
+
+
+
+
+                                                                                                        17
+                     REINFORCE-K: Stable Asynchronous RL with KL-Regularized Importance Sampling
+
+
+Table 3: Training and evaluation configuration. The first block is shared by the three main runs; the last
+block lists each run’s kernels and correction.
+
+Model              DeepSeek-R1-Distill-Qwen-1.5B
+Training data      sail/Sanity-Test-R1D-1.5B: 1,460 MATH problems
+Batch              32 prompts × 8 responses = 256 rollouts; one optimizer step per batch
+Optimizer          AdamW, peak learning rate 3 × 10−6 (deliberately large, to make training less stable; 10−6
+                   gives better accuracy in our tests), cosine decay to 3 × 10−7 , weight decay 0.01
+Sampling           Temperature 1.0, up to 8,192 new tokens
+Advantage          Reward minus the mean reward of the responses to the same prompt
+Loss reduction     Reward term: mean over the tokens of each response, then over the responses; reverse-KL
+                   penalty: mean over all tokens of the batch
+Importance ratio   Exact and unclipped, against the log-probabilities the engine returned with the rollout
+Policy lag         Number of rollout batches kept in flight: 2 or 16. At lag 64 the pool is that of lag 2 and the
+                   engines receive new weights every 64 steps
+Evaluation         MATH-500, AMC23, OlympiadBench, Minerva, AIME 2025 (He et al., 2024; Hendrycks
+                   et al., 2021; Lewkowycz et al., 2022) (1,516 problems) and AIME 2026, on the weights
+                   saved every 1,000 steps: pass@1 over 16 samples, temperature 0.6, top-𝑝 0.95, the
+                   training prompt and 8,192 new tokens. Held-out accuracy is the macro average over the
+                   first five; AIME is the mean of AIME 2025 and 2026
+REINFORCE-K        Standard kernels; reverse-KL penalty, estimated by 𝛽2 (log 𝑤)2 on every sampled token,
+                   𝛽 = 10−3
+IS + seq mask      Standard kernels; a response is dropped from the reward loss when its rollout–learner KL
+                   exceeds 0.05
+IS + TII           vLLM in batch-invariant mode with matching trainer kernels; no extra loss term (at lag 64
+                   also run with the penalty of REINFORCE-K)
+IS alone           Standard kernels; unclipped IS with no cap, no mask and no penalty
+TIS                Standard kernels; the importance ratio is capped at 2; no ratio clip, no seq mask, no
+                   penalty
+IcePop             Standard kernels; a token is masked when its ratio leaves [0.5, 5]; no ratio clip, no seq
+                   mask, no penalty
+Score centering    Standard kernels; the loss above in place of the IS term; no seq mask, no penalty
+
+
+
+
+                                                                                                              18
+

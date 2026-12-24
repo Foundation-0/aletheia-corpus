@@ -1,0 +1,359 @@
+# Erdős open-problem operator shortlist
+
+Snapshot: teorth/erdosproblems main `18cb92a53c57916bdff8621190fd6ef642ac58e7`. Status is upstream metadata, not independently verified. Recheck current status, full statements and prior art before any strike. Lists are tag matches, not mathematical relevance judgments; buckets overlap. For brevity each bucket displays at most 100 entries, prioritized by specific tags and prize. Full data and counts are in the JSON index.
+
+## Lattice Geometry, Distances, Convexity & Discrete Point Sets — 62 matches
+
+- [#660](https://www.erdosproblems.com/660) | geometry, distances, convex | prize: no | OEIS: possible | status: open | formalized: yes
+- [#956](https://www.erdosproblems.com/956) | geometry, distances, convex | prize: no | OEIS: possible | status: open | formalized: no
+- [#982](https://www.erdosproblems.com/982) | geometry, convex, distances | prize: no | OEIS: A004526 | status: falsifiable | formalized: yes
+- [#89](https://www.erdosproblems.com/89) | geometry, distances | prize: $500 | OEIS: A186704, A131628 | status: open | formalized: yes
+- [#91](https://www.erdosproblems.com/91) | geometry, distances | prize: no | OEIS: A186704, possible | status: open | formalized: yes
+- [#98](https://www.erdosproblems.com/98) | geometry, distances | prize: no | OEIS: possible | status: open | formalized: yes
+- [#99](https://www.erdosproblems.com/99) | geometry, distances | prize: $100 | OEIS: N/A | status: open | formalized: yes
+- [#100](https://www.erdosproblems.com/100) | geometry, distances | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#103](https://www.erdosproblems.com/103) | geometry, distances | prize: no | OEIS: possible | status: open | formalized: yes
+- [#107](https://www.erdosproblems.com/107) | geometry, convex | prize: $500 | OEIS: A000051 | status: falsifiable | formalized: yes
+- [#212](https://www.erdosproblems.com/212) | geometry, distances | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#213](https://www.erdosproblems.com/213) | geometry, distances | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#217](https://www.erdosproblems.com/217) | geometry, distances | prize: no | OEIS: possible | status: open | formalized: yes
+- [#503](https://www.erdosproblems.com/503) | geometry, distances | prize: no | OEIS: A175769 | status: open | formalized: yes
+- [#604](https://www.erdosproblems.com/604) | geometry, distances | prize: $500 | OEIS: possible | status: open (Lean) | formalized: yes
+- [#653](https://www.erdosproblems.com/653) | geometry, distances | prize: no | OEIS: possible | status: open | formalized: yes
+- [#654](https://www.erdosproblems.com/654) | geometry, distances | prize: no | OEIS: possible | status: open | formalized: yes
+- [#655](https://www.erdosproblems.com/655) | geometry, distances | prize: no | OEIS: possible | status: open (Lean) | formalized: yes
+- [#657](https://www.erdosproblems.com/657) | geometry, distances | prize: no | OEIS: possible | status: open | formalized: yes
+- [#661](https://www.erdosproblems.com/661) | geometry, distances | prize: $50 | OEIS: A186704, possible | status: open | formalized: yes
+- [#662](https://www.erdosproblems.com/662) | geometry, distances | prize: no | OEIS: N/A | status: open | formalized: no
+- [#668](https://www.erdosproblems.com/668) | geometry, distances | prize: no | OEIS: A385657 | status: open | formalized: yes
+- [#670](https://www.erdosproblems.com/670) | geometry, distances | prize: no | OEIS: N/A | status: open (Lean) | formalized: yes
+- [#757](https://www.erdosproblems.com/757) | geometry, distances, sidon sets | prize: no | OEIS: possible | status: open | formalized: yes
+- [#838](https://www.erdosproblems.com/838) | geometry, convex | prize: no | OEIS: possible | status: open | formalized: yes
+- [#953](https://www.erdosproblems.com/953) | geometry, distances | prize: no | OEIS: N/A | status: open | formalized: no
+- [#959](https://www.erdosproblems.com/959) | geometry, distances | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#1082](https://www.erdosproblems.com/1082) | geometry, distances | prize: no | OEIS: possible | status: falsifiable | formalized: yes
+- [#1083](https://www.erdosproblems.com/1083) | geometry, distances | prize: no | OEIS: A186704, possible | status: open | formalized: yes
+- [#1084](https://www.erdosproblems.com/1084) | geometry, distances | prize: no | OEIS: A045945, A047932, possible | status: open | formalized: yes
+- [#1085](https://www.erdosproblems.com/1085) | geometry, distances | prize: no | OEIS: A186705, possible | status: open | formalized: yes
+- [#1086](https://www.erdosproblems.com/1086) | geometry, distances | prize: no | OEIS: possible | status: open | formalized: yes
+- [#1087](https://www.erdosproblems.com/1087) | geometry, distances | prize: no | OEIS: possible | status: open | formalized: yes
+- [#1207](https://www.erdosproblems.com/1207) | geometry, distances | prize: no | OEIS: possible | status: open | formalized: yes
+- [#1208](https://www.erdosproblems.com/1208) | geometry, distances | prize: no | OEIS: A193838, A271490, possible | status: open | formalized: yes
+- [#101](https://www.erdosproblems.com/101) | geometry | prize: $100 | OEIS: A006065, possible | status: open | formalized: yes
+- [#102](https://www.erdosproblems.com/102) | geometry | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#104](https://www.erdosproblems.com/104) | geometry | prize: $100 | OEIS: A003829 | status: open | formalized: yes
+- [#132](https://www.erdosproblems.com/132) | distances | prize: $100 | OEIS: N/A | status: open (Lean) | formalized: yes
+- [#161](https://www.erdosproblems.com/161) | combinatorics, ramsey theory, discrepancy, hypergraphs | prize: $500 | OEIS: N/A | status: open | formalized: yes
+- [#162](https://www.erdosproblems.com/162) | combinatorics, ramsey theory, discrepancy | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#173](https://www.erdosproblems.com/173) | geometry, ramsey theory | prize: no | OEIS: N/A | status: open (Lean) | formalized: yes
+- [#174](https://www.erdosproblems.com/174) | geometry, ramsey theory | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#176](https://www.erdosproblems.com/176) | additive combinatorics, arithmetic progressions, discrepancy | prize: no | OEIS: A398541, possible | status: open | formalized: yes
+- [#177](https://www.erdosproblems.com/177) | discrepancy, arithmetic progressions | prize: no | OEIS: N/A | status: open | formalized: no
+- [#188](https://www.erdosproblems.com/188) | geometry, ramsey theory | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#352](https://www.erdosproblems.com/352) | geometry | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#507](https://www.erdosproblems.com/507) | geometry | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#508](https://www.erdosproblems.com/508) | geometry, ramsey theory | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#528](https://www.erdosproblems.com/528) | geometry | prize: no | OEIS: A387897, A156816 | status: open | formalized: no
+- [#529](https://www.erdosproblems.com/529) | geometry, probability | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#588](https://www.erdosproblems.com/588) | geometry | prize: $100 | OEIS: A006065, A008997 | status: open | formalized: yes
+- [#589](https://www.erdosproblems.com/589) | geometry | prize: no | OEIS: possible | status: open | formalized: yes
+- [#634](https://www.erdosproblems.com/634) | geometry | prize: $25 | OEIS: A005792, possible | status: open | formalized: yes
+- [#669](https://www.erdosproblems.com/669) | geometry | prize: no | OEIS: A003035, A006065, A008997, possible | status: open | formalized: yes
+- [#704](https://www.erdosproblems.com/704) | graph theory, geometry, chromatic number | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#769](https://www.erdosproblems.com/769) | number theory, geometry | prize: no | OEIS: A014544, possible | status: open (Lean) | formalized: yes
+- [#827](https://www.erdosproblems.com/827) | geometry | prize: no | OEIS: possible | status: open | formalized: yes
+- [#831](https://www.erdosproblems.com/831) | geometry | prize: no | OEIS: possible | status: open | formalized: yes
+- [#995](https://www.erdosproblems.com/995) | analysis, discrepancy | prize: no | OEIS: N/A | status: open (Lean) | formalized: yes
+- [#1070](https://www.erdosproblems.com/1070) | geometry | prize: no | OEIS: possible | status: open | formalized: yes
+- [#1088](https://www.erdosproblems.com/1088) | geometry | prize: no | OEIS: possible | status: open | formalized: yes
+
+## Binomial Coefficients, p-Adic Valuations, Factorials & Powers — 319 matches
+
+- [#18](https://www.erdosproblems.com/18) | number theory, divisors, factorials | prize: $250 | OEIS: A005153 | status: open | formalized: yes
+- [#322](https://www.erdosproblems.com/322) | number theory, powers | prize: no | OEIS: A025456, A025418 | status: open | formalized: yes
+- [#323](https://www.erdosproblems.com/323) | number theory, powers | prize: no | OEIS: A004825, A004831, A004832, A004833, A004842, A004843, A004844, A004845, A004857, A004869, possible | status: open | formalized: yes
+- [#324](https://www.erdosproblems.com/324) | number theory, powers, sidon sets | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#325](https://www.erdosproblems.com/325) | number theory, powers | prize: no | OEIS: A004825, A004832, A004843, A004854, A004865, possible | status: open | formalized: yes
+- [#373](https://www.erdosproblems.com/373) | number theory, factorials | prize: no | OEIS: A003135 | status: open | formalized: yes
+- [#376](https://www.erdosproblems.com/376) | number theory, binomial coefficients, base representations | prize: no | OEIS: A030979 | status: open | formalized: yes
+- [#377](https://www.erdosproblems.com/377) | number theory, binomial coefficients | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#386](https://www.erdosproblems.com/386) | number theory, binomial coefficients | prize: no | OEIS: A280992 | status: open | formalized: yes
+- [#390](https://www.erdosproblems.com/390) | number theory, factorials | prize: no | OEIS: A193429 | status: open (Lean) | formalized: yes
+- [#393](https://www.erdosproblems.com/393) | number theory, factorials | prize: no | OEIS: A388302 | status: open | formalized: yes
+- [#396](https://www.erdosproblems.com/396) | number theory, binomial coefficients | prize: no | OEIS: A375077 | status: open | formalized: yes
+- [#398](https://www.erdosproblems.com/398) | number theory, factorials | prize: no | OEIS: A146968, A141399 | status: falsifiable | formalized: yes
+- [#400](https://www.erdosproblems.com/400) | number theory, factorials | prize: no | OEIS: A400979, A400980, A400981, A400982, possible | status: open | formalized: yes
+- [#404](https://www.erdosproblems.com/404) | number theory, factorials | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#450](https://www.erdosproblems.com/450) | number theory, divisors | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#468](https://www.erdosproblems.com/468) | number theory, divisors | prize: no | OEIS: A167485, A387502, A387503 | status: open | formalized: yes
+- [#470](https://www.erdosproblems.com/470) | number theory, divisors | prize: $10 | OEIS: A006037, A002975 | status: open | formalized: yes
+- [#478](https://www.erdosproblems.com/478) | number theory, factorials | prize: no | OEIS: A210184 | status: open | formalized: yes
+- [#683](https://www.erdosproblems.com/683) | number theory, primes, binomial coefficients | prize: no | OEIS: A006530, A074399, A121359, possible | status: open | formalized: yes
+- [#684](https://www.erdosproblems.com/684) | number theory, primes, binomial coefficients | prize: no | OEIS: A392019, possible | status: open | formalized: yes
+- [#685](https://www.erdosproblems.com/685) | number theory, primes, binomial coefficients | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#693](https://www.erdosproblems.com/693) | number theory, divisors | prize: no | OEIS: A391118, possible | status: open | formalized: yes
+- [#699](https://www.erdosproblems.com/699) | number theory, binomial coefficients | prize: no | OEIS: A399402 | status: falsifiable | formalized: yes
+- [#700](https://www.erdosproblems.com/700) | number theory, binomial coefficients | prize: no | OEIS: A091963, A402267, A402268, possible | status: open | formalized: yes
+- [#727](https://www.erdosproblems.com/727) | number theory, factorials | prize: no | OEIS: A002503, A343507, A389396 | status: open | formalized: yes
+- [#731](https://www.erdosproblems.com/731) | number theory, binomial coefficients | prize: no | OEIS: A006197 | status: open | formalized: yes
+- [#849](https://www.erdosproblems.com/849) | number theory, binomial coefficients | prize: no | OEIS: A003016, A003015, A059233, A098565, A090162, A180058, A182237 | status: open | formalized: yes
+- [#859](https://www.erdosproblems.com/859) | number theory, divisors | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#885](https://www.erdosproblems.com/885) | number theory, divisors | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#886](https://www.erdosproblems.com/886) | number theory, divisors | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#887](https://www.erdosproblems.com/887) | number theory, divisors | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#893](https://www.erdosproblems.com/893) | number theory, divisors | prize: no | OEIS: A046801, A401468 | status: open | formalized: yes
+- [#912](https://www.erdosproblems.com/912) | number theory, factorials | prize: no | OEIS: A071626 | status: open | formalized: yes
+- [#945](https://www.erdosproblems.com/945) | number theory, divisors | prize: no | OEIS: possible, A048892 | status: open | formalized: yes
+- [#975](https://www.erdosproblems.com/975) | number theory, divisors, polynomials | prize: no | OEIS: A147807, possible | status: open | formalized: yes
+- [#1054](https://www.erdosproblems.com/1054) | number theory, divisors | prize: no | OEIS: A167485 | status: open (Lean) | formalized: yes
+- [#1093](https://www.erdosproblems.com/1093) | number theory, binomial coefficients | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#1094](https://www.erdosproblems.com/1094) | number theory, binomial coefficients | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#1095](https://www.erdosproblems.com/1095) | number theory, binomial coefficients | prize: no | OEIS: A003458 | status: open | formalized: yes
+- [#1100](https://www.erdosproblems.com/1100) | number theory, divisors | prize: no | OEIS: A325864, possible | status: open | formalized: yes
+- [#1108](https://www.erdosproblems.com/1108) | number theory, factorials | prize: no | OEIS: A051761, A115645, A025494 | status: open | formalized: yes
+- [#3](https://www.erdosproblems.com/3) | number theory, additive combinatorics, arithmetic progressions | prize: $5000 | OEIS: A003002, A003003, A003004, A003005 | status: open (Lean) | formalized: yes
+- [#5](https://www.erdosproblems.com/5) | number theory, primes | prize: no | OEIS: A001223 | status: open | formalized: yes
+- [#7](https://www.erdosproblems.com/7) | number theory, covering systems | prize: $25 | OEIS: A399152 | status: verifiable | formalized: yes
+- [#9](https://www.erdosproblems.com/9) | number theory, additive basis, primes | prize: no | OEIS: A006286 | status: open | formalized: yes
+- [#10](https://www.erdosproblems.com/10) | number theory, additive basis, primes | prize: no | OEIS: A387053 | status: open | formalized: yes
+- [#11](https://www.erdosproblems.com/11) | number theory, additive basis | prize: no | OEIS: A001220, A377587 | status: open | formalized: yes
+- [#12](https://www.erdosproblems.com/12) | number theory | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#15](https://www.erdosproblems.com/15) | number theory, primes | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#17](https://www.erdosproblems.com/17) | number theory, primes | prize: no | OEIS: A038133 | status: open | formalized: yes
+- [#25](https://www.erdosproblems.com/25) | number theory | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#28](https://www.erdosproblems.com/28) | number theory, additive basis | prize: $500 | OEIS: N/A | status: open | formalized: yes
+- [#30](https://www.erdosproblems.com/30) | number theory, sidon sets, additive combinatorics | prize: $1000 | OEIS: A143824, A227590, A003022 | status: open | formalized: yes
+- [#32](https://www.erdosproblems.com/32) | number theory, additive basis | prize: $50 | OEIS: N/A | status: open | formalized: yes
+- [#33](https://www.erdosproblems.com/33) | number theory, additive basis | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#36](https://www.erdosproblems.com/36) | number theory, additive combinatorics | prize: no | OEIS: A393584, possible | status: open | formalized: yes
+- [#39](https://www.erdosproblems.com/39) | number theory, sidon sets, additive combinatorics | prize: $500 | OEIS: N/A | status: open | formalized: yes
+- [#40](https://www.erdosproblems.com/40) | number theory, additive basis | prize: $500 | OEIS: N/A | status: open | formalized: yes
+- [#41](https://www.erdosproblems.com/41) | number theory, sidon sets, additive combinatorics | prize: $500 | OEIS: N/A | status: open | formalized: yes
+- [#44](https://www.erdosproblems.com/44) | number theory, sidon sets, additive combinatorics | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#50](https://www.erdosproblems.com/50) | number theory | prize: $250 | OEIS: N/A | status: open | formalized: yes
+- [#51](https://www.erdosproblems.com/51) | number theory | prize: no | OEIS: A002202, A014197 | status: open | formalized: yes
+- [#52](https://www.erdosproblems.com/52) | number theory, additive combinatorics | prize: $250 | OEIS: A263996 | status: open | formalized: yes
+- [#66](https://www.erdosproblems.com/66) | number theory, additive basis | prize: $500 | OEIS: N/A | status: open | formalized: yes
+- [#68](https://www.erdosproblems.com/68) | number theory, irrationality | prize: no | OEIS: A331373 | status: open | formalized: yes
+- [#122](https://www.erdosproblems.com/122) | number theory | prize: no | OEIS: N/A | status: open | formalized: no
+- [#124](https://www.erdosproblems.com/124) | number theory, base representations, complete sequences | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#137](https://www.erdosproblems.com/137) | number theory, powerful | prize: no | OEIS: N/A | status: verifiable | formalized: yes
+- [#145](https://www.erdosproblems.com/145) | number theory | prize: no | OEIS: A005117 | status: open | formalized: yes
+- [#148](https://www.erdosproblems.com/148) | number theory, unit fractions | prize: no | OEIS: A076393, A006585 | status: open | formalized: yes
+- [#208](https://www.erdosproblems.com/208) | number theory | prize: no | OEIS: A005117, A076259 | status: open | formalized: yes
+- [#218](https://www.erdosproblems.com/218) | number theory, primes | prize: no | OEIS: A333230, A333231, A064113 | status: open | formalized: yes
+- [#222](https://www.erdosproblems.com/222) | number theory, squares | prize: no | OEIS: A001481, A256435 | status: open | formalized: yes
+- [#233](https://www.erdosproblems.com/233) | number theory, primes | prize: no | OEIS: A074741 | status: open | formalized: yes
+- [#234](https://www.erdosproblems.com/234) | number theory, primes | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#236](https://www.erdosproblems.com/236) | number theory, primes | prize: no | OEIS: A039669, A109925 | status: open | formalized: yes
+- [#238](https://www.erdosproblems.com/238) | number theory, primes | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#242](https://www.erdosproblems.com/242) | number theory, unit fractions | prize: no | OEIS: A073101, A075245, A075246, A075247, A075248, A287116 | status: falsifiable | formalized: yes
+- [#243](https://www.erdosproblems.com/243) | number theory, irrationality | prize: no | OEIS: A000058 | status: open | formalized: yes
+- [#244](https://www.erdosproblems.com/244) | number theory, primes | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#247](https://www.erdosproblems.com/247) | number theory, irrationality | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#249](https://www.erdosproblems.com/249) | number theory, irrationality | prize: no | OEIS: A256936 | status: open | formalized: yes
+- [#251](https://www.erdosproblems.com/251) | number theory, irrationality | prize: no | OEIS: A098990 | status: open | formalized: yes
+- [#252](https://www.erdosproblems.com/252) | number theory, irrationality | prize: no | OEIS: A227988, A227989, A307036, A359060, possible | status: open (Lean) | formalized: yes
+- [#254](https://www.erdosproblems.com/254) | number theory | prize: no | OEIS: N/A | status: open (Lean) | formalized: yes
+- [#261](https://www.erdosproblems.com/261) | number theory | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#273](https://www.erdosproblems.com/273) | number theory, covering systems | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#276](https://www.erdosproblems.com/276) | number theory, covering systems | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#278](https://www.erdosproblems.com/278) | number theory, covering systems | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#279](https://www.erdosproblems.com/279) | number theory, covering systems, primes | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#282](https://www.erdosproblems.com/282) | number theory, unit fractions | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#287](https://www.erdosproblems.com/287) | number theory, unit fractions | prize: no | OEIS: N/A | status: falsifiable | formalized: yes
+- [#288](https://www.erdosproblems.com/288) | number theory, unit fractions | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#289](https://www.erdosproblems.com/289) | number theory, unit fractions | prize: no | OEIS: N/A | status: open (Lean) | formalized: yes
+- [#291](https://www.erdosproblems.com/291) | number theory, unit fractions | prize: no | OEIS: A110566 | status: open | formalized: yes
+- [#295](https://www.erdosproblems.com/295) | number theory, unit fractions | prize: no | OEIS: A192881 | status: open | formalized: yes
+- [#301](https://www.erdosproblems.com/301) | number theory, unit fractions | prize: no | OEIS: A390394 | status: open | formalized: no
+- [#302](https://www.erdosproblems.com/302) | number theory, unit fractions | prize: no | OEIS: A390395 | status: open | formalized: yes
+- [#306](https://www.erdosproblems.com/306) | number theory, unit fractions | prize: no | OEIS: N/A | status: open (Lean) | formalized: yes
+
+## Covering Systems, Unit/Egyptian Fractions & Diophantine Equations — 28 matches
+
+- [#7](https://www.erdosproblems.com/7) | number theory, covering systems | prize: $25 | OEIS: A399152 | status: verifiable | formalized: yes
+- [#148](https://www.erdosproblems.com/148) | number theory, unit fractions | prize: no | OEIS: A076393, A006585 | status: open | formalized: yes
+- [#203](https://www.erdosproblems.com/203) | primes, covering systems | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#242](https://www.erdosproblems.com/242) | number theory, unit fractions | prize: no | OEIS: A073101, A075245, A075246, A075247, A075248, A287116 | status: falsifiable | formalized: yes
+- [#273](https://www.erdosproblems.com/273) | number theory, covering systems | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#274](https://www.erdosproblems.com/274) | group theory, covering systems | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#276](https://www.erdosproblems.com/276) | number theory, covering systems | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#278](https://www.erdosproblems.com/278) | number theory, covering systems | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#279](https://www.erdosproblems.com/279) | number theory, covering systems, primes | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#282](https://www.erdosproblems.com/282) | number theory, unit fractions | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#287](https://www.erdosproblems.com/287) | number theory, unit fractions | prize: no | OEIS: N/A | status: falsifiable | formalized: yes
+- [#288](https://www.erdosproblems.com/288) | number theory, unit fractions | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#289](https://www.erdosproblems.com/289) | number theory, unit fractions | prize: no | OEIS: N/A | status: open (Lean) | formalized: yes
+- [#291](https://www.erdosproblems.com/291) | number theory, unit fractions | prize: no | OEIS: A110566 | status: open | formalized: yes
+- [#295](https://www.erdosproblems.com/295) | number theory, unit fractions | prize: no | OEIS: A192881 | status: open | formalized: yes
+- [#301](https://www.erdosproblems.com/301) | number theory, unit fractions | prize: no | OEIS: A390394 | status: open | formalized: no
+- [#302](https://www.erdosproblems.com/302) | number theory, unit fractions | prize: no | OEIS: A390395 | status: open | formalized: yes
+- [#306](https://www.erdosproblems.com/306) | number theory, unit fractions | prize: no | OEIS: N/A | status: open (Lean) | formalized: yes
+- [#307](https://www.erdosproblems.com/307) | number theory, unit fractions | prize: no | OEIS: N/A | status: verifiable | formalized: yes
+- [#311](https://www.erdosproblems.com/311) | number theory, unit fractions | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#312](https://www.erdosproblems.com/312) | number theory, unit fractions | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#313](https://www.erdosproblems.com/313) | number theory, unit fractions | prize: no | OEIS: A054377 | status: open | formalized: yes
+- [#317](https://www.erdosproblems.com/317) | number theory, unit fractions | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#319](https://www.erdosproblems.com/319) | number theory, unit fractions | prize: no | OEIS: A402839 | status: open | formalized: yes
+- [#327](https://www.erdosproblems.com/327) | number theory, unit fractions | prize: no | OEIS: A384927, A398582, A398691 | status: open | formalized: yes
+- [#1113](https://www.erdosproblems.com/1113) | number theory, covering systems | prize: no | OEIS: A076336 | status: open | formalized: yes
+- [#1188](https://www.erdosproblems.com/1188) | number theory, covering systems | prize: no | OEIS: possible | status: open (Lean) | formalized: yes
+- [#1189](https://www.erdosproblems.com/1189) | number theory, covering systems | prize: no | OEIS: possible | status: open | formalized: yes
+
+## Sidon / B_h Sets, Additive Bases, Turán/Ramsey & Extremal Hypergraphs / LP-Delsarte — 225 matches
+
+- [#161](https://www.erdosproblems.com/161) | combinatorics, ramsey theory, discrepancy, hypergraphs | prize: $500 | OEIS: N/A | status: open | formalized: yes
+- [#562](https://www.erdosproblems.com/562) | graph theory, ramsey theory, hypergraphs | prize: no | OEIS: possible | status: open | formalized: yes
+- [#563](https://www.erdosproblems.com/563) | graph theory, ramsey theory, hypergraphs | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#564](https://www.erdosproblems.com/564) | graph theory, ramsey theory, hypergraphs | prize: $500 | OEIS: possible | status: open | formalized: yes
+- [#1194](https://www.erdosproblems.com/1194) | additive combinatorics, additive basis, sidon sets | prize: no | OEIS: possible | status: open | formalized: yes
+- [#30](https://www.erdosproblems.com/30) | number theory, sidon sets, additive combinatorics | prize: $1000 | OEIS: A143824, A227590, A003022 | status: open | formalized: yes
+- [#39](https://www.erdosproblems.com/39) | number theory, sidon sets, additive combinatorics | prize: $500 | OEIS: N/A | status: open | formalized: yes
+- [#41](https://www.erdosproblems.com/41) | number theory, sidon sets, additive combinatorics | prize: $500 | OEIS: N/A | status: open | formalized: yes
+- [#44](https://www.erdosproblems.com/44) | number theory, sidon sets, additive combinatorics | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#70](https://www.erdosproblems.com/70) | graph theory, ramsey theory, set theory | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#77](https://www.erdosproblems.com/77) | graph theory, ramsey theory | prize: $250 | OEIS: A059442 | status: open | formalized: yes
+- [#78](https://www.erdosproblems.com/78) | graph theory, ramsey theory | prize: $100 | OEIS: A059442 | status: open | formalized: yes
+- [#80](https://www.erdosproblems.com/80) | graph theory, ramsey theory | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#85](https://www.erdosproblems.com/85) | graph theory, ramsey theory | prize: no | OEIS: A006672, possible | status: open | formalized: yes
+- [#87](https://www.erdosproblems.com/87) | graph theory, ramsey theory | prize: no | OEIS: A059442, possible | status: open | formalized: yes
+- [#112](https://www.erdosproblems.com/112) | graph theory, ramsey theory | prize: no | OEIS: A403296, possible | status: open | formalized: yes
+- [#129](https://www.erdosproblems.com/129) | graph theory, ramsey theory | prize: no | OEIS: possible | status: open | formalized: no
+- [#155](https://www.erdosproblems.com/155) | additive combinatorics, sidon sets | prize: no | OEIS: A143824, A227590, A003022 | status: open | formalized: yes
+- [#159](https://www.erdosproblems.com/159) | graph theory, ramsey theory | prize: $100 | OEIS: A403258 | status: open | formalized: yes
+- [#162](https://www.erdosproblems.com/162) | combinatorics, ramsey theory, discrepancy | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#165](https://www.erdosproblems.com/165) | graph theory, ramsey theory | prize: $250 | OEIS: A000791 | status: open | formalized: yes
+- [#172](https://www.erdosproblems.com/172) | additive combinatorics, ramsey theory | prize: no | OEIS: N/A | status: open (Lean) | formalized: yes
+- [#181](https://www.erdosproblems.com/181) | graph theory, ramsey theory | prize: no | OEIS: possible | status: open (Lean) | formalized: yes
+- [#187](https://www.erdosproblems.com/187) | additive combinatorics, ramsey theory, arithmetic progressions | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#241](https://www.erdosproblems.com/241) | additive combinatorics, sidon sets | prize: $100 | OEIS: A387704 | status: open | formalized: yes
+- [#340](https://www.erdosproblems.com/340) | number theory, additive combinatorics, sidon sets | prize: no | OEIS: A080200, A005282, A394212 | status: open | formalized: yes
+- [#483](https://www.erdosproblems.com/483) | number theory, additive combinatorics, ramsey theory | prize: no | OEIS: A030126 | status: open | formalized: yes
+- [#500](https://www.erdosproblems.com/500) | graph theory, hypergraphs, turan number | prize: $500 | OEIS: A140462 | status: open | formalized: yes
+- [#544](https://www.erdosproblems.com/544) | graph theory, ramsey theory | prize: no | OEIS: A000791 | status: open | formalized: yes
+- [#545](https://www.erdosproblems.com/545) | graph theory, ramsey theory | prize: no | OEIS: A059442, possible | status: open | formalized: yes
+- [#550](https://www.erdosproblems.com/550) | graph theory, ramsey theory | prize: no | OEIS: N/A | status: open (Lean) | formalized: yes
+- [#552](https://www.erdosproblems.com/552) | graph theory, ramsey theory | prize: $100 | OEIS: A006672 | status: open | formalized: yes
+- [#554](https://www.erdosproblems.com/554) | graph theory, ramsey theory | prize: no | OEIS: A003323 | status: open | formalized: yes
+- [#555](https://www.erdosproblems.com/555) | graph theory, ramsey theory | prize: no | OEIS: A389313, possible | status: open | formalized: yes
+- [#558](https://www.erdosproblems.com/558) | graph theory, ramsey theory | prize: no | OEIS: possible | status: open | formalized: yes
+- [#560](https://www.erdosproblems.com/560) | graph theory, ramsey theory | prize: no | OEIS: possible | status: open | formalized: yes
+- [#561](https://www.erdosproblems.com/561) | graph theory, ramsey theory | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#566](https://www.erdosproblems.com/566) | graph theory, ramsey theory | prize: no | OEIS: N/A | status: open (Lean) | formalized: yes
+- [#567](https://www.erdosproblems.com/567) | graph theory, ramsey theory | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#568](https://www.erdosproblems.com/568) | graph theory, ramsey theory | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#569](https://www.erdosproblems.com/569) | graph theory, ramsey theory | prize: no | OEIS: N/A | status: open (Lean) | formalized: yes
+- [#593](https://www.erdosproblems.com/593) | set theory, graph theory, hypergraphs, chromatic number | prize: $500 | OEIS: N/A | status: open | formalized: yes
+- [#596](https://www.erdosproblems.com/596) | graph theory, ramsey theory, set theory | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#597](https://www.erdosproblems.com/597) | graph theory, ramsey theory, set theory | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#609](https://www.erdosproblems.com/609) | graph theory, ramsey theory | prize: no | OEIS: possible | status: open | formalized: yes
+- [#638](https://www.erdosproblems.com/638) | graph theory, ramsey theory | prize: no | OEIS: N/A | status: open | formalized: no
+- [#643](https://www.erdosproblems.com/643) | graph theory, hypergraphs | prize: no | OEIS: A006855, possible | status: open (Lean) | formalized: yes
+- [#667](https://www.erdosproblems.com/667) | graph theory, ramsey theory | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#712](https://www.erdosproblems.com/712) | graph theory, turan number, hypergraphs | prize: $500 | OEIS: possible | status: open | formalized: yes
+- [#719](https://www.erdosproblems.com/719) | graph theory, hypergraphs | prize: no | OEIS: possible | status: open | formalized: yes
+- [#809](https://www.erdosproblems.com/809) | graph theory, ramsey theory | prize: no | OEIS: possible | status: open (Lean) | formalized: yes
+- [#810](https://www.erdosproblems.com/810) | graph theory, ramsey theory | prize: no | OEIS: possible | status: open | formalized: yes
+- [#811](https://www.erdosproblems.com/811) | graph theory, ramsey theory | prize: no | OEIS: possible | status: open | formalized: yes
+- [#812](https://www.erdosproblems.com/812) | graph theory, ramsey theory | prize: no | OEIS: A059442 | status: open | formalized: yes
+- [#835](https://www.erdosproblems.com/835) | graph theory, hypergraphs | prize: no | OEIS: N/A | status: verifiable | formalized: yes
+- [#836](https://www.erdosproblems.com/836) | graph theory, hypergraphs, chromatic number | prize: no | OEIS: N/A | status: open (Lean) | formalized: yes
+- [#837](https://www.erdosproblems.com/837) | graph theory, hypergraphs | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#840](https://www.erdosproblems.com/840) | additive combinatorics, sidon sets | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#864](https://www.erdosproblems.com/864) | number theory, sidon sets, additive combinatorics | prize: no | OEIS: A389182 | status: open | formalized: yes
+- [#901](https://www.erdosproblems.com/901) | combinatorics, hypergraphs | prize: no | OEIS: A392185 | status: open | formalized: yes
+- [#911](https://www.erdosproblems.com/911) | graph theory, ramsey theory | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#1020](https://www.erdosproblems.com/1020) | graph theory, hypergraphs | prize: no | OEIS: N/A | status: falsifiable | formalized: yes
+- [#1029](https://www.erdosproblems.com/1029) | graph theory, ramsey theory | prize: $100 | OEIS: A059442 | status: open | formalized: yes
+- [#1030](https://www.erdosproblems.com/1030) | graph theory, ramsey theory | prize: no | OEIS: A000791, A059442 | status: open | formalized: yes
+- [#1145](https://www.erdosproblems.com/1145) | additive combinatorics, additive basis | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#1178](https://www.erdosproblems.com/1178) | graph theory, hypergraphs | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#1182](https://www.erdosproblems.com/1182) | graph theory, ramsey theory | prize: no | OEIS: A403237, A403238 | status: open (Lean) | formalized: yes
+- [#1183](https://www.erdosproblems.com/1183) | combinatorics, ramsey theory | prize: no | OEIS: possible | status: open | formalized: yes
+- [#1191](https://www.erdosproblems.com/1191) | additive combinatorics, sidon sets | prize: $1000 | OEIS: possible | status: open | formalized: yes
+- [#1192](https://www.erdosproblems.com/1192) | additive combinatorics, additive basis | prize: no | OEIS: possible | status: open | formalized: yes
+- [#1199](https://www.erdosproblems.com/1199) | additive combinatorics, ramsey theory | prize: no | OEIS: possible | status: open | formalized: yes
+- [#3](https://www.erdosproblems.com/3) | number theory, additive combinatorics, arithmetic progressions | prize: $5000 | OEIS: A003002, A003003, A003004, A003005 | status: open (Lean) | formalized: yes
+- [#9](https://www.erdosproblems.com/9) | number theory, additive basis, primes | prize: no | OEIS: A006286 | status: open | formalized: yes
+- [#10](https://www.erdosproblems.com/10) | number theory, additive basis, primes | prize: no | OEIS: A387053 | status: open | formalized: yes
+- [#11](https://www.erdosproblems.com/11) | number theory, additive basis | prize: no | OEIS: A001220, A377587 | status: open | formalized: yes
+- [#20](https://www.erdosproblems.com/20) | combinatorics | prize: $1000 | OEIS: A332077 | status: open | formalized: yes
+- [#23](https://www.erdosproblems.com/23) | graph theory | prize: no | OEIS: A389646, A387954 | status: falsifiable | formalized: yes
+- [#28](https://www.erdosproblems.com/28) | number theory, additive basis | prize: $500 | OEIS: N/A | status: open | formalized: yes
+- [#32](https://www.erdosproblems.com/32) | number theory, additive basis | prize: $50 | OEIS: N/A | status: open | formalized: yes
+- [#33](https://www.erdosproblems.com/33) | number theory, additive basis | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#36](https://www.erdosproblems.com/36) | number theory, additive combinatorics | prize: no | OEIS: A393584, possible | status: open | formalized: yes
+- [#40](https://www.erdosproblems.com/40) | number theory, additive basis | prize: $500 | OEIS: N/A | status: open | formalized: yes
+- [#52](https://www.erdosproblems.com/52) | number theory, additive combinatorics | prize: $250 | OEIS: A263996 | status: open | formalized: yes
+- [#60](https://www.erdosproblems.com/60) | graph theory, cycles | prize: no | OEIS: A006855 | status: open | formalized: yes
+- [#61](https://www.erdosproblems.com/61) | graph theory | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#62](https://www.erdosproblems.com/62) | graph theory | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#64](https://www.erdosproblems.com/64) | graph theory, cycles | prize: $1000 | OEIS: N/A | status: falsifiable | formalized: yes
+- [#65](https://www.erdosproblems.com/65) | graph theory, cycles | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#66](https://www.erdosproblems.com/66) | number theory, additive basis | prize: $500 | OEIS: N/A | status: open | formalized: yes
+- [#75](https://www.erdosproblems.com/75) | graph theory, chromatic number | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#82](https://www.erdosproblems.com/82) | graph theory | prize: no | OEIS: A120414, A390256, A390257, A390919, A392636, A394400, A394462, A394539, A394563, A394564, A394573, A394574, A394930, A394933 | status: open | formalized: yes
+- [#84](https://www.erdosproblems.com/84) | graph theory, cycles | prize: no | OEIS: A399654 | status: open | formalized: no
+- [#86](https://www.erdosproblems.com/86) | graph theory | prize: $100 | OEIS: A245762 | status: open | formalized: yes
+- [#111](https://www.erdosproblems.com/111) | graph theory, chromatic number, set theory | prize: no | OEIS: N/A | status: open (Lean) | formalized: yes
+- [#120](https://www.erdosproblems.com/120) | combinatorics | prize: $100 | OEIS: N/A | status: open | formalized: yes
+- [#128](https://www.erdosproblems.com/128) | graph theory | prize: $250 | OEIS: N/A | status: falsifiable | formalized: yes
+- [#130](https://www.erdosproblems.com/130) | graph theory, chromatic number | prize: no | OEIS: N/A | status: open (Lean) | formalized: yes
+- [#138](https://www.erdosproblems.com/138) | additive combinatorics | prize: $500 | OEIS: A005346 | status: open (Lean) | formalized: yes
+- [#141](https://www.erdosproblems.com/141) | additive combinatorics, primes, arithmetic progressions | prize: no | OEIS: A006560 | status: open | formalized: yes
+- [#142](https://www.erdosproblems.com/142) | additive combinatorics, arithmetic progressions | prize: $10000 | OEIS: A003002, A003003, A003004, A003005 | status: open | formalized: yes
+
+## Polynomials, Roots, Equidistribution & Harmonic/Spectral Analysis — 45 matches
+
+- [#114](https://www.erdosproblems.com/114) | polynomials, analysis | prize: $250 | OEIS: N/A | status: falsifiable | formalized: yes
+- [#509](https://www.erdosproblems.com/509) | analysis, polynomials | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#521](https://www.erdosproblems.com/521) | analysis, polynomials, probability | prize: no | OEIS: N/A | status: open (Lean) | formalized: yes
+- [#522](https://www.erdosproblems.com/522) | analysis, polynomials, probability | prize: no | OEIS: N/A | status: open (Lean) | formalized: yes
+- [#524](https://www.erdosproblems.com/524) | analysis, probability, polynomials | prize: no | OEIS: N/A | status: open (Lean) | formalized: yes
+- [#1039](https://www.erdosproblems.com/1039) | analysis, polynomials | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#1041](https://www.erdosproblems.com/1041) | analysis, polynomials | prize: no | OEIS: N/A | status: falsifiable (Lean) | formalized: yes
+- [#1131](https://www.erdosproblems.com/1131) | analysis, polynomials | prize: no | OEIS: N/A | status: open | formalized: no
+- [#1132](https://www.erdosproblems.com/1132) | analysis, polynomials | prize: no | OEIS: N/A | status: open (Lean) | formalized: yes
+- [#1133](https://www.erdosproblems.com/1133) | analysis, polynomials | prize: no | OEIS: N/A | status: open (Lean) | formalized: yes
+- [#1150](https://www.erdosproblems.com/1150) | analysis, polynomials | prize: no | OEIS: N/A | status: open (Lean) | formalized: yes
+- [#1151](https://www.erdosproblems.com/1151) | analysis, polynomials | prize: no | OEIS: N/A | status: open | formalized: no
+- [#1152](https://www.erdosproblems.com/1152) | analysis, polynomials | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#68](https://www.erdosproblems.com/68) | number theory, irrationality | prize: no | OEIS: A331373 | status: open | formalized: yes
+- [#243](https://www.erdosproblems.com/243) | number theory, irrationality | prize: no | OEIS: A000058 | status: open | formalized: yes
+- [#247](https://www.erdosproblems.com/247) | number theory, irrationality | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#249](https://www.erdosproblems.com/249) | number theory, irrationality | prize: no | OEIS: A256936 | status: open | formalized: yes
+- [#251](https://www.erdosproblems.com/251) | number theory, irrationality | prize: no | OEIS: A098990 | status: open | formalized: yes
+- [#252](https://www.erdosproblems.com/252) | number theory, irrationality | prize: no | OEIS: A227988, A227989, A307036, A359060, possible | status: open (Lean) | formalized: yes
+- [#256](https://www.erdosproblems.com/256) | analysis | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#257](https://www.erdosproblems.com/257) | irrationality | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#260](https://www.erdosproblems.com/260) | irrationality | prize: no | OEIS: N/A | status: open (Lean) | formalized: yes
+- [#263](https://www.erdosproblems.com/263) | irrationality | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#264](https://www.erdosproblems.com/264) | irrationality | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#265](https://www.erdosproblems.com/265) | irrationality | prize: no | OEIS: N/A | status: open | formalized: no
+- [#267](https://www.erdosproblems.com/267) | irrationality | prize: no | OEIS: N/A | status: open (Lean) | formalized: yes
+- [#269](https://www.erdosproblems.com/269) | irrationality | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#510](https://www.erdosproblems.com/510) | analysis | prize: no | OEIS: N/A | status: open (Lean) | formalized: yes
+- [#513](https://www.erdosproblems.com/513) | analysis | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#514](https://www.erdosproblems.com/514) | analysis | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#517](https://www.erdosproblems.com/517) | analysis | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#671](https://www.erdosproblems.com/671) | analysis | prize: $250 | OEIS: N/A | status: open | formalized: no
+- [#906](https://www.erdosproblems.com/906) | analysis, iterated functions | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#973](https://www.erdosproblems.com/973) | analysis | prize: no | OEIS: N/A | status: open (Lean) | formalized: yes
+- [#975](https://www.erdosproblems.com/975) | number theory, divisors, polynomials | prize: no | OEIS: A147807, possible | status: open | formalized: yes
+- [#995](https://www.erdosproblems.com/995) | analysis, discrepancy | prize: no | OEIS: N/A | status: open (Lean) | formalized: yes
+- [#996](https://www.erdosproblems.com/996) | analysis | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#1002](https://www.erdosproblems.com/1002) | analysis, diophantine approximation | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#1038](https://www.erdosproblems.com/1038) | analysis | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#1040](https://www.erdosproblems.com/1040) | analysis | prize: no | OEIS: N/A | status: open | formalized: no
+- [#1045](https://www.erdosproblems.com/1045) | analysis | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#1049](https://www.erdosproblems.com/1049) | irrationality | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#1117](https://www.erdosproblems.com/1117) | analysis | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#1120](https://www.erdosproblems.com/1120) | analysis | prize: no | OEIS: N/A | status: open | formalized: yes
+- [#1221](https://www.erdosproblems.com/1221) | analysis, distribution | prize: no | OEIS: N/A | status: open | formalized: yes
+
+## Existing Local Foundation-0 / Collaborator Overlap Check
+
+- `cartography/frontier_portals.md` Portal 272: prior #881 k=2 and #1139 work, and teorth / Lean inventories. Portal 322: #142 atlas. Check exact statements and status before reuse.
+- `cartography/CONVERGENCE_WEAVES.md`: Erdős–Straus computational work; #935, #367 and #373 references. These are leads, not independent verification of solutions.
+- GitHub organization issue search results: `scratch/erdos_portal/github_overlap.tsv`. Search coverage is limited to indexed issues and PRs, not all source files; absence is not evidence of no overlap.

@@ -1,0 +1,176 @@
+diff --git i/tools/compile_aletheia_corpus.py w/tools/compile_aletheia_corpus.py
+index 436856a76..66ad101d1 100755
+--- i/tools/compile_aletheia_corpus.py
++++ w/tools/compile_aletheia_corpus.py
+@@ -78,6 +78,8 @@ EXCLUDED_DIR_NAMES: frozenset[str] = frozenset({
+     "node_modules",
+     "__pycache__",
+     ".venv",
++    "venv",
++    "site-packages",
+     "target",
+     "repos",
+     "private-publish",
+@@ -1114,64 +1116,77 @@ def scrub_bytes(
+     redacted_counts: dict[str, int] = {}
+     benign_counts: dict[str, int] = {}
+     buf = data
+-    low_buf: bytes | None = None
+ 
+-    for rule in rules:
+-        if rule.any_needles_ci:
+-            if low_buf is None:
+-                low_buf = buf.lower()
+-            if not any(n in low_buf for n in rule.any_needles_ci):
++    for pass_idx in range(16):
++        pass_redacted: dict[str, int] = {}
++        pass_benign: dict[str, int] = {}
++        low_buf: bytes | None = None
++
++        for rule in rules:
++            if rule.any_needles_ci:
++                if low_buf is None:
++                    low_buf = buf.lower()
++                if not any(n in low_buf for n in rule.any_needles_ci):
++                    continue
++            elif rule.needle and rule.needle not in buf:
+                 continue
+-        elif rule.needle and rule.needle not in buf:
+-            continue
+-        tag = f"[REDACTED_SECRET:{rule.kind}]".encode("ascii")
++            tag = f"[REDACTED_SECRET:{rule.kind}]".encode("ascii")
+ 
+-        def _make_sub(r: ScrubRule, repl_tag: bytes) -> Any:
+-            def _repl(m: re.Match[bytes]) -> bytes:
+-                if r.left_word_boundary and _has_left_word_blocker(buf, m.start()):
+-                    return m.group(0)
+-                if r.mode == "replace_all":
+-                    redacted_counts[r.kind] = redacted_counts.get(r.kind, 0) + 1
+-                    return repl_tag
+-                if r.mode == "url_creds":
+-                    redacted_counts[r.kind] = redacted_counts.get(r.kind, 0) + 1
+-                    return m.group(1) + repl_tag + m.group(3)
+-                if r.mode == "auth_header":
+-                    tok = m.group(2)
+-                    if tok.startswith(b"[REDACTED_SECRET:") or _is_placeholder_value(tok):
+-                        benign_counts[r.kind] = benign_counts.get(r.kind, 0) + 1
++            def _make_sub(r: ScrubRule, repl_tag: bytes) -> Any:
++                def _repl(m: re.Match[bytes]) -> bytes:
++                    if r.left_word_boundary and _has_left_word_blocker(buf, m.start()):
+                         return m.group(0)
+-                    redacted_counts[r.kind] = redacted_counts.get(r.kind, 0) + 1
+-                    return m.group(1) + repl_tag
+-                if r.mode == "bearer":
+-                    tok = m.group(2)
+-                    if _is_benign_bearer_token(tok):
+-                        benign_counts[r.kind] = benign_counts.get(r.kind, 0) + 1
+-                        return m.group(0)
+-                    redacted_counts[r.kind] = redacted_counts.get(r.kind, 0) + 1
+-                    return m.group(1) + repl_tag
+-                if r.mode == "cookie":
+-                    val = m.group(2)
+-                    if val.startswith(b"[REDACTED_SECRET:") or _is_placeholder_value(val):
+-                        benign_counts[r.kind] = benign_counts.get(r.kind, 0) + 1
+-                        return m.group(0)
+-                    redacted_counts[r.kind] = redacted_counts.get(r.kind, 0) + 1
+-                    return m.group(1) + repl_tag
+-                if r.mode == "env_assign":
+-                    val = m.group(2)
+-                    if _is_placeholder_value(val):
+-                        benign_counts[r.kind] = benign_counts.get(r.kind, 0) + 1
+-                        return m.group(0)
+-                    redacted_counts[r.kind] = redacted_counts.get(r.kind, 0) + 1
+-                    return m.group(1) + repl_tag + m.group(3)
+-                raise CorpusCompileError("UNKNOWN_SCRUB_MODE", f"unknown scrub mode {r.mode!r}")
++                    if r.mode == "replace_all":
++                        pass_redacted[r.kind] = pass_redacted.get(r.kind, 0) + 1
++                        return repl_tag
++                    if r.mode == "url_creds":
++                        pass_redacted[r.kind] = pass_redacted.get(r.kind, 0) + 1
++                        return m.group(1) + repl_tag + m.group(3)
++                    if r.mode == "auth_header":
++                        tok = m.group(2)
++                        if tok.startswith(b"[REDACTED_SECRET:") or _is_placeholder_value(tok):
++                            pass_benign[r.kind] = pass_benign.get(r.kind, 0) + 1
++                            return m.group(0)
++                        pass_redacted[r.kind] = pass_redacted.get(r.kind, 0) + 1
++                        return m.group(1) + repl_tag
++                    if r.mode == "bearer":
++                        tok = m.group(2)
++                        if _is_benign_bearer_token(tok):
++                            pass_benign[r.kind] = pass_benign.get(r.kind, 0) + 1
++                            return m.group(0)
++                        pass_redacted[r.kind] = pass_redacted.get(r.kind, 0) + 1
++                        return m.group(1) + repl_tag
++                    if r.mode == "cookie":
++                        val = m.group(2)
++                        if val.startswith(b"[REDACTED_SECRET:") or _is_placeholder_value(val):
++                            pass_benign[r.kind] = pass_benign.get(r.kind, 0) + 1
++                            return m.group(0)
++                        pass_redacted[r.kind] = pass_redacted.get(r.kind, 0) + 1
++                        return m.group(1) + repl_tag
++                    if r.mode == "env_assign":
++                        val = m.group(2)
++                        if _is_placeholder_value(val):
++                            pass_benign[r.kind] = pass_benign.get(r.kind, 0) + 1
++                            return m.group(0)
++                        pass_redacted[r.kind] = pass_redacted.get(r.kind, 0) + 1
++                        return m.group(1) + repl_tag + m.group(3)
++                    raise CorpusCompileError("UNKNOWN_SCRUB_MODE", f"unknown scrub mode {r.mode!r}")
+ 
+-            return _repl
++                return _repl
+ 
+-        new_buf = rule.pattern.sub(_make_sub(rule, tag), buf)
+-        if new_buf is not buf:
+-            buf = new_buf
+-            low_buf = None
++            new_buf = rule.pattern.sub(_make_sub(rule, tag), buf)
++            if new_buf is not buf:
++                buf = new_buf
++                low_buf = None
++
++        for kind, cnt in pass_redacted.items():
++            redacted_counts[kind] = redacted_counts.get(kind, 0) + cnt
++        if pass_idx == 0:
++            benign_counts = pass_benign
++        if not pass_redacted:
++            break
++    else:
++        raise CorpusCompileError("SCRUB_NOT_CONVERGED", "scrubber did not converge within 16 passes")
+ 
+     return buf, redacted_counts, benign_counts
+ 
+@@ -1324,6 +1339,15 @@ class CorpusBuilder:
+     ) -> list[CompiledFileRecord]:
+         scrubbed, red_counts, ben_counts = scrub_bytes(raw, self.rules)
+ 
++        if find_pass107_privacy_leaks(scrubbed):
++            try:
++                scrubbed = _scrub_pass107_privacy_tokens(scrubbed.decode("utf-8")).encode("utf-8")
++            except UnicodeDecodeError as exc:
++                raise CorpusCompileError(
++                    "UNSCRUBBABLE_PRIVACY_LEAK",
++                    f"{rel_path}: non-UTF-8 pass107 privacy leak",
++                ) from exc
++
+         if validate_json_kind == "json":
+             validate_json_bytes(scrubbed, rel_path)
+         elif validate_json_kind == "jsonl":
+@@ -2677,6 +2701,16 @@ def run_self_test() -> dict[str, Any]:
+         f"expected {len(priv_samples)} private_org_ref redactions, got {red.get('private_org_ref', 0)}",
+     )
+ 
++    chained_home = "'" + "/" + "home/alex" + "/" + "home/guido/datafile.txt'"
++    chained_scrubbed, chained_red, _ = scrub_bytes(chained_home.encode("utf-8"), rules)
++    require_ok(
++        independent_post_scrub_scan(chained_scrubbed, rules) == []
++        and ("/" + "home/").encode("ascii") not in chained_scrubbed
++        and chained_red.get("unix_home_path", 0) == 2,
++        "SELF_TEST_CHAINED_HOME_LEAK",
++        f"chained home path survived scrub: {chained_scrubbed!r}",
++    )
++
+     # Idempotency check
+     scrubbed2, red2, _ = scrub_bytes(scrubbed, rules)
+     require_ok(scrubbed2 == scrubbed and sum(red2.values()) == 0, "SELF_TEST_NOT_IDEMPOTENT", "scrub not idempotent")

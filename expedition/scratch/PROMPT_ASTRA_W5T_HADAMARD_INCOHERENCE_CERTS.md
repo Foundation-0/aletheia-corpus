@@ -1,0 +1,46 @@
+You are an autonomous frontier-ML-systems & exact-verification research engineer building a brand-new standalone public repository for `Moissanite-Labs`:
+
+- **Target Directory:** `[REDACTED_SECRET:unix_home_path]/Projects/astra-w5t-hadamard-incoherence-certs`
+- **Target GitHub Repo (local init only — DO NOT push, DO NOT create remote, DO NOT call `gh`):** `Moissanite-Labs/hadamard-incoherence-certs`
+- **License:** Apache-2.0 (`LICENSE` file with copyright `Moissanite-Labs Contributors`, 2026)
+
+### Mission — Exact Hadamard / Paley Incoherence, Outlier & Product-Kurtosis Contraction, Dual-Spike Constructive-Interference Obstruction & AVX-512F Exact Integer FWHT Certifier
+Build an exact, zero-float-verification, zero-external-dependency (`stdlib` Python `int`/`fractions.Fraction` + standalone C11 checked `__int128` + AVX-512F exact integer Fast Walsh–Hadamard Transform kernel) certificate engine for the algebraic foundations of incoherent quantization rotations (QuaRot / QuIP# / SpinQuant / sub-2-bit MLP `down_proj` outlier suppression):
+
+1. **Exact Sylvester ($2^k$) & Paley ($12, 20, 28$) Hadamard Matrix Orthogonality & Inner-Product Invariance Certificates:**
+   - Exact integer Hadamard matrices $H_n \in \{-1, +1\}^{n \times n}$ for Sylvester dimensions $n \in \{2, 4, 8, 16, 32, 64, 128, 256\}$ AND **non-power-of-two Paley constructions** $n \in \{12, 20, 28\}$ (crucial for real LLM dimensions like `1536 = 12 × 128`, `2560 = 20 × 128`, `3584 = 28 × 128` via Kronecker product $H_{12} \otimes H_{128}$!):
+     - Certify **exact orthogonality** $H_n^\top H_n = n I_n$ and **exact bilinear invariance** $(H_n x)^\top (H_n y) = n (x^\top y)$ identically over $\mathbb{Z}$ (zero floats, zero rounding loss!).
+     - Certify **exact Sylvester FWHT butterfly factorization** ($O(n \log n)$ steps) produces **byte-for-byte identical integers** to the naive $O(n^2)$ matrix-vector product $H_n x$ across ALL dimensions $n \in \{2, 4, 8, \dots, 256\}$ and random-sign diagonal lifts $H_n D x$ ($D = \operatorname{diag}(s_i), s_i \in \{\pm 1\}$)!
+     - Certify **exact Kronecker block-rotation invariance** $(H_p \otimes H_{2^k})^\top (H_p \otimes H_{2^k}) = (p \cdot 2^k) I$ for realistic LLM hidden widths (`192 = 12×16`, `384 = 12×32`, `1536 = 12×128`)!
+
+2. **Exact Worst-Case Coherence ($\mu = n \|y\|_\infty^2 / \|y\|_2^2$) & 4th-Moment Kurtosis ($\kappa = n \|y\|_4^4 / \|y\|_2^4$) Contraction Certificates:**
+   - Define exact rational squared coherence $\mu(y) = \frac{n \|y\|_\infty^2}{\|y\|_2^2} \in [1, n] \cap \mathbb{Q}$ and exact rational kurtosis $\kappa(y) = \frac{n \|y\|_4^4}{\|y\|_2^4} \in [1, n] \cap \mathbb{Q}$ (cleared cleanly over $\mathbb{Q}$, zero floats!):
+     - **1-Spike Heavy-Tail Annihilation Witness (MLP `down_proj` Single Outlier):** for a canonical spike $e_0 = (1, 0, \dots, 0)^\top \in \mathbb{Z}^n$ (initial coherence $\mu = n$, initial kurtosis $\kappa = n$), certify that $y = H_n e_0$ has **exact flat coherence $\mu(y) = 1$ AND exact minimal kurtosis $\kappa(y) = 1$** (`n×` contraction — e.g. `256 → 1` at $n = 256$!).
+     - **SwiGLU Product-Kurtosis Heavy-Tail Witness (Modeling Extreme `down_proj` Outliers, $\kappa \approx 180+$):** construct an exact integer sparse-heavy-tail activation/weight vector at $n = 256$ with exact rational initial kurtosis $\kappa(x) > 180$ (e.g. a sharp 1-dominant + small-tail channel vector modeling a high-kurtosis `down_proj` input!) and certify that a single exact signed Hadamard rotation $y = H_{256} D x$ collapses exact rational kurtosis from **`>180` down to `< 3.5`** and cuts uniform int2/int4 quantization MSE by **`> 20×`** in exact $\mathbb{Q}$!
+     - **Exact Dual-Spike / Walsh-Aligned Constructive-Interference Obstruction (Why Deterministic $H_n$ Alone Can FAIL!):** prove via explicit exact integer witness that if an unrandomized vector $x$ happens to equal a Walsh basis column $h_j$ of $H_n$ (initial $\kappa(x) = 1$, perfectly flat!), applying deterministic $H_n$ **INVERTS** flatness into an extreme spike $H_n h_j = n e_j$ with **kurtosis $\kappa = n$** (catastrophic anti-coherence blowup!) — AND certify that exact randomized sign-flip averaging over ALL $2^n$ sign patterns $D \in \{\pm 1\}^n$ satisfies the exact algebraic **Expected-4th-Moment Identity**:
+       $$\mathbb{E}_{D \sim \{\pm 1\}^n} \left[ \|H_n D x\|_4^4 \right] = n \left( 3 \|x\|_2^4 - 2 \|x\|_4^4 \right) \implies \mathbb{E}_D[\kappa(H_n D x)] = 3 - \frac{2 \kappa(x)}{n} < 3$$
+       **UNIVERSALLY for EVERY nonzero vector $x \in \mathbb{Q}^n$!!**
+       - Certify this exact algebraic theorem exhaustively over ALL $2^n$ sign patterns for $n = 4, 8, 12, 16$ (exact rational equality with ZERO Monte Carlo error!) AND prove its sharp bound $\mathbb{E}_D[\kappa] \in [1, 3 - 2/n]$ (showing why randomized Hadamard rotation ALWAYS crushes arbitrary kurtosis $\kappa \gg 100$ down below Gaussian `3` in expectation, with an explicit deterministic seed witness achieving $\kappa < 3$ at $n = 256$)!
+
+3. **Exact Quantization Error Bound Under Orthogonal Rotation (`RTN` Dynamic-Range Contraction Certificate):**
+   - For exact symmetric $b$-bit integer quantization on $[-M, +M]$ ($M = \|y\|_\infty$), certify the exact deterministic worst-case quantization-MSE ceiling proportional to $n \|y\|_\infty^2 / (2^{b-1} - 1)^2$ and verify exact rational **before-vs-after rotation quantization MSE** for `2-bit` and `4-bit` RTN on a suite of `16` heavy-tailed integer weight/activation matrices (exact rational numerator/denominator comparison showing `10×–100×` MSE reduction under $H_n D$, plus exact orthogonality check confirming the de-rotated dot product $(Q(H_n D w))^\top (H_n D x) / n$ recovers $w^\top x$ with exact certified error!).
+
+4. **High-Speed Standalone C11 + AVX-512F Exact Integer FWHT & Signed-Hadamard Butterfly Kernel:**
+   - Implement a **standalone C11 + AVX-512F** exact integer (`int32_t` / `int64_t` with explicit overflow bounds, zero floats!) **Fast Walsh–Hadamard Transform (`H_n D x`)** kernel for LLM block sizes **`n = 256, 1024, 4096, 8192`** (plus Kronecker `12 × 128 = 1536` Paley-Hadamard transform!) with runtime CPUID feature guard + forced scalar parity mode + ASan/UBSan build:
+     - Certify **exact `0-bit` (`0-ULP`) integer parity** between: (a) Python reference FWHT, (b) C11 scalar FWHT, (c) C11 AVX-512F FWHT, AND (d) exact involution round-trip `FWHT(FWHT(x)) == n * x` across all sizes!
+     - Benchmark median wall-clock speedup of AVX-512F vs scalar C11 (`-O3`) and vs Python (5 runs after warmup, `OMP_NUM_THREADS=1`, reporting logical GB/s, Gops/s, and exact timings with clear scope disclaimer).
+
+### Strict Engineering, Verification & Hygiene Standards
+- **Zero floats anywhere in verification logic** (pure exact `int` / `fractions.Fraction` / checked `__int128`!).
+- **Zero shared verification code between Python and C11:**
+  - `python/` (stdlib-only, `int`, `fractions.Fraction`, `math.gcd`; **0 bare `assert`** statements anywhere in runtime or verifier code — use explicit `if not ...: raise ValueError(...)`).
+  - `c/` standalone C11 (`-std=c11 -O3 -Wall -Wextra -Werror` AND `-fsanitize=address,undefined -fno-omit-frame-pointer`) with checked `__int128` arithmetic + AVX-512F exact integer FWHT kernel (runtime CPUID check + forced scalar mode), verifying the exact same serialized canonical certificate corpus independently and producing **byte-for-byte identical verification digest** (`SHA-256`).
+- **4-mode Python parity:** run full verification under `python3 -I -B`, `python3 -I -O -B`, `python3 -I -B -W error`, and `python3 -I -O -B -W error` + both C11 builds (`-O3` and ASan/UBSan).
+- **Adversarial Mutation & Boundary Audit:**
+  - Dedicated mutation harness mutating both **certificate records** AND **source predicates/guards** across Python and C11 (e.g., flipped sign in Paley-12, broken FWHT butterfly stage, wrong expected-kurtosis formula `3 - 2\kappa/n`, wrong quantization scaling), achieving **100% mutant kill rate** with `0` sanitizer errors.
+- **Peak RSS `< 250 MiB`** (`OMP_NUM_THREADS=1 CUDA_VISIBLE_DEVICES=""`).
+- **Repository Hygiene & Prose Style:**
+  - Initialize clean git repo on branch `main`, write clean, grounded README (natural technical prose, NO hype/marketing fluff, NO internal sprint/track/wave IDs, NO absolute `[REDACTED_SECRET:unix_home_path]` paths anywhere in tracked files, `WEIGHTS=0`, exact Law-4 novelty tag: `N0` mathematics, `N1` engineering candidate for exact incoherence/kurtosis certification & verified AVX-512F integer FWHT kernel).
+  - Generate `SHA256SUMS` and verify `sha256sum -c SHA256SUMS` passes 100%.
+  - **DO NOT** run `gh`, **DO NOT** push, **DO NOT** touch any file outside `[REDACTED_SECRET:unix_home_path]/Projects/astra-w5t-hadamard-incoherence-certs` except writing the final receipt.
+- **Final Receipt:** Write a compact (`<= 30` lines) receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_ASTRA_W5T_HADAMARD_INCOHERENCE_CERTS_DEC11.md` containing: repo path, commit SHA, manifest SHA-256, exact record/test counts, verified Hadamard/Paley/kurtosis-contraction highlights, AVX-512F FWHT speedups & `0`-bit parity, 4-mode Python + C11 byte-for-byte digest, exact mutant kill counts, peak RSS, and Law-4 novelty tag.

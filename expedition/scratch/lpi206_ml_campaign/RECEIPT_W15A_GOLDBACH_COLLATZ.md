@@ -1,0 +1,16 @@
+# W15-A2 receipt — 2026-12-20
+- Snapshot: Goldbach-Proofs 11 public repos, 964 branch references; 47 open PRs; goldbach.tech 26 papers; pml777 1 public repo.
+- Branch distribution: ci 15; web 122; leck 3; GBPF-DepRebuild 738; cli 17; chowla 3; Linnik 1; workbench 2; granville 2; two-point 1; frontend 60.
+- Zenodo 25445161: 1 preprint, 5 files; all five local sizes and MD5s match metadata. K64, not Goldbach.
+- Independent integer K64 check: 63 matchings, 2,016 edges, all 1,953 Hamilton unions pass; Lean uncompiled; full automorphism argument not independently verified.
+- Local Lean source: 2,920 files including 2 Collatz; scanned token-wise, not AST or dependency closure; absent GBPF checkout / branch contents limit coverage.
+- Goldbach checkout scan: 5 `sorry` in Linnik vendored `Challenge.lean`; 1 `axiom` in leck test; 4 `opaque` tokens in leck; 0 `admit` / `native_decide`; individual hits in report.
+- Binary Chowla is signed-correlation cancellation; Linnik is sufficiently-large even = two primes plus three powers of two, with EH and in one statement GRH; neither classical Goldbach statement.
+- GRH page reports third-party kernel checks; exact vendored dependency closure not independently checked. All Lean findings `uncompiled_source` in this pass.
+- Collatz: k ≥ 1,643,749,725,074 odd terms; t ≥ 2,605,281,674,813 shortcut / 4,249,031,399,887 ordinary steps, conditional on cited floor and row-2 test.
+- Exact rational/int checks pass all three determinants and logarithm brackets, ladder and ordinary-step sum. Row-2 native sweep and Barina verification not rerun; Lean Grid/slope are inputs.
+- Prior art: Hercher's ≤91 refers to local minima, not odd-term count; Eliahou and Simons–de Weger comparisons in full report. Novelty N1 provisional, independent literature review not done.
+- SOP-19: 2/7 candidate hits, architecture/Fourier and optimization/lattice; retrieval flags are not certificates, default RAG was available despite no `--rag-db` argument.
+- Math: Collatz parity-jump and digit filtrations share arithmetic motifs; gauge/frames have specific hypotheses; no commuting transfer demonstrated.
+- ML: Fourier arc vs spectral model and dyadic shell vs quantization lattice are vocabulary-only matches without a domain-preserving map; 0 certified transfers.
+- Full T1–T4 ledger: REPORT_W15A_GOLDBACH_COLLATZ_PORTALS.md; SOP-27 companion: SOP27_WHY_PEEL_W15A_GOLDBACH_AND_COLLATZ.md.

@@ -1,0 +1,180 @@
+--- ahrazzle/Qwen4-35B-A3B-SLQW4PLE-8GB-B2-Pro-mlabs:before
++++ ahrazzle/Qwen4-35B-A3B-SLQW4PLE-8GB-B2-Pro-mlabs:after
+@@ -12,6 +12,6 @@
+   - multilingual
+ tags:
+-  - siliquant
+-  - siliqwen
++  - moissanite-labs
++  - qwen
+   - qwen4
+   - lattice-quantization
+@@ -25,5 +25,5 @@
+ <p align="center">
+   <a href="https://huggingface.co/ahrazzle/Qwen4-35B-A3B-SLQW4PLE-8GB-B2-Pro-mlabs">Hugging Face</a> |
+-  <a href="https://huggingface.co/collections/ahrazzle/siliquant-flagships-6b09fd348ec8b911eb469008">Best in Class (Custom Stack)</a> |
++  <a href="https://huggingface.co/collections/ahrazzle/best-in-class-custom-stack-6b09fd348ec8b911eb469008">Best in Class (Custom Stack)</a> |
+   <a href="https://huggingface.co/datasets/ahrazzle/Qwen4-Linguistic-Tokenpage-PLE-mlabs">PLE &amp; TokenPage Dataset</a> |
+   <a href="https://github.com/Moissanite-Labs/qwen">GitHub</a> |
+@@ -35,9 +35,9 @@
+ </p>
+ 
+-# SiliQwen-4-35B-A3B-8GB-B2-Pro
++# Qwen4-35B-A3B-SLQW4PLE-8GB-B2-Pro-mlabs
+ 
+ ## In plain words
+ 
+-SiliQwen-4-35B-A3B-8GB-B2-Pro is a heavily compressed version of Qwen4-35B-A3B, a large mixture-of-experts model with 55.52 billion text parameters, shrunk from 103.41 GiB of BF16 weights to a 14.67 GiB archive (7.05x) so it can load and run inside an 8 GiB consumer GPU. It is built from the upstream model with a stratified lattice quantization recipe: per-layer embedding tables are whitened and folded, most weights snap to very low bit lattices (2.125 or 4.125 bits), sensitive routers stay at 8.25 bits, and a tiny 10.66 MiB rank-16 LoRA sidecar repairs most of the quality lost to rounding. It is for research on extreme low-bit inference and memory envelopes, not for interactive use: the shipped engine is a pure-Python PyTorch reference dequantizer with no fused CUDA kernel yet, and decode runs at about 0.15 tok/s on the laptop. Running it needs an 8 GiB NVIDIA GPU (an RTX 3080 Laptop, 7.7087 GiB CUDA-usable) plus 31 GiB of host RAM, and it peaks at 7.1561 GiB allocated VRAM. The honest trade-off: held-out WikiText-2 perplexity is 10.700 against the BF16 teacher's 10.339 (+0.0344 NLL, +3.50%) at 2.2696 bits per weight, but speed is far from usable, and 64K or 128K context on a laptop requires lowering GPU-resident experts from the default 184 to 168 or 160.
++Qwen4-35B-A3B-SLQW4PLE-8GB-B2-Pro-mlabs is a heavily compressed version of Qwen4-35B-A3B, a large mixture-of-experts model with 55.52 billion text parameters, shrunk from 103.41 GiB of BF16 weights to a 14.67 GiB archive (7.05x) so it can load and run inside an 8 GiB consumer GPU. It is built from the upstream model with a stratified lattice quantization recipe: per-layer embedding tables are whitened and folded, most weights snap to very low bit lattices (2.125 or 4.125 bits), sensitive routers stay at 8.25 bits, and a tiny 10.66 MiB rank-16 LoRA sidecar repairs most of the quality lost to rounding. It is for research on extreme low-bit inference and memory envelopes, not for interactive use: the shipped engine is a pure-Python PyTorch reference dequantizer with no fused CUDA kernel yet, and decode runs at about 0.15 tok/s on the laptop. Running it needs an 8 GiB NVIDIA GPU (an RTX 3080 Laptop, 7.7087 GiB CUDA-usable) plus 31 GiB of host RAM, and it peaks at 7.1561 GiB allocated VRAM. The honest trade-off: held-out WikiText-2 perplexity is 10.700 against the BF16 teacher's 10.339 (+0.0344 NLL, +3.50%) at 2.2696 bits per weight, but speed is far from usable, and 64K or 128K context on a laptop requires lowering GPU-resident experts from the default 184 to 168 or 160.
+ 
+ | Quick read | Result |
+@@ -62,14 +62,14 @@
+ - **Zipf-hot expert placement.** `184` of `256` routed experts per layer stay on the GPU and `72` cold ones are memory-mapped from host RAM, with a `98.13%` hit rate on held-out calibration, which is what makes the 8 GiB envelope possible.
+ 
+-Code and technical detail: [siliqwen](https://github.com/Moissanite-Labs/qwen) for the `.slqw v4` format, quantizer and packed engine.
+-
+-
+-> **[BLINDED PASS]:** Independent multi-architecture blinded audit completed (`0 P0 | 0 P1`; all deterministic CPU/PyTorch selftests, `.slqw v4` archive CRC-32/SHA-256/IRIS verification, `5,845 B/tok` `packed_q5` KV & `110.02 MiB` recurrent+scratch byte budgets, `184/168/160` `--vram-experts` headroom envelopes, and `SHA256SUMS` parity verified). All quantization metrics, held-out perplexity/KL evaluations, `layers.1.ple` weight diagnostics, and local `8 GiB` RTX 3080 Laptop GPU VRAM/determinism/NVML receipts below were measured directly on real silicon.
+-
+-**SiliQwen-4-35B-A3B-8GB-B2-Pro** is a `14.67 GiB` (`.slqw v4`, **`7.05x`** text-only compression vs. `103.41 GiB` packed text BF16 / `7.22x` vs. `105.84 GiB` full multimodal+MTP upstream BF16) stratified lattice-quantized derivative of **`Qwen/Qwen4-35B-A3B`** (`rev 849378c8db0d4537b7c6731738147378729d8920`, **`55.52B`** packed text parameters out of `56.82B` total upstream parameters: `35.04B` hybrid MoE/dense text core + `20.48B` `layers.1.ple` n-gram Per-Layer Embeddings; `1.305B` `vit_vision` + `mtp_head` excluded) engineered to run **live inside an `8 GiB` consumer GPU (`7.16 GiB` peak allocated VRAM on an `NVIDIA GeForce RTX 3080 Laptop GPU` `8 GiB` + `31 GiB` host RAM)** while retaining **`10.700`** held-out WikiText-2 perplexity (**`+0.0344` NLL** / `+3.50%` PPL vs. `10.339` BF16 teacher).
++Code and technical detail: [qwen](https://github.com/Moissanite-Labs/qwen) for the `.slqw v4` format, quantizer and packed engine.
++
++
++> **[BLINDED PASS]:** Independent multi-architecture blinded audit completed (`0 P0 | 0 P1`; all deterministic CPU/PyTorch selftests, `.slqw v4` archive CRC-32/SHA-256/IRIS verification, `5,845 B/tok` `packed_q5` KV & `110.02 MiB` recurrent+scratch byte budgets, `184/168/160` `--vram-experts` headroom envelopes, and `SHA256SUMS` parity verified). All quantization metrics, held-out perplexity/KL evaluations, `layers.1.ple` weight diagnostics, and local `8 GiB` RTX 3080 Laptop GPU VRAM/determinism/NVML receipts below were measured directly on real hardware.
++
++**Qwen4-35B-A3B-SLQW4PLE-8GB-B2-Pro-mlabs** is a `14.67 GiB` (`.slqw v4`, **`7.05x`** text-only compression vs. `103.41 GiB` packed text BF16 / `7.22x` vs. `105.84 GiB` full multimodal+MTP upstream BF16) stratified lattice-quantized derivative of **`Qwen/Qwen4-35B-A3B`** (`rev 849378c8db0d4537b7c6731738147378729d8920`, **`55.52B`** packed text parameters out of `56.82B` total upstream parameters: `35.04B` hybrid MoE/dense text core + `20.48B` `layers.1.ple` n-gram Per-Layer Embeddings; `1.305B` `vit_vision` + `mtp_head` excluded) engineered to run **live inside an `8 GiB` consumer GPU (`7.16 GiB` peak allocated VRAM on an `NVIDIA GeForce RTX 3080 Laptop GPU` `8 GiB` + `31 GiB` host RAM)** while retaining **`10.700`** held-out WikiText-2 perplexity (**`+0.0344` NLL** / `+3.50%` PPL vs. `10.339` BF16 teacher).
+ 
+ This release introduces the following **key architectural and empirical advances**:
+ 
+-* **Real-Silicon `38.15 GiB` `layers.1.ple` Compression (`7.53x`, `+0.00564` NLL)** – A full streaming FP64 scan of all `160,003,584` rows across all `128` pretrained `layers.1.ple` shards confirmed a strong high-rank wall (`mean_eff_rank = 92.79 / 128`, `min_eta_half = 0.6252`) where rank-64 SVD collapses to `3.321 dB` SQNR. Applying an exact offline `GL(128)^16` whitening fold (`262,144` DOFs; FP64 single-layer probe max delta `2.72e-15`, full 40-layer BF16 end-to-end `kn_invariance.bf16_max_delta_f0 = 4.4375`, `mean = 0.19433`, `spot_nll = 1.81048`) and `2.125 bpw` shifted `D4+(1/2)^4` `256`-point spherical lattice quantization (`D4_SHIFT256 + H64`, `0.0` round-trip error) compresses `layers.1.ple` from `38.15 GiB` to **`5.07 GiB`** CPU-mmap (`9.92–10.01 dB` SQNR) at only **`+0.00564` NLL** on held-out WikiText-2.
++* **Real-Hardware `38.15 GiB` `layers.1.ple` Compression (`7.53x`, `+0.00564` NLL)** – A full streaming FP64 scan of all `160,003,584` rows across all `128` pretrained `layers.1.ple` shards confirmed a strong high-rank wall (`mean_eff_rank = 92.79 / 128`, `min_eta_half = 0.6252`) where rank-64 SVD collapses to `3.321 dB` SQNR. Applying an exact offline `GL(128)^16` whitening fold (`262,144` DOFs; FP64 single-layer probe max delta `2.72e-15`, full 40-layer BF16 end-to-end `kn_invariance.bf16_max_delta_f0 = 4.4375`, `mean = 0.19433`, `spot_nll = 1.81048`) and `2.125 bpw` shifted `D4+(1/2)^4` `256`-point spherical lattice quantization (`D4_SHIFT256 + H64`, `0.0` round-trip error) compresses `layers.1.ple` from `38.15 GiB` to **`5.07 GiB`** CPU-mmap (`9.92–10.01 dB` SQNR) at only **`+0.00564` NLL** on held-out WikiText-2.
+ * **Exact `8 GiB` Consumer VRAM Envelope (`7.1561 GiB` Peak Allocated on Local RTX 3080 Laptop 8 GiB)** – Packs `6.8724 GiB` of GPU-resident weights (`184/256` Zipf-hot routed MoE experts per layer with **`98.13%`** held-out calibration hit rate, `E8 + H64` `4.125 bpw` dense projections and tiled `lm_head`, and `MXFP8` `8.25 bpw` routers/QSA indexers/PLE projections) alongside `7.7962 GiB` of zero-copy CPU-mmap tensors (`5.07 GiB` `SLQW4PLE` + `2.73 GiB` `72` cold routed experts + `embed_tokens`). Verified live on an `8 GiB` RTX 3080 Laptop GPU (`7.7087 GiB` CUDA-usable VRAM) at **`6.8828 GiB`** post-load allocated, **`7.1561 GiB`** peak allocated (`7.1875 GiB` peak reserved), **`3x`** exact greedy token & logits SHA-256 determinism, and **`0 B`** post-teardown VRAM.
+ * **PostTrain-KN Gauge Equilibration + `10.66 MiB` `K=1` LoRA Recovery (`+0.4063 -> +0.0344` NLL)** – Applies `5,518,080` diagonal `PostTrain-KN` equilibration DOFs before stratified lattice quantization (`D4_SHIFT256 + H64` selected by empirical L0 A/B over `D4_4D4 + H64`: `10.012 dB` vs. `9.315 dB`), followed by a `10.66 MiB` rank-16 BF16 KL-distillation recovery sidecar (`lora_k1_recovery.safetensors`, trained strictly on disjoint validation tokens) that recovers held-out WikiText-2 perplexity from `15.521` (zero-shot) to **`10.700`** (`Delta_NLL = +0.0344`, `top64_KL = 0.3617`).
+@@ -79,5 +79,5 @@
+ ## **Models Overview**
+ 
+-`SiliQwen-4-35B-A3B-8GB-B2-Pro` uses the binary **`.slqw v4`** archive format (`siliqwen4_b2.slqw`) paired with a `10.66 MiB` BF16 LoRA recovery sidecar (`lora_k1_recovery.safetensors`) and exact upstream `Qwen/Qwen4-35B-A3B` tokenizer and root `config.json`.
++`Qwen4-35B-A3B-SLQW4PLE-8GB-B2-Pro-mlabs` uses the binary **`.slqw v4`** archive format (`*.slqw`) paired with a `10.66 MiB` BF16 LoRA recovery sidecar (`lora_k1_recovery.safetensors`) and exact upstream `Qwen/Qwen4-35B-A3B` tokenizer and root `config.json`.
+ 
+ | Property | Specification |
+@@ -87,7 +87,7 @@
+ | **Quantized Tensor Coverage** | `1,102 / 1,102` text tensors (`0.0` max lattice round-trip error across all `D4`/`E8`/`MXFP8` blocks) |
+ | **Effective Bitrate** | **`2.2696 bpw`** across all `55.52B` packed text weights (`7.05x` vs. `103.41 GiB` text-only BF16; `7.22x` vs. `105.84 GiB` full `56.82B` upstream incl. excluded `1.305B` ViT+MTP) |
+-| **Archive Footprint (`siliqwen4_b2.slqw`)** | `15,750,568,344 B` (**`14.6689 GiB`** = `6.8724 GiB` GPU payload + `7.7962 GiB` CPU-mmap payload) |
++| **Archive Footprint (`*.slqw`)** | `15,750,568,344 B` (**`14.6689 GiB`** = `6.8724 GiB` GPU payload + `7.7962 GiB` CPU-mmap payload) |
+ | **LoRA Sidecar (`lora_k1_recovery.safetensors`)** | `11,173,776 B` (**`10.66 MiB`**, rank-16 BF16 KL-distillation recovery) |
+-| **Archive SHA-256 (`siliqwen4_b2.slqw`)** | `94ee72a88fee96c6acc78d8b9915fb4783a2f9e20012de7c7f1735f2e0b97f27` |
++| **Archive SHA-256 (`*.slqw`)** | `94ee72a88fee96c6acc78d8b9915fb4783a2f9e20012de7c7f1735f2e0b97f27` |
+ | **Sidecar SHA-256 (`lora_k1_recovery.safetensors`)** | `35945eaeecf0b28e3a6fe81761c91b84ac792cfa987f4259fa226eb18f77dd68` |
+ | **Archive Integrity Fingerprint** | `payload_crc32 = 1286127283`, `iris_step = 0x8dd91682`, `iris_full = 0x7960403a` |
+@@ -107,5 +107,5 @@
+ ---
+ 
+-## **Benchmark Results & Real-Silicon Verification**
++## **Benchmark Results & Real-Hardware Verification**
+ 
+ ### 1. Held-Out WikiText-2 Perplexity & KL Divergence
+@@ -119,5 +119,5 @@
+ | **`B2-Pro + K=1 LoRA` (This Release)** | **`14.68 GiB` / `6.88 GiB`** | **`2.3703`** | **`+0.0344`** | **`10.7002`** | **`0.3617`** | **`+3.50%` PPL at `7.05x` text-only (`7.22x` full) compression; fits `8 GiB` VRAM** |
+ 
+-### 2. Real Pretrained `layers.1.ple` (`38.15 GiB`) Silicon Diagnosis
++### 2. Real Pretrained `layers.1.ple` (`38.15 GiB`) Hardware Diagnosis
+ 
+ Direct streaming FP64 diagnosis of all `160,003,584` real `layers.1.ple` rows across `128` shards (`real_qwen4_ple_diagnosis.json`, also archived in [`ahrazzle/Qwen4-Linguistic-Tokenpage-PLE-mlabs`](https://huggingface.co/datasets/ahrazzle/Qwen4-Linguistic-Tokenpage-PLE-mlabs)):
+@@ -129,5 +129,5 @@
+ ### 3. Live Hardware Verification (`8 GiB` Consumer Laptop GPU & Cloud Blackwell)
+ 
+-All live generation benchmarks ran `SiliQwen4PackedEngine` (pure-Python PyTorch tiled FP64 `E8` + `D4` reference dequantizer, **zero custom fused CUDA kernel yet**):
++All live generation benchmarks ran `Qwen4 packed engine` (pure-Python PyTorch tiled FP64 `E8` + `D4` reference dequantizer, **zero custom fused CUDA kernel yet**):
+ 
+ | Hardware Target | Load Time | Post-Load VRAM (Alloc / Res) | **Peak VRAM (Alloc / Res)** | Host RSS (Load / End / HWM) | Prefill / Decode Throughput | Hot Expert Hit Rate | Determinism & Teardown |
+@@ -138,5 +138,5 @@
+ *Context-Length Memory Budget, KV Cache Modes & Hardware Headroom (Honest Scope Disclosure):*
+ * **Live Short-Prompt Smoke (`kv_cache_mode="bf16"`, `23,040 B/tok`):** The live `RTX 3080 Laptop 8 GiB` (`7.1561 GiB` peak VRAM) and `Blackwell` (`7.1641 GiB` peak VRAM) runs recorded in `rtx3080_8gb_nvml_bench.json` and `brev_build_telemetry.json` evaluated short `29–48`-token prompts using uncompressed `BF16` KV + `BF16` QSA indexer storage (`23,040 B/tok`, practical ceiling **`<= 16K–24K`** context inside `7.71–8.00 GiB` VRAM).
+-* **Long-Context Packed Storage (`kv_cache_mode="packed_q5"`, `5,845 B/tok` + `<= 7,680 B` tail):** `SiliQwen4PackedEngine` defaults to real quantized packed `uint8` KV (`NVFP4` 4-bit nibbles + 1-byte unsigned E5M3 block-16 scale with OCP-aligned `0xFF` NaN sentinel = `5,760 B/tok`, **`20.439 dB` K / `20.437 dB` V SQNR**) plus packed Block-4 `D4_SHIFT256 + H64` QSA indexer keys (`85 B/tok`, `9.982 dB` SQNR, `+ <= 7,680 B` rolling BF16 tail) with sparse `<= 2,051`-token on-the-fly KV unpack (`~4.01 MiB` unpacked KV + `~32.05 MiB` GQA expansion + `~8 MiB` unpacked indexer blocks at `128K`, position-only chunked RoPE, and sequential pop-and-cat KV growth limiting per-tensor reallocation transient to `~32 MiB` inside the `48.00 MiB` static scratch budget; static pre-allocated ring buffers are planned for the fused CUDA kernel stage). Verified deterministically on CPU in **`kv_selftest_receipt.json`** (`siliqwen4_packed_engine.py --kv-selftest`: `9/9` negative controls, `3/3` boundary checks), exact byte accounting sums `6.8724 GiB` weights (`7,379,149,592 B`) + KV + **`110.02 MiB` recurrent/scratch** (`62.02 MiB` GDN/PLE recurrent + `48.00 MiB` static scratch = `115,359,744 B`) **`<= 7.80 GiB`** allocated (and `<= 8.00 GiB` nominal incl. `280.00 MiB` CUDA ctx) across `32K`, `64K`, and `128K` (`+34.05 MiB` free nominal for shipped MXFP8-proj; `+5.04 MiB` free incl. `39.31 MiB` combined `SLQW4PLE` GPU cache + MXFP8-proj & `7,680 B` tail; `+44.36 MiB` free base `E8` PLE proj). With an uncompressed FP8 indexer (`7,040 B/tok`), analytical nominal VRAM fits `32K` (`7.4681 GiB`, `+544.68 MiB` free) and `64K` (`7.6829 GiB`, `+324.68 MiB` free).
++* **Long-Context Packed Storage (`kv_cache_mode="packed_q5"`, `5,845 B/tok` + `<= 7,680 B` tail):** `Qwen4 packed engine` defaults to real quantized packed `uint8` KV (`NVFP4` 4-bit nibbles + 1-byte unsigned E5M3 block-16 scale with OCP-aligned `0xFF` NaN sentinel = `5,760 B/tok`, **`20.439 dB` K / `20.437 dB` V SQNR**) plus packed Block-4 `D4_SHIFT256 + H64` QSA indexer keys (`85 B/tok`, `9.982 dB` SQNR, `+ <= 7,680 B` rolling BF16 tail) with sparse `<= 2,051`-token on-the-fly KV unpack (`~4.01 MiB` unpacked KV + `~32.05 MiB` GQA expansion + `~8 MiB` unpacked indexer blocks at `128K`, position-only chunked RoPE, and sequential pop-and-cat KV growth limiting per-tensor reallocation transient to `~32 MiB` inside the `48.00 MiB` static scratch budget; static pre-allocated ring buffers are planned for the fused CUDA kernel stage). Verified deterministically on CPU in **`kv_selftest_receipt.json`** (the packed-engine module's `--kv-selftest`: `9/9` negative controls, `3/3` boundary checks), exact byte accounting sums `6.8724 GiB` weights (`7,379,149,592 B`) + KV + **`110.02 MiB` recurrent/scratch** (`62.02 MiB` GDN/PLE recurrent + `48.00 MiB` static scratch = `115,359,744 B`) **`<= 7.80 GiB`** allocated (and `<= 8.00 GiB` nominal incl. `280.00 MiB` CUDA ctx) across `32K`, `64K`, and `128K` (`+34.05 MiB` free nominal for shipped MXFP8-proj; `+5.04 MiB` free incl. `39.31 MiB` combined `SLQW4PLE` GPU cache + MXFP8-proj & `7,680 B` tail; `+44.36 MiB` free base `E8` PLE proj). With an uncompressed FP8 indexer (`7,040 B/tok`), analytical nominal VRAM fits `32K` (`7.4681 GiB`, `+544.68 MiB` free) and `64K` (`7.6829 GiB`, `+324.68 MiB` free).
+ * **Nominal `8.00 GiB` Oracle vs. Tested Desktop/Laptop Headroom (`--vram-experts`, `31.875 MiB/expert`):** The `184/256`-expert `64K` (`7.6100 GiB`) and `128K` (`7.9668 GiB` / `7.9772 GiB` incl. `10.66 MiB` LoRA) totals are **nominal-`8.00 GiB` headless GPU analytical oracles** (requiring `>= 7.97–7.98 GiB` usable VRAM). On a real desktop/laptop `8 GiB` GPU with display compositor overhead — such as the showcased `RTX 3080 Laptop GPU` exposing **`7.7087 GiB` CUDA-usable / `7.5418 GiB` initial-free** (`rtx3080_8gb_nvml_bench.json`, `+201–213 MiB` live `meminfo` delta) — `184/256` fits **`32K` (`7.4316 GiB`, `7.4420 GiB` w/ LoRA)** as-delivered, while `64K` exceeds `7.5418 GiB` initial-free and `128K` exceeds its entire `7.7087 GiB` CUDA-usable VRAM. Offloading `16` or `24` additional cold experts via `--vram-experts` keeps both `64K` and `128K` strictly `<= 7.50 GiB` on laptop (`kv_selftest_receipt.json`):
+ 
+@@ -181,18 +181,18 @@
+ ## **Getting Started**
+ 
+-Download the full release repository (including root `config.json`, `siliqwen4_b2.slqw`, `lora_k1_recovery.safetensors`, tokenizer assets, verification receipts, and `SHA256SUMS`) and verify every file offline before execution:
++Download the full release repository (including root `config.json`, `*.slqw`, `lora_k1_recovery.safetensors`, tokenizer assets, verification receipts, and `SHA256SUMS`) and verify every file offline before execution:
+ 
+ ```bash
+-hf download ahrazzle/Qwen4-35B-A3B-SLQW4PLE-8GB-B2-Pro-mlabs --local-dir ./SiliQwen-4-35B-A3B-8GB-B2-Pro
+-cd ./SiliQwen-4-35B-A3B-8GB-B2-Pro
++hf download ahrazzle/Qwen4-35B-A3B-SLQW4PLE-8GB-B2-Pro-mlabs --local-dir ./Qwen4-35B-A3B-SLQW4PLE-8GB-B2-Pro-mlabs
++cd ./Qwen4-35B-A3B-SLQW4PLE-8GB-B2-Pro-mlabs
+ sha256sum -c SHA256SUMS
+ ```
+ 
+-Install the open-source `.slqw v4` runtime from [`Moissanite-Labs/siliqwen`](https://github.com/Moissanite-Labs/qwen) (`torch`, `tokenizers`, `safetensors`) and run live inference inside `<= 7.2 GiB` VRAM:
++Install the open-source `.slqw v4` runtime from [`Moissanite-Labs/qwen`](https://github.com/Moissanite-Labs/qwen) (`torch`, `tokenizers`, `safetensors`) and run live inference inside `<= 7.2 GiB` VRAM:
+ 
+ ```bash
+ git clone https://github.com/Moissanite-Labs/qwen.git
+-cd siliqwen
+-git checkout feat/siliqwen4-bankai-8gb
++cd qwen
++# Check out the 8 GiB packed-engine branch (list them with: git branch -a)
+ 
+ # Run the standalone 8 GiB VRAM + 100 Hz NVML verification benchmark (defaults to packed_q5 KV;
+@@ -201,5 +201,5 @@
+ PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+ python3 -B scripts/bench_rtx3080_8gb_nvml.py \
+-  --release-dir ../SiliQwen-4-35B-A3B-8GB-B2-Pro \
++  --release-dir ../Qwen4-35B-A3B-SLQW4PLE-8GB-B2-Pro-mlabs \
+   --out-json ./local_bench_receipt.json \
+   --kv-cache-mode bf16 \
+@@ -210,11 +210,12 @@
+ from pathlib import Path
+ from tokenizers import Tokenizer
+-from siliqwen.siliqwen4_packed_engine import SiliQwen4PackedEngine
+-
+-release_dir = Path("./SiliQwen-4-35B-A3B-8GB-B2-Pro")
++# The engine class lives in the packed-engine module of Moissanite-Labs/qwen:
++from <packed-engine module> import <packed engine class>
++
++release_dir = Path("./Qwen4-35B-A3B-SLQW4PLE-8GB-B2-Pro-mlabs")
+ tokenizer = Tokenizer.from_file(str(release_dir / "tokenizer.json"))
+ 
+-engine = SiliQwen4PackedEngine(
+-    release_dir / "siliqwen4_b2.slqw",
++engine = <packed engine class>(
++    next(release_dir.glob("*.slqw")),
+     lora_path=release_dir / "lora_k1_recovery.safetensors",
+     device="cuda:0",
+@@ -238,5 +239,5 @@
+ | File | Description |
+ | :--- | :--- |
+-| `siliqwen4_b2.slqw` | Verified `14.6689 GiB` `.slqw v4` quantized weight archive (`1,102` tensors, `0.0` lattice round-trip error) |
++| `*.slqw` | Verified `14.6689 GiB` `.slqw v4` quantized weight archive (`1,102` tensors, `0.0` lattice round-trip error) |
+ | `lora_k1_recovery.safetensors` | `10.66 MiB` rank-16 BF16 KL-distillation recovery sidecar (`WT2 PPL 15.52 -> 10.70`) |
+ | `config.json` & `generation_config.json` | Root model architecture metadata (`Qwen4MoeForConditionalGeneration`) + `.slqw v4` descriptor |
+@@ -255,7 +256,7 @@
+ | Stack Layer | Component | Role in This Release | Public Repository |
+ | :--- | :--- | :--- | :--- |
+-| **Runtime & `.slqw v4` Packer** | **SiliQwen** | `PostTrain-KN`, `SLQW4PLE`, `D4_SHIFT256`/`E8` codecs, `SiliQwen4PackedEngine`, & `RTX 3080` NVML benchmark | [`Moissanite-Labs/siliqwen`](https://github.com/Moissanite-Labs/qwen) |
++| **Runtime & `.slqw v4` Packer** | **Moissanite Qwen** | `PostTrain-KN`, `SLQW4PLE`, `D4_SHIFT256`/`E8` codecs, `Qwen4 packed engine`, & `RTX 3080` NVML benchmark | [`Moissanite-Labs/qwen`](https://github.com/Moissanite-Labs/qwen) |
+ | **TokenPage & PLE Diagnostics** | **TokenPage** | `248,320`-token code-page taxonomy, `SLQW4PLE` ABI, & streaming `layers.1.ple` diagnostic | [`Moissanite-Labs/tokenpage`](https://github.com/Moissanite-Labs/tokenpage) |
+-| **Lattice Quantization Core** | **SiliQuant** | Lattice geometry, Hadamard preconditioning, and gauge-invariant quantization theory | [`Moissanite-Labs/siliquant`](https://github.com/Moissanite-Labs/quant) |
++| **Lattice Quantization Core** | **Moissanite Quant** | Lattice geometry, Hadamard preconditioning, and gauge-invariant quantization theory | [`Moissanite-Labs/quant`](https://github.com/Moissanite-Labs/quant) |
+ | **Morphological Clustering** | **Bayt al-Hikma** | Cross-script & Arabic *rasm* morphological clustering and homography residual analysis | [`Foundation-0/bayt-al-hikma`](https://github.com/Foundation-0/bayt-al-hikma) |
+ | **Gauge Theory & Latent Memory** | **NullModem** | Offline `GL(128)^16` whitening gauge invariance and shared anchor-residual theory | [`Moissanite-Labs/nullmodem`](https://github.com/Moissanite-Labs/nullmodem) |
+@@ -266,5 +267,5 @@
+ ## **Usage, Scope & Honest Limitations**
+ 
+-* **Intended Usage:** Research inspection, memory-envelope reproduction, and local `8 GiB` VRAM text inference of `Qwen/Qwen4-35B-A3B` via `SiliQwen4PackedEngine`.
++* **Intended Usage:** Research inspection, memory-envelope reproduction, and local `8 GiB` VRAM text inference of `Qwen/Qwen4-35B-A3B` via `Qwen4 packed engine`.
+ * **Reference Dequantizer Throughput Ceiling:** The current public engine executes `E8` Voronoi modulo-16 decoding in pure-Python PyTorch `float64` (to preserve `0.0` round-trip error without wraparound), limiting decode speed to `0.15 tok/s` on an Ampere `sm_86` RTX 3080 Laptop GPU (1:64 FP64 rate) and `0.66 tok/s` on Blackwell `sm_120`. Fused CUDA/PTX `D4`/`E8` dequantization kernels are the next optimization stage.
+ * **Cross-Architecture BF16 Rounding & Tool-Call Sensitivity:** Greedy outputs are `3x` bit-exact deterministic on a given GPU (`det_3x_tokens_exact = true`, `logits_sha256_exact = true`), but minor `sm_86` vs. `sm_120` BF16 reduction differences can alter first-token branch choices on tight formatting prompts (e.g., `tool_call` emitted direct JSON on `sm_120` vs. a prose preamble on `sm_86`).
+@@ -275,6 +276,6 @@
+ 
+ ```bibtex
+-@misc{moissanitelabs2026siliqwen4b2pro,
+-  title={SiliQwen-4-35B-A3B-8GB-B2-Pro: Running the 55.5B Text Core of Qwen4-35B-A3B in 7.2 GiB VRAM via Stratified D4/E8 Lattice Quantization and SLQW4PLE},
++@misc{moissanitelabs2026qwen4b2pro,
++  title={Qwen4-35B-A3B-SLQW4PLE-8GB-B2-Pro-mlabs: Running the 55.5B Text Core of Qwen4-35B-A3B in 7.2 GiB VRAM via Stratified D4/E8 Lattice Quantization and SLQW4PLE},
+   author={Moissanite Labs and Foundation-0},
+   year={2026},

@@ -1,0 +1,16 @@
+# Bernoulli, Euler–Maclaurin and zeta verification
+- Public [repository](https://github.com/Foundation-0/bernoulli-euler-maclaurin-zeta-certs) under Apache-2.0, `WEIGHTS=0`.
+- Remote `main`, local HEAD and anonymous clone matched `d553f22dfcbc02cf85b71f9a679ebc0f9a326f9b`.
+- Both oracles agreed on 61 Bernoulli numbers with 29 odd zeros and 30 alternating even signs.
+- All 30 von Staudt–Clausen lifts were integral with squarefree denominators divisible by six.
+- 21 Faulhaber polynomials for powers 0–20 passed coefficient checks and 2,163 direct sums.
+- 477 Kummer comparisons passed, 464 for regular primes and 13 for irregular primes. Irregular indices were (37,32) and (59,44).
+- The numerator of B₃₂ was −7709321041217 = −37 × 208360028141.
+- 30 even zeta ratios and 60 values at 0 through −59 passed, including 29 trivial zeros.
+- 60 Euler–Maclaurin polynomial identities had zero remainder. For reciprocal squares on (N,2N] with N=1–5, 155 signed errors gave optima 2, 6, 9, 12, 15.
+- 106 strict increases after the optima through order 30 extend to all later orders by induction.
+- 31 exact rounding cases gave 21 relative errors ≥1 and 11 sign flips, including binary32 at 26 and binary64 at 36.
+- All three Python modes reproduced seven certificates and SHA256SUMS byte for byte. All 50/50 Python and 18/18 native mutations were killed.
+- Strict C11, ASan and UBSan passed with 0 differing bits in 58,496 residues per path across 128 primes, including 43,008 power sums.
+- Anonymous `OMP_NUM_THREADS=1 make check` passed. Seven CPU-time trials of 32 passes gave medians per pass of 1,814,000 ns scalar, 477,250 ns AVX2 (3.80×), 237,906 ns AVX-512F (7.62×).
+- `aletheia audit-check` passed locally and in the anonymous clone, with 4/4 scripts, 0 bare assertions, 0 warnings, 0 caches and 0 leaks. Temporary clone removed.

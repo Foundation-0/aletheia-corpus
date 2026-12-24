@@ -1,0 +1,200 @@
+--- ahrazzle/Goedel-Prover-V3-D4-E8-8GB-v3-mlabs:before
++++ ahrazzle/Goedel-Prover-V3-D4-E8-8GB-v3-mlabs:after
+@@ -9,6 +9,6 @@
+   - en
+ tags:
+-  - siliquant
+-  - siligoedel
++  - moissanite-labs
++  - goedel
+   - goedel-prover
+   - lean4
+@@ -24,5 +24,5 @@
+   <a href="https://huggingface.co/ahrazzle/Goedel-Prover-V3-D4-E8-8GB-v3-mlabs">Hugging Face</a> |
+   <a href="https://huggingface.co/collections/ahrazzle/best-in-class-custom-stack-6b09fd348ec8b911eb469008">Best in Class (Custom Stack)</a> |
+-  <a href="https://github.com/Moissanite-Labs/quant">SiliQuant</a> |
++  <a href="https://github.com/Moissanite-Labs/quant">Moissanite Quant</a> |
+   <a href="https://github.com/princeton-pli/Goedel-Prover-V3/blob/main/LICENSE">Apache-2.0 License</a>
+   <br>
+@@ -32,9 +32,9 @@
+ </p>
+ 
+-# SiliGoedel-V3
++# Goedel-Prover-V3-D4-E8-8GB-v3-mlabs
+ 
+ ## In plain words
+ 
+-SiliGoedel-V3 is a Lean 4 theorem prover that runs on a single 8 GiB laptop GPU. You give it a theorem statement and it writes the proof: the same job as the 27B-parameter Goedel-Prover-V3, but with the weights compressed from 50.1 GiB to 7.9 GiB, so the model fits in the memory of a gaming laptop instead of a multi-GPU server. It is for local research, for checking proofs against a real Lean compiler, and for reproducing the full inference stack on hardware you already own, not for serving many users at once. You need an NVIDIA GPU with 8 GiB of VRAM (tested on an RTX 3080 Laptop), about 1.8 GiB of system RAM, and Python with torch, tokenizers and safetensors; checking the download offline needs only the Python standard library. The trade is small and measured: on held-out Lean proofs it stays within 2.4% of the original model's perplexity, and it proves 3 of 6 held-out test theorems where the original proves 4, at about 5.3 tokens per second. All of it builds on our lattice quantization work, and the GitHub links below go to the full derivations, code and receipts.
++Goedel-Prover-V3-D4-E8-8GB-v3-mlabs is a Lean 4 theorem prover that runs on a single 8 GiB laptop GPU. You give it a theorem statement and it writes the proof: the same job as the 27B-parameter Goedel-Prover-V3, but with the weights compressed from 50.1 GiB to 7.9 GiB, so the model fits in the memory of a gaming laptop instead of a multi-GPU server. It is for local research, for checking proofs against a real Lean compiler, and for reproducing the full inference stack on hardware you already own, not for serving many users at once. You need an NVIDIA GPU with 8 GiB of VRAM (tested on an RTX 3080 Laptop), about 1.8 GiB of system RAM, and Python with torch, tokenizers and safetensors; checking the download offline needs only the Python standard library. The trade is small and measured: on held-out Lean proofs it stays within 2.4% of the original model's perplexity, and it proves 3 of 6 held-out test theorems where the original proves 4, at about 5.3 tokens per second. All of it builds on our lattice quantization work, and the GitHub links below go to the full derivations, code and receipts.
+ 
+ | Quick read | Result |
+@@ -59,13 +59,13 @@
+ - **Patch the damage with a small trained adapter.** Compression alone loses proof quality. A set of rank-16 corrections (97 MiB in total) is trained on 49,152 tokens of complete proofs to pull the outputs back toward the original model. It is one correction pass, not a fine-tune.
+ - **Keep the vocabulary table out of GPU memory.** The 248,320-token embedding is the largest single tensor. TokenPage keeps it in ordinary RAM and reads it zero-copy, so GPU memory goes to the layers that compute.
+-- **Write kernels for these formats.** Standard CUDA libraries do not know our lattice layouts, so SiliKernels provides the Ampere and AVX2 code that unpacks and multiplies them without register spills.
+-
+-Code and technical detail: [SiliQuant](https://github.com/Moissanite-Labs/quant) for lattice quantization, [SiliQwen](https://github.com/Moissanite-Labs/qwen) for the container format and recovery pipeline, [SiliKernels](https://github.com/Moissanite-Labs/kernels) for the GPU kernels, [TokenPage](https://github.com/Moissanite-Labs/tokenpage) for CPU-mapped embeddings, [Aletheia](https://github.com/Foundation-0/aletheia) for verification. Upstream: [Goedel-Prover-V3](https://github.com/princeton-pli/Goedel-Prover-V3).
+-
+----
+-
+-> **[BLINDED PASS]:** Independent multi-architecture blinded audit completed (`0 P0 | 0 P1`). Archive integrity (`siligoedel_v3.slqw` CRC-32 / SHA-256 / IRIS, `0.0` lattice round-trip error, `SHA256SUMS` parity, `hf download --local-dir` compatibility), `49/49` fail-closed CPU self-tests, hygiene scans (`0` secrets, user/home paths, or internal IDs), cloud BF16-vs-quantized Lean 4 perplexity and KL evaluations, and live 3-pass Cold / Warm / Thermally-Soaked `8 GiB` RTX 3080 Laptop + live Lean `4.36.0` compilation receipts (re-verified bit-exact via `audit-lean`) have all passed.
+-
+-A 27.36-billion-parameter dense Lean 4 theorem prover does not need a four-GPU H100 node just to run locally, because three quarters of its layers are constant-state Gated DeltaNet recurrences and every linear matrix dimension in the text backbone is divisible by `1024`. **SiliGoedel-V3** packs the full text core of [`PrincetonPLI/Goedel-Prover-V3`](https://huggingface.co/PrincetonPLI/Goedel-Prover-V3) (`rev a3c768ef80fa584bee63777bc68eecaf6c0858ca`, `26,895,998,464` text parameters after stripping `333` unused vision-encoder tensors totaling `878.77 MiB`) into a `7.9215 GiB` `.slqw v4` archive (`6.7002 GiB` GPU-resident payload plus `1.2211 GiB` zero-copy CPU-mmap `embed_tokens`) paired with a `97.07 MiB` rank-16 BF16 KL-distillation recovery sidecar (`lora_k1_recovery.safetensors`). On a single `NVIDIA GeForce RTX 3080 Laptop GPU` (`8 GiB`, `7.7087 GiB` CUDA-usable), it loads cold in `2.78 s`, stays inside `7.2335 GiB` peak allocated VRAM and `1.7420 GiB` peak host RAM (`VmHWM`), decodes at `5.11–5.45 tok/s` across Cold, Warm, and Thermally-Soaked passes with bit-exact `3x` greedy determinism, and holds held-out Lean 4 proof perplexity to `2.8848` (`+0.0237` NLL / `+2.39%` PPL vs. `2.8174` for the `50.96 GiB` BF16 teacher).
++- **Write kernels for these formats.** Standard CUDA libraries do not know our lattice layouts, so Moissanite Kernels provides the Ampere and AVX2 code that unpacks and multiplies them without register spills.
++
++Code and technical detail: [Moissanite Quant](https://github.com/Moissanite-Labs/quant) for lattice quantization, [Moissanite Qwen](https://github.com/Moissanite-Labs/qwen) for the container format and recovery pipeline, [Moissanite Kernels](https://github.com/Moissanite-Labs/kernels) for the GPU kernels, [TokenPage](https://github.com/Moissanite-Labs/tokenpage) for CPU-mapped embeddings, [Aletheia](https://github.com/Foundation-0/aletheia) for verification. Upstream: [Goedel-Prover-V3](https://github.com/princeton-pli/Goedel-Prover-V3).
++
++---
++
++> **[BLINDED PASS]:** Independent multi-architecture blinded audit completed (`0 P0 | 0 P1`). Archive integrity (`*.slqw` CRC-32 / SHA-256 / IRIS, `0.0` lattice round-trip error, `SHA256SUMS` parity, `hf download --local-dir` compatibility), `49/49` fail-closed CPU self-tests, hygiene scans (`0` secrets, user/home paths, or internal IDs), cloud BF16-vs-quantized Lean 4 perplexity and KL evaluations, and live 3-pass Cold / Warm / Thermally-Soaked `8 GiB` RTX 3080 Laptop + live Lean `4.36.0` compilation receipts (re-verified bit-exact via `audit-lean`) have all passed.
++
++A 27.36-billion-parameter dense Lean 4 theorem prover does not need a four-GPU H100 node just to run locally, because three quarters of its layers are constant-state Gated DeltaNet recurrences and every linear matrix dimension in the text backbone is divisible by `1024`. **Goedel-Prover-V3-D4-E8-8GB-v3-mlabs** packs the full text core of [`PrincetonPLI/Goedel-Prover-V3`](https://huggingface.co/PrincetonPLI/Goedel-Prover-V3) (`rev a3c768ef80fa584bee63777bc68eecaf6c0858ca`, `26,895,998,464` text parameters after stripping `333` unused vision-encoder tensors totaling `878.77 MiB`) into a `7.9215 GiB` `.slqw v4` archive (`6.7002 GiB` GPU-resident payload plus `1.2211 GiB` zero-copy CPU-mmap `embed_tokens`) paired with a `97.07 MiB` rank-16 BF16 KL-distillation recovery sidecar (`lora_k1_recovery.safetensors`). On a single `NVIDIA GeForce RTX 3080 Laptop GPU` (`8 GiB`, `7.7087 GiB` CUDA-usable), it loads cold in `2.78 s`, stays inside `7.2335 GiB` peak allocated VRAM and `1.7420 GiB` peak host RAM (`VmHWM`), decodes at `5.11–5.45 tok/s` across Cold, Warm, and Thermally-Soaked passes with bit-exact `3x` greedy determinism, and holds held-out Lean 4 proof perplexity to `2.8848` (`+0.0237` NLL / `+2.39%` PPL vs. `2.8174` for the `50.96 GiB` BF16 teacher).
+ 
+ * **Dead-ViT Stripping & Exact 4-Family Diagonal Gauge Equilibration** – Upstream `PrincetonPLI/Goedel-Prover-V3` ships `language_model_only: false` and `333` unquantized BF16 vision tensors (`460,730,096` params, `878.77 MiB`) unused in Lean proving; removing them leaves `851` text tensors (`26.90B` params, `50.098 GiB` BF16). Applying an analytically zero-error diagonal equilibration across all `64` layers and `lm_head` (`1,774,592` DOFs: `input_layernorm` into GDN/attention, `post_attention_layernorm` into `gate`/`up`, `up_proj` vs. `down_proj`, and `final_norm` into `lm_head`, clamped to `[0.25, 4.0]`) checks out at `bf16_mean_logit_delta = 0.023541` (`max = 0.9375`) before a single weight is quantized.
+@@ -77,5 +77,5 @@
+ ## **Models Overview**
+ 
+-`SiliGoedel-V3` uses the checksummed **`.slqw v4`** binary container (`siligoedel_v3.slqw`) paired with `lora_k1_recovery.safetensors`, upstream `PrincetonPLI/Goedel-Prover-V3` tokenizer assets, a language-only root `config.json`, and `verify_siligoedel_v3.py`.
++`Goedel-Prover-V3-D4-E8-8GB-v3-mlabs` uses the checksummed **`.slqw v4`** binary container (`*.slqw`) paired with `lora_k1_recovery.safetensors`, upstream `PrincetonPLI/Goedel-Prover-V3` tokenizer assets, a language-only root `config.json`, and `*_verify.py`.
+ 
+ | Property | Specification |
+@@ -85,7 +85,7 @@
+ | **Packed Text Parameters** | `26,895,998,464` across `851` text tensors (`333` dead ViT tensors / `460,730,096` params stripped) |
+ | **Effective Bitrate** | **`2.5299 bpw`** (`6.32x` vs. `50.098 GiB` text BF16; `6.43x` vs. `50.956 GiB` full upstream BF16) |
+-| **Archive Footprint (`siligoedel_v3.slqw`)** | `8,505,647,488 B` (**`7.9215 GiB`** = `6.7002 GiB` GPU payload + `1.2211 GiB` CPU-mmap payload) |
++| **Archive Footprint (`*.slqw`)** | `8,505,647,488 B` (**`7.9215 GiB`** = `6.7002 GiB` GPU payload + `1.2211 GiB` CPU-mmap payload) |
+ | **LoRA Sidecar (`lora_k1_recovery.safetensors`)** | `101,788,256 B` (**`97.07 MiB`**, `192` rank-16 BF16 adapters on `in_proj_qkv`/`q_proj`, `out_proj`/`o_proj`, `mlp.down_proj`) |
+-| **Archive SHA-256 (`siligoedel_v3.slqw`)** | `a993366057614ce8b18f8d6e96e9f73180bbed08ee0503041b0d927b66d73830` |
++| **Archive SHA-256 (`*.slqw`)** | `a993366057614ce8b18f8d6e96e9f73180bbed08ee0503041b0d927b66d73830` |
+ | **Sidecar SHA-256 (`lora_k1_recovery.safetensors`)** | `e70887e499b18054b92047ee6cbd2d275602e61b3a70f0a24adbf13c8e709a83` |
+ | **Archive Integrity Fingerprint** | `payload_crc32 = 2034414899`, `iris_step = 0xe8352ec3`, `iris_full = 0x3d12f40c`, `max_lattice_rt_err = 0.0` |
+@@ -106,15 +106,15 @@
+ ---
+ 
+-## **Benchmark Results & Real-Silicon Verification**
++## **Benchmark Results & Real-Hardware Verification**
+ 
+ ### 1. Held-Out Lean 4 Perplexity, KL Divergence & Live Pure-`Init` Lean `4.36.0` Compilation
+ 
+-Perplexity and top-64 KL divergence were measured on `32` chunks (`16,384` tokens from `19` complete, `sorry`-free proofs) of Apache-2.0 `project-numina/NuminaMath-LEAN` (`rev 51fa67f1f647`), strictly disjoint (`0` overlapping UUIDs recorded in `cloud_build_telemetry.json`) from the `16`-chunk (`8,192`-token, `11`-row) validation gate split and the `96`-chunk (`49,152`-token, `48`-row) LoRA distillation split. Live theorem proving evaluated `6` held-out pure-`Init` Lean 4 theorems (greedy, zero thinking tokens, no Mathlib, verified by live `lean 4.36.0` exit code `0`, lexer-stripped header and Lean kernel type-equality checks, and `#print axioms` restricted to standard Lean axioms). `cloud_build_telemetry.json` stores the verbatim `18` Blackwell `output_text` generations across the teacher, zero-shot, and final arms (the cloud container did not bundle Lean); all `18` cloud outputs and all `6` local RTX 3080 outputs reproduce `4/6 -> 2/6 -> 3/6` locally on CPU via `python3 -I -B verify_siligoedel_v3.py audit-lean .`, which records `lean --version` directly on live verification runs.
++Perplexity and top-64 KL divergence were measured on `32` chunks (`16,384` tokens from `19` complete, `sorry`-free proofs) of Apache-2.0 `project-numina/NuminaMath-LEAN` (`rev 51fa67f1f647`), strictly disjoint (`0` overlapping UUIDs recorded in `cloud_build_telemetry.json`) from the `16`-chunk (`8,192`-token, `11`-row) validation gate split and the `96`-chunk (`49,152`-token, `48`-row) LoRA distillation split. Live theorem proving evaluated `6` held-out pure-`Init` Lean 4 theorems (greedy, zero thinking tokens, no Mathlib, verified by live `lean 4.36.0` exit code `0`, lexer-stripped header and Lean kernel type-equality checks, and `#print axioms` restricted to standard Lean axioms). `cloud_build_telemetry.json` stores the verbatim `18` Blackwell `output_text` generations across the teacher, zero-shot, and final arms (the cloud container did not bundle Lean); all `18` cloud outputs and all `6` local RTX 3080 outputs reproduce `4/6 -> 2/6 -> 3/6` locally on CPU via `python3 -I -B *_verify.py audit-lean .`, which records `lean --version` directly on live verification runs.
+ 
+ | Configuration / Arm | Footprint (Archive / GPU Weights) | Held-Out Lean 4 NLL | `Delta NLL` vs. BF16 | Held-Out Lean 4 PPL | Top-64 KL Div | Live Lean `4.36.0` Pure-`Init` (`6` thms) |
+ | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+ | **`PrincetonPLI/Goedel-Prover-V3` (BF16 Teacher)** | `50.96 GiB` full (`50.10 GiB` text) | `1.0358` | `0.0000` | **`2.8174`** | `0.0000` | `4 / 6` (`p2`, `p3`, `p4`, `p5`) |
+-| `SiliGoedel-V3` Zero-Shot (`.slqw v4` only) | `7.92 GiB` / `6.70 GiB` | `1.3523` | `+0.3165` | `3.8662` | `0.3876` | `2 / 6` (`p4`, `p5`) |
+-| **`SiliGoedel-V3 + K=1 LoRA` (This Release)** | **`8.02 GiB` / `6.80 GiB`** | **`1.0595`** | **`+0.0237`** | **`2.8848`** | **`0.1549`** | **`3 / 6`** (`p2`, `p3`, `p4`, identical on `96 GiB` Blackwell & `8 GiB` RTX 3080) |
++| `Goedel-Prover-V3-D4-E8-8GB-v3-mlabs` Zero-Shot (`.slqw v4` only) | `7.92 GiB` / `6.70 GiB` | `1.3523` | `+0.3165` | `3.8662` | `0.3876` | `2 / 6` (`p4`, `p5`) |
++| **`Goedel-Prover-V3-D4-E8-8GB-v3-mlabs + K=1 LoRA` (This Release)** | **`8.02 GiB` / `6.80 GiB`** | **`1.0595`** | **`+0.0237`** | **`2.8848`** | **`0.1549`** | **`3 / 6`** (`p2`, `p3`, `p4`, identical on `96 GiB` Blackwell & `8 GiB` RTX 3080) |
+ 
+ On the `3` failing pure-`Init` prompts without thinking tokens: `p1_add_comm_assoc` missed the rewrite direction (`rw [Nat.add_assoc]` instead of `← Nat.add_assoc`, matching the BF16 teacher's exact error mode); `p6_exists_even_square` recovered the exact witness `n * n` (which zero-shot had lost as `use n`), but invoked Mathlib's `use`/`ring` tactics unavailable in pure `Init` (again matching the BF16 teacher); `p5_bool_demorgan` called non-existent lemma names `Bool.and_eq`/`Bool.or_eq` inside `simp` where the BF16 teacher used `rfl`.
+@@ -122,5 +122,5 @@
+ ### 2. Live 3-Pass Cold / Warm / Thermally-Soaked `8 GiB` RTX 3080 Laptop Verification
+ 
+-Executed directly on an `NVIDIA GeForce RTX 3080 Laptop GPU` (`8 GiB`, `7.7087 GiB` CUDA total, `7.5438 GiB` initial free) via `verify_siligoedel_v3.py bench-3pass` over the compiled `libsili_vertical.so` Ampere `sm_86` CUDA kernels (verified separately at kernel build time via `ptxas -v` and `cuobjdump --dump-sass` at `<= 48` registers with `LDL=0/STL=0`; those compiler counters are not logged inside the runtime JSON). Every runtime metric below—load time, VRAM, host RSS/HWM, throughput, `3x` determinism, live Lean 4 compilation results, teardown, and `100 Hz` NVML telemetry—is recorded verbatim in `rtx3080_8gb_3pass_nvml.json` (that historical JSON predates `lean_version` capture; exact Lean `4.36.0` compilation and axiom cleanliness are re-verified from its saved `output_text` fields via `verify_siligoedel_v3.py audit-lean .`):
++Executed directly on an `NVIDIA GeForce RTX 3080 Laptop GPU` (`8 GiB`, `7.7087 GiB` CUDA total, `7.5438 GiB` initial free) via `*_verify.py bench-3pass` over the compiled runtime library Ampere `sm_86` CUDA kernels (verified separately at kernel build time via `ptxas -v` and `cuobjdump --dump-sass` at `<= 48` registers with `LDL=0/STL=0`; those compiler counters are not logged inside the runtime JSON). Every runtime metric below—load time, VRAM, host RSS/HWM, throughput, `3x` determinism, live Lean 4 compilation results, teardown, and `100 Hz` NVML telemetry—is recorded verbatim in `rtx3080_8gb_3pass_nvml.json` (that historical JSON predates `lean_version` capture; exact Lean `4.36.0` compilation and axiom cleanliness are re-verified from its saved `output_text` fields via `*_verify.py audit-lean .`):
+ 
+ | Pass / Regime | Cold Load Time | Peak VRAM (Alloc / Res) | Host RAM (`VmRSS` / `VmHWM`) | `TTFT` / Prefill | Decode Throughput | Determinism & Live Lean Verification |
+@@ -130,5 +130,5 @@
+ | **Pass 3 — Thermally Soaked** (`24,519` soak bursts, `2.36 s` kernel) | — | `7.1961 / 7.3008 GiB` | `1.6381 / 1.7420 GiB` | `10.83 s` / `7.94 tok/s` | **`5.300 tok/s`** | **Exact logits SHA-256 match** with Cold & Warm |
+ 
+-Post-load allocated VRAM is `6.7950 GiB` (`6.8086 GiB` reserved). During the original recorded benchmark run, `close()` released all weight, LoRA, and scratch allocations except a `512 B` CUDA allocation block for `inv_freq` (`post_teardown_vram_alloc_bytes = 512` in `rtx3080_8gb_3pass_nvml.json`), and the three failing proof entries in that historical JSON retain ephemeral `/tmp/tmp*` compiler stderr prefixes; `verify_siligoedel_v3.py` has since been updated to clear `self.inv_freq = None` inside `close()`, propagate gate failures to a non-zero exit code, record `lean --version`, and normalize ephemeral tempdir prefixes to `<tmp>/CheckProof.lean` in newly generated receipts.
++Post-load allocated VRAM is `6.7950 GiB` (`6.8086 GiB` reserved). During the original recorded benchmark run, `close()` released all weight, LoRA, and scratch allocations except a `512 B` CUDA allocation block for `inv_freq` (`post_teardown_vram_alloc_bytes = 512` in `rtx3080_8gb_3pass_nvml.json`), and the three failing proof entries in that historical JSON retain ephemeral `/tmp/tmp*` compiler stderr prefixes; `*_verify.py` has since been updated to clear `self.inv_freq = None` inside `close()`, propagate gate failures to a non-zero exit code, record `lean --version`, and normalize ephemeral tempdir prefixes to `<tmp>/CheckProof.lean` in newly generated receipts.
+ 
+ ### 3. Exact `8 GiB` Context-Length Memory Budgets (Live `BF16` KV vs. Analytical Packed KV)
+@@ -162,33 +162,32 @@
+ ## **Getting Started**
+ 
+-Download the full repository (including root `config.json`, `siligoedel_v3.slqw`, `lora_k1_recovery.safetensors`, tokenizer assets, verification receipts, `verify_siligoedel_v3.py`, and `SHA256SUMS`) and verify every checksum offline before executing:
+-
+-```bash
+-hf download ahrazzle/Goedel-Prover-V3-D4-E8-8GB-v3-mlabs --local-dir ./SiliGoedel-V3
+-cd ./SiliGoedel-V3
++Download the full repository (including root `config.json`, `*.slqw`, `lora_k1_recovery.safetensors`, tokenizer assets, verification receipts, `*_verify.py`, and `SHA256SUMS`) and verify every checksum offline before executing:
++
++```bash
++hf download ahrazzle/Goedel-Prover-V3-D4-E8-8GB-v3-mlabs --local-dir ./Goedel-Prover-V3-D4-E8-8GB-v3-mlabs
++cd ./Goedel-Prover-V3-D4-E8-8GB-v3-mlabs
+ sha256sum -c SHA256SUMS
+-python3 -I -B verify_siligoedel_v3.py verify .
+-python3 -I -B verify_siligoedel_v3.py selftest
+-python3 -I -B verify_siligoedel_v3.py audit-lean .
++python3 -I -B *_verify.py verify .
++python3 -I -B *_verify.py selftest
++python3 -I -B *_verify.py audit-lean .
+ ```
+ 
+ ### Run it on an 8 GiB GPU
+ 
+-Live GPU inference uses `verify_siligoedel_v3.py` from this repository plus the CUDA kernel library `libsili_vertical.so`. The kernel source is public in [Moissanite-Labs/sili-vertical](https://github.com/Moissanite-Labs/vertical). Build the library once:
++Live GPU inference uses `*_verify.py` from this repository plus the CUDA kernel library. The kernel source is public in [Moissanite-Labs/vertical](https://github.com/Moissanite-Labs/vertical). Build the library once:
+ 
+ ```bash
+ git clone https://github.com/Moissanite-Labs/vertical
+-cd sili-vertical
++cd vertical
+ make lib
+ cd ..
+ ```
+ 
+-`make lib` builds `build/libsili_vertical.so` (C11 AVX2 plus CUDA `sm_86` when `nvcc` is available). Then generate a proof from the model folder, with `torch`, `tokenizers`, and `safetensors` installed:
+-
+-```bash
+-cd ./SiliGoedel-V3
++`make lib` builds the shared runtime library under `build/` (C11 AVX2 plus CUDA `sm_86` when `nvcc` is available). Then generate a proof from the model folder, with `torch`, `tokenizers`, and `safetensors` installed:
++
++```bash
++cd ./Goedel-Prover-V3-D4-E8-8GB-v3-mlabs
+ PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+-python3 -B verify_siligoedel_v3.py generate . \
+-  --sili-vertical-lib ../sili-vertical/build/libsili_vertical.so \
++python3 -B *_verify.py generate . \
+   --theorem "theorem add_zero_right (n : Nat) : n + 0 = n := by" \
+   --max-new-tokens 128
+@@ -199,6 +198,5 @@
+ ```bash
+ PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+-python3 -B verify_siligoedel_v3.py bench-3pass . \
+-  --sili-vertical-lib ../sili-vertical/build/libsili_vertical.so \
++python3 -B *_verify.py bench-3pass . \
+   --out-json ./local_3pass_nvml.json
+ ```
+@@ -211,9 +209,9 @@
+ | File | Description |
+ | :--- | :--- |
+-| `siligoedel_v3.slqw` | Verified `7.9215 GiB` `.slqw v4` archive (`851` text tensors, `333` dead ViT tensors stripped, `0.0` lattice round-trip error) |
++| `*.slqw` | Verified `7.9215 GiB` `.slqw v4` archive (`851` text tensors, `333` dead ViT tensors stripped, `0.0` lattice round-trip error) |
+ | `lora_k1_recovery.safetensors` | `97.07 MiB` rank-16 BF16 KL-distillation recovery sidecar trained on disjoint Apache-2.0 `NuminaMath-LEAN` proofs |
+ | `config.json`, `generation_config.json` | Root `Qwen3_5ForConditionalGeneration` metadata (`language_model_only: true`, unused ViT/MTP fields stripped) plus `.slqw v4` codec descriptor |
+ | `tokenizer.json`, `tokenizer_config.json`, `chat_template.jinja`, `vocab.json`, `merges.txt` | Exact `248,320`-token upstream `PrincetonPLI/Goedel-Prover-V3@a3c768ef` tokenizer assets |
+-| `verify_siligoedel_v3.py` | Pure-stdlib `.slqw v4` / `SHA256SUMS` verifier, CPU fail-closed self-test & Lean 4 receipt replay auditor, `8 GiB` CUDA runtime wrapper, and 3-pass NVML harness |
++| `*_verify.py` | Pure-stdlib `.slqw v4` / `SHA256SUMS` verifier, CPU fail-closed self-test & Lean 4 receipt replay auditor, `8 GiB` CUDA runtime wrapper, and 3-pass NVML harness |
+ | `STAGE1_VERDICT.json` | Archive checksums, per-group SQNR, IRIS fingerprints, and held-out teacher vs. zero-shot vs. LoRA NLL/PPL summary |
+ | `cloud_build_telemetry.json` | Complete Blackwell cloud build telemetry, 4-family gauge invariance metrics, disjoint split provenance, and all `18` generated Lean proofs |
+@@ -229,7 +227,7 @@
+ | Stack Layer | Component | Role in This Release | Public Repository |
+ | :--- | :--- | :--- | :--- |
+-| **Lattice Quantization Core** | **SiliQuant** | `D4_SHIFT256_H64`, `E8_H64`, Hadamard preconditioning, and gauge-invariant quantization theory | [`Moissanite-Labs/siliquant`](https://github.com/Moissanite-Labs/quant) |
+-| **`.slqw v4` Format & Codecs** | **SiliQwen** | Reference `.slqw v4` container specification, gauge-invariant diagonal equilibration (`PostTrain-KN`, public algorithm in `Moissanite-Labs/siliqwen`), and `K=1` LoRA recovery pipeline | [`Moissanite-Labs/siliqwen`](https://github.com/Moissanite-Labs/qwen) |
+-| **Bare-Metal Silicon Kernels** | **SiliKernels** | Zero-spill Ampere `sm_86` CUDA/PTX and AVX2/AVX-512 quantized linear & reduction kernels | [`Moissanite-Labs/silikernels`](https://github.com/Moissanite-Labs/kernels) |
++| **Lattice Quantization Core** | **Moissanite Quant** | `D4_SHIFT256_H64`, `E8_H64`, Hadamard preconditioning, and gauge-invariant quantization theory | [`Moissanite-Labs/quant`](https://github.com/Moissanite-Labs/quant) |
++| **`.slqw v4` Format & Codecs** | **Moissanite Qwen** | Reference `.slqw v4` container specification, gauge-invariant diagonal equilibration (`PostTrain-KN`, public algorithm in `Moissanite-Labs/qwen`), and `K=1` LoRA recovery pipeline | [`Moissanite-Labs/qwen`](https://github.com/Moissanite-Labs/qwen) |
++| **Bare-Metal GPU Kernels** | **Moissanite Kernels** | Zero-spill Ampere `sm_86` CUDA/PTX and AVX2/AVX-512 quantized linear & reduction kernels | [`Moissanite-Labs/kernels`](https://github.com/Moissanite-Labs/kernels) |
+ | **CPU-mmap Embeddings** | **TokenPage** | Zero-copy CPU-mmap `embed_tokens` residency layout (`0 GiB` GPU VRAM for `248K` vocab) | [`Moissanite-Labs/tokenpage`](https://github.com/Moissanite-Labs/tokenpage) |
+ | **Verification & Audit Harness** | **Aletheia** | Isolated execution parity, secret/leak scanning, and Lean 4 anti-bypass verification | [`Foundation-0/aletheia`](https://github.com/Foundation-0/aletheia) |
+@@ -242,5 +240,5 @@
+ * **Intended Usage:** Local `8 GiB` GPU research evaluation, memory-envelope reproduction, and standalone Lean 4 tactic/proof drafting verified against a real Lean 4 compiler (`lean` / `lake build`).
+ * **Evaluation Scope vs. Full Agent Benchmarks:** Upstream `PrincetonPLI/Goedel-Prover-V3` achieves its reported PutnamBench / FATE-H / ArXivLean results inside an interactive `bash` + Mathlib `v4.34.0` agent loop spending `2M–8M` tokens per problem with `180K` context compaction. This release has been verified on `16,384` held-out `NuminaMath-LEAN` tokens (`+0.0237` NLL vs. BF16) and `6` one-shot pure-`Init` Lean `4.36.0` proofs (`3/6` vs. `4/6` BF16 teacher, zero thinking, no Mathlib); full multi-turn PutnamBench / FATE-H agent parity has not been run yet and cannot fit native `180K` context on `8 GiB` without lowering compaction to `<= 32K–64K` with packed KV or host-paging KV.
+-* **Runtime Dependency for Fast `sm_86` Execution:** Offline integrity verification (`verify_siligoedel_v3.py verify .`) requires only Python stdlib, whereas live `5.3 tok/s` `8 GiB` execution calls the compiled C11/CUDA `.slqw v4` kernel shared library (`libsili_vertical.so`, currently private pending audit sign-off before public release).
++* **Runtime Dependency for Fast `sm_86` Execution:** Offline integrity verification (`*_verify.py verify .`) requires only Python stdlib, whereas live `5.3 tok/s` `8 GiB` execution calls the compiled C11/CUDA `.slqw v4` kernel shared library (the runtime library, currently private pending audit sign-off before public release).
+ * **License Inheritance & Clean Provenance:** Licensed under **Apache License 2.0**, inherited from `PrincetonPLI/Goedel-Prover-V3` (base `Qwen/Qwen3.8-27B`). All `K=1` LoRA distillation and held-out perplexity data came strictly from Apache-2.0 `project-numina/NuminaMath-LEAN`; the CC BY-SA 4.0 `PrincetonPLI/Goedel-Prover-V3-train` dataset was not used. See `LICENSE` and `NOTICE_UPSTREAM_LICENSE.txt`.
+ 
+@@ -248,6 +246,6 @@
+ 
+ ```bibtex
+-@misc{moissanitelabs2026siligoedelv3,
+-  title={SiliGoedel-V3: Running the 26.9B Text Core of Goedel-Prover-V3 on an 8 GiB Laptop GPU via Stratified D4/E8 Lattice Quantization and Apache-2.0 K=1 LoRA Recovery},
++@misc{moissanitelabs2026goedelv3,
++  title={Goedel-Prover-V3-D4-E8-8GB-v3-mlabs: Running the 26.9B Text Core of Goedel-Prover-V3 on an 8 GiB Laptop GPU via Stratified D4/E8 Lattice Quantization and Apache-2.0 K=1 LoRA Recovery},
+   author={Moissanite Labs and Foundation-0},
+   year={2026},

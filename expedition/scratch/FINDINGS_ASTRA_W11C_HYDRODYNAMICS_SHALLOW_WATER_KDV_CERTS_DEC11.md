@@ -1,0 +1,16 @@
+# Shallow-water and KdV certificates | 2026-12-11
+- Public Apache-2.0 repository https://github.com/aska-physical/hydrodynamics-shallow-water-kdv-certs
+- Remote `main` and clean local HEAD match `52d0d870742c8fe4784092c7885dbfde17af83f6`.
+- Anonymous fresh clone passed `make check` in 8.03 s with OMP_NUM_THREADS=1. Peak child RSS was 151,004 KiB. Clone removed.
+- SHA256SUMS and byte regeneration passed for 3 JSONL files, 311 unique records. Independent replay passed.
+- Water covered 105 states, 60 compressions, 60 expansions and 2 weak jumps with binary32 head losses of 0 and −1/2097152.
+- Jet algebra verified 5 KdV and 5 mKdV balances, the off-shell Miura identity and all 6 Lax coefficients.
+- The usual bracket gives [P,L] = L_t for the minus-sign flow. The reverse order gives −L_t.
+- Waves covered 8 singles, 28 overtakes and 36 shock profiles. All 3 and 9 formal Hirota coefficients vanished.
+- Python PASS in `-I -B`, `-I -O -B` and `-I -B -W error`. Each run rejected 5,503 faults.
+- Strict C11, ASan and UBSan PASS. Scalar, AVX2 and AVX-512F each checked 65,539 rows × 13 fields with 0 differing bits.
+- Native rejected 5,095 faults per build, including 52 range violations, 51 invalid rows and 4,992 output bit flips.
+- Fresh-clone speedups use seven-trial median CPU times on a repeated 1,024-row block.
+- Jumps took 4.911 ns/row scalar, 1.056 AVX2 (4.65×) and 0.683 AVX-512F (7.19×).
+- Waves took 4.893 ns/row scalar, 1.660 AVX2 (2.95×) and 1.472 AVX-512F (3.32×).
+- `aletheia audit-check` PASS including strict script and host-hygiene scans. WEIGHTS=0. Zero bare asserts, caches, leaks or safety findings.

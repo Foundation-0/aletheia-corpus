@@ -1,0 +1,20 @@
+The embedded worker matches the inspected script byte for byte, and the preview preserves `bash -ec` after `--`. I’m submitting one detached `l4x1` job with `--timeout 15m --attempts 1`. HF lists it at $0.80/hour, so the timeout caps this attempt at $0.20. No checkpoint will be loaded locally.
+
+The first job reached Python, then failed in CuPy’s first kernel compile: `libnvrtc.so.12` was not visible. HF reports 24 seconds running, 27 seconds total, so this qualifies for the authorized retry. I’ll fix CUDA compiler discovery without changing the codebooks, data, arms or scoring.
+
+The retry is [ahrazzle/6b2121ac382910e4f024c05d](https://huggingface.co/jobs/ahrazzle/6b2121ac382910e4f024c05d). For A, I’ll report whether rotated E8P16 beats INT2 and Rect-E8 on PPL and KL, and whether FWHT lowers PPL against the unrotated control. For B, I’ll compare E8P16 and ternary validation loss at the same training budget, with dense as the reference. There won’t be a third submission.
+
+The retry passed both GPU encoder checks. On the fixed 8,192 test tokens, FWHT lowered E8P16 PPL from 1,113,281 to 49,316, but FP16 scored 36.965. Rotated E8P16 also has lower PPL and KL than INT2, yet matches FP16’s top token less often. That’s a relative improvement, not recovery of dense-model quality.
+
+HF marked the retry `COMPLETED`: 113 seconds running, 251 seconds including scheduling. All eight PTQ and three QAT records match the final worker JSON, and all three QAT initialization hashes match. E8P16 QAT lost to ternary on validation PPL (715.602 vs 659.647) and training throughput (8,021 vs 20,164 tokens/s). I’m writing the tables and receipt with the energy measurement windows labeled.
+
+The corrected `l4x1` [HF job](https://huggingface.co/jobs/ahrazzle/6b2121ac382910e4f024c05d) completed all 11 arms in **113 seconds running** (251 seconds including scheduling). The first attempt stopped after 24 seconds running on a missing CUDA compiler library. Estimated compute for both jobs was **$0.03044**, below the $0.50 ceiling. No checkpoint was loaded locally.
+
+- **Experiment A — PASS on relative PPL and KL, not dense-quality recovery.** On 8,192 WikiText-2 test tokens, FWHT lowered E8P16 PPL from 1,113,281 to 49,316. Rotated E8P16 beat both INT2 and Rect-E8 on PPL and KL, though INT2 matched more FP16 top tokens (680 vs 180). PC-WSC gave the best quantized PPL at 5,406, still 146× FP16’s 36.965.
+- **Experiment B — FALSIFY for an E8P16 QAT advantage.** From identical initialization after 300 updates, validation PPL was **659.647 ternary**, **700.937 dense**, and **715.602 E8P16**. E8P16 trained at 8,021 tokens/s versus ternary’s 20,164.
+- **Energy:** NVML measured **0.400896 Wh** across PTQ scoring and QAT training. That excludes quantization setup and validation; whole-job energy was not measured.
+
+Full tables and per-arm energy: [FINDINGS.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/track3_e8p_hf_live/FINDINGS.md)  
+Structured results: [hf_job_live_results.json](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/track3_e8p_hf_live/hf_job_live_results.json)  
+Both job logs: [hf_job_live.log](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/track3_e8p_hf_live/hf_job_live.log)  
+16-line receipt: [track3_e8p_hf_live_w4b_receipt.txt](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/track3_e8p_hf_live_w4b_receipt.txt)

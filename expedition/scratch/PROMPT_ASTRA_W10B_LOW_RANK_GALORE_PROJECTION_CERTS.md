@@ -1,0 +1,37 @@
+# Build & Self-Publish `Moissanite-Labs/low-rank-galore-projection-certs` (Exact GaLore Gradient Subspace Projection, Eckart–Young–Mirsky Energy Conservation, Orthogonal-Subspace Stagnation Obstruction, Optimizer-State Memory Bounds & AVX-512F Engine)
+
+Create, rigorously verify, and self-publish a brand-new public Apache-2.0 repository **`Moissanite-Labs/low-rank-galore-projection-certs`** at `[REDACTED_SECRET:unix_home_path]/Projects/low-rank-galore-projection-certs`.
+
+## Mathematical & Memory-Efficient Training Core (Zero-Shared-Code Exact Rational/Integer Certificates + Obstructions)
+Establish exact `fractions.Fraction` / integer algebraic certificates and training-dynamics obstructions for **GaLore (Gradient Low-Rank Projection)** vs full-rank Adam/SGD and fixed-subspace LoRA:
+1. **Exact Orthonormal Subspace Projection, Pythagoras & Eckart–Young–Mirsky Truncation Energy Conservation:**
+   - Construct exact rational orthonormal (or $P^\top P = d_P I_r$ scaled-integer Hadamard/Pythagorean) projection bases $P \in \mathbb{Q}^{m \times r}$ ($r \le m \le n$, with exact orthogonal complement $P_\perp \in \mathbb{Q}^{m \times (m-r)}$, $P^\top P_\perp = 0$, $P P^\top + P_\perp P_\perp^\top = I_m$):
+     - Certify **exact orthogonal Pythagorean energy decomposition** for arbitrary exact rational gradients $G \in \mathbb{Q}^{m \times n}$:
+       $$R = P^\top G \in \mathbb{Q}^{r \times n}, \qquad \tilde{G} = P R = P P^\top G, \qquad \|G\|_F^2 = \|R\|_F^2 + \|P_\perp^\top G\|_F^2 = \|\tilde{G}\|_F^2 + \|G - \tilde{G}\|_F^2$$
+       with `0` residual in exact $\mathbb{Q}$!
+     - Certify **exact Eckart–Young–Mirsky optimal rank-$r$ approximation** on explicit rational SVD-constructed gradient matrices $G = U \Sigma V^\top$ ($U^\top U = I_m, V^\top V = I_n, \sigma_1 \ge \dots \ge \sigma_k \ge 0 \in \mathbb{Q}$): prove that $P = U_{:,1:r}$ achieves exact residual squared norm $\|G - P P^\top G\|_F^2 = \sum_{i=r+1}^k \sigma_i^2$, and certify strictly higher residual $\|G - Q Q^\top G\|_F^2 > \sum_{i=r+1}^k \sigma_i^2$ for every suboptimal / rotated rational basis $Q$!
+     - Certify **exact reversible full-rank weight trajectory**: unlike low-rank reparameterization $W = W_0 + BA$ (which confines $W - W_0$ to a rank-$r$ manifold), prove constructively over $K \ge 2$ subspace switches $P_1, P_2, \dots, P_K$ that the cumulative GaLore update $\Delta W = -\sum_{t=1}^K \eta_t P_t R_t$ achieves **full rank** $\operatorname{rank}(\Delta W) = \min(m, n) > r$!
+2. **Exact Optimizer-State Memory Compression & Exact Projected-Moment Equivalence:**
+   - Certify **exact optimizer-state parameter count identity** for an $m \times n$ weight matrix ($m \le n$) under Adam (2 states: first moment $M$, second moment $V$):
+     $$\text{Mem}_{\text{full}}(m,n) = 2mn, \qquad \text{Mem}_{\text{GaLore}}(m,n,r) = mr + 2rn, \qquad \text{Ratio} = \frac{r(m + 2n)}{2mn} = \frac{r}{m} + \frac{r}{2n}$$
+     (plus exact dual right-projection condition $m > n \implies 2mr + nr$, proving exact crossover threshold $r < \frac{2mn}{m + 2n}$ below which GaLore strictly saves optimizer memory and exact boundary where large $r$ increases memory!).
+   - Certify **exact projected first-moment linearity**: with constant subspace $P$ over window $t = 1 \dots T$, exact exponential moving average $M_t^{(R)} = \beta_1 M_{t-1}^{(R)} + (1-\beta_1) P^\top G_t$ satisfies $P M_t^{(R)} = P P^\top M_t^{(\text{full})}$ with `0` residual in exact $\mathbb{Q}$ — whereas **second-moment coordinatewise squaring does NOT commute with projection**:
+     $$P (P^\top G)^{\odot 2} \neq (P P^\top G)^{\odot 2}$$
+     certifying an exact nonzero rational **Adam second-moment projection-commutation defect** (quantifying why GaLore preconditioning differs algebraically from full-rank Adam even when $G$ lies strictly inside $\operatorname{col}(P)$!).
+3. **Exact Orthogonal-Subspace Stagnation Obstruction, Subspace-Switch Momentum-Reset Bias & Binary32 Projection Drift:**
+   - **Orthogonal-Subspace Stagnation Obstruction:** Construct explicit rational loss landscapes $L(W) = \frac{1}{2}\|W - W^*\|_F^2$ where the active gradient component shifts into $\operatorname{col}(P_\perp)$: prove constructively in exact $\mathbb{Q}$ that a frozen rank-$r$ projector $P$ suffers **exact zero projected gradient** $P^\top G = 0$ and stalls at exact nonzero residual loss $\frac{1}{2}\|P_\perp^\top(W_0 - W^*)\|_F^2 > 0$ forever, whereas a single periodic subspace refresh ($P \leftarrow P_{\text{new}}$) eliminates `100%` of the orthogonal residual!
+   - **Stale-Basis Moment-Leakage Obstruction:** Prove constructively that reusing old projected moments $M_t^{(R)}$ across a basis switch $P_{\text{old}} \to P_{\text{new}}$ without rotating ($P_{\text{new}}^\top P_{\text{old}} M_t^{(R)}$) or resetting applies an exact nonzero cross-basis update error when $P_{\text{new}}^\top P_{\text{old}} = 0$!
+   - Exhibit explicit **binary32 projection orthogonality drift & Gram-Schmidt loss of orthogonality** witnesses ($P^\top P - I_r \neq 0$ causing energy inflation $\|P R\|_F^2 > \|G\|_F^2$ in float32 while exact $\mathbb{Q}$ preserves exact equality!).
+
+## Independent Native C11 + AVX2 + AVX-512F Verification & Benchmarking Engine
+- Build a strict C11 (`-std=c11 -Wall -Wextra -Werror -Wpedantic`) native verifier + SIMD engine with **scalar**, **AVX2**, and **AVX-512F** implementations (`__attribute__((target(...)))` + runtime CPUID dispatch, clean compile with ASan + UBSan) covering:
+  1. Exact `int64_t` batched low-rank gradient projection $R = P^\top G$, reconstruction $\tilde{G} = P R$, and exact Pythagorean residual norm check $\|G\|_F^2 \cdot d_P^2 = \|R\|_F^2 \cdot d_P + \|G d_P - P R\|_F^2$ (**zero differing bits** across scalar, AVX2, and AVX-512F!).
+  2. Exact `int64_t` batched optimizer-state memory ratio & projected first-moment EMA + second-moment commutation-defect verification (**zero differing bits**!).
+- Include full mutation testing (Python + C fault/corruption injection), deterministic dataset generation (`data/*.jsonl` + exact `SHA256SUMS`), and single-command `make check` (`OMP_NUM_THREADS=1`, peak RSS well below `1 GiB`).
+
+## Verification, Hygiene & Self-Publishing Rules (STRICT)
+- Run Python verification in ALL 3 strict modes: `python3 -I -B`, `python3 -I -O -B`, `python3 -I -B -W error` (0 bare `assert`s, 0 `__pycache__` committed, 0 warnings).
+- Run `aletheia audit-check [REDACTED_SECRET:unix_home_path]/Projects/low-rank-galore-projection-certs` and ensure `PASS` (`WEIGHTS=0`, 0 host paths `[REDACTED_SECRET:unix_home_path]`, 0 secrets, 0 internal IDs, 0 model/vendor names in README/code!).
+- Write README in crisp, direct technical prose (no hype, no filler).
+- Create public repo `Moissanite-Labs/low-rank-galore-projection-certs` (`gh repo create Moissanite-Labs/low-rank-galore-projection-certs --public --description "Exact rational GaLore low-rank gradient projection, Eckart-Young-Mirsky energy conservation, second-moment commutation defect, stagnation obstructions, and AVX-512F engine"`), push clean `main`, verify a fresh public clone in `/tmp` passes `make check` cleanly, and remove the temp clone afterward.
+- Write a `<=24`-line verification receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_ASTRA_W10B_LOW_RANK_GALORE_PROJECTION_CERTS_DEC11.md` with exact remote commit SHA, counts, speedup numbers, sanitizer + 3-mode + `audit-check` verdicts.

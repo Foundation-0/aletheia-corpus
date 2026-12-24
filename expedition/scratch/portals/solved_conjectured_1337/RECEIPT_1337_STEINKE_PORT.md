@@ -1,0 +1,23 @@
+# Receipt — Steinke–Zakynthinou threshold CMI (claim #2664)
+- **Option 1: end-to-end tightening.** Existing measurable proper learner: CMI ≤ 3.83 nats and ≤ 6 bits; stronger than 1952085/487424 < 4.01 nats.
+- Branch: `feat/sharpen-steinke-zakynthinou-cmi-constant`; base `3794f408cb58f35ddc2767a5c7a2f2fc6562272e`.
+- Commit: `bc3477c85fe4dc856686d4db711022be8757de86`; author and committer Ahraz Arifuddin <ahraz.arifuddin@gmail.com>.
+- Stage: `scratch/pr_stage/pr_1337_steinke_cmi/repo`; clean working tree. No push, PR, issue mutation or remote SSH. Compatible source cache copied with `cp -a --reflink=auto` and used only in stage.
+- Main statements (SteinkeZakynthinou, all n > 0 and iid probability laws D):
+  - `integral_poolCharge_le_sharp`: ∫ T, poolCharge T ∂poolMeasure n D ≤ log 2 + 1323/4096.
+  - `integral_poolCharge_le_certified`: the same integral < 144579/139264.
+  - `shiftedTreeLearner_cmi_le_template`: (shiftedTreeLearner hn).cmi D ≤ 3 log 2 + log 3 + 1323/2048.
+  - `shiftedTreeLearner_cmi_le_sharp`: (shiftedTreeLearner hn).cmi D ≤ 383/100.
+  - `shiftedTreeLearner_cmi_bits_le_sharp`: (shiftedTreeLearner hn).cmi D / log 2 ≤ 6.
+  - `properThresholdTheorem_source_sharp`: for the same learner a, ∫⁻ T, a.poolKL T ∂poolMeasure n D ≤ 383/100 and ∀ z, ∫ t, empiricalLoss z t ∂a.outputKernel z ≤ (⨅ t : Option ℝ, sourceEmpiricalLoss z t) + 512/√n.
+- Actual charge uses geometric CS 7, leaf difference 3, node count 4n/2^j, transport 4/3, rank moment 2. Prior 146/300/600 endpoints retained as corollaries.
+- Lean v4.35.0: `lake build Conjectures.SteinkeZakynthinou` RC=0, 3190 jobs, 0 warnings; source scan 0 sorry/custom axioms/native_decide/set_option.
+- `#print axioms` on 33 declarations, including all sharpened endpoints and changed public lemmas: each exactly `[propext, Classical.choice, Quot.sound]`, RC=0.
+- `lake env python3 ../scripts/replay_lean.py --root Conjectures.SteinkeZakynthinou`: RC=0, entire 42-module local import closure.
+- `check_readme_verification.py`=0 (343 ranks); `check_lean_docs.py`=0 (4823 files); `check_github_math.py --changed-since origin/main`=0 (7 Markdown files).
+- `test_build_site.py`=0 (25 tests); `build_site.py --base-url https://itsdavis.com/solved-conjectures/`=0; `check_site.py _site`=0 (3997 HTML pages).
+- Threshold `verify.py --max-n 6`=0; `verify_efficiency.py`=0 (8190 runs); `verify_deterministic.py`=0 (125 kernels, 1364 samples).
+- All `scripts/test_*.py` unit tests=0 (213 tests); `select_verify_steps.py`=0; `plan_accepted_lean.py --self-test`=0; accepted-source and delta planning=0.
+- The full repository `verify_lean.sh` build/replay (all unrelated conjectures) remains for hosted CI; targeted build, axioms and complete threshold import closure checked locally.
+- Added-line hygiene scan (internal IDs, home paths, model names, coauthor trailers): **RG_EXIT=1**; Lean forbidden-token scan=1; `git diff --check`=0.
+- Ready for coordinator blinded review and upstream preflight before publication.

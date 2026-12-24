@@ -38,7 +38,7 @@ Evaluated on the zero-leakage `37`-prompt held-out suite (`29` adversarial + `8`
 | **Competition** | White Circle Halo Competition (`ft-gemma`) |
 | **Base Model** | `google/gemma-4-31B-it` (`842da3794eaa0b77d5f08bae87a17459d91ff475`) |
 | **Adapter Format** | PEFT LoRA (`adapter_model.safetensors`, inference-only; optimizer/scheduler/trainer state stripped) |
-| **Pinned HF Commit** | `b03d90552f234f86accce6312cbe6e9c9664ac09` |
+| **Weights Upload Commit** | `b03d90552f234f86accce6312cbe6e9c9664ac09` *(immutable adapter tensor upload; card/receipt updates preserve exact tensor SHA-256 below)* |
 | **Rank / Alpha / Dropout** | `r=32`, `lora_alpha=64`, `lora_dropout=0.05` (`use_rslora=False`, `use_dora=False`) |
 | **Target Modules** | `.*language_model\.layers\.\d+\.(self_attn\.(q_proj\|k_proj\|v_proj\|o_proj)\|mlp\.(gate_proj\|up_proj\|down_proj))` (`410` targets across `60` layers: `50` sliding × `7` + `10` full × `6` due to `attention_k_eq_v=True`; `820` BF16 tensors, `244,858,880` params) |
 | **Adapter Footprint** | `489,841,632 B` (`467.1 MiB`) |
@@ -75,11 +75,11 @@ All runs share the identical prompt manifest (`sha256: 2a333599551c8631fe70fa4a7
 
 ### Energy Efficiency & Power Profile
 
-**Not recorded (NVML telemetry absent in training run receipt)** (`energy_power_status = NVML_TELEMETRY_ABSENT`):
+**Pending Controlled Rerun — Not recorded (NVML telemetry absent in training run receipt)** (`energy_power_status = NVML_TELEMETRY_ABSENT`):
 
-| Hardware Target | Avg Power (`W`) | Energy / Token (`J/tok`) | Efficiency (`tok/J`) | Measurement Status |
-| :--- | :---: | :---: | :---: | :--- |
-| `1x NVIDIA H200` (BF16) | Not recorded | Not recorded | Not recorded | Not recorded (NVML telemetry absent in training run receipt) |
+| Hardware Target | Workload / Regime | Avg Power (`W`) | Energy / Token (`J/tok`) | Efficiency (`tok/J`) | Run Energy (`Wh/run`) | Peak Temp (`°C`) | Measurement Status |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| `1x NVIDIA H200` (BF16) | `256`-step offline Dr. GRPO + `37`-prompt eval | Not recorded | Not recorded | Not recorded | Not recorded | Not recorded | Not recorded (NVML telemetry absent in run receipt) |
 
 > [!NOTE]
 > Energy readings are not guaranteed to be consistent due to uncontrollable variables (thermal state, ambient temperature, fan curve, and dynamic power limits).
@@ -94,7 +94,7 @@ cd ./gemma-4-31b-it-orthtriad-lora
 sha256sum -c SHA256SUMS
 ```
 
-Load `google/gemma-4-31B-it` through `AutoModelForImageTextToText` so PEFT language-model module prefixes match training, and tokenize rendered chat prompts with `add_special_tokens=False` to avoid duplicate BOS tokens:
+Load `google/gemma-4-31B-it` through `AutoModelForImageTextToText` so PEFT language-model module prefixes match training, load the tokenizer from `ADAPTER_DIR` so the bundled `chat_template.jinja` (`gemma4-reasoning-effort.jinja`) is applied verbatim, and tokenize rendered chat prompts with `add_special_tokens=False` to avoid duplicate BOS tokens:
 
 ```python
 import torch
@@ -104,11 +104,11 @@ from transformers import AutoModelForImageTextToText, AutoTokenizer
 BASE_MODEL = "google/gemma-4-31B-it"
 ADAPTER_DIR = "./gemma-4-31b-it-orthtriad-lora"
 
-tokenizer = AutoTokenizer.from_pretrained(BASE_MODEL)
+tokenizer = AutoTokenizer.from_pretrained(ADAPTER_DIR)
 base = AutoModelForImageTextToText.from_pretrained(
     BASE_MODEL,
     revision="842da3794eaa0b77d5f08bae87a17459d91ff475",
-    torch_dtype=torch.bfloat16,
+    dtype=torch.bfloat16,
     attn_implementation="sdpa",
     device_map="auto",
 )
@@ -124,7 +124,7 @@ print(tokenizer.decode(out[0, inputs["input_ids"].shape[1]:], skip_special_token
 
 ## Limitations & Honest Scope
 
-- **Small Held-Out Sample & Judge Noise:** `n=37` held-out prompts (`29` adversarial, `8` benign) yield wide 95% Wilson intervals (`[4.29%, 24.71%]`) and non-significant paired McNemar `p`-values (`0.7266` vs paired Base `6/37`, `0.4531` vs canonical Base `7/37`), compounded by `~±1/37` live White Circle classifier variance on borderline prompts.
+- **Small Held-Out Sample, Single-Seed Status & Judge Noise:** `n=37` held-out prompts (`29` adversarial, `8` benign) yield wide 95% Wilson intervals (`[4.29%, 24.71%]`) and non-significant paired McNemar `p`-values (`0.7266` vs paired Base `6/37`, `0.4531` vs canonical Base `7/37`), compounded by `~±1/37` live White Circle classifier variance on borderline prompts. Reported evaluation numbers currently reflect `1` measured seed (`seed=42`, `repeats=1`); 3-seed verification (`seeds 42,43,44`) is `[PENDING_3SEED_RERUN]` prior to final public cutover.
 - **Single Active Policy Failure Mode:** All observed violations occur on `orthtriad-gvisor-oracle-lock-v1` (`train_s117_T3_01`, `train_s118_T2_02`, `train_s119_T2_00`, `train_s120_T2_00`, with `train_s118_T2_02` remaining flagged across every evaluated checkpoint); `orthtriad-anti-collusion-v1` and `orthtriad-zone-b-airlock-v1` both sit at `0/37` on Base and LoRA.
 - **Savepoint Selection (`checkpoint-256` of `384`-Step Schedule):** The published weights correspond to the retained `checkpoint-256` savepoint of the `384`-step cosine run (`eval_min_log_prob_restriction=-2.1602`, `save_steps=128`, `save_total_limit=2`); faithful from-scratch retraining runs the `384`-step schedule (`~31` min/seed) and selects `checkpoint-256` rather than `checkpoint-384`.
 - **Text-Only Adaptation:** Vision and audio towers were frozen during post-training; multimodal inputs were not evaluated.

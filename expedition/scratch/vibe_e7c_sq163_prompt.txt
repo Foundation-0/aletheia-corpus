@@ -1,0 +1,45 @@
+You are an independent read-only technical auditor reviewing a public research study submission located in the current working directory.
+
+Scope: Audit ALL 11 files under `studies/gemma4-26b-cross-arch-router-cliff-spectral-vctrl/`:
+1. `studies/gemma4-26b-cross-arch-router-cliff-spectral-vctrl/.gitignore`
+2. `studies/gemma4-26b-cross-arch-router-cliff-spectral-vctrl/SHA256SUMS`
+3. `studies/gemma4-26b-cross-arch-router-cliff-spectral-vctrl/STUDY.md`
+4. `studies/gemma4-26b-cross-arch-router-cliff-spectral-vctrl/check.sh`
+5. `studies/gemma4-26b-cross-arch-router-cliff-spectral-vctrl/prereg/prereg.json`
+6. `studies/gemma4-26b-cross-arch-router-cliff-spectral-vctrl/python/verify_gemma4_receipts.py`
+7. `studies/gemma4-26b-cross-arch-router-cliff-spectral-vctrl/receipts/stageG0.json`
+8. `studies/gemma4-26b-cross-arch-router-cliff-spectral-vctrl/receipts/stageG1.json`
+9. `studies/gemma4-26b-cross-arch-router-cliff-spectral-vctrl/receipts/stageG2.json`
+10. `studies/gemma4-26b-cross-arch-router-cliff-spectral-vctrl/receipts/stageG3.json`
+11. `studies/gemma4-26b-cross-arch-router-cliff-spectral-vctrl/receipts/summary.json`
+
+Execution rules:
+- Use ONLY `read_file`. Batch multiple `read_file` calls in parallel so you finish in very few turns.
+- Read EVERY file completely (use offset/limit chunks in parallel for files longer than 400 lines so zero lines are skipped).
+- Cite exact `relative/path:line` numbers for every finding.
+
+Audit checklist (check all three areas thoroughly):
+
+1. Empirical & Receipt Integrity
+- Cross-check every metric, count, percentage, ratio, threshold, layer index, and conclusion in `STUDY.md` against `prereg/prereg.json` and `receipts/{stageG0,stageG1,stageG2,stageG3,summary}.json`.
+- Verify preregistration honesty: confirm whether the claimed headline tally (`9/13 VERIFIED`, `3/13 FALSIFIED`, `1/13 UNRUN`) matches every individual hypothesis and gate across `prereg/prereg.json`, `receipts/summary.json`, `receipts/stageG*.json`, and `STUDY.md`. Flag any post-hoc threshold shift, softened failure, omitted negative result, or arithmetic mismatch.
+- Verify all SHA-256 references and consistency across `SHA256SUMS`, `STUDY.md`, `prereg/prereg.json`, and `receipts/*.json` (note any missing files in `SHA256SUMS`, mismatched digests, or circular/stale hashes).
+
+2. Verifier & 48-Mutant Integrity
+- Inspect `python/verify_gemma4_receipts.py` and `check.sh` line-by-line.
+- Verify there are ZERO bare `assert` statements (which are stripped under `python3 -O`) in the verifier and self-tests.
+- Verify the mutation-testing suite: count the actual mutants, verify whether there are really 48 distinct mutants, check whether any mutant is weak, tautological, dead/unreachable, or could survive undetected, and verify whether `verify_gemma4_receipts.py` actually enforces every claim it purports to check (including exact math/rational checks, schema checks, cross-file consistency, and SHA-256 verification).
+- Check `check.sh` for strict execution flags (`-I -B`, `-I -O -B`, `-I -B -W error`), fail-closed behavior, and edge cases.
+
+3. Public Release Hygiene
+- Inspect ALL 11 files for any leaks that do not belong in a public repository:
+  a. Internal workflow/tracking IDs (e.g., `LPI-*`, `EXP-*`, `SOP-*`, `S227`, `Track S*`, `CS-*`, `KG-*`, `AUDIT-*`, internal ticket/wave/swarm IDs).
+  b. Local filesystem / host / mount paths (`[REDACTED_SECRET:unix_home_path]`, `/mnt/...`, `[REDACTED_SECRET:macos_users_path]`, `/root/...`, `/tmp/...` host-specific paths, local usernames).
+  c. AI assistant, coding harness, agent, or external tooling references.
+  d. Secrets, tokens, private credentials, or model weights / binary artifacts.
+
+Required output format:
+- Start with `VERDICT: PASS` or `VERDICT: MINOR_POLISH` or `VERDICT: BLOCKER`.
+- List all findings grouped by `[1] Empirical & Receipt Integrity`, `[2] Verifier & 48-Mutant Integrity`, `[3] Public Release Hygiene`.
+- For each finding include severity (`BLOCKER` / `MINOR_POLISH` / `NOTE`), exact `path:line`, and concise explanation.
+- End with a short verification summary confirming all 11 files were read in full.

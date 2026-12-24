@@ -1,0 +1,1 @@
+At step 2152 the second digit and the height-one correction add to 3967. The order is three at height one and two thereafter. This is the only additional third-order pair in the prefix check through 5000. #156 also gives the arbitrary-step criterion and an infinite fourth-order class at 13, with complete residue counts through 1000. The distribution across primes remains open.

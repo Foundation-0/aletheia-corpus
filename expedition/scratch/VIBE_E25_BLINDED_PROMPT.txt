@@ -1,0 +1,79 @@
+You are conducting an independent, adversarial, read-only technical audit of a pull request (`PR #176` for `Moissanite-Labs/siliquant`, under `studies/siligoedel-v31-pcwsc-schmitt/`) and its companion public model release (`ahrazzle/SiliGoedel-V3.1`, live snapshot under `hf_live/`).
+
+Your working directory contains the complete read-only snapshot of all 22 files to audit:
+- `PR_176_BODY.md`
+- `studies/siligoedel-v31-pcwsc-schmitt/SHA256SUMS`
+- `studies/siligoedel-v31-pcwsc-schmitt/STUDY.md`
+- `studies/siligoedel-v31-pcwsc-schmitt/check.sh`
+- `studies/siligoedel-v31-pcwsc-schmitt/grade_v31_receipts.py`
+- `studies/siligoedel-v31-pcwsc-schmitt/run_job_a_v3_baseline_and_track1.py`
+- `studies/siligoedel-v31-pcwsc-schmitt/run_job_b_track2_pcwsc_drq_build.py` (1,581 lines)
+- `studies/siligoedel-v31-pcwsc-schmitt/siligoedel_v31_core.py` (3,358 lines)
+- `studies/siligoedel-v31-pcwsc-schmitt/verify_study_cpu.py`
+- `studies/siligoedel-v31-pcwsc-schmitt/receipts/STAGE1_VERDICT.json`
+- `studies/siligoedel-v31-pcwsc-schmitt/receipts/a100_head_to_head_telemetry.json`
+- `studies/siligoedel-v31-pcwsc-schmitt/receipts/lean_eval_80_report.json`
+- `studies/siligoedel-v31-pcwsc-schmitt/receipts/track2_pcwsc_cloud_log_summary.json`
+- `hf_live/README.md`
+- `hf_live/NOTICE_UPSTREAM_LICENSE.txt`
+- `hf_live/LICENSE`
+- `hf_live/SHA256SUMS`
+- `hf_live/config.json`
+- `hf_live/generation_config.json`
+- `hf_live/cloud_build_telemetry.json`
+- `hf_live/rtx3080_8gb_3pass_nvml.json`
+- `hf_live/verify_siligoedel_v3_1.py` (3,427 lines)
+
+Note on overlapping artifacts: the three JSON receipts (`STAGE1_VERDICT.json`, `a100_head_to_head_telemetry.json`, `lean_eval_80_report.json`) in the live release are byte-identical to `studies/siligoedel-v31-pcwsc-schmitt/receipts/`, so they are provided once under `studies/.../receipts/`. All other non-weight release files are under `hf_live/`.
+
+Instructions for reading:
+- You have ONLY `read_file` enabled. Issue parallel `read_file` calls in compact batches so you inspect ALL 22 files thoroughly (for the three longest Python files, read in clean line-range slices as needed so nothing important is missed).
+- Verify every claim strictly from the files you actually read; cite exact relative file paths and line numbers for every finding.
+
+Audit Checklist — inspect and report rigorously on ALL of the following:
+
+1. **Exact Numerical & Provenance Parity (`hf_live/README.md` vs `STUDY.md` vs `PR_176_BODY.md` vs Sealed Receipts):**
+   - Head-to-head `test_eval_80` (`k=4`, `320` candidates/arm, `lean 4.36.0` + `leanchecker --fresh`, `[]` axioms):
+     - `Pass@1`: `8/80` (`10.00%`) -> `8/80` (`10.00%`)
+     - `Pass@4`: `20/80` (`25.00%`) -> `20/80` (`25.00%`) (`Pass@4 > Pass@1`)
+     - Verified attempts: `30/320` (`9.38%`) -> `30/320` (`9.38%`), `0/30` false-positive disruptions, `0` axiom violations
+     - Per-module breakdown (`OrthGateWhiteCert`, `SWAYaRNQKNormCert`, `VehicleOperators`, `WSCompilerCert`, `IncentreCWCBridge`)
+     - Compiler-rejected tactic loops: `21 -> 15` (`-6`, `-28.57%` relative)
+     - Truncated compiler-rejected attempts: `189 -> 185` (`-4`, `-1.25 pp`)
+     - Stabilizer latch stats: `8/320` trajectories latched (`17` latches, `82` interventions), `7/8` genuine loops, `6/7` (`85.7%`) broken, example theorems (`nat_ac_wz`, `zEvalPoly_addPoly`) — verify what is backed by sealed JSON receipts vs narrative-only!
+     - Token totals & means: `91,080` (`284.62`) -> `90,583` (`283.07`), delta `-497` tokens
+     - Wall time & throughput: `805.62 s` (`113.06 tok/s`) -> `802.90 s` (`112.82 tok/s`), delta `-2.72 s`
+     - Canonical `p1..p6` parity: `3/6` (`p2`, `p3`, `p4`), bit-identical across arms
+   - Uncontrolled board-only `10 Hz` A100 NVML telemetry:
+     - Baseline `328.59 W`, `2.9064 J/tok`, `0.3441 tok/J`, `73.5324 Wh`, `71.0 / 61.4 °C`, `8,039` samples @ `9.98 Hz`, `mask=0x4`, `UNCONTROLLED_CLOUD_BOARD_ONLY_NOT_CLAIMED`
+     - Schmitt `319.38 W`, `2.8308 J/tok`, `0.3533 tok/J`, `71.2290 Wh`, `64.0 / 52.8 °C`, `8,014` samples @ `9.98 Hz`, `mask=0x4`, `UNCONTROLLED_CLOUD_BOARD_ONLY_NOT_CLAIMED`
+     - Presence and exactness of the uncontrollable-variables energy disclaimer across docs and receipts (including inherited RTX 3080 and cloud build receipts).
+   - Bit-exact parent ancestry link to `ahrazzle/SiliGoedel-V3` (`rev ef8dafdd2f8dc7b6ce12b1b98b99c26da94f708c`):
+     - `siligoedel_v3.slqw` (`7.9215 GiB`, `8,505,647,488 B`, SHA-256 `a993366057614ce8b18f8d6e96e9f73180bbed08ee0503041b0d927b66d73830`)
+     - `lora_k1_recovery.safetensors` (`97.07 MiB`, `101,788,256 B`, SHA-256 `e70887e499b18054b92047ee6cbd2d275602e61b3a70f0a24adbf13c8e709a83`)
+     - Consistency across `hf_live/README.md`, `hf_live/SHA256SUMS`, `hf_live/config.json`, `hf_live/NOTICE_UPSTREAM_LICENSE.txt`, `STAGE1_VERDICT.json`, `a100_head_to_head_telemetry.json`, and `STUDY.md`.
+   - Exact-integer `SchmittProofLoopStabilizer`:
+     - Inspect implementation in BOTH `siligoedel_v31_core.py` and `hf_live/verify_siligoedel_v3_1.py` AND the independent reference oracle in `verify_study_cpu.py`.
+     - Check config parity (`min_period=3`, `max_period=64`, `min_match=12`, `require_full_period=True`, `theta_low=4`, `theta_high=8`, `v_max=32`, `step_up=2`, `step_down=1`, `penalty=10.0`, `max_banned=4`), zero-modification identity when unlatched, hysteresis transitions, EOS/protected-token safety, bounded `max_banned`, and any subtle edge cases or PR-vs-HF divergences.
+
+2. **Honest Track 2 Disclosure (`PC-WSC+DRQ` + Multi-Corpus `K=1` LoRA):**
+   - Verify exact numerical consistency across `STUDY.md`, `PR_176_BODY.md`, `receipts/track2_pcwsc_cloud_log_summary.json`, and `hf_live/cloud_build_telemetry.json`:
+     - `5.04x` zero-shot Numina KLD drop (`0.387614 -> 0.076899`), DRQ stats (`a = 0.15`, `130` rounds, `265,764` sign flips, `2.5299 bpw`)
+     - Post-LoRA NLL beating the `50.96 GiB` BF16 teacher on both Numina (`1.007797` vs `1.035945`) and Pure-`Init` (`0.918880` vs `0.934498`), plus V3 baseline delta-NLL references (`+0.3165`, `+0.0237`)
+     - Clean `PARTIAL_CLOUD_OOM_PRE_EVAL` status and `shipped_in_v3_1: false` honesty (held back for next archive build)
+     - Inspect `run_job_b_track2_pcwsc_drq_build.py` to confirm the claimed OOM root cause (`keep_d4_packed = False` holding `47.74 GiB` BF16 + unfreed training/teacher buffers + `eval_bs = 40`) and verify the actual script fix (freeing AdamW/teacher top-64 buffers and capping `decode_eval_bs <= 16` when `keep_d4_packed = False`) is genuinely implemented and free of bugs.
+
+3. **Test, Verifier & Selftest Genuineness (`55/55` in `hf_live/verify_siligoedel_v3_1.py` + `verify_study_cpu.py` + `grade_v31_receipts.py` + `check.sh`):**
+   - Check whether the `55` CPU self-tests in `hf_live/verify_siligoedel_v3_1.py` are genuine fail-closed tests (anti-bypass Lean comment/string/interpolation/import/sorry/axiom spoofing, Schmitt automaton tests, SHA256SUMS security checks, `.slqw v4` manifest bounds/overflow checks, gate-failure tests) rather than vacuous/tautological checks.
+   - Audit `verify_study_cpu.py`, `check.sh`, `grade_v31_receipts.py`, and `run_job_a_v3_baseline_and_track1.py` for any logic flaws, dead code, tautological checks, missing validations, bare `assert`s, or security/correctness issues.
+
+4. **Upstream License Attribution, Scope Honesty & Hygiene:**
+   - Verify Apache-2.0 inheritance and attribution (`PrincetonPLI/Goedel-Prover-V3`, `Qwen/Qwen3.8-27B`, `project-numina/NuminaMath-LEAN`, exclusion of CC BY-SA 4.0 `Goedel-Prover-V3-train`) across `LICENSE`, `NOTICE_UPSTREAM_LICENSE.txt`, `README.md`, and SPDX headers.
+   - Verify zero overclaims (explicit disclosure that `Pass@1` and `Pass@4` stayed flat and loop-breaking did not convert failing trajectories into compiling proofs on these 80 theorems).
+   - Verify zero hygiene blockers: no weight binaries in PR, no secrets/tokens, no local absolute filesystem paths or usernames, no internal project/tracking/ticket IDs, no stray placeholders/TODOs.
+
+Output format (strictly structured Markdown):
+1. **Verdict:** exactly one of `PASS`, `PASS_WITH_NITS`, or `NEEDS_CHANGES`, with counts of `blockers`, `majors`, `minors`, `info`.
+2. **Files Inspected:** confirm which of the 22 files you read.
+3. **Findings Table:** every finding (`blocker` / `major` / `minor` / `info`) with exact `file:line`, concrete evidence, and impact.
+4. **Checklist Verification:** concise pass/fail breakdown across Items 1–4 above (numerical parity, Schmitt implementation parity, Track 2 honesty & OOM fix, 55/55 selftest & verifier genuineness, license & hygiene).

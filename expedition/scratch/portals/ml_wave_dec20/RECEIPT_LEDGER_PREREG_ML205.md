@@ -1,0 +1,11 @@
+# LPI-205 ledger and preregistration receipt — 2026-12-20
+- Portal ledger: 28/28 entries; SOP-27 artifact SHA-256 `56f320249f69c60683bda68c1100f88fe8601fabbabd7408299dcab628aeea1c`.
+- WIP before: 24; after: 25 (cap 25). EXP-ML205-01 queued; 02–06 waitlisted pending slots.
+- No active completed math rows were identifiable; unfinished work was not marked complete.
+- PR queue: math0#297 and cops#212 recorded as live per supplied status and audits.
+- Stage-1 runner SHA-256 `162612c96253b3e49fd605b272dc1c598046188260998b25364fcf8275ef9519`; seed 205.
+- Prior deterministic checks and alternate-seed smoke are distinguished from prospective runs.
+- AUDIT_LOG.md SHA-256 `4c4feeb0dd6ddf83c74919e57083990aff7ece79a981bbeb3182ed25c2f89d75`.
+- Requested audit-check exit: **2**; tool requires `--safety-scan` with `--safety-max-file-bytes`.
+- Retry with `--safety-scan` exit: **1**; 394 leaks and 31 safety findings.
+- Pre-entry audit baseline with safety scan: exit 1, same 394 leaks and 31 findings.

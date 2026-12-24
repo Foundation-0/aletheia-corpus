@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Build every audited library and reject trust-related Lean diagnostics.
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$REPO_ROOT"
+
+LOG="$(mktemp "${TMPDIR:-/tmp}/atlas-build.XXXXXX.log")"
+trap 'rm -f "$LOG"' EXIT
+
+if ! lake build MathlibExt CSLibExt PhyslibExt Domains WantedExt MathlibExtTest CSLibExtTest PhyslibExtTest DomainsTest 2>&1 | tee "$LOG"; then
+  echo "FAIL [build]: audited libraries do not build." >&2
+  exit 1
+fi
+
+# grep exits 0 on a match, 1 on no match and above 1 when it cannot read the log.
+grep_status=0
+violations="$(grep -E \
+  "declaration uses .sorry.|Using .native_decide. is not allowed in mathlib" \
+  "$LOG")" || grep_status=$?
+if [[ "$grep_status" -gt 1 ]]; then
+  echo "FAIL [diagnostics]: could not scan the build output (grep exited $grep_status)." >&2
+  exit 1
+fi
+if [[ "$grep_status" -eq 0 ]]; then
+  echo "FAIL [diagnostics]: forbidden compiler diagnostic:" >&2
+  printf '%s\n' "$violations" >&2
+  exit 1
+fi
+
+echo "ok [diagnostics]: audited libraries build without proof holes or native_decide."
+======
+#!/usr/bin/env bash
+# Import every compiled module of the libraries the compiled audit checks, test
+# libraries included, into one environment, and fail if they do not load together,
+# which a name declared by two modules that never import each other can cause. The
+# audit imports these modules in groups, and the wiki's dependency dump imports every
+# v2 module at once. On pull requests and merge groups the import runs in parts, in
+# bounded memory (scripts/checks/check_declaration_collisions_bounded.lean).
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$REPO_ROOT"
+
+# Pull requests and merge groups run this check in parts, in bounded memory
+# (scripts/checks/check_declaration_collisions_bounded.lean says what that covers); every
+# other run, pushes to main, the RE gate and local runs included, imports every module into
+# one environment. ATLAS_DECLARATION_COLLISIONS=full or =bounded chooses one explicitly.
+# What the parts can miss (that file's last paragraph) is therefore detected on a push to
+# main, after the merge, and fixed forward: a failure of this check there that the merge
+# group's run did not show is such a case, not a flaky run.
+mode="${ATLAS_DECLARATION_COLLISIONS:-auto}"
+if [[ "$mode" == auto ]]; then
+  case "${GITHUB_EVENT_NAME:-}" in
+    pull_request|merge_group) mode=bounded ;;
+    *) mode=full ;;
+  esac
+fi
+if [[ "$mode" != full && "$mode" != bounded ]]; then
+  echo "FAIL [declaration collisions]: ATLAS_DECLARATION_COLLISIONS must be auto, full or" \
+    "bounded, not '$mode'" >&2
+  exit 2
+fi
+# The number of modules each part imports in bounded mode: the compiled audit's group size.
+part_size="${ATLAS_COLLISIONS_CHUNK:-1024}"
+if [[ ! "$part_size" =~ ^[1-9][0-9]{0,6}$ ]]; then
+  echo "FAIL [declaration collisions]: ATLAS_COLLISIONS_CHUNK must be a whole number from 1" \
+    "to 9999999, not '$part_size'" >&2
+  exit 2
+fi
+
+modules="$(mktemp "${TMPDIR:-/tmp}/atlas-v2-modules.XXXXXX")"
+=====
+#!/usr/bin/env bash
+# Inspect every compiled project module in isolated, initialized environments.
+# On a pull request, CI may scope this to the modules its build rewrote.
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$REPO_ROOT"
+if [[ -n "${ATLAS_AUDIT_RESTORED:-}" ]]; then
+  exec python3 scripts/checks/audit_rebuilt_modules.py
+fi
+python3 scripts/checks/audit_compiled_modules.py

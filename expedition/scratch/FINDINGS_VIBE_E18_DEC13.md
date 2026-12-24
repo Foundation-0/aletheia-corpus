@@ -1,0 +1,9 @@
+# VIBE-E18 Digest — Moissanite-Labs/siliquant#172 (`c46bbf9`)
+- **Verdict:** `PASS_WITH_NITS` (`0` blockers; `0` transcription/rounding drift in `STUDY.md`; `3` low prereg/docstring nits; `3` info notes).
+- **Blinded Audit:** `vibe/mistral-large-4-0` (`read_file`-only, 0 bash, 100% blinded prompt, `27` steps, `rc=0`, `3m50.7s`, `2.64M` tok) on `chmod -R a-w` snapshot (cleaned up post-verdict).
+- **Live CI:** `12/12` checks PASS (`Verify Gemma-4-26B-A4B-it...`, `CodeQL`, `CI/cpu-parity-and-hygiene` x3, `hub-check`).
+- **Offline Check (`check.sh` 5/5 on writable copy):** `6/6` `SHA256SUMS` OK, prereg+runner SHA locks OK, `3`-mode parity OK, `14/14` genuine mutants killed (`100%`), `0` bare asserts, `WEIGHTS=0`, `0` internal-ID/host-path/AI/`WC_PRIV` leaks.
+- **Exact Claims Verified:** `G0` census (`25.81B`, `0` meta) & softcap `0.0`; `G1` exact-Q (`7/2032`, `7/127`, `99.3808%`, `4.337e-19`, `30/30` bin & `29/30` wt Fiedler); `20/20` `G2` arms (`4b FWHT x PC-WSC+DRQ` `14.752 GiB`, `KLD=0.060035`, `-17.9222%` vs unrot DRQ, `-7.236%` vs Haar, `REM(2.0)` `19.2408x` cliff, `3b RTN WT-NREM` `0.494990` falsified); `post_g2_zero_drift_verified=True` (`67f53c92...`); `10 Hz` NVML + board-only disclaimer; `$8.216/$8.50` cap & honest `G3` `DEFERRED` framing.
+- **Low Nits:** `PREREG:50,82` macro-half `99.3834` vs exact `99.3808%` (`STUDY.md:33` & `G1` receipt are exact); `PREREG:43` dense MLP `2.0734` vs measured `2.0742%`; `test_mutants.py:2-4` docstring says `13-mutant` / `13/13` while running `14/14`.
+- **Info Notes:** `PREREG:103` pre-run 3-bit `13.68 GiB` vs measured `14.169 GiB`; `STUDY.md:90` `~$3.15` vs `$3.17`; `hf_job_stdout.log:93-95` H200 re-probe differs from sealed A100 G0 (`STUDY.md` cites sealed A100); `test_mutants.py` fails on `a-w` copytree (`PermissionError`).
+- **Report:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/reports/VIBE_E18_SILIQUANT_172_DEC13.md`

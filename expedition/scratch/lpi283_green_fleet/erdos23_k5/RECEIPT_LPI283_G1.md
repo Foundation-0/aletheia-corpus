@@ -1,0 +1,17 @@
+# RECEIPT LPI-283-G1-R2
+- **Verdict:** Route A closed. Odd girth >= 11 implies D_2(G) <= N^2/121 for every N. Sharp on C_11[m].
+- **Constant proved:** 1/121 exactly (rational certificate, no float in the proof check).
+- **Colours:** FIVE (0..4), four points, minimum-cut labels. Four colours did not suffice at four points (float threshold between 101 and 102).
+- **Correction:** the old nc=4 readings near 120-121.5 were the trivial t = 0 solution, not evidence.
+- **Soundness:** lemma proved in the report, section 2; colouring is defined for every graph, no subclass.
+- **F-range:** slack checked at F = 1/121 (<= 0) and F = 1/4 (< 0); affine in between.
+- **Blocks (size,rank):** (38,31) (18,15) (26,11) (32,27) (36,27) (38,30) (18,8) (26,22) (32,22) (36,30) (15,11)
+- **Exact checks:** 1359 orbits x 2 values of F; 234 positive pivots; 260 cut rows; 8 min-cut rows; 42 stationarity rows
+- **Tightness:** 190 tight orbits = 190 C_11 orbits; D_2(C_11) = 1 by exhaustion
+- **Tamper tests:** 10 of 10 rejected
+- **Real-graph sanity (exact):** C_11, C_13, M_20 pass
+- **Verifier SHA-256:** 2e10bdf268bdaa58ca376193e9fbdd88b756fa0cea2cab28f5343f64c5eae03b
+- **Cert SHA-256:** 9486070a64a341defddc8e3dd96d457e83449d86e7f29a1ad37bd7678309179a
+- **R4 stdout SHA-256 (-I -B, -I -O -B, -I -B -W error, identical, exit 0):** 61004cb26a51de4b46d7c08fcf03734a21eb557e3bec34618ab4eaa1c52cf142
+- **Novelty:** N2, provisional (only one k = 5 web search this run)
+- **Not done:** independent audit, Lean formalisation, equality/stability for k = 5

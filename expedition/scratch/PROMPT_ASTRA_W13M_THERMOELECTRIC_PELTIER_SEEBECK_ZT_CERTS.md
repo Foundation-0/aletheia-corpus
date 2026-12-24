@@ -1,0 +1,24 @@
+# Exact Certificate & AVX-512F Verification Engine: `aska-physical/thermoelectric-peltier-seebeck-zt-certs`
+
+Build, verify, and publish a brand-new, self-contained **public Apache-2.0** repository for practical solid-state thermoelectric device and materials engineering:
+- GitHub repo: **`aska-physical/thermoelectric-peltier-seebeck-zt-certs`** (create publicly under `aska-physical` with `gh repo create aska-physical/thermoelectric-peltier-seebeck-zt-certs --public --description "Exact rational certificates and AVX-512F verification kernels for thermoelectric ZT figure of merit, Peltier maximum cooling COP, Seebeck power generation, and Joule-conduction bounds"`).
+- Local workspace: `[REDACTED_SECRET:unix_home_path]/Projects/thermoelectric-peltier-seebeck-zt-certs`
+
+## Core Practical Materials & Device Engineering Certificate Domains (Exact `int`/`fractions.Fraction` Oracle — ZERO Floats in Proofs!)
+1. **Exact Thermoelectric Energy Balance, Peltier Cooling Limit & Seebeck Power Matching:**
+   - Exact thermoelectric leg cold-side cooling equation $Q_c(I) = S T_c I - \frac{1}{2} I^2 R - K \Delta T$ (Seebeck coefficient $S$, electrical resistance $R$, thermal conductance $K$, temperature span $\Delta T = T_h - T_c > 0$), proving exact **Quadratic Maximum-Cooling Current** $I_{\max} = S T_c / R$, exact **Peak Cooling Power** $Q_{c,\max} = \frac{1}{2} \frac{S^2 T_c^2}{R} - K \Delta T$, and exact **Zero-Cooling Maximum Temperature Span** $\Delta T_{\max} = \frac{1}{2} Z T_c^2$ where $Z = S^2 / (R K)$!
+   - Exact **Joule Self-Heating Overdrive Obstruction**: driving current above $I_{\max}$ ($I > S T_c / R$) strictly REDUCES cooling power ($Q_c(I) < Q_{c,\max}$) and above $I_{\mathrm{zero}}$ turns the Peltier cooler into a NET HEATER ($Q_c < 0$)!
+   - Exact **Seebeck Generator Maximum Power Transfer & Efficiency**: matched external load $R_L = R$ yields exact maximum electrical power $P_{\max} = \frac{(S \Delta T)^2}{4 R}$, while maximum efficiency occurs at the strictly larger impedance ratio $m = R_L / R = \sqrt{1 + Z \bar{T}} > 1$ (evaluated at exact rational squares $1 + Z \bar{T} = (p/q)^2$ so $m \in \mathbb{Q}$ is EXACT!!), proving exact **Strict Carnot Ceiling** $\eta_{\max} = \eta_C \frac{m - 1}{m + T_c / T_h} < \eta_C = 1 - T_c / T_h$ for EVERY finite $Z \bar{T}$!
+2. **Exact Wiedemann–Franz Tradeoff Obstruction & Leg Geometry Optimization (`K·R` Minimization):**
+   - Exact p-type / n-type couple geometry optimization proving minimum $K R = \left(\sqrt{\kappa_p \rho_p} + \sqrt{\kappa_n \rho_n}\right)^2$ occurs ONLY at exact cross-section/length aspect ratio $\frac{A_p / L_p}{A_n / L_n} = \sqrt{\frac{\rho_p \kappa_n}{\rho_n \kappa_p}}$ (constructed with exact rational squares!) — ANY mismatched leg ratio strictly lowers device $Z$ below the material couple optimum!
+   - Exact **Free-Electron Metal Wiedemann–Franz Obstruction**: for pure metals obeying $\kappa_e / (\sigma T) = L_0$, $Z T = \frac{S^2}{L_0 (1 + \kappa_L / \kappa_e)} < S^2 / L_0$, proving why high-conductivity metals with small $S$ cannot achieve $ZT \ge 1$!
+3. **Exact `binary32` Near-$\Delta T_{\max}$ Net-Cooling Sign-Flip Witness & Strict C11 + ASan/UBSan + Scalar / AVX2 / AVX-512F Engine:**
+   - Demonstrate exact `binary32` sign reversal of $Q_c(I)$ near $\Delta T = \Delta T_{\max}$ where a module falsely appears to cool while actually net-heating!
+   - Implement exact scaled-integer Peltier $Q_c(I)$ / COP, Seebeck matched-load / optimal-$m$ efficiency, and $K R$ leg-matching certification kernels in strict C11 with Scalar (`-fno-tree-vectorize`), AVX2, and AVX-512F paths.
+   - Prove **0 differing bits** across Scalar, AVX2, and AVX-512F over thousands of thermoelectric operating points, kill `100%` of injected Python and native mutations, and benchmark 7-trial CPU-time medians (`OMP_NUM_THREADS=1`).
+
+## Mandatory Build, Audit & Publishing Hygiene
+- `Makefile` with `make check` running: exact Python certificate generator + verifier in all 3 strict modes (`python3 -I -B`, `python3 -I -O -B`, `python3 -I -B -W error`), `SHA256SUMS` byte-exact regeneration check, strict C11 + ASan + UBSan build & bit-exact SIMD + mutation suite, and 7-trial benchmark.
+- Clean `README.md` (natural British technical prose, **0 internal IDs**, **0 host paths**, **0 model/vendor/CLI names**, `WEIGHTS=0`, Apache-2.0 `LICENSE`).
+- Push clean `main` to `aska-physical/thermoelectric-peltier-seebeck-zt-certs`, verify in a fresh anonymous `/tmp` clone (`make check` with `OMP_NUM_THREADS=1`), remove `/tmp` clone, and pass `aletheia audit-check` cleanly (`0` bare assertions, `0` warnings, `0` `__pycache__`, `0` leaks).
+- Write a `<=20`-line receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_ASTRA_W13M_THERMOELECTRIC_PELTIER_SEEBECK_ZT_CERTS_DEC11.md` with repo URL, remote SHA, exact theorem/counterexample counts, mutation kill counts, SIMD speedups, and `audit-check` verdict.

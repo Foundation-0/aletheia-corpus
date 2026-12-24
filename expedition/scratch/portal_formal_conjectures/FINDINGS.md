@@ -1,0 +1,13 @@
+# FINDINGS — formal-conjectures Bell Numbers (2026-12-18)
+
+**Hot:** `OEIS/54767.lean` (Bell periods mod n). #10278 merged **today 13:08Z** (MelQiao): `a_4 : a 4 = 12` fully kernel-proved via `ZMod 12` Pascal-shift `decide +kernel`. Verbatim core: `def a (n : ℕ) : ℕ := sInf {k | 0 < k ∧ ∀ m, Nat.bell m % n = Nat.bell (m+k) % n}`; open sorry: `theorem conjecture : ∀ p : ℕ, p.Prime → a p = (p ^ p - 1) / (p - 1)`; plus sorries `a_1 : a 1 = 1`, `a_2 : a 2 = 3`, `a_3 : a 3 = 13`, `a_5 : a 5 = 781`. Merged `bell_period` (Wentao Li, AI-ass.; Touchard congruence from karlesmarin/formalizations; PALOMAR-2026-11-19-000003): `∀ p, p.Prime → ∀ n, b p (n + (p^p-1)/(p-1)) = b p n`.
+**Links:** PRs #10278 https://github.com/google-deepmind/formal-conjectures/pull/10278 · #9238 (stale, a_1–a_3) · #10350 (perfect powers, merged 12-15) · #10495 (Bell primes, open) · #8093 · file FormalConjectures/OEIS/54767.lean.
+**Top-3 operator convergences:**
+1. **Hankel/Schur/Faddeev–LeVerrier** (`point-charges`,`continuum`,`math0`): `a(p) = (p^p−1)/(p−1)` ⟺ Bell state primitive under order-p Touchard companion matrix `T_p`; primitivity certified by exact-ℚ minimal polynomial → mod p. (Interposition `pure_math_formal` hit: `spectral_inertia_duality`↔"schur complement".)
+2. **K=p−1 Faulhaber wall / p-adic Newton polygon** (`math0`, task-54068, E6): Touchard congruence `B(n+p)≡B(n+1)+B(n) (mod p)` is the canonical binomial supercongruence with off-wall vanishing terms; `bell_period` is its divisibility half (independently formalized — no SOP-23 claim, credit Wentao Li/MelQiao).
+3. **Morita Γ_p supercongruence lifting** (`math0`): supplies `a(p^s) = p^(s−1)·a(p)` (Lunnon Thm 6.2, conditional at p; concrete-p instances unconditional).
+**Solvable targets (Amazon Ergo on Hermes) + kill gates:**
+- **T1** close sorries `a_2=3`, `a_3=13`, `a_5=781` by the merged `a_4` pattern (`decide +kernel`). Gates: exact-ℤ Bell table → Lean kernel-verified, `lake --wfail build FormalConjectures.OEIS.54767` clean, zero sorry.
+- **T2** `a 9 = 39`, `a 25 = 3905` (Γ_p lifting, p∈{3,5}). Gates: p^s-state orbit certificate via Hankel/minimal-poly determinant mod p^s; per-modulus `decide +kernel`.
+- **T3** `a(7) = (7^7−1)/6 = 137,005`: Faddeev–LeVerrier char/minimal poly of `T_7` over ℤ → mod 7 → polynomial order 137,005 (Singer-cycle generator). Gates: determinant chain certificate; finite multiplicative-order kernel check.
+**SOP-23 upstream gap:** PR #9238 stale/obsoleted by #10278 (a_4 landed without it); `a_5` + prime-power instances have **no PR at all**; no primitivity strategy exists for the open `conjecture`. No open 72h conjecture is already solved by our verified theorems. No PRs opened (SOP).

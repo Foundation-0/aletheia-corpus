@@ -1,0 +1,11 @@
+# Steinke–Zakynthinou Upstream Preflight Receipt (LPI-196)
+
+- **Repo:** `1337isnot1337/solved-conjectures` — `origin/main` = `3794f408cb58f35ddc2767a5c7a2f2fc6562272e` (fetched read-only)
+- **Preflight** (`upstream_pr_preflight.py --base-sha 3794f40...`): RC=0, verdict **PASS**, issues=0, open_prs=13 — run on `lean/Conjectures/SteinkeZakynthinou.lean`, `.../SteinkeZakynthinou/Statement.lean`, `results/steinke-zakynthinou-thresholds/README.md`
+- **Collision scan:** 50 open issues + 13 open PRs checked; zero mention of steinke/zakynthinou/cmi/threshold (issue #2443 "Ryser–Brualdi–Stein" is a different Stein, unrelated)
+- **Exact statement** — `lean/Conjectures/SteinkeZakynthinou.lean:80-81`:
+  `theorem shiftedTreeLearner_cmi_le ... : (shiftedTreeLearner hn).cmi D ≤ 300`
+  Proof chain: `integral_poolCharge_le ≤ 146` (line 48) + per-pool `poolInformation T ≤ 2*poolCharge T + (log 4 + log 3)` → 2·146+log 12 ≈ 294 ≤ 300. Bits version `≤ 600` (line 100); `properThresholdTheorem_source` also `≤ 300` (line 146).
+- **Port assessment: NOT a clean drop-in.** Their proof technique inherently caps near 2·146+log 12 ≈ 294 nats; our `< 4.01` sharpening (56 Pure-Init theorems, Foundation-0/math0#292, leanchecker RC=0, blinded VERDICT=PASS) uses a different argument. Replacing `300` in their statement would require rebuilding their entire poolCharge/selector/tree machinery. Recommend a **companion Pure-Init sharpening study**, not an edit to their proof.
+- **Proposed LPI-196 Claim Issue title:** `Steinke–Zakynthinou threshold CMI: sharpen 300 nats to < 4.01 (Pure-Init companion study)`
+- **Proposal (apros-style):** We have verified 56 Pure-Init Lean 4.36.0 theorems (leanchecker --fresh RC=0, blinded Round-2 VERDICT=PASS) sharpening the Steinke–Zakynthinou threshold-CMI constant from 300 nats to < 1.038165 nats improper and < 4.004901 nats proper, exact template ≈ 3.586 nats. The upstream formalization at `lean/Conjectures/SteinkeZakynthinou.lean:81` proves `cmi ≤ 300` via a poolCharge bound of 146 whose technique caps near 294 nats, so our sharpening cannot drop in by replacing that constant. I propose adding it as a companion Pure-Init sharpening study alongside the existing development rather than modifying their proof.

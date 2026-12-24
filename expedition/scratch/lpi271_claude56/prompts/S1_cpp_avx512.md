@@ -1,0 +1,3 @@
+Task: Pure C++20 / AVX-512 systems engineering (no file edits needed, answer inline).
+Write a compact, self-contained C++20 function using <immintrin.h> AVX-512 intrinsics that computes the orthogonal projection residual y = x - ((u . x) / (u . u)) * u for aligned 64-byte double arrays of length n (multiple of 8), using FMA (_mm512_fmadd_pd / _mm512_fnmadd_pd), 2-way loop unrolling to hide latency, and a zero-norm guard.
+Include 3 crisp bullet points on cache-line alignment, Kahan vs pairwise reduction error, and branchless tail handling. Keep total response under 45 lines. No em or en dashes.

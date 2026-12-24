@@ -1,0 +1,22 @@
+# FINDINGS — `EXP-LPI57-2` (`Foundation-0/math0` PR `#100`)
+
+- **PR:** https://github.com/Foundation-0/math0/pull/100 (`OPEN`, `MERGEABLE`, branch `feat/disjoint-transposition-2sat-spectral-bec`)
+- **HEAD SHA:** `8cfcbb98cbddfc3688a1fb86f549edee7c4d039a` (11 files under `studies/disjoint-transposition-2sat-spectral-bec/`, 0 build artifacts)
+- **Citations verified:** `1337isnot1337/solved-conjectures` (`MIT`): `main@91afc9d1` (`PR #1889`/`89f19cae`, `PR #2009`/`91afc9d1`, `CYCLE-LIST-DICHOTOMY.md:5`, `CYCLE-LIST-ANCHORED.md:25`) & `research@49aeaa03` (`PR #2029`, `research/bec-exact-packing-spectral-hosts.md`).
+- **Lean 4.36.0 (`lean/DisjointTranspositionBecCert.lean`):**
+  - Pure `Init` (`prelude` + targeted `Init.*` only; 0 Mathlib/Std/Batteries, 0 `sorry`, 0 `axiom`, 0 `native_decide`, 0 `Classical.choice`, 0 tautological literal theorems).
+  - `lake build`: `RC=0` (0 errors, 0 warnings); **`63/63` public theorems `#print axioms` = `[]`** (empty, not even `propext`/`Quot.sound`).
+  - `leanchecker --fresh DisjointTranspositionBecCert`: **`RC=0`**, `3.125s`, **`187.51 MiB` peak RSS** (`<200 MiB`, down from `658.81 MiB` / `72.7s`).
+  - Universal theorems: `unsat_of_impl_cycle_universal`, `collision_sound_complete_universal`, `hall_campaign_complete`, `hall_campaign_all_patterns`, `boundary_witness_valid_universal`, `boundary_hall_fails_universal`, `twocnf_maj3_closed`, `no_2cnf_of_maj3_violation`, `trace_centered_identity`, `paley13_sos_identity`, `paley13_spectral_criterion_universal`, `linear_indep_of_right_inv`, `clique_lift_eigen_obstruction_universal`, `clique_lift_discrepancy_tight_universal`.
+- **Python & C11 Parity (`certificate.json` + `dt_bec_input.txt`):**
+  - `certificate.json` SHA-256: `dcb606ddb33635a52207f7d284187b675c712d560ecbc78e49e9662a48f24769` (11,287 B).
+  - `dt_bec_input.txt` SHA-256: `9eff9102bb457fc99b4ff9897c5f76615757bcd2afc8e9332a27ba7b9e0a6e12`.
+  - Python `-I -B`, `-I -O -B`, `-I -B -W error`: `PASS` (0 bare `assert`s, 0 float literals, byte-identical JSON).
+  - C11 `-std=c11 -O3 -Wall -Wextra -Werror -pedantic`: `PASS`, byte-identical JSON, **`73,951,871 checks/s`** (224 iters, 148,041,824 checks in 2.002s); ASan+UBSan `PASS`, byte-identical JSON.
+  - Suite metrics: `twosat 30/30` (0 counterexamples), `hall 8/8`, `threeway 3/3`, `matrix 6/6`, **`mutants 90/90 killed`** (0 false accepts), binary64 trap `misclassified=True` (`22/13` vs `7621476292473147/2^52`, `0x3ffb13b13b13b13b`).
+  - Scope note: `circ(11,{1,2})` (`mat 5`) satisfies $\lambda_{\max}^2 \approx 6.317 < 9$ over $\mathbb{R}$; `criterion.holds=false` reflects intentional integer Frobenius fallback ($28 > 9$).
+- **End-to-End & Hygiene:**
+  - `./check.sh`: `ALL_CHECKS_PASS=1`.
+  - `aletheia audit-check ... --safety-scan --include-host-hygiene --lean-audit --json`: **`PASS` (`0` findings, 11 files)**.
+  - Peer-review regex/AST audit: `0` internal IDs, `0` host paths, `0` AI/vendor names, `0` secrets, `0` CRLF/symlinks/`.lake`/`__pycache__`.
+- **CI Status (honest):** `gh pr checks 100` reports `0 failing / 21 pending (queued)` behind an org-wide GitHub Actions backlog (`06:56Z`–`07:30Z` runs still draining on `Foundation-0/math0`); PR is `OPEN` and `MERGEABLE`, `/tmp/work_lpi57_2_math0` deleted.

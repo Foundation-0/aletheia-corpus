@@ -1,0 +1,23 @@
+# Kelly–Ulam: which cards can be extracted losslessly from row marginals
+
+**2026-12-17 · Issue #1643 · Restricted research note.** The [linear-width obstruction](LINEAR-WIDTH-COMPRESSED-DECK-BARRIER.md) rules out general reconstruction from compressed decks of independently aligned row bundles. There is a positive certificate in the same encoding: from the r-row marginal deck, recover the isomorphism types and multiplicities of exactly those cards with a vertex cover of size at most r in the card or its complement. In particular, if all cards meet this condition, the compressed and complete decks contain the same reconstruction information. The statement does not solve full-deck reconstruction on any class where that is independently open.
+
+## 1. Certify and recover an individual card
+
+Let X have m vertices, with 1≤r≤m. An r-row marginal profile for an ordered root tuple records the graph on the roots and the multiset of adjacency patterns from the remaining columns to those roots, forgetting all edges among nonroots. The full card profile is the multiset of these tuple profiles. One can calculate e(X) from the full card profile: in each tuple read the degree of its first root from its row. In the multiset of tuples each vertex appears as the first root exactly (m−1)!/(m−r)! times, so divide the sum of these degrees by that number and by two. Thus this uses no joint alignment between tuples.
+
+For a single tuple let e_seen be the number of edges among roots plus the number between roots and nonroots. Both are directly readable, and each incident edge is counted once. If e_seen=e(X), the nonroots are independent. Build X up to isomorphism by adding one vertex for each nonroot column, of the indicated root-neighborhood type, with no further edges. Conversely such equality occurs for at least one tuple exactly when the vertex cover number is at most r; smaller covers can be filled to r roots. If e(X)−e_seen equals the number of unordered nonroot pairs, the nonroots form a clique and the same decoder adds every edge among them. This second certificate holds for some tuple exactly when the complement has a vertex cover of size at most r.
+
+These are tests on the summary itself. Consequently any other graph having the same full card profile as a certified card has the same decoded isomorphism type. Conversely an uncertified summary comes from neither cover class. Recovering the certified part of the deck now means running this test on each card summary and retaining the outer multiplicities, not the number of successful tuples within a summary.
+
+## 2. A reconstruction consequence that also compares against irregular graphs
+
+From a complete compressed deck, the parent edge count is recoverable: each edge survives exactly n−2 deletions for a parent on n≥3 vertices. The degree of the omitted vertex equals the parent edge count minus its card edge count. Thus the compressed deck determines the parent degree multiset, including whether the parent is regular.
+
+If a regular parent G has a vertex cover of size at most r+1, there is a card with an r-cover: delete a vertex of a nonempty cover, or choose any vertex if the cover is empty. If instead its complement has a cover of size at most r+1, use the complement certificate in the same way. Hence the compressed deck certifies and decodes a full card. Any H with the same compressed deck has the same regular degree and has that same card. Restoring the missing vertex adjacent precisely to the surviving vertices one below the common degree gives the unique regular parent. The degree-zero case simply adds an isolated vertex. This proves that the compressed deck distinguishes G even from graphs not assumed in advance to be regular.
+
+As an information-only example, every split graph (a clique plus an independent set) has all cards certified at r=floor((n−1)/2), since in a card either its clique or its independent part has at most r vertices and covers the edges or nonedges, respectively. This recovers the full deck; no separate reconstruction theorem for split graphs is claimed.
+
+## Audit and relation to prior work
+
+The edge-survival and degree identities are classical deck arguments; see [Size reconstructibility of graphs](https://doi.org/10.1002/jgt.22616). The bundle profile is as defined in the preceding [two-row note](PAIR-ROW-DECK-MARGINAL-BARRIER.md). The certificate is exact only for the stated two cover classes: failure of the certificate does not imply the summary cannot determine a card by another argument. Nor does this audit resolve the earlier claimed manuscript or the ordinary conjecture. Written self-audit only, with no independent review or priority claim.

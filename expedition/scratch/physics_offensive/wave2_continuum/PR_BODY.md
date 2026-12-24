@@ -1,0 +1,20 @@
+Adds `studies/gain-realizability-hagedorn-tail/`. It takes three statements in this repository that stop one step short of a decision, and settles each one in exact arithmetic over Z, Q and Q(√3).
+
+**Rank-one gain on passive networks.** The resistance Gram study checks the Sherman–Morrison update at one contrast. The whole envelope is `g = Gτ/(1+τ)` with `G = d²/(R₀R_uw)`, and every passive network satisfies `|d| ≤ min(R₀, R_uw)`, which follows from the maximum principle and reciprocity. So `G ≤ min(ρ, 1/ρ)` with `ρ = R_uw/R₀`, `G = 1` only on the terminal edge, and `Gρ` is a rational square whenever the conductances are rational. Every pair allowed by these conditions is already produced by a triangle with closed-form rational conductances; the Wheatstone value `27889/38773` is the triangle `(24, 36, 167)`. A fourth vertex is needed only to put the probed edge away from both terminals, which an explicit four-cycle does. Two gains at known contrasts recover `(G, R_uw)`, and a third is consistent exactly when a 3×3 determinant vanishes, equivalently when two cross-ratios agree.
+
+The separation of three from four vertices in math0's graph-rayleigh package lives in bundles, not single edges. Its defect `U − FY` is a Gram determinant of two vectors supported on the free vertices. With one free vertex they are parallel, so `FY = U` on every three-vertex network, and the interior of the interval is out of reach. At `(A, B, D) = (5, 2, 1)` with `t = 2` the interval is `[8/3, 14/5]`, the four-vertex construction gives `F = 62/23`, and three vertices are pinned to `14/5`.
+
+**The Hagedorn tail (issue #25, item 3).** The vector letter carries a reflection `z(y) + z(1/y) = 2`, so the Hagedorn level `z = 1` is a fixed level. The polynomial is therefore palindromic, `(y+1)⁴(y² − 4y + 1)`, and that is why `y_H = 2 − √3 = tan(π/12)` is a unit. The exact degree-12 prefix is `−2479248084397/8 + (1610318867525/9)√3 ≈ −0.727646`, and the verifier reproduces the study's bracket strings exactly. The seven coefficients do not bound the tail by themselves: `a₁₃ = ∓10⁶` pushes the value out on either side. If later coefficients are nonpositive the value is below −0.72. If the observed decreasing ratios keep decreasing, it lies in `[−0.734947, −0.727646]`. That conclusion survives any ratio bound up to 2.0896 and any `n⁵` growth constant up to 0.5596; the observed values are 1.6017 and 0.2849. The source's −0.7340(1) is inside. So the README interval is right under either stated hypothesis and is not certified by the data alone.
+
+**Enclosure decisions (PR #67).** Given a stored `B` and `‖B − H‖_F ≤ ρ`, `H ≻ 0` is decided exactly when `B − ρI ≻ 0`, and `H ⊁ 0` exactly when `Σ_{λ<0} λ² ≥ ρ²`. In between, both signs occur in the ball and no procedure that sees only `(B, ρ)` can decide. The PR's `B + ρI` guard is sharp when `B` has at most one negative eigenvalue and abstains on decidable cases otherwise, the smallest being the spectrum `(−4/5, −3/5)` at `ρ = 1`.
+
+Novelty, stated plainly: the Sherman–Morrison envelope, the Hagedorn reflection and the enclosure regions are classical in substance (Foster 1948, Sherman–Morrison 1950, Hagedorn 1965, Higham 1988), and what is new here is their exact certificates (N1). The rank-one realizability region and the conditional tail bounds have had no prior-art search (N0). The bundle theorem itself is math0's; the separating instance and the one-free-vertex reading are the additions.
+
+`verify.py` uses only the standard library and contains no floats and no `assert` statements, which it checks on its own syntax tree. It runs 26,361 checks in about a second, its output is byte-identical under `-I -B`, `-I -O -B` and `-I -B -W error`, and `--check` compares it with `CERT.json`. A mutated coefficient and a tampered certificate both exit 1. Proofs are in `ANALYSIS.md`, next problems with kill conditions in `FUTURE_BACK_UNLOCKS.md`.
+
+```bash
+cd studies/gain-realizability-hagedorn-tail
+export PYTHONDONTWRITEBYTECODE=1
+for f in "-I -B" "-I -O -B" "-I -B -W error"; do python3 $f verify.py --check; done
+sha256sum -c SHA256SUMS
+```

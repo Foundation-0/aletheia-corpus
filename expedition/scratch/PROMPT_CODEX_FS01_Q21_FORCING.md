@@ -1,0 +1,34 @@
+You are executing PI-greenlit Frontier Strike **FS-01** (Priority #4 in the greenlit order `3, 4, 5, 1, 6, 8`): **Unconditional All-Depth $p$-adic $Q_{21}$ Forcing ($v_p(Q_{21,r}) \ge 3r - 4$)** using `gpt-6.3-astra` at `ultra` reasoning effort, directly building on Savant's verified Shot C (`v_p(Q_{21,r}) >= 3r - 4` extended at `p=5, s=3` and `p=7, s=4` + centre tower `v_p(Delta_r) = 3r`) and our `Track 1A` / `track1a_p3109` / Morita $\Gamma_p$ / `Faulhaber K=p-1` / `E6` tropicalization work.
+
+STRICT GUARDRAILS:
+1. Read `[REDACTED_SECRET:unix_home_path]/.agents/skills/apros/SKILL.md` and `[REDACTED_SECRET:unix_home_path]/.agents/skills/apros/source-examples.md` before drafting any public `Foundation-0/math0` README, report, or PR body. Author+committer: `Ahraz Arifuddin <shahid@askaconsult.com>`, ZERO `Co-Authored-By` trailers, ZERO internal IDs (`LPI-*`, `SOP-*`, `EXP-*`, `FS-01`, `Shot C`, `Track 1A`, `Track S*`, `KG-*`, `CS-*`, `K-15`, `AUDIT-*`), ZERO host paths (`[REDACTED_SECRET:unix_home_path]`), ZERO AI/model/vendor names, ZERO bare `assert`s.
+2. Honest Law-4 novelty & scope accounting: state exact hypotheses (`p >= 5` vs `p = 3`, parameter conditions on `s, m, n, r`, whether the bound holds unconditionally for ALL `(p, s, m, n, r)` or has exact exceptional families / sharper constants!). Never claim an empirical finite check as an all-`r` proof — push for a genuine symbolic/algebraic all-`r` proof (e.g., via $p$-adic binomial/Morita $\Gamma_p$ expansion, Dwork/Lucas congruence, exact recurrence / difference operator, or tropical Newton-polygon vertex slope bound!).
+3. Work in `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/frontier_fs01_q21_forcing/` for research artifacts, and clone `https://github.com/Foundation-0/math0.git` into `$HOME/.cache/aletheia-work/math0_fs01_q21` for PR shipping (delete clone directory after fresh-clone verify: `CLEANUP_OK`). Use `PYTHONDONTWRITEBYTECODE=1` and `python3 -I -B` (stdlib ONLY in any verifier shipped to `math0` CI so GitHub Actions runs cleanly in `< 20s`!). `LAKE_BUILDS=0`, `THIRD_PARTY_PRS=0`.
+
+STEP 1 — INGEST PRIMARY SOURCES (`T^0` DEFINITIONS)
+- Read `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/corpus_recursion_4m/REPORT_4M_CORPUS_RECURSION.md`, `FRONTIER_TARGETS_RANKED.json`, `verify_4m_recursion_unlocks.py`, and `CORPUS_RECURSION_4M_CERT.json` (specifically Shot C and FS-01).
+- Locate and inspect the primary `Q21`, `Delta_r`, `Track 1A`, `track1a_p3109`, Morita $\Gamma_p$, and binomial-supercongruence files in `[REDACTED_SECRET:unix_home_path]/Projects/expedition/` (use `rg -n "Q21"` to find exact definitions and prior theorems!).
+
+STEP 2 — KILL GATE + UNCONDITIONAL ALL-DEPTH PROOF ATTACK
+1. **Exact Kill Gate:** Reproduce and verify the exact `(p=5, s=5, m=3, n=2, r=1)` (and `(5, 3, ...)`, `(7, 4, ...)`) recurrence & valuation tower, plus stress-test `v_p(Q_{21,r})` and `v_p(Delta_r)` across primes `p = 3, 5, 7, 11, 13`, depths `r = 1, 2, 3, 4, 5`, and boundary `(s, m, n)` choices (including `p | m`, `p | n`, `p | s`, small `s`, large `s`, degenerate limits!) to locate EVERY sharp equality case and ANY counterexample or exception!
+2. **Unconditional Proof Attack:**
+   - Prove the exact all-depth theorem for `v_p(Q_{21,r})` and the centre tower `v_p(Delta_r) = 3r` (or sharp exact formula `3r - c(p, s, m, n)` if the `-4` offset depends on `(p, s, m, n)`!).
+   - Derive the exact algebraic / $p$-adic mechanism (e.g., Kummer/Kazandzidis/Morita $\Gamma_p$ expansion, exact finite-difference cancellation of $p$-adic powers, Mahler/binomial basis, or tropical Newton-polygon cancellation of the leading two slopes) that forces the exact `3r` slope and the exact intercept `-4` (or sharper exact intercept)!
+   - Determine whether the same mechanism generalizes to higher-order `Q_{ij,r}` or `mod p^{3r}` binomial supercongruence towers across our `binomial-supercongruences` family!
+
+STEP 3 — FULL SOP-27 WHY-PEEL (L0->L5) + LPI-95 5-LENS NEIGHBOR EXCAVATION (U-1..U-5)
+- Peel to true mathematical bedrock (`BEDROCK_MARKER: YES` if bedrock reached, else `NO`), stripping labels to exact operators (Law 5 Stage A -> B).
+- Execute all 5 Neighbor Excavation lenses (`U-1..U-5`: exact slope/intercept invariants, dual/converse sharpness witnesses attaining `v_p(Q_{21,r}) = 3r - 4` or exact minimum, higher-depth `Q_{k1,r}` / `p^{kr}` generalizations, cross-family transfer to `Faulhaber K=p-1` & `E6` tropical Newton polygon & Morita $\Gamma_p$, minimal boundary obstructions/exceptions at `p = 2, 3` or resonant `(s, m, n)`).
+- Write standalone **stdlib-only** fast (`< 20s`) exact-Z/Q verifier `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/frontier_fs01_q21_forcing/verify_fs01_q21_forcing.py` (`0` bare `assert`s, deterministic JSON `FS01_Q21_FORCING_CERT.json`, `3x -I PASS` byte-identical parity, `>= 3` negative mutation rejections).
+- Write `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/frontier_fs01_q21_forcing/SOP27_WHY_PEEL_FS01_Q21_FORCING.md` and `FUTURE_BACK_UNLOCKS.md`.
+
+STEP 4 — SHIP TO `Foundation-0/math0` (FIRST-TRY MERGE-READY PR)
+- Clone `https://github.com/Foundation-0/math0.git` to `$HOME/.cache/aletheia-work/math0_fs01_q21`, branch `feat/q21-all-depth-padic-forcing` from `origin/main`.
+- Add clean public package directory (e.g., `q21_all_depth_padic_forcing/`) containing `README.md` (`apros`), `THEOREMS_AND_PEEL.md`, `FUTURE_BACK_UNLOCKS.md`, stdlib-only verifier + cert JSON, and `SHA256SUMS`.
+- Add path-scoped GitHub Actions workflow `.github/workflows/verify-q21-all-depth-padic-forcing.yml` running 3-mode verification (`-I -B`, `-I -O -B`, `-I -B -W error`) and `sha256sum -c SHA256SUMS`.
+- Verify locally + fresh-clone: `3x -I PASS`, `sha256sum -c SHA256SUMS PASS`, `$HOME/.local/bin/aletheia audit-check` & `--safety-scan --safety-max-file-bytes 33554432` PASS (`0` findings, `0` pycache, `0` bare asserts, `0` host paths, `0` internal IDs).
+- Commit (`Ahraz Arifuddin <shahid@askaconsult.com>`, `0` trailers), push, open PR on `Foundation-0/math0` via `gh pr create --body-file - <<'EOF'` (`apros`), and post a concise update on `Foundation-0/math0#54`.
+- Clean up `$HOME/.cache/aletheia-work/math0_fs01_q21` (`CLEANUP_OK`).
+- Append SHA-256 verification entry to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/AUDIT_LOG.md`.
+- Mark `frontier_fs01_q21_forcing` peeled if tracked by `breakthrough_autopeel_check.py`.
+- Write `<= 25`-line receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/fs01_q21_forcing_receipt.txt` with exact proved theorems, exception map, `N0`/`N1`, `BEDROCK_MARKER`, `PR_URL`, `COMMIT_SHA`, `TRACKER_URL`, `VERIFY_3X_I`, `CERT_SHA256`, `SHA256SUMS`, `AUDIT_CHECK`, `SAFETY_SCAN`, `BARE_ASSERTS=0 PATH_LEAKS=0 LAKE_BUILDS=0 THIRD_PARTY_PRS=0 CLEANUP_OK`.

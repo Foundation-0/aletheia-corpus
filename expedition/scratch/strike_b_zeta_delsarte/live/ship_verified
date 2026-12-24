@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+. live/dirs
+exec 8>>live/ship.lock
+flock -n 8
+trap 'result=$?; echo "Completion RC=$result $(date -u)"' EXIT
+while systemctl --user is-active --quiet zeta-track1-replay.service; do sleep 5; done
+grep -Fxq 'Kernel and target receipts passed.' live/replay-progress.log
+test "$(tail -1 live/candidate.log)" = RC=0
+cmp FourDetectors.lean .build/proof/Solution/Candidate.lean
+cmp candidate.json live/metadata-pinned.json
+python3 -I -B live/validate.py
+sha256sum -c live/ship-inputs.sha256
+test "$(git -C "$wt" branch --show-current)" = feat/zeta-simple-or-double-record
+test "$(git -C "$wt" remote get-url origin)" = https://github.com/Foundation-0/math0.git
+test "$(git -C "$wt" write-tree)" = af448b2f81a4385b4ecd869162398a64be7983a0
+python3 -I -B live/audit_public.py live/pr-title.txt live/pr-body.md
+python3 -I -B "$gate" --dupes "$pkg"/*.md "$pkg"/sources/compact-runtime.json live/pr-body.md live/pr-title.txt
+test ! -e submission_receipt.json
+echo "Checking current record $(date -u)"
+"$HOME/.local/bin/riemann" record --track simple-or-double > live/recheck-before.json
+python3 -I -B - <<'PY'
+from fractions import Fraction
+import json
+r=json.load(open('live/recheck-before.json'))
+def q(s):return Fraction(int(s['numerator']),int(s['denominator']))
+old=q(r['exactRational'])
+new=q(json.load(open('candidate.json'))['score'])
+if not old==Fraction(130144,133253)<new or r['rhFoundationCommit']!=json.load(open('live/record.log'))['rhFoundationCommit']:
+    raise SystemExit('The pinned comparison or foundation changed.')
+print(old,new,new-old)
+PY
+bash live/send
+bash live/watch
+bash live/package
+cp "$pkg"/verification.json live/verification.json
+bash live/push
+gh pr create --repo Foundation-0/math0 --head feat/zeta-simple-or-double-record --base main --title "$(cat live/pr-title.txt)" --body-file live/pr-body.md > live/pr-url
+cat live/pr-url
+pr=$(cat live/pr-url)
+[[ $pr =~ ^https://github.com/Foundation-0/math0/pull/[0-9]+$ ]]
+python3 -I -B live/summary.py "$pr"
+test "$(wc -l < SUMMARY_TRACK1_SUBMIT.md)" -le 28
+gh pr view "$pr" --json url,state,title,body,baseRefName,headRefName,headRefOid,changedFiles > live/pr-readback.json
+python3 -I -B - <<'PY'
+import json
+from pathlib import Path
+def read(n):return Path("live",n).read_text().rstrip('\n')
+d=json.loads(read('pr-readback.json'))
+for key,expected in [('url',read('pr-url')),('state','OPEN'),('title',read('pr-title.txt')),('body',read('pr-body.md')),('baseRefName','main'),('headRefName','feat/zeta-simple-or-double-record'),('headRefOid',read('pr-head')),('changedFiles',25)]:
+    if str(d[key]).replace('\r\n','\n').rstrip('\n')!=str(expected):raise SystemExit('PR readback mismatch in '+key)
+Path("live/pr-published.md").write_text(d["body"])
+Path("live/pr-published-title.txt").write_text(d["title"])
+PY
+python3 -I -B "$gate" --dupes live/pr-published.md live/pr-published-title.txt
+test "$(git -C "$wt" rev-parse HEAD)" = "$(cat live/pr-head)"
+test -z "$(git -C "$wt" status --porcelain)"
+git -C "$HOME/Projects/math0" worktree remove "$wt"
+test ! -e "$wt"
+echo "Checked PR and removed worktree."
+cat SUMMARY_TRACK1_SUBMIT.md

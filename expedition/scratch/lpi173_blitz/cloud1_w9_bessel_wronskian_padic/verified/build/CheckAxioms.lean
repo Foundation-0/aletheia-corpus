@@ -1,0 +1,23 @@
+import BesselPowerOfTwoDichotomy
+#print axioms mark
+#print axioms stripOdd
+#print axioms strip
+#print axioms bump
+#print axioms scale
+#print axioms diffH
+#print axioms start
+#print axioms diffD
+#print axioms hensel
+#print axioms Band.small
+#print axioms Band.row
+#print axioms Band.pivot
+#print axioms Band.gap
+#print axioms Band.lead
+#print axioms Band.tail
+#print axioms Band.unit
+#print axioms Band.slope
+#print axioms Band.jet
+#print axioms Band.law
+#print axioms Band.sharp
+#print axioms Band.base
+#print axioms Band.edge

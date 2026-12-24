@@ -1,0 +1,60 @@
+# Task: Patch `phase1_modal_crystalspec/` — Fix All 5 P0 Blockers + Fold Opus 5.6 Exact Solvers + Real Triton W4A16_g128 H200 Kill Gate
+
+Read these primary files FIRST (zero assumptions, inspect exact code):
+1. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/SOP27_WHY_PEEL_PHASE0_SURPRISES.md` (Section 3: all 5 P0 blockers!)
+2. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/KAIZEN_DELTA8_REPORT.md` (Section 1.1: P0 placeholder catches!)
+3. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/OPUS56_PURE_COMB_MATH_REPORT.md`
+4. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/opus56_pure_comb_math/diophantine_wave_scheduler.py`
+5. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/opus56_pure_comb_math/weighted_tree_stopping_exact.py`
+6. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/opus56_pure_comb_math/qpbo_knapsack_exact.py`
+7. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/phase0_crystalspec/kernels.py` (battle-tested packed `uint32` `W4A16_g128` Triton kernel!)
+8. All existing files in `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/phase1_modal_crystalspec/`.
+
+## Hard Rules
+- CPU-only in this session (`CUDA_VISIBLE_DEVICES=""`). Do NOT run `modal run` yet and do NOT touch `chabi/` or local RTX 3080 GPU.
+- Zero bare `assert` statements anywhere in `phase1_modal_crystalspec/`.
+- Zero placeholders, zero oracle self-drafts (`target_next`), zero hardcoded `tau_fq = tau_qq - ...`, and zero Python fake-quant STE inside timed H200 benchmark loops!
+
+## Required Surgical Upgrades in `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/phase1_modal_crystalspec/`
+
+1. **Primary Base = Real Packed Triton `W4A16_g128` + Opus 5.6 Farey `G6` `split_K` (`P=132` H200):**
+   - Port/adapt the proven packed `uint32` `W4A16_g128` striped Triton GEMV/GEMM kernel from `phase0_crystalspec/kernels.py` into `phase1_modal_crystalspec/triton_w4_h200.py` (keep a clean pure-PyTorch CPU reference path for R4 CPU tests!).
+   - Import/embed Opus 5.6's exact `diophantine_wave_scheduler.py` logic (`upper_farey` / `optimal_split_for_alpha` for `P=132` H200 SMs, `alpha=1/50` and `alpha=0`) to select optimal non-power-of-2 `split_K` for every `Qwen3-4B` projection (`QKV`, `O`, `GateUp`, `Down`) and verify its `100%` agreement against Opus 5.6's exact solver on CPU.
+   - Fix P0 #3: NEVER mutate the `BF16` model in-place when building `W4` (or optional `Q2`) weight banks; build packed weight banks cleanly from frozen weights so `--target-mode w4` (default primary) and `--target-mode both` both run cleanly without `RuntimeError`.
+   - Fix P0 #4: For the optional secondary `Q2` path, replace unrotated RTN `Q2Linear` with `H_128` + `T1` Turing-1948 Block-Trace + Intra-Block-128 Pivoted Equilibrated Cholesky (`LPI332_TURING_NEON.md`) + Opus 5.6's `qpbo_knapsack_exact.py` safe-margin solver (using `O(L)` W4-restore-in-Q2 + pinned `L0` rather than hardcoded `(0, 34, 35)`). Make `--target-mode w4` the default for the `$1.60` H200 Phase-1 run!
+
+2. **Real Drafter Training + Real `2x2` `Delta_lock` + Real Astra Rank-4 Shared-`E_0` Bake-Off (Kill P0 #1):**
+   - Completely delete `propose = lambda ctx, x: target_next(...)` and `tau_fq = tau_qq - 0.3`!
+   - On H200 inside `modal_stage1_app.py`:
+     - Cache `4,096` WT2/C4 training tokens + `64` held-out eval prompts (disjoint!) on the Modal `/cache` volume.
+     - Run real `BF16` target forward AND real `W4A16_g128` target forward to extract frozen last-layer hidden states `h_t` and target next-token distributions/logits.
+     - **Arm A (Astra Rank-4 Shared-`E_0` Late-Conditioned Head, `~11 MB`, full `151,936` vocab, `0` extra `E_0` HBM stream):** Train `AstraRank4Head` on frozen `W4A16_g128` hidden states (`200` AdamW steps with cosine LR & KL/CE distillation loss, logging initial & final loss!). Evaluate on `64` held-out prompts using real single-pass shared-`E_0` batched projection `[h, b_0, b_1, b_2, b_3] @ E_0^T` -> verify `0` target mismatch (`KL=0.0000` greedy + RNG-coupled stochastic identity) AND compute exact Wilson `99%` LCB of acceptance / mean accepted length `tau_rank4`.
+     - **Arm B (W4 1L Quantized-Manifold Tree Drafter, `16K` vocab + `T2b` Good-Turing `P_0 = N_1/N` OOV fallback):** Train BOTH `draft_q` (on frozen `W4A16_g128` taps) AND `draft_f` (on frozen `BF16` taps) with identical seed/steps/hyperparams (`200` AdamW steps, logging both loss curves!). Run real speculative evaluation on all `4` cells `(tau_qq, tau_fq, tau_qf, tau_ff)` over the `64` held-out prompts to compute genuine `delta_lock_2x2(tau_qq, tau_fq, tau_qf, tau_ff)`.
+   - Fix P0 #5 (`astra-w6u` + Opus 5.6 Global Common-Threshold `lambda*`):
+     - Fix `t_ver + k * t_draft` -> `V(M_k) + k * c` (exact `t_ver + k * (t_draft + delta_t_ver)`) AND wire Opus 5.6's exact global common-threshold `lambda*` adaptive stopping rule from `weighted_tree_stopping_exact.py`! Measure & log throughput gain of global `lambda*` vs per-profile ratio vs best static depth `K` on the real held-out acceptance profiles!
+
+3. **Real KV-Cached CUDA-Graph Decode Benchmark + Real NVML `tok/J` Gate (Kill P0 #2):**
+   - Replace eager `O(T^2)` no-KV timing with real **KV-cached CUDA-graph decode** (`256`-token prefill, `64` decode steps, `B=1` and `B=16`, rotated 3-round timing windows) measuring BOTH wall latency (`ms/tok`, `tok/s`) AND real **NVML `nvmlDeviceGetTotalEnergyConsumption`** (`J/tok`, `tok/J`, `avg_power_w`) for:
+     1. `BF16` cuBLAS baseline (`Qwen3-4B`, real WT2 + C4 held-out PPL logged!)
+     2. `W4A16_g128` packed Triton + `G6` `P=132` Farey `split_K` (real WT2 + C4 held-out PPL logged!)
+     3. Speculative `W4A16_g128` + Astra Rank-4 Shared-`E_0` (real end-to-end speculative decode loop with `0`-mismatch assertion check & Opus 5.6 `lambda*` stopping!)
+     4. Speculative `W4A16_g128` + W4 1L Manifold Drafter (real end-to-end speculative decode loop with `0`-mismatch check & Opus 5.6 `lambda*` stopping!)
+   - **Hard `STAGE1_VERDICT.json` Promotion Gates (ALL must pass for `PROMOTE_TO_PHASE2`):**
+     - `zero_target_mismatch == True` (both greedy & RNG-coupled stochastic identity verified `0` mismatches!)
+     - `w4_ppl_ratio_vs_bf16 <= 1.10` (on BOTH WT2 and C4!)
+     - `best_spec_e2e_vs_w4 >= 1.80` AND `best_spec_e2e_vs_bf16 >= 4.0`
+     - `best_spec_nvml_tok_per_j_vs_bf16 >= 4.0`
+     - `spent_usd <= 1.80` (with hard wall-clock watchdog at `1,020s` / `$1.80` flushing `STAGE1_VERDICT.json` cleanly before timeout!).
+   - Also keep `modal_stage1_app.py` runnable with `--smoke-test` (fast ~60s check) and default full Stage-1 run (`<= $1.80`).
+
+4. **Strict Anti-Placeholder & 3-Mode R4 Verification (`test_phase1_r4_cpu.py` + `preflight_gate.py`):**
+   - Update `preflight_gate.py` to statically verify zero banned placeholders (`tau_fq = tau_qq`, `target_next(ctx`, fake-quant STE in benchmark loop, bare `assert`) and check `modal` CLI readiness cleanly without spending `$0.01`.
+   - Update `test_phase1_r4_cpu.py` to test: (a) packed `W4A16_g128` unpack exactness vs FP32, (b) Opus 5.6 `P=132` Farey `split_K` exact agreement, (c) Opus 5.6 `V(M_k)+k*c` + global `lambda*` stopping exactness, (d) Opus 5.6 `qpbo_knapsack_exact` safe-margin fixing, (e) real mini-distill + real `2x2` `Delta_lock` + real `AstraRank4Head` shared-`E_0` `0`-mismatch identity on synthetic toy model, (f) `T1` Turing-1948 Cholesky MSE improvement, (g) strict `STAGE1_VERDICT.json` fail-closed planted-faults (including injecting a fake `tau_fq = tau_qq - 0.3` or `1` token mismatch and proving the gate FAILS!).
+   - Run ALL 3 R4 modes on CPU and verify byte-identical output:
+     - `[REDACTED_SECRET:unix_home_path]/.venvs/aletheia-gpu/bin/python3 -I -B test_phase1_r4_cpu.py`
+     - `[REDACTED_SECRET:unix_home_path]/.venvs/aletheia-gpu/bin/python3 -I -O -B test_phase1_r4_cpu.py`
+     - `[REDACTED_SECRET:unix_home_path]/.venvs/aletheia-gpu/bin/python3 -I -B -W error test_phase1_r4_cpu.py`
+     - Plus `python3 -I -B preflight_gate.py` -> `PASS`!
+
+## Output
+Write a crisp receipt (`<= 55` lines) to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/PHASE1_PATCH_RECEIPT.md` listing all 5 P0 fixes verified, exact `P=132` Farey `split_K` table for `Qwen3-4B`, R4 3-mode check counts + planted-fault counts, `preflight_gate.py` RC, and SHA-256 table for every file in `phase1_modal_crystalspec/`.

@@ -1,0 +1,243 @@
+diff --git a/.changeset/metal-skip-decode-span-padding.md b/.changeset/metal-skip-decode-span-padding.md
+new file mode 100644
+index 0000000000..0f1af51882
+--- /dev/null
++++ b/.changeset/metal-skip-decode-span-padding.md
+@@ -0,0 +1,5 @@
++---
++"@magnitudedev/cli": patch
++---
++
++Speed up Metal attention on sparse models such as Mistral 5 Nano by skipping empty history spans before fresh tokens.
+diff --git a/inference/engine/kernels/kernels/metal/attention_decode.metal b/inference/engine/kernels/kernels/metal/attention_decode.metal
+index dcd38fd418..40ce3b40a2 100644
+--- a/inference/engine/kernels/kernels/metal/attention_decode.metal
++++ b/inference/engine/kernels/kernels/metal/attention_decode.metal
+@@ -193,7 +193,7 @@ kernel void attention_decode_partial(
+     // its cursor (attention::key_cursor): a key's batch, and so the row's
+     // reduction order, depends on its position alone.
+     attention::key_cursor cursor =
+-        attention::form_cursor(visible, fresh, row, R, ulong(SEISMIC_PARAM_SLAB_ROWS), first, lane);
++        attention::form_cursor(visible, fresh, row, R, ulong(SEISMIC_PARAM_SLAB_ROWS), total, first, lane);
+     // The cursor's slab's planes.
+     device const attention::Scalar *key_slab = nullptr;
+     device const attention::Scalar *value_slab = nullptr;
+diff --git a/inference/engine/kernels/kernels/metal/attention_decode_k8v4.metal b/inference/engine/kernels/kernels/metal/attention_decode_k8v4.metal
+index 65c290388a..618378b165 100644
+--- a/inference/engine/kernels/kernels/metal/attention_decode_k8v4.metal
++++ b/inference/engine/kernels/kernels/metal/attention_decode_k8v4.metal
+@@ -235,10 +235,10 @@ kernel void attention_decode_k8v4_partial(
+             pending = 0;
+         }
+     };
+-    const attention::span_start start = attention::form_locate(visible, fresh, row, R, first, lane);
++    const attention::span_start start = attention::form_locate(visible, fresh, row, R, total, first, lane);
+     uint offset = start.offset;
+     uint position = first;
+-    for (ulong span = start.span; span <= R && offset < last; ++span) {
++    for (ulong span = start.span; span <= R && offset < last;) {
+         const attention::key_span keys = attention::form_span(visible, fresh, row, R, span);
+         const int lo = keys.lo;
+         const uint length = uint(metal::max(keys.hi - keys.lo, 0));
+@@ -316,6 +316,7 @@ kernel void attention_decode_k8v4_partial(
+             }
+         }
+         offset += length;
++        span = offset == start.fresh_offset ? R : span + 1;
+     }
+     ATTENTION_UNROLL
+     for (uint h = 0; h < H; ++h) {
+diff --git a/inference/engine/kernels/kernels/metal/lib/attention/attention.h b/inference/engine/kernels/kernels/metal/lib/attention/attention.h
+index abd13d84ce..d754145f78 100644
+--- a/inference/engine/kernels/kernels/metal/lib/attention/attention.h
++++ b/inference/engine/kernels/kernels/metal/lib/attention/attention.h
+@@ -506,16 +506,30 @@ inline uint form_total(device const int *visible, device const int *fresh, ulong
+     }, lane);
+ }
+ 
+-// Where key `key` of a row's keys under `form_span` lies (`reduce::span_locate`):
+-// the first span whose keys reach past it and the keys before that span. Past
+-// the last key, span spans + 1 and the row's key count.
+-typedef reduce::Located span_start;
+-inline span_start form_locate(device const int *visible, device const int *fresh, ulong row, ulong spans, uint key,
+-    uint lane) {
+-    return reduce::span_locate(spans + 1, key, [&](ulong index) {
++// The fresh keys follow the history keys even when empty history spans
++// pad the table. Once their offset is reached, skip directly to span R.
++// An empty span before that offset can still precede more history.
++struct span_start {
++    ulong span;
++    uint offset;
++    uint fresh_offset;
++};
++
++// Locate a key in the full row. The total includes the fresh span, never
++// picks or a partition's clipping. Past the last key return span R + 1.
++inline span_start form_locate(device const int *visible, device const int *fresh, ulong row, ulong spans,
++    uint total, uint key, uint lane) {
++    const key_span tail = form_span(visible, fresh, row, spans, spans);
++    const uint fresh_offset = total - uint(metal::max(tail.hi - tail.lo, 0));
++    if (key >= total)
++        return span_start{spans + 1, total, fresh_offset};
++    if (key >= fresh_offset)
++        return span_start{spans, fresh_offset, fresh_offset};
++    const reduce::Located start = reduce::span_locate(spans, key, [&](ulong index) {
+         const key_span keys = form_span(visible, fresh, row, spans, index);
+         return uint(metal::max(keys.hi - keys.lo, 0));
+     }, lane);
++    return span_start{start.span, start.offset, fresh_offset};
+ }
+ 
+ // Whether row `row`'s key sequence is a prefix of row `lead`'s: the same keys
+@@ -557,6 +571,7 @@ struct key_cursor {
+     ulong row;
+     ulong spans;
+     uint slab_rows;
++    uint fresh_offset;
+     uint span;
+     uint offset;
+     uint length;
+@@ -573,7 +588,7 @@ struct key_cursor {
+     inline ulong seek(uint position, thread bool &moved) {
+         while (position >= offset + length) {
+             offset += length;
+-            ++span;
++            span = offset == fresh_offset ? uint(spans) : span + 1;
+             const key_span keys = form_span(visible, fresh, row, spans, span);
+             lo = keys.lo;
+             length = uint(metal::max(keys.hi - keys.lo, 0));
+@@ -594,9 +609,10 @@ struct key_cursor {
+ // A key group's cursor on key `first` of `row`'s keys (`form_locate`). The
+ // whole simdgroup calls it.
+ inline key_cursor form_cursor(device const int *visible, device const int *fresh, ulong row, ulong spans,
+-    ulong slab_rows, uint first, uint lane) {
+-    const span_start start = form_locate(visible, fresh, row, spans, first, lane);
+-    key_cursor cursor{visible, fresh, row, spans, uint(slab_rows), uint(start.span), start.offset, 0, 0, 0, 1, 0};
++    ulong slab_rows, uint total, uint first, uint lane) {
++    const span_start start = form_locate(visible, fresh, row, spans, total, first, lane);
++    key_cursor cursor{visible, fresh, row, spans, uint(slab_rows), start.fresh_offset, uint(start.span),
++        start.offset, 0, 0, 0, 1, 0};
+     if (cursor.span <= spans) {
+         const key_span keys = form_span(visible, fresh, row, spans, cursor.span);
+         cursor.lo = keys.lo;
+@@ -3939,6 +3955,7 @@ inline uint set_bit_position(uint mask, uint n) {
+ // place; each call names the row's span tables, which its caller holds.
+ // Every lane of a simdgroup calls it together.
+ struct gather_walk {
++    uint fresh_offset;
+     uint last;
+     uint keys;
+     // Span `span` (`interval`, `length` keys at key offset `offset`), its
+@@ -3953,9 +3970,9 @@ struct gather_walk {
+     bool opened;
+ 
+     static inline gather_walk at(device const int *visible, device const int *fresh, ulong row, ulong spans,
+-        uint first, uint last, uint keys, uint lane) {
+-        const span_start start = form_locate(visible, fresh, row, spans, first, lane);
+-        return gather_walk{last, keys, start.span, start.offset, 0, 0, 0, 0, first, false};
++        uint total, uint first, uint last, uint keys, uint lane) {
++        const span_start start = form_locate(visible, fresh, row, spans, total, first, lane);
++        return gather_walk{start.fresh_offset, last, keys, start.span, start.offset, 0, 0, 0, 0, first, false};
+     }
+ 
+     // The next tile of the range: its key count (0 past the range), its
+@@ -3975,7 +3992,7 @@ struct gather_walk {
+             while (position >= end && span <= spans && (!opened || offset + length < last)) {
+                 if (opened) {
+                     offset += length;
+-                    ++span;
++                    span = offset == fresh_offset ? spans : span + 1;
+                     if (span > spans)
+                         break;
+                 }
+@@ -4589,7 +4606,7 @@ inline void decode_matrix(History history, device const Scalar *query, device co
+             else
+                 absorb_tile(true, true, int(at), masked, 0, KEYS, history, held, key_region, value_region, 0, 0);
+         }
+-        gather_walk walk = gather_walk::at(visible, fresh, walked_row, R,
++        gather_walk walk = gather_walk::at(visible, fresh, walked_row, R, walked_keys,
+             metal::min((team_lo + direct_k) * KEYS, walked_keys), walked_keys, KEYS, lane);
+         for (uint k = direct_k; k < share; ++k) {
+             const uint tile_at = team_lo + k;
+@@ -4947,8 +4964,8 @@ inline void decode_shared(History history, device const Scalar *query, device co
+     // skipped. A tile is its loaded rows (history or picked, the first
+     // rows.count), then its fresh keys. Every simdgroup walks them alike, so
+     // every one sees the same tiles.
+-    gather_walk walk = gather_walk::at(visible, fresh, row, R, metal::min(partition_lo, visible_hi), visible_hi,
+-        KEYS, lane);
++    gather_walk walk = gather_walk::at(visible, fresh, row, R, total, metal::min(partition_lo, visible_hi),
++        visible_hi, KEYS, lane);
+     device const int *row_picks = picks.rows + row * PICKS;
+     uint window = metal::max(partition_lo, total) - total;
+     const uint pick_hi = metal::max(partition_hi, total) - total;
+diff --git a/inference/engine/kernels/tests/attention_k8v4.rs b/inference/engine/kernels/tests/attention_k8v4.rs
+index bf32ffdc4c..57889ca3ef 100644
+--- a/inference/engine/kernels/tests/attention_k8v4.rs
++++ b/inference/engine/kernels/tests/attention_k8v4.rs
+@@ -2380,6 +2380,66 @@ fn decode_reads_scattered_selected_runs() {
+     scattered_selected_runs(GROUPED, false);
+ }
+ 
++/// A fresh key can finish a 32-key partition or start the next one. Neither
++/// an interior empty span nor a long padded tail changes the sequence.
++#[test]
++fn metal_decode_preserves_fresh_keys_after_span_padding() {
++    let Some(device) = metal_device() else {
++        return;
++    };
++    let rows = [
++        Row {
++            spans: vec![(0, 15), (0, 0), (32, 48)],
++            fresh: (0, 1),
++            destination: 64,
++            position: 64,
++        },
++        Row {
++            spans: vec![(0, 16), (0, 0), (32, 48)],
++            fresh: (0, 2),
++            destination: 65,
++            position: 65,
++        },
++        Row {
++            spans: vec![],
++            fresh: (2, 3),
++            destination: 66,
++            position: 66,
++        },
++    ];
++    let compact = Encoded::new(Case::new(QWEN35B, 96, 3, &rows, 83));
++    let padded = Encoded::new(Case::new(QWEN35B, 96, 2065, &rows, 83));
++    let expected = compact.expected();
++    for (matrix, simds, slices) in [(0, 4, 4), (1, 2, 1)] {
++        let config = [
++            ("SPAN", 32),
++            ("PARTS", 16),
++            ("SIMDS", simds),
++            ("SLICES", slices),
++            ("MATRIX", matrix),
++            ("KEYS", 16),
++            ("TOKENS", 1),
++        ];
++        let kernel = decode_kernel(&device, QWEN35B, &config);
++        let run = |encoded: &Encoded| {
++            let mut bound = Bound::new_with_slab_rows(&device, encoded, 32, false);
++            let gated = kernel
++                .call(
++                    &bound.charges,
++                    args!(attention_decode_k8v4, bound, encoded.case),
++                )
++                .unwrap()
++                .value;
++            check("fresh boundary", encoded, &gated, &bound, &expected);
++            gated.read_to_host().unwrap()
++        };
++        assert!(
++            run(&compact) == run(&padded),
++            "span padding changed Metal decode at {config:?}"
++        );
++    }
++}
++
+ /// A selected read at Flash Next's attention geometry (12 query heads a kv
+ /// head, 256 columns): its matrix decode slices the columns four ways, so
+ /// one team and two teams of slices each gather the runs' keys into tiles.

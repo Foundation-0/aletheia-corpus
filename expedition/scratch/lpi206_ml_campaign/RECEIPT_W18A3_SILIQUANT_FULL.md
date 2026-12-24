@@ -1,0 +1,11 @@
+# W18-A3 receipt — INCOMPLETE
+- Full E2/E3 and 3× R4 parity: NOT COMPLETED; no full-run SHA-256.
+- First `-I -B` full run hit the 360 s guard during the fifth Base allocation; a checkpointed `-I -B -W error` follow-up was attempted.
+- Base FP32 NLL/PPL/arithmetic: 3.3990171515020946 / 29.934664344462103 / 140 of 142.
+- Base G3/V3 KL/PPL/arithmetic: 0.04528428303385476 / 30.878378885987527 / 136 of 142.
+- Base G4/V2 KL/PPL/arithmetic: 0.23396087000933713 / 36.11106853552909 / 139 of 142.
+- Base G2/V4 KL/PPL/arithmetic: 0.17450098824445254 / 35.246951021292816 / 130 of 142.
+- Instruct and E3 headline KL/PPL/arithmetic: NOT MEASURED.
+- T4 measured KL comparisons: see report; unmeasured comparisons: OPEN_BOUNDARY.
+- The AST check found zero bare asserts before model load.
+- Results are INCOMPLETE and have not passed full-run parity.

@@ -1,0 +1,53 @@
+I'll start by exploring the repository structure to understand what I'm auditing.
+
+Shell is denied by policy (read-only audit). I'll use the file tools instead.
+
+Now let me read the core merge function closely.
+
+I've completed the read-only audit. Shell exec is denied by policy, so all verification was done by direct file reading (arithmetic checked by hand); I note the one consequence of that below.
+
+## Scope reviewed
+
+[modal_sgq4_v2b1_braid.py:840-1003](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/modal_sgq4_v2b1_braid.py) (merge + PLE hotfix), [modal_sgq4_v2b1_braid.py:222-295](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/modal_sgq4_v2b1_braid.py) (budget/ledger guards), [PREREG_SGQ4_V2B1_BRAID.json](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/PREREG_SGQ4_V2B1_BRAID.json), [v2b1_dry_run_plan.json](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/artifacts/v2b1_dry_run_plan.json), [v2b1_test_report.json](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/artifacts/v2b1_test_report.json), [modal_spend_ledger.json](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/artifacts/modal_spend_ledger.json), [test_sgq4_v2b1_braid.py:216-341](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/test_sgq4_v2b1_braid.py), plus the Stage-1/V2 precedent merge in [sgq4_stage1.py:926-1058](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/sgq4_stage1.py).
+
+## What verifies clean
+
+**1. BF16 `view(torch.uint8)` byte hashing is sound.**
+`_tensor_raw_sha256` = `t.detach().cpu().contiguous().view(torch.uint8).numpy().tobytes()` [modal_sgq4_v2b1_braid.py:907-908](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/modal_sgq4_v2b1_braid.py). Ordering is correct (`contiguous()` before `view`), and downcasting bf16(2B)→uint8(1B) only scales the last dim — the `storage_offset * elem_size % new_elem_size` and last-dim-divisibility constraints are unconditionally satisfied in that direction. `.detach()`/`.cpu()` cover the `.numpy()` preconditions, and the uint8 view is precisely what avoids numpy's lack of bfloat16 support. The test exercises this against a **real** `torch.bfloat16` tensor, not a float32 stand-in [test_sgq4_v2b1_braid.py:228-232](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/test_sgq4_v2b1_braid.py).
+
+**2. PLE invariance holds by construction, not just by assertion.**
+The only mutation in the shard loop is the dict rebind `tensors[wkey] = w_merged`; `w_base.to(torch.float64)` allocates (dtype differs), `u_mat` is a fresh matmul product, and no in-place op ever targets a loaded tensor. Combined with the module-name guard [modal_sgq4_v2b1_braid.py:868-873](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/modal_sgq4_v2b1_braid.py) and the `wkey not in ple_pre_shas` guard [modal_sgq4_v2b1_braid.py:922-926](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/modal_sgq4_v2b1_braid.py), a PLE tensor cannot be written. `ERR_BRAID_PLE_MUTATED` fires per-shard inside the loop, so it fails closed before `st_save_file`. The detection patterns (`.ple.` / `ple_embedding`) both match the real key `model.language_model.layers.1.ple.ple_embedding.weight` from `QWEN4_ARCH_SPEC` [modal_sgq4_stage01.py:166-166](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/modal_sgq4_stage01.py), and no residual Round-4-style "shard contains PLE ⇒ reject" guard survives anywhere in the runner. Notably, this is **strictly stronger** than the Stage-1/V2 precedent, which hardcoded `"ple_shards_modified": 0` with zero verification while rewriting the same 8 shards [sgq4_stage1.py:1054-1054](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/sgq4_stage1.py).
+
+**3. Budget cap arithmetic is exact and fails closed.**
+Rates: `H200_ALL_IN_SETTLED = 6.90`, `CONSERVATIVE = 5.00`. 2280/3600 × 6.90 → `_r` → **$4.3700**; × 5.00 → **$3.1667**. Ledger `v2b1_braid = 0.1104`, total `27.6839` (and the by-stage entries sum to exactly that). Projected: **$4.4804 ≤ $4.50** and **$32.0539 ≤ $107.00** — matching the dry-run artifact digit-for-digit. Both `build_v2b1_dry_run_plan` and `execute_live_v2b1_modal` independently re-run the budget *and* cumulative-ledger guards before any Modal app is constructed, and the Modal `timeout=` is driven from the plan's 2280 [modal_sgq4_v2b1_braid.py:2880-2880](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/modal_sgq4_v2b1_braid.py).
+
+**4. The wall-budget breakdown was genuinely recomputed for 2280, not just relabelled.**
+`hard_deadline = t0 + (2280 − 45) = 2235`; `pass8_and_verify_deadline = 2235 − 360 = 1875`; `1875 − 30 − 872 = 973` = the prereg's `available_verify_window_before_reserve_s`. Core total `30+872+[500,750]+[260,315] = [1662,1967]`; `2235 − [1967,1662] = [268,573]` = the prereg's headroom range. Every figure reconciles exactly against [modal_sgq4_v2b1_braid.py:1858-1859](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/modal_sgq4_v2b1_braid.py). The added PLE hashing costs ~0.5–4 s per merge (PLE sub-shards are ~305 MiB at 38.15 GiB/128), i.e. well inside that headroom.
+
+**5. Artifact chain is self-consistent and the test suite is side-effect-free.**
+`v2b1_test_report.json.dry_run_plan_sha256` == `v2b1_dry_run_plan.json.payload_sha256` (`e2b001cf…`); the report contains the post-hotfix field `copacked_ple_bit_exact_and_lora_ple_rejected`, and the plan carries 2280/$4.37, so both artifacts are post-hotfix and mutually bound. The governance test writes its ledger mutation to a tempdir, never to `artifacts/modal_spend_ledger.json` [test_sgq4_v2b1_braid.py:494-499](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/test_sgq4_v2b1_braid.py), which is what makes the 3× `-I -B` bit-identical claim achievable. `-I` path handling is correct in both modules.
+
+**Verification limitation:** with exec denied I could not recompute SHA-256, so I could not independently confirm `prereg_v2b1_sha256`/`runner_sha256`. This is not load-bearing: `main()` rebuilds the plan from disk on every `--live-modal` invocation (the stale artifact is never consumed), and `verify_v2b1_h4_clearance_receipt` re-hashes all 8 bound modules + the prereg at spend time and fails closed on any drift.
+
+## Findings
+
+**P2-1 — `ple_tensors_verified_bit_exact` has no positive lower bound; the guard can pass vacuously.**
+If a co-packed PLE key ever failed to match the two substring patterns, `ple_pre_shas` would be empty and *both* `ERR_BRAID_PLE_MUTATED` and the `wkey not in ple_pre_shas` check would pass silently while still reporting `ple_shards_modified == 0`. The call site asserts only the zero counter [modal_sgq4_v2b1_braid.py:1905-1905](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/modal_sgq4_v2b1_braid.py), and the prereg still pins only `ple_shards_modified_must_be_zero` — it was not strengthened to name the new cryptographic check or an expected co-packed-tensor count. Mitigated by the real key matching both patterns and by PLE immutability holding by construction; the counter *is* persisted into `arm_merge_reports` → stage result, so it is post-hoc auditable. Suggest a prereg `expected_copacked_ple_tensors >= 1` bound.
+
+**P2-2 — The post-merge re-hash is in-memory, taken before `st_save_file`.**
+Verification runs on the `tensors` dict at [modal_sgq4_v2b1_braid.py:965-979](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/modal_sgq4_v2b1_braid.py), i.e. before serialization at line 980. Because nothing writes a non-target key, the in-memory re-hash is near-tautological; the one residual path it does *not* cover — serialization altering the co-packed PLE bytes in the rewritten shard — is the only one that could realistically matter. The unit test does close this loop with a reload + `torch.equal` [test_sgq4_v2b1_braid.py:311-316](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/test_sgq4_v2b1_braid.py), but the production guard does not.
+
+**P2-3 — `V2B1_MAX_TIMEOUT_SECONDS` left at the pre-hotfix 2340.**
+`validate_v2b1_budget_and_timeout` still accepts 2340 → $4.4850 ≤ $4.50, so the single-run check no longer encodes the cumulative bound; only the ledger-dependent `enforce_v2b1_cumulative_spend_guard` rejects it (0.1104 + 4.4850 = $4.5954). The test still only asserts that 2400 fails [test_sgq4_v2b1_braid.py:473-473](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/test_sgq4_v2b1_braid.py). No live breach — every default and the prereg are 2280 — but the structural bound no longer matches the stated invariant if the ledger entry were ever reset.
+
+**P3-1 —** `_tensor_raw_sha256` would raise a bare `RuntimeError`, not a governed `SGQ4Error`, if a matched PLE key were a 0-dim tensor (`view(dtype)` rejects 0-dim on element-size change). Fail-closed, but uncoded. Negligible likelihood for BF16 PLE tensors.
+
+**P3-2 —** The mocked merge report in `_run_spawn_phase` [modal_sgq4_v2b1_braid.py:1913-1923](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/modal_sgq4_v2b1_braid.py) omits `ple_tensors_verified_bit_exact`, so the orchestrator/resume tests never carry the new field. Test-path only; live always takes the real merge.
+
+**P3-3 —** Orchestrator tests still pass `timeout_s=2340` (lines 720/743/773) rather than 2280. Cosmetic — mock subprocs are instantaneous, so no deadline branch changes behaviour.
+
+No P0 or P1 defects. The hotfix is a strict improvement over the already-executed Stage-1/V2 merge path, the budget reduction is arithmetically exact and consistently propagated across prereg/runner/plan/test-report, and every residual finding is defense-in-depth or test-surface only.
+
+P0=0 | P1=0 | P2=3 | P3=3
+
+VERDICT: CLEAR_FOR_LIVE_SPEND (0|0)

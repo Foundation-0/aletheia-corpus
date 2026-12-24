@@ -1,0 +1,36 @@
+# Build & Self-Publish `Foundation-0/laplace-transform-heaviside-convolution-certs` (Exact Rational Laplace Table, Partial-Fraction Heaviside Residues, Convolution-Product Homomorphism, Final-Value RHP Pole Obstructions & AVX-512F Engine)
+
+Create, rigorously verify, and self-publish a brand-new public Apache-2.0 repository **`Foundation-0/laplace-transform-heaviside-convolution-certs`** at `[REDACTED_SECRET:unix_home_path]/Projects/laplace-transform-heaviside-convolution-certs`.
+
+## Mathematical & Linear-Systems Core (Zero-Shared-Code Exact Rational/Integer Certificates + Obstructions)
+Establish exact `int` / `fractions.Fraction` algebraic certificates and systems-theory obstructions for **Unilateral Laplace Transforms, Rational Transfer Functions, Heaviside Partial-Fraction Decomposition, Convolution Algebra, and Initial/Final Value Theorems**:
+1. **Exact Rational Laplace Transform Algebra, Derivative/Shift Laws & Exact Convolution Homomorphism:**
+   - Represent causal exponential-polynomial signals $f(t) = \sum_k c_k \frac{t^{m_k}}{m_k!} e^{a_k t}$ ($c_k, a_k \in \mathbb{Q}, m_k \in \mathbb{Z}_{\ge 0}$) and their exact rational Laplace images $F(s) = \sum_k \frac{c_k}{(s - a_k)^{m_k + 1}} \in \mathbb{Q}(s)$!
+   - Certify via **two completely independent exact symbolic engines** (time-domain exact polynomial/exponential integration vs frequency-domain rational algebra in $\mathbb{Q}(s)$):
+     - **Exact Derivative Law:** $\mathcal{L}\{f'(t)\} = s F(s) - f(0^+)$ and $n$-th order generalization $\mathcal{L}\{f^{(n)}(t)\} = s^n F(s) - \sum_{j=0}^{n-1} s^{n-1-j} f^{(j)}(0^+)$ (`0` rational polynomial residual!).
+     - **Exact Frequency-Shift & Time-Multiplication Laws:** $\mathcal{L}\{e^{at} f(t)\} = F(s - a)$ and $\mathcal{L}\{t^m f(t)\} = (-1)^m F^{(m)}(s)$ (`0` residual!).
+     - **Exact Convolution Homomorphism Theorem:** Compute time-domain convolution $(f * g)(t) = \int_0^t f(\tau) g(t - \tau)\,d\tau$ directly via exact symbolic integration of exponential-polynomials (handling both distinct-pole AND repeated-pole resonance $a_1 = a_2 \implies \frac{t^{m_1 + m_2 + 1}}{(m_1+m_2+1)!} e^{at}$!) and verify $\mathcal{L}\{f * g\}(s) \equiv F(s) \cdot G(s)$ in $\mathbb{Q}(s)$ with **`0` residual**!
+2. **Exact Heaviside Partial-Fraction Cover-Up & Generalized Residue Theorem + Exact BIBO Routh–Hurwitz Stability:**
+   - For strictly proper rational transfer functions $H(s) = N(s) / D(s) \in \mathbb{Q}(s)$ with factored rational poles (both simple poles AND higher-multiplicity poles $(s - a)^m$!):
+     - Compute exact partial-fraction residues independently via (a) Heaviside cover-up / Taylor-jet differentiation $r_{a, k} = \frac{1}{(m-k)!} \left.\frac{d^{m-k}}{ds^{m-k}}[(s-a)^m H(s)]\right|_{s=a}$ and (b) exact linear-system Vandermonde/Sylvester coefficient matching: certify **`0` rational difference** and exact reconstruction $\sum \frac{r_{a,k}}{(s-a)^k} = \frac{N(s)}{D(s)}$!
+     - Certify **exact Initial-Value Theorem (IVT)** $f(0^+) = \lim_{s \to \infty} s F(s)$ for ALL strictly proper rational $F(s)$ (`0` residual!) and **exact Final-Value Theorem (FVT)** $\lim_{t \to \infty} f(t) = \lim_{s \to 0} s F(s)$ whenever every pole of $s F(s)$ lies strictly in the open left half-plane $\operatorname{Re}(p) < 0$!
+     - Certify **exact discrete/continuous ODE solving equivalence**: solving $D(\frac{d}{dt}) y(t) = N(\frac{d}{dt}) u(t)$ via Laplace inversion satisfies the exact differential equation and all initial conditions $y^{(j)}(0^+)$ with **`0` symbolic residual**!
+3. **Exact Final-Value Theorem RHP/Imaginary-Axis Pole Failure Obstructions, Improper Transfer-Function IVT Failure & Binary32 High-Multiplicity Pole Witness:**
+   - **Final-Value Theorem (FVT) Instability & Oscillation Obstructions:** Exhibit TWO classic exact rational counterexamples proving why blindly evaluating $\lim_{s \to 0} s F(s)$ without checking pole locations gives **catastrophically wrong finite answers**:
+     1. **Unstable RHP pole ($a = +1$):** $F(s) = \frac{1}{s - 1}$ (`f(t) = e^t \to +\infty`), yet $\lim_{s \to 0} s F(s) = 0$!
+     2. **Undamped imaginary-axis poles ($s = \pm i \omega$):** $F(s) = \frac{\omega}{s^2 + \omega^2}$ (`f(t) = \sin(\omega t)` oscillates forever, no limit!), yet $\lim_{s \to 0} s F(s) = 0$!
+   - **Improper Rational Transfer-Function IVT Obstruction:** For $F(s) = \frac{s + 2}{s + 1} = 1 + \frac{1}{s + 1}$ (impulsive $\delta(t) + e^{-t}$), $f(0^+) = 1$, yet $\lim_{s \to \infty} s F(s) = \infty \neq f(0^+)$, proving strict properness $\deg N < \deg D$ is indispensable!
+   - **Binary32 Close-Pole Partial-Fraction Cancellation Witness:** For $H(s) = \frac{1}{(s + 1)(s + 1 + 10^{-5})}$, the two huge opposite residues $\pm 10^5$ cancel catastrophically in `binary32` evaluation of $10^5(e^{-t} - e^{-(1+10^{-5})t})$ at small $t$, whereas the exact rational divided-difference form / confluent Taylor series stays completely accurate!
+
+## Independent Native C11 + AVX2 + AVX-512F Verification & Benchmarking Engine
+- Build a strict C11 (`-std=c11 -Wall -Wextra -Werror -Wpedantic`) native verifier + SIMD engine with **scalar**, **AVX2**, and **AVX-512F** implementations (`__attribute__((target(...)))` + runtime CPUID dispatch, clean compile with ASan + UBSan) covering:
+  1. Exact integer/cross-multiplied batched partial-fraction reconstruction $\sum \frac{r_k}{s - a_k} == \frac{N(s)}{D(s)}$ and convolution-product identity $F(s) G(s) == H(s)$ across rational evaluation grids (**zero differing bits** across scalar, AVX2, and AVX-512F!).
+  2. Exact `int64_t` batched Routh–Hurwitz stability & FVT admissibility checks (certifying strict left-half-plane poles vs RHP/imaginary-axis obstructions) (**zero differing bits**!).
+- Include full mutation testing (Python + C fault/corruption injection), deterministic dataset generation (`data/*.jsonl` + exact `SHA256SUMS`), and single-command `make check` (`OMP_NUM_THREADS=1`, peak RSS well below `1 GiB`).
+
+## Verification, Hygiene & Self-Publishing Rules (STRICT)
+- Run Python verification in ALL 3 strict modes: `python3 -I -B`, `python3 -I -O -B`, `python3 -I -B -W error` (0 bare `assert`s, 0 `__pycache__` committed, 0 warnings).
+- Run `aletheia audit-check [REDACTED_SECRET:unix_home_path]/Projects/laplace-transform-heaviside-convolution-certs` and ensure `PASS` (`WEIGHTS=0`, 0 host paths `[REDACTED_SECRET:unix_home_path]`, 0 secrets, 0 internal IDs, 0 model/vendor names in README/code!).
+- Write README in crisp, direct technical prose (no hype, no filler).
+- Create public repo `Foundation-0/laplace-transform-heaviside-convolution-certs` (`gh repo create Foundation-0/laplace-transform-heaviside-convolution-certs --public --description "Exact rational Laplace transform algebra, Heaviside partial fractions, convolution homomorphism, IVT and FVT pole obstructions, and AVX-512F engine"`), push clean `main`, verify a fresh public clone in `/tmp` passes `make check` cleanly, and remove the temp clone afterward.
+- Write a `<=24`-line verification receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_ASTRA_W12J_LAPLACE_TRANSFORM_HEAVISIDE_CONVOLUTION_CERTS_DEC11.md` with exact remote commit SHA, counts, speedup numbers, sanitizer + 3-mode + `audit-check` verdicts.

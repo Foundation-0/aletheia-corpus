@@ -1,0 +1,375 @@
+COMMIT 65a31a73bf sub-7-5: address review — add CI, relabel conditional cutoffs, cite predecessor PRs, status label, strict compile
+  FILE added .github/workflows/sub-7-5-rational-abc-ci.yml (+35/-0)
+  PATCH:
+    @@ -0,0 +1,35 @@
+    +name: Verify sub-7-5 rational abc package
+    +
+    +on:
+    +  pull_request:
+    +    paths:
+    +      - 'studies/sub-7-5-rational-abc-and-threshold-decoupling/**'
+    +      - '.github/workflows/sub-7-5-rational-abc-ci.yml'
+    +  push:
+    +    branches: [main]
+    +    paths:
+    +      - 'studies/sub-7-5-rational-abc-and-threshold-decoupling/**'
+    +      - '.github/workflows/sub-7-5-rational-abc-ci.yml'
+    +  workflow_dispatch:
+    +
+    +permissions:
+    +  contents: read
+    +
+    +jobs:
+    +  verify:
+    +    runs-on: ubuntu-latest
+    +    timeout-minutes: 120
+    +    steps:
+    +      - uses: actions/checkout@v4
+    +        with:
+    +          persist-credentials: false
+    +      - uses: leanprover/lean-action@v1
+    +        with:
+    +          lake-package-directory: studies/sub-7-5-rational-abc-and-threshold-decoupling
+    +          use-github-cache: false
+    +          build: false
+    +      - name: Build, strict compile, kernel replay, axiom audit and exact-Q oracle
+    +        working-directory: studies/sub-7-5-rational-abc-and-threshold-decoupling
+    +        run: |
+    +          lake exe cache get
+    +          bash scripts/check-package.sh
+  FILE modified studies/sub-7-5-rational-abc-and-threshold-decoupling/HEADLINER_ENTRY.json (+1/-1)
+  PATCH:
+    @@ -1,7 +1,7 @@
+     {
+       "title": "Sub-7.375 explicit rational abc via two-variable projective homogenization, threshold decoupling, and Belyi-Syzygy fusion",
+       "tex": "\\log c \\le \\left(1+\\frac{1}{n+1}\\right)\\log\\operatorname{rad}(abc)+2^{2^{\\lfloor 11799n/1600\\rfloor + 3\\lfloor\\log_2(n+2)\\rfloor + 74}},\\qquad E(42)=390,\\;E(41)=383,\\;E(11)=157,\\;E(5)=110",
+    -  "text": "Replacing the one-variable affine auxiliary polynomial on P^1 \\ {0,1,\\infty} (which stalls above 7.552559 under exact Gumbel weighting) with an S_3-symmetric two-variable homogeneous projective polynomial breaks strictly below 7.5 to the exact rational slope 11799/1600 = 7.374375 < 59/8 < 37/5 < 15/2 on unmodified stock lsernau/abc-lean@6b1a33c. A direct Q-projective atlas of width 15r + 13 invokes stock Atlas.affineAbsLogHeight_lt directly to bypass the FormBounds.threshold wrapper, lowering E(42) to 390 (against 593 upstream) while formalizing the quadratic O(m^2) depth obstruction inside stock HeightScales. Fusing these bounds with the Belyi-Syzygy criterion Q_syz > 1 iff s + 2g_X > 2 + R_out unconditionally discharges the analytic abc height hypothesis across generalized Fermat-Catalan (E(41) = 383), generalized Beal (E(11) = 157), effective Pillai-Tijdeman and Catalan (E(5) = 110), effective Hall's conjecture (all n >= 5, with 7/26 > 1/4 at E(11) = 157), all-order Chebyshev, elliptic duplication (E(15) = 187), and binomial-block triples (E(3) = 94), alongside exact sharpness walls at Q_syz = 1. All unconditional abc bounds inherit the stock upstream lsernau/abc-lean engine.",
+    +  "text": "Replacing the one-variable affine auxiliary polynomial on P^1 \\ {0,1,\\infty} (which stalls above 7.552559 under exact Gumbel weighting) with an S_3-symmetric two-variable homogeneous projective polynomial breaks strictly below 7.5 to the exact rational slope 11799/1600 = 7.374375 < 59/8 < 37/5 < 15/2 on unmodified stock lsernau/abc-lean@6b1a33c. A direct Q-projective atlas of width 15r + 13 invokes stock Atlas.affineAbsLogHeight_lt directly to bypass the FormBounds.threshold wrapper, lowering E(42) to 390 (against 593 upstream) while proving a conditional quadratic O(m^2) depth lower bound from the stock scale-chain hypotheses (threshold_quadratic_m_wall; hypotheses as premises). Direct corollaries of these abc bounds give cutoffs for generalized Fermat-Catalan (E(41) = 383), generalized Beal (E(11) = 157), effective Pillai-Tijdeman and Catalan (E(5) = 110) and effective Hall (all n >= 5, with 7/26 > 1/4 at E(11) = 157). Chebyshev-type, elliptic-duplication-type (E(15) = 187) and binomial-block-type (E(3) = 94) cutoffs are conditional templates over a supplied BelyiSyzygyCert and scale hypotheses, with no proved link to the named families. A Q_syz <= 1 sharpness negative control is also proved. All abc bounds inherit the stock upstream lsernau/abc-lean engine. Wall values 7.552559, 7.644214, 12233/1600, E(42)=415, E(41)=408 and the Belyi-Syzygy criterion come from open PRs #214 and #210 and are not proved here.",
+       "evidence": "Lean 4.36.0 (-DwarningAsError=true, 139 public theorems across 4 modules on unmodified lsernau/abc-lean@6b1a33c; leanchecker -v on all 4 modules and leanchecker --fresh on the standalone Init-only certificate module; full 139-theorem #print axioms audit strictly within [propext, Classical.choice, Quot.sound]) plus a float-free, assert-free exact-Q Python oracle verified byte-identically under -I -B, -I -O -B, and -I -B -W error.",
+       "url": "https://github.com/Foundation-0/math0/tree/main/studies/sub-7-5-rational-abc-and-threshold-decoupling",
+       "problem": "https://github.com/lsernau/abc-lean"
+  FILE modified studies/sub-7-5-rational-abc-and-threshold-decoupling/OBSTRUCTION_ANALYSIS.md (+4/-4)
+  PATCH:
+    @@ -32,7 +32,7 @@ A second barrier controls the finite-index tower cutoffs $E(n)$ (such as $E(42)$
+     
+     $$\log S.J \;\ge\; 2^{16}\bigl(3 + 160 (s + 3)^2 a n\bigr)(r_v n + 2)\,\log(r_v n N + 2),$$
+     
+    -which grows quadratically ($\Omega(n^2 \log(n N))$) in the Witt depth $n = m + 1$. Consequently, on stock upstream `hasVanishing_of_smallInterpolants`, the outer tower slope cannot drop below $2$ per bit of $\ell = \log_2 m$ without replacing the core `OneDenominator` / `JetElimination` exponent coupling itself.
+    +which grows quadratically ($\Omega(n^2 \log(n N))$) in the Witt depth $n = m + 1$. Informally (this is prose, not a formalized theorem), if the stock `hasVanishing_of_smallInterpolants` scale chain is taken as given, the outer tower slope cannot drop below $2$ per bit of $\ell = \log_2 m$ without replacing the core `OneDenominator` / `JetElimination` exponent coupling itself.
+     
+     Bypassing the generic wrapper without modifying a single upstream file requires building a direct `ℚ`-projective atlas (`projAtlas`) that calls stock `Atlas.affineAbsLogHeight_lt` directly:
+     
+    @@ -41,14 +41,14 @@ Bypassing the generic wrapper without modifying a single upstream file requires
+     
+     ### What still limits further drops in $E(n)$ on stock `Atlas.affineAbsLogHeight_lt`
+     
+    -Decoupling the atlas width removes the wrapper overhead (`15 r + 13` instead of coupling `r` with `m`), leaving the intrinsic quadratic $\Omega(n^2 \log(n N))$ lower bound inside stock `WittVanishing.hasVanishing_of_smallInterpolants` (`threshold_quadratic_m_wall`). Dropping $E(42)$ below $300$ while keeping the proof strictly on top of unmodified `lsernau/abc-lean@6b1a33c` is therefore obstructed by that exact $O(m^2)$ inner-exponent wall unless the core `OneDenominator` / `JetElimination` engine itself is rewritten.
+    +Decoupling the atlas width removes the wrapper overhead (`15 r + 13` instead of coupling `r` with `m`), leaving the intrinsic quadratic $\Omega(n^2 \log(n N))$ lower bound that follows *conditionally* from the stock `WittVanishing.hasVanishing_of_smallInterpolants` scale-chain hypotheses (`threshold_quadratic_m_wall` takes them as premises; it does not prove stock forces them). Dropping $E(42)$ below $300$ while keeping the proof strictly on top of unmodified `lsernau/abc-lean@6b1a33c` is, heuristically, obstructed by that $O(m^2)$ inner-exponent wall unless the core `OneDenominator` / `JetElimination` engine itself is rewritten.
+     
+     ## 3. Sharpness boundary at $Q_{\mathrm{syz}} = 1$ for Belyi–Syzygy fusion
+     
+     For a three-fibre Belyi-type cover of degree $d$ on a curve of genus $g_X$ with outside ramification $R_{\mathrm{out}}$ and marked-factor savings $s$, Riemann–Hurwitz gives $w + s + 2g_X = d + 2 + R_{\mathrm{out}}$, so the syzygy quality ratio $Q_{\mathrm{syz}} = d / w$ satisfies
+     
+     $$Q_{\mathrm{syz}} > 1 \iff s + 2g_X > 2 + R_{\mathrm{out}}$$
+     
+    -(`BelyiSyzygyCert.Q_syz_gt_one_iff`). Whenever $Q_{\mathrm{syz}} > 1$, the canonical index $n = \lfloor w / (d - w) \rfloor$ satisfies $1 + 1/(n + 1) < d/w$, and substituting our unconditional `11799/1600` (or sharp point $E(n)$) bound eliminates the external `abc` hypothesis completely (`master_belyi_syzygy_abc_cutoff`, `master_belyi_syzygy_L_le`).
+    +(`BelyiSyzygyCert.Q_syz_gt_one_iff`). Whenever $Q_{\mathrm{syz}} > 1$, the canonical index $n = \lfloor w / (d - w) \rfloor$ satisfies $1 + 1/(n + 1) < d/w$, and substituting our `11799/1600` (inheriting the upstream engine's validity) (or sharp point $E(n)$) bound eliminates the external `abc` hypothesis completely (`master_belyi_syzygy_abc_cutoff`, `master_belyi_syzygy_L_le`).
+     
+    -Conversely, `belyi_syzygy_sharpness_at_boundary` (and `belyi_syzygy_sharpness_wall_init`) establishes an exact negative control at $Q_{\mathrm{syz}} \le 1$: whenever $s + 2g_X \le 2 + R_{\mathrm{out}}$, we have $d \le w$, and for *every* slope $\lambda \ge 1$, *every* additive constant $E \ge 0$, and *every* scale $L \ge 0$, the exact realization $(h, \rho) = (dL, wL)$ satisfies $h \le \lambda \rho + E$. Therefore no improvement to the explicit `abc` constant — not even the full conjectural `abc` bound for every $\varepsilon > 0$ — can bound the scale $L$ on the boundary $Q_{\mathrm{syz}} = 1$, which includes Beal $(3,3,3)$, Fermat–Catalan $(2,3,6)$ and $(2,4,4)$, Hall's exponent $\beta = 1/2$, and van Doorn's exponent $\theta = 1/2$ (`boundary_witnesses_Q_eq_one`).
+    +Conversely, `belyi_syzygy_sharpness_at_boundary` (and `belyi_syzygy_sharpness_wall_init`) establishes an exact negative control at $Q_{\mathrm{syz}} \le 1$: whenever $s + 2g_X \le 2 + R_{\mathrm{out}}$, we have $d \le w$, and for *every* slope $\lambda \ge 1$, *every* additive constant $E \ge 0$, and *every* scale $L \ge 0$, the exact realization $(h, \rho) = (dL, wL)$ satisfies $h \le \lambda \rho + E$. Therefore no improvement to the explicit `abc` constant — not even the full conjectural `abc` bound for every $\varepsilon > 0$ — can bound the scale $L$ on the boundary $Q_{\mathrm{syz}} = 1$, which is the regime of the exponent triples Beal $(3,3,3)$, Fermat–Catalan $(2,3,6)$ and $(2,4,4)$ and the exponents $\beta = 1/2$, $\theta = 1/2$. Note that `boundary_witnesses_Q_eq_one` only proves four rational-sum identities and one cert with $(d,w,s,g_X,R_{\mathrm{out}}) = (2,2,2,0,0)$; no cert is constructed for those families.
+  FILE modified studies/sub-7-5-rational-abc-and-threshold-decoupling/README.md (+28/-20)
+  PATCH:
+    @@ -1,14 +1,18 @@
+    -# Sub-7.5 projective rational `abc`, `FormBounds.threshold` decoupling, and unconditional Belyi–Syzygy fusion
+    +# Sub-7.5 projective rational `abc`, `FormBounds.threshold` decoupling, and Belyi–Syzygy fusion
+     
+    -One-variable affine auxiliary polynomials on $\mathbb{P}^1 \setminus \{0, 1, \infty\}$ hit an analytic ceiling at slope `7.644214` (linear-tail weighting) and `7.552559` (exact Gumbel weighting), even after infinity deduplication collapses the four pole series to three punctures at `12233/1600 = 7.645625`. Lifting the auxiliary polynomial to an $S_3$-symmetric two-variable homogeneous projective polynomial $P(X, Y)$ breaks strictly below `7.5` on stock, unmodified [`lsernau/abc-lean`](https://github.com/lsernau/abc-lean) (`6b1a33c`), reaching the exact rational tower slope **`11799/1600 = 7.374375 < 59/8 < 37/5 < 15/2`** with linear envelopes `⌊59n/8⌋ + 108`, `⌊37n/5⌋ + 92`, and `⌊15n/2⌋ + 85` (the last strictly beating upstream `12n + 89` for every $n \in \mathbb{N}$).
+    +**Status: claimed and formally verified (Lean 4.36.0 kernel replay, exact-rational Python oracle); not peer reviewed; not independently replicated.** The `abc` bounds are conditional on the validity of the pinned upstream engine (see Lineage below). Of the Belyi–Syzygy rows, only the direct `abc` corollaries are unconditional (relative to upstream); the Chebyshev / elliptic-duplication / binomial-block rows are conditional templates.
+     
+    -Bypassing the upstream `FormBounds.threshold` wrapper through a direct `ℚ`-projective atlas of decoupled width `15r + 13` (invoking stock `Atlas.affineAbsLogHeight_lt` directly) drops the explicit finite-index cutoffs across the board — bringing `E(42)` down to **`390`** (from `415` at the three-puncture wall and `593` upstream) and `E(41)` to **`383`** — while formalizing the exact $\Omega(n^2 \log(n N))$ quadratic depth wall inside stock `DigitHeight.HeightScales` (`threshold_quadratic_m_wall`). Fusing these bounds with the Belyi–Syzygy criterion $Q_{\mathrm{syz}} = d/w > 1 \iff s + 2g_X > 2 + R_{\mathrm{out}}$ discharges the analytic `abc` height hypotheses unconditionally across generalized Fermat–Catalan, generalized Beal, Pillai–Tijdeman and Catalan, effective Hall's conjecture, all-order Chebyshev, elliptic duplication, and binomial-block families, accompanied by exact boundary sharpness negative controls at $Q_{\mathrm{syz}} = 1$.
+    +**Prior work this builds on (not proved here).** The wall values `7.552559`, `7.644214`, `12233/1600 = 7.645625`, `E(42) = 415` and `E(41) = 408` are taken from open PR [#214](https://github.com/Foundation-0/math0/pull/214). Caveat: #214 itself reports `7.506560` for the exact Gumbel infimum, so the `7.552559` exact-Gumbel figure used below is a claimed predecessor value that is neither re-derived here nor matched by #214; read it as indicative only. The Belyi–Syzygy criterion and its family list come from open PR [#210](https://github.com/Foundation-0/math0/pull/210). **What this study adds:** the two-variable projective auxiliary polynomial (slope `11799/1600`), the direct `ℚ`-projective atlas and the point cutoffs `E(n)`, the conditional `threshold_quadratic_m_wall`, and the Lean formalization of the fusion statements below.
+    +
+    +One-variable affine auxiliary polynomials on $\mathbb{P}^1 \setminus \{0, 1, \infty\}$ hit an analytic ceiling at slope `7.644214` (linear-tail weighting) and `7.552559` (exact Gumbel weighting), even after infinity deduplication collapses the four pole series to three punctures at `12233/1600 = 7.645625`. Lifting the auxiliary polynomial to an $S_3$-symmetric two-variable homogeneous projective polynomial $P(X, Y)$ breaks strictly below `7.5` on stock, unmodified [`lsernau/abc-lean`](https://github.com/lsernau/abc-lean) (`6b1a33c`), reaching the exact rational tower slope **`11799/1600 = 7.374375 < 59/8 < 37/5 < 15/2`** with linear envelopes `⌊59n/8⌋ + 108`, `⌊37n/5⌋ + 92`, and `⌊15n/2⌋ + 85` (only the last, `⌊15n/2⌋ + 85`, strictly beats upstream `12n + 89` for every $n \in \mathbb{N}$; at $n = 0$ the first two envelopes give `108` and `92`, above `89`).
+    +
+    +Bypassing the upstream `FormBounds.threshold` wrapper through a direct `ℚ`-projective atlas of decoupled width `15r + 13` (invoking stock `Atlas.affineAbsLogHeight_lt` directly) drops the explicit finite-index cutoffs across the board — bringing `E(42)` down to **`390`** (from `415` at the three-puncture wall and `593` upstream) and `E(41)` to **`383`** — while proving, as a *conditional consequence*, an $\Omega(n^2 \log(n N))$ quadratic depth lower bound on `log S.J` from the stock scale-chain hypotheses (`threshold_quadratic_m_wall`; it takes those hypotheses as premises and does not show that stock `HeightScales` forces them). The fusion section below separates (a) cutoffs for generalized Fermat–Catalan, generalized Beal, Pillai–Tijdeman/Catalan and effective Hall, which are direct corollaries of the `abc` theorems and use no `BelyiSyzygyCert`, from (b) the Chebyshev / elliptic-duplication / binomial-block rows, which are conditional templates over a supplied `BelyiSyzygyCert` and scale hypotheses; a boundary sharpness negative control at $Q_{\mathrm{syz}} \le 1$ is also proved.
+     
+     ## Lineage, attribution, and scope
+     
+     This package pins [`lsernau/abc-lean`](https://github.com/lsernau/abc-lean) at commit `6b1a33c1a32933e35fb9584b09ac00f74f4eea16` (Apache-2.0), a Lean 4 rewriting of the public proof released by Alpöge et al. Unlike `studies/abc-improved/` (which copies and modifies nine upstream modules to reach `⌊23n/2⌋ + 84`), **zero files of `lsernau/abc-lean` are copied or modified here**: all three analytic modules import the upstream library unmodified.
+     
+    -Because `Sub74ProjectiveAbc` invokes stock upstream `Atlas.affineAbsLogHeight_lt` and Witt-ring / valuation lemmas from `lsernau/abc-lean@6b1a33c`, every unconditional `abc` inequality and Diophantine cutoff here inherits the validity of that upstream engine; this study does not provide an independent peer-reviewed proof of `abc`. The standalone module `lean/Sub75ExactCertificateInit.lean` imports only Lean 4 `Init` (zero Mathlib or upstream dependencies) and certifies the exact rational certificate, threshold separation, reciprocal gaps, and Belyi–Syzygy algebra directly using only standard Lean axioms. Full attribution is in [NOTICE](NOTICE); the license is Apache-2.0 ([LICENSE](LICENSE)).
+    +Because `Sub74ProjectiveAbc` invokes stock upstream `Atlas.affineAbsLogHeight_lt` and Witt-ring / valuation lemmas from `lsernau/abc-lean@6b1a33c`, every `abc` inequality and Diophantine cutoff here inherits the validity of that upstream engine; this study does not provide an independent peer-reviewed proof of `abc`. The standalone module `lean/Sub75ExactCertificateInit.lean` imports only Lean 4 `Init` (zero Mathlib or upstream dependencies) and certifies the exact rational certificate, threshold separation, reciprocal gaps, and Belyi–Syzygy algebra directly using only standard Lean axioms. Full attribution is in [NOTICE](NOTICE); the license is Apache-2.0 ([LICENSE](LICENSE)).
+     
+     ## Main results
+     
+    @@ -40,32 +44,34 @@ Direct optimization of $(l, r, B_{\exp})$ over the decoupled `15r + 13` projecti
+     | `41` | `abc_log_le_n41` | **`383`** | `408` | `581` | `(157, 90170, 337)` |
+     | `42` | `abc_log_le_n42` | **`390`** | `415` | `593` | `(161, 62425, 345)` |
+     
+    -### 3. Unconditional Belyi–Syzygy Diophantine cutoffs (`BelyiSyzygyAbcFusion.lean`)
+    +### 3. Belyi–Syzygy Diophantine cutoffs (`BelyiSyzygyAbcFusion.lean`)
+     
+    -| Family / Theorem | Formalized unconditional bound | Cutoff index |
+    -|---|---|---|
+    -| `BelyiSyzygyCert.Q_syz_gt_one_iff`, `canonicalN_admissible` | $Q_{\mathrm{syz}} = d/w > 1 \iff s + 2g_X > 2 + R_{\mathrm{out}}$, and $n = \lfloor w/(d-w)\rfloor$ satisfies $1 + \frac{1}{n+1} < d/w$ | general |
+    -| `master_belyi_syzygy_abc_cutoff`, `master_belyi_syzygy_L_le` | Unconditional upper bound on syzygy scale $L$ with slope `11799/1600` | `canonicalN` |
+    -| `fermat_catalan_log_cutoff` | $A x^p + B y^q = C z^r$ ($\frac{1}{p}+\frac{1}{q}+\frac{1}{r} < 1$) $\implies \log(Cz^r) \le 1764 \cdot 2^{2^{383}} + 1806\log(ABC)$ | `E(41) = 383` |
+    -| `generalized_beal_log_cutoff`, `pure_beal_log_cutoff` | $A x^p + B y^q = C z^r$ ($p,q,r \ge 3$, not all $3$) $\implies \log(Cz^r) \le 144 \cdot 2^{2^{157}} + 156\log(ABC)$ | `E(11) = 157` |
+    -| `pillai_tijdeman_log_cutoff`, `catalan_log_cutoff` | $B y^q + K = A x^p$ ($p,q \ge 2$, not both $2$) $\implies \log(Ax^p) \le 36 \cdot 2^{2^{110}} + 42\log(ABK)$ | `E(5) = 110` |
+    -| `effective_hall_cutoff`, `effective_hall_n11_cutoff` | All $n \ge 5$ explicit Hall bounds approaching $x^{1/2-\varepsilon}$, plus $\frac{7}{26}\log x \le \log\|x^3 - y^2\| + \frac{12}{13}\cdot 2^{2^{157}}$ | all $n \ge 5$ / `E(11) = 157` |
+    -| `chebyshev_belyi_syzygy_cutoff` | All-order Chebyshev triples ($Q_{\mathrm{syz}} = \frac{4j}{4j-1}$) with exact `11799/1600` cutoff | $n = 4j - 1$ |
+    -| `elliptic_duplication_cutoff` | Elliptic duplication ($Q_{\mathrm{syz}} = 16/15$): $\frac{1}{16} L \le 2^{2^{187}} + a_0 + \frac{17}{16} b_0$ | `E(15) = 187` |
+    -| `binomial_block_cutoff` | Binomial-block / Erdős #364 triples ($Q_{\mathrm{syz}} = 4/3$): $\frac{1}{4} L \le 2^{2^{94}} + a_0 + \frac{5}{4} b_0$ | `E(3) = 94` |
+    -| `belyi_syzygy_sharpness_at_boundary`, `boundary_witnesses_Q_eq_one` | Exact negative control: $Q_{\mathrm{syz}} \le 1$ cannot bound $L$ under any `abc` slope $\lambda \ge 1$ | $Q_{\mathrm{syz}} = 1$ |
+    +Row types: **Direct** = corollary of the `abc` theorems (unconditional relative to the pinned upstream engine, no `BelyiSyzygyCert` used). **Conditional template** = requires a `BelyiSyzygyCert` (whose Riemann–Hurwitz identity is a structure field `hrh`, so `Q_syz_gt_one_iff` restates that field) and takes the scale realization (`h_ge`, `rad_le`) as hypotheses; the certificates are chosen tuples with `s = 3`, `gX = 0`, `Rout = 0`, with no proved link to any named identity. Family names in those rows are indicative only; e.g. for the actual Chebyshev identity the radical degree equals the degree and the radical quality is 1, not `4j/(4j-1)`.
+    +
+    +| Family / Theorem | Type | Formalized bound | Cutoff index |
+    +|---|---|---|---|
+    +| `BelyiSyzygyCert.Q_syz_gt_one_iff`, `canonicalN_admissible` | Cert algebra (`hrh` is a field) | $Q_{\mathrm{syz}} = d/w > 1 \iff s + 2g_X > 2 + R_{\mathrm{out}}$, and $n = \lfloor w/(d-w)\rfloor$ satisfies $1 + \frac{1}{n+1} < d/w$ | general |
+    +| `master_belyi_syzygy_abc_cutoff`, `master_belyi_syzygy_L_le` | Conditional (cert + scale hyps) | Upper bound on syzygy scale $L$ given a cert and the `h_ge`/`rad_le` hypotheses, with slope `11799/1600` | `canonicalN` |
+    +| `fermat_catalan_log_cutoff` | Direct | $A x^p + B y^q = C z^r$ ($\frac{1}{p}+\frac{1}{q}+\frac{1}{r} < 1$) $\implies \log(Cz^r) \le 1764 \cdot 2^{2^{383}} + 1806\log(ABC)$ | `E(41) = 383` |
+    +| `generalized_beal_log_cutoff`, `pure_beal_log_cutoff` | Direct | $A x^p + B y^q = C z^r$ ($p,q,r \ge 3$, not all $3$) $\implies \log(Cz^r) \le 144 \cdot 2^{2^{157}} + 156\log(ABC)$ | `E(11) = 157` |
+    +| `pillai_tijdeman_log_cutoff`, `catalan_log_cutoff` | Direct | $B y^q + K = A x^p$ ($p,q \ge 2$, not both $2$) $\implies \log(Ax^p) \le 36 \cdot 2^{2^{110}} + 42\log(ABK)$ | `E(5) = 110` |
+    +| `effective_hall_cutoff`, `effective_hall_n11_cutoff` | Direct | All $n \ge 5$ explicit Hall bounds approaching $x^{1/2-\varepsilon}$, plus $\frac{7}{26}\log x \le \log\|x^3 - y^2\| + \frac{12}{13}\cdot 2^{2^{157}}$ | all $n \ge 5$ / `E(11) = 157` |
+    +| `chebyshev_belyi_syzygy_cutoff` | Conditional template | Chebyshev-type tuple ($Q_{\mathrm{syz}} = \frac{4j}{4j-1}$, chosen cert; not derived from the Chebyshev identity) with exact `11799/1600` cutoff | $n = 4j - 1$ |
+    +| `elliptic_duplication_cutoff` | Conditional template | Elliptic-duplication-type tuple ($Q_{\mathrm{syz}} = 16/15$): $\frac{1}{16} L \le 2^{2^{187}} + a_0 + \frac{17}{16} b_0$ | `E(15) = 187` |
+    +| `binomial_block_cutoff` | Conditional template | Binomial-block-type tuple ($Q_{\mathrm{syz}} = 4/3$): $\frac{1}{4} L \le 2^{2^{94}} + a_0 + \frac{5}{4} b_0$ | `E(3) = 94` |
+    +| `belyi_syzygy_sharpness_at_boundary`, `boundary_witnesses_Q_eq_one` | Negative control (only 4 rational sums + one cert `(2,2,2,0,0)` for boundary data) | Negative control: $Q_{\mathrm{syz}} \le 1$ cannot bound $L$ under any `abc` slope $\lambda \ge 1$ | $Q_{\mathrm{syz}} = 1$ |
+     
+     ### 4. Obstruction theorems
+     
+    -See [OBSTRUCTION_ANALYSIS.md](OBSTRUCTION_ANALYSIS.md) for the mathematical breakdown of the one-variable `7.552559` Gumbel wall, the stock `FormBounds.threshold` quadratic depth wall (`Sub74ProjectiveAbc.threshold_quadratic_m_wall`), and the $Q_{\mathrm{syz}} = 1$ sharpness barrier (`BelyiSyzygyAbcFusion.belyi_syzygy_sharpness_at_boundary`).
+    +See [OBSTRUCTION_ANALYSIS.md](OBSTRUCTION_ANALYSIS.md) for the mathematical breakdown of the one-variable `7.552559` Gumbel wall, the conditional quadratic depth consequence of the stock `FormBounds.threshold` scale chain (`Sub74ProjectiveAbc.threshold_quadratic_m_wall`), and the $Q_{\mathrm{syz}} = 1$ sharpness barrier (`BelyiSyzygyAbcFusion.belyi_syzygy_sharpness_at_boundary`).
+     
+     ## Layout
+     
+     | Path | Role | Public theorems |
+     |---|---|---:|
+     | `lean/DiscreteGumbelProjective.lean` | Two-variable discrete Gumbel six-block projective auxiliary-polynomial existence (`11799/1600`) | 72 |
+    -| `lean/Sub74ProjectiveAbc.lean` | Direct `ℚ`-projective atlas (`15r + 13`), Teichmüller Vandermonde dehomogenization, universal/point `abc` theorems, `threshold_quadratic_m_wall`, slope hierarchy | 32 |
+    -| `lean/BelyiSyzygyAbcFusion.lean` | Universal reciprocal gaps, Belyi–Syzygy criterion, unconditional Diophantine cutoffs, `Q_syz = 1` sharpness negative controls | 24 |
+    +| `lean/Sub74ProjectiveAbc.lean` | Direct `ℚ`-projective atlas (`15r + 13`), Teichmüller Vandermonde dehomogenization, universal/point `abc` theorems, conditional `threshold_quadratic_m_wall`, slope hierarchy | 32 |
+    +| `lean/BelyiSyzygyAbcFusion.lean` | Universal reciprocal gaps, Belyi–Syzygy criterion, direct Diophantine cutoffs and conditional templates, `Q_syz ≤ 1` sharpness negative control | 24 |
+     | `lean/Sub75ExactCertificateInit.lean` | Standalone Pure-`Init` exact rational certificate (zero Mathlib/upstream imports, standard axioms only) | 11 |
+     | `lean/CheckAxioms.lean` | Exhaustive `#print axioms` audit across all 139 public theorems | — |
+     | `scripts/verify_sub75_projective_abc.py` | Float-free, assert-free exact-$\mathbb{Q}$ Python oracle (parameters, envelopes, Belyi–Syzygy gaps, boundary negative controls) | — |
+    @@ -80,6 +86,8 @@ lake exe cache get
+     bash scripts/check-package.sh
+     ```
+     
+    +CI: [`.github/workflows/sub-7-5-rational-abc-ci.yml`](../../.github/workflows/sub-7-5-rational-abc-ci.yml) runs `scripts/check-package.sh` (including the strict `-DwarningAsError=true` compile and the three-mode oracle).
+    +
+     Or run the zero-dependency certificate and exact-$\mathbb{Q}$ oracle directly:
+     
+     ```sh
+  FILE modified studies/sub-7-5-rational-abc-and-threshold-decoupling/VERIFICATION_RECEIPT.md (+6/-2)
+  PATCH:
+    @@ -33,12 +33,16 @@
+          - Stdout SHA-256: `93dd319e3418214e039387769d7ee4ed4394fbb84f22fc0d0483e1d69a73e695`
+        - Verified checks: six-block Gumbel certificate (`slope=11799/1600`, `lhs=40121/12500`, `rhs=256863/80000`, `margin_B=443/400000`, `margin_A=443/125`), all 8 point witnesses (`E(0)=68` through `E(42)=390`), 401 universal `B_exp` certificates, 50,001 linear envelope comparisons (`59n/8+108`, `37n/5+92`, `15n/2+85`), all 6 Belyi–Syzygy Diophantine cutoffs, `Q_syz = 1` boundary sharpness controls, and the $O(m^2)$ stock-threshold exponent identity.
+     
+    +## Post-review revision note
+    +
+    +After review, only docstrings/comments in `lean/Sub74ProjectiveAbc.lean` and `lean/BelyiSyzygyAbcFusion.lean` changed (relabelling conditional results); no declaration or proof term was touched. The Lean steps above were recorded on the pre-revision files; the revision environment had no Lean toolchain, so they were **not re-run locally** and are re-checked by the new CI workflow `.github/workflows/sub-7-5-rational-abc-ci.yml`. The Python oracle was re-run (stdout SHA-256 unchanged). `scripts/check-package.sh` now includes the strict compile; the exact commands are `lake env lean -DwarningAsError=true lean/<Module>.lean` for each of the four modules.
+    +
+     ## SHA-256 checksums
+     
+     ```text
+     c46cf41ec9aa1d8322100c87dee5afc5e79f46ac7adac67905c5bf721278992d  lean/DiscreteGumbelProjective.lean
+    -320986e307444ccd89688f165621f6ef99d2c0752a71bc6546e5b20ba55ab201  lean/Sub74ProjectiveAbc.lean
+    -112b2ea2a39e75dc5be400573945cdb4b645c656963fee8c684b303430b641c9  lean/BelyiSyzygyAbcFusion.lean
+    +f7195cc59436ff9451ea6c59c2c4bd0308bcf46a5c2d8446f703a4143b723d6e  lean/Sub74ProjectiveAbc.lean
+    +a9a329ce65802fe15207445ab828fde229fbdaebda7a61e1b7f596442275c854  lean/BelyiSyzygyAbcFusion.lean
+     0798497d2e717223bf1ed560f4e6a37f11044ce43c9a05ae988a0b3bfac388c1  lean/Sub75ExactCertificateInit.lean
+     da0796f4fc440a6b514c71c946547c7616e8954305806075cacaafa04ab3df35  lean/CheckAxioms.lean
+     1fe9f5c506c57974b7ee419956de9f54e51a21349e8cfd4e5b4601cd4497e5de  scripts/verify_sub75_projective_abc.py
+  FILE modified studies/sub-7-5-rational-abc-and-threshold-decoupling/lake-manifest.json (+1/-1)
+  PATCH:
+    @@ -123,7 +123,7 @@
+        "configFile": "lakefile.toml"
+       }
+      ],
+    - "name": "AbcImproved",
+    + "name": "Sub75RationalAbc",
+      "lakeDir": ".lake",
+      "fixedToolchain": false
+     }
+    \ No newline at end of file
+  FILE modified studies/sub-7-5-rational-abc-and-threshold-decoupling/lean/BelyiSyzygyAbcFusion.lean (+36/-18)
+  PATCH:
+    @@ -1,14 +1,21 @@
+     import Sub74ProjectiveAbc
+     
+     /-!
+    -# Unconditional Belyi–Syzygy × Sub-7.375 `abc` Fusion
+    +# Belyi–Syzygy × Sub-7.375 `abc` Fusion
+     
+     This module fuses the **Belyi–Syzygy Master Criterion** (`Q_syz(Φ; S) = d / w > 1 ↔ s + 2 g_X > 2 + R_out`)
+     with the unconditional sub-7.375 rational `abc` theorems proven in `Sub74ProjectiveAbc` on stock
+     upstream `lsernau/abc-lean`.
+     
+     Whereas standalone Belyi–Syzygy formalizations keep the analytic `abc` height inequality as an
+    -external hypothesis, this module discharges it unconditionally across:
+    +external hypothesis, this module discharges that inequality using the `Sub74ProjectiveAbc` theorems
+    +(which inherit the validity of the pinned upstream engine). **Scope:** the Fermat–Catalan, Beal,
+    +Pillai–Catalan and Hall cutoffs below are direct corollaries of those `abc` theorems and use no
+    +`BelyiSyzygyCert`. `master_belyi_syzygy_*` is conditional on a supplied `BelyiSyzygyCert`, whose
+    +Riemann–Hurwitz identity is a structure field (`hrh`), not derived here. The Chebyshev, elliptic
+    +duplication and binomial-block cutoffs are *conditional templates*: they take the scale
+    +realization (`h_ge`, `rad_le`) as hypotheses, and the certificates `chebyshevCert` etc. are chosen
+    +numerical tuples with no proved link to the named identities. Families:
+     - General `BelyiSyzygyCert` covers (`master_belyi_syzygy_abc_cutoff`, `master_belyi_syzygy_L_le`)
+     - **Generalized Fermat–Catalan** (`A x^p + B y^q = C z^r`, `1/p + 1/q + 1/r < 1` ⇒ `≤ 41/42`,
+       `n = 41`, **`E(41) = 383`**)
+    @@ -18,11 +25,12 @@ external hypothesis, this module discharges it unconditionally across:
+       ⇒ `≤ 5/6`, `n = 5`, **`E(5) = 110`**)
+     - **Effective Hall's Conjecture** (`|x^3 - y^2| ≥ c x^{1/2 - ε}`, general `n ≥ 5`, plus explicit
+       `7/26 > 1/4` exponent at `n = 11`, **`E(11) = 157`**)
+    -- **All-order Chebyshev powerful triples** (`Q_syz = 4j / (4j - 1)`, `n = 4j - 1`),
+    -  **Elliptic duplication** (`Q_syz = 16/15`, `n = 15`, **`E(15) = 187`**), and
+    -  **Binomial block / Erdős #364** (`Q_syz = 4/3`, `n = 3`, **`E(3) = 94`**)
+    -- **Boundary sharpness negative controls** (`Q_syz = 1`: Beal `(3,3,3)`, Fermat–Catalan `(2,3,6)` &
+    -  `(2,4,4)`, Hall `β = 1/2`, van Doorn `θ = 1/2`).
+    +- **Conditional templates** (hypothesis-parametrized, family names are indicative only):
+    +  Chebyshev-type tuple (`Q_syz = 4j / (4j - 1)`, `n = 4j - 1`),
+    +  elliptic-duplication-type tuple (`Q_syz = 16/15`, `n = 15`, **`E(15) = 187`**), and
+    +  binomial-block-type tuple (`Q_syz = 4/3`, `n = 3`, **`E(3) = 94`**)
+    +- **Boundary sharpness negative control** (`Q_syz ≤ 1` cannot bound `L`; see
+    +  `boundary_witnesses_Q_eq_one` for exactly what is proved).
+     -/
+     
+     open Real UniqueFactorizationMonoid Sub74ProjectiveAbc
+    @@ -302,7 +310,7 @@ theorem canonicalN_admissible (cert : BelyiSyzygyCert) (hgt : 2 + cert.Rout < ce
+     
+     end BelyiSyzygyCert
+     
+    -/-- **Master Unconditional Belyi–Syzygy × Sub-7.375 `abc` Fusion Theorem:**
+    +/-- **Master Belyi–Syzygy × Sub-7.375 `abc` Fusion Theorem (conditional on the supplied cert and scale hypotheses):**
+     For ANY `cert : BelyiSyzygyCert` with `s + 2 g_X > 2 + R_out`, ANY `n : ℕ` satisfying
+     `1 + 1 / (n + 1) < d / w`, and ANY coprime triple `a + b = c` realizing the syzygy at scale `L`
+     (`d L - a₀ ≤ log c` and `log rad(a b c) ≤ w L + b₀`), the scale `L` is unconditionally bounded
+    @@ -356,9 +364,9 @@ theorem master_belyi_syzygy_of_point_abc (cert : BelyiSyzygyCert) {n E : ℕ}
+       have h1 := mul_le_mul_of_nonneg_left rad_le hlam
+       linarith
+     
+    -/-! ### Section 3: Unconditional Explicit Diophantine Cutoffs Across Classic Families -/
+    +/-! ### Section 3: Direct Explicit Diophantine Cutoffs Across Classic Families -/
+     
+    -/-- **Unconditional Generalized Fermat–Catalan Cutoff (`E(41) = 383`):**
+    +/-- **Direct (relative to the pinned upstream engine) Generalized Fermat–Catalan Cutoff (`E(41) = 383`):**
+     For positive integers `A, B, C, x, y, z, p, q, r` with `p, q, r ≥ 2`, `1/p + 1/q + 1/r < 1`,
+     `A x^p` coprime to `B y^q`, and `A x^p + B y^q = C z^r`:
+     `log (C z^r) ≤ 1764 * 2 ^ 2 ^ 383 + 1806 * log (A B C)`.
+    @@ -422,7 +430,7 @@ theorem fermat_catalan_log_cutoff {A B C x y z p q r : ℕ}
+       generalize (2 : ℝ) ^ 2 ^ 383 = D at habc ⊢
+       linarith
+     
+    -/-- **Unconditional Generalized Beal Cutoff (`E(11) = 157`):**
+    +/-- **Direct Generalized Beal Cutoff (`E(11) = 157`):**
+     For positive integers `A, B, C, x, y, z, p, q, r` with `p, q, r ≥ 3`, not all `3`, `A x^p` coprime
+     to `B y^q`, and `A x^p + B y^q = C z^r`:
+     `log (C z^r) ≤ 144 * 2 ^ 2 ^ 157 + 156 * log (A B C)`. -/
+    @@ -484,7 +492,7 @@ theorem pure_beal_log_cutoff {x y z p q r : ℕ} (hx : 0 < x) (hy : 0 < y) (hz :
+       have h := generalized_beal_log_cutoff one_pos one_pos one_pos hx hy hz hp hq hr hne hcop' (by simpa using heq)
+       simpa using h
+     
+    -/-- **Unconditional Effective Pillai–Tijdeman Cutoff (`E(5) = 110`):**
+    +/-- **Direct Effective Pillai–Tijdeman Cutoff (`E(5) = 110`):**
+     For positive integers `A, B, K, x, y, p, q` with `p, q ≥ 2`, not both `2`, `B y^q` coprime to `K`,
+     and `B y^q + K = A x^p`:
+     `log (A x^p) ≤ 36 * 2 ^ 2 ^ 110 + 42 * log (A B K)`. -/
+    @@ -553,7 +561,7 @@ theorem catalan_log_cutoff {x y p q : ℕ} (hx : 0 < x) (hy : 0 < y)
+         (by simp) (by simpa using heq)
+       simpa using h
+     
+    -/-- **Unconditional Effective Hall's Conjecture (All `n ≥ 5`, Exact `11799 / 1600` Constant):**
+    +/-- **Direct Effective Hall's Conjecture (All `n ≥ 5`, Exact `11799 / 1600` Constant):**
+     For coprime `x^3` and `y^2` with `y^2 + k = x^3` (or `x^3 + k = y^2`, `k > 0`):
+     `((n - 4) / (6 * (n + 2))) * log (max (x^3) (y^2)) ≤ log k + ((n + 1) / (n + 2)) * 2^2^E(n)`,
+     approaching `|x^3 - y^2| ≥ c_ε * x^{1/2 - ε}` as `n → ∞`. -/
+    @@ -717,7 +725,12 @@ def chebyshevCert (j : ℕ) (hj : 1 ≤ j) : BelyiSyzygyCert where
+       hw_pos := by omega
+       hrh := by omega
+     
+    -/-- Unconditional all-order Chebyshev Belyi–Syzygy cutoff (`n = 4 j - 1`, exact `11799/1600` slope). -/
+    +/-- **Conditional template** (not an unconditional Chebyshev result): given any scale `L` and
+    +constants `a₀ b₀` with `4j·L - a₀ ≤ log c` and `log rad(abc) ≤ (4j-1)·L + b₀` (hypotheses `h_ge`,
+    +`rad_le`), `L` is bounded with exact `11799/1600` slope at `n = 4j - 1`. `chebyshevCert` is a chosen
+    +tuple `(d, w, s, gX, Rout) = (4j, 4j-1, 3, 0, 0)` with no proved link to the Chebyshev identity;
+    +for `T_j² = 1 + (X² - 1) U_{j-1}²` the radical degree equals the degree (radical quality 1), so this
+    +tuple should not be read as describing that identity. -/
+     theorem chebyshev_belyi_syzygy_cutoff (j : ℕ) (hj : 1 ≤ j)
+         {a b c : ℕ} (ha : 0 < a) (hb : 0 < b) (coprime : a.Coprime b) (add_eq : a + b = c)
+         {L a₀ b₀ : ℝ}
+    @@ -757,7 +770,8 @@ def ellipticDuplicationCert : BelyiSyzygyCert where
+       hw_pos := by omega
+       hrh := by omega
+     
+    -/-- Unconditional elliptic duplication cutoff at exact point **`E(15) = 187`**:
+    +/-- **Conditional template** (hypotheses `h_ge`, `rad_le`; no proved link to an elliptic duplication
+    +relation) at point **`E(15) = 187`**:
+     `(1 / 16) * L ≤ 2 ^ 2 ^ 187 + a₀ + (17 / 16) * b₀`. -/
+     theorem elliptic_duplication_cutoff {a b c : ℕ} (ha : 0 < a) (hb : 0 < b)
+         (coprime : a.Coprime b) (add_eq : a + b = c) {L a₀ b₀ : ℝ}
+    @@ -782,7 +796,8 @@ def binomialBlockCert : BelyiSyzygyCert where
+       hw_pos := by omega
+       hrh := by omega
+     
+    -/-- Unconditional binomial-block / Erdős #364 cutoff at exact point **`E(3) = 94`**:
+    +/-- **Conditional template** (hypotheses `h_ge`, `rad_le`; no proved link to binomial-block / Erdős #364
+    +triples) at point **`E(3) = 94`**:
+     `(1 / 4) * L ≤ 2 ^ 2 ^ 94 + a₀ + (5 / 4) * b₀`. -/
+     theorem binomial_block_cutoff {a b c : ℕ} (ha : 0 < a) (hb : 0 < b)
+         (coprime : a.Coprime b) (add_eq : a + b = c) {L a₀ b₀ : ℝ}
+    @@ -814,8 +829,11 @@ theorem belyi_syzygy_sharpness_at_boundary (cert : BelyiSyzygyCert)
+       have hwL : 0 ≤ (cert.w : ℝ) * L := mul_nonneg hw_pos.le hL
+       nlinarith
+     
+    -/-- Concrete `Q_syz = 1` boundary witnesses (Beal `(3,3,3)`, Fermat–Catalan `(2,3,6)` & `(2,4,4)`,
+    -Hall `β = 1/2`, and van Doorn `θ = 1/2`). -/
+    +/-- Concrete `Q_syz = 1` boundary data: four rational-sum identities (`1/3+1/3+1/3`, `1/2+1/3+1/6`,
+    +`1/2+1/4+1/4`, `1/3+1/2+1/6`, all `= 1`) and one `BelyiSyzygyCert` with
+    +`(d, w, s, gX, Rout) = (2, 2, 2, 0, 0)`. No `BelyiSyzygyCert` is constructed for Beal,
+    +Fermat–Catalan or Hall here, and the rational sums are not tied to a syzygy; the Beal, Fermat–Catalan
+    +and Hall exponent sums are only the familiar boundary exponent triples. -/
+     theorem boundary_witnesses_Q_eq_one :
+         ((1 : ℚ) / 3 + 1 / 3 + 1 / 3 = 1) ∧
+         ((1 : ℚ) / 2 + 1 / 3 + 1 / 6 = 1) ∧
+  FILE modified studies/sub-7-5-rational-abc-and-threshold-decoupling/lean/Sub74ProjectiveAbc.lean (+6/-2)
+  PATCH:
+    @@ -2240,13 +2240,17 @@ end RationalAbc
+     
+     section NegativeControls
+     
+    -/-- **Stock-Engine `O(m²)` Threshold Obstruction (Negative Control):**
+    +/-- **Conditional `O(m²)` threshold consequence (negative control):** this is a statement about the
+    +hypotheses as given (`le_e`, `le_W`, `hk_elim`), which transcribe the scale chain of stock
+    +`WittVanishing.hasVanishing_of_smallInterpolants`; it is *not* proved here that stock
+    +`hasVanishing_of_smallInterpolants` or `HeightScales` forces those hypotheses, and the closing remark
+    +about changing the core exponent coupling is informal prose, not a formal statement.
+     Even though `DigitHeight.HeightScales` alone only requires `log S.J ≥ 2^21 * n * log (1000 * n)`
+     (`Ω(n log n)`), combining the exact scale-chain hypotheses of stock
+     `WittVanishing.hasVanishing_of_smallInterpolants` (`k^(160 * (s + 3)^2 * a * n) ≤ e`,
+     `k^3 * e ≤ S.W`, `S.L^(2^21 * n) ≤ S.J`) with `eliminationDegree (r_v * n) N ≤ k` algebraically
+     forces **`log S.J ≥ 2^16 * (3 + 160 * (s + 3)^2 * a * n) * (r_v * n + 2) * log (r_v * n * N + 2)`**
+    -(`Ω(n^2 log(n N))`, i.e., quadratic in the Witt depth `n = m + 1`). Consequently, reducing the
+    +(`Ω(n^2 log(n N))`, i.e., quadratic in the Witt depth `n = m + 1`). Informally (not formalized), reducing the
+     doubly exponential outer slope below `2` per bit of `l = log₂ m` requires changing the core
+     `OneDenominator` / `JetElimination` exponent coupling itself, not merely tuning the atlas. -/
+     theorem threshold_quadratic_m_wall {F : Type} [Field F] [NumberField F] {n a s k e r_v N : ℕ}
+  FILE modified studies/sub-7-5-rational-abc-and-threshold-decoupling/scripts/check-package.sh (+6/-0)
+  PATCH:
+    @@ -5,6 +5,12 @@ lake env lean --version
+     git -C .lake/packages/Arithmetic rev-parse HEAD
+     
+     lake build Sub75ExactCertificateInit
+    +
+    +echo "== Strict compile (-DwarningAsError=true) of all four theorem modules"
+    +lake build Sub75ProjectiveAbc
+    +for module in Sub75ExactCertificateInit DiscreteGumbelProjective Sub74ProjectiveAbc BelyiSyzygyAbcFusion; do
+    +  lake env lean -DwarningAsError=true "lean/$module.lean"
+    +done
+     echo "== Kernel replay (-v and --fresh): Sub75ExactCertificateInit"
+     lake env leanchecker -v Sub75ExactCertificateInit
+     lake env leanchecker --fresh Sub75ExactCertificateInit
+MERGE 91cd169a4f Merge origin/main into sub-7-5 branch (skipped, diff vs first parent includes main)

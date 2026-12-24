@@ -1,0 +1,16 @@
+# Wave 26 Publication Receipt (2026-12-11)
+- Stacked `Foundation-0/ground0` PR `#37` (`+972 []` -> `10,745 []` hosted, `11,529` pub / `17,572` total) + `11/11` `Breakthrough tracker` Issue `#1`s `OPEN`; `12/12` live readback & hygiene `PASS`.
+- Checks: `verify_ledger.py` 3-mode `PASS` (`10,053` checks, `0` findings), `SHA256SUMS` `369/369 OK`, `audit-check PASS` (`370` files), `axioms_manifest` SHA-256 `4653c5d8f25a11321a6c1e705801ce7128ab8760d6a669085333cec92391c8ab`; PR `#37` Static Pure-Init & `verify` `PASS` (Lean replay matrix running).
+- https://github.com/Foundation-0/ground0/pull/37 | `OPEN` `MERGEABLE` | `feat/exact-cert-foundations-6-lean` @ `a7731dc44c19877f3447c111096a50f2acd761c2` -> `feat/exact-cert-foundations-5-lean`
+- https://github.com/Foundation-0/polytope-ehrhart-pick-volume-certs/issues/1 | `OPEN` | `9cd7ef57e09709d4d01905948cad2c6f7f6ada74` | `Breakthrough tracker`
+- https://github.com/Foundation-0/order-theory-birkhoff-dilworth-certs/issues/1 | `OPEN` | `87f37ff876000cf9a72d90ba14ba6bff4bd30c11` | `Breakthrough tracker`
+- https://github.com/aska-physical/optics-diffraction-fraunhofer-grating-certs/issues/1 | `OPEN` | `0060bdaa25e6b985c12617c3565b9be3a541d363` | `Breakthrough tracker`
+- https://github.com/Moissanite-Labs/chunked-prefill-ttft-tpot-certs/issues/1 | `OPEN` | `a0e6bbb16549fe1f80b14f157d22b2ab98732881` | `Breakthrough tracker`
+- https://github.com/Foundation-0/network-flow-maxflow-mincut-certs/issues/1 | `OPEN` | `76c6c76eb1f4e5f6384acd79f6f008236d613186` | `Breakthrough tracker`
+- https://github.com/aska-physical/astrophysics-lane-emden-polytrope-certs/issues/1 | `OPEN` | `f4e1f8a60d8e466b98e3cf28778d45bea2065a89` | `Breakthrough tracker`
+- https://github.com/Moissanite-Labs/flash-decoding-splitk-merge-certs/issues/1 | `OPEN` | `82e48e8afacaa402aded9b8fc25adfd2503d34fc` | `Breakthrough tracker`
+- https://github.com/Moissanite-Labs/linear-attention-deltanet-state-certs/issues/1 | `OPEN` | `40a666544eb9aa9b6d714dd529c001a5a5c75222` | `Breakthrough tracker`
+- https://github.com/aska-physical/boltzmann-transport-chapman-enskog-certs/issues/1 | `OPEN` | `dce5918008849ed9b45afb43cab0e40aa1e2bd0b` | `Breakthrough tracker`
+- https://github.com/aska-physical/hydrodynamics-shallow-water-kdv-certs/issues/1 | `OPEN` | `52d0d870742c8fe4784092c7885dbfde17af83f6` | `Breakthrough tracker`
+- https://github.com/Moissanite-Labs/fp4-nvfp4-block-scale-certs/issues/1 | `OPEN` | `c5a10dbfa46a9ecff510ff983462198b4cb75846` | `Breakthrough tracker`
+- Hygiene: `12/12` `OPEN`, `0` host paths/secrets/internal IDs/model or vendor names, `WEIGHTS=0`, `0` `__pycache__`, `main` untouched @ `3c9ba3520925`.

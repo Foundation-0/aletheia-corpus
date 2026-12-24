@@ -1,0 +1,19 @@
+# Boolean SAT certificate verification — 2026-12-11
+- Public [Foundation-0/boolean-sat-cdcl-resolution-certs](https://github.com/Foundation-0/boolean-sat-cdcl-resolution-certs) · Apache-2.0
+- Remote `main` and anonymous clone HEAD both equal `67f3040417c251ed9706e544a7f8879e4dd11b8d`.
+- Fresh public clone `make check` PASS in 6.12 s, OMP_NUM_THREADS=1, clean worktree, temporary clone removed.
+- Maximum process RSS 142,312 KiB. Sampled build tree peak 150,020 KiB.
+- SHA256SUMS PASS for 42 files. Regeneration byte-identical in all modes.
+- Python PASS with `-I -B`, `-I -O -B` and `-I -B -W error`. Zero warnings.
+- 13 UNSAT formulas, 290 clauses, 603 resolution steps, 125 RUP-only DRAT additions, 1,055,484 truth assignments.
+- PHP n=1..4 (clauses/resolution/RUP) 3/2/1, 9/10/2, 22/42/6, 45/164/18. All 152 deletion models and 590 partial injections verified.
+- Odd charges verified on C3–C6, K4, K5 and one 3-XOR system. Two hash-ordered UNSAT 3-CNF prefixes verified.
+- 2-SAT 263 cases (99 SAT, 164 UNSAT), 8,678 witness edges, zero backtracking. Two minimal 3-CNF obstructions and 24 deletion models.
+- Horn 145 cases (68 SAT, 77 UNSAT), 232 firings, zero branches, 275,890 assignments and 65,903 models. Two non-Horn minima.
+- Strict C11 and combined ASan + UBSan PASS. Scalar, AVX2 and AVX-512F agree on 1,042 batches and 68,616 rows with zero differing bits.
+- 4,608 RUP oracle cases PASS. Rejected 777 + 27 Python mutations and 25 native proof mutations. Detected six engine faults per backend.
+- Median of seven CPU samples per 768-row batch. Speedups over scalar in evaluation, subsumption, pivot, RUP order.
+- AVX2 3.99×, 5.25×, 3.61×, 2.21×.
+- AVX-512F 5.47×, 7.10×, 4.21×, 4.52×.
+- `aletheia audit-check` PASS, extended safety and host hygiene PASS, both verifier scripts PASS. WEIGHTS=0.
+- Zero bare asserts, caches, host paths, secret findings, internal identifiers or model/vendor names in the published sources.

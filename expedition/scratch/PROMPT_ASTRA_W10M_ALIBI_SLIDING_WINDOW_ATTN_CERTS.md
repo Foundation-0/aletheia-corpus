@@ -1,0 +1,39 @@
+# Build & Self-Publish `Moissanite-Labs/alibi-sliding-window-attn-certs` (Exact ALiBi Linear-Bias Slope Geometry, Sliding-Window Receptive-Field Cone & KV-Memory Bounds, Beyond-Window Blindness & Recency-Swamping Obstructions & AVX-512F Engine)
+
+Create, rigorously verify, and self-publish a brand-new public Apache-2.0 repository **`Moissanite-Labs/alibi-sliding-window-attn-certs`** at `[REDACTED_SECRET:unix_home_path]/Projects/alibi-sliding-window-attn-certs`.
+
+## Mathematical & Long-Context Architecture Core (Zero-Shared-Code Exact Rational/Integer Certificates + Obstructions)
+Establish exact `fractions.Fraction` / integer algebraic certificates and long-context obstructions for **ALiBi (Attention with Linear Biases)** and **Sliding-Window Attention (SWA / Mistral / Gemma Local-Global Hybrids)**:
+1. **Exact ALiBi Dyadic Slope Geometry & Translation-Invariant Relative-Bias Certificates:**
+   - For $H \in \{4, 8, 16, 32\}$ attention heads with exact dyadic rational ALiBi slopes $m_h = 2^{-8h / H}$ ($H = 8 \implies m_h = 2^{-h} \in \{1/2, 1/4, \dots, 1/256\}$; $H = 4 \implies m_h = 2^{-2h} = 4^{-h}$ — **100% exact dyadic rationals** with `0` rounding!):
+     - Certify **exact causal relative-distance bias matrix** $B^{(h)}_{i, j} = -m_h (i - j)$ for $0 \le j \le i < S$ ($-\infty$ for $j > i$):
+       - Exact **Toeplitz shift-invariance**: $B^{(h)}_{i+\Delta, j+\Delta} = B^{(h)}_{i, j}$ (`0` residual for all valid shifts!), proving constructive length-extrapolation invariance of the relative bias operator beyond training length $S_{\text{train}}$!
+       - Exact **slope geometric progression & cross-head span identity**: $m_{h+1} / m_h = 2^{-8/H}$ and exact multi-scale effective decay-horizon ratio $m_1 / m_H = 2^{8(H-1)/H}$ (`128×` for $H=8$, `64×` for $H=4$!).
+       - Certify **exact dyadic ALiBi attention-weight monotonicity** on exact rational power-of-2 logit tables: for uniform query-key dot products ($q_i \cdot k_j = c$), exact unnormalized weights $w_{ij} = 2^{-m_h(i-j)}$ form an exact geometric series with closed-form rational sum $Z_i = \frac{1 - r^{i+1}}{1 - r}$ ($r = 2^{-m_h} \in \mathbb{Q}$) and exact tail mass $1 - \frac{1 - r^W}{1 - r^{i+1}} = \frac{r^W - r^{i+1}}{1 - r^{i+1}}$ (`0` residual in exact $\mathbb{Q}$!).
+2. **Exact Sliding-Window Attention (SWA) Receptive-Field Cone, Circular KV-Buffer & Compute-Savings Certificates:**
+   - For $L$ layers, causal window size $W \ge 1$ (attending to $j \in [\max(0, i - W + 1), i]$), and sequence length $S \ge W$:
+     - Certify **exact active causal edge count & exact quadratic-to-linear FLOP/KV reduction**:
+       $$|E_{\text{full}}(S)| = \frac{S(S+1)}{2}, \qquad |E_{\text{SWA}}(S, W)| = S W - \frac{W(W-1)}{2}, \qquad \text{Savings}(S, W) = \frac{(S - W)(S - W + 1)}{2}$$
+       and exact rolling circular-buffer KV footprint $\min(S, W)$ tokens per layer (`0` residual vs independent enumeration across all $(S, W)$!).
+     - Certify **exact $L$-layer stacked receptive-field light-cone theorem**: prove constructively via exact boolean / nonnegative path-count matrix powers $(A_{\text{SWA}})^L$ in exact integer arithmetic that token $i$ receives a causal dependency path from token $j \le i$ across $L$ stacked SWA layers **if and only if**:
+       $$i - j \le L (W - 1)$$
+       with **exact zero path count** (`(A^L)_{i,j} = 0`) for EVERY pair with $i - j > L(W - 1)$, and exact strictly positive path count `(A^L)_{i,j} >= 1` for EVERY pair with $0 \le i - j \le L(W - 1)$!
+     - Certify **exact interleaved Local-Global Hybrid attention** (e.g., $k$ local SWA layers + $1$ full global layer): prove exact receptive field jumps from $L(W-1)$ to full $S - 1$ immediately at the first global layer while bounding average KV-cache memory by $\frac{k W + S}{k + 1}$!
+3. **Exact Beyond-Window Blindness, ALiBi Long-Range Needle Swamping & Circular-Buffer Eviction Obstructions + Binary32 Drift:**
+   - **Beyond-Light-Cone Causal Blindness Obstruction:** Prove constructively on an exact rational multi-layer SWA transformer that for ANY perturbation $\delta x_0 \neq 0$ at token $0$, the output hidden state at token $i = L(W - 1) + 1$ has **exact zero sensitivity** ($y_i(x + \delta e_0) - y_i(x) = 0$!), proving algebraically that pure $L$-layer SWA CANNOT retrieve a needle beyond distance $L(W - 1)$ regardless of weights!
+   - **ALiBi Long-Range Needle Swamping Obstruction:** For a head with slope $m_h > 0$ and bounded query-key score margin $\Delta_{\text{match}} = q_i \cdot (k_{\text{needle}} - k_{\text{distractor}}) > 0$, prove constructively in exact $\mathbb{Q}$ that once needle distance exceeds exact critical crossover $d > d^* = \Delta_{\text{match}} / m_h$, the penalized needle logit $q_i \cdot k_{\text{needle}} - m_h d$ drops **strictly below** a local distractor at $d = 0$, proving why steep ALiBi heads ($m_1 = 1/2$) cannot retrieve distant needles without shallow heads ($m_H = 1/256$) or zero-slope global heads!
+   - **SWA Attention-Sink Eviction Obstruction:** Prove constructively that evicting token $0$ from a rolling buffer of size $W$ at step $i = W$ causes an exact discontinuous jump in denominator $Z_i$ and probability redistribution across remaining tokens unless a pinned sink slot (StreamingLLM `sink + window`) is retained!
+   - Exhibit explicit **binary32 large-distance ALiBi bias underflow witnesses** (where `-m_h * d` in float32 swamps small query-key score differences `1e-4` into exact absorption `(-m_h*d) + delta == -m_h*d` while exact $\mathbb{Q}$ preserves strict score ordering!).
+
+## Independent Native C11 + AVX2 + AVX-512F Verification & Benchmarking Engine
+- Build a strict C11 (`-std=c11 -Wall -Wextra -Werror -Wpedantic`) native verifier + SIMD engine with **scalar**, **AVX2**, and **AVX-512F** implementations (`__attribute__((target(...)))` + runtime CPUID dispatch, clean compile with ASan + UBSan) covering:
+  1. Exact `int64_t` batched ALiBi integer-scaled relative-bias scoring `q_dot_k - m_num * (i - j)` & long-range needle-swamping crossover detection (**zero differing bits** across scalar, AVX2, and AVX-512F!).
+  2. Exact `int64_t` batched SWA causal window mask, edge-count conservation $|E_{\text{full}}| - |E_{\text{SWA}}| = (S-W)(S-W+1)/2$, and $L$-layer receptive-field distance bound $i - j \le L(W-1)$ verification (**zero differing bits**!).
+- Include full mutation testing (Python + C fault/corruption injection), deterministic dataset generation (`data/*.jsonl` + exact `SHA256SUMS`), and single-command `make check` (`OMP_NUM_THREADS=1`, peak RSS well below `1 GiB`).
+
+## Verification, Hygiene & Self-Publishing Rules (STRICT)
+- Run Python verification in ALL 3 strict modes: `python3 -I -B`, `python3 -I -O -B`, `python3 -I -B -W error` (0 bare `assert`s, 0 `__pycache__` committed, 0 warnings).
+- Run `aletheia audit-check [REDACTED_SECRET:unix_home_path]/Projects/alibi-sliding-window-attn-certs` and ensure `PASS` (`WEIGHTS=0`, 0 host paths `[REDACTED_SECRET:unix_home_path]`, 0 secrets, 0 internal IDs, 0 model/vendor names in README/code!).
+- Write README in crisp, direct technical prose (no hype, no filler).
+- Create public repo `Moissanite-Labs/alibi-sliding-window-attn-certs` (`gh repo create Moissanite-Labs/alibi-sliding-window-attn-certs --public --description "Exact rational ALiBi linear-bias geometry, sliding-window attention receptive-field cones, KV-memory bounds, beyond-window blindness and needle-swamping obstructions, and AVX-512F engine"`), push clean `main`, verify a fresh public clone in `/tmp` passes `make check` cleanly, and remove the temp clone afterward.
+- Write a `<=24`-line verification receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_ASTRA_W10M_ALIBI_SLIDING_WINDOW_ATTN_CERTS_DEC11.md` with exact remote commit SHA, counts, speedup numbers, sanitizer + 3-mode + `audit-check` verdicts.

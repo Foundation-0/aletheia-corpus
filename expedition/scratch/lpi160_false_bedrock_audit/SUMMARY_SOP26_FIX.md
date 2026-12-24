@@ -1,0 +1,11 @@
+# LPI-160 SOP-26 fix receipt
+- Prior task modified: `[REDACTED_SECRET:unix_home_path]/.gemini/config/plugins/aletheia-research/references/RETRODICTIVE_RECURSIVE_WHY.md`, `[REDACTED_SECRET:unix_home_path]/.gemini/config/plugins/aletheia-research/rules/AGENTS.md`, and `[REDACTED_SECRET:unix_home_path]/.gemini/config/plugins/aletheia-research/scripts/breakthrough_autopeel_check.py`.
+- This task modified: `[REDACTED_SECRET:unix_home_path]/.gemini/config/plugins/aletheia-research/scripts/breakthrough_autopeel_check.py` and `[REDACTED_SECRET:unix_home_path]/.gemini/config/plugins/aletheia-research/tests/test_breakthrough_autopeel.py`.
+- This task appended: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/cartography/PI_IDEAS_LEDGER.md` and `[REDACTED_SECRET:unix_home_path]/Projects/expedition/cartography/KAIZEN_CHANGELOG.md`.
+- This task wrote: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi160_false_bedrock_audit/SUMMARY_SOP26_FIX.md`.
+- AGENTS.md: 23,981 bytes (<24,000).
+- Regression `-I -B`: 20/20 passed, exit 0.
+- Regression `-I -O -B`: 20/20 passed, exit 0.
+- Regression `-I -B -W error`: 20/20 passed, exit 0.
+- `agy plugin validate --strict [REDACTED_SECRET:unix_home_path]/.gemini/config/plugins/aletheia-research`: passed, exit 0.
+- Surprise baseline: 2026-12-19T04:00:00Z; historical opt-in remains subject to lookback.

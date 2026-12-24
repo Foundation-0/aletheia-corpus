@@ -1,0 +1,38 @@
+Execute Phase 0 ($0.00 Local RTX 3080) of [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/MASTER_INFERENCE_CEILING_BLUEPRINT_DEC24.md on real `Qwen2.5-1.5B` (checking local HF cache first — use `HF_HUB_OFFLINE=1` if cached, `$HOME/.venvs/aletheia-gpu/bin/python3 -I -B`).
+
+STRICT HOST & R4 SAFETY RULES:
+1. Wrap EVERY GPU script invocation inside:
+   `python3 -I -B [REDACTED_SECRET:unix_home_path]/Projects/expedition/scripts/host_resource_guard.py --exec --min-mem-gib 12 --require-gpu-idle --timeout-seconds 600 -- "$HOME/.venvs/aletheia-gpu/bin/python3" -I -B <script>`
+   (Check exact path of `host_resource_guard.py` first; if under plugins/aletheia-research/scripts or expedition/scripts, use the exact verified path!).
+2. Run Gate 0B and Gate 0A SEQUENTIALLY (never overlap 2 GPU scripts!). Before exiting each GPU script, assert `torch.cuda.memory_allocated() == 0` (via explicit `if ...: raise RuntimeError(...)`, ZERO bare `assert`s!), log peak NVML temp/power/VRAM, verify `0` Xids.
+3. Enforce R4 parity on pure-logic/kernel unit tests: run CPU verification in `-I -B`, `-I -O -B`, `-I -B -W error` with exact injected fault tests, ZERO bare `assert`s, deterministic seeds.
+
+TWO SEQUENTIAL GATES TO BUILD, VERIFY, AND RUN (write clean code under `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/phase0_crystalspec/`):
+
+### Gate 0B — Exact 4-Level Symmetric `Q2 {-3,-1,+1,+3}` Branchless FP16 Unpack + `H_128` + Cholesky-GPTQ Triton Kernel vs V5 W4 & Proven `84.55` 0-Shot Ternary on Real `Qwen2.5-1.5B`
+Inspect our existing verified V5 code in `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/gpu_async_hardware_mcp/` (`kernels_v5.py`, `qwen_v5.py`, `qwen_v4.py`) first!
+1. Implement packed 2-bit `uint32` (16 weights per `uint32`, K-major `BK=128` 4-warp Triton kernel) using the exact branchless IEEE-754 FP16 bit-trick for `c in {0,1,2,3} -> {-3,-1,+1,+3}`:
+   Verify mathematically FIRST in FP16 (`0` rounding error across all 4 codes!):
+   NOTE: check the exact IEEE-754 half bit math carefully! In FP16, `0x6400` = `1024.0` (ULP = `1.0` for `[1024, 2048)`), so `(c << 1) | 0x6400` gives `1024 + 2*c in {1024, 1026, 1028, 1030}`, and subtracting `1027.0` gives `{-3.0, -1.0, +1.0, +3.0}` EXACTLY! Verify all 4 codes + packed 16-lane Triton vectorization bit-for-bit against FP32 reference!
+2. Quantize real 28-layer `Qwen2.5-1.5B` using our V5 `H_128` + damped Cholesky-GPTQ pipeline with:
+   - Arm 1: `Full W4A16_g128` (baseline)
+   - Arm 2: `Ternary {-1, 0, +1}` + `{L0, L26, L27}` W4 islands (reproduce our ~84.55 0-shot PPL baseline)
+   - Arm 3: `Q2 {-3, -1, +1, +3}` + `{L0, L26, L27}` W4 islands (same 2.0 physical bpw, same Cholesky-GPTQ calibration data!)
+   - Arm 4 (Matched Null): `Q2` WITHOUT W4 islands (`all-28-layer Q2`)
+   - Arm 5 (Matched Null): `Q2` WITHOUT `H_128` Hadamard rotation (RTN/unrotated control)
+3. Evaluate ALL 5 arms on held-out C4/WikiText-2 perplexity (identical deterministic split as V5, 600+ windows if fast or matching V5's exact eval split + paired sign-test / Holm p-value) AND benchmark real Triton `BK=128` GEMV/projection wall-clock speed (`B=1, 4, 8, 32`) & real NVML energy (`J/tok`) on RTX 3080 for `Q2` vs `W4` vs `FP16`!
+4. **Pass/Kill Criterion for Gate 0B:**
+   - Exact `0.0` FP16 unpack error on all 4 codes (`R4` verified)
+   - `Q2 + islands` beats `Ternary + islands` PPL by `>= 20%` (and beats no-island & no-Hadamard nulls)
+   - Real Triton `Q2` GEMV achieves `>= 1.45x` speedup over V5 `W4` (`>= 1.6x` stretch) at `B=1` on RTX 3080 with real NVML J/tok reduction!
+
+### Gate 0A — Counterfactual Pairwise Layer-Epistasis `I(l,m)` Decoy-Collapse + Verge Gate-3 Partial-Restart Bees on Real `Qwen2.5-1.5B`
+Using the exact same `Qwen2.5-1.5B` quantized checkpoints (`W4` vs `Q2` per layer `l in 0..27`):
+1. Compute unary counterfactual KL shifts `delta_l = KL(p_W4 || p_{l->Q2})` for all 28 layers (`l=0..27`), AND pairwise counterfactual KL shifts `KL(do(l,m -> Q2))` and exact interaction `I(l,m) = KL(do(l,m)) - delta_l - delta_m` across top candidate pairs (adjacent `(l, l+1)`, Jacobian boundary pairs, and top-10 unary layers = ~50–60 fast forward passes!).
+2. **Counterfactual-Harness Decoy-Collapse Control (from LPI-330 Qwen4-Max):** Run matched decoy interventions (zero-perturbation / same-distribution identity / scrambled-layer-index null) and verify `real max |I(l,m)| >= 0.05 nats` AND `decoy <= 0.5 * real`!
+3. Run **Verge Gate-3 Partial-Restart Bees** (exact blame, pinned islands, negative-only memory, ZERO positive pheromone!) to pick the optimal `k=3` (and `k=5`) W4 layers out of 28 (`28 choose 3 = 3,276` — we can also compare directly against additive greedy top-`k` AND hand-picked `{L0, L26, L27}` at exact equal measured GPU latency!).
+4. **Pass/Kill Criterion for Gate 0A:**
+   - Epistasis decoy-collapse passes (`real >= 0.05 nats`, `decoy <= 0.5 * real`)
+   - Verge-Bees / Epistasis-selected `k=3` (or `k=5`) W4 layer set beats BOTH hand-picked `{L0, L26, L27}` AND additive greedy unary top-`k` on held-out C4 PPL by `>= 5%` at `<= 1.00x` GPU wall (with paired sign test `p < 0.01`)! If greedy matches it within `< 5%`, honestly verdict `GATE_0A_GREEDY_SUFFICIENT` (save complexity in Stage-1!).
+
+Write full results JSON + concise executive receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/PHASE0_LOCAL_RECEIPT.md` (with SHA-256 of scripts & JSON, exact numbers for every arm, real NVML temps/watts/J/tok, and crisp `PASS`/`KILL` verdict for both Gate 0B and Gate 0A). Conclude your reply with a <=12L summary.

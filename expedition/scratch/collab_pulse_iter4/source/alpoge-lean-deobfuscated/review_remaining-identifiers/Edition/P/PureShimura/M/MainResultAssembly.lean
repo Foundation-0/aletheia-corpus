@@ -1,0 +1,35 @@
+/- Reading edition
+Combines previously established lifting, intertwining, Galois descent and
+representation-realization results into the top-level statements, including existence of
+the required structure for every odd prime.
+-/
+
+import P.PureShimura.S.SenOperatorContinuityAssembly
+import P.PureShimura.B.BoundedDescentForIsometricRings
+import P.PureShimura.S.SenOperatorExistenceAssembly
+import P.PureShimura.G.GroupActionMatrixMapLemmas
+import P.PureShimura.P.PadicMatrixPowerExpansion
+import P.PureShimura.S.SenOperatorNaturalityProof
+import P.PureShimura.S.SenOperatorFunctorialityAndDiagonal
+import P.PureShimura.C.CompletionExtensionOfContractions
+import P.PureShimura.I.IntegralClosureFiniteBasis
+import P.PureShimura.U.UniformPeriodIdealGeneration
+import P.PureShimura.G.GaloisConjugatorFromFixedAgreement
+import P.PureShimura.S.SenOperatorPolynomialRelations
+import P.PureShimura.R.RootAdjunctionPowerSeriesEmbeddings
+import P.PureShimura.C.ComplexModelOfValuedFrameworks
+import P.PureShimura.P.PthPowerApproximationAndTorsionRigidity
+import P.PureShimura.U.UniverseConstructionFromWitt
+import P.PureShimura.I.ImportedBoundsForValuedLocalFields
+import P.PureShimura.O.OpenSubgroupsFixingFiniteSets
+import P.PureShimura.A.ApproximationAndFixedFieldDescent
+import P.PureShimura.G.GaloisRepresentationSystemAssembly
+
+namespace PureShimura2.MainAssembly2
+theorem lift_step_holds : BoundedSolutionExists := X.exists_solution (CoordinateAgreement.descent_statement_of_density X.matrix_power_log_approximation) X.small_perturbation_trivializes X.exists_scaled_trace_projection X.matrix_power_log_approximation
+theorem intertwiner_commutes : TransportNaturalUnderChartMaps := X.exists_aux_bound_of_ack_estimates (CoordinateAgreement.descent_statement_of_density X.matrix_power_log_approximation)
+theorem galois_rep_realization : GaloisRepresentationSystemExists := GaloisRepresentationSystem.representation_system_from_inputs G.torsion_bound_of_projection_inputs ValuedFieldModels.is_galois_of_algebraic_alg_closed G.linear_combination_not_torsion (G.power_series_extension_of_galois ValuedFieldModels.is_galois_of_algebraic_alg_closed) (IsNoetherNormal.norm2 (G.power_series_extension_of_galois ValuedFieldModels.is_galois_of_algebraic_alg_closed) G.linear_combination_not_torsion) G.exists_int_lift_of_reduction ValuedFieldModels.torsion_reduction_rigidity3 G.uniform_period_consequence2
+theorem exists_structure_odd_prime : AdicBranch.PadicComparisonExists := J.padic_comparison_from_inputs lift_step_holds intertwiner_commutes (X.solution_existence_proof intertwiner_commutes) (X.localPairing lift_step_holds intertwiner_commutes) X.solution_transfers_along_maps X.base_case_holds
+  (G.implies_localLogApproximation lift_step_holds intertwiner_commutes) ValuedFieldModels.is_galois_of_algebraic_alg_closed ValuedFieldModels.kerFixedField PureShimura2.AdicBranch.U.reduction_principle galois_rep_realization
+theorem galois_fixed_descent : AdicBranch.GaloisFixedFieldDescent := CoordinateAgreement.uniform_statement_of_components X.matrix_power_log_approximation ValuedFieldModels.is_galois_of_algebraic_alg_closed ValuedFieldModels.kerFixedField
+end PureShimura2.MainAssembly2

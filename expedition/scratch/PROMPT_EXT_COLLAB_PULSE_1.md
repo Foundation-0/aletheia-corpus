@@ -1,0 +1,10 @@
+[SOP-11c / task-52954 — 12h Math Collaborator Portals Pulse: 1337isnot1337/* & mgpai22/*]
+Hard constraints: PRIV=0 (never mention private repos), H4 (0 Claude), 0 chabi/ access, 0 host-path leaks in public files, WIP <= 25 in EXPERIMENTATION_QUEUE.md, hold any 3rd-party PRs to mgpai22/* for PI sign-off (1337isnot1337 maintainer replies are pre-approved to flag/address).
+
+Mission (finish within 6 minutes):
+1. Read `[REDACTED_SECRET:unix_home_path]/Projects/expedition/cartography/collaborator_portals_state.json`.
+2. Using `gh api` (read-only!), enumerate all public repos (`isPrivate==false`), recent commits on default + non-main branches, open PRs, and any new comments/reviews on our PRs (`orda-aska` / `ahrazzle`) for GitHub users `1337isnot1337` and `mgpai22`.
+3. Diff against `collaborator_portals_state.json`. Record every newly pushed solve, repo, branch, commit, or PR reply since the last snapshot.
+4. For up to the top 3–5 genuinely NEW items (if any), perform `K-11` full-text reads (README + primary proof/Lean/script files via `gh api` or shallow inspect in `/var/tmp`) and run `python3 -I -B [REDACTED_SECRET:unix_home_path]/Projects/expedition/tools/portal_ingest_interpose.py --title "<title>" --text "<domain-stripped operator summary>" --json` (`SOP-19`, 7-pillar interposition) + 2-Point Gauge Differencing against `Foundation-0/*` and `Moissanite-Labs/*`.
+5. Update `[REDACTED_SECRET:unix_home_path]/Projects/expedition/cartography/collaborator_portals_state.json` with the fresh UTC timestamp, SHAs, and diff summary. If new high-signal portals or weaves emerged, append concise entries to `cartography/frontier_portals.md` and `cartography/CONVERGENCE_WEAVES.md` (do NOT exceed WIP=25 in `EXPERIMENTATION_QUEUE.md`).
+6. Write a concise receipt (<= 20 lines) to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/ext_collab_pulse_1_receipt.txt` summarizing: (a) new commits/solves/repos on `1337isnot1337`, (b) any maintainer replies on our PRs in `1337isnot1337`, (c) new commits/solves/repos on `mgpai22`, (d) top exact-operator convergences (`SOP-19` hits, Law-5 bare forms), and (e) recommended next strike (if any).

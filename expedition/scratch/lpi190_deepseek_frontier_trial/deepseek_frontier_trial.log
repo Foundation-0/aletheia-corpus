@@ -1,0 +1,1480 @@
+│ scratch/lpi190_deepseek_frontier_trial/work/math_explore.py
+│ @@ -0,0 +1,97 @@
+│ +from fractions import Fraction as F
+│ +import math
+│ +
+│ +def st(j): return F(math.comb(2*j,j), j+1)
+│ +def cm(j): return F(1) if j==0 else F(math.comb(2*j,j),2)
+│ +
+│ +def power_poly(p, r):
+│ +    out = {0: F(1)}
+│ +    for _ in range(r):
+│ +        new = {}
+│ +        for a, ca in out.items():
+│ +            for b, cb in p.items():
+│ +                new[a+b] = new.get(a+b, F(0)) + ca*cb
+│ +        out = new
+│ +    return out
+│ +
+│ +for name, E in [('ST', st), ('CM', cm)]:
+│ +    for k, poly in [(3, {3: F(1), 1: F(-2)}), (4, {4: F(1), 2: F(-3), 0: F(1)})]:
+│ +        mom = []
+│ +        for r in range(1, 5):
+│ +            pp = power_poly(poly, r)
+│ +            val = sum(c*E(e) for e, c in pp.items() if e % 2 == 0)
+│ +            mom.append(val)
+│ +        print(name, 'Sym^', k, [str(x) for x in mom])
+│ +
+│ +# B_k values just check
+│ +def B(k, a, p):
+│ +    if k == 0: return 1
+│ +    if k == 1: return a
+│ +    h0, h1 = 1, a
+│ +    for _ in range(2, k+1):
+│ +        h0, h1 = h1, a*h1 - p*h0
+│ +    return h1
+│ +
+│ +print('B3', B(3, 3, 2), 27-12, 'B4', B(4, 3, 2), 81-54+4)
+│ +
+│ +# Extremal 3-atom supports: support at -1, 3, c. Build linear system for weights.
+│ +def solve_linear(M, b):
+│ +    # rational Gaussian elimination
+│ +    n = len(M)
+│ +    A = [[F(M[i][j]) for j in range(n)] + [F(b[i])] for i in range(n)]
+│ +    for col in range(n):
+│ +        piv = next(r for r in range(col, n) if A[r][col] != 0)
+│ +        A[col], A[piv] = A[piv], A[col]
+│ +        pv = A[col][col]
+│ +        A[col] = [x/pv for x in A[col]]
+│ +        for r in range(n):
+│ +            if r != col and A[r][col] != 0:
+│ +                f = A[r][col]
+│ +                A[r] = [A[r][k]-f*A[col][k] for k in range(n+1)]
+│ +    return [A[i][n] for i in range(n)]
+│ +
+│ +def three_atom(m1, m2, m3, c):
+│ +    # points -1, 3, c
+│ +    pts = [F(-1), F(3), F(c)]
+│ +    M = [[F(1) for _ in pts], pts, [x*x for x in pts]]
+│ +    w = solve_linear(M, [F(1), m1, m2])
+│ +    m3v = sum(w[i]*pts[i]**3 for i in range(3))
+│ +    m4v = sum(w[i]*pts[i]**4 for i in range(3))
+│ +    return w, m3v, m4v
+│ +
+│ +print('nonCM upper c=1/2:', three_atom(0,1,1,F(1,2)))
+│ +print('CM upper c=1:', three_atom(0,2,3,1))
+│ +
+│ +# two-atom lower endpoint: mean 0, points -p, q, weights q/(p+q), p/(p+q); m2=pq, m3=pq(q-p)
+│ +# nonCM: pq=1, q-p=1 => m4 = pq(q^2 - pq + p^2) = (q-p)^2 + pq = 2
+│ +# CM: pq=2, q-p=3/2 => m4 = 2((3/2)^2 + 2)=17/2
+│ +print('nonCM lower m4', 1*((F(1))**2 + 1))
+│ +print('CM lower m4', 2*((F(3,2))**2 + 2))
+│ +
+│ +# rational atomic 3-point measures with (m1,m2,m3) fixed and near lower endpoint?
+│ +# Try find rational 3-atom examples to demonstrate density; search over small rational support?
+│ +# Let's just find any rational 3-atom with (0,1,1) and various m4.
+│ +def generic_atomic_m4(pts):
+│ +    pts = [F(p) for p in pts]
+│ +    M = [[F(1) for _ in pts], pts, [x*x for x in pts]]
+│ +    w = solve_linear(M, [F(1), F(0), F(1)])
+│ +    m3 = sum(w[i]*pts[i]**3 for i in range(3))
+│ … omitted 19 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/lpi190_deepseek_frontier_trial/work/math_explore2.py
+│ @@ -0,0 +1,24 @@
+│ +from fractions import Fraction as F
+│ +import math
+│ +
+│ +def Eval(E, poly, r):
+│ +    # poly dict exp->coef; E takes half-exponent j
+│ +    out = {0: F(1)}
+│ +    for _ in range(r):
+│ +        new = {}
+│ +        for a, ca in out.items():
+│ +            for b, cb in poly.items():
+│ +                new[a+b] = new.get(a+b, F(0)) + ca*cb
+│ +        out = new
+│ +    return sum(c * E(e//2) for e, c in out.items() if e % 2 == 0)
+│ +
+│ +def st(j): return F(math.comb(2*j,j)//(j+1))
+│ +def cm(j): return F(1) if j == 0 else F(math.comb(2*j,j),2)
+│ +
+│ +for name, E in [('ST', st), ('CM', cm)]:
+│ +    for k, poly in [(3, {3: F(1), 1: F(-2)}), (4, {4: F(1), 2: F(-3), 0: F(1)})]:
+│ +        print(name, 'Sym^', k, [str(Eval(E, poly, r)) for r in range(1,5)])
+│ +
+│ +# check direct ST moments of Sym2 x^2-1 = (0,1,1,3)
+│ +for name, E in [('ST', st), ('CM', cm)]:
+│ +    print(name, 'Sym^2', [str(Eval(E, {2:F(1),0:F(-1)}, r)) for r in range(1,5)])
+│ scratch/lpi190_deepseek_frontier_trial/work/probe2.lean
+│ @@ -0,0 +1,24 @@
+│ +import Init
+│ +
+│ +example (a b : Rat) : (a+b)^2 = a^2 + 2*a*b + b^2 := by ring
+│ +example (a : Rat) : 0 ≤ a^2 := by
+│ +  have h : a^2 = a*a := by ring
+│ +  rw [h]
+│ +  by_cases hh : 0 ≤ a
+│ +  · exact Rat.mul_nonneg hh hh
+│ +  · have hn : 0 ≤ -a := by grind
+│ +    have := Rat.mul_nonneg hn hn
+│ +    grind
+│ +example (a : Nat) : a + 0 = a := by omega
+│ +example (a : Rat) : a - a = 0 := by simp
+│ +example : (3 : Rat) = 3 := by decide
+│ +example (a b : Rat) (h : 0 ≤ a) (h2 : 0 ≤ b) : 0 ≤ a + b := by grind
+│ +example (a b c : Rat) (h : a = b + c) : a - c = b := by grind
+│ +#check Rat.mul_nonneg
+│ +#check Rat.add_nonneg
+│ +#check Rat.div_nonneg
+│ +#check Rat.mul_pos
+│ +#check Rat.le_of_mul_le_mul_left
+│ +#check Rat.mul_le_mul_of_nonneg_left
+│ +#check Rat.pow_nonneg
+│ +#check Rat.sq_eq_zero
+│ scratch/lpi190_deepseek_frontier_trial/work/probe3.lean
+│ @@ -0,0 +1,22 @@
+│ +import Init
+│ +open Lean.Grind Std
+│ +#check Lean.Grind.Real
+│ +#check Lean.Grind.Field
+│ +#check Lean.Grind.Ring
+│ +#check Lean.Grind.OrderedRing
+│ +#check Lean.Grind.IsLinearOrder
+│ +#check Lean.Grind.LawfulOrderLT
+│ +#check Lean.Grind.CommRing
+│ +#check Lean.Grind.Algebraic
+│ +#check Rat.instField
+│ +#check (inferInstance : Field Rat)
+│ +#check (inferInstance : OrderedRing Rat)
+│ +#check (inferInstance : IsLinearOrder Rat)
+│ +example (a b : Rat) : (a+b)^2 = a^2 + 2*a*b + b^2 := by grind
+│ +example (a b : Rat) : a*b = b*a := by grind
+│ +example (a : Rat) : a - a = 0 := by grind
+│ +example (a b : Rat) (h : 0 ≤ a) (h2 : 0 ≤ b) : 0 ≤ a*b := by grind
+│ +example (a : Rat) : a^2 = a*a := by grind
+│ +example (a : Rat) : 0 ≤ a^2 := by
+│ +  have := Rat.mul_nonneg (show 0 ≤ a ∨ a ≤ 0 from by grind) (by grind)
+│ +  grind
+│ scratch/lpi190_deepseek_frontier_trial/work/probe4.lean
+│ @@ -0,0 +1,52 @@
+│ +import Init
+│ +
+│ +open Lean.Grind Std
+│ +
+│ +namespace Probe
+│ +
+│ +variable {K : Type} [Field K] [LE K] [LT K] [LawfulOrderLT K] [IsLinearOrder K] [OrderedRing K]
+│ +
+│ +theorem sq_nonneg (x : K) : 0 ≤ x*x := by
+│ +  by_cases h : 0 ≤ x
+│ +  · exact OrderedRing.mul_nonneg h h
+│ +  · have hn : 0 ≤ -x := by grind
+│ +    have hh := OrderedRing.mul_nonneg hn hn
+│ +    have e : (-x)*(-x) = x*x := by grind
+│ +    rw [← e]; exact hh
+│ +
+│ +theorem sq_nonneg_pow (x : K) : 0 ≤ x^2 := by
+│ +  have e : x^2 = x*x := by grind
+│ +  rw [e]; exact sq_nonneg x
+│ +
+│ +example (x : K) (h : 0 ≤ x) : 0 ≤ x^2 := by
+│ +  have := OrderedRing.mul_nonneg h h
+│ +  grind
+│ +
+│ +example (x : K) (h : -1 ≤ x) (h2 : x ≤ 3) : 0 ≤ (x+1)*(3-x) := by
+│ +  have h1 : 0 ≤ x+1 := by grind
+│ +  have h3 : 0 ≤ 3-x := by grind
+│ +  exact OrderedRing.mul_nonneg h1 h3
+│ +
+│ +example (x : K) : 0 ≤ (x+1)*(x-1)^2 := by
+│ +  by_cases h : 0 ≤ x+1
+│ +  · exact OrderedRing.mul_nonneg h (sq_nonneg_pow (x-1))
+│ +  · have hn : 0 ≤ -(x+1) := by grind
+│ +    have := OrderedRing.mul_nonneg hn (sq_nonneg_pow (x-1))
+│ +    have e : -(x+1)*(x-1)^2 = -((x+1)*(x-1)^2) := by grind
+│ +    grind
+│ +
+│ +end Probe
+│ +
+│ +namespace ProbeRat
+│ +
+│ +def cat (j : Nat) : Rat := (Nat.choose (2*j) j : Rat) / ((j+1 : Nat) : Rat)
+│ +
+│ +example : cat 3 = 5 := by decide
+│ +example : cat 4 = 14 := by decide
+│ +example (a : Rat) : (5/12 : Rat) + (1/20) + (8/15) = 1 := by decide
+│ +example : ((5:Rat)/12) * (-1) + ((1:Rat)/20) * (2) + ((8:Rat)/15) * 3 = 1 := by decide
+│ +example : (5:Rat)/12 * ((-1)^2) + (1/20) * ((2:Rat)^2) + (8/15) * (3^2) = 1 := by decide
+│ +example : ((3:Rat)/2)^2 = (9:Rat)/4 := by decide
+│ +example (a : Rat) : (a+1)^2 = a^2 + 2*a + 1 := by grind
+│ +
+│ +end ProbeRat
+│ scratch/lpi190_deepseek_frontier_trial/work/probe5.lean
+│ @@ -0,0 +1,62 @@
+│ +import Init
+│ +open Lean.Grind Std
+│ +
+│ +#check OrderedRing.mul_nonneg
+│ +#check OrderedRing.add_nonneg
+│ +#check OrderedRing.mul_pos
+│ +#check OrderedRing.le_refl
+│ +#check OrderedRing.neg_nonpos
+│ +#check Ring.add_nonneg
+│ +#check OrderedRing.mul_le_mul_of_nonneg_left
+│ +#check OrderedRing.mul_le_mul_of_nonneg_right
+│ +#check OrderedRing.le_trans
+│ +#check OrderedRing.add_le_add
+│ +#check OrderedRing.neg_le_neg
+│ +#check OrderedRing.sub_nonneg
+│ +#check OrderedRing.mul_zero
+│ +#check OrderedRing.pow_nonneg
+│ +
+│ +namespace T
+│ +variable {K : Type} [Field K] [LE K] [LT K] [LawfulOrderLT K] [IsLinearOrder K] [OrderedRing K]
+│ +
+│ +theorem sqNonneg (x : K) : 0 ≤ x*x := by
+│ +  by_cases h : 0 ≤ x
+│ +  · exact OrderedRing.mul_nonneg h h
+│ +  · have hn : 0 ≤ -x := by grind
+│ +    have hh := OrderedRing.mul_nonneg hn hn
+│ +    have e : (-x)*(-x) = x*x := by grind
+│ +    rw [← e]; exact hh
+│ +
+│ +theorem sqNonneg3 (x : K) : 0 ≤ x*x*x*x := by
+│ +  have h := sqNonneg x
+│ +  have h2 : 0 ≤ (x*x)*(x*x) := OrderedRing.mul_nonneg h h
+│ +  have e : (x*x)*(x*x) = x*x*x*x := by grind
+│ +  rw [e] at h2; exact h2
+│ +
+│ +example (x : K) (h : 0 ≤ x) (h2 : 0 ≤ x) : 0 ≤ x + x := by
+│ +  have := OrderedRing.add_nonneg h h2; exact this
+│ +
+│ +example (x : K) (h : -1 ≤ x) : 0 ≤ x+1 := by grind
+│ +example (x : K) (h : x ≤ 3) : 0 ≤ 3-x := by grind
+│ +
+│ +end T
+│ +
+│ +namespace RatLit
+│ +example : ((5:Rat)/12) + (1/20) + (8/15) = 1 := by grind
+│ +example (a : Rat) : a - a = 0 := by grind
+│ +example (a : Rat) : (a+1)*(a-1) = a^2 - 1 := by grind
+│ +example : ((5:Rat)/12) * (-1) + ((1:Rat)/15)*(1/2) = (-1)/4 := by grind
+│ +end RatLit
+│ +
+│ +namespace BinomNat
+│ +def choose : Nat → Nat → Nat
+│ +  | _, 0 => 1
+│ +  | 0, _+1 => 0
+│ +  | n+1, k+1 => choose n k + choose n (k+1)
+│ +
+│ +def catNat (j : Nat) : Nat := choose (2*j) j / (j+1)
+│ +
+│ +example : choose 6 3 = 20 := by decide
+│ +example : catNat 3 = 5 := by decide
+│ +example : catNat 4 = 14 := by decide
+│ +end BinomNat
+│ scratch/lpi190_deepseek_frontier_trial/work/probe6.lean
+│ @@ -0,0 +1,90 @@
+│ +import Init
+│ +
+│ +open Lean.Grind Std
+│ +
+│ +namespace M
+│ +
+│ +variable {K : Type} [Field K] [LE K] [LT K] [LawfulOrderLT K] [IsLinearOrder K] [OrderedRing K]
+│ +
+│ +def sumL : List K → K
+│ +  | [] => 0
+│ +  | a :: t => a + sumL t
+│ +
+│ +theorem sumL_nonneg (l : List K) (h : ∀ x ∈ l, 0 ≤ x) : 0 ≤ sumL l := by
+│ +  induction l with
+│ +  | nil => simp only [sumL]; grind
+│ +  | cons a t ih =>
+│ +    simp only [sumL]
+│ +    have ha : 0 ≤ a := h a (by simp)
+│ +    have ht : 0 ≤ sumL t := ih (fun x hx => h x (by simp [hx]))
+│ +    grind
+│ +
+│ +theorem sumL_map_add (l : List K) (f g : K → K) :
+│ +    sumL (l.map (fun x => f x + g x)) = sumL (l.map f) + sumL (l.map g) := by
+│ +  induction l with
+│ +  | nil => simp only [List.map_nil, sumL]; grind
+│ +  | cons a t ih =>
+│ +    simp only [List.map_cons, sumL] at ih ⊢
+│ +    grind
+│ +
+│ +theorem sumL_map_scale (l : List K) (c : K) (f : K → K) :
+│ +    sumL (l.map (fun x => c * f x)) = c * sumL (l.map f) := by
+│ +  induction l with
+│ +  | nil => simp only [List.map_nil, sumL]; grind
+│ +  | cons a t ih =>
+│ +    simp only [List.map_cons, sumL] at ih ⊢
+│ +    grind
+│ +
+│ +def sqNonneg (x : K) : 0 ≤ x * x := by
+│ +  by_cases h : 0 ≤ x
+│ +  · exact OrderedRing.mul_nonneg h h
+│ +  · have hn : 0 ≤ -x := by grind
+│ +    have hh := OrderedRing.mul_nonneg hn hn
+│ +    have e : (-x) * (-x) = x * x := by grind
+│ +    rw [← e]; exact hh
+│ +
+│ +def wt (p : K × K) : K := p.1
+│ +def at (p : K × K) : K := p.2
+│ +
+│ +def mom (μ : List (K × K)) (k : Nat) : K :=
+│ +  sumL (μ.map (fun p => p.1 * p.2 ^ k))
+│ +
+│ +def IsLaw (μ : List (K × K)) : Prop :=
+│ +  (∀ p ∈ μ, 0 ≤ p.1) ∧
+│ +  (∀ p ∈ μ, -1 ≤ p.2 ∧ p.2 ≤ 3) ∧
+│ +  mom μ 0 = 1
+│ +
+│ +def q2 (μ : List (K × K)) (a b : K) : K :=
+│ +  sumL (μ.map (fun p => p.1 * (a + b * p.2) ^ 2))
+│ +
+│ +theorem q2_nonneg (μ : List (K × K)) (hμ : IsLaw μ) (a b : K) : 0 ≤ q2 μ a b := by
+│ +  unfold q2
+│ +  apply sumL_nonneg
+│ +  intro x hx
+│ +  rcases List.mem_map.mp hx with ⟨p, hp, rfl⟩
+│ +  have hw : 0 ≤ p.1 := hμ.1 p hp
+│ +  have hs : 0 ≤ (a + b * p.2) * (a + b * p.2) := sqNonneg _
+│ +  have hpow : (a + b * p.2) ^ 2 = (a + b * p.2) * (a + b * p.2) := by grind
+│ +  rw [hpow]
+│ +  exact OrderedRing.mul_nonneg hw hs
+│ +
+│ +theorem q2_expand (μ : List (K × K)) (a b : K) :
+│ +    q2 μ a b = a^2 * mom μ 0 + 2*a*b * mom μ 1 + b^2 * mom μ 2 := by
+│ +  unfold q2 mom
+│ +  have h1 : μ.map (fun p => p.1 * (a + b * p.2) * (a + b * p.2)) =
+│ +      μ.map (fun p => (a*a) * (p.1 * p.2^0) + (2*a*b) * (p.1 * p.2^1) + (b*b) * (p.1 * p.2^2)) := by
+│ +    apply List.map_congr_left
+│ +    intro p hp
+│ +    grind
+│ … omitted 12 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/pr_stage/pr_math0_sym2_cubic_hankel_key/pkg/lakefile.toml
+│ @@ -0,0 +1,10 @@
+│ +name = "sym2cubichankel"
+│ +version = "0.1.0"
+│ +defaultTargets = ["Sym2CubicHankel"]
+│ +
+│ +[leanOptions]
+│ +warningAsError = true
+│ +autoImplicit = false
+│ +
+│ +[[lean_lib]]
+│ +name = "Sym2CubicHankel"
+│ scratch/pr_stage/pr_math0_sym2_cubic_hankel_key/pkg/.gitignore
+│ @@ -0,0 +1,3 @@
+│ +.lake/
+│ +*.olean*
+│ +__pycache__/
+│ scratch/pr_stage/pr_math0_sym2_cubic_hankel_key/pkg/Sym2CubicHankel/HankelMomentCone.lean
+│ @@ -0,0 +1,323 @@
+│ +import Init
+│ +
+│ +open Lean.Grind Std
+│ +
+│ +namespace Sym2CubicHankel
+│ +
+│ +/-- Finite sums over an ordered field, written recursively so that every
+│ +    sum-of-squares argument reduces to a structural induction. -/
+│ +def sumL {K : Type} [Field K] : List K → K
+│ +  | [] => 0
+│ +  | a :: t => a + sumL t
+│ +
+│ +section OrderedField
+│ +
+│ +variable {K : Type} [Field K] [LE K] [LT K] [LawfulOrderLT K] [IsLinearOrder K] [OrderedRing K]
+│ +
+│ +theorem sumL_nil : sumL ([] : List K) = 0 := rfl
+│ +
+│ +theorem sumL_cons (a : K) (t : List K) : sumL (a :: t) = a + sumL t := rfl
+│ +
+│ +theorem sumL_nonneg (l : List K) (h : ∀ x ∈ l, 0 ≤ x) : 0 ≤ sumL l := by
+│ +  induction l with
+│ +  | nil => simp only [sumL]; grind
+│ +  | cons a t ih =>
+│ +    simp only [sumL]
+│ +    have ha : 0 ≤ a := h a (by simp)
+│ +    have ht : 0 ≤ sumL t := ih (fun x hx => h x (by simp [hx]))
+│ +    grind
+│ +
+│ +theorem sumL_append (l₁ l₂ : List K) :
+│ +    sumL (l₁ ++ l₂) = sumL l₁ + sumL l₂ := by
+│ +  induction l₁ with
+│ +  | nil => simp only [List.nil_append, sumL]; grind
+│ +  | cons a t ih =>
+│ +    simp only [List.cons_append, sumL] at ih ⊢
+│ +    grind
+│ +
+│ +theorem sumL_map_add (l : List K) (f g : K → K) :
+│ +    sumL (l.map (fun x => f x + g x)) = sumL (l.map f) + sumL (l.map g) := by
+│ +  induction l with
+│ +  | nil => simp only [List.map_nil, sumL]; grind
+│ +  | cons a t ih =>
+│ +    simp only [List.map_cons, sumL] at ih ⊢
+│ +    grind
+│ +
+│ +theorem sumL_map_scale (l : List K) (c : K) (f : K → K) :
+│ +    sumL (l.map (fun x => c * f x)) = c * sumL (l.map f) := by
+│ +  induction l with
+│ +  | nil => simp only [List.map_nil, sumL]; grind
+│ +  | cons a t ih =>
+│ +    simp only [List.map_cons, sumL] at ih ⊢
+│ +    grind
+│ +
+│ +theorem sqNonneg (x : K) : 0 ≤ x * x := by
+│ +  by_cases h : 0 ≤ x
+│ +  · exact OrderedRing.mul_nonneg h h
+│ +  · have hn : 0 ≤ -x := by grind
+│ +    have hh := OrderedRing.mul_nonneg hn hn
+│ +    have e : (-x) * (-x) = x * x := by grind
+│ +    rw [← e]; exact hh
+│ +
+│ +theorem pow2_eq (x : K) : x ^ 2 = x * x := by grind
+│ +
+│ +theorem pow2_nonneg (x : K) : 0 ≤ x ^ 2 := by
+│ +  rw [pow2_eq]; exact sqNonneg x
+│ +
+│ +theorem nonneg_of_mul_pos_nonneg (c x : K) (hc : 0 < c) (h : 0 ≤ c * x) : 0 ≤ x := by
+│ +  by_cases hx : 0 ≤ x
+│ +  · exact hx
+│ +  · have hneg : 0 < -x := by grind
+│ +    have hpos : 0 < c * (-x) := OrderedRing.mul_pos hc hneg
+│ +    have e : c * (-x) = -(c * x) := by grind
+│ +    rw [e] at hpos
+│ +    grind
+│ +
+│ +theorem mul_pos_of_pos (a b : K) (ha : 0 < a) (hb : 0 < b) : 0 < a * b :=
+│ +  OrderedRing.mul_pos ha hb
+│ +
+│ … omitted 245 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/pr_stage/pr_math0_sym2_cubic_hankel_key/pkg/Sym2CubicHankel.lean
+│ @@ -0,0 +1 @@
+│ +import Sym2CubicHankel.HankelMomentCone
+│ scratch/lpi190_deepseek_frontier_trial/work/probe8.lean
+│ @@ -0,0 +1,41 @@
+│ +import Init
+│ +open Lean.Grind Std
+│ +
+│ +namespace P8
+│ +variable {K : Type} [Field K] [LE K] [LT K] [LawfulOrderLT K] [IsLinearOrder K] [OrderedRing K]
+│ +
+│ +example (x a b c : K) :
+│ +    (a + b*x + c*x^2)^2 =
+│ +      a^2 + 2*a*b*x + (2*a*c + b^2)*x^2 + 2*b*c*x^3 + c^2*x^4 := by grind
+│ +
+│ +example (x a b c : K) :
+│ +    (a + b*x + c*x^2)^2 =
+│ +      a^2*x^0 + 2*a*b*x^1 + (2*a*c + b^2)*x^2 + 2*b*c*x^3 + c^2*x^4 := by
+│ +  simp only [pow_zero, pow_one]
+│ +  grind
+│ +
+│ +example (x a b : K) :
+│ +    x * ((x+1)*(3-x)) * (a+b*x)^2 =
+│ +      3*a^2*x + (6*a^2+2*a*b)*x^2 + (2*a^2+6*a*b-3*b^2)*x^3
+│ +        + (4*a*b-2*b^2)*x^4 + (-a*b-b^2)*x^5 := by grind
+│ +
+│ +example (x a b : K) :
+│ +    x * ((x+1)*(3-x)) * (a+b*x)^2 =
+│ +      3*a^2*(x*x^0) + (6*a^2+2*a*b)*(x*x^1) + (2*a^2+6*a*b-3*b^2)*(x*x^2)
+│ +        + (4*a*b-2*b^2)*(x*x^3) + (-a*b-b^2)*(x*x^4) := by
+│ +  simp only [pow_zero, pow_one]
+│ +  grind
+│ +
+│ +example (x a b : K) :
+│ +    x * ((x+1)*(3-x)) * (a+b*x)*(a+b*x) =
+│ +      3*a^2*(x*x^0) + (6*a^2+2*a*b)*(x*x^1) + (2*a^2+6*a*b-3*b^2)*(x*x^2)
+│ +        + (4*a*b-2*b^2)*(x*x^3) + (-a*b-b^2)*(x*x^4) := by
+│ +  simp only [pow_zero, pow_one]
+│ +  grind
+│ +
+│ +example (x a b : K) :
+│ +    x * ((x+1)*(3-x)) * (a+b*x)*(a+b*x) =
+│ +      3*a^2*x + (6*a^2+2*a*b)*x*x + (2*a^2+6*a*b-3*b^2)*x*x*x
+│ +        + (4*a*b-2*b^2)*x*x*x*x + (-a*b-b^2)*x*x*x*x*x := by grind
+│ +
+│ +end P8
+│ scratch/pr_stage/pr_math0_sym2_cubic_hankel_key/pkg/Sym2CubicHankel/HankelMomentCone.lean
+│ @@ -1,6 +1,9 @@
+│  import Init
+│
+│  open Lean.Grind Std
+│ +
+│ +set_option linter.unusedSectionVars false
+│ +set_option maxHeartbeats 2000000
+│
+│  namespace Sym2CubicHankel
+│
+│ @@ -76,29 +79,31 @@
+│  theorem mul_pos_of_pos (a b : K) (ha : 0 < a) (hb : 0 < b) : 0 < a * b :=
+│    OrderedRing.mul_pos ha hb
+│
+│ +end OrderedField
+│ +
+│  /-- A point mass: weight first, atom second. -/
+│  abbrev Pt (K : Type) := K × K
+│ -
+│ -def weight {K : Type} (p : Pt K) : K := p.1
+│ -
+│ -def atomVal {K : Type} (p : Pt K) : K := p.2
+│
+│  /-- The `k`-th raw moment of a finite weighted atomic law. -/
+│  def mom {K : Type} [Field K] (μ : List (Pt K)) (k : Nat) : K :=
+│    sumL (μ.map (fun p => p.1 * p.2 ^ k))
+│
+│ -def mom0 {K : Type} [Field K] (μ : List (Pt K)) : K := mom μ 0
+│ -def mom1 {K : Type} [Field K] (μ : List (Pt K)) : K := mom μ 1
+│ -def mom2 {K : Type} [Field K] (μ : List (Pt K)) : K := mom μ 2
+│ -def mom3 {K : Type} [Field K] (μ : List (Pt K)) : K := mom μ 3
+│ -def mom4 {K : Type} [Field K] (μ : List (Pt K)) : K := mom μ 4
+│ -
+│  /-- A finite atomic probability law supported on the closed interval `[-1, 3]`. -/
+│ -def IsLaw {K : Type} [Field K] (μ : List (Pt K)) : Prop :=
+│ +def IsLaw {K : Type} [Field K] [LE K] (μ : List (Pt K)) : Prop :=
+│    (∀ p ∈ μ, 0 ≤ p.1) ∧
+│    (∀ p ∈ μ, -1 ≤ p.2 ∧ p.2 ≤ 3) ∧
+│    mom μ 0 = 1
+│
+│ +section Laws
+│ +
+│ +variable {K : Type} [Field K] [LE K] [LT K] [LawfulOrderLT K] [IsLinearOrder K] [OrderedRing K]
+│ +
+│ +def mom0 (μ : List (Pt K)) : K := mom μ 0
+│ +def mom1 (μ : List (Pt K)) : K := mom μ 1
+│ +def mom2 (μ : List (Pt K)) : K := mom μ 2
+│ +def mom3 (μ : List (Pt K)) : K := mom μ 3
+│ +def mom4 (μ : List (Pt K)) : K := mom μ 4
+│ +
+│  theorem IsLaw.weight_nonneg {μ : List (Pt K)} (hμ : IsLaw μ) :
+│      ∀ p ∈ μ, 0 ≤ p.1 := hμ.1
+│
+│ @@ -106,13 +111,6 @@
+│      ∀ p ∈ μ, -1 ≤ p.2 ∧ p.2 ≤ 3 := hμ.2.1
+│
+│  theorem IsLaw.total_weight {μ : List (Pt K)} (hμ : IsLaw μ) : mom μ 0 = 1 := hμ.2.2
+│ -
+│ -theorem mom0_eq {μ : List (Pt K)} : mom μ 0 = sumL (μ.map (fun p => p.1 * 1)) := by
+│ -  unfold mom
+│ -  congr 1
+│ -  apply List.map_congr_left
+│ -  intro p hp
+│ -  grind
+│
+│  /-- The quadratic-form functional `E[(a + b x)^2]`. -/
+│  def q2 (μ : List (Pt K)) (a b : K) : K :=
+│ @@ -238,35 +236,44 @@
+│      simp only [List.map_cons, sumL] at ih ⊢
+│      grind
+│
+│ +/-- A linear combination of raw moments up to degree four. -/
+│ +theorem sumL_map_poly4 (μ : List (Pt K)) (c0 c1 c2 c3 c4 : K) :
+│ +    sumL (μ.map (fun p => p.1 * (c0 + c1 * p.2 + c2 * p.2 ^ 2 + c3 * p.2 ^ 3 + c4 * p.2 ^ 4)))
+│ +      = c0 * mom μ 0 + c1 * mom μ 1 + c2 * mom μ 2 + c3 * mom μ 3 + c4 * mom μ 4 := by
+│ +  unfold mom
+│ +  induction μ with
+│ +  | nil => simp only [List.map_nil, sumL]; grind
+│ +  | cons p t ih =>
+│ … omitted 64 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/lpi190_deepseek_frontier_trial/work/probe9.lean
+│ @@ -0,0 +1,44 @@
+│ +import Init
+│ +open Lean.Grind Std
+│ +namespace P9
+│ +variable {K : Type} [Field K] [LE K] [LT K] [LawfulOrderLT K] [IsLinearOrder K] [OrderedRing K]
+│ +
+│ +example (x a b : K) : (a + b*x)^2 = a^2 + 2*a*b*x + b^2*x^2 := by grind
+│ +
+│ +example (x a b : K) :
+│ +    (3 + 2*x - x^2) * (a^2 + 2*a*b*x + b^2*x^2) =
+│ +      3*a^2 + (6*a^2 + 2*a*b)*x + (2*a^2 + 6*a*b - 3*b^2)*x^2
+│ +        + (4*a*b - 2*b^2)*x^3 + (-a*b - b^2)*x^4 := by
+│ +  have h1 : 3 * (a^2 + 2*a*b*x + b^2*x^2) =
+│ +      3*a^2 + 6*a*b*x + 3*b^2*x^2 := by grind
+│ +  have h2 : (2*x) * (a^2 + 2*a*b*x + b^2*x^2) =
+│ +      2*a^2*x + 4*a*b*x^2 + 2*b^2*x^3 := by grind
+│ +  have h3 : (x^2) * (a^2 + 2*a*b*x + b^2*x^2) =
+│ +      a^2*x^2 + 2*a*b*x^3 + b^2*x^4 := by grind
+│ +  grind [h1, h2, h3]
+│ +
+│ +example (x a b : K) :
+│ +    (3 + 2*x - x^2) * (a^2 + 2*a*b*x + b^2*x^2) =
+│ +      3*a^2 + (6*a^2 + 2*a*b)*x + (2*a^2 + 6*a*b - 3*b^2)*x^2
+│ +        + (4*a*b - 2*b^2)*x^3 + (-a*b - b^2)*x^4 := by
+│ +  have h0 : (3 + 2*x - x^2) = 3 + 2*x + (-x^2) := by grind
+│ +  rw [h0]
+│ +  grind
+│ +
+│ +example (x a b : K) :
+│ +    ((x + 1) * (3 - x)) * (a + b * x) ^ 2 =
+│ +      3 * a ^ 2 + (6 * a ^ 2 + 2 * a * b) * x
+│ +        + (2 * a ^ 2 + 6 * a * b - 3 * b ^ 2) * x ^ 2
+│ +        + (4 * a * b - 2 * b ^ 2) * x ^ 3 + (-a * b - b ^ 2) * x ^ 4 := by
+│ +  have hb : ((x + 1) * (3 - x)) = 3 + 2*x - x^2 := by grind
+│ +  have hs : (a + b * x)^2 = a^2 + 2*a*b*x + b^2*x^2 := by grind
+│ +  rw [hb, hs]
+│ +  have h1 : 3 * (a^2 + 2*a*b*x + b^2*x^2) =
+│ +      3*a^2 + 6*a*b*x + 3*b^2*x^2 := by grind
+│ +  have h2 : (2*x) * (a^2 + 2*a*b*x + b^2*x^2) =
+│ +      2*a^2*x + 4*a*b*x^2 + 2*b^2*x^3 := by grind
+│ +  have h3 : (x^2) * (a^2 + 2*a*b*x + b^2*x^2) =
+│ +      a^2*x^2 + 2*a*b*x^3 + b^2*x^4 := by grind
+│ +  grind [h1, h2, h3]
+│ +
+│ +end P9
+│ scratch/lpi190_deepseek_frontier_trial/work/probe10.lean
+│ @@ -0,0 +1,23 @@
+│ +import Init
+│ +open Lean.Grind Std
+│ +namespace P10
+│ +variable {K : Type} [Field K] [LE K] [LT K] [LawfulOrderLT K] [IsLinearOrder K] [OrderedRing K]
+│ +
+│ +example (x a b : K) :
+│ +    ((x + 1) * (3 - x)) * (a + b * x) ^ 2 =
+│ +      3 * a ^ 2 + (6 * a ^ 2 + 2 * a * b) * x
+│ +        + (2 * a ^ 2 + 6 * a * b - 3 * b ^ 2) * x ^ 2
+│ +        + (4 * a * b - 2 * b ^ 2) * x ^ 3 + (-a * b - b ^ 2) * x ^ 4 := by
+│ +  have hb : ((x + 1) * (3 - x)) = 3 + 2*x - x^2 := by grind
+│ +  have hs : (a + b * x)^2 = a^2 + 2*a*b*x + b^2*x^2 := by grind
+│ +  rw [hb, hs]
+│ +  let A : K := a^2 + 2*a*b*x + b^2*x^2
+│ +  have hA : (3 + 2*x - x^2) * A = 3*A + (2*x)*A - (x^2)*A := by grind
+│ +  have h1 : 3*A = 3*a^2 + 6*a*b*x + 3*b^2*x^2 := by unfold A; grind
+│ +  have h2 : (2*x)*A = 2*a^2*x + 4*a*b*x^2 + 2*b^2*x^3 := by unfold A; grind
+│ +  have h3 : (x^2)*A = a^2*x^2 + 2*a*b*x^3 + b^2*x^4 := by unfold A; grind
+│ +  change (3 + 2*x - x^2) * A = _
+│ +  rw [hA, h1, h2, h3]
+│ +  grind
+│ +
+│ +end P10
+│ scratch/lpi190_deepseek_frontier_trial/work/probe11.lean
+│ @@ -0,0 +1,23 @@
+│ +import Init
+│ +open Lean.Grind Std
+│ +namespace P11
+│ +variable {K : Type} [Field K] [LE K] [LT K] [LawfulOrderLT K] [IsLinearOrder K] [OrderedRing K]
+│ +
+│ +example (a b x : K) : (6*a^2+2*a*b)*x = 6*a^2*x+2*a*b*x := by grind
+│ +
+│ +example (a b x : K) :
+│ +    3 * a ^ 2 + 6 * a * b * x + 3 * b ^ 2 * x ^ 2 + (2 * a ^ 2 * x + 4 * a * b * x ^ 2 + 2 * b ^ 2 * x ^ 3) -
+│ +        (a ^ 2 * x ^ 2 + 2 * a * b * x ^ 3 + b ^ 2 * x ^ 4) =
+│ +      3 * a ^ 2 + (6 * a ^ 2 + 2 * a * b) * x + (2 * a ^ 2 + 6 * a * b - 3 * b ^ 2) * x ^ 2 +
+│ +          (4 * a * b - 2 * b ^ 2) * x ^ 3 + (-a * b - b ^ 2) * x ^ 4 := by
+│ +  simp only [add_mul, sub_mul, mul_add, mul_sub]
+│ +  grind
+│ +
+│ +example (a b x : K) :
+│ +    3 * a ^ 2 + 6 * a * b * x + 3 * b ^ 2 * x ^ 2 + (2 * a ^ 2 * x + 4 * a * b * x ^ 2 + 2 * b ^ 2 * x ^ 3) -
+│ +        (a ^ 2 * x ^ 2 + 2 * a * b * x ^ 3 + b ^ 2 * x ^ 4) =
+│ +      3 * a ^ 2 + (6 * a ^ 2 + 2 * a * b) * x + (2 * a ^ 2 + 6 * a * b - 3 * b ^ 2) * x ^ 2 +
+│ +          (4 * a * b - 2 * b ^ 2) * x ^ 3 + (-a * b - b ^ 2) * x ^ 4 := by
+│ +  grind
+│ +
+│ +end P11
+│ scratch/lpi190_deepseek_frontier_trial/work/probe12.lean
+│ @@ -0,0 +1,20 @@
+│ +import Init
+│ +open Lean.Grind Std
+│ +namespace P12
+│ +variable {K : Type} [Field K] [LE K] [LT K] [LawfulOrderLT K] [IsLinearOrder K] [OrderedRing K]
+│ +
+│ +example (a b x : K) :
+│ +    3 * a ^ 2 + 6 * a * b * x + 3 * b ^ 2 * x ^ 2 + (2 * a ^ 2 * x + 4 * a * b * x ^ 2 + 2 * b ^ 2 * x ^ 3) -
+│ +        (a ^ 2 * x ^ 2 + 2 * a * b * x ^ 3 + b ^ 2 * x ^ 4) =
+│ +      3 * a ^ 2 + (6 * a ^ 2 + 2 * a * b) * x + (2 * a ^ 2 + 6 * a * b - 3 * b ^ 2) * x ^ 2 +
+│ +          (4 * a * b - 2 * b ^ 2) * x ^ 3 + (-a * b - b ^ 2) * x ^ 4 := by
+│ +  have e1 : (6 * a ^ 2 + 2 * a * b) * x = 6 * a ^ 2 * x + 2 * a * b * x := by grind
+│ +  have e2 : (2 * a ^ 2 + 6 * a * b - 3 * b ^ 2) * x ^ 2 =
+│ +      2 * a ^ 2 * x ^ 2 + 6 * a * b * x ^ 2 - 3 * b ^ 2 * x ^ 2 := by grind
+│ +  have e3 : (4 * a * b - 2 * b ^ 2) * x ^ 3 =
+│ +      4 * a * b * x ^ 3 - 2 * b ^ 2 * x ^ 3 := by grind
+│ +  have e4 : (-a * b - b ^ 2) * x ^ 4 = -a * b * x ^ 4 - b ^ 2 * x ^ 4 := by grind
+│ +  rw [e1, e2, e3, e4]
+│ +  grind
+│ +
+│ +end P12
+│ scratch/lpi190_deepseek_frontier_trial/work/expand.py
+│ @@ -0,0 +1,31 @@
+│ +# exact polynomial expansions with sympy-free dicts, variables x,a,b
+│ +from collections import defaultdict
+│ +
+│ +def mul(p, q):
+│ +    r = defaultdict(int)
+│ +    for (e1, e2, e3), c1 in p.items():
+│ +        for (f1, f2, f3), c2 in q.items():
+│ +            r[(e1+f1, e2+f2, e3+f3)] += c1*c2
+│ +    return {k:v for k,v in r.items() if v}
+│ +
+│ +def add(*ps):
+│ +    r = defaultdict(int)
+│ +    for p in ps:
+│ +        for k,v in p.items(): r[k]+=v
+│ +    return {k:v for k,v in r.items() if v}
+│ +
+│ +def scale(c,p):
+│ +    return {k:c*v for k,v in p.items() if c*v}
+│ +
+│ +X = {(1,0,0):1}; A={(0,1,0):1}; B={(0,0,1):1}; ONE={(0,0,0):1}
+│ +def poly2(c0,cxa,cxb,cx2a2,cx2ab,cx2b2,cx3ab,cx3b2,cx4ab,cx4b2):
+│ +    pass
+│ +
+│ +we can just print:
+│ +expr = mul(mul(add(X,ONE), add(scale(3,ONE), scale(-1,X))), mul(add(A,mul(B,X)), add(A,mul(B,X))))
+│ +for k,v in sorted(expr.items()):
+│ +    print(k,v)
+│ +print('--- q3')
+│ +expr2 = mul(add(add(A,mul(B,X)),mul({(0,1,0) if False else (2,0,0):1}, ONE)),0) if False else None
+│ +# q3 manually is fine
+│ +# box polynomial in x with coefficients c0..c4:
+│ scratch/lpi190_deepseek_frontier_trial/work/expand.py
+│ @@ -1,4 +1,3 @@
+│ -# exact polynomial expansions with sympy-free dicts, variables x,a,b
+│  from collections import defaultdict
+│
+│  def mul(p, q):
+│ @@ -6,26 +5,55 @@
+│      for (e1, e2, e3), c1 in p.items():
+│          for (f1, f2, f3), c2 in q.items():
+│              r[(e1+f1, e2+f2, e3+f3)] += c1*c2
+│ -    return {k:v for k,v in r.items() if v}
+│ +    return {k: v for k, v in r.items() if v}
+│
+│  def add(*ps):
+│      r = defaultdict(int)
+│      for p in ps:
+│ -        for k,v in p.items(): r[k]+=v
+│ -    return {k:v for k,v in r.items() if v}
+│ +        for k, v in p.items():
+│ +            r[k] += v
+│ +    return {k: v for k, v in r.items() if v}
+│
+│ -def scale(c,p):
+│ -    return {k:c*v for k,v in p.items() if c*v}
+│ +def scale(c, p):
+│ +    return {k: c*v for k, v in p.items() if c*v}
+│
+│ -X = {(1,0,0):1}; A={(0,1,0):1}; B={(0,0,1):1}; ONE={(0,0,0):1}
+│ -def poly2(c0,cxa,cxb,cx2a2,cx2ab,cx2b2,cx3ab,cx3b2,cx4ab,cx4b2):
+│ -    pass
+│ +def show(name, p):
+│ +    print(name)
+│ +    for k, v in sorted(p.items()):
+│ +        print('  x^%d a^%d b^%d : %d' % (k[0], k[1], k[2], v))
+│
+│ -we can just print:
+│ -expr = mul(mul(add(X,ONE), add(scale(3,ONE), scale(-1,X))), mul(add(A,mul(B,X)), add(A,mul(B,X))))
+│ -for k,v in sorted(expr.items()):
+│ -    print(k,v)
+│ -print('--- q3')
+│ -expr2 = mul(add(add(A,mul(B,X)),mul({(0,1,0) if False else (2,0,0):1}, ONE)),0) if False else None
+│ -# q3 manually is fine
+│ -# box polynomial in x with coefficients c0..c4:
+│ +ONE = {(0,0,0):1}
+│ +X = {(1,0,0):1}
+│ +A = {(0,1,0):1}
+│ +B = {(0,0,1):1}
+│ +AM = add(A, mul(B, X))  # a+bx
+│ +
+│ +# box integrand: (x+1)(3-x)(a+bx)^2
+│ +box = mul(mul(add(X, ONE), add(scale(3, ONE), scale(-1, X))), mul(AM, AM))
+│ +show('box (x+1)(3-x)(a+bx)^2', box)
+│ +
+│ +# coefficients in x:
+│ +for e in range(5):
+│ +    terms = [(k[1], k[2], v) for k, v in box.items() if k[0] == e]
+│ +    print('x^%d:' % e, terms)
+│ +
+│ +# lowQ (x+1)(a+bx)^2
+│ +low = mul(add(X, ONE), mul(AM, AM))
+│ +print('--- low')
+│ +for e in range(4):
+│ +    print('x^%d:' % e, [(k[1],k[2],v) for k,v in low.items() if k[0]==e])
+│ +
+│ +# upQ (3-x)(a+bx)^2
+│ +up = mul(add(scale(3, ONE), scale(-1, X)), mul(AM, AM))
+│ +print('--- up')
+│ +for e in range(4):
+│ +    print('x^%d:' % e, [(k[1],k[2],v) for k,v in up.items() if k[0]==e])
+│ +
+│ +# q2 (a+bx)^2
+│ +q2 = mul(AM, AM)
+│ +print('--- q2')
+│ +for e in range(3):
+│ +    print('x^%d:' % e, [(k[1],k[2],v) for k,v in q2.items() if k[0]==e])
+│ +
+│ +# q3 (a+bx+cx^2)^2
+│ +C = {(0,0,0):0}
+│ scratch/pr_stage/pr_math0_sym2_cubic_hankel_key/pkg/Sym2CubicHankel/HankelMomentCone.lean
+│ @@ -250,9 +250,9 @@
+│  /-- Pointwise degree-four expansion of the boundary polynomial. -/
+│  theorem box_pointwise (x a b : K) :
+│      ((x + 1) * (3 - x)) * (a + b * x) ^ 2 =
+│ -      3 * a ^ 2 + (6 * a ^ 2 + 2 * a * b) * x
+│ -        + (2 * a ^ 2 + 6 * a * b - 3 * b ^ 2) * x ^ 2
+│ -        + (4 * a * b - 2 * b ^ 2) * x ^ 3 + (-a * b - b ^ 2) * x ^ 4 := by
+│ +      3 * a ^ 2 + (2 * a ^ 2 + 6 * a * b) * x
+│ +        + (-a ^ 2 + 4 * a * b + 3 * b ^ 2) * x ^ 2
+│ +        + (-2 * a * b + 2 * b ^ 2) * x ^ 3 + (-b ^ 2) * x ^ 4 := by
+│    grind
+│
+│  /-- Exact expansion of the boundary form `E[(x+1)(3-x)(a+bx)^2]`. -/
+│ scratch/pr_stage/pr_math0_sym2_cubic_hankel_key/pkg/Sym2CubicHankel/HankelMomentCone.lean
+│ @@ -264,9 +264,9 @@
+│    unfold boxQ
+│    have h1 : μ.map (fun p : Pt K => p.1 * ((p.2 + 1) * (3 - p.2)) * (a + b * p.2) ^ 2) =
+│        μ.map (fun p : Pt K => p.1 * (
+│ -        3 * a ^ 2 + (6 * a ^ 2 + 2 * a * b) * p.2
+│ -          + (2 * a ^ 2 + 6 * a * b - 3 * b ^ 2) * p.2 ^ 2
+│ -          + (4 * a * b - 2 * b ^ 2) * p.2 ^ 3 + (-a * b - b ^ 2) * p.2 ^ 4)) := by
+│ +        3 * a ^ 2 + (2 * a ^ 2 + 6 * a * b) * p.2
+│ +          + (-a ^ 2 + 4 * a * b + 3 * b ^ 2) * p.2 ^ 2
+│ +          + (-2 * a * b + 2 * b ^ 2) * p.2 ^ 3 + (-b ^ 2) * p.2 ^ 4)) := by
+│      apply List.map_congr_left
+│      intro p hp
+│      have := box_pointwise p.2 a b
+│ scratch/pr_stage/pr_math0_sym2_cubic_hankel_key/pkg/Sym2CubicHankel/HankelMomentCone.lean
+│ @@ -272,7 +272,6 @@
+│      have := box_pointwise p.2 a b
+│      grind
+│    rw [h1, sumL_map_poly4]
+│ -  unfold mom
+│    grind
+│
+│  /-- Exact expansion of the lower-shift form `E[(x+1)(a+bx)^2]`. -/
+│ scratch/pr_stage/pr_math0_sym2_cubic_hankel_key/pkg/Sym2CubicHankel/HankelMomentCone.lean
+│ @@ -258,7 +258,7 @@
+│  /-- Exact expansion of the boundary form `E[(x+1)(3-x)(a+bx)^2]`. -/
+│  theorem boxQ_expand (μ : List (Pt K)) (a b : K) :
+│      boxQ μ a b =
+│ -      (3 + 2 * mom μ 1 - mom μ 2) * a ^ 2
+│ +      (3 * mom μ 0 + 2 * mom μ 1 - mom μ 2) * a ^ 2
+│          - (2 * mom μ 3 - 4 * mom μ 2 - 6 * mom μ 1) * a * b
+│          + (3 * mom μ 2 + 2 * mom μ 3 - mom μ 4) * b ^ 2 := by
+│    unfold boxQ
+│ scratch/pr_stage/pr_math0_sym2_cubic_hankel_key/pkg/Sym2CubicHankel/HankelMomentCone.lean
+│ @@ -324,6 +324,79 @@
+│      simp only [List.map_cons, sumL] at ih ⊢
+│      grind
+│
+│ +/-- First Hankel determinant `m2 - m1^2`. -/
+│ +def det1 (μ : List (Pt K)) : K := mom μ 2 - (mom μ 1) ^ 2
+│ +
+│ +/-- Box-linear coefficient `3 m0 + 2 m1 - m2`. -/
+│ +def boxA (μ : List (Pt K)) : K := 3 * mom μ 0 + 2 * mom μ 1 - mom μ 2
+│ +
+│ +/-- Box cross coefficient `2 m3 - 4 m2 - 6 m1`. -/
+│ +def boxB (μ : List (Pt K)) : K := 2 * mom μ 3 - 4 * mom μ 2 - 6 * mom μ 1
+│ +
+│ +/-- Box quadratic coefficient `3 m2 + 2 m3 - m4`. -/
+│ +def boxC (μ : List (Pt K)) : K := 3 * mom μ 2 + 2 * mom μ 3 - mom μ 4
+│ +
+│ +theorem det1_nonneg (μ : List (Pt K)) (hμ : IsLaw μ) : 0 ≤ det1 μ := by
+│ +  have h := q2_nonneg μ hμ (-(mom μ 1)) 1
+│ +  rw [q2_expand] at h
+│ +  unfold det1
+│ +  have h0 := hμ.total_weight
+│ +  grind
+│ +
+│ +theorem boxA_nonneg (μ : List (Pt K)) (hμ : IsLaw μ) : 0 ≤ boxA μ := by
+│ +  have h := boxQ_nonneg μ hμ 1 0
+│ +  rw [boxQ_expand] at h
+│ +  unfold boxA
+│ +  have h0 := hμ.total_weight
+│ +  grind
+│ +
+│ +theorem box_identity (A B C : K) :
+│ +    A * B ^ 2 - B * (B * (2 * A)) + C * (2 * A) ^ 2 = A * (4 * A * C - B ^ 2) := by
+│ +  grind
+│ +
+│ +/-- The box discriminant inequality: `B^2 ≤ 4 A C`. -/
+│ +theorem box_discriminant (μ : List (Pt K)) (hμ : IsLaw μ) (hA : 0 < boxA μ) :
+│ +    (boxB μ) ^ 2 ≤ 4 * boxA μ * boxC μ := by
+│ +  have h := boxQ_nonneg μ hμ (boxB μ) (2 * boxA μ)
+│ +  rw [boxQ_expand] at h
+│ +  have hid : boxQ μ (boxB μ) (2 * boxA μ) =
+│ +      boxA μ * (4 * boxA μ * boxC μ - (boxB μ) ^ 2) := by
+│ +    unfold boxA boxB boxC
+│ +    have h0 := hμ.total_weight
+│ +    grind
+│ +  rw [hid] at h
+│ +  have hd : 0 ≤ 4 * boxA μ * boxC μ - (boxB μ) ^ 2 :=
+│ +    nonneg_of_mul_pos_nonneg (boxA μ) _ hA h
+│ +  grind
+│ +
+│ +/-- The exact lower Hankel bound for the fourth moment. -/
+│ +theorem m4_lower_bound (μ : List (Pt K)) (hμ : IsLaw μ)
+│ +    (hd : 0 < mom μ 2 - (mom μ 1) ^ 2) :
+│ +    (mom μ 3) ^ 2 - 2 * mom μ 1 * mom μ 2 * mom μ 3 + (mom μ 2) ^ 3
+│ +      ≤ (mom μ 2 - (mom μ 1) ^ 2) * mom μ 4 := by
+│ +  let d : K := mom μ 2 - (mom μ 1) ^ 2
+│ +  let e : K := mom μ 3 - mom μ 1 * mom μ 2
+│ +  let b : K := -e
+│ +  let c : K := d
+│ +  let a : K := -(b * mom μ 1 + c * mom μ 2)
+│ +  have hq := q3_nonneg μ hμ a b c
+│ +  rw [q3_expand] at hq
+│ +  have h0 := hμ.total_weight
+│ +  have hid : q3 μ a b c = d * (d * mom μ 4 -
+│ +      ((mom μ 3) ^ 2 - 2 * mom μ 1 * mom μ 2 * mom μ 3 + (mom μ 2) ^ 3)) := by
+│ +    unfold a b c d e
+│ +    grind
+│ +  rw [hid] at hq
+│ +  have hd' : 0 < d := hd
+│ +  have hout := nonneg_of_mul_pos_nonneg d _ hd' hq
+│ +  unfold d at hout
+│ +  grind
+│ +
+│ +/-- The exact upper box bound for the fourth moment. -/
+│ +theorem m4_upper_bound (μ : List (Pt K)) (hμ : IsLaw μ) (hA : 0 < boxA μ) :
+│ +    (boxB μ) ^ 2 ≤ 4 * boxA μ * boxC μ :=
+│ +  box_discriminant μ hμ hA
+│ +
+│  end Laws
+│
+│ … omitted 1 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/lpi190_deepseek_frontier_trial/work/probe13.lean
+│ @@ -0,0 +1,34 @@
+│ +import Init
+│ +open Lean.Grind Std
+│ +namespace P13
+│ +variable {K : Type} [Field K] [LE K] [LT K] [LawfulOrderLT K] [IsLinearOrder K] [OrderedRing K]
+│ +
+│ +example (A B C : K) :
+│ +    A * B ^ 2 - B * (B * (2 * A)) + C * (2 * A) ^ 2 = A * (4 * A * C - B ^ 2) := by
+│ +  grind
+│ +
+│ +example (m0 m1 m2 m3 m4 A B C : K) (h : m0 * 3 + 2*m1 - m2 = A) :
+│ +    (3 * m0 + 2 * m1 - m2) * B ^ 2
+│ +      - (2 * m3 - 4 * m2 - 6 * m1) * B * (2 * A)
+│ +      + (3 * m2 + 2 * m3 - m4) * (2 * A) ^ 2
+│ +    = A * (4 * A * C - B ^ 2) := by
+│ +  grind
+│ +
+│ +example (m1 m2 m3 m4 b c : K) (h0 : (1:K) = 1) :
+│ +    (-(b * m1 + c * m2))^2 + 2 * (-(b * m1 + c * m2)) * b * m1
+│ +      + (2 * (-(b * m1 + c * m2)) * c + b^2) * m2
+│ +      + 2 * b * c * m3 + c^2 * m4
+│ +    = b^2 * (m2 - m1^2) + 2*b*c*(m3 - m1*m2) + c^2*(m4 - m2^2) := by
+│ +  grind
+│ +
+│ +example (m1 m2 m3 m4 d e f : K)
+│ +    (hd : d = m2 - m1^2) (he : e = m3 - m1*m2) (hf : f = m4 - m2^2) :
+│ +    d * (-e)^2 + 2 * e * (-e) * d + f * d^2 = d * (f * d - e^2) := by
+│ +  grind
+│ +
+│ +example (m1 m2 m3 m4 d e f : K)
+│ +    (hd : d = m2 - m1^2) (he : e = m3 - m1*m2) (hf : f = m4 - m2^2) :
+│ +    f * d - e^2 = d * m4 - (m3^2 - 2*m1*m2*m3 + m2^3) := by
+│ +  grind
+│ +
+│ +end P13
+│ scratch/pr_stage/pr_math0_sym2_cubic_hankel_key/pkg/Sym2CubicHankel/HankelMomentCone.lean
+│ @@ -354,17 +354,28 @@
+│      A * B ^ 2 - B * (B * (2 * A)) + C * (2 * A) ^ 2 = A * (4 * A * C - B ^ 2) := by
+│    grind
+│
+│ +theorem box_expanded_identity (m0 m1 m2 m3 m4 : K) :
+│ +    (3 * m0 + 2 * m1 - m2) * (2 * m3 - 4 * m2 - 6 * m1) ^ 2
+│ +      - (2 * m3 - 4 * m2 - 6 * m1) * (2 * m3 - 4 * m2 - 6 * m1)
+│ +          * (2 * (3 * m0 + 2 * m1 - m2))
+│ +      + (3 * m2 + 2 * m3 - m4) * (2 * (3 * m0 + 2 * m1 - m2)) ^ 2
+│ +    = (3 * m0 + 2 * m1 - m2) *
+│ +        (4 * (3 * m0 + 2 * m1 - m2) * (3 * m2 + 2 * m3 - m4)
+│ +          - (2 * m3 - 4 * m2 - 6 * m1) ^ 2) := by
+│ +  grind
+│ +
+│  /-- The box discriminant inequality: `B^2 ≤ 4 A C`. -/
+│  theorem box_discriminant (μ : List (Pt K)) (hμ : IsLaw μ) (hA : 0 < boxA μ) :
+│      (boxB μ) ^ 2 ≤ 4 * boxA μ * boxC μ := by
+│    have h := boxQ_nonneg μ hμ (boxB μ) (2 * boxA μ)
+│    rw [boxQ_expand] at h
+│ -  have hid : boxQ μ (boxB μ) (2 * boxA μ) =
+│ -      boxA μ * (4 * boxA μ * boxC μ - (boxB μ) ^ 2) := by
+│ +  have heq : (3 * mom μ 0 + 2 * mom μ 1 - mom μ 2) * (boxB μ) ^ 2
+│ +      - (2 * mom μ 3 - 4 * mom μ 2 - 6 * mom μ 1) * boxB μ * (2 * boxA μ)
+│ +      + (3 * mom μ 2 + 2 * mom μ 3 - mom μ 4) * (2 * boxA μ) ^ 2
+│ +      = boxA μ * (4 * boxA μ * boxC μ - (boxB μ) ^ 2) := by
+│      unfold boxA boxB boxC
+│ -    have h0 := hμ.total_weight
+│ -    grind
+│ -  rw [hid] at h
+│ +    exact box_expanded_identity (mom μ 0) (mom μ 1) (mom μ 2) (mom μ 3) (mom μ 4)
+│ +  rw [heq] at h
+│    have hd : 0 ≤ 4 * boxA μ * boxC μ - (boxB μ) ^ 2 :=
+│      nonneg_of_mul_pos_nonneg (boxA μ) _ hA h
+│    grind
+│ scratch/pr_stage/pr_math0_sym2_cubic_hankel_key/pkg/Sym2CubicHankel/HankelMomentCone.lean
+│ @@ -380,6 +380,20 @@
+│      nonneg_of_mul_pos_nonneg (boxA μ) _ hA h
+│    grind
+│
+│ +theorem q3_square_reduce (m0 m1 m2 m3 m4 b c : K) (h0 : m0 = 1) :
+│ +    (-(b * m1 + c * m2)) ^ 2 * m0 + 2 * (-(b * m1 + c * m2)) * b * m1
+│ +        + (2 * (-(b * m1 + c * m2)) * c + b ^ 2) * m2
+│ +        + 2 * b * c * m3 + c ^ 2 * m4
+│ +      = b ^ 2 * (m2 - m1 ^ 2) + 2 * b * c * (m3 - m1 * m2) + c ^ 2 * (m4 - m2 ^ 2) := by
+│ +  rw [h0]
+│ +  grind
+│ +
+│ +theorem q3_d_e_reduce (m1 m2 m3 m4 d e : K)
+│ +    (hd : d = m2 - m1 ^ 2) (he : e = m3 - m1 * m2) :
+│ +    (-e) ^ 2 * d + 2 * (m3 - m1 * m2) * (-e) * d + d ^ 2 * (m4 - m2 ^ 2)
+│ +      = d * (d * m4 - (m3 ^ 2 - 2 * m1 * m2 * m3 + m2 ^ 3)) := by
+│ +  grind
+│ +
+│  /-- The exact lower Hankel bound for the fourth moment. -/
+│  theorem m4_lower_bound (μ : List (Pt K)) (hμ : IsLaw μ)
+│      (hd : 0 < mom μ 2 - (mom μ 1) ^ 2) :
+│ @@ -392,11 +406,20 @@
+│    let a : K := -(b * mom μ 1 + c * mom μ 2)
+│    have hq := q3_nonneg μ hμ a b c
+│    rw [q3_expand] at hq
+│ -  have h0 := hμ.total_weight
+│ -  have hid : q3 μ a b c = d * (d * mom μ 4 -
+│ -      ((mom μ 3) ^ 2 - 2 * mom μ 1 * mom μ 2 * mom μ 3 + (mom μ 2) ^ 3)) := by
+│ -    unfold a b c d e
+│ -    grind
+│ +  have hred : a ^ 2 * mom μ 0 + 2 * a * b * mom μ 1 + (2 * a * c + b ^ 2) * mom μ 2
+│ +      + 2 * b * c * mom μ 3 + c ^ 2 * mom μ 4
+│ +      = b ^ 2 * (mom μ 2 - (mom μ 1) ^ 2) + 2 * b * c * (mom μ 3 - mom μ 1 * mom μ 2)
+│ +        + c ^ 2 * (mom μ 4 - (mom μ 2) ^ 2) := by
+│ +    unfold a
+│ +    exact q3_square_reduce (mom μ 0) (mom μ 1) (mom μ 2) (mom μ 3) (mom μ 4) b c hμ.total_weight
+│ +  rw [hred] at hq
+│ +  have hid : b ^ 2 * (mom μ 2 - (mom μ 1) ^ 2) + 2 * b * c * (mom μ 3 - mom μ 1 * mom μ 2)
+│ +        + c ^ 2 * (mom μ 4 - (mom μ 2) ^ 2)
+│ +      = d * (d * mom μ 4 - ((mom μ 3) ^ 2 - 2 * mom μ 1 * mom μ 2 * mom μ 3 + (mom μ 2) ^ 3)) := by
+│ +    unfold b c
+│ +    rw [show (mom μ 2 - (mom μ 1) ^ 2) = d from rfl,
+│ +        show (mom μ 3 - mom μ 1 * mom μ 2) = e from rfl]
+│ +    exact q3_d_e_reduce (mom μ 1) (mom μ 2) (mom μ 3) (mom μ 4) d e rfl rfl
+│    rw [hid] at hq
+│    have hd' : 0 < d := hd
+│    have hout := nonneg_of_mul_pos_nonneg d _ hd' hq
+│ scratch/pr_stage/pr_math0_sym2_cubic_hankel_key/pkg/Sym2CubicHankel/HankelMomentCone.lean
+│ @@ -390,7 +390,7 @@
+│
+│  theorem q3_d_e_reduce (m1 m2 m3 m4 d e : K)
+│      (hd : d = m2 - m1 ^ 2) (he : e = m3 - m1 * m2) :
+│ -    (-e) ^ 2 * d + 2 * (m3 - m1 * m2) * (-e) * d + d ^ 2 * (m4 - m2 ^ 2)
+│ +    (-e) ^ 2 * d + 2 * (-e) * d * (m3 - m1 * m2) + d ^ 2 * (m4 - m2 ^ 2)
+│        = d * (d * m4 - (m3 ^ 2 - 2 * m1 * m2 * m3 + m2 ^ 3)) := by
+│    grind
+│
+│ scratch/lpi190_deepseek_frontier_trial/work/probe14.lean
+│ @@ -0,0 +1,21 @@
+│ +import Sym2CubicHankel.HankelMomentCone
+│ +
+│ +open Lean.Grind Std
+│ +open Sym2CubicHankel
+│ +
+│ +namespace Probe14
+│ +
+│ +example : (0 : Rat) ≤ (5 : Rat) / 12 := by grind
+│ +example : (0 : Rat) ≤ (5 : Rat) / 12 ∧ (-1 : Rat) ≤ -1 ∧ (-1 : Rat) ≤ 3 := by grind
+│ +
+│ +def lawNC : List (Pt Rat) := [((5 : Rat) / 12, -1), ((8 : Rat) / 15, (1 : Rat)/2), ((1 : Rat)/20, 3)]
+│ +
+│ +example : IsLaw lawNC := by
+│ +  unfold IsLaw lawNC mom sumL
+│ +  grind
+│ +
+│ +example : mom lawNC 0 = 1 ∧ mom lawNC 1 = 0 ∧ mom lawNC 2 = 1 ∧ mom lawNC 3 = 1 ∧ mom lawNC 4 = 9/2 := by
+│ +  unfold lawNC mom sumL
+│ +  grind
+│ +
+│ +end Probe14
+│ scratch/lpi190_deepseek_frontier_trial/work/probe15.lean
+│ @@ -0,0 +1,23 @@
+│ +import Init
+│ +open Lean.Grind Std
+│ +#check Rat.inv_pos
+│ +#check Rat.inv_nonneg
+│ +#check Rat.inv_neg
+│ +#check Rat.div_pos
+│ +#check Rat.div_nonneg
+│ +#check Rat.div_eq_mul_inv
+│ +#check Rat.mul_inv
+│ +#check Rat.inv_mul_cancel
+│ +#check Rat.div_def
+│ +#check Rat.one_div_pos
+│ +#check Rat.div_pos_iff
+│ +#check Rat.pos_div
+│ +example : (0 : Rat) ≤ (1:Rat)/20 := by grind
+│ +example : (0 : Rat) ≤ (1:Rat)/20 := by
+│ +  have h : (0:Rat) < 20 := by grind
+│ +  exact Rat.inv_pos.mpr h
+│ +example : (0 : Rat) ≤ (8:Rat)/15 := by grind
+│ +example : (0 : Rat) ≤ (1:Rat)/20 := by
+│ +  have h : (0:Rat) < (20:Rat) := by grind
+│ +  have := Rat.inv_pos.mpr h
+│ +  grind
+│ scratch/lpi190_deepseek_frontier_trial/work/probe14.lean
+│ @@ -5,16 +5,21 @@
+│
+│  namespace Probe14
+│
+│ -example : (0 : Rat) ≤ (5 : Rat) / 12 := by grind
+│ -example : (0 : Rat) ≤ (5 : Rat) / 12 ∧ (-1 : Rat) ≤ -1 ∧ (-1 : Rat) ≤ 3 := by grind
+│ -
+│  def lawNC : List (Pt Rat) := [((5 : Rat) / 12, -1), ((8 : Rat) / 15, (1 : Rat)/2), ((1 : Rat)/20, 3)]
+│
+│ -example : IsLaw lawNC := by
+│ -  unfold IsLaw lawNC mom sumL
+│ -  grind
+│ +theorem lawNC_isLaw : IsLaw lawNC := by
+│ +  constructor
+│ +  · intro p hp
+│ +    simp only [lawNC, List.mem_cons, List.mem_singleton, Prod.mk.injEq] at hp
+│ +    rcases hp with rfl | rfl | rfl <;> grind
+│ +  constructor
+│ +  · intro p hp
+│ +    simp only [lawNC, List.mem_cons, List.mem_singleton, Prod.mk.injEq] at hp
+│ +    rcases hp with rfl | rfl | rfl <;> grind
+│ +  · unfold lawNC mom sumL
+│ +    grind
+│
+│ -example : mom lawNC 0 = 1 ∧ mom lawNC 1 = 0 ∧ mom lawNC 2 = 1 ∧ mom lawNC 3 = 1 ∧ mom lawNC 4 = 9/2 := by
+│ +theorem lawNC_mom : mom lawNC 0 = 1 ∧ mom lawNC 1 = 0 ∧ mom lawNC 2 = 1 ∧ mom lawNC 3 = 1 ∧ mom lawNC 4 = 9/2 := by
+│    unfold lawNC mom sumL
+│    grind
+│
+│ scratch/lpi190_deepseek_frontier_trial/work/probe14.lean
+│ @@ -7,20 +7,25 @@
+│
+│  def lawNC : List (Pt Rat) := [((5 : Rat) / 12, -1), ((8 : Rat) / 15, (1 : Rat)/2), ((1 : Rat)/20, 3)]
+│
+│ -theorem lawNC_isLaw : IsLaw lawNC := by
+│ -  constructor
+│ -  · intro p hp
+│ -    simp only [lawNC, List.mem_cons, List.mem_singleton, Prod.mk.injEq] at hp
+│ -    rcases hp with rfl | rfl | rfl <;> grind
+│ -  constructor
+│ -  · intro p hp
+│ -    simp only [lawNC, List.mem_cons, List.mem_singleton, Prod.mk.injEq] at hp
+│ -    rcases hp with rfl | rfl | rfl <;> grind
+│ -  · unfold lawNC mom sumL
+│ -    grind
+│ +#check List.not_mem_nil
+│ +
+│ +example (p : Pt Rat) (hp : p ∈ lawNC) : 0 ≤ p.1 := by
+│ +  simp only [lawNC] at hp
+│ +  simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false,
+│ +    Prod.mk.injEq] at hp
+│ +  rcases hp with h | h | h
+│ +  · rw [h]; grind
+│ +  · rw [h]; grind
+│ +  · rw [h]; grind
+│ +
+│ +theorem lawNC_mom0 : mom lawNC 0 = 1 := by
+│ +  unfold lawNC mom
+│ +  simp only [List.map_cons, List.map_nil, sumL, sumL_nil]
+│ +  grind
+│
+│  theorem lawNC_mom : mom lawNC 0 = 1 ∧ mom lawNC 1 = 0 ∧ mom lawNC 2 = 1 ∧ mom lawNC 3 = 1 ∧ mom lawNC 4 = 9/2 := by
+│ -  unfold lawNC mom sumL
+│ +  unfold lawNC mom
+│ +  simp only [List.map_cons, List.map_nil, sumL, sumL_nil]
+│    grind
+│
+│  end Probe14
+│ scratch/pr_stage/pr_math0_sym2_cubic_hankel_key/pkg/Sym2CubicHankel/HankelMomentCone.lean
+│ @@ -431,6 +431,166 @@
+│      (boxB μ) ^ 2 ≤ 4 * boxA μ * boxC μ :=
+│    box_discriminant μ hμ hA
+│
+│ +/-- Exact sharp fourth-moment interval for non-CM Sato--Tate data `(m1,m2,m3)=(0,1,1)`. -/
+│ +theorem nonCM_m4_interval (μ : List (Pt K)) (hμ : IsLaw μ)
+│ +    (h1 : mom μ 1 = 0) (h2 : mom μ 2 = 1) (h3 : mom μ 3 = 1) :
+│ +    2 ≤ mom μ 4 ∧ mom μ 4 ≤ 9 / 2 := by
+│ +  have hd : 0 < mom μ 2 - (mom μ 1) ^ 2 := by rw [h1, h2]; grind
+│ +  have hlow := m4_lower_bound μ hμ hd
+│ +  rw [h1, h2, h3] at hlow
+│ +  have hA : 0 < boxA μ := by
+│ +    unfold boxA
+│ +    rw [hμ.total_weight, h1, h2]
+│ +    grind
+│ +  have hup := box_discriminant μ hμ hA
+│ +  unfold boxA boxB boxC at hup
+│ +  rw [hμ.total_weight, h1, h2, h3] at hup
+│ +  grind
+│ +
+│ +/-- Exact sharp fourth-moment interval for CM data `(m1,m2,m3)=(0,2,3)`. -/
+│ +theorem CM_m4_interval (μ : List (Pt K)) (hμ : IsLaw μ)
+│ +    (h1 : mom μ 1 = 0) (h2 : mom μ 2 = 2) (h3 : mom μ 3 = 3) :
+│ +    17 / 2 ≤ mom μ 4 ∧ mom μ 4 ≤ 11 := by
+│ +  have hd : 0 < mom μ 2 - (mom μ 1) ^ 2 := by rw [h1, h2]; grind
+│ +  have hlow := m4_lower_bound μ hμ hd
+│ +  rw [h1, h2, h3] at hlow
+│ +  have hA : 0 < boxA μ := by
+│ +    unfold boxA
+│ +    rw [hμ.total_weight, h1, h2]
+│ +    grind
+│ +  have hup := box_discriminant μ hμ hA
+│ +  unfold boxA boxB boxC at hup
+│ +  rw [hμ.total_weight, h1, h2, h3] at hup
+│ +  grind
+│ +
+│ +/-- The tuple `(0,2,2)` forces `m4 = 6`; in particular `(0,2,2,7)` is infeasible. -/
+│ +theorem tuple_0_2_2_forces_six (μ : List (Pt K)) (hμ : IsLaw μ)
+│ +    (h1 : mom μ 1 = 0) (h2 : mom μ 2 = 2) (h3 : mom μ 3 = 2) :
+│ +    mom μ 4 = 6 := by
+│ +  have hd : 0 < mom μ 2 - (mom μ 1) ^ 2 := by rw [h1, h2]; grind
+│ +  have hlow := m4_lower_bound μ hμ hd
+│ +  rw [h1, h2, h3] at hlow
+│ +  have hA : 0 < boxA μ := by
+│ +    unfold boxA
+│ +    rw [hμ.total_weight, h1, h2]
+│ +    grind
+│ +  have hup := box_discriminant μ hμ hA
+│ +  unfold boxA boxB boxC at hup
+│ +  rw [hμ.total_weight, h1, h2, h3] at hup
+│ +  grind
+│ +
+│ +theorem tuple_0_2_2_7_infeasible (μ : List (Pt K)) (hμ : IsLaw μ)
+│ +    (h1 : mom μ 1 = 0) (h2 : mom μ 2 = 2) (h3 : mom μ 3 = 2)
+│ +    (h4 : mom μ 4 = 7) : False := by
+│ +  have h6 := tuple_0_2_2_forces_six μ hμ h1 h2 h3
+│ +  grind
+│ +
+│  end Laws
+│
+│ +/-- A rational three-atom law matching `(m1,m2,m3)=(0,1,1)` and attaining the
+│ +    sharp upper endpoint `m4 = 9/2`. -/
+│ +def wNCUpper : List (Pt Rat) :=
+│ +  [((5 : Rat) / 12, -1), ((8 : Rat) / 15, (1 : Rat) / 2), ((1 : Rat) / 20, 3)]
+│ +
+│ +theorem wNCUpper_isLaw : IsLaw wNCUpper := by
+│ +  constructor
+│ +  · intro p hp
+│ +    simp only [wNCUpper, List.mem_cons, List.not_mem_nil, or_false] at hp
+│ +    rcases hp with h | h | h
+│ +    · rw [h]; grind
+│ +    · rw [h]; grind
+│ +    · rw [h]; grind
+│ +  constructor
+│ +  · intro p hp
+│ +    simp only [wNCUpper, List.mem_cons, List.not_mem_nil, or_false] at hp
+│ +    rcases hp with h | h | h
+│ +    · rw [h]; grind
+│ +    · rw [h]; grind
+│ … omitted 88 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/pr_stage/pr_math0_sym2_cubic_hankel_key/pkg/Sym2CubicHankel/HankelMomentCone.lean
+│ @@ -521,7 +521,7 @@
+│  /-- A rational three-atom law matching `(m1,m2,m3)=(0,2,3)` and attaining the
+│      sharp upper endpoint `m4 = 11`. -/
+│  def wCMUpper : List (Pt Rat) :=
+│ -  [((5 : Rat) / 8, -1), ((1 : Rat) / 8, 1), ((1 : Rat) / 4, 3)]
+│ +  [((5 : Rat) / 8, -1), ((1 : Rat) / 4, 1), ((1 : Rat) / 8, 3)]
+│
+│  theorem wCMUpper_isLaw : IsLaw wCMUpper := by
+│    constructor
+│ scratch/lpi190_deepseek_frontier_trial/work/probe16.lean
+│ @@ -0,0 +1,84 @@
+│ +import Sym2CubicHankel.HankelMomentCone
+│ +
+│ +open Lean.Grind Std
+│ +open Sym2CubicHankel
+│ +
+│ +namespace Probe16
+│ +
+│ +set_option maxHeartbeats 2000000
+│ +
+│ +section Boundary
+│ +
+│ +variable {K : Type} [Field K] [LE K] [LT K] [LawfulOrderLT K] [IsLinearOrder K] [OrderedRing K]
+│ +
+│ +theorem bounds_sq_five (s : K) (hs : s ^ 2 = 5) (hpos : 0 < s) : 1 < s ∧ s < 3 := by
+│ +  have hposle : 0 ≤ s := by grind
+│ +  have hss : s * s = 5 := by
+│ +    have := pow2_eq s
+│ +    rw [this] at hs
+│ +    exact hs
+│ +  constructor
+│ +  · by_cases hle : s ≤ 1
+│ +    · have hm := OrderedRing.mul_le_mul_of_nonneg_right hle hposle
+│ +      have hm2 : s * s ≤ 1 * s := hm
+│ +      rw [hss] at hm2
+│ +      grind
+│ +    · grind
+│ +  · by_cases hle : s ≤ 3
+│ +    · exact hle
+│ +    · have h3 : 3 ≤ s := by grind
+│ +      have hm := OrderedRing.mul_le_mul_of_nonneg_left h3 hposle
+│ +      have hm2 : s * 3 ≤ s * s := hm
+│ +      rw [hss] at hm2
+│ +      grind
+│ +
+│ +def lawLowNC (s t : K) : List (Pt K) :=
+│ +  [((s + 1) * t / 2, -((s - 1) / 2)), ((s - 1) * t / 2, (s + 1) / 2)]
+│ +
+│ +theorem lawLowNC_isLaw (s t : K) (hs : s ^ 2 = 5) (hpos : 0 < s)
+│ +    (hst : s * t = 1) (htpos : 0 < t) : IsLaw (lawLowNC s t) := by
+│ +  have hb := bounds_sq_five s hs hpos
+│ +  have hspos : 0 ≤ s := by grind
+│ +  constructor
+│ +  · intro p hp
+│ +    simp only [lawLowNC, List.mem_cons, List.not_mem_nil, or_false] at hp
+│ +    rcases hp with h | h
+│ +    · rw [h]
+│ +      have hn : 0 < (s + 1) * t / 2 := by
+│ +        have h1 : 0 < s + 1 := by grind
+│ +        have h2 : 0 < (s + 1) * t := OrderedRing.mul_pos h1 htpos
+│ +        -- /2
+│ +        have h3 : 0 < (2 : K) := by grind
+│ +        -- use div = mul inv? avoid: maybe grind knows div positivity? 
+│ +        grind
+│ +      grind
+│ +    · rw [h]
+│ +      have hn : 0 < (s - 1) * t / 2 := by
+│ +        have h1 : 0 < s - 1 := by grind
+│ +        have h2 : 0 < (s - 1) * t := OrderedRing.mul_pos h1 htpos
+│ +        have h3 : 0 < (2 : K) := by grind
+│ +        grind
+│ +      grind
+│ +  constructor
+│ +  · intro p hp
+│ +    simp only [lawLowNC, List.mem_cons, List.not_mem_nil, or_false] at hp
+│ +    rcases hp with h | h
+│ +    · rw [h]
+│ +      constructor <;> grind
+│ +    · rw [h]
+│ +      constructor <;> grind
+│ +  · unfold lawLowNC mom
+│ +    simp only [List.map_cons, List.map_nil, sumL]
+│ +    grind
+│ +
+│ +theorem lawLowNC_moments (s t : K) (hs : s ^ 2 = 5)
+│ +    (hst : s * t = 1) :
+│ +    mom (lawLowNC s t) 0 = 1 ∧ mom (lawLowNC s t) 1 = 0 ∧ mom (lawLowNC s t) 2 = 1
+│ +      ∧ mom (lawLowNC s t) 3 = 1 ∧ mom (lawLowNC s t) 4 = 2 := by
+│ +  unfold lawLowNC mom
+│ … omitted 6 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/lpi190_deepseek_frontier_trial/work/probe16.lean
+│ @@ -24,7 +24,7 @@
+│        rw [hss] at hm2
+│        grind
+│      · grind
+│ -  · by_cases hle : s ≤ 3
+│ +  · by_cases hle : s < 3
+│      · exact hle
+│      · have h3 : 3 ≤ s := by grind
+│        have hm := OrderedRing.mul_le_mul_of_nonneg_left h3 hposle
+│ scratch/lpi190_deepseek_frontier_trial/work/probe17.lean
+│ @@ -0,0 +1,79 @@
+│ +import Sym2CubicHankel.HankelMomentCone
+│ +
+│ +open Lean.Grind Std
+│ +open Sym2CubicHankel
+│ +
+│ +namespace Probe17
+│ +
+│ +set_option maxHeartbeats 2000000
+│ +
+│ +section BoundaryCM
+│ +
+│ +variable {K : Type} [Field K] [LE K] [LT K] [LawfulOrderLT K] [IsLinearOrder K] [OrderedRing K]
+│ +
+│ +theorem bounds_sq_41_4 (s : K) (hs : s ^ 2 = 41 / 4) (hpos : 0 < s) :
+│ +    (3 : K) / 2 < s ∧ s < 7 / 2 := by
+│ +  have hposle : 0 ≤ s := by grind
+│ +  have hss : s * s = 41 / 4 := by
+│ +    have := pow2_eq s
+│ +    rw [this] at hs
+│ +    exact hs
+│ +  constructor
+│ +  · by_cases hle : s ≤ 3 / 2
+│ +    · have h1 := OrderedRing.mul_le_mul_of_nonneg_left hle hposle
+│ +      have h2 := OrderedRing.mul_le_mul_of_nonneg_left hle (show (0 : K) ≤ 3 / 2 by grind)
+│ +      grind
+│ +    · grind
+│ +  · by_cases hlt : s < 7 / 2
+│ +    · exact hlt
+│ +    · have hge : 7 / 2 ≤ s := by grind
+│ +      have h1 := OrderedRing.mul_le_mul_of_nonneg_left hge hposle
+│ +      grind
+│ +
+│ +def lawLowCM (s t : K) : List (Pt K) :=
+│ +  [((s + 3 / 2) * t / 2, -((s - 3 / 2) / 2)), ((s - 3 / 2) * t / 2, (s + 3 / 2) / 2)]
+│ +
+│ +theorem lawLowCM_isLaw (s t : K) (hs : s ^ 2 = 41 / 4) (hpos : 0 < s)
+│ +    (hst : s * t = 1) (htpos : 0 < t) : IsLaw (lawLowCM s t) := by
+│ +  have hb := bounds_sq_41_4 s hs hpos
+│ +  constructor
+│ +  · intro p hp
+│ +    simp only [lawLowCM, List.mem_cons, List.not_mem_nil, or_false] at hp
+│ +    rcases hp with h | h
+│ +    · rw [h]
+│ +      have hn : 0 < (s + 3 / 2) * t / 2 := by
+│ +        have h1 : 0 < s + 3 / 2 := by grind
+│ +        have h2 : 0 < (s + 3 / 2) * t := OrderedRing.mul_pos h1 htpos
+│ +        have h3 : 0 < (2 : K) := by grind
+│ +        grind
+│ +      grind
+│ +    · rw [h]
+│ +      have hn : 0 < (s - 3 / 2) * t / 2 := by
+│ +        have h1 : 0 < s - 3 / 2 := by grind
+│ +        have h2 : 0 < (s - 3 / 2) * t := OrderedRing.mul_pos h1 htpos
+│ +        have h3 : 0 < (2 : K) := by grind
+│ +        grind
+│ +      grind
+│ +  constructor
+│ +  · intro p hp
+│ +    simp only [lawLowCM, List.mem_cons, List.not_mem_nil, or_false] at hp
+│ +    rcases hp with h | h
+│ +    · rw [h]
+│ +      constructor <;> grind
+│ +    · rw [h]
+│ +      constructor <;> grind
+│ +  · unfold lawLowCM mom
+│ +    simp only [List.map_cons, List.map_nil, sumL]
+│ +    grind
+│ +
+│ +theorem lawLowCM_moments (s t : K) (hs : s ^ 2 = 41 / 4)
+│ +    (hst : s * t = 1) :
+│ +    mom (lawLowCM s t) 0 = 1 ∧ mom (lawLowCM s t) 1 = 0 ∧ mom (lawLowCM s t) 2 = 2
+│ +      ∧ mom (lawLowCM s t) 3 = 3 ∧ mom (lawLowCM s t) 4 = 17 / 2 := by
+│ +  unfold lawLowCM mom
+│ +  simp only [List.map_cons, List.map_nil, sumL]
+│ +  grind
+│ +
+│ +end BoundaryCM
+│ +
+│ … omitted 1 diff line(s) across 1 additional file(s)/section(s)
+I hit the tool-call iteration cap before completing the full trial. Here is the accurate status.
+
+Completed
+- Read the shootout receipt, prior `Sym^2 E` PR body, and prior stage verification report.
+- Built a working Pure-`Init` Lean 4.36.0 package skeleton at:
+  `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/pr_stage/pr_math0_sym2_cubic_hankel_key/pkg/`
+  with `lakefile.toml`, `lake-manifest.json`, `lean-toolchain`, `.gitignore`, and root module `Sym2CubicHankel.lean`.
+- Implemented and kernel-built `Sym2CubicHankel/HankelMomentCone.lean` (`lake build` RC=0, warnings-as-errors enabled):
+  - Generic ordered-field finite atomic laws on `[-1,3]`, sum-of-squares functionals `q2`/`q3`, boundary form `boxQ`, shifted forms `lowQ`/`upQ`.
+  - Proved positivity and exact expansions for all of them.
+  - Proved `det1_nonneg`, `boxA_nonneg`, `box_discriminant`, `m4_lower_bound`, `m4_upper_bound`.
+  - Proved exact sharp intervals: non-CM `(0,1,1)` gives `2 ≤ m4 ≤ 9/2`; CM `(0,2,3)` gives `17/2 ≤ m4 ≤ 11`.
+  - Proved `(0,2,2)` forces `m4 = 6`, hence `(0,2,2,7)` is infeasible.
+  - Proved rational atomic witnesses `wNCUpper`, `wCMUpper`, `wSTLaw` and sharp upper-endpoint attainability.
+- Separately compiled (in scratch probes, not yet merged into the package) the generic lower-boundary two-atom witnesses:
+  - non-CM `s^2 = 5`, `s*t = 1`, law realizing `(1,0,1,1,2)`;
+  - CM `s^2 = 41/4`, `s*t = 1`, law realizing `(1,0,2,3,17/2)`.
+  Both probe files compiled RC=0.
+
+Not completed
+- `CubicSkewSeparator.lean` and `HigherSymPowers.lean` are not yet written.
+- `verify_sym_cubic_hankel.py` is not yet written or run under `3x R4`.
+- `lake clean && lake build --wfail`, axiom audit, and `leanchecker -v/--fresh` on all root modules are not yet run for the package.
+- Step 0 atlas subsection was not appended.
+- `math0` repo was not cloned/staged/committed.
+- Final receipt `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi190_deepseek_frontier_trial/RECEIPT_FRONTIER_TRIAL.md` was not written.
+
+The main compiled artifact so far is:
+`[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/pr_stage/pr_math0_sym2_cubic_hankel_key/pkg/Sym2CubicHankel/HankelMomentCone.lean`
+
+I cannot claim the requested frontier trial receipt or commit exists.
+
+session_id: local-cadeef2d26c78e16f36e48a6e87a142f60464cc8ba01cca6380a76f6a6b1f172

@@ -1,0 +1,23 @@
+# Limitations & Honest Epistemic Boundaries (`LIMITATIONS.md`)
+
+This document states strictly what `right2solve-adversarial-chain` **does NOT prove**, separates formal theorems from numerical/simulation cross-checks, and documents all real-vs-metaphor boundaries.
+
+## 1. Explicit Non-Claims (What We Do NOT Prove)
+1. **Zero Mega-Atlas Grand Conjectures Retired (`0 / 2,000`):** We do not claim to solve the Riemann Hypothesis, P vs NP, Navier–Stokes, Birch–Swinnerton-Dyer, or any Millennium Prize Problem.
+2. **Open Global Lower Bounds in LTS `/api/physics` Remain Open:**
+   - For `two-ququint-maximal-stabilizer-entropy`, we formally prove that the entangled cubic-norm Alltop state $\psi(x_1, x_2) = \frac{1}{5}\omega^{x_1^3 + x_1 x_2^2}$ achieves **exact** stabilizer purity $P(\psi) = 49/625$ (via non-degeneracy of $\det(H_u) \equiv 2(u_1^2 - 2u_2^2) \pmod 5$) and strictly beats the product cubic state ($81/625$) while exceeding the universal Cauchy–Schwarz/Welch floor $1/13$. We do **NOT** prove that $P(\psi) \ge 49/625$ holds globally over all normalized $\psi \in \mathbb{C}^{25}$.
+   - For `three-qubit-magic-purity-threshold`, we formally prove the cardinality $|\mathcal{S}_3| = 1080$ and exact Hilbert–Schmidt purity-inradius identity $\operatorname{Tr}((\rho - I_8/8)^2) = 1/120 \iff \operatorname{Tr}(\rho^2) = 2/15$, and verify concrete Pauli-stabilizer vertices via Moonlab/QGTL. We do **NOT** prove the open convex-hull inclusion conjecture $\operatorname{Tr}(\rho^2) \le 2/15 \implies \rho \in \mathrm{STAB}_3$.
+3. **Link 3 `d = 4` Scope Boundary:** Our sharp $P_8$ realizability and $P_9$ impossibility theorems hold inside the finite symmetric group $S_4 \subset O(4) \subset U(4)$ (0/1 permutation matrices). Continuous $U(4)$ admits a strictly larger family of orthogonal matrix representations; we do not claim $P_9$ is impossible in all of $U(4)$.
+4. **Link 2 Status Relative to LTS `PR #35899`:** LTS `PR #35899` (`arxiv-2202.11520`) is a **valid** single-point refutation of CKOS Conjecture 1 at $q = 2$. We do NOT misclassify `PR #35899` as broken; our contribution is an analytic continuum refutation covering **all** $q \in \mathbb{R} \setminus \{0, 1\}$, sharp rank-1 / $n=2$ boundary proofs, and an ~80% shorter `[shorten]` proof.
+5. **Honest Valid-Control Audits:** `mo-309804`, `mo-499788`, and `wpc-barendregt-geuvers-klop` (`kind=known`) were audited as negative/valid controls and are explicitly NOT flagged as LTS errata.
+6. **No External Submissions Sent Automatically:** Because the local `gh` CLI token is expired and the dedicated `Right2Solve` GitHub account has not yet been created by the author, all `outreach/` review reports, `[shorten]` PRs, patches, and author letters are frozen as **ready-to-submit local artifacts**. Nothing has been silently posted or emailed.
+
+## 2. Real vs. Metaphor & Trust-Base Separation
+- **Formal Trust Base (Tier 1):** Lean 4.35.0 kernel + 5 independent checkers (`leanchecker --fresh`, `leanchecker-paranoid --fresh`, `nanoda_bin`, `con-leche --verified`, `con-ron --verified`), zero Mathlib, zero `Classical.choice`, zero `native_decide`.
+- **Tsotchke `quantum_rng` is Classical, NOT Quantum Hardware:** Despite upstream constant names (`QRNG_PLANCK`, `QRNG_HEISENBERG`, `hadamard_mix`), `quantum_rng` is a deterministic 64-bit classical integer mixer. Every artifact labels it explicitly as `classical_prng_control_not_quantum_hardware`.
+- **Moonlab WASM & QGTL are Classical Floating-Point Simulations:** They execute IEEE-754 float64 statevector and projective-geometry computations on a classical CPU and sit strictly outside the Lean formal trust base (`numerical_approximation`).
+- **Eshkol AD Engine:** Used strictly as an independent native-AD differential cross-check (`oracles/eshkol/verify_chain.esk`); Eshkol's HoTT surface does not discharge Lean-equivalent type-level proofs, so it is Tier 2/3 evidence only.
+- **Forensic Snapshot Volatility:** Live metrics from `lefttosolve.com`, `wiki.lefttosolve.com`, and `open-math-agents` reflect exact state captured on `2026-12-07` (`HEAD dc3db4bb831e248f19e130880253a390397d73d1`); upstream pages or PR queues may change subsequently.
+
+## 3. Transparent AI-Assistance Disclosure
+Portions of proof engineering, polyglot oracle implementation, forensic data extraction, and LaTeX typesetting were produced in collaboration with AI coding assistants under Alexander Stephen Donahue's direction. All formal claims are mechanically checked by six independent Lean 4.35.0 kernels with zero `Classical.choice` and zero `sorry`, and all numerical claims are cross-checked by compiled polyglot oracles and live API receipts; full authorial responsibility rests with Alexander Stephen Donahue.

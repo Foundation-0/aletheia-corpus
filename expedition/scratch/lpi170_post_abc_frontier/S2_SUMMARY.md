@@ -1,0 +1,25 @@
+# S2 Summary — Signed-Defect Curvature–Rigidity Calculus
+
+- **Artifact:** `SignedDefectCalculus.lean`, 37 theorems, Lean 4.36.0 core only (no Mathlib).
+- **Checks:** 0 errors/warnings; `leanchecker -v` exit 0; 0 forbidden tokens; all `#print axioms` ⊆ `[propext, Classical.choice, Quot.sound]`.
+- **Model:** `V = ℤ×ℤ`, `Q_σ(u) = u₁² + σu₂²` (σ>0 Hilbert, σ<0 Krein); CAT(0) defect `Φ = m₄ − 2a − 2b + c`; signed ledgers `List ℤ`; isometric readout `FullNorm σ f`.
+- **Rigidity / exact cancellation**
+  - T1 `flat_rigidity`: midpoint defect is 0 in every signature.
+  - T3 `cat0_conserved_flat`: all `Φ ≤ 0` and `ΣΦ = 0` ⇒ every `Φ = 0`.
+  - T4 `defect_balanced_by_opposing_flux`: `ΣΔ⁺ = ΣΔ⁻`, each negative defect ≤ total positive flux.
+  - T5 `closed_monotone_loop_rigid`: closed loop + monotone readout ⇒ all increments 0.
+- **Counterexamples (Hilbert positivity fails, signed rigidity holds)**
+  - T11: `Q₋₁(1,1)=0`, `Q₋₁(0,1)<0`, yet defect ≡ 0.
+  - T12/T13: tripod has `Φ=−8`, Gram energy `−6`; no realisation in any `(ℤ², Q_σ≥0)`; forces ≥ 8 positive flux in a conserved ledger.
+  - T14: Pell boost orbit keeps `Q₋₂ = 1` exactly while `Q₁ ≥ n+1`.
+- **Composition / scale**
+  - T6 `ratio_scale_invariant`, `cat0_sign_scale_invariant`: scale-free readout and CAT(0) sign.
+  - T7 `FullNorm.comp`, T8 `FullNorm.chain_eq`: readouts compose and transport the current exactly.
+  - T9 `boost_comp_braid`: Brahmagupta composition, commutation, multiplicative norm.
+  - T10 `glue_stable`: conserved CAT(0) ledgers glue, exchange-invariant, still flat.
+- **Caveats**
+  - Bridge to DAZE / continuum / CatZero is by statement shape only (N1); nothing is imported.
+  - `signedDefect` is not in `DazeConservedCurrent.lean`; `HasFullNorm` was not located (search timed out).
+  - "Braid" = exchange law only (no Yang–Baxter); 2-dim integer model; no analytic `dμ/μ`, no ζ/RH/abc claim (N2).
+  - 15 of 17 printed axiom sets equal the three standard axioms; "strictly subset" holds for only two.
+- Full detail: `S2_SIGNED_DEFECT_REPORT.md`.

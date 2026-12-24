@@ -1,0 +1,30 @@
+# Aletheia repo delta — Foundation-0/aletheia vs live plugin (2026-12-15)
+Method: gh/clone blocked (sandbox bwrap unavailable, escalation denied); used public GitHub API/UI unauthenticated. No clone created, nothing modified.
+## main HEAD (latest 5, all 2026-12-13)
+304cdf9c4a3 Merge #138 feat/study-rlvr-info-bounds | b47cbd2cb6b Merge #155 feat/sop28-tangential-aperture-k12
+569cd95cebe Merge #149 bayan/clever-cannon-o3i60c | 805c3c7bd1e Merge #146 feat/cs33-cs34-cite-audit | f881b4014e1 Merge #152 feat/evidence-track-s20d-claim-witness-tomography
+## Open PRs (9; all "changes requested", latest round 2026-12-13; CI = check-runs on current head SHA, all success, none pending)
+#153 "feat(gates): add fail-closed MIT/Apache-2.0 license gate and Pure-Init Lean 4 AST non-vacuity classifier" — feat/lean-nonvacuous-license-gate; opened Dec 7; upd 2026-12-13T15:56:05Z; CI 15/15 success; review: changes requested Dec 13
+#150 "docs(evidence): clarify Track S91 sin 1 deg rational cubic label and Track S119 same-class 2I commutator scope" — fix/issue39-s91-sin1-and-s119-scope; opened Dec 6; upd 2026-12-13T06:52:24Z; CI 16/16 success (head 319cd6ae); review: changes requested Dec 13
+#145 "domains: history of science and transmitted sources, with a Law 2b demo" — domain/history-of-science; opened Dec 4 (needs decision); upd 2026-12-13T15:55:54Z; CI 15/15 success; review: changes requested Dec 13
+#139 "feat(studies): add incremental Z-set, CoC differential kernel, -4/3 TB-SDA counterterm, and LDLT/BF16/Freivalds verification gates" — feat/study-zset-coc-tbsda-audits; opened Nov 29; upd 2026-12-13T15:55:14Z; CI 18/18 success; review: changes requested Nov 30 + Dec 13
+#131 "feat(study): add EXP-Q42b prior-tilt and EXP-Q42c reciprocity-gate operators" — feat/study-wave21-exact-operators; opened Nov 26; upd 2026-12-13T15:55:05Z; CI 15/15 success; review: changes requested Nov 28 + Dec 13
+#130 "feat(context-hygiene): add CS-26 context lifecycle & cold-cache hygiene audit" — feat/context-lifecycle-and-cache-hygiene; opened Nov 26 (needs decision); upd 2026-12-13T15:56:36Z; CI 15/15 success; review: changes requested Nov 28 + Dec 13
+#109 "feat(evidence): add Track S110 Geosphere-Net 42-run sm_86 operator isolation & LOSO evaluation" — feat/evidence-track-s110-geosphere-net; opened Nov 25; upd 2026-12-13T15:54:56Z; CI 15/15 success; review: changes requested Nov 25/26 + Dec 13
+#107 "evidence(s109): minimal-medium zero-language core & geodynamic TerraCore RTX 3080 eval (PREREG-S109 + Amendments 1-3)" — feat/evidence-track-s109-minimal-medium-terracore; opened Nov 25; upd 2026-12-13T15:54:35Z; CI 15/15 success; review: changes requested Nov 25/26 + Dec 13
+#96 "evidence(s105): Track S105 — Dual Chow Matroid Tomography & 18.06x Smaller Affine Gabidulin Family (24 Lean 4.36.0 theorems)" — feat/evidence-track-s105-dual-chow-matroid; opened Nov 25; upd 2026-12-13T15:54:23Z; CI 13/13 success; review: changes requested Nov 25 + Dec 13
+Recent non-main branches: fix/issue39-s91-sin1-and-s119-scope (Dec 13, #150), feat/sop28-tangential-aperture-k12 (Dec 12, merged #155, branch remains), feat/lean-nonvacuous-license-gate (Dec 7, #153), domain/history-of-science (Dec 4, #145); Dec 5-6 branches already merged (#146/#149/#151/#152).
+## Repo plugin mirror on main: adapters/antigravity/aletheia-research/ — only 4 files
+plugin.json (286B, stale description, no logo) | rules/AGENTS.md only (3,373B, 5 Laws only; live adds Mandatory SOPs §6+)
+skills/aletheia-research/SKILL.md (6,332B) STALE vs live: repo lists CS-01..CS-14 / 10 Gates / R1–R7; live adds R4_AST_LEAN_HYGIENE + RETRODICTIVE_RECURSIVE_WHY (SOP-27/CS-37) + TANGENTIAL_APERTURE_PROTOCOL (SOP-28/K-12) refs, CLI §3, and SOP §§4-25 (post-compaction re-anchor through SOP-28).
+skills/aletheia-research/references/QUICK_REFERENCE.md (7,653B) STALE vs live: repo §3 stops at CS-01..CS-12; live extends to CS-37 (SOP-26/K-11, SOP-27) and adds §§5-11 (operator calculus, SOP-11 external-CLI peers, SOP-24 apros gate, SOP-23, SOP-20 pools). No scripts/, hooks/, hooks.json, profiles/, data/ in mirror.
+## Live plugin files missing from main AND all 9 open PRs (candidate filenames absent in every PR page/body)
+scripts/ (13): portal_repo_excavate.py (K-11b), repo_rate_limit_guard.py (K-13), select_pareto_model.py, ext_worker_run.py, epistemic_health_check.py, sop26_oversight_guard.py, sop12_guard.py, post_compaction_reanchor.py, reanchor_receipt.py, worker_profile_loader.py, kaizen_session_scanner.py, host_resource_guard.py, crystal_formula_check.py
+hooks/: hygiene_core.py, hygiene_policy.json, HYGIENE.md, context_hygiene_pre.py, context_hygiene_post.py, context_hygiene_reset.py, deterministic_safety_pre.py, lean_stop_guard.py; plus hooks.json (wires reanchor, context hygiene, SOP-12 guard, deterministic + Lean stop guards)
+rules/: lean_guard.md, modal_guard.md, external_writing_guard.md (AGENTS.md stale, see above)
+references/: METHODOLOGY.md, THEORY.md (plugin copy), portal-swarm-protocol.md, R4_AST_LEAN_HYGIENE.md, RETRODICTIVE_RECURSIVE_WHY.md, COGNITIVE_DIVERSITY_PROTOCOL.md, TANGENTIAL_APERTURE_PROTOCOL.md, KAIZEN_HEURISTICS_C65_DEC15.md
+profiles/ (12 + README): thin-worker, council-router, verifier, cartographer, shipper, probe, kaizen-optimizer, corpus-compiler, scout, engineer, kaizen-weaver, kaizen-core
+data/: model_pareto_db.json (updated 2026-12-13), devin_ro_config.json. backups/ under live plugin excluded from sync scope.
+SOP-28/K-12 nuance: merged to main Dec 12-13 via #155 as repo package (aletheia/tangential_aperture.py, spec/proposals/TANGENTIAL_APERTURE_PROTOCOL.md, studies/aletheia_sop28_formal/, tests/test_sop28_tangential_aperture_r5.py) — not in plugin mirror; live references/ copy still missing there.
+## Verdict
+No open PR carries the plugin sync (#130 CS-26 context-hygiene is a repo audit, not hooks/ mirror). A fresh consolidated sync PR is needed: mirror live scripts/, hooks/ + hooks.json, rules/, references/, profiles/, data/, and refresh plugin.json/AGENTS.md/SKILL.md/QUICK_REFERENCE.md under adapters/antigravity/aletheia-research/.

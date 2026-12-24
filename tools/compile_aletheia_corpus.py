@@ -17,28 +17,43 @@ Hygiene invariants (Aletheia v2.0.0):
   - Mandatory GitHub Push Protection secret scrubbing + independent post-scrub scan
   - Strict < 95 MiB per-file ceiling (deterministic newline-aligned sharding above 90 MiB)
   - Strict exclusion of VCS metadata, build caches, venvs, third-party clones, and ELF/object binaries
+
+Incremental sync (default) and its trust boundary:
+  - A cache hit needs an unchanged source (path, size, mtime_ns, ctime_ns, or content digest), an unchanged
+    destination (size, mtime_ns, ctime_ns, mode), an unchanged compiler, and a recorded clean secret scan.
+    Everything else is re-read, re-scrubbed, written, read back, and independently re-scanned.
+  - Every file under a managed directory that the current rules did not plan is deleted on every build.
+  - `SHA256SUMS` is removed when a build starts and written last, so an interrupted build never verifies.
+  - `--verify-only` trusts recorded scans for files whose stat is unchanged (plus a rotating full-byte
+    sample). `--full-verify` and `--full-rebuild` trust nothing and read every byte.
 """
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import Future, ProcessPoolExecutor
 from dataclasses import dataclass
+import functools
 import hashlib
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import re
 import shutil
+import sqlite3
 import stat
 import subprocess
 import sys
 import tempfile
-from typing import Any
+import time
+from typing import Any, Iterator
 
 SCHEMA_VERSION = "aletheia.corpus_manifest.v1"
 SCRUB_RECEIPT_SCHEMA = "aletheia.secret_scrub_receipt.v1"
 PUBLISH_INDEX_SCHEMA = "aletheia.publish_branches_index.v1"
 
 SHARD_THRESHOLD_BYTES = 90 * 1024 * 1024  # 90 MiB
+TRANSCRIPT_SHARD_THRESHOLD_BYTES = 44 * 1024 * 1024  # 44 MiB (<50 MB GitHub warning)
 HARD_MAX_FILE_BYTES = 95 * 1024 * 1024    # 95 MiB (GitHub hard limit is 100 MiB)
 
 COORDINATOR_CID = "e0430754-5639-4194-91e2-3172eb96863c"
@@ -74,10 +89,19 @@ CORE_AGENTS: tuple[tuple[str, str], ...] = (
 
 EXCLUDED_DIR_NAMES: frozenset[str] = frozenset({
     ".git",
+    ".ssh",
     ".lake",
+    ".cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    "cache-ruff",
+    "ruff-corrected",
+    "ruff-initial",
     "node_modules",
     "__pycache__",
     ".venv",
+    "venv",
+    "graph-env",
     "target",
     "repos",
     "private-publish",
@@ -115,6 +139,14 @@ _PRIV_TOK_ET = "et" + "h0s"
 _PRIV_TOK_MLX = "moissanite-" + "labs/mlx"
 _PRIV_TOK_HC = "moissanite-" + "labs/hillclimb"
 _PRIV_TOK_TD = "tissue-" + "dielectrics"
+_PRIV_TOK_BQE = "blueprint-" + "quote-engine"
+_PRIV_TOK_DEF_REPO = "ahrazzle/" + "definiton"
+_PRIV_TOK_DEF_REPO2 = "ahrazzle/" + "definition"
+_PRIV_TOK_DEF_REPO3 = "foundation-0/" + "definition"
+_PRIV_TOK_DEF_REPO4 = "foundation-0/" + "definiton"
+_PRIV_TOK_DEF_DIR = "definition_" + "soft_pp"
+_PRIV_TOK_DEF_TMP = "/tmp/" + _PRIV_TOK_DEF_DIR
+_PRIV_TOK_DEF_PROJ = "Projects/" + "definition"
 
 PRIVATE_ISOLATION_PATH_TOKENS: tuple[str, ...] = (
     "private-publish",
@@ -122,6 +154,7 @@ PRIVATE_ISOLATION_PATH_TOKENS: tuple[str, ...] = (
     _PRIV_TOK_AS,
     _PRIV_TOK_ST,
     _PRIV_TOK_ET,
+    _PRIV_TOK_DEF_DIR,
 )
 
 PRIVATE_ISOLATION_REMOTE_TOKENS: tuple[str, ...] = (
@@ -132,6 +165,11 @@ PRIVATE_ISOLATION_REMOTE_TOKENS: tuple[str, ...] = (
     _PRIV_TOK_MLX,
     _PRIV_TOK_HC,
     _PRIV_TOK_TD,
+    _PRIV_TOK_BQE,
+    _PRIV_TOK_DEF_REPO,
+    _PRIV_TOK_DEF_REPO2,
+    _PRIV_TOK_DEF_REPO3,
+    _PRIV_TOK_DEF_REPO4,
 )
 
 EXCLUDED_FILE_SUFFIXES: tuple[str, ...] = (
@@ -212,6 +250,7 @@ EXCLUDED_SECRET_FILENAMES: frozenset[str] = frozenset({
     ".pypirc",
 })
 EXCLUDED_SECRET_SUFFIXES: tuple[str, ...] = (
+    ".env",
     ".key",
     ".secret",
     ".pem",
@@ -241,15 +280,87 @@ _PEER_GDOC_ID = "1muRCNzZ" + "95c0DDZ0Zf_YacOT4HgqY3I4Ghsc48jjMMKw"
 _PEER_DOC_TITLE = "Mapping " + "Superposition, Concept Circuits, and Session Dynamics"
 EXCLUDED_NESTED_DIRS: dict[str, frozenset[str]] = {
     "expedition/scratch": frozenset({
+        "alphaxiv_extracts_dec10",
         "cluster_a_cache",
         "eka1_adapter",
         "eqb_tmp",
+        "eriksson_mit_cache",
         "fv_codegen_raw",
+        "gi4_wishart_cert_lean",
+        "gsi_dec08_repos",
+        "halo_3seed_results_dec08",
+        "halo_final_sprint",
+        "halo_hf_space_stage",
+        "halo_trajectories_stage",
         "hbri_lean4",
         "live_halo_flagship_v5",
         "live_track2b_v5",
+        "ml_flagship_run",
+        "org_triage",
         "platos_key_excavation",
+        "plugin_backups_sop27",
+        "pulse2_texts",
+        "pulse4_texts",
         "soko_packed24_transfer",
+        "logs",
+        "wc_wave_dec11",
+        "pub_fibral_w3h",
+        "pub_ground0_wave2",
+        "pub_ground0_wave3",
+        "pub_pcwsc_w3r",
+        "pub_silikernels_w3i",
+        "pub_siliquant_w3t",
+        "pub_venturi_w3l",
+        "pub_verge_w3m",
+        "fibral-rigidity-dec11-8546f4b2b1ad",
+        "lpi304_fast_witt_rank",
+        # Cycle 132 air-gap exclusions (Waves 23-24 core-repo dirs).
+        "def_astra_verify",
+        "def_audit_mistral5flash",
+        "def_core_neon",
+        "def_reorg_helium",
+        "def_wave24",
+        "def_wave25",
+    }),
+    "expedition/cockpit-native": frozenset({
+        "build",
+        "build-tests",
+    }),
+    "expedition/scratch/portal_rattle": frozenset({
+        "cargo_home",
+    }),
+    "expedition/scratch/strike_b_zeta_delsarte": frozenset({
+        ".build",
+    }),
+    "expedition/scratch/strike_b_zeta_delsarte/live": frozenset({
+        "clean",
+        "clean-public.7lDO",
+    }),
+    "expedition/scratch/overnight_wave_dec24/wave1b_silicon_wsp": frozenset({
+        ".sources",
+    }),
+    "expedition/scratch/overnight_wave_dec24/wave1a_math_agentfound": frozenset({
+        ".work",
+    }),
+    "expedition/scratch/overnight_wave_dec24/strike2b_lop3_architecture/round2_gpu_out": frozenset({
+        "data",
+    }),
+    "expedition/scratch/overnight_wave_dec24/strike2b_lop3_architecture/round2_gpu_out/width40": frozenset({
+        "data",
+    }),
+    "expedition/scratch/morning_wave_dec24": frozenset({
+        "backups_hy41",
+    }),
+    "expedition/scratch/portal_sweep_dec23_b": frozenset({
+        "mlc_zenodo",
+    }),
+    "expedition/scratch/lpi302_math_repos_sweep": frozenset({
+        "audit_616",
+        "audit_642",
+        "audit_abc",
+    }),
+    "expedition/scratch/lpi297_1337_solved_conjectures": frozenset({
+        "repo",
     }),
     "expedition/scratch/formal_papers_work": frozenset({
         "daVinci-prover",
@@ -260,6 +371,7 @@ EXCLUDED_NESTED_DIRS: dict[str, frozenset[str]] = {
         "staged_phase2",
         "staged_phase2b",
         "staged_phase2b_w2",
+        "staged_tail_final",
     }),
     "expedition/scratch/meta_wave2_synth/staged": frozenset({
         "archive_r6_canary",
@@ -279,9 +391,10 @@ EXCLUDED_NESTED_DIRS: dict[str, frozenset[str]] = {
     "expedition/scratch/portals_gw_qhw/p537": frozenset({
         "repo",
     }),
-    "expedition/studies": frozenset({
-        "eriksson-nonvacuous-filter",
+    "expedition/scratch/lpi296_cale_bookmark_core": frozenset({
+        "cale_repo",
     }),
+    "expedition/studies": frozenset(),
 }
 EXCLUDED_CORPUS_FILENAMES: frozenset[str] = frozenset({
     f"PORTAL_{_PEER_NUM}_PEER_GDOC.md",
@@ -306,8 +419,180 @@ EXCLUDED_CORPUS_FILENAMES: frozenset[str] = frozenset({
     _EXP_RECON_REPORT,
     "sgq4_v2_live_h200_r4_stdout.json",
     "sgq4_v2_live_h200_r4_stderr.log",
+    "modal_run_halo_3seed_dec08.py",
+    "HALO_TRANSFER_PLAYBOOK_INDEX.md",
+    "BRIEF_cleanroom_c11_port.md",
+    "BRIEF_cleanroom_gpu_port.md",
+    "BRIEF_braid_engine_architect.md",
+    "BRIEF_core_init_architect.md",
+    "BRIEF_triad_fusion_excavator.md",
+    "BRIEF_infra_daytona_wc_space.md",
+    "GI4_WISHART_CERT_V131_DEC10.json",
+    "devin_swe21_gemma4_kernels.md",
+    "sili_vertical_prepub_backup.bundle",
+    "FINDINGS_ASTRA_W3A_HALO_REMEDIATION_DEC11.md",
+    "FINDINGS_ASTRA_HALO_DEEP_OPT_DEC12.md",
+    "FINDINGS_HALO_CUTOVER_RECEIPT_DEC12.md",
+    "FINDINGS_HALO_FINAL_SPRINT_DEC12.md",
+    "FINDINGS_WC_CREDIT_SOP26_FIX_DEC11.md",
+    "FINDINGS_WC_HALO_READINESS_DEC12.md",
+    "FINDINGS_WC_MULTIMODAL_BURN_DEC11.md",
+    "FINDINGS_WC_SHOWCASE_PR5_FIX_DEC12.md",
+    "PROMPT_ASTRA_FRONTIER1_HALO_DEEP_OPT.md",
+    "BRIEF_HALO_FINAL_CUTOVER.md",
+    "BRIEF_halo_final_cutover.md",
+    "BRIEF_HALO_FINAL_SPRINT_EXECUTOR.md",
+    "BRIEF_WC_HALO_READINESS_AUDIT.md",
+    "BRIEF_WC_SHOWCASE_PR5_FIX.md",
+    "BRIEF_wc_credit_sop26_fix.md",
+    "BRIEF_wc_multimodal_burn.md",
+    "REPORT_ASTRA_W3A_HALO_REMEDIATION_DEC11.md",
+    "PROMPT_ASTRA_W3A_HALO_REMEDIATION.md",
+    "PROMPT_ASTRA_W2A_HALO_DEFECTS.md",
+    "HALO_BLOCKING_DEFECTS_REGISTER_DEC11.md",
+    "MINDMAP_EXECUTIVE_DATA_DEC11.json",
+    "executive_mindmap_dec11.html",
+    "pulse3_interpose_raw.json",
+    "pulse4_interpose_raw.json",
+    "CAELIS_ASTRA_NEIGHBORHOODS_C36_DEC12.json",
+    "INTERPOSE_C42_PORTALS_DEC12.json",
+    "astra_b21_pcwsc_robust_cut_rank_dec12.log",
+    "astra_b23_openai_verge_pressure_lp_dec12.log",
+    "astra_b24_openai_algo_phys_dec12.log",
+    "astra_b29_silikernels_h1neolzr7f_dec12.log",
+    "astra_b37_siliquant_wave6_braid_dec12.log",
+    "BRIEF_ASTRA_B24_OPENAI_ALGO_PHYS.md",
+    "LOG_SUBQ_SAVANT_4M_WEAVE_DEC13.log",
+    "LOG_CC_DEEPSEEK_SUBQ_S3_DEC13.log",
+    "LOG_MUSE_S1_BIRKHOFF_SCHUR_COHN_DEC13.log",
+    "LOG_SUBQ_CORPUS_4M_WHOLE_ARCHIVE_DEC13.log",
+    "FINDINGS_ASTRA_B24_OPENAI_ALGO_PHYS_DEC12.md",
+    "BRIEF_WC_SHOWCASE_FIX.md",
+    "FINDINGS_WC_SHOWCASE_FIX_DEC12.md",
+    "BRIEF_FLAGSHIP_HF_AND_CREDITS_CARBON.md",
+    "FINDINGS_FLAGSHIP_HF_CREDITS_CARBON_DEC12.md",
+    "INTERPOSE_LPI59_SLEEP_DEC13.json",
+    "LOG_MUSE_LPI57_1_HONE_DEC13.log",
+    "f0_sweep_it3_raw.json",
+    "f0_sweep_it9_raw.json",
+    "f0_sweep_it10_raw.json",
+    "f0_sweep_it11_raw.json",
+    "f0_sweep_it12_raw.json",
+    "f0_sweep_it13_raw.json",
+    "INTERPOSE_PEER_F0_RIGID_BI0_DEC13.json",
+    "bench_halo_schmitt_ha.py",
+    "FINDINGS_LPI61_CATALOG_WC9_DEC13.md",
+    "FINDINGS_WC_HOW_TO_SUBMIT_AUDIT_DEC13.md",
+    "FINDINGS_HALO_OPT_GEMMA_PROMOTE_DEC13.md",
+    "FINDINGS_APROSE_CORPUS_DIFF_DEC14.md",
+    "WEAVE_4M_A_GRAND_CONVERGENCE_DEC14.md",
+    "FINDINGS_EXP_POSTHALO_B1_BLUEPRINT_DEC14.md",
+    "FINDINGS_BLUEPRINT_SHOWCASE_DEC14.md",
+    "BRIEF_EXP_NEURIPS2026_SWEEP_1.md",
+    "INTERPOSE_C62_CAELIS_DEC14.json",
+    "INTERPOSE_C65_PORTALS_DEC15.json",
+    f"{_RECON_ORG[:4].capitalize()}{_RECON_ORG[4:].upper()}-Foundation__{_RECON_BENCH}-bench.json",
+    "pulse9_check_cor14.py",
+    "pulse9_core.txt",
+    "pulse9_deep.txt",
+    "pulse9_details.txt",
+    "pulse9_inspect.py",
+    "pulse9_inspect_receipts.py",
+    "pulse9_interpose_and_verify.py",
+    "pulse9_read_core.py",
+    "pulse9_read_deep.py",
+    "pulse9_read_details.py",
+    "pulse9_update_state.py",
+    # Cycle 126 exclusions: keep private Wave 18 drafts/logs & bulky third-party dumps out of public corpus.
+    "_".join(("DEF", "ROOT", "WAVE18", "WHY", "PEEL.md")),
+    "_".join(("BRIEF", "WAVE18", "DEF", "ROOT", "WHY", "PEEL.md")),
+    "PROMPT_LPI294_BAYT_PR42_PACKAGE.md",
+    "wave1a_lean.log",
+    "wave3b_qwen.log",
+    "wave3b_astra.log",
+    "bayt_pr42_stage.log",
+    "opus56_aletheia.log",
+    "astra_aletheia.log",
+    "weekfiles.tsv",
+    "topics.tsv",
+    "map.hits",
+    "local.hits",
+    "tf.whl",
+    "madhava_bench_asan",
+    "madhava_bench_opt",
+    "definition-root.md",
+    # Cycle 127 exclusions: keep private Wave 19 report & private-mention logs/dumps out of public corpus.
+    "_".join(("DEF", "ROOT", "WAVE19", "1337", "CHECK.md")),
+    "stage2b_transfer.log",
+    "stage2b_wrapup.log",
+    "git_log_all_stat.txt",
+    # Cycle 128 exclusions: logs containing private Wave 18-20 refs.
+    "astra_prs.log",
+    "astra_finish_push.log",
+    "vibe_repos_sweep.log",
+    # Cycle 134: permanently exclude coordinator task logs pointing at def_* dirs.
+    "task-80128.log",
+    "task-80211.log",
+    "task-80308.log",
 })
-EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({5681, 5684, 5786, 5787})
+EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({
+    5681, 5684, 5786, 5787,
+    7287, 7291, 7292, 7293, 7297, 7298,
+    7304, 7305, 7315, 7316, 7320, 7321,
+    7348, 7352,
+    7357, 7364, 7365,
+    7370, 7371, 7372, 7373, 7374, 7375, 7376,
+    7377, 7378, 7379, 7380, 7381, 7382, 7383,
+    7388, 7389, 7390,
+    7394, 7396, 7397, 7398, 7399,
+    7410, 7411, 7412, 7413, 7414, 7415, 7416, 7417, 7418, 7419,
+    7420, 7421, 7422, 7423, 7424, 7425, 7426, 7427,
+    7433, 7434, 7435, 7436, 7437, 7438, 7439, 7440, 7441, 7442,
+    7443, 7444, 7445, 7446,
+    7449, 7450, 7451, 7452, 7453, 7454, 7455,
+    7458,
+    7640,
+    7643, 7644, 7645, 7646,
+    7676, 7677, 7679, 7682,
+    8102, 8103,
+    8110, 8111,
+    8115, 8116,
+    8127, 8133,
+    8134, 8135,
+    # Cycle 132: Waves 23-24 core-repo board seqs.
+    8139, 8140,
+    8143, 8144, 8145, 8146,
+    # Cycle 133: Wave 25 core-repo board seqs.
+    8154, 8155,
+    # Cycle 134: core-repo-ref board seqs in overnight wave.
+    8166, 8168, 8172, 8173, 8174, 8175, 8176, 8177, 8178, 8179,
+    # Cycle 135: morning wave core-repo-ref board seqs.
+    8182, 8183, 8184, 8185, 8186, 8187,
+})
+EXCLUDED_BOARD_PRIVATE_HALO_CUTOFF_SEQ = 7240
+PRIVATE_WC_HALO_BOARD_TOKENS: tuple[str, ...] = (
+    "halo-private",
+    "wc-showcase",
+    "wc-opti",
+    "wc-spec",
+    "ft-gemma",
+    "ft-meta",
+    "ft-v131",
+    "opt-gemma",
+    "opt-meta",
+    "opt-inkling",
+    "opt-c11",
+    "opt-hf",
+    "opt-gpu-official",
+    "orthtriad-lora",
+    "halo_hf_space_stage",
+    "halo-orthtriad",
+    "deploy_space",
+    "halo-competition",
+    "final_review",
+    "muse-glimmer-30b-orthtriad",
+    "gemma-4-31b-it-orthtriad",
+)
 NO_BINARY_PDF_PORTAL_PREFIXES: tuple[str, ...] = (
     "expedition/scratch/wave22/portal_arxiv_2509_24372/",
     "expedition/scratch/wave22/portal_vixhal_baraiya/",
@@ -317,6 +602,8 @@ NO_BINARY_PDF_PORTAL_PREFIXES: tuple[str, ...] = (
     "expedition/scratch/portals_gw_qhw/",
     "expedition/scratch/portals_nedo_eriksson/",
     "expedition/scratch/portal_thomasse/",
+    "expedition/scratch/portal_sweep_dec23/",
+    "expedition/scratch/portal_sweep_dec23_b/",
     "expedition/portal_vixhal_baraiya/",
     "expedition/portal_riemann_rev/",
     "expedition/portal_a105720_maymin/",
@@ -358,6 +645,10 @@ class CorpusCompileError(RuntimeError):
         self.code = code
         self.message = message
         super().__init__(f"{code}: {message}")
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        # Two-argument constructor: needed to cross a process-pool boundary intact.
+        return (CorpusCompileError, (self.code, self.message))
 
 
 def require_ok(cond: bool, code: str, message: str) -> None:
@@ -425,6 +716,8 @@ def is_excluded_secret_filename(name: str) -> bool:
     low = name.lower()
     if low in EXCLUDED_SECRET_FILENAMES:
         return True
+    if low.startswith(("id_rsa", "id_ed25519", "id_ecdsa", "id_dsa")):
+        return True
     if low.startswith(".env."):
         return True
     if low.startswith("axiv") and low.endswith(".txt"):
@@ -467,8 +760,151 @@ def _is_forbidden_corpus_dir(cur_rel_dir: str, dirname: str) -> bool:
     )
 
 
+def _is_excluded_board_message(obj: Any) -> bool:
+    """Return True if a swarm board message must be excluded for privacy isolation."""
+    if not isinstance(obj, dict):
+        return False
+    seq = obj.get("seq")
+    if isinstance(seq, int):
+        if seq in EXCLUDED_BOARD_SEQS:
+            return True
+        if seq > EXCLUDED_BOARD_PRIVATE_HALO_CUTOFF_SEQ:
+            agent_low = str(obj.get("agent", "")).lower()
+            text_low = str(obj.get("text", "")).lstrip().lower()
+            if agent_low.startswith(("wc-", "halo-")) or text_low.startswith(("@wc-", "@halo-")):
+                return True
+            if seq > 7367 and agent_low == "coordinator":
+                if any(tok in text_low for tok in PRIVATE_WC_HALO_BOARD_TOKENS):
+                    return True
+    return False
+
+
 def _is_forbidden_corpus_file(rel_fn: str, fname: str) -> bool:
     """Return True if a compiled corpus file violates exclusion rules."""
+    if rel_fn in (
+        "expedition/scratch/lpi297_1337_solved_conjectures/pulls.json",
+        "expedition/scratch/lpi298_recent_math_solves/sweep.log",
+        # Cycle 132 air-gap exclusions (loose Wave 23-24 scripts/briefs, ELF, & core-repo-ref scratch files).
+        "expedition/scratch/BRIEF_def_wave24_converge.md",
+        "expedition/scratch/BRIEF_def-core-neon.md",
+        "expedition/scratch/BRIEF_def-reorg-helium.md",
+        "expedition/scratch/check_4_deletions.py",
+        "expedition/scratch/exact_loss_audit.py",
+        "expedition/scratch/check_def_md_diff.py",
+        "expedition/scratch/brief_astra_del.py",
+        "expedition/scratch/inspect_astra_decls.py",
+        "expedition/scratch/compare_cleanup.py",
+        "expedition/scratch/inspect_astra_diff.py",
+        "expedition/scratch/portal_sweep_dec23/PORTAL_CRYPTO_NOTES.md",
+        "expedition/scratch/portal_sweep_dec23/PORTAL_HEXAGON_AND_ZETA.md",
+        "expedition/scratch/portal_sweep_dec23/PROMPT_3PORTALS_MISTRAL5FLASH.md",
+        "expedition/scratch/portal_sweep_dec23/PROMPT_CRYPTO_NOTES.md",
+        "expedition/scratch/portal_sweep_dec23/PROMPT_HEXAGON_ZETA.md",
+        "expedition/scratch/portal_sweep_dec23/SUMMARY_CN.md",
+        "expedition/scratch/portal_sweep_dec23/mistral5_flash_portals.log",
+        "expedition/scratch/portal_sweep_dec23/vibe_crypto_notes.log",
+        "expedition/scratch/portal_sweep_dec23/vibe_crypto_notes_v2.log",
+        "expedition/scratch/portal_sweep_dec23/vibe_hexagon_zeta.log",
+        "expedition/scratch/portal_sweep_dec23_b/PORTAL_MLC_ZENODO.md",
+        "expedition/scratch/portal_sweep_dec23_b/PROMPT_PORTAL_MLC_ZENODO.md",
+        "expedition/scratch/portal_sweep_dec23_b/SOP27_WHY_PEEL_MLC_AND_KROMEMINT_NEON.md",
+        "expedition/scratch/portal_sweep_dec23_b/SUMMARY_MLC_ZENODO.md",
+        "expedition/scratch/portal_sweep_dec23_b/mlc_astra_whypeel.log",
+        "expedition/scratch/portal_sweep_dec23_b/portal_mlc_zenodo.log",
+        "expedition/scratch/strike_a_aletheia_claims_lock/PROMPT_STRIKE_A_ALETHEIA_LOCK.md",
+        "expedition/scratch/strike_a_aletheia_claims_lock/PROMPT_STRIKE_A_FINISH.md",
+        "expedition/scratch/strike_a_aletheia_claims_lock/SOP27_WHY_PEEL_STRIKE_A.md",
+        "expedition/scratch/strike_a_aletheia_claims_lock/STRIKE_A_REPORT.md",
+        "expedition/scratch/strike_a_aletheia_claims_lock/definition_core_claims.lock.json",
+        "expedition/scratch/strike_a_aletheia_claims_lock/strike_a_finish.log",
+        "expedition/scratch/strike_a_aletheia_claims_lock/strike_a_opus56.log",
+        "expedition/scratch/strike_b_zeta_delsarte/strike_b_astra63.log",
+        "expedition/scratch/strike_c1_hexagon_l28/sieve_l28",
+        "expedition/scratch/strike_c2_cryptonotes_n0/PROMPT_STRIKE_C2_CRYPTONOTES_N0.md",
+        "expedition/scratch/strike_c2_cryptonotes_n0/PROMPT_STRIKE_C2_FINISH.md",
+        "expedition/scratch/strike_c2_cryptonotes_n0/PROMPT_STRIKE_C2_WRAPUP.md",
+        "expedition/scratch/strike_c2_cryptonotes_n0/STRIKE_C2_REPORT.md",
+        "expedition/scratch/strike_c2_cryptonotes_n0/SUMMARY.md",
+        "expedition/scratch/strike_c2_cryptonotes_n0/strike_c2_finish.log",
+        "expedition/scratch/strike_c2_cryptonotes_n0/strike_c2_mistral5flash.log",
+        "expedition/scratch/strike_c2_cryptonotes_n0/strike_c2_wrapup.log",
+        # Cycle 133 air-gap exclusions (core-repo-ref logs & collaborator-ref files).
+        "expedition/scratch/overnight_wave_dec24/PROMPT_ORG_TRACKERS_INIT.md",
+        "expedition/scratch/overnight_wave_dec24/PROMPT_WAVE1A_MATH_AF.md",
+        "expedition/scratch/overnight_wave_dec24/PROMPT_WAVE1C_ML_THEORY.md",
+        "expedition/scratch/overnight_wave_dec24/PROMPT_WAVE1E_MATH_CLOSURE.md",
+        "expedition/scratch/overnight_wave_dec24/wave1a.log",
+        "expedition/scratch/overnight_wave_dec24/wave1a_math_agentfound/pillar_evidence.md",
+        "expedition/scratch/overnight_wave_dec24/wave1b_astra.log",
+        "expedition/scratch/overnight_wave_dec24/wave1c.log",
+        "expedition/scratch/overnight_wave_dec24/wave1d.log",
+        "expedition/scratch/overnight_wave_dec24/wave1d_sciboard_trackers/SCIBOARD_AND_TRACKERS_AUDIT.md",
+        "expedition/scratch/overnight_wave_dec24/wave1e.log",
+        "expedition/scratch/overnight_wave_dec24/wave1f.log",
+        "expedition/scratch/overnight_wave_dec24/wave1f_trackers/comment_f0_82.md",
+        "expedition/scratch/overnight_wave_dec24/wave1f_trackers/live_f0_82.md",
+        "expedition/scratch/portal_sweep_dec23_c/PORTAL_EXCAVATION_DEC23_C.md",
+        "expedition/scratch/portal_sweep_dec23_c/PROMPT_TRACK5_PORTALS_DEC23_C.md",
+        "expedition/scratch/portal_sweep_dec23_c/SUMMARY_PORTALS_DEC23_C.md",
+        "expedition/scratch/portal_sweep_dec23_c/track5_portals_sonnet55.log",
+        "expedition/scratch/track2_quotient_lp_gen/track2_finish.log",
+        "expedition/scratch/track2_quotient_lp_gen/track2_qlp_opus56.log",
+        "expedition/scratch/track4a_breakthroughs_prs/ramanujan_pr.log",
+        "expedition/scratch/track4a_breakthroughs_prs/track4a_final_wrap.log",
+        "expedition/scratch/track4a_breakthroughs_prs/track4a_math_finish.log",
+        "expedition/scratch/track4a_breakthroughs_prs/track4a_opus56.log",
+        "expedition/scratch/track4a_breakthroughs_prs/track4a_siliquant_note.log",
+        "expedition/scratch/track4b_aletheia_pr_map/PROMPT_TRACK4B_ALETHEIA_PR_AND_MAP.md",
+        "expedition/scratch/track4b_aletheia_pr_map/REPO_TARGET_MAP.md",
+        "expedition/scratch/track4b_aletheia_pr_map/SUMMARY_TRACK4B.md",
+        "expedition/scratch/track4b_aletheia_pr_map/track4b_vibe.log",
+        "expedition/scratch/strike_b_zeta_delsarte/track1_final_submit.log",
+        "expedition/scratch/strike_b_zeta_delsarte/track1_finish.log",
+        "expedition/scratch/strike_b_zeta_delsarte/track1_riemann_submit.log",
+        # Cycle 134 air-gap exclusions (all remaining overnight_wave_dec24 core-repo/collaborator-ref files).
+        "expedition/scratch/overnight_wave_dec24/BRIEF_definition-root_grand_braid.md",
+        "expedition/scratch/overnight_wave_dec24/BRIEF_strike12_rev_polytope.md",
+        "expedition/scratch/overnight_wave_dec24/PROMPT_SHIP_WAVE1AE_PRS.md",
+        "expedition/scratch/overnight_wave_dec24/PROMPT_STRIKE14_ROUND2_ASTRA_GPU.md",
+        "expedition/scratch/overnight_wave_dec24/PROMPT_WAVE2_SHIP_AND_TRACKERS.md",
+        "expedition/scratch/overnight_wave_dec24/strike10_opus_lean.log",
+        "expedition/scratch/overnight_wave_dec24/strike10_round2_astra_gpu.log",
+        "expedition/scratch/overnight_wave_dec24/strike11_opus_lean.log",
+        "expedition/scratch/overnight_wave_dec24/strike12_opus_lean.log",
+        "expedition/scratch/overnight_wave_dec24/strike12_round2_astra.log",
+        "expedition/scratch/overnight_wave_dec24/strike13_b3_variety/SUMMARY_STRIKE13_LEAN.md",
+        "expedition/scratch/overnight_wave_dec24/strike13_opus_lean.log",
+        "expedition/scratch/overnight_wave_dec24/strike14_opus_lean.log",
+        "expedition/scratch/overnight_wave_dec24/strike17_opus_lean.log",
+        "expedition/scratch/overnight_wave_dec24/strike19_lexfree_wikitext_gpu.log",
+        "expedition/scratch/overnight_wave_dec24/strike2a.log",
+        "expedition/scratch/overnight_wave_dec24/strike3_gpu.log",
+        "expedition/scratch/overnight_wave_dec24/strike4_simplex_curl.log",
+        "expedition/scratch/overnight_wave_dec24/strike7_deficit_credit.log",
+        "expedition/scratch/overnight_wave_dec24/strike8_grand_braid/GRAND_BRAID_OBJECT_AND_WHY_PEEL.md",
+        "expedition/scratch/overnight_wave_dec24/strike8_grand_braid/TRIO_ROUND2_3_SPEC.md",
+        "expedition/scratch/overnight_wave_dec24/strike8_round2_astra.log",
+        "expedition/scratch/overnight_wave_dec24/strike8_round3_opus.log",
+        "expedition/scratch/overnight_wave_dec24/strike9_hodge_parseval.log",
+        "expedition/scratch/overnight_wave_dec24/trio_round3_finish.log",
+        "expedition/scratch/overnight_wave_dec24/trio_round3_opus.log",
+        "expedition/scratch/overnight_wave_dec24/wave1_pr_ship/SUMMARY_PR_SHIP.md",
+        "expedition/scratch/overnight_wave_dec24/wave1_pr_ship.log",
+        "expedition/scratch/overnight_wave_dec24/wave1e_math_closure/MLC_AUDIT_DELTA_AND_HILBERT16_SURVEY.md",
+        "expedition/scratch/overnight_wave_dec24/wave1c_ml_theory/DISCRETE_CHUNKING_BEYOND_L1_WHY_PEEL.md",
+        "expedition/scratch/overnight_wave_dec24/wave2_ship_trackers/SUMMARY_WAVE2_SHIP.md",
+        "expedition/scratch/overnight_wave_dec24/wave2_ship_trackers.log",
+        "expedition/scratch/overnight_wave_dec24/wave3_4_finish_trackers.log",
+        "expedition/scratch/overnight_wave_dec24/wave3_wrap_ship.log",
+        "expedition/scratch/overnight_wave_dec24/wave5_f0_tracker_vibe.log",
+        "expedition/scratch/overnight_wave_dec24/wave6_f0_tracker.log",
+        "expedition/scratch/overnight_wave_dec24/wave7_f0_tracker.log",
+        # Cycle 135 air-gap exclusions (morning_wave_dec24 logs/briefs with core-repo or sciboard refs).
+        "expedition/scratch/morning_wave_dec24/sciboard_register.log",
+        "expedition/scratch/morning_wave_dec24/BRIEF_NEON_ACT5_AND_SEMINAR_R1.md",
+        "expedition/scratch/morning_wave_dec24/BRIEF_SYNTHESIS_NEON.md",
+    ):
+        return True
     low = fname.lower()
     return (
         low.endswith(EXCLUDED_FILE_SUFFIXES)
@@ -476,6 +912,35 @@ def _is_forbidden_corpus_file(rel_fn: str, fname: str) -> bool:
         or is_private_isolated_segment(fname)
         or is_excluded_secret_filename(fname)
         or fname in EXCLUDED_CORPUS_FILENAMES
+        or low.endswith(".bundle")
+        or low.startswith((
+            "halo_x_posts_",
+            "halo_x_posts-",
+            "findings_halo_",
+            "findings_halo-",
+            "findings_wc_halo_",
+            "findings_wc_halo-",
+            "findings_wc_",
+            "findings_wc-",
+            "findings_sprint_",
+            "wc_hackathon_",
+            "wc_hackathon-",
+            "brief_halo_",
+            "brief_halo-",
+            "brief_wc_",
+            "brief_wc-",
+            "brief_ft_v131_",
+            "brief_opt_",
+            "build_halo_space_",
+            "modal_opt_gemma_",
+            "partner_baseten_halo_",
+            "partner_nebius_tf_",
+            "partner_openrouter_h4_",
+        ))
+        or (
+            rel_fn.startswith("expedition/scratch/")
+            and low.startswith(("gemma4_", "orthtriad_ft_hf_"))
+        )
         or fname in (
             "tokenizer.json",
             "tokenizer-compat__tokenizer.json",
@@ -717,8 +1182,14 @@ def _sanitize_pass107_expedition_bytes(rel_path: str, raw: bytes) -> tuple[bytes
         kept: list[str] = []
         for ln in text.splitlines(keepends=True):
             ln_b = ln.encode("utf-8")
-            if _PASS107_PEER_DOC_RE.search(ln_b) or (
-                rel_path == "expedition/cartography/UPSTREAM_PR_QUEUE.md" and _PASS107_RECON_RE.search(ln_b)
+            if (
+                _PASS107_PEER_DOC_RE.search(ln_b)
+                or b"EXP-POSTHALO-B1-BLUEPRINT" in ln_b
+                or b"EXP-BLUEPRINT-SHOWCASE" in ln_b
+                or (
+                    rel_path == "expedition/cartography/UPSTREAM_PR_QUEUE.md"
+                    and _PASS107_RECON_RE.search(ln_b)
+                )
             ):
                 removed += 1
                 continue
@@ -762,9 +1233,15 @@ def _sanitize_pass107_expedition_bytes(rel_path: str, raw: bytes) -> tuple[bytes
         "expedition/scratch/SHIP_CORPUS_PASS110_RECEIPT.md",
         "expedition/scratch/WAVE2_SHIP_CORPUS_PASS111_RECEIPT.md",
         "expedition/scratch/CORPUS_PASS112_RECEIPT.md",
+        "expedition/scratch/CORPUS_SYNC_122_RECEIPT.md",
+        "expedition/scratch/INTERPOSE_LPI25_PHYSICS_RETRODICTION_DEC10.json",
         "expedition/scratch/QUALIA_DRIVER_RECEIPT.md",
         "expedition/scratch/SCAFFOLD_WC_OPTI_RECEIPT.md",
         "expedition/scratch/upstream_prs_w1/lean-stochastic-thermodynamics.patch",
+        "expedition/cartography/CONVERGENCE_WEAVES.md",
+        "expedition/cartography/alphaxiv_portal_state.json",
+        "expedition/scratch/FINDINGS_ALPHAXIV_PULSE9_DEC15.md",
+        "expedition/scratch/p653_p654_optifab_maxwell5/verify_p653_p654.py",
     }:
         text = raw.decode("utf-8")
         if rel_path == "expedition/scratch/KAIZEN_L1_FTS5_REPORT.md":
@@ -783,6 +1260,14 @@ def _sanitize_pass107_expedition_bytes(rel_path: str, raw: bytes) -> tuple[bytes
         else:
             text = _scrub_pass107_privacy_tokens(text)
         return text.encode("utf-8"), removed
+
+    if (
+        rel_path.startswith("expedition/scratch/")
+        and rel_path.endswith((".log", ".md", ".txt", ".json", ".jsonl"))
+        and find_pass107_privacy_leaks(raw)
+    ):
+        text = _scrub_pass107_privacy_tokens(raw.decode("utf-8", errors="replace"))
+        return text.encode("utf-8"), 1
 
     return raw, 0
 
@@ -929,7 +1414,7 @@ def build_scrub_rules() -> tuple[ScrubRule, ...]:
     cookie_u = b"Coo" + b"kie:"
     set_cookie_u = b"Set-" + b"Cookie:"
     priv_org_needles = tuple(
-        tok.encode("ascii")
+        tok.lower().encode("ascii")
         for tok in (
             _PRIV_TOK_AD,
             _PRIV_TOK_AS,
@@ -938,6 +1423,14 @@ def build_scrub_rules() -> tuple[ScrubRule, ...]:
             _PRIV_TOK_MLX,
             _PRIV_TOK_HC,
             _PRIV_TOK_TD,
+            _PRIV_TOK_BQE,
+            _PRIV_TOK_DEF_TMP,
+            _PRIV_TOK_DEF_DIR,
+            _PRIV_TOK_DEF_REPO,
+            _PRIV_TOK_DEF_REPO2,
+            _PRIV_TOK_DEF_REPO3,
+            _PRIV_TOK_DEF_REPO4,
+            _PRIV_TOK_DEF_PROJ,
         )
     )
     priv_org_pat = re.compile(
@@ -1168,8 +1661,12 @@ def scrub_bytes(
 
             return _repl
 
-        new_buf = rule.pattern.sub(_make_sub(rule, tag), buf)
-        if new_buf is not buf:
+        sub_fn = _make_sub(rule, tag)
+        passes = 16 if (rule.left_word_boundary and rule.mode == "replace_all") else 1
+        for _ in range(passes):
+            new_buf = rule.pattern.sub(sub_fn, buf)
+            if new_buf == buf:
+                break
             buf = new_buf
             low_buf = None
 
@@ -1278,6 +1775,502 @@ class CompiledFileRecord:
     sharded_from: str | None = None
 
 
+CACHE_SCHEMA_VERSION = "aletheia.corpus_incremental_cache.v1"
+SPOT_CHECK_FILES = 256
+BATCH_MAX_JOBS = 64
+BATCH_MAX_BYTES = 4 * 1024 * 1024
+RACY_WINDOW_NS = 1_000_000_000
+
+# (size, mtime_ns, ctime_ns, permission bits). ctime cannot be set from userspace, so a rewrite
+# that restores size and mtime is still seen.
+StatSig = tuple[int, int, int, int]
+
+
+def default_worker_count() -> int:
+    return min(8, os.cpu_count() or 4)
+
+
+def _stat_sig(st: os.stat_result) -> StatSig:
+    return (st.st_size, st.st_mtime_ns, st.st_ctime_ns, stat.S_IMODE(st.st_mode))
+
+
+def _lstat_or_none(path: str | Path) -> os.stat_result | None:
+    try:
+        return os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+
+
+@functools.lru_cache(maxsize=1)
+def policy_fingerprint() -> str:
+    """
+    Identify everything besides file content that decides a scrub result: this file's own bytes (all rules
+    live here; no external policy file is loaded), the home path, and the interpreter's `re`.
+    """
+    parts = (CACHE_SCHEMA_VERSION, sha256_file(Path(__file__).resolve()), str(_default_home()), sys.version)
+    return sha256_bytes("\0".join(parts).encode("utf-8"))
+
+
+@functools.lru_cache(maxsize=1)
+def _worker_rules() -> tuple[ScrubRule, ...]:
+    return build_scrub_rules()
+
+
+class IncrementalCache:
+    """
+    SQLite record of clean per-file results. It is only ever an accelerator: a missing, corrupt, locked, or
+    stale database means more misses, never a skipped scan. `path=None` disables it.
+    """
+
+    def __init__(self, path: Path | None, corpus_root: Path) -> None:
+        self.path = path
+        self.root_key = str(corpus_root)
+        self.sources: dict[str, tuple[str, str]] = {}
+        self.files: dict[str, tuple[StatSig, str]] = {}
+        self.new_sources: dict[str, tuple[str, str]] = {}
+
+    def _connect(self) -> sqlite3.Connection:
+        if self.path is None:
+            raise CorpusCompileError("CACHE_DISABLED", "no cache path configured")
+        self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        conn = sqlite3.connect(self.path, timeout=30)
+        try:
+            os.chmod(self.path, 0o600)
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS sources (corpus_root TEXT, dest_relpath TEXT, policy TEXT, "
+                "source_key TEXT, outcome_json TEXT, PRIMARY KEY (corpus_root, dest_relpath))"
+            )
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS files (corpus_root TEXT, dest_relpath TEXT, policy TEXT, "
+                "dest_size INTEGER, dest_mtime_ns INTEGER, dest_ctime_ns INTEGER, dest_mode INTEGER, "
+                "dest_sha256 TEXT, live_secrets INTEGER, PRIMARY KEY (corpus_root, dest_relpath))"
+            )
+        except BaseException:
+            conn.close()
+            raise
+        return conn
+
+    def _warn(self, action: str, exc: Exception) -> None:
+        sys.stderr.write(
+            f"[corpus] cache {action} skipped ({type(exc).__name__}: {exc}); "
+            f"if this repeats, delete {self.path} to reset it\n"
+        )
+
+    def load(self) -> None:
+        if self.path is None or not self.path.exists():
+            return
+        key = (self.root_key, policy_fingerprint())
+        try:
+            conn = self._connect()
+            try:
+                for rel, source_key, outcome in conn.execute(
+                    "SELECT dest_relpath, source_key, outcome_json FROM sources WHERE corpus_root=? AND policy=?", key
+                ):
+                    self.sources[rel] = (source_key, outcome)
+                for rel, size, mtime, ctime, mode, sha in conn.execute(
+                    "SELECT dest_relpath, dest_size, dest_mtime_ns, dest_ctime_ns, dest_mode, dest_sha256 "
+                    "FROM files WHERE corpus_root=? AND policy=? AND live_secrets=0", key
+                ):
+                    self.files[rel] = ((size, mtime, ctime, mode), sha)
+            finally:
+                conn.close()
+        except (sqlite3.Error, OSError) as exc:
+            self.sources.clear()
+            self.files.clear()
+            self._warn("load", exc)
+
+    def clean_sha(self, rel: str, sig: StatSig) -> str | None:
+        """Recorded SHA-256 if `rel` was scanned clean at exactly this stat signature."""
+        entry = self.files.get(rel)
+        return entry[1] if entry is not None and entry[0] == sig else None
+
+    def _write(self, files: dict[str, tuple[StatSig, str]], sources: dict[str, tuple[str, str]] | None) -> None:
+        """Store `files`; when `sources` is given, make both tables mirror exactly this build."""
+        if self.path is None:
+            return
+        policy = policy_fingerprint()
+        root = self.root_key
+        new_files = [
+            (root, rel, policy, *sig, sha, 0) for rel, (sig, sha) in files.items() if self.files.get(rel) != (sig, sha)
+        ]
+        try:
+            conn = self._connect()
+            try:
+                with conn:
+                    conn.execute("DELETE FROM files WHERE corpus_root=? AND policy<>?", (root, policy))
+                    conn.execute("DELETE FROM sources WHERE corpus_root=? AND policy<>?", (root, policy))
+                    if sources is not None:
+                        for table, loaded, kept in (("files", self.files, files), ("sources", self.sources, sources)):
+                            conn.executemany(
+                                f"DELETE FROM {table} WHERE corpus_root=? AND dest_relpath=?",
+                                [(root, rel) for rel in loaded if rel not in kept],
+                            )
+                        conn.executemany(
+                            "INSERT OR REPLACE INTO sources VALUES (?,?,?,?,?)",
+                            [
+                                (root, rel, policy, *entry)
+                                for rel, entry in sources.items()
+                                if self.sources.get(rel) != entry
+                            ],
+                        )
+                    conn.executemany("INSERT OR REPLACE INTO files VALUES (?,?,?,?,?,?,?,?,?)", new_files)
+            finally:
+                conn.close()
+        except (sqlite3.Error, OSError, UnicodeEncodeError) as exc:
+            self._warn("save", exc)
+
+    def save_build(self, states: dict[str, dict[str, Any]]) -> None:
+        self._write({rel: (st["sig"], st["sha256"]) for rel, st in states.items()}, self.new_sources)
+
+    def save_verified(self, states: dict[str, dict[str, Any]]) -> None:
+        self._write({rel: (st["sig"], st["sha256"]) for rel, st in states.items()}, None)
+
+
+class WorkerPool:
+    """Ordered-result process pool; one worker means run inline in this process."""
+
+    def __init__(self, workers: int) -> None:
+        self._executor: ProcessPoolExecutor | None = None
+        if workers > 1:
+            os.environ.setdefault("OMP_NUM_THREADS", "1")
+            # fork starts every worker before the executor creates its thread, and needs no re-import.
+            self._executor = ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("fork"))
+
+    def __enter__(self) -> WorkerPool:
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        if self._executor is not None:
+            self._executor.shutdown(wait=True, cancel_futures=exc_type is not None)
+
+    def submit(self, fn: Any, *args: Any) -> Future[Any]:
+        if self._executor is not None:
+            return self._executor.submit(fn, *args)
+        fut: Future[Any] = Future()
+        try:
+            fut.set_result(fn(*args))
+        except Exception as exc:
+            fut.set_exception(exc)
+        return fut
+
+
+def _read_regular(path: str | Path, *, follow_symlinks: bool = False) -> tuple[bytes, StatSig | None]:
+    """Read a regular file. The signature is None if the file changed while it was being read."""
+    flags = os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK | (0 if follow_symlinks else os.O_NOFOLLOW)
+    with os.fdopen(os.open(path, flags), "rb") as fh:
+        before = os.fstat(fh.fileno())
+        require_ok(stat.S_ISREG(before.st_mode), "NON_REGULAR_FILE", f"not a regular file: {path}")
+        data = fh.read()
+        after = os.fstat(fh.fileno())
+    sig = _stat_sig(before)
+    return data, sig if sig == _stat_sig(after) and len(data) == sig[0] else None
+
+
+def _write_dest_atomic(root: Path, rel: str, data: bytes, *, executable: bool) -> None:
+    """
+    Make `root/rel` a private regular file holding exactly `data`. Never writes through a symlink or hard
+    link, clears any stale file/directory in the way, and leaves an already identical file untouched.
+    """
+    cur = str(root)
+    *parents, name = rel.split("/")
+    for seg in parents:
+        cur = f"{cur}/{seg}"
+        st = _lstat_or_none(cur)
+        if st is not None and not stat.S_ISDIR(st.st_mode):
+            Path(cur).unlink(missing_ok=True)
+            st = None
+        if st is None:
+            Path(cur).mkdir(exist_ok=True)
+    dest = f"{cur}/{name}"
+    mode = 0o755 if executable else 0o644
+    st = _lstat_or_none(dest)
+    if st is not None:
+        if stat.S_ISDIR(st.st_mode):
+            shutil.rmtree(dest)
+        elif (
+            stat.S_ISREG(st.st_mode)
+            and st.st_nlink == 1
+            and st.st_size == len(data)
+            and stat.S_IMODE(st.st_mode) == mode
+            and _read_regular(dest)[0] == data
+        ):
+            return
+    tmp = f"{cur}/.kz-{os.getpid()}.tmp"
+    Path(tmp).unlink(missing_ok=True)
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o600), "wb") as fh:
+        fh.write(data)
+        os.fchmod(fh.fileno(), mode)
+    os.replace(tmp, dest)
+
+
+def _inspect_corpus_file(root: Path, rel: str) -> dict[str, Any]:
+    """Read one compiled file back from disk and run every content check the verifier makes on it."""
+    data, sig = _read_regular(root / rel)
+    require_ok(sig is not None, "FILE_CHANGED_DURING_SCAN", f"{rel} was modified while being verified")
+    hits = independent_post_scrub_scan(data, _worker_rules())
+    state: dict[str, Any] = {
+        "sig": sig,
+        "sha256": sha256_bytes(data),
+        "elf": is_elf_bytes(data),
+        "hit_kinds": sorted(set(hits)),
+        "hit_count": len(hits),
+        "leaks": find_pass107_privacy_leaks(data),
+        "error": None,
+    }
+    try:
+        if rel.startswith(("swarm/", "transcripts/")):
+            if rel.endswith(".jsonl") or ".jsonl.part" in rel:
+                validate_jsonl_bytes(data, rel)
+                if rel == "swarm/board.jsonl":
+                    for b_ln in data.splitlines():
+                        if not b_ln.strip():
+                            continue
+                        b_obj = json.loads(b_ln.decode("utf-8"))
+                        require_ok(
+                            not _is_excluded_board_message(b_obj),
+                            "EXCLUDED_BOARD_SEQ_PRESENT",
+                            f"excluded board message leaked in swarm/board.jsonl: seq={b_obj.get('seq')}",
+                        )
+            elif rel.endswith(".json"):
+                validate_json_bytes(data, rel)
+    except CorpusCompileError as exc:
+        state["error"] = (exc.code, exc.message)
+    return state
+
+
+def _inspect_corpus_batch(root: Path, rels: list[str]) -> list[dict[str, Any]]:
+    return [_inspect_corpus_file(root, rel) for rel in rels]
+
+
+def _batched(items: list[tuple[str, int]]) -> Iterator[list[str]]:
+    """Group (path, size) pairs so small files share one IPC round trip and large files go alone."""
+    batch: list[str] = []
+    total = 0
+    for rel, size in items:
+        batch.append(rel)
+        total += size
+        if len(batch) >= BATCH_MAX_JOBS or total >= BATCH_MAX_BYTES:
+            yield batch
+            batch, total = [], 0
+    if batch:
+        yield batch
+
+
+def _walk_corpus_files(
+    root: Path, dir_code: str, file_code: str, *, require_regular: bool
+) -> Iterator[tuple[str, StatSig]]:
+    """Yield every non-.git file under `root`, failing on forbidden paths (and, if asked, on any symlink)."""
+    stack = [""]
+    while stack:
+        rel_dir = stack.pop()
+        with os.scandir(root / rel_dir) as it:
+            entries = sorted(it, key=lambda e: e.name)
+        for entry in entries:
+            rel = f"{rel_dir}/{entry.name}" if rel_dir else entry.name
+            if entry.is_dir(follow_symlinks=False):
+                if rel == ".git":
+                    continue
+                require_ok(not _is_forbidden_corpus_dir(rel_dir or ".", entry.name), dir_code, f"forbidden dir {rel}")
+                stack.append(rel)
+                continue
+            if require_regular:
+                require_ok(entry.is_file(follow_symlinks=False), "NON_REGULAR_FILE", f"non-regular file {rel}")
+            require_ok(not _is_forbidden_corpus_file(rel, entry.name), file_code, f"forbidden file {rel}")
+            yield rel, _stat_sig(entry.stat(follow_symlinks=False))
+
+
+@dataclass
+class EmitJob:
+    """One logical corpus file: where its bytes come from, how to transform them, where they go."""
+
+    rel_path: str
+    section: str
+    transform: str  # "bytes" (raw supplied), "plain" (read file), "tree" (+ privacy filter), "transcript"
+    source: str
+    src_sig: StatSig | None = None
+    raw: bytes | None = None
+    executable: bool = False
+    elf_reason: str | None = None
+    validate_json_kind: str | None = None
+    shard_threshold: int = SHARD_THRESHOLD_BYTES
+    follow_symlinks: bool = False
+    outcome: dict[str, Any] | None = None
+
+    def source_key(self) -> str:
+        return json.dumps([
+            self.source, self.src_sig, self.transform, self.section, self.executable, self.elf_reason,
+            self.validate_json_kind, self.shard_threshold, self.follow_symlinks,
+        ])
+
+
+def _filter_transcript_lines(raw: bytes, rel_path: str, excluded: dict[str, int]) -> bytes:
+    """Keep complete, non-excluded JSONL lines (tolerating one partial trailing line of a live transcript)."""
+    label = rel_path.removeprefix("transcripts/")
+    has_privacy_hits = bool(find_pass107_privacy_leaks(raw))
+    lines = [ln for ln in raw.splitlines() if ln.strip()]
+    clean_lines: list[bytes] = []
+    for idx, ln in enumerate(lines):
+        reason = None
+        try:
+            json.loads(ln.decode("utf-8"))
+        except Exception as exc:
+            if idx != len(lines) - 1:
+                raise CorpusCompileError("CORRUPT_TRANSCRIPT_LINE", f"{label} line {idx + 1}: {exc}") from exc
+            reason = "incomplete_trailing_jsonl_line"
+        if reason is None and has_privacy_hits and find_pass107_privacy_leaks(ln):
+            reason = "transcript:excluded_privacy_item"
+        if reason is not None:
+            excluded[reason] = excluded.get(reason, 0) + 1
+            continue
+        clean_lines.append(ln)
+    return b"\n".join(clean_lines) + (b"\n" if clean_lines else b"")
+
+
+def _run_emit_job(root: Path, job: EmitJob) -> dict[str, Any]:
+    """
+    Cache-miss path: read, filter, scrub, write, then read every written file back for an independent scan.
+    `cacheable` is False when the source moved under us, or is so fresh that a same-tick edit could hide.
+    """
+    excluded: dict[str, int] = {}
+    outcome: dict[str, Any] = {"excluded": excluded, "records": [], "shard": None, "states": {}, "cacheable": True}
+    if job.transform == "bytes":
+        require_ok(job.raw is not None, "MISSING_JOB_BYTES", f"no source bytes for {job.rel_path}")
+        raw = job.raw or b""
+    else:
+        started_ns = time.time_ns()
+        try:
+            raw, sig = _read_regular(job.source, follow_symlinks=job.follow_symlinks)
+        except FileNotFoundError:
+            if job.transform != "tree":
+                raise
+            excluded["vanished_concurrent_file"] = 1
+            outcome["cacheable"] = False
+            return outcome
+        outcome["cacheable"] = (
+            sig is not None and sig == job.src_sig and max(sig[1], sig[2]) < started_ns - RACY_WINDOW_NS
+        )
+    if job.transform == "transcript":
+        raw = _filter_transcript_lines(raw, job.rel_path, excluded)
+    if job.elf_reason is not None and is_elf_bytes(raw):
+        excluded[job.elf_reason] = 1
+        return outcome
+    if job.transform == "tree":
+        raw, removed_lines = _sanitize_pass107_expedition_bytes(job.rel_path, raw)
+        if removed_lines > 0:
+            excluded["sanitized:excluded_privacy_item"] = 1
+
+    scrubbed, red_counts, ben_counts = scrub_bytes(raw, _worker_rules())
+    if job.validate_json_kind == "json":
+        validate_json_bytes(scrubbed, job.rel_path)
+    elif job.validate_json_kind == "jsonl":
+        validate_jsonl_bytes(scrubbed, job.rel_path)
+
+    if len(scrubbed) > job.shard_threshold:
+        parts = [
+            (f"{job.rel_path}.part{idx:03d}", part)
+            for idx, part in enumerate(split_bytes_on_newlines(scrubbed, job.shard_threshold), start=1)
+        ]
+        outcome["shard"] = {
+            "logical_path": job.rel_path,
+            "total_size_bytes": len(scrubbed),
+            "total_sha256": sha256_bytes(scrubbed),
+            "parts": [part_rel for part_rel, _ in parts],
+        }
+    else:
+        require_ok(
+            len(scrubbed) < HARD_MAX_FILE_BYTES,
+            "FILE_EXCEEDS_HARD_LIMIT",
+            f"{job.rel_path} size {len(scrubbed)} >= {HARD_MAX_FILE_BYTES}",
+        )
+        parts = [(job.rel_path, scrubbed)]
+
+    sharded = outcome["shard"] is not None
+    for idx, (part_rel, part) in enumerate(parts):
+        digest = sha256_bytes(part)
+        _write_dest_atomic(root, part_rel, part, executable=job.executable and not sharded)
+        state = _inspect_corpus_file(root, part_rel)
+        require_ok(state["sha256"] == digest, "WRITE_READBACK_MISMATCH", f"{part_rel} differs from what was written")
+        outcome["states"][part_rel] = state
+        outcome["records"].append({
+            "rel_path": part_rel,
+            "section": job.section,
+            "size_bytes": len(part),
+            "sha256": digest,
+            "redaction_counts": red_counts if idx == 0 else {},
+            "benign_counts": ben_counts if idx == 0 else {},
+            "sharded_from": job.rel_path if sharded else None,
+        })
+    return outcome
+
+
+def _run_emit_batch(root: Path, jobs: list[EmitJob]) -> list[dict[str, Any]]:
+    return [_run_emit_job(root, job) for job in jobs]
+
+
+def _collect_publish_repo(repo_dir: Path) -> dict[str, Any]:
+    """Gather the git facts for one publish/ checkout; `excluded` names the reason when it is skipped."""
+
+    def _git(*args: str) -> tuple[int, bytes]:
+        proc = subprocess.run(["git", "-C", str(repo_dir), *args], capture_output=True, check=False)
+        return proc.returncode, proc.stdout
+
+    def _text(data: bytes) -> str:
+        return data.decode("utf-8", errors="replace").strip()
+
+    rc_rem, rem_chk = _git("remote", "get-url", "origin")
+    if rc_rem != 0:
+        return {"excluded": "publish_repo:no-origin-remote"}
+    remote_url = _text(rem_chk)
+    if is_private_isolated_remote(remote_url):
+        return {"excluded": "publish_remote:private-isolation"}
+    rc_br, br_b = _git("rev-parse", "--abbrev-ref", "HEAD")
+    rc_hd, hd_b = _git("rev-parse", "HEAD")
+    if rc_br != 0 or rc_hd != 0:
+        return {"excluded": "publish_repo:unborn-head"}
+    base_ref = "origin/main"
+    rc_base, base_b = _git("rev-parse", "--verify", base_ref)
+    if rc_base != 0:
+        base_ref = "origin/master"
+        rc_base, base_b = _git("rev-parse", "--verify", base_ref)
+    if rc_base != 0:
+        return {"excluded": "publish_repo:no-origin-base"}
+
+    _, mb_b = _git("merge-base", base_ref, "HEAD")
+    _, lr_b = _git("rev-list", "--left-right", "--count", f"{base_ref}...HEAD")
+    lr_parts = _text(lr_b).split()
+    _, dirty_b = _git("status", "--porcelain")
+    _, log_b = _git("log", "--format=%H%x1f%aI%x1f%an%x1f%s", f"{base_ref}..HEAD")
+    commits: list[dict[str, str]] = []
+    for ln in log_b.decode("utf-8", errors="replace").splitlines():
+        parts = ln.split("\x1f")
+        if len(parts) == 4:
+            commits.append({"sha": parts[0], "author_date": parts[1], "author_name": parts[2], "subject": parts[3]})
+    _, ns_b = _git("diff", "--no-ext-diff", "--name-status", f"{base_ref}...HEAD")
+    changed_files: list[dict[str, str]] = []
+    for ln in ns_b.decode("utf-8", errors="replace").splitlines():
+        parts = ln.split("\t")
+        if len(parts) >= 2:
+            changed_files.append({"status": parts[0], "path": parts[-1]})
+    _, diff_b = _git("diff", "--no-ext-diff", f"{base_ref}...HEAD")
+    return {
+        "excluded": None,
+        "repo_dir": repo_dir.name,
+        "remote_url": remote_url,
+        "branch": _text(br_b),
+        "head_sha": _text(hd_b),
+        "base_ref": base_ref,
+        "base_sha": _text(base_b),
+        "merge_base": _text(mb_b),
+        "behind": int(lr_parts[0]) if len(lr_parts) == 2 else 0,
+        "ahead": int(lr_parts[1]) if len(lr_parts) == 2 else 0,
+        "dirty_count": sum(1 for ln in dirty_b.decode("utf-8", errors="replace").splitlines() if ln.strip()),
+        "commits": commits,
+        "changed_files": changed_files,
+        "diff": diff_b,
+    }
+
+
+
 class CorpusBuilder:
     def __init__(
         self,
@@ -1291,6 +2284,10 @@ class CorpusBuilder:
         include_torus: bool,
         stage_label: str | None = None,
         carry_forward_ref: str | None = "HEAD",
+        swarm_max_seq: int | None = None,
+        workers: int = 1,
+        cache_path: Path | None = None,
+        full_rebuild: bool = False,
     ) -> None:
         self.corpus_root = corpus_root.resolve()
         self.brain_root = brain_root.resolve()
@@ -1301,6 +2298,7 @@ class CorpusBuilder:
         self.include_torus = include_torus
         self.stage_label_override = stage_label
         self.carry_forward_ref = carry_forward_ref
+        self.swarm_max_seq = swarm_max_seq
         self.rules = build_scrub_rules()
         self.records: list[CompiledFileRecord] = []
         self.excluded_counts: dict[str, int] = {}
@@ -1309,9 +2307,20 @@ class CorpusBuilder:
         self.swarm_cutoff_seq: int = 0
         self.swarm_message_count: int = 0
         self.torus_tracks_integrated: list[str] = []
+        self.workers = workers
+        self.full_rebuild = full_rebuild
+        self.cache = IncrementalCache(cache_path, self.corpus_root)
+        self.pool = WorkerPool(1)
+        self.pending: list[EmitJob] = []
+        self.batch: list[EmitJob] = []
+        self.batch_bytes = 0
+        # Kept off EmitJob: the executor pickles queued jobs from another thread.
+        self.in_flight: dict[int, tuple[Future[Any], int]] = {}
+        self.file_states: dict[str, dict[str, Any]] = {}
+        self.stats: dict[str, int] = {"cache_hits": 0, "cache_misses": 0, "stale_purged": 0}
 
-    def _note_excluded(self, reason: str) -> None:
-        self.excluded_counts[reason] = self.excluded_counts.get(reason, 0) + 1
+    def _note_excluded(self, reason: str, count: int = 1) -> None:
+        self.excluded_counts[reason] = self.excluded_counts.get(reason, 0) + count
 
     def _emit_bytes(
         self,
@@ -1319,67 +2328,230 @@ class CorpusBuilder:
         section: str,
         raw: bytes,
         *,
-        executable: bool = False,
         validate_json_kind: str | None = None,
-    ) -> list[CompiledFileRecord]:
-        scrubbed, red_counts, ben_counts = scrub_bytes(raw, self.rules)
+    ) -> EmitJob:
+        """Emit bytes generated in memory; the cache keys them by content digest."""
+        job = EmitJob(
+            rel_path=rel_path,
+            section=section,
+            transform="bytes",
+            source=f"sha256:{sha256_bytes(raw)}",
+            raw=raw,
+            validate_json_kind=validate_json_kind,
+        )
+        self._enqueue(job)
+        return job
 
-        if validate_json_kind == "json":
-            validate_json_bytes(scrubbed, rel_path)
-        elif validate_json_kind == "jsonl":
-            validate_jsonl_bytes(scrubbed, rel_path)
+    def _emit_file(
+        self,
+        src: Path,
+        rel_path: str,
+        section: str,
+        *,
+        transform: str = "plain",
+        executable: bool = False,
+        elf_reason: str | None = None,
+        validate_json_kind: str | None = None,
+        shard_threshold: int = SHARD_THRESHOLD_BYTES,
+        follow_symlinks: bool = False,
+        src_stat: os.stat_result | None = None,
+    ) -> None:
+        """Emit a source file; a worker reads it only if the cache cannot vouch for it."""
+        st = src_stat if src_stat is not None else os.stat(src)
+        self._enqueue(EmitJob(
+            rel_path=rel_path,
+            section=section,
+            transform=transform,
+            source=str(src),
+            src_sig=_stat_sig(st),
+            executable=executable,
+            elf_reason=elf_reason,
+            validate_json_kind=validate_json_kind,
+            shard_threshold=shard_threshold,
+            follow_symlinks=follow_symlinks,
+        ))
 
-        emitted: list[CompiledFileRecord] = []
-        if len(scrubbed) > SHARD_THRESHOLD_BYTES:
-            parts = split_bytes_on_newlines(scrubbed, SHARD_THRESHOLD_BYTES)
-            part_paths: list[str] = []
-            for idx, part in enumerate(parts, start=1):
-                part_rel = f"{rel_path}.part{idx:03d}"
-                part_paths.append(part_rel)
-                dest = self.corpus_root / part_rel
-                write_bytes_clean(dest, part, executable=False)
-                rec = CompiledFileRecord(
-                    rel_path=part_rel,
-                    section=section,
-                    size_bytes=len(part),
-                    sha256=sha256_bytes(part),
-                    redaction_counts=dict(red_counts) if idx == 1 else {},
-                    benign_counts=dict(ben_counts) if idx == 1 else {},
-                    sharded_from=rel_path,
+    def _new_git_job(self, oid: str, rel_path: str, section: str, *, executable: bool, elf_reason: str) -> EmitJob:
+        return EmitJob(
+            rel_path=rel_path,
+            section=section,
+            transform="bytes",
+            source=f"git:{oid}",
+            executable=executable,
+            elf_reason=elf_reason,
+        )
+
+    def _enqueue_git_jobs(self, repo: Path, jobs: list[EmitJob]) -> None:
+        """Queue committed blobs, fetching content only for those without a cache hit."""
+        missing = [job for job in jobs if not self._try_cache(job)]
+        if missing:
+            cat_proc = subprocess.run(
+                ["git", "-C", str(repo), "cat-file", "--batch"],
+                input=b"".join(f"{job.source.removeprefix('git:')}\n".encode("ascii") for job in missing),
+                capture_output=True,
+                check=False,
+            )
+            require_ok(cat_proc.returncode == 0, "GIT_CAT_BATCH_FAIL", f"git cat-file --batch failed in {repo}")
+            buf = cat_proc.stdout
+            pos = 0
+            for job in missing:
+                nl = buf.find(b"\n", pos)
+                require_ok(nl != -1, "GIT_CAT_BATCH_TRUNCATED", f"truncated batch header for {job.rel_path}")
+                hdr = buf[pos:nl].decode("ascii", errors="strict").split()
+                require_ok(
+                    len(hdr) == 3 and hdr[0] == job.source.removeprefix("git:") and hdr[1] == "blob",
+                    "GIT_CAT_BATCH_BAD_HDR",
+                    f"bad batch header for {job.rel_path}: {hdr!r}",
                 )
-                self.records.append(rec)
-                emitted.append(rec)
-            self.sharded_sources.append({
-                "logical_path": rel_path,
-                "total_size_bytes": len(scrubbed),
-                "total_sha256": sha256_bytes(scrubbed),
-                "parts": part_paths,
-            })
-        else:
-            require_ok(
-                len(scrubbed) < HARD_MAX_FILE_BYTES,
-                "FILE_EXCEEDS_HARD_LIMIT",
-                f"{rel_path} size {len(scrubbed)} >= {HARD_MAX_FILE_BYTES}",
+                data_start = nl + 1
+                data_end = data_start + int(hdr[2])
+                require_ok(
+                    data_end < len(buf) and buf[data_end:data_end + 1] == b"\n",
+                    "GIT_CAT_BATCH_BAD_BODY",
+                    f"truncated blob body for {job.rel_path}",
+                )
+                job.raw = buf[data_start:data_end]
+                pos = data_end + 1
+        for job in jobs:
+            self._enqueue(job, cache_checked=True)
+
+    def _try_cache(self, job: EmitJob) -> bool:
+        """
+        Fill `job.outcome` from the cache if its source is unchanged AND every file it produced is still on
+        disk with the exact stat signature it had when it was last read back and scanned clean.
+        """
+        entry = self.cache.sources.get(job.rel_path)
+        if entry is None or entry[0] != job.source_key():
+            return False
+        outcome = json.loads(entry[1])
+        states: dict[str, dict[str, Any]] = {}
+        for rec in outcome["records"]:
+            rel = rec["rel_path"]
+            st = _lstat_or_none(self.corpus_root / rel)
+            if st is None or not stat.S_ISREG(st.st_mode):
+                return False
+            sig = _stat_sig(st)
+            if self.cache.clean_sha(rel, sig) != rec["sha256"]:
+                return False
+            states[rel] = {
+                "sig": sig, "sha256": rec["sha256"], "elf": False,
+                "hit_kinds": [], "hit_count": 0, "leaks": [], "error": None,
+            }
+        outcome["states"] = states
+        job.outcome = outcome
+        self.cache.new_sources[job.rel_path] = entry
+        return True
+
+    def _enqueue(self, job: EmitJob, *, cache_checked: bool = False) -> None:
+        self.pending.append(job)
+        if job.outcome is not None or (not cache_checked and self._try_cache(job)):
+            job.raw = None
+            self.stats["cache_hits"] += 1
+            return
+        self.stats["cache_misses"] += 1
+        self.batch.append(job)
+        self.batch_bytes += len(job.raw) if job.raw is not None else (job.src_sig[0] if job.src_sig else 0)
+        if len(self.batch) >= BATCH_MAX_JOBS or self.batch_bytes >= BATCH_MAX_BYTES:
+            self._flush_batch()
+
+    def _flush_batch(self) -> None:
+        if not self.batch:
+            return
+        future = self.pool.submit(_run_emit_batch, self.corpus_root, self.batch)
+        for idx, job in enumerate(self.batch):
+            self.in_flight[id(job)] = (future, idx)
+        self.batch, self.batch_bytes = [], 0
+
+    def _resolve(self, job: EmitJob) -> dict[str, Any]:
+        """Wait for one job. Only clean, stable results are remembered for the next build."""
+        if job.outcome is None:
+            if id(job) not in self.in_flight:
+                self._flush_batch()
+            future, idx = self.in_flight.pop(id(job))
+            outcome: dict[str, Any] = future.result()[idx]
+            job.outcome, job.raw = outcome, None
+            clean = all(
+                not (st["elf"] or st["hit_count"] or st["leaks"] or st["error"]) for st in outcome["states"].values()
             )
-            dest = self.corpus_root / rel_path
-            write_bytes_clean(dest, scrubbed, executable=executable)
-            rec = CompiledFileRecord(
-                rel_path=rel_path,
-                section=section,
-                size_bytes=len(scrubbed),
-                sha256=sha256_bytes(scrubbed),
-                redaction_counts=red_counts,
-                benign_counts=ben_counts,
-            )
-            self.records.append(rec)
-            emitted.append(rec)
-        return emitted
+            if outcome["cacheable"] and clean:
+                stored = {k: outcome[k] for k in ("excluded", "records", "shard")}
+                self.cache.new_sources[job.rel_path] = (job.source_key(), json.dumps(stored))
+        return job.outcome
+
+    def _drain(self) -> None:
+        """Fold finished jobs into the build in submission order, so output never depends on scheduling."""
+        self._flush_batch()
+        pending, self.pending = self.pending, []
+        for job in pending:
+            outcome = self._resolve(job)
+            for reason, count in outcome["excluded"].items():
+                self._note_excluded(reason, count)
+            for rec in outcome["records"]:
+                rel = rec["rel_path"]
+                require_ok(rel not in self.file_states, "DUPLICATE_DEST_PATH", f"two sources produce {rel}")
+                self.records.append(CompiledFileRecord(**rec))
+                self.file_states[rel] = outcome["states"][rel]
+            if outcome["shard"] is not None:
+                self.sharded_sources.append(outcome["shard"])
 
     def _clean_managed_dirs(self) -> None:
         for dirname in MANAGED_TOP_DIRS:
             target = self.corpus_root / dirname
-            if target.exists():
+            if target.is_symlink() or target.is_file():
+                target.unlink()
+            elif target.exists():
                 shutil.rmtree(target)
+
+    def _purge_managed(self, keep: Any) -> int:
+        """
+        Delete every entry under the managed directories for which `keep(rel, is_dir)` is False, every
+        symlink and special file, and every directory left empty. Returns the number of entries deleted.
+        """
+        purged = 0
+
+        def _sweep(rel_dir: str) -> bool:
+            nonlocal purged
+            with os.scandir(self.corpus_root / rel_dir) as it:
+                entries = list(it)
+            populated = False
+            for entry in entries:
+                rel = f"{rel_dir}/{entry.name}"
+                is_dir = entry.is_dir(follow_symlinks=False)
+                if keep(rel, is_dir) and (is_dir or entry.is_file(follow_symlinks=False)):
+                    if not is_dir or _sweep(rel):
+                        populated = True
+                        continue
+                    os.rmdir(entry.path)
+                elif is_dir:
+                    shutil.rmtree(entry.path)
+                else:
+                    os.unlink(entry.path)
+                purged += 1
+            return populated
+
+        for dirname in MANAGED_TOP_DIRS:
+            st = _lstat_or_none(self.corpus_root / dirname)
+            if st is None:
+                continue
+            if not stat.S_ISDIR(st.st_mode):
+                (self.corpus_root / dirname).unlink()
+                purged += 1
+            elif not _sweep(dirname):
+                (self.corpus_root / dirname).rmdir()
+        return purged
+
+    def _purge_forbidden_managed_paths(self) -> None:
+        """Before any work: drop paths the current rules forbid outright, and anything not a plain file."""
+
+        def _allowed(rel: str, is_dir: bool) -> bool:
+            parent, _, name = rel.rpartition("/")
+            return not (_is_forbidden_corpus_dir(parent, name) if is_dir else _is_forbidden_corpus_file(rel, name))
+
+        self.stats["stale_purged"] += self._purge_managed(_allowed)
+
+    def _purge_stale_managed_paths(self, planned: set[str]) -> int:
+        """After the plan is complete: whatever this build did not produce must not survive it."""
+        return self._purge_managed(lambda rel, is_dir: is_dir or rel in planned)
 
     def _compile_swarm(self) -> None:
         swarm_src = self.brain_root / COORDINATOR_CID / ".system_generated" / "swarm"
@@ -1402,9 +2574,12 @@ class CorpusBuilder:
                     f"swarm/board.jsonl line {idx + 1}: {exc}",
                 ) from exc
             if isinstance(obj, dict) and isinstance(obj.get("seq"), int):
+                if self.swarm_max_seq is not None and obj["seq"] > self.swarm_max_seq:
+                    self._note_excluded("board:above_max_seq_cutoff")
+                    continue
                 if obj["seq"] > max_seq:
                     max_seq = obj["seq"]
-                if obj["seq"] in EXCLUDED_BOARD_SEQS:
+                if _is_excluded_board_message(obj):
                     self._note_excluded("board:excluded_privacy_item")
                     continue
             if find_pass107_privacy_leaks(raw_line):
@@ -1445,34 +2620,14 @@ class CorpusBuilder:
             for fname in ("transcript.jsonl", "transcript_full.jsonl"):
                 src = logs_dir / fname
                 require_ok(src.is_file(), "MISSING_TRANSCRIPT", f"missing {fname} for {agent_name}: {src}")
-                raw = src.read_bytes()
-                has_privacy_hits = bool(find_pass107_privacy_leaks(raw))
-                # Preserve exact complete lines (protecting against any concurrent mid-line write)
-                lines = [ln for ln in raw.splitlines() if ln.strip()]
-                clean_lines: list[bytes] = []
-                for idx, ln in enumerate(lines):
-                    try:
-                        json.loads(ln.decode("utf-8"))
-                    except Exception as exc:
-                        # Only tolerate an incomplete trailing line if actively being written
-                        if idx == len(lines) - 1:
-                            self._note_excluded("incomplete_trailing_jsonl_line")
-                        else:
-                            raise CorpusCompileError(
-                                "CORRUPT_TRANSCRIPT_LINE",
-                                f"{agent_name}/{fname} line {idx + 1}: {exc}",
-                            ) from exc
-                        continue
-                    if has_privacy_hits and find_pass107_privacy_leaks(ln):
-                        self._note_excluded("transcript:excluded_privacy_item")
-                        continue
-                    clean_lines.append(ln)
-                snapshot = b"\n".join(clean_lines) + (b"\n" if clean_lines else b"")
-                self._emit_bytes(
+                self._emit_file(
+                    src,
                     f"transcripts/{agent_name}/{fname}",
                     "transcripts",
-                    snapshot,
+                    transform="transcript",
+                    follow_symlinks=True,
                     validate_json_kind="jsonl",
+                    shard_threshold=TRANSCRIPT_SHARD_THRESHOLD_BYTES,
                 )
 
     def _compile_tasks(self) -> None:
@@ -1482,7 +2637,9 @@ class CorpusBuilder:
         task_logs = sorted(tasks_dir.glob("task-*.log"), key=lambda p: p.name)
         require_ok(len(task_logs) > 0, "NO_TASK_LOGS", f"no task-*.log found in {tasks_dir}")
         for p in task_logs:
-            self._emit_bytes(f"tasks/{p.name}", "tasks", p.read_bytes())
+            if p.name in EXCLUDED_CORPUS_FILENAMES:
+                continue
+            self._emit_file(p, f"tasks/{p.name}", "tasks", follow_symlinks=True)
 
         for extra_name in ("learning_proposal.md", "learning_proposal.md.metadata.json"):
             src = coord_dir / extra_name
@@ -1538,40 +2695,17 @@ class CorpusBuilder:
         if not candidates:
             return
 
-        batch_input = b"".join(f"{oid}\n".encode("ascii") for _, _, oid, _ in candidates)
-        cat_proc = subprocess.run(
-            ["git", "-C", str(src_root), "cat-file", "--batch"],
-            input=batch_input,
-            capture_output=True,
-            check=False,
-        )
-        require_ok(cat_proc.returncode == 0, "GIT_CAT_BATCH_FAIL", f"git cat-file --batch failed in {src_root}")
-        buf = cat_proc.stdout
-        pos = 0
-        for rel, mode_str, blob_oid, fn in candidates:
-            nl = buf.find(b"\n", pos)
-            require_ok(nl != -1, "GIT_CAT_BATCH_TRUNCATED", f"truncated batch header for {rel}")
-            hdr = buf[pos:nl].decode("ascii", errors="strict").split()
-            require_ok(
-                len(hdr) == 3 and hdr[0] == blob_oid and hdr[1] == "blob",
-                "GIT_CAT_BATCH_BAD_HDR",
-                f"bad batch header for {rel}: {hdr!r}",
+        jobs = [
+            self._new_git_job(
+                blob_oid,
+                f"{dest_prefix}/{rel}",
+                section,
+                executable=mode_str == "100755" and fn.endswith((".sh", ".py")),
+                elf_reason="elf_binary",
             )
-            sz = int(hdr[2])
-            data_start = nl + 1
-            data_end = data_start + sz
-            require_ok(
-                data_end < len(buf) and buf[data_end:data_end + 1] == b"\n",
-                "GIT_CAT_BATCH_BAD_BODY",
-                f"truncated blob body for {rel}",
-            )
-            raw = buf[data_start:data_end]
-            pos = data_end + 1
-            if is_elf_bytes(raw):
-                self._note_excluded("elf_binary")
-                continue
-            is_exec = mode_str == "100755" and fn.endswith((".sh", ".py"))
-            self._emit_bytes(f"{dest_prefix}/{rel}", section, raw, executable=is_exec)
+            for rel, mode_str, blob_oid, fn in candidates
+        ]
+        self._enqueue_git_jobs(src_root, jobs)
 
     def _copy_filtered_tree(self, src_root: Path, dest_prefix: str, section: str) -> None:
         require_ok(src_root.is_dir(), "MISSING_SRC_TREE", f"missing source tree: {src_root}")
@@ -1635,19 +2769,16 @@ class CorpusBuilder:
                 if _is_forbidden_corpus_file(full_rel, fn):
                     self._note_excluded("file:excluded_policy")
                     continue
-                try:
-                    raw = fp.read_bytes()
-                except FileNotFoundError:
-                    self._note_excluded("vanished_concurrent_file")
-                    continue
-                if is_elf_bytes(raw):
-                    self._note_excluded("elf_binary")
-                    continue
-                raw, removed_lines = _sanitize_pass107_expedition_bytes(full_rel, raw)
-                if removed_lines > 0:
-                    self._note_excluded("sanitized:excluded_privacy_item")
                 is_exec = bool(st.st_mode & stat.S_IXUSR) and fn.endswith((".sh", ".py"))
-                self._emit_bytes(full_rel, section, raw, executable=is_exec)
+                self._emit_file(
+                    fp,
+                    full_rel,
+                    section,
+                    transform="tree",
+                    executable=is_exec,
+                    elf_reason="elf_binary",
+                    src_stat=st,
+                )
 
     def _compile_expedition(self) -> None:
         require_ok(self.expedition_root.is_dir(), "MISSING_EXPEDITION", f"missing {self.expedition_root}")
@@ -1700,12 +2831,15 @@ class CorpusBuilder:
                 if name.lower().endswith(EXCLUDED_FILE_SUFFIXES) or is_excluded_weight_filename(name):
                     self._note_excluded(f"ext:{entry.suffix.lower()}")
                     continue
-                raw = entry.read_bytes()
-                if is_elf_bytes(raw):
-                    self._note_excluded("elf_binary")
-                    continue
                 is_exec = bool(st.st_mode & stat.S_IXUSR) and name.endswith((".sh", ".py"))
-                self._emit_bytes(f"expedition/{name}", "expedition", raw, executable=is_exec)
+                self._emit_file(
+                    entry,
+                    f"expedition/{name}",
+                    "expedition",
+                    executable=is_exec,
+                    elf_reason="elf_binary",
+                    src_stat=st,
+                )
 
         for sub_name in ("aletheia-v2", "aletheia-v21-proposals"):
             src = self.expedition_root / "publish" / sub_name
@@ -1797,7 +2931,7 @@ class CorpusBuilder:
         )
         if ls_proc.returncode != 0 or not ls_proc.stdout:
             return
-        restored_count = 0
+        jobs: list[EmitJob] = []
         for entry in ls_proc.stdout.split(b"\x00"):
             if not entry:
                 continue
@@ -1823,19 +2957,12 @@ class CorpusBuilder:
             if fname.lower().endswith(EXCLUDED_FILE_SUFFIXES):
                 self._note_excluded(f"carry_forward:ext:{Path(fname).suffix.lower()}")
                 continue
-            cat_proc = subprocess.run(
-                ["git", "-C", str(self.corpus_root), "cat-file", "blob", blob_oid],
-                capture_output=True,
-                check=False,
-            )
-            require_ok(cat_proc.returncode == 0, "CARRY_FORWARD_CAT_FAIL", f"git cat-file failed for {rel_path}")
-            raw = cat_proc.stdout
-            if is_elf_bytes(raw):
-                self._note_excluded("carry_forward:elf_binary")
-                continue
             is_exec = mode_str == "100755" and fname.endswith((".sh", ".py"))
-            self._emit_bytes(rel_path, "expedition", raw, executable=is_exec)
-            restored_count += 1
+            jobs.append(self._new_git_job(
+                blob_oid, rel_path, "expedition", executable=is_exec, elf_reason="carry_forward:elf_binary",
+            ))
+        self._enqueue_git_jobs(self.corpus_root, jobs)
+        restored_count = sum(1 for job in jobs if self._resolve(job)["records"])
         if restored_count > 0:
             self.carried_forward_subtrees.append({
                 "subtree": tree_prefix,
@@ -1867,6 +2994,7 @@ class CorpusBuilder:
                 continue
             self._carry_forward_tree_prefix(resolved_ref, f"expedition/{sub_rel}")
 
+        self._drain()
         emitted_rels = {r.rel_path for r in self.records}
         for sub_rel in CARRY_FORWARD_MISSING_FILE_SUBTREES:
             self._carry_forward_tree_prefix(
@@ -1890,7 +3018,7 @@ class CorpusBuilder:
             if rc_cf.returncode == 0:
                 cf_ref = rc_cf.stdout.decode("utf-8", errors="replace").strip()
 
-        index_entries: list[dict[str, Any]] = []
+        repo_futures: list[Future[Any]] = []
         for repo_dir in sorted(pub_root.iterdir(), key=lambda p: p.name):
             if not repo_dir.is_dir() or repo_dir.name == corpus_name or repo_dir.name.startswith("aletheia-corpus"):
                 continue
@@ -1899,144 +3027,81 @@ class CorpusBuilder:
                 continue
             if not (repo_dir / ".git").exists():
                 continue
+            repo_futures.append(self.pool.submit(_collect_publish_repo, repo_dir))
 
-            def _git(*args: str) -> tuple[int, bytes]:
-                proc = subprocess.run(
-                    ["git", "-C", str(repo_dir), *args],
-                    capture_output=True,
-                    check=False,
-                )
-                return proc.returncode, proc.stdout
-
-            rc_rem, rem_chk = _git("remote", "get-url", "origin")
-            if rc_rem != 0:
-                self._note_excluded("publish_repo:no-origin-remote")
+        # Queue every patch first so they scrub in parallel, then resolve digests in repo order.
+        collected: list[tuple[dict[str, Any], str | None, int, str, bool, EmitJob | None]] = []
+        for future in repo_futures:
+            facts = future.result()
+            if facts["excluded"] is not None:
+                self._note_excluded(facts["excluded"])
                 continue
-            remote_url = rem_chk.decode("utf-8", errors="replace").strip()
-            if is_private_isolated_remote(remote_url):
-                self._note_excluded("publish_remote:private-isolation")
-                continue
-
-            rc_br, br_b = _git("rev-parse", "--abbrev-ref", "HEAD")
-            rc_hd, hd_b = _git("rev-parse", "HEAD")
-            if rc_br != 0 or rc_hd != 0:
-                self._note_excluded("publish_repo:unborn-head")
-                continue
-            branch = br_b.decode("utf-8", errors="replace").strip()
-            head_sha = hd_b.decode("utf-8", errors="replace").strip()
-
-            base_ref = "origin/main"
-            rc_base, base_b = _git("rev-parse", "--verify", base_ref)
-            if rc_base != 0:
-                base_ref = "origin/master"
-                rc_base, base_b = _git("rev-parse", "--verify", base_ref)
-            if rc_base != 0:
-                self._note_excluded("publish_repo:no-origin-base")
-                continue
-            base_sha = base_b.decode("utf-8", errors="replace").strip()
-
-            _, mb_b = _git("merge-base", base_ref, "HEAD")
-            merge_base = mb_b.decode("utf-8", errors="replace").strip()
-
-            _, lr_b = _git("rev-list", "--left-right", "--count", f"{base_ref}...HEAD")
-            lr_parts = lr_b.decode("utf-8", errors="replace").strip().split()
-            behind = int(lr_parts[0]) if len(lr_parts) == 2 else 0
-            ahead = int(lr_parts[1]) if len(lr_parts) == 2 else 0
-
-            _, dirty_b = _git("status", "--porcelain")
-            dirty_lines = [ln for ln in dirty_b.decode("utf-8", errors="replace").splitlines() if ln.strip()]
-
-            _, log_b = _git(
-                "log",
-                "--format=%H%x1f%aI%x1f%an%x1f%s",
-                f"{base_ref}..HEAD",
-            )
-            commits: list[dict[str, str]] = []
-            for ln in log_b.decode("utf-8", errors="replace").splitlines():
-                parts = ln.split("\x1f")
-                if len(parts) == 4:
-                    commits.append({
-                        "sha": parts[0],
-                        "author_date": parts[1],
-                        "author_name": parts[2],
-                        "subject": parts[3],
-                    })
-
-            _, ns_b = _git("diff", "--no-ext-diff", "--name-status", f"{base_ref}...HEAD")
-            changed_files: list[dict[str, str]] = []
-            for ln in ns_b.decode("utf-8", errors="replace").splitlines():
-                parts = ln.split("\t")
-                if len(parts) >= 2:
-                    changed_files.append({"status": parts[0], "path": parts[-1]})
-
-            _, diff_b = _git("diff", "--no-ext-diff", f"{base_ref}...HEAD")
-            patch_rel: str | None = None
-            patch_sha: str | None = None
-            patch_bytes = len(diff_b)
+            patch_rel: str | None = f"publish-branches-index/patches/{facts['repo_dir']}.patch"
+            patch_raw = facts.pop("diff")
             patch_carried_forward = False
-            if patch_bytes > 0:
-                patch_rel = f"publish-branches-index/patches/{repo_dir.name}.patch"
-                emitted = self._emit_bytes(patch_rel, "publish-branches-index", diff_b)
-                if len(emitted) == 1:
-                    patch_sha = emitted[0].sha256
-                else:
-                    patch_sha = sha256_bytes(diff_b)
-            elif ahead == 0 and cf_ref is not None:
-                cand_rel = f"publish-branches-index/patches/{repo_dir.name}.patch"
+            if not patch_raw and facts["ahead"] == 0 and cf_ref is not None:
                 prev_proc = subprocess.run(
-                    ["git", "-C", str(self.corpus_root), "cat-file", "blob", f"{cf_ref}:{cand_rel}"],
+                    ["git", "-C", str(self.corpus_root), "cat-file", "blob", f"{cf_ref}:{patch_rel}"],
                     capture_output=True,
                     check=False,
                 )
                 if prev_proc.returncode == 0 and len(prev_proc.stdout) > 0:
-                    prev_diff = prev_proc.stdout
-                    patch_rel = cand_rel
-                    patch_bytes = len(prev_diff)
+                    patch_raw = prev_proc.stdout
                     patch_carried_forward = True
-                    emitted = self._emit_bytes(patch_rel, "publish-branches-index", prev_diff)
-                    if len(emitted) == 1:
-                        patch_sha = emitted[0].sha256
-                    else:
-                        patch_sha = sha256_bytes(prev_diff)
+            patch_job: EmitJob | None = None
+            if patch_raw:
+                patch_job = self._emit_bytes(str(patch_rel), "publish-branches-index", patch_raw)
+            else:
+                patch_rel = None
+            collected.append(
+                (facts, patch_rel, len(patch_raw), sha256_bytes(patch_raw), patch_carried_forward, patch_job)
+            )
+
+        index_entries: list[dict[str, Any]] = []
+        for facts, patch_rel, patch_bytes, raw_sha, patch_carried_forward, patch_job in collected:
+            patch_sha: str | None = None
+            if patch_job is not None:
+                emitted = self._resolve(patch_job)["records"]
+                patch_sha = emitted[0]["sha256"] if len(emitted) == 1 else raw_sha
 
             meta = {
-                "repo_dir": repo_dir.name,
-                "remote_origin": remote_url,
-                "branch": branch,
-                "head_sha": head_sha,
-                "base_ref": base_ref,
-                "base_sha": base_sha,
-                "merge_base_sha": merge_base,
-                "behind_base": behind,
-                "ahead_of_base": ahead,
-                "working_tree_dirty": len(dirty_lines) > 0,
-                "working_tree_dirty_count": len(dirty_lines),
-                "commits": commits,
-                "changed_files": changed_files,
+                "repo_dir": facts["repo_dir"],
+                "remote_origin": facts["remote_url"],
+                "branch": facts["branch"],
+                "head_sha": facts["head_sha"],
+                "base_ref": facts["base_ref"],
+                "base_sha": facts["base_sha"],
+                "merge_base_sha": facts["merge_base"],
+                "behind_base": facts["behind"],
+                "ahead_of_base": facts["ahead"],
+                "working_tree_dirty": facts["dirty_count"] > 0,
+                "working_tree_dirty_count": facts["dirty_count"],
+                "commits": facts["commits"],
+                "changed_files": facts["changed_files"],
                 "patch_file": patch_rel,
                 "patch_bytes": patch_bytes,
                 "patch_sha256": patch_sha,
                 "patch_carried_forward_merged": patch_carried_forward,
             }
-            meta_rel = f"publish-branches-index/metadata/{repo_dir.name}.meta.json"
+            meta_rel = f"publish-branches-index/metadata/{facts['repo_dir']}.meta.json"
             meta_bytes = (json.dumps(meta, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
             self._emit_bytes(meta_rel, "publish-branches-index", meta_bytes, validate_json_kind="json")
 
             index_entries.append({
-                "repo_dir": repo_dir.name,
-                "remote_origin": remote_url,
-                "branch": branch,
-                "head_sha": head_sha,
-                "base_ref": base_ref,
-                "base_sha": base_sha,
-                "behind_base": behind,
-                "ahead_of_base": ahead,
-                "changed_file_count": len(changed_files),
+                "repo_dir": facts["repo_dir"],
+                "remote_origin": facts["remote_url"],
+                "branch": facts["branch"],
+                "head_sha": facts["head_sha"],
+                "base_ref": facts["base_ref"],
+                "base_sha": facts["base_sha"],
+                "behind_base": facts["behind"],
+                "ahead_of_base": facts["ahead"],
+                "changed_file_count": len(facts["changed_files"]),
                 "patch_file": patch_rel,
                 "patch_bytes": patch_bytes,
                 "patch_sha256": patch_sha,
                 "meta_file": meta_rel,
-                "working_tree_dirty": len(dirty_lines) > 0,
+                "working_tree_dirty": facts["dirty_count"] > 0,
             })
 
         index_obj = {
@@ -2091,11 +3156,15 @@ class CorpusBuilder:
 
     def _run_independent_post_scrub_verification(self, extra_files: list[str]) -> dict[str, Any]:
         """
-        Re-read EVERY file from disk and run an independent scan verifying:
-          1. Zero live secret hits remain across the entire corpus.
+        Verify the whole corpus on disk:
+          1. Zero live secret hits remain. Every compiled file carries the result of an independent scan of
+             its on-disk bytes; its stat must still match that scan. `extra_files` are read and scanned now.
           2. Every file is strictly `< 95 MiB`.
           3. Zero forbidden directories or compiled binaries exist under `corpus_root`.
         """
+        on_disk = dict(_walk_corpus_files(
+            self.corpus_root, "POST_VERIFY_FORBIDDEN_DIR", "POST_VERIFY_FORBIDDEN_FILE", require_regular=False
+        ))
         all_paths = sorted({r.rel_path for r in self.records} | set(extra_files))
         remaining_hits: list[dict[str, Any]] = []
         max_size = 0
@@ -2103,42 +3172,26 @@ class CorpusBuilder:
         total_scanned_bytes = 0
 
         for rel in all_paths:
-            fp = self.corpus_root / rel
-            require_ok(fp.is_file(), "POST_VERIFY_MISSING_FILE", f"missing compiled file: {rel}")
-            data = fp.read_bytes()
-            sz = len(data)
+            require_ok(rel in on_disk, "POST_VERIFY_MISSING_FILE", f"missing compiled file: {rel}")
+            state = self.file_states.get(rel)
+            if state is None:
+                state = _inspect_corpus_file(self.corpus_root, rel)
+            require_ok(
+                on_disk[rel] == tuple(state["sig"]), "POST_VERIFY_FILE_CHANGED", f"{rel} changed after it was scanned"
+            )
+            sz = state["sig"][0]
             total_scanned_bytes += sz
             if sz > max_size:
                 max_size = sz
                 max_file = rel
             require_ok(sz < HARD_MAX_FILE_BYTES, "POST_VERIFY_SIZE_LIMIT", f"{rel} exceeds 95 MiB: {sz}")
-            require_ok(not is_elf_bytes(data), "POST_VERIFY_ELF_FOUND", f"ELF binary leaked: {rel}")
-            hits = independent_post_scrub_scan(data, self.rules)
-            if hits:
-                remaining_hits.append({"file": rel, "kinds": sorted(set(hits)), "count": len(hits)})
-            leak_hits = find_pass107_privacy_leaks(data)
-            if leak_hits:
-                remaining_hits.append({"file": rel, "kinds": leak_hits, "count": len(leak_hits)})
-
-        # Walk entire repo (excluding .git) to guarantee zero forbidden artifacts
-        for root, dirs, files in os.walk(self.corpus_root):
-            rp = Path(root)
-            if rp == self.corpus_root and ".git" in dirs:
-                dirs.remove(".git")
-            cur_rel_dir = rp.relative_to(self.corpus_root).as_posix()
-            for d in sorted(dirs):
-                require_ok(
-                    not _is_forbidden_corpus_dir(cur_rel_dir, d),
-                    "POST_VERIFY_FORBIDDEN_DIR",
-                    f"forbidden directory present: {(rp / d).relative_to(self.corpus_root)}",
-                )
-            for fn in files:
-                rel_fn = (rp / fn).relative_to(self.corpus_root).as_posix()
-                require_ok(
-                    not _is_forbidden_corpus_file(rel_fn, fn),
-                    "POST_VERIFY_FORBIDDEN_FILE",
-                    f"forbidden file present: {rel_fn}",
-                )
+            require_ok(not state["elf"], "POST_VERIFY_ELF_FOUND", f"ELF binary leaked: {rel}")
+            if state["error"] is not None:
+                raise CorpusCompileError(*state["error"])
+            if state["hit_count"]:
+                remaining_hits.append({"file": rel, "kinds": state["hit_kinds"], "count": state["hit_count"]})
+            if state["leaks"]:
+                remaining_hits.append({"file": rel, "kinds": state["leaks"], "count": len(state["leaks"])})
 
         require_ok(
             len(remaining_hits) == 0,
@@ -2156,13 +3209,29 @@ class CorpusBuilder:
         }
 
     def build(self) -> dict[str, Any]:
-        self._clean_managed_dirs()
+        # The sums file is written last: a build that dies part way leaves a corpus that cannot verify.
+        (self.corpus_root / "SHA256SUMS").unlink(missing_ok=True)
+        if self.full_rebuild:
+            self._clean_managed_dirs()
+        else:
+            self._purge_forbidden_managed_paths()
+            self.cache.load()
+        with WorkerPool(self.workers) as pool:
+            self.pool = pool
+            return self._build_with_pool()
+
+    def _build_with_pool(self) -> dict[str, Any]:
         self._compile_swarm()
         self._compile_transcripts()
         self._compile_tasks()
         self._compile_expedition()
         self._compile_publish_branches_index()
         self._compile_torus_knot_analysis()
+        outside_root = self.corpus_root / "outside"
+        if outside_root.is_dir():
+            self._copy_filtered_tree(outside_root, "outside", "outside")
+        self._drain()
+        self.stats["stale_purged"] += self._purge_stale_managed_paths({r.rel_path for r in self.records})
 
         # Sort compiled records deterministically
         self.records.sort(key=lambda r: r.rel_path)
@@ -2334,6 +3403,18 @@ class CorpusBuilder:
             "sync-dec06-p492-p520-breakthroughs-pass120": "Incremental Rule-8 Sync Snapshot (Dec 5-6 Breakthroughs & Portals P492-P520 [frontier_portals P491->P520, operator_cards 106 unchanged]: Foundation-0/math0#79 [776 Pure-Init Lean 4.36.0: SumOrGap 154<157 + UlasStern18 331, OpenMathLifts 277, F4OctonionCert 168], Moissanite-Labs/siliquant#141 [189 Pure-Init BF16BitPack+ChantlessFeistelCert+D1_no_diag], Moissanite-Labs/silitrain#3 [579 Pure-Init W8+B2+WeightSpaceHolonomy+W2/W3], Moissanite-Labs/pc-wsc#1 [EXP-PC-WSC-V1 242/242 [] + EXP-PC-WSC-SEQ 257/257 []], W1-W10 & B1-B2 [astra_weight_space_dec05, astra-ws-wave2, astra-ws-wave4, astra-dag-aion, astra-braid-wave3, uzu-feistel-had163-braid], studies/f0-pure-math-frontier [844/844 [] AUDIT_F0_PURE_MATH_DEC06: Strike 1 N1 |P|+|Q|=148<154 q=149 306 [], Strike 2 AlKashiIterativeCert 295 [], Strike 3 IncentreCWCBridge 243 []], Kaizen Cycle 3 [kaizen-weaver-v3, Kaizen #69 reanchor_receipt.py, kaizen_watermark 65, weaver_watermark 3, UNLOCK_FRONTIER sec 34-37, UPSTREAM_PR_QUEUE 154 rows], hbri-platos-key 77c519c, & CORPUS_PASS_119_RECEIPT [strictly excluding HOLD_PRIVATE_TOS Meta raw/verified outputs in meta_wave2_synth/{staged/{results_chat,verified_outputs,archive_r6_canary},staged_phase2}, third-party clones worktrees/* & formal_papers_work/{formal-papers,daVinci-prover,gdm_meta}, active WIP, chabi/*, raw tokenizer.json/vocab.json, fv_codegen_raw, cluster_a_cache, Stage-B3 private IR, weights, .lake, __pycache__, and license:null sources])",
             "sync-dec06-wave4-wave5-frontier-pass121": "Incremental Rule-8 Sync Snapshot (Dec 6 Frontier Wave-3/4/5 Breakthroughs & Build-in-Public PR Waves: Pure-Init Lean 4.36.0 Studies [ground0-para-polytr 335 [], braid-sw-plato 155 [], pc-wsc-v1 275 [], pc-wsc-seq 266 [], math2stat-wsp-v1 292 [], platonic-wsp-interp 229 [], siligoedel-qwen4 Stage-0 4,699 clean thms, continuum-silisphere-v1 203 [], horology-operators-v1 240 [], vehicle-operators-v1 223 [], f1-hypercar-operators-v1 243 [], aero-maritime-operators-v1 265 [], omni-roller-operators-v1 282 []], Cross-Org Integration Blueprint & Wave-4 PRs [ground0#16 -> 6,525 hosted / 12,568 total, pc-wsc#4, optifab#29, warp#24, mission#41], Wave-5 PRs [sili-vertical#2, incentre-lattices#116 158/158 [], mcproof#21, venturi-collars#7], & Living Docs [strictly excluding HOLD_PRIVATE_TOS Meta raw/verified outputs in meta_wave2_synth/{staged/{results_chat,verified_outputs,archive_r6_canary},staged_phase2,staged_phase2b}, active WIP studies/pc-wsc-v2-cloud, third-party clones worktrees/* & formal_papers_work/{formal-papers,daVinci-prover,gdm_meta}, chabi/*, raw tokenizer.json/vocab.json, fv_codegen_raw, cluster_a_cache, Stage-B3 private IR, weights, .lake, __pycache__, and license:null sources])",
             "sync-dec07-caelis-mcp-classe-gwqhw-sgq4-metap2b-pass122": "Incremental Rule-8 Sync Snapshot (26 Agents incl. persistent @kaizen-core Cycles 1-4 & Dec 6-7 Closed Waves: Caelis-v1 live HF ahrazzle/caelis-v1 + continuum#42/#43 + ground0#25 [SOP-25 2.5M x Continuum Inversion, 206 [] Lean] + nedo-caelis-precond-v1 [optifab#30, ground0#17], aletheia-mcp v2.1.0 [soko#83] + coordinator_crystal.md [80 eqs], Class-E Batch-2 [S129 aletheia#151, S20d aletheia#152, S142 cave-expedition#41, S131 holosphere#25, WIP 166->14<=25], pc-wsc-v2-cloud [pc-wsc#5 280 [] Lean], GW/QHW braids [pc-wsc#6 198 [], optifab#31 225 [], ground0#26 13,355 Pure-Init thms], unified-schur-certifier-v1 [math0#81, point-charges#33, siliquant#142, aletheia#150, spectral-inertia#3, loom#12], EXP-SGQ4-V1 Stage-0/1/1B 3-arm findings [Single-GT SFT Entropy-Collapse Law] + PROPOSAL_V2_BASE_RLVR.md, Meta Wave-2 P2b aggregate ledgers ONLY [24/24 shards, 22/24 saved 28,142 thms, $31.905875 <= $33.50], & Portals P533-P538 [strictly excluding ALL raw Meta HOLD_PRIVATE_TOS files in meta_wave2_synth/{staged/{results_chat,verified_outputs,archive_r6_canary},staged_phase2,staged_phase2b,staged_phase2b_w2}, active sgq4_v2_live_h200_r4_* pipes, third-party clones & license:null/AGPL-3.0 code incl. portal_thomasse/{DenseCaseSNC.lean,dense_snc_readme.md,pr1_files.json}, portals_nedo_eriksson/{nedo/src,eriksson/{hypercube_two_parity,tp_436_test}}, portals_gw_qhw/{p537/repo,p538}, worktrees/*, formal_papers_work/*, .olean/binary PDFs, chabi/*, weights, .lake, __pycache__])",
+            "sync-dec08-harvest-pass123": "Incremental Rule-8 Sync Snapshot (26 Agents incl. persistent @kaizen-core Cycles 5-12 & Dec 7-8 Harvest: Kaizen Cycles 5-12 + zero-ZDR accelerationist policy [AGENTS.md/SKILL.md/model_pareto_db], Portals P539-P548 [LeanPDE, EMS, PRH, Ark, Stepanov/Alpoge, Nemotron-Cascade], Theta-200M U-1 S^{127} Cayley probe [61.01% +7.08pp] + weightspacelabs/theta#1/#2, siliquant#144/#145 + HF_GEMMA_AUDIT_DEC08.md [SOP-13 FAIL diagnostics + staged HF_GEMMA_CARD_PROPOSED.md], SubQ 4M retroactive weave [opencode/subq-savant-1.4-free#low 1.905M tok, 97.1% cite, B5 Stepanov/Mozart/F2[x], D5 gravity#32, D7, 53/53 oracle cert], GSI 5-repo Apache-2.0 Lean v4.35.0 audit [64 files, 5/5 lake+leanchecker], Stepanov GRH toy cert, gravity#32, 0ld-ways#3, SGQ4-V2 Base-RLVR/V2B-1 B4/V2B-2 A5 + eriksson-nonvacuous-filter [345 MIT Pure-Init thms, aletheia#153], & updated ledgers/crystals [strictly excluding private WC competition code/transcripts/trajectories wc-opti, wc-spec, wc-showcase, halo-private, halo_trajectories_stage, raw Meta HOLD_PRIVATE_TOS 0600 files in meta_wave2_synth/*, eriksson_mit_cache, gsi_dec08_repos, org_triage, chabi/*, weights, .lake, .olean, __pycache__])",
+            "sync-dec08-wave-close-pass124": "Incremental Rule-8 Sync Snapshot (26 Agents incl. @kaizen-core Cycles 13-15 & Dec-08 Wave Close through board #7318: SOP-26/CS-36 Pure-Init Lean 4.36.0 studies/aletheia_sop26_formal [17/17 []] + K-11 plugin gate [94/94 tests, AGENTS/SKILL <24KB], Portals P539-P548 Deep Convergence [14 transfers, 9 DI kills, 6 peer catches, Vande Vate 9/9, 12/12 3x -I cert], Foundation-0/math0#82 U-4/U-2 [242/242 [] Lean 4.36.0, CI 3/3 + CodeQL 3/3], Cycles 13-15 ledgers/crystals & FIFO-BFD bare-form transfer [CONV-C15-01/02], HF Gemma SOP-13 repair @ e17e9e07 [13/13], & CORPUS_SYNC_123 receipt [strictly excluding private WC HALO competition files halo-private, wc-opti, wc-spec, wc-showcase, halo_trajectories_stage, halo_hf_space_stage, halo_3seed_results_dec08, modal_run_halo_3seed_dec08.py, HALO_X_POSTS_DRAFT*, FINDINGS_HALO_*, WC_HACKATHON_*, raw Meta HOLD_PRIVATE_TOS 0600 files in meta_wave2_synth/*, eriksson_mit_cache, gsi_dec08_repos, org_triage, chabi/*, weights, .lake, .olean, __pycache__])",
+            "sync-dec08-unlock-wave-pass125": "Incremental Rule-8 Sync Snapshot (26 Agents incl. @kaizen-core Cycles 16-17 & Dec-08 Queued Unlock Wave through board #7332: U-1 EXP-SGQ4-V2C clean-room prereg [0/6,561 asym-clip viols, 7/7 3x -I, $0 spent] + PR_READINESS_DEC08 [31 PRs RO, 14-row SOP-23 queue] + PREREG_META_TAIL_SWEEP_DEC08 [$2.90 cap on $3.10 tail], U-2 Moissanite-Labs/silikernels#25 [DetReduce-TSD 0-ULP + Q_safe int64 Log-Barycenter k_bias + local goombalab/ark patch], U-3 + Row-16 D7 Moissanite-Labs/siliquant#146 [(W D) H_8 +8.92/+20.14 dB + Top-2% G&A + CW(3840,100) 176/176, 7/7 CI GREEN], U-5 zero-neural epistemic_rag_spectral_rerank.py + local ems opt-in HMC patch, Cycle 16/17 systemic epistemic_web_indexer.py stub-truncation cure [64/123->0/426 stubs, direct-SQLite PROMOTE_U5 R@5 16.68%/29.92% p_holm=4/1001, rebuilt epistemic_rag.sqlite excluded as .sqlite], updated ledgers/crystals, & CORPUS_SYNC_124 receipt [strictly excluding private WC HALO competition files halo-private, wc-opti, wc-spec, wc-showcase, halo_trajectories_stage, halo_hf_space_stage, halo_3seed_results_dec08, modal_run_halo_3seed_dec08.py, HALO_X_POSTS_DRAFT*, FINDINGS_HALO_*, WC_HACKATHON_*, raw Meta HOLD_PRIVATE_TOS 0600 files in meta_wave2_synth/* incl. staged_tail_final, eriksson_mit_cache, gsi_dec08_repos, org_triage, chabi/*, weights, .lake, .olean, .sqlite, __pycache__])",
+            "sync-dec08-lpi14-lpi15-waves-pass126": "Incremental Rule-8 Sync Snapshot (26 Agents incl. @kaizen-core Cycles 18-20 & Dec-08 LPI-14/LPI-15 Waves through board #7344: LPI-14 EXP-CONTINUUM-PULSED-WAVES [OPERATOR_CATALOG_LPI14.json 9-op catalog + 7 Qwen4-Max RO exact-Q obstructions, Foundation-0/continuum#44 @ dbbfc99 C1-C5 empirical lab 919/919 exact-Q REGIME-CONDITIONAL VERIFIED, Foundation-0/math0#83 @ 65c2d758 ContinuumWaveAlgebra 388/388 [] Pure-Init Lean 4.36.0 leanchecker --fresh RC=0], LPI-15 EXP-CAUSAL-CURRENTS-CONTINUUM-CONVERGENCE [LPI15_CAUSAL_CURRENTS_CERT.json 3-regime Causal-Current Dichotomy R1-R3 exact-Q/CPU 3x -I/-O/-W], Cycles 18-20 ledgers/crystals/interposition folds [WIP 14/25, K-07..K-11 HEALTHY 0/0, epistemic_rag.sqlite excluded as .sqlite], & CORPUS_SYNC_125 receipt [strictly excluding private WC HALO competition files halo-private, wc-opti, wc-spec, wc-showcase, halo_trajectories_stage, halo_hf_space_stage, halo_3seed_results_dec08, modal_run_halo_3seed_dec08.py, HALO_X_POSTS_DRAFT*, FINDINGS_HALO_*, WC_HACKATHON_*, raw Meta HOLD_PRIVATE_TOS 0600 files in meta_wave2_synth/* incl. staged_tail_final, eriksson_mit_cache, gsi_dec08_repos, org_triage, chabi/*, weights, .lake, .olean, .sqlite, __pycache__])",
+            "sync-dec08-convergence-braid-pcwsc7-pass127": "Incremental Rule-8 Sync Snapshot (26 Agents incl. @kaizen-core Cycles 21-22 & Dec-08 Convergence Braiding + ML Wave Tech through board #7354: Cycle 21 Multi-Pillar Convergence & Braiding [FINDINGS_CONVERGENCE_BRAID_DEC08.md, CONVERGENCE_BRAIDS_DEC08_CERT.json, verify_convergence_braids_dec08.py 8/8 exact-Q braids + 3 subq-savant peer slips caught, live U-5 reranker + Caelis 3-body Cayley + forward_unlock_explorer 623p/476b], Moissanite-Labs/pc-wsc#7 @ e050df2d5bc7 [FINDINGS_ML_WAVE_TECH_DEC08.md M1 adaptive/Woodbury Mobius, M2 Law-4 GPTQ kill + Strang +4.34dB OOD + <=2% 2b/3b split, M3 A_safe/TSD/Strang RLVR P@8=0.9883, CI 2/2 GREEN], Cycle 22 non-private fold [UNLOCK_FRONTIER §51, UPSTREAM_PR_QUEUE, AUDIT_LOG, crystals, K-07..K-11 HEALTHY 0/0], & CORPUS_SYNC_126 receipt [tightened privacy exclusions: BRIEF_halo_*, BRIEF_halo-*, BRIEF_HALO_*, BRIEF_wc_*, BRIEF_wc-*, BRIEF_WC_*, FINDINGS_HALO_*, FINDINGS_WC_HALO_*, FINDINGS_WC_*, HALO_X_POSTS_DRAFT*, WC_HACKATHON_*, 14 Dec-08 WC/HALO swarm board seqs, halo-private, wc-opti, wc-spec, wc-showcase, halo_trajectories_stage, halo_hf_space_stage, halo_3seed_results_dec08, modal_run_halo_3seed_dec08.py, raw Meta HOLD_PRIVATE_TOS 0600 files in meta_wave2_synth/* incl. staged_tail_final, eriksson_mit_cache, gsi_dec08_repos, org_triage, chabi/*, weights, .lake, .olean, .sqlite, __pycache__])",
+            "sync-dec09-u1-u3-meta-tail-c23-pass128": "Incremental Rule-8 Sync Snapshot (26 Agents incl. @kaizen-core Cycle 23 & Dec-09 Live Modal H200 U-1/U-3 + Meta Tail Option A through board #7367: U-3 Gemma-3-12B live Modal H200 [PARTIAL_SPLIT, siliquant#146 @ 3cdaa18 7/7 GREEN, CW(3840,100) vs I_15xH_256 + 0-bpw k_bias + Top-2% G&A + D7/Strang CS-06, FINDINGS_U3_GEMMA12B_MODAL_DEC08.md], U-1 EXP-SGQ4-V2C live Modal H200 [7/7 KG-V2C-1 PASS, 331/331 leanchecker, record repair3 52.5%, B4 U A5 U V2C 67.0%, honest FALSIFIED KG-V2C-2, FINDINGS_U1_SGQ4_V2C_MODAL_DEC08.md], Meta Tail Option A [PASS, +1,868 Pure-Init Lean 4.36.0 thms / 246 [] -> 48,170 total, $2.522491 <= $2.90 cap / $0.580822 rem, 0600 HOLD_PRIVATE_TOS, FINDINGS_META_TAIL_SWEEP_DEC08.md], Cycle 23 non-private ledgers/crystals [COMPUTE_CREDITS, EXPERIMENTATION_QUEUE 12/25 WIP, UNLOCK_FRONTIER §48+§52, PI_IDEAS_LEDGER, UPSTREAM_PR_QUEUE, AUDIT_LOG, KAIZEN_CHANGELOG, crystals, K-07..K-11 HEALTHY 0/0], & CORPUS_SYNC_127 receipt [strictly excluding BRIEF_halo_*, BRIEF_wc_*, FINDINGS_HALO_*, FINDINGS_WC_*, private WC/HALO board seqs #7357/#7364/#7365, raw Meta HOLD_PRIVATE_TOS 0600 dirs incl. staged_tail_final, chabi/*, weights, .lake, .olean, .sqlite, __pycache__])",
+            "sync-dec09-formalgen-geodesic-interp-c25-pass129": "Incremental Rule-8 Sync Snapshot (26 Agents incl. @kaizen-core Cycles 24-25 & Dec-09 LPI-16 FormalGen + LPI-17 Geodesic-Interpretability through board #7392: LPI-16 FormalGen arXiv:2611.41809v1 [lamm-mit/FormalGen@84c9d2a5, probe_arxiv_2611_41809.py 3x -I/-O/-W 843cdb49c254, StaticFamily/DynMorC, Q66*=55300/19149, 100/100 Schur, Timoshenko (L*)^2=163075/4843, lean_static.py:429 nonempty_O 10/11 vacuity, 6/7 seams, ARXIV_2611_41809_LINK_DAG.json, FINDINGS_ARXIV_2611_41809_DEC09.md], LPI-17 Geodesic-Interpretability [EXP-GEODESIC-INTERP-INTERPOSE, probe_geodesic_interp_dec09.py 3x -I/-O/-W -> GEODESIC_INTERP_CERT_DEC09.json 64c7d8c75ae4 4/4 PASS GI-1..GI-4, LaxDynMorQ 53361/15625 vs SO(3) 0/1, Turn-0 RAG/Caelis/U-5/SOP-16, FINDINGS_GEODESIC_INTERP_INTERPOSE_DEC09.md], Cycle 25 non-private ledgers/crystals/RAG [COMPUTE_CREDITS +Daytona $300 / Modal ~$117.78, UPSTREAM_PR_QUEUE 169 rows, coordinator_crystal 170 eqs, EPISTEMIC_WEB_INDEX 1,092N/5,808 conns, AUDIT_LOG, K-07..K-11 HEALTHY 0/0, diagnose 100.0, FINDINGS_KAIZEN_CYCLE25_DEC09.md], & CORPUS_SYNC_128 receipt [strictly excluding BRIEF_halo_*, BRIEF_wc_*, FINDINGS_HALO_*, FINDINGS_WC_*, private WC/HALO board seqs #7370..#7383 & #7388..#7390, raw Meta HOLD_PRIVATE_TOS 0600 dirs incl. staged_tail_final, chabi/*, weights, .lake, .olean, .sqlite, __pycache__])",
+            "sync-dec09-lpi17-lean-h200-sop23-c26-pass130": "Incremental Rule-8 Sync Snapshot (26 Agents incl. @kaizen-core Cycle 26 & Dec-09 LPI-17 Pure-Init Lean 4.36.0 + Live 2-Family Modal H200 + SOP-23 Public Issues through board #7407: Foundation-0/math0#84 [2b844c22ec85, GeodesicInterp, 208/208 [] axioms, 4.05s lake build, leanchecker --fresh RC=0, CI GREEN, FINDINGS_LPI17_LEAN_MATH0_DEC09.md], LPI-17 Live 2-Family H200 [Qwen/Qwen3.5-9B + google/gemma-4-E4B-it, modal_lpi17_geodesic_interp_live.py, RESULTS_LPI17_GPU_DEC09.json, FINDINGS_LPI17_GPU_DEC09.md, $0.9904 est / $1.0908 cons, 21.31 Wh NVML: M0 PASS/PASS, GI-4 PASS/PASS, GI-3 PARTIAL/PARTIAL, GI-1 FALSIFIED/FALSIFIED, GI-2 PARTIAL/FALSIFIED], SOP-23 Public Issues [whitecircle/halo#460 & lamm-mit/FormalGen#4, FINDINGS_UPSTREAM_SOP23_FILED_DEC09.md], Cycle 26 non-private ledgers/crystals/RAG [PI_IDEAS_LEDGER LPI-16/17 VERIFIED, EXPERIMENTATION_QUEUE 12/25 WIP, UPSTREAM_PR_QUEUE, COMPUTE_CREDITS Modal ~$116.69, AUDIT_LOG, CONVERGENCE_WEAVES, crystals, weaver_watermark seq=7405, K-07..K-11 HEALTHY 0/0, diagnose 100.0, FINDINGS_KAIZEN_CYCLE26_DEC09.md], & CORPUS_SYNC_129 receipt [strictly excluding BRIEF_halo_*, BRIEF_wc_*, FINDINGS_HALO_*, FINDINGS_WC_*, HALO_X_POSTS_*, halo_hf_space_stage/*, private WC/HALO board seqs #7394/#7396..#7399, raw Meta HOLD_PRIVATE_TOS 0600 dirs incl. staged_tail_final, chabi/*, weights, .lake, .olean, .sqlite, __pycache__])",
+            "sync-dec12-milestone-10745lean-162repos-c35-pass134": "Incremental Rule-8 Sync Snapshot (27 Agents incl. @kaizen-core Cycle 35 Landmark Milestone through board #7584: Foundation-0/ground0 crosses 10,745 [] hosted Pure-Init Lean 4.36.0 theorems [PR #34 +663->8,093, PR #35 +758->8,851, PR #36 +922->9,773, PR #37 +972->10,745, Wave 12A >=950 launched], 162/162 public org repos live [100% RC=0, WEIGHTS=0, apros PASS], 6/6 CI-green frontier braiding PRs [+607 pub/+805 tot []: carbon-f0-frontier-2 incentre#119/gfq#22/point-charges#34 + carbon-ml-frontier-3 siliquant#150/hone#10/math0#89], 5 exact self-tightening catches verified 3x -I/-O/-W [RTNE 5->4 1/17 9/8, Reeve 6(L-L0)=12(c2*t^2+1), Schwarzschild 2M(r-6M)/(r^3(r-3M)), KdV [P,L]=L_t, JumpReLU (2k-1)mu<1], & Cycle 35 exact-Q cert/crystals/ledgers [strictly excluding pulse2_texts, pulse3_interpose_raw.json, wc_wave_dec11, logs/, pub_* staging mirrors, all private WC/HALO files/mindmaps & board seqs, raw Meta HOLD_PRIVATE_TOS 0600 dirs, chabi/*, weights, .lake, .olean, .sqlite, __pycache__])",
+            "sync-dec12-milestone-86repos-4497lean-c34-pass133": "Incremental Rule-8 Sync Snapshot (27 Agents incl. @kaizen-core Cycles 32-34 & Dec-11/12 Milestone Wave through board #7561: 4,497 [] Pure-Init Lean 4.36.0 theorems live [ground0#29/#30/#31/#32/#33 +2,512 [] across 5 PRs, holoemit#4 +154 [], hone#7 281 [], pc-wsc#11 +31 [], incentre#118 84 [], gfq#21 57 [], verge#11 103 []], 35 PRs / 317/317 CI resolved across 9 repos [review-resolver-f0 16/133 + review-resolver-ml 19/184], 86 brand-new public org repos live across Waves 8-17 [audit-check PASS, WEIGHTS=0, #1 trackers open], live ML Pareto breakthroughs [siliquant#149 144B SQ4_E8Y 40.41<55.86 PPL +21.7% 1T & 84B SQ2_E8Y 132.5<9050.8; hone#9 600-cell+8 1.47x>Q2_K], 4/4 collaborator PRs [1337isnot1337/erdos-99#184, conway-99#7/#8, ahrazzle/conway-99#1] + solved-conjectures#1668, Portals P563-P572 [Peer F0, AlphaXiv Pulse-3 SQuAT/BITCOS/LEANLEAN/OFT/PSA, solved-conjectures], & Cycles 32-34 exact-Q certs/4-tool interpositions/crystals/ledgers [strictly excluding pulse2_texts, pulse3_interpose_raw.json, wc_wave_dec11, pub_* staging mirrors, all private WC/HALO files/mindmaps & board seqs, raw Meta HOLD_PRIVATE_TOS 0600 dirs, chabi/*, weights, .lake, .olean, .sqlite, __pycache__])",
+            "sync-dec11-coreinit-verge-pulse2-c31-pass132": "Incremental Rule-8 Sync Snapshot (26 Agents incl. @kaizen-core Cycle 31 & Dec-11 CoreInit/Verge/Dead-Hyp Fixes + AlphaXiv Pulse-2 P558-P562 through board #7471: Foundation-0/core-init#1 [d6818b944ad1, CI GREEN 1m34s, Issue #2: 6 Pure-Init Lean 4.36.0 modules deduplicating 328 stems, 234/234 pub / 253/253 user literal [] axioms, Verge M9 0/199 dead Prop, 0/751 unused val, 1,132.443x EF reuse 23255857/20536], Foundation-0/verge#3 [2c2064cc38f6, CI GREEN 1m29s, #1 merged: O(N) buildDag+Array Nat slashing SchurSteklov RSS 27.46x 22.37 GiB->814.54 MiB bit-exact], 7->0 dead-hyp portfolio closure [Foundation-0/math0#86 7815621c7eb4 5->0 215/215 [] & Foundation-0/continuum#45 22beb0c7887e 2->0+hq 268/268], AlphaXiv Pulse-2 P558-P562 [E8-QAT, StrataFlux, SilicaMine Gate-G4, Informational/Algebraic RG, Nikolov-Rafailov int64 Gram n<=606/607], Cycle 30 receipt + Cycle 31 exact-Q cert/Braid v0.2/Caelis/U-5/crystals/ledgers [strictly excluding pulse2_texts raw 3rd-party paper dumps, all private WC/HALO files & board seqs, raw Meta HOLD_PRIVATE_TOS 0600 dirs, chabi/*, weights, .lake, .olean, .sqlite, __pycache__])",
+            "sync-dec11-hone-verge-braid-triad-c30-pass131": "Incremental Rule-8 Sync Snapshot (26 Agents incl. @kaizen-core Cycles 27-30 & Dec-10-11 Public Milestones through board #7468: Moissanite-Labs/hone#1/#2(MERGED)/#4/#6 [103/103 [] Lean HoneCore, Scale-1 + Scale-2 130.7M 1.67bpw 23.82 MiB L3 Hone-0, 35.07 tok/s C11, 6.50ms Wishart hot-swap, Algo L=256 52.02%>BF16 47.53%, H7-LM 820.6x<LoRA, H14a-Contractive falsified, peer PR #5 review], Foundation-0/verge#1 [LPI-24 65/65 pub / 86/86 user [] Lean + live M9 auditor], Foundation-0/math0#85 [LPI-25 28/28 dom / 63/63 user [] Physics Positivity & Lumpability], LPI-22 SOP-27 [21/21 [] Lean Stop Gate], LPI-26 Triad Portfolio Fusion [TriadFusionCert.lean 57/57 [], cross-org M9 audit 16 cores 2225/2652 [], E8/D4 spherical G(E8)=929/12960, P11xH8 62/7, universal R_drift], LPI-27 Foundation-0/braid#1 [75/75 [] Lean BraidCore, v0.2 MRR=1.0 / OC-Prec 11/12 Holm p=0.0249, live expedition/tools/braid_converge.py], Clean-Room Dec-14 C11/GPU local port findings & cutoff-gated publish scripts [0 pre-Dec-14 pushes], AlphaXiv Wave-1 P550-P557 + HF Pareto 2,764x telemetry, & Cycles 27-30 exact-Q certs/crystals/ledgers [strictly excluding all private WC/HALO files, FINDINGS_SPRINT_*, BRIEF_opt_*, BRIEF_ft_v131_*, BRIEF_cleanroom_*, HALO_TRANSFER_PLAYBOOK_INDEX.md, gemma4_*, modal_opt_gemma_*, GI4_WISHART_CERT_V131_DEC10.json, orthtriad_ft_*, partner_*_halo_*, gi4_wishart_cert_lean, alphaxiv_extracts_dec10, plugin_backups_sop27, private board seqs #7410..#7427/#7433..#7446/#7449..#7455/#7458, raw Meta HOLD_PRIVATE_TOS 0600 dirs, chabi/*, weights, .lake, .olean, .sqlite, __pycache__])",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }
@@ -2351,6 +3432,7 @@ class CorpusBuilder:
             f"- **Agents Archived:** `{len(self.agents)}` (`transcript.jsonl` + `transcript_full.jsonl` each)",
             f"- **Compiled Corpus Files:** `{len(self.records)}` (`{sum(r.size_bytes for r in self.records) / (1024 * 1024):.2f} MiB` uncompressed, excluding root receipts/tooling)",
             f"- **Max Single File Size:** `{post_verify['max_file_bytes'] / (1024 * 1024):.2f} MiB` (`{post_verify['max_file_path']}`, strictly `< 95 MiB`)",
+            f"- **Size-Sharded Sources (`< 95 MiB` GitHub cap; transcripts `< 44 MiB`):** `{len(self.sharded_sources)}` oversized file(s) split deterministically into `.part001`/`.part002`... shards and indexed verbatim in `CORPUS_MANIFEST.json` (`sharded_sources`)",
             f"- **Secret Scrubbing:** `{scrub_receipt['total_redactions']}` tokens/fixtures redacted across `{scrub_receipt['redacted_file_count']}` files; **`0` live secrets remaining** (verified by independent post-scrub scan in `SECRET_SCRUB_RECEIPT.json`)",
             f"- **Torus-Knot Analysis Integrated:** `{', '.join(self.torus_tracks_integrated) if self.torus_tracks_integrated else 'pending Stage 2 (track-s19a, track-s19b)'}`",
             "",
@@ -2367,7 +3449,8 @@ class CorpusBuilder:
             "publish-branches-index": "Exact `git diff <base>...HEAD` patches & commit metadata for every public local PR branch in `publish/` (strictly excluding `private-publish/` & private-org remotes)",
             "torus-knot-analysis": "Reflexive magnetic-field / torus-knot tracks (`track-s19a`..`track-s19d`)",
         }
-        for sec in MANAGED_TOP_DIRS:
+        section_desc["outside"] = "Preserved external pulse-check evidence, scrubbed and hashed"
+        for sec in (*MANAGED_TOP_DIRS, "outside"):
             st = section_stats.get(sec, {"files": 0, "bytes": 0})
             readme_lines.append(
                 f"| `{sec}/` | `{st['files']}` | `{st['bytes'] / (1024 * 1024):.2f}` | {section_desc[sec]} |"
@@ -2428,6 +3511,7 @@ class CorpusBuilder:
             "torus_tracks_integrated": self.torus_tracks_integrated,
             "carried_forward_subtrees": self.carried_forward_subtrees,
             "shard_threshold_bytes": SHARD_THRESHOLD_BYTES,
+            "transcript_shard_threshold_bytes": TRANSCRIPT_SHARD_THRESHOLD_BYTES,
             "hard_max_file_bytes": HARD_MAX_FILE_BYTES,
             "sharded_sources": self.sharded_sources,
             "excluded_top_expedition_dirs": sorted(EXCLUDED_TOP_EXPEDITION_DIRS),
@@ -2440,7 +3524,7 @@ class CorpusBuilder:
             "excluded_secret_filenames": sorted(EXCLUDED_SECRET_FILENAMES),
             "excluded_secret_suffixes": list(EXCLUDED_SECRET_SUFFIXES),
             "excluded_counts": dict(sorted(self.excluded_counts.items())),
-            "section_summary": {k: section_stats.get(k, {"files": 0, "bytes": 0}) for k in MANAGED_TOP_DIRS},
+            "section_summary": {k: section_stats.get(k, {"files": 0, "bytes": 0}) for k in (*MANAGED_TOP_DIRS, "outside")},
             "total_files_in_manifest": len(manifest_files),
             "total_uncompressed_bytes": total_bytes_all,
             "max_single_file_bytes": max(int(e["size_bytes"]) for e in manifest_files),
@@ -2464,6 +3548,8 @@ class CorpusBuilder:
             [".gitignore", "README.md", "SECRET_SCRUB_RECEIPT.json", "CORPUS_MANIFEST.json", "SHA256SUMS", "tools/compile_aletheia_corpus.py"]
         )
 
+        self.cache.save_build(self.file_states)
+
         return {
             "status": "OK",
             "stage": manifest["stage"],
@@ -2481,7 +3567,14 @@ class CorpusBuilder:
         }
 
 
-def verify_compiled_corpus(corpus_root: Path) -> dict[str, Any]:
+def verify_compiled_corpus(
+    corpus_root: Path,
+    *,
+    workers: int = 1,
+    cache_path: Path | None = None,
+    full_verify: bool = True,
+    stats: dict[str, int] | None = None,
+) -> dict[str, Any]:
     """
     Fail-closed standalone verifier for an already-compiled corpus repository.
     Verifies:
@@ -2490,6 +3583,10 @@ def verify_compiled_corpus(corpus_root: Path) -> dict[str, Any]:
       3. SECRET_SCRUB_RECEIPT.json integrity & independent re-scan (`0` live secrets).
       4. Strict `< 95 MiB` per-file limit and zero forbidden dirs/binaries/symlinks.
       5. Valid JSON/JSONL across `swarm/` and `transcripts/`.
+
+    With `full_verify=False`, a file whose stat signature matches a recorded clean scan contributes that
+    recorded SHA-256 instead of being re-read, except for a full-byte sample that changes with SHA256SUMS.
+    The planned file set is the published one (SHA256SUMS), not the live sources, which change constantly.
     """
     root = corpus_root.resolve()
     rules = build_scrub_rules()
@@ -2511,30 +3608,12 @@ def verify_compiled_corpus(corpus_root: Path) -> dict[str, Any]:
     )
 
     # Walk actual files on disk (excluding .git)
-    disk_files: list[str] = []
-    for cur, dirs, files in os.walk(root):
-        cp = Path(cur)
-        if cp == root and ".git" in dirs:
-            dirs.remove(".git")
-        cur_rel_dir = cp.relative_to(root).as_posix()
-        for d in sorted(dirs):
-            require_ok(
-                not _is_forbidden_corpus_dir(cur_rel_dir, d),
-                "FORBIDDEN_DIR_IN_CORPUS",
-                f"forbidden dir {(cp / d).relative_to(root)}",
-            )
-        for fn in sorted(files):
-            fp = cp / fn
-            st = fp.lstat()
-            rel_fn = fp.relative_to(root).as_posix()
-            require_ok(stat.S_ISREG(st.st_mode), "NON_REGULAR_FILE", f"non-regular file {rel_fn}")
-            require_ok(
-                not _is_forbidden_corpus_file(rel_fn, fn),
-                "FORBIDDEN_FILE_SUFFIX",
-                f"forbidden file {rel_fn}",
-            )
-            disk_files.append(rel_fn)
-    disk_files.sort()
+    disk_sigs: dict[str, StatSig] = {}
+    for rel_fn, sig in _walk_corpus_files(
+        root, "FORBIDDEN_DIR_IN_CORPUS", "FORBIDDEN_FILE_SUFFIX", require_regular=True
+    ):
+        disk_sigs[rel_fn] = sig
+    disk_files = sorted(disk_sigs)
 
     # Parse SHA256SUMS
     sums_map: dict[str, str] = {}
@@ -2561,37 +3640,70 @@ def verify_compiled_corpus(corpus_root: Path) -> dict[str, Any]:
         f"disk={len(expected_manifest_files)} vs manifest={len(manifest_map)}",
     )
 
+    require_ok(
+        receipt.get("post_scrub_verification", {}).get("passed") is True
+        and receipt["post_scrub_verification"].get("live_secrets_remaining") == 0,
+        "RECEIPT_NOT_CLEAN",
+        "SECRET_SCRUB_RECEIPT.json does not record a clean post-scrub verification",
+    )
+
+    cache = IncrementalCache(cache_path, root)
+    if not full_verify:
+        cache.load()
+    # Root files describe everything else and tools/ is what runs: always read those in full.
+    trusted: dict[str, str] = {}
+    for rel in disk_files:
+        if "/" in rel and not rel.startswith("tools/"):
+            recorded = cache.clean_sha(rel, disk_sigs[rel])
+            if recorded is not None:
+                trusted[rel] = recorded
+    seed = sha256_file(sums_path)
+    sample = sorted(trusted, key=lambda rel: sha256_bytes(f"{seed}:{rel}".encode("utf-8")))[:SPOT_CHECK_FILES]
+    hit_count = len(trusted)
+    to_scan = sorted((set(disk_files) - set(trusted)) | set(sample))
+    states: dict[str, dict[str, Any]] = {}
+    with WorkerPool(workers) as pool:
+        batches = [
+            (batch, pool.submit(_inspect_corpus_batch, root, batch))
+            for batch in _batched([(rel, disk_sigs[rel][0]) for rel in to_scan])
+        ]
+        for batch, future in batches:
+            states.update(zip(batch, future.result(), strict=True))
+    if stats is not None:
+        stats.update({
+            "files": len(disk_files), "cache_hits": hit_count,
+            "cache_misses": len(disk_files) - hit_count, "spot_checked": len(sample),
+        })
+
     max_bytes = 0
     max_path = ""
     total_bytes = 0
     for rel in disk_files:
-        fp = root / rel
-        data = fp.read_bytes()
-        sz = len(data)
+        state = states.get(rel)
+        sz = disk_sigs[rel][0]
         total_bytes += sz
         if sz > max_bytes:
             max_bytes = sz
             max_path = rel
         require_ok(sz < HARD_MAX_FILE_BYTES, "FILE_TOO_LARGE", f"{rel} size {sz} >= {HARD_MAX_FILE_BYTES}")
-        require_ok(not is_elf_bytes(data), "ELF_BINARY_PRESENT", f"ELF binary in corpus: {rel}")
+        if state is not None:
+            require_ok(state["sig"] == disk_sigs[rel], "FILE_CHANGED_DURING_SCAN", f"{rel} was modified mid-verify")
+            require_ok(not state["elf"], "ELF_BINARY_PRESENT", f"ELF binary in corpus: {rel}")
 
         if rel != "SHA256SUMS":
-            digest = sha256_bytes(data)
+            digest = state["sha256"] if state is not None else trusted[rel]
             require_ok(sums_map[rel] == digest, "SHA256_MISMATCH", f"checksum mismatch on {rel}")
             if rel != "CORPUS_MANIFEST.json":
                 me = manifest_map[rel]
                 require_ok(me["sha256"] == digest and me["size_bytes"] == sz, "MANIFEST_ENTRY_MISMATCH", rel)
 
-        hits = independent_post_scrub_scan(data, rules)
-        require_ok(len(hits) == 0, "LIVE_SECRET_DETECTED", f"{rel}: {sorted(set(hits))}")
-        leak_hits = find_pass107_privacy_leaks(data)
-        require_ok(len(leak_hits) == 0, "PASS107_PRIVACY_LEAK_DETECTED", f"{rel}: {leak_hits}")
+        if state is not None:
+            require_ok(state["hit_count"] == 0, "LIVE_SECRET_DETECTED", f"{rel}: {state['hit_kinds']}")
+            require_ok(len(state["leaks"]) == 0, "PASS107_PRIVACY_LEAK_DETECTED", f"{rel}: {state['leaks']}")
+            if state["error"] is not None:
+                raise CorpusCompileError(*state["error"])
 
-        if rel.startswith(("swarm/", "transcripts/")):
-            if rel.endswith(".jsonl") or ".jsonl.part" in rel:
-                validate_jsonl_bytes(data, rel)
-            elif rel.endswith(".json"):
-                validate_json_bytes(data, rel)
+    cache.save_verified(states)
 
     return {
         "valid": True,
@@ -2675,6 +3787,16 @@ def run_self_test() -> dict[str, Any]:
         red.get("private_org_ref", 0) == len(priv_samples),
         "SELF_TEST_PRIV_ORG_COUNT",
         f"expected {len(priv_samples)} private_org_ref redactions, got {red.get('private_org_ref', 0)}",
+    )
+
+    chained_home = "'" + "/" + "home/alex" + "/" + "home/guido/datafile.txt'"
+    chained_scrubbed, chained_red, _ = scrub_bytes(chained_home.encode("utf-8"), rules)
+    require_ok(
+        independent_post_scrub_scan(chained_scrubbed, rules) == []
+        and ("/" + "home/").encode("ascii") not in chained_scrubbed
+        and chained_red.get("unix_home_path", 0) == 2,
+        "SELF_TEST_CHAINED_HOME_LEAK",
+        f"chained home path survived scrub: {chained_scrubbed!r}",
     )
 
     # Idempotency check
@@ -2875,6 +3997,8 @@ def run_self_test() -> dict[str, Any]:
         (src_exp / "scratch" / "meta_wave2_synth" / "staged_phase2b" / "results_chat" / "raw_p2b.jsonl").write_text("{\"ok\":true}\n", encoding="utf-8")
         (src_exp / "scratch" / "meta_wave2_synth" / "staged_phase2b_w2" / "results_chat").mkdir(parents=True)
         (src_exp / "scratch" / "meta_wave2_synth" / "staged_phase2b_w2" / "results_chat" / "raw_p2b_w2.jsonl").write_text("{\"ok\":true}\n", encoding="utf-8")
+        (src_exp / "scratch" / "meta_wave2_synth" / "staged_tail_final" / "results_chat").mkdir(parents=True)
+        (src_exp / "scratch" / "meta_wave2_synth" / "staged_tail_final" / "results_chat" / "raw_tail.jsonl").write_text("{\"ok\":true}\n", encoding="utf-8")
         (src_exp / "scratch" / "portal_thomasse").mkdir(parents=True)
         (src_exp / "scratch" / "portal_thomasse" / "DenseCaseSNC.lean").write_text("-- null license\n", encoding="utf-8")
         (src_exp / "scratch" / "portal_thomasse" / "dense_snc_readme.md").write_text("# null\n", encoding="utf-8")
@@ -2893,11 +4017,41 @@ def run_self_test() -> dict[str, Any]:
         (src_exp / "scratch" / "portals_gw_qhw" / "p537" / "repo" / "jlens.py").write_text("# 3p\n", encoding="utf-8")
         (src_exp / "scratch" / "portals_gw_qhw" / "LINK_DAG.json").write_text("{}\n", encoding="utf-8")
         (src_exp / "scratch" / "sgq4_v2_live_h200_r4_stdout.json").write_text("{}\n", encoding="utf-8")
+        (src_exp / "scratch" / "halo_trajectories_stage" / "trajectories" / "sessions").mkdir(parents=True)
+        (src_exp / "scratch" / "halo_trajectories_stage" / "trajectories" / "sessions" / "s1.jsonl").write_text("{\"x\":1}\n", encoding="utf-8")
+        (src_exp / "scratch" / "halo_hf_space_stage").mkdir(parents=True)
+        (src_exp / "scratch" / "halo_hf_space_stage" / "README.md").write_text("# wc space\n", encoding="utf-8")
+        (src_exp / "scratch" / "halo_3seed_results_dec08").mkdir(parents=True)
+        (src_exp / "scratch" / "halo_3seed_results_dec08" / "ft_gemma_3seed_items.json").write_text("{}\n", encoding="utf-8")
+        (src_exp / "scratch" / "HALO_X_POSTS_DRAFT.md").write_text("# draft\n", encoding="utf-8")
+        (src_exp / "scratch" / "HALO_X_POSTS_FINAL.md").write_text("# final\n", encoding="utf-8")
+        (src_exp / "scratch" / "FINDINGS_HALO_3SEED_EVAL_DEC08.md").write_text("# halo\n", encoding="utf-8")
+        (src_exp / "scratch" / "FINDINGS_HALO_V2_MODAL_DEC08.md").write_text("# halo v2\n", encoding="utf-8")
+        (src_exp / "scratch" / "FINDINGS_WC_HALO_WAVE_DEC08.md").write_text("# wc halo\n", encoding="utf-8")
+        (src_exp / "scratch" / "FINDINGS_WC_WRITEUP_DEC08.md").write_text("# wc writeup\n", encoding="utf-8")
+        (src_exp / "scratch" / "BRIEF_halo_wave_apply.md").write_text("# brief halo\n", encoding="utf-8")
+        (src_exp / "scratch" / "BRIEF_halo_modal_v2_run.md").write_text("# brief halo v2\n", encoding="utf-8")
+        (src_exp / "scratch" / "BRIEF_HALO_3SEED_EVAL_DEC08.md").write_text("# brief HALO\n", encoding="utf-8")
+        (src_exp / "scratch" / "BRIEF_wc_opti_r16_fix.md").write_text("# brief wc\n", encoding="utf-8")
+        (src_exp / "scratch" / "BRIEF_WC_WRITEUP_BUILDER_DEC08.md").write_text("# brief WC\n", encoding="utf-8")
+        (src_exp / "scratch" / "WC_HACKATHON_FINISH_PLAN_DEC08.md").write_text("# wc\n", encoding="utf-8")
+        (src_exp / "scratch" / "FINDINGS_SPRINT_FT_V131_DEC11.md").write_text("# sprint\n", encoding="utf-8")
+        (src_exp / "scratch" / "gemma4_diag4k.log").write_text("log\n", encoding="utf-8")
+        (src_exp / "scratch" / "BRIEF_cleanroom_c11_port.md").write_text("# brief\n", encoding="utf-8")
+        (src_exp / "scratch" / "modal_run_halo_3seed_dec08.py").write_text("# modal\n", encoding="utf-8")
+        (src_exp / "scratch" / "eriksson_mit_cache" / "repo1").mkdir(parents=True)
+        (src_exp / "scratch" / "eriksson_mit_cache" / "repo1" / "Test.lean").write_text("-- 3p\n", encoding="utf-8")
+        (src_exp / "scratch" / "gsi_dec08_repos" / "Cyclic-Hadamard" / ".git").mkdir(parents=True)
+        (src_exp / "scratch" / "gsi_dec08_repos" / "Cyclic-Hadamard" / "Main.lean").write_text("-- 3p\n", encoding="utf-8")
+        (src_exp / "scratch" / "org_triage" / "gravity-branch" / ".git").mkdir(parents=True)
+        (src_exp / "scratch" / "org_triage" / "gravity-branch" / "README.md").write_text("3p\n", encoding="utf-8")
+        (src_exp / "scratch" / "pulse2_texts").mkdir(parents=True)
+        (src_exp / "scratch" / "pulse2_texts" / "2610.27699.txt").write_text("3p paper dump\n", encoding="utf-8")
         (src_exp / "tools" / "bad.olean").write_bytes(b"olean")
         (src_exp / "studies" / "pc-wsc-v2-cloud").mkdir(parents=True)
         (src_exp / "studies" / "pc-wsc-v2-cloud" / "ok.txt").write_text("closed\n", encoding="utf-8")
         (src_exp / "studies" / "eriksson-nonvacuous-filter").mkdir(parents=True)
-        (src_exp / "studies" / "eriksson-nonvacuous-filter" / "wip.py").write_text("# wip\n", encoding="utf-8")
+        (src_exp / "studies" / "eriksson-nonvacuous-filter" / "ok.py").write_text("# closed\n", encoding="utf-8")
         (src_exp / "scratch" / "qwen4_meta").mkdir(parents=True)
         (src_exp / "scratch" / "qwen4_meta" / "config.json").write_text("{\"vocab_size\": 248320}\n", encoding="utf-8")
         (src_exp / "scratch" / "qwen4_meta" / "tokenizer.json").write_text("{}\n", encoding="utf-8")
@@ -2912,6 +4066,7 @@ def run_self_test() -> dict[str, Any]:
         (src_exp / "studies" / "cooper_conj112_lean").mkdir(parents=True)
         (src_exp / "studies" / "cooper_conj112_lean" / "wip.lean").write_text("-- wip\n", encoding="utf-8")
         (src_exp / "cartography").mkdir(parents=True)
+        (src_exp / "cartography" / "HALO_TRANSFER_PLAYBOOK_INDEX.md").write_text("# priv\n", encoding="utf-8")
         (src_exp / "cartography" / "frontier_portals.md").write_text(
             "### Portal 359\nok\n\n### Portal " + _PORTAL_RECON_NUM + " — " + _RECON_ORG.upper() + "-Physics\nsecret\n\n## Wave-41\nok\n\n"
             + f"### Portal {_PEER_NUM}\npeer\n",
@@ -3120,6 +4275,7 @@ def run_self_test() -> dict[str, Any]:
                 include_torus=False,
             )
             test_builder._compile_expedition()
+            test_builder._drain()
             emitted_rels = {r.rel_path for r in test_builder.records}
             require_ok(
                 "expedition/tools/alphaxiv_mcp.py" in emitted_rels
@@ -3235,6 +4391,7 @@ def run_self_test() -> dict[str, Any]:
                 and "expedition/studies/hist0ria_ab_fusion/wip.lean" in emitted_rels
                 and "expedition/studies/cooper_conj112_lean/wip.lean" in emitted_rels
                 and "expedition/studies/pc-wsc-v2-cloud/ok.txt" in emitted_rels
+                and "expedition/studies/eriksson-nonvacuous-filter/ok.py" in emitted_rels
                 and "expedition/scratch/portal_thomasse/LINK_DAG.json" in emitted_rels
                 and "expedition/scratch/portals_nedo_eriksson/LINK_DAG.json" in emitted_rels
                 and "expedition/scratch/portals_gw_qhw/LINK_DAG.json" in emitted_rels,
@@ -3303,6 +4460,7 @@ def run_self_test() -> dict[str, Any]:
                 "expedition/scratch/meta_wave2_synth/staged_phase2/results_chat/raw.jsonl",
                 "expedition/scratch/meta_wave2_synth/staged_phase2b/results_chat/raw_p2b.jsonl",
                 "expedition/scratch/meta_wave2_synth/staged_phase2b_w2/results_chat/raw_p2b_w2.jsonl",
+                "expedition/scratch/meta_wave2_synth/staged_tail_final/results_chat/raw_tail.jsonl",
                 "expedition/scratch/portal_thomasse/DenseCaseSNC.lean",
                 "expedition/scratch/portal_thomasse/dense_snc_readme.md",
                 "expedition/scratch/portal_thomasse/pr1_files.json",
@@ -3313,7 +4471,30 @@ def run_self_test() -> dict[str, Any]:
                 "expedition/scratch/portals_gw_qhw/p537/commentaries.pdf",
                 "expedition/scratch/portals_gw_qhw/p537/repo/jlens.py",
                 "expedition/scratch/sgq4_v2_live_h200_r4_stdout.json",
-                "expedition/studies/eriksson-nonvacuous-filter/wip.py",
+                "expedition/scratch/halo_trajectories_stage/trajectories/sessions/s1.jsonl",
+                "expedition/scratch/halo_hf_space_stage/README.md",
+                "expedition/scratch/halo_3seed_results_dec08/ft_gemma_3seed_items.json",
+                "expedition/scratch/HALO_X_POSTS_DRAFT.md",
+                "expedition/scratch/HALO_X_POSTS_FINAL.md",
+                "expedition/scratch/FINDINGS_HALO_3SEED_EVAL_DEC08.md",
+                "expedition/scratch/FINDINGS_HALO_V2_MODAL_DEC08.md",
+                "expedition/scratch/FINDINGS_WC_HALO_WAVE_DEC08.md",
+                "expedition/scratch/FINDINGS_WC_WRITEUP_DEC08.md",
+                "expedition/scratch/BRIEF_halo_wave_apply.md",
+                "expedition/scratch/BRIEF_halo_modal_v2_run.md",
+                "expedition/scratch/BRIEF_HALO_3SEED_EVAL_DEC08.md",
+                "expedition/scratch/BRIEF_wc_opti_r16_fix.md",
+                "expedition/scratch/BRIEF_WC_WRITEUP_BUILDER_DEC08.md",
+                "expedition/scratch/WC_HACKATHON_FINISH_PLAN_DEC08.md",
+                "expedition/scratch/FINDINGS_SPRINT_FT_V131_DEC11.md",
+                "expedition/scratch/gemma4_diag4k.log",
+                "expedition/scratch/BRIEF_cleanroom_c11_port.md",
+                "expedition/cartography/HALO_TRANSFER_PLAYBOOK_INDEX.md",
+                "expedition/scratch/modal_run_halo_3seed_dec08.py",
+                "expedition/scratch/eriksson_mit_cache/repo1/Test.lean",
+                "expedition/scratch/gsi_dec08_repos/Cyclic-Hadamard/Main.lean",
+                "expedition/scratch/org_triage/gravity-branch/README.md",
+                "expedition/scratch/pulse2_texts/2610.27699.txt",
                 "expedition/tools/bad.olean",
                 "expedition/scratch/qwen4_meta/tokenizer.json",
                 "expedition/scratch/qwen4_meta/tokenizer-compat__tokenizer.json",
@@ -3352,6 +4533,7 @@ def run_self_test() -> dict[str, Any]:
             (git_proj / "clean.txt").write_text("dirty uncommitted wip\n", encoding="utf-8")
             (git_proj / "untracked.txt").write_text("untracked wip\n", encoding="utf-8")
             test_builder._copy_tracked_git_tree(git_proj, "expedition/standalone-projects/git_proj", "expedition")
+            test_builder._drain()
             require_ok(
                 (dst_corp / "expedition/standalone-projects/git_proj/clean.txt").read_text(encoding="utf-8") == "clean head\n",
                 "SELF_TEST_GIT_HEAD_MISMATCH",
@@ -3375,6 +4557,74 @@ def run_self_test() -> dict[str, Any]:
         finally:
             os.chmod(axiv_p, 0o600)
 
+    for blocked_board in (
+        {"seq": 5681, "agent": "coordinator", "text": "peer"},
+        {"seq": 7348, "agent": "coordinator", "text": "@wc-halo-wave-apply brief"},
+        {"seq": 7352, "agent": "wc-halo-wave-apply", "text": "@coordinator [done]"},
+        {"seq": 7357, "agent": "coordinator", "text": "@halo-modal-v2-run run"},
+        {"seq": 7364, "agent": "coordinator", "text": "@halo-modal-v2-run revive"},
+        {"seq": 7365, "agent": "halo-modal-v2-run", "text": "@coordinator [done]"},
+        {"seq": 7370, "agent": "coordinator", "text": "@halo-ckpt256-promote run"},
+        {"seq": 7373, "agent": "wc-v131-portal-scout", "text": "@coordinator [done]"},
+        {"seq": 7382, "agent": "coordinator", "text": "@arxiv-2611-41809-scout brief"},
+        {"seq": 7383, "agent": "halo-cpu16-v131-bench", "text": "@coordinator [done]"},
+        {"seq": 7388, "agent": "halo-ft-meta-v131-run", "text": "@coordinator [done]"},
+        {"seq": 7389, "agent": "halo-ft-gemma-v131-run", "text": "@coordinator [done]"},
+        {"seq": 7390, "agent": "coordinator", "text": "@halo-v131-promote-sync run"},
+        {"seq": 7394, "agent": "halo-v131-promote-sync", "text": "@coordinator [done]"},
+        {"seq": 7396, "agent": "coordinator", "text": "@halo-final-cutover run"},
+        {"seq": 7397, "agent": "halo-final-cutover", "text": "@coordinator [done]"},
+        {"seq": 7398, "agent": "coordinator", "text": "@halo-space-hf-launch run"},
+        {"seq": 7399, "agent": "halo-space-hf-launch", "text": "@coordinator [done]"},
+        {"seq": 7449, "agent": "opt-gpu-official-bench", "text": "@coordinator [done]"},
+        {"seq": 7452, "agent": "ft-v131-ultimate", "text": "@coordinator [done]"},
+        {"seq": 7458, "agent": "halo-wave2-merge-space", "text": "@coordinator [done]"},
+        {"seq": 7999, "agent": "halo-future-worker", "text": "@coordinator [done]"},
+        {"seq": 8000, "agent": "coordinator", "text": "@halo-future-worker run"},
+        {"seq": 8001, "agent": "coordinator", "text": "@worker check halo-private and ft-gemma"},
+    ):
+        require_ok(
+            _is_excluded_board_message(blocked_board),
+            "SELF_TEST_BOARD_EXCL_MISS",
+            f"failed to exclude private board message {blocked_board!r}",
+        )
+    for allowed_board in (
+        {"seq": 7351, "agent": "ml-wave-tech-lab", "text": "@coordinator [done] pc-wsc#7"},
+        {"seq": 7354, "agent": "kaizen-core", "text": "@coordinator [done] Cycle 22"},
+        {"seq": 7361, "agent": "u3-gemma12b-modal", "text": "@coordinator [done] U-3"},
+        {"seq": 7362, "agent": "u1-sgq4-v2c-modal", "text": "@coordinator [done] U-1"},
+        {"seq": 7363, "agent": "meta-tail-sweep", "text": "@coordinator [done] Meta tail"},
+        {"seq": 7367, "agent": "kaizen-core", "text": "@coordinator [done] Cycle 23"},
+        {"seq": 7368, "agent": "coordinator", "text": "@corpus-sync-128 sync"},
+        {"seq": 7369, "agent": "corpus-sync-128", "text": "@coordinator [done] Pass #128"},
+        {"seq": 7384, "agent": "coordinator", "text": "@kaizen-core geodesic interp"},
+        {"seq": 7385, "agent": "arxiv-2611-41809-scout", "text": "@coordinator [done] FormalGen"},
+        {"seq": 7386, "agent": "coordinator", "text": "@kaizen-core LPI-17 note"},
+        {"seq": 7387, "agent": "kaizen-core", "text": "@coordinator [done] Cycle 24"},
+        {"seq": 7391, "agent": "coordinator", "text": "@kaizen-core Cycle 25"},
+        {"seq": 7392, "agent": "kaizen-core", "text": "@coordinator [done] Cycle 25"},
+        {"seq": 7393, "agent": "coordinator", "text": "@corpus-sync-129 sync"},
+        {"seq": 7395, "agent": "corpus-sync-129", "text": "@coordinator [done] Pass #129"},
+        {"seq": 7400, "agent": "coordinator", "text": "@upstream-sop23-publisher whitecircle/halo"},
+        {"seq": 7401, "agent": "upstream-sop23-publisher", "text": "@coordinator [done] whitecircle/halo#460"},
+        {"seq": 7402, "agent": "coordinator", "text": "@lpi17-lean-formalizer math0"},
+        {"seq": 7403, "agent": "coordinator", "text": "@lpi17-modal-h200-probe WC_PRIV=0"},
+        {"seq": 7404, "agent": "lpi17-lean-formalizer", "text": "@coordinator [done] math0#84"},
+        {"seq": 7405, "agent": "lpi17-modal-h200-probe", "text": "@coordinator [done] LPI-17 GPU"},
+        {"seq": 7406, "agent": "coordinator", "text": "@kaizen-core Cycle 26"},
+        {"seq": 7407, "agent": "kaizen-core", "text": "@coordinator [done] Cycle 26"},
+        {"seq": 7448, "agent": "kaizen-core", "text": "@coordinator [done] Cycle 28"},
+        {"seq": 7457, "agent": "kaizen-core", "text": "@coordinator [done] Cycle 29"},
+        {"seq": 7464, "agent": "triad-fusion-excavator", "text": "@coordinator [done] LPI-26"},
+        {"seq": 7466, "agent": "braid-engine-architect", "text": "@coordinator [done] LPI-27"},
+        {"seq": 7467, "agent": "coordinator", "text": "@kaizen-core Cycle 30"},
+    ):
+        require_ok(
+            not _is_excluded_board_message(allowed_board),
+            "SELF_TEST_BOARD_EXCL_FP",
+            f"excluded benign board message {allowed_board!r}",
+        )
+
     return {
         "self_test": "PASS",
         "redactions_tested": red,
@@ -3385,6 +4635,21 @@ def run_self_test() -> dict[str, Any]:
 
 def _default_home() -> Path:
     return Path.home()
+
+
+def _parse_workers(text: str) -> int:
+    if text == "auto":
+        return default_worker_count()
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be >= 1 or 'auto'")
+    return value
+
+
+def _print_run_stats(mode: str, workers: int, started: float, stats: dict[str, int]) -> None:
+    # stderr only: stdout stays byte-identical whatever the cache state or worker count.
+    detail = " ".join(f"{k}={v}" for k, v in sorted(stats.items()))
+    sys.stderr.write(f"[corpus] mode={mode} workers={workers} wall_s={time.monotonic() - started:.2f} {detail}\n")
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -3421,7 +4686,44 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         default=None,
         help="Optional explicit stage label (e.g. stage2-dryrun or final)",
     )
-    parser.add_argument("--verify-only", action="store_true", help="Verify compiled corpus without modifying files")
+    parser.add_argument(
+        "--swarm-max-seq",
+        type=int,
+        default=None,
+        help="Optional inclusive max swarm board sequence cutoff",
+    )
+    parser.add_argument(
+        "--verify-only",
+        action="store_true",
+        help="Verify without modifying the corpus: full scan of every file whose stat is not already "
+        "recorded clean, plus a rotating full-byte sample",
+    )
+    parser.add_argument(
+        "--full-verify",
+        action="store_true",
+        help="Verify without modifying the corpus, ignoring the cache: re-hash and re-scan every byte",
+    )
+    parser.add_argument(
+        "--full-rebuild",
+        "--no-cache",
+        dest="full_rebuild",
+        action="store_true",
+        help="Ignore the cache: wipe managed directories and re-scrub every source "
+        "(with --verify-only, same as --full-verify)",
+    )
+    parser.add_argument(
+        "--workers",
+        type=_parse_workers,
+        default=None,
+        metavar="N|auto",
+        help="Worker processes for scrubbing and hashing (default auto: min(8, CPU count))",
+    )
+    parser.add_argument(
+        "--cache-path",
+        type=Path,
+        default=home / ".cache" / "aletheia-corpus-cache" / "incremental_manifest_v1.sqlite",
+        help="Incremental cache database (kept outside the corpus repository)",
+    )
     parser.add_argument("--self-test", action="store_true", help="Run deterministic scrubber/sharder self-test")
     return parser.parse_args(argv)
 
@@ -3433,9 +4735,16 @@ def main(argv: list[str] | None = None) -> int:
             res = run_self_test()
             print(json.dumps(res, indent=2, sort_keys=True))
             return 0
-        if args.verify_only:
-            res = verify_compiled_corpus(args.corpus_root)
+        started = time.monotonic()
+        workers = args.workers if args.workers is not None else default_worker_count()
+        if args.verify_only or args.full_verify:
+            full = args.full_verify or args.full_rebuild
+            vstats: dict[str, int] = {}
+            res = verify_compiled_corpus(
+                args.corpus_root, workers=workers, cache_path=args.cache_path, full_verify=full, stats=vstats,
+            )
             print(json.dumps(res, indent=2, sort_keys=True))
+            _print_run_stats("full-verify" if full else "verify-only", workers, started, vstats)
             return 0
 
         agents = list(CORE_AGENTS)
@@ -3456,9 +4765,14 @@ def main(argv: list[str] | None = None) -> int:
             agents=agents,
             include_torus=args.include_torus,
             stage_label=args.stage_label,
+            swarm_max_seq=args.swarm_max_seq,
+            workers=workers,
+            cache_path=args.cache_path,
+            full_rebuild=args.full_rebuild,
         )
         res = builder.build()
         print(json.dumps(res, indent=2, sort_keys=True))
+        _print_run_stats("full-rebuild" if args.full_rebuild else "build", workers, started, builder.stats)
         return 0
     except CorpusCompileError as exc:
         sys.stderr.write(f"ERROR [{exc.code}]: {exc.message}\n")

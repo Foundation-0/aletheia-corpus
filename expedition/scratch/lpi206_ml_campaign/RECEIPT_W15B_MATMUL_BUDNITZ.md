@@ -1,0 +1,11 @@
+# W15-B2 receipt — PARTIAL
+- Current sweep: 60/1,245 exact-Q PASS, 0 FAIL, 1185 SKIP; 69 distinct files passed including the prior audit.
+- 60 corrupted controls rejected by both integer and Fraction verifiers; agreement is confined to the sample.
+- No complete Pareto frontier, full-corpus novelty classification, or all-file R4 pass.
+- Best sampled ω_eff: 2.820071; best eligible sampled dyadic: r10/orly_2026-2x10x12_m184.json; not a corpus-wide claim.
+- Simulated <2,10,12>:184 INT4/INT8/BF16 errors exceed schoolbook on these synthetic inputs; practical transfer T4: OPEN_BOUNDARY.
+- Directory: 504 manuscript entries, plus 2 navigation URLs after normalization; 516 raw URL spellings.
+- Candidate index hits: Conway-99, reduced graph inertia, appointment rounding, typed memory, line graph signature; exact operator transfer not established.
+- Conway LP certificate replay unavailable: companion matrix/vector data not in saved PDF text.
+- Three sample-mode output SHA-256: `ed16c5fd70c44c3e832aedf3b4e3c5fb8bb108bbe95fcd1428f506583c033f65` (identical).
+- No new network access; no production kernel, Strassen benchmark, model-weight experiment or full corpus sweep.

@@ -1,0 +1,21 @@
+# Sabra dyadic prime-growth PR
+- PR: https://github.com/Foundation-0/fractals/pull/71 (open, base )
+- Branch: 
+- Commit: 
+- Study: 
+- SabraPrime.lean SHA-256: 
+- Lean 4.36.0, lsernau/abc-lean@
+- Companion math0#191 head: 
+- Full build under flock: exit 0, 0 warnings, 0 sorry, 0 sorryAx.
+- #print axioms [propext, Quot.sound]: Sabra.cancel, Sabra.jacobsthal_odd.
+- #print axioms [propext, Classical.choice, Quot.sound]:
+  - Sabra.slopeTwo, Sabra.shell_eq_int, Sabra.jacobsthal_closed_form, Sabra.jacobsthal_eq_numerator
+  - Sabra.jacobsthal_coprime_two_pow, Sabra.sigma_fluxes, Sabra.sigma_closed_form, Sabra.sigma_recurrence
+  - Sabra.sigma_reduced, Sabra.prime_bound, Sabra.sigma_prime_bound
+- python3 -I -B: exit 0.
+- python3 -I -O -B: exit 0.
+- python3 -I -B -W error: exit 0.
+- All modes: 128 shells, finite prime bounds and Kerr/resonance controls passed, 0 bare asserts.
+- Corrected the report's cubic factorisation to (X+3)(X²−3X+1) = X³−8X+3.
+- Zero-leak grep: 0 matches in staged study and PR body.
+- Worktree removed cleanly after verified push and PR creation.

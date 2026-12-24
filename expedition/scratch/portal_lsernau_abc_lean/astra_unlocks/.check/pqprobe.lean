@@ -1,0 +1,11 @@
+import StrassenPositivstellensatz.StrassenConverse
+#check Fin.append
+#check Fin.addCases
+#check Fin.castAdd
+#check Fin.natAdd
+#check Fin.addCases_left
+#check Fin.addCases_right
+#check Fin.last
+#check Fin.lastCases
+#check Fin.lastCases_last
+#check Fin.lastCases_castSucc

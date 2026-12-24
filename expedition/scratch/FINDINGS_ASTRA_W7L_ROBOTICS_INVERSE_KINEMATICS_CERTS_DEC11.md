@@ -1,0 +1,22 @@
+# Exact manipulator kinematics verification
+
+- Public repository [aska-physical/robotics-inverse-kinematics-certs](https://github.com/aska-physical/robotics-inverse-kinematics-certs), Apache-2.0.
+- Clean `main` and remote HEAD agree at `ca9126e9b0112d76629114ff6551feecf235bdda`.
+- Fresh public clone passed `make check` with strict C11, address and undefined-behavior sanitizers.
+- 71 records comprise 60 regular, 2 elbow, 6 unreachable, 1 gimbal-lock and 2 numerical witnesses.
+- All 60 regular DH and PoE SE(3) poses agree exactly. Every rotation has determinant 1 and zero orthogonality residual.
+- 56 IK solutions across four targets per arm. 2R and 3R give 2 and 4 position branches per target.
+- All 32 solutions for four 6R poses have zero pose residual, covering all eight shoulder, elbow and wrist signs.
+- First 2R, 3R and 6R Yoshikawa w² values are 324/25, 171396/625 and 171396/625. Both boundary cases give zero.
+- 1,704 basis work identities and 60 recorded power pairs passed. Four rank-one 7R projectors give nonzero self-motion with Jv = 0.
+- Squared distances 81/100 and 2601/100 violate [1,25]. ZYZ rank drops 3 → 2 at q₅ = 0 with null rate (1,0,−1).
+- Quaternion tangent rank stays 3. Physical arm rank drops 6 → 5.
+- Binary32 and binary64 inverse acceleration commands show 9/16 relative joint-2 error. Direct static torques remain small.
+- Rounded peaks exceed damped peaks by ≈2.25×10¹⁰ and ≈6.49×10²⁷. Damping loses nearly all tracking.
+- Each Python mode passed 19 unit tests, killed 189/189 arithmetic mutants and rejected 9,444/9,444 corruptions.
+- Independent native verifier accepted 60/60 regular rows and rejected 4,800/4,800 faults. Batch tests rejected 122 invalid calls.
+- 952 native comparisons passed. Across 252 batches and 10,710 chains per path, all 771,120 int64 comparisons differed by zero bits.
+- Six-link throughput at batch 4,096 was 5.502 M/s scalar, 12.815 M/s AVX2 (2.329×) and 18.945 M/s AVX-512F (3.443×).
+- OMP_NUM_THREADS=1. Peak child RSS was 221,136 KiB for clean build and checks, 59,676 KiB for benchmarking.
+- audit-check PASS. All 10 Python files passed all three modes. WEIGHTS=0, zero caches, leaks or bare assertions.
+- SHA256SUMS verified all 21 other tracked files.

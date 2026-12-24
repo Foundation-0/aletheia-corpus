@@ -1,0 +1,41 @@
+ALETHEIA-SCOPE: systems
+
+You are executing PI-greenlit Frontier Strike **FS-04** (Priority #2 in the greenlit order `3, 4, 5, 1, 6, 8`): **Corrected Local-Minimum Equivalence via the Reduced Quotient $\tilde F$ & Exact Sylvester Inertia Match**, directly building on and resolving Savant's verified **Shot B** (`fiber concavity d2F = -(1/(dJ)) sum (R_i/lambda_i)(v_i - lambda_i T)^2 < 0` on `K`; on the square `d2F = -32/3` vs `Hess V = 2` => unqualified Proposition 7.2 FALSIFIED!).
+
+STRICT GUARDRAILS:
+1. Read `[REDACTED_SECRET:unix_home_path]/.agents/skills/apros/SKILL.md` and `[REDACTED_SECRET:unix_home_path]/.agents/skills/apros/source-examples.md` before drafting any public `Foundation-0/math0` README, report, or PR body. Author+committer: `Ahraz Arifuddin <shahid@askaconsult.com>`, ZERO `Co-Authored-By` trailers, ZERO internal IDs (`LPI-*`, `SOP-*`, `EXP-*`, `FS-04`, `Shot B`, `Track S*`, `KG-*`, `CS-*`, `K-15`, `AUDIT-*`), ZERO host paths (`[REDACTED_SECRET:unix_home_path]`), ZERO AI/model/vendor names, ZERO bare `assert`s.
+2. Honest Law-4 novelty & scope accounting: verify the exact wording of Proposition 7.2 in the original primary paper (`arXiv:2612.22234` / `portal_2612_22234`) so we are 100% certain whether the flaw is in the original paper's Proposition 7.2, in our transcription, or in a missing quotient/constraint hypothesis! NEVER misattribute a bug — quote exact equation/section numbers from disk!
+3. Work in `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/frontier_fs04_reduced_quotient/` for research artifacts, and clone `https://github.com/Foundation-0/math0.git` into `$HOME/.cache/aletheia-work/math0_fs04_reduced_quotient` for PR shipping (delete clone directory after fresh-clone verify: `CLEANUP_OK`). Use `PYTHONDONTWRITEBYTECODE=1` and `python3 -I -B` (stdlib ONLY in any verifier shipped to `math0` CI!). `LAKE_BUILDS=0`, `THIRD_PARTY_PRS=0` (log any verified upstream paper erratum cleanly in `UPSTREAM_PR_QUEUE.md` for PI sign-off rather than emailing/contacting anyone).
+
+STEP 1 — INGEST PRIMARY SOURCES & VERIFY EXACT PROPOSITION 7.2 STATEMENT
+- Read `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/corpus_recursion_4m/REPORT_4M_CORPUS_RECURSION.md`, `FRONTIER_TARGETS_RANKED.json`, `verify_4m_recursion_unlocks.py`, and `CORPUS_RECURSION_4M_CERT.json` (specifically Shot B and FS-04).
+- Read primary files in `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/portal_2612_22234/`, `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/frontier_riesz_open_strike/`, `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/depth3_allm_and_tao_asymptotic/`, and `[REDACTED_SECRET:unix_home_path]/Projects/expedition/api_open_math_cascade_p3/` to inspect the exact statement of Proposition 7.2 and confirm whether ANY of our shipped theorems (`math0#134/#138/#145`) relied on the unqualified version!
+
+STEP 2 — KILL GATE (`N=4` EXACT INERTIA MATCH) + GENERAL ALL-`N`, ALL-`alpha` THEOREM
+1. **Kill Gate:** Compute the exact rational Hessians (`fractions.Fraction`) for the square (`N = 4`) and general convex `N`-gons (`N = 3, 4, 5, 6`), explicitly exhibiting:
+   - The full fiber Hessian on the barycentric simplex `K` (showing the exact negative fiber directions `-(1/(dJ)) sum (R_i/lambda_i)(v_i - lambda_i T)^2` and exact square value `-32/3` vs `Hess V = 2`).
+   - The exact reduced-quotient functional `\tilde F(x) = \max_{\lambda \in K_x} F(\lambda)` (or exact Lagrange-multiplier / Schur-complement reduction along the `(N - d - 1)`-dimensional barycentric fiber `K_x = {\lambda > 0 : \sum \lambda_i = 1, \sum \lambda_i v_i = x}`)!
+2. **Prove the General Exact Theorem (All `N >= d + 1`, All `alpha > 0`):**
+   - Derive the EXACT closed-form Sylvester inertia / Schur-complement law relating:
+     - `Hess_x(V)` (physical potential on the open polytope `P`),
+     - `Hess_x(\tilde F)` (reduced quotient functional at the unique strict fiber maximizer `\lambda^*(x)` — proved unique because `F` is strictly concave along every fiber `K_x`!), and
+     - The full Hessian `Hess_\lambda(F)` on the simplex `K`!
+   - Prove the exact corrected equivalence: critical points of `V` correspond bijectively to critical points of `\tilde F` (and to saddle points of `F` on `K` of exact Morse index `N - d - 1` along the fiber + physical index along the base, NOT local minima of `F` on `K` when `N >= d + 2`!).
+   - Derive exact signature formulas: `In(Hess_\lambda F |_{T K}) = (n_+(V), n_-(V) + (N - d - 1), n_0(V))` (verify exact signs carefully — check whether `F` is maximized or minimized on the fiber and whether `V` equals `-\tilde F` or `+\tilde F` or a monotone transform `g(\tilde F)`!) and verify via exact rational arithmetic across `N = 3, 4, 5, 6` and multiple `alpha` (`1/2, 1, 2, 3`) + non-regular / asymmetric polygons!
+   - Check every prior theorem in our `math0#134/#138/#145` wave against this corrected law and certify explicitly whether any prior proof needs a qualifier/patch or remains 100% intact.
+
+STEP 3 — FULL SOP-27 WHY-PEEL (L0->L5) + LPI-95 5-LENS NEIGHBOR EXCAVATION (U-1..U-5)
+- Peel to mathematical bedrock (`BEDROCK_MARKER: YES` if bedrock reached: envelope theorem + strict fiber concavity + Sylvester Schur-complement inertia law `In(M) = In(A) + In(D - B^T A^{-1} B)` — note the exact operator connection to our `C1+C2+C8` Schur-complement inertia pillar, verified strictly via Law 5 Stage A -> B!).
+- Run all 5 Neighbor Excavation lenses (`U-1..U-5`: exact dimension-`d` generalization `N - d - 1` fiber Morse shift, dual/minimax variational formulation, boundary/degeneracy limits when a vertex charge goes to `0`, cross-pillar Schur-complement inertia transfer, minimal counterexample family showing unqualified equivalence fails for EVERY `N >= d + 2`).
+- Write standalone **stdlib-only** exact-Z/Q verifier `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/frontier_fs04_reduced_quotient/verify_fs04_reduced_quotient.py` (`0` bare `assert`s, deterministic JSON `FS04_REDUCED_QUOTIENT_CERT.json`, `3x -I PASS` byte-identical parity, plus `>= 3` negative mutation checks).
+- Write `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/frontier_fs04_reduced_quotient/SOP27_WHY_PEEL_FS04_REDUCED_QUOTIENT.md` and `FUTURE_BACK_UNLOCKS.md`.
+
+STEP 4 — SHIP TO `Foundation-0/math0` (FIRST-TRY MERGE-READY PR)
+- Clone `https://github.com/Foundation-0/math0.git` to `$HOME/.cache/aletheia-work/math0_fs04_reduced_quotient`, branch `feat/reduced-quotient-inertia-equivalence` from `origin/main`.
+- Add clean public package directory (e.g., `reduced_quotient_inertia_equivalence/`) containing `README.md` (`apros`), `THEOREMS_AND_PEEL.md`, `FUTURE_BACK_UNLOCKS.md`, stdlib-only verifier + cert JSON, and `SHA256SUMS`.
+- Add path-scoped GitHub Actions workflow `.github/workflows/verify-reduced-quotient-inertia-equivalence.yml` running 3-mode verification (`-I -B`, `-I -O -B`, `-I -B -W error`) and `sha256sum -c SHA256SUMS`.
+- Verify locally + fresh-clone: `3x -I PASS`, `sha256sum -c SHA256SUMS PASS`, `$HOME/.local/bin/aletheia audit-check` & `--safety-scan --safety-max-file-bytes 33554432` PASS (`0` findings, `0` pycache, `0` bare asserts, `0` host paths, `0` internal IDs).
+- Commit (`Ahraz Arifuddin <shahid@askaconsult.com>`, `0` trailers), push, open PR on `Foundation-0/math0` via `gh pr create --body-file - <<'EOF'` (`apros`), and post a concise update on `Foundation-0/math0#54`.
+- Clean up `$HOME/.cache/aletheia-work/math0_fs04_reduced_quotient` (`CLEANUP_OK`).
+- Append SHA-256 verification entry to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/AUDIT_LOG.md`, and if Prop. 7.2 in `arXiv:2612.22234` is confirmed to contain an unqualified statement, log an upstream erratum entry in `cartography/UPSTREAM_PR_QUEUE.md` awaiting PI sign-off (`THIRD_PARTY_PRS=0`).
+- Write `<= 25`-line receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/fs04_reduced_quotient_receipt.txt` with exact proved theorems, Prop. 7.2 exact diagnosis, prior-PR audit status, `N0`/`N1`, `BEDROCK_MARKER`, `PR_URL`, `COMMIT_SHA`, `TRACKER_URL`, `VERIFY_3X_I`, `CERT_SHA256`, `SHA256SUMS`, `AUDIT_CHECK`, `SAFETY_SCAN`, `BARE_ASSERTS=0 PATH_LEAKS=0 LAKE_BUILDS=0 THIRD_PARTY_PRS=0 CLEANUP_OK`.

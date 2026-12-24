@@ -1,0 +1,22 @@
+# Exact knot certificates · 11 December 2026
+- Local repository `[REDACTED_SECRET:unix_home_path]/Projects/astra-w4r-knot-certs` for `Foundation-0/knot-certs`.
+- Clean main commit `218e03d05742713fc1f089803a3355f5dc910d59`.
+- SHA256SUMS SHA-256 `c3f0847dfa98ebab69e76aa7ebab7f04183ce5fa0d6be389cc4dcd906b51b9c5`. All 34 entries passed.
+- [Tables](../../astra-w4r-knot-certs/RESULTS.md) · [Derivation](../../astra-w4r-knot-certs/WHY_ANALYSIS.md) · [Paths](../../astra-w4r-knot-certs/HARD.md) · [Collisions](../../astra-w4r-knot-certs/COLLISION.md).
+- 60 complete records. The small table contains 0_1 and all 35 prime representatives through eight crossings, up to mirror and orientation.
+- 44 indecomposable shadows, 4,236 assignments, 44 joint Jones/Alexander values including sums. Moves prove coverage. Smaller spectra certify minimality.
+- 32 alternating primes have span equal to crossings. Spans for 8_19, 8_20, 8_21 are 5, 6, 6. For 8_19, V = t³ + t⁵ − t⁸.
+- Jones proves 28 chiral, including 3_1 and 5_1. Explicit reversed mirror shifts 2, 0, 14 prove 4_1, 6_3, 8_17 amphichiral. The requested 8_17 asymmetry is false.
+- The forced additional loop is −A² − A⁻² under the stated conventions. Both smoothing algorithms agree.
+- Hopf linking +1, Whitehead 0. Borromean linking (0,0,0), each strand deletion gives the two-component unlink.
+- Borromean V = 4 − 2(t+t⁻¹) + 3(t²+t⁻²) − (t³+t⁻³), distinct from t + 2 + t⁻¹ for the three-component unlink.
+- Seifert forms, Alexander–Conway, signatures and Fox UMV=S verified. 12 small primes tricolorable. At 8_18 the 3-color dimension is 3.
+- Jones and Alexander coincide within three pairs. Signatures −4 and 0 distinguish 5_1 and 10_132.
+- Fixed six-cycle S6 counts separate 8_8 and 10_129 (7 versus 13) and Conway 11n34 and Kinoshita–Terasaka 11n42 (7 versus 1). Explicit disk half-turn and Δ=1 for both mutants.
+- 8_9 and the sum of two figure-eights have equal Jones and Alexander spans 6 versus 4.
+- Locked unknot census at 9, 10, 11 crossings gives 3, 13, 66 classes. All 82 paths checked in Python and C, 1,669 stages. Optimal +1 peak for the first 16.
+- No offline drawing identified individual Goeritz, Culprit or Ochiai rows. Standard table labels are input identifications. No independent primality claim.
+- Three isolated replays produced identical 43,360-byte files, SHA-256 5a0b41b30063ee8f4f748cea76484369c0950ed180d98240274f08a10ab9b189.
+- Python, C11 -O3 and ASan/UBSan passed. Each killed 120/120 paired source mutants and rejected 327/327 damaged records. No sanitizer findings.
+- Median full-file wall time over five runs was 1,225 ms Python, 186 ms optimized C, 336 ms sanitized C. Peak make check RSS 113,648 KiB including compilation.
+- CPU only, one thread, no network, pushes, PRs, Lean builds or weights. N0 classical results. N1 candidate engineering integration only, no priority claim.

@@ -1,0 +1,12 @@
+# FINDINGS — `VIBE-E20r3` (`Moissanite-Labs/transverse-interp#14`)
+
+- **Target:** `Moissanite-Labs/transverse-interp#14` @ `ea62fa81de93c1738980e8e91d549ded6d6beeee` (`feat/sleep-consolidation-alphaxiv-paper`, post-`apros` prose rewrite)
+- **Verdict:** **`PASS_WITH_NITS`** | **Blockers:** **`0`** | **AlphaXiv Readiness:** **`READY`**
+- **Blinded Reviewer:** `vibe/mistral-large-4-0` (`vibe 3.2.1`, `--thinking low --enabled-tools read_file --max-turns 35 --time-limit 360`, `VIBE_RC=0`, `79.4s`, `steps=3`, `148,207` in / `60,416` cached / `7,786` out tok, `8/8` files read, `0` bash, 100% blinded)
+- **Live CI & PDF:** `10/10` CI GREEN; run `49190017899` (`verify-and-build-pdf` `success`), artifact `16706834464` (`sleep-consolidation-resolvent.pdf`, `26` pages A4, `764,343` B raw / `747,004` B zip, `sha256=0773df4f2c4b886b6d12c522002cc349923628145c4b6b3b3b424e7b4de62928`, `CreationDate=1970-01-01`, `0` `??` in `pdftotext`).
+- **CI Typography & BibTeX:** **`max Overfull \hbox = 0.0pt`** (`overfull_count=0`, `NONE` across 26 pages & `9/9` `tabularx` tables), `0` `.blg` warnings/errors (`71/71` cited), `0` undefined refs/cites.
+- **Offline Mechanical Verification:** `SHA256SUMS` `6/6 OK`; 3-mode R4 `verify_paper.py --check-sha` byte-identical `PASS` (`0` bare `assert`s, `workflow_checked=true`, `abstract_tex_chars=1776`, `abstract_md_chars=1657` `<= 1,920`); `0` `-ize` spelling drift; `0` internal/host-path/secret/vendor/`WC_PRIV`/draft leaks.
+- **Zero-Regression & Prior-Nit Closure:** All `4/4` prior `VIBE-E20r2` nits resolved (`PAPER_DRAFT.md:95` cleared $\operatorname{tr}(P)=dr$, `PAPER_DRAFT.md:56` Frobenius `0.880->0.557`, `main.tex:422` `3.39x PPL`, `main.tex:42` `1.8492`); `18/18` mathematical/numerical parity checks passed (`R-S=RH_off S` + cleared adjugates, `6+12x3+6=48`, `3/7` live vs `4/7` deferred, `480+264=744` thms / `300+168=468` mutants, all 9 tables); prose judged publication-grade with strong evidentiary honesty and clean reversible analogies.
+- **Remaining Non-Blocking Nits (Ledger-Only, 0 PDF Impact):** `EVIDENCE_LEDGER.md:19` "`246` combined w/ `bi0#4`" omits noun "theorems" after "`100/100` mutants" (ambiguous vs `212` combined mutants); `EVIDENCE_LEDGER.md:16` unexpanded shorthand `D3Amp` (`1.295x->1.080x`; `main.tex:388` uses "loop-2/loop-1 amplification").
+- **Snapshot Cleanup:** `$HOME/.cache/aletheia-snaps/ti14_r3_audit/` and parent deleted & verified gone.
+- **Full Report:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/reports/VIBE_E20R3_TRANSVERSE_INTERP_14_DEC14.md`

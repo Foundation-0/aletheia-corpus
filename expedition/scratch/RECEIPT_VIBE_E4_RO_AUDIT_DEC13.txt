@@ -1,0 +1,57 @@
+All files across all six bundles have now been fully reviewed. Final report below.
+
+# Independent Read-Only Technical Audit — Final Report
+
+## 1. Summary Table
+
+| Directory | Verdict |
+|---|---|
+| `pr1_holosphere27` | PASS |
+| `pr2_optifab36` | PASS |
+| `pr3_silic0n8` | PASS |
+| `pr4_math0_100` | PASS |
+| `pr5_gravity37` | PASS |
+| `pr6_spectral_inertia7` | PASS |
+
+No `sorry`/`axiom`/`native_decide`/`unsafe`/`implemented_by`, no Mathlib or external dependencies, no hardcoded pass flags, no bare Python `assert`, no host-path leaks, and no internal tracking IDs were found in any bundle.
+
+## 2. Per-Directory Detailed Findings
+
+### `pr1_holosphere27` — PASS
+- **Lean** (`lean/Cayley.lean`, 1341 lines, read in full): `prelude` + targeted `Init.*` imports only; no `sorry`, `axiom`, `admit`, `native_decide`, `unsafe`, or `implemented_by`. Theorems are universally quantified over `Int`/`Nat` (genuine identities, no `4 = 4`-style tautologies); `decide`/`rfl` uses are legitimate kernel checks on concrete data; file ends with `#print axioms` confirming only `propext`/`Classical.choice`/`Quot.sound`. A `noncomputable section` wraps a polynomial definition — harmless, introduces no axioms. `lean/lake-manifest.json` has `"packages": []`; toolchain `leanprover/lean4:v4.36.0`.
+- **C11** (`src/cayley_retraction_cert.c`, 568 lines, full): `__int128` overflow-checked arithmetic throughout; divisions guarded by denominator checks; benchmark uses `timespec_get`/`CLOCK_MONOTONIC` with a loop-carried dependency and volatile sink (not hoistable); `_Static_assert` pins binary64.
+- **Python** (`python/verify_cayley_retraction.py`, 285 lines, full): `require()`/`fail()` raising exceptions — no bare `assert`; exact integer/`Fraction` arithmetic; binary64 negative controls explicitly labeled.
+- **Docs/hygiene**: `STUDY.md`, `check.sh` (55 lines), `certificate.sha256`, `certificate.json` (header inspected — pure numeric probe data): no overclaims, no tracking IDs, no absolute host paths.
+
+### `pr2_optifab36` — PASS
+- **Lean** (`lean/CayleyAtlas.lean`, 2091 lines, full): same clean profile — `prelude` + `Init.*` only, no forbidden constructs, universal theorems, `#print axioms` at end; empty `lake-manifest.json`.
+- **C11** (`src/cayley_atlas_cert.c`, 1917 lines, full): own strict JSON parser, FIPS 180-4 SHA-256, overflow-checked `__int128`, `timespec_get` benchmark with loop-carried dependency and volatile sink; no stubs or skipped validations.
+- **Python** (`python/verify_cayley_atlas.py`, 681 lines, full): exception-based `require()`/`fail()`, exact arithmetic, no bare `assert`.
+- **Docs/hygiene**: `STUDY.md` honestly separates the two-chart proved scope from the four-chart generalization (scope honesty, not a defect); `check.sh` (69 lines) does genuine C/Python/Lean cross-checks with sha256 and tamper rejection; `certificate.json` header is pure numeric data. No defects.
+
+### `pr3_silic0n8` — PASS
+- **Lean** (`lean/ConductiveElmoreCert.lean`, 937 lines, full): clean — `prelude` + `Init.*`, no `sorry`/`axiom`/`native_decide`/`unsafe`, universal `Int`/`Nat` theorems, `#print axioms` at end; empty manifest.
+- **C11** (`src/conductive_elmore_cert.c`, 284 lines, full): overflow-checked `__int128`, guarded divisions, volatile benchmark sink.
+- **Python** (`python/verify_conductive_elmore.py`, 213 lines, full): exception-based verification, exact arithmetic, no bare `assert`.
+- **Docs/hygiene**: `STUDY.md`, `check.sh` (98 lines), `certificate.json.sha256`, `certificate.json` (1 line, 5 KB): clean, no leaks or tracking IDs.
+
+### `pr4_math0_100` — PASS
+- **Lean** (`lean/DisjointTranspositionBecCert.lean`, 4590 lines, full): clean — no forbidden constructs, no Mathlib; `by decide`/`rfl` used only on small concrete data alongside universally quantified theorems; `#print axioms` at end.
+- **C11** (`src/dt_2sat_bec_cert.c`, 1699 lines, full): input parser with bounds checks, Tarjan/BFS 2-SAT with UNSAT certificates, Hall-condition checker, Bareiss determinant with exact-division check; 9 mutant classes each independently re-verified and required to be killed (`require(g_mutkill[t], "mutant survived")`); binary64 trap verified to genuinely misclassify; benchmark loop has a live sink and a throughput floor (`die` below 20M checks/s). No unguarded division, overflow, or stub.
+- **Python** (`python/verify_dt_2sat_bec.py`, 1223 lines, full): `require()`/`fail()` exceptions, no bare `assert`, exact arithmetic.
+- **Docs/hygiene**: `STUDY.md` explicitly documents that `Circ(11,{1,2})` has `criterion.holds=false` by design — an honest scope disclosure, not a defect. `dt_bec_input.txt` and `certificate.json` are pure data. No defects.
+
+### `pr5_gravity37` — PASS
+- **Lean** (`lean/SymplecticJeansCert.lean`, 1097 lines, full): clean — `prelude` + `Init.*`, no forbidden constructs, universal theorems, `#print axioms` at end. (No `lake-manifest.json` in this bundle; `lakefile.toml` has no external deps.)
+- **C11** (`src/symplectic_jeans_cert.c`, 293 lines, full): `__int128` overflow checks, guarded divisions, volatile sink in benchmark.
+- **Python** (`python/verify_symplectic_jeans.py`, 251 lines, full): exception-based checks, exact arithmetic, no bare `assert`.
+- **Docs/hygiene**: `STUDY.md`, `check.sh` (60 lines), `certificate.json` (61 lines, fully read — pure numeric case data including labeled binary64 controls): clean.
+
+### `pr6_spectral_inertia7` — PASS
+- **Lean** (`lean/CurlSchur/Basic.lean`, 2837 lines, full): clean — `prelude` + `Init.*`, no `sorry`/`axiom`/`native_decide`/`unsafe`, universal theorems, `#print axioms` at end; empty manifest.
+- **C11** (`src/curl_schur_cert.c`, 2433 lines, full): strict recursive-descent JSON parser (duplicate-key rejection, int-only schema), canonical-JSON SHA-256, exact 128-bit rational arithmetic with 256-bit cross-product comparison, Schur–Cohn 2×2, Sylvester minors 2×2/3×3, Lyapunov residual, trajectory replay, volatile binary64 negative control at 2^54, and 72 adversarial mutants across 6 tamper classes all required to be rejected (`class_total[i] < 12` → fail). File I/O bounds-checked (16 MB cap). No stubs or skipped validations.
+- **Python** (`python/verify_curl_schur.py`, 1210 lines, full): `require()`/`fail()` exceptions, no bare `assert`, exact `Fraction` arithmetic, labeled binary64 controls.
+- **Docs/hygiene**: `STUDY.md`, `check.sh` (114 lines), `certificate.json` (1 line, 34 KB): clean, no leaks or tracking IDs.
+
+## Overall Conclusion
+All six study bundles pass every checklist item. The Lean proofs are genuine (no `sorry`/`axiom`/`native_decide`, no external libraries, universally quantified statements matching the `STUDY.md` claims), the C11/Python verifiers use exact arithmetic with exception-based failure paths and adversarial mutant batteries, and the documentation is honest about scope (pr2's two-chart vs. four-chart separation, pr4's designed `criterion.holds=false` case). No host-path leaks or internal tracking IDs appear anywhere.

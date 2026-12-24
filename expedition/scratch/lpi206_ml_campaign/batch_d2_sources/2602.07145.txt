@@ -1,0 +1,1765 @@
+                                            Convex Dominance in Deep Learning I: A
+                                            Scaling Law of Loss and Learning Rate
+                                            Zhiqi Bu1 , Shiyun Xu2,† , Jialin Mao2,†
+                                            1
+                                                FAIR, Meta Superintelligence Labs, 2 Independent Researcher
+                                            †
+                                                Joint second authors.
+
+                                            Deep learning has non-convex loss landscape and its optimization dynamics is hard to analyze or
+                                            control. Nevertheless, the dynamics can be empirically convex-like across various tasks, models,
+                                            optimizers, hyperparameters, etc. In this work, we examine the applicability of convexity and Lipschitz
+                                            continuity in deep learning, in order to precisely control the loss dynamics via the learning rate
+
+
+
+
+arXiv:2602.07145v1 [cs.LG] 6 Feb 2026
+                                            schedules. We illustrate that deep learning quickly becomes weakly convex after a short period of
+                                            training, and the loss is predicable by an upper bound on the last iterate, which further informs the
+                                            scaling of optimal learning rate. Through the lens of convexity, we build scaling laws of learning rates
+                                            and losses that extrapolate as much as 80× across training horizons and 70× across model sizes.
+
+                                            Correspondence: zhiqibu@meta.com
+
+
+
+
+                                        1       Introduction
+                                        Deep learning has highly non-convex and complex loss landscape, e.g. the global minimum may not be unique,
+                                        and there may be many local minima and saddle points where the optimization can be trapped (Garipov
+                                        et al., 2018; Choromanska et al., 2015; Dauphin et al., 2014; Jin et al., 2017; Sagun et al., 2016). Nevertheless,
+                                        the empirical success of optimization in deep learning has implied that some benign properties may hold and
+                                        be leveraged.
+                                        In fact, there has been a long history of empirically exploring convexity in deep learning. For example, Llama
+                                        training (non-convex) with AdamW (Loshchilov and Hutter, 2019) is closely similar to convex optimization
+                                        with SGD, in terms of the shapes of loss curves in Figure 1 of (Schaipp et al., 2025). Empirical evidence by
+                                        (Zhou et al., 2019) has shown that SGD follows a star-convex path during the optimization of neural networks.
+                                        In addition, convexity is universally observed along the direction of gradients in vision and language models
+                                        by (Bu and Xu, 2025).
+                                        Another line of research has focused on the two-dimensional loss landscape, by (Li et al., 2018; Im et al.,
+                                        2016) (along two random and normalized directions) and (Allen-Zhu et al., 2019b) (along the gradient and
+                                        the negatively curved direction of the Hessian), which is approximately locally convex for residual neural
+                                        networks with various depth and width. Furthermore, these convex-like loss landscapes are also observed on
+                                        large language models such as RoBERTa, LLaMA, Qwen, and Mistral in (Zhong et al., 2022; Chen et al.,
+                                        2025; Lee et al., 2024).
+                                        Besides these low-dimensional loss landscapes, the Hessian spectrum provides a rigorous local notion of
+                                        curvature: a positive-definite Hessian (all eigenvalues positive) indicates that the loss landscape is locally
+                                        convex around that point. Empirical observations show that at initialization, the Hessian often contains many
+                                        large negative eigenvalues, which quickly shift toward zero and become much smaller in magnitude than the
+                                        positive eigenvalues. Consequently, the spectrum becomes dominated by positive eigenvalues and the loss
+                                        landscape becomes approximately convex (Yao et al., 2020; Papyan, 2018; Sankar et al., 2021; Zhang et al.,
+                                        2024).
+                                        In addition, theoretical analysis shows that two-layer and deeper neural networks can be regarded as convex
+                                        in the wide-network limit, under neural tangent kernel (Jacot et al., 2018; Lee et al., 2019; Du et al., 2018,
+                                        2019; Li and Liang, 2018; Allen-Zhu et al., 2019a), neural repopulation (Fang et al., 2019, 2022), and mean
+                                        field (Mei et al., 2018; Chizat and Bach, 2018).
+
+
+                                                                                                1
+As a matter of fact, many works in deep learning have been drawing useful understanding from convex analysis
+to non-convex deep learning: Sutskever et al. (2013) shows that momentum significantly accelerates the
+convergence; Defazio et al. (2023) explains the effectiveness of learning rate warmup and decay from a convex
+viewpoint; the effect of weight decay (Krogh and Hertz, 1991) is first understood in ridge regression (Hoerl
+and Kennard, 1970).
+Specifically,the relationship between the learning rate sequence {ηt } and the upper bounds of loss sequence
+{Lt } has been heavily studied. These bounds come from different settings, studying convex or strongly convex
+loss, Lipschitz continuous or smooth loss, finite-iteration or asymptotic bound, averaged or last iterate, etc.
+Our work is directly based on Corollary 12 of (Defazio et al., 2023) (re-stated in (2.4)), and a simplified
+version can be found in (2.3), which already provides some insights as we will summarize in Condition 2.3.
+
+1.1    Related work
+                                                                                              √
+Convex to deep learning.
+                     √      It is well-known in convex regime that loss can converge at O(1/ T ) and optimal
+learning rate is O(1/ T ). However, whether or when these conclusions hold in deep learning is largely unclear.
+From this perspective, our work is most closely related to (Schaipp et al., 2025), both following from (Defazio
+et al., 2023). In contrast, we not only extend major findings of (Schaipp et al., 2025) theoretically (e.g. our
+qualifying exam √ in Condition 2.5 covers any schedule), but also focus more on empirical validation. For
+example, O(1/ T ) convergence of loss and consistent patterns across models and optimizers in our Figures
+6-12 are not presented in (Schaipp et al., 2025), which focuses on one model and single training horizon like
+our Figures 2-5. In particular, our empirical approach is data-driven and practically applicable in large-scale
+deep learning.
+
+Scaling laws. Current popular scaling laws are primarily about loss (Kaplan et al., 2020; Hoffmann et al.,
+2022) (i.e. scaling laws of loss), predicting how loss changes as model sizes and training horizons change,
+assuming optimal learning rate. As a result, learning rate is not explicitly presented in these laws. Other
+laws (i.e. scaling laws of learning rate) can scale learning rate across training horizons ηpeak
+                                                                                            ∗
+                                                                                                  = λT −α , where
+α = 0.125 in (Bi et al., 2024), α ∈ {0.32, 0.38, 0.42, 0.65, 0.70} by Table 5 in (Bjorck et al., 2024), and some
+are horizon-unaware in (Porian et al., 2024; Wang et al., 2024) (i.e. α = 0). Nevertheless, these laws may not
+predict loss. In this work, we propose a law that simultaneously predict loss and optimal learning rate for the
+fixed value α = 0.5.
+
+Learning rate transfer. Maximal update parameterization (muP) (Yang et al., 2022) is a technique to transfer
+optimal learning rate across model size. While Table 1 of (Yang et al., 2022) claimed it also transfers across
+training horizons, this contradicts with empirical evidence in (Bjorck et al., 2024) (see Section 3.3) and our
+analysis.
+
+1.2    Contributions
+In this work, we study the scaling law of deep learning loss and learning rate, through the lens of convex loss
+(non-smooth) and bounded gradient. We will establish a series of generalizations from convex theory to deep
+learning, which is presented in Table 3 and summarized as follows.
+   1. We study the convex-like behaviors in deep learning for general model architectures, optimizers and
+      learning rate schedules, hence establishing a non-asymptotic mapping from learning rate sequence to
+      loss sequence.
+                                                                         √
+   2. We generalize to an asymptotic
+                                   √ upper bound of loss, achieving O(1/ T ) convergence when (I) the peak
+      learning rate is scaled by 1/ T and (II) the learning rate schedule is qualified.
+   3. We propose a data-driven method to fit the asymptotic bound, establishing a scaling law across training
+      horizons and model sizes.
+
+
+
+
+                                                       2
+2     Convergence of SGD under convex loss
+2.1       Revisiting non-asymptotic bound of SGD
+We consider the stochastic gradient descent (SGD) as wt+1 = wt − ηt+1 g(wt ), where w is the parameters, η
+is the learning rate, g is the mini-batch gradient with Eg(w) = ∇L, 0 ≤ t < T is the iteration and T is the
+training horizon (i.e. number of iterations). The learning rate is defined by two factors via ηpeak · st (T ): (I)
+the learning rate schedule, which is a function st ∈ [0, 1] (e.g. linear decay is st (T ) = 1 − t/T ), and (II) the
+peak learning rate ηpeak ∈ R+ which is a positive scalar.
+We briefly review the convergence analysis under the convex and bounded gradient conditions.
+Condition 2.1. Denoting a differentiable function as L and its gradient as ∇L, then L is
+
+                               convex if ∀(w, x), L(w) − L(x) ≤ (w − x)⊤ ∇L(w)                                (2.1)
+                               bounded in gradient if ∃G s.t. ∀w, E∥g(w)∥ ≤ G  2        2
+                                                                                                              (2.2)
+
+Remark 2.2. In Condition 2.1, the convexity is not necessary for our analysis as it can be replaced by
+star-convexity and iterate-wise convexity along the optimization path, i.e.
+
+                                      L(wt ) − L(w∗ ) ≤ (wt − w∗ )⊤ ∇L(wt )
+
+where w∗ ∈ argminw L(w) is the minimizer, and
+
+                                      L(wt ) − L(ws ) ≤ (wt − ws )⊤ ∇L(wt ).
+
+Additionally, the bounded gradient condition reduces to Lipschitz continuity when SGD is full-batch.
+In the parameter space, with gt := g(wt ),
+
+                        ∥wt+1 − w∗ ∥2 = ∥wt − w∗ ∥2 − 2ηt+1 (wt − w∗ )⊤ gt + ηt+1
+                                                                              2
+                                                                                  ∥gt ∥2
+
+For bounded gradient and convex loss, denoting L∗ = minw L(w), we have in expectation
+
+                         E∥wt+1 − w∗ ∥2 ≤ E∥wt − w∗ ∥2 − 2ηt+1 (Lt − L∗ ) + ηt+1
+                                                                             2
+                                                                                 G2
+
+Telescoping sum gives
+                                                            τ
+                                                            X −1                       τ
+                                                                                       X −1
+                     0 ≤ E∥wτ − w∗ ∥2 ≤ ∥w0 − w∗ ∥2 − 2            ηt+1 (Lt − L∗ ) +           2
+                                                                                              ηt+1 G2
+                                                            t=0                        t=0
+
+Dividing  by 2 t ηt+1 and applying Jensen’s inequality, we obtain an upper bound of L(w̄τ ), where w̄τ =
+                 P
+Pτ −1
+      ηt+1 wt
+ Pt=0
+   τ −1       is the averaged iterate and D := ∥w0 − w∗ ∥,
+          ηt+1
+    t=0
+
+                              Pτ −1                           Pτ
+                                t=0 ηt+1 Lt         D2      G2 t=1 ηt2
+                 EL(w̄τ ) ≤                 ≤ L∗ + Pτ      + Pτ        := LSGD-ave ({ηt }).                   (2.3)
+                                                  2 t=1 ηt   2 t=1 ηt
+                               Pτ −1
+                                 t=0 ηt+1
+
+
+Example 2.3. For constant learning rate η, the loss upper bound derived from convex analysis in (2.3)
+                    D2    ηG2
+simplifies to L∗ + 2T η + 2 . This aligns with the empirical trade-off in deep learning that larger η converges
+faster but to a higher loss, and vice versa [See Fig 10.14 (WikiDocs, 2025)]. Furthermore, this loss bound is
+minimized by η∗ = √D   TG
+                          in convex analysis, which underlies the fast convergence observed in deep learning
+such as D-adaptation (Defazio and Mishchenko, 2023), Prodigy (Mishchenko and Defazio, 2023), DoG (Ivgi
+et al., 2023), and DoWG (Khaled et al., 2023).
+
+
+
+
+                                                        3
+With one extra term in (Defazio et al., 2023, Corollary 12), we have a bound of any single iterate:
+                                                   Pτ             τ −1           Pτ
+                                      D2        G2 t=1 ηt2     G2 X       ηk           ηt2
+                  EL(wτ ) ≤ L∗ + Pτ           + Pτ           +         Pτ        Pt=k
+                                                                                   τ                                                                                (2.4)
+                                  2 t=1 ηt       2 t=1 ηt       2       t=k+1 ηt   t=k ηt              k=1
+
+
+Note that (2.3) and (2.4) translate an arbitrary learning rate sequence {ηt } to an upper bound of the loss
+value. While both bounds shed some insights on the loss dynamics, we focus on the bound from (2.4), since
+(2.3) can be less precise in characterizing the loss curves (c.f. Figure 2 and Figure 13 in (Schaipp et al., 2025)).
+
+2.2       Asymptotic loss bound at last iteration
+For any training horizon T , we can characterize the loss at the last iteration wT via (2.4). We show the upper
+bounds on the loss in terms of different learning rate schedules, the optimal peak learning rate ηpeak
+                                                                                                   ∗
+                                                                                                       , and the
+optimal loss bound in Table 1, where the results are derived in Theorem 1 in Section A.
+
+Table 1        Convergence of optimal loss and optimal learning rate by Theorem 1 under different schedules.
+ learning rate schedule            ηt formula                     upper bound of EL(wT )                         optimal loss bound              optimal ηpeak
+                                                                                                                                                          ∗
+                                                                                                                                                               (T )
+                                                                                                                            q
+                                                                             2  ηpeak G2
+         constant                     ηpeak                      L∗ + 2TD
+                                                                        ηpeak +    2     ln T                      L∗ + DG lnTT                        √D
+                                                                                                                                                      G ln T ·T
+                                           √                              2      ηpeak G2 ln T
+                                                                                                                            q
+   square-root inverse              ηpeak / t                   L∗ + 4√T η
+                                                                       D
+                                                                               +       √
+                                                                                      4 T
+                                                                                                                   L∗ + DG ln4TT                        √D
+                                                                                                                                                       G ln T
+                                                                          peak                                                q
+                                                                                 2
+      linear decaying           ηpeak (1 − t/T )                   L∗ + T ηDpeak + ηpeak G2                        L∗ + 2DG T1                           D
+                                                                                                                                                         √
+                                                                                                                                                        G T
+                                                                         2
+                                                                                                                            q
+    cosine decaying            ηpeak 1+cos(πt/T
+                                          2
+                                                )
+                                                               L∗ + T ηDpeak     + ηpeak G · 1.061
+                                                                                           2
+                                                                                                                  L∗ + 2DG 1.061  T
+                                                                                                                                                      √D
+                                                                                                                                                     G 1.061T
+                          (                                                                                             r
+                              ηpeak         if t < cT            D2
+                                                                                         h               i               1+ 21 ln( 1−c
+                                                                                                                                     1+c
+                                                                                                                                         )
+  warmup-stable-decay                                   L∗ + (1+c)T ηpeak + ηpeak G
+                                                                                    2
+                                                                                           1 + 12 ln 1−c
+                                                                                                      1+c
+                                                                                                               L∗ + 2DG                                   D
+                                       −t
+                                            if t ≥ cT                                                                                             (1+c)(1+ 21 ln( 1−c ))T
+                                                                                                                              (1+c)T
+                                                                                                                                             p
+                              ηpeak TT−cT                                                                                                    G                    1+c
+
+
+
+
+We summarize some insightful observations in Table 1.
+                                                √
+  • The optimal loss convergence rate is O(1/ T ) and it can be achieved by some schedules like linear,
+     cosine decay and warmup-stable-decay (WSD or trapezoid; (Xing et al., 2018; Hägele et al., 2024)),
+     which we term as the qualified schedules. In contrast, some other schedules like constant learning rate
+     only achieve a suboptimal rate O( ln T /T ).
+                                       p
+
+   • The qualified schedules have common patterns: (1) the schedules are horizon-aware, i.e. ηt is dependent
+     on T , in constrast to the constant and square-root inverse schedules; (2) the loss bounds take the
+     following form for some constants q1 , q2 :
+                                                                      q12
+                                            EL(wT ) ≲ L∗ +                 + ηpeak q22 := LSGD-last (ηpeak , T )                                                    (2.5)
+                                                                   T ηpeak
+                                                              √
+   • The optimal learning rate of a qualified schedule is O(1/ T ).
+While Theorem 1 have considered specific schedules and optimal peak learning rate, in what follows, we
+will generalize to non-optimal peak learning rates in Section 2.3 and introduce an exam to select qualified
+schedules in Section 2.4.
+
+2.3       Optimal convergence under scaled learning rate
+                                                                             √
+We show in Condition 2.4 that any scaled ηpeak can achieve the optimal O(1/ T ) loss convergence,√ regardless
+of whether ηpeak is optimal. Here, we scale ηpeak by dividing any reference learning rate ηref to T .
+Corollary 2.4. Consider a learning rate schedule and ηpeak that satisfy (2.5) for SGD under Condition 2.1.
+   1. Any ηref ∈ R+ achieves the asymptotically optimal convergence rate:
+                                                 √                        √      √ 
+                        LSGD-last (ηpeak = ηref / T , T ) − L∗ ∼ Q(ηref )/ T = O 1/ T ,
+
+        in which we define Q(ηref ) := q12 /ηref + ηref q22 .
+                                 ∗
+   2. Additionally, the optimal ηref = argminηref Q = q1 /q2 , and LSGD-last (T ) − L∗ ∼ 2q√1Tq2 .
+
+
+                                                                                     4
+2.4                            Qualifying exam for learning rate schedules
+We qualify a learning rate schedule function st (T ) if (2.5) satisfies the following
+                                                    √                     √ 
+                              LSGD-last (ηpeak = 1/ T , T ) − L∗ = O 1/ T ,
+
+where we simply choose ηref = 1 as supported by Condition 2.4 part 1.
+We highlight that the qualifying exam can be conducted in a training-free way without running any model
+optimization. We propose to employ symbolic analysis in Condition 2.5, and the full derivation from discrete
+summation in (2.4) to continuous definite integrals can be found in Section A.2.
+Condition 2.5. We√claim a learning rate schedule function st (T ) ∈ [0, 1] is qualified, if the following holds
+with ηt (T ) := st (T )/ T :
+                                                          !
+                                D2        G2 T
+                                            Z
+                                                    ηt2                 √
+                                        +                   dt = O(1/ T ).
+                                          2 0
+                               RT                RT
+                             2    ηt dt             ηk dk                                                  0                                                                  t
+
+
+Theoretically, we prove in Theorem 1 that
+                         • linear decaying, cosine decaying, and WSD schedules pass the qualifying exam;
+                         • constant and square-root inverse schedules fail.
+Empirically, we validate the effectiveness of our qualifying exam in Figure 1.
+                                                                                                                                                                                                                    8
+                                                  T=10000                            peak = 1/ T (linear)                                                                                     T=10000                                                                                                  peak = 1/ lnT * T (constant)
+                                                  T=5000                7          linear regression (r2=1.000)                                                                               T=5000                                                                                           6     linear regression (r2=0.999)
+                                                                                                                                                                                                                    7
+                                                  T=2000                             peak = 1/ T (cosine)
+                                                                                                                                                                                              T=2000                                                                                                   peak = 1/ lnT (sqrtinv)
+                   102                            T=1000                6                                                                                                                     T=1000                                                                                                 linear regression (r2=0.999)
+                                                                                   linear regression (r2=1.000)
+
+
+
+                                                                                                                                       LSGD last constant
+                                                  T=600                                                                                                     102                               T=600                 6                                                                          5
+
+
+LSGD last linear
+                                                  T=400                              peak = 1/ T (WSD)                                                                                        T=400
+
+                                                            LSGD last                                                                                                                                   LSGD last                                                                  LSGD last
+                                                  T=300                 5          linear regression (r2=0.998)                                                                               T=300
+                                                  T=200                                                                                                                                       T=200                 5
+                                                                                                                                                                                                                                                                                               4
+                                                  T=100                 4                                                                                                                     T=100
+                   101                                                                                                                                                                                              4                                 peak = 1/ T (constant)
+                                                                                                                                                            101                                                                                     linear regression (r2=0.888)               3
+                                                                        3
+                                                                                                                                                                                                                    3                                 peak = 1/ T (sqrtinv)
+                                                                        2                                                                                                                                                                           linear regression (r2=0.643)
+                                                                                                                                                                                                                                                                                               2
+                         100    101   102   103       104                   0.00      0.02         0.04           0.06   0.08   0.10                              100   101       102   103       104                   0.00   0.02   0.04          0.06        0.08        0.10                   0.025 0.050 0.075 0.100 0.125 0.150 0.175 0.200
+                                      T                                                                   1/ T                                                                    T                                                          1/ T                                                                            lnT/T
+                                                                                        √
+Figure 1    Upper bound of SGD loss in Equation (2.4) with peak learning rate ηpeak = 1/ T . Left-most is linear
+decaying schedule. Center is constant schedule.
+
+
+3                              Generalizations to deep learning and adaptive optimizers
+3.1                            Abstract form of any-iteration loss
+Our goal is to generalize the understanding from convex analysis with SGD beyond the scope of (2.4), to
+non-convex deep learning and to general optimizers. However, we cannot use (2.4) directly as we do not
+know D, G, L∗ . Alternatively, we will estimate these quantities in a data-driven manner and work with an
+abstract form of the loss in (3.1).
+Generalization 1 (generalized from (2.4)). For general optimizers and for deep learning, we have
+                                                              τ −1
+                                                   Pτ                        Pτ         !
+                                    D̃2      G̃2         ηt2 X        ηk            ηt2
+               EL(wτ ) ≤ L̃∞ + Pτ          +       Pτt=1
+                                                            +      Pτ        Pτ t=k
+                                                                                                                                                                                                                                                                                                                                            (3.1)
+                                 2 t=1 ηt     2      t=1 ηt         t=k+1 ηt    t=k ηt                                                                                                                  k=1
+
+
+In contrast to (2.4), we require the following modifications:
+                         • The quantities D̃ and G̃ are no longer tied to D = ∥w0 − w∗ ∥ and G2 = maxw E∥g(w)|∥2 , i.e. we
+                           renounce the physical meaning of these quantities, because
+                                  – general optimizers (e.g. momentum SGD, AdamW, Muon, parameter-efficient training such as
+                                    LoRA) are not covered by (2.4) ever under the convex setting in Condition 2.1.
+                                  – D, G depend on the model architectures and datasets, which are hard to derive in practice.
+
+
+
+                                                                                                                                                                              5
+                    • The irreducible loss is now L̃∞ = L(limτ →∞ wτ ) instead of L∗ = L(w∗ ). This accommodates the fact
+                      that there are infinite minima in deep learning, hence w∗ is not unique and L∗ is not well-defined.
+As we will observe in the following sections, (3.1) holds well at all iterations and becomes tight after some
+initial training. To be clear, we examine (3.1) on various
+                    • models: ResNet (He et al., 2016), ViT (Dosovitskiy et al., 2020), GPT2 (Radford et al., 2019), vision-
+                      language models (which use LLAMA3 architecture (Dubey et al., 2024) as the language backbone).
+                    • tasks: ImageNet (Deng et al., 2009), OpenWebText (Gokaslan et al., 2019), and Cauldron (Laurençon
+                      et al., 2024).
+                    • optimizers: SGD, AdamW Loshchilov and Hutter (2019), Muon (Jordan et al., 2024), parameter-efficient
+                      training (LoRA (Hu et al., 2022)), etc.
+                    • learning rate schedules: linear decay, cosine decay, WSD, constant, and square-root inverse.
+
+ 3.2                              Generalizing to deep learning
+We start with SGD (same as (2.4)) but in the deep learning setting. In Figure 2, we train ResNet18 on
+ImageNet dataset with SGD under 4 learning rate schedules. The goodness of fit1 for (3.1) is particularly
+evident for WSD and cyclic schedules: for WSD schedule, we see a sudden decrease of loss matching the decay
+of learning rate; for cyclic schedule, we see the periodic oscillation of loss matching that of learning rate. In
+particular, we use half the iterations to fit (solid line) and half to predict (dashed line). Our loss prediction by
+(3.1) is tight after a short period of training, with R2 score ≥ 0.95, highlighting the strong applicability of
+Generalization 1.
+
+                                                                Linear
+                                                                                      6 × 100                                                         6 × 100                                                           6 × 100                                                           6 × 100
+                0.20                                            Cosine
+                                                                Cyclic
+                                                                WSD
+                0.15                                                                  5 × 100                                                         5 × 100                                                           5 × 100                                                           5 × 100
+
+
+
+Learning rate   0.10                                                      Test loss                                                       Test loss                                                         Test loss                                                         Test loss
+                                                                                      4 × 100                                                         4 × 100                                                           4 × 100                                                           4 × 100
+
+                0.05                                                                                 Loss                                                             Loss                                                                Loss                                                            Loss
+                                                                                                     Smoothed loss                                                    Smoothed loss                                                       Smoothed loss                                                   Smoothed loss
+                0.00                                                                                 Predicted loss (R 2: 0.99)                                       Predicted loss (R 2: 0.99)                                          Predicted loss (R 2: 0.96)                                      Predicted loss (R 2: 0.95)
+                                                                                      3 × 100                                                         3 × 100                                                           3 × 100                                                           3 × 100
+                          0       1000    2000 3000       4000     5000                          0    1000 2000 3000 4000          5000                           0    1000 2000 3000 4000           5000                             0    1000 2000 3000 4000         5000                           0    1000 2000 3000 4000          5000
+                                            Iterations                                                           Iterations                                                       Iterations                                                          Iterations                                                      Iterations
+
+
+                          (a) schedules                                                              (b) Linear                                                       (c) Cosine                                                          (d) Cyclic                                                      (e) WSD
+
+ Figure 2                                     Sequence-to-sequence prediction by (3.1) for ResNet18 on ImageNet with SGD.
+
+
+ 3.3                              Generalizing to adaptive optimizers
+We further test adaptive optimizers beyond SGD. Firstly, we compare ResNet18 trained with AdamW in
+Figure 3 to SGD in Figure 2 and observe the same patterns that (3.1) holds with R2 score ≥ 0.95.
+
+                                                            Linear
+                0.00025                                     Cosine                     6 × 100                                                          6 × 100                                                             6 × 100                                                         6 × 100
+                                                            Cyclic
+                                                            WSD
+                0.00020
+                                                                                       5 × 100                                                          5 × 100                                                             5 × 100                                                         5 × 100
+
+
+Learning rate                                                              Test loss                                                        Test loss                                                           Test loss                                                       Test loss
+                0.00015
+
+                0.00010                                                                4 × 100                                                          4 × 100                                                             4 × 100                                                         4 × 100
+
+                0.00005                                                                              Loss                                                             Loss                                                                Loss                                                            Loss
+                                                                                                     Smoothed loss                                                    Smoothed loss                                                       Smoothed loss                                                   Smoothed loss
+                0.00000                                                                              Predicted loss (R 2: 1.00)                                       Predicted loss (R 2: 1.00)                                          Predicted loss (R 2: 0.93)                                      Predicted loss (R 2: 0.98)
+                                                                                       3 × 100                                                          3 × 100                                                             3 × 100                                                         3 × 100
+                              0    1000   2000 3000      4000    5000                            0    1000 2000 3000 4000         5000                            0    1000 2000 3000 4000          5000                              0    1000 2000 3000 4000         5000                           0    1000 2000 3000 4000         5000
+                                            Iterations                                                           Iterations                                                       Iterations                                                          Iterations                                                      Iterations
+
+
+                       (a) schedules                                                                 (b) Linear                                                       (c) Cosine                                                          (d) Cyclic                                                      (e) WSD
+ Figure 3                                     Sequence-to-sequence prediction by (3.1) for ResNet18 on ImageNet with AdamW.
+                   1We fit a non-negative linear regression y ∼ Xβ + L̃             T              ⊤                                                                                                                                                            ∈ RT ×2 , and specifically yτ =
+                                                                       ∞ where y ∈ R , β = [D̃, G̃] , X
+                                                                                       Pτ 2                                                                                              Pτ 2 
+                                                                                           ηt   Pτ −1                                                                                          ηt
+ L(wτ ), Xτ,1 =                                       Pτ1                           1
+                                                                           , Xτ,2 = 2 Pt=1
+                                                                                         τ    +  k=1
+                                                                                                      Pτ ηk                                                                               Pt=k
+                                                                                                                                                                                           τ      .
+                                                  2                  ηt                                                      ηt                                                      ηt                    ηt
+                                                           t=1                                                        t=1                                                 t=k+1                    t=k
+
+
+
+
+                                                                                                                                                                               6
+We further pre-train GPT2 (124M) with AdamW and Muon-NSGD (Boreiko et al., 2025) optimizers, and
+observe consistent patterns in Figure 4 and Figure 5. The prediction R2 scores are ≥ 0.95 in all cases.
+                0.00200                                                        6.0                                                            6.0                                                            6.0                                                           6.0
+                                                                                                      Loss                                                           Loss                                                          Loss                                                          Loss
+                0.00175                                                        5.5                    Predicted loss (R²: 0.99)               5.5                    Predicted loss (R²: 0.99)               5.5                   Predicted loss (R²: 0.99)               5.5                   Predicted loss (R²: 0.99)
+                0.00150
+                                                                               5.0                                                            5.0                                                            5.0                                                           5.0
+                0.00125
+
+Learning rate                                                      Test loss                                                      Test loss                                                      Test loss                                                     Test loss
+                0.00100                                                        4.5                                                            4.5                                                            4.5                                                           4.5
+                0.00075
+                                                                               4.0                                                            4.0                                                            4.0                                                           4.0
+                0.00050                     Linear
+                0.00025                     Cosine                             3.5                                                            3.5                                                            3.5                                                           3.5
+                                            Cyclic
+                0.00000                     WSD
+                                                                               3.0                                                            3.0                                                            3.0                                                           3.0
+                          0    1000   2000 3000      4000   5000                     0    1000   2000 3000        4000     5000                     0   1000   2000 3000         4000     5000                     0   1000   2000 3000        4000     5000                     0   1000   2000 3000        4000     5000
+                                        Iterations                                                 Iterations                                                    Iterations                                                     Iterations                                                    Iterations
+
+
+                         (a) schedules                                                   (b) Linear                                                     (c) Cosine                                                     (d) Cyclic                                                    (e) WSD
+ Figure 4                                 Sequence-to-sequence prediction by (3.1) for GPT2 on OpenWebText with AdamW.
+
+                0.0200                                                         6.0                                                            6.0                                                            6.0                                                           6.0
+                                                                                                      Loss                                                           Loss                                                          Loss                                                          Loss
+                0.0175                                                         5.5                    Predicted loss (R²: 0.99)               5.5                    Predicted loss (R²: 0.99)               5.5                   Predicted loss (R²: 0.97)               5.5                   Predicted loss (R²: 0.99)
+                0.0150
+                                                                               5.0                                                            5.0                                                            5.0                                                           5.0
+                0.0125
+
+Learning rate                                                      Test loss                                                      Test loss                                                      Test loss                                                     Test loss
+                0.0100                                                         4.5                                                            4.5                                                            4.5                                                           4.5
+                0.0075
+                                                                               4.0                                                            4.0                                                            4.0                                                           4.0
+                0.0050                     Linear
+                0.0025                     Cosine                              3.5                                                            3.5                                                            3.5                                                           3.5
+                                           Cyclic
+                0.0000                     WSD
+                                                                               3.0                                                            3.0                                                            3.0                                                           3.0
+                          0   1000    2000 3000      4000   5000                     0    1000   2000 3000        4000     5000                     0   1000   2000 3000         4000     5000                     0   1000   2000 3000        4000     5000                     0   1000   2000 3000        4000     5000
+                                        Iterations                                                 Iterations                                                    Iterations                                                     Iterations                                                    Iterations
+
+
+                         (a) schedules                                                   (b) Linear                                                     (c) Cosine                                                     (d) Cyclic                                                    (e) WSD
+ Figure 5                                 Sequence-to-sequence prediction by (3.1) for GPT2 on OpenWebText with Muon-NSGD.
+
+
+ 4                            Loss characterization at last iteration
+Towards building a scaling law of loss and learning rate, we focus on the last iterate wT and further abstract
+the loss characterization in (3.1).
+Generalization 2 (generalized from (2.5)). For general optimizers under deep learning and for a qualified
+learning rate schedule with any peak learning rate ηpeak , we have
+
+                                                                                                                                       q̃12
+                                                                                         EL(wT ) ∼ L̃∞ +                                    + ηpeak q̃22 := LDL-last (ηpeak , T )                                                                                                                                   (4.1)
+                                                                                                                                    T ηpeak
+ In contrast to Generalization 1, we require the following modifications:
+                    • We restrict our analysis to the qualified schedules that satisfy Condition 2.5, such as linear and cosine
+                      decay, instead of any schedules.
+                                                                                                                 √
+                    • We renounce the exact forms of q̃1 and q̃2 (e.g. q̃1 = D̃, q̃2 = G̃ for linear decay; q̃2 = 1.061G̃ for cosine
+                      decay; q̃1 = D̃/(1 + c) for WSD) and will derive these quantities in a data-driven manner.
+                    • We focus on wT rather than any iterate wτ and transform the inequality (3.1) to an approximate
+                      equality for moderately large T .
+
+ 4.1                           Loss under any peak learning rate
+We test (4.1) using losses reported in (Li et al., 2025). These results were obtained under optimally tuned
+hyperparameters, where the language models (dense and Mixture-of-Experts; MoE) were trained on a mixture
+of web text, mathematics, and code. The training used AdamW optimizer with cosine decaying schedule (see
+details in Section 3.2 and Appendix A of (Li et al., 2025)).
+We observe high R2 scores (≥ 0.95) across different model sizes as well as model architectures, which empirically
+validates Generalization 2.
+
+ 4.2                           Loss under optimal peak learning rate
+We further derive and test (4.1) under the optimal ηpeak in Generalization 3.
+
+
+                                                                                                                                                                 7
+                                       Model size                                                    Model size
+                               2.50   1.07B (R 2 = 1.00)                             2.725   2.16B (8, 2888, 8664) (R 2 = 0.98)
+                                      0.54B (R 2 = 0.96)                                     2.15B (88, 352, 704) (R 2 = 0.98)
+                               2.45   0.43B (R 2 = 0.96)                             2.700   2.15B (89, 352, 352) (R 2 = 0.97)
+                                      0.21B (R 2 = 0.98)
+                                                                                     2.675
+                               2.40
+                        Loss                                                  Loss   2.650
+                               2.35
+                                                                                     2.625
+                               2.30                                                  2.600
+                               2.25                                                  2.575
+                                                   10 3                10 2                                                       10 3
+                                                    Learning Rate                                         Learning Rate
+
+Figure 6     Loss versus learning rate for dense models (left) and MoE models (right) by (Li et al., 2025). In the right
+plot, the orange and green curves correspond to different architectures despite having the same model size. Specific
+model configurations are summarized in Section C.1.
+
+
+Generalization 3 (generalized from Condition 2.4, part 2). For general optimizers under deep learning √          and
+for a qualified learning rate schedule with optimal peak learning rate ηpeak , we have EL(wT ) ∼ L̃∞ + 2q̃1 q̃2 / T .
+To validate Generalization 3, we scrutinize the loss values and training horizons in (Hoffmann et al., 2022) for
+various models from 0.074B to 12.56B, which were used to establish the compute-optimal scaling law for large
+language models. These runs trained Chinchilla models (same as Gopher (Rae et al., 2021)) with AdamW
+under cosine decaying schedule. The original loss values are not publicized in (Hoffmann et al., 2022) but they
+are reconstructed by (Besiroglu et al., 2024). Note that Hoffmann et al. (2022) only gives FLOPs2 , rather
+than the training iterations. Therefore, we translate the training horizon to token size=FLOPs/6/model
+size= batch size × T .
+Table
+  √     2        Summary of linear regression on EL(wT ) and
+1/ T · batch size from (Hoffmann et al., 2022; Besiroglu et al., 2024).
+Full table is deferred to Table 6. Runs for 2B model is visualized in                                       3.6             loss
+Figure 7.                                                                                                   3.4             linear fit (R 2=0.9986)
+                                                                                                            3.2
+                                                                                                                            1% relative error
+  model size(B)     num of horizons                        2q̃1 q̃2   L̃∞         R2 score                  3.0
+
+                                                                                                            2.8
+       0.074                      5                 3.22e+04          2.825          0.991
+                                                                                                            2.6
+
+       0.140                      7                 3.04e+04          2.670          0.991                  2.4
+
+                                                                                                            2.2
+       0.279                      8                 3.29e+04          2.498          0.999
+                                                                                                                   0.0     0.5       1.0     1.5     2.0   2.5   3.0         3.5       4.0
+                                                                                                                                                                                       1e 5
+       0.425                      8                 3.27e+04          2.430          0.998                                                  1/ T BatchSize
+                                                                                                                                                                                   60000
+       0.632                      8                 3.17e+04          2.367          0.998                        2.8
+                                                                                                                  2.7                                                              55000
+       1.143                     10                 3.10e+04          2.275          0.998                        2.6
+                                                                                                                                                                                   50000
+       1.429                      9                 3.18e+04          2.253          0.996                        2.5
+
+       1.611                      9                 3.36e+04          2.228          0.995
+                                                                                                          L       2.4                                                                 2q1q2
+                                                                                                                                                                                   45000
+
+                                                                                                                  2.3                                                              40000
+       2.004                      8                 3.62e+04          2.178          0.999                        2.2
+                                                                                                                                                                                   35000
+                                                                                                                  2.1
+       2.280                      7                 4.41e+04          2.128          1.000
+                                                                                                                  2.0                                                              30000
+       2.979                     10                 5.90e+04          2.016          0.990                               10 1                      100                 101
+                                                                                                                                           Model size(B)
+       4.519                      6                 3.83e+04          2.106          0.978
+                                                                                                          Figure 7        Upper: 2B model precisely
+       6.792                      8                 4.66e+04          2.023          0.999                fits Generalization 3 across a wide range
+       9.290                      4                 4.29e+04          2.046          0.988                of training horizons. Lower: As model size
+                                                                                                          increases, L̃∞ log-linearly decreases and
+       12.56                      3                 4.23e+04          2.053          1.000                2q̃1 q̃2 roughly increases.
+  2 FLOP≈ 6 × token size × model size = 6 × batch size × iterations × model size. The batch size is not released in this work
+
+and assumed to be constant across all runs.
+
+
+
+
+                                                                              8
+In Table 2, we consistently observe precise fitting of Generalization 3 with R2 ≥ 0.978, up to FLOPs=1e22
+and over 300B tokens. We note that all loss values are within 1% relative error of our prediction in Figure 7.
+
+
+5     Two-dimensional scaling law for learning rate
+The success of transferring insights from convex analysis to deep learning underscores the appeal of predicting
+and controlling the loss via learning rate. In this section, we propose two-dimensional scaling law of optimal
+loss and learning rate at various model sizes (N ) and training horizons (T ).
+Notably, we must take one step further from Generalization 3, because we do not know the optimal ηpeak ,
+except it has a form q̃ q̃√1 T with unknown q̃1 and q̃2 .
+                      2
+
+Generalization 4 (generalized from Condition 2.4, part 1). For general optimizers   √ under deep learning and
+for a qualified learning rate schedule with scaled peak learning rate ηpeak = ηref / T , we have
+                                                                √
+                                      EL(wT ) ∼ L̃∞ + Q̃(ηref )/ T , ∀ηref .
+                         √                                 √
+In words, we have O(1/ T ) loss convergence under 1/ T -scaled η√       peak , including but not limited to the
+optimal ηref in Generalization 3. Notice this expression is linear in 1/ T and can be visualized by a straight
+line. We seek the optimal ηref by multiple small-scale runs and we estimate L̃∞ and Q̃ via linear regression in
+Section 5.2 and Section 5.3.
+Finally, we present a scaling law that predicts both loss and optimal learning rate:
+                                                                                 √
+                                    EL(N, T ) ∼ L̃∞ (ηref
+                                                        ∗
+                                                          ; N ) + Q̃(ηref∗
+                                                                           ; N )/ T
+                                                                                                          (5.1)
+                                      (N, T ) ∼ ηpeak (Nsmall , Tsmall )/ T /Tsmall
+                                 ∗               ∗
+                                                                         p
+                                ηpeak
+
+where Nsmall is a smaller model with Nsmall ≤ N , and Tsmall is a shorter training horizon with Tsmall ≤ T , so
+that we can use small-scale training to inform the large-scale training’s hyperparameter.
+
+5.1    Experiment settings
+We train GPT2 language models on OpenWebText for various training horizons, following nanoGPT codebase
+(Karpathy, 2023). We apply two optimizers: AdamW and Muon-NSGD, both with 0.01 weight decay and
+without gradient clipping. Here Muon-NSGD is adapted from the original Muon by (1) optimizing all 2D
+tensors with Muon and other tensors with normalized SGD, i.e. NSGD, and (2) using a single learning
+rate for Muon and NSGD. We use the cosine decaying learning rate schedule that decays to 0 with 2%
+warm-up. We conduct 240 runs, which are 4 settings (0.1B/AdamW, 0.1B/Muon-NSGD, 1B/Muon-NSGD,
+and 7B/Muon-NSGD), 10 training horizons from 100 to 500k iterations, and 6 ηref from 0.01 to 30.0). See
+more details in Section B.
+To illustrate the generality of our approach, we conduct additional experiments in Section D for parameter-
+efficient training (LoRA (Hu et al., 2022)) and ablations over key hyperparameters, such as weight decay,
+                                                                                                      √
+gradient clipping, momentum coefficient, batch size, and random seeds. We consistently observe O(1/ T )
+loss convergence with scaled learning rate across different regimes.
+
+5.2    Scaling across training horizons
+We train√ GPT2 (0.1B) for T ranging from 100 to 500k steps. We obtain good fitting of linear regression
+over 1/ T < 0.02, i.e. T > 2.5k which indicates that Generalization 4 becomes predictive very early during
+training. This observation is consistent for two optimizers – AdamW in Figure 8 and Muon-NSGD in Figure 9.
+                                                                                       √
+From the intercepts of fitted lines, we determine leverage the optimal ηpeak
+                                                                           ∗
+                                                                               = ηref
+                                                                                   ∗
+                                                                                      / T where ηref
+                                                                                                 ∗
+                                                                                                     = 10 for
+Muon-NSGD and ηref   ∗
+                        = 0.3 for AdamW. As we observe from the zoom-in plots in Figure 9 and later in
+Figure 10, the extrapolation of our scaling law across training horizons is ≈ 80×.
+
+
+
+                                                      9
+                   12                                                                                      4.0                                                                                 12
+                                  ref = 0 (no learning)                                                               ref = 0.01                                                                                                                      ref = 0.3 (actual)
+                                  ref = 0.01                                                                          ref = 0.03                                                                                                                      ref = 0.3 (fitted, R 2 = 0.999)
+                                  ref = 0.03                                                               3.8        ref = 0.1
+                   10                                                                                                                                                                          10
+                                  ref = 0.1                                                                           ref = 0.3(optimal)
+                                  ref = 0.3                                                                3.6
+                                  ref = 1.0
+                   8              ref = 3.0                                                                                                                                                       8
+
+       Test Loss                                                                               Test Loss                                                                           Test Loss
+                                                                                                           3.4
+
+                   6                                                                                       3.2                                                                                    6
+
+                                                                                                           3.0
+                   4                                                                                                                                                                              4
+
+                                                                                                           2.8
+                   2                                                                                                                                                                              2
+                        0.00         0.02           0.04            0.06    0.08     0.10                   0.0000 0.0025 0.0050 0.0075 0.0100 0.0125 0.0150 0.0175 0.0200                              0.00         0.02          0.04            0.06          0.08           0.10
+                                                             1/ T                                                                           1/ T                                                                                          1/ T
+
+                                                                   √
+Figure 8                                  Loss values (dots) and 1/ T prediction for GPT2 (0.1B) with AdamW.
+
+                   12                                                                                      4.0                                                                                 12
+                                  ref = 0 (no learning)                                                                                                                                                        ref = 10 (actual)
+                                  ref = 0.01                                                                                                                                                                   ref = 10 (fitted, R 2 = 0.998)
+                                  ref = 0.03                                                               3.8
+                   10                                                                                                                                                                          10
+                                  ref = 0.1
+                                  ref = 0.3                                                                3.6
+                                  ref = 1.0
+                   8              ref = 3.0                                                                                                                                                       8
+
+       Test Loss                                                                               Test Loss                                                                           Test Loss
+                                  ref = 10                                                                 3.4
+                                  ref = 30
+                   6                                                                                                                                         ref = 0.01                           6
+                                                                                                           3.2                                               ref = 0.03
+                                                                                                                                                             ref = 0.1
+                                                                                                           3.0                                               ref = 0.3
+                   4                                                                                                                                         ref = 1.0
+                                                                                                                                                                                                  4
+                                                                                                                                                             ref = 3.0
+                                                                                                           2.8                                               ref = 10(optimal)
+                   2                                                                                                                                                                              2
+                         0.00          0.02          0.04           0.06    0.08     0.10                   0.0000 0.0025 0.0050 0.0075 0.0100 0.0125 0.0150 0.0175 0.0200                              0.00         0.02          0.04            0.06          0.08           0.10
+                                                             1/ T                                                                           1/ T                                                                                          1/ T
+
+                                                                   √
+Figure 9                                  Loss values (dots) and 1/ T prediction for GPT2 (0.1B) with Muon-NSGD.
+
+
+5.3                             Scaling across training horizons and model sizes
+We further train GPT2 1B and 7B models with Muon-NSGD, using the same ηref  ∗
+                                                                               that we transfer from GPT
+0.1B model by (5.1). Taking a closer look at 7B model losses, we observe precise fitting of our scaling law,
+extrapolating across model sizes by 70×.
+            12                                                                                             4.0                                                                                    4.0
+                                GPT2 (0.1B), AdamW, ref = 0.3
+                                GPT2 (0.1B), Muon-NSGD, ref = 10                                           3.8                                                                                    3.8
+                                GPT2 (1B), Muon-NSGD, ref = 10
+            10                  GPT2 (7B), Muon-NSGD, ref = 10                                             3.6                                                                                    3.6
+
+                                                                                                           3.4                                                                                    3.4
+             8                                                                                                                                                                                    3.2
+                                                                                                                                                                                      Test Loss
+                                                                                                           3.2
+Test Loss                                                                                      Test Loss   3.0                                                                                    3.0
+             6
+                                                                                                                                                                                                  2.8
+                                                                                                           2.8
+                                                                                                                                                                                                  2.6                                             GPT2 (0.1B), AdamW, ref = 0.3
+                                                                                                           2.6                                  GPT2 (0.1B), AdamW, ref = 0.3                                                                     GPT2 (0.1B), Muon-NSGD, ref = 10
+             4                                                                                                                                  GPT2 (0.1B), Muon-NSGD, ref = 10                  2.4                                             GPT2 (1B), Muon-NSGD, ref = 10
+                                                                                                           2.4                                  GPT2 (1B), Muon-NSGD, ref = 10                                                                    GPT2 (7B), Muon-NSGD, ref = 10
+                                                                                                                                                GPT2 (7B), Muon-NSGD, ref = 10                    2.2
+             2                                                                                             2.2
+                    0.00              0.02            0.04           0.06     0.08      0.10                0.0000 0.0025 0.0050 0.0075 0.0100 0.0125 0.0150 0.0175 0.0200
+                                                                                                                                                                                                      0.2
+                                                                                                                                                                                                      0.670
+                                                                                                                                                                                                      1.105
+                                                                                                                                                                                                          04                                     54        17
+                                                                                                                                                                                                      1.9
+                                                                                                                                                                                                      2.312
+                                                                                                                                                                                                          90                                    5.0       6.3
+                                                             1/ T                                                                           1/ T                                                                                                1/FLOPs                                 1e 10
+                                                                       √       √
+Figure 10                                     Loss values (dots) and 1/ T or 1/ FLOPs prediction for 4 settings.
+
+
+5.4                             Scaling on multi-modal models
+We finetune vision-language models (VLM) with ≈1B parameters on the Cauldron dataset (Laurençon
+et al., 2024), following nanoVLM codebase (Wiedmann et al., 2025). We apply AdamW optimizer with
+cosine decaying learning rate and 3% warmup. We test three values of ηref across training horizons up to
+14.4k iterations. In Figure 11, we observe good fitting when T > 2000, thus generalizing our scaling law to
+multi-modal models. We note that VLM has multiple components (language backbone,
+                                                                              √        vision backbone, and
+modality projector) and each has a separate learning rate, all of which are 1/ T scaled.
+
+
+
+
+                                                                                                                                           10
+                        1.8                                                                                  1.0
+                                     ref = 5e   3 (actual)                                                            ref = 5e   3 (actual)
+                        1.6          ref = 5e   3 (fitted)                                                            ref = 5e   3 (fitted)
+                                                                                                             0.9
+                                     ref = 1e   3 (actual)                                                            ref = 1e   3 (actual)
+                                     ref = 1e   3 (fitted)                                                            ref = 1e   3 (fitted)
+                        1.4                                                                                  0.8
+                                     ref = 2e   4 (actual)                                                            ref = 2e   4 (actual)
+                                     ref = 2e   4 (fitted)                                                            ref = 2e   4 (fitted)
+                        1.2
+                                                                                                             0.7
+            Test Loss   1.0                                                                      Test Loss
+                                                                                                             0.6
+                        0.8
+                                                                                                             0.5
+                        0.6
+                                                                                                             0.4
+                        0.4
+                                                                                                             0.3
+                              0.00         0.02          0.04          0.06   0.08   0.10                      0.000 0.005 0.010 0.015 0.020 0.025 0.030 0.035 0.040
+                                                                1/ T                                                                   1/ T
+                                           √
+Figure 11         Loss values (dots) and 1/ T prediction for multi-modal VLM with AdamW. Right plot is zoomed.
+
+
+6    Conclusion
+This paper presents a path, starting from a rigorous analysis that is restricted to SGD and convex loss, and
+generalizing to non-convex deep learning with general optimizers beyond the support of theory. Along the path,
+we heavily rely on data-driven method to fit our prediction of loss and learning rate. Our findings support (I)
+convex-like behavior in deep learning,
+                                    √ which can be characterized √   by sequence-to-sequence prediction in (2);
+(II) asymptotic prediction of O(1/ T ) loss convergence and O(1/ T ) learning rate in deep learning; (III) a
+scaling law that extrapolates across training horizons and model sizes. We note some limitations of this paper,
+including the fact that our approach fails to predict test loss but continues to predict training loss when
+overfitting is severe (see Figure 12), and the lack of understanding why convex-like behaviors exist in various
+architectures and how many iterations it takes for deep learning to be characterizable by such behaviors.
+
+
+References
+Loubna Ben Allal, Anton Lozhkov, Elie Bakouch, Gabriel Martín Blázquez, Guilherme Penedo, Lewis Tunstall, Andrés
+  Marafioti, Hynek Kydlíček, Agustín Piqueres Lajarín, Vaibhav Srivastav, Joshua Lochner, Caleb Fahlgren, Xuan-Son
+  Nguyen, Clémentine Fourrier, Ben Burtenshaw, Hugo Larcher, Haojun Zhao, Cyril Zakka, Mathieu Morlon, Colin
+  Raffel, Leandro von Werra, and Thomas Wolf. Smollm2: When smol goes big – data-centric training of a small
+  language model, 2025. https://arxiv.org/abs/2502.02737.
+Zeyuan Allen-Zhu, Yuanzhi Li, and Yingyu Liang. Learning and generalization in overparameterized neural networks,
+  going beyond two layers. Advances in neural information processing systems, 32, 2019a.
+Zeyuan Allen-Zhu, Yuanzhi Li, and Zhao Song. A convergence theory for deep learning via over-parameterization. In
+  International conference on machine learning, pages 242–252. PMLR, 2019b.
+Tamay Besiroglu, Ege Erdil, Matthew Barnett, and Josh You. Chinchilla scaling: A replication attempt. arXiv preprint
+  arXiv:2404.10102, 2024.
+Xiao Bi, Deli Chen, Guanting Chen, Shanhuang Chen, Damai Dai, Chengqi Deng, Honghui Ding, Kai Dong, Qiushi Du,
+  Zhe Fu, et al. Deepseek llm: Scaling open-source language models with longtermism. arXiv preprint arXiv:2401.02954,
+  2024.
+Johan Bjorck, Alon Benhaim, Vishrav Chaudhary, Furu Wei, and Xia Song. Scaling optimal lr across token horizons.
+  arXiv preprint arXiv:2409.19913, 2024.
+Valentyn Boreiko, Zhiqi Bu, and Sheng Zha. Towards understanding of orthogonalization in muon. In High-dimensional
+  Learning Dynamics 2025, 2025. https://openreview.net/forum?id=ppmyFtr9EW.
+Zhiqi Bu and Shiyun Xu. Gradient descent with generalized newton’s method. In The Thirteenth International
+  Conference on Learning Representations, 2025. https://openreview.net/forum?id=bI3fcTsKW4.
+Huanran Chen, Yinpeng Dong, Zeming Wei, Yao Huang, Yichi Zhang, Hang Su, and Jun Zhu. Understanding
+  pre-training and fine-tuning from loss landscape perspectives. arXiv preprint arXiv:2505.17646, 2025.
+Lenaic Chizat and Francis Bach. On the global convergence of gradient descent for over-parameterized models using
+  optimal transport. Advances in neural information processing systems, 31, 2018.
+
+
+
+                                                                                            11
+Anna Choromanska, Mikael Henaff, Michael Mathieu, Gérard Ben Arous, and Yann LeCun. The loss surfaces of
+  multilayer networks. In Artificial intelligence and statistics, pages 192–204. PMLR, 2015.
+Yann N Dauphin, Razvan Pascanu, Caglar Gulcehre, Kyunghyun Cho, Surya Ganguli, and Yoshua Bengio. Identifying
+  and attacking the saddle point problem in high-dimensional non-convex optimization. Advances in neural information
+  processing systems, 27, 2014.
+Aaron Defazio and Konstantin Mishchenko. Learning-rate-free learning by d-adaptation. In International Conference
+  on Machine Learning, pages 7449–7479. PMLR, 2023.
+Aaron Defazio, Ashok Cutkosky, Harsh Mehta, and Konstantin Mishchenko. Optimal linear decay learning rate
+  schedules and further refinements. arXiv preprint arXiv:2310.07831, 2023.
+Jia Deng, Wei Dong, Richard Socher, Li-Jia Li, Kai Li, and Li Fei-Fei. Imagenet: A large-scale hierarchical image
+   database. In 2009 IEEE conference on computer vision and pattern recognition, pages 248–255. Ieee, 2009.
+Alexey Dosovitskiy, Lucas Beyer, Alexander Kolesnikov, Dirk Weissenborn, Xiaohua Zhai, Thomas Unterthiner,
+  Mostafa Dehghani, Matthias Minderer, G Heigold, S Gelly, et al. An image is worth 16x16 words: Transformers for
+  image recognition at scale. In International Conference on Learning Representations, 2020.
+Simon Du, Jason Lee, Haochuan Li, Liwei Wang, and Xiyu Zhai. Gradient descent finds global minima of deep neural
+  networks. In International conference on machine learning, pages 1675–1685. PMLR, 2019.
+Simon S Du, Xiyu Zhai, Barnabas Poczos, and Aarti Singh. Gradient descent provably optimizes over-parameterized
+  neural networks. arXiv preprint arXiv:1810.02054, 2018.
+Abhimanyu Dubey, Abhinav Jauhri, Abhinav Pandey, Abhishek Kadian, Ahmad Al-Dahle, Aiesha Letman, Akhil
+  Mathur, Alan Schelten, Amy Yang, Angela Fan, et al. The llama 3 herd of models. arXiv e-prints, pages arXiv–2407,
+  2024.
+Cong Fang, Hanze Dong, and Tong Zhang. Over parameterized two-level neural networks can learn near optimal
+  feature representations. arXiv preprint arXiv:1910.11508, 2019.
+Cong Fang, Yihong Gu, Weizhong Zhang, and Tong Zhang. Convex formulation of overparameterized deep neural
+  networks. IEEE Transactions on Information Theory, 68(8):5340–5352, 2022.
+Timur Garipov, Pavel Izmailov, Dmitrii Podoprikhin, Dmitry P Vetrov, and Andrew G Wilson. Loss surfaces, mode
+  connectivity, and fast ensembling of dnns. Advances in neural information processing systems, 31, 2018.
+Aaron Gokaslan, Vanya Cohen, Ellie Pavlick, and Stefanie Tellex. Openwebtext corpus. http://Skylion007.github.
+  io/OpenWebTextCorpus, 2019.
+Alex Hägele, Elie Bakouch, Atli Kosson, Leandro Von Werra, Martin Jaggi, et al. Scaling laws and compute-optimal
+  training beyond fixed training durations. Advances in Neural Information Processing Systems, 37:76232–76264, 2024.
+Kaiming He, Xiangyu Zhang, Shaoqing Ren, and Jian Sun. Deep residual learning for image recognition. In Proceedings
+ of the IEEE conference on computer vision and pattern recognition, pages 770–778, 2016.
+Arthur E Hoerl and Robert W Kennard. Ridge regression: Biased estimation for nonorthogonal problems. Technometrics,
+  12(1):55–67, 1970.
+Jordan Hoffmann, Sebastian Borgeaud, Arthur Mensch, Elena Buchatskaya, Trevor Cai, Eliza Rutherford, Diego
+  de Las Casas, Lisa Anne Hendricks, Johannes Welbl, Aidan Clark, et al. Training compute-optimal large language
+  models. In Proceedings of the 36th International Conference on Neural Information Processing Systems, pages
+  30016–30030, 2022.
+Edward J Hu, Yelong Shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean Wang, Lu Wang, and Weizhu Chen.
+  LoRA: Low-rank adaptation of large language models. In International Conference on Learning Representations,
+  2022. https://openreview.net/forum?id=nZeVKeeFYf9.
+Daniel Jiwoong Im, Michael Tao, and Kristin Branson. An empirical analysis of the optimization of deep network loss
+  surfaces. arXiv preprint arXiv:1612.04010, 2016.
+Maor Ivgi, Oliver Hinder, and Yair Carmon. Dog is sgd’s best friend: A parameter-free dynamic step size schedule. In
+ International Conference on Machine Learning, pages 14465–14499. PMLR, 2023.
+Arthur Jacot, Franck Gabriel, and Clément Hongler. Neural tangent kernel: Convergence and generalization in neural
+  networks. Advances in neural information processing systems, 31, 2018.
+
+
+
+                                                        12
+Chi Jin, Rong Ge, Praneeth Netrapalli, Sham M Kakade, and Michael I Jordan. How to escape saddle points efficiently.
+  In International conference on machine learning, pages 1724–1732. PMLR, 2017.
+Keller Jordan, Yuchen Jin, Vlado Boza, You Jiacheng, Franz Cesista, Laker Newhouse, and Jeremy Bernstein. Muon:
+  An optimizer for hidden layers in neural networks, 2024. https://kellerjordan.github.io/posts/muon/.
+Jared Kaplan, Sam McCandlish, Tom Henighan, Tom B Brown, Benjamin Chess, Rewon Child, Scott Gray, Alec
+  Radford, Jeffrey Wu, and Dario Amodei. Scaling laws for neural language models. arXiv preprint arXiv:2001.08361,
+  2020.
+Andrej Karpathy. nanogpt. https://github.com/karpathy/nanoGPT, 2023.
+Ahmed Khaled, Konstantin Mishchenko, and Chi Jin. Dowg unleashed: An efficient universal parameter-free gradient
+  descent method. Advances in Neural Information Processing Systems, 36:6748–6769, 2023.
+Anders Krogh and John Hertz. A simple weight decay can improve generalization. Advances in neural information
+  processing systems, 4, 1991.
+Hugo Laurençon, Léo Tronchon, Matthieu Cord, and Victor Sanh. What matters when building vision-language
+  models?, 2024.
+Jaehoon Lee, Lechao Xiao, Samuel Schoenholz, Yasaman Bahri, Roman Novak, Jascha Sohl-Dickstein, and Jeffrey
+  Pennington. Wide neural networks of any depth evolve as linear models under gradient descent. Advances in neural
+  information processing systems, 32, 2019.
+Joonhyung Lee, Jeongin Bae, Byeongwook Kim, Se Jung Kwon, and Dongsoo Lee. To fp8 and back again: Quantifying
+  the effects of reducing precision on llm training stability. arXiv preprint arXiv:2405.18710, 2024.
+Hao Li, Zheng Xu, Gavin Taylor, Christoph Studer, and Tom Goldstein. Visualizing the loss landscape of neural nets.
+  Advances in neural information processing systems, 31, 2018.
+Houyi Li, Wenzhen Zheng, Jingcheng Hu, Qiufeng Wang, Hanshan Zhang, Zili Wang, Shijie Xuyang, Yuantao Fan,
+  Shuigeng Zhou, Xiangyu Zhang, et al. Predictable scale: Part i–optimal hyperparameter scaling law in large language
+  model pretraining. arXiv preprint arXiv:2503.04715, 2025.
+Yuanzhi Li and Yingyu Liang. Learning overparameterized neural networks via stochastic gradient descent on structured
+  data. Advances in neural information processing systems, 31, 2018.
+Ilya Loshchilov and Frank Hutter. Decoupled weight decay regularization. In International Conference on Learning
+   Representations, 2019.
+Song Mei, Andrea Montanari, and Phan-Minh Nguyen. A mean field view of the landscape of two-layer neural networks.
+  Proceedings of the National Academy of Sciences, 115(33):E7665–E7671, 2018.
+Konstantin Mishchenko and Aaron Defazio. Prodigy: An expeditiously adaptive parameter-free learner. arXiv preprint
+  arXiv:2306.06101, 2023.
+Vardan Papyan. The full spectrum of deepnet hessians at scale: Dynamics with sgd training and sample size. arXiv
+  preprint arXiv:1811.07062, 2018.
+Tomer Porian, Mitchell Wortsman, Jenia Jitsev, Ludwig Schmidt, and Yair Carmon. Resolving discrepancies in
+  compute-optimal scaling of language models. Advances in Neural Information Processing Systems, 37:100535–100570,
+  2024.
+Alec Radford, Jeffrey Wu, Rewon Child, David Luan, Dario Amodei, Ilya Sutskever, et al. Language models are
+  unsupervised multitask learners. OpenAI blog, 1(8):9, 2019.
+Jack W Rae, Sebastian Borgeaud, Trevor Cai, Katie Millican, Jordan Hoffmann, Francis Song, John Aslanides, Sarah
+  Henderson, Roman Ring, Susannah Young, et al. Scaling language models: Methods, analysis & insights from
+  training gopher. arXiv preprint arXiv:2112.11446, 2021.
+Levent Sagun, Leon Bottou, and Yann LeCun. Eigenvalues of the hessian in deep learning: Singularity and beyond.
+  arXiv preprint arXiv:1611.07476, 2016.
+Adepu Ravi Sankar, Yash Khasbage, Rahul Vigneswaran, and Vineeth N Balasubramanian. A deeper look at the
+  hessian eigenspectrum of deep neural networks and its applications to regularization. In Proceedings of the AAAI
+ Conference on Artificial Intelligence, volume 35, pages 9481–9488, 2021.
+
+
+
+
+                                                         13
+Fabian Schaipp, Alexander Hägele, Adrien Taylor, Umut Simsekli, and Francis Bach. The surprising agreement between
+  convex optimization theory and learning-rate scheduling for large model training. In Forty-second International
+  Conference on Machine Learning, 2025.
+Ilya Sutskever, James Martens, George Dahl, and Geoffrey Hinton. On the importance of initialization and momentum
+   in deep learning. In International conference on machine learning, pages 1139–1147. PMLR, 2013.
+Michael Tschannen, Alexey Gritsenko, Xiao Wang, Muhammad Ferjad Naeem, Ibrahim Alabdulmohsin, Nikhil
+  Parthasarathy, Talfan Evans, Lucas Beyer, Ye Xia, Basil Mustafa, Olivier Hénaff, Jeremiah Harmsen, Andreas
+  Steiner, and Xiaohua Zhai. Siglip 2: Multilingual vision-language encoders with improved semantic understanding,
+  localization, and dense features, 2025. https://arxiv.org/abs/2502.14786.
+Siqi Wang, Zhengyu Chen, Bei Li, Keqing He, Min Zhang, and Jingang Wang. Scaling laws across model architectures:
+  A comparative analysis of dense and moe models in large language models. In EMNLP, 2024.
+Luis Wiedmann, Aritra Roy Gosthipaty, and Andrés Marafioti. nanovlm. https://github.com/huggingface/nanoVLM,
+  2025.
+WikiDocs. “deep learning bible – 1. from scratch: Z_10. optimizers”, 2025. https://wikidocs.net/182297. Accessed
+ Nov. 16, 2025.
+Chen Xing, Devansh Arpit, Christos Tsirigotis, and Yoshua Bengio. A walk with sgd. arXiv preprint arXiv:1802.08770,
+  2018.
+Greg Yang, Edward J Hu, Igor Babuschkin, Szymon Sidor, Xiaodong Liu, David Farhi, Nick Ryder, Jakub Pachocki,
+  Weizhu Chen, and Jianfeng Gao. Tensor programs v: Tuning large neural networks via zero-shot hyperparameter
+  transfer. arXiv preprint arXiv:2203.03466, 2022.
+Zhewei Yao, Amir Gholami, Kurt Keutzer, and Michael W Mahoney. Pyhessian: Neural networks through the lens of
+  the hessian. In IEEE BigData, 2020.
+Yushun Zhang, Congliang Chen, Tian Ding, Ziniu Li, Ruoyu Sun, and Zhiquan Luo. Why transformers need adam: A
+  hessian perspective. Advances in neural information processing systems, 37:131786–131823, 2024.
+Qihuang Zhong, Liang Ding, Li Shen, Peng Mi, Juhua Liu, Bo Du, and Dacheng Tao. Improving sharpness-aware
+  minimization with fisher mask for better generalization on language models. In Findings of the Association for
+  Computational Linguistics: EMNLP 2022, pages 4064–4085, 2022.
+Yi Zhou, Junjie Yang, Huishuai Zhang, Yingbin Liang, and Vahid Tarokh. Sgd converges to global minimum in deep
+  learning via star-convex path. In International Conference on Learning Representations, 2019.
+
+
+
+
+                                                        14
+   A     Proofs
+   A.1    Derivation of Table 1
+   Theorem 1. For SGD under Condition 2.1, Equation (2.4) gives:
+Case 1: Constant learning rate (ηt = ηpeak for all t):
+                                                 D2       ηpeak G2
+                            EL(wT ) ≲ L∗ +              +          ln T := LSGD-last-constant (ηpeak ; T )
+                                               2T ηpeak      2
+         The upper bound is minimized at:
+                                                                      r
+                                                                          ln T                              D
+                   min LSGD-last-constant (ηpeak ; T ) = L∗ + DG               ,           ∗
+                                                                                     with ηpeak (T ) =    √         .   (A.1)
+                     η                                                     T                             G ln T · T
+                                                       √
+Case 2: Square-root inverse learning rate (ηt = ηpeak / t):
+                                            D2       ηpeak G2 ln T
+                           EL(wT ) ≲ L∗ + √        +      √        := LSGD-last-sqrt-inv (ηpeak ; T )
+                                         4 T ηpeak       4 T
+         The upper bound is minimized at:
+                                                                       r
+                                                                           ln T                             D
+                     min LSGD-last-sqrt-inv (ηpeak ; T ) = L∗ + DG              ,           ∗
+                                                                                      with ηpeak (T ) =    √     .      (A.2)
+                     ηpeak                                                  4T                            G ln T
+
+Case 3: Linearly decaying learning rate (ηt = ηpeak (1 − t/T )):
+                                                      D2
+                                   EL(wT ) ≲ L∗ +           + ηpeak G2 := LSGD-last-linear (ηpeak ; T )
+                                                    T ηpeak
+         The upper bound is minimized at:
+                                                                               1
+                                                                           r
+                                                                                                           D
+                           min LSGD-last-linear (ηpeak ; T ) = L∗ + 2DG          ,          ∗
+                                                                                      with ηpeak (T ) =    √ .          (A.3)
+                           ηpeak                                               T                          G T
+
+Case 4: Cosine decaying learning rate (ηt = ηpeak 1+cos(πt/T
+                                                       2
+                                                             )
+                                                               ):
+                                                  D2
+                             EL(wT ) ≲ L∗ +             + ηpeak G2 · 1.061 := LSGD-last-cosine (ηpeak ; T )
+                                                T ηpeak
+         The upper bound is minimized at:
+                                                                         1.061
+                                                                     r
+                                                                                                             D
+                   min LSGD-last-cosine (ηpeak ; T ) = L∗ + 2DG                ,           ∗
+                                                                                     with ηpeak (T ) =     √       .    (A.4)
+                   ηpeak                                                   T                              G 1.061T
+                                                           (
+                                                      ηpeak       if t < cT
+Case 5: Warmup-stable-decay learning rate ( ηt =             T −t
+                                                                            ):
+                                                      ηpeak T −cT if t ≥ cT
+
+                                    D2                          1   1+c
+                                                                        
+                EL(wT ) ≲ L∗ +                + ηpeak G 1 + ln
+                                                       2
+                                                                              := LSGD-last-wsd (ηpeak ; T ).
+                               (1 + c)ηpeak T                   2   1−c
+         The upper bound is minimized at:
+                                                                             v              
+                                                                             u 1 + 1 ln 1+c
+                                                                             u
+                                                                                   2     1−c
+                                   min LSGD-last-wsd (ηpeak ; T ) = L∗ + 2DG                                            (A.5)
+                                                                             t
+                                                                                               ,
+                                   ηpeak                                          (1 + c)T
+                                                                  s
+                                                                               1      1+c
+                                                                                         
+                                                                D
+                                         with ηpeak (T ) =
+                                                  ∗
+                                                                    (1 + c) 1 + ln               T.                     (A.6)
+                                                                G              2      1−c
+
+                                                               15
+Proof of Theorem 1. For the ease of presentation, we work in the continuous regime and translate (2.3) to
+                                                                                     
+                                        2
+                                                Rτ 2
+                                                                2 Z τ −1 ηk R τ η 2 dt
+                                      D            η dt       G               k−1 t
+               LSGD-any (τ ) = L∗ + R τ     + R0 τ t G2 +               Rτ      Rτ       dk.
+                                   2 0 ηt dt 2 0 ηt dt         2 0         η
+                                                                         k t
+                                                                             dt     η dt
+                                                                                 k−1 t
+
+We will later show Condition 2.5 is also the continuous version of (2.3).
+                                            RT                          RT
+Constant learning rate    ηt = η. Hence,        k
+                                                    ηt dt = (T − k)η,
+                                                                   ηt2 dt = (T − k)η 2 . Then
+                                                                        k
+                                                                               R          
+                                                                                   T     2
+                                                 D2     G2 η G2 T −1 ηk k−1 ηt dt
+                                                                   Z
+                  LSGD-last-constant (T ) − L∗ =      +      +                                 dk
+                                                 2T η    2       2 0
+                                                                            RT       RT
+                                                                             k
+                                                                               ηt dt k−1 ηt dt
+                                                 D2     G2 η G2 T −1 η
+                                                                   Z
+                                               =      +      +                     dk
+                                                 2T η    2       2 0        T −k
+                                                 D2     G2
+                                               =      +    η ln T.
+                                                 2T η   2
+
+                                                √            RT     √       √           RT 2
+Square-root
+            inverse learning rate ηt = ηpeak / t + 1, then k = 2η( T + 1 − k + 1) and k ηt =
+η 2 ln Tk+1
+         +1
+             , and we can write
+
+                                          D2            η ln(T + 1)
+          LSGD-last-sqrt-inv (T ) − L∗ =
+                                      √            + √               G2
+                                   4η( T + 1 − 1) 4( T + 1 − 1)
+                                      ηG2 T −1                     ln T k+1
+                                           Z                                
+                                   +             √                    √        √         √ dk.
+                                       8 0         k + 1( T + 1) − k + 1)( T + 1 − k)
+                                                          p
+
+        √                                             √                                  √       √
+Let A = T + 1 and with the change of variable u = A − k, du = − 2(A−u)
+                                                                     1
+                                                                          dk we can write T + 1 − k = u,
+√        √                    √
+  T + 1 − k + 1 = u + O( A1 ), k + 1 = A − u + O( A1 ). Therefore,
+
+                                               1                      1
+                           √                  √       √       √ ≈
+                               k + 1( T + 1) − k + 1)( T + 1 − k) (A − u)u2
+                                     p
+
+and
+                                                    T +1
+                                                                        u
+                                           ln                  = −2 ln 1 −    .
+                                                      k                    A
+Also notice the upper limit k = T − 1 corresponds to u ≈ 2A
+                                                          1
+                                                            and the lower limit is u = A, so the integral can
+be approximated by
+
+                                         ln T k+1
+                  Z T −1
+                                                                                    ln(1 − u/A)
+                                                                           Z A
+          I(T ) =        √                  √       √         √ dk ≈ −4                         du.
+                           k + 1( T + 1) − k + 1)( T + 1 − k)                            u2
+                                 p
+                   0                                                         1/(2A)
+
+
+This integral can be calculated exactly with a change of variable ϵ = 2A  2 as
+                                                                        1
+
+
+          4 ln(1 − ϵ)                           4                    4 ln(T + 1) + 6.7726       √
+                                         
+        −               + ln ϵ − ln(1 − ϵ) = − (ln ϵ − 1 + o(1)) ≈          √             + o(1/ T ).
+          A       ϵ                            A                               T +1
+Combining the above we have
+
+                 LSGD-last-sqrt-inv (T ) − L∗
+                       D2            η ln(T + 1)      4 ln(T + 1) + 6.7726       √
+                 ≈   √             + √           G2 +        √             + o(1/ T )
+                  4η( T + 1 − 1) 4( T + 1 − 1)                 T +1
+                   D 2
+                          η ln(T )        ln(T )
+                 ∼ √ + √ G2 + O( √ ).
+                  4η T     4 T               T
+
+                                                                16
+                                                                                       RT                             RT
+Linear decay learning rate ηt = η(1 − t/T ) and it is not hard to get                   k
+                                                                                            ηt dt = η(T − k)2 /2T ,   k
+                                                                                                                           ηt2 dt =
+η 2 (T − k)3 /3T 2 .
+We can write down
+                                      D2   η 2 T /3 2 G2 T −1              ηk η 2 (T − k + 1)3 /3T 2
+                                                               Z
+         LSGD-last-linear (T ) − L∗ =    +         G +                                                dk
+                                      ηT     ηT            2 0       η(T − k)2 /2T ∗ (T − k + 1)2 /2T
+                                      D2   ηG2      2ηG2 T −1              1
+                                                           Z
+                                    =    +        +              (1 +             )dk
+                                      ηT     3       3T      0         (T  − k)
+                                      D2   ηG2      2ηG2
+                                    =    +        +        (T − 1 + ln T )
+                                      ηT     3       3T
+                                      D2   ηG2
+                                    =    +       (3 + 2 ln T /T − 2/T ).
+                                      ηT     3
+
+Cosine decay learning rate    ηt = 12 (1 + cos(πt/T ))η.
+We derive
+                                                             1 + cos πt
+                                        Z T               Z T           
+                             A(k) :=          ηt dt = η               T
+                                                                          dt
+                                         k               k        2
+                                                         1h               1 T  πt 
+                                                                    i       Z
+                                                    = η( (T − k) +              cos T dt)
+                                                         2                2 k
+                                                         T −k       1 Th          it=T
+                                                    = η(        + ·        sin πt        )
+                                                           2        2 π        T
+                                                                                     t=k
+                                                         T −k        T      πk 
+                                                    = η(        −       sin       ).
+                                                           2        2π       T
+and
+                              Z T                  Z T                            
+                    B(k) :=         ηt2 dt = η 2          8 + 2 cos T + 8 cos T
+                                                          3   1     πt  1    2πt
+                                                                                       dt
+                               k                   k
+                                            3(T − k) 1 T h πt iT 1 T h 2πt iT
+                                          = η2 (     + ·      sin T    + ·        sin T    )
+                                               8       2 π           k    8 2π           k
+                                            3(T − k)   T              T          
+                                     = η2 (          −    sin πk    −      sin  2πk
+                                                                                      ).
+                                               8       2π       T      16π       T
+
+Finally, substituting them into main expression gives
+
+
+        D2    B(0) 2 G2 T −1 ηk B(k − 1)
+                          Z
+            +      G +                           dk,
+       2A(0) 2A(0)      2 0      A(k)A(k − 1)
+              3ηG2   ηG2 T −1 21 1 + cos( πk
+                                          T ) B(k − 1)
+                                              
+         D2
+                        Z
+       =    +      +                                      dk
+         Tη     8     2 0           A(k) A(k − 1)
+                                              3(T −k+1)
+              3ηG2   ηG2 T −1 1 + cos( πk
+                                        T )
+                                                             T
+                                                               sin π(k−1)       T
+                                                                                   sin 2π(k−1)
+                                                                                              
+         D2                                               − 2π              − 16π
+                        Z
+       =    +      +                                 8               T                    T
+                                                                                                  dk.
+                8     4 0                                                   sin π(k−1)
+                                         2 − 2π sin( T )
+                                       T −k
+                                                            T −k+1
+         Tη                                      T      πk              T
+                                                                                       
+                                                                 2   − 2π         T
+
+
+By a change of variable x = Tk , the last integral behaves like
+
+                               (1 + cos(πx))B(T x)
+                        Z 1−1/T
+                                                              
+                    T                                +  O  1
+                                                                 dx
+                                      A2 (T x)            T 2
+                       0
+                                       h                                i
+                       Z 1 (1 + cos πx) 3(1−x) − 1 sin(πx) − 1 sin(2πx)
+                                            8     2π             16π
+                                                                                 
+                     =                                       2          dx + O T1
+                                              2 − 2π sin(πx)
+                         0                  1−x    1
+
+
+                     ≈ 2.7443 + O( T1 ).
+
+                                                                17
+Therefore,
+
+                                        D2   3ηG2   ηG2               1     D2                  1
+      LSGD-last-cosine (T ) − L∗ ≈         +      +     × (2.7443 + O( )) ≈    + ηG2 (1.061 + O( )).
+                                        Tη     8     4                T     Tη                  T
+                                                   (
+                                                    η               if t < cT
+Warmup-stable-decay learning rate             ηt =                            . We can get
+                                                         −t
+                                                    η TT−cT         if t ≥ cT
+                                                       (
+                                                        η(cT − k) + (1−c)ηT         if k < cT,
+                                       Z T
+                                             ηt dt =    η(T −k)2
+                                                                       2
+                                        k               2(T −cT )                   if k ≥ cT,
+
+and                                                (                  2
+                                                    η 2 (cT − k) + η3 (T − cT )          if k < cT,
+                                  Z T
+                                        ηt2 dt =           2
+
+                                                     3(T −cT )2 (T − k)                  if k ≥ cT.
+                                                         η              3
+                                   k
+
+We can write
+
+             LSGD-last-WSD (T ) − L∗
+                             1+2c 2
+                  D2              η T 2
+             =           + 3           G
+               (1 + c)ηT    (1 + c)ηT
+                             R                                     
+                                T                Z T −1 ηk R T η 2 dt
+                                                                            
+                                     2
+               G2  cT ηk k−1 ηt dt
+                    Z
+                                                              k−1 t
+             +                              dk +                          dk 
+                2
+                         RT       RT                   RT      RT
+                     0
+                          k
+                            ηt dt k−1 ηt dt       cT
+                                                        k
+                                                          ηt dt k−1 ηt dt
+                             1+2c 2
+                  D2              η T 2
+             ≈           + 3          G
+               (1 + c)ηT    (1 + c)ηT
+                                                                                                 
+                                         η2                                      η2
+                  
+                 2 Z cT η η (cT − k) + 3 (T − cT )          Z T −1 η T −t                (T
+                              2                                                                  3
+               G                                                    T −cT   3(T −cT ) 2     − k)
+             +                                         dk +                                         dk 
+                2    0      (η(cT − k) + (1−c)ηT 2
+                                                  )          cT             ( η(T −k)2 2
+                                                                                         )
+                                             2                                2(T −cT )
+                    2
+                            (1 + 2c)η 2 ηG     2
+                                                     1+c           2c       4               1
+                                                                                             
+                  D
+             =           +            G +         ln         −           +       1−
+               (1 + c)ηT     3(1 + c)        2       1−c        3(1 + c) 3            (1 − c)T
+                    2
+                            (1 + 2c)η 2 ηG     2
+                                                     1+c           2c       4
+                                                                           
+                  D
+             ∼           +            G +         ln         −           +
+               (1 + c)ηT     3(1 + c)        2       1−c        3(1 + c) 3
+                  D2                  1     1+c
+                                                
+             =           + ηG2 1 + ln
+               (1 + c)ηT              2     1−c
+
+
+
+A.2    Derivation of Condition 2.5
+Recall the loss bound at last iterate in (2.4) is
+                                                                         −1
+                                                           PT          T               PT       !
+                                                                   2                          2
+                                       D2        G2              η     X       η k          η
+                           L∗ +                +             t=1 t
+                                                                     +                  t=k t
+                                                 2
+                                      PT                    PT              PT         PT
+                                  2     t=1 ηt               t=1 η t   k=1   t=k+1 η t  t=k ηt
+
+We can rewrite the last term by applying Theorem 2, with xt = ηt2 .
+Theorem 2. For any sequence {xt }, if xT /ηT = 0, then
+                                                −1                                         −1
+                               T              T                             T            T
+                                                                                                             !
+                         1     X              X               ηk            X            X            xt
+                      PT               xt +          PT             PT            xt =          PT
+                        t=1 ηt t=1            k=1       t=k+1 ηt     t=k ηt t=k          t=1      k=t+1 ηk
+
+
+
+
+                                                                    18
+Proof of Theorem 2. We firstly simplify the notation by denoting Ak = PT                                                  ηk
+                                                                                                                             PT          = PT 1           −
+                                                                                                                          ηt        ηt               ηt
+                                                                                                                  t=k+1       t=k            t=k+1
+PT1          for k < T .
+        ηt
+  t=k
+
+With this notation, we write the left hand side of Theorem 2 as
+                                −1                                    −1      −1
+                      T       T         T
+                                             !              T       T       T
+                                                                                   ! T −1
+               1     X        X        X             1     X        X       X         X
+            PT           xt +       Ak     xt = PT             xt +      Ak      xt +     Ak x T
+              t=1 ηt t=1      k=1      t=k          t=1 ηt t=1      k=1     t=k       k=1
+
+Now we can exchange the double sum by noticing that
+                         −1       −1
+                       T        T
+                                       ! T −1       t
+                                                        !
+                        X       X          X       X                                                X
+                             Ak      xt =       xt    Ak =                                                       Ak x t
+                           k=1              t=k               t=1            k=1              1≤k≤t≤T −1
+
+Therefore the left hand side of Theorem 2 becomes
+                                                                −1                                      −1
+                                              T               T              t
+                                                                                        !             T
+                                                                                                                  !
+                                       1      X               X              X                        X
+                              PT                      xt +           xt            Ak       + xT             Ak
+                                   t=1 ηt t=1                 t=1            k=1                      k=1
+
+Splitting the first term, we get
+                             −1                                                                             −1
+                           T                                  t
+                                                                         !                                T
+                                                                                                                      !
+                           X                  1               X                               1           X
+                                  xt       PT             +         Ak       + xT       PT            +          Ak                               (A.7)
+                            t=1              t=1 ηt           k=1                            t=1 ηt       k=1
+
+in which the term in big bracket can be greatly simplified by telescoping the sum,
+                            t                    t
+                                                                              !
+                   1      X            1        X          1            1            1
+                PT      +     Ak = P T       +       PT           − PT          = PT        .
+                 t=1 ηt   k=1         s=1 ηs    k=1      s=k+1 ηs      s=k ηs      s=t+1 ηs
+
+In particular, with t = T − 1, this is just 1/ηT .
+Substituting back to right hand side of (A.7), we finally obtain an equivalent form of the left hand side of
+Theorem 2 as follows, after using xT /ηT = 0:
+                                          −1
+                                        T
+                                                            !
+                                         X           1          xT
+                                             xt PT            +
+                                         t=1       s=t+1 ηs
+                                                                ηT
+
+
+
+Now we have
+                                                                              T −1
+                                                                                                        !
+                                                       D2          G2 X                       ηt2
+                                           L∗ +                  +                                                                                (A.8)
+                                                                   2 t=1
+                                                      PT                                PT
+                                                  2       t=1 ηt                            k=t+1 ηk
+
+
+However, (A.8) has some singularity in the last term at t = T , where the denominator may be zero (if learning
+rate decays) and not divisible. To work around, we replace the discrete summation by continuous integral to
+get                                                                      !
+                                           D2        G2 T          ηt2
+                                                         Z
+                                   L∗ + R T        +                       dt
+                                                      2 0
+                                                                RT
+                                        2    ηt dt    0
+                                                                   ηk dk                t
+
+
+
+
+                                                                         19
+A.3       Summary of generalizations
+
+Table 3     Summary of generalizations in this work and coefficients to be fitted in a data-driven way.
+                                               related experiments      coefficients to fit
+                           Generalization 1          Figure 2-5             L̃∞ , D̃, G̃
+                           Generalization 2           Figure 6              L̃∞ , q˜1 , q˜2
+                           Generalization 3      Figure 7, Table 2          L̃∞ , q˜1 q˜2
+                           Generalization 4         Figure 8-11            L̃∞ , Q̃(ηref )
+
+
+
+B     More experiment settings
+Figure 1:   WSD uses 10% warmup and 10% decay.
+
+Figure 2:   Optimizer is SGD without momentum or weight decay, batch size 256.
+Linear decays from peak learning rate 0.225 to 0. Cosine uses peak learning rate 0.225. Cyclic uses 5 triangular
+cycles and peak learning rate is 0.056. WSD uses 10% warmup and 10% decay, peak learning rate 0.113.
+
+Figure 3    Optimizer is AdamW: β1 = 0.9, β2 = 0.999, weight decay= 0.01, batch size 256.
+Linear decays from peak learning rate 0.0003 to 0. Cosine uses peak learning rate 0.0003. Cyclic uses 5
+triangular cycles and peak learning rate is 0.0003. WSD uses 10% warmup and 10% decay, peak learning rate
+0.00014.
+
+Figure 4 and Figure 5 We use two optimizers: AdamW and Muon-NSGD. Here Muon-NSGD uses Muon
+and NSGD with the same learning rate as in (Boreiko et al., 2025): denoting W as a layer’s parameter and
+ignoring weight decay for brevity,
+
+                                        Muon:Wt+1 = Wt − η · NS(mt )
+                                       NSGD:Wt+1 = Wt − η · mt /∥mt ∥2
+
+where NS is the Newton-Schulz matrix iteration and mt is the momentum.
+Each optimizer is trained under four learning rate schedulers, i.e., linear decay with warm-up, cosine decay
+with warm-up, cyclic and WSD. For schedulers with warm-up, we allocate 2% of the total steps (i.e., 100 of
+5000 steps) to warmup. For WSD, we start to decay the learning rate from the last 10% of the steps. For
+AdamW, the peak learning rate is 2e-3. For Muon-NSGD, the peak learning rate is 2e-2.
+
+Section 5 All runs are trained with bf16 mixed-precision training. AdamW uses β1 = 0.9, β2 = 0.95. Muon-
+NSGD uses momentum 0.95. 0.1B models use batch size 512. 1B/7B models use batch size 64. We train with
+1024 sequence length.
+VLM models use SmolLM2-360M-Instruct (Allal et al., 2025) as the language model and siglip2-base-patch16-
+512 (Tschannen et al., 2025) as the vision model. These models use different learning√rates instead of a single
+one. For example, when ηref = 5e − 3, the√vision and language backbones use ηref / T as    √ the learning rate
+while the modality projector uses 100ηref / T . As a consequence, all learning rates are 1/ T scaled. AdamW
+uses default hyperparameters with batch size being 64. Sequence length 8192, max image size 2048, max
+images per example 8, max images per knapsack 36.
+
+
+
+
+                                                         20
+C     Details of Section 4
+C.1    Figure 6
+The model configurations of Figure 6 can be found in Table 4 and Table 5. All other parameters not specified
+here follow the default setting in (Li et al., 2025).
+
+Table 4     Dense model configurations. Model size is measured in billions of parameters (B). In columns, dmodel =
+hidden dimension, dff = feed-forward width, nheads = number of attention heads, nlayers = number of layers, B =
+batch size, T = total iterations.
+
+
+                       Model Size (B)      dmodel        dff        nheads    nlayers    B       T
+
+                             1.07          2048       8192            16          16    352     27743
+                             0.54          1280       9048            10          13    352     39464
+                             0.43          1280       9472            10          10    512     21696
+                             0.21           960       9368            15          7     128     76293
+
+
+Table 5     MoE model configurations. Model size is measured in billions of parameters (B). In columns, nexp = number
+of experts, dexp = per-expert hidden size, SED = selected expert dimension, B = batch size, T = total iterations.
+
+
+                              Model Size (B)        nexp       dexp        SED     B     T
+
+                                    2.16             8         2888        8664    32   30517
+                                2.15 (Green)        88         352         704     32   30517
+                               2.15 (Orange)        89         352         352     32   30517
+
+
+C.2    Figure 7 and Table 2
+We give the comprehensive table of all datapoints from (Besiroglu et al., 2024), where the linear regression
+fits well in all cases.
+
+
+
+
+                                                               21
+                     model size(B)    num of horizons     2q̃1 q̃2    L̃∞    R2 score
+                        0.074                5          3.22e+04     2.825    0.991
+                        0.090                3          3.19e+04     2.774    0.991
+                        0.106                4          3.38e+04     2.706    1.000
+                        0.117                3          3.27e+04     2.692    0.996
+                        0.140                7          3.04e+04     2.670    0.991
+                        0.163                3          3.11e+04     2.619    1.000
+                        0.175                7          3.08e+04     2.619    0.995
+                        0.196                4          3.14e+04     2.582    0.999
+                        0.217                6          3.54e+04     2.526    0.998
+                        0.251                3          3.37e+04     2.517    1.000
+                        0.279                8          3.29e+04     2.498    0.999
+                        0.305                7          3.14e+04     2.488    0.997
+                        0.425                8          3.27e+04     2.430    0.998
+                        0.489                4          3.30e+04     2.404    0.999
+                        0.552                8          3.24e+04     2.382    0.999
+                        0.586                8          3.25e+04     2.368    0.994
+                        0.632                8          3.17e+04     2.367    0.998
+                        0.664                3          3.46e+04     2.330    0.999
+                        0.724                3          3.53e+04     2.320    0.999
+                        0.817               10          3.28e+04     2.315    0.994
+                        0.893                3          3.35e+04     2.304    0.998
+                        1.019                7          3.06e+04     2.305    0.997
+                        1.143               10          3.10e+04     2.275    0.998
+                        1.265               10          3.05e+04     2.286    0.986
+                        1.426                3          4.07e+04     2.214    0.984
+                        1.429                9          3.18e+04     2.253    0.996
+                        1.592                4          4.22e+04     2.182    0.997
+                        1.611                9          3.36e+04     2.228    0.995
+                        1.730                7          3.53e+04     2.207    0.998
+                        1.795               11          3.41e+04     2.211    0.997
+                        2.004                8          3.62e+04     2.178    0.999
+                        2.280                7          4.41e+04     2.128    1.000
+                        2.636                6          4.08e+04     2.113    0.998
+                        2.979               10          5.90e+04     2.016    0.990
+                        4.519                6          3.83e+04     2.106    0.978
+                        6.792                8          4.66e+04     2.023    0.999
+                        9.290                4          4.29e+04     2.046    0.988
+                       12.560                3          4.23e+04     2.053    1.000
+
+Table 6   Comprehensive version of Table 2.
+
+
+
+
+                                                   22
+D     Additional experiments
+D.1     Effect of overfitting
+Our experiments are primarily conducted when the train loss and test loss are similar, without much overfitting.
+For example, our GPT2 runs in Section 5 use up to 260B tokens (about 30 epochs of OpenWebText) and test
+loss is close to train loss.
+In order to validate our generalization in the overfitting regime, we train ViT models and ResNet models on
+ImageNet for multiple runs up to 1 epoch, and a ResNet50 on CIFAR10 √       for multiple runs up to 820 epochs.
+As expected, within 1 epoch when overfitting is insignificant, O(1/ T ) convergence holds for both train loss
+and test loss, although the coefficients
+                                   √ of fitting may be slightly different. However, with overfitting (e.g. after
+50 epochs), we observe that O(1/ T ) convergence only holds for train loss but no longer for test loss (see the
+last plot in Figure 12).
+
+              7.00                                                              7.00
+              6.75                                                              6.75
+              6.50                                                              6.50
+              6.25                                                              6.25
+       Loss   6.00                                                       Loss   6.00
+                                                           Model                                                            Model
+              5.75                                         ViT-Base             5.75                                        ResNet-18
+                                                           ViT-Small                                                        ResNet-34
+              5.50                                         ViT-Tiny             5.50                                        ResNet-50
+                                                           loss                                                             loss
+              5.25                                         test                 5.25                                        test
+                                                           train                                                            train
+              5.00                                                              5.00
+                 0.010 0.015 0.020 0.025 0.030 0.035 0.040 0.045 0.050             0.010 0.015 0.020 0.025 0.030 0.035 0.040 0.045 0.050
+                                         1/ T                                                              1/ T
+
+                            Predicted Train Loss
+                            Test Loss
+                      8     Train Loss
+
+
+
+                      6
+
+
+               Loss
+                      4
+
+
+                      2
+
+
+                      0
+                          8420
+                            1
+                           2005
+                           102               16       8              4                         2                           1
+                            51
+                            32
+                                                                    1/ epochs
+
+Figure 12     Loss of multiple runs with scaled peak learning rate and AdamW. Upper left: ViT model on ImageNet
+(within 1 epoch). Upper right: ResNet models on ImageNet (within 1 epoch). Lower: ResNet50 on CIFAR10 (over 1
+epoch), where we have marked the number of epochs along x-axis.
+
+
+All models are optimized by AdamW with β1 = 0.9, β2 = √   0.999, weight decay= 0.01, batch size 128. Learning
+rate schedule is cosine decay with peak learning rate 0.01/ T .
+
+
+
+                                                                     23
+D.2     Parameter-efficient v.s. full model training
+We experiment with full model training and parameter-efficient fine-tuning of GPT2 models. We test
+small/medium/large sizes on E2E dataset. For parameter-efficient fine-tuning,
+                                                                         √      we apply low-rank adaptation
+(LoRA) with rank 4. Our experiments in Figure 13 show that O(1/ T ) convergence holds within both
+training regimes. All models are optimized by AdamW with β1 = 0.9, √    β2 = 0.999, weight decay= √
+                                                                                                  0.01, batch
+size 8. Learning rate schedule is linear with peak learning rate 0.0005/ T for LoRA and 0.00005/ T for full
+model fine-tuning.
+                      1.40                                                                    2.2
+                      1.35
+                                                                                              2.0
+                      1.30
+                                                                                              1.8
+                      1.25
+          Test Loss   1.20                                                        Test Loss   1.6
+
+                      1.15                                                                    1.4
+                                                                   GPT2-small                                                      GPT2-small
+                      1.10                                         GPT2-medium                                                     GPT2-medium
+                                                                                              1.2
+                                                                   GPT2-large                                                      GPT2-large
+                      1.05
+                              0.01   0.02   0.03   0.04   0.05     0.06 0.07                         0.02      0.04       0.06   0.08        0.10
+                                                   1/ T                                                               1/ T
+Figure 13    Loss of multiple fine-tuning runs with scaled peak learning rate and AdamW, on E2E dataset. Left: full
+model fine-tuning. Right: LoRA fine-tuning.
+
+
+D.3     Ablation study on hyperparameters
+We further evaluate our Generalization 4 through the ablation study over five key hyperparameters, such as
+weight decay, gradient clipping, momentum coefficient, batch size, and random seeds. For each new row in
+Table 7, we launch 5 runs with T ∈ [602 , 702 , 802 , 902√
+                                                         , 1002 ], so in total we summarize the statistics of 35 runs.
+We fit linear regression of validation loss against 1/ T , and we consistently observe goodness of fit.
+
+                                                          Q̃ estimation (std err)                   L̃∞ estimation (std err)         R2 fit score
+                default (seed=1337)                              23.9094 (0.469)                            2.8298 (0.004)                0.998
+                             seed=3333                           24.1820 (0.220)                            2.8321 (0.003)                1.000
+                             seed=8888                           25.0086 (0.914)                            2.8146 (0.012)                0.995
+         default (batch size=512)                                23.9094 (0.469)                            2.8298 (0.004)                0.998
+                         batch size=64                           39.5403 (1.238)                            2.9670 (0.016)                0.996
+            default (clipping=0.0)                               23.9094 (0.469)                            2.8298 (0.004)                0.998
+                             clipping=1.0                        24.3836 (0.481)                            2.8207 (0.006)                0.998
+        default (momentum=0.95)                                  23.9094 (0.469)                            2.8298 (0.004)                0.998
+                        momentum=0.9                             23.8508 (0.497)                            2.8432 (0.007)                0.998
+       default (weight decay=0.01)                               23.9094 (0.469)                            2.8298 (0.004)                0.998
+                      weight decay=0.0                           25.1154 (0.416)                            2.8158 (0.005)                0.999
+
+Table 7   Ablation study of Generalization 4 over weight
+                                                   √     decay, gradient clipping,√momentum coefficient, batch size,
+and random seeds. High R2 score supports our O(1/ T ) loss convergence with 1/ T -scaled learning rate.
+
+Here, the default setting is ηref = 1.0 for GPT2 0.1B, batch size 512(*1024 context length), weight decay
+0.01, momentum 0.95, random seed 1337, clipping norm 0.0, Muon-NSGD optimizer and cosine learning rate
+schedule (with 2% warmup), the same as in Section 5.
+
+
+                                                                                 24
+

@@ -1,0 +1,39 @@
+name: CI
+
+# Builds the Lean 4.36.0 core-only package and runs studies/erdos-1082-distinct-distances/scripts/check.sh:
+# build, hygiene, Challenge/Solution/metadata parity, axiom audit, leanchecker --fresh,
+# and both exact oracles with 166 negative controls in three interpreter modes.
+
+on:
+  push:
+    branches:
+      - palomar/erdos-1082-record
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-erdos-1082-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install elan (toolchain is pinned by lean-toolchain)
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Run all checks
+        run: studies/erdos-1082-distinct-distances/scripts/check.sh
+
+      - name: Verify checksums
+        working-directory: studies/erdos-1082-distinct-distances
+        run: sha256sum -c SHA256SUMS

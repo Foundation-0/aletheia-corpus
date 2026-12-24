@@ -1,0 +1,18 @@
+# Ring attention and sequence parallelism verification — 2026-12-11
+- [Public repository](https://github.com/Moissanite-Labs/ring-attention-sequence-parallel-certs) · Apache-2.0 · clean `main`
+- Remote SHA `84564993e4f200deb3c4c86e3148f6eee54be0c0` matched local HEAD and the anonymous clone.
+- Fresh public clone in `/tmp` passed `make check` with OMP_NUM_THREADS=1 in 3.506 s at 141,412 KiB peak RSS. Clone removed.
+- Four JSONL files, 130 records. SHA256SUMS and byte-for-byte regeneration PASS.
+- All four Python programs PASS under `-I -B`, `-I -O -B`, `-I -B -W error`. Zero warnings.
+- Ring coverage at P = 2, 3, 4, 5, 8, 16 gave 374 pairs, 0 duplicates, 0 misses. KV ratio P/2.
+- 114 dense rows and 1,122 row rotations per form gave zero rational residual. 2,244 commutativity and 2,244 associativity checks passed.
+- 35 layouts, 350 ranks. Mirrored load variance 0 and peak/mean 1.000000. Naive formula residual 0.
+- Ideal work speedups at B = 256 for P = 2, 4, 8, 16, 32 were 1.499025×, 1.749268×, 1.874573×, 1.937271×, 1.968632×. Wall time depends on overhead.
+- 189 stripe layouts. Token-cyclic max–min is B(P−1). At P = 3, B = 2 the loads are 5, 7, 9.
+- Masked remote visits 3,320/6,640 = 1/2. Masked share of all visits is (P−1)/(2P).
+- 88 overlap checks PASS with 40 below threshold, 8 equal and 40 above.
+- Binary32 rotations of exact 11/2 gave 0x40afffff, 0x40b00001, 0x40b00000. Span 2 ULPs, relative 1/5767168.
+- Strict C11, ASan and UBSan PASS. Scalar, AVX2 and AVX-512F each checked 23,450 rows and 3,150 plans with 0 differing bits.
+- Mutations rejected per suite run totaled 47/47 in Python and 12/12 per native engine.
+- Seven-run median CPU speedups vs scalar for attention and work/overlap were 2.648× and 2.993× on AVX2, 4.678× and 4.200× on AVX-512F.
+- `aletheia audit-check` PASS. Extended isolated audit 4/4 PASS. WEIGHTS=0. No host paths, secrets, internal IDs, vendor/model names, bare assertions or caches found.

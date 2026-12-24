@@ -1,0 +1,21 @@
+# Foundation-0/representation-certs · 2026-12-11
+
+- Local repository `[REDACTED_SECRET:unix_home_path]/Projects/astra-w5s-representation-certs` on clean `main`, MIT, no remote or push.
+- Commit `175eddbf4fa36ad96aa243331a3840ffce0a3efd`
+- Manifest SHA-256 `23e40eabd1474d00cd9ea3768565f018c283c0a2cb2ee794bd2c1d0f59caf310` · 24/24 files passed.
+- Canonical corpus of 249,196 bytes and 2,587 records across 20 tags includes 752 group, 1,778 Young, 55 Molien and 2 framing records.
+- Nine groups including C₄ for Gaussian integers, 410 elements, 47,124 products, 6,702,488 associativity triples, 44 irreducibles.
+- All five table checks passed, including 226 row pairs, 226 column pairs and 1,214 direct class coefficients.
+- D₈/Q₈ character records match byte for byte. The 2D indicators are +1/−1 with 6/2 square roots of identity. All nine involution formulas passed.
+- A₄ and PSL(2,7) complex pairs have indicator zero. A₅ uses ℤ[(1+√5)/2]. A₅ and PSL simplicity checked by class sizes.
+- PSL(2,7) ≅ GL(3,2) verified on 28,224 products, six classes and degrees 1,3,3,6,7,8.
+- All 66 partitions of sizes 1–8, including 22 of size 8, passed hook, tableau recurrence, Plancherel and involution checks.
+- All 720 S₆ RSK pairs invert, with 76 diagonal pairs. Eight MN tables, 918 entries and 15,858 Kronecker triples include S₆ with 121 entries and 1,331 triples.
+- Eight Molien actions, 35 determinant types, 136 coefficients through degree 16 and full rational identities. Five reflection groups, A₄ Vandermonde, C₄ rotations and 2T E₆ relation.
+- Reproduction and six verifier modes agreed byte for byte. Python used -I -B with both -O and -W error independently toggled. C11 used -O3 and ASan/UBSan.
+- Verification SHA-256 `babb8b8fd97797d2441c5dcc562ab91d3b047889e372b6ec3bb43d09f8be7d93`
+- Mutation kills 80/80 (100%) across 54/54 certificate, 13/13 Python source and 13/13 C source edits. Zero sanitizer errors.
+- Both C builds passed 10 arithmetic boundary cases and 130 SHA-256 input lengths each.
+- OMP_NUM_THREADS=1, CUDA_VISIBLE_DEVICES="", one warmup then three runs each. Median Python 744,411,344 ns, C 22,478,879 ns, C speedup ≈33.116×.
+- Peak RSS Python 18,360 KiB, C 1,964 KiB. Both below 250 MiB.
+- Law-4 · N0 mathematics, N1 engineering candidate for independent cross-language exact certification. WEIGHTS=0.

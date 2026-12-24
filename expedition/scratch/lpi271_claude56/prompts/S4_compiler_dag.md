@@ -1,0 +1,2 @@
+Task: Pure compiler / programming-languages engineering (no file edits needed, answer inline).
+Write a concise Python 3.12 implementation of a hash-consed expression DAG with structural sharing, topological dead-node garbage collection, and exact bit-cost accounting (counting unique AST nodes vs expanded tree size). Show a 5-line unit check verifying that two structurally identical sub-expressions share one node ID and reduce DAG size strictly below tree size. Keep under 55 lines. No em or en dashes.

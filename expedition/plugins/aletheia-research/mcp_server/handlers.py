@@ -893,7 +893,7 @@ def tool_ext_peer_ask(args: dict[str, Any]) -> dict[str, Any]:
         "read_only": read_only,
         "dry_run": dry_run,
         "h4_checked": True,
-        "pool": "ext-cli:3",
+        "pool": "ext-cli:adaptive",
         "elapsed_s": elapsed_s,
         "stdout": (cp.stdout or "")[-3000:],
         "stderr": (cp.stderr or "")[-1500:],

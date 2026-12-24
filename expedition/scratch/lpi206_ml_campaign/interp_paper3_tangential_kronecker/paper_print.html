@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RMSNorm as a Tikhonov Resolvent: Tangential-Kronecker 2-Bit Clipping</title>
+<link rel="stylesheet" href="vendor/katex/katex.min.css">
+<style>
+@page { size: 8.5in 11in; margin: 0.9in; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { font-family: Georgia, 'DejaVu Serif', 'Liberation Serif', serif;
+       font-size: 10.4pt; line-height: 1.42; color: #1a1a1a; margin: 0; }
+h1.title { font-size: 16pt; text-align: center; margin: 0 0 6pt 0; line-height: 1.24; }
+p.author { text-align: center; font-size: 11pt; margin: 0 0 12pt 0; color: #333; }
+h2 { font-size: 12pt; margin: 13pt 0 5pt 0; padding-bottom: 2pt;
+     border-bottom: 0.8pt solid #888; break-after: avoid; }
+h2.appendix { border-bottom: none; }
+h3 { font-size: 10.8pt; margin: 9pt 0 4pt 0; break-after: avoid; }
+p { margin: 0 0 6pt 0; text-align: justify; }
+code { font-family: 'DejaVu Sans Mono', monospace; font-size: 8.2pt;
+       background: #f4f4f4; padding: 0 2pt; border-radius: 2pt; }
+sup.cite { font-size: 7pt; }
+sup.cite a { color: #1a1a1a; text-decoration: none; }
+a { color: #1a1a1a; }
+table.data { border-collapse: collapse; margin: 7pt auto 9pt auto;
+             font-size: 7.9pt; break-inside: avoid; width: auto; max-width: 100%; }
+table.data caption { caption-side: top; text-align: left; font-size: 7.9pt;
+                     margin-bottom: 3pt; color: #333; }
+table.data th, table.data td { padding: 1.2pt 5pt; border: none; }
+table.data thead th { border-top: 1.3pt solid #1a1a1a;
+                      border-bottom: 0.7pt solid #1a1a1a; font-weight: bold; }
+table.data tbody tr:last-child td { border-bottom: 1.3pt solid #1a1a1a; }
+table.data tbody td { border-bottom: none; }
+div.theorem { break-inside: avoid; margin: 7pt 0 5pt 0; padding: 5pt 9pt;
+              border-left: 2.5pt solid #555; background: #f7f7f5; }
+div.theorem strong:first-child { font-variant: small-caps; }
+div.proof { margin: 3pt 0 7pt 14pt; break-inside: avoid; }
+div.proof em:first-child { font-weight: bold; font-style: normal; }
+div.math-display { margin: 5pt 0; text-align: center;
+                   break-inside: avoid; }
+figure { margin: 9pt auto; text-align: center; break-inside: avoid; width: 92%; }
+figure svg { max-width: 100%; height: auto; }
+figcaption { font-size: 8.4pt; text-align: justify; margin-top: 4pt; color: #333; }
+ol.references { font-size: 8.2pt; padding-left: 16pt; }
+ol.references li { margin-bottom: 3pt; overflow-wrap: anywhere; text-align: left; }
+.katex { font-size: 1.0em; }
+.katex-display { margin: 0; }
+</style>
+</head>
+<body>
+<h1 class="title">RMSNorm as a Tikhonov Resolvent: Tangential–Kronecker 2-Bit Clipping and Geometric Bounds Beyond Value-Brake Diagnostics</h1>
+<p class="author"><strong>Ahraz Arifuddin</strong> · Moissanite Labs · December 2026</p>
+<h2>Abstract</h2>
+<p>Two earlier studies of the same 1.5B checkpoints — one deriving spectral Tikhonov resolvent bounds for continual adaptation, one showing that a live final-layer Value brake fails to predict bit allocation — turn out to be two slices of a single exact operator. The Jacobian of the final RMSNorm readout is a rank-1 Woodbury–Tikhonov resolvent, $J_x = \rho^{-1}(I + xx^\top/(d\varepsilon))^{-1}$, whose radial eigenvalue $\varepsilon/\rho^3$ annihilates radial error as $\varepsilon \to 0$ while the softmax–Fisher curvature on the tangent space does not cancel: it is a congruence of the spherical projector with Hellinger isometry factor $4$, curvature $1/4$, and Sylvester inertia $(V-1, 0, 1)$. We verify $345$ exact zero-float rational identities behind these claims, then test them live on Qwen2.5-1.5B Base and Instruct. Matched-norm radial perturbations produce held-out KL ratios at the float64 noise floor ($9.22\times10^{-15}$ and $-1.85\times10^{-14}$, against a $0.1$ kill gate), the actual 2-bit down-projection error is $99.75\%$/$99.78\%$ tangential, and a coupled tangential–Kronecker clipping rule cuts held-out 2-bit KL to $0.116443$ (Base) and $0.118210$ (Instruct) — $5.58\%$/$5.71\%$ below the best diagonal proxy and $5.30\times$/$5.38\times$ below round-to-nearest — while recovering exact FP32 arithmetic ($140/142$ and $141/142$) at 2 bits with zero custom loader. Two naive explanations fail under exact testing: the diagonal input-covariance proxy strictly reverses the true Kronecker risk ranking, and per-block weight MSE does not explain the KL collapse. We map the same operator boundary onto training speedruns and state the obstructions honestly.</p>
+<h2>1. Introduction</h2>
+<p>Paper 1 asked what continual adaptation does to a network when updates are filtered spectrally, and derived Tikhonov–Woodbury resolvent bounds for that filtering <sup class="cite">[<a href="#ref-arifuddin2026sleep">1</a>]</sup>. Paper 2 asked whether a live activation intervention — restoring the final-layer Value pathway — predicts how precision should be allocated at low bit width, and answered no: uniform allocation won on held-out prose KL, the proposed protection schedule lost to its own inverse, and the best 2-bit down-projection objective differed by checkpoint <sup class="cite">[<a href="#ref-arifuddin2026value">2</a>]</sup>. Each paper, read alone, describes a different corner of the same object. The final RMSNorm Jacobian appears in the first as a spectral filter and in the second as the metric that turns a weight error into a logit error. Once we wrote both down, the identity was not a discovery so much as an oversight: $J_x = \rho^{-1}I - xx^\top/(d\rho^3)$ is exactly the Sherman–Morrison resolvent $\rho^{-1}(I + xx^\top/(d\varepsilon))^{-1}$, and the "spherical geometry" that both papers invoked is either cancelled by that resolvent (the radial direction, up to $\varepsilon$) or preserved isometrically (the Fisher–Hellinger sphere, with its factor of $4$). The useful question is therefore not whether a geometric story is right, but which part of the geometry cancels and which part survives — and that question has exact answers, plus live measurements that agree with them.</p>
+<p>The naive explanations we set out to kill are three. Per-block weight MSE should explain why clipping helps, because clipping is usually justified as reducing weight error. Diagonal input covariance should be an adequate proxy for the activation second moment, because it is separable and cheap. And blanket "spherical geometry" should explain why radial and tangential errors differ, because the readout normalises its input. All three break under exact testing. The diagonal proxy strictly reverses the true risk ranking on an explicit witness, and on the live model the full-covariance input-only objective is <em>worse</em> than the diagonal one. Weight MSE does not track the measured KL collapse; the tangential Fisher–RMSNorm risk does, with correlation $0.998$ across the clipping sweep. And the sphere cancels in one place and survives in another, with the cancellation law given exactly by the resolvent spectrum.</p>
+<p>Our contributions are: (i) the exact operator unification of the two earlier papers, with $345$ zero-float rational checks; (ii) the radial-versus-tangential cancellation law, confirmed live at the float64 noise floor; (iii) the coupled tangential–Kronecker clipping rule, which beats every input-only objective and three matched nulls on both checkpoints while restoring exact FP32 arithmetic at 2 bits; and (iv) an honest map of what transfers to training speedruns and what does not.</p>
+<h2>2. Exact operator unification and cancellation laws</h2>
+<p>All exact statements below were verified in exact rational arithmetic — integers and fractions only, zero floats — across $345$ checks, byte-identical across three interpreter modes. We separate exact statements from measured contrasts throughout.</p>
+<div class="theorem"><strong>Theorem 1 (RMSNorm Jacobian as a rank-1 Woodbury–Tikhonov resolvent).</strong> On $\mathbb R^d$ with $\varepsilon &gt; 0$, let $\rho(x) = (\varepsilon + \|x\|^2/d)^{1/2}$ and $R(x) = x/\rho(x)$ the radial quotient. Then the Jacobian $J_x = dR(x)$ satisfies, exactly for all $x$ and all $\varepsilon &gt; 0$,</div>
+<div class="math-display">$$J_x = \rho^{-1}\left(I + \frac{xx^\top}{d\varepsilon}\right)^{-1} = \rho^{-1}I - \frac{xx^\top}{d\rho^3},$$</div>
+<p>with spectrum $\{1/\rho \text{ (multiplicity } d-1),\ \varepsilon/\rho^3 \text{ (multiplicity } 1)\}$ along $u = x/\rho$, and $\det J_x = \varepsilon/\rho^{d+2}$. As $\varepsilon \to 0$, $J_x \to \|x\|^{-1}(I - xx^\top/\|x\|^2)$, the exact orthogonal projector onto $x^\perp$ with kernel $\operatorname{span}\{x\}$. Consequently a perturbation of the pre-normalisation stream along $x$ has relative sensitivity $\varepsilon/\rho^2$ against a tangential perturbation of the same norm, and its induced KL is suppressed by the square, $(\varepsilon/\rho^2)^2$.</p>
+<div class="proof"><em>Proof.</em> Sherman–Morrison at $u = v = x/\sqrt{d\varepsilon}$ gives $(I + xx^\top/(d\varepsilon))^{-1} = I - xx^\top/(d\varepsilon + \|x\|^2) = I - xx^\top/(d\rho^2)$, and multiplying by $\rho^{-1}$ gives the second form. The spectrum follows because $J_x$ acts as $\rho^{-1}$ on $x^\perp$ and as $\rho^{-1}(1 - \|x\|^2/(d\rho^2)) = \varepsilon/\rho^3$ along $x$; the determinant is the product. At $\varepsilon = 0$ the projector is idempotent with the stated kernel. The sensitivity ratio is the ratio of the two eigenvalues, and KL is quadratic in the perturbation to leading order. □</div>
+<p>For the real final RMSNorm ($\varepsilon = 10^{-6}$) the radial direction is not annihilated — its relative sensitivity is $\varepsilon/\rho^2 \approx 10^{-8}$ on our calibration states — but it is suppressed by seven to eight orders of magnitude. This is the quantitative content of "radial errors are almost free", and it is the operator behind the logit-norm-shrinkage diagnostics of Paper 2: shrinking $\|h\|$ is a radial move whose first-order readout effect is suppressed by $\varepsilon/\rho^2$.</p>
+<div class="theorem"><strong>Theorem 2 (Softmax–Fisher congruence; the Hellinger sphere does not cancel).</strong> Let $p \in \Delta^{V-1}$, $F_p = \operatorname{diag}(p) - pp^\top$ the softmax Fisher matrix, and $u = \sqrt p \in S^{V-1}$. Then exactly</div>
+<div class="math-display">$$F_p = \operatorname{diag}(u)\,(I - uu^\top)\,\operatorname{diag}(u), \qquad \operatorname{In}(F_p) = (V-1, 0, 1),$$</div>
+<p>$F_p\mathbf 1 = 0$, and the map $p \mapsto \sqrt p$ is a $4\times$ isometry from the Fisher–Rao metric on the simplex to the Euclidean metric on the radius-2 sphere: $4\sum_i (du_i)^2 = \sum_i (dp_i)^2/p_i$ whenever $u^\top du = 0$. The Fisher simplex therefore has constant curvature $1/4$.</p>
+<div class="proof"><em>Proof.</em> Substitute $p_i = u_i^2$; the congruence is immediate, and Sylvester's law gives the inertia from that of $I - uu^\top$. The isometry expands $\|du\|^2$ with $u^\top du = 0$. □</div>
+<p>The contrast with Theorem 1 is the point. De-squaring ($x \mapsto x^2$) does not remove the sphere here; it maps it isometrically onto the Fisher simplex with metric factor exactly $4$. Irreducible residue after any cancellation attempt: the factor $4$ and the quadratic variance form $F_p$ itself. Where the RMSNorm resolvent cancels the radial direction, the Fisher geometry preserves its curvature — which is why Hellinger curvature does not cancel when radial projection does.</p>
+<div class="theorem"><strong>Proposition 3 (Exact $2^{-2b}$ bit-exchange criterion).</strong> Consider two blocks of $N$ weights each at a fixed code budget, with errors of mean zero, uncorrelated across blocks, and $\mathbb E[e_ie_i^\top] = C_i 2^{-2b_i} I_N$. Under a fixed local quadratic loss with positive semidefinite Hessian $H$, let $S_i = C_i\operatorname{tr}(H_{ii})/2$. Moving from $(b,b)$ to $(b+1,b-1)$ improves expected loss exactly when $S_1 &gt; 4S_2$; for $S_1 = S_2 &gt; 0$ the loss ratio is $17/8$.</div>
+<div class="proof"><em>Proof.</em> The expected quadratic change is $S_1 2^{-2b_1} + S_2 2^{-2b_2}$; factoring out $2^{-2b}$ gives $\tfrac34(4S_2 - S_1)$, and strict convexity of $b \mapsto 2^{-2b}$ gives the equal-budget minimum at uniform allocation. □</div>
+<p>Measured on both checkpoints of Paper 2, the isolated 2-bit KLs imply $S_G &lt; S_V &lt; 4S_G$, which predicts the ordering G3_V3 $&lt;$ G2_V4 $&lt;$ G4_V2; the measured prose KLs are $0.045284 &lt; 0.174501 &lt; 0.233961$ (Base) and $0.047536 &lt; 0.141395 &lt; 0.209909$ (Instruct) — all six predictions correct. One honest boundary: the observed $4.87\times$/$5.07\times$ KL reductions from extended-grid clipping exceed the barrier constant $4$, and that is a numerical coincidence, not a derivable threshold — the barrier compares two allocations under one loss, not two quantizers.</p>
+<div class="theorem"><strong>Proposition 4 (Two exact obstructions).</strong> (a) <em>The diagonal input-covariance proxy strictly reverses the true Kronecker risk ranking.</em> The exact risk of a down-projection error is $\operatorname{tr}(\Delta W^\top G\,\Delta W\,\Sigma_a)$ with $G = \Gamma E^\top E\Gamma$ and $\Sigma_a = \mathbb E[aa^\top]$; the implemented per-block objectives replace $\Sigma_a$ by its diagonal. On the exact witness $\Delta W_1 = \left(\begin{smallmatrix}-2&amp;-2\\-2&amp;-2\\-2&amp;-1\end{smallmatrix}\right)$ (proxy $232$, full form $400$) and $\Delta W_2 = \left(\begin{smallmatrix}-2&amp;-2\\-2&amp;-2\\1&amp;-2\end{smallmatrix}\right)$ (proxy $288$, full form $376$), the proxy ranks $\Delta W_1 &lt; \Delta W_2$ while the true risk ranks $\Delta W_1 &gt; \Delta W_2$. The separability assumption is not merely lossy; it is order-changing. (b) <em>Per-block weight MSE does not explain the KL collapse.</em> The MSE-optimal clipping is strictly interior and tail-dependent (on one exact heavy-tailed block, $\alpha^\ast = 3/4$ with MSE $985/21168$ against $731/10584$ at $\alpha = 1$), while the downstream metric $J_x^\top A^\top F_p A J_x$ couples blocks through the vocabulary-wide $F_p$. The measured $4.87\times$/$5.07\times$ KL reductions are measurements, not predictions of any per-block MSE law. Relatedly, the perplexity/KL inversion (3-bit variants below FP32 perplexity with positive KL) follows the exact identity $-\log q_y + \log p_y = D_{\mathrm{KL}}(p\Vert q) + p^\top\delta - \delta_y$: the sample label and the teacher expectation differ, and no better output distribution is implied.</div>
+<h2>3. Live empirical validation on Qwen2.5-1.5B</h2>
+<h3>3.1 Experimental design</h3>
+<p>Both checkpoints — Qwen2.5-1.5B Base (B) and Qwen2.5-1.5B-Instruct (I), 28 layers, hidden width 1536, final RMSNorm $\varepsilon = 10^{-6}$ <sup class="cite">[<a href="#ref-qwen25family2024">16</a>]</sup> — are evaluated on CPU with stored weights, eager attention and deterministic algorithms. The prose panel is 12 held-out authored passages (766 adjacent next-token pairs); calibration uses four disjoint passages with about 170 valid tokens (calibration means: $\rho^2 = 86.78$ (B) and $57.49$ (I), $\varepsilon/\rho^2 = 1.86\times10^{-8}$ and $2.24\times10^{-8}$). All calibration statistics — activation second moments, Fisher row weights, RMS norms — are computed on the calibration split only; every reported KL, NLL and arithmetic count is held-out. The arithmetic panel is the same 142-prompt suite as Paper 2 (71 ADD/SUB pairs in digit and word formats). The quantizer is the affine 2-bit clipping quantizer of Paper 2, applied only to the final down projection: 70 contiguous 128-column blocks across all 1536 rows, one clipping parameter $\alpha$ per block on the grid $0.35$ to $1.00$ in steps of $0.05$. Evaluation is exact FP32/FP64 on CPU; we make no GPU throughput or packed-memory claim anywhere.</p>
+<h3>3.2 Experiment 1: matched-norm radial versus tangential perturbations</h3>
+<p>We perturb the final pre-RMSNorm stream $x$ along $\operatorname{span}\{x\}$ (radial) and along a random orthogonal direction (tangential) at matched $\ell_2$ norm, over $96$ positions $\times$ $3$ perturbation scales $\times$ $3$ seeds — $864$ KL ratios per checkpoint, computed with a float64 manual RMSNorm (the shipped module upcasts to FP32; agreement checked). Theorem 1 predicts a median ratio near $(\varepsilon/\rho^2)^2 \approx 3.01\times10^{-16}$ (B) and $3.83\times10^{-16}$ (I). The preregistered kill gate was a median ratio above $1/10$.</p>
+<table class="data">
+<caption>Table 1. Matched-norm radial versus tangential held-out KL ratios (864 ratios each). Both medians sit at the float64 noise floor — the Instruct median is slightly negative from rounding — more than ten orders of magnitude below the kill gate, and track the analytical $(\varepsilon/\rho^2)^2$ scaling. Radial perturbations of the pre-normalisation stream are annihilated exactly as the resolvent predicts.</caption>
+<thead><tr>
+<th style="text-align:left">Checkpoint</th>
+<th style="text-align:right">Median KL radial/tangential</th>
+<th style="text-align:right">Linearised prediction</th>
+<th style="text-align:right">Kill gate</th>
+<th style="text-align:left">Verdict</th>
+</tr></thead><tbody>
+<tr>
+<td style="text-align:left">B</td>
+<td style="text-align:right">$9.22\times10^{-15}$</td>
+<td style="text-align:right">$3.01\times10^{-16}$</td>
+<td style="text-align:right">$0.1$</td>
+<td style="text-align:left">PASS</td>
+</tr>
+<tr>
+<td style="text-align:left">I</td>
+<td style="text-align:right">$-1.85\times10^{-14}$</td>
+<td style="text-align:right">$3.83\times10^{-16}$</td>
+<td style="text-align:right">$0.1$</td>
+<td style="text-align:left">PASS</td>
+</tr>
+</tbody></table>
+<h3>3.3 Experiment 2: the real 2-bit error is tangential</h3>
+<p>We decompose the <em>actual</em> 2-bit down-projection error $\Delta W(c)\,a$ into radial and tangential energy relative to the final pre-norm stream, and compare the exact linearised Fisher–RMSNorm risk (full Jacobian, Sherman–Morrison action, float64) against held-out KL across the clipping sweep $c \in \{0.35, 0.45, 0.55, 0.65, 0.80, 1.00\}$.</p>
+<p>At round-to-nearest ($c = 1.00$), the radial energy fraction of the real quantisation error is $0.0025$ (B) and $0.0022$ (I) — the error is $99.75\%$/$99.78\%$ tangential. Across the sweep, held-out KL correlates with the tangential Fisher–RMSNorm risk at Pearson $0.998$ on both checkpoints, while the radial risk stays near $10^{-18}$ and total output $\ell_2^2$ correlates at only $0.14$/$0.09$. The KL at $c = 1.00$ reproduces the round-to-nearest value exactly ($0.617648$ B, $0.636181$ I). Weight MSE and raw output error do not track the collapse; the tangential Fisher–RMSNorm risk does.</p>
+<h3>3.4 Experiment 3: coupled tangential–Kronecker clipping</h3>
+<p>We compare per-block clipping objectives on the identical grid and block budget. RAW minimises the raw embedding Gram; ACT_DIAG the gain-weighted Gram with the diagonal activation second moment; KRON_SIGMA the full per-block $128\times128$ activation covariance with input-only weighting; TANG_KRON couples that full covariance with tangential Fisher–RMSNorm output-row weights (the diagonal of the calibrated output metric); and three SHUFFLED_SIGMA nulls permute the covariance columns across blocks, preserving eigenvalues and destroying alignment. The promotion gate, fixed in advance, required a KL at most $0.97\times$ the best existing objective on <em>both</em> checkpoints and strictly below all three nulls.</p>
+<table class="data">
+<caption>Table 2. Held-out 2-bit KL (766 prose positions, natural logs) and exact arithmetic recovery (out of 142) for the final down projection. FP32 references: NLL $3.399017$ (B), $3.443505$ (I); PPL $29.934664$ / $31.296459$.</caption>
+<thead><tr>
+<th style="text-align:left">Objective</th>
+<th style="text-align:right">KL (B)</th>
+<th style="text-align:right">KL (I)</th>
+<th style="text-align:right">Arith (B)</th>
+<th style="text-align:right">Arith (I)</th>
+<th style="text-align:right">Mean $\alpha$ (B/I)</th>
+</tr></thead><tbody>
+<tr>
+<td style="text-align:left">FP32 reference</td>
+<td style="text-align:right">0.000000</td>
+<td style="text-align:right">0.000000</td>
+<td style="text-align:right">140</td>
+<td style="text-align:right">141</td>
+<td style="text-align:right">—</td>
+</tr>
+<tr>
+<td style="text-align:left">RTN</td>
+<td style="text-align:right">0.617648</td>
+<td style="text-align:right">0.636181</td>
+<td style="text-align:right">116</td>
+<td style="text-align:right">133</td>
+<td style="text-align:right">1.000 / 1.000</td>
+</tr>
+<tr>
+<td style="text-align:left">RAW</td>
+<td style="text-align:right">0.126903</td>
+<td style="text-align:right">0.139366</td>
+<td style="text-align:right">135</td>
+<td style="text-align:right">139</td>
+<td style="text-align:right">0.599 / 0.599</td>
+</tr>
+<tr>
+<td style="text-align:left">ACT_DIAG</td>
+<td style="text-align:right">0.123329</td>
+<td style="text-align:right">0.125367</td>
+<td style="text-align:right">138</td>
+<td style="text-align:right">140</td>
+<td style="text-align:right">0.502 / 0.499</td>
+</tr>
+<tr>
+<td style="text-align:left">KRON_SIGMA</td>
+<td style="text-align:right">0.128243</td>
+<td style="text-align:right">0.130359</td>
+<td style="text-align:right">138</td>
+<td style="text-align:right">140</td>
+<td style="text-align:right">0.509 / 0.508</td>
+</tr>
+<tr>
+<td style="text-align:left">SHUFFLED_SIGMA (0/1/2)</td>
+<td style="text-align:right">0.122603 / 0.148661 / 0.122522</td>
+<td style="text-align:right">0.136302 / 0.148863 / 0.132601</td>
+<td style="text-align:right">137 / 138 / 137</td>
+<td style="text-align:right">139 / 139 / 139</td>
+<td style="text-align:right">0.579–0.581 / 0.574–0.581</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>TANG_KRON</strong></td>
+<td style="text-align:right"><strong>0.116443</strong></td>
+<td style="text-align:right"><strong>0.118210</strong></td>
+<td style="text-align:right"><strong>140</strong></td>
+<td style="text-align:right"><strong>141</strong></td>
+<td style="text-align:right">0.508 / 0.503</td>
+</tr>
+</tbody></table>
+<p>Two negative results are as informative as the positive one. First, KRON_SIGMA — the full input covariance without the tangential output weighting — is <em>worse</em> than the diagonal ACT_DIAG on both checkpoints ($0.128243$ vs $0.123329$ B; $0.130359$ vs $0.125367$ I): adding covariance detail without the output metric hurts, which is exactly the order-reversal obstruction of Proposition 4(a) showing up live. Second, all three shuffled nulls lose to TANG_KRON on KL on both checkpoints, so the gain comes from the specific column alignment of the activation covariance with the tangential output metric, not from covariance noise or eigenvalue structure. TANG_KRON passes the promotion gate on both checkpoints: $0.116443$ and $0.118210$ against thresholds $0.119630$ and $0.121596$ — a $5.58\%$/$5.71\%$ KL reduction over ACT_DIAG and $5.30\times$/$5.38\times$ over round-to-nearest — while recovering the exact FP32 arithmetic counts ($140/142$ B, $141/142$ I) at 2 bits with zero custom loader. The word-format arithmetic panels remain at ceiling; the recovered counts are in the digit formats.</p>
+<figure id="fig-1"><svg xmlns="http://www.w3.org/2000/svg" width="980" height="545" viewBox="0 0 980 545">
+<rect x="0" y="0" width="980" height="545" fill="#ffffff"/>
+<text x="20" y="28" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="15" fill="#1a1a1a" text-anchor="start" font-weight="bold" font-style="normal">One operator, two geometries: radial cancellation versus Fisher isometry</text>
+<rect x="30" y="50" width="300" height="260" fill="#fafaf8" stroke="#1a1a1a" stroke-width="1.1" rx="4"/>
+<text x="42" y="70" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="12" fill="#1a1a1a" text-anchor="start" font-weight="bold" font-style="normal">Final RMSNorm readout</text>
+<text x="42" y="92" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="10.5" fill="#1a1a1a" text-anchor="start" font-weight="normal" font-style="normal">R(x) = x/ρ(x),  ρ² = ε + ‖x‖²/d</text>
+<text x="42" y="112" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="11" fill="#1a1a1a" text-anchor="start" font-weight="bold" font-style="normal">J_x = ρ⁻¹(I + xxᵀ/(dε))⁻¹</text>
+<text x="42" y="126" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#6b6b6b" text-anchor="start" font-weight="normal" font-style="italic">rank-1 Woodbury–Tikhonov resolvent</text>
+<text x="42" y="146" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.8" fill="#1a1a1a" text-anchor="start" font-weight="normal" font-style="normal">spectrum  1/ρ (d−1 tang.) | ε/ρ³ (1 radial)</text>
+<text x="42" y="162" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="10" fill="#1a1a1a" text-anchor="start" font-weight="normal" font-style="normal">ε→0: projector onto x⊥ on S^(d−1)</text>
+<text x="42" y="182" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="10" fill="#1a1a1a" text-anchor="start" font-weight="bold" font-style="normal">radial KL × (ε/ρ²)² ≈ 3×10⁻¹⁶</text>
+<circle cx="180" cy="250" r="28" fill="none" stroke="#1a1a1a" stroke-width="1"/>
+<circle cx="180" cy="250" r="2.2" fill="#1a1a1a" stroke="none" stroke-width="1"/>
+<line x1="180" y1="250" x2="208" y2="250" stroke="#b00020" stroke-width="1.2"/>
+<line x1="208" y1="250" x2="199.78" y2="246.33" stroke="#b00020" stroke-width="1.2"/>
+<line x1="208" y1="250" x2="199.78" y2="253.67" stroke="#b00020" stroke-width="1.2"/>
+<text x="212" y="253" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9" fill="#b00020" text-anchor="start" font-weight="normal" font-style="normal">radial → 0</text>
+<line x1="180" y1="250" x2="180" y2="222" stroke="#0072B2" stroke-width="1.6"/>
+<line x1="180" y1="222" x2="176.33" y2="230.22" stroke="#0072B2" stroke-width="1.6"/>
+<line x1="180" y1="222" x2="183.67" y2="230.22" stroke="#0072B2" stroke-width="1.6"/>
+<text x="180" y="216" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9" fill="#0072B2" text-anchor="middle" font-weight="normal" font-style="normal">tangential survives</text>
+<rect x="355" y="50" width="300" height="260" fill="#fafaf8" stroke="#1a1a1a" stroke-width="1.1" rx="4"/>
+<text x="367" y="70" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="12" fill="#1a1a1a" text-anchor="start" font-weight="bold" font-style="normal">Softmax–Fisher readout</text>
+<text x="367" y="92" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="10.5" fill="#1a1a1a" text-anchor="start" font-weight="normal" font-style="normal">p ∈ Δ^(V−1),  F_p = diag(p) − ppᵀ</text>
+<text x="367" y="112" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="10.5" fill="#1a1a1a" text-anchor="start" font-weight="normal" font-style="normal">F_p = diag(√p)(I−uuᵀ)diag(√p)</text>
+<text x="367" y="126" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#6b6b6b" text-anchor="start" font-weight="normal" font-style="italic">u = √p (exact congruence)</text>
+<text x="367" y="146" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="10" fill="#1a1a1a" text-anchor="start" font-weight="normal" font-style="normal">Hellinger p↦√p: 4× isometry,</text>
+<text x="367" y="162" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="10" fill="#1a1a1a" text-anchor="start" font-weight="bold" font-style="normal">radius-2 sphere, curvature 1/4</text>
+<text x="367" y="182" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="10" fill="#1a1a1a" text-anchor="start" font-weight="normal" font-style="normal">Sylvester inertia (V−1, 0, 1)</text>
+<text x="367" y="202" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="11" fill="#D55E00" text-anchor="start" font-weight="bold" font-style="normal">does NOT cancel</text>
+<circle cx="505" cy="255" r="24" fill="none" stroke="#D55E00" stroke-width="1.2"/>
+<circle cx="505" cy="255" r="2.2" fill="#D55E00" stroke="none" stroke-width="1"/>
+<text x="505" y="294" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9" fill="#D55E00" text-anchor="middle" font-weight="normal" font-style="normal">radius 2, metric ×4</text>
+<rect x="680" y="50" width="270" height="260" fill="#fafaf8" stroke="#1a1a1a" stroke-width="1.1" rx="4"/>
+<text x="692" y="70" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="12" fill="#1a1a1a" text-anchor="start" font-weight="bold" font-style="normal">Surviving tangential metric</text>
+<text x="692" y="92" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#1a1a1a" text-anchor="start" font-weight="normal" font-style="normal">KL(p‖q) ≈ ½ eᵀJ_xᵀAᵀF_pAJ_x e</text>
+<text x="692" y="112" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="10" fill="#1a1a1a" text-anchor="start" font-weight="normal" font-style="normal">input risk tr(ΔWᵀGΔWΣ_a)</text>
+<text x="692" y="128" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="10" fill="#1a1a1a" text-anchor="start" font-weight="normal" font-style="normal">output metric: tangential</text>
+<text x="692" y="142" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="10" fill="#1a1a1a" text-anchor="start" font-weight="normal" font-style="normal">Fisher–RMSNorm rows</text>
+<text x="692" y="166" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="10.5" fill="#0072B2" text-anchor="start" font-weight="bold" font-style="normal">coupled clipping: TANG_KRON</text>
+<text x="692" y="190" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#6b6b6b" text-anchor="start" font-weight="normal" font-style="normal">diagonal input proxy reverses</text>
+<text x="692" y="204" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#6b6b6b" text-anchor="start" font-weight="normal" font-style="normal">the true risk ranking</text>
+<text x="692" y="226" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#6b6b6b" text-anchor="start" font-weight="normal" font-style="normal">per-block weight MSE</text>
+<text x="692" y="240" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#6b6b6b" text-anchor="start" font-weight="normal" font-style="normal">does not track KL</text>
+<polyline points="180,310 180,326 770,326" fill="none" stroke="#1a1a1a" stroke-width="1.4"/>
+<line x1="770" y1="326" x2="770" y2="312" stroke="#1a1a1a" stroke-width="1.4"/>
+<line x1="770" y1="312" x2="766.33" y2="320.22" stroke="#1a1a1a" stroke-width="1.4"/>
+<line x1="770" y1="312" x2="773.67" y2="320.22" stroke="#1a1a1a" stroke-width="1.4"/>
+<text x="475" y="320" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#6b6b6b" text-anchor="middle" font-weight="normal" font-style="normal">radial cancels as ε→0</text>
+<polyline points="505,310 505,344 880,344" fill="none" stroke="#1a1a1a" stroke-width="1.4"/>
+<line x1="880" y1="344" x2="880" y2="312" stroke="#1a1a1a" stroke-width="1.4"/>
+<line x1="880" y1="312" x2="876.33" y2="320.22" stroke="#1a1a1a" stroke-width="1.4"/>
+<line x1="880" y1="312" x2="883.67" y2="320.22" stroke="#1a1a1a" stroke-width="1.4"/>
+<text x="692" y="338" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#6b6b6b" text-anchor="middle" font-weight="normal" font-style="normal">tangential survives (factor 4)</text>
+<rect x="30" y="366" width="920" height="160" fill="#f4f4f2" stroke="#d9d9d9" stroke-width="0.8" rx="4"/>
+<text x="44" y="390" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="10.5" fill="#1a1a1a" text-anchor="start" font-weight="bold" font-style="normal">Exact verification (zero-float rational arithmetic, 345 checks, byte-identical across three interpreter modes):</text>
+<text x="44" y="412" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.8" fill="#1a1a1a" text-anchor="start" font-weight="normal" font-style="normal">Theorem 1 — resolvent identity, spectrum {1/ρ (d−1), ε/ρ³ (1)}, det J_x = ε/ρ^(d+2), ε→0 projector.</text>
+<text x="44" y="429" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.8" fill="#1a1a1a" text-anchor="start" font-weight="normal" font-style="normal">Theorem 2 — Fisher congruence, inertia (V−1,0,1), Hellinger 4× isometry, curvature 1/4.</text>
+<text x="44" y="446" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.8" fill="#1a1a1a" text-anchor="start" font-weight="normal" font-style="normal">Proposition 3 — 2^(−2b) exchange: improve iff S₁ &gt; 4S₂; equal-sensitivity ratio 17/8; predicts all six</text>
+<text x="44" y="463" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.8" fill="#1a1a1a" text-anchor="start" font-weight="normal" font-style="normal">measured Gate/Value allocation orderings (S_G &lt; S_V &lt; 4S_G on both checkpoints).</text>
+<text x="44" y="480" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.8" fill="#1a1a1a" text-anchor="start" font-weight="normal" font-style="normal">Proposition 4 — two obstructions: diagonal-Σ_a proxy strictly reverses the true Kronecker risk ranking;</text>
+<text x="44" y="497" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.8" fill="#1a1a1a" text-anchor="start" font-weight="normal" font-style="normal">per-block weight MSE does not explain the measured 4.87×/5.07× KL collapse.</text>
+</svg><figcaption><strong>Figure 1.</strong> The final RMSNorm Jacobian is a rank-1 Woodbury–Tikhonov resolvent whose radial eigenvalue annihilates radial error as epsilon tends to zero, while the softmax–Fisher curvature is a congruence of the spherical projector whose Hellinger isometry (factor 4, curvature 1/4, inertia (V-1,0,1)) does not cancel. The surviving tangential metric is what the coupled clipping rule prices.</figcaption></figure>
+<figure id="fig-2"><svg xmlns="http://www.w3.org/2000/svg" width="980" height="430" viewBox="0 0 980 430">
+<rect x="0" y="0" width="980" height="430" fill="#ffffff"/>
+<text x="20" y="28" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="15" fill="#1a1a1a" text-anchor="start" font-weight="bold" font-style="normal">Radial errors are annihilated; the real 2-bit error is tangential</text>
+<text x="90" y="46" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="11.5" fill="#1a1a1a" text-anchor="start" font-weight="bold" font-style="normal">Matched-norm radial / tangential held-out KL ratio</text>
+<rect x="90" y="60" width="380" height="280" fill="none" stroke="#1a1a1a" stroke-width="1" rx="0"/>
+<line x1="90" y1="340" x2="470" y2="340" stroke="#d9d9d9" stroke-width="0.7"/>
+<line x1="86" y1="340" x2="90" y2="340" stroke="#1a1a1a" stroke-width="1"/>
+<text x="82" y="343.5" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#1a1a1a" text-anchor="end" font-weight="normal" font-style="normal">10⁻¹⁶</text>
+<line x1="90" y1="265.33" x2="470" y2="265.33" stroke="#d9d9d9" stroke-width="0.7"/>
+<line x1="86" y1="265.33" x2="90" y2="265.33" stroke="#1a1a1a" stroke-width="1"/>
+<text x="82" y="268.83" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#1a1a1a" text-anchor="end" font-weight="normal" font-style="normal">10⁻¹²</text>
+<line x1="90" y1="190.67" x2="470" y2="190.67" stroke="#d9d9d9" stroke-width="0.7"/>
+<line x1="86" y1="190.67" x2="90" y2="190.67" stroke="#1a1a1a" stroke-width="1"/>
+<text x="82" y="194.17" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#1a1a1a" text-anchor="end" font-weight="normal" font-style="normal">10⁻⁸</text>
+<line x1="90" y1="116" x2="470" y2="116" stroke="#d9d9d9" stroke-width="0.7"/>
+<line x1="86" y1="116" x2="90" y2="116" stroke="#1a1a1a" stroke-width="1"/>
+<text x="82" y="119.5" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#1a1a1a" text-anchor="end" font-weight="normal" font-style="normal">10⁻⁴</text>
+<line x1="90" y1="60" x2="470" y2="60" stroke="#d9d9d9" stroke-width="0.7"/>
+<line x1="86" y1="60" x2="90" y2="60" stroke="#1a1a1a" stroke-width="1"/>
+<text x="82" y="63.5" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#1a1a1a" text-anchor="end" font-weight="normal" font-style="normal">10⁻¹</text>
+<line x1="90" y1="60" x2="470" y2="60" stroke="#b00020" stroke-width="1.2" stroke-dasharray="5,3"/>
+<text x="466" y="54" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#b00020" text-anchor="end" font-weight="normal" font-style="normal">kill gate 0.1</text>
+<line x1="204" y1="340" x2="204" y2="344" stroke="#1a1a1a" stroke-width="1"/>
+<text x="204" y="356" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="10" fill="#1a1a1a" text-anchor="middle" font-weight="normal" font-style="normal">theory (ε/ρ²)²</text>
+<line x1="363.6" y1="340" x2="363.6" y2="344" stroke="#1a1a1a" stroke-width="1"/>
+<text x="363.6" y="356" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="10" fill="#1a1a1a" text-anchor="middle" font-weight="normal" font-style="normal">measured median</text>
+<text x="280" y="374" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#6b6b6b" text-anchor="middle" font-weight="normal" font-style="normal">864 ratios per checkpoint (96 positions × 3 scales × 3 seeds)</text>
+<circle cx="170" cy="331.06" r="5.5" fill="#0072B2" stroke="none" stroke-width="1"/>
+<circle cx="329.6" cy="303.32" r="5.5" fill="#0072B2" stroke="none" stroke-width="1"/>
+<text x="329.6" y="319.32" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9" fill="#0072B2" text-anchor="middle" font-weight="normal" font-style="normal">9.22e-15</text>
+<text x="170" y="347.06" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9" fill="#0072B2" text-anchor="middle" font-weight="normal" font-style="normal">3.01e-16</text>
+<polygon points="238,322.22 231.4,334.22 244.6,334.22" fill="#D55E00" stroke="none" stroke-width="1"/>
+<polygon points="397.6,290.79 391,302.79 404.2,302.79" fill="#D55E00" stroke="none" stroke-width="1"/>
+<text x="397.6" y="313.69" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9" fill="#D55E00" text-anchor="middle" font-weight="normal" font-style="normal">-1.85e-14</text>
+<text x="238" y="345.12" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9" fill="#D55E00" text-anchor="middle" font-weight="normal" font-style="normal">3.83e-16</text>
+<circle cx="104" cy="76" r="5.5" fill="#0072B2" stroke="none" stroke-width="1"/>
+<text x="116" y="80" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="10" fill="#1a1a1a" text-anchor="start" font-weight="normal" font-style="normal">B (Base)</text>
+<polygon points="186,69.1 179.4,81.1 192.6,81.1" fill="#D55E00" stroke="none" stroke-width="1"/>
+<text x="198" y="80" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="10" fill="#1a1a1a" text-anchor="start" font-weight="normal" font-style="normal">I (Instruct)</text>
+<text x="280" y="392" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9" fill="#6b6b6b" text-anchor="middle" font-weight="normal" font-style="italic">Instruct median is signed negative (−1.85e-14): float64 noise floor</text>
+<text x="560" y="66" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="11.5" fill="#1a1a1a" text-anchor="start" font-weight="bold" font-style="normal">Energy of the actual 2-bit final down-projection error</text>
+<text x="560" y="82" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="10" fill="#6b6b6b" text-anchor="start" font-weight="normal" font-style="normal">at round-to-nearest (true scale)</text>
+<text x="550" y="142" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="12" fill="#1a1a1a" text-anchor="end" font-weight="bold" font-style="normal">B</text>
+<rect x="560" y="120" width="309.23" height="34" fill="#0072B2" stroke="none" stroke-width="1" rx="0"/>
+<rect x="560" y="120" width="1" height="34" fill="#b00020" stroke="none" stroke-width="1" rx="0"/>
+<rect x="560" y="120" width="310" height="34" fill="none" stroke="#1a1a1a" stroke-width="1" rx="0"/>
+<text x="715" y="142" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="12" fill="#ffffff" text-anchor="middle" font-weight="bold" font-style="normal">99.75% tangential</text>
+<text x="878" y="134" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#b00020" text-anchor="start" font-weight="normal" font-style="normal">radial 0.0025</text>
+<text x="878" y="147" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="8.5" fill="#6b6b6b" text-anchor="start" font-weight="normal" font-style="normal">(≈1 px sliver)</text>
+<text x="550" y="232" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="12" fill="#1a1a1a" text-anchor="end" font-weight="bold" font-style="normal">I</text>
+<rect x="560" y="210" width="309.33" height="34" fill="#D55E00" stroke="none" stroke-width="1" rx="0"/>
+<rect x="560" y="210" width="1" height="34" fill="#b00020" stroke="none" stroke-width="1" rx="0"/>
+<rect x="560" y="210" width="310" height="34" fill="none" stroke="#1a1a1a" stroke-width="1" rx="0"/>
+<text x="715" y="232" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="12" fill="#ffffff" text-anchor="middle" font-weight="bold" font-style="normal">99.78% tangential</text>
+<text x="878" y="224" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#b00020" text-anchor="start" font-weight="normal" font-style="normal">radial 0.0022</text>
+<text x="878" y="237" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="8.5" fill="#6b6b6b" text-anchor="start" font-weight="normal" font-style="normal">(≈1 px sliver)</text>
+<text x="560" y="320" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="10" fill="#1a1a1a" text-anchor="start" font-weight="normal" font-style="normal">Held-out KL across the clipping sweep tracks the tangential</text>
+<text x="560" y="336" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="10" fill="#1a1a1a" text-anchor="start" font-weight="normal" font-style="normal">Fisher–RMSNorm risk (Pearson 0.998, both checkpoints);</text>
+<text x="560" y="352" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="10" fill="#1a1a1a" text-anchor="start" font-weight="normal" font-style="normal">total output ℓ² correlates at only 0.14 / 0.09.</text>
+</svg><figcaption><strong>Figure 2.</strong> Left: matched-norm radial versus tangential held-out KL ratios sit at the float64 noise floor (medians 9.22e-15 Base, -1.85e-14 Instruct) against the theoretical (epsilon/rho^2)^2 prediction and the 0.1 kill gate. Right: the actual 2-bit down-projection error at round-to-nearest is 99.75% (Base) and 99.78% (Instruct) tangential in energy.</figcaption></figure>
+<figure id="fig-3"><svg xmlns="http://www.w3.org/2000/svg" width="980" height="500" viewBox="0 0 980 500">
+<rect x="0" y="0" width="980" height="500" fill="#ffffff"/>
+<text x="20" y="28" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="15" fill="#1a1a1a" text-anchor="start" font-weight="bold" font-style="normal">Coupled tangential–Kronecker clipping wins on both checkpoints</text>
+<text x="190" y="46" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="11.5" fill="#1a1a1a" text-anchor="start" font-weight="bold" font-style="normal">Held-out 2-bit KL (nats, 766 prose positions)</text>
+<line x1="190" y1="60" x2="190" y2="428" stroke="#d9d9d9" stroke-width="0.7"/>
+<line x1="190" y1="428" x2="190" y2="432" stroke="#1a1a1a" stroke-width="1"/>
+<text x="190" y="444" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#1a1a1a" text-anchor="middle" font-weight="normal" font-style="normal">0.0</text>
+<line x1="337.69" y1="60" x2="337.69" y2="428" stroke="#d9d9d9" stroke-width="0.7"/>
+<line x1="337.69" y1="428" x2="337.69" y2="432" stroke="#1a1a1a" stroke-width="1"/>
+<text x="337.69" y="444" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#1a1a1a" text-anchor="middle" font-weight="normal" font-style="normal">0.2</text>
+<line x1="485.38" y1="60" x2="485.38" y2="428" stroke="#d9d9d9" stroke-width="0.7"/>
+<line x1="485.38" y1="428" x2="485.38" y2="432" stroke="#1a1a1a" stroke-width="1"/>
+<text x="485.38" y="444" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#1a1a1a" text-anchor="middle" font-weight="normal" font-style="normal">0.4</text>
+<line x1="633.08" y1="60" x2="633.08" y2="428" stroke="#d9d9d9" stroke-width="0.7"/>
+<line x1="633.08" y1="428" x2="633.08" y2="432" stroke="#1a1a1a" stroke-width="1"/>
+<text x="633.08" y="444" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#1a1a1a" text-anchor="middle" font-weight="normal" font-style="normal">0.6</text>
+<text x="182" y="86" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="10" fill="#1a1a1a" text-anchor="end" font-weight="normal" font-style="normal">RTN</text>
+<rect x="190" y="66" width="456.11" height="12" fill="#0072B2" stroke="none" stroke-width="1" rx="0"/>
+<text x="651.11" y="76" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="8.5" fill="#6b6b6b" text-anchor="start" font-weight="normal" font-style="normal">0.617648</text>
+<rect x="190" y="81" width="469.79" height="12" fill="#D55E00" stroke="none" stroke-width="1" rx="0"/>
+<text x="664.79" y="91" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="8.5" fill="#6b6b6b" text-anchor="start" font-weight="normal" font-style="normal">0.636181</text>
+<text x="182" y="132" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="10" fill="#1a1a1a" text-anchor="end" font-weight="normal" font-style="normal">RAW</text>
+<rect x="190" y="112" width="93.71" height="12" fill="#0072B2" stroke="none" stroke-width="1" rx="0"/>
+<text x="288.71" y="122" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="8.5" fill="#6b6b6b" text-anchor="start" font-weight="normal" font-style="normal">0.126903</text>
+<rect x="190" y="127" width="102.92" height="12" fill="#D55E00" stroke="none" stroke-width="1" rx="0"/>
+<text x="297.92" y="137" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="8.5" fill="#6b6b6b" text-anchor="start" font-weight="normal" font-style="normal">0.139366</text>
+<text x="182" y="178" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="10" fill="#1a1a1a" text-anchor="end" font-weight="normal" font-style="normal">ACT_DIAG</text>
+<rect x="190" y="158" width="91.07" height="12" fill="#0072B2" stroke="none" stroke-width="1" rx="0"/>
+<text x="286.07" y="168" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="8.5" fill="#6b6b6b" text-anchor="start" font-weight="normal" font-style="normal">0.123329</text>
+<rect x="190" y="173" width="92.58" height="12" fill="#D55E00" stroke="none" stroke-width="1" rx="0"/>
+<text x="287.58" y="183" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="8.5" fill="#6b6b6b" text-anchor="start" font-weight="normal" font-style="normal">0.125367</text>
+<text x="182" y="224" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="10" fill="#1a1a1a" text-anchor="end" font-weight="normal" font-style="normal">KRON_SIGMA</text>
+<rect x="190" y="204" width="94.7" height="12" fill="#0072B2" stroke="none" stroke-width="1" rx="0"/>
+<text x="289.7" y="214" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="8.5" fill="#6b6b6b" text-anchor="start" font-weight="normal" font-style="normal">0.128243</text>
+<rect x="190" y="219" width="96.27" height="12" fill="#D55E00" stroke="none" stroke-width="1" rx="0"/>
+<text x="291.27" y="229" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="8.5" fill="#6b6b6b" text-anchor="start" font-weight="normal" font-style="normal">0.130359</text>
+<text x="182" y="270" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="10" fill="#6b6b6b" text-anchor="end" font-weight="normal" font-style="normal">SHUFFLED null 0</text>
+<rect x="190" y="250" width="90.54" height="12" fill="#7fb2d9" stroke="none" stroke-width="1" rx="0"/>
+<text x="285.54" y="260" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="8.5" fill="#6b6b6b" text-anchor="start" font-weight="normal" font-style="normal">0.122603</text>
+<rect x="190" y="265" width="100.65" height="12" fill="#e8a183" stroke="none" stroke-width="1" rx="0"/>
+<text x="295.65" y="275" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="8.5" fill="#6b6b6b" text-anchor="start" font-weight="normal" font-style="normal">0.136302</text>
+<text x="182" y="316" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="10" fill="#6b6b6b" text-anchor="end" font-weight="normal" font-style="normal">SHUFFLED null 1</text>
+<rect x="190" y="296" width="109.78" height="12" fill="#7fb2d9" stroke="none" stroke-width="1" rx="0"/>
+<text x="304.78" y="306" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="8.5" fill="#6b6b6b" text-anchor="start" font-weight="normal" font-style="normal">0.148661</text>
+<rect x="190" y="311" width="109.93" height="12" fill="#e8a183" stroke="none" stroke-width="1" rx="0"/>
+<text x="304.93" y="321" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="8.5" fill="#6b6b6b" text-anchor="start" font-weight="normal" font-style="normal">0.148863</text>
+<text x="182" y="362" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="10" fill="#6b6b6b" text-anchor="end" font-weight="normal" font-style="normal">SHUFFLED null 2</text>
+<rect x="190" y="342" width="90.48" height="12" fill="#7fb2d9" stroke="none" stroke-width="1" rx="0"/>
+<text x="285.48" y="352" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="8.5" fill="#6b6b6b" text-anchor="start" font-weight="normal" font-style="normal">0.122522</text>
+<rect x="190" y="357" width="97.92" height="12" fill="#e8a183" stroke="none" stroke-width="1" rx="0"/>
+<text x="292.92" y="367" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="8.5" fill="#6b6b6b" text-anchor="start" font-weight="normal" font-style="normal">0.132601</text>
+<text x="182" y="408" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="10" fill="#1a1a1a" text-anchor="end" font-weight="bold" font-style="normal">TANG_KRON</text>
+<rect x="190" y="388" width="85.99" height="12" fill="#0072B2" stroke="none" stroke-width="1" rx="0"/>
+<text x="280.99" y="398" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="8.5" fill="#1a1a1a" text-anchor="start" font-weight="bold" font-style="normal">0.116443</text>
+<rect x="190" y="403" width="87.29" height="12" fill="#D55E00" stroke="none" stroke-width="1" rx="0"/>
+<text x="282.29" y="413" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="8.5" fill="#1a1a1a" text-anchor="start" font-weight="bold" font-style="normal">0.118210</text>
+<rect x="188" y="386" width="484" height="42" fill="none" stroke="#0072B2" stroke-width="1.2" rx="3"/>
+<text x="430" y="462" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9" fill="#6b6b6b" text-anchor="middle" font-weight="normal" font-style="normal">muted bars = shuffled-covariance nulls (same eigenvalues, destroyed alignment)</text>
+<circle cx="200" cy="480" r="5" fill="#0072B2" stroke="none" stroke-width="1"/>
+<text x="212" y="484" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#1a1a1a" text-anchor="start" font-weight="normal" font-style="normal">B (Base)</text>
+<polygon points="280,473.68 273.95,484.68 286.05,484.68" fill="#D55E00" stroke="none" stroke-width="1"/>
+<text x="292" y="484" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#1a1a1a" text-anchor="start" font-weight="normal" font-style="normal">I (Instruct)</text>
+<text x="760" y="46" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="11.5" fill="#1a1a1a" text-anchor="start" font-weight="bold" font-style="normal">Arithmetic recovery (of 142)</text>
+<line x1="760" y1="60" x2="760" y2="336" stroke="#d9d9d9" stroke-width="0.7"/>
+<line x1="760" y1="336" x2="760" y2="340" stroke="#1a1a1a" stroke-width="1"/>
+<text x="760" y="352" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#1a1a1a" text-anchor="middle" font-weight="normal" font-style="normal">110</text>
+<line x1="806.88" y1="60" x2="806.88" y2="336" stroke="#d9d9d9" stroke-width="0.7"/>
+<line x1="806.88" y1="336" x2="806.88" y2="340" stroke="#1a1a1a" stroke-width="1"/>
+<text x="806.88" y="352" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#1a1a1a" text-anchor="middle" font-weight="normal" font-style="normal">120</text>
+<line x1="853.75" y1="60" x2="853.75" y2="336" stroke="#d9d9d9" stroke-width="0.7"/>
+<line x1="853.75" y1="336" x2="853.75" y2="340" stroke="#1a1a1a" stroke-width="1"/>
+<text x="853.75" y="352" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#1a1a1a" text-anchor="middle" font-weight="normal" font-style="normal">130</text>
+<line x1="900.62" y1="60" x2="900.62" y2="336" stroke="#d9d9d9" stroke-width="0.7"/>
+<line x1="900.62" y1="336" x2="900.62" y2="340" stroke="#1a1a1a" stroke-width="1"/>
+<text x="900.62" y="352" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#1a1a1a" text-anchor="middle" font-weight="normal" font-style="normal">140</text>
+<text x="752" y="84" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#1a1a1a" text-anchor="end" font-weight="normal" font-style="normal">FP32</text>
+<line x1="900.62" y1="80" x2="905.31" y2="80" stroke="#999999" stroke-width="1.1"/>
+<circle cx="900.62" cy="80" r="4.5" fill="#0072B2" stroke="none" stroke-width="1"/>
+<polygon points="905.31,74.25 899.81,84.25 910.81,84.25" fill="#D55E00" stroke="none" stroke-width="1"/>
+<text x="913.31" y="83.5" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="8.5" fill="#6b6b6b" text-anchor="start" font-weight="normal" font-style="normal">140/141</text>
+<text x="752" y="130" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#1a1a1a" text-anchor="end" font-weight="normal" font-style="normal">RTN</text>
+<line x1="788.12" y1="126" x2="867.81" y2="126" stroke="#999999" stroke-width="1.1"/>
+<circle cx="788.12" cy="126" r="4.5" fill="#0072B2" stroke="none" stroke-width="1"/>
+<polygon points="867.81,120.25 862.31,130.25 873.31,130.25" fill="#D55E00" stroke="none" stroke-width="1"/>
+<text x="875.81" y="129.5" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="8.5" fill="#6b6b6b" text-anchor="start" font-weight="normal" font-style="normal">116/133</text>
+<text x="752" y="176" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#1a1a1a" text-anchor="end" font-weight="normal" font-style="normal">RAW</text>
+<line x1="877.19" y1="172" x2="895.94" y2="172" stroke="#999999" stroke-width="1.1"/>
+<circle cx="877.19" cy="172" r="4.5" fill="#0072B2" stroke="none" stroke-width="1"/>
+<polygon points="895.94,166.25 890.44,176.25 901.44,176.25" fill="#D55E00" stroke="none" stroke-width="1"/>
+<text x="903.94" y="175.5" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="8.5" fill="#6b6b6b" text-anchor="start" font-weight="normal" font-style="normal">135/139</text>
+<text x="752" y="222" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#1a1a1a" text-anchor="end" font-weight="normal" font-style="normal">ACT_DIAG</text>
+<line x1="891.25" y1="218" x2="900.62" y2="218" stroke="#999999" stroke-width="1.1"/>
+<circle cx="891.25" cy="218" r="4.5" fill="#0072B2" stroke="none" stroke-width="1"/>
+<polygon points="900.62,212.25 895.12,222.25 906.12,222.25" fill="#D55E00" stroke="none" stroke-width="1"/>
+<text x="908.62" y="221.5" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="8.5" fill="#6b6b6b" text-anchor="start" font-weight="normal" font-style="normal">138/140</text>
+<text x="752" y="268" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#1a1a1a" text-anchor="end" font-weight="normal" font-style="normal">KRON_SIGMA</text>
+<line x1="891.25" y1="264" x2="900.62" y2="264" stroke="#999999" stroke-width="1.1"/>
+<circle cx="891.25" cy="264" r="4.5" fill="#0072B2" stroke="none" stroke-width="1"/>
+<polygon points="900.62,258.25 895.12,268.25 906.12,268.25" fill="#D55E00" stroke="none" stroke-width="1"/>
+<text x="908.62" y="267.5" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="8.5" fill="#6b6b6b" text-anchor="start" font-weight="normal" font-style="normal">138/140</text>
+<text x="752" y="314" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9.5" fill="#1a1a1a" text-anchor="end" font-weight="bold" font-style="normal">TANG_KRON</text>
+<line x1="900.62" y1="310" x2="905.31" y2="310" stroke="#999999" stroke-width="1.1"/>
+<circle cx="900.62" cy="310" r="4.5" fill="#0072B2" stroke="none" stroke-width="1"/>
+<polygon points="905.31,304.25 899.81,314.25 910.81,314.25" fill="#D55E00" stroke="none" stroke-width="1"/>
+<text x="913.31" y="313.5" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="8.5" fill="#6b6b6b" text-anchor="start" font-weight="normal" font-style="normal">140/141</text>
+<text x="835" y="370" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9" fill="#6b6b6b" text-anchor="middle" font-weight="normal" font-style="normal">TANG_KRON matches the FP32 counts</text>
+<text x="835" y="384" font-family="Georgia,'DejaVu Serif','Liberation Serif',serif" font-size="9" fill="#6b6b6b" text-anchor="middle" font-weight="normal" font-style="normal">at 2 bits, zero custom loader</text>
+</svg><figcaption><strong>Figure 3.</strong> Held-out 2-bit KL of the final down projection for each clipping objective on both checkpoints (grey ticks mark the three shuffled nulls), with exact arithmetic recovery out of 142. The coupled tangential–Kronecker rule is the only objective that beats every input-only baseline and all nulls on both checkpoints while matching the FP32 arithmetic counts.</figcaption></figure>
+<h2>4. Architectural transfer to training speedruns, and scope boundaries</h2>
+<p>The same operator boundary maps onto the NanoGPT speedrun line. On the reference training stack (commit <code>4ea6b93</code>) <sup class="cite">[<a href="#ref-modded_nanogpt_2024">6</a>]</sup>, the value-residual path has an affine numerator over a quadratic RMSNorm denominator, so the winner-interval theorem of Paper 2 applies unchanged; squared-ReLU architectures have a PSD diagonal Jacobian that removes the SwiGLU gate-switch mechanism entirely <sup class="cite">[<a href="#ref-shazeer2020glu">17</a>, <a href="#ref-so2021primer">18</a>]</sup>. The public frontier — $153$ runs across $18$ models at the Prime Intellect speedrun leaderboard <sup class="cite">[<a href="#ref-primeintellect_speedrun">7</a>]</sup>, and Epoch AI's processed record of $67.7\times$ (2,700 s to $39.9$ s) <sup class="cite">[<a href="#ref-epoch_speedrun">8</a>]</sup> — is a time-to-target quantity, not the deterministic CPU evaluation used here, and we draw no speedup inference from it. Our operator-map notes are archived as a public pull request <sup class="cite">[<a href="#ref-train_pr6">5</a>]</sup>, and the clipping rules as companion pull requests in the quantisation repository <sup class="cite">[<a href="#ref-quant_pr205">3</a>, <a href="#ref-quant_pr207">4</a>]</sup>.</p>
+<p>The obstructions are equally specific. ANVIL-style filters act on the gradient Gram, not the activation/Fisher curvature, so no curvature claim transfers. A degree-6 polynomial filter cannot equal a Tikhonov resolvent beyond seven spectral points. Softcap and MUDD-style gates break the frozen-gate linearity that the interval and resolvent theorems assume. And our live validation is deliberately narrow: a single tensor (the final down projection) at 2 bits, on CPU, in exact FP32/FP64. TANG_KRON uses the <em>diagonal</em> of the output Fisher–RMSNorm metric as row weights; the full $1536\times1536$ output-metric coupling is CPU-infeasible in this budget and remains obstructed, not falsified. With only about $170$ calibration tokens, full $128\times128$ block covariances are noisy — which is why the shuffled nulls, not any absolute covariance estimate, are the control. Other layers, other bit widths and other model families are untested here.</p>
+<h2>5. Conclusion and next experiments</h2>
+<p>The two earlier papers were slices of one operator: the final RMSNorm readout is a rank-1 Tikhonov resolvent, its radial direction cancels to leading order, and its tangential Fisher curvature survives with exact, non-cancelling geometry. The cancellation law is exact and was confirmed live at the noise floor; the naive explanations — per-block MSE, diagonal input covariance, blanket spherical geometry — each failed an exact test, two of them on the live model. The coupled tangential–Kronecker rule converts that geometry into a clipping objective that beats every input-only baseline and three matched nulls on both checkpoints while restoring exact FP32 arithmetic at 2 bits with no custom loader. What we do not have is multi-layer evidence, a third model family, or any throughput claim, and we claim none.</p>
+<p>The falsifiable next checks are: (1) multi-layer coupled clipping, extending the same tangential–Kronecker objective beyond the final down projection at matched block budgets; (2) a third model family exchange test of the $S_G &lt; S_V &lt; 4S_G$ prediction; (3) value-residual prefix hoisting in the speedrun stack, with a kill gate on cached-source drift; and (4) a full output-metric coupling study once compute allows it, which would either confirm or falsify the remaining diagonal approximation in TANG_KRON.</p>
+<h2>Data availability</h2>
+<p>Artifacts and code live at https://github.com/Moissanite-Labs/interp and https://github.com/Moissanite-Labs/quant. All exact identities were verified in zero-float rational arithmetic ($345$ checks) with byte-identical output across three interpreter modes; all live measurements come from deterministic CPU evaluation with fixed seeds. Checkpoint revisions, tokenizer, panels and the quantiser are as specified in Paper 2 <sup class="cite">[<a href="#ref-arifuddin2026value">2</a>]</sup>.</p>
+<h2>References</h2>
+<ol class="references">
+<li id="ref-arifuddin2026sleep">A. Arifuddin. <em>Sleep Consolidation as Spectral Filtering: Woodbury–Tikhonov Resolvent Bounds for Continual Adaptation.</em> Moissanite Labs, 2026. https://www.alphaxiv.org/abs/2612.sleep-consolidation-woodbury-tikhonov-filtering ; code: https://github.com/Moissanite-Labs/interp</li>
+<li id="ref-arifuddin2026value">A. Arifuddin. <em>When a Value Brake Fails to Predict Bit Allocation in Qwen2.5.</em> Moissanite Labs, 2026. https://www.alphaxiv.org/abs/2612.value-brake-bit-allocation-qwen25 ; code: https://github.com/Moissanite-Labs/interp</li>
+<li id="ref-quant_pr205">Moissanite Labs. <em>Tangential–Kronecker clipping for low-bit down projections (pull request 205).</em> 2026. https://github.com/Moissanite-Labs/quant/pull/205</li>
+<li id="ref-quant_pr207">Moissanite Labs. <em>Tangential–Kronecker companion study (pull request 207, commit 698cb122a840).</em> 2026. https://github.com/Moissanite-Labs/quant/pull/207</li>
+<li id="ref-train_pr6">A. Arifuddin. <em>NanoGPT speedrun operator map (pull request 6).</em> Moissanite Labs train, 2026. https://github.com/Moissanite-Labs/train/pull/6</li>
+<li id="ref-modded_nanogpt_2024">K. Jordan, J. Bernstein, B. Rappazzo, B. Vlado, Y. Jiacheng, F. Cesista, B. Koszarsky. <em>modded-nanogpt: Speedrunning the NanoGPT baseline.</em> 2024, commit 4ea6b93. https://github.com/kellerjordan/modded-nanogpt</li>
+<li id="ref-primeintellect_speedrun">Prime Intellect. <em>NanoGPT Speedrun.</em> 2026. https://www.primeintellect.ai/research/nanogpt-speedrun</li>
+<li id="ref-epoch_speedrun">Epoch AI. <em>AI impacts observatory: NanoGPT speedrun record training time.</em> 2026. https://epoch.ai/data/nanogpt-speedrun-record-time</li>
+<li id="ref-zhang2019rmsnorm">B. Zhang, R. Sennrich. <em>Root Mean Square Layer Normalization.</em> arXiv:1910.07467, 2019. https://arxiv.org/abs/1910.07467</li>
+<li id="ref-amari2016infogeom">S. Amari, H. Nguyen. <em>Information Geometry: Methods and Applications.</em> Springer, 2016.</li>
+<li id="ref-sherman1950">J. Sherman, W. Morrison. <em>Adjustments of inverse matrices.</em> Journal of the ACM 1(4), 1950.</li>
+<li id="ref-woodbury1950">M. Woodbury. <em>Converting A + BC into (A⁻¹ − A⁻¹B(I + C⁻¹A⁻¹B)⁻¹C A⁻¹).</em> Stanford Computer Laboratory, WR-160, 1950.</li>
+<li id="ref-frantar2022gptq">E. Frantar, S. Ashkboos, T. Hoefler, D. Alistarh. <em>GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers.</em> ICML 2023. arXiv:2210.17323. https://arxiv.org/abs/2210.17323</li>
+<li id="ref-lin2024awq">J. Lin, W. Tang, H. Milanova, et al. <em>AWQ: Activation-aware Weight Quantization for LLM Compression and Acceleration.</em> MLSys 2024. arXiv:2306.00978. https://arxiv.org/abs/2306.00978</li>
+<li id="ref-xiao2023smoothquant">G. Xiao, J. Lin, W. Tang, H. Milanova, et al. <em>SmoothQuant: Accurate and Efficient Post-Training Quantization for Large Language Models.</em> ICML 2023. arXiv:2211.10438. https://arxiv.org/abs/2211.10438</li>
+<li id="ref-qwen25family2024">Qwen Team. <em>Qwen2.5: A Party of Foundation Models.</em> September 2024. https://qwenlm.github.io/blog/qwen2.5/</li>
+<li id="ref-shazeer2020glu">N. Shazeer. <em>GLU Variants Improve Transformer.</em> arXiv:2002.05202, 2020. https://arxiv.org/abs/2002.05202</li>
+<li id="ref-so2021primer">D. So, M. Chen, Q. V. Le, J. Dean. <em>Primer: Searching for Effective Architectures Across Model Scale.</em> NeurIPS 2021.</li>
+</ol>
+<script src="vendor/katex/katex.min.js"></script>
+<script src="vendor/katex/auto-render.min.js"></script>
+<script>
+document.addEventListener("DOMContentLoaded", function() {
+  renderMathInElement(document.body, {
+    delimiters: [
+      {left: "$$", right: "$$", display: true},
+      {left: "$", right: "$", display: false}
+    ],
+    throwOnError: false
+  });
+});
+</script>
+</body>
+</html>

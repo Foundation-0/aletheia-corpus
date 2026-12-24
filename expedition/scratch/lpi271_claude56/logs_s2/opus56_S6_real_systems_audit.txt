@@ -1,0 +1,19 @@
+I couldn't do the audit: the read of `ext_worker_run.py` was blocked by a permission check. The file is outside this session's working directory, and this non-interactive session can't show you a prompt to approve it. I didn't try to reach it another way, and I have no findings to report because any line numbers or bugs would be invented.
+
+To unblock it, do one of the following and rerun the same task:
+
+1. **Grant the directory for the run:**
+   `claude --add-dir [REDACTED_SECRET:unix_home_path]/.gemini/config/plugins/aletheia-research/scripts -p "<task>"`
+2. **Allow only this file** in `.claude/settings.json` (the leading `//` marks an absolute path):
+   `{"permissions": {"allow": ["Read(/[REDACTED_SECRET:unix_home_path]/.gemini/config/plugins/aletheia-research/scripts/ext_worker_run.py)"]}}`
+3. **Paste the source into the prompt**, with line numbers from `cat -n` so the citations match.
+
+Option 2 is the narrowest grant and keeps the audit read-only.
+
+Once I can read the file, I'll check these areas first (a checklist, not findings):
+
+- **Timeouts:** whether the whole process group is killed or only the direct child, and whether the child is reaped afterward.
+- **Pipes:** whether grandchildren holding stdout or stderr open can hang the script after the kill.
+- **Pool shutdown:** whether leaving the executor blocks on stuck workers after a timeout or Ctrl+C.
+- **Signals:** whether SIGTERM skips cleanup, and whether a child started during shutdown can be missed.
+- **Files:** whether temp files, locks and partial outputs are cleaned up or written atomically on every exit path.

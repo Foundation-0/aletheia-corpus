@@ -1,0 +1,12 @@
+# PPO clipping and generalised advantage estimation
+- https://github.com/Moissanite-Labs/ppo-gae-clip-advantage-certs · public · Apache-2.0 · WEIGHTS=0
+- Remote main `233efefe0eccb8d068aa6387b82dfcb729ca7fdd` matched the clean local checkout and anonymous clone.
+- 12 theorems and 8 counterexamples verified with integers and fractions. All three isolated modes reproduced the certificate bytes and SHA256SUMS.
+- Strict C11 and ASan/UBSan passed. Scalar, AVX2 and AVX-512F differed in 0 of 176,535,552 bits over 65,792 trajectories and 459,728 samples.
+- The rational oracle matched all 659,016 native results on another 4,212 trajectories.
+- Mutations killed were 40/40 Python (20 source, 20 evidence) and 18/18 native (100% overall).
+- Fresh anonymous clone passed `OMP_NUM_THREADS=1 make check` and was removed. Seven-trial CPU-time medians below are in milliseconds for 2,048 repeats of 512 × 8 samples.
+- GAE — scalar 4.391, AVX2 0.636 (6.904×), AVX-512F 0.574 (7.650×).
+- PPO, dual clipping and masks — scalar 20.518, AVX2 4.486 (4.574×), AVX-512F 3.413 (6.012×).
+- Combined — scalar 25.503, AVX2 5.129 (4.972×), AVX-512F 4.070 (6.266×).
+- `aletheia audit-check` PASS locally and in the clone. 0 bare assertions, 0 warnings, 0 __pycache__, 0 leaks and 0 safety findings.

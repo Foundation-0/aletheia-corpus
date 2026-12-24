@@ -1,0 +1,665 @@
+section Src_SD2
+open MeasureTheory Filter Complex
+open scoped BigOperators Real ComplexOrder Matrix
+noncomputable section
+namespace Distinct67
+
+/-! SD-2 certificate, detectors x and x^2: one letter (Fejér hat), one step window, v = (1 - t) - t J. -/
+
+def sd2_L : Fin 1 → Letter := fun _ => hatLetter 1 0
+def sd2_W : Fin 1 → Window := fun _ => stepWindow 1 le_rfl
+def sd2_J (ψ T : ℝ) (s : ℂ) : ℂ := (hatLetter 1 0).eval ψ T s
+def sd2_e1 : Fin 1 →₀ ℕ := Finsupp.single 0 1
+def sd2_v (t : ℝ) : MvPolynomial (Fin 1) ℝ := (1 - t) • (1 : MvPolynomial (Fin 1) ℝ) + (-t) • MvPolynomial.X 0
+def sd2_u (t : ℝ) (c : Fin 3) (ψ T : ℝ) (s : ℂ) : ℂ :=
+  ![lpEval sd2_L ψ T s (sd2_v t), lpEval sd2_L ψ T s (sd2_v t), sd2_J ψ T s + 1] c
+def sd2_zu (t : ℝ) : Fin 3 → ℝ := ![0, 1, t ^ 2]
+def sd2_h (t : ℝ) : Fin 3 → ℝ := ![0, 0, t]
+def sd2_loc : LocM 1 := ⟨1, 1⟩
+def sd2_sF (t : ℝ) : Fin 3 → ℝ := ![(1 - t) ^ 2 - 1, -2 * t * (1 - t), t ^ 2]
+def sd2_MF : Fin 3 → (Fin 1 →₀ ℕ) × (Fin 1 →₀ ℕ) := ![(0, 0), (sd2_e1, 0), (sd2_e1, sd2_e1)]
+def sd2_det : Fin 2 → MarkedMixed.DetectorSpec :=
+  ![MarkedMixed.DetectorSpec.std 1, MarkedMixed.DetectorSpec.std 2]
+def sd2_DM : Matrix (Fin 2) (Fin 2) ℝ := !![13 / 16, 3 / 4; 3 / 4, 3 / 4]
+
+def sd2_dual (t : ℝ) : DualData where
+  nL := 1
+  L := sd2_L
+  ν := 1
+  W := sd2_W
+  K := 2
+  detSpec := sd2_det
+  N := 1
+  v := fun _ => sd2_v t
+  Z0 := 1
+  nu := fun _ => 1
+  u := fun c _ ψ T s => sd2_u t c ψ T s
+  Zu := fun c => Matrix.diagonal fun _ => sd2_zu t c
+  nx := fun _ => 1
+  x := fun _ _ => sd2_loc
+  H := fun c => Matrix.diagonal fun _ => sd2_h t c
+  nF := 3
+  sF := sd2_sF t
+  MF := sd2_MF
+  nR := fun _ => 0
+  e := fun _ k => Fin.elim0 k
+  U := fun _ k => Fin.elim0 k
+  V := fun _ k => Fin.elim0 k
+
+/-! Small evaluations. -/
+
+theorem sd2_u0 (t ψ T : ℝ) (s : ℂ) : sd2_u t 0 ψ T s = lpEval sd2_L ψ T s (sd2_v t) := rfl
+theorem sd2_u1 (t ψ T : ℝ) (s : ℂ) : sd2_u t 1 ψ T s = lpEval sd2_L ψ T s (sd2_v t) := rfl
+theorem sd2_u2 (t ψ T : ℝ) (s : ℂ) : sd2_u t 2 ψ T s = sd2_J ψ T s + 1 := rfl
+theorem sd2_zu0 (t : ℝ) : sd2_zu t 0 = 0 := rfl
+theorem sd2_zu1 (t : ℝ) : sd2_zu t 1 = 1 := rfl
+theorem sd2_zu2 (t : ℝ) : sd2_zu t 2 = t ^ 2 := rfl
+theorem sd2_h0 (t : ℝ) : sd2_h t 0 = 0 := rfl
+theorem sd2_h1 (t : ℝ) : sd2_h t 1 = 0 := rfl
+theorem sd2_h2 (t : ℝ) : sd2_h t 2 = t := rfl
+
+theorem sd2_hat_eq (x : ℝ) : hat 1 0 x = if 0 < x ∧ x ≤ 1 then 1 - x else 0 := by
+  simp [hat]
+
+theorem sd2_hat_reg : (hatLetter 1 0).Regular :=
+  (config_letters_regular 1 le_rfl).2.2.2.2.2.2.2.2 0 le_rfl
+
+theorem sd2_monoLen_e1 : monoLen sd2_L sd2_e1 = 1 := by
+  simp [monoLen, sd2_e1, sd2_L, hatLetter, Letter.len]
+
+theorem sd2_X_len : lpLenLE sd2_L (MvPolynomial.X 0) 1 := by
+  intro m hm
+  rw [MvPolynomial.support_X, Finset.mem_singleton] at hm
+  rw [hm]
+  exact sd2_monoLen_e1.le
+
+theorem sd2_vlen (t : ℝ) : lpLenLE sd2_L (sd2_v t) 1 :=
+  lpLenLE.add' sd2_L (lpLenLE.smul sd2_L (1 - t) (lpLenLE_one sd2_L zero_le_one))
+    (lpLenLE.smul sd2_L (-t) sd2_X_len)
+
+theorem sd2_xlen : lpLenLE sd2_L sd2_loc.prod 1 := by
+  show lpLenLE sd2_L (1 * 1) 1
+  rw [mul_one]
+  exact lpLenLE_one sd2_L zero_le_one
+
+theorem sd2_Flen (i : Fin 3) : monoLen sd2_L (sd2_MF i).1 ≤ 1 ∧ monoLen sd2_L (sd2_MF i).2 ≤ 1 := by
+  fin_cases i <;> simp [sd2_MF, sd2_monoLen_e1, monoLen_zero]
+
+theorem sd2_diag_psd {n : Type*} [Fintype n] [DecidableEq n] (a : ℝ) (ha : 0 ≤ a) :
+    (Matrix.diagonal fun _ : n => a).PosSemidef :=
+  Matrix.posSemidef_diagonal_iff.mpr (fun _ => ha)
+
+theorem sd2_zu_nonneg (t : ℝ) (c : Fin 3) : 0 ≤ sd2_zu t c := by
+  fin_cases c <;> simp [sd2_zu] <;> positivity
+
+theorem sd2_h_nonneg {t : ℝ} (ht : 0 ≤ t) (c : Fin 3) : 0 ≤ sd2_h t c := by
+  fin_cases c <;> simp [sd2_h, ht]
+
+/-! The detector Gram entry at θ = 1/2, from the library's table. -/
+
+theorem sd2_Q_of (a b : Fin 24) (j k : ℕ) (ha : MarkedGram.basis15Spec a = MarkedMixed.DetectorSpec.std j)
+    (hb : MarkedGram.basis15Spec b = MarkedMixed.DetectorSpec.std k) (g : ℚ) (hg : MarkedGram.G15_ref a b = g) :
+    MarkedGram.Q_spec_real (MarkedMixed.DetectorSpec.std j) (MarkedMixed.DetectorSpec.std k) (1 / 2) =
+      MarkedGram.specFactor (MarkedMixed.DetectorSpec.std j) (1 / 2) *
+        MarkedGram.specFactor (MarkedMixed.DetectorSpec.std k) (1 / 2) * ((g : ℚ) : ℝ) := by
+  have h := MarkedGram.Q_spec_real_half_eq_G15 a b
+  rw [ha, hb, MarkedGram.G15_eq_ref, hg] at h
+  exact h
+
+theorem sd2_Q11 :
+    MarkedGram.Q_spec_real (MarkedMixed.DetectorSpec.std 1) (MarkedMixed.DetectorSpec.std 1) (1 / 2) =
+      13 / 16 := by
+  rw [sd2_Q_of 0 0 1 1 (by first | rfl | decide) (by first | rfl | decide) (13 / 64) (by first | rfl | decide)]
+  norm_num [MarkedGram.specFactor]
+
+theorem sd2_Q12 :
+    MarkedGram.Q_spec_real (MarkedMixed.DetectorSpec.std 1) (MarkedMixed.DetectorSpec.std 2) (1 / 2) =
+      3 / 4 := by
+  rw [sd2_Q_of 0 1 1 2 (by first | rfl | decide) (by first | rfl | decide) (3 / 32) (by first | rfl | decide)]
+  norm_num [MarkedGram.specFactor]
+
+theorem sd2_Q21 :
+    MarkedGram.Q_spec_real (MarkedMixed.DetectorSpec.std 2) (MarkedMixed.DetectorSpec.std 1) (1 / 2) =
+      3 / 4 := by
+  rw [sd2_Q_of 1 0 2 1 (by first | rfl | decide) (by first | rfl | decide) (3 / 32) (by first | rfl | decide)]
+  norm_num [MarkedGram.specFactor]
+
+theorem sd2_Q22 :
+    MarkedGram.Q_spec_real (MarkedMixed.DetectorSpec.std 2) (MarkedMixed.DetectorSpec.std 2) (1 / 2) =
+      3 / 4 := by
+  rw [sd2_Q_of 1 1 2 2 (by first | rfl | decide) (by first | rfl | decide) (3 / 64) (by first | rfl | decide)]
+  norm_num [MarkedGram.specFactor]
+
+theorem sd2_DMat_eq (t : ℝ) : (sd2_dual t).DMat (1 / 2) = sd2_DM := by
+  show (Matrix.of fun i l : Fin 2 => MarkedGram.Q_spec_real (sd2_det i) (sd2_det l) (1 / 2)) = sd2_DM
+  ext i j
+  fin_cases i <;> fin_cases j
+  · exact sd2_Q11
+  · exact sd2_Q12
+  · exact sd2_Q21
+  · exact sd2_Q22
+
+theorem sd2_detValid (i : Fin 2) : MarkedGram.specValid (sd2_det i) := by
+  fin_cases i
+  · exact (le_refl 1 : 1 ≤ 1)
+  · exact (by norm_num : 1 ≤ 2)
+
+theorem sd2_wf (t : ℝ) (ht : 0 ≤ t) : (sd2_dual t).WellFormed where
+  letters := fun _ => sd2_hat_reg
+  detValid := fun i => sd2_detValid i
+  DMat_half_unit := by
+    have h : ∀ A : Matrix (Fin 2) (Fin 2) ℝ, A = sd2_DM → IsUnit A.det := by
+      intro A hA
+      rw [hA, isUnit_iff_ne_zero, Matrix.det_fin_two]
+      norm_num [sd2_DM]
+    exact h _ (sd2_DMat_eq t)
+  vlen := fun _ => sd2_vlen t
+  Flen := fun i => sd2_Flen i
+  Ushort := fun _ k => Fin.elim0 k
+  Vshort := fun _ k => Fin.elim0 k
+  xlen := fun _ _ => sd2_xlen
+  Z0psd := Matrix.PosSemidef.one
+  Zupsd := fun c => sd2_diag_psd (sd2_zu t c) (sd2_zu_nonneg t c)
+  Hpsd := fun c => sd2_diag_psd (sd2_h t c) (sd2_h_nonneg ht c)
+
+/-! Pointwise values. -/
+
+theorem sd2_lpEval_v (t ψ T : ℝ) (s : ℂ) :
+    lpEval sd2_L ψ T s (sd2_v t) = ((1 - t : ℝ) : ℂ) - (t : ℂ) * sd2_J ψ T s := by
+  simp [lpEval, sd2_v, sd2_L, sd2_J, Complex.real_smul]
+  ring
+
+theorem sd2_loc_eval (ψ T : ℝ) (s : ℂ) : sd2_loc.eval sd2_L ψ T s = 1 := by
+  simp [sd2_loc, LocM.eval, lpEval]
+
+-- copied from the accepted file (integral_stepG), renamed
+theorem sd2_integral_stepG {w : ℝ} (hw : 0 ≤ w) : ∫ z, stepG w z = (w : ℂ) := by
+  unfold stepG
+  rw [show (1 : ℝ → ℂ) = fun _ => (1 : ℂ) from rfl, MeasureTheory.integral_indicator_const _ measurableSet_Icc,
+    Real.volume_real_Icc, Complex.real_smul, mul_one]
+  congr 1
+  rw [max_eq_left (by linarith)]
+  ring
+
+theorem sd2_cvec (j : Fin 1) : cvec sd2_W j = 1 := by
+  show ∫ z, stepG 1 z = 1
+  rw [sd2_integral_stepG zero_le_one]
+  simp
+
+theorem sd2_Qwin {ψ : ℝ} (hψ : 0 < ψ) (hψ1 : ψ ≤ 1) {T : ℝ} (hT : 1 < T) (s : ℂ) :
+    Qwin sd2_W ψ T 0 0 s = sd2_J ψ T s - ((1 / 2 : ℝ) : ℂ) := by
+  have hg : (sd2_W 0).g = stepG (((1 : ℕ) : ℝ) / ((1 : ℕ) : ℝ)) := by
+    show stepG 1 = _
+    norm_num
+  rw [witness_expand (n := 1) le_rfl sd2_W 0 0 (a := 1) (b := 1) le_rfl le_rfl le_rfl le_rfl hg hg hψ hψ1 hT s]
+  norm_num [sd2_J]
+
+theorem sd2_wordEval_zero (ψ T : ℝ) (s : ℂ) : SPoly.wordEval sd2_L ψ T s 0 = 1 := by
+  simp [SPoly.wordEval, monoWord_zero, Word.eval_zero]
+
+theorem sd2_wordEval_e1 (ψ T : ℝ) (s : ℂ) : SPoly.wordEval sd2_L ψ T s sd2_e1 = sd2_J ψ T s := by
+  rw [SPoly.wordEval, monoWord_eval, sd2_e1, Finsupp.prod_single_index (by simp), pow_one]
+  rfl
+
+theorem sd2_kern_e1 : (monoWord sd2_L sd2_e1).kern = (hatLetter 1 0).kern := by
+  rw [monoWord_kern, sd2_e1, Finsupp.prod_single_index (by simp), pow_one]
+  rfl
+
+theorem sd2_lpKern_v (t : ℝ) :
+    lpKern sd2_L (sd2_v t) = (1 - t) • (1 : Kern) + (-t) • (hatLetter 1 0).kern := by
+  first
+  | (rw [lpKern, sd2_v, map_add, map_smul, map_smul, map_one, MvPolynomial.aeval_X]; rfl)
+  | simp [lpKern, sd2_v, sd2_L]
+
+/-! The class functions of the certificate. -/
+
+theorem sd2_S0 (t ψ T : ℝ) (s : ℂ) :
+    (sd2_dual t).S0 ψ T s = (star (lpEval sd2_L ψ T s (sd2_v t)) * lpEval sd2_L ψ T s (sd2_v t)).re := by
+  show ∑ a : Fin 1, ∑ b : Fin 1, (1 : Matrix (Fin 1) (Fin 1) ℝ) a b *
+    (star (lpEval sd2_L ψ T s (sd2_v t)) * lpEval sd2_L ψ T s (sd2_v t)).re = _
+  simp
+
+theorem sd2_Sc (t : ℝ) (c : Fin 3) (ψ T : ℝ) (s : ℂ) :
+    (sd2_dual t).Sc c ψ T s = sd2_zu t c * (star (sd2_u t c ψ T s) * sd2_u t c ψ T s).re +
+      sd2_h t c * ((-Qwin sd2_W ψ T 0 0 s - star (Qwin sd2_W ψ T 0 0 s) -
+        (classMu c : ℂ) * (cvec sd2_W 0 * star (cvec sd2_W 0))) *
+          sd2_loc.eval sd2_L ψ T s * star (sd2_loc.eval sd2_L ψ T s)).re := by
+  show (∑ i : Fin 1, ∑ l : Fin 1, (Matrix.diagonal fun _ : Fin 1 => sd2_zu t c) i l *
+      (star (sd2_u t c ψ T s) * sd2_u t c ψ T s).re) +
+    locFormQ sd2_W ψ T (classMu c) (Matrix.diagonal fun _ : Fin 1 × Fin 1 => sd2_h t c)
+      (fun _ : Fin 1 => sd2_loc.eval sd2_L ψ T s) s = _
+  simp [locFormQ, Fintype.sum_prod_type, Matrix.diagonal_apply_eq]
+
+theorem sd2_Fval (t ψ T : ℝ) (s : ℂ) :
+    (sd2_dual t).Fval ψ T s = ((1 - t) ^ 2 - 1) + (-2 * t * (1 - t)) * (sd2_J ψ T s * star (1 : ℂ)).re +
+      t ^ 2 * (sd2_J ψ T s * star (sd2_J ψ T s)).re := by
+  show ∑ i : Fin 3, sd2_sF t i * (SPoly.wordEval sd2_L ψ T s (sd2_MF i).1 *
+    star (SPoly.wordEval sd2_L ψ T s (sd2_MF i).2)).re = _
+  rw [Fin.sum_univ_three]
+  simp [sd2_sF, sd2_MF, sd2_wordEval_zero, sd2_wordEval_e1]
+
+theorem sd2_identities (t : ℝ) : (sd2_dual t).Identities := by
+  intro ψ hψ hψ1 T hT z
+  have hR : ∀ c, (sd2_dual t).Rval c ψ T z = 0 := fun c => Finset.sum_eq_zero fun k _ => Fin.elim0 k
+  have hQ : Qwin sd2_W ψ T 0 0 (z : ℂ) = sd2_J ψ T z - ((1 / 2 : ℝ) : ℂ) := sd2_Qwin hψ hψ1.le hT _
+  have hm0 : ((classMu 0 : ℕ) : ℂ) = ((1 : ℝ) : ℂ) := by
+    rw [show classMu 0 = 1 from rfl]; norm_num
+  have hm1 : ((classMu 1 : ℕ) : ℂ) = ((2 : ℝ) : ℂ) := by
+    rw [show classMu 1 = 2 from rfl]; norm_num
+  have hm2 : ((classMu 2 : ℕ) : ℂ) = ((3 : ℝ) : ℂ) := by
+    rw [show classMu 2 = 3 from rfl]; norm_num
+  rw [sd2_S0, sd2_Sc, sd2_Sc, sd2_Sc, sd2_Fval, hR, hR, hR, hQ, sd2_cvec, sd2_loc_eval,
+    sd2_u0, sd2_u1, sd2_u2, sd2_zu0, sd2_zu1, sd2_zu2, sd2_h0, sd2_h1, sd2_h2, hm0, hm1, hm2,
+    sd2_lpEval_v]
+  refine ⟨?_, ?_, ?_⟩ <;>
+  (simp only [Complex.add_re, Complex.add_im, Complex.sub_re, Complex.sub_im, Complex.mul_re,
+      Complex.mul_im, Complex.neg_re, Complex.neg_im, Complex.one_re, Complex.one_im, Complex.ofReal_re,
+      Complex.ofReal_im, Complex.conj_re, Complex.conj_im, Complex.star_def]
+   ring)
+
+/-! Integration helpers. -/
+
+-- copied from the accepted file (Conc, pairing_conc_succ, Delta_conc, finset_fin1), renamed
+def sd2_Conc (K : Kern) (d : ℕ) : Prop := ∀ r, r ≠ d → ∀ u : Fin r → ℝ, K.f r u = 0
+
+theorem sd2_pairing_conc_succ {A C : Kern} {a : ℕ} (hA : sd2_Conc A (a + 1)) (hC : sd2_Conc C a) :
+    pairing A C = -((a.factorial : ℝ)⁻¹ *
+      ∫ w in Set.Ici (0 : Fin (a + 1) → ℝ), (∏ i, w i) * (A.f (a + 1) w * C.f a (Fin.init w))) := by
+  unfold pairing
+  rw [tsum_eq_single a]
+  · have h1 : ∀ u, pairT1 A C a u = 0 := fun u => by
+      unfold pairT1
+      rw [hA a (by omega) u]; ring
+    have h2 : ∀ w, pairT2 A C a w = (∏ i, w i) * (A.f (a + 1) w * C.f a (Fin.init w)) := fun w => by
+      unfold pairT2
+      rw [hC (a + 1) (by omega)]; ring
+    simp only [pairTerm, h1, h2, integral_zero, zero_sub, mul_neg]
+  · intro r hr
+    have h1 : ∀ u, pairT1 A C r u = 0 := fun u => by
+      unfold pairT1
+      rw [hC r hr u]; ring
+    have h2 : ∀ w, pairT2 A C r w = 0 := fun w => by
+      unfold pairT2
+      rw [hC r hr]
+      by_cases hr' : r = a + 1
+      · rw [hC (r + 1) (by omega)]; ring
+      · rw [hA r hr']; ring
+    simp [pairTerm, h1, h2]
+
+theorem sd2_Delta_conc {K : Kern} {d : ℕ} (hK : sd2_Conc K d) (P : Polynomial ℝ) (θ : ℝ) :
+    Delta P θ 1 K = (d.factorial : ℝ)⁻¹ * ∫ u in Set.Ici (0 : Fin d → ℝ), K.f d u * Dd P θ d u := by
+  have hdil : ∀ r (u : Fin r → ℝ), (K.dilate 1).f r u = K.f r u := fun r u => by
+    simp [Kern.dilate]
+  unfold Delta
+  rw [tsum_eq_single d]
+  · simp only [hdil]
+  · intro r hr
+    simp [hdil, hK r hr]
+
+theorem sd2_finset_fin1 (S : Finset (Fin 1)) : S = ∅ ∨ S = Finset.univ := by
+  rcases Finset.eq_empty_or_nonempty S with h | ⟨i, hi⟩
+  · exact Or.inl h
+  · right; ext j
+    simp only [Finset.mem_univ, iff_true]
+    rwa [Subsingleton.elim j i]
+
+theorem sd2_univ_fin1 : (Finset.univ : Finset (Finset (Fin 1))) = {∅, Finset.univ} := by
+  ext S
+  rcases sd2_finset_fin1 S with rfl | rfl <;> simp
+
+theorem sd2_univ_fin0 : (Finset.univ : Finset (Finset (Fin 0))) = {∅} := by
+  ext S
+  simp only [Finset.mem_univ, Finset.mem_singleton, true_iff]
+  exact Finset.eq_empty_of_isEmpty S
+
+theorem sd2_hatk_f1 (w : Fin 1 → ℝ) : (hatLetter 1 0).kern.f 1 w = hat 1 0 (w 0) := rfl
+
+theorem sd2_hatk_conc : sd2_Conc (hatLetter 1 0).kern 1 := by
+  intro r hr u
+  show (Kern.single 1 (fun u => hat 1 0 (u 0))).f r u = 0
+  simp only [Kern.single]
+  rw [dif_neg hr]
+
+theorem sd2_one_conc : sd2_Conc 1 0 := by
+  intro r hr u
+  rw [Kern.one_f, if_neg hr]
+
+theorem sd2_setInt_fin1 (G Hf : ℝ → ℝ) (hG : ∀ x, ¬(0 < x ∧ x ≤ 1) → G x = 0)
+    (hGH : ∀ x, 0 < x → x ≤ 1 → G x = Hf x) :
+    ∫ w in Set.Ici (0 : Fin 1 → ℝ), G (w 0) = ∫ x in (0 : ℝ)..1, Hf x := by
+  rw [← integral_indicator measurableSet_Ici, WPD.MMAux.integral_fin1,
+    intervalIntegral.integral_of_le zero_le_one, ← integral_indicator measurableSet_Ioc]
+  congr 1
+  funext x
+  by_cases hx : 0 < x ∧ x ≤ 1
+  · rw [Set.indicator_of_mem (Set.mem_Ici.mpr (fun _ => hx.1.le) : (fun _ => x : Fin 1 → ℝ) ∈ Set.Ici 0),
+      Set.indicator_of_mem (show x ∈ Set.Ioc (0 : ℝ) 1 from hx)]
+    exact hGH x hx.1 hx.2
+  · rw [Set.indicator_of_notMem (show x ∉ Set.Ioc (0 : ℝ) 1 from hx)]
+    by_cases h0 : (fun _ => x : Fin 1 → ℝ) ∈ Set.Ici (0 : Fin 1 → ℝ)
+    · rw [Set.indicator_of_mem h0]
+      exact hG x hx
+    · rw [Set.indicator_of_notMem h0]
+
+theorem sd2_setInt_fin1_split (G p q : ℝ → ℝ) (hpc : Continuous p) (hqc : Continuous q)
+    (hG : ∀ x, ¬(0 < x ∧ x ≤ 1) → G x = 0)
+    (hp : ∀ x, 0 < x → x ≤ 1 / 2 → G x = p x) (hq : ∀ x, 1 / 2 < x → x ≤ 1 → G x = q x) :
+    ∫ w in Set.Ici (0 : Fin 1 → ℝ), G (w 0) = (∫ x in (0 : ℝ)..1 / 2, p x) + ∫ x in (1 / 2 : ℝ)..1, q x := by
+  have hmem : ∀ x : ℝ, 0 ≤ x → (fun _ => x : Fin 1 → ℝ) ∈ Set.Ici (0 : Fin 1 → ℝ) := fun x hx =>
+    Set.mem_Ici.mpr (fun _ => hx)
+  have hfun : (fun x : ℝ => (Set.Ici (0 : Fin 1 → ℝ)).indicator (fun w => G (w 0)) (fun _ => x)) =
+      fun x => (Set.Ioc (0 : ℝ) (1 / 2)).indicator p x + (Set.Ioc (1 / 2 : ℝ) 1).indicator q x := by
+    funext x
+    by_cases h1 : 0 < x ∧ x ≤ 1 / 2
+    · have h2 : ¬(1 / 2 < x ∧ x ≤ 1) := fun h => by linarith [h.1, h1.2]
+      rw [Set.indicator_of_mem (hmem x h1.1.le), Set.indicator_of_mem (show x ∈ Set.Ioc (0 : ℝ) (1 / 2) from h1),
+        Set.indicator_of_notMem (show x ∉ Set.Ioc (1 / 2 : ℝ) 1 from h2), add_zero]
+      exact hp x h1.1 h1.2
+    · by_cases h2 : 1 / 2 < x ∧ x ≤ 1
+      · rw [Set.indicator_of_mem (hmem x (by linarith [h2.1])),
+          Set.indicator_of_notMem (show x ∉ Set.Ioc (0 : ℝ) (1 / 2) from h1),
+          Set.indicator_of_mem (show x ∈ Set.Ioc (1 / 2 : ℝ) 1 from h2), zero_add]
+        exact hq x h2.1 h2.2
+      · rw [Set.indicator_of_notMem (show x ∉ Set.Ioc (0 : ℝ) (1 / 2) from h1),
+          Set.indicator_of_notMem (show x ∉ Set.Ioc (1 / 2 : ℝ) 1 from h2), add_zero]
+        by_cases h0 : (fun _ => x : Fin 1 → ℝ) ∈ Set.Ici (0 : Fin 1 → ℝ)
+        · rw [Set.indicator_of_mem h0]
+          refine hG x (fun h => ?_)
+          by_cases h' : x ≤ 1 / 2
+          · exact h1 ⟨h.1, h'⟩
+          · exact h2 ⟨lt_of_not_ge h', h.2⟩
+        · rw [Set.indicator_of_notMem h0]
+  rw [← integral_indicator measurableSet_Ici, WPD.MMAux.integral_fin1, hfun,
+    integral_add ((hpc.integrableOn_Icc.mono_set Set.Ioc_subset_Icc_self).integrable_indicator measurableSet_Ioc)
+      ((hqc.integrableOn_Icc.mono_set Set.Ioc_subset_Icc_self).integrable_indicator measurableSet_Ioc),
+    integral_indicator measurableSet_Ioc, integral_indicator measurableSet_Ioc,
+    intervalIntegral.integral_of_le (by norm_num : (0 : ℝ) ≤ 1 / 2),
+    intervalIntegral.integral_of_le (by norm_num : (1 / 2 : ℝ) ≤ 1)]
+
+theorem sd2_poly4 (a b c0 c1 c2 c3 c4 : ℝ) :
+    ∫ x in a..b, (c0 + c1 * x + c2 * x ^ 2 + c3 * x ^ 3 + c4 * x ^ 4) =
+      c0 * (b - a) + c1 * ((b ^ 2 - a ^ 2) / 2) + c2 * ((b ^ 3 - a ^ 3) / 3) + c3 * ((b ^ 4 - a ^ 4) / 4) +
+        c4 * ((b ^ 5 - a ^ 5) / 5) := by
+  have hc : ∀ f : ℝ → ℝ, Continuous f → IntervalIntegrable f volume a b := fun f hf => hf.intervalIntegrable a b
+  rw [intervalIntegral.integral_add (f := fun x => c0 + c1 * x + c2 * x ^ 2 + c3 * x ^ 3)
+      (g := fun x => c4 * x ^ 4) (hc _ (by fun_prop)) (hc _ (by fun_prop)),
+    intervalIntegral.integral_add (f := fun x => c0 + c1 * x + c2 * x ^ 2) (g := fun x => c3 * x ^ 3)
+      (hc _ (by fun_prop)) (hc _ (by fun_prop)),
+    intervalIntegral.integral_add (f := fun x => c0 + c1 * x) (g := fun x => c2 * x ^ 2)
+      (hc _ (by fun_prop)) (hc _ (by fun_prop)),
+    intervalIntegral.integral_add (f := fun _ => c0) (g := fun x => c1 * x)
+      (hc _ (by fun_prop)) (hc _ (by fun_prop)),
+    intervalIntegral.integral_const, intervalIntegral.integral_const_mul, intervalIntegral.integral_const_mul,
+    intervalIntegral.integral_const_mul, intervalIntegral.integral_const_mul, integral_id, integral_pow,
+    integral_pow, integral_pow]
+  simp only [smul_eq_mul]
+  (try push_cast)
+  ring
+
+theorem sd2_int_a : ∫ x in (0 : ℝ)..1, x * (1 - x) = 1 / 6 := by
+  have e : (fun x : ℝ => x * (1 - x)) = fun x => x - x ^ 2 := by
+    funext x; ring
+  rw [e, intervalIntegral.integral_sub (f := fun x : ℝ => x) (g := fun x : ℝ => x ^ 2)
+    (continuous_id.intervalIntegrable 0 1) ((continuous_pow 2).intervalIntegrable 0 1), integral_id, integral_pow]
+  norm_num
+
+theorem sd2_int_b : ∫ x in (0 : ℝ)..1, x * ((1 - x) * (1 - x)) = 1 / 12 := by
+  have e : (fun x : ℝ => x * ((1 - x) * (1 - x))) = fun x => x - 2 * x ^ 2 + x ^ 3 := by
+    funext x; ring
+  rw [e, intervalIntegral.integral_add (f := fun x : ℝ => x - 2 * x ^ 2) (g := fun x : ℝ => x ^ 3)
+      ((continuous_id.sub (continuous_const.mul (continuous_pow 2))).intervalIntegrable 0 1)
+      ((continuous_pow 3).intervalIntegrable 0 1),
+    intervalIntegral.integral_sub (f := fun x : ℝ => x) (g := fun x : ℝ => 2 * x ^ 2)
+      (continuous_id.intervalIntegrable 0 1) ((continuous_const.mul (continuous_pow 2)).intervalIntegrable 0 1),
+    intervalIntegral.integral_const_mul, integral_id, integral_pow, integral_pow]
+  norm_num
+
+/-! The moments of the pairing. -/
+
+theorem sd2_pair_J1 : pairing (hatLetter 1 0).kern 1 = -(1 / 6) := by
+  have hA : sd2_Conc (hatLetter 1 0).kern (0 + 1) := sd2_hatk_conc
+  have e : ∀ w : Fin 1 → ℝ, (∏ i, w i) * ((hatLetter 1 0).kern.f 1 w * (1 : Kern).f 0 (Fin.init w)) =
+      w 0 * hat 1 0 (w 0) := by
+    intro w
+    rw [Kern.one_f, if_pos rfl, mul_one, Fin.prod_univ_one]
+    rfl
+  have hG : ∀ x : ℝ, ¬(0 < x ∧ x ≤ 1) → x * hat 1 0 x = 0 := by
+    intro x hx
+    rw [sd2_hat_eq, if_neg hx, mul_zero]
+  have hGH : ∀ x : ℝ, 0 < x → x ≤ 1 → x * hat 1 0 x = x * (1 - x) := by
+    intro x h0 h1
+    rw [sd2_hat_eq, if_pos ⟨h0, h1⟩]
+  have hI : ∫ w in Set.Ici (0 : Fin 1 → ℝ),
+      (∏ i, w i) * ((hatLetter 1 0).kern.f 1 w * (1 : Kern).f 0 (Fin.init w)) = 1 / 6 := by
+    calc _ = ∫ w in Set.Ici (0 : Fin 1 → ℝ), w 0 * hat 1 0 (w 0) := by
+          congr 1
+          funext w
+          exact e w
+      _ = ∫ x in (0 : ℝ)..1, x * (1 - x) :=
+          sd2_setInt_fin1 (fun x => x * hat 1 0 x) (fun x => x * (1 - x)) hG hGH
+      _ = 1 / 6 := sd2_int_a
+  rw [sd2_pairing_conc_succ (a := 0) hA sd2_one_conc, Nat.factorial_zero, Nat.cast_one, inv_one, one_mul]
+  exact congrArg Neg.neg hI
+
+theorem sd2_pair_JJ : pairing (hatLetter 1 0).kern (hatLetter 1 0).kern = 1 / 12 := by
+  have hG : ∀ x : ℝ, ¬(0 < x ∧ x ≤ 1) → x * (hat 1 0 x * hat 1 0 x) = 0 := by
+    intro x hx
+    rw [sd2_hat_eq, if_neg hx]
+    ring
+  have hGH : ∀ x : ℝ, 0 < x → x ≤ 1 → x * (hat 1 0 x * hat 1 0 x) = x * ((1 - x) * (1 - x)) := by
+    intro x h0 h1
+    rw [sd2_hat_eq, if_pos ⟨h0, h1⟩]
+  calc pairing (hatLetter 1 0).kern (hatLetter 1 0).kern
+      = ((1 : ℕ).factorial : ℝ)⁻¹ *
+          ∫ u in Set.Ici (0 : Fin 1 → ℝ), (∏ i, u i) * (hat 1 0 (u 0) * hat 1 0 (u 0)) :=
+        WPD.XuAux.pairing_single (fun u : Fin 1 → ℝ => hat 1 0 (u 0))
+    _ = ∫ u in Set.Ici (0 : Fin 1 → ℝ), u 0 * (hat 1 0 (u 0) * hat 1 0 (u 0)) := by
+        rw [Nat.factorial_one, Nat.cast_one, inv_one, one_mul]
+        congr 1
+        funext u
+        rw [Fin.prod_univ_one]
+    _ = ∫ x in (0 : ℝ)..1, x * ((1 - x) * (1 - x)) :=
+        sd2_setInt_fin1 (fun x => x * (hat 1 0 x * hat 1 0 x)) (fun x => x * ((1 - x) * (1 - x))) hG hGH
+    _ = 1 / 12 := sd2_int_b
+
+theorem sd2_sigma (t : ℝ) :
+    (sd2_dual t).sigma 1 = ((1 - t) ^ 2 - 1) * 1 + (-2 * t * (1 - t)) * (-(1 / 6)) + t ^ 2 * (1 / 12) := by
+  show ∑ i : Fin 3, sd2_sF t i * pairing ((monoWord sd2_L (sd2_MF i).1).kern.dilate 1)
+    ((monoWord sd2_L (sd2_MF i).2).kern.dilate 1) = _
+  rw [Fin.sum_univ_three]
+  have h0 : (monoWord sd2_L (0 : Fin 1 →₀ ℕ)).kern = 1 := by rw [monoWord_zero, Word.kern_zero]
+  have hs0 : sd2_sF t 0 = (1 - t) ^ 2 - 1 := rfl
+  have hs1 : sd2_sF t 1 = -2 * t * (1 - t) := rfl
+  have hs2 : sd2_sF t 2 = t ^ 2 := rfl
+  have hM0 : sd2_MF 0 = (0, 0) := rfl
+  have hM1 : sd2_MF 1 = (sd2_e1, 0) := rfl
+  have hM2 : sd2_MF 2 = (sd2_e1, sd2_e1) := rfl
+  rw [hs0, hs1, hs2, hM0, hM1, hM2]
+  simp only [h0, sd2_kern_e1, Kern.dilate_one, pairing_one_one, sd2_pair_J1, sd2_pair_JJ]
+
+/-! The detector moments at θ = 1/2, ψ = 1. -/
+
+theorem sd2_hP0 (j : ℕ) (hj : j ≠ 0) : (Polynomial.X ^ j : Polynomial ℝ).eval 0 = 0 := by
+  rw [Polynomial.eval_pow, Polynomial.eval_X, zero_pow hj]
+
+theorem sd2_PtC_lo (j : ℕ) {x : ℝ} (hx : x ≤ 1 / 2) :
+    BCont.PtC (Polynomial.X ^ j) (1 / 2) x = (1 - 2 * x) ^ j := by
+  have e : 1 - x / (1 / 2) = 1 - 2 * x := by ring
+  rw [BCont.PtC, min_eq_left hx, e, Polynomial.eval_pow, Polynomial.eval_X]
+
+theorem sd2_PtC_hi (j : ℕ) (hj : j ≠ 0) {x : ℝ} (hx : 1 / 2 ≤ x) :
+    BCont.PtC (Polynomial.X ^ j) (1 / 2) x = 0 := by
+  have e : 1 - (1 / 2 : ℝ) / (1 / 2) = 0 := by norm_num
+  rw [BCont.PtC, min_eq_right hx, e, Polynomial.eval_pow, Polynomial.eval_X, zero_pow hj]
+
+theorem sd2_PtInt_lo (j : ℕ) {x : ℝ} (hx : x ≤ 1 / 2) :
+    BCont.PtInt (Polynomial.X ^ j) (1 / 2) x = 1 / 2 * ((1 - 2 * x) ^ (j + 1) / ((j : ℝ) + 1)) := by
+  have e : 1 - x / (1 / 2) = 1 - 2 * x := by ring
+  rw [BCont.PtInt, min_eq_left hx, e]
+  simp only [Polynomial.eval_pow, Polynomial.eval_X]
+  rw [integral_pow, zero_pow (Nat.succ_ne_zero j), sub_zero]
+
+theorem sd2_PtInt_hi (j : ℕ) {x : ℝ} (hx : 1 / 2 ≤ x) :
+    BCont.PtInt (Polynomial.X ^ j) (1 / 2) x = 0 := by
+  have e : 1 - (1 / 2 : ℝ) / (1 / 2) = 0 := by norm_num
+  rw [BCont.PtInt, min_eq_right hx, e, intervalIntegral.integral_same, mul_zero]
+
+theorem sd2_DdC0 (P : Polynomial ℝ) (θ : ℝ) :
+    BCont.DdC P θ 0 0 = BCont.PtC P θ 0 * (1 / 2) + BCont.PtInt P θ 0 := by
+  rw [BCont.DdC, sd2_univ_fin0, Finset.sum_singleton]
+  simp
+
+theorem sd2_DdC1 (P : Polynomial ℝ) (θ x : ℝ) :
+    BCont.DdC P θ 1 (fun _ => x) =
+      (BCont.PtC P θ 0 * (1 / 2 - x + x ^ 2 / 2 - x ^ 2) + (1 - x) * BCont.PtInt P θ 0) -
+        (BCont.PtC P θ x * (1 / 2) + BCont.PtInt P θ x) := by
+  rw [BCont.DdC, sd2_univ_fin1,
+    Finset.sum_pair (show (∅ : Finset (Fin 1)) ≠ Finset.univ from (Finset.univ_nonempty (α := Fin 1)).ne_empty.symm)]
+  simp only [Finset.compl_univ, Finset.compl_empty, Finset.sum_empty, Finset.card_empty, Finset.card_univ,
+    Fintype.card_fin]
+  simp <;> ring
+
+theorem sd2_Delta_one (j : ℕ) (hj : j ≠ 0) :
+    Delta (Polynomial.X ^ j) (1 / 2) 1 1 = 1 / 2 + 1 / 2 * (1 / ((j : ℝ) + 1)) := by
+  rw [sd2_Delta_conc sd2_one_conc, Nat.factorial_zero, Nat.cast_one, inv_one, one_mul]
+  have hIci : Set.Ici (0 : Fin 0 → ℝ) = Set.univ := Set.eq_univ_of_forall fun x => fun i => i.elim0
+  rw [hIci, Measure.restrict_univ, WPD.MMAux.integral_fin0, Kern.one_f, if_pos rfl, one_mul,
+    BCont.Dd_eq_DdC (sd2_hP0 j hj) (by norm_num) (fun i => i.elim0), sd2_DdC0,
+    sd2_PtC_lo j (x := 0) (by norm_num), sd2_PtInt_lo j (x := 0) (by norm_num)]
+  simp
+
+theorem sd2_Delta_hat (j : ℕ) (hj : j ≠ 0) (p q : ℝ → ℝ) (hpc : Continuous p) (hqc : Continuous q)
+    (hp : ∀ x, 0 < x → x ≤ 1 / 2 →
+      (1 - x) * ((((1 : ℝ) - 2 * 0) ^ j * (1 / 2 - x + x ^ 2 / 2 - x ^ 2) +
+        (1 - x) * (1 / 2 * ((1 - 2 * 0) ^ (j + 1) / ((j : ℝ) + 1)))) -
+          ((1 - 2 * x) ^ j * (1 / 2) + 1 / 2 * ((1 - 2 * x) ^ (j + 1) / ((j : ℝ) + 1)))) = p x)
+    (hq : ∀ x, 1 / 2 < x → x ≤ 1 →
+      (1 - x) * ((((1 : ℝ) - 2 * 0) ^ j * (1 / 2 - x + x ^ 2 / 2 - x ^ 2) +
+        (1 - x) * (1 / 2 * ((1 - 2 * 0) ^ (j + 1) / ((j : ℝ) + 1)))) - (0 * (1 / 2) + 0)) = q x) :
+    Delta (Polynomial.X ^ j) (1 / 2) 1 (hatLetter 1 0).kern =
+      (∫ x in (0 : ℝ)..1 / 2, p x) + ∫ x in (1 / 2 : ℝ)..1, q x := by
+  rw [sd2_Delta_conc sd2_hatk_conc, Nat.factorial_one, Nat.cast_one, inv_one, one_mul]
+  have e : ∀ w : Fin 1 → ℝ, (hatLetter 1 0).kern.f 1 w * Dd (Polynomial.X ^ j) (1 / 2) 1 w =
+      (fun x => hat 1 0 x * Dd (Polynomial.X ^ j) (1 / 2) 1 (fun _ => x)) (w 0) := by
+    intro w
+    have hw : w = fun _ => w 0 := funext fun i => by rw [Subsingleton.elim i 0]
+    rw [sd2_hatk_f1]
+    show hat 1 0 (w 0) * Dd (Polynomial.X ^ j) (1 / 2) 1 w =
+      hat 1 0 (w 0) * Dd (Polynomial.X ^ j) (1 / 2) 1 (fun _ => w 0)
+    rw [← hw]
+  have hG : ∀ x : ℝ, ¬(0 < x ∧ x ≤ 1) → hat 1 0 x * Dd (Polynomial.X ^ j) (1 / 2) 1 (fun _ => x) = 0 := by
+    intro x hx
+    rw [sd2_hat_eq, if_neg hx, zero_mul]
+  have hp' : ∀ x : ℝ, 0 < x → x ≤ 1 / 2 → hat 1 0 x * Dd (Polynomial.X ^ j) (1 / 2) 1 (fun _ => x) = p x := by
+    intro x h0 h1
+    rw [BCont.Dd_eq_DdC (sd2_hP0 j hj) (by norm_num) (fun _ => h0.le), sd2_DdC1, sd2_hat_eq,
+      if_pos ⟨h0, by linarith⟩, sd2_PtC_lo j (x := 0) (by norm_num), sd2_PtInt_lo j (x := 0) (by norm_num),
+      sd2_PtC_lo j h1, sd2_PtInt_lo j h1]
+    exact hp x h0 h1
+  have hq' : ∀ x : ℝ, 1 / 2 < x → x ≤ 1 → hat 1 0 x * Dd (Polynomial.X ^ j) (1 / 2) 1 (fun _ => x) = q x := by
+    intro x h0 h1
+    rw [BCont.Dd_eq_DdC (sd2_hP0 j hj) (by norm_num) (fun _ => le_of_lt (lt_trans (by norm_num) h0)), sd2_DdC1,
+      sd2_hat_eq,
+      if_pos ⟨by linarith, h1⟩, sd2_PtC_lo j (x := 0) (by norm_num), sd2_PtInt_lo j (x := 0) (by norm_num),
+      sd2_PtC_hi j hj h0.le, sd2_PtInt_hi j h0.le]
+    exact hq x h0 h1
+  calc _ = ∫ w in Set.Ici (0 : Fin 1 → ℝ),
+        (fun x => hat 1 0 x * Dd (Polynomial.X ^ j) (1 / 2) 1 (fun _ => x)) (w 0) :=
+        congrArg (MeasureTheory.integral _) (funext e)
+    _ = _ := sd2_setInt_fin1_split _ p q hpc hqc hG hp' hq'
+
+theorem sd2_Delta_J1 : Delta (Polynomial.X ^ 1) (1 / 2) 1 (hatLetter 1 0).kern = -(1 / 64) := by
+  rw [sd2_Delta_hat 1 one_ne_zero
+    (fun x => 0 + 3 / 4 * x + (-9 / 4) * x ^ 2 + 3 / 2 * x ^ 3 + 0 * x ^ 4)
+    (fun x => 3 / 4 + (-2) * x + 3 / 4 * x ^ 2 + 1 / 2 * x ^ 3 + 0 * x ^ 4)
+    (by fun_prop) (by fun_prop)
+    (fun x _ _ => by push_cast; ring) (fun x _ _ => by push_cast; ring),
+    sd2_poly4, sd2_poly4]
+  norm_num
+
+theorem sd2_Delta_J2 : Delta (Polynomial.X ^ 2) (1 / 2) 1 (hatLetter 1 0).kern = 1 / 180 := by
+  rw [sd2_Delta_hat 2 two_ne_zero
+    (fun x => 0 + 11 / 6 * x + (-19 / 3) * x ^ 2 + 35 / 6 * x ^ 3 + (-4 / 3) * x ^ 4)
+    (fun x => 2 / 3 + (-11 / 6) * x + 2 / 3 * x ^ 2 + 1 / 2 * x ^ 3 + 0 * x ^ 4)
+    (by fun_prop) (by fun_prop)
+    (fun x _ _ => by push_cast; ring) (fun x _ _ => by push_cast; ring),
+    sd2_poly4, sd2_poly4]
+  norm_num
+
+/-! The detector column, the bound. -/
+
+def sd2_delta1 (t : ℝ) : ℝ := (1 - t) * (3 / 4) + (-t) * (-(1 / 64))
+def sd2_delta2 (t : ℝ) : ℝ := (1 - t) * (2 / 3) + (-t) * (1 / 180)
+
+theorem sd2_DeltaSpec_v (t : ℝ) (j : ℕ) (hj : j ≠ 0) :
+    MarkedMixed.DeltaSpec (MarkedMixed.DetectorSpec.std j) (1 / 2) 1 (lpKern sd2_L (sd2_v t)) =
+      (1 - t) * Delta (Polynomial.X ^ j) (1 / 2) 1 1 + (-t) * Delta (Polynomial.X ^ j) (1 / 2) 1 (hatLetter 1 0).kern := by
+  rw [sd2_lpKern_v, DeltaSpec_add_kern (spec := MarkedMixed.DetectorSpec.std j) (Nat.one_le_iff_ne_zero.mpr hj)
+      (by norm_num) one_pos (Kern.regular_one.smul _) ((Letter.kern_regular sd2_hat_reg).smul _),
+    DeltaSpec_smul_kern, DeltaSpec_smul_kern]
+  rfl
+
+theorem sd2_DeltaSpec_v1 (t : ℝ) :
+    MarkedMixed.DeltaSpec (MarkedMixed.DetectorSpec.std 1) (1 / 2) 1 (lpKern sd2_L (sd2_v t)) = sd2_delta1 t := by
+  rw [sd2_DeltaSpec_v t 1 one_ne_zero, sd2_Delta_one 1 one_ne_zero, sd2_Delta_J1, sd2_delta1]
+  push_cast
+  ring
+
+theorem sd2_DeltaSpec_v2 (t : ℝ) :
+    MarkedMixed.DeltaSpec (MarkedMixed.DetectorSpec.std 2) (1 / 2) 1 (lpKern sd2_L (sd2_v t)) = sd2_delta2 t := by
+  rw [sd2_DeltaSpec_v t 2 two_ne_zero, sd2_Delta_one 2 two_ne_zero, sd2_Delta_J2, sd2_delta2]
+  push_cast
+  ring
+
+theorem sd2_DeltaMat_eq (t : ℝ) :
+    (sd2_dual t).DeltaMat (1 / 2) 1 = Matrix.of fun i _ => ![sd2_delta1 t, sd2_delta2 t] i := by
+  show (Matrix.of fun (i : Fin 2) (_ : Fin 1) =>
+    MarkedMixed.DeltaSpec (sd2_det i) (1 / 2) 1 (lpKern sd2_L (sd2_v t))) = _
+  ext i a
+  fin_cases i
+  · exact sd2_DeltaSpec_v1 t
+  · exact sd2_DeltaSpec_v2 t
+
+theorem sd2_trace2 (Δ : Matrix (Fin 2) (Fin 1) ℝ) (D : Matrix (Fin 2) (Fin 2) ℝ) (d1 d2 : ℝ)
+    (hD : D = sd2_DM) (hΔ : Δ = Matrix.of fun i _ => ![d1, d2] i) :
+    Matrix.trace ((1 : Matrix (Fin 1) (Fin 1) ℝ) * (Δᵀ * D⁻¹ * Δ)) =
+      16 * d1 ^ 2 - 32 * d1 * d2 + 52 / 3 * d2 ^ 2 := by
+  have hinv : D⁻¹ = !![16, -16; -16, 52 / 3] := by
+    rw [hD]
+    apply Matrix.inv_eq_left_inv
+    ext i j
+    fin_cases i <;> fin_cases j <;> simp [sd2_DM, Matrix.mul_apply, Fin.sum_univ_two] <;> norm_num
+  rw [hinv, hΔ]
+  simp [Matrix.trace, Matrix.mul_apply, Fin.sum_univ_two] <;> ring
+
+theorem sd2_bound_formula (t : ℝ) :
+    (sd2_dual t).bound = (16 * sd2_delta1 t ^ 2 - 32 * sd2_delta1 t * sd2_delta2 t + 52 / 3 * sd2_delta2 t ^ 2) -
+      (sd2_dual t).sigma 1 := by
+  have hT : Matrix.trace ((sd2_dual t).Z0 * (((sd2_dual t).DeltaMat (1 / 2) 1)ᵀ *
+      ((sd2_dual t).DMat (1 / 2))⁻¹ * (sd2_dual t).DeltaMat (1 / 2) 1)) =
+        16 * sd2_delta1 t ^ 2 - 32 * sd2_delta1 t * sd2_delta2 t + 52 / 3 * sd2_delta2 t ^ 2 := by
+    have h := sd2_trace2 ((sd2_dual t).DeltaMat (1 / 2) 1) ((sd2_dual t).DMat (1 / 2)) (sd2_delta1 t)
+      (sd2_delta2 t) (sd2_DMat_eq t) (sd2_DeltaMat_eq t)
+    exact h
+  have hE : (sd2_dual t).epsR 1 = 0 :=
+    Finset.sum_eq_zero fun c _ => Finset.sum_eq_zero fun k _ => Fin.elim0 k
+  unfold DualData.bound DualData.bfun
+  rw [hT, hE]
+  simp
+
+theorem sd2_bound_eq : (sd2_dual (237840 / 133253)).bound = 130144 / 133253 := by
+  rw [sd2_bound_formula, sd2_sigma, sd2_delta1, sd2_delta2]
+  norm_num
+
+theorem sd2_wf1 : (sd2_dual (237840 / 133253)).WellFormed := sd2_wf _ (by norm_num)
+
+theorem sd2_kappa_le_bound : ((130144 : ℝ) / 133253) ≤ (sd2_dual (237840 / 133253)).bound := by
+  norm_num [sd2_bound_eq]
+theorem bound (hRH : RiemannHypothesis) : DistinctBound ((130144 : ℝ) / 133253) :=
+  (cor63 (inputsM_of_RH hRH) (sd2_dual (237840 / 133253)) sd2_wf1 (sd2_identities (237840 / 133253))).mono
+    sd2_kappa_le_bound
+theorem record (hRH : RiemannHypothesis) : LowDyadic ((130144 : ℝ) / 133253) ∧ LowCumulative ((130144 : ℝ) / 133253) :=
+  record_of_bound hRH (bound hRH)
+end Distinct67
+end
+end Src_SD2

@@ -1,0 +1,696 @@
+thread id: 6b270222-0cb0-83e9-89f5-ba6e16310171
+codex
+I’ll check the cloud runtime and Lean version first, then look for a family with a sharp lower bound that I can prove in `Init` and test independently in Python. I’m using the cloud-environment runtime skill for the setup.
+codex
+The workspace is read-only and Lean isn’t installed. I found the official 4.36.0 release and will try running it from memory so I can check the exact source I’ll paste here.
+codex
+The official Lean 4.36.0 binary now runs in memory and has checked a small `import Init` example. I also found a candidate four-term family for \(5/n\). Its lower bound comes from the first possible integer value of the denominator sum, which may also force a unique optimum.
+codex
+I’m using the convention that denominators may repeat, as in the usual Erdős–Straus equation. The candidate has three equal largest denominators. I’ll prove a bound for arbitrary quadruples and check whether the proof can also separate the optimum from every other representation.
+codex
+I found a stronger result. With \(t\ge h(h+1)\), the proposed optimum is the only sorted representation even if the cap increases by \(h\). I’ll formalize that gap along with the exact minimum.
+codex
+Lean has checked the lower bound on the denominator sum and the equality case when the smallest denominator is at most the proposed one. The remaining case is when all four denominators are larger than that smallest value. I’m checking the inequality that rules it out.
+codex
+The first complete Lean proof passed with warnings treated as errors. Both main theorems report only `propext`, `Classical.choice`, and `Quot.sound`. I’ll now check how far the result extends under scaling and build the independent Python search.
+codex
+The scaled theorem passed Lean too. It covers all four nonzero residue classes modulo 5, with uniqueness through an extra \(h\) whenever \(h(h+1)\le dt\). At \(d=5\), four equal denominators beat the proposed cap. I’ll include that boundary case as a negative control.
+codex
+The independent Python search passed 104 exact minimum and uniqueness checks, 104 altered-witness checks, and 26 cases at \(d=5\). A targeted literature search found related counting results, but I couldn’t establish publication priority for this formula.
+codex
+## Theorem — Sharp four-term \(5/n\) thresholds with a rigidity gap
+
+I obtained an infinite family covering **all four nonzero residue classes modulo 5**, together with a stronger uniqueness theorem.
+
+For integers \(t\ge0\) and \(1\le d\le4\), define
+\[
+\begin{aligned}
+N&=d(5t+4)(15t+11),\\
+X&=d(4t+3)(15t+11),\\
+M&=d(4t+3)(15t+12).
+\end{aligned}
+\]
+
+Allow repeated positive denominators, as in the usual Erdős–Straus formulation. Then
+
+\[
+\boxed{\displaystyle M^{(4)}_5(N)=M}
+\]
+
+where \(M^{(4)}_5(N)\) is the minimum possible largest denominator in a four-term representation of \(5/N\).
+
+**Exact decomposition**
+\[
+\frac5N=\frac1X+\frac1M+\frac1M+\frac1M.
+\]
+
+**Stronger rigidity theorem.** For every integer \(h\ge0\) satisfying \(h(h+1)\le dt\), every sorted representation with largest denominator at most \(M+h\) is exactly \((X,M,M,M)\).
+
+The scale restriction is sharp. At \(d=5\), four equal denominators strictly improve the proposed bound.
+
+| \(t\) | \(d\) | \(N\) | Unique optimal denominators |
+|---:|---:|---:|---|
+| 0 | 1 | 44 | 33, 36, 36, 36 |
+| 1 | 1 | 234 | 182, 189, 189, 189 |
+| 2 | 1 | 574 | 451, 462, 462, 462 |
+| 2 | 3 | 1722 | 1353, 1386, 1386, 1386 |
+
+### Proof idea
+
+Write \(S=x+y+z+w\). Cauchy's inequality gives \(5S\ge16N\). The key arithmetic identity is
+\[
+5(X+3M)=16N+d.
+\]
+Since \(1\le d\le4\), integrality forces \(S\ge X+3M\).
+
+If every denominator is at most \(M\), each must therefore be at least \(X\). For every \(v\in[X,M]\),
+\[
+v+\frac{XM}{v}\le X+M,
+\]
+with equality precisely at the endpoints. Summing and using \(5XM=N(M+3X)\) gives \(S\le X+3M\). Equality forces exactly one \(X\) and three \(M\)'s.
+
+The formal proof strengthens this argument using two additional secant inequalities and explicit positive polynomial certificates to establish the growing rigidity gap.
+
+**Verification completed.** Lean 4.36.0, release commit `611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9`, passed `lean -DwarningAsError=true Four.lean` with zero errors and warnings. All four audited theorems depend exclusively on `[propext, Classical.choice, Quot.sound]`. The read-only cloud workspace required running the official compiler and source from memory.
+
+I derived this result independently. A targeted literature search did not establish historical priority, so absolute publication novelty remains unverified.
+
+## Complete Pure-Init Lean 4.36.0
+
+```lean
+import Init
+
+namespace Four
+
+-- Denominators are sorted. The equation is cleared of fractions.
+def Rep (n x y z w : Nat) : Prop :=
+  0 < x ∧ x ≤ y ∧ y ≤ z ∧ z ≤ w ∧
+  5 * (x*y*z*w) = n * (y*z*w + x*z*w + x*y*w + x*y*z)
+
+private theorem via {a b c d : Nat} (h : a ≤ b) (l : c = a) (r : b = d) :
+    c ≤ d := l.symm ▸ r ▸ h
+
+private theorem squares (a b : Nat) :
+    ∃ g, 2*a*b+g = a*a+b*b ∧ (g = 0 → a = b) := by
+  rcases Nat.le_total a b with h | h
+  · obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le h
+    exact ⟨d*d, by grind only, by simp only [Nat.mul_eq_zero]; omega⟩
+  · obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le h
+    exact ⟨d*d, by grind only, by simp only [Nat.mul_eq_zero]; omega⟩
+
+private theorem sq (a b : Nat) : 2*a*b ≤ a*a+b*b := by
+  obtain ⟨g, eg, _⟩ := squares a b
+  exact Nat.le.intro eg
+
+-- The secant inequality for 1/x after multiplication by x.
+private theorem chord {x L U : Nat} (lo : L ≤ x) (hi : x ≤ U) :
+    x*x + L*U ≤ (L+U)*x := by
+  obtain ⟨a, rfl⟩ := Nat.exists_eq_add_of_le lo
+  obtain ⟨b, rfl⟩ := Nat.exists_eq_add_of_le hi
+  have e : (L+(L+a+b))*(L+a) = (L+a)*(L+a)+L*(L+a+b)+a*b := by grind
+  omega
+
+private theorem pos4 {x y z w : Nat} (hx : 0 < x) (hy : x ≤ y)
+    (hz : y ≤ z) (hw : z ≤ w) : 0 < x*y*z*w :=
+  Nat.mul_pos (Nat.mul_pos (Nat.mul_pos hx (by omega)) (by omega)) (by omega)
+
+-- Sum (5x - 4n)^2 / x over the four denominators.
+private theorem floorSum {n x y z w : Nat} (r : Rep n x y z w) :
+    16*n ≤ 5*(x+y+z+w) := by
+  obtain ⟨hx, hy, hz, hw, e⟩ := r
+  have pos := pos4 hx hy hz hw
+  have h := Nat.add_le_add (Nat.add_le_add
+    (Nat.mul_le_mul_right (y*z*w) (sq (5*x) (4*n)))
+    (Nat.mul_le_mul_right (x*z*w) (sq (5*y) (4*n)))) (Nat.add_le_add
+    (Nat.mul_le_mul_right (x*y*w) (sq (5*z) (4*n)))
+    (Nat.mul_le_mul_right (x*y*z) (sq (5*w) (4*n))))
+  apply Nat.le_of_mul_le_mul_right _ (Nat.mul_pos (by decide : 0 < 5) pos)
+  apply Nat.le_of_add_le_add_right (b := 80*n*(x*y*z*w))
+  exact via h (by grind only) (by grind only)
+
+private theorem sumCap {n x y z w L U : Nat} (r : Rep n x y z w)
+    (a : L ≤ x) (b : w ≤ U) :
+    n*(x+y+z+w) + 5*L*U ≤ 4*n*(L+U) := by
+  obtain ⟨hx, hy, hz, hw, e⟩ := r
+  have h := Nat.add_le_add (Nat.add_le_add
+    (Nat.mul_le_mul_right (y*z*w) (chord a (show x ≤ U by omega)))
+    (Nat.mul_le_mul_right (x*z*w) (chord (show L ≤ y by omega) (show y ≤ U by omega))))
+    (Nat.add_le_add
+    (Nat.mul_le_mul_right (x*y*w) (chord (show L ≤ z by omega) (show z ≤ U by omega)))
+    (Nat.mul_le_mul_right (x*y*z) (chord (show L ≤ w by omega) b)))
+  apply Nat.le_of_mul_le_mul_right _ (pos4 hx hy hz hw)
+  exact via (Nat.mul_le_mul_left n h) (by grind only) (by grind only)
+
+-- Tangency at M forces equality if x ≤ X and the sum is fixed.
+private theorem touch {n x y z w X M : Nat} (r : Rep n x y z w)
+    (hn : 0 < n) (lt : X < M) (idn : 5*X*M = n*(M+3*X))
+    (s : x+y+z+w = X+3*M) (a : x ≤ X) :
+    x = X ∧ y = M ∧ z = M ∧ w = M := by
+  obtain ⟨hx, hy, hz, hw, e⟩ := r
+  obtain ⟨g, gy, hg⟩ := squares y M
+  have h := Nat.add_le_add (Nat.mul_le_mul_right (z*w) (Nat.le_of_eq gy))
+    (Nat.add_le_add (Nat.mul_le_mul_right (y*w) (sq z M))
+      (Nat.mul_le_mul_right (y*z) (sq w M)))
+  have k : n*(6*x*M+M*M)*y+n*x*g ≤ (n*x*(y+z+w)+5*x*M*M)*y := by
+    clear gy hg idn s
+    apply Nat.le_of_mul_le_mul_right _ (Nat.mul_pos (by omega : 0 < z) (by omega : 0 < w))
+    exact via (Nat.add_le_add_right (Nat.mul_le_mul_left (n*x) h) (n*M*M*(y*z*w)))
+      (by grind only) (by grind only)
+  obtain ⟨d, ed⟩ := Nat.exists_eq_add_of_le a
+  obtain ⟨b, eb⟩ := Nat.exists_eq_add_of_le lt
+  have E : (n*(6*x*M+M*M)*y+n*x*g)*X =
+      (n*x*(y+z+w)+5*x*M*M)*y*X + n*x*g*X + n*y*d*(M*(b+1)+X*(b+1+d)) := by
+    clear e h gy hg k
+    grind only
+  have v := Nat.mul_le_mul_right X k
+  have zero : n*x*g*X = 0 ∧ n*y*d*(M*(b+1)+X*(b+1+d)) = 0 := by omega
+  have hp := Nat.mul_pos (by omega : 0 < M) (by omega : 0 < b+1)
+  simp only [Nat.mul_eq_zero] at zero
+  have := hg (by omega)
+  omega
+
+private theorem threeCap {n x y z w L U : Nat} (r : Rep n x y z w)
+    (a : L ≤ y) (b : w ≤ U) (s : y+z+w = L+2*U) :
+    5*U*(x*L) ≤ 2*n*(x*L) + n*U*(x+L) := by
+  obtain ⟨hx, hy, hz, hw, e⟩ := r
+  have h := Nat.add_le_add
+    (Nat.mul_le_mul_right (z*w) (chord a (show y ≤ U by omega)))
+    (Nat.add_le_add
+      (Nat.mul_le_mul_right (y*w) (chord (show L ≤ z by omega) (show z ≤ U by omega)))
+      (Nat.mul_le_mul_right (y*z) (chord (show L ≤ w by omega) b)))
+  apply Nat.le_of_mul_le_mul_right _ (Nat.mul_pos
+    (Nat.mul_pos (by omega : 0 < y) (by omega : 0 < z)) (by omega : 0 < w))
+  apply Nat.le_of_add_le_add_right (b := n*x*(y+z+w)*(y*z*w))
+  exact via (Nat.add_le_add_right (Nat.mul_le_mul_left (n*x) h) (n*L*U*(y*z*w)))
+    (by grind only) (by grind only)
+
+-- A is the lower endpoint for all four terms, B for the other three at x = X+1.
+private theorem isolate {n X M U A B x y z w : Nat}
+    (hn : 0 < n) (lt : X < M) (idn : 5*X*M = n*(M+3*X))
+    (rounding : 16*n ≤ 5*(X+3*M) ∧ 5*(X+3*M) < 16*n+5)
+    (ha : A+3*U = X+3*M) (hb : X+1+B+2*U = X+3*M)
+    (room : X+3*M ≤ 4*B+3) (coef : 2*n ≤ 5*U)
+    (gap : 4*n*(A+U) < n*(X+3*M+1)+5*A*U)
+    (sep : 2*n*((X+1)*B)+n*U*(X+1+B) < 5*U*((X+1)*B))
+    (r : Rep n x y z w) (cap : w ≤ U) :
+    x = X ∧ y = M ∧ z = M ∧ w = M := by
+  have f := floorSum r
+  have r₀ := r
+  obtain ⟨hx, hy, hz, hw, _⟩ := r₀
+  have c := sumCap r (show A ≤ x by omega) cap
+  have s : x+y+z+w = X+3*M := by
+    by_cases l : x+y+z+w ≤ X+3*M
+    · omega
+    · have := Nat.mul_le_mul_left n (show X+3*M+1 ≤ x+y+z+w by omega)
+      omega
+  by_cases l : x ≤ X
+  · exact touch r hn lt idn s l
+  obtain ⟨L, eq⟩ := Nat.exists_eq_add_of_le (show 2*U ≤ y+z+w by omega)
+  have hc := threeCap r (show L ≤ y by omega) cap (by omega)
+  have v : x+L = X+1+B := by omega
+  rw [v] at hc
+  have prod : (X+1)*B ≤ x*L := by
+    have ch := chord (show X+1 ≤ x by omega) (show x ≤ B by omega)
+    apply Nat.le_of_add_le_add_left (a := x*x)
+    exact via ch rfl (by grind only)
+  obtain ⟨d, ed⟩ := Nat.exists_eq_add_of_le prod
+  rw [ed, Nat.mul_add, Nat.mul_add (2*n)] at hc
+  have := Nat.mul_le_mul_right d coef
+  omega
+
+def N (d t : Nat) := d*((5*t+4)*(15*t+11))
+def X (d t : Nat) := d*((4*t+3)*(15*t+11))
+def M (d t : Nat) := d*((4*t+3)*(15*t+12))
+
+private theorem step {d : Nat} (hd : 0 < d) (t : Nat) : X d t < M d t := by
+  apply Nat.mul_lt_mul_of_pos_left _ hd
+  exact Nat.mul_lt_mul_of_pos_left (by omega) (by omega)
+
+theorem witness {d : Nat} (hd : 0 < d) (t : Nat) :
+    Rep (N d t) (X d t) (M d t) (M d t) (M d t) := by
+  refine ⟨Nat.mul_pos hd (Nat.mul_pos (by omega) (by omega)), Nat.le_of_lt (step hd t),
+    Nat.le_refl _, Nat.le_refl _, ?_⟩
+  unfold X N M
+  grind only
+
+private theorem extra {a b : Nat} (p : Nat) (e : a+1+p = b) : a < b :=
+  Nat.lt_of_add_one_le (Nat.le.intro e)
+
+-- b, s, j and u express the two strict polynomial inequalities as sums of naturals.
+theorem rigidity {d t h x y z w : Nat} (hd : 0 < d) (lim : d ≤ 4)
+    (range : h*(h+1) ≤ d*t) (r : Rep (N d t) x y z w) (cap : w ≤ M d t+h) :
+    x = X d t ∧ y = M d t ∧ z = M d t ∧ w = M d t := by
+  obtain ⟨b, eb⟩ := Nat.exists_eq_add_of_le range
+  obtain ⟨s, es⟩ := Nat.exists_eq_add_of_le (show 1 ≤ d by omega)
+  let A := d*(60*t*t+86*t+33)+3*(h*h+b)
+  let B := d*(60*t*t+91*t+35)+2*(h*h+b)+s
+  refine isolate (n := N d t) (A := A) (B := B)
+    (Nat.mul_pos hd (Nat.mul_pos (by omega) (by omega))) (step hd t)
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ r cap
+  all_goals clear r cap
+  · unfold X M N
+    grind only
+  · have e : 5*(X d t+3*M d t) = 16*N d t+d := by
+      unfold X M N
+      grind only
+    omega
+  · unfold A X M
+    grind only
+  · unfold B X M
+    grind only
+  · have u := Nat.le_mul_self h
+    have eq : X d t+3*M d t+4*(h*h+b)+2+3*s = 4*B+3+4*h := by
+      unfold X M B
+      grind only
+    omega
+  · unfold N M
+    exact Nat.le.intro (k := d*(150*t*t+235*t+92)+5*h) (by grind only)
+  · have lt := Nat.mul_le_mul_right t lim
+    have tmp := Nat.le_mul_self h
+    rw [Nat.mul_add, Nat.mul_one] at range
+    obtain ⟨j, ej⟩ := Nat.exists_eq_add_of_le (show h ≤ 2*t by omega)
+    apply extra (d*(15*t*t+30*t*j+54*t+23*j)+43+44*s+15*(b+h))
+    unfold A X M N
+    grind only
+  · obtain ⟨u, eu⟩ := Nat.exists_eq_add_of_le (Nat.le_mul_self t)
+    apply extra (d*((450*b+150*h)*t*t+150*t*(u+s*t*t)+(1390*b+730*h*h+940*h)*t+
+      586*d*t+235*s*t+252*b+78*h+276*s) + s*(10*h*h+5*h)+183+184*s)
+    unfold B X M N
+    grind only
+
+theorem threshold {d : Nat} (hd : 0 < d) (lim : d ≤ 4) (t c : Nat) :
+    (∃ x y z w, Rep (N d t) x y z w ∧ w ≤ c) ↔ M d t ≤ c := by
+  constructor
+  · rintro ⟨x, y, z, w, r, cap⟩
+    by_cases h : w ≤ M d t
+    · have := rigidity hd lim (h := 0) (Nat.zero_le _) r h
+      omega
+    · omega
+  · exact fun h => ⟨_, _, _, _, witness hd t, h⟩
+
+theorem boundary (t : Nat) :
+    ∃ a, Rep (N 5 t) a a a a ∧ a < M 5 t := by
+  let a := 4*((5*t+4)*(15*t+11))
+  refine ⟨a, ⟨Nat.mul_pos (by decide) (Nat.mul_pos (by omega) (by omega)),
+    Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, ?_⟩, ?_⟩
+  · unfold a N
+    grind only
+  · unfold a M
+    exact extra (5*t+3) (by grind only)
+
+#print axioms witness
+#print axioms boundary
+#print axioms threshold
+#print axioms rigidity
+end Four
+```
+
+## Independent exact Python verification
+
+The search enumerates every sorted quadruple under the cap using exact residual-fraction bounds. It uses no theorem-specific obstruction for pruning.
+
+```python
+from fractions import Fraction as F
+from math import isqrt
+
+def check(ok, case):
+    if not ok:
+        raise ValueError(case)
+
+def search(p, q, cap, r=4, lo=1):
+    if r == 1:
+        v, rem = divmod(q, p)
+        if not rem and lo <= v <= cap:
+            yield (v,)
+        return
+    # For the next v, 1/v + (r-1)/cap <= p/q <= r/v.
+    a = p*cap - (r-1)*q
+    if a <= 0:
+        return
+    lo = max(lo, (q*cap+a-1)//a)
+    for v in range(lo, min(cap, r*q//p)+1):
+        for tail in search(p*v-q, q*v, cap, r-1, v):
+            yield (v,) + tail
+
+def value(xs):
+    return sum(F(1, x) for x in xs)
+
+for t in range(26):
+    a = 5*t+4
+    n0 = a*(3*a-1)
+    m0 = 3*a*(4*t+3)
+    for d in range(1, 5):
+        n, m = d*n0, d*m0
+        sol = (m-d*(4*t+3), m, m, m)
+        h = (isqrt(1+4*d*t)-1)//2
+        check(value(sol) == F(5, n), (d,t,"identity"))
+        check(value((*sol[:3], m-1)) != F(5, n), (d,t,"mutation"))
+        check(not any(search(5, n, m-1)), (d,t,"smaller"))
+        check(list(search(5, n, m+h)) == [sol], (d,t,"gap"))
+    v = 4*n0
+    check(v < 5*m0 and list(search(5, 5*n0, v)) == [(v,)*4], (5,t))
+print("104 optima and gaps, 104 mutations, 26 scale-5 controls passed")
+```
+
+**Actual Python output**
+```text
+104 optima and gaps, 104 mutations, 26 scale-5 controls passed
+```
+## Theorem — Sharp four-term \(5/n\) thresholds with a rigidity gap
+
+I obtained an infinite family covering **all four nonzero residue classes modulo 5**, together with a stronger uniqueness theorem.
+
+For integers \(t\ge0\) and \(1\le d\le4\), define
+\[
+\begin{aligned}
+N&=d(5t+4)(15t+11),\\
+X&=d(4t+3)(15t+11),\\
+M&=d(4t+3)(15t+12).
+\end{aligned}
+\]
+
+Allow repeated positive denominators, as in the usual Erdős–Straus formulation. Then
+
+\[
+\boxed{\displaystyle M^{(4)}_5(N)=M}
+\]
+
+where \(M^{(4)}_5(N)\) is the minimum possible largest denominator in a four-term representation of \(5/N\).
+
+**Exact decomposition**
+\[
+\frac5N=\frac1X+\frac1M+\frac1M+\frac1M.
+\]
+
+**Stronger rigidity theorem.** For every integer \(h\ge0\) satisfying \(h(h+1)\le dt\), every sorted representation with largest denominator at most \(M+h\) is exactly \((X,M,M,M)\).
+
+The scale restriction is sharp. At \(d=5\), four equal denominators strictly improve the proposed bound.
+
+| \(t\) | \(d\) | \(N\) | Unique optimal denominators |
+|---:|---:|---:|---|
+| 0 | 1 | 44 | 33, 36, 36, 36 |
+| 1 | 1 | 234 | 182, 189, 189, 189 |
+| 2 | 1 | 574 | 451, 462, 462, 462 |
+| 2 | 3 | 1722 | 1353, 1386, 1386, 1386 |
+
+### Proof idea
+
+Write \(S=x+y+z+w\). Cauchy's inequality gives \(5S\ge16N\). The key arithmetic identity is
+\[
+5(X+3M)=16N+d.
+\]
+Since \(1\le d\le4\), integrality forces \(S\ge X+3M\).
+
+If every denominator is at most \(M\), each must therefore be at least \(X\). For every \(v\in[X,M]\),
+\[
+v+\frac{XM}{v}\le X+M,
+\]
+with equality precisely at the endpoints. Summing and using \(5XM=N(M+3X)\) gives \(S\le X+3M\). Equality forces exactly one \(X\) and three \(M\)'s.
+
+The formal proof strengthens this argument using two additional secant inequalities and explicit positive polynomial certificates to establish the growing rigidity gap.
+
+**Verification completed.** Lean 4.36.0, release commit `611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9`, passed `lean -DwarningAsError=true Four.lean` with zero errors and warnings. All four audited theorems depend exclusively on `[propext, Classical.choice, Quot.sound]`. The read-only cloud workspace required running the official compiler and source from memory.
+
+I derived this result independently. A targeted literature search did not establish historical priority, so absolute publication novelty remains unverified.
+
+## Complete Pure-Init Lean 4.36.0
+
+```lean
+import Init
+
+namespace Four
+
+-- Denominators are sorted. The equation is cleared of fractions.
+def Rep (n x y z w : Nat) : Prop :=
+  0 < x ∧ x ≤ y ∧ y ≤ z ∧ z ≤ w ∧
+  5 * (x*y*z*w) = n * (y*z*w + x*z*w + x*y*w + x*y*z)
+
+private theorem via {a b c d : Nat} (h : a ≤ b) (l : c = a) (r : b = d) :
+    c ≤ d := l.symm ▸ r ▸ h
+
+private theorem squares (a b : Nat) :
+    ∃ g, 2*a*b+g = a*a+b*b ∧ (g = 0 → a = b) := by
+  rcases Nat.le_total a b with h | h
+  · obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le h
+    exact ⟨d*d, by grind only, by simp only [Nat.mul_eq_zero]; omega⟩
+  · obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le h
+    exact ⟨d*d, by grind only, by simp only [Nat.mul_eq_zero]; omega⟩
+
+private theorem sq (a b : Nat) : 2*a*b ≤ a*a+b*b := by
+  obtain ⟨g, eg, _⟩ := squares a b
+  exact Nat.le.intro eg
+
+-- The secant inequality for 1/x after multiplication by x.
+private theorem chord {x L U : Nat} (lo : L ≤ x) (hi : x ≤ U) :
+    x*x + L*U ≤ (L+U)*x := by
+  obtain ⟨a, rfl⟩ := Nat.exists_eq_add_of_le lo
+  obtain ⟨b, rfl⟩ := Nat.exists_eq_add_of_le hi
+  have e : (L+(L+a+b))*(L+a) = (L+a)*(L+a)+L*(L+a+b)+a*b := by grind
+  omega
+
+private theorem pos4 {x y z w : Nat} (hx : 0 < x) (hy : x ≤ y)
+    (hz : y ≤ z) (hw : z ≤ w) : 0 < x*y*z*w :=
+  Nat.mul_pos (Nat.mul_pos (Nat.mul_pos hx (by omega)) (by omega)) (by omega)
+
+-- Sum (5x - 4n)^2 / x over the four denominators.
+private theorem floorSum {n x y z w : Nat} (r : Rep n x y z w) :
+    16*n ≤ 5*(x+y+z+w) := by
+  obtain ⟨hx, hy, hz, hw, e⟩ := r
+  have pos := pos4 hx hy hz hw
+  have h := Nat.add_le_add (Nat.add_le_add
+    (Nat.mul_le_mul_right (y*z*w) (sq (5*x) (4*n)))
+    (Nat.mul_le_mul_right (x*z*w) (sq (5*y) (4*n)))) (Nat.add_le_add
+    (Nat.mul_le_mul_right (x*y*w) (sq (5*z) (4*n)))
+    (Nat.mul_le_mul_right (x*y*z) (sq (5*w) (4*n))))
+  apply Nat.le_of_mul_le_mul_right _ (Nat.mul_pos (by decide : 0 < 5) pos)
+  apply Nat.le_of_add_le_add_right (b := 80*n*(x*y*z*w))
+  exact via h (by grind only) (by grind only)
+
+private theorem sumCap {n x y z w L U : Nat} (r : Rep n x y z w)
+    (a : L ≤ x) (b : w ≤ U) :
+    n*(x+y+z+w) + 5*L*U ≤ 4*n*(L+U) := by
+  obtain ⟨hx, hy, hz, hw, e⟩ := r
+  have h := Nat.add_le_add (Nat.add_le_add
+    (Nat.mul_le_mul_right (y*z*w) (chord a (show x ≤ U by omega)))
+    (Nat.mul_le_mul_right (x*z*w) (chord (show L ≤ y by omega) (show y ≤ U by omega))))
+    (Nat.add_le_add
+    (Nat.mul_le_mul_right (x*y*w) (chord (show L ≤ z by omega) (show z ≤ U by omega)))
+    (Nat.mul_le_mul_right (x*y*z) (chord (show L ≤ w by omega) b)))
+  apply Nat.le_of_mul_le_mul_right _ (pos4 hx hy hz hw)
+  exact via (Nat.mul_le_mul_left n h) (by grind only) (by grind only)
+
+-- Tangency at M forces equality if x ≤ X and the sum is fixed.
+private theorem touch {n x y z w X M : Nat} (r : Rep n x y z w)
+    (hn : 0 < n) (lt : X < M) (idn : 5*X*M = n*(M+3*X))
+    (s : x+y+z+w = X+3*M) (a : x ≤ X) :
+    x = X ∧ y = M ∧ z = M ∧ w = M := by
+  obtain ⟨hx, hy, hz, hw, e⟩ := r
+  obtain ⟨g, gy, hg⟩ := squares y M
+  have h := Nat.add_le_add (Nat.mul_le_mul_right (z*w) (Nat.le_of_eq gy))
+    (Nat.add_le_add (Nat.mul_le_mul_right (y*w) (sq z M))
+      (Nat.mul_le_mul_right (y*z) (sq w M)))
+  have k : n*(6*x*M+M*M)*y+n*x*g ≤ (n*x*(y+z+w)+5*x*M*M)*y := by
+    clear gy hg idn s
+    apply Nat.le_of_mul_le_mul_right _ (Nat.mul_pos (by omega : 0 < z) (by omega : 0 < w))
+    exact via (Nat.add_le_add_right (Nat.mul_le_mul_left (n*x) h) (n*M*M*(y*z*w)))
+      (by grind only) (by grind only)
+  obtain ⟨d, ed⟩ := Nat.exists_eq_add_of_le a
+  obtain ⟨b, eb⟩ := Nat.exists_eq_add_of_le lt
+  have E : (n*(6*x*M+M*M)*y+n*x*g)*X =
+      (n*x*(y+z+w)+5*x*M*M)*y*X + n*x*g*X + n*y*d*(M*(b+1)+X*(b+1+d)) := by
+    clear e h gy hg k
+    grind only
+  have v := Nat.mul_le_mul_right X k
+  have zero : n*x*g*X = 0 ∧ n*y*d*(M*(b+1)+X*(b+1+d)) = 0 := by omega
+  have hp := Nat.mul_pos (by omega : 0 < M) (by omega : 0 < b+1)
+  simp only [Nat.mul_eq_zero] at zero
+  have := hg (by omega)
+  omega
+
+private theorem threeCap {n x y z w L U : Nat} (r : Rep n x y z w)
+    (a : L ≤ y) (b : w ≤ U) (s : y+z+w = L+2*U) :
+    5*U*(x*L) ≤ 2*n*(x*L) + n*U*(x+L) := by
+  obtain ⟨hx, hy, hz, hw, e⟩ := r
+  have h := Nat.add_le_add
+    (Nat.mul_le_mul_right (z*w) (chord a (show y ≤ U by omega)))
+    (Nat.add_le_add
+      (Nat.mul_le_mul_right (y*w) (chord (show L ≤ z by omega) (show z ≤ U by omega)))
+      (Nat.mul_le_mul_right (y*z) (chord (show L ≤ w by omega) b)))
+  apply Nat.le_of_mul_le_mul_right _ (Nat.mul_pos
+    (Nat.mul_pos (by omega : 0 < y) (by omega : 0 < z)) (by omega : 0 < w))
+  apply Nat.le_of_add_le_add_right (b := n*x*(y+z+w)*(y*z*w))
+  exact via (Nat.add_le_add_right (Nat.mul_le_mul_left (n*x) h) (n*L*U*(y*z*w)))
+    (by grind only) (by grind only)
+
+-- A is the lower endpoint for all four terms, B for the other three at x = X+1.
+private theorem isolate {n X M U A B x y z w : Nat}
+    (hn : 0 < n) (lt : X < M) (idn : 5*X*M = n*(M+3*X))
+    (rounding : 16*n ≤ 5*(X+3*M) ∧ 5*(X+3*M) < 16*n+5)
+    (ha : A+3*U = X+3*M) (hb : X+1+B+2*U = X+3*M)
+    (room : X+3*M ≤ 4*B+3) (coef : 2*n ≤ 5*U)
+    (gap : 4*n*(A+U) < n*(X+3*M+1)+5*A*U)
+    (sep : 2*n*((X+1)*B)+n*U*(X+1+B) < 5*U*((X+1)*B))
+    (r : Rep n x y z w) (cap : w ≤ U) :
+    x = X ∧ y = M ∧ z = M ∧ w = M := by
+  have f := floorSum r
+  have r₀ := r
+  obtain ⟨hx, hy, hz, hw, _⟩ := r₀
+  have c := sumCap r (show A ≤ x by omega) cap
+  have s : x+y+z+w = X+3*M := by
+    by_cases l : x+y+z+w ≤ X+3*M
+    · omega
+    · have := Nat.mul_le_mul_left n (show X+3*M+1 ≤ x+y+z+w by omega)
+      omega
+  by_cases l : x ≤ X
+  · exact touch r hn lt idn s l
+  obtain ⟨L, eq⟩ := Nat.exists_eq_add_of_le (show 2*U ≤ y+z+w by omega)
+  have hc := threeCap r (show L ≤ y by omega) cap (by omega)
+  have v : x+L = X+1+B := by omega
+  rw [v] at hc
+  have prod : (X+1)*B ≤ x*L := by
+    have ch := chord (show X+1 ≤ x by omega) (show x ≤ B by omega)
+    apply Nat.le_of_add_le_add_left (a := x*x)
+    exact via ch rfl (by grind only)
+  obtain ⟨d, ed⟩ := Nat.exists_eq_add_of_le prod
+  rw [ed, Nat.mul_add, Nat.mul_add (2*n)] at hc
+  have := Nat.mul_le_mul_right d coef
+  omega
+
+def N (d t : Nat) := d*((5*t+4)*(15*t+11))
+def X (d t : Nat) := d*((4*t+3)*(15*t+11))
+def M (d t : Nat) := d*((4*t+3)*(15*t+12))
+
+private theorem step {d : Nat} (hd : 0 < d) (t : Nat) : X d t < M d t := by
+  apply Nat.mul_lt_mul_of_pos_left _ hd
+  exact Nat.mul_lt_mul_of_pos_left (by omega) (by omega)
+
+theorem witness {d : Nat} (hd : 0 < d) (t : Nat) :
+    Rep (N d t) (X d t) (M d t) (M d t) (M d t) := by
+  refine ⟨Nat.mul_pos hd (Nat.mul_pos (by omega) (by omega)), Nat.le_of_lt (step hd t),
+    Nat.le_refl _, Nat.le_refl _, ?_⟩
+  unfold X N M
+  grind only
+
+private theorem extra {a b : Nat} (p : Nat) (e : a+1+p = b) : a < b :=
+  Nat.lt_of_add_one_le (Nat.le.intro e)
+
+-- b, s, j and u express the two strict polynomial inequalities as sums of naturals.
+theorem rigidity {d t h x y z w : Nat} (hd : 0 < d) (lim : d ≤ 4)
+    (range : h*(h+1) ≤ d*t) (r : Rep (N d t) x y z w) (cap : w ≤ M d t+h) :
+    x = X d t ∧ y = M d t ∧ z = M d t ∧ w = M d t := by
+  obtain ⟨b, eb⟩ := Nat.exists_eq_add_of_le range
+  obtain ⟨s, es⟩ := Nat.exists_eq_add_of_le (show 1 ≤ d by omega)
+  let A := d*(60*t*t+86*t+33)+3*(h*h+b)
+  let B := d*(60*t*t+91*t+35)+2*(h*h+b)+s
+  refine isolate (n := N d t) (A := A) (B := B)
+    (Nat.mul_pos hd (Nat.mul_pos (by omega) (by omega))) (step hd t)
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ r cap
+  all_goals clear r cap
+  · unfold X M N
+    grind only
+  · have e : 5*(X d t+3*M d t) = 16*N d t+d := by
+      unfold X M N
+      grind only
+    omega
+  · unfold A X M
+    grind only
+  · unfold B X M
+    grind only
+  · have u := Nat.le_mul_self h
+    have eq : X d t+3*M d t+4*(h*h+b)+2+3*s = 4*B+3+4*h := by
+      unfold X M B
+      grind only
+    omega
+  · unfold N M
+    exact Nat.le.intro (k := d*(150*t*t+235*t+92)+5*h) (by grind only)
+  · have lt := Nat.mul_le_mul_right t lim
+    have tmp := Nat.le_mul_self h
+    rw [Nat.mul_add, Nat.mul_one] at range
+    obtain ⟨j, ej⟩ := Nat.exists_eq_add_of_le (show h ≤ 2*t by omega)
+    apply extra (d*(15*t*t+30*t*j+54*t+23*j)+43+44*s+15*(b+h))
+    unfold A X M N
+    grind only
+  · obtain ⟨u, eu⟩ := Nat.exists_eq_add_of_le (Nat.le_mul_self t)
+    apply extra (d*((450*b+150*h)*t*t+150*t*(u+s*t*t)+(1390*b+730*h*h+940*h)*t+
+      586*d*t+235*s*t+252*b+78*h+276*s) + s*(10*h*h+5*h)+183+184*s)
+    unfold B X M N
+    grind only
+
+theorem threshold {d : Nat} (hd : 0 < d) (lim : d ≤ 4) (t c : Nat) :
+    (∃ x y z w, Rep (N d t) x y z w ∧ w ≤ c) ↔ M d t ≤ c := by
+  constructor
+  · rintro ⟨x, y, z, w, r, cap⟩
+    by_cases h : w ≤ M d t
+    · have := rigidity hd lim (h := 0) (Nat.zero_le _) r h
+      omega
+    · omega
+  · exact fun h => ⟨_, _, _, _, witness hd t, h⟩
+
+theorem boundary (t : Nat) :
+    ∃ a, Rep (N 5 t) a a a a ∧ a < M 5 t := by
+  let a := 4*((5*t+4)*(15*t+11))
+  refine ⟨a, ⟨Nat.mul_pos (by decide) (Nat.mul_pos (by omega) (by omega)),
+    Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, ?_⟩, ?_⟩
+  · unfold a N
+    grind only
+  · unfold a M
+    exact extra (5*t+3) (by grind only)
+
+#print axioms witness
+#print axioms boundary
+#print axioms threshold
+#print axioms rigidity
+end Four
+```
+
+## Independent exact Python verification
+
+The search enumerates every sorted quadruple under the cap using exact residual-fraction bounds. It uses no theorem-specific obstruction for pruning.
+
+```python
+from fractions import Fraction as F
+from math import isqrt
+
+def check(ok, case):
+    if not ok:
+        raise ValueError(case)
+
+def search(p, q, cap, r=4, lo=1):
+    if r == 1:
+        v, rem = divmod(q, p)
+        if not rem and lo <= v <= cap:
+            yield (v,)
+        return
+    # For the next v, 1/v + (r-1)/cap <= p/q <= r/v.
+    a = p*cap - (r-1)*q
+    if a <= 0:
+        return
+    lo = max(lo, (q*cap+a-1)//a)
+    for v in range(lo, min(cap, r*q//p)+1):
+        for tail in search(p*v-q, q*v, cap, r-1, v):
+            yield (v,) + tail
+
+def value(xs):
+    return sum(F(1, x) for x in xs)
+
+for t in range(26):
+    a = 5*t+4
+    n0 = a*(3*a-1)
+    m0 = 3*a*(4*t+3)
+    for d in range(1, 5):
+        n, m = d*n0, d*m0
+        sol = (m-d*(4*t+3), m, m, m)
+        h = (isqrt(1+4*d*t)-1)//2
+        check(value(sol) == F(5, n), (d,t,"identity"))
+        check(value((*sol[:3], m-1)) != F(5, n), (d,t,"mutation"))
+        check(not any(search(5, n, m-1)), (d,t,"smaller"))
+        check(list(search(5, n, m+h)) == [sol], (d,t,"gap"))
+    v = 4*n0
+    check(v < 5*m0 and list(search(5, 5*n0, v)) == [(v,)*4], (5,t))
+print("104 optima and gaps, 104 mutations, 26 scale-5 controls passed")
+```
+
+**Actual Python output**
+```text
+104 optima and gaps, 104 mutations, 26 scale-5 controls passed
+```

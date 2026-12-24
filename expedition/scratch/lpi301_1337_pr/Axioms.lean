@@ -1,0 +1,7 @@
+import Conjectures.Erdos361OddTarget
+#print axioms Erdos361OddTarget.freimanSparseLemma_holds
+#print axioms Erdos361OddTarget.eventually_eq_evens
+#print axioms Erdos361OddTarget.matijasevick_conjecture_9_4
+#print axioms Erdos361OddTarget.size_formula
+#print axioms Erdos361OddTarget.F_self_of_odd
+#check Erdos361OddTarget.matijasevick_conjecture_9_4

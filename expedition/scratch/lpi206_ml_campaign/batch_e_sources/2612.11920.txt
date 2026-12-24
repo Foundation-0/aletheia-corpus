@@ -1,0 +1,1773 @@
+                                                Remember, but Drop the Clocks: Training-Free Denoising Residuals for
+                                                              Multimodal Diffusion Language Models
+
+                                                    Federico Melis†1         Thomas Bertolani†1,2 Leonardo Zini1 Alberto Compagnoni1,2
+                                                                          Sara Sarto1 Marcella Cornia1 Lorenzo Baraldi1
+                                                                  1                                                             2
+                                                                      University of Modena and Reggio Emilia                        University of Pisa
+                                                                              aimagelab.github.io/DenoisingResiduals
+
+
+
+
+arXiv:2612.11920v1 [cs.CV] 7 Dec 2026
+                                                                  Abstract                                                                          Motivation
+
+                                                                                                                   Denoising steps in isolation              Ours: reuse and correct past states
+                                        Diffusion language models are emerging as a compelling
+                                        alternative to autoregressive models, and their multimodal
+                                        variants now address visual understanding and image gen-
+                                                                                                                                                              ✓
+                                                                                                                                                              ✓
+                                                                                                                    Discards past representations                 Propagate useful information
+                                        eration. At inference time, however, each denoising step
+                                                                                                                    Evidence vanishes between steps               More coherent hidden dynamics
+                                        works in isolation, discarding the continuous representa-
+                                        tions it has just computed. Existing remedies either learn
+                                                                                                                                                Denoising Residuals
+                                        a channel across steps on text-only models, or intervene
+                                        within the current step without reusing past computation.
+                                                                                                                                            1    Temporal Correction
+                                        In this work, we propose Denoising Residuals, a training-                   Attention                                                        Attention
+                                        free mechanism built on a simple principle: keep what the                    Layer                                                            Layer
+                                                                                                                                            2       Residual Addition
+                                        model has computed, drop when it was computed. Denois-
+                                        ing Residuals carries each attention output to the next de-                                                 Denoising Steps
+
+                                        noising step after subtracting the denoising progress it en-                                                           Baseline
+                                                                                                                                                To determine how many clocks can be
+                                        codes. We show that this temporal signal differs between                                                seen, [...] the dark sky. Therefore,
+                                        masked and decoded tokens, and estimate it with one clock                                               there are three clocks visible in
+                                                                                                                                                the image.
+                                        per token state, leaving weights and architecture untouched.
+                                                                                                                                                                Ours
+                                        On five multimodal diffusion models, Denoising Residu-
+                                                                                                                                                To determine how many clocks can be
+                                        als improves mathematical and scientific reasoning by up                       Question
+                                                                                                                                                seen, [...] There are two clocks
+
+
+                                                                                                                                                                                                  ✓
+                                                                                                                                                visible on the building, one on each
+                                        to 7.2 points on average and instruction following for ev-              “How many clocks can            side. Therefore, the answer is two.
+                                                                                                                     be seen?”
+                                        ery model, consistently improves reasoning when decoding
+                                        multiple tokens per step, and can also be applied to image            Figure 1. Overview of Denoising Residuals. Standard diffusion
+                                        generation. Source code will be made publicly available.              inference discards, at every step, the representations it has just
+                                                                                                              computed (top left). Denoising Residuals keeps what the model
+                                        1. Introduction                                                       has computed and drops when it was computed (top right): the at-
+                                                                                                              tention output of the previous step is corrected by subtracting the
+                                        In recent years, autoregressive large language models have            clock of its token state, and then added to the current one (middle).
+                                        set the standard for text generation, and their multimodal
+                                        extensions have brought the same next-token paradigm to               derstanding [26, 56, 63, 66, 67] and unified models that both
+                                        visual understanding and image generation [3, 5, 9, 10, 31,           understand and generate images [1, 27, 28, 50, 61, 62].
+                                        55]. In parallel, diffusion language models have emerged as
+                                        a credible alternative to left-to-right decoding [4, 8, 42, 57,           Yet, at inference time, each denoising step works in iso-
+                                        58, 64, 68]: rather than committing to one token at a time,           lation. A step builds rich continuous representations of im-
+                                        they refine a fully masked response over a sequence of de-            age and response, commits a handful of tokens, and throws
+                                        noising steps, enabling parallel generation and bidirectional         everything else away: the next step restarts from the dis-
+                                        context. The vision community has quickly embraced this               crete sequence alone. This sampling wall [17] (Fig. 1, top)
+                                        paradigm, with multimodal diffusion models for visual un-             – a model that keeps forgetting what it has just computed –
+                                                                                                              is particularly costly in multimodal models, where evidence
+                                          † Equal contribution.                                               gathered from the image at one step, such as an object rec-
+
+
+                                                                                                          1
+ognized but not committed, can vanish at the next step.               omitted reasoning traces, and the same method transfers to
+    Existing approaches have tackled the limitations of dif-          image generation.
+fusion inference along three lines. A first line of work              To sum up, our main contributions are as follows:
+bridges consecutive steps with a continuous pathway, but              • We show that multimodal diffusion language models dis-
+learns it, either by retraining the diffusion model or by at-           card information they have already extracted, losing over
+taching trainable modules to it [16, 17, 59]. Developed for             11% of the objects found during denoising, and that a
+text-only diffusion language models, they would require a               training-free full residual recovers part of it.
+costly training stage for every multimodal backbone. A sec-           • We show that the denoising progress differs between
+ond line keeps the model frozen and intervenes at inference             masked and decoded tokens, so a single clock misrepre-
+time [14, 21, 22], suppressing representation drift, discour-           sents the latter, and introduce state clocks to track it.
+aging premature answers or vetoing unstable token com-                • We introduce Denoising Residuals, which reuses at-
+mitments. These methods, however, act on the current step,              tention outputs across steps after removing their state-
+using at most scalar statistics of past steps such as token             conditioned temporal component, and validate it on mul-
+confidences, and still discard the representations computed             timodal understanding and generation, including reason-
+along the way. Finally, caching methods reuse the hidden                ing, instruction following, and parallel decoding.
+states of earlier steps without training [32, 37, 38], but to
+accelerate inference rather than to improve it.                       2. Related Work
+    In this paper, we show that remembering pays off. Fol-            Multimodal Diffusion Models. Building on discrete diffu-
+lowing the objects that LaViDa [26] names while describing            sion [2, 33, 48, 49], diffusion language models (DLMs) [8,
+an image (Fig. 2), we find that the model routinely forgets           42, 64, 68] have emerged as an alternative to autoregressive
+what it has already found: between 14% and 26% of the                 generation, producing sequences through iterative denois-
+objects proposed at still-masked positions vanish at the fol-         ing rather than left-to-right decoding. Multimodal DLMs
+lowing step, and over 11% of the objects it mentions never            such as LaViDa [26], LLaDA-V [66], and others [56, 63,
+reach the final answer. The model does not fail to see these          69] extend this paradigm to visual question answering, rea-
+objects, it throws them away: a training-free full residual,          soning, and instruction following, while unified architec-
+which carries each attention output to the next step, lowers          tures such as MMaDA [62], LaViDa-O [27], and related
+the loss at every stage and raises final recall.                      approaches [28, 50, 60, 61] support both understanding and
+    Reusing activations, however, has a side effect. Diffu-           visual generation within a shared framework. Despite their
+sion language models silently encode how far denoising has            different objectives and token representations, these mod-
+progressed in their hidden states, through so-called sublimi-         els share the iterative refinement on which our training-free
+nal clocks [47]: a reused activation brings along its original        mechanism operates.
+clock, which may be out of sync with the current one or               Information Preservation Across Denoising Steps. Dis-
+amplify it. We find that, in multimodal diffusion models,             crete diffusion discards continuous information during cat-
+these clocks are not one but two. Masked and decoded to-              egorical sampling, limiting its reuse across denoising steps.
+kens follow distinct temporal trajectories, to the point that         Several works restore a continuous channel across steps
+a single clock fitted on all positions predicts the progress of       by training the model or additional components. Self-
+decoded tokens worse than a constant guess, whereas two               conditioning [7] trains the model to take its previous pre-
+clocks, one per token state, are accurate on both.                    diction as an additional input, while Loopholing [17] ad-
+    Hence our principle: keep what the model has computed,            dresses this sampling wall with a deterministic latent path-
+drop when it was computed. Following it, we propose De-               way, trained through self-conditioning. Residual Context
+noising Residuals, which first corrects the attention output          Diffusion [16] trains a module that converts the representa-
+of the previous denoising step by subtracting the clock that          tions of discarded tokens into contextual residuals for the
+matches its token state and progress, and then adds it to the         next step, and MetaState [59] equips a frozen backbone
+current one (Fig. 1, middle). To the best of our knowledge,           with trainable memory modules. Feature caching instead
+Denoising Residuals is the first method that reuses hidden            reuses intermediate states across steps to accelerate infer-
+representations across denoising steps to improve the infer-          ence, both in image diffusion models [30, 36, 37] and in
+ence of a frozen diffusion model, and it applies without any          DLMs [32, 38], replacing part of the current computation
+training to both visual understanding and image generation.           with features from previous steps. Differently from meth-
+    Experimentally, on five multimodal diffusion models for           ods that learn a continuous channel, we propagate hidden
+understanding and five unified models for generation, De-             states across steps without any training, and, differently
+noising Residuals improves visual reasoning and instruction           from feature caching, we add the activations of the previous
+following, with gains of up to 7.2 points in average reason-          step to the current computation instead of replacing them,
+ing accuracy. It further improves parallel decoding, reduces          so as to improve accuracy rather than speed.
+
+                                                                  2
+Representation Dynamics and Temporal Information.
+                                                                                          60                                                                                  60
+Recent analyses of DLMs study how predictions evolve
+across denoising steps. Time Is a Feature [53] shows that                                 50                                                                                  50
+
+
+
+
+                                                                      Object recall (%)
+correct intermediate predictions are often overwritten dur-
+
+                                                                                                                                                                                   Loss rate (%)
+                                                                                          40                                                                                  40
+ing later refinement, similar instabilities emerge under clas-
+sifier guidance [23], and the answer is often identifiable                                30                                                                                  30
+well before the final step [25]. In multimodal DLMs, MPD-
+                                                                                          20                                                                                  20
+PAC [14] relates the drift of hidden representations to repet-
+itive generation and weak visual grounding, Thinking Dif-                                 10                                                                                  10
+fusion [21] counters premature answers with a position                                             19 16      21 18    24 23       26 19   14 11    20 12     21 15   21 18
+                                                                                          0                                                                                   0
+and step penalty (PSP) and strengthens visual conditioning                                     0           20            40           60           80       100       120
+through visual reasoning guidance (VRG), and ST-Veto [22]                                                                          Denoising step
+vetoes token commitments that are temporally unstable or                                           Baseline           Full Res.        Ever rec.        Final rec.     Loss rate
+
+weakly grounded. At the level of representations, sparse au-           Figure 2. Object mentions are lost during denoising; activation
+toencoders have been used to interpret DLMs [54], and Sub-             reuse recovers part of them. Ever (solid) and final (dashed) recall
+liminal Clocks [47] shows that denoising progress can be               on the left axis; per-bin loss rate (bars) on the right axis. LaViDa
+probed from hidden states and steered in a low-dimensional             without (Baseline) and with (Full Res.) the full residual.
+subspace. Differently from the interventions above, which
+act within a single step, we reuse the representations com-            over the vocabulary for every position i that is still masked,
+puted at previous steps, and rather than steering the tempo-           and proposes the most likely token as
+ral signal, we study it in multimodal DLMs and remove it,                           (t)
+                                                                                                                     
+                                                                                  x̂i = arg max pθ xi | x(t) , v, p .             (1)
+per token state, from the carried activations.                                                                                xi
+
+                                                                       An unmasking policy then selects which proposals to com-
+3. Proposed Method                                                     mit. The selected positions become decoded, while the re-
+Denoising Residuals lets a multimodal diffusion language               maining ones stay masked: their proposals are discarded
+model reuse, at each denoising step, what it has com-                  and recomputed from scratch at the next step. After T steps
+puted at the previous one. Following the principle of keep-            all positions are decoded, yielding the final response x(T ) .
+ing what the model has computed while dropping when it                     Internally, each denoising step is a full forward pass
+was computed, we build it in three stages, after introduc-                                                                        (t)
+                                                                       through the L transformer layers of M. Denoting with hℓ
+ing our notation (Sec. 3.1). We first measure what is lost             the input of the ℓ-th layer fℓ at step t, its output is
+between consecutive steps, and show that a full residual,                                                      
+                                                                                               (t)          (t)
+which directly propagates attention outputs, already recov-                                  hℓ+1 = fℓ hℓ .                      (2)
+ers part of it (Sec. 3.2). We then show that these activa-
+tions also encode the denoising progress at which they were            Hidden representations are propagated across layers, but not
+                                                                                                                          (t)
+computed, and that this temporal signal, which we capture              across denoising steps: no connection carries hℓ to step
+with state clocks, differs between masked and decoded to-              t+1, and consecutive steps communicate only through x(t) .
+kens (Sec. 3.3). Finally, we combine the two findings into             Unified Diffusion Models. Unified diffusion models [27,
+Denoising Residuals, which subtracts the matching state                62] also generate images, represented as sequences of M
+clock from each activation before reusing it (Sec. 3.4). An            visual codes z = (z1 , . . . , zM ). Conditioned on a prompt
+overview of our approach is illustrated in Fig. 3.                     p, the fully masked sequence z(0) is unmasked over T steps,
+                                                                       and an image decoder maps z(T ) to an image.
+3.1. Preliminaries
+                                                                       3.2. Reusing Activations Across Denoising Steps
+Multimodal Diffusion Language Models. We consider
+multimodal diffusion language models M [26, 66], com-                  What Is Lost Between Steps. To quantify what is lost be-
+prising a pre-trained masked diffusion language model [42,             tween steps, we track the objects mentioned in image de-
+48], a vision encoder V, and a projector proj. Given an                scriptions. We use LaViDa [26] to describe 100 test images
+image I, text generation is conditioned on its visual embed-           from GranD [45], whose object annotations serve as refer-
+dings v = proj(V(I)) and a textual prompt p, and pro-                  ence, over 128 denoising steps. At each step t, we build a
+duces a response x = (x1 , . . . , xN ). Generation starts from        complete intermediate description by keeping the decoded
+a fully masked sequence x(0) = (⟨MASK⟩, . . . , ⟨MASK⟩)                tokens and filling every masked position i with its current
+                                                                                   (t)
+and proceeds through T denoising steps, each replacing a               proposal x̂i , revealing also uncommitted objects.
+subset of masked positions with tokens.                                   We compute three metrics, averaged over images. The
+   At each denoising step t, M predicts a distribution pθ              final recall is the fraction of reference objects mentioned in
+
+
+                                                                  3
+           Clocks Trajectories                                                  Denoising Residuals
+          Temporal structure emerges across
+          denoising steps.                                        •••                                                            •••
+                                                                                 State-Clock Correction
+          Masked and decoded tokens follow
+          distinct clocks.
+
+          State-aware correction mitigates                MHA                                                            MHA
+          temporal mismatch.
+
+
+
+
+                                                           FFN                                                           FFN
+                                                                                  Denoising Residuals
+
+
+
+
+                                                                                   Masked         Decoded
+                                                                  •••                                                            •••
+
+        Masked          Decoded              Global                                   Denoising Steps
+
+Figure 3. Denoising Residuals in detail. Left: masked and decoded tokens follow distinct temporal trajectories, which a single global clock
+cannot capture. Right: the attention output computed at the previous denoising step is first corrected by subtracting the clock matching its
+token state (masked or decoded) and denoising progress, and then added to the current attention output, scaled by the residual strength β.
+
+the generated description, and the ever recall at step t the             60.8% and final recall from 51.2% to 53.3%. The hypothe-
+fraction mentioned in at least one intermediate description              sis is confirmed: the activations that standard inference dis-
+up to t: at the last step, their gap counts the objects that the         cards still hold information that later steps can exploit.
+model proposed and lost. The loss rate is the fraction of
+                                                                         3.3. Estimating State Clocks
+object mentions proposed at still-masked positions at step t
+that no longer appear in the same span at step t + 1.                    Temporal Mismatch. The full residual carries the previous
+    As shown in Fig. 2, intermediate predictions are far from            activation as a whole. Previous work has shown that text-
+stable. Without any intervention, between 14% and 26% of                 only diffusion language models encode denoising progress
+the object mentions proposed at masked positions are lost                in their activations through subliminal clocks [47]. If the
+at the following step, depending on the bin of 16 steps. As              same holds in the multimodal setting, adding the previous
+a result, ever recall reaches 57.9% while final recall stops at          activation also introduces its temporal component, reinforc-
+51.2%: more than one in nine of the objects that the model               ing redundant information when both activations belong to
+mentions during denoising never reaches the completed de-                the same denoising stage and potentially introducing a mis-
+scription. These objects are not missed but lost. Further                match when they do not. We therefore estimate and re-
+details are provided in the supplementary material.                      move this temporal component before reuse, investigating
+                                                                         whether a single clock fits all positions or masked and de-
+Full Residual. If these objects are discarded rather than
+                                                                         coded tokens follow different trajectories (Fig. 3, left).
+never extracted, the activations computed at a step should
+still hold the evidence behind them, and carrying these                  Global Clock. We define the denoising progress τ (t) ∈
+activations forward should bring part of the objects back.               [0, 1] as the fraction of response positions that are decoded
+To test this hypothesis, we introduce the full residual, a               at the input of step t, and discretize it into B bins through
+training-free intervention that directly propagates attention            a function b(·). A global clock is a set of reference vectors,
+                                           (t)                           one per layer and progress bin, shared across token states
+outputs across consecutive steps. Let aℓ,i denote the atten-
+                                                                         and obtained by averaging the attention outputs observed
+tion output at layer ℓ, token position i, and denoising step
+                                                                         on a calibration set, as
+t, before its addition to the residual stream. We modify this                                          1 X (t)
+output as                                                                                  µ(b, ℓ) =              aℓ,i ,            (4)
+                      (t)    (t)      (t−1)
+                                                                                                      |Cb |
+                    âℓ,i = aℓ,i + βaℓ,i ,                (3)                                               (i,t)∈Cb
+
+                                                                         where Cb collects the response positions i and steps t of
+where β controls the strength of the propagated activation.
+                                                                         the calibration generations for which b(τ (t) ) = b. To ver-
+The first denoising step is left unchanged. Note that the term
+                                                         (t−1)           ify how well these vectors capture temporal information, we
+carried from step t − 1 is the raw attention output aℓ,i                 use them to predict the denoising progress on a separate val-
+                                             (t−1)
+and not its modified version âℓ,i , so that residuals do not            idation set: given an attention output, we retrieve the nearest
+accumulate recursively across steps.                                     clock vector of the same layer and take the midpoint of its
+   With β = 0.3, the full residual lowers the loss rate in               bin as the predicted progress. We report the mean absolute
+every bin (Fig. 2) and increases ever recall from 57.9% to               error (MAE) against a constant predictor of 50% progress.
+
+
+                                                                     4
+                              (a) Masked tokens                   (b) Decoded tokens             what the model has computed for this sample, and drops
+                                                                                                 the shared component carrying its clock. We verify experi-
+                   40
+
+
+
+
+Progress MAE (%)
+                                                                                                 mentally that the gains vanish when the carried activations
+                   30                                                                            come from another sample or are replaced by noise (further
+                   20
+                                                                                                 details are provided in the supplementary material).
+
+                   10                                                                            4. Experiments
+                   0                                                                             4.1. Experimental Setup
+                        0–7     8–15      16–23      24–31 0–7       8–15    16–23   24–31
+                                                  Layer range                                    Models. For multimodal understanding, we evaluate five
+                                Global clock          State clocks      Constant                 models, covering both understanding-only and unified ar-
+                                                                                                 chitectures: LaViDa [26], LaViDa-Reason [26], LLaDA-
+ Figure 4. A single clock does not fit both token states. MAE
+                                                                                                 V [66], MMaDA-MixCoT [62], and LaViDa-O [27].
+ of the denoising progress predicted from the attention outputs of
+ LaViDa by the nearest clock vector, for (a) masked and (b) de-
+                                                                                                 For image generation, we evaluate five unified models:
+ coded tokens, averaged over groups of eight layers. On decoded                                  MMaDA-Base [62], MMaDA-MixCoT, LaViDa-O, Dynin-
+ tokens, the global clock is worse than the constant 50% predictor                               Omni [20], and Lumina-DiMOO [61]. Each model is used
+ (dashed), while state clocks are the most accurate on both.                                     with its official prompts, decoding strategy, and generation
+                                                                                                 settings, activating its native reasoning where present.
+    Figure 4 reports the results on LaViDa, averaging the er-                                    Benchmarks and Evaluation Protocol. We evaluate
+ rors within four groups of eight consecutive layers. The                                        understanding on mathematical and scientific reasoning
+ global clock is more accurate on masked tokens than on de-                                      benchmarks (MathVision [52], ScienceQA [34] in both the
+ coded ones in all groups: on the former, it improves over                                       explanation-answer (EA) and lecture-explanation-answer
+ the constant predictor in the first three groups, whereas on                                    (LEA) settings, MathVerse [71], and MathVista [35]),
+ the latter its error exceeds that of the constant predictor                                     on general VQA benchmarks evaluated under reasoning
+ throughout. A clock shared by all positions is therefore not                                    prompts (TextVQA [51], VQAv2 [13], DocVQA [40],
+ merely imprecise on decoded tokens, but misleading: the                                         ChartQA [39], and InfoVQA [41]), and on instruction-
+ denoising progress is encoded by two clocks, not one.                                           following benchmarks (MIA-Bench [43], MIA in the tables,
+ State Clocks. To account for this difference, we estimate                                       and MM-IFEval [11]). We use each benchmark prescribed
+ two state clocks µs (b, ℓ), with s ∈ {masked, decoded}, by                                      prompts and, for VQA, the reasoning prompts of LMMs-
+ restricting the average of Eq. 4 to positions in state s, and                                   Eval [70]. Answers are extracted with Qwen3.8 27B [44]
+ select the clock by the observed state of each token. As                                        and scored with the official protocol of each benchmark,
+ shown in Fig. 4, state clocks reduce the progress prediction                                    and the same model acts as judge for instruction follow-
+ error for both populations and across all layer groups, out-                                    ing (further details are provided in the supplementary ma-
+ performing the global clock and the constant predictor.                                         terial). Image generation is evaluated on GenEval 1 [12],
+                                                                                                 GenEval 2 [18], and DPG-Bench [15].
+ 3.4. Denoising Residuals
+                                                                                                 Implementation Details. Unless otherwise stated, the
+ Denoising Residuals combines the two findings (Fig. 3,                                          maximum generation length is 256 tokens for reasoning,
+ right): before adding the attention output of the previous                                      128 for general VQA, and 1024 for instruction following,
+ step to the current one, it subtracts the state clock that                                      with one token decoded per step; block sizes are reported in
+ matches the token state and denoising progress at which that                                    the supplementary. Denoising Residuals is applied at every
+ output was computed. Formally, Eq. 3 becomes                                                    layer, to all response positions for understanding and to the
+                                    (t)        (t)        (t−1)                                  generated visual positions of both the conditional and un-
+                                  âℓ,i = aℓ,i + βãℓ,i          , where
+                                                                                     (5)       conditional branches for generation. We set β = 0.3 for un-
+                                (t−1)  (t−1)
+                              ãℓ,i = aℓ,i − µs(t−1)               b(τ (t−1) ), ℓ                derstanding, selected on M3 CoT [6] as a held-out validation
+                                               i
+                                                                                                 benchmark. For competitors (Sec. 4.3), we use the original
+                          (t−1)
+ where si       ∈ {masked, decoded} denotes the state of                                         hyperparameters reported for the same model, when avail-
+ token position i at the input of step t − 1.                                                    able. For LaViDa, we tune the hyperparameters of ST-Veto,
+ Interpretation. The state clock µs (b, ℓ) is obtained by av-                                    PSP, and PSP+VRG on the M3 CoT validation set. Latency
+ eraging the attention outputs of layer ℓ over calibration po-                                   measured on an NVIDIA A100 GPU with a batch size of 1.
+                                                       (t−1)                                     Further details are provided in the supplementary material.
+ sitions in state s and progress bin b. The residual ãℓ,i in
+ Eq. 5 therefore captures how an activation differs from this                                    Clock Calibration. For each model, the state clocks of
+ average at the same state and stage of denoising, retaining                                     Sec. 3.3 are calibrated with B = 100 bins on the attention
+ input-specific information. Denoising Residuals thus keeps                                      outputs of every layer and step, collected while describing
+
+
+                                                                                             5
+Table 1. Results of Denoising Residuals on mathematical and scientific reasoning, VQA with reasoning prompts, and instruction following
+(IF). For IF, ∆ is computed on the mean of MIA and MM-IFEval.
+                                            Reasoning                                            VQA                               IF
+                          Math     SQA   SQA   Math Math                   Text       Doc Chart Info                               MM-
+ Model         Config                                        Avg   ∆            VQAv2                         Avg    ∆    MIA               ∆
+                          Vision    EA   LEA   Verse Vista                 VQA        VQA QA VQA                                  IFEval
+ LaViDa        Baseline   9.11     59.69 52.50 17.46 24.80 32.71       58.58     64.96   61.68 58.40 35.56 55.83       42.76      24.40
+ [26]          Ours       10.86    64.60 60.04 19.54 32.30 37.47 ∆+4.8 61.50     65.74   66.38 57.20 36.01 57.37 ∆+1.5 47.38      26.99    ∆+3.6
+
+ LaViDa-       Baseline   18.49    56.02 53.35 25.28 40.00 38.63       39.70     50.04   45.53 46.40 26.34 41.60       25.99      17.20
+ Reason [26]   Ours       19.64    68.96 67.58 26.47 46.50 45.83 ∆+7.2 42.38     55.64   48.02 52.00 29.18 45.44 ∆+3.8 29.13      18.53    ∆+2.2
+
+ LLaDA-V       Baseline   19.47    84.18 82.94 25.10 52.60 52.86       68.92     71.08   85.01 74.60 67.27 73.37       46.86      31.43
+ [66]          Ours       18.42    82.90 83.89 25.20 55.50 53.18 ∆+0.3 67.26     70.36   84.07 76.60 65.39 72.74 ∆-0.6 52.28      35.59    ∆+4.8
+
+ MMaDA-      Baseline     10.36    47.79 46.50 15.69 27.20 29.51       10.64     38.56   11.31   9.40   14.44 16.87       35.39   19.53
+ MixCoT [62] Ours         12.76    52.31 52.55 21.73 31.10 34.09 ∆+4.6 10.66     47.40   11.17   9.80   15.30 18.87 ∆+2.0 39.94   20.75    ∆+2.9
+
+ LaViDa-O      Baseline   15.23    84.04 84.04 29.87 55.30 53.69       56.18     67.06   69.69 45.20 43.22 56.27       53.53      29.62
+ [27]          Ours       18.09    83.94 83.79 30.15 53.90 53.97 ∆+0.3 53.92     67.20   71.12 68.00 43.52 60.75 ∆+4.5 59.22      32.41    ∆+4.2
+
+
+
+500 GranD [45] images in understanding, or generating im-                   improves the average reasoning accuracy of all five models
+ages from 500 COCO [29] captions in generation.                             at both rates, with the largest gains on LaViDa (from 27.7
+                                                                            to 34.3 at K = 2 and from 20.5 to 25.7 at K = 4).
+4.2. Results on Multimodal Understanding                                       Moreover, these gains offset much of the accuracy lost
+Reasoning, VQA, and Instruction Following. We first                         with fewer steps. With half the steps, four of the five mod-
+assess whether reusing past computation improves the re-                    els with Denoising Residuals match or surpass their single-
+sponses of multimodal diffusion models on reasoning,                        token baseline of Table 1 (e.g. from 32.7 to 34.3 for LaViDa
+VQA, and instruction-following benchmarks. Results are                      and from 38.6 to 45.8 for LaViDa-Reason), and LaViDa-
+reported in Table 1, where each model is evaluated with and                 Reason and LLaDA-V still exceed it with one quarter of the
+without Denoising Residuals. As shown, Denoising Resid-                     steps. This suggests that the carried information compen-
+uals improves the average reasoning accuracy of all five                    sates in part for fewer refinement iterations, making Denois-
+models, with the largest gains for LaViDa-Reason, LaViDa,                   ing Residuals a natural complement to parallel decoding.
+and MMaDA-MixCoT (from 38.6 to 45.8, from 32.7 to
+37.5, and from 29.5 to 34.1, respectively). Gains on indi-                  4.3. Comparison with Training-Free Methods
+vidual benchmarks are even larger, reaching 14.2 and 12.9                   We compare Denoising Residuals with recent training-free
+points on ScienceQA LEA and EA for LaViDa-Reason, and                       methods that intervene within each denoising step: (i)
+7.5 points on MathVista for LaViDa. Since ScienceQA                         MPD-PAC [14], which suppresses mask-prior components
+LEA requires the longest responses, reuse appears most                      in hidden representations and rescales positional attention,
+beneficial for long chains of reasoning.                                    (ii) PSP [21], which penalizes later positions early in de-
+   The benefits extend to VQA under reasoning prompts,                      coding to discourage premature answers, and its variant
+where Denoising Residuals improves the average accuracy                     PSP+VRG, which adds visual guidance through an extra
+of four of the five models (e.g. from 56.3 to 60.8 for                      image-free forward pass, and (iii) ST-Veto [22], which ve-
+LaViDa-O, from 41.6 to 45.4 for LaViDa-Reason, and from                     toes temporally unstable or weakly grounded token com-
+16.9 to 18.9 for MMaDA-MixCoT).                                             mitments. For a fair comparison, all methods are run
+   Finally, Denoising Residuals improves instruction fol-                   on LaViDa and MMaDA-MixCoT with the same inputs,
+lowing for every model on both benchmarks, with the                         prompts, generation length, and number of tokens per step.
+largest gains on MIA-Bench (e.g. from 53.5 to 59.2 for                          Results are reported in Table 3 in terms of average
+LaViDa-O and from 46.9 to 52.3 for LLaDA-V). This sug-                      reasoning accuracy over the five evaluations of Table 1.
+gests that the information carried across steps also helps the              As shown, Denoising Residuals achieves the best results
+model comply with the requested constraints. Overall, De-                   on MMaDA-MixCoT for all values of K, outperform-
+noising Residuals improves reasoning, VQA, and instruc-                     ing PSP+VRG, the strongest competitor on this model
+tion following without any training.                                        (e.g. 34.1 vs. 30.8 at K = 1 and 33.4 vs. 29.9 at K = 2). On
+Parallel Decoding. Diffusion language models can decode                     LaViDa, Denoising Residuals is the best method at K = 4
+several tokens per step, trading accuracy for speed. We                     and K = 2 (25.7 vs. 24.1 and 34.3 vs. 34.2 for MPD-PAC),
+therefore evaluate Denoising Residuals with K = 2 and                       and the second best at K = 1, where MPD-PAC performs
+K = 4 tokens per step under the same 256-token budget,                      best (38.5 vs. 37.5). Notably, existing interventions strongly
+i.e. with half and one quarter of the denoising steps, and re-              depend on the backbone: MPD-PAC improves LaViDa
+port the results in Table 2. As shown, Denoising Residuals                  but not MMaDA-MixCoT, PSP+VRG improves MMaDA-
+
+
+                                                                       6
+                   Table 2. Results of Denoising Residuals under parallel decoding, with K tokens decoded per step.
+                                              Reasoning: Parallel K = 2                                        Reasoning: Parallel K = 4
+                           Math       SQA       SQA     Math      Math                        Math     SQA       SQA     Math      Math
+  Model         Config                                                    Avg         ∆                                                    Avg      ∆
+                           Vision      EA       LEA     Verse     Vista                       Vision    EA       LEA     Verse     Vista
+  LaViDa        Baseline      6.48    56.27     43.08   12.77     19.70   27.66               2.04     47.55     38.97    3.25     10.80   20.52
+  [26]          Ours          9.18    62.87     52.95   16.85     29.60   34.29     ∆+6.6     3.91     52.55     45.71    7.18     19.30   25.73   ∆+5.2
+
+  LaViDa-       Baseline      18.42   58.50     58.85   25.38     43.20   40.87               14.34    54.83     54.54   21.09     38.40   36.64
+  Reason [26]   Ours          19.41   70.55     67.08   26.50     45.70   45.85     ∆+5.0     17.83    62.27     60.24   24.39     41.70   41.29   ∆+4.6
+
+  LLaDA-V       Baseline      17.76   82.85     83.04   24.19     54.50   52.47               14.54    83.14     83.34   24.70     55.30   52.20
+  [66]          Ours          18.03   83.84     82.50   25.13     55.10   52.92     ∆+0.5     17.43    82.70     84.58   25.91     54.90   53.11   ∆+0.9
+
+  MMaDA-        Baseline      9.80    47.25     44.27   16.09     28.20   29.12               7.83     38.08     37.58   14.04     22.10   23.92
+  MixCoT [62]   Ours          12.40   51.61     51.91   20.28     30.80   33.40     ∆+4.3     9.80     43.38     41.40   16.83     26.90   27.66   ∆+3.7
+
+  LaViDa-O      Baseline      15.76   82.10     80.47   27.99     52.70   51.80               13.88    73.67     73.72   26.50     47.70   47.10
+  [27]          Ours          17.60   83.79     82.75   29.26     52.40   53.16     ∆+1.4     15.23    79.52     80.32   28.91     50.50   50.90   ∆+3.8
+
+
+Table 3. Comparison with training-free decoding methods under                   Table 4. Results of Denoising Residuals on image generation with
+single-token and parallel decoding. ∆ is the average gain over the              β = 0.1. For GenEval 2 we report the geometric mean, and DPG
+baseline across the three values of K. Best results are in bold,                denotes DPG-Bench.
+second best underlined, and † marks the additional image-free for-
+                                                                                  Model          Config     GenEval 1 GenEval 2 DPG          Avg     ∆
+ward pass of PSP+VRG.
+                                                                                  MMaDA-         Baseline      52.13       11.08      69.87 44.36
+                      LaViDa [26]              MMaDA-MixCoT [62]                  Base [62]      Ours          52.74       12.33      70.83 45.30 ∆+0.9
+Method          K=1 K=2 K=4            ∆      K=1 K=2 K=4           ∆             MMaDA-      Baseline         51.60       11.85      69.88 44.44
+Baseline        32.71 27.66 20.52      –      29.51 29.12 23.92      –            MixCoT [62] Ours             53.37       12.84      71.07 45.76 ∆+1.3
+ST-Veto [22] 32.61    27.47    20.76 ∆-0.0 29.61    28.81   24.63 ∆+0.2           LaViDa-O       Baseline      82.09       29.11      83.18 64.79
+PSP [21]     33.76    27.81    20.73 ∆+0.5 29.49    28.59   24.36 ∆-0.0           [27]           Ours          81.03       29.67      82.93 64.54 ∆-0.3
+          †
+PSP+VRG [21] 20.86    15.00    10.26 ∆-11.6 30.75   29.88   27.01 ∆+1.7
+MPD-PAC [14] 38.48    34.20    24.11 ∆+5.3 29.62    28.59   23.26 ∆-0.4           Dynin-         Baseline      81.86       12.15      85.05 59.69
+                                                                                  Omni [20]      Ours          84.42       13.47      84.89 60.93 ∆+1.2
+Full Residual   35.95 30.55 22.80 ∆+2.8 32.61 31.04 26.58 ∆+2.6
+Ours            37.47 34.29 25.73 ∆+5.5 34.09 33.40 27.66 ∆+4.2                   Lumina-    Baseline          86.41       31.14      83.53 67.03
+                                                                                  DiMOO [61] Ours              86.98       31.92      83.42 67.44 ∆+0.4
+
+MixCoT but severely degrades LaViDa (e.g. from 32.7 to
+20.9 at K = 1), and PSP and ST-Veto remain close to the                         LaViDa-O is the only model whose average decreases (from
+baseline on both models. In contrast, Denoising Residuals                       64.8 to 64.5), mainly on GenEval 1 and on DPG-Bench.
+improves over the baseline in all six settings and yields the                   Overall, these results show that cross-step activation reuse
+highest average gain on both models, without any additional                     transfers to visual-token generation, although its benefits
+forward pass. This suggests that reusing past computation                       depend on the architecture.
+addresses a limitation shared by diffusion backbones, rather
+                                                                                4.5. Ablation Studies and Analyses
+than a failure specific to a single model.
+                                                                                To evaluate each design choice, we run ablation studies on
+4.4. Results on Image Generation                                                LaViDa and MMaDA-MixCoT. Results are summarized in
+We further evaluate whether Denoising Residuals transfers                       Table 5, where we vary (i) the correction of carried activa-
+to image generation, where it carries the attention outputs                     tions, (ii) the intervention site, (iii) the token scope, and (iv)
+of generated visual tokens across steps. Results are re-                        the residual strength β.
+ported in Table 4. In this setting, Denoising Residuals im-                     Effectiveness of State Clocks. As shown, propagating at-
+proves the average score of four of the five unified models,                    tention outputs without correction (Full Residual) already
+with the largest gains for MMaDA-MixCoT (from 44.4 to                           improves all benchmark scores over the baseline (e.g. from
+45.8), Dynin-Omni (from 59.7 to 60.9), and MMaDA-Base                           32.7 to 36.0 on LaViDa and from 29.5 to 32.6 on MMaDA-
+(from 44.4 to 45.3). Both MMaDA variants improve on                             MixCoT), confirming that past activations carry useful in-
+all three benchmarks, and Dynin-Omni gains 2.6 points on                        formation. Subtracting a global clock further increases the
+GenEval 1. Improvements are most consistent on GenEval,                         average scores (36.7 and 33.3), but pooling masked and de-
+where four models gain on GenEval 1 and all five gain on                        coded tokens yields only a coarse estimate of their temporal
+GenEval 2, suggesting that reusing past computation espe-                       component. Conditioning the clock on the token state gives
+cially benefits compositional generation. On DPG-Bench,                         the best results on both models (37.5 and 34.1) and outper-
+gains are limited to the two MMaDA variants, while the                          forms uncorrected propagation on all ten benchmark scores,
+other models show small decreases of at most 0.25 points.                       underscoring the need to remove the temporal information
+
+
+                                                                          7
+Table 5. Ablation of Denoising Residuals on LaViDa and MMaDA-MixCoT; best results per group in bold, final configuration highlighted.
+                                                  LaViDa [26]                                                                         MMaDA-MixCoT [62]
+                             Math     SQA     SQA     Math      Math                                            Math      SQA         SQA        Math         Math
+  Ablation   Config                                                     Avg                         ∆                                                                      Avg           ∆
+                             Vision    EA     LEA     Verse     Vista                                           Vision     EA         LEA        Verse        Vista
+  Baseline                   9.11     59.69   52.50   17.46     24.80   32.71                                   10.36     47.79       46.50      15.69        27.20      29.51
+             Full Residual   10.07    64.35   57.36   19.26     28.70   35.95          ∆+3.2                    11.48     51.17       50.37      19.01        31.00      32.61          ∆+3.1
+  Method     Global Clock    10.20    65.54   58.75   18.96     30.00   36.69          ∆+4.0                    11.78     51.41       50.52      20.48        32.30      33.30          ∆+3.8
+             State Clocks    10.86    64.60   60.04   19.54     32.30   37.47          ∆+4.8                    12.76     52.31       52.55      21.73        31.10      34.09          ∆+4.6
+
+             β = 0.1         9.44     62.27   59.59   19.09     28.80   35.84          ∆+3.1                    11.68     51.31       49.78      18.55        32.20      32.70          ∆+3.2
+             β = 0.2         9.87     64.20   60.24   19.62     31.80   37.15          ∆+4.4                    11.64     52.90       52.31      20.66        31.50      33.80          ∆+4.3
+     β
+             β = 0.3         10.86    64.60   60.04   19.54     32.30   37.47          ∆+4.8                    12.76     52.31       52.55      21.73        31.10      34.09          ∆+4.6
+             β = 0.5         9.34     66.48   59.35   19.47     31.60   37.25          ∆+4.5                    12.04     49.08       48.49      20.10        32.10      32.36          ∆+2.9
+
+             MLP             9.41     54.83   47.30   17.84     27.90   31.46           ∆-1.3                    8.49     44.32       44.52      17.01        27.70      28.41          ∆-1.1
+    Site
+             Attention       10.86    64.60   60.04   19.54     32.30   37.47          ∆+4.8                    12.76     52.31       52.55      21.73        31.10      34.09          ∆+4.6
+
+             Masked          9.61     65.00   58.65   17.94     31.50   36.54          ∆+3.8                    12.63     51.71       51.46      21.29        32.80      33.98          ∆+4.5
+   Tokens    Decoded         9.90     60.24   54.09   17.94     27.60   33.95          ∆+1.2                     9.31     46.50       45.81      15.03        29.00      29.13          ∆-0.4
+             All             10.86    64.60   60.04   19.54     32.30   37.47          ∆+4.8                    12.76     52.31       52.55      21.73        31.10      34.09          ∆+4.6
+
+
+
+of past activations according to the token state.                                                                        LaViDa                             MMaDA-MixCoT
+
+                                                                                                                         33.7%                  12        11.3%
+
+
+
+
+                                                                                Answer w/o reasoning (%)
+Intervention Site and Token Scope. Moving the interven-
+tion from the attention outputs to the MLP outputs reverses                                                30
+                                                                                                                23.1%
+its effect, lowering the average score below the baseline                                                                                        8
+                                                                                                                                                                    6.7%
+                                                                                                                                  19.5%
+(e.g. from 32.7 to 31.5 on LaViDa and from 29.5 to 28.4                                                                                                                          5.6%
+                                                                                                           15
+on MMaDA-MixCoT), while intervening on attention out-                                                                                            4
+puts lets the following MLP process and refine the carried
+information. As for the token scope, restricting Denoising
+                                                                                                           0                                     0
+Residuals to decoded positions yields limited or no gains
+                                                                                                                           Baseline           Full Res.           Ours
+(34.0 and 29.1), whereas restricting it to masked positions
+recovers most of the improvement (36.5 and 34.0). Apply-                      Figure 5. Denoising Residuals reduces reasoning omission. Re-
+ing it to all response positions gives the best results on both               sponses giving an answer without the requested reasoning (%).
+models, although the margin over masked positions is small
+on MMaDA-MixCoT. This suggests that decoded tokens,                           dicating that reusing past computation better promotes ex-
+whose identities do not change, still propagate the carried                   plicit reasoning once its temporal component is removed.
+information to the other positions through attention.
+                                                                              Computational Cost. Finally, these benefits come at a lim-
+Varying the Residual Strength. Both models improve
+                                                                              ited cost: the additional latency is 3.4 ms per denoising step
+over their baselines for all tested values of β (averaging 35.8
+                                                                              for both LaViDa and MMaDA-MixCoT (8.9% and 2.5% of
+to 37.5 on LaViDa and 32.4 to 34.1 on MMaDA-MixCoT),
+                                                                              the per-sample inference time, respectively), and the mem-
+showing that the benefits of cross-step propagation are not
+                                                                              ory overhead remains below 1%. Unlike PSP+VRG [21],
+tied to a specific coefficient. The highest value, β = 0.5,
+                                                                              Denoising Residuals requires no additional forward pass,
+reduces the gain on MMaDA-MixCoT (32.4 vs. 34.1), sug-
+                                                                              making it a practical drop-in improvement.
+gesting that an excessive reliance on carried activations lim-
+its the benefit of the intervention. Overall, β = 0.3 provides
+the best results on both models, consistently with the value                  5. Conclusion
+selected on M3 CoT (Sec. 4.1).                                                We presented Denoising Residuals, a training-free mecha-
+Reasoning Omission. Diffusion language models can ter-                        nism that lets multimodal diffusion language models reuse
+minate prematurely or omit the requested reasoning [19,                       their own past computation. We showed that these models
+65]. We measure this failure on a held-out subset of the Sci-                 discard information they have already extracted, and that
+enceQA validation split [34], using Qwen3.8 27B as judge                      the carried activations also implicitly encode the denois-
+to identify responses that contain a final answer but no rea-                 ing progress, differently for masked and decoded tokens.
+soning (further details are provided in the supplementary                     By preserving past computation while filtering out its tem-
+material). As shown in Fig. 5, Denoising Residuals reduces                    poral component, Denoising Residuals improves reasoning
+this failure rate on both models, from 23.1% to 19.5% for                     and instruction following across five models, delivers sub-
+LaViDa and from 11.3% to 5.6% for MMaDA-MixCoT. In                            stantial gains under parallel decoding, and extends to image
+contrast, the full residual raises it to 33.7% on LaViDa, in-                 generation, without training or architectural changes.
+
+
+                                                                        8
+Acknowledgments                                                            Dahua Lin, and Jiaqi Wang. MM-IFEngine: Towards Multi-
+                                                                           modal Instruction Following. In ICCV, 2025. 5, 13
+This work has been supported by EU Horizon project EL-                [12] Dhruba Ghosh, Hannaneh Hajishirzi, and Ludwig Schmidt.
+LIOT (No. 101214398) and by the EuroHPC JU project                         GenEval: An Object-Focused Framework for Evaluating
+IT4LIA (No. 101234224). We also acknowledge CINECA                         Text-to-Image Alignment. In NeurIPS, 2023. 5, 13
+for the availability of high-performance computing re-                [13] Yash Goyal, Tejas Khot, Douglas Summers-Stay, Dhruv Ba-
+sources under the ISCRA initiative.                                        tra, and Devi Parikh. Making the V in VQA Matter: Ele-
+                                                                           vating the Role of Image Understanding in Visual Question
+References                                                                 Answering. In CVPR, 2017. 5, 13
+                                                                      [14] Sujung Hong, Chanyong Yoon, and Seong Jae Hwang. Miti-
+ [1] Inclusion AI, Tiwei Bie, Haoxing Chen, Tieyuan Chen,                  gating Mask Prior Drift and Positional Attention Collapse in
+     Zhenglin Cheng, Long Cui, Kai Gan, Zhicheng Huang,                    Large Diffusion Vision-Language Models. In ICML, 2026.
+     Zhenzhong Lan, Haoquan Li, et al.              LLaDA2.0-              2, 3, 6, 7
+     Uni: Unifying Multimodal Understanding and Generation            [15] Xiwei Hu, Rui Wang, Yixiao Fang, Bin Fu, Pei Cheng,
+     with Diffusion Large Language Model. arXiv preprint                   and Gang Yu.        ELLA: Equip Diffusion Models with
+     arXiv:2604.20796, 2026. 1                                             LLM for Enhanced Semantic Alignment. arXiv preprint
+ [2] Jacob Austin, Daniel D. Johnson, Jonathan Ho, Daniel Tar-             arXiv:2403.05135, 2024. 5, 13
+     low, and Rianne van den Berg. Structured Denoising Dif-          [16] Yuezhou Hu, Harman Singh, Monishwaran Maheswaran,
+     fusion Models in Discrete State-Spaces. In NeurIPS, 2021.             Haocheng Xi, Coleman Hooper, Jintao Zhang, Aditya
+     2                                                                     Tomar, Michael W. Mahoney, Sewon Min, Mehrdad Fara-
+ [3] Shuai Bai, Yuxuan Cai, Ruizhe Chen, Keqin Chen, Xionghui              jtabar, Kurt Keutzer, Amir Gholami, and Chenfeng Xu.
+     Chen, Zesen Cheng, Lianghao Deng, Wei Ding, Chang Gao,                Residual Context Diffusion Language Models. In ICML,
+     Chunjiang Ge, et al. Qwen3-VL Technical Report. arXiv                 2026. 2
+     preprint arXiv:2511.21631, 2025. 1                               [17] Mingyu Jo, Jaesik Yoon, Justin Deschenaux, Caglar Gul-
+ [4] Thomas Bertolani, Davide Bucciarelli, Leonardo Zini, Mar-             cehre, and Sungjin Ahn. Loopholing Discrete Diffusion: De-
+     cella Cornia, and Lorenzo Baraldi. Diffusion Language                 terministic Bypass of the Sampling Wall. In ICLR, 2026. 1,
+     Models: An Experimental Analysis.           arXiv preprint            2
+     arXiv:2606.19475, 2026. 1                                        [18] Amita Kamath, Kai-Wei Chang, Ranjay Krishna, Luke
+ [5] Davide Caffagni, Federico Cocchi, Luca Barsellotti,                   Zettlemoyer, Yushi Hu, and Marjan Ghazvininejad. GenEval
+     Nicholas Moratelli, Sara Sarto, Lorenzo Baraldi, Marcella             2: Addressing Benchmark Drift in Text-to-Image Evalua-
+     Cornia, and Rita Cucchiara. The Revolution of Multimodal              tion. arXiv preprint arXiv:2512.16853, 2025. 5, 13
+     Large Language Models: A Survey. In ACL Findings, 2024.          [19] Bumjun Kim, Dongjae Jeon, Dueun Kim, Wonje Jeung, and
+     1                                                                     Albert No. Rainbow Padding: Mitigating Early Termination
+ [6] Qiguang Chen, Libo Qin, Jin Zhang, Zhi Chen, Xiao Xu,                 in Instruction-Tuned Diffusion LLMs. In ICLR, 2026. 8
+     and Wanxiang Che. M3CoT: A Novel Benchmark for Multi-            [20] Jaeik Kim, Woojin Kim, Jihwan Hong, Yejoon Lee, Sieun
+     Domain Multi-step Multi-modal Chain-of-Thought. In ACL,               Hyeon, Mintaek Lim, Yunseok Han, Dogeun Kim, Hoeun
+     2024. 5, 14                                                           Lee, Hyunggeun Kim, et al. Dynin-Omni: Omnimodal
+ [7] Ting Chen, Ruixiang Zhang, and Geoffrey Hinton. Analog                Unified Large Diffusion Language Model. arXiv preprint
+     Bits: Generating Discrete Data using Diffusion Models with            arXiv:2604.00007, 2026. 5, 7, 13
+     Self-Conditioning. In ICLR, 2023. 2                              [21] Keuntae Kim, Mingyu Kang, and Yong Suk Choi. Thinking
+ [8] Shuang Cheng, Yihan Bian, Dawei Liu, Yuhua Jiang, Yi-                 Diffusion: Penalize and Guide Visual-Grounded Reasoning
+     hao Liu, Linfeng Zhang, Qian Yao, Zhongbo Tian, Wenhai                in Diffusion Multimodal Language Models. In CVPR, 2026.
+     Wang, Qipeng Guo, et al. SDAR: A Synergistic Diffusion-               2, 3, 6, 7, 8
+     AutoRegression Paradigm for Scalable Sequence Genera-            [22] Keuntae Kim, Beomseok Lee, Hyunwoo Kim, and Yong Suk
+     tion. In ACL Findings, 2026. 1, 2                                     Choi. ST-Veto: Spatio-Temporal Token Veto for Diffusion
+ [9] Yufeng Cui, Honghao Chen, Haoge Deng, Xu Huang,                       MLLMs via Taylor Prediction and Visual Grounding. In
+     Xinghang Li, Jirong Liu, Yang Liu, Zhuoyan Luo, Jin-                  ICML, 2026. 2, 3, 6, 7
+     sheng Wang, Wenxuan Wang, et al. Emu3.5: Native                  [23] Woojin Kim and Jaeyoung Do. Don’t Let It Fade: Preserv-
+     Multimodal Models are World Learners. arXiv preprint                  ing Edits in Diffusion Language Models via Token Timestep
+     arXiv:2510.26583, 2025. 1                                             Allocation. In NeurIPS, 2025. 3
+[10] Chaorui Deng, Deyao Zhu, Kunchang Li, Chenhui Gou,               [24] J. Richard Landis and Gary G. Koch. The Measurement of
+     Feng Li, Zeyu Wang, Shu Zhong, Weihao Yu, Xiaonan Nie,                Observer Agreement for Categorical Data. Biometrics, 1977.
+     Ziang Song, et al. Emerging Properties in Unified Multi-              14
+     modal Pretraining. arXiv preprint arXiv:2505.14683, 2025.        [25] Pengxiang Li, Yefan Zhou, Dilxat Muhtar, Lu Yin, Shilin
+     1                                                                     Yan, Li Shen, Yi Liang, Soroush Vosoughi, and Shiwei Liu.
+[11] Shengyuan Ding, Shenxi Wu, Xiangyu Zhao, Yuhang Zang,                 Diffusion Language Model Knows the Answer Before It De-
+     Haodong Duan, Xiaoyi Dong, Pan Zhang, Yuhang Cao,                     codes. In ICLR, 2026. 3
+
+
+                                                                  9
+[26] Shufan Li, Konstantinos Kallidromitis, Hritik Bansal, Akash        [41] Minesh Mathew, Viraj Bagal, Rubèn Tito, Dimosthenis
+     Gokul, Yusuke Kato, Kazuki Kozuka, Jason Kuen, Zhe Lin,                 Karatzas, Ernest Valveny, and CV Jawahar. Infograph-
+     Kai-Wei Chang, and Aditya Grover. LaViDa: A Large Dif-                  icVQA. In WACV, 2022. 5, 13
+     fusion Language Model for Multimodal Understanding. In             [42] Shen Nie, Fengqi Zhu, Zebin You, Xiaolu Zhang, Jingyang
+     NeurIPS, 2025. 1, 2, 3, 5, 6, 7, 8, 13, 14, 15, 17, 18, 19              Ou, Jun Hu, Jun Zhou, Yankai Lin, Ji-Rong Wen, and
+[27] Shufan Li, Jiuxiang Gu, Kangning Liu, Zhe Lin, Zijun Wei,               Chongxuan Li. Large Language Diffusion Models. In
+     Aditya Grover, and Jason Kuen. Lavida-O: Elastic Large                  NeurIPS, 2025. 1, 2, 3
+     Masked Diffusion Models for Unified Multimodal Under-              [43] Yusu Qian, Hanrong Ye, Jean-Philippe Fauconnier, Peter
+     standing and Generation. In ICLR, 2026. 1, 2, 3, 5, 6, 7,               Grasch, Yinfei Yang, and Zhe Gan. MIA-Bench: To-
+     13, 14, 18                                                              wards Better Instruction Following Evaluation of Multi-
+[28] Shufan Li, Jiuxiang Gu, Kangning Liu, Zhe Lin, Zijun Wei,               modal LLMs. In ICLR, 2025. 5, 13
+     Aditya Grover, and Jason Kuen. Sparse-LaViDa: Sparse               [44] Zihan Qiu, Zekun Wang, Xiao Li, Yanpeng Li, Yang Xu,
+     Multimodal Discrete Diffusion Language Models. In CVPR,                 Yixuan Wang, Huaqing Zhang, Rui Men, Bochao Mao,
+     2026. 1, 2                                                              Chengruidong Zhang, et al. On the Design of Qwen3.8-Next
+                                                                             Architecture: Evaluation, Efficiency, and Training Stability.
+[29] Tsung-Yi Lin, Michael Maire, Serge Belongie, James Hays,
+                                                                             arXiv preprint arXiv:2608.30320, 2026. 5, 13
+     Pietro Perona, Deva Ramanan, Piotr Dollár, and C Lawrence
+     Zitnick. Microsoft COCO: Common Objects in Context. In             [45] Hanoona Rasheed, Muhammad Maaz, Sahal Shaji, Abdel-
+     ECCV, 2014. 6, 15                                                       rahman Shaker, Salman Khan, Hisham Cholakkal, Rao M
+                                                                             Anwer, Eric Xing, Ming-Hsuan Yang, and Fahad S Khan.
+[30] Feng Liu, Shiwei Zhang, Xiaofeng Wang, Yujie Wei, Haonan
+                                                                             GLaMM: Pixel Grounding Large Multimodal Model. In
+     Qiu, Yuzhong Zhao, Yingya Zhang, Qixiang Ye, and Fang
+                                                                             CVPR, 2024. 3, 6
+     Wan. Timestep Embedding Tells: It’s Time to Cache for
+                                                                        [46] Anna Rohrbach, Lisa Anne Hendricks, Kaylee Burns, Trevor
+     Video Diffusion Model. In CVPR, 2025. 2
+                                                                             Darrell, and Kate Saenko. Object Hallucination in Image
+[31] Haotian Liu, Chunyuan Li, Qingyang Wu, and Yong Jae Lee.                Captioning. In EMNLP, 2018. 15
+     Visual Instruction Tuning. In NeurIPS, 2023. 1                     [47] Maximo Eduardo Rulli, Thomas V Fontanari, Simone
+[32] Zhiyuan Liu, Yicun Yang, Yaojie Zhang, Junjie Chen, Chang               Petruzzi, Federico Alvetreti, Giorgio Strano, Donato Crisos-
+     Zou, Qingyan Wei, Shaobo Wang, Yichen Zhu, and Linfeng                  tomi, Giorgos Nikolaou, Tommaso Mencattini, Andrea San-
+     Zhang. dLLM-Cache: Accelerating Diffusion Large Lan-                    tilli, Emanuele Rodolà, et al. Subliminal Clocks: Latent
+     guage Models with Adaptive Caching. In ICML, 2026. 2                    Time Modelling in Diffusion Language Models. In EMNLP,
+[33] Aaron Lou, Chenlin Meng, and Stefano Ermon. Discrete                    2026. 2, 3, 4, 12
+     Diffusion Modeling by Estimating the Ratios of the Data            [48] Subham Sekhar Sahoo, Marianne Arriola, Yair Schiff, Aaron
+     Distribution. In ICML, 2024. 2                                          Gokaslan, Edgar Mariano Marroquin, Justin T Chiu, Alexan-
+[34] Pan Lu, Swaroop Mishra, Tony Xia, Liang Qiu, Kai-Wei                    der M Rush, and Volodymyr Kuleshov. Simple and Effective
+     Chang, Song-Chun Zhu, Oyvind Tafjord, Peter Clark, and                  Masked Diffusion Language Models. In NeurIPS, 2024. 2,
+     Ashwin Kalyan. Learn to Explain: Multimodal Reasoning                   3
+     via Thought Chains for Science Question Answering. In              [49] Jiaxin Shi, Kehang Han, Zhe Wang, Arnaud Doucet, and
+     NeurIPS, 2022. 5, 8, 13, 14                                             Michalis Titsias. Simplified and Generalized Masked Dif-
+[35] Pan Lu, Hritik Bansal, Tony Xia, Jiacheng Liu, Chunyuan Li,             fusion for Discrete Data. In NeurIPS, 2024. 2
+     Hannaneh Hajishirzi, Hao Cheng, Kai-Wei Chang, Michel              [50] Qingyu Shi, Jinbin Bai, Zhuoran Zhao, Wenhao Chai,
+     Galley, and Jianfeng Gao. MathVista: Evaluating Mathemat-               Kaidong Yu, Jianzong Wu, Shuangyong Song, Yunhai Tong,
+     ical Reasoning of Foundation Models in Visual Contexts. In              Xiangtai Li, Xuelong Li, and Shuicheng Yan. Beyond Text-
+     ICLR, 2024. 5, 13                                                       to-Image: Liberating Generation with a Unified Discrete
+                                                                             Diffusion Model. In ICLR, 2026. 1, 2
+[36] Xinyin Ma, Gongfan Fang, Michael Bi Mi, and Xinchao
+     Wang. Learning-to-Cache: Accelerating Diffusion Trans-             [51] Amanpreet Singh, Vivek Natarajan, Meet Shah, Yu Jiang,
+     former via Layer Caching. In NeurIPS, 2024. 2                           Xinlei Chen, Devi Parikh, and Marcus Rohrbach. Towards
+                                                                             VQA Models That Can Read. In CVPR, 2019. 5, 13
+[37] Xinyin Ma, Gongfan Fang, and Xinchao Wang. DeepCache:
+                                                                        [52] Ke Wang, Junting Pan, Weikang Shi, Zimu Lu, Houxing
+     Accelerating Diffusion Models for Free. In CVPR, 2024. 2
+                                                                             Ren, Aojun Zhou, Mingjie Zhan, and Hongsheng Li. Mea-
+[38] Xinyin Ma, Runpeng Yu, Gongfan Fang, and Xinchao Wang.                  suring Multimodal Mathematical Reasoning with MATH-
+     dKV-Cache: The Cache for Diffusion Language Models. In                  Vision Dataset. In NeurIPS, 2024. 5, 13
+     NeurIPS, 2025. 2                                                   [53] Wen Wang, Bozhen Fang, Chenchen Jing, Yongliang Shen,
+[39] Ahmed Masry, Do Xuan Long, Jia Qing Tan, Shafiq Joty,                   Yangyi Shen, Qiuyu Wang, Hao Ouyang, Hao Chen, and
+     and Enamul Hoque. ChartQA: A Benchmark for Question                     Chunhua Shen. Time Is a Feature: Exploiting Temporal Dy-
+     Answering about Charts with Visual and Logical Reasoning.               namics in Diffusion Language Models. In ICLR, 2026. 3
+     In ACL Findings, 2022. 5, 13                                       [54] Xu Wang, Bingqing Jiang, Yu Wan, Baosong Yang, Ling-
+[40] Minesh Mathew, Dimosthenis Karatzas, and CV Jawahar.                    peng Kong, and Difan Zou. DLM-Scope: Mechanistic In-
+     DocVQA: A Dataset for VQA on Document Images. In                        terpretability of Diffusion Language Models via Sparse Au-
+     WACV, 2021. 5, 13                                                       toencoders. In ICML, 2026. 3
+
+
+                                                                   10
+[55] Chengyue Wu, Xiaokang Chen, Zhiyu Wu, Yiyang Ma,                  [68] Yifan Yu, Yuqing Jian, Junxiong Wang, Zhongzhu Zhou,
+     Xingchao Liu, Zizheng Pan, Wen Liu, Zhenda Xie, Xingkai                Donglin Zhuang, Xinyu Fang, Xiaoxia Wu, Qingyang Wu,
+     Yu, Chong Ruan, et al. Janus: Decoupling Visual Encoding               Shuaiwen Leon Song, Tri Dao, Ben Athiwaratkun, James
+     for Unified Multimodal Understanding and Generation. In                Zou, Fan Lai, and Chenfeng Xu. Introspective Diffusion
+     CVPR, 2025. 1                                                          Language Models. In COLM, 2026. 1, 2
+[56] Chengyue Wu, Shiyi Lan, Yonggan Fu, Sensen Gao, Jin               [69] Lunbin Zeng, Jingfeng Yao, Bencheng Liao, Hongyuan Tao,
+     Wang, Jincheng Yu, Jose M Alvarez, Pavlo Molchanov,                    Wenyu Liu, and Xinggang Wang. DiffusionVL: Translating
+     Ping Luo, Song Han, et al. Fast-dVLM: Efficient Block-                 Any Autoregressive Models into Diffusion Vision Language
+     Diffusion VLM via Direct Conversion from Autoregressive                Models. In ECCV, 2026. 2
+     VLM. arXiv preprint arXiv:2604.06832, 2026. 1, 2                  [70] Kaichen Zhang, Bo Li, Peiyuan Zhang, Fanyi Pu,
+[57] Chengyue Wu, Hao Zhang, Shuchen Xue, Shizhe Diao,                      Joshua Adrian Cahyono, Kairui Hu, Shuai Liu, Yuanhan
+     Yonggan Fu, Zhijian Liu, Pavlo Molchanov, Ping Luo,                    Zhang, Jingkang Yang, Chunyuan Li, et al. LMMs-Eval: Re-
+     Song Han, and Enze Xie. Fast-dLLM v2: Efficient Block-                 ality Check on the Evaluation of Large Multimodal Models.
+     Diffusion LLM. In ICLR, 2026. 1                                        In NAACL, 2025. 5, 13
+[58] Zirui Wu, Lin Zheng, Jiacheng Ye, Shansan Gong,                   [71] Renrui Zhang, Dongzhi Jiang, Yichi Zhang, Haokun Lin,
+     Xueliang Zhao, Yansong Feng, Lingpeng Kong, et al.                     Ziyu Guo, Pengshuo Qiu, Aojun Zhou, Pan Lu, Kai-Wei
+     DreamReasoner-8B: Block-Size Curriculum Learning for                   Chang, Yu Qiao, et al. MathVerse: Does Your Multi-modal
+     Diffusion Reasoning Models. In EMNLP, 2026. 1                          LLM Truly See the Diagrams in Visual Math Problems? In
+[59] Kejing Xia, Mingzhe Li, Lixuan Wei, Zhenbang Du, Xi-                   ECCV, 2024. 5, 13
+     angchi Yuan, Dachuan Shi, Qirui Jin, and Wenke Lee.
+     MetaState: Persistent Working Memory Enhances Reason-
+     ing in Discrete Diffusion Language Models. In COLM, 2026.
+     2
+[60] Jinheng Xie, Zhenheng Yang, and Mike Zheng Shou. Show-
+     o2: Improved Native Unified Multimodal Models. In
+     NeurIPS, 2025. 2
+[61] Yi Xin, Qi Qin, Siqi Luo, Kaiwen Zhu, Juncheng Yan,
+     Yan Tai, Jiayi Lei, Yuewen Cao, Keqi Wang, Yibin Wang,
+     et al. Lumina-DiMOO: An Omni Diffusion Large Lan-
+     guage Model for Multi-Modal Generation and Understand-
+     ing. arXiv preprint arXiv:2510.06308, 2025. 1, 2, 5, 7, 13
+[62] Ling Yang, Ye Tian, Bowen Li, Xinchen Zhang, Ke Shen,
+     Yunhai Tong, and Mengdi Wang. MMaDA: Multimodal
+     Large Diffusion Language Models. In NeurIPS, 2025. 1,
+     2, 3, 5, 6, 7, 8, 13, 14, 15, 17, 18, 19
+[63] Jiacheng Ye, Shansan Gong, Jiahui Gao, Junming Fan,
+     Shuang Wu, Wei Bi, Haoli Bai, Lifeng Shang, and Lingpeng
+     Kong. Dream-VL & Dream-VLA: Open Vision-Language
+     and Vision-Language-Action Models with Diffusion Lan-
+     guage Model Backbone. arXiv preprint arXiv:2512.22615,
+     2025. 1, 2
+[64] Jiacheng Ye, Zhihui Xie, Lin Zheng, Jiahui Gao, Zirui
+     Wu, Xin Jiang, Zhenguo Li, and Lingpeng Kong. Dream
+     7B: Diffusion Large Language Models. arXiv preprint
+     arXiv:2508.15487, 2025. 1, 2
+[65] Jewon Yeom, Jaewon Sok, Seonghyeon Park, Jeongjae Park,
+     Hwiyeong Lee, and Taesup Kim. Answer First, Reason
+     Later: When Commitment Order Costs Accuracy in Diffu-
+     sion Language Models. arXiv preprint arXiv:2608.05687,
+     2026. 8
+[66] Zebin You, Shen Nie, Xiaolu Zhang, Jun Zhou, Zhiwu Lu, Ji-
+     Rong Wen, and Chongxuan Li. LLaDA-V: Large Language
+     Diffusion Models with Visual Instruction Tuning. In CVPR,
+     2026. 1, 2, 3, 5, 6, 7, 13, 14, 18
+[67] Runpeng Yu, Xinyin Ma, and Xinchao Wang. Dimple: Dis-
+     crete Diffusion Parallel Generation for Large Multimodal
+     Modal. In EMNLP, 2026. 1
+
+
+                                                                  11
+        Remember, but Drop the Clocks: Training-Free Denoising Residuals for
+                      Multimodal Diffusion Language Models
+                                               Supplementary Material
+Contents                                                               Algorithm 1 State-clock calibration
+                                                                       Input: model M (L layers), calibration set Dcal , bins B
+1. Introduction                                              1         Output: state clocks µs (b, ℓ), s ∈ {masked, decoded}
+                                                                        1: Ss (b, ℓ) ← 0, ns (b, ℓ) ← 0
+2. Related Work                                              2          2: for each image in Dcal do
+                                                                        3:     generate a description with standard decoding
+3. Proposed Method                                           3          4:     for each step t, layer ℓ, response position i do
+                                                                                          (t)
+    3.1. Preliminaries . . . . . . . . . . . . . . . . .     3          5:         s ← si , b ← b(τ (t) )              ▷ state, progress bin
+    3.2. Reusing Activations Across Denoising Steps          3                                     (t)
+                                                                        6:         Ss (b, ℓ) += aℓ,i , ns (b, ℓ) += 1
+    3.3. Estimating State Clocks . . . . . . . . . . .       4          7: µs (b, ℓ) ← Ss (b, ℓ)/ns (b, ℓ)                          ▷ Eq. 4
+    3.4. Denoising Residuals . . . . . . . . . . . . .       5          8: return µs
+
+4. Experiments                                               5
+    4.1. Experimental Setup . . . . . . . . . . . . . .      5         Algorithm 2 Inference with Denoising Residuals
+    4.2. Results on Multimodal Understanding . . . .         6         Input: model M (L layers), image I, prompt p,
+    4.3. Comparison with Training-Free Methods . .           6                 state clocks µs (Alg. 1), strength β
+    4.4. Results on Image Generation . . . . . . . . .       7         Output: response x(T )
+                                                                        1: x(0) ← (⟨MASK⟩, . . . , ⟨MASK⟩)
+    4.5. Ablation Studies and Analyses . . . . . . . .       7
+                                                                        2: for t = 0, . . . , T − 1 do
+                                                                        3:     for ℓ = 1, . . . , L do
+5. Conclusion                                                8                       (t)
+                                                                        4:         aℓ ← pre-residual attention output of layer ℓ
+                                                                                                   (t)
+A. Algorithms                                               12          5:         store raw aℓ for step t + 1
+                                                                        6:         if t > 0 then
+B. Additional Implementation Details                        13          7:              for each response position i do
+                                                                                                (t−1)  (t−1)
+                                                                                              ãℓ,i ← aℓ,i − µs(t−1) b(τ (t−1) ), ℓ
+                                                                                                                                    
+                                                                        8:
+                                                                                                                   i
+C. Additional Analyses of Activation Reuse                  15          9:
+                                                                                            (t)      (t)      (t−1)
+                                                                                           aℓ,i ← aℓ,i + β ãℓ,i                    ▷ Eq. 5
+                                                                                                                   (t)
+                                                                       10:         continue the forward pass with aℓ
+D. Additional Experimental Results                          16                   (t+1)                       (t)
+                                                                       11:      x      ← commit proposals x̂i selected by the unmask-
+E. Qualitative Results                                      17               ing policy
+                                                                       12: return x(T )
+F. Limitations                                              18
+                                                                       of all attention outputs that share the same state, progress
+                                                                       bin, and layer, across positions and calibration samples.
+A. Algorithms
+                                                                       As in [47], the intuition is that averaging over many sam-
+In this section, we detail how state clocks are calibrated and         ples suppresses the content specific to each image, prompt,
+used at inference, first for multimodal understanding and              and position, which varies across samples, while preserving
+then for image generation. For understanding, Algorithm 1              the component shared by all outputs at the same denoising
+summarizes the calibration of Sec. 3.3, which runs once per            progress. We use B uniform bins, assigning progress τ to
+model before any evaluation, while Algorithm 2 shows how               bin b(τ ) = ⌊Bτ ⌋. For each layer, we thus store B clock
+the clocks enter the denoising loop of Sec. 3.4. Finally, we           vectors for the masked state and B for the decoded state,
+describe how both procedures are adapted to image genera-              i.e., 2BL vectors per model. As progress is normalized by
+tion, where the model produces image codes instead of text.            the response length, it is comparable across responses of
+Calibration. Calibration runs the model with its standard              different lengths. For understanding, we therefore use a sin-
+decoding, without any intervention. While each calibration             gle set of clocks per model for all tasks, generation lengths,
+description is generated, we accumulate the attention out-             and numbers of tokens decoded per step.
+put of every layer at every response position into the run-            Inference. At inference, the attention output carried from
+ning sum Ss (b, ℓ) of its state and progress bin, and count the        step t − 1 acts as a snapshot of the response at that step,
+contributions in ns (b, ℓ). Each clock is therefore the mean           which also records the clock of that moment. Before
+
+
+                                                                  12
+reusing it, we therefore subtract the clock corresponding            grounded in visual contexts, MathVerse [71] focuses on
+to the state of each position and to the denoising progress          the interpretation of mathematical diagrams, and Math-
+at step t − 1, and add the remainder to the current output,          Vista [35] spans diverse visual inputs, including charts, ta-
+which already carries the clock of step t. Denoising Residu-         bles, and geometric figures. We use the MathVision test
+als acts only on the response positions and leaves the image         split (3,040 questions) and the testmini splits of Math-
+and prompt positions untouched. With a prefix cache, as in           Verse (3,940 questions, covering all problem versions) and
+LaViDa, LaViDa-Reason, and LaViDa-O, these positions                 MathVista (1,000 questions).
+are computed once and reused at every step, so Denoising                For scientific reasoning, we evaluate on the 2,017 im-
+Residuals remains compatible with it. In practice, every-            age questions in the ScienceQA test split [34] (ScienceQA-
+thing Denoising Residuals needs is already tracked by the            IMG). We evaluate the dataset in two target formats.
+decoder: it requires no additional forward pass, leaves the          In SQA-EA (Explanation-Answer), the model generates
+decoding schedule and unmasking policy unchanged, and                an explanation followed by its final answer. In SQA-
+only stores the clocks and the snapshot itself, i.e., the raw        LEA (Lecture-Explanation-Answer), it first provides the
+attention outputs of the previous step.                              relevant scientific background, then gives an explanation
+Image Generation. For image generation, calibration and              and the final answer. For visual question answering,
+inference follow the same procedures, with the image codes           VQAv2 [13] covers general questions about natural images,
+in place of the response tokens. Given a COCO caption                while TextVQA [51] requires reading text within the im-
+as prompt, the model generates the image codes with its              age. DocVQA [40], ChartQA [39], and InfoVQA [41] as-
+standard decoding, and both the clocks and the residual in-          sess understanding of documents, charts, and infographics,
+volve only the image-code positions, while the prompt po-            respectively. For all five, we use the 500-question Lite sub-
+sitions are left unchanged. The main difference comes from           sets of LMMs-Eval [70]. For instruction following, we
+classifier-free guidance, which runs a conditional and an            use MIA-Bench [43] (400 prompts) and MM-IFEval [11]
+unconditional branch at every step. We treat them as two             (400 prompts). Both benchmarks assess whether a model
+separate trajectories: each branch carries its own attention         response to an image-based prompt satisfies the requested
+outputs and subtracts its own clocks, calibrated on the same         constraints.
+branch, while both share the token states and the progress              For image generation, GenEval 1 [12] uses 553 prompts
+bin, as they see the same image codes.                               with Mask2Former for object detection and CLIP for color
+                                                                     classification. GenEval 2 [18] decomposes 800 composi-
+                                                                     tional prompts into atomic questions scored by Qwen3-VL-
+B. Additional Implementation Details
+                                                                     8B-Instruct. DPG-Bench [15] pairs 1,065 dense prompts
+Calibration Details. For multimodal understanding, we                with 14,392 yes/no questions answered by mPLUG-large.
+estimate the clocks using images from the GranD dataset,             Evaluation Protocol. All models are queried with their
+prompting each model to generate a detailed image de-                own chat template. For reasoning benchmarks, we use the
+scription. We use B = 100 uniform progress bins                      prompts prescribed by each benchmark, and for VQA we
+and 128 denoising steps for calibration, independently               adopt the reasoning prompts of LMMs-Eval [70], so that ev-
+of the decoding configuration used at evaluation time.               ery response contains a reasoning trace before the answer.
+For image generation, clocks are calibrated once per                 Since responses are free-form, we follow the LLM-based
+model on 500 COCO captions and used unchanged across                 extraction adopted by MathVerse and MathVista and use
+GenEval 1, GenEval 2, and DPG-Bench. For reproducibil-               Qwen3.8 27B [44] (thinking disabled, greedy decoding) to
+ity, we report the Hugging Face identifiers of all model             extract the final answer, which we then score with the offi-
+checkpoints used in our experiments. Understanding-                  cial metric of each benchmark, i.e., accuracy for the reason-
+only models include LLaDA-V [66] (GSAI-ML/LLaDA-                     ing benchmarks, VQA accuracy for VQAv2 and TextVQA,
+V), LaViDa [26] (jacklishufan/lavida- llada-                         ANLS for DocVQA and InfoVQA, and relaxed accuracy
+v1.0-instruct), and LaViDa-Reason [26] (hbXNov/                      for ChartQA. For instruction following, we use the official
+lavida - llada - reason). Unified models include                     prompts and evaluation criteria of both benchmarks, but re-
+LaViDa-O [27] (jacklishufan / LaViDa - O - v1 .                      place the original GPT-4o judge with Qwen3.8 27B, keep-
+0), MMaDA-Base [62] (Gen - Verse / MMaDA - 8B -                      ing the rule-based checks of MM-IFEval, so that all eval-
+Base), MMaDA-MixCoT [62] (Gen- Verse/MMaDA-                          uations rely on the same open-weight model. Finally, we
+8B-MixCoT), Dynin-Omni [20] (snu-aidas/Dynin-                        enable the prefix cache for the models that support it (i.e.,
+Omni), and Lumina-DiMOO [61] (Alpha - VLLM /                         LaViDa, LaViDa-Reason, and LaViDa-O), as provided by
+Lumina-DiMOO).                                                       their official implementations.
+Benchmark Details. For mathematical reasoning, Math-                    For image generation, we use each model prompt tem-
+Vision [52] collects competition-level math problems                 plate and keep the resolution, sampler, guidance scale, and
+
+
+                                                                13
+Table 6. Reasoning omission rate (%) by block size on 500                     You will be given a question and a model response.
+M3 CoT validation questions. Shading marks the block size used                The model was asked to reason step by step and then
+                                                                              give its final answer. Do not solve the problem and
+for each model.                                                               do not judge whether the answer is correct.
+                                                                              Classify the response as REASONING or NO REASONING.
+                                             Block size                       - NO REASONING: the response only states a final
+                                                                              answer, or is empty.
+Model                         128           64        32          16          - REASONING: anything else.
+                                                                              Directly output the category.
+LaViDa [26]                   63.0          26.8     24.0        24.0
+MMaDA-MixCoT [62]             61.2          19.0     17.4        16.8         Question:   {question}
+
+LaViDa-O [27]                 63.2          57.0     51.2        51.0         Model Response:    {response}
+LaViDa-Reason [26]            2.4           0.0      0.0         0.0
+LLaDA-V [66]                  0.4           0.6      0.6         0.6         Figure 6. Prompt used to judge reasoning omission. The judge
+Table 7. Sensitivity of Denoising Residuals to the residual strength         sees the question and model response without the image.
+β on 500 M3 CoT validation questions. We report judge accuracy
+                                                                             β for multimodal understanding, we evaluate Denoising
+(%) and gains in points over the baseline (β = 0).
+                                                                             Residuals on 500 questions from the M3 CoT validation
+                                      Residual strength β                    split [6], using the block sizes selected above. Since M3 CoT
+                                                                             consists of multiple-choice questions that require a reason-
+Model                      0.0       0.1       0.2        0.3    0.5
+                                                                             ing chain, we adopt the SQA-EA prompt with 256 tokens
+                                     34.2     37.8    39.4      38.0         and 256 denoising steps. As shown in Table 7, every tested
+LaViDa [26]               33.4
+                                  ∆+0.8      ∆+4.4   ∆+6.0      ∆+4.6        value improves over the baseline (β = 0) on both LaViDa
+                                     27.8     29.2    30.4      25.8         and MMaDA-MixCoT, and β = 0.3 gives the highest accu-
+MMaDA-MixCoT [62]         22.4
+                                  ∆+5.4      ∆+6.8   ∆+8.0      ∆+3.4        racy on both, with gains of 6.0 and 8.0 points, respectively.
+                                                                             We therefore use β = 0.3 for all understanding models.
+number of denoising steps fixed between the baseline and                     Reasoning Omission Judge.            We measure reasoning
+Denoising Residuals. For all three benchmarks, we report                     omission on 1,000 image questions sampled from the Sci-
+the mean score over four seeds.                                              enceQA validation split [34], using the SQA-EA prompt
+Block Size Choice. All five models use a block size of                       with 256 tokens and 256 denoising steps. We compare the
+128 tokens by default in their official inference configura-                 baseline, the full residual (Eq. 3), and Denoising Residu-
+tions. In preliminary experiments with this setting, some                    als (β = 0.3) on LaViDa and MMaDA-MixCoT. An an-
+models gave a final answer without the requested reason-                     swer without reasoning is a response with an extracted an-
+ing. To test which block size best accommodates reasoning,                   swer that the judge labels NO REASONING. In a single user
+we evaluate all five baselines (without Denoising Residuals)                 turn, we give Qwen3.8 27B the full SQA-EA prompt, with-
+with block sizes of 128, 64, 32, and 16 tokens on the same                   out the image, and the model response (Fig. 6). We disable
+500 M3 CoT questions used to select β. For each model                        thinking and use greedy decoding constrained to the labels
+and block size, we report the fraction of responses that                     REASONING and NO REASONING.
+the judge in Sec. B labels NO REASONING. With blocks                            To validate the judge, we asked human annotators to per-
+of 128, three of the five models frequently omit the rea-                    form the same task on 250 responses drawn from those in-
+soning (Table 6). LaViDa and MMaDA-MixCoT do so in                           cluded in Fig. 5, 50 of which were labeled by all of them.
+63.0% and 61.2% of the responses, and halving the block                      Annotators received the same definition as the judge and
+to 64 more than halves these rates, which drop by 36.2 and                   saw only the question and the response, without the im-
+42.2 points, respectively. Further reductions bring at most                  age, the model, the configuration, or the judge label. The
+2.8 additional points, so we adopt blocks of 64 for both                     judge agrees with the human labels with Cohen’s κ = 0.79,
+models. LaViDa-O benefits less from smaller blocks: its                      and annotators agree with each other with Fleiss’ κ = 0.84.
+omission rate decreases from 63.2% to 57.0% at 64 and to                     Both values indicate at least substantial agreement [24], and
+51.2% at 32, after which it saturates (51.0% at 16). We                      the judge is almost as consistent with humans as humans are
+thus use blocks of 32 for LaViDa-O, although about half of                   with each other. The rates in Fig. 5 therefore reflect reason-
+its responses still lack an explicit reasoning trace. Finally,               ing omission as a human would assess it, and confirm that
+LaViDa-Reason and LLaDA-V already reason with blocks                         Denoising Residuals reduces the share of answers without
+of 128, omitting the reasoning in only 2.4% and 0.4% of                      reasoning on both models.
+the responses, and smaller blocks change these rates by at                   Competitor Hyperparameters. All competitors share the
+most 2.4 points, so we keep the official block size for both.                prompts, block sizes, generation length, and number of to-
+Unless otherwise stated, these block sizes are used in all                   kens per step of the baseline and Denoising Residuals. On
+understanding experiments and for all methods.                               LaViDa, every method, including the baseline and Denois-
+Residual Strength Sweep. To select the residual strength                     ing Residuals, runs with the prefix cache of LaViDa en-
+
+
+                                                                        14
+                    70                                                                               70                        Table 8. Object hallucination and recall (%) in final descriptions
+                    60                                                                               60
+                                                                                                                               of 100 GranD test images, evaluated over the 80 COCO categories
+                                                                                                                               (128 tokens, 128 steps).
+                    50                                                                               50
+
+
+
+
+Object recall (%)
+                                                                                                                               Model                  Method          CHAIRi ↓ CHAIRs ↓ Recall↑
+
+
+                                                                                                          Loss rate (%)
+                    40                                                                               40
+                                                                                                                                                      Baseline         19.82     20.00         27.22
+                                                                                                                               LaViDa [26]
+                    30                                                                               30                                               Full Residual    16.67     16.00         27.52
+
+                    20                                                                               20
+                                                                                                                                                      Baseline         19.09     19.00         27.22
+                                                                                                                               MMaDA-MixCoT [62]
+                                                                                                                                                      Full Residual    17.50     19.00         30.28
+                    10                                                                               10
+                             19 11      13 9    20 11      22 13   12 10    11 16    10 16   17 18
+                    0                                                                                0                         Table 9. Effect of mean centering on LaViDa reasoning accuracy
+                         0           20           40          60           80       100      120
+                                                                                                                               (256 tokens, 256 steps, β = 0.3 for residual methods). Gains are
+                                                           Denoising step
+                                                                                                                               relative to the baseline.
+                             Baseline          Full Res.       Ever rec.        Final rec.    Loss rate
+                                                                                                                                                   Math SQA       SQA Math Math
+                                                                                                                               Method                                                  Avg      ∆
+ Figure 7. Activation reuse reduces the loss of object mentions                                                                                    Vision EA      LEA Verse Vista
+ on MMaDA-MixCoT. Ever (solid) and final (dashed) recall on the                                                                Baseline             9.11 59.69 52.50 17.46     24.80   32.71     –
+ left axis; per-bin loss rate (bars) on the right axis. Results on the                                                         Full Residual       10.07 64.35 57.36 19.26     28.70   35.95   ∆+3.2
+                                                                                                                               Online mean         10.56 62.77 52.85 18.68     28.80   34.73   ∆+2.0
+ GranD test subset, without (Baseline) and with (Full Res.) the full
+                                                                                                                               Online running mean 9.97 61.77 53.00 19.62      32.20   35.31   ∆+2.6
+ residual.                                                                                                                     Ours                10.86 64.60 60.04 19.54     32.30   37.47   ∆+4.8
+
+
+
+ abled, which stores the key-value states of the prompt and                                                                    show that activations discarded by MMaDA-MixCoT dur-
+ image across denoising steps. We build on the code re-                                                                        ing standard inference retain information that later steps can
+ leased by the authors for MPD-PAC, while we implement                                                                         exploit.
+ PSP, PSP+VRG, and ST-Veto ourselves, as no public code                                                                        Does Information Recovery Increase Hallucination?
+ is available. On MMaDA-MixCoT, we use the hyperparam-                                                                         The full residual increases object recall in Fig. 2, but car-
+ eters reported by the authors of each method. On LaViDa,                                                                      rying activations across steps might also preserve objects
+ reported values are available only for MPD-PAC, which we                                                                      that are not in the image. To verify this, we compute
+ use unchanged. For PSP, PSP+VRG, and ST-Veto, we in-                                                                          CHAIR [46] on the final descriptions of the same 100
+ stead select the hyperparameters on the same 500 M3 CoT                                                                       GranD images, mapping both the generated mentions and
+ validation questions used to select β. Following the hy-                                                                      the GranD annotations to the 80 COCO categories [29] and
+ perparameter search proposed in the respective papers, we                                                                     their synonyms. CHAIRi is the fraction of mentions whose
+ search the penalty strength γ ∈ {0.3, 0.5, 0.7}, the visual                                                                   category is absent from the annotations, CHAIRs the frac-
+ guidance scale svrg ∈ {0.5, 1.0}, and the veto threshold in                                                                   tion of descriptions with at least one such mention, and re-
+ {0.5, 1.0, 1.5} times the median absolute deviation of the                                                                    call the fraction of annotated categories mentioned in each
+ temporal-stability and visual-grounding scores. This yields                                                                   description. Since only COCO categories are considered,
+ γ = 0.5 for PSP and PSP+VRG, svrg = 0.5 for PSP+VRG,                                                                          recall values are lower than those of Fig. 2.
+ and a threshold of 1.0 for ST-Veto.                                                                                              As shown in Table 8, the full residual lowers CHAIRi on
+                                                                                                                               both models, from 19.8 to 16.7 on LaViDa and from 19.1
+ C. Additional Analyses of Activation Reuse                                                                                    to 17.5 on MMaDA-MixCoT. CHAIRs decreases from 20.0
+                                                                                                                               to 16.0 on LaViDa and is unchanged on MMaDA-MixCoT,
+ Information Loss on MMaDA. We repeat the analysis of                                                                          while recall is stable on LaViDa and increases from 27.2
+ Fig. 2 on MMaDA-MixCoT, using the same 100 GranD im-                                                                          to 30.3 on MMaDA-MixCoT. Hence, the objects recovered
+ ages, 128 tokens, and 128 denoising steps. As shown in                                                                        by carrying past activations are not obtained at the cost of
+ Fig. 7, MMaDA-MixCoT also loses object mentions be-                                                                           additional hallucinations.
+ tween consecutive steps: without intervention, 10% – 22%                                                                      Losing Accuracy While Denoising. Fig. 2 shows that ob-
+ of the objects proposed at masked positions disappear at                                                                      jects proposed during denoising can be lost before the final
+ the following step, depending on the bin. The full resid-                                                                     description. We test whether the same holds for answers to
+ ual reduces the loss rate pooled over all steps from 16.4%                                                                    reasoning questions, using the 1,000 ScienceQA-IMG val-
+ to 11.1%. The reduction is concentrated in the first 80 steps,                                                                idation questions of Sec. B with the SQA-EA prompt, 256
+ where the loss rate decreases in every bin, while in the last                                                                 tokens, and 256 denoising steps. At each step t, we build an
+ 48 steps, when few masked positions remain, the loss rate                                                                     intermediate response as in Sec. 3.2 and extract its answer
+ increases. As a result, ever recall increases from 60.0% to                                                                   with Qwen3.8 27B. The step accuracy at t is its accuracy,
+ 63.2% and final recall from 52.5% to 55.2%. These results                                                                     and the ever accuracy at t is the fraction of questions an-
+
+
+                                                                                                                          15
+swered correctly at least once up to t. We use the ever accu-        temporal component, consistent with the progress predic-
+racy of the baseline as a common reference for all methods:          tion results of Fig. 4.
+for the baseline, its gap with the step accuracy counts the
+correct answers reached earlier but lost at the current step.        D. Additional Experimental Results
+   As shown in Fig. 8, carrying past activations reduces this
+gap. Averaged over steps, it decreases from 15.4 to 8.0              Extended Results on Instruction Following. Table 11
+points with the full residual and to 7.5 points with Denois-         breaks down the instruction-following results of Table 1.
+ing Residuals on LaViDa, and from 9.2 to 8.5 and 6.6 points          On MIA-Bench, Describe, Mention, Length limit, Linguis-
+on MMaDA-MixCoT. As a result, final accuracy increases               tics, and Grammar improve on every model, as do Inter-
+from 56.7% to 63.4% with the full residual and to 64.5%              mediate and Complex instructions, with the largest gains
+with Denoising Residuals on LaViDa, and from 46.6% to                on Perspective for MMaDA-MixCoT (from 16.7 to 37.5)
+46.9% and 51.7% on MMaDA-MixCoT. Thus, reusing at-                   and on Textual for LaViDa-O (from 46.8 to 62.5), and only
+tention outputs from the previous step narrows the gap to the        isolated decreases elsewhere. On MM-IFEval, Denoising
+baseline ever accuracy on both models, Denoising Residu-             Residuals improves both C-Level compliance and the over-
+als narrows it further.                                              all average on every model, with P-Level gains of up to 6.1
+                                                                     points on LLaDA-V.
+Importance of Memory. To assess whether the gains of
+Denoising Residuals depend on sample-specific informa-               Extended Comparison with Competitors. Table 13 re-
+tion carried across denoising steps, we compare three mem-           ports a per-benchmark breakdown of the comparison with
+ory configurations: (i) random Gaussian memory, matched              training-free decoding methods, showing how their ef-
+to the clean-reference injection norm; (ii) swapped memory,          fectiveness varies across backbones and decoding rates.
+obtained from another sample of the same task; and (iii)             Across both backbones and all three decoding rates, De-
+own memory, computed from the current image-question                 noising Residuals improves over the baseline on every
+pair. As shown in Table 10, own activations give the high-           benchmark (30 out of 30 cases), outperforming the full
+est average accuracy in all four settings. With random               residual. The benefits of state-conditioned temporal correc-
+noise, the gains vanish and accuracy returns to the level of         tion are therefore not driven by isolated benchmarks. The
+the baseline (e.g., 32.9 vs. 32.7 on LaViDa with Denois-             comparison with existing methods reveals a different pat-
+ing Residuals). Swapped activations perform even worse               tern across backbones. On LaViDa, MPD-PAC leads on all
+and fall below the baseline in all cases (e.g., 27.1 vs. 29.5        five benchmarks at K = 1, with Denoising Residuals rank-
+on MMaDA-MixCoT with Denoising Residuals), showing                   ing second throughout. Under parallel decoding, however,
+that coherent but unrelated information misleads the model           Denoising Residuals achieves the highest average accuracy
+more than noise. Hence, the improvements of Denoising                at both K = 2 and K = 4, with large gains on MathVista at
+Residuals stem from the representations that the model has           K = 4 (from 10.8 to 19.3). On MMaDA-MixCoT, Denois-
+computed for the current sample, and not from injecting ad-          ing Residuals achieves the highest average at every decod-
+ditional activations or norm-matched perturbations.                  ing rate, leading on four benchmarks at K = 1 and K = 2,
+Mean Centering. Denoising Residuals estimates the tem-               and on three at K = 4. At K = 2, it ties PSP+VRG on
+poral component of attention outputs offline by averaging            MathVista. Unlike MPD-PAC and PSP+VRG, whose ef-
+over 500 GranD calibration samples. To test whether it can           fectiveness varies substantially across backbones, Denois-
+be estimated during generation, we replace µs (b, ℓ) in Eq. 5        ing Residuals improves every benchmark under all three de-
+with two sample-specific means. The online mean aver-                coding rates.
+ages attention outputs at layer ℓ over positions in state s          Additional Analysis on Computational Cost. These im-
+at the previous step, while the online running mean aver-            provements come at little additional computational cost.
+ages this quantity over all previous steps, weighting each           To quantify this overhead, we measure the inference la-
+equally. As shown in Table 9, both online means improve              tency and GPU memory consumption of Denoising Resid-
+over the LaViDa baseline but underperform the uncorrected            uals across the five understanding models. Table 12 reports
+full residual (34.7 and 35.3 vs. 36.0), while Denoising              the results. All measurements are performed on a single
+Residuals reaches 37.5. Hence, sample-specific centering is          NVIDIA A100-SXM-64GB GPU using BF16 inference, a
+worse than applying no correction. A sample-specific mean            batch size of 1, and 256 denoising steps with one token
+captures both the temporal signal and sample content, so             decoded per step. We evaluate 100 ScienceQA validation
+subtracting it removes information the residual is meant to          samples, running the baseline and Denoising Residuals con-
+carry. The running mean further mixes activations from dif-          secutively on the same GPU in randomized order to ensure
+ferent denoising stages. In contrast, calibrated clocks aver-        a controlled comparison. Inference latency is measured as
+age across samples at matching token states and progress,            the median generation time per sample, excluding model
+suppressing sample-specific content while preserving the             loading and evaluation. As shown in the table, Denoising
+
+                                                                16
+Table 10. Reasoning accuracy (%) by memory source (256 tokens, 256 denoising steps, β = 0.3). Own uses activations from the current
+sample and Swapped uses activations from another sample of the same task. Random uses norm-matched Gaussian noise, with scores
+averaged over three seeds.
+                                                                                 LaViDa [26]                                               MMaDA-MixCoT [62]
+                                                        Math           SQA       SQA       Math        Math                 Math       SQA          SQA     Math       Math
+        Method                          Memory                                                                     Avg                                                             Avg
+                                                        Vision          EA       LEA       Verse       Vista                Vision      EA          LEA     Verse      Vista
+                                        Swapped          7.73          53.25     45.86     14.37       21.40       28.52      8.22     41.40    37.04       15.18     24.20        25.21
+        Full Residual                   Random           9.32          59.30     53.16     16.94       25.23       32.79      9.82     46.84    44.32       15.57     28.10        28.93
+                                        Own             10.07          64.35     57.36     19.26       28.70       35.95     11.48     51.17    50.37       19.01     31.00        32.61
+                                        Swapped          8.65          56.57     48.24     16.42       26.30       31.24     10.13     42.69    39.81       18.02     24.60        27.05
+        Ours                            Random           9.20          59.58     52.70     17.01       26.13       32.93      9.78     46.74    45.55       15.27     28.43        29.15
+                                        Own             10.86          64.60     60.04     19.54       32.30       37.47     12.76     52.31    52.55       21.73     31.10        34.09
+
+                                             Baseline                                                 Full Res.                                           Ours
+
+
+
+
+MMaDA-MixCoT      LaViDa
+                               60                                                                                                                                                   60
+
+                               40                                                                                                                                                   40   Ever (%)
+
+                               20                           Area: 15.4 pt                                           Area: 8.0 pt                                    Area: 7.5 pt    20
+
+
+
+
+ Step Acc. (%) Step Acc. (%)
+                               40                                                                                                                                                   40
+
+                               20                                                                                                                                                   20
+                                                                                                                                                                                         Ever (%)
+                                                             Area: 9.2 pt                                           Area: 8.5 pt                                    Area: 6.6 pt
+                               0                                                                                                                                                  0
+                                    0   64        128            192           256 0         64          128         192       256 0           64         128        192       256
+                                                                                                  Denoising step
+                                                          Baseline Step Acc.             Baseline ever         Full Res. Step Acc.      Ours Step Acc.
+
+Figure 8. Correct answers are found and lost during denoising. Solid curves show each method’s per-step accuracy (Step Acc.) on
+1,000 examples from the ScienceQA-IMG validation split (SQA-EA, 256 tokens, 256 steps). In every panel, the dashed curve shows the
+fraction of examples the baseline has answered correctly at least once by that step. Hatching marks the gap between the curves.
+
+
+Residuals introduces a latency overhead ranging from 1.8%                                                   the two temporal dynamics is clearly visible across both ar-
+to 8.9%, corresponding to 3.4–4.0 ms per denoising step on                                                  chitectures and all visualized layers. Notably, masked and
+four of the five models. LaViDa-O exhibits a higher abso-                                                   decoded clocks differ not merely by a constant offset, but
+lute overhead of 6.2 ms per step. Since the additional com-                                                 exhibit substantially different trajectory shapes and evolu-
+putation is approximately constant across the other models,                                                 tion patterns throughout denoising. The global clock blends
+its relative impact is greater on faster architectures, reach-                                              these distinct dynamics, failing to faithfully represent either
+ing 8.9% on LaViDa and 8.8% on LaViDa-Reason. In                                                            token state. These qualitative observations corroborate our
+terms of memory, Denoising Residuals requires an addi-                                                      quantitative findings and further motivate the need for state-
+tional 164 MiB across all models, comprising 100 MiB for                                                    conditioned temporal correction.
+the state clocks stored in FP32 and 64 MiB for the previous-
+step attention outputs stored in BF16. This corresponds to                                                  Qualitative Examples. Figures 10–13 present qualita-
+less than 1% of the baseline peak GPU memory in every                                                       tive comparisons between standard decoding and Denois-
+case. Overall, these results show that Denoising Residuals                                                  ing Residuals across visual question answering, reasoning,
+introduces a modest computational overhead and a negligi-                                                   instruction following, and image generation.
+ble memory footprint, without requiring additional forward                                                  Visual Question Answering. As shown in Fig. 10, Denois-
+passes or modifications to the model architecture.                                                          ing Residuals helps recover fine-grained visual information
+                                                                                                            that the baseline overlooks or misinterprets. For instance,
+E. Qualitative Results                                                                                      the method identifies the complete brand name “Old Chub”
+                                                                                                            rather than “Old”, recovers the full text of a banner, and cor-
+Qualitative Analysis of State Clocks. Figure 9 pro-                                                         rectly extracts a postal code from an image. These examples
+vides a qualitative visualization of the temporal trajecto-                                                 suggest that reusing intermediate activations can improve
+ries of masked and decoded tokens across different layers                                                   the preservation of visual evidence throughout denoising.
+of LaViDa and MMaDA-MixCoT. The distinction between                                                         Visual and Mathematical Reasoning. Figure 11 illus-
+
+
+                                                                                                       17
+Table 11. Instruction-following results on MIA and MM-IFEval at 1024 tokens. MIA difficulty levels are Basic (B), Intermediate (I),
+Advanced (A), Complex (C), and Creative (Cr); MM-IFEval levels are compose-level (C) and perception-level (P). Overall Avg is the
+equally weighted mean of the MIA and MM-IFEval averages. Deltas are relative to the corresponding baseline. Best results within each
+model are boldfaced.
+                                                                                     MIA                                                                MM-IFEval           Overall
+                                                            Categories                                              Difficulty                       Level
+Model           Config     Describe Mention Length limit Linguistics Grammar Textual Math Perspective    B      I       A        C   Cr   Avg   ∆   C     P    Avg   ∆    Avg    ∆
+                Baseline    60.38    36.13       28.34      35.01        41.11   48.72 30.28    26.67   49.77 42.12 44.80 39.51 40.48 42.76       28.87 11.00 24.40       33.58
+LaViDa [26]
+                Ours        66.35    40.41       28.52      36.83        41.42   56.41 38.06    32.50   60.45 46.59 49.11 46.39 36.43 47.38 ∆+4.6 31.65 13.00 26.99 ∆+2.6 37.18 ∆+3.6
+LaViDa-         Baseline    34.56    31.22       12.19      15.41        17.11   32.02 42.50    20.83   30.68 24.65 20.22 27.10 32.33 25.99       20.26 8.00 17.20       21.59
+Reason [26]     Ours        38.11    34.18       20.12      21.18        24.26   26.97 40.00    21.67   39.97 27.85 21.96 29.83 31.16 29.13 ∆+3.1 23.38 4.00 18.53 ∆+1.3 23.83 ∆+2.2
+                Baseline    74.57    46.75       6.52       43.48        31.25   58.87 53.23    30.83   53.56 43.53 51.99 46.12 49.29 46.86       36.15 17.17 31.43       39.15
+LLaDA-V [66]
+                Ours        75.93    59.97       12.55      54.38        43.58   68.27 59.14    46.67   52.89 50.32 63.84 49.13 50.24 52.28 ∆+5.4 39.68 23.23 35.59 ∆+4.2 43.94 ∆+4.8
+MMaDA-          Baseline    50.41    37.28       31.73      23.05        33.67   24.55 26.34    16.67   50.23 33.55 37.92 33.88 27.56 35.39       24.74 4.00 19.53       27.46
+MixCoT [62]     Ours        58.35    38.88       33.14      25.30        33.84   32.55 20.24    37.50   47.27 39.23 38.87 38.09 39.56 39.94 ∆+4.5 26.37 4.00 20.75 ∆+1.2 30.34 ∆+2.9
+                Baseline    73.20    55.62       42.80      48.97        51.39   46.82 40.05    43.52   67.33 48.06 62.12 49.11 58.67 53.53       33.19 19.00 29.62       41.58
+LaViDa-O [27]
+                Ours        75.74    56.91       45.83      62.56        56.99   62.50 42.20    37.96   68.25 57.01 58.34 57.74 62.44 59.22 ∆+5.7 36.24 21.00 32.41 ∆+2.8 45.82 ∆+4.2
+
+
+Table 12. Inference latency and additional GPU memory used                                          ing Residuals can occasionally introduce errors in otherwise
+by Denoising Residuals on 100 ScienceQA validation examples.                                        correct predictions. Figure 14 illustrates four representa-
+Memory percentages are relative to baseline peak GPU memory.                                        tive cases spanning visual understanding and mathematical
+                                             Latency                      GPU memory
+                                                                                                    reasoning. In visual understanding, LaViDa-O satisfies the
+Model                    Block Base (s) Ours (s) Overhead ms/step ∆ Mem. Overhead
+                                                                                                    requested two-sentence constraint but incorrectly attributes
+LaViDa [26]         64           9.77    10.64      +8.9%     3.41   +164MiB     +0.95%             four headlights to a motorcycle. In mathematical reasoning,
+LaViDa-Reason [26] 128           9.76    10.62      +8.8%     3.35   +164MiB     +0.95%             LaViDa changes a correct reflection result from (3, −4) to
+LLaDA-V [66]       128          57.13    58.16      +1.8%     4.00   +164MiB     +0.78%
+MMaDA-MixCoT [62] 64            34.77    35.65      +2.5%     3.42   +164MiB     +0.80%             (−3, −4), while LaViDa-Reason misidentifies a child’s po-
+LaViDa-O [27]       32          21.91    23.50      +7.3%     6.22   +164MiB     +0.74%
+                                                                                                    sition in a queue, leading to an incorrect count. Similarly,
+                                                                                                    LLaDA-V correctly extracts the numerical values from a
+trates improvements that extend beyond visual recognition                                           chart but produces an incorrect sum.
+to multi-step reasoning. Denoising Residuals corrects er-                                               These examples show that preserving past activations
+rors in geometric calculations, object counting, and spatial                                        does not guarantee their correctness. While activation reuse
+interpretation. For example, it correctly determines that                                           can retain useful information across denoising steps, it may
+eight blocks fit inside a larger cube, whereas the baseline                                         propagate or reinforce inaccurate intermediate representa-
+predicts only one, and identifies three possible rectangles                                         tions, occasionally degrading otherwise correct predictions.
+with a perimeter of 14 matches, compared with the base-
+line’s thirteen. Figure 12 further illustrates improvements                                         F. Limitations
+in scientific reasoning, including magnetic interactions and
+geometric relationships.                                                                            Despite its effectiveness, Denoising Residuals has some
+Instruction Following. The bottom examples of Fig. 12                                               limitations. First, although our method requires no train-
+show how Denoising Residuals can better satisfy con-                                                ing, the state clocks must be calibrated for each backbone
+straints imposed on image-grounded responses. In par-                                               using a small set of representative samples. Whether these
+ticular, the method incorporates the two requested analo-                                           clocks can be transferred across architectures remains un-
+gies when describing a street scene and avoids prohib-                                              explored. Second, the improvements are not uniform across
+ited words when describing a beverage. These examples                                               models and tasks. While reasoning and instruction follow-
+complement the quantitative improvements on instruction-                                            ing consistently benefit from activation reuse, gains on gen-
+following benchmarks.                                                                               eral VQA are less pronounced, and image generation shows
+Image Generation. Figure 13 extends the comparison                                                  mixed results, with a small average decrease on LaViDa-
+to five image-generation backbones. Denoising Residu-                                               O. This suggests that the usefulness of past activations de-
+als often improves adherence to object counts, as illus-                                            pends on the underlying architecture and the task. Fi-
+trated by prompts requesting four donuts, three hot dogs, or                                        nally, carrying attention outputs across steps introduces ad-
+three chairs. Other examples show improved compositional                                            ditional inference latency and memory consumption. Al-
+alignment, including the relative placement of a chair and a                                        though these costs remain limited in our experiments, they
+car, and a house lifted by a tornado. These results illustrate                                      may become relevant in resource-constrained settings. Fu-
+that activation reuse can also benefit visual synthesis, par-                                       ture work could investigate more efficient implementations,
+ticularly for prompts requiring multiple objects or specific                                        transferable state clocks, and adaptive mechanisms for con-
+spatial relationships.                                                                              trolling how much past information is retained.
+Failure Cases. Despite its overall improvements, Denois-
+
+
+                                                                                               18
+Table 13. Reasoning accuracy by benchmark with K ∈ {1, 2, 4} tokens decoded per step (256 tokens, block size 64). ∆ is the change
+in average accuracy from each model’s baseline under the same decoding configuration. Best scores are bold and second-best scores are
+underlined within each configuration. † marks the additional image-free forward pass used by PSP+VRG at each step.
+
+                                       LaViDa [26]                                           MMaDA-MixCoT [62]
+                 Math      SQA     SQA     Math    Math                     Math     SQA      SQA     Math    Math
+ Method                                                     Avg         ∆                                             Avg      ∆
+                 Vision     EA     LEA     Verse   Vista                    Vision    EA      LEA     Verse   Vista
+ K=1
+ Baseline         9.11    59.69   52.50    17.46   24.80   32.71            10.36    47.79    46.50   15.69   27.20   29.51
+ MPD-PAC          10.95   65.84   62.47    19.92   33.20   38.48 ∆+5.8      10.16    46.46    48.14   16.35   27.00   29.62 ∆+0.1
+ PSP              9.41    60.88   53.30    18.53   26.70   33.76 ∆+1.0      10.10    46.75    46.26   16.22   28.10   29.49 ∆-0.0
+ PSP+VRG†          9.14   31.88   18.79    17.59   26.90   20.86 ∆-11.9      8.98    47.84    48.19   15.81   32.90   30.75 ∆+1.2
+ ST-Veto           8.91   59.35   51.81    17.26   25.70   32.61 ∆-0.1      10.26    47.45    46.36   15.61   28.40   29.61 ∆+0.1
+ Full Residual    10.07   64.35 57.36 19.26 28.70          35.95    ∆+3.2   11.48    51.17 50.37      19.01 31.00 32.61 ∆+3.1
+ Ours             10.86   64.60 60.04 19.54 32.30          37.47    ∆+4.8   12.76    52.31 52.55      21.73 31.10 34.09 ∆+4.6
+ K=2
+ Baseline         6.48    56.27   43.08    12.77   19.70   27.66             9.80    47.25    44.27   16.09   28.20   29.12
+ MPD-PAC          9.14    60.88   53.05    18.50   29.40   34.20 ∆+6.5       9.34    44.08    44.97   14.75   29.80   28.59 ∆-0.5
+ PSP              6.64    55.88   43.48    13.07   20.00   27.81 ∆+0.2       9.87    45.02    43.78   16.40   27.90   28.59 ∆-0.5
+ PSP+VRG†         6.51    20.87   11.65    13.68   22.30   15.00 ∆-12.7      9.41    45.56    47.84   15.79   30.80   29.88 ∆+0.8
+ ST-Veto          6.25    56.52   43.53    12.13   18.90   27.47 ∆-0.2       9.21    46.80    44.87   16.47   26.70   28.81 ∆-0.3
+ Full Residual    6.94    59.64 48.49 13.48 24.20          30.55    ∆+2.9   10.72    48.93 48.44      18.88 28.20 31.04 ∆+1.9
+ Ours             9.18    62.87 52.95 16.85 29.60          34.29    ∆+6.6   12.40    51.61 51.91      20.28 30.80 33.40 ∆+4.3
+ K=4
+ Baseline         2.04    47.55   38.97    3.25    10.80   20.52             7.83    38.08    37.58   14.04   22.10   23.92
+ MPD-PAC          4.51    48.74   40.01    9.39    17.90   24.11 ∆+3.6       7.47    35.89    36.84   13.02   23.10   23.26 ∆-0.7
+ PSP              2.27    47.25   39.07    3.48    11.60   20.73 ∆+0.2       8.39    38.08    37.18   14.44   23.70   24.36 ∆+0.4
+ PSP+VRG†         2.20    22.81    9.37    4.64    12.30   10.26 ∆-10.3      8.55    41.70    41.84   14.37   28.60   27.01 ∆+3.1
+ ST-Veto          1.61    47.69   39.91    3.40    11.20   20.76 ∆+0.2       7.83    38.87    38.32   14.21   23.90   24.63 ∆+0.7
+ Full Residual    2.14    50.92 44.32      3.83    12.80 22.80      ∆+2.3    9.74    42.34 39.37      15.25 26.20 26.58 ∆+2.7
+ Ours             3.91    52.55 45.71      7.18    19.30 25.73      ∆+5.2    9.80    43.38 41.40      16.83 26.90 27.66 ∆+3.7
+
+
+
+
+                                                                   19
+                         Layer 11                                   Layer 13                                  Layer 15
+
+
+
+
+ LaViDa
+                                             PC2                                        PC2                                       PC2
+
+
+
+
+                                       PC3                                       PC3                                        PC3
+                   PC1                                        PC1                                       PC1
+
+
+
+
+ MMaDA-MixCoT
+                                             PC2                                        PC2                                       PC2
+
+
+
+
+                                       PC3                                       PC3                                        PC3
+                   PC1                                        PC1                                       PC1
+
+                                             Masked                 Decoded              Global
+
+
+
+Figure 9. State-conditioned clock trajectories. Visualization of the masked, decoded, and global clocks projected onto the first three
+principal components at layers 11, 13, and 15 of LaViDa (top) and MMaDA-MixCoT (bottom). Each trajectory follows the evolution of
+the corresponding clock throughout denoising.
+
+
+
+
+                                                                    20
+                   LaViDa-O: 1. The kitten is lying down on the desk. 2.               What shape is the
+  Is the kitten
+                   The kitten's eyes are closed. 3. The kitten's body                     blue sign?
+    sleeping?      appears relaxed. 4. The kitten is likely sleeping.
+                                                                                                             MMaDA-MixCoT: <think> The blue sign is a square.
+                                                                                                             </think> Square
+                   Answer: Yes
+
+
+                   LaViDa-O + Ours: Determine if the kitten is sleeping by
+                   observing its eyes and body. If the kitten's eyes are
+                   closed and its body is relaxed, it is likely sleeping. If                                 MMaDA-MixCoT + Ours: <think> The blue sign is
+                   the kitten's eyes are open and its body is alert, it is                                   rectangular. </think>
+                   not sleeping. Since the kitten's eyes are open and its                                    Rectangle
+                   body is alert, it is not sleeping. Answer: No
+
+
+ What letter is    LaViDa-O: To determine the letter in the black circle, we          What is the brand?
+  in the black     need to closely examine the image. The black circle is                                    MMaDA-MixCoT: <think> The brand is Old beer </think>
+                   located in the center of the shirt, and the letter inside                                 Old
+     circle?       it is clearly visible. Answer: S
+
+
+                   LaViDa-O + Ours: To determine the letter in the black
+                   circle, we need to closely examine the image provided.                                    MMaDA-MixCoT + Ours: <think> To determine the brand,
+                   The black circle is located in the center of the image,                                   we need to analyze the text on the can. The can
+                   and it contains a single letter. Upon careful                                             reads "Old Chub" and "Original Pilsner Lager." This
+                   observation, it is clear that the letter inside the black                                 indicates that the brand is Old Chub. </think>
+                   circle is 'r'. Therefore, the answer is 'r'.                                              Old Chub
+                   Answer: r
+
+
+                   LaViDa-Reason: To determine which team [...] The uniform           What does the banner
+   What club do    on the right mentions "Seals" and has the number 55. 3.
+                   The term "Seals" is historically associated with the New           say that the men are   LaViDa-Reason: Qatar
+ they represent?   York Rangers, specifically the mascot of the New York             holding in the front?
+                   Rangers. [...] Given this information, the team they
+                   represent is the New York Rangers. \boxed{Rangers}
+
+                   LaViDa-Reason + Ours: To determine which club [...] The
+                   jersey on the right says "Seals" and has the number 55.
+                   3. The name "Demarco" is not associated with any NHL                                      LaViDa-Reason + Ours: Qatar It's Time To Lead!
+                   team. 4. The name "Seals" is associated with an NHL team
+                   [...] Given this information, the jerseys represent the
+                   Seals. Answer: Seals
+
+
+   Where is he     LLaDA-V: To determine where the person is looking [...]                                   LLaDA-V: To determine the zip code of Google Inc., we
+     looking?      1.Observation of Posture: The person is in mid-air,               What is the zip code    need to carefully examine the text provided in the
+                   performing a skateboard trick. Their body is angled                 of google inc.?       image. The text states: "Manufactured for Google Inc.
+                   upwards, and their head is positioned in such a way that                                  Mountain View, CA 90403." 1. Identify the relevant
+                   their eyes are directed upwards. 2. Direction of Gaze: The                                part of the text: "Manufactured for Google Inc.
+                   tilt of the person's head and the position of their eyes                                  Mountain View, CA 90403." 2. Extract the zip code
+                   are aligned with the sky [...] we can conclude that the                                   from the text: The zip code in the text is 90403.
+                   person is looking up. Answer: Up                                                          Therefore, the zip code of Google Inc. is 90403.
+                                                                                                             Answer: 90403
+
+                   LLaDA-V + Ours: To determine where the person is looking
+                   [...] 1. The person is performing a skateboarding trick,                                  LLaDA-V + Ours: To determine the zip code of Google
+                   which involves being in the air. 2. When someone is in                                    Inc., we need to carefully examine the text provided
+                   the air, they typically look down to maintain their                                       in the image. The relevant information is:
+                   balance and control their landing. 3. The person's body                                   "Manufactured for Google Inc., Mountain View, CA,
+                   is extended forward, and their arms are outstretched for                                  94043." Step-by-step reasoning: 1. Identify the
+                   balance. 4. Their head is positioned downward, which is                                   address format in the text: "Mountain View, CA,
+                   consistent with looking down while performing the trick.                                  94043." 2. Extract the zip code from the address
+                   [...] we can conclude that the person is looking down.                                    format: "94043." Therefore, the zip code of Google
+                   Answer: down                                                                              Inc. is 94043. Answer: 94043
+
+
+
+
+Figure 10. Qualitative visual question answering results. Baseline responses (blue) are compared with Denoising Residuals (yellow)
+across different multimodal diffusion language models. Our method recovers visual details missed or misinterpreted by the baseline,
+including object attributes, text in images, and fine-grained visual information.
+
+
+
+
+                                                                                21
+     Which state is       LaViDa-O: To determine which state is highlighted, we need to              What is the perimeter
+ highlighted? A. Idaho    identify the highlighted state on the map. The highlighted state is            of the shape?          MMaDA-MixCoT: <think> To find the perimeter of the triangle, we need
+ B. Wyoming C. Utah D.    located in the northwestern region of the United States. So the                                       to add the lengths of all three sides. The triangle has a base of 2
+       California         answer is C                                                                                           in each and a height of 2 in. Therefore, the perimeter is 2 + 2 + 2
+                                                                                                                                = 4 in. </think> 4
+
+                          LaViDa-O + Ours: To solve the problem, we need to identify the
+                          highlighted state on the map [...] The image is a map of the United
+                          States with one state highlighted in a darker shade. This state is                                    MMaDA-MixCoT + Ours: <think> To find the perimeter of the triangle,
+                          located in the northwest region of the country. The highlighted                                       we need to add the lengths of all three sides. The triangle has a
+                          state is located in the northwest region of the United States. By                                     length of 2 in each side. Therefore, the perimeter is 2 + 2 + 2 = 6.
+                          examining the map, we can see that this state is Idaho. Therefore,                                    </think> 6
+                          the answer is Idaho. The answer is A
+
+
+  Let PQRS be a square
+  piece of paper. P is    LaViDa-O: Let s be the side length of the square. Then, the area of
+                                                                                                     Which of these states
+                          the square is s².
+ folded onto R and then                                                                                is farthest south?       MMaDA-MixCoT: <think> To determine which state is farthest south, we
+                          The area of the resulting figure is s² − (1/2)s² = (1/2)s². We are
+  Q is folded onto S.     given that the area of the resulting figure is 9 square inches, so
+                                                                                                                                need to consider the geographical position of each state in the
+    The area of the       we have (1/2)s² = 9. Solving for s, we get s² = 18.
+                                                                                                           A. Missouri          United States. The map shows that Michigan is located in the
+ resulting figure is 9    Therefore, the side length of the square is s = √18 = 3√2. The                   B. Michigan          Midwest, which is the northernmost state. Therefore, the correct
+  square inches. Find                                                                                        C. Maine           answer is B. </think> B
+                          perimeter of the square is 4s = 4(3√2) = 12√2.
+    the perimeter of      Therefore, the answer is C.                                                       D. Oregon
+      square PQRS.
+
+                          LaViDa-O + Ours: Let s be the side length of square PQRS. Then, the
+                          area of square PQRS is s².
+                          When P is folded onto R and Q is folded onto S, the area of the
+                          resulting figure is s² − (1/2)s² − (1/4)s² = (1/4)s².                                                 MMaDA-MixCoT + Ours: <think> To determine which state is farthest
+                          We are given that the area of the resulting figure is 9 square                                        south, we need to consider the geographical position on the map. The
+                          inches, so we have the equation (1/4)s² = 9.                                                          map shows that Missouri is the lowest state, indicating it is
+                          Solving for s, we get s² = 36. Therefore, the side length of square                                   farthest south. Therefore, the correct answer is (A). </think> A
+                          PQRS is √36 = 6 inches.
+                          The perimeter of square PQRS is 4 × 6 = 24 inches.
+                          Therefore, the answer is 24.
+
+
+
+   We have a large number of        LaViDa-Reason: To determine how many blocks fit into the box, we need to
+ blocks of 1 cm × 2 cm × 4 cm.      compare the dimensions of the blocks with the dimensions of the box. The
+                                                                                                                    LaViDa-Reason + Ours: To determine how many blocks can fit into the larger box,
+                                    dimensions of the blocks are 1 cm by 2 cm by 4 cm, and the dimensions of the
+                                                                                                                    we need to calculate the volume of both the block and the larger box and then see
+  We will try to put as many of     box are 4 cm by 4 cm by 4 cm.
+                                                                                                                    how many times the volume of the block fits into the volume of the larger box.
+ these blocks as possible into
+ a box of 4 cm × 4 cm × 4 cm so     First, let's calculate how many blocks fit along each dimension of the box:
+                                                                                                                    First, let's calculate the volume of one block:
+ that we were able to close the
+        box with a lid.             1. Along the length of the box (4 cm):
+                                                                                                                    Volume of one block = 1 cm × 2 cm × 4 cm = 8 cm³
+                                       - Each block is 1 cm long.
+    How many blocks fit in?            - 4 blocks can fit along the length of the box.
+                                                                                                                    Next, let's calculate the volume of the larger box:
+                                    2. Along the width of the box (4 cm):
+                                                                                                                    Volume of the larger box = 4 cm × 4 cm × 4 cm = 64 cm³
+                                       - Each block is 2 cm wide.
+                                       - 2 blocks can fit along the width of the box.
+                                                                                                                    Now, we determine how many blocks can fit into the larger box by dividing the
+                                                                                                                    volume of the larger box by the volume of one block:
+                                    3. Along the height of the box (4 cm):
+                                       - Each block is 4 cm high.
+                                                                                                                    Number of blocks = 64 / 8 = 8
+                                       - 1 block can fit along the height of the box.
+                                    Since the box is a cube and all its dimensions are 4 cm, the limiting factor
+                                                                                                                    Thus, the number of blocks that can fit into the larger box is: \boxed{8}
+                                    is the number of blocks that can fit along the height of the box. Therefore,
+                                    the number of blocks that fit into the box is \boxed{1}.
+
+
+
+                                    LaViDa-Reason: To determine the number of different rectangles that can be      LaViDa-Reason + Ours: To determine the number of different rectangles that can be
+                                    formed using 14 matches, we need to consider the dimensions of the              formed with a perimeter of 14 matches, we need to consider the possible lengths
+      You can make only one         rectangles and how they can be arranged. The key is to find all the pairs of    and widths of the rectangle. The perimeter of a rectangle is given by the formula
+  rectangle with the perimeter      integers whose sum is 14, as each match represents one side of the              P = 2(l + w), where l is the length and w is the width. For a perimeter of 14
+    consisting of 6 matches         rectangle.                                                                      matches, we have:
+        (see the picture).          Let's list all the possible pairs of integers whose sum is 14:
+                                                                                                                    2(l + w) = 14
+ How many different rectangles      1. (1, 13)
+ with the perimeter consisting      2. (2, 12)                                                                      l + w = 7
+                                    3. (3, 11)
+ of 14 matches can you compose?
+                                    4. (4, 10)
+                                                                                                                    We need to find all pairs of integers (l, w) that satisfy this equation. Let's
+                                    5. (5, 9)
+                                                                                                                    list them:
+                                    6. (6, 8)
+                                    7. (7, 7)
+                                                                                                                    1. (l, w) = (1, 6)
+                                    8. (8, 6)
+                                    9. (9, 5)                                                                       2. (l, w) = (2, 5)
+                                    10. (10, 4)
+                                    11. (11, 3)                                                                     3. (l, w) = (3, 4)
+                                    12. (12, 2)
+                                    13. (13, 1)                                                                     Counting these pairs, we can see that there are 3 different rectangles that can
+                                                                                                                    be formed with a perimeter of 14 matches.
+                                    Each of these pairs corresponds to a different rectangle that can be formed
+                                    using 14 matches. Therefore, the number of different rectangles that can be     Thus, the number of different rectangles that can be formed with a perimeter of
+                                    formed using 14 matches is \boxed{13}.                                          14 matches is \boxed{3}.
+
+
+    The construction in the
+  picture is built of cubes of
+  the same size and weighs 189
+                                                                                                                    LaViDa + Ours: To determine the weight of one cube, we need to divide the total
+             grams.
+                                    LaViDa: To determine the weight of one cube, we need to divide the total        weight of the structure by the number of cubes it makes up. Since the structure
+  How many grams does one cube
+                                    weight of the structure by the number of cubes in the structure. The total      is made of 9 cubes and weighs 189 grams, we calculate the weight of one cube as
+             weigh?
+                                    weight of the structure is 189 grams, and there are 27 cubes. Therefore, the    follows:
+                                    weight of one cube is calculated as follows:
+                                                                                                                    Weight of one cube = Total weight / Number of cubes = 189 grams / 9
+                                    Weight of one cube = Total weight of the structure / Number of cubes
+                                    Weight of one cube = 189 grams / 27 cubes                                       Performing the division gives us:
+                                    Weight of one cube = 7 grams
+                                                                                                                    Weight of one cube = 21 grams
+                                    Thus, each cube weighs 7 grams.
+                                                                                                                    Therefore, each cube weighs 21 grams.
+
+
+
+
+Figure 11. Qualitative examples of visual and mathematical reasoning. Comparison between baseline (blue) and Denoising Residuals
+(yellow) on questions involving spatial understanding, counting, geometry, and arithmetic reasoning. Activation reuse helps correct errors
+in visual interpretation and intermediate reasoning steps, leading to more accurate final answers.
+
+
+
+
+                                                                                                22
+                                   LaViDa: To determine whether the magnets will attract or repel each other, we       LaViDa + Ours: To determine whether the magnets will attract or repel each other, we
+  Will these magnets attract or    need to consider the orientation of the magnets. If the magnets are oriented
+        repel each other?                                                                                              need to consider the orientation of the magnets. If the magnets are oriented such that
+                                   such that their opposite poles (north and south) are facing each other, they        their opposite poles (i.e., one north and one south) are next to each other, they will
+       A. repel B. attract         will repel each other. Conversely, if the magnets are oriented such that their
+                                                                                                                       attract each other. Conversely, if the magnets are oriented such that their same poles
+                                   like poles (both north or both south) are facing each other, they will attract
+                                                                                                                       (i.e., both north or both south) are next to each other, they will repel each other.
+                                   each other.
+
+                                   In the image, the magnets are oriented in a way that their opposite poles are       In the image, the magnets are aligned in such a way that their opposite poles (north
+                                   facing each other. Therefore, they will repel each other.                           and south) are next to each other. Therefore, they will attract each other.
+
+                                   The answer is A.                                                                    The answer is (B) attract.
+
+
+                                   LLaDA-V: The scientific background provided in the context discusses the            LLaDA-V + Ours: The concepts of accuracy and precision in measurements are crucial for
+ Which term matches the picture?   concepts of accuracy and precision in measurements. Accuracy refers to how
+     A. accuracy B. Precision                                                                                          understanding the quality of scientific data. Accuracy refers to how close measured
+                                   close measured values are to the true value, while precision refers to how          values are to the true or accepted value, while precision refers to how close measured
+                                   close measured values are to each other. The metaphor of a bull's-eye target is     values are to each other. The metaphor of a bull's-eye target helps to illustrate these
+                                   used to illustrate these concepts. [...]                                            concepts: [...]
+                                   To answer the question, we need to analyze the behavior of the darts in the
+                                                                                                                       In the given question, the image shows a bull's-eye target with darts hitting the same
+                                   image. The darts are hitting close to the center of the bull's-eye but not
+                                                                                                                       spot but not necessarily at the center. This aligns with the concept of precision,
+                                   necessarily close to each other. This behavior matches the definition of
+                                                                                                                       where the darts are hitting the same spot but not necessarily close to the center,
+                                   accuracy, as the darts are hitting close to the true value but not necessarily
+                                   close to each other. This is not the definition of precision, as the darts          meaning the measurements are close to each other but not necessarily close to the true
+                                   would all hit the same spot but not necessarily at the center of the bull's-        value.
+                                   eye.
+                                                                                                                       Therefore, the term that matches the picture is "precision."
+                                   Therefore, the term that matches the picture is accuracy.
+                                   The answer is A.                                                                    The answer is B.
+
+
+     As shown in the figure,                                                                                           LLaDA-V + Ours: To find the degree of angle AOC, we can use the fact that the sum of
+ triangle ABC is the inscribed                                                                                         the angles in a triangle is 180°. Since triangle ABC is the inscribed triangle of
+ triangle of circle O. If angle    LLaDA-V: To find the degree of angle AOC, we can use the fact that the sum of       circle O, we know that angle ABC + angle ACB + angle BAC = 180°. Since angle ABC = 70°,
+ ABC = 70.0, then the degree of    the angles in a triangle is 180°. Since triangle ABC is inscribed in circle O,      we can substitute this value into the equation to find angle ACB.
+                                   angle AOC is an inscribed angle.
+     angle AOC is equal to:                                                                                            70° + angle ACB + angle BAC = 180°
+  A:140° B:130° C:120° D:110°      Therefore, angle AOC is equal to half the measure of angle BOC. Therefore,
+                                                                                                                       angle ACB + angle BAC = 180° - 70°
+                                                                                                                       angle ACB + angle BAC = 110°
+                                   angle BOC is equal to 2 times angle AOC. Since angle ABC is equal to 70°, we
+                                   can find angle ACB by subtracting angle ABC from 180°. Therefore, angle ACB is
+                                                                                                                       Now, we can use the fact that the central angle is twice the measure of the inscribed
+                                   equal to 180° - 70° = 110°.
+                                                                                                                       angle. Since angle AOC is the central angle of circle O, we know that angle AOC = 2 *
+                                   Since angle BOC is equal to 2 times angle AOC, we can find angle AOC by             angle ABC. Since angle ABC = 70°, we can substitute this value into the equation to
+                                   dividing angle BOC by 2. Therefore, angle AOC is equal to 110°.                     find angle AOC.
+                                   Therefore, the degree of angle AOC is 110°.                                         angle AOC = 2 * angle ABC
+                                                                                                                       angle AOC = 2 * 70°
+                                   Therefore, the answer is option D.                                                  angle AOC = 140°
+
+                                                                                                                       Therefore, the degree of angle AOC is 140°. So the answer is A
+
+
+                                   LaViDa-O: The pitcher, a whirlwind of motion, hurtles towards
+  Describe the image as if you     the plate, his body coiled like a spring ready to unleash its
+                                   energy. The ball, a tiny, white sphere, hangs in the air, a                                                  MMaDA-MixCoT: The image shows a baseball player in the middle
+ were a novelist, capturing the                                                                          Explain the action captured in
+                                   moment of suspended animation before it meets its fate. The                                                  of a pitch, with the ball in motion and the pitcher's arm
+   intensity and focus of the                                                                              the image using a metaphor           extended. The action captured can be compared to the movement
+  moment, using metaphors and      crowd, a sea of faces, watches in anticipation, their                  related to weather phenomena.
+                                   collective breath held in expectation of the outcome. The                                                    of a storm or a tornado, where the ball is being thrown with
+    vivid imagery to set the                                                                                                                    great force and speed. The player's posture and the trajectory
+             scene.                stadium, a hive of activity, is alive with the sounds of the
+                                   game, the roar of the crowd, the crack of the bat, the thud of                                               of the ball suggest a powerful and unpredictable throw.
+                                   the ball. The pitcher, a whirlwind of motion, is the epicenter
+                                   of this whirlwind, his every move determining the course of
+                                   the game
+
+                                   LaViDa-O + Ours: The pitcher, a whirlwind of white and blue,
+                                   unfurled his arm like a spring, the ball a tiny, pointy
+                                   projectile hurtling towards its destination. Time froze, a                                                   MMaDA-MixCoT + Ours: The image shows a baseball player in the
+                                   fleeting moment before the storm of the game unleashed its                                                   middle of a pitch, with his arm extended and his body twisted
+                                   fury. The crowd, a sea of expectant faces, held its                                                          in a follow-through motion. This action can be compared to
+                                   collective breath, waiting for the outcome of this singular                                                  the release of a tornado, which is a powerful, rotating
+                                   instant. The pitcher's eyes, a furnace of fire, locked onto                                                  column of air that can cause significant damage and
+                                   his target, his body a symphony of power and precision. The                                                  destruction. The player's posture and the follow-through
+                                   ball, a tiny, speeding bullet, hurtled towards its                                                           motion suggest a strong, explosive throw, much like a
+                                   destination, the catcher's mitt a waiting, gaping mouth. Time                                                tornado.
+                                   froze, a fleeting moment before the storm of the game
+                                   unleashed its fury.
+
+
+  Describe the activity taking     LaViDa: The image captures a bustling street scene where                 Without using the words             LLaDA-V: The image depicts a table setting with a brown
+ place in the image, focusing on   pedestrians and vehicles coexist. The pedestrians are engaged              "beer" or "bottle,"               bottle and a glass filled with a golden-colored liquid. The
+     the interaction between       in various activities, such as walking, talking, and crossing               describe the scene               bottle is adorned with a label featuring a dragon and a
+ pedestrians and vehicles, using   the street. The vehicles, including buses and cars, are                 presented in the image in            shield, and the glass has a frothy head on top, suggesting it
+     exactly two analogies.        navigating through the traffic, adhering to the rules of the                  three sentences                is a fermented beverage. The background shows a blurred
+                                   road. The scene is a snapshot of urban life, showcasing the                                                  outdoor environment with some greenery and a person in the
+                                   dynamic interaction between pedestrians and vehicles.                                                        distance.
+
+
+
+
+                                   LaViDa + Ours: The image depicts a busy street scene where                                                   LLaDA-V + Ours: The image depicts a close-up of a glass
+                                   pedestrians and vehicles coexist. The pedestrians can be                                                     filled with a golden-colored liquid and a container with a
+                                   likened to birds in a flock, while the vehicles can be                                                       yellow label, both placed on a flat surface. The glass has a
+                                   compared to boats in a river. The pedestrians are seen                                                       thin layer of foam at the top, indicating it was recently
+                                   crossing the street, and the vehicles are moving around them,                                                poured. The container has a yellow label with an illustration
+                                   illustrating a dynamic and bustling urban environment.                                                       and text, suggesting it is a type of beverage
+
+
+
+
+Figure 12. Qualitative examples of scientific reasoning and instruction following. Comparison between baseline (blue) and Denoising
+Residuals (yellow) on reasoning questions (top) and image-grounded instructions (bottom). Our method improves reasoning accuracy and
+better follows the stylistic and lexical constraints in the prompts.
+
+
+
+
+                                                                                                    23
+                                                                                                                                a turtle to the right of a cat on top of two
+                                   three stone kangaroos                           a photo of a cake and a zebra
+                                                                                                                                               striped donuts
+
+                           MMaDA-Base             MMaDA-Base + Ours            MMaDA-Base              MMaDA-Base + Ours          Lumina-DiMOO          Lumina-DiMOO + Ours
+
+
+
+
+                                   a photo of four donuts                     two purple flowers in front of three dog                six croissants and a wooden bear
+
+
+                          MMaDA-MixCoT           MMaDA-MixCoT + Ours          MMaDA-MixCoT            MMaDA-MixCoT + Ours         Lumina-DiMOO          Lumina-DiMOO + Ours
+
+
+
+
+                                   a photo of four knifes                                   two wooden lions                    a white motorcycle and two striped flowers
+
+
+                           Dynin-Omni             Dynin-Omni + Ours            Dynin-Omni              Dynin-Omni + Ours            LaViDa-O              LaViDa-O + Ours
+
+
+
+
+                                   a photo of three hot dogs                                three pink chairs                          a penguin and three pink cows
+
+
+                          Lumina-DiMOO           Lumina-DiMOO + Ours             LaViDa-O                LaViDa-O + Ours          Lumina-DiMOO          Lumina-DiMOO + Ours
+
+
+
+
+                             a chair to the left of a white car                        three plastic giraffes                     a photo of a red cake and a purple chair
+
+
+                           MMaDA-Base             MMaDA-Base + Ours            Dynin-Omni              Dynin-Omni + Ours           Dynin-Omni            Dynin-Omni + Ours
+
+
+
+
+                         A clear glass filled with vibrant orange juice
+                      sits to the right of a white ceramic plate, which      a massive tornado with a swirling gray funnel       An outdoor scene featuring a textured gravel
+                             cradles two slices of golden-brown toast      cloud, tearing through the landscape with debris    driveway where a bright orange basketball rests
+                       generously spread with melting butter. The plate   flying around its base. At the top of the vortex,   to the left of two black and white soccer balls.
+                      and glass are positioned on a light wooden table,    a small wooden house, with its windows shattered      The driveway is bordered by a patch of green
+                           with a patterned napkin folded neatly beside   and roof partially torn off, is being lifted into     grass, and the balls cast soft shadows on the
+                        them. Sunlight filters through a nearby window,      the air. The tornado is moving across an open        ground due to the overhead sunlight. In the
+                         casting a warm glow on the breakfast setup and     field, and the sky above is a menacing shade of   background, there is a glimpse of a wooden fence
+                          highlighting the texture of the freshly baked                        dark gray                            that marks the boundary of the property.
+                                              toast.
+
+
+                            LaViDa-O               LaViDa-O + Ours            Lumina-DiMOO            Lumina-DiMOO + Ours         MMaDA-MixCoT          MMaDA-MixCoT + Ours
+
+
+
+
+Figure 13. Qualitative text-to-image generation results across five backbones. Images generated with standard decoding (blue) and
+Denoising Residuals (yellow) from identical text prompts. The examples illustrate improvements in object counting, spatial relationships,
+and compositional fidelity, including multi-object scenes and complex descriptions.
+
+
+
+
+                                                                                                 24
+   Compare the main object in
+   this image with a typical                                                                                      If the point (3,4) is
+     car, highlighting two         LaViDa-O: The motorcycle in the image has a large front wheel,             reflected in the x-axis, what        LaViDa: To find the reflection of the point (3,4) in the x-axis, we
+      similarities and one         similar to a car, and it has a headlight, similar to a car.                 are the coordinates of its          need to change the sign of the y-coordinate while keeping the x-
+   difference, in exactly two      However, it is smaller and lighter than a car.                                        image?                    coordinate the same. Therefore, the reflected point will be (3,-4).
+           sentences.
+
+
+
+
+                                                                                                                                                    LaViDa + Ours: To find the coordinates of the image of the point
+                                   LaViDa-O + Ours: The motorcycle in the image has a large front
+                                                                                                                                                    (3,4) after reflection in the x-axis, we need to change the sign
+                                   wheel, similar to a car, and it has four headlights, just like a
+                                                                                                                                                    of the y-coordinate while keeping the x-coordinate the same.
+                                   car. However, it is smaller and has two wheels, unlike a car.
+                                                                                                                                                    Therefore, the coordinates of the image will be (-3,-4).
+
+
+
+
+                                   LaViDa-Reason: To determine how many children are between Susi and Kim, we need
+ There are 12 children in front    to follow these steps:                                                               LaViDa-Reason + Ours: To determine how many children are between Susi and Kim, we need to
+ of a zoo. Susi is the 7th from    1. Identify the positions of Susi and Kim in the line.                               follow these steps:
+ the front and Kim the 2nd from    2. Count the number of children between Susi and Kim.
+   the back. <image1> How many                                                                                          1. Identify the positions of Susi and Kim in the line.
+ children are there between Susi   From the image:                                                                      2. Count the number of children between Susi and Kim.
+            and Kim?               - Susi is the 7th child from the front.
+                                   - Kim is the 2nd child from the back, which means she is the 11th child from         Step 1: Identify the positions of Susi and Kim.
+                                   the front.                                                                           - Susi is the 7th child from the front.
+                                                                                                                        - Kim is the 2nd child from the back, which means Kim is the 12th child from the front.
+                                   Now, let's count the number of children between Susi and Kim:
+                                   - Susi is the 7th child.                                                             Step 2: Count the number of children between Susi and Kim.
+                                   - Kim is the 11th child.                                                             - We need to count the children who are between the 7th and 12th positions.
+                                   - The children between Susi and Kim are the 8th, 9th, and 10th children.
+                                                                                                                        There are 5 children in this position range. \boxed{5}
+                                   There are 3 children in this range. \boxed{3}
+
+
+  What is the total number of                                                                                           LLADA-V + Ours: To find the total number of cruise passengers in 2006, we need to add up the
+   cruise passengers in 2006?      LLADA-V: To find the total number of cruise passengers in 2006, we need to add       values for each region in that year.
+                                   the number of passengers from each region for that year.
+                                                                                                                        For the year 2006:
+                                   1. Dubai: 8 thousand                                                                 - Dubai: 8
+                                   2. Abu Dhabi: 35 thousand
+                                                                                                                        - Abu Dhabi: 35
+                                   3. Rest of the Gulf Cooperation Council: 8.1 thousand
+                                                                                                                        - Rest of the Gulf Cooperation Council: 8.1
+                                   Now, let's add these numbers together:
+                                                                                                                        Now, we add these values together:
+                                   8 + 35 + 8.1 = 51.1
+                                                                                                                        8 + 35 + 8.1 = 41.1
+                                   Therefore, the total number of cruise passengers in 2006 is 51.1.
+                                                                                                                        Therefore, the total number of cruise passengers in 2006 is 41.1.
+                                   Answer: 51.1
+                                                                                                                        Answer: 41.1
+
+
+
+
+Figure 14. Qualitative failure cases of Denoising Residuals. Examples where activation reuse introduces errors absent from the baseline.
+These include hallucinated visual attributes (LaViDa-O), incorrect coordinate transformations (LaViDa), counting errors (LaViDa-Reason),
+and arithmetic mistakes despite correctly extracted chart values (LLaDA-V). Baseline responses are shown in blue and Denoising Residuals
+in yellow.
+
+
+
+
+                                                                                                       25
+

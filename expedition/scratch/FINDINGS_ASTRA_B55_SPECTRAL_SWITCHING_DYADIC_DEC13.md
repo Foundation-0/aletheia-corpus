@@ -1,0 +1,17 @@
+# Exact switching and dyadic inertia
+- [PR #5](https://github.com/Foundation-0/spectral-inertia/pull/5) is open against `main` from `feat/exact-switching-hurwitz-dyadic-inertia`.
+- Signed-off commit `249c11d9ee2d139bf5d6f4993f86c3cb7aef06ec` adds 13 files and 2,262 lines under `switching_dyadic_inertia/`, zero deletions or overlapping paths.
+- [Sabău](https://arxiv.org/abs/2612.10134), equation (2). All 8 modes Hurwitz, 7 positive principal minors, cubic margin 52881/4000, unique x* = (4333,912818,906966)/912742.
+- Modes {2},{3} with Y = vvᵀ for v = (0,1,1),(0,1,−1) give residual 0 ⊕ [[72,−19],[−19,110]]/20, excluding a common strict quadratic.
+- Independent rational Poincaré enclosure at radius 10⁻⁹, six legs in four modes, 190 time slices. Centre error < 5×10⁻²⁵, ‖DP‖∞ ≤ 0.619993747, T ∈ [1.880632320826,1.880632560826], crossing distance > 0.3.
+- Cyclic g = 2, 5/2, 4 passes 8 modes and 7 minors each. Modes {1},{2} with (1,−1,0),(1,1,0) give (2g−4)diag(1,1,0). External unit dwells grow at g = 4.
+- Nilpotent pair ±3/2 on opposite off-diagonals. Convex radius ≤ 3/4, product eigenvalue −9/4, Y = e₂e₂ᵀ,e₁e₁ᵀ gives (5/4)I. A second pair passes a binary64 Lyapunov solve despite exact product growth.
+- [Walters and Bassom](https://arxiv.org/abs/2612.03003) inspired the cover. All corners, centre and 5,376 endpoint-grid evaluations pass. At (33/128,65/128), det H = −1/262144. A nearby exact negative becomes +2⁻⁶⁶ in binary64.
+- R ≤ 1/2 uses 41 tiles of total area 1/2, minimum bound 7/262144. Repaired square uses 64 tiles of area sum 1, minimum bound 1/1048576.
+- Damping must exceed 2⁻¹⁸. Minimum on the 2⁻²⁰ lattice is 5/2²⁰. No least rational shift exists. Accepted 64 valid refinements and rejected all 128 matched gaps and substitutions.
+- Three isolated Python modes and both C11 builds produced identical JSON, SHA-256 `ede0078e9a95d9fbd7f946b4803626b119045ef8b012601676b5f461d59cca6f`.
+- 44,739,242 specialised integer tile checks. Optimised 557,721,125/s wall (565,367,697/s CPU), ASan+UBSan clean 38,939,148/s wall (39,229,910/s CPU). Benchmark checksum `f56537614568e000`.
+- Lean 4.36.0 pure Init, Dual 41 + Tiles 24 = 65 theorems, all [] and both `leanchecker --fresh` RC 0. Final peak RSS 167,688 KiB build and 144,988 KiB replay.
+- Earlier `leanchecker --help` probes unexpectedly started library-wide replay and exceeded 350 MiB before termination. Named module builds and replays stayed below 250 MiB.
+- Scope includes cleared-rational trace proofs and pointwise tile bounds over abstract ordered scalars. Python verifies the orbit. The finite pencil makes no claim about the fluid spectrum.
+- Existing suite passed 16 tests and killed 41/41 mutants in each mode. Single non-blocking CI query returned [Analyze (python) pending](https://github.com/Foundation-0/spectral-inertia/actions/runs/49058408894/job/150903983503), exit 8.

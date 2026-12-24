@@ -1,0 +1,186 @@
+diff --git i/README.md w/README.md
+index dc9fa29..ec6d6d5 100644
+--- i/README.md
++++ w/README.md
+@@ -181,7 +181,7 @@ The [`notebooks/`](notebooks/) directory contains runnable experiments from the
+ - [Train.ipynb](notebooks/train.ipynb) for `5.4 Latent optimization` · [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/weightspacelabs/theta/blob/main/notebooks/train.ipynb)
+ 
+ 
+-## Evaluation model zoss
++## Evaluation model zoos
+ 
+ We release our evaluation model zoos on [Hugging Face](https://huggingface.co/collections/weightspacelabs/eval-model-zoos), 
+ so that every result can be reproduced.
+diff --git i/src/theta/model/autoencoder.py w/src/theta/model/autoencoder.py
+index b16d03b..54913d7 100644
+--- i/src/theta/model/autoencoder.py
++++ w/src/theta/model/autoencoder.py
+@@ -183,10 +183,18 @@ class ThetaAutoEncoder(nn.Module):
+ 
+     def _signal_names(self, location: str) -> set[str]:
+         location_modules = self.signal_modules[location]
+-        assert isinstance(location_modules, nn.ModuleDict)
++        if not isinstance(location_modules, nn.ModuleDict):
++            raise TypeError(
++                f"Expected ModuleDict for signal location {location!r}, "
++                f"got {type(location_modules).__name__}"
++            )
+         names: set[str] = set()
+-        for targets in location_modules.values():
+-            assert isinstance(targets, nn.ModuleDict)
++        for target, targets in location_modules.items():
++            if not isinstance(targets, nn.ModuleDict):
++                raise TypeError(
++                    f"Expected ModuleDict for signal target {target!r}, "
++                    f"got {type(targets).__name__}"
++                )
+             names.update(targets)
+         return names
+ 
+@@ -212,14 +220,26 @@ class ThetaAutoEncoder(nn.Module):
+         signals: dict[str, torch.Tensor],
+     ) -> dict[str, list[torch.Tensor]]:
+         targets = self.signal_modules[location]
+-        assert isinstance(targets, nn.ModuleDict)
++        if not isinstance(targets, nn.ModuleDict):
++            raise TypeError(
++                f"Expected ModuleDict for signal location {location!r}, "
++                f"got {type(targets).__name__}"
++            )
+         dtype = self.decoder.output_layer.weight.dtype
+         conditions: dict[str, list[torch.Tensor]] = {}
+         for target, modules in targets.items():
+-            assert isinstance(modules, nn.ModuleDict)
++            if not isinstance(modules, nn.ModuleDict):
++                raise TypeError(
++                    f"Expected ModuleDict for signal target {target!r}, "
++                    f"got {type(modules).__name__}"
++                )
+             conditions[target] = []
+             for name, module in modules.items():
+-                assert isinstance(module, nn.Module)
++                if not isinstance(module, nn.Module):
++                    raise TypeError(
++                        f"Expected nn.Module for signal {name!r}, "
++                        f"got {type(module).__name__}"
++                    )
+                 signal = signals[name]
+                 if signal.ndim == 2:
+                     signal = signal.unsqueeze(1)
+diff --git i/src/theta/model/gpt_transformer.py w/src/theta/model/gpt_transformer.py
+index 0aecdae..294286a 100644
+--- i/src/theta/model/gpt_transformer.py
++++ w/src/theta/model/gpt_transformer.py
+@@ -39,7 +39,10 @@ class GPTTransformer(nn.Module):
+             x = block(x, condition)
+         if condition is None:
+             return self.ln_f(x)
+-        assert self.final_adaln is not None
++        if self.final_adaln is None:
++            raise ValueError(
++                "Received conditioning input on an unconditioned GPTTransformer."
++            )
+         shift, scale = self.final_adaln(condition)
+         return self.ln_f(x) * (1 + scale) + shift
+ 
+@@ -78,7 +81,8 @@ class Block(nn.Module):
+             x = x + self.attn(self.ln_1(x))
+             return x + self.mlp(self.ln_2(x))
+ 
+-        assert self.adaln is not None
++        if self.adaln is None:
++            raise ValueError("Received conditioning input on an unconditioned Block.")
+         shift_1, scale_1, gate_1, shift_2, scale_2, gate_2 = self.adaln(condition)
+         h = self.ln_1(x) * (1 + scale_1) + shift_1
+         x = x + gate_1 * self.attn(h)
+@@ -108,9 +112,10 @@ class SelfAttention(nn.Module):
+ 
+     def __init__(self, d_model: int, n_head: int):
+         super().__init__()
+-        assert d_model % n_head == 0, (
+-            f"Embedding dimension {d_model} not divisible by number of heads {n_head}."
+-        )
++        if d_model % n_head != 0:
++            raise ValueError(
++                f"Embedding dimension {d_model} not divisible by number of heads {n_head}."
++            )
+         self.c_attn = nn.Linear(d_model, 3 * d_model, bias=False)
+         self.c_proj = nn.Linear(d_model, d_model, bias=False)
+         hs = d_model // n_head
+diff --git i/src/theta/pipeline_weight_space.py w/src/theta/pipeline_weight_space.py
+index 0e3ccfe..f2ce5f4 100644
+--- i/src/theta/pipeline_weight_space.py
++++ w/src/theta/pipeline_weight_space.py
+@@ -153,7 +153,16 @@ class WeightSpacePipeline(DiffusionPipeline):
+         state_dict = {
+             key: tensor.detach().cpu() for key, tensor in encoded.state_dict.items()
+         }
++        if not encoded.latents:
++            raise ValueError("EncodedModel.latents must not be empty")
+         windows = self.prepare_state(state_dict, lape, description)
++        if not windows:
++            raise ValueError("Prepared state dict produced no windows to decode")
++        if len(encoded.latents) != len(windows):
++            raise ValueError(
++                f"Expected {len(windows)} latent windows to match reference state dict, "
++                f"got {len(encoded.latents)}"
++            )
+         device = next(self.model.parameters()).device
+         with torch.autocast(
+             device.type,
+diff --git i/src/theta/tokenizer.py w/src/theta/tokenizer.py
+index 6a8424c..3349983 100644
+--- i/src/theta/tokenizer.py
++++ w/src/theta/tokenizer.py
+@@ -156,20 +156,45 @@ class ThetaTokenizer:
+         mask: torch.Tensor,
+         structure: torch.Tensor,
+     ) -> list[torch.Tensor]:
+-        layer = structure[:, 1]
++        if structure.shape[0] == 0:
++            return []
++        layer = structure[:, 1].to(dtype=torch.long)
++        n_layers = int(layer.max().item()) + 1
++        is_monotone_layer = (
++            bool((layer[1:] >= layer[:-1]).all().item())
++            if layer.numel() > 1
++            else True
++        )
++        if is_monotone_layer:
++            counts = [int(c) for c in torch.bincount(layer, minlength=n_layers).tolist()]
++            tok_splits = torch.split(tokens_input, counts, dim=0)
++            mask_splits = torch.split(mask, counts, dim=0)
++            struct_splits = torch.split(structure, counts, dim=0)
++        else:
++            perm = torch.argsort(layer, stable=True)
++            layer_sorted = layer[perm]
++            counts = [
++                int(c) for c in torch.bincount(layer_sorted, minlength=n_layers).tolist()
++            ]
++            tok_splits = torch.split(tokens_input[perm], counts, dim=0)
++            mask_splits = torch.split(mask[perm], counts, dim=0)
++            struct_splits = torch.split(structure[perm], counts, dim=0)
+         return [
+-            self._unslice_layer(
+-                tokens_input[layer == layer_idx],
+-                mask[layer == layer_idx],
+-                structure[layer == layer_idx],
++            self._unslice_layer(tok_l, mask_l, st_l)
++            for tok_l, mask_l, st_l in zip(
++                tok_splits, mask_splits, struct_splits, strict=True
+             )
+-            for layer_idx in range(int(layer.max().item()) + 1)
+         ]
+ 
+     @staticmethod
+     def _unslice_layer(
+         tokens: torch.Tensor, mask: torch.Tensor, structure: torch.Tensor
+     ) -> torch.Tensor:
++        if structure.shape[0] <= 1:
++            return tokens.flatten()[mask.flatten()]
++        global_idx = structure[:, 0]
++        if bool((global_idx[1:] > global_idx[:-1]).all().item()):
++            return tokens.flatten()[mask.flatten()]
+         # Stable sorts, last key first, restore lexicographic structural token order.
+         order = torch.arange(structure.shape[0], device=structure.device)
+         for column in reversed(range(structure.shape[1])):

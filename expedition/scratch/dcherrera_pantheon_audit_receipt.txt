@@ -1,0 +1,18 @@
+LICENSE=AGPL-3.0-or-later
+CLA_REQUIRED=YES CLA.md ICLA v1.0 + CLA-CORPORATE.md; .cla/signatures.md append-only roster (owner only at audit); DCO Signed-off-by every commit; CI enforces DCO+CLA+headers; siblings Foundry/tensorswarm same AGPL+CLA pattern
+OPEN_ISSUES=0 OPEN_PRS=0 (REST API; gh CLI 401 auth required)
+CHECKS_PASSED=45/45 under python3 -I -B, -I -O -B, -I -B -W error (identical output)
+CERT_SHA256=8f420c5cba7119c8cdf2c0850951316c68f0a64baed9e21c2dd216352261cf99
+KEY_FINDINGS:
+1. QWEN35_FUSE default 0xFF bits0-7; bit-identical per segment except bit3 qknorm+rope ~1ulp contraction, so CPU reference is 0x37+FLASH=0; flash prefill argmax-exact only (~1e-6).
+2. Fuse parse seams: cached strtol base-0; garbage->0 all off silent, -1 all on, 010 octal 8, mid-process env changes ignored.
+3. Float exact bounds: FMA <=0.5ulp of exact; unfused <=2ulp of operand scale; concrete f32 fused!=unfused witness; non-associativity at 2^24; sub-ulp argmax margin can tie and flip.
+4. Charged gate bytes<=MemAvailable-outstanding-reserve is lock-atomic intra-process; exact boundary/equal/+1byte/avail<=reserve verified; sequential charges cannot oversubscribe.
+5. Snapshot preflight holds no reservation: TOCTOU reproduced (two 3500 needs pass one 4000 budget); cross-process race likewise. Fail-open: zero bytes, avail read as 0, PN_HOST_ADMIT=0.
+6. Die CAP seam: die_win=die_free/per-token ignores LUT/4 in die cost, capped window can exceed die free (win100 cost1738400>free100000). Floored KV shares sum below whole.
+7. Unchecked uint64 sums (fit_units, load need): wrap model passes room test exact sum fails; needs saturating arithmetic. Double 15% reserve inexact above 2^53.
+8. LUT linear extrapolation past 32k underprices superlinear truth; stale anon baseline undercounts regrowth (A08); over-release floors at 0 masking desync (A10); ladder monotone.
+9. Theorem seams: saturating admission sums; CAP vs full die cost; charged-lock invariant vs snapshot TOCTOU; fused identity iff no differing double-rounding.
+HYGIENE: clone removed, zero AGPL files in audit dir, no source copied, no push/PR/issue; empty sandbox dot-mounts are busy/protected and could not be removed in-sandbox
+SECOND_COPY: scratch copy blocked in-sandbox (outside writable roots are read-only, unsandboxed approval disabled); this file is the authoritative receipt to copy verbatim
+VERDICT=PASS

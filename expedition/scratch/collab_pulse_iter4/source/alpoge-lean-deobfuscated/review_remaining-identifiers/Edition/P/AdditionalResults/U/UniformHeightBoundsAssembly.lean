@@ -1,0 +1,40 @@
+/- Reading edition
+Combines the closure argument, the matrix reduction and the key-bound estimates to prove
+the level obstruction. It then derives the uniform small-height count and the height gap
+from it.
+-/
+
+import P.AdditionalResults.A.AckermannDominationOfTowerBounds
+import P.AdditionalResults.P.PrimeTailCountingAndAdmissibleSetups
+import P.AdditionalResults.I.IntegralCoefficientSpaceConstruction
+import P.AdditionalResults.G.GenericPointDenominatorBounds
+import P.AdditionalResults.H.HeightGapFinalAssembly
+import P.AdditionalResults.R.RationalHeightsAndActiveKeyBounds
+import P.AdditionalResults.R.RationalChangeOfCoordinatesReduction
+import P.AdditionalResults.V.VanishingIdealSpecializationLifting
+import P.AdditionalResults.S.ShiftAutomorphismAssembly
+import P.AdditionalResults.R.RowScheduleAndDenominatorAssembly
+import P.AdditionalResults.T.TowerBoundsForLocalApproximation
+import P.AdditionalResults.D.DerivativeValuationDescent
+import P.AdditionalResults.N.NonarchimedeanLogInequalityAssembly
+import P.AdditionalResults.L.LinearComparisonWitnessPolynomials
+import P.AdditionalResults.L.LogHeightAndDeterminantBounds
+import P.AdditionalResults.H.HeightTheoremAssembly
+import P.AdditionalResults.F.FilteredSpaceStabilityAndMatrixBounds
+import P.AdditionalResults.D.DyadicThetaDependenceAssemblyAlt
+import P.AdditionalResults.A.ArithmeticDescentFromHeightInputs
+import P.AdditionalResults.A.AdaptedPolynomialsAndBlockEvaluationPoints
+import P.AdditionalResults.E.EndomorphismEquationTowerBoundsA
+set_option autoImplicit false
+
+namespace ValuationHeights3
+open AlgebraicDependenceBounds
+
+theorem irreducible_mod_p : IrreducibleModPrime := Z.eventual_irred_of_residue_irred (HeightGapAssembly.norm2 Assembly5.aeval_derivative_mul_mem_adjoin cut2) (G.segre_closed_of_polynomial_maps SymbolSet.det) (ActiveKeyBounds.active_keys_bound_large_of_nullstellensatz Assembly5.bounded_integral_coefficient_space) M.exists_iteration_level
+  (P.dyadic_theta_dependence_of_components CompatibleReduction.matrix_height_statement curve_valuation_ratio_cases Approx4.reg2 (Specialize.nsmul_eq_zero_of_mem_kernel curve_valuation_ratio_cases Approx4.denominator_mul_inv_height_pow_le) (IntegralityBounds.ht curve_valuation_ratio_cases hPrimeCase (Val.local_log_approx_and_separation_of_frame_cover curve_valuation_ratio_cases CurveValuation.jacobian_frame_cover) Presentation2.specialisation_preserves_relations SymbolSet.linear_theta_comparison CurveValuation.exists_dominant_place_bound))
+  (CompatibleReduction.realPeriodCoords SymbolSet.det) (EndomorphismEquations.exists_fin_range_cover_of_encard_le Assembly5.bounded_integral_coefficient_space)
+theorem small : Small2 := Z.top (G.reduce2 cut2) irreducible_mod_p
+theorem uniform_preperiodic_bound : Uniform3 := Z.uniform_preperiodic_bound small
+theorem degree_balance : DegreeBalance := Z.importedHeightGapProof small
+
+end ValuationHeights3

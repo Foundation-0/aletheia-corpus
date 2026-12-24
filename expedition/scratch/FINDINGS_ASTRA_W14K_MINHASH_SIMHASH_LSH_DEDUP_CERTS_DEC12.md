@@ -1,0 +1,17 @@
+# Exact MinHash, SimHash and banded LSH verification
+- https://github.com/Moissanite-Labs/minhash-simhash-lsh-dedup-certs (public, Apache-2.0, WEIGHTS=0)
+- Remote main `dcadd19bd5888b428025e61dbbdf00a7d04d8ba7` matches the clean local tree and anonymous clone.
+- Nine core laws cover MinHash expectation and variance, SimHash collision and Hamming mean, band amplification, three monotonicities and inflection.
+- MinHash checked 21,343 ordered pairs over 5,913 permutations for n=1…7, 84,268,873 comparisons, 19 J classes and 190 binomial variances.
+- SimHash checked 17 polygons and 3 spatial probe families, 33,372 ordered pairs, 262 profiles and 786 exact Hamming means.
+- Banding checked 1,344 probabilities, 49 inflections, 315,530 masks and 280 layouts. Six meet the example targets, with a 42-row minimum.
+- Seven counterexamples comprise 2 modular hashes, 2 metric separations, 2 band-width failures and 1 binary32 cancellation at s=1/2, r=26, b=64.
+- Local and fresh anonymous `OMP_NUM_THREADS=1 make check` passed all three isolated modes, byte regeneration, SHA256SUMS, C11, ASan and UBSan. Temporary clone removed.
+- Scalar, AVX2 and AVX-512F differed by 0 bits across 16,384 corpora and 261,928 pairs. Each path also passed 714,406 certificate-derived comparisons.
+- Killed 37/37 Python mutations (9 source, 28 evidence) and 16/16 native source mutations, 100% overall.
+- Anonymous clone seven-trial CPU-time medians in ns/pair and speedups over scalar follow.
+- MinHash32 scalar 47.592, AVX2 5.447 (8.74×), AVX-512F 3.259 (14.60×).
+- MinHash64 scalar 49.740, AVX2 10.621 (4.68×), AVX-512F 7.779 (6.39×).
+- SimHash64 scalar 0.863, AVX2 0.281 (3.07×), AVX-512F 0.352 (2.45×).
+- SimHash256 scalar 2.898, AVX2 1.608 (1.80×), AVX-512F 1.810 (1.60×).
+- `aletheia audit-check` PASS locally and in the clone, 24 files, 0 bare assertions, 0 warnings, 0 __pycache__, 0 leaks, 0 safety findings.

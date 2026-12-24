@@ -1,0 +1,13 @@
+You are sealing Wave-3 Interpretability Strike W3-A (`LPI-207`: Cartan Lie-Algebra `gl(d) = sym(d) ⊕ so(d)` + Attn-vs-MLP Cathedral Split + `weird-silicon` Involution Symmetry; 0 Claude, 0 Neon, $0.00 local CPU, `CUDA_VISIBLE_DEVICES="" HF_HUB_OFFLINE=1`).
+The previous `vibe` worker ALREADY built `scratch/lpi206_ml_campaign/probe_w3a_cartan_circuits.py` (51 KB) and ALREADY generated `scratch/lpi206_ml_campaign/w3a_results.json` (325 KB), hitting the 480s deadline right before completing 3x R4 parity and writing the report + receipt!
+
+Your exact mission (work inside `[REDACTED_SECRET:unix_home_path]/Projects/expedition`):
+1. Inspect `scratch/lpi206_ml_campaign/probe_w3a_cartan_circuits.py` (verify 0 bare `assert`s via AST check) and check `w3a_results.json` (verify all 3 probes — Probe A Attn-vs-MLP division of labor, Probe B Cartan `sym(d) ⊕ so(d)` discrimination of `H_Lie` vs `H_Geometry`, Probe C Base-vs-Instruct/Quant Cartan shifts + `weird-silicon` Z/2 antipodal neuron pairing — populated cleanly with real numbers and nulls!).
+2. Run **3x R4 parity** (`-I -B`, `-I -O -B`, `-I -B -W error`) using `$HOME/.venvs/aletheia-gpu/bin/python3` (`CUDA_VISIBLE_DEVICES="" HF_HUB_OFFLINE=1`, wrapped in `python3 -I -B scripts/host_resource_guard.py --exec --min-mem-gib 12 -- ...` — DO NOT pass `--require-gpu-idle`). Save `w3a_r4_{A,B,C}.json` and verify 100% deterministic canonical metric identity (`seconds`/`__debug__` stripped). Fix any `-W error` warning cleanly if encountered and re-verify!
+3. Thoroughly analyze EVERY finding in `w3a_results.json` with full Law-3 / Law-4 / Law-5 / SOP-27 Recursive Why-Peeling (4-test false-bedrock sieve T1-T4) + Puzzle-Artwork synthesis:
+   - Explicitly declare the verdict on **`H_Lie` vs `H_Geometry`** (does `W_O W_V` have true `so(d)` skew-symmetry, OR does `83–96%` angularity come from RMSNorm + high-dimensional concentration + Attn/MLP cancellation?!).
+   - Explicitly report who builds the radial gates vs angular transport (**Attn vs MLP**, plus `cos(Δh_attn, Δh_mlp)` cooperation vs cancellation!).
+   - Explicitly report Base-vs-Instruct / Quantization shifts across Attn vs MLP and `sym` vs `skew`, plus the `weird-silicon` Z/2 antipodal neuron pairing test vs nulls!
+4. Write:
+   - `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi206_ml_campaign/REPORT_W3A_CARTAN_CIRCUITS.md`
+   - `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi206_ml_campaign/RECEIPT_W3A.md` (STRICTLY <=25 lines executive summary with exact numbers across all 3 probes & models, `H_Lie` vs `H_Geometry` verdict, p-values, R4 verdict, and SHA-256 hashes).

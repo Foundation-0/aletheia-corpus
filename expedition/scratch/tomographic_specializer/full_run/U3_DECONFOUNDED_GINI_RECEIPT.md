@@ -1,0 +1,13 @@
+# U-3 Metric-Basis Deconfounding Receipt (SOP-25 + Law 3)
+- Script: `full_run/deconfound_u3_gini.py` (exact FP4 E2M1 + OCP FP8 E4M3FN + E8M0 continuous dequantized `rel_frob` on `w2_weight`, 128 experts/layer).
+- **Falsified Confound:** Apparent `4.77×` step jump at `L19->L20` (`Gini 0.0133 -> 0.0636`) came from comparing bounded binary `nibble_flip_rate` (`L0-19`) against continuous `dequant_rel_frob` (`L20-23`).
+- **True Continuous Law (Same Basis):**
+  - `L0` (NVFP4): `deq_rf=0.74880`, `deq_gini=0.02351`, `top10/bot10=1.1485`
+  - `L10` (NVFP4): `deq_rf=0.69511`, `deq_gini=0.04777`, `top10/bot10=1.3573`
+  - `L18` (NVFP4): `deq_rf=0.57541`, `deq_gini=0.06969`, `top10/bot10=1.5244`
+  - `L19` (NVFP4): `deq_rf=0.57533`, `deq_gini=0.06271`, `top10/bot10=1.4637`
+  - `L20` (MXFP8): `deq_rf=0.55054`, `deq_gini=0.07333`, `top10/bot10=1.5944`
+  - `L21` (MXFP8): `deq_rf=0.53371`, `deq_gini=0.08949`, `top10/bot10=1.7518`
+  - `L22` (MXFP8): `deq_rf=0.54118`, `deq_gini=0.07856`, `top10/bot10=1.6469`
+  - `L23` (MXFP8): `deq_rf=0.52182`, `deq_gini=0.07173`, `top10/bot10=1.5685`
+- **Conclusion:** Zero discontinuity at `L19->L20`. Early MoE layers move harder & more uniformly (`rf=0.749, Gini=0.024`); deep layers move less in norm (`rf=0.522`) and **3.8× more selectively** (`Gini=0.0895` at `L21`).

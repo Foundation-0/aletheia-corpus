@@ -1,0 +1,33 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+. live/dirs
+r=$HOME/.local/bin/riemann
+test ! -e submission_receipt.json
+python3 -I -B "$gate" --dupes candidate.json live/source-prose.txt
+python3 -I -B live/validate.py
+cmp "$pkg/Solution.lean" Solution.lean
+sha256sum -c "$pkg/source.sha256"
+"$r" submit Solution.lean --track simple-or-double --metadata candidate.json --dry-run | tee live/dry-run.json
+"$r" record --track simple-or-double > live/before.json
+python3 -I -B - <<'PY'
+from fractions import Fraction
+import json
+def read(f): return json.load(open(f))
+def rat(s): return Fraction(int(s['numerator']),int(s['denominator']))
+m=read('candidate.json')
+r=read('live/before.json')
+dry=read('live/dry-run.json')
+if not (dry['status']=='validated-locally' and dry['track']==r['track']=='simple-or-double'
+        and dry['submissionId']==m['id'] and dry['score']==m['score']
+        and rat(r['exactRational'])==Fraction(130144,133253)<rat(m['score'])
+        and r['rhFoundationCommit']==read('live/record.log')['rhFoundationCommit']):
+    raise SystemExit("Record or dry-run mismatch")
+print("strict gain",rat(m['score'])-rat(r['exactRational']))
+PY
+"$r" submit Solution.lean --track simple-or-double --metadata candidate.json --accept-license --receipt "$PWD/submission_receipt.json" > live/admission.json
+python3 -I -B - <<'PY'
+import json
+d=json.load(open('live/admission.json'))
+print({k:d.get(k) for k in ('submissionId','jobId','status','proofDigest','queuePosition')})
+PY

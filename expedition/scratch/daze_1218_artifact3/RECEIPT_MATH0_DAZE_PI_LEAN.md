@@ -1,0 +1,12 @@
+# DAZE correction and sphere-Wallis Lean receipt
+- Branch: `feat/daze-correction-wall-sphere-wallis-lean`
+- Commit: `a275ec6a98583312420acdd842c193d19b0be113`
+- Files: 13 tracked; 20 public theorems audited.
+- `lake build --wfail`: RC=0, no warnings; no `sorry`, custom `axiom`, `native_decide`, or `set_option` in proof modules.
+- `#print axioms` exact sets (all names in namespace `DazePiWall`):
+  - `[]`: `choose_zero_right`, `twoPrimeWitnesses`, `flight_rotation_noncommuting`, `sharpCorrectionWitnesses`.
+  - `[propext]`: `markedDomino_eq_totient`.
+  - `[propext, Quot.sound]`: `correctionScalarBound`, `correctionLowerBound`, `correctionStrictlyPositive`, `correctionHalfGap`, `shallowDiagonal_eq_fib`, `centralChoose_pos`, `centralChoose_step`, `oneDominoWord_valid`, `markedDominoWords_nodup`, `sum_totient_divisors`, `sphereRatio_product`, `sphereRatio_quotient`, `sphereRatio_wallis`, `wallisClosed_step`, `wallisProduct_eq_closed`.
+- `leanchecker --fresh`: RC=0 (root module imports all five proof modules; fresh replay includes imports).
+- Three R4 runs: all RC=0, stdout SHA-256 `f6d78c162a177d1f40b3ad5c37895c25cefc03c4d4367b60910729f6d75798e2`; no `float(` or bare `assert`.
+- Hygiene `RG_EXIT=1`; `.lake/` ignored and untracked.

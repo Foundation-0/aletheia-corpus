@@ -1,0 +1,9 @@
+`qExpansion N` uses the wrong cusp width at infinity for `Γ₀(N)`: for `N > 1` its first Fourier coefficient is forced to `0`, while at `N = 1` the space `S₂(SL₂(ℤ))` is `0`. Because `IsNormalisedEigenform` requires `a₁ = 1`, the existing `modularityConjecture E` is formally false for every elliptic curve over `ℚ`. This switches the expansion to `qExpansion 1` and adds a check that it recovers the cusp form.
+
+There is a second defect in the same file: raw `E.ap p` depends on the chosen Weierstrass equation rather than only on its `ℚ`-isomorphism class. On the discriminant-37 curve `y² + y = x³ - x`, `E.ap 2 = -2` and `E.ap 3 = -3`, whereas after a rational rescaling both drop to `0`. This replaces the raw affine point count with Mathlib's `E.LFunction p`, defined via local minimal models, so the coefficient comparison is `ℚ`-isomorphism invariant. It remains restricted to primes not dividing the unspecified modular level; the conductor is not defined here, and the theorem keeps its `sorry`.
+
+The cusp-width correction was previously proposed by @Deicyde in #5519 and @Diuven in #10567. If this PR supersedes theirs, their authorship is preserved in the commit via `Co-authored-by:` trailers (both passed the Google CLA check on their respective PRs).
+
+Checks passed: `lake --wfail build FormalConjectures.Wikipedia.ModularityConjecture FormalConjectures.Wikipedia.SatoTateConjecture`, `lake --wfail test`, the CI build wrapper for `FormalConjecturesForMathlib` and `FormalConjecturesUtil`, 48 Python script tests, 6 Python site tests, `actionlint`, the copyright checker, the configured Lean linters, and `git diff --check`.
+
+*Disclosure: AI assistance was used in investigating both defects, drafting the Lean fix, and preparing this PR; all changes and checks were reviewed and verified before submission.*

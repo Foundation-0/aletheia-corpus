@@ -1,0 +1,8 @@
+- **PASS** — branch `feat/schatten4-sign-matrix-quadratic-spectrum` staged at the requested path via symlink due to disk quota.
+- Commit `9d4e0524a7ecae4abdfe03372d55e32acf2a1597`, authored by Ahraz Arifuddin. Unpushed.
+- Lean 4.36.0 — 14/14 theorems compiled, both kernel replays passed.
+- Axioms ⊆ `{propext, Classical.choice, Quot.sound}`. Zero prohibited proof tokens.
+- Python oracle — 3/3 byte-identical PASS, zero asserts or floats.
+- Lean SHA-256 `aad265bf979f879ecdba5117238a3719672e88a2a673ea42b26311d2db033838` (one trailing space removed, compiled artifact identical).
+- Python SHA-256 `ded6fc805b686364caa6f6cd241e73f083379e158c7a39d0229aef5b314b6b34`.
+- Zero leaks, zero `.olean` files, clean working tree. All three requested review artifacts written.

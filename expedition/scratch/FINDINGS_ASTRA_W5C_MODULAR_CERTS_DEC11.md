@@ -1,0 +1,21 @@
+# Modular certificates · 11 December 2026
+
+- Local repository `[REDACTED_SECRET:unix_home_path]/Projects/astra-w5c-modular-certs` on clean `main`, target `Foundation-0/modular-certs`.
+- Commit `25d48a1e96477884035f44332317e6a7acbd7637`.
+- Manifest SHA-256 `e90faddd937fc0fe9840f6c6fc1d6b548b9a8b8729b591c36cb5d18b827f5f39`. All 24 listed files passed `sha256sum -c SHA256SUMS`.
+- Certificate SHA-256 `1a1c659500a02e3ee7ab6f85c10307487378a13a1d5019c6bd13fd5642bef52e` for 832 records, 16,430 bytes.
+- SL₂(ℤ) arbitrary integer word decomposition in Python, eight exact product replays, S² = (ST)³ = −I.
+- Gauss reduction gave 20 primitive classes and 40 substitutions. h(D) = 1 for D = −3, −4, −7, −8, −11, −19, −43, −67, −163. Counts at −23, −31, −47 were 3, 3, 5.
+- E₄² = E₈, E₄E₆ = E₁₀, E₄³ − E₆² = 1728Δ and 691E₁₂ = 441E₄³ + 250E₆² through q⁶⁰.
+- Product, Jacobi and logarithmic derivative agreed through τ(280) = −6832194969600.
+- TₚΔ = τ(p)Δ through q⁴⁰ for p = 2, 3, 5, 7, eigenvalues −24, 252, 4830, −16744. All 160 equations, 1,183 ordered coprime products and 16 prime-power recurrences passed.
+- τ(p)² ≤ 4p¹¹ for all 12 primes ≤ 37. τ(n) ≡ σ₁₁(n) mod 691 for n = 1…60. B₁₂ = −691/2730.
+- j begins q⁻¹ + 744 + 196884q + 21493760q² + 864299970q³. Computed through q⁴⁰, jΔ = E₄³ through q⁴¹.
+- Euler and bounded-part counts agreed for n = 0…150, p(150) = 40853235313. The 5k+4, 7k+5, 11k+6 tests passed 30/30, 21/21, 14/14.
+- All 13 residues fail a universal congruence mod 13 at k = 0. Remainders were 1,1,2,3,5,7,11,2,9,4,3,4,12.
+- Three byte-identical isolated Python replays, 24 tests each. Optimized C11 and ASan/UBSan matched, with no sanitizer diagnostics.
+- Each configuration killed 158/158 source mutants (152 arithmetic, 6 guard removals), accepted 7 controls and rejected 1,064 damaged documents.
+- Median fresh-process verification over 11 runs including startup was 66,323,279 ns for Python and 1,079,229 ns for C11 -O3 (about 61×).
+- Peak process RSS was 102,596 KiB in the release run including compilation, 106,936 KiB maximum observed across checks, below 250 MiB.
+- N0 classical results and finite checks. N1 verification hardening only. No new theorem claimed.
+- CPU only, one thread, WEIGHTS=0. No network access, publication, push, PR or Lean build.

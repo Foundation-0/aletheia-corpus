@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import errno as _errno
 import fcntl
+from fractions import Fraction
 import hashlib
 import json
 import os
@@ -47,15 +48,26 @@ DEFAULT_MIN_MEM_GIB = 12.0
 DEFAULT_MAX_GPU_MIB = 300.0
 DEFAULT_MAX_PSI_AVG10 = 25.0
 DEFAULT_WAIT_SECONDS = 0
+# Zero-wait acquirers still retry briefly so a momentary shared probe is not reported as a held lock.
+ZERO_WAIT_FLOOR_S = 0.2
+ZERO_WAIT_POLL_S = 0.05
+NVIDIA_SMI_TIMEOUT_S = 10
+NVIDIA_SMI_KILL_WAIT_S = 2
+# Below the 2 s SIGTERM grace of ext_worker_run.py, so a nested guard escalates before it is killed itself.
+SIGNAL_GRACE_S = 1.5
 BACKPRESSURE_MEM_GIB = 8.0
 BACKPRESSURE_LOAD_1M = 12.0
+BACKPRESSURE_TMPFS_PCT = 70.0
 MAX_POOL_SLOTS_CAP = 8
+DEFAULT_EXT_CLI_MAX_SLOTS = 8
+MAX_EXT_CLI_SLOTS = 16
+HEAVY_EXT_CLI_SLOTS = 4  # Most ext-cli workers beside a heavy job, however much memory is free.
 _KIB_PER_GIB = 1024 * 1024
 
 POOL_SPECS: dict[str, dict[str, Any]] = {
     "heavy": {"max_slots": 1, "default_min_mem_gib": DEFAULT_MIN_MEM_GIB, "default_skip_proc_scan": False},
     "lean": {"max_slots": 2, "default_min_mem_gib": 2.0, "default_skip_proc_scan": True},
-    "ext-cli": {"max_slots": 3, "default_min_mem_gib": 1.0, "default_skip_proc_scan": True},
+    "ext-cli": {"max_slots": DEFAULT_EXT_CLI_MAX_SLOTS, "default_min_mem_gib": 1.0, "default_skip_proc_scan": True},
 }
 
 _HEAVY_CMD_PATTERNS = (
@@ -125,6 +137,54 @@ def default_lock_path() -> Path:
     return default_lock_dir() / "heavy_model_loader.lock"
 
 
+def ext_cli_max_slots() -> int:
+    """Resolve the environment ceiling, failing safe on malformed values."""
+    try:
+        value = int(os.environ.get("ALETHEIA_EXT_CLI_MAX_SLOTS", str(DEFAULT_EXT_CLI_MAX_SLOTS)))
+    except ValueError:
+        return 1
+    return max(1, min(MAX_EXT_CLI_SLOTS, value))
+
+
+def compute_dynamic_ext_cli_slots(
+    mem_avail_gib: float,
+    nproc: int,
+    load1: float,
+    psi_mem_some10: float = 0.0,
+    heavy_lock_held: bool = False,
+    max_slots: int = DEFAULT_EXT_CLI_MAX_SLOTS,
+    heavy_unclaimed_gib: float | None = None,
+) -> int:
+    """Pure LPI-127 policy. Rational arithmetic preserves decimal thresholds.
+
+    `heavy_unclaimed_gib` is memory the running heavy job was admitted for but has not allocated yet
+    (LPI-318). It is set aside, and what is left may admit up to `HEAVY_EXT_CLI_SLOTS` workers. When it
+    is None (unmeasurable) a held heavy lock means 2 slots, as before.
+    """
+    max_slots = max(1, min(MAX_EXT_CLI_SLOTS, max_slots))
+    try:
+        mem = Fraction(str(mem_avail_gib))
+        load = Fraction(str(load1))
+        psi = Fraction(str(psi_mem_some10))
+        unclaimed = None if heavy_unclaimed_gib is None else Fraction(str(heavy_unclaimed_gib))
+    except (ValueError, ZeroDivisionError):
+        return 1
+    if min(mem, load, psi) < 0 or nproc <= 0:
+        return 1
+    if mem < 2 or psi >= 40:
+        return 1
+    if mem < 4 or psi >= 25 or load >= Fraction(5, 4) * nproc:
+        return min(2, max_slots)
+    cpu_cap = max(2, int((nproc - load) * Fraction(3, 4)))
+    if heavy_lock_held:
+        if unclaimed is None or unclaimed < 0:
+            return min(2, max_slots)
+        spare = (mem - 3 - unclaimed) // Fraction(3, 2)
+        return min(max_slots, max(2, min(HEAVY_EXT_CLI_SLOTS, spare, cpu_cap)))
+    mem_cap = (mem - 3) // Fraction(3, 2)
+    return max(1, min(max_slots, mem_cap, cpu_cap))
+
+
 def pool_slot_paths(
     pool_name: str,
     *,
@@ -134,15 +194,24 @@ def pool_slot_paths(
 ) -> list[Path]:
     """Resolve slot lockfiles for an Erlang/OTP `poolboy` resource pool."""
     _require(pool_name in POOL_SPECS, "INVALID_ARGUMENT", f"unknown pool {pool_name!r}")
-    spec_slots = int(POOL_SPECS[pool_name]["max_slots"])
+    spec_slots = (get_dynamic_ext_cli_pool()[0] if pool_name == "ext-cli" and max_slots is None
+                  else int(POOL_SPECS[pool_name]["max_slots"]))
     slots = spec_slots if max_slots is None else _require_nonneg_int(max_slots, "pool_slots")
-    _require(1 <= slots <= MAX_POOL_SLOTS_CAP, "INVALID_ARGUMENT", f"pool_slots must be in 1..{MAX_POOL_SLOTS_CAP}")
+    limit = MAX_EXT_CLI_SLOTS if pool_name == "ext-cli" else MAX_POOL_SLOTS_CAP
+    _require(1 <= slots <= limit, "INVALID_ARGUMENT", f"pool_slots must be in 1..{limit}")
     if lock_file is not None:
         _require(slots == 1, "INVALID_CLI_ARGS", "--lock-file cannot be combined with multi-slot pool")
         return [lock_file]
     eff_dir = default_lock_dir() if lock_dir is None else lock_dir
     if pool_name == "heavy" and slots == 1:
         return [eff_dir / "heavy_model_loader.lock"]
+    if pool_name == "ext-cli":
+        # Keep the actual legacy three-slot lock names/inodes. Expanded slots
+        # have stable names independent of the current capacity or override.
+        return [
+            eff_dir / (f"pool_ext_cli_slot_{idx}_of_3.lock" if idx < 3 else f"pool_ext_cli_slot_{idx}.lock")
+            for idx in range(slots)
+        ]
     safe_pool = pool_name.replace("-", "_")
     return [eff_dir / f"pool_{safe_pool}_slot_{idx}_of_{slots}.lock" for idx in range(slots)]
 
@@ -167,7 +236,10 @@ def _open_parent_dir_nofollow(parent: Path, label: str, *, create_dirs: bool = F
                 if not stat.S_ISDIR(st.st_mode):
                     raise HostResourceGuardError("NOT_DIRECTORY", f"{label} non-directory parent: {cand}")
             except FileNotFoundError:
-                os.mkdir(cand, 0o700)
+                try:
+                    os.mkdir(cand, 0o700)
+                except FileExistsError:
+                    pass  # A concurrent launcher created it; verified by the walk below.
             existing_prefix = cand
 
     dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -409,15 +481,39 @@ def _parse_gpu_memory_rows(stdout: str) -> float:
     return max(vals)
 
 
+def _run_nvidia_smi(*query: str) -> subprocess.CompletedProcess[str]:
+    """Run nvidia-smi with every wait bounded, even if it is stuck in D state and ignores SIGKILL.
+
+    `subprocess.run(timeout=...)` is unsuitable: after kill() it waits without a limit.
+    """
+    cmd = ["nvidia-smi", *query]
+    try:
+        proc = subprocess.Popen(
+            cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+    except OSError as exc:
+        raise HostResourceGuardError("NVIDIA_SMI_FAILED", f"nvidia-smi could not start: {exc.strerror or exc}") from None
+    try:
+        stdout, stderr = proc.communicate(timeout=NVIDIA_SMI_TIMEOUT_S)
+        return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
+    except subprocess.TimeoutExpired:
+        raise HostResourceGuardError("NVIDIA_SMI_FAILED", f"nvidia-smi timed out after {NVIDIA_SMI_TIMEOUT_S}s") from None
+    except OSError as exc:
+        raise HostResourceGuardError("NVIDIA_SMI_FAILED", f"nvidia-smi I/O failed: {exc.strerror or exc}") from None
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            try:
+                proc.wait(timeout=NVIDIA_SMI_KILL_WAIT_S)
+            except subprocess.TimeoutExpired:
+                pass
+        for pipe in (proc.stdout, proc.stderr):
+            if pipe is not None:
+                pipe.close()
+
+
 def _default_gpu_probe() -> tuple[float, list[str]]:
-    mem_proc = subprocess.run(
-        ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=10,
-        check=False,
-    )
+    mem_proc = _run_nvidia_smi("--query-gpu=memory.used", "--format=csv,noheader,nounits")
     if _has_gpu_reset_signal(mem_proc.stdout) or _has_gpu_reset_signal(mem_proc.stderr):
         raise HostResourceGuardError(
             "GPU_NEEDS_RESET",
@@ -426,14 +522,7 @@ def _default_gpu_probe() -> tuple[float, list[str]]:
     _require(mem_proc.returncode == 0, "NVIDIA_SMI_FAILED", f"nvidia-smi memory query failed: {mem_proc.stderr.strip()}")
     used_mib = _parse_gpu_memory_rows(mem_proc.stdout)
 
-    app_proc = subprocess.run(
-        ["nvidia-smi", "--query-compute-apps=pid,process_name,used_memory", "--format=csv,noheader"],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=10,
-        check=False,
-    )
+    app_proc = _run_nvidia_smi("--query-compute-apps=pid,process_name,used_memory", "--format=csv,noheader")
     if _has_gpu_reset_signal(app_proc.stdout) or _has_gpu_reset_signal(app_proc.stderr):
         raise HostResourceGuardError(
             "GPU_NEEDS_RESET",
@@ -442,6 +531,16 @@ def _default_gpu_probe() -> tuple[float, list[str]]:
     _require(app_proc.returncode == 0, "NVIDIA_SMI_FAILED", f"nvidia-smi apps query failed: {app_proc.stderr.strip()}")
     apps = [ln.strip() for ln in app_proc.stdout.splitlines() if ln.strip()]
     return used_mib, apps
+
+
+def _lockfile_replaced(lock_fd: int, lock_path: Path) -> bool:
+    """True when `lock_path` no longer names the open inode (unlinked or recreated since open)."""
+    held = os.fstat(lock_fd)
+    try:
+        named = os.stat(lock_path, follow_symlinks=False)
+    except OSError:
+        return True
+    return (held.st_dev, held.st_ino) != (named.st_dev, named.st_ino)
 
 
 def _try_open_and_lock(
@@ -467,6 +566,8 @@ def _try_open_and_lock(
 
         st = os.fstat(lock_fd)
         _require(stat.S_ISREG(st.st_mode), "NOT_REGULAR_FILE", f"lockfile must be regular file: {lock_path}")
+        if st.st_nlink == 0:
+            return None, "lockfile replaced during acquisition"
         _require(st.st_nlink == 1, "HARDLINK_REFUSED", f"hardlink lockfile refused (st_nlink={st.st_nlink}): {lock_path}")
         os.fchmod(lock_fd, 0o600)
 
@@ -481,14 +582,21 @@ def _try_open_and_lock(
                 holder = ""
             return None, holder
 
+        # A lock on an unlinked inode excludes nobody: report contention so the caller retries.
+        if _lockfile_replaced(lock_fd, lock_path):
+            return None, "lockfile replaced during acquisition"
+
         payload: dict[str, Any] = {"pid": os.getpid(), "lock_path": str(lock_path)}
         if meta_extra:
             payload.update(meta_extra)
         meta = json.dumps(payload, sort_keys=True) + "\n"
-        os.lseek(lock_fd, 0, os.SEEK_SET)
-        os.ftruncate(lock_fd, 0)
-        os.write(lock_fd, meta.encode("utf-8"))
-        os.fsync(lock_fd)
+        try:
+            os.lseek(lock_fd, 0, os.SEEK_SET)
+            os.ftruncate(lock_fd, 0)
+            os.write(lock_fd, meta.encode("utf-8"))
+            os.fsync(lock_fd)
+        except OSError as exc:
+            raise HostResourceGuardError("IO_ERROR", f"lockfile write failed ({exc.strerror or exc}): {lock_path}") from None
         ret_fd = lock_fd
         lock_fd = -1
         return ret_fd, meta.strip()
@@ -515,16 +623,17 @@ def _acquire_pool_slot(
     *,
     pool_name: str,
     wait_seconds: int = 0,
+    meta_extra: dict[str, Any] | None = None,
 ) -> tuple[int, str, int, Path]:
     """Acquire one free slot from `slot_paths` under bounded wait; fail closed on contention."""
     _require(bool(slot_paths), "INVALID_ARGUMENT", "slot_paths must be non-empty")
     wait_s = _require_nonneg_int(wait_seconds, "wait_seconds")
-    deadline = time.monotonic() + float(wait_s)
+    deadline = time.monotonic() + max(float(wait_s), ZERO_WAIT_FLOOR_S)
     total_slots = len(slot_paths)
     while True:
         holders: list[str] = []
         for idx, slot_path in enumerate(slot_paths):
-            extra = {"pool": pool_name, "slot": idx, "max_slots": total_slots}
+            extra = {"pool": pool_name, "slot": idx, "max_slots": total_slots, **(meta_extra or {})}
             lock_fd, info = _try_open_and_lock(slot_path, meta_extra=extra)
             if lock_fd is not None:
                 return lock_fd, info, idx, slot_path
@@ -537,7 +646,7 @@ def _acquire_pool_slot(
                 "POOL_FULL",
                 f"pool {pool_name!r} exhausted ({total_slots}/{total_slots} slots held): {', '.join(holders)}",
             )
-        time.sleep(0.25)
+        time.sleep(0.25 if wait_s else ZERO_WAIT_POLL_S)
 
 
 def _probe_slot_occupancy(lock_path: Path) -> dict[str, Any]:
@@ -566,7 +675,8 @@ def _probe_slot_occupancy(lock_path: Path) -> dict[str, Any]:
         _require(stat.S_ISREG(st.st_mode), "NOT_REGULAR_FILE", f"lockfile must be regular file: {lock_path}")
         _require(st.st_nlink == 1, "HARDLINK_REFUSED", f"hardlink lockfile refused (st_nlink={st.st_nlink}): {lock_path}")
         try:
-            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            # Shared, so concurrent probes never mistake each other for a holder.
+            fcntl.flock(lock_fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
         except BlockingIOError:
             holder = ""
             try:
@@ -592,15 +702,186 @@ def _probe_slot_occupancy(lock_path: Path) -> dict[str, Any]:
             pass
 
 
+def _descendant_anon_gib(pid: int, proc_root: Path = Path("/proc")) -> float | None:
+    """Private resident memory of `pid` and its descendants; None when `pid` is gone or has no child."""
+    page_gib = os.sysconf("SC_PAGE_SIZE") / float(1024**3)
+    total, seen, todo = 0, set(), [pid]
+    while todo:
+        cur = todo.pop()
+        if cur in seen:
+            continue
+        seen.add(cur)
+        base = proc_root / str(cur)
+        try:
+            fields = (base / "statm").read_text(encoding="ascii").split()
+            total += max(0, int(fields[1]) - int(fields[2]))
+            for task in os.listdir(base / "task"):
+                todo.extend(int(c) for c in (base / "task" / task / "children").read_text(encoding="ascii").split())
+        except (OSError, ValueError, IndexError):
+            if cur == pid:
+                return None
+    return total * page_gib if len(seen) > 1 else None
+
+
+def _heavy_unclaimed_gib(holder: str) -> float | None:
+    """Memory the heavy lock's holder reserved but has not allocated; None when that cannot be measured.
+
+    Holders without `min_mem_gib` (locks taken by older or in-process callers) and holders whose guard
+    died are unmeasurable, which keeps the two-slot cap.
+    """
+    try:
+        meta = json.loads(holder)
+        pid, reserved = meta["pid"], meta["min_mem_gib"]
+    except (ValueError, TypeError, KeyError):
+        return None
+    if type(pid) is not int or pid <= 1 or type(reserved) not in (int, float) or not 0 < reserved < 1e6:
+        return None
+    claimed = _descendant_anon_gib(pid)
+    return None if claimed is None else max(0.0, max(float(reserved), DEFAULT_MIN_MEM_GIB) - claimed)
+
+
+def read_ext_cli_snapshot(
+    *,
+    meminfo_path: Path | None = None,
+    psi_path: Path | None = None,
+    loadavg_path: Path = Path("/proc/loadavg"),
+    heavy_lock_path: Path | None = None,
+) -> dict[str, Any]:
+    """Sample procfs and the canonical heavy flock without GPU subprocesses."""
+    try:
+        mem_avail_gib = read_meminfo(meminfo_path)["mem_available_kib"] / _KIB_PER_GIB
+    except (HostResourceGuardError, OSError, ValueError):
+        mem_avail_gib = 0.0
+    try:
+        load1 = float(_open_regular_nofollow_text(loadavg_path, label="loadavg").split()[0])
+    except (HostResourceGuardError, OSError, ValueError, IndexError):
+        load1 = float("inf")
+    try:
+        psi = read_memory_psi_avg10(psi_path) or 0.0
+    except (HostResourceGuardError, OSError, ValueError):
+        psi = 0.0
+    unclaimed: float | None = None
+    try:
+        probe = _probe_slot_occupancy(default_lock_path() if heavy_lock_path is None else heavy_lock_path)
+        heavy = probe["occupied"]
+        if heavy:
+            unclaimed = _heavy_unclaimed_gib(probe["holder"])
+    except (HostResourceGuardError, OSError):
+        heavy = True
+    snapshot: dict[str, Any] = {
+        "mem_avail_gib": mem_avail_gib,
+        "nproc": os.cpu_count() or 4,
+        "load1": load1,
+        "psi_mem_some10": psi,
+        "heavy_lock_held": heavy,
+    }
+    if unclaimed is not None:
+        snapshot["heavy_unclaimed_gib"] = round(unclaimed, 3)
+    return snapshot
+
+
+def get_dynamic_ext_cli_pool(
+    max_slots: int | None = None,
+    *,
+    meminfo_path: Path | None = None,
+    psi_path: Path | None = None,
+) -> tuple[int, dict[str, Any]]:
+    """Return the computed cap and the very snapshot used to compute it."""
+    snapshot = read_ext_cli_snapshot(meminfo_path=meminfo_path, psi_path=psi_path)
+    ceiling = ext_cli_max_slots() if max_slots is None else max_slots
+    return compute_dynamic_ext_cli_slots(**snapshot, max_slots=ceiling), snapshot
+
+
+def acquire_dynamic_ext_cli_slot(
+    *,
+    lock_dir: Path | None = None,
+    max_slots: int | None = None,
+    wait_seconds: int = 0,
+    meminfo_path: Path | None = None,
+    psi_path: Path | None = None,
+) -> tuple[int, str, int, Path, int, dict[str, Any]]:
+    """Recompute admission each poll; let workers above a reduced cap drain."""
+    wait_s = _require_nonneg_int(wait_seconds, "wait_seconds")
+    if max_slots is not None:
+        _require(1 <= max_slots <= MAX_EXT_CLI_SLOTS, "INVALID_ARGUMENT", "ext-cli max_slots must be in 1..16")
+    deadline = time.monotonic() + max(wait_s, ZERO_WAIT_FLOOR_S)
+    paths = pool_slot_paths("ext-cli", max_slots=MAX_EXT_CLI_SLOTS, lock_dir=lock_dir)
+    admission_path = paths[0].parent / "pool_ext_cli_admission.lock"
+    while True:
+        cap, snapshot = get_dynamic_ext_cli_pool(max_slots, meminfo_path=meminfo_path, psi_path=psi_path)
+        # Serialize the occupancy check and slot acquisition among new launchers.
+        # Legacy workers still participate via their original three slot locks.
+        admission_fd, _ = _try_open_and_lock(admission_path)
+        if admission_fd is not None:
+            try:
+                occupied = sum(_probe_slot_occupancy(path)["occupied"] for path in paths)
+                if occupied < cap:
+                    for idx, path in enumerate(paths[:cap]):
+                        fd, meta = _try_open_and_lock(path, meta_extra={"pool": "ext-cli", "slot": idx, "max_slots": cap})
+                        if fd is not None:
+                            return fd, meta, idx, path, cap, snapshot
+            finally:
+                _release_lock(admission_fd)
+        if time.monotonic() >= deadline:
+            raise HostResourceGuardError("POOL_FULL", f"pool 'ext-cli' unavailable (pool_cap={cap})")
+        time.sleep(min(0.25 if wait_s else ZERO_WAIT_POLL_S, max(0.0, deadline - time.monotonic())))
+
+
+def read_tmpfs_pressure(
+    tmp_path: Path = Path("/tmp"),
+    *,
+    mounts_path: Path | None = None,
+    statvfs_fn: Any = None,
+) -> dict[str, Any]:
+    """Read-only /tmp tmpfs utilization probe (`>= 70%` triggers RAM-backed tmpfs backpressure)."""
+    mpath = Path("/proc/mounts") if mounts_path is None else mounts_path
+    is_tmpfs = False
+    try:
+        target_s = str(tmp_path)
+        for line in mpath.read_text(encoding="utf-8", errors="ignore").splitlines():
+            parts = line.split()
+            if len(parts) >= 3 and parts[1] == target_s and parts[2] == "tmpfs":
+                is_tmpfs = True
+                break
+    except OSError:
+        is_tmpfs = False
+    try:
+        st = os.statvfs(tmp_path) if statvfs_fn is None else statvfs_fn(tmp_path)
+        frsize = int(getattr(st, "f_frsize", 0) or getattr(st, "f_bsize", 0))
+        blocks = int(getattr(st, "f_blocks", 0))
+        bavail = int(getattr(st, "f_bavail", 0))
+        bfree = int(getattr(st, "f_bfree", bavail))
+        total_b = max(0, blocks * frsize)
+        avail_b = max(0, bavail * frsize)
+        used_b = max(0, (blocks - bfree) * frsize)
+        used_pct = round((100.0 * used_b / total_b), 2) if total_b > 0 else 0.0
+    except OSError:
+        total_b = 0
+        avail_b = 0
+        used_b = 0
+        used_pct = 0.0
+    return {
+        "tmp_path": str(tmp_path),
+        "tmp_is_tmpfs": is_tmpfs,
+        "tmp_tmpfs_used_pct": used_pct,
+        "tmp_tmpfs_avail_gib": round(avail_b / float(1024**3), 3),
+        "tmpfs_pressure": bool(is_tmpfs and used_pct >= BACKPRESSURE_TMPFS_PCT),
+    }
+
+
 def get_host_pool_status(
     *,
     lock_dir: Path | None = None,
     meminfo_path: Path | None = None,
     psi_path: Path | None = None,
+    tmp_path: Path = Path("/tmp"),
+    mounts_path: Path | None = None,
+    statvfs_fn: Any = None,
 ) -> dict[str, Any]:
-    """Read-only host RAM/PSI/loadavg and Erlang/OTP pool slot occupancy status."""
+    """Read-only host RAM/PSI/loadavg, /tmp tmpfs pressure, and Erlang/OTP pool slot occupancy status."""
     mem = read_meminfo(meminfo_path)
     psi_avg10 = read_memory_psi_avg10(psi_path)
+    tmpfs = read_tmpfs_pressure(tmp_path, mounts_path=mounts_path, statvfs_fn=statvfs_fn)
     try:
         load_1m = round(float(os.getloadavg()[0]), 2)
     except OSError:
@@ -609,14 +890,19 @@ def get_host_pool_status(
     mem_total_gib = round(mem["mem_total_kib"] / float(_KIB_PER_GIB), 3)
     pools: dict[str, Any] = {}
     for pname, spec in POOL_SPECS.items():
-        paths = pool_slot_paths(pname, max_slots=int(spec["max_slots"]), lock_dir=lock_dir)
+        if pname == "ext-cli":
+            cap, _ = get_dynamic_ext_cli_pool(meminfo_path=meminfo_path, psi_path=psi_path)
+            paths = pool_slot_paths(pname, max_slots=MAX_EXT_CLI_SLOTS, lock_dir=lock_dir)
+        else:
+            cap = int(spec["max_slots"])
+            paths = pool_slot_paths(pname, max_slots=cap, lock_dir=lock_dir)
         slots = [_probe_slot_occupancy(p) for p in paths]
         occupied = sum(1 for row in slots if row["occupied"])
         pools[pname] = {
-            "max_slots": len(slots),
+            "max_slots": cap,
             "occupied_slots": occupied,
-            "free_slots": len(slots) - occupied,
-            "slots": slots,
+            "free_slots": max(0, cap - occupied),
+            "slots": slots[:cap] + [row for row in slots[cap:] if row["occupied"]],
         }
     return {
         "schema": SCHEMA_STATUS,
@@ -627,7 +913,15 @@ def get_host_pool_status(
         "swap_free_kib": mem["swap_free_kib"],
         "psi_memory_some_avg10": psi_avg10,
         "loadavg_1m": load_1m,
-        "backpressure": bool(mem_avail_gib < BACKPRESSURE_MEM_GIB or load_1m > BACKPRESSURE_LOAD_1M),
+        "tmp_is_tmpfs": tmpfs["tmp_is_tmpfs"],
+        "tmp_tmpfs_used_pct": tmpfs["tmp_tmpfs_used_pct"],
+        "tmp_tmpfs_avail_gib": tmpfs["tmp_tmpfs_avail_gib"],
+        "tmpfs_pressure": tmpfs["tmpfs_pressure"],
+        "backpressure": bool(
+            mem_avail_gib < BACKPRESSURE_MEM_GIB
+            or load_1m > BACKPRESSURE_LOAD_1M
+            or tmpfs["tmpfs_pressure"]
+        ),
         "pools": pools,
     }
 
@@ -675,12 +969,18 @@ def evaluate_host_resources(
     max_psi = _require_pos_number(max_psi_avg10, "max_psi_avg10")
     wait_s = _require_nonneg_int(wait_seconds, "wait_seconds")
 
-    slot_paths = pool_slot_paths(pool_name, max_slots=pool_slots, lock_file=lock_path, lock_dir=lock_dir)
-    lock_fd, holder_meta, slot_idx, chosen_lock = _acquire_pool_slot(
-        slot_paths,
-        pool_name=pool_name,
-        wait_seconds=wait_s,
-    )
+    if pool_name == "ext-cli" and lock_path is None:
+        lock_fd, holder_meta, slot_idx, chosen_lock, pool_cap, _ = acquire_dynamic_ext_cli_slot(
+            lock_dir=lock_dir, max_slots=pool_slots, wait_seconds=wait_s,
+            meminfo_path=meminfo_path, psi_path=psi_path,
+        )
+    else:
+        slot_paths = pool_slot_paths(pool_name, max_slots=pool_slots, lock_file=lock_path, lock_dir=lock_dir)
+        lock_fd, holder_meta, slot_idx, chosen_lock = _acquire_pool_slot(
+            slot_paths, pool_name=pool_name, wait_seconds=wait_s,
+            meta_extra={"min_mem_gib": min_mem} if pool_name == "heavy" else None,
+        )
+        pool_cap = len(slot_paths)
     try:
         mem = read_meminfo(meminfo_path)
         req_kib = int(min_mem * float(_KIB_PER_GIB))
@@ -734,7 +1034,7 @@ def evaluate_host_resources(
             "passed": True,
             "pool": pool_name,
             "pool_slot": slot_idx,
-            "pool_max_slots": len(slot_paths),
+            "pool_max_slots": pool_cap,
             "lock_path": str(chosen_lock),
             "lock_acquired": True,
             "holder": holder_meta,
@@ -1290,7 +1590,7 @@ def run_self_test() -> dict[str, Any]:
             "lock was not released cleanly after EXEC_COMMAND_NOT_FOUND",
         )
 
-        # 14. Erlang/OTP poolboy multi-slot `lean` (max 2) & `ext-cli` (max 3) pools + `--status`
+        # 14. Lean and legacy external CLI lock compatibility + adaptive status.
         pool_dir = tmp / "pool_locks"
         rep_lean0, fd_lean0 = evaluate_host_resources(
             min_mem_gib=2.0,
@@ -1354,7 +1654,7 @@ def run_self_test() -> dict[str, Any]:
                 _require(
                     status_obj["pools"]["lean"]["occupied_slots"] == 2
                     and status_obj["pools"]["lean"]["free_slots"] == 0
-                    and status_obj["pools"]["ext-cli"]["max_slots"] == 3,
+                    and 1 <= status_obj["pools"]["ext-cli"]["max_slots"] <= MAX_EXT_CLI_SLOTS,
                     "SELF_TEST_FAILED",
                     f"unexpected pool status: {status_obj}",
                 )
@@ -1376,41 +1676,67 @@ def run_self_test() -> dict[str, Any]:
         _require(rep_lean_after["passed"] is True, "SELF_TEST_FAILED", "lean slot not freed after release")
 
         ext_fds: list[int] = []
+        legacy_paths = pool_slot_paths("ext-cli", max_slots=3, lock_dir=pool_dir)
         try:
             for slot_expected in range(3):
-                r_ext, fd_ext = evaluate_host_resources(
-                    min_mem_gib=1.0,
-                    lock_dir=pool_dir,
-                    pool_name="ext-cli",
-                    wait_seconds=0,
-                    meminfo_path=mem_ok,
-                    psi_path=psi_ok,
-                    skip_proc_scan=True,
-                    hold_lock=True,
-                )
-                _require(fd_ext is not None and r_ext["pool_slot"] == slot_expected, "SELF_TEST_FAILED", "ext-cli slot mismatch")
+                fd_ext, _, idx, _ = _acquire_pool_slot(legacy_paths, pool_name="ext-cli")
+                _require(idx == slot_expected, "SELF_TEST_FAILED", "ext-cli slot mismatch")
                 ext_fds.append(fd_ext)
             _expect_error(
                 "POOL_FULL",
-                lambda: evaluate_host_resources(
-                    min_mem_gib=1.0,
-                    lock_dir=pool_dir,
-                    pool_name="ext-cli",
-                    wait_seconds=0,
-                    meminfo_path=mem_ok,
-                    psi_path=psi_ok,
-                    skip_proc_scan=True,
-                    hold_lock=False,
-                ),
+                lambda: acquire_dynamic_ext_cli_slot(lock_dir=pool_dir, max_slots=3),
             )
         finally:
             for fd_ext in ext_fds:
                 _release_lock(fd_ext)
 
+        # 12. /tmp tmpfs pressure backpressure controls (>=70% positive, <70% negative)
+        fake_mounts = tmp / "fake_mounts"
+        fake_mounts.write_text("tmpfs /tmp tmpfs rw,nosuid,nodev 0 0\n", encoding="utf-8")
+
+        class _FakeVfs:
+            def __init__(self, blocks: int, bfree: int) -> None:
+                self.f_frsize = 4096
+                self.f_bsize = 4096
+                self.f_blocks = blocks
+                self.f_bfree = bfree
+                self.f_bavail = bfree
+
+        st_tmpfs_low = get_host_pool_status(
+            lock_dir=pool_dir,
+            meminfo_path=mem_ok,
+            psi_path=psi_ok,
+            mounts_path=fake_mounts,
+            statvfs_fn=lambda _p: _FakeVfs(1000, 790),
+        )
+        _require(
+            st_tmpfs_low["tmp_is_tmpfs"] is True
+            and st_tmpfs_low["tmp_tmpfs_used_pct"] == 21.0
+            and st_tmpfs_low["tmpfs_pressure"] is False,
+            "SELF_TEST_FAILED",
+            f"tmpfs negative control failed: {st_tmpfs_low}",
+        )
+        st_tmpfs_high = get_host_pool_status(
+            lock_dir=pool_dir,
+            meminfo_path=mem_ok,
+            psi_path=psi_ok,
+            mounts_path=fake_mounts,
+            statvfs_fn=lambda _p: _FakeVfs(1000, 200),
+        )
+        _require(
+            st_tmpfs_high["tmp_is_tmpfs"] is True
+            and st_tmpfs_high["tmp_tmpfs_used_pct"] == 80.0
+            and st_tmpfs_high["tmpfs_pressure"] is True
+            and st_tmpfs_high["backpressure"] is True,
+            "SELF_TEST_FAILED",
+            f"tmpfs positive control failed: {st_tmpfs_high}",
+        )
+
     return {
         "schema": SCHEMA_SELF_TEST,
         "passed": True,
-        "negative_controls_passed": 17,
+        "negative_controls_passed": 18,
+        "tmpfs_pressure_guard_verified": True,
         "exec_env_exported": True,
         "poolboy_slots_verified": {"heavy": 1, "lean": 2, "ext-cli": 3},
         "r4_parity": True,
@@ -1437,37 +1763,125 @@ def _raise_exec_os_error(cmd: list[str], exc: OSError) -> None:
     ) from None
 
 
-def _run_guarded_subprocess(cmd: list[str], *, env: dict[str, str], timeout_seconds: float) -> int:
-    """Run guarded child command, killing its whole process group on `timeout_seconds` expiry."""
-    if timeout_seconds <= 0.0:
+class _SignalGate:
+    """Signal policy around one child: defer until its pid is known, raise once, ignore in teardown.
+
+    Handlers are used instead of `pthread_sigmask`, whose blocked mask the child would inherit.
+    """
+
+    def __init__(self, signums: tuple[int, ...]) -> None:
+        self._signums = signums
+        self._previous: dict[int, Any] = {}
+        self._armed = False
+        self.pending = 0
+        self.raised = 0
+
+    def _raise(self, signum: int) -> None:
+        self.raised = signum
+        if signum == signal.SIGINT:
+            raise KeyboardInterrupt
+        raise SystemExit(128 + signum)
+
+    def _handle(self, signum: int, _frame: Any) -> None:
+        if not self._armed:
+            self.pending = self.pending or signum
+        elif not self.raised:
+            self._raise(signum)
+
+    def install(self) -> None:
+        for signum in self._signums:
+            # Keep SIGINT/SIGHUP ignored if the caller ignored them (nohup, `cmd &`).
+            if signum != signal.SIGTERM and signal.getsignal(signum) is signal.SIG_IGN:
+                continue
+            try:
+                self._previous[signum] = signal.signal(signum, self._handle)
+            except ValueError:  # Not the main thread: handlers cannot be installed.
+                return
+
+    def arm(self) -> None:
+        """Call once the child pid is recorded; delivers a signal deferred during spawn."""
+        self._armed = True
+        if self.pending and not self.raised:
+            self._raise(self.pending)
+
+    def ignore(self) -> None:
+        for signum in self._previous:
+            signal.signal(signum, signal.SIG_IGN)
+
+    def restore(self) -> None:
+        for signum, previous in self._previous.items():
+            signal.signal(signum, signal.SIG_DFL if previous is None else previous)
+
+
+def _signal_group(pgid: int, signum: int, proc: subprocess.Popen[Any], wait_seconds: float) -> bool:
+    """Signal process group `pgid`, then poll; True once no member is left."""
+    try:
+        os.killpg(pgid, signum)
+    except OSError:
+        pass
+    deadline = time.monotonic() + wait_seconds
+    while True:
+        proc.poll()  # Reap the leader, else its zombie keeps the group alive.
         try:
-            return int(subprocess.run(cmd, env=env, check=False).returncode)
+            os.killpg(pgid, 0)
+        except ProcessLookupError:
+            return True
+        except OSError:
+            pass
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.02)
+
+
+def _run_guarded_subprocess(
+    cmd: list[str],
+    *,
+    env: dict[str, str],
+    timeout_seconds: float,
+    held_fd: int | None = None,
+) -> int:
+    """Run the guarded child in its own process group, killing the group on timeout, signal or error.
+
+    Takes ownership of `held_fd`. The child inherits it, so the flock outlives a SIGKILLed guard.
+    """
+    # SIGHUP is included because the child's own session no longer gets the terminal's hangup.
+    gate = _SignalGate((signal.SIGTERM, signal.SIGINT, signal.SIGHUP))
+    proc: subprocess.Popen[Any] | None = None
+    finished = False
+    try:
+        gate.install()
+        try:
+            proc = subprocess.Popen(
+                cmd, env=env, start_new_session=True, pass_fds=() if held_fd is None else (held_fd,),
+            )
         except OSError as exc:
             _raise_exec_os_error(cmd, exc)
-    try:
-        proc = subprocess.Popen(cmd, env=env, start_new_session=(os.name == "posix"))
-    except OSError as exc:
-        _raise_exec_os_error(cmd, exc)
-    try:
-        return int(proc.wait(timeout=timeout_seconds))
-    except subprocess.TimeoutExpired:
-        if os.name == "posix":
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            except OSError:
-                proc.kill()
-        else:
-            proc.kill()
+        gate.arm()
         try:
-            proc.wait(timeout=5)
+            rc = int(proc.wait(timeout=timeout_seconds if timeout_seconds > 0.0 else None))
         except subprocess.TimeoutExpired:
-            pass
-        raise HostResourceGuardError(
-            "EXEC_TIMEOUT",
-            f"guarded command exceeded timeout_seconds={timeout_seconds:g}",
-        ) from None
+            raise HostResourceGuardError(
+                "EXEC_TIMEOUT",
+                f"guarded command exceeded timeout_seconds={timeout_seconds:g}",
+            ) from None
+        finished = True
+        gate.ignore()
+        return rc
+    finally:
+        gate.ignore()
+        group_gone = finished or proc is None
+        if proc is not None and not finished:
+            if gate.raised:  # Forward the signal first so the child can clean up.
+                group_gone = _signal_group(proc.pid, gate.raised, proc, SIGNAL_GRACE_S)
+            if not group_gone:
+                group_gone = _signal_group(proc.pid, signal.SIGKILL, proc, 5.0)
+        if held_fd is not None:
+            if group_gone:
+                _release_lock(held_fd)
+            else:
+                # LOCK_UN would drop the lock for the survivors' inherited copies too.
+                os.close(held_fd)
+        gate.restore()
 
 
 class _GuardArgumentParser(argparse.ArgumentParser):
@@ -1487,8 +1901,8 @@ def _build_parser() -> _GuardArgumentParser:
         action="store_true",
         help="Run command (after `--`, or trailing args) under exclusive pool slot flock after checks pass (exports ALETHEIA_RESOURCE_GUARD_ACTIVE=1 & ALETHEIA_RESOURCE_GUARD_LOCK).",
     )
-    parser.add_argument("--pool", choices=tuple(POOL_SPECS.keys()), default=None, help="Erlang/OTP poolboy pool (`heavy`:1, `lean`:2, `ext-cli`:3).")
-    parser.add_argument("--pool-slots", type=int, default=0, help="Optional slot count override (1..8) when --pool is used.")
+    parser.add_argument("--pool", choices=tuple(POOL_SPECS.keys()), default=None, help="Erlang/OTP poolboy pool (`heavy`:1, `lean`:2, `ext-cli`:adaptive 1..8 by default).")
+    parser.add_argument("--pool-slots", type=int, default=0, help="Optional slot count override (1..8; ext-cli ceiling 1..16).")
     parser.add_argument("--min-mem-gib", type=float, default=None, help="Minimum /proc/meminfo MemAvailable in GiB (default: pool-specific; 12.0 for heavy).")
     parser.add_argument("--require-gpu-idle", action="store_true", help="Also verify nvidia-smi memory.used < --max-gpu-mib and 0 compute apps.")
     parser.add_argument("--max-gpu-mib", type=float, default=DEFAULT_MAX_GPU_MIB, help="Maximum allowed GPU memory.used MiB when --require-gpu-idle.")
@@ -1573,7 +1987,8 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 sys.stdout.write(
                     f"HOST_STATUS mem_avail={st_rep['mem_available_gib']:.2f}GiB "
-                    f"load1={st_rep['loadavg_1m']:.2f} backpressure={st_rep['backpressure']} "
+                    f"load1={st_rep['loadavg_1m']:.2f} tmpfs={st_rep['tmp_tmpfs_used_pct']:.1f}% "
+                    f"backpressure={st_rep['backpressure']} "
                     f"pools: {p_summary}\n"
                 )
             return 0
@@ -1613,19 +2028,15 @@ def main(argv: list[str] | None = None) -> int:
                 pool_name=eff_pool,
                 pool_slot=int(rep["pool_slot"]),
             )
-            try:
-                rc = _run_guarded_subprocess(cmd, env=child_env, timeout_seconds=timeout_s)
-                if args.json:
-                    payload = {
-                        "schema": SCHEMA_EXEC,
-                        "guard": rep,
-                        "returncode": rc,
-                    }
-                    sys.stdout.write(json.dumps(payload, sort_keys=True) + "\n")
-                return rc
-            finally:
-                if held_fd is not None:
-                    _release_lock(held_fd)
+            rc = _run_guarded_subprocess(cmd, env=child_env, timeout_seconds=timeout_s, held_fd=held_fd)
+            if args.json:
+                payload = {
+                    "schema": SCHEMA_EXEC,
+                    "guard": rep,
+                    "returncode": rc,
+                }
+                sys.stdout.write(json.dumps(payload, sort_keys=True) + "\n")
+            return rc
 
         rep, _ = evaluate_host_resources(
             min_mem_gib=eff_min_mem,

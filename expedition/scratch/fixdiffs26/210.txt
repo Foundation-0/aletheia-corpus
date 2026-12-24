@@ -1,0 +1,356 @@
+MERGE 1c8f3f17ae Merge remote-tracking branch 'origin/main' into fix-pr210 (skipped, diff vs first parent includes main)
+COMMIT bf062ec0d5 Belyi-syzygy study: add CI and axiom audit, relabel bookkeeping rows, mark Chebyshev/elliptic Q>1 conditional
+  FILE added .github/workflows/belyi-syzygy-master-criterion-ci.yml (+77/-0)
+  PATCH:
+    @@ -0,0 +1,77 @@
+    +name: belyi-syzygy-master-criterion-ci
+    +
+    +on:
+    +  pull_request:
+    +    paths:
+    +      - 'studies/belyi-syzygy-master-criterion/**'
+    +      - '.github/workflows/belyi-syzygy-master-criterion-ci.yml'
+    +  push:
+    +    branches: [main]
+    +    paths:
+    +      - 'studies/belyi-syzygy-master-criterion/**'
+    +      - '.github/workflows/belyi-syzygy-master-criterion-ci.yml'
+    +  workflow_dispatch:
+    +
+    +permissions:
+    +  contents: read
+    +
+    +jobs:
+    +  python-oracle:
+    +    runs-on: ubuntu-latest
+    +    timeout-minutes: 15
+    +    strategy:
+    +      fail-fast: false
+    +      matrix:
+    +        python-version: ["3.11", "3.12", "3.13"]
+    +    steps:
+    +      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+    +        with:
+    +          persist-credentials: false
+    +      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+    +        with:
+    +          python-version: ${{ matrix.python-version }}
+    +      - name: Checksums
+    +        run: cd studies/belyi-syzygy-master-criterion && sha256sum -c SHA256SUMS
+    +      - name: Replay the oracle in three isolated modes and compare with expected_output.txt
+    +        env:
+    +          PYTHONDONTWRITEBYTECODE: "1"
+    +        run: |
+    +          set -euo pipefail
+    +          cd studies/belyi-syzygy-master-criterion
+    +          for mode in "-I -B" "-I -O -B" "-I -B -W error"; do
+    +            python3 $mode verify_belyi_syzygy.py | cmp - expected_output.txt
+    +          done
+    +
+    +  lean:
+    +    runs-on: ubuntu-latest
+    +    timeout-minutes: 30
+    +    steps:
+    +      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+    +        with:
+    +          persist-credentials: false
+    +      - name: Install the pinned Lean toolchain
+    +        uses: leanprover/lean-action@v1
+    +        with:
+    +          lake-package-directory: studies/belyi-syzygy-master-criterion
+    +          use-github-cache: false
+    +          build: false
+    +      - name: Build
+    +        working-directory: studies/belyi-syzygy-master-criterion
+    +        run: lake build
+    +      - name: Replay with leanchecker
+    +        working-directory: studies/belyi-syzygy-master-criterion
+    +        run: |
+    +          set -euo pipefail
+    +          lake env leanchecker -v BelyiSyzygyMaster
+    +          lake env leanchecker --fresh BelyiSyzygyMaster
+    +      - name: Axiom audit (no sorryAx, ofReduceBool or custom axioms)
+    +        working-directory: studies/belyi-syzygy-master-criterion
+    +        run: |
+    +          set -euo pipefail
+    +          lake env lean -DwarningAsError=true CheckAxioms.lean | tee axioms_now.txt
+    +          diff axioms_now.txt axioms_audit.txt
+    +          test "$(grep -c "depends on axioms\|does not depend on any axioms" axioms_now.txt)" -eq 60
+    +          if grep -v "axioms: \[propext, Classical.choice, Quot.sound\]$\|does not depend on any axioms$" axioms_now.txt; then
+    +            echo "unexpected axioms"; exit 1
+    +          fi
+    +          rm -f axioms_now.txt
+  FILE modified README.md (+1/-0)
+  PATCH:
+    @@ -14,6 +14,7 @@ What is here today:
+     
+     - **[Coprime neighbours and small prime factors of binomial coefficients](studies/erdos_1100_1095/README.md)** — Erdős #1100 and #1095. An exhaustive search over subset orders gives G(k) = 1, 2, 4, 7, 13, 22, 38, 62 for k = 1..8, checked against a stored certificate, together with an upper bound on the growth of g(k) that rests on an analytic argument, not on a machine check. The check is a Python verifier with a C++ search, run by [its CI workflow](.github/workflows/erdos-1100-1095-ci.yml). Not Lean-verified.
+     - **[Stepanov and Padé auxiliary polynomials](studies/stepanov/README.md)** — exact Python synthesis and independent replay for 72 finite-field curves, effective binomial irrationality measures and a sharp bivariate index obstruction. [Comparison tables](studies/stepanov/RESULTS.md).
+    +- **[Belyi–syzygy master criterion](studies/belyi-syzygy-master-criterion/README.md)** — one rational-arithmetic criterion, $Q>1 \iff s>2+R_{\rm out}$, with proved sharp reciprocal gaps for Fermat–Catalan and Beal, polynomial syzygy identities, and van Doorn and Pell arithmetic constructions (`Init`-only Lean, rebuilt in [CI](.github/workflows/belyi-syzygy-master-criterion-ci.yml)). The Erdős-problem rows and the Chebyshev/elliptic $Q>1$ values are model bookkeeping, conditional on unformalised savings; Lean statements not independently read, no peer review, priority unconfirmed.
+     - **[Progression-free sets and delayed additive bases](studies/erdos-142-28/README.md)** — four-term progressions in $(\mathbb Z/4\mathbb Z)^5$ ($424\le r_4\le450$), transversal multiplicities for prime lengths and horizons of capped additive bases, variants of [Erdős 142](https://www.erdosproblems.com/142) and [28](https://www.erdosproblems.com/28). Four independent exact programs, replayed in CI on Python 3.11 to 3.13.
+     - **[AREAS.md](AREAS.md)** — survey of where Foundation-0 can make progress in mathematics.
+     - **[Future-back unlocks for big descents](docs/FUTURE_BACK_UNLOCKS.md)** with its [deterministic minor scan](docs/future_back_unlocks_scan.py) and [exact checks](docs/future_back_unlocks_checks.py) — where ordinary log-concavity outlives real-rootedness in the big-descent rows, with exact counts.
+  FILE added studies/belyi-syzygy-master-criterion/.gitignore (+1/-0)
+  PATCH:
+    @@ -0,0 +1 @@
+    +.lake/
+  FILE modified studies/belyi-syzygy-master-criterion/BelyiSyzygyMaster.lean (+18/-7)
+  PATCH:
+    @@ -14,7 +14,11 @@ Self-contained Pure-Init Lean 4 formalization (`import Init` only, zero Mathlib)
+        - **Master Slope–Scale Inequality:** `(d - λ w) L ≤ E + a₀ + λ b₀`, explicit
+          scale cutoff when `d - λ w > 0`, exact sharpness counterexample `(h, ρ) = (dL, wL)`
+          when `d ≤ λ w`, and existence of an admissible slope loss `ε > 0` iff `λ₀ w < d`.
+    -2. **Exact Classical Diophantine & Erdős Recovery:**
+    +2. **Classical Diophantine & Erdős bookkeeping (weights assumed by the model):**
+    +   The two reciprocal-gap theorems below are proved number theory. The rows named after
+    +   Erdős problems are evaluations of `Qsyz` at weights `(d, w)` that the model *assumes* for
+    +   each problem; nothing in this file derives `(d, w)` from the problem statements or defines
+    +   which factors are marked.
+        - Universal proofs of the sharp Fermat–Catalan reciprocal gap
+          (`1/p + 1/q + 1/r < 1 → ≤ 41/42`, witnessed by `(2, 3, 7)`, `Q_syz = 42/41`)
+          and the sharp Beal reciprocal gap (`p, q, r ≥ 3, ≠ (3, 3, 3) → ≤ 11/12`,
+    @@ -308,8 +312,11 @@ theorem beal_sharp_gap (p q r : Nat) (hp : 3 ≤ p) (hq : 3 ≤ q) (hr : 3 ≤ r
+           · have h := beal_gap_ordered q r p hq h3 (by omega) (by omega); grind
+           · have h := beal_gap_ordered r q p hr (by omega) (by omega) (by omega); grind
+     
+    -/-- Exact classical quality ratios: Fermat–Catalan `(2,3,7) → 42/41`, Beal `(3,3,4) → 12/11`,
+    -Erdős #364 (`4/3`, adjacent pair `1`), #936 (`2`), #977/#393 allowance `1/4` (`4`). -/
+    +/-- Closed rational evaluations of `Qsyz` (decided by the kernel): Fermat–Catalan `(2,3,7) → 42/41`
+    +and Beal `(3,3,4) → 12/11` follow from the proved reciprocal gaps. The entries `Qsyz 2 (3/2) = 4/3`,
+    +`Qsyz 1 1 = 1`, `Qsyz 1 (1/2) = 2`, `Qsyz 1 (1/4) = 4` are the weights *assumed* by the model for
+    +the problems informally labelled Erdős #364 (adjacent pair `1`), #936 and #977/#393; this theorem
+    +does not connect those weights to the problem statements. -/
+     theorem classical_qualities :
+         (1 / 2 + 1 / 3 + 1 / 7 : Rat) = 41 / 42 ∧
+         Qsyz 1 (41 / 42) = 42 / 41 ∧
+    @@ -477,9 +484,13 @@ theorem poly_chebyshev_recurrence (j : Nat) :
+     
+     end CommRingIdentities
+     
+    -/-- **Universal Chebyshev Defect Quality (`∀ j ≥ 1`):**
+    -For the powerful triple `{X - 1, X, X + 1}` (`s = 5/2, R_out = 0, D = 2j`),
+    -`Q_syz = 4 j / (4 j - 1) > 1`; for the two outer marks (`s = 2`), `Q_syz = 1`. -/
+    +/-- **Chebyshev defect quality as a function of an assumed saving `s` (`∀ j ≥ 1`):**
+    +This is rational arithmetic only: with `D = 2j`, `R_out = 0`, the value `s = 5/2` taken as a bare
+    +number gives `Q_syz = 4 j / (4 j - 1) > 1`, and `s = 2` gives `Q_syz = 1`. Nothing here links `s`
+    +to the factors `{X - 1, X, X + 1}` or to `poly_chebyshev_all_orders`. For `T_j^2 - (X^2-1) U^2 = 1`
+    +the support has `2j + 1` distinct finite roots, i.e. equality in Mason–Stothers, so the radical
+    +quality of the identity itself is exactly `1`; `Q_syz > 1` here is conditional on an unformalised
+    +arithmetic hypothesis that would supply `s = 5/2`. -/
+     theorem chebyshev_quality_all_orders (j : Rat) (hj : 1 ≤ j) :
+         Qsyz (2 * j) (orbifoldWeight (2 * j) 0 (5 / 2)) = (4 * j) / (4 * j - 1) ∧
+         1 < Qsyz (2 * j) (orbifoldWeight (2 * j) 0 (5 / 2)) ∧
+    @@ -606,7 +617,7 @@ theorem residual_degree_certificates :
+     
+     /-! ## Section 4: Two Certified Arithmetic Obstructions -/
+     
+    -/-! ### Obstruction 1: Moving-Step Square Collapse (#938) & Infinite van Doorn 3-AP Family -/
+    +/-! ### Obstruction 1: Moving-Step Square Collapse (problem label #938 is the author's citation; not verified here) & Infinite van Doorn 3-AP Family -/
+     
+     /-- **Moving-Step Square Collapse (`r = 2`, `d ≤ X^θ`):**
+     For `θ ≥ 0`, `Q_syz(2, 3/2 + θ) > 1 ↔ θ < 1/2`; at `θ = 1/2`, `Q_syz = 1`.
+  FILE modified studies/belyi-syzygy-master-criterion/README.md (+37/-18)
+  PATCH:
+    @@ -1,12 +1,14 @@
+     # Belyi–Syzygy Master Criterion and Certified Obstructions
+     
+    +**Status.** The Lean file (`import Init` only) was built here with Lean 4.36.0, and its build, `leanchecker` replay and axiom audit are re-run in [CI](../../.github/workflows/belyi-syzygy-master-criterion-ci.yml). The Lean statements have not been independently read against this prose and nothing here is peer reviewed. The *proved* content is: the master equivalence (rational/linear arithmetic), the slope–scale inequality, the two reciprocal-gap theorems for Fermat–Catalan and Beal, the polynomial identities, and the van Doorn and Pell constructions. The tables that attach `(d, w)` to Erdős problems and the Chebyshev/elliptic `Q > 1` values are model bookkeeping and conditional statements, as flagged where they appear. Priority is unconfirmed (see References).
+    +
+     Every effective `abc`-type deduction from a rational map or polynomial identity comes down to one comparison: whether the logarithmic height beats the weighted radical cost of the reduced fibres. When the degree weight is $d$ and the radical weight is $w > 0$, the certificate quality is $Q_{\mathrm{syz}}(\Phi; S \mid d, w) = d / w$ and its defect surplus is $\Delta = d - w$. On $\mathbf{P}^1$, Riemann–Hurwitz fixes the reduced cardinality of the three fibres above $\{0, 1, \infty\}$ at $\#Z = D + 2 + R_{\mathrm{out}}$, so charging marked-factor savings $s$ against $\#Z$ leaves $w = D + 2 + R_{\mathrm{out}} - s$ and yields the master equivalence:
+     
+     $$Q_{\mathrm{syz}}(\Phi; S) > 1 \iff s > 2 + R_{\mathrm{out}} \qquad (w > 0,\ d = D).$$
+     
+     On a smooth curve of genus $g_X$, the same balance shifts by $-2 g_X$, giving $w = D + 2 - 2 g_X + R_{\mathrm{out}} - s$ and $Q_{\mathrm{syz}} > 1 \iff s > 2 - 2 g_X + R_{\mathrm{out}}$. For a Belyi map ($R_{\mathrm{out}} = 0$), a strict certificate exists if and only if total savings exceed $2$; on integral inputs where $\infty$ is marked at saving $1$, that reduces to finite savings $s_{\mathrm{fin}} > 1$.
+     
+    -This study formalises the algebraic and arithmetic spine of that criterion in a single self-contained Lean 4 module (`import Init` only, zero Mathlib) paired with an independent exact-$\mathbb{Q}$ Python oracle. It proves the master equivalence, the slope–scale inequality and its sharpness, the universal sharp reciprocal gaps for Fermat–Catalan and Beal, concrete polynomial and Belyi syzygy families (including all-order Chebyshev identities and elliptic duplication on $y^2 = x^3 - x$), and two genuine obstructions: moving-step square collapse (realised by an unbounded van Doorn family of powerful 3-term arithmetic progressions) and the exponent-two Pell obstruction excluding any uniform constant for three consecutive powerful parts.
+    +This study formalises the algebraic and arithmetic spine of that criterion in a single self-contained Lean 4 module (`import Init` only, zero Mathlib) paired with an exact-$\mathbb{Q}$ Python consistency oracle. It proves the master equivalence, the slope–scale inequality and its sharpness, the universal sharp reciprocal gaps for Fermat–Catalan and Beal, concrete polynomial and Belyi syzygy families (including all-order Chebyshev identities and elliptic duplication on $y^2 = x^3 - x$), and two arithmetic constructions: moving-step square collapse (realised by an unbounded van Doorn family of powerful 3-term arithmetic progressions) and the exponent-two Pell obstruction excluding any uniform constant for three consecutive powerful parts.
+     
+     ## Scope and boundary of verification
+     
+    @@ -26,13 +28,15 @@ Three structural consequences are formalised alongside it:
+     
+     For three fibres with cardinalities $n_0, n_1, n_2$ and ramification excesses $e_0, e_1, e_2$ satisfying $n_i + e_i = D$ and $e_0 + e_1 + e_2 + R_{\mathrm{out}} = 2 D - 2 + 2 g_X$, `riemann_hurwitz_genus_balance` derives $n_0 + n_1 + n_2 - s = D + 2 - 2 g_X + R_{\mathrm{out}} - s$, which feeds directly into `belyi_syzygy_master_criterion` and its Belyi, affine, and three-point orbifold canonical degree (`orbifold_canonical_three_points`) corollaries.
+     
+    -## 2. Recovered classical Diophantine and Erdős exponents
+    +## 2. Classical Diophantine and Erdős families: two proved gaps and model bookkeeping
+     
+     Two universal natural-number gap theorems are proved in full rather than checked at single witnesses:
+     
+     - **Fermat–Catalan sharp gap (`fermat_catalan_sharp_gap`):** for all positive integers $p, q, r$, if $1/p + 1/q + 1/r < 1$ then $1/p + 1/q + 1/r \le 41/42$, attained at $(2, 3, 7)$ with $Q_{\mathrm{syz}} = 42/41$.
+     - **Beal sharp gap (`beal_sharp_gap`):** for all integers $p, q, r \ge 3$ other than $(3, 3, 3)$, $1/p + 1/q + 1/r \le 11/12$, attained at $(3, 3, 4)$ with $Q_{\mathrm{syz}} = 12/11$.
+     
+    +**The rows from Hall onward are bookkeeping, not recovered results.** In the Lean file and the oracle each row is a closed rational evaluation such as `Qsyz 2 (3/2) = 4/3` or `Qsyz 1 (1/2) = 2`. The weights $(d, w)$ are the ones the model *assumes* for the named problem; the meaning of the savings $s$ ("marked-factor savings", "$r$-full factors") is not formalised, and nothing derives $(d,w)$ from the statements of Erdős #364, #936, #977 and so on. Only the Fermat–Catalan and Beal rows are proved number theory.
+    +
+     | Family / problem | Certificate $(d, w)$ | Exact $Q_{\mathrm{syz}}$ | Strictness criterion / notes |
+     |---|---|---|---|
+     | Fermat–Catalan ($1/p+1/q+1/r < 1$) | $(1, 41/42)$ | $42/41$ | Universal sharp gap at $(2,3,7)$ |
+    @@ -57,11 +61,13 @@ Every polynomial identity below is proved in `BelyiSyzygyMaster.lean` over an ar
+     | Block $k = 3$ | $X(X + 2)^3 + (2X + 3) = (X + 1)^3(X + 3)$ | $D = 4$, $\deg B_3 = 1$, lead $2!$ | $4/3$ (4 powerful) |
+     | Block $k = 4$ | $X(X + 2)^6(X + 4) + (6(X+2)^4 - 4(X+2)^2 + 1) = (X + 1)^4(X + 3)^4$ | $D = 8$, $\deg B_4 = 4$, lead $3!$ | $16/13$ (5 powerful) |
+     | Unequal shifts $\{0, 1, 3\}$ | $X^2(X + 3) + (3X + 1) = (X + 1)^3$ | $D = 3$, $\deg B = 1$, lead $3$ | $6/5$ (3 powerful) |
+    -| Chebyshev all orders ($j \ge 1$) | $T_j(X)^2 = 1 + (X^2 - 1) U_{j-1}(X)^2$ | $D = 2j$, $2j + 1$ simple finite roots | $4j / (4j - 1)$ triple ($8/7$ at $j=2$, $12/11$ at $j=3$); $1$ outer pair |
+    -| Elliptic duplication ($y^2 = x^3 - x$) | $(X^4 - 6X^2 + 1)^2 + 16X^2(X^2 - 1)^2 = (X^2 + 1)^4$ | $D = 8$, $R_{\mathrm{out}} = 0$, $9$ simple finite roots | $16/15$ triple; $8/7$ quartic-only; $1$ outer pair (pre-squaring $D=4, R_{\mathrm{out}}=2$ gives $8/11 < 1$) |
+    +| Chebyshev all orders ($j \ge 1$) | $T_j(X)^2 = 1 + (X^2 - 1) U_{j-1}(X)^2$ | $D = 2j$, $2j + 1$ simple finite roots | $1$ for the identity itself (Mason–Stothers equality); $4j / (4j - 1)$ **only if** a saving $s = 5/2$ is granted (see below) |
+    +| Elliptic duplication ($y^2 = x^3 - x$) | $(X^4 - 6X^2 + 1)^2 + 16X^2(X^2 - 1)^2 = (X^2 + 1)^4$ | $D = 8$, $R_{\mathrm{out}} = 0$, $9$ simple finite roots | $16/15$ triple and $8/7$ quartic-only **conditional on the assumed saving $s = 5/2$**; $1$ outer pair (pre-squaring $D=4, R_{\mathrm{out}}=2$ gives $8/11 < 1$) |
+     | Quadratic discriminant | $(2aX + b)^2 = 4a(aX^2 + bX + c) + (b^2 - 4ac)$ | $D = 2$, $w = 3 - t(1 - 1/r)$ | $2 / (3 - t(1 - 1/r))$, strict iff $t(1 - 1/r) > 1$ |
+     | Pair $X^2 \pm 1$ | $1 + (X^2 - 1)(X^2 + 1) = X^4$ | $D = 4$, $R_{\mathrm{out}} = 0$, $s = 3$ | $4/3$ (both powerful) |
+     
+    +**Conditional status of the $Q > 1$ entries.** For $T_j^2 = 1 + (X^2-1)U_{j-1}^2$ the support has $n_0 = 2j+1$ distinct finite roots, so $D = 2j = n_0 - 1$ is equality in Mason–Stothers and the radical quality of the polynomial identity is exactly $1$. The value $4j/(4j-1)$ appears only after adding the saving $s = 5/2$ by hand, i.e. the theorem `chebyshev_quality_all_orders` proves $2j/(2j + 2 - 5/2) = 4j/(4j-1)$ for that assumed number. Nothing in the Lean file or the oracle links $s$ to the factors $\{X-1, X, X+1\}$ (and $(X^2-1)U_{j-1}^2$ is not a square, so a "triple with $r = 2$" is not the shape of this identity). $Q > 1$ for the Chebyshev and elliptic rows is therefore conditional on an arithmetic hypothesis that is not formalised or proved here. The same applies to the elliptic $16/15$ and $8/7$.
+    +
+     Notice how the elliptic duplication family exposes the role of $R_{\mathrm{out}}$ directly: before squaring the quotient $x(2P) = (x^2+1)^2 / (4x(x^2-1))$, degree $4$ carries $R_{\mathrm{out}} = 2$, so the triple saving $s = 5/2$ fails $s > 2 + R_{\mathrm{out}} = 4$ and yields $Q_{\mathrm{syz}} = 8/11 < 1$. Squaring eliminates the outer ramification ($R_{\mathrm{out}} = 0$), restoring $s = 5/2 > 2$ and lifting the quality to $16/15$ (or $8/7$ on the quartic factor alone, whose factorisation $(X^2 - 2X - 1)(X^2 + 2X - 1)$ is also certified).
+     
+     ## 4. Two certified arithmetic obstructions
+    @@ -71,30 +77,43 @@ Where the master criterion hits equality $Q_{\mathrm{syz}} = 1$, the obstacle is
+     1. **Moving-step square collapse (`moving_step_r2_criterion`, `vd_infinite_powerful_3ap`):** for $(X - d)(X + d) + d^2 = X^2$ with $r = 2$ and $d \le X^\theta$, the radical weight is $3/2 + \theta$, so $Q_{\mathrm{syz}} = 2 / (3/2 + \theta) > 1 \iff \theta < 1/2$. Sub-square-root steps succeed (for instance $\theta = 1/3 \to 12/11$ and $\theta = 1/4 \to 8/7$), while at the square scale $\theta = 1/2$, $Q_{\mathrm{syz}} = 1$. Starting from $(u_0, v_0) = (3, 1)$ on $u^2 - 7 v^2 = 2$ and iterating $(u, v) \mapsto (8u + 21v, 3u + 8v)$, every index $n = 7m + 3$ satisfies $7 \mid v_n$, producing an unbounded van Doorn 3-term arithmetic progression of powerful integers
+        $$\big((u_n - 2)^2,\ (u_n - 1)^2,\ u_n^2 - 2 = 7^3 (v_n / 7)^2\big)$$
+        with step $d_n = 2 u_n - 3$ right at the square scale $\theta = 1/2$. This explains why consecutiveness in the powerful sequence cannot be decided by this identity alone without an additional small quantity detecting gap emptiness.
+    -2. **Exponent-two uniform-constant failure for three consecutive terms (`pell8_hensel_lift`, `erdos_935_no_uniform_constant`):** at $r = 2$, two powerful factors give $Q_{\mathrm{syz}} = 1$ (`affine_exponent_two_boundary`). On the Pell equation $x^2 - 8 y^2 = 1$, starting from the branch $(x, y) = (3, 1)$ ($x \equiv 3, y \equiv 1 \pmod 5$, $5 \mid x^2 + 1$) and the norm-one unit $U_0 = 19601 + 6930\sqrt{8}$, taking iterated fifth powers advances the $5$-adic valuation of the $\sqrt{8}$-coordinate by $1$ per step via $5v + 160v^3 + 1024v^5$ (`pell8_pow5_snd_formula`, `pell8_units`). Multiplying by a level-$5^{k+1}$ unit shifts $(x^2 + 1)/5^{k+1}$ by $+3 \pmod 5$ (`pell8_advance`), yielding a complete $5$-adic Hensel lift with $5^{2(j+1)} \mid x^2 + 1$ for every $j \ge 0$. Setting $n = 8 y^2 = x^2 - 1$ and $z = 2 x y \cdot 5^{j+1}$ gives $z^2 \mid n(n+1)(n+2)$ and $z^2 > C n^2$ for arbitrarily large $n$ and every prescribed constant $C \in \mathbb{N}$. No uniform constant exists at exponent $2$ for length $\ge 3$.
+    +2. **Exponent-two uniform-constant failure for three consecutive terms (`pell8_hensel_lift`, `erdos_935_no_uniform_constant`):** at $r = 2$, two powerful factors give $Q_{\mathrm{syz}} = 1$ (`affine_exponent_two_boundary`). On the Pell equation $x^2 - 8 y^2 = 1$, starting from the branch $(x, y) = (3, 1)$ ($x \equiv 3, y \equiv 1 \pmod 5$, $5 \mid x^2 + 1$) and the norm-one unit $U_0 = 19601 + 6930\sqrt{8}$, taking iterated fifth powers advances the $5$-adic valuation of the $\sqrt{8}$-coordinate by $1$ per step via $5v + 160v^3 + 1024v^5$ (`pell8_pow5_snd_formula`, `pell8_units`). Multiplying by a level-$5^{k+1}$ unit shifts $(x^2 + 1)/5^{k+1}$ by $+3 \pmod 5$ (`pell8_advance`), yielding a complete $5$-adic Hensel lift with $5^{2(j+1)} \mid x^2 + 1$ for every $j \ge 0$. Setting $n = 8 y^2 = x^2 - 1$ and $z = 2 x y \cdot 5^{j+1}$ gives $z^2 \mid n(n+1)(n+2)$ and $z^2 > C n^2$ for arbitrarily large $n$ and every prescribed constant $C \in \mathbb{N}$. This proves only the case of exactly three consecutive integers with the bound $z^2 > C n^2$ (`erdos_935_no_uniform_constant`); for longer blocks the comparison scale changes and nothing is claimed.
+    +
+    +Relation to existing material: Erdős #935, #364, #936, #977 and #393 are also treated in [`studies/abc-erdos-closures`](../abc-erdos-closures/README.md) (abc-conditional proofs), [`studies/effective-abc-bounds`](../effective-abc-bounds/README.md) and [`studies/affine-zpoly-counterexample`](../affine-zpoly-counterexample/README.md), and FormalConjectures already records #935 `ell_two` as solved. This study does not claim to improve any of those; what it adds is the single-criterion bookkeeping above and the Pell $5$-adic lift for three consecutive terms. The Lean file's comment cites the label "#938" for the moving-step obstruction; that label is not verified here.
+     
+     ## 5. Verification and reproduction
+     
+     ### Files
+     
+     - [`BelyiSyzygyMaster.lean`](BelyiSyzygyMaster.lean) — Pure-Init Lean 4.36.0 formalization (60 public theorems, zero Mathlib).
+     - [`CheckAxioms.lean`](CheckAxioms.lean) — `#print axioms` audit covering all 60 public theorems.
+    -- [`verify_belyi_syzygy.py`](verify_belyi_syzygy.py) — Independent exact-$\mathbb{Q}$ Python oracle (zero floats, zero bare `assert` nodes, 39 negative controls).
+    +- [`axioms_audit.txt`](axioms_audit.txt) — real `#print axioms` output of `CheckAxioms.lean`, regenerated and diffed in CI.
+    +- [`verify_belyi_syzygy.py`](verify_belyi_syzygy.py) — exact-$\mathbb{Q}$ consistency oracle (zero floats, zero bare `assert` nodes, 39 negative controls). It re-checks the algebra, the polynomial identities, squarefreeness and the Pell/van Doorn arithmetic; its section 1 is the same linear algebra as the Lean theorems and its negative controls only mutate those constants, so it is not an independent verification of the model inputs.
+    +- [`expected_output.txt`](expected_output.txt), [`SHA256SUMS`](SHA256SUMS) — oracle output compared in CI; checksums.
+     - [`lean-toolchain`](lean-toolchain) and [`lakefile.toml`](lakefile.toml) — Pinned Lean 4.36.0 pure-`Init` build metadata.
+     
+     ### Reproduce locally
+     
+     ```sh
+    -# 1. Compile with warnings as errors and replay in leanchecker (trust level 0)
+    -lean -DwarningAsError=true -o BelyiSyzygyMaster.olean BelyiSyzygyMaster.lean
+    -LEAN_PATH="$(lean --print-libdir):." leanchecker -v BelyiSyzygyMaster
+    -LEAN_PATH="$(lean --print-libdir):." leanchecker --fresh BelyiSyzygyMaster
+    -
+    -# 2. Axiom audit across all 60 public theorems
+    -LEAN_PATH="$(lean --print-libdir):." lean CheckAxioms.lean
+    -
+    -# 3. Independent exact-Q Python oracle across all three strict interpreter modes
+    -python3 -I -B verify_belyi_syzygy.py
+    -python3 -I -O -B verify_belyi_syzygy.py
+    -python3 -I -B -W error verify_belyi_syzygy.py
+    +# 1. Build, replay in leanchecker, axiom audit (CI does the same)
+    +lake build
+    +lake env leanchecker -v BelyiSyzygyMaster
+    +lake env leanchecker --fresh BelyiSyzygyMaster
+    +lake env lean -DwarningAsError=true CheckAxioms.lean | diff - axioms_audit.txt
+    +
+    +# 2. Exact-Q Python oracle across the three strict interpreter modes
+    +python3 -I -B verify_belyi_syzygy.py | diff - expected_output.txt
+    +python3 -I -O -B verify_belyi_syzygy.py | diff - expected_output.txt
+    +python3 -I -B -W error verify_belyi_syzygy.py | diff - expected_output.txt
+     ```
+    +
+    +## References
+    +
+    +- R. C. Mason, *Diophantine equations over function fields* (1984), and W. W. Stothers, *Polynomial identities and Hauptmoduln* (1981): the function-field abc (Mason–Stothers) inequality.
+    +- G. V. Belyi, *On Galois extensions of a maximal cyclotomic field* (1979), and A. Granville, *ABC allows us to count squarefrees* (1998): Belyi maps and abc-type radical estimates.
+    +- M. Hall, *The Diophantine equation $x^3 - y^2 = k$* (1971): Hall's conjecture.
+    +- J. van Doorn's construction of arithmetic progressions of powerful numbers (as used in the Erdős-problem discussions).
+    +- Erdős problems pages for #364, #367, #935, #936, #977, #393 and #208 ([erdosproblems.com](https://www.erdosproblems.com)); Google DeepMind FormalConjectures.
+    +- Sibling studies: [`abc-erdos-closures`](../abc-erdos-closures/README.md), [`effective-abc-bounds`](../effective-abc-bounds/README.md), [`affine-zpoly-counterexample`](../affine-zpoly-counterexample/README.md).
+    +
+    +Exact citations for the van Doorn construction and for the Erdős-page statements have not been checked against the sources; treat this list as pointers, not verified bibliography.
+  FILE added studies/belyi-syzygy-master-criterion/SHA256SUMS (+8/-0)
+  PATCH:
+    @@ -0,0 +1,8 @@
+    +985e6d9210b4c4d5f06df50dbbc003a3d222beb08b2efc955366fbcbf970d0fb  README.md
+    +4d9740b18f61fa85eb56c95b56d9bb1d9cd5b182a74975aa1d0fa40171d056a4  BelyiSyzygyMaster.lean
+    +c7f2cfca3d714c07f7867783f71fa1dc8d1b4ee4989b244b5191e3d45aed5507  CheckAxioms.lean
+    +ba85cf73406667aaeb87295611cb10f3bc593b874c248ca1151c3a928f35b6b3  verify_belyi_syzygy.py
+    +255d515086c7e9d8e4ac4b93a1a8bd0ed050d8f94b934dcebedbc9d263e4e8d4  expected_output.txt
+    +275f8bb4a324525569f5d9da21f76f0f01ba77823667564930cd643e6bc01ee0  lakefile.toml
+    +582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a  lean-toolchain
+    +604f7fd9e21ed36cb61e65c3f98a32fcb852c458d2f44fad1909b991089e218e  axioms_audit.txt
+  FILE added studies/belyi-syzygy-master-criterion/axioms_audit.txt (+60/-0)
+  PATCH:
+    @@ -0,0 +1,60 @@
+    +'BelyiSyzygyMaster.riemann_hurwitz_genus_balance' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.riemann_hurwitz_P1_balance' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.quality_gt_one_iff_surplus_pos' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.orbifold_defect_surplus' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.belyi_syzygy_master_criterion' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.belyi_syzygy_master_criterion_genus' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.belyi_unramified_criterion' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.affine_integral_belyi_criterion' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.orbifold_canonical_three_points' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.master_slope_scale_inequality' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.master_explicit_cutoff' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.master_inequality_sharpness' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.exists_admissible_loss_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.exists_abc_loss_iff_quality_gt_one' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.fermat_catalan_sharp_gap' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.beal_sharp_gap' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.classical_qualities' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.hall_family' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.hall_boundary_collapse' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.affine_shift_criterion' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.binomial_block_criterion' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.erdos_935_criterion' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.erdos_208_block_quality' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.affine_exponent_two_boundary' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.concrete_syzygy_budgets' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.many_term_arity_witnesses' does not depend on any axioms
+    +'BelyiSyzygyMaster.poly_block2' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.poly_block3' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.poly_block4' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.poly_unequal_shift_013' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.poly_chebyshev_j2' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.poly_chebyshev_j3' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.poly_elliptic_duplication' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.poly_elliptic_quartic_factor' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.poly_quadratic_discriminant' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.poly_x_sq_pm_one' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.poly_moving_step' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.poly_chebyshev_all_orders' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.poly_chebyshev_recurrence' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.chebyshev_quality_all_orders' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.quadratic_quality_criterion' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.ZPoly.eval_add' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.ZPoly.eval_neg' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.ZPoly.eval_scale' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.ZPoly.eval_mul' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.ZPoly.eval_trim' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.residual_degree_certificates' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.moving_step_r2_criterion' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.moving_step_witnesses' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.moving_step_general_criteria' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.vd_pell_invariant' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.vd_growth' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.vd_mod7' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.vd_infinite_powerful_3ap' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.pell8_pow5_snd_formula' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.pell8_units' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.pell8_advance' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.pell8_hensel_lift' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.pell8_even_power_family' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'BelyiSyzygyMaster.erdos_935_no_uniform_constant' depends on axioms: [propext, Classical.choice, Quot.sound]
+  FILE added studies/belyi-syzygy-master-criterion/expected_output.txt (+1/-0)
+  PATCH:
+    @@ -0,0 +1 @@
+    +R4 PASS: exact-Q master criterion, 18 family ratios, symbolic Z[X]/Q[X] syzygies, van Doorn + Pell obstructions verified; 39 negative controls rejected
+  FILE modified studies/belyi-syzygy-master-criterion/verify_belyi_syzygy.py (+10/-1)
+  PATCH:
+    @@ -1,5 +1,14 @@
+     #!/usr/bin/env python3
+    -"""Independent exact-Q verification oracle for the Belyi-Syzygy Master Criterion.
+    +"""Exact-Q consistency oracle for the Belyi-Syzygy Master Criterion.
+    +
+    +Scope. Section 1 re-derives the same linear algebra as the Lean theorems (z_card and r_out are both
+    +defined from e_sum, d, g, so the Riemann-Hurwitz identity holds by construction); it can catch an
+    +arithmetic slip but not a wrong geometric or arithmetic model, and its negative controls only shift
+    +the constants being compared. The family table evaluates q_syz at weights taken from the Lean/README
+    +model (it does not derive them from the Erdos problems), and the Chebyshev line
+    +q_syz(2j, 2j+2-5/2) re-evaluates the formula at the hard-coded s = 5/2. The genuinely independent
+    +content is the polynomial identities, the squarefreeness (gcd(S, S') = 1) checks and the Pell /
+    +van Doorn arithmetic. This is a consistency check, not an independent verification of the inputs.
+     
+     Uses Python standard-library exact integer and rational arithmetic ONLY
+     (int, fractions.Fraction, math.gcd). Zero floating-point operations,

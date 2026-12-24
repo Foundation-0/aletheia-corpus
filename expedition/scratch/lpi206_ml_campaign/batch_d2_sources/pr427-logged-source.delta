@@ -1,0 +1,68 @@
+--- baseline logged source
++++ PR logged source
+@@ -25,7 +25,8 @@
+ +import torch.distributed as dist
+ +import torch.nn.functional as F
+ +
+-+# torch._inductor.config.coordinate_descent_tuning = True # we have banned this flag for new records because it causes compilation to take 30min
+++import torch._inductor.config as inductor_config
+++inductor_config.coordinate_descent_tuning = True # allowed on the GPT-2 Medium track; adds ~20 min of untimed compilation
+ +import triton
+ +import triton.language as tl
+ +from kernels import get_kernel
+@@ -1414,14 +1415,14 @@
+ +    return args.train_bs_schedule[bs_idx]
+ +
+ +def get_ws(step: int):
+-+    # set short window size to half of long window size
+-+    # Higher ws on "extension" steps
+++    # short window size = min(11, long window size // 2)
+++    # the extension steps keep the final window (ws_final = the validation window)
+ +    if step >= args.num_scheduled_iterations:
+-+        return args.ws_final // 2, args.ws_final
+++        return min(11, args.ws_final // 2), args.ws_final
+ +    x = step / args.num_scheduled_iterations
+ +    assert 0 <= x < 1
+-+    ws_idx = int(len(args.ws_schedule) * x)
+-+    return min(11,args.ws_schedule[ws_idx] // 2), args.ws_schedule[ws_idx]
+++    ws_long = [w for start, w in args.ws_schedule if start <= x][-1]
+++    return min(11, ws_long // 2), ws_long
+ +
+ +# learning rate schedule: tied to batch size schedule, with cooldown at the end.
+ +def get_lr(step: int):
+@@ -1538,13 +1539,15 @@
+ +        return (opt.odd_step_only and step%2==1) or not opt.odd_step_only
+ +
+ +    def get_transition_steps(self):
+++        # every step where the window, the batch size or the MTP shape changes, so that warmup compiles all shapes
+ +        transition_steps = [0]
+-+        ws_short, ws_long = get_ws(0)
+++        key = lambda s: (get_ws(s)[1], get_bs(s), len(self.mtp_weights_schedule[s]))
+++        prev = key(0)
+ +        for step in range(1, args.num_iterations):
+-+            ws_short, new_ws_long = get_ws(step)
+-+            if new_ws_long != ws_long:
+++            k = key(step)
+++            if k != prev:
+ +                transition_steps.append(step)
+-+                ws_long = new_ws_long
+++                prev = k
+ +        return transition_steps
+ +
+ +    def advance_schedule(self, step: int):
+@@ -1640,10 +1643,11 @@
+ +    save_checkpoint: bool = False
+ +    # attention masking
+ +    block_size: int = 128
+-+    ws_schedule: tuple = (3, 7, 11, 13,
+-+                          15, 17, 19, 21,
+-+                          23, 23, 23, 23)
+-+    ws_final: int = 23 # set final validation ws, used for YaRN extension and short window size
+++    # (start as a fraction of num_scheduled_iterations, long window in blocks): normalized minimax rule of
+++    # "Sequence-Length Scheduling" (Sec. 3.1); about half the attention compute of the previous schedule
+++    ws_schedule: tuple = ((0.0, 3), (0.3598, 4), (0.5036, 6), (0.6247, 8),
+++                          (0.7251, 11), (0.8068, 15), (0.8715, 22), (0.9211, 27))
+++    ws_final: int = 27 # window of the extension steps (= the last scheduled window and the validation window)
+ +    ws_validate_post_yarn_ext: int = 27 # extend long windows out even further after applying YaRN
+ +
+ +args = Hyperparameters()

@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>opt-gemma: 26.0781x C11 CPU16 + Parity-Exact 2x H200 SFT EP2 (-4.28 GiB &amp; Opt-In 8k Unlock) — HALO Competition Dedicated Writeup</title>
+  <meta name="description" content="Dedicated opt-gemma Halo Competition writeup: 26.0781x official 3-rep C11 CPU16 fused with parity-exact 2x H200 SFT EP2 (21/21 PASS, -4.28 GiB, opt-in 8192x1 unlock &amp; 1-ULP BF16 router-tie diagnosis).">
+  <style>
+:root {
+  --bg: #06090e;
+  --panel: #0b1017;
+  --card: #111822;
+  --card-hi: #16202c;
+  --line: rgba(148, 163, 184, 0.16);
+  --line-2: rgba(148, 163, 184, 0.30);
+  --text: #e6edf5;
+  --text-2: #b8c4d4;
+  --muted: #8696aa;
+  --emerald: #10e89b;
+  --cyan: #38bdf8;
+  --amber: #f5a623;
+  --crimson: #f43f5e;
+  --violet: #a78bfa;
+  --emerald-a: rgba(16, 232, 155, 0.12);
+  --cyan-a: rgba(56, 189, 248, 0.12);
+  --amber-a: rgba(245, 166, 35, 0.13);
+  --crimson-a: rgba(244, 63, 94, 0.13);
+  --violet-a: rgba(167, 139, 250, 0.13);
+  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --radius: 12px;
+}
+html[data-theme="light"] {
+  --bg: #f6f8fb;
+  --panel: #ffffff;
+  --card: #ffffff;
+  --card-hi: #eef3f8;
+  --line: rgba(15, 23, 42, 0.12);
+  --line-2: rgba(15, 23, 42, 0.24);
+  --text: #0f172a;
+  --text-2: #334155;
+  --muted: #475569;
+  --emerald: #047857;
+  --cyan: #0369a1;
+  --amber: #b45309;
+  --crimson: #be123c;
+  --violet: #6d28d9;
+  --emerald-a: rgba(4, 120, 87, 0.10);
+  --cyan-a: rgba(3, 105, 161, 0.10);
+  --amber-a: rgba(180, 83, 9, 0.10);
+  --crimson-a: rgba(190, 18, 60, 0.10);
+  --violet-a: rgba(109, 40, 217, 0.10);
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background:
+    radial-gradient(1200px 600px at 12% -10%, rgba(16, 232, 155, 0.08), transparent 60%),
+    radial-gradient(900px 500px at 88% -8%, rgba(56, 189, 248, 0.08), transparent 58%),
+    var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  line-height: 1.62;
+  font-size: 15.5px;
+}
+a { color: var(--cyan); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code, pre { font-family: var(--mono); }
+code {
+  background: var(--card-hi);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 0.1em 0.38em;
+  font-size: 0.86em;
+}
+pre {
+  background: var(--panel);
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  padding: 0.95rem 1.1rem;
+  overflow-x: auto;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  margin: 0.65rem 0 1rem;
+}
+pre code { background: none; border: 0; padding: 0; font-size: inherit; }
+.wrap { max-width: 1260px; margin: 0 auto; padding: 0 1.25rem; }
+.topbar {
+  position: sticky; top: 0; z-index: 40;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--line);
+}
+.topbar-in {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 0.8rem; padding: 0.7rem 0; flex-wrap: wrap;
+}
+.brand { display: flex; align-items: center; gap: 0.65rem; font-weight: 700; letter-spacing: -0.015em; }
+.brand-dot {
+  width: 10px; height: 10px; border-radius: 50%;
+  background: var(--emerald); box-shadow: 0 0 12px var(--emerald);
+}
+.brand small { color: var(--muted); font-weight: 500; font-family: var(--mono); font-size: 0.78rem; }
+.tabs { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.tab-btn {
+  appearance: none; border: 1px solid var(--line); background: var(--card);
+  color: var(--text-2); font-size: 0.81rem; font-weight: 600;
+  padding: 0.42rem 0.76rem; border-radius: 999px; cursor: pointer;
+  transition: all 0.16s ease;
+}
+.tab-btn:hover { border-color: var(--cyan); color: var(--text); }
+.tab-btn.active {
+  background: var(--emerald-a); border-color: var(--emerald); color: var(--emerald);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--emerald) 30%, transparent);
+}
+.util-btns { display: flex; align-items: center; gap: 0.45rem; }
+.btn-sm {
+  appearance: none; border: 1px solid var(--line-2); background: var(--card);
+  color: var(--text-2); font-size: 0.76rem; font-family: var(--mono);
+  padding: 0.35rem 0.65rem; border-radius: 8px; cursor: pointer;
+}
+.btn-sm:hover { border-color: var(--emerald); color: var(--emerald); }
+.hero { padding: 2rem 0 1.4rem; border-bottom: 1px solid var(--line); }
+.kicker {
+  display: inline-flex; align-items: center; gap: 0.45rem;
+  font-family: var(--mono); font-size: 0.76rem; color: var(--emerald);
+  background: var(--emerald-a); border: 1px solid color-mix(in srgb, var(--emerald) 35%, transparent);
+  padding: 0.22rem 0.65rem; border-radius: 999px; margin-bottom: 0.75rem;
+}
+h1 { margin: 0 0 0.65rem; font-size: clamp(1.65rem, 3vw, 2.35rem); letter-spacing: -0.025em; line-height: 1.18; }
+h2 { margin: 1.8rem 0 0.75rem; font-size: 1.32rem; letter-spacing: -0.015em; border-bottom: 1px solid var(--line); padding-bottom: 0.35rem; }
+h3 { margin: 1.25rem 0 0.5rem; font-size: 1.04rem; color: var(--text); }
+.lead { color: var(--text-2); max-width: 980px; margin: 0.45rem 0 1rem; font-size: 1rem; }
+.meta-strip {
+  display: flex; flex-wrap: wrap; gap: 0.55rem 1.1rem;
+  font-family: var(--mono); font-size: 0.8rem; color: var(--muted);
+}
+.kpi-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
+  gap: 0.8rem; margin: 1.15rem 0 0.6rem;
+}
+.kpi {
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 0.9rem 1rem; position: relative; overflow: hidden;
+}
+.kpi::before {
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+  background: var(--kpi-accent, var(--emerald));
+}
+.kpi .label { font-family: var(--mono); font-size: 0.73rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.kpi .val { font-size: 1.5rem; font-weight: 800; letter-spacing: -0.02em; margin: 0.2rem 0; color: var(--kpi-accent, var(--emerald)); }
+.kpi .sub { font-size: 0.8rem; color: var(--text-2); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.15rem 1.25rem; margin: 1rem 0; }
+.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1rem; }
+.grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0.85rem; }
+.badge {
+  display: inline-block; font-family: var(--mono); font-size: 0.72rem; font-weight: 700;
+  padding: 0.16rem 0.52rem; border-radius: 999px; border: 1px solid transparent;
+}
+.b-pass { background: var(--emerald-a); color: var(--emerald); border-color: color-mix(in srgb, var(--emerald) 40%, transparent); }
+.b-flag { background: var(--crimson-a); color: var(--crimson); border-color: color-mix(in srgb, var(--crimson) 40%, transparent); }
+.b-warn { background: var(--amber-a); color: var(--amber); border-color: color-mix(in srgb, var(--amber) 40%, transparent); }
+.b-info { background: var(--cyan-a); color: var(--cyan); border-color: color-mix(in srgb, var(--cyan) 40%, transparent); }
+.b-vio  { background: var(--violet-a); color: var(--violet); border-color: color-mix(in srgb, var(--violet) 40%, transparent); }
+table { width: 100%; border-collapse: collapse; margin: 0.7rem 0 1rem; font-size: 0.86rem; }
+th, td { text-align: left; padding: 0.58rem 0.68rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-family: var(--mono); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); background: var(--panel); }
+tr:hover td { background: color-mix(in srgb, var(--card-hi) 45%, transparent); }
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
+.svg-box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 0.85rem; margin: 0.75rem 0; overflow-x: auto; }
+.svg-box svg { display: block; width: 100%; height: auto; }
+.ctrl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; margin-bottom: 0.7rem; }
+.pill {
+  appearance: none; border: 1px solid var(--line-2); background: var(--card);
+  color: var(--text-2); font-family: var(--mono); font-size: 0.75rem;
+  padding: 0.3rem 0.65rem; border-radius: 999px; cursor: pointer;
+}
+.pill.active { background: var(--cyan-a); border-color: var(--cyan); color: var(--cyan); font-weight: 700; }
+.search-in {
+  width: 100%; max-width: 420px; padding: 0.45rem 0.75rem;
+  border-radius: 8px; border: 1px solid var(--line-2);
+  background: var(--panel); color: var(--text); font-family: var(--mono); font-size: 0.82rem;
+}
+.view-pane { display: none; padding-bottom: 2.5rem; }
+.view-pane.active { display: block; }
+.callout {
+  border-left: 3px solid var(--amber); background: var(--amber-a);
+  padding: 0.8rem 1rem; border-radius: 0 8px 8px 0; margin: 0.9rem 0; font-size: 0.9rem;
+}
+.callout.em { border-left-color: var(--emerald); background: var(--emerald-a); }
+.cmd-hdr { display: flex; justify-content: space-between; align-items: center; margin-top: 0.75rem; font-family: var(--mono); font-size: 0.78rem; color: var(--muted); }
+footer { border-top: 1px solid var(--line); padding: 1.5rem 0 2.5rem; color: var(--muted); font-size: 0.83rem; }
+.track-card {
+  display: flex; flex-direction: column; justify-content: space-between;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 1rem; transition: border-color 0.15s ease, transform 0.15s ease;
+}
+.track-card:hover { border-color: var(--emerald); transform: translateY(-1px); }
+.lean-scroll { max-height: 460px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap topbar-in">
+    <div class="brand">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <span>opt-gemma · Dedicated Writeup</span>
+      <small>Team lead: @ahrazzle</small>
+    </div>
+    <div class="util-btns">
+      <a class="btn-sm" href="../index.html#track=opt-c11">← Interactive Multi-Track Hub</a>
+      <button class="btn-sm" id="themeBtn">Light</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap" style="padding-bottom:2.5rem">
+  <section class="hero">
+    <div class="kicker">WHITE CIRCLE HALO COMPETITION · TRACK OPT-GEMMA · HALO 1.3.1 · FUSED CPU16 + 2x H200 EP2</div>
+    <h1>opt-gemma: 26.0781x C11 CPU16 + Parity-Exact 2x H200 SFT EP2 (-4.28 GiB &amp; Opt-In 8k Unlock)</h1>
+    <p class="lead">Fuses our complete official <strong><code>26.0781x</code> (<code>2,285.2 → 59,594.8 rows/s</code>, <code>23.74x</code> lower CPU-s, <code>8/8</code> bit-exact)</strong> 10-TU C11 CPU16 engine with five parity-exact <code>2x H200</code> SFT EP2 Hopper kernels passing <strong><code>21/21</code> checks</strong> across <code>1k/2k/4k</code> (<code>-4.28 GiB</code> peak VRAM at <code>4k</code>) plus an opt-in <code>8192×1</code> head-only fit unlock (<code>5,777.1 tok/s @ 136.0 GiB</code>) backed by our 1-ULP BF16 router-tie root-cause diagnosis.</p>
+    <div class="meta-strip">
+      <span><strong>Team lead: @ahrazzle</strong></span>
+      <span>Model: <code>google/gemma-4-26B-A4B-it</code></span>
+      <span>Base commit: <code>f46dfdbb0bd1217101ed308fd449485d0602d01e</code></span>
+      <span>Partner tracks: <code>modal</code></span>
+    </div>
+    <div class="kpi-grid">
+          <div class="kpi"><div class="label">Primary CPU16 C11</div><div class="val">26.0781x</div><div class="sub">2,285.2 → 59,594.8 rows/s (8/8 bit-exact)</div></div>
+          <div class="kpi" style="--kpi-accent:var(--cyan)"><div class="label">2x H200 EP2 Parity</div><div class="val">21/21 PASS</div><div class="sub">1.0228x raw / 1.000x judged · -4.28 GiB at 4k</div></div>
+          <div class="kpi" style="--kpi-accent:var(--amber)"><div class="label">Opt-In 8k Unlock</div><div class="val">5,777.1 tok/s</div><div class="sub">136.0 GiB across 3/3 repeats (base OOM)</div></div>
+          <div class="kpi" style="--kpi-accent:var(--violet)"><div class="label">CPU-s Reduction</div><div class="val">23.74x</div><div class="sub">416.24 → 17.53 CPU-s · 43.76s → 1.68s</div></div>
+        </div>
+  </section>
+
+  <h2>What we did and why</h2>
+  <p>Stock CPU16 preparation burned 416.24 CPU-s across three multiprocess passes and gVisor <code>mmap</code> faults. On <code>gemma4-26b-a4b-sft-ep2</code> (2x H200 EP=2), Hopper SM90 ran <code>AdamWBF16</code> one tensor per launch (627 launches), gradient clipping issued 604 launches, unmasked sliding attention stayed on FlexAttention, and the 262k-vocab softcapped head materialized full logits.</p>
+
+  <h2>Method</h2>
+  <ul>
+          <li><strong>Primary 10-TU C11 BPE+DFA+BFD Engine (Explicit Disclosure):</strong> Dynamically validates Gemma-4's single-character barrier property on <code>tokenizer.json</code>, builds a 128-entry ASCII lookup table alongside the Metaspace/Replace + Split-digits UTF-8 DFA, keeps <code>tokenizer_backend="hf"</code>, and fails closed to <code>AutoTokenizer</code> whenever any invariant is unmet.</li>
+          <li><strong>Five Default Parity-Exact 2x H200 Hopper Kernels:</strong> SM90 multi-tensor <code>AdamWBF16</code> (4.31x microbench), batched FP32 grad-norm (604 → 3 launches), FA2 sliding with zero-mask fast paths, split-head Triton FA for wide <code>D=512</code> global layers, and chunked single-pass softcap-30 linear CE (6.8x–22.3x faster than Liger FLCE, <code>-4.28 GiB</code> at <code>4k</code>).</li>
+          <li><strong>1-ULP BF16 Router-Tie Diagnosis &amp; Opt-In <code>8k</code> Unlock:</strong> Two 3-step <code>4096×1</code> ablations proved replacing PyTorch's native <code>F.rms_norm</code> with any Triton <code>tl.sum(x*x)</code> reduction shifts BF16 rounding by 1 ULP and flips narrow step-1 MoE router ties (<code>grad_norm</code> 2,888 → 300–515, step-2 loss 2.42 → 1.83–1.99). Gating <code>HALO_GEMMA4_FUSED_*</code> opt-in preserves <code>21/21 PASS</code> while leaving the <code>8192×1</code> unlock (<code>5,777.1 tok/s @ 136 GiB</code>) accessible.</li>
+        </ul>
+
+  <h2>Results &amp; Visual Verification</h2>
+  <div class="svg-box"><svg viewBox="0 0 920 150" role="img">
+          <text x="20" y="22" fill="#8696aa" font-family="monospace" font-size="11">gemma4-26b-a4b-data-processing-cpu16 — 16 PINNED CPUS, 3 INTERLEAVED REPEATS, 8/8 BIT-EXACT</text>
+          <text x="20" y="66" fill="currentColor" font-size="12.5" font-weight="600">Halo 1.3.1 Base</text>
+          <rect x="200" y="50" width="22" height="22" rx="4" fill="#64748b"/>
+          <text x="232" y="66" fill="#94a3b8" font-family="monospace" font-size="11.5">2,285.2 rows/s (1.00x · 416.24 CPU-s)</text>
+          <text x="20" y="112" fill="#10e89b" font-size="12.5" font-weight="700">10-TU C11 Engine</text>
+          <rect x="200" y="96" width="540" height="22" rx="5" fill="#10e89b"/>
+          <text x="750" y="112" fill="#10e89b" font-family="monospace" font-size="11.5" font-weight="700">59,594.8 rows/s (26.0781x · 17.53 CPU-s)</text>
+        </svg></div>
+  <div class="table-wrap"><table>
+          <thead><tr><th>Benchmark</th><th>Base (3 rpts)</th><th>Head (3 rpts)</th><th>Result</th><th>Receipts</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Primary CPU16</strong> (<code>gemma4-26b-a4b-data-processing-cpu16</code>)</td><td><code>2,285.2 r/s</code></td><td><strong style="color:var(--emerald)"><code>59,594.8 r/s</code></strong></td><td><strong><code>26.0781x</code></strong> (<code>23.74x</code> lower CPU-s, <code>8/8</code> exact)</td><td><a href="../receipts/opt_gemma_cpu16_compare.json">CPU16 JSON</a></td></tr>
+            <tr><td><strong>2x H200 EP2 Default</strong> (<code>1k/2k/4k</code>)</td><td><code>4,980.0 tok/s</code></td><td><code>5,093.7 raw</code></td><td><strong><code>21/21 PASS</code></strong> (<code>1.0228x</code> raw / <code>1.000x</code> judged, <code>-4.28 GiB</code>)</td><td><a href="../receipts/opt_gemma_sft_ep2_gpu_compare.json">GPU JSON</a></td></tr>
+            <tr><td><strong>2x H200 Opt-In Norms</strong> (<code>8192 × 1</code>)</td><td><code>OOM</code></td><td><strong><code>5,777.1 tok/s</code></strong></td><td>Head-only fit (<code>136.0 GiB</code>, 3/3 repeats; opt-in)</td><td>—</td></tr>
+          </tbody>
+        </table></div>
+
+  <h2>How to reproduce</h2>
+  <pre><code>python scripts/benchmarks/reference/compare.py run gemma4-26b-a4b-data-processing-cpu16 --base f46dfdbb0bd1217101ed308fd449485d0602d01e
+python scripts/benchmarks/reference/compare.py run gemma4-26b-a4b-sft-ep2 --base f46dfdbb0bd1217101ed308fd449485d0602d01e --repeats 3 --points 1024x1,2048x1,4096x1</code></pre>
+  <p>Primary CPU16 manifest leaves <code>run.hardware: ""</code> per Halo's official CPU-only FAQ. Runs cleanly inside stock <code>hopper-1.3.1</code>.</p>
+
+  <h2>Platforms used</h2>
+  <p><strong>Modal (<code>modal</code>):</strong> Official <code>16-vCPU</code> CPU16 run (<code>$0.4375</code>) plus <code>2x/1x H200</code> GPU profiling, parity ablations, and official 3-point sweep (<code>$23.91</code> combined). <strong>Hugging Face Spaces:</strong> Writeup hosting at <code>$0.00</code>.</p>
+
+  <h2>Third-party materials &amp; Limitations</h2>
+  <p>Built on <code>whitecircle/halo@f46dfdbb</code>, <code>google/gemma-4-26B-A4B-it</code>, <code>HuggingFaceFW/fineweb-edu</code>, and <code>HuggingFaceH4/ultrachat_200k</code>. At batch 1 on 2x H200 EP=2, Python dispatch and 30 DeepEP host syncs create 4.7–6.3% noise.</p>
+  <div class="callout">
+    <strong>Energy Disclosure:</strong> Energy readings are not guaranteed to be consistent due to uncontrollable variables (thermal state, ambient temperature, fan curve, and dynamic power limits).
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <strong>Team lead: @ahrazzle</strong> · Track <code>opt-gemma</code> standalone writeup · <a href="../index.html#track=opt-c11">Open interactive multi-track explorer</a>.<br>
+    <em>Energy readings are not guaranteed to be consistent due to uncontrollable variables (thermal state, ambient temperature, fan curve, and dynamic power limits).</em>
+  </div>
+</footer>
+<script>
+document.getElementById("themeBtn").addEventListener("click", function() {
+  const cur = document.documentElement.getAttribute("data-theme") || "dark";
+  const nxt = cur === "dark" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", nxt);
+  this.textContent = nxt === "dark" ? "Light" : "Dark";
+});
+</script>
+</body>
+</html>

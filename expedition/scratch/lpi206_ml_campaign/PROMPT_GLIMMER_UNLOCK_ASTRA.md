@@ -1,0 +1,24 @@
+You are executing URGENT Flagship Track `GLIMMER-UNLOCK` (`LPI-207`, 0 Claude, 0 Neon, $0.00 cloud spend).
+Muse Glimmer 1.5 (`Moissanite-Labs/siliglimmer`) is the PI's SOLE urgent model flagship right now because it just released and we have no public Muse flagship on Hugging Face yet.
+You already have:
+- Cloned repo at `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi206_ml_campaign/siliglimmer_repo`
+- Track 2's 3x R4-verified `Dyadic-SiliQuant v2` implementation & Muse Glimmer 1.5 specification in `scratch/lpi206_ml_campaign/REPORT_T2_MATH_TO_ML_OPTIMIZERS.md` and `scratch/lpi206_ml_campaign/scripts/verify_t2_operators.py`
+- Track 3's live "Two-Gate Cathedral" interpretability discovery in `scratch/lpi206_ml_campaign/RECEIPT_T3.md` (mid-stack is near-isometric angular S^{d-1} κ=1.06-1.71 while entry T1/T2 κ=15-44 and exit T21/T26 κ=8-10 radial gates absorb quantization drift with depth-partialled ρ=0.7071, p=0.002 -> protect high-κ entry/exit gates & vision/norms, quantize near-isometric mid-stack aggressively to 4.0-4.5 bpw!)
+- Track 5's live verified HF Jobs budget in `scratch/lpi206_ml_campaign/RECEIPT_T5.md` (`~$34.39-$40.97` HF grants rem, PI cap `~$13.35-$19.80` rem, H200 cap `$8.00`).
+
+Your exact mission (work inside `[REDACTED_SECRET:unix_home_path]/Projects/expedition`, DO NOT push to GitHub or spend any cloud dollars — prepare everything verified locally on a git branch!):
+1. Inspect `scratch/lpi206_ml_campaign/siliglimmer_repo` thoroughly (git status, branches, open files, existing quantizer, DFlash code, vision smoke test, configs, existing tests). Also check `git remote -v` and `git log -n 5`.
+2. Create a clean local branch `feat/dyadic-pcwsc-schur-cathedral` off `main` in `scratch/lpi206_ml_campaign/siliglimmer_repo` (DO NOT commit any model weights or secrets; keep `WEIGHTS=0`).
+3. Implement cleanly in `siliglimmer_repo`:
+   - (a) **Dyadic-Only (`2^j`) BF16 Gauge + Feedback Schur 2-Column Elimination + `PC-WSC` ($H_a = H + a \bar h I, a=0.15$)** replacing/upgrading the continuous BF16 gauge that fails on 68.09% of pairs (`0` cast-back / pre-pack BF16 drift, fail-closed subnormal guard, disjoint held-out token validation gate per Track 2's honest catch!).
+   - (b) **Two-Gate Cathedral Non-Uniform Bit-Width Policy (`4.0-4.5 bpw` target vs `6.51 bpw` baseline):** explicitly protect entry/exit high-κ radial layers (and vision projector / norms / KV heads) while applying Dyadic-PC-WSC-Schur 4-bit to bulk mid-stack layers, with an exact byte/bpw accounting calculator.
+   - (c) **DFlash `1.4503x -> 1.8x` Bottleneck Diagnosis & Concrete Fix:** identify the EXACT code-level bottleneck in `siliglimmer_repo` causing DFlash to stall at `1.4503x`, implement the fix (or exact instrumented patch + guard if GPU-runtime-only), and prove its mechanism with a deterministic test.
+   - (d) **12-Case Vision / OCR Smoke Harness:** replace/fill the empty vision smoke test with a real deterministic 12-case OCR / VLM verification suite (generating synthetic PIL/numpy test images if offline, with exact expected ground-truth strings and fail-closed parser!).
+   - (e) **Zero-bare-assert test suite** (`tests/test_dyadic_schur_cathedral.py` or fitting repo conventions) verifying: exact `0` BF16 gauge drift, strict Schur descent, Two-Gate Cathedral bpw <= 4.50 accounting, DFlash fix invariants, and 12-case vision harness structure across **all 3 R4 modes** (`-I -B`, `-I -O -B`, `-I -B -W error` using `$HOME/.venvs/aletheia-gpu/bin/python3`, `CUDA_VISIBLE_DEVICES=""` — host GPU0 needs reset so CPU-only!).
+4. Run all existing repo tests + your new tests across all 3 R4 modes, verify `0` secrets, `0` `/home/` paths, `0` internal IDs (`LPI-*`/`SOP-*`/`EXP-*`/`Track S*`) in repo code/docs, and commit cleanly on branch `feat/dyadic-pcwsc-schur-cathedral` with:
+   `GIT_AUTHOR_NAME="Ahraz Arifuddin" GIT_AUTHOR_EMAIL="ahraz.arifuddin@gmail.com" GIT_COMMITTER_NAME="Ahraz Arifuddin" GIT_COMMITTER_EMAIL="ahraz.arifuddin@gmail.com"`.
+   DO NOT `git push` yet!
+5. Write the **exact `<= $8.00` HF Jobs H200 launch script & command** (pinned revision, exact H200 hourly rate & wall-clock timeout cap so spend CANNOT exceed `$8.00`, disjoint held-out validation gates, 12/12 OCR vision gate, NVML power logging per SOP-13) into `scratch/lpi206_ml_campaign/REPORT_T4_SILIGLIMMER_UNLOCK.md` + draft PR description (clean technical prose, 0 internal IDs).
+6. Write:
+   - `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi206_ml_campaign/REPORT_T4_SILIGLIMMER_UNLOCK.md`
+   - `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi206_ml_campaign/RECEIPT_T4.md` (STRICTLY <=25 lines: commit SHA, changed files, 3x R4 test verdict, exact bpw before->after, DFlash diagnosis, vision 12-case status, exact `<= $8.00` HF H200 command & ETA).

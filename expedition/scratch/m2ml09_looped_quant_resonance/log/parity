@@ -1,0 +1,14 @@
+import resource, subprocess, sys, hashlib
+from pathlib import Path
+for script,target in [('simulate.py','panel.json'),('verify.py','certificate.json'),('controls.py',None),('mutations.py',None)]:
+    if not Path(script).is_file():
+        continue
+    ref=Path(target).read_bytes() if target else None
+    for flags in ('-I -B', '-I -O -B', '-I -B -W error', '-I -O -B -W error'):
+        data=subprocess.check_output([sys.executable,*flags.split(),script])
+        rss=resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+        print(script,flags,len(data),hashlib.sha256(data).hexdigest(),rss,'KiB',flush=True)
+        if ref is None:
+            ref=data
+        if data!=ref or rss>=102400:
+            sys.exit(1)

@@ -1,0 +1,26 @@
+/- Reading edition
+Combines auxiliary results, cone estimates and the base input to establish the transfer
+condition used in the three-step Mordell argument.
+-/
+
+import P.GeometricBounds.F.FiltrationTheoremAssembly
+import P.GeometricBounds.M.MainConclusionsAssembly
+import P.GeometricBounds.L.LaurentSubalgebraScalarExtension
+import P.GeometricBounds.P.PointedCurveScalarExtension
+import P.GeometricBounds.S.SmoothIntegralModelBaseChange
+import P.GeometricBounds.F.FinitePointedCurveQuotients
+import P.GeometricBounds.R.ReducedQuotientGaloisSplitting
+import P.GeometricBounds.U.UnramifiedQuotientPointSeparation
+import P.GeometricBounds.U.UnramifiednessFromSeparatedPoints
+import P.GeometricBounds.P.PointedDiskRestrictionOfScalars
+import P.GeometricBounds.D.DivisorHeightReductionAssembly
+
+namespace ArithmeticCore.MilnorWood2.StepBounds.Divisor2
+open ArithmeticModel
+
+theorem three_step_transfer : EvalHeightRestricts :=
+  divisor_height_of_marked_height laurent_subalgebra_base_change pointed_curve_base_change_from_cells integral_model_base_change_from_cells finite_quotient_from_cells exists_galois_splitting_factorial
+    separation_of_unramified_quotient unramified_of_galois_separation pointed_disk_restriction assemble_divisor_height_reduction
+    Genus2.LaurentFiltrations.filtration_reduction_steps.top finite_place_facts (discriminant_ramification_bound not_dvd_different_of_not_mem finite_place_facts)
+
+end ArithmeticCore.MilnorWood2.StepBounds.Divisor2

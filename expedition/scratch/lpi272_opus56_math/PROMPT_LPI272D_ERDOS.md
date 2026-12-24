@@ -1,0 +1,15 @@
+Task: Public pure mathematics and standalone pure-Init Lean 4 breakthrough strike on Open Erdos / Number-Theory Problems & Sharp Explicit Bounds (`Foundation-0/math0` + `google-deepmind/formal-conjectures` target).
+Working directory: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi272_opus56_math/erdos`.
+Strict rules: Pure math & formal verification ONLY. Zero em/en dashes. Zero bare `assert`s. Zero `sorry`. Compile Lean strictly via single-file `~/.elan/bin/lean <file.lean>` (do NOT run `lake build`). Do NOT duplicate existing proofs in `[REDACTED_SECRET:unix_home_path]/Projects/math0` (check file names there read-only if needed via `--add-dir` is not available, so stick strictly to novel self-contained exact theorems!).
+
+Mathematical Target (Concrete, Machine-Certifiable Sharp Breakthroughs):
+Attack TWO high-leverage classical-to-frontier number theory problems where exact arithmetic + zero-axiom Lean 4 yields rock-solid, publishable certificates:
+1. **Target A: Erdos-Straus (`4/n = 1/x + 1/y + 1/z`) & Sierpinski (`5/n = 1/x + 1/y + 1/z`) Modular Covering Certificates + Sharp Residue-Class Completeness in Pure-Init Lean 4:**
+   - Formally prove in standalone pure-Init Lean 4 (`ErdosEgyptianCovers.lean`, ZERO imports, ZERO `sorry`, `#guard_msgs in #print axioms` confirming `[]` zero axioms or `[propext]`) complete, exact parametric covering theorems:
+     (i) Full exact covering of ALL residue classes `n mod 840` EXCEPT the 6 Mordell square classes `{1, 121, 169, 289, 361, 529} mod 840` (i.e., proving `4/n = 1/x + 1/y + 1/z` in positive `Nat` for `834 / 840 = 99.2857%` of all residues — and extending to a deeper modulus like `mod 2520` or `mod 27720` via exact quadratic-residue covering identities to cover an even larger exact density, certifying every residue branch constructively in Lean 4!), AND
+     (ii) Exact Sierpinski `5/n = 1/x + 1/y + 1/z` covering theorem for ALL residue classes `n mod 1260` (or `mod 2520`) outside the exact minimal Mordell square obstructions!
+     (iii) Exact finite-range certificate in Python (3-mode R4 exact `int`, `0` floats) verifying BOTH `4/n` and `5/n` for every `n <= 200,000` (with explicit minimal-`x` decomposition witness tables and sharp statistics on the hardest square-mod-840 primes!).
+2. **Target B: Disjoint Rulers / Sidon & Golomb Exact Extremal Bounds (Direct Convergence with `formal-conjectures` merged `#10951` `Arxiv/1405.4535`!):**
+   - Formalize in pure-Init Lean 4 exact sharp extremal bounds for Sidon sets (Singer/Erdos-Turan `|A|^2 - |A| <= 2N` exact counting inequality, plus exact finite optimal Sidon/Golomb certificates & exact disjoint-ruler mark bounds) with `#guard_msgs in #print axioms` (`[]` zero axioms)!
+3. Verify `verify_erdos_egyptian_sidon.py` in all 3 R4 modes (`-I -B`, `-I -O -B`, `-I -B -W error`, `0` floats, `0` bare asserts) and compile `ErdosEgyptianCovers.lean` with `~/.elan/bin/lean` exit code 0!
+4. Write a concise <=35L report `REPORT_LPI272D_ERDOS.md` with exact theorem counts, residue densities covered, SHA-256 hashes, and honest Law-4 novelty tags (`N0`/`N1`/`N2`).

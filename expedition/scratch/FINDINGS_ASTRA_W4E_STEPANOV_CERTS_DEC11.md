@@ -1,0 +1,16 @@
+# Constructive Stepanov certificates · 11 December 2026
+- Local main at [REDACTED_SECRET:unix_home_path]/Projects/astra-w4e-stepanov-certs for Foundation-0/stepanov-certs
+- Commit 7198b3ebed537955d00c3aa8d3ad66b48121065e · MIT · no remote, pushes, PRs or Lean/Lake builds.
+- 52 JSON records. 41 curve records contain 64 quadratic and 30 Artin–Schreier witnesses. All 94 counts also match separate quadratic-character or trace oracles.
+- Symbolic exact elimination precedes enumeration. Distinct pole weights prove independence. Local Hasse jets plus norm division charge m roots per affine point, with rational poles counted separately.
+- On Y²=X^(2g+1)+X over F49, g=1,2,3 and m=6, D=378,462,546. Projective [L,N,U] are [36,64,64], [22,78,78], [8,92,92]. Twists attain 36,22,8.
+- At m=7 full jets give U=65,79,93 and the Bombieri-style restricted space gives 67,83,99. F101 full jets give 123,143,163 against Weil 122,142,162.
+- Across all 94, U−N ranges 0..139 and U−floor(Weil) −27..19. Eight U attained, 23 match floor(Weil). Square-root order proved for fixed parameters, no universal sharp-constant or priority claim.
+- Artin–Schreier p=2,3,5. Squared additive magnitudes attain 64 over F16 and 729 over F81. Kloosterman X+1/X over F32 attains 121, over F25 (107+39√5)/2 ≤ (252+100√5)/2. Some lower bounds are trivial.
+- Kakeya projective charts m=1,2,4 give F3^5 21→34→35, F5^4 70→112→114, F7^4 210→374→387. Explicit deficient-set jets, line histograms and Kakeya examples. Total-degree bounds alone can fall.
+- Progression tensors on F3^3 and F5^2 have 343 and 256 terms and restricted ranks 9 and 5. Dimension-12 upper bounds 116532 and 35483775.
+- SOP-27 bedrock. Frobenius freezes jets below q. Dimension surplus yields a nonzero function, pole degree limits zeros, and q/m balances m. Kakeya transfers jets to lines. Slice rank uses a different diagonal obstruction.
+- Python, independent C11 -O3 and ASan+UBSan each accepted 52/52 and rejected 264/264 distinct mutants in every mode. No sanitizer diagnostics. No bare assertions.
+- 3× byte-identical stdout with -I -B, -I -O -B, -I -B -W error · SHA-256 6926856cc4ee3a51df0aa7989f28e0574b13e0086b84484df0634d741bc0d5ac
+- CPU only, CUDA_VISIBLE_DEVICES="" · peak RSS 161328 KiB including compilation, 34456 KiB in replay/tests (<250 MiB).
+- sha256sum -c SHA256SUMS passed 77/77 · manifest SHA-256 6c36ef345fb7681d4274fbbda6aa86faa4b5d03950b10acd55a95e9ad27cb860

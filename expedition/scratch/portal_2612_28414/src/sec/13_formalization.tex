@@ -1,0 +1,94 @@
+\section{Formalization}\label{sec:formalization}
+
+\Cref{thm:main}, with both assertions, \cref{cor:three-quarters,cor:period} and \cref{thm:abelian} have been formally verified in Lean~4~\cite{Lean4} with Mathlib~\cite{Mathlib}. This section records what is proved, how it was checked, and how the Lean proof corresponds to the proof in this paper. The development is available at
+\begin{center}
+  \url{https://github.com/daizisheng/erdos-361},\\ commit \leancommit.
+\end{center}
+
+\subsection{The formal statement}\label{sec:formal-statement}
+
+The final theorem has no hypotheses:
+\begin{center}
+  \lean{Erdos361.Paper.thm_main : Erdos361.Paper.MainTheorem}.
+\end{center}
+Here \lean{MainTheorem} is the conjunction of \lean{AsymptoticFormula}, which says that $F_c(n)-n\Gamma_n(c)=o(n)$ for every real $c>0$, and \lean{SharpLowerBound}, which says that $F_c(n)\ge n\Gamma_n(c)-2$ for all real $c>0$ and all integers $n\ge1$. In these statements (the definitions below are in the namespace \lean{Erdos361.Final}, except \lean{envelope}, which is in \lean{Erdos361.W0Contract}) $F_c(n)$ is \lean{subsetSumAvoidanceNumber c n}, the largest cardinality of a subset of $\{1,\dots,\lfloor cn\rfloor\}$ none of whose subsets has sum $n$; this definition and the two it uses, \lean{AvoidsSubsetSum} and \lean{maxSubsetSumAvoidingCard}, agree with those of the \emph{formal-conjectures} repository~\cite{FC}. The coefficient $\Gamma_n(c)$ is \lean{finalMainTerm c n}, which equals $M_n(c)$ for $c\le1/2$, $c-\frac12+M_n(1-c)$ for $1/2<c<1$, and $c-\frac12$ for $c\ge1$. The function $M_n$ is \lean{mPrime}, built from \lean{snd} (the least positive integer $g(n)$ not dividing $n$), \lean{stair} ($P_p$) and \lean{envelope} ($S$). There are two differences of form. First, \lean{stair p d} omits the term $j=p-1$ of $P_p(d)$, which vanishes for $d\le1$; only $d\le1/2$ is used. Second, \lean{mPrime} takes the supremum of $P_p(d)$ over all primes $p\nmid n$, whereas \eqref{eq:main-term} uses only the least such prime $p(n)$. The two agree by \cref{lem:Pm-monotone}; this is also proved in Lean, where \lean{finalMainTerm_eq} gives $\Gamma_n(c)$ for $0<c<1$ exactly as in \eqref{eq:main-term}.
+
+\subsection{Build and audit}\label{sec:formal-audit}
+
+The development uses Lean~4.36.0 and Mathlib at commit
+\begin{center}
+  \lean{fc4f59e577feb1a4956671bc04ac18aaaf8cd842}.
+\end{center}
+It consists of $137$ modules in the directory \texttt{Erdos361}, with $34{,}906$ lines ($1.7\,\mathrm{MB}$), and a root file that only imports them.
+
+\Cref{thm:main,thm:abelian} and the corollaries depend on the three standard axioms \lean{propext}, \lean{Classical.choice} and \mbox{\lean{Quot.sound}} and on no others. In particular the proofs contain no \lean{sorry} and do not use \lean{native_decide}, so every numerical comparison is checked by the Lean kernel. The build collects the axioms of these results and fails if any other axiom occurs. In addition, the compiled modules were replayed through the kernel with \lean{leanchecker}, one module at a time; all $137$ were accepted.
+
+\subsection{Correspondence with the paper}\label{sec:formal-scope}
+
+The Lean proof follows the structure of the proof given here: the window lemma and its corners, relative capacity and the transfer inequality, the two-prefix estimates, the upper window, and the induction for small cutoffs with the same case distinction by the order of the kernel. \Cref{tab:formal-map} lists the main correspondences; a complete list, in the order of the text, is the file \lean{Erdos361/Paper/Index.lean} of the repository. One organizational device is not visible in the text. The facts about the normalized masses $L_i$, $V_i$ and the deficits $\beta_i$ which a hypothetical counterexample provides are collected in three structures, \lean{Rows}, \lean{UpperRows} and \lean{LowRows}. The measure-theoretic part proves that a counterexample satisfies them, and the counting arguments of \cref{sec:prefixes,sec:upper,sec:small,sec:large,sec:five-seven} are then statements about finitely many real numbers. Similarly, the hypotheses of \cref{thm:window} are collected in a structure \lean{Window.Win}.
+
+\begin{table}[tp]
+\centering\footnotesize
+\renewcommand{\arraystretch}{1}
+\caption{Results of the paper and the corresponding Lean declarations.}\label{tab:formal-map}
+\begin{tabular}{@{} >{\raggedright\arraybackslash}p{6.6cm} >{\raggedright\arraybackslash}p{8.5cm} @{}}
+\toprule
+Paper & Lean \\
+\midrule
+\cref{thm:main} & \lean{thm_main} \\
+\cref{thm:main}, asymptotic formula & \lean{erdos361_paper}, \lean{erdos361_of_paper} \\
+\cref{cor:three-quarters} & \lean{three_quarters_not_four}, \lean{three_quarters_four} \\
+\cref{cor:period} & \lean{period_i}, \lean{period_ii}, \lean{period_iii} \\
+\cref{rem:periods,tab:period-420} & \lean{period_quarter}, \lean{period_three_tenths}, \lean{three_tenths_value}, \lean{three_tenths_count} \\
+\cref{lem:Pm-monotone,lem:Pm-reflect} & \lean{stair_anti}, \lean{stair_reflect} \\
+\cref{lem:finite-selection} & \lean{finite_selection} \\
+\cref{prop:basic-lower,prop:sharp-lower} & \lean{basic_lower}, \lean{basic_lower_F}, \lean{sharp_lower} \\
+\cref{prop:dedup-refl} & \lean{Index.prop_dedup}, \lean{Index.prop_refl} \\
+\cref{prop:bridge,prop:reverse-rounding} & \lean{Index.prop_bridge}, \lean{reverse_rounding} \\
+\cref{lem:mixed-growth,lem:deficit-bound} & \lean{Index.lem_mixed_growth}, \lean{vacancy_phi} \\
+\cref{lem:deficit-subadd,lem:pre-deficits} & \lean{row_beta_mono}, \lean{row_beta_add}, \lean{row_beta_le}, \lean{row_beta_reflect} \\
+\cref{prop:divisor-bound,prop:relative-divisor} & \lean{joint_divisor}, \lean{divisor_bound}, \lean{safe_divisor} \\
+\cref{lem:win-slices,lem:win-center,lem:win-avg} & \lean{Window.win_of_model}, \lean{Window.center_bound}, \lean{Window.Win.z2}, \lean{Window.single_band} \\
+\cref{lem:win-low,prop:win-corners} & \lean{Window.low_corners}, \lean{Window.corners} \\
+\cref{thm:window,cor:trivial-group}, upper bounds & \lean{Window.win_bound}, \lean{Window.w0} \\
+\cref{prop:S-formula,cor:S-middle} & \lean{Window.corners_envelope}, \lean{S_formula_low}, \lean{S_formula_rows}, \lean{S_middle} \\
+\cref{lem:rel-window,thm:scalar-relative} & \lean{Scalar.WPair.window}, \lean{scalarRelative} \\
+\cref{lem:complementary-transfer,lem:sm-marked} & \lean{Index.lem_complementary_transfer_i}, \lean{row_l0}, \lean{row_v_top}, \lean{row_transfer} \\
+\cref{lem:pre-short,lem:pre-pair} & \lean{row_short}, \lean{row_pair} \\
+\cref{lem:pre-decomp,lem:pre-slope,lem:pre-sums} & \lean{two_prefix_split}, \lean{Rows.gap_slope}, \lean{two_prefix_dense} \\
+\cref{lem:up-dense,lem:up-phase,lem:up-sparse} & \lean{upperCount_dense_large}, \lean{Index.lem_up_phase}, \lean{upperCount_sparse} \\
+\cref{lem:up-R,lem:up-short} & \lean{row_center}, \lean{row_center_self}, \lean{upperCount_dense_small} \\
+\cref{prop:upper-large-prime} & \lean{upperKernel} \\
+\cref{lem:up-fullfibre} & \lean{Index.lem_up_fullfibre_two}, \lean{Index.lem_up_fullfibre_three} \\
+\cref{lem:up-coprime3,lem:up-order3} & \lean{relSup_coprime_three}, \lean{order_three} \\
+\cref{prop:up-relative6,lem:up-middle} & \lean{relSup_six}, \lean{upper_middle} \\
+\cref{thm:upper-window} & \lean{upperOrdinary_of_kernel}, \lean{upperRelative_of_kernel} \\
+\cref{lem:sm-pullback,lem:sm-setup,lem:sm-L} & \lean{Pays.map}, \lean{lowRowsOfFailure}, \lean{row_word} \\
+\cref{lem:sm-short-reflection,lem:sm-bottom} & \lean{row_short_low}, \lean{lowCount_bottom} \\
+\cref{lem:sm-half-target,lem:sm-doubling,prop:sm-order-two} & \lean{half_target}, \lean{envelope_double}, \lean{stair_double}, \lean{lowKernelTwo} \\
+\cref{prop:sm-order-three} & \lean{lowKernelThree} \\
+\cref{prop:lg-dense-middle,prop:lg-dense-long} & \lean{lowCount_mid_dense}, \lean{lowCount_long_dense} \\
+\cref{prop:lg-sparse-middle,prop:lg-sparse-long} & \lean{lowCount_mid_sparse}, \lean{lowCount_long_sparse} \\
+\cref{prop:fs-dense,prop:fs-sparse} & \lean{lowCount_five_seven_dense}, \lean{lowCount_five_seven_sparse} \\
+\cref{thm:small-cutoff} & \lean{lowRelative_of_kernels}, \lean{lowRelative} \\
+\cref{prop:model-lower} & \lean{budget_le_ordinarySup} \\
+\cref{thm:abelian} & \lean{ordinarySup_eq_budget} \\
+\bottomrule
+\end{tabular}
+
+\smallskip
+{\footnotesize Names are in the namespace \lean{Erdos361.Paper}. Those beginning with \lean{Index} are in the file \lean{Erdos361/Paper/Index.lean}, which restates the numbered results of the text under names formed from their labels.\par}
+\end{table}
+
+The formal proofs follow the derivations given in the text, including the shorter arguments for \cref{prop:divisor-bound,prop:relative-divisor} (one joint argument), \cref{lem:half-density-ray}, Case~3 of the proof of \cref{thm:scalar-relative}, \cref{lem:pre-elem}\textup{(i),(ii)}, \cref{lem:up-coprime3}, \cref{prop:sm-order-two}, \cref{prop:lg-dense-long,prop:lg-sparse-long,prop:fs-dense,prop:fs-sparse}, the tabulated certificates of \cref{sec:app-corners-low,sec:app-corners-reduction,sec:app-corners-r123,sec:app-corners-two} and of Row~$5$ with $51\le a\le105/2$ in \cref{sec:app-corners-three} (same split points, case distinctions and rows), and Case~2 of the proof of \cref{prop:sharp-lower}. They differ from the text in the following details.
+\begin{itemize}[leftmargin=2em]
+  \item \emph{Staircases.} The constant $7$ in \cref{prop:basic-lower} is deduced from \cref{prop:sharp-lower}; the set $A$ with at least $nM_n(d)-6$ elements is constructed as in the text.
+  \item \emph{Middle layer.} In \cref{lem:up-middle}, the statement that a sum of three points of $X$ has all lifts is deduced from $X+X\subseteq Y$, $X\subseteq E$ and the corresponding statement for $E+Y$, without a second application of Kneser's theorem. The bound for $\beta$ applies the divisor bound directly to the closed monoid $X_0\cup\{(0,0)\}$.
+  \item \emph{Corners.} In \cref{sec:app-corners-three,sec:app-corners-four}, i.e.\ rows $4$--$6$ with three windows and row $6$ with four, the Lean proof uses other linear combinations of the same window, reflection and centre inequalities, except for Row~$5$ with $51\le a\le105/2$, where it uses the certificate of the text. They were found by linear programming, and the ranges of $a$ are subdivided differently.
+  \item \emph{Phase bound.} \Cref{lem:up-phase} is proved with a closed additive source, consisting of $X_{k+1}$ and the points of $X_s$ $(s\le k)$ with phase at most a fixed multiple of $s$, instead of open phase strips and compact approximation; the underlying \lean{row_phase} assumes $k\ge1$, and \lean{Index.lem_up_phase} adds the trivial case $k=0$.
+  \item \emph{Numerical comparisons.} Some elementary comparisons are arranged differently. For $S(v)\le v/5$ in Case~3 of the proof of \cref{thm:scalar-relative}, Lean uses the monotonicity of $S$, the bound $S(v)\le S(u)+v-u$ for $0\le u\le v$, and the values of $S$ at $79/280$, $921/3080$ and $67/220$ instead of the values in \cref{lem:rel-checks}\textup{(b)}. The integer inequalities in the last case of \cref{prop:lg-sparse-long} are proved directly, without the function $\Delta$ of \cref{lem:lg-checks}\textup{(iv)}.
+  \item \emph{Forms of two statements.} \Cref{cor:period}\textup{(iii)} is stated as weak convergence, in the space of probability measures on the line, of the law of $F_c(n)/n$ for $n$ uniform on $\{1,\dots,N+1\}$; this is equivalent to the formulation in the text. \Cref{prop:reverse-rounding} is proved without the hypotheses $d\le1/2$ and $\rho<1$.
+  \item \emph{Discrete inputs.} The finite form of Kneser's theorem is taken from the Lean proof of M.~Bak\v{s}ys and Y.~Dillies~\cite{BD23}, which is included in the development; what is needed for a circle times a finite group is derived from it by discretization. The removal statement needed for \cref{prop:bridge} is proved there from Szemer\'edi's regularity lemma~\cite{Szemeredi78}, which is in Mathlib. The relation $F_c(n)=\mathcal{G}(n,\lfloor cn\rfloor)+o(n)$ is deduced separately from Roth's theorem~\cite{Roth53}, also in Mathlib, and not from the same removal step.
+\end{itemize}
+
+\emph{Finite checks.} Every finite check on which the formalized results depend is proved inside Lean: the values of $S$, the corner inequalities, the numerical comparisons of \cref{sec:relative-checks,sec:upper-checks,sec:small-checks,sec:large-checks,sec:five-seven-checks}, the checks for \cref{lem:finite-selection,prop:sharp-lower}, and the periods and frequencies in \cref{rem:periods,tab:period-420}. Where the Lean argument differs in detail from the text, the inequalities proved there replace those listed in the text. The Lean proof does not use the scripts in the ancillary files. The consistency check (C2) of \cref{lem:sm-checks}, which no proof uses, has no counterpart in Lean.

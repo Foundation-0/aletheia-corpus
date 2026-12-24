@@ -1,0 +1,758 @@
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/profile_vpr.py
+│ @@ -0,0 +1,14 @@
+│ +import cProfile
+│ +import importlib.util
+│ +import pstats
+│ +
+│ +spec = importlib.util.spec_from_file_location(
+│ +    "v", "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/"
+│ +         "paired_rope_hermitian_probe/verify_paired_rope_hermitian.py")
+│ +m = importlib.util.module_from_spec(spec)
+│ +spec.loader.exec_module(m)
+│ +pr = cProfile.Profile()
+│ +pr.enable()
+│ +m.run_factorial(episodes=1)
+│ +pr.disable()
+│ +pstats.Stats(pr).sort_stats("cumtime").print_stats(20)
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/probe_fast.py
+│ @@ -0,0 +1,31 @@
+│ +import importlib.util
+│ +import json
+│ +import time
+│ +
+│ +spec = importlib.util.spec_from_file_location(
+│ +    "v", "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/"
+│ +         "paired_rope_hermitian_probe/verify_paired_rope_hermitian.py")
+│ +m = importlib.util.module_from_spec(spec)
+│ +spec.loader.exec_module(m)
+│ +
+│ +t0 = time.time()
+│ +p1 = m.exact_part1()
+│ +print("PART1", p1, "t=%.2f" % (time.time() - t0))
+│ +fac = m.run_factorial(episodes=4)
+│ +print("FAC t=%.2f" % (time.time() - t0))
+│ +for n in (2, 4, 8):
+│ +    for kind in m.PART2_KINDS:
+│ +        r = fac[(n, kind)]
+│ +        if kind == "hermitian_group8_64_rope" or n == 8:
+│ +            print("  n=%d %-24s near=%6.2f far=%6.2f far_nd=%6.2f" % (n, kind, r["near"], r["far"], r["far_nd"]))
+│ +dr = m.measure_drift()
+│ +print("DRIFT t=%.2f" % (time.time() - t0))
+│ +rdr = m.measure_raw_scaled_drift()
+│ +print("RAWDRIFT t=%.2f" % (time.time() - t0))
+│ +cf = m.run_counterfactuals(episodes=4)
+│ +print("CF t=%.2f" % (time.time() - t0))
+│ +for n in (4, 8):
+│ +    print("  CF n=%d" % n, json.dumps(cf[n], sort_keys=True))
+│ +faults = m.run_faults(episodes=4)
+│ +print("FAULTS t=%.2f" % (time.time() - t0), json.dumps(faults, sort_keys=True))
+│ +print("TOTAL_CHECKS=%d" % len(m.CHECKS))
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/probe_eigh.py
+│ @@ -0,0 +1,93 @@
+│ +import importlib.util
+│ +import math
+│ +import random
+│ +import time
+│ +
+│ +spec = importlib.util.spec_from_file_location(
+│ +    "v", "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/"
+│ +         "paired_rope_hermitian_probe/verify_paired_rope_hermitian.py")
+│ +m = importlib.util.module_from_spec(spec)
+│ +spec.loader.exec_module(m)
+│ +
+│ +
+│ +def jacobi_eigh_fast(a):
+│ +    n = len(a)
+│ +    mat = [row[:] for row in a]
+│ +    v = [[1.0 if i == j else 0.0 for j in range(n)] for i in range(n)]
+│ +    for _ in range(100):
+│ +        best = 0.0
+│ +        p = -1
+│ +        q = -1
+│ +        for i in range(n - 1):
+│ +            mi = mat[i]
+│ +            for j in range(i + 1, n):
+│ +                val = abs(mi[j])
+│ +                if val > best:
+│ +                    best = val
+│ +                    p, q = i, j
+│ +        if best < 1e-14:
+│ +            break
+│ +        app = mat[p][p]
+│ +        aqq = mat[q][q]
+│ +        apq = mat[p][q]
+│ +        tau = (aqq - app) / (2.0 * apq)
+│ +        t = (1.0 if tau >= 0 else -1.0) / (abs(tau) + math.sqrt(tau * tau + 1.0))
+│ +        c = 1.0 / math.sqrt(t * t + 1.0)
+│ +        s = t * c
+│ +        mat[p][p] = app - t * apq
+│ +        mat[q][q] = aqq + t * apq
+│ +        mat[p][q] = 0.0
+│ +        mp = mat[p]
+│ +        mq = mat[q]
+│ +        for k in range(p):
+│ +            akp, akq = mat[k][p], mat[k][q]
+│ +            mat[k][p] = mp[k] = c * akp - s * akq
+│ +            mat[k][q] = mq[k] = s * akp + c * akq
+│ +        for k in range(p + 1, q):
+│ +            akp, akq = mp[k], mat[k][q]
+│ +            mp[k] = mat[k][p] = c * akp - s * akq
+│ +            mat[k][q] = mq[k] = s * akp + c * akq
+│ +        for k in range(q + 1, n):
+│ +            akp, akq = mp[k], mq[k]
+│ +            mp[k] = mat[k][p] = c * akp - s * akq
+│ +            mq[k] = mat[k][q] = s * akp + c * akq
+│ +        for k in range(n):
+│ +            vkp, vkq = v[k][p], v[k][q]
+│ +            v[k][p] = c * vkp - s * vkq
+│ +            v[k][q] = s * vkp + c * vkq
+│ +    return [mat[i][i] for i in range(n)], v
+│ +
+│ +
+│ +rng = random.Random(17)
+│ +ep = m.make_episode(rng, 8)
+│ +k = [m.addressed(xx, t, "hermitian_group8_rope", m.KIND_FREQS["hermitian_group8_rope"])
+│ +     for xx, t in zip(ep["x"], ep["wp"])]
+│ +kk = m.matmul(k, m.transpose(k))
+│ +
+│ +t0 = time.time()
+│ +ev0, u0 = m.jacobi_eigh(kk)
+│ +t1 = time.time()
+│ +ev1, u1 = jacobi_eigh_fast(kk)
+│ +t2 = time.time()
+│ +print("orig=%.4fs fast=%.4fs speedup=%.2fx" % (t1 - t0, t2 - t1, (t1 - t0) / (t2 - t1)))
+│ +print("max_ev_diff=%.3e" % max(abs(a - b) for a, b in zip(ev0, ev1)))
+│ +print("max_u_diff=%.3e" % max(abs(a - b) for row0, row1 in zip(u0, u1)
+│ +                             for a, b in zip(row0, row1)))
+│ +# residual check
+│ +rec0 = m.matmul(m.matmul(u0, [[ev0[i] if i == j else 0.0 for j in range(64)] for i in range(64)]), m.transpose(u0))
+│ +rec1 = m.matmul(m.matmul(u1, [[ev1[i] if i == j else 0.0 for j in range(64)] for i in range(64)]), m.transpose(u1))
+│ … omitted 15 diff line(s) across 1 additional file(s)/section(s)
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/probe_eigh2.py
+│ @@ -0,0 +1,69 @@
+│ +import importlib.util
+│ +import math
+│ +import random
+│ +
+│ +spec = importlib.util.spec_from_file_location(
+│ +    "v", "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/"
+│ +         "paired_rope_hermitian_probe/verify_paired_rope_hermitian.py")
+│ +m = importlib.util.module_from_spec(spec)
+│ +spec.loader.exec_module(m)
+│ +
+│ +
+│ +def jacobi_eigh_fast(a):
+│ +    n = len(a)
+│ +    mat = [row[:] for row in a]
+│ +    v = [[1.0 if i == j else 0.0 for j in range(n)] for i in range(n)]
+│ +    for sweep in range(100):
+│ +        best = 0.0
+│ +        p = -1
+│ +        q = -1
+│ +        for i in range(n - 1):
+│ +            mi = mat[i]
+│ +            for j in range(i + 1, n):
+│ +                val = abs(mi[j])
+│ +                if val > best:
+│ +                    best = val
+│ +                    p, q = i, j
+│ +        if best < 1e-14:
+│ +            print("converged sweep", sweep)
+│ +            break
+│ +        app, aqq, apq = mat[p][p], mat[q][q], mat[p][q]
+│ +        tau = (aqq - app) / (2.0 * apq)
+│ +        t = (1.0 if tau >= 0 else -1.0) / (abs(tau) + math.sqrt(tau * tau + 1.0))
+│ +        c = 1.0 / math.sqrt(t * t + 1.0)
+│ +        s = t * c
+│ +        mat[p][p] = app - t * apq
+│ +        mat[q][q] = aqq + t * apq
+│ +        mat[p][q] = 0.0
+│ +        mat[q][p] = 0.0
+│ +        mp, mq = mat[p], mat[q]
+│ +        for k in range(p):
+│ +            akp, akq = mat[k][p], mat[k][q]
+│ +            mat[k][p] = mp[k] = c * akp - s * akq
+│ +            mat[k][q] = mq[k] = s * akp + c * akq
+│ +        for k in range(p + 1, q):
+│ +            akp, akq = mp[k], mat[k][q]
+│ +            mp[k] = mat[k][p] = c * akp - s * akq
+│ +            mat[k][q] = mq[k] = s * akp + c * akq
+│ +        for k in range(q + 1, n):
+│ +            akp, akq = mp[k], mq[k]
+│ +            mp[k] = mat[k][p] = c * akp - s * akq
+│ +            mq[k] = mat[k][q] = s * akp + c * akq
+│ +        for k in range(n):
+│ +            vkp, vkq = v[k][p], v[k][q]
+│ +            v[k][p] = c * vkp - s * vkq
+│ +            v[k][q] = s * vkp + c * vkq
+│ +    return [mat[i][i] for i in range(n)], v
+│ +
+│ +
+│ +rng = random.Random(17)
+│ +ep = m.make_episode(rng, 8)
+│ +k = [m.addressed(xx, t, "hermitian_group8_rope", m.KIND_FREQS["hermitian_group8_rope"])
+│ +     for xx, t in zip(ep["x"], ep["wp"])]
+│ +kk = m.matmul(k, m.transpose(k))
+│ +ev0, u0 = m.jacobi_eigh(kk)
+│ +ev1, u1 = jacobi_eigh_fast(kk)
+│ +print("max_ev_diff=%.3e" % max(abs(a - b) for a, b in zip(ev0, ev1)))
+│ +print("max_u_diff=%.3e" % max(abs(a - b) for r0, r1 in zip(u0, u1) for a, b in zip(r0, r1)))
+│ +rec1 = m.matmul(m.matmul(u1, [[ev1[i] if i == j else 0.0 for j in range(64)] for i in range(64)]), m.transpose(u1))
+│ +print("res1=%.3e" % max(abs(a - b) for r0, r1 in zip(rec1, kk) for a, b in zip(r0, r1)))
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/probe_rot.py
+│ @@ -0,0 +1,59 @@
+│ +import importlib.util
+│ +import math
+│ +import random
+│ +
+│ +spec = importlib.util.spec_from_file_location(
+│ +    "v", "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/"
+│ +         "paired_rope_hermitian_probe/verify_paired_rope_hermitian.py")
+│ +m = importlib.util.module_from_spec(spec)
+│ +spec.loader.exec_module(m)
+│ +
+│ +rng = random.Random(3)
+│ +n = 4
+│ +a = [[rng.gauss(0, 1) for _ in range(n)] for _ in range(n)]
+│ +a = [[(a[i][j] + a[j][i]) / 2 for j in range(n)] for i in range(n)]
+│ +
+│ +p, q = 1, 3
+│ +app, aqq, apq = a[p][p], a[q][q], a[p][q]
+│ +tau = (aqq - app) / (2.0 * apq)
+│ +t = (1.0 if tau >= 0 else -1.0) / (abs(tau) + math.sqrt(tau * tau + 1.0))
+│ +c = 1.0 / math.sqrt(t * t + 1.0)
+│ +s = t * c
+│ +# original update
+│ +mat = [row[:] for row in a]
+│ +mat[p][p] = app - t * apq
+│ +mat[q][q] = aqq + t * apq
+│ +mat[p][q] = 0.0
+│ +for k in range(n):
+│ +    if k == p or k == q:
+│ +        continue
+│ +    akp, akq = mat[k][p], mat[k][q]
+│ +    mat[k][p] = mat[p][k] = c * akp - s * akq
+│ +    mat[k][q] = mat[q][k] = s * akp + c * akq
+│ +print("orig after one rot:")
+│ +for row in mat:
+│ +    print(["%.6f" % x for x in row])
+│ +
+│ +# split range update
+│ +mat2 = [row[:] for row in a]
+│ +mat2[p][p] = app - t * apq
+│ +mat2[q][q] = aqq + t * apq
+│ +mat2[p][q] = 0.0
+│ +mat2[q][p] = 0.0
+│ +mp, mq = mat2[p], mat2[q]
+│ +for k in range(p):
+│ +    akp, akq = mat2[k][p], mat2[k][q]
+│ +    mat2[k][p] = mp[k] = c * akp - s * akq
+│ +    mat2[k][q] = mq[k] = s * akp + c * akq
+│ +for k in range(p + 1, q):
+│ +    akp, akq = mp[k], mat2[k][q]
+│ +    mp[k] = mat2[k][p] = c * akp - s * akq
+│ +    mat2[k][q] = mq[k] = s * akp + c * akq
+│ +for k in range(q + 1, n):
+│ +    akp, akq = mp[k], mq[k]
+│ +    mp[k] = mat2[k][p] = c * akp - s * akq
+│ +    mq[k] = mat2[k][q] = s * akp + c * akq
+│ +print("split after one rot:")
+│ +for row in mat2:
+│ +    print(["%.6f" % x for x in row])
+│ +print("maxdiff=%.3e" % max(abs(x - y) for r0, r1 in zip(mat, mat2) for x, y in zip(r0, r1)))
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/probe_conv.py
+│ @@ -0,0 +1,59 @@
+│ +import importlib.util
+│ +import math
+│ +import random
+│ +
+│ +spec = importlib.util.spec_from_file_location(
+│ +    "v", "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/"
+│ +         "paired_rope_hermitian_probe/verify_paired_rope_hermitian.py")
+│ +m = importlib.util.module_from_spec(spec)
+│ +spec.loader.exec_module(m)
+│ +
+│ +rng = random.Random(17)
+│ +ep = m.make_episode(rng, 8)
+│ +k = [m.addressed(xx, t, "hermitian_group8_rope", m.KIND_FREQS["hermitian_group8_rope"])
+│ +     for xx, t in zip(ep["x"], ep["wp"])]
+│ +kk = m.matmul(k, m.transpose(k))
+│ +n = len(kk)
+│ +mat = [row[:] for row in kk]
+│ +v = [[1.0 if i == j else 0.0 for j in range(n)] for i in range(n)]
+│ +for sweep in range(30):
+│ +    best = 0.0
+│ +    p = q = -1
+│ +    for i in range(n - 1):
+│ +        mi = mat[i]
+│ +        for j in range(i + 1, n):
+│ +            val = abs(mi[j])
+│ +            if val > best:
+│ +                best = val
+│ +                p, q = i, j
+│ +    print("sweep", sweep, "max=%.3e" % best)
+│ +    if best < 1e-14:
+│ +        break
+│ +    app, aqq, apq = mat[p][p], mat[q][q], mat[p][q]
+│ +    tau = (aqq - app) / (2.0 * apq)
+│ +    t = (1.0 if tau >= 0 else -1.0) / (abs(tau) + math.sqrt(tau * tau + 1.0))
+│ +    c = 1.0 / math.sqrt(t * t + 1.0)
+│ +    s = t * c
+│ +    mat[p][p] = app - t * apq
+│ +    mat[q][q] = aqq + t * apq
+│ +    mat[p][q] = mat[q][p] = 0.0
+│ +    mp, mq = mat[p], mat[q]
+│ +    for kk2 in range(p):
+│ +        akp, akq = mat[kk2][p], mat[kk2][q]
+│ +        mat[kk2][p] = mp[kk2] = c * akp - s * akq
+│ +        mat[kk2][q] = mq[kk2] = s * akp + c * akq
+│ +    for kk2 in range(p + 1, q):
+│ +        akp, akq = mp[kk2], mat[kk2][q]
+│ +        mp[kk2] = mat[kk2][p] = c * akp - s * akq
+│ +        mat[kk2][q] = mq[kk2] = s * akp + c * akq
+│ +    for kk2 in range(q + 1, n):
+│ +        akp, akq = mp[kk2], mq[kk2]
+│ +        mp[kk2] = mat[kk2][p] = c * akp - s * akq
+│ +        mq[kk2] = mat[kk2][q] = s * akp + c * akq
+│ +    for kk2 in range(n):
+│ +        vkp, vkq = v[kk2][p], v[kk2][q]
+│ +        v[kk2][p] = c * vkp - s * vkq
+│ +        v[kk2][q] = s * vkp + c * vkq
+│ +ev = [mat[i][i] for i in range(n)]
+│ +rec = m.matmul(m.matmul(v, [[ev[i] if i == j else 0.0 for j in range(n)] for i in range(n)]), m.transpose(v))
+│ +print("res=%.3e" % max(abs(a - b) for r0, r1 in zip(rec, kk) for a, b in zip(r0, r1)))
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/probe_rot2.py
+│ @@ -0,0 +1,33 @@
+│ +import importlib.util
+│ +import math
+│ +import random
+│ +
+│ +spec = importlib.util.spec_from_file_location(
+│ +    "v", "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/"
+│ +         "paired_rope_hermitian_probe/verify_paired_rope_hermitian.py")
+│ +m = importlib.util.module_from_spec(spec)
+│ +spec.loader.exec_module(m)
+│ +
+│ +rng = random.Random(3)
+│ +n = 4
+│ +a = [[rng.gauss(0, 1) for _ in range(n)] for _ in range(n)]
+│ +a = [[(a[i][j] + a[j][i]) / 2 for j in range(n)] for i in range(n)]
+│ +p, q = 1, 3
+│ +app, aqq, apq = a[p][p], a[q][q], a[p][q]
+│ +tau = (aqq - app) / (2.0 * apq)
+│ +t = (1.0 if tau >= 0 else -1.0) / (abs(tau) + math.sqrt(tau * tau + 1.0))
+│ +c = 1.0 / math.sqrt(t * t + 1.0)
+│ +s = t * c
+│ +G = [[0.0] * n for _ in range(n)]
+│ +for i in range(n):
+│ +    G[i][i] = 1.0
+│ +G[p][p] = c
+│ +G[q][p] = -s
+│ +G[p][q] = s
+│ +G[q][q] = c
+│ +exact = m.matmul(m.matmul(m.transpose(G), a), G)
+│ +print("G^T A G:")
+│ +for row in exact:
+│ +    print(["%.6f" % x for x in row])
+│ +print("t, tau, c, s =", t, tau, c, s)
+│ +print("app - t*apq =", app - t * apq, "aqq + t*apq =", aqq + t * apq)
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/probe_rot3.py
+│ @@ -0,0 +1,49 @@
+│ +import importlib.util
+│ +import math
+│ +import random
+│ +
+│ +spec = importlib.util.spec_from_file_location(
+│ +    "v", "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/"
+│ +         "paired_rope_hermitian_probe/verify_paired_rope_hermitian.py")
+│ +m = importlib.util.module_from_spec(spec)
+│ +spec.loader.exec_module(m)
+│ +
+│ +rng = random.Random(3)
+│ +n = 4
+│ +a = [[rng.gauss(0, 1) for _ in range(n)] for _ in range(n)]
+│ +a = [[(a[i][j] + a[j][i]) / 2 for j in range(n)] for i in range(n)]
+│ +p, q = 1, 3
+│ +app, aqq, apq = a[p][p], a[q][q], a[p][q]
+│ +tau = (aqq - app) / (2.0 * apq)
+│ +t = (1.0 if tau >= 0 else -1.0) / (abs(tau) + math.sqrt(tau * tau + 1.0))
+│ +c = 1.0 / math.sqrt(t * t + 1.0)
+│ +s = t * c
+│ +mat2 = [row[:] for row in a]
+│ +mat2[p][p] = app - t * apq
+│ +mat2[q][q] = aqq + t * apq
+│ +mat2[p][q] = mat2[q][p] = 0.0
+│ +mp, mq = mat2[p], mat2[q]
+│ +for k in range(p):
+│ +    akp, akq = mat2[k][p], mat2[k][q]
+│ +    mat2[k][p] = mp[k] = c * akp - s * akq
+│ +    mat2[k][q] = mq[k] = s * akp + c * akq
+│ +for k in range(p + 1, q):
+│ +    akp, akq = mp[k], mat2[k][q]
+│ +    mp[k] = mat2[k][p] = c * akp - s * akq
+│ +    mat2[k][q] = mq[k] = s * akp + c * akq
+│ +for k in range(q + 1, n):
+│ +    akp, akq = mp[k], mq[k]
+│ +    mp[k] = mat2[k][p] = c * akp - s * akq
+│ +    mq[k] = mat2[k][q] = s * akp + c * akq
+│ +G = [[0.0] * n for _ in range(n)]
+│ +for i in range(n):
+│ +    G[i][i] = 1.0
+│ +G[p][p], G[q][p], G[p][q], G[q][q] = c, -s, s, c
+│ +exact = m.matmul(m.matmul(m.transpose(G), a), G)
+│ +print("split:")
+│ +for row in mat2:
+│ +    print(["%.6f" % x for x in row])
+│ +print("exact:")
+│ +for row in exact:
+│ +    print(["%.6f" % x for x in row])
+│ +print("maxdiff=%.3e" % max(abs(x - y) for r0, r1 in zip(mat2, exact) for x, y in zip(r0, r1)))
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/probe_conv2.py
+│ @@ -0,0 +1,52 @@
+│ +import importlib.util
+│ +import math
+│ +import random
+│ +
+│ +spec = importlib.util.spec_from_file_location(
+│ +    "v", "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/"
+│ +         "paired_rope_hermitian_probe/verify_paired_rope_hermitian.py")
+│ +m = importlib.util.module_from_spec(spec)
+│ +spec.loader.exec_module(m)
+│ +
+│ +rng = random.Random(17)
+│ +ep = m.make_episode(rng, 8)
+│ +k = [m.addressed(xx, t, "hermitian_group8_rope", m.KIND_FREQS["hermitian_group8_rope"])
+│ +     for xx, t in zip(ep["x"], ep["wp"])]
+│ +kk = m.matmul(k, m.transpose(k))
+│ +n = len(kk)
+│ +mat = [row[:] for row in kk]
+│ +best, p, q = 0.0, -1, -1
+│ +for i in range(n - 1):
+│ +    for j in range(i + 1, n):
+│ +        val = abs(mat[i][j])
+│ +        if val > best:
+│ +            best, p, q = val, i, j
+│ +print("p,q,best", p, q, best)
+│ +app, aqq, apq = mat[p][p], mat[q][q], mat[p][q]
+│ +tau = (aqq - app) / (2.0 * apq)
+│ +t = (1.0 if tau >= 0 else -1.0) / (abs(tau) + math.sqrt(tau * tau + 1.0))
+│ +c = 1.0 / math.sqrt(t * t + 1.0)
+│ +s = t * c
+│ +G = [[0.0] * n for _ in range(n)]
+│ +for i in range(n):
+│ +    G[i][i] = 1.0
+│ +G[p][p], G[q][p], G[p][q], G[q][q] = c, -s, s, c
+│ +exact = m.matmul(m.matmul(m.transpose(G), kk), G)
+│ +mat[p][p] = app - t * apq
+│ +mat[q][q] = aqq + t * apq
+│ +mat[p][q] = mat[q][p] = 0.0
+│ +mp, mq = mat[p], mat[q]
+│ +for kk2 in range(p):
+│ +    akp, akq = mat[kk2][p], mat[kk2][q]
+│ +    mat[kk2][p] = mp[kk2] = c * akp - s * akq
+│ +    mat[kk2][q] = mq[kk2] = s * akp + c * akq
+│ +for kk2 in range(p + 1, q):
+│ +    akp, akq = mp[kk2], mat[kk2][q]
+│ +    mp[kk2] = mat[kk2][p] = c * akp - s * akq
+│ +    mat[kk2][q] = mq[kk2] = s * akp + c * akq
+│ +for kk2 in range(q + 1, n):
+│ +    akp, akq = mp[kk2], mq[kk2]
+│ +    mp[kk2] = mat[kk2][p] = c * akp - s * akq
+│ +    mq[kk2] = mat[kk2][q] = s * akp + c * akq
+│ +print("maxdiff vs exact=%.3e" % max(abs(x - y) for r0, r1 in zip(mat, exact) for x, y in zip(r0, r1)))
+│ +print("offdiag exact=%.3e" % max(abs(exact[i][j]) for i in range(n) for j in range(i + 1, n)))
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/probe_conv3.py
+│ @@ -0,0 +1,39 @@
+│ +import importlib.util
+│ +import math
+│ +import random
+│ +
+│ +spec = importlib.util.spec_from_file_location(
+│ +    "v", "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/"
+│ +         "paired_rope_hermitian_probe/verify_paired_rope_hermitian.py")
+│ +m = importlib.util.module_from_spec(spec)
+│ +spec.loader.exec_module(m)
+│ +
+│ +rng = random.Random(17)
+│ +ep = m.make_episode(rng, 8)
+│ +k = [m.addressed(xx, t, "hermitian_group8_rope", m.KIND_FREQS["hermitian_group8_rope"])
+│ +     for xx, t in zip(ep["x"], ep["wp"])]
+│ +kk = m.matmul(k, m.transpose(k))
+│ +n = len(kk)
+│ +mat = [row[:] for row in kk]
+│ +best, p, q = 0.0, -1, -1
+│ +for i in range(n - 1):
+│ +    for j in range(i + 1, n):
+│ +        val = abs(mat[i][j])
+│ +        if val > best:
+│ +            best, p, q = val, i, j
+│ +app, aqq, apq = mat[p][p], mat[q][q], mat[p][q]
+│ +tau = (aqq - app) / (2.0 * apq)
+│ +t = (1.0 if tau >= 0 else -1.0) / (abs(tau) + math.sqrt(tau * tau + 1.0))
+│ +c = 1.0 / math.sqrt(t * t + 1.0)
+│ +s = t * c
+│ +G = [[0.0] * n for _ in range(n)]
+│ +for i in range(n):
+│ +    G[i][i] = 1.0
+│ +G[p][p], G[q][p], G[p][q], G[q][q] = c, -s, s, c
+│ +exact = m.matmul(m.matmul(m.transpose(G), kk), G)
+│ +off0 = sum(kk[i][j] ** 2 for i in range(n) for j in range(i + 1, n))
+│ +off1 = sum(exact[i][j] ** 2 for i in range(n) for j in range(i + 1, n))
+│ +print("t^2+2 tau t -1 =", t * t + 2 * tau * t - 1)
+│ +print("tau=", tau, "t=", t, "apq=", apq)
+│ +print("off(p,q) exact=", exact[p][q])
+│ +print("offnorm before=%.6f after=%.6f" % (off0, off1))
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/probe_conv4.py
+│ @@ -0,0 +1,50 @@
+│ +import importlib.util
+│ +import math
+│ +import random
+│ +
+│ +spec = importlib.util.spec_from_file_location(
+│ +    "v", "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/"
+│ +         "paired_rope_hermitian_probe/verify_paired_rope_hermitian.py")
+│ +m = importlib.util.module_from_spec(spec)
+│ +spec.loader.exec_module(m)
+│ +
+│ +rng = random.Random(17)
+│ +ep = m.make_episode(rng, 8)
+│ +k = [m.addressed(xx, t, "hermitian_group8_rope", m.KIND_FREQS["hermitian_group8_rope"])
+│ +     for xx, t in zip(ep["x"], ep["wp"])]
+│ +kk = m.matmul(k, m.transpose(k))
+│ +n = len(kk)
+│ +mat = [row[:] for row in kk]
+│ +for sweep in range(12):
+│ +    best, p, q = 0.0, -1, -1
+│ +    for i in range(n - 1):
+│ +        mi = mat[i]
+│ +        for j in range(i + 1, n):
+│ +            val = abs(mi[j])
+│ +            if val > best:
+│ +                best, p, q = val, i, j
+│ +    off = sum(mat[i][j] ** 2 for i in range(n) for j in range(i + 1, n))
+│ +    print("sweep", sweep, "max=%.3e off=%.6f p=%d q=%d" % (best, off, p, q))
+│ +    app, aqq, apq = mat[p][p], mat[q][q], mat[p][q]
+│ +    tau = (aqq - app) / (2.0 * apq)
+│ +    t = (1.0 if tau >= 0 else -1.0) / (abs(tau) + math.sqrt(tau * tau + 1.0))
+│ +    c = 1.0 / math.sqrt(t * t + 1.0)
+│ +    s = t * c
+│ +    mat[p][p] = app - t * apq
+│ +    mat[q][q] = aqq + t * apq
+│ +    mat[p][q] = mat[q][p] = 0.0
+│ +    mp, mq = mat[p], mat[q]
+│ +    for kk2 in range(p):
+│ +        akp, akq = mat[kk2][p], mat[kk2][q]
+│ +        mat[kk2][p] = mp[kk2] = c * akp - s * akq
+│ +        mat[kk2][q] = mq[kk2] = s * akp + c * akq
+│ +    for kk2 in range(p + 1, q):
+│ +        akp, akq = mp[kk2], mat[kk2][q]
+│ +        mp[kk2] = mat[kk2][p] = c * akp - s * akq
+│ +        mat[kk2][q] = mq[kk2] = s * akp + c * akq
+│ +    for kk2 in range(q + 1, n):
+│ +        akp, akq = mp[kk2], mq[kk2]
+│ +        mp[kk2] = mat[kk2][p] = c * akp - s * akq
+│ +        mq[kk2] = mat[kk2][q] = s * akp + c * akq
+│ +    off2 = sum(mat[i][j] ** 2 for i in range(n) for j in range(i + 1, n))
+│ +    print("   after off=%.6f" % off2)
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/probe_tred2.py
+│ @@ -0,0 +1,170 @@
+│ +import importlib.util
+│ +import math
+│ +import random
+│ +import sys
+│ +import time
+│ +
+│ +spec = importlib.util.spec_from_file_location(
+│ +    "v", "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/"
+│ +         "paired_rope_hermitian_probe/verify_paired_rope_hermitian.py")
+│ +m = importlib.util.module_from_spec(spec)
+│ +spec.loader.exec_module(m)
+│ +
+│ +EPS = sys.float_info.epsilon
+│ +
+│ +
+│ +def tred2(a):
+│ +    """Householder reduction of symmetric a to tridiagonal form (Numerical Recipes)."""
+│ +    n = len(a)
+│ +    z = [row[:] for row in a]
+│ +    d = [0.0] * n
+│ +    e = [0.0] * n
+│ +    for i in range(n - 1, 0, -1):
+│ +        l = i - 1
+│ +        h = 0.0
+│ +        scale = 0.0
+│ +        if l > 0:
+│ +            for k in range(l + 1):
+│ +                scale += abs(z[i][k])
+│ +            if scale == 0.0:
+│ +                e[i] = z[i][l]
+│ +            else:
+│ +                for k in range(l + 1):
+│ +                    z[i][k] /= scale
+│ +                    h += z[i][k] * z[i][k]
+│ +                f = z[i][l]
+│ +                g = -math.copysign(math.sqrt(h), f)
+│ +                e[i] = scale * g
+│ +                h -= f * g
+│ +                z[i][l] = f - g
+│ +                f = 0.0
+│ +                for j in range(l + 1):
+│ +                    z[j][i] = z[i][j] / h
+│ +                    g = 0.0
+│ +                    for k in range(j + 1):
+│ +                        g += z[j][k] * z[i][k]
+│ +                    for k in range(j + 1, l + 1):
+│ +                        g += z[k][j] * z[i][k]
+│ +                    e[j] = g / h
+│ +                    f += e[j] * z[i][j]
+│ +                hh = f / (h + h)
+│ +                for j in range(l + 1):
+│ +                    f = z[i][j]
+│ +                    g = e[j] - hh * f
+│ +                    e[j] = g
+│ +                    for k in range(j + 1):
+│ +                        z[j][k] -= f * e[k] + g * z[i][k]
+│ +        else:
+│ +            e[i] = z[i][l]
+│ +        d[i] = h
+│ +    d[0] = 0.0
+│ +    e[0] = 0.0
+│ +    for i in range(n):
+│ +        l = i - 1
+│ +        if d[i] != 0.0:
+│ +            for j in range(l + 1):
+│ +                g = 0.0
+│ +                for k in range(l + 1):
+│ +                    g += z[i][k] * z[k][j]
+│ +                for k in range(l + 1):
+│ +                    z[k][j] -= g * z[k][i]
+│ +        d[i] = z[i][i]
+│ +        z[i][i] = 1.0
+│ +        for j in range(l + 1):
+│ +            z[j][i] = 0.0
+│ +            z[i][j] = 0.0
+│ +    return d, e, z
+│ +
+│ +
+│ … omitted 92 diff line(s) across 1 additional file(s)/section(s)
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/probe_tred2.py
+│ @@ -33,7 +33,7 @@
+│                      z[i][k] /= scale
+│                      h += z[i][k] * z[i][k]
+│                  f = z[i][l]
+│ -                g = -math.copysign(math.sqrt(h), f)
+│ +                g = math.copysign(math.sqrt(h), f)
+│                  e[i] = scale * g
+│                  h -= f * g
+│                  z[i][l] = f - g
+│ scratch/sprint_dec24/weft_paired_rope_pr/memory/paired_rope_hermitian/verify_paired_rope_hermitian.py
+│ @@ -11,6 +11,7 @@
+│
+│  Zero bare asserts; every check is an explicit `if ...: raise AssertionError`.
+│  """
+│ +import argparse
+│  import hashlib
+│  import json
+│  import math
+│ @@ -19,6 +20,10 @@
+│  import sys
+│  from fractions import Fraction
+│  from operator import mul
+│ +
+│ +FAST = False
+│ +EPISODES_FAST = 8
+│ +EIGH_CACHE = {}
+│
+│  GAMMA = (0.25, 0.70, 0.96)
+│  GAMMA_NODECAY = (1.0,)
+│ scratch/sprint_dec24/weft_paired_rope_pr/memory/paired_rope_hermitian/verify_paired_rope_hermitian.py
+│ @@ -509,7 +509,18 @@
+│      p = len(k[0])
+│      qkt = matmul(q, transpose(k))
+│      kk = matmul(k, transpose(k))
+│ -    ev, u = jacobi_eigh(kk)
+│ +    if FAST:
+│ +        # k is held alive in EIGH_CACHE until the episode clears it, so its
+│ +        # id cannot be recycled. The three ridge_coeffs calls per episode
+│ +        # share the same write keys k and therefore the same eigendecomposition.
+│ +        cached = EIGH_CACHE.get(id(k))
+│ +        if cached is not None and cached[0] is k:
+│ +            ev, u = cached[1], cached[2]
+│ +        else:
+│ +            ev, u = jacobi_eigh(kk)
+│ +            EIGH_CACHE[id(k)] = (k, ev, u)
+│ +    else:
+│ +        ev, u = jacobi_eigh(kk)
+│      gq = matmul(qkt, u)
+│      steps = sorted(set(x // C for x in pos))
+│      out = {}
+│ scratch/sprint_dec24/weft_paired_rope_pr/memory/paired_rope_hermitian/verify_paired_rope_hermitian.py
+│ @@ -625,6 +625,7 @@
+│              hits = {"near": 0, "far": 0, "far_nd": 0,
+│                      "shuffle": 0, "deranged": 0, "cross": 0}
+│              for ep in eps:
+│ +                EIGH_CACHE.clear()
+│                  k = [addressed(xx, t, kind, fr, sc) for xx, t in zip(ep["x"], ep["wp"])]
+│                  qn = [addressed(zz, t, kind, fr, sc) for zz, t in zip(ep["z"], ep["rp"])]
+│                  qf = [addressed(zz, t, kind, fr, sc) for zz, t in zip(ep["z"], ep["rpfar"])]
+│ scratch/sprint_dec24/weft_paired_rope_pr/memory/paired_rope_hermitian/verify_paired_rope_hermitian.py
+│ @@ -874,6 +874,7 @@
+│          hit_a = 0
+│          eps_keys = eps if key_episode_offset == 0 else eps[key_episode_offset:] + eps[:key_episode_offset]
+│          for ei, ep in enumerate(eps):
+│ +            EIGH_CACHE.clear()
+│              ke = eps_keys[ei]
+│              k = [addressed(xx, t, kind, fr, sc) for xx, t in zip(ke["x"], ep["wp"])]
+│              q = [addressed(zz, t, kind, fr, sc, -1.0 if q_side else 1.0, q_side)
+│ scratch/sprint_dec24/weft_paired_rope_pr/memory/paired_rope_hermitian/verify_paired_rope_hermitian.py
+│ @@ -770,6 +770,7 @@
+│          h_leak = h_sep = 0
+│          h_inter1 = h_inter2 = h_inter1_marg = 0
+│          for ep in eps:
+│ +            EIGH_CACHE.clear()
+│              k = [addressed(xx, t, best, fr) for xx, t in zip(ep["x"], ep["wp"])]
+│              q = [addressed(zz, t, best, fr) for zz, t in zip(ep["z"], ep["rp"])]
+│              c = ridge_coeffs(q, k, ep["rp"], GAMMA)
+│ scratch/sprint_dec24/weft_paired_rope_pr/memory/paired_rope_hermitian/verify_paired_rope_hermitian.py
+│ @@ -959,9 +959,24 @@
+│  # ---------------------------------------------------------------------------
+│
+│  def main():
+│ +    global FAST
+│ +    ap = argparse.ArgumentParser(
+│ +        description="Paired-RoPE Hermitian Lift verification (stdlib only).")
+│ +    ap.add_argument("--fast", action="store_true",
+│ +                    help="CI smoke: %d episodes plus exact eigendecomposition caching"
+│ +                         % EPISODES_FAST)
+│ +    ap.add_argument("--full", action="store_true",
+│ +                    help="full %d episodes, byte-identical reference sweep" % EPISODES)
+│ +    args = ap.parse_args()
+│ +    if args.fast and args.full:
+│ +        ap.error("choose --fast or --full, not both")
+│ +    FAST = args.fast
+│ +    eps_n = EPISODES_FAST if FAST else EPISODES
+│ +    if FAST:
+│ +        print("MODE=fast episodes=%d" % eps_n)
+│      p1 = exact_part1()
+│      print("PART1 exact_fraction_checks=%d" % p1)
+│ -    fac = run_factorial()
+│ +    fac = run_factorial(episodes=eps_n)
+│      for n in (2, 4, 8):
+│          for kind in PART2_KINDS:
+│              r = fac[(n, kind)]
+│ scratch/sprint_dec24/weft_paired_rope_pr/memory/paired_rope_hermitian/verify_paired_rope_hermitian.py
+│ @@ -992,10 +992,10 @@
+│      for n in (2, 4, 8):
+│          print("DRIFT_RAW n=%d %-24s t4095=%.3e t1e6=%.3e"
+│                % (n, "fault_scaled_rope", rdr[(n, 4095)], rdr[(n, FAR_BASE)]))
+│ -    cf = run_counterfactuals()
+│ +    cf = run_counterfactuals(episodes=eps_n)
+│      for n in (4, 8):
+│          print("PART3 n=%d %s" % (n, json.dumps(cf[n], sort_keys=True)))
+│ -    faults = run_faults()
+│ +    faults = run_faults(episodes=eps_n)
+│      print("PART4 %s" % json.dumps(faults, sort_keys=True))
+│      print("TOTAL_CHECKS=%d" % len(CHECKS))
+│      # hash of this script for 3-mode R4 verification
+
+session_id: local-6a85a6eb9783cde423344e1070b69ea4f7fe8d95f70bb425a0a2dc57a29fccf0

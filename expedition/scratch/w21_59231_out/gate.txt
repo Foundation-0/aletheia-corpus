@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Fail-closed apros prose gate (SOP-26 Option A).
+
+Mechanically enforces the apros external-writing gates from
+~/.agents/skills/apros/SKILL.md so no paper, HTML page, README, model card
+or PR body containing em dashes or blatant AI-prose tells can go out.
+
+Rules
+-----
+A1  ZERO em dashes: U+2014, HTML &mdash;/&#8212;/&#x2014; (any case),
+    LaTeX \\textemdash and prose `---`. Excluded: Markdown horizontal
+    rules, YAML frontmatter delimiters, Markdown table separator rows,
+    fenced code blocks and verbatim environments (unless --check-code).
+A2  ZERO spaced en dashes used as em-dash workarounds (` – ` and spaced
+    HTML &ndash;/&#8211;/&#x2013;). Unspaced en dashes inside numeric or
+    compound tokens (2–9, L24–27, Woodbury–Tikhonov) are permitted.
+A3  ZERO spaced double hyphens (` -- ') in prose, outside code fences and
+    inline code. CLI flags like --strict do not match.
+A4  Stock AI cliché and clean-writing tell audit (hard fail by default;
+    downgraded to warnings with --allow-soft-warnings; forced hard fail with
+    --strict). Covers the cliché list plus the folded clean-writing v1.9.2
+    tells: sentence-opening signposts, self-referential meta-framing,
+    intensifier self-assurance, outcome forecasts, search narration, draft
+    scaffolding, framing/cardinality openers, process hedges, empty closers.
+A5  External leak hygiene unless --skip-hygiene: internal campaign IDs
+    (W18-, W19-, LPI-, SOP-, EXP-Q, AUDIT-, CS-<digit>) and host home
+    paths (/home/<user>/, /Users/<user>/).
+A6  @-mentions in prose (self-ping candidates). Email addresses and LaTeX
+    \\@ / macro-name @ are exempt. Soft-controllable like A4.
+A7  Duplicate external references with --dupes: each URL, GitHub-style
+    #NNN (two or more digits) and PR #NNN may appear only once per
+    document. Skipped for .tex files (LaTeX macro parameters use #1..#9).
+A8  Paragraph longer than 420 characters (clean-writing sweep rule).
+    Always a warning, never a failure; table rows are exempt.
+
+PDF files are fail-closed: page text is extracted with pymupdf (fallback
+fitz). If no PDF library is importable the file FAILS with a message
+naming the aletheia-gpu venv interpreter. PDFs are never silently skipped.
+
+CLI
+---
+  verify_apros_gate.py <file1> [file2 ...] [--dir DIR] [--json]
+                       [--self-test] [--strict] [--allow-soft-warnings]
+                       [--skip-hygiene] [--check-code] [--dupes]
+
+Exit status 0 only when every staged file passed. Contains zero bare
+assert statements (explicit checks and exit codes only).
+"""
+
+import argparse
+import hashlib
+import json
+import re
+import sys
+import xml.etree.ElementTree as ET
+from html.parser import HTMLParser
+from pathlib import Path
+
+EM_DASH = "—"
+EN_DASH = "–"
+
+TEXT_EXTENSIONS = {".md", ".tex", ".html", ".txt", ".svg", ".json"}
+PDF_EXTENSION = ".pdf"
+
+FENCE_RE = re.compile(r"^\s*```")
+VERBATIM_BEGIN = "\\begin{verbatim}"
+VERBATIM_END = "\\end{verbatim}"
+HR_RE = re.compile(r"^\s*---\s*$")
+TABLE_SEPARATOR_RE = re.compile(r"^\s*\|?[\s:\-|]+\|?\s*$")
+EM_DASH_RE = re.compile(re.escape(EM_DASH))
+DASH3_RE = re.compile(r"-{3,}")
+MDASH_ENTITY_RE = re.compile(r"&(?:mdash|#8212|#x2014);", re.IGNORECASE)
+TEXTDASH_RE = re.compile(r"\\textemdash(?![A-Za-z])")
+SPACED_EN_DASH_RE = re.compile(r"\s" + re.escape(EN_DASH) + r"\s")
+NDASH_ENTITY_RE = re.compile(r"\s&(?:ndash|#8211|#x2013);\s", re.IGNORECASE)
+SPACED_DOUBLE_HYPHEN_RE = re.compile(r"\s--\s")
+INLINE_CODE_RE = re.compile(r"`[^`]*`")
+
+MAX_PARAGRAPH_CHARS = 420
+
+65:FENCE_RE = re.compile(r"^\s*```")
+68:HR_RE = re.compile(r"^\s*---\s*$")
+69:TABLE_SEPARATOR_RE = re.compile(r"^\s*\|?[\s:\-|]+\|?\s*$")
+70:EM_DASH_RE = re.compile(re.escape(EM_DASH))
+71:DASH3_RE = re.compile(r"-{3,}")
+72:MDASH_ENTITY_RE = re.compile(r"&(?:mdash|#8212|#x2014);", re.IGNORECASE)
+73:TEXTDASH_RE = re.compile(r"\\textemdash(?![A-Za-z])")
+74:SPACED_EN_DASH_RE = re.compile(r"\s" + re.escape(EN_DASH) + r"\s")
+75:NDASH_ENTITY_RE = re.compile(r"\s&(?:ndash|#8211|#x2013);\s", re.IGNORECASE)
+76:SPACED_DOUBLE_HYPHEN_RE = re.compile(r"\s--\s")
+77:INLINE_CODE_RE = re.compile(r"`[^`]*`")
+141:    (re.compile(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", re.IGNORECASE), phrase)
+146:SENTENCE_OPENER_RE = re.compile(
+151:TELL_PATTERNS = [
+152:    (re.compile(r"\bnot just\b[^.!?]{0,60}\bit (?:is|was)\b", re.IGNORECASE),
+154:    (re.compile(r"\bonce this (?:ships|lands|merges)\b", re.IGNORECASE),
+156:    (re.compile(r"\bwhen this merges\b", re.IGNORECASE), "outcome-forecast"),
+157:    (re.compile(r"\bif this (?:one|change|pr|patch) lands\b", re.IGNORECASE),
+159:    (re.compile(r"\bafter this (?:lands|ships|merges)\b", re.IGNORECASE),
+161:    (re.compile(r"\bi checked\b[^.]{0,60}\bfound\b", re.IGNORECASE),
+163:    (re.compile(r"\bdraft [1-9]\b", re.IGNORECASE), "draft-scaffolding"),
+170:    (re.compile(r"^(?i:two|three|one|four|five|six|seven|eight|nine|ten)"
+174:    (re.compile(r"^(?i:note on|a few thoughts|here is|here are)\b"),
+180:MENTION_RE = re.compile(r"(?<![\w.\\/@])@[A-Za-z][A-Za-z0-9-]*")
+185:DUP_URL_RE = re.compile(r"https?://[^\s)\]>\"']+")
+186:DUP_REF_RE = re.compile(r"(?<![\w#])#\d{2,}\b")
+187:DUP_PR_RE = re.compile(r"\bPR #\d+\b", re.IGNORECASE)
+189:HYGIENE_PATTERNS = [
+190:    (re.compile(r"\bW18-"), "campaign-id-W18"),
+191:    (re.compile(r"\bW19-"), "campaign-id-W19"),
+192:    (re.compile(r"\bLPI-"), "campaign-id-LPI"),
+193:    (re.compile(r"\bSOP-"), "campaign-id-SOP"),
+194:    (re.compile(r"EXP-Q"), "campaign-id-EXP-Q"),
+195:    (re.compile(r"\bAUDIT-"), "campaign-id-AUDIT"),
+196:    (re.compile(r"\bCS-\d"), "campaign-id-CS"),
+197:    (re.compile(r"/home/[^/\s]+/"), "host-home-path"),
+198:    (re.compile(r"/Users/[^/\s]+/"), "host-home-path"),
+233:    for pattern, subtype in HYGIENE_PATTERNS:
+249:    for pattern, label in TELL_PATTERNS:

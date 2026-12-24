@@ -1,0 +1,1 @@
+**Lean status.** [Lean proves Conjecture 9.4](../../lean/Conjectures/Erdos361OddTarget.lean) and the size formula. The [sparse case of Freiman’s lemma](../../lean/Conjectures/FreimanSparse.lean) follows from Kneser’s theorem. The uniform extension above remains outside the [formalization](FORMALIZATION.md).

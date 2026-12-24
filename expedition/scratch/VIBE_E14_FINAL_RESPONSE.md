@@ -1,0 +1,27 @@
+All critical code paths and receipts inspected. Compiling the audit report.
+
+**VERDICT**: `PASS_WITH_NITS`
+
+**BLOCKERS**: `None`
+
+**WARNINGS / NITS**:
+1. `STUDY.md:8` — "92.7% of weights" for the 24.5B experts: 24.5/26.4 = 92.80%; 92.7% implies a ~26.43B total. Immaterial but not exact.
+2. `STUDY.md:73` — "Gini sits 5.5x above the uniform-routing null": pooled segment means give 0.8421/0.14965 ≈ 5.63x (per-segment 4.90x–5.88x). Approximate, not recomputed anywhere in the verifier.
+3. `verify_inkling2_receipts.py` does not re-verify several STUDY.md-only claims (per-prompt replay savings p12/p13/p16, the 4,931→2,850 pre-cutoff token delta, 5.5x Gini, 3.80x/3.95x KLD-leak ratios) — all checked by me against receipts and arithmetically consistent, but not machine-enforced.
+4. `.github/workflows/inkling-2-mini-loop-rem-usws-ci.yml:48` invokes `site/build_hub.py --check`, which is outside this snapshot; not verifiable here.
+5. `receipts/stage_b1_1_usws.json:147` records `n_steps_fiedler_beats_null = 23` (not 48); STUDY.md only cites the random-beat counts, which are exact — no misstatement, just noting the null-beat count is lower.
+
+**GATE-BY-GATE & TABLE CELL VERIFICATION**:
+- **Gate 1 FAIL** — confirmed. `max_mean_pair_abs_err = 0.0` (receipt L147 area), Fiedler beats random 48/48 steps, 24/24 physical layers (receipt L148-149), but `mean_p1_p2_over_null = 0.543` = 0.61607/1.13525 = 0.5426 (receipt L54-58, recomputed by verifier from `per_core_layer`). FAIL verdict correct vs prereg `> 1.0`. Unstratified split confirmed in `run_b1_inkling2_loop_rem_usws.py` (~L1755): `half_cut = (16+12)//2 = 14`, Half-A = 14 WT2 chunks, Half-B = 2 WT2 + 12 chat-QA — exactly as STUDY.md:84-87 describes.
+- **Gate 2 FAIL** — confirmed. eps* = 0.50 re-derived by verifier's independent selection (WT2 KLD 0.01225, Concise KLD 0.03852 ≤ 0.05; mean_suppression −0.00954 = (−0.0160 + −0.0031)/2, not > 0.05, and trails `null_rand_rem_orth` +2.61% = (−0.0012+0.0534)/2). Zero-drift SHAs match verbatim across `stage_b1_0`/`stage_b1_3` (`a83199f0…`, `93613470…`). Ablations: `rem_loop_controllers_only` 1/8→3/8 trap, 8/12→9/12 concise, 14,155,776 params = 0.0536% ≈ 0.054% — all match receipt and log. Router sign-flip narrative (DreamRed +0.87%/+0.79% without routers vs −1.60% with) matches receipt values.
+- **Gate 3 PASS** — 0.056487/0.007269 = 7.7709x ≥ 2.0; 0.090807/0.007269 = 12.4924x ≥ 4.0 (receipt `overdose_cliff_summary`, STUDY.md table cells exact).
+- **Gate 4 PASS** — clean FPR 0/4, 0 dwell violations across all 20 live + 20 replay streams, accuracy 20/20→20/20 (0.0 pp), chatter 5 flips vs 30 mid (−83.33%) and 18 high (−72.22%); `min_dwell_theorem = ceil((0.50−0.26)/0.20) = 2` recomputed via `Fraction` in verifier and matches `controller_params`. Stall 3/20→1/20 = −66.7%; token delta (13876−14769)/13876 = −6.436% (reported +6.436% overhead) — arithmetic exact. Schmitt/PAC implementation in `run_b2_schmitt_pac_commandcode.py` (L426-510) matches spec: clamped EMA enforcing |Δ|≤0.20, hysteresis, 1:r:r² cadence, dwell-latch.
+- **Release gate NO_GO** — verifier computes `publish_go = g2_pass and …` → NO_GO; consistent with prereg `go_conditions`.
+- **USWS table** — all 30 cells of the segment table match `by_pass_summary` to rounding (e.g. pre_loop 0.73558/0.1502/0.81974/0.56865/0.745371/0.569484 → 0.7356/0.1502/0.8197/0.5686/0.7454/0.5695). 7/2032 = 56/16256 exact via `Fraction`; macro-half 0.993808 = 1−2·C(64,8)/C(128,8) ✓.
+- **KLD-leak ratios** — 0.14622/0.03852 = 3.795 ≈ 3.80x; 0.54660/0.13850 = 3.947 ≈ 3.95x; cal-leak 0.023580/0.003887 = 6.066 ≈ 6.07x ✓.
+- **NVML/spend** — 262012.331 J / 3600 = 72.7812 Wh; /949.14 s = 276.052 W; /169592 tok = 1.544957 J/tok; inverse 0.647267 tok/J — all exact. Spend: 980 s × $5.00/3600 = $1.3611; cumulative attempts sum 0.1799+0.1806+0.4271+0.0549+0.6528+0.0528+1.3611 = $2.9092; GPU-secs 259+260+615+79+940+76+980 = 3209.0 — match `hf_job_execution_metadata.json` exactly, within $3.75 cap.
+- **SHAs** — prereg c73c9898…, B2-locked 99a4d100… linked in `stage_b2_schmitt_pac.json:1480`; B1-3 cross-stage SHAs match SHA256SUMS entries; script SHAs match `preregistration.json scripts_sha256`.
+
+**VERIFIER, MUTANTS & CI AUDIT**: `verify_inkling2_receipts.py` independently recomputes from raw `per_step`/item arrays (exact `Fraction(7,2032)`, `math.comb` macro-half, per-arm suppression arithmetic, eps* re-selection, overdose ratios, NVML E/t and J/tok identities, dwell theorem, gate verdicts) — no trust in precomputed summaries for the gated quantities. `test_mutants.py` runs 18 tamper + 6 AST-logic mutants in temp copies (source tree untouched), each AST target asserted present, 24/24 kill required. `check.sh` enforces zero bare asserts via AST, 3-mode isolated parity, `sha256sum -c`, bytecode cleanliness. CI is least-privilege (`contents: read`, `persist-credentials: false`, pinned action SHAs, 10-min timeout, clean-tree check). SHA256SUMS covers all 14 study files. No gaps that affect verdicts.
+
+**HYGIENE & PROSE AUDIT**: No secrets, API keys, `[REDACTED_SECRET:unix_home_path]`/`[REDACTED_SECRET:macos_users_path]` paths, or tooling attribution in any inspected file (verifier and runners actively scan for such tokens in receipts). HF job IDs/URLs are public metadata. STUDY.md is direct, honestly frames two FAIL gates and the NO_GO, uses consistent technical spelling, and includes an explicit NVML methodology disclaimer.

@@ -7,7 +7,8 @@ Reports ledger SHA-256 prefixes, `rules/AGENTS.md` byte headroom, Host Guard sta
 (`MemAvailable`, `nvidia-smi`, `heavy_model_loader.lock`), `aletheia diagnose` status
 with 1-line root-cause snippets for flagged `CS-*` codes, live swarm roster/head,
 active repo pulse + open PR counts, compute-credit runway with <=7d expiry alarm,
-display, `gh` account, and coordinator hygiene budget. Degrades cleanly to `n/a`.
+display, `gh` account, coordinator hygiene budget, and the Kaizen delta since the last
+compaction watermark with its non-blocking next step. Degrades cleanly to `n/a`.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 import datetime as _dt
 import fcntl
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -141,6 +143,24 @@ def pi_inbox_line(exp: Path) -> str:
             open_items.append(f"{tid}:{txt}")
     top = " ; ".join(open_items[:2]) if open_items else "none"
     return f"pi_inbox: open={len(open_items)}/{total} | {top}"[:COLS]
+
+
+def kaizen_delta_lines(exp: Path) -> list[str]:
+    """Files changed since the last sync watermark, counted by the sync script's own scanner so the two always agree."""
+    try:
+        spec = importlib.util.spec_from_file_location("kaizen_mechanical_sync", PLUGIN_ROOT / "scripts" / "kaizen_mechanical_sync.py")
+        kms = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(kms)
+        since_ts, since_epoch, _source = kms.resolve_since(exp, kms.load_watermark(exp), None)
+        found, _checkouts, truncated = kms.scan_delta(exp, since_epoch)
+        head = f"kaizen_delta: new_files={len(found)}{'+' if truncated else ''} since={since_ts}"
+    except Exception as exc:  # a broken sync script must not take the whole re-anchor down
+        head = f"kaizen_delta: n/a ({type(exc).__name__})"
+    return [
+        head,
+        "kaizen_next: @coordinator reply to user first, then (never wait) kaizen_mechanical_sync.py & + "
+        "fresh `kaizen-delta` on profiles/kaizen-ephemeral.md",
+    ]
 
 
 def mem() -> str:
@@ -653,11 +673,13 @@ def build(
         f_disp = pool.submit(display)
         f_gh = pool.submit(gh_account)
         f_repos = pool.submit(repo_pulse_lines, projects_dir, no_net=no_net)
+        f_kaizen = pool.submit(kaizen_delta_lines, exp)
         diag = f_diag.result()
         gpu_s = f_gpu.result()
         disp_s = f_disp.result()
         gh_s = f_gh.result()
         repos_s = f_repos.result()
+        kaizen_s = f_kaizen.result()
 
     lines = [
         f"[reanchor] {time.strftime('%Y-%m-%dT%H:%M:%S%z')}",
@@ -665,6 +687,7 @@ def build(
         agents_md(),
         crystal_anchor_line(exp),
         pi_inbox_line(exp),
+        *kaizen_s,
         f"host: {mem()} {gpu_s} {loader_lock(lock_file)}",
         *diag,
         swarm_status(brain_dir=brain_dir, conv_id=conv_id),

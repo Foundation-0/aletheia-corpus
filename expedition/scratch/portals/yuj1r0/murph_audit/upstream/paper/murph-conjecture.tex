@@ -1,0 +1,700 @@
+% Compile three times with pdfLaTeX. No figures or bibliography files are required.
+\documentclass[11pt,reqno,oneside]{amsart}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,mathtools,amssymb,amsthm,microtype,booktabs}
+\usepackage[letterpaper,textwidth=440pt,textheight=650pt,centering,headsep=20pt]{geometry}
+\usepackage{xcolor}
+\definecolor{link}{HTML}{134A62}
+\usepackage[unicode,colorlinks=true,linkcolor=link,urlcolor=link,citecolor=link,
+  pdftitle={The Hamilton Khaki Field Murph Conjecture},
+  pdfauthor={Tuomo Kiiskinen},
+  pdfkeywords={Expressibility and proof transfer between formal systems, implicit proofs, distributed deduction},
+  pdfsubject={Partial translations, distributed derivability and proof length}]{hyperref}
+\usepackage[capitalise,nameinlink]{cleveref}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\crefname{conjecture}{conjecture}{conjectures}
+\Crefname{conjecture}{Conjecture}{Conjectures}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+\newcommand{\N}{\mathbb{N}}
+\newcommand{\Bool}{\{0,1\}}
+\newcommand{\lang}{\mathcal L}
+\newcommand{\Net}{\mathcal D}
+\newcommand{\Th}{\operatorname{Th}}
+\newcommand{\Def}{\operatorname{Def}}
+\newcommand{\Con}{\operatorname{Con}}
+\newcommand{\Prf}{\operatorname{Prf}}
+\newcommand{\Prov}{\operatorname{Prov}}
+\newcommand{\Taut}{\mathsf{Taut}}
+\newcommand{\TAUT}{\mathsf{TAUT}}
+\newcommand{\SAT}{\mathsf{SAT}}
+\newcommand{\Sound}{\mathsf{Sound}}
+\newcommand{\Tot}{\mathsf{Tot}}
+\newcommand{\Local}{\mathsf{Local}}
+\newcommand{\PA}{\mathsf{PA}}
+\newcommand{\ZFC}{\mathsf{ZFC}}
+\newcommand{\PP}{\mathsf P}
+\newcommand{\NP}{\mathsf{NP}}
+\newcommand{\coNP}{\mathsf{coNP}}
+\newcommand{\cod}[1]{\ulcorner #1\urcorner}
+\newcommand{\sem}[1]{[\![#1]\!]}
+\newcommand{\ta}[1]{\Taut(\overline{#1})}
+\newcommand{\tri}{\{1,2,3\}}
+\newcommand{\poly}{\preceq_{\mathrm{poly}}}
+\newcommand{\npoly}{\npreceq_{\mathrm{poly}}}
+\newcommand{\Om}{\Omega_B}
+\newcommand{\ur}[2]{\href{#1}{#2}}
+\setlength{\emergencystretch}{1.6em}
+\clubpenalty=10000
+\widowpenalty=10000
+\displaywidowpenalty=10000
+\raggedbottom
+\numberwithin{equation}{section}
+\title[The Hamilton Khaki Field Murph Conjecture]{\fontsize{13.4}{16}\selectfont The Hamilton Khaki Field Murph Conjecture\\[6pt]
+\normalfont\normalsize Expressibility and Proof Transfer Between Formal Systems}
+\author[Tuomo Kiiskinen]{\large\NoCaseChange{Tuomo Kiiskinen}\textsuperscript{*}}
+\thanks{\textsuperscript{*}Department of Biomedical Data Science, Stanford University.}
+\date{14 December 2026, revised 15 December 2026}
+\subjclass[2020]{03F20, 03F30, 68Q15}
+\keywords{Partial translation, definability, distributed deduction, reflection, implicit proofs, proof length}
+\begin{document}
+\begin{abstract}
+We formulate a conjecture on the length of proofs under the removal of one of three local reflection principles. For a fixed sound polynomial-time checker $Q$, let $L_2$ be the least proof length available to any pair of principles and let $L_3$ be the least length of an implicit certificate justified by all three. We conjecture that for every such $Q$, no polynomial in $L_3$ bounds $L_2$ on Boolean tautologies, and that the joint theory proves this separation for the given $Q$. We prove that the joint theory establishes the soundness of the certificate verifier while no pair does, assuming consistency of the common theory. The proposed length separation would yield a recursive jump operator for propositional proof systems and imply $\NP\ne\coNP$ and $\PP\ne\NP$. A strengthening implies $\Con(\ZFC+(\PP\ne\NP))$ over $\ZFC$. Both conjectures remain open in this work.
+\end{abstract}
+\maketitle
+
+\section{Introduction}\label{sec:intro}
+
+A machine-generated proof can be formally verified before any human has followed the entire argument. Heule, Kullmann and Marek produced and verified a derivation of nearly 200 terabytes in their solution of the Boolean Pythagorean triples problem \cite{heule}. More recently, AlphaProof has constructed proofs in Lean by reinforcement learning \cite{hubert}. In both cases the formalism was specified by humans. The size of a derivation can obstruct its inspection even when its language and rules are fully understood.
+
+An independently developed formal system $S_2$ raises a further question. Suppose that the recipient and $S_2$ agree on the meaning of a conclusion $A$, and that the complete derivation in $S_2$ is available. An intermediate assertion $F$ may lack a faithful translation into the recipient's language. The motivating problem is whether a \emph{single} such $F$ can remain inexpressible under \emph{every} extension the recipient can construct and interpret from present resources.
+
+We denote this family of presentations by $S_1$. It includes presentations that have yet to be devised. Its mathematical specification requires both a starting family and a class of admissible constructions, fixed independently of $F$. In \cref{prop:extensions} we give a sufficient condition for failure of representation throughout the resulting closure. We leave open which constructions capture the full range of human mathematical practice.
+
+\subsection{The quantitative problem}
+Failure to translate a particular derivation leaves open the possibility of a different proof of its conclusion. We therefore compare shortest proofs, allowing every participant a common language and a proof of every goal considered. For each sound public checker $Q$, our construction specifies three theories extending a common theory $Y$ by one principle each. Let $V_i$ denote the union of the two theories omitting participant $i$, and let $U$ denote the union of all three.
+
+Write $L_2(A)$ for the minimum of the three direct proof lengths in the $V_i$ and $L_3(A)$ for the minimum length of a certificate in a format whose soundness is provable in $U$. Both lengths include the formula. Suppressing dependence on $Q$, the proposed inequality is
+\[
+   \forall k\ge 1\ \exists A\in\TAUT\qquad
+   L_2(A)>(L_3(A)+2)^k .
+\]
+A single $A$ must witness the inequality against all three pairs. \Cref{conj:core} further requires that for each $Q$ the associated theory $U$ prove the entire displayed assertion in its arithmetized form. The certificate format is essential. We prove a polynomial conversion from certificates to ordinary $U$-proofs and assume no conversion in the reverse direction.
+
+\subsection{Organization and results}
+Sections~\ref{sec:semantics} and~\ref{sec:triangle} concern preservation of meaning. A metatheory can encode a foreign proof or describe a failure of translation without supplying a translation to a participant. The finite example of \cref{thm:triangle} separates joint entailment from representation by a pair. Section~\ref{sec:lamps} removes the difference in languages and obtains an arithmetic separation by local reflection. \Cref{thm:checker} identifies the consistency principle equivalent to soundness of the certificate verifier. These results motivate the length comparison but give no superpolynomial lower bound.
+
+Sections~\ref{sec:conj}--\ref{sec:nearby} formulate the conjecture, derive its consequences, and distinguish a strengthening by true totality assertions from two variants concerning formula length and proof search. Section~\ref{sec:lean} specifies the scope of the Lean formalization. Appendix~\ref{sec:records} treats the separate problem of inferring a verification event from a surviving record.
+
+\subsection{Relation to earlier work}
+The separation of syntax, semantics and preservation of satisfaction is standard in the study of heterogeneous logics, including the theory of institutions \cite{goguen}. Our comparison fixes a class of joint interpretations and permits a relation on individual sentences. Local indistinguishability is familiar from distributed knowledge \cite{halpern}. The finite construction is an elementary parity obstruction related to the local consistency problems studied in \cite{abramsky}. We use no physical interpretation of contextuality.
+
+The arithmetic part uses diagonalization, formalized provability and local reflection \cite{boolos,goedel}. The quantitative part uses Cook--Reckhow proof systems \cite{cookreck}, the relation between consistency and proof length \cite{kp,pudlak}, and the two-system implicit proof construction of Kraj\'i\v cek \cite{implicit}. In the terminology of \cite{khaniki,egidy}, the uniform improvement required below would yield a recursive jump operator. The proposed additional requirements concern a common witness against three theories and a prescribed theory in which to prove the lower bound.
+
+\section{Languages, interpretations and local proofs}\label{sec:semantics}
+
+\begin{definition}\label[definition]{def:systems}
+Let $I$ be an index set. A presentation at $i\in I$ consists of a set $\lang_i$ of sentences, a set of admissible premises $\Gamma_i$, and finitary rules $R_i$ with premises and conclusion in $\lang_i$. Write $\vdash_i$ for derivability from those premises by those rules. An interpretation on a nonempty set $W$ assigns to each sentence $a\in\lang_i$ a set $\sem a_i\subseteq W$. Define
+\[
+  \Def_i(W)=\{\sem a_i:a\in\lang_i\},\qquad
+  w\sim_i w' \ \Longleftrightarrow\
+  \forall a\in\lang_i\ (w\in\sem a_i\leftrightarrow w'\in\sem a_i).
+\]
+A bridge $B_{ij}\subseteq\lang_i\times\lang_j$ is faithful on $W$ when
+$(a,b)\in B_{ij}$ implies $\sem a_i=\sem b_j$. It need be neither total nor functional. A common proposition is a subset of $W$ definable at each of the specified sites.
+\end{definition}
+
+For example, a world may be a compatible tuple of local structures. Then $\sem a_i$ is determined by the $i$th component. This convention does not assume that an individual site can quantify over $W$ or over the other structure's satisfaction relation. We evaluate expressibility before restricting worlds to those satisfying the particular premises used in a proof. Otherwise a premise imposed in every world could be represented by a tautology.
+
+\begin{proposition}[Criterion for representation]\label[proposition]{prop:def}
+If $P\subseteq W$ separates two $\sim_i$-equivalent worlds, then $P\notin\Def_i(W)$. If there are finitely many $\sim_i$-classes and $\Def_i(W)$ is a Boolean algebra of subsets of $W$, the converse holds.
+\end{proposition}
+\begin{proof}
+The first statement follows from the definition. For each class $C$ and each other class $D$, choose a sentence true on $C$ and false on $D$, taking a complement if necessary. Intersect these finitely many truth sets to define $C$. Every invariant set is a finite union of classes.
+\end{proof}
+
+For an arbitrary set of worlds the converse need not hold. For instance, Boolean combinations of individual bit tests separate any two distinct infinite binary sequences. Each formula tests only finitely many coordinates, so none defines the singleton consisting of the all-zero sequence.
+
+\begin{example}[A common conclusion with incomparable grounds]\label[example]{ex:bits}
+Take $W=\Bool^2$ with coordinate predicates $a,b$ and define $g=a\lor b$. Give one language the atoms $g,a$ and the other the atoms $g,b$, in both cases with the usual Boolean connectives. Each can establish $g$ from its own coordinate and the valid local implication to $g$. The first cannot express $b$, since $(1,0)$ and $(1,1)$ agree on its atoms. The second cannot express $a$ by the symmetric argument. In fact
+\[
+       \Def_1(W)\cap\Def_2(W)=\{\varnothing,W,\sem g,W\setminus\sem g\}.
+\]
+Any common predicate agrees at $(1,0)$ and $(1,1)$ by the first language and at $(1,1)$ and $(0,1)$ by the second. These are all the points of $\sem g$. The converse inclusion is immediate.
+\end{example}
+
+\begin{definition}[Distributed derivation]\label[definition]{def:tree}
+A derivation is a finite rooted tree labelled by pairs $(i,a)$ with $a\in\lang_i$. A leaf may introduce a permitted premise, a local node applies a rule of $R_i$ to children at $i$, and a transmission node replaces $(i,a)$ by $(j,b)$ along $B_{ij}$. Rules of arity zero are allowed. A world is compatible with a tree if it satisfies the input leaves, validates each local inference and agrees on each transmitted pair.
+\end{definition}
+
+A communication path may return to its origin. The tree records the dependencies of the inferences, so returning a message supplies no rule enabling a statement to serve as its own proof.
+
+\begin{proposition}[Soundness and transfer]\label[proposition]{prop:replay}
+The conclusion of a distributed derivation holds at every compatible world. Suppose further that a receiving calculus $S$ has a representation of the sentence at each occurrence in this tree, discharges each translated leaf and admits the resulting local and transmission steps as derivability-preserving inferences. Then $S$ derives the translated conclusion.
+\end{proposition}
+\begin{proof}
+Induct on the tree. At leaves use the stated premise conditions. A local rule preserves truth in the chosen world and, under the further hypotheses, derivability in $S$. At a transmission use agreement of meanings for the first assertion and the assumed transfer of derivability for the second.
+\end{proof}
+
+For a concrete distinction, transmit the conclusion $g$ of the first site's derivation from $a$ in \cref{ex:bits}. A faithful replay in the second language would require a sentence denoting $a$. None exists, even if the receiver were allowed every sentence of its own language as a premise. Nevertheless the second site derives $g$ from $b$. Conversely, if the translated conclusion is underivable, every such replay fails. This distinction persists when comparing shortest proofs.
+
+\begin{remark}\label[remark]{rem:pooled}
+If every two sets of permitted grounds can be pooled by some admissible individual and all necessary bridge inferences can be reproduced there, induction over the finitely many contributors puts any given tree within one individual's reach. Thus a claim concerning \emph{no individual} requires an independently specified class of admissible individuals. Under effective local rules and effective bridge checks there is also an ordinary algorithm checking a fully annotated finite tree. Neither closure under pooling nor the authority to adopt the combined premises follows from the existence of this algorithm.
+\end{remark}
+
+\subsection{Closure under admissible extensions}\label{sec:extensions}
+
+The language in \cref{ex:bits} was fixed. To compare a foreign derivation with all the languages a recipient could develop, we now vary the receiving presentation. Throughout this comparison the meanings of the original sentences on $W$ are fixed.
+
+\begin{definition}[Available presentations]\label[definition]{def:extensions}
+Fix an initial family $C_0\subseteq I$ of interpreted presentations and a relation $\mathcal E\subseteq\mathcal P(I)\times I$. A rule $(J,i)\in\mathcal E$ licenses the construction of presentation $i$, including its interpretation, from the presentations in $J$. A family $C$ is closed if $J\subseteq C$ implies $i\in C$ for each such rule. Put
+\[
+ S_1=\operatorname{Cl}_{\mathcal E}(C_0)
+   =\bigcap\{C\subseteq I:C_0\subseteq C,\ C\text{ closed}\},
+ \qquad
+ \mathcal D_1(W)=\bigcup_{i\in S_1}\Def_i(W).
+\]
+For a presentation $s$ of the foreign system $S_2$, a sentence $B\in\lang_s$ lies beyond the expressive resources of $S_1$ on $W$ precisely when
+\begin{equation}\label{eq:escape}
+  \sem B_s\notin\mathcal D_1(W)
+   \quad\Longleftrightarrow\quad
+  \forall i\in S_1\ \forall b\in\lang_i\ \exists w\in W\quad
+  w\in \sem B_s\mathbin{\triangle}\sem b_i ,
+\end{equation}
+where $\triangle$ denotes symmetric difference.
+\end{definition}
+
+The intersection is itself closed, so the definition allows successive applications of the rules without a prescribed bound on their number. The union collects meanings. The premises of different presentations need never be adopted together. In particular a new axiom may change what one can prove in a language without changing what the language can express.
+
+The intended choice of $C_0$ takes present mathematical practice as its starting point. The rules should include all independently specifiable ways of constructing languages, calculi and interpretations from these resources, including constructions of new methods of extension. Both parameters must be justified independently of the proposed witness $B$. We give no enumeration of all humanly available constructions. The definition makes the dependence of any such claim on those choices explicit.
+
+\begin{example}[Adjoining a symbol]\label[example]{ex:dark}
+Consider the proposed \emph{dark complex numbers} $a+bi+cj$, with real coefficients and $j=1/0$. If the latter requires $0j=1$, the usual field laws yield $0=1$. A coherent alternative takes the real vector space $\mathbb C\oplus\mathbb R j$ and defines a partial operation on pairs of complex numbers by
+\[
+   D(z,w)=z/w\quad(w\ne 0),\qquad D(1,0)=j.
+\]
+The convention $1/0=j$ now refers to $D$. Scalar multiplication still gives $0j=0$. The space, its elements and the modified operation can all be specified in ordinary mathematics. This construction therefore provides no instance of \eqref{eq:escape}.
+\end{example}
+
+There is a different risk in allowing arbitrary interpretations. For any $P\subseteq W$ one can write down a fresh propositional letter $p$. If one may also assign $\sem p=P$ by fiat for every $P$, then $\mathcal D_1(W)=\mathcal P(W)$ and \eqref{eq:escape} is impossible. The substantive requirement is a construction of the intended interpretation from the permitted inputs. A specification of the syntax and proof checker alone supplies no such interpretation.
+
+\par\penalty-500
+\begin{proposition}[Persistence under extensions]\label[proposition]{prop:extensions}
+Fix $u,v\in W$. Suppose $u\sim_i v$ for every $i\in C_0$ and, for every $(J,i)\in\mathcal E$,
+\[
+        (\forall j\in J\quad u\sim_j v)\quad\Longrightarrow\quad u\sim_i v.
+\]
+Then $u\sim_i v$ for every $i\in S_1$. Any $B$ distinguishing $u$ from $v$ satisfies \eqref{eq:escape}. A faithful interpretation of every sentence of $S_2$ in even one member of $S_1$ rules out \eqref{eq:escape} for every such sentence.
+\end{proposition}
+\begin{proof}
+The family $\{i\in I:u\sim_i v\}$ contains $C_0$ and is closed. It therefore contains $S_1$. Apply \cref{prop:def} in each of its members. The final assertion follows from inclusion of the interpreting language's truth sets in $\mathcal D_1(W)$.
+\end{proof}
+
+A single pair $u,v$ suffices for this test. Equation~\eqref{eq:escape} itself allows $w$ to depend on the proposed translation. If the hypotheses of \cref{prop:extensions} hold whenever $q(u)=q(v)$ for a map $q:W\to X$, every available truth set $P$ has the form $q^{-1}(F)$ for some $F\subseteq X$. Indeed, take $F=q(P)$. Thus one may even grant the recipient every predicate of $q$ as an upper bound on its expressive resources.
+
+For instance, in \cref{ex:bits} take $q=(g,b)$. No predicate of $q$ can express $a$, since $q(0,1)=q(1,1)$. If an independent construction of the first coordinate is available, the hypothesis on the rules fails and $a$ becomes expressible. This example and the following one are themselves fully describable in ordinary mathematics. They establish obstructions relative to specified inputs and leave open whether any formal system exceeds the entire range envisaged in the introduction.
+
+\section{A finite separation with partial interfaces}\label{sec:triangle}
+
+We give a finite example in which all information used at a site admits a formal description there. The interpretations of the three languages are linked by pairwise equalities only. This example also distinguishes a global semantic consequence from the consequences obtainable by a prescribed message protocol.
+
+Index the sites cyclically by $i\in\mathbb Z/3\mathbb Z$. A local state is a tuple
+\[
+   v_i=(g_i,x_i,l_i,r_i)\in\Bool^4.
+\]
+The local language contains all Boolean formulas on these four atoms. Thus every predicate of a local state is definable. Impose just the local law and the two interface conditions
+\begin{align}
+  x_i=1\ \land\ g_i=0 &\ \Longrightarrow\ l_i\ne r_i, \label{eq:local}\\
+  g_i=g_{i+1},\qquad & r_i=l_{i+1}.\label{eq:interface}
+\end{align}
+Let $W$ consist of all triples of states satisfying \eqref{eq:local}--\eqref{eq:interface}. Write $g$ for the common value of the $g_i$. The assertion $x_i=1$ is the premise supplied by site $i$. The variables $l_i,r_i$ carry Boolean values across the two interfaces at $i$.
+
+\begin{theorem}[Joint entailment and failure of representation]\label{thm:triangle}
+The projection of $W$ on $(g,x_0,x_1,x_2)$ consists exactly of the tuples satisfying
+\begin{equation}\label{eq:projection}
+           (x_0\land x_1\land x_2)\ \longrightarrow\ g .
+\end{equation}
+Consequently all three premises entail $g$, and no two entail $g$. Moreover, for every $i$, no function of the two other complete local states agrees with $x_i$ on $W$.
+\end{theorem}
+\begin{proof}
+If $g=0$ and all three premises hold, the interface equalities and the local laws require three successive Boolean complements around a closed cycle. This is impossible. If $g=1$, the assignment with all interface bits zero works for any choices of $x_i$. If $g=0$ and $x_i=0$, set $l_i=l_{i+1}=0$ and $l_{i+2}=1$, with $r_j=l_{j+1}$. Both other sites see distinct bits. These cases prove \eqref{eq:projection} and give a countermodel for each pair. Finally take $g=1$, set all interface bits to zero and vary only $x_i$. Both other states remain fixed. The two resulting worlds prove the last assertion.
+\end{proof}
+
+The last assertion concerns the entire class of compatible worlds. All three local calculi can use classical propositional logic. The obstruction is semantic, since renaming an atom can preserve Boolean syntax while changing its truth set. It is stronger than failure to find a formula of some bounded size. No Boolean operation on the two other views recovers the missing premise on that class.
+
+\subsection{A restriction on the transmission rule}
+Allow all valid local consequences relative to \eqref{eq:local}. Across the edge $i\to i+1$ allow the transmission of any predicate $p(g_i,r_i)$ as $p(g_{i+1},l_{i+1})$, and conversely. Assume each site has $x_i=1$ and the same restriction $g_i\in D$ for a fixed $D\subseteq\Bool$. A transmission cannot mention the other interface of the sending site.
+
+\begin{proposition}[Closure under unconditional messages]\label[proposition]{prop:noport}
+Every formula derivable at $i$ in this network already follows from its own input and its local law. In particular $g_i=1$ cannot be derived for $D=\Bool$. For $D=\{0\}$ the network cannot derive a contradiction.
+\end{proposition}
+\begin{proof}
+Induct on a derivation, with invariant that the conclusion holds at every local state satisfying the local law and input. Only the transmission step requires proof. Fix the recipient's target value $g\in D$ and the shared bit $b$. At the sending endpoint choose the other bit to be $1-b$ and take the premise true. This is an admissible local state. By induction it satisfies the transmitted predicate, which depends only on $g,b$. The choice works in either direction. The reverse inclusion uses the unrestricted local rule. To establish the two failures take the local state $(0,1,0,1)$.
+\end{proof}
+
+\begin{proposition}[A return derivation]\label[proposition]{prop:return}
+Allow an external case distinction on $l_0$ under the supposition $g=0$, followed by discharge of these suppositions. Then the three premises yield $g=1$ by two finite subderivations, each transmitting three messages.
+\end{proposition}
+\begin{proof}
+For each $b\in\Bool$, add $l_0=b$ at site $0$ only. Site $0$ sends $r_0=1-b$ to site $1$, which derives $r_1=b$ and sends it to site $2$. The last site derives $r_2=1-b$ and returns this to site $0$ as $l_0=1-b$. Both branches contradict their initial assumption. Every world with $g=0$ falls into one branch. Thus the discharge is sound.
+\end{proof}
+
+The external case rule is an additional rule of the combined derivation. Without it, \cref{prop:noport} applies even with unlimited local computation. This identifies precisely the formal operation used to assemble the conclusion. No individual message contains a representation of the entire proof.
+
+\section{Divided reflection in a common language}\label{sec:lamps}
+
+We now remove every difference in vocabulary. To retain an obstruction to proof transfer we must rule out \emph{all} local derivations of the goal. This section uses the ordinary proof predicate of a classical effectively axiomatized theory $Y$ extending $\PA$ or interpreting its arithmetic in the usual manner. Proofs carry any necessary finite witnesses for axiom enumeration. For such a theory $V$, let $\Prf_V(p,n)$ assert that $p$ codes a $V$-proof of the sentence with code $n$. Put $\Prov_V(n)\equiv\exists p\,\Prf_V(p,n)$. For a sentence $F$ with code $\cod F$ write
+\[
+    \Box_Y F=\Prov_Y(\cod F),\qquad \Con(Y)=\neg\Box_Y\bot.
+\]
+We assume the usual arithmetization and derivability conditions throughout. An external assertion $Y\vdash F$ concerns an actual finite proof. An occurrence of $\Box_Y F$ inside a theory is an arithmetic formula.
+
+\begin{proposition}[A two-theory criterion]\label[proposition]{prop:two}
+Let $S\subseteq U$ be such theories with a common arithmetic. The following equivalence holds with an external quantifier over arithmetic sentences.
+\[
+  (\exists F)\ [U\vdash (F\land\neg\Box_S F)]
+                \quad\Longleftrightarrow\quad U\vdash\Con(S).
+\]
+\end{proposition}
+\begin{proof}
+The operation extending a contradiction proof establishes $S\vdash\Box_S\bot\to\Box_S F$. This gives the forward implication. For the converse, formalized L\"ob at $\bot$ gives $S\vdash\Box_S\Con(S)\to\Box_S\bot$ \cite{boolos}. Thus $F=\Con(S)$ suffices.
+\end{proof}
+
+This proposition makes no prediction about a preassigned sentence. Nor does it identify the text of a proof with the acceptability of that proof's premises. For example, if $U\vdash F$ but $S\nvdash F$, the finite computation checking a particular $U$-proof gives $S\vdash\Box_U F$. It follows that $S\nvdash\Box_U F\to F$.
+
+\subsection{Three instances of local reflection}
+Fix an increasing enumeration of candidate proof words by length, breaking ties lexicographically, and then enumerate the indices $1,2,3$ for each word. Use the diagonal lemma with a parameter to form $\Sigma_1$ sentences $E_i$ satisfying, provably in $Y$,
+\begin{equation}\label{eq:first}
+ E_i\ \longleftrightarrow\
+ \text{the least $(p,j)$ with $\Prf_Y(p,\cod{\neg E_j})$ exists and has $j=i$.}
+\end{equation}
+In detail, for a formula code $c$ with a free variable form the program searching for a proof of the negation of one of the three numeral instances of $c$. Its halting with output $i$ has a finite computation witness. Diagonalize in $c$ while retaining $i$ as parameter, and take the three numeral instances of the resulting formula. These choices must be uniform in the index of $Y$. The search has at most one first match. Put
+\begin{equation}\label{eq:rho}
+ H_i=\neg E_i,\qquad \rho_i=(\Box_Y H_i\to H_i).
+\end{equation}
+The term \emph{lamp} refers to the indicator of the event $E_i$. Participant $i$ has theory $Y+\rho_i$. The union of the premises available to the two participants other than $i$ gives $V_i$. The union of all three gives $U$. Thus
+\[
+       V_i=Y+\{\rho_j:j\ne i\},\qquad U=Y+\{\rho_1,\rho_2,\rho_3\}.
+\]
+
+\begin{theorem}[Separation by local reflection]\label{thm:lamp}
+For each $i$ the following derivabilities hold in $Y$.
+\begin{equation}\label{eq:lamp}
+    Y\vdash \rho_i\leftrightarrow H_i,\qquad
+    Y\vdash \bigwedge_{i=1}^{3}H_i\leftrightarrow\Con(Y).
+\end{equation}
+Consequently $U$ and $Z=Y+\Con(Y)$ are deductively equivalent. If $Y$ is consistent, then $V_i\nvdash\Con(Y)$ for every $i$. If $Y$ is arithmetically sound, then also $V_i\nvdash\neg\Con(Y)$ for every $i$.
+\end{theorem}
+\begin{proof}
+By \eqref{eq:first}, $Y$ proves $E_i\to\Box_Y H_i$. Thus $\rho_i$ excludes $E_i$ and conversely follows from $H_i$. A contradiction proof gives a proof of $H_1$ by explosion, so there is a first match, possibly of another index. Conversely, if $E_i$ holds, its finite witness yields $E_i\to\Box_Y E_i$ by formalized $\Sigma_1$ completeness. Combining the two proof codes gives $\Box_Y\bot$. All these implications are available in $Y$, proving \eqref{eq:lamp}.
+
+Externally, if any $H_i$ had a $Y$-proof, the actual first match and its finite record would give two contradictory $Y$-proofs. Consistency therefore implies $Y\nvdash H_i$ for each $i$. Hence $Y+E_i$ is consistent. By uniqueness of the first match it proves both other $H_j$, hence all the axioms of $V_i$. It also proves $\neg\Con(Y)$ by \eqref{eq:lamp}. A $V_i$-proof of $\Con(Y)$ would contradict this consistency.
+
+Under arithmetic soundness each $H_i$ is true. Adding these three arithmetic truths preserves arithmetic soundness by the deduction theorem. A refutation by any pair would contradict consistency of $U$.
+\end{proof}
+
+\begin{corollary}\label[corollary]{cor:inter}
+For every common sentence $F$ and every $i$,
+\begin{align}
+    Y\vdash F &\quad\Longleftrightarrow\quad (\forall j)\ V_j\vdash F, \label{eq:pairinter}\\
+    Y&\vdash\Con(V_i)\leftrightarrow\Con(Y). \label{eq:equi}
+\end{align}
+\end{corollary}
+\begin{proof}
+Since at most one $E_i$ holds, $Y$ proves the disjunction of the three pairwise conjunctions of the $H_i$. Convert the three proofs of $F$ to conditionals on these conjunctions and reason by cases. The converse is inclusion. For \eqref{eq:equi}, a contradiction proof in $V_i$ yields in $Y$ a proof of $E_j\lor E_k$ for the other two indices. Exclusivity gives a proof of $H_i$. This suffices for a first match, hence for a $Y$-contradiction. The reverse proof transformation is inclusion. Both transformations are formalizable in $Y$.
+\end{proof}
+
+\begin{remark}[Comparison with the finite example]\label[remark]{rem:quotient}
+For arithmetically sound $Y$, project the complete consistent extensions of $Y$ onto the truth values of $(\Con(Y),H_1,H_2,H_3)$. Exactly four tuples occur,
+\[
+    (1,1,1,1),\quad (0,0,1,1),\quad (0,1,0,1),\quad (0,1,1,0).
+\]
+Indeed $U$ and all three $Y+E_i$ are consistent and admit complete consistent extensions. Equation \eqref{eq:lamp} and exclusivity exclude any other tuple. A site restricted to Boolean combinations of $\Con(Y)$ and $H_i$ cannot express either other $H_j$ on this projection. Restoring the full language permits it to name both. The nonderivability in \cref{thm:lamp} survives that restoration. In contrast, in \cref{thm:triangle} even the two other views together do not determine $x_i$.
+\end{remark}
+
+\section{Implicit proofs and the joint consistency principle}\label{sec:implicit}
+
+We next restrict attention to goals provable by each site individually. The question of alternative derivations now concerns length. Throughout the remainder let $B=\ZFC$ with its usual interpretation of arithmetic. The foundation $T$ is $B$ or one of the one-sentence extensions in \cref{sec:strength}. This fixes a reference theory for measuring proof lengths. The family $S_1$ of \cref{def:extensions} plays no role in this choice.
+
+\subsection{Presentation and coding conventions}\label{sec:coding}
+Let $\mathcal K$ denote the data of the presentation. These comprise the proof calculus and encodings, the proof order and uniform diagonalization of \cref{sec:lamps}, the enumeration of clocked programs, the verifier implementation and the circuit compiler below. All data are fixed before the public checker $Q$ is chosen. We write $\Psi_T(\mathcal K)$ for the resulting sentence and suppress the parameter below. Conjecture~6.2 is relative to the chosen presentation. We neither quantify over presentations nor assume invariance under changes of coding.
+
+Require the maps constructing theory indices, sentence codes, proof predicates and verifier descriptions from the parameters to be primitive recursive, with their stated syntactic properties provable in $B$. In particular, two programs computing the same predicate may supply different codes for the public axiom. This distinction matters because the search in \eqref{eq:first} uses an order on proof words.
+
+Use a classical sequent calculus with cut, explicitly listed lines and references to earlier lines, polynomial-time syntactic checks for the rules and the axiom schemas of $B$, and binary notation for natural numbers. Use the ordinary definitional abbreviations of arithmetic in $B$. Use the same proof format for all the theories, with no padding. Require that one can construct a proof in $B$ of the result of a concrete computation of length $t$ in time polynomial in $t$ and the input length. One obtains such proofs by recording configurations and verifying successive transitions by the fixed transition rules, retaining earlier results by cut.
+
+A propositional formula is built from variables, negation and conjunction. Encode variable $n$ by $01^n0$, negation by prefix $10$ and conjunction by prefix $11$. Let $\Taut(a)$ say that $a$ is a valid formula code true under every assignment to its variables. Invalid encodings are rejected. Write $\TAUT$ for the language of tautologies. All lengths count bits, including the formula. The notation $\bar A$ denotes a numeral for the code of $A$.
+
+Encode each circuit by a topologically ordered list of records. Use three-bit tags $000$ through $110$, in order, for row input, column input, zero, one, negation, conjunction and output. First list $b\ge1$ row inputs and $b$ column inputs, most significant bit first, then the gates, then one output record per bit of the fixed cell alphabet. Each negation and output has one reference, each conjunction two. In record $j$ (starting at one), each reference uses $\lceil\log_2 j\rceil$ bits to name an earlier input or gate by its zero-based index. Reject invalid lists. There is no padding. Thus $s$ records, including every address wire and output, cost $O(s\log(s+2))$ bits.
+
+Let $Q$ range over descriptions of deterministic proof checkers $Q(A,p)$ with explicit polynomial clocks in $|A|+|p|$. Treat malformed program descriptions as rejecting checkers. No completeness condition is imposed in the public choice of $Q$. Set
+\begin{equation}\label{eq:Sound}
+       \Sound(Q)=\forall A,p\,(Q(A,p)=1\to\Taut(A)).
+\end{equation}
+For each $T,Q$ define
+\begin{equation}\label{eq:tower}
+    R=T+\Sound(Q),\qquad Y=R+\Con(R),\qquad Z=Y+\Con(Y).
+\end{equation}
+Construct $V_i,U$ by \eqref{eq:first}--\eqref{eq:rho} for this $Y$. Subscripts $T,Q$ are suppressed locally. A fixed program contributes a fixed sentence even if the foundation cannot prove it. In particular, $R$ can prove $\ta A$ from an accepting computation of $Q$ on $(A,p)$ at polynomial cost by recording the run and applying \eqref{eq:Sound}.
+
+Let $P_V(A,p)$ check that $p$ is a direct proof of $\ta A$ in $V$. Define
+\[
+       \ell_V(A)=\min\{|A|+|p|:P_V(A,p)=1\},
+\]
+with minimum of the empty set equal to infinity. Every actual tautology has a proof by exhaustive evaluation in every theory considered. This includes the weakest participant. Consistency is required for the converse direction.
+
+\begin{lemma}[Reflection for finite claims]\label[lemma]{lem:boolean}
+For each of these theories $V$,
+\[
+ B\vdash \Con(V)\ \to\
+   \forall a\,(\Prov_V(\cod{\Taut(\dot a)})\to\Taut(a)).
+\]
+Here a dot denotes the substitution of the numeral for the variable.
+\end{lemma}
+\begin{proof}
+If $a$ is malformed or has a falsifying assignment, a finite calculation produces a $V$-proof of $\neg\Taut(\bar a)$. The operation is formalizable in $B$. A proof of the opposite assertion would yield a contradiction. The argument concerns this decidable family of claims and uses no truth predicate for arbitrary sentences of $V$.
+\end{proof}
+
+\subsection{The certificate relation}
+We specialize the implicit proof construction $[P_R,P_Y]$ of \cite[Definition~3.1]{implicit}. A circuit $C$ with two explicit $b$-bit addresses as input specifies a cell of a $2^b$ by $2^b$ computation table for $P_Y$. Use a fixed one-tape implementation with a left boundary, a final return to the left cell and a stationary accepting state. An initial configuration contains the required goal $A$ and a delimited, otherwise arbitrary proof input. A finite format track enforces the layout of the initial row. Boundary violations, invalid symbols and illegal transitions are errors.
+
+Form $\Local_Y(A,C)$ by negating a Boolean formula witnessing an error. Its variables specify a test type, an address and the gate values needed for the constant number of evaluations of $C$ in that test. Gate constraints enforce correct evaluation. The tests verify the prescribed initial data, format, boundary, neighborhood transitions and final acceptance. For a malformed circuit the compiler fails. Checking format of $A$ itself is part of the encoded computation. Counting all address wires, the compiler uses time polynomial in $|A|+|C|$. Gate variables avoid expanding a circuit into a tree.
+
+Write $w=\langle C,\delta\rangle$, tagging each bit of $C$ by a leading one, terminating the first field with a zero and appending $\delta$. Define
+\begin{align}
+    J_{T,Q}(A,w)&=P_R(\Local_Y(A,C),\delta),\label{eq:J}\\
+    m&=|A|+|w|=|A|+2|C|+1+|\delta|.\label{eq:length}
+\end{align}
+The verifier rejects ill-formed inputs. The joint certificate is finite and can be checked by any observer. The next theorem concerns the justification of that check.
+
+\begin{lemma}[Local verification]\label[lemma]{lem:local}
+The following equivalence is formalizable in $B$:
+\[
+    \exists C\ \Taut(\Local_Y(A,C))
+      \quad\longleftrightarrow\quad
+    \exists p\ P_Y(A,p)=1 ,
+\]
+where the left side requires successful compilation. From an accepted certificate of length $m$ one can construct an $R$-proof of $\Box_Y\ta A$ of size polynomial in $m$ for fixed $T,Q$.
+\end{lemma}
+\begin{proof}
+For the forward implication evaluate gates in topological order, collect the cells into the table and read the candidate proof from its initial row. Validity of the local checks and induction on the row number establish that this is an accepting run. For the converse choose a large enough square to contain the given accepting computation, pad the terminal state and construct a circuit by literal lookup. There is no bound here on the size of this latter circuit relative to $A$.
+
+For the length assertion use the forward implication with the given circuit as a parameter. Its formal proof reasons over addresses by induction and is fixed independently of the circuit. Specializing it requires numerals for $A,C$ and a proof of the syntax computation producing the local formula. These have polynomial size by the compiler bound and coding conventions. Append $\delta$ and use cut. The resulting proof includes no expansion of the computation table.
+\end{proof}
+
+\begin{theorem}[Soundness of the joint verifier]\label{thm:checker}
+For fixed $T,Q$,
+\begin{equation}\label{eq:Jcons}
+          B\vdash\Sound(J_{T,Q})\leftrightarrow\Con(Y).
+\end{equation}
+Every tautology has a $J_{T,Q}$-certificate. There exists a polynomial $p$ such that $\ell_U(A)\le p(m+2)$ whenever $J_{T,Q}(A,w)=1$. If $Y$ is consistent, $U$ proves the soundness of this checker and no pair $V_i$ does.
+\end{theorem}
+\begin{proof}
+Argue first in $B$. Consistency of $Y$ entails consistency of $R$. By \cref{lem:boolean}, acceptance of $\delta$ then implies the truth of the local formula. Apply \cref{lem:local} and another instance of \cref{lem:boolean} for $Y$. Conversely, a $Y$-contradiction gives a $Y$-proof of the tautology claim for a fixed false formula. Its accepting computation yields a literal circuit and true local formula. By exhaustive evaluation $R$ proves that formula's tautologicity, giving a false acceptance by $J$. The same construction from an exhaustive proof of a true tautology gives completeness.
+
+By \cref{lem:local}, $R$ already has a short proof that a $Y$-proof exists. Apply \cref{lem:boolean} in $Z$ using its extra axiom. By \cref{thm:lamp}, $U$ proves that extra axiom by a fixed proof, so substitution by cut gives the asserted polynomial bound. The last assertion follows from \eqref{eq:Jcons} and \cref{thm:lamp}.
+\end{proof}
+
+\section{The Hamilton Khaki Field Murph Conjecture}\label{sec:conj}
+
+Fix the presentation of \cref{sec:coding}. For each $T,Q$, construct $R$ and $Y$ by \eqref{eq:tower}, the theories $V_i$ and $U$ by \eqref{eq:first}--\eqref{eq:rho} and the verifier $J_{T,Q}$ by \eqref{eq:J}. The checker $Q$ contributes a soundness axiom to the common premises. The derived checker $J_{T,Q}$ receives no such axiom. Its soundness is the conclusion of a derivation in $U$.
+
+Define the following functions on $\TAUT$.
+\begin{equation}\label{eq:functions}
+ L_2(A)=\min_{i\in\tri}\ell_{V_i}(A),\qquad
+ L_3(A)=\min_{w:J_{T,Q}(A,w)=1} (|A|+|w|).
+\end{equation}
+The subscript on $L_3$ refers to the grounds sufficient to justify the certificate uniformly. It does not count its verifiers. By \cref{thm:checker}, $\ell_U\poly L_3$, where $f\poly g$ means that a single positive integer $k$ satisfies $f(A)\le(g(A)+2)^k$ for all $A\in\TAUT$. The shift absorbs fixed multiplicative and additive constants.
+
+\begin{definition}[Simultaneous gap]\label[definition]{def:gap}
+Let $D_{T,Q}$ denote the arithmetical sentence
+\begin{equation}\label{eq:D}
+\begin{aligned}
+ \forall k\ge1\ \exists A,w\quad
+    &\Taut(A)\land J_{T,Q}(A,w)=1\\
+    &{}\land\ \forall i\in\tri\ \forall p\
+       \bigl(P_{V_i}(A,p)=1\to |A|+|p|>(|A|+|w|+2)^k\bigr).
+\end{aligned}
+\end{equation}
+\end{definition}
+
+For each $k,A,w$ the last line reduces to a finite search. Taking the shortest certificate in one direction and using $L_3(A)\le |A|+|w|$ in the other gives
+\begin{equation}\label{eq:abbrev}
+             D_{T,Q}\quad\Longleftrightarrow\quad L_2\npoly L_3.
+\end{equation}
+The quantifier on $i$ follows both existential quantifiers. A lower bound against each pair on a different family of formulas does not suffice.
+
+For comparison, let $M=Y+\rho_1$ and use ordinary direct proofs in $M$ and $U$. Inclusion in $V_2$ gives $L_2\poly\ell_M$, and \cref{thm:checker} gives $\ell_U\poly L_3$. By transitivity,
+\[
+   D_{T,Q}\ \Longrightarrow\ \ell_M\npoly\ell_U .
+\]
+This consequence allows every alternative proof in $M$, regardless of search time. It uses only the length clause. A separation of $M$ from $U$ alone leaves open the other pairs and the cost of a joint certificate.
+
+\begin{conjecture}[Hamilton Khaki Field Murph Conjecture]\label[conjecture]{conj:core}
+Let $B=\ZFC$. For the fixed presentation $\mathcal K$, the following sentence $\Psi_T$ holds in the standard natural numbers at $T=B$.
+\begin{equation}\label{eq:psi}
+ \Psi_T\ \equiv\ \forall Q\,
+ \bigl(\Sound(Q)\to
+       [D_{T,Q}\land\Prov_{U_{T,Q}}(\cod{D_{T,Q}})]\bigr).
+\end{equation}
+\end{conjecture}
+
+We use \emph{Murph Conjecture} as the short form. The code in \eqref{eq:psi} is obtained by syntactic specialization to $T,Q$. For each sound $Q$ there must exist one $U_{T,Q}$-proof of the universal sentence $D_{T,Q}$. The proof may depend on $Q$. Proving each fixed exponent separately would leave this requirement open. No single $U_{T,Q}$ is required to establish \eqref{eq:psi}.
+
+The order of quantifiers differs from the motivating question. In \eqref{eq:escape} the \emph{same} $B$ must escape every admissible extension. In \eqref{eq:psi} the hard tautology may depend on $Q$ and $k$. Indeed, for any fixed tautology there exists a sound checker accepting that formula alone with an empty proof. The conjecture concerns the performance of each fixed checker across a family of goals. It makes no assertion that a humanly inexpressible proposition exists.
+
+\begin{proposition}\label[proposition]{prop:weak}
+Let $G_{T,Q}$ be \eqref{eq:D} with the pair comparison replaced by $\ell_Y(A)>(m+2)^k$. Let $\Phi_T$ replace $D$ by $G$ and $U$ by $Z$ in \eqref{eq:psi}. Then $B$ proves $\Psi_T\to\Phi_T$. Moreover, for each fixed $T,Q$, $\ell_Y$ is polynomially equivalent to $\max_i\ell_{V_i}$ on tautologies.
+\end{proposition}
+\begin{proof}
+Inclusion sends a $Y$-proof to each $V_i$ at polynomial cost. Thus a polynomial bound on $\ell_Y$ by $L_3$ implies one on $L_2$, and formalizing this argument gives $D\to G$. A $U$-proof transfers to $Z$ by \cref{thm:lamp}. In the other length direction the deduction and case argument of \eqref{eq:pairinter} uses three proofs of the same sentence with polynomial overhead. A fixed number of extra premises can be discharged line by line, retaining earlier lines by cut. This bounds $\ell_Y$ by a polynomial in the maximum of the three lengths.
+\end{proof}
+
+A refutation of the universal length clause needs only one sound $Q$ and one exponent that bounds some pair's proof on every accepted true goal. The minimizing pair may vary with the goal. A second possible refutation leaves the length clause intact and shows that $U_{T,Q}$ lacks the required proof for some sound $Q$.
+
+\section{Consequences for consistency and proof complexity}\label{sec:consequences}
+
+\begin{theorem}[Internal lower bound]\label{thm:barrier}
+For fixed $T,Q$, write $D=D_{T,Q}$. Then
+\begin{equation}\label{eq:explosion}
+  B\vdash D\to\Con(V_i),\qquad B\vdash D\to\Con(Y).
+\end{equation}
+A consistent pair cannot prove $D$. If $U$ is consistent and proves $D$, no pair refutes $D$. Furthermore
+\begin{equation}\label{eq:equivD}
+       U\vdash D\quad\Longleftrightarrow\quad
+       Y\vdash (D\leftrightarrow\Con(Y)).
+\end{equation}
+\end{theorem}
+\begin{proof}
+A fixed contradiction proof $d$ in $V_i$ can be extended by explosion to any Boolean goal. For a constant $c$ depending on the length of $d$ and a fixed positive exponent $r$, this gives
+\[
+     \ell_{V_i}(A)\le (|A|+c+2)^r\le (|A|+2)^{(c+1)r}.
+\]
+For the second inequality use $c+1\le 2^c$. Since $|A|\le m$, this excludes a witness in \eqref{eq:D} for $k=(c+1)r$. The proof manipulation and the bounds are available in $B$. Inclusion gives the assertion for $Y$. Apply G\"odel's second incompleteness theorem to $V_i$, and use $V_i\subseteq U$ for the assertion about refutation. Finally $U$ is equivalent to $Y+\Con(Y)$, so the deduction theorem and \eqref{eq:explosion} give \eqref{eq:equivD}.
+\end{proof}
+
+\begin{theorem}[Complexity consequence]\label{thm:complexity}
+For any fixed $T$ under consideration, the assertion $\forall Q\,(\Sound(Q)\to D_{T,Q})$ implies that no length-optimal propositional proof system exists. In particular it implies $\NP\ne\coNP$ and $\PP\ne\NP$. These implications are formalizable in $B$.
+\end{theorem}
+\begin{proof}
+A length-optimal proof system is a sound complete polynomial-time verifier simulating every such verifier in proof length with polynomial overhead \cite{cookreck,kp}. Choose a hypothetical optimal system as $Q$. By \cref{thm:barrier}, $D_{T,Q}$ gives $\Con(Y)$, so $J_{T,Q}$ is sound by \cref{thm:checker}. It is complete and polynomial-time. Optimality gives $Q$-proofs of size polynomial in the joint certificate length. Recording the accepting run of $Q$ and applying $\Sound(Q)$ gives a direct proof in $R$, hence in every pair, with polynomial overhead. This contradicts \eqref{eq:D}.
+
+If $\NP=\coNP$, then $\TAUT\in\NP$. The resulting witness relation gives a system polynomially bounded in $|A|$, hence length-optimal as every verifier counts the goal. Finally, $\PP=\NP$ implies $\NP=\coNP$ by closure under complement. The argument uses only proof manipulations, the elementary properties of clocked computations and the standard completeness results for Boolean satisfiability \cite{cook}.
+\end{proof}
+
+In particular $\PP=\NP$ would refute \cref{conj:core} directly. Take $Q$ to decide $\TAUT$ and ignore its proof input. One such public choice is enough. The construction under the universal length hypothesis also gives a recursive jump operator on clocked proof systems. Map $Q$ to the tagged union of $Q$ and $J_{T,Q}$. The output includes $Q$, whereas simulation in the reverse direction contradicts the argument above. This direction requires no converse from nonoptimality to the existence of such an operator \cite{khaniki,egidy}.
+
+To pass to the transducer convention of \cite[Section~2]{egidy}, map any transducer code $F$ to a clocked checker accepting $(A,\langle x,\tau\rangle)$ exactly when $\tau$ is a valid complete run of $F(x)$ with output $A$. Checking the trace requires no clock for $F$. If $F$ is a polynomial-time proof system, its traces have polynomial size and the checker and $F$ simulate one another in length. After the tagged union, return $A$ on accepted inputs and a fixed tautology otherwise. This gives a transducer with polynomially equivalent proof lengths. The map on codes is total and effective.
+
+\begin{proposition}[A change of checker]\label[proposition]{prop:next}
+The base proves $\Psi_T\to\Con(T)$. If $\Psi_T$ holds, then for every sound $Q$ the theory $U_{T,Q}$ is consistent, proves $D_{T,Q}$ and cannot prove $\Psi_T$. No pair proves or refutes $D_{T,Q}$.
+\end{proposition}
+\begin{proof}
+Use the checker rejecting all inputs and apply \eqref{eq:explosion} for the first assertion. Fix a sound $Q$. Define $Q'$ to accept tagged $Q$-proofs and, under a second tag, a fixed false formula given a $Y_{T,Q}$-contradiction proof. Its code gives
+\[
+   B\vdash\Sound(Q')\leftrightarrow
+             \bigl(\Sound(Q)\land\Con(Y_{T,Q})\bigr).
+\]
+By \eqref{eq:explosion} the right side holds. Then $R_{T,Q'}$ proves the axioms of $Z_{T,Q}$, including $\Con(R_{T,Q})$ by inclusion of $R_{T,Q}$ in $Y_{T,Q}$. Apply the gap for $Q'$ to obtain $\Con(R_{T,Q'})$ and translate proofs to obtain $\Con(Z_{T,Q})$. The required proof of $D_{T,Q}$ is part of $\Psi_T$. Now apply \cref{thm:barrier}. Finally $Z_{T,Q}$ already proves $\Sound(Q')$, so within it the same reasoning gives $\Psi_T\to\Con(Z_{T,Q})$. The second incompleteness theorem excludes a proof of $\Psi_T$ there and hence in $U_{T,Q}$.
+\end{proof}
+
+In particular, if $B$ is consistent, then $B\nvdash\Psi_B$ by \cref{prop:next} and the second incompleteness theorem. This conclusion concerns affirmative provability in the specified base. It leaves the possibility of a refutation in $B$ open.
+
+\section{Totality extensions and deductive strength}\label{sec:strength}
+
+The choice of checker already lets the public add information beyond $B$. For any fixed $\Pi^0_1$ sentence $\pi$ with a primitive recursive matrix, use a checker that accepts a fixed false formula only on a counterexample and a verified computation record. Then $B\vdash\Sound(Q_\pi)\leftrightarrow\pi$. By \eqref{eq:explosion} it follows that
+\[
+              B\vdash\Psi_B\to(\pi\to\Con(B+\pi)).
+\]
+The usual formulation of $\PP\ne\NP$ has an additional quantifier. For each clocked polynomial-time candidate for $\SAT$, there must exist an input on which its answer is wrong. This motivates an explicit strengthening.
+
+Let $\mathsf{Halt}(e,x,t)$ assert that the ordinary program of index $e$ halts on input $x$ by time $t$. Put
+\[
+  \Tot(e)=\forall x\,\exists t\,\mathsf{Halt}(e,x,t),
+  \qquad B_e=B+\Tot(\bar e).
+\]
+All theories, checkers and fixed points are constructed anew for $B_e$. An axiom is recognized by syntax. A verifier never has to determine whether a supplied totality assertion holds.
+
+\begin{conjecture}[Robust Murph Conjecture]\label[conjecture]{conj:robust}
+The following arithmetical sentence is true:
+\begin{equation}\label{eq:omega}
+            \Om=\Psi_B\ \land\ \forall e\,(\Tot(e)\to\Psi_{B_e}).
+\end{equation}
+\end{conjecture}
+
+The base clause is retained to avoid identifying two distinct presentations. The extra quantifier ranges over one true totality sentence at a time. It does not supply the participants with an oracle.
+
+\begin{theorem}[Relative deductive strength]\label{thm:strength}
+For each fixed $\Pi^0_2$ sentence $\eta$ given by a primitive recursive matrix,
+\begin{equation}\label{eq:strength}
+          B\vdash\Om\to(\eta\to\Con(B+\eta)).
+\end{equation}
+In particular, writing $\theta$ for $\PP\ne\NP$,
+\begin{equation}\label{eq:theta}
+ B\vdash\Om\to\theta,\qquad B\vdash\Om\to\Con(B+\theta).
+\end{equation}
+If $B+\theta$ is consistent, $B\nvdash\theta\to\Om$. If $B+\Om$ is consistent, $B+\theta$ decides neither $\Om$ nor its negation.
+\end{theorem}
+\begin{proof}
+For $\eta=\forall x\,\exists y\,M(x,y)$ choose the program $e_\eta$ which, on input $x$, tests successive $y$ and halts on success. Then $B$ proves $\eta\leftrightarrow\Tot(\overline{e_\eta})$. Under $\Om$ and $\eta$ the corresponding instance of \eqref{eq:omega} gives $\Psi_{B_{e_\eta}}$, hence $\Con(B_{e_\eta})$ by \cref{prop:next}. Replacing each use of $\eta$ by its fixed derivation from the totality assertion transforms a contradiction in $B+\eta$ into one in $B_{e_\eta}$. The construction is primitive recursive, and the argument proves \eqref{eq:strength} in $B$.
+
+By \cref{thm:complexity} the base clause yields $\theta$. To see explicitly that \eqref{eq:strength} applies, enumerate all polynomially clocked candidates for $\SAT$. On input $x$, search for a string on which candidate $x$ disagrees with exhaustive satisfiability testing, including rejection of malformed strings. Totality of this program is equivalent over $B$ to $\theta$ by NP-completeness of $\SAT$. This gives \eqref{eq:theta}.
+
+If $B+\theta$ proved $\Om$, it would prove its own consistency, contradicting the second incompleteness theorem under the indicated consistency assumption. Consistency of $B+\Om$ implies consistency of $B+\theta$ by the first implication in \eqref{eq:theta}. It also precludes a $B+\theta$-proof of $\neg\Om$.
+\end{proof}
+
+Thus the nonconverse is a comparison of implications over a specified foundation. The additional totality clause supplies the comparison. We have neither proved consistency of $B+\Om$ nor obtained the same nonconverse for $\Psi_B$. No ranking of the effort required to discover a proof follows. In particular, consistency of $B+\theta$ implies consistency of $B+\theta+\neg\Om$.
+
+\subsection{Individual instances and the universal assertion}
+
+\begin{proposition}\label[proposition]{prop:hier}
+The sentence $\Psi_T$ has a uniform $\Pi^0_2$ presentation, and $\Om$ has a $\Pi^0_3$ presentation.
+\end{proposition}
+\begin{proof}
+For every $q,k$, a witness may either exhibit unsoundness of $Q_q$ or supply both a gap witness at exponent $k+1$ and a proof of the entire $D_{T,Q_q}$ in the appropriate joint theory. A counterexample to soundness contains a verified accepting run and a malformed formula or falsifying assignment. The remaining checks are finite, including enumeration of every pair proof up to the specified bound. Clocked universal simulation and computation of the requisite sentence codes are primitive recursive. Denote the combined test by $K(T,q,k,w)$. Then $\Psi_T$ is equivalent to $\forall q,k\,\exists w\,K(T,q,k,w)$. The universal extension clause is equivalent to
+\[
+   \forall e,q,k\ \exists x,w\ \forall t\
+       (\neg\mathsf{Halt}(e,x,t)\lor K(B_e,q,k,w)).
+\]
+A divergent input suffices when $e$ is not total. For total $e$ the second disjunct is forced. The base clause can be combined with this presentation.
+\end{proof}
+
+\begin{theorem}\label{thm:star}
+Assume $B$ is arithmetically sound and let $B^*=B+\Th_{\Pi^0_2}(\N)$. Then $B^*\nvdash\Om$. If $\Om$ is true, $B^*$ proves $\Psi_B$ and each standard instance $\Tot(\bar e)\to\Psi_{B_e}$. If $\Om$ is false, $B^*$ refutes it.
+\end{theorem}
+\begin{proof}
+A proof in $B^*$ uses finitely many extra axioms. Combine them into a true $\Pi^0_2$ sentence $\eta$, taking a tautology if none are used. Arithmetic soundness implies consistency of $B+\eta$. By \cref{thm:strength}, a proof of $\Om$ there would yield its own consistency statement. The second incompleteness theorem is applied only to the effective theory $B+\eta$.
+
+If $\Om$ holds, the base clause and every $\Psi_{B_e}$ for total $e$ are true $\Pi^0_2$ sentences. For a non-total program the divergence of one particular input is a true $\Pi^0_1$ fact. Either case suffices to prove the specified implication. Finally a false $\Pi^0_2$ clause has a particular input with no successful witness, a true $\Pi^0_1$ fact. A failure at a total program also uses its true totality sentence. These facts are available in $B^*$.
+\end{proof}
+
+\begin{corollary}\label[corollary]{cor:tot}
+If $\Om$ holds, the index set $\{e:\N\models\Psi_{B_e}\}$ equals the set of total program indices. In particular the index set is $\Pi^0_2$-complete under many-one reductions.
+\end{corollary}
+\begin{proof}
+The forward inclusion needs no conjecture. If $e$ diverges on input $x$, choose the checker accepting a fixed false formula only on a valid finite halting trace of $e(x)$. It is sound, but its soundness contradicts the totality axiom of $B_e$. Thus the corresponding $R$ is inconsistent and \eqref{eq:explosion} precludes the gap. The opposite inclusion follows from \eqref{eq:omega}. Completeness follows by the usual witness-search reduction with a further input parameter \cite{marks}.
+\end{proof}
+
+\section{Two related equivalences}\label{sec:nearby}
+
+Replacing certificate length by formula length, or requiring an algorithm to produce a proof, changes the problem. These modifications isolate the distinction between the existence of short proofs and their effective construction.
+
+\begin{theorem}\label{thm:equiv}
+Assume arithmetic soundness of $B$ and set $T=B$.
+\begin{enumerate}
+\item $\NP=\coNP$ if and only if for some sound $Q$ and polynomial $p$ one has $L_2(A)\le p(|A|+2)$ for every tautology $A$.
+\item $\PP=\NP$ if and only if for some sound $Q$ there is a deterministic polynomial-time algorithm on all inputs that, given a tautology $A$ alone, returns a pair index $i$ and a direct $V_i$-proof of $\ta A$.
+\end{enumerate}
+\end{theorem}
+\begin{proof}
+For each sound $Q$, arithmetic soundness passes from $B$ to $R$, $Y$ and the pairs by their construction. If $\NP=\coNP$, choose a polynomial-size witness system for $\TAUT$ as $Q$ and record its accepting computations in $R$. Conversely, short pair proofs are polynomial-size witnesses for $\TAUT$ because a verifier can read the pair index and check the supplied proof. Soundness excludes false positives. Apply $\coNP$-completeness of $\TAUT$.
+
+If $\PP=\NP$, take a polynomial-time decider for $\TAUT$ as $Q$. On acceptance write the computation proof, instantiate \eqref{eq:Sound} and choose a fixed pair. This construction takes polynomial time. On rejection return failure. Conversely run the promised algorithm and verify the proposed proof. It decides $\TAUT$ by soundness and completeness. Negation then decides $\SAT$ in polynomial time.
+\end{proof}
+
+The bound in \eqref{eq:D} refers instead to joint certificate length, which may be much greater than formula length. Even a fast translation given a certificate would leave the search for that certificate unresolved.
+
+\section{Scope of the Lean development}\label{sec:lean}
+
+The accompanying Lean~4 development separates the representation of a conjecture from any proof of it. Its declarations use the standard distribution, version 4.19.0. The file names below refer to modules in the namespace \texttt{Formality}. The open statements are definitions of propositions. No axiom asserting either conjecture is introduced.
+
+\emph{Semantics and derivations.} \texttt{Expression} checks the obstruction in \cref{prop:def} and the exact intersection in \cref{ex:bits}. \texttt{Extensions} checks the least closure in \cref{def:extensions}, \cref{prop:extensions} and the factorization through $q$. Its inputs include the starting family and construction rules. \texttt{Transfer} defines trees indexed by sites and their formula types, and verifies soundness and replay. \texttt{Witness} constructs the transmitted proof in \cref{ex:bits} and proves both impossibility of its faithful replay and existence of the local alternative. \texttt{Triangle} and \texttt{Protocol} prove \cref{thm:triangle,prop:noport,prop:return}, including the two three-message derivations. These constructions use no arithmetic proof-theory assumptions.
+
+\emph{Reflection.} \texttt{Lamps} checks the separation given ordered searches, the fixed-point and finite-witness laws, a provability operation and an external enumeration satisfying stated conditions. A four-world instance realizes the abstract assumptions. The module does not construct a diagonal sentence for a formalized $\ZFC$.
+
+\emph{Length and syntax.} \texttt{Gap} proves the equivalence with failure of a polynomial match, composition of length bounds and the exclusion of a fixed contradiction under an explosion bound. \texttt{Syntax} constructs a first-order syntax tree for \eqref{eq:D} in a small many-sorted language and proves that under every assignment it denotes the specified gap. \texttt{Conjecture} checks the implications to nonoptimality and absence of a tautology decider in a supplied enumeration under explicit hypotheses on that enumeration, the local compiler, finite claims and proof transformations.
+
+\texttt{Murph} derives the single-participant consequence of the gap under the inclusion and conversion bounds above. \texttt{Budget} gives the equivalent polynomial budget test. Under completeness of the single-participant system it also proves the formulation with a missed deadline and a later finite budget that suffices.
+
+\emph{Deductive strength.} \texttt{Strength} verifies the deductions leading to the nonconverse and the finite-support argument in an abstract calculus. The inputs include the relevant instance of the second incompleteness theorem, the representation of the sentence by a totality assertion and the stated base-theory implications.
+
+In particular, the Lean propositions are parameterized by presentations. A concrete development of the proof coding for $B$, correctness and polynomial overhead of the table compiler, the translation of the gap syntax into arithmetic and the machine characterization of the complexity classes are outstanding formalization tasks. The repository lists the hypotheses used at each of these stages.
+
+\appendix
+\section{Observation of a derivation}\label{sec:records}
+
+The relation between deduction and evidence can be treated in the semantic framework of \cref{sec:semantics}. Let $W$ now consist of physical histories, $r:W\to E$ be the accessible record and $H$ the event that a specified proof was checked. An observer can use a predicate on $E$ to represent $H$ exactly if $H$ is constant on the fibers of $r$. Necessity follows by substitution. For sufficiency use the predicate that every history with the given record lies in $H$. This criterion concerns existence of a predicate and imposes no computability requirement.
+
+A receiver may record the exact bytes of a success message. If a successful verification and a display test can yield the same bytes, the record cannot establish which event occurred. Even when a protocol excludes display tests, verifying that the foreign system accepted a proof and deriving its conclusion by local principles are distinct operations by \cref{prop:replay}. These facts apply equally to a surviving trace of an interrupted write. The conclusion about empirical evidence depends on the histories allowed by the protocol.
+
+\begin{proposition}[Finite query obstruction]
+No verifier with point access to an arbitrary binary stream, even with an untrusted auxiliary certificate, can be both sound for the all-zero property and accept the zero stream in a terminating run.
+\end{proposition}
+\begin{proof}
+Fix an accepting run and its certificate. Choose a coordinate greater than every queried coordinate, and make the stream one from that point onward. All replies on the run are unchanged. Induction on the query transcript, including adaptive queries, gives the same acceptance on a nonzero stream.
+\end{proof}
+
+The restriction to point access matters. A finite description of a particular stream may support a proof about all its coordinates. Likewise, a system with a primitive operation deciding the all-zero property would have a different interface. The finite arithmetic conjecture grants no such operation. The module \texttt{Records} checks the factorization criterion and the query obstruction.
+
+For a probabilistic version of the distinction, let $\mathcal F\subseteq\mathcal G$ be two $\sigma$-fields and $q=\Pr(A\mid\mathcal G)$. Then
+\[
+  \Pr(A\mid\mathcal F\vee\sigma(q))=q\quad\text{almost surely}
+\]
+by the tower property. Yet the original evidence can affect a later update. Let a fair bit be read by one of two uniformly chosen instruments. Independently of that choice and the bit, each instrument copies the bit with probability $4/5$, otherwise reporting a fresh fair bit. The two modes and fresh bits are independent. Either positive report gives posterior $9/10$. If a later audit shows that the first instrument was in random mode, a positive report from it gives $1/2$, while one from the other still gives $9/10$. If only the original posterior was retained, each instrument remains equally likely after the audit and the posterior is $7/10$. The two histories therefore agree on the reported update and disagree on the conditional update after further evidence. The repository contains exact finite calculations for this example.
+
+\begin{thebibliography}{99}
+\bibitem{abramsky} S. Abramsky and A. Brandenburger,
+\ur{https://arxiv.org/abs/1102.0264}{The sheaf-theoretic structure of non-locality and contextuality},
+\emph{New J. Phys.} \textbf{13} (2011), 113036.
+
+\bibitem{boolos} G. Boolos,
+\emph{The Logic of Provability}, Cambridge University Press, Cambridge, 1993.
+
+\bibitem{cook} S. Cook,
+\ur{https://www.claymath.org/wp-content/uploads/2022/06/pvsnp.pdf}{The P versus NP problem}, Clay Mathematics Institute, Millennium Prize Problems, official problem description.
+
+\bibitem{cookreck} S. A. Cook and R. A. Reckhow,
+\ur{https://doi.org/10.2307/2273702}{The relative efficiency of propositional proof systems},
+\emph{J. Symbolic Logic} \textbf{44} (1979), 36--50.
+
+\bibitem{egidy} F. Egidy,
+\ur{https://doi.org/10.4230/LIPIcs.ICALP.2026.88}{Recursive jump operators and optimal proof systems},
+\emph{Proc. ICALP 2026}, LIPIcs \textbf{374} (2026), 88:1--88:19.
+
+\bibitem{goedel} K. G\"odel,
+\ur{https://doi.org/10.1007/BF01700692}{\"Uber formal unentscheidbare S\"atze der Principia Mathematica und verwandter Systeme I},
+\emph{Monatsh. Math. Phys.} \textbf{38} (1931), 173--198.
+
+\bibitem{goguen} J. A. Goguen and R. M. Burstall,
+\ur{https://doi.org/10.1145/147508.147524}{Institutions: Abstract model theory for specification and programming},
+\emph{J. ACM} \textbf{39} (1992), 95--146.
+
+\bibitem{halpern} J. Y. Halpern and Y. Moses,
+\ur{https://www.cs.cornell.edu/home/halpern/papers/common_knowledge.pdf}{Knowledge and common knowledge in a distributed environment},
+\emph{J. ACM} \textbf{37} (1990), 549--587.
+
+\bibitem{heule} M. J. H. Heule, O. Kullmann and V. W. Marek,
+\ur{https://arxiv.org/abs/1605.00723}{Solving and verifying the Boolean Pythagorean triples problem via Cube-and-Conquer},
+\emph{Theory and Applications of Satisfiability Testing -- SAT 2016}, LNCS \textbf{9710}, Springer, 2016, 228--245.
+
+\bibitem{hubert} T. Hubert et al.,
+\ur{https://doi.org/10.1038/s41586-025-09833-y}{Olympiad-level formal mathematical reasoning with reinforcement learning},
+\emph{Nature} \textbf{651} (2026), 607--613.
+
+\bibitem{khaniki} E. Khaniki,
+\ur{https://ieee-focs.org/FOCS-2024-Papers/pdfs/FOCS2024-1oojWxXs5YAKfs3z3lBRMF/167400a573/167400a573.pdf}{Jump operators, interactive proofs and proof complexity generators},
+\emph{Proc. 65th IEEE Symposium on Foundations of Computer Science}, 2024.
+
+\bibitem{implicit} J. Kraj\'i\v cek,
+\ur{https://doi.org/10.2178/jsl/1082418532}{Implicit proofs},
+\emph{J. Symbolic Logic} \textbf{69} (2004), 387--397.
+
+\bibitem{kp} J. Kraj\'i\v cek and P. Pudl\'ak,
+\ur{https://users.math.cas.cz/~pudlak/propositional.pdf}{Propositional proof systems, the consistency of first order theories and the complexity of computations},
+\emph{J. Symbolic Logic} \textbf{54} (1989), 1063--1079.
+
+\bibitem{marks} A. Marks,
+\ur{https://math.berkeley.edu/~marks/notes/computability_notes_v1.pdf}{Computability theory}, lecture notes, 2024, Proposition 17.4.
+
+\bibitem{pudlak} P. Pudl\'ak,
+\ur{https://doi.org/10.1017/bsl.2017.32}{Incompleteness in the finite domain}, \emph{Bull. Symbolic Logic} \textbf{23} (2017), 405--441.
+\end{thebibliography}
+\end{document}

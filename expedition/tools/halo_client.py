@@ -45,8 +45,59 @@ REGION_BASE_URLS: dict[str, str] = {
 DEFAULT_KEY_FILE = Path.home() / "Documents" / "aletheia" / "setup" / "chabi" / "halo.txt"
 DEFAULT_PROMO_BUDGET_USD = 500.0
 DEFAULT_PROMO_BUDGET_MICROS = 500_000_000
+DEFAULT_UNIT_RATE_MICROS = 2500
 MAX_EVENTS_PER_REQUEST = 50
 DEFAULT_MAX_EVENTS_PER_SEC = 5.0
+
+_USAGE_MODALITY_SPECS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("message", ("message",)),
+    ("tool", ("tool",)),
+    ("agent", ("agent",)),
+    ("function", ("function",)),
+    ("reasoning", ("reasoning",)),
+    ("artifact_image", ("artifact", "image")),
+    ("artifact_video", ("artifact", "video")),
+    ("artifact_website", ("artifact", "website")),
+)
+
+
+def _extract_modality_counts(data: dict[str, Any], *, status: int) -> dict[str, int]:
+    """Extract non-negative event counts across all White Circle usage modalities."""
+    artifact_root = data.get("artifact")
+    if artifact_root is not None and not isinstance(artifact_root, dict):
+        raise HaloAPIError(
+            status,
+            f"Malformed GET /api/usage payload: invalid 'artifact' container ({type(artifact_root).__name__}).",
+        )
+    counts: dict[str, int] = {}
+    for flat_key, path in _USAGE_MODALITY_SPECS:
+        node: Any = data
+        for seg in path:
+            if node is None:
+                node = None
+                break
+            if not isinstance(node, dict):
+                raise HaloAPIError(
+                    status,
+                    f"Malformed GET /api/usage payload: invalid container for '{flat_key}'.",
+                )
+            node = node.get(seg)
+        if node is None:
+            counts[flat_key] = 0
+            continue
+        if not isinstance(node, dict):
+            raise HaloAPIError(
+                status,
+                f"Malformed GET /api/usage payload: modality '{flat_key}' must be an object.",
+            )
+        raw_count = node.get("count", 0)
+        if isinstance(raw_count, bool) or not isinstance(raw_count, int) or raw_count < 0:
+            raise HaloAPIError(
+                status,
+                f"Malformed GET /api/usage payload: invalid '{flat_key}.count' value ({type(raw_count).__name__}).",
+            )
+        counts[flat_key] = raw_count
+    return counts
 
 # Prefix regex used strictly for defensive redaction (matches real keys >= 10 chars,
 # never touches placeholder strings like `wc-...` in documentation).
@@ -553,9 +604,12 @@ class HaloClient:
         self,
         *,
         budget_usd: float = DEFAULT_PROMO_BUDGET_USD,
+        unit_rate_micros: int = DEFAULT_UNIT_RATE_MICROS,
         period: int = 30,
     ) -> tuple[int, dict[str, Any], float]:
-        """Compute exact integer micro-USD spent vs remaining promo credit pool (fail-closed on malformed payloads)."""
+        """Compute dual-metered API-billed micros and notional event-rate burn vs promo credit pool."""
+        if isinstance(unit_rate_micros, bool) or not isinstance(unit_rate_micros, int) or unit_rate_micros < 0:
+            raise ValueError(f"unit_rate_micros must be a non-negative integer, got {unit_rate_micros!r}")
         status, data, elapsed_ms = self.usage(period=period)
         budget_micros = int(round(float(budget_usd) * 1_000_000))
         if not isinstance(data, dict) or "total_micros" not in data:
@@ -569,8 +623,24 @@ class HaloClient:
                 status,
                 f"Malformed GET /api/usage payload: invalid 'total_micros' value ({type(raw_total).__name__}).",
             )
+        modality_counts = _extract_modality_counts(data, status=status)
+        total_events = sum(modality_counts.values())
         spent_micros = raw_total
         remaining_micros = budget_micros - spent_micros
+        notional_spent_micros = total_events * unit_rate_micros
+        notional_remaining_micros = max(0, budget_micros - notional_spent_micros)
+        notional_spent_usd = round(notional_spent_micros / 1_000_000.0, 6)
+        notional_remaining_usd = round(notional_remaining_micros / 1_000_000.0, 6)
+        utilization_pct = round((notional_spent_micros * 100.0) / budget_micros, 4) if budget_micros > 0 else 0.0
+        promo_zero_billing_detected = bool(total_events > 0 and spent_micros == 0)
+        accounting_warning = (
+            f"PROMO_ZERO_BILLING_DETECTED: GET /api/usage reports total_micros=0 across {total_events} live events; "
+            f"API-billed remaining_usd stays at ${round(remaining_micros / 1_000_000.0, 2):.2f}, while notional "
+            f"event-metered burn at ${unit_rate_micros / 1_000_000.0:.4f}/event is ${notional_spent_usd:.4f} "
+            f"(notional remaining ${notional_remaining_usd:.4f}, {utilization_pct:.2f}% utilized)."
+            if promo_zero_billing_detected
+            else None
+        )
         summary = {
             "budget_usd": round(budget_micros / 1_000_000.0, 6),
             "budget_micros": budget_micros,
@@ -578,10 +648,21 @@ class HaloClient:
             "spent_usd": round(spent_micros / 1_000_000.0, 6),
             "remaining_micros": remaining_micros,
             "remaining_usd": round(remaining_micros / 1_000_000.0, 6),
+            "total_events": total_events,
+            "modality_counts": modality_counts,
+            "unit_rate_micros_default": unit_rate_micros,
+            "notional_spent_micros": notional_spent_micros,
+            "notional_spent_usd": notional_spent_usd,
+            "notional_remaining_micros": notional_remaining_micros,
+            "notional_remaining_usd": notional_remaining_usd,
+            "utilization_pct": utilization_pct,
+            "promo_zero_billing_detected": promo_zero_billing_detected,
+            "accounting_warning": accounting_warning,
             "usage_report": data,
             "accounting_note": (
-                "White Circle GET /api/usage reports billed total_micros across modalities; "
-                "promotional grant ceiling ($500.00 = 500,000,000 micros) is tracked against total_micros."
+                "Dual-metered accounting: White Circle GET /api/usage reports API-billed total_micros (preserved in "
+                "spent_micros/remaining_micros) and per-modality event counts; notional event-metered burn uses "
+                "$0.0025/event (2500 micros/event) across all modalities so promo zero-billed traffic never masquerades as $0 spent."
             ),
         }
         return status, summary, elapsed_ms
@@ -756,11 +837,21 @@ class HaloClient:
                 "budget_micros": credit["budget_micros"],
                 "spent_micros": credit["spent_micros"],
                 "remaining_micros": credit["remaining_micros"],
+                "total_events": credit["total_events"],
+                "modality_counts": credit["modality_counts"],
+                "unit_rate_micros_default": credit["unit_rate_micros_default"],
+                "notional_spent_micros": credit["notional_spent_micros"],
+                "notional_spent_usd": credit["notional_spent_usd"],
+                "notional_remaining_micros": credit["notional_remaining_micros"],
+                "notional_remaining_usd": credit["notional_remaining_usd"],
+                "utilization_pct": credit["utilization_pct"],
+                "promo_zero_billing_detected": credit["promo_zero_billing_detected"],
+                "accounting_warning": credit["accounting_warning"],
                 "window_from": credit["usage_report"].get("from"),
                 "window_to": credit["usage_report"].get("to"),
-                "message_count": (credit["usage_report"].get("message") or {}).get("count", 0),
-                "tool_count": (credit["usage_report"].get("tool") or {}).get("count", 0),
-                "artifact_image_count": ((credit["usage_report"].get("artifact") or {}).get("image") or {}).get("count", 0),
+                "message_count": credit["modality_counts"]["message"],
+                "tool_count": credit["modality_counts"]["tool"],
+                "artifact_image_count": credit["modality_counts"]["artifact_image"],
             },
             "policies_summary": [
                 {
@@ -982,9 +1073,19 @@ def run_selftest() -> dict[str, Any]:
             "utf-8-sig byte BOM read, mode 0o600 verified, symlink rejected via O_NOFOLLOW",
         )
 
-    # 9. R6 P1-2 + P2-4: In-memory api_key bypasses chabi/halo.txt & credit_summary fails closed on malformed total_micros
+    # 9. R6 P1-2 + P2-4: In-memory api_key bypasses chabi/halo.txt & credit_summary fails closed on malformed payloads
     inmem_client = HaloClient(api_key="wc-fake-inmem-selftest-0001", key_source="env:WHITECIRCLE_API_KEY")
-    bad_payloads: list[Any] = [{}, {"total_micros": None}, {"total_micros": True}, {"total_micros": -1}, {"total_micros": "12"}, []]
+    bad_payloads: list[Any] = [
+        {},
+        {"total_micros": None},
+        {"total_micros": True},
+        {"total_micros": -1},
+        {"total_micros": "12"},
+        {"total_micros": 0, "message": "bad"},
+        {"total_micros": 0, "message": {"count": -1}},
+        {"total_micros": 0, "artifact": []},
+        [],
+    ]
     bad_rejected = 0
     for bad_p in bad_payloads:
         inmem_client.usage = lambda *, period=30, from_date=None, to_date=None, _p=bad_p: (200, _p, 1.0)  # type: ignore[method-assign]
@@ -992,7 +1093,11 @@ def run_selftest() -> dict[str, Any]:
             inmem_client.credit_summary()
         except HaloAPIError:
             bad_rejected += 1
-    inmem_client.usage = lambda *, period=30, from_date=None, to_date=None: (200, {"total_micros": 125_000}, 1.0)  # type: ignore[method-assign]
+    billed_payload = {
+        "total_micros": 125_000,
+        "message": {"cost_micros": 125_000, "count": 50},
+    }
+    inmem_client.usage = lambda *, period=30, from_date=None, to_date=None: (200, billed_payload, 1.0)  # type: ignore[method-assign]
     ok_st, ok_sum, _ = inmem_client.credit_summary()
     _rec(
         "inmem_key_and_credit_summary_failclosed",
@@ -1001,8 +1106,79 @@ def run_selftest() -> dict[str, Any]:
         and bad_rejected == len(bad_payloads)
         and ok_st == 200
         and ok_sum["spent_micros"] == 125_000
-        and ok_sum["remaining_micros"] == 499_875_000,
-        f"bad_rejected={bad_rejected}/{len(bad_payloads)}, key_source={inmem_client.key_source}",
+        and ok_sum["remaining_micros"] == 499_875_000
+        and ok_sum["total_events"] == 50
+        and ok_sum["notional_spent_micros"] == 125_000
+        and ok_sum["notional_remaining_usd"] == 499.875
+        and ok_sum["promo_zero_billing_detected"] is False
+        and ok_sum["accounting_warning"] is None,
+        f"bad_rejected={bad_rejected}/{len(bad_payloads)}, billed_spent={ok_sum['spent_micros']}, promo_flag={ok_sum['promo_zero_billing_detected']}",
+    )
+
+    # 10. SOP-26 Dual-metered notional accounting detects promo zero-billing across modalities
+    promo_payload = {
+        "from": "2026-11-12",
+        "to": "2026-12-11",
+        "total_micros": 0,
+        "message": {"cost_micros": 0, "count": 15_095},
+        "tool": {"cost_micros": 0, "count": 0},
+        "agent": {"cost_micros": 0, "count": 0},
+        "function": {"cost_micros": 0, "count": 0},
+        "reasoning": {"cost_micros": 0, "count": 0},
+        "artifact": {
+            "image": {"cost_micros": 0, "count": 0},
+            "video": {"cost_micros": 0, "count": 0},
+            "website": {"cost_micros": 0, "count": 0},
+        },
+    }
+    inmem_client.usage = lambda *, period=30, from_date=None, to_date=None: (200, promo_payload, 1.0)  # type: ignore[method-assign]
+    promo_st, promo_sum, _ = inmem_client.credit_summary()
+    multi_payload = {
+        "total_micros": 0,
+        "message": {"cost_micros": 0, "count": 200_000},
+        "tool": {"cost_micros": 0, "count": 1},
+        "agent": {"cost_micros": 0, "count": 2},
+        "function": {"cost_micros": 0, "count": 3},
+        "reasoning": {"cost_micros": 0, "count": 4},
+        "artifact": {
+            "image": {"cost_micros": 0, "count": 5},
+            "video": {"cost_micros": 0, "count": 6},
+            "website": {"cost_micros": 0, "count": 7},
+        },
+    }
+    inmem_client.usage = lambda *, period=30, from_date=None, to_date=None: (200, multi_payload, 1.0)  # type: ignore[method-assign]
+    _, multi_sum, _ = inmem_client.credit_summary()
+    expected_promo_counts = {
+        "message": 15_095,
+        "tool": 0,
+        "agent": 0,
+        "function": 0,
+        "reasoning": 0,
+        "artifact_image": 0,
+        "artifact_video": 0,
+        "artifact_website": 0,
+    }
+    _rec(
+        "dual_metered_promo_zero_billing",
+        promo_st == 200
+        and promo_sum["spent_micros"] == 0
+        and promo_sum["remaining_micros"] == 500_000_000
+        and promo_sum["total_events"] == 15_095
+        and promo_sum["modality_counts"] == expected_promo_counts
+        and promo_sum["unit_rate_micros_default"] == 2500
+        and promo_sum["notional_spent_micros"] == 37_737_500
+        and promo_sum["notional_spent_usd"] == 37.7375
+        and promo_sum["notional_remaining_micros"] == 462_262_500
+        and promo_sum["notional_remaining_usd"] == 462.2625
+        and promo_sum["utilization_pct"] == 7.5475
+        and promo_sum["promo_zero_billing_detected"] is True
+        and isinstance(promo_sum["accounting_warning"], str)
+        and "PROMO_ZERO_BILLING_DETECTED" in promo_sum["accounting_warning"]
+        and multi_sum["total_events"] == 200_028
+        and multi_sum["notional_remaining_micros"] == 0
+        and multi_sum["notional_remaining_usd"] == 0.0
+        and multi_sum["utilization_pct"] == 100.014,
+        f"promo_events={promo_sum['total_events']}, notional_usd={promo_sum['notional_spent_usd']}, rem_usd={promo_sum['notional_remaining_usd']}, util={promo_sum['utilization_pct']}%, clamped_rem={multi_sum['notional_remaining_usd']}",
     )
 
     # 10. R7 P1-2: Strict secret-domain isolation — LLM| Meta keys rejected fail-closed with 0 HTTP calls

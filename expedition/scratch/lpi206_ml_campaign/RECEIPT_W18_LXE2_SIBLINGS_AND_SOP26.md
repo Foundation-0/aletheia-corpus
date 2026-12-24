@@ -1,0 +1,15 @@
+# W18-LXE2 receipt — targeted audit; remaining work open
+- Five new shallow clones; source targets q4x/qfnx/HyperQwen/m5x/dsx/volta/playbook; targeted only, not full-repo audits.
+- q4x: Q8_0 group 32; INT4 group 128 low nibble first; 4-ratio fp16-scale GPTQ clip search.
+- qfnx: T16 Hadamard-128; k2=10 late down vs 8 otherwise; expert activation Hessian shrinkage.
+- HyperQwen: symmetric GPTQ group 128; external int32 pack; Apache-2.0, not MIT/CC0 import.
+- m5x: E2M1 unpack, top-10/512 routing, Metal kernels dispatch by token count.
+- dsx: Q2_0 64/18B, PTQ1_0 128/28B; multiple GGUF tiers; component license provenance matters.
+- volta: 32-row native lane transform, CB3 6-bit pairs and 2/3/4-bit expert tiers.
+- Inbound proposals: quant clipping and allocation controls; kernels shape dispatch; qwen/glimmer matched expert-aware tests; weft format conversion.
+- Metadata: dsx 15 branches/10 PRs, HyperQwen 47/0; all enumerated, branch/PR diffs not fully audited. dsx-metal unlicensed: no import.
+- Outbound QUEUED_FOR_PI_SIGNOFF: q4x reproduced advanced-index Cholesky retry bug; qfnx cache stale-input risk pending end-to-end reproduction.
+- SOP-26: unlimited paginated author graph, receipt coverage gate and CLI fail-closed; live lxe 301 expected / 301 fetched / 301 unique.
+- 3× R4 PASS test SHA-256: `221847bdc5f0e93be188419c23fd7004266dd85f0f0a33f98a47882c184dc09b`.
+- Plugin strict validation PASS; rules/AGENTS.md 23981 B; SHA-256 `26fa694ef90e90fe483bbdf4e13a7345ff8992e19814e5ac74a5f6796d13cedc`.
+- No model/hardware benchmarks, complete branch review, or upstream submissions; LPI-219 remains ALIVE.

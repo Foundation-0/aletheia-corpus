@@ -1,0 +1,13 @@
+# RECEIPT W20 PAPER3 FINAL POLISH (title + abstract only; body untouched)
+- Lead title: Every Denoiser Is a Scan Cycle: Synchronous Control, Fluid Relaminarisation and Bare-Metal Diffusion
+- Abstract: 244 words, verbatim in paper.md and ALPHAXIV_PAPER3_META.json; no N1-2/N2-2 codes, no BibTeX keys, no em dashes, British spelling.
+- TITLE_OPTIONS.md: 6 distinct options with rationales; Option 1 is the lead title.
+- Rebuilt paper.tex (md_to_tex.py), paper_print.html, paper.pdf, cover.jpg (build_pdf.py); KaTeX 336 expressions, 0 errors.
+- SHA-256 paper.md 665acc97103857326f94d6ef389f2a44042c470e85ad49be9d3a84c2d50699e2
+- SHA-256 paper.pdf 7a20ea2459325ab98aedffb9be50c720b55aeb4cfafdf99580cf5cc70220a4dd
+- SHA-256 paper.tex 3d459d96dc87a0cc1391cf44c30a575f42835bf1fd356067262d7238fb0b7e2e
+- SHA-256 ALPHAXIV_PAPER3_META.json a0dae4db1a8daa015a70081b54f652167e4f64588b0de597b762d358aa12be6c
+- PDF: 15 pages, all non-empty; lead title on page 1 matches meta JSON.
+- PyMuPDF: 0 em dashes, 0 internal campaign IDs, 0 /home/ paths, 0 KaTeX/LaTeX errors (body gate labels N1-1..N2-3 retained as verified).
+- verify_apros_gate.py --dupes exit 0 across all 10 staged files (19 paragraph-length warnings only, pre-existing style).
+- HARD STOP: not published; awaiting Raz review before any AlphaXiv/arXiv push.

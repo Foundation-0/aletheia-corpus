@@ -1,0 +1,10 @@
+# Round S6 Wave 3 Status Receipt (`@definition-root`, Metadata-Only)
+
+- **Date / Commit:** 2026-12-21 | `[REDACTED_SECRET:private_org_ref]@main` `afab1f3fc0aecfc3c6451d3ede3bd019a418ec5c` (`PR #3`, `alpoge.md`, and `PEELING_AND_FRONTIERS.md` / PR `#6` untouched; zero overlap with `@orda-aska`).
+- **Lean 4.36.0 (`Definition/S6Parent/P3Join.lean` & `Definition/S6Parent.lean`):** Pure-`Init` (`0` sorry), **20 new theorems (`20/20` zero `Classical.choice`: `5 [] + 14 [propext] + 1 [propext, Quot.sound]`) -> 322/322 audited decls** (`62 []`, `134 [propext]`, `25 [propext, Quot.sound]`, `101 [propext, Classical.choice, Quot.sound]`).
+- **Build & Fresh Kernel Replay:** `lake build` `1.971s` (`0` errors, `0` warnings); `leanchecker --fresh` `P3Join` `52.91s`, `Definition` `98.21s`, `Check` `79.89s` (all `RC=0`); APROS `0F/0W`; `0` em/en dashes; `0` leaks.
+- **Exact Verifier (`verify_s6_wave3_p3join.py`, `0600`):** `8,171` exact checks PASS (`~0.027s/mode`, `0` fails/floats/complex/asserts/em/en dashes), 3-mode R4 stdout SHA-256 `028eeae84438b2b7056141f3d01801ce4db814ee3ecad4532aa66986d961c1fc`.
+- **Live Verge (`def_lean_iso_s6w3` auto-cleaned):**
+  - `M3`: `509` decls, `K = 320,862 -> 313,406`, **`Delta_K = 7,456` (`2.324%`, ratio `1.023790`, new record)**, `accepted = 64` (`max_rounds`), `rejected_kernel = 0`, `rejected_di1 = 0`, **`DI-1 = ADMITTED`** (`1,448` checked; JSON `26caa15da7a2...`).
+  - `M9`: `proof_constants = 1,442`, **`certified_reductions = 121`**, **`became_axiom_free = 59`** (`P1:25, P1X:58, P2:31, P4:7`), `kernel_rejected = 0`, `mismatches = 0` (`1,002` covered; JSON `95581facc2e9...`).
+- **Scope & Handoff:** Strictly algebraic/structural formalization (directed 3-stage relay, `P3JoinCore.vanish`, estimate-vs-divisor `K` wall, covariant `rho^2 <= 1`, finite-pool `15/35/525` vs moving-prime `p > m`, decoupled `2^l` log-vs-poly rate gate, `AdelicCarrierInterface`/`AdamsSurvivalSlot` for Wave 4; `0/6` new conjecture proofs by us). Private report (`0600`): `[REDACTED_SECRET:private_org_ref]/VERGE_S6_WAVE3_DEFROOT.md`.

@@ -1,0 +1,11 @@
+# Finisher for `Foundation-0/continuum` PR (`feat/trace-one-gram-moment-envelope`)
+
+`/tmp` space has been freed (`5.9 GiB` available, `EDQUOT` resolved).
+Your prior run ALREADY created `/tmp/continuum-pr-gram-envelope` on branch `feat/trace-one-gram-moment-envelope` (off `origin/main` `0a660aa`) and wrote `studies/trace-one-gram-moment-envelope/lean/{lakefile.toml, lean-toolchain, TraceOneGram.lean, Envelope.lean}` (pure `Init`, `0 sorry`).
+
+Complete the remaining steps cleanly without redoing finished work:
+1. Build and verify `studies/trace-one-gram-moment-envelope/lean/` (`lake build` + `#print axioms` check + `leanchecker --fresh` if available, `rc=0`, `0 sorry`, `0 axioms []` or standard only).
+2. Add the clean `README.md`, `REPORT.md` (covering Sections 6-8 of `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi290_why_peel_push/c3_maxwell_continuum/SOP27_WHY_PEEL_MAXWELL_CONTINUUM.md` — trace-one 3x3 Gram diagram `(E, F) = (e_2, e_3)`, `det(3S-I) = 27F - 9E + 2`, sharp cubic envelope `max(0, 1-3r^2-2r^3) <= 27F <= 1-3r^2+2r^3`, singular segment `2/9 <= E <= 1/3`, tetrahedral `5/1/3`, 5-charge `24/24/18`), and a self-contained exact 3-mode R4 verifier `verify_trace_one_gram_envelope.py` (`-I -B`, `-I -O -B`, `-I -B -W error`, bit-identical stdout, zero bare `assert`s, negative tamper controls).
+3. Run `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/math0_blog_writeups/audit_hygiene.py` on ALL added/edited files -> `ok=True` (`dash=0`, `home=[]`, `id=[]`, `priv=[]`). Verify zero `__pycache__` and do NOT commit `.lake/` build artifacts (check `.gitignore`!).
+4. Commit cleanly, push `feat/trace-one-gram-moment-envelope` to `origin`, open a clean `apros`-audited PR on `Foundation-0/continuum` via `gh pr create`, and remove `/tmp/continuum-pr-gram-envelope` via `git -C [REDACTED_SECRET:unix_home_path]/Projects/continuum worktree remove /tmp/continuum-pr-gram-envelope` (or `--force` after confirming clean push!).
+5. Write `<=20` line receipt `RECEIPT_PR_CONTINUUM.md` in `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi291_push_and_braids/` with PR URL, commit SHA, Lean build/axiom output, R4 stdout SHA-256, and hygiene check.

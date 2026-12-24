@@ -1,0 +1,1 @@
+Superseded byte-identical duplicate (`sha256:4581d5e2547005552394a8e72681a34ccc0538bd385428038be902f8798f5eae`) reconciled under `SUBQ-CORPUS-4M-02` (Cycle 49) — canonical receipt: `FINDINGS_ASTRA_B40_KRAWCZYK_OPTIFAB_DEC12.md`.

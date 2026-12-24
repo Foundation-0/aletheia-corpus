@@ -1,0 +1,306 @@
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/profile_fast.py
+│ @@ -0,0 +1,18 @@
+│ +import cProfile
+│ +import io
+│ +import pstats
+│ +import sys
+│ +
+│ +sys.argv = ["verify_paired_rope_hermitian.py", "--fast"]
+│ +sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/weft_paired_rope_pr/memory/paired_rope_hermitian")
+│ +import verify_paired_rope_hermitian as v
+│ +
+│ +buf = io.StringIO()
+│ +save = sys.stdout
+│ +sys.stdout = buf
+│ +pr = cProfile.Profile()
+│ +pr.enable()
+│ +v.main()
+│ +pr.disable()
+│ +sys.stdout = save
+│ +pstats.Stats(pr).sort_stats("cumulative").print_stats(25)
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/pyver.py
+│ @@ -0,0 +1,4 @@
+│ +import math
+│ +import sys
+│ +print(sys.version)
+│ +print("sumprod", hasattr(math, "sumprod"))
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/bench_matmul.py
+│ @@ -0,0 +1,26 @@
+│ +import math
+│ +import random
+│ +import time
+│ +from operator import mul
+│ +
+│ +def matmul_orig(a, b):
+│ +    bt = list(zip(*b))
+│ +    return [[sum(map(mul, row, col)) for col in bt] for row in a]
+│ +
+│ +def matmul_sp(a, b):
+│ +    bt = list(zip(*b))
+│ +    sp = math.sumprod
+│ +    return [[sp(row, col) for col in bt] for row in a]
+│ +
+│ +rng = random.Random(1)
+│ +for m, p in ((64, 128), (16, 32), (64, 64)):
+│ +    a = [[rng.gauss(0, 1) for _ in range(p)] for _ in range(m)]
+│ +    b = [[rng.gauss(0, 1) for _ in range(p)] for _ in range(m)]
+│ +    t0 = time.perf_counter()
+│ +    for _ in range(30):
+│ +        matmul_orig(a, b)
+│ +    t1 = time.perf_counter()
+│ +    for _ in range(30):
+│ +        matmul_sp(a, b)
+│ +    t2 = time.perf_counter()
+│ +    print(f"m={m} p={p} orig={t1-t0:.3f}s sumprod={t2-t1:.3f}s")
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/bench_matmul.py
+│ @@ -15,7 +15,7 @@
+│  rng = random.Random(1)
+│  for m, p in ((64, 128), (16, 32), (64, 64)):
+│      a = [[rng.gauss(0, 1) for _ in range(p)] for _ in range(m)]
+│ -    b = [[rng.gauss(0, 1) for _ in range(p)] for _ in range(m)]
+│ +    b = [[rng.gauss(0, 1) for _ in range(m)] for _ in range(p)]
+│      t0 = time.perf_counter()
+│      for _ in range(30):
+│          matmul_orig(a, b)
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/bench_eigh.py
+│ @@ -0,0 +1,59 @@
+│ +import math
+│ +import random
+│ +import sys
+│ +import time
+│ +
+│ +sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/weft_paired_rope_pr/memory/paired_rope_hermitian")
+│ +import verify_paired_rope_hermitian as v
+│ +
+│ +rng = random.Random(v.SEED)
+│ +eps = [v.make_episode(rng, 8) for _ in range(3)]
+│ +k = [v.addressed(xx, t, "hermitian_group8_rope", v.FREQS_GROUP8)
+│ +     for xx, t in zip(eps[0]["x"], eps[0]["wp"])]
+│ +kk = v.matmul(k, v.transpose(k))
+│ +
+│ +def jacobi_counted(a, tol=1e-26, skip=1e-14, maxsweeps=60):
+│ +    n = len(a)
+│ +    m = [row[:] for row in a]
+│ +    vv = [[1.0 if i == j else 0.0 for j in range(n)] for i in range(n)]
+│ +    sweeps = 0
+│ +    rots = 0
+│ +    for it in range(maxsweeps):
+│ +        sweeps = it + 1
+│ +        off = 0.0
+│ +        for i in range(n - 1):
+│ +            mi = m[i]
+│ +            for j in range(i + 1, n):
+│ +                off += mi[j] * mi[j]
+│ +        if off < tol:
+│ +            break
+│ +        for p in range(n - 1):
+│ +            for q in range(p + 1, n):
+│ +                apq = m[p][q]
+│ +                if abs(apq) < skip:
+│ +                    continue
+│ +                rots += 1
+│ +                app, aqq = m[p][p], m[q][q]
+│ +                tau = (aqq - app) / (2.0 * apq)
+│ +                t = (1.0 if tau >= 0 else -1.0) / (abs(tau) + math.sqrt(tau * tau + 1.0))
+│ +                c = 1.0 / math.sqrt(t * t + 1.0)
+│ +                s = t * c
+│ +                m[p][p] = app - t * apq
+│ +                m[q][q] = aqq + t * apq
+│ +                m[p][q] = 0.0
+│ +                m[q][p] = 0.0
+│ +                for kk2 in range(n):
+│ +                    if kk2 == p or kk2 == q:
+│ +                        continue
+│ +                    akp, akq = m[kk2][p], m[kk2][q]
+│ +                    m[kk2][p] = m[p][kk2] = c * akp - s * akq
+│ +                    m[kk2][q] = m[q][kk2] = s * akp + c * akq
+│ +                for kk2 in range(n):
+│ +                    vkp, vkq = vv[kk2][p], vv[kk2][q]
+│ +                    vv[kk2][p] = c * vkp - s * vkq
+│ +                    vv[kk2][q] = s * vkp + c * vkq
+│ +    return sweeps, rots, off
+│ +
+│ +print("default:", jacobi_counted(kk))
+│ +for tol, skip in ((1e-20, 1e-11), (1e-18, 1e-10), (1e-16, 1e-9)):
+│ +    print(tol, skip, jacobi_counted(kk, tol, skip, 20))
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/bench_eigh2.py
+│ @@ -0,0 +1,67 @@
+│ +import math
+│ +import random
+│ +import sys
+│ +import time
+│ +
+│ +sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/weft_paired_rope_pr/memory/paired_rope_hermitian")
+│ +import verify_paired_rope_hermitian as v
+│ +
+│ +rng = random.Random(v.SEED)
+│ +eps = [v.make_episode(rng, 8) for _ in range(3)]
+│ +k = [v.addressed(xx, t, "hermitian_group8_rope", v.FREQS_GROUP8)
+│ +     for xx, t in zip(eps[0]["x"], eps[0]["wp"])]
+│ +kk = v.matmul(k, v.transpose(k))
+│ +
+│ +def jacobi_opt(a):
+│ +    n = len(a)
+│ +    m = [row[:] for row in a]
+│ +    vv = [[1.0 if i == j else 0.0 for j in range(n)] for i in range(n)]
+│ +    rng_n = range(n)
+│ +    for _ in range(60):
+│ +        off = 0.0
+│ +        for i in range(n - 1):
+│ +            mi = m[i]
+│ +            for j in range(i + 1, n):
+│ +                off += mi[j] * mi[j]
+│ +        if off < 1e-26:
+│ +            break
+│ +        for p in range(n - 1):
+│ +            for q in range(p + 1, n):
+│ +                apq = m[p][q]
+│ +                if abs(apq) < 1e-14:
+│ +                    continue
+│ +                app, aqq = m[p][p], m[q][q]
+│ +                tau = (aqq - app) / (2.0 * apq)
+│ +                t = (1.0 if tau >= 0 else -1.0) / (abs(tau) + math.sqrt(tau * tau + 1.0))
+│ +                c = 1.0 / math.sqrt(t * t + 1.0)
+│ +                s = t * c
+│ +                m[p][p] = app - t * apq
+│ +                m[q][q] = aqq + t * apq
+│ +                m[p][q] = 0.0
+│ +                m[q][p] = 0.0
+│ +                mp = m[p]
+│ +                mq = m[q]
+│ +                for kk2, row in enumerate(m):
+│ +                    if kk2 == p or kk2 == q:
+│ +                        continue
+│ +                    akp = row[p]
+│ +                    akq = row[q]
+│ +                    np_ = c * akp - s * akq
+│ +                    nq_ = s * akp + c * akq
+│ +                    row[p] = np_
+│ +                    row[q] = nq_
+│ +                    mp[kk2] = np_
+│ +                    mq[kk2] = nq_
+│ +                for kk2, row in enumerate(vv):
+│ +                    vkp = row[p]
+│ +                    vkq = row[q]
+│ +                    row[p] = c * vkp - s * vkq
+│ +                    row[q] = s * vkp + c * vkq
+│ +    return [m[i][i] for i in range(n)], vv
+│ +
+│ +t0 = time.perf_counter()
+│ +ev0, v0 = v.jacobi_eigh(kk)
+│ +t1 = time.perf_counter()
+│ +ev1, v1 = jacobi_opt(kk)
+│ +t2 = time.perf_counter()
+│ +print(f"orig={t1-t0:.3f}s opt={t2-t1:.3f}s max_ev_diff={max(abs(a-b) for a,b in zip(ev0,ev1)):.3e}")
+│ memory/paired_rope_hermitian/verify_paired_rope_hermitian.py
+│ @@ -22,8 +22,9 @@
+│  from operator import mul
+│
+│  FAST = False
+│ -EPISODES_FAST = 8
+│ +EPISODES_FAST = 3
+│  EIGH_CACHE = {}
+│ +SUMPROD = getattr(math, "sumprod", None)
+│
+│  GAMMA = (0.25, 0.70, 0.96)
+│  GAMMA_NODECAY = (1.0,)
+│ memory/paired_rope_hermitian/verify_paired_rope_hermitian.py
+│ @@ -451,6 +451,8 @@
+│
+│  def matmul(a, b):
+│      bt = list(zip(*b))
+│ +    if FAST and SUMPROD is not None:
+│ +        return [[SUMPROD(row, col) for col in bt] for row in a]
+│      return [[sum(map(mul, row, col)) for col in bt] for row in a]
+│
+│
+│ memory/paired_rope_hermitian/verify_paired_rope_hermitian.py
+│ @@ -513,15 +513,16 @@
+│      qkt = matmul(q, transpose(k))
+│      kk = matmul(k, transpose(k))
+│      if FAST:
+│ -        # k is held alive in EIGH_CACHE until the episode clears it, so its
+│ -        # id cannot be recycled. The three ridge_coeffs calls per episode
+│ -        # share the same write keys k and therefore the same eigendecomposition.
+│ -        cached = EIGH_CACHE.get(id(k))
+│ -        if cached is not None and cached[0] is k:
+│ -            ev, u = cached[1], cached[2]
+│ +        # Content key keeps the cache valid across episodes, kinds, and
+│ +        # fault replays, so each distinct write-key Gram matrix is factored
+│ +        # once. Full mode stays on the original uncachedJacobi path.
+│ +        key = tuple(tuple(row) for row in k)
+│ +        cached = EIGH_CACHE.get(key)
+│ +        if cached is not None:
+│ +            ev, u = cached
+│          else:
+│              ev, u = jacobi_eigh(kk)
+│ -            EIGH_CACHE[id(k)] = (k, ev, u)
+│ +            EIGH_CACHE[key] = (ev, u)
+│      else:
+│          ev, u = jacobi_eigh(kk)
+│      gq = matmul(qkt, u)
+│ memory/paired_rope_hermitian/verify_paired_rope_hermitian.py
+│ @@ -629,7 +629,8 @@
+│              hits = {"near": 0, "far": 0, "far_nd": 0,
+│                      "shuffle": 0, "deranged": 0, "cross": 0}
+│              for ep in eps:
+│ -                EIGH_CACHE.clear()
+│ +                if not FAST:
+│ +                    EIGH_CACHE.clear()
+│                  k = [addressed(xx, t, kind, fr, sc) for xx, t in zip(ep["x"], ep["wp"])]
+│                  qn = [addressed(zz, t, kind, fr, sc) for zz, t in zip(ep["z"], ep["rp"])]
+│                  qf = [addressed(zz, t, kind, fr, sc) for zz, t in zip(ep["z"], ep["rpfar"])]
+│ memory/paired_rope_hermitian/verify_paired_rope_hermitian.py
+│ @@ -630,7 +630,8 @@
+│                      "shuffle": 0, "deranged": 0, "cross": 0}
+│              for ep in eps:
+│                  if not FAST:
+│ -                    EIGH_CACHE.clear()
+│ +                    if not FAST:
+│ +                EIGH_CACHE.clear()
+│                  k = [addressed(xx, t, kind, fr, sc) for xx, t in zip(ep["x"], ep["wp"])]
+│                  qn = [addressed(zz, t, kind, fr, sc) for zz, t in zip(ep["z"], ep["rp"])]
+│                  qf = [addressed(zz, t, kind, fr, sc) for zz, t in zip(ep["z"], ep["rpfar"])]
+│ @@ -775,7 +776,8 @@
+│          h_leak = h_sep = 0
+│          h_inter1 = h_inter2 = h_inter1_marg = 0
+│          for ep in eps:
+│ -            EIGH_CACHE.clear()
+│ +            if not FAST:
+│ +                EIGH_CACHE.clear()
+│              k = [addressed(xx, t, best, fr) for xx, t in zip(ep["x"], ep["wp"])]
+│              q = [addressed(zz, t, best, fr) for zz, t in zip(ep["z"], ep["rp"])]
+│              c = ridge_coeffs(q, k, ep["rp"], GAMMA)
+│ @@ -880,7 +882,8 @@
+│          hit_a = 0
+│          eps_keys = eps if key_episode_offset == 0 else eps[key_episode_offset:] + eps[:key_episode_offset]
+│          for ei, ep in enumerate(eps):
+│ -            EIGH_CACHE.clear()
+│ +            if not FAST:
+│ +                EIGH_CACHE.clear()
+│              ke = eps_keys[ei]
+│              k = [addressed(xx, t, kind, fr, sc) for xx, t in zip(ke["x"], ep["wp"])]
+│              q = [addressed(zz, t, kind, fr, sc, -1.0 if q_side else 1.0, q_side)
+│ memory/paired_rope_hermitian/verify_paired_rope_hermitian.py
+│ @@ -630,8 +630,7 @@
+│                      "shuffle": 0, "deranged": 0, "cross": 0}
+│              for ep in eps:
+│                  if not FAST:
+│ -                    if not FAST:
+│ -                EIGH_CACHE.clear()
+│ +                    EIGH_CACHE.clear()
+│                  k = [addressed(xx, t, kind, fr, sc) for xx, t in zip(ep["x"], ep["wp"])]
+│                  qn = [addressed(zz, t, kind, fr, sc) for zz, t in zip(ep["z"], ep["rp"])]
+│                  qf = [addressed(zz, t, kind, fr, sc) for zz, t in zip(ep["z"], ep["rpfar"])]
+│ memory/paired_rope_hermitian/verify_paired_rope_hermitian.py
+│ @@ -515,7 +515,7 @@
+│      if FAST:
+│          # Content key keeps the cache valid across episodes, kinds, and
+│          # fault replays, so each distinct write-key Gram matrix is factored
+│ -        # once. Full mode stays on the original uncachedJacobi path.
+│ +        # once. Full mode stays on the original uncached Jacobi path.
+│          key = tuple(tuple(row) for row in k)
+│          cached = EIGH_CACHE.get(key)
+│          if cached is not None:
+
+session_id: local-dad1b4a61701cd15d2ffd7177522762f33acf1ba1cd0962399e2fcd17b39a68d

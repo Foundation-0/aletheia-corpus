@@ -1,0 +1,23 @@
+# LPI-161 Strike #2A: Pure Math & Heritage False-Bedrock Resurrections (#2, #13, #15)
+
+## Mission
+Execute rigorous exact-Q verification + Lean 4 formalization / proof assessment for three ranked False-Bedrock Resurrections from `LPI-160`:
+- **FB-02 (Tropical Farkas in Z_5):** `cartography/PI_IDEAS_LEDGER.md:L613` (`280182^2 + 1 == 0 mod 5^8` killed linear order/Farkas in `Z_5` -> peel to **Tropical Farkas** `min_i(lambda_i + a_ij) = c_j` with min attained twice, and Gaussian/5-adic valuation factorization `(280182 - i)(280182 + i)` giving graded `v_5 = 4 + 4`!).
+- **FB-13 (Erdos #311 Variational Stationarity):** `cartography/PI_IDEAS_LEDGER.md:L1009` (655-term product record `0.81272134509199892` -> peel to exact variational stationarity `a F'(a) = F(a)` + Richardson/exact-interval bound check: can we sharpen the record OR prove an exact structural barrier on Erdős #311?).
+- **FB-15 (Bayt al-Hikma — al-Kashi sin(1 deg) Exact Algebraic Sturm Isolation in Radix 60):** `cartography/PI_IDEAS_LEDGER.md:L254` (numerical >2k+2-bit cancellation in float64 -> peel to exact algebraic cubic `4 s^3 - 3 s + sin(3 deg) = 0` with `sin(3 deg) in Q(sqrt(2), sqrt(3), sqrt(5))`, exact integer-polynomial minimal polynomial of degree 16 or exact radical interval arithmetic + exact Sturm root isolation certifying `sin(1 deg)` to >= 18 sexagesimal places / >= 32 decimal digits in pure `fractions.Fraction` / `int` with ZERO float64!).
+
+## First Step (Read Targeted Sources)
+1. Read entries `#2`, `#13`, `#15` from `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi160_false_bedrock_audit/FALSE_BEDROCK_CANDIDATES.json`.
+2. Inspect the exact surrounding context around `PI_IDEAS_LEDGER.md:L613`, `L1009`, `L254` (and any linked local files in `scratch/` or `Foundation-0/{math0,bayt-al-hikma}`) to make sure we build cleanly on prior exact work without duplicating anything already proved (`Law 4` prior-art/self-dedup check!).
+
+## Deliverables (in `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi161_strike2_and_portals/math_resurrections/`)
+1. `verify_fb02_tropical_farkas_z5.py` — 0-shared-code exact `int`/`Fraction` verifier proving & testing:
+   - Exact Hensel lift `r^2 + 1 == 0 mod 5^k` (`k = 1..16`, confirming `280182` at `k=8`) & exact Gaussian-prime split `5 = (2+i)(2-i)` showing `v_5` decomposition of `r^2 + 1` (check honestly whether `(280182 - i)(280182 + i)` splits `v_5 = 8 + 0` vs `4 + 4` in `Z_5[i]`! NEVER accept a Savant conjecture unverified — verify exact `v_p` in `Z[i]` and report truthfully via SOP-25 if there is a surprise!).
+   - Exact **Tropical Farkas Lemma** (`min_i (lambda_i + A_ij) = c_j` / tropical semiring feasibility & dual certificate over `Z_5` valuation pushforward `v_5`), tested across random & adversarial `Z_5` linear systems + matched negative controls (infeasible tropical systems with exact separating dual witnesses).
+2. `verify_fb13_erdos311_variational.py` — exact high-precision (`decimal`/`Fraction`/interval) audit of our prior Erdős #311 record `0.81272134509199892`: check the exact definition of `F(a)` and the 655-term product from our local Erdős #311 files, test `a F'(a) = F(a)` stationarity & Richardson extrapolation, and determine honestly whether a **strictly sharper lower/upper bound** exists OR whether the variational peel hits a True Bedrock!
+3. `verify_fb15_alkashi_sturm_radix60.py` — **ZERO-float64** exact `int`/`Fraction` proof of al-Kāshī's `sin(1 deg)` to **20+ sexagesimal places** (`60^{-20}`, beating binary64's 17 decimal digits completely!) via exact minimal polynomial `P(x) in Z[x]` for `sin(1 deg)` (from `cos(3 deg)` / `sin(3 deg)` in `Q(sqrt(2), sqrt(3), sqrt(5))` + trisection `4 s^3 - 3 s + sin(3 deg) = 0`), exact Sturm sequence sign-change isolation in radix 60, and exact comparison against al-Kāshī's historical *Risāla al-Watar wa'l-Jayb* sexagesimal digits (`0; 1, 2, 49, 43, 11, 14, 44, 16, 26, 17...`)!
+4. Run ALL 3 scripts under **`3x R4`** (`-I -B`, `-I -O -B`, `-I -B -W error`, **0 bare `assert`s**!).
+5. Write `REPORT_STRIKE2A_MATH.md` (detailed exact math + Law-4 honesty + 4-Test False-Bedrock Sieve on any surprise!) and `SUMMARY_STRIKE2A_MATH.md` (strictly `<= 30L`: exact verdicts, verified numbers/theorems, honest kills/corrections, and PR readiness for `Foundation-0/math0` & `Foundation-0/bayt-al-hikma`).
+
+## Honesty Rule
+If any sub-formula from `FALSE_BEDROCK_CANDIDATES.json` has a subtle error (e.g., `v_5` split in `Z[i]` or Erdős #311 stationarity), catch it immediately, apply `SOP-25` inversion to repair it to the true exact theorem, and report both the catch and the repair honestly!

@@ -1,0 +1,80 @@
+I'll audit all 20 files. Starting with parallel reads of the smaller files.
+
+---
+
+I've confirmed the toolchain and manifest are clean with no external packages. Now I'll review the four Lean modules.
+
+---
+
+Reading Krawczyk.lean and the first slice of ExactArith.lean now.
+
+---
+
+Continuing with the remaining slices of both large Lean files.
+
+---
+
+Lean modules are fully read. Now the Python verifier and mutation tests.
+
+---
+
+Now the LP solver and the C certifier, in slices.
+
+---
+
+Reading the C file tail and certificate JSON headers/tails.
+
+---
+
+Checking certificate tails and the remaining two headers.
+
+---
+
+I still need the CI workflow content — the first read returned an AGENTS.md notice instead. Re-reading it now.
+
+---
+
+All 20 files have now been read end-to-end (certificate JSONs as full header + schema + sample entries + tails, since they are large rational-coordinate dumps with uniform structure).
+
+# Audit Report: `rigid_pr27/` Harmonic Poincaré–Hopf LP Study
+
+**VERDICT: PASS_WITH_NITS**
+
+**Coverage Summary:**
+- `.github/workflows/harmonic-poincare-hopf-lp.yml` — lines 1–102 (full)
+- `README.md` — 1–89; `experiment_summary.json` — 1–54; `.gitignore`, `lean-toolchain`, `lakefile.toml`, `lake-manifest.json`, `HarmonicPoincareHopf.lean` — full
+- `PoincareHopf.lean` 1–431; `SphericalHarmonics.lean` 1–714; `Krawczyk.lean` 1–998; `ExactArith.lean` 1–850 + 850–1642 (full, contiguous)
+- `verify_harmonic_krawczyk.py` 1–482; `test_mutations.py` 1–381; `harmonic_lp_solver.py` 1–800 + 800–1565 (full)
+- `harmonic_cert.c` 1–720 + 720–1420 + 1420–2071 (full)
+- 4 certificate JSONs — headers, schema fields, monomial/root samples, and full tails (2181/2403/2403/2421 lines)
+
+## Section 1: Lean 4.36.0 Soundness & Non-Vacuity
+- `lean-toolchain` = `leanprover/lean4:v4.36.0`; `lake-manifest.json` has `"packages": []`; the only imports are the four project modules (`HarmonicPoincareHopf.lean:10-12`). Zero `sorry`/`axiom`/`native_decide`/`unsafe`/`implemented_by`/`extern`/`partial` tokens anywhere in the 2,755 lines read.
+- Non-vacuity: `HarmonicMorseSystem` (`PoincareHopf.lean:34-40`) is a structure whose fields are explicit hypotheses (m0=m3=0, index law); the index-lock theorems (`:76`, `:93`), sign-flip duality (`:134-148`), monotone equivalence (`:160`, `:181`), and all d=6/n=10,11,12 thresholds (`:279-410`) are genuine derivations, not tautologies. The classical inputs (Poincaré–Hopf on a sphere, Bézout, spectral theorem, Banach completeness) are taken as structure fields and **explicitly disclosed as external modelling hypotheses** in README — honest.
+- `SphericalHarmonics.lean`: dim identities `2k+1`, `∑= d²−1` (24/35/48), traceless ⇒ c1 ≤ 0 (`:462-495`), and det-sign ↔ Morse-index bridges are proved by exhaustive sign casework over a constructive ordered ring — mathematically accurate.
+- `Krawczyk.lean`: adjugate identity `adj(A)(Av)=det(A)v` (`:470`), injectivity (`:580`), fixed-point↔root, contraction, self-map, geometric Cauchy bound `q^n r`, uniqueness, disjointness, and combined Morse-index certification are all sound with correct sign/norm directions. The completeness step is correctly flagged as external (comment at `:816`).
+- Theorem-count claim `288 = 204+27+21+36` (README table) is enforced dynamically by the CI axiom audit, which counts non-private `theorem`/`lemma` declarations and requires `#print axioms` → "does not depend on any axioms" for each; I did not independently recount 288 but found no discrepancy.
+
+## Section 2: Python & C11 Exactness & Mutations
+- Zero bare `assert` in `verify_harmonic_krawczyk.py`, `test_mutations.py`, `harmonic_lp_solver.py` (failures raise `VerificationError`/`RuntimeError`).
+- Zero floating-point arithmetic in verification logic of both certifiers. `[NOTE]` `verify_harmonic_krawczyk.py` calls `float(...)` only inside error-message/print formatting (e.g. lines 385, 392, 405, 419, 443, 449, 473) — never in a comparison that gates certification.
+- Float boundary in `harmonic_lp_solver.py` (numpy/scipy homotopy + LP) is strictly upstream of certification: export rationalizes onto the exact integer harmonic basis and self-checks with the exact verifier (`build_krawczyk_certificate`, lines ~1140-1160); README discloses the numpy/scipy requirement and the exact-certifier split.
+- C11: base-2³² dynamic BigInt with checked growth (`bi_reserve` overflow guard, `harmonic_cert.c:62-75`); strict JSON parser rejects float literals (`:770-773`), trailing garbage (`:1247-1251`), negative denominators (`:1046`, `:1112`), int64 overflow (`:790-817`); exponent bounds ≤ 64 (`:1021`); full init/free pairing; only `double` use is wall-clock timing in `main`.
+- Mutation suite: exactly 20 (Layer A) + 15 (Layer B) + 12 (Layer C) = 47 distinct single-site mutants, each paired with a discriminating tampered cert or positive baseline (`test_mutations.py:230-330`); counts match the README/CI claims of 47/47.
+
+## Section 3: Scope & Numerical Reconciliation
+- README table == `experiment_summary.json` == certificate headers exactly: d5 34/64 (17/17, d_top 0); d6+1 35/125 (17/18); d6−1 35/125 (18/17); d6ico+11 37/125 (13/24); total 157.48 s. Ledger m2−m1 = d_top holds in all four. C11 ms/pass values 3.48+6.75+6.25+5.62 ≈ 22.1 ms total, matching the README claim.
+- Honest scope: README explicitly states the 35–37/125 plateau is "well short of Kintali's 83/125 (m1=41)" and that issue #26 remains open; the index-lock thresholds (123/113/111 for n=12 at d_top +11/+1/−1) match the Lean theorems. Prior-art framing (Maxwell, Kintali) is accurately cited as external records, not claimed.
+
+## Section 4: Hygiene & CI
+- No local paths, tokens, secrets, tracking IDs, or assistant-attribution strings in any of the 20 files. (The repo-level `AGENTS.md` asks PR authors to disclose AI authorship; nothing of the sort is embedded in these files.)
+- CI runs the three Python isolated modes (`-I -B`, `-I -O -B`, `-I -B -W error`), C11 `-std=c11 -Wall -Wextra -Werror -O3` plus ASan/UBSan, and the 47-mutant suite.
+
+**Findings List:**
+- `[NIT]` `.github/workflows/harmonic-poincare-hopf-lp.yml:13,17` — `actions/checkout@v4` and `setup-python@v5` pinned by tag, not commit SHA.
+- `[NIT]` workflow (whole file) — no top-level `permissions:` block and no `timeout-minutes` on either job.
+- `[NIT]` `harmonic-poincare-hopf-lp.yml:55-58` — elan installed via `curl | sh` without hash pinning; Lean version itself is pinned by `lean-toolchain` for `lake build`, but no toolchain hash verification.
+- `[NIT]` `harmonic-poincare-hopf-lp.yml:73-75` — banned-token scan covers only `sorry`, `axiom `, `native_decide`; `unsafe`/`partial`/`extern`/`implemented_by` are not scanned (the `#print axioms` gate still catches axiom dependence).
+- `[NOTE]` README.md:40-48 — per-module theorem counts (204/27/21/36, total 288) not independently re-counted by line; CI counts them dynamically and requires empty axiom output.
+- `[NOTE]` `python/verify_harmonic_krawczyk.py:385,392,405,419,443,449,473` — `float()` used solely for diagnostic string formatting; no float participates in any pass/fail decision.
+- `[NOTE]` README.md:66 — "n = 11 (m1 = 49, requiring N_real ≥ 91 at d_top = −1)" conflates the literature record m1=49 with the m1≥46 threshold (N≥91); the bound as stated remains true (2·49−1=97 ≥ 91), so phrasing only.

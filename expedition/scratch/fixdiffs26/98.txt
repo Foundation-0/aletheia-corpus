@@ -1,0 +1,345 @@
+COMMIT 5e0bcbbe51 Add statements_only/README.md with provenance, scope and licence status
+  FILE added statements_only/README.md (+40/-0)
+  PATCH:
+    @@ -0,0 +1,40 @@
+    +# statements_only
+    +
+    +Forty-one Lean 4 files that state theorems about number theory and arithmetic
+    +geometry, uploaded unchanged from a release by Levent Alpöge.
+    +
+    +## Provenance
+    +
+    +- Author: Levent Alpöge.
+    +- Date: 7 December, as stated in #98 (which audits these files and cites them
+    +  as "Alpöge, 7 December"). The year is not recorded in the files.
+    +- Source archive: `https://alpo.ge/statements_only.tar.gz`
+    +- SHA-256 of the archive: `8320c39d8c43ba74d4ba5d3b2e3bb87a6340764d1c2e5d923d3f99f848636796`
+    +- The 41 `.lean` files here are byte-identical to the archive members. Do not
+    +  edit them: #98 pins their contents and links to exact line numbers at
+    +  commit `2e8a9f6a9c2e280b448530402d148d9451bfcdba`.
+    +
+    +## What these files are
+    +
+    +Every file is an unproved statement. Each ends in
+    +`theorem statement : Statement := sorry`, and `sorry` is an open proof slot.
+    +
+    +Nothing here proves any claim quoted in the description of the pull request
+    +that added them (abc, effective Roth, effective Mordell, Vojta, Zilber-Pink,
+    +the Extended Riemann Hypothesis, Artin, Dedekind or their corollaries). The
+    +files state definitions and targets only. Whether a statement is the intended
+    +one, or is provable, is not checked here.
+    +
+    +## What is not checked
+    +
+    +The files sit outside any Lake package, import Mathlib (one file imports
+    +individual modules) with no pinned Mathlib revision or toolchain, and no CI
+    +job compiles them. They are not known to typecheck in this repository.
+    +
+    +## Licence
+    +
+    +Redistribution permission is unconfirmed. This repository is Apache-2.0, and
+    +that licence does not apply to these files by default. The files cannot be
+    +treated as Apache-2.0 until the owner confirms in writing that the author
+    +permits redistribution and under which terms. That decision is pending the
+    +owner (the pull request carries the `needs decision` label).
+COMMIT 3f2e24a0c9 statements_only: record owner decision on licence, add Lake package and CI build
+  FILE added .github/workflows/statements-only-ci.yml (+63/-0)
+  PATCH:
+    @@ -0,0 +1,63 @@
+    +name: statements_only Lean build
+    +
+    +on:
+    +  push:
+    +    branches: [main]
+    +    paths:
+    +      - "statements_only/**"
+    +      - ".github/workflows/statements-only-ci.yml"
+    +  pull_request:
+    +    paths:
+    +      - "statements_only/**"
+    +      - ".github/workflows/statements-only-ci.yml"
+    +  workflow_dispatch:
+    +
+    +permissions:
+    +  contents: read
+    +
+    +concurrency:
+    +  group: statements-only-${{ github.ref }}
+    +  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    +
+    +jobs:
+    +  build:
+    +    name: Elaborate all 41 statement files (Lean v4.36.0, Mathlib v4.36.0)
+    +    runs-on: ubuntu-latest
+    +    timeout-minutes: 60
+    +    defaults:
+    +      run:
+    +        working-directory: statements_only
+    +    steps:
+    +      - uses: actions/checkout@v4
+    +        with:
+    +          persist-credentials: false
+    +
+    +      - name: Install elan
+    +        run: |
+    +          curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+    +          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+    +          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+    +
+    +      - name: Fetch Mathlib's prebuilt cache
+    +        run: |
+    +          lake exe cache get
+    +
+    +      - name: Build every file (any error fails the job)
+    +        run: |
+    +          set -o pipefail
+    +          lake build 2>&1 | tee "$RUNNER_TEMP/build.log"
+    +
+    +      - name: Check the only diagnostics are the expected warnings
+    +        run: |
+    +          # Expected: one "declaration uses `sorry`" per file, and Lake's note that
+    +          # `import Mathlib` predates the module system, and one linter note in
+    +          # PolynomialValues.lean about a repeated namespace. Anything else fails.
+    +          grep -E "^(error|warning)" "$RUNNER_TEMP/build.log" \
+    +            | grep -v 'declaration uses `sorry`' \
+    +            | grep -v 'imports `Mathlib` from package `mathlib`, which is designed for use with the module system' \
+    +            | grep -v 'PolynomialValues.lean:29:4: The namespace `SectorPacking` is duplicated' \
+    +            > "$RUNNER_TEMP/unexpected.log" || true
+    +          if [ -s "$RUNNER_TEMP/unexpected.log" ]; then cat "$RUNNER_TEMP/unexpected.log"; exit 1; fi
+    +          n=$(grep -c 'declaration uses `sorry`' "$RUNNER_TEMP/build.log" || true)
+    +          echo "sorry warnings: $n"
+    +          test "$n" -eq 41
+  FILE added statements_only/.gitignore (+1/-0)
+  PATCH:
+    @@ -0,0 +1 @@
+    +.lake/
+  FILE modified statements_only/README.md (+37/-8)
+  PATCH:
+    @@ -25,16 +25,45 @@ the Extended Riemann Hypothesis, Artin, Dedekind or their corollaries). The
+     files state definitions and targets only. Whether a statement is the intended
+     one, or is provable, is not checked here.
+     
+    +## What is checked
+    +
+    +`statements_only/` is a Lake package (`lakefile.toml`, `lean-toolchain`,
+    +`lake-manifest.json`) pinned to Lean v4.36.0 and Mathlib v4.36.0 (commit
+    +`fc4f59e577feb1a4956671bc04ac18aaaf8cd842`), the same pins as the
+    +`erdos-open-progress` study. The workflow
+    +`.github/workflows/statements-only-ci.yml` runs on any change under
+    +`statements_only/`. It fetches Mathlib's prebuilt cache and runs `lake build`,
+    +which elaborates all 41 files. Any error fails the job.
+    +
+    +Result of a local build with these pins: all 41 files elaborate. The only
+    +diagnostics are one `declaration uses sorry` warning per file (41 in total),
+    +a Lake note that `import Mathlib` predates Lean's module system (40 files),
+    +and one linter note about a repeated namespace in `PolynomialValues.lean`. The
+    +workflow fails on any other warning or error.
+    +
+     ## What is not checked
+     
+    -The files sit outside any Lake package, import Mathlib (one file imports
+    -individual modules) with no pinned Mathlib revision or toolchain, and no CI
+    -job compiles them. They are not known to typecheck in this repository.
+    +Elaborating a statement only shows that it is well formed. It does not show
+    +that the statement says what its name suggests, or that it is true. No proof is
+    +checked here, because there are none.
+     
+     ## Licence
+     
+    -Redistribution permission is unconfirmed. This repository is Apache-2.0, and
+    -that licence does not apply to these files by default. The files cannot be
+    -treated as Apache-2.0 until the owner confirms in writing that the author
+    -permits redistribution and under which terms. That decision is pending the
+    -owner (the pull request carries the `needs decision` label).
+    +Decision of the repository owner, 2026-12-19: the 41 `.lean` files are the
+    +author's public release at `https://alpo.ge/statements_only.tar.gz` (SHA-256
+    +above). They are redistributed here unchanged and with attribution to Levent
+    +Alpöge, by decision of the repository owner.
+    +
+    +The repository's Apache-2.0 licence does not apply to these 41 files. They
+    +remain the author's work, under whatever terms the author's release carries.
+    +The author has not been recorded here as granting Apache-2.0 or any other
+    +named licence, and no written permission from the author is claimed.
+    +
+    +The release states no terms that we could find. The files carry no licence or
+    +copyright header, and the author's home page (`https://alpo.ge`, checked
+    +2026-12-19) does not mention a licence for them. Anyone reusing the files
+    +beyond reading them should ask the author.
+    +
+    +The files added next to them (`lakefile.toml`, `lean-toolchain`,
+    +`lake-manifest.json`, `.gitignore`) and the workflow are new work in this
+    +repository.
+  FILE added statements_only/lake-manifest.json (+96/-0)
+  PATCH:
+    @@ -0,0 +1,96 @@
+    +{"version": "1.3.0",
+    + "packagesDir": ".lake/packages",
+    + "packages":
+    + [{"url": "https://github.com/leanprover-community/mathlib4",
+    +   "type": "git",
+    +   "subDir": null,
+    +   "scope": "",
+    +   "rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842",
+    +   "name": "mathlib",
+    +   "manifestFile": "lake-manifest.json",
+    +   "inputRev": "v4.36.0",
+    +   "inherited": false,
+    +   "configFile": "lakefile.lean"},
+    +  {"url": "https://github.com/leanprover-community/plausible",
+    +   "type": "git",
+    +   "subDir": null,
+    +   "scope": "leanprover-community",
+    +   "rev": "054b228ce0ac61d767c6e71ba73a24728f191b72",
+    +   "name": "plausible",
+    +   "manifestFile": "lake-manifest.json",
+    +   "inputRev": "main",
+    +   "inherited": true,
+    +   "configFile": "lakefile.toml"},
+    +  {"url": "https://github.com/leanprover-community/LeanSearchClient",
+    +   "type": "git",
+    +   "subDir": null,
+    +   "scope": "leanprover-community",
+    +   "rev": "4fb58e749ef3fc0395fe274f6cab70c2ea85f1c9",
+    +   "name": "LeanSearchClient",
+    +   "manifestFile": "lake-manifest.json",
+    +   "inputRev": "main",
+    +   "inherited": true,
+    +   "configFile": "lakefile.toml"},
+    +  {"url": "https://github.com/leanprover-community/import-graph",
+    +   "type": "git",
+    +   "subDir": null,
+    +   "scope": "leanprover-community",
+    +   "rev": "8370c640afcd1cc3fb1cb9bf1560cc66eafee5e0",
+    +   "name": "importGraph",
+    +   "manifestFile": "lake-manifest.json",
+    +   "inputRev": "main",
+    +   "inherited": true,
+    +   "configFile": "lakefile.toml"},
+    +  {"url": "https://github.com/leanprover-community/ProofWidgets4",
+    +   "type": "git",
+    +   "subDir": null,
+    +   "scope": "leanprover-community",
+    +   "rev": "2f0f3520daeac2d9310ff25b7a877a0e5cdaa203",
+    +   "name": "proofwidgets",
+    +   "manifestFile": "lake-manifest.json",
+    +   "inputRev": "main",
+    +   "inherited": true,
+    +   "configFile": "lakefile.lean"},
+    +  {"url": "https://github.com/leanprover-community/aesop",
+    +   "type": "git",
+    +   "subDir": null,
+    +   "scope": "leanprover-community",
+    +   "rev": "66ff77cf0c4c898799e4b94d14db55f7a02d0c5a",
+    +   "name": "aesop",
+    +   "manifestFile": "lake-manifest.json",
+    +   "inputRev": "master",
+    +   "inherited": true,
+    +   "configFile": "lakefile.toml"},
+    +  {"url": "https://github.com/leanprover-community/quote4",
+    +   "type": "git",
+    +   "subDir": null,
+    +   "scope": "leanprover-community",
+    +   "rev": "ff055a2fcc835935e0ae607339b455a5f5896b4b",
+    +   "name": "Qq",
+    +   "manifestFile": "lake-manifest.json",
+    +   "inputRev": "master",
+    +   "inherited": true,
+    +   "configFile": "lakefile.toml"},
+    +  {"url": "https://github.com/leanprover-community/batteries",
+    +   "type": "git",
+    +   "subDir": null,
+    +   "scope": "leanprover-community",
+    +   "rev": "b4b25a3886a16daacaf6615c2eea7170a6e8f458",
+    +   "name": "batteries",
+    +   "manifestFile": "lake-manifest.json",
+    +   "inputRev": "main",
+    +   "inherited": true,
+    +   "configFile": "lakefile.toml"},
+    +  {"url": "https://github.com/leanprover/lean4-cli",
+    +   "type": "git",
+    +   "subDir": null,
+    +   "scope": "leanprover",
+    +   "rev": "50810f72af7618bee62fe9800dc26e806c188703",
+    +   "name": "Cli",
+    +   "manifestFile": "lake-manifest.json",
+    +   "inputRev": "v4.36.0",
+    +   "inherited": true,
+    +   "configFile": "lakefile.toml"}],
+    + "name": "statementsOnly",
+    + "lakeDir": ".lake",
+    + "fixedToolchain": false}
+  FILE added statements_only/lakefile.toml (+12/-0)
+  PATCH:
+    @@ -0,0 +1,12 @@
+    +name = "statementsOnly"
+    +defaultTargets = ["StatementsOnly"]
+    +
+    +[[require]]
+    +name = "mathlib"
+    +git = "https://github.com/leanprover-community/mathlib4"
+    +rev = "v4.36.0"
+    +
+    +# One library whose roots are the 41 statement files, so `lake build` elaborates each of them.
+    +[[lean_lib]]
+    +name = "StatementsOnly"
+    +roots = ["AbcInequalityFields", "AbcInequalityRationals", "AbcInequalityRelative", "ArtinHolomorphy", "BogomolovMiyaokaYau", "BombieriLangConjecture", "BombieriLangHeights", "BombieriLangHypersurface", "ClassGroupsAndFields", "DedekindConjecture", "EffectiveFaltings", "EffectiveFaltingsCosets", "EffectiveMordell", "EffectiveMordellSharp", "EffectiveRidout", "EffectiveRoth", "EffectiveShafarevich", "EffectiveSubspace", "ErdosSzemeredi", "ExtendedRiemannHypothesis", "FourTermEquation", "FueterPolyaConjecture", "FueterPolyaExplicit", "HeightConjecture", "LangSilvermanConjecture", "MordellPlaneCurves", "PolynomialValues", "SerreUniformityQuestion", "ShafarevichVarieties", "SharpMordellConjecture", "SkolemPositivity", "SkolemProblem", "SzpiroConjecture", "SzpiroConjectureSharp", "TorsionConjecture", "UniformBombieriLang", "UniformMordellCount", "UniformMordellCountSharp", "VojtaConjecture", "ZilberPinkConjecture", "ZilberPinkHeights"]
+  FILE added statements_only/lean-toolchain (+1/-0)
+  PATCH:
+    @@ -0,0 +1 @@
+    +leanprover/lean4:v4.36.0
+COMMIT 0a5fd10dbb statements-only CI: pin the elan installer to a commit and verify its SHA-256
+  FILE modified .github/workflows/statements-only-ci.yml (+3/-1)
+  PATCH:
+    @@ -34,7 +34,9 @@ jobs:
+     
+           - name: Install elan
+             run: |
+    -          curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+    +          # Installer pinned to elan v4.5.0 (commit 36ddaff5) and verified by SHA-256.
+    +          curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/leanprover/elan/36ddaff586712bd1b667caf5ee2a55137eb5a89a/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+    +          echo "ca620ff1641616222c8d37c54845492004bb84d6877cdbc944dd65c1aa685bf53  $RUNNER_TEMP/elan-init.sh" | sha256sum -c -
+               sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+               echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+     
+MERGE 73dd35b159 Merge main into feat/alpoge-oai-tower-fidelity-bridge (skipped, diff vs first parent includes main)
+MERGE a93d480f65 Merge #97 (statements_only upload, owner licence decision) so the pinned commit 2e8a9f6 is in this branch's history (skipped, diff vs first parent includes main)
+COMMIT 9e6f098fc6 Study docs: statements_only is now in this branch's history (merged #97); record licence status
+  FILE modified studies/alpoge-oai-tower-fidelity-bridge/LEDGER.md (+2/-2)
+  PATCH:
+    @@ -99,8 +99,8 @@ archive will fail the digest check.
+     
+     The `[source]`, `[artin]`, `[erh]`, `[abc]`, `[explicit]` and `[pairing]` links
+     above point into #97 at commit `2e8a9f6a9c2e280b448530402d148d9451bfcdba`. They
+    -resolve only if #97 merges first with that commit in its history. The
+    -statements are not vendored here. The authority is the archive
+    +resolve because that commit, and the `statements_only/` directory it adds,
+    +are in this branch's history (it merges #97). The authority is the archive
+     `https://alpo.ge/statements_only.tar.gz` with SHA-256
+     `8320c39d8c43ba74d4ba5d3b2e3bb87a6340764d1c2e5d923d3f99f848636796`, which
+     `ledger.py --audit` checks member by member.
+  FILE modified studies/alpoge-oai-tower-fidelity-bridge/README.md (+9/-7)
+  PATCH:
+    @@ -13,14 +13,16 @@ their hypotheses explicit. They leave the underlying $abc$ inequalities open.
+     **Novelty label: N0.** The ordering of the three towers is new bookkeeping
+     on public statements. No proof of any $abc$ inequality is claimed or supplied.
+     
+    -**Dependency on #97.** The links labelled "Alpöge" point into the
+    +**Source statements (#97).** The links labelled "Alpöge" point into the
+     `statements_only/` directory at commit `2e8a9f6a9c2e280b448530402d148d9451bfcdba`,
+    -the head of #97. They resolve only if #97 merges first with that commit in its
+    -history. The statements are not vendored here: all 41 files are in the archive
+    -`https://alpo.ge/statements_only.tar.gz`, SHA-256
+    -`8320c39d8c43ba74d4ba5d3b2e3bb87a6340764d1c2e5d923d3f99f848636796`.
+    -If #97 does not land with that commit, use the archive and its hash.
+    -Redistribution permission for those files is not confirmed.
+    +the head of #97. That commit and `statements_only/` are in this branch's
+    +history (the branch merges #97), so the links resolve once this branch is on
+    +main, whichever of the two PRs merges first. The 41 files are byte-identical to
+    +the archive `https://alpo.ge/statements_only.tar.gz`, SHA-256
+    +`8320c39d8c43ba74d4ba5d3b2e3bb87a6340764d1c2e5d923d3f99f848636796`. They are
+    +the author's public release, redistributed unchanged by decision of the
+    +repository owner (2026-12-19). The Apache-2.0 licence of this repository does
+    +not apply to them; see `statements_only/README.md`.
+     
+     ## What changes when the increment is fixed?
+     

@@ -1,0 +1,11 @@
+# FINDINGS — VIBE-E12 Blinded Audit of `Foundation-0/bi0#5`
+- **Verdict:** `PASS_WITH_NITS` (`0` blockers, `0` major concerns, `6` minor nits).
+- **Target:** `Foundation-0/bi0#5` (`feat/comparative-sleep-operators`, SHA `a8062fe2e093a2054a6dad4f7edf60c50672ff5d`, 12 files, `7,616L`).
+- **CI (`gh pr checks 5 -R Foundation-0/bi0`):** **2/2 PASS** (`verify` on `pull_request` `1m17s` run `49131591024`, `push` `1m14s` run `49131542280`; Lean 4.36.0 SHA-256 verified, `THEOREMS=140 AXIOMS=[]`, `leanchecker --fresh` exit `0`, `PASS all five stages`).
+- **Blinded Reviewer:** `vibe/mistral-large-4-0` RO (`ext_worker_run.py --read-only --thinking low --timeout 360`, `rc=0`, `71.4s`, `20` parallel `read_file` calls, `0` bash/write, zero prompt-hygiene leaks).
+- **Lean Soundness (Families 4b, 5–8):** `140` unique pure-`Init` public theorems, `140/140` `VerifyAxioms.lean` match, `0` `sorry`/`admit`/`axiom`/`native_decide`/`unsafe`/`macro`/`elab`, non-vacuous witnesses across all 5 families, `torpor_active_replay_necessity_barrier` strictly derived from `WtNormalEq`.
+- **Exact Parity & Mutants:** Python `0` floats/`assert`s (`29/29` `/` on `Fraction`); C11 `0` `__int128`/`assert`/malloc (`double` strictly in `--bench` timing via ISO C11 `timespec_get`); `certificate.json` byte-identical; `100/100` unique single-site mutants matched 1:1 across `20` categories (`0` survivors).
+- **Hygiene & Attribution:** `0` internal IDs, `0` host paths, `0` AI/vendor/model mentions; prior art `arXiv:2611.22070` (Elmeligy et al.) and `Larkin & Heller (1999)` caveat preserved; clean British-English technical prose in `README.md`.
+- **Minor Nits:** `maxHeartbeats 1200000` (`ComparativeSleep.lean:6`); Schmitt ramp stay/exit counts emitted as literals `3`/`4` after `require(...)` trajectory checks (`C:1593-1594`, `Py:768-771`); `i64_pow` omits `exp >= 0` guard (`C:78`, all callers non-negative); `README.md:121` omits Stojnic title; a few simple guard-flip mutants among the 100.
+- **Cleanup:** Snapshot `$HOME/.cache/aletheia-snaps/bi0_5_audit/` completely removed (`chmod -R u+w`, `rm -rf`, `rmdir`).
+- **Full Report:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/reports/VIBE_E12_BI0_5_DEC13.md`

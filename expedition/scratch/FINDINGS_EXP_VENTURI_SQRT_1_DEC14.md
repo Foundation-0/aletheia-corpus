@@ -1,0 +1,16 @@
+# FINDINGS: `EXP-VENTURI-SQRT-1` (`T6` -> `aska-physical/venturi-collars`)
+
+- **PR:** https://github.com/aska-physical/venturi-collars/pull/10 (`feat/exact-sqrt-enclosure`, add-only 12 files, `0` edits to `main`)
+- **Commit SHA:** `2a64ca2b709114a698f585e4907ae8f765b56eea` | **CI Status:** **3/3 GREEN** (Python `3.11`/`3.12`/`3.13` + GCC C11 `-O3`/`ASan`/`UBSan`, `0` failures)
+- **5-Way Exact Parity SHA-256:** `138721bb44b39da0f642ac34d194365987c4017d3fb3a0ba1cf00fb36cd216ec` (`0 B` stderr across Python `-I -B`, `-I -O -B`, `-I -B -W error` + pure ISO C11 `-std=c11 -O3 -pedantic` & ASan/UBSan; `0` floats, `0` `<math.h>`, `0` `malloc`, `0` `__int128`, `0` bare `assert`s; RSS `28.3 MiB`)
+- **Strict `isqrt` Bracketing (`b=120`, $S^2=2^{240}$):** Exact rational-square check on reduced $p/q$ precedes dyadic scaling, resolving non-decimal squares (`1/9->1/3`, `9/100->3/10`, `exact_rational_roots_1_3`: $v_2=10/3, v_1=6/5, \mathrm{Ma}_2=1/30, \chi=4/3, C_d=1$) at zero width while enforcing strict $q n^2 < p S^2 < q(n+1)^2$ ($L^2 < z < U^2$) on non-squares.
+- **Suite & Matched Nulls (`12` roots, `94` cases):** `67 SAFE` (`60` seeded random: `30` pts + `30` boxes), `26 VIOLATION` (`16` seeded random + `10` named cliffs/boundaries/boxes/coupled), `1` honest `UNRESOLVED`, `1` interior cavitation witness; exact monotonicity & containment $L \le x_{\text{true}} \le U$ verified across all `94` cases + coupled fan-curve identity ($\chi^2 = s = 810/517$ at $\beta=4/5, \alpha=1/9$).
+- **5 Reproducible IEEE-754 Binary64 Verdict Flips (`float64_cliff_comparator.py`):**
+  1. `cliff_cav_false_safe`: exact `VIOLATION 1` (cavitating), binary64 says `SAFE` ($P_2-P_v=+2.91\times 10^{-11}\,\mathrm{Pa}$, $\Delta v_{\mathrm{cav}}=+1.78\times 10^{-15}\,\mathrm{m/s}$).
+  2. `cliff_cav_false_alarm`: exact `SAFE`, binary64 flags `VIOLATION 1` ($P_2-P_v=-1.46\times 10^{-11}\,\mathrm{Pa}$, $\Delta v_{\mathrm{cav}}=-1.78\times 10^{-15}\,\mathrm{m/s}$).
+  3. `cliff_mach_false_safe`: exact `VIOLATION 2` ($\mathrm{Ma}_2>0.30$), binary64 rounds to `0.3` (`SAFE`).
+  4. `cliff_discharge_false_safe`: exact `VIOLATION 4` ($\chi<1$), binary64 computes `1.0000000000000004` (`SAFE`).
+  5. `exact_mach_ceiling`: exact `SAFE` ($\mathrm{Ma}_2=3/10$ exact square), binary64 rounds to `0.30000000000000004` (`VIOLATION 2`).
+- **Constructive Unimodal Interior-Cavitation Discovery (`box_corner_safe_interior_cav`):** $\Gamma(u)=(2u-u^2+\zeta_c)/(u^2+c)$ peaks at $u^*=(-(c+\zeta_c)+\sqrt{(c+\zeta_c)^2+4c})/2$; on $\beta\in[0.63,0.87]$, both endpoints are safe ($+7289.2\,\mathrm{Pa}$ and $+6683.6\,\mathrm{Pa}$) while interior witness $\beta_{\mathrm{wit}}=6549627/8388608$ cavitates at $-5325.7\,\mathrm{Pa}$ (`FLAG_INTERIOR_CAV=16`).
+- **Mutation & Blinded Audit:** `28/28` (`100%`) semantic mutants killed across Python `-I -O -B` AND both C11 binaries (`0` sanitizer hits); `10/10` `SHA256SUMS` OK; 1-round RO blinded audit (`vibe` / `mistral-large-4-0`, staging deleted) returned **`PASS`** (`0` critical/major/minor, `2` nits; added C11 1536-bit headroom note to `README.md`).
+- **Scope (`Law 4`):** Strictly exact mathematical/computational `MODEL`/`CHECKER` certificate (`0` physical wind-tunnel/liquid-loop test claims; `0` internal IDs/host paths/AI names in PR).

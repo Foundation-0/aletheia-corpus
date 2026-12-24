@@ -1,0 +1,15 @@
+# FINDINGS — `VIBE-E29` Blinded RO Audit (`Moissanite-Labs/siliquant#178`)
+
+- **Verdict:** **`PASS_WITH_NITS`** (**`0` blockers**, **`0` majors**, **`4` minors** [`3` blinded + `1` mech], **`3` info**).
+- **Target PR:** `Moissanite-Labs/siliquant#178` (`4300e377e084c31dd42a11c80b004da2d708dc1b`, `OPEN`, `MERGEABLE`, `21` files [`19` added + `docs/{data.json,hub.html}`], `21/21` git-blob-SHA exact match, `WEIGHTS=0`, `WC_PRIV=0`, **12/12 CI GREEN**).
+- **Offline Mechanical Parity (`<250 MiB` RAM):** `17/17` `SHA256SUMS` OK; **5-way exact parity** (`exact_oracle.py` 3x `-I` == C11 `-O3` == C11 ASan/UBSan, `1,109 B`, `0 B` stderr, `SHA-256 b2b52d08b2941ed9d0e2fe60056f84f52fb0c8c92dbcad3b6ee823b677b60fe4`); C11 `--bench-synthetic` (`-O3` & ASan/UBSan) regenerated `synthetic_results.json` (`61,445 B`) bit-exact (`13ddefe0ac09f73ab16d438b6eac21a465e334eee7460e0d8579131bba7b3fc4`); `test_mutations.py` 3x `-I` byte-identical (`2,272 B`, `67fdf45dba...b4a`, `26/26` killed); `verify_study_cpu.py --run-c11 --check-receipts` 3x `-I` byte-identical (`4,013 B`, `163bed4ca3...d39`, `PASS`).
+- **Lean `4.36.0` & Hygiene:** Exact 1-to-1 match across `HadamardDCSeparationCert.lean == VerifyAxioms.lean == axioms.log` (`95` public theorems: `14` `[]`, `81` `[propext, Quot.sound]`, `0` `Classical.choice`/`sorryAx`/`ofReduceBool`/`trustCompiler`/`unsafe`/`native_decide`); `0` bare `assert`s across `4/4` `.py`; `0` secrets, host paths, internal IDs, AI-model names, CRLF, or `__pycache__`.
+- **Blinded Reviewer (`vibe/mistral-large-4-0`, `VIBE_RC=0`):** `PASS_WITH_NITS` (`0` blockers, `0` majors, `3` minors, `3` info; `105.2s`, `steps=8`, `60` `read_file` calls covering all `22/22` files end-to-end, `0` bash/write calls, `6,386 B` prompt verified `0` leaks).
+- **Non-Blocking Minors & Info:**
+  - `M1`: CI workflow omits `--run-lean` (`verify-hadamard-dc-separation.yml:55-57`), so `lake build`/`leanchecker --fresh` RC 0 is locally verified & statically manifest-checked in CI.
+  - `M2`: `SmolLM2-360M` 32-layer `p = 0.499`/`0.990` (`STUDY.md:127`) are not recomputed/serialized by `verify_study_cpu.py` (capped at `n <= 16`); independent 50k-draw MC sign-flip confirms `0.5007`/`0.9903` & `27/32` pos.
+  - `M3`: Rounded-display ratios in `STUDY.md:125,127` (`314x` vs unrounded `309.25x` DC share; `12.15x` vs unrounded `12.144x` KL reduction).
+  - `M4` (mech): `STUDY.md:127` groups Layer 3 & Layer 13 under *"unrotated INT4 already exceeds `30–42 dB`"*, whereas layer-level `unrot` is `42.043 dB` on Layer 3 vs `15.369 dB` on Layer 13 (`fwht_pad_uncent = 25.456 dB`).
+  - `I1–I3`: `M14–M18` check inline `Fraction` constants vs oracle calls; `(0,8)` swap covered in mutations/oracle (Lean covers `shift1`/`oddSwap09`); `316.23 MiB` peak RSS is honestly labeled tokenizer child (`225.98 MiB` parent).
+- **Cleanup & Repo Integrity:** `$HOME/.cache/aletheia-snaps/sgha_dc_1_audit` and empty parent `aletheia-snaps/` deleted cleanly; `siliquant` untouched (`git status` clean at `4300e377e084c31dd42a11c80b004da2d708dc1b`).
+- **Full Report:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/reports/VIBE_E29_SILIQUANT_178_DEC14.md`

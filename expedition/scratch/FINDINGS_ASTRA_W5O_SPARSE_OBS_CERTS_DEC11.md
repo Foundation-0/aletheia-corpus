@@ -1,0 +1,22 @@
+# Moissanite-Labs/sparse-obs-certs
+- Repo `[REDACTED_SECRET:unix_home_path]/Projects/astra-w5o-sparse-obs-certs` on clean local `main`, no remote or push.
+- Commit `02dfc144351708bfb845ed4dd7f52f9389eda12c` · Apache-2.0 · WEIGHTS=0.
+- SHA256SUMS SHA-256 `11a40961c4ac994e01ba000f1a9115f758cf0c47204c89830ec186dbf70981a2` · 19/19 entries verified.
+- 36 records in 11,852 bytes. OBS 12, MAG 1, PAIR 12, GAP 1, ILL 1, BLOCK 2, RIDGE 3, PACK 4.
+- Positive LDL pivots, Schur, primal/dual OBS, KKT and loss identities all passed with zero residual.
+- Singleton loss 500 vs 1999/500, a ratio of 250000/1999 > 125 even after compensating the magnitude choice.
+- 84 pair costs across 14 cases. GAP prunes (1,2) at 283/36 vs greedy (0,2) at 1209/76 and magnitude (0,1) at 2185/82.
+- 46 sequential paths, 100 inverse downdates, 72 global masks across two independent-block cases, zero blockwise gap.
+- Three singular Gram matrices with nonzero nullvectors. Six ridge inverses, three SPD resolvent differences and negative diagonal derivatives.
+- Binary64 control G[1,1] = -33554432 vs exact 191545601. Exact pivot 1/191545601 and optimal pair (0,2).
+- Four Python modes and C11 -O3 plus ASan/UBSan, both C builds with automatic dispatch and forced scalar, matched byte for byte.
+- Verification SHA-256 `1f65fa28a8aceb546217f54803dc5cfc2bdfdc3dc927e3c54f73af7d291afc23`.
+- Four extra SHA padding cases and 8 valid plus 3 invalid single-record cases per checker.
+- 535 kernel boundary checks, 32 small and 3 square matrices, 7,264 rows per method. Dense/sparse scalar and AVX-512F had 0 bit mismatches.
+- Core i9-11900H CPU 2, one thread, synthetic inputs, five trials after warmup. Sizes 1024², 2048², 4096² in order.
+- Sparse AVX-512F medians 128823 / 612130 / 2517260 ns, effective matrix GB/s 9.157 / 7.708 / 7.498.
+- Speedups vs sparse scalar 3.494× / 3.052× / 3.004×, dense scalar 5.766× / 5.067× / 5.075×, dense AVX-512F 1.436× / 1.633× / 1.680×.
+- 60 kernel timings, 12 medians, 12 bandwidths and 9 speedups checked. Excludes packing and model execution.
+- Killed 105/105 mutants (100%). 77 record mutants with 231 clean rejections, 13 Python, 11 C verifier and 4 kernel source mutants. Zero sanitizer errors.
+- Peak process RSS 144,004 KiB including clean build and tests, 85,820 KiB during benchmarking. OMP_NUM_THREADS=1 CUDA_VISIBLE_DEVICES="".
+- Law-4 novelty tag — N0 mathematics, N1 engineering candidate for exact OBS/2:4 certification & verified AVX-512F integer 2:4 SpMV kernel.

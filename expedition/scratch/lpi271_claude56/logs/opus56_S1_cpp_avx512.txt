@@ -1,0 +1,44 @@
+```cpp
+// g++ -std=c++20 -O3 -mavx512f
+#include <immintrin.h>
+#include <cstddef>
+
+// y = x - ((u.x)/(u.u)) * u. Pointers 64-byte aligned; y may equal x exactly.
+void project_residual(const double* x, const double* u, double* y, std::size_t n) noexcept {
+    __m512d ux0 = _mm512_setzero_pd(), ux1 = ux0, uu0 = ux0, uu1 = ux0;
+    const std::size_t end = n & ~std::size_t{15};
+    const unsigned m = (1u << (n - end)) - 1u;            // 0..15 leftover lanes
+    const __mmask8 k0 = __mmask8(m), k1 = __mmask8(m >> 8);
+
+    for (std::size_t i = 0; i < end; i += 16) {
+        const __m512d a = _mm512_load_pd(u + i), b = _mm512_load_pd(u + i + 8);
+        ux0 = _mm512_fmadd_pd(a, _mm512_load_pd(x + i), ux0);
+        ux1 = _mm512_fmadd_pd(b, _mm512_load_pd(x + i + 8), ux1);
+        uu0 = _mm512_fmadd_pd(a, a, uu0);
+        uu1 = _mm512_fmadd_pd(b, b, uu1);
+    }
+    const __m512d ta = _mm512_maskz_load_pd(k0, u + end), tb = _mm512_maskz_load_pd(k1, u + end + 8);
+    const __m512d xa = _mm512_maskz_load_pd(k0, x + end), xb = _mm512_maskz_load_pd(k1, x + end + 8);
+    ux0 = _mm512_fmadd_pd(ta, xa, ux0);  ux1 = _mm512_fmadd_pd(tb, xb, ux1);
+    uu0 = _mm512_fmadd_pd(ta, ta, uu0);  uu1 = _mm512_fmadd_pd(tb, tb, uu1);
+
+    const double ux = _mm512_reduce_add_pd(_mm512_add_pd(ux0, ux1));
+    const double uu = _mm512_reduce_add_pd(_mm512_add_pd(uu0, uu1));
+    const __m512d c = _mm512_set1_pd(uu == 0.0 ? 0.0 : ux / uu);  // zero norm: y = x
+
+    for (std::size_t i = 0; i < end; i += 16) {
+        const __m512d r0 = _mm512_fnmadd_pd(c, _mm512_load_pd(u + i), _mm512_load_pd(x + i));
+        const __m512d r1 = _mm512_fnmadd_pd(c, _mm512_load_pd(u + i + 8), _mm512_load_pd(x + i + 8));
+        _mm512_store_pd(y + i, r0);
+        _mm512_store_pd(y + i + 8, r1);
+    }
+    _mm512_mask_store_pd(y + end, k0, _mm512_fnmadd_pd(c, ta, xa));
+    _mm512_mask_store_pd(y + end + 8, k1, _mm512_fnmadd_pd(c, tb, xb));
+}
+```
+
+- **Cache-line alignment:** a zmm register is exactly one 64-byte line, so aligned accesses never split lines, whereas every misaligned one would. `_mm512_load_pd` typically faults on misaligned pointers, so allocate with `std::aligned_alloc(64, bytes)`.
+- **Kahan vs pairwise error:** relative to sum |u_i x_i|, naive summation error grows as O(n eps), pairwise as O(eps log n), and Kahan stays near 2 eps + O(n eps^2). The 16 lanes here cut the naive constant to about n/16. Full compensation also needs the FMA product error (Dot2), and `-ffast-math` can delete it.
+- **Branchless tail:** masks `k0` and `k1` cover 0 to 15 leftovers with no tail branch, and masked-out lanes are neither faulted on nor written. When n is a multiple of 8, the tail is either empty or one full vector, but the same code handles any n.
+
+The two dot products give 4 independent FMA chains. With 4-cycle latency and two 512-bit FMA ports, saturation needs 8, so 4-way unrolling can be faster for data in L1. The guard catches only an exact zero: a tiny `u` whose squares underflow also returns `x`, while NaNs propagate. I have not compiled or benchmarked this.

@@ -1,0 +1,22 @@
+# Exact lattice and kissing certificates
+
+- Local main at `[REDACTED_SECRET:unix_home_path]/Projects/astra-w4u-lattice-certs` for `Foundation-0/lattice-certs`.
+- Commit `ea03f318e1065d496a730eb11e7306ff416e8381` with a clean tree.
+- `SHA256SUMS` SHA-256 `1e373dee98cc395ff421541afbd735855fbbeae33e1fd3ff54cc3090de6d5cf0`. All 26 entries passed.
+- A₂ has det 3 at even root scale and 3/4 at unit scale (not even). D₄ has det 4. Shells have 6 and 24 points.
+- E₈ and Leech are even and self-dual with det 1. Squared minima are 2 and 4. Hermite powers are 256 and 4²⁴.
+- E₈ has 240 roots. Per-point counts at inner products −2, −1, 0, 1, 2 are 1, 56, 126, 56, 1.
+- Golay [24,12,8] has 4,096 words and enumerator 1 + 759x⁸ + 2576x¹² + 759x¹⁶ + x²⁴.
+- Leech has zero roots and 97,152 + 98,304 + 1,104 = 196,560 contacts.
+- Leech per-point counts at −4, −2, −1, 0, 1, 2, 4 are 1, 4600, 47104, 93150, 47104, 4600, 1.
+- Direct θ(E₈) = E₄ through q¹⁰ gives [1, 240, 2160, 6720, 17520, 30240] in even powers.
+- Direct θ(Leech) = E₄³ − 720Δ gives [1, 0, 196560, 16773120, 398034000, 4629381120].
+- Ramanujan τ(1…5) = [1, −24, 252, −1472, 4830]. Finite Gauss sums are 16 and 4096.
+- Exact Odlyzko–Sloane degree 6 and 10 witnesses and matching shells prove τ₈ = 240 and τ₂₄ = 196560.
+- 25.55842909756 < LP₄ < 25.55842909758 over all degrees. Musin’s τ₄ = 24 is an external theorem.
+- Three fresh Python replays agreed byte for byte. Report SHA-256 `c58b8e7eb574b1b1549b71cb89bdb801a7ed57d3c1d6853047fd874aba2139f3`.
+- Standalone C11 `-O3` and ASan/UBSan matched Python summary bytes. Across three runs median times were 53.419 ms, 141.534 ms and 2757.825 ms for optimized C, sanitized C and Python respectively (51.6× optimized speedup).
+- Each implementation killed 122/122 computational mutants and rejected 216/216 numerical and 115/115 format mutations.
+- Both guard-deletion controls exposed the missing checks. Sanitizers clean. Peak process RSS 98,780 KiB including compiler.
+- N0 for classical mathematics. N1 for the paired implementations and reproducible evidence only.
+- CPU only, one thread, no network, no weights, no pushes, no PRs and no Lean builds.

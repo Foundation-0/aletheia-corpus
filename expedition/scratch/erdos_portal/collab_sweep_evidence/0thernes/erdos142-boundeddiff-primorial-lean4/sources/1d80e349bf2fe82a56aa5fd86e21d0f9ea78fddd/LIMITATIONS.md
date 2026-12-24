@@ -1,0 +1,6 @@
+# Limitations (`02_BoundedDiff_HigherK_WorldRecord_Lean4`)
+
+1. **Bounded-difference scope only:** Exact values of $\beta_k(D)$ govern bounded common differences $1 \le d \le D$ and do not resolve unconstrained integer $r_k(N)$ (Erdős Problem #142 remains open).
+2. **Verification boundary for $\beta_{10}(7) \le 29/35$:** While Lean~4.35.0 formally verifies the general canonical-trimming potential soundness theorem (`closed_potential_bst_sound`), the `k=9, D=3` (81-state) and `k=16, D=3` (241-state) certificates, and the period-70 lower bound (`beta_10_D7_period70_lower`), the 442,112-state potential table proving $\beta_{10}(7) \le 29/35$ is verified by two independently authored compiled engines (Rust `1.94.1` and C++20 `clang++ 21.1.8`) performing bit-for-bit identical scalar-residue edge audits rather than inside Lean's kernel.
+3. **CNF encoding trust boundary for `cake_lpr`:** `cake_lpr` formally verifies UNSAT of `k10_D7_period35_ge29.cnf` via `k10_D7_period35_ge29.lrat`; faithfulness of the CNF encoding to period-35 10-AP avoidance rests on inspection of `engine/certify_k10_D7_period35_lrat.py`.
+4. **Publication status:** Unrefereed preprint and software archive (Zenodo Concept DOI `10.5281/zenodo.25246137`, v1.0.1 Version DOI `10.5281/zenodo.25246138`; no peer-reviewed journal DOI).

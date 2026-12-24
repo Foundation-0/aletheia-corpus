@@ -1,0 +1,42 @@
+# SOP-27 Why-Peel: `LPI-325d` GPU V4 Real `Qwen2.5-1.5B` `W4A16_g128` + SwiGLU Routing
+
+**Audited primary artifacts (read-only, CPU-only, offline):** `SUMMARY_LPI325D_GPU_V4.md`, `gpu_async_hardware_mcp/{GPU_ASYNC_HARDWARE_MCP_V4_REAL_QWEN_REPORT.md,replay_v4.json,kernels_v4.py,bench_v4.py,qwen_v4.py}` (`replay_v4.json` SHA-256 `2c0c8f1ae35f...` OK, `33/33` faults, `0 B` exit).
+
+---
+
+## 1. Stage 1-4 Synthesis & T1-T4 False-Bedrock Sieve
+
+Our `LPI-325d` basis swap **completely cured V3's quality collapse**: `W4A16_g128` Full hit `17.94` PPL (vs V3 `77,703`), Active SwiGLU won **`100/100` draws** on raw PPL, KL, AND `T*` PPL (`20.26 vs 3,152.68` = `99.36%` at `35%`; `23.58 vs 7,661.72` = `99.69%` at `25%`), and `B=1` `down_proj` sparse core hit **`2.035x`** (`2.682x` at `25%`, `24.13%` cool drop). All five remaining failures peel cleanly across T1, T3, and T4:
+
+| V4 Anomaly / Finding | Tier | Exact Mechanism (`file:line`) & Verified Quantitative Proof | Repair / Disposition |
+| :--- | :---: | :--- | :--- |
+| **`B = 1` `down_proj` core `2.035x` -> `0.638x` incl. routing (`35->25%` drop `24.13% -> 5.49%`), Full W4 `2.007x`** | **T1 (`torch.topk` Tax) + T3 (`uint8` W4 BW Floor)** | `kernels_v4.py:114-121` calls `torch.topk(scores, 3136, sorted=False)` on `B=1` (`1/48` SMs = `2.1%` GPU!), adding **`+1.354 ms` (`48.4 us/layer`, `67.9%` of `Down35` `1.993 ms` vs `Core 0.639 ms`)** and `+1.399 ms` (`50.0 us/layer`) at `25%`. Separately, byte-wise `uint8` `_linear` (`:29-35`) + `split=8` `_reduce` achieves only **`167.7 GB/s` (`51.7%` of Dense `324.1 GB/s`)** on `675.6 MB` W4 weights (`4.028 ms`). | Fuse calibrated per-layer threshold `tau_ell(p)` into `_swi` epilogue (warp-ballot + `atomicAdd`, `~0.08 ms`, ZERO `topk` -> `Down35 ~0.72 ms`, `1.77x`, `21.4%` drop) + vectorized `uint32` W4 (`260 GB/s` -> `B=1` total `~2.36 ms`, `3.42x`). |
+| **Batch union saturation (`90.84%` at `B=8`, `99.77%` at `B=32`; `Core` slows to `0.869x / 0.661x`)** | **T4 (Beta-Binomial Coupon-Collector Law)** | Independent Coupon-Collector `1-(1-p)^B` gives `96.81%` (`B=8`) / `100.00%` (`B=32`) at `p=35%`. Real heavy-hitter skew follows `Q_j ~ Beta(a,b)` (`kappa=a+b ~= 8.2`, intraclass corr `rho=0.108` invariant across `p=35%/25%`!), yielding exact `U_BB(B)=1-prod_{k<B}(b+k)/(a+b+k) ~ 1-C*B^{-a}`: fit at `B=8` predicts **`B=32: 99.48%` vs measured `99.77%` (`-0.29 pp`!)** (`25%`: `97.28%` vs `98.75%`). | **T4 boundary:** unstructured neuron union vanishes as `O(B^{-p*kappa})`. Use sparse `down_proj` ONLY for `B=1..2` decode; use dense vectorized `W4A16` Tensor Cores or native expert-grouped MoE (`p <= 1/8`) at `B >= 8`. |
+| **`KG-325d-1` `100/100` wins across raw, KL & `T*` yet Holm `p = 0.059406 > 0.01`** | **T1 (Finite-Draw Power-Floor Bug)** | Exact rank test `p_raw = 1/(N+1) = 1/101 = 0.009901`. Applying `m=6` Holm correction (`2` budgets x `3` metrics) creates an **unbeatable floor `6/101 = 0.059406`** (even `m=2` gives `2/101 = 0.0198 > 0.01`) regardless of effect size (`99.36%-99.69%` PPL win!). | Require `N >= 100*m` (`N=600` for `m=6`, `6/601=0.00998 < 0.01`; or `m=2` primary PPL endpoints at `N=200`, `2/201=0.00995`). |
+| **Hadamard diag-Hessian ternary Full `10,561.77` PPL; ALL W4 chains missed `1.25*sqrt(28)*rms_loc` despite local `0.000323`** | **T4 (Sub-2b RTN Barrier) + T1 (L26 Outlier Jacobian Gate Bug)** | (1) `qwen_v4.py:57-69` uses diagonal-only RTN ternary (`~16-22%` MSE/matrix, zero Cholesky GPTQ error feedback -> `10,561` Full, though SwiGLU STILL beat Null `18.1x`!). (2) **Chain shock:** across ALL `12` chains (including **`Dense FP16` itself: `0/3` pass, `1.67x-2.45x` over bound!**), `L0..L25` stays `<= 0.0022`, then **ONE single layer (`L26`) jumps `10x-55x`** (`Dense B=1: 0.00180 -> 0.09926`; `W4 Full: 0.00153 -> 0.02156`; `W4 35%: 0.00221 -> 0.03434`) due to Qwen `L26` high Jacobian condition number! | (1) Sub-2b requires QAT (`BitNet-b1.58`) or full Cholesky GPTQ + W4 protection on `L0,L26,L27`. (2) Replace linear `sqrt(28)` gate with projection-local `< 5e-4` + end-to-end logit `KL(FP32_W4 || FP16_W4) <= 1e-3`. |
+| **`72 C` override fired (`seq 2194`) `13` ticks before `0.98` Schmitt crossing (`seq 2207`)** | **T1 (EC/PMU Power Lag vs Fast Silicon Diode)** | Laptop NVML `power_w` lags `~600 ms` (`seq 2182..2193` reads `27.2 W` during full `B=32` load!), so fast silicon diode hit `73 C >= 72 C` at `seq 2194` (`upper=0.9138`) `650 ms` before `power_w=80 W` pushed `upper=0.9984` at `seq 2207`. Exit at `seq 2259` (`70 C`, `upper=0.9177`) was clean (`65`-tick dwell, `2` transitions, `0` chatter). | Pre-cool baseline `<= 60 C` and route `temp/75` inside `SEIG-5` posterior so `0.98/0.92` Schmitt drives BOTH entry and exit. |
+
+---
+
+## 2. Exact Mathematical Derivations (Union Law, `B = 1` Ceiling, `L26` Chain Jump)
+
+1. **Beta-Binomial Heavy-Hitter Coupon-Collector Law (`replay_v4.json`, `28` Layers, `8,960` Neurons):**
+   Let neuron `j` fire with latent token probability `Q_j ~ Beta(a, b)`, `E[Q_j] = p = a/(a+b)`, concentration `kappa = a+b`, intraclass correlation `rho = 1/(kappa+1)`. Over `B` tokens:
+   `E[Union(B)] = 1 - E[(1 - Q)^B] = 1 - prod_{k=0}^{B-1} (b + k) / (a + b + k)  ~  1 - (Gamma(a+b)/Gamma(b)) * B^{-a}`
+   Fitting `kappa` ONLY at `B = 8` yields invariant `kappa = 8.333` (`p=35%`, `rho=0.107`, `a=2.92`) and `kappa = 8.183` (`p=25%`, `rho=0.109`, `a=2.05`), predicting `B = 32` **out-of-sample** within `-0.29 pp` (`99.48%` vs `99.77%`) and `-1.48 pp` (`97.28%` vs `98.75%`). Even with heavy hitters, skipping `>= 50%` of weights via token-union requires `B <= (2 * Gamma(a+b)/Gamma(b))^{1/a}` -> **`B <= 2` at `p = 35%`**, proving batched dense-SwiGLU union sparsity is a T4 wall.
+2. **`B = 1` Fused Gate+Up Epilogue + Vectorized W4 Roofline:**
+   - V4 `196`-matrix breakdown (`B=1`): non-down `168` mats = `476.9 MB` in `2.756 ms` (`173.0 GB/s`); `28` `down_proj` = `198.7 MB` in `1.272 ms` (`156.2 GB/s`), sparse `Core35 = 0.639 ms` (`2.035x`), `Core25 = 0.485 ms` (`2.682x`), unfused `route()` = `+1.354 ms` (`48.4 us/layer`).
+   - Removing `torch.topk` via fused threshold epilogue (`0.08 ms`): `Down35 -> 0.719 ms` (`1.77x`), `Down25 -> 0.565 ms` (`21.4%` drop), total `3.475 ms` (`2.33x` Dense).
+   - Adding vectorized `uint32` W4 loads (`260 GB/s = 80%` GDDR6): non-down `1.83 ms` + `Down35` `0.53 ms` = **`2.36 ms` (`3.42x` Dense, `EDP ~ 11.7x`)**; `Down25` = `2.25 ms` (`3.59x`, `20.8%` down drop).
+3. **`L26` Chain Blowup Proof (`chains` in `replay_v4.json`):**
+   At `B = 1`, `L0..L25` cumulative rel-L2 stays `0.00180` (`Dense`), `0.00153` (`W4 Full`), `0.00221` (`W4 35%`), `0.00136` (`W4 25%`), ALL inside `sqrt(26)`. At `L26` alone, errors jump `+0.09746`, `+0.02004`, `+0.03213`, `+0.01730` respectively, proving the `1.25*sqrt(28)*rms_loc` miss is `100%` `L26` nonlinear Jacobian amplification (`||J_{26}|| >> 1`), NOT kernel inaccuracy (`max local = 0.000323`).
+
+---
+
+## 3. Unlock Horizon (`U-1..U-5`): Concrete V5 (`LPI-325e`) GPU/Hardware Path
+
+- **`U-1 (Fused B=1 Threshold Router: Immediate Win)`:** Replace `_swi` + `torch.topk` (`48.4 us/layer`) with fused `_swi_thresh` epilogue using calibrated per-layer `tau_ell(p)` + warp-ballot/`atomicAdd` compact index buffer (`~3 us/layer`, `0` `topk`), immediately turning `B=1` `Down35` from `0.638x -> ~1.77x` and `35->25%` drop from `5.5% -> ~21.4%`.
+- **`U-2 (Vectorized `uint32` W4A16_g128 Kernel):** Pack `8` nibbles per `uint32` load with register-cached group-128 scales and fused split-K epilogue (`168 -> 260+ GB/s`), unlocking **`>= 3.0x` `B=1` AND `>= 2.5x` `B=8,32` real 196-matrix speedup + `>= 4.0x` EDP**.
+- **`U-3 (B=1 vs B>=8 Architecture Split):** Keep fused threshold-sparse SwiGLU `down_proj` for `B = 1..2` decode; run dense vectorized `W4A16_g128` Tensor Cores (no union compaction!) at `B >= 8` on dense LLMs, and reserve batched sparse routing for native expert-grouped MoE (`p <= 1/8`, e.g., `Qwen4-35B-A3B` / `Mixtral`).
+- **`U-4 (Clean V5 Gates):** Preregister `N = 600` null draws (`6/601 = 0.00998 < 0.01`) or `m = 2` primary PPL endpoints at `N = 200`; lock local `< 5e-4` + logit `KL(FP32_W4 || FP16_W4) <= 1e-3` (replacing broken linear `sqrt(28)` gate); start stress cycle `<= 60 C` with `temp/75` inside `SEIG-5` so `0.98/0.92` Schmitt controls both edges (`<= 2` transitions, `0` chatter).
+- **`U-5 (True Sub-2b Ternary Path):** Gate any 1.58-bit ternary strike on native QAT (`BitNet-b1.58-2B-4T`) or full Cholesky GPTQ with W4 protection on `L0, L26, L27` (never diagonal-only RTN).

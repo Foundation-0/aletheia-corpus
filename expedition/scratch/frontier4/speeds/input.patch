@@ -1,0 +1,491 @@
+diff --git a/.github/workflows/verify.yml b/.github/workflows/verify.yml
+index 1ed678e69..e9dbaf2ad 100644
+--- a/.github/workflows/verify.yml
++++ b/.github/workflows/verify.yml
+@@ -555,7 +555,9 @@ jobs:
+       - name: Verify tight six-speed sets and seven-coordinate critical planes
+         run: python3 results/tight-six-speeds/verify.py
+       - name: Verify the six-speed loneliness spectrum
+-        run: python3 results/six-speed-spectrum/verify.py
++        run: |
++          python3 results/six-speed-spectrum/test_fields.py
++          python3 results/six-speed-spectrum/verify.py
+       - name: Verify all equality cases for eight lonely runners
+         run: python3 results/tight-seven-speeds/verify.py
+       - name: Verify the unique equality case for nine lonely runners
+diff --git a/docs/verification.md b/docs/verification.md
+index a403d4d79..66d7a97c3 100644
+--- a/docs/verification.md
++++ b/docs/verification.md
+@@ -1255,6 +1255,7 @@ python3 results/circular-index-upper-half-delta-2-mod-4/verify.py
+ python3 results/circular-index-upper-half-delta-3-mod-4/verify.py
+ python3 results/five-speed-spectrum/verify.py
+ python3 results/tight-six-speeds/verify.py
++python3 results/six-speed-spectrum/test_fields.py
+ python3 results/six-speed-spectrum/verify.py
+ python3 results/tight-seven-speeds/verify.py
+ python3 results/tight-eight-speeds/verify.py
+diff --git a/results/six-speed-spectrum/PROOF.md b/results/six-speed-spectrum/PROOF.md
+index 0ee5928e1..5e02b1cce 100644
+--- a/results/six-speed-spectrum/PROOF.md
++++ b/results/six-speed-spectrum/PROOF.md
+@@ -70,6 +70,8 @@ Write $`[x]_p=\min(x\bmod p,(-x)\bmod p)`$. A multiplier $t$ is a **witness** wh
+ 
+ For each prime the first program enumerates every witnessless six-element folded set up to scaling. Among ordered pairs choose a pair with smallest folded quotient $b$, scale it to $1,b$, and enumerate the four remaining members in increasing order with every pair quotient folded to at least $b$. After fixing five members, remove every eligible sixth member witnessed by any multiplier common to the five. Read every survivor. This includes a representative of each orbit. For repeated residues, any witnessless set of support at most five extends to a witnessless six-element set. Check its five-element deletions and repeat every possible member. The checker also tests four-element deletions, rejecting the prime if any have no witness. This covers all nonzero multisets of size six at the accepted primes. [Enumerator](../tight-six-speeds/modular.cpp) · [Cover checker](check-fields.cpp)
+ 
++The [manifest](primes.json) pairs each prime with the number of rows emitted by the enumerator, before identifying equivalent representatives. The driver checks the prime list. The checker requires that exact positive row count in strictly increasing lexicographic order. It checks the six entries on each line, the least-quotient normalization and the absence of a witness before testing any covers. These counts detect incomplete output. The exhaustive search above supplies completeness independently of the counts.
++
+ We use distinct primes to lift modular alternatives to exact integer identities. If every counted prime divides the product of some integer evaluations, and their prime product exceeds the upper bound for that absolute integer product, one evaluation must vanish. For a row $h$ and parameter vector $u$ use $`|hu|^2\le |u|_2^2\|h\|_2^2`$. The verifier counts a prime separately for each assertion it passes. All the comparisons below use integers. [Driver](verify.py) · [Prime certificate](primes.json)
+ 
+ ### From six to four parameters
+diff --git a/results/six-speed-spectrum/README.md b/results/six-speed-spectrum/README.md
+index 249288e19..cb533c714 100644
+--- a/results/six-speed-spectrum/README.md
++++ b/results/six-speed-spectrum/README.md
+@@ -18,8 +18,11 @@ Run from the repository root:
+ 
+ ```bash
+ python3 results/six-speed-spectrum/verify.py
++python3 results/six-speed-spectrum/test_fields.py
+ ```
+ 
++The second command checks the field interface at 223, including empty and truncated input, malformed rows and damaged prime manifests.
++
+ See [the verification guide](../../docs/verification.md) for dependencies and the distinction between computational checks and formal proofs.
+ 
+ ## Formalization
+diff --git a/results/six-speed-spectrum/check-fields.cpp b/results/six-speed-spectrum/check-fields.cpp
+index 276455d78..84278ea29 100644
+--- a/results/six-speed-spectrum/check-fields.cpp
++++ b/results/six-speed-spectrum/check-fields.cpp
+@@ -2,10 +2,13 @@
+ // residue can be tested by deleting a member and repeating a surviving one.
+ #include <algorithm>
+ #include <array>
++#include <charconv>
+ #include <cstdint>
+ #include <fstream>
+ #include <iostream>
++#include <sstream>
+ #include <stdexcept>
++#include <string_view>
+ #include <vector>
+ 
+ using Speeds = std::array<int,6>;
+@@ -27,19 +30,24 @@ struct Check {
+         if (x<0) x+=p;
+         return std::min(x,p-x);
+     }
++    template<std::size_t N>
++    static void read_cover(std::istream& data,std::vector<std::array<int,N>>& rows,int expected) {
++        int count;
++        if (!(data>>count) || count!=expected) throw std::runtime_error("invalid cover size");
++        rows.resize(count);
++        for (auto& h:rows) {
++            for (int& v:h)
++                if (!(data>>v) || v < -4 || v > 4) throw std::runtime_error("invalid coefficient");
++            if (h==std::array<int,N>{}) throw std::runtime_error("zero cover row");
++        }
++    }
+     Check(int prime, std::istream& data) : p(prime),words((p/2)/64+1),
+         witnesses(p/2+1,std::vector<Word>(words)) {
+         for (int a=1;a<=p/2;++a) for (int t=1;t<=p/2;++t)
+             if (6*fold(a*t)>=p) witnesses[a][t/64] |= Word(1)<<(t%64);
+-        int count;
+-        if (!(data>>count)) throw std::runtime_error("missing cover");
+-        second.resize(count);
+-        for (auto& h:second) for (int& v:h) if (!(data>>v)) throw std::runtime_error("missing five-coefficient row");
+-        for (auto& hs:lines) {
+-            if (!(data>>count)) throw std::runtime_error("missing four-parameter cover");
+-            hs.resize(count);
+-            for (auto& h:hs) for (int& v:h) if (!(data>>v)) throw std::runtime_error("missing four-coefficient row");
+-        }
++        read_cover(data,second,54);
++        read_cover(data,lines[0],60);
++        read_cover(data,lines[1],41);
+     }
+     template<std::size_t N>
+     bool covered(const std::array<int,N>& u,const std::vector<std::array<int,N>>& hs) const {
+@@ -85,7 +93,7 @@ struct Check {
+             }
+         }
+     }
+-    bool deletion_witness(const Speeds& s,int one,int two=-1) const {
++    bool deletion_witness(const Speeds& s,int one=-1,int two=-1) const {
+         for (int w=0;w<words;++w) {
+             Word common=~Word(0);
+             for (int i=0;i<6;++i) if (i!=one && i!=two) common &= witnesses[s[i]][w];
+@@ -108,17 +116,51 @@ struct Check {
+     }
+ };
+ 
+-int main(int argc,char** argv) {
+-    if (argc!=3) return 2;
++bool integer(std::string_view arg,int& value) {
++    const auto end=arg.data()+arg.size();
++    const auto result=std::from_chars(arg.data(),end,value);
++    return result.ec==std::errc{} && result.ptr==end;
++}
++
++int main(int argc,char** argv) try {
++    int p,expected;
++    if (argc!=4 || !integer(argv[1],p) || p<223 || p>1201 ||
++        !integer(argv[3],expected) || expected<=0) return 2;
++    for (int i=2;i*i<=p;++i) if (p%i==0) return 2;
+     std::ifstream data(argv[2]);
+-    Check check(std::stoi(argv[1]),data);
+-    Speeds d;
+-    while (std::cin>>d[0]) {
+-        for (int i=1;i<6;++i) if (!(std::cin>>d[i])) return 2;
++    Check check(p,data);
++    if (!(data>>std::ws).eof() || data.bad()) return 2;
++
++    // Require exactly the ordered, normalised support rows promised by the
++    // manifest. A token stream alone cannot detect a split or joined row.
++    std::string line;
++    Speeds previous{};
++    int count=0;
++    while (std::getline(std::cin,line)) {
++        if (count==expected) return 2;
++        std::istringstream row(line);
++        Speeds d;
++        std::string token;
++        int last=0;
++        for (int& x:d) {
++            if (!(row>>token) || !integer(token,x) || x<=last || x>p/2) return 2;
++            last=x;
++        }
++        if (!(row>>std::ws).eof() || d[0]!=1 || d<=previous || check.deletion_witness(d)) return 2;
++        // A folded quotient smaller than d[1] would violate the choice of pair.
++        for (int x:d) for (int a=2;a<d[1];++a)
++            if (std::binary_search(d.begin(),d.end(),check.fold(a*x))) return 2;
++        previous=d;
++        ++count;
+         check.visit(d);
+     }
++    if (std::cin.bad() || !std::cin.eof() || count!=expected) return 2;
+     std::cout<<(check.supports_ok && check.minimum>=2)<<' '
+              <<(check.supports_ok && check.second_ok)<<' '
+              <<(check.supports_ok && check.four_ok[0])<<' '
+              <<(check.supports_ok && check.four_ok[1])<<'\n';
++    return 0;
++} catch (const std::exception& e) {
++    std::cerr<<e.what()<<'\n';
++    return 2;
+ }
+diff --git a/results/six-speed-spectrum/primes.json b/results/six-speed-spectrum/primes.json
+index 4892402a6..bb4a7e342 100644
+--- a/results/six-speed-spectrum/primes.json
++++ b/results/six-speed-spectrum/primes.json
+@@ -1 +1,147 @@
+-[223, 227, 233, 239, 251, 263, 269, 277, 281, 293, 307, 311, 313, 317, 331, 337, 347, 349, 353, 359, 367, 373, 379, 383, 389, 397, 401, 409, 419, 421, 431, 433, 439, 443, 449, 457, 461, 463, 467, 479, 487, 491, 499, 503, 509, 521, 523, 541, 547, 557, 563, 569, 571, 577, 587, 593, 599, 601, 607, 613, 617, 619, 631, 641, 643, 647, 653, 659, 661, 673, 677, 683, 691, 701, 709, 719, 727, 733, 739, 743, 751, 757, 761, 769, 773, 787, 797, 809, 811, 821, 823, 827, 829, 839, 853, 857, 859, 863, 877, 881, 883, 887, 907, 911, 919, 929, 937, 941, 947, 953, 967, 971, 977, 983, 991, 997, 1009, 1013, 1019, 1021, 1031, 1033, 1039, 1049, 1051, 1061, 1063, 1069, 1087, 1091, 1093, 1097, 1103, 1109, 1117, 1123, 1129, 1151, 1153, 1163, 1171, 1181, 1187, 1193, 1201]
++[
++  [223, 789],
++  [227, 698],
++  [233, 749],
++  [239, 734],
++  [251, 688],
++  [263, 693],
++  [269, 747],
++  [277, 968],
++  [281, 761],
++  [293, 764],
++  [307, 913],
++  [311, 787],
++  [313, 843],
++  [317, 788],
++  [331, 860],
++  [337, 898],
++  [347, 847],
++  [349, 955],
++  [353, 879],
++  [359, 883],
++  [367, 947],
++  [373, 960],
++  [379, 945],
++  [383, 905],
++  [389, 934],
++  [397, 1045],
++  [401, 948],
++  [409, 1020],
++  [419, 979],
++  [421, 1064],
++  [431, 1005],
++  [433, 1016],
++  [439, 1051],
++  [443, 1024],
++  [449, 1062],
++  [457, 1118],
++  [461, 1085],
++  [463, 1085],
++  [467, 1093],
++  [479, 1109],
++  [487, 1142],
++  [491, 1127],
++  [499, 1167],
++  [503, 1155],
++  [509, 1179],
++  [521, 1201],
++  [523, 1225],
++  [541, 1257],
++  [547, 1268],
++  [557, 1269],
++  [563, 1273],
++  [569, 1303],
++  [571, 1317],
++  [577, 1332],
++  [587, 1337],
++  [593, 1355],
++  [599, 1353],
++  [601, 1370],
++  [607, 1380],
++  [613, 1402],
++  [617, 1407],
++  [619, 1416],
++  [631, 1431],
++  [641, 1448],
++  [643, 1457],
++  [647, 1461],
++  [653, 1472],
++  [659, 1483],
++  [661, 1506],
++  [673, 1519],
++  [677, 1524],
++  [683, 1528],
++  [691, 1561],
++  [701, 1577],
++  [709, 1605],
++  [719, 1615],
++  [727, 1630],
++  [733, 1648],
++  [739, 1661],
++  [743, 1661],
++  [751, 1686],
++  [757, 1709],
++  [761, 1703],
++  [769, 1724],
++  [773, 1725],
++  [787, 1768],
++  [797, 1777],
++  [809, 1807],
++  [811, 1816],
++  [821, 1830],
++  [823, 1836],
++  [827, 1842],
++  [829, 1857],
++  [839, 1867],
++  [853, 1906],
++  [857, 1912],
++  [859, 1918],
++  [863, 1919],
++  [877, 1959],
++  [881, 1964],
++  [883, 1969],
++  [887, 1975],
++  [907, 2024],
++  [911, 2026],
++  [919, 2042],
++  [929, 2066],
++  [937, 2086],
++  [941, 2085],
++  [947, 2101],
++  [953, 2120],
++  [967, 2147],
++  [971, 2152],
++  [977, 2171],
++  [983, 2179],
++  [991, 2199],
++  [997, 2218],
++  [1009, 2239],
++  [1013, 2244],
++  [1019, 2258],
++  [1021, 2271],
++  [1031, 2285],
++  [1033, 2288],
++  [1039, 2304],
++  [1049, 2321],
++  [1051, 2330],
++  [1061, 2345],
++  [1063, 2353],
++  [1069, 2372],
++  [1087, 2407],
++  [1091, 2414],
++  [1093, 2419],
++  [1097, 2424],
++  [1103, 2437],
++  [1109, 2450],
++  [1117, 2476],
++  [1123, 2486],
++  [1129, 2494],
++  [1151, 2543],
++  [1153, 2553],
++  [1163, 2567],
++  [1171, 2586],
++  [1181, 2608],
++  [1187, 2620],
++  [1193, 2632],
++  [1201, 2653]
++]
+diff --git a/results/six-speed-spectrum/test_fields.py b/results/six-speed-spectrum/test_fields.py
+new file mode 100644
+index 000000000..be4dc86ad
+--- /dev/null
++++ b/results/six-speed-spectrum/test_fields.py
+@@ -0,0 +1,53 @@
++"""Exercise the field protocol with the first prime and damaged certificates."""
++import json
++from pathlib import Path
++import runpy
++import subprocess
++import tempfile
++
++HERE = Path(__file__).resolve().parent
++
++
++def main():
++    driver = runpy.run_path(str(HERE / "verify.py"))
++    manifest = driver["field_manifest"]
++    rows = manifest(json.loads((HERE / "primes.json").read_text()))
++    for bad in ([], rows[1:], [rows[1], *rows[1:]], [[229, 1], *rows[1:]],
++                [[223, 0], *rows[1:]], [[223, True], *rows[1:]]):
++        try:
++            manifest(bad)
++        except ValueError:
++            continue
++        raise ValueError("accepted a damaged prime manifest")
++
++    p, count = rows[0]
++    with tempfile.TemporaryDirectory() as tmp:
++        tmp = Path(tmp)
++        enum, check, data = tmp / "list", tmp / "check", tmp / "covers"
++        for exe, src in ((enum, HERE.parent / "tight-six-speeds" / "modular.cpp"),
++                         (check, HERE / "check-fields.cpp")):
++            subprocess.run(["c++", "-std=c++20", "-O2", str(src), "-o", str(exe)], check=True)
++        four = json.loads((HERE / "covers.json").read_text())["four"]
++        covers = [driver["triangle_cover"]()[2], *four]
++        data.write_text(driver["serial"]([[len(s), *driver["flatten"](s)] for s in covers]))
++        raw = subprocess.check_output([enum, "--list-sixths"], input=str(p), text=True)
++        command = [check, str(p), data, str(count)]
++        if subprocess.check_output(command, input=raw, text=True) != "1 0 0 0\n":
++            raise ValueError("unexpected flags at the first prime")
++
++        first, second, rest = raw.split("\n", 2)
++        tests = ["", " \n", raw[:-10], first + "\n" + rest, raw + first + "\n",
++                 raw + "garbage", first + "\n" + first + "\n" + rest,
++                 second + "\n" + first + "\n" + rest]
++        for replacement in ("1 2 3\n4 5 6", "1+2 3 4 5 6", "0 2 3 4 5 6",
++                            "1 2 3 4 5 112", "1 2 3 4 5 6 7", "1 2 3 4 5 5"):
++            tests.append(replacement + "\n" + second + "\n" + rest)
++        for damaged in tests:
++            result = subprocess.run(command, input=damaged, text=True, capture_output=True)
++            if result.returncode != 2 or result.stdout:
++                raise ValueError("damaged stream did not fail cleanly")
++    print(f"Validated {count} rows at {p}. Rejected 6 damaged manifests and {len(tests)} streams.")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/results/six-speed-spectrum/verify.py b/results/six-speed-spectrum/verify.py
+index 0754cd452..00c38caab 100644
+--- a/results/six-speed-spectrum/verify.py
++++ b/results/six-speed-spectrum/verify.py
+@@ -23,6 +23,20 @@ EXPECTED = {
+ }
+ 
+ 
++def require(condition, message):
++    if not condition:
++        raise ValueError(message)
++
++
++def field_manifest(rows):
++    expected=[p for p in range(223,1202) if prime(p) and p not in (229,241,257,271,283)]
++    require(len(rows)==len(expected), "incorrect prime count")
++    for (p,count),q in zip(rows,expected,strict=True):
++        require(type(p) is int and p==q and type(count) is int and count>0,
++                f"invalid field manifest entry for {q}")
++    return rows
++
++
+ def determinant(rows):
+     if len(rows)==1:
+         return rows[0][0]
+@@ -90,7 +104,7 @@ def triangle_cover():
+             for e,f in product((-1,1),repeat=2):
+                 h.add(signed([x+e*y+f*z for x,y,z in zip(r,u,v)]))
+     collisions=[tuple(x-y for x,y in zip(a[i],a[j])) for i,j in combinations(range(3),2)]
+-    assert len(h)==54
++    require(len(h)==54, "triangle cover size")
+     return a,collisions,sorted(h)
+ 
+ 
+@@ -122,16 +136,15 @@ def prime(p):
+ 
+ 
+ def main():
+-    if not __debug__:
+-        raise RuntimeError("run with Python assertions enabled")
+     cert=json.loads((HERE/"covers.json").read_text())
+     four=cert["four"]
+     three=[tuple(map(tuple,s["map"])) for s in cert["three"]]
+     three_covers=[s["lines"] for s in cert["three"]]
+     generated=restrict(FOUR,four)
+-    assert generated==[(1,a) for a in three]
++    require(generated==[(1,a) for a in three], "three-parameter maps")
+     critical={canonical(a) for a in CRITICAL}
+     leaves=[a for den,a in restrict(three,three_covers) if (den,a) not in critical]
++    require(len(three)==15 and len(leaves)==78, "map counts")
+     with TemporaryDirectory() as tmp:
+         tmp=Path(tmp)
+         sources={"list":HERE.parent/"tight-six-speeds"/"modular.cpp",
+@@ -144,8 +157,8 @@ def main():
+         gap=run("gap").splitlines()
+         for line in gap:
+             row=list(map(int,line.split()))
+-            assert len(row)==12 and canonical(list(zip(row[:6],row[6:]))) in critical
+-        assert len(gap)==190
++            require(len(row)==12 and canonical(list(zip(row[:6],row[6:]))) in critical, "unexpected plane")
++        require(len(gap)==190, "plane count")
+         print("Checked the gap above 1/6 on two-dimensional subtori.",flush=True)
+ 
+         hs=triangle_cover()[2]
+@@ -153,16 +166,15 @@ def main():
+         fields.write_text(serial([[len(s),*flatten(s)] for s in [hs,*four]]))
+         limits,powers=field_limits(four)
+         products=[1]*4
+-        primes=json.loads((HERE/"primes.json").read_text())
+-        assert len(primes)==len(set(primes)) and all(prime(p) and p>=53 for p in primes)
+-        for p in primes:
++        primes=field_manifest(json.loads((HERE/"primes.json").read_text()))
++        for p,count in primes:
+             raw=run("list","--list-sixths",stdin=str(p))
+-            flags=list(map(int,run("check",p,fields,stdin=raw).split()))
+-            assert len(flags)==4 and set(flags)<={0,1}
++            flags=list(map(int,run("check",p,fields,count,stdin=raw).split()))
++            require(len(flags)==4 and set(flags)<={0,1}, "field flags")
+             for i,ok in enumerate(flags):
+                 if ok:
+                     products[i]*=p
+-        assert all(v**n>b for v,n,b in zip(products,powers,limits))
++        require(all(v**n>b for v,n,b in zip(products,powers,limits)), "field products")
+         print(f"All four high-dimensional prime-product inequalities passed ({len(primes)} primes).",flush=True)
+ 
+         products=[1]*len(three)
+@@ -177,14 +189,14 @@ def main():
+                 break
+             rows=[[i,*flatten(three[i]),len(three_covers[i]),*flatten(three_covers[i])] for i in active]
+             flags=[tuple(map(int,l.split())) for l in run("planes","plane6",p,stdin=serial(rows)).splitlines()]
+-            assert [i for i,ok in flags]==active
++            require([i for i,ok in flags]==active, "active map indices")
+             for i,ok in flags:
+                 if ok==1:
+                     products[i]*=p
+-        assert all(n*n>b for n,b in zip(products,limits))
++        require(all(n*n>b for n,b in zip(products,limits)), "plane products")
+         print(f"Checked all {len(three)} three-parameter covers.",flush=True)
+         output=run("leaves",stdin=serial([[i,*flatten(a)] for i,a in enumerate(leaves)]))
+-        assert {tuple(map(int,l.split())) for l in output.splitlines()}==EXPECTED
++        require({tuple(map(int,l.split())) for l in output.splitlines()}==EXPECTED, "sporadic values")
+         print(f"Checked {len(leaves)} noncritical two-parameter maps and nine exact sporadic values.")
+         print(output,end="")
+ 

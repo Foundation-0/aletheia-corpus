@@ -1,0 +1,8 @@
+- **Verified PASS** — all positive \(k\) covered with #213, #222 and the supplementary \(R(1)=11\) proof.
+- **Branch** `feat/towell-fourth-conjecture-even-k-complete`
+- **Commit** `ca39c3a1690ba20067f1b85c9b57db9564f36ff2` — Ahraz Arifuddin, unpushed.
+- **Lean 4.36.0** — 27 theorems (23 original + 4 additions), compilation and both replays PASS.
+- **Axioms** — subsets of `[propext, Classical.choice, Quot.sound]`.
+- **Lean SHA-256** `71c612e2912eb39698914e91db8f0f402f287a7da1030d95014f38685e9431f0`
+- **Python SHA-256** `8f7378e7eb5ad4eea2a79dab82d88c93d1e70590e35fb5e707570a3691a7032d` — byte-identical 3× PASS.
+- **Clean staging** — zero leaks, forbidden proof constructs, asserts, floats or `.olean` files. All three requested verification documents written.

@@ -1,0 +1,18 @@
+# PASS_WITH_FIXES
+- Replayed eb00706 and 93f18b3 locally. Both test scripts exited 0. No publication or push.
+- Six suites passed 420 checks per mode. The surprise replay passed 537,983 per mode. Of 435 swaps, 210 differed and 225 agreed on tested inputs.
+- Scoped deadband, three-latch priority, barrier and KKT proofs, shared-map blindness, metric bounds, rounding and scan order.
+- Corrected Gaussian scaling, spectral threshold, Reynolds-Orr step limits, flux projection, honeycomb and finite-epsilon RMSNorm.
+- Separated fixed-divergence quadratic action from linear memory costs. The 128x spill, 3/2 crossover and codec floor are conditional.
+- Stage 1 passed 100/100 gates and detected 66/66 mutants. Corrected release, 89.58% skip accounting, trace sizes and run attribution.
+- Stage 2 passed 6/7. Only N1-2 failed. Distinguished 15,775 vs 3,009 flips, refill attribution, endpoint distance and exploratory row-only validity.
+- N2-2 passed on endpoints. Raw skew and equal-arc turning rose, skew fraction fell. Corrected RMS rounding from seed data and disclosed guard work.
+- Corrected training allocations to 1.19/1.21 MB (1.14/1.16 MiB). Section 8 labels estimates and tests each unmeasured transfer.
+- Matched title and abstract, standardised British prose, corrected bibliographic records and verified all 27 citations including Paper 2 v3.
+- Regenerated 4 SVGs and checked 184 labels. Rebuilt TeX, HTML, PDF and cover. KaTeX rendered 336 expressions, with 0 KaTeX or LaTeX errors.
+- PyMuPDF found 15 non-empty pages, 0 em dashes, 0 internal IDs and 0 home paths. Internal-ID grep across staged text also returned 0 matches.
+- verify_apros_gate.py --dupes exited 0 across all 10 files. 0 failures and 15 length warnings on generated TeX table and figure blocks.
+- SHA-256 paper.md 03cabe17809b97513c46c9809670363cf2a133277a5bd9c6ef368bf986261538
+- SHA-256 paper.pdf 29fa67277626f9e1edbe5b1ce7029ff4e7d0815e90c547fea1786fd01dd6ca33
+- SHA-256 paper.tex 3d021c5c39638429fdecc3b7ba6dca88c2a674f10da8487c341439b93576e885
+- SHA-256 ALPHAXIV_PAPER3_META.json a028a2780ce5f7281f2ad8f03dcb3a2b69a678097032b591ab0acb0d8011fc21

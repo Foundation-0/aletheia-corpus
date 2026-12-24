@@ -1,0 +1,16 @@
+# RECEIPT — W18-P4 Light Proofread (deepseek-v4.1-flash)
+- Result: 6 source lines changed (paper.tex 3, paper.md 3); paper_print.html/paper.pdf/cover.jpg rebuilt; references.bib untouched.
+- Counts: typos/grammar=1; syntax/LaTeX-render=2 (3 math tokens); table-inline-sync=0; style_changes=0.
+- Fix 1 (render): `$C_*$` x2 and `$t_*$` -> `$C_{\ast}$`/`$t_{\ast}$` (tex L252/254, md L153/155) — md `*` paired into `<em>` and leaked raw `$A\cap...$` into paper.pdf p6; now 0 raw renders.
+- Fix 2 (grammar): "which projects away common shifts, while" -> "`$F_p$` projects away common shifts, while" (tex L371, md L198) — restores main clause.
+- Tables: all 12 tex/md tables cell-identical; no inline-number/table mismatches found.
+- Refs: all labels/refs/cites/bib keys match; begin/end, braces, `$` balanced; 0 missing.
+- Hygiene gate: 0 internal IDs / 0 PENDING / 0 /home/ / 0 stale links / 0 self-mentions across tex, md, html, pdf, bib = 0/0/0.
+- paper.pdf: 17 pages, 750693 bytes, sha256 32e0290759097b13ca5b1ce5c7e1c47dd12b2af660dfd4e7e1e015838d953cad
+- paper.tex sha256 cd847fb8dc17a2378f745058bb27f0e64944b9c3e2ce49a3b8c71a55d05e19a9
+- paper.md sha256 ab221eeff0f82db2f5a169f1aacb1e4946cf11c548eadb13943e5f90879297a3
+- references.bib sha256 8d508492f261ce95ea45ed242b2307590959a977a10be9b529790948705e050f
+- paper_print.html sha256 585b0a9fcbe5843acfbcc8407779a88420ee35075e86bee9f95232dea1b12c22
+- cover.jpg sha256 a77d0c2db06b0bec2fdcfe80f985a5982aaa9c0cad21526d21b5db3b2f1bf9e3
+- fitz/pdfinfo audit: 17 pages, 826 vector drawings, 0 errors (no raw LaTeX, no `$`, no KaTeX errors).
+- READY_FOR_ALPHAXIV_AND_SITE_REBUILD

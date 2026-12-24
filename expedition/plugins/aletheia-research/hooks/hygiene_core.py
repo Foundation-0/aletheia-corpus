@@ -182,6 +182,7 @@ def fresh_state(sid: str) -> dict[str, Any]:
         "inflight": {},
         "unmeasured": 0,
         "errors_seen": 0.0,
+        "sop26_last_turn_key": "",
         "updated": 0.0,
     }
 
@@ -1531,11 +1532,16 @@ def _pipeline_bounded(
     *,
     max_single_override: int | None = None,
     require_cut: bool = False,
+    max_lines_plain_override: int | None = None,
 ) -> bool:
     """True if a later `head`/`tail`/`sed -n` stage bounds stdout bytes safely."""
-    max_lines_plain = int(cfg.get("pipeline_max_lines", 25))
-    max_lines_cut = int(cfg.get("pipeline_max_lines_with_cut", 100))
-    max_single = int(max_single_override if max_single_override is not None else cfg.get("max_single_bytes", 12288))
+    max_lines_plain = int(
+        max_lines_plain_override
+        if max_lines_plain_override is not None
+        else cfg.get("pipeline_max_lines", 40)
+    )
+    max_lines_cut = int(cfg.get("pipeline_max_lines_with_cut", 120))
+    max_single = int(max_single_override if max_single_override is not None else cfg.get("max_single_bytes", 16384))
     cut_w = _downstream_cut_width(seg, segments)
     later = False
     for other in segments:
@@ -1566,6 +1572,115 @@ def _pipeline_bounded(
                         return True
                 elif not require_cut and n <= max_lines_plain:
                     return True
+    return False
+
+
+def _h2_tier_max(tier: str, policy: dict[str, Any]) -> int | None:
+    """Per-command raw/slice ceiling for H2 (kept <= H3 symbolic turn cap)."""
+    if tier == "prose":
+        return None
+    cfg = policy["h2_commands"]
+    if tier == "symbolic":
+        return int(cfg.get("symbolic_max_single_bytes", 6144))
+    return int(cfg.get("max_single_bytes", 12288))
+
+
+def _h2_pipe_max(tier: str, policy: dict[str, Any]) -> int:
+    """Per-pipeline ceiling for bounded H2 pipes (allows `| head -n 40 | cut -c1-160` = 6440 B)."""
+    cfg = policy["h2_commands"]
+    if tier == "symbolic":
+        return int(cfg.get("pipeline_symbolic_max_bytes", 8192))
+    return int(cfg.get("max_single_bytes", 12288))
+
+
+def _files_have_wide_line(files: list[tuple[str, str, int | None]], threshold: int = 1024) -> bool:
+    """True if any existing file operand has a line > threshold bytes (e.g. minified JSON)."""
+    sample_cap = max(8192, threshold * 4)
+    for _name, path, sz in files:
+        if sz is not None and sz <= threshold:
+            continue
+        try:
+            with open(path, "rb") as fh:
+                chunk = fh.read(sample_cap)
+        except OSError:
+            continue
+        if any(len(ln) > threshold for ln in chunk.split(b"\n")):
+            return True
+    return False
+
+
+def _jq_is_compact_validator(seg: Segment, cfg: dict[str, Any]) -> bool:
+    """True for 0-byte or compact scalar `jq` validators (e.g. `jq -c empty`, `jq length`)."""
+    compact = set(cfg.get("jq_compact_filters", ("empty", "length", "keys", "keys_unsorted", "type")))
+    two_arg = {"--arg", "--argjson", "--slurpfile", "--rawfile", "--argfile", "-L", "--library-path"}
+    args = seg.args
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a in ("-f", "--from-file"):
+            return False
+        if a in two_arg:
+            i += 3 if a in ("--arg", "--argjson", "--slurpfile", "--rawfile", "--argfile") else 2
+            continue
+        if a == "--":
+            i += 1
+            break
+        if a.startswith("-") and a != "-":
+            i += 1
+            continue
+        break
+    if i >= len(args):
+        return False
+    flt = args[i].strip()
+    if flt.startswith(". | "):
+        flt = flt[4:].strip()
+    return flt in compact
+
+
+def _gh_is_bounded(seg: Segment, segments: list[Segment], cfg: dict[str, Any]) -> bool:
+    """True when `gh` inspection is explicitly bounded (file, pipe, --jq, or compact --json)."""
+    if seg.stdout_to_file:
+        return True
+    max_b = int(cfg.get("max_single_bytes", 16384))
+    if _pipeline_bounded(seg, segments, cfg, max_single_override=max_b, require_cut=False):
+        return True
+    blocked_fields = set(
+        cfg.get(
+            "gh_compact_json_blocked_fields",
+            ("body", "comments", "reviews", "files", "commits", "patch", "diff", "readme"),
+        )
+    )
+    args = seg.args
+    if any(a in ("--jq", "-q") or a.startswith("--jq=") for a in args):
+        return True
+    if "--comments" in args:
+        return False
+    for i, a in enumerate(args):
+        raw_fields: str | None = None
+        if a == "--json" and i + 1 < len(args):
+            raw_fields = args[i + 1]
+        elif a.startswith("--json="):
+            raw_fields = a.split("=", 1)[1]
+        if raw_fields is not None:
+            fields = [f.strip().lower() for f in raw_fields.split(",") if f.strip()]
+            if fields and not any(f in blocked_fields for f in fields):
+                return True
+    return False
+
+
+def _network_is_bounded(seg: Segment) -> bool:
+    """True when a network/HF CLI writes to a file or only queries tiny auth/header status."""
+    if seg.stdout_to_file:
+        return True
+    if seg.verb in ("curl", "wget"):
+        return any(
+            a in ("-o", "--output", "-O", "--remote-name", "-I", "--head", "--spider")
+            or a.startswith(("--output=", "-o", "-O"))
+            for a in seg.args
+        )
+    if seg.verb in ("hf", "huggingface-cli"):
+        pos = [a for a in seg.args if not a.startswith("-")]
+        return bool(pos and pos[0] in ("whoami", "auth", "version"))
     return False
 
 
@@ -1816,9 +1931,19 @@ def _classify_git_command(
         return
     if tgt_tier == "prose" and not dirs and files:
         return
-    t_max, _ = tier_limits(tgt_tier, policy)
-    eff_max = t_max if t_max is not None else 12288
-    bounded_pipe = _pipeline_bounded(seg, segments, cfg, max_single_override=eff_max, require_cut=(tgt_tier == "symbolic"))
+    t_max = _h2_tier_max(tgt_tier, policy)
+    eff_max = t_max if t_max is not None else int(cfg.get("max_single_bytes", 16384))
+    sym_lines = int(cfg.get("pipeline_max_lines_symbolic", 25)) if tgt_tier == "symbolic" else None
+    wide_thr = int(cfg.get("wide_line_threshold_bytes", 1024))
+    req_cut = tgt_tier == "symbolic" and _files_have_wide_line(files, wide_thr)
+    bounded_pipe = _pipeline_bounded(
+        seg,
+        segments,
+        cfg,
+        max_single_override=_h2_pipe_max(tgt_tier, policy),
+        require_cut=req_cut,
+        max_lines_plain_override=sym_lines,
+    )
     if subcmd in ("diff", "show", "cat-file"):
         safe_flags = {"--stat", "--shortstat", "--numstat", "--name-only", "--name-status", "--check", "--quiet", "--exit-code", "--summary"}
         if any(a in safe_flags or a.startswith(("--stat=", "--abbrev")) for a in seg.args) or bounded_pipe:
@@ -1964,9 +2089,11 @@ def classify_command(cmd: str, policy: dict[str, Any], cwd: str, _depth: int = 0
             continue
         # ---- network / excavation ------------------------------------------------------------
         if verb in cfg["network_verbs"]:
+            if _network_is_bounded(seg):
+                continue
             verdict.violations.append(
                 f"[HYGIENE-H2 BLOCKED] `{verb}` network/excavation call in @coordinator. "
-                f"Delegate excavation to a worker via scripts/ext_worker_run.py."
+                f"Write to a file (`-o`/`>`) or delegate excavation via scripts/ext_worker_run.py."
             )
             continue
         if verb == "gh":
@@ -1974,9 +2101,13 @@ def classify_command(cmd: str, policy: dict[str, Any], cwd: str, _depth: int = 0
             banned = False
             for pat in cfg["gh_banned_subcommands"]:
                 if positional[:len(pat)] == list(pat):
+                    if _gh_is_bounded(seg, segments, cfg):
+                        verdict.inspection = True
+                        verdict.tier = _merge_tier(verdict.tier, "code")
+                        break
                     verdict.violations.append(
                         f"[HYGIENE-H2 BLOCKED] `gh {' '.join(pat)}` inline excavation in @coordinator. "
-                        f"Delegate via scripts/ext_worker_run.py and read its <=18L receipt."
+                        f"Bound with `--jq`/`--json <compact>`/`| head -n 40`, or delegate via scripts/ext_worker_run.py."
                     )
                     banned = True
                     break
@@ -1989,8 +2120,8 @@ def classify_command(cmd: str, policy: dict[str, Any], cwd: str, _depth: int = 0
                 continue
             verdict.inspection = True
             verdict.tier = _merge_tier(verdict.tier, "symbolic")
-            sym_max, _ = tier_limits("symbolic", policy)
-            if not _pipeline_bounded(seg, segments, cfg, max_single_override=sym_max or 3072, require_cut=True):
+            sym_max = _h2_tier_max("symbolic", policy) or 6144
+            if not _pipeline_bounded(seg, segments, cfg, max_single_override=_h2_pipe_max("symbolic", policy), require_cut=True):
                 verdict.violations.append(
                     f"[HYGIENE-H2 BLOCKED] `{verb}` symbolic/disassembly dump (> {sym_max} B limit) in @coordinator. "
                     f"Pipe through `| head -n 20 | cut -c1-120` or delegate via scripts/ext_worker_run.py."
@@ -2001,16 +2132,25 @@ def classify_command(cmd: str, policy: dict[str, Any], cwd: str, _depth: int = 0
             if seg.stdout_to_file or (verb == "sed" and any(a.startswith("-i") or a.startswith("--in-place") for a in seg.args)):
                 continue
             files, dirs = _file_and_dir_operands(seg, cwd, report_globs)
+            wide_thr = int(cfg.get("wide_line_threshold_bytes", 1024))
             if verb in h3["filter_verbs"]:
                 if not is_pipe_head or (not files and not dirs):
                     continue
                 verdict.inspection = True
                 tgt_tier = "symbolic" if verb in symbolic_verbs else _files_and_dirs_tier(files, dirs, policy)
                 verdict.tier = _merge_tier(verdict.tier, tgt_tier)
-                t_max, _ = tier_limits(tgt_tier, policy)
+                t_max = _h2_tier_max(tgt_tier, policy)
                 if t_max is None:
                     continue
-                if _pipeline_bounded(seg, segments, cfg, max_single_override=t_max, require_cut=(tgt_tier == "symbolic")):
+                req_cut = (verb in symbolic_verbs) or (tgt_tier == "symbolic" and _files_have_wide_line(files, wide_thr))
+                if _pipeline_bounded(
+                    seg,
+                    segments,
+                    cfg,
+                    max_single_override=_h2_pipe_max(tgt_tier, policy),
+                    require_cut=req_cut,
+                    max_lines_plain_override=(int(cfg.get("pipeline_max_lines_symbolic", 25)) if tgt_tier == "symbolic" else None),
+                ):
                     continue
                 if dirs:
                     verdict.violations.append(
@@ -2033,10 +2173,18 @@ def classify_command(cmd: str, policy: dict[str, Any], cwd: str, _depth: int = 0
                 verdict.inspection = True
                 tgt_tier = _files_and_dirs_tier(files, dirs, policy)
                 verdict.tier = _merge_tier(verdict.tier, tgt_tier)
-                t_max, _ = tier_limits(tgt_tier, policy)
+                t_max = _h2_tier_max(tgt_tier, policy)
                 if t_max is None:
                     continue
-                if _pipeline_bounded(seg, segments, cfg, max_single_override=t_max, require_cut=(tgt_tier == "symbolic")):
+                req_cut = tgt_tier == "symbolic" and _files_have_wide_line(files, wide_thr)
+                if _pipeline_bounded(
+                    seg,
+                    segments,
+                    cfg,
+                    max_single_override=_h2_pipe_max(tgt_tier, policy),
+                    require_cut=req_cut,
+                    max_lines_plain_override=(int(cfg.get("pipeline_max_lines_symbolic", 25)) if tgt_tier == "symbolic" else None),
+                ):
                     continue
                 if dirs:
                     verdict.violations.append(
@@ -2060,7 +2208,7 @@ def classify_command(cmd: str, policy: dict[str, Any], cwd: str, _depth: int = 0
                 verdict.inspection = True
                 tgt_tier = _files_and_dirs_tier(files, dirs, policy)
                 verdict.tier = _merge_tier(verdict.tier, tgt_tier)
-                t_max, _ = tier_limits(tgt_tier, policy)
+                t_max = _h2_tier_max(tgt_tier, policy)
                 if t_max is None:
                     continue
                 cut_w = _downstream_cut_width(seg, segments)
@@ -2100,6 +2248,8 @@ def classify_command(cmd: str, policy: dict[str, Any], cwd: str, _depth: int = 0
             # Remaining slice verbs: sed, awk, grep, rg, jq
             if verb in ("grep", "egrep", "fgrep", "rg") and any(a in cfg["count_only_flags"] for a in seg.args):
                 continue
+            if verb == "jq" and _jq_is_compact_validator(seg, cfg):
+                continue
             cut_w = _downstream_cut_width(seg, segments)
             if verb == "sed":
                 sed_rng = _sed_line_range(seg)
@@ -2107,7 +2257,7 @@ def classify_command(cmd: str, policy: dict[str, Any], cwd: str, _depth: int = 0
                     verdict.inspection = True
                     tgt_tier = _files_and_dirs_tier(files, dirs, policy)
                     verdict.tier = _merge_tier(verdict.tier, tgt_tier)
-                    t_max, _ = tier_limits(tgt_tier, policy)
+                    t_max = _h2_tier_max(tgt_tier, policy)
                     if t_max is None:
                         continue
                     total_slice = 0
@@ -2148,17 +2298,29 @@ def classify_command(cmd: str, policy: dict[str, Any], cwd: str, _depth: int = 0
             verdict.inspection = True
             tgt_tier = "symbolic" if verb in symbolic_verbs else (_files_and_dirs_tier(files, dirs, policy) if (files or dirs) else "code")
             verdict.tier = _merge_tier(verdict.tier, tgt_tier)
-            t_max, _ = tier_limits(tgt_tier, policy)
+            t_max = _h2_tier_max(tgt_tier, policy)
             if t_max is None:
                 continue
-            if _pipeline_bounded(seg, segments, cfg, max_single_override=t_max, require_cut=(tgt_tier == "symbolic")):
+            sym_lines = int(cfg.get("pipeline_max_lines_symbolic", 25)) if tgt_tier == "symbolic" else None
+            has_wide = _files_have_wide_line(files, wide_thr)
+            req_cut = tgt_tier == "symbolic" and has_wide
+            pipe_max = _h2_pipe_max(tgt_tier, policy)
+            if _pipeline_bounded(
+                seg,
+                segments,
+                cfg,
+                max_single_override=pipe_max,
+                require_cut=req_cut,
+                max_lines_plain_override=sym_lines,
+            ):
                 continue
             mc = _grep_max_count(seg) if verb in ("grep", "egrep", "fgrep", "rg") else None
             if mc is not None and not dirs and not implicit_cwd:
-                max_mc = int(cfg.get("max_count_matches", 20))
-                if cut_w is not None and mc * (cut_w + 1) <= t_max:
+                max_mc = int(cfg.get("max_count_matches", 40))
+                sym_mc = int(cfg.get("pipeline_max_lines_symbolic", 25))
+                if cut_w is not None and mc * (cut_w + 1) <= pipe_max:
                     continue
-                if tgt_tier != "symbolic" and mc <= max_mc:
+                if not has_wide and ((tgt_tier != "symbolic" and mc <= max_mc) or (tgt_tier == "symbolic" and mc <= sym_mc)):
                     continue
             if not dirs and not implicit_cwd and all(sz is not None for _, _, sz in files):
                 total_sz = sum(sz for _, _, sz in files if sz is not None)

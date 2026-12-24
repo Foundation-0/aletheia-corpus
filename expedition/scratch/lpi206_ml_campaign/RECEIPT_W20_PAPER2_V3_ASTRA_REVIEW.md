@@ -1,0 +1,16 @@
+# Paper 2 v3 review | PASS_WITH_FIXES
+- Zero measurement drift from v2. All 301 math expressions, theorem statements, proofs and six figures were preserved.
+- Replayed 345 exact rational checks, 273 clipping result checks and four separate NanoGPT operator checks. Verified the 2,459-state enumeration.
+- Distinguished radial amplitude from squared suppression, full rank from a rank-one update and Fisher curvature from residual sensitivity.
+- Clarified block separability, the MSE counterexample, clipping labels, rounding and the two CKA change controls.
+- Limited winner intervals to affine paths and fixed readouts. Shared monotone softcaps preserve ties in exact arithmetic. Live gates can break affinity.
+- Reworked all five scenarios with two explicit calculations and three unmeasured hypotheses, each with a test. Removed loader, whole-model and training gain claims.
+- Shortened the lead and abstract. Metadata matches verbatim. Zero Qwen occurrences in the lead and all five title options.
+- Added Plato's Key and corrected publication, author and software details. All 24 citations resolve to 22 references. Pandoc bibliography export passed separately.
+- Rebuilt TeX, HTML, PDF and cover. Updated title handling, table layout and caption checks for all 13 numbered tables.
+- PyMuPDF found 24 nonempty pages, 0 em dashes, 0 internal IDs and 0 /home/ paths.
+- `verify_apros_gate.py --dupes` exited 0 across all 12 requested outputs with 95 paragraph-length warnings only.
+- SHA-256 `paper.md` `caad57f8271b772a86de9356d6762d8ddea809df95113a4e337ce8effb66f3cf`
+- SHA-256 `paper.pdf` `c8d4f24be781ad2d83ef863dfc20f6459db4fcec0e976eb9a8771c174a094c79`
+- SHA-256 `ALPHAXIV_V3_META.json` `1087cdd4265da916a249800da9253f8c193072872db3046f5d67afe7874c2b6d`
+- Local review only. No AlphaXiv upload or GitHub push.

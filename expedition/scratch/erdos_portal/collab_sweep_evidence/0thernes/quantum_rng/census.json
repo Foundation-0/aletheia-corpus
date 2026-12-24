@@ -1,0 +1,175 @@
+{
+  "repository": {
+    "defaultBranchRef": {
+      "name": "master"
+    },
+    "description": "Semi-Classical Quantum Random Number Generator library written in C for cryptographic, simulation and generative AI applications with examples",
+    "isArchived": false,
+    "isFork": true,
+    "isPrivate": false,
+    "name": "quantum_rng",
+    "primaryLanguage": {
+      "name": "C"
+    },
+    "pushedAt": "2026-07-11T04:08:13Z",
+    "url": "https://github.com/0thernes/quantum_rng"
+  },
+  "branches": [
+    {
+      "name": "main",
+      "commit": {
+        "sha": "398ad0cfdb94d6edfb320775f16e5a388d7a5c28",
+        "url": "https://api.github.com/repos/0thernes/quantum_rng/commits/398ad0cfdb94d6edfb320775f16e5a388d7a5c28"
+      },
+      "protected": false
+    },
+    {
+      "name": "master",
+      "commit": {
+        "sha": "1a77e77f803c63883349b658361c06401cd8ceb7",
+        "url": "https://api.github.com/repos/0thernes/quantum_rng/commits/1a77e77f803c63883349b658361c06401cd8ceb7"
+      },
+      "protected": false
+    }
+  ],
+  "open_prs": [],
+  "math_or_recent": true,
+  "head": "1a77e77f803c63883349b658361c06401cd8ceb7",
+  "commits": [
+    {
+      "sha": "1a77e77f803c63883349b658361c06401cd8ceb7",
+      "date": "2026-07-11T04:08:12Z",
+      "message": "Fix v3 output using only 8 of 64 bits per word (duplicate uint64 values)\n\nquantum_measure_all_fast() returns a basis-state index, which for the default\n8-qubit register is only 0..255 (8 bits). Both extract_quantum_entropy and\nextract_grover_entropy serialized that index straight into a uint64_t, so the\nupper 56 bits of every output word were always zero and the generator\neffectively produced 8-bit values. Repeated Born-rule outcomes then yielded\nidentical 64-bit words -- a ~5% duplicate rate (2587/50000 pre-fix), which the\nLinux aarch64 CI lane surfaced via the \"identical uint64\" test.\n\nCondition each measurement with a fresh, independent full-width entropy word\nbefore serialization (measurement ^= conditioner) in both extractors. This is\nthe honest architecture -- the same entropy source that drives the simulated\nmeasurement conditions the output -- and restores full 64-bit output.\n\nVerified: 0 duplicates in 50000 fresh contexts (was 2587), all 64 output bits\nexercised, make verify_all green, qrng_v3 suite 18/18, all 44 examples build.",
+      "url": "https://github.com/0thernes/quantum_rng/commit/1a77e77f803c63883349b658361c06401cd8ceb7"
+    },
+    {
+      "sha": "e63c973d5f3795a95706e6bdb10a62d510edde8d",
+      "date": "2026-07-11T02:23:01Z",
+      "message": "Make Bell-test checks statistically robust (fix flaky CI + spurious runtime failures)\n\nThe CHSH value is a finite-sample estimate of the Tsirelson bound (~2.828);\nwith only 1000 measurements it has enough variance to occasionally dip below\ntight thresholds, which caused intermittent failures on slow CI runners (and\ncould spuriously fail generation at runtime).\n\n- qrng_v3_test Bell verification: 1000 -> 10000 measurements; require a clear\n  violation (CHSH > 2.2) rather than the knife-edge 2.4.\n- qrng_v3_test Bell performance: drop the wall-clock \"under 2 seconds\" pass/fail\n  (host-dependent, not a correctness property) \u2014 keep the CHSH > 2.0 check and\n  report timing for information only.\n- Library (quantum_rng_v3): the in-generation Bell monitor used 1000 samples and\n  returned QRNG_V3_ERROR_BELL_TEST_FAILED below min_acceptable_chsh (2.4), so a\n  healthy source could spuriously fail mid-stream. Now 4000 samples and a 2.1\n  default threshold (still well above the classical bound of 2.0, with margin\n  for sampling noise).\n\nVerified: 15/15 clean runs of qrng_v3_test (was intermittent); verify_all green.",
+      "url": "https://github.com/0thernes/quantum_rng/commit/e63c973d5f3795a95706e6bdb10a62d510edde8d"
+    },
+    {
+      "sha": "30f6d130f6501ee784c9c89e2ca7d801ec4ae2e4",
+      "date": "2026-07-11T00:48:47Z",
+      "message": "CI: use macos-15-intel for the Intel lane (macos-13 was retired)\n\nThe macos-13 Intel runner image was deprecated in Sept 2025 and fully retired\nby Dec 2025, so that lane never dispatched -- it queued forever waiting for a\nrunner image that no longer exists. GitHub's supported x86_64 label is now\nmacos-15-intel (available through Aug 2027, the last hosted Intel image).\nKeeps Intel macOS coverage on a working runner.",
+      "url": "https://github.com/0thernes/quantum_rng/commit/30f6d130f6501ee784c9c89e2ca7d801ec4ae2e4"
+    },
+    {
+      "sha": "c06e1b26625d0d4a310c4785839476802d7dbc34",
+      "date": "2026-07-11T00:44:45Z",
+      "message": "docs: note the CUDA GPU backend alongside Metal",
+      "url": "https://github.com/0thernes/quantum_rng/commit/c06e1b26625d0d4a310c4785839476802d7dbc34"
+    },
+    {
+      "sha": "1fad32ea26f0cd67d1777dbdbbe7cb042a350c58",
+      "date": "2026-07-11T00:44:07Z",
+      "message": "Add CUDA GPU backend (NVIDIA), mirroring the Metal backend\n\nA CUDA compute layer paralleling src/quantum_rng/metal/, with the same\ninterleaved single-precision complex layout and a cuda_-prefixed C API.\n\n- src/quantum_rng/cuda/cuda_bridge.{h,cu}: Hadamard (per-qubit + all), oracle\n  (+ multi), Grover diffusion (inversion about the mean via reduction), Pauli\n  X/Z, probabilities, normalize, grover_iteration/search, and a batched\n  grover_batch_search (one CUDA block per independent search). Unified memory\n  (cudaMallocManaged) for host-accessible buffers; event-based timing.\n- examples/quantum/cuda_gpu_benchmark.c: self-verifying benchmark with a\n  double-precision CPU reference.\n- Makefile: opt-in `cuda` target (nvcc-guarded; no-ops without the toolkit, so\n  it never affects the CPU build on macOS/Linux/Windows). Override the arch with\n  CUDA_ARCH= (default sm_86; sm_72 Jetson Xavier, sm_87 Orin).\n\nVerified on real hardware over the mesh: RTX 3090 (CUDA 12.0) and RTX 3050\n(CUDA 12.4) -- Hadamard-all yields a uniform superposition (max err ~1e-8,\nsingle precision), Grover finds random targets (P=1.0), batch Grover 32/32.\nMeasured Grover crosses over to a GPU win around 18 qubits (~8.8x at 20 on the\n3090); small-N is launch-overhead bound, as documented in the benchmark.",
+      "url": "https://github.com/0thernes/quantum_rng/commit/1fad32ea26f0cd67d1777dbdbbe7cb042a350c58"
+    },
+    {
+      "sha": "a00ad483cbbef31ea7536f09ae99409d81c9a823",
+      "date": "2026-07-10T23:40:18Z",
+      "message": "Fix data race / heap overflow in the entropy pool health tests\n\nThe entropy pool ran NIST SP 800-90B health tests on the shared health_ctx\nfrom two threads without synchronization: the background worker thread and the\non-demand generation path (entropy_pool_get_bytes). The APT window position\ncould be observed mid-update by the other thread, so the window-buffer write\nlanded one past the 512-byte buffer -- a heap-buffer-overflow.\n\nBenign on some heap layouts (e.g. Apple M2), it segfaulted intermittently on\nothers (GitHub's M1 macOS CI runners) -- a flaky crash in qrng_v3_test's\n\"ARM hardware entropy detection\". Found with AddressSanitizer (write at\nindex 512 of a 512-byte region).\n\n- Serialize all health_ctx access with a dedicated health_mutex around every\n  health_tests_run_batch call (worker, startup, on-demand paths).\n- Bounds-guard the APT window write as defense in depth.\n\nVerified: 20/20 clean under ASan (previously failed ~1-in-4), verify_all green.",
+      "url": "https://github.com/0thernes/quantum_rng/commit/a00ad483cbbef31ea7536f09ae99409d81c9a823"
+    },
+    {
+      "sha": "c91b7d1a5023e808c0a8ada46a31bfab33b2ae8a",
+      "date": "2026-07-10T23:14:06Z",
+      "message": "Fix integer-overflow crash in qrng_range32/qrng_range64\n\nThe legacy qrng_* core (carried into v3) computed the span as\n(uint32_t)(max - min + 1) in signed arithmetic. At the full span\n(min=INT32_MIN, max=INT32_MAX) that is signed-overflow UB; at -O2 the compiler\nproves range != 0 and deletes the range==0 guard, leaving r % 0 (SIGFPE).\nqrng_range64 had the sibling defect: on the full 2^64 span the range wraps to\n0 and it returned the constant UINT64_MAX instead of a uniform draw.\n\nCompute the span in 64-bit, branch out the full-span case (raw draw, no\nmodulo), and use unsigned arithmetic to avoid residual signed-overflow UB.\n\nCo-authored-by: Richard Hoekstra <me@richardhoekstra.com>",
+      "url": "https://github.com/0thernes/quantum_rng/commit/c91b7d1a5023e808c0a8ada46a31bfab33b2ae8a"
+    },
+    {
+      "sha": "a418504157f2e0c60881c40b53b32e20fa4f0793",
+      "date": "2026-07-10T23:00:00Z",
+      "message": "CI: always cancel superseded in-flight runs\n\nA stuck queued job (scarce hosted macOS runners) on a non-cancelling master\nrun was blocking newer runs behind it via the concurrency group. Set\ncancel-in-progress: true unconditionally so the latest commit always runs.",
+      "url": "https://github.com/0thernes/quantum_rng/commit/a418504157f2e0c60881c40b53b32e20fa4f0793"
+    },
+    {
+      "sha": "94d3112849b8dcc61447fd171012ef0b29bc6ab4",
+      "date": "2026-07-10T22:04:34Z",
+      "message": "CI: use clang on macOS (Accelerate headers require it)\n\nGitHub's macOS runners resolve 'gcc' to GNU GCC, which cannot compile against\nApple's Accelerate/vecLib SDK headers (clang-only NEON vector types and\nextensions) \u2014 this failed the macos-arm64/x64 CI lanes at the build step.\nDefault CC to clang on Darwin; gcc elsewhere. Overridable via make CC=.",
+      "url": "https://github.com/0thernes/quantum_rng/commit/94d3112849b8dcc61447fd171012ef0b29bc6ab4"
+    },
+    {
+      "sha": "14f32e1ab1cc2d4c0315f4cd749f9f8530be0911",
+      "date": "2026-07-10T22:01:32Z",
+      "message": "Remove docs/archive from the published repo\n\nThe archived internal status/marketing/roadmap notes are kept locally for\nhistory but should not be part of the public repository. Untrack them and\nadd docs/archive/ to .gitignore.",
+      "url": "https://github.com/0thernes/quantum_rng/commit/14f32e1ab1cc2d4c0315f4cd749f9f8530be0911"
+    }
+  ],
+  "tree_meta": {
+    "sha": "1a77e77f803c63883349b658361c06401cd8ceb7",
+    "url": "https://api.github.com/repos/0thernes/quantum_rng/git/trees/1a77e77f803c63883349b658361c06401cd8ceb7",
+    "truncated": false
+  },
+  "tree_count": 203,
+  "nondefault_activity": {
+    "main": {
+      "sha": "398ad0cfdb94d6edfb320775f16e5a388d7a5c28",
+      "html_url": "https://github.com/0thernes/quantum_rng/commit/398ad0cfdb94d6edfb320775f16e5a388d7a5c28",
+      "commit": {
+        "author": {
+          "name": "tsotchke",
+          "email": "tsotchkele@gmail.com",
+          "date": "2025-06-24T23:18:03Z"
+        },
+        "committer": {
+          "name": "GitHub",
+          "email": "noreply@github.com",
+          "date": "2025-06-24T23:18:03Z"
+        },
+        "message": "Merge pull request #3 from ingen0s/quantum-rng-music\n\naudio fix",
+        "tree": {
+          "sha": "8afc4a374e20293bd90da95761d2bbacfb34c72e",
+          "url": "https://api.github.com/repos/0thernes/quantum_rng/git/trees/8afc4a374e20293bd90da95761d2bbacfb34c72e"
+        },
+        "url": "https://api.github.com/repos/0thernes/quantum_rng/git/commits/398ad0cfdb94d6edfb320775f16e5a388d7a5c28",
+        "comment_count": 0,
+        "verification": {
+          "verified": true,
+          "reason": "valid",
+          "signature": "-----BEGIN PGP SIGNATURE-----\n\nwsFcBAABCAAQBQJoWzIrCRC1aQ7uu5UhlAAAXh8QAKSM3rof0Xs+TnStsUA+6N3v\nKWv2c/BzTu2ZvFSJbtb/sCa5onDdgEcbaFk9cwY0pIFt65+p2vUriO/tKsSdauI6\nLV9OND7Ssl/yoA2ae5Di3GgIoWUxV/q3ETu3nwEgiScz+YFiOVOMp4dbDhPZ5jxY\nE+WE3naudE6UQYnPUn/Hk7zX/LAvczMY2KBhW9w7uQQpa3ileeGqbmhkA/toZILa\nlK/kQbBFa7lvYGTEb5ThLC9jPCEo7VS4C0obHK8RnUJHxviTt6FznXXatajJixy+\nS1t9G3gFTvGiA3svT56CqHbmssqRrJu4xxhRfgYylqHodw206HXv1oJ7bpTyi5hS\nAeAtSWNEhiU8pD7wGjxu/J8QypsuKOth6Pk08z97A/lj6HVNr5DNxCCCxhm6EXtC\nI6SJbOZpWbwKxqMi4f69ZPyILM8iPRWVcRM5HpLcj4HEcPsZebOY5FSu5EMKs1mN\n5KRNszvAWEEoXmh8IPlZmNdGZRpjzhh85WbXW7zkfpVmst4zOMOs9iuhKBRnQFf3\njoI56dt04ZSgQygFwzwb01v0fqz9ySb/k4uMCLRYnT9J13RcayQTfRczWgrgFu8r\nKjJE7cCTkb7AhevGQYIUT75YTPu1xGoDbCGFslH+8fk+k3rNGy8UF+u76pI2vCeM\nxPflH3Yyr66ac8tl0rFF\n=Rz7a\n-----END PGP SIGNATURE-----\n",
+          "payload": "tree 8afc4a374e20293bd90da95761d2bbacfb34c72e\nparent 317c0f49625d49aa407d6bd937ca1a2f86c2ff26\nparent 3946cbc1a77c94bbcfe05238e384ee4c5b1bcd3f\nauthor tsotchke <tsotchkele@gmail.com> 1750807083 -0400\ncommitter GitHub <noreply@github.com> 1750807083 -0400\n\nMerge pull request #3 from ingen0s/quantum-rng-music\n\naudio fix",
+          "verified_at": "2025-06-24T23:18:04Z"
+        }
+      },
+      "files": [
+        {
+          "sha": "8d099ee2d09596eac03be16cc4b1547e91020b7d",
+          "filename": "build/quantum_dice_musical",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 0,
+          "changes": 0,
+          "blob_url": "https://github.com/0thernes/quantum_rng/blob/398ad0cfdb94d6edfb320775f16e5a388d7a5c28/build%2Fquantum_dice_musical",
+          "raw_url": "https://github.com/0thernes/quantum_rng/raw/398ad0cfdb94d6edfb320775f16e5a388d7a5c28/build%2Fquantum_dice_musical",
+          "contents_url": "https://api.github.com/repos/0thernes/quantum_rng/contents/build%2Fquantum_dice_musical?ref=398ad0cfdb94d6edfb320775f16e5a388d7a5c28"
+        },
+        {
+          "sha": "e209b0bae9fb57586becf66aa69dc0577df837ed",
+          "filename": "examples/games/quantum_dice_musical.c",
+          "status": "modified",
+          "additions": 127,
+          "deletions": 37,
+          "changes": 164,
+          "blob_url": "https://github.com/0thernes/quantum_rng/blob/398ad0cfdb94d6edfb320775f16e5a388d7a5c28/examples%2Fgames%2Fquantum_dice_musical.c",
+          "raw_url": "https://github.com/0thernes/quantum_rng/raw/398ad0cfdb94d6edfb320775f16e5a388d7a5c28/examples%2Fgames%2Fquantum_dice_musical.c",
+          "contents_url": "https://api.github.com/repos/0thernes/quantum_rng/contents/examples%2Fgames%2Fquantum_dice_musical.c?ref=398ad0cfdb94d6edfb320775f16e5a388d7a5c28",
+          "patch": "@@ -77,33 +77,95 @@ static DiceType dice_types[] = {\n \n // Play a tone using system beep or aplay\n static void play_tone(double frequency, double duration, double volume) {\n-    // Method 1: Try using speaker-test (most reliable)\n-    char command[256];\n-    int freq_int = (int)frequency;\n-    int duration_ms = (int)(duration * 1000);\n-    \n-    // Generate a simple sine wave tone using speaker-test\n-    snprintf(command, sizeof(command), \n-             \"timeout 0.5s speaker-test -t sine -f %d >/dev/null 2>&1 &\", \n-             freq_int);\n-    \n-    if (system(command) != 0) {\n-        // Method 2: Try using pactl (PulseAudio)\n-        snprintf(command, sizeof(command),\n-                 \"pactl upload-sample /dev/zero tone && \"\n-                 \"pactl play-sample tone >/dev/null 2>&1 &\");\n-        \n-        if (system(command) != 0) {\n-            // Method 3: Simple beep fallback\n-            printf(\"\\a\"); // System beep\n-            fflush(stdout);\n+    // Debug output to console\n+    printf(\"\ud83c\udfb5 Playing %.1f Hz for %.2fs at volume %.2f\\n\", \n+           frequency, duration, volume);\n+    \n+    char command[512];\n+    int result;\n+    \n+    // Method 1: Use paplay with sox-generated audio (pipe approach)\n+    snprintf(command, sizeof(command),\n+             \"sox -n -t wav - synth %.2f sine %.0f vol %.2f 2>/dev/null | \"\n+             \"paplay 2>/dev/null &\",\n+             duration, frequency, volume);\n+    \n+    result = system(command);\n+    if (result == 0) {\n+        printf(\"\u2705 Method 1 (sox+paplay pipe) worked\\n\");\n+        return;\n+    }\n+    printf(\"\u274c Method 1 failed with code: %d\\n\", result);\n+    \n+    // Method 2: Create temporary WAV file approach\n+    char temp_wav[64];\n+    snprintf(temp_wav, sizeof(temp_wav), \"/tmp/qt_%.0f_%d.wav\", frequency, (int)(duration*1000));\n+    \n+    char sox_command[256];\n+    snprintf(sox_command, sizeof(sox_command),\n+             \"sox -n -r 44100 -b 16 '%s' synth %.2f sine %.0f vol %.2f 2>/dev/null\",\n+             temp_wav, duration, frequency, volume);\n+    \n+    result = system(sox_command);\n+    if (result == 0) {\n+        char play_command[256];\n+        snprintf(play_command, sizeof(play_command),\n+                 \"paplay '%s' 2>/dev/null ; rm -f '%s' &\",\n+                 temp_wav, temp_wav);\n+        result = system(play_command);\n+        if (result == 0) {\n+            printf(\"\u2705 Method 2 (temp file) worked\\n\");\n+            return;\n         }\n+        printf(\"\u274c Method 2 play failed: %d\\n\", result);\n+        unlink(temp_wav); // Clean up if play failed\n+    } else {\n+        printf(\"\u274c Method 2 sox failed: %d\\n\", result);\n+    }\n+    \n+    // Method 3: Try ffmpeg approach\n+    snprintf(command, sizeof(command),\n+             \"ffmpeg -f lavfi -i \\\"sine=frequency=%.0f:duration=%.2f\\\" \"\n+             \"-f wav - 2>/dev/null | paplay 2>/dev/null &\",\n+             frequency, duration);\n+    \n+    result = system(command);\n+    if (result == 0) {\n+        printf(\"\u2705 Method 3 (ffmpeg) worked\\n\");\n+        return;\n+    }\n+    printf(\"\u274c Method 3 failed: %d\\n\", result);\n+    \n+    // Method 4: Simple pactl sample play\n+    result = system(\"pactl play-sample bell-terminal 2>/dev/null &\");\n+    if (result == 0) {\n+        printf(\"\u2705 Method 4 (pactl sample) worked\\n\");\n+        return;\n     }\n+    printf(\"\u274c Method 4 failed: %d\\n\", result);\n+    \n+    // Method 5: Direct PulseAudio test tone\n+    snprintf(command, sizeof(command),\n+             \"pactl load-module module-sine frequency=%.0f 2>/dev/null && \"\n+             \"sleep %.2f && \"\n+             \"pactl unload-module module-sine 2>/dev/null &\",\n+             frequency, duration);\n+    \n+    result = system(command);\n+    if (result == 0) {\n+        printf(\"\u2705 Method 5 (pactl sine) worked\\n\");\n+        return;\n+    }\n+    printf(\"\u274c Method 5 failed: %d\\n\", result);\n+    \n+    // Final fallback - visual + system beep\n+    printf(\"\ud83d\udd14 All audio methods failed - using fallback\\n\");\n+    printf(\"\ud83c\udfb5 Note: %.1f Hz (%s) \ud83c\udfb5\\n\", frequency, \n+           (frequency >= 261.63 && frequency <= 783.99) ? \"Musical Note\" : \"Tone\");\n     \n-    // Alternative: Create a sine wave and play with aplay\n-    // This is more complex but gives better control\n-    (void)duration; // Suppress unused warning for now\n-    (void)volume;   // Suppress unused warning for now\n+    // Try simple beep\n+    printf(\"\\a\");\n+    fflush(stdout);\n }\n \n // Map dice roll to musical note\n@@ -351,40 +413,66 @@ static void create_gui(MusicalDiceApp *app) {\n     gtk_combo_box_set_active(GTK_COMBO_BOX(app->dice_combo), 1); // Default to d6\n     gtk_container_add(GTK_CONTAINER(dice_frame), app->dice_combo);\n     \n-    // Controls\n+    // Controls frame with improved layout\n     GtkWidget *controls_frame = gtk_frame_new(\"Controls\");\n     gtk_box_pack_start(GTK_BOX(vbox), controls_frame, FALSE, FALSE, 0);\n     gtk_container_set_border_width(GTK_CONTAINER(controls_frame), 8);\n     \n-    GtkWidget *controls_grid = gtk_grid_new();\n-    gtk_grid_set_row_spacing(GTK_GRID(controls_grid), 8);\n-    gtk_grid_set_column_spacing(GTK_GRID(controls_grid), 8);\n-    gtk_container_add(GTK_CONTAINER(controls_frame), controls_grid);\n+    // Use VBox instead of Grid for better control\n+    GtkWidget *controls_vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);\n+    gtk_container_add(GTK_CONTAINER(controls_frame), controls_vbox);\n     \n     // Play/Stop buttons\n     GtkWidget *button_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);\n     app->play_button = gtk_button_new_with_label(\"\u25b6\ufe0f PLAY\");\n     app->stop_button = gtk_button_new_with_label(\"\u23f9\ufe0f STOP\");\n     gtk_widget_set_sensitive(app->stop_button, FALSE);\n+    \n+    // Make buttons equal width\n+    gtk_widget_set_size_request(app->play_button, 120, 40);\n+    gtk_widget_set_size_request(app->stop_button, 120, 40);\n+    \n     gtk_box_pack_start(GTK_BOX(button_box), app->play_button, TRUE, TRUE, 0);\n     gtk_box_pack_start(GTK_BOX(button_box), app->stop_button, TRUE, TRUE, 0);\n-    gtk_grid_attach(GTK_GRID(controls_grid), button_box, 0, 0, 2, 1);\n+    gtk_box_pack_start(GTK_BOX(controls_vbox), button_box, FALSE, FALSE, 0);\n+    \n+    // Speed control with full-width slider\n+    GtkWidget *speed_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 5);\n+    GtkWidget *speed_label = gtk_label_new(\"Roll Speed (seconds):\");\n+    gtk_label_set_xalign(GTK_LABEL(speed_label), 0.0); // Left align\n+    gtk_box_pack_start(GTK_BOX(speed_box), speed_label, FALSE, FALSE, 0);\n     \n-    // Speed control\n-    GtkWidget *speed_label = gtk_label_new(\"Speed (seconds):\");\n-    gtk_grid_attach(GTK_GRID(controls_grid), speed_label, 0, 1, 1, 1);\n     app->speed_scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0.1, 3.0, 0.1);\n     gtk_range_set_value(GTK_RANGE(app->speed_scale), 1.0);\n     gtk_scale_set_digits(GTK_SCALE(app->speed_scale), 1);\n-    gtk_grid_attach(GTK_GRID(controls_grid), app->speed_scale, 1, 1, 1, 1);\n+    gtk_scale_set_draw_value(GTK_SCALE(app->speed_scale), TRUE);\n+    gtk_scale_set_value_pos(GTK_SCALE(app->speed_scale), GTK_POS_RIGHT);\n     \n-    // Volume control\n+    // Make slider expand to full width\n+    gtk_widget_set_hexpand(app->speed_scale, TRUE);\n+    gtk_widget_set_size_request(app->speed_scale, -1, 40);\n+    \n+    gtk_box_pack_start(GTK_BOX(speed_box), app->speed_scale, FALSE, FALSE, 0);\n+    gtk_box_pack_start(GTK_BOX(controls_vbox), speed_box, FALSE, FALSE, 0);\n+    \n+    // Volume control with full-width slider\n+    GtkWidget *volume_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 5);\n     GtkWidget *volume_label = gtk_label_new(\"Volume:\");\n-    gtk_grid_attach(GTK_GRID(controls_grid), volume_label, 0, 2, 1, 1);\n+    gtk_label_set_xalign(GTK_LABEL(volume_label), 0.0); // Left align\n+    gtk_box_pack_start(GTK_BOX(volume_box), volume_label, FALSE, FALSE, 0);\n+    \n     app->volume_scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0.0, 1.0, 0.1);\n     gtk_range_set_value(GTK_RANGE(app->volume_scale), 0.5);\n     gtk_scale_set_digits(GTK_SCALE(app->volume_scale), 1);\n-    gtk_grid_attach(GTK_GRID(controls_grid), app->volume_scale, 1, 2, 1, 1);\n+    gtk_scale_set_draw_value(GTK_SCALE(app->volume_scale), TRUE);\n+    gtk_scale_set_value_pos(GTK_SCALE(app->volume_scale), GTK_POS_RIGHT);\n+    \n+    // Make slider expand to full width\n+    gtk_widget_set_hexpand(app->volume_scale, TRUE);\n+    gtk_widget_set_size_request(app->volume_scale, -1, 40);\n+    \n+    gtk_box_pack_start(GTK_BOX(volume_box), app->volume_scale, FALSE, FALSE, 0);\n+    gtk_box_pack_start(GTK_BOX(controls_vbox), volume_box, FALSE, FALSE, 0);\n     \n     // Current status\n     GtkWidget *status_frame = gtk_frame_new(\"Current Status\");\n@@ -395,9 +483,11 @@ static void create_gui(MusicalDiceApp *app) {\n     gtk_container_add(GTK_CONTAINER(status_frame), status_vbox);\n     \n     app->current_roll_label = gtk_label_new(\"\ud83c\udfb2 Select dice and click PLAY \ud83c\udfb2\");\n+    gtk_widget_set_size_request(app->current_roll_label, -1, 35);\n     gtk_box_pack_start(GTK_BOX(status_vbox), app->current_roll_label, FALSE, FALSE, 0);\n     \n     app->current_note_label = gtk_label_new(\"\ud83c\udfb5 --- \ud83c\udfb5\");\n+    gtk_widget_set_size_request(app->current_note_label, -1, 35);\n     gtk_box_pack_start(GTK_BOX(status_vbox), app->current_note_label, FALSE, FALSE, 0);\n     \n     // History"
+        },
+        {
+          "sha": "5bc66e8caf85dae036531b6052bd4423c1e08986",
+          "filename": "examples/games/quantum_dice_musical.md",
+          "status": "modified",
+          "additions": 17,
+          "deletions": 0,
+          "changes": 17,
+          "blob_url": "https://github.com/0thernes/quantum_rng/blob/398ad0cfdb94d6edfb320775f16e5a388d7a5c28/examples%2Fgames%2Fquantum_dice_musical.md",
+          "raw_url": "https://github.com/0thernes/quantum_rng/raw/398ad0cfdb94d6edfb320775f16e5a388d7a5c28/examples%2Fgames%2Fquantum_dice_musical.md",
+          "contents_url": "https://api.github.com/repos/0thernes/quantum_rng/contents/examples%2Fgames%2Fquantum_dice_musical.md?ref=398ad0cfdb94d6edfb320775f16e5a388d7a5c28",
+          "patch": "@@ -1,5 +1,22 @@\n # Quantum Dice Musical\n \n+\n+# Install audio tools on Debian\n+sudo apt update\n+\n+# Install ALSA utilities (for aplay and speaker-test)\n+sudo apt install alsa-utils\n+\n+# Install SoX (Swiss Army knife of audio)\n+sudo apt install sox\n+\n+# Install PulseAudio utilities\n+sudo apt install pulseaudio-utils\n+\n+# Optional: Install FFmpeg for more audio options\n+sudo apt install ffmpeg\n+\n+\n # Compile the musical dice\n gcc -Wall -Wextra -O3 -I. -o build/quantum_dice_musical \\\n     examples/games/quantum_dice_musical.c \\"
+        }
+      ]
+    }
+  }
+}

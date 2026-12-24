@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Lean standalone Epistemic Health Checker (`K-07..K-10`, `SOP-21` Restoration; <=250L, stdlib-only).
+"""Lean standalone Epistemic Health Checker (`K-07..K-15`, `SOP-21`/`SOP-26`/`SOP-28`; stdlib-only).
 
 Complements mechanical `kaizen_session_scanner.py` (`K-01..K-06`) by auditing scientific &
-epistemic retention directly (`GAP-02..GAP-08` from `cave-expedition` Issue #39 / PR #40):
+epistemic retention directly (`GAP-02..GAP-08` from `cave-expedition` Issue #39 / PR #40 + `LPI-13`):
   - K-07: Hot-Cache Mind Crystal verbatim formula retention + `Track S129` char-3-shingle /
           zlib contraction & period-1/2 Markov trapping check on summary sequences.
   - K-08: Living PI Ideas fidelity (`PI_INBOX.jsonl > 0 B` strict JSONL + `PI_IDEAS_LEDGER.md`
@@ -10,17 +10,44 @@ epistemic retention directly (`GAP-02..GAP-08` from `cave-expedition` Issue #39 
   - K-09: Epistemic RAG index freshness (`epistemic_rag.sqlite`, `EPISTEMIC_WEB_INDEX.json` <= 72h)
           + `EXPERIMENTATION_QUEUE.md` open WIP backlog accounting + track survival summary.
   - K-10: `Track S20d` prose-to-witness & permutation Holm p-value floor check (`p_Holm >= m/(B+1)`).
+  - K-11: Portal anti-skim convergence depth check (`SOP-26` / `CS-36`): verifies recent portal
+          batches in `frontier_portals.md` have matching convergence/braid receipts in
+          `CONVERGENCE_WEAVES.md` or `scratch/PORTALS_*_CONVERGE*.md` (warning on skimmed portals).
+  - K-11b: GitHub repo portal `SOP-9`/`SOP-10` receipt check (`SOP-26` Option A): verifies
+          `scratch/portal_receipts/*.json` (`aletheia.portal_repo_excavate.v1`) carry valid
+          canonical SHA-256 digests, `branches_checked`, `open_prs_checked`, `contributors_expanded`,
+          `author_repos_enumerated`, and strict `isPrivate==False` public-only hygiene.
+  - K-12: Tangential aperture & anti-tunnel-vision concentration check (`SOP-28` / `LPI-49`):
+          classifies active open queue rows & recent frontier wave dispatches across 5 orthogonal
+          pillars using exact-Q top-2 share (> 3/4), Herfindahl H (> 1/2), normalized Herfindahl
+          H* (> 1/2), and active orthogonal strike presence (`>= 1` outside top-2 cluster).
+  - K-13: Global cognitive & geographic multi-lineage diversity + Astra `ultra`-tier budget check
+          (`SOP-26` / `LPI-55`, fail-open advisory `PASS`/`WARN` only — never `ALERT`): audits
+          trailing external CLI `LOG_*` files for lineage Herfindahl `H_lin` (> 1/2), single-region
+          share (> 1/2), `ultra` overuse (`3 * ultra > astra`), and representation of European
+          (`vibe/mistral-large-4-0`), East Asian (`qwen/qwen4-max`), FREE `muse-ember-1.1`,
+          and FREE 4M `opencode/subq-savant-1.4-free`.
+  - K-14: Frontier-only Gemini routing discipline (`SOP-11c` / `LPI-84`): verifies
+          `hooks/frontier_routing_pre.py` exists, is enabled in `hooks.json` for
+          `invoke_subagent|swarm`, and `select_pareto_model.py` exposes the strict
+          `rote_packaging`/`mechanical_ops` free-P1 route.
+  - K-15: Unpeeled breakthroughs (`SOP-27` / `LPI-108`, advisory `PASS`/`WARN` only, fail-open):
+          calls `scripts/breakthrough_autopeel_check.py` (read-only scan of `scratch/`) and warns
+          when recent `N1`/`N2`/`B2+` receipts lack a `SOP27_WHY_PEEL*.md` treatise.
 
 Zero bare asserts, LF-only, zero host-path leaks, R4-parity clean across `-I -B`, `-I -O -B`, `-I -B -W error`.
 """
 from __future__ import annotations
 
 import argparse
+from fractions import Fraction
+import hashlib
 import importlib.util
 import json
 import os
 from pathlib import Path
 import re
+import stat
 import sys
 import tempfile
 import time
@@ -197,12 +224,826 @@ def check_k10_claim_witness_spot(exp: Path) -> dict[str, Any]:
     }
 
 
+_PORTAL_HEADING_RE = re.compile(r"^#{1,4}\s+(?:\*\*)?(?:Portal|P)\s*(\d+)\b", re.MULTILINE | re.IGNORECASE)
+_PORTAL_RANGE_RE = re.compile(r"\b(?:Portals?\s+|P)(\d{1,5})\s*(?:\.\.|–|-|—|to)\s*(?:P)?(\d{1,5})\b", re.IGNORECASE)
+_PORTAL_SINGLE_RE = re.compile(r"\b(?:Portal\s+|P)(\d{1,5})\b", re.IGNORECASE)
+_CONVERGE_EVIDENCE_RE = re.compile(
+    r"(?:CONV-|OPERATOR_CARD|3x\s*-I|5x\s*bit-exact|oracle|PASS|exact-?\$?\\mathbb|Fraction)",
+    re.IGNORECASE,
+)
+
+
+def _extract_covered_portals(text: str) -> set[int]:
+    covered: set[int] = set()
+    for m in _PORTAL_RANGE_RE.finditer(text):
+        lo = int(m.group(1))
+        hi = int(m.group(2))
+        if lo <= hi and (hi - lo) <= 50:
+            covered.update(range(lo, hi + 1))
+    for m in _PORTAL_SINGLE_RE.finditer(text):
+        covered.add(int(m.group(1)))
+    return covered
+
+
+def check_k11_portal_convergence_depth(exp: Path, *, recent_window: int = 10) -> dict[str, Any]:
+    """K-11 Portal Anti-Skim Depth Check: recent portals must have convergence/braid receipts."""
+    fp = exp / "cartography" / "frontier_portals.md"
+    weaves = exp / "cartography" / "CONVERGENCE_WEAVES.md"
+    scratch = exp / "scratch"
+    warnings: list[str] = []
+
+    if not fp.is_file():
+        return {
+            "gate": "K-11",
+            "status": "WARN",
+            "recent_portals_checked": [],
+            "covered_portals": [],
+            "uncovered_portals": [],
+            "convergence_sources": [],
+            "warnings": ["frontier_portals.md missing; cannot audit portal convergence depth"],
+        }
+
+    portal_ids = sorted({int(m.group(1)) for m in _PORTAL_HEADING_RE.finditer(fp.read_text(encoding="utf-8", errors="replace"))})
+    recent = portal_ids[-recent_window:] if portal_ids else []
+
+    conv_texts: list[str] = []
+    conv_sources: list[str] = []
+    if weaves.is_file():
+        conv_texts.append(weaves.read_text(encoding="utf-8", errors="replace"))
+        conv_sources.append("cartography/CONVERGENCE_WEAVES.md")
+    if scratch.is_dir():
+        for pat in ("PORTALS_*CONVERGE*.md", "SUBQ_4M_RETRO_WEAVE*.md"):
+            for p in sorted(scratch.glob(pat)):
+                if p.is_file() and not p.is_symlink():
+                    conv_texts.append(p.read_text(encoding="utf-8", errors="replace"))
+                    conv_sources.append(f"scratch/{p.name}")
+
+    combined = "\n".join(conv_texts)
+    covered_all = _extract_covered_portals(combined)
+    has_evidence = _CONVERGE_EVIDENCE_RE.search(combined) is not None
+
+    covered = [pid for pid in recent if pid in covered_all]
+    uncovered = [pid for pid in recent if pid not in covered_all]
+    if recent and not conv_sources:
+        warnings.append(f"No convergence receipt files found for recent portals P{recent[0]}..P{recent[-1]}")
+    elif uncovered:
+        uncov_s = ", ".join(f"P{pid}" for pid in uncovered)
+        warnings.append(f"Recent portals lack convergence/braid receipt coverage (K-11 anti-skim): {uncov_s}")
+    elif recent and not has_evidence:
+        warnings.append("Convergence receipts lack verified oracle/operator-card evidence markers")
+
+    return {
+        "gate": "K-11",
+        "status": "WARN" if warnings else "PASS",
+        "recent_portals_checked": recent,
+        "covered_portals": covered,
+        "uncovered_portals": uncovered,
+        "convergence_sources": conv_sources,
+        "warnings": warnings,
+    }
+
+
+_PORTAL_RECEIPT_SCHEMA = "aletheia.portal_repo_excavate.v1"
+
+
+def _portal_receipt_sha256(payload: dict[str, Any]) -> str:
+    body = {k: v for k, v in payload.items() if k != "receipt_sha256"}
+    canonical = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
+
+
+def check_k11b_repo_portal_receipts(exp: Path) -> dict[str, Any]:
+    """K-11b GitHub Repo Portal SOP-9/SOP-10 Receipt Check (SOP-26 Option A)."""
+    rdir = exp / "scratch" / "portal_receipts"
+    warnings: list[str] = []
+    valid_files: list[str] = []
+    invalid_files: list[str] = []
+    total_contributors = 0
+    total_author_repos = 0
+
+    if not rdir.is_dir():
+        return {
+            "gate": "K-11b",
+            "status": "PASS",
+            "receipts_checked": 0,
+            "valid_receipts": 0,
+            "invalid_receipts": [],
+            "total_contributors_expanded": 0,
+            "total_author_repos_enumerated": 0,
+            "warnings": [],
+        }
+
+    files = [p for p in sorted(rdir.glob("*.json")) if p.is_file() and not p.is_symlink()]
+    for p in files:
+        file_errs: list[str] = []
+        try:
+            data = json.loads(p.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, json.JSONDecodeError) as exc:
+            invalid_files.append(p.name)
+            warnings.append(f"{p.name}: invalid JSON ({exc})")
+            continue
+
+        if not isinstance(data, dict):
+            invalid_files.append(p.name)
+            warnings.append(f"{p.name}: receipt root is not a JSON object")
+            continue
+
+        if data.get("schema") != _PORTAL_RECEIPT_SCHEMA:
+            file_errs.append(f"bad schema {data.get('schema')!r}")
+
+        digest = data.get("receipt_sha256")
+        if not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+            file_errs.append("missing/malformed receipt_sha256")
+        elif digest != _portal_receipt_sha256(data):
+            file_errs.append("receipt_sha256 mismatch")
+
+        sop9 = data.get("sop9") if isinstance(data.get("sop9"), dict) else {}
+        sop10 = data.get("sop10") if isinstance(data.get("sop10"), dict) else {}
+        branches_checked = data.get("branches_checked", sop9.get("branches_checked"))
+        open_prs_checked = data.get("open_prs_checked", sop9.get("open_prs_checked"))
+        contributors_expanded = data.get("contributors_expanded", sop10.get("contributors_expanded"))
+        author_repos_enumerated = data.get("author_repos_enumerated", sop10.get("author_repos_enumerated"))
+
+        if branches_checked is not True:
+            file_errs.append("SOP-9 branches_checked!=True")
+        if open_prs_checked is not True:
+            file_errs.append("SOP-9 open_prs_checked!=True")
+        if not isinstance(contributors_expanded, list) or len(contributors_expanded) < 1 or not all(
+            isinstance(u, str) and bool(u.strip()) for u in contributors_expanded
+        ):
+            file_errs.append("SOP-10 contributors_expanded empty/invalid")
+        if (
+            not isinstance(author_repos_enumerated, int)
+            or isinstance(author_repos_enumerated, bool)
+            or author_repos_enumerated < 0
+        ):
+            file_errs.append("SOP-10 author_repos_enumerated invalid")
+
+        for author in sop10.get("authors", []) if isinstance(sop10.get("authors"), list) else []:
+            if isinstance(author, dict):
+                for r in author.get("public_repos", []) if isinstance(author.get("public_repos"), list) else []:
+                    if isinstance(r, dict) and r.get("isPrivate") is not False:
+                        file_errs.append(f"private repo leaked: {r.get('full_name')!r}")
+        for r in sop10.get("org_recent_public_repos", []) if isinstance(sop10.get("org_recent_public_repos"), list) else []:
+            if isinstance(r, dict) and r.get("isPrivate") is not False:
+                file_errs.append(f"private org repo leaked: {r.get('full_name')!r}")
+
+        if file_errs:
+            invalid_files.append(p.name)
+            warnings.append(f"{p.name}: " + "; ".join(file_errs))
+        else:
+            valid_files.append(p.name)
+            total_contributors += len(contributors_expanded)
+            total_author_repos += author_repos_enumerated
+
+    return {
+        "gate": "K-11b",
+        "status": "WARN" if warnings else "PASS",
+        "receipts_checked": len(files),
+        "valid_receipts": len(valid_files),
+        "invalid_receipts": invalid_files,
+        "total_contributors_expanded": total_contributors,
+        "total_author_repos_enumerated": total_author_repos,
+        "warnings": warnings,
+    }
+
+
+_K12_PILLAR_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "Physics/Materials/Metrology",
+        re.compile(
+            r"\b(physics|continuum|optifab|optical|phase[- ]?unwrap|interferometr|spin[- ]?chain|"
+            r"quantum|hamiltonian|truss|prestress|bloch|caelis|causal[- ]?current|thermodynamic|"
+            r"gravity|stieltjes|hankel|material|metrology|so\(3\)|riesz|nedo|thomson[- ]?schur|"
+            r"modulo[- ]?adc|hinged)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "Biology/Connectomics/History",
+        re.compile(
+            r"\b(connectome|drosophila|flyem|endocrine|biology|bio[- ]?connect|hist0ria|historia|"
+            r"bayt|heritage|islamic|historical|philology|corpus[- ]?sync|classical[- ]?corpora)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "ML/Quant/Kernels",
+        re.compile(
+            r"\b(hone|siliquant|silikernels|quant|gguf|halo|smollm|gemma|qwen|tokgroup|"
+            r"tokenizer|llm|lora|bpw|wgmma|cuda|neural|hf[- ]?card|hf[- ]?pareto|e8qat|strataflux|"
+            r"voronoi|jerk|d3[- ]?jerk)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "Pure Math/Geometry/Lean",
+        re.compile(
+            r"\b(lean|math0|incentre|sphere[- ]?cover|four[- ]?cube|six[- ]?cube|borsuk|gram|"
+            r"proof|retrodiction|triad|core[- ]?init|verge|formal|schur|algebraic|lattice|"
+            r"quotient[- ]?lp|split[- ]?reflection|expander|golden[- ]?thompson)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "Commercial/Systems/Tooling",
+        re.compile(
+            r"\b(blueprint|quote|cad|dxf|commercial|grant|compute|burn|pr[- ]?merge|upstream|"
+            r"alphaxiv|portal|crystal|kaizen|aletheia|sop28|tangential[- ]?aperture|cave|"
+            r"credential|audit[- ]?resync|tangible[- ]?frontier)\b",
+            re.IGNORECASE,
+        ),
+    ),
+)
+_WAVE_BRIEF_RE = re.compile(r"^BRIEF_ASTRA_B(\d+)_.*\.md$")
+_PR_RECEIPT_RE = re.compile(r"^[A-Za-z0-9._-]+_pr_receipt\.txt$")
+_PR_URL_RE = re.compile(r"(?m)^PR_URL=https://github\.com/\S+")
+
+
+def _k12_read_head_nofollow(path: Path, max_bytes: int = 2048) -> str:
+    try:
+        fd = os.open(str(path), os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return ""
+    try:
+        return os.read(fd, max_bytes).decode("utf-8", "replace")
+    except OSError:
+        return ""
+    finally:
+        os.close(fd)
+
+
+def _classify_k12_pillar(title: str, body: str) -> str:
+    scores: dict[str, int] = {}
+    for name, pat in _K12_PILLAR_RULES:
+        scores[name] = 3 * len(pat.findall(title)) + len(pat.findall(body))
+    best_name = _K12_PILLAR_RULES[-1][0]
+    best_score = -1
+    for name, _ in _K12_PILLAR_RULES:
+        sc = scores[name]
+        if sc > best_score:
+            best_score = sc
+            best_name = name
+    return best_name
+
+
+def check_k12_tangential_aperture(exp: Path, *, wave_window: int = 10) -> dict[str, Any]:
+    """K-12 Tangential Aperture & Anti-Tunnel-Vision Monitor (`SOP-28` / `LPI-49`).
+
+    Computes exact rational top-2 domain share, raw Herfindahl H = sum(p_i^2),
+    normalized Herfindahl H* = (D*H - 1)/(D - 1), and active orthogonal strike count
+    across 5 domain pillars from active open rows of `EXPERIMENTATION_QUEUE.md` plus
+    the latest `wave_window` shipped/dispatched wave artifacts (`scratch/*_pr_receipt.txt`
+    with verified `PR_URL=https://github.com/...` and legacy `scratch/BRIEF_ASTRA_B*.md`).
+    """
+    q_md = exp / "cartography" / "EXPERIMENTATION_QUEUE.md"
+    scratch = exp / "scratch"
+    counts: dict[str, int] = {name: 0 for name, _ in _K12_PILLAR_RULES}
+    queue_open_items = 0
+    wave_dispatch_items = 0
+    pr_receipt_items = 0
+    legacy_brief_items = 0
+
+    if not q_md.is_file():
+        return {
+            "gate": "K-12",
+            "status": "WARN",
+            "total_items": 0,
+            "queue_open_items": 0,
+            "wave_dispatch_items": 0,
+            "pr_receipt_items": 0,
+            "legacy_brief_items": 0,
+            "pillar_counts": counts,
+            "top2_pillars": [],
+            "top2_share": "0/1",
+            "herfindahl": "0/1",
+            "norm_herfindahl": "0/1",
+            "orthogonal_count": 0,
+            "orthogonal_share": "0/1",
+            "under_explored_pillars": [name for name, _ in _K12_PILLAR_RULES],
+            "warnings": ["EXPERIMENTATION_QUEUE.md missing; cannot audit K-12 tangential aperture"],
+        }
+
+    for line in q_md.read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.startswith("|") and re.search(r"\b(QUEUED|IN_PROGRESS|READY)\b", line):
+            cols = [c.strip() for c in line.strip("|").split("|")]
+            title = cols[1] if len(cols) > 1 else line[:80]
+            body = cols[4] if len(cols) > 4 else line
+            pillar = _classify_k12_pillar(title, body)
+            counts[pillar] += 1
+            queue_open_items += 1
+
+    if wave_window > 0 and scratch.is_dir():
+        candidates: list[tuple[int, int, int, str, bool, str]] = []
+        for name in os.listdir(scratch):  # scratch/ holds thousands of entries: test the name before any stat.
+            is_receipt = _PR_RECEIPT_RE.match(name)
+            m = None if is_receipt else _WAVE_BRIEF_RE.match(name)
+            if not is_receipt and not m:
+                continue
+            p = scratch / name
+            try:
+                st = os.lstat(p)
+            except OSError:
+                continue
+            if not stat.S_ISREG(st.st_mode):
+                continue
+            if is_receipt:
+                head = _k12_read_head_nofollow(p, 2048)
+                if _PR_URL_RE.search(head):
+                    candidates.append((-st.st_mtime_ns, 0, 0, p.name, True, head))
+                continue
+            head = _k12_read_head_nofollow(p, 2048)
+            candidates.append((-st.st_mtime_ns, 1, -int(m.group(1)), p.name, False, head))
+        candidates.sort(key=lambda row: (row[0], row[1], row[2], row[3]))
+        for _, _, _, fname, is_pr, head in candidates[:wave_window]:
+            pillar = _classify_k12_pillar(fname, head)
+            counts[pillar] += 1
+            wave_dispatch_items += 1
+            if is_pr:
+                pr_receipt_items += 1
+            else:
+                legacy_brief_items += 1
+
+    total = sum(counts.values())
+    d = len(_K12_PILLAR_RULES)
+    ordered = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    top2_pillars = [ordered[0][0], ordered[1][0]]
+    top2_sum = ordered[0][1] + ordered[1][1]
+    ortho_count = total - top2_sum
+    sum_sq = sum(v * v for v in counts.values())
+    under_explored = [
+        name for name, _ in sorted(
+            ((k, v) for k, v in counts.items() if k not in top2_pillars),
+            key=lambda kv: (kv[1], kv[0]),
+        )
+    ]
+
+    if total == 0:
+        return {
+            "gate": "K-12",
+            "status": "WARN",
+            "total_items": 0,
+            "queue_open_items": 0,
+            "wave_dispatch_items": 0,
+            "pr_receipt_items": 0,
+            "legacy_brief_items": 0,
+            "pillar_counts": counts,
+            "top2_pillars": top2_pillars,
+            "top2_share": "0/1",
+            "herfindahl": "0/1",
+            "norm_herfindahl": "0/1",
+            "orthogonal_count": 0,
+            "orthogonal_share": "0/1",
+            "under_explored_pillars": under_explored,
+            "warnings": ["TUNNEL_VISION_ALERT: 0 active open queue/wave items found for K-12 aperture check"],
+        }
+
+    top2_share = Fraction(top2_sum, total)
+    raw_h = Fraction(sum_sq, total * total)
+    norm_h = (raw_h - Fraction(1, d)) / (Fraction(1, 1) - Fraction(1, d))
+    ortho_share = Fraction(ortho_count, total)
+
+    top2_exceeds = (4 * top2_sum) > (3 * total)
+    norm_h_exceeds = (2 * d * sum_sq) > ((d + 1) * total * total)
+    raw_h_exceeds = (2 * sum_sq) > (total * total)
+    zero_ortho = ortho_count < 1
+
+    warnings: list[str] = []
+    if top2_exceeds or norm_h_exceeds or raw_h_exceeds or zero_ortho:
+        reasons: list[str] = []
+        if top2_exceeds:
+            reasons.append(f"top2_share={top2_share} ({float(top2_share) * 100:.1f}% > 75%)")
+        if raw_h_exceeds:
+            reasons.append(f"H={raw_h} ({float(raw_h):.3f} > 0.500)")
+        if norm_h_exceeds:
+            reasons.append(f"H*={norm_h} ({float(norm_h):.3f} > 0.500)")
+        if zero_ortho:
+            reasons.append("orthogonal_strikes=0")
+        under_s = ", ".join(f"{name}={counts[name]}" for name in under_explored)
+        warnings.append(
+            f"TUNNEL_VISION_ALERT ({'; '.join(reasons)}); top2={top2_pillars}; "
+            f"under-explored orthogonal pillars: {under_s}"
+        )
+
+    return {
+        "gate": "K-12",
+        "status": "WARN" if warnings else "PASS",
+        "total_items": total,
+        "queue_open_items": queue_open_items,
+        "wave_dispatch_items": wave_dispatch_items,
+        "pr_receipt_items": pr_receipt_items,
+        "legacy_brief_items": legacy_brief_items,
+        "pillar_counts": counts,
+        "top2_pillars": top2_pillars,
+        "top2_share": f"{top2_share.numerator}/{top2_share.denominator}",
+        "top2_share_float": round(float(top2_share), 4),
+        "herfindahl": f"{raw_h.numerator}/{raw_h.denominator}",
+        "herfindahl_float": round(float(raw_h), 4),
+        "norm_herfindahl": f"{norm_h.numerator}/{norm_h.denominator}",
+        "norm_herfindahl_float": round(float(norm_h), 4),
+        "orthogonal_count": ortho_count,
+        "orthogonal_share": f"{ortho_share.numerator}/{ortho_share.denominator}",
+        "under_explored_pillars": under_explored,
+        "triggers": {
+            "top2_exceeds_3_4": top2_exceeds,
+            "norm_herfindahl_exceeds_1_2": norm_h_exceeds,
+            "raw_herfindahl_exceeds_1_2": raw_h_exceeds,
+            "zero_orthogonal_strikes": zero_ortho,
+        },
+        "warnings": warnings,
+    }
+
+
+_K13_LINEAGES: tuple[str, ...] = (
+    "north_america",
+    "europe",
+    "east_asia",
+    "long_context_4m",
+)
+
+_K13_BENCH_LABELS: dict[str, str] = {
+    "europe_mistral_large_4": "vibe/mistral-large-4-0 (Europe)",
+    "east_asia_qwen4_max": "qwen/qwen4-max (East Asia)",
+    "free_muse_ember_1_1": "muse-ember-1.1 (FREE fast Pareto)",
+    "free_subq_savant_4m": "opencode/subq-savant-1.4-free (FREE 4M ctx)",
+}
+
+
+def _k13_read_log_head(path: Path, max_bytes: int = 4096) -> str:
+    try:
+        fd = os.open(str(path), os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return ""
+    try:
+        return os.read(fd, max_bytes).decode("utf-8", "replace")
+    except OSError:
+        return ""
+    finally:
+        os.close(fd)
+
+
+def _k13_classify_peer_log(filename: str, head_text: str) -> tuple[str, str, bool, str | None]:
+    """Classify a scratch LOG_* file into (cli, lineage, is_astra_ultra, bench_key)."""
+    low = filename.lower()
+    toks = set(re.split(r"[^a-z0-9]+", low))
+    head_low = head_text.lower()
+
+    is_subq = "subq" in toks or "savant" in toks or "subq-savant" in head_low
+    is_ember11 = "muse-ember-1.1" in head_low or ("ember" in toks and "1" in toks)
+    is_ultra = (
+        "ultra" in toks
+        or "gpt-6.3-astra#ultra" in head_low
+        or "model_reasoning_effort=ultra" in head_low
+        or "--effort ultra" in head_low
+        or '"reasoning_effort":"ultra"' in head_low
+        or '"reasoning_effort": "ultra"' in head_low
+    )
+    is_ea_head = any(k in head_low for k in ("deepseek", "glm-5", "qwen", "hy4", "mimo", "solar-mini"))
+    is_mistral = "mistral" in toks or "mistral-large-4" in head_low or "mistral" in head_low
+    is_qwen4 = "qwen4-max" in head_low or ("qwen" in toks and "3" not in toks)
+
+    if "codex" in toks or "astra" in toks:
+        return "codex", "north_america", is_ultra, None
+    if is_subq:
+        return "opencode", "long_context_4m", False, "free_subq_savant_4m"
+    if "opencode" in toks:
+        if is_ember11 or "muse" in toks:
+            return "opencode", "north_america", False, "free_muse_ember_1_1"
+        if is_ea_head or "glm" in toks or "deepseek" in toks or "hy4" in toks:
+            return "opencode", "east_asia", False, None
+        return "opencode", "north_america", False, None
+    if "muse" in toks or "ember" in toks:
+        if is_ember11 or ("wonder" not in toks and "wonder" not in head_low and "spark" not in toks):
+            return "muse", "north_america", False, "free_muse_ember_1_1"
+        return "muse", "north_america", False, None
+    if "qwen" in toks:
+        return "qwen", "east_asia", False, ("east_asia_qwen4_max" if is_qwen4 else None)
+    if "vibe" in toks or "mistral" in toks:
+        if is_mistral or not is_ea_head:
+            return "vibe", "europe", False, "europe_mistral_large_4"
+        return "vibe", "east_asia", False, None
+    if "hermes" in toks:
+        if is_ember11:
+            return "hermes", "north_america", False, "free_muse_ember_1_1"
+        return "hermes", "east_asia", False, None
+    if "commandcode" in toks or "cmdcode" in toks or "inkling" in toks:
+        if is_ember11:
+            return "commandcode", "north_america", False, "free_muse_ember_1_1"
+        if "inkling" in toks or "inkling" in head_low:
+            return "commandcode", "north_america", False, None
+        return "commandcode", "east_asia", False, None
+    if "devin" in toks or "fusion" in toks or "swe" in toks:
+        return "devin", "north_america", False, None
+    if "claude" in toks or "opus" in toks or "sonnet" in toks:
+        return "claude", "north_america", False, None
+
+    if '"thread.started"' in head_low:
+        return "codex", "north_america", is_ultra, None
+    if "muse:" in head_low:
+        return "muse", "north_america", False, ("free_muse_ember_1_1" if is_ember11 else None)
+    if '"sessionid":"ses_' in head_low:
+        return (
+            "opencode",
+            ("long_context_4m" if is_subq else ("east_asia" if is_ea_head else "north_america")),
+            False,
+            ("free_subq_savant_4m" if is_subq else None),
+        )
+    return "other", "other", False, None
+
+
+def check_k13_cognitive_diversity(
+    exp: Path,
+    *,
+    window_hours: int = 12,
+    now_epoch: float | None = None,
+) -> dict[str, Any]:
+    """K-13: Fail-open global cognitive/geographic diversity & Astra ultra-tier telemetry.
+
+    Audits trailing external CLI `scratch/LOG_*` files for lineage Herfindahl `H_lin`,
+    single-region dominance (> 1/2), Astra `ultra` overuse (`3 * ultra > astra`), and
+    representation of European (`vibe/mistral-large-4-0`), East Asian (`qwen/qwen4-max`),
+    FREE `muse-ember-1.1`, and FREE 4M `opencode/subq-savant-1.4-free`.
+    Strictly advisory (`status` in `{"PASS", "WARN"}`, NEVER `"ALERT"`).
+    """
+    scratch = exp / "scratch"
+    now_ts = time.time() if now_epoch is None else float(now_epoch)
+    cutoff = now_ts - float(window_hours * 3600)
+
+    cli_counts: dict[str, int] = {}
+    lin_counts: dict[str, int] = {k: 0 for k in _K13_LINEAGES}
+    bench_rep: dict[str, int] = {k: 0 for k in _K13_BENCH_LABELS}
+    ultra_runs = 0
+    total = 0
+
+    try:
+        entries = [scratch / n for n in sorted(os.listdir(scratch)) if n.startswith("LOG_")] if scratch.is_dir() else []
+    except OSError:
+        entries = []
+
+    for p in entries:
+        try:
+            st = os.lstat(p)
+        except OSError:
+            continue
+        if not stat.S_ISREG(st.st_mode):
+            continue
+        if st.st_mtime < cutoff:
+            continue
+        head = _k13_read_log_head(p)
+        cli_name, lin_name, is_ultra, bench_key = _k13_classify_peer_log(p.name, head)
+        cli_counts[cli_name] = cli_counts.get(cli_name, 0) + 1
+        lin_counts[lin_name] = lin_counts.get(lin_name, 0) + 1
+        if cli_name == "codex" and is_ultra:
+            ultra_runs += 1
+        if bench_key is not None:
+            bench_rep[bench_key] = bench_rep.get(bench_key, 0) + 1
+        total += 1
+
+    astra_runs = cli_counts.get("codex", 0)
+    missing_bench = [k for k, v in bench_rep.items() if v == 0]
+
+    if total == 0:
+        return {
+            "gate": "K-13",
+            "status": "PASS",
+            "advisory_only": True,
+            "window_hours": window_hours,
+            "total_runs": 0,
+            "cli_counts": {},
+            "lineage_counts": lin_counts,
+            "herfindahl": "0/1",
+            "herfindahl_float": 0.0,
+            "max_lineage": "none",
+            "single_region_share": "0/1",
+            "single_region_share_float": 0.0,
+            "astra_runs": 0,
+            "ultra_runs": 0,
+            "ultra_share": "0/1",
+            "bench_representation": bench_rep,
+            "missing_bench_perspectives": missing_bench,
+            "triggers": {
+                "herfindahl_exceeds_half": False,
+                "single_region_exceeds_half": False,
+                "ultra_overuse": False,
+                "missing_key_perspectives": False,
+            },
+            "warnings": [],
+        }
+
+    sum_sq = sum(c * c for c in lin_counts.values())
+    h_lin = Fraction(sum_sq, total * total)
+    max_lin_name, max_lin_cnt = max(lin_counts.items(), key=lambda kv: (kv[1], kv[0]))
+    single_share = Fraction(max_lin_cnt, total)
+    ultra_share = Fraction(ultra_runs, astra_runs) if astra_runs > 0 else Fraction(0, 1)
+
+    h_exceeds = (2 * sum_sq) > (total * total)
+    single_exceeds = (2 * max_lin_cnt) > total
+    ultra_overuse = (astra_runs >= 3) and ((3 * ultra_runs) > astra_runs)
+    missing_key_flag = (total >= 3) and bool(missing_bench) and (h_exceeds or single_exceeds)
+
+    warnings: list[str] = []
+    if total >= 3 and (h_exceeds or single_exceeds):
+        reasons: list[str] = []
+        if h_exceeds:
+            reasons.append(f"H_lin={h_lin} ({float(h_lin):.3f} > 0.500)")
+        if single_exceeds:
+            reasons.append(f"max_lineage={max_lin_name}={single_share} ({float(single_share) * 100:.1f}% > 50%)")
+        miss_desc = ", ".join(_K13_BENCH_LABELS[k] for k in missing_bench) if missing_bench else "none"
+        warnings.append(
+            f"COGNITIVE_ECHO_CHAMBER_WARN ({'; '.join(reasons)}; total={total}, "
+            f"window={window_hours}h); unrepresented peers: {miss_desc}"
+        )
+    if ultra_overuse:
+        warnings.append(
+            f"ASTRA_ULTRA_OVERUSE_WARN (ultra={ultra_runs}/{astra_runs}={ultra_share}, "
+            f"exceeds 1/3 cap; reserve ultra strictly for hardest frontier edge-cases)"
+        )
+
+    return {
+        "gate": "K-13",
+        "status": "WARN" if warnings else "PASS",
+        "advisory_only": True,
+        "window_hours": window_hours,
+        "total_runs": total,
+        "cli_counts": dict(sorted(cli_counts.items())),
+        "lineage_counts": lin_counts,
+        "herfindahl": f"{h_lin.numerator}/{h_lin.denominator}",
+        "herfindahl_float": round(float(h_lin), 4),
+        "max_lineage": max_lin_name,
+        "single_region_share": f"{single_share.numerator}/{single_share.denominator}",
+        "single_region_share_float": round(float(single_share), 4),
+        "astra_runs": astra_runs,
+        "ultra_runs": ultra_runs,
+        "ultra_share": f"{ultra_share.numerator}/{ultra_share.denominator}",
+        "bench_representation": bench_rep,
+        "missing_bench_perspectives": missing_bench,
+        "triggers": {
+            "herfindahl_exceeds_half": h_exceeds,
+            "single_region_exceeds_half": single_exceeds,
+            "ultra_overuse": ultra_overuse,
+            "missing_key_perspectives": missing_key_flag,
+        },
+        "warnings": warnings,
+    }
+
+
+def _evaluate_k14_frontier_routing(plugin_root: Path) -> dict[str, Any]:
+    """Evaluate SOP-11c/K-14 hook wiring and free-P1 rote routing without host-path leaks."""
+    errors: list[str] = []
+    hook_rel = Path("hooks") / "frontier_routing_pre.py"
+    hooks_json_rel = Path("hooks.json")
+    selector_rel = Path("scripts") / "select_pareto_model.py"
+    hook_path = plugin_root / hook_rel
+    hooks_json_path = plugin_root / hooks_json_rel
+    selector_path = plugin_root / selector_rel
+
+    hook_exists = hook_path.is_file()
+    if not hook_exists:
+        errors.append("missing hooks/frontier_routing_pre.py")
+
+    hook_enabled = False
+    matcher_ok = False
+    command_ok = False
+    hooks_json_valid = False
+    if not hooks_json_path.is_file():
+        errors.append("missing hooks.json")
+    else:
+        try:
+            hooks_data = json.loads(hooks_json_path.read_text(encoding="utf-8"))
+            hooks_json_valid = isinstance(hooks_data, dict)
+        except (OSError, json.JSONDecodeError, ValueError):
+            hooks_data = {}
+            errors.append("hooks.json is not valid strict JSON")
+        block = hooks_data.get("aletheia-frontier-routing-guard") if isinstance(hooks_data, dict) else None
+        if not isinstance(block, dict):
+            errors.append("missing aletheia-frontier-routing-guard block")
+        else:
+            hook_enabled = block.get("enabled") is True
+            if not hook_enabled:
+                errors.append("aletheia-frontier-routing-guard is not enabled")
+            pre = block.get("PreToolUse")
+            if not isinstance(pre, list):
+                errors.append("aletheia-frontier-routing-guard lacks PreToolUse list")
+            else:
+                for item in pre:
+                    if not isinstance(item, dict):
+                        continue
+                    matcher = str(item.get("matcher", ""))
+                    if matcher == "invoke_subagent|swarm":
+                        matcher_ok = True
+                        hs = item.get("hooks")
+                        if isinstance(hs, list):
+                            for h in hs:
+                                if isinstance(h, dict) and h.get("command") == "python3 -I -B ./hooks/frontier_routing_pre.py":
+                                    command_ok = True
+                if not matcher_ok:
+                    errors.append("frontier guard PreToolUse matcher is not invoke_subagent|swarm")
+                if not command_ok:
+                    errors.append("frontier guard command is not python3 -I -B ./hooks/frontier_routing_pre.py")
+
+    rote_route_ok = False
+    mechanical_alias_ok = False
+    strict_peer_set_ok = False
+    if not selector_path.is_file():
+        errors.append("missing scripts/select_pareto_model.py")
+    else:
+        try:
+            selector_text = selector_path.read_text(encoding="utf-8")
+        except OSError:
+            selector_text = ""
+            errors.append("scripts/select_pareto_model.py is unreadable")
+        rote_route_ok = '"rote_packaging"' in selector_text
+        mechanical_alias_ok = '"mechanical_ops": "rote_packaging"' in selector_text
+        strict_peer_set_ok = all(
+            token in selector_text
+            for token in (
+                "ROTE_FREE_P1_MODELS",
+                "devin/swe-2-1",
+                "muse/ember-1.1",
+                "opencode/subq-savant-1.4-free",
+                "hermes/hy4-flash-free",
+            )
+        )
+        if not rote_route_ok:
+            errors.append("select_pareto_model.py lacks rote_packaging route")
+        if not mechanical_alias_ok:
+            errors.append("select_pareto_model.py lacks mechanical_ops -> rote_packaging alias")
+        if not strict_peer_set_ok:
+            errors.append("select_pareto_model.py lacks strict free-P1 rote peer set")
+
+    return {
+        "gate": "K-14",
+        "status": "PASS" if not errors else "ALERT",
+        "hook_exists": hook_exists,
+        "hooks_json_valid": hooks_json_valid,
+        "hook_enabled": hook_enabled,
+        "matcher_ok": matcher_ok,
+        "command_ok": command_ok,
+        "rote_route_ok": rote_route_ok,
+        "mechanical_alias_ok": mechanical_alias_ok,
+        "strict_peer_set_ok": strict_peer_set_ok,
+        "errors": errors,
+    }
+
+
+def check_k14_frontier_routing_discipline(exp: Path) -> dict[str, Any]:
+    """K-14: Frontier-only Gemini discipline (`SOP-11c`) wired into hooks and Pareto routing."""
+    del exp  # Plugin-internal invariant; expedition root is intentionally unused.
+    plugin_root = Path(__file__).resolve().parents[1]
+    return _evaluate_k14_frontier_routing(plugin_root)
+
+
+def check_k15_unpeeled_breakthroughs(
+    exp: Path,
+    *,
+    state_path: Path | None = None,
+    lookback_hours: float = 72.0,
+    plugin_root: Path | None = None,
+) -> dict[str, Any]:
+    """K-15: advisory SOP-27 auto-peel debt (`unpeeled_breakthroughs`); never ALERT, fail-open."""
+    base: dict[str, Any] = {"gate": "K-15", "name": "unpeeled_breakthroughs", "status": "PASS",
+                            "unpeeled": 0, "peeled": 0, "unpeeled_clusters": [], "warnings": []}
+    script = (plugin_root or Path(__file__).resolve().parents[1]) / "scripts" / "breakthrough_autopeel_check.py"
+    try:
+        if not script.is_file():
+            base["skipped"] = "breakthrough_autopeel_check.py absent (fail-open)"
+            return base
+        spec = importlib.util.spec_from_file_location("breakthrough_autopeel_check", str(script))
+        if spec is None or spec.loader is None:
+            base["skipped"] = "breakthrough_autopeel_check.py not loadable (fail-open)"
+            return base
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        # Reuse what the PreInvocation hook already classified; this audit never writes the memo.
+        memo = mod.memo_path_for(state_path or mod.default_state_path())
+        res = mod.scan(exp / "scratch", state_path=state_path, lookback_hours=lookback_hours, memo_path=memo)
+    except Exception as exc:  # fail-open: K-15 is advisory and must never break the health run
+        base["skipped"] = f"autopeel scan failed open: {type(exc).__name__}"
+        return base
+    base["unpeeled"] = int(res.get("unpeeled_count", 0))
+    base["peeled"] = int(res.get("peeled_count", 0))
+    base["unpeeled_clusters"] = [str(u.get("cluster_id")) for u in res.get("unpeeled", [])][:20]
+    if base["unpeeled"] > 0:
+        base["status"] = "WARN"
+        base["warnings"].append(
+            f"UNPEELED_BREAKTHROUGHS={base['unpeeled']} ({', '.join(base['unpeeled_clusters'][:6])}): launch SOP-27 "
+            "Why-Peel + LPI-95 neighbor excavation, then `breakthrough_autopeel_check.py --mark-peeled <cluster_id>`"
+        )
+    return base
+
+
 def run_all(exp: Path, *, max_rag_age_hours: float = 96.0) -> dict[str, Any]:
     gates = [
         check_k07_crystals(exp),
         check_k08_pi_fidelity(exp),
         check_k09_rag_and_queues(exp, max_rag_age_hours=max_rag_age_hours),
         check_k10_claim_witness_spot(exp),
+        check_k11_portal_convergence_depth(exp),
+        check_k11b_repo_portal_receipts(exp),
+        check_k12_tangential_aperture(exp),
+        check_k13_cognitive_diversity(exp),
+        check_k14_frontier_routing_discipline(exp),
+        check_k15_unpeeled_breakthroughs(exp),
     ]
     alerts = sum(1 for g in gates if g["status"] == "ALERT")
     warns = sum(1 for g in gates if g["status"] == "WARN")
@@ -226,11 +1067,227 @@ def _self_test() -> dict[str, Any]:
         k08_bad = check_k08_pi_fidelity(tmp)
         if k08_bad["status"] != "ALERT":
             raise RuntimeError("Zero-byte PI_INBOX.jsonl failed to trigger K-08 ALERT")
+        (tmp / "cartography" / "frontier_portals.md").write_text("## Portal 998: Foo\n## Portal 999: Bar\n", encoding="utf-8")
+        (tmp / "cartography" / "CONVERGENCE_WEAVES.md").write_text("Verified P998 via CONV-TEST PASS.\n", encoding="utf-8")
+        k11_skim = check_k11_portal_convergence_depth(tmp)
+        if k11_skim["status"] != "WARN" or k11_skim["uncovered_portals"] != [999]:
+            raise RuntimeError(f"K-11 failed to flag skimmed portal P999: {k11_skim}")
+        (tmp / "cartography" / "CONVERGENCE_WEAVES.md").write_text("Verified P998..P999 via CONV-TEST PASS.\n", encoding="utf-8")
+        k11_ok = check_k11_portal_convergence_depth(tmp)
+        if k11_ok["status"] != "PASS" or k11_ok["uncovered_portals"]:
+            raise RuntimeError(f"K-11 failed to pass covered portals P998..P999: {k11_ok}")
+
+        # K-11b self-test: absent dir -> PASS, incomplete/tampered receipt -> WARN, valid SHA-256 receipt -> PASS
+        k11b_empty = check_k11b_repo_portal_receipts(tmp)
+        if k11b_empty["status"] != "PASS" or k11b_empty["receipts_checked"] != 0:
+            raise RuntimeError(f"K-11b failed empty-dir non-breaking PASS: {k11b_empty}")
+        pr_dir = tmp / "scratch" / "portal_receipts"
+        pr_dir.mkdir(parents=True, exist_ok=True)
+        bad_rec = {
+            "schema": _PORTAL_RECEIPT_SCHEMA,
+            "repo": "demo/bad",
+            "branches_checked": True,
+            "open_prs_checked": False,
+            "contributors_expanded": [],
+            "author_repos_enumerated": 0,
+            "receipt_sha256": "0" * 64,
+        }
+        (pr_dir / "demo__bad.json").write_text(json.dumps(bad_rec), encoding="utf-8")
+        k11b_bad = check_k11b_repo_portal_receipts(tmp)
+        if k11b_bad["status"] != "WARN" or k11b_bad["invalid_receipts"] != ["demo__bad.json"]:
+            raise RuntimeError(f"K-11b failed to warn on invalid receipt: {k11b_bad}")
+        (pr_dir / "demo__bad.json").unlink()
+        good_rec: dict[str, Any] = {
+            "schema": _PORTAL_RECEIPT_SCHEMA,
+            "repo": "demo/good",
+            "branches_checked": True,
+            "open_prs_checked": True,
+            "contributors_expanded": ["alice"],
+            "author_repos_enumerated": 4,
+            "sop9": {"branches_checked": True, "open_prs_checked": True},
+            "sop10": {
+                "contributors_expanded": ["alice"],
+                "author_repos_enumerated": 4,
+                "authors": [{"login": "alice", "public_repos": [{"full_name": "alice/x", "isPrivate": False}]}],
+                "org_recent_public_repos": [],
+            },
+        }
+        good_rec["receipt_sha256"] = _portal_receipt_sha256(good_rec)
+        (pr_dir / "demo__good.json").write_text(json.dumps(good_rec), encoding="utf-8")
+        k11b_ok = check_k11b_repo_portal_receipts(tmp)
+        if (
+            k11b_ok["status"] != "PASS"
+            or k11b_ok["valid_receipts"] != 1
+            or k11b_ok["total_author_repos_enumerated"] != 4
+        ):
+            raise RuntimeError(f"K-11b failed to pass valid SHA-256 receipt: {k11b_ok}")
+        q_file = tmp / "cartography" / "EXPERIMENTATION_QUEUE.md"
+        q_file.write_text(
+            "| 1 | `EXP-Q1-HONE-QUANT` | 2026-12-12 | 10/1 | SiliQuant SmolLM2 GGUF quant | W1 | `QUEUED` |\n"
+            "| 2 | `EXP-Q2-SILIQUANT-CUDA` | 2026-12-12 | 10/1 | WGMMA CUDA kernel LoRA | W2 | `QUEUED` |\n"
+            "| 3 | `EXP-Q3-GEMMA-BPW` | 2026-12-12 | 10/1 | Gemma neural tokenizer quant | W3 | `IN_PROGRESS` |\n"
+            "| 4 | `EXP-Q4-HALO-LLM` | 2026-12-12 | 10/1 | HALO LLM quant sweep | W4 | `READY` |\n"
+            "| 5 | `EXP-Q5-QWEN-QUANT` | 2026-12-12 | 10/1 | Qwen4 quantization test | W5 | `QUEUED` |\n",
+            encoding="utf-8",
+        )
+        k12_tv = check_k12_tangential_aperture(tmp)
+        if k12_tv["status"] != "WARN" or not any("TUNNEL_VISION_ALERT" in w for w in k12_tv["warnings"]):
+            raise RuntimeError(f"K-12 failed to flag tunnel-vision queue: {k12_tv}")
+        q_file.write_text(
+            "| 1 | `EXP-Q1-HONE-QUANT` | 2026-12-12 | 10/1 | SiliQuant SmolLM2 GGUF quant | W1 | `QUEUED` |\n"
+            "| 2 | `EXP-Q2-LEAN-SPHERE` | 2026-12-12 | 10/1 | Lean Borsuk sphere proof | W2 | `QUEUED` |\n"
+            "| 3 | `EXP-Q3-OPTIFAB-PHASE` | 2026-12-12 | 10/1 | Optical interferometry phase unwrapping | W3 | `IN_PROGRESS` |\n"
+            "| 4 | `EXP-Q4-CONNECTOME-BIO` | 2026-12-12 | 10/1 | Drosophila connectome biology endocrine | W4 | `READY` |\n"
+            "| 5 | `EXP-Q5-BLUEPRINT-CAD` | 2026-12-12 | 10/1 | Blueprint CAD quote commercial system | W5 | `QUEUED` |\n",
+            encoding="utf-8",
+        )
+        k12_ok = check_k12_tangential_aperture(tmp)
+        if k12_ok["status"] != "PASS" or k12_ok["orthogonal_count"] < 1:
+            raise RuntimeError(f"K-12 failed to pass balanced multi-domain queue: {k12_ok}")
+
+        # K-12 PR-receipt tests: (a) diverse shipped *_pr_receipt.txt clears tunnel-vision WARN;
+        # (b) monoculture *_pr_receipt.txt still triggers WARN; (c) receipts without PR_URL ignored.
+        k12_pr_dir = tmp / "k12_pr_pos"
+        (k12_pr_dir / "cartography").mkdir(parents=True)
+        (k12_pr_dir / "scratch").mkdir(parents=True)
+        (k12_pr_dir / "cartography" / "EXPERIMENTATION_QUEUE.md").write_text(
+            "| 1 | `EXP-Q1-HONE-QUANT` | 2026-12-15 | 10/1 | SiliQuant GGUF quant | W1 | `QUEUED` |\n"
+            "| 2 | `EXP-Q2-SILIQUANT-CUDA` | 2026-12-15 | 10/1 | WGMMA CUDA LoRA | W2 | `QUEUED` |\n"
+            "| 3 | `EXP-Q3-GEMMA-BPW` | 2026-12-15 | 10/1 | Gemma tokenizer quant | W3 | `IN_PROGRESS` |\n"
+            "| 4 | `EXP-Q4-LEAN-MATH0` | 2026-12-15 | 10/1 | Lean math0 algebraic proof | W4 | `READY` |\n",
+            encoding="utf-8",
+        )
+        (k12_pr_dir / "scratch" / "optifab_phys_pr_receipt.txt").write_text(
+            "PR_URL=https://github.com/aska-physical/optifab/pull/39\n", encoding="utf-8"
+        )
+        (k12_pr_dir / "scratch" / "endocrine_bio_pr_receipt.txt").write_text(
+            "PR_URL=https://github.com/Foundation-0/continuum/pull/72\n", encoding="utf-8"
+        )
+        (k12_pr_dir / "scratch" / "aletheia_sys_pr_receipt.txt").write_text(
+            "PR_URL=https://github.com/Foundation-0/aletheia/pull/161\n", encoding="utf-8"
+        )
+        (k12_pr_dir / "scratch" / "unverified_fake_pr_receipt.txt").write_text(
+            "STATUS=DRAFT_NO_URL\n", encoding="utf-8"
+        )
+        k12_pr_pos = check_k12_tangential_aperture(k12_pr_dir)
+        if (
+            k12_pr_pos["status"] != "PASS"
+            or k12_pr_pos["pr_receipt_items"] != 3
+            or k12_pr_pos["total_items"] != 7
+        ):
+            raise RuntimeError(f"K-12 failed diverse PR-receipt PASS check: {k12_pr_pos}")
+
+        k12_pr_neg_dir = tmp / "k12_pr_neg"
+        (k12_pr_neg_dir / "cartography").mkdir(parents=True)
+        (k12_pr_neg_dir / "scratch").mkdir(parents=True)
+        (k12_pr_neg_dir / "cartography" / "EXPERIMENTATION_QUEUE.md").write_text(
+            "| 1 | `EXP-Q1-HONE-QUANT` | 2026-12-15 | 10/1 | SiliQuant GGUF quant | W1 | `QUEUED` |\n"
+            "| 2 | `EXP-Q2-LEAN-MATH0` | 2026-12-15 | 10/1 | Lean math0 proof | W2 | `QUEUED` |\n",
+            encoding="utf-8",
+        )
+        for idx in range(4):
+            (k12_pr_neg_dir / "scratch" / f"math0_mono_{idx}_pr_receipt.txt").write_text(
+                f"PR_URL=https://github.com/Foundation-0/math0/pull/{100 + idx}\n", encoding="utf-8"
+            )
+        k12_pr_neg = check_k12_tangential_aperture(k12_pr_neg_dir)
+        if k12_pr_neg["status"] != "WARN" or k12_pr_neg["pr_receipt_items"] != 4:
+            raise RuntimeError(f"K-12 failed monoculture PR-receipt WARN check: {k12_pr_neg}")
+
+        # K-13 self-test: monoculture WARN (never ALERT), ultra-overuse WARN, balanced 4-lineage PASS
+        sc_mono = tmp / "k13_mono"
+        (sc_mono / "scratch").mkdir(parents=True)
+        for idx in range(5):
+            (sc_mono / "scratch" / f"LOG_CODEX_{idx}.log").write_text("gpt-6.3-astra#high\n", encoding="utf-8")
+        k13_mono = check_k13_cognitive_diversity(sc_mono)
+        if (
+            k13_mono["status"] != "WARN"
+            or k13_mono["herfindahl"] != "1/1"
+            or not k13_mono["triggers"]["herfindahl_exceeds_half"]
+            or not k13_mono["triggers"]["single_region_exceeds_half"]
+        ):
+            raise RuntimeError(f"K-13 monoculture failed expected advisory WARN: {k13_mono}")
+
+        sc_ultra = tmp / "k13_ultra"
+        (sc_ultra / "scratch").mkdir(parents=True)
+        (sc_ultra / "scratch" / "LOG_CODEX_1.log").write_text("gpt-6.3-astra#ultra\n", encoding="utf-8")
+        (sc_ultra / "scratch" / "LOG_CODEX_2.log").write_text("gpt-6.3-astra#ultra\n", encoding="utf-8")
+        (sc_ultra / "scratch" / "LOG_CODEX_3.log").write_text("gpt-6.3-astra#high\n", encoding="utf-8")
+        (sc_ultra / "scratch" / "LOG_VIBE_1.log").write_text("mistral-large-4-0\n", encoding="utf-8")
+        (sc_ultra / "scratch" / "LOG_VIBE_2.log").write_text("mistral-large-4-0\n", encoding="utf-8")
+        (sc_ultra / "scratch" / "LOG_QWEN_1.log").write_text("qwen4-max\n", encoding="utf-8")
+        (sc_ultra / "scratch" / "LOG_QWEN_2.log").write_text("qwen4-max\n", encoding="utf-8")
+        k13_ultra = check_k13_cognitive_diversity(sc_ultra)
+        if k13_ultra["status"] != "WARN" or not k13_ultra["triggers"]["ultra_overuse"]:
+            raise RuntimeError(f"K-13 ultra overuse failed expected advisory WARN: {k13_ultra}")
+
+        sc_bal = tmp / "k13_bal"
+        (sc_bal / "scratch").mkdir(parents=True)
+        (sc_bal / "scratch" / "LOG_CODEX_1.log").write_text("gpt-6.3-astra#high\n", encoding="utf-8")
+        (sc_bal / "scratch" / "LOG_MUSE_1.log").write_text("muse-ember-1.1\n", encoding="utf-8")
+        (sc_bal / "scratch" / "LOG_VIBE_1.log").write_text("mistral-large-4-0\n", encoding="utf-8")
+        (sc_bal / "scratch" / "LOG_VIBE_2.log").write_text("mistral-large-4-0\n", encoding="utf-8")
+        (sc_bal / "scratch" / "LOG_QWEN_1.log").write_text("qwen4-max\n", encoding="utf-8")
+        (sc_bal / "scratch" / "LOG_QWEN_2.log").write_text("qwen4-max\n", encoding="utf-8")
+        (sc_bal / "scratch" / "LOG_SUBQ_1.log").write_text("opencode/subq-savant-1.4-free\n", encoding="utf-8")
+        k13_bal = check_k13_cognitive_diversity(sc_bal)
+        if (
+            k13_bal["status"] != "PASS"
+            or k13_bal["herfindahl"] != "13/49"
+            or k13_bal["missing_bench_perspectives"]
+            or k13_bal["triggers"]["ultra_overuse"]
+        ):
+            raise RuntimeError(f"K-13 balanced 4-lineage bench failed PASS: {k13_bal}")
+
+        # K-14 self-test: missing guard -> ALERT; correctly wired minimal plugin fixture -> PASS
+        plugin_missing = tmp / "plugin_missing"
+        plugin_missing.mkdir()
+        k14_missing = _evaluate_k14_frontier_routing(plugin_missing)
+        if k14_missing["status"] != "ALERT" or not k14_missing["errors"]:
+            raise RuntimeError(f"K-14 missing fixture failed expected ALERT: {k14_missing}")
+        (plugin_missing / "hooks").mkdir()
+        (plugin_missing / "scripts").mkdir()
+        (plugin_missing / "hooks" / "frontier_routing_pre.py").write_text("# hook\n", encoding="utf-8")
+        (plugin_missing / "hooks.json").write_text(json.dumps({
+            "aletheia-frontier-routing-guard": {
+                "enabled": True,
+                "PreToolUse": [{
+                    "matcher": "invoke_subagent|swarm",
+                    "hooks": [{"type": "command", "command": "python3 -I -B ./hooks/frontier_routing_pre.py", "timeout": 5}],
+                }],
+            }
+        }), encoding="utf-8")
+        (plugin_missing / "scripts" / "select_pareto_model.py").write_text(
+            '"rote_packaging" "mechanical_ops": "rote_packaging" ROTE_FREE_P1_MODELS devin/swe-2-1 muse/ember-1.1 opencode/subq-savant-1.4-free hermes/hy4-flash-free\n',
+            encoding="utf-8",
+        )
+        k14_ok = _evaluate_k14_frontier_routing(plugin_missing)
+        if k14_ok["status"] != "PASS" or k14_ok["errors"]:
+            raise RuntimeError(f"K-14 wired fixture failed expected PASS: {k14_ok}")
+
+        # K-15 self-test: absent script -> fail-open PASS; unpeeled N1 -> WARN; Why-Peel treatise -> PASS
+        k15_state = tmp / "k15_state.json"
+        k15_absent = check_k15_unpeeled_breakthroughs(tmp, state_path=k15_state, plugin_root=plugin_missing)
+        if k15_absent["status"] != "PASS" or "skipped" not in k15_absent:
+            raise RuntimeError(f"K-15 absent-script failed fail-open PASS: {k15_absent}")
+        k15_exp = tmp / "k15_exp"
+        (k15_exp / "scratch" / "demo_n1").mkdir(parents=True)
+        (k15_exp / "scratch" / "demo_n1" / "demo_n1_receipt.txt").write_text(
+            "CERT_SHA256=" + "a" * 64 + "\nVERDICT=N1_EXACT\n", encoding="utf-8"
+        )
+        k15_warn = check_k15_unpeeled_breakthroughs(k15_exp, state_path=k15_state)
+        if k15_warn["status"] != "WARN" or k15_warn["unpeeled_clusters"] != ["demo_n1"]:
+            raise RuntimeError(f"K-15 failed to warn on unpeeled N1: {k15_warn}")
+        (k15_exp / "scratch" / "demo_n1" / "SOP27_WHY_PEEL_DEMO.md").write_text("# peel\n", encoding="utf-8")
+        k15_ok = check_k15_unpeeled_breakthroughs(k15_exp, state_path=k15_state)
+        if k15_ok["status"] != "PASS" or k15_ok["peeled"] != 1 or k15_ok["unpeeled"] != 0:
+            raise RuntimeError(f"K-15 failed to clear peeled N1: {k15_ok}")
+        if k15_state.exists():
+            raise RuntimeError("K-15 scan must be read-only (state file was written)")
     return {"schema": SCHEMA, "self_test": "PASS"}
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Standalone Epistemic Health Checker (K-07..K-10).")
+    ap = argparse.ArgumentParser(description="Standalone Epistemic Health Checker (K-07..K-15).")
     ap.add_argument("--expedition", default=os.path.expanduser("~/Projects/expedition"))
     ap.add_argument("--max-rag-age-hours", type=float, default=96.0)
     ap.add_argument("--self-test", action="store_true")
@@ -245,7 +1302,26 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(f"[epistemic-health] {report['overall_status']} (alerts={report['alert_count']}, warns={report['warn_count']})")
         for g in report["gates"]:
-            print(f"  {g['gate']}: {g['status']}")
+            if g["gate"] == "K-11b":
+                print(
+                    f"  K-11b: {g['status']} (receipts={g['receipts_checked']}, valid={g['valid_receipts']}, "
+                    f"authors={g['total_contributors_expanded']}, author_repos={g['total_author_repos_enumerated']})"
+                )
+            elif g["gate"] == "K-12" and g["status"] == "PASS":
+                print(
+                    f"  K-12: PASS (top2={g['top2_share']}, H={g['herfindahl']}, "
+                    f"H*={g['norm_herfindahl']}, ortho={g['orthogonal_count']}/{g['total_items']})"
+                )
+            elif g["gate"] == "K-13":
+                print(
+                    f"  K-13: {g['status']} (runs={g['total_runs']}, H_lin={g['herfindahl']}, "
+                    f"max={g['max_lineage']}@{g['single_region_share']}, ultra={g['ultra_runs']}/{g['astra_runs']})"
+                )
+            elif g["gate"] == "K-15":
+                extra = f", skipped: {g['skipped']}" if g.get("skipped") else ""
+                print(f"  K-15: {g['status']} (unpeeled={g['unpeeled']}, peeled={g['peeled']}{extra})")
+            else:
+                print(f"  {g['gate']}: {g['status']}")
             for err in g.get("errors", []) + g.get("violations", []):
                 print(f"    - ALERT: {err}")
             for w in g.get("warnings", []):

@@ -1,0 +1,29 @@
+# Strike 10: scaled credit, TV coupling, renewal, Schur, skew (Lean 4, 2026-12-23)
+- **PR:** https://github.com/Foundation-0/quotient-lp-bounds/pull/24 (OPEN, MERGEABLE); commit `9b4dbeb6b39e1fa78f3c5cf1cf50088ea720657f` on `feat/scaled-credit-tv-coupling`, 17 files, all in `studies/scaled_credit_and_coupling/`
+- **Checks on the committed files:** `lake build` RC=0, 0 warnings; `leanchecker --fresh` RC=0; Lean 4.36.0, zero Mathlib
+- **Audit:** 304 theorems, 1295 declarations, std-3 axioms only. Planted sorry, axiom, native_decide each rejected by `Audit.lean` (build and leanchecker alone accept a sorry)
+- **1a/1b:** K_safe worst case is exactly 1 + (E + A k_min)/(q(R+1)) for all parameters, for every selector under the envelope; floor holds for every causal player, any state type
+- **1c:** 2, 8/5, 5/4, 10/9, 23/22, 37/36 and 41/36 are all proved as exact worst cases, not only lower bounds
+- **2b VERDICT: the source file is right, the r^2 worry in the brief is wrong.** Spread s gives sharp TV (sqrt(s)-1)/(sqrt(s)+1). Two-sided [1/r, r] has s = r^2, so (r-1)/(r+1) is sharp (weights (1,r) -> (r,1)); (r^2-1)/(r^2+1) is true but never reached for r > 1
+- **2b one-sided [1, r]:** (r-1)/(r+1) is true but never reached for r > 1; the exact range is (1+t)^2 <= r(1-t)^2
+- **2a CORRECTION:** equality at p = 1/(r+1) needs r^2 p/(r^2 p + 1-p); with a single r the rise there is half the bound
+- **1c CORRECTION:** streak-reset 8/5 is not independent of R: 9/5 at R=1, 5/3 at R=2, 8/5 for R >= 3
+- **1c NOTE:** at A=5 only fixed widths 2 (23/18) and 3 (17/12) miss 41/36; fixed width k_min = 1 attains it
+- **3 CORRECTION:** the optimal length can tie (p=1/2, c1=1/5, eta=0: lengths 1 and 2 both 5/4)
+- **4 CORRECTIONS:** the identity also needs G_AB = G_BA^T (1x1 counterexample); 2<3<11<87 is at M = I, so a separate metric-M witness is included
+- **Extras:** explicit maximal coupling, 3 is the best rank-one error, Cayley inverse exists for every size, nested Schur holds for singular S_B|A
+- **Limits:** CI does not build this folder (no workflow added); PSD weights are given as L^T L; no literature search
+- **Commit trailer:** "Claude" without the model name, as in Strike 7
+- **SHA-256** (full list in the folder's `SHA256SUMS`):
+  - SHA256SUMS `e65d979b0ada1e7b0b7bc9dc8bfdc2d80efccebab7c09091882d6bca5e2effdb`
+  - README.md `4cbd266c4b561d1a31a059fcf9225af09d4c3c4154f745e9370e153444d488b2`
+  - Audit.lean `46b88160a039d470ec3ec65aa86e1dd2e2a32610d88a4a353a97b98e529c5898`
+  - CouplingTVBound.lean `54d5ea71c21421aea3960012bc739d24e00173424550bc48912f85ae1b748558`
+  - FinSum.lean `9619d948c620e6566200256e6de62ea6339f3ae1a4d2edb8aaa2f21e4dd2861e`
+  - Game.lean `4dc406ee5942fda0efc13e7a648dc4f9d402167d63a22cc6682bf69cf81e05c5`
+  - Matrix.lean `ec48586bd100eaf922a6776b03b43646333a9c0f49e810af160178be5ee23af9`
+  - MultiWidthCredit.lean `8ff997c31e9b8bae8edd4f32c8133eabd2675953f894bb6e3551a27a816b026b`
+  - RenewalUnimodality.lean `0bc5ccf213e3574f8eb034997b9e0c753bb331f5d691374e96a7b5ea4c62bb08`
+  - SchurBlock.lean `d126d8f4d478bb76ef56f90b4a35d067d3d0af13c1fd9fb123a4b6706bdcf7a6`
+  - Separation.lean `e3d6c0d0161d2e56b092ef6d58312d311da1cdd6dcb473737eb2374b5790458a`
+  - SkewSymRollout.lean `ff212b2d14f7dc6a12645d9be4c785205da2adf00dc953f70da0c62565662bdb`

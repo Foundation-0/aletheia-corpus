@@ -1,0 +1,1 @@
+Superseded byte-identical duplicate (`sha256:f2816253051962bb34f6260e1ca580d94d06170eea5d1daaac8cc490b11940f5`) reconciled under `SUBQ-CORPUS-4M-02` (Cycle 49) — canonical receipt (referenced in `verification/AUDIT_LOG.md`): `FINDINGS_KAIZEN_CYCLE43_WAVE6_DEC12.md`.

@@ -1,0 +1,75 @@
+/- Reading edition
+Derives fourteen corollaries by applying previously established implications to individual
+inputs and selected combinations of two or three inputs.
+-/
+
+module
+public import P.Consequences.A.AbcCurveCorollaryAssembly
+public import P.Consequences.C.ComputableAffinePowerBound
+public import P.Consequences.E.ExplicitLogarithmicRadicalConstants
+public import P.Consequences.E.ExplicitCurveAreaBound
+public import P.Consequences.E.ExplicitDivisorCountRootBound
+public import P.Consequences.F.FaltingsLowerBoundsForAbcTriples
+public import P.Consequences.A.AbcToConductorExponent
+public import P.Consequences.S.SharpAbcToGeneralisedSzpiro
+public import P.Consequences.E.EffectiveSecondaryHeightConstants
+public import P.Consequences.S.SzpiroExponentFromAbcParameters
+public import P.Consequences.A.AbcImpliesHallBound
+public import P.Consequences.C.ComputabilityOfDerivedHeightConstants
+public import P.Consequences.C.ComputableSzpiroParameterTransforms
+public import P.Consequences.U.UniformConstantCorollaries
+public import P.Consequences.P.PeriodLowerBoundFromAbc
+public import P.Consequences.C.ConductorExponentHeightBound
+public import P.Consequences.A.AbcImpliesSzpiroBound
+public import P.Consequences.E.ExplicitSixPlusEpsilonHeightEstimate
+public import P.Consequences.N.NaiveHeightBoundAssembly
+public import P.Consequences.W.WeightedRadicalInvariantEstimates
+public import P.Consequences.D.DiscriminantDivisorCountRescaling
+
+@[expose] public section
+
+namespace ArithmeticResults
+
+theorem corollary_of_initial_input : NaturalAbcImpliesFirstPrimary := hall_route_corollary abc_implies_hall_bound
+
+theorem corollary_of_independent_input : NaturalAbcImpliesSecondPrimary :=
+  primitive_radical_route_corollary abc_implies_szpiro_bound
+
+theorem corollary_of_shared_input : NaturalAbcImpliesThirdPrimary :=
+  invariant_bound_route_corollary szpiro_bound_of_abc_estimates
+
+theorem joint_corollary_of_shared_inputs : NaturalAbcImpliesThirdPrimaryAlt :=
+  invariant_route_first_corollary szpiro_bound_of_abc_estimates primary_bounds_of_third_primary
+
+theorem companion_corollary_of_shared_inputs : NaturalAbcImpliesFourthPrimary :=
+  invariant_route_second_corollary szpiro_bound_of_abc_estimates primary_bounds_of_third_primary
+
+theorem corollary_of_auxiliary_input : NaturalAbcImpliesFifthPrimary :=
+  explicit_faltings_corollary conductor_bound_of_abc
+
+theorem corollary_of_separate_input : NaturalAbcImpliesSixthPrimary := period_route_corollary period_lower_bound_of_abc
+
+theorem corollary_of_augmented_shared_input : NaturalAbcImpliesSeventhPrimary :=
+  divisibility_invariant_corollary divisor_count_root_bound szpiro_bound_of_abc_estimates
+    discr_bound_of_divisors_and_repr
+
+theorem corollary_of_reused_input : UniformAbcImpliesSecondarySharp :=
+  disc_j_height_corollary naive_height_bound_of_hypotheses
+
+theorem corollary_of_standalone_input : SharpAbcImpliesFieldSzpiroAndJ :=
+  normalized_j_height_corollary six_plus_epsilon_bound_of_estimates
+
+theorem corollary_of_specialized_input : UniformAbcImpliesSecondaryAlt :=
+  pointwise_faltings_corollary effective_height_bounds
+
+theorem corollary_of_supporting_input : SharpAbcImpliesGeneralisedSzpiro :=
+  pointwise_faltings_variant generalised_szpiro_of_height_bounds
+
+theorem joint_corollary_of_reused_input : UniformAbcImpliesSecondaryThird :=
+  conductor_height_corollary naive_height_bound_of_hypotheses height_conductor_bound_assembly
+
+theorem corollary_of_three_final_inputs : NaturalInequalityOfFifthPrimary :=
+  natural_inequality_via_minimal_curve curveArea_le_explicit_bound abc_of_faltings_and_area_bounds
+    radical_bound_of_log_estimates
+
+end ArithmeticResults

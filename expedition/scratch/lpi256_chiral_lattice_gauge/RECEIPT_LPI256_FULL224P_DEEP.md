@@ -1,0 +1,11 @@
+# RECEIPT: LPI-256 Strike 3 (Deep 224-Page Appendix & Full-Monograph Excavation)
+
+- Coverage: all 224 pages mapped (Letter p1-7 + Supplement S1-S17, Eqs S1-S245, 6 data tables). 12 hidden gems surfaced beyond Strike 1.
+- Top gems: ordered traversal current (S186) telescoping identity; zero-flux phase proof via 6-vs-8 orientation deformation; Dai-Freed/eta/mod-16 Z_4 structure; on-site constraints u_A^3 v_A=1 and B/3 exclusion; Schur complement forcing propagator zeros; Kato transport skew-Hermiticity; 252 vs 54 SM singlet counting; hypercharge oscillator zero-point shifts.
+- Law 5 bare operators: (a) entangled direct-integral ground state + unitary conjugation V (spectrum/charpoly/det preserved exactly); (b) propagator zeros vs poles with Berry flux sum-to-zero and Schur singularity; (c) anomaly cancellation across SU(5)/SO(10)/SM/global (cubic=0, quadratic 3:1, index (3,1)*nu, Witten mod-2, hypercharge traces all zero); (d) ordered traversal + finite-lattice gap bounds (comm 721/500, d0=7/2000, gap 0.05>0.04) with clear finite-LA vs infinite-volume separation.
+- T4 bedrock: (a) Chern/Berry flux topological invariant, (b) trace identity algebraic cancellation, (c) non-factorizing entangled vacuum via unitary conjugation, plus (d) Schur complement forcing, (e) Kato skew-Hermiticity, (f) discrete FTC telescoping.
+- Craig open gaps (27 items catalogued): Higgs/Yukawa future work; Dirac sea hole-free surrender unproven for practical construction; continuum limit not tested; CPT tuning may be needed; hypercharge triviality not settled; reflection positivity in continuum neither ruled out nor proven; signal velocity precision unknown; rotor d=0.8 is fitted approximation.
+- Law-5 audit: LPI-255 VIABLE (2 strong, 2 moderate); LPI-239 STRONG (4 strong); LPI-257A STRONG (4 strong); point-charges/incentre/continuum/math0 STRONG (8 strong). DI-1 obstructions noted for infinite-dim and non-abelian aspects.
+- R4 verifier: 3444 checks, 6 identity groups, 0 floats, 0 bare asserts. stdout SHA-256 identical across python3 -I -B / -I -O -B / -I -B -W error: 19dda0ae4220b7f2979b7c909499874e474bca00a3ceb1d659a21f2794b3b473
+- Verifier SHA-256: b8c3641e5e02e639b9a556f67b13c852e03418b8920109557740dc648970e875
+- Report SHA-256: 556ca79de7f17756204a05476c47fe7a5c393ac3e87e0a03c7c14c666972dd62

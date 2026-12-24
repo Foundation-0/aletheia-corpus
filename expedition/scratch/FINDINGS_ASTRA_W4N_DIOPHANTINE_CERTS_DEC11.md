@@ -1,0 +1,19 @@
+# Exact Diophantine certificates · 11 December 2026
+- Local MIT repository `[REDACTED_SECRET:unix_home_path]/Projects/astra-w4n-diophantine-certs` on clean `main` for `Foundation-0/diophantine-certs`.
+- Commit `8dade834cb870809e96aa75f7fb1558b42ad423d`
+- Manifest SHA-256 `efae41a8d7d16eb9e02dfa9f91edf6ee713aa18de77f39ef850d1375a8401fb5` · 105/105 verified in tree and committed archive.
+- 71 records. Python and independent C11 checked every witness with exact integers, rationals or multi-limb arithmetic.
+- 12 primitive periods, 12 first positive and 9 first negative Pell solutions. For D = 61, 109, 181, 313, 421, 661 the periods are 11, 15, 21, 17, 37, 39.
+- D = 661 first positive (16421658242965910275055840472270471049, 638728478116949861246791167518480580), first negative (2865454435422583218, 111453260296346905).
+- 12 Legendre tests. Nine Markov constants through m = 200 include 1/√5 and 1/√8. Direct gap (1/√13, 1/√12) for reciprocal Lagrange constants.
+- 11 LLL proofs at δ = 3/4 or 99/100, det U = ±1. Minimal polynomials X⁴−10X²+1, X⁴−14X²+9 and X⁴−16X²+4 for radical pairs (2,3), (2,5), (3,5).
+- Four simultaneous witnesses. For q = 41, 1/58 ≤ max(|41√2−58|, |41√3−71|) < 1/57.
+- 19 ordered ABC triples, 82 Pratt nodes. Reyssat R = 15042, 665/408 < q < 207/127, q > 1.6299 also checked directly. Δmin = 109833904946803852249841111616, N = 240672.
+- Nitaj R = N = 53130, 213/131 < q < 200/123, 1052/153 < Szpiro < 997/145. De Weger 1+4374=4375 has R = 210, N = 3360, 312/199 < q < 127/81.
+- All 15 Mazur structures proved full by two good reductions each. 107 entries, 1,009 ordered sums, four further rational identities. C₂ × C₈ has 16 points at both 11 and 13.
+- All readers accepted 71/71 plus 1,140 extra positive checks including 969 nonsquare D ≤ 1000. No sanitizer diagnostics on the final run.
+- Killed 522/522 distinct certificate mutations per reader and 120/120 paired source faults on common witnesses in Python, C11 -O3 and ASan/UBSan. Crashes earn no credit.
+- Three isolated directory replays gave identical 8,966 bytes in filename order, SHA-256 `1c38d0e813bea94d3f4afaade5cf1fb1e7edaddaa9f3fd1273317d9fdc2f3174`. Four isolated Python verdict streams matched.
+- Median of five 710-record batches, ns/record including parsing, Python 755270, C11 -O3 313961, sanitized C11 668392. Final clean build, tests and benchmark peaked at 67,880 KiB RSS, earlier run 68,036 KiB.
+- CPU only, CUDA_VISIBLE_DEVICES="", OMP_NUM_THREADS=1, WEIGHTS=0. No network, remote, push, PR or Lean build.
+- N0 classical mathematics, including Markov classification, Tate reduction and Ogg's formula. N1 engineering integration only. No priority claim, uniform conjecture proof or formal proof.

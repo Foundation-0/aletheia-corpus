@@ -1,0 +1,25 @@
+# Exact Certificate & AVX-512F Verification Engine: `aska-physical/tribology-hertz-contact-wear-certs`
+
+Build, verify, and publish a brand-new, self-contained **public Apache-2.0** repository for practical tribology, rolling-element bearings, and mechanical wear engineering:
+- GitHub repo: **`aska-physical/tribology-hertz-contact-wear-certs`** (create publicly under `aska-physical` with `gh repo create aska-physical/tribology-hertz-contact-wear-certs --public --description "Exact rational certificates and AVX-512F verification kernels for Hertzian elastic contact pressure, Archard wear volume, Stribeck lubrication regimes, and bearing fatigue life"`).
+- Local workspace: `[REDACTED_SECRET:unix_home_path]/Projects/tribology-hertz-contact-wear-certs`
+
+## Core Practical Materials & Tribology Certificate Domains (Exact `int`/`fractions.Fraction` Oracle — ZERO Floats in Proofs!)
+1. **Exact Hertzian Elastic Contact Mechanics (Sphere-on-Plane & Cylinder-on-Plane):**
+   - Exact composite reduced modulus $\frac{1}{E^*} = \frac{1 - \nu_1^2}{E_1} + \frac{1 - \nu_2^2}{E_2}$ and effective curvature $\frac{1}{R^*} = \frac{1}{R_1} + \frac{1}{R_2}$ (including concave conforming raceway $R_2 < 0$ with exact $|R_2| > R_1$ non-interference admissibility wall!).
+   - Exact cleared-denominator / exact-cube rational Hertz contact laws: for sphere contact $a^3 = \frac{3 F R^*}{4 E^*}$ and peak pressure $p_0 = \frac{3}{2} p_{\mathrm{mean}} = \frac{3 F}{2 \pi a^2}$ (exact rational $3/2$ peak-to-mean ratio vs `4/\pi` for line/cylinder contact!), proving exact non-linear load-deflection scaling $\delta^3 \propto F^2$ and peak pressure scaling $p_0^3 \propto F (E^*)^2 / (R^*)^2$!
+   - Exact **Subsurface Shear Yield & Contact-Fatigue Spalling Theorem**: along the contact centerline $z/a$, the principal stresses satisfy $\sigma_z = -p_0 / (1 + (z/a)^2)$ while radial stress $\sigma_r$ drops faster, proving that maximum principal shear $\tau_{\max} = \frac{1}{2}|\sigma_z - \sigma_r|$ attains its STRICT MAXIMUM **BELOW the surface** ($z > 0$, NOT at the surface $z = 0$ where hydrostatic compression suppresses shear!) — exact explanation of rolling-contact subsurface fatigue spalling!
+2. **Exact Archard Wear Law, Stribeck Film-Thickness Ratio $\Lambda$ & Bearing $L_{10}$ Fatigue Scaling:**
+   - Exact Archard wear volume conservation $V = \frac{K W s}{H}$ and wear depth $h = \frac{K p s}{H}$ proving exact linear scaling with contact pressure $p$ and sliding distance $s$ and inverse scaling with indentation hardness $H$, PLUS **exact zero-hardness / zero-film seizure obstruction**!
+   - Exact Lundberg–Palmgren rolling-bearing life ratio $L_{10} = (C / P)^p$ ($p = 3$ exact integer cube for ball bearings, $p = 10/3$ cleared-denominator cube-power for roller bearings!) proving doubling load cuts ball-bearing life by exactly **`8×`** (`2^3 = 8`) and roller-bearing life by **`2^{10/3} > 10×`** (`2^{10} = 1024 > 1000 = 10^3`!)!
+   - Exact Stribeck / Hersey dimensionless lubrication parameter & film-ratio $\Lambda = h_{\min} / \sqrt{R_{q,1}^2 + R_{q,2}^2}$ regime partition (boundary $\Lambda < 1$, mixed $1 \le \Lambda < 3$, full elastohydrodynamic $\Lambda \ge 3$ using exact squared comparison $h_{\min}^2$ vs $R_{q,1}^2 + R_{q,2}^2$!).
+3. **Exact `binary32` Conforming-Raceway Cancellation Witness & Strict C11 + ASan/UBSan + Scalar / AVX2 / AVX-512F Engine:**
+   - Demonstrate exact `binary32` curvature-subtraction drift in tightly conforming ball-bearing raceways ($R_2 = -1.03 R_1$) vs exact rational $R^*$.
+   - Implement exact scaled-integer Hertz contact pressure/radius, subsurface shear-profile, Archard wear, and $L_{10}$ fatigue-life verification kernels in strict C11 with Scalar (`-fno-tree-vectorize`), AVX2, and AVX-512F paths.
+   - Prove **0 differing bits** across Scalar, AVX2, and AVX-512F over thousands of bearing/contact pairs, kill `100%` of injected Python and native mutations, and benchmark 7-trial CPU-time medians (`OMP_NUM_THREADS=1`).
+
+## Mandatory Build, Audit & Publishing Hygiene
+- `Makefile` with `make check` running: exact Python certificate generator + verifier in all 3 strict modes (`python3 -I -B`, `python3 -I -O -B`, `python3 -I -B -W error`), `SHA256SUMS` byte-exact regeneration check, strict C11 + ASan + UBSan build & bit-exact SIMD + mutation suite, and 7-trial benchmark.
+- Clean `README.md` (natural British technical prose, **0 internal IDs**, **0 host paths**, **0 model/vendor/CLI names**, `WEIGHTS=0`, Apache-2.0 `LICENSE`).
+- Push clean `main` to `aska-physical/tribology-hertz-contact-wear-certs`, verify in a fresh anonymous `/tmp` clone (`make check` with `OMP_NUM_THREADS=1`), remove `/tmp` clone, and pass `aletheia audit-check` cleanly (`0` bare assertions, `0` warnings, `0` `__pycache__`, `0` leaks).
+- Write a `<=20`-line receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_ASTRA_W13G_TRIBOLOGY_HERTZ_CONTACT_WEAR_CERTS_DEC11.md` with repo URL, remote SHA, exact theorem/counterexample counts, mutation kill counts, SIMD speedups, and `audit-check` verdict.

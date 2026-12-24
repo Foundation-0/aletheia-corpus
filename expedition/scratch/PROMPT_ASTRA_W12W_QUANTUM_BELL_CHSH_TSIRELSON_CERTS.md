@@ -1,0 +1,25 @@
+# Exact Certificate & AVX-512F Verification Engine: `Foundation-0/quantum-bell-chsh-tsirelson-certs`
+
+Build, verify, and publish a brand-new, self-contained **public Apache-2.0** repository:
+- GitHub repo: **`Foundation-0/quantum-bell-chsh-tsirelson-certs`** (create publicly under `aska-physical` with `gh repo create Foundation-0/quantum-bell-chsh-tsirelson-certs --public --description "Exact rational certificates and AVX-512F verification kernels for Bell polytopes, CHSH, Tsirelson's 2*sqrt(2) bound, NPA Gram matrices, and GHZ/Mermin parity contradictions"`).
+- Local workspace: `[REDACTED_SECRET:unix_home_path]/Projects/quantum-bell-chsh-tsirelson-certs`
+
+## Core Physical & Mathematical Certificate Domains (Exact `int`/`fractions.Fraction` Oracle — ZERO Floats in Proofs!)
+1. **Exact Local-Hidden-Variable (LHV) Bell Polytope & CHSH Ceiling (`|S| <= 2`):**
+   - Exhaustive exact enumeration of all `16` deterministic local vertices $(a_0, a_1, b_0, b_1) \in \{-1, +1\}^4$ proving the exact Bell–CHSH inequality $|E_{00} + E_{01} + E_{10} - E_{11}| \le 2$ (`12` vertices attain $|S| = 2$, `4` attain $|S| = 2$ — actually verify exact distribution of `S` values over all `16` vertices: every single deterministic vertex gives `S \in \{-2, +2\}`, ZERO vertices give `|S| > 2`!) and exact Fine's theorem convex-hull membership vs non-local facet violation!
+2. **Exact Rationalized Tsirelson Quantum Bound (`S^2 <= 8`) & NPA Level-1 Gram PSD Certificate:**
+   - Exact algebraic SOS identity: $(2\sqrt{2} - S_{\mathrm{op}})$ via exact operator square identity $(A_0 B_0 + A_0 B_1 + A_1 B_0 - A_1 B_1)^2 = 4 I - [A_0, A_1][B_0, B_1]$ proving exact operator-norm ceiling $S^2 \le 8$ (`|S| <= 2\sqrt{2}`) purely algebraically!
+   - Exact rational quantum violation witnesses using Pythagorean angles ($\cos\theta = (u^2 - v^2)/(u^2 + v^2)$, $\sin\theta = 2uv/(u^2 + v^2)$) approaching $S^2 = 8$ arbitrarily closely with **exact `Fraction` probabilities** and **exact positive-semidefinite (Sylvester leading minors $> 0$) NPA level-1 $4\times 4$ moment/Gram matrices**, proving strict Bell violation (`S > 2`) with ZERO floating-point approximation!
+   - Exact **PR-box super-quantum impossibility obstruction**: Popescu–Rohrlich box satisfies exact non-signaling marginal invariance and achieves $S = 4 > 2\sqrt{2}$, yet its $4\times 4$ NPA moment matrix has an **exact negative principal minor / negative eigenvalue** (strictly violating Hilbert-space positive semidefiniteness!), plus exact isotropic Werner-state visibility thresholds ($v_{\mathrm{CHSH}} = 1/\sqrt{2} \iff v^2 = 1/2$, $v_{\mathrm{ent}} = 1/3$)!
+3. **Exact GHZ / Mermin 3-Qubit All-Versus-Nothing Parity Contradiction (`+1 = -1`):**
+   - Exhaustive exact verification over all `64` local deterministic 3-party assignments $(x_1, x_2, x_3, y_1, y_2, y_3) \in \{-1, +1\}^6$ proving that $(x_1 y_2 y_3)(y_1 x_2 y_3)(y_1 y_2 x_3)(x_1 x_2 x_3) = (x_1 x_2 x_3 y_1 y_2 y_3)^2 = +1$ ALWAYS classically, whereas the exact 3-qubit GHZ state $(|000\rangle + |111\rangle)/\sqrt{2}$ is a simultaneous exact eigenstate with eigenvalues $(-1, -1, -1, +1)$ whose product is **$-1$**, and exact Mermin inequality $|M_3| \le 2$ classically vs $M_3 = 4$ quantumly!
+4. **Exact `binary32` Rounding Boundary Witness & Strict C11 + ASan/UBSan + Scalar / AVX2 / AVX-512F Engine:**
+   - Demonstrate exact `binary32` boundary misclassification near the Tsirelson circle $S^2 = 8$ / NPA determinant $= 0$ boundary vs exact integer/rational verification.
+   - Implement exact scaled-integer CHSH/Mermin correlator, non-signaling marginal check, and $4\times 4$ NPA Sylvester-minor PSD certification kernels in strict C11 with Scalar (`-fno-tree-vectorize`), AVX2, and AVX-512F paths.
+   - Prove **0 differing bits** across Scalar, AVX2, and AVX-512F over thousands of correlation tables, kill `100%` of injected Python and native mutations, and benchmark 7-trial CPU-time medians (`OMP_NUM_THREADS=1`).
+
+## Mandatory Build, Audit & Publishing Hygiene
+- `Makefile` with `make check` running: exact Python certificate generator + verifier in all 3 strict modes (`python3 -I -B`, `python3 -I -O -B`, `python3 -I -B -W error`), `SHA256SUMS` byte-exact regeneration check, strict C11 + ASan + UBSan build & bit-exact SIMD + mutation suite, and 7-trial benchmark.
+- Clean `README.md` (natural British technical prose, **0 internal IDs**, **0 host paths**, **0 model/vendor/CLI names**, `WEIGHTS=0`, Apache-2.0 `LICENSE`).
+- Push clean `main` to `Foundation-0/quantum-bell-chsh-tsirelson-certs`, verify in a fresh anonymous `/tmp` clone (`make check` with `OMP_NUM_THREADS=1`), remove `/tmp` clone, and pass `aletheia audit-check` cleanly (`0` bare assertions, `0` warnings, `0` `__pycache__`, `0` leaks).
+- Write a `<=20`-line receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_ASTRA_W12W_QUANTUM_BELL_CHSH_TSIRELSON_CERTS_DEC11.md` with repo URL, remote SHA, exact theorem/counterexample counts, mutation kill counts, SIMD speedups, and `audit-check` verdict.

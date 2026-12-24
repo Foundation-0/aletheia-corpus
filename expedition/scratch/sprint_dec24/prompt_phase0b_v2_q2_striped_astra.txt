@@ -1,0 +1,34 @@
+# Task: Phase-0B-v2 Local RTX 3080 Strike — Coalesced BN=128 Striped Q2 + Fused G3 H_128 + T1 Turing-1948 Cholesky ($0 Cloud)
+
+Read these primary files first:
+1. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/SOP27_WHY_PEEL_PHASE0_SURPRISES.md`
+2. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/LPI332_TURING_NEON.md`
+3. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/PHASE0_LOCAL_RECEIPT.md`
+4. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/phase0_crystalspec/kernels.py` & `bench.py`
+
+## Mission (Strict Scientific Falsification — $0 Cloud Spend, Local RTX 3080)
+Neon's Phase-0 Why-Peel proved ~88% of Phase-0B's `B=1` `0.9341x` miss (`85.5 GB/s` vs V5 W4 striped `177.8 GB/s`) was `T1` prototype friction:
+- `kernels.py:70` read `8-byte` slivers (`BN=32 -> 2 uint32`) across `32B` sectors (`4.0x` HBM amp),
+- `112` unfused `H_128` cuBLAS launches (`bench.py:27`) + `48.6 MB` `B=32` traffic,
+- `4,096`-float FP32 `sums` spill (`kernels.py:66`) vs 2-warp in-place shift-unpack,
+- `84` extra `_reduce` launches + `P=48`-SM tail aliasing (`33.3%` waste on `GateUp`/`QKV`).
+
+Build a clean, standalone, R4-verified package in `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/phase0b_v2_q2_striped/` testing THREE concrete upgrades on real `Qwen2.5-1.5B` (local weights already cached; reuse `phase0_crystalspec/` model/eval setup without mutating `phase0_crystalspec/`):
+1. **Coalesced `BN=128` (`64 B` = 100% sector efficiency) 2-warp in-place striped `Q2 {-3,-1,+1,+3}` Triton kernel** with exact branchless FP16 unpack `((c << 1) | 0x6400) - 1027` AND **`G6` non-power-of-2 `split_K` tuned for RTX 3080 `P=48` SMs** (eliminate unnecessary `_reduce` launches and `33.3%` tail waves).
+2. **`G3` Fused Activation Rotations:** Fuse `RMSNorm + H_128` and `SwiGLU + H_128` in Triton (eliminating the `112` unfused `H_128` cuBLAS launches and `48.6 MB` `B=32` HBM traffic). Verify exact numerical equivalence (`rel-L2 < 1e-3`) vs unfused `H_128`.
+3. **`T1` Turing-1948 Block-Trace + Intra-Block-128 Pivoted Equilibrated Cholesky-GPTQ (`0.0 ns` decode tax!):** Implement Neon's `T1` (`LPI332_TURING_NEON.md`) on `H_128`-rotated `Q2` quantization and evaluate head-to-head against standard `H_128` GPTQ on BOTH WikiText-2 and C4 (`600` held-out chunks, Holm paired `p`-value) for BOTH `k=3` (`{0,21,22}`) and `k=5` (`{0,6,10,21,22}`) W4 repeater islands!
+
+## Mandatory Execution & Integrity Rules
+- NEVER touch `chabi/`.
+- Run ALL local GPU execution wrapped in:
+  `time env CUDA_VISIBLE_DEVICES=0 HF_HUB_OFFLINE=1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True python3 -I -B [REDACTED_SECRET:unix_home_path]/Projects/expedition/scripts/host_resource_guard.py --exec --min-mem-gib 12 --require-gpu-idle --timeout-seconds 600 -- [REDACTED_SECRET:unix_home_path]/.venvs/aletheia-gpu/bin/python3 -I -B ...`
+- Use rotated CUDA-graph NVML timing windows (`nvmlDeviceGetTotalEnergyConsumption`), rejecting hardware thermal slowdown windows, verifying `torch.cuda.memory_allocated() == 0` on exit and `0` NVML/journal Xids.
+- Run full 3-mode R4 CPU replay (`-I -B`, `-I -O -B`, `-I -B -W error`, zero bare `assert`s, byte-identical output, planted faults caught in kernel unpack/fusion/T1/evidence layers).
+
+## Hard Kill Gates (Report Honestly — Zero Softening)
+- **Numeric:** `0.0` unpack error on all `4,096` lanes; worst proj + fused `G3` rel-L2 `< 1e-3`.
+- **Speed (`Qwen2.5-1.5B`, 28L real decode `B=1, 4, 8, 32`):** Compare `W4A16_g128` (V5 striped) vs `Q2` striped (unfused) vs `Q2` striped + `G3` fused. **PASS bar for edge/L40S `Q2` arm:** `B=1` `W4 / Q2 >= 1.35x` AND NVML `tok/J >= 1.25x` (also report full `B=1/4/8/32` projection AND full E2E w/ attention + tied `E_0`!).
+- **Quality (`T1` Turing-1948 Cholesky):** Measure exact WT2 + C4 PPL delta vs standard `H_128` GPTQ (`{0,21,22}` and `{0,6,10,21,22}`), Holm paired `p < 0.01`, at `0.0 ns` decode tax.
+
+## Deliverable
+Write a crisp, dense receipt (`<= 75` lines) to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/PHASE0B_V2_Q2_STRIPED_RECEIPT.md` with exact tables (`B=1/4/8/32`, `GB/s`, `tok/s`, `J/tok`, WT2/C4 PPL, Holm `p`), R4 3-mode verification + SHA-256 hashes, and explicit `PASS` or `KILL` verdict.

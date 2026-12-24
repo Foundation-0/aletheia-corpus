@@ -1,0 +1,209 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ea182058..8fc6943d 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2014,6 +2014,11 @@ user needs to know across them.
+   stays as a re-export of the new module, with the same names.
+ 
+ ### Fixed
++- `integrations/nemo-gym`: a `create()` cancelled while it waits for readiness,
++  seeds files or waits for the first park (a `suspend_policy` other than `never`
++  with `idle_before_suspend_s: 0`) deletes the environment. Before, the
++  environment could stay until someone deleted it by hand
++  (`docs/plans/nemo-gym/acceptance-criteria.md`, NG-1, NG-3).
+ - `benchmarking/swebench/run-in-cluster.sh` and `benchmarking/swebench/run-r2e-swebench.sh`:
+   select the loader pod by `batch.kubernetes.io/controller-uid=<job-uid>` instead of
+   `job-name=<job>` (retrying transient `kubectl get job` errors and validating the UID format
+diff --git a/docs/plans/nemo-gym/acceptance-criteria.md b/docs/plans/nemo-gym/acceptance-criteria.md
+index cec85e1f..c8474360 100644
+--- a/docs/plans/nemo-gym/acceptance-criteria.md
++++ b/docs/plans/nemo-gym/acceptance-criteria.md
+@@ -17,12 +17,12 @@ The letter in a section title names the group (C, E, S, I, F, P, V, X) and is no
+ 
+ ## Required provider methods (C)
+ 
+-| ID   | Criterion                                                                                                                                                                                                                                                                         | Status | Tests                                                                                                                                                                                                                                                             |
+-| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+-| NG-1 | `create` returns only after the guest answers, seeds `spec.files` (a `str` as UTF-8 text, `bytes` unchanged), and deletes the environment when readiness or seeding fails. A create failure or readiness timeout raises `SandboxCreateError` or `SandboxCreateVerificationError`. | met    | `test_create_returns_ready_handle_and_seeds_files`, `test_create_waits_for_readiness`, `test_create_failure_raises_create_error`, `test_create_readiness_timeout_cleans_up`, `test_create_timeout_on_unreachable_api`, `test_create_seeds_a_bytes_file_unchanged` |
+-| NG-2 | `upload_file` and `download_file` move a file byte for byte; a missing file raises.                                                                                                                                                                                               | met    | `test_file_roundtrip`, `test_download_missing_file_raises`                                                                                                                                                                                                        |
+-| NG-3 | `close` deletes the environment, is idempotent, and logs a delete failure without raising. `aclose` can be repeated, closes only a client the provider opened, and waits for parks in flight.                                                                                     | met    | `test_close_is_idempotent`, `test_close_logs_but_does_not_raise_on_delete_failure`, `test_aclose_is_safe_to_repeat_and_drops_the_client`, `test_caller_owned_client_is_not_closed`, `test_aclose_waits_for_suspend_rpc_spawned_during_drain`                      |
+-| NG-4 | The provider registers as entry point `substrate` in group `nemo_gym.sandbox_providers` and builds from Gym's `sandbox.substrate` block. Unknown configuration keys and `provider_options` are refused.                                                                           | met    | `test_unknown_config_key_rejected`, `test_unknown_provider_option_rejected`, `test_parking_config_is_validated`                                                                                                                                                   |
++| ID   | Criterion                                                                                                                                                                                                                                                                                                                                                  | Status | Tests                                                                                                                                                                                                                                                                                                  |
++| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
++| NG-1 | `create` returns only after the guest answers, seeds `spec.files` (a `str` as UTF-8 text, `bytes` unchanged), and deletes the environment when readiness or seeding fails, or when the caller is cancelled in readiness, seeding or the first park. A create failure or readiness timeout raises `SandboxCreateError` or `SandboxCreateVerificationError`. | met    | `test_create_returns_ready_handle_and_seeds_files`, `test_create_waits_for_readiness`, `test_create_failure_raises_create_error`, `test_create_readiness_timeout_cleans_up`, `test_create_cancelled_deletes_env`, `test_create_timeout_on_unreachable_api`, `test_create_seeds_a_bytes_file_unchanged` |
++| NG-2 | `upload_file` and `download_file` move a file byte for byte; a missing file raises.                                                                                                                                                                                                                                                                        | met    | `test_file_roundtrip`, `test_download_missing_file_raises`                                                                                                                                                                                                                                             |
++| NG-3 | `close` deletes the environment, is idempotent, and logs a delete failure without raising. `aclose` can be repeated, closes only a client the provider opened, and waits for parks and for the deletes of failed creates in flight.                                                                                                                        | met    | `test_close_is_idempotent`, `test_close_logs_but_does_not_raise_on_delete_failure`, `test_aclose_is_safe_to_repeat_and_drops_the_client`, `test_caller_owned_client_is_not_closed`, `test_aclose_waits_for_suspend_rpc_spawned_during_drain`, `test_create_cancelled_deletes_env`                      |
++| NG-4 | The provider registers as entry point `substrate` in group `nemo_gym.sandbox_providers` and builds from Gym's `sandbox.substrate` block. Unknown configuration keys and `provider_options` are refused.                                                                                                                                                    | met    | `test_unknown_config_key_rejected`, `test_unknown_provider_option_rejected`, `test_parking_config_is_validated`                                                                                                                                                                                        |
+ 
+ ## Exec semantics (E)
+ 
+diff --git a/integrations/nemo-gym/README.md b/integrations/nemo-gym/README.md
+index 840d94e7..35b90f7f 100644
+--- a/integrations/nemo-gym/README.md
++++ b/integrations/nemo-gym/README.md
+@@ -262,7 +262,7 @@ Rules the provider keeps:
+   API is left to finish, and the new request waits for it, because a sandbox that is still
+   `SUSPENDING` cannot be woken.
+ - A park runs in its own task; a cancelled caller never cancels the suspend. `aclose()` waits for
+-  every park in flight before it closes the client.
++  every park and every delete of a failed create in flight before it closes the client.
+ - A failed park costs density, not correctness: the sandbox stays running and the next command
+   works. A park still mid-transition after 30 s is left to the control plane with a warning, and
+   the next idle period retries.
+diff --git a/integrations/nemo-gym/src/nemo_gym_substrate/provider.py b/integrations/nemo-gym/src/nemo_gym_substrate/provider.py
+index 00de8b6c..b418270d 100644
+--- a/integrations/nemo-gym/src/nemo_gym_substrate/provider.py
++++ b/integrations/nemo-gym/src/nemo_gym_substrate/provider.py
+@@ -507,6 +507,8 @@ def __init__(
+         # SuspendEnvironment's mode turns LOCAL into DURABLE (see _park).
+         self._parking: dict[str, _Parking] = {}
+         self._park_tasks: set[asyncio.Task] = set()
++        # The closes of failed creates, which aclose() waits for too.
++        self._cleanup_tasks: set[asyncio.Task] = set()
+         self._park_mode: SuspendMode | None = _POLICY_MODES.get(self._create.suspend_policy)
+         self._local_refused = False
+         # The user switch per sandbox id, probed on the first exec that names a
+@@ -555,16 +557,6 @@ async def create(self, spec: SandboxSpec) -> SandboxHandle:
+                 f"{self._connection.api_url} within {self._connection.request_timeout_s}s"
+             ) from exc
+ 
+-        try:
+-            await self._wait_ready(env, spec.ready_timeout_s or self._create.ready_timeout_s)
+-            for target_path, content in (spec.files or {}).items():
+-                # A str is UTF-8 text; bytes (nemo-gym after 0.7.0) go unchanged.
+-                data = content if isinstance(content, bytes) else content.encode()
+-                await env.write_file(target_path, data, mode=0o644)
+-        except Exception:
+-            await self._best_effort_delete(env_id, atespace)
+-            raise
+-
+         handle = SandboxHandle(
+             sandbox_id=env_id,
+             provider_name=self.name,
+@@ -576,10 +568,24 @@ async def create(self, spec: SandboxSpec) -> SandboxHandle:
+                 "ports": ports,
+             },
+         )
+-        # The first command comes after the policy's first think time. Until
+-        # then a sandbox without service ports would hold a worker for nothing,
+-        # so it is parked like after a command; the first exec wakes it.
+-        await self._park_when_idle(handle)
++        try:
++            await self._wait_ready(env, spec.ready_timeout_s or self._create.ready_timeout_s)
++            for target_path, content in (spec.files or {}).items():
++                # A str is UTF-8 text; bytes (nemo-gym after 0.7.0) go unchanged.
++                data = content if isinstance(content, bytes) else content.encode()
++                await env.write_file(target_path, data, mode=0o644)
++            # The first command comes after the policy's first think time. Until
++            # then a sandbox without service ports would hold a worker for nothing,
++            # so it is parked like after a command; the first exec wakes it.
++            await self._park_when_idle(handle)
++        except BaseException:
++            # The caller gets no handle, so nothing else can close the sandbox.
++            # The close is a task of its own, so a second cancel does not stop it.
++            cleanup = asyncio.create_task(self.close(handle))
++            self._cleanup_tasks.add(cleanup)
++            cleanup.add_done_callback(self._cleanup_tasks.discard)
++            await asyncio.shield(cleanup)
++            raise
+         return handle
+ 
+     async def exec(
+@@ -1013,8 +1019,9 @@ async def close(self, handle: SandboxHandle) -> None:
+     async def aclose(self) -> None:
+         # A park in flight must finish before its client goes away, or the
+         # sandbox is left mid-transition with nothing waiting for it. Loop until
+-        # any RPC tasks spawned while draining have finished too.
+-        while pending := tuple(t for t in self._park_tasks if not t.done()):
++        # any RPC tasks spawned while draining have finished too. The delete of
++        # a failed create must finish too, or the environment stays.
++        while pending := tuple(t for t in self._park_tasks | self._cleanup_tasks if not t.done()):
+             await asyncio.gather(*pending, return_exceptions=True)
+         if self._client is not None and self._owns_client:
+             await self._client.close()
+diff --git a/integrations/nemo-gym/tests/fakes.py b/integrations/nemo-gym/tests/fakes.py
+index 0b229685..22bd95f8 100644
+--- a/integrations/nemo-gym/tests/fakes.py
++++ b/integrations/nemo-gym/tests/fakes.py
+@@ -98,6 +98,9 @@ class FakeAteEnv:
+     suspend_delay_s: float = 0.0
+     reject_local: bool = False
+     suspend_settle_polls: int = 0
++    # Every DeleteEnvironment id seen, and how long each delete takes.
++    deletes: list[str] = field(default_factory=list)
++    delete_delay_s: float = 0.0
+     _settling: dict[str, tuple[int, int]] = field(default_factory=dict)
+     _probes: int = 0
+     _seq: int = 0
+@@ -219,6 +222,9 @@ async def SuspendEnvironment(self, request, context):
+ 
+     async def DeleteEnvironment(self, request, context):
+         s = self.state
++        s.deletes.append(request.id)
++        if s.delete_delay_s > 0:
++            await asyncio.sleep(s.delete_delay_s)
+         if s.delete_code is not None:
+             await context.abort(s.delete_code, "delete refused")
+         if s.envs.pop(request.id, None) is None:
+diff --git a/integrations/nemo-gym/tests/test_provider.py b/integrations/nemo-gym/tests/test_provider.py
+index 6e0ab6ac..90b5e3fd 100644
+--- a/integrations/nemo-gym/tests/test_provider.py
++++ b/integrations/nemo-gym/tests/test_provider.py
+@@ -39,7 +39,7 @@
+ 
+ import grpc
+ import pytest
+-from ate_env_rl import Client, EnvironmentStatus, NotFoundError, SuspendMode
++from ate_env_rl import Client, Env, EnvironmentStatus, NotFoundError, SuspendMode
+ 
+ from nemo_gym_substrate import _compat
+ from nemo_gym_substrate import provider as provider_mod
+@@ -152,6 +152,48 @@ async def t():
+     run(t())
+ 
+ 
++@pytest.mark.parametrize("step", ["readiness", "seeding", "park"])
++def test_create_cancelled_deletes_env(step, monkeypatch):
++    """NG-1, NG-3: a create cancelled after the environment exists deletes it. A
++    second cancel does not stop the delete, and aclose() waits for it."""
++
++    async def t():
++        async with stack(PAUSE) as (provider, fake):
++            reached = asyncio.Event()
++
++            async def stuck_write(*args, **kwargs):
++                reached.set()
++                await asyncio.Event().wait()
++
++            if step == "readiness":
++                fake.ready_after_probes = 10_000
++            elif step == "seeding":
++                monkeypatch.setattr(Env, "write_file", stuck_write)
++            else:
++                fake.suspend_delay_s = 0.1
++            fake.delete_delay_s = 0.2
++            task = asyncio.create_task(provider.create(SandboxSpec(files={"/task/a": "x"})))
++
++            async def cancel_until_delete_starts():
++                while not (reached.is_set() or fake._probes or fake.suspends):
++                    await asyncio.sleep(0.01)
++                assert len(fake.envs) == 1
++                task.cancel()
++                while not fake.deletes:
++                    assert not task.done(), "create returned without a delete"
++                    await asyncio.sleep(0.01)
++
++            await asyncio.wait_for(cancel_until_delete_starts(), timeout=5)
++            task.cancel()
++            with pytest.raises(asyncio.CancelledError):
++                await task
++            await provider.aclose()
++            assert fake.envs == {}
++            assert provider._parking == {}
++
++    run(t())
++
++
+ def test_image_resolves_via_mapping_or_derives():
+     async def t():
+         async with stack() as (provider, fake):

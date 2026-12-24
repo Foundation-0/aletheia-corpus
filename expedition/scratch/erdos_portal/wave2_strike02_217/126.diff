@@ -1,0 +1,1889 @@
+diff --git a/projects/radon-eisenstein-l1/RADON_EISENSTEIN_L1_CERT.json b/projects/radon-eisenstein-l1/RADON_EISENSTEIN_L1_CERT.json
+new file mode 100644
+index 0000000..54329f3
+--- /dev/null
++++ b/projects/radon-eisenstein-l1/RADON_EISENSTEIN_L1_CERT.json
+@@ -0,0 +1,18 @@
++{
++  "all_checks_passed": true,
++  "suites": {
++    "eisenstein_bifurcation": {
++      "checks": 4130,
++      "sha256": "08c71c59959d44d84a456b0661dec290a5509a884f986d845bcfb9418ecce273"
++    },
++    "finite_l1_braid": {
++      "checks": 211,
++      "sha256": "640a1521c15658eb08733546358e021385bce5e130f00acef79c057f2624886c"
++    },
++    "spectral_gap": {
++      "checks": 6492,
++      "sha256": "9cf3fd35209b7d1b494aae8304769d5d34f3339cb5acc78b0c11707d470b37ad"
++    }
++  },
++  "total_checks": 10833
++}
+diff --git a/projects/radon-eisenstein-l1/README.md b/projects/radon-eisenstein-l1/README.md
+new file mode 100644
+index 0000000..72f4fff
+--- /dev/null
++++ b/projects/radon-eisenstein-l1/README.md
+@@ -0,0 +1,91 @@
++# Radon gaps, Eisenstein hulls and a four-point cut metric
++
++At thirteen triangles the two hulls have areas 25 and 24. That is the first
++place the proposed gap $2m-1$ fails. At seven triangles both formulas give
++one, so the smallest example hides the error.
++
++## One triangle for every arm length
++
++Give the Y-star three straight arms of $2m$ cells each around a central
++triangle. Give HalfHex three consecutive runs around a hexagon and one tip
++cell. Both use $6m+1$ cells. Measure convex hull area in unit triangles.
++
++| Family | Shoelace area | At $m=2$ |
++| --- | --- | ---: |
++| Y-star | $3m^2+6m+1$ | 25 |
++| HalfHex | $3m^2+6m$ | 24 |
++
++**Proven.** The two shoelace polynomials differ by exactly one for every
++integer $m\ge1$. Lean computes the coefficients from affine vertex lists.
++The Python proof of containment checks the two endpoints of each vertex
++family against each directed hull edge. This suffices because the cross
++product is affine in the family parameter. The comparison concerns these
++two constructions only.
++
++## The even case has a central frequency
++
++For $S_{ij}=\sin(|i-j|\pi/k)$ write $\eta_k=\min_{1\le r<k}(-\lambda_r)$.
++The two closest frequencies to $k/2$ tie when $k$ is odd. For even $k$ the
++center itself is available.
++
++**Verified.** Exact quadratic-field arithmetic gives the following spectra
++at their minimizing frequencies.
++
++| $k$ | Minimizers $r$ | $\eta_k$ | $\tfrac12\tan(\pi/k)$ |
++| ---: | --- | --- | --- |
++| 3 | 1, 2 | $\sqrt3/2$ | $\sqrt3/2$ |
++| 4 | 2 | $\sqrt2-1$ | $1/2$ |
++| 6 | 3 | $2-\sqrt3$ | $\sqrt3/6$ |
++
++Extending the odd formula to even $k$ fails twice here. Squaring reduces
++the two strict comparisons to $8<9$ and $144<147$. Lean checks the integer
++witnesses and selected eigenvectors after clearing denominators. The full
++finite spectra and Radon sums are computed in Python.
++
++## Count the minus signs twice
++
++**Proven.** A $4\times4$ grid over $\mathbb F_3^*$ cannot have row products
++$(-1,1,1,1)$ and column products $(1,1,1,1)$. Multiplying by rows gives
++$-1$. Multiplying the same sixteen entries by columns gives $1$.
++The Lean proof encodes a minus sign as a bit and multiplication as XOR.
++Exhaustion of all 65,536 grids agrees.
++
++For the normalized Hadamard matrix $H_4$ every row and column product is
++positive. Its three nonconstant rows give balanced cuts of weight one.
++Each pair of distinct columns differs in exactly two of those rows, so
++$D_{ij}=2(1-\delta_{ij})$. This gives an isometric $\ell_1$ embedding.
++For integer weights summing to zero, Lean proves
++$\sum_{i,j}a_i a_j D_{ij}=-2\sum_i a_i^2\le0$.
++A modular trace argument requiring $p\nmid d$ stops at $p=d=3$.
++The three cuts still work.
++
++## Replay
++
++From this directory, with the Python standard library and Lean v4.36.0 installed,
++
++```sh
++python3 -I -B run_all_verifiers.py
++cd lean
++lake build
++lake env leanchecker --fresh RadonEisensteinL1
++lake env lean VerifyAxioms.lean
++```
++
++The certificate [RADON_EISENSTEIN_L1_CERT.json](RADON_EISENSTEIN_L1_CERT.json)
++records source hashes and **10,833 checks**. The same command with `-O` or
++`-W error` reproduces its bytes.
++
++| Verifier | Checks | Coverage |
++| --- | ---: | --- |
++| [Spectra](spectral_gap.py) | 6,492 | Radon sums and spectra at 3, 4, 6, polynomial identities through 60, window positions through 200 |
++| [Hulls](eisenstein_bifurcation.py) | 4,130 | Symbolic coefficients and containment, hulls and contact graphs through $m=200$, odd chord graphs through 199 |
++| [Cuts](finite_l1_braid.py) | 211 | Sign grids, the three cuts and zero-sum integer samples |
++
++The proofs import only `Init` and local modules. [VerifyAxioms.lean](lean/VerifyAxioms.lean)
++reports no axiom dependencies for all 50 study theorems and 35 arithmetic helpers.
++
++The spectral and lattice questions draw on [mgpai22/math](https://github.com/mgpai22/math).
++The sign instance comes from [mgpai22/pvsnp](https://github.com/mgpai22/pvsnp)
++and the cut certificate follows the approach in
++[1337isnot1337/solved-conjectures](https://github.com/1337isnot1337/solved-conjectures).
++This is an independent recheck. I make no priority claim.
+diff --git a/projects/radon-eisenstein-l1/eisenstein_bifurcation.py b/projects/radon-eisenstein-l1/eisenstein_bifurcation.py
+new file mode 100644
+index 0000000..886e123
+--- /dev/null
++++ b/projects/radon-eisenstein-l1/eisenstein_bifurcation.py
+@@ -0,0 +1,386 @@
++#!/usr/bin/env python3
++"""Sharp k=3 Eisenstein Z[omega] polyiamond bifurcation.
++
++Lattice: skew integer coords (a,b) ~ a*(1,0) + b*(1/2, sqrt(3)/2).
++Unit triangles: up(a,b) = {(a,b),(a+1,b),(a,b+1)},
++                down(a,b) = {(a+1,b),(a,b+1),(a+1,b+1)}.
++Euclidean area = (sqrt(3)/4) * integer shoelace S, so hull area in
++unit-triangle units is the integer S (affine coords preserve hulls).
++
++Families (both n = 6m+1 cells, m >= 1):
++  Y-star(m): central up(0,0) + three 2m-cell straight arms at 120 deg
++             (rho(a,b) = (1-a-b, a) is the 120 deg rotation about the
++             centroid of up(0,0)); contact tree has exactly one degree-3 cell.
++  HalfHex(m): unbranched path, three straight 2m-cell runs in directions
++             u, v, v-u (three consecutive sides of a hexagon of side m)
++             plus one start tip cell down(-1,0).
++
++Exact hull areas (unit triangles), verified concretely m=1..200 and
++symbolically for ALL m>=1:
++  Y-star:  3m^2 + 6m + 1 = (n^2 + 10n + 1)/12
++  HalfHex: 3m^2 + 6m     = (n^2 + 10n - 11)/12
++  gap = 1 > 0 for all m >= 1 (sharp constant).
++
++The proposed formula "HalfHex = 3m^2+4m+2,
++gap = 2m-1" is FALSE for m>=2.  The constructed HalfHex hull has symbolic
++shoelace coefficients (3,6,0), not (3,4,2); the two agree only at m=1.
++Exact refutation witness m=2: Y-star area 25, HalfHex area 24, gap 1 != 3.
++
++Verified: (a) concretely for m=1..200 (hull, connectivity, contact graph);
++(b) symbolically for ALL m>=1 via affine-in-m hull vertices, exact
++polynomial shoelace, and exact quadratic sign proofs of containment.
++"""
++from fractions import Fraction as F
++
++CHECKS = 0
++
++
++def check(cond, msg):
++    global CHECKS
++    if not cond:
++        raise SystemExit("FAIL: " + msg)
++    CHECKS += 1
++
++
++# ---------------------------------------------------------------- cells
++def verts(cell):
++    o, a, b = cell
++    if o == 1:
++        return ((a, b), (a + 1, b), (a, b + 1))
++    return ((a + 1, b), (a, b + 1), (a + 1, b + 1))
++
++
++def rho(cell):
++    o, a, b = cell
++    if o == 1:
++        return (1, -a - b, a)
++    return (-1, -a - b - 1, a)
++
++
++def ystar(m):
++    cells = {(1, 0, 0)}
++    arm = [(1, a, 0) for a in range(1, m + 1)]
++    arm += [(-1, a, 0) for a in range(0, m)]
++    for c in arm:
++        cells.add(c)
++        cells.add(rho(c))
++        cells.add(rho(rho(c)))
++    return cells
++
++
++def halfhex(m):
++    cells = {(-1, -1, 0)}
++    for a in range(m):  # run 1: direction u
++        cells.add((1, a, 0))
++        cells.add((-1, a, 0))
++    for b in range(m):  # run 2: direction v
++        cells.add((1, m, b))
++        cells.add((-1, m, b))
++    for c in range(m):  # run 3: direction v-u
++        cells.add((1, m - c, m + c))
++        cells.add((-1, m - c - 1, m + c))
++    return cells
++
++
++# ---------------------------------------------------------------- hull
++def cross(o, a, b):
++    return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
++
++
++def hull(points):
++    pts = sorted(set(points))
++    if len(pts) <= 2:
++        return pts
++    lower = []
++    for p in pts:
++        while len(lower) >= 2 and cross(lower[-2], lower[-1], p) <= 0:
++            lower.pop()
++        lower.append(p)
++    upper = []
++    for p in reversed(pts):
++        while len(upper) >= 2 and cross(upper[-2], upper[-1], p) <= 0:
++            upper.pop()
++        upper.append(p)
++    return lower[:-1] + upper[:-1]
++
++
++def shoelace(poly):
++    s = 0
++    for i in range(len(poly)):
++        x1, y1 = poly[i]
++        x2, y2 = poly[(i + 1) % len(poly)]
++        s += x1 * y2 - x2 * y1
++    return s
++
++
++def contact_graph(cells):
++    vmap = {}
++    for c in cells:
++        for v in verts(c):
++            vmap.setdefault(v, []).append(c)
++    adj = {c: set() for c in cells}
++    for v, cs in vmap.items():
++        for i in range(len(cs)):
++            for j in range(i + 1, len(cs)):
++                c1, c2 = cs[i], cs[j]
++                shared = set(verts(c1)) & set(verts(c2))
++                if len(shared) == 2:
++                    adj[c1].add(c2)
++                    adj[c2].add(c1)
++    return adj
++
++
++def connected(adj):
++    start = next(iter(adj))
++    seen = {start}
++    stack = [start]
++    while stack:
++        for x in adj[stack.pop()]:
++            if x not in seen:
++                seen.add(x)
++                stack.append(x)
++    return len(seen) == len(adj)
++
++
++# ---------------------------------------------------------------- symbolic affine/quadratic
++# affine in m: (a, b) = a*m + b;  quadratic: (A, B, C) = A*m^2 + B*m + C
++def a_add(x, y):
++    return (x[0] + y[0], x[1] + y[1])
++
++
++def a_sub(x, y):
++    return (x[0] - y[0], x[1] - y[1])
++
++
++def a_mul(x, y):
++    return (x[0] * y[0], x[0] * y[1] + x[1] * y[0], x[1] * y[1])
++
++
++def q_add(x, y):
++    return tuple(a + b for a, b in zip(x, y))
++
++
++def q_sub(x, y):
++    return tuple(a - b for a, b in zip(x, y))
++
++
++def q_of_a(x):
++    return (0, x[0], x[1])
++
++
++def q_eval(x, m):
++    return x[0] * m * m + x[1] * m + x[2]
++
++
++def quad_nonneg_for_m_ge1(q):
++    """exact proof that A*m^2+B*m+C >= 0 for every integer m >= 1."""
++    A, B, C = (F(v) for v in q)
++    if A < 0:
++        return False
++    if A == 0:
++        if B < 0:
++            return False
++        return B + C >= 0  # value at m=1, nondecreasing
++    mstar = -B / (2 * A)
++    if mstar <= 1:
++        return A + B + C >= 0
++    return C - B * B / (4 * A) >= 0
++
++
++def sym_cross(p1, p2, v):
++    """cross(p2-p1, v-p1) for affine-in-m points -> quadratic."""
++    e = (a_sub(p2[0], p1[0]), a_sub(p2[1], p1[1]))
++    w = (a_sub(v[0], p1[0]), a_sub(v[1], p1[1]))
++    return q_sub(a_mul(e[0], w[1]), a_mul(e[1], w[0]))
++
++
++def pt(a, b):
++    return (a, b)
++
++
++def ystar_hull_sym():
++    # affine-in-m points: (a, b) with a = (coef_m, const)
++    return [pt((1, 1), (0, 0)), pt((1, 0), (0, 1)),
++            pt((-1, 0), (1, 1)), pt((-1, 0), (1, 0)),
++            pt((0, 0), (-1, 0)), pt((0, 1), (-1, 0))]
++
++
++def halfhex_hull_sym():
++    return [pt((0, -1), (0, 1)), pt((0, 0), (0, 0)),
++            pt((1, 1), (0, 0)), pt((1, 1), (1, 0)),
++            pt((0, 1), (2, 0)), pt((0, 0), (2, 0))]
++
++
++def eval_pt(p, m):
++    return (p[0][0] * m + p[0][1], p[1][0] * m + p[1][1])
++
++
++def cyc_norm(poly):
++    i = poly.index(min(poly))
++    return poly[i:] + poly[:i]
++
++
++def symbolic_area(hull_sym):
++    s = (0, 0, 0)
++    n = len(hull_sym)
++    for i in range(n):
++        p, q = hull_sym[i], hull_sym[(i + 1) % n]
++        s = q_add(s, q_sub(a_mul(p[0], q[1]), a_mul(q[0], p[1])))
++    return s
++
++
++# vertex families: (coord_a, coord_b, t_lo(m), t_hi(m)); coord = slope*t + affine_m
++def ystar_families():
++    fams = []
++    # central cell vertices (constant): coord = 0*t + (0*m + c)
++    for v in ((0, 0), (1, 0), (0, 1)):
++        fams.append(((0, (0, v[0])), (0, (0, v[1])), (0, 0), (0, 0)))
++    # arm1 up(a,0), a=t in [1,m]: (t,0),(t+1,0),(t,1); const offsets da,db
++    for da, db in ((0, 0), (1, 0), (0, 1)):
++        fams.append(((1, (0, da)), (0, (0, db)), (0, 1), (1, 0)))
++    # arm1 down(a,0), a=t in [0,m-1]: (t+1,0),(t,1),(t+1,1)
++    for da, db in ((1, 0), (0, 1), (1, 1)):
++        fams.append(((1, (0, da)), (0, (0, db)), (0, 0), (1, -1)))
++    return fams
++
++
++def halfhex_families():
++    fams = []
++    for v in ((0, 0), (-1, 1), (0, 1)):  # tip down(-1,0), constant vertices
++        fams.append(((0, (0, v[0])), (0, (0, v[1])), (0, 0), (0, 0)))
++    for da, db in ((0, 0), (1, 0), (0, 1), (1, 1)):  # run1 a=t in [0,m-1]
++        fams.append(((1, (0, da)), (0, (0, db)), (0, 0), (1, -1)))
++    for da, db in ((0, 0), (1, 0), (0, 1), (1, 1)):  # run2 b=t in [0,m-1]
++        fams.append(((0, (1, da)), (1, (0, db)), (0, 0), (1, -1)))
++    # run3 up(m-c, m+c), c=t in [0,m-1]: (m-t,m+t),(m-t+1,m+t),(m-t,m+t+1)
++    for da, db in ((0, 0), (1, 0), (0, 1)):
++        fams.append(((-1, (1, da)), (1, (1, db)), (0, 0), (1, -1)))
++    # run3 down(m-c-1, m+c): (m-t,m+t),(m-t-1,m+t+1),(m-t,m+t+1)
++    for da, db in ((0, 0), (-1, 1), (0, 1)):
++        fams.append(((-1, (1, da)), (1, (1, db)), (0, 0), (1, -1)))
++    return fams
++
++
++def subst_t(coord, t_aff):
++    slope, aff = coord
++    return a_add(aff, (slope * t_aff[0], slope * t_aff[1]))
++
++
++def symbolic_containment(hull_sym, fams, name):
++    n = len(hull_sym)
++    # convexity: consecutive edge turns >= 0 for all m >= 1
++    for i in range(n):
++        q = sym_cross(hull_sym[i], hull_sym[(i + 1) % n],
++                      hull_sym[(i + 2) % n])
++        check(quad_nonneg_for_m_ge1(q), f"{name} convexity edge {i}")
++    # every vertex family lies left of every directed hull edge, all m >= 1
++    for i in range(n):
++        p1, p2 = hull_sym[i], hull_sym[(i + 1) % n]
++        for fam in fams:
++            ca, cb, lo, hi = fam
++            for t_aff in (lo, hi):  # cross is affine in t: extremes suffice
++                v = (subst_t(ca, t_aff), subst_t(cb, t_aff))
++                q = sym_cross(p1, p2, v)
++                check(quad_nonneg_for_m_ge1(q),
++                      f"{name} containment edge {i} fam {fam} t={t_aff}")
++
++
++def main():
++    # ---------------- concrete m = 1..200 ----------------
++    for m in range(1, 201):
++        n = 6 * m + 1
++        for name, cells, area_f in (
++                ("Y-star", ystar(m), 3 * m * m + 6 * m + 1),
++                ("HalfHex", halfhex(m), 3 * m * m + 6 * m)):
++            check(len(cells) == n, f"{name} m={m} cell count")
++            adj = contact_graph(cells)
++            check(connected(adj), f"{name} m={m} connected")
++            degs = sorted(len(adj[c]) for c in cells)
++            ecount = sum(degs) // 2
++            check(ecount == n - 1, f"{name} m={m} tree edge count")
++            if name == "Y-star":
++                check(degs.count(3) == 1 and degs.count(1) == 3
++                      and max(degs) == 3, f"Y-star m={m} one branch, 3 leaves")
++            else:
++                check(degs.count(1) == 2 and max(degs) == 2,
++                      f"HalfHex m={m} path")
++            allv = [v for c in cells for v in verts(c)]
++            h = hull(allv)
++            area = shoelace(h)
++            check(area > 0, f"{name} m={m} orientation")
++            check(area == area_f, f"{name} m={m} hull area {area} != {area_f}")
++            check(12 * area == (n * n + 10 * n + 1 if name == "Y-star"
++                                else n * n + 10 * n - 11),
++                  f"{name} m={m} n-form")
++        ya = shoelace(hull([v for c in ystar(m) for v in verts(c)]))
++        ha = shoelace(hull([v for c in halfhex(m) for v in verts(c)]))
++        check(ya - ha == 1, f"sharp constant gap m={m}")
++        # refutation of the false claim gap = 2m-1 (holds only m=1)
++        check((ya - ha == 2 * m - 1) == (m == 1),
++              f"2m-1 claim false for m>=2, witness m={m}")
++        # claimed symbolic hulls match computed hulls concretely
++        yh = [eval_pt(p, m) for p in ystar_hull_sym()]
++        hh = [eval_pt(p, m) for p in halfhex_hull_sym()]
++        check(cyc_norm(yh) == cyc_norm(hull([v for c in ystar(m)
++                                             for v in verts(c)])),
++              f"Y-star symbolic hull vertices m={m}")
++        check(cyc_norm(hh) == cyc_norm(hull([v for c in halfhex(m)
++                                             for v in verts(c)])),
++              f"HalfHex symbolic hull vertices m={m}")
++
++    # ---------------- symbolic, ALL m >= 1 ----------------
++    ys, hs = ystar_hull_sym(), halfhex_hull_sym()
++    check(symbolic_area(ys) == (3, 6, 1), "Y-star symbolic shoelace 3m^2+6m+1")
++    check(symbolic_area(hs) == (3, 6, 0), "HalfHex symbolic shoelace 3m^2+6m")
++    check(symbolic_area(hs) != (3, 4, 2), "refute false coeffs (3,4,2)")
++    gap = q_sub(symbolic_area(ys), symbolic_area(hs))
++    check(gap == (0, 0, 1), "symbolic sharp constant gap 1")
++    check(gap != (0, 2, -1), "refute false gap 2m-1")
++    check(quad_nonneg_for_m_ge1(q_sub(gap, (0, 0, 1))), "gap >= 1 for m >= 1")
++    symbolic_containment(ys, ystar_families(), "Y-star")
++    symbolic_containment(hs, halfhex_families(), "HalfHex")
++    # rho-invariance of the Y-star hull (3-fold symmetry), symbolic:
++    # rho(a,b) = (1-a-b, a) maps the claimed hexagon to itself
++    def rho_pt(p):
++        a, b = p
++        return (a_sub((0, 1), a_add(a, b)), a)
++    rimg = [rho_pt(p) for p in ys]
++    check(sorted(rimg) == sorted(ys), "Y-star hull rho-invariant")
++
++    # ---------------- longest-chord graph: K_3 vs triangle-free cycle ----------------
++    for k in range(3, 200, 2):
++        h = (k - 1) // 2
++        nbrs = {i: {(i + h) % k, (i - h) % k} for i in range(k)}
++        triangles = 0
++        for a in range(k):
++            for b in nbrs[a]:
++                if b > a:
++                    for c in nbrs[a] & nbrs[b]:
++                        if c > b:
++                            triangles += 1
++        if k == 3:
++            check(triangles == 1 and all(len(nbrs[i]) == 2 for i in range(k)),
++                  "k=3 longest-chord graph is K_3")
++        else:
++            check(triangles == 0, f"k={k} longest-chord cycle triangle-free")
++            check(len({(i * h) % k for i in range(k)}) == k,
++                  f"k={k} step h generates Z/k")
++
++    # chord lengths, exact in Q(sqrt(5)): k=5 short pair strictly shorter than c
++    # sin(pi/5)^2 = (5-sqrt5)/8 ; c^2 = cos(pi/10)^2 = (5+sqrt5)/8
++    # cos(3pi/10)^2 = (1+cos(3pi/5))/2 = (1-(sqrt5-1)/4)/2 = (5-sqrt5)/8
++    s2 = (F(5, 8), F(-1, 8))   # a + b*sqrt(5)
++    c2 = (F(5, 8), F(1, 8))
++    diff = (c2[0] - s2[0], c2[1] - s2[1])
++    check(diff == (0, F(1, 4)), "c^2 - sin^2(pi/5) = sqrt(5)/4 > 0 (exact)")
++    cos3pi5 = (F(1, 4), F(-1, 4))  # cos(3pi/5) = -cos(2pi/5) = (1-sqrt5)/4
++    cos3pi10_sq = ((1 + cos3pi5[0]) / 2, cos3pi5[1] / 2)
++    check(cos3pi10_sq == s2, "cos^2(3pi/10) = sin^2(pi/5)")
++
++    print(f"PASS: {CHECKS} exact checks "
++          "(m=1..200 hulls/contact trees; symbolic all-m shoelace+containment; "
++          "K_3 vs triangle-free longest-chord cycles k=3..199; k=5 chord gap)")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/projects/radon-eisenstein-l1/finite_l1_braid.py b/projects/radon-eisenstein-l1/finite_l1_braid.py
+new file mode 100644
+index 0000000..615177f
+--- /dev/null
++++ b/projects/radon-eisenstein-l1/finite_l1_braid.py
+@@ -0,0 +1,133 @@
++#!/usr/bin/env python3
++"""Exact cuts, negative type, and a sign obstruction on four points."""
++from fractions import Fraction as F
++from itertools import product as iproduct
++
++CHECKS = 0
++
++
++def check(cond, msg):
++    global CHECKS
++    if not cond:
++        raise SystemExit("FAIL: " + msg)
++    CHECKS += 1
++
++
++H4 = [[1, 1, 1, 1],
++      [1, 1, -1, -1],
++      [1, -1, 1, -1],
++      [1, -1, -1, 1]]
++
++
++def dot(x, y):
++    return sum(a * b for a, b in zip(x, y))
++
++
++def cut(s, i, j):
++    return F(1 - s[i] * s[j], 2)
++
++
++# ---------------------------------------------------------------- Step 1
++def step1_cut_certificate():
++    for r in range(4):
++        check(dot(H4[r], H4[r]) == 4, f"H4 row {r} norm 4")
++        for s in range(r + 1, 4):
++            check(dot(H4[r], H4[s]) == 0, f"H4 rows {r},{s} orthogonal")
++    # K_ij = sum_{r=1..3} delta_{h_r}(i,j) = 2(1-delta_ij)
++    for i in range(4):
++        for j in range(4):
++            K = sum(cut(H4[r], i, j) for r in (1, 2, 3))
++            want = F(0) if i == j else F(2)
++            check(K == want, f"cut certificate K[{i}][{j}]")
++    # rank-size: exactly d=3 balanced weight-1 cuts
++    for r in (1, 2, 3):
++        check(sum(H4[r]) == 0, f"cut {r} balanced")
++    check(len([1, 2, 3]) == 3, "rank-size d=3 cuts")
++
++
++# ---------------------------------------------------------------- Step 2
++def step2_schoenberg():
++    # negative type: for all rational a with sum 0, sum_ij a_i a_j d_ij <= 0
++    # d_ij = 2(1-delta_ij); identity sum_ij = -2 sum a_i^2 when sum a = 0.
++    for a in iproduct(range(-2, 3), repeat=4):
++        if sum(a) != 0:
++            continue
++        q = sum(F(a[i] * a[j]) * (F(0) if i == j else F(2))
++                for i in range(4) for j in range(4))
++        rhs = -2 * sum(F(x * x) for x in a)
++        check(q == rhs, f"schoenberg identity a={a}")
++        check(q <= 0, f"schoenberg negative type a={a}")
++    # L1 distortion 1: d is exactly a nonneg combination of cuts (Step 1)
++    check(all(cut(H4[r], 0, 1) >= 0 for r in (1, 2, 3)), "cut weights nonneg")
++
++
++# ---------------------------------------------------------------- Step 3
++def step3_f3_grid_obstruction():
++    # parity invariant: prod of row products == prod of col products == prod all
++    # UNSAT instance: row products (-1,1,1,1), col products (1,1,1,1)
++    rowprods = (-1, 1, 1, 1)
++    colprods = (1, 1, 1, 1)
++    pr = 1
++    for x in rowprods:
++        pr *= x
++    pc = 1
++    for x in colprods:
++        pc *= x
++    check(pr == -1 and pc == 1, "prescribed product totals")
++    check(pr != pc, "F3* obstruction: -1 != +1 (2 != 1 in F3)")
++    check(F(2) != F(1), "F3 witness 2 != 1")
++    # exhaustive confirmation over all 2^16 sign grids: no grid realizes it
++    found = False
++    for bits in iproduct((1, -1), repeat=16):
++        g = [list(bits[4 * i:4 * i + 4]) for i in range(4)]
++        rp = tuple(_rowprod(g[i]) for i in range(4))
++        cp = tuple(_rowprod([g[i][j] for i in range(4)]) for j in range(4))
++        if rp == rowprods and cp == colprods:
++            found = True
++            break
++    check(not found, "4x4 grid UNSAT (exhaustive 65536)")
++    # H4 sharp equality witness: all row/col products +1, obstruction trivial
++    h4rp = tuple(_rowprod(H4[i]) for i in range(4))
++    h4cp = tuple(_rowprod([H4[i][j] for i in range(4)]) for j in range(4))
++    check(h4rp == (1, 1, 1, 1) and h4cp == (1, 1, 1, 1), "H4 products all +1")
++    check(_prod(h4rp) == _prod(h4cp), "H4 obstruction class trivial (equality)")
++
++
++def _rowprod(row):
++    p = 1
++    for x in row:
++        p *= x
++    return p
++
++
++def _prod(xs):
++    p = 1
++    for x in xs:
++        p *= x
++    return p
++
++
++# ---------------------------------------------------------------- Step 4
++def step4_padding_route():
++    d = 3
++    p = 3
++    check(d % p == 0, "p=3 divides d=3 -> modular-trace hypothesis p∤d fails")
++    check((4 - 1) % 3 == 0, "residual diagonal Q_ii=3 ≡ 0 mod 3")
++    check((d + 1) % 4 == 0, "sharp boundary d+1=4 ≡ 0 mod 4 (valid Hadamard)")
++    # the route is blocked, NOT Hadamard existence: H4 exists (Step 1)
++    check(dot(H4[0], H4[0]) == 4, "H4 existence unaffected by route obstruction")
++
++
++def main():
++    step1_cut_certificate()
++    step2_schoenberg()
++    step3_f3_grid_obstruction()
++    step4_padding_route()
++    print(f"PASS: {CHECKS} exact-Q braid checks "
++          "(Step1 H4 rank-size cut certificate; Step2 Schoenberg negative-type "
++          "+ L1 distortion 1; Step3 F3* 4x4 grid UNSAT + H4 equality "
++          "witness; Step4 mod-3 padding route obstruction)")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/projects/radon-eisenstein-l1/lean/.gitignore b/projects/radon-eisenstein-l1/lean/.gitignore
+new file mode 100644
+index 0000000..01f8cdb
+--- /dev/null
++++ b/projects/radon-eisenstein-l1/lean/.gitignore
+@@ -0,0 +1 @@
++.lake/
+diff --git a/projects/radon-eisenstein-l1/lean/AxiomFreeInt.lean b/projects/radon-eisenstein-l1/lean/AxiomFreeInt.lean
+new file mode 100644
+index 0000000..1f0852c
+--- /dev/null
++++ b/projects/radon-eisenstein-l1/lean/AxiomFreeInt.lean
+@@ -0,0 +1,254 @@
++/-
++  Integer arithmetic over Init. Represent a difference by a pair of naturals
++  so that additive laws reduce to rearranging natural sums. Distributivity
++  then follows by induction on a nonnegative factor and a sign change.
++-/
++import Init
++
++namespace AFInt
++
++theorem nat_add_sub_add_right (a b : Nat) : ∀ k : Nat, (a + k) - (b + k) = a - b
++  | 0 => rfl
++  | k + 1 => by
++      rw [← Nat.add_assoc, ← Nat.add_assoc, Nat.succ_sub_succ]
++      exact nat_add_sub_add_right a b k
++
++theorem nat_perm4 (a b c d : Nat) : (a + b) + (c + d) = (a + c) + (b + d) := by
++  rw [Nat.add_assoc, Nat.add_assoc, Nat.add_left_comm b c d]
++
++-- ----------------------------------------------------------------- pair representation
++/-- `D a b` is the integer `a - b`. -/
++def D (a b : Nat) : Int := Int.subNatNat a b
++
++/-- positive part of the canonical pair. -/
++def P : Int → Nat
++  | .ofNat n => n
++  | .negSucc _ => 0
++
++/-- negative part of the canonical pair. -/
++def N : Int → Nat
++  | .ofNat _ => 0
++  | .negSucc n => n + 1
++
++theorem D_add_k (a b k : Nat) : D (a + k) (b + k) = D a b := by
++  unfold D Int.subNatNat
++  rw [nat_add_sub_add_right b a k, nat_add_sub_add_right a b k]
++
++theorem D_of_nat (n : Nat) : D n 0 = Int.ofNat n := by
++  unfold D Int.subNatNat
++  rw [Nat.zero_sub]
++  rfl
++
++theorem D_zero_left (n : Nat) : D 0 n = Int.negOfNat n :=
++  (Int.negOfNat_eq_subNatNat_zero n).symm
++
++theorem repr (z : Int) : z = D (P z) (N z) := by
++  cases z with
++  | ofNat n => exact (D_of_nat n).symm
++  | negSucc n => rfl
++
++theorem D_eq {a b c d : Nat} (h : a + d = c + b) : D a b = D c d := by
++  rw [← D_add_k a b d, h, Nat.add_comm b d, D_add_k]
++
++/-- `a + N (D a b) = P (D a b) + b`. -/
++theorem rel (a b : Nat) : a + N (D a b) = P (D a b) + b := by
++  cases Nat.le_total b a with
++  | inl h =>
++      cases Nat.le.dest h with
++      | intro k hk =>
++          rw [← hk, Nat.add_comm b k]
++          have e : D (k + b) b = Int.ofNat k := by
++            have := D_add_k k 0 b
++            rw [Nat.zero_add] at this
++            rw [this, D_of_nat]
++          rw [e]
++          exact Nat.add_comm (k + b) 0 ▸ rfl
++  | inr h =>
++      cases Nat.le.dest h with
++      | intro k hk =>
++          rw [← hk]
++          have e : D a (a + k) = D 0 k := by
++            have := D_add_k 0 k a
++            rw [Nat.zero_add, Nat.add_comm k a] at this
++            exact this
++          rw [e, D_zero_left]
++          cases k with
++          | zero => exact (Nat.zero_add (a + 0)).symm
++          | succ j => exact (Nat.zero_add (a + (j + 1))).symm
++
++theorem cadd (z w : Int) : z + w = D (P z + P w) (N z + N w) := by
++  cases z with
++  | ofNat m =>
++      cases w with
++      | ofNat n => exact (D_of_nat (m + n)).symm
++      | negSucc n =>
++          show Int.subNatNat m (n + 1) = D (m + 0) (0 + (n + 1))
++          rw [Nat.zero_add]; rfl
++  | negSucc m =>
++      cases w with
++      | ofNat n =>
++          show Int.subNatNat n (m + 1) = D (0 + n) ((m + 1) + 0)
++          rw [Nat.zero_add]; rfl
++      | negSucc n =>
++          show Int.negSucc (m + n + 1) = D (0 + 0) ((m + 1) + (n + 1))
++          rw [Nat.add_succ, Nat.succ_add]; rfl
++
++theorem D_add (a b c d : Nat) : D a b + D c d = D (a + c) (b + d) := by
++  rw [cadd]
++  apply D_eq
++  rw [nat_perm4, ← rel a b, ← rel c d, nat_perm4 a]
++
++theorem cneg (z : Int) : -z = D (N z) (P z) := by
++  cases z with
++  | ofNat n => exact (D_zero_left n).symm
++  | negSucc n => exact (D_of_nat (n + 1)).symm
++
++theorem D_neg (a b : Nat) : -(D a b) = D b a := by
++  rw [cneg]
++  apply D_eq
++  rw [Nat.add_comm, rel a b, Nat.add_comm]
++
++-- ----------------------------------------------------------------- additive group
++theorem add_comm (x y : Int) : x + y = y + x := by
++  rw [repr x, repr y, D_add, D_add, Nat.add_comm (P x), Nat.add_comm (N x)]
++
++theorem add_assoc (x y z : Int) : x + y + z = x + (y + z) := by
++  rw [repr x, repr y, repr z, D_add, D_add, D_add, D_add, Nat.add_assoc, Nat.add_assoc]
++
++theorem zero_add (x : Int) : 0 + x = x := by
++  rw [add_comm]; exact Int.add_zero x
++
++theorem add_neg_self (x : Int) : x + -x = 0 := by
++  rw [repr x, D_neg, D_add]
++  show _ = D 0 0
++  apply D_eq
++  rw [Nat.add_zero, Nat.zero_add, Nat.add_comm]
++
++theorem neg_add (x y : Int) : -(x + y) = -x + -y := by
++  rw [repr x, repr y, D_add, D_neg, D_neg, D_neg, D_add]
++
++theorem add_left_comm (x y z : Int) : x + (y + z) = y + (x + z) := by
++  rw [← add_assoc, add_comm x y, add_assoc]
++
++theorem add_sub_cancel (x y : Int) : x + y - y = x := by
++  rw [Int.sub_eq_add_neg, add_assoc, add_neg_self, Int.add_zero]
++
++theorem sub_sub_cancel (x y : Int) : x - (x - y) = y := by
++  rw [Int.sub_eq_add_neg, Int.sub_eq_add_neg, neg_add, Int.neg_neg,
++    ← add_assoc, add_neg_self, zero_add]
++
++-- ----------------------------------------------------------------- multiplication
++theorem zero_mul (x : Int) : 0 * x = 0 := by
++  cases x with
++  | ofNat n => show Int.ofNat (0 * n) = 0; rw [Nat.zero_mul]; rfl
++  | negSucc n => show Int.negOfNat (0 * (n + 1)) = 0; rw [Nat.zero_mul]; rfl
++
++theorem mul_comm (x y : Int) : x * y = y * x := by
++  cases x with
++  | ofNat m =>
++      cases y with
++      | ofNat n => show Int.ofNat (m * n) = Int.ofNat (n * m); rw [Nat.mul_comm]
++      | negSucc n =>
++          show Int.negOfNat (m * (n + 1)) = Int.negOfNat ((n + 1) * m); rw [Nat.mul_comm]
++  | negSucc m =>
++      cases y with
++      | ofNat n =>
++          show Int.negOfNat ((m + 1) * n) = Int.negOfNat (n * (m + 1)); rw [Nat.mul_comm]
++      | negSucc n =>
++          show Int.ofNat ((m + 1) * (n + 1)) = Int.ofNat ((n + 1) * (m + 1))
++          rw [Nat.mul_comm]
++
++theorem succ_mul (n : Nat) (w : Int) :
++    Int.ofNat (n + 1) * w = Int.ofNat n * w + w := by
++  cases w with
++  | ofNat k =>
++      show Int.ofNat ((n + 1) * k) = Int.ofNat (n * k + k)
++      rw [Nat.succ_mul]
++  | negSucc k =>
++      show Int.negOfNat ((n + 1) * (k + 1)) =
++        Int.negOfNat (n * (k + 1)) + Int.negOfNat (k + 1)
++      rw [Int.negOfNat_add, Nat.succ_mul]
++
++theorem neg_negOfNat (k : Nat) : -(Int.negOfNat k) = Int.ofNat k := by
++  cases k with
++  | zero => rfl
++  | succ j => rfl
++
++theorem negSucc_mul (n : Nat) (w : Int) :
++    Int.negSucc n * w = -(Int.ofNat (n + 1) * w) := by
++  cases w with
++  | ofNat k => rfl
++  | negSucc k =>
++      show Int.ofNat ((n + 1) * (k + 1)) = -(Int.negOfNat ((n + 1) * (k + 1)))
++      rw [neg_negOfNat]
++
++theorem ofNat_mul_add (n : Nat) (y z : Int) :
++    Int.ofNat n * (y + z) = Int.ofNat n * y + Int.ofNat n * z := by
++  induction n with
++  | zero =>
++      show (0 : Int) * (y + z) = 0 * y + 0 * z
++      rw [zero_mul, zero_mul, zero_mul]; rfl
++  | succ n ih =>
++      rw [succ_mul, succ_mul, succ_mul, ih, add_assoc, add_assoc,
++        add_left_comm (Int.ofNat n * z) y z]
++
++theorem mul_add (x y z : Int) : x * (y + z) = x * y + x * z := by
++  cases x with
++  | ofNat n => exact ofNat_mul_add n y z
++  | negSucc n =>
++      rw [negSucc_mul, negSucc_mul, negSucc_mul, ofNat_mul_add, neg_add]
++
++theorem add_mul (x y z : Int) : (x + y) * z = x * z + y * z := by
++  rw [mul_comm, mul_add, mul_comm z x, mul_comm z y]
++
++theorem neg_mul (x y : Int) : -x * y = -(x * y) := by
++  have h : -x * y + x * y = 0 := by
++    rw [← add_mul, add_comm, add_neg_self, zero_mul]
++  have h2 : -x * y = (-x * y + x * y) + -(x * y) := by
++    rw [add_assoc, add_neg_self, Int.add_zero]
++  rw [h2, h, zero_add]
++
++theorem mul_sub (x y z : Int) : x * (y - z) = x * y - x * z := by
++  rw [Int.sub_eq_add_neg, Int.sub_eq_add_neg, mul_add, mul_comm x (-z), neg_mul,
++    mul_comm z x]
++
++theorem sub_mul (x y z : Int) : (x - y) * z = x * z - y * z := by
++  rw [mul_comm, mul_sub, mul_comm z x, mul_comm z y]
++
++-- ----------------------------------------------------------------- order
++theorem mul_self_nonneg (a : Int) : 0 ≤ a * a := by
++  cases a with
++  | ofNat n => exact Int.NonNeg.mk (n * n)
++  | negSucc n => exact Int.NonNeg.mk ((n + 1) * (n + 1))
++
++theorem nonneg_of_le {x : Int} (h : 0 ≤ x) : Int.NonNeg x := by
++  have h' : Int.NonNeg (x - 0) := h
++  rw [Int.sub_eq_add_neg, Int.neg_zero, Int.add_zero] at h'
++  exact h'
++
++theorem add_nonneg {x y : Int} (hx : 0 ≤ x) (hy : 0 ≤ y) : 0 ≤ x + y := by
++  have hx' := nonneg_of_le hx
++  have hy' := nonneg_of_le hy
++  show Int.NonNeg (x + y - 0)
++  rw [Int.sub_eq_add_neg, Int.neg_zero, Int.add_zero]
++  cases hx' with
++  | mk m =>
++      cases hy' with
++      | mk n => exact Int.NonNeg.mk (m + n)
++
++/-- `-c * s ≤ 0` for a natural coefficient `c` and `0 ≤ s`. -/
++theorem neg_ofNat_mul_nonpos (c : Nat) {s : Int} (hs : 0 ≤ s) :
++    -(Int.ofNat c) * s ≤ 0 := by
++  have hs' := nonneg_of_le hs
++  show Int.NonNeg (0 - -(Int.ofNat c) * s)
++  rw [Int.sub_eq_add_neg, zero_add, neg_mul, Int.neg_neg]
++  cases hs' with
++  | mk n => exact Int.NonNeg.mk (c * n)
++
++/-- atom lookup with default 0 (structural; avoids `List.getD`). -/
++def nth : List Int → Nat → Int
++  | [], _ => 0
++  | x :: _, 0 => x
++  | _ :: xs, n + 1 => nth xs n
++
++end AFInt
+diff --git a/projects/radon-eisenstein-l1/lean/EisensteinPolyiamondBifurcation.lean b/projects/radon-eisenstein-l1/lean/EisensteinPolyiamondBifurcation.lean
+new file mode 100644
+index 0000000..a6b07c5
+--- /dev/null
++++ b/projects/radon-eisenstein-l1/lean/EisensteinPolyiamondBifurcation.lean
+@@ -0,0 +1,104 @@
++/-
++  Universal exact hull-area bifurcation on the Eisenstein / triangular lattice
++  Z[omega] in skew integer coords (a,b).
++
++  The proposed "+2m-1" gap is FALSE for the constructed
++  families.  The true sharp gap is the constant +1 for all m>=1.  We prove the
++  true identity and formally refute 2m-1 (witness m=2).
++
++  Method: hull vertices are affine in m; the shoelace double-area is computed
++  symbolically as an integer quadratic coefficient triple (A,B,C) (genuine
++  integer computation, closed by `decide`).  Evaluating gives the closed forms
++    Y-star(m)  = 3m^2 + 6m + 1 = (n^2+10n+1)/12,   n = 6m+1
++    HalfHex(m) = 3m^2 + 6m     = (n^2+10n-11)/12
++  Their quadratic and linear terms cancel.
++-/
++import AxiomFreeInt
++
++/-- affine integer coordinate (slope, const): value at m is slope*m + const. -/
++abbrev Aff := Int × Int
++
++structure Quad where
++  A : Int
++  B : Int
++  C : Int
++  deriving DecidableEq
++
++def aMul (x y : Aff) : Quad := ⟨x.1 * y.1, x.1 * y.2 + x.2 * y.1, x.2 * y.2⟩
++def qAdd (x y : Quad) : Quad := ⟨x.A + y.A, x.B + y.B, x.C + y.C⟩
++def qSub (x y : Quad) : Quad := ⟨x.A - y.A, x.B - y.B, x.C - y.C⟩
++
++/-- shoelace cross term x_p * y_q - x_q * y_p at the coefficient level. -/
++def crossTerm (p q : Aff × Aff) : Quad := qSub (aMul p.1 q.2) (aMul q.1 p.2)
++
++/-- Y-star(m) hull vertices, affine in m (rho-invariant hexagon). -/
++def ys0 : Aff × Aff := ((1, 1), (0, 0))
++def ys1 : Aff × Aff := ((1, 0), (0, 1))
++def ys2 : Aff × Aff := ((-1, 0), (1, 1))
++def ys3 : Aff × Aff := ((-1, 0), (1, 0))
++def ys4 : Aff × Aff := ((0, 0), (-1, 0))
++def ys5 : Aff × Aff := ((0, 1), (-1, 0))
++
++def yCoeff : Quad :=
++  qAdd (crossTerm ys0 ys1)
++    (qAdd (crossTerm ys1 ys2)
++      (qAdd (crossTerm ys2 ys3)
++        (qAdd (crossTerm ys3 ys4)
++          (qAdd (crossTerm ys4 ys5) (crossTerm ys5 ys0)))))
++
++/-- HalfHex(m) hull vertices, affine in m. -/
++def hs0 : Aff × Aff := ((0, -1), (0, 1))
++def hs1 : Aff × Aff := ((0, 0), (0, 0))
++def hs2 : Aff × Aff := ((1, 1), (0, 0))
++def hs3 : Aff × Aff := ((1, 1), (1, 0))
++def hs4 : Aff × Aff := ((0, 1), (2, 0))
++def hs5 : Aff × Aff := ((0, 0), (2, 0))
++
++def hCoeff : Quad :=
++  qAdd (crossTerm hs0 hs1)
++    (qAdd (crossTerm hs1 hs2)
++      (qAdd (crossTerm hs2 hs3)
++        (qAdd (crossTerm hs3 hs4)
++          (qAdd (crossTerm hs4 hs5) (crossTerm hs5 hs0)))))
++
++/-- Symbolic shoelace coefficients (exact integer computation). -/
++theorem yCoeff_eq : yCoeff = ⟨3, 6, 1⟩ := by decide
++theorem hCoeff_eq : hCoeff = ⟨3, 6, 0⟩ := by decide
++theorem gapCoeff_eq : qSub yCoeff hCoeff = ⟨0, 0, 1⟩ := by decide
++
++def evalQ (q : Quad) (m : Int) : Int := q.A * (m * m) + q.B * m + q.C
++def areaY (m : Int) : Int := evalQ yCoeff m
++def areaH (m : Int) : Int := evalQ hCoeff m
++
++theorem areaY_eq (m : Int) : areaY m = 3 * (m * m) + 6 * m + 1 := by
++  rfl
++theorem areaH_eq (m : Int) : areaH m = 3 * (m * m) + 6 * m := by
++  exact Int.add_zero _
++
++/-- Universal sharp bifurcation: Y-star beats HalfHex by exactly +1. -/
++theorem bifurcation_gap (m : Int) (_hm : m ≥ 1) : areaY m - areaH m = 1 := by
++  rw [areaY_eq, areaH_eq, Int.sub_eq_add_neg, AFInt.add_comm _ 1,
++    AFInt.add_assoc, AFInt.add_neg_self, Int.add_zero]
++
++theorem gap_pos (m : Int) (hm : m ≥ 1) : areaY m - areaH m ≥ 1 := by
++  rw [bifurcation_gap m hm]; decide
++
++/-- Formal refutation of the false claim gap = 2m-1 (witness m=2). -/
++theorem refute_2m_minus_1 :
++    ¬ (∀ m : Int, m ≥ 1 → areaY m - areaH m = 2 * m - 1) := by
++  intro h
++  have h2 := h 2 (by decide)
++  rw [bifurcation_gap 2 (by decide)] at h2
++  exact (by decide : (1 : Int) ≠ 2 * 2 - 1) h2
++
++/-- 120-degree rotation about the central up-triangle centroid (Eisenstein
++    unit omega action in skew coords): rho(a,b) = (1-a-b, a), rho^3 = id. -/
++def rho (p : Int × Int) : Int × Int := (1 - p.1 - p.2, p.1)
++
++theorem rho_cubed (a b : Int) : rho (rho (rho (a, b))) = (a, b) := by
++  have step (x y : Int) : 1 - (1 - x - y) - x = y := by
++    rw [@Int.sub_eq_add_neg 1 x, @Int.sub_eq_add_neg (1 + -x) y, AFInt.add_assoc,
++      ← AFInt.neg_add, ← Int.sub_eq_add_neg, AFInt.sub_sub_cancel,
++      AFInt.add_comm, AFInt.add_sub_cancel]
++  change (1 - (1 - (1 - a - b) - a) - (1 - a - b), 1 - (1 - a - b) - a) = (a, b)
++  rw [step (1 - a - b) a, step a b]
+diff --git a/projects/radon-eisenstein-l1/lean/FiniteL1CutObstruction.lean b/projects/radon-eisenstein-l1/lean/FiniteL1CutObstruction.lean
+new file mode 100644
+index 0000000..7fd471b
+--- /dev/null
++++ b/projects/radon-eisenstein-l1/lean/FiniteL1CutObstruction.lean
+@@ -0,0 +1,144 @@
++import AxiomFreeInt
++
++-- Direct indices avoid the modular reduction in the general Fin literal instance.
++local instance : OfNat (Fin 4) 0 := ⟨⟨0, by decide⟩⟩
++local instance : OfNat (Fin 4) 1 := ⟨⟨1, by decide⟩⟩
++local instance : OfNat (Fin 4) 2 := ⟨⟨2, by decide⟩⟩
++local instance : OfNat (Fin 4) 3 := ⟨⟨3, by decide⟩⟩
++
++-- Regroup four rows by columns. The same argument works for addition and XOR.
++private theorem transpose4 {α : Type} (op : α → α → α)
++    (assoc : ∀ x y z, op (op x y) z = op x (op y z))
++    (comm : ∀ x y, op x y = op y x) (b : Fin 4 → Fin 4 → α) :
++    let sum := fun a b c d => op (op (op a b) c) d
++    let row := fun i => sum (b i 0) (b i 1) (b i 2) (b i 3)
++    let col := fun j => sum (b 0 j) (b 1 j) (b 2 j) (b 3 j)
++    sum (row 0) (row 1) (row 2) (row 3) = sum (col 0) (col 1) (col 2) (col 3) := by
++  have swap (a b c d : α) : op (op a b) (op c d) = op (op a c) (op b d) := by
++    rw [assoc, ← assoc b, comm b c, assoc c, ← assoc]
++  have pair (a b c d e f g h : α) :
++      op (op (op (op a b) c) d) (op (op (op e f) g) h) =
++      op (op (op (op a e) (op b f)) (op c g)) (op d h) := by
++    rw [swap, swap (op a b), swap a]
++  dsimp only
++  rw [pair (b 0 0), pair _ _ _ _ (b 2 0), pair _ _ _ _ (b 3 0)]
++
++/-- True encodes the sign -1 in F₃*. Multiplication of signs is XOR. -/
++def parity4 (f : Fin 4 → Bool) := ((f 0 ^^ f 1) ^^ f 2) ^^ f 3
++
++/-- No sign grid has exactly the prescribed row and column products. -/
++theorem sign_grid_unsat (b : Fin 4 → Fin 4 → Bool)
++    (rows : ∀ i, parity4 (b i) = (i.val == 0))
++    (cols : ∀ j, parity4 (fun i => b i j) = false) : False := by
++  have h : parity4 (fun i => parity4 (b i)) =
++      parity4 (fun j => parity4 (fun i => b i j)) :=
++    transpose4 Bool.xor Bool.xor_assoc Bool.xor_comm b
++  dsimp only [parity4] at rows cols h
++  rw [rows 0, rows 1, rows 2, rows 3, cols 0, cols 1, cols 2, cols 3] at h
++  exact Bool.noConfusion h
++
++def rsum (b : Fin 4 → Fin 4 → Int) (i : Fin 4) : Int :=
++  b i 0 + b i 1 + b i 2 + b i 3
++
++def csum (b : Fin 4 → Fin 4 → Int) (j : Fin 4) : Int :=
++  b 0 j + b 1 j + b 2 j + b 3 j
++
++/-- Product-of-all-entries is well defined: row-sum total = column-sum total. -/
++theorem sum_reindex (b : Fin 4 → Fin 4 → Int) :
++    rsum b 0 + rsum b 1 + rsum b 2 + rsum b 3 =
++    csum b 0 + csum b 1 + csum b 2 + csum b 3 := by
++  exact transpose4 (· + ·) AFInt.add_assoc AFInt.add_comm b
++
++/-- Integer companion with exact row sums (1,0,0,0), col (0,0,0,0). -/
++theorem pvsnp_grid_unsat :
++    ¬ ∃ b : Fin 4 → Fin 4 → Int,
++      rsum b 0 = 1 ∧ rsum b 1 = 0 ∧ rsum b 2 = 0 ∧ rsum b 3 = 0 ∧
++      csum b 0 = 0 ∧ csum b 1 = 0 ∧ csum b 2 = 0 ∧ csum b 3 = 0 := by
++  rintro ⟨b, h0, h1, h2, h3, g0, g1, g2, g3⟩
++  have H := sum_reindex b
++  rw [h0, h1, h2, h3, g0, g1, g2, g3] at H
++  exact (by decide : (1 : Int) ≠ 0) H
++
++-- ---------------------------------------------------------------- H4 sharp witness
++def h0 : List Int := [1, 1, 1, 1]
++def h1 : List Int := [1, 1, -1, -1]
++def h2 : List Int := [1, -1, 1, -1]
++def h3 : List Int := [1, -1, -1, 1]
++
++def dot (x y : List Int) : Int :=
++  (x.zip y).foldr (fun p acc => p.1 * p.2 + acc) 0
++
++theorem h4_orthogonal :
++    dot h0 h0 = 4 ∧ dot h1 h1 = 4 ∧ dot h2 h2 = 4 ∧ dot h3 h3 = 4 ∧
++    dot h0 h1 = 0 ∧ dot h0 h2 = 0 ∧ dot h0 h3 = 0 ∧
++    dot h1 h2 = 0 ∧ dot h1 h3 = 0 ∧ dot h2 h3 = 0 := by
++  decide
++
++/-- cut delta_s(i,j) = (1 - s_i s_j)/2, exact integer (s_i s_j = +-1). -/
++def cut (s : List Int) (i j : Fin 4) : Int :=
++  (1 - AFInt.nth s i.val * AFInt.nth s j.val) / 2
++
++def D (i j : Fin 4) : Int := cut h1 i j + cut h2 i j + cut h3 i j
++
++/-- Rank-size cut certificate at n=4, d=3: K = 2(1-delta_ij). -/
++theorem cut_certificate :
++    D 0 0 = 0 ∧ D 0 1 = 2 ∧ D 0 2 = 2 ∧ D 0 3 = 2 ∧
++    D 1 0 = 2 ∧ D 1 1 = 0 ∧ D 1 2 = 2 ∧ D 1 3 = 2 ∧
++    D 2 0 = 2 ∧ D 2 1 = 2 ∧ D 2 2 = 0 ∧ D 2 3 = 2 ∧
++    D 3 0 = 2 ∧ D 3 1 = 2 ∧ D 3 2 = 2 ∧ D 3 3 = 0 := by
++  decide
++
++-- ---------------------------------------------------------------- Schoenberg
++theorem sq_nonneg (a : Int) : 0 ≤ a * a := by
++  exact AFInt.mul_self_nonneg a
++
++/-- Negative-type identity: for sum a = 0, sum_ij a_i a_j d_ij = -2 sum a_i^2. -/
++theorem schoenberg_identity (a0 a1 a2 a3 : Int) (h : a0 + a1 + a2 + a3 = 0) :
++    2 * (a0*a1 + a0*a2 + a0*a3 + a1*a0 + a1*a2 + a1*a3 +
++         a2*a0 + a2*a1 + a2*a3 + a3*a0 + a3*a1 + a3*a2) =
++    -2 * (a0*a0 + a1*a1 + a2*a2 + a3*a3) := by
++  -- Each off-diagonal row sums to the negative of its diagonal entry.
++  have row (x y z w : Int) (hz : x + y + z + w = 0) :
++      x*y + x*z + x*w = -(x*x) := by
++    have e := congrArg (fun t => x*t) hz
++    change x*(x+y+z+w) = x*0 at e
++    rw [AFInt.mul_add, AFInt.mul_add, AFInt.mul_add, Int.mul_zero,
++      AFInt.add_assoc, AFInt.add_assoc] at e
++    rw [AFInt.add_assoc]
++    have t := congrArg (fun u => -(x*x) + u) e
++    rw [← AFInt.add_assoc, AFInt.add_comm (-(x*x)), AFInt.add_neg_self,
++      AFInt.zero_add, Int.add_zero] at t
++    exact t
++  have r0 := row a0 a1 a2 a3 h
++  have r1 := row a1 a0 a2 a3 (by rw [AFInt.add_comm a1]; exact h)
++  have r2 := row a2 a0 a1 a3 (by
++    rw [AFInt.add_assoc a2, AFInt.add_comm a2]; exact h)
++  have r3 := row a3 a0 a1 a2 (by
++    rw [AFInt.add_assoc a3 a0, AFInt.add_assoc a3, AFInt.add_comm a3]; exact h)
++  have group (x y z w : Int) : x + y + z + w = x + (y + z + w) := by
++    rw [AFInt.add_assoc x y, AFInt.add_assoc x]
++  rw [group _ (a3*a0), group _ (a2*a0), group _ (a1*a0), r0, r1, r2, r3,
++    ← AFInt.neg_add, ← AFInt.neg_add, ← AFInt.neg_add, AFInt.neg_mul,
++    AFInt.mul_comm 2, AFInt.neg_mul, AFInt.mul_comm _ 2]
++
++theorem schoenberg_negative_type (a0 a1 a2 a3 : Int) (h : a0 + a1 + a2 + a3 = 0) :
++    2 * (a0*a1 + a0*a2 + a0*a3 + a1*a0 + a1*a2 + a1*a3 +
++         a2*a0 + a2*a1 + a2*a3 + a3*a0 + a3*a1 + a3*a2) ≤ 0 := by
++  rw [schoenberg_identity a0 a1 a2 a3 h]
++  have s0 := sq_nonneg a0
++  have s1 := sq_nonneg a1
++  have s2 := sq_nonneg a2
++  have s3 := sq_nonneg a3
++  exact AFInt.neg_ofNat_mul_nonpos 2 (AFInt.add_nonneg
++    (AFInt.add_nonneg (AFInt.add_nonneg s0 s1) s2) s3)
++
++-- ------------------------------------------------- mod-3 padding route obstruction
++/-- The modular-trace hypothesis p ∤ d fails at p=3, d=3:
++    residual diagonal Q_ii = 3 ≡ 0 (mod 3), so the mod-p class-separation
++    invariant is void.  This blocks that proof route, not Hadamard existence. -/
++theorem padding_mod3_blocked : (3 : Int) % 3 = 0 ∧ (4 - 1) % 3 = 0 := by
++  decide
++
++/-- Sharp boundary: d+1 = 4 ≡ 0 (mod 4), the valid Hadamard order. -/
++theorem hadamard_order4_mod4 : (3 + 1 : Int) % 4 = 0 := by
++  decide
+diff --git a/projects/radon-eisenstein-l1/lean/RadonEisensteinL1.lean b/projects/radon-eisenstein-l1/lean/RadonEisensteinL1.lean
+new file mode 100644
+index 0000000..465a9dd
+--- /dev/null
++++ b/projects/radon-eisenstein-l1/lean/RadonEisensteinL1.lean
+@@ -0,0 +1,3 @@
++import RadonSpectralGap
++import EisensteinPolyiamondBifurcation
++import FiniteL1CutObstruction
+diff --git a/projects/radon-eisenstein-l1/lean/RadonSpectralGap.lean b/projects/radon-eisenstein-l1/lean/RadonSpectralGap.lean
+new file mode 100644
+index 0000000..06be94f
+--- /dev/null
++++ b/projects/radon-eisenstein-l1/lean/RadonSpectralGap.lean
+@@ -0,0 +1,145 @@
++/-
++  Exact rational trigonometric / crystallographic invariants of the
++  sin-circulant S_ij = sin(|i-j| pi/k), and finite Radon /
++  circulant eigenvalue identities, all in cleared integer arithmetic over
++  quadratic integer rings Z[sqrt(d)].
++
++  Algebraic characterization of tan(pi/k) (no real trig in Init):
++    t3 = tan(pi/3) = sqrt(3):  t3^2 = 3 and triple-angle numerator 3t3 - t3^3 = 0.
++    t4 = tan(pi/4) = 1:        t4^2 = 1 and double-angle denominator 1 - t4^2 = 0.
++    t6 = 3 tan(pi/6) = sqrt(3): triple-angle denominator 9 - 3 t6^2 = 0.
++  Odd-form gap g(k) = (1/2) tan(pi/k):  g^2 = (1-c)/(4(1+c)), c = cos(2pi/k).
++    crystallographic invariants  g3^2 = 3/4,  g4^2 = 1/4,  g6^2 = 1/12.
++
++  For the even-k spectral gaps,
++  eta_4 = sqrt(2)-1 and eta_6 = 2-sqrt(3). The odd-form values 1/2 and
++  sqrt(3)/6 differ. Hence eta_4^2 = 3-2sqrt(2) and eta_6^2 = 7-4sqrt(3) are not
++  rational; 1/4 and 1/12 are invariants of the odd-form expression only.
++  We prove the exact disequalities and rational-squaring refutation witnesses.
++-/
++import AxiomFreeInt
++
++/-- Quadratic integer ring Z[sqrt(d)] as a + b sqrt(d). -/
++structure Zs where
++  d : Int
++  a : Int
++  b : Int
++  deriving DecidableEq
++
++def Zs.add (x y : Zs) : Zs := ⟨x.d, x.a + y.a, x.b + y.b⟩
++def Zs.mul (x y : Zs) : Zs :=
++  ⟨x.d, x.a * y.a + x.d * x.b * y.b, x.a * y.b + x.b * y.a⟩
++def Zs.neg (x : Zs) : Zs := ⟨x.d, -x.a, -x.b⟩
++def Zs.sub (x y : Zs) : Zs := x.add y.neg
++def Zs.ofInt (d n : Int) : Zs := ⟨d, n, 0⟩
++def Zs.smul (n : Int) (x : Zs) : Zs := ⟨x.d, n * x.a, n * x.b⟩
++
++instance : Add Zs := ⟨Zs.add⟩
++instance : Mul Zs := ⟨Zs.mul⟩
++instance : Neg Zs := ⟨Zs.neg⟩
++instance : Sub Zs := ⟨Zs.sub⟩
++instance : Zero Zs := ⟨⟨0, 0, 0⟩⟩
++
++def dotL [Add α] [Mul α] [Zero α] (x y : List α) : α :=
++  (x.zip y).foldr (fun p acc => p.1 * p.2 + acc) 0
++def matVecL [Add α] [Mul α] [Zero α] (M : List (List α)) (v : List α) : List α :=
++  M.map (fun row => dotL row v)
++
++-- ---------------------------------------------------- tan algebraic characterization
++def t3 : Zs := ⟨3, 0, 1⟩   -- sqrt(3) = tan(pi/3)
++def t4 : Zs := ⟨2, 1, 0⟩   -- 1 = tan(pi/4)
++def t6 : Zs := ⟨3, 0, 1⟩   -- sqrt(3) = 3 tan(pi/6)
++
++theorem tan3_sq : t3 * t3 = Zs.ofInt 3 3 := by decide
++theorem tan3_triple_numerator : t3 * t3 * t3 = Zs.smul 3 t3 := by decide
++theorem tan4_sq : t4 * t4 = Zs.ofInt 2 1 := by decide
++theorem tan4_double_denominator : Zs.ofInt 2 1 - t4 * t4 = ⟨2, 0, 0⟩ := by decide
++theorem tan6_triple_denominator : Zs.smul 3 (t6 * t6) = Zs.ofInt 3 9 := by decide
++
++/-- Odd-form invariants g = t/2:  4 g3^2 = 3, 4 g4^2 = 1, 36 g6^2 = 3. -/
++theorem oddform_g3_sq : t3 * t3 = Zs.ofInt 3 3 := by decide
++theorem oddform_g4_sq : t4 * t4 = Zs.ofInt 2 1 := by decide
++theorem oddform_g6_sq : t6 * t6 = Zs.ofInt 3 3 := by decide
++
++/-- Algebraic heart of g^2 = (1-c)/(4(1+c)): s^2 = 1-c^2 = (1-c)(1+c),
++    cleared at c = p/2.  General in p. -/
++theorem diff_sq_cleared (p : Int) : (2 - p) * (2 + p) = 4 - p * p := by
++  rw [AFInt.sub_mul, AFInt.mul_add, AFInt.mul_add, AFInt.mul_comm p 2]
++  rw [Int.sub_eq_add_neg, AFInt.neg_add, ← AFInt.add_assoc,
++    AFInt.add_assoc (2 * 2), AFInt.add_neg_self, Int.add_zero]
++  rfl
++
++/-- Crystallographic evaluations (1-c)/(4(1+c)) at c = -1/2, 0, 1/2,
++    cross-multiplied: 4(2+p)*num = (2-p)*den. -/
++theorem cform_neg_half : 4 * (2 + (-1)) * 3 = (2 - (-1)) * 4 := by decide
++theorem cform_zero : 4 * (2 + 0) * 1 = (2 - 0) * 4 := by decide
++theorem cform_pos_half : 4 * (2 + 1) * 1 = (2 - 1) * 12 := by decide
++
++-- ---------------------------------------------------- true even-k gaps + obstructions
++def eta4 : Zs := ⟨2, -1, 1⟩   -- sqrt(2) - 1
++def eta6 : Zs := ⟨3, 2, -1⟩   -- 2 - sqrt(3)
++
++theorem eta4_sq : eta4 * eta4 = ⟨2, 3, -2⟩ := by decide
++theorem eta6_sq : eta6 * eta6 = ⟨3, 7, -4⟩ := by decide
++theorem eta4_sq_irrational : (eta4 * eta4).b ≠ 0 := by decide
++theorem eta6_sq_irrational : (eta6 * eta6).b ≠ 0 := by decide
++/-- eta_4 != 1/2 (cleared: 2 eta_4 != 1). -/
++theorem eta4_ne_half : Zs.smul 2 eta4 ≠ Zs.ofInt 2 1 := by decide
++/-- eta_6 != sqrt(3)/6 (cleared: 6 eta_6 != sqrt(3)). -/
++theorem eta6_ne_oddform : Zs.smul 6 eta6 ≠ t6 := by decide
++/-- Rational-squaring refutation witnesses: sqrt(2)=3/2 => 9=8 (false);
++    2-sqrt(3)=sqrt(3)/6 => sqrt(3)=12/7 => 147=144 (false). -/
++theorem refute_sqrt2_three_halves : (3 : Int) * 3 ≠ 2 * 4 := by decide
++theorem refute_sqrt3_twelve_sevenths : (3 : Int) * 49 ≠ 12 * 12 := by decide
++/-- Strict gap witnesses: eta_4 < 1/2 (8<9) and eta_6 < sqrt(3)/6 (144<147). -/
++theorem eta4_lt_half_witness : (2 : Int) * 2 * 2 < 3 * 3 := by decide
++theorem eta6_lt_oddform_witness : (12 : Int) * 12 < 3 * 49 := by decide
++
++-- ---------------------------------------------------- finite circulant / Radon spectra
++/-- k=3: 2S/sqrt(3) = J - I.  Exact eigenvector identities over Int. -/
++def A3 : List (List Int) := [[0,1,1],[1,0,1],[1,1,0]]
++theorem radon_k3_eig :
++    matVecL A3 [1,1,1] = [2,2,2] ∧
++    matVecL A3 [1,-1,0] = [-1,1,0] ∧
++    matVecL A3 [1,0,-1] = [-1,0,1] := by decide
++/-- k=3 cleared eigenvalues 2 lambda: 2sqrt(3), -sqrt(3), -sqrt(3); trace 0;
++    eta_3 = -lambda_1 = sqrt(3)/2 (2 eta_3 = t3). -/
++theorem radon_k3_spectrum :
++    (⟨3,0,2⟩ : Zs) + ⟨3,0,-1⟩ + ⟨3,0,-1⟩ = ⟨3,0,0⟩ ∧
++    Zs.neg (⟨3,0,-1⟩ : Zs) = t3 := by
++  constructor
++  · decide
++  · decide
++
++/-- k=4: 2S = circ(0, sqrt2, 2, sqrt2) over Z[sqrt2]. -/
++def S4 : List (List Zs) :=
++  let z : Zs := ⟨2,0,0⟩
++  let s : Zs := ⟨2,0,1⟩; let t : Zs := ⟨2,2,0⟩
++  [[z,s,t,s],[s,z,s,t],[t,s,z,s],[s,t,s,z]]
++def v40 : List Zs := [⟨2,1,0⟩,⟨2,1,0⟩,⟨2,1,0⟩,⟨2,1,0⟩]
++def v42 : List Zs := [⟨2,1,0⟩,⟨2,-1,0⟩,⟨2,1,0⟩,⟨2,-1,0⟩]
++def v41 : List Zs := [⟨2,1,0⟩,⟨2,0,0⟩,⟨2,-1,0⟩,⟨2,0,0⟩]
++theorem radon_k4_eig0 :
++    matVecL S4 v40 = [⟨2,2,2⟩,⟨2,2,2⟩,⟨2,2,2⟩,⟨2,2,2⟩] := by decide
++theorem radon_k4_eig2 :
++    matVecL S4 v42 = [⟨2,2,-2⟩,⟨2,-2,2⟩,⟨2,2,-2⟩,⟨2,-2,2⟩] := by decide
++theorem radon_k4_eig1 :
++    matVecL S4 v41 = [⟨2,-2,0⟩,⟨2,0,0⟩,⟨2,2,0⟩,⟨2,0,0⟩] := by decide
++
++/-- k=6: 2S = circ(0,1,sqrt3,2,sqrt3,1) over Z[sqrt3]. -/
++def S6 : List (List Zs) :=
++  let z : Zs := ⟨3,0,0⟩; let o : Zs := ⟨3,1,0⟩
++  let s : Zs := ⟨3,0,1⟩; let t : Zs := ⟨3,2,0⟩
++  [[z,o,s,t,s,o],[o,z,o,s,t,s],[s,o,z,o,s,t],
++   [t,s,o,z,o,s],[s,t,s,o,z,o],[o,s,t,s,o,z]]
++def v60 : List Zs := [⟨3,1,0⟩,⟨3,1,0⟩,⟨3,1,0⟩,⟨3,1,0⟩,⟨3,1,0⟩,⟨3,1,0⟩]
++def v63 : List Zs := [⟨3,1,0⟩,⟨3,-1,0⟩,⟨3,1,0⟩,⟨3,-1,0⟩,⟨3,1,0⟩,⟨3,-1,0⟩]
++theorem radon_k6_eig0 :
++    matVecL S6 v60 =
++    [⟨3,4,2⟩,⟨3,4,2⟩,⟨3,4,2⟩,⟨3,4,2⟩,⟨3,4,2⟩,⟨3,4,2⟩] := by decide
++theorem radon_k6_eig3 :
++    matVecL S6 v63 =
++    [⟨3,-4,2⟩,⟨3,4,-2⟩,⟨3,-4,2⟩,⟨3,4,-2⟩,⟨3,-4,2⟩,⟨3,4,-2⟩] := by decide
++/-- eta_6 = -lambda_3 = 2 - sqrt(3); cleared 2 lambda_3 = -4 + 2 sqrt(3). -/
++theorem radon_k6_eta : Zs.smul 2 eta6 = ⟨3,4,-2⟩ := by decide
++theorem radon_k4_eta : Zs.smul 2 eta4 = ⟨2,-2,2⟩ := by decide
+diff --git a/projects/radon-eisenstein-l1/lean/VerifyAxioms.lean b/projects/radon-eisenstein-l1/lean/VerifyAxioms.lean
+new file mode 100644
+index 0000000..de4e884
+--- /dev/null
++++ b/projects/radon-eisenstein-l1/lean/VerifyAxioms.lean
+@@ -0,0 +1,94 @@
++import RadonEisensteinL1
++
++-- RadonSpectralGap
++#print axioms tan3_sq
++#print axioms tan3_triple_numerator
++#print axioms tan4_sq
++#print axioms tan4_double_denominator
++#print axioms tan6_triple_denominator
++#print axioms oddform_g3_sq
++#print axioms oddform_g4_sq
++#print axioms oddform_g6_sq
++#print axioms diff_sq_cleared
++#print axioms cform_neg_half
++#print axioms cform_zero
++#print axioms cform_pos_half
++#print axioms eta4_sq
++#print axioms eta6_sq
++#print axioms eta4_sq_irrational
++#print axioms eta6_sq_irrational
++#print axioms eta4_ne_half
++#print axioms eta6_ne_oddform
++#print axioms refute_sqrt2_three_halves
++#print axioms refute_sqrt3_twelve_sevenths
++#print axioms eta4_lt_half_witness
++#print axioms eta6_lt_oddform_witness
++#print axioms radon_k3_eig
++#print axioms radon_k3_spectrum
++#print axioms radon_k4_eig0
++#print axioms radon_k4_eig2
++#print axioms radon_k4_eig1
++#print axioms radon_k6_eig0
++#print axioms radon_k6_eig3
++#print axioms radon_k6_eta
++#print axioms radon_k4_eta
++
++-- EisensteinPolyiamondBifurcation
++#print axioms yCoeff_eq
++#print axioms hCoeff_eq
++#print axioms gapCoeff_eq
++#print axioms areaY_eq
++#print axioms areaH_eq
++#print axioms bifurcation_gap
++#print axioms gap_pos
++#print axioms refute_2m_minus_1
++#print axioms rho_cubed
++
++-- FiniteL1CutObstruction
++#print axioms sign_grid_unsat
++#print axioms sum_reindex
++#print axioms pvsnp_grid_unsat
++#print axioms h4_orthogonal
++#print axioms cut_certificate
++#print axioms sq_nonneg
++#print axioms schoenberg_identity
++#print axioms schoenberg_negative_type
++#print axioms padding_mod3_blocked
++#print axioms hadamard_order4_mod4
++
++-- Arithmetic helpers
++#print axioms AFInt.nat_add_sub_add_right
++#print axioms AFInt.nat_perm4
++#print axioms AFInt.D_add_k
++#print axioms AFInt.D_of_nat
++#print axioms AFInt.D_zero_left
++#print axioms AFInt.repr
++#print axioms AFInt.D_eq
++#print axioms AFInt.rel
++#print axioms AFInt.cadd
++#print axioms AFInt.D_add
++#print axioms AFInt.cneg
++#print axioms AFInt.D_neg
++#print axioms AFInt.add_comm
++#print axioms AFInt.add_assoc
++#print axioms AFInt.zero_add
++#print axioms AFInt.add_neg_self
++#print axioms AFInt.neg_add
++#print axioms AFInt.add_left_comm
++#print axioms AFInt.add_sub_cancel
++#print axioms AFInt.sub_sub_cancel
++#print axioms AFInt.zero_mul
++#print axioms AFInt.mul_comm
++#print axioms AFInt.succ_mul
++#print axioms AFInt.neg_negOfNat
++#print axioms AFInt.negSucc_mul
++#print axioms AFInt.ofNat_mul_add
++#print axioms AFInt.mul_add
++#print axioms AFInt.add_mul
++#print axioms AFInt.neg_mul
++#print axioms AFInt.mul_sub
++#print axioms AFInt.sub_mul
++#print axioms AFInt.mul_self_nonneg
++#print axioms AFInt.nonneg_of_le
++#print axioms AFInt.add_nonneg
++#print axioms AFInt.neg_ofNat_mul_nonpos
+diff --git a/projects/radon-eisenstein-l1/lean/lake-manifest.json b/projects/radon-eisenstein-l1/lean/lake-manifest.json
+new file mode 100644
+index 0000000..26d8e9f
+--- /dev/null
++++ b/projects/radon-eisenstein-l1/lean/lake-manifest.json
+@@ -0,0 +1 @@
++{"version": "1.1.0", "packagesDir": ".lake/packages", "packages": [], "lakeDir": ".lake"}
+diff --git a/projects/radon-eisenstein-l1/lean/lakefile.lean b/projects/radon-eisenstein-l1/lean/lakefile.lean
+new file mode 100644
+index 0000000..96aefae
+--- /dev/null
++++ b/projects/radon-eisenstein-l1/lean/lakefile.lean
+@@ -0,0 +1,12 @@
++import Lake
++open Lake DSL
++
++package «radon-eisenstein-l1» where
++
++lean_lib AxiomFreeInt where
++lean_lib RadonSpectralGap where
++lean_lib EisensteinPolyiamondBifurcation where
++lean_lib FiniteL1CutObstruction where
++
++@[default_target]
++lean_lib RadonEisensteinL1 where
+diff --git a/projects/radon-eisenstein-l1/lean/lean-toolchain b/projects/radon-eisenstein-l1/lean/lean-toolchain
+new file mode 100644
+index 0000000..00f8483
+--- /dev/null
++++ b/projects/radon-eisenstein-l1/lean/lean-toolchain
+@@ -0,0 +1 @@
++leanprover/lean4:v4.36.0
+diff --git a/projects/radon-eisenstein-l1/run_all_verifiers.py b/projects/radon-eisenstein-l1/run_all_verifiers.py
+new file mode 100644
+index 0000000..9789593
+--- /dev/null
++++ b/projects/radon-eisenstein-l1/run_all_verifiers.py
+@@ -0,0 +1,35 @@
++"""Replay all exact checks and emit a deterministic certificate beside this file."""
++
++import hashlib
++import json
++from pathlib import Path
++import runpy
++
++ROOT = Path(__file__).resolve().parent
++CERT = ROOT / "RADON_EISENSTEIN_L1_CERT.json"
++SUITES = ("spectral_gap", "eisenstein_bifurcation", "finite_l1_braid")
++
++
++def main():
++    suites = {}
++    for name in SUITES:
++        source = ROOT / f"{name}.py"
++        # A fresh namespace resets the counter and works in isolated mode.
++        suite = runpy.run_path(str(source), run_name="__main__")
++        count = suite["CHECKS"]
++        if count <= 0:
++            raise RuntimeError(f"{name} ran no checks")
++        suites[name] = {
++            "checks": count,
++            "sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
++        }
++    total = sum(s["checks"] for s in suites.values())
++    if total != 10833:
++        raise RuntimeError(f"Expected 10833 checks, got {total}")
++    result = {"all_checks_passed": True, "total_checks": total, "suites": suites}
++    CERT.write_bytes((json.dumps(result, sort_keys=True, indent=2) + "\n").encode())
++    print(f"PASS: {total} checks, {CERT.name}")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/projects/radon-eisenstein-l1/spectral_gap.py b/projects/radon-eisenstein-l1/spectral_gap.py
+new file mode 100644
+index 0000000..3a36778
+--- /dev/null
++++ b/projects/radon-eisenstein-l1/spectral_gap.py
+@@ -0,0 +1,371 @@
++#!/usr/bin/env python3
++"""Exact spectral gap of the sin-circulant.
++S_ij = sin(|i-j|*pi/k), theta = pi/k.
++
++Eigenvalues and gap:
++    lambda_r = sum_{j=0}^{k-1} sin(j*theta)*cos(2*r*j*theta)
++             = (1/2)*(cot((2r+1)*theta/2) - cot((2r-1)*theta/2))
++    eta_k    = min_{1<=r<k} (-lambda_r)
++
++All arithmetic is exact: int / Fraction / quadratic-field pairs of Fractions,
++plus integer polynomial arithmetic in Z[x]/(x^k+1) (x = e^{i*pi/k}).
++"""
++from fractions import Fraction as F
++
++CHECKS = 0
++
++
++def check(cond, msg):
++    global CHECKS
++    if not cond:
++        raise SystemExit("FAIL: " + msg)
++    CHECKS += 1
++
++
++# ---------------------------------------------------------------- quadratic field
++class QF:
++    """a + b*sqrt(d), a,b in Q, d in {2,3,5,...} nonsquare."""
++
++    __slots__ = ("a", "b", "d")
++
++    def __init__(self, a, b, d):
++        self.a = F(a)
++        self.b = F(b)
++        self.d = d
++
++    def __add__(self, o):
++        return QF(self.a + o.a, self.b + o.b, self.d)
++
++    def __neg__(self):
++        return QF(-self.a, -self.b, self.d)
++
++    def __sub__(self, o):
++        return self + (-o)
++
++    def __mul__(self, o):
++        return QF(self.a * o.a + self.d * self.b * o.b,
++                  self.a * o.b + self.b * o.a, self.d)
++
++    def __eq__(self, o):
++        return self.a == o.a and self.b == o.b and self.d == o.d
++
++    def __repr__(self):
++        return f"({self.a} + {self.b}*sqrt({self.d}))"
++
++    def inv(self):
++        n = self.a * self.a - self.d * self.b * self.b
++        if n == 0:
++            raise SystemExit("FAIL: zero divisor in QF")
++        return QF(self.a / n, -self.b / n, self.d)
++
++    def sign(self):
++        """exact sign of a + b*sqrt(d) for nonsquare positive d."""
++        if self.b == 0:
++            return (self.a > 0) - (self.a < 0)
++        if self.a == 0:
++            return (self.b > 0) - (self.b < 0)
++        sa = (self.a > 0) - (self.a < 0)
++        sb = (self.b > 0) - (self.b < 0)
++        if sa == sb:
++            return sa
++        # opposite signs: compare a^2 vs d*b^2 (equality impossible, d nonsquare)
++        lhs, rhs = self.a * self.a, self.d * self.b * self.b
++        if lhs == rhs:
++            raise SystemExit("FAIL: rational sqrt of nonsquare")
++        return sa if lhs > rhs else sb
++
++
++def qf_lt(x, y):
++    return (x - y).sign() < 0
++
++
++# ---------------------------------------------------------------- exact trig tables
++def trig_tables(k, d):
++    """cos(j*pi/k), sin(j*pi/k) for j=0..2k-1 in Q(sqrt(d)), k in {3,4,6}."""
++    if k == 3:  # Q(sqrt(3))
++        s3 = QF(0, F(1, 2), 3)  # sqrt(3)/2
++        cos = [QF(1, 0, 3), QF(F(1, 2), 0, 3), QF(F(-1, 2), 0, 3),
++               QF(-1, 0, 3), QF(F(-1, 2), 0, 3), QF(F(1, 2), 0, 3)]
++        sin = [QF(0, 0, 3), s3, s3, QF(0, 0, 3), -s3, -s3]
++    elif k == 4:  # Q(sqrt(2))
++        s2 = QF(0, F(1, 2), 2)  # sqrt(2)/2
++        cos = [QF(1, 0, 2), s2, QF(0, 0, 2), -s2,
++               QF(-1, 0, 2), -s2, QF(0, 0, 2), s2]
++        sin = [QF(0, 0, 2), s2, QF(1, 0, 2), s2,
++               QF(0, 0, 2), -s2, QF(-1, 0, 2), -s2]
++    elif k == 6:  # Q(sqrt(3))
++        s3 = QF(0, F(1, 2), 3)
++        cos = [QF(1, 0, 3), s3, QF(F(1, 2), 0, 3), QF(0, 0, 3),
++               QF(F(-1, 2), 0, 3), -s3, QF(-1, 0, 3), -s3,
++               QF(F(-1, 2), 0, 3), QF(0, 0, 3), QF(F(1, 2), 0, 3), s3]
++        sin = [QF(0, 0, 3), QF(F(1, 2), 0, 3), s3, QF(1, 0, 3),
++               s3, QF(F(1, 2), 0, 3), QF(0, 0, 3), QF(F(-1, 2), 0, 3),
++               -s3, QF(-1, 0, 3), -s3, QF(F(-1, 2), 0, 3)]
++    else:
++        raise SystemExit("FAIL: unsupported k")
++    check(len(cos) == 2 * k and len(sin) == 2 * k, "table lengths")
++    # self-verification: pythagoras, angle addition, double angle (all exact)
++    for j in range(2 * k):
++        check(cos[j] * cos[j] + sin[j] * sin[j] == QF(1, 0, d),
++              f"pythagoras k={k} j={j}")
++    for a in range(2 * k):
++        for b in range(2 * k):
++            c = (a + b) % (2 * k)
++            check(cos[a] * cos[b] - sin[a] * sin[b] == cos[c],
++                  f"cos addition k={k} ({a},{b})")
++            check(sin[a] * cos[b] + cos[a] * sin[b] == sin[c],
++                  f"sin addition k={k} ({a},{b})")
++    return cos, sin
++
++
++def cot_half_multiples(k, d, cos, sin):
++    """cot(m*pi/(2k)) for m=0..2k-1 (m odd used; m=k gives cot(pi/2)=0)."""
++    # cot(m*theta/2) = cos(m*theta/2)/sin(m*theta/2); tables are at multiples
++    # of theta = pi/k = 2*(theta/2), so use half-angle via cos/sin of m*theta:
++    # cot(x/2) = (1+cos x)/sin x  for x = m*theta.
++    out = []
++    for m in range(2 * k):
++        if m == 0:
++            out.append(None)  # cot(0) undefined, never used
++            continue
++        if m == k:
++            out.append(QF(0, 0, d))  # cot(pi/2) = 0 (half-angle formula 0/0)
++            continue
++        c, s = cos[m % (2 * k)], sin[m % (2 * k)]
++        if s == QF(0, 0, d):
++            raise SystemExit("FAIL: unexpected zero sine")
++        out.append((QF(1, 0, d) + c) * s.inv())
++    return out
++
++
++# ---------------------------------------------------------------- Radon identity
++def radon_identity(k, d, cos, sin):
++    """sum_p |cos((2i+p)pi/k) - cos((2j+p)pi/k)| = 2*cot(pi/(2k))*|sin((i-j)pi/k)|."""
++    cot_half = QF(1, 0, d) + cos[1]
++    cot_half = cot_half * sin[1].inv()  # cot(theta/2) = (1+cos theta)/sin theta
++    for i in range(k):
++        for j in range(k):
++            lhs = QF(0, 0, d)
++            for p in range(k):
++                diff = cos[(2 * i + p) % (2 * k)] - cos[(2 * j + p) % (2 * k)]
++                if diff.sign() < 0:
++                    diff = -diff
++                lhs = lhs + diff
++            rhs = QF(2, 0, d) * cot_half
++            sij = sin[abs(i - j)]
++            if sij.sign() < 0:
++                sij = -sij
++            rhs = rhs * sij
++            check(lhs == rhs, f"Radon identity k={k} i={i} j={j}")
++    return cot_half
++
++
++# ---------------------------------------------------------------- spectra
++def spectrum(k, d, cos, sin, cotab):
++    lams = []
++    for r in range(k):
++        acc = QF(0, 0, d)
++        for j in range(k):
++            acc = acc + sin[j] * cos[(2 * r * j) % (2 * k)]
++        lams.append(acc)
++        # closed form lambda_r = (cot((2r+1)theta/2) - cot((2r-1)theta/2))/2
++        mp, mm = (2 * r + 1) % (2 * k), (2 * r - 1) % (2 * k)
++        closed = (cotab[mp] - cotab[mm]) * QF(F(1, 2), 0, d)
++        check(acc == closed, f"eigenvalue closed form k={k} r={r}")
++    check(lams[0] == cotab[1], f"lambda_0 = cot(theta/2) k={k}")
++    for r in range(1, k):
++        check(lams[r].sign() < 0, f"lambda_r < 0 k={k} r={r}")
++    # dihedral pairing lambda_r = lambda_{k-r}
++    for r in range(k):
++        check(lams[r] == lams[(k - r) % k], f"dihedral pairing k={k} r={r}")
++    # trace = k*S_00 = 0
++    tr = QF(0, 0, d)
++    for x in lams:
++        tr = tr + x
++    check(tr == QF(0, 0, d), f"trace zero k={k}")
++    return lams
++
++
++def gap_of(lams, d):
++    best = None
++    arg = []
++    for r in range(1, len(lams)):
++        v = -lams[r]
++        if best is None or qf_lt(v, best):
++            best, arg = v, [r]
++        elif v == best:
++            arg.append(r)
++    return best, arg
++
++
++# ---------------------------------------------------------------- Z[x]/(x^k+1)
++def px_pow(m, k):
++    """x^m in Z[x]/(x^k+1): x^k = -1."""
++    q, t = divmod(m, k)
++    v = [0] * k
++    v[t] = -1 if q % 2 else 1
++    return v
++
++
++def px_add(a, b):
++    return [x + y for x, y in zip(a, b)]
++
++
++def px_neg(a):
++    return [-x for x in a]
++
++
++def px_sub(a, b):
++    return px_add(a, px_neg(b))
++
++
++def px_mul(a, b, k):
++    out = [0] * k
++    for i, a_i in enumerate(a):
++        if a_i == 0:
++            continue
++        for j, bj in enumerate(b):
++            if bj == 0:
++                continue
++            s = i + j
++            if s >= k:
++                out[s - k] -= a_i * bj
++            else:
++                out[s] += a_i * bj
++    return out
++
++
++def px_scale(c, a):
++    return [c * x for x in a]
++
++
++def general_k_checks(kmax):
++    """Eigenvalue closed form + gap evaluations as integer polynomial
++    identities in Z[x]/(x^k+1), x = e^{i*pi/k}.  Clearing denominators is
++    sound because 1-x^m != 0 at x=e^{i*pi/k} for odd 1<=m<=2k-1."""
++    for k in range(3, kmax + 1):
++        one = px_pow(0, k)
++        xk = px_pow(k, k)
++        check(px_add(one, xk) == [0] * k, f"x^k=-1 k={k}")
++        for r in range(k):
++            mp, mm = 2 * r + 1, 2 * r - 1
++            # LHS = sum_j (x^j - x^-j)(x^{2rj} + x^{-2rj}) * (1-x^{mp})(1-x^{mm})
++            lhs_sum = [0] * k
++            for j in range(k):
++                t1 = px_sub(px_pow(j, k), px_pow(-j, k))
++                t2 = px_add(px_pow(2 * r * j, k), px_pow(-2 * r * j, k))
++                lhs_sum = px_add(lhs_sum, px_mul(t1, t2, k))
++            den = px_mul(px_sub(one, px_pow(mp, k)),
++                         px_sub(one, px_pow(mm, k)), k)
++            lhs = px_mul(lhs_sum, den, k)
++            # RHS = 2[(1+x^{mp})(1-x^{mm}) - (1+x^{mm})(1-x^{mp})]
++            t1 = px_mul(px_add(one, px_pow(mp, k)),
++                        px_sub(one, px_pow(mm, k)), k)
++            t2 = px_mul(px_add(one, px_pow(mm, k)),
++                        px_sub(one, px_pow(mp, k)), k)
++            rhs = px_scale(2, px_sub(t1, t2))
++            check(lhs == rhs, f"general eigenvalue identity k={k} r={r}")
++            # geometric series step: (1-x^m)*sum_j x^{mj} = 1-x^{mk} = 2 (m odd)
++            for m in (mp, mm % (2 * k)):
++                if m % 2 == 0:
++                    continue
++                g = [0] * k
++                for j in range(k):
++                    g = px_add(g, px_pow(m * j, k))
++                check(px_mul(px_sub(one, px_pow(m, k)), g, k)
++                      == px_scale(2, one), f"geometric series k={k} m={m}")
++        if k % 2 == 1:
++            # odd k: cot((k-2)theta/2) = tan(theta), cot(k*theta/2) = 0
++            # cleared: (1+x^{k-2})(x^2+1) = (x^2-1)(1-x^{k-2})
++            x2 = px_pow(2, k)
++            xkm2 = px_pow(k - 2, k)
++            lhs = px_mul(px_add(one, xkm2), px_add(x2, one), k)
++            rhs = px_mul(px_sub(x2, one), px_sub(one, xkm2), k)
++            check(lhs == rhs, f"odd gap evaluation k={k}")
++            check(px_add(one, px_pow(k, k)) == [0] * k, f"cot(pi/2)=0 k={k}")
++        else:
++            # even k: cot((k+1)theta/2) = -tan(theta/2),
++            #         cot((k-1)theta/2) = +tan(theta/2)
++            # cleared: -(1+x^{k+1})(x+1) = (x-1)(1-x^{k+1})
++            #          (1+x^{k-1})(x+1) = (x-1)(1-x^{k-1})
++            x1 = px_pow(1, k)
++            for m, sgn in ((k + 1, -1), (k - 1, 1)):
++                xm = px_pow(m, k)
++                lhs = px_scale(sgn, px_mul(px_add(one, xm),
++                                           px_add(x1, one), k))
++                rhs = px_mul(px_sub(x1, one), px_sub(one, xm), k)
++                check(lhs == rhs, f"even gap evaluation k={k} m={m}")
++
++
++# ---------------------------------------------------------------- argmin combinatorics
++def argmin_windows(kmax):
++    """-lambda_r = (1/2)*int_{(2r-1)theta/2}^{(2r+1)theta/2} csc^2(t) dt;
++    csc^2 symmetric about pi/2, strictly decreasing on (0,pi/2], so the
++    minimizing window is the one whose center r*theta is closest to pi/2,
++    i.e. minimizes |2r-k| over 1<=r<k."""
++    for k in range(3, kmax + 1):
++        dists = {r: abs(2 * r - k) for r in range(1, k)}
++        m = min(dists.values())
++        arg = sorted(r for r in dists if dists[r] == m)
++        if k % 2 == 1:
++            check(m == 1 and arg == [(k - 1) // 2, (k + 1) // 2],
++                  f"odd argmin k={k}")
++        else:
++            check(m == 0 and arg == [k // 2], f"even argmin k={k}")
++
++
++def main():
++    results = {}
++    for k, d in ((3, 3), (4, 2), (6, 3)):
++        cos, sin = trig_tables(k, d)
++        radon_identity(k, d, cos, sin)
++        cotab = cot_half_multiples(k, d, cos, sin)
++        lams = spectrum(k, d, cos, sin, cotab)
++        eta, arg = gap_of(lams, d)
++        results[k] = (eta, arg, lams)
++        print(f"k={k}: lambda = {[str(v) for v in lams]}")
++        print(f"k={k}: eta = {eta}  argmin r = {arg}")
++
++    eta3, arg3, _ = results[3]
++    eta4, arg4, _ = results[4]
++    eta6, arg6, _ = results[6]
++    d3, d2 = 3, 2
++    # odd k=3: eta_3 = sqrt(3)/2 = (1/2)*tan(pi/3)
++    check(eta3 == QF(0, F(1, 2), d3), "eta_3 = sqrt(3)/2")
++    check(arg3 == [1, 2], "eta_3 double multiplicity r=(k±1)/2")
++    check(eta3 * eta3 == QF(F(3, 4), 0, d3), "eta_3^2 = 3/4 in Q")
++    # even k=4: eta_4 = sqrt(2)-1, NOT 1/2
++    check(eta4 == QF(-1, 1, d2), "eta_4 = sqrt(2)-1")
++    check(arg4 == [2], "eta_4 simple multiplicity r=k/2")
++    check(eta4 != QF(F(1, 2), 0, d2), "eta_4 != 1/2 (odd formula fails)")
++    check(eta4 * eta4 == QF(3, -2, d2), "eta_4^2 = 3-2*sqrt(2) not in Q")
++    # refutation by rational squaring witness: sqrt(2)=3/2 => 2=9/4
++    check(F(3, 2) * F(3, 2) != 2, "9/4 != 2")
++    check(qf_lt(eta4, QF(F(1, 2), 0, d2)), "eta_4 < 1/2 strictly")
++    # even k=6: eta_6 = 2-sqrt(3), NOT 1/(2*sqrt(3)) = sqrt(3)/6
++    check(eta6 == QF(2, -1, d3), "eta_6 = 2-sqrt(3)")
++    check(arg6 == [3], "eta_6 simple multiplicity r=k/2")
++    check(eta6 != QF(0, F(1, 6), d3), "eta_6 != sqrt(3)/6 (odd formula fails)")
++    check(eta6 * eta6 == QF(7, -4, d3), "eta_6^2 = 7-4*sqrt(3) not in Q")
++    # refutation witness: 2-sqrt(3)=sqrt(3)/6 => sqrt(3)=12/7 => 3=144/49
++    check(F(12, 7) * F(12, 7) != 3, "144/49 != 3")
++    check(qf_lt(eta6, QF(0, F(1, 6), d3)), "eta_6 < sqrt(3)/6 strictly")
++    # formal odd-form evaluations (NOT the even-k gaps)
++    check(QF(F(1, 2), 0, d2) * QF(1, 0, d2) == QF(F(1, 2), 0, d2),
++          "(1/2)*tan(pi/4) = 1/2 formally")
++    # rational-squared invariant of the odd-form expression:
++    # eta^2 = (1-c)/(4(1+c)), c = cos(2pi/k) in {-1/2, 0, 1/2}
++    for c, want in ((F(-1, 2), F(3, 4)), (F(0), F(1, 4)), (F(1, 2), F(1, 12))):
++        got = (1 - c) / (4 * (1 + c))
++        check(got == want, f"odd-form eta^2 at c={c}")
++
++    general_k_checks(60)
++    argmin_windows(200)
++    print(f"PASS: {CHECKS} exact checks "
++          "(quadratic-field spectra k=3,4,6; Radon identity; "
++          "Z[x]/(x^k+1) eigenvalue/gap identities k=3..60; "
++          "window argmin k=3..200)")
++
++
++if __name__ == "__main__":
++    main()

@@ -1,0 +1,29 @@
+You are running Wave-2 Core Research Strike W2-C (`LPI-207`: Deep Mathematical Interpretability — Universal Internal Arrangement of Neural Networks; 0 Claude, 0 Neon, $0.00 local CPU, `CUDA_VISIBLE_DEVICES=""` — note host GPU0 has a pre-existing driver reset fault so stay strictly CPU-only offline FP32!).
+
+Track 3 (`scratch/lpi206_ml_campaign/REPORT_T3_INTERP_BREAKTHROUGHS.md` & `RECEIPT_T3.md`) just discovered the **"Two-Gate Cathedral"** live on `Qwen2.5-0.5B` and `Qwen2.5-1.5B`:
+- Mid-stack is near-isometric (`κ = 1.06–1.71`) and `83–89%` purely ANGULAR on S^{d-1}, with high dyadic multi-scale entropy (`0.65–0.68 nats`).
+- ALL severe bi-Lipschitz distortion concentrates at two radial singular gates: entry (`T1/T2`, `κ = 15–44`, `97%` radial, dyadic `H` collapses to `0.001–0.05`) and exit (`T21/T26`, `κ = 8–10`, `79–91%` radial).
+- Both 4.5bpw quantization drift (`ρ_partial = 0.7071, p = 0.002`) and SFT drift (`ρ_partial = 0.4641, p = 0.010`) localize onto those high-κ gates.
+- Track 3 also left THREE profound open scientific tests that will test whether this is a **universal law of neural network internal arrangement**:
+
+Your exact mission (work inside `[REDACTED_SECRET:unix_home_path]/Projects/expedition`):
+1. First inspect what compact CPU-runnable models from DIFFERENT families / optimizers are cached locally under `~/.cache/huggingface/hub/` and `~/hf-releases/` (specifically check `SmolLM2-360M`, `Qwen2.5-0.5B`, `Qwen2.5-1.5B`, `Qwen2.5-1.5B-Instruct`, and `Hone-0-v2-600Cell-Muon-125M` or `Hone-X-v3-50M-Byte` or any GPT/Llama/Gemma/Mamba small model < 2B that loads cleanly on CPU in < 10s!). Select at least **3 distinct architectures/lineages** (e.g., `Qwen2.5-0.5B` + `Qwen2.5-1.5B`/`1.5B-Instruct` + `SmolLM2-360M` + `Hone-0-v2-600Cell-Muon-125M` if loadable!).
+2. Build a clean, zero-bare-assert Python tomography script `scratch/lpi206_ml_campaign/probe_w2c_universal_cathedral.py` (run with `$HOME/.venvs/aletheia-gpu/bin/python3`, `CUDA_VISIBLE_DEVICES="" HF_HUB_OFFLINE=1`, wrapped in `python3 -I -B scripts/host_resource_guard.py --exec --min-mem-gib 12 -- ...`, keeping 1 full pass < 60s so 3x R4 finishes in < 180s!):
+   - **Experiment 1 — Cross-Architecture Universality of the Two-Gate Cathedral:**
+     Measure layer-by-layer bi-Lipschitz condition `κ_l`, angular vs radial update fraction on S^{d-1}, and `HasFullNorm` dyadic multi-scale entropy `H_l` across **SmolLM2-360M** (Llama-style GQA), **Qwen2.5-0.5B / 1.5B**, AND a 3rd distinct lineage if cached (e.g., `Hone-0-v2-600Cell-Muon-125M` or another non-Qwen model!). Test statistically (with matched permutation nulls!) whether the Two-Gate Cathedral (high-κ radial entry+exit gates + near-isometric angular S^{d-1} mid-stack) is **universal across model families & optimizers**, OR whether a Muon/600-cell/different architecture breaks or reshapes the cathedral!
+   - **Experiment 2 — Cross-Family `NeDO` SO(k) Chirality vs Gram-CKA / Platonic Representation Hypothesis (PRH):**
+     Track 3 showed fine-tuning never flips `det(Q)=-1` (0/54 layers) because SGD stays in the identity component SO(d). NOW align **independently trained models across DIFFERENT architectures/families** (`Qwen2.5-0.5B` vs `SmolLM2-360M`, `Qwen2.5-0.5B` vs `Qwen2.5-1.5B`, etc.) on the EXACT SAME token-matched corpus in their top-$k$ PCA / canonical-correlation subspaces (`k = 8, 16, 32`)!
+     Compute BOTH `O(k)` Procrustes residual, `SO(k)` Kabsch residual, `det(Q_opt) ∈ {+1, -1}`, linear CKA, AND a matched random-sign / permutation null:
+     - Do independently trained models genuinely land in opposite chiral components (`det(Q) = -1`, `res_SO > res_O` with statistically significant gap invisible to CKA/PRH)?
+     - Does the chiral sign flip across depth, or lock in at the entry gate and propagate coherently through the mid-stack rotation bundle?!
+   - **Experiment 3 — Fixed `muat` Quotient-Section T4 Rerun (`n >= 256` token-level representations!) + Layer-by-Layer Curvature (`CAT(0)` 4-Point / Gromov Delta-Hyperbolicity vs Spherical S^{d-1}):**
+     - Fix Track 3's `n=32/d=1536` ridge-underdetermined artifact on `Qwen2.5-1.5B` (`Base` & `Instruct`) AND `SmolLM2-360M` by collecting `n >= 256` distinct token states across diverse prompts (strictly disjoint train/test prompt split + matched permutation nulls!), computing `(E_obs, E_rep, E_sel)` and exact effective behavioral rank (`r = 4, 8, 16, 32`).
+     - Compute exact **4-point Gromov hyperbolicity / CAT(0) Alexandrov curvature excess** (comparing Euclidean vs spherical S^{d-1} vs hyperbolic distance excess on sampled 4-tuples of token embeddings) layer-by-layer!
+     - Test the **Curvature-Phase Transition Hypothesis**: Are mid-stack near-isometric angular layers positively curved / spherical (`S^{d-1}`), while the high-κ entry/exit gates exhibit sharp curvature phase transitions (hyperbolic / CAT(0) tree-like branching or metric collapse)?
+   - **Experiment 4 — Exact Feedback to Architecture & Quantization:**
+     From the combined live evidence of Experiments 1–3, derive exact, falsifiable architectural/optimization rules (for Muse Glimmer 1.5 quantization, looped models, and next-gen neural architectures).
+3. Run **3x R4 parity** (`-I -B`, `-I -O -B`, `-I -B -W error`) confirming 100% metric identity across all 3 runs (`seconds` stripped) and 0 bare `assert`s.
+4. Apply full **Law-3 / Law-4 / Law-5 / SOP-27 Recursive Why-Peeling (T1-T4 sieve) + Puzzle-Artwork synthesis** separating VERIFIED universal laws vs PARTIAL/FAMILY-SPECIFIC vs FALSIFIED hypotheses.
+5. Write:
+   - `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi206_ml_campaign/REPORT_W2C_UNIVERSAL_CATHEDRAL_INTERP.md`
+   - `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi206_ml_campaign/RECEIPT_W2C.md` (STRICTLY <=25 lines executive summary with exact numbers across all models/experiments, p-values, R4 verdict, and SHA-256 hashes).

@@ -1,0 +1,15 @@
+# Finisher: Append Doors 4, 5, 6 + T1-T4 Sieve to `ASTRA_UNOPENED_DOORS_STUDY.md` & Write Receipt
+
+Your previous run completed `verify_unopened_historical_doors.py` (`10,390` checks, `19` tamper reasons, 3-mode R4 bit-identical `2fe91de14f197ac5`, DO NOT MODIFY IT!) and wrote the opening summary + Doors 1, 2, 3 of `ASTRA_UNOPENED_DOORS_STUDY.md` (224 lines) before hitting the timeout.
+
+## Exact Remaining Tasks (Budget 180s)
+1. Do NOT modify `verify_unopened_historical_doors.py` (it already passed 3-mode R4 with `2fe91de14f197ac5` and 19 distinct tamper reasons!).
+2. Read the Door 4, Door 5, and Door 6 sections of `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi293_historical_operator_trace/verify_unopened_historical_doors.py` and the end of `ASTRA_UNOPENED_DOORS_STUDY.md`.
+3. Append cleanly to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi293_historical_operator_trace/ASTRA_UNOPENED_DOORS_STUDY.md`:
+   - **Section 4 (`OPENED_EXACT_THEOREM`):** Shen Kuo stacked binomial sums vs monomial power sums in characteristic $p \in \{3, 5, 7, 11\}$ (`ranks: (4,3,3), (6,5,5), (8,7,7), (12,11,11)`, first lost monomial direction $t^p - t$, binomial basis reading a new base-$p$ Lucas digit).
+   - **Section 5 (`PARTIAL_WITH_EXACT_OBSTRUCTION`):** al-Kashi bitwidth cancellation wall & independent gap data (`OPENED_EXACT_THEOREM`, bit schedule `[4, 12, 22, 54, 64]`) vs Nasir al-Din al-Tusi planar couple symmetrization vs isotropic $H_a$ damping (`LAW5_REJECTED_DISANALOGY`).
+   - **Section 6 (`OPENED_EXACT_THEOREM`):** Wasan / Japanese Theorem inradius triangulation defects across cyclic & non-cyclic quadrilaterals (`rectangle (0,1)`, `trapezoid (0,2)`, `rhombus (-1/3,2)`, `kite (8/5,5)`, `parallelogram (-2,4)`, `scalene (3/2,4)`) + proof that al-Kindi's Gromov 4-point metric defect fails to determine the inradius defect.
+   - **Section 7 (T1-T4 False-Bedrock Sieve & Verification Summary):** T1 (prototype/convention vs theorem), T2 (basis/coordinate/representation swaps), T3 (dual/quotient/obstruction separation), T4 (exact-$\mathbb{Q}$ / $\mathbb{F}_p$ certificate: 10,390 checks, 19 tamper reasons, 3-mode R4 SHA-256 `2fe91de14f197ac5`).
+4. Run hygiene audit using the real unscrubbed auditor `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/math0_blog_writeups/audit_hygiene.py` on `verify_unopened_historical_doors.py` and `ASTRA_UNOPENED_DOORS_STUDY.md` — fix any markdown hygiene finding (0 em/en dashes, 0 `/home/` paths, 0 internal IDs, 0 private repo mentions) until `ok=True` with zero findings!
+5. Re-run 3-mode R4 (`-I -B`, `-I -O -B`, `-I -B -W error`) on `verify_unopened_historical_doors.py` to confirm `2fe91de14f197ac5` and 0 `__pycache__`.
+6. Write `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi293_historical_operator_trace/RECEIPT_ASTRA_DOORS.md` (**strictly `<= 22` lines**) with 1 line per door (1..6), T1-T4 verdict, R4 stdout SHA-256, tamper count (19), hygiene `ok=True`, and SHA-256 of both files.

@@ -1,0 +1,132 @@
+--- [REDACTED_SECRET:unix_home_path]/.gemini/config/plugins/aletheia-research/scripts/ext_worker_run.py	2026-12-21 15:09:04.046886786 -0600
++++ [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi271_claude56/hardening_stage/ext_worker_run.py	2026-12-21 15:19:18.393095509 -0600
+@@ -163,12 +163,24 @@
+     return "~" + path[len(home):] if path == home or path.startswith(home + os.sep) else path
+ 
+ 
+-def _sha(path: str) -> str:
++def _sha_size(path: str) -> tuple[str, int]:
++    """Hash prefix and byte count from the same single read pass."""
+     h = hashlib.sha256()
++    size = 0
+     with open(path, "rb") as handle:
+         for chunk in iter(lambda: handle.read(1 << 20), b""):
+             h.update(chunk)
+-    return h.hexdigest()[:12]
++            size += len(chunk)
++    return h.hexdigest()[:12], size
++
++
++def _file_state(target: str | int) -> tuple[int, int, int] | None:
++    """Identity of a path or open fd, compared across the run to spot files the worker never wrote."""
++    try:
++        st = os.stat(target)
++    except OSError:
++        return None
++    return st.st_ino, st.st_size, st.st_mtime_ns
+ 
+ 
+ def build_argv(
+@@ -618,49 +630,50 @@
+     env["PYTHONDONTWRITEBYTECODE"] = "1"
+     if devin_env_mode:
+         env["DEVIN_PERMISSION_MODE"] = devin_env_mode
++    receipt = os.path.abspath(os.path.expanduser(ns.receipt)) if ns.receipt else ""
++    expected = [os.path.abspath(os.path.expanduser(item)) for item in ns.expect]
++    before = {p: _file_state(p) for p in (receipt, *expected) if p}
+     t0 = time.monotonic()
+     log_fd = -1
+     proc: subprocess.Popen[Any] | None = None
+     pgid = 0
+-    prev_sigterm = None
+-    sigterm_installed = False
++    gate = hrg._SignalGate((signal.SIGTERM, signal.SIGINT))
+     rc: int
+     try:
+-        os.makedirs(os.path.dirname(log_path) or ".", exist_ok=True)
+-        log_fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
+-
+-        def _on_sigterm(_signum: int, _frame: Any) -> None:
+-            raise SystemExit(143)
+-
+         try:
+-            prev_sigterm = signal.signal(signal.SIGTERM, _on_sigterm)
+-            sigterm_installed = True
+-        except ValueError:
+-            sigterm_installed = False
++            os.makedirs(os.path.dirname(log_path) or ".", exist_ok=True)
++            log_fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
++        except OSError as exc:
++            print(f"[ext_worker_run] ERROR log not writable: {_short(log_path)} ({exc.strerror})")
++            return 2
++        gate.install()
+         try:
++            # The worker inherits the slot lock, so the slot stays held if this launcher is SIGKILLed.
+             proc = subprocess.Popen(argv_list, stdin=subprocess.DEVNULL, stdout=log_fd, stderr=subprocess.STDOUT,
+-                                    cwd=cwd, env=env, start_new_session=True)
++                                    cwd=cwd, env=env, start_new_session=True, pass_fds=(pool_fd,))
+             pgid = proc.pid
+         except OSError as exc:
+             print(f"[ext_worker_run] cli={ns.cli} rc=127 spawn failed: {exc.strerror}\n{pool_summary(cap, snapshot)}")
+             return 127
++        gate.arm()
+         try:
+             rc = proc.wait(timeout=ns.timeout + 60)
+         except subprocess.TimeoutExpired:
+             _kill_process_group(pgid, proc, grace_seconds=5.0)
+             rc = 124
++        gate.ignore()
+     finally:
++        gate.ignore()
+         if pgid > 0:
+             _kill_process_group(pgid, proc, grace_seconds=2.0)
+-        if sigterm_installed and prev_sigterm is not None:
+-            try:
+-                signal.signal(signal.SIGTERM, prev_sigterm)
+-            except ValueError:
+-                pass
+         if log_fd >= 0:
+             os.close(log_fd)
+         if pool_fd is not None:
+-            hrg._release_lock(pool_fd)
++            if _pgroup_alive(pgid):
++                os.close(pool_fd)  # No LOCK_UN: survivors of SIGKILL keep the slot through their copy.
++            else:
++                hrg._release_lock(pool_fd)
++        gate.restore()
+     elapsed = time.monotonic() - t0
+ 
+     log_size = os.path.getsize(log_path) if os.path.isfile(log_path) else 0
+@@ -673,21 +686,26 @@
+         header.append(homing)
+     missing = 0
+     body: list[str]
+-    receipt = os.path.abspath(os.path.expanduser(ns.receipt)) if ns.receipt else ""
+     if receipt and os.path.isfile(receipt):
+-        header.append(f"receipt={_short(receipt)} sha={_sha(receipt)} ({os.path.getsize(receipt)} B)")
+         with open(receipt, "rb") as handle:
+-            body = handle.read(65_536).decode("utf-8", "replace").splitlines()
++            stale = _file_state(handle.fileno()) == before[receipt]
++            data = handle.read()  # One buffer, so hash, size and body always agree.
++        detail = f" sha={hashlib.sha256(data).hexdigest()[:12]} ({len(data)} B)"
++        detail += (" STALE" if stale else "") + (" PARTIAL?" if rc else "")
++        # Clip the path, not the tags, when the row would exceed LINE_COLS.
++        header.append(f"receipt={_short(receipt)[:LINE_COLS - len('receipt=') - len(detail)]}{detail}")
++        body = data[:65_536].decode("utf-8", "replace").splitlines()
+     else:
+         if receipt:
+             header.append(f"receipt={_short(receipt)} MISSING (showing final result from log)")
+             missing += 1
+         body = _result_from_log(log_path)
+     exp_rows: list[str] = []
+-    for item in ns.expect:
+-        p = os.path.abspath(os.path.expanduser(item))
++    for p in expected:
+         if os.path.isfile(p):
+-            exp_rows.append(f"{os.path.basename(p)}={_sha(p)}({os.path.getsize(p)}B)")
++            tag = "[STALE]" if _file_state(p) == before[p] else ""
++            sha, size = _sha_size(p)
++            exp_rows.append(f"{os.path.basename(p)}={sha}({size}B){tag}")
+         else:
+             exp_rows.append(f"{os.path.basename(p)}=MISSING")
+             missing += 1

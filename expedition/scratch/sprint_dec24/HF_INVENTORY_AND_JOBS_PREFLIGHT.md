@@ -1,0 +1,20 @@
+# HF HALO Inventory + HF Jobs Preflight (read-only)
+- `hf auth whoami`: user=ahrazzle (Ahraz ibn Rushd), orgs=M-Labs (Moissanite Labs), auth=oauth; M-Labs owns 0 repos.
+- Non-halo totals: 61 models (all public), 2 datasets, 0 spaces, 7 collections, 1 bucket, 0 posts = 71 non-halo of 77 items; 6 halo matches. `hf repos list --limit 0` = 70 (63 public + 1 private model, 4 public datasets, 1 public space, 1 private bucket).
+- HALO matches (ID / card tags / description; none in collections, buckets, or HF Posts via `/api/posts?author=ahrazzle`):
+- model | `ahrazzle/Gemma-4-31B-it-OrthTriad-LoRA-GRPO-mlabs` | public | created 2026-12-05 18:22:50 | tag `white-circle-halo-competition`, Gemma-4-31B LoRA GRPO | https://huggingface.co/ahrazzle/Gemma-4-31B-it-OrthTriad-LoRA-GRPO-mlabs
+- model | `ahrazzle/Muse-Glimmer-30B-OrthTriad-LoRA-DAPO-mlabs` | public | created 2026-12-05 18:23:32 | tags `white-circle-halo-competition`, `halo-v1.3.1` | https://huggingface.co/ahrazzle/Muse-Glimmer-30B-OrthTriad-LoRA-DAPO-mlabs
+- model | `ahrazzle/Gemma-4-31B-it-OrthTriad-LoRA-GRPO-Wave2-mlabs` | private | created 2026-12-06 01:48:43 | tag `white-circle-halo-competition` | https://huggingface.co/ahrazzle/Gemma-4-31B-it-OrthTriad-LoRA-GRPO-Wave2-mlabs
+- dataset | `ahrazzle/Muse-Glimmer-30B-OrthTriad-Offline-GRPO-mlabs` | public | created 2026-12-06 17:37:33, mod 2026-12-21 02:16:21 | "White Circle Halo Competition" companion GRPO dataset | https://huggingface.co/datasets/ahrazzle/Muse-Glimmer-30B-OrthTriad-Offline-GRPO-mlabs
+- dataset | `ahrazzle/Gemma-4-31B-it-OrthTriad-Offline-GRPO-mlabs` | public | created 2026-12-06 17:39:19, mod 2026-12-21 02:16:51 | "White Circle Halo Competition" companion GRPO dataset | https://huggingface.co/datasets/ahrazzle/Gemma-4-31B-it-OrthTriad-Offline-GRPO-mlabs
+- space | `ahrazzle/Halo-OrthTriad-Writeup-mlabs` | public | created 2026-12-09 21:08:14 | Halo OrthTriad writeup | https://huggingface.co/spaces/ahrazzle/Halo-OrthTriad-Writeup-mlabs
+
+## hf jobs run preflight
+- Syntax: `hf jobs run [OPTIONS] IMAGE COMMAND...` (add `--dry-run` to validate without submitting, `-d/--detach`, `--name`, `-e/--env K=V`, `-v/--volume`, `--namespace`).
+- GPU `--flavor`: `t4-small`, `t4-medium`, `l4x1`, `l4x4`, `l40sx1`, `l40sx4`, `l40sx8`, `a10g-small`, `a10g-large`, `a10g-largex2`, `a10g-largex4`, `a100-large`, `a100x4`, `a100x8`, `h200`, `h200x2`, `h200x4`, `h200x8`, `rtx-pro-6000`, `rtx-pro-6000x2`, `rtx-pro-6000x4`, `rtx-pro-6000x8` (CPU: `cpu-basic`, `cpu-upgrade`, `cpu-performance`, `cpu-xl`).
+- `--timeout TEXT`: integer + `s` (default), `m`, `h`, or `d`, e.g. `--timeout 2h`. `--secrets HF_TOKEN` reads from env (never `KEY=value` in shell history); `--secrets-file` also supported.
+- Artifact persistence: `-v hf://buckets/ahrazzle/jobs-artifacts:/mnt` mounts the private bucket read+write (models/datasets/spaces mount read-only only; local dirs sync to a bucket and mount read-only). Also `hf buckets sync ./out hf://buckets/ahrazzle/jobs-artifacts` or `hf buckets cp`. Existing private bucket `ahrazzle/jobs-artifacts`: 388 files, 669,975,411 B, created 2026-12-05. For a private HF dataset instead, pass `--secrets HF_TOKEN` and upload via `huggingface_hub` from inside/after the job.
+
+## Local files ready to package
+- `crystalline_context_s1/` (1.4M): abort_evidence.sha256, abort_r4_A|B|C.{out,err}, build_manifest_b.py, cooldown.csv, CRYSTALLINE_STAGE1_REPORT.md, decode.py, freeze.sh, freeze.sha256, gates.py, live.bin, manifest_b.json (958K), manifest_b.sha256, monitor.py, packed.py, partition_and_nulls.py, PROTOCOL.md, __pycache__/, r4_A|B|C.{out,err}, replay_cpu_prep.sh, replay_crystalline_s1.json (231K), replay_crystalline_s1.sha256, run_crystalline_s1.sh, run.log, sensors.py, verify_crystalline_cpu_prep.py, verify_crystalline_s1.py, verify_crystalline_s1.sh, verify.log, worker.py.
+- `hermitian_weft_s1/` (5.0M): build_manifest_c.py, hermitian_weft_model.py, manifest_c.json (4.9M), manifest_c.sha256, r4_A|B|C.{out,err}, replay_cpu_prep.sh, verify_hermitian_weft_cpu_prep.py.

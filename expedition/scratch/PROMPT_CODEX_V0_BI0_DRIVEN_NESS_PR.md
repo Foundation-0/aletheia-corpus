@@ -1,0 +1,15 @@
+Open a clean V0 1-Pass PR on `Foundation-0/bi0` (branch `feat/driven-birth-death-enclosure`, targeting `main`) packaging our verified `DrivenBirthDeathEnclosure` Lean v4.36.0 + exact-$\mathbb{Q}$ study from `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/p675_driven_ness_enclosure/`.
+
+Strict requirements:
+1. Read `[REDACTED_SECRET:unix_home_path]/.agents/skills/apros/SKILL.md` and `[REDACTED_SECRET:unix_home_path]/.agents/skills/apros/references/source-examples.md` FIRST, and write the study `README.md` and PR description in Raz's composed research prose (author: Ahraz Arifuddin; proposition-first, precise, British spelling where natural, no hype or filler).
+2. Work in a fresh clean clone at `/tmp/bi0_driven_ness_v0` from `https://github.com/Foundation-0/bi0.git` (`origin/main`). Check the existing directory layout on `origin/main` so the new study fits seamlessly (e.g., `studies/driven-birth-death-enclosure/`).
+3. Package cleanly under `studies/driven-birth-death-enclosure/`:
+   - `README.md` (states the exact constant-current flux balance $p_{i+1} = (b_i/d_i) p_i - J/d_i$, exact telescoping identity $p_i/w_i = (1+JH)/Z - J S_i$, exact cross-cut tail identity $Z(\pi[X \ge k] - p[X \ge k]) = J \sum_{i<k \le j} w_i w_j (S_j - S_i)$, strict ordering for every $1 \le k \le N$, concrete witnesses `1/8 < 1/5 < 1/3` and `19/232 > 3/49 > 1/70`, honest 2-cycle scope falsifier `p = (7,3,2,5)/17` with currents `(4,1,-3)/17`, and exact finite stationary scope).
+   - `lean/` (`lean-toolchain` = `leanprover/lean4:v4.36.0`, `lakefile.toml`, `DrivenBirthDeathEnclosure.lean` — 16/16 Pure-`Init` theorems, `#print axioms []`, ZERO sorry/admit/axiom/native_decide/unsafe/partial).
+   - `verify_driven_ness_enclosure.py` and `DRIVEN_NESS_ENCLOSURE_CERT.json` (cleaned of ANY internal IDs like `P675`, `LPI-15`, `SOP-*`, `K-12`, host paths, or AI/model/CLI names).
+4. Verify inside `/tmp/bi0_driven_ness_v0/studies/driven-birth-death-enclosure/`:
+   - Under `flock /tmp/lean_build.lock`: `lake build` (RC=0), `lake env "$HOME/.local/bin/leanchecker" --fresh DrivenBirthDeathEnclosure` (RC=0), verify `#print axioms` = `[]` for all 16 theorems.
+   - Run `verify_driven_ness_enclosure.py` in all 3 isolated R4 `-I` parity modes (`-I -B`, `-I -O -B`, `-I -B -W error`), confirming exit 0, `0` bare asserts, `all_checks_passed: true`, and identical `DRIVEN_NESS_ENCLOSURE_CERT.json` SHA-256 across all 3 runs.
+   - Run `$HOME/.local/bin/aletheia audit-check --safety-scan <file>` individually on every staged file in the PR (all MUST PASS!).
+5. Commit cleanly on `feat/driven-birth-death-enclosure`, run standalone `git push -u origin feat/driven-birth-death-enclosure`, and open the PR via standalone `gh pr create -R Foundation-0/bi0 ...`.
+6. Write a concise <=10-line receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/v0_bi0_driven_ness_pr_receipt.txt` with PR URL, commit SHA, Lean theorem/axiom/leanchecker counts, 3× `-I` SHA-256 parity result, and `audit-check` pass count.

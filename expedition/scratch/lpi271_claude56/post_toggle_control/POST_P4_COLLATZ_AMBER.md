@@ -1,0 +1,1 @@
+Consider nontrivial odd Collatz cycles with k odd steps and total 2-adic valuation S satisfying (2^S - 3^k) * x_0 = sum_{j=0}^{k-1} 3^{k-1-j} 2^{a_j}. In one paragraph, state the exact Diophantine lower bound on S/k and why k=1 forces x_0=1. Do not use any tools.

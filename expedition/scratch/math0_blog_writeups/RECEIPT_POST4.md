@@ -1,0 +1,11 @@
+# RECEIPT POST4 | routing + blinded verification | 2026-12-22
+- **File:** 04-multi-family-math-routing-and-blinded-verification.md (113 lines, 1911 words); SHA-256 5224aafff8bf6acb...
+- **Frontmatter:** title, slug, date 2026-12-22, category methodology, tags, summary, status draft (YAML parses).
+- **Stats used (boundary_stats_98.json):** n=98; 76 pass / 18 fallback / 4 hard stop (22 boundary); 29 cryptanalysis events in 22 sessions; 7 chained.
+- **Fleet claim checked in logs:** 4 GREEN launches, 6 sessions, 0 refusal events, main turns all opus-5-6 (Haiku only as web-fetch subagent).
+- **3 results:** k=5 N^2/121, Frankl 27/55 and 23/47, joins s^- >= n. Brouwer k=3 halted on prior art (no refusal), stated as such.
+- **Audit facts (report + peer log):** 23 graphs, 6,248,249 tuples, 24,504 patterns matched, C11+K1 residual -5/15552, blow-up equality, multigraph fails.
+- **Snapshot blinding verified:** 3 audited files match recorded SHA-256s and contain 0 model/author names.
+- **Hygiene:** em/en dashes 0; /home/ paths 0; tracking IDs 0; private repo names 0.
+- **apros gate:** PASS rc=0, --dupes rc=0; 3 A8 warnings (frontmatter + two lists, accepted).
+- **Caveats kept in post:** n<=6 cells are anecdotes; rules not held-out; roles are policy; Frankl/EFGW not yet audited.
