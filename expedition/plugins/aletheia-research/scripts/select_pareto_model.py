@@ -80,6 +80,8 @@ ROTE_FREE_P1_MODELS = frozenset({
     "opencode/subq-savant-1.4-free",
     "hermes/hy4-flash-free",
     "codex/gpt-6.1-terra",
+    "commandcode/tencent-hy4.1-flash",
+    "hermes/tencent-hy4.1-flash",
 })
 TASK_MIN_QUALITY = {
     "triage": 80,
@@ -1546,9 +1548,10 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
                     subq_ok = False
     rec("C19_subq_savant_4m_convergence_default", subq_ok, "tasks=3 domains=3 hours=2")
 
-    # C20: muse-ember-1.1 (FREE<=2026-12-15 across muse/opencode/commandcode/hermes) ranks #1 default for fast/hygiene/bench/routine
+    # C20: LPI-138 — commandcode/tencent-hy4.1-flash is the #1 fast/low-cost default for fast/hygiene/bench/routine
     ember_clis = {str(m["cli"]) for m in models if "ember-1.1" in str(m["id"])}
     ember_ok = ember_clis >= {"muse", "opencode", "commandcode", "hermes"}
+    hy41_ok = True
     for ft in ("fast_engineering", "pr_hygiene", "scaffold_and_bench", "routine_review"):
         for dom in VALID_DOMAINS:
             for hr in (2, 14):
@@ -1556,20 +1559,19 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
                 sel = rf["selected"]  # type: ignore[assignment]
                 if (
                     not sel
-                    or sel[0]["id"] != "muse/ember-1.1"  # type: ignore[index]
-                    or sel[0]["model_arg"] != "muse-ember-1.1"  # type: ignore[index]
-                    or sel[0].get("free_until") != "2026-12-15"  # type: ignore[index]
+                    or sel[0]["id"] != "commandcode/tencent-hy4.1-flash"  # type: ignore[index]
+                    or sel[0]["model_arg"] != "tencent/hy4.1-flash"  # type: ignore[index]
                     or any(str(s["id"]).startswith("codex/gpt-6.3-astra") for s in sel)  # type: ignore[misc]
                 ):
-                    ember_ok = False
-    # Fallback test: if muse/ember-1.1 is exhausted, opencode/muse-ember-1.1-free takes #1
-    db_no_muse = _clone_db(db)
-    for m in db_no_muse["models"]:  # type: ignore[misc]
-        if m["id"] == "muse/ember-1.1":
+                    hy41_ok = False
+    # Fallback test: if commandcode/tencent-hy4.1-flash is exhausted, hermes/tencent-hy4.1-flash takes #1
+    db_no_hy41 = _clone_db(db)
+    for m in db_no_hy41["models"]:  # type: ignore[misc]
+        if m["id"] == "commandcode/tencent-hy4.1-flash":
             m["status"] = "exhausted"
-    rf_fb = select_panel(db_no_muse, task="fast_engineering", domain="general", count=2, utc_hour=14, utc_weekday=2)
-    fb_ok = bool(rf_fb["selected"]) and rf_fb["selected"][0]["id"] == "opencode/muse-ember-1.1-free"  # type: ignore[index]
-    rec("C20_muse_ember11_fast_pareto_default", ember_ok and fb_ok, f"clis={sorted(ember_clis)} fallback_opencode={fb_ok}")
+    rf_fb = select_panel(db_no_hy41, task="fast_engineering", domain="general", count=2, utc_hour=14, utc_weekday=2)
+    fb_ok = bool(rf_fb["selected"]) and rf_fb["selected"][0]["id"] == "hermes/tencent-hy4.1-flash"  # type: ignore[index]
+    rec("C20_hy41flash_fast_pareto_default", ember_ok and hy41_ok and fb_ok, f"clis={sorted(ember_clis)} hy41_top1={hy41_ok} fallback_hermes={fb_ok}")
 
     # C21: R5 negative controls for optional metadata typing & P1 frontier_reserve_only fail-closed lock
     opt_neg_ok = True

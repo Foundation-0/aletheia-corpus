@@ -320,6 +320,9 @@ EXCLUDED_NESTED_DIRS: dict[str, frozenset[str]] = {
     "expedition/scratch/overnight_wave_dec24/strike2b_lop3_architecture/round2_gpu_out/width40": frozenset({
         "data",
     }),
+    "expedition/scratch/morning_wave_dec24": frozenset({
+        "backups_hy41",
+    }),
     "expedition/scratch/portal_sweep_dec23_b": frozenset({
         "mlc_zenodo",
     }),
@@ -535,6 +538,8 @@ EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({
     8154, 8155,
     # Cycle 134: core-repo-ref board seqs in overnight wave.
     8166, 8168, 8172, 8173, 8174, 8175, 8176, 8177, 8178, 8179,
+    # Cycle 135: morning wave core-repo-ref board seqs.
+    8182, 8183, 8184, 8185, 8186, 8187,
 })
 EXCLUDED_BOARD_PRIVATE_HALO_CUTOFF_SEQ = 7240
 PRIVATE_WC_HALO_BOARD_TOKENS: tuple[str, ...] = (
@@ -861,6 +866,11 @@ def _is_forbidden_corpus_file(rel_fn: str, fname: str) -> bool:
         "expedition/scratch/overnight_wave_dec24/wave3_wrap_ship.log",
         "expedition/scratch/overnight_wave_dec24/wave5_f0_tracker_vibe.log",
         "expedition/scratch/overnight_wave_dec24/wave6_f0_tracker.log",
+        "expedition/scratch/overnight_wave_dec24/wave7_f0_tracker.log",
+        # Cycle 135 air-gap exclusions (morning_wave_dec24 logs/briefs with core-repo or sciboard refs).
+        "expedition/scratch/morning_wave_dec24/sciboard_register.log",
+        "expedition/scratch/morning_wave_dec24/BRIEF_NEON_ACT5_AND_SEMINAR_R1.md",
+        "expedition/scratch/morning_wave_dec24/BRIEF_SYNTHESIS_NEON.md",
     ):
         return True
     low = fname.lower()

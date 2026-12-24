@@ -155,4 +155,4 @@ $\mathrm{S3--S7}:HXv2 L=\frac34(W3C S{\ge}K,\mathrm{E8-DI}+0.95/+0.91,S_5-irrep 
 ## Slot 5
 -$C_M=2$,$\frac{\alpha^2}{4(\alpha+1)^2}>0$,$S(I)=\frac12 I_2$,$\beta^*(r)=\frac13$,$M_2(5)\ge 5$,$\det DS_I=-1/r_{\mathrm{in}}^2$,$9t^3-6t^2+13t-3=0$,$W^*=2(U_M(x)-1)$,$\eta_k=\tan\frac{\pi}{2k}$,$\kappa^*\in(2^{53},2^{54}]$,$D^*_{\mathrm{int}}(9)=558$,$\mu(1,3,4,H)=\frac{2t}{7t+1}$,$\mathrm{In}(\mathrm{Hess}\,\tilde F)=\mathrm{In}(\mathrm{Hess}\,V|_\Pi)$,$v_p(G_r)\ge 3h-4$,$T(8)=20$,$d^*=2^{e-p-1}$,$V_U(T+1)\le C_U(\le T)$,$A>4^r B$,$\det(I-M_2)=-\frac{99}{1024}$,$\kappa(S)=\mu^{-2}$,$1-\alpha\le\tanh\frac{\varepsilon}{2\tau}$,$x+2y-z=8$,$u^n=2^{-b}$,$8-S^2=4/D^2$,$K^2-2n^2=\pm1$,$D>\frac{79}{234}n$.
 -$tr(E_2(g))=\|A\|^2-g^2\|B\|^2$ $F_N=cl(conv(R_N))=T_N$ $n^nb(2b-1)^{n-1}=(n-1)^{n-1}(1-b)^n$ $\|P_{T^\perp}(Y)\|_{op}^2\ge\lambda_{\max}(Odds(A_S)Odds(B_T)^{-1})$ $z^T(A-B)z+\|(A-B)z\|^2>0$ $|L_2(4)|=35,192$ $\rho_2(4)=2$ $\Delta_{tot}=\Delta_{sym}+\Delta_{L2}+\Delta_{hor}$
-- 134:311|8180
+- 135:314|8188

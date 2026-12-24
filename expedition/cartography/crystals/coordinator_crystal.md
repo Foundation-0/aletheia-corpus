@@ -130,8 +130,8 @@
 2. `EXP-SGQ4`:`B4+\gamma\Delta W_{A5}`
 3.RAG`PRIV=0`,Caelis(.9587)
 ## Slot 4
-- LPI67..311;48$\mathcal R_{\mathrm{split}}$;HWI67($\Delta^3$)
+- LPI67..314;48$\mathcal R_{\mathrm{split}}$;HWI67($\Delta^3$)
 ## Slot 5
-- C134(#8180):L310-11
+- C135(#8188):L312-14
 - $tr(E_2(g))=\|A\|^2-g^2\|B\|^2$,$F_N=cl(conv(R_N))=T_N$,$n^nb(2b-1)^{n-1}=(n-1)^{n-1}(1-b)^n$,$\|P_{T^\perp}(Y)\|_{op}^2\ge\lambda_{\max}(Odds(A_S)Odds(B_T)^{-1})$,$z^T(A-B)z+\|(A-B)z\|^2>0$,$|L_2(4)|=35,192$,$\rho_2(4)=2$,$\Delta_{tot}=\Delta_{sym}+\Delta_{L2}+\Delta_{hor}$
-- seq:8180|wip:23/25
+- seq:8188|wip:24/25
