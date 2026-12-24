@@ -13,9 +13,12 @@ import json
 import os
 import select
 import sys
-import tempfile
+import time
 from pathlib import Path
-from typing import Any
+
+TYPE_CHECKING = False  # Importing `typing` costs ~2 ms on every hook call.
+if TYPE_CHECKING:
+    from typing import Any
 
 
 REMINDER_TEXT = (
@@ -129,7 +132,8 @@ def _save_state(
             separators=(",", ":"),
             sort_keys=True,
         )
-        fd, tmp_name = tempfile.mkstemp(prefix=".cp_state_", dir=str(path.parent))
+        tmp_name = f"{path.parent}/.cp_state_{os.getpid()}_{time.monotonic_ns()}"
+        fd = os.open(tmp_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
                 handle.write(payload)
@@ -399,6 +403,8 @@ def _self_test() -> dict[str, Any]:
             raise ValueError(f"_CONTEXT_GUARD_TEXT missing slim-pointer invariant: {req}")
     if "/compact" in _CONTEXT_GUARD_TEXT:
         raise ValueError("_CONTEXT_GUARD_TEXT must not emit /compact nags")
+    import tempfile
+
     with tempfile.TemporaryDirectory(prefix="reanchor_selftest_") as tmp_str:
         tpath = Path(tmp_str) / "transcript.jsonl"
         tpath.write_text(

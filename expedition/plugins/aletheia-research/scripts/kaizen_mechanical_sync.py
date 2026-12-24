@@ -14,6 +14,8 @@ Zero LLM tokens burned on deterministic plumbing. Order of work:
 2. Run `epistemic_health_check.py`, `crystal_formula_check.py`, `aletheia diagnose`,
    and `breakthrough_autopeel_check.py --scan`; rebuild WebIdx/RAG only when stale.
 3. Compile + verify `aletheia-corpus` (3 flag modes, `sha256sum -c`, scrub receipt).
+   `--full-verify` adds the compiler's own `--full-verify`, which ignores its cache and
+   reads every byte, and its `--self-test`.
    `--push` commits and pushes only when every one of those gates passed.
 4. Pin `last_corpus_sha` and print a `<=12`-line receipt.
 
@@ -57,12 +59,25 @@ VELOCITY_ENGINE = Path.home() / "Projects" / "expedition" / "publish" / "alethei
 CORPUS_RELPATH = Path("publish/aletheia-corpus")
 MANIFEST_RELPATH = "cartography/kaizen_delta_manifest.json"
 
+# (label, checkouts under ~/Projects in order of preference, GitHub owner, GitHub name). A repo without a
+# local checkout still gets its PR counts; its commit fields are then empty/None.
 REPOS = (
     ("wc-opti", ("wc-opti",), "Foundation-0", "wc-opti"),
     ("wc-spec", ("wc-spec",), "Foundation-0", "wc-spec"),
     ("wc-showcase", ("wc-showcase",), "Foundation-0", "wc-showcase"),
     ("aletheia-corpus", ("expedition/publish/aletheia-corpus", "aletheia-corpus"), "Foundation-0", "aletheia-corpus"),
     ("transverse-interp", ("transverse-interp",), "Moissanite-Labs", "transverse-interp"),
+    ("weft", ("weft", "expedition/repos/weft"), "Moissanite-Labs", "weft"),
+    ("kernels", ("kernels", "expedition/repos/kernels"), "Moissanite-Labs", "kernels"),
+    ("quotient-lp-bounds", ("quotient-lp-bounds", "expedition/repos/quotient-lp-bounds"), "Foundation-0", "quotient-lp-bounds"),
+    ("ramanujan", ("ramanujan", "expedition/repos/ramanujan", "expedition/publish/ramanujan"), "Foundation-0", "ramanujan"),
+    ("math0", ("math0", "expedition/repos/math0"), "Foundation-0", "math0"),
+    ("exact-obstructions", ("exact-obstructions", "expedition/repos/exact-obstructions", "expedition/publish/exact-obstructions"),
+     "Foundation-0", "exact-obstructions"),
+    ("counterfactual-harness", ("counterfactual-harness", "expedition/repos/counterfactual-harness", "expedition/publish/counterfactual-harness"),
+     "Foundation-0", "counterfactual-harness"),
+    ("continuum", ("continuum", "expedition/repos/continuum", "expedition/publish/continuum"), "Foundation-0", "continuum"),
+    ("aletheia-s168-velocity-engine", ("expedition/publish/aletheia-s168-velocity-engine",), "Foundation-0", "aletheia"),
 )
 SCAN_DIRS = ("cartography", "verification", "scratch", "synthesis")
 SELF_ARTIFACTS = (
@@ -110,6 +125,7 @@ TIMEOUT_WEBIDX = 420.0
 TIMEOUT_RAG = 420.0
 TIMEOUT_COMPILE = 600.0
 TIMEOUT_VERIFY = 300.0
+TIMEOUT_FULL_VERIFY = 600.0
 TIMEOUT_SHA256 = 420.0
 TIMEOUT_GIT = 8.0
 TIMEOUT_GIT_WRITE = 240.0
@@ -243,8 +259,8 @@ def load_watermark(exp: Path) -> dict[str, Any]:
 def _manifest_cursor(exp: Path) -> dict[str, Any]:
     """Cursor fields of the last canonical manifest.
 
-    `kaizen_session_scanner.py --advance` rebuilds the watermark from a fixed key list and
-    drops the `last_*` fields pinned here, so the manifest doubles as their backup.
+    `kaizen_session_scanner.py --advance` keeps the `last_*` fields pinned here, but older copies of it
+    dropped them, so the manifest doubles as their backup.
     """
     prev = _load_json_bounded(exp / MANIFEST_RELPATH)
     return prev if prev.get("schema") == SCHEMA_MANIFEST else {}
@@ -456,13 +472,35 @@ def collect_inbox(exp: Path, since_epoch: float) -> tuple[list[dict[str, Any]], 
     return items[:MAX_INBOX], len(items)
 
 
+def _checkout(projects_dir: Path, rels: tuple[str, ...]) -> Path | None:
+    return next((projects_dir / r for r in rels if (projects_dir / r / ".git").exists()), None)
+
+
+def collect_dirty(projects_dir: Path) -> dict[str, int | None]:
+    """Changed or untracked paths per repo, an untracked folder counting once. None = no checkout, or git failed."""
+    env = _git_env()
+
+    def one(rels: tuple[str, ...]) -> int | None:
+        repo = _checkout(projects_dir, rels)
+        if repo is None:
+            return None
+        # --no-optional-locks: never take index.lock from a session that is working in the checkout.
+        rc, out, _dur = _run(["git", "--no-optional-locks", "-C", str(repo), "-c", "core.fsmonitor=false", "status", "--porcelain",
+                              "--untracked-files=normal"], TIMEOUT_GIT, env=env)
+        return len(out.splitlines()) if rc == 0 else None
+
+    with ThreadPoolExecutor(max_workers=len(REPOS)) as pool:
+        counts = list(pool.map(one, [rels for _label, rels, _owner, _gh in REPOS]))
+    return {label: n for (label, _rels, _owner, _gh), n in zip(REPOS, counts)}
+
+
 def collect_commits(projects_dir: Path, since_epoch: float) -> tuple[dict[str, list[str]], dict[str, int | None], int]:
     """Commits on any local branch since the watermark, and commits no remote-tracking ref has (None = repo missing)."""
     env = _git_env()
     since_arg = f"--since=@{int(since_epoch)}"
 
     def one(rels: tuple[str, ...]) -> tuple[list[str], int | None, int]:
-        repo = next((projects_dir / r for r in rels if (projects_dir / r).is_dir()), None)
+        repo = _checkout(projects_dir, rels)
         if repo is None:
             return [], None, 0
         base = ["git", "-C", str(repo), "-c", "core.fsmonitor=false"]
@@ -519,8 +557,9 @@ def build_manifest(
     no_net: bool,
 ) -> dict[str, Any]:
     since_ts, since_epoch, since_source = since
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    with ThreadPoolExecutor(max_workers=3) as pool:
         f_prs = pool.submit(collect_prs, no_net, since_epoch)
+        f_dirty = pool.submit(collect_dirty, projects_dir)
         f_commits = pool.submit(collect_commits, projects_dir, since_epoch)
         found, checkouts, scan_truncated = scan_delta(exp, since_epoch)
         files, by_dir = describe_files(exp, found)
@@ -529,6 +568,7 @@ def build_manifest(
         inbox, inbox_total = collect_inbox(exp, since_epoch)
         commits, unpushed, commits_total = f_commits.result()
         prs = f_prs.result()
+        dirty = f_dirty.result()
     return {
         "schema": SCHEMA_MANIFEST,
         "generated_utc": utc,
@@ -541,6 +581,7 @@ def build_manifest(
             "board_messages": board_total,
             "open_prs": sum(prs[0].values()) if prs is not None else None,
             "prs_updated": len(prs[1]) if prs is not None else None,
+            "dirty_files": sum(n or 0 for n in dirty.values()),
         },
         "new_files": files,
         "new_files_by_dir": by_dir,
@@ -548,6 +589,7 @@ def build_manifest(
         "new_commits": commits,
         "unpushed_commits": unpushed,
         "unpushed_checkouts": unpushed_checkouts,
+        "dirty_files": dirty,
         "open_prs": prs[0] if prs is not None else None,
         "prs_updated": prs[1] if prs is not None else None,
         "inbox_new": inbox,
@@ -699,7 +741,10 @@ def corpus_step(corpus: Path, push: bool, full_verify: bool, board_seq: int, dea
     )
     result["verify"] = f"{verify_ok}/3"
     gates = verify_ok == 3
-    if full_verify:
+    if full_verify:  # The passes above trust the compiler's cache; this one reads every byte.
+        rc, _dur = step(["python3", "-I", "-B", compiler, "--full-verify"], TIMEOUT_FULL_VERIFY)
+        result["full"] = "OK" if rc == 0 else f"FAIL(rc={rc})"
+        gates = gates and rc == 0
         rc, _dur = step(["python3", "-I", "-B", compiler, "--self-test"], TIMEOUT_VERIFY)
         result["self_test"] = "OK" if rc == 0 else f"FAIL(rc={rc})"
         gates = gates and rc == 0
@@ -762,6 +807,7 @@ def render_receipt(ns: argparse.Namespace, utc: str, manifest: dict[str, Any], m
         return "n/a" if value is None else str(value)
 
     unpushed = sum(n or 0 for n in manifest["unpushed_commits"].values()) + sum(row["unpushed"] for row in manifest["unpushed_checkouts"])
+    dirty = sorted(((n, label) for label, n in manifest["dirty_files"].items() if n), key=lambda row: (-row[0], row[1]))
     lines = [
         f"[kaizen-mechanical-sync] utc={utc} dry_run={flag(ns.dry_run)} skip_corpus={flag(ns.skip_corpus)} push={flag(ns.push)} "
         f"full_verify={flag(ns.full_verify)} net={flag(not ns.no_net)}",
@@ -769,6 +815,7 @@ def render_receipt(ns: argparse.Namespace, utc: str, manifest: dict[str, Any], m
         f"board_msgs={counts['board_messages']} since_ts={manifest['since_ts']} src={manifest['since_source']}",
         f"github: prs_updated={shown(counts['prs_updated'])} open_prs={shown(counts['open_prs'])} unpushed_commits={unpushed} "
         f"unpushed_checkouts={len(manifest['unpushed_checkouts'])}",
+        f"dirty: files={counts['dirty_files']} repos={len(dirty)} " + " ".join(f"{label}={n}" for n, label in dirty),
         f"manifest: {manifest_state} files_listed={len(manifest['new_files'])}/{counts['new_files']}",
         f"checks: epistemic={checks['epistemic']} crystal={checks['crystal']} diagnose={checks['diagnose']} autopeel={checks['autopeel']}",
         f"webidx: {webidx}",
@@ -863,6 +910,7 @@ def _self_test() -> dict[str, Any]:
                                  "fresh", {"compile": "OK", "live_secrets": "0"}, "abc", "pinned", "1s")
         lines = receipt.splitlines()
         _require(len(lines) <= MAX_LINES and all(len(ln) <= COLS for ln in lines), f"receipt budget: {len(lines)}L")
+        _require(any(ln.startswith("dirty: files=0 repos=0") for ln in lines), "receipt dirty row")
         _require("new_files=" in lines[1] and "since_ts=" in lines[1] and "live_secrets=0" in receipt, "receipt fields")
     return {"schema": SCHEMA_SELF_TEST, "passed": True}
 
@@ -933,7 +981,7 @@ def sync(ns: argparse.Namespace) -> int:
         ok = ok and corpus_ok
     corpus_sha = corpus_digest(corpus_dir)
     # Skipped or failed runs leave the last verified digest in place.
-    if corpus is not None and corpus.get("verify") == "3/3" and corpus.get("sha256sum") == "OK" and corpus_sha:
+    if corpus is not None and corpus.get("verify") == "3/3" and corpus.get("full", "OK") == "OK" and corpus.get("sha256sum") == "OK" and corpus_sha:
         if pin_watermark(exp, {"last_corpus_sha": corpus_sha}):
             watermark_state += f" last_corpus_sha={corpus_sha}"
         else:
@@ -959,7 +1007,7 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true", help="Write nothing: report the delta and the read-only checks only.")
     ap.add_argument("--skip-corpus", action="store_true", help="Skip the corpus compile, verify, and push.")
     ap.add_argument("--push", action="store_true", help="Commit and push the corpus topic branch, only if every corpus gate passed.")
-    ap.add_argument("--full-verify", action="store_true", help="Force a WebIdx/RAG rebuild, the compiler --self-test, and autopeel --strict.")
+    ap.add_argument("--full-verify", action="store_true", help="Force a WebIdx/RAG rebuild, the compiler's --full-verify and --self-test, and autopeel --strict.")
     ap.add_argument("--no-net", action="store_true", help="Skip the GitHub PR query.")
     ap.add_argument("--self-test", action="store_true", help="Run the offline self-test and exit.")
     ns = ap.parse_args()

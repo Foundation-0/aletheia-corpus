@@ -1,0 +1,9 @@
+import ExactObstructions.Chirality
+open Lean.Grind
+#check Fin.pow_succ
+#check Fin.pow_zero
+#check Fin.sum_univ
+#check Lean.Grind.Semiring.pow_succ
+#check Rat.abs_of_nonpos
+#check ExactObstructions.Chirality.rat_no_square_five
+#check ExactObstructions.Chirality.Golden.rat_no_square_five

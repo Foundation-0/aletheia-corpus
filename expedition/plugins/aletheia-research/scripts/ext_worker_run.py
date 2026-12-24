@@ -20,6 +20,10 @@
   elapsed seconds, artifact SHA-256 prefixes and the concise receipt text.
 * For `--cli claude`, audits `message.model` in the stream-json log and prints one
   `claude_models:` row (SOP-26); `--fail-on-fallback` turns a silent fallback into rc=4.
+* Appends one JSONL telemetry record per finished or timed-out run to
+  `~/.cache/aletheia-kaizen/atif_telemetry.jsonl` (env `ALETHEIA_ATIF_TELEMETRY`), after the
+  receipt is printed. It never changes the output or the exit code. Roll the records up with
+  `select_pareto_model.py --rollup-atif`.
 
 Exit codes: worker rc | 2 usage/routing guard | 3 H4 blocked | 4 expected artifact missing or
 `--fail-on-fallback` tripped | 5 ext-cli pool full | 124 timeout.
@@ -28,17 +32,20 @@ Exit codes: worker rc | 2 usage/routing guard | 3 H4 blocked | 4 expected artifa
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 from datetime import datetime, timezone
 import hashlib
 import json
 import os
 import re
 import signal
+import sqlite3
+import stat
 import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PLUGIN_ROOT / "hooks"))
@@ -74,6 +81,14 @@ CLAUDE_SYNTHETIC_MODEL = "<synthetic>"  # Claude Code placeholder for client-sid
 CLAUDE_DATE_SUFFIX_RE = re.compile(r"-20\d{2}-?\d{2}-?\d{2}")
 MAX_STREAM_LINE = 16 * 1024 * 1024
 COMMANDCODE_MARKUP_MARKERS = ("-ultrafast", "-ultraspeed", "-fast", "max-prime", "highspeed", "flashx")
+TELEMETRY_ENV = "ALETHEIA_ATIF_TELEMETRY"
+TELEMETRY_DEFAULT = "~/.cache/aletheia-kaizen/atif_telemetry.jsonl"
+CTX_CLIFF_TOKENS = 300_000
+HERMES_OPENROUTER_ONLY_SLUGS = frozenset({
+    "meta/muse-ember-1.1:free",
+    "solar-mini4:free",
+    "step-3.7-flash:free",
+})
 
 
 def resolve_model(cli: str, model: str) -> str:
@@ -99,6 +114,12 @@ def routing_guard(cli: str, model: str, *, now_utc: datetime | None = None) -> s
     base = m_low.split("#", 1)[0]
     if not m_low:
         return None
+    if cli == "hermes" and ("openrouter" in m_low or base in HERMES_OPENROUTER_ONLY_SLUGS):
+        return (
+            f"[ROUTING-GUARD] {m} is an OpenRouter-only/deprecated slug on --cli hermes "
+            f"(LPI-316: Nous Portal only). Use --provider nous with a live Nous model "
+            f"(e.g. tencent/hy4.1-flash, meta/muse-ember-1.1, upstage/solar-mini-4-5:free)."
+        )
     if "qwen4-max" in m_low and cli != "qwen":
         return (
             f"[ROUTING-GUARD] qwen4-max is ONLY permitted on --cli qwen (got --cli {cli}). "
@@ -241,8 +262,8 @@ def build_argv(
     if cli == "opencode":
         return ["opencode", "run", "--auto", "--format", "json"] + (["--model", m] if m else []) + [prompt_text]
     if cli == "hermes":
-        return ["hermes", "chat", "--query-file", prompt_path, "--oneshot", "-Q", "--max-turns", "200",
-                "--run-budget", str(timeout), "--in", cwd] + (["-m", m] if m else [])
+        return ["hermes", "chat", "--query-file", prompt_path, "--oneshot", "-Q", "--provider", "nous",
+                "--max-turns", "200", "--run-budget", str(timeout), "--in", cwd] + (["-m", m] if m else [])
     if cli == "commandcode":
         perm_args = ["--permission-mode", "plan", "--max-turns", "48"] if read_only else ["--yo" + "lo", "--max-turns", "80"]
         return ["commandcode", *perm_args, "--trust", "--no-session", "--output-format", "json"] + (
@@ -283,7 +304,7 @@ def build_argv(
             "--color", "never",
             "--json",
             "-m", m_base,
-            "-c", f"model_reasoning_effort={effort}",
+            "--effort", effort,
             prompt_text,
         ]
     raise ValueError(f"unsupported cli {cli!r}")
@@ -558,6 +579,174 @@ def claude_models_row(audit: dict[str, Any]) -> str | None:
     return row if len(row) <= LINE_COLS else row[:LINE_COLS - 3] + "..."
 
 
+def _json_events(log_path: str) -> Iterator[dict[str, Any]]:
+    """JSON objects of a stream-json log, one per line; anything else is skipped."""
+    with open(log_path, "rb") as handle:
+        while raw := handle.readline(MAX_STREAM_LINE):
+            if not raw.startswith(b"{"):
+                continue
+            try:
+                obj = json.loads(raw)
+            except (ValueError, RecursionError):
+                continue
+            if isinstance(obj, dict):
+                yield obj
+
+
+def _dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _count(value: Any) -> int | None:
+    return value if type(value) is int and value >= 0 else None
+
+
+def _tokens(usage: Any, prompt: tuple[str, ...], cached: str, output: tuple[str, ...]) -> tuple[int | None, int | None, int | None]:
+    """(whole prompt, part of it read from cache, output). `prompt` names the fields that add up to the whole prompt."""
+    u = _dict(usage)
+
+    def total(keys: tuple[str, ...]) -> int | None:
+        known = [n for n in (_count(u.get(k)) for k in keys) if n is not None]
+        return sum(known) if known else None
+
+    return total(prompt), _count(u.get(cached)), total(output)
+
+
+def _add(rows: list[tuple[int | None, int | None, int | None]]) -> tuple[int | None, int | None, int | None]:
+    """Column sums; a column is None when no row has it."""
+    known = [[n for n in column if n is not None] for column in zip(*rows)] or [[], [], []]
+    sums = [sum(column) if column else None for column in known]
+    return sums[0], sums[1], sums[2]
+
+
+def _hermes_session(log_path: str) -> tuple[tuple[int | None, int | None, int | None], int]:
+    """(tokens, model calls) of a Hermes run, from Hermes' own session database.
+
+    `hermes -Q` prints plain text and, last, its session ID, also when it is stopped by SIGTERM. `--format stream-json`
+    would put the tokens in the log, but it refuses `--run-budget` (exit 2) and has no count of model calls.
+    """
+    with open(log_path, "rb") as handle:
+        handle.seek(max(0, os.path.getsize(log_path) - 65_536))
+        ids = re.findall(rb"^session_id: ([\w.:-]{1,200})\s*$", handle.read(), re.MULTILINE)
+    db = Path(os.environ.get("HERMES_HOME", "").strip() or "~/.hermes").expanduser().absolute() / "state.db"
+    if not ids or not db.is_file():
+        return (None, None, None), 0
+    with closing(sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True, timeout=2.0)) as conn:
+        conn.row_factory = sqlite3.Row
+        row = conn.execute("SELECT input_tokens, cache_read_tokens, cache_write_tokens, output_tokens, api_call_count "
+                           "FROM sessions WHERE id = ?", (ids[-1].decode("ascii"),)).fetchone()
+    calls = (_count(row["api_call_count"]) or 0) if row else 0
+    if not calls:  # The columns default to 0, which then means "nothing recorded".
+        return (None, None, None), 0
+    return _tokens(dict(row), ("input_tokens", "cache_read_tokens", "cache_write_tokens"), "cache_read_tokens", ("output_tokens",)), calls
+
+
+def extract_atif_telemetry(cli: str, log_path: str) -> dict[str, Any]:
+    """Token, step and served-model figures of one worker log. A figure the CLI does not report is None.
+
+    `input_tokens` is the whole prompt summed over all requests and `cached_tokens` the part of it served from
+    cache; Anthropic, OpenCode and Hermes report the uncached part separately, the other CLIs report the whole.
+    Tokens used by a worker's own sub-agents are not included.
+    `steps` is the CLI's own count of model turns, or for Codex and Vibe (which report none) completed items.
+    `ctx_cliff_risk` is about one request's context, not the run's total: True when some request reached
+    CTX_CLIFF_TOKENS, False when none can have, None when the CLI reports only a larger total.
+    """
+    calls: dict[Any, tuple[int | None, int | None, int | None]] = {}  # one entry per model request
+    finals: list[tuple[int | None, int | None, int | None]] = []  # totals that the CLI itself reports
+    turns = items = 0
+    served: list[str] = []
+    if cli == "vibe":  # One indented JSON array, after optional notices; no token figures.
+        with open(log_path, "rb") as handle:
+            text = "\n" + handle.read(MAX_STREAM_LINE).decode("utf-8", "replace")
+        start = text.find("\n[\n")
+        entries = json.JSONDecoder().raw_decode(text, start + 1)[0] if start >= 0 else []
+        items = sum(1 for e in entries if isinstance(e, dict) and (e.get("role") == "assistant" or e.get("toolCallId")))
+    elif cli == "hermes":
+        row, turns = _hermes_session(log_path)
+        finals.append(row)
+    elif cli != "devin":  # Devin prints plain text without figures.
+        for obj in _json_events(log_path):
+            kind = obj.get("type")
+            if cli in ("claude", "qwen"):
+                fields = ("input_tokens",) if cli == "qwen" else ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+                if kind == "result":  # One per user turn; background tasks can add turns.
+                    finals.append(_tokens(obj.get("usage"), fields, "cache_read_input_tokens", ("output_tokens",)))
+                    turns += _count(obj.get("num_turns")) or 0
+                elif kind == "assistant" and not obj.get("parent_tool_use_id"):
+                    message = _dict(obj.get("message"))
+                    if isinstance(message.get("model"), str) and message["model"] not in served:
+                        served.append(message["model"])
+                    # Several events share one message id. Claude's output count there is a partial snapshot, so it is dropped.
+                    row = _tokens(message.get("usage"), fields, "cache_read_input_tokens", ("output_tokens",) if cli == "qwen" else ())
+                    if row[0]:
+                        calls[message.get("id")] = row
+            elif cli == "codex":
+                if kind == "turn.completed":
+                    finals.append(_tokens(obj.get("usage"), ("input_tokens",), "cached_input_tokens", ("output_tokens",)))
+                items += kind == "item.completed"
+            elif cli == "opencode" and kind == "step_finish":
+                tokens = _dict(_dict(obj.get("part")).get("tokens"))
+                cache = _dict(tokens.get("cache"))
+                calls[len(calls)] = _tokens({**tokens, "read": cache.get("read"), "write": cache.get("write")},
+                                            ("input", "read", "write"), "read", ("output", "reasoning"))
+            elif cli == "commandcode" and kind in ("event", "result"):
+                event = _dict(obj.get("event"))
+                row = _tokens((obj if kind == "result" else event).get("usage"), ("inputTokens",), "cacheReadTokens", ("outputTokens",))
+                if kind == "result":
+                    finals = [row]
+                elif event.get("type") == "model_request_end":
+                    calls[len(calls)] = row
+            elif cli == "muse" and _dict(obj.get("payload")).get("kind") == "run_usage":  # Running totals: the last one wins.
+                models = [m for m in obj["payload"].get("models") or [] if isinstance(m, dict)]
+                finals = [_add([_tokens(m, ("input_tokens",), "cached_tokens", ("output_tokens",)) for m in models])]
+                turns = _count(obj["payload"].get("completed_calls")) or 0
+    prompt_total, cached_total, output_total = _add(finals or list(calls.values()))
+    peak = max((row[0] for row in calls.values() if row[0] is not None), default=None)
+    risk: bool | None = None
+    if peak is not None:
+        risk = peak >= CTX_CLIFF_TOKENS
+    elif prompt_total is not None and prompt_total < CTX_CLIFF_TOKENS:
+        risk = False
+    return {"input_tokens": prompt_total, "cached_tokens": cached_total, "output_tokens": output_total,
+            "steps": turns or len(calls) or items or None, "ctx_cliff_risk": risk, "served": served}
+
+
+def append_telemetry(record: dict[str, Any]) -> None:
+    """Append one line with a single O_APPEND write, so that concurrent launchers never mix their records."""
+    path = os.path.expanduser(os.environ.get(TELEMETRY_ENV, "").strip() or TELEMETRY_DEFAULT)
+    os.makedirs(os.path.dirname(path) or ".", mode=0o700, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, 0o600)
+    try:
+        if stat.S_ISREG(os.fstat(fd).st_mode):
+            os.write(fd, (json.dumps(record, separators=(",", ":")) + "\n").encode("utf-8"))
+    finally:
+        os.close(fd)
+
+
+def record_run(cli: str, model: str, rc: int, elapsed: float, delivered: bool | None, scope: str, log_path: str,
+               fallback_models: list[str]) -> None:
+    """Fail-open: whatever goes wrong here, the worker's receipt and exit code stand.
+
+    `expect_present` is False when a `--receipt`/`--expect` file is missing or was not written by this run, None when
+    none was asked for. If another model served the run, `model` reads `requested->served`, so that the outcome is not
+    credited to the requested model.
+    """
+    try:
+        try:
+            figures = extract_atif_telemetry(cli, log_path)
+        except Exception:  # Unreadable or unknown log format: the outcome is still worth recording.
+            figures = dict.fromkeys(("input_tokens", "cached_tokens", "output_tokens", "steps", "ctx_cliff_risk"))
+        served = figures.pop("served", None) or []
+        others = fallback_models if cli == "claude" else [m for m in served if cli == "qwen" and m != model]
+        append_telemetry({
+            "ts_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "cli": cli,
+            "model": ("->".join((model or "default", *others)))[:200], "rc": rc, "elapsed_s": round(elapsed, 1),
+            "expect_present": delivered, **figures, "scope": scope,
+        })
+    except Exception:
+        pass
+
+
 HOMING_SCRIPT = os.path.join(os.path.expanduser("~"), "Projects", "expedition",
                              "track-s254-aletheia-micromodels", "m1_homing_cx", "homing_infer.py")
 HOMING_MODEL_DIR = os.path.join(os.path.expanduser("~"), "hf-releases", "aletheia-micromodels", "m1-homing-cx")
@@ -736,7 +925,10 @@ def main(argv: list[str] | None = None) -> int:
             wait_seconds=ns.pool_wait,
         )
     except hrg.HostResourceGuardError as exc:
-        print(bounded_summary([f"[ext_worker_run] cli={ns.cli} rc=5 NOT SPAWNED"], [f"[EXT_CLI_POOL_FULL] {exc.code}: {exc.message}"]))
+        print(bounded_summary([f"[ext_worker_run] cli={ns.cli} rc=5 NOT SPAWNED"], [
+            f"[EXT_CLI_POOL_FULL] {exc.code}: {exc.message}",
+            f"waited {ns.pool_wait}s; retry with a longer --pool-wait (up to 3600) instead of relaunching in a loop",
+        ]))
         return 5
 
     env = dict(os.environ)
@@ -750,7 +942,8 @@ def main(argv: list[str] | None = None) -> int:
     log_fd = -1
     proc: subprocess.Popen[Any] | None = None
     pgid = 0
-    gate = hrg._SignalGate((signal.SIGTERM, signal.SIGINT))
+    # SIGHUP too: the worker has its own session, so a closed terminal would kill only this launcher.
+    gate = hrg._SignalGate((signal.SIGTERM, signal.SIGINT, signal.SIGHUP))
     rc: int
     try:
         try:
@@ -798,11 +991,13 @@ def main(argv: list[str] | None = None) -> int:
     if homing:
         header.append(homing)
     missing = 0
+    unwritten = 0  # Deliverables that exist but were not touched by this run.
     body: list[str]
     if receipt and os.path.isfile(receipt):
         with open(receipt, "rb") as handle:
             stale = _file_state(handle.fileno()) == before[receipt]
             data = handle.read()  # One buffer, so hash, size and body always agree.
+        unwritten += stale
         detail = f" sha={hashlib.sha256(data).hexdigest()[:12]} ({len(data)} B)"
         detail += (" STALE" if stale else "") + (" PARTIAL?" if rc else "")
         # Clip the path, not the tags, when the row would exceed LINE_COLS.
@@ -817,6 +1012,7 @@ def main(argv: list[str] | None = None) -> int:
     for p in expected:
         if os.path.isfile(p):
             tag = "[STALE]" if _file_state(p) == before[p] else ""
+            unwritten += bool(tag)
             sha, size = _sha_size(p)
             exp_rows.append(f"{os.path.basename(p)}={sha}({size}B){tag}")
         else:
@@ -834,15 +1030,19 @@ def main(argv: list[str] | None = None) -> int:
         if line.strip() != "expect:" and len(header) < 7:
             header.append(line.rstrip())
     silent_fallback = False
+    fallback_models: list[str] = []
     if ns.cli == "claude":
         audit = audit_claude_stream_models(Path(log_path), effective_model)
         silent_fallback = audit["silent_fallback"]
+        fallback_models = audit["fallback_models"]
         row = claude_models_row(audit)
         if row:
             header.insert(2, row)  # Inserted last so it cannot use up the expect-row budget above.
     print(bounded_summary(header, body))
     if rc == 0 and (missing or (ns.fail_on_fallback and silent_fallback)):
-        return 4
+        rc = 4
+    delivered = not (missing or unwritten) if before else None
+    record_run(ns.cli, effective_model, rc, elapsed, delivered, ns.scope, log_path, fallback_models)
     return rc
 
 

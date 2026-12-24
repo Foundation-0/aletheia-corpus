@@ -47,6 +47,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import sys
 import tempfile
 import time
@@ -534,22 +535,25 @@ def check_k12_tangential_aperture(exp: Path, *, wave_window: int = 10) -> dict[s
 
     if wave_window > 0 and scratch.is_dir():
         candidates: list[tuple[int, int, int, str, bool, str]] = []
-        for p in scratch.iterdir():
-            if not p.is_file() or p.is_symlink():
+        for name in os.listdir(scratch):  # scratch/ holds thousands of entries: test the name before any stat.
+            is_receipt = _PR_RECEIPT_RE.match(name)
+            m = None if is_receipt else _WAVE_BRIEF_RE.match(name)
+            if not is_receipt and not m:
                 continue
+            p = scratch / name
             try:
-                st = os.lstat(str(p))
+                st = os.lstat(p)
             except OSError:
                 continue
-            if _PR_RECEIPT_RE.match(p.name):
+            if not stat.S_ISREG(st.st_mode):
+                continue
+            if is_receipt:
                 head = _k12_read_head_nofollow(p, 2048)
                 if _PR_URL_RE.search(head):
                     candidates.append((-st.st_mtime_ns, 0, 0, p.name, True, head))
                 continue
-            m = _WAVE_BRIEF_RE.match(p.name)
-            if m:
-                head = _k12_read_head_nofollow(p, 2048)
-                candidates.append((-st.st_mtime_ns, 1, -int(m.group(1)), p.name, False, head))
+            head = _k12_read_head_nofollow(p, 2048)
+            candidates.append((-st.st_mtime_ns, 1, -int(m.group(1)), p.name, False, head))
         candidates.sort(key=lambda row: (row[0], row[1], row[2], row[3]))
         for _, _, _, fname, is_pr, head in candidates[:wave_window]:
             pillar = _classify_k12_pillar(fname, head)
@@ -690,6 +694,7 @@ def _k13_classify_peer_log(filename: str, head_text: str) -> tuple[str, str, boo
         "ultra" in toks
         or "gpt-6.3-astra#ultra" in head_low
         or "model_reasoning_effort=ultra" in head_low
+        or "--effort ultra" in head_low
         or '"reasoning_effort":"ultra"' in head_low
         or '"reasoning_effort": "ultra"' in head_low
     )
@@ -771,18 +776,16 @@ def check_k13_cognitive_diversity(
     total = 0
 
     try:
-        entries = sorted(scratch.iterdir(), key=lambda p: p.name) if scratch.is_dir() else []
+        entries = [scratch / n for n in sorted(os.listdir(scratch)) if n.startswith("LOG_")] if scratch.is_dir() else []
     except OSError:
         entries = []
 
     for p in entries:
-        if not p.name.startswith("LOG_"):
-            continue
         try:
-            st = os.lstat(str(p))
+            st = os.lstat(p)
         except OSError:
             continue
-        if p.is_symlink() or not p.is_file():
+        if not stat.S_ISREG(st.st_mode):
             continue
         if st.st_mtime < cutoff:
             continue
@@ -1011,7 +1014,9 @@ def check_k15_unpeeled_breakthroughs(
             return base
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        res = mod.scan(exp / "scratch", state_path=state_path, lookback_hours=lookback_hours)
+        # Reuse what the PreInvocation hook already classified; this audit never writes the memo.
+        memo = mod.memo_path_for(state_path or mod.default_state_path())
+        res = mod.scan(exp / "scratch", state_path=state_path, lookback_hours=lookback_hours, memo_path=memo)
     except Exception as exc:  # fail-open: K-15 is advisory and must never break the health run
         base["skipped"] = f"autopeel scan failed open: {type(exc).__name__}"
         return base

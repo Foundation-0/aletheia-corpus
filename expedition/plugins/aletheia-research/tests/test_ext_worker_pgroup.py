@@ -58,6 +58,9 @@ class ProcessGroupTeardownTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(prefix="ewr_pgroup_", dir=str(_work_root()))
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
+        env = patch.dict(os.environ, {ewr.TELEMETRY_ENV: str(self.root / "atif.jsonl")})  # Not the real ledger.
+        env.start()
+        self.addCleanup(env.stop)
 
     def _spawn_leader_with_grandchild(self, *, leader_sleep: float, ignore_term: bool) -> tuple[subprocess.Popen[bytes], Path]:
         pid_file = self.root / "grandchild.pid"
@@ -178,6 +181,35 @@ class ProcessGroupTeardownTests(unittest.TestCase):
         _equal(rc, 124)
         gc_pid = int(_wait_for_file(pid_file))
         _equal(_pid_alive(gc_pid), False)
+
+    def test_terminal_hangup_tears_the_worker_down(self) -> None:
+        # The worker has its own session, so SIGHUP reaches only the launcher, which must stop the worker.
+        pid_file, prompt = self.root / "hup_worker.pid", self.root / "prompt_hup.txt"
+        prompt.write_text("Verify teardown on terminal hangup.\n", encoding="utf-8")
+        worker = f"import os, pathlib, time; pathlib.Path({str(pid_file)!r}).write_text(str(os.getpid())); time.sleep(60)"
+        snap = dict(mem_avail_gib=19.0, nproc=16, load1=1.0, psi_mem_some10=0.0, heavy_lock_held=False)
+        launcher = (
+            f"import signal, sys; sys.path.insert(0, {str(Path(ewr.__file__).parent)!r})\n"
+            "signal.signal(signal.SIGHUP, signal.SIG_DFL)\n"
+            "import ext_worker_run as ewr, host_resource_guard as hrg\n"
+            f"hrg.read_ext_cli_snapshot = lambda **_: {snap!r}\n"
+            f"ewr.build_argv = lambda *a, **k: [sys.executable, '-I', '-B', '-c', {worker!r}]\n"
+            f"raise SystemExit(ewr.main(['--cli', 'codex', '--model', 'gpt-6.1-terra', '--prompt', {str(prompt)!r}, '--log', "
+            f"{str(self.root / 'hup.log')!r}, '--pool-lock-dir', {str(self.root)!r}, '--cwd', {str(self.root)!r}, '--timeout', '60']))\n"
+        )
+        proc = subprocess.Popen([sys.executable, "-I", "-B", "-c", launcher], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        worker_pid = 0
+        try:
+            worker_pid = int(_wait_for_file(pid_file))
+            proc.send_signal(signal.SIGHUP)
+            _equal(proc.wait(timeout=15), 128 + signal.SIGHUP)
+            _equal(_pid_alive(worker_pid), False)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            if _pid_alive(worker_pid):
+                os.killpg(worker_pid, signal.SIGKILL)
 
     def test_devin_auth_check_uses_start_new_session_and_tears_down_on_timeout(self) -> None:
         recorded: dict[str, object] = {}

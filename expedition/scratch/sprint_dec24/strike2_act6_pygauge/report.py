@@ -69,9 +69,10 @@ Test bytes {pair(lambda c: next(e["bytes"] for e in v["corpora"] if e["case"] ==
 Stride-one Static_8192 used all 256 prior tokens after warmup. The 160-byte reset baseline scored {arm("static")}.
 For documents over 2,048 B, {n("past")} target bytes had full context. Mean window widths were {pair(lambda c: g1[c]["control"]["mean_window_bytes"], ".2f")} B.
 Sliding minus DocScope_MTF_L2 was {d("past", "static_slide-doc_l2")}. Removing older entries cost {d("past", "window-doc_l2")} against the +0.12 cutoff.
-Within-window hits {hits("within")}, beyond-window hits {hits("beyond")}. Sliding gain on blocks with a distant hit was {d("far", "static_slide-doc_l2")}.
+Within-window hits {hits("within")}, beyond-window hits {hits("beyond")}. MTF gain over sliding on blocks with a distant hit was {d("far", "static_slide-doc_l2")}.
 Equal-byte swap ({n("swap")} B) gave L0 minus LC {d("swap", "empty-doc_l2")} and Lunrelated minus LC {d("swap", "unrelated-doc_l2")}.
 Sliding minus swapped was {d("swap", "static_slide-unrelated")}. Also matching slot counts ({n("both")} B) gave {d("both", "static_slide-equal_slots")}.
+The collapse test uses the sliding comparator. Swapped caches retained {d('swap','empty-unrelated')} vs empty, so the empty-cache gap did not fully collapse.
 ## Gate 2 {gate(2)} | Gauge-safe L2
 NoL2 minus original L2 was {l("reset", "l2")} at reset and {l("doc", "l2")} in document scope.
 NoL2 minus safe L2 was {l("reset", "safe")} at reset and {l("doc", "safe")} in document scope. Required +0.05 / 0.00 in both.
@@ -85,7 +86,8 @@ Two-sided paired seed tests (df=2) gave p={p("static_slide")} vs sliding and {p(
 PY document training {stats("train_tokens_per_s", 1, ".0f")} active tokens/s, evaluation {stats("eval_tokens_per_s", 1, ".0f")} tokens/s. Cache preprocessing excluded.
 Peak PY document allocation {stats("peak_allocated_bytes", 1048576)} MiB. Mean PY document training power {stats("mean_train_w")} W.
 Device peak {t["peak_used_mib"]:.0f} MiB and {t["peak_w"]:.2f} W over {t["power_samples"]} samples. Dense training positions matched, active token counts differed.
-See logs.json for raw output, per-document losses and seeds. Gate receipts give hashes, controls and cache work estimates.
+All corpus hashes, common stream hashes and reset sampling hashes match Strike 20. logs.json includes full output and per-document losses.
+Rebuild the receipts with python -B receipts.py and python -B report.py. verify.py cross-checks with SciPy.
 """
 if "—" in out or len(out.splitlines()) > 40:
     raise ValueError("summary format")

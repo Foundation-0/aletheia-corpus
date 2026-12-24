@@ -5,8 +5,10 @@ from __future__ import annotations
 from contextlib import ExitStack, contextmanager, redirect_stdout
 import fcntl
 import io
+import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -72,6 +74,57 @@ class DynamicPolicyTests(unittest.TestCase):
         for label, metrics, ceiling, expected in cases:
             with self.subTest(label=label):
                 equal(hrg.compute_dynamic_ext_cli_slots(**metrics, max_slots=ceiling), expected)
+
+    def test_heavy_job_reservation(self):
+        for name, metrics, unclaimed, ceiling, expected in (
+            ("job still loading 12 GiB", snapshot(mem=18, heavy=True), 12, 8, 2),
+            ("job fully loaded", snapshot(mem=18, heavy=True), 0, 8, 4),
+            ("partly loaded, 4 fit", snapshot(mem=18, heavy=True), 9, 8, 4),
+            ("just under 4 fit", snapshot(mem=18, heavy=True), 9.001, 8, 3),
+            ("never above the heavy ceiling", snapshot(mem=64, heavy=True), 0, 16, 4),
+            ("never below the old cap", snapshot(mem=5, heavy=True), 12, 8, 2),
+            ("low RAM still wins", snapshot(mem=1.5, heavy=True), 0, 8, 1),
+            ("PSI still wins", snapshot(psi=25, heavy=True), 0, 8, 2),
+            ("load still wins", snapshot(load=20, heavy=True), 0, 8, 2),
+            ("caller ceiling still wins", snapshot(heavy=True), 0, 1, 1),
+            ("unmeasurable", snapshot(mem=64, heavy=True), None, 8, 2),
+            ("nonsense", snapshot(mem=64, heavy=True), -1, 8, 2),
+            ("ignored without the lock", snapshot(), 12, 8, 8),
+        ):
+            with self.subTest(name=name):
+                equal(hrg.compute_dynamic_ext_cli_slots(**metrics, max_slots=ceiling, heavy_unclaimed_gib=unclaimed), expected)
+
+    def test_reservation_is_measured_from_the_real_holder(self):
+        # A real guard holds the lock while its child holds 600 MiB of private memory.
+        with tempfile.TemporaryDirectory() as tmp:
+            lock, ready = Path(tmp) / "heavy_model_loader.lock", Path(tmp) / "ready"
+            child = ("import pathlib,sys,time; b=bytearray(600<<20); b[::4096]=b'x'*len(b[::4096]); "
+                     "pathlib.Path(sys.argv[1]).write_text('x'); time.sleep(30)")
+            guard = subprocess.Popen(
+                [sys.executable, "-I", "-B", str(Path(hrg.__file__)), "--lock-file", str(lock), "--min-mem-gib", "0.5",
+                 "--skip-proc-scan", "--max-psi-avg10", "101", "--exec", "--", sys.executable, "-I", "-B", "-c", child, str(ready)],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                for _ in range(500):
+                    if ready.exists() or guard.poll() is not None:
+                        break
+                    hrg.time.sleep(0.02)
+                metrics = hrg.read_ext_cli_snapshot(heavy_lock_path=lock)
+                equal(metrics["heavy_lock_held"], True)
+                claimed = hrg.DEFAULT_MIN_MEM_GIB - metrics["heavy_unclaimed_gib"]
+                if not 0.55 < claimed < 0.75:
+                    raise AssertionError(f"claimed {claimed} GiB, expected about 0.6")
+            finally:
+                guard.terminate()
+                guard.wait(timeout=10)
+            equal(hrg.read_ext_cli_snapshot(heavy_lock_path=lock)["heavy_lock_held"], False)
+
+    def test_unmeasurable_holders_keep_the_old_cap(self):
+        gone = subprocess.run([sys.executable, "-c", "import os; print(os.getpid())"], capture_output=True, text=True, check=True)
+        for holder in ("", "legacy metadata", "[]", json.dumps({"pid": 5}), json.dumps({"pid": True, "min_mem_gib": 12}),
+                       json.dumps({"pid": 1, "min_mem_gib": 12}), json.dumps({"pid": os.getpid(), "min_mem_gib": "12"}),
+                       json.dumps({"pid": int(gone.stdout), "min_mem_gib": 12}), '{"pid": 9, "min_mem_gib": NaN}'):
+            equal(hrg._heavy_unclaimed_gib(holder), None)
 
     def test_env_and_cli_override(self):
         for env, expected in [("0", 1), ("5", 5), ("99", 16), ("bad", 1)]:

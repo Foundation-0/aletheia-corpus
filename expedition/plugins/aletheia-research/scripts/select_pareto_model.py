@@ -5,7 +5,9 @@
 Selects optimal cross-family, cross-CLI external (or local `$0` Tier P0) panels
 from `data/model_pareto_db.json` in <20 ms with zero API calls, pure stdlib,
 exact rational (`int` + `math.gcd`) arithmetic, fail-closed H4/peak/banned-
-variant enforcement, atomic `--mark-status` updates, and 28 R5 selftest controls.
+variant enforcement, atomic `--mark-status` updates, and a selftest of 28 R5 controls on
+a frozen fixture plus status-independent checks of the live DB. `--rollup-atif` summarises
+the outcomes that `ext_worker_run.py` recorded; it writes nothing and does not affect routing.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ import time
 SCHEMA_DB = "aletheia.model_pareto_db.v1"
 SCHEMA_SELECT = "aletheia.pareto_selection.v1"
 SCHEMA_SELFTEST = "aletheia.pareto_selftest.v1"
+SCHEMA_ATIF_ROLLUP = "aletheia.atif_rollup.v1"
 SCHEMA_PEER_AUDIT = "aletheia.peer_diversity_audit.v1"
 
 MAX_DB_BYTES = 65_536  # C125 (2026-12-22): raised from 25,600 B to fit 38.7 KB DB (Opus/Sonnet 5.6 + savant-1.5)
@@ -29,6 +32,15 @@ MAX_TABLE_LINES = 18
 
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_DB_PATH = os.path.join(PLUGIN_ROOT, "data", "model_pareto_db.json")
+# The routing controls name particular winners, which change with every provider outage or price change, so they run
+# on this frozen DB: aletheia-corpus@536447af3 (2026-12-21), the last one from before the Codex sol/terra ban and the
+# subq-savant-1.4 retirement, plus the two hy4.1-flash rows of LPI-138 marked exhausted (C20 activates them).
+FIXTURE_PATH = os.path.join(PLUGIN_ROOT, "data", "model_pareto_selftest_fixture.json")
+FIXTURE_SHA256 = "da8bcdbdca9ca2ac86b5d40392b33c482b22b53934facd7326421c806a45ef6f"
+ATIF_ENV = "ALETHEIA_ATIF_TELEMETRY"
+ATIF_DEFAULT = "~/.cache/aletheia-kaizen/atif_telemetry.jsonl"
+MAX_ATIF_BYTES = 32 * 1024 * 1024  # Newest part of the ledger that a rollup reads; about 100,000 runs.
+MIN_ATIF_RUNS = 30  # Below this many runs a success rate is shown but marked `few`.
 
 VALID_TIERS = ("P0_local_free", "P1_high_pareto_workhorse", "P2_heavy_frontier")
 VALID_REGIONS = ("local", "eastern", "western")
@@ -182,6 +194,7 @@ usage: select_pareto_model.py [--task TASK] [--domain DOMAIN] [--private] [--fro
                               [--utc-hour H] [--utc-weekday W] [--json]
                               [--table] [--mark-status CLI_OR_ID STATUS]
                               [--audit-recent-peers DIR] [--window-hours H]
+                              [--rollup-atif[=JSONL]] [--window-days N]
                               [--selftest] [--db PATH]
 
 Zero-waste Pareto model selector (stdlib only, <20 ms, exact rational scoring).
@@ -203,7 +216,10 @@ Zero-waste Pareto model selector (stdlib only, <20 ms, exact rational scoring).
   --mark-status  CLI_OR_ID active|exhausted (atomic DB update)
   --audit-recent-peers DIR  Fail-open trailing peer/lineage diversity telemetry on LOG_* in DIR
   --window-hours H Trailing window in hours 1..168 for --audit-recent-peers (default: 12)
-  --selftest     Run 28 genuine R5 controls (3x -I bit-exact, 0 bare asserts)
+  --rollup-atif[=JSONL]  Measured success rate, median latency and cache-hit ratio per (cli, model) from the
+                 ext_worker_run.py ledger (read-only; never written to the DB, never used for routing)
+  --window-days N  Trailing window in days 1..365 for --rollup-atif (default: 30)
+  --selftest     Run 28 genuine R5 controls on the frozen fixture and validate the live DB (3x -I bit-exact, 0 bare asserts)
   --db PATH      Override path to model_pareto_db.json
 """
 
@@ -930,6 +946,7 @@ def _classify_peer_log_ext(filename: str, head_text: str) -> tuple[str, str | No
         "ultra" in toks
         or "gpt-6.3-astra#ultra" in head_low
         or "model_reasoning_effort=ultra" in head_low
+        or "--effort ultra" in head_low
         or '"reasoning_effort":"ultra"' in head_low
         or '"reasoning_effort": "ultra"' in head_low
     )
@@ -959,7 +976,7 @@ def _classify_peer_log_ext(filename: str, head_text: str) -> tuple[str, str | No
         return "vibe", None, "east_asia", False, None
     if "hermes" in toks:
         if is_ember11:
-            return "hermes", "muse-ember-1.1", "north_america", False, "free_muse_ember_1_1"
+            return "hermes", "meta/muse-ember-1.1", "north_america", False, None
         return "hermes", None, "east_asia", False, None
     if "commandcode" in toks or "cmdcode" in toks or "inkling" in toks:
         if is_ember11:
@@ -1186,8 +1203,8 @@ def _expect_rejected(label: str, fn: object) -> tuple[bool, str]:
     return False, f"{label}: unexpectedly accepted"
 
 
-def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int, dict[str, object]]:
-    """Run 28 genuine R5 positive + negative controls (0 bare asserts, 3x -I bit-exact)."""
+def _live_db_checks(db_path: str | os.PathLike[str]) -> list[dict[str, object]]:
+    """Checks that the live DB must pass whatever the providers' current status is."""
     import tempfile
 
     p = os.fspath(db_path)
@@ -1196,10 +1213,75 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
     def rec(cid: str, ok: bool, detail: str) -> None:
         checks.append({"id": cid, "pass": bool(ok), "detail": detail})
 
-    # C01: Live DB schema, strict typing, size < 10 KB, zero banned/H4 defects
-    with open(p, "rb") as handle:
-        raw_bytes = handle.read()
-    db = load_db(p)
+    db = load_db(p)  # Strict JSON, schema, typing, bans and H4 flags; raises ParetoError on a defect.
+    models: list[dict[str, object]] = db["models"]  # type: ignore[assignment]
+    size = os.path.getsize(p)
+    rec("L01_schema_and_size", len(models) >= 18, f"models={len(models)} bytes={size}<={MAX_DB_BYTES}")
+
+    status = {str(m["id"]): m["status"] for m in models}
+    claude, inactive, not_diverse, thin, panels = [], [], [], [], 0
+    for task in VALID_TASKS:
+        for domain in VALID_DOMAINS:
+            for hour in (2, 14):
+                for frontier in (False, True):
+                    res = select_panel(db, task=task, domain=domain, frontier=frontier, count=4, utc_hour=hour, utc_weekday=2)
+                    picks: list[dict[str, object]] = res["selected"]  # type: ignore[assignment]
+                    where = f"{task}/{domain}/{hour}h"
+                    panels += 1
+                    if domain == "rl_ml" and any("claude" in f"{s['cli']} {s['family']} {s['model_arg']}".lower() for s in picks):
+                        claude.append(where)
+                    if any(status[str(s["id"])] != "active" for s in picks):
+                        inactive.append(where)
+                    if len({s["family"] for s in picks}) != len(picks) or len({s["cli"] for s in picks}) != len(picks):
+                        not_diverse.append(where)
+                    if len(picks) < 2:
+                        thin.append(where)
+    for cid, bad in (("L02_no_claude_on_rl_ml", claude), ("L03_only_active_models_selected", inactive),
+                     ("L04_one_model_per_family_and_cli", not_diverse), ("L05_every_task_has_two_peers", thin)):
+        rec(cid, not bad, f"panels={panels} bad={bad[:3]}")
+
+    # A status round trip must keep every value. Bytes may change once: a hand-edited DB is rewritten in canonical form.
+    with tempfile.TemporaryDirectory(prefix="pareto_live_") as tmpdir:
+        copy = os.path.join(tmpdir, "db.json")
+        with open(copy, "w", encoding="utf-8") as handle:
+            handle.write(format_db_json(db))
+        target = str(models[0]["id"])
+        other = "exhausted" if models[0]["status"] == "active" else "active"
+        changed = mark_status(copy, target, other)["updated_ids"] == [target] and load_db(copy) != db
+        mark_status(copy, target, str(models[0]["status"]))
+        rec("L06_mark_status_round_trip", changed and load_db(copy) == db, f"target={target}")
+    lines = render_table(db).splitlines()
+    rec("L07_table_bounded", 4 <= len(lines) <= MAX_TABLE_LINES, f"lines={len(lines)}/{MAX_TABLE_LINES}")
+    return checks
+
+
+def load_fixture() -> tuple[bytes, dict[str, object]]:
+    """The frozen DB of the routing controls; any edit to it is refused."""
+    import hashlib
+
+    try:
+        with open(FIXTURE_PATH, "rb") as handle:
+            raw = handle.read(MAX_DB_BYTES + 1)
+    except OSError as exc:
+        raise ParetoError(f"cannot read selftest fixture: {exc.strerror}") from exc
+    if hashlib.sha256(raw).hexdigest() != FIXTURE_SHA256:
+        raise ParetoError("selftest fixture does not match FIXTURE_SHA256")
+    return raw, load_db(FIXTURE_PATH)
+
+
+def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int, dict[str, object]]:
+    """Run 28 R5 controls on the frozen fixture, then validate the DB at `db_path`; both must pass."""
+    import tempfile
+
+    checks: list[dict[str, object]] = []
+
+    def rec(cid: str, ok: bool, detail: str) -> None:
+        checks.append({"id": cid, "pass": bool(ok), "detail": detail})
+
+    live = _live_db_checks(db_path)
+    raw_bytes, db = load_fixture()
+
+    # C01: schema, strict typing, size, zero banned/H4 defects
     models: list[dict[str, object]] = db["models"]  # type: ignore[assignment]
     c01_ok = db["schema"] == SCHEMA_DB and len(raw_bytes) < MAX_DB_BYTES and len(models) >= 18
     rec("C01_db_schema_and_size", c01_ok, f"models={len(models)} bytes={len(raw_bytes)}<{MAX_DB_BYTES}")
@@ -1552,10 +1634,14 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
     ember_clis = {str(m["cli"]) for m in models if "ember-1.1" in str(m["id"])}
     ember_ok = ember_clis >= {"muse", "opencode", "commandcode", "hermes"}
     hy41_ok = True
+    db_hy41 = _clone_db(db)  # The fixture holds these rows as exhausted, because C26 predates them.
+    for m in db_hy41["models"]:  # type: ignore[misc]
+        if m["id"] in ("commandcode/tencent-hy4.1-flash", "hermes/tencent-hy4.1-flash"):
+            m["status"] = "active"
     for ft in ("fast_engineering", "pr_hygiene", "scaffold_and_bench", "routine_review"):
         for dom in VALID_DOMAINS:
             for hr in (2, 14):
-                rf = select_panel(db, task=ft, domain=dom, count=2, utc_hour=hr, utc_weekday=2)
+                rf = select_panel(db_hy41, task=ft, domain=dom, count=2, utc_hour=hr, utc_weekday=2)
                 sel = rf["selected"]  # type: ignore[assignment]
                 if (
                     not sel
@@ -1565,7 +1651,7 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
                 ):
                     hy41_ok = False
     # Fallback test: if commandcode/tencent-hy4.1-flash is exhausted, hermes/tencent-hy4.1-flash takes #1
-    db_no_hy41 = _clone_db(db)
+    db_no_hy41 = _clone_db(db_hy41)
     for m in db_no_hy41["models"]:  # type: ignore[misc]
         if m["id"] == "commandcode/tencent-hy4.1-flash":
             m["status"] = "exhausted"
@@ -1889,15 +1975,82 @@ def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int
     rec("C28_helium_permitted_zero_hydrogen_leaks", helium_ok and not hyd_leaks, f"helium_ok={helium_ok} leaks={len(hyd_leaks)}")
 
     passed = sum(1 for c in checks if c["pass"])
-    all_ok = passed == len(checks)
+    live_passed = sum(1 for c in live if c["pass"])
+    all_ok = passed == len(checks) and live_passed == len(live)
     payload: dict[str, object] = {
         "schema": SCHEMA_SELFTEST,
         "verdict": "PASS" if all_ok else "FAIL",
         "passed": passed,
         "total": len(checks),
         "checks": checks,
+        "live_db": {"passed": live_passed, "total": len(live), "checks": live},
     }
     return (0 if all_ok else 1), payload
+
+
+def rollup_atif(ledger: str, window_days: int, now_epoch: float | None = None) -> dict[str, object]:
+    """Outcomes per (cli, model) from the `ext_worker_run.py` ledger.
+
+    A run succeeded when it exited 0 and wrote every file it was asked for. This is not a quality review, and tasks are
+    not assigned at random, so rates of different models are not directly comparable. A torn or foreign line is counted
+    in `skipped_lines`. The cache-hit ratio is cached/input tokens over the runs that report both.
+    """
+    path = os.path.expanduser(ledger)
+    now = time.time() if now_epoch is None else now_epoch
+    groups: dict[tuple[str, str], list[dict[str, object]]] = {}
+    skipped = 0
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+        with open(fd, "rb") as handle:
+            size = os.fstat(fd).st_size
+            if size > MAX_ATIF_BYTES:
+                handle.seek(size - MAX_ATIF_BYTES)
+                handle.readline()  # Drop the line that the cut goes through.
+            lines = handle.read(MAX_ATIF_BYTES).splitlines()
+    except FileNotFoundError:
+        lines = []
+    except OSError as exc:
+        raise ParetoError(f"cannot read telemetry ledger: {exc.strerror}") from exc
+    for raw in lines:
+        try:
+            row = parse_strict_json(raw.decode("utf-8"))
+            cli, model, rc, elapsed = row["cli"], row["model"], row["rc"], row["elapsed_s"]  # type: ignore[index]
+            stamp = datetime.strptime(row["ts_utc"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()  # type: ignore[index]
+            if not (type(cli) is str and type(model) is str and _is_strict_int(rc) and type(elapsed) in (int, float) and 0 <= elapsed < 1e9):
+                raise ValueError("bad field type")
+        except (ParetoError, ValueError, KeyError, TypeError):
+            skipped += 1
+            continue
+        if stamp >= now - window_days * 86_400:
+            groups.setdefault((cli, model), []).append(row)  # type: ignore[arg-type]
+
+    out: list[dict[str, object]] = []
+    for (cli, model), runs in sorted(groups.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+        good = sum(1 for r in runs if r["rc"] == 0 and r.get("expect_present") is not False)
+        walls = sorted(round(r["elapsed_s"] * 1000) for r in runs)  # type: ignore[operator]
+        half = len(walls) // 2
+        median_ms = walls[half] if len(walls) % 2 else (walls[half - 1] + walls[half]) // 2
+        both = [r for r in runs if _is_strict_int(r.get("input_tokens")) and _is_strict_int(r.get("cached_tokens"))]
+        prompt = sum(r["input_tokens"] for r in both)  # type: ignore[misc]
+        cached = sum(r["cached_tokens"] for r in both)  # type: ignore[misc]
+        out.append({
+            "cli": cli, "model": model, "runs": len(runs), "ok": good, "ok_pct": 100 * good // len(runs),
+            "timeouts": sum(1 for r in runs if r["rc"] == 124), "med_wall_s": (median_ms + 500) // 1000,
+            "cache_pct": 100 * cached // prompt if prompt else None,
+            "ctx_cliff": sum(1 for r in runs if r.get("ctx_cliff_risk") is True), "few": len(runs) < MIN_ATIF_RUNS,
+        })
+    return {"schema": SCHEMA_ATIF_ROLLUP, "window_days": window_days, "runs": sum(len(g) for g in groups.values()),
+            "skipped_lines": skipped, "models": out}
+
+
+def render_atif_text(res: dict[str, object]) -> str:
+    rows: list[dict[str, object]] = res["models"]  # type: ignore[assignment]
+    lines = [f"[atif-rollup] window={res['window_days']}d runs={res['runs']} models={len(rows)} skipped_lines={res['skipped_lines']}"]
+    for r in rows:
+        cache = "n/a" if r["cache_pct"] is None else f"{r['cache_pct']}%"
+        lines.append(f"  {r['cli']} {r['model']}: ok={r['ok']}/{r['runs']} ({r['ok_pct']}%{', few' if r['few'] else ''}) "
+                     f"median={r['med_wall_s']}s cache={cache} timeouts={r['timeouts']} ctx_cliff={r['ctx_cliff']}")
+    return "\n".join(lines)
 
 
 def _parse_strict_int_arg(name: str, raw: str) -> int:
@@ -1925,6 +2078,8 @@ def parse_cli_args(argv: list[str]) -> dict[str, object]:
         "mark_status": None,
         "audit_recent_peers": None,
         "window_hours": 12,
+        "rollup_atif": None,
+        "window_days": 30,
         "selftest": False,
     }
     i = 0
@@ -2020,6 +2175,13 @@ def parse_cli_args(argv: list[str]) -> dict[str, object]:
             if not (1 <= wh <= 168):
                 raise ParetoError(f"--window-hours must be in 1..168 (got {wh})")
             opts["window_hours"] = wh
+        elif tok == "--rollup-atif":  # The path is optional, so it is only taken from `--rollup-atif=PATH`.
+            opts["rollup_atif"] = val or os.environ.get(ATIF_ENV, "").strip() or ATIF_DEFAULT
+        elif tok == "--window-days":
+            days = _parse_strict_int_arg("--window-days", _take_one("--window-days"))
+            if not (1 <= days <= 365):
+                raise ParetoError(f"--window-days must be in 1..365 (got {days})")
+            opts["window_days"] = days
         else:
             raise ParetoError(f"unknown argument: {tok!r}")
         i += 1
@@ -2040,11 +2202,18 @@ def main(argv: list[str] | None = None) -> int:
             if opts["json"]:
                 print(json.dumps(payload, indent=2, sort_keys=True))
             else:
-                print(f"[pareto-selftest] verdict={payload['verdict']} ({payload['passed']}/{payload['total']} R5 controls)")
-                for chk in payload["checks"]:  # type: ignore[misc]
+                live: dict[str, object] = payload["live_db"]  # type: ignore[assignment]
+                print(f"[pareto-selftest] verdict={payload['verdict']} ({payload['passed']}/{payload['total']} R5 controls) "
+                      f"live_db={live['passed']}/{live['total']}")
+                for chk in payload["checks"] + live["checks"]:  # type: ignore[operator]
                     tag = "PASS" if chk["pass"] else "FAIL"
                     print(f"  [{tag}] {chk['id']}: {chk['detail']}")
             return rc
+
+        if opts["rollup_atif"] is not None:
+            rollup = rollup_atif(str(opts["rollup_atif"]), int(opts["window_days"]))  # type: ignore[call-overload]
+            print(json.dumps(rollup, separators=(",", ":")) if opts["json"] else render_atif_text(rollup))
+            return 0
 
         if opts["audit_recent_peers"] is not None:
             res_audit = audit_recent_peers(
@@ -2073,7 +2242,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if opts["task"] is None:
-            raise ParetoError("provide --task, --table, --mark-status, --audit-recent-peers, or --selftest (see --help)")
+            raise ParetoError("provide --task, --table, --mark-status, --audit-recent-peers, --rollup-atif, or --selftest (see --help)")
 
         res = select_panel(
             db,

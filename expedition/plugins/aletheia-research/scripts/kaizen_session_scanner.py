@@ -1069,6 +1069,21 @@ def _infer_board_to_utc_shift(
     return 0 if best_candidate is None else best_candidate[1]
 
 
+def _foreign_watermark_fields(watermark_path: Path, own: dict[str, Any]) -> dict[str, Any]:
+    """Fields that other tools keep in the watermark (`kaizen_mechanical_sync.py` pins `last_compaction_utc`,
+    `last_board_seq`, `last_corpus_sha` and `delta_manifest_path`), read just before writing so that a pin made
+    while the scan was running is kept."""
+    try:
+        raw = _open_regular_nofollow_bytes(watermark_path, max_bytes=MAX_AUDIT_FILE_BYTES, label="watermark")
+    except KaizenScannerError as exc:
+        if exc.code in ("FILE_NOT_FOUND", "DIR_NOT_FOUND"):
+            return {}
+        raise
+    obj = _parse_strict_json_text(_decode_strict_utf8(raw, "watermark", require_lf_only=True), "watermark", allow_float=False)
+    _require(type(obj) is dict, "INVALID_WATERMARK", "watermark root must be JSON object")
+    return {key: val for key, val in obj.items() if key not in own}
+
+
 def _load_watermark(watermark_path: Path | None) -> dict[str, Any]:
     default_state: dict[str, Any] = {
         "schema": SCHEMA_WATERMARK,
@@ -3881,6 +3896,7 @@ def run_scan(
     }
 
     if advance and watermark_file is not None:
+        next_watermark = {**_foreign_watermark_fields(watermark_file, next_watermark), **next_watermark}
         wm_bytes = (json.dumps(next_watermark, indent=2, sort_keys=True) + "\n").encode("utf-8")
         _atomic_write_bytes_nofollow(watermark_file, wm_bytes, label="watermark")
 

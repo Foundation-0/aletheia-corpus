@@ -61,6 +61,7 @@ BACKPRESSURE_TMPFS_PCT = 70.0
 MAX_POOL_SLOTS_CAP = 8
 DEFAULT_EXT_CLI_MAX_SLOTS = 8
 MAX_EXT_CLI_SLOTS = 16
+HEAVY_EXT_CLI_SLOTS = 4  # Most ext-cli workers beside a heavy job, however much memory is free.
 _KIB_PER_GIB = 1024 * 1024
 
 POOL_SPECS: dict[str, dict[str, Any]] = {
@@ -152,23 +153,35 @@ def compute_dynamic_ext_cli_slots(
     psi_mem_some10: float = 0.0,
     heavy_lock_held: bool = False,
     max_slots: int = DEFAULT_EXT_CLI_MAX_SLOTS,
+    heavy_unclaimed_gib: float | None = None,
 ) -> int:
-    """Pure LPI-127 policy. Rational arithmetic preserves decimal thresholds."""
+    """Pure LPI-127 policy. Rational arithmetic preserves decimal thresholds.
+
+    `heavy_unclaimed_gib` is memory the running heavy job was admitted for but has not allocated yet
+    (LPI-318). It is set aside, and what is left may admit up to `HEAVY_EXT_CLI_SLOTS` workers. When it
+    is None (unmeasurable) a held heavy lock means 2 slots, as before.
+    """
     max_slots = max(1, min(MAX_EXT_CLI_SLOTS, max_slots))
     try:
         mem = Fraction(str(mem_avail_gib))
         load = Fraction(str(load1))
         psi = Fraction(str(psi_mem_some10))
+        unclaimed = None if heavy_unclaimed_gib is None else Fraction(str(heavy_unclaimed_gib))
     except (ValueError, ZeroDivisionError):
         return 1
     if min(mem, load, psi) < 0 or nproc <= 0:
         return 1
     if mem < 2 or psi >= 40:
         return 1
-    if heavy_lock_held or mem < 4 or psi >= 25 or load >= Fraction(5, 4) * nproc:
+    if mem < 4 or psi >= 25 or load >= Fraction(5, 4) * nproc:
         return min(2, max_slots)
-    mem_cap = (mem - 3) // Fraction(3, 2)
     cpu_cap = max(2, int((nproc - load) * Fraction(3, 4)))
+    if heavy_lock_held:
+        if unclaimed is None or unclaimed < 0:
+            return min(2, max_slots)
+        spare = (mem - 3 - unclaimed) // Fraction(3, 2)
+        return min(max_slots, max(2, min(HEAVY_EXT_CLI_SLOTS, spare, cpu_cap)))
+    mem_cap = (mem - 3) // Fraction(3, 2)
     return max(1, min(max_slots, mem_cap, cpu_cap))
 
 
@@ -610,6 +623,7 @@ def _acquire_pool_slot(
     *,
     pool_name: str,
     wait_seconds: int = 0,
+    meta_extra: dict[str, Any] | None = None,
 ) -> tuple[int, str, int, Path]:
     """Acquire one free slot from `slot_paths` under bounded wait; fail closed on contention."""
     _require(bool(slot_paths), "INVALID_ARGUMENT", "slot_paths must be non-empty")
@@ -619,7 +633,7 @@ def _acquire_pool_slot(
     while True:
         holders: list[str] = []
         for idx, slot_path in enumerate(slot_paths):
-            extra = {"pool": pool_name, "slot": idx, "max_slots": total_slots}
+            extra = {"pool": pool_name, "slot": idx, "max_slots": total_slots, **(meta_extra or {})}
             lock_fd, info = _try_open_and_lock(slot_path, meta_extra=extra)
             if lock_fd is not None:
                 return lock_fd, info, idx, slot_path
@@ -688,6 +702,44 @@ def _probe_slot_occupancy(lock_path: Path) -> dict[str, Any]:
             pass
 
 
+def _descendant_anon_gib(pid: int, proc_root: Path = Path("/proc")) -> float | None:
+    """Private resident memory of `pid` and its descendants; None when `pid` is gone or has no child."""
+    page_gib = os.sysconf("SC_PAGE_SIZE") / float(1024**3)
+    total, seen, todo = 0, set(), [pid]
+    while todo:
+        cur = todo.pop()
+        if cur in seen:
+            continue
+        seen.add(cur)
+        base = proc_root / str(cur)
+        try:
+            fields = (base / "statm").read_text(encoding="ascii").split()
+            total += max(0, int(fields[1]) - int(fields[2]))
+            for task in os.listdir(base / "task"):
+                todo.extend(int(c) for c in (base / "task" / task / "children").read_text(encoding="ascii").split())
+        except (OSError, ValueError, IndexError):
+            if cur == pid:
+                return None
+    return total * page_gib if len(seen) > 1 else None
+
+
+def _heavy_unclaimed_gib(holder: str) -> float | None:
+    """Memory the heavy lock's holder reserved but has not allocated; None when that cannot be measured.
+
+    Holders without `min_mem_gib` (locks taken by older or in-process callers) and holders whose guard
+    died are unmeasurable, which keeps the two-slot cap.
+    """
+    try:
+        meta = json.loads(holder)
+        pid, reserved = meta["pid"], meta["min_mem_gib"]
+    except (ValueError, TypeError, KeyError):
+        return None
+    if type(pid) is not int or pid <= 1 or type(reserved) not in (int, float) or not 0 < reserved < 1e6:
+        return None
+    claimed = _descendant_anon_gib(pid)
+    return None if claimed is None else max(0.0, max(float(reserved), DEFAULT_MIN_MEM_GIB) - claimed)
+
+
 def read_ext_cli_snapshot(
     *,
     meminfo_path: Path | None = None,
@@ -708,17 +760,24 @@ def read_ext_cli_snapshot(
         psi = read_memory_psi_avg10(psi_path) or 0.0
     except (HostResourceGuardError, OSError, ValueError):
         psi = 0.0
+    unclaimed: float | None = None
     try:
-        heavy = _probe_slot_occupancy(default_lock_path() if heavy_lock_path is None else heavy_lock_path)["occupied"]
+        probe = _probe_slot_occupancy(default_lock_path() if heavy_lock_path is None else heavy_lock_path)
+        heavy = probe["occupied"]
+        if heavy:
+            unclaimed = _heavy_unclaimed_gib(probe["holder"])
     except (HostResourceGuardError, OSError):
         heavy = True
-    return {
+    snapshot: dict[str, Any] = {
         "mem_avail_gib": mem_avail_gib,
         "nproc": os.cpu_count() or 4,
         "load1": load1,
         "psi_mem_some10": psi,
         "heavy_lock_held": heavy,
     }
+    if unclaimed is not None:
+        snapshot["heavy_unclaimed_gib"] = round(unclaimed, 3)
+    return snapshot
 
 
 def get_dynamic_ext_cli_pool(
@@ -919,6 +978,7 @@ def evaluate_host_resources(
         slot_paths = pool_slot_paths(pool_name, max_slots=pool_slots, lock_file=lock_path, lock_dir=lock_dir)
         lock_fd, holder_meta, slot_idx, chosen_lock = _acquire_pool_slot(
             slot_paths, pool_name=pool_name, wait_seconds=wait_s,
+            meta_extra={"min_mem_gib": min_mem} if pool_name == "heavy" else None,
         )
         pool_cap = len(slot_paths)
     try:

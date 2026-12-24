@@ -786,6 +786,7 @@ class TestExtWorkerRun(unittest.TestCase):
         self.pool_dir.mkdir()
         self.env = dict(os.environ)
         self.env["PATH"] = f"{self.bin}{os.pathsep}{self.env.get('PATH', '')}"
+        self.env["ALETHEIA_ATIF_TELEMETRY"] = str(self.d / "atif.jsonl")  # Not the real ledger.
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
@@ -1060,17 +1061,26 @@ class TestExtWorkerRun(unittest.TestCase):
         self.assertEqual(cx_ro[cx_ro.index("-C") + 1], "/tmp/cx")
         self.assertIn("--json", cx_ro)
         self.assertEqual(cx_ro[cx_ro.index("-m") + 1], "gpt-6.3-astra")
-        self.assertEqual(cx_ro[cx_ro.index("-c") + 1], "model_reasoning_effort=xhigh")
+        self.assertEqual(cx_ro[cx_ro.index("--effort") + 1], "xhigh")
 
         cx_rw = ewr.build_argv("codex", "p.md", "hi", "/tmp/cx", 360, "gpt-6.3-astra", thinking="ultra", read_only=False)
         self.assertIn("--dangerously-bypass-approvals-and-sandbox", cx_rw)
         self.assertNotIn("-s", cx_rw)
         self.assertEqual(cx_rw[cx_rw.index("-m") + 1], "gpt-6.3-astra")
-        self.assertEqual(cx_rw[cx_rw.index("-c") + 1], "model_reasoning_effort=ultra")
+        self.assertEqual(cx_rw[cx_rw.index("--effort") + 1], "ultra")
 
         cx_hash = ewr.build_argv("codex", "p.md", "hi", "/tmp/cx", 360, "gpt-6.3-astra#ultra", read_only=True)
         self.assertEqual(cx_hash[cx_hash.index("-m") + 1], "gpt-6.3-astra")
-        self.assertEqual(cx_hash[cx_hash.index("-c") + 1], "model_reasoning_effort=ultra")
+        self.assertEqual(cx_hash[cx_hash.index("--effort") + 1], "ultra")
+
+        for argv in (cx_ro, cx_rw, cx_hash):
+            self.assertNotIn("-c", argv)  # Deprecated by Codex.
+
+        import epistemic_health_check as ehc
+        import select_pareto_model as spm
+        for head, ultra in (("codex exec --effort ultra", True), ("codex exec -c model_reasoning_effort=ultra", True), ("codex exec --effort xhigh", False)):
+            self.assertEqual(ehc._k13_classify_peer_log("LOG_CODEX_1.log", head)[2], ultra, head)
+            self.assertEqual(spm._classify_peer_log_ext("LOG_CODEX_1.log", head)[3], ultra, head)
 
         for bad_mod in ("claude-opus-5-5", "opus", "gpt-6-luna", "qwen4-max", "opencode-go/glm-5.3", "gpt-6.3-astra#bogus"):
             cp_bad = self.ewr("--cli", "codex", "--model", bad_mod, "--prompt", "PROMPT_QUANT.md", "--log", "cx.log", "--dry-run")

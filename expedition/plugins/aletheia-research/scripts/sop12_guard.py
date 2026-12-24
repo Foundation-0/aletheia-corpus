@@ -23,7 +23,6 @@ hooks never wedge a conversation turn, R4-parity safe across `-I -B`, `-I -O -B`
 """
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
 import os
@@ -32,9 +31,11 @@ import re
 import select
 import stat
 import sys
-import tempfile
 import unicodedata
-from typing import Any, Sequence
+
+TYPE_CHECKING = False  # Importing `typing` costs ~2 ms on every hook call.
+if TYPE_CHECKING:
+    from typing import Any, Sequence
 
 
 SCHEMA_VERSION = "aletheia.plugin.sop12_cs33_guard.v1"
@@ -407,9 +408,9 @@ def _resolve_role(payload: dict[str, Any]) -> str:
         brain_dir = Path(tp).resolve().parent.parent.parent
         brain_root = brain_dir.parent
         # Check if registered as a subagent/worker under any brain
-        for entry in brain_root.iterdir():
-            sub_file = entry / ".system_generated" / "subagents" / f"{cid}.json"
-            if sub_file.is_file():
+        root_s, leaf = str(brain_root), f"/.system_generated/subagents/{cid}.json"
+        for name in os.listdir(root_s):  # Thousands of conversations: plain strings, not Path objects.
+            if os.path.isfile(f"{root_s}/{name}{leaf}"):
                 return "worker"
         swarm_dir = brain_dir / ".system_generated" / "swarm"
         swarm_json = swarm_dir / "swarm.json"
@@ -420,8 +421,9 @@ def _resolve_role(payload: dict[str, Any]) -> str:
         members_json = swarm_dir / "members.json"
         if members_json.is_file():
             mdata = json.loads(members_json.read_text(encoding="utf-8"))
-            if isinstance(mdata, dict):
-                for m in mdata.values():
+            members = mdata.get("members", mdata) if isinstance(mdata, dict) else None
+            if isinstance(members, dict):
+                for m in members.values():
                     if isinstance(m, dict) and m.get("role") == "coordinator" and m.get("conversation_id") == cid:
                         return "coordinator"
     except Exception:
@@ -680,33 +682,35 @@ def run_self_test() -> dict[str, Any]:
     }
 
 
+def _run_hook(kind: str) -> int:
+    pretool = kind == "pretool"
+    out: dict[str, Any] = {"decision": "allow"} if pretool else {}
+    try:
+        payload = _read_stdin_json()
+        if payload is not None:
+            out = handle_pretool(payload) if pretool else handle_preinvocation(payload)
+    except Exception:
+        out = {"decision": "allow"} if pretool else {}
+    sys.stdout.write(json.dumps(out, separators=(",", ":")) + "\n")
+    sys.stdout.flush()
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
+    args_in = sys.argv[1:] if argv is None else list(argv)
+    if len(args_in) == 2 and args_in[0] == "--hook" and args_in[1] in ("pretool", "preinvocation"):
+        return _run_hook(args_in[1])  # Hot path: skip the argparse import.
+    import argparse
+
     parser = argparse.ArgumentParser(description="Aletheia plugin CS-33 SOP-12 confirmation-stall guard.")
     parser.add_argument("--hook", choices=("pretool", "preinvocation"), default=None, help="Run as Antigravity hook")
     parser.add_argument("--reply-text", default=None, help="Check inline reply text")
     parser.add_argument("--user-text", default=None, help="Optional preceding user prompt")
     parser.add_argument("--self-test", action="store_true", help="Run built-in R5 self-test")
-    args = parser.parse_args(argv)
+    args = parser.parse_args(args_in)
 
-    if args.hook == "pretool":
-        try:
-            payload = _read_stdin_json()
-            out = handle_pretool(payload) if payload is not None else {"decision": "allow"}
-        except Exception:
-            out = {"decision": "allow"}
-        sys.stdout.write(json.dumps(out, separators=(",", ":")) + "\n")
-        sys.stdout.flush()
-        return 0
-
-    if args.hook == "preinvocation":
-        try:
-            payload = _read_stdin_json()
-            out = handle_preinvocation(payload) if payload is not None else {}
-        except Exception:
-            out = {}
-        sys.stdout.write(json.dumps(out, separators=(",", ":")) + "\n")
-        sys.stdout.flush()
-        return 0
+    if args.hook is not None:
+        return _run_hook(args.hook)
 
     if args.self_test:
         res = run_self_test()

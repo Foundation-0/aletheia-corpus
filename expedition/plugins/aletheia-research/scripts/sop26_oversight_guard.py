@@ -29,7 +29,6 @@ Stdlib-only, zero bare asserts, zero home literals, fail-open on I/O errors.
 """
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
 import os
@@ -37,9 +36,11 @@ from pathlib import Path
 import re
 import stat
 import sys
-import tempfile
 import unicodedata
-from typing import Any
+
+TYPE_CHECKING = False  # Importing `typing` costs ~2 ms on every hook call.
+if TYPE_CHECKING:
+    from typing import Any
 
 SCHEMA_VERSION = "aletheia.plugin.sop26_cs36_guard.v1"
 _MAX_SCAN_BYTES = 2 * 1024 * 1024
@@ -585,6 +586,8 @@ def run_selftest() -> dict[str, Any]:
     rec("C05_negative_controls_rejected", neg_ok, f"sym={v_sym['violations']} dup={v_dup['violations']} mc={v_mc['violations']}")
 
     # T6: Standalone PreInvocation hook with isolated temp state dir
+    import tempfile
+
     with tempfile.TemporaryDirectory(prefix="sop26_st_") as td:
         old_env = os.environ.get("ALETHEIA_SOP26_STATE_DIR")
         os.environ["ALETHEIA_SOP26_STATE_DIR"] = td
@@ -610,6 +613,8 @@ def run_selftest() -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    import argparse
+
     ap = argparse.ArgumentParser(description="SOP-26 / CS-36 PI Oversight Guard & Reply Validator.")
     ap.add_argument("--hook", choices=("preinvocation",), help="Run as stdin->stdout JSON PreInvocation hook.")
     ap.add_argument("--detect-text", help="Run PI oversight detector on literal string.")

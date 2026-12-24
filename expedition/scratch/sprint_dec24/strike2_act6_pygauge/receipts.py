@@ -216,6 +216,14 @@ for c in cases:
     g1[c] = dict(
         verdict=verdict(all(flags.values())),
         checks=flags,
+        remaining_gain_over_empty={
+            k: delta(k, "empty-" + donor)
+            for k, donor in (("swap", "unrelated"), ("both", "equal_slots"))
+        },
+        complete_loss_of_empty_cache_advantage=all(
+            delta(k, "empty-" + donor) <= 0
+            for k, donor in (("swap", "unrelated"), ("both", "equal_slots"))
+        ),
         control=control,
         hits=one("hits", case=c),
         strata=strata,
@@ -288,7 +296,7 @@ common = dict(
     url=job["url"],
     seeds=seeds,
     units="bits per original byte",
-    inference="Two-sided paired t over seeds, df=2, fixed test documents. Positive contrast means first loss exceeds second.",
+    inference="Two-sided paired t over seeds, df=2, fixed test documents. Positive contrast means first loss exceeds second. Identical zero contrasts use p=1 by Strike 20 convention (undefined t).",
     billing=billing,
 )
 

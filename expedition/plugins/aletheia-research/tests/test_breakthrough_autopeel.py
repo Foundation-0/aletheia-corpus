@@ -441,11 +441,93 @@ def test_coupled_triggers(sb: Sandbox) -> None:
 def test_surprise_baseline(sb: Sandbox) -> None:
     old = sb.write("old/REPORT_TEST.md", "N1 exact\nPARTIAL\n")
     os.utime(old, (MOD.SURPRISE_BASELINE_TS - 1, MOD.SURPRISE_BASELINE_TS - 1))
-    sb.write("new/REPORT_TEST.md", "UNEXPECTED\n")
-    result = sb.scan()
+    new = sb.write("new/REPORT_TEST.md", "UNEXPECTED\n")
+    # The baseline is a fixed date, so pin the clock just after it: otherwise `old` leaves the lookback window.
+    os.utime(new, (MOD.SURPRISE_BASELINE_TS + 1, MOD.SURPRISE_BASELINE_TS + 1))
+    result = MOD.scan(sb.root, state_path=sb.state, now=MOD.SURPRISE_BASELINE_TS + 60)
     _check(_ids(result["unpeeled"]) == ["new__surprise", "old"], "baseline must filter only historical surprises")
-    rc, out = sb.run(["--scan", "--json", "--include-historical-surprises"])
+    since_baseline_h = (time.time() - MOD.SURPRISE_BASELINE_TS) / 3600.0 + 1.0
+    rc, out = sb.run(["--scan", "--json", "--include-historical-surprises", "--lookback-hours", f"{since_baseline_h:.3f}"])
     _check(rc == 0 and "old__surprise" in _ids(json.loads(out)["unpeeled"]), "historical opt-in failed")
+
+
+def _age(path: Path, seconds: float) -> None:
+    ts = time.time() - seconds
+    os.utime(path, (ts, ts))
+
+
+def test_memo_reuse_and_invalidation(sb: Sandbox) -> None:
+    memo = MOD.memo_path_for(sb.state)
+    rep = sb.write("c1/REPORT_A.md", "N1 exact\n")
+    peel = sb.write("c2/SOP27_WHY_PEEL_X.md", "## N1 theorem\n")
+    orig_ns, MOD.MEMO_RACY_NS = MOD.MEMO_RACY_NS, 0
+
+    def go() -> list[str]:
+        return _ids(MOD.scan(sb.root, state_path=sb.state, memo_path=memo, save_memo=True)["unpeeled"])
+
+    try:
+        cold = go()
+        _check(cold == ["c1", "c2__emergence"] and memo.is_file(), f"cold scan wrong: {cold}")
+        orig_read, reads = MOD._read_head, []
+        MOD._read_head = lambda path, limit=MOD.MAX_READ_BYTES: reads.append(path.name) or orig_read(path, limit)
+        try:
+            _check(go() == cold and reads == [], f"warm scan re-read unchanged files: {reads}")
+            # Same size and same mtime: only ctime shows the edit, and it must be enough.
+            st = rep.stat()
+            rep.write_text("N1 weird\n", encoding="utf-8")
+            os.utime(rep, ns=(st.st_atime_ns, st.st_mtime_ns))
+            _check(go() == ["c2__emergence"] and reads == ["REPORT_A.md"], f"edited file served from memo: {reads}")
+            peel.unlink()
+            _check(go() == [] and "SOP27_WHY_PEEL_X" not in memo.read_text(encoding="utf-8"), "deleted file kept in memo")
+        finally:
+            MOD._read_head = orig_read
+        memo.write_text("{broken", encoding="utf-8")
+        rep.write_text("N1 exact\n", encoding="utf-8")
+        _check(go() == ["c1"], "corrupt memo must be ignored")
+    finally:
+        MOD.MEMO_RACY_NS = orig_ns
+    # With the real threshold a file written just now is never remembered.
+    memo.unlink()
+    rep.write_text("N1 exact\n", encoding="utf-8")
+    go()
+    _check(not memo.exists() or "REPORT_A" not in memo.read_text(encoding="utf-8"), "racy fresh file was memoised")
+
+
+def test_state_changes_made_during_a_scan_survive(sb: Sandbox) -> None:
+    sb.write("k1/REPORT_A.md", "N1 exact\n")
+    sb.write("k2/REPORT_B.md", "N1 exact\n")
+    orig = MOD.scan
+
+    def scan_while_someone_marks(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        res = orig(*args, **kwargs)
+        MOD.mark_peeled("k1", None, sb.state)
+        return res
+
+    MOD.scan = scan_while_someone_marks
+    try:
+        MOD.handle_posttool({"toolCall": {"name": "run_command", "args": {"CommandLine": "ls scratch"}}},
+                            root=sb.root, state_path=sb.state)
+        state = MOD.load_state(sb.state)
+        _check("k1" in state["peeled"], "posttool overwrote a concurrent --mark-peeled")
+        _check({v["cluster_id"] for v in state["pending"].values()} == {"k2"}, f"pending wrong: {state['pending']}")
+        sb.state.unlink()
+        out = json.dumps(MOD.handle_preinvocation({}, root=sb.root, state_path=sb.state))
+        _check("k1" in MOD.load_state(sb.state)["peeled"], "preinvocation overwrote a concurrent --mark-peeled")
+        _check("detected: k2 " in out and "detected: k1 " not in out, f"alerted a cluster peeled mid-scan: {out}")
+    finally:
+        MOD.scan = orig
+
+
+def test_concurrent_sessions_alert_once(sb: Sandbox) -> None:
+    for i in range(3):
+        sb.write(f"race{i}/REPORT_A.md", f"N1 exact {i}\n")
+    flags = ["-I", "-B"] + (["-O"] if sys.flags.optimize else [])
+    procs = [subprocess.Popen([sys.executable, *flags, str(SCRIPT), "--hook", "preinvocation"], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, text=True, env=sb.env()) for _ in range(6)]
+    outs = [p.communicate("{\"x\": 1}", timeout=20)[0] for p in procs]
+    for i in range(3):
+        n = sum(f"detected: race{i} " in out for out in outs)
+        _check(n == 1, f"race{i} announced {n} times by 6 concurrent sessions")
 
 
 TESTS: list[Callable[[Sandbox], None]] = [
@@ -469,6 +551,9 @@ TESTS: list[Callable[[Sandbox], None]] = [
     test_fail_open_malformed_stdin,
     test_hooks_json_wiring,
     test_static_hygiene,
+    test_memo_reuse_and_invalidation,
+    test_state_changes_made_during_a_scan_survive,
+    test_concurrent_sessions_alert_once,
 ]
 
 

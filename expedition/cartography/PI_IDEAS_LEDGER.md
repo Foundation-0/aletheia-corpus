@@ -2055,3 +2055,55 @@ Classified all 62 `ahrazzle` model repos (434.79 GB) into `DROP_IN_STANDARD` (14
 ### LPI-314 (`DONE` | `2026-12-24`, `#8188`, `PI_INBOX.jsonl` L306, `HY41_FLASH_RECEIPT.md` `974c270857e6`): `hy4.1-flash` Routing Activated
 - **Order:** `commandcode` (`tencent/hy4.1-flash`, 1st, PASS `4.4s` via `ext_worker_run.py`) -> `opencode` (2nd, pending exposure beyond `v2.6.7`) -> `hermes` (`tencent/hy4.1-flash`, 3rd, PASS `7.8s`).
 - **Files:** `model_pareto_db.json` (`1cdee35cda32559c`, `50->52` models, `40,162 B`), `select_pareto_model.py` (`fd711325a9044ae3`, `C20 PASS`, `23/28` selftest), `CLI_PRICING_MASTER_MATRIX.md` (`a0cc924b4d5f1202`). `agy plugin validate --strict PASS`, `0` `.bak*` in plugin dir.
+
+### LPI-316 (`DONE` | `2026-12-24`, `HERMES_NOUS_MIGRATION_RECEIPT.md`): Hermes -> Nous Portal Only (Zero OpenRouter)
+- **Status (2026-12-24 16:09Z): `DONE`.** Hermes runs only through the Nous portal. `scratch/sprint_dec24/HERMES_NOUS_MIGRATION_RECEIPT.md`
+- Enforced `--provider nous` across `ext_worker_run.py`, `select_pareto_model.py`, `model_pareto_db.json`, docs; verified live on Strike 2 Why-Peel and `Moissanite-Labs/weft#528`.
+
+### LPI-317 (`DONE` | `2026-12-24`, `SCIBOARD_QUOTIENT_POSTS_RECEIPT.md`): SciBoard Posts for `quotient-lp-bounds`
+- **Status (2026-12-24 16:09Z): `DONE`.** SciBoard posts are live. `scratch/sprint_dec24/SCIBOARD_QUOTIENT_POSTS_RECEIPT.md` https://github.com/Foundation-0/quotient-lp-bounds/pull/29
+- Published APSIDAL PR #29 reply (`r_ZowsGh6F18s3x5qk`) and top-level thread `p_QGX3u9Gi1bVU_HIA` (`apros --strict --dupes` 0 failures).
+
+### LPI-318 (`DONE` | `2026-12-24`, `SUMMARY_ALETHEIA_OPUS56_UPGRADE.md`): Opus 5.6 Aletheia Systems Upgrade
+- **Status (2026-12-24 16:09Z): `DONE`.** Plugin upgrade is live. The engine speedups are in aletheia#173 (open). `scratch/sprint_dec24/SUMMARY_ALETHEIA_OPUS56_UPGRADE.md` https://github.com/Foundation-0/aletheia/pull/173
+- `3.74x` `aletheia diagnose`, `3.43x` `reanchor_receipt.py`, `2.75x` pre-turn hooks, 5 real bugs fixed, `schur_eig_router.py` + `runtime_doctor.py`, `161/161` x 3 R4 + `317/317` engine PASS.
+
+### LPI-319 (`DONE` | `2026-12-24`, `Portal 801`, `NEUROBENCH_TO_ALETHEIA_BLUEPRINT.md`): OffPolicy `sysneurobench` + Siblings Excavation
+- **Status (2026-12-24 16:09Z): `DONE`.** Excavation and blueprint finished. `scratch/sprint_dec24/NEUROBENCH_TO_ALETHEIA_BLUEPRINT.md`
+- Excavated `ai-in-neuro`, `sysneurobench@91b027b`, `/work/fast-weights/`, `/work/theory-of-mind-circuit/`; proved Additive-Key XOR Wall; mapped concrete system & ML transfers.
+
+### LPI-320 (`ALIVE` | `2026-12-24`): Apply `sysneurobench` Learnings to Both Systems & ML
+- **Status (2026-12-24 16:09Z): `ALIVE`.** Systems half shipped: counterfactual-harness#1 is open with CI green, and Pass 2 (run telemetry, claim ledger) is live. ML half: the Paired-RoPE Hermitian lift passed its CPU probe; its weft PR is still being prepared. https://github.com/Foundation-0/counterfactual-harness/pull/1 `scratch/sprint_dec24/SUMMARY_ALETHEIA_NEUROBENCH_PASS2.md` `scratch/sprint_dec24/paired_rope_hermitian_probe/SUMMARY_PAIRED_ROPE_HERMITIAN.md`
+- **Systems:** Shipped `Foundation-0/counterfactual-harness#1` (CI green, `62/62` tests, `unshare --map-current-user` fix); Aletheia Pass 2 (`task-81993`, Opus 5.6) running.
+- **ML:** `Quad-Ridge` XOR hit `100.00%` fixed-state (`+86.64 pp` vs Linear Ridge); Why-Peel (`SOP27_WHY_PEEL_QUAD_RIDGE.md`) proved RoPE-before-lift `theta_i +/- theta_j` beating caused `100% -> 14.44%` live drop and **NoPE-Quadratic** recovers `100.00%` live; launched `$0` CPU verification of **Paired-RoPE Hermitian Lift (`u.v, u x v`)** (`task-82036`).
+
+### LPI-321 (`ALIVE` | `2026-12-24`, `UNBOUNDED_WORK_TOPOLOGY.md`): Unbounded Repo & Org Architecture
+- **Status (2026-12-24 16:09Z): `ALIVE`.** weft#528, counterfactual-harness#1 and exact-obstructions#1 and #2 are open with CI green, awaiting review. math0#323 is closed as superseded by exact-obstructions. https://github.com/Moissanite-Labs/weft/pull/528 https://github.com/Foundation-0/counterfactual-harness/pull/1 https://github.com/Foundation-0/exact-obstructions/pull/1 https://github.com/Foundation-0/exact-obstructions/pull/2
+- Shipped `Foundation-0/counterfactual-harness#1` (CI green) & `Moissanite-Labs/weft#528` (`memory/fast_weights/` + `memory/py_gauge/`, CI green); `Foundation-0/exact-obstructions` (`task-82008`, Opus 5.6 pure-Lean) running.
+
+### LPI-322 (`DONE` | `2026-12-24`, `PI_INBOX.jsonl` L314): Brain Compute Density + Passive-Chip Embedded Info + Hardware "MCP-Like" Context Layer
+- **Status (2026-12-24 16:09Z): `DONE`.** Report and analytical budget model finished; energies are assumed, not measured on silicon. `scratch/sprint_dec24/brain_density_passive_mcp/BRAIN_DENSITY_PASSIVE_MCP_REPORT.md`
+- **PI Insight:** Why does the human brain achieve far higher compute density than digital intelligence? Can we maintain an MCP-like context-aware routing/state layer for a model using recent breakthroughs in embedding information into passive parts of a chip?
+- **Bare-Operator Steelman (`Laws 2 & 5`):** Split frozen massive bulk operator `A` (passive chip fabric: mask-ROM / BEOL metal / capacitive-resistive crossbar / `LOP3` LUT / `HWI-472.1` physical impedance) from tiny active mutable context plane `U, V` (`r << N` SRAM fast-weights / neuromodulatory gain / sparse routing), coupled via exact **Woodbury-Schur low-rank context update** `(A + U C^{-1} V^T)^{-1}` + bilinear dendritic/Hermitian coincidence gates.
+- **Dispatched:** (1) `flash` web scout to pinpoint the exact passive-chip embedded-information breakthrough(s); (2) `Astra 6.3` adversarial hardware-physics budget (`fJ/MAC`, `pJ/bit`, 3D wire density, spike sparsity, ADC/DAC wall, exact crossover vs GPU/ASIC) & buildable experiments.
+
+### LPI-323 (`DONE` | `2026-12-24`, `PI_INBOX.jsonl` L315): SOP-27 Recursive Why-Peel on Generalized Part A (`SchurEig`) & Part B (`S5Chirality`) from `Foundation-0/math0#323`
+- **Status (2026-12-24 16:09Z): `DONE`.** Why-peel finished; 26/26 exact checks and 8/8 planted faults. Results went into exact-obstructions#2 (open, 429 theorems). `scratch/sprint_dec24/whypeel_parta_partb/SOP27_WHY_PEEL_PARTA_PARTB.md` https://github.com/Foundation-0/exact-obstructions/pull/1 https://github.com/Foundation-0/exact-obstructions/pull/2
+- **PI Directive:** Why-peel BOTH generalizations: (A) arbitrary-dimension Woodbury-Schur determinant product rule (`SchurEig` for any number of sensors, targets, readings) — reasons, bedrock, boundaries, and implications (including direct operator bridge to `LPI-322` passive-bulk + active-context updates); (B) arbitrary-`char-0` `S5Chirality` (`S_5 -> SL_4(K)` trivial on `A_5` with ZERO orthogonality assumed) — algebraic vs metric bedrock, `char p` / dim-5 / `O(4)` boundary, and architectural/geometric implications.
+- **Dispatched:** `@definition-root` (Neon XHigh) full T1–T4 Why-Peel + exact-`Q` / finite-field boundary checks.
+
+### LPI-324 (`ALIVE` | `2026-12-24`, `PI_INBOX.jsonl` L316): Live Machine Sensors x Woodbury-Schur (`SchurEig`) x Hardware-MCP Context Controller
+- **Status (2026-12-24 16:09Z): `ALIVE`.** CPU run PARTIAL: null gate passed, latency gate failed (reads cost more than they saved). GPU V1 PARTIAL: async polling is cheap, but the shuffled control beat the controller at all batch sizes. V2 (CUDA graph) is running. `scratch/sprint_dec24/live_sensor_woodbury_mcp/LIVE_SENSOR_WOODBURY_MCP_REPORT.md` `scratch/sprint_dec24/gpu_async_hardware_mcp/GPU_ASYNC_HARDWARE_MCP_REPORT.md`
+- **PI Insight:** Use THIS machine's real live sensors (NVML power/temp/clocks/VRAM, RAPL/hwmon, `/proc/pressure`, `CLOCK_MONOTONIC_RAW` micro-probes) with the Woodbury-Schur determinant product rule (`SchurEig` + `SEIG-5` minimax safety guard) to drive a live Hardware-MCP context controller (`tile size T`, active context rank `r`, SRAM/`LOP3` vs dense routing).
+- **Dispatched:** `Astra 6.3` (`high`) to audit real readable sensors on this host, build `sensor_woodbury_mcp.py`, and benchmark against matched nulls (random polling, shuffled sensors, static scheduling) on held-out sensor prediction error, decision latency, and real NVML/wall-clock EDP.
+
+### LPI-325 (`DONE` | `2026-12-24`, `PI_INBOX.jsonl` L317): Live Portal `mpai17/ankhdjet` + Passive Ternary Bulk / Active MCP Prototype + 5-Tech Triage
+- **Status (2026-12-24 16:09Z): `DONE`.** Prototype P0 fix passed (9/9 faults) and was shared as mpai17/ankhdjet issue 1. The energy saving is a capacitance proxy. GPU follow-up is tracked under LPI-324. `scratch/sprint_dec24/ankhdjet_mcp_prototype/ANKHDJET_PORTAL_AND_MCP_REPORT.md` https://github.com/mpai17/ankhdjet/issues/1
+- **PI Directive:** Pull `mpai17/ankhdjet` as a live portal, prototype Passive Ternary Bulk + Active MCP Context Layer directly against it, and select which of the 5 passive-chip technologies (`Ankhdjet`, `HNLPU`, `BEOL MOM-Cap`, `Taalas HC1`, `Taichi`) are worth exploring/testing.
+- **Triage:** Tier-1 build/excavate (`Ankhdjet` open SKY130 ternary metal ROM + `HNLPU` 3D wire-topology operator); Tier-2 analytical/3D-stacking (`BEOL MOM-Cap` passive-over-SRAM + `Taalas HC1` spec benchmark); Tier-3 skip implementation (`Taichi` photonics — electro-optic converter & optical-area walls).
+- **Dispatched:** `Hermes` (`Nous / hy4.1-flash`) full repo/branch/author excavation of `mpai17/ankhdjet` + `arXiv:2608.26206`/`2508.16151`/`2508.13225`/`2505.08599` extraction + working prototype `ankhdjet_mcp_prototype.py`.
+
+### LPI-326 (`DONE` | `2026-12-24`, `PI_INBOX.jsonl` L318): Deep SOP-27 Why-Peel — Why Does Our Work Keep Linking Back to `quotient-lp-bounds`?
+- **Status (2026-12-24 16:09Z): `DONE`.** Why-peel finished; 18/18 exact checks and 7/7 planted faults. Follow-up results are in quotient-lp-bounds#29 and exact-obstructions#2 (both open). `scratch/sprint_dec24/whypeel_quotient_lp_recurrence/SOP27_WHY_PEEL_QUOTIENT_LP_RECURRENCE.md` https://github.com/Foundation-0/quotient-lp-bounds/pull/29 https://github.com/Foundation-0/exact-obstructions/pull/2
+- **PI Question:** Why-peel the recurring convergence across unrelated tracks back to `Foundation-0/quotient-lp-bounds` (honestly separating T1 researcher selection bias from T4 mathematical universality: Reynolds symmetry quotienting + conic Farkas duality + dual-norm Hölder transfer, plus explicit negative controls like `S_5` chirality where quotient LP/SDP is blind).
+- **Dispatched:** `@definition-root` (Neon XHigh) full T1–T4 Why-Peel + exact-`Q` oracle `verify_qlp_recurrence_boundary.py` (including `C_4, C_5, K_{3,3}\M` exact Holder `(L_1, L_inf)` continuous elliptope bounds + explicit LP/SDP blind-spot witnesses).

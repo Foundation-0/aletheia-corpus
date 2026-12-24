@@ -1,0 +1,1135 @@
+Reading API keys from the system keyring (set them as environment variables to skip this)
+Settings for model 'zai-glm-5-3-flash-vibe-free' are ignored: no such model is available.
+[
+  {
+    "id": "message-f1a544adee9533e983b6ed1f",
+    "sessionId": "59b2966a-c81c-e0a9-a3a4-e2a96160594c",
+    "turnId": "turn-5b5fad9b44ad9cc876031d09d7deaeec",
+    "inputEntryId": null,
+    "createdAt": 1798122166735,
+    "updatedAt": 1798122166735,
+    "generationStatus": "completed",
+    "relatedEntryId": null,
+    "type": "message",
+    "role": "user",
+    "content": [
+      {
+        "type": "text",
+        "text": "# Auto-SOP25 × SOP27 Why-Peel: Strike 1b (Multi-Scale Decay vs NoPE Reversal + Hybrid Seed Variance + Boundary128 Latency)\n\nYou are an independent adversarial auditor running **SOP-25 (Expectation-Mismatch Inversion) + SOP-27 (Recursive \"Why?\" Peeling with T1–T4 Sieve)** on the completed NVIDIA L4 Cloud GPU experiment:\n- Directory: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/`\n- Inspect `SUMMARY_STRIKE1B_RIDGE_REPAIR.md`, `STAGE1B_VERDICT.json`, `protocol.md`, and the exact model/benchmark code inside `strike1b_ridge_repair/` (read-only! Do NOT edit existing files or run GPU jobs).\n\n## The Four Expectation Mismatches to Peel\n1. **Massive Reversal on G1b-1 (RoPE vs NoPE):**\n   - Earlier Strike 1 Why-Peel hypothesized that `models.py:48` applying RoPE before `ridge()` scrambled distant pairs and hurt BPB.\n   - **Empirical L4 result (3 seeds `17/29/43`, 2,048 ctx):**\n     - Historical Strike 1 pure ridge: `3.171 BPB`\n     - **Multi-scale decay ALONE (KEEPING RoPE!)**: `2.75819 / 2.79837 / 2.68451` (**`2.7470 BPB` mean, `-0.424 BPB` gain**, clearing `2.770` on 2/3 seeds!)\n     - **NoPE ALONE**: `3.51503 / 3.51507 / 3.50935` (**`3.5132 BPB` — `+0.766 BPB` WORSE than decay+RoPE!**)\n     - **Combined (Decay + NoPE)**: `3.27956 / 3.30448 / 3.29084` (**`3.2916 BPB`** — NoPE actively poisoned the winning multi-scale decay fix on every seed!)\n   - **Peel:** Inspect the exact ridge/RoPE/NoPE implementation (`file:line`). Why did pure ridge *need* RoPE so badly (`-0.766 BPB`)? Is RoPE providing essential local relative-position indexing / phase-orthogonality for the short-decay heads (`gamma_h=0.25`, 64-tok half-life) when there is no other positional encoding in pure ridge (T1/T2)? What happens in the **hybrid** (where sliding window has RoPE, while the ridge branch had NoPE)?\n2. **G1b-2 Hybrid CPython Seed Split (`+0.079` win on Seed 29 vs `-0.008 / -0.011` loss on Seeds 17/43):**\n   - Look closely at the Window-512 vs Hybrid numbers:\n     - Seed 17: Window `2.4569` vs Hybrid `2.4652` (`-0.0084`)\n     - Seed 29: Window `2.4928` vs Hybrid `2.4161` (`+0.0767`, and `+0.0794` past 512!)\n     - Seed 43: Window `2.3915` vs Hybrid `2.4029` (`-0.0114`)\n   - **Peel:** Check training loss curves / grad norms / gate values / LR schedule / data batch order in `strike1b_ridge_repair/` logs! Why did Window-512 degrade on Seed 29 (`2.4928` vs `2.3915`) while Hybrid stayed tight (`2.4029–2.4652`), AND did putting **NoPE** on the Hybrid's ridge branch also hurt Seeds 17 & 43 (or was it a gate-init / training-step / cross-tile reset issue where `3,927 / 5,280` identifier repeats still cross 4,096-byte tile resets)?\n3. **G1b-3 Correlated Recall CRUSH (`99.49%` vs `0.39%` Window / `0.86%` DeltaNet, shuffled null `0.43%`):**\n   - Confirm how the Hybrid's ridge branch solved 48 correlated identifiers (`cos=0.80`, queries at `2,049–4,095`) at `99.49%` even WITH NoPE! Does that prove **content-addressed distant retrieval wants NoPE (slow head `gamma=0.96`) while local LM modeling wants RoPE (fast heads `gamma=0.25, 0.70`)** — i.e., **head-split RoPE (RoPE on fast heads, NoPE on slow long-range memory head)**?!\n4. **G1b-4 Latency (`Boundary128` cut Ridge from `22.1 ms -> 6.27 ms` at `L=8192` — `3.5x` faster than Ridge64 & `3.8x` faster than DeltaNet, yet `1.55–1.77x` Flash vs `1.35x` target):**\n   - Break down where the remaining `6.27 ms` (at `8192`) and `4.01 ms` (at `4096`, `3.85x` Flash) went in code (`file:line`): is it Python loop over `L/C=64` chunks, un-fused small batched `torch.linalg.solve`, or FP32 copies? Is `<=1.35x` Flash reachable via a fused Triton/CUDA chunk kernel or `C=256`, or is it a T3 FLOP/bandwidth floor?\n\n## Deliverable\nWrite ONE compact, evidence-backed Markdown report (`<=110` lines, exact `file:line` citations, explicit T1–T4 sieve table, concrete recommendation for `Moissanite-Labs/weft` PR vs optional 1-shot **Head-Split RoPE/NoPE** verification) to:\n`[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/SOP27_WHY_PEEL_STRIKE1B_RIDGE_REPAIR.md`"
+      }
+    ],
+    "source": "turn_start",
+    "userDisplayContent": null,
+    "outcome": null
+  },
+  {
+    "id": "reasoning-24e68e0c-0666-5f6e-bd7a-7d6c0cf0ca03-0",
+    "sessionId": "59b2966a-c81c-e0a9-a3a4-e2a96160594c",
+    "turnId": "turn-5b5fad9b44ad9cc876031d09d7deaeec",
+    "inputEntryId": "message-f1a544adee9533e983b6ed1f",
+    "createdAt": 1798122167910,
+    "updatedAt": 1798122167910,
+    "generationStatus": "completed",
+    "relatedEntryId": null,
+    "type": "reasoning",
+    "text": "Let me explore the directory first.",
+    "summary": [],
+    "outcome": {
+      "type": "committed"
+    }
+  },
+  {
+    "id": "assistant-24e68e0c-0666-5f6e-bd7a-7d6c0cf0ca03",
+    "sessionId": "59b2966a-c81c-e0a9-a3a4-e2a96160594c",
+    "turnId": "turn-5b5fad9b44ad9cc876031d09d7deaeec",
+    "inputEntryId": "message-f1a544adee9533e983b6ed1f",
+    "createdAt": 1798122167910,
+    "updatedAt": 1798122167910,
+    "generationStatus": "completed",
+    "relatedEntryId": null,
+    "type": "message",
+    "role": "assistant",
+    "content": [
+      {
+        "type": "text",
+        "text": "I'll start by exploring the experiment directory and reading the key files."
+      }
+    ],
+    "source": "harness",
+    "userDisplayContent": null,
+    "outcome": {
+      "type": "committed"
+    }
+  },
+  {
+    "id": "effect-d41967ff-2747-50d8-afac-0f86cf463a66",
+    "sessionId": "59b2966a-c81c-e0a9-a3a4-e2a96160594c",
+    "turnId": "turn-5b5fad9b44ad9cc876031d09d7deaeec",
+    "inputEntryId": "message-f1a544adee9533e983b6ed1f",
+    "createdAt": 1798122167910,
+    "updatedAt": 1798122168006,
+    "generationStatus": "completed",
+    "relatedEntryId": null,
+    "type": "effect",
+    "title": "file_system.bash",
+    "detail": {
+      "toolName": "file_system.bash",
+      "display": {
+        "summary": "bash: find [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ -type f | head -50; echo ---; ls -la [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/",
+        "content": null,
+        "suffix": "",
+        "verb": "Running",
+        "message": "find [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ -type f | head -50; echo ---; ls -la [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/",
+        "settledVerb": "Ran",
+        "settledMessage": "find [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ -type f | head -50; echo ---; ls -la [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/",
+        "statusText": "Running command"
+      },
+      "kind": "shell",
+      "input": {
+        "command": "find [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ -type f | head -50; echo ---; ls -la [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/"
+      }
+    },
+    "state": {
+      "status": "completed",
+      "output": {
+        "stdout": "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ops.py\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/models.py\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/common.py\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/corpus.py\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/language.py\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/recall.py\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/bench.py\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/checks.py\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/cpu_checks.json\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/main.py\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/submit.py\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/submission.json\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/collect.py\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/protocol.md\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/horizon.py\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/report.py\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/job.json\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/job.log\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/lm.json\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/recall.json\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/bench.json\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/SUMMARY_STRIKE1B_RIDGE_REPAIR.md\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/STAGE1B_VERDICT.json\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/SHA256SUMS\n---\ntotal 256\ndrwxr-xr-x 1 shahid shahid   522 Dec 24 08:21 .\ndrwxr-xr-x 1 shahid shahid  3136 Dec 24 08:22 ..\n-rw-r--r-- 1 shahid shahid 25260 Dec 24 08:21 bench.json\n-rw-r--r-- 1 shahid shahid  1779 Dec 24 08:02 bench.py\n-rw-r--r-- 1 shahid shahid  4649 Dec 24 08:02 checks.py\n-rw-r--r-- 1 shahid shahid  1707 Dec 24 08:05 collect.py\n-rw-r--r-- 1 shahid shahid   303 Dec 24 08:02 common.py\n-rw-r--r-- 1 shahid shahid  1028 Dec 24 08:02 corpus.py\n-rw-r--r-- 1 shahid shahid   877 Dec 24 08:02 cpu_checks.json\n-rw-r--r-- 1 shahid shahid  1362 Dec 24 08:06 horizon.py\n-rw-r--r-- 1 shahid shahid   914 Dec 24 08:21 job.json\n-rw-r--r-- 1 shahid shahid 48152 Dec 24 08:21 job.log\n-rw-r--r-- 1 shahid shahid  3813 Dec 24 08:02 language.py\n-rw-r--r-- 1 shahid shahid 33531 Dec 24 08:21 lm.json\n-rw-r--r-- 1 shahid shahid  2843 Dec 24 08:02 main.py\n-rw-r--r-- 1 shahid shahid  6231 Dec 24 08:02 models.py\n-rw-r--r-- 1 shahid shahid  4126 Dec 24 08:02 ops.py\n-rw-r--r-- 1 shahid shahid  4832 Dec 24 08:06 protocol.md\n-rw-r--r-- 1 shahid shahid 16537 Dec 24 08:21 recall.json\n-rw-r--r-- 1 shahid shahid  3554 Dec 24 08:02 recall.py\n-rw-r--r-- 1 shahid shahid 15007 Dec 24 08:21 report.py\n-rw-r--r-- 1 shahid shahid  1792 Dec 24 08:21 SHA256SUMS\n-rw-r--r-- 1 shahid shahid 16268 Dec 24 08:21 STAGE1B_VERDICT.json\n-rw-r--r-- 1 shahid shahid  6584 Dec 24 08:03 submission.json\n-rw-r--r-- 1 shahid shahid  3006 Dec 24 08:02 submit.py\n-rw-r--r-- 1 shahid shahid  3465 Dec 24 08:21 SUMMARY_STRIKE1B_RIDGE_REPAIR.md\n",
+        "stderr": "",
+        "output": "",
+        "truncated": false
+      },
+      "outputText": "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ops.py\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/models.py\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/common.py\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/corpus.py\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/language.py\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/recall.py\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/bench.py\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/checks.py\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/cpu_checks.json\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/main.py\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/submit.py\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/submission.json\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/collect.py\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/protocol.md\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/horizon.py\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/report.py\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/job.json\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/job.log\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/lm.json\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/recall.json\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/bench.json\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/SUMMARY_STRIKE1B_RIDGE_REPAIR.md\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/STAGE1B_VERDICT.json\n[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/SHA256SUMS\n---\ntotal 256\ndrwxr-xr-x 1 shahid shahid   522 Dec 24 08:21 .\ndrwxr-xr-x 1 shahid shahid  3136 Dec 24 08:22 ..\n-rw-r--r-- 1 shahid shahid 25260 Dec 24 08:21 bench.json\n-rw-r--r-- 1 shahid shahid  1779 Dec 24 08:02 bench.py\n-rw-r--r-- 1 shahid shahid  4649 Dec 24 08:02 checks.py\n-rw-r--r-- 1 shahid shahid  1707 Dec 24 08:05 collect.py\n-rw-r--r-- 1 shahid shahid   303 Dec 24 08:02 common.py\n-rw-r--r-- 1 shahid shahid  1028 Dec 24 08:02 corpus.py\n-rw-r--r-- 1 shahid shahid   877 Dec 24 08:02 cpu_checks.json\n-rw-r--r-- 1 shahid shahid  1362 Dec 24 08:06 horizon.py\n-rw-r--r-- 1 shahid shahid   914 Dec 24 08:21 job.json\n-rw-r--r-- 1 shahid shahid 48152 Dec 24 08:21 job.log\n-rw-r--r-- 1 shahid shahid  3813 Dec 24 08:02 language.py\n-rw-r--r-- 1 shahid shahid 33531 Dec 24 08:21 lm.json\n-rw-r--r-- 1 shahid shahid  2843 Dec 24 08:02 main.py\n-rw-r--r-- 1 shahid shahid  6231 Dec 24 08:02 models.py\n-rw-r--r-- 1 shahid shahid  4126 Dec 24 08:02 ops.py\n-rw-r--r-- 1 shahid shahid  4832 Dec 24 08:06 protocol.md\n-rw-r--r-- 1 shahid shahid 16537 Dec 24 08:21 recall.json\n-rw-r--r-- 1 shahid shahid  3554 Dec 24 08:02 recall.py\n-rw-r--r-- 1 shahid shahid 15007 Dec 24 08:21 report.py\n-rw-r--r-- 1 shahid shahid  1792 Dec 24 08:21 SHA256SUMS\n-rw-r--r-- 1 shahid shahid 16268 Dec 24 08:21 STAGE1B_VERDICT.json\n-rw-r--r-- 1 shahid shahid  6584 Dec 24 08:03 submission.json\n-rw-r--r-- 1 shahid shahid  3006 Dec 24 08:02 submit.py\n-rw-r--r-- 1 shahid shahid  3465 Dec 24 08:21 SUMMARY_STRIKE1B_RIDGE_REPAIR.md\n",
+      "durationMs": 0.0,
+      "display": {
+        "success": true,
+        "verb": "Ran",
+        "message": "find [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ -type f | head -50; echo ---; ls -la [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/",
+        "warnings": [],
+        "approvalNote": null,
+        "suffix": ""
+      },
+      "decision": "execute",
+      "approvalType": "always",
+      "approvalSource": "bypass"
+    },
+    "toolCallId": "m37DVayeo"
+  },
+  {
+    "id": "effect-6d42cb35-0545-51ad-89d6-e217f1955ec9",
+    "sessionId": "59b2966a-c81c-e0a9-a3a4-e2a96160594c",
+    "turnId": "turn-5b5fad9b44ad9cc876031d09d7deaeec",
+    "inputEntryId": "message-f1a544adee9533e983b6ed1f",
+    "createdAt": 1798122173713,
+    "updatedAt": 1798122173907,
+    "generationStatus": "completed",
+    "relatedEntryId": null,
+    "type": "effect",
+    "title": "file_system.read_file",
+    "detail": {
+      "toolName": "file_system.read_file",
+      "display": {
+        "summary": "Reading scratch/sprint_dec24/strike1b_ridge_repair/SUMMARY_STRIKE1B_RIDGE_REPAIR.md",
+        "content": null,
+        "suffix": "",
+        "verb": "Reading",
+        "message": "scratch/sprint_dec24/strike1b_ridge_repair/SUMMARY_STRIKE1B_RIDGE_REPAIR.md",
+        "settledVerb": "Read",
+        "settledMessage": "scratch/sprint_dec24/strike1b_ridge_repair/SUMMARY_STRIKE1B_RIDGE_REPAIR.md",
+        "statusText": "Reading file"
+      },
+      "kind": "file_read",
+      "input": {
+        "filePath": "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/SUMMARY_STRIKE1B_RIDGE_REPAIR.md",
+        "offset": null,
+        "limit": 2000
+      }
+    },
+    "state": {
+      "status": "completed",
+      "output": {
+        "filePath": "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/SUMMARY_STRIKE1B_RIDGE_REPAIR.md",
+        "content": "# Strike 1b · FAIL · 1/4 gates passed\nSeeds in order 17 / 29 / 43. A gate requires all three seeds. Positive LM gains mean lower BPB.\nThe hybrid recovered distant bindings reliably. Its CPython advantage varied by seed and the boundary mixer missed both speed targets.\n[HF job 6b2d2617b24e6835cb64244c](https://huggingface.co/jobs/ahrazzle/6b2d2617b24e6835cb64244c) · one NVIDIA L4 · 547.891 s queued · 547.505 s running · $0.121668 prorated at $0.80/h.\n## G1b-1 FAIL · Pure ridge at 2,048 · target ≤2.770 BPB\nRepaired 3.27956 / 3.30448 / 3.29084 BPB. Gain vs historical 3.171 is -0.10856 / -0.13348 / -0.11984 BPB.\nDecay only · 2.75819 / 2.79837 / 2.68451 BPB.\nNoPE only · 3.51503 / 3.51507 / 3.50935 BPB.\nKeeping RoPE with multi-scale decay beat the combined repair on every seed. Only seeds 17 and 43 cleared 2.770 in that isolated arm.\n## G1b-2 FAIL · 376,707 held-out CPython bytes at 4,096 · 617 updates per arm\n| BPB | Window-512 | DeltaNet | Hybrid | Window − hybrid |\n|---|---|---|---|---|\n| [0, 4096) | 2.45686 / 2.49281 / 2.39154 | 2.57457 / 2.61553 / 2.52819 | 2.46522 / 2.41607 / 2.40289 | -0.00837 / 0.07674 / -0.01135 |\n| [0, 512) | 2.57824 / 2.60595 / 2.50935 | 2.67738 / 2.72596 / 2.64425 | 2.58740 / 2.54571 / 2.52384 | -0.00916 / 0.06024 / -0.01449 |\n| [512, 2048) | 2.47903 / 2.51386 / 2.41653 | 2.59848 / 2.63647 / 2.55232 | 2.48903 / 2.43808 / 2.42377 | -0.01000 / 0.07578 / -0.00723 |\n| [2048, 4096) | 2.40325 / 2.44254 / 2.33664 | 2.52493 / 2.56614 / 2.47452 | 2.41004 / 2.36022 / 2.35048 | -0.00679 / 0.08232 / -0.01385 |\n| [512, 4096) | 2.43759 / 2.47485 / 2.37284 | 2.55825 / 2.59800 / 2.50977 | 2.44583 / 2.39550 / 2.38369 | -0.00824 / 0.07936 / -0.01085 |\n\n1/3 seeds met both targets. Mean gain was +0.01901 BPB overall and +0.02009 after position 512 (target ≥0.05).\nOf 5,280 earlier-tile identifier repeats in the original audit, 1,353 now share a tile and 3,927 still cross resets.\n## G1b-3 PASS · 48 identifiers at cosine 0.80 · 24,576 queries per seed\nWindow 0.427 / 0.407 / 0.321% · DeltaNet 0.818 / 0.789 / 0.964% · Hybrid 99.402 / 99.422 / 99.638%.\nAfter shuffling definition values, hybrid accuracy fell to 0.391 / 0.521 / 0.391% on 1,536 queries per seed.\nTargets are <5%, <25%, ≥90%, respectively. Code bytes actively write to memory. Queries span 2,049–4,095.\n## G1b-4 FAIL · Synchronized mixer forward + backward · median of 21 steps\n| L / seed | BF16 Flash ms | Window ms | DeltaNet ms | Ridge64 ms | Boundary128 ms | Mixed ms | FP32 boundary / Flash |\n|---|---|---|---|---|---|---|---|\n| 4096 / 17 | 1.040 | 1.487 | 9.283 | 10.676 | 3.967 | 4.150 | 3.813× |\n| 4096 / 29 | 1.047 | 1.519 | 9.506 | 10.206 | 3.999 | 4.004 | 3.821× |\n| 4096 / 43 | 1.043 | 1.466 | 9.197 | 10.323 | 4.072 | 4.127 | 3.904× |\n| 8192 / 17 | 3.715 | 3.322 | 23.844 | 21.919 | 6.575 | 6.340 | 1.770× |\n| 8192 / 29 | 4.171 | 3.439 | 23.727 | 22.398 | 6.458 | 6.191 | 1.548× |\n| 8192 / 43 | 4.045 | 3.355 | 24.247 | 22.067 | 6.634 | 6.288 | 1.640× |\n\nLimits are 2.50× and 1.35×. Mixed uses BF16 KᵀV and QW, FP32 Gram and solves.\n\nLM parameters 1,579,968 single / 1,580,265 hybrid. Fixed per-chunk decays give 64 / 249 / 2,173 token half-lives at C=128.\nExact prefixes 288 on L4 and 511 on CPU. Caught 6/6 planted faults. Local CUDA hidden and uninitialized. WEIGHTS=0.\nSee [verdict](STAGE1B_VERDICT.json) for unrounded comparisons and [protocol](protocol.md) for controls. Verify with `sha256sum -c SHA256SUMS`.\n",
+        "numLines": 39,
+        "startLine": 1,
+        "requestedOffset": null,
+        "requestedLimit": 2000,
+        "totalLines": null,
+        "wasTruncated": false
+      },
+      "outputText": "",
+      "durationMs": 0.0,
+      "display": {
+        "success": true,
+        "verb": "Read",
+        "message": "39 lines from scratch/sprint_dec24/strike1b_ridge_repair/SUMMARY_STRIKE1B_RIDGE_REPAIR.md",
+        "warnings": [],
+        "approvalNote": null,
+        "suffix": ""
+      },
+      "decision": "execute",
+      "approvalType": "always",
+      "approvalSource": "bypass"
+    },
+    "toolCallId": "Z4vHit9Mg"
+  },
+  {
+    "id": "effect-eb3822b0-1225-58bd-b227-99753c30b528",
+    "sessionId": "59b2966a-c81c-e0a9-a3a4-e2a96160594c",
+    "turnId": "turn-5b5fad9b44ad9cc876031d09d7deaeec",
+    "inputEntryId": "message-f1a544adee9533e983b6ed1f",
+    "createdAt": 1798122173713,
+    "updatedAt": 1798122173942,
+    "generationStatus": "completed",
+    "relatedEntryId": null,
+    "type": "effect",
+    "title": "file_system.read_file",
+    "detail": {
+      "toolName": "file_system.read_file",
+      "display": {
+        "summary": "Reading scratch/sprint_dec24/strike1b_ridge_repair/protocol.md",
+        "content": null,
+        "suffix": "",
+        "verb": "Reading",
+        "message": "scratch/sprint_dec24/strike1b_ridge_repair/protocol.md",
+        "settledVerb": "Read",
+        "settledMessage": "scratch/sprint_dec24/strike1b_ridge_repair/protocol.md",
+        "statusText": "Reading file"
+      },
+      "kind": "file_read",
+      "input": {
+        "filePath": "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/protocol.md",
+        "offset": null,
+        "limit": 2000
+      }
+    },
+    "state": {
+      "status": "completed",
+      "output": {
+        "filePath": "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/protocol.md",
+        "content": "# Strike 1b execution protocol\n\nThe gate thresholds follow the brief and SOP-27 §3.2. Each seed must pass every condition of a gate. Comparisons use unrounded numbers. The stricter 2.770 BPB cutoff governs G1b-1. The 3.171 reference is historical, with matched-seed differences reported separately. No repeat of the original training run is counted.\n\n## Models and scoring\n\n* Three blocks, width 192, three heads of 64. BF16 dense projections and attention, FP32 normalized queries, keys, memory state and solves. TF32 disabled. Window-512 uses RoPE and includes the current input and up to 511 predecessors. The LM input is the preceding byte. DeltaNet follows Strike 1 with RoPE for LM and content-only addresses for recall.\n* Pure ridge uses C=64 and the original causal intra-chunk innovations. The repaired arm removes RoPE and uses per-chunk γ of 0.25, 0.70 and 0.96. The isolated decay arm keeps RoPE. The isolated NoPE arm keeps γ=0.98. Half-life in tokens is C log(0.5)/log(γ), hence roughly 32/124/1087 at C=64 and 64/249/2173 at C=128.\n* The hybrid sums Window-512 and a separately projected NoPE boundary read times one learned scalar per head before the shared output normalization and projection. All nine gates start at zero. LM FFN widths are 896 and 608 for single and parallel mixers. Each stream starts empty. At the start of each chunk, multiply previous statistics by γ and add λI to the Gram matrix as in Strike 1. Read with the current Q and this prior only. Accumulate current KᵀK and KᵀV for subsequent chunks. λ is 0.01 for LM and timing, 0.0001 for recall. The batched Cholesky factor is reused in a symmetric custom backward pass. No current-chunk innovations on this path.\n* One epoch over the 154 CPython 3.14.8 top-level files, 20 email files held out. Each document starts with zero context. Each later tile starts with its preceding byte. Right padding is ignored. A 4096 tile carries context through 2048 and resets at 4096. Metrics sum negative log₂ probabilities over real targets in each half-open slice and divide by real byte counts. Same seed and shuffled order for all arms at a fixed length. 599 updates × 4 × 2048 or 617 × 2 × 4096. Same Strike 1 AdamW schedule.\n* Recall uses fresh orthonormal frames, a common direction giving cosine 0.80, 48 uniform random byte values, and a random permutation of 48 queries. Definitions span 0–511. Bytes 512–2047 are uninterrupted CPython distractors. Queries span 2049–4095. Every non-slot position carries a code byte from an unpadded document tile and updates memory. Test tiles use the held-out files. Each projection ties query and key addresses as in Strike 1 recall, with a 64-vector repeated to width 192 for identifiers and a learned byte embedding for code. Only definition positions receive the random values. Query slots carry addresses and zero input value and key. The longest three-layer local path is 1533 positions. FFNs 992/800 compensate for tied addresses. Matched AdamW at 0.0006 for 500 updates of two full streams. 512 held-out episodes per seed. A cyclic value swap tests sensitivity on 32 episodes. This is continuous-key recall with real code interference, not extraction of literal names from text.\n* Timing uses B=2, H=3, d=64 and FP32 inputs. Forced BF16 Flash SDPA includes casts. Each mixer does six warmups then 21 individually synchronized forward and backward steps with a fixed upstream gradient. Median wall time excludes projections, optimizer, masks and random generation. The timing gate uses only the FP32 boundary mixer. The exploratory mixed variant uses BF16 KᵀV and QW with FP32 Gram, scan, Cholesky and solve.\n\n## Reproduction\n\nUse CUDA_VISIBLE_DEVICES='' locally and Python -B. checks.py needs CPU PyTorch. submit.py defaults to a dry run. A new launch in a fresh directory requires --launch and consumes HF credit. HF CLI stages only the verified CPython files as a zip on the private jobs-artifacts bucket, mounted read-only. No credential is forwarded to the container. collect.py fetches HF metadata and complete logs. report.py regenerates both requested receipts from those files and the sibling Strike 1 results. Run sha256sum -c SHA256SUMS in this directory to check the delivered files.\n\n## Horizon check\n\nThe supplementary horizon.py audit holds the old occurrence set fixed, matching the four counts in SOP-27. It scans each 2048-byte tile separately for ASCII identifier-like strings at least three bytes long and counts starts from position 512. This includes words in comments and strings and can split a name at a tile edge. Of the 5280 cases whose most recent prior start lay in an earlier tile, 1353 (25.6%) have both starts inside one 4096 tile. That is 5.2% of the original 25998 eligible occurrences. This measures context availability, not actual retrieval.\n",
+        "numLines": 20,
+        "startLine": 1,
+        "requestedOffset": null,
+        "requestedLimit": 2000,
+        "totalLines": null,
+        "wasTruncated": false
+      },
+      "outputText": "",
+      "durationMs": 0.0,
+      "display": {
+        "success": true,
+        "verb": "Read",
+        "message": "20 lines from scratch/sprint_dec24/strike1b_ridge_repair/protocol.md",
+        "warnings": [],
+        "approvalNote": null,
+        "suffix": ""
+      },
+      "decision": "execute",
+      "approvalType": "always",
+      "approvalSource": "bypass"
+    },
+    "toolCallId": "af8YoES2P"
+  },
+  {
+    "id": "effect-7ef7033d-4603-528b-a930-ca267c697252",
+    "sessionId": "59b2966a-c81c-e0a9-a3a4-e2a96160594c",
+    "turnId": "turn-5b5fad9b44ad9cc876031d09d7deaeec",
+    "inputEntryId": "message-f1a544adee9533e983b6ed1f",
+    "createdAt": 1798122173713,
+    "updatedAt": 1798122173962,
+    "generationStatus": "completed",
+    "relatedEntryId": null,
+    "type": "effect",
+    "title": "file_system.read_file",
+    "detail": {
+      "toolName": "file_system.read_file",
+      "display": {
+        "summary": "Reading scratch/sprint_dec24/strike1b_ridge_repair/models.py",
+        "content": null,
+        "suffix": "",
+        "verb": "Reading",
+        "message": "scratch/sprint_dec24/strike1b_ridge_repair/models.py",
+        "settledVerb": "Read",
+        "settledMessage": "scratch/sprint_dec24/strike1b_ridge_repair/models.py",
+        "statusText": "Reading file"
+      },
+      "kind": "file_read",
+      "input": {
+        "filePath": "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/models.py",
+        "offset": null,
+        "limit": 2000
+      }
+    },
+    "state": {
+      "status": "completed",
+      "output": {
+        "filePath": "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/models.py",
+        "content": "import torch as t\nfrom torch import nn\nfrom torch.nn import functional as F\nfrom torch.nn.attention import SDPBackend, sdpa_kernel\n\nfrom ops import boundary, decay, delta, ridge\n\n\ndef flash(q, k, v, scale=None):\n    with sdpa_kernel(SDPBackend.FLASH_ATTENTION):\n        return F.scaled_dot_product_attention(\n            q.bfloat16(), k.bfloat16(), v.bfloat16(), is_causal=True, scale=scale\n        ).float()\n\n\ndef local(q, k, v, mask):\n    # One query tile per 128 rows with 512 preceding rows, including left padding.\n    b, h, n, d = q.shape\n\n    def blocks(x):\n        return (\n            F.pad(x.bfloat16(), (0, 0, 512, 0))\n            .unfold(2, 640, 128)\n            .transpose(-1, -2)\n            .reshape(b * h * n // 128, 1, 640, d)\n        )\n\n    qb = q.bfloat16().reshape(b * h * n // 128, 1, 128, d)\n    out = F.scaled_dot_product_attention(qb, blocks(k), blocks(v), attn_mask=mask)\n    return out.reshape(b, h, n, d).float()\n\n\nclass MLP(nn.Module):\n    def __init__(self, width=192, inner=896):\n        super().__init__()\n        self.ff = nn.Sequential(\n            nn.LayerNorm(width),\n            nn.Linear(width, inner),\n            nn.GELU(),\n            nn.Linear(inner, width),\n        )\n\n    def forward(self, x):\n        return x + self.ff(x)\n\n\ndef rotate(x, rot):\n    a, b = x.chunk(2, dim=-1)\n    c, s = rot\n    return t.cat([c * a - s * b, s * a + c * b], dim=-1)\n\n\ndef window_mask(n, batch):\n    query = t.arange(n).view(-1, 128, 1)\n    key = t.arange(640)[None, None, :] + 128 * t.arange(n // 128)[:, None, None] - 512\n    valid = (key >= 0) & (key <= query) & (query - key < 512)\n    return (\n        t.zeros_like(valid, dtype=t.bfloat16)\n        .masked_fill_(~valid, -t.inf)\n        .repeat(batch * 3, 1, 1)\n        .unsqueeze(1)\n    )\n\n\ndef heads(x):\n    return x.unflatten(-1, (3, 64)).transpose(1, 2).float()\n\n\nclass Projection(nn.Module):\n    \"\"\"LM uses standard QKV. MQAR uses tied content addresses and residual-stream values.\"\"\"\n\n    def __init__(self, recall):\n        super().__init__()\n        self.norm = nn.LayerNorm(192)\n        self.linear = nn.Linear(192, 192 if recall else 576, bias=False)\n        if recall:\n            self.addr = nn.Linear(192, 192, bias=False)\n\n    def forward(self, x, address, write):\n        projected = self.linear(self.norm(x))\n        if address is None:\n            q, k, v = map(heads, projected.chunk(3, -1))\n            return F.normalize(q, dim=-1), F.normalize(k, dim=-1), v\n        q = F.normalize(heads(self.addr(address)), dim=-1)\n        return q, q * write, heads(projected)\n\n\nclass Block(nn.Module):\n    def __init__(self, kind, recall):\n        super().__init__()\n        self.kind = kind\n        self.qkv = Projection(recall)\n        self.proj = nn.Sequential(nn.LayerNorm(192), nn.Linear(192, 192, bias=False))\n        if kind == \"hybrid\":\n            self.memory = Projection(recall)\n            self.gate = nn.Parameter(t.zeros(1, 3, 1, 1))\n        width = (\n            (800 if recall else 608) if kind == \"hybrid\" else (992 if recall else 896)\n        )\n        self.ff = MLP(inner=width)\n\n    def forward(self, x, rot, mask, gamma, address, write):\n        q, k, v = self.qkv(x, address, write)\n        if self.kind == \"hybrid\":\n            branch = self.memory(x, address, write)\n        with t.autocast(\"cuda\", enabled=False):\n            if self.kind in (\"window\", \"hybrid\", \"gamma\", \"original\") or (\n                self.kind == \"delta\" and address is None\n            ):\n                q, k = rotate(q, rot), rotate(k, rot)\n            if self.kind in (\"window\", \"hybrid\"):\n                out = local(q * 8, k * 8, v, mask)\n                if self.kind == \"hybrid\":\n                    out = out + self.gate * boundary(\n                        *branch, gamma, lam=0.01 if address is None else 0.0001\n                    )\n            elif self.kind == \"delta\":\n                out = delta(q, k, v)\n            elif self.kind in (\"repaired\", \"gamma\", \"nope\", \"original\"):\n                out = ridge(\n                    q, k, v, gamma=gamma if self.kind in (\"repaired\", \"gamma\") else 0.98\n                )\n            else:\n                raise ValueError(self.kind)\n        return self.ff(x + self.proj(out.transpose(1, 2).flatten(2)))\n\n\nclass LM(nn.Module):\n    def __init__(self, kind, n, batch, recall=False):\n        super().__init__()\n        self.emb = nn.Embedding(256, 192)\n        self.blocks = nn.ModuleList([Block(kind, recall) for _ in range(3)])\n        self.head = nn.Sequential(nn.LayerNorm(192), nn.Linear(192, 256, bias=False))\n        phase = t.outer(t.arange(n), 10000.0 ** (-t.arange(32) / 32))\n        self.register_buffer(\"rot\", t.stack([phase.cos(), phase.sin()]))\n        self.register_buffer(\"gamma\", decay(\"cpu\"))\n        self.register_buffer(\n            \"mask\", window_mask(n, batch) if kind in (\"window\", \"hybrid\") else None\n        )\n        if recall:\n            self.register_buffer(\"definitions\", t.linspace(0, 511, 48).round().long())\n            self.register_buffer(\"queries\", t.linspace(2049, 4095, 48).round().long())\n            write = t.ones(1, 1, n, 1)\n            write[:, :, self.queries] = 0\n            self.register_buffer(\"write\", write)\n        self.params = sum(p.numel() for p in self.parameters())\n        assert abs(self.params / 1579968 - 1) < 0.01\n\n    def forward(self, x, keys=None, queries=None):\n        z = self.emb(x)\n        address = write = None\n        if keys is not None:\n            # Definition values enter only at write sites, never at queries.\n            # All code bytes are real writes. Query slots contain only an address.\n            address = z.clone()\n            address[:, self.definitions] = keys.repeat(1, 1, 3)\n            address[:, self.queries] = queries.repeat(1, 1, 3)\n            z = z.index_fill(1, self.queries, 0.0)\n            write = self.write\n        for block in self.blocks:\n            z = block(z, self.rot, self.mask, self.gamma, address, write)\n        if keys is not None:\n            z = z.index_select(1, self.queries)\n        return self.head(z).float()\n\n    def gates(self):\n        return [\n            b.gate.detach().flatten().tolist()\n            for b in self.blocks\n            if hasattr(b, \"gate\")\n        ]\n",
+        "numLines": 171,
+        "startLine": 1,
+        "requestedOffset": null,
+        "requestedLimit": 2000,
+        "totalLines": null,
+        "wasTruncated": false
+      },
+      "outputText": "",
+      "durationMs": 0.0,
+      "display": {
+        "success": true,
+        "verb": "Read",
+        "message": "171 lines from scratch/sprint_dec24/strike1b_ridge_repair/models.py",
+        "warnings": [],
+        "approvalNote": null,
+        "suffix": ""
+      },
+      "decision": "execute",
+      "approvalType": "always",
+      "approvalSource": "bypass"
+    },
+    "toolCallId": "6TD7n6YjE"
+  },
+  {
+    "id": "effect-90fce5f4-0f46-516c-baee-a9f3c3ee81bb",
+    "sessionId": "59b2966a-c81c-e0a9-a3a4-e2a96160594c",
+    "turnId": "turn-5b5fad9b44ad9cc876031d09d7deaeec",
+    "inputEntryId": "message-f1a544adee9533e983b6ed1f",
+    "createdAt": 1798122173713,
+    "updatedAt": 1798122173984,
+    "generationStatus": "completed",
+    "relatedEntryId": null,
+    "type": "effect",
+    "title": "file_system.read_file",
+    "detail": {
+      "toolName": "file_system.read_file",
+      "display": {
+        "summary": "Reading scratch/sprint_dec24/strike1b_ridge_repair/ops.py",
+        "content": null,
+        "suffix": "",
+        "verb": "Reading",
+        "message": "scratch/sprint_dec24/strike1b_ridge_repair/ops.py",
+        "settledVerb": "Read",
+        "settledMessage": "scratch/sprint_dec24/strike1b_ridge_repair/ops.py",
+        "statusText": "Reading file"
+      },
+      "kind": "file_read",
+      "input": {
+        "filePath": "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ops.py",
+        "offset": null,
+        "limit": 2000
+      }
+    },
+    "state": {
+      "status": "completed",
+      "output": {
+        "filePath": "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ops.py",
+        "content": "\"\"\"Chunked updates. Leading dimensions denote independent streams (e.g. batch, head).\"\"\"\n\nimport torch as t\n\n\ndef T(x):\n    return x.transpose(-1, -2)\n\n\ndef eye(x, n=None):\n    return t.eye(n or x.size(-1), dtype=x.dtype, device=x.device)\n\n\ndef factor(a):\n    return t.linalg.cholesky_ex(a).L\n\n\ndef solve(a, b):\n    return t.cholesky_solve(b, factor(a))\n\n\ndef discounted(x, gamma):\n    # Prefix along chunk axis. Doubling avoids inverse powers of gamma.\n    if not t.is_tensor(gamma) and gamma == 1:\n        return x.cumsum(-3)\n    s = 1\n    while s < x.size(-3):\n        x = t.cat(\n            [x[..., :s, :, :], x[..., s:, :, :] + gamma**s * x[..., :-s, :, :]], -3\n        )\n        s *= 2\n    return x\n\n\ndef prior(x, gamma):\n    return t.cat(\n        [t.zeros_like(x[..., :1, :, :]), discounted(x, gamma)[..., :-1, :, :] * gamma],\n        -3,\n    )\n\n\ndef whiten_right(x, l):\n    return T(t.linalg.solve_triangular(l, T(x), upper=False))\n\n\ndef innovations(q, k, v, l, w, leak=False):\n    # l l' = A_prior. Each column j after the triangular solves uses only\n    # observations through j. The top-left block of chol(G) is chol(G_prefix).\n    u = whiten_right(k, l)\n    h = factor(eye(k, k.size(-2)) + u @ T(u))\n    r = t.linalg.solve_triangular(h, v - k @ w, upper=False)\n    z = whiten_right(whiten_right(q, l) @ T(u), h)\n    return q @ w + (z if leak else z.tril()) @ r\n\n\ndef ridge(q, k, v, C=64, gamma=1.0, lam=0.01, leak=False):\n    shape = (*q.shape[:-1], v.size(-1))\n    q, k, v = [x.unflatten(-2, (-1, C)) for x in (q, k, v)]\n    reg = lam * eye(k)\n    a = prior(T(k) @ k + reg, gamma) + reg\n    b = prior(T(k) @ v, gamma)\n    l = factor(a)\n    w = t.cholesky_solve(b, l)\n    return innovations(q, k, v, l, w, leak).reshape(shape)\n\n\ndef delta_blocks(k, v, beta):\n    # Solve for the writes e_i = beta*(v_i - k_i S_in - sum_{j<i} k_i k_j' e_j)\n    c = k.size(-2)\n    m = (beta * (k @ T(k))).tril(-1) + eye(k, c)\n    a, b = t.linalg.solve_triangular(\n        m, beta * t.cat((k, v), -1), upper=False, unitriangular=True\n    ).split([k.size(-1), v.size(-1)], -1)\n    return a, b\n\n\ndef delta(q, k, v, C=64, beta=1.0):\n    shape = (*q.shape[:-1], v.size(-1))\n    q, k, v = [x.unflatten(-2, (-1, C)) for x in (q, k, v)]\n    a, b = delta_blocks(k, v, beta)\n    # Parallel prefix of affine maps S -> M S + D.\n    m = eye(k) - T(k) @ a\n    d = T(k) @ b\n    s = 1\n    while s < k.size(-3):\n        right = m[..., s:, :, :]\n        d = t.cat((d[..., :s, :, :], d[..., s:, :, :] + right @ d[..., :-s, :, :]), -3)\n        m = t.cat((m[..., :s, :, :], right @ m[..., :-s, :, :]), -3)\n        s *= 2\n    state = t.cat((t.zeros_like(d[..., :1, :, :]), d[..., :-1, :, :]), -3)\n    return (q @ state + (q @ T(k)).tril() @ (b - a @ state)).reshape(shape)\n\n\nGAMMA = (0.25, 0.70, 0.96)\n\n\ndef decay(device, dtype=t.float32):\n    return t.tensor(GAMMA, device=device, dtype=dtype).view(1, 3, 1, 1, 1)\n\n\nclass SymmetricSolve(t.autograd.Function):\n    \"\"\"For SPD A only. dW=A^-1(dB-dA W), with symmetric dA.\"\"\"\n\n    @staticmethod\n    def forward(ctx, a, b):\n        l = factor(a)\n        w = t.cholesky_solve(b, l)\n        ctx.save_for_backward(l, w)\n        return w\n\n    @staticmethod\n    def backward(ctx, dy):\n        l, w = ctx.saved_tensors\n        db = t.cholesky_solve(dy, l)\n        da = -db @ T(w)\n        return (da + T(da)) * 0.5, db\n\n\ndef boundary(q, k, v, gamma, lam=0.01, C=128, mixed=False):\n    \"\"\"Only preceding chunks. Strike 1 prior adds lambda I at each chunk start.\n    Discard final unused write. No token-level innovation or current-chunk K/V path.\n    \"\"\"\n    qb, kb, vb = [x.unflatten(-2, (-1, C)) for x in (q, k, v)]\n    kb, vb = kb[:, :, :-1], vb[:, :, :-1]\n    reg = lam * eye(k)\n    gram = T(kb) @ kb\n    cross = (T(kb.bfloat16()) @ vb.bfloat16()).float() if mixed else T(kb) @ vb\n    ab = gamma * discounted(t.cat((gram + reg, cross), -1), gamma)\n    a, b = ab.split((k.size(-1), v.size(-1)), -1)\n    w = SymmetricSolve.apply(a + reg, b.contiguous())\n    qry = qb[:, :, 1:]\n    read = (qry.bfloat16() @ w.bfloat16()).float() if mixed else qry @ w\n    return t.nn.functional.pad(read.flatten(2, 3), (0, 0, C, 0))\n",
+        "numLines": 133,
+        "startLine": 1,
+        "requestedOffset": null,
+        "requestedLimit": 2000,
+        "totalLines": null,
+        "wasTruncated": false
+      },
+      "outputText": "",
+      "durationMs": 0.0,
+      "display": {
+        "success": true,
+        "verb": "Read",
+        "message": "133 lines from scratch/sprint_dec24/strike1b_ridge_repair/ops.py",
+        "warnings": [],
+        "approvalNote": null,
+        "suffix": ""
+      },
+      "decision": "execute",
+      "approvalType": "always",
+      "approvalSource": "bypass"
+    },
+    "toolCallId": "VudZoaApz"
+  },
+  {
+    "id": "effect-f1afbc7a-04d5-53e3-a02e-4a4283f880ef",
+    "sessionId": "59b2966a-c81c-e0a9-a3a4-e2a96160594c",
+    "turnId": "turn-5b5fad9b44ad9cc876031d09d7deaeec",
+    "inputEntryId": "message-f1a544adee9533e983b6ed1f",
+    "createdAt": 1798122176079,
+    "updatedAt": 1798122176186,
+    "generationStatus": "completed",
+    "relatedEntryId": null,
+    "type": "effect",
+    "title": "file_system.read_file",
+    "detail": {
+      "toolName": "file_system.read_file",
+      "display": {
+        "summary": "Reading scratch/sprint_dec24/strike1b_ridge_repair/STAGE1B_VERDICT.json",
+        "content": null,
+        "suffix": "",
+        "verb": "Reading",
+        "message": "scratch/sprint_dec24/strike1b_ridge_repair/STAGE1B_VERDICT.json",
+        "settledVerb": "Read",
+        "settledMessage": "scratch/sprint_dec24/strike1b_ridge_repair/STAGE1B_VERDICT.json",
+        "statusText": "Reading file"
+      },
+      "kind": "file_read",
+      "input": {
+        "filePath": "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/STAGE1B_VERDICT.json",
+        "offset": null,
+        "limit": 2000
+      }
+    },
+    "state": {
+      "status": "completed",
+      "output": {
+        "filePath": "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/STAGE1B_VERDICT.json",
+        "content": "{\n  \"means\": {\n    \"pure_bpb\": {\n      \"gamma\": 2.7470209842107454,\n      \"nope\": 3.5131528029444485,\n      \"repaired\": 3.2916244141333535\n    },\n    \"lm_bpb\": {\n      \"window\": {\n        \"0:4096\": 2.4470684799580793,\n        \"512:4096\": 2.4284262029846713,\n        \"0:512\": 2.564511393020939,\n        \"512:2048\": 2.4698089011148947,\n        \"2048:4096\": 2.3941422967227264\n      },\n      \"delta\": {\n        \"0:4096\": 2.572765450962267,\n        \"512:4096\": 2.5553419328440046,\n        \"0:512\": 2.682530407599867,\n        \"512:2048\": 2.5957540024749512,\n        \"2048:4096\": 2.5218621533787147\n      },\n      \"hybrid\": {\n        \"0:4096\": 2.4280611336019233,\n        \"512:4096\": 2.4083381711791945,\n        \"0:512\": 2.5523121660513755,\n        \"512:2048\": 2.4502929214062275,\n        \"2048:4096\": 2.3735803426900843\n      }\n    },\n    \"window_minus_hybrid_bpb\": {\n      \"0:4096\": 0.019007346356155974,\n      \"512:4096\": 0.020088031805476803,\n      \"0:512\": 0.012199226969563584,\n      \"512:2048\": 0.019515979708667253,\n      \"2048:4096\": 0.02056195403264205\n    },\n    \"recall\": {\n      \"window\": 0.003851996527777778,\n      \"delta\": 0.008572048611111112,\n      \"hybrid\": 0.994873046875\n    }\n  },\n  \"verdict\": \"FAIL\",\n  \"gates\": {\n    \"G1b-1\": false,\n    \"G1b-2\": false,\n    \"G1b-3\": true,\n    \"G1b-4\": false\n  },\n  \"seeds\": {\n    \"17\": {\n      \"G1b-1\": {\n        \"pass\": false,\n        \"historical_seed_bpb\": 3.1856725622806925,\n        \"bpb\": {\n          \"repaired\": 3.2795577338739768,\n          \"gamma\": 2.7581871350551928,\n          \"nope\": 3.5150316087438904\n        },\n        \"gain_vs_3.171\": -0.10855773387397694,\n        \"gain_vs_historical_seed\": -0.09388517159328424\n      },\n      \"G1b-2\": {\n        \"pass\": false,\n        \"bpb\": {\n          \"window\": {\n            \"0:4096\": 2.456855135072156,\n            \"512:4096\": 2.43758762934787,\n            \"0:512\": 2.578236874166757,\n            \"512:2048\": 2.4790324837729814,\n            \"2048:4096\": 2.403252229087616\n          },\n          \"delta\": {\n            \"0:4096\": 2.574570717336974,\n            \"512:4096\": 2.5582509445539023,\n            \"0:512\": 2.6773822815521093,\n            \"512:2048\": 2.5984757669765415,\n            \"2048:4096\": 2.524926291893472\n          },\n          \"hybrid\": {\n            \"0:4096\": 2.4652233895078637,\n            \"512:4096\": 2.4458304055315496,\n            \"0:512\": 2.5873956184908637,\n            \"512:2048\": 2.4890322938663374,\n            \"2048:4096\": 2.410039373121143\n          }\n        },\n        \"window_minus_hybrid_bpb\": {\n          \"0:4096\": -0.008368254435707545,\n          \"512:4096\": -0.008242776183679634,\n          \"0:512\": -0.009158744324106571,\n          \"512:2048\": -0.009999810093356043,\n          \"2048:4096\": -0.006787144033526982\n        }\n      },\n      \"G1b-3\": {\n        \"pass\": true,\n        \"accuracy\": {\n          \"window\": 0.0042724609375,\n          \"delta\": 0.0081787109375,\n          \"hybrid\": 0.9940185546875\n        },\n        \"correct\": {\n          \"window\": 105,\n          \"delta\": 201,\n          \"hybrid\": 24429\n        },\n        \"total_per_arm\": 24576,\n        \"shuffled_accuracy\": {\n          \"window\": 0.005208333333333333,\n          \"delta\": 0.0026041666666666665,\n          \"hybrid\": 0.00390625\n        }\n      },\n      \"G1b-4\": {\n        \"pass\": false,\n        \"lengths\": {\n          \"4096\": {\n            \"pass\": false,\n            \"limit\": 2.5,\n            \"median_ms\": {\n              \"flash\": 1.0402009999950224,\n              \"window\": 1.4872950000039964,\n              \"delta\": 9.2826240000079,\n              \"ridge64\": 10.67649600000209,\n              \"boundary\": 3.96663700000488,\n              \"mixed\": 4.149552000001222\n            },\n            \"relative_to_flash\": {\n              \"flash\": 1.0,\n              \"window\": 1.429815006918003,\n              \"delta\": 8.923875289537618,\n              \"ridge64\": 10.263877846736523,\n              \"boundary\": 3.813337037768529,\n              \"mixed\": 3.989182859871389\n            },\n            \"mixed_relative_l2\": 0.004785274621099234\n          },\n          \"8192\": {\n            \"pass\": false,\n            \"limit\": 1.35,\n            \"median_ms\": {\n              \"flash\": 3.7153290000020434,\n              \"window\": 3.3217580000126645,\n              \"delta\": 23.843893999995203,\n              \"ridge64\": 21.91872799998862,\n              \"boundary\": 6.57462399999531,\n              \"mixed\": 6.340327000003754\n            },\n            \"relative_to_flash\": {\n              \"flash\": 1.0,\n              \"window\": 0.8940683315019579,\n              \"delta\": 6.417707287828908,\n              \"ridge64\": 5.899538910275931,\n              \"boundary\": 1.7695940251836901,\n              \"mixed\": 1.7065317768629014\n            },\n            \"mixed_relative_l2\": 0.004716632887721062\n          }\n        }\n      }\n    },\n    \"29\": {\n      \"G1b-1\": {\n        \"pass\": false,\n        \"historical_seed_bpb\": 3.1567029046751567,\n        \"bpb\": {\n          \"repaired\": 3.304476247320838,\n          \"gamma\": 2.798366185266223,\n          \"nope\": 3.515071900409504\n        },\n        \"gain_vs_3.171\": -0.13347624732083796,\n        \"gain_vs_historical_seed\": -0.1477733426456811\n      },\n      \"G1b-2\": {\n        \"pass\": true,\n        \"bpb\": {\n          \"delta\": {\n            \"0:4096\": 2.6155329825694733,\n            \"512:4096\": 2.5980041326686223,\n            \"0:512\": 2.725961510046782,\n            \"512:2048\": 2.6364651392863836,\n            \"2048:4096\": 2.566140730686615\n          },\n          \"hybrid\": {\n            \"0:4096\": 2.4160743905187942,\n            \"512:4096\": 2.395497486777094,\n            \"0:512\": 2.5457050960751215,\n            \"512:2048\": 2.438078216504884,\n            \"2048:4096\": 2.3602210593687367\n          },\n          \"window\": {\n            \"0:4096\": 2.4928127517014023,\n            \"512:4096\": 2.474853948617273,\n            \"0:512\": 2.605949905082987,\n            \"512:2048\": 2.5138592401123345,\n            \"2048:4096\": 2.4425396284362053\n          }\n        },\n        \"window_minus_hybrid_bpb\": {\n          \"0:4096\": 0.07673836118260802,\n          \"512:4096\": 0.0793564618401792,\n          \"0:512\": 0.06024480900786555,\n          \"512:2048\": 0.07578102360745032,\n          \"2048:4096\": 0.0823185690674686\n        }\n      },\n      \"G1b-3\": {\n        \"pass\": true,\n        \"accuracy\": {\n          \"window\": 0.004069010416666667,\n          \"delta\": 0.007893880208333334,\n          \"hybrid\": 0.9942220052083334\n        },\n        \"correct\": {\n          \"window\": 100,\n          \"delta\": 194,\n          \"hybrid\": 24434\n        },\n        \"total_per_arm\": 24576,\n        \"shuffled_accuracy\": {\n          \"window\": 0.001953125,\n          \"delta\": 0.001953125,\n          \"hybrid\": 0.005208333333333333\n        }\n      },\n      \"G1b-4\": {\n        \"pass\": false,\n        \"lengths\": {\n          \"4096\": {\n            \"pass\": false,\n            \"limit\": 2.5,\n            \"median_ms\": {\n              \"flash\": 1.046500999990485,\n              \"window\": 1.5193650000071557,\n              \"delta\": 9.50582999999483,\n              \"ridge64\": 10.20616099999927,\n              \"boundary\": 3.9985890000053814,\n              \"mixed\": 4.003687999997396\n            },\n            \"relative_to_flash\": {\n              \"flash\": 1.0,\n              \"window\": 1.4518524110545235,\n              \"delta\": 9.083440914133153,\n              \"ridge64\": 9.752652888140638,\n              \"boundary\": 3.8209127368647877,\n              \"mixed\": 3.825785164117185\n            },\n            \"mixed_relative_l2\": 0.004804500378668308\n          },\n          \"8192\": {\n            \"pass\": false,\n            \"limit\": 1.35,\n            \"median_ms\": {\n              \"flash\": 4.170744000006721,\n              \"window\": 3.4390909999899577,\n              \"delta\": 23.726830000001087,\n              \"ridge64\": 22.39831200000708,\n              \"boundary\": 6.457589999996571,\n              \"mixed\": 6.191173000004824\n            },\n            \"relative_to_flash\": {\n              \"flash\": 1.0,\n              \"window\": 0.8245749439391188,\n              \"delta\": 5.688872297116019,\n              \"ridge64\": 5.370339680395389,\n              \"boundary\": 1.5483064891986096,\n              \"mixed\": 1.4844289172375114\n            },\n            \"mixed_relative_l2\": 0.004704691004008055\n          }\n        }\n      }\n    },\n    \"43\": {\n      \"G1b-1\": {\n        \"pass\": false,\n        \"historical_seed_bpb\": 3.1708758661912158,\n        \"bpb\": {\n          \"repaired\": 3.2908392612052464,\n          \"gamma\": 2.6845096323108204,\n          \"nope\": 3.5093548996799515\n        },\n        \"gain_vs_3.171\": -0.11983926120524657,\n        \"gain_vs_historical_seed\": -0.11996339501403064\n      },\n      \"G1b-2\": {\n        \"pass\": false,\n        \"bpb\": {\n          \"hybrid\": {\n            \"0:4096\": 2.4028856207791116,\n            \"512:4096\": 2.38368662122894,\n            \"0:512\": 2.5238357835881406,\n            \"512:2048\": 2.423768253847461,\n            \"2048:4096\": 2.350480595580373\n          },\n          \"window\": {\n            \"0:4096\": 2.391537553100679,\n            \"512:4096\": 2.3728370309888707,\n            \"0:512\": 2.5093473998130724,\n            \"512:2048\": 2.4165349794593687,\n            \"2048:4096\": 2.3366350326443577\n          },\n          \"delta\": {\n            \"0:4096\": 2.5281926529803544,\n            \"512:4096\": 2.5097707213094895,\n            \"0:512\": 2.6442474312007103,\n            \"512:2048\": 2.552321101161929,\n            \"2048:4096\": 2.474519437556057\n          }\n        },\n        \"window_minus_hybrid_bpb\": {\n          \"0:4096\": -0.01134806767843255,\n          \"512:4096\": -0.010849590240069151,\n          \"0:512\": -0.014488383775068225,\n          \"512:2048\": -0.007233274388092514,\n          \"2048:4096\": -0.013845562936015465\n        }\n      },\n      \"G1b-3\": {\n        \"pass\": true,\n        \"accuracy\": {\n          \"window\": 0.0032145182291666665,\n          \"delta\": 0.0096435546875,\n          \"hybrid\": 0.9963785807291666\n        },\n        \"correct\": {\n          \"window\": 79,\n          \"delta\": 237,\n          \"hybrid\": 24487\n        },\n        \"total_per_arm\": 24576,\n        \"shuffled_accuracy\": {\n          \"window\": 0.004557291666666667,\n          \"delta\": 0.0026041666666666665,\n          \"hybrid\": 0.00390625\n        }\n      },\n      \"G1b-4\": {\n        \"pass\": false,\n        \"lengths\": {\n          \"4096\": {\n            \"pass\": false,\n            \"limit\": 2.5,\n            \"median_ms\": {\n              \"flash\": 1.0431410000109054,\n              \"window\": 1.4662030000067716,\n              \"delta\": 9.197191999987808,\n              \"ridge64\": 10.32264500000224,\n              \"boundary\": 4.072350999990704,\n              \"mixed\": 4.126671999998166\n            },\n            \"relative_to_flash\": {\n              \"flash\": 1.0,\n              \"window\": 1.4055654988073936,\n              \"delta\": 8.81682533798562,\n              \"ridge64\": 9.895733174991994,\n              \"boundary\": 3.9039314914744314,\n              \"mixed\": 3.9560059473791407\n            },\n            \"mixed_relative_l2\": 0.004774685017764568\n          },\n          \"8192\": {\n            \"pass\": false,\n            \"limit\": 1.35,\n            \"median_ms\": {\n              \"flash\": 4.044778999997334,\n              \"window\": 3.3549399999941443,\n              \"delta\": 24.246646999998234,\n              \"ridge64\": 22.066511999994987,\n              \"boundary\": 6.63358599999242,\n              \"mixed\": 6.287956000008421\n            },\n            \"relative_to_flash\": {\n              \"flash\": 1.0,\n              \"window\": 0.8294495199852342,\n              \"delta\": 5.9945542142139825,\n              \"ridge64\": 5.455554432024477,\n              \"boundary\": 1.6400366991612625,\n              \"mixed\": 1.5545858006117432\n            },\n            \"mixed_relative_l2\": 0.004709803964942694\n          }\n        }\n      }\n    }\n  },\n  \"job\": {\n    \"id\": \"6b2d2617b24e6835cb64244c\",\n    \"url\": \"https://huggingface.co/jobs/ahrazzle/6b2d2617b24e6835cb64244c\",\n    \"name\": \"strike1b-ridge-repair\",\n    \"docker_image\": \"pytorch/pytorch:2.6.0-cuda12.4-cudnn9-runtime\",\n    \"flavor\": \"l4x1\",\n    \"retry\": 0,\n    \"created_at\": \"2026-12-24T14:03:03.436000+00:00\",\n    \"started_at\": \"2026-12-24T14:12:11.327000+00:00\",\n    \"finished_at\": \"2026-12-24T14:21:18.832000+00:00\",\n    \"durations\": {\n      \"scheduling_secs\": 547,\n      \"running_secs\": 547,\n      \"total_secs\": 1095\n    },\n    \"status\": {\n      \"stage\": \"COMPLETED\"\n    },\n    \"volumes\": [\n      {\n        \"type\": \"bucket\",\n        \"source\": \"ahrazzle/jobs-artifacts\",\n        \"mount_path\": \"/inputs\",\n        \"read_only\": true,\n        \"path\": \"strike1b-vswixsc9-4bb9c736\"\n      }\n    ],\n    \"runtime_s\": 547.505,\n    \"rate_USD_h\": 0.8,\n    \"prorated_USD\": 0.12166777777777778,\n    \"exact_prorated_USD\": \"109501/900000\",\n    \"invoice_USD\": null,\n    \"timeout\": \"30m\",\n    \"queue_s\": 547.891\n  },\n  \"verification\": {\n    \"local_cuda_visible_devices\": \"\",\n    \"local_cuda_initialized\": false,\n    \"cpu_exact_prefix\": 511,\n    \"cloud_post_training_exact_prefix\": 288,\n    \"faults_caught\": 6,\n    \"cloud\": {\n      \"event\": \"audit\",\n      \"corpus\": {\n        \"train\": {\n          \"path\": \"data/*.py\",\n          \"files\": 154,\n          \"sha256\": \"377f643c8c1eed09591a6991ce0017b7e73a6accd5c33c3b6827bbbeeaf9ec1b\",\n          \"bytes\": 4749444\n        },\n        \"test\": {\n          \"path\": \"data/email/*.py\",\n          \"files\": 20,\n          \"sha256\": \"f119becbb5de0f350bc964691bfc2e65f43a5ed0e78f4aa95e39bbb3a3360ad1\",\n          \"bytes\": 376707\n        }\n      },\n      \"reference_error\": 2.7755575615628914e-16,\n      \"current_and_future_kv_diffs\": [\n        0.0,\n        0.0,\n        0.0,\n        0.0\n      ],\n      \"faults\": {\n        \"inclusive_chunk\": 0.4844835516672394,\n        \"swapped_heads\": 0.20699377239120842,\n        \"flattened_decay\": 0.18597711079722754,\n        \"shuffled_writes\": 0.5694230473581854,\n        \"wrong_regularizer\": 0.08209178841665132,\n        \"unmasked_innovations\": 0.6800182819272176\n      },\n      \"threshold\": 1e-05\n    },\n    \"source_match\": true,\n    \"weights\": 0,\n    \"job_log_sha256\": \"70a3ca38bfba12167fbb3be6b1b6b8368a6e34abd0d5648520e798bd29388ae9\",\n    \"historical_reference_sha256\": \"ecb879161a8eccd0828acf84a77d463c507365d0f24883147635d2396a06e2a3\"\n  },\n  \"requirements\": {\n    \"G1b-1\": \"repaired <=2.77 and gain vs 3.171 >=0.40 BPB\",\n    \"G1b-2\": \"Window minus hybrid BPB >0 overall and >=0.05 from 512\",\n    \"G1b-3\": \"hybrid >=0.90, window <0.05, delta <0.25 at cosine 0.80\",\n    \"G1b-4\": \"FP32 boundary / BF16 Flash <=2.5 at 4096 and <=1.35 at 8192\"\n  },\n  \"repeat_audit\": {\n    \"eligible\": 25998,\n    \"new\": 5794,\n    \"local\": 12180,\n    \"within_2048\": 2744,\n    \"recovered_at_4096\": 1353,\n    \"still_across_reset\": 3927,\n    \"across_2048\": 5280\n  },\n  \"gamma\": [\n    0.25,\n    0.7,\n    0.96\n  ],\n  \"weights\": 0,\n  \"protocol\": \"protocol.md\",\n  \"environment\": {\n    \"event\": \"start\",\n    \"gpu\": \"NVIDIA L4\",\n    \"torch\": \"2.6.0+cu124\",\n    \"cuda\": \"12.4\",\n    \"source\": {\n      \"bench.py\": \"a1a8aba08604a6f907396ad3acbe056084b2487bbf9992f38a675a5636e0c94e\",\n      \"checks.py\": \"324ee0a66886b6c47709bcf807e5c8ad112b5b7b8a546da79c9e326901f43dca\",\n      \"common.py\": \"7c15c54d97f062dd1603623c1c6899a5c351df7f40045b6c4e09bf397e9f93fd\",\n      \"corpus.py\": \"32509a5e9a89d921fd80fe8c7b3c017e745d319a0ba97e25f31ce8aca6d3abe4\",\n      \"language.py\": \"cd235f33a5e79a5a6258e45b08502cc57208cf7f8befa685630cb0deb17bd281\",\n      \"main.py\": \"c5d28e609698b031ee1930d4da1bd59ee75cc7b57c43fb4c5030bf2ae55ff52a\",\n      \"models.py\": \"caa86eed4f18277ab936da504d66276d7aee85da2b09571de1c3b1705975a688\",\n      \"ops.py\": \"a209d4200ab188ed732771124a4a832d2cdbe8707e6d7014743fe8513212982a\",\n      \"recall.py\": \"fed3bf7e830be314f356dee8c43f13fcefc47889240c35f30c3598df961fd0c9\"\n    },\n    \"tf32\": false\n  },\n  \"run\": {\n    \"event\": \"done\",\n    \"seconds\": 541.786658612,\n    \"peak_bytes\": 1045253632,\n    \"errors\": [],\n    \"extra_files\": [],\n    \"weights\": 0\n  },\n  \"counts\": {\n    \"0:4096\": 376707,\n    \"512:4096\": 325102,\n    \"0:512\": 51605,\n    \"512:2048\": 147301,\n    \"2048:4096\": 177801\n  },\n  \"parameters\": {\n    \"repaired\": 1579968,\n    \"nope\": 1579968,\n    \"gamma\": 1579968,\n    \"window\": 1579968,\n    \"window_recall\": 1580256,\n    \"delta\": 1579968,\n    \"delta_recall\": 1580256,\n    \"hybrid\": 1580265,\n    \"hybrid_recall\": 1580841\n  }\n}\n",
+        "numLines": 534,
+        "startLine": 1,
+        "requestedOffset": null,
+        "requestedLimit": 2000,
+        "totalLines": null,
+        "wasTruncated": false
+      },
+      "outputText": "",
+      "durationMs": 0.0,
+      "display": {
+        "success": true,
+        "verb": "Read",
+        "message": "534 lines from scratch/sprint_dec24/strike1b_ridge_repair/STAGE1B_VERDICT.json",
+        "warnings": [],
+        "approvalNote": null,
+        "suffix": ""
+      },
+      "decision": "execute",
+      "approvalType": "always",
+      "approvalSource": "bypass"
+    },
+    "toolCallId": "Hhyz5EvBj"
+  },
+  {
+    "id": "effect-f6c80b63-9a09-55e0-94c6-b9fd6dc928d7",
+    "sessionId": "59b2966a-c81c-e0a9-a3a4-e2a96160594c",
+    "turnId": "turn-5b5fad9b44ad9cc876031d09d7deaeec",
+    "inputEntryId": "message-f1a544adee9533e983b6ed1f",
+    "createdAt": 1798122176079,
+    "updatedAt": 1798122176213,
+    "generationStatus": "completed",
+    "relatedEntryId": null,
+    "type": "effect",
+    "title": "file_system.read_file",
+    "detail": {
+      "toolName": "file_system.read_file",
+      "display": {
+        "summary": "Reading scratch/sprint_dec24/strike1b_ridge_repair/bench.py",
+        "content": null,
+        "suffix": "",
+        "verb": "Reading",
+        "message": "scratch/sprint_dec24/strike1b_ridge_repair/bench.py",
+        "settledVerb": "Read",
+        "settledMessage": "scratch/sprint_dec24/strike1b_ridge_repair/bench.py",
+        "statusText": "Reading file"
+      },
+      "kind": "file_read",
+      "input": {
+        "filePath": "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/bench.py",
+        "offset": null,
+        "limit": 2000
+      }
+    },
+    "state": {
+      "status": "completed",
+      "output": {
+        "filePath": "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/bench.py",
+        "content": "import statistics\n\nfrom common import SEEDS, emit, sync, t\nfrom models import F, flash, local, window_mask\nfrom ops import boundary, decay, delta, ridge\n\n\ndef measure(seed, n):\n    t.manual_seed(seed)\n    q, k, v, dy = [t.randn(2, 3, n, 64, device=\"cuda\") for _ in range(4)]\n    q, k = [F.normalize(x, dim=-1) for x in (q, k)]\n    inputs = (q, k, v)\n    for x in inputs:\n        x.requires_grad_()\n    g = decay(q.device)\n    mask = window_mask(n, 2).cuda()\n    mixers = dict(\n        flash=lambda: flash(q * 8, k * 8, v),\n        window=lambda: local(q * 8, k * 8, v, mask),\n        delta=lambda: delta(q, k, v),\n        ridge64=lambda: ridge(q, k, v, gamma=0.98),\n        boundary=lambda: boundary(q, k, v, g),\n        mixed=lambda: boundary(q, k, v, g, mixed=True),\n    )\n    with t.no_grad():\n        ref = mixers[\"boundary\"]()\n        mixed_error = float((mixers[\"mixed\"]() - ref).norm() / ref.norm())\n\n    def step(fn):\n        for x in inputs:\n            x.grad = None\n        out = fn()\n        out.backward(dy)\n        return out\n\n    names = list(mixers)\n    i = SEEDS.index(seed) * 2\n    for kind in names[i:] + names[:i]:\n        fn = mixers[kind]\n        for _ in range(6):\n            step(fn)\n        times = []\n        for _ in range(21):\n            start = sync()\n            y = step(fn)\n            times.append(1000 * (sync() - start))\n        assert all(t.isfinite(x).all() for x in (y, q.grad, k.grad, v.grad))\n        emit(\n            \"bench\",\n            seed=seed,\n            L=n,\n            kind=kind,\n            ms=statistics.median(times),\n            samples=times,\n            mixed_relative_l2=mixed_error if kind == \"mixed\" else None,\n        )\n\n\ndef run():\n    for seed in SEEDS:\n        for n in [4096, 8192]:\n            measure(seed, n)\n",
+        "numLines": 62,
+        "startLine": 1,
+        "requestedOffset": null,
+        "requestedLimit": 2000,
+        "totalLines": null,
+        "wasTruncated": false
+      },
+      "outputText": "",
+      "durationMs": 0.0,
+      "display": {
+        "success": true,
+        "verb": "Read",
+        "message": "62 lines from scratch/sprint_dec24/strike1b_ridge_repair/bench.py",
+        "warnings": [],
+        "approvalNote": null,
+        "suffix": ""
+      },
+      "decision": "execute",
+      "approvalType": "always",
+      "approvalSource": "bypass"
+    },
+    "toolCallId": "yg259S5L6"
+  },
+  {
+    "id": "reasoning-2bc771b6-e925-554f-b846-4fb494ed0273-0",
+    "sessionId": "59b2966a-c81c-e0a9-a3a4-e2a96160594c",
+    "turnId": "turn-5b5fad9b44ad9cc876031d09d7deaeec",
+    "inputEntryId": "message-f1a544adee9533e983b6ed1f",
+    "createdAt": 1798122180684,
+    "updatedAt": 1798122180684,
+    "generationStatus": "completed",
+    "relatedEntryId": null,
+    "type": "reasoning",
+    "text": "Now let me look at job.log for training curves / grad norms / gate values, and language.py, main.py, recall.py for training details. Also check lm.json for per-seed curves.",
+    "summary": [],
+    "outcome": {
+      "type": "committed"
+    }
+  },
+  {
+    "id": "assistant-2bc771b6-e925-554f-b846-4fb494ed0273",
+    "sessionId": "59b2966a-c81c-e0a9-a3a4-e2a96160594c",
+    "turnId": "turn-5b5fad9b44ad9cc876031d09d7deaeec",
+    "inputEntryId": "message-f1a544adee9533e983b6ed1f",
+    "createdAt": 1798122180684,
+    "updatedAt": 1798122180684,
+    "generationStatus": "completed",
+    "relatedEntryId": null,
+    "type": "message",
+    "role": "assistant",
+    "content": [
+      {
+        "type": "text",
+        "text": "Now let me examine the training logs and remaining code for the seed-split and gate evidence."
+      }
+    ],
+    "source": "harness",
+    "userDisplayContent": null,
+    "outcome": {
+      "type": "committed"
+    }
+  },
+  {
+    "id": "effect-e1582baf-946a-5ce3-bfa4-c1806e866546",
+    "sessionId": "59b2966a-c81c-e0a9-a3a4-e2a96160594c",
+    "turnId": "turn-5b5fad9b44ad9cc876031d09d7deaeec",
+    "inputEntryId": "message-f1a544adee9533e983b6ed1f",
+    "createdAt": 1798122180684,
+    "updatedAt": 1798122180921,
+    "generationStatus": "completed",
+    "relatedEntryId": null,
+    "type": "effect",
+    "title": "file_system.bash",
+    "detail": {
+      "toolName": "file_system.bash",
+      "display": {
+        "summary": "bash: cd [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ && grep -n -i \"gate\\|grad_norm\\|loss\" job.log | head -60",
+        "content": null,
+        "suffix": "",
+        "verb": "Running",
+        "message": "cd [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ && grep -n -i \"gate\\|grad_norm\\|loss\" job.log | head -60",
+        "settledVerb": "Ran",
+        "settledMessage": "cd [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ && grep -n -i \"gate\\|grad_norm\\|loss\" job.log | head -60",
+        "statusText": "Running command"
+      },
+      "kind": "shell",
+      "input": {
+        "command": "cd [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ && grep -n -i \"gate\\|grad_norm\\|loss\" job.log | head -60"
+      }
+    },
+    "state": {
+      "status": "completed",
+      "output": null,
+      "outputText": "<system>The tool output is large. To preserve your context window, it was saved to the file system under [REDACTED_SECRET:unix_home_path]/.vibe/logs/session/unified/59b2966a-c81c-e0a9-a3a4-e2a96160594c/tool-results/bash-qoolkzbKx-a500a2b5608b1bf6.json.\nOutput size: 27778 characters\nMax size before saving: 16000 characters\nThe excerpt below keeps about 8000 characters of the tool response: the start and end of each long text field, or of the whole response, with the middle omitted.</system>\n<truncated-output>\n{\n  \"command\": \"cd [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ && grep -n -i \\\"gate\\\\|grad_norm\\\\|loss\\\" job.log | head -60\",\n  \"returncode\": 0,\n  \"stderr\": \"\",\n  \"stdout\": \"41:S1B {\\\"event\\\":\\\"lm\\\",\\\"seed\\\":17,\\\"L\\\":2048,\\\"kind\\\":\\\"repaired\\\",\\\"batch\\\":4,\\\"parameters\\\":1579968,\\\"steps\\\":599,\\\"order_hash\\\":\\\"8fe32dd1291cb77e500a1d037b3d2cf61af43ff0c4244441f8f16d9ea24ba804\\\",\\\"train_s\\\":23.61364245300001,\\\"history\\\":[[1,8.256836161058787,3.9242734909057617],[151,3.523269262279162,0.706964373588562],[301,3.434175713791494,0.757231593132019],[451,3.113348957912959,0.43620607256889343],[599,3.125463759805037,0.7021498680114746]],\\\"evaluation\\\":{\\\"0:2048\\\":{\\\"bits\\\":1235432.355254464,\\\"bytes\\\":376707,\\\"bpb\\\":3.2795577338739768},\\\"512:2048\\\":{\\\"bits\\\":910893.6992665156,\\\"bytes\\\":278821,\\\"bpb\\\":3.266947967572441},\\\"0:512\\\":{\\\"bits\\\":324538.6559879485,\\\"bytes\\\":97886,\\\"bpb\\\":3.3154757165268633}},\\\"initial\\\":[],\\\"gates\\\":[],\\\"prefix\\\":{\\\"cuts\\\":[1,31,63,64,65,127,128,129,511,512,513,1023,1537,2047],\\\"max_abs\\\":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]}}\\n43:S1B {\\\"event\\\":\\\"lm\\\",\\\"seed\\\":17,\\\"L\\\":4096,\\\"kind\\\":\\\"window\\\",\\\"batch\\\":2,\\\"parameters\\\":1579968,\\\"steps\\\":617,\\\"order_hash\\\":\\\"7f45c2fce1032b34fae885534642f3d3bb5ab34c7e6f22295d274ba46dc80f2e\\\",\\\"train_s\\\":8.706059635000003,\\\"history\\\":[[1,7.91553590249094,5.651978492736816],[151,2.884498867681156,0.6795818209648132],[301,2.6683393772565194,0.7819523811340332],[451,2.1477740344577287,0.9518402218818665],[601,2.683919801546134,0.9300834536552429],[617,2.7265474213889895,0.7942222356796265]],\\\"evaluation\\\":{\\\"0:4096\\\":{\\\"bits\\\":925514.5273676267,\\\"bytes\\\":376707,\\\"bpb\\\":2.456855135072156},\\\"512:4096\\\":{\\\"bits\\\":792464.6134762513,\\\"bytes\\\":325102,\\\"bpb\\\":2.43758762934787},\\\"0:512\\\":{\\\"bits\\\":133049.9138913755,\\\"bytes\\\":51605,\\\"bpb\\\":2.578236874166757},\\\"512:2048\\\":{\\\"bits\\\":365163.9638922439,\\\"bytes\\\":147301,\\\"bpb\\\":2.4790324837729814},\\\"2048:4096\\\":{\\\"bits\\\":427300.6495840073,\\\"bytes\\\":177801,\\\"bpb\\\":2.403252229087616}},\\\"initial\\\":[],\\\"gates\\\":[],\\\"prefix\\\":{\\\"cuts\\\":[1,31,63,64,65,127,128,129,511,512,513,1023,1537,2047,2048,2049,3072,4095],\\\"max_abs\\\":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]}}\\n45:S1B {\\\"event\\\":\\\"lm\\\",\\\"seed\\\":17,\\\"L\\\":4096,\\\"kind\\\":\\\"delta\\\",\\\"batch\\\":2,\\\"parameters\\\":1579968,\\\"steps\\\":617,\\\"order_hash\\\":\\\"7f45c2fce1032b34fae885534642f3d3bb5ab34c7e6f22295d274ba46dc80f2e\\\",\\\"train_s\\\":23.59554407600001,\\\"history\\\":[[1,8.23389367543369,3.788681745529175],[151,2.909115776395055,0.6037929058074951],[301,2.7301879501424535,0.4590533375740051],[451,2.1057235883911685,0.8762283325195312],[601,2.6812110747950446,0.7012165188789368],[617,2.830180211197948,0.647156298160553]],\\\"evaluation\\\":{\\\"0:4096\\\":{\\\"bits\\\":969858.8112158594,\\\"bytes\\\":376707,\\\"bpb\\\":2.574570717336974},\\\"512:4096\\\":{\\\"bits\\\":831692.4985763627,\\\"bytes\\\":325102,\\\"bpb\\\":2.5582509445539023},\\\"0:512\\\":{\\\"bits\\\":138166.3126394966,\\\"bytes\\\":51605,\\\"bpb\\\":2.6773822815521093},\\\"512:2048\\\":{\\\"bits\\\":382758.07895141153,\\\"bytes\\\":147301,\\\"bpb\\\":2.5984757669765415},\\\"2048:4096\\\":{\\\"bits\\\":448934.4196249512,\\\"bytes\\\":177801,\\\"bpb\\\":2.524926291893472}},\\\"initial\\\":[],\\\"gates\\\":[],\\\"prefix\\\":{\\\"cuts\\\":[1,31,63,64,65,127,128,129,511,512,513,1023,1537,2047,2048,2049,3072,4095],\\\"max_abs\\\":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]}}\\n47:S1B {\\\"event\\\":\\\"lm\\\",\\\"seed\\\":17,\\\"L\\\":4096,\\\"kind\\\":\\\"hybrid\\\",\\\"batch\\\":2,\\\"parameters\\\":1580265,\\\"steps\\\":617,\\\"order_hash\\\":\\\"7f45c2fce1032b34fae885534642f3d3bb5ab34c7e6f22295d274ba46dc80f2e\\\",\\\"train_s\\\":17.703448291,\\\"history\\\":[[1,8.187487940716679,5.917767524719238],[151,2.8695121275023197,0.6324096322059631],[301,2.6596640563990466,0.6481052041053772],[451,2.1335323231224304,1.4138394594192505],[601,2.681691422338904,0.9939177632331848],[617,2.7259404946140946,1.0811294317245483]],\\\"evaluation\\\":{\\\"0:4096\\\":{\\\"bits\\\":928666.9073913387,\\\"bytes\\\":376707,\\\"bpb\\\":2.4652233895078637},\\\"512:4096\\\":{\\\"bits\\\":795144.3564991178\\n[... 18679 characters omitted ...]\\n797.0313623016,\\\"bytes\\\":97886,\\\"bpb\\\":3.5122186151472286}},\\\"initial\\\":[],\\\"gates\\\":[],\\\"prefix\\\":{\\\"cuts\\\":[1,31,63,64,65,127,128,129,511,512,513,1023,1537,2047],\\\"max_abs\\\":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]}}\\n87:S1B {\\\"event\\\":\\\"lm\\\",\\\"seed\\\":29,\\\"L\\\":2048,\\\"kind\\\":\\\"gamma\\\",\\\"batch\\\":4,\\\"parameters\\\":1579968,\\\"steps\\\":599,\\\"order_hash\\\":\\\"7756f5b30b2a2b5e1cca94e616de3b220064efb2564f0b5142152285c305f037\\\",\\\"train_s\\\":24.721063603999937,\\\"history\\\":[[1,8.445615325535462,5.111501216888428],[151,3.4811758205498857,0.6576770544052124],[301,3.2121519589377376,1.4229868650436401],[451,2.6196882370498447,0.5950759053230286],[599,2.481425880576405,0.6063951849937439]],\\\"evaluation\\\":{\\\"0:2048\\\":{\\\"bits\\\":1054164.130553083,\\\"bytes\\\":376707,\\\"bpb\\\":2.798366185266223},\\\"512:2048\\\":{\\\"bits\\\":773831.2984713566,\\\"bytes\\\":278821,\\\"bpb\\\":2.7753694968146467},\\\"0:512\\\":{\\\"bits\\\":280332.8320817264,\\\"bytes\\\":97886,\\\"bpb\\\":2.86387054411996}},\\\"initial\\\":[],\\\"gates\\\":[],\\\"prefix\\\":{\\\"cuts\\\":[1,31,63,64,65,127,128,129,511,512,513,1023,1537,2047],\\\"max_abs\\\":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]}}\\n89:S1B {\\\"event\\\":\\\"lm\\\",\\\"seed\\\":29,\\\"L\\\":2048,\\\"kind\\\":\\\"nope\\\",\\\"batch\\\":4,\\\"parameters\\\":1579968,\\\"steps\\\":599,\\\"order_hash\\\":\\\"7756f5b30b2a2b5e1cca94e616de3b220064efb2564f0b5142152285c305f037\\\",\\\"train_s\\\":24.354658556999993,\\\"history\\\":[[1,8.350486217898414,5.860528945922852],[151,3.802562895904932,0.7263328433036804],[301,3.7753280672795992,1.036033272743225],[451,3.4073154633797405,0.5459411144256592],[599,3.323623545990372,0.42209911346435547]],\\\"evaluation\\\":{\\\"0:2048\\\":{\\\"bits\\\":1324152.190387563,\\\"bytes\\\":376707,\\\"bpb\\\":3.515071900409504},\\\"512:2048\\\":{\\\"bits\\\":980016.3280463478,\\\"bytes\\\":278821,\\\"bpb\\\":3.5148583788392833},\\\"0:512\\\":{\\\"bits\\\":344135.8623412152,\\\"bytes\\\":97886,\\\"bpb\\\":3.515680100741834}},\\\"initial\\\":[],\\\"gates\\\":[],\\\"prefix\\\":{\\\"cuts\\\":[1,31,63,64,65,127,128,129,511,512,513,1023,1537,2047],\\\"max_abs\\\":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]}}\\n91:S1B {\\\"event\\\":\\\"lm\\\",\\\"seed\\\":43,\\\"L\\\":2048,\\\"kind\\\":\\\"gamma\\\",\\\"batch\\\":4,\\\"parameters\\\":1579968,\\\"steps\\\":599,\\\"order_hash\\\":\\\"e30e91963f438d3c567cd959e4fa518a221e9aa3e0ec6e137c332d0b3d2e7ec7\\\",\\\"train_s\\\":24.752977610000016,\\\"history\\\":[[1,8.222865459929762,5.560413360595703],[151,3.1523013085068765,0.7300924062728882],[301,3.3858616595805104,0.6952496767044067],[451,2.7810232700150856,0.5963534116744995],[599,3.276385759208488,0.8593285083770752]],\\\"evaluation\\\":{\\\"0:2048\\\":{\\\"bits\\\":1011273.5700589122,\\\"bytes\\\":376707,\\\"bpb\\\":2.6845096323108204},\\\"512:2048\\\":{\\\"bits\\\":742470.6621506773,\\\"bytes\\\":278821,\\\"bpb\\\":2.6628936204614333},\\\"0:512\\\":{\\\"bits\\\":268802.9079082348,\\\"bytes\\\":97886,\\\"bpb\\\":2.7460812364202725}},\\\"initial\\\":[],\\\"gates\\\":[],\\\"prefix\\\":{\\\"cuts\\\":[1,31,63,64,65,127,128,129,511,512,513,1023,1537,2047],\\\"max_abs\\\":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]}}\\n93:S1B {\\\"event\\\":\\\"lm\\\",\\\"seed\\\":43,\\\"L\\\":2048,\\\"kind\\\":\\\"nope\\\",\\\"batch\\\":4,\\\"parameters\\\":1579968,\\\"steps\\\":599,\\\"order_hash\\\":\\\"e30e91963f438d3c567cd959e4fa518a221e9aa3e0ec6e137c332d0b3d2e7ec7\\\",\\\"train_s\\\":24.318817053999965,\\\"history\\\":[[1,8.034100741995761,6.385931968688965],[151,3.422304095367736,1.0070240497589111],[301,3.8675995111899097,0.7321301698684692],[451,3.484094022169726,0.6476873159408569],[599,3.9920709228559623,0.8159840106964111]],\\\"evaluation\\\":{\\\"0:2048\\\":{\\\"bits\\\":1321998.5561937355,\\\"bytes\\\":376707,\\\"bpb\\\":3.5093548996799515},\\\"512:2048\\\":{\\\"bits\\\":978433.7407567733,\\\"bytes\\\":278821,\\\"bpb\\\":3.5091823813728995},\\\"0:512\\\":{\\\"bits\\\":343564.81543696224,\\\"bytes\\\":97886,\\\"bpb\\\":3.5098463052628794}},\\\"initial\\\":[],\\\"gates\\\":[],\\\"prefix\\\":{\\\"cuts\\\":[1,31,63,64,65,127,128,129,511,512,513,1023,1537,2047],\\\"max_abs\\\":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]}}\\n\",\n  \"timed_out\": false,\n  \"was_truncated\": false\n}\n</truncated-output>\n<output-type>export interface Output {\ncommand: string\nreturncode: number\nstderr: string\nstdout: string\ntimed_out: boolean\nwas_truncated: boolean\n}\n</output-type>\n<system>Remember: The full content was saved to [REDACTED_SECRET:unix_home_path]/.vibe/logs/session/unified/59b2966a-c81c-e0a9-a3a4-e2a96160594c/tool-results/bash-qoolkzbKx-a500a2b5608b1bf6.json.\nRead the JSON's inferred type definition from the <output-type> tag first. To see an omitted part, extract the field you need with `jq` and search or slice it with `grep`, or page through the file with `read_file` using `offset` and `limit`.</system>",
+      "durationMs": 0.0,
+      "display": {
+        "success": true,
+        "verb": "Ran",
+        "message": "cd [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ && grep -n -i \"gate\\|grad_norm\\|loss\" job.log | head -60",
+        "warnings": [],
+        "approvalNote": null,
+        "suffix": "(truncated)"
+      },
+      "decision": null,
+      "approvalType": null,
+      "approvalSource": null
+    },
+    "toolCallId": "qoolkzbKx"
+  },
+  {
+    "id": "effect-c8bb0a66-aeeb-5dbb-89a0-343988deba68",
+    "sessionId": "59b2966a-c81c-e0a9-a3a4-e2a96160594c",
+    "turnId": "turn-5b5fad9b44ad9cc876031d09d7deaeec",
+    "inputEntryId": "message-f1a544adee9533e983b6ed1f",
+    "createdAt": 1798122180684,
+    "updatedAt": 1798122180833,
+    "generationStatus": "completed",
+    "relatedEntryId": null,
+    "type": "effect",
+    "title": "file_system.read_file",
+    "detail": {
+      "toolName": "file_system.read_file",
+      "display": {
+        "summary": "Reading scratch/sprint_dec24/strike1b_ridge_repair/language.py",
+        "content": null,
+        "suffix": "",
+        "verb": "Reading",
+        "message": "scratch/sprint_dec24/strike1b_ridge_repair/language.py",
+        "settledVerb": "Read",
+        "settledMessage": "scratch/sprint_dec24/strike1b_ridge_repair/language.py",
+        "statusText": "Reading file"
+      },
+      "kind": "file_read",
+      "input": {
+        "filePath": "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/language.py",
+        "offset": null,
+        "limit": 2000
+      }
+    },
+    "state": {
+      "status": "completed",
+      "output": {
+        "filePath": "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/language.py",
+        "content": "import hashlib\nimport math\n\nfrom common import emit, sync, t\nfrom models import LM, F\n\n\ndef encode(docs, n, b, device=\"cuda\"):\n    rows = []\n    for doc in docs:\n        for i in range(0, len(doc), n):\n            row = (doc[i - 1 : i] if i else b\"\\0\") + doc[i : i + n]\n            ids = t.frombuffer(bytearray(row), dtype=t.uint8).long()\n            rows.append(F.pad(ids, (0, n + 1 - len(ids)), value=-100))\n    data = t.stack(rows)\n    assert int((data[:, 1:] != -100).sum()) == sum(map(len, docs))\n    return F.pad(data, (0, 0, 0, -len(data) % b), value=-100).to(device)\n\n\n@t.no_grad()\ndef evaluate(model, data, b):\n    model.eval()\n    n = data.shape[1] - 1\n    sums = t.zeros(n, dtype=t.double, device=data.device)\n    counts = t.zeros_like(sums)\n    for ids in data.split(b):\n        with t.autocast(\"cuda\", t.bfloat16, enabled=data.is_cuda):\n            logits = model(ids[:, :-1].clamp_min(0))\n            loss = F.cross_entropy(logits.transpose(1, 2), ids[:, 1:], reduction=\"none\")\n        sums += loss.double().sum(0)\n        counts += (ids[:, 1:] != -100).sum(0)\n    result = {}\n    spans = [(0, n), (512, n), (0, 512), (512, 2048)]\n    if n == 4096:\n        spans.append((2048, n))\n    for lo, hi in spans:\n        bits = float(sums[lo:hi].sum()) / math.log(2)\n        size = int(counts[lo:hi].sum())\n        result[f\"{lo}:{hi}\"] = dict(bits=bits, bytes=size, bpb=bits / size)\n    return result\n\n\n@t.no_grad()\ndef mutation(model, data, b):\n    x = data[:b, :-1].clamp_min(0)\n    cuts = [1, 31, 63, 64, 65, 127, 128, 129, 511, 512, 513, 1023, 1537, 2047]\n    if x.size(1) > 2048:\n        cuts.extend([2048, 2049, 3072, 4095])\n    with t.autocast(\"cuda\", t.bfloat16, enabled=data.is_cuda):\n        original = model(x)\n        diffs = []\n        for i in cuts:\n            u = x.clone()\n            u[:, i:] = (u[:, i:] + 113) % 256\n            changed = model(u)\n            diffs.append((original[:, :i] - changed[:, :i]).abs().max())\n            assert not t.equal(original[:, i:], changed[:, i:])\n    return dict(cuts=cuts, max_abs=t.stack(diffs).tolist())\n\n\ndef fit(train, test, kind, seed, n):\n    b = 8192 // n\n    t.manual_seed(seed)\n    model = LM(kind, n, b).cuda()\n    initial = model.gates()\n    opt = t.optim.AdamW(\n        model.parameters(), lr=0.001, betas=(0.9, 0.98), weight_decay=0.05, fused=True\n    )\n    order = t.randperm(len(train), generator=t.Generator().manual_seed(seed))\n    digest = hashlib.sha256(order.numpy().tobytes()).hexdigest()\n    epoch = train.index_select(0, order.cuda()).view(-1, b, n + 1)\n    history = []\n    start = sync()\n    for step, ids in enumerate(epoch):\n        progress = step / len(epoch)\n        lr = (\n            0.0012\n            * min(1, (step + 1) / 30)\n            * (0.2 + 0.8 * math.cos(progress * math.pi / 2) ** 2)\n        )\n        opt.param_groups[0][\"lr\"] = lr\n        opt.zero_grad(set_to_none=True)\n        with t.autocast(\"cuda\", t.bfloat16):\n            logits = model(ids[:, :-1].clamp_min(0))\n            loss = F.cross_entropy(logits.flatten(0, 1), ids[:, 1:].flatten())\n        loss.backward()\n        norm = t.nn.utils.clip_grad_norm_(model.parameters(), 1.0)\n        opt.step()\n        if step % 150 == 0 or step == len(epoch) - 1:\n            history.append([step + 1, loss.item() / math.log(2), float(norm)])\n            assert math.isfinite(loss.item() + float(norm)), history\n    seconds = sync() - start\n    result = evaluate(model, test, b)\n    prefix = mutation(model, test, b)\n    emit(\n        \"lm\",\n        seed=seed,\n        L=n,\n        kind=kind,\n        batch=b,\n        parameters=model.params,\n        steps=len(epoch),\n        order_hash=digest,\n        train_s=seconds,\n        history=history,\n        evaluation=result,\n        initial=initial,\n        gates=model.gates(),\n        prefix=prefix,\n    )\n",
+        "numLines": 110,
+        "startLine": 1,
+        "requestedOffset": null,
+        "requestedLimit": 2000,
+        "totalLines": null,
+        "wasTruncated": false
+      },
+      "outputText": "",
+      "durationMs": 0.0,
+      "display": {
+        "success": true,
+        "verb": "Read",
+        "message": "110 lines from scratch/sprint_dec24/strike1b_ridge_repair/language.py",
+        "warnings": [],
+        "approvalNote": null,
+        "suffix": ""
+      },
+      "decision": "execute",
+      "approvalType": "always",
+      "approvalSource": "bypass"
+    },
+    "toolCallId": "fJ2HjNh9a"
+  },
+  {
+    "id": "effect-2c8b18ff-b3ca-5de7-9b81-b330d5ebca0b",
+    "sessionId": "59b2966a-c81c-e0a9-a3a4-e2a96160594c",
+    "turnId": "turn-5b5fad9b44ad9cc876031d09d7deaeec",
+    "inputEntryId": "message-f1a544adee9533e983b6ed1f",
+    "createdAt": 1798122180684,
+    "updatedAt": 1798122180887,
+    "generationStatus": "completed",
+    "relatedEntryId": null,
+    "type": "effect",
+    "title": "file_system.read_file",
+    "detail": {
+      "toolName": "file_system.read_file",
+      "display": {
+        "summary": "Reading scratch/sprint_dec24/strike1b_ridge_repair/main.py",
+        "content": null,
+        "suffix": "",
+        "verb": "Reading",
+        "message": "scratch/sprint_dec24/strike1b_ridge_repair/main.py",
+        "settledVerb": "Read",
+        "settledMessage": "scratch/sprint_dec24/strike1b_ridge_repair/main.py",
+        "statusText": "Reading file"
+      },
+      "kind": "file_read",
+      "input": {
+        "filePath": "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/main.py",
+        "offset": null,
+        "limit": 2000
+      }
+    },
+    "state": {
+      "status": "completed",
+      "output": {
+        "filePath": "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/main.py",
+        "content": "import hashlib\nimport os\nimport traceback\nimport zipfile\nfrom pathlib import Path\n\nimport bench\nimport language\nimport recall\nfrom checks import check\nfrom common import SEEDS, emit, sync, t\nfrom corpus import corpus\n\n\ndef execute():\n    assert os.environ.get(\"STRIKE1B_REMOTE\") == \"1\"\n    t.set_num_threads(2)\n    t.backends.cuda.matmul.allow_tf32 = False\n    t.backends.cudnn.allow_tf32 = False\n    device = t.cuda.get_device_name()\n    assert \"L4\" in device and t.cuda.device_count() == 1\n    start = sync()\n    source = {\n        p.name: hashlib.sha256(p.read_bytes()).hexdigest()\n        for p in sorted(Path(\".\").glob(\"*.py\"))\n    }\n    emit(\n        \"start\",\n        gpu=device,\n        torch=t.__version__,\n        cuda=t.version.cuda,\n        source=source,\n        tf32=False,\n    )\n    with zipfile.ZipFile(\"/inputs/cpython.zip\") as z:\n        for name in z.namelist():\n            assert name.endswith(\".py\") and Path(name).parent in (\n                Path(\".\"),\n                Path(\"email\"),\n            )\n        z.extractall(\"data\")\n    docs = corpus(Path(\"data\"))\n    emit(\"audit\", corpus={key: m for key, (_, m) in docs.items()}, **check(\"cuda\"))\n    train, test = [docs[k][0] for k in (\"train\", \"test\")]\n    small = [language.encode(d, 2048, 4) for d in (train, test)]\n    large = [language.encode(d, 4096, 2) for d in (train, test)]\n    banks = [recall.snippets(d) for d in (train, test)]\n    failures = []\n\n    def task(fn, *args):\n        try:\n            emit(\n                \"running\", fn=fn.__module__, label=str(args[2:]), elapsed=sync() - start\n            )\n            fn(*args)\n        except Exception as exc:\n            traceback.print_exc()\n            failures.append([fn.__module__, str(args[2:]), str(exc)[:400]])\n            emit(\"error\", detail=failures[-1])\n            t.cuda.empty_cache()\n\n    task(bench.run)\n    kinds = [\"window\", \"delta\", \"hybrid\"]\n    for i, seed in enumerate(SEEDS):\n        task(language.fit, *small, \"repaired\", seed, 2048)\n        for kind in kinds[i:] + kinds[:i]:\n            task(language.fit, *large, kind, seed, 4096)\n        for kind in kinds[i:] + kinds[:i]:\n            task(recall.fit, *banks, kind, seed)\n    elapsed = sync() - start\n    # Optional paired arms are scheduled only after the four required gates.\n    if elapsed < 1160:\n        for seed in SEEDS:\n            for kind in [\"gamma\", \"nope\"]:\n                if sync() - start < 1640:\n                    task(language.fit, *small, kind, seed, 2048)\n    files = [str(p) for p in Path(\".\").rglob(\"*\") if p.is_file() and p.suffix != \".py\"]\n    emit(\n        \"done\",\n        seconds=sync() - start,\n        peak_bytes=t.cuda.max_memory_allocated(),\n        errors=failures,\n        extra_files=files,\n        weights=0,\n    )\n    assert not files and not failures\n\n\nif __name__ == \"__main__\":\n    execute()\n",
+        "numLines": 90,
+        "startLine": 1,
+        "requestedOffset": null,
+        "requestedLimit": 2000,
+        "totalLines": null,
+        "wasTruncated": false
+      },
+      "outputText": "",
+      "durationMs": 0.0,
+      "display": {
+        "success": true,
+        "verb": "Read",
+        "message": "90 lines from scratch/sprint_dec24/strike1b_ridge_repair/main.py",
+        "warnings": [],
+        "approvalNote": null,
+        "suffix": ""
+      },
+      "decision": "execute",
+      "approvalType": "always",
+      "approvalSource": "bypass"
+    },
+    "toolCallId": "Ok1xV2fKE"
+  },
+  {
+    "id": "reasoning-dfb92659-0b30-5e18-ba38-5c56c36776f8-0",
+    "sessionId": "59b2966a-c81c-e0a9-a3a4-e2a96160594c",
+    "turnId": "turn-5b5fad9b44ad9cc876031d09d7deaeec",
+    "inputEntryId": "message-f1a544adee9533e983b6ed1f",
+    "createdAt": 1798122210549,
+    "updatedAt": 1798122210549,
+    "generationStatus": "completed",
+    "relatedEntryId": null,
+    "type": "reasoning",
+    "text": "Key observations so far:\n\n1. G1b-1: models.py Block.forward lines ~102-108: rotation applied when kind in (\"window\",\"hybrid\",\"gamma\",\"original\") or delta&address is None. So \"gamma\" (decay-only) KEEPS RoPE; \"repaired\" and \"nope\" skip rotation (NoPE). ridge() called with gamma for \"repaired\"/\"gamma\", else 0.98. So:\n   - \"gamma\" = RoPE + multi-scale decay → 2.747\n   - \"nope\" = NoPE + γ=0.98 (single scale) → 3.513\n   - \"repaired\" = NoPE + multi-scale decay → 3.292\n   Wait — the \"nope\" arm keeps γ=0.98, not multi-scale. So NoPE-alone is confounded with flat γ=0.98! The NoPE arm differs from \"gamma\" arm in TWO ways: RoPE removed AND decay flattened to 0.98. That's a critical audit finding: the \"NoPE alone\" arm is not a clean ablation of RoPE; it also removes multi-scale decay. Similarly \"repaired\" = NoPE + multi-scale decay; comparing repaired (3.292) vs gamma (2.747) isolates RoPE's effect WITH decay: RoPE helps +0.545 BPB. And nope (3.513) vs historical original (3.171, RoPE+γ=0.98... wait original had γ=0.98? protocol says \"The isolated NoPE arm keeps γ=0.98\" and original Strike 1 pure ridge used γ=0.98? ridge default gamma=1.0 but bench ridge64 uses gamma=0.98. Historical Strike 1 pure ridge: 3.171 BPB with RoPE. nope = NoPE + γ=0.98 → 3.513, so RoPE's effect at flat γ=0.98 is 3.513-3.171 = +0.342 worse without RoPE... hmm actually the user says \"-0.766 BPB\" RoPE needed. Let me compute: nope 3.5132 vs gamma 2.7470: difference 0.766. But that comparison confounds RoPE AND decay scale. The clean comparisons:\n   - repaired (NoPE, multi-decay) 3.2916 vs gamma (RoPE, multi-decay) 2.7470 → RoPE worth 0.545 BPB with decay present.\n   - nope (NoPE, γ=0.98) 3.5132 vs historical original (RoPE, γ=0.98?) 3.171 → RoPE worth 0.342 at flat decay. Need to check what γ the original Strike 1 used. Protocol: \"Pure ridge uses C=64 and the original causal intra-chunk innovations. The repaired arm removes RoPE and uses per-chunk γ... The isolated decay arm keeps RoPE. The isolated NoPE arm keeps γ=0.98.\" Historical strike 1 pure ridge — need to check whether it had γ=0.98. The bench ridge64 uses gamma=0.98. Probably original used 0.98 flat. So the \"NoPE alone hurts by 0.766\" claim in the prompt is actually confounded: nope vs gamma differs in both RoPE and decay. The true isolated RoPE effect at multi-decay is repaired-vs-gamma = 0.545; at flat decay nope-vs-original = 0.342.\n\n   Also important: why does RoPE matter so much for pure ridge? In ridge(), the read is q @ w where w = A^{-1} B, A = Σ γ^... k k'. With normalized q,k (F.normalize in Projection.forward), content addressing is by cosine similarity. RoPE rotates q and k by position-dependent angles; the Gram matrix A = Σ k_i k_i'^T accumulates rotated keys — RoPE makes k_i k_j' depend on relative position (i-j), giving the ridge regression a positional prior: the effective kernel k_i·k_j becomes cos-content × phase(i-j). Without RoPE, A is purely content-based; with byte-level data, adjacent bytes are highly correlated in content, so the Gram is ill-conditioned/near-singular and the ridge solution smears. Actually the deeper reason: with NoPE and normalized keys, keys of similar content at different positions are indistinguishable — the model cannot express \"the previous byte\" vs \"byte 500 ago\" except through decay γ. RoPE provides relative-position indexing so the fast head (γ=0.25, half-life 32 tokens) can sharpen locality: rotation makes distant same-content keys interfere destructively in the Gram (phase orthogonality), letting the solve separate recency from content. That's the T1/T2 mechanism: RoPE acts as a positional phase code that decorrelates the Gram matrix; without it, multi-scale decay heads collapse to content-only smoothing and BPB degrades.\n\n   But wait — the recall result (G1b-3) shows the hybrid's boundary branch with NoPE achieved 99.49% on content-addressed retrieval. In recall, addresses are tied content addresses (orthonormal frames, cosine 0.80 common direction) — deliberately near-orthogonal random directions, so content addressing works without position. In LM, byte embeddings are learned and highly correlated, so content-only addressing fails; RoPE supplies the missing positional discriminability. So the \"head-split\" hypothesis: recall wants NoPE slow head (content addressing with distinct random addresses works), LM wants RoPE fast heads. The hybrid already implements a version of this: window branch (RoPE) + boundary branch (NoPE). And G1b-2 shows hybrid ≈ window on LM (mean +0.019), i.e., the NoPE boundary branch adds recall capability without hurting LM much — but seed 29 anomaly.\n\n2. G1b-2 seed split: Look at job.log history for seed 29 window vs hybrid. From the log excerpt: seed 17 window history final loss 2.7265, hybrid 2.7259 — nearly identical training loss, but eval differs. Need seed 29 numbers. Also gates: \"initial\" and \"gates\" fields — gate init at zero (models.py:86 self.gate = nn.Parameter(t.zeros(1,3,1,1))). Let me grep the log for seed 29 window/hybrid lines and gates values. Also note order_hash differs per seed — data order differs across seeds (randperm with seed), so seed 29's window arm may have gotten an unlucky batch order; but hybrid uses the same order_hash within a seed (7f45... for seed 17 all kinds). Actually check: seed 17 window/delta/hybrid all order_hash 7f45c2... same. Seed 29: 7756f5... for L=2048 arms; need L=4096 order hash for seed 29. The order depends on seed only, so within seed 29 all arms share order. So the seed split is not data order between arms — it's interaction of init/training dynamics.\n\n   Key: gate init zero → boundary branch contributes nothing at init; gradient to gate is nonzero so it learns. Look at final gate values in log (\"gates\" field). Let me extract.\n\n   Also the history shows grad norms: seed 17 hybrid step 451 norm 1.41 vs window 0.95 — hybrid has larger grad norms (clip at 1.0 active). Seed 29 window degraded: window seed 29 eval 2.4928 vs seed 17 2.4569 vs seed 43 2.3915 — window itself varies a lot by seed (0.10 spread), while hybrid varies less (2.4161–2.4652, spread 0.049). So the \"seed split\" is mostly Window-512 variance on seed 29, not hybrid magic. Window seed 29 training history — need to check if loss curve diverged (e.g., late-training spike). From the excerpt I don't have seed 29 window history. Let me grep.\n\n3. G1b-3: recall.py — check how hybrid recall works: boundary branch with NoPE (kind hybrid → rotate applied? In Block.forward, rotation applied if kind in (\"window\",\"hybrid\",...) — wait! For hybrid, q,k from self.qkv ARE rotated (line: if self.kind in (\"window\",\"hybrid\",\"gamma\",\"original\")...). But the branch = self.memory(x,...) is NOT rotated — boundary(*branch,...) receives unrotated q,k,v. So hybrid = RoPE window + NoPE boundary. Confirmed at models.py lines ~100-108. Need exact line numbers.\n\n   Recall: 99.49% with NoPE boundary because addresses are random orthonormal frames (cos 0.80 common direction) — content addressing is nearly orthogonal by construction, so no positional disambiguation needed; the slow head γ=0.96 (half-life 2173 tokens at C=128) retains definitions from positions 0–511 to queries at 2049–4095 (distance up to ~4095 tokens; γ=0.96 per chunk of 128 → per-token decay 0.96^(1/128)... half-life 2173 tokens means at distance 3584, retention = 0.5^(3584/2173) ≈ 0.32 — plus λ=0.0001 small regularization, and the ridge solve can still recover). Window-512 fails (0.39%) because definitions are >512 away — outside window. DeltaNet 0.86% — its content-only addresses with RoPE for LM... delta in recall: address is not None so no rotation; delta uses beta=1 delta rule which overwrites — interference from 1536 distractor code bytes crushes it.\n\n   Does this prove head-split RoPE? It proves content-addressed retrieval with near-orthogonal addresses works NoPE, and LM wants RoPE. But it does NOT prove that the slow head specifically wants NoPE in the LM setting — in the hybrid LM, the NoPE boundary branch contributed only +0.019 mean BPB and hurt 2/3 seeds. The recall task's addresses are synthetic-orthogonal; real identifier repeats in CPython are NOT orthogonal (3,927 cross tile resets). So the T3 sieve: the recall result doesn't transfer to LM identifiers directly.\n\n4. G1b-4 latency: boundary() ops.py lines 119-133. At L=8192, C=128 → 64 chunks. Operations: unflatten, gram = T(kb)@kb: (B*H, 63, 64, 64)@(64,63)... shapes: q is (2,3,8192,64) → unflatten → (2,3,64,128,64). kb = [:, :, :-1] → 63 chunks. gram: T(kb)@kb → (2,3,63,64,64) — batched matmul 2*3*63=378 small 64×128×64 matmuls. cross similar. discounted: log2(63)≈6 doubling steps, each a cat + multiply on (2,3,63,128,128) tensors — that's the expensive part: ab is cat((gram+reg, cross),-1) → (2,3,63,128,128) FP32 = 2*3*63*128*128*4 bytes = 24.8 MB per tensor; 6 doubling steps each creating new tensors via cat → lots of memory traffic. Then SymmetricSolve: cholesky_ex on (2,3,63,64,64) + cholesky_solve; backward: another cholesky_solve + matmuls. Then read: qry@w: (2,3,63,128,64)@(2,3,63,64,64).\n\n   FLOP estimate at L=8192, B=2,H=3,d=64,C=128: chunks N=64. Gram: N*B*H*C*d*d = 64*6*128*64*64*2 ≈ 402 MFLOP... times 2 for backward. discounted scan: 6 steps × (2,3,63,128,128) elementwise + cat copies: memory-bound, ~25MB×several passes×6 steps ≈ several hundred MB traffic each direction. Cholesky on 378 matrices of 64×64: small. The Python-level loop: discounted's while loop is 6 iterations of torch ops (not per-chunk Python loop) — so it's not a Python loop over 64 chunks; it's log2 chunks kernel launches. But many small kernels: 378-batch 64×64 cholesky is fine. The real cost: FP32 elementwise/scan on (6,63,128,128) tensors and the many cat operations (cat copies). Also un-fused small batched solves.\n\n   Is 1.35× Flash reachable? Flash at 8192 is 3.7–4.2ms for B=2,H=3 — that's full attention O(L²d) = 8192²*64*2*2*3*2(fwd+bwd)... Flash does ~2*2*3*8192²*64*2 flops ≈ 1.6 TFLOP... at ~3.7ms → ~440 TFLOPS? No wait: 2*3 heads * 8192² * 64 * 2 (QK^T and AV) * 2 (fwd+bwd approx 3x total)... roughly 2*3*8192²*64*2*3 ≈ 19.5 GFLOP... /3.7ms ≈ 5.3 TFLOPS. L4 BF16 ~ 90 TFLOPS dense... hmm, with B=2: 2*2*3*8192²*64*2*3 = 39 GFLOP / 3.7ms ≈ 10.5 TFLOPS. L4 has ~121 TFLOPS BF16 (with sparsity 242). So Flash is at ~10% peak — small shapes. Boundary mixer FLOPs: gram+cross: 2 * N*B*H * C*d*d*2 = 2*64*6*128*64*64*2 ≈ 804 MFLOP fwd; scan: 6 steps × 6*63*128*128*2(elwise mul+add) ≈ 6*6*63*128*128*2*... small FLOPs but memory bound; cholesky 378×(64³/3)≈33 MFLOP; solve similar; read: 64*6*128*64*64*2≈402MFLOP. Total fwd ~1.5 GFLOP, bwd ~2-3x → ~5 GFLOP vs Flash 39 GFLOP. So boundary has ~8x fewer FLOPs but takes 1.77x longer → it's launch-overhead/memory-bound, not FLOP floor. T3: reachable via fusion (Triton) — the scan over (128×128) FP32 tiles and small batched cholesky are the targets. C=256 would halve chunk count (32 chunks) but double per-chunk Gram size (128×128... wait d=64 fixed; C=256 → gram still 64×64 per chunk but cross is 64×64; the scan tensor is (d+d)×(d+d)=128×128 regardless of C; number of chunks halves → scan traffic halves). Actually scan tensor size per chunk is (2d)×(2d)=128×128 fixed; chunks = L/C. C=256 → 32 chunks at 8192 → halves scan cost and halves number of small solves. But larger C means coarser read granularity (read only at chunk boundaries, pad C) — quality tradeoff. So recommendation: C=256 + fused scan, or Triton persistent kernel.\n\n   Also note bench measures forward+backward with fixed upstream grad, median of 21, excludes projections. FP32 boundary vs BF16 Flash is an asymmetric comparison (protocol acknowledges: \"Forced BF16 Flash SDPA includes casts\"; boundary is FP32). mixed variant (BF16 K^T V and QW) barely helped (6.34 vs 6.57) → confirms not matmul-precision-bound but scan/launch-bound.\n\nNow let me get exact line numbers in models.py and ops.py, and extract seed-29 window/hybrid training histories and gate values from job.log. Let me grep with jq-ish python.",
+    "summary": [],
+    "outcome": {
+      "type": "committed"
+    }
+  },
+  {
+    "id": "assistant-dfb92659-0b30-5e18-ba38-5c56c36776f8",
+    "sessionId": "59b2966a-c81c-e0a9-a3a4-e2a96160594c",
+    "turnId": "turn-5b5fad9b44ad9cc876031d09d7deaeec",
+    "inputEntryId": "message-f1a544adee9533e983b6ed1f",
+    "createdAt": 1798122210549,
+    "updatedAt": 1798122210549,
+    "generationStatus": "completed",
+    "relatedEntryId": null,
+    "type": "message",
+    "role": "assistant",
+    "content": [
+      {
+        "type": "text",
+        "text": "Let me get exact line numbers and extract the seed-29 training histories and gate values from the job log."
+      }
+    ],
+    "source": "harness",
+    "userDisplayContent": null,
+    "outcome": {
+      "type": "committed"
+    }
+  },
+  {
+    "id": "effect-83ed0435-57b1-5bf0-8cb9-42d5f2726e8d",
+    "sessionId": "59b2966a-c81c-e0a9-a3a4-e2a96160594c",
+    "turnId": "turn-5b5fad9b44ad9cc876031d09d7deaeec",
+    "inputEntryId": "message-f1a544adee9533e983b6ed1f",
+    "createdAt": 1798122210549,
+    "updatedAt": 1798122210657,
+    "generationStatus": "completed",
+    "relatedEntryId": null,
+    "type": "effect",
+    "title": "file_system.bash",
+    "detail": {
+      "toolName": "file_system.bash",
+      "display": {
+        "summary": "bash: cd [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ && grep -n \"\" models.py | sed -n '95,115p' && echo === && grep -n \"\" ops.py | sed -n '105,133p'",
+        "content": null,
+        "suffix": "",
+        "verb": "Running",
+        "message": "cd [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ && grep -n \"\" models.py | sed -n '95,115p' && echo === && grep -n \"\" ops.py | sed -n '105,133p'",
+        "settledVerb": "Ran",
+        "settledMessage": "cd [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ && grep -n \"\" models.py | sed -n '95,115p' && echo === && grep -n \"\" ops.py | sed -n '105,133p'",
+        "statusText": "Running command"
+      },
+      "kind": "shell",
+      "input": {
+        "command": "cd [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ && grep -n \"\" models.py | sed -n '95,115p' && echo === && grep -n \"\" ops.py | sed -n '105,133p'"
+      }
+    },
+    "state": {
+      "status": "completed",
+      "output": {
+        "stdout": "95:            self.memory = Projection(recall)\n96:            self.gate = nn.Parameter(t.zeros(1, 3, 1, 1))\n97:        width = (\n98:            (800 if recall else 608) if kind == \"hybrid\" else (992 if recall else 896)\n99:        )\n100:        self.ff = MLP(inner=width)\n101:\n102:    def forward(self, x, rot, mask, gamma, address, write):\n103:        q, k, v = self.qkv(x, address, write)\n104:        if self.kind == \"hybrid\":\n105:            branch = self.memory(x, address, write)\n106:        with t.autocast(\"cuda\", enabled=False):\n107:            if self.kind in (\"window\", \"hybrid\", \"gamma\", \"original\") or (\n108:                self.kind == \"delta\" and address is None\n109:            ):\n110:                q, k = rotate(q, rot), rotate(k, rot)\n111:            if self.kind in (\"window\", \"hybrid\"):\n112:                out = local(q * 8, k * 8, v, mask)\n113:                if self.kind == \"hybrid\":\n114:                    out = out + self.gate * boundary(\n115:                        *branch, gamma, lam=0.01 if address is None else 0.0001\n===\n105:    def forward(ctx, a, b):\n106:        l = factor(a)\n107:        w = t.cholesky_solve(b, l)\n108:        ctx.save_for_backward(l, w)\n109:        return w\n110:\n111:    @staticmethod\n112:    def backward(ctx, dy):\n113:        l, w = ctx.saved_tensors\n114:        db = t.cholesky_solve(dy, l)\n115:        da = -db @ T(w)\n116:        return (da + T(da)) * 0.5, db\n117:\n118:\n119:def boundary(q, k, v, gamma, lam=0.01, C=128, mixed=False):\n120:    \"\"\"Only preceding chunks. Strike 1 prior adds lambda I at each chunk start.\n121:    Discard final unused write. No token-level innovation or current-chunk K/V path.\n122:    \"\"\"\n123:    qb, kb, vb = [x.unflatten(-2, (-1, C)) for x in (q, k, v)]\n124:    kb, vb = kb[:, :, :-1], vb[:, :, :-1]\n125:    reg = lam * eye(k)\n126:    gram = T(kb) @ kb\n127:    cross = (T(kb.bfloat16()) @ vb.bfloat16()).float() if mixed else T(kb) @ vb\n128:    ab = gamma * discounted(t.cat((gram + reg, cross), -1), gamma)\n129:    a, b = ab.split((k.size(-1), v.size(-1)), -1)\n130:    w = SymmetricSolve.apply(a + reg, b.contiguous())\n131:    qry = qb[:, :, 1:]\n132:    read = (qry.bfloat16() @ w.bfloat16()).float() if mixed else qry @ w\n133:    return t.nn.functional.pad(read.flatten(2, 3), (0, 0, C, 0))\n",
+        "stderr": "",
+        "output": "",
+        "truncated": false
+      },
+      "outputText": "95:            self.memory = Projection(recall)\n96:            self.gate = nn.Parameter(t.zeros(1, 3, 1, 1))\n97:        width = (\n98:            (800 if recall else 608) if kind == \"hybrid\" else (992 if recall else 896)\n99:        )\n100:        self.ff = MLP(inner=width)\n101:\n102:    def forward(self, x, rot, mask, gamma, address, write):\n103:        q, k, v = self.qkv(x, address, write)\n104:        if self.kind == \"hybrid\":\n105:            branch = self.memory(x, address, write)\n106:        with t.autocast(\"cuda\", enabled=False):\n107:            if self.kind in (\"window\", \"hybrid\", \"gamma\", \"original\") or (\n108:                self.kind == \"delta\" and address is None\n109:            ):\n110:                q, k = rotate(q, rot), rotate(k, rot)\n111:            if self.kind in (\"window\", \"hybrid\"):\n112:                out = local(q * 8, k * 8, v, mask)\n113:                if self.kind == \"hybrid\":\n114:                    out = out + self.gate * boundary(\n115:                        *branch, gamma, lam=0.01 if address is None else 0.0001\n===\n105:    def forward(ctx, a, b):\n106:        l = factor(a)\n107:        w = t.cholesky_solve(b, l)\n108:        ctx.save_for_backward(l, w)\n109:        return w\n110:\n111:    @staticmethod\n112:    def backward(ctx, dy):\n113:        l, w = ctx.saved_tensors\n114:        db = t.cholesky_solve(dy, l)\n115:        da = -db @ T(w)\n116:        return (da + T(da)) * 0.5, db\n117:\n118:\n119:def boundary(q, k, v, gamma, lam=0.01, C=128, mixed=False):\n120:    \"\"\"Only preceding chunks. Strike 1 prior adds lambda I at each chunk start.\n121:    Discard final unused write. No token-level innovation or current-chunk K/V path.\n122:    \"\"\"\n123:    qb, kb, vb = [x.unflatten(-2, (-1, C)) for x in (q, k, v)]\n124:    kb, vb = kb[:, :, :-1], vb[:, :, :-1]\n125:    reg = lam * eye(k)\n126:    gram = T(kb) @ kb\n127:    cross = (T(kb.bfloat16()) @ vb.bfloat16()).float() if mixed else T(kb) @ vb\n128:    ab = gamma * discounted(t.cat((gram + reg, cross), -1), gamma)\n129:    a, b = ab.split((k.size(-1), v.size(-1)), -1)\n130:    w = SymmetricSolve.apply(a + reg, b.contiguous())\n131:    qry = qb[:, :, 1:]\n132:    read = (qry.bfloat16() @ w.bfloat16()).float() if mixed else qry @ w\n133:    return t.nn.functional.pad(read.flatten(2, 3), (0, 0, C, 0))\n",
+      "durationMs": 0.0,
+      "display": {
+        "success": true,
+        "verb": "Ran",
+        "message": "cd [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ && grep -n \"\" models.py | sed -n '95,115p' && echo === && grep -n \"\" ops.py | sed -n '105,133p'",
+        "warnings": [],
+        "approvalNote": null,
+        "suffix": ""
+      },
+      "decision": "execute",
+      "approvalType": "always",
+      "approvalSource": "bypass"
+    },
+    "toolCallId": "mNMblRMJN"
+  },
+  {
+    "id": "effect-c6726e6e-78b9-5593-9af8-983f1b44a493",
+    "sessionId": "59b2966a-c81c-e0a9-a3a4-e2a96160594c",
+    "turnId": "turn-5b5fad9b44ad9cc876031d09d7deaeec",
+    "inputEntryId": "message-f1a544adee9533e983b6ed1f",
+    "createdAt": 1798122210549,
+    "updatedAt": 1798122210692,
+    "generationStatus": "completed",
+    "relatedEntryId": null,
+    "type": "effect",
+    "title": "file_system.bash",
+    "detail": {
+      "toolName": "file_system.bash",
+      "display": {
+        "summary": "bash: cd [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ && python3 - <<'EOF'\nimport json\nfor line in open('job.log'):\n    line=line.strip()\n    if not line.startswith('S1B '): continue\n    try: d=json.loads(line[4:])\n    except: continue\n    if d.get('event')!='lm': continue\n    if d.get('L')!=4096: continue\n    print(d['seed'], d['kind'], 'order', d['order_hash'][:8])\n    print('  hist', [[h[0], round(h[1],4), round(h[2],3)] for h in d['history']])\n    print('  gates', [[round(g,4) for g in gs] for gs in d['gates']], 'initial', d['initial'])\n    print('  bpb 0:4096', round(d['evaluation']['0:4096']['bpb'],5))\nEOF",
+        "content": null,
+        "suffix": "",
+        "verb": "Running",
+        "message": "cd [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ && python3 - <<'EOF'\nimport json\nfor line in open('job.log'):\n    line=line.strip()\n    if not line.startswith('S1B '): continue\n    try: d=json.loads(line[4:])\n    except: continue\n    if d.get('event')!='lm': continue\n    if d.get('L')!=4096: continue\n    print(d['seed'], d['kind'], 'order', d['order_hash'][:8])\n    print('  hist', [[h[0], round(h[1],4), round(h[2],3)] for h in d['history']])\n    print('  gates', [[round(g,4) for g in gs] for gs in d['gates']], 'initial', d['initial'])\n    print('  bpb 0:4096', round(d['evaluation']['0:4096']['bpb'],5))\nEOF",
+        "settledVerb": "Ran",
+        "settledMessage": "cd [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ && python3 - <<'EOF'\nimport json\nfor line in open('job.log'):\n    line=line.strip()\n    if not line.startswith('S1B '): continue\n    try: d=json.loads(line[4:])\n    except: continue\n    if d.get('event')!='lm': continue\n    if d.get('L')!=4096: continue\n    print(d['seed'], d['kind'], 'order', d['order_hash'][:8])\n    print('  hist', [[h[0], round(h[1],4), round(h[2],3)] for h in d['history']])\n    print('  gates', [[round(g,4) for g in gs] for gs in d['gates']], 'initial', d['initial'])\n    print('  bpb 0:4096', round(d['evaluation']['0:4096']['bpb'],5))\nEOF",
+        "statusText": "Running command"
+      },
+      "kind": "shell",
+      "input": {
+        "command": "cd [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ && python3 - <<'EOF'\nimport json\nfor line in open('job.log'):\n    line=line.strip()\n    if not line.startswith('S1B '): continue\n    try: d=json.loads(line[4:])\n    except: continue\n    if d.get('event')!='lm': continue\n    if d.get('L')!=4096: continue\n    print(d['seed'], d['kind'], 'order', d['order_hash'][:8])\n    print('  hist', [[h[0], round(h[1],4), round(h[2],3)] for h in d['history']])\n    print('  gates', [[round(g,4) for g in gs] for gs in d['gates']], 'initial', d['initial'])\n    print('  bpb 0:4096', round(d['evaluation']['0:4096']['bpb'],5))\nEOF"
+      }
+    },
+    "state": {
+      "status": "completed",
+      "output": {
+        "stdout": "17 window order 7f45c2fc\n  hist [[1, 7.9155, 5.652], [151, 2.8845, 0.68], [301, 2.6683, 0.782], [451, 2.1478, 0.952], [601, 2.6839, 0.93], [617, 2.7265, 0.794]]\n  gates [] initial []\n  bpb 0:4096 2.45686\n17 delta order 7f45c2fc\n  hist [[1, 8.2339, 3.789], [151, 2.9091, 0.604], [301, 2.7302, 0.459], [451, 2.1057, 0.876], [601, 2.6812, 0.701], [617, 2.8302, 0.647]]\n  gates [] initial []\n  bpb 0:4096 2.57457\n17 hybrid order 7f45c2fc\n  hist [[1, 8.1875, 5.918], [151, 2.8695, 0.632], [301, 2.6597, 0.648], [451, 2.1335, 1.414], [601, 2.6817, 0.994], [617, 2.7259, 1.081]]\n  gates [[-0.0586, -0.0662, 0.0482], [0.0477, -0.0243, 0.007], [-0.0337, 0.0313, -0.0163]] initial [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]\n  bpb 0:4096 2.46522\n29 delta order a2415fce\n  hist [[1, 8.6308, 8.078], [151, 3.4959, 0.993], [301, 2.5164, 0.547], [451, 2.6161, 0.618], [601, 2.381, 0.574], [617, 2.9566, 1.48]]\n  gates [] initial []\n  bpb 0:4096 2.61553\n29 hybrid order a2415fce\n  hist [[1, 7.9988, 7.608], [151, 3.4189, 0.541], [301, 2.3801, 0.624], [451, 2.4028, 0.687], [601, 2.2102, 0.633], [617, 2.7447, 1.27]]\n  gates [[-0.0623, 0.0569, 0.0324], [0.0381, -0.015, -0.0226], [-0.0446, 0.0249, 0.0187]] initial [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]\n  bpb 0:4096 2.41607\n29 window order a2415fce\n  hist [[1, 8.4254, 7.89], [151, 3.401, 0.697], [301, 2.4327, 0.565], [451, 2.463, 0.664], [601, 2.2956, 0.896], [617, 2.8501, 1.302]]\n  gates [] initial []\n  bpb 0:4096 2.49281\n43 hybrid order 44f3e121\n  hist [[1, 8.4015, 5.883], [151, 3.227, 0.652], [301, 2.6574, 0.813], [451, 3.156, 1.088], [601, 3.3026, 1.523], [617, 2.3662, 0.877]]\n  gates [[-0.0698, 0.0587, -0.055], [-0.0186, -0.0262, -0.0069], [0.0404, -0.0261, 0.011]] initial [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]\n  bpb 0:4096 2.40289\n43 window order 44f3e121\n  hist [[1, 8.1646, 5.894], [151, 3.1375, 0.684], [301, 2.6234, 0.847], [451, 3.2138, 1.109], [601, 3.2863, 1.516], [617, 2.3399, 0.881]]\n  gates [] initial []\n  bpb 0:4096 2.39154\n43 delta order 44f3e121\n  hist [[1, 8.261, 4.964], [151, 3.2604, 0.831], [301, 2.8103, 0.681], [451, 3.2831, 1.174], [601, 3.5043, 2.732], [617, 2.5163, 0.763]]\n  gates [] initial []\n  bpb 0:4096 2.52819\n",
+        "stderr": "",
+        "output": "",
+        "truncated": false
+      },
+      "outputText": "17 window order 7f45c2fc\n  hist [[1, 7.9155, 5.652], [151, 2.8845, 0.68], [301, 2.6683, 0.782], [451, 2.1478, 0.952], [601, 2.6839, 0.93], [617, 2.7265, 0.794]]\n  gates [] initial []\n  bpb 0:4096 2.45686\n17 delta order 7f45c2fc\n  hist [[1, 8.2339, 3.789], [151, 2.9091, 0.604], [301, 2.7302, 0.459], [451, 2.1057, 0.876], [601, 2.6812, 0.701], [617, 2.8302, 0.647]]\n  gates [] initial []\n  bpb 0:4096 2.57457\n17 hybrid order 7f45c2fc\n  hist [[1, 8.1875, 5.918], [151, 2.8695, 0.632], [301, 2.6597, 0.648], [451, 2.1335, 1.414], [601, 2.6817, 0.994], [617, 2.7259, 1.081]]\n  gates [[-0.0586, -0.0662, 0.0482], [0.0477, -0.0243, 0.007], [-0.0337, 0.0313, -0.0163]] initial [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]\n  bpb 0:4096 2.46522\n29 delta order a2415fce\n  hist [[1, 8.6308, 8.078], [151, 3.4959, 0.993], [301, 2.5164, 0.547], [451, 2.6161, 0.618], [601, 2.381, 0.574], [617, 2.9566, 1.48]]\n  gates [] initial []\n  bpb 0:4096 2.61553\n29 hybrid order a2415fce\n  hist [[1, 7.9988, 7.608], [151, 3.4189, 0.541], [301, 2.3801, 0.624], [451, 2.4028, 0.687], [601, 2.2102, 0.633], [617, 2.7447, 1.27]]\n  gates [[-0.0623, 0.0569, 0.0324], [0.0381, -0.015, -0.0226], [-0.0446, 0.0249, 0.0187]] initial [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]\n  bpb 0:4096 2.41607\n29 window order a2415fce\n  hist [[1, 8.4254, 7.89], [151, 3.401, 0.697], [301, 2.4327, 0.565], [451, 2.463, 0.664], [601, 2.2956, 0.896], [617, 2.8501, 1.302]]\n  gates [] initial []\n  bpb 0:4096 2.49281\n43 hybrid order 44f3e121\n  hist [[1, 8.4015, 5.883], [151, 3.227, 0.652], [301, 2.6574, 0.813], [451, 3.156, 1.088], [601, 3.3026, 1.523], [617, 2.3662, 0.877]]\n  gates [[-0.0698, 0.0587, -0.055], [-0.0186, -0.0262, -0.0069], [0.0404, -0.0261, 0.011]] initial [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]\n  bpb 0:4096 2.40289\n43 window order 44f3e121\n  hist [[1, 8.1646, 5.894], [151, 3.1375, 0.684], [301, 2.6234, 0.847], [451, 3.2138, 1.109], [601, 3.2863, 1.516], [617, 2.3399, 0.881]]\n  gates [] initial []\n  bpb 0:4096 2.39154\n43 delta order 44f3e121\n  hist [[1, 8.261, 4.964], [151, 3.2604, 0.831], [301, 2.8103, 0.681], [451, 3.2831, 1.174], [601, 3.5043, 2.732], [617, 2.5163, 0.763]]\n  gates [] initial []\n  bpb 0:4096 2.52819\n",
+      "durationMs": 0.0,
+      "display": {
+        "success": true,
+        "verb": "Ran",
+        "message": "cd [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ && python3 - <<'EOF'\nimport json\nfor line in open('job.log'):\n    line=line.strip()\n    if not line.startswith('S1B '): continue\n    try: d=json.loads(line[4:])\n    except: continue\n    if d.get('event')!='lm': continue\n    if d.get('L')!=4096: continue\n    print(d['seed'], d['kind'], 'order', d['order_hash'][:8])\n    print('  hist', [[h[0], round(h[1],4), round(h[2],3)] for h in d['history']])\n    print('  gates', [[round(g,4) for g in gs] for gs in d['gates']], 'initial', d['initial'])\n    print('  bpb 0:4096', round(d['evaluation']['0:4096']['bpb'],5))\nEOF",
+        "warnings": [],
+        "approvalNote": null,
+        "suffix": ""
+      },
+      "decision": "execute",
+      "approvalType": "always",
+      "approvalSource": "bypass"
+    },
+    "toolCallId": "gEy7wV1VL"
+  },
+  {
+    "id": "reasoning-6667dd75-eab0-5545-b911-012d93225f29-0",
+    "sessionId": "59b2966a-c81c-e0a9-a3a4-e2a96160594c",
+    "turnId": "turn-5b5fad9b44ad9cc876031d09d7deaeec",
+    "inputEntryId": "message-f1a544adee9533e983b6ed1f",
+    "createdAt": 1798122230071,
+    "updatedAt": 1798122230071,
+    "generationStatus": "completed",
+    "relatedEntryId": null,
+    "type": "reasoning",
+    "text": "Excellent data. Key findings for G1b-2:\n\n- Same order_hash within each seed across arms → data order is NOT the cause of within-seed differences.\n- Seed 29: window train loss at 151 = 3.401 vs hybrid 3.419, similar; but window final eval 2.4928 vs hybrid 2.4161. Window seed 29's training loss at step 151 (3.401) is much higher than seed 17 window (2.8845) and seed 43 (3.1375) — seed 29's data order (a2415fce) is simply harder early / the window arm landed in a worse minimum. Window across seeds: 2.4569/2.4928/2.3915 (spread 0.101); hybrid: 2.4652/2.4161/2.4029 (spread 0.062). So the \"+0.079 win on seed 29\" is mostly Window-512 seed variance (window seed 29 is an outlier high), not hybrid superiority. Hybrid's own seed-29 number 2.4161 is mid-pack.\n- Gates learned to small values ~±0.07 max, mixed signs per head — gate magnitudes tiny, so boundary branch contributes little to LM; consistent with mean +0.019 BPB.\n- Grad norms: hybrid seed 17 step 451 norm 1.414 (clipped at 1.0) vs window 0.952 — hybrid hits grad clip more often; seed 43 both window and hybrid show loss rising at 451/601 (3.21/3.29) then dropping at 617 (2.34/2.37) — LR cosine decay late; instability mid-training on seed 43 order.\n- Also note seed 43: window and hybrid histories nearly identical (3.2138 vs 3.156 at 451; 3.2863 vs 3.3026 at 601) — the boundary branch with tiny gates barely changes training; the -0.011 eval diff is within noise of gate perturbation.\n\nAlso important for G1b-1: check the L=2048 arms' order hashes — seed 17 L=2048 order 8fe32dd1 vs L=4096 7f45c2fc — different order per length (randperm over different number of rows). Fine.\n\nNow the confound in G1b-1 arms: \"nope\" keeps γ=0.98 flat (models.py:118-120: ridge called with gamma=gamma if kind in (\"repaired\",\"gamma\") else 0.98). So:\n- gamma arm = RoPE + multi-scale γ (0.25/0.70/0.96) → 2.7470\n- nope arm = NoPE + flat γ=0.98 → 3.5132\n- repaired = NoPE + multi-scale γ → 3.2916\n- historical original = RoPE + flat γ (presumably 0.98) → 3.171\n\nSo the prompt's claim \"NoPE alone +0.766 worse than decay+RoPE\" compares nope vs gamma — confounded by decay schedule. Clean RoPE effects:\n- At multi-scale decay: gamma − repaired = 2.7470 − 3.2916 = −0.545 (RoPE worth 0.545 BPB)\n- At flat γ=0.98: original 3.171 − nope 3.5132 = −0.342 (RoPE worth 0.342)\nAnd decay effect:\n- With RoPE: original 3.171 − gamma 2.7470 = 0.424 gain (matches prompt's -0.424)\n- With NoPE: nope 3.5132 − repaired 3.2916 = 0.222 gain\nSo RoPE and multi-scale decay are complementary, both help; NoPE poisoned the combined arm by 0.545. The prompt's framing \"NoPE alone +0.766 worse\" overstates; the true isolated NoPE penalty at matched decay is 0.545 (multi-scale) / 0.342 (flat).\n\nWait — need to verify historical original used γ=0.98 flat and RoPE. Protocol says \"The isolated NoPE arm keeps γ=0.98\" implying original had γ=0.98. And \"original\" kind exists in models.py rotation list and ridge else-branch γ=0.98. Historical Strike 1 pure ridge 3.171 with RoPE before ridge (models.py:48 reference in prompt refers to older file). I'll state it per protocol.md.\n\nWhy does pure ridge need RoPE (T1/T2 mechanism)? In Projection.forward (models.py:70-78), q,k are F.normalize'd — content addressing is pure cosine. ridge() (ops.py:53-60) builds Gram A = Σ_chunks γ^· K'K + λI and solves W = A⁻¹B; read = QW. With NoPE, A depends only on content: keys with similar content at any distance add constructively. Byte-level hidden states are highly content-correlated locally (adjacent bytes in code share context), so the NoPE Gram is dominated by local content similarity and cannot distinguish \"previous byte\" from \"same byte 1000 ago\" except via γ decay. RoPE (models.py:44-48 rotate, rot buffer models.py:140-141) makes k_i·k_j = content·cos(θ_i−θ_j) — a relative-position phase kernel. This (a) gives fast heads (γ=0.25, half-life 32 tok at C=64) a sharp positional prior so the solve can separate recency from content, (b) phase-orthogonality: distant same-content keys rotate out of phase and partially cancel in the Gram, reducing interference. Without any positional encoding, pure ridge is a content-only kernel smoother — hence 3.29–3.51 BPB vs 2.75–3.17 with RoPE.\n\nHybrid: window branch gets RoPE (models.py:107-110 rotates q,k before local()), boundary branch receives unrotated branch q,k,v (models.py:104-105, 114-115) — so hybrid is already a branch-split RoPE/NoPE. LM result: boundary NoPE branch adds ~nothing (gates ±0.07, mean +0.019 BPB, 2/3 seeds negative). Recall result: NoPE boundary solves 99.49%.\n\nG1b-3: does it prove head-split? Recall addresses are synthetic near-orthogonal random frames (recall.py — let me check quickly) with a common direction cos 0.80; definitions at fixed positions 0–511 (linspace), queries 2049–4095. Content addressing works because addresses are designed distinguishable; γ=0.96 head half-life 2173 tokens at C=128 retains definition info across ~1.5–3.5k tokens with retention 0.5^(d/2173) ≈ 0.30–0.60, and λ=0.0001 tiny regularization lets the solve sharpen. Window-512 structurally cannot see definitions (mask query−key<512, models.py:57-63) → 0.39% ≈ shuffled null 0.43% — proves window failure is architectural, not learning. DeltaNet 0.86%: delta rule with β=1 overwrites; 1,536 distractor writes between definition and query destroy the trace.\n\nBut T3 sieve: does recall success transfer to LM identifiers? No — recall addresses are orthonormal-by-construction; real CPython identifier repeats are content-correlated (the horizon audit: 3,927/5,280 repeats still cross 4,096 tile resets, protocol.md horizon section). The hybrid LM gain was only +0.019 mean. So recall proves the boundary mechanism can do content-addressed retrieval when addresses are discriminable; it does not prove real-code distant retrieval, and it does not isolate head-split RoPE (the hybrid's boundary branch is NoPE on ALL heads, not just slow head; and LM showed NoPE branch ≈ neutral-to-negative).\n\nHead-split RoPE recommendation: the evidence actually supports the opposite for LM — RoPE helped every pure-ridge arm. The one-shot verification worth running: RoPE on fast heads + NoPE on slow head within the ridge/boundary branch (per-head rotation mask), since γ=0.96 head is the long-range memory head and RoPE phase at distance >half-life may hurt retention... Actually RoPE helps all heads in pure ridge. But in hybrid, the NoPE boundary was neutral. A cheap 1-shot: hybrid with RoPE applied to boundary branch too (kind \"hybrid\" currently doesn't rotate branch) — test whether rotating the branch q,k improves the 2 losing seeds. That's the cleanest next experiment given models.py:107-110 already rotates the window path.\n\nG1b-4 latency breakdown at L=8192 (boundary 6.27–6.63ms vs flash 3.7–4.2ms):\nCode path ops.py:119-133:\n- unflatten to (2,3,64,128,64); kb,vb drop last chunk → 63 chunks (ops.py:123-124)\n- gram = T(kb)@kb: batched (2·3·63=378) 64×128 @ 128×64 matmuls, FP32 (ops.py:126)\n- cross same (ops.py:127)\n- cat → (2,3,63,128,128) FP32 = 24.5 MB; discounted() (ops.py:19-30) does log2(63)≈6 doubling steps, each a t.cat (full copy) + multiply + add on ~25MB tensors → ~6×(read+write several hundred MB) — this is the dominant memory traffic, FP32, unfused\n- SymmetricSolve (ops.py:103-116): cholesky_ex on 378 64×64 matrices + cholesky_solve; backward adds another cholesky_solve + two 64×64 matmuls per chunk (ops.py:112-116)\n- read qry@w (ops.py:131-132): 378 batched 128×64 @ 64×64\n- pad (ops.py:133)\n\nNot a Python loop over 64 chunks — discounted is a log2-depth doubling scan (6 kernel-launch rounds), but each round launches multiple unfused elementwise/cat kernels on 25MB FP32 tensors; plus ~10 small batched linear-algebra calls. FLOP count is ~8× lower than Flash (est. ~5 GFLOP fwd+bwd vs ~39 GFLOP), yet 1.55–1.77× slower → launch-overhead and FP32 memory-bandwidth bound, not a FLOP floor (T3: reachable). Evidence: mixed=True (BF16 KᵀV, QW; ops.py:127,132) barely moved 8192 time (6.34 vs 6.57 ms seed 17) → matmul precision is not the bottleneck; the FP32 scan (ops.py:128, discounted) and kernel-launch count are. C=256 would halve chunk count 64→32, halving scan traffic and solve batches; quality risk: reads only at chunk boundaries with C-token pad (ops.py:133), coarser granularity. A fused Triton persistent kernel for the discounted scan + cholesky would attack the real cost. Target 1.35× flash = ~5.0–5.6ms at 8192; need to cut ~1.5ms — plausible via scan fusion + C=256, but not guaranteed; the 4096 gate (≤2.5×, currently 3.81–3.90×) is farther: flash at 4096 is only ~1.04ms, boundary 3.97–4.07ms; fixed per-call overhead dominates at short L (same kernel count, half the chunks) — actually at 4096 chunks=32, so scan traffic halves but time only drops 6.5→4.0ms, indicating large fixed launch overhead (~2.5ms fixed). That fixed overhead is the real enemy at 4096: ~dozens of kernel launches × ~50-100µs... hmm 2.5ms fixed is a lot; likely the many small batched solves + cat allocations. Fusion/CUDA graphs would be needed.\n\nLet me quickly check recall.py for citations and checks.py maybe not needed. Also get line numbers for rotate, Projection normalize, window_mask, LM rot buffer, ridge call in models.py (lines 116-120).",
+    "summary": [],
+    "outcome": {
+      "type": "committed"
+    }
+  },
+  {
+    "id": "assistant-6667dd75-eab0-5545-b911-012d93225f29",
+    "sessionId": "59b2966a-c81c-e0a9-a3a4-e2a96160594c",
+    "turnId": "turn-5b5fad9b44ad9cc876031d09d7deaeec",
+    "inputEntryId": "message-f1a544adee9533e983b6ed1f",
+    "createdAt": 1798122230071,
+    "updatedAt": 1798122230071,
+    "generationStatus": "completed",
+    "relatedEntryId": null,
+    "type": "message",
+    "role": "assistant",
+    "content": [
+      {
+        "type": "text",
+        "text": "Let me get the remaining exact line numbers and check recall.py."
+      }
+    ],
+    "source": "harness",
+    "userDisplayContent": null,
+    "outcome": {
+      "type": "committed"
+    }
+  },
+  {
+    "id": "effect-f98d1c79-4514-575e-afc3-805c8d93225f",
+    "sessionId": "59b2966a-c81c-e0a9-a3a4-e2a96160594c",
+    "turnId": "turn-5b5fad9b44ad9cc876031d09d7deaeec",
+    "inputEntryId": "message-f1a544adee9533e983b6ed1f",
+    "createdAt": 1798122230071,
+    "updatedAt": 1798122230148,
+    "generationStatus": "completed",
+    "relatedEntryId": null,
+    "type": "effect",
+    "title": "file_system.bash",
+    "detail": {
+      "toolName": "file_system.bash",
+      "display": {
+        "summary": "bash: cd [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ && grep -n \"\" models.py | sed -n '44,78p;116,125p;138,146p' && echo === && grep -n \"\" ops.py | sed -n '19,32p;53,61p' && echo === && grep -n \"normalize\\|addr\\|orthonormal\\|cos\\|frame\" recall.py | head -20",
+        "content": null,
+        "suffix": "",
+        "verb": "Running",
+        "message": "cd [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ && grep -n \"\" models.py | sed -n '44,78p;116,125p;138,146p' && echo === && grep -n \"\" ops.py | sed -n '19,32p;53,61p' && echo === && grep -n \"normalize\\|addr\\|orthonormal\\|cos\\|frame\" recall.py | head -20",
+        "settledVerb": "Ran",
+        "settledMessage": "cd [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ && grep -n \"\" models.py | sed -n '44,78p;116,125p;138,146p' && echo === && grep -n \"\" ops.py | sed -n '19,32p;53,61p' && echo === && grep -n \"normalize\\|addr\\|orthonormal\\|cos\\|frame\" recall.py | head -20",
+        "statusText": "Running command"
+      },
+      "kind": "shell",
+      "input": {
+        "command": "cd [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ && grep -n \"\" models.py | sed -n '44,78p;116,125p;138,146p' && echo === && grep -n \"\" ops.py | sed -n '19,32p;53,61p' && echo === && grep -n \"normalize\\|addr\\|orthonormal\\|cos\\|frame\" recall.py | head -20"
+      }
+    },
+    "state": {
+      "status": "completed",
+      "output": {
+        "stdout": "44:        return x + self.ff(x)\n45:\n46:\n47:def rotate(x, rot):\n48:    a, b = x.chunk(2, dim=-1)\n49:    c, s = rot\n50:    return t.cat([c * a - s * b, s * a + c * b], dim=-1)\n51:\n52:\n53:def window_mask(n, batch):\n54:    query = t.arange(n).view(-1, 128, 1)\n55:    key = t.arange(640)[None, None, :] + 128 * t.arange(n // 128)[:, None, None] - 512\n56:    valid = (key >= 0) & (key <= query) & (query - key < 512)\n57:    return (\n58:        t.zeros_like(valid, dtype=t.bfloat16)\n59:        .masked_fill_(~valid, -t.inf)\n60:        .repeat(batch * 3, 1, 1)\n61:        .unsqueeze(1)\n62:    )\n63:\n64:\n65:def heads(x):\n66:    return x.unflatten(-1, (3, 64)).transpose(1, 2).float()\n67:\n68:\n69:class Projection(nn.Module):\n70:    \"\"\"LM uses standard QKV. MQAR uses tied content addresses and residual-stream values.\"\"\"\n71:\n72:    def __init__(self, recall):\n73:        super().__init__()\n74:        self.norm = nn.LayerNorm(192)\n75:        self.linear = nn.Linear(192, 192 if recall else 576, bias=False)\n76:        if recall:\n77:            self.addr = nn.Linear(192, 192, bias=False)\n78:\n116:                    )\n117:            elif self.kind == \"delta\":\n118:                out = delta(q, k, v)\n119:            elif self.kind in (\"repaired\", \"gamma\", \"nope\", \"original\"):\n120:                out = ridge(\n121:                    q, k, v, gamma=gamma if self.kind in (\"repaired\", \"gamma\") else 0.98\n122:                )\n123:            else:\n124:                raise ValueError(self.kind)\n125:        return self.ff(x + self.proj(out.transpose(1, 2).flatten(2)))\n138:            \"mask\", window_mask(n, batch) if kind in (\"window\", \"hybrid\") else None\n139:        )\n140:        if recall:\n141:            self.register_buffer(\"definitions\", t.linspace(0, 511, 48).round().long())\n142:            self.register_buffer(\"queries\", t.linspace(2049, 4095, 48).round().long())\n143:            write = t.ones(1, 1, n, 1)\n144:            write[:, :, self.queries] = 0\n145:            self.register_buffer(\"write\", write)\n146:        self.params = sum(p.numel() for p in self.parameters())\n===\n19:    return t.cholesky_solve(b, factor(a))\n20:\n21:\n22:def discounted(x, gamma):\n23:    # Prefix along chunk axis. Doubling avoids inverse powers of gamma.\n24:    if not t.is_tensor(gamma) and gamma == 1:\n25:        return x.cumsum(-3)\n26:    s = 1\n27:    while s < x.size(-3):\n28:        x = t.cat(\n29:            [x[..., :s, :, :], x[..., s:, :, :] + gamma**s * x[..., :-s, :, :]], -3\n30:        )\n31:        s *= 2\n32:    return x\n53:    return q @ w + (z if leak else z.tril()) @ r\n54:\n55:\n56:def ridge(q, k, v, C=64, gamma=1.0, lam=0.01, leak=False):\n57:    shape = (*q.shape[:-1], v.size(-1))\n58:    q, k, v = [x.unflatten(-2, (-1, C)) for x in (q, k, v)]\n59:    reg = lam * eye(k)\n60:    a = prior(T(k) @ k + reg, gamma) + reg\n61:    b = prior(T(k) @ v, gamma)\n===\n41:    cosine = []\n44:        cosine.append(((k @ k.mT).sum((-1, -2)) - 48) / (48 * 47))\n59:        cosine=float(t.cat(cosine).mean()),\n",
+        "stderr": "",
+        "output": "",
+        "truncated": false
+      },
+      "outputText": "44:        return x + self.ff(x)\n45:\n46:\n47:def rotate(x, rot):\n48:    a, b = x.chunk(2, dim=-1)\n49:    c, s = rot\n50:    return t.cat([c * a - s * b, s * a + c * b], dim=-1)\n51:\n52:\n53:def window_mask(n, batch):\n54:    query = t.arange(n).view(-1, 128, 1)\n55:    key = t.arange(640)[None, None, :] + 128 * t.arange(n // 128)[:, None, None] - 512\n56:    valid = (key >= 0) & (key <= query) & (query - key < 512)\n57:    return (\n58:        t.zeros_like(valid, dtype=t.bfloat16)\n59:        .masked_fill_(~valid, -t.inf)\n60:        .repeat(batch * 3, 1, 1)\n61:        .unsqueeze(1)\n62:    )\n63:\n64:\n65:def heads(x):\n66:    return x.unflatten(-1, (3, 64)).transpose(1, 2).float()\n67:\n68:\n69:class Projection(nn.Module):\n70:    \"\"\"LM uses standard QKV. MQAR uses tied content addresses and residual-stream values.\"\"\"\n71:\n72:    def __init__(self, recall):\n73:        super().__init__()\n74:        self.norm = nn.LayerNorm(192)\n75:        self.linear = nn.Linear(192, 192 if recall else 576, bias=False)\n76:        if recall:\n77:            self.addr = nn.Linear(192, 192, bias=False)\n78:\n116:                    )\n117:            elif self.kind == \"delta\":\n118:                out = delta(q, k, v)\n119:            elif self.kind in (\"repaired\", \"gamma\", \"nope\", \"original\"):\n120:                out = ridge(\n121:                    q, k, v, gamma=gamma if self.kind in (\"repaired\", \"gamma\") else 0.98\n122:                )\n123:            else:\n124:                raise ValueError(self.kind)\n125:        return self.ff(x + self.proj(out.transpose(1, 2).flatten(2)))\n138:            \"mask\", window_mask(n, batch) if kind in (\"window\", \"hybrid\") else None\n139:        )\n140:        if recall:\n141:            self.register_buffer(\"definitions\", t.linspace(0, 511, 48).round().long())\n142:            self.register_buffer(\"queries\", t.linspace(2049, 4095, 48).round().long())\n143:            write = t.ones(1, 1, n, 1)\n144:            write[:, :, self.queries] = 0\n145:            self.register_buffer(\"write\", write)\n146:        self.params = sum(p.numel() for p in self.parameters())\n===\n19:    return t.cholesky_solve(b, factor(a))\n20:\n21:\n22:def discounted(x, gamma):\n23:    # Prefix along chunk axis. Doubling avoids inverse powers of gamma.\n24:    if not t.is_tensor(gamma) and gamma == 1:\n25:        return x.cumsum(-3)\n26:    s = 1\n27:    while s < x.size(-3):\n28:        x = t.cat(\n29:            [x[..., :s, :, :], x[..., s:, :, :] + gamma**s * x[..., :-s, :, :]], -3\n30:        )\n31:        s *= 2\n32:    return x\n53:    return q @ w + (z if leak else z.tril()) @ r\n54:\n55:\n56:def ridge(q, k, v, C=64, gamma=1.0, lam=0.01, leak=False):\n57:    shape = (*q.shape[:-1], v.size(-1))\n58:    q, k, v = [x.unflatten(-2, (-1, C)) for x in (q, k, v)]\n59:    reg = lam * eye(k)\n60:    a = prior(T(k) @ k + reg, gamma) + reg\n61:    b = prior(T(k) @ v, gamma)\n===\n41:    cosine = []\n44:        cosine.append(((k @ k.mT).sum((-1, -2)) - 48) / (48 * 47))\n59:        cosine=float(t.cat(cosine).mean()),\n",
+      "durationMs": 0.0,
+      "display": {
+        "success": true,
+        "verb": "Ran",
+        "message": "cd [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ && grep -n \"\" models.py | sed -n '44,78p;116,125p;138,146p' && echo === && grep -n \"\" ops.py | sed -n '19,32p;53,61p' && echo === && grep -n \"normalize\\|addr\\|orthonormal\\|cos\\|frame\" recall.py | head -20",
+        "warnings": [],
+        "approvalNote": null,
+        "suffix": ""
+      },
+      "decision": "execute",
+      "approvalType": "always",
+      "approvalSource": "bypass"
+    },
+    "toolCallId": "KG2K2D0ZO"
+  },
+  {
+    "id": "reasoning-33db31a7-4e26-5596-aa83-92c559860936-0",
+    "sessionId": "59b2966a-c81c-e0a9-a3a4-e2a96160594c",
+    "turnId": "turn-5b5fad9b44ad9cc876031d09d7deaeec",
+    "inputEntryId": "message-f1a544adee9533e983b6ed1f",
+    "createdAt": 1798122233592,
+    "updatedAt": 1798122233592,
+    "generationStatus": "completed",
+    "relatedEntryId": null,
+    "type": "reasoning",
+    "text": "I have enough. Also check recall.py briefly for the frame construction and Projection normalize lines (models.py:80-88). Let me quickly view models.py:79-92 and recall.py key parts for citations.",
+    "summary": [],
+    "outcome": {
+      "type": "committed"
+    }
+  },
+  {
+    "id": "effect-fe0f8f09-28eb-57a3-b518-a8fbc7b255f2",
+    "sessionId": "59b2966a-c81c-e0a9-a3a4-e2a96160594c",
+    "turnId": "turn-5b5fad9b44ad9cc876031d09d7deaeec",
+    "inputEntryId": "message-f1a544adee9533e983b6ed1f",
+    "createdAt": 1798122233592,
+    "updatedAt": 1798122233671,
+    "generationStatus": "completed",
+    "relatedEntryId": null,
+    "type": "effect",
+    "title": "file_system.bash",
+    "detail": {
+      "toolName": "file_system.bash",
+      "display": {
+        "summary": "bash: cd [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ && grep -n \"\" models.py | sed -n '79,93p' && echo === && sed -n '1,40p' recall.py",
+        "content": null,
+        "suffix": "",
+        "verb": "Running",
+        "message": "cd [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ && grep -n \"\" models.py | sed -n '79,93p' && echo === && sed -n '1,40p' recall.py",
+        "settledVerb": "Ran",
+        "settledMessage": "cd [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ && grep -n \"\" models.py | sed -n '79,93p' && echo === && sed -n '1,40p' recall.py",
+        "statusText": "Running command"
+      },
+      "kind": "shell",
+      "input": {
+        "command": "cd [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ && grep -n \"\" models.py | sed -n '79,93p' && echo === && sed -n '1,40p' recall.py"
+      }
+    },
+    "state": {
+      "status": "completed",
+      "output": {
+        "stdout": "79:    def forward(self, x, address, write):\n80:        projected = self.linear(self.norm(x))\n81:        if address is None:\n82:            q, k, v = map(heads, projected.chunk(3, -1))\n83:            return F.normalize(q, dim=-1), F.normalize(k, dim=-1), v\n84:        q = F.normalize(heads(self.addr(address)), dim=-1)\n85:        return q, q * write, heads(projected)\n86:\n87:\n88:class Block(nn.Module):\n89:    def __init__(self, kind, recall):\n90:        super().__init__()\n91:        self.kind = kind\n92:        self.qkv = Projection(recall)\n93:        self.proj = nn.Sequential(nn.LayerNorm(192), nn.Linear(192, 192, bias=False))\n===\nimport math\n\nfrom common import emit, sync, t\nfrom models import LM, F\n\nB = 2\nN = 4096\nSTEPS = 500\nTEST_EPISODES = 512\n\n\ndef batch(model, bank, rng, rho=0.8):\n    device = bank.device\n    args = dict(device=device, generator=rng)\n    b = B\n    basis = t.linalg.qr(t.randn(b, 64, 49, **args)).Q.mT\n    keys = math.sqrt(rho) * basis[:, :1] + math.sqrt(1 - rho) * basis[:, 1:]\n    ids = t.randint(256, (b, 48), **args)\n    order = t.rand((b, 48), **args).argsort(1)\n    q = keys.gather(1, order[:, :, None].expand(-1, -1, 64))\n    y = ids.gather(1, order)\n    # Full snippets taken from document interiors. No wraparound or padding.\n    row = t.randint(len(bank), (b,), **args)\n    x = bank.index_select(0, row)\n    x[:, model.definitions] = ids\n    x[:, model.queries] = 0\n    return x, keys, q, y\n\n\ndef snippets(docs, device=\"cuda\"):\n    buf = b\"\".join(d[: len(d) // N * N] for d in docs)\n    return t.frombuffer(bytearray(buf), dtype=t.uint8).long().view(-1, N).to(device)\n\n\n@t.no_grad()\ndef test(model, bank, seed):\n    model.eval()\n    rng = t.Generator(device=\"cuda\").manual_seed(10000 + seed)\n    hits = t.zeros(48, device=\"cuda\", dtype=t.long)\n    shuffled = t.zeros_like(hits)\n",
+        "stderr": "",
+        "output": "",
+        "truncated": false
+      },
+      "outputText": "79:    def forward(self, x, address, write):\n80:        projected = self.linear(self.norm(x))\n81:        if address is None:\n82:            q, k, v = map(heads, projected.chunk(3, -1))\n83:            return F.normalize(q, dim=-1), F.normalize(k, dim=-1), v\n84:        q = F.normalize(heads(self.addr(address)), dim=-1)\n85:        return q, q * write, heads(projected)\n86:\n87:\n88:class Block(nn.Module):\n89:    def __init__(self, kind, recall):\n90:        super().__init__()\n91:        self.kind = kind\n92:        self.qkv = Projection(recall)\n93:        self.proj = nn.Sequential(nn.LayerNorm(192), nn.Linear(192, 192, bias=False))\n===\nimport math\n\nfrom common import emit, sync, t\nfrom models import LM, F\n\nB = 2\nN = 4096\nSTEPS = 500\nTEST_EPISODES = 512\n\n\ndef batch(model, bank, rng, rho=0.8):\n    device = bank.device\n    args = dict(device=device, generator=rng)\n    b = B\n    basis = t.linalg.qr(t.randn(b, 64, 49, **args)).Q.mT\n    keys = math.sqrt(rho) * basis[:, :1] + math.sqrt(1 - rho) * basis[:, 1:]\n    ids = t.randint(256, (b, 48), **args)\n    order = t.rand((b, 48), **args).argsort(1)\n    q = keys.gather(1, order[:, :, None].expand(-1, -1, 64))\n    y = ids.gather(1, order)\n    # Full snippets taken from document interiors. No wraparound or padding.\n    row = t.randint(len(bank), (b,), **args)\n    x = bank.index_select(0, row)\n    x[:, model.definitions] = ids\n    x[:, model.queries] = 0\n    return x, keys, q, y\n\n\ndef snippets(docs, device=\"cuda\"):\n    buf = b\"\".join(d[: len(d) // N * N] for d in docs)\n    return t.frombuffer(bytearray(buf), dtype=t.uint8).long().view(-1, N).to(device)\n\n\n@t.no_grad()\ndef test(model, bank, seed):\n    model.eval()\n    rng = t.Generator(device=\"cuda\").manual_seed(10000 + seed)\n    hits = t.zeros(48, device=\"cuda\", dtype=t.long)\n    shuffled = t.zeros_like(hits)\n",
+      "durationMs": 0.0,
+      "display": {
+        "success": true,
+        "verb": "Ran",
+        "message": "cd [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/ && grep -n \"\" models.py | sed -n '79,93p' && echo === && sed -n '1,40p' recall.py",
+        "warnings": [],
+        "approvalNote": null,
+        "suffix": ""
+      },
+      "decision": "execute",
+      "approvalType": "always",
+      "approvalSource": "bypass"
+    },
+    "toolCallId": "PE5NAkuw4"
+  },
+  {
+    "id": "reasoning-183d1a8e-2123-5e1f-8cfa-72e3426b6123-0",
+    "sessionId": "59b2966a-c81c-e0a9-a3a4-e2a96160594c",
+    "turnId": "turn-5b5fad9b44ad9cc876031d09d7deaeec",
+    "inputEntryId": "message-f1a544adee9533e983b6ed1f",
+    "createdAt": 1798122261954,
+    "updatedAt": 1798122261954,
+    "generationStatus": "completed",
+    "relatedEntryId": null,
+    "type": "reasoning",
+    "text": "I have all the evidence. Now write the report (≤110 lines) to the target file. Key audit findings:\n\n1. G1b-1: The prompt's \"NoPE alone +0.766 worse\" is a confounded comparison. Arm definitions (models.py:107-110, 119-122; protocol.md): gamma = RoPE + multi-scale γ; nope = NoPE + flat γ=0.98; repaired = NoPE + multi-scale γ; historical original = RoPE + flat γ=0.98 (3.171). Clean 2×2:\n   - RoPE effect at multi-scale: 3.2916−2.7470 = 0.545 BPB\n   - RoPE effect at flat 0.98: 3.5132−3.171 = 0.342 BPB\n   - Decay effect with RoPE: 3.171−2.7470 = 0.424\n   - Decay effect with NoPE: 3.5132−3.2916 = 0.222\n   So RoPE and decay are complementary; NoPE penalty is 0.34–0.55, not 0.77. The 0.766 figure (nope vs gamma) double-counts the decay difference.\n   Mechanism (T1/T2): q,k are F.normalize'd (models.py:83) → content-only cosine addressing; ridge Gram A=ΣγKᵀK (ops.py:60) with NoPE depends only on content, cannot distinguish recency; byte hidden states are locally content-correlated → ill-conditioned smearing. RoPE (models.py:47-50, rot buffer ~line 136) makes k_i·k_j phase-dependent on (i−j): gives fast heads positional sharpness and makes distant same-content keys partially cancel (phase orthogonality) in the Gram.\n   Hybrid: window path rotated (models.py:107-112), boundary branch unrotated (models.py:104-105, 114-115) — hybrid is already branch-split RoPE/NoPE.\n\n2. G1b-2: same order_hash within seed across arms (job.log) → data order not the cause. Window seed variance spread 0.101 BPB (2.3915–2.4928) vs hybrid 0.062 (2.4029–2.4652). Seed 29 window is the outlier (train loss at step 151: 3.401 vs 2.885 seed 17 / 3.138 seed 43); hybrid seed 29 (2.4161) is mid-pack. So \"+0.079 win\" ≈ window seed-29 bad luck, not hybrid strength. Gates learned tiny (max |g| ≈ 0.07, mixed signs; job.log gates fields; init zero models.py:96) → boundary branch nearly inert on LM; hybrid≈window + small perturbation. Grad norms: hybrid hits the 1.0 clip more (seed 17 step 451: 1.414 vs window 0.952; language.py:95 clip). Seed 43 both arms show mid-training loss rise (3.21/3.16 at 451 → 3.29/3.30 at 601) then drop at 617 — LR cosine (language.py:71-75) late-decay instability, shared across arms. NoPE on ridge branch hurt seeds 17/43 by ~0.01 — within gate-perturbation noise, not a cross-tile reset issue (boundary reads only preceding chunks, ops.py:120-124; tile resets at 4096 are document boundaries in eval, language.py:10-14 encode).\n\n3. G1b-3: hybrid boundary NoPE solved recall 99.49% because addresses are synthetic near-orthogonal QR frames with common direction ρ=0.8 (recall.py:15-17) — content addressing is discriminable by construction; γ=0.96 head (half-life 2,173 tok at C=128, protocol.md) retains definitions across 1.5–3.5k tokens; λ=0.0001 (models.py:115). Window 0.39% ≈ shuffled null 0.43% → architectural (mask query−key<512, models.py:56), definitions at 0–511 vs queries 2049–4095 (models.py:141-142). DeltaNet 0.86%: β=1 delta rule overwritten by 1,536 distractor writes (ops.py:64-77). T3: does NOT prove head-split RoPE for LM — recall addresses are orthonormal by construction while real CPython identifier repeats are content-correlated (3,927/5,280 still cross tile resets, protocol.md horizon); and in the LM the all-NoPE boundary branch was neutral-to-negative. It proves the boundary mechanism can retrieve when addresses are discriminable.\n\n4. G1b-4: boundary() ops.py:119-133. Not a Python loop over chunks — discounted (ops.py:22-32) is a log2(63)≈6-round doubling scan, but each round does t.cat (full copy) + mul + add on (2,3,63,128,128) FP32 ≈ 24.5MB tensors → dominant memory traffic, unfused. Plus gram/cross batched 378 small FP32 matmuls (ops.py:126-127), cholesky_ex + cholesky_solve on 378 64×64 (ops.py:105-107), backward cholesky_solve + 2 matmuls (ops.py:112-116), read matmul (ops.py:132), pad (ops.py:133). FLOPs ~8× below Flash yet 1.55–1.77× slower → launch/memory-bound, not FLOP floor. Evidence: mixed=True BF16 matmuls barely moved 8192 time (6.34 vs 6.57ms) → not matmul-precision-bound; scan + launch count are. Fixed overhead: 4096 (32 chunks) costs 3.97–4.07ms vs 8192 (64 chunks) 6.27–6.63ms → ~2.5ms fixed per call. T3 verdict: ≤1.35× at 8192 (need ~5.0–5.6ms, cut ~1–1.5ms) plausibly reachable via fused Triton scan + C=256 (halves chunks/scan traffic; risk: coarser read granularity, pad C at ops.py:133); the 4096 ≤2.5× gate (currently 3.81–3.90× vs flash ~1.04ms) is dominated by fixed launch overhead and needs kernel fusion/CUDA graphs, not just C tuning.\n\nSieve table T1–T4: define T1=mechanism confirmed in code, T2=quantitatively consistent, T3=confound/alternative explanation ruled in or out, T4=actionable.\n\nRecommendation for weft PR: merge multi-scale decay WITH RoPE kept (gamma arm configuration) as the pure-ridge fix — it cleared 2.770 on 2/3 seeds and beat every NoPE variant; do NOT merge NoPE. Optional 1-shot: head-split RoPE (rotate fast heads γ=0.25/0.70, leave slow head γ=0.96 unrotated in the boundary branch) OR simpler: rotate the hybrid's boundary branch too (one-line change at models.py:104-110) to test whether NoPE on the branch caused the 2 seed losses. Given evidence RoPE helped every pure-ridge arm, the highest-value 1-shot is actually \"hybrid + RoPE on boundary branch\" — if it fixes seeds 17/43 while keeping recall (recall uses tied addresses where rotation... wait, in recall, address is not None; rotation condition models.py:107: kind in (window,hybrid,gamma,original) — hybrid rotates q,k from self.qkv even in recall? In recall, q,k come from addr path (models.py:84) — and rotation IS applied for hybrid kind regardless of address. Hmm wait: for hybrid recall, q,k = self.qkv(x, address, write) returns q from addr (line 84), then line 107-110 rotates them since kind==\"hybrid\". But the branch = self.memory(x, address, write) is NOT rotated. So in recall, window path q,k are RoPE-rotated content addresses, boundary branch unrotated. Interesting — so window recall failure is purely mask distance, not RoPE. And boundary recall success is with NoPE addresses. OK.\n\nFor the 1-shot head-split verification: apply rotate() per-head with a head mask — rotate heads 0,1 (fast γ) and skip head 2 (slow γ=0.96) in the ridge/boundary branch. But note in pure ridge gamma arm, RoPE on ALL heads (including slow) gave 2.747 — best result. So head-split is speculative; evidence actually favors full RoPE. The honest recommendation: the data supports RoPE everywhere for LM; head-split NoPE-slow-head is contradicted by the gamma arm (RoPE on slow head included, best BPB). The recall result doesn't isolate head-split because the boundary branch is NoPE on all heads and recall addresses are synthetic. So recommend: PR = multi-scale decay + keep RoPE (gamma config); optional 1-shot = hybrid with RoPE rotated boundary branch (tests whether the 2 seed losses came from branch NoPE), not head-split.\n\nHmm, but the user asks for \"concrete recommendation for Moissanite-Labs/weft PR vs optional 1-shot Head-Split RoPE/NoPE verification\". I'll give my audited recommendation: PR the decay+RoPE config; the 1-shot worth running is boundary-branch RoPE (not head-split), because head-split is weakly supported (T3 fails). But I can also frame the head-split 1-shot as optional with predicted outcome.\n\nNow write the file, ≤110 lines. Let me count carefully. I'll write compactly.",
+    "summary": [],
+    "outcome": {
+      "type": "committed"
+    }
+  },
+  {
+    "id": "assistant-183d1a8e-2123-5e1f-8cfa-72e3426b6123",
+    "sessionId": "59b2966a-c81c-e0a9-a3a4-e2a96160594c",
+    "turnId": "turn-5b5fad9b44ad9cc876031d09d7deaeec",
+    "inputEntryId": "message-f1a544adee9533e983b6ed1f",
+    "createdAt": 1798122261954,
+    "updatedAt": 1798122261954,
+    "generationStatus": "completed",
+    "relatedEntryId": null,
+    "type": "message",
+    "role": "assistant",
+    "content": [
+      {
+        "type": "text",
+        "text": "All evidence gathered. Now writing the audit report."
+      }
+    ],
+    "source": "harness",
+    "userDisplayContent": null,
+    "outcome": {
+      "type": "committed"
+    }
+  },
+  {
+    "id": "effect-1b9bdad2-c574-5eff-adfd-4cdc366ad97a",
+    "sessionId": "59b2966a-c81c-e0a9-a3a4-e2a96160594c",
+    "turnId": "turn-5b5fad9b44ad9cc876031d09d7deaeec",
+    "inputEntryId": "message-f1a544adee9533e983b6ed1f",
+    "createdAt": 1798122261954,
+    "updatedAt": 1798122262031,
+    "generationStatus": "completed",
+    "relatedEntryId": null,
+    "type": "effect",
+    "title": "file_system.write_file",
+    "detail": {
+      "toolName": "file_system.write_file",
+      "display": {
+        "summary": "Writing scratch/sprint_dec24/strike1b_ridge_repair/SOP27_WHY_PEEL_STRIKE1B_RIDGE_REPAIR.md",
+        "content": "# SOP-25/27 Why-Peel · Strike 1b Ridge Repair (adversarial audit)\n\nScope: read-only audit of `strike1b_ridge_repair/`. Verdict FAIL (1/4 gates) confirmed against `STAGE1B_VERDICT.json`. All citations are `file:line` in this directory; log evidence from `job.log` (`S1B` JSON lines).\n\n## Peel 1 — G1b-1 RoPE vs NoPE: the prompt's 0.766 figure is confounded\n\nArm definitions (code): rotation applied iff kind ∈ {window, hybrid, gamma, original} (`models.py:107-110`); ridge γ = per-head decay only for {repaired, gamma}, else flat 0.98 (`models.py:119-122`; `protocol.md` \"Models and scoring\"). So the four arms form a 2×2:\n\n| Arm | RoPE | γ schedule | Mean BPB |\n|---|---|---|---|\n| historical original | yes | flat 0.98 | 3.171 |\n| `gamma` (decay only) | yes | 0.25/0.70/0.96 | 2.7470 |\n| `nope` (NoPE only) | no | flat 0.98 | 3.5132 |\n| `repaired` (combined) | no | 0.25/0.70/0.96 | 3.2916 |\n\nThe claimed \"NoPE alone +0.766 worse\" compares `nope` vs `gamma`, which differs in **both** RoPE and γ schedule. Clean isolated effects:\n- RoPE at multi-scale decay: 3.2916 − 2.7470 = **0.545 BPB** (`repaired` vs `gamma`)\n- RoPE at flat 0.98: 3.5132 − 3.171 = **0.342 BPB** (`nope` vs historical)\n- Decay with RoPE: 0.424 BPB; decay with NoPE: 0.222 BPB\n\nRoPE and multi-scale decay are complementary; NoPE's true penalty is 0.34–0.55 BPB, not 0.77. The earlier Strike 1 hypothesis (\"RoPE before ridge scrambled distant pairs\") is **refuted**: removing RoPE made every arm worse on every seed.\n\nMechanism (T1/T2): q,k are `F.normalize`d (`models.py:83`) → pure cosine content addressing. The ridge Gram `A = prior(KᵀK + λI, γ)` (`ops.py:56-61`) then depends only on content; with NoPE it cannot distinguish \"previous byte\" from \"same content 1,000 bytes ago\" except through γ, and byte hidden states are locally content-correlated, so the solve smears. RoPE (`rotate`, `models.py:47-50`; `rot` buffer `models.py:136`) makes `k_i·k_j` phase-dependent on (i−j): it gives fast heads (γ=0.25, ~32-token half-life at C=64) a sharp positional prior and makes distant same-content keys partially cancel in the Gram (phase orthogonality). Pure ridge has no other positional encoding, so RoPE is load-bearing.\n\nHybrid: the window path **is** RoPE-rotated (`models.py:107-112`) while the boundary branch receives **unrotated** q,k,v (`models.py:104-105`, `114-115`) — the hybrid is already a branch-split RoPE/NoPE, and its NoPE branch was neutral-to-negative on LM (Peel 2).\n\n## Peel 2 — G1b-2 seed split: mostly Window-512 variance, not hybrid strength\n\n- Data order is **not** the cause: all arms within a seed share `order_hash` (job.log: seed 17 `7f45c2fc`, seed 29 `a2415fce`, seed 43 `44f3e121`).\n- Window-512 spread across seeds is 0.101 BPB (2.3915/2.4569/2.4928); hybrid spread is 0.062 (2.4029/2.4161/2.4652). Seed 29's window arm is the outlier: its step-151 train loss is 3.401 vs 2.885 (seed 17) and 3.138 (seed 43). Hybrid seed 29 (2.4161) is mid-pack. The \"+0.079 win\" is largely one bad window draw, not a hybrid effect.\n- Gates init at zero (`models.py:96`) and learn to tiny mixed-sign values (max |g| ≈ 0.07; job.log `gates` fields) → the NoPE boundary branch is nearly inert on LM; hybrid ≈ window + small perturbation. The −0.008/−0.011 losses on seeds 17/43 are within gate-perturbation noise, not a cross-tile reset issue (boundary reads only preceding chunks, `ops.py:120-124`; 4,096 resets are document/tile boundaries in `language.py:10-14`).\n- Training dynamics: hybrid hits the 1.0 grad clip more often (seed 17 step 451: norm 1.414 vs window 0.952; clip at `language.py:95`). Seed 43 shows a shared mid-training loss rise in **both** arms (3.21/3.16 @451 → 3.29/3.30 @601, dropping at 617) — late-cosine-LR instability (`language.py:71-75`), arm-independent.\n\n## Peel 3 — G1b-3 recall crush: real, but does not prove head-split RoPE\n\n- Hybrid boundary (NoPE, all heads) hit 99.40/99.42/99.64% because recall addresses are **synthetic near-orthogonal QR frames** with one common direction ρ=0.80 (`recall.py:15-17`) — content addressing is discriminable by construction. The γ=0.96 head (2,173-token half-life at C=128, `protocol.md`) retains definitions (pos 0–511, `models.py:141`) across queries at 2,049–4,095 (`models.py:142`) with λ=0.0001 (`models.py:115`).\n- Window 0.39% ≈ shuffled null 0.43% → failure is architectural: mask enforces query−key < 512 (`models.py:56`), definitions sit >1,500 positions away. DeltaNet 0.86%: β=1 delta rule (`ops.py:64-77`) overwritten by 1,536 distractor writes.\n- T3 sieve: this does **not** transfer to LM identifiers. Real CPython repeats are content-correlated, not orthonormal (3,927/5,280 repeats still cross 4,096 resets, `protocol.md` horizon audit), and the all-NoPE boundary branch gained only +0.019 mean BPB on LM. Recall proves the boundary mechanism retrieves *when addresses are discriminable*; it does not isolate a slow-head-NoPE effect (the branch is NoPE on all heads, and the best LM arm — `gamma` — had RoPE on **all** heads including γ=0.96).\n\n## Peel 4 — G1b-4 latency: launch/memory-bound, not a FLOP floor\n\n`boundary()` (`ops.py:119-133`) at L=8192, C=128 → 63 active chunks, B·H·chunks = 378 small batches. Cost stack:\n- `gram`/`cross`: 378 batched FP32 64×128×64 matmuls (`ops.py:126-127`)\n- `discounted` scan (`ops.py:22-32`): log₂63 ≈ 6 doubling rounds, each a full `t.cat` copy + mul + add on (2,3,63,128,128) FP32 ≈ 24.5 MB tensors (`ops.py:128`) — dominant memory traffic, unfused. **Not** a Python loop over 64 chunks, but ~6 rounds × several unfused kernels.\n- `SymmetricSolve`: batched `cholesky_ex` + `cholesky_solve` on 378 64×64 (`ops.py:105-107`); backward adds another solve + two matmuls (`ops.py:112-116`)\n- read matmul + pad (`ops.py:131-133`)\n\nFLOPs are roughly 8× **below** Flash yet 1.55–1.77× slower → bandwidth/launch-bound (T3: target reachable in principle). Two confirming observations: (a) `mixed=True` BF16 matmuls barely moved 8192 time (6.34 vs 6.57 ms, seed 17) → not matmul-precision-bound, the FP32 scan and kernel count are; (b) 4096 (32 chunks) costs 3.97–4.07 ms vs 8192's 6.27–6.63 ms → ~2.5 ms **fixed per-call overhead**, which is what makes the 4096 ≤2.5× gate (currently 3.81–3.90× vs ~1.04 ms Flash) the harder target. C=256 halves chunk count and scan traffic but coarsens read granularity (pad C, `ops.py:133`); a fused Triton persistent scan + batched-Cholesky kernel (or CUDA graphs) attacks both the scan traffic and the fixed overhead. ≤1.35× at 8192 (need ~5.0–5.6 ms, cut ~1–1.5 ms) is plausible with fusion; not guaranteed without measuring.\n\n## T1–T4 sieve\n\n| Claim | T1 (code mechanism) | T2 (quantitative fit) | T3 (confounds ruled out) | T4 (action) |\n|---|---|---|---|---|\n| RoPE essential for pure ridge | Confirmed `models.py:83,107-110`; `ops.py:60` | 0.34–0.55 BPB isolated effect | Prompt's 0.766 is confounded (γ schedule differs) | Keep RoPE; merge decay+RoPE |\n| Decay alone fixes ridge | Confirmed `models.py:121` | −0.424 BPB with RoPE; only 0.222 without | Interacts with RoPE (complementary) | PR as `gamma` config |\n| Hybrid seed-29 win | Gates tiny (`models.py:96`; job.log) | Window spread 0.101 vs hybrid 0.062 | Order hash identical within seed; window seed-29 outlier | Treat as noise; more seeds |\n| Recall proves head-split RoPE | Boundary NoPE all heads (`models.py:104-115`) | 99.49% vs 0.39%/0.86% | Synthetic orthogonal addresses (`recall.py:15-17`); real repeats correlated | Does not transfer; don't PR head-split on this evidence |\n| 1.35× Flash reachable | Scan `ops.py:22-32,128`; solves `ops.py:105-116` | mixed BF16 ≈ no change; ~2.5 ms fixed overhead | Not FLOP-bound (8× fewer FLOPs, slower) | Fused Triton scan + C=256 experiment |\n\n## Recommendation (Moissanite-Labs/weft)\n\n1. **PR now:** multi-scale per-head decay (γ = 0.25/0.70/0.96) **keeping RoPE** — the `gamma` arm configuration (`models.py:107-110,119-122`). It beat every NoPE variant on every seed, cleared 2.770 on 2/3 seeds, and is a minimal diff. Explicitly reject the NoPE repair: it poisoned the combined arm by 0.545 BPB.\n2. **Do not PR head-split RoPE/NoPE on current evidence** — the only support (G1b-3) fails the T3 transfer test, and the best LM arm had RoPE on all heads.\n3. **Optional 1-shot (highest value first):** hybrid with RoPE applied to the boundary branch too (one-line change at `models.py:104-110`) — directly tests whether branch-NoPE caused the seeds 17/43 losses while keeping the G1b-3 recall path intact. If that fails, *then* try per-head split (rotate fast heads γ=0.25/0.70, leave γ=0.96 unrotated) as a distant second.\n4. **Latency:** fund one fused-Triton scan experiment (plus C=256 variant) before claiming the 1.35× target is a hardware floor; current data says it is an implementation overhead problem, especially at 4096 (~2.5 ms fixed cost).\n",
+        "suffix": "",
+        "verb": "Creating",
+        "message": "scratch/sprint_dec24/strike1b_ridge_repair/SOP27_WHY_PEEL_STRIKE1B_RIDGE_REPAIR.md",
+        "settledVerb": "Created",
+        "settledMessage": "scratch/sprint_dec24/strike1b_ridge_repair/SOP27_WHY_PEEL_STRIKE1B_RIDGE_REPAIR.md",
+        "statusText": "Writing file"
+      },
+      "kind": "file_write",
+      "input": {
+        "filePath": "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/SOP27_WHY_PEEL_STRIKE1B_RIDGE_REPAIR.md",
+        "content": "# SOP-25/27 Why-Peel · Strike 1b Ridge Repair (adversarial audit)\n\nScope: read-only audit of `strike1b_ridge_repair/`. Verdict FAIL (1/4 gates) confirmed against `STAGE1B_VERDICT.json`. All citations are `file:line` in this directory; log evidence from `job.log` (`S1B` JSON lines).\n\n## Peel 1 — G1b-1 RoPE vs NoPE: the prompt's 0.766 figure is confounded\n\nArm definitions (code): rotation applied iff kind ∈ {window, hybrid, gamma, original} (`models.py:107-110`); ridge γ = per-head decay only for {repaired, gamma}, else flat 0.98 (`models.py:119-122`; `protocol.md` \"Models and scoring\"). So the four arms form a 2×2:\n\n| Arm | RoPE | γ schedule | Mean BPB |\n|---|---|---|---|\n| historical original | yes | flat 0.98 | 3.171 |\n| `gamma` (decay only) | yes | 0.25/0.70/0.96 | 2.7470 |\n| `nope` (NoPE only) | no | flat 0.98 | 3.5132 |\n| `repaired` (combined) | no | 0.25/0.70/0.96 | 3.2916 |\n\nThe claimed \"NoPE alone +0.766 worse\" compares `nope` vs `gamma`, which differs in **both** RoPE and γ schedule. Clean isolated effects:\n- RoPE at multi-scale decay: 3.2916 − 2.7470 = **0.545 BPB** (`repaired` vs `gamma`)\n- RoPE at flat 0.98: 3.5132 − 3.171 = **0.342 BPB** (`nope` vs historical)\n- Decay with RoPE: 0.424 BPB; decay with NoPE: 0.222 BPB\n\nRoPE and multi-scale decay are complementary; NoPE's true penalty is 0.34–0.55 BPB, not 0.77. The earlier Strike 1 hypothesis (\"RoPE before ridge scrambled distant pairs\") is **refuted**: removing RoPE made every arm worse on every seed.\n\nMechanism (T1/T2): q,k are `F.normalize`d (`models.py:83`) → pure cosine content addressing. The ridge Gram `A = prior(KᵀK + λI, γ)` (`ops.py:56-61`) then depends only on content; with NoPE it cannot distinguish \"previous byte\" from \"same content 1,000 bytes ago\" except through γ, and byte hidden states are locally content-correlated, so the solve smears. RoPE (`rotate`, `models.py:47-50`; `rot` buffer `models.py:136`) makes `k_i·k_j` phase-dependent on (i−j): it gives fast heads (γ=0.25, ~32-token half-life at C=64) a sharp positional prior and makes distant same-content keys partially cancel in the Gram (phase orthogonality). Pure ridge has no other positional encoding, so RoPE is load-bearing.\n\nHybrid: the window path **is** RoPE-rotated (`models.py:107-112`) while the boundary branch receives **unrotated** q,k,v (`models.py:104-105`, `114-115`) — the hybrid is already a branch-split RoPE/NoPE, and its NoPE branch was neutral-to-negative on LM (Peel 2).\n\n## Peel 2 — G1b-2 seed split: mostly Window-512 variance, not hybrid strength\n\n- Data order is **not** the cause: all arms within a seed share `order_hash` (job.log: seed 17 `7f45c2fc`, seed 29 `a2415fce`, seed 43 `44f3e121`).\n- Window-512 spread across seeds is 0.101 BPB (2.3915/2.4569/2.4928); hybrid spread is 0.062 (2.4029/2.4161/2.4652). Seed 29's window arm is the outlier: its step-151 train loss is 3.401 vs 2.885 (seed 17) and 3.138 (seed 43). Hybrid seed 29 (2.4161) is mid-pack. The \"+0.079 win\" is largely one bad window draw, not a hybrid effect.\n- Gates init at zero (`models.py:96`) and learn to tiny mixed-sign values (max |g| ≈ 0.07; job.log `gates` fields) → the NoPE boundary branch is nearly inert on LM; hybrid ≈ window + small perturbation. The −0.008/−0.011 losses on seeds 17/43 are within gate-perturbation noise, not a cross-tile reset issue (boundary reads only preceding chunks, `ops.py:120-124`; 4,096 resets are document/tile boundaries in `language.py:10-14`).\n- Training dynamics: hybrid hits the 1.0 grad clip more often (seed 17 step 451: norm 1.414 vs window 0.952; clip at `language.py:95`). Seed 43 shows a shared mid-training loss rise in **both** arms (3.21/3.16 @451 → 3.29/3.30 @601, dropping at 617) — late-cosine-LR instability (`language.py:71-75`), arm-independent.\n\n## Peel 3 — G1b-3 recall crush: real, but does not prove head-split RoPE\n\n- Hybrid boundary (NoPE, all heads) hit 99.40/99.42/99.64% because recall addresses are **synthetic near-orthogonal QR frames** with one common direction ρ=0.80 (`recall.py:15-17`) — content addressing is discriminable by construction. The γ=0.96 head (2,173-token half-life at C=128, `protocol.md`) retains definitions (pos 0–511, `models.py:141`) across queries at 2,049–4,095 (`models.py:142`) with λ=0.0001 (`models.py:115`).\n- Window 0.39% ≈ shuffled null 0.43% → failure is architectural: mask enforces query−key < 512 (`models.py:56`), definitions sit >1,500 positions away. DeltaNet 0.86%: β=1 delta rule (`ops.py:64-77`) overwritten by 1,536 distractor writes.\n- T3 sieve: this does **not** transfer to LM identifiers. Real CPython repeats are content-correlated, not orthonormal (3,927/5,280 repeats still cross 4,096 resets, `protocol.md` horizon audit), and the all-NoPE boundary branch gained only +0.019 mean BPB on LM. Recall proves the boundary mechanism retrieves *when addresses are discriminable*; it does not isolate a slow-head-NoPE effect (the branch is NoPE on all heads, and the best LM arm — `gamma` — had RoPE on **all** heads including γ=0.96).\n\n## Peel 4 — G1b-4 latency: launch/memory-bound, not a FLOP floor\n\n`boundary()` (`ops.py:119-133`) at L=8192, C=128 → 63 active chunks, B·H·chunks = 378 small batches. Cost stack:\n- `gram`/`cross`: 378 batched FP32 64×128×64 matmuls (`ops.py:126-127`)\n- `discounted` scan (`ops.py:22-32`): log₂63 ≈ 6 doubling rounds, each a full `t.cat` copy + mul + add on (2,3,63,128,128) FP32 ≈ 24.5 MB tensors (`ops.py:128`) — dominant memory traffic, unfused. **Not** a Python loop over 64 chunks, but ~6 rounds × several unfused kernels.\n- `SymmetricSolve`: batched `cholesky_ex` + `cholesky_solve` on 378 64×64 (`ops.py:105-107`); backward adds another solve + two matmuls (`ops.py:112-116`)\n- read matmul + pad (`ops.py:131-133`)\n\nFLOPs are roughly 8× **below** Flash yet 1.55–1.77× slower → bandwidth/launch-bound (T3: target reachable in principle). Two confirming observations: (a) `mixed=True` BF16 matmuls barely moved 8192 time (6.34 vs 6.57 ms, seed 17) → not matmul-precision-bound, the FP32 scan and kernel count are; (b) 4096 (32 chunks) costs 3.97–4.07 ms vs 8192's 6.27–6.63 ms → ~2.5 ms **fixed per-call overhead**, which is what makes the 4096 ≤2.5× gate (currently 3.81–3.90× vs ~1.04 ms Flash) the harder target. C=256 halves chunk count and scan traffic but coarsens read granularity (pad C, `ops.py:133`); a fused Triton persistent scan + batched-Cholesky kernel (or CUDA graphs) attacks both the scan traffic and the fixed overhead. ≤1.35× at 8192 (need ~5.0–5.6 ms, cut ~1–1.5 ms) is plausible with fusion; not guaranteed without measuring.\n\n## T1–T4 sieve\n\n| Claim | T1 (code mechanism) | T2 (quantitative fit) | T3 (confounds ruled out) | T4 (action) |\n|---|---|---|---|---|\n| RoPE essential for pure ridge | Confirmed `models.py:83,107-110`; `ops.py:60` | 0.34–0.55 BPB isolated effect | Prompt's 0.766 is confounded (γ schedule differs) | Keep RoPE; merge decay+RoPE |\n| Decay alone fixes ridge | Confirmed `models.py:121` | −0.424 BPB with RoPE; only 0.222 without | Interacts with RoPE (complementary) | PR as `gamma` config |\n| Hybrid seed-29 win | Gates tiny (`models.py:96`; job.log) | Window spread 0.101 vs hybrid 0.062 | Order hash identical within seed; window seed-29 outlier | Treat as noise; more seeds |\n| Recall proves head-split RoPE | Boundary NoPE all heads (`models.py:104-115`) | 99.49% vs 0.39%/0.86% | Synthetic orthogonal addresses (`recall.py:15-17`); real repeats correlated | Does not transfer; don't PR head-split on this evidence |\n| 1.35× Flash reachable | Scan `ops.py:22-32,128`; solves `ops.py:105-116` | mixed BF16 ≈ no change; ~2.5 ms fixed overhead | Not FLOP-bound (8× fewer FLOPs, slower) | Fused Triton scan + C=256 experiment |\n\n## Recommendation (Moissanite-Labs/weft)\n\n1. **PR now:** multi-scale per-head decay (γ = 0.25/0.70/0.96) **keeping RoPE** — the `gamma` arm configuration (`models.py:107-110,119-122`). It beat every NoPE variant on every seed, cleared 2.770 on 2/3 seeds, and is a minimal diff. Explicitly reject the NoPE repair: it poisoned the combined arm by 0.545 BPB.\n2. **Do not PR head-split RoPE/NoPE on current evidence** — the only support (G1b-3) fails the T3 transfer test, and the best LM arm had RoPE on all heads.\n3. **Optional 1-shot (highest value first):** hybrid with RoPE applied to the boundary branch too (one-line change at `models.py:104-110`) — directly tests whether branch-NoPE caused the seeds 17/43 losses while keeping the G1b-3 recall path intact. If that fails, *then* try per-head split (rotate fast heads γ=0.25/0.70, leave γ=0.96 unrotated) as a distant second.\n4. **Latency:** fund one fused-Triton scan experiment (plus C=256 variant) before claiming the 1.35× target is a hardware floor; current data says it is an implementation overhead problem, especially at 4096 (~2.5 ms fixed cost).\n"
+      }
+    },
+    "state": {
+      "status": "completed",
+      "output": {
+        "filePath": "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/SOP27_WHY_PEEL_STRIKE1B_RIDGE_REPAIR.md",
+        "content": "# SOP-25/27 Why-Peel · Strike 1b Ridge Repair (adversarial audit)\n\nScope: read-only audit of `strike1b_ridge_repair/`. Verdict FAIL (1/4 gates) confirmed against `STAGE1B_VERDICT.json`. All citations are `file:line` in this directory; log evidence from `job.log` (`S1B` JSON lines).\n\n## Peel 1 — G1b-1 RoPE vs NoPE: the prompt's 0.766 figure is confounded\n\nArm definitions (code): rotation applied iff kind ∈ {window, hybrid, gamma, original} (`models.py:107-110`); ridge γ = per-head decay only for {repaired, gamma}, else flat 0.98 (`models.py:119-122`; `protocol.md` \"Models and scoring\"). So the four arms form a 2×2:\n\n| Arm | RoPE | γ schedule | Mean BPB |\n|---|---|---|---|\n| historical original | yes | flat 0.98 | 3.171 |\n| `gamma` (decay only) | yes | 0.25/0.70/0.96 | 2.7470 |\n| `nope` (NoPE only) | no | flat 0.98 | 3.5132 |\n| `repaired` (combined) | no | 0.25/0.70/0.96 | 3.2916 |\n\nThe claimed \"NoPE alone +0.766 worse\" compares `nope` vs `gamma`, which differs in **both** RoPE and γ schedule. Clean isolated effects:\n- RoPE at multi-scale decay: 3.2916 − 2.7470 = **0.545 BPB** (`repaired` vs `gamma`)\n- RoPE at flat 0.98: 3.5132 − 3.171 = **0.342 BPB** (`nope` vs historical)\n- Decay with RoPE: 0.424 BPB; decay with NoPE: 0.222 BPB\n\nRoPE and multi-scale decay are complementary; NoPE's true penalty is 0.34–0.55 BPB, not 0.77. The earlier Strike 1 hypothesis (\"RoPE before ridge scrambled distant pairs\") is **refuted**: removing RoPE made every arm worse on every seed.\n\nMechanism (T1/T2): q,k are `F.normalize`d (`models.py:83`) → pure cosine content addressing. The ridge Gram `A = prior(KᵀK + λI, γ)` (`ops.py:56-61`) then depends only on content; with NoPE it cannot distinguish \"previous byte\" from \"same content 1,000 bytes ago\" except through γ, and byte hidden states are locally content-correlated, so the solve smears. RoPE (`rotate`, `models.py:47-50`; `rot` buffer `models.py:136`) makes `k_i·k_j` phase-dependent on (i−j): it gives fast heads (γ=0.25, ~32-token half-life at C=64) a sharp positional prior and makes distant same-content keys partially cancel in the Gram (phase orthogonality). Pure ridge has no other positional encoding, so RoPE is load-bearing.\n\nHybrid: the window path **is** RoPE-rotated (`models.py:107-112`) while the boundary branch receives **unrotated** q,k,v (`models.py:104-105`, `114-115`) — the hybrid is already a branch-split RoPE/NoPE, and its NoPE branch was neutral-to-negative on LM (Peel 2).\n\n## Peel 2 — G1b-2 seed split: mostly Window-512 variance, not hybrid strength\n\n- Data order is **not** the cause: all arms within a seed share `order_hash` (job.log: seed 17 `7f45c2fc`, seed 29 `a2415fce`, seed 43 `44f3e121`).\n- Window-512 spread across seeds is 0.101 BPB (2.3915/2.4569/2.4928); hybrid spread is 0.062 (2.4029/2.4161/2.4652). Seed 29's window arm is the outlier: its step-151 train loss is 3.401 vs 2.885 (seed 17) and 3.138 (seed 43). Hybrid seed 29 (2.4161) is mid-pack. The \"+0.079 win\" is largely one bad window draw, not a hybrid effect.\n- Gates init at zero (`models.py:96`) and learn to tiny mixed-sign values (max |g| ≈ 0.07; job.log `gates` fields) → the NoPE boundary branch is nearly inert on LM; hybrid ≈ window + small perturbation. The −0.008/−0.011 losses on seeds 17/43 are within gate-perturbation noise, not a cross-tile reset issue (boundary reads only preceding chunks, `ops.py:120-124`; 4,096 resets are document/tile boundaries in `language.py:10-14`).\n- Training dynamics: hybrid hits the 1.0 grad clip more often (seed 17 step 451: norm 1.414 vs window 0.952; clip at `language.py:95`). Seed 43 shows a shared mid-training loss rise in **both** arms (3.21/3.16 @451 → 3.29/3.30 @601, dropping at 617) — late-cosine-LR instability (`language.py:71-75`), arm-independent.\n\n## Peel 3 — G1b-3 recall crush: real, but does not prove head-split RoPE\n\n- Hybrid boundary (NoPE, all heads) hit 99.40/99.42/99.64% because recall addresses are **synthetic near-orthogonal QR frames** with one common direction ρ=0.80 (`recall.py:15-17`) — content addressing is discriminable by construction. The γ=0.96 head (2,173-token half-life at C=128, `protocol.md`) retains definitions (pos 0–511, `models.py:141`) across queries at 2,049–4,095 (`models.py:142`) with λ=0.0001 (`models.py:115`).\n- Window 0.39% ≈ shuffled null 0.43% → failure is architectural: mask enforces query−key < 512 (`models.py:56`), definitions sit >1,500 positions away. DeltaNet 0.86%: β=1 delta rule (`ops.py:64-77`) overwritten by 1,536 distractor writes.\n- T3 sieve: this does **not** transfer to LM identifiers. Real CPython repeats are content-correlated, not orthonormal (3,927/5,280 repeats still cross 4,096 resets, `protocol.md` horizon audit), and the all-NoPE boundary branch gained only +0.019 mean BPB on LM. Recall proves the boundary mechanism retrieves *when addresses are discriminable*; it does not isolate a slow-head-NoPE effect (the branch is NoPE on all heads, and the best LM arm — `gamma` — had RoPE on **all** heads including γ=0.96).\n\n## Peel 4 — G1b-4 latency: launch/memory-bound, not a FLOP floor\n\n`boundary()` (`ops.py:119-133`) at L=8192, C=128 → 63 active chunks, B·H·chunks = 378 small batches. Cost stack:\n- `gram`/`cross`: 378 batched FP32 64×128×64 matmuls (`ops.py:126-127`)\n- `discounted` scan (`ops.py:22-32`): log₂63 ≈ 6 doubling rounds, each a full `t.cat` copy + mul + add on (2,3,63,128,128) FP32 ≈ 24.5 MB tensors (`ops.py:128`) — dominant memory traffic, unfused. **Not** a Python loop over 64 chunks, but ~6 rounds × several unfused kernels.\n- `SymmetricSolve`: batched `cholesky_ex` + `cholesky_solve` on 378 64×64 (`ops.py:105-107`); backward adds another solve + two matmuls (`ops.py:112-116`)\n- read matmul + pad (`ops.py:131-133`)\n\nFLOPs are roughly 8× **below** Flash yet 1.55–1.77× slower → bandwidth/launch-bound (T3: target reachable in principle). Two confirming observations: (a) `mixed=True` BF16 matmuls barely moved 8192 time (6.34 vs 6.57 ms, seed 17) → not matmul-precision-bound, the FP32 scan and kernel count are; (b) 4096 (32 chunks) costs 3.97–4.07 ms vs 8192's 6.27–6.63 ms → ~2.5 ms **fixed per-call overhead**, which is what makes the 4096 ≤2.5× gate (currently 3.81–3.90× vs ~1.04 ms Flash) the harder target. C=256 halves chunk count and scan traffic but coarsens read granularity (pad C, `ops.py:133`); a fused Triton persistent scan + batched-Cholesky kernel (or CUDA graphs) attacks both the scan traffic and the fixed overhead. ≤1.35× at 8192 (need ~5.0–5.6 ms, cut ~1–1.5 ms) is plausible with fusion; not guaranteed without measuring.\n\n## T1–T4 sieve\n\n| Claim | T1 (code mechanism) | T2 (quantitative fit) | T3 (confounds ruled out) | T4 (action) |\n|---|---|---|---|---|\n| RoPE essential for pure ridge | Confirmed `models.py:83,107-110`; `ops.py:60` | 0.34–0.55 BPB isolated effect | Prompt's 0.766 is confounded (γ schedule differs) | Keep RoPE; merge decay+RoPE |\n| Decay alone fixes ridge | Confirmed `models.py:121` | −0.424 BPB with RoPE; only 0.222 without | Interacts with RoPE (complementary) | PR as `gamma` config |\n| Hybrid seed-29 win | Gates tiny (`models.py:96`; job.log) | Window spread 0.101 vs hybrid 0.062 | Order hash identical within seed; window seed-29 outlier | Treat as noise; more seeds |\n| Recall proves head-split RoPE | Boundary NoPE all heads (`models.py:104-115`) | 99.49% vs 0.39%/0.86% | Synthetic orthogonal addresses (`recall.py:15-17`); real repeats correlated | Does not transfer; don't PR head-split on this evidence |\n| 1.35× Flash reachable | Scan `ops.py:22-32,128`; solves `ops.py:105-116` | mixed BF16 ≈ no change; ~2.5 ms fixed overhead | Not FLOP-bound (8× fewer FLOPs, slower) | Fused Triton scan + C=256 experiment |\n\n## Recommendation (Moissanite-Labs/weft)\n\n1. **PR now:** multi-scale per-head decay (γ = 0.25/0.70/0.96) **keeping RoPE** — the `gamma` arm configuration (`models.py:107-110,119-122`). It beat every NoPE variant on every seed, cleared 2.770 on 2/3 seeds, and is a minimal diff. Explicitly reject the NoPE repair: it poisoned the combined arm by 0.545 BPB.\n2. **Do not PR head-split RoPE/NoPE on current evidence** — the only support (G1b-3) fails the T3 transfer test, and the best LM arm had RoPE on all heads.\n3. **Optional 1-shot (highest value first):** hybrid with RoPE applied to the boundary branch too (one-line change at `models.py:104-110`) — directly tests whether branch-NoPE caused the seeds 17/43 losses while keeping the G1b-3 recall path intact. If that fails, *then* try per-head split (rotate fast heads γ=0.25/0.70, leave γ=0.96 unrotated) as a distant second.\n4. **Latency:** fund one fused-Triton scan experiment (plus C=256 variant) before claiming the 1.35× target is a hardware floor; current data says it is an implementation overhead problem, especially at 4096 (~2.5 ms fixed cost).\n",
+        "fileExisted": false,
+        "previousContent": null
+      },
+      "outputText": "",
+      "durationMs": 0.0,
+      "display": {
+        "success": true,
+        "verb": "Created",
+        "message": "scratch/sprint_dec24/strike1b_ridge_repair/SOP27_WHY_PEEL_STRIKE1B_RIDGE_REPAIR.md",
+        "warnings": [],
+        "approvalNote": null,
+        "suffix": ""
+      },
+      "decision": "execute",
+      "approvalType": "always",
+      "approvalSource": "bypass"
+    },
+    "toolCallId": "FudIpSWrQ"
+  },
+  {
+    "id": "effect-5ebd8986-f327-5a48-be28-e772f61151f9",
+    "sessionId": "59b2966a-c81c-e0a9-a3a4-e2a96160594c",
+    "turnId": "turn-5b5fad9b44ad9cc876031d09d7deaeec",
+    "inputEntryId": "message-f1a544adee9533e983b6ed1f",
+    "createdAt": 1798122263063,
+    "updatedAt": 1798122263140,
+    "generationStatus": "completed",
+    "relatedEntryId": null,
+    "type": "effect",
+    "title": "file_system.bash",
+    "detail": {
+      "toolName": "file_system.bash",
+      "display": {
+        "summary": "bash: wc -l [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/SOP27_WHY_PEEL_STRIKE1B_RIDGE_REPAIR.md",
+        "content": null,
+        "suffix": "",
+        "verb": "Running",
+        "message": "wc -l [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/SOP27_WHY_PEEL_STRIKE1B_RIDGE_REPAIR.md",
+        "settledVerb": "Ran",
+        "settledMessage": "wc -l [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/SOP27_WHY_PEEL_STRIKE1B_RIDGE_REPAIR.md",
+        "statusText": "Running command"
+      },
+      "kind": "shell",
+      "input": {
+        "command": "wc -l [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/SOP27_WHY_PEEL_STRIKE1B_RIDGE_REPAIR.md"
+      }
+    },
+    "state": {
+      "status": "completed",
+      "output": {
+        "stdout": "65 [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/SOP27_WHY_PEEL_STRIKE1B_RIDGE_REPAIR.md\n",
+        "stderr": "",
+        "output": "",
+        "truncated": false
+      },
+      "outputText": "65 [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/SOP27_WHY_PEEL_STRIKE1B_RIDGE_REPAIR.md\n",
+      "durationMs": 0.0,
+      "display": {
+        "success": true,
+        "verb": "Ran",
+        "message": "wc -l [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/strike1b_ridge_repair/SOP27_WHY_PEEL_STRIKE1B_RIDGE_REPAIR.md",
+        "warnings": [],
+        "approvalNote": null,
+        "suffix": ""
+      },
+      "decision": "execute",
+      "approvalType": "always",
+      "approvalSource": "bypass"
+    },
+    "toolCallId": "w6O00L1DQ"
+  },
+  {
+    "id": "assistant-1e44d7e2-2672-5930-8bb1-64acb7c6cf3e",
+    "sessionId": "59b2966a-c81c-e0a9-a3a4-e2a96160594c",
+    "turnId": "turn-5b5fad9b44ad9cc876031d09d7deaeec",
+    "inputEntryId": "message-f1a544adee9533e983b6ed1f",
+    "createdAt": 1798122267130,
+    "updatedAt": 1798122267130,
+    "generationStatus": "completed",
+    "relatedEntryId": null,
+    "type": "message",
+    "role": "assistant",
+    "content": [
+      {
+        "type": "text",
+        "text": "Report written to `SOP27_WHY_PEEL_STRIKE1B_RIDGE_REPAIR.md` (65 lines, within the 110-line cap). No existing files were modified. Key audit findings that change the prompt's framing:\n\n1. **The 0.766 BPB \"NoPE penalty\" is confounded.** The `nope` arm differs from `gamma` in *both* RoPE and γ schedule (`models.py:107-110,119-122` — NoPE arm keeps flat γ=0.98). The clean 2×2 shows RoPE's isolated effect is **0.545 BPB** at multi-scale decay and **0.342** at flat decay; decay and RoPE are complementary. The earlier \"RoPE scrambles distant pairs\" hypothesis is refuted — removing RoPE hurt every arm on every seed.\n\n2. **The seed-29 hybrid \"win\" is mostly Window-512 variance.** All arms within a seed share `order_hash` (job.log), window spread across seeds is 0.101 BPB vs hybrid's 0.062, and seed 29's window arm is the outlier (step-151 loss 3.401 vs 2.885/3.138). Learned gates are tiny (max |g|≈0.07, init zero at `models.py:96`), so the NoPE boundary branch is nearly inert on LM — the 17/43 losses are gate noise, not tile resets.\n\n3. **G1b-3 does not prove head-split RoPE.** Recall addresses are synthetic near-orthogonal QR frames (`recall.py:15-17`); real CPython repeats are content-correlated (3,927/5,280 cross resets). The best LM arm had RoPE on *all* heads including γ=0.96. Window's 0.39% ≈ shuffled null confirms its failure is purely the 512-mask (`models.py:56`).\n\n4. **Latency is launch/memory-bound, not a FLOP floor.** `boundary()` runs ~8× fewer FLOPs than Flash yet is slower; BF16 `mixed` matmuls changed nothing (6.34 vs 6.57 ms), and ~2.5 ms of the 4096 time is fixed per-call overhead. The cost is the unfused FP32 `discounted` scan (`ops.py:22-32,128`) plus ~378-way small batched Cholesky solves — a fused Triton scan + C=256 is the right next experiment, not a hardware-floor claim.\n\nRecommendation in the report: PR the decay+RoPE (`gamma`) config now; the highest-value optional 1-shot is RoPE on the hybrid's boundary branch (one line at `models.py:104-110`), with per-head split as a distant second."
+      }
+    ],
+    "source": "harness",
+    "userDisplayContent": null,
+    "outcome": {
+      "type": "committed"
+    }
+  }
+]

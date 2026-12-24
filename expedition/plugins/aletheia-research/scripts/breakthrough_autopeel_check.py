@@ -39,11 +39,16 @@ Detection (deterministic):
 Stdlib-only, zero bare asserts, zero home literals, fail-open (`{}` on any error, hard 1.2 s scan
 budget), atomic `O_EXCL` + `os.replace` state writes, R4-parity across `-I -B`, `-I -O -B`,
 `-I -B -W error`.
+
+This runs before every model call, so two things keep it cheap: `autopeel_memo.json` (next to the
+state file) remembers how each unchanged file was classified, and state updates hold a lock only
+while they re-read, change and write the state, never during the scan.
 """
 from __future__ import annotations
 
-import argparse
+from contextlib import contextmanager
 from datetime import datetime, timezone
+import fcntl
 import hashlib
 from itertools import chain
 import json
@@ -54,7 +59,10 @@ import select
 import stat
 import sys
 import time
-from typing import Any, Iterable, Sequence
+
+TYPE_CHECKING = False  # `typing` costs ~2 ms per hook call and is only needed by type checkers.
+if TYPE_CHECKING:
+    from typing import Any, Iterable, Iterator, Sequence
 
 
 SCHEMA_VERSION = "aletheia.plugin.breakthrough_autopeel.v1"
@@ -64,7 +72,7 @@ ENV_STATE = "ALETHEIA_AUTOPEEL_STATE"
 ENV_ROLE = "ALETHEIA_AUTOPEEL_ROLE"
 
 SURPRISE_BASELINE_UTC = "2026-12-19T04:00:00Z"
-SURPRISE_BASELINE_TS = datetime.strptime(SURPRISE_BASELINE_UTC, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+SURPRISE_BASELINE_TS = datetime.fromisoformat(SURPRISE_BASELINE_UTC).timestamp()
 DEFAULT_LOOKBACK_HOURS = 72.0
 MAX_DEPTH = 3
 SCAN_BUDGET_S = 1.2
@@ -73,8 +81,13 @@ MAX_HASH_BYTES = 4 * 1024 * 1024
 MAX_STATE_BYTES = 1_048_576
 MAX_ALERTED = 4096
 MAX_PER_MESSAGE = 3
+MEMO_SCHEMA = "aletheia.autopeel_memo.v1"
+MAX_MEMO_BYTES = 4 * 1024 * 1024
+MEMO_RACY_NS = 2_000_000_000  # A file this fresh may change again without its mtime moving.
+STATE_LOCK_WAIT_S = 1.0
 
 _CID_RE = re.compile(r"\A[A-Za-z0-9._-]{1,128}\Z")
+_ISO_Z_RE = re.compile(r"\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\Z")
 _CID_SANITIZE_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _STEM_SUFFIX_RE = re.compile(r"(?:_receipt|_CERT|_REPORT)\Z", re.IGNORECASE)
 
@@ -156,42 +169,39 @@ _CAVEAT_RE = re.compile(r"\bCAVEATS?\b", re.IGNORECASE)
 _FAIL_VERDICT_RE = re.compile(r"\AFAIL(?:ED|URE)?(?![A-Za-z0-9])", re.IGNORECASE)
 
 
-def _detect_peel_emergences(path: Path, ptxt: str, peel_mtime: float) -> list[str]:
-    """Detect second-order breakthroughs inside a non-terminal peel treatise."""
+def _peel_text_flags(ptxt: str) -> list[bool]:
+    """Text-only facts about a peel treatise: `[explicit second-order marker, N1/N2 emergence shape]`."""
     if _BEDROCK_STOP_RE.search(ptxt):
-        return []
-    hits: list[str] = []
-    if _EMERGENCE_EXPLICIT_RE.search(ptxt):
-        hits.append("SECOND_ORDER_EXPLICIT")
-    if (
-        _EMERGENCE_HEADING_RE.search(ptxt)
-        or _EMERGENCE_THEOREM_RE.search(ptxt)
-        or _EMERGENCE_LAW4_BULLET_RE.search(ptxt)
-        or _EMERGENCE_BRACKET_RE.search(ptxt)
-    ):
-        hits.append("SECOND_ORDER_N1_EMERGENCE")
+        return [False, False]
+    return [
+        _EMERGENCE_EXPLICIT_RE.search(ptxt) is not None,
+        any(rx.search(ptxt) for rx in (
+            _EMERGENCE_HEADING_RE, _EMERGENCE_THEOREM_RE, _EMERGENCE_LAW4_BULLET_RE, _EMERGENCE_BRACKET_RE,
+        )),
+    ]
+
+
+def _peel_emergence_markers(path: Path, flags: Sequence[bool], peel_mtime: float) -> list[str]:
+    """Second-order breakthroughs inside a non-terminal peel treatise."""
+    explicit, emergent = flags
+    hits = ["SECOND_ORDER_EXPLICIT"] if explicit else []
+    if not emergent:
+        return hits
+    hits.append("SECOND_ORDER_N1_EMERGENCE")
     try:
-        certs = sorted(
-            (c.stat().st_mtime, c.name)
-            for c in path.parent.glob("*_CERT.json")
-            if c.is_file() and not c.is_symlink()
-        )
+        with os.scandir(path.parent) as it:
+            certs = sorted(
+                (e.stat(follow_symlinks=False).st_mtime, e.name)
+                for e in it if e.name.endswith("_CERT.json") and e.is_file(follow_symlinks=False)
+            )
     except OSError:
         certs = []
-    if len(certs) >= 2:
-        oldest_mt = certs[0][0]
-        newer_peel_cert = any(
-            mt >= oldest_mt + 10.0 and mt >= peel_mtime - 900.0 and mt <= peel_mtime + 60.0
-            for mt, _ in certs[1:]
-        )
-        if newer_peel_cert and (
-            _EMERGENCE_THEOREM_RE.search(ptxt)
-            or _EMERGENCE_LAW4_BULLET_RE.search(ptxt)
-            or _EMERGENCE_BRACKET_RE.search(ptxt)
-            or _EMERGENCE_HEADING_RE.search(ptxt)
-        ):
-            hits.append("SECOND_ORDER_CERT_MINTED")
+    if len(certs) >= 2 and any(
+        mt >= certs[0][0] + 10.0 and peel_mtime - 900.0 <= mt <= peel_mtime + 60.0 for mt, _ in certs[1:]
+    ):
+        hits.append("SECOND_ORDER_CERT_MINTED")
     return hits
+
 
 TRIGGER_TEMPLATE = (
     "[ALETHEIA AUTO-SOP27 TRIGGER] Unpeeled breakthrough detected: {cid} ({artifact}). "
@@ -268,10 +278,10 @@ def _is_terminal_peel_name(name: str) -> bool:
 
 
 def _parse_iso_ts(raw: Any) -> float | None:
-    if not isinstance(raw, str) or not raw:
+    if not isinstance(raw, str) or not _ISO_Z_RE.match(raw):
         return None
     try:
-        return datetime.strptime(raw, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+        return datetime.fromisoformat(raw).timestamp()
     except ValueError:
         return None
 
@@ -383,7 +393,7 @@ def classify_surprise(name: str, text: str) -> list[str]:
 # ---------------------------------------------------------------------------
 
 def _walk(root: Path, deadline: float) -> Iterable[tuple[Path, tuple[str, ...], os.stat_result]]:
-    stack: list[tuple[Path, tuple[str, ...]]] = [(root, ())]
+    stack: list[tuple[str, tuple[str, ...]]] = [(str(root), ())]
     while stack:
         if time.monotonic() > deadline:
             return
@@ -393,20 +403,18 @@ def _walk(root: Path, deadline: float) -> Iterable[tuple[Path, tuple[str, ...], 
                 entries = list(it)
         except OSError:
             continue
+        descend = len(rel) + 1 < MAX_DEPTH
         for entry in entries:
-            if time.monotonic() > deadline:
-                return
             name = entry.name
             try:
-                if entry.is_symlink():
-                    continue
                 if entry.is_dir(follow_symlinks=False):
-                    if len(rel) + 1 < MAX_DEPTH and name not in _SKIP_DIRS and not name.startswith("."):
-                        stack.append((Path(entry.path), rel + (name,)))
+                    if descend and name not in _SKIP_DIRS and not name.startswith("."):
+                        stack.append((entry.path, rel + (name,)))
                     continue
-                if entry.is_file(follow_symlinks=False) and (
+                # Every name below ends in one of these; most of scratch/ does not.
+                if name[-5:].lower().endswith((".md", ".txt", ".json")) and (
                     _is_candidate_name(name) or _is_peel_name(name) or _is_surprise_peel_name(name)
-                ):
+                ) and entry.is_file(follow_symlinks=False):
                     yield Path(entry.path), rel + (name,), entry.stat(follow_symlinks=False)
             except OSError:
                 continue
@@ -527,8 +535,112 @@ def save_state(path: Path, state: dict[str, Any]) -> bool:
         return False
 
 
+@contextmanager
+def _state_lock(path: Path) -> Iterator[None]:
+    """Serialise read-modify-write of the state file between concurrent hooks and `--mark-peeled`.
+
+    Waits at most STATE_LOCK_WAIT_S and then carries on unlocked: a hook must never block a turn.
+    """
+    fd = -1
+    try:
+        os.makedirs(path.parent, mode=0o700, exist_ok=True)
+        fd = os.open(path.parent / f".{path.name}.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        deadline = time.monotonic() + STATE_LOCK_WAIT_S
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    break
+                time.sleep(0.005)
+    except OSError:
+        pass
+    try:
+        yield
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
 # ---------------------------------------------------------------------------
-# Core scan (read-only)
+# Classification memo: what each file said, valid while the file is unchanged
+# ---------------------------------------------------------------------------
+
+class _Memo:
+    """`rel path -> [identity, facts]`. Any edit to this script or to the file makes the entry stale."""
+
+    def __init__(self, path: Path | None, root: Path) -> None:
+        self.path = path
+        self.old: dict[str, Any] = {}
+        self.new: dict[str, Any] = {}
+        self.misses = 0
+        try:
+            st = os.stat(__file__)
+            self.tag = f"{MEMO_SCHEMA}|{st.st_mtime_ns}|{st.st_size}|{root}"
+        except OSError:
+            self.path = None
+        if self.path is None:
+            return
+        try:
+            fd = os.open(str(self.path), os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            with os.fdopen(fd, "rb") as handle:
+                obj = json.loads(handle.read(MAX_MEMO_BYTES))
+            if obj["tag"] == self.tag and isinstance(obj["files"], dict):
+                self.old = obj["files"]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+
+    def facts(self, rel: str, path: Path, st: os.stat_result, kind: str) -> dict[str, Any] | None:
+        """Return the facts for `path`, reading it only when the memo has nothing current."""
+        ident = [kind, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns]
+        hit = self.old.get(rel)
+        if isinstance(hit, list) and len(hit) == 2 and hit[0] == ident and isinstance(hit[1], dict):
+            self.new[rel] = hit
+            return hit[1]
+        if kind == "peel":
+            text = _read_head(path, 65536)
+            if text is None:
+                return None
+            facts: dict[str, Any] = {"flags": _peel_text_flags(text)}
+            relevant = any(facts["flags"])
+        else:
+            text = _read_head(path)
+            if text is None:
+                return None
+            facts = {"markers": classify_text(text), "surprise": classify_surprise(path.name, text)}
+            relevant = bool(facts["markers"] or facts["surprise"])
+        if relevant:
+            facts["sha12"] = _sha256_file(path)[:12]
+        self.misses += 1
+        if time.time_ns() - max(st.st_mtime_ns, st.st_ctime_ns) > MEMO_RACY_NS:
+            self.new[rel] = [ident, facts]
+        return facts
+
+    def save(self) -> None:
+        """Atomically replace the memo with the files seen by this scan (best effort)."""
+        if self.path is None or (not self.misses and len(self.new) == len(self.old)):
+            return
+        tmp = self.path.parent / f".{self.path.name}.{os.getpid()}.tmp"
+        try:
+            os.makedirs(self.path.parent, mode=0o700, exist_ok=True)
+            fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump({"tag": self.tag, "files": self.new}, handle, separators=(",", ":"))
+            os.replace(tmp, self.path)
+        except OSError:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def memo_path_for(state_path: Path) -> Path:
+    return state_path.with_name("autopeel_memo.json")
+
+
+# ---------------------------------------------------------------------------
+# Core scan (never writes state; writes the memo only with `save_memo`)
 # ---------------------------------------------------------------------------
 
 def scan(
@@ -541,6 +653,8 @@ def scan(
     now: float | None = None,
     budget_s: float = SCAN_BUDGET_S,
     include_historical_surprises: bool = False,
+    memo_path: Path | None = None,
+    save_memo: bool = False,
 ) -> dict[str, Any]:
     """Classify recent breakthroughs and surprises as peeled / unpeeled. Never writes state."""
     t0 = time.monotonic()
@@ -581,6 +695,7 @@ def scan(
         except (OSError, ValueError):
             continue
 
+    memo = _Memo(memo_path, root)
     walked = (item for item in _walk(root, deadline) if item[1] not in seen) if root_ok else ()
     for path, rel, st in chain(items, walked):
         if time.monotonic() > deadline:
@@ -594,9 +709,9 @@ def scan(
                 rel_posix = "/".join(rel)
                 low_rel = rel_posix.lower()
                 if not any(tok in low_rel for tok in _PEEL_NOISE_TOKENS):
-                    ptxt = _read_head(path, 65536)
-                    em_markers = _detect_peel_emergences(path, ptxt, st.st_mtime) if ptxt is not None else []
-                    if em_markers:
+                    facts = memo.facts(rel_posix, path, st, "peel")
+                    em_markers = _peel_emergence_markers(path, facts["flags"], st.st_mtime) if facts else []
+                    if facts and em_markers:
                         base_cid = cluster_for(rel)
                         em_cid = sanitize_cluster_id(f"{base_cid}__emergence")
                         rec = clusters.setdefault(
@@ -610,7 +725,7 @@ def scan(
                         )
                         rec["artifacts"].append({
                             "artifact": rel_posix,
-                            "sha12": _sha256_file(path)[:12],
+                            "sha12": facts["sha12"],
                             "markers": em_markers,
                             "mtime": st.st_mtime,
                         })
@@ -624,17 +739,17 @@ def scan(
         if time.monotonic() > deadline:
             truncated = True
             break
-        text = _read_head(path)
-        if text is None:
+        facts = memo.facts(rel_posix, path, st, "result")
+        if facts is None:
             continue
-        markers = classify_text(text)
-        surprise_markers = classify_surprise(name, text) if include_historical_surprises or st.st_mtime >= SURPRISE_BASELINE_TS else []
+        markers = facts["markers"]
+        surprise_markers = facts["surprise"] if include_historical_surprises or st.st_mtime >= SURPRISE_BASELINE_TS else []
         if not markers and not surprise_markers:
             continue
         cid = cluster_for(rel)
         artifact = {
             "artifact": rel_posix,
-            "sha12": _sha256_file(path)[:12],
+            "sha12": facts["sha12"],
             "mtime": st.st_mtime,
         }
         if markers:
@@ -728,6 +843,9 @@ def scan(
         (peeled if evidence else unpeeled).append(summary)
 
     truncated = truncated or time.monotonic() > deadline
+    # A truncated walk saw only some files; keep the fuller memo already on disk.
+    if save_memo and not truncated:
+        memo.save()
     return {
         "schema": SCHEMA_VERSION,
         "root": _display(root),
@@ -759,9 +877,10 @@ def _resolve_role(payload: dict[str, Any]) -> str:
     if not isinstance(cid, str) or not _CID_RE.match(cid) or not isinstance(tp, str) or not tp:
         return "root"
     try:
-        brain_root = Path(tp).resolve().parent.parent.parent.parent
-        for entry in brain_root.iterdir():
-            if (entry / ".system_generated" / "subagents" / f"{cid}.json").is_file():
+        brain_root = str(Path(tp).resolve().parent.parent.parent.parent)
+        leaf = f"/.system_generated/subagents/{cid}.json"
+        for name in os.listdir(brain_root):  # Thousands of conversations: plain strings, not Path objects.
+            if os.path.isfile(f"{brain_root}/{name}{leaf}"):
                 return "worker"
     except OSError:
         return "root"
@@ -793,23 +912,34 @@ def handle_posttool(payload: dict[str, Any], *, root: Path | None = None, state_
         if isinstance(key, str) and key.lower() in _PATH_ARG_KEYS and isinstance(val, str) and val:
             extra.append(Path(val).expanduser())
     sp = state_path or default_state_path()
-    state = load_state(sp)
-    res = scan(root, state=state, extra_paths=extra)
+    before = load_state(sp)
+    res = scan(root, state=before, extra_paths=extra, memo_path=memo_path_for(sp), save_memo=True)
     if res["truncated"]:
         return {}
-    pending = state["pending"]
-    alerted = state["alerted"]
-    changed = False
-    for item in res["unpeeled"]:
-        for key in item["dedup_keys"]:
-            if key not in alerted and key not in pending:
-                pending[key] = {"cluster_id": item["cluster_id"], "artifact": item["artifact"], "ts": time.time()}
-                if item.get("surprise"):
-                    pending[key]["surprise"] = True
-                changed = True
-    if changed:
-        save_state(sp, state)
+
+    def queue(state: dict[str, Any]) -> bool:
+        pending = state["pending"]
+        changed = False
+        for item in _still_unpeeled(res["unpeeled"], before, state):
+            for key in item["dedup_keys"]:
+                if key not in state["alerted"] and key not in pending:
+                    pending[key] = {"cluster_id": item["cluster_id"], "artifact": item["artifact"], "ts": time.time()}
+                    if item.get("surprise"):
+                        pending[key]["surprise"] = True
+                    changed = True
+        return changed
+
+    if queue(before):  # Nothing new against the snapshot means nothing to write: skip the lock.
+        with _state_lock(sp):
+            state = load_state(sp)
+            if queue(state):
+                save_state(sp, state)
     return {}
+
+
+def _still_unpeeled(items: list[dict[str, Any]], before: dict[str, Any], now: dict[str, Any]) -> list[dict[str, Any]]:
+    """Drop clusters that another process marked peeled while this one was scanning."""
+    return [it for it in items if now["peeled"].get(it["cluster_id"]) == before["peeled"].get(it["cluster_id"])]
 
 
 def handle_preinvocation(
@@ -819,14 +949,26 @@ def handle_preinvocation(
     if _resolve_role(payload) == "worker":
         return {}
     sp = state_path or default_state_path()
-    state = load_state(sp)
+    before = load_state(sp)
     # Recheck deep surprise artifacts before firing queued alerts, including newly landed companions.
     scan_root = (root or default_root()).expanduser()
-    extra = [scan_root / val["artifact"] for val in state["pending"].values()
+    extra = [scan_root / val["artifact"] for val in before["pending"].values()
              if isinstance(val, dict) and val.get("surprise") and isinstance(val.get("artifact"), str)]
-    res = scan(scan_root, state=state, extra_paths=extra)
+    res = scan(scan_root, state=before, extra_paths=extra, memo_path=memo_path_for(sp), save_memo=True)
     if res["truncated"]:
         return {}
+    # Choose what to fire from the state as it is now, so two sessions cannot both announce one artifact.
+    with _state_lock(sp):
+        state = load_state(sp)
+        res["unpeeled"] = _still_unpeeled(res["unpeeled"], before, state)
+        out, changed = _fire_alerts(res, state)
+        if changed:
+            save_state(sp, state)
+    return out
+
+
+def _fire_alerts(res: dict[str, Any], state: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+    """Build the one-shot message for new alerts and record them in `state`; returns (hook output, state changed)."""
     alerted: dict[str, Any] = state["alerted"]
     pending: dict[str, Any] = state["pending"]
     changed = False
@@ -872,9 +1014,7 @@ def handle_preinvocation(
                 alerted[key] = now_ts
                 pending.pop(key, None)
         changed = True
-    if changed:
-        save_state(sp, state)
-    return out
+    return out, changed
 
 
 def _read_stdin_json(timeout_s: float = 0.5) -> dict[str, Any] | None:
@@ -899,15 +1039,16 @@ def _read_stdin_json(timeout_s: float = 0.5) -> dict[str, Any] | None:
 def mark_peeled(cluster_id: str, treatise: str | None, state_path: Path) -> dict[str, Any]:
     if not _CID_RE.match(cluster_id):
         return {"schema": SCHEMA_VERSION, "ok": False, "error": "invalid cluster_id (allowed: [A-Za-z0-9._-]{1,128})"}
-    state = load_state(state_path)
     tval: str | None = None
     if treatise:
         tp = Path(treatise).expanduser()
         tval = _display(tp.resolve()) if tp.exists() else treatise
-    state["peeled"][cluster_id] = {"marked_at": _now_iso(), "treatise": tval}
-    for key in [k for k, v in state["pending"].items() if isinstance(v, dict) and v.get("cluster_id") == cluster_id]:
-        state["pending"].pop(key, None)
-    ok = save_state(state_path, state)
+    with _state_lock(state_path):
+        state = load_state(state_path)
+        state["peeled"][cluster_id] = {"marked_at": _now_iso(), "treatise": tval}
+        for key in [k for k, v in state["pending"].items() if isinstance(v, dict) and v.get("cluster_id") == cluster_id]:
+            state["pending"].pop(key, None)
+        ok = save_state(state_path, state)
     return {"schema": SCHEMA_VERSION, "ok": ok, "cluster_id": cluster_id, "treatise": tval, "state": _display(state_path)}
 
 
@@ -924,7 +1065,28 @@ def _print_text_summary(res: dict[str, Any]) -> None:
         print(f"  peeled   {item['cluster_id']}: {item['artifact']} <- {item['peel_evidence']}")
 
 
+def _run_hook(kind: str, root: Path | None, state_path: Path) -> int:
+    out: dict[str, Any] = {}
+    try:
+        payload = _read_stdin_json()
+        if payload is not None:
+            if kind == "posttool":
+                handle_posttool(payload, root=root, state_path=state_path)
+            else:
+                out = handle_preinvocation(payload, root=root, state_path=state_path)
+    except Exception:
+        out = {}
+    sys.stdout.write(json.dumps(out, separators=(",", ":")) + "\n")
+    sys.stdout.flush()
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
+    args_in = sys.argv[1:] if argv is None else list(argv)
+    if len(args_in) == 2 and args_in[0] == "--hook" and args_in[1] in ("posttool", "preinvocation"):
+        return _run_hook(args_in[1], None, default_state_path())  # Hot path: skip the argparse import.
+    import argparse
+
     parser = argparse.ArgumentParser(description="Aletheia LPI-108 automated SOP-27 Why-Peel breakthrough trigger.")
     parser.add_argument("--hook", choices=("posttool", "preinvocation"), default=None, help="Run as agy hook (stdin JSON)")
     parser.add_argument("--scan", action="store_true", help="Read-only peeled/unpeeled summary")
@@ -936,25 +1098,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--state", default=None, help=f"State file (default: ${ENV_STATE} or ~/.cache/aletheia-state/autopeel_state.json)")
     parser.add_argument("--lookback-hours", type=float, default=DEFAULT_LOOKBACK_HOURS)
     parser.add_argument("--include-historical-surprises", action="store_true", help="Include surprises before the baseline (still subject to lookback)")
-    args = parser.parse_args(argv)
+    args = parser.parse_args(args_in)
 
     root = Path(args.root).expanduser() if args.root else None
     state_path = Path(args.state).expanduser() if args.state else default_state_path()
 
     if args.hook is not None:
-        out: dict[str, Any] = {}
-        try:
-            payload = _read_stdin_json()
-            if payload is not None:
-                if args.hook == "posttool":
-                    handle_posttool(payload, root=root, state_path=state_path)
-                else:
-                    out = handle_preinvocation(payload, root=root, state_path=state_path)
-        except Exception:
-            out = {}
-        sys.stdout.write(json.dumps(out, separators=(",", ":")) + "\n")
-        sys.stdout.flush()
-        return 0
+        return _run_hook(args.hook, root, state_path)
 
     if args.mark_peeled is not None:
         res = mark_peeled(args.mark_peeled, args.treatise, state_path)
@@ -962,7 +1112,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0 if res["ok"] else 1
 
     if args.scan:
-        res = scan(root, state_path=state_path, lookback_hours=args.lookback_hours, include_historical_surprises=args.include_historical_surprises)
+        res = scan(root, state_path=state_path, lookback_hours=args.lookback_hours,
+                   include_historical_surprises=args.include_historical_surprises, memo_path=memo_path_for(state_path))
         if args.json:
             sys.stdout.write(json.dumps(res, indent=2, sort_keys=True) + "\n")
         else:

@@ -29,7 +29,7 @@
 | CLI | Plan | Anchor | Volume/second | Budget/fallback | Niche |
 |---|---|---|---|---|---|
 | **OpenCode Go** | $10 | `go/glm-5.3` (20×) | `go/deepseek-v4.1-flash` off-peak | `go/hy4-flash` · free `ds-v4.1-flash-free` | `opencode/kimi-k3.1-pro` PAYG (1M out) |
-| **Hermes** | Plus $20 | Claude Opus 5.5 / GLM 5.3 | `:batch` GLM 5.3, DeepSeek Flash | `hy4-flash:free` · Solar Mini 4.5 | Hermes Cloud cron + Tool Gateway |
+| **Hermes (Nous Portal, `--provider nous`)** | Plus $20 | `tencent/hy4.1-flash` / `z-ai/glm-5.3` | `:batch` GLM 5.3, DeepSeek Flash | `tencent/hy4-flash` · `upstage/solar-mini-4-5:free` · `meta/muse-ember-1.1` | Hermes Cloud cron + Tool Gateway; NO OpenRouter |
 | **CommandCode** | GOAT $10 | DeepSeek V4 Pro / GLM-5.3 | boosted DeepSeek V4.1 Flash | Qwen3.7 Flash · Inkling-2-Mini | Inkling/MiMo/Hy4/Ling (scarce elsewhere) |
 
 **Rule of thumb:** GLM-5.3 anchor everywhere cheap; DeepSeek V4.1 Flash for volume off-peak; Claude Opus/GPT-6 Astra only on tiers that include them; free/stealth models never for private code.
@@ -77,3 +77,13 @@
 | **ext_worker_run.py** | No changes needed — `routing_guard` already ALLOWS `tencent/hy4.1-flash` on commandcode + hermes (no banned markup markers: `-fast` ≠ `-flash`). End-to-end smoke: `--cli commandcode --model tencent/hy4.1-flash --read-only` -> rc=0, 4.4s, finalText="4" |
 | **Routing order** | commandcode (1st) -> opencode (2nd, pending hy4.1-flash exposure) -> hermes (3rd) |
 | **opencode caveat** | `opencode-go/hy4.1-flash` returns "Model unavailable" on v2.6.7. Re-probe after opencode update. Interim: `opencode-go/hy4-flash` works but is BLOCKED by ext_worker_run.py opencode-go guard (reserved for GLM/DeepSeek) |
+
+## 9. LPI-316 Hermes -> Nous Portal Only (2026-12-24)
+| Change | Detail |
+|---|---|
+| **PI directive** | "`hermes` should use `nous` portal not `openrouter`." `hermes status`: Provider = Nous Portal; OpenRouter API key = not set; `hermes portal info`: Auth ✓ logged in, API `https://inference-api.nousresearch.com/v1` |
+| **ext_worker_run.py** | hermes argv hardcodes `--provider nous`; `routing_guard` fails closed on `openrouter` markers + deprecated OpenRouter-only slugs (`meta/muse-ember-1.1:free`, `solar-mini4:free`, `step-3.7-flash:free`) |
+| **Verified live Nous models (13)** | `tencent/hy4.1-flash` (P1, fast/low-cost), `tencent/hy4-flash`, `tencent/hy4`, `upstage/solar-mini-4-5:free`, `meta/muse-ember-1.1`, `mistralai/mistral-5-nano`, `mistralai/mistral-5-flash`, `deepseek/deepseek-v4.1-flash-1017`, `deepseek/deepseek-v4.1-flash-1214`, `deepseek/deepseek-v4-pro`, `z-ai/glm-5.3`, `z-ai/glm-5.3:batch`, `amazon/ergo-1.0` (plus `hermes/subquadratic/subq-savant-1.5` kept for 4M sweeps, unlisted in Nous cache) |
+| **Pareto DB / selector** | All 13 live hermes entries `ro_flags` now `--provider nous`; removed expired `free_until` + `--provider openrouter (FREE<=2026-12-15)` on `hermes/muse-ember-1.1`; hermes log classifier no longer emits `free_muse_ember_1_1`; `commandcode/tencent-hy4.1-flash` preserved as #1 P1 fast/low-cost default |
+| **Live smoke** | `ext_worker_run.py --cli hermes --model tencent/hy4.1-flash --read-only` via Nous Portal -> rc=0, "OK 42" |
+
