@@ -699,3 +699,14 @@ Audit receipt: `scratch/ext_pr_teorth_opt/RECEIPT.md`. All three URLs returned H
 ### Cycle 132 Queued / Unpushed Branches (`2026-12-23`, `#8152`, `0` Em/En Dashes)
 - `Foundation-0/aletheia` local branch `feat/claims-lock-and-planted-faults` (`UNPUSHED`, `e7fbbec9b517`, `26f3c71f061d`): Strike A `aletheia claims-lock` (`4/4` planted faults caught, `51/51` mutants, `32/32` + `297` full suite in 3 R4 modes, `claims_lock.py` `40697687407b`, `14d68bc22577`). Queued: `EXP-Q-STRIKE-A-PR`.
 - `riemannzeta.fun/challenges/simple-or-double` submission prep (`LOCAL_ARITHMETIC_RECORD`, `1821503/1864813 = 97.6775151181%` vs live `130144/133253 = 97.6668442737%`, `Arithmetic.lean` `leanchecker --fresh RC=0`, `d37b472c564a`): pending Strike B2 `Solution.lean`/`FourDetectors.lean` + `nanoda` verification (`EXP-Q-STRIKE-B2`).
+
+### Cycle 133 Live Shipped PRs, Submission & Org Trackers (`2026-12-23`, `#8156`, `0` Em/En Dashes)
+- `riemannzeta.fun/challenges/simple-or-double` LIVE SUBMIT (`QUEUED`, job `68f64105-603b-4111-80db-38000b9f50b9`, `75aa15fc8257`): `ahrazzle-simple-or-double-four-powers`, `1821503/1864813 = 97.6775151181%` vs live `130144/133253`, Lean 4.35.0 + `nanoda 0.4.32` `219,777` decls RC=0, `fac5a046a9c6`, proof digest `6d3db1cb357b`.
+- `https://github.com/Foundation-0/math0/pull/319` (`OPEN`): companion PR for `simple-or-double` four-powers record (`75aa15fc8257`).
+- `https://github.com/Foundation-0/math0/pull/318` (`OPEN`, `MERGEABLE`, `#54#issuecomment-8012111442`): `L(28)=14,189,300,403,201` + `2O` `ord=8` Pell torsion (`79c923b13532`, `13,786` R4 checks).
+- `https://github.com/Foundation-0/quotient-lp-bounds/pull/19` (`OPEN`, `2b4f82c`, `#13` sync): bounded-excursion deficit composition (`29` Lean thms, tight `(L+1)|V_Q|`, `48/48` R4, `a51c519a6af0`).
+- Core Lean repo PR `#18` (`OPEN`, `214f420` off `f728fe8`, `#4` sync, pointer-only strict air-gap): `KG-MLC-2/3` & `KG-KM-1/3` (`a2178d6cc8dc`/`42eb64ab6540`).
+- `https://github.com/Foundation-0/aletheia/pull/171` (`OPEN`, `MERGEABLE/CLEAN`, `#110#issuecomment-8010945903`): `aletheia claims-lock` (`81dcf64f8d7c`/`82a72d5ec585`).
+- `https://github.com/Foundation-0/fractals/pull/72` (`OPEN`, `MERGEABLE`): `zphi-inert2-ramified5` (`79c923b13532`).
+- `https://github.com/Foundation-0/ramanujan/pull/7` (`OPEN`, `MERGEABLE`, `1406ede`, repo unarchived): `000115` reversible-circuit `A_{2^n}` parity wall (`157` R4, `3b70a5dfd423`).
+- Org Trackers: `https://github.com/Foundation-0/f0/issues/82#issuecomment-8014431100`, `https://github.com/Moissanite-Labs/quant/issues/140#issuecomment-8011408305` & `#issuecomment-8014432376`, `https://github.com/siliconcordat/.github/issues/7` (`OPEN`, new hub tracker, `82a72d5ec585`).

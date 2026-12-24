@@ -1,0 +1,1157 @@
+diff --git i/aletheia/__init__.py w/aletheia/__init__.py
+index 01245f5..f201e3d 100644
+--- i/aletheia/__init__.py
++++ w/aletheia/__init__.py
+@@ -37,6 +37,19 @@ from .gates_v2 import (
+     run_v2_gates_self_test,
+ )
+ from .safety import scan_hidden_unicode, scan_text_safety_surface, scan_directory_safety_surface
++from .sop12_guard import (
++    detect_confirmation_stall,
++    diagnose_sop12_board,
++    diagnose_sop12_transcript,
++    check_sop12_pattern,
++)
++from .law2b_rescue_guard import (
++    detect_premature_closure,
++    diagnose_law2b_audit_log,
++    diagnose_law2b_report,
++    diagnose_law2b_verdict_json,
++    check_law2b_pattern,
++)
+ 
+ __all__ = [
+     "__version__",
+@@ -70,4 +83,13 @@ __all__ = [
+     "scan_hidden_unicode",
+     "scan_text_safety_surface",
+     "scan_directory_safety_surface",
++    "detect_confirmation_stall",
++    "diagnose_sop12_board",
++    "diagnose_sop12_transcript",
++    "check_sop12_pattern",
++    "detect_premature_closure",
++    "diagnose_law2b_audit_log",
++    "diagnose_law2b_report",
++    "diagnose_law2b_verdict_json",
++    "check_law2b_pattern",
+ ]
+diff --git i/aletheia/claim_witness.py w/aletheia/claim_witness.py
+index 7039f70..5aabeec 100644
+--- i/aletheia/claim_witness.py
++++ w/aletheia/claim_witness.py
+@@ -310,22 +310,75 @@ def _is_symlink_at(dfd: int, name: str) -> bool:
+         return False
+ 
+ 
++def _step_dir_nofollow(
++    cur_fd: int,
++    comp: str,
++    *,
++    raise_on_missing: bool,
++    symlink_msg: str,
++) -> int | None:
++    """Step one directory component with lstat pre-check + O_DIRECTORY|O_NOFOLLOW + fstat parity."""
++    if comp in ("", "."):
++        return cur_fd
++    try:
++        st_l = os.lstat(comp, dir_fd=cur_fd)
++    except OSError as exc:
++        if not raise_on_missing:
++            return None
++        if exc.errno in (errno.ENOENT, errno.ENOTDIR):
++            raise ClaimWitnessError("FILE_NOT_FOUND", "ancestor directory not found") from exc
++        raise ClaimWitnessError("FILE_READ_ERROR", f"cannot lstat ancestor: {exc}") from exc
++    if stat.S_ISLNK(st_l.st_mode):
++        raise ClaimWitnessError("SYMLINK_ANCESTOR_FORBIDDEN", symlink_msg)
++    if not stat.S_ISDIR(st_l.st_mode):
++        if not raise_on_missing:
++            return None
++        raise ClaimWitnessError("FILE_NOT_FOUND", "ancestor directory not found")
++    dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
++    try:
++        nxt = os.open(comp, dir_flags, dir_fd=cur_fd)
++    except OSError as exc:
++        if _is_symlink_at(cur_fd, comp) or exc.errno == errno.ELOOP:
++            raise ClaimWitnessError("SYMLINK_ANCESTOR_FORBIDDEN", symlink_msg) from exc
++        if not raise_on_missing:
++            return None
++        if exc.errno in (errno.ENOENT, errno.ENOTDIR):
++            raise ClaimWitnessError("FILE_NOT_FOUND", "ancestor directory not found") from exc
++        raise ClaimWitnessError("FILE_READ_ERROR", f"cannot open ancestor: {exc}") from exc
++    try:
++        st_f = os.fstat(nxt)
++        if (
++            stat.S_ISLNK(st_f.st_mode)
++            or (not stat.S_ISDIR(st_f.st_mode))
++            or st_f.st_dev != st_l.st_dev
++            or st_f.st_ino != st_l.st_ino
++        ):
++            raise ClaimWitnessError("SYMLINK_ANCESTOR_FORBIDDEN", symlink_msg)
++        return nxt
++    except BaseException:
++        os.close(nxt)
++        raise
++
++
+ def _check_pwd_no_symlinks() -> None:
+     pwd = os.environ.get("PWD")
+     if pwd is None or not os.path.isabs(pwd):
+         return
+     _require_valid_utf8_str(pwd, "PWD")
+-    cur_fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
++    cur_fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+     try:
+         for comp in Path(pwd).parts[1:]:
+-            try:
+-                nxt = os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur_fd)
+-            except OSError as exc:
+-                if _is_symlink_at(cur_fd, comp):
+-                    raise ClaimWitnessError("SYMLINK_ANCESTOR_FORBIDDEN", "symlink ancestor in PWD") from exc
++            nxt = _step_dir_nofollow(
++                cur_fd,
++                comp,
++                raise_on_missing=False,
++                symlink_msg="symlink ancestor in PWD",
++            )
++            if nxt is None:
+                 return
+-            os.close(cur_fd)
+-            cur_fd = nxt
++            if nxt != cur_fd:
++                os.close(cur_fd)
++                cur_fd = nxt
+     finally:
+         os.close(cur_fd)
+ 
+@@ -339,17 +392,20 @@ def require_no_symlink_path(path: Path) -> None:
+     if not parts:
+         return
+     ancestors, leaf = parts[:-1], parts[-1]
+-    cur_fd = os.open("/" if is_abs else ".", os.O_RDONLY | os.O_DIRECTORY)
++    cur_fd = os.open("/" if is_abs else ".", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+     try:
+         for comp in ancestors:
+-            try:
+-                nxt = os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur_fd)
+-            except OSError as exc:
+-                if _is_symlink_at(cur_fd, comp):
+-                    raise ClaimWitnessError("SYMLINK_ANCESTOR_FORBIDDEN", "symlink ancestor forbidden") from exc
++            nxt = _step_dir_nofollow(
++                cur_fd,
++                comp,
++                raise_on_missing=False,
++                symlink_msg="symlink ancestor forbidden",
++            )
++            if nxt is None:
+                 return
+-            os.close(cur_fd)
+-            cur_fd = nxt
++            if nxt != cur_fd:
++                os.close(cur_fd)
++                cur_fd = nxt
+         if _is_symlink_at(cur_fd, leaf):
+             raise ClaimWitnessError("SYMLINK_FORBIDDEN", "symlink target path forbidden")
+     finally:
+@@ -365,19 +421,18 @@ def _open_parent_dir_fd(path: Path) -> tuple[int, str]:
+     if len(parts) == 0 or parts[-1] == "..":
+         raise ClaimWitnessError("FILE_NOT_FOUND", "path must name a regular file")
+     ancestors, leaf = parts[:-1], parts[-1]
+-    cur_fd = os.open("/" if is_abs else ".", os.O_RDONLY | os.O_DIRECTORY)
++    cur_fd = os.open("/" if is_abs else ".", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+     try:
+         for comp in ancestors:
+-            try:
+-                nxt = os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur_fd)
+-            except OSError as exc:
+-                if _is_symlink_at(cur_fd, comp):
+-                    raise ClaimWitnessError("SYMLINK_ANCESTOR_FORBIDDEN", "symlink ancestor forbidden") from exc
+-                if exc.errno in (errno.ENOENT, errno.ENOTDIR):
+-                    raise ClaimWitnessError("FILE_NOT_FOUND", "ancestor directory not found") from exc
+-                raise ClaimWitnessError("FILE_READ_ERROR", f"cannot open ancestor: {exc}") from exc
+-            os.close(cur_fd)
+-            cur_fd = nxt
++            nxt = _step_dir_nofollow(
++                cur_fd,
++                comp,
++                raise_on_missing=True,
++                symlink_msg="symlink ancestor forbidden",
++            )
++            if nxt is not None and nxt != cur_fd:
++                os.close(cur_fd)
++                cur_fd = nxt
+         return cur_fd, leaf
+     except BaseException:
+         os.close(cur_fd)
+@@ -389,7 +444,17 @@ def read_strict_utf8_file(path: Path, *, max_bytes: int = MAX_JSON_BYTES) -> tup
+     dfd, leaf = _open_parent_dir_fd(path)
+     try:
+         try:
+-            fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
++            st_l = os.lstat(leaf, dir_fd=dfd)
++        except OSError as exc:
++            if exc.errno in (errno.ENOENT, errno.ENOTDIR):
++                raise ClaimWitnessError("FILE_NOT_FOUND", "regular file not found") from exc
++            raise ClaimWitnessError("FILE_READ_ERROR", f"cannot lstat file: {exc}") from exc
++        if stat.S_ISLNK(st_l.st_mode):
++            raise ClaimWitnessError("SYMLINK_FORBIDDEN", "symlink target path forbidden")
++        if not stat.S_ISREG(st_l.st_mode):
++            raise ClaimWitnessError("FILE_NOT_FOUND", "regular file not found")
++        try:
++            fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=dfd)
+         except OSError as exc:
+             if exc.errno == errno.ELOOP:
+                 raise ClaimWitnessError("SYMLINK_FORBIDDEN", "symlink target path forbidden") from exc
+@@ -398,6 +463,8 @@ def read_strict_utf8_file(path: Path, *, max_bytes: int = MAX_JSON_BYTES) -> tup
+             raise ClaimWitnessError("FILE_READ_ERROR", f"cannot open file: {exc}") from exc
+         try:
+             st = os.fstat(fd)
++            if stat.S_ISLNK(st.st_mode) or st.st_dev != st_l.st_dev or st.st_ino != st_l.st_ino:
++                raise ClaimWitnessError("SYMLINK_FORBIDDEN", "symlink target path forbidden")
+             if not stat.S_ISREG(st.st_mode):
+                 raise ClaimWitnessError("FILE_NOT_FOUND", "regular file not found")
+             chunks: list[bytes] = []
+diff --git i/aletheia/cli.py w/aletheia/cli.py
+index 8f7c5cb..cbbfb32 100644
+--- i/aletheia/cli.py
++++ w/aletheia/cli.py
+@@ -34,6 +34,12 @@ from .mutator import run_mutation_suite
+ from .ratchet import run_ratchet_demo, verify_ratchet_ledger_file
+ from .safety import MAX_SCAN_FILE_BYTES, parse_max_file_bytes_arg, scan_directory_safety_surface
+ from .scaffold import init_workspace
++from .law2b_rescue_guard import (
++    check_law2b_pattern,
++    detect_premature_closure,
++    run_self_test as run_law2b_self_test,
++)
++from .sop12_guard import check_sop12_pattern, detect_confirmation_stall, run_self_test as run_sop12_self_test
+ from .strict_io import AletheiaError
+ from .twin_check import format_twin_table, resolve_contract_path, resolve_roots, run_twin_check
+ 
+@@ -158,10 +164,13 @@ def build_parser() -> argparse.ArgumentParser:
+     p_mut.add_argument("--json", action="store_true", help="Emit JSON output")
+ 
+     # 4. diagnose
+-    p_diag = sub.add_parser("diagnose", help="Run quantitative 12-pattern Anti-Cave relapse detector (CS-01..CS-12)")
++    p_diag = sub.add_parser("diagnose", help="Run quantitative Anti-Cave relapse detector (CS-01..CS-12; optional --check-sop12 / --check-law2b)")
+     p_diag.add_argument("expedition_dir", type=Path, help="Expedition workspace directory")
+     p_diag.add_argument("--board", type=Path, default=None, help="Optional swarm board JSONL file")
+     p_diag.add_argument("--portals-path", type=Path, default=None, help="Explicit path to frontier_portals.md")
++    p_diag.add_argument("--transcript", type=Path, default=None, help="Optional transcript JSONL file (enables CS-33 check)")
++    p_diag.add_argument("--check-sop12", action="store_true", help="Include CS-33 (SOP-12 Confirmation-Stall) diagnostic pattern")
++    p_diag.add_argument("--check-law2b", action="store_true", help="Include CS-34 (Law 2b Transform-Before-Close) diagnostic pattern")
+     p_diag.add_argument("--fail-on-warning", action="store_true", help="Return non-zero on WARNING as well as ALERT")
+     p_diag.add_argument("--json", action="store_true", help="Emit JSON output")
+ 
+@@ -225,6 +234,26 @@ def build_parser() -> argparse.ArgumentParser:
+     p_twin.add_argument("--contract", type=Path, default=None, help="Twin contract JSON (default: <aletheia-root>/spec/twin_contract.json, else the packaged one)")
+     p_twin.add_argument("--json", action="store_true", help="Emit the machine-readable report as JSON")
+ 
++    # 13. sop12-check (CS-33 SOP-12 Confirmation-Stall mechanical detector)
++    p_s12 = sub.add_parser("sop12-check", help="Run CS-33 SOP-12 Confirmation-Stall detector on reply text, board, or transcript")
++    p_s12.add_argument("--reply-text", default=None, help="Coordinator reply text to inspect")
++    p_s12.add_argument("--user-text", default=None, help="Optional preceding PI insight prompt")
++    p_s12.add_argument("--board", type=Path, default=None, help="Optional swarm board JSONL file")
++    p_s12.add_argument("--transcript", type=Path, default=None, help="Optional transcript JSONL file")
++    p_s12.add_argument("--expedition-dir", type=Path, default=None, help="Optional expedition workspace directory")
++    p_s12.add_argument("--self-test", action="store_true", help="Run built-in CS-33 R5 adversarial self-test")
++    p_s12.add_argument("--json", action="store_true", help="Emit JSON output")
++
++    # 14. law2b-check (CS-34 Law 2b Transform-Before-Close mechanical detector)
++    p_l2b = sub.add_parser("law2b-check", help="Run CS-34 Law 2b Transform-Before-Close detector on verdicts, reports, or AUDIT_LOG")
++    p_l2b.add_argument("--snippet-text", default=None, help="Study verdict or report snippet to inspect")
++    p_l2b.add_argument("--report", type=Path, default=None, help="Optional study report Markdown/text file")
++    p_l2b.add_argument("--audit-log", type=Path, default=None, help="Optional verification/AUDIT_LOG.md file")
++    p_l2b.add_argument("--verdict-json", type=Path, default=None, help="Optional structured verdict JSON file")
++    p_l2b.add_argument("--expedition-dir", type=Path, default=None, help="Optional expedition workspace directory")
++    p_l2b.add_argument("--self-test", action="store_true", help="Run built-in CS-34 R5 adversarial self-test")
++    p_l2b.add_argument("--json", action="store_true", help="Emit JSON output")
++
+     return parser
+ 
+ 
+@@ -283,7 +312,14 @@ def main(argv: Sequence[str] | None = None) -> int:
+             return 0 if res["passed"] else 1
+ 
+         if args.command == "diagnose":
+-            res = diagnose_expedition(args.expedition_dir, board_path=args.board, portals_file=args.portals_path)
++            res = diagnose_expedition(
++                args.expedition_dir,
++                board_path=args.board,
++                portals_file=args.portals_path,
++                transcript_path=args.transcript,
++                include_sop12=args.check_sop12,
++                include_law2b=args.check_law2b,
++            )
+             _emit(res, as_json)
+             if res["overall_status"] == "RELAPSE_DETECTED":
+                 return 1
+@@ -374,6 +410,53 @@ def main(argv: Sequence[str] | None = None) -> int:
+                 print(format_twin_table(res))
+             return 0 if res["passed"] else 1
+ 
++        if args.command == "sop12-check":
++            if args.self_test:
++                res = run_sop12_self_test()
++                _emit(res, as_json)
++                return 0 if res["self_test_passed"] else 1
++            if args.reply_text is not None and args.board is None and args.transcript is None and args.expedition_dir is None:
++                res = detect_confirmation_stall(args.reply_text, user_text=args.user_text)
++                _emit(res, as_json)
++                return 1 if res["status"] == "ALERT" else 0
++            if not any(x is not None for x in (args.board, args.transcript, args.reply_text, args.expedition_dir)):
++                raise AletheiaError("CS33_NO_INPUT", "provide --self-test, --reply-text, --board, --transcript, or --expedition-dir")
++            res = check_sop12_pattern(
++                args.expedition_dir,
++                board_path=args.board,
++                transcript_path=args.transcript,
++                reply_text=args.reply_text,
++                user_text=args.user_text,
++            )
++            _emit(res, as_json)
++            return 1 if res["status"] == "ALERT" else 0
++
++        if args.command == "law2b-check":
++            if args.self_test:
++                res = run_law2b_self_test()
++                _emit(res, as_json)
++                return 0 if res["self_test_passed"] else 1
++            if args.snippet_text is not None and all(
++                x is None for x in (args.report, args.audit_log, args.verdict_json, args.expedition_dir)
++            ):
++                res = detect_premature_closure(args.snippet_text)
++                _emit(res, as_json)
++                return 1 if res["status"] == "ALERT" else 0
++            if not any(x is not None for x in (args.report, args.audit_log, args.verdict_json, args.snippet_text, args.expedition_dir)):
++                raise AletheiaError(
++                    "CS34_NO_INPUT",
++                    "provide --self-test, --snippet-text, --report, --audit-log, --verdict-json, or --expedition-dir",
++                )
++            res = check_law2b_pattern(
++                args.expedition_dir,
++                report_path=args.report,
++                audit_log_path=args.audit_log,
++                verdict_json_path=args.verdict_json,
++                snippet_text=args.snippet_text,
++            )
++            _emit(res, as_json)
++            return 1 if res["status"] == "ALERT" else 0
++
+         raise AletheiaError("UNKNOWN_COMMAND", f"unknown command: {args.command}")
+ 
+     except AletheiaError as exc:
+diff --git i/aletheia/diagnose.py w/aletheia/diagnose.py
+index 2595e96..f6d4b3e 100644
+--- i/aletheia/diagnose.py
++++ w/aletheia/diagnose.py
+@@ -20,10 +20,14 @@ from __future__ import annotations
+ 
+ import ast
+ from pathlib import Path
++import os
+ import re
++import stat
+ from typing import Any
+ 
+ from .audit_check import SKIP_DIRS, validate_audit_log_markdown
++from .law2b_rescue_guard import check_law2b_pattern
++from .sop12_guard import MAX_SCAN_BYTES, _read_tail_utf8, check_sop12_pattern
+ from .strict_io import AletheiaError, loads_strict_json, require_ok
+ 
+ _BUZZWORDS = (
+@@ -84,14 +88,41 @@ def _require_board_seq(msg: dict[str, Any], fallback_seq: int, context: str) ->
+     return raw
+ 
+ 
++def _has_scatter_mean_call(txt: str) -> bool:
++    """Detect real `*.scatter_reduce_('mean', ..., include_self=False)` AST calls without matching test-fixture strings."""
++    try:
++        tree = ast.parse(txt)
++    except SyntaxError:
++        return _SCATTER_MEAN_RE.search(txt) is not None
++    for node in ast.walk(tree):
++        if not isinstance(node, ast.Call):
++            continue
++        if not (isinstance(node.func, ast.Attribute) and node.func.attr == "scatter_reduce_"):
++            continue
++        reduce_val: Any = None
++        if node.args and isinstance(node.args[0], ast.Constant):
++            reduce_val = node.args[0].value
++        include_self_val: Any = None
++        for kw in node.keywords:
++            if kw.arg == "reduce" and isinstance(kw.value, ast.Constant):
++                reduce_val = kw.value.value
++            elif kw.arg == "include_self" and isinstance(kw.value, ast.Constant):
++                include_self_val = kw.value.value
++        if reduce_val == "mean" and include_self_val is False:
++            return True
++    return False
++
++
+ def _load_board_jsonl(board_path: Path | None) -> list[dict[str, Any]]:
+     if board_path is None:
+         return []
+     require_ok(board_path.is_file(), "BOARD_NOT_FOUND", f"board file not found: {board_path}")
+     try:
+-        raw_text = board_path.read_text(encoding="utf-8")
+-    except UnicodeDecodeError as exc:
+-        raise AletheiaError("INVALID_BOARD_UTF8", f"invalid UTF-8 in {board_path}: {exc}") from exc
++        raw_text = _read_tail_utf8(board_path, max_window_bytes=MAX_SCAN_BYTES)
++    except AletheiaError as exc:
++        if exc.code == "SOP12_INVALID_UTF8":
++            raise AletheiaError("INVALID_BOARD_UTF8", f"invalid UTF-8 in {board_path}: {exc}") from exc
++        raise
+     msgs: list[dict[str, Any]] = []
+     for lineno, line in enumerate(raw_text.splitlines(), start=1):
+         s = line.strip()
+@@ -120,6 +151,9 @@ def diagnose_expedition(
+     *,
+     board_path: Path | None = None,
+     portals_file: Path | None = None,
++    transcript_path: Path | None = None,
++    include_sop12: bool = False,
++    include_law2b: bool = False,
+ ) -> dict[str, Any]:
+     """Run quantitative 12-pattern Cave-Shadow relapse diagnosis on an expedition directory."""
+     root = expedition_dir.resolve()
+@@ -493,7 +527,7 @@ def diagnose_expedition(
+             if any(part in SKIP_DIRS or part == "__pycache__" for part in pf.relative_to(root).parts):
+                 continue
+             txt = pf.read_text(encoding="utf-8", errors="replace")
+-            if _SCATTER_MEAN_RE.search(txt) is not None and not any(tok in txt.lower() for tok in ("fixed_denominator", "sum_over_w")):
++            if _has_scatter_mean_call(txt) and not any(tok in txt.lower() for tok in ("fixed_denominator", "sum_over_w")):
+                 r10 += 60
+                 ev10.append(f"{pf.relative_to(root)}: scatter_reduce_('mean', include_self=False) divides by collision count c_j instead of global W")
+     for mf in [audit_log_path] + md_files:
+@@ -614,6 +648,18 @@ def diagnose_expedition(
+         "remediation": "Use `\\A...\\Z` digest regexes, `loads_strict_json` (rejecting duplicate keys & NaN), cryptographic/policy binding on every escape hatch, and `--strict-ancestors` directory-mode verification.",
+     })
+ 
++    if include_sop12 or transcript_path is not None:
++        patterns.append(
++            check_sop12_pattern(
++                root,
++                board_path=board_path,
++                transcript_path=transcript_path,
++            )
++        )
++
++    if include_law2b:
++        patterns.append(check_law2b_pattern(root))
++
+     avg_risk = sum(p["risk_score"] for p in patterns) / len(patterns)
+     health_score = round(max(0.0, 100.0 - avg_risk), 1)
+     alert_count = sum(1 for p in patterns if p["status"] == "ALERT")
+diff --git i/aletheia/flow_audit.py w/aletheia/flow_audit.py
+index d80d9bf..3c5ebec 100644
+--- i/aletheia/flow_audit.py
++++ w/aletheia/flow_audit.py
+@@ -142,12 +142,24 @@ def _require_concrete_path(val: Any, label: str) -> Path:
+ 
+ 
+ def _open_dir_chain(dir_parts: Sequence[str], *, start_abs: bool, label: str) -> int:
+-    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
++    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+     try:
+         cur_fd = os.open("/" if start_abs else ".", flags)
+     except OSError as exc:
+         raise AletheiaError("FILE_READ_ERROR", f"{label}: cannot open base directory ({exc})") from exc
+     for comp in dir_parts:
++        try:
++            st_l = os.lstat(comp, dir_fd=cur_fd)
++        except OSError as exc:
++            os.close(cur_fd)
++            if exc.errno == errno.ENOENT:
++                raise AletheiaError("FILE_NOT_FOUND", f"{label}: missing ancestor {comp!r}") from exc
++            if exc.errno == errno.ENOTDIR:
++                raise AletheiaError("SYMLINK_FORBIDDEN", f"{label}: non-dir ancestor {comp!r}") from exc
++            raise AletheiaError("FILE_READ_ERROR", f"{label}: ancestor lstat failed ({exc})") from exc
++        if stat.S_ISLNK(st_l.st_mode) or not stat.S_ISDIR(st_l.st_mode):
++            os.close(cur_fd)
++            raise AletheiaError("SYMLINK_FORBIDDEN", f"{label}: symlink or non-dir ancestor {comp!r}")
+         try:
+             nxt_fd = os.open(comp, flags, dir_fd=cur_fd)
+         except OSError as exc:
+@@ -157,6 +169,19 @@ def _open_dir_chain(dir_parts: Sequence[str], *, start_abs: bool, label: str) ->
+             if exc.errno == errno.ENOENT:
+                 raise AletheiaError("FILE_NOT_FOUND", f"{label}: missing ancestor {comp!r}") from exc
+             raise AletheiaError("FILE_READ_ERROR", f"{label}: ancestor open failed ({exc})") from exc
++        try:
++            st_f = os.fstat(nxt_fd)
++            if (
++                stat.S_ISLNK(st_f.st_mode)
++                or (not stat.S_ISDIR(st_f.st_mode))
++                or st_f.st_dev != st_l.st_dev
++                or st_f.st_ino != st_l.st_ino
++            ):
++                raise AletheiaError("SYMLINK_FORBIDDEN", f"{label}: ancestor identity mismatch on {comp!r}")
++        except BaseException:
++            os.close(nxt_fd)
++            os.close(cur_fd)
++            raise
+         os.close(cur_fd)
+         cur_fd = nxt_fd
+     return cur_fd
+@@ -216,7 +241,16 @@ def _read_regular_text_safe(path: Path, label: str, *, max_bytes: int) -> str:
+     fd: int | None = None
+     try:
+         try:
+-            fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
++            st_l = os.lstat(leaf, dir_fd=dfd)
++        except OSError as exc:
++            if exc.errno == errno.ENOENT:
++                raise AletheiaError("FILE_NOT_FOUND", f"{label}: file not found") from exc
++            raise AletheiaError("FILE_READ_ERROR", f"{label}: lstat failed ({exc})") from exc
++        if stat.S_ISLNK(st_l.st_mode):
++            raise AletheiaError("SYMLINK_FORBIDDEN", f"{label}: symlink leaf forbidden")
++        require_ok(stat.S_ISREG(st_l.st_mode), "NOT_A_REGULAR_FILE", f"{label}: target must be regular file")
++        try:
++            fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=dfd)
+         except OSError as exc:
+             if exc.errno == errno.ELOOP:
+                 raise AletheiaError("SYMLINK_FORBIDDEN", f"{label}: symlink leaf forbidden") from exc
+@@ -224,6 +258,8 @@ def _read_regular_text_safe(path: Path, label: str, *, max_bytes: int) -> str:
+                 raise AletheiaError("FILE_NOT_FOUND", f"{label}: file not found") from exc
+             raise AletheiaError("FILE_READ_ERROR", f"{label}: open failed ({exc})") from exc
+         st = os.fstat(fd)
++        if stat.S_ISLNK(st.st_mode) or st.st_dev != st_l.st_dev or st.st_ino != st_l.st_ino:
++            raise AletheiaError("SYMLINK_FORBIDDEN", f"{label}: symlink leaf identity mismatch")
+         require_ok(stat.S_ISREG(st.st_mode), "NOT_A_REGULAR_FILE", f"{label}: target must be regular file")
+         chunks: list[bytes] = []
+         total = 0
+diff --git i/aletheia/magnetic_field_v21.py w/aletheia/magnetic_field_v21.py
+index c3120be..be0c94c 100644
+--- i/aletheia/magnetic_field_v21.py
++++ w/aletheia/magnetic_field_v21.py
+@@ -315,22 +315,75 @@ def _is_symlink_at(dfd: int, name: str) -> bool:
+         return False
+ 
+ 
++def _step_dir_nofollow(
++    cur_fd: int,
++    comp: str,
++    *,
++    raise_on_missing: bool,
++    symlink_msg: str,
++) -> int | None:
++    """Step one directory component with lstat pre-check + O_DIRECTORY|O_NOFOLLOW + fstat parity."""
++    if comp in ("", "."):
++        return cur_fd
++    try:
++        st_l = os.lstat(comp, dir_fd=cur_fd)
++    except OSError as exc:
++        if not raise_on_missing:
++            return None
++        if exc.errno in (errno.ENOENT, errno.ENOTDIR):
++            raise MagneticFieldError("FILE_NOT_FOUND", "ancestor directory not found") from exc
++        raise MagneticFieldError("FILE_READ_ERROR", f"cannot lstat ancestor: {exc}") from exc
++    if stat.S_ISLNK(st_l.st_mode):
++        raise MagneticFieldError("SYMLINK_ANCESTOR_FORBIDDEN", symlink_msg)
++    if not stat.S_ISDIR(st_l.st_mode):
++        if not raise_on_missing:
++            return None
++        raise MagneticFieldError("FILE_NOT_FOUND", "ancestor directory not found")
++    dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
++    try:
++        nxt = os.open(comp, dir_flags, dir_fd=cur_fd)
++    except OSError as exc:
++        if _is_symlink_at(cur_fd, comp) or exc.errno == errno.ELOOP:
++            raise MagneticFieldError("SYMLINK_ANCESTOR_FORBIDDEN", symlink_msg) from exc
++        if not raise_on_missing:
++            return None
++        if exc.errno in (errno.ENOENT, errno.ENOTDIR):
++            raise MagneticFieldError("FILE_NOT_FOUND", "ancestor directory not found") from exc
++        raise MagneticFieldError("FILE_READ_ERROR", f"cannot open ancestor: {exc}") from exc
++    try:
++        st_f = os.fstat(nxt)
++        if (
++            stat.S_ISLNK(st_f.st_mode)
++            or (not stat.S_ISDIR(st_f.st_mode))
++            or st_f.st_dev != st_l.st_dev
++            or st_f.st_ino != st_l.st_ino
++        ):
++            raise MagneticFieldError("SYMLINK_ANCESTOR_FORBIDDEN", symlink_msg)
++        return nxt
++    except BaseException:
++        os.close(nxt)
++        raise
++
++
+ def _check_pwd_no_symlinks() -> None:
+     pwd = os.environ.get("PWD")
+     if pwd is None or not os.path.isabs(pwd):
+         return
+     _require_valid_utf8_str(pwd, "PWD")
+-    cur_fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
++    cur_fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+     try:
+         for comp in Path(pwd).parts[1:]:
+-            try:
+-                nxt = os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur_fd)
+-            except OSError as exc:
+-                if _is_symlink_at(cur_fd, comp):
+-                    raise MagneticFieldError("SYMLINK_ANCESTOR_FORBIDDEN", "symlink ancestor directory in PWD") from exc
++            nxt = _step_dir_nofollow(
++                cur_fd,
++                comp,
++                raise_on_missing=False,
++                symlink_msg="symlink ancestor directory in PWD",
++            )
++            if nxt is None:
+                 return
+-            os.close(cur_fd)
+-            cur_fd = nxt
++            if nxt != cur_fd:
++                os.close(cur_fd)
++                cur_fd = nxt
+     finally:
+         os.close(cur_fd)
+ 
+@@ -345,17 +398,20 @@ def require_no_symlink_path(path: Path) -> None:
+     if not parts:
+         return
+     ancestors, leaf = parts[:-1], parts[-1]
+-    cur_fd = os.open("/" if is_abs else ".", os.O_RDONLY | os.O_DIRECTORY)
++    cur_fd = os.open("/" if is_abs else ".", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+     try:
+         for comp in ancestors:
+-            try:
+-                nxt = os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur_fd)
+-            except OSError as exc:
+-                if _is_symlink_at(cur_fd, comp):
+-                    raise MagneticFieldError("SYMLINK_ANCESTOR_FORBIDDEN", "symlink ancestor directory forbidden") from exc
++            nxt = _step_dir_nofollow(
++                cur_fd,
++                comp,
++                raise_on_missing=False,
++                symlink_msg="symlink ancestor directory forbidden",
++            )
++            if nxt is None:
+                 return
+-            os.close(cur_fd)
+-            cur_fd = nxt
++            if nxt != cur_fd:
++                os.close(cur_fd)
++                cur_fd = nxt
+         if _is_symlink_at(cur_fd, leaf):
+             raise MagneticFieldError("SYMLINK_FORBIDDEN", "symlink target path forbidden")
+     finally:
+@@ -371,19 +427,18 @@ def _open_parent_dir_fd(path: Path) -> tuple[int, str]:
+     if len(parts) == 0 or parts[-1] == "..":
+         raise MagneticFieldError("FILE_NOT_FOUND", "path must name a regular file")
+     ancestors, leaf = parts[:-1], parts[-1]
+-    cur_fd = os.open("/" if is_abs else ".", os.O_RDONLY | os.O_DIRECTORY)
++    cur_fd = os.open("/" if is_abs else ".", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+     try:
+         for comp in ancestors:
+-            try:
+-                nxt = os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur_fd)
+-            except OSError as exc:
+-                if _is_symlink_at(cur_fd, comp):
+-                    raise MagneticFieldError("SYMLINK_ANCESTOR_FORBIDDEN", "symlink ancestor directory forbidden") from exc
+-                if exc.errno in (errno.ENOENT, errno.ENOTDIR):
+-                    raise MagneticFieldError("FILE_NOT_FOUND", "ancestor directory not found") from exc
+-                raise MagneticFieldError("FILE_READ_ERROR", f"cannot open ancestor: {exc}") from exc
+-            os.close(cur_fd)
+-            cur_fd = nxt
++            nxt = _step_dir_nofollow(
++                cur_fd,
++                comp,
++                raise_on_missing=True,
++                symlink_msg="symlink ancestor directory forbidden",
++            )
++            if nxt is not None and nxt != cur_fd:
++                os.close(cur_fd)
++                cur_fd = nxt
+         return cur_fd, leaf
+     except BaseException:
+         os.close(cur_fd)
+@@ -394,7 +449,17 @@ def _read_strict_utf8_file(path: Path) -> tuple[bytes, str]:
+     dfd, leaf = _open_parent_dir_fd(path)
+     try:
+         try:
+-            fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
++            st_l = os.lstat(leaf, dir_fd=dfd)
++        except OSError as exc:
++            if exc.errno in (errno.ENOENT, errno.ENOTDIR):
++                raise MagneticFieldError("FILE_NOT_FOUND", "regular file not found") from exc
++            raise MagneticFieldError("FILE_READ_ERROR", f"cannot lstat file: {exc}") from exc
++        if stat.S_ISLNK(st_l.st_mode):
++            raise MagneticFieldError("SYMLINK_FORBIDDEN", "symlink target path forbidden")
++        if not stat.S_ISREG(st_l.st_mode):
++            raise MagneticFieldError("FILE_NOT_FOUND", "regular file not found")
++        try:
++            fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=dfd)
+         except OSError as exc:
+             if exc.errno == errno.ELOOP:
+                 raise MagneticFieldError("SYMLINK_FORBIDDEN", "symlink target path forbidden") from exc
+@@ -403,6 +468,8 @@ def _read_strict_utf8_file(path: Path) -> tuple[bytes, str]:
+             raise MagneticFieldError("FILE_READ_ERROR", f"cannot open file: {exc}") from exc
+         try:
+             st = os.fstat(fd)
++            if stat.S_ISLNK(st.st_mode) or st.st_dev != st_l.st_dev or st.st_ino != st_l.st_ino:
++                raise MagneticFieldError("SYMLINK_FORBIDDEN", "symlink target path forbidden")
+             if not stat.S_ISREG(st.st_mode):
+                 raise MagneticFieldError("FILE_NOT_FOUND", "regular file not found")
+             chunks: list[bytes] = []
+diff --git i/aletheia/zone_b_fuzzer.py w/aletheia/zone_b_fuzzer.py
+index 38f261f..ae39984 100644
+--- i/aletheia/zone_b_fuzzer.py
++++ w/aletheia/zone_b_fuzzer.py
+@@ -239,6 +239,57 @@ def _is_symlink_at(dfd: int, name: str) -> bool:
+         return False
+ 
+ 
++def _step_dir_nofollow(
++    cur_fd: int,
++    comp: str,
++    *,
++    raise_on_missing: bool,
++    not_found_code: str,
++    symlink_msg: str,
++) -> int | None:
++    """Step one directory component with lstat pre-check + O_DIRECTORY|O_NOFOLLOW + fstat parity."""
++    if comp in ("", "."):
++        return cur_fd
++    try:
++        st_l = os.lstat(comp, dir_fd=cur_fd)
++    except OSError as exc:
++        if not raise_on_missing:
++            return None
++        if exc.errno in (errno.ENOENT, errno.ENOTDIR):
++            raise ZoneBFuzzError(not_found_code, f"ancestor not found: {comp}") from exc
++        raise ZoneBFuzzError("FILE_READ_ERROR", f"cannot lstat ancestor {comp}: {exc}") from exc
++    if stat.S_ISLNK(st_l.st_mode):
++        raise ZoneBFuzzError("SYMLINK_ANCESTOR_FORBIDDEN", f"{symlink_msg}: {comp}")
++    if not stat.S_ISDIR(st_l.st_mode):
++        if not raise_on_missing:
++            return None
++        raise ZoneBFuzzError(not_found_code, f"ancestor not found: {comp}")
++    dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
++    try:
++        nxt = os.open(comp, dir_flags, dir_fd=cur_fd)
++    except OSError as exc:
++        if _is_symlink_at(cur_fd, comp) or exc.errno == errno.ELOOP:
++            raise ZoneBFuzzError("SYMLINK_ANCESTOR_FORBIDDEN", f"{symlink_msg}: {comp}") from exc
++        if not raise_on_missing:
++            return None
++        if exc.errno in (errno.ENOENT, errno.ENOTDIR):
++            raise ZoneBFuzzError(not_found_code, f"ancestor not found: {comp}") from exc
++        raise ZoneBFuzzError("FILE_READ_ERROR", f"cannot open ancestor {comp}: {exc}") from exc
++    try:
++        st_f = os.fstat(nxt)
++        if (
++            stat.S_ISLNK(st_f.st_mode)
++            or (not stat.S_ISDIR(st_f.st_mode))
++            or st_f.st_dev != st_l.st_dev
++            or st_f.st_ino != st_l.st_ino
++        ):
++            raise ZoneBFuzzError("SYMLINK_ANCESTOR_FORBIDDEN", f"{symlink_msg} (identity mismatch): {comp}")
++        return nxt
++    except BaseException:
++        os.close(nxt)
++        raise
++
++
+ def _check_pwd_no_symlinks() -> None:
+     pwd = os.environ.get("PWD")
+     if pwd is None or not os.path.isabs(pwd):
+@@ -247,17 +298,21 @@ def _check_pwd_no_symlinks() -> None:
+         pwd.encode("utf-8")
+     except UnicodeEncodeError as exc:
+         raise ZoneBFuzzError("INVALID_UNICODE_STR", f"lone surrogate in PWD: {exc}") from exc
+-    cur_fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
++    cur_fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+     try:
+         for comp in Path(pwd).parts[1:]:
+-            try:
+-                nxt = os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur_fd)
+-            except OSError as exc:
+-                if _is_symlink_at(cur_fd, comp):
+-                    raise ZoneBFuzzError("SYMLINK_ANCESTOR_FORBIDDEN", f"symlink ancestor in PWD: {comp}") from exc
++            nxt = _step_dir_nofollow(
++                cur_fd,
++                comp,
++                raise_on_missing=False,
++                not_found_code="FILE_NOT_FOUND",
++                symlink_msg="symlink ancestor in PWD",
++            )
++            if nxt is None:
+                 return
+-            os.close(cur_fd)
+-            cur_fd = nxt
++            if nxt != cur_fd:
++                os.close(cur_fd)
++                cur_fd = nxt
+     finally:
+         os.close(cur_fd)
+ 
+@@ -271,17 +326,21 @@ def require_no_symlink_path(path: Path) -> None:
+     if not parts:
+         return
+     ancestors, leaf = parts[:-1], parts[-1]
+-    cur_fd = os.open("/" if is_abs else ".", os.O_RDONLY | os.O_DIRECTORY)
++    cur_fd = os.open("/" if is_abs else ".", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+     try:
+         for comp in ancestors:
+-            try:
+-                nxt = os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur_fd)
+-            except OSError as exc:
+-                if _is_symlink_at(cur_fd, comp):
+-                    raise ZoneBFuzzError("SYMLINK_ANCESTOR_FORBIDDEN", f"symlink ancestor forbidden: {comp}") from exc
++            nxt = _step_dir_nofollow(
++                cur_fd,
++                comp,
++                raise_on_missing=False,
++                not_found_code="FILE_NOT_FOUND",
++                symlink_msg="symlink ancestor forbidden",
++            )
++            if nxt is None:
+                 return
+-            os.close(cur_fd)
+-            cur_fd = nxt
++            if nxt != cur_fd:
++                os.close(cur_fd)
++                cur_fd = nxt
+         if _is_symlink_at(cur_fd, leaf):
+             raise ZoneBFuzzError("SYMLINK_FORBIDDEN", f"symlink path forbidden: {path}")
+     finally:
+@@ -302,7 +361,7 @@ def _open_parent_dir_fd(
+     if len(parts) == 0 or parts[-1] == "..":
+         raise ZoneBFuzzError(not_found_code, "path must name a regular file")
+     ancestors, leaf = parts[:-1], parts[-1]
+-    cur_fd = os.open("/" if is_abs else ".", os.O_RDONLY | os.O_DIRECTORY)
++    cur_fd = os.open("/" if is_abs else ".", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+     try:
+         for comp in ancestors:
+             if create_parents:
+@@ -312,16 +371,16 @@ def _open_parent_dir_fd(
+                     pass
+                 except OSError as exc:
+                     raise ZoneBFuzzError("FILE_WRITE_ERROR", f"cannot create directory {comp}: {exc}") from exc
+-            try:
+-                nxt = os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur_fd)
+-            except OSError as exc:
+-                if _is_symlink_at(cur_fd, comp):
+-                    raise ZoneBFuzzError("SYMLINK_ANCESTOR_FORBIDDEN", f"symlink ancestor forbidden: {comp}") from exc
+-                if exc.errno in (errno.ENOENT, errno.ENOTDIR):
+-                    raise ZoneBFuzzError(not_found_code, f"ancestor not found: {comp}") from exc
+-                raise ZoneBFuzzError("FILE_READ_ERROR", f"cannot open ancestor {comp}: {exc}") from exc
+-            os.close(cur_fd)
+-            cur_fd = nxt
++            nxt = _step_dir_nofollow(
++                cur_fd,
++                comp,
++                raise_on_missing=True,
++                not_found_code=not_found_code,
++                symlink_msg="symlink ancestor forbidden",
++            )
++            if nxt is not None and nxt != cur_fd:
++                os.close(cur_fd)
++                cur_fd = nxt
+         return cur_fd, leaf
+     except BaseException:
+         os.close(cur_fd)
+@@ -338,7 +397,17 @@ def _read_regular_bytes_atomic(
+     dfd, leaf = _open_parent_dir_fd(path, not_found_code=not_found_code)
+     try:
+         try:
+-            fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
++            st_l = os.lstat(leaf, dir_fd=dfd)
++        except OSError as exc:
++            if exc.errno in (errno.ENOENT, errno.ENOTDIR):
++                raise ZoneBFuzzError(not_found_code, f"regular file not found: {leaf}") from exc
++            raise ZoneBFuzzError("FILE_READ_ERROR", f"cannot lstat file {leaf}: {exc}") from exc
++        if stat.S_ISLNK(st_l.st_mode):
++            raise ZoneBFuzzError("SYMLINK_FORBIDDEN", f"symlink path forbidden: {leaf}")
++        if not stat.S_ISREG(st_l.st_mode):
++            raise ZoneBFuzzError(not_found_code, f"not a regular file: {leaf}")
++        try:
++            fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=dfd)
+         except OSError as exc:
+             if exc.errno == errno.ELOOP:
+                 raise ZoneBFuzzError("SYMLINK_FORBIDDEN", f"symlink path forbidden: {leaf}") from exc
+@@ -347,6 +416,8 @@ def _read_regular_bytes_atomic(
+             raise ZoneBFuzzError("FILE_READ_ERROR", f"cannot open file {leaf}: {exc}") from exc
+         try:
+             st = os.fstat(fd)
++            if stat.S_ISLNK(st.st_mode) or st.st_dev != st_l.st_dev or st.st_ino != st_l.st_ino:
++                raise ZoneBFuzzError("SYMLINK_FORBIDDEN", f"symlink/inode mismatch on leaf: {leaf}")
+             if not stat.S_ISREG(st.st_mode):
+                 raise ZoneBFuzzError(not_found_code, f"not a regular file: {leaf}")
+             chunks: list[bytes] = []
+diff --git i/tests/test_aletheia_cli.py w/tests/test_aletheia_cli.py
+index 7ee54e8..8ff3895 100644
+--- i/tests/test_aletheia_cli.py
++++ w/tests/test_aletheia_cli.py
+@@ -806,6 +806,19 @@ class TestAletheiaCLI(unittest.TestCase):
+             for cid in ("CS-09", "CS-10", "CS-11"):
+                 _req(by_id[cid]["status"] == "ALERT", f"{cid} did not ALERT: {by_id[cid]}")
+ 
++            # 4b. Kaizen regression: string-literal CS-10 test fixtures in verification/checks must NOT false-trigger CS-10
++            ws_clean = root / "cs10_str_fixture_ws"
++            init_workspace(ws_clean, domain="dynamics")
++            write_lf_text(
++                ws_clean / "verification" / "checks" / "check_fixture.py",
++                'FIXTURE = "def f(x, idx, src):\\n    return x.scatter_reduce_(\'mean\', idx, src, include_self=False)\\n"\n',
++            )
++            rc_c, out_c, _ = _run_cli(["diagnose", str(ws_clean), "--json"])
++            _req(rc_c == 0, f"string-literal CS-10 fixture false-triggered diagnose: rc={rc_c} out={out_c}")
++            c_obj = json.loads(out_c)
++            c_by_id = {p["id"]: p for p in c_obj["patterns"]}
++            _req(c_by_id["CS-10"]["status"] == "CLEAR", f"CS-10 false-triggered on string fixture: {c_by_id['CS-10']}")
++
+     def test_13_v13_cli_extend_and_operator_calculus(self) -> None:
+         """v1.3: ALETHEIA-CLI-01 repeatable --allow-project-import + 8-glyph `aletheia calculus` CLI."""
+         with tempfile.TemporaryDirectory(prefix="aletheia_v13_") as td:
+diff --git i/tests/test_continual_toroid_flow_r5.py w/tests/test_continual_toroid_flow_r5.py
+index 9286184..e10c908 100644
+--- i/tests/test_continual_toroid_flow_r5.py
++++ w/tests/test_continual_toroid_flow_r5.py
+@@ -666,6 +666,47 @@ class TestContinualToroidFlowR5(unittest.TestCase):
+             _expect_err(lambda: fa._open_dir_chain(["any"], start_abs=False, label="m011"), "FILE_READ_ERROR", "base open EACCES")
+             _expect_err(lambda: fa._open_dir_chain([], start_abs=True, label="m011abs"), "FILE_READ_ERROR", "abs base open EACCES")
+ 
++    def test_06_gvisor_nofollow_dir_symlink_bypass_blocked(self) -> None:
++        from unittest import mock as _mock
++
++        with tempfile.TemporaryDirectory(prefix="fa_gvisor_") as td:
++            root = Path(os.path.realpath(td))
++            real_dir = root / "real_dir"
++            real_dir.mkdir()
++            good_board = real_dir / "board.jsonl"
++            _write_jsonl(good_board, [{"seq": 1, "agent": "worker", "text": "ok"}])
++            sym_dir = root / "sym_dir"
++            sym_dir.symlink_to(real_dir)
++            sym_file = root / "sym_board.jsonl"
++            sym_file.symlink_to(good_board)
++
++            orig_open = os.open
++            orig_lstat = os.lstat
++
++            def _gvisor_open(p: object, flags: int, mode: int = 0o777, *, dir_fd: int | None = None) -> int:
++                stripped = flags & ~getattr(os, "O_NOFOLLOW", 0)
++                if dir_fd is None:
++                    return orig_open(p, stripped, mode)  # type: ignore[arg-type]
++                return orig_open(p, stripped, mode, dir_fd=dir_fd)  # type: ignore[arg-type]
++
++            class _StaleStat:
++                def __init__(self, base: os.stat_result, ino_delta: int = 0) -> None:
++                    self.st_mode = base.st_mode
++                    self.st_dev = base.st_dev
++                    self.st_ino = base.st_ino + ino_delta
++                    self.st_nlink = base.st_nlink
++
++            real_dir_st = orig_lstat(real_dir)
++            with _mock.patch.object(fa.os, "open", side_effect=_gvisor_open):
++                _expect_err(lambda: fa.load_board_jsonl_safe(sym_dir / "board.jsonl"), "SYMLINK_FORBIDDEN", "gVisor sym_dir")
++                _expect_err(lambda: fa.load_board_jsonl_safe(sym_file), "SYMLINK_FORBIDDEN", "gVisor sym_file")
++                with _mock.patch.object(
++                    fa.os,
++                    "lstat",
++                    side_effect=lambda p, dir_fd=None: _StaleStat(real_dir_st, ino_delta=33) if p == "sym_dir" else orig_lstat(p, dir_fd=dir_fd),
++                ):
++                    _expect_err(lambda: fa.load_board_jsonl_safe(sym_dir / "board.jsonl"), "SYMLINK_FORBIDDEN", "gVisor raced lstat")
++
+ 
+ if __name__ == "__main__":
+     unittest.main()
+diff --git i/tests/test_v21_claim_witness.py w/tests/test_v21_claim_witness.py
+index bac167e..005f2a5 100644
+--- i/tests/test_v21_claim_witness.py
++++ w/tests/test_v21_claim_witness.py
+@@ -1397,6 +1397,46 @@ class TestCertificateAndCLI(unittest.TestCase):
+             with patch.object(cwc, "compute_blind_spot_tomography", side_effect=fn):
+                 _expect_error("SELF_TEST_FAILED", cwc.build_certificate)
+ 
++    def test_gvisor_nofollow_dir_symlink_bypass_blocked(self) -> None:
++        with tempfile.TemporaryDirectory(prefix="cwc_gvisor_") as td:
++            root = Path(os.path.realpath(td))
++            real_dir = root / "real_dir"
++            real_dir.mkdir()
++            good_f = real_dir / "cert.json"
++            good_f.write_bytes(cwc.canonical_json_bytes(cwc.build_certificate()) + b"\n")
++            sym_dir = root / "sym_dir"
++            sym_dir.symlink_to(real_dir)
++            sym_f = root / "sym.json"
++            sym_f.symlink_to(good_f)
++
++            orig_open = os.open
++            orig_lstat = os.lstat
++
++            def _gvisor_open(p: object, flags: int, mode: int = 0o777, *, dir_fd: int | None = None) -> int:
++                stripped = flags & ~getattr(os, "O_NOFOLLOW", 0)
++                if dir_fd is None:
++                    return orig_open(p, stripped, mode)  # type: ignore[arg-type]
++                return orig_open(p, stripped, mode, dir_fd=dir_fd)  # type: ignore[arg-type]
++
++            class _StaleStat:
++                def __init__(self, base: os.stat_result, ino_delta: int = 0) -> None:
++                    self.st_mode = base.st_mode
++                    self.st_dev = base.st_dev
++                    self.st_ino = base.st_ino + ino_delta
++                    self.st_nlink = base.st_nlink
++
++            real_dir_st = orig_lstat(real_dir)
++            with patch.object(cwc.os, "open", side_effect=_gvisor_open):
++                _expect_error("SYMLINK_ANCESTOR_FORBIDDEN", cwc.read_strict_utf8_file, sym_dir / "cert.json")
++                _expect_error("SYMLINK_ANCESTOR_FORBIDDEN", cwc.require_no_symlink_path, sym_dir / "cert.json")
++                _expect_error("SYMLINK_FORBIDDEN", cwc.read_strict_utf8_file, sym_f)
++                with patch.object(
++                    cwc.os,
++                    "lstat",
++                    side_effect=lambda p, dir_fd=None: _StaleStat(real_dir_st, ino_delta=55) if p == "sym_dir" else orig_lstat(p, dir_fd=dir_fd),
++                ):
++                    _expect_error("SYMLINK_ANCESTOR_FORBIDDEN", cwc.read_strict_utf8_file, sym_dir / "cert.json")
++
+ 
+ if __name__ == "__main__":
+     unittest.main()
+diff --git i/tests/test_v21_magnetic_field.py w/tests/test_v21_magnetic_field.py
+index 9c7c22b..d49f374 100644
+--- i/tests/test_v21_magnetic_field.py
++++ w/tests/test_v21_magnetic_field.py
+@@ -888,6 +888,54 @@ class TestPrePushGateAndCLI(unittest.TestCase):
+             self.assertEqual(swap_errs, [])
+             self.assertEqual(leaks, 0)
+ 
++    def test_gvisor_nofollow_dir_symlink_bypass_blocked(self) -> None:
++        with tempfile.TemporaryDirectory(prefix="mf_gvisor_") as td:
++            root = Path(os.path.realpath(td))
++            real_dir = root / "real_dir"
++            real_dir.mkdir()
++            good_f = real_dir / "bundle.json"
++            good_f.write_bytes(b'{"a":1}\n')
++            sym_dir = root / "sym_dir"
++            sym_dir.symlink_to(real_dir)
++            sym_f = root / "sym.json"
++            sym_f.symlink_to(good_f)
++
++            orig_open = os.open
++            orig_lstat = os.lstat
++
++            def _gvisor_open(p: object, flags: int, mode: int = 0o777, *, dir_fd: int | None = None) -> int:
++                stripped = flags & ~getattr(os, "O_NOFOLLOW", 0)
++                if dir_fd is None:
++                    return orig_open(p, stripped, mode)  # type: ignore[arg-type]
++                return orig_open(p, stripped, mode, dir_fd=dir_fd)  # type: ignore[arg-type]
++
++            class _StaleStat:
++                def __init__(self, base: os.stat_result, ino_delta: int = 0) -> None:
++                    self.st_mode = base.st_mode
++                    self.st_dev = base.st_dev
++                    self.st_ino = base.st_ino + ino_delta
++                    self.st_nlink = base.st_nlink
++
++            real_dir_st = orig_lstat(real_dir)
++            with mock.patch.object(mf.os, "open", side_effect=_gvisor_open):
++                with self.assertRaises(mf.MagneticFieldError) as cm:
++                    mf._read_strict_utf8_file(sym_dir / "bundle.json")
++                self.assertEqual(cm.exception.code, "SYMLINK_ANCESTOR_FORBIDDEN")
++                with self.assertRaises(mf.MagneticFieldError) as cm:
++                    mf.require_no_symlink_path(sym_dir / "bundle.json")
++                self.assertEqual(cm.exception.code, "SYMLINK_ANCESTOR_FORBIDDEN")
++                with self.assertRaises(mf.MagneticFieldError) as cm:
++                    mf._read_strict_utf8_file(sym_f)
++                self.assertEqual(cm.exception.code, "SYMLINK_FORBIDDEN")
++                with mock.patch.object(
++                    mf.os,
++                    "lstat",
++                    side_effect=lambda p, dir_fd=None: _StaleStat(real_dir_st, ino_delta=77) if p == "sym_dir" else orig_lstat(p, dir_fd=dir_fd),
++                ):
++                    with self.assertRaises(mf.MagneticFieldError) as cm:
++                        mf._read_strict_utf8_file(sym_dir / "bundle.json")
++                    self.assertEqual(cm.exception.code, "SYMLINK_ANCESTOR_FORBIDDEN")
++
+ 
+ if __name__ == "__main__":
+     unittest.main(verbosity=2)
+diff --git i/tests/test_v21_zone_b_fuzzer.py w/tests/test_v21_zone_b_fuzzer.py
+index 368223f..2e0b204 100644
+--- i/tests/test_v21_zone_b_fuzzer.py
++++ w/tests/test_v21_zone_b_fuzzer.py
+@@ -1601,6 +1601,84 @@ class TestFuzzerEnginesAndFoils(unittest.TestCase):
+             self.assertEqual(rep_noisy["baseline_rc"], 0)
+             self.assertIn("ResourceWarning", rep_noisy["baseline_traceback_tail"])
+ 
++    def test_gvisor_nofollow_dir_symlink_bypass_blocked(self) -> None:
++        """Simulated gVisor VFS (O_DIRECTORY|O_NOFOLLOW silently follows symlink dir) + TOCTOU fstat parity."""
++        with tempfile.TemporaryDirectory(prefix="zb_gvisor_", dir=mod._resolved_temp_root()) as td:
++            root = Path(td)
++            real_dir = root / "real_dir"
++            real_dir.mkdir()
++            good_f = real_dir / "good.json"
++            good_f.write_bytes(mod.canonical_json_bytes(self.ref_cert) + b"\n")
++            sym_dir = root / "sym_dir"
++            sym_dir.symlink_to(real_dir)
++            sym_f = root / "sym_f.json"
++            sym_f.symlink_to(good_f)
++
++            orig_open = os.open
++            orig_lstat = os.lstat
++
++            def _gvisor_open(p: object, flags: int, mode: int = 0o777, *, dir_fd: int | None = None) -> int:
++                stripped = flags & ~getattr(os, "O_NOFOLLOW", 0)
++                if dir_fd is None:
++                    return orig_open(p, stripped, mode)  # type: ignore[arg-type]
++                return orig_open(p, stripped, mode, dir_fd=dir_fd)  # type: ignore[arg-type]
++
++            class _StaleStat:
++                def __init__(self, base: os.stat_result, ino_delta: int = 0, dev_delta: int = 0) -> None:
++                    self.st_mode = base.st_mode
++                    self.st_dev = base.st_dev + dev_delta
++                    self.st_ino = base.st_ino + ino_delta
++                    self.st_nlink = base.st_nlink
++
++            real_dir_st = orig_lstat(real_dir)
++            real_f_st = orig_lstat(good_f)
++
++            with mock.patch.object(mod.os, "open", side_effect=_gvisor_open):
++                # Stage 1: lstat pre-check catches sym_dir and sym_f even when O_NOFOLLOW is ignored
++                with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                    mod.require_no_symlink_path(sym_dir / "good.json")
++                self.assertEqual(ctx.exception.code, "SYMLINK_ANCESTOR_FORBIDDEN")
++                with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                    mod.reference_check_file(sym_dir / "good.json")
++                self.assertEqual(ctx.exception.code, "SYMLINK_ANCESTOR_FORBIDDEN")
++                with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                    mod._atomic_write_bytes_0600(sym_dir / "out.json", b"{}\n")
++                self.assertEqual(ctx.exception.code, "SYMLINK_ANCESTOR_FORBIDDEN")
++                with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                    mod.reference_check_file(sym_f)
++                self.assertEqual(ctx.exception.code, "SYMLINK_FORBIDDEN")
++
++                orig_cwd = os.getcwd()
++                try:
++                    os.chdir(real_dir)
++                    with mock.patch.dict(os.environ, {"PWD": str(sym_dir)}):
++                        with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                            mod.reference_check_file(Path("good.json"))
++                        self.assertEqual(ctx.exception.code, "SYMLINK_ANCESTOR_FORBIDDEN")
++                finally:
++                    os.chdir(orig_cwd)
++
++                # Stage 2: raced lstat returning stale S_ISDIR/S_ISREG stat still caught by fstat (st_dev, st_ino)
++                def _raced_lstat_dir(p: object, *, dir_fd: int | None = None) -> object:
++                    if p == "sym_dir":
++                        return _StaleStat(real_dir_st, ino_delta=999)
++                    return orig_lstat(p, dir_fd=dir_fd)  # type: ignore[arg-type]
++
++                with mock.patch.object(mod.os, "lstat", side_effect=_raced_lstat_dir):
++                    with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                        mod.reference_check_file(sym_dir / "good.json")
++                    self.assertEqual(ctx.exception.code, "SYMLINK_ANCESTOR_FORBIDDEN")
++
++                def _raced_lstat_leaf(p: object, *, dir_fd: int | None = None) -> object:
++                    if p == "sym_f.json":
++                        return _StaleStat(real_f_st, dev_delta=1)
++                    return orig_lstat(p, dir_fd=dir_fd)  # type: ignore[arg-type]
++
++                with mock.patch.object(mod.os, "lstat", side_effect=_raced_lstat_leaf):
++                    with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                        mod.reference_check_file(sym_f)
++                    self.assertEqual(ctx.exception.code, "SYMLINK_FORBIDDEN")
++
+ 
+ if __name__ == "__main__":
+     unittest.main()

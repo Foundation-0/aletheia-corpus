@@ -1,6 +1,6 @@
 /- Independent arithmetic certificate. Lean 4.35.0, only Init.
    No analytic input, and no assertions about an actual zero set. -/
-namespace StrikeB
+namespace MultiplicityArithmetic
 
 def low (m : Nat) := if m ≤ 2 then m else 0
 
@@ -75,9 +75,9 @@ theorem residualZero (j u v : Int) :
     270*u * (10*(j+1)*(j+3) + 80*j*(j+1) + 36*(j+2)*(j+3)) =
     8640 * (60*(v-u)*(j+2)*(j+3) - 5*u*((j+1)*(j+3)-2*(j+3)-3)) := by
   grind
-end StrikeB
-#print axioms StrikeB.benchmark
-#print axioms StrikeB.squareIdentity
-#print axioms StrikeB.normalEquations
-#print axioms StrikeB.strict
-#print axioms StrikeB.residualZero
+end MultiplicityArithmetic
+#print axioms MultiplicityArithmetic.benchmark
+#print axioms MultiplicityArithmetic.squareIdentity
+#print axioms MultiplicityArithmetic.normalEquations
+#print axioms MultiplicityArithmetic.strict
+#print axioms MultiplicityArithmetic.residualZero

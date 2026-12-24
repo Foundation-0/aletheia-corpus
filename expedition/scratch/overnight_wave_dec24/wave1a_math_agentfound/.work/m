@@ -1,0 +1,653 @@
+Achieving Order-Optimal Matrix Completion via Nuclear Norm Minimization
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+1.1 Contributions and Proof Ideas
+1.2 Related Work
+Convex nuclear norm minimization.
+Nonconvex factorization and noisy completion.
+Paper organization.
+2 Problem Setup and Main Results
+2.1 Observation Model and Incoherence
+2.2 Exact Recovery Guarantee
+2.3 Examples and Sharpness
+3 Proof Overview and Certificate Construction
+3.1 The Main Difficulty
+3.2 Dual Certificate Conditions
+3.3 A Distinct-Label U-Statistic Certificate
+3.4 Independent Batches and Moment Selection
+4 Moment Bounds and Exact Recovery
+4.1 A Scale-Adapted Residual Norm
+4.2 The Single-Batch Moment Bound
+4.3 Backward Conditional Iteration
+4.4 Completion of the Recovery Proof
+5 Proof of the Single-Batch Bound
+5.1 Rosenthal Inequality and Centering
+5.2 The Terminal Schatten-Norm Estimate
+5.3 Row, Column, and Entrywise Estimates
+Row and column lengths.
+Individual entries.
+5.4 Combining the Estimates
+6 Discussion
+acknowledgments-disclosure-of-funding
+A Sampling Model Transfers
+B Minimum-Rank Completion over Finite Fields
+B.1 Motivation and Relation to Real Incoherence
+B.2 Support Condition and Main Theorem
+B.3 Distributed Bases and Witness Counting
+B.4 Recovery Guarantee
+B.5 Sharpness
+References
+License: CC BY 4.0
+arXiv:2612.05894v1 [cs.IT] 03 Dec 2026
+Hao Yan, Yuhang Cao, Yao Tong, Qiaosheng Zhang, Chaochao Lu, Xia Hu, and Bowen Zhou
+Achieving Order-Optimal Matrix Completion via Nuclear Norm Minimization
+Hao Yan
+Yuhang Cao
+Yao Tong
+Qiaosheng Zhang
+Affiliation: Chaochao Lu
+Xia Hu
+Bowen Zhou
+Affiliation: Shanghai Artificial Intelligence Laboratory
+Affiliation: {yanhao, caoyuhang1, tongyao, zhangqiaosheng, luchaochao, huxia, zbw}@pjlab.org.cn
+Abstract
+Low-rank matrix completion seeks to recover an unknown n\times n matrix M of rank r from a small random sample of its entries. Exact recovery is impossible in general unless the singular spaces of M are spread out across coordinates, as measured by the coherence \mu of its row and column spaces. For nuclear norm minimization, the standard convex relaxation, the sharpest previous guarantees under standard incoherence alone required O(\mu nr\log n\log(2\mu r)) observations, leaving a logarithmic gap above the \Omega(\mu nr\log n) information-theoretic lower bound in the sparse regime whenever the rank grows with the dimension. We close this gap by showing that this convex program recovers any fixed matrix M exactly with high probability from O(\mu nr\log n) observations under the same incoherence condition, across the full range \mu r\leq n and with no condition on the nonzero singular values. Our proof constructs a full-sample dual certificate as a truncated sum of distinct-label U-statistics, represents each degree-k component via an auxiliary random permutation into k disjoint batches from the same sample, and pairs the resulting batch size with a moment order inversely proportional to k. As a complementary result, we show that the same order of random observations uniquely identifies a fixed rank-r matrix among all matrices of rank at most r over any finite field, under a field-free analogue of incoherence and with constants independent of the field size and characteristic. The argument is purely algebraic and extends to arbitrary fields.
+††heading: 27 2026 1–References 12/26  26-0000††shortheadings: Order-Optimal Matrix Completion via Nuclear Norm Minimization / Yan et al.††firstpage: 1
+keywords
+low-rank matrix completion, nuclear norm minimization, incoherence, dual certificate
+1 Introduction
+Matrix completion asks how to reconstruct an unknown n\times n matrix M of low rank r\ll n after observing only a small random subset of its entries. Low-rank structure arises naturally when high-dimensional observations are governed by a small number of latent factors, as in collaborative filtering and recommendation systems (Srebro et al., 2005), structure-from-motion under occlusion in computer vision (Cai et al., 2010, Sec. 1.1), sensor network localization from partial distances, and factor estimation (Candès and Recht, 2009; Candès and Tao, 2010). Without structural assumptions on M, filling in missing entries is ill-posed, whereas a rank-r matrix lies on a determinantal variety of dimension 2nr-r^{2} and thus requires at least 2nr-r^{2} scalar observations to determine a generic instance without additional structural priors. A fundamental theoretical question is how many randomly observed entries suffice to recover M exactly through a tractable optimization procedure.
+In principle, M is uniquely determined whenever it is the sole solution to \min_{X}\operatorname{rank}(X) subject to agreement on the observed entries. Because combinatorial rank minimization is NP-hard in general, the standard convex relaxation replaces \operatorname{rank}(X) by the nuclear (or trace) norm \|X\|_{*}=\sum_{i}\sigma_{i}(X), its convex envelope on the spectral-norm unit ball \{X\in\mathbb{R}^{n\times n}:\|X\|_{\mathrm{op}}\leq 1\} (Fazel et al., 2001; Fazel, 2002), leading to the semidefinite program
+\min_{X\in\mathbb{R}^{n\times n}}\|X\|_{*}\quad\text{subject to}\quad X_{ij}=M_{ij}\ \text{at all observed positions},
+(1)
+which can be approximated via Frobenius-regularized formulations solved by scalable first-order singular-value thresholding algorithms (Cai et al., 2010). Under uniform random sampling, recovery also requires that the singular spaces of M not concentrate on a few coordinates (such as M=e_{1}e_{1}^{\top}), formalized by bounding the row- and column-space coherence by \mu (defined in Sec. 2.1). Even then, an additional logarithmic factor pushes the required sample size strictly above 2nr-r^{2} (Candès and Tao, 2010, Sec. 2): for a flat rank-one matrix M=uv^{\top} with |u_{i}|=|v_{j}|=1/\sqrt{n}, roughly n\log n draws are needed merely to observe at least one entry in every row and resolve coordinate signs, while at higher rank r a singular direction supported on n/(\mu r) coordinates creates the same ambiguity on a smaller set of informative entries, raising the sample requirement on such block-localized instances to order \mu nr\log n in the sparse regime.
+This raises a concrete question for convex relaxation: under standard subspace incoherence \mu alone, how many random observations does nuclear norm minimization (1) require when the rank r is allowed to grow with n? As emphasized by Candès and Tao (2010, Sec. 1.4), there is a priori little reason to expect convex relaxation of an NP-hard objective to succeed near this \mu nr\log n threshold. Prior analyses under standard incoherence alone established exact recovery from O(\mu nr\log^{2}n) observations (Chen, 2015, Thm. 1) and subsequently from O(\mu nr\log n\log(2\mu r)) observations (Ding and Chen, 2020, Thm. 2). When \mu r=O(1), the bound of Ding and Chen (2020) already reduces to O(\mu nr\log n), whereas when the rank grows polynomially as r\asymp n^{\alpha} (0<\alpha<1) the extra factor \log(2\mu r) reverts to order \log n, leaving a logarithmic gap above the \Omega(\mu nr\log n) lower bound in the sparse regime. The present paper closes this gap, showing that (1) achieves order-optimal O(\mu nr\log n) exact recovery under standard incoherence alone.
+Specifically, we prove that under standard row- and column-space incoherence alone, nuclear norm minimization (1) recovers any fixed rank-r target matrix M\in\mathbb{R}^{n\times n} uniquely with high probability from O(\mu nr\log n) random observations across the full range \mu r\leq n, with no condition on the nonzero singular values. Our proof constructs a full-sample dual certificate as a truncated sum of distinct-label U-statistics and pairs an auxiliary k-batch representation at each degree k with a moment order inversely proportional to k. The precise hypotheses and main results are stated in Section 2.
+1.1 Contributions and Proof Ideas
+Our main results and proof techniques for matrix completion divide into three parts:
+(i)
+Order-optimal exact recovery under standard incoherence. Theorem 1 shows that for every fixed rank-r matrix M\in\mathbb{R}^{n\times n} with row- and column-space coherence bounded by \mu, nuclear norm minimization (1) recovers M uniquely with probability at least 1-n^{-3} from m\geq C\mu nr\log(2n) random observations across \mu r\leq n, independently of the nonzero singular values (Rem. 2). When \ell=n/(\mu r) is an integer with \mu r\leq n, a matching two-point lower bound on localized block matrices (Prop. 3) shows that \Omega(\mu nr\log n) observations are necessary in the sparse regime \mu r\log n=o(n).
+(ii)
+Distinct-label U-statistic certificate and batch-moment pairing. Rather than advancing across iterations via a single sequence of stagewise independent sampling operators as in golfing (Gross, 2011; Recht, 2011; Chen, 2015) or expanding powers of a single full-sample operator via combinatorial path counting (Candès and Tao, 2010), we construct a full-sample dual certificate as a truncated sum of ordered distinct-label U-statistics (Prop. 6). Excluding repeated sample labels avoids factor-to-factor label collisions while preserving exact full-sample telescoping on the tangent space. At each fixed degree k separately, an auxiliary random permutation represents the degree-k term as a conditional expectation over k disjoint batches of size b_{k}=\lfloor m/k\rfloor drawn from the same sample. Pairing this batch size with the inverse-degree moment schedule s_{k}\asymp(\log n)/k of Candès and Tao (2010, Sec. 3.6 and Cor. 3.5) and iterating a single-batch noncommutative Rosenthal inequality (Junge and Zeng, 2013) in a normalized row, column, and entrywise \ell_{s_{k}} norm (extending the row/column Euclidean norm perspective of Chen (2015)) yields uniform contraction across degrees without introducing a \log(2\mu r) factor.
+(iii)
+Minimum-rank identifiability over finite and general fields. Motivated by the trace inequality (2), which links real subspace incoherence to coordinate support sizes, we introduce a support-scale parameter \mu_{\mathrm{alg}} that depends only on the dimensions and coordinate supports of subspaces of the row and column spaces, and hence is meaningful over any field (with \mu_{\mathrm{alg}}\leq\mu over \mathbb{R}). Theorem B.1 shows that over any finite field \mathbb{F}_{q}, m=O(\mu_{\mathrm{alg}}nr\log(n/\delta)) random observations uniquely identify a fixed rank-r target among all matrices of rank at most r with probability at least 1-\delta, with constants independent of both q and \operatorname{char}(\mathbb{F}_{q}). Proposition B.7 shows that \Omega(\mu_{\mathrm{alg}}nr\log n) observations are necessary on block-diagonal instances. The proof is purely algebraic, combining coordinate peeling with a polynomial zero-pattern bound (Rónyai et al., 2001), and extends verbatim to arbitrary fields, including \mathbb{R} (Rem. B.6). All proofs for this part are deferred to Appendix B.
+1.2 Related Work
+Convex nuclear norm minimization.
+Studied for collaborative filtering in Srebro et al. (2005) and closely analogous to \ell_{1} minimization in compressed sensing (Candès et al., 2006), nuclear norm minimization was proved to achieve exact low-rank recovery for Gaussian linear measurements (Recht et al., 2010) and for entrywise matrix completion (Candès and Recht, 2009). Table 1 summarizes the main entrywise recovery guarantees for (1) alongside our minimum-rank identifiability bounds over finite and general fields. Candès and Recht (2009, Thm. 1.3) initiated the dual-certificate analysis of (1), decoupling low-degree chaos sums via de la Peña and Montgomery-Smith (1995) to obtain O(\max\{\mu_{1}^{2},\mu^{1/2}\mu_{1},\mu n^{1/4}\}nr\log n) recovery under standard subspace coherence \mu and joint coherence \mu_{1} (sharpening to O(\mu n^{6/5}r\log n) when r\leq\mu^{-1}n^{1/5}). Candès and Tao (2010, Thm. 1.2) replaced the polynomial factor in n by polylogarithms, establishing O(\mu_{\mathrm{str}}^{2}nr\log^{6}n) recovery via combinatorial path counting under strong incoherence. Gross (2011) then introduced the iterative golfing scheme, which Recht (2011, Thm. 2 and Prop. 3) combined with operator Bernstein inequalities (Tropp, 2012) and a reduction from uniform sampling without replacement to independent sampling with replacement to obtain O(\max\{\mu,\mu_{1}^{2}\}nr\log^{2}n). Because \mu_{1}^{2} can equal r even when \mu=1 on block-diagonal matrices (Chen, 2015, Sec. II), Chen (2015, Thm. 1) removed \mu_{1} to prove O(\mu nr\log^{2}n) recovery under standard incoherence alone, and Ding and Chen (2020, Thm. 2) refined this bound to O(\mu nr\log n\log(2\mu r)) via leave-one-out decoupling.
+Reference
+Incoherence
+Sample size (order)
+Candès and Recht (2009)
+\mu,\ \mu_{1}
+\max\{\mu_{1}^{2},\mu^{1/2}\mu_{1},\mu n^{1/4}\}nr\log n
+Candès and Tao (2010)
+Strong (\mu,\ \mu_{\mathrm{str}})
+\mu_{\mathrm{str}}^{2}nr\log^{6}n
+Recht (2011)
+\mu,\ \mu_{1}
+\max\{\mu,\mu_{1}^{2}\}\,nr\log^{2}n
+Chen (2015)
+Standard \mu
+\mu nr\log^{2}n
+Ding and Chen (2020)
+Standard \mu
+\mu nr\log n\log(2\mu r)
+Theorem 1
+Standard \mu
+\mu nr\log n
+Theorem B.1, Remark B.6
+\mu_{\mathrm{alg}} (min-rank)
+\mu_{\mathrm{alg}}nr\log n
+Table 1: Exact recovery guarantees for (1) on n\times n matrices of rank r over \mathbb{R}, alongside minimum-rank identifiability (\operatorname{rank}X\leq r) over \mathbb{F}_{q} and general fields F (Thm. B.1, Rem. B.6), under standard uniform or Bernoulli random sampling (reporting n^{2}p for Bernoulli(p)). Here \mu, \mu_{1}:=(n/\sqrt{r})\|UV^{\top}\|_{\ell_{\infty}}, \mu_{\mathrm{str}} (Candès and Tao, 2010), and \mu_{\mathrm{alg}}:=n/(rL) (\leq\mu on \mathbb{R}, Sec. B.2) denote standard, joint, strong, and support coherence.
+Nonconvex factorization and noisy completion.
+A parallel algorithmic literature studies spectral initialization and nonconvex low-rank methods, including trimmed SVD with Grassmannian optimization (Keshavan et al., 2010a; Keshavan et al., 2010b), alternating minimization (Jain et al., 2013), low-rank Burer–Monteiro factorization (Burer and Monteiro, 2003; Sun and Luo, 2016), benign nonconvex landscape guarantees for positive semidefinite matrix completion (Ge et al., 2016), and preconditioned ScaledGD, analyzed for matrix completion via its incoherence-projected variant ScaledPGD (Tong et al., 2021, Alg. 3 and Thm. 8). Factorized methods store only n\times r factors and thus enjoy lower per-iteration memory and arithmetic cost than full-matrix semidefinite programming when n is large and the target rank r is given as input. In the classical recovery guarantees above (Keshavan et al., 2010a; Jain et al., 2013; Sun and Luo, 2016; Tong et al., 2021), sample-complexity bounds scale polynomially with the condition number \kappa=\sigma_{1}/\sigma_{r} (even when preconditioning removes \kappa from local iteration complexity, as in Tong et al. (2021)), and the alternating-minimization guarantee of Jain et al. (2013, Thm. 2.5) additionally depends logarithmically on the target accuracy \varepsilon rather than giving fixed-sample exact recovery. More recently, a preprint of Cai et al. (2026, Thms. 3.1 and 3.2) states near-optimal bounds O(\mu nr\log n\log(n\kappa)) and O(\mu nr\log n\log(2\mu r\kappa)) for Riemannian gradient descent and Gauss–Newton initialized via a dedicated multiscale residual procedure, in which \kappa enters only logarithmically. Statistical guarantees for noisy matrix completion via restricted strong convexity, nuclear-norm penalization, and primal–dual leave-one-out arguments are developed in (Candès and Plan, 2010; Koltchinskii et al., 2011; Negahban and Wainwright, 2012; Chen et al., 2020) (see Sec. 6). When graph side information is available, information-theoretically optimal sample complexities for completing block-structured matrices with social and item similarity graphs, together with an efficient algorithm attaining them, are established in Zhang et al. (2021); Zhang et al. (2022).
+Paper organization.
+Section 2 introduces our observation models and subspace incoherence condition, states Theorem 1, and analyzes model matrix ensembles together with the two-point lower bound. Section 3 explains the main probabilistic difficulty, records the dual-certificate conditions, constructs our distinct-label U-statistic certificate with its auxiliary batch representation, and motivates the choice of batch sizes and moment orders. Section 4 defines the scale-adapted residual norm L_{s}, states the single-batch moment bound (Lemma 7), and executes the backward conditional iteration to complete the proof of Theorem 1 modulo Lemma 7. Section 5 proves Lemma 7, and Section 6 discusses theoretical implications, modeling boundaries, and open questions. Appendix A records the sampling-model transfers, and Appendix B develops minimum-rank completion over finite and general fields.
+2 Problem Setup and Main Results
+2.1 Observation Model and Incoherence
+We begin by fixing matrix notation, specifying the random observation models, and stating the standard subspace incoherence condition. Write [n]:=\{1,\ldots,n\}, take all logarithms to be natural, and denote the standard basis vectors of \mathbb{R}^{n} by e_{1},\ldots,e_{n} and the standard matrix units by E_{ij}=e_{i}e_{j}^{\top}. Matrices in \mathbb{R}^{n\times n} are equipped with the Frobenius inner product \langle X,Y\rangle:=\operatorname{tr}(X^{\top}Y) and Frobenius norm \|X\|_{F}=\langle X,X\rangle^{1/2}. We write \|X\|_{\mathrm{op}} for the spectral (operator) norm, \|X\|_{*} for the nuclear norm, and \|X\|_{S_{s}}:=(\sum_{i}\sigma_{i}(X)^{s})^{1/s} for the unnormalized Schatten-s norm at any real s\geq 1, noting that \|X\|_{\mathrm{op}}\leq\|X\|_{S_{s}}. For a nonnegative integer k, (m)_{k}:=m(m-1)\cdots(m-k+1) denotes the falling factorial with (m)_{0}:=1, and an empty product of operators is the identity. Throughout the paper, M=U\Sigma V^{\top} denotes a compact singular value decomposition of a fixed rank-r target matrix M\in\mathbb{R}^{n\times n}, so that U,V\in\mathbb{R}^{n\times r} have orthonormal columns, \Sigma=\operatorname{diag}(\sigma_{1},\ldots,\sigma_{r}) with \sigma_{1}\geq\cdots\geq\sigma_{r}>0, P=UU^{\top} and Q=VV^{\top} project orthogonally onto \operatorname{col}M and \operatorname{row}M, and S=UV^{\top} denotes the polar factor.
+We consider three standard random observation models on [n]^{2}: (a) uniform sampling with replacement, which draws an ordered tuple \boldsymbol{\omega}=(\omega_{1},\ldots,\omega_{m}) of m independent positions uniformly from [n]^{2}, (b) uniform sampling without replacement, which draws a subset \Omega\subset[n]^{2} of m distinct positions uniformly among all \binom{n^{2}}{m} subsets, and (c) independent Bernoulli(p) sampling, which reveals each entry (i,j)\in[n]^{2} independently with probability p\in[0,1]. In all three models, the equality constraint in (1) enforces X_{ij}=M_{ij} at every revealed position (repeated draws of the same position in the with-replacement model impose the same linear constraint).
+Some hypothesis excluding concentration of M on a few coordinates is necessary under uniform sampling: if M=e_{1}e_{1}^{\top} has a single nonzero entry, random sampling misses that entry with high probability unless \Omega(n^{2}) positions are observed. Following Candès and Recht (2009), we measure how spread out an r-dimensional subspace L\subset\mathbb{R}^{n} is relative to the coordinate basis by its coherence
+\mu(L)=\frac{n}{r}\max_{i\in[n]}\|P_{L}e_{i}\|_{2}^{2},
+where P_{L} denotes the orthogonal projector onto L. Our parameter \mu is an upper bound on both \mu(\operatorname{col}M) and \mu(\operatorname{row}M) (denoted by \mu_{0} in Candès and Tao (2010)). Only the diagonal leverage scores P_{ii}=\|U^{\top}e_{i}\|_{2}^{2} and Q_{jj}=\|V^{\top}e_{j}\|_{2}^{2} enter this definition, with no additional off-diagonal bound on P or Q and no additional entrywise constraint on S=UV^{\top} beyond those implied by Cauchy–Schwarz. Observe also that if L\subset\mathbb{R}^{n} is an r-dimensional subspace obeying \max_{i}(P_{L})_{ii}\leq\mu r/n, then P_{D}\preceq P_{L} for every nonzero subspace D\leq L, so taking traces yields
+\dim D=\operatorname{tr}P_{D}=\sum_{i\in\operatorname{supp}D}(P_{D})_{ii}\leq\frac{\mu r}{n}|\operatorname{supp}D|,
+(2)
+where \operatorname{supp}D=\{i\in[n]:v_{i}\neq 0\text{ for some }v\in D\}. Because the outer inequality |\operatorname{supp}D|/\dim D\geq n/(\mu r) involves only dimensions and coordinate supports, it carries over directly to vector spaces over arbitrary fields and motivates the support-scale condition studied in Appendix B.
+2.2 Exact Recovery Guarantee
+Under standard subspace incoherence alone, nuclear norm minimization (1) achieves exact recovery across the full range \mu r\leq n as follows.
+Theorem 1 (Exact matrix completion under standard incoherence).
+Let n\geq 2 and let M=U\Sigma V^{\top}\in\mathbb{R}^{n\times n} be fixed, with positive rank r and compact singular value decomposition as above. Suppose that M obeys
+\max_{i}\|U^{\top}e_{i}\|_{2}^{2},\quad\max_{j}\|V^{\top}e_{j}\|_{2}^{2}\ \leq a=\mu r/n,\qquad r/n\leq a\leq 1.
+There is a positive numerical constant C such that, if m\geq C\mu nr\log(2n) positions are sampled independently and uniformly with replacement from [n]^{2}, then with probability at least 1-n^{-3}, M is the unique optimal solution to the nuclear norm minimization program (1). Write m_{0}=\lceil C\mu nr\log(2n)\rceil. The same conclusion holds for uniform sampling without replacement whenever m\geq\min\{m_{0},n^{2}\}, and under independent Bernoulli(p) sampling whenever p\geq\min\{1,C^{\prime}\mu r\log(2n)/n\} for an absolute constant C^{\prime}.
+Remark 2 (Scope and interpretation of Theorem 1).
+Two features of Theorem 1 deserve emphasis. First, the guarantee is nonasymptotic and holds for each deterministic target matrix M fixed prior to sampling (with probability taken solely over the random observation locations), while allowing r and \mu to vary arbitrarily with n subject to \mu r\leq n. Second, neither the program (1) nor the sample-size condition involves the nonzero singular values \sigma_{1},\ldots,\sigma_{r} or the condition number \kappa:=\sigma_{1}/\sigma_{r}. Geometrically, this independence from \Sigma reflects the fact that the subdifferential \partial\|M\|_{*} depends on M solely through its polar factor S=UV^{\top} (Sec. 3.2), and formulating (1) requires no tuning parameters or prior knowledge of r and \mu (though the numerical conditioning of iterative solvers can still depend on \Sigma).
+2.3 Examples and Sharpness
+To illustrate what Theorem 1 yields as r grows with n and to clarify why its sample-size scaling is sharp on localized subspaces, we examine two matrix ensembles—one generic, one block-localized (compare Candès and Recht (2009, Sec. 1.2) and Candès and Tao (2010, Sec. 1.5)). First, in the random orthogonal model, where the column and row spaces of M are independent uniformly distributed r-planes in \mathbb{R}^{n} (with arbitrary deterministic singular values \sigma_{1},\ldots,\sigma_{r}), spherical concentration implies that with high probability \mu=O(1) throughout the growing-rank regime r\gtrsim\log n, whereas \mu\asymp\log n with high probability when r is bounded. Theorem 1 therefore gives exact recovery from m=O(nr\log n) samples with high probability once r\gtrsim\log n.
+Second, to examine localized singular spaces, suppose \ell=n/(\mu r) is a positive integer (so r\ell=n/\mu\leq n), choose r pairwise disjoint coordinate blocks B_{1},\ldots,B_{r}\subset[n] of size \ell, and let U=V\in\mathbb{R}^{n\times r} take the normalized block indicators \ell^{-1/2}\mathbf{1}_{B_{j}} as columns. Every matrix M=U\Sigma V^{\top} has rank r and coherence \mu. This construction is closely related to the positive-semidefinite block-diagonal example of Chen (2015, Sec. II), which was introduced to show that standard subspace coherence can remain O(1) while bounds involving joint coherence scale quadratically in r. Indeed, on the constant-coherence (\mu=1) partition n=r\ell, the polar factor S=UU^{\top} is block-diagonal with nonzero entries 1/\ell=r/n, so the joint coherence parameter \mu_{1}:=(n/\sqrt{r})\|UV^{\top}\|_{\ell_{\infty}} equals \sqrt{r}, or \mu_{1}^{2}=r (and multiplying the disjoint block columns of U and V by arbitrary signs leaves |S_{ij}| and hence \mu_{1} unchanged). Beyond motivating our residual-norm normalizers in Section 4, the same block construction yields a matching two-point lower bound at polynomial confidence.
+Proposition 3 (Two-point lower bound at polynomial confidence).
+Let n\geq 2, let p\in[0,1), and suppose \ell=n/(\mu r) is a positive integer with r\ell\leq n. There exist two fixed rank-r matrices M_{+},M_{-}\in\mathbb{R}^{n\times n}, each satisfying the coherence hypothesis of Theorem 1 with parameter \mu, such that under independent Bernoulli(p) sampling every estimator \widehat{M} (possibly randomized) obeys
+\max_{\sigma\in\{+,-\}}\mathbb{P}_{M_{\sigma}}(\widehat{M}\neq M_{\sigma})\geq(1-p)^{\ell}/2.
+In particular, achieving worst-case error probability at most n^{-3} on \{M_{+},M_{-}\} requires -\log(1-p)\geq(\mu r/n)(3\log n-\log 2), and hence expected sample size n^{2}p=\Omega(\mu nr\log n) throughout the sparse regime \mu r\log n=o(n).
+Proof.
+With U=V constructed from r disjoint blocks of size \ell as above, set M_{+}=UV^{\top} and M_{-}=D_{0}UV^{\top}, where D_{0} is diagonal with -1 on one active row and +1 elsewhere. Left multiplication by D_{0} preserves column orthonormality and row Euclidean norms, so M_{+} and M_{-} both have rank r and singular-space coherences equal to \mu. The two matrices differ in precisely the \ell nonzero entries of that active row, all of which are missed under Bernoulli(p) sampling with probability (1-p)^{\ell}.
+Couple the two experiments using a common observation mask and common internal randomness for \widehat{M}: on the event that all \ell differing entries are missed, the observed data under M_{+} and M_{-} coincide, so \widehat{M} produces identical outputs and must err on at least one of the two targets. Summing the two error probabilities and taking their maximum gives (1-p)^{\ell}/2. Setting x:=(\mu r/n)(3\log n-\log 2), the bound (1-p)^{\ell}/2\leq n^{-3} rearranges to -\log(1-p)\geq x. When \mu r\log n=o(n), we have x=o(1) and p\geq 1-e^{-x}=x(1+o(1)), giving n^{2}p=\Omega(\mu nr\log n).
+∎
+Thus the O(\mu nr\log n) sample size in Theorem 1 is order-optimal on this block family in the sparse regime \mu r\log n=o(n).
+3 Proof Overview and Certificate Construction
+3.1 The Main Difficulty
+Because uniform sampling without replacement and independent Bernoulli sampling follow from uniform sampling with replacement by standard coupling and Binomial tail bounds (proved in Lemma A.1 of Appendix A), we focus throughout Sections 3–5 on an ordered sample \boldsymbol{\omega}=(\omega_{1},\ldots,\omega_{m}) of m\geq C\mu nr\log(2n) positions drawn independently and uniformly with replacement from [n]^{2}.
+To certify that M=U\Sigma V^{\top} is the unique minimizer of (1), convex duality asks for a matrix Y supported on the observed entries whose projection onto the tangent space T at M equals the polar factor S=UV^{\top} and whose normal projection onto T^{\perp} has spectral norm strictly below 1. Driving the tangent residual from S down to an inverse-polynomial tolerance requires iterating a centered residual-correction operator across K\asymp\log n steps, and the central probabilistic difficulty lies in reconciling full-sample efficiency with statistical independence across those steps:
+•
+Reusing the full sample at every step. Forming a truncated Neumann series directly from the single full-sample empirical operator \overline{R} (Candès and Tao, 2010) retains all m observations in every factor, at the price of repeated-sample collisions across factors of (I_{T}-\mathcal{P}_{T}\overline{R}|_{T})^{k} that couple the random operators and must be untangled through combinatorial path expansions.
+•
+Stagewise independent golfing. Standard entrywise golfing analyses (Gross, 2011; Recht, 2011; Chen, 2015) instead advance the tangent residual through a sequence of K\asymp\log n stagewise independent sampling operators (such as equal-size sample batches in Recht (2011) or independent, possibly overlapping Bernoulli submasks in Chen (2015), with adaptive batch sizes also considered in Gross (2011)). In these analyses, each stage typically receives on the order of m/K observations—even for the degree-1 and low-degree components—and enforcing high-probability contraction stage by stage introduces an extra logarithmic factor in the resulting bound (reduced from \log n to \log(2\mu r) via leave-one-out decoupling in Ding and Chen (2020), where this factor persists when \mu r grows polynomially with n).
+Our proof resolves this tension in four steps, structured so that once a single-batch moment estimate (Lemma 7) is granted, the recovery guarantee closes immediately:
+1.
+Section 3.2 shows via deterministic least-squares absorption (Lemma 4) and a matrix Chernoff bound on T (Lemma 5) that it suffices to construct an approximate certificate Y^{(0)} with tangent residual W_{K} obeying (5).
+2.
+Section 3.3 defines Y^{(0)}=\sum_{k=1}^{K}Y_{k} as a sum of ordered distinct-label U-statistics over the full sample \boldsymbol{\omega}, eliminating repeated-label collisions while preserving exact telescoping \mathcal{P}_{T}Y^{(0)}=S-W_{K}, and represents each degree-k term via an auxiliary random permutation as a conditional expectation over k disjoint batches of size b_{k}=\lfloor m/k\rfloor (Prop. 6).
+3.
+Section 3.4 explains why pairing batch size b_{k}=\lfloor m/k\rfloor with moment order s_{k}=4K/k cancels the degree k simultaneously in the per-batch contraction ratio and in the Markov tail exponent.
+4.
+Section 4 introduces a scale-adapted tangent residual norm L_{s}, states the single-batch moment contraction in that norm (Lemma 7, proved in Sec. 5), and iterates conditional expectations backwards across the k batches to establish (5) and Theorem 1.
+3.2 Dual Certificate Conditions
+We first record the sufficient optimality conditions for (1) following the classical duality framework (Candès and Recht, 2009; Candès and Tao, 2010). Write P=UU^{\top},\ Q=VV^{\top},\ S=UV^{\top}. The tangent space at M is
+T=\{UX^{\top}+YV^{\top}:X,Y\in\mathbb{R}^{n\times r}\}.
+A matrix Z belongs to T^{\perp} precisely when U^{\top}Z=0 and ZV=0, so the orthogonal projection \mathcal{P}_{T^{\perp}} onto T^{\perp} and its complement \mathcal{P}_{T}=I-\mathcal{P}_{T^{\perp}} take the explicit forms
+\mathcal{P}_{T^{\perp}}Z=(I-P)Z(I-Q),\qquad\mathcal{P}_{T}Z=PZ+ZQ-PZQ.
+(3)
+In particular S\in T, and \|\mathcal{P}_{T^{\perp}}Z\|_{\mathrm{op}}\leq\|Z\|_{\mathrm{op}} by the two-sided factorization. Associated to the t-th uniform draw \omega_{t}\in[n]^{2}, define the unbiased single-sample operator R_{t}Z=n^{2}\langle E_{\omega_{t}},Z\rangle E_{\omega_{t}}, which satisfies \mathbb{E}R_{t}Z=\sum_{ij}\langle E_{ij},Z\rangle E_{ij}=Z by Frobenius orthonormality of \{E_{ij}\}. Set \overline{R}=m^{-1}\sum_{t=1}^{m}R_{t} for the full-sample empirical operator and A=\mathcal{P}_{T}\overline{R}|_{T}:T\to T for its compression to the tangent space.
+Rather than constructing an exact dual certificate directly, it suffices—once A is well-conditioned on T—to construct an approximate certificate whose tangent residual is polynomially small and absorb that residual via a deterministic least-squares correction.
+Lemma 4 (Approximate dual certificate implies unique recovery).
+Suppose n\geq 2 and the sample \boldsymbol{\omega} satisfies \lambda_{\min}(A)\geq 1/2. If there exist a matrix Y^{(0)} supported on \{\omega_{1},\ldots,\omega_{m}\} and a residual W\in T obeying
+\mathcal{P}_{T}Y^{(0)}=S-W,\qquad\|\mathcal{P}_{T^{\perp}}Y^{(0)}\|_{\mathrm{op}}\leq\frac{1}{3},\qquad\|W\|_{F}\leq\frac{1}{8}n^{-3},
+then M is the unique optimal solution to the convex program (1).
+Proof.
+Define Z=A^{-1}W\in T and set Y=Y^{(0)}+\overline{R}Z. Both Y^{(0)} and \overline{R}Z vanish outside the observed positions, \mathcal{P}_{T}Y=S-W+AZ=S, and \|Z\|_{F}\leq 2\|W\|_{F}. Writing N_{ij}\leq m for the multiplicity of (i,j) in \boldsymbol{\omega}, we have (\overline{R}Z)_{ij}=n^{2}N_{ij}Z_{ij}/m, which we bound crudely by
+\|\mathcal{P}_{T^{\perp}}\overline{R}Z\|_{\mathrm{op}}\leq\|\overline{R}Z\|_{F}\leq n^{2}\|Z\|_{F}\leq 2n^{2}(n^{-3}/8)=1/(4n).
+Thus \|\mathcal{P}_{T^{\perp}}Y\|_{\mathrm{op}}\leq 1/3+1/(4n)<1 for n\geq 2. Notice that on the assumed event this least-squares correction is purely deterministic, so any statistical dependence between A and W causes no difficulty.
+Now let H\in\mathbb{R}^{n\times n} be any feasible perturbation for (1). Since H vanishes at every observed position, \langle Y,H\rangle=0. Let F be the polar factor supported on the nonzero singular spaces of \mathcal{P}_{T^{\perp}}H (taking F=0 if \mathcal{P}_{T^{\perp}}H=0). By (3), the left and right singular spaces of F are orthogonal to those of U and V, so F\in T^{\perp}, \|F\|_{\mathrm{op}}\leq 1, \langle F,\mathcal{P}_{T^{\perp}}H\rangle=\|\mathcal{P}_{T^{\perp}}H\|_{*}, and \|S+F\|_{\mathrm{op}}\leq 1. By nuclear/spectral norm duality together with \langle S,M\rangle=\operatorname{tr}\Sigma=\|M\|_{*} and \langle F,M\rangle=0,
+\displaystyle\|M+H\|_{*}
+\displaystyle\geq\langle S+F,M+H\rangle
+\displaystyle=\|M\|_{*}+\langle S,\mathcal{P}_{T}H\rangle+\|\mathcal{P}_{T^{\perp}}H\|_{*}
+\displaystyle=\|M\|_{*}-\langle\mathcal{P}_{T^{\perp}}Y,\mathcal{P}_{T^{\perp}}H\rangle+\|\mathcal{P}_{T^{\perp}}H\|_{*}
+\displaystyle\geq\|M\|_{*}+(1-\|\mathcal{P}_{T^{\perp}}Y\|_{\mathrm{op}})\|\mathcal{P}_{T^{\perp}}H\|_{*},
+where the third line uses 0=\langle Y,H\rangle=\langle S,\mathcal{P}_{T}H\rangle+\langle\mathcal{P}_{T^{\perp}}Y,\mathcal{P}_{T^{\perp}}H\rangle. Because \|\mathcal{P}_{T^{\perp}}Y\|_{\mathrm{op}}<1, we have \|M+H\|_{*}>\|M\|_{*} whenever \mathcal{P}_{T^{\perp}}H\neq 0. Conversely, if \mathcal{P}_{T^{\perp}}H=0, then H\in T, and vanishing on the observed positions implies \overline{R}H=0 and hence AH=0, forcing H=0 by invertibility of A.
+∎
+Checking the conditioning hypothesis \lambda_{\min}(A)\geq 1/2 requires only a direct application of the matrix Chernoff bound.
+Lemma 5 (Conditioning of the tangent sampling operator).
+Under the hypotheses of Theorem 1 with C\geq 96, the tangent operator A=\mathcal{P}_{T}\overline{R}|_{T} obeys \mathbb{P}\{\lambda_{\min}(A)\leq 1/2\}\leq\frac{1}{4}n^{-3}.
+Proof.
+Writing v_{ij}=\mathcal{P}_{T}E_{ij}, orthogonality gives \langle E_{ij},Z\rangle=\langle v_{ij},Z\rangle for every Z\in T, so we may represent A on the Frobenius Hilbert space T as the sum of independent positive semidefinite rank-one operators
+A=\frac{n^{2}}{m}\sum_{t=1}^{m}v_{\omega_{t}}\otimes v_{\omega_{t}},\qquad(v\otimes v)Z=\langle v,Z\rangle v,
+with \mathbb{E}A=I_{T}. By orthogonal projection and (3),
+\|v_{ij}\|_{F}^{2}=\langle E_{ij},\mathcal{P}_{T}E_{ij}\rangle=P_{ii}+Q_{jj}-P_{ii}Q_{jj}\leq 2a.
+Since v\otimes v has operator norm \|v\|_{F}^{2}, each summand of A is bounded in spectral norm by \nu I_{T} with \nu:=2n^{2}a/m. Applying the matrix Chernoff lower tail of Tropp (2012, Cor. 5.2 and Rem. 5.3) at half the mean minimum eigenvalue and using n^{2}a=\mu nr\geq n together with C\geq 96 gives
+\mathbb{P}\{\lambda_{\min}(A)\leq 1/2\}\leq(\dim T)e^{-1/(8\nu)}\leq n^{2}e^{-m/(16n^{2}a)}\leq n^{2}(2n)^{-6}\leq n^{-3}/4,
+(4)
+completing the proof.
+∎
+Combining Lemma 4 and Lemma 5 via the union bound shows that, to establish the with-replacement recovery guarantee of Theorem 1 with failure probability at most \frac{1}{2}n^{-3}, it suffices to exhibit an observation-supported matrix Y^{(0)} and a tangent residual W_{K}\in T satisfying
+\mathcal{P}_{T}Y^{(0)}=S-W_{K},\qquad\|\mathcal{P}_{T^{\perp}}Y^{(0)}\|_{\mathrm{op}}\leq\frac{1}{3},\qquad\|W_{K}\|_{F}\leq\frac{1}{8}n^{-3}
+(5)
+simultaneously with probability at least 1-\frac{1}{4}n^{-3}. We next construct Y^{(0)} so that the first identity in (5) holds deterministically while each degree component admits an independent-batch representation.
+3.3 A Distinct-Label U-Statistic Certificate
+To motivate our formula for Y^{(0)}, view the tangent condition \mathcal{P}_{T}Y^{(0)}\approx S as a successive residual-correction process on T: replacing any tangent element Z\in T by its single-sample approximation R_{t}Z places it on the observed entry \omega_{t}, while leaving a tangent-space discrepancy B_{t}Z, where B_{t}:=I_{T}-\mathcal{P}_{T}R_{t}|_{T} is a centered linear operator on T. Iterating this step across ordered tuples of distinct sample indices produces a family of full-sample U-statistics. Specifically, set W_{0}=S, and for 1\leq k\leq m define
+\displaystyle W_{k}
+\displaystyle=\frac{1}{(m)_{k}}\sum_{t_{1},\ldots,t_{k}\ \mathrm{distinct}}B_{t_{1}}\cdots B_{t_{k}}S,
+\displaystyle Y_{k}
+\displaystyle=\frac{1}{(m)_{k}}\sum_{t_{1},\ldots,t_{k}\ \mathrm{distinct}}R_{t_{1}}B_{t_{2}}\cdots B_{t_{k}}S.
+(6)
+For example, at the first two degrees (6) reads Y_{1}=m^{-1}\sum_{t=1}^{m}R_{t}S and Y_{2}=[m(m-1)]^{-1}\sum_{u\neq v}R_{u}B_{v}S. Note that (6) forbids only repeated sample labels t_{1},\ldots,t_{k}\in[m], whereas the sampled positions \omega_{t_{1}},\ldots,\omega_{t_{k}}\in[n]^{2} remain mutually independent draws and are free to coincide.
+On the one hand, because every Y_{k} is defined symmetrically over the same full sample \boldsymbol{\omega}, the tangent projections \mathcal{P}_{T}Y_{k} telescope identically across degrees without sample splitting. On the other hand, fixing a single degree k\leq m and setting b=\lfloor m/k\rfloor, we may draw an auxiliary uniform permutation \pi of [m] independently of \boldsymbol{\omega}, partition the first kb elements of \pi into k disjoint ordered batches I_{1},\ldots,I_{k} of size b, and form the batch operators
+\overline{R}_{j}=b^{-1}\sum_{t\in I_{j}}R_{t},\quad D_{j}=\overline{R}_{j}-I,\quad\overline{B}_{j}=b^{-1}\sum_{t\in I_{j}}B_{t}=-\mathcal{P}_{T}D_{j}|_{T}.
+The following proposition records both the exact telescoping of (6) and its conditional representation as a product of independent batch averages.
+Proposition 6 (Telescoping and batch representation).
+For every 1\leq k\leq m, the matrix Y_{k} is supported on \{\omega_{1},\ldots,\omega_{m}\} and obeys
+\mathcal{P}_{T}Y_{k}=W_{k-1}-W_{k}.
+(7)
+In particular, for any truncation 1\leq K\leq m, the sum Y^{(0)}:=\sum_{k=1}^{K}Y_{k} satisfies \mathcal{P}_{T}Y^{(0)}=S-W_{K}. Furthermore, with b=\lfloor m/k\rfloor\geq 1 and disjoint batches I_{1},\ldots,I_{k} generated by an independent uniform permutation \pi of [m], we have the exact identities
+\displaystyle W_{k}
+\displaystyle=\mathbb{E}_{\pi}[\overline{B}_{1}\cdots\overline{B}_{k}S\mid\boldsymbol{\omega}],
+\displaystyle\mathcal{P}_{T^{\perp}}Y_{k}
+\displaystyle=\mathbb{E}_{\pi}[\mathcal{P}_{T^{\perp}}D_{1}\overline{B}_{2}\cdots\overline{B}_{k}S\mid\boldsymbol{\omega}].
+(8)
+Consequently, for every norm N(\cdot) and every real exponent s\geq 1,
+\displaystyle\mathbb{E}_{\boldsymbol{\omega}}N(W_{k})^{s}
+\displaystyle\leq\mathbb{E}_{\pi}\!\left[\mathbb{E}_{\boldsymbol{\omega}}\big[N(\overline{B}_{1}\cdots\overline{B}_{k}S)^{s}\mid\pi\big]\right],
+\displaystyle\mathbb{E}_{\boldsymbol{\omega}}N(\mathcal{P}_{T^{\perp}}Y_{k})^{s}
+\displaystyle\leq\mathbb{E}_{\pi}\!\left[\mathbb{E}_{\boldsymbol{\omega}}\big[N(\mathcal{P}_{T^{\perp}}D_{1}\overline{B}_{2}\cdots\overline{B}_{k}S)^{s}\mid\pi\big]\right],
+(9)
+where, conditional on each fixed \pi, the k batch triples (\overline{R}_{j},D_{j},\overline{B}_{j})_{1\leq j\leq k} depend on disjoint label sets and are mutually independent.
+Proof.
+Each R_{t_{1}} outputs a scalar multiple of E_{\omega_{t_{1}}}, so Y_{k} is supported on the observed entries. To verify (7), fix any ordered (k-1)-tuple (t_{2},\ldots,t_{k}) of distinct labels and put Z=B_{t_{2}}\cdots B_{t_{k}}S\in T. Since Z\in T, we have \mathcal{P}_{T}R_{t_{1}}Z=Z-B_{t_{1}}Z. As t_{1} ranges over the m-k+1 labels outside \{t_{2},\ldots,t_{k}\}, the term Z occurs m-k+1 times with weight (m-k+1)/(m)_{k}=1/(m)_{k-1}, while -B_{t_{1}}Z ranges over all ordered k-tuples of distinct labels with weight 1/(m)_{k}, giving (7), and summing over 1\leq k\leq K yields \mathcal{P}_{T}Y^{(0)}=W_{0}-W_{K}=S-W_{K}.
+Next, fix any ordered k-tuple (t_{1},\ldots,t_{k}) of distinct labels. Under the uniform permutation \pi, the tuple of positions (\pi^{-1}(t_{1}),\ldots,\pi^{-1}(t_{k})) is uniform over (m)_{k} ordered choices, and because I_{1},\ldots,I_{k} are disjoint sets of size b, exactly b^{k} choices place t_{j}\in I_{j} for every 1\leq j\leq k, which gives
+\mathbb{P}_{\pi}(t_{1}\in I_{1},\ldots,t_{k}\in I_{k})=b^{k}/(m)_{k}.
+Expanding the noncommutative product \overline{B}_{1}\cdots\overline{B}_{k}S while preserving factor order assigns weight b^{-k} to each tuple (t_{1},\ldots,t_{k})\in I_{1}\times\cdots\times I_{k} (automatically composed of distinct labels), so averaging over \pi conditional on \boldsymbol{\omega} cancels b^{k} and recovers W_{k}. The second line of (8) follows identically once we note that \overline{B}_{2}\cdots\overline{B}_{k}S\in T is annihilated by \mathcal{P}_{T^{\perp}}, allowing us to replace \mathcal{P}_{T^{\perp}}\overline{R}_{1} by \mathcal{P}_{T^{\perp}}(\overline{R}_{1}-I)=\mathcal{P}_{T^{\perp}}D_{1}.
+Finally, for any norm N and real s\geq 1, convexity of Z\mapsto N(Z)^{s} together with Jensen’s inequality conditional on \boldsymbol{\omega} and Fubini’s theorem gives \mathbb{E}_{\boldsymbol{\omega}}N(\mathbb{E}_{\pi}[G\mid\boldsymbol{\omega}])^{s}\leq\mathbb{E}_{\boldsymbol{\omega},\pi}N(G)^{s}=\mathbb{E}_{\pi}[\mathbb{E}_{\boldsymbol{\omega}}[N(G)^{s}\mid\pi]], establishing (9). Fixing \pi in the inner expectation freezes the disjoint label subsets I_{1},\ldots,I_{k}, rendering their sample operators independent.
+∎
+As a concrete finite-sample check on the noncommutative operator ordering and falling-factorial weights in (6)–(8), consider n=2, U=(3,4)^{\top}/5, and V=(5,12)^{\top}/13 with the m=7 ordered draws ((1,1),(1,1),(2,2),(1,2),(1,1),(2,1),(2,2)), which simultaneously exhibit repeated observed positions, leftover sample labels when b=\lfloor 7/k\rfloor (k=2,3), and noncommuting operators B_{t}. Direct exact-arithmetic evaluation over all 7!=5040 permutations \pi confirms that both conditional batch expectations in (8) agree entrywise with (6) and that (7) holds identically for k=1,2,3.
+3.4 Independent Batches and Moment Selection
+Proposition 6 combines full-sample telescoping with step-by-step independence at each fixed degree, and its structure directly dictates our choice of moment orders in Section 4. Unlike general U-statistic decoupling inequalities (de la Peña and Montgomery-Smith, 1995, Thm. 1)—which replace a degree-k U-statistic by k independent full-size copies of the sample at the price of degree-dependent constants C_{k}—the permutation identity (8) stays within the single sample \boldsymbol{\omega} with constant 1, trading that decoupling constant for a reduced batch size b_{k}=\lfloor m/k\rfloor (density h_{k}=b_{k}/n^{2}\approx m/(kn^{2})). Because W_{k} and \mathcal{P}_{T^{\perp}}Y_{k} depend on \boldsymbol{\omega} alone, this auxiliary partition can vary freely from one degree k to the next, and reversing the order of integration in (9) restores independence across the k factors at each fixed k.
+In Candès and Tao (2010, Sec. 3.6 and Cor. 3.5), degree-k terms of a Neumann expansion were bounded at moment orders j satisfying j(k+1)\asymp\log n. Here we combine that inverse-degree moment schedule with the distinct-label batch representation (8), setting b_{k}=\lfloor m/k\rfloor and s_{k}=4K/k with K\asymp\log n. With this pairing, the degree k cancels in both the per-batch contraction ratio and the tail exponent:
+1.
+Uniform per-batch contraction. As made precise in Lemma 7, a single batch of density h_{k} contracts our residual norm in L^{s_{k}} once s_{k}a/h_{k} is small. Substituting s_{k}\asymp(\log n)/k and h_{k}\asymp m/(kn^{2}) gives
+\frac{s_{k}a}{h_{k}}\asymp\frac{((\log n)/k)\,(\mu r/n)}{m/(kn^{2})}=\frac{\mu nr\log n}{m},
+which does not depend on k: low-degree terms require higher moments (s_{k}\asymp\log n), which is compensated by each batch retaining a constant or large fraction of the m samples, whereas high-degree terms operate on smaller batches (b_{k}\asymp m/\log n) at bounded moment order (s_{k}=O(1)).
+2.
+Uniform tail exponent. Converting the outermost batch from our tangent residual norm to the Schatten norm S_{s_{k}} pays a single dimensional factor of n inside the s_{k}-th moment: \mathbb{E}\|\mathcal{P}_{T^{\perp}}Y_{k}\|_{\mathrm{op}}^{s_{k}}\leq n\rho^{ks_{k}} for a constant per-batch contraction \rho<1/4. Since ks_{k}=4K\asymp\log n is likewise independent of k, Markov’s inequality bounds \mathbb{P}\{\|\mathcal{P}_{T^{\perp}}Y_{k}\|_{\mathrm{op}}>4^{-k}\} by n(4\rho)^{4K}\ll n^{-4} across all 1\leq k\leq K.
+We now formalize the residual norm that makes this single-batch contraction hold across all s\geq 4.
+4 Moment Bounds and Exact Recovery
+This section combines the batch representation of Proposition 6 with a single-batch moment contraction to complete the proof of Theorem 1. Throughout Section 4, we temporarily assume the single-batch moment bound (Lemma 7) and defer its proof to Section 5.
+4.1 A Scale-Adapted Residual Norm
+To iterate conditional L^{s} bounds across the k batches on the right-hand side of (9), controlling the spectral norm alone is insufficient: bounding the variance and jump terms generated by the next batch operator \mathcal{P}_{T}D_{j} requires quantitative control over how mass is distributed across individual rows, columns, and entries of the current tangent residual Z\in T. In earlier golfing analyses under standard incoherence, Chen (2015) tracked the maximum row and column Euclidean norms of the residual to avoid joint coherence assumptions. In a high-moment iteration, however, tracking only the maximum row Euclidean norm would ignore how many rows are large and lose dimensional factors when converting back to Schatten norms, so we instead aggregate the row lengths, column lengths, and individual entries simultaneously in \ell_{s}.
+To motivate the exact normalizers, test these three quantities on the polar factor S=UU^{\top} of the block-diagonal growing-rank model from Section 2.3 with n=r\ell, \mu=1, and a=1/\ell: each of the n rows and columns of S has \ell nonzero entries of size a and Euclidean norm \sqrt{\ell a^{2}}=\sqrt{a}, giving \ell_{s} row- and column-length norms n^{1/s}\sqrt{a}, while the n\ell nonzero entries satisfy (\sum_{ij}|S_{ij}|^{s})^{1/s}=(n\ell a^{s})^{1/s}=n^{1/s}a^{1-1/s} for every rank r. Guided by this sharp example, let \operatorname{row}_{2}(Z) and \operatorname{col}_{2}(Z) denote the vectors of Euclidean row and column norms of Z, and for real s\geq 4 define
+L_{s}(Z)=\max\left\{\frac{\|\operatorname{row}_{2}(Z)\|_{\ell_{s}}}{n^{1/s}\sqrt{a}},\ \frac{\|\operatorname{col}_{2}(Z)\|_{\ell_{s}}}{n^{1/s}\sqrt{a}},\ \frac{\|Z\|_{\ell_{s}(\mathrm{entries})}}{n^{1/s}a^{1-1/s}}\right\}.
+(10)
+In our single-batch analysis (Sec. 5), the first two components of L_{s}(Z) control the row and column matrix variance sums of DZ, whereas the third component controls the entrywise jump sums.
+As our base case for the iteration, every matrix M satisfying the hypotheses of Theorem 1 has polar factor S=UV^{\top} obeying L_{s}(S)\leq 1: indeed, SS^{\top}=P and S^{\top}S=Q imply that every row and column of S has Euclidean norm at most \sqrt{a}, while
+|S_{ij}|=|\langle U^{\top}e_{i},V^{\top}e_{j}\rangle|\leq a,\qquad\sum_{ij}|S_{ij}|^{2}=\operatorname{tr}(P)=r\leq na,
+so \sum_{ij}|S_{ij}|^{s}\leq a^{s-2}\sum_{ij}|S_{ij}|^{2}\leq na^{s-1}, and dividing by the three denominators in (10) yields L_{s}(S)\leq 1 (with all three ratios equal to 1 on the block-diagonal family even as r\to\infty). We next state how a single random batch contracts L_{s}(Z) on the tangent space and maps L_{s}(Z) into the Schatten norm S_{s}.
+4.2 The Single-Batch Moment Bound
+The sole probabilistic input needed for our backward iteration is the following single-batch moment bound, proved in Section 5.
+Lemma 7 (Single-batch moment bounds).
+For b independent uniform entry observations, let D=b^{-1}\sum_{t=1}^{b}R_{t}-I and h=b/n^{2}. For every fixed matrix Z\in\mathbb{R}^{n\times n} and every real s\geq 4, both
+\big(\mathbb{E}L_{s}(\mathcal{P}_{T}DZ)^{s}\big)^{1/s}\quad\text{and}\quad n^{-1/s}\big(\mathbb{E}\|DZ\|_{S_{s}}^{s}\big)^{1/s}
+are bounded by B_{s}(h)L_{s}(Z), where, for a universal constant c,
+B_{s}(h)=c\left(\sqrt{sa/h}+s(a/h)^{1-1/s}\right).
+Remark 8 (Why the dimensional factor n^{1/s} enters only once).
+In bounding the k-fold products inside (9), we invoke the first bound of Lemma 7 at every interior batch \overline{B}_{j}=-\mathcal{P}_{T}D_{j}|_{T} and reserve the second bound for the outermost factor D_{1}, where passing to the Schatten norm S_{s} incurs a single factor of n^{1/s}. Incurring n^{1/s} in the L^{s} norm at every factor would multiply the k-fold estimate by n^{k/s}. At k=K (where s_{K}=4), offsetting an extra factor of n^{1/4} per batch would require polynomial oversampling and prevent the bound from closing at m=O(\mu nr\log n). Propagating the row, column, and entrywise \ell_{s} norms jointly inside L_{s}(\cdot) avoids this dimensional factor across all k-1 interior steps.
+4.3 Backward Conditional Iteration
+With Lemma 7 in hand, we now pair the batch sizes b_{k}=\lfloor m/k\rfloor with the moment orders s_{k}=4K/k and iterate conditional expectations backwards across the k batches to establish the approximate certificate event (5).
+Proposition 9 (Existence of the approximate dual certificate).
+Assume Lemma 7, let d\geq 1 be chosen so that c(d^{-1/2}+2d^{-3/4})\leq 1/64 where c is the universal constant in Lemma 7, and take C\geq\max\{88d,96\}. Under the hypotheses of Theorem 1 with m\geq C\mu nr\log(2n) uniform draws with replacement and K=\lceil 10\log(2n)\rceil, the truncated U-statistic sum Y^{(0)}=\sum_{k=1}^{K}Y_{k} and residual W_{K} satisfy (5) with probability at least 1-\frac{1}{4}n^{-3}.
+Proof.
+Set \rho=1/64, and for each degree 1\leq k\leq K define the parameters
+s=s_{k}=4K/k,\qquad b=\lfloor m/k\rfloor,\qquad h_{k}=b/n^{2}.
+(Notice that s_{k}\geq 4 need not be an integer, since Lemma 7 applies to all real s\geq 4.) Since n\geq 2, we have K\leq 11\log(2n) and n^{2}a=\mu nr\geq n, whence m\geq 88d\mu nr\log(2n)\geq 8dn^{2}aK\geq 2K. Using \lfloor x\rfloor\geq x/2 for x\geq 2, we obtain
+h_{k}\geq\frac{m}{2kn^{2}}\geq\frac{4daK}{k}=das.
+Substituting a/h_{k}\leq(ds)^{-1} into B_{s}(h_{k}) and using s\geq 4 together with s^{1/s}\leq 2 gives the uniform contraction
+B_{s}(h_{k})\leq c\{d^{-1/2}+s^{1/s}d^{-1+1/s}\}\leq c(d^{-1/2}+2d^{-3/4})\leq\rho.
+Now fix the permutation \pi in Proposition 6 and work backwards through its batches: put Z_{k+1}=S and Z_{j}=\overline{B}_{j}Z_{j+1} for j=k,\ldots,1. Each Z_{j+1} lies in T and is measurable with respect to \mathcal{F}_{j+1}=\sigma(\pi,\{\omega_{t}:t\in I_{j+1}\cup\cdots\cup I_{k}\}) (taking \mathcal{F}_{k+1}=\sigma(\pi)). Conditional on \mathcal{F}_{j+1}, Z_{j+1} is fixed while batch I_{j} is fresh, so the first estimate of Lemma 7 gives
+\mathbb{E}[L_{s}(Z_{j})^{s}\mid\mathcal{F}_{j+1}]\leq\rho^{s}L_{s}(Z_{j+1})^{s}.
+Iterating from j=k down to 1 and using L_{s}(S)\leq 1 yields \mathbb{E}[L_{s}(Z_{j})^{s}\mid\pi]\leq\rho^{(k-j+1)s}. At the outermost factor of \mathcal{P}_{T^{\perp}}Y_{k}, we use \|\mathcal{P}_{T^{\perp}}D_{1}Z_{2}\|_{\mathrm{op}}\leq\|D_{1}Z_{2}\|_{S_{s}} and apply the second estimate of Lemma 7 conditional on (Z_{2},\pi) (with Z_{2}=S when k=1) to find
+\mathbb{E}[\|\mathcal{P}_{T^{\perp}}D_{1}Z_{2}\|_{\mathrm{op}}^{s}\mid Z_{2},\pi]\leq n\rho^{s}L_{s}(Z_{2})^{s}.
+Taking expectations over Z_{2} and \pi and invoking (9) transfers both bounds back to the full-sample U-statistics:
+\mathbb{E}L_{s}(W_{k})^{s}\leq\rho^{ks},\qquad\mathbb{E}\|\mathcal{P}_{T^{\perp}}Y_{k}\|_{\mathrm{op}}^{s}\leq n\rho^{ks}.
+(11)
+By Markov’s inequality, (11), and the identity ks_{k}=4K, we obtain for every 1\leq k\leq K
+\mathbb{P}\{\|\mathcal{P}_{T^{\perp}}Y_{k}\|_{\mathrm{op}}>4^{-k}\}\leq 4^{ks_{k}}\mathbb{E}\|\mathcal{P}_{T^{\perp}}Y_{k}\|_{\mathrm{op}}^{s_{k}}\leq n(4\rho)^{4K}.
+(12)
+Meanwhile, for any matrix Z, Hölder’s inequality across its n row norms gives
+\|Z\|_{F}=\|\operatorname{row}_{2}(Z)\|_{\ell_{2}}\leq n^{1/2-1/s}\|\operatorname{row}_{2}(Z)\|_{\ell_{s}}\leq\sqrt{na}\,L_{s}(Z),
+so at k=K (where s_{K}=4) Markov’s inequality and (11) give
+\mathbb{P}\{\|W_{K}\|_{F}>n^{-3}/8\}\leq(8n^{3}\sqrt{na})^{4}\rho^{4K}\leq 2^{12}n^{14}64^{-4K}.
+Since n\geq 2, one readily checks K\leq 11n, 40\log 16>100, and 40\log 64>160. Summing (12) over 1\leq k\leq K therefore contributes at most 11n^{2}(2n)^{-100}\leq n^{-3}/8, while the residual tail contributes at most 2^{12}n^{14}(2n)^{-160}\leq n^{-3}/8. By the union bound (requiring no independence across degrees), with probability at least 1-\frac{1}{4}n^{-3} we simultaneously have \|W_{K}\|_{F}\leq n^{-3}/8 and \|\mathcal{P}_{T^{\perp}}Y^{(0)}\|_{\mathrm{op}}\leq\sum_{k=1}^{K}4^{-k}\leq 1/3, while \mathcal{P}_{T}Y^{(0)}=S-W_{K} holds deterministically by Proposition 6.
+∎
+4.4 Completion of the Recovery Proof
+Combining the approximate certificate event of Proposition 9 with the duality and conditioning lemmas of Section 3.2 and the sampling-model transfers of Appendix A completes the proof of our main theorem modulo Lemma 7.
+Proof of Theorem 1 (assuming Lemma 7) Fix C\geq\max\{88d,96\} as in Proposition 9. For m\geq C\mu nr\log(2n) uniform draws with replacement, Proposition 9 and Lemma 5 ensure by the union bound that (5) and \lambda_{\min}(A)>1/2 hold simultaneously with probability at least 1-\frac{1}{2}n^{-3}, on which event Lemma 4 certifies that M is the unique solution to (1). Finally, Lemma A.1 in Appendix A transfers this 1-\frac{1}{2}n^{-3} with-replacement guarantee to uniform sampling without replacement for m\geq\min\{m_{0},n^{2}\} (with failure probability at most \frac{1}{2}n^{-3}\leq n^{-3}) and to independent Bernoulli(p) sampling with C^{\prime}=4C (with failure probability at most n^{-3}).
+5 Proof of the Single-Batch Bound
+We now establish Lemma 7. Fix a real exponent s\geq 4, a deterministic matrix Z\in\mathbb{R}^{n\times n}, and a fresh batch of b independent uniform observations \omega_{1},\ldots,\omega_{b}\in[n]^{2}, and introduce the shorthand
+R(Z)=\|\operatorname{row}_{2}(Z)\|_{\ell_{s}},\qquad C(Z)=\|\operatorname{col}_{2}(Z)\|_{\ell_{s}},\qquad J(Z)=\Big(\sum_{ij}|Z_{ij}|^{s}\Big)^{1/s}.
+Put d_{R}=n^{1/s}\sqrt{a}, d_{J}=n^{1/s}a^{1-1/s}, and L=L_{s}(Z), so that R(Z),C(Z)\leq d_{R}L and J(Z)\leq d_{J}L. For a random scalar H, write [H]_{s}=(\mathbb{E}|H|^{s})^{1/s}. Throughout this section, c denotes an absolute positive constant that may change from line to line, and we track the target contraction factor
+\beta=\sqrt{sa/h}+s(a/h)^{1-1/s},\qquad h=b/n^{2}.
+5.1 Rosenthal Inequality and Centering
+This subsection sets up the rectangular noncommutative Rosenthal inequality and its vector specialization in uncentered form, providing the moment tools used across Sections 5.2 and 5.3. Our starting point is Junge and Zeng (2013, Thm. 0.4, (0.7)), which gives, for independent centered rectangular random matrices H_{1},\ldots,H_{b},
+\displaystyle\big[\|\textstyle\sum_{t}H_{t}\|_{S_{s}}\big]_{s}
+\displaystyle\leq c\sqrt{s}\left\{\left\|\left(\textstyle\sum_{t}\mathbb{E}H_{t}H_{t}^{\top}\right)^{1/2}\right\|_{S_{s}}+\left\|\left(\textstyle\sum_{t}\mathbb{E}H_{t}^{\top}H_{t}\right)^{1/2}\right\|_{S_{s}}\right\}
+\displaystyle\quad+cs\Big(\textstyle\sum_{t}\mathbb{E}\|H_{t}\|_{S_{s}}^{s}\Big)^{1/s}.
+To deduce this rectangular version from the self-adjoint statement, embed each H_{t} into the self-adjoint dilation \left(\begin{smallmatrix}0&H_{t}\\
+H_{t}^{\top}&0\end{smallmatrix}\right), whose square has diagonal blocks H_{t}H_{t}^{\top} and H_{t}^{\top}H_{t} and whose Schatten S_{s} norm to the s-th power equals 2\|H_{t}\|_{S_{s}}^{s}. Moreover, the conditional expectation in Junge and Zeng (2013) integrates out the scalar sample randomness while preserving the deterministic matrix algebra. Subalgebras generated by disjoint sets of sample labels are independent over that deterministic algebra because, for matrix-valued functions F,G depending on disjoint coordinate sets, classical independence factors every summand of \mathbb{E}(FG)_{ij}=\sum_{\ell}\mathbb{E}(F_{i\ell}G_{\ell j}). Rescaling from normalized to unnormalized trace multiplies both sides by the same dimensional factor, so the displayed bound holds for all real s\geq 4 with an absolute constant c.
+To avoid computing centered covariances explicitly, observe that for any uncentered random matrix G and H=G-\mathbb{E}G,
+\mathbb{E}HH^{\top}=\mathbb{E}GG^{\top}-(\mathbb{E}G)(\mathbb{E}G)^{\top}\preceq\mathbb{E}GG^{\top},\qquad[\|H\|_{S_{s}}]_{s}\leq 2[\|G\|_{S_{s}}]_{s},
+together with the transposed relation \mathbb{E}H^{\top}H\preceq\mathbb{E}G^{\top}G. Weyl monotonicity of eigenvalues on the positive semidefinite cone therefore allows us to replace \mathbb{E}H_{t}H_{t}^{\top} and \mathbb{E}H_{t}^{\top}H_{t} by \mathbb{E}G_{t}G_{t}^{\top} and \mathbb{E}G_{t}^{\top}G_{t} inside both variance terms, while the triangle and Jensen inequalities absorb centering into a factor of 2 in the jump term.
+When bounding individual rows, columns, and entries of projected matrices in Section 5.3, we apply the vector specialization of this estimate. Given deterministic Euclidean vectors w_{uv}, set G_{t}=h^{-1}w_{\omega_{t}} and view each vector as a single-column matrix: its S_{s} norm coincides with its Euclidean norm, one of the two variance terms reduces to a scalar, and the other obeys \|M_{0}^{1/2}\|_{S_{s}}\leq(\operatorname{tr}M_{0})^{1/2} for M_{0}\succeq 0 since s\geq 2. Since \sum_{t}\mathbb{E}\|G_{t}\|_{2}^{q}=h^{1-q}\sum_{uv}\|w_{uv}\|_{2}^{q} for q=2,s, the preceding centering bounds yield
+\Big[\Big\|\sum_{t}(G_{t}-\mathbb{E}G_{t})\Big\|_{2}\Big]_{s}\leq c\left\{\sqrt{s/h}\Big(\sum_{uv}\|w_{uv}\|_{2}^{2}\Big)^{1/2}+sh^{-1+1/s}\Big(\sum_{uv}\|w_{uv}\|_{2}^{s}\Big)^{1/s}\right\}.
+(13)
+When (13) is applied to a given output coordinate, we call the two deterministic sums multiplying \sqrt{s/h} and sh^{-1+1/s} its variance and jump coefficients. Taking \ell_{s} norms across output coordinates commutes with expectation (\mathbb{E}\sum_{i}|H_{i}|^{s}=\sum_{i}\mathbb{E}|H_{i}|^{s}, requiring no independence across coordinates), after which Minkowski’s inequality bounds the combined output norm. The full matrix bound handles the terminal Schatten estimate in Section 5.2, while (13) handles the projected tangent components in Section 5.3.
+5.2 The Terminal Schatten-Norm Estimate
+This subsection proves the second assertion of Lemma 7, controlling n^{-1/s}[\|DZ\|_{S_{s}}]_{s} for the outermost batch D_{1} in (9). Write X=DZ=\sum_{t=1}^{b}(G_{t}-\mathbb{E}G_{t}) with uncentered increments G_{t}=h^{-1}Z_{\omega_{t}}E_{\omega_{t}}, which satisfy \sum_{t=1}^{b}\mathbb{E}G_{t}=(b/(hn^{2}))Z=Z. Using E_{ij}E_{ij}^{\top}=e_{i}e_{i}^{\top} and E_{ij}^{\top}E_{ij}=e_{j}e_{j}^{\top}, the two uncentered matrix variance sums are diagonal:
+\sum_{t}\mathbb{E}G_{t}G_{t}^{\top}=h^{-1}\sum_{i=1}^{n}\|Z_{i,:}\|_{2}^{2}\,e_{i}e_{i}^{\top},\qquad\sum_{t}\mathbb{E}G_{t}^{\top}G_{t}=h^{-1}\sum_{j=1}^{n}\|Z_{:,j}\|_{2}^{2}\,e_{j}e_{j}^{\top},
+whose square roots have Schatten S_{s} norms h^{-1/2}R(Z) and h^{-1/2}C(Z), respectively. Meanwhile, since each E_{ij} has a single nonzero singular value equal to 1, the jump sum equals \sum_{t}\mathbb{E}\|G_{t}\|_{S_{s}}^{s}=bh^{-s}n^{-2}J(Z)^{s}=h^{1-s}J(Z)^{s}. Substituting these three quantities into the centered Rosenthal bound gives
+[\|X\|_{S_{s}}]_{s}\leq c\left\{\sqrt{s/h}\,[R(Z)+C(Z)]+sh^{-1+1/s}J(Z)\right\}.
+Dividing through by n^{1/s} and using R(Z),C(Z)\leq n^{1/s}\sqrt{a}\,L and J(Z)\leq n^{1/s}a^{1-1/s}L yields n^{-1/s}[\|DZ\|_{S_{s}}]_{s}\leq c\beta L, establishing the Schatten-norm assertion of Lemma 7. We turn next to the interior tangent contraction \mathcal{P}_{T}X.
+5.3 Row, Column, and Entrywise Estimates
+This subsection decomposes \mathcal{P}_{T}X=PX+XQ-PXQ for X=DZ and bounds the row, column, and entrywise \ell_{s} norms R,C,J of each piece separately. We first record two deterministic leverage identities for P and Q. Let K_{iu}=|P_{iu}|^{2}. Symmetry and idempotence P^{2}=P give \sum_{u}K_{iu}=P_{ii}\leq a and \sum_{i}K_{iu}=P_{uu}\leq a, while Cauchy–Schwarz gives |P_{iu}|\leq\sqrt{P_{ii}P_{uu}}\leq a, so
+\sum_{i}|P_{iu}|^{s}\leq a^{s-2}\sum_{i}|P_{iu}|^{2}\leq a^{s-1}.
+(14)
+Likewise, for d=s/2\geq 2 and nonnegative scalars v_{u}\geq 0, Hölder’s inequality with weights K_{iu} followed by the row- and column-sum bounds yields
+\sum_{i}\Big(\sum_{u}K_{iu}v_{u}\Big)^{d}\leq\sum_{i}\Big(\sum_{u}K_{iu}\Big)^{d-1}\sum_{u}K_{iu}v_{u}^{d}\leq a^{d}\sum_{u}v_{u}^{d}.
+(15)
+Both (14) and (15) hold verbatim with Q in place of P.
+Row and column lengths.
+Write z_{u}=\|Z_{u,:}\|_{2}. Note that PX mixes rows of X on the left whereas XQ acts within each row on the right, so the two row estimates use coherence in complementary ways. For row i of PX (viewed as a column vector), apply (13) with w_{uv}=P_{iu}Z_{uv}e_{v}: its variance coefficient is (\sum_{u}K_{iu}z_{u}^{2})^{1/2}, whose \ell_{s} norm over i is at most \sqrt{a}\,R(Z) by (15) with v_{u}=z_{u}^{2}, while its jump norm over i obeys
+\left(\sum_{iuv}|P_{iu}|^{s}|Z_{uv}|^{s}\right)^{1/s}\leq a^{1-1/s}J(Z)
+by (14). For row i of XQ, take w_{uv}=\mathbf{1}_{\{u=i\}}Z_{iv}Qe_{v}: because \|Qe_{v}\|_{2}^{2}=Q_{vv}\leq a, the variance coefficient is bounded rowwise by \sqrt{a}\,z_{i}, and summing the s-th powers of the jump coefficients over i gives at most a^{s/2}J(Z)^{s}. Using a^{1-1/s}\leq\sqrt{a} and the normalizer relation \sqrt{a}\,d_{J}/d_{R}=a^{1-1/s}, both F=PX and F=XQ satisfy
+\frac{[R(F)]_{s}}{d_{R}}\leq c\left\{\sqrt{s/h}\,\sqrt{a}\,\frac{R(Z)}{d_{R}}+sh^{-1+1/s}\frac{\sqrt{a}\,J(Z)}{d_{R}}\right\}\leq c\beta L,
+and right multiplication by the orthogonal projector Q contracts every row Euclidean norm, giving R(PXQ)\leq R(PX). Column lengths follow by exact transposition symmetry: transposition exchanges PX and XQ with X^{\top}P and QX^{\top}, and because \omega_{t}^{\top} has the same uniform distribution as \omega_{t}, applying the row bound to Z^{\top} (which swaps (P,R) with (Q,C) while fixing J) yields [C(PX)]_{s},[C(XQ)]_{s}\leq cd_{R}\beta L, while left multiplication by P gives C(PXQ)\leq C(XQ).
+Individual entries.
+For entry (i,j) of PX, applying (13) to the scalar weight w_{uv}=\mathbf{1}_{\{v=j\}}P_{iu}Z_{uj} and summing over (i,j) bounds the variance and jump norms by
+\displaystyle\left(\sum_{ij}\Big(\sum_{u}K_{iu}|Z_{uj}|^{2}\Big)^{s/2}\right)^{1/s}
+\displaystyle\leq\sqrt{a}\,J(Z),
+\displaystyle\left(\sum_{iju}|P_{iu}|^{s}|Z_{uj}|^{s}\right)^{1/s}
+\displaystyle\leq a^{1-1/s}J(Z),
+via (15) columnwise and (14) over i. Dividing by d_{J} gives [J(PX)]_{s}/d_{J}\leq c\beta L, and transposition symmetry again gives [J(XQ)]_{s}/d_{J}\leq c\beta L.
+For the doubly projected term PXQ, rather than expanding a fresh stochastic sum, we exploit the deterministic flatness of rows in \operatorname{row}Q: any row x of PXQ satisfies x=xQ, so Cauchy–Schwarz gives |x_{j}|=|\langle x,Qe_{j}\rangle|\leq\sqrt{a}\,\|x\|_{2} and hence
+\sum_{j}|x_{j}|^{s}\leq\|x\|_{\infty}^{s-2}\|x\|_{2}^{2}\leq a^{s/2-1}\|x\|_{2}^{s}.
+(Notice that a vector constant on a single block of the model in Section 2.3 attains equality here, so this exponent of a is sharp.) Summing over all rows gives J(PXQ)\leq a^{1/2-1/s}R(PXQ), and since a^{1/2-1/s}d_{R}=d_{J} identically, our row bound implies [J(PXQ)]_{s}/d_{J}\leq[R(PX)]_{s}/d_{R}\leq c\beta L.
+5.4 Combining the Estimates
+We now assemble the row, column, and entrywise bounds from Section 5.3 into the first assertion of Lemma 7 and note its conditional application. Combining the three pieces of \mathcal{P}_{T}X=PX+XQ-PXQ via the triangle inequality for each norm R,C,J and Minkowski’s inequality in L^{s} bounds each normalized component of \mathcal{P}_{T}X by 3c\beta L. Bounding the s-th power of the maximum of three nonnegative random variables by the sum of their s-th powers gives [L_{s}(\mathcal{P}_{T}X)]_{s}\leq 3^{1/s}\cdot 3c\beta L, and absorbing numerical constants into c proves Lemma 7 for deterministic Z. Finally, whenever Z is measurable with respect to a \sigma-algebra independent of the fresh batch (as in the backward filtration \mathcal{F}_{j+1} of Prop. 9), conditioning fixes Z without altering the batch law, so both estimates of Lemma 7 hold conditionally.
+6 Discussion
+Theorem 1 shows that standard row- and column-space incoherence alone suffices for nuclear norm minimization (1) to achieve exact recovery from O(\mu nr\log n) random observations across the full range \mu r\leq n, without strong or joint coherence assumptions and without an extra \log(2\mu r) factor when r grows with n. Comparing Theorem 1 with the algebraic analysis of Appendix B also clarifies the relationship between identifiability and convex computation. By Theorem B.1 and Remark B.6 (together with (2) over \mathbb{R}), subspace coordinate spread ensures that O(\mu nr\log n) random entries identify a fixed rank-r target uniquely among all matrices of rank at most r over both \mathbb{R} and \mathbb{F}_{q}. Over \mathbb{R}, nuclear norm minimization (1) provides a tractable convex formulation whose exact-recovery sample requirement is independent of the nonzero singular values.
+Several modeling boundaries of the present analysis should be noted. Our recovery guarantee treats noiseless equality-constrained observations, homogeneous uniform or Bernoulli sampling, square matrices (although our row, column, and rectangular Rosenthal estimates treat row and column spaces symmetrically and separately), and a fixed target matrix chosen prior to sampling. In addition, while the sample-size condition in Theorem 1 does not depend on the condition number \kappa=\sigma_{1}/\sigma_{r} and formulating (1) requires no tuning parameters, solving full-matrix semidefinite programs at large n still incurs higher per-iteration memory cost than low-rank factorized methods and has numerical conditioning that can depend on the singular spectrum and target solver accuracy.
+Two concrete questions emerge for further work. First, in noisy matrix completion (Candès and Plan, 2010; Koltchinskii et al., 2011; Negahban and Wainwright, 2012; Chen et al., 2020), including settings that exploit social and item similarity graphs as side information (Zhang et al., 2021; Zhang et al., 2022), absorbing the terminal tangent residual W_{K} can no longer rely on the crude deterministic Frobenius estimate on \overline{R}A^{-1}W_{K} used in Lemma 4: an approximate dual certificate must also have controlled Frobenius norm on the observed support so that its inner product with observation noise remains commensurate with the noise level. Extending the distinct-label U-statistic certificate to noisy observations, rectangular dimensions n_{1}\times n_{2}, and non-uniform leverage-weighted sampling is a natural next step. Second, over finite fields, worst-case minimum-rank completion is NP-hard even at target rank three (Peeters, 1996), and, to our knowledge, whether polynomial-time recovery is possible under the support-scale condition and uniform or Bernoulli random observations at the O(\mu_{\mathrm{alg}}nr\log n) threshold over \mathbb{F}_{q} remains open.
+acknowledgments-disclosure-of-funding.We thank Shuyue Hu, Zhanhao Li, and Qianyi Wang for helpful discussions and support with Turing Agent (Chen et al., 2026). The accompanying formal verification code is available at https://github.com/AI45Lab/Cryptography/tree/main/matrix-completion. An AI assistant contributed to the derivation and drafting of this manuscript. No external funding is declared.
+Appendix A Sampling Model Transfers
+For completeness, we record the standard coupling and Binomial concentration arguments (compare Candès and Tao (2010, Sec. 8.1) and Recht (2011, Prop. 3)) that transfer exact recovery from uniform sampling with replacement to uniform sampling without replacement and independent Bernoulli sampling.
+Lemma A.1 (Transfer to without-replacement and Bernoulli models).
+Let N=n^{2} with n\geq 2, let a\in[r/n,1] and C\geq 96, and put m_{0}=\lceil Cn^{2}a\log(2n)\rceil. Suppose that for every m\geq m_{0}, M is the unique optimal solution to (1) with probability at least 1-\frac{1}{2}n^{-3} under m independent uniform draws with replacement. Then:
+1.
+Under uniform sampling without replacement of m\geq\min\{m_{0},N\} distinct positions, M is the unique solution to (1) with probability at least 1-\frac{1}{2}n^{-3}.
+2.
+Under independent Bernoulli(p) sampling with p\geq\min\{1,4Ca\log(2n)\}, M is the unique solution to (1) with probability at least 1-n^{-3}.
+Proof.
+For the first claim, if m_{0}>N, then m\geq\min\{m_{0},N\} forces m=N, where all entries are observed and uniqueness is trivial. If instead m_{0}\leq m\leq N, draw m independent uniform positions with replacement and form their distinct support \Omega_{0}, and conditional on \Omega_{0} adjoin m-|\Omega_{0}| positions chosen uniformly without replacement from [n]^{2}\setminus\Omega_{0} to obtain a subset \Omega\subset[n]^{2} of cardinality m. Because this two-stage procedure is invariant under all permutations of [n]^{2}, \Omega is uniformly distributed over all \binom{N}{m} subsets of size m. Moreover, revealing additional entries of M only shrinks the feasible set of (1) while keeping M feasible, so uniqueness on \Omega_{0} implies uniqueness on \Omega, transferring the 1-\frac{1}{2}n^{-3} bound.
+For the second claim, let J\sim\mathrm{Bin}(N,p) denote the cardinality of the Bernoulli sample \Omega, so that conditional on J=j, \Omega is uniform over subsets of size j. If p=1, recovery is immediate. Otherwise p<1 forces p\geq 4Ca\log(2n). Writing \lambda=Np and u=Cn^{2}a\log(2n)\geq 1, we have \lambda\geq 4u\geq 2\lceil u\rceil=2m_{0}. By the multiplicative Chernoff bound together with n^{2}a\geq n and C\geq 96,
+\mathbb{P}(J<m_{0})\leq\mathbb{P}(J\leq\lambda/2)\leq e^{-\lambda/8}\leq e^{-12n\log(2n)}\leq\tfrac{1}{2}n^{-3}.
+Conditional on every J\geq m_{0}, the first claim bounds the failure probability by \frac{1}{2}n^{-3}, and summing the two error probabilities gives at most n^{-3}.
+∎
+Appendix B Minimum-Rank Completion over Finite Fields
+B.1 Motivation and Relation to Real Incoherence
+This appendix establishes the standalone minimum-rank identifiability theorem over arbitrary finite fields previewed in Sections 1.1 and 2.1. Over \mathbb{F}_{q}, minimum-rank matrix completion arises in network information theory, where the minrank of a partial matrix characterizes the optimal scalar linear index-code length in index coding with side information (Bar-Yossef et al., 2011), and random-observation completion has also been studied via linear-algebraic algorithms over \mathbb{F}_{2} (Saunderson et al., 2016) and message-passing methods over \mathbb{F}_{q} (Soleymani et al., 2023). Conceptually, the subspace support condition developed below is related in spirit to the matroidal reconstructibility conditions of Király et al. (2015), although their framework addresses generic completion on fixed observation masks over continuous fields whereas ours constrains the row and column spaces of a fixed target matrix. Whereas computing a minimum-rank completion over \mathbb{F}_{q} is NP-hard in the worst case even at target rank three (Peeters, 1996), our goal here is purely information-theoretic: to determine how many random entries ensure that the true rank-r matrix M is the unique completion of rank at most r.
+Recall from (2) in Section 2.1 that any r-dimensional real subspace L\subset\mathbb{R}^{n} of coherence at most \mu satisfies |\operatorname{supp}D|/\dim D\geq n/(\mu r) for every nonzero subspace D\leq L. Because this ratio involves only dimensions and coordinate supports, it transfers directly to vector spaces over \mathbb{F}_{q} (and arbitrary fields) without inner products or singular values. Our proof uses only linear-algebraic coordinate deletion and polynomial zero-pattern bounds, independently of the convex duality and moment arguments in Sections 3–5. Specifically, we combine greedy coordinate peeling and distributed row/column bases with the zero-pattern bound of Rónyai et al. (2001) (Alon et al., 2020, compare) so that disagreement witnesses can be counted without enumerating elements of \mathbb{F}_{q}, yielding sample-complexity constants independent of both q and \operatorname{char}(\mathbb{F}_{q}).
+B.2 Support Condition and Main Theorem
+For a subspace D of a coordinate vector space, recall \operatorname{supp}D=\{i:v_{i}\neq 0\text{ for some }v\in D\}. Let q be a prime power, and for any nonzero subspace S\leq\mathbb{F}_{q}^{n} define its coordinate support scale
+L(S)=\min_{0\neq D\leq S}\frac{|\operatorname{supp}D|}{\dim D}.
+(B.1)
+Since coordinate restriction to \operatorname{supp}D is injective, 1\leq L(S)\leq n/\dim S (the upper bound coming from D=S). Given a matrix M\in\mathbb{F}_{q}^{n\times n} of rank r\geq 1, put
+L=\min\{L(\operatorname{row}M),L(\operatorname{col}M)\},\qquad\mu_{\mathrm{alg}}=\frac{n}{rL},
+so that \mu_{\mathrm{alg}}\leq\mu is equivalent to requiring |\operatorname{supp}D|\geq n\dim D/(\mu r) for every nonzero subspace D of \operatorname{row}M or \operatorname{col}M. Imposing this condition across subspaces of all dimensions controls how many dimensions of rank can be lost when a set of rows or columns is deleted.
+Each observation reveals a position (i,j) together with its exact entry M_{ij}. Let \Omega\subset[n]^{2} denote the set of distinct observed positions, and write N|_{\Omega}=M|_{\Omega} when N agrees with M on \Omega.
+Theorem B.1 (Fixed-target recovery over finite fields).
+Let n\geq 2, let q be a prime power, and fix M\in\mathbb{F}_{q}^{n\times n} of rank r\geq 1 with support scale L. For 0<\delta<1, set
+m_{0}=\left\lceil\frac{64n^{2}}{L}\log\frac{2n}{\delta}\right\rceil.
+If m\geq m_{0} positions are sampled independently and uniformly with replacement, then with probability at least 1-\delta,
+\{N\in\mathbb{F}_{q}^{n\times n}:\operatorname{rank}N\leq r,\ N|_{\Omega}=M|_{\Omega}\}=\{M\}.
+(B.2)
+The same conclusion holds for a uniform sample of m\geq\min\{n^{2},m_{0}\} distinct positions, as well as under independent Bernoulli(p) sampling whenever p=1 or
+-L\log(1-p)\geq 64\log(2n/\delta).
+Remark B.2.
+Because M itself is feasible and has rank r, (B.2) asserts that M is the unique minimum-rank completion consistent with the observations. Only the row and column spaces of the target M are constrained, whereas competing matrices N need not obey any support condition, and all numerical constants are independent of both q and \operatorname{char}(\mathbb{F}_{q}). At \delta=n^{-3}, using \log(2n/\delta)\leq 4\log(2n) shows that \lceil 256\mu_{\mathrm{alg}}nr\log(2n)\rceil uniform draws suffice, matching the sampling order of Theorem 1.
+B.3 Distributed Bases and Witness Counting
+We first show that the support condition implies bounded rank loss under coordinate deletion and guarantees a well-spread distribution over row and column bases. For a rectangular matrix A and index sets I,J, write A_{I,J} for the corresponding submatrix. By a row basis of A we mean a set of row indices whose rows are linearly independent and span \operatorname{row}A, and column bases are defined analogously.
+Lemma B.3 (Rank loss and distributed bases).
+Let A be an a\times c matrix of positive rank s over an arbitrary field, and suppose |\operatorname{supp}D|\geq\lambda\dim D for every D\leq\operatorname{col}A, where \lambda>0. Then deleting any set E of rows lowers the rank of A by at most |E|/\lambda. Moreover, there exists a probability distribution supported on at most a+1 row bases of A under which every row index is selected with marginal probability at most 1/\lambda. Transposition yields the analogous statement for column bases under the support condition on \operatorname{row}A.
+Proof.
+Restricting \operatorname{col}A to the complement of E surjects onto the column space of the row-deleted matrix, and its kernel has dimension equal to the rank loss and is supported entirely on E, which immediately gives the first claim.
+To establish the second claim, assign arbitrary nonnegative real weights w_{1},\ldots,w_{a} to the rows of A, and form a greedy row basis I by scanning the rows in nondecreasing order of weight and adjoining each row that increases the span. For every threshold u\geq 0, the selected basis rows of weight at most u span all rows of weight at most u, so applying the rank-loss bound to the complement of \{i:w_{i}\leq u\} yields
+|\{i\in I:w_{i}>u\}|=s-\operatorname{rank}A_{\{i:w_{i}\leq u\},[c]}\leq\lambda^{-1}|\{i:w_{i}>u\}|.
+Integrating over u\geq 0 gives \sum_{i\in I}w_{i}\leq\lambda^{-1}\sum_{i}w_{i}.
+Now let \mathcal{B}\subset\mathbb{R}^{a} denote the convex hull of the indicator vectors of all row bases of A, so that points of \mathcal{B} represent marginal inclusion-probability vectors of random row bases. We claim that \lambda^{-1}\mathbf{1}\in\mathcal{B}+\mathbb{R}^{a}_{\geq 0}. Were this false, strict hyperplane separation from the closed convex set \mathcal{B}+\mathbb{R}^{a}_{\geq 0} would supply a linear functional w\in\mathbb{R}^{a} satisfying w\cdot(\lambda^{-1}\mathbf{1})<\inf_{x\in\mathcal{B}+\mathbb{R}^{a}_{\geq 0}}w\cdot x. Presence of the nonnegative orthant forces w\in\mathbb{R}^{a}_{\geq 0}, contradicting the existence of a basis I of weight at most \lambda^{-1}\sum_{i}w_{i}. Thus some point of \mathcal{B} is bounded coordinatewise by 1/\lambda, and Carathéodory’s theorem expresses it as a convex combination of at most a+1 basis indicators.
+∎
+We next construct a small deterministic family of disagreement witnesses covering all rank-\leq r competitors N\neq M. Fix the target M throughout, and write \Delta(N)=\{(i,j):N_{ij}\neq M_{ij}\}. We call any nonempty subset of \Delta(N) a witness for N, noting that agreement with M on \Omega forces every witness for N to be disjoint from \Omega. To count witness patterns without paying for field elements, we invoke the classical polynomial zero-pattern bound of Rónyai et al. (2001, Thm. 1.1), whose short proof we include for completeness.
+Lemma B.4 (Polynomial zero patterns).
+Let f_{1},\ldots,f_{s} be polynomials of degree at most D in k variables over a field F. As z ranges over F^{k}, the support sets \{i:f_{i}(z)\neq 0\} take at most \binom{k+sD}{k} distinct values.
+Proof.
+For each realized support T, pick a point z_{T}\in F^{k} realizing T and form g_{T}=\prod_{i\in T}f_{i} (with g_{\emptyset}=1). Observe that g_{S}(z_{T})\neq 0 if and only if S\subseteq T. Ordering the realized sets by nondecreasing cardinality therefore makes the evaluation matrix (g_{S}(z_{T})) triangular with nonzero diagonal, so the polynomials g_{T} are linearly independent in the space of k-variate polynomials of degree at most sD, which has dimension \binom{k+sD}{k}.
+∎
+Proposition B.5 (Counting disagreement witnesses).
+Under the hypotheses of Theorem B.1, there exists a family \mathcal{W} of subsets of [n]^{2}, determined prior to sampling, such that every N\neq M of rank at most r admits a witness W\in\mathcal{W}. Every W\in\mathcal{W} has cardinality at least L/2, and for each integer d\geq 1,
+|\{W\in\mathcal{W}:|W|=d\}|\leq(2n)^{53d/L}.
+(B.3)
+Proof.
+Step 1: Restriction to a well-supported rectangle.
+Fix a competitor N\neq M with \operatorname{rank}N\leq r. A competitor may concentrate part of its rank on a few exceptional rows or columns, which we peel away greedily. Whenever deleting s rows or s columns lowers the current rank by k\geq 1 with s<Lk/2, perform that deletion. Because the rank drops at each step, this process terminates within r steps at some surviving rectangle K=R\times C. Write N^{\prime}=N_{R,C} and put
+b=\operatorname{rank}N^{\prime},\qquad t=|[n]\setminus R|+|[n]\setminus C|,\qquad W=\Delta(N)\cap K,\quad d=|W|.
+Summing the deletion inequalities gives t\leq L(\operatorname{rank}N-b)/2\leq L(r-b)/2. Moreover, whenever b>0, both \operatorname{row}N^{\prime} and \operatorname{col}N^{\prime} have support scale at least L/2 (otherwise a k-dimensional column or row subspace supported on s<Lk/2 coordinates would allow one further deletion, contradicting termination).
+Now draw a row basis I and a column basis J of M independently from the distributions supplied by Lemma B.3 with \lambda=L (note that both distributions depend on M alone). Factoring M=UV^{\top} with U,V of full column rank r, we see that M_{I,J}=U_{I}V_{J}^{\top} is the product of two invertible r\times r matrices and hence has rank r. Starting from M_{I,J}, deleting the indices outside K and modifying every surviving entry where N disagrees with M yields a submatrix of N^{\prime} of rank at most b. Since each deleted row/column or altered entry reduces rank by at most one, writing H=|I\setminus R|+|J\setminus C| and G=|W\cap(I\times J)| gives r-b\leq H+G. Taking expectations via \mathbb{E}H\leq t/L and \mathbb{E}G\leq d/L^{2} (by independence of I and J), and substituting t\leq L(r-b)/2, we obtain
+r-b\leq t/L+d/L^{2},\qquad d\geq\tfrac{1}{2}L^{2}(r-b),\qquad t\leq d/L.
+(B.4)
+If b<r, then L\geq 1 and (B.4) immediately give d/L\geq 1/2. If instead b=r, no deletions occurred (K=[n]^{2}). Were d<L, deleting every row containing a discrepancy would preserve \operatorname{rank}M=r by Lemma B.3, so the common rows would span \operatorname{row}M and hence (as \operatorname{rank}N\leq r) \operatorname{row}N, forcing any nonzero row of N-M to lie in \operatorname{row}M and carry at least L nonzeros—a contradiction. Thus d\geq L when b=r. Selecting one resulting witness W for each competitor N\neq M defines the family \mathcal{W}.
+Step 2: Locating nearby bases for N^{\prime}.
+Set x=d/L\geq 1/2. Choosing row and column bases of N^{\prime} from scratch would incur a combinatorial factor depending on r even when d is small, so we instead obtain bases of N^{\prime} by perturbing target bases (I,J) in at most 6x indices per side. For independent (I,J) as above, let Z count the entries of W lying in rows I plus those lying in columns J (counting intersections twice). By (B.4),
+\mathbb{E}(H+Z)\leq t/L+2d/L\leq 3x,
+so we may fix a deterministic pair (I,J) obeying H+Z\leq 3x. Passing from M_{I,J} to N_{I\cap R,J\cap C} deletes H indices and alters at most Z entries, so h=\operatorname{rank}N_{I\cap R,J\cap C}\geq r-H-Z, and an invertible h\times h minor then supplies h independent rows and h independent columns of N^{\prime} contained in I and J (taking empty sets if h=0).
+When b>0, assign each row of N^{\prime} a weight equal to the number of entries of W it contains (total weight d). Lemma B.3 applied to N^{\prime} with \lambda=L/2 furnishes a row basis of weight at most 2d/L, and weighting columns analogously furnishes a column basis of weight at most 2d/L. Extending the h minor rows and h minor columns to full bases I_{*},J_{*} of N^{\prime} from these two bases ensures
+|I_{*}\mathbin{\triangle}I|,\ |J_{*}\mathbin{\triangle}J|\leq(r-h)+(b-h)\leq 6x,
+while the union (I_{*}\times C)\cup(R\times J_{*}) meets W in at most Z+4x\leq 7x positions. (If b=0, take I_{*}=J_{*}=\emptyset, and the same bounds follow from h=0 and r\leq 3x.)
+Step 3: From basis entries to polynomial zero patterns.
+We first count the combinatorial skeletons specifying the deleted indices, the bases (I_{*},J_{*}), and the locations of disagreements along those basis rows and columns: there are at most \lfloor x\rfloor deleted indices out of 2n, at most (n+1)^{2} choices for (I,J) from the support of Lemma B.3, symmetric differences of size at most \lfloor 6x\rfloor on each side fixing (I_{*},J_{*}), and at most \lfloor 7x\rfloor changed entries in (I_{*}\times C)\cup(R\times J_{*}). Encoding a subset of size at most s from v elements as an ordered word of length \lfloor s\rfloor over v+1 symbols (padding with blanks) bounds the total number of skeletons by
+(2n+1)^{\lfloor x\rfloor}(n+1)^{2}(n+1)^{2\lfloor 6x\rfloor}(n^{2}+1)^{\lfloor 7x\rfloor}\leq(2n)^{32x},
+(B.5)
+where the four factors are bounded in base 2n with exponents 2x,4x,12x,14x (using x\geq 1/2 for the second).
+Fix one such combinatorial skeleton. Every unchanged entry in (I_{*}\times C)\cup(R\times J_{*}) agrees with M, leaving k\leq 7x altered entries that we view as indeterminates over \mathbb{F}_{q}. Naively enumerating their assignments in \mathbb{F}_{q}^{k} would incur a factor of q^{k}, making the count depend on the field size. To avoid paying this factor, we pass to polynomial zero patterns via Lemma B.4.
+Specifically, when b>0, the b\times b core B=N^{\prime}_{I_{*},J_{*}} is invertible, and expressing every column of N^{\prime} in the column basis J_{*} yields
+N^{\prime}_{ij}=N^{\prime}_{i,J_{*}}B^{-1}N^{\prime}_{I_{*},j}\qquad((i,j)\in K).
+Clearing denominators in N^{\prime}_{ij}-M_{ij} by \det B produces at most n^{2} polynomials
+f_{ij}=N^{\prime}_{i,J_{*}}\operatorname{adj}(B)N^{\prime}_{I_{*},j}-M_{ij}\det B
+in the k variables, each of degree at most (b-1)+2=b+1. At every valid assignment z of the k variables we have \det B(z)\neq 0, so the nonzero support pattern \{(i,j)\in K:f_{ij}(z)\neq 0\} is exactly W (compare the graph minrank argument of Alon et al. (2020, Lemma 2.4)). Since k\leq n^{2} and b\leq n, Lemma B.4 bounds the number of witnesses W arising from a fixed skeleton by
+\binom{k+n^{2}(b+1)}{k}\leq(2n)^{3k}\leq(2n)^{21x},
+using k+n^{2}(b+1)\leq n^{2}(n+2)\leq(2n)^{3} and \binom{a}{k}\leq a^{k} for k\geq 1 (with the trivial bound 1 at k=0, and similarly at b=0 where N^{\prime}=0 fixes W uniquely). Multiplying this pattern bound by (B.5) yields (B.3).
+∎
+B.4 Recovery Guarantee
+Combining Proposition B.5 with a union bound over witness sizes establishes Theorem B.1.
+Proof of Theorem B.1 Whenever (B.2) fails, the sample \Omega must miss at least one witness W\in\mathcal{W}. A fixed d-element set is missed by m independent uniform draws with probability (1-d/n^{2})^{m}\leq e^{-md/n^{2}}. Under without-replacement sampling, conditional on avoiding W across the first a draws, the (a+1)-st draw avoids W with probability 1-d/(n^{2}-a)\leq 1-d/n^{2}, while under Bernoulli(p) sampling the miss probability is (1-p)^{d}.
+Setting aside the trivial full-observation cases, put \rho=m/n^{2} for both uniform models and \rho=-\log(1-p) for the Bernoulli model, so that \rho L\geq 64\log(2n/\delta) by hypothesis. Taking a union bound over \mathcal{W} via Proposition B.5 bounds the failure probability by
+\sum_{\begin{subarray}{c}1\leq d\leq n^{2}\\
+d/L\geq 1/2\end{subarray}}\exp\left[-\frac{d}{L}\{\rho L-53\log(2n)\}\right].
+Since \rho L-53\log(2n)\geq 11\log(2n)+64\log(1/\delta) and d/L\geq 1/2, each summand is at most \delta/n^{2}, and summing over the at most n^{2} values of d completes the proof.
+Remark B.6 (Extension to arbitrary fields).
+Although Theorem B.1 is stated over \mathbb{F}_{q}, every step of its proof holds verbatim over an arbitrary field F. Specifically, coordinate deletion and distributed bases (Lemma B.3), invertible minors, adjugate polynomials, and the polynomial zero-pattern bound (Lemma B.4) are valid over any field F. Moreover, each disagreement witness W is a subset of the finite index grid [n]^{2}, and Lemma B.4 bounds the number of distinct nonzero support patterns as the k indeterminate basis entries range over F^{k} without requiring F to be finite, so Proposition B.5 constructs a finite witness family \mathcal{W}\subseteq 2^{[n]^{2}} satisfying (B.3) over any field F, and the union bound above carries over unchanged. In particular, for any fixed rank-r matrix M\in\mathbb{R}^{n\times n} obeying the coherence condition of Theorem 1, the trace bound (2) gives L\geq n/(\mu r) (\mu_{\mathrm{alg}}\leq\mu), whence m\geq\lceil 256\mu nr\log(2n)\rceil uniform observations (or the corresponding without-replacement and Bernoulli budgets) ensure with probability at least 1-n^{-3} that M is the unique matrix in \mathbb{R}^{n\times n} of rank at most r agreeing with M on \Omega.
+B.5 Sharpness
+The block-diagonal construction of Section 2.3 also admits a purely algebraic counterpart over any finite field (including characteristic two), replacing sign flips by additive perturbations that keep the rank at most r.
+Proposition B.7 (Block-diagonal lower bound over finite fields).
+Let \ell,r be positive integers with r\ell\leq n. Over every finite field, there exists a fixed matrix M of rank r and support scale L=\ell such that the probability that M is the unique minimum-rank completion under Bernoulli(p) sampling is at most
+\left[1-(1-p)^{\ell}\right]^{nr}.
+(B.6)
+Proof.
+Place r all-ones \ell\times\ell blocks along the diagonal on disjoint row and column index sets, and set all remaining entries to zero. The row space of M is spanned by the indicator vectors of the disjoint column blocks C_{1},\ldots,C_{r}: any k-dimensional subspace must project nontrivially onto at least k of these blocks and hence has coordinate support of size at least k\ell, with equality attained at k=1. By symmetry, L=\ell.
+For each i\in[n] and 1\leq j\leq r, the perturbation M+e_{i}\mathbf{1}_{C_{j}}^{\top} has row space contained in \operatorname{row}M—hence rank at most r—and differs from M exclusively on the \ell-element slice \{i\}\times C_{j}. Unique recovery among rank-\leq r matrices therefore requires \Omega to intersect all nr of these pairwise disjoint slices, which under Bernoulli(p) sampling occurs with probability \left[1-(1-p)^{\ell}\right]^{nr}.
+∎
+For p<1, applying 1-u\leq e^{-u} to (B.6) shows that achieving success probability at least 1-\delta requires
+-\ell\log(1-p)\geq\log\left(\frac{nr}{-\log(1-\delta)}\right).
+At \delta=n^{-3} and \ell/\log n\to\infty, this forces n^{2}p=\Omega((n^{2}/\ell)\log n), matching Theorem B.1. Under uniform sampling with replacement, avoiding even a single fixed slice \{i\}\times C_{j} has probability (1-\ell/n^{2})^{m}, so confidence 1-n^{-3} likewise requires
+m\geq\frac{3\log n}{-\log(1-\ell/n^{2})}=\Omega\!\left(\frac{n^{2}}{\ell}\log n\right).
+References
+Alon et al. (2020)
+Noga Alon, Igor Balla, Lior Gishboliner, Adva Mond, and Frank Mousset.
+The minrank of random graphs over arbitrary fields.
+Israel Journal of Mathematics, 235(1):63–77, 2020.
+Bar-Yossef et al. (2011)
+Ziv Bar-Yossef, Yitzhak Birk, T. S. Jayram, and Tomer Kol.
+Index coding with side information.
+IEEE Transactions on Information Theory, 57(3):1479–1494, 2011.
+Burer and Monteiro (2003)
+Samuel Burer and Renato D. C. Monteiro.
+A nonlinear programming algorithm for solving semidefinite programs via low-rank factorization.
+Mathematical Programming, 95(2):329–357, 2003.
+Cai et al. (2010)
+Jian-Feng Cai, Emmanuel J. Candès, and Zuowei Shen.
+A singular value thresholding algorithm for matrix completion.
+SIAM Journal on Optimization, 20(4):1956–1982, 2010.
+Cai et al. (2026)
+Jian-Feng Cai, Xiliang Lu, and Juntao You.
+Near-optimal nonconvex matrix completion.
+arXiv preprint arXiv:2609.17048v1, 2026.
+URL https://arxiv.org/abs/2609.17048v1.
+Candès and Plan (2010)
+Emmanuel J. Candès and Yaniv Plan.
+Matrix completion with noise.
+Proceedings of the IEEE, 98(6):925–936, 2010.
+Candès and Recht (2009)
+Emmanuel J. Candès and Benjamin Recht.
+Exact matrix completion via convex optimization.
+Foundations of Computational Mathematics, 9(6):717–772, 2009.
+Candès and Tao (2010)
+Emmanuel J. Candès and Terence Tao.
+The power of convex relaxation: Near-optimal matrix completion.
+IEEE Transactions on Information Theory, 56(5):2053–2080, 2010.
+Candès et al. (2006)
+Emmanuel J. Candès, Justin Romberg, and Terence Tao.
+Robust uncertainty principles: Exact signal reconstruction from highly incomplete frequency information.
+IEEE Transactions on Information Theory, 52(2):489–509, 2006.
+Chen et al. (2026)
+Yang Chen, Qianyi Wang, Ronghui Yang, Zhanhao Li, Yu Cong, Chen Zhang, Hangfan Zhang, Shao Zhang, Shuai Li, Toru Takisaka, Chao Xu, Yi Zhou, Zhihao Tang, Xiao Wang, Bo Zhang, and Shuyue Hu.
+Turing Agent: Agentic formal verification for mathematical research.
+arXiv preprint arXiv:2611.21299, 2026.
+URL https://arxiv.org/abs/2611.21299.
+Chen (2015)
+Yudong Chen.
+Incoherence-optimal matrix completion.
+IEEE Transactions on Information Theory, 61(5):2909–2923, 2015.
+Chen et al. (2020)
+Yuxin Chen, Yuejie Chi, Jianqing Fan, Cong Ma, and Yuling Yan.
+Noisy matrix completion: Understanding statistical guarantees for convex relaxation via nonconvex optimization.
+SIAM Journal on Optimization, 30(4):3098–3121, 2020.
+de la Peña and Montgomery-Smith (1995)
+Victor H. de la Peña and Stephen J. Montgomery-Smith.
+Decoupling inequalities for the tail probabilities of multivariate U-statistics.
+The Annals of Probability, 23(2):806–816, 1995.
+Ding and Chen (2020)
+Lijun Ding and Yudong Chen.
+Leave-one-out approach for matrix completion: Primal and dual analysis.
+IEEE Transactions on Information Theory, 66(11):7274–7301, 2020.
+Fazel (2002)
+Maryam Fazel.
+Matrix Rank Minimization with Applications.
+PhD thesis, Stanford University, 2002.
+Fazel et al. (2001)
+Maryam Fazel, Haitham Hindi, and Stephen P. Boyd.
+A rank minimization heuristic with application to minimum order system approximation.
+In Proceedings of the 2001 American Control Conference, volume 6, pages 4734–4739, 2001.
+Ge et al. (2016)
+Rong Ge, Jason D. Lee, and Tengyu Ma.
+Matrix completion has no spurious local minimum.
+In Advances in Neural Information Processing Systems, volume 29, 2016.
+Gross (2011)
+David Gross.
+Recovering low-rank matrices from few coefficients in any basis.
+IEEE Transactions on Information Theory, 57(3):1548–1566, 2011.
+Jain et al. (2013)
+Prateek Jain, Praneeth Netrapalli, and Sujay Sanghavi.
+Low-rank matrix completion using alternating minimization.
+In Proceedings of the Forty-Fifth Annual ACM Symposium on Theory of Computing, pages 665–674, 2013.
+Junge and Zeng (2013)
+Marius Junge and Qiang Zeng.
+Noncommutative Bennett and Rosenthal inequalities.
+The Annals of Probability, 41(6):4287–4316, 2013.
+Keshavan et al. (2010a)
+Raghunandan H. Keshavan, Andrea Montanari, and Sewoong Oh.
+Matrix completion from a few entries.
+IEEE Transactions on Information Theory, 56(6):2980–2998, 2010a.
+Keshavan et al. (2010b)
+Raghunandan H. Keshavan, Andrea Montanari, and Sewoong Oh.
+Matrix completion from noisy entries.
+Journal of Machine Learning Research, 11:2057–2078, 2010b.
+Király et al. (2015)
+Franz J. Király, Louis Theran, and Ryota Tomioka.
+The algebraic combinatorial approach for low-rank matrix completion.
+Journal of Machine Learning Research, 16:1391–1436, 2015.
+Koltchinskii et al. (2011)
+Vladimir Koltchinskii, Karim Lounici, and Alexandre B. Tsybakov.
+Nuclear-norm penalization and optimal rates for noisy low-rank matrix completion.
+The Annals of Statistics, 39(5):2302–2329, 2011.
+Negahban and Wainwright (2012)
+Sahand Negahban and Martin J. Wainwright.
+Restricted strong convexity and weighted matrix completion: Optimal bounds with noise.
+Journal of Machine Learning Research, 13:1665–1697, 2012.
+Peeters (1996)
+René Peeters.
+Orthogonal representations over finite fields and the chromatic number of graphs.
+Combinatorica, 16(3):417–431, 1996.
+Recht (2011)
+Benjamin Recht.
+A simpler approach to matrix completion.
+Journal of Machine Learning Research, 12:3413–3430, 2011.
+Recht et al. (2010)
+Benjamin Recht, Maryam Fazel, and Pablo A. Parrilo.
+Guaranteed minimum-rank solutions of linear matrix equations via nuclear norm minimization.
+SIAM Review, 52(3):471–501, 2010.
+Rónyai et al. (2001)
+Lajos Rónyai, László Babai, and Murali K. Ganapathy.
+On the number of zero-patterns of a sequence of polynomials.
+Journal of the American Mathematical Society, 14(3):717–735, 2001.
+Saunderson et al. (2016)
+James Saunderson, Maryam Fazel, and Babak Hassibi.
+Simple algorithms and guarantees for low rank matrix completion over \mathbb{F}_{2}.
+In Proceedings of the 2016 IEEE International Symposium on Information Theory (ISIT), pages 86–90, 2016.
+Soleymani et al. (2023)
+Mahdi Soleymani, Qiang Liu, Hessam Mahdavifar, and Laura Balzano.
+Matrix completion over finite fields: Bounds and belief propagation algorithms.
+In Proceedings of the 2023 IEEE International Symposium on Information Theory (ISIT), pages 1166–1171, 2023.
+Srebro et al. (2005)
+Nathan Srebro, Jason D. M. Rennie, and Tommi S. Jaakkola.
+Maximum-margin matrix factorization.
+In Advances in Neural Information Processing Systems, volume 17, pages 1329–1336, 2005.
+Sun and Luo (2016)
+Ruoyu Sun and Zhi-Quan Luo.
+Guaranteed matrix completion via non-convex factorization.
+IEEE Transactions on Information Theory, 62(11):6535–6579, 2016.
+Tong et al. (2021)
+Tian Tong, Cong Ma, and Yuejie Chi.
+Accelerating ill-conditioned low-rank matrix estimation via scaled gradient descent.
+Journal of Machine Learning Research, 22(150):1–63, 2021.
+Tropp (2012)
+Joel A. Tropp.
+User-friendly tail bounds for sums of random matrices.
+Foundations of Computational Mathematics, 12(4):389–434, 2012.
+Zhang et al. (2021)
+Qiaosheng Zhang, Vincent Y. F. Tan, and Changho Suh.
+Community detection and matrix completion with social and item similarity graphs.
+IEEE Transactions on Signal Processing, 69:917–931, 2021.
+Zhang et al. (2022)
+Qiaosheng Zhang, Geewon Suh, Changho Suh, and Vincent Y. F. Tan.
+MC2G: An efficient algorithm for matrix completion with social and item similarity graphs.
+IEEE Transactions on Signal Processing, 70:2681–2697, 2022.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

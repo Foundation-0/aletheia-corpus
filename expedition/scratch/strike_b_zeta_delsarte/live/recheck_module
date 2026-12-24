@@ -1,0 +1,18 @@
+set -euo pipefail
+date -u
+if ! test -s .build/proof/Common.olean || ! cmp -s <(python3 -I -B assemble.py --common) .build/proof/Common.lean; then
+  echo 'Preparing Common.olean'
+  ./replay.sh common >live/common.log 2>&1 || { tail -50 live/common.log; exit 1; }
+  echo 'RC=0' >> live/common.log
+fi
+date -u
+./replay.sh candidate >live/candidate.log 2>&1 || { tail -100 live/candidate.log; exit 1; }
+echo 'RC=0' >> live/candidate.log
+tail -22 live/candidate.log
+if grep -E 'error:|sorryAx' live/candidate.log; then exit 1; fi
+python3 -I -B assemble.py > live/assembled.lean
+cmp Solution.lean live/assembled.lean
+cmp candidate.json live/metadata-pinned.json
+mv live/assembled.lean Solution.lean
+sha256sum Solution.lean
+bash live/finish_build

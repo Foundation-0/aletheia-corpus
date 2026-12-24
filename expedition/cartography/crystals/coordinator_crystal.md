@@ -132,8 +132,8 @@
 2. `EXP-SGQ4`: `B4+\gamma\Delta W_{A5}`.
 3. RAG(`PRIV=0`),Caelis(0.9587).
 ## Slot 4 PI
-- LPI67..307;48$\mathcal R_{\mathrm{split}}$;HWI67($\Delta^3$).
+- LPI67..310;48$\mathcal R_{\mathrm{split}}$;HWI67($\Delta^3$).
 ## Slot 5 State
-- C132(#8152):L304+7.
+- C133(#8156):L308-10
 - Next:PI,E1-5,Pal.
-- seq:8152|wip:25/25
+- seq:8156|wip:24/25

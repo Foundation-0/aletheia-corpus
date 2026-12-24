@@ -1,5 +1,5 @@
 import Common
-/- Strike B, 2026-12-23, Apache-2.0.
+/- Four polynomial detectors, 2026-12-23, Apache-2.0.
    Extension of ajp88's SD-2. Only the detector list changes. The old class
    identities, norms, and all length checks continue to hold definitionally. -/
 set_option linter.deprecated false
@@ -8,7 +8,7 @@ set_option maxRecDepth 12000
 open MeasureTheory Filter Complex
 open scoped BigOperators Real ComplexOrder Matrix
 noncomputable section
-namespace Distinct67.Strike
+namespace Distinct67.FourPowers
 
 def detectors : Fin 4 → MarkedMixed.DetectorSpec :=
   ![.std 1, .std 2, .std 3, .std 4]
@@ -37,52 +37,52 @@ theorem gram_eq (t : ℝ) : (dual t).DMat (1 / 2) = gram := by
   ext i j
   fin_cases i <;> fin_cases j
   · change MarkedGram.Q_spec_real (.std 1) (.std 1) (1/2) = 13/16
-    rw [sd2_Q_of 0 0 1 1 (by rfl) (by rfl) (13/64) (by first | rfl | decide)]
+    rw [sd2_Q_of 0 0 1 1 (by rfl) (by rfl) (13/64) (by rfl)]
     norm_num [MarkedGram.specFactor]
   · change MarkedGram.Q_spec_real (.std 1) (.std 2) (1/2) = 3/4
-    rw [sd2_Q_of 0 1 1 2 (by rfl) (by rfl) (3/32) (by first | rfl | decide)]
+    rw [sd2_Q_of 0 1 1 2 (by rfl) (by rfl) (3/32) (by rfl)]
     norm_num [MarkedGram.specFactor]
   · change MarkedGram.Q_spec_real (.std 1) (.std 3) (1/2) = 23/32
-    rw [sd2_Q_of 0 2 1 3 (by rfl) (by rfl) (23/512) (by first | rfl | decide)]
+    rw [sd2_Q_of 0 2 1 3 (by rfl) (by rfl) (23/512) (by rfl)]
     norm_num [MarkedGram.specFactor]
   · change MarkedGram.Q_spec_real (.std 1) (.std 4) (1/2) = 7/10
-    rw [sd2_Q_of 0 3 1 4 (by rfl) (by rfl) (7/320) (by first | rfl | decide)]
+    rw [sd2_Q_of 0 3 1 4 (by rfl) (by rfl) (7/320) (by rfl)]
     norm_num [MarkedGram.specFactor]
   · change MarkedGram.Q_spec_real (.std 2) (.std 1) (1/2) = 3/4
-    rw [sd2_Q_of 1 0 2 1 (by rfl) (by rfl) (3/32) (by first | rfl | decide)]
+    rw [sd2_Q_of 1 0 2 1 (by rfl) (by rfl) (3/32) (by rfl)]
     norm_num [MarkedGram.specFactor]
   · change MarkedGram.Q_spec_real (.std 2) (.std 2) (1/2) = 3/4
-    rw [sd2_Q_of 1 1 2 2 (by rfl) (by rfl) (3/64) (by first | rfl | decide)]
+    rw [sd2_Q_of 1 1 2 2 (by rfl) (by rfl) (3/64) (by rfl)]
     norm_num [MarkedGram.specFactor]
   · change MarkedGram.Q_spec_real (.std 2) (.std 3) (1/2) = 3/4
-    rw [sd2_Q_of 1 2 2 3 (by rfl) (by rfl) (3/128) (by first | rfl | decide)]
+    rw [sd2_Q_of 1 2 2 3 (by rfl) (by rfl) (3/128) (by rfl)]
     norm_num [MarkedGram.specFactor]
   · change MarkedGram.Q_spec_real (.std 2) (.std 4) (1/2) = 3/4
-    rw [sd2_Q_of 1 3 2 4 (by rfl) (by rfl) (3/256) (by first | rfl | decide)]
+    rw [sd2_Q_of 1 3 2 4 (by rfl) (by rfl) (3/256) (by rfl)]
     norm_num [MarkedGram.specFactor]
   · change MarkedGram.Q_spec_real (.std 3) (.std 1) (1/2) = 23/32
-    rw [sd2_Q_of 2 0 3 1 (by rfl) (by rfl) (23/512) (by first | rfl | decide)]
+    rw [sd2_Q_of 2 0 3 1 (by rfl) (by rfl) (23/512) (by rfl)]
     norm_num [MarkedGram.specFactor]
   · change MarkedGram.Q_spec_real (.std 3) (.std 2) (1/2) = 3/4
-    rw [sd2_Q_of 2 1 3 2 (by rfl) (by rfl) (3/128) (by first | rfl | decide)]
+    rw [sd2_Q_of 2 1 3 2 (by rfl) (by rfl) (3/128) (by rfl)]
     norm_num [MarkedGram.specFactor]
   · change MarkedGram.Q_spec_real (.std 3) (.std 3) (1/2) = 743/960
-    rw [sd2_Q_of 2 2 3 3 (by rfl) (by rfl) (743/61440) (by first | rfl | decide)]
+    rw [sd2_Q_of 2 2 3 3 (by rfl) (by rfl) (743/61440) (by rfl)]
     norm_num [MarkedGram.specFactor]
   · change MarkedGram.Q_spec_real (.std 3) (.std 4) (1/2) = 19/24
-    rw [sd2_Q_of 2 3 3 4 (by rfl) (by rfl) (19/3072) (by first | rfl | decide)]
+    rw [sd2_Q_of 2 3 3 4 (by rfl) (by rfl) (19/3072) (by rfl)]
     norm_num [MarkedGram.specFactor]
   · change MarkedGram.Q_spec_real (.std 4) (.std 1) (1/2) = 7/10
-    rw [sd2_Q_of 3 0 4 1 (by rfl) (by rfl) (7/320) (by first | rfl | decide)]
+    rw [sd2_Q_of 3 0 4 1 (by rfl) (by rfl) (7/320) (by rfl)]
     norm_num [MarkedGram.specFactor]
   · change MarkedGram.Q_spec_real (.std 4) (.std 2) (1/2) = 3/4
-    rw [sd2_Q_of 3 1 4 2 (by rfl) (by rfl) (3/256) (by first | rfl | decide)]
+    rw [sd2_Q_of 3 1 4 2 (by rfl) (by rfl) (3/256) (by rfl)]
     norm_num [MarkedGram.specFactor]
   · change MarkedGram.Q_spec_real (.std 4) (.std 3) (1/2) = 19/24
-    rw [sd2_Q_of 3 2 4 3 (by rfl) (by rfl) (19/3072) (by first | rfl | decide)]
+    rw [sd2_Q_of 3 2 4 3 (by rfl) (by rfl) (19/3072) (by rfl)]
     norm_num [MarkedGram.specFactor]
   · change MarkedGram.Q_spec_real (.std 4) (.std 4) (1/2) = 577/700
-    rw [sd2_Q_of 3 3 4 4 (by rfl) (by rfl) (577/179200) (by first | rfl | decide)]
+    rw [sd2_Q_of 3 3 4 4 (by rfl) (by rfl) (577/179200) (by rfl)]
     norm_num [MarkedGram.specFactor]
 
 theorem wellFormed (t : ℝ) (ht : 0 ≤ t) : (dual t).WellFormed where
@@ -90,7 +90,11 @@ theorem wellFormed (t : ℝ) (ht : 0 ≤ t) : (dual t).WellFormed where
   detValid := by
     intro i
     change MarkedGram.specValid (detectors i)
-    fin_cases i <;> norm_num [detectors, MarkedGram.specValid]
+    fin_cases i
+    · exact (le_refl 1 : 1 ≤ 1)
+    · exact (by decide : 1 ≤ 2)
+    · exact (by decide : 1 ≤ 3)
+    · exact (by decide : 1 ≤ 4)
   DMat_half_unit := by
     have h : ∀ M : Matrix (Fin 4) (Fin 4) ℝ, M = gram → IsUnit M.det := by
       rintro _ rfl
@@ -198,7 +202,7 @@ theorem windows (hRH : RiemannHypothesis) :
     LowDyadic ((1821503 : ℝ)/1864813) ∧ LowCumulative ((1821503 : ℝ)/1864813) :=
   record_of_bound hRH (improved hRH)
 
-end Distinct67.Strike
+end Distinct67.FourPowers
 
 theorem candidate_strict_improvement : currentRecordKappa < candidateKappa := by
   norm_num [currentRecordKappa, candidateKappa]
@@ -206,12 +210,12 @@ theorem candidate_strict_improvement : currentRecordKappa < candidateKappa := by
 theorem candidate_critical_line_bound :
     ∀ ε > 0, ∃ T₀ : ℝ, ∀ T ≥ T₀,
       (candidateKappa - ε) * (Zeta23.Ncount T (2 * T) : ℝ) ≤ RiemannCounts.low T (2 * T) := by
-  exact (Distinct67.Strike.windows _root_.riemannHypothesis).1
+  exact (Distinct67.FourPowers.windows _root_.riemannHypothesis).1
 
 theorem candidate_critical_line_bound_cumulative :
     ∀ ε > 0, ∃ T₀ : ℝ, ∀ T ≥ T₀,
       (candidateKappa - ε) * (Zeta23.Ncount 0 T : ℝ) ≤ RiemannCounts.low 0 T := by
-  exact (Distinct67.Strike.windows _root_.riemannHypothesis).2
+  exact (Distinct67.FourPowers.windows _root_.riemannHypothesis).2
 end
 #print axioms candidate_strict_improvement
 #print axioms candidate_critical_line_bound

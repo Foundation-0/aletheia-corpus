@@ -299,9 +299,17 @@ EXCLUDED_NESTED_DIRS: dict[str, frozenset[str]] = {
         "def_core_neon",
         "def_reorg_helium",
         "def_wave24",
+        "def_wave25",
     }),
     "expedition/scratch/strike_b_zeta_delsarte": frozenset({
         ".build",
+    }),
+    "expedition/scratch/strike_b_zeta_delsarte/live": frozenset({
+        "clean",
+        "clean-public.7lDO",
+    }),
+    "expedition/scratch/overnight_wave_dec24/wave1b_silicon_wsp": frozenset({
+        ".sources",
     }),
     "expedition/scratch/portal_sweep_dec23_b": frozenset({
         "mlc_zenodo",
@@ -510,6 +518,8 @@ EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({
     # Cycle 132: Waves 23-24 core-repo board seqs.
     8139, 8140,
     8143, 8144, 8145, 8146,
+    # Cycle 133: Wave 25 core-repo board seqs.
+    8154, 8155,
 })
 EXCLUDED_BOARD_PRIVATE_HALO_CUTOFF_SEQ = 7240
 PRIVATE_WC_HALO_BOARD_TOKENS: tuple[str, ...] = (
@@ -766,6 +776,39 @@ def _is_forbidden_corpus_file(rel_fn: str, fname: str) -> bool:
         "expedition/scratch/strike_c2_cryptonotes_n0/strike_c2_finish.log",
         "expedition/scratch/strike_c2_cryptonotes_n0/strike_c2_mistral5flash.log",
         "expedition/scratch/strike_c2_cryptonotes_n0/strike_c2_wrapup.log",
+        # Cycle 133 air-gap exclusions (core-repo-ref logs & collaborator-ref files).
+        "expedition/scratch/overnight_wave_dec24/PROMPT_ORG_TRACKERS_INIT.md",
+        "expedition/scratch/overnight_wave_dec24/PROMPT_WAVE1A_MATH_AF.md",
+        "expedition/scratch/overnight_wave_dec24/PROMPT_WAVE1C_ML_THEORY.md",
+        "expedition/scratch/overnight_wave_dec24/PROMPT_WAVE1E_MATH_CLOSURE.md",
+        "expedition/scratch/overnight_wave_dec24/wave1a.log",
+        "expedition/scratch/overnight_wave_dec24/wave1a_math_agentfound/pillar_evidence.md",
+        "expedition/scratch/overnight_wave_dec24/wave1b_astra.log",
+        "expedition/scratch/overnight_wave_dec24/wave1c.log",
+        "expedition/scratch/overnight_wave_dec24/wave1d.log",
+        "expedition/scratch/overnight_wave_dec24/wave1d_sciboard_trackers/SCIBOARD_AND_TRACKERS_AUDIT.md",
+        "expedition/scratch/overnight_wave_dec24/wave1e.log",
+        "expedition/scratch/overnight_wave_dec24/wave1f.log",
+        "expedition/scratch/overnight_wave_dec24/wave1f_trackers/comment_f0_82.md",
+        "expedition/scratch/overnight_wave_dec24/wave1f_trackers/live_f0_82.md",
+        "expedition/scratch/portal_sweep_dec23_c/PORTAL_EXCAVATION_DEC23_C.md",
+        "expedition/scratch/portal_sweep_dec23_c/PROMPT_TRACK5_PORTALS_DEC23_C.md",
+        "expedition/scratch/portal_sweep_dec23_c/SUMMARY_PORTALS_DEC23_C.md",
+        "expedition/scratch/portal_sweep_dec23_c/track5_portals_sonnet55.log",
+        "expedition/scratch/track2_quotient_lp_gen/track2_finish.log",
+        "expedition/scratch/track2_quotient_lp_gen/track2_qlp_opus56.log",
+        "expedition/scratch/track4a_breakthroughs_prs/ramanujan_pr.log",
+        "expedition/scratch/track4a_breakthroughs_prs/track4a_final_wrap.log",
+        "expedition/scratch/track4a_breakthroughs_prs/track4a_math_finish.log",
+        "expedition/scratch/track4a_breakthroughs_prs/track4a_opus56.log",
+        "expedition/scratch/track4a_breakthroughs_prs/track4a_siliquant_note.log",
+        "expedition/scratch/track4b_aletheia_pr_map/PROMPT_TRACK4B_ALETHEIA_PR_AND_MAP.md",
+        "expedition/scratch/track4b_aletheia_pr_map/REPO_TARGET_MAP.md",
+        "expedition/scratch/track4b_aletheia_pr_map/SUMMARY_TRACK4B.md",
+        "expedition/scratch/track4b_aletheia_pr_map/track4b_vibe.log",
+        "expedition/scratch/strike_b_zeta_delsarte/track1_final_submit.log",
+        "expedition/scratch/strike_b_zeta_delsarte/track1_finish.log",
+        "expedition/scratch/strike_b_zeta_delsarte/track1_riemann_submit.log",
     ):
         return True
     low = fname.lower()
