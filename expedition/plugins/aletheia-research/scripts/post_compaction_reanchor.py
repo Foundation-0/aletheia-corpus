@@ -27,6 +27,13 @@ REMINDER_TEXT = (
     "(2) K-06 heavy_model_loader.lock, CS-01..31, isPrivate/PRs, SOP-8 corpus sync, SOP-21 kaizen_watermark.json; "
     "(3) @coordinator: 2-4L receipt pre-swarm_wait; workers: 0 `tool_calls=[]` (post_message <=8L/1500B [done]+swarm_wait)."
 )
+_KAIZEN_DELTA_TEXT = (
+    "[aletheia-kaizen-delta] @coordinator: answer the user first, then start both steps and wait on neither:\n"
+    "1. Background, 0 LLM tokens: `nohup python3 -I -B $HOME/.gemini/config/plugins/aletheia-research/scripts/kaizen_mechanical_sync.py "
+    "> $HOME/.cache/kaizen_mechanical_sync.log 2>&1 &` (its first step writes `cartography/kaizen_delta_manifest.json`).\n"
+    "2. `swarm add` a FRESH ephemeral `kaizen-delta` worker on `profiles/kaizen-ephemeral.md`, scoped to ONLY that manifest; "
+    "`swarm kill` it on its `[done]`. Never reuse a persistent Kaizen worker for this."
+)
 _HIGH_CONTEXT_TOKENS_THRESHOLD = 240_000
 _WORKER_FLUSH_TOKENS_THRESHOLD = 360_000
 _MAX_CRYSTAL_SLICE_BYTES = 2900
@@ -302,15 +309,17 @@ def process_event(payload: dict[str, Any]) -> dict[str, Any]:
     warned_cp = state["high_ctx_warned_cp"]
     coord_cp = state["coord_warned_cp"]
     flush_cp = state["worker_flush_warned_cp"]
+    is_coordinator = (transcript_path.parent.parent / "swarm" / "board.jsonl").is_file()
     if found_cp > last_cp:
         _save_state(state_path, new_offset, found_cp, -2, -2, -2)
         steps = [{"systemMessage": {"systemMessage": REMINDER_TEXT}}]
         crystal_slice = _build_crystal_reanchor_slice(payload)
         if crystal_slice:
             steps.append({"systemMessage": {"systemMessage": crystal_slice}})
+        if is_coordinator:
+            steps.append({"systemMessage": {"systemMessage": _KAIZEN_DELTA_TEXT}})
         return {"injectSteps": steps}
 
-    is_coordinator = (transcript_path.parent.parent / "swarm" / "board.jsonl").is_file()
     latest_tokens = _latest_context_tokens(transcript_path)
     if not is_coordinator and latest_tokens >= _WORKER_FLUSH_TOKENS_THRESHOLD and flush_cp != last_cp:
         _save_state(state_path, new_offset, last_cp, last_cp, coord_cp, last_cp)
@@ -375,6 +384,8 @@ def _self_test() -> dict[str, Any]:
     ):
         if req not in REMINDER_TEXT:
             raise ValueError(f"REMINDER_TEXT missing Kaizen #63 invariant: {req}")
+    if len(_KAIZEN_DELTA_TEXT.encode("utf-8")) >= 750:
+        raise ValueError(f"_KAIZEN_DELTA_TEXT exceeds 750 B cap: {len(_KAIZEN_DELTA_TEXT.encode('utf-8'))} B")
     if len(_CONTEXT_GUARD_TEXT.encode("utf-8")) > 600 or len(_CONTEXT_GUARD_TEXT.splitlines()) > 3:
         raise ValueError("_CONTEXT_GUARD_TEXT exceeded crisp 3-line / <=600B slim pointer budget")
     for req in (
@@ -469,6 +480,10 @@ def _self_test() -> dict[str, Any]:
                     + "\n"
                 )
             rc3 = process_event({"conversationId": "selftest-coord", "transcriptPath": str(coord_tpath)})
+            with coord_tpath.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps({"type": "CHECKPOINT", "step_index": 7}) + "\n")
+            rc4 = process_event({"conversationId": "selftest-coord", "transcriptPath": str(coord_tpath)})
+            rc4_dup = process_event({"conversationId": "selftest-coord", "transcriptPath": str(coord_tpath)})
         finally:
             if old_pd is None:
                 os.environ.pop("PLUGIN_DATA", None)
@@ -497,6 +512,8 @@ def _self_test() -> dict[str, Any]:
             or "injectSteps" not in r5
         ):
             raise ValueError("worker 240K/360K context guard idempotency or post-compaction reset failed")
+        if "[aletheia-kaizen-delta]" in json.dumps(r1) or json.dumps(rc4).count("[aletheia-kaizen-delta]") != 1 or "[aletheia-kaizen-delta]" in json.dumps(rc4_dup):
+            raise ValueError("kaizen-delta directive must reach @coordinator exactly once per compaction and never a worker")
         # Zero 180K /compact nag on @coordinator; 240K offload reminder still works without /compact nag
         if rc1 != {} or "injectSteps" not in rc3 or "/compact" in rc3["injectSteps"][0]["systemMessage"]["systemMessage"]:
             raise ValueError("coordinator zero-nag 180K policy or 240K guard failed")

@@ -449,6 +449,7 @@ def run_self_test() -> dict[str, Any]:
         "council-router",
         "engineer",
         "kaizen-core",
+        "kaizen-ephemeral",
         "kaizen-optimizer",
         "kaizen-weaver",
         "probe",
