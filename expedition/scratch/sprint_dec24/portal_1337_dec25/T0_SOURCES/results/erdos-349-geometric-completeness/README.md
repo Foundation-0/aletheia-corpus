@@ -1,0 +1,11 @@
+# Erdős–Graham 349 on complete sequences of geometric floors
+
+**Partial theorem.** Let $`\rho`$ be the plastic constant, the positive root of $`x^3=x+1`$. Fix any algebraic $`1\lt\alpha\lt\rho`$ and any real $`t>0`$. Every sufficiently large integer is a sum of distinct terms of $`(\lfloor t\alpha^n\rfloor)_{n\ge1}`$ if and only if one finite prefix represents all residues modulo an explicit integer depending only on the minimal polynomial of $`\alpha`$. The prefix length has no prescribed bound.
+
+For a reduced rational base $`p/q`$, the modulus is $`\mathop{\mathrm{lcm}}(1,\ldots,p-1)`$. For example, at $`5/4`$ it is 12. For arbitrary real bases in this interval the modulus 6 suffices outside a countable set of pairs. With either parameter fixed, an odd term suffices outside a countable set of values of the other parameter.
+
+The [proof](single-ray.md) also characterizes completeness after every finite deletion for all increasing positive integer sequences whose successive ratios have upper limit below $`\rho`$. It uses Steve Fan’s selection argument and a partition that reaches this threshold.
+
+**Comparison with earlier work.** A [22 November submission](https://github.com/jackanderson123456/jsp000291-lean/blob/5bb75a48378eaa91461a29b153494e8640489521/PROOF.md) describes the good coefficients for each base between one and two as a countable union of intervals. Its powers start at zero. Using $`t`$ here amounts to using $`t\alpha`$ there. The interval test supplies certificates of completeness. Our residue criterion for algebraic bases below the plastic constant concerns a more restricted range. The [original question](https://mathweb.ucsd.edu/~ronspubs/80_11_number_theory.pdf#page=53) asks for all pairs. The residue method here leaves exceptional transcendental pairs and the range from the plastic constant to the golden ratio untreated.
+
+**Lean status:** partial. The partial theorem above is [formalized in Lean](FORMALIZATION.md); the modulus 2 refinement and the dimension bound in the proof page are not. The written proof is author-checked. The [finite checks](check-single-ray.py) illustrate the estimates and residue criterion. See the [source and proof audit](AUDIT.md) and [research discussion](https://github.com/1337isnot1337/solved-conjectures/issues/1134).

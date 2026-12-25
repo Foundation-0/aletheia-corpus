@@ -730,3 +730,30 @@ Audit receipt: `scratch/ext_pr_teorth_opt/RECEIPT.md`. All three URLs returned H
 - `https://huggingface.co/nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B-BF16` (`OpenMDW-1.1`, public): `chat_template.jinja` L7 & L141 serialize Jinja `bool`/`None` tool arguments via `| string` as Python `True`/`False`/`None` instead of JSON `true`/`false`/`null` (`READY_TO_STAGE` / already open community PR `#2` on BF16, unpatched on GGUF `#1`; ship fixed template in any `ahrazzle/...` release).
 - `https://huggingface.co/nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B-BF16` (`OpenMDW-1.1`, public): `config.json` lacks `auto_map` and `huggingface/transformers` has `0` Dory2 PRs, blocking `AutoModelForCausalLM.from_pretrained` (`NEEDS_VERIFICATION` -> `KG-336A` standalone Apache-2.0 port from merged `NVIDIA-NeMo/Automodel#5448`).
 - `https://github.com/NVIDIA-NeMo/Automodel` (`Apache-2.0`, merged `#5448` `nemo_automodel/components/models/dory2/gdp.py` L465-487): Hopper (`H100`/`H200`) `fla-core >= 0.5.2` TileLang backward kernel hangs `2/3` runs unless `FLA_TILELANG=0` + `Triton >= 3.7.1` (`DOCUMENTED_GUARD` for all Modal H200 `KG-336B` runs).
+
+### Cycle 137 Draft Contribution Proposals — `LPI-351` Dec-25 `1337isnot1337` Audit (`2026-12-25`, `HOLD / AWAITING_PI_SIGNOFF`, `SOP-23` RO)
+
+**Status: DRAFT ONLY. ZERO PRs, issues, comments, or pushes on any 3rd-party repo.** Exact range `main@5064a184a996..e0a95d728c13` (`215` commits / `854` files); full inventory at `../scratch/sprint_dec24/portal_1337_dec25/SOLVED_CONJECTURES_DEC25_DELTA.md`.
+
+| ID | Target upstream artifact | Proposed respectful, high-value contribution (local draft) | Collision / license gate |
+| --- | --- | --- | --- |
+| C1 | `1337isnot1337/solved-conjectures#2892,#2906,#2907` (Dec 25 axiom audit of every declaration, preflight, Lean gate repair) | Offer `scripts/lossless_coverage_gate.py` + `Foundation-0/aletheia` CS-27/28 mutant suite as independent second-checker (`sorryAx`, `ofReduceBool`, `trustCompiler`, `partial`, `implemented_by`, `loadExts := false`, dropped-math naming); MIT upstream, no overlap with open PRs `#2915/#2916/#2918`. | `HOLD / PI_SIGNOFF` |
+| C2 | `results/bapat-gurvits-stability/FORMALIZATION.md` (`PR #2800`, `85b98405`) x `Foundation-0/quotient-lp-bounds` | Exact-ℚ Farkas dual / variance-capacity bridge for the $c_n=(2n-1)/(96(n-2))$ induction and `TPos.sum_rts_le` elimination; propose as collegial note first, not a rewrite. | `HOLD / PI_SIGNOFF`, `N0` classical operator |
+| C3 | `results/green-12-abelian-mobius-ladder/FORMALIZATION.md` (`PR #2878`, `0a849007`) + `results/switching-main-eigenvalues/FORMALIZATION.md` (`0991ea9a`) x Portal 808 `25580159` | Compare `SVDData.sum_gram_sq` and signed $DAD$ rank criterion against Sturm consecutive-minor-ratio inertia; test `fourier_bilin` on the 2,198 degree-<=2 Boolean Gauss sums. | `HOLD / PI_SIGNOFF` |
+| C4 | `results/quadratic-triplicate-functions/FORMALIZATION.md` (`PR #2881`, `35855b2c`) x `siliconcordat/loom` LOP3 | Exchange 256-table Walsh/Möbius test vectors (128 zero-cubic vs 128 cubic ANF) for Stage-1 checks of `Sq F a b c` sign sums and `IsJQuad.factor` weight gap. | `HOLD / PI_SIGNOFF` |
+| C5 | `1337isnot1337/scientific-correctness` (`94ee73ea`, Dec-23 review archive) | Cross-reference exact-ℚ oracles as independent reference implementations for NUMPY-006/014/017/018, PANDAS-006, POLARS-001, CPYTHON-001; cite specific report/commit per repo policy. | `HOLD / PI_SIGNOFF`, `license: null` -> cite-only, NO code copy |
+
+**Collision guards:** `1337isnot1337/conway-99` PR `#6` remains OPEN and `license: null`; `1337isnot1337/erdos-99` retired `2026-12-23` (no PRs/issues/agents); `solved-conjectures` open `#2918` is an external Conway-99 contribution (no overlap); our own PR `#2804` merged during this range (`b8c7fc8cb7da`). If PI approves C1, file a claim issue first per SOP-23 before any PR.
+
+### Cycle 138 · Dec-25 Wave 2 Shipped Org PRs + `U1/U2/U3` Sign-Off Hold (`2026-12-25`, `0` push / `0` PR created by this pass)
+
+**Upstream `1337isnot1337/solved-conjectures` (`main@e0a95d728c13`): `U1`, `U2`, `U3` = `HOLD / AWAITING_PI_SIGNOFF`** (draft-only, `SOP-23` claim-issue-first; `0` upstream PRs/issues/comments/pushes). Exact proposals in [WEAVER_1337_DEC25_BRAID.md](../scratch/sprint_dec24/portal_1337_dec25/WEAVER_1337_DEC25_BRAID.md) `9da0601b6855`:
+- `U1` (`HOLD / AWAITING_PI_SIGNOFF`): premise-binder + `T^0`-scope conservation second-checker for `#2892/#2906/#2907`; adopt all-8-kind `ConstantInfo` coverage into `lossless_coverage_gate.py` (currently `theorem|lemma`-only gap).
+- `U2` (`HOLD / AWAITING_PI_SIGNOFF`): exact-ℚ Walsh/Gauss/Sturm-inertia fixture exchange for `QuadraticTriplicate` `#2881`, `Green12Spectral` `#2878`, `SwitchingMainEigenvalues` `0991ea9a`; adopt 9-interval rational scalar partition.
+- `U3` (`HOLD / AWAITING_PI_SIGNOFF`): Mathlib-light `quad_elim` + trace-exchange Khintchine cross-link for `BapatGurvitsStability` `#2800` / `RandomCayleyIndependence` `#2872`; cite-only `scientific-correctness` (`license: null`, ZERO code copy).
+
+**Our 4 shipped org PRs (LIVE, sealed `T^0`):**
+- [Foundation-0/math0#342](https://github.com/Foundation-0/math0/pull/342) (`6d22b434d444638474b9ad62f3a242ebe36e6916`, `oneSidedQuotientLowerBound`; parent [math0#341](https://github.com/Foundation-0/math0/pull/341) `7c81241707d2928311dafc5b94d57cf371c1125f` **MERGED** `2026-12-25T20:35:12Z`, EIM-1 lossless blog).
+- [Foundation-0/quotient-lp-bounds#30](https://github.com/Foundation-0/quotient-lp-bounds/pull/30) (`2be009c885a06519f8c8b2d587166e94eb318c7b`, `S = A + K T (V^T - K^T A)`).
+- [Moissanite-Labs/weft#556](https://github.com/Moissanite-Labs/weft/pull/556) (`466c648`, `crystalspinor_v2_causal`; `A3` `0/1,536` W8A8 & `0/892` Q1.15).
+- [Moissanite-Labs/quant#218](https://github.com/Moissanite-Labs/quant/pull/218) (`c3599e3776d123fd604911810224b4cd74ede364`, exact batched parallel rollback `0/288`, WY `2.66e-15`, `A3` `0` leak).

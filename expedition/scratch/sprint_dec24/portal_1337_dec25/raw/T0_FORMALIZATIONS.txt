@@ -1,0 +1,1374 @@
+
+===== FILE: results/bapat-gurvits-stability/FORMALIZATION.md =====
+# Lean formalization of the stability bound for mixed discriminants
+
+[FarzanAhmedHossain](https://github.com/FarzanAhmedHossain) contributed the Lean proof of the mixed-discriminant and permanent bounds with Claude Opus 5.6 in [PR #2800](https://github.com/1337isnot1337/solved-conjectures/pull/2800). The [submitted revision](https://github.com/1337isnot1337/solved-conjectures/commit/85b98405b45e888d0eadd2a4665f6b8da6c26c52) passed the [Lean audit and kernel replay](https://github.com/1337isnot1337/solved-conjectures/actions/runs/51189250129/job/158103971118).
+
+The Lean module proves the mixed-discriminant theorem of [README.md](README.md) with the constant $`1/50`$, for every order $`n\ge2`$. The main statement is `BapatGurvitsStability.exponential_bound`. It has no unproved hypotheses.
+
+**Lean excerpt**
+
+```lean
+theorem exponential_bound (n : ℕ) (hn : 2 ≤ n)
+    (A : Fin n → Mat n) (hp : ∀ i, (A i).PosSemidef)
+    (ht : ∀ i, (A i).trace = 1) (hs : ∑ i, A i = 1) :
+    (mixed A).im = 0 ∧
+      (n.factorial : ℝ) / (n : ℝ) ^ n * Real.exp (varianceSum A / 50) ≤ (mixed A).re
+```
+
+In words: let $`A_1,\ldots,A_n`$ be complex positive semidefinite matrices of order $`n`$ with trace one and sum $`I`$. Then their mixed discriminant $`D`$ is real and
+
+```math
+D\ge\frac{n!}{n^n}\exp\left(\frac1{50}\sum_{i=1}^n\|A_i-I/n\|_F^2\right).
+```
+
+The matrices may be singular and need not commute. The constant $`1/50`$ does not depend on $`n`$ or on the matrices.
+
+The definitions are:
+
+- `Mat n` is the type of complex matrices of order $`n`$.
+- `mixed A` is the coefficient of $`z_1\cdots z_n`$ in $`\det(\sum_i z_iA_i)`$, computed in the ring of polynomials in $`n`$ variables.
+- `varianceSum A` is the sum of $`|(A_i)_{jk}-\delta_{jk}/n|^2`$ over all $`i,j,k`$, which is $`\sum_i\|A_i-I/n\|_F^2`$.
+
+The module also proves the permanent bound (2) of [stability.md](stability.md), in exponentiated form.
+
+**Lean excerpt**
+
+```lean
+theorem permanent_bound (n : ℕ) (hn : 2 ≤ n) (A : Matrix (Fin n) (Fin n) ℝ)
+    (hA : A ∈ doublyStochastic ℝ (Fin n)) :
+    (n.factorial : ℝ) / (n : ℝ) ^ n * Real.exp ((∑ i, ∑ j, (A i j - 1 / n) ^ 2) / 50) ≤
+      A.permanent
+```
+
+It follows from the main theorem for diagonal matrices, since the mixed discriminant of the diagonal matrices formed from the rows of $`A`$ is the permanent of $`A`$ (`mixed_diagonal`).
+
+## How the proof differs from the written one
+
+The plan is that of stability.md: eliminate one variable at a time, keep a variance term inside the capacity infimum, and compare the variance terms at the all-ones point and at an arbitrary positive point. Three parts are different.
+
+- **No ternary determinantal representations.** stability.md uses the theorem of Helton–Vinnikov and Lewis–Parrilo–Ramana. Lean proves instead that a sum of a convex function over the roots in one coordinate direction is convex along segments of the orthant (`TPos.sum_rts_le`). The largest root is convex, the sums of $`k`$ roots again form a hyperbolic family, and the general case follows by summation by parts.
+- **The elimination step.** For a stable form $`p`$ of degree $`n`$ in $`n`$ variables let $`q=\partial_0p|_{z_0=0}`$, and let $`U`$ be the variance term of stability.md. The theorem `step` bounds the change of $`c_nU`$ by the logarithmic gain of the elimination, after a scaling of the eliminated variable. The convexity statement replaces the trace identities (8) of stability.md.
+- **Singular matrices.** Lean first proves the bound for positive definite $`A_i`$. It then replaces $`A_i`$ by $`(1-s)A_i+(s/n)I`$ and lets $`s`$ tend to zero.
+
+The constants of the induction (`cc`) are
+
+```math
+c_1=0,\qquad c_2=\frac18,\qquad c_n=\frac{2n-1}{96(n-2)}\quad(n\ge3).
+```
+
+They satisfy $`c_n\ge1/48`$ for $`n\ge2`$. The final comparison (`compare_diag`) is the argument for (12) in stability.md, and gives the constant $`50`$.
+
+## Coverage
+
+Covered: the full mixed-discriminant theorem with constant $`1/50`$, and the permanent bound (2).
+
+Not covered: the general bound (1) of stability.md for balanced real stable polynomials with nonnegative coefficients. The elimination and the capacity induction (`capacity`) are proved for stable forms that are positive on the closed orthant away from zero. The comparison (12) is proved only for determinants. The weaker bound with $`1+V/50`$ in place of $`\exp(V/50)`$, which follows from $`e^x\ge1+x`$, is not stated separately.
+
+[Lean source](../../lean/Conjectures/BapatGurvitsStability.lean)
+
+===== FILE: results/bardakov-kozlovskaya-even-coefficients/README.md =====
+# Bardakov–Kozlovskaya’s even-order multivalued-group conjecture
+
+[Catalogue](../../CONTENTS.md) · [Proof](PROOF.md) · [Regime 2 derivations](REGIME2_DERIVATIONS.md) · [Internal audit](AUDIT.md) · [LaTeX manuscript](paper/main.tex) · [Zenodo preprint (DOI 10.5281/zenodo.24601452)](https://doi.org/10.5281/zenodo.24601452) · [Issue #174](https://github.com/1337isnot1337/solved-conjectures/issues/174)
+
+**Computer-assisted proof.** [Atharvsinh Jadav](https://doi.org/10.5281/zenodo.24601452) proposed a coefficient sign law for all even orders and strict separation of the interior roots from order 132. The first conclusion implies [Bardakov and Kozlovskaya’s Conjecture 3.3(2)](https://arxiv.org/abs/2305.07261v1). This version includes [corrections](REVIEW.md) to the analytic estimates and interval programs after [counterexamples in review](https://github.com/1337isnot1337/solved-conjectures/pull/1105#pullrequestreview-6426432039). Separate OpenAI Codex sessions reviewed the revised argument. There is no independent human referee report or complete Lean proof here.
+
+Mikhail Kornev’s later preprint [*Dimers and n-Valued Groups*, Theorem 6.3.1](https://arxiv.org/html/2612.02364v1#S6.SS3.Thmtheorem1) cites Jadav and gives a separate proof of nonvanishing and the sign law for even $`n`$. Substituting $`j=b`$ and $`k=c`$ in its sign exponent $`jk+(n+1)j+k`$ gives $`b(c+1)+c`$ modulo two. [Corollary 6.5.1](https://arxiv.org/html/2612.02364v1#S6.SS5.Thmtheorem1) counts real roots with multiplicity. The assertion about simple roots separated by the specified sample points below is stronger. The empirical pattern appears in [Issue #174](https://github.com/1337isnot1337/solved-conjectures/issues/174).
+
+**Contributor:** **Atharvsinh Jadav** ([@Atharvsinh-codez](https://github.com/Atharvsinh-codez) · [ORCID `0009-0006-3671-6846`](https://orcid.org/0009-0006-3671-6846) · [athrix.me](https://athrix.me/) · [X `@athrix_codes`](https://x.com/athrix_codes)), prepared with a multi-agent research swarm powered by **Gemini 4 Neon Extra High**. Full standalone research and verification repository: [`Atharvsinh-codez/conjectures`](https://github.com/Atharvsinh-codez/conjectures).
+
+The Codex review revisions include the regression tests, changes to the interval estimates and new derivations for [the Gaussian phase](G1-HARMONICS.md), [the continued fractions](G1-CONTINUED-FRACTIONS.md), [the finite phase comparison](G1-PHASE.md), [G2](G2-4-ROOT-BOUND.md), [G3 sectors](G3-SECTORS.md) and [poles in the strip](G3-NEAR-POLES.md). The [review record](REVIEW.md) distinguishes those revisions from the original submission.
+
+**Lean status:** Not formalized in this repository (`⬜`). The programs use 50-digit interval arithmetic for the analytic estimates and exact integers for even degrees through 130. Their exit checks remain enabled under `python -O`.
+
+Jadav’s [external Lean 4 Core package](https://github.com/Atharvsinh-codez/conjectures/tree/6c8354c70ee58c7902347b7f7a2d2b533f2328ae/lean) covers elementary identities, the case partition and small degrees through 12. The [scope note](https://github.com/Atharvsinh-codez/conjectures/blob/6c8354c70ee58c7902347b7f7a2d2b533f2328ae/lean/README.md) separates those statements from the estimates for arbitrary degrees. The package is outside this repository’s verification.
+
+## Proposed result
+
+For each positive integer $`n`$, let $`\zeta = e^{2\pi i/n}`$, $`\alpha^n = x`$, $`\beta^n = y`$, and let
+
+```math
+p_n(x, y, z) := \prod_{k=0}^{n-1}\left(z - (-1)^n(\alpha + \zeta^k \beta)^n\right) = \sum_{\substack{a,b,c \ge 0 \\ a + 2b + 3c = n}} c_{a,b,c}^{(n)}\, e_1^a e_2^b e_3^c
+```
+
+be the defining homogeneous degree-$`n`$ symmetric integer polynomial of the $`n`$-valued Buchstaber–Novikov group $`\mathbb{G}_n`$ on $`\mathbb{C}`$, written in the elementary symmetric basis $`e_1 = x+y+z`$, $`e_2 = xy+yz+zx`$, $`e_3 = xyz`$. For each $`0 \le c \le \lfloor 2m/3 \rfloor`$, set $`D_c := \lfloor (2m - 3c)/2 \rfloor`$ and define the univariate $`c`$-slice polynomial
+
+```math
+Q_c^{(2m)}(1, u) := \sum_{b=0}^{D_c} c_{2m-3c-2b,\, b,\, c}^{(2m)}\, u^b.
+```
+
+**Theorem 1.1 (Universal Sign Law and Slice Real-Rootedness).** For every even integer $`n = 2m \ge 2`$:
+
+1. **Exact universal sign law:** Every admissible coefficient $`c_{a,b,c}^{(2m)}`$ ($`a + 2b + 3c = 2m`$) is nonzero and satisfies
+
+```math
+\mathop{\mathrm{sgn}}\!\bigl(c_{a,b,c}^{(2m)}\bigr) = (-1)^{b(c+1)+c} = (-1)^{b(a+1)+c} = (-1)^{k_1 k_2 + k_1 k_3 + k_2 k_3} = \begin{cases} (-1)^b & \text{if } c \text{ is even,} \\ -1 & \text{if } c \text{ is odd.} \end{cases}
+```
+
+2. **Slice real-rootedness:**
+   - *Interior slices ($`n \ge 132`$, $`2 \le c \le \lfloor (2m-3)/3 \rfloor`$):* $`Q_c^{(2m)}(1, u)`$ has $`D_c`$ simple real roots — all strictly positive (with at least $`D_c - 1`$ in $`(0, 1/4)`$) when $`c`$ is even, and all strictly negative when $`c`$ is odd — strictly separated by the universal trigonometric sample points $`u_j = t_j/(1+t_j)^2`$, $`t_j = (-1)^c (\sin(j\pi/n)/\sin((j+c)\pi/n))^n`$.
+   - *All four boundary families (all even $`n = 2m \ge 2`$):* $`Q_0^{(2m)}(1, u) = (1 - 4u)^m`$; the $`a = 0`$ and $`b = 0`$ slices are simple positive real-rooted in $`e_3^2/e_2^3`$ and $`e_3/e_1^3`$ via the Half-Size Lucas–Chebyshev resultant; and along $`c = 1`$, $`c_{2m-3-2b, b, 1}^{(2m)} = 2m\bigl((-4)^{b+1}\binom{m-1}{b+1} - \gamma_{b+1}\bigr) < 0`$ via Rolle real-rootedness of the palindromic polynomial $`A_{2m-1}^{(2m)}(u)`$ and Maclaurin's inequality.
+
+**Corollary 1.2 (Bardakov–Kozlovskaya Conjecture 3.3(2)).** The sign law gives $`c_{a,b,c}^{(2m)}\ne 0`$ for every admissible triple at every even order $`n=2m\ge2`$. The separate prime-power divisibility statement in Part (1) follows by reducing the Wendt determinant in the [manuscript](paper/main.tex) modulo the prime.
+
+## Proof outline and numerical targets
+
+| Component | Exact Parameter Domain | Method / Arithmetic | Worst Certified Margin | Master Script |
+| :--- | :--- | :--- | :--- | :--- |
+| 1. Finite Base | Even $`n = 2, 4, \dots, 130`$ (33,417 coeffs) | Exact integer Newton + Kronecker | 0 zeros, 0 violations | [`verify/engine.py`](verify/engine.py), [`verify/stress_to_84.py`](verify/stress_to_84.py), [`verify/fast_certify_140.py`](verify/fast_certify_140.py) |
+| 2. Resultants and 4 Boundaries | All even $`n \ge 2`$; $`c=0, a=0, b=0, c=1`$ | Depressed-Cubic & Lucas–Chebyshev resultants, Rolle, Maclaurin | Exact closed form | [`PROOF.md`](PROOF.md), [`algebra/probe_depressed_cubic.py`](algebra/probe_depressed_cubic.py), [`algebra/verify_c1_and_probe_c2.py`](algebra/verify_c1_and_probe_c2.py) |
+| 3. Regime 1 | $`n \ge 84`$, interior, $`\kappa \ge 2.5`$ | 50-dps `mpmath.iv` closed-form 6-subcase bounds (0 search) | `+0.4699` ($`\kappa \ge 3`$) / `+0.07479` ($`\kappa \ge 2.5`$) | [`algebra/verify_regime1_complete.py`](algebra/verify_regime1_complete.py), [`algebra/verify_exact_identities_mp.py`](algebra/verify_exact_identities_mp.py) |
+| 4–6. Zero-Crevice Partition, R2.1, 2A | Regime 2 ($`\kappa < 2.5, n \ge 132`$), $`c\kappa^2 \ge 42`$ | Mirror-root pairing, 50-dps `mpmath.iv` | `>= +0.220613`, 0 crevices | [`REGIME2_DERIVATIONS.md`](REGIME2_DERIVATIONS.md), [`analyst/certify_R2_1_and_2A_iv.py`](analyst/certify_R2_1_and_2A_iv.py) |
+| 7. Sub-regime 2C-Upgrade | Regime 2, $`c q \kappa \le 0.90`$ | Pólya–Szegő + KL harmonics, 50-dps `mpmath.iv` | `+0.4414` ($`q=1`$) / `+0.2663` ($`q\ge 2`$) | [`analyst/certify_R2_3_iv.py`](analyst/certify_R2_3_iv.py) |
+| 8. Piece G2 ($`D=0`$ Major) | $`c\kappa^2 < 42, cq\kappa \ge 0.85, d \ge 2`$ | Two-sided Fourier estimate, Euler–Maclaurin and annulus perturbation (`iv`) | `+0.26264` ($`q=1`$) / `+0.22820` ($`q\ge 2`$) | [`algebra/certify_G2_D0.py`](algebra/certify_G2_D0.py) |
+| 9. Piece G1 (Minor Arcs) | $`c\kappa^2 < 42, q \ge 2`$, outside G2/G3 | HS duality + CF Fibonacci ladder + $`D_r^2`$-cancellation (`iv`) | `>= +0.03784` ($`\max\lvert\Phi^{\mathrm{ex}}\rvert \le 1.53215`$) | [`algebra/certify_G1_minor.py`](algebra/certify_G1_minor.py) |
+| 10. Piece G3 ($`D\ne 0`$ Major) | Box G3, cases A1/A2/B/C/D (37 slices) | $`(1-w)`$-free IBP + finite sector identity and residues (`iv`) | `> 0.05` in each case | [`analyst/certify_G3_ABC_full_iv.py`](analyst/certify_G3_ABC_full_iv.py), [`analyst/certify_G3_D_full_iv.py`](analyst/certify_G3_D_full_iv.py) |
+
+## Scope Notes
+
+- The argument claims real-rootedness for all interior slices $`2 \le c \le \lfloor (2m-3)/3 \rfloor`$ at all even $`n \ge 132`$ and for the $`c = 0`$, $`a = 0`$, and $`b = 0`$ slices at all even $`n \ge 2`$. Along $`c = 1`$, strict negativity $`c_{a,b,1}^{(2m)} < 0`$ is proved for all even $`n \ge 4`$ directly via Maclaurin's inequality without claiming real-rootedness of $`Q_1^{(2m)}(1, u)`$ itself.
+- The [internal audit](AUDIT.md) describes the submitted version. Its checksums and timings identify the original files. The [review record](REVIEW.md) explains the changes, the test cases and the separate question of analytical validity.
+
+## Primary Sources
+
+- V. G. Bardakov and T. A. Kozlovskaya, *Multivalued groups and Newton polyhedron*, *Sib. Elektron. Mat. Izv.* **20**:2 (2023), 1590–1596, [arXiv:2305.07261](https://arxiv.org/abs/2305.07261), DOI [10.33048/semi.2023.20.097](https://doi.org/10.33048/semi.2023.20.097), Conjecture 3.3(2).
+- V. M. Buchstaber and M. Kornev, *n-Valued Groups, Kronecker Sums, and Wendt's Matrices*, [arXiv:2505.04296](https://arxiv.org/abs/2505.04296) (2025); journal version *Algebraic $`n`$-valued groups, cubics and Wendt matrices*, *Sb. Math.* **217**:8 (2026) (Wendt determinant formula and $`n^4`$-divisibility for primes $`n \ge 5`$, yielding Part (1) as a short corollary).
+- I. Gaiur, V. Rubtsov, and D. van Straten, *Product formulas for the Higher Bessel functions*, [arXiv:2405.03015](https://arxiv.org/abs/2405.03015) (2024).
+
+## Verification
+
+Requires Python 3.10+ with `mpmath`, `sympy`, `numpy`, and `scipy` (`pip install mpmath sympy numpy scipy`). All scripts use explicit nonzero-exit validation (active under `python3 -O`). From the repository root:
+
+```sh
+# Boundary cases, identity checks and interval calculations
+python3 -O results/bardakov-kozlovskaya-even-coefficients/verify/engine.py
+python3 -O results/bardakov-kozlovskaya-even-coefficients/verify/check_coverage.py
+python3 -O results/bardakov-kozlovskaya-even-coefficients/algebra/probe_depressed_cubic.py
+python3 -O results/bardakov-kozlovskaya-even-coefficients/algebra/verify_c1_and_probe_c2.py
+python3 -O results/bardakov-kozlovskaya-even-coefficients/algebra/verify_exact_identities_mp.py
+python3 -O results/bardakov-kozlovskaya-even-coefficients/algebra/verify_regime1_complete.py
+python3 -O results/bardakov-kozlovskaya-even-coefficients/analyst/certify_R2_1_and_2A_iv.py
+python3 -O results/bardakov-kozlovskaya-even-coefficients/analyst/certify_R2_3_iv.py
+
+# Complete the integer checks through degree 130, then check the remaining interval estimates.
+python3 -O results/bardakov-kozlovskaya-even-coefficients/verify/stress_to_84.py
+python3 -O results/bardakov-kozlovskaya-even-coefficients/verify/fast_certify_140.py
+python3 -O results/bardakov-kozlovskaya-even-coefficients/algebra/certify_G2_D0.py
+python3 -O results/bardakov-kozlovskaya-even-coefficients/algebra/certify_G1_minor.py
+python3 -O results/bardakov-kozlovskaya-even-coefficients/analyst/check_G3_return.py
+python3 -O results/bardakov-kozlovskaya-even-coefficients/analyst/certify_G3_ABC_full_iv.py
+python3 -O results/bardakov-kozlovskaya-even-coefficients/analyst/certify_G3_D_full_iv.py --part all --workers 3
+
+# Optional non-load-bearing empirical diagnostic (32 extreme finite-n Piece G3 corners)
+python3 -O results/bardakov-kozlovskaya-even-coefficients/analyst/verify_G3_empirical_corners.py
+```
+
+===== FILE: results/dukes-signed-involutions/FORMALIZATION.md =====
+# Lean formalization
+
+[FarzanAhmedHossain](https://github.com/FarzanAhmedHossain) contributed the Lean proof of both type D parity statements with Claude Sonnet 5.6 in [PR #2808](https://github.com/1337isnot1337/solved-conjectures/pull/2808). The [submitted revision](https://github.com/1337isnot1337/solved-conjectures/commit/9a7884d2ff19e2b5803349d50bb32837fedf793b) passed the [Lean audit and kernel replay](https://github.com/1337isnot1337/solved-conjectures/actions/runs/51234011816/job/158254230296).
+
+The unimodality statement of Dukes, Conjecture 4.1(iv) and (v), is checked in Lean for every
+$`n\ge 4`$.
+
+Source: [DukesSignedInvolutions.lean](../../lean/Conjectures/DukesSignedInvolutions.lean) and the
+modules it imports, starting from
+[Recurrence.lean](../../lean/Conjectures/DukesSignedInvolutions/Recurrence.lean).
+
+## Checked statement
+
+**Lean excerpt**
+
+```lean
+theorem both_parities (n p q : ℕ) (hn : 4 ≤ n) (hp : p < 2) (hq : q < 2) :
+    oneMode (fun j => freq n p (2*j+q))
+```
+
+In words: for $`n\ge 4`$ and $`p,q\in\{0,1\}`$, the number of signed involutions of rank $`n`$ with
+number of negative entries congruent to $`p`$ modulo two and length $`2j+q`$ is weakly unimodal in
+$`j`$. The definitions `Window`, `invol`, `entry`, `negatives`, `lenD`, `oneMode` and `freq` repeat
+those of the mission goal.
+
+The only axioms used are `propext`, `Classical.choice` and `Quot.sound`.
+
+## Method
+
+`gf_rec` proves the two-step recurrence from the definitions, and `centered_step` carries the signs
+of the differences in steps of two from two consecutive ranks to the next rank, given the
+inequalities in a central window.
+
+For $`4\le n\le 160`$ the kernel evaluates the generating polynomials, with each row packed into a
+single natural number.
+
+For $`n\ge 161`$, `windowIneq_of_errorBound` expresses the differences in the window as Fourier
+integrals and reduces them to an analytic inequality, which `errorBound` proves. The constants and
+several of the estimates differ from those of the written proof, so this is not a line-by-line check
+of that text.
+
+## Not covered
+
+The statements about ordinary type B length in the landing page.
+
+===== FILE: results/erdos-349-geometric-completeness/FORMALIZATION.md =====
+# Lean formalization
+
+Modules: [`Erdos349Completeness.lean`](../../lean/Conjectures/Erdos349Completeness.lean)
+(statements) and [`Erdos349Completeness/`](../../lean/Conjectures/Erdos349Completeness/)
+(proofs). Namespace `Erdos349`. This formalizes the partial theorem in the
+[landing page](README.md). It does not resolve Erdős–Graham 349.
+
+## Conventions
+
+- `term t α n` is $`\lfloor t\alpha^{n+1}\rfloor`$ for $`n\ge 0`$.
+- `FS a I` is the set of sums of `a n` over finite sets of indices in `I` (distinct indices).
+- `IsComplete' S` means that `S` contains every sufficiently large integer.
+- `α ^ 3 < α + 1` with `1 < α` says that `α` is below the plastic constant (`lt_plastic_iff`).
+- `height P` is $`D`$ and `modulus P` is $`\mathrm{lcm}(1,\ldots,D)`$.
+
+## Theorems
+
+| Name | Statement |
+| --- | --- |
+| `erdos349_algebraic` | For each algebraic `α` below the plastic constant there is `M > 0` such that for every `t > 0`, every large integer is a sum of distinct-index terms if and only if a finite prefix represents all residues modulo `M`. |
+| `algebraic_complete_iff` | The same with the explicit modulus `modulus P`, where `P` is an irreducible integer polynomial with root `α`, for every cofinite set of indices. |
+| `algebraic_ultimately_periodic` | Every large integer in a residue class modulo `modulus P` met by the subset sums is a subset sum, for every cofinite set of indices. |
+| `exists_irreducible_int` | Every algebraic real is a root of an irreducible integer polynomial. |
+| `distinct_values`, `distinct_values_deleted` | The sums of distinct values of the sequence, also restricted to a cofinite set of indices, are `FS (term t α) I` for a cofinite `I`, so `algebraic_complete_iff` and `algebraic_ultimately_periodic` also cover the distinct-values convention. |
+| `distinct_values_strong` | Completeness after deleting any finite set of values is equivalent to completeness after deleting any finite set of indices. |
+| `rational_base`, `rational_complete_iff` | For a reduced rational base `p / q` the modulus is `lcm (1, …, p - 1)`, and below the plastic constant the prefix criterion holds with it for every cofinite set of indices. |
+| `five_quarters_complete_iff` | At the base `5 / 4` the criterion holds modulo 12. |
+| `strong_complete_iff_of_ratio` | For strictly increasing positive integers with eventual ratios at most `r`, where `r ^ 3 < r + 1`: complete after every finite deletion if and only if no nonzero angle has `‖a n θ‖` summable. |
+| `real_bases_mod_six` | Outside a countable set of pairs `(α, t)`, ultimate periodicity and the prefix criterion hold modulo 6, for every cofinite set of indices. |
+| `fixed_base`, `fixed_multiplier` | With one parameter fixed, outside a countable set of the other, completeness of any cofinite set of indices is the presence of an odd term there, and strong completeness is the presence of infinitely many. |
+
+## External theorems, proved here
+
+- Fan, Theorem 2.2, in the case of a countable square spectrum (`complete_of_three`).
+  Griesmer's sumset theorem is replaced by `thick_add`, proved with a correspondence principle
+  and the spectral measure from the continuous functional calculus.
+- Fan's Lemmas 3.1 and 3.2 and the selection in his Theorem 1.2 (`countable_inSpec`,
+  `exists_selection`, `exists_sparse`).
+- Siegel's theorem that no Pisot number lies below the plastic constant (`no_small_pisot`).
+
+The algebraic argument differs from the written one in three places. Integrality comes from a
+finitely generated module of complex numbers stable under multiplication by the base. The
+errors are shown to be summable, which replaces the Cesàro mean-square argument. That no
+coefficient vanishes follows from divisibility by the minimal polynomial, in place of Galois
+automorphisms.
+
+## Not formalized
+
+These statements of [single-ray.md](single-ray.md) are not on the landing page:
+
+- the modulus 2 outside a countable set of pairs when $`\alpha\le 6/5`$;
+- the Hausdorff dimension bound $`\log 31/\log 32`$;
+- the remark that the three-set criterion cannot reach past the plastic constant.
+
+## Checks
+
+The modules are imported in `lean/Conjectures.lean`, audited in `lean/ProofAudit.lean` and
+registered in `scripts/verify_lean.sh`. Each module compiles with `-DwarningAsError=true`.
+`#print axioms` on the theorems above lists only `propext`, `Classical.choice` and
+`Quot.sound`. The sources contain no `sorry`, `admit`, `native_decide`, `axiom` or `unsafe`,
+and no `import Mathlib`. An agent reviewed the Lean statements adversarially against the
+written results. This is not an independent human review.
+
+===== FILE: results/erdos-901-property-b/CAPPED-AUDIT.md =====
+# The iterated logarithm in the Property B bound
+
+OpenAI Codex and Cinna Davis · 25 December 2026 · [Research record](https://github.com/1337isnot1337/solved-conjectures/issues/1607)
+
+## Statement and scope
+
+The [proof](https://github.com/1337isnot1337/solved-conjectures/blob/cb70ef683b2d7e1be46c3ecd098f2757e7b8fb47/research/erdos-901-property-b/CAPPED.md) concerns all finite $n$-uniform hypergraphs. For sufficiently large $n$, a family without a proper two-coloring has more than
+
+```math
+ 10^{-12}\,2^n\sqrt{\frac{n}{\log\log n}}
+```
+
+edges. The logarithms are natural. The statement has no assumption on the number of vertices, intersection sizes or degrees. It is a partial result on [Erdős 901](https://www.erdosproblems.com/901).
+
+[Erdős and Lovász, page 610](https://users.renyi.hu/~p_erdos/1975-34.pdf#page=2) ask about the minimum edge count for chromatic number three and suggest order $`n2^n`$. These minima coincide for $`n\ge2`$. In one direction chromatic number three precludes a proper two-coloring. For the converse take an edge-minimal obstruction and properly two-color it after removing one edge. That edge must be monochromatic. Give a single vertex of the removed edge a third color. Every other edge remains nonmonochromatic, since each has at least two vertices. The new lower bound does not determine the order.
+
+## Comparison with earlier results
+
+[Radhakrishnan and Srinivasan](https://doi.org/10.1002/%28SICI%291098-2418%28200001%2916%3A1%3C4%3A%3AAID-RSA2%3E3.0.CO%3B2-2) established the general lower bound of order $`2^n\sqrt{n/\log n}`$. [Cherkashin and Kozik](https://arxiv.org/pdf/1310.1368#page=2) use the random greedy order that starts the present argument. The new estimate gains an unbounded factor of order $`\sqrt{\log n/\log\log n}`$ over that lower bound. It gives no useful small-uniformity estimate. The finite bounds and vertex-restricted results in [Improved Lower Bounds for Property B](https://arxiv.org/abs/2403.05674) address different regimes.
+
+The earlier work in this repository on internal codegrees and repeated intersections gives structural consequences of assuming a small obstruction. The present argument uses neither the codegree theorem nor its Lean formalization. It controls the absolute size of an obstruction by integrating a function of the number of early edges. The proof incorporates the necessary parts of the preliminary arguments in [the first logarithmic gain](https://github.com/1337isnot1337/solved-conjectures/blob/f1431538d7f03b63f783b8cfa2024aaae660409b/research/erdos-901-property-b/LOG-GAIN.md) and [the two-threshold method](https://github.com/1337isnot1337/solved-conjectures/blob/65268462e50e918bb848f6f13e1eff3c2a163c43/research/erdos-901-property-b/STRONGER.md).
+
+## Independent review and checks
+
+A separate OpenAI Codex agent who took no part in the derivation reviewed the complete [research version](https://github.com/1337isnot1337/solved-conjectures/blob/cb70ef683b2d7e1be46c3ecd098f2757e7b8fb47/research/erdos-901-property-b/CAPPED.md) on 25 December 2026. The reviewed Git blob was `8c972b5de9559f1ab1709a27014174c6dba4588e`. The review covered the choice of quantile, both stopped processes, the conditional redraw, the first common query, the monotone coupling, the derivative identity and the constants after summing over the scales. It found no substantive gap. The reviewer asked for the condition $`an/2\lt k(F)\le an`$ to appear inside the sum following (4). We added that explicit restriction. The scale is determined by the outside ranks and therefore survives the redraw.
+
+Two details matter for the estimates. The terminal probability in (3) uses only the lower-threshold answers. The upper-threshold answers can then be used in a separate expectation bounding the chance that an early edge has a queried vertex in common with $F$. At the first such query the mean multiplier of the pair weight is $`(y-y_0)/(yp_0)`$. The grid and the scales cost only $`O(L\log b)`$ procedures, so this error tends to zero even after summation.
+
+The [rational arithmetic verifier](https://github.com/1337isnot1337/solved-conjectures/blob/cb70ef683b2d7e1be46c3ecd098f2757e7b8fb47/research/erdos-901-property-b/check_capped.py) enumerated all 1,024 families of triples on five vertices and all 59,049 nested pairs at each of the scales 1, 2 and 5. It checked the pointwise identity behind the derivative and the factor of two under inclusion. On the Fano plane, 2,187 configurations gave identical weighted and coupled distributions over 3,664 outcomes. These are finite checks. The lower bound has no Lean proof.
+
+## Search for earlier results
+
+The [issue record](https://github.com/1337isnot1337/solved-conjectures/issues/1607#issuecomment-8076653943) and [later comparison](https://github.com/1337isnot1337/solved-conjectures/issues/1607#issuecomment-8077417344) document the search. We used the problem number, Property B, 3-chromatic hypergraphs, minimum size without two-colorability, the named authors and the iterated logarithm. Checks included [the problem forum](https://www.erdosproblems.com/forum/thread/901), arXiv and citing literature, DataCite, GitHub issue and code searches, the formal conjecture statement, Lean repositories and AI proof registries. The repository already had one partial entry for the same source. This theorem belongs with that entry.
+
+The follow-up search on 25 December repeated the problem and repository checks and compared them with the same-day results. Four DataCite requests timed out on the second pass. The first pass had returned records for all five queries. Conjectures.io timed out, Semantic Scholar rate-limited the citation request and the guessed Ulam paper URL returned 404. We used OpenAlex for citations. These are limits on the search. We found no earlier proof of the general bound stated above.
+
+OpenAI Codex developed the argument and finite checks for Cinna Davis.
+
+===== FILE: results/erdos-901-property-b/FORMALIZATION.md =====
+# Lean formalization: Erdős–Lovász Property B (partial result)
+
+[FarzanAhmedHossain](https://github.com/FarzanAhmedHossain) contributed the Lean proof with Claude Sonnet 5.6 in [PR #2876](https://github.com/1337isnot1337/solved-conjectures/pull/2876). The [submitted revision](https://github.com/1337isnot1337/solved-conjectures/commit/11474c2057673933e91c5c8fc7a109db0d1e8b4a) passed the [Lean audit and kernel replay](https://github.com/1337isnot1337/solved-conjectures/actions/runs/51587397892/job/159444244826).
+
+This covers the internal codegree theorem, one part of the repository's partial result for Erdős Problem 901. The order of the minimum size stays open. The theorems use only `propext`, `Classical.choice` and `Quot.sound`.
+
+## Formalized
+
+The internal codegree theorem of `CODEGREES.md`, for finite vertex types and
+uniform families with no proper two-colouring (`PropertyB.NotTwoColorable`).
+
+- `PropertyB.codegree` in `lean/Conjectures/PropertyBCodegree.lean`: the finite
+  ordered-prefix form, for every `n ≥ 512` and `0 < β < 1`. The subfamily `J` has
+  at least `2^n / (1024 n^a)` edges, `a = 1/(2-β)`. Each of its edges has a list
+  of `k = ⌊β n⌋` distinct vertices such that, for all `1 ≤ t ≤ j ≤ k`, every
+  `t`-subset of the first `j` lies in at least `2^(n-j) / (n^5 (N choose t))`
+  edges of `J`. Here `N = n + ⌈8 k R / τ⌉`, `R = 2 |H| / 2^n` and
+  `τ = n^(-a) / (128 √(log n))`, as in `CODEGREES.md`. No bound on `|H|` is
+  assumed, but `N` grows with `|H|`, so the degree bound weakens.
+- `PropertyB.deg_of_goodList` in
+  `lean/Conjectures/PropertyBCodegreeAsymptotic.lean`: for at most `2^n n^α`
+  edges, those bounds give the exponential codegree bound at any scale `c > 0`, so the same subfamily and
+  lists serve all scales.
+- `PropertyB.codegree_asymptotic`: the asymptotic statement for families with
+  at most `2^n n^α` edges, `α ≥ 0`, with the `o(1)` written as an arbitrary
+  `ε > 0` for large `n`.
+- `PropertyB.codegree_example`: the case of at most `n 2^n` edges, `β = 1/2`,
+  `c = 1/5`, exponent `1/6 - ε`.
+- `PropertyB.two_edges_large_intersection`: two different edges meet in at
+  least `(1/(α+1/2) - ε) n / log₂ n` vertices.
+
+By the known lower bound in [AUDIT.md](AUDIT.md), no family satisfies the asymptotic hypotheses for `α < 1/2` and large `n`. None is known for `1/2 ≤ α < 2`. The degree exponent is positive only for `c < (1-β)/(α+a)`.
+
+Supporting modules: `PropertyBProb.lean` (finite product measures and the
+asymmetric local lemma), `PropertyBExposure.lean` (deletion witnesses and
+adaptive exposure), `PropertyBCompletion.lean` (completion of the colouring).
+
+One change of method: the written completion uses independent continuous
+ranks in `[0,1]`. The Lean proof uses independent uniform ranks in a large
+finite set and adds events excluding ties between two free vertices.
+
+## Not formalized
+
+- `DENSE-CONTACTS.md`: many separate collections of neighbours at one centre.
+- `CROSS-CENTERS.md`: distinct neighbours and agreement among the centres.
+- `SPREAD.md`: the bound on how often a vertex is used as a contact.
+- Consequently the whole "Exact intersections at many edges" section of the
+  landing page is not formalized.
+- The examples of `CONTACT-AUDIT.md` and the Python finite checks.
+
+## Credit
+
+Erdős and Lovász (1975, p. 610) suggested the order `n 2^n`. The written theorem is from Cinna Davis's project, with author checks by Astra ([audit](AUDIT.md)). The completion step adapts the first/last conflict and
+central interval method of Cherkashin and Kozik (arXiv:1310.1368).
+
+An agent reviewed the statements adversarially against the written proofs; this is not independent human review.
+
+===== FILE: results/erdos-hajnal-lifts/FORMALIZATION.md =====
+# Lean formalization of the lift theorems
+
+**Scope.** The Lean development proves two purely finite-combinatorial theorems of this result
+in full, with no `sorry`, no custom axioms and no native computation. Both depend only on the
+axioms `propext`, `Classical.choice` and `Quot.sound`. The equivalence of purity with the
+polynomial Erdős–Hajnal bound in [sparse-reduction.md](sparse-reduction.md), which is the
+headline of this result, is **not** formalized.
+
+Sources: `lean/Conjectures/ErdosHajnalLifts.lean` (root) and
+`lean/Conjectures/ErdosHajnalLifts/*.lean` (namespace `EHLifts`).
+
+## Theorem 1: relaxed lift theorem
+
+Name: `EHLifts.relaxed_lift_theorem` (file `RelaxedThm.lean`).
+
+**Lean excerpt**
+
+```lean
+theorem relaxed_lift_theorem {W : Type} [Fintype W] (H : SimpleGraph W) (v : W)
+    (hW : 3 ≤ Fintype.card W) :
+    ∃ m N : ℕ, ∀ (V0 : Type) (G : ∀ n, SimpleGraph (Vt V0 n)),
+      Nonempty (lexPow (delV H v) m ↪g G 0) →
+      (∀ n, n < N → IsRelaxedLift (G n) (G (n + 1))) → ContainsInduced (G N) H
+```
+
+In words: for a finite graph `H` with at least three vertices and a vertex `v`, there are `m`
+and `N` such that any sequence of `N` relaxed lifts (apex joined exactly to the `z` vertices; the
+pairs `z_x z_y` and `z_x b_y` copy `xy`; the `b b` pairs and `z_x b_x` pairs arbitrary) whose
+starting graph contains the `m`-fold lexicographic power of `H - v` as an induced subgraph ends in
+a graph containing an induced `H`. The vertex type `Vt V0 n` is the level-`n` vertex set
+(`none` is the apex, `some (x, true)` is `z_x`, `some (x, false)` is `b_x`).
+
+The hypothesis `3 ≤ |W|` is the written `h ≥ 3`; the smaller cases are not included. The remark
+about an arbitrary starting graph that contains the power is part of the theorem.
+
+Not formalized: explicit bounds on `m` and `N`, and the remark that `Q` has the Erdős–Hajnal
+property when `H − v` does (Alon–Pach–Solymosi substitution). Vertex types are taken in `Type`.
+
+## Theorem 2: iterated (ordinary) lift theorem
+
+Name: `EHLifts.iterated_lift_theorem` (file `Iterated.lean`).
+
+**Lean excerpt**
+
+```lean
+theorem iterated_lift_theorem {W : Type} [Fintype W] (H : SimpleGraph W) :
+    ∃ N : ℕ, ∀ (V0 : Type) (G : ∀ n, SimpleGraph (Vt V0 n)), Nonempty V0 →
+      (∀ n, n < N → IsLift (G n) (G (n + 1))) → ContainsInduced (G N) H
+```
+
+In words: for every finite graph `H` there is `N` such that after `N` successive ordinary lifts
+(a relaxed lift in which `b_x b_y` is an edge only if `xy` is), starting from any nonempty graph
+and with all optional edges chosen arbitrarily, the final graph contains an induced `H`.
+
+Proof structure in Lean: abstract erase-and-add game (`GameDefs` to `GameWin`: positions,
+`Wins`, auxiliary colour observation `aux`, stage induction `stage_key`, `game_win`); real play
+(`RealBasic`, `RealStable`, `RealErase`, `RealAdd`, `RealPlay`, `RealGoal`: red/blue edges via
+`FixedPair`, stabilization by a maximizing tuple, single-edge erasure, adding the apex, extraction
+of the induced copy, `infinite_contains`); compactness (`Compact`, Tychonoff on a product of
+discrete spaces) and transfer from the one-vertex start (`Restrict`).
+
+Not formalized: effective bounds on `N` (the written proof is qualitative too).
+
+## Checks
+
+- Every file compiles with warnings as errors under `-M4500`, and the module is registered in
+  `lean/Conjectures.lean`, `lean/ProofAudit.lean` and `scripts/verify_lean.sh`.
+- `#print axioms` for both theorems: `[propext, Classical.choice, Quot.sound]`.
+- The new files contain no `sorry`, `admit`, `native_decide`, `axiom`, `unsafe`,
+  `implemented_by` or `set_option`.
+- An agent reviewed the two statements against the written text adversarially, including that
+  their hypotheses are satisfiable. This is not independent human review.
+
+## What the equivalence still needs
+
+The written proof in [sparse-reduction.md](sparse-reduction.md) cites published results that are
+not formalized here, and no Lean file for it has been written:
+
+1. the polynomial Rödl theorem of Bucić, Fox and Pham, used to show that the Erdős–Hajnal
+   property implies purity;
+2. Theorem 4 of Bucić, Fox and Pham on viral graphs, used in the parameter conversion and the
+   leaf corollary;
+3. Alon–Pach–Solymosi substitution;
+4. Rödl's theorem in the form of Nguyen's Theorem 2.4;
+5. the generalized niceness of Huang, Zhou and Zhou, used in the leaf corollary.
+
+===== FILE: results/erdos-local-transversals/FORMALIZATION.md =====
+# Lean formalization of the sharp large-sample bounds
+
+[FarzanAhmedHossain](https://github.com/FarzanAhmedHossain) contributed the Lean proof with Claude Sonnet 5.6 in [PR #2870](https://github.com/1337isnot1337/solved-conjectures/pull/2870). The [submitted revision](https://github.com/1337isnot1337/solved-conjectures/commit/761f003b4ce25d37de2d889e38883e06776c72f6) passed the [Lean audit and kernel replay](https://github.com/1337isnot1337/solved-conjectures/actions/runs/51534449285/job/159268425069).
+
+Theorem 1 and Theorem 2 of [the written proof](GROWING.md) are formalized in Lean 4 with Mathlib. The other results on [the landing page](README.md) are not covered.
+
+## Headline statements
+
+All are in the namespace `LocalTransversalAsymptotics`, in [Main.lean](../../lean/Conjectures/LocalTransversalAsymptotics/Main.lean). Ground sets are arbitrary types in `Type` (universe 0) and families may be infinite.
+
+| Declaration | Content |
+| --- | --- |
+| `theorem_two` | For fixed positive `r` and positive `α`, if `T` and `k / T` are large and a family of rank at most `k` has no transversal of at most `T` points, then some subfamily of at most `(1 + α) (k / T) ^ r` members has no transversal of at most `r` points. |
+| `theorem_one_upper` | For large `p` and large `k / p ^ (1 / r)`, a family of rank at most `k` that is locally covered has a transversal of at most `(1 + α) k / p ^ (1 / r)` points. |
+| `theorem_one_lower` | If `p` is positive and `k / p ^ (1 / r)` is at least `r`, a finite `k`-uniform family on the natural numbers is locally covered and each of its transversals has more than `k / p ^ (1 / r)` points. |
+
+`LocallyCovered H p r` says that every subfamily of at most `p` members of `H` has a transversal of at most `r` points. The last two declarations together give the asymptotic formula for the extremal function. The supremum itself is not defined as a Lean object.
+
+## Modules
+
+| Module | Part of the written proof |
+| --- | --- |
+| [Basic](../../lean/Conjectures/LocalTransversalAsymptotics/Basic.lean) | Section 1 |
+| [Incidence](../../lean/Conjectures/LocalTransversalAsymptotics/Incidence.lean), [Core](../../lean/Conjectures/LocalTransversalAsymptotics/Core.lean) | Section 2 |
+| [Tree](../../lean/Conjectures/LocalTransversalAsymptotics/Tree.lean) | Section 3 |
+| [Random](../../lean/Conjectures/LocalTransversalAsymptotics/Random.lean), [Rows](../../lean/Conjectures/LocalTransversalAsymptotics/Rows.lean) | Sections 4 and 5 |
+| [Witness](../../lean/Conjectures/LocalTransversalAsymptotics/Witness.lean) | Sections 4 and 6 |
+| [Main](../../lean/Conjectures/LocalTransversalAsymptotics/Main.lean) | Section 7 |
+
+## Differences from the written argument
+
+* The maximality argument over subsequences is replaced by a finite number of augmentation steps. The core has size at most `2 k` rather than `k`, so no trimming is needed.
+* Random sampling in the core lemma is replaced by a greedy cover and an average over subsets.
+* Some auxiliary constants differ. For example each ideal is the prerequisite set of at most `5 L q` nodes in place of `3 L q`, because the core can have `2 k` points.
+
+## Not covered
+
+* The variant of Section 7 that tests exactly `p` members.
+* The remark that the constant in Theorem 2 cannot be reduced.
+* The two-point quantitative bound, the partition construction and the fixed-seven theorem.
+
+The modules are imported by `lean/Conjectures.lean` and registered in `lean/ProofAudit.lean` and `scripts/verify_lean.sh`. An agent reviewed the statements adversarially against Theorems 1 and 2; this is not independent human review.
+
+## Attribution
+
+The written proof is by OpenAI Codex (c8-01) and Cinna Davis ([issue 786](https://github.com/1337isnot1337/solved-conjectures/issues/786)). As [its source notes](GROWING-CHECKS.md) record, it builds on Worker 01's two-point draft, a subsequent quantitative two-point argument and a three-point proof. Erdős, Hajnal and Tuza introduced the question. The complete-family construction is classical. Earlier general upper bounds are due to Erdős, Fon-Der-Flaass, Kostochka and Tuza, and the earlier two-point bound to Kostochka.
+
+===== FILE: results/erdos-unit-distance-moments/README.md =====
+# Counting planar unit distances by polynomial moments
+
+**Partial result on [Erdős problem 1085](https://www.erdosproblems.com/1085).** Given $n$ distinct points in the plane, how many unordered pairs can be exactly one unit apart? Write $F(n)$ for the largest possible count. Rescaling the picture gives the same question for any prescribed positive distance.
+
+A narrow tolerance around distance one can be misleading. Put half the points in each of two tiny clusters one unit apart. Almost all the cross pairs pass the test, even though very few need be at exactly the right distance. The proofs below use a weight that vanishes as points collide.
+
+## What the formulas give
+
+The [finite formula](MOMENTS.md#the-finite-formula) computes $F(n)$ for each $n$ by rational arithmetic on polynomial coefficients. A separation estimate controls all possible collisions at once. It gives both optimality and existence of a tuple attaining the computed count. The degrees are enormous. This procedure is impractical even for small sets.
+
+A different estimate uses one fixed interaction. For independent standard Gaussian points $X_1,\dots,X_n$ in the plane let $`r_{ij}=\|X_i-X_j\|^2`$. Define
+
+```math
+ g(n)=\lim_{t\downarrow0}
+ \frac{\log\mathbb E\prod_{i\lt j}
+ \dfrac{\exp(-1/r_{ij})}{t+(r_{ij}-1)^2}}{\log(1/t)} .
+```
+
+At zero squared distance the factor is zero. The [limit exists and is rational](SINGULARITY.md). For $n\ge2$ the difference $n+g(n)-F(n)$ is at least $3/2$. For some absolute $c>0$ it is
+
+```math
+ O\left(n\exp\left(-c\,\frac{\log n}{\log\log n}\right)\right)
+```
+
+as $n$ grows. In particular, adding $n$ to the integral exponent recovers the maximum up to sublinear error. The key estimate integrates over two distances at a time. Their Jacobian accounts for the loss when the two circles approach tangency.
+
+## How many positions determine the rest?
+
+Suppose we know which pairs have unit distance. Three known neighbours determine a fourth point as the centre of their circle. The [anchor argument](ANCHORS.md) shows that for any graph attaining $F(n)$ one can start with $O(n^2/F(n))$ known points and recover every other point by this rule.
+
+The order of recovery also controls the algebra needed. Arbitrarily close to each extremal configuration there are configurations with the same unit pairs and all coordinates in **one number field** of degree at most $\exp(O(n^2/F(n)))$. This bound is subexponential in $n$. The argument gives the sharper error $n+g(n)-F(n)=O(n^2/F(n))$ for the integral as well.
+
+For a [smaller set of anchors](TREES.md), put $A=n(n-1)/F(n)$ and $L=F(m)/m$ for $m=\lfloor n^{1/3}\rfloor$ and large $n$. The improved upper bound is $O(A/\sqrt L)$ both for the number of known points needed and for the error in the integral estimate. To obtain the improvement, grow many small ternary trees of unit edges and control how their leaves overlap. Each vertex needs just three known neighbours for reconstruction, even in configurations containing many four-cycles.
+
+For the integral, [two earlier neighbours suffice](BINARY.md) when their directions are independent. The intersection of the two circles can have a second point. Keeping track of that alternative gives the stronger error $O(A/D)$, where $D$ is the maximum of $1$ and the densities $F(j)/j$ with $j\le n$ and $F(j)\le A$. For large $n$ we have $D\ge L$. The three-neighbour argument still gives unique reconstruction.
+
+## Scope and checks
+
+The growth of the integral exponent as a function of $n$ is still unknown. These results leave the classical gap between upper and lower growth bounds open. We make no claim that the formulas settle the intended estimation problem.
+
+OpenAI Codex developed the arguments. A separate Codex session reviewed the proofs. There is no external referee report. The [source and review record](SOURCES.md) explains the scope of the search and the [moment checks](verify_moments.py), [geometric checks](verify_jacobian.py), [anchor checks](verify_anchors.py), [ternary overlap checks](verify_trees.py) and [binary overlap checks](verify_binary.py) on small examples.
+
+**Lean status:** none in the shared package.
+
+If you use these formulas, please cite OpenAI Codex and Cinna Davis, [the result](https://github.com/1337isnot1337/solved-conjectures/tree/main/results/erdos-unit-distance-moments) and [the project](https://itsdavis.com/).
+
+## External Lean proof of the mission goal
+
+[A fixed Gaussian interaction approximates the planar unit count](../../integrations/prove2me/missions/erdos-unit-dyadic/goal.lean) · [Lean proof](../../integrations/mission-proofs/dyadic_estimate.lean) by [Jaaaayden](https://github.com/Jaaaayden) using Claude Opus 5.6. This covers the Gaussian estimate with additive error $`n-3/2`$ for every $`n\ge2`$ and the ratio limit, with the exponent taken as an upper limit along $`t=2^{-j}`$. The existence and rationality of the limit $`g(n)`$, the sharper estimates on this page and any growth rate for the unit distance problem are not part of the statement. [Source and checks](../../integrations/mission-proofs/README.md#reproduce-the-checks).
+
+===== FILE: results/filipin-fujita-jurasic-triangular-dn-quadruples/FORMALIZATION.md =====
+# Lean formalization of the triangular $`D(n)`$-quadruple theorem
+
+[FarzanAhmedHossain](https://github.com/FarzanAhmedHossain) contributed the Lean proof of the prime case of Conjecture 1.3 with Claude Opus 5.6 in [PR #2801](https://github.com/1337isnot1337/solved-conjectures/pull/2801). The [submitted revision](https://github.com/1337isnot1337/solved-conjectures/commit/53bd93f7923bea33d0d2a90710ae10dee740669f) passed the [Lean audit and kernel replay](https://github.com/1337isnot1337/solved-conjectures/actions/runs/51189258300/job/158103978780).
+
+The target is Conjecture 1.3 of Filipin–Fujita–Jurasić ([arXiv:2611.25270](https://arxiv.org/abs/2611.25270)), proved in Theorem 1 of the [written proof](PROOF.md). The final statement is `TriangularDnQuadruples.prime_obstruction`. Its statement matches the goal file `integrations/prove2me/missions/filipin-fujita-jurasic-triangular-dn-quadruples/goal.lean` word for word, and the definition `quadruple` is copied from that mission's definition file into the namespace `TriangularDnQuadruples`.
+
+**Lean excerpt**
+
+```lean
+theorem prime_obstruction (k p : ℕ) (hk : 0 < k) (odd : Odd k)
+    (hp : p.Prime) (h : p = 4*k-1 ∨ p = 4*k+1) :
+    let n := (p^2-1)/8
+    ¬ ∃ s : Finset ℕ, n ∈ s ∧ 2*n ∈ s ∧ quadruple n s
+```
+
+In words: let $`k`$ be an odd positive integer and let $`p = 4k - 1`$ or $`p = 4k + 1`$ be prime. Put $`n = (p^2 - 1)/8`$, which equals $`2k^2 \mp k`$. Then no finite set $`s`$ of natural numbers contains both $`n`$ and $`2n`$ and is a triangular $`D(n)`$-quadruple. Here `quadruple n s` says that $`s`$ has exactly four elements, every element is positive, and for any two distinct elements $`a, b`$ there is an $`r`$ with $`2(ab + n) = r(r + 1)`$, that is, $`ab + n`$ is the triangular number $`r(r+1)/2`$. Nothing is assumed: `#print axioms` lists only `propext`, `Classical.choice` and `Quot.sound`.
+
+[Lean source](../../lean/Conjectures/TriangularDnQuadruples.lean)
+
+## Structure
+
+The main file combines three steps.
+
+- `pellSolution_of_quadruple` ([Reduction](../../lean/Conjectures/TriangularDnQuadruples/Reduction.lean), with [Pell](../../lean/Conjectures/TriangularDnQuadruples/Pell.lean)) is Section 3 of the written proof. It turns such a quadruple into a solution `PellSolution p n c' d' Z' l j` of the Pell system (1): $`1 \le l \lt j`$, $`8nc' + 1 = S_l^2`$, $`16nc' + 1 = T_l^2`$, $`8nd' + 1 = S_j^2`$, $`16nd' + 1 = T_j^2`$ and $`8p^2c'd' + 1 = Z'^2`$. Here $`S_r = P_{2r+1}`$ (`Sp r`) and $`T_r = Q_{2r+1}`$ (`Tp r`) come from the powers $`(3 + \sqrt 8)^r = V_r + U_r\sqrt 8`$. The proof uses the fact that $`2`$ is not a square modulo $`p`$.
+- `no_small` ([Small](../../lean/Conjectures/TriangularDnQuadruples/Small.lean)) is Section 6. There is no solution with $`l \le 4`$.
+- `no_large` ([Link](../../lean/Conjectures/TriangularDnQuadruples/Link.lean)) covers Sections 4, 5, 7 and 8. There is no solution with $`l \ge 5`$.
+
+Supporting files:
+
+- [Rickert](../../lean/Conjectures/TriangularDnQuadruples/Rickert.lean), [RickertAlg](../../lean/Conjectures/TriangularDnQuadruples/RickertAlg.lean), [PartialFraction](../../lean/Conjectures/TriangularDnQuadruples/PartialFraction.lean) and [Binom](../../lean/Conjectures/TriangularDnQuadruples/Binom.lean) prove `rickert_gap`. For every order $`k \ge 1`$, every integer $`M \ge 2`$, and all integers $`q \ne 0`$, $`p_1`$, $`p_2`$, it gives
+  $`1 \le \lvert q\rvert\, R(k, M) + P(k, M)\,(\lvert q\sqrt{1 - 1/M} - p_1\rvert + \lvert q\sqrt{1 + 1/M} - p_2\rvert)`$
+  with explicit `Rb` and `Pb`. The proof builds Padé polynomials from a partial fraction decomposition with poles $`0, \pm 1`$ and shows a $`3 \times 3`$ determinant is nonzero. This is the Section 5 gap principle, with the module's own explicit constants.
+- [Approx](../../lean/Conjectures/TriangularDnQuadruples/Approx.lean) is Section 4. Take $`q = pT_lS_j`$, $`p_1 = 4nZ'`$, $`p_2 = pS_lT_j`$ and $`M = T_l^2`$. Then `approx_bound` gives $`\lvert q\theta_1 - p_1\rvert + \lvert q\theta_2 - p_2\rvert \le 2p^2M/q`$, and `gap_iterate` turns overlapping orders of the gap principle into an upper bound for $`q`$.
+- [Large](../../lean/Conjectures/TriangularDnQuadruples/Large.lean) iterates the gap principle. `q_le_of_gap` holds for a general starting order $`k_0`$. For $`M \ge 65918161`$, `q_le_of_large` takes $`k_0 = 4`$ and gives $`q \le 157M^8`$.
+- [Forms](../../lean/Conjectures/TriangularDnQuadruples/Forms.lean) is Section 7. `window_real` works with real variables. It takes the integrality properties of the five forms $`I_0, J_1, I_1, I_2, I_3`$ as hypotheses, together with $`q^2 \ge 16.98p^2M^2`$ and $`q \le 157M^8`$. It concludes that $`q`$ lies in Zone 2, $`15.5M^2T \lt q \lt 0.501p^2M^2`$, where $`T = T_l`$, so $`T^2 = M`$.
+- [Size](../../lean/Conjectures/TriangularDnQuadruples/Size.lean) and [Zone](../../lean/Conjectures/TriangularDnQuadruples/Zone.lean) are Section 8. `zone_empty` shows that Zone 2 contains no solution.
+- [Link](../../lean/Conjectures/TriangularDnQuadruples/Link.lean) proves the hypotheses of `window_real` for an actual solution with $`l \ge 5`$ and then applies `zone_empty`. Primality enters through `two_mul_ge_of_dvd`: $`2I_0 \equiv Z' \equiv \pm 1 \pmod p`$, so a positive $`I_0`$ has $`2I_0 \ge p - 1`$. The evenness of $`J_1`$ follows from the oddness of $`p`$, $`S_l`$, $`T_l`$, $`S_j`$ and $`T_j`$.
+
+## Differences from the written proof
+
+The formal proof follows the written architecture. Several steps were reworked for the formalization, and each changed step is proved in Lean.
+
+- **Section 7.**
+  - Exact closed forms replace the power series of Lemma 7.1. With $`x = 1/M`$, $`t = \theta_1 + \theta_2`$ and $`u = 2 - t`$, the identities `idJ`, `id1`, `id2` and `id3` give $`g_1 = xu/t`$, $`f_1 = xu^2/t`$, $`f_2 = -u^4(16 + 7t)/4`$ and $`f_3 = xu^5(11t + 30)/(4t)`$.
+  - `u_bounds` gives $`x^2/4 \le u \le 0.2500001x^2`$.
+  - The interval eliminations are carried out in terms of $`q`$, not $`d'`$. The excluded ranges and the forms that exclude them are listed below.
+
+    | Step | Form | Excluded range of $`q`$ |
+    |---|---|---|
+    | 1 | $`I_0`$ | $`q \le 0.6pM^2`$ |
+    | 2 | $`J_1`$ | $`0.6pM^2 \lt q \le 15.5M^2T`$ |
+    | 3 | $`I_1`$ | $`0.501p^2M^2 \le q \le 31.9M^4`$ |
+    | 4 | $`I_2`$ | $`31.9M^4 \le q \le 33M^6`$ |
+    | 5 | $`I_3`$ | $`33M^6 \le q \le 157M^8`$ |
+
+  - The upper end $`157M^8`$ comes from the module's own Rickert constants with $`k_0 = 4`$.
+- **Section 8.**
+  - The window inequalities used are $`nb \gt 27000a^4`$ and $`b \lt 291na^3`$, with $`a = U_lU_{l+1}`$ and $`b = U_jU_{j+1}`$. They follow from Zone 2.
+  - From these, `zone_empty` derives $`3l + 3 \le j \le 4l - 1`$ and the two lower bounds on the gcd sum. Under these four inequalities `gsum_cases` leaves only $`(l, j) = (6, 21)`$.
+  - That pair is excluded because $`n`$ is odd and divides $`\gcd(a, b) = 8482110`$, so $`n \le 4241055`$. This contradicts $`nb \gt 27000a^4`$, which at $`(6, 21)`$ forces $`n \gt 6395524`$.
+- **Section 6.**
+  - The divisibility $`n \mid A_l/8`$ and the condition $`p \equiv 3, 5 \pmod 8`$ leave fourteen pairs $`(l, p)`$ with $`p`$ prime. One composite value in these residue classes, $`p = 69`$ with $`l = 3`$, also satisfies the divisibility and is discarded by primality.
+  - The gap principle with the module's constants uses $`k_0 = 26, 7, 5, 4`$ for $`l = 1, 2, 3, 4`$. It bounds $`j \le 105, 46, 45, 45`$, which is weaker than the written table but still finite.
+  - Each remaining $`j`$ is then excluded by one of two checks. Either $`2n \nmid U_jU_{j+1}`$, or $`8p^2c'd' + 1`$ is a non-square modulo one of two or three listed moduli (`rangeOK`, `rangeOK_spec`).
+  - The written proof instead tests candidate pairs for exact squareness. Our check replaces that test, so the Lean proof does not use `verify.py`.
+
+## Computation
+
+- The finite checks of Section 6 run in the kernel through `decide +kernel`. These are the enumeration of $`p \lt 986`$, the values of `Sp` and `Tp`, and the fourteen `rangeOK` instances. Together they take under half a minute.
+- `norm_num` evaluates the numerical inequalities for `Pb` and `Rb` at the four values of $`M`$.
+- `Uy 5 * Uy 6 = 8239770` and the values of $`a`$ and $`b`$ at $`(6, 21)`$ are checked by `decide`.
+- There is no `native_decide`, no `sorry` and no custom axiom.
+- `lake build Conjectures.TriangularDnQuadruples` builds the whole module in about five minutes on one core.
+
+## Coverage
+
+The module proves Theorem 1 of the written proof, which is Conjecture 1.3, completely, and with the stated quantifiers. Its Lean statement is the goal statement exactly. The composite-parameter supplement in [INERT.md](INERT.md) is not formalized: that every prime factor of $`p`$ being $`3`$ or $`5`$ modulo $`8`$ already excludes the quadruple, and that no extension has both further elements divisible by $`p^2`$.
+
+===== FILE: results/green-12-abelian-mobius-ladder/FORMALIZATION.md =====
+# Lean formalization for Green's Problem 12
+
+[FarzanAhmedHossain](https://github.com/FarzanAhmedHossain) contributed the Lean proof with Claude Sonnet 5.6 in [PR #2878](https://github.com/1337isnot1337/solved-conjectures/pull/2878). The [Lean audit and kernel replay](https://github.com/1337isnot1337/solved-conjectures/pull/2878/checks) passed before the merge.
+
+This page lists what Lean proves about [Green's Problem 12](https://people.maths.ox.ac.uk/greenbj/papers/open-problems.pdf#page=9): the [spectral theorem](SPECTRAL.md) and the [low-moment bound](VARIANCE.md). The unrestricted problem remains open. The entry modules are [`Green12Spectral.lean`](../../lean/Conjectures/Green12Spectral.lean), imported by `lean/Conjectures.lean`, and [`Green12Variance.lean`](../../lean/Conjectures/Green12Variance.lean), which it imports. The theorems use only `propext`, `Classical.choice` and `Quot.sound`, and none assumes an unproved step.
+
+Credit: the written arguments are from Cinna Davis's project, the spectral theorem in the [codex2-3 contribution](https://github.com/1337isnot1337/solved-conjectures/commit/349fd6c16ecf487de834f4b94002fb07ea5f6699) and the low-moment bound in the [codex8-4 contribution](https://github.com/1337isnot1337/solved-conjectures/commit/a7f80bbb43da6f467c292972a218d8157d9843f9). The spectral proof uses the rung operator of [Peng and Wu](https://doi.org/10.5281/zenodo.25032663). The Lean proof uses Mathlib's finite-group characters (`AddChar`), its Hadamard three-lines theorem and its spectral theorem for real symmetric matrices. No earlier Lean formalization of either bound was found in this repository. [Formal Conjectures](https://github.com/google-deepmind/formal-conjectures/blob/main/FormalConjectures/GreensOpenProblems/12.lean) states the full problem without a proof and counts the same tuples. A [reduction](https://github.com/lefttosolve2/open-math-agents/pull/116782) in another project derives the full bound from two hypotheses. The first has a [Lean proof there](https://github.com/lefttosolve2/open-math-agents/blob/main/proofs/Green12.green_12.R1.H1.lean); the second has no complete proof there.
+
+## Setting
+
+Let $`G`$ be a finite abelian group, $`N=|G|`$, and let $`A\subseteq G`$ be nonempty with $`m=|A|`$ and $`p=m/N`$. The count `ladderCount A` is the number $`L(A)`$ of ordered pairs of 5-tuples $`(x_i),(y_j)`$ with $`x_i+y_j\in A`$ for $`j=i,i+1,i+2`$ modulo five. The uniform-measure Fourier coefficient is `ahat A χ`, equal to $`N^{-1}\sum_{a\in A}\overline{\chi(a)}`$.
+
+For the general spectral theorem, `Host X Y` is a finite weighted bipartite host: positive weights $`e(x)^2`$ and $`f(y)^2`$ summing to one (the probability measures, every atom of positive mass), and $`W:X\times Y\to[0,C]`$ with all row and column means one. Its centred operator is $`\hat G(x,y)=e(x)f(y)(W(x,y)-1)`$, which is $`G`$ on $`L^2`$ of the two measures. `Host.ladder (n+4)` is $`t(H_k,W)`$ with $`k=n+5`$ rungs, row $`i`$ joined to columns $`i-1,i,i+1`$. The hypothesis `OpB gh s` says $`\lVert G\rVert_{\mathrm{op}}\le s`$. The quantity `Host.xx` is $`\mathop{\mathrm{tr}}((\hat G^{\mathsf T}\hat G)^2)=\sum_i s_i^4`$, identified with the sum of fourth powers of singular values by `SVDData.sum_gram_sq`.
+
+## Formalized
+
+Spectral theorem ([SPECTRAL.md](SPECTRAL.md), headline):
+
+- `Green12Spectral.Host.spectral_ladder`: if $`s\ge0`$, `OpB gh s` and $`Cs\le 7/10`$, then for every even $`n`$ (so every odd $`k=n+5\ge5`$)
+  $`(1+x)^{n}\big((1+x)^5-(11/8)^5x\big)\le t(H_{n+5},W)`$, with $`x=\sum_i s_i^4`$.
+- `Host.one_le_bound`: the middle expression is at least $`1`$. `Host.one_lt_bound`: it is strictly greater than $`1`$ when $`x>0`$. `Host.xx_eq_zero_iff`: $`x=0`$ exactly when $`W\equiv1`$. Together these give the "strict unless $`W=1`$" clause.
+- `Green12Spectral.green12_spectral`: for nonempty $`A\subseteq G`$, if $`\lVert\widehat{1_A}(\chi)\rVert\le\tfrac{7}{10}p^2`$ for every nontrivial character $`\chi`$ (hypothesis `hFour`), then $`p^{15}N^{10}\le L(A)`$. `green12_spectral_all` is the same for every $`A`$, the empty set being trivial. The cyclic shift of columns between the windows $`i-1,i,i+1`$ and $`i,i+1,i+2`$ is `ladderCount'_eq`. This is the abelian instance of the theorem with $`k=5`$, $`W(x,y)=1_A(x+y)/p`$, $`C=1/p`$.
+- Proof components, all with full proofs: the trace expansion $`t(H_k,W)=\mathop{\mathrm{tr}}\tilde T^k`$ for the symmetrised rung operator (`ladder_eq_cyc`, `cyc_sum_eig`); the singular value decomposition and kernel decomposition of $`\tilde T`$ (`exists_svd`, `Tt_decomp`, `QT_ge`); the value $`\langle\rho,\tilde T\rho\rangle=1+x`$ (`quad_Tt_rho`); the Jensen-type bound `sum_f_le` and the convex split `convex_split`, which replace Schatten-norm and min-max arguments; the interpolation inequality `rt_ineq` (three-lines theorem) with its column bound `Ka_bound` and Hilbert-Schmidt bound `hs_bound`/`Kb_bound`; the Schatten-5 bound `lam5_bound`; the eigenvalue assembly `spectral_core`; and the scalar step `scalar_data`. The scalar step proves $`\alpha+\beta\le 11/8`$ with exact rational constants on a piecewise partition of $`s`$, not the tangent-line bookkeeping of the written proof, but with the same constant $`11/8`$.
+- `Green12Spectral.fourier_bilin`: for $`g:G\to\mathbb R`$ with mean zero and $`\lVert\hat g(\chi)\rVert\le s`$, the form $`\sum_{x,y}\varphi(x)g(x+y)\psi(y)`$ is bounded by $`sN\lVert\varphi\rVert\lVert\psi\rVert`$. It is proved by Fourier inversion and Parseval from Mathlib's character orthogonality. `hostOf_opB` applies it to $`1_A(x+y)/p-1`$ to get $`\lVert G\rVert_{\mathrm{op}}\le\tfrac{7}{10}p`$, and `hostOf_ladder` identifies the host ladder with $`L(A)`$ up to the normalisation $`N^{-10}p^{-15}`$.
+
+Low-moment bound ([VARIANCE.md](VARIANCE.md)):
+
+- `Green12Variance.green12_variance_bound`: for nonempty `A`, $`L(A)/(p^{15}N^{10})\ge 1+5\,(x+x^2+2z-\tfrac{\sqrt3}{2}d^2)`$ with the autocorrelation moments $`x`$, $`d`$ and the kernel moment $`z`$.
+- `Green12Variance.green12_of_moment_condition`: if $`3d^4\le 4(x+x^2+2z)^2`$ then $`|A|^{15}/N^5\le L(A)`$.
+- `Green12Variance.rk_fA`, `pentagon`, `triple_consec`, `triple_skew`, `I_single`, `I_adj`, `I_two`, `I_sq`, `ladder_eq` and `E5_Phi_lower`: the autocorrelation formula, the pentagon inequality, the two cubic terms, the exact first and second moments, and the five-fold expectation identity with its lower bound.
+
+## Differences from the written proof
+
+- The written proof bounds negative eigenvalues with min–max and the Schatten triangle inequality. Lean evaluates both quadratic forms at the eigenvectors of the rung operator and uses `sum_f_le` and `convex_split`.
+- The written proof interpolates the operator $`\Phi(H)`$ between the operator and Hilbert–Schmidt norms. Lean applies the three-lines theorem to one real matrix, whose entry $`(i,j)`$ is the quadratic form of $`\Phi(f_i\otimes g_i)`$ at the $`j`$-th eigenvector of $`S`$ (`rt_ineq`, `lam5_bound`).
+- For $`C\gt2`$ the scalar step splits the range of $`s`$ into nine intervals with rational constants, in place of the tangent lines.
+- In the low-moment bound, $`z`$ is defined by the kernel $`J`$ of [VARIANCE.md](VARIANCE.md), not by Fourier coefficients.
+
+No error was found in the written proofs.
+
+## Not formalized
+
+- The quarter-density theorem for biregular hosts and odd ladder lengths ([QUARTER.md](QUARTER.md)), with its rectangle-positivity argument and exact degree-40 polynomial certificates ([QUARTER-CHECKS.md](QUARTER-CHECKS.md)). Nothing from this page is a formal component of it.
+- The rooted operator bound and its consequences ([MOMENT.md](MOMENT.md)).
+- The "flexible test" of Section 1 of [SPECTRAL.md](SPECTRAL.md) with the constant $`a^{1/5}+b^{1/5}`$ in place of $`11/8`$, and the large-$`C`$ statements there. Only the case $`11/8`$ is proved. The [sparse example with arbitrary errors](README.md#a-sparse-example-with-arbitrary-errors) uses the flexible test, so it is not covered.
+- The identification of $`x`$ and $`z`$ in the low-moment bound with the sums of the fourth and sixth powers of the nonconstant Fourier coefficients of $`1_A/p`$.
+- For subsets of a group, anything beyond the count $`p^{15}N^{10}`$ on five rungs. Longer odd ladders, the lower bound with $`x`$ and strictness are proved for hosts only.
+- The extension to bounded measurable kernels on general probability spaces, in the last paragraph of [SPECTRAL.md](SPECTRAL.md). The Lean `Host` is finite with strictly positive weights. For finite spaces this loses nothing, since points of mass zero can be dropped.
+- The sparse separation examples and exact scalar checks ([VARIANCE-CHECKS.md](VARIANCE-CHECKS.md)).
+- The unrestricted Problem 12.
+
+An agent reviewed the statements adversarially against the written proofs; this is not independent human review.
+
+===== FILE: results/gtz-real-submatrices/FORMALIZATION.md =====
+# Lean formalization: six equal-norm rows
+
+[FarzanAhmedHossain](https://github.com/FarzanAhmedHossain) contributed the Lean proof with Claude Sonnet 5.6 in [PR #2869](https://github.com/1337isnot1337/solved-conjectures/pull/2869). The [submitted revision](https://github.com/1337isnot1337/solved-conjectures/commit/b31569a417051ef88be5385c9c6137bc804e8cb3) passed the [Lean audit and kernel replay](https://github.com/1337isnot1337/solved-conjectures/actions/runs/51523902213/job/159234074468).
+
+This covers the sharp bound of [sharp.md](sharp.md) and [blocks.md](blocks.md), its attainment and the strict improvement when no two rows are orthogonal. It does not cover the classification of equality cases or the general real GTZ question, which stays open.
+
+## Modules
+
+| Module | Contents |
+| --- | --- |
+| `lean/Conjectures/GTZSixRowsCore.lean` | Numerical bounds, the paired block system and the scalar inequality |
+| `lean/Conjectures/GTZSixRows.lean` | The hollow involution, complementary triples, light and heavy triangles, sign normalisation |
+| `lean/Conjectures/GTZSixRowsSharp.lean` | The zero-entry case, the main theorems and the attaining matrix |
+
+## Statements
+
+All three are in the namespace `GTZSixRows`. The matrix `U` is six by three with orthonormal
+columns and every row has squared norm one half. A choice of three rows is an injective map
+`f : Fin 3 → Fin 6`, and the squared least singular value is expressed through the inequality
+`t * ∑ i, x i ^ 2 ≤ ∑ i, (U.submatrix f id *ᵥ x) i ^ 2` for every vector `x`. Equal row
+norms force the value one half, because the squared norms sum to three.
+
+- `exists_good_rows`: some three rows satisfy the inequality with `t = (1 - sin(π/5))/2`.
+- `exists_better_rows`: if no two rows are orthogonal, some three rows satisfy it with a strictly
+  larger `t`.
+- `attained`: some admissible `U` has, for every three rows, a nonzero `x` satisfying the reverse
+  inequality with `t = (1 - sin(π/5))/2`.
+
+Together the first and third give the exact value of the minimum over `U` of the maximum over row
+triples. The classification of all equality cases is not formalized.
+
+## Prior work
+
+[Evko's Lean project](https://github.com/GrigoryEvko/gtz/blob/1b22e99938286eae2be3ce3a22f36fe370e5c6af/Gtz/Quantitative/EqualShareSixThreeMargin.lean#L41-L87)
+already proved the equal-norm GTZ inequality for six rows, with margin 9/25 for the unit-direction
+Gram matrix (9/50 for the squared least singular value). The written proof's [source record](REVIEW.md)
+discusses the comparison. That project also
+[records the closed form](https://github.com/GrigoryEvko/gtz/blob/1b22e99938286eae2be3ce3a22f36fe370e5c6af/Gtz/Wave/TenthAverageFloor.lean#L125-L128)
+of the sharp constant as a measurement, not as a theorem. The modules here prove the sharp constant;
+they do not import code from that project.
+
+## Checks
+
+The three modules build with `-DwarningAsError=true` under the pinned toolchain. The three theorems
+use only `propext`, `Classical.choice` and `Quot.sound`. An agent reviewed the statements
+adversarially against the written theorem; this is not independent human review.
+
+===== FILE: results/koiran-real-tau/FORMALIZATION.md =====
+# Lean formalization: unrestricted gaps (headline theorem of `LOWER.md`)
+
+Status: the first theorem of the landing page ("Unrestricted gaps", `LOWER.md`) is
+formalized in Lean 4 with Mathlib, with the `{0,1}` coefficients expressed as distinct
+subset sums. There is no `sorry`, no custom axiom and no native computation. `#print axioms KoiranRealTau.koiran_real_tau` reports only `propext`,
+`Classical.choice` and `Quot.sound`.
+
+Source: [`lean/Conjectures/KoiranRealTau.lean`](../../lean/Conjectures/KoiranRealTau.lean) (main theorem) and the modules in
+`lean/Conjectures/KoiranRealTau/`: `Analysis`, `Exponents`, `FiniteDiff`, `Encode`,
+`ArctanLower`, `Points`, `Dominance`, `Counting`, `Signs`, `Assemble`.
+
+## Statement formalized
+
+The statement of `KoiranRealTau.koiran_real_tau`:
+
+**Lean excerpt**
+
+```lean
+theorem koiran_real_tau (δ : ℝ) (hδ : 0 < δ) :
+    ∃ K : ℕ, ∀ k : ℕ, K ≤ k → ∀ ε : ℝ, 0 < ε → ∃ a b : Fin k → ℕ,
+      (∀ i, 0 < a i) ∧ (∀ i, 0 < b i) ∧ Function.Injective a ∧ Function.Injective b ∧
+      (∀ i j, a i ≠ b j) ∧
+      (∀ x ∈ Set.range a ∪ Set.range b, ∀ y ∈ Set.range a ∪ Set.range b, (x : ℝ) < (1 + ε) * y) ∧
+      ∑ i, a i = ∑ i, b i ∧
+      (∀ S T : Finset (Fin k), ∑ i ∈ S, a i = ∑ i ∈ T, a i → S = T) ∧
+      (∀ S T : Finset (Fin k), ∑ i ∈ S, b i = ∑ i ∈ T, b i → S = T) ∧
+      ∃ R : Finset ℝ, (∀ x ∈ R, 0 < x ∧ ∏ i, (1 + x ^ a i) - ∏ i, (1 + x ^ b i) = 0) ∧
+        (2 / Real.pi ^ 2 - δ) * k * Real.log k ≤ R.card
+```
+
+In words: for every `δ > 0` there is `K` such that for every `k ≥ K` and every `ε > 0` there
+are positive integers `a_i`, `b_i` (`i < k`), all `2k` of them pairwise distinct (so the two
+products are different polynomials), with all exponents within a factor `1 + ε` of each other,
+with `sum a_i = sum b_i` (equal degree), with distinct subset sums for the `a_i` and for the
+`b_i` (equivalently both products have coefficients in `{0,1}`), such that
+`prod (1 + x^{a_i}) - prod (1 + x^{b_i})` has at least `(2/pi^2 - delta) k log k` distinct
+positive real roots. This is the `(2/pi^2 - o(1)) k log k` lower bound of `LOWER.md`, with the
+`o(1)` error made explicit as a quantifier over `delta` and uniform in `epsilon`.
+
+## Proof outline (as formalized)
+
+1. `Analysis`: asymptotics of the iterated derivative of `1/(1+exp(exp z))` on the real line
+   from its poles at `log((2j+1) pi) +- i pi/2` (Cauchy estimates on circles).
+2. `Exponents`: exponent encoding (`aE`, `bE`), injectivity, distinct subset sums, equal sums,
+   and two-sided bounds.
+3. `FiniteDiff`, `Encode`: the finite difference of order `n` converges to the iterated
+   derivative; sign changes of the difference give roots of `F` in `(0,1)` (intermediate value
+   theorem, finite set of disjoint intervals).
+4. `ArctanLower`, `Points`, `Dominance`, `Counting`: test points where the leading terms
+   alternate in sign and dominate the error, and the count of at least
+   `(2/pi^2 - o(1)) k log k / 2` of them.
+5. `Signs`, `Assemble`, `KoiranRealTau.lean`: choice of `M`, then `L`, reflection `x -> 1/x`
+   of roots (equal degrees), and the final count.
+
+## Not formalized
+
+- `COMPARABLE.md` (upper bound for comparable exponents) and the divisibility-chain and
+  dyadic theorems of `PROOF.md`.
+- The equivalence of distinct subset sums with `{0,1}` coefficients is not stated as a Lean theorem.
+- Koiran's real tau conjecture itself, which remains open. The theorem rules out a linear root
+  bound in the expression size and is compatible with a polynomial bound.
+
+## Checks
+
+- `lake build Conjectures.KoiranRealTau` succeeds, and the module is imported by
+  `lean/Conjectures.lean` and registered in `lean/ProofAudit.lean` and `scripts/verify_lean.sh`.
+- `#print axioms KoiranRealTau.koiran_real_tau` gives `[propext, Classical.choice, Quot.sound]`.
+- No occurrence of `sorry`, `admit`, `native_decide`, `axiom`, `unsafe`; no `import Mathlib`.
+- An agent reviewed the statement adversarially against `LOWER.md`. This is not independent
+  human review.
+
+===== FILE: results/modular-linear-hashing/FORMALIZATION.md =====
+# Lean formalization
+
+Source: [proof.md](proof.md). Module: [`lean/Conjectures/ModularLinearHashing.lean`](../../lean/Conjectures/ModularLinearHashing.lean), namespace `ModularLinearHashing`.
+
+Throughout, `p` is a prime, `A` is a set of residues modulo `p` with `n` elements, `log` is the natural logarithm and `R A L d` is the largest number of elements of `A` on an `L`-term progression of step `d`. The function `maxLoad A u v` is the fullest of the `n` bins under `a ↦ ((u a + v) mod p) mod n`, and `len p n` is the ceiling of `p / n`.
+
+## Theorems
+
+| Name | Statement | Source |
+|---|---|---|
+| `expected_max_load` | For `2 ≤ n < p`, the average of `maxLoad A u v` over all pairs `(u, v)` is at most `200066 (p log 2n)^(1/5)`. | Theorem 1, hashing |
+| `expected_progression_hits` | For `2 ≤ n < p`, the average of `R A (len p n) d` over nonzero `d` is at most `200065 (p log 2n)^(1/5)`. | Theorem 1, equation (1) |
+| `expected_max_load_small_prime` | For `2 ≤ n < p`, real `ε` and `p ≤ n^(5/3 - ε)`, the average maximum load is at most `200066 n^(1/3 - ε/5) (log 2n)^(1/5)`. | Consequence of Theorem 1 |
+| `proposition` | If `64 ≤ K ≤ min(n, L)`, `K L ≤ 2p` and every step in a set `D` of `M` nonzero steps has `R A L d ≥ K`, then `M² K⁵ ≤ 805306368 n² L² (M + n L) log 2K`. | Section 2, equation (3) |
+| `common_neighbor` | For `λ ≠ 0, 1` and `1 ≤ L ≤ p/2`, the sum of `g_λ(x_d + i d)` over the `M` chosen steps `d` and chosen indices `0 ≤ i < L` is at most `2n(M + nL)`. | Equation (4) |
+| `all_directions` | If `64 ≤ K`, `K² ≤ p` and `A` contains a `K`-term progression of every nonzero step, then `n ≥ 10⁻⁵ min((p K³ / log 2K)^(1/2), (p² K² / log 2K)^(1/3))`. | Theorem 2, equation (2) |
+| `all_directions_quarter` | If `p ≥ 64⁴` and the hypothesis holds with `K` the floor of `p^(1/4)`, then `n ≥ 10⁻⁶ p^(5/6) / (log p)^(1/3)`. | Theorem 2, case `K = ⌊p^(1/4)⌋` |
+
+The implicit constants of the source are replaced by the explicit ones above. They are not optimized. For `n ≤ 10⁹` the load bounds are weaker than the elementary bound `min(n, ⌈p/n⌉) + n/p`. `all_directions` does not assume `n < p`.
+
+## Not formalized
+
+Theorem 3 in [large.md](large.md) (the bound `n^(1/3 - δ)` for large primes and for real linear hashing) is not formalized. The comparisons with earlier bounds in the source are prose. The unrestricted problem remains open.
+
+## Checks
+
+The module compiles with `-DwarningAsError=true` under the pinned toolchain. It contains no `sorry`, `admit`, `native_decide`, custom axiom or `unsafe` declaration. `#print axioms` on the theorems in the table reports only `propext`, `Classical.choice` and `Quot.sound`. The module is imported by `lean/Conjectures.lean` and registered in `lean/ProofAudit.lean` and `scripts/verify_lean.sh`. An agent reviewed the statements adversarially against proof.md. This is not independent human review.
+
+===== FILE: results/planar-path-pairable-degree/FORMALIZATION.md =====
+# Lean formalization scope: four-vertex routing fact only
+
+[FarzanAhmedHossain](https://github.com/FarzanAhmedHossain) contributed the Lean proof with Claude Sonnet 5.6 in [PR #2882](https://github.com/1337isnot1337/solved-conjectures/pull/2882). The [Lean audit and kernel replay](https://github.com/1337isnot1337/solved-conjectures/pull/2882/checks) passed before the merge.
+
+This file records a **partial** formalization. It covers one self-contained component
+theorem, the "four-vertex fact" of Section 3 of the [README](README.md). The
+headline asymptotic $`\Delta_{\min}^p(n)=4n/9+O(1)`$, the four-hub bound $`n/2+3`$, the
+lower bounds, the finite price certificate and the half-integral routing result are
+**not formalized**. The Lean files define neither planar graphs nor path-pairable graphs.
+
+## Formalized
+
+The theorem `PlanarPathPairableFourRouting.four_vertex_routing`, in
+[`lean/Conjectures/PlanarPathPairableRoutingMain.lean`](../../lean/Conjectures/PlanarPathPairableRoutingMain.lean).
+Supply `S` and demand `D` are symmetric, zero-diagonal multiplicity matrices on
+`Fin 4` (loopless multigraphs on four vertices). Assume that for every cut `X` the
+demand weight across `X` is at most the supply weight across `X`, and that every vertex
+has even combined supply-plus-demand degree. Then there is a finite list of simple
+paths (no repeated vertex, at least two vertices) such that, for each pair `a < b`,
+exactly `D a b` paths join `a` and `b`, and each edge `{u, v}` is used by the paths
+at most `S u v` times in total. A path is a list of vertices, and a use in either direction
+counts. Parallel edges are counted, not named, so the last bound says that distinct
+copies of each edge can be assigned to the paths.
+
+This is the statement proved in Section 3 of the README (integral routing on four hubs),
+with the paths taken simple, which is the form obtained after erasing cycles.
+
+The Lean proof is not the README's case analysis. It inducts on the total demand: a
+one-step lemma (`coreStep`, proved by `omega`) shows that, when a demand `ab` is
+positive, one of the five paths `ab`, `acb`, `adb`, `acdb`, `adcb` can be removed from
+supply and demand while preserving the cut and parity conditions. The README
+proof splits into cases by the support of the demand instead.
+
+Credit: the written proof in Section 3 is from Cinna Davis's project. The fact itself is
+known. It is the case of a four-vertex supply graph in a 1985 theorem of Lomonosov: if all
+demands join pairs among four vertices and every combined supply-plus-demand degree is
+even, the cut condition is sufficient for an integral multiflow in any undirected graph
+([Naves and Sebő, Theorem 19](https://hal.science/hal-00313948/document#page=16)).
+[Seymour's theorem on four-terminus flows](https://doi.org/10.1002/net.3230100108) is the
+version for real-valued flows, without the parity condition.
+
+## Not formalized
+
+- The headline theorem and every statement about maximum degree of path-pairable planar graphs.
+- The four-hub graph construction and the $n/2+3$ (or $n/2+1$) upper bound,
+  including the probabilistic choice of assignments and the variance argument of Section 2.
+- The reduction of a pairing on the four-hub graph to a supply and demand instance (Section 1)
+  and the expansion of the hub routes into edge-disjoint paths of that graph (last paragraph
+  of Section 3). The Lean theorem is about abstract multigraphs on four vertices.
+- The lower bound, structure theorem, square-metric argument and five-hub constructions.
+- The half-integral routing result and its finite computation.
+- Planarity of any graph.
+
+## Checks
+
+Built with `lake build Conjectures.PlanarPathPairableRoutingMain` on the pinned
+toolchain; the files compile with `-DwarningAsError=true`. `#print axioms` reports only
+`propext`, `Classical.choice` and `Quot.sound`. A keyword grep for placeholders, native computation, new axioms and unchecked-code escapes finds nothing in the Lean files. The modules are `PlanarPathPairableRoutingCore`,
+`...Defs`, `...StepsA`, `...StepsB` and `...Main`. The root file `lean/Conjectures.lean` imports `...Main`, which imports the other four directly or indirectly.
+
+===== FILE: results/quadratic-triplicate-functions/FORMALIZATION.md =====
+# Lean formalization status
+
+[Landing page](README.md) · [Projection proof](PROOF.md) · [Radical test](RADICALS.md)
+
+[@FarzanAhmedHossain](https://github.com/FarzanAhmedHossain) contributed the Lean proofs with Claude Sonnet 5.6 in [PR #2881](https://github.com/1337isnot1337/solved-conjectures/pull/2881). The [hosted check at `35855b2cf`](https://github.com/1337isnot1337/solved-conjectures/actions/runs/51624724224/job/159569226990) compiled the 13 modules, audited their declarations and replayed them in the kernel.
+
+[QuadraticTriplicate.lean](../../lean/Conjectures/QuadraticTriplicate.lean) imports the proofs. [Basic.lean](../../lean/Conjectures/QuadraticTriplicate/Basic.lean) proves the image parameters from Theorems 1, 2 and 4 of [Budaghyan, Ivkovic and Kaleyski](https://doi.org/10.1007/s12095-022-00587-2).
+
+## Formalized
+
+* **Setting.** `Triplicate F m` is a function between binary spaces of cardinality `4^m` that is quadratic (additive polar form), vanishes only at zero and takes each other attained value exactly three times. `Rot J` is `J^2 + J + I = 0`. `changeSpace F J` is the span of all `F x + F (J x)`.
+* **Source-paper ingredients.** The function is almost perfect nonlinear (`apn`). For every nonzero output mask `b` the sum `walsh F b` is either `(-2)^m` or `-2 (-2)^m` (`walsh_values`). The image parameters satisfy `nine_Ic`.
+* **Quadratic forms over the four-element field.** `F4.lean` and `Weight.lean` define the field `F4`, `IsJQuad`, the associated `F4`-valued forms and the weight gap `wt_ge`, `wt_gap`, `min_wt`. They prove that a form of minimal weight factors as a product of two jointly surjective `F4`-linear forms (`IsJQuad.factor`).
+* **Change-space theorem.** `Conjectures.QuadraticTriplicate.card_changeSpace_ne_two` (all `m`), `card_changeSpace_ne_four` (for `m ≥ 3`) and `finrank_changeSpace`: for `m ≥ 3` the change space has dimension zero or at least three. The proof follows PROOF.md: the one-dimensional case by the split-line count, the two-dimensional case by the weight analysis (`comp_wt`, with the separate treatments of `m = 3, 4, 5` and `m ≥ 6`), the `m = 4` exclusion (`not_m4`) and the case analysis of the factorizations (`not_proportional`, `not_common`, `not_three`, with `not_all_min` in `DimTwo.lean`).
+* **Two-output-bit criterion.** `project_invariant`: if a linear projection of `F` whose kernel has dimension at most two is unchanged by `J`, then `F (J x) = F x` for all `x`, for `m ≥ 3`. The equivalence `changeSpace_eq_bot_iff` links invariance to a trivial change space.
+* **Dimension four example.** `exF_triplicate`, `exJ_rot` and `exF_card` check that `(a, b) ↦ (a^3, b^3, a b^2)` on the product of two copies of the four-element field is a triplicate function with `m = 2`, that `(a, b) ↦ (ω a, ω^2 b)` satisfies `J^2 + J + I = 0`, and that its change space has exactly four elements. Together with `card_changeSpace_ne_two` this is the sharpness statement for `m = 2`.
+* Axioms: `propext`, `Classical.choice` and `Quot.sound` only. No `sorry`, `native_decide`, custom axioms or `unsafe`. Finite checks over the four-element field use `decide`, including `decide +kernel`, which adds no axiom.
+* **Compatible fibres have zero sum.** `Compat F u x` is Definition 6 of the source for enumerated fibres (`IsFibre`), and `FibresCompat` says some enumerations are compatible. `Triplicate.compat_polar` shows the polar value `B (u i, x (i + j))` is independent of `i`. `Triplicate.compat_sum_right` and `Triplicate.compat_sum_left` give `∑ x i = 0` and `∑ u i = 0`, and `Triplicate.fibresCompat_sum_zero` states it for compatible fibres. So a fibre with nonzero sum is compatible with no fibre (the isolation claim). This needs no hypothesis on `m` and uses only the APN property.
+* **Local criterion.** `Triplicate.local_criterion`: for `m ≥ 3`, if one fibre `u` has more than `19Q/192 - 1` compatible neighbours (`192 (|nbrs F u| + 1) > 19 · 4^m`, `Q = 4^m`), then there is a linear `J` with `J^2 + J + I = 0` and `F (J x) = F x` for all `x`. `local_criterion_full` adds both conjectured properties of the source, zero sum of every fibre and compatibility of any two fibres. `neighbour_bound` is the contrapositive: if either property fails, no fibre has more than `19Q/192 - 1` compatible neighbours. The proof builds `J` from the shift on the image of `x ↦ (B(u_i, x))_i`, then excludes the remaining case by the weight count over the fifteen traces.
+* **Radical test, in part.** `Sq F a b c` is the sign sum of the quadratic `aF(x) + bF(y) + cB(x,y)` on `V × V` and `Ex F x` counts failing partners. `Cond1` is the triple summation condition, `Cond2` the existence of an order-three symmetry, `Cond3` that no such form is balanced and `Cond4` that some nonzero input has `4 Ex < Q`. [Radicals.lean](../../lean/Conjectures/QuadraticTriplicate/Radicals.lean) proves `1 → 2` for `m ≥ 3`, `2 → 1` and `2 → 3` for all `m`, and `3 → 4` for `m ≥ 1`. It also proves `exists_u`, `Sq_zero_iff` and `no_fail_iff`.
+
+## Not formalized
+
+* The implication from condition 4 back to condition 2, which needs the stability lemma for degree-two maps (using the minimum weight theorem for binary Reed-Muller codes), the Walsh-inversion count and the elimination of the correction term. So the four-way equivalence of the radical test is not stated.
+* The witness counting identity and its lower bound `Q^2 (Q-1) / 2`.
+* The density bound as a separate statement. `neighbour_bound` gives the inequality for the number of compatible neighbours, not the pair-density form of the README.
+* The computer checks `check.py` and `check_radicals.py` (the dimension-four and dimension-six enumerations are not reproduced in Lean, apart from the single dimension-four example above).
+
+Neighbours `nbrs F u` are counted for a fixed enumeration of `u`; `compat_reindex` shows this agrees with `FibresCompat`, which quantifies over enumerations. No instance with `m ≥ 3` is exhibited in Lean, neither of `Triplicate` nor of a symmetric map with many neighbours, so the `m ≥ 3` theorems have no formal witness that their hypotheses are satisfiable. The `m = 2` instance is `exF_triplicate`.
+
+OpenAI Codex wrote the original arguments in Cinna Davis’s research session. The contributor reports an agent review of the formal statements against those arguments. The written proofs have had no independent human review.
+
+===== FILE: results/random-cayley-independence/FORMALIZATION.md =====
+# Lean formalization
+
+[FarzanAhmedHossain](https://github.com/FarzanAhmedHossain) contributed the Lean proof with Claude Sonnet 5.6 in [PR #2872](https://github.com/1337isnot1337/solved-conjectures/pull/2872). The [submitted revision](https://github.com/1337isnot1337/solved-conjectures/commit/0da278b7a88294f69c19bb9647a4a4bf8c6a6bc6) passed the [Lean audit and kernel replay](https://github.com/1337isnot1337/solved-conjectures/actions/runs/51558060805/job/159346264277).
+
+The modules in [`lean/Conjectures/RandomCayleyIndependence/`](../../lean/Conjectures/RandomCayleyIndependence/) (root file [`RandomCayleyIndependence.lean`](../../lean/Conjectures/RandomCayleyIndependence.lean)) formalize the main theorems of this package. They use only Mathlib, with no `sorry`, no custom axioms and no native computation. Each main theorem depends only on `propext`, `Classical.choice` and `Quot.sound`.
+
+**Formalized**
+
+- The forbidden-sums theorem of [FORBIDDEN-SUMS.md](FORBIDDEN-SUMS.md): for every finite abelian group `G` of order `n` and every `1 <= t <= n` there is `T` of size `t` such that `|A| > (n/t) 2^(C E)` implies `T + (A +^ A) = G` (`ForbiddenSums.forbidden_sums_hit`), and every independent set of the sum graph of `T` has size at most `(n/t) 2^(C E)` (`forbidden_sums_independence`). Here `E = L^(2/3) (log_2 (2L))^(1/3)` and `L = log_2 (2n)`. The Lean statements assert that an absolute constant `C > 0` exists; the proof takes `C = 1800000`. With that value the bound is below the trivial bound `n` only if `log_2 (2n)` exceeds `4 * 10^20`, even for `t = n`.
+- The rectangle theorem of [PROOF.md](PROOF.md) and its corollaries for random entangled graphs, Cayley and Cayley sum graphs, and empty rectangles.
+- The fixed-weights, overlap and polynomial-score estimates of [RESAMPLING.md](RESAMPLING.md). The projection inequality (5) takes the projection identity as a hypothesis.
+
+**Not formalized**
+
+- The application to `f_2(G)`, and the corollary `n - n^(1/2+o(1))` for non-sumsets, which uses the external lower bound of Chae and Lee.
+- The undirected Latin-square graph, the retention consequence, the comparison with Wein's normalization and the resulting bound `k <= p^(-1) log^(O(1)) (2n)`, and the sharpness example "Dependence on degree".
+- Empty rectangles for colourings of bounded local degree (`empty_rectangle` assumes a proper colouring), and selection rules with auxiliary randomness (`overlap_resample` treats deterministic rules).
+
+## Modules
+
+- `Prob`: independent Bernoulli bits as a finite product measure (`Ex`, `Pr`), Bernstein's inequality in the form needed (`Pr_bernstein`).
+- `Spectral`: symmetric eigendecompositions, a two-eigenbasis trace exchange inequality, and a trace inequality `sum_exp_add_le`.
+- `Predict`: matrix multiplicative-weights prediction (`exists_prediction`) and a noncommutative Khintchine moment bound for Rademacher sums (`moment_bound`).
+- `Thinning`: expected truncated multiplicity under independent thinning of matchings.
+- `Rectangle`: `rectangle_estimate`.
+- `Independence`: bounded local degree, independence numbers, Cayley and Cayley sum graphs, empty rectangles.
+- `Weights`: `weight_sq_le`, the fixed-weights estimate.
+- `Selections`: `overlap_resample`, `polynomial_scores`, `polynomial_scores_probability`, `selection_low_degree`.
+- `ForbiddenSumsCode`: for `p` prime, a family of `N` vectors in `F_p^d` indexed by a finite type with `|{u : a_u . m = 0}| <= (1/p + eta) N` for every nonzero `m` (`exists_code`), by a counting argument.
+- `ForbiddenSumsDesign`: weak designs, `exists_design`: rows `e_i` of size `l` in a set of size `4 l^2 (log_2 r + 1)` with `sum_{j<i} 2^{|e_i meet e_j|} <= r - 1`.
+- `ForbiddenSumsDecode`: `list_decode`, the Johnson-type bound `(|M| + 1) h^2 < 2` for a code with pairwise agreement at most `1/p + eta`, `eta <= h^2/2`.
+- `ForbiddenSumsHybrid`: `hybrid`, the hybrid argument: if at least half the seeds give images of size at most `p^r/2`, some output coordinate is predicted from the previous ones with advantage `1/(4 r p)` over the trivial rate `1/p`.
+- `ForbiddenSumsReconstruct`: seed merging and `reconstruct`, a predictor of advantage `2h` for the design-seeded linear maps forces `|U| h^3 <= 2 p^(r-1)`.
+- `ForbiddenSumsExtractor`: `extractor`, the Section 1 statement: at most `2^{seedBits p d}` linear maps `F_p^d -> F_p^r`, each pair of sets of size above `1024 r^3 p^(r+2)` is mapped by one of them onto more than half the codomain (a smaller threshold than the written `(2pd)^40 p^r`; the seed bound `seedBits p d` depends on `log d` where Section 1 of the written proof has `log(2r)`, which is weaker but enough for Section 2).
+- `ForbiddenSumsLayer`: `layer_T`, Section 2: hitting sets `T_e` with `|T_e| 2^e <= |Q| 2^kappa` for groups with a nearly additive embedding into `F_p^d`.
+- `ForbiddenSumsRadix`: approximate integer embeddings of mixed radix groups (`Emb`, carries) and `layer_of_emb`.
+- `ForbiddenSumsChain`: chains of layers (`Good`), the regularization over profiles and `chain_final`, Section 4.
+- `ForbiddenSumsStructure`, `Cost`, `Total`, `Num`: Section 3, the decomposition into a top mixed radix block with a Bertrand prime and an elementary kernel chain over `H -> pH`, and the cost accounting `Ctot`.
+- `ForbiddenSumsCore`, `Final`: the natural number form with `X <= 300000 Y`, and the theorem with real exponent `C E`.
+
+The forbidden-sums proof follows the written one, with different constants and a different route for distinctness and regularization. No error was found in the written proof. The sum-set form is proved by applying the hitting statement to `-A`.
+
+## Statements
+
+Bits have mean `p` (`Pr p` and `Ex p` are over `γ → Bool` with the product law); `selectedCount col ξ A B` counts edges of `A × B` whose colour is selected, `edgeCount` counts all edges, and `logN α β = log (2 (|α| + |β|))` with the natural logarithm. In the random-colour theorems types live in any universe; the forbidden-sums theorems are stated for `G : Type`.
+
+**Lean excerpt**
+
+```lean
+theorem rectangle_estimate (col : α → β → Option γ) (hcol : IsProper col) {p η : ℝ}
+    (hp0 : 0 ≤ p) (hp1 : p ≤ 1) (hη0 : 0 < η) (hη1 : η ≤ 1)
+    (hN : 2 ≤ Fintype.card α + Fintype.card β) :
+    1 - (((Fintype.card α : ℝ) + Fintype.card β) ^ 10)⁻¹
+      ≤ Pr p fun ξ : γ → Bool => ∀ (A : Finset α) (B : Finset β),
+        |(selectedCount col ξ A B : ℝ) - p * edgeCount col A B|
+          ≤ η * p * edgeCount col A B
+            + 1000000 * (η ^ (-(5:ℝ) / 3) * ((A.card:ℝ) * B.card) ^ ((2:ℝ) / 3)
+                * logN α β ^ ((4:ℝ) / 3)
+              + η⁻¹ * ((A.card:ℝ) + B.card) * logN α β)
+```
+
+- `rectangle_estimate_degree`: the same for colourings with each colour of degree at most `Δ`, with error term `2Δ · errorTerm` and failure probability `N⁻⁸`.
+- `independence_bound`: for a colouring `f : Sym2 V → γ` of the complete graph with local degree at most `Δ`, with probability at least `1 - (2n)⁻⁸` every independent set has size at most `C (Δ/p)^{3/2} log²(2n)` (explicit `C = 2·10^14`).
+- `cayley_independence`: for every finite group, selecting inverse pairs with probability `p`, independence number at most `C p^{-3/2} log²(2n)` with probability at least `1 - (2n)⁻⁸`. `sum_graph_independence`: the same for Cayley sum graphs on finite abelian groups.
+- `empty_rectangle`: in a properly coloured complete bipartite graph, an unselected rectangle has a side of size at most `C log N / p` or area at most `C log⁴ N / p³`.
+- `weight_sq_le`: `E W(G_X, a)² ≤ C B(Δ/q) ‖a‖²` for every fixed `a`, with `B(t) = t log²(2t)` (`rate`), where `C = weightConst`.
+- `overlap_resample`: expected overlap of any two selection rules under `θ`-resampling is at most `C B(Δ/(θp))`.
+- `polynomial_scores`: `E W(G_X, g(X))² ≤ 3C B(Δ(D+1)/p) E‖g‖²` for polynomial scores of degree at most `D` (written in centred monomials `poly`); `polynomial_scores_probability` is the Markov corollary and `selection_low_degree` is inequality (5) of RESAMPLING.md, taking the projection identity as hypothesis.
+
+## Differences from the written proofs
+
+- The prediction step uses a half-step constant in the multiplicative weights potential, and the noncommutative Khintchine inequality is proved directly from a trace exchange inequality in place of the matrix Bernstein inequality of Tropp (Mathlib has neither Golden–Thompson nor matrix Bernstein). The first estimate in (4) of RESAMPLING.md is therefore obtained from a Khintchine moment bound plus symmetrisation and a degree moment bound, with explicit constants.
+- All constants are explicit. They are large: `cayley_independence` improves on the trivial bound only for `n` above about `10^18`, and `weightConst` is about `8 * 10^34`. Polynomial scores are given directly in centred monomials, which avoids the multilinear reduction of the written proof; `selection_low_degree` assumes the orthogonal projection identity instead of defining the projection.
+
+## Credit and duplicate check
+
+The mathematics is from the package in this directory, building on Alon–Pham, the matrix learning methods of Aaronson et al., Conlon–Fox–Pham–Yepremyan, and Wang, Trevisan and Raz–Reingold–Vadhan for the forbidden sums part. No Lean file for this slug was found on `main`, `research` or in open pull requests.
+
+An agent reviewed the statements adversarially against the written proofs; this is not independent human review.
+
+===== FILE: results/random-cluster-regular/FORMALIZATION.md =====
+# Lean formalization: existence of the limit, including the axes
+
+[FarzanAhmedHossain](https://github.com/FarzanAhmedHossain) contributed the Lean proof of the existence of the limit with Claude Sonnet 5.6 in [PR #2817](https://github.com/1337isnot1337/solved-conjectures/pull/2817). The [submitted revision](https://github.com/1337isnot1337/solved-conjectures/commit/77a8e93d0a4d428fdb5e13e4e4ad307a127b5ba5) passed the [Lean audit and kernel replay](https://github.com/1337isnot1337/solved-conjectures/actions/runs/51243959226/job/158287047770).
+
+Source: [RandomClusterRegular.lean](../../lean/Conjectures/RandomClusterRegular.lean).
+
+This formalizes existence and sequence independence of the limit in the [theorem](README.md): for all $`x\gt0`$, $`y\ge0`$ (so $`y=0`$ with $`x\gt0`$ is covered), on the line $`x=0`$ with $`y\gt0`$ for bridgeless graphs, and at the origin. It does not formalize any explicit formula for the limit.
+
+## Main statements
+
+`RandomClusterRegular.universal_limit`: fix $`d\ge2`$ and real $`x\gt0`$, $`y\gt0`$. There is a number $`t`$ such that $`T_G(x,y)^{1/n}\to t`$ along every sequence of simple $`d`$-regular graphs on $`n\to\infty`$ vertices in which, for each fixed $`L`$, the fraction of vertices on a cycle of length at most $`L`$ tends to zero.
+
+**Lean excerpt**
+
+```lean
+theorem universal_limit (d : ℕ) (hd : 2 ≤ d) (x y : ℝ) (hx : 0 < x) (hy : 0 < y) :
+    ∃ t : ℝ, ∀ (n : ℕ → ℕ) (G : (i : ℕ) → SimpleGraph (Fin (n i))),
+      Tendsto n atTop atTop → (∀ i v, (G i).degree v = d) →
+      (∀ L : ℕ, Tendsto (fun i => shortFraction (G i) L) atTop (𝓝 0)) →
+      Tendsto (fun i => tutteValue (G i) x y ^ (1 / (n i : ℝ))) atTop (𝓝 t)
+```
+
+`RandomClusterRegular.universal_limit_of_pos` gives the same conclusion for all $`x\gt0`$, $`y\ge0`$.
+
+The line $`x=0`$ and the origin:
+
+* `RandomClusterRegular.universal_limit_axis`: the limit exists for $`x=0`$, $`y\gt0`$, if every graph of the sequence is bridgeless.
+* `RandomClusterRegular.universal_limit_origin`: at $`x=y=0`$ the limit is zero.
+* `RandomClusterRegular.universal_limit_bridgeless`: for bridgeless sequences the limit exists for all $`x\ge0`$, $`y\ge0`$.
+
+**Lean excerpt**
+
+```lean
+theorem universal_limit_bridgeless (d : ℕ) (hd : 2 ≤ d) (x y : ℝ) (hx : 0 ≤ x) (hy : 0 ≤ y) :
+    ∃ t : ℝ, ∀ (n : ℕ → ℕ) (G : (i : ℕ) → SimpleGraph (Fin (n i))),
+      Tendsto n atTop atTop → (∀ i v, (G i).degree v = d) →
+      (∀ L : ℕ, Tendsto (fun i => shortFraction (G i) L) atTop (𝓝 0)) →
+      (∀ i u v, (G i).Adj u v → ¬ (G i).IsBridge s(u, v)) →
+      Tendsto (fun i => tutteValue (G i) x y ^ (1 / (n i : ℝ))) atTop (𝓝 t)
+```
+
+The definitions `components`, `tutteValue` (the subset expansion) and `shortFraction` have the same bodies as those of the Prove2Me mission goal.
+
+## Method
+
+* $`x\ge1`$, $`y\ge1`$, $`(x-1)(y-1)\lt2`$ ([Interpolation.lean](../../lean/Conjectures/RandomClusterRegular/Interpolation.lean)). The component interpolation of [pressure.md](pressure.md) gives $`x\gt1`$, $`y\gt1`$. The lines $`x=1`$ and $`y=1`$ follow from monotonicity in $`x`$ and $`y`$.
+* $`x\ge1`$, $`y\gt1`$, $`(x-1)(y-1)\ge2`$ ([TwoSpin.lean](../../lean/Conjectures/RandomClusterRegular/TwoSpin.lean), [FreeEnergy.lean](../../lean/Conjectures/RandomClusterRegular/FreeEnergy.lean), [Comparison.lean](../../lean/Conjectures/RandomClusterRegular/Comparison.lean)). This replaces the appeal in [tutte.md](tutte.md) to Theorem 1.1 of Bencs, Borbényi and Csikvári by a direct argument through a ferromagnetic two-spin model.
+* $`0\lt x\lt1`$, $`y\gt1`$, $`d\ge3`$. Sections 1 to 6 of [signed.md](signed.md): [SignedBase.lean](../../lean/Conjectures/RandomClusterRegular/SignedBase.lean), [SignedMarks.lean](../../lean/Conjectures/RandomClusterRegular/SignedMarks.lean), [SignedForest.lean](../../lean/Conjectures/RandomClusterRegular/SignedForest.lean), [SignedError.lean](../../lean/Conjectures/RandomClusterRegular/SignedError.lean), [SignedBound.lean](../../lean/Conjectures/RandomClusterRegular/SignedBound.lean), [SignedRec.lean](../../lean/Conjectures/RandomClusterRegular/SignedRec.lean), [SignedNode.lean](../../lean/Conjectures/RandomClusterRegular/SignedNode.lean), [SignedGraph.lean](../../lean/Conjectures/RandomClusterRegular/SignedGraph.lean), [SignedEnd.lean](../../lean/Conjectures/RandomClusterRegular/SignedEnd.lean).
+* $`0\lt x\lt1`$, $`y\gt1`$, $`d=2`$ ([SignedFinal.lean](../../lean/Conjectures/RandomClusterRegular/SignedFinal.lean)). The number of spanning forests is at most $`\binom{n}{k}T_G(x,1)`$, with $`k`$ the number of components, so the limit agrees with the one at $`x=1`$. This replaces the cycle formula of section 9.
+* $`0\lt x\lt1`$, $`y=1`$ ([SignedFinal.lean](../../lean/Conjectures/RandomClusterRegular/SignedFinal.lean)). The bounds $`T_G(x,1)\le T_G(x,1+w)\le(1+w)^{dn/2}T_G(x,1)`$ and $`w\downarrow0`$ give existence, without the closed formula of section 7.
+* $`x\gt0`$, $`0\le y\lt1`$ ([Activities.lean](../../lean/Conjectures/RandomClusterRegular/Activities.lean)). Tutte's activity expansion gives $`T_G(x,1)\le e^{o(n)}T_G(x,y)`$ for every $`x\gt0`$, along the lines of section 8 of [signed.md](signed.md).
+
+* $`x=0`$, $`y\ge1`$. The signed cluster argument allows $`c=-1-w`$. The pinned sums at that value are limits from $`x\gt0`$, and with no bridges, pinning a neighbour costs at most $`(1+w)/w`$. For $`d=2`$ the forest count above applies.
+* $`x=0`$, $`0\lt y\lt1`$ ([Axis.lean](../../lean/Conjectures/RandomClusterRegular/Axis.lean)). Section 8: a representative outside the forest in each chosen cut is moved first in the edge order.
+* $`x=y=0`$ ([Axis.lean](../../lean/Conjectures/RandomClusterRegular/Axis.lean)). The alternating sum over edge subsets vanishes.
+
+## Differences from the written proof
+
+* Contraction is recorded by a set of edges that are always present, so no multigraphs appear.
+* The limit of the pinned sum is obtained from the limit of its derivative. Its closed form in section 5 is not derived.
+* In section 6 the cost of pinning a neighbour of a pinned vertex is proved by one deletion and contraction step, without separating bridges. The extra pins are added greedily, and balls are counted with the bound $`2^R`$.
+
+## Not covered
+
+* All explicit formulas for the limit away from the origin, for every $`d`$ and every range of $`x,y`$, including the formula predicted to the left of one.
+* The random-cluster fixed-point formula and the angular counterexample of [limit.md](limit.md).
+* Graphs with loops or multiple edges. All statements are for simple graphs.
+* The example in section 9 of [signed.md](signed.md) showing that the bridge condition cannot be dropped.
+
+===== FILE: results/rivero-tail-equivalence/FORMALIZATION.md =====
+# Lean formalization of the oscillating tail ratio
+
+[FarzanAhmedHossain](https://github.com/FarzanAhmedHossain) contributed the Lean proof of the discrete counterexample to convergence with Claude Sonnet 5.6 in [PR #2806](https://github.com/1337isnot1337/solved-conjectures/pull/2806). The [submitted revision](https://github.com/1337isnot1337/solved-conjectures/commit/b39369d3f84d48f1aca83a51a5aaa958603ddb75) passed the [Lean audit and kernel replay](https://github.com/1337isnot1337/solved-conjectures/actions/runs/51223629237/job/158219750982).
+
+The Lean module proves that [Rivero's tail-equivalence conjecture](README.md) fails, with the two levels and the constants 13 and 131 of the result page. The main statement is `RiveroTailOscillation.separated_limits`. It has no unproved hypotheses. The Lévy process in Lean is simpler than the one in [proof.md](proof.md): it has no Brownian part and its jump law is discrete.
+
+**Lean excerpt**
+
+```lean
+theorem separated_limits :
+    ∃ (Ω : Type) (_ : MeasurableSpace Ω) (μ : Measure Ω) (X : ℝ → Ω → ℝ),
+      IsProbabilityMeasure μ ∧ levy μ X ∧
+      (∀ᵐ ω ∂μ, Tendsto (fun t => X t ω) atTop atBot) ∧
+      (∀ x : ℝ, 0 < μ {ω | ∃ t : ℝ, 0 < t ∧ x < X t ω}) ∧
+      ∃ a b : ℝ, a < 13 ∧ 131 < b ∧
+        Tendsto (fun n : ℕ => ratio μ X (2 ^ (n^2) - 1)) atTop (𝓝 a) ∧
+        Tendsto (fun n : ℕ => ratio μ X (2 ^ (n^2) + 1)) atTop (𝓝 b)
+```
+
+In words: there is a real Lévy process $X$ which drifts to minus infinity almost surely and exceeds every real level with positive probability, such that for
+
+```math
+R(x)=\frac{\mathbb P\left(\int_0^\infty e^{X_t}\,dt\gt e^x\right)}{\mathbb P\left(\sup_{t\gt 0}X_t\gt x\right)}
+```
+
+the limits of $`R(2^{n^2}-1)`$ and $`R(2^{n^2}+1)`$ exist, the first is below 13 and the second is above 131.
+
+The definitions are:
+
+- `levy μ X` says that $X$ is jointly measurable, that almost surely $`X_0=0`$ and the paths are right continuous with left limits, and that $`X_{s+t}-X_s`$ is independent of the values at finitely many times up to $s$ and has the law of $`X_t`$. Time is a real variable. Joint measurability is required for all real times, and every other condition concerns only times $`t\ge0`$.
+- `ratio μ X x` is $`R(x)`$. The integral is a lower Lebesgue integral, so it may be infinite. The event that the supremum exceeds $x$ is written as the existence of a time $`t\gt 0`$ with $`X_t\gt x`$.
+
+Two further theorems have the same form.
+
+- `separated_limits_nonarithmetic` adds that for no real $h$ is $`X_1`$ almost surely an integer multiple of $h$. The example does not depend on a lattice.
+- `ratio_not_convergent` gives such a process for which $`R(x)`$ has no finite limit as $`x\to\infty`$. In particular $R$ does not converge to a positive constant.
+
+## The process and the proof
+
+The process is compound Poisson with rate one. Its jump is $`2^{k^2}`$ with probability
+
+```math
+2^{-20}\,2^{-k^2}\exp\left(-2^{k^2}/2\right)\qquad(k\ge1)
+```
+
+and $`-32\sqrt2`$ with the remaining probability. It is built from independent exponential waiting times and independent jumps. Independent and stationary increments are proved from the memoryless property of the waiting times.
+
+Let $`S_j`$ be the sum of the first $j$ jumps and $`p_n`$ the probability of the jump $`2^{n^2}`$. Let $V$ be either $`e^{\sup_j S_j}`$ or the exponential functional, and let $`V'`$ be a copy of $V$ independent of $`S_j`$. The theorem `tendsto_tail_div` proves formula (5) of the written proof for the new process,
+
+```math
+\lim_{n\to\infty}\frac{\mathbb P\left(V\gt e^{2^{n^2}+t}\right)}{p_n}=\sum_{j\ge0}\mathbb P\left(e^{S_j}V'\gt e^t\right),
+```
+
+at every real $t$ such that no law in the series has an atom at $`e^t`$. The proof follows Sections 2 and 3 of the written proof: it splits the path at the first jump of size at least $`2^{n^2}`$ and bounds the part before it with the exponent $`1/2+2^{-(n-1)^2}`$. The condition on atoms holds for the exponential functional at every $t$, since the waiting times have a density. For the supremum it is proved at odd integers $t$, since $`\sqrt2`$ is irrational and the positive jumps are even.
+
+At $`t=-1`$ the series is at least 1 for the supremum and at most 9 for the exponential functional. At $`t=1`$ it is at most $`20\cdot2^{-20}`$ for the supremum and at least $`1/27`$ for the exponential functional.
+
+## Not covered
+
+- The process of [proof.md](proof.md) with its Brownian part and Gaussian perturbation of the jumps. Lean therefore does not prove that a counterexample can have a nonzero Gaussian part or a smooth positive jump density.
+- The statement for every $`d\ge8`$, the transform argument in Section 4, and the family with arbitrarily large quotient of the two limits in Section 5.
+- The positive lower limit and the finite upper limit of $R$ over all real $x$, and the general two-sided bound in [comparison.md](comparison.md).
+- Finiteness of the moments of $`X_1`$, which is not stated in Lean.
+- That the positive jumps are unbounded is not a clause of the Lean theorems. It holds for the constructed process, since every jump $`2^{k^2}`$ with $`k\ge1`$ has positive probability. The theorems state only that every level is exceeded with positive probability.
+
+## Lean source
+
+- [Main theorems](../../lean/Conjectures/RiveroTailOscillation.lean)
+- [Sample space, jump law and splitting](../../lean/Conjectures/RiveroTailOscillation/Model.lean)
+- [Exponential moments](../../lean/Conjectures/RiveroTailOscillation/Moments.lean)
+- [Limit theorem for the tails](../../lean/Conjectures/RiveroTailOscillation/Tail.lean)
+- [Supremum, exponential functional and numerical comparison](../../lean/Conjectures/RiveroTailOscillation/Functionals.lean)
+- [The path and its increments](../../lean/Conjectures/RiveroTailOscillation/Process.lean)
+
+===== FILE: results/searles-counterexample/FORMALIZATION.md =====
+# Lean formalization of the eight-atom Searles counterexample
+
+[FarzanAhmedHossain](https://github.com/FarzanAhmedHossain) contributed the Lean proof of the flippable-pair and facet counts with Claude Sonnet 5.6 in [PR #2865](https://github.com/1337isnot1337/solved-conjectures/pull/2865). The [submitted revision](https://github.com/1337isnot1337/solved-conjectures/commit/5198da63300918b76f25b8e1041313cbf798e770) passed the [Lean audit and kernel replay](https://github.com/1337isnot1337/solved-conjectures/actions/runs/51494249675/job/159137512374).
+
+The integer certificate and its first Lean check are by [@farilyaz](https://github.com/farilyaz) and are in [`SearlesCertificate`](../../lean/Conjectures/SearlesCertificate.lean). The module [`SearlesFacets`](../../lean/Conjectures/SearlesFacets.lean) imports it and connects it with the sets, orders and facets of the [proof](PROOF.md). No hypothesis is assumed.
+
+## Definitions
+
+All are in the namespace `Searles`.
+
+* `weight` is the vector (35, 73, 96, 143, 192, 402, 420, 804) and `total x a` is the sum of the entries of `x` over the set `a` of atoms.
+* `Representable w` says that the weights are positive and the subset sums are distinct.
+* `FlippablePair w A B` says that `A` and `B` are disjoint and that for every `D` disjoint from their union, `B ∪ D` immediately follows `A ∪ D`.
+* `region` is the set of positive points of the probability simplex which order all subsets as `weight` does. `chamber` is defined by the corresponding weak inequalities, and `closure_region` proves that `chamber` is the closure of `region`.
+* `IsFacet f` says that `f` is an exposed face of the chamber and that the differences of its points span a space of dimension six.
+
+## Results
+
+| Declaration | Statement |
+|---|---|
+| `flippable_count` | The order has exactly 35 flippable pairs. |
+| `flip_representable` | For each flippable pair there are representable weights whose order is the original order with every translate of the pair exchanged. |
+| `closure_region` | The closure of the region of the order is the chamber. |
+| `finrank_chamber` | The chamber has dimension seven. |
+| `many_facets` | There are at least 35 distinct facets. |
+| `setOf_isFacet` | The facets of the chamber are exactly the 35 walls. |
+| `chamber_facet_count` | The chamber has exactly 35 facets. |
+| `searles_prediction_false` | The weights are representable and both counts exceed the Fibonacci number 34. |
+
+The facet argument differs from the appeal to Proposition 1 of the source in the written proof. Every difference between consecutive sets of the order is a sum of at most six of the 35 flip normals, so these 35 inequalities cut the chamber out of the simplex. Each has a point at which it is the only tight one. A face of dimension six must lie on one of these walls and then equals it.
+
+## Coverage
+
+The assertions of the result are covered: 35 flippable pairs, all 35 flips representable, and exactly 35 facets. These give the two lower bounds, at least 35 for the maximum number of flippable pairs and for the maximum number of facets on eight atoms, and so contradict both Fibonacci formulas. The two maxima are not defined in Lean; the passage from this one order to the lower bounds is immediate. The exact values of the two maxima, their equality and other numbers of atoms are not determined here or in the written proof.
+
+## Checks
+
+`lake build Conjectures.SearlesFacets` succeeds under the default lakefile (`-M4500`). The module reports only `propext`, `Classical.choice` and `Quot.sound` for the main theorems. It uses no `sorry`, custom axiom or `native_decide`. It is imported by `lean/Conjectures.lean` and registered in `lean/ProofAudit.lean` and `scripts/verify_lean.sh`. An agent reviewed the statements adversarially against the written proof; this is not independent human review.
+
+===== FILE: results/switching-main-eigenvalues/FORMALIZATION.md =====
+# Lean formalization of the general switching bound
+
+This covers the headline partial theorem on the [landing page](README.md), as proved in [KOSZUL.md](KOSZUL.md). The conjecture itself (zero misses for every connected graph other than the two exceptions) remains open.
+
+Source: [main module](../../lean/Conjectures/SwitchingMainEigenvalues.lean), with [Koszul](../../lean/Conjectures/SwitchingMainEigenvalues/Koszul.lean), [Blocks](../../lean/Conjectures/SwitchingMainEigenvalues/Blocks.lean) and [Spectral](../../lean/Conjectures/SwitchingMainEigenvalues/Spectral.lean).
+
+## Formalized
+
+All names are in the namespace `Conjectures.SwitchingMainEigenvalues`.
+
+- `exists_switching`: for every finite simple graph there are vertex signs after which every eigenvalue that is not main is an integer of multiplicity one. With $s$ the number of simple integer adjacency eigenvalues and $e$ the number of edges, the number of missed eigenvalues is at most $\lfloor s/2\rfloor$ and at most $(24e)^{1/3}/2+1/2$. The sets counted are stated to be finite. Disconnected graphs are included.
+- `all_main_of_simpleIntegers_le_one`: if $s\le1$, one switching makes every eigenvalue main.
+- `exists_sign_hitting` and `exists_prod_ne_zero`: Theorem 2 of the written proof (the rank criterion).
+- `exact_of_lt_rank`: the Koszul degree estimate, for exterior degree plus coefficient degree below the rank.
+
+An eigenvalue is main when some eigenvector has nonzero entry sum. The switched matrix is $DAD$ for the diagonal sign matrix $D$. Multiplicity is the dimension of the eigenspace.
+
+The degree estimate is proved in the cochain form, which allows dependent forms, using an explicit contracting homotopy for the coordinate forms. The written chain-complex statement is not a separate Lean theorem.
+
+## Not formalized
+
+- The bounded-degree decision algorithm and finite tests in [FINITE.md](FINITE.md).
+- The rational-square tree theorem in [SQUARES.md](SQUARES.md), which uses finite computer checks.
+- The extension lemma of FINITE.md, and the remark on discarding lines by parity and the sharpness example in KOSZUL.md.
+- The order estimates $O(n^{2/3})$ for graphs and $O(n^{1/3})$ for trees are not stated separately. They follow from the edge bound.
+
+## Checks
+
+Lean 4.35 with the pinned Mathlib. The four files compile with `-DwarningAsError=true`, and `lake build Conjectures.SwitchingMainEigenvalues` succeeds. `#print axioms` for the theorems listed above reports only `propext`, `Classical.choice` and `Quot.sound`. The sources contain no `sorry`, `admit`, `native_decide`, `axiom` or `unsafe`.
+
+The module is imported by `lean/Conjectures.lean` and registered in `lean/ProofAudit.lean` and `scripts/verify_lean.sh`. An agent reviewed the statements adversarially against the written proof. This is not independent human review.
+
+## Related Lean
+
+Google DeepMind’s [formalization of arXiv:2609.27046](https://github.com/google-deepmind/formal-papers-2026/tree/f9d1bd914e884d4f49573abc7aa3f2ba82fec413/arxiv/2609.27046) defines switching and main eigenvalues, states the conjecture and proves asymptotic theorems of that paper. It does not contain the bound proved here, and nothing from it is used. The search for other Lean was limited.
+
+===== FILE: results/sylver-coinage-16/FORMALIZATION.md =====
+# Lean formalization
+
+[FarzanAhmedHossain](https://github.com/FarzanAhmedHossain) contributed the Lean proof with Claude Sonnet 5.6 in [PR #2875](https://github.com/1337isnot1337/solved-conjectures/pull/2875). The [submitted revision](https://github.com/1337isnot1337/solved-conjectures/commit/99d39108ab5c26ce55ef0f33d5e183e0c44f2400) passed the [Lean audit and kernel replay](https://github.com/1337isnot1337/solved-conjectures/actions/runs/51576052914/job/159406379334).
+
+The entry module is [`Conjectures/SylverCoinage16.lean`](../../lean/Conjectures/SylverCoinage16.lean). All names below are in the namespace `SylverCoinage16`. Positions are additive submonoids of the natural numbers. A safe move is an integer at least 2 outside the position, and `IsP` is defined by well-founded recursion on positions. `FixedReply f N k S` says that `S` is a P-position and that for `k` rounds the reply `f x` to every safe input `x` above `N` is safe and again leaves such a position. `Survives` is the same requirement for a responder with a memory state, a reply function and a transition function.
+
+## Formalized
+
+* The two-generator classification, `fixedReply_two_iff`: for positive `x`, `y` with even gcd, two rounds of fixed replies are possible exactly when the generated monoid is that of 4, 6 or that of 8, 12.
+* The two positive constructions for every number of rounds, `fixedReply_four_six` and `fixedReply_eight_twelve`.
+* Three rounds are impossible at any position with a positive member and even gcd above four, `no_three_rounds`.
+* The consequences for the openings `2^a` with `a ≥ 4`, `no_two_rounds_opening` for the opening itself and `no_two_rounds_pow` after an even reply. The latter allows any positive even second generator.
+* Every safe odd reply to 16 loses, `sixteen_odd_reply`, using Hutchings's theorem, which is proved here as `hutchings`.
+* The finite-memory theorem, `no_finite_memory`: for a finite state type and arbitrary initial state, cutoff, reply function and transition function, the strategy does not survive 100 rounds from the monoid generated by 16. Surviving includes leaving a P-position after every reply. If opening 16 loses, that monoid is not a P-position and the statement holds trivially, so it restricts the opener only if 16 wins. The negative fixed-reply theorems are read the same way.
+
+## Not formalized
+
+* The winner after the opening 16. This is open, and nothing here decides it.
+* The finite cross-check scripts `check_columns.py` and `check_layers.py`. The proofs do not depend on their output. The finite tables needed by the layer argument are proved by `decide` in `Layers.lean`.
+* The source audit and literature search in `audit.md`.
+
+## Credits
+
+The mathematical arguments are those of the written proofs on the [landing page](README.md). The pairing at 8, 12 is due to Thomas Blok, and the coprime two-generator theorem is due to R. L. Hutchings. See the landing page for Rudi Cilibrasi's account and the other sources. The Lean development follows the written argument, with some bounds chosen for convenience.
+
+Build with `lake build Conjectures.SylverCoinage16`. The headline theorems depend only on `propext`, `Classical.choice` and `Quot.sound`.
+
+An agent reviewed the statements adversarially against the written proofs; this is not independent human review.
+
+===== FILE: results/szymanski-almost-all/FORMALIZATION.md =====
+# Lean formalization
+
+[FarzanAhmedHossain](https://github.com/FarzanAhmedHossain) contributed the Lean proof with Claude Sonnet 5.6 in [PR #2874](https://github.com/1337isnot1337/solved-conjectures/pull/2874). The [submitted revision](https://github.com/1337isnot1337/solved-conjectures/commit/a87e82c4acd1f3783b01b78930c302a8654f8348) passed the [Lean audit and kernel replay](https://github.com/1337isnot1337/solved-conjectures/actions/runs/51564704636/job/159368452747).
+
+Modules are in `lean/Conjectures/SzymanskiAlmostAll/`. The final statements are in
+[Main.lean](../../lean/Conjectures/SzymanskiAlmostAll/Main.lean). The mathematics is the
+repository's [written proof](PROOF.md). Szymanski posed the conjecture; the two-phase routing
+through a random intermediate vertex goes back to Valiant and Brebner. Gu and Tamaki's
+half-routing theorem is neither used nor formalized.
+
+## Formalized
+
+All in the namespace `SzymanskiRouting`. The cube has the subsets of the coordinates as vertices,
+adjacent when they differ in one coordinate. A `Routing` gives some requests a simple path of
+length at most $`4n/3`$, with no directed edge used twice.
+
+- `almost_every_request`: there is an absolute constant $`C`$ such that for every $`n \ge 1`$ and
+  every permutation some finite distribution on routings serves each request with probability at
+  least $`1-Cn^{-1/1000000}`$. The statement only asserts that $`C`$ exists. The proof takes
+  $`C\ge21`$, so its bound is positive only for $`n>21^{1000000}`$, a number with more than
+  1.3 million digits. For smaller $`n`$ the Lean proof uses the empty routing.
+- `Serves.exists_weighted`: from such a distribution, one routing serves the same fraction of any
+  nonnegative request weights.
+- `almost_every_request_card`: one routing serves at least $`(1-Cn^{-1/1000000})2^n`$ requests.
+- `almost_every_partial_request`: the weighted statement for partial permutations.
+
+## Differences from the written proof
+
+- The random packing runs in discrete time with a small step $`\delta`$, so no continuous-time process is needed. Routes contributing to a load that exceeds its barrier after a step are discarded. The formula for the probability of selecting a fixed route is exact for this chain, and the drift estimates gain errors of order $`\delta^2`$.
+- The weight lost by truncating the leg lengths is bounded by $`18/n`$ through a variance estimate, in place of the exponentially small tail. This suffices for the stated exponent.
+- Estimate (3) is proved only for $`\lambda=1/200`$ and at most $`200n^5`$ resources, the case the argument uses. The arithmetic–geometric mean inequality replaces Hölder’s.
+
+No error was found in the written proof.
+
+## Not formalized
+
+- Szymanski's conjecture, that all requests can be routed together, which remains open.
+- The side notes: [endpoint-switch limit](ENDPOINT-SWITCH.md),
+  [residual rematching](RESIDUAL-REMATCHING.md), [exchange distance](EXCHANGE-DISTORTION.md),
+  [antipodal repair](ANTIPODAL-REPAIR.md), [four-start routing](FOUR-START.md) with its
+  certificates, and [repetition cosets](REPETITION-COSETS.md).
+
+A statement of the conjecture itself (no proof of the results above) is in
+[Formal Conjectures](https://github.com/google-deepmind/formal-conjectures/pull/9450).
+
+An agent reviewed the statements adversarially against the written proof; this is not independent human review.
+
+===== FILE: results/unavoidable-near-complete/FORMALIZATION.md =====
+# Lean formalization of the near-complete estimate
+
+[FarzanAhmedHossain](https://github.com/FarzanAhmedHossain) contributed the Lean proof of the two-sided estimate in Question 6.5 with Claude Sonnet 5.6 in [PR #2805](https://github.com/1337isnot1337/solved-conjectures/pull/2805). The [submitted revision](https://github.com/1337isnot1337/solved-conjectures/commit/cdfad035800e468b01df14aa36b42294404c53b4) passed the [Lean audit and kernel replay](https://github.com/1337isnot1337/solved-conjectures/actions/runs/51223499167/job/158219206390).
+
+[Lean source](../../lean/Conjectures/UnavoidableNearComplete.lean) · [Statement](README.md) · [Written proof](proof.md)
+
+The module proves the main theorem of the [README](README.md), with no unproved hypothesis. The graph theorem of Bucić, Draganić and Sudakov that the written proof quotes is not assumed. The case that is needed is replaced by a direct argument proved in the module.
+
+## Statement
+
+A family of subsets of the $`n`$ vertices is *unavoidable* for $`r`$ and $`e`$ if all its members have $`r`$ elements and, for every family $`H`$ of exactly $`e`$ sets of size $`r`$, some permutation of the vertices carries every member of the pattern to a member of $`H`$. The pattern may leave vertices isolated, so using permutations of all $`n`$ vertices is no restriction. Copies need not be induced.
+
+For $`m`$ missing edges the comparison function `estimate n r m` is $`n^r`$ when $`m=0`$, and otherwise
+```math
+\min\left\{n^r,\frac{n^{r+1}\log n}{m}\right\}.
+```
+
+The theorem `UnavoidableNearComplete.order_of_magnitude` says the following. For every integer $`r\ge3`$ and real $`0\lt\delta\lt1`$ there are constants $`c,C\gt0`$ and a threshold $`N`$, depending only on $`r`$ and $`\delta`$. For all $`n\ge N`$ and all integers $`e`$ with $`\delta\binom nr\le e\le\binom nr`$, put $`m=\binom nr-e`$. Then
+
+* some unavoidable pattern has at least $`c`$ times the estimate many edges
+* every unavoidable pattern has at most $`C`$ times the estimate many edges.
+
+**Lean excerpt**
+
+```lean
+theorem order_of_magnitude (r : ℕ) (hr : 3 ≤ r) (δ : ℝ) (hδ : 0 < δ) (_h1 : δ < 1) :
+    ∃ c C : ℝ, 0 < c ∧ 0 < C ∧ ∃ N : ℕ, ∀ n ≥ N, ∀ e ≤ n.choose r,
+      δ * (n.choose r : ℝ) ≤ e →
+      (∃ P : Family n, unavoidable r e P ∧
+        c * estimate n r (n.choose r - e) ≤ P.card) ∧
+      ∀ P : Family n, unavoidable r e P →
+        (P.card : ℝ) ≤ C * estimate n r (n.choose r - e)
+```
+
+The definitions and the statement have the form used in the [mission goal](../../integrations/prove2me/missions/unavoidable-near-complete/goal.lean). The theorem `UnavoidableNearComplete.largest_unavoidable_order` gives the same bounds for `largestUnavoidable r n e`, the maximum number of edges of an unavoidable pattern, which is $`\mathrm{un}_r(n,e)`$ in the README.
+
+## Proof
+
+**Upper bound.** `upper_bound` uses the exact counting inequality `UnavoidableUpper.union_bound` from a [neighbouring module](../../lean/Conjectures/UnavoidableUpper.lean). Here the constant $`C=1`$ suffices.
+
+**Few missing edges**, $`r^2m\le n^{9/8}`$. As in the written proof, the pattern consists of all $`r`$-sets that contain a pair of a fixed graph (`lift`). The graph is bipartite. It is the most frequent colour in a colouring of a square grid, chosen by counting so that every colour has a domination property (`exists_dominating`). Hall's theorem then places the graph away from any set of the allowed number of vertex pairs (`place`). The use of a random graph with a domination property follows [Bucić, Draganić and Sudakov, Section 3](https://arxiv.org/pdf/1912.04889). The bipartite form, which allows Hall's theorem in place of a step-by-step embedding, is specific to this module.
+
+**More missing edges**, $`r^2m\ge n^{9/8}`$. The pattern is a disjoint union of equal copies, found greedily as in the written proof, but the copies are different. A copy has three vertex classes of sizes $`z,s,t`$. Its edges are the sets formed by $`r-2`$ vertices of the first class and one vertex of each other class. With $`p=m/\binom nr`$, the size $`z`$ has order $`p^{-1/(r-1)}`$, the size $`s`$ has order $`z\log n`$, and $`t`$ is a power of $`n`$ just below $`n`$. The constants in these orders depend on $`r`$ and $`\delta`$.
+
+* `exists_core` averages over all choices of the first class. For some choice, the proportion of pairs of other vertices that form a missing edge with $`r-2`$ of its vertices is at most the relative density of the missing edges times $`\binom z{r-2}`$.
+* `common_neighbours` finds the second class and many common neighbours by a double count.
+* `packed_pattern` combines the copies.
+
+This avoids the repeated convexity estimate for complete $`r`$-partite copies in the written proof. The two arguments give the same order.
+
+## Coverage
+
+The uniform two-sided estimate of the README is covered for all sufficiently large $`n`$. It includes $`m=0`$ and all densities $`e/\binom nr`$ from $`\delta`$ to one. The constants are not optimized.
+
+The separate estimate in the README for $`\binom nr-\mathrm{un}_r(n,\binom nr-m)`$ with $`1\le m\le n\log n`$ is **not** formalized.
+
+The theorems use only the standard axioms `propext`, `Classical.choice` and `Quot.sound`.

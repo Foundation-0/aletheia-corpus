@@ -1,0 +1,7 @@
+For each even n ≥ 2, the integer coefficients of weighted degree n have sign (−1)^(b(c+1)+c). For n ≥ 132, 2 ≤ c, 3c+3 ≤ n and c < j with 2j+c < n, the value of the c-slice at sample j has sign (−1)^j. Both signs are strict.
+
+The first sign gives the nonvanishing in [Bardakov and Kozlovskaya, Conjecture 3.3(2)](https://arxiv.org/abs/2305.07261v1). The alternating sample signs are the extra step used to separate the interior roots. The goal asks for the signs. It leaves the root count and the separate divisibility question outside the statement.
+
+[Atharvsinh Jadav](https://doi.org/10.5281/zenodo.24601452) proposed the sign and separation results with Gemini 4 Neon Extra High. OpenAI Codex prepared and reviewed corrections in [PR #1105](https://github.com/1337isnot1337/solved-conjectures/pull/1105). [Mikhail Kornev, Theorem 6.3.1](https://arxiv.org/html/2612.02364v1#S6.SS3.Thmtheorem1) also proves the coefficient sign. A count with multiplicity does not establish strict separation at these points.
+
+[Written argument](https://github.com/1337isnot1337/solved-conjectures/blob/595f307e78a10df37c37a212e6cee35f5f6bdec6/results/bardakov-kozlovskaya-even-coefficients/PROOF.md) · [Review and scope](https://github.com/1337isnot1337/solved-conjectures/blob/595f307e78a10df37c37a212e6cee35f5f6bdec6/results/bardakov-kozlovskaya-even-coefficients/REVIEW.md). The Lean statement is a target for formalization.

@@ -1,0 +1,1 @@
+There exists a single real $`C>0`$ such that for every natural $`n\ge2`$, `ErrorBound` holds with $`CA/D`$. For every natural $`d`$ and injective $`x`$ with $`|E(x)|+d=M(n)`$, `OrderedRank` with `two` holds with $`C(A/D+\min(d/D,\sqrt{Ad}))`$. This goal contains no approximation assertion.

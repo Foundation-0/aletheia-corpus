@@ -1,0 +1,11 @@
+import Conjectures.Green12Variance.Pentagon
+import Conjectures.Green12Variance.Kernel
+import Conjectures.Green12Variance.Moments
+import Conjectures.Green12Variance.Triple
+import Conjectures.Green12Variance.Skew
+import Conjectures.Green12Variance.Five
+import Conjectures.Green12Variance.Monomials
+import Conjectures.Green12Variance.Assembly
+import Conjectures.Green12Variance.Pi
+import Conjectures.Green12Variance.Link
+import Conjectures.Green12Variance.Main

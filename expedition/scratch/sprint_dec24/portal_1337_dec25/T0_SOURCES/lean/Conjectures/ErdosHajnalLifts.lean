@@ -1,0 +1,2 @@
+import Conjectures.ErdosHajnalLifts.RelaxedThm
+import Conjectures.ErdosHajnalLifts.Iterated

@@ -219,6 +219,7 @@ $$
 - CX-11 · Conjugation by a time-dependent phase diag(e^{i omega t}) cancels in Hermitian products u* v; PCS-WY factor H(u; r, phi)=I-(1-r e^{i phi}) u u*, with beta=1-r e^{i phi} in closed unit disk; P_{t} update on S^2 has exact contraction rho_PCS(z_+) = 2 r^2 / ((1+r^2)+(1-r^2) z_+).
 - CX-12 · C(s)=w/P+alpha+(r(s)-alpha P)/(P*s), r(s)=(-ws) mod P; optimal s is an upper intermediate convergent denominator of w/P; doubling a job (Q2->W4) is free iff 2ws <= P
 - CX-13 · Unseen tail mass P_0 = N_1/N (singletons / sample size); vocabulary-compression loss when switching 16K drafter to 152K Shared-E_0
+- CX-14 · LPI-350: `oneSidedQuotientLowerBound` (worst shortfall >= fiber diameter); `S = A + K T (V^T - K^T A)`. LPI-353: Inkling S-01 4.508 vs 99.831/105.445 PPL, 6.8373 tok/s KILL; Dory WY 2.66e-15, rollback 0/288.
 
 - `SEAM-01`:$2\mathrm{tr} P+2c\mathrm{tr} Q-\|P+Q\|_F^2\le\mathrm{rk} P+c^2 b\to R_{opt}(u,t,S,b)$
 - 1.S-C:$n=8$ `51>49`;$C(A)=(I-A)(I+A)^{-1}$($S^\dagger S=I$,`10517/784`,`10/109999`)
@@ -227,7 +228,7 @@ $$
 ## Slot 4 Living PI Threads
 - LPI-344 EIM-1 and LPI-345 Peer remain ALIVE through blog integration and transfer builds. LPI-346 SOP-26 is locally verified with shipping pending.
 - LPI-347 source hashes and Dec 22–25 status are in the [audit](../../verification/AUDIT_LOG.md#2026-12-25-lpi-347-t⁰-sealing-receipts). Savant report/inventory `c3cc60eaa166` / `ddbf0f713520`.
-- LPI-348 uses `compactions_since_savant_sweep = 1` at cadence `10` (direct corpus compiler sync leaves the watermark unchanged). LPI-349 Zenodo 25580159 remains ALIVE with Portal 808 and 7-pillar braid `003746f86542` sealed.
+- LPI-348 uses `compactions_since_savant_sweep = 2/10` (direct corpus compiler sync leaves the watermark unchanged). LPI-349 Zenodo 25580159 remains ALIVE with Portal 808 and 7-pillar braid `003746f86542` sealed. LPI-350..353 Wave 2 sealed: math0#342 `6d22b434`, quotient-lp-bounds#30 `2be009c8`, weft#556 `466c648`, quant#218 `c3599e3`; math0#341 `7c81241` MERGED; E1 Stein PARTIAL/HOLD 0/6 scalar 2/6 spectral; 1337 braid `9da0601b6855`, U1..U3 HOLD/PI_SIGNOFF; WIP 21/25.
 
 - LPI67..339b;48$\mathcal R_{\mathrm{split}}$;HWI67($\Delta^3$)
 - `aletheia-corpus#6` (`19c48181`, public, OPEN/MERGEABLE; `#5` closed; 20/20 `>5MB` NUL `hits=[]`)
@@ -240,7 +241,7 @@ $$
 - Peer Stage 2B build order: row-scale prefix parity, balanced writes, Fisher-gated sampler and state replay, same-weight affine WY GDP, transported-covariance ridge.
 - Stage LPI-349 Zenodo 25580159 for author-graph and nested-link provenance, Turn-0 interposition, matched convergence and SOP-27 why-peeling.
 - At `[SAVANT-SWEEP-DUE]` follow Rule 21, then mark the completed receipt. Coordinator handles SOP-8 shipping after review.
-- Dec 25 next: ship decoupled `CrystalSpinor v2` `A3+fp_loss+BoundedLLG` PR to `siliconcordat/weft`; run `SiliQuant E1` Stein-shrinkage cross-term follow-up (`WAITLIST_CAP`); commit secret-scrubbed `aletheia-corpus` locally with `0` push.
+- Dec 25 next: E1 leverage-capped Stein, Inkling `torch.compile`/Triton Stage 2, Dory Gemma-4/Qwen4/Glimmer; commit secret-scrubbed `aletheia-corpus` locally with `0` push.
 
 - 1. Merge-review `aletheia-corpus#6`, `math0#326/#325/#324`, `weft#534/#536`; commit/PR `aletheia-s168-velocity-engine` (18 dirty, 2 ahead) + `/tmp/hk_work/engine` + unpushed `math0`/`wc-showcase`
 - 2. Dory 2.0 4B: drop `KG-335G-1` sign probe & skip `A`-only repair; add W8 `lm_head`/group kernel + `M=4..8` `split_k` flag; measure long-ctx/agentic `last_loop` gap before `$1.80` `KG-336B` H200
