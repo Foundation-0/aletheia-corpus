@@ -10,7 +10,7 @@ Enforces:
      ancestor-verified with `O_DIRECTORY | O_NOFOLLOW`, `0o600`, `st_nlink == 1`).
   2. Live `/proc/meminfo` `MemAvailable >= min_mem_gib` (default `12` GiB) +
      optional `/proc/pressure/memory` `some avg10 < max_psi_avg10`.
-  3. Competing heavy-loader `/proc/<pid>/cmdline` process check.
+  3. Heavy/Lean pool exclusion and competing `/proc/<pid>/cmdline` checks.
   4. Optional GPU idle check (`nvidia-smi memory.used < max_gpu_mib` and `0`
      competing compute apps).
   5. Under `--exec`, exports `ALETHEIA_RESOURCE_GUARD_ACTIVE=1` and
@@ -33,10 +33,11 @@ import re
 import signal
 import stat
 import subprocess
+from subprocess import Popen
 import sys
 import tempfile
 import time
-from typing import Any
+from typing import Any, Callable
 
 
 SCHEMA_CHECK = "aletheia.host_resource_guard.check.v1"
@@ -53,6 +54,7 @@ ZERO_WAIT_FLOOR_S = 0.2
 ZERO_WAIT_POLL_S = 0.05
 NVIDIA_SMI_TIMEOUT_S = 10
 NVIDIA_SMI_KILL_WAIT_S = 2
+KERNEL_JOURNAL_TIMEOUT_S = 0.5
 # Below the 2 s SIGTERM grace of ext_worker_run.py, so a nested guard escalates before it is killed itself.
 SIGNAL_GRACE_S = 1.5
 BACKPRESSURE_MEM_GIB = 8.0
@@ -66,9 +68,11 @@ _KIB_PER_GIB = 1024 * 1024
 
 POOL_SPECS: dict[str, dict[str, Any]] = {
     "heavy": {"max_slots": 1, "default_min_mem_gib": DEFAULT_MIN_MEM_GIB, "default_skip_proc_scan": False},
-    "lean": {"max_slots": 2, "default_min_mem_gib": 2.0, "default_skip_proc_scan": True},
+    "lean": {"max_slots": 1, "default_min_mem_gib": 12.0, "default_skip_proc_scan": False},
     "ext-cli": {"max_slots": DEFAULT_EXT_CLI_MAX_SLOTS, "default_min_mem_gib": 1.0, "default_skip_proc_scan": True},
 }
+_CROSS_POOL = {"heavy": "lean", "lean": "heavy"}
+_LEAN_EXECUTABLES = {"lake", "leanchecker"}
 
 _HEAVY_CMD_PATTERNS = (
     "from_pretrained",
@@ -205,6 +209,8 @@ def pool_slot_paths(
     eff_dir = default_lock_dir() if lock_dir is None else lock_dir
     if pool_name == "heavy" and slots == 1:
         return [eff_dir / "heavy_model_loader.lock"]
+    if pool_name == "lean" and slots == 1:
+        return [eff_dir / "pool_lean_slot_0_of_2.lock"]  # Retain the first pre-upgrade slot.
     if pool_name == "ext-cli":
         # Keep the actual legacy three-slot lock names/inodes. Expanded slots
         # have stable names independent of the current capacity or override.
@@ -396,9 +402,7 @@ def _default_proc_reader() -> list[tuple[int, str]]:
                     continue
                 if not raw:
                     continue
-                cmd = " ".join(part.decode("utf-8", errors="replace") for part in raw.split(b"\x00") if part)
-                if cmd:
-                    out.append((pid, cmd))
+                out.append((pid, raw.decode("utf-8", errors="replace")))
     except OSError:
         return out
     return out
@@ -426,38 +430,93 @@ def find_competing_heavy_loaders(
     ignore_pids: set[int] | None = None,
 ) -> list[dict[str, Any]]:
     """Detect concurrent Python processes loading multi-GB checkpoints or embeddings."""
+    return _find_competing_processes("heavy", proc_reader=proc_reader, ignore_pids=ignore_pids)
+
+
+def _find_competing_processes(
+    pool_name: str,
+    *,
+    proc_reader: Any = None,
+    ignore_pids: set[int] | None = None,
+) -> list[dict[str, Any]]:
     reader = _default_proc_reader if proc_reader is None else proc_reader
     skip_pids = _read_ancestor_pids() if ignore_pids is None else set(ignore_pids)
     competing: list[dict[str, Any]] = []
     for pid, cmd in reader():
         if pid in skip_pids:
             continue
-        tokens = cmd.split()
-        if not tokens:
+        # Real procfs rows preserve argv boundaries, including spaces in executable paths.
+        # Accept space-delimited rows from existing injected readers as well.
+        tokens = cmd.removesuffix("\x00").split("\x00") if "\x00" in cmd else cmd.split()
+        if not tokens or not tokens[0]:
             continue
-        exe_base = os.path.basename(tokens[0]).lower()
-        if not exe_base.startswith("python"):
-            continue
-        if any(ex in cmd for ex in _LIGHTWEIGHT_EXCLUSIONS):
-            continue
-        matched = [pat for pat in _HEAVY_CMD_PATTERNS if pat in cmd]
-        if matched == ["epistemic_rag_graph.py"] and _is_cpu_only_rag_command(tokens):
-            continue
+        exe_base = os.path.basename(tokens[0])
+        cmd = cmd.replace("\x00", " ").rstrip()
+        if pool_name == "lean":
+            matched = [exe_base] if exe_base in _LEAN_EXECUTABLES else []
+        else:
+            if not exe_base.lower().startswith("python") or any(ex in cmd for ex in _LIGHTWEIGHT_EXCLUSIONS):
+                continue
+            matched = [pat for pat in _HEAVY_CMD_PATTERNS if pat in cmd]
+            if matched == ["epistemic_rag_graph.py"] and _is_cpu_only_rag_command(tokens):
+                continue
         if matched:
             competing.append({"pid": pid, "patterns": matched, "cmd_head": cmd[:180]})
     return competing
 
 
 _GPU_RESET_SIGNAL_RE = re.compile(
-    r"(?:\[\s*GPU\s+requires\s+reset\s*\]|\bERR!(?!\w)|\bNV_ERR_RESET_REQUIRED\b|"
+    r"(?:\[\s*GPU\s+requires\s+reset\s*\]|\bERR!(?!\w)|\bNV_ERR_(?:RESET_REQUIRED|TIMEOUT)\b|"
+    r"\bXid(?:[ \t]+\([^\n)]+\):)?[ \t]+(?:119|154)\b|\bNVRM\b[^\n]*\b0x62\b|"
+    r"\bGCx[ \t]+pre-requisite\b|"
     r"\A\s*\[\s*N/A\s*\](?:\s*,\s*\[\s*N/A\s*\])*\s*\Z)",
     re.IGNORECASE,
 )
 
 
 def _has_gpu_reset_signal(text: str) -> bool:
-    """Return True when nvidia-smi reports a wedged/reset-required GPU fault (e.g., Xid 119)."""
+    """Match reset signals in nvidia-smi output or NVIDIA kernel messages."""
     return _GPU_RESET_SIGNAL_RE.search(text.strip()) is not None
+
+
+def _kernel_gpu_reset_signal() -> bool:
+    """Read current-boot kernel diagnostics with a deadline and no GPU or privilege requests."""
+    try:
+        journal = Popen(
+            ["journalctl", "--dmesg", "--boot", "--no-pager", "--output=cat", "--lines=1",
+             "--grep", "(?i)" + _GPU_RESET_SIGNAL_RE.pattern],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            encoding="utf-8", errors="replace",
+        )
+        try:
+            stdout, _ = journal.communicate(timeout=KERNEL_JOURNAL_TIMEOUT_S)
+            if journal.returncode == 0 and _has_gpu_reset_signal(stdout):
+                return True
+        finally:
+            try:
+                if journal.poll() is None:
+                    journal.kill()
+                    journal.wait(timeout=KERNEL_JOURNAL_TIMEOUT_S)
+            finally:
+                if journal.stdout is not None:
+                    journal.stdout.close()
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+    try:
+        fd = os.open("/dev/kmsg", os.O_RDONLY | os.O_NONBLOCK)
+        try:
+            for _ in range(2048):
+                record = os.read(fd, 8192)
+                if not record:
+                    break
+                if _has_gpu_reset_signal(record.partition(b";")[2].decode("utf-8", errors="replace")):
+                    return True
+        finally:
+            os.close(fd)
+    except OSError:
+        pass  # Includes EAGAIN when all available kmsg records have been read.
+    return False
 
 
 def _parse_gpu_memory_rows(stdout: str) -> float:
@@ -513,6 +572,11 @@ def _run_nvidia_smi(*query: str) -> subprocess.CompletedProcess[str]:
 
 
 def _default_gpu_probe() -> tuple[float, list[str]]:
+    if _kernel_gpu_reset_signal():
+        raise HostResourceGuardError(
+            "GPU_NEEDS_RESET",
+            "current-boot kernel log reports a GPU fault; pause GPU jobs until reset/reboot",
+        )
     mem_proc = _run_nvidia_smi("--query-gpu=memory.used", "--format=csv,noheader,nounits")
     if _has_gpu_reset_signal(mem_proc.stdout) or _has_gpu_reset_signal(mem_proc.stderr):
         raise HostResourceGuardError(
@@ -618,12 +682,62 @@ def _acquire_exclusive_lock(lock_path: Path, *, wait_seconds: int = 0) -> tuple[
     return fd, meta
 
 
+def _cross_pool_lock_conflict(
+    pool_name: str, admission_dir: Path, slot_paths: list[Path],
+) -> tuple[str, str] | None:
+    other_pool = _CROSS_POOL[pool_name]
+    other_slot_re = re.compile(rf"pool_{other_pool}_slot_\d+_of_\d+\.lock")
+    marker_re = re.compile(r"\.host_guard_(heavy|lean)_[0-9a-f]{64}\.slot")
+    single_lean_slot = pool_name == "lean" and len(slot_paths) == 1
+    lean_conflict = None
+    try:
+        for name in sorted(os.listdir(admission_dir)):
+            path = admission_dir / name
+            marker = marker_re.fullmatch(name)
+            if marker and (marker[1] == other_pool or single_lean_slot):
+                target = Path(os.readlink(path))
+                _require(target.is_absolute(), "INVALID_PATH", f"invalid custom slot marker: {path}")
+                if _probe_slot_occupancy(target)["occupied"]:
+                    if marker[1] == other_pool:
+                        return "HEAVY_LEAN_CONFLICT", f"pool {other_pool!r} has an active lock: {target}"
+                    lean_conflict = ("POOL_FULL", f"pool 'lean' has an active custom lock: {target}")
+                else:
+                    path.unlink()
+            elif (other_slot_re.fullmatch(name) or (other_pool == "heavy" and name == "heavy_model_loader.lock")):
+                if _probe_slot_occupancy(path)["occupied"]:
+                    return "HEAVY_LEAN_CONFLICT", f"pool {other_pool!r} has an active lock: {path}"
+            elif single_lean_slot and re.fullmatch(r"pool_lean_slot_\d+_of_\d+\.lock", name):
+                if path != slot_paths[0] and _probe_slot_occupancy(path)["occupied"]:
+                    lean_conflict = ("POOL_FULL", f"pool 'lean' is draining legacy or overridden slots: {path}")
+    except OSError as exc:
+        raise HostResourceGuardError("IO_ERROR", f"pool lock scan failed: {exc}") from None
+    return lean_conflict
+
+
+def _register_custom_slot(admission_dir: Path, pool_name: str, lock_path: Path) -> None:
+    """Publish a path for peer probes while leaving the real slot flock on its original inode."""
+    target = str(lock_path.absolute())
+    digest = hashlib.sha256(os.fsencode(target)).hexdigest()
+    marker = admission_dir / f".host_guard_{pool_name}_{digest}.slot"
+    try:
+        marker.symlink_to(target)
+    except FileExistsError:
+        if marker.is_symlink() and os.readlink(marker) == target:
+            return
+        raise HostResourceGuardError("INVALID_PATH", f"invalid custom slot marker: {marker}") from None
+    except OSError as exc:
+        raise HostResourceGuardError("IO_ERROR", f"custom slot registration failed: {exc}") from None
+
+
 def _acquire_pool_slot(
     slot_paths: list[Path],
     *,
     pool_name: str,
     wait_seconds: int = 0,
     meta_extra: dict[str, Any] | None = None,
+    admission_dir: Path | None = None,
+    custom_slot: bool = False,
+    process_conflict: Callable[[], str] | None = None,
 ) -> tuple[int, str, int, Path]:
     """Acquire one free slot from `slot_paths` under bounded wait; fail closed on contention."""
     _require(bool(slot_paths), "INVALID_ARGUMENT", "slot_paths must be non-empty")
@@ -632,13 +746,41 @@ def _acquire_pool_slot(
     total_slots = len(slot_paths)
     while True:
         holders: list[str] = []
-        for idx, slot_path in enumerate(slot_paths):
-            extra = {"pool": pool_name, "slot": idx, "max_slots": total_slots, **(meta_extra or {})}
-            lock_fd, info = _try_open_and_lock(slot_path, meta_extra=extra)
-            if lock_fd is not None:
-                return lock_fd, info, idx, slot_path
-            holders.append(f"slot{idx}={info or 'busy'}")
+        conflict = None
+        admission_fd = None
+        try:
+            if admission_dir is not None:
+                # Serialize peer checks and slot acquisition. The slot itself stays held for the job.
+                admission_fd, _ = _try_open_and_lock(admission_dir / "host_guard_heavy_lean_admission.lock")
+                if admission_fd is None:
+                    conflict = ("HEAVY_LEAN_CONFLICT", "heavy/lean admission is busy")
+                else:
+                    conflict = _cross_pool_lock_conflict(pool_name, admission_dir, slot_paths)
+                    if not conflict and process_conflict is not None:
+                        process = process_conflict()
+                        if process:
+                            conflict = ("HEAVY_LEAN_CONFLICT", process)
+
+            if not conflict:
+                for idx, slot_path in enumerate(slot_paths):
+                    extra = {"pool": pool_name, "slot": idx, "max_slots": total_slots, **(meta_extra or {})}
+                    lock_fd, info = _try_open_and_lock(slot_path, meta_extra=extra)
+                    if lock_fd is not None:
+                        if custom_slot and admission_dir is not None:
+                            try:
+                                _register_custom_slot(admission_dir, pool_name, slot_path)
+                            except BaseException:
+                                _release_lock(lock_fd)
+                                raise
+                        return lock_fd, info, idx, slot_path
+                    holders.append(f"slot{idx}={info or 'busy'}")
+        finally:
+            if admission_fd is not None:
+                _release_lock(admission_fd)
         if time.monotonic() >= deadline:
+            if conflict:
+                code, detail = conflict
+                raise HostResourceGuardError(code, f"pool {pool_name!r} unavailable: {detail}")
             if total_slots == 1 and pool_name == "heavy":
                 detail = f" ({holders[0]})" if holders else ""
                 raise HostResourceGuardError("LOADER_LOCK_HELD", f"heavy_model_loader lock held: {slot_paths[0]}{detail}")
@@ -646,7 +788,7 @@ def _acquire_pool_slot(
                 "POOL_FULL",
                 f"pool {pool_name!r} exhausted ({total_slots}/{total_slots} slots held): {', '.join(holders)}",
             )
-        time.sleep(0.25 if wait_s else ZERO_WAIT_POLL_S)
+        time.sleep(min(0.25 if wait_s else ZERO_WAIT_POLL_S, max(0.0, deadline - time.monotonic())))
 
 
 def _probe_slot_occupancy(lock_path: Path) -> dict[str, Any]:
@@ -896,6 +1038,8 @@ def get_host_pool_status(
         else:
             cap = int(spec["max_slots"])
             paths = pool_slot_paths(pname, max_slots=cap, lock_dir=lock_dir)
+            if pname == "lean" and cap == 1:
+                paths += pool_slot_paths("lean", max_slots=2, lock_dir=lock_dir)[1:]
         slots = [_probe_slot_occupancy(p) for p in paths]
         occupied = sum(1 for row in slots if row["occupied"])
         pools[pname] = {
@@ -969,6 +1113,11 @@ def evaluate_host_resources(
     max_psi = _require_pos_number(max_psi_avg10, "max_psi_avg10")
     wait_s = _require_nonneg_int(wait_seconds, "wait_seconds")
 
+    def process_conflict() -> str:
+        other_pool = _CROSS_POOL[pool_name]
+        other = _find_competing_processes(other_pool, proc_reader=proc_reader, ignore_pids=ignore_pids)
+        return f"pool {other_pool!r} has an active process: {other[0]}" if other else ""
+
     if pool_name == "ext-cli" and lock_path is None:
         lock_fd, holder_meta, slot_idx, chosen_lock, pool_cap, _ = acquire_dynamic_ext_cli_slot(
             lock_dir=lock_dir, max_slots=pool_slots, wait_seconds=wait_s,
@@ -976,9 +1125,12 @@ def evaluate_host_resources(
         )
     else:
         slot_paths = pool_slot_paths(pool_name, max_slots=pool_slots, lock_file=lock_path, lock_dir=lock_dir)
+        admission_dir = (lock_dir if lock_dir is not None else slot_paths[0].parent) if pool_name in _CROSS_POOL else None
         lock_fd, holder_meta, slot_idx, chosen_lock = _acquire_pool_slot(
             slot_paths, pool_name=pool_name, wait_seconds=wait_s,
             meta_extra={"min_mem_gib": min_mem} if pool_name == "heavy" else None,
+            admission_dir=admission_dir, custom_slot=lock_path is not None,
+            process_conflict=process_conflict if admission_dir is not None and not skip_proc_scan else None,
         )
         pool_cap = len(slot_paths)
     try:
@@ -1001,12 +1153,17 @@ def evaluate_host_resources(
 
         competing: list[dict[str, Any]] = []
         if not skip_proc_scan:
-            competing = find_competing_heavy_loaders(proc_reader=proc_reader, ignore_pids=ignore_pids)
-            if competing:
-                raise HostResourceGuardError(
-                    "COMPETING_HEAVY_LOADER",
-                    f"competing heavy model/embedding process active: {competing[0]}",
-                )
+            if pool_name == "lean":
+                lean = _find_competing_processes("lean", proc_reader=proc_reader, ignore_pids=ignore_pids)
+                if lean:
+                    raise HostResourceGuardError("COMPETING_LEAN_PROCESS", f"competing Lean process active: {lean[0]}")
+            else:
+                competing = find_competing_heavy_loaders(proc_reader=proc_reader, ignore_pids=ignore_pids)
+                if competing:
+                    raise HostResourceGuardError(
+                        "COMPETING_HEAVY_LOADER",
+                        f"competing heavy model/embedding process active: {competing[0]}",
+                    )
 
         gpu_used_mib: float | None = None
         gpu_apps: list[str] = []
@@ -1590,89 +1747,47 @@ def run_self_test() -> dict[str, Any]:
             "lock was not released cleanly after EXEC_COMMAND_NOT_FOUND",
         )
 
-        # 14. Lean and legacy external CLI lock compatibility + adaptive status.
+        # 14. Lean pool occupancy, cross-pool exclusion, and adaptive status.
         pool_dir = tmp / "pool_locks"
-        rep_lean0, fd_lean0 = evaluate_host_resources(
-            min_mem_gib=2.0,
-            lock_dir=pool_dir,
-            pool_name="lean",
-            wait_seconds=0,
-            meminfo_path=mem_ok,
-            psi_path=psi_ok,
-            skip_proc_scan=True,
-            hold_lock=True,
-        )
-        _require(fd_lean0 is not None and rep_lean0["pool_slot"] == 0, "SELF_TEST_FAILED", "lean slot 0 failed")
+        pool_args = {
+            "lock_dir": pool_dir,
+            "meminfo_path": mem_ok,
+            "psi_path": psi_ok,
+            "skip_proc_scan": True,
+        }
+        rep_lean, fd_lean = evaluate_host_resources(pool_name="lean", hold_lock=True, **pool_args)
+        _require(fd_lean is not None and rep_lean["pool_slot"] == 0, "SELF_TEST_FAILED", "lean slot failed")
         try:
-            rep_lean1, fd_lean1 = evaluate_host_resources(
-                min_mem_gib=2.0,
-                lock_dir=pool_dir,
-                pool_name="lean",
-                wait_seconds=0,
-                meminfo_path=mem_ok,
-                psi_path=psi_ok,
-                skip_proc_scan=True,
-                hold_lock=True,
+            _expect_error("POOL_FULL", lambda: evaluate_host_resources(pool_name="lean", **pool_args))
+            _expect_error("HEAVY_LEAN_CONFLICT", lambda: evaluate_host_resources(pool_name="heavy", **pool_args))
+            status_proc = subprocess.run(
+                [
+                    sys.executable, "-I", "-B", str(script_path), "--status",
+                    "--lock-dir", str(pool_dir), "--meminfo-file", str(mem_ok),
+                    "--psi-file", str(psi_ok), "--json",
+                ],
+                stdin=subprocess.DEVNULL, capture_output=True, timeout=15, check=False,
             )
-            _require(fd_lean1 is not None and rep_lean1["pool_slot"] == 1, "SELF_TEST_FAILED", "lean slot 1 failed")
-            try:
-                _expect_error(
-                    "POOL_FULL",
-                    lambda: evaluate_host_resources(
-                        min_mem_gib=2.0,
-                        lock_dir=pool_dir,
-                        pool_name="lean",
-                        wait_seconds=0,
-                        meminfo_path=mem_ok,
-                        psi_path=psi_ok,
-                        skip_proc_scan=True,
-                        hold_lock=False,
-                    ),
-                )
-                status_proc = subprocess.run(
-                    [
-                        sys.executable,
-                        "-I",
-                        "-B",
-                        str(script_path),
-                        "--status",
-                        "--lock-dir",
-                        str(pool_dir),
-                        "--meminfo-file",
-                        str(mem_ok),
-                        "--psi-file",
-                        str(psi_ok),
-                        "--json",
-                    ],
-                    stdin=subprocess.DEVNULL,
-                    capture_output=True,
-                    timeout=15,
-                    check=False,
-                )
-                _require(status_proc.returncode == 0, "SELF_TEST_FAILED", f"--status failed: {status_proc.stderr!r}")
-                status_obj = json.loads(status_proc.stdout.decode("utf-8"))
-                _require(
-                    status_obj["pools"]["lean"]["occupied_slots"] == 2
-                    and status_obj["pools"]["lean"]["free_slots"] == 0
-                    and 1 <= status_obj["pools"]["ext-cli"]["max_slots"] <= MAX_EXT_CLI_SLOTS,
-                    "SELF_TEST_FAILED",
-                    f"unexpected pool status: {status_obj}",
-                )
-            finally:
-                _release_lock(fd_lean1)
+            _require(status_proc.returncode == 0, "SELF_TEST_FAILED", f"--status failed: {status_proc.stderr!r}")
+            status_obj = json.loads(status_proc.stdout)
+            _require(
+                status_obj["pools"]["lean"]["occupied_slots"] == 1
+                and status_obj["pools"]["lean"]["free_slots"] == 0
+                and 1 <= status_obj["pools"]["ext-cli"]["max_slots"] <= MAX_EXT_CLI_SLOTS,
+                "SELF_TEST_FAILED",
+                f"unexpected pool status: {status_obj}",
+            )
         finally:
-            _release_lock(fd_lean0)
+            _release_lock(fd_lean)
 
-        rep_lean_after, _ = evaluate_host_resources(
-            min_mem_gib=2.0,
-            lock_dir=pool_dir,
-            pool_name="lean",
-            wait_seconds=0,
-            meminfo_path=mem_ok,
-            psi_path=psi_ok,
-            skip_proc_scan=True,
-            hold_lock=False,
-        )
+        _, fd_heavy = evaluate_host_resources(pool_name="heavy", hold_lock=True, **pool_args)
+        _require(fd_heavy is not None, "SELF_TEST_FAILED", "heavy slot failed after lean released")
+        try:
+            _expect_error("HEAVY_LEAN_CONFLICT", lambda: evaluate_host_resources(pool_name="lean", **pool_args))
+        finally:
+            _release_lock(fd_heavy)
+
+        rep_lean_after, _ = evaluate_host_resources(pool_name="lean", **pool_args)
         _require(rep_lean_after["passed"] is True, "SELF_TEST_FAILED", "lean slot not freed after release")
 
         ext_fds: list[int] = []
@@ -1735,10 +1850,10 @@ def run_self_test() -> dict[str, Any]:
     return {
         "schema": SCHEMA_SELF_TEST,
         "passed": True,
-        "negative_controls_passed": 18,
+        "negative_controls_passed": 20,
         "tmpfs_pressure_guard_verified": True,
         "exec_env_exported": True,
-        "poolboy_slots_verified": {"heavy": 1, "lean": 2, "ext-cli": 3},
+        "poolboy_slots_verified": {"heavy": 1, "lean": 1, "ext-cli": 3},
         "r4_parity": True,
         "r4_canonical_sha256": next(iter(r4_hashes)),
     }
@@ -1901,13 +2016,13 @@ def _build_parser() -> _GuardArgumentParser:
         action="store_true",
         help="Run command (after `--`, or trailing args) under exclusive pool slot flock after checks pass (exports ALETHEIA_RESOURCE_GUARD_ACTIVE=1 & ALETHEIA_RESOURCE_GUARD_LOCK).",
     )
-    parser.add_argument("--pool", choices=tuple(POOL_SPECS.keys()), default=None, help="Erlang/OTP poolboy pool (`heavy`:1, `lean`:2, `ext-cli`:adaptive 1..8 by default).")
+    parser.add_argument("--pool", choices=tuple(POOL_SPECS.keys()), default=None, help="Erlang/OTP poolboy pool (`heavy`:1, `lean`:1, `ext-cli`:adaptive 1..8 by default).")
     parser.add_argument("--pool-slots", type=int, default=0, help="Optional slot count override (1..8; ext-cli ceiling 1..16).")
-    parser.add_argument("--min-mem-gib", type=float, default=None, help="Minimum /proc/meminfo MemAvailable in GiB (default: pool-specific; 12.0 for heavy).")
+    parser.add_argument("--min-mem-gib", type=float, default=None, help="Minimum /proc/meminfo MemAvailable in GiB (default: pool-specific; 12.0 for heavy and lean).")
     parser.add_argument("--require-gpu-idle", action="store_true", help="Also verify nvidia-smi memory.used < --max-gpu-mib and 0 compute apps.")
     parser.add_argument("--max-gpu-mib", type=float, default=DEFAULT_MAX_GPU_MIB, help="Maximum allowed GPU memory.used MiB when --require-gpu-idle.")
     parser.add_argument("--max-psi-avg10", type=float, default=DEFAULT_MAX_PSI_AVG10, help="Maximum /proc/pressure/memory some avg10 %% (default: 25.0).")
-    parser.add_argument("--wait-seconds", type=int, default=DEFAULT_WAIT_SECONDS, help="Seconds to wait for pool slot lock (default: 0 fail-closed).")
+    parser.add_argument("--wait-seconds", type=int, default=DEFAULT_WAIT_SECONDS, help="Seconds to wait for pool admission (default: 0 fail-closed).")
     parser.add_argument(
         "--timeout-seconds",
         type=float,
@@ -1918,7 +2033,7 @@ def _build_parser() -> _GuardArgumentParser:
     parser.add_argument("--lock-dir", type=Path, help="Override pool lock directory.")
     parser.add_argument("--meminfo-file", type=Path, help="Override /proc/meminfo path.")
     parser.add_argument("--psi-file", type=Path, help="Override /proc/pressure/memory path.")
-    parser.add_argument("--skip-proc-scan", action="store_true", help="Skip /proc competing heavy-loader scan.")
+    parser.add_argument("--skip-proc-scan", action="store_true", help="Skip /proc competing process scans.")
     parser.add_argument("--json", action="store_true", help="Emit canonical sorted JSON.")
     parser.add_argument("--self-test", action="store_true", help="Run deterministic self-test suite.")
     return parser

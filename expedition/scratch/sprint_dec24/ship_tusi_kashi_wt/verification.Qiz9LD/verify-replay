@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -euo pipefail
+evidence=$1
+study_lib=$2
+audit_olean=$3
+mkdir -p "$evidence"
+scratch=$(mktemp -d "$evidence/root.XXXXXX")
+cp -- "$study_lib/TusiKashiSchurStiefel.olean" "$scratch/UmbrellaReplay.olean"
+cp -- "$audit_olean" "$scratch/VerifyAxioms.olean"
+config_path=$(lake env printenv LEAN_PATH)
+export LEAN_PATH="$scratch:$config_path"
+checker="$(lake env which leanchecker)"
+run_replay() {
+  local module=$1 target=$2
+  local log="$evidence/$module.log"
+  "$checker" -v "$target" > "$log" 2>&1
+  printf 'replaying %s\n' "$target" | cmp - "$log"
+  printf '%s rc=0\n' "$module"
+}
+mapfile -t paths < <(find "$study_lib" -type f -name '*.olean' -printf '%P\n' | LC_ALL=C sort)
+test "${#paths[@]}" -eq 7
+for file in "${paths[@]}"; do
+  module=${file%.olean}
+  module=${module//\//.}
+  if [[ "$module" == TusiKashiSchurStiefel ]]; then
+    run_replay "$module" UmbrellaReplay
+  else
+    run_replay "$module" "$module"
+  fi
+done
+run_replay VerifyAxioms VerifyAxioms
+unlink "$scratch/UmbrellaReplay.olean"
+unlink "$scratch/VerifyAxioms.olean"
+rmdir "$scratch"

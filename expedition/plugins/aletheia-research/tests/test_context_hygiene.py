@@ -982,7 +982,7 @@ class TestExtWorkerRun(unittest.TestCase):
         self.assertEqual(ro_cfg["permission_mode"], "normal")
         self.assertFalse(ro_cfg["subagents_enabled"])
         self.assertFalse(ro_cfg["read_config_from"]["claude"])
-        self.assertEqual(ro_cfg["agent"]["model"], "fusion-gpt-6-2-astra-high-sidekick-swe-2-1-medium")
+        self.assertEqual(ro_cfg["agent"]["model"], "swe-2-1")
         for tool in ("read", "grep", "glob", "find_file_by_name"):
             self.assertIn(tool, ro_cfg["permissions"]["allow"])
         for denied in ("edit", "write", "exec", "webfetch", "web_search", "Fetch(http://*)", "Fetch(https://*)"):
@@ -994,10 +994,10 @@ class TestExtWorkerRun(unittest.TestCase):
         self.assertEqual(d_def[d_def.index("--verbosity") + 1], "0")
         self.assertEqual(d_def[d_def.index("--permission-mode") + 1], "normal")
         self.assertEqual(d_def[d_def.index("--config") + 1], str(ro_path))
-        self.assertEqual(d_def[d_def.index("--model") + 1], "fusion-gpt-6-2-astra-high-sidekick-swe-2-1-medium")
+        self.assertEqual(d_def[d_def.index("--model") + 1], "swe-2-1")
 
         d_alias = ewr.build_argv("devin", "p.md", "hi", ".", 360, "fusion", read_only=True)
-        self.assertEqual(d_alias[d_alias.index("--model") + 1], "fusion-gpt-6-2-astra-high-sidekick-swe-2-1-medium")
+        self.assertEqual(d_alias[d_alias.index("--model") + 1], "swe-2-1")
 
         d_swe = ewr.build_argv("devin", "p.md", "hi", ".", 360, "swe-2-1-high", read_only=True)
         self.assertEqual(d_swe[d_swe.index("--model") + 1], "swe-2-1-high")

@@ -5,7 +5,7 @@ You are spawned as `kaizen-delta`, once per compaction, with zero prior context.
 
 ## Input: the Delta, and Only the Delta
 1. Read `$HOME/Projects/expedition/cartography/kaizen_delta_manifest.json` (written by `kaizen_mechanical_sync.py`, usually within seconds of its start). If `generated_utc` is older than your spawn brief's compaction, wait up to 60s for the new one; if it never arrives, post `[blocked]` and stop.
-2. Fields: `counts` (true totals), `new_files` (newest `.md/.tex/.lean/.py` first, capped at 400), `new_files_by_dir`, `new_commits`, `unpushed_commits`, `unpushed_checkouts` (scratch clones holding commits no remote has), `prs_updated`, `open_prs`, `inbox_new`, `board_messages`.
+2. Fields: `counts` (true totals), `new_files` (newest `.md/.tex/.lean/.py` first, capped at 400), `new_files_by_dir`, `new_commits`, `head_unpushed` (checked-out commit), `local_branch_unpushed` (other local branches, by name in `unpushed_branches`; `local_branch_unpushed_gone` = upstream deleted, usually already merged), `unpushed_checkouts` (scratch clones holding commits no remote has), `prs_updated`, `open_prs`, `inbox_new`, `board_messages`.
 3. Start from the board, inbox, and `new_files_by_dir`, pick the threads that matter, then open those files (slices `<= 120L`). If `new_files_truncated` is true, say in the report which directories you did not cover.
 4. You may open an older file only when a delta item cites it or a convergence claim needs its exact statement. Never sweep history.
 

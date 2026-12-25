@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+set -euo pipefail
+out=$1
+mkdir -p "$out"
+for mode in regular optimised strict; do
+  case $mode in
+    regular) args=(-I -B) ;;
+    optimised) args=(-I -O -B) ;;
+    strict) args=(-I -B -W error) ;;
+  esac
+  python3 "${args[@]}" oracle.py > "$out/$mode.json" 2> "$out/$mode.stderr"
+  test ! -s "$out/$mode.stderr"
+  cmp certificate.json "$out/$mode.json"
+  printf '%s rc=0, certificate byte-identical\n' "$mode"
+done
+python3 -I -B -W error - <<'PY'
+import ast
+import contextlib
+import io
+import json
+from fractions import Fraction
+from pathlib import Path
+
+tree = ast.parse(Path("oracle.py").read_bytes(), filename="oracle.py")
+assertions = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Assert)]
+floats = [
+    node.lineno for node in ast.walk(tree)
+    if (isinstance(node, ast.Constant) and isinstance(node.value, (float, complex)))
+    or (isinstance(node, ast.Name) and node.id == "float")
+]
+if assertions or floats:
+    raise SystemExit(f"Unexpected assertions {assertions} or float/complex nodes {floats}")
+divisions = 0
+
+
+def exact_divide(left, right):
+    global divisions
+    value = left / right
+    if not isinstance(value, Fraction):
+        raise TypeError(f"Non-rational division: {left!r} / {right!r} = {value!r}")
+    divisions += 1
+    return value
+
+
+class CheckDivision(ast.NodeTransformer):
+    def visit_BinOp(self, node):
+        node = self.generic_visit(node)
+        if isinstance(node.op, ast.Div):
+            checked = ast.Call(ast.Name("exact_divide", ast.Load()), [node.left, node.right], [])
+            return ast.copy_location(checked, node)
+        return node
+
+scope = {"__name__": "oracle_audit", "exact_divide": exact_divide}
+instrumented = ast.fix_missing_locations(CheckDivision().visit(tree))
+exec(compile(instrumented, "oracle.py", "exec"), scope)
+stdout = io.StringIO()
+with contextlib.redirect_stdout(stdout):
+    status = scope["main"]([])
+if status != 0 or stdout.getvalue().encode() != Path("certificate.json").read_bytes():
+    raise SystemExit("Instrumented oracle changed the certificate")
+result = json.loads(stdout.getvalue())
+if result["status"] != "PASS" or result["checks"] != sum(run["checks"] for run in result["runs"]):
+    raise SystemExit("Inconsistent certificate")
+for run in result["runs"]:
+    if run["checks"] != sum(run["checks_by_section"].values()):
+        raise SystemExit("Inconsistent section counts")
+print(f"{len(assertions)} assert statements, {len(floats)} float/complex nodes, "
+      f"{divisions} exact divisions, {result['checks']} checks per mode")
+PY
+mutation=$(mktemp "$out/oracle-mutant.XXXXXX.py")
+trap 'rm -f "$mutation"' EXIT
+python3 -I -B - "$mutation" <<'PY'
+import sys
+from pathlib import Path
+source = Path("oracle.py").read_bytes()
+original = b"    target = F(1002001, 2001)\n"
+if source.count(original) != 1:
+    raise SystemExit("Mutation anchor must occur once")
+Path(sys.argv[1]).write_bytes(source.replace(original, b"    target = F(1002002, 2001)\n"))
+PY
+if python3 -I -O -B "$mutation" > "$out/mutant.stdout" 2> "$out/mutant.stderr"; then
+  echo "Mutant survived" >&2
+  exit 1
+else
+  rc=$?
+fi
+test "$rc" -eq 1
+test ! -s "$out/mutant.stdout"
+rg -Fx 'FAIL: seed 1: witness: gain' "$out/mutant.stderr"
+test -z "$(find . -name __pycache__ -print -quit)"
+printf 'Mutation rc=%s and 0 __pycache__ directories\n' "$rc"

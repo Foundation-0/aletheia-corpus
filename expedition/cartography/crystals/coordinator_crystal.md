@@ -128,14 +128,13 @@
 - 2. `EXP-SGQ4`:`B4+\gamma\Delta W_{A5}`
 - 3.RAG`PRIV=0`,Caelis(.9587)
 ## Slot 4 Living PI Threads
-- LPI67..314;48$\mathcal R_{\mathrm{split}}$;HWI67($\Delta^3$)
-- `LPI-325d` GPU V4 Real-Qwen (`#8226`):`W4A16_g128`+SwiGLU `down_proj` cured V3; V5 `U-1..U-5` queued
-- `LPI-327` Diffusion Convergence (`#8224`):`D4`(`32761/20736`),`H:F3`(`1/2`),`D7`(`TV=1/2`),`65x65` Schur-downdate `pact_sites`+L0 cache
-- `aletheia-corpus` Option A: in-place zero-copy compile pending `SHA256SUMS`; PR `#5` open, workers died `Terminated.`
-- C135(#8188):L312-14
+- LPI67..339b;48$\mathcal R_{\mathrm{split}}$;HWI67($\Delta^3$)
+- `aletheia-corpus#6` (`19c48181`, public, OPEN/MERGEABLE; `#5` closed; 20/20 `>5MB` NUL `hits=[]`)
+- `CrystalSpec v6` FAIL (`$2.3557/$2.50` Ph1 Modal; `$32.64/$35`, HF `$7.19`, Nebius TF `$87`, chest `~$126.83`, H200 `$5.69/hr`)
+- `LPI-335f` `KG-335G-1..5` + `math0#326` (`c511501`, 23 inline figs, 39 Lean thms, CI OK, 0 `opus56` leaks; `math0#325` also OPEN)
+- `LPI-336..339b`: `dory2_sm86_kernels` PASS (`369.2 GB/s`, `13.98ms` 124L W4 graph, `p95=10.08us` SAM+A4); `devin/fusion` Pro-paywall (`rc=1`)->`gpt-6.3-astra`/`swe-2-1`
+- Real Dory 2.0 4B (`DORY2_STAGE1A_METRICS.json`): `A` KV-align worsens KL (`-35..-74%`); `KG-335G-1` `sign(dm)` dominated by `direct_margin` (`97.31%@2.17` vs `96.56%@2.57`); `TWCR-v1` `90.04%` zero / `66.81%` WBR8-void confirmed
 ## Slot 5 Next-Wake Queue
-- 1. `aletheia-corpus` Option A: `compile_aletheia_corpus.py` in-place + `SHA256SUMS` + safety gate; close `#5`
-- 2. `LPI-325d` V5 (`U-1..U-5`): fused `B=1` threshold epilogue + `uint32` W4 + `N=600` Holm + `L26`-safe KL gate
-- 3. `LPI-327`: `Moissanite-Labs/diffusion` `65x65` Schur-downdate `pact_sites` + `U-5` Lean formalization (`D4` `32761/20736`, `H:F3` `1/2`, `D7` `TV=1/2`)
-## Slot 5 Next-Wake Queue
-- 1. `aletheia-corpus` Option A: `compile_aletheia_corpus.py` in-place + `SHA256SUMS` + safety gate; close `#5`
+- 1. Merge-review `aletheia-corpus#6`, `math0#326/#325/#324`, `weft#534/#536`; commit/PR `aletheia-s168-velocity-engine` (18 dirty, 2 ahead) + `/tmp/hk_work/engine` + unpushed `math0`/`wc-showcase`
+- 2. Dory 2.0 4B: drop `KG-335G-1` sign probe & skip `A`-only repair; add W8 `lm_head`/group kernel + `M=4..8` `split_k` flag; measure long-ctx/agentic `last_loop` gap before `$1.80` `KG-336B` H200
+- 3. Route heavy blueprints off `devin/fusion` (`exhausted`) -> `gpt-6.3-astra`/`swe-2-1`; update `ext_worker_run.py:69` & `devin_ro_config.json:4,6`

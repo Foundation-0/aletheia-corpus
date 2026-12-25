@@ -8,8 +8,8 @@
 Zero LLM tokens burned on deterministic plumbing. Order of work:
 
 1. Write the delta manifest (files, commits, PRs, inbox items, and board messages
-   since the previous watermark) and pin `cartography/kaizen_watermark.json`. This
-   takes seconds, so the fresh `kaizen-delta` worker (`profiles/kaizen-ephemeral.md`)
+   since the previous watermark), pin `cartography/kaizen_watermark.json`, and
+   print a summary. The fresh `kaizen-delta` worker (`profiles/kaizen-ephemeral.md`)
    can start while the slow steps below are still running.
 2. Run `epistemic_health_check.py`, `crystal_formula_check.py`, `aletheia diagnose`,
    and `breakthrough_autopeel_check.py --scan`; rebuild WebIdx/RAG only when stale.
@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import datetime as _dt
 import fcntl
@@ -92,6 +93,7 @@ SELF_ARTIFACTS = (
 PRUNE_DIRS = frozenset(
     ("__pycache__", "node_modules", "site-packages", "build", "target", "dist", "vendor", "venv", "packages", "backups")
 )
+DELTA_EXCLUDED_DIRS = frozenset(("raw", "checkout"))
 # Listed ahead of logs/data when the manifest has to be cut to MAX_MANIFEST_FILES.
 PRIORITY_EXTS = (".md", ".tex", ".lean", ".py")
 WEBIDX_INPUTS = (
@@ -311,8 +313,7 @@ def pin_watermark(exp: Path, fields: dict[str, Any]) -> bool:
 def scan_delta(exp: Path, since_epoch: float) -> tuple[list[tuple[float, int, str]], list[Path], bool]:
     """Return ([(mtime, size, relpath)], nested git checkouts, truncated) for files modified after `since_epoch`.
 
-    Nested git checkouts are not descended into (upstream clones would swamp the delta);
-    `collect_checkouts` reports the ones holding unpushed commits instead.
+    Skip raw data and checkout trees. Keep Git roots for the unpushed commit report.
     """
     found: list[tuple[float, int, str]] = []
     checkouts: list[Path] = []
@@ -332,8 +333,15 @@ def scan_delta(exp: Path, since_epoch: float) -> tuple[list[tuple[float, int, st
         for entry in entries:
             try:
                 if entry.is_dir(follow_symlinks=False):
-                    if not entry.name.startswith(".") and entry.name not in PRUNE_DIRS:
-                        stack.append(entry.path)
+                    name = entry.name
+                    if name.startswith(".") or name in PRUNE_DIRS:
+                        continue
+                    if name in DELTA_EXCLUDED_DIRS or (name.startswith("ship_") and name.endswith("_wt")):
+                        checkout = Path(entry.path)
+                        if (checkout / ".git").exists():
+                            checkouts.append(checkout)
+                        continue
+                    stack.append(entry.path)
                     continue
                 if not entry.is_file(follow_symlinks=False):
                     continue
@@ -364,13 +372,25 @@ def describe_files(exp: Path, found: list[tuple[float, int, str]]) -> tuple[list
     return rows, top
 
 
-def collect_checkouts(exp: Path, checkouts: list[Path]) -> list[dict[str, Any]]:
-    """Nested checkouts whose HEAD holds commits that no remote-tracking ref has."""
+def collect_checkouts(exp: Path, checkouts: list[Path], no_net: bool = False) -> list[dict[str, Any]]:
+    """Count HEAD commits outside tracked remotes and locally available origin history."""
     env = _git_env()
+    env["GIT_TERMINAL_PROMPT"] = "0"
 
     def ahead(repo: Path) -> int:
-        rc, out, _dur = _run(["git", "-C", str(repo), "-c", "core.fsmonitor=false", "rev-list", "--count", "HEAD", "--not", "--remotes"], TIMEOUT_GIT, env=env)
-        return int(out) if rc == 0 and out.strip().isdigit() else 0
+        git = ["git", "-C", str(repo), "-c", "core.fsmonitor=false"]
+        count = [*git, "rev-list", "--ignore-missing", "--count", "HEAD", "--not", "--remotes"]
+        rc, out, _dur = _run(count, TIMEOUT_GIT, env=env)
+        local_count = int(out) if rc == 0 and out.strip().isdigit() else 0
+        if not local_count or no_net:
+            return local_count
+        # Mirror clones and single-branch clones can lack tracking refs for published commits.
+        rc, refs, _dur = _run([*git, "ls-remote", "--heads", "origin"], TIMEOUT_GIT, env=env)
+        if rc != 0 or not refs:
+            return local_count
+        tips = sorted({line.split("\t", 1)[0] for line in refs.splitlines()})
+        rc, out, _dur = _run([*count, *tips], TIMEOUT_GIT, env=env)
+        return int(out) if rc == 0 and out.strip().isdigit() else local_count
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         counts = list(pool.map(ahead, checkouts))
@@ -496,21 +516,43 @@ def collect_dirty(projects_dir: Path) -> dict[str, int | None]:
     return {label: n for (label, _rels, _owner, _gh), n in zip(REPOS, counts)}
 
 
-def collect_commits(projects_dir: Path, since_epoch: float) -> tuple[dict[str, list[str]], dict[str, int | None], int]:
-    """Commits on any local branch since the watermark, and commits no remote-tracking ref has (None = repo missing)."""
+def collect_unpushed(repo: Path) -> dict[str, Any] | None:
+    """Commits that no remote-tracking ref has, split so that no commit counts twice (None = git failed).
+
+    `head` is what the checked-out commit holds, detached or not. `branches` maps every other local branch to the
+    commits only it adds. `gone` is the part of those on branches whose upstream was deleted, which is what a
+    squash-merged pull request leaves behind.
+    """
+    env = _git_env()
+    base = ["git", "-C", str(repo), "-c", "core.fsmonitor=false"]
+    rc, out, _dur = _run([*base, "rev-list", "--count", "HEAD", "--not", "--remotes"], TIMEOUT_GIT, env=env)
+    rc2, refs, _dur2 = _run([*base, "log", "--no-color", "--format=%S", "--branches", "--not", "HEAD", "--remotes"], TIMEOUT_GIT, env=env)
+    rc3, tracks, _dur3 = _run([*base, "for-each-ref", "--format=%(refname:lstrip=2) %(upstream:track)", "refs/heads"], TIMEOUT_GIT, env=env)
+    if rc != 0 or rc2 != 0 or rc3 != 0 or not out.strip().isdigit():
+        return None
+    # For `--branches`, `%S` prints the branch name without `refs/heads/`, so `tracks` strips it too.
+    gone = {ln.split(" ", 1)[0] for ln in tracks.splitlines() if ln.endswith(" [gone]")}
+    counts = Counter(ln.strip() for ln in refs.splitlines() if ln.strip())
+    return {
+        "head": int(out),
+        "branches": dict(sorted(counts.items())),
+        "gone": sum(n for ref, n in counts.items() if ref in gone),
+    }
+
+
+def collect_commits(projects_dir: Path, since_epoch: float) -> tuple[dict[str, list[str]], dict[str, dict[str, Any] | None], int]:
+    """Commits on any local branch since the watermark, and `collect_unpushed` per repo (None = repo missing)."""
     env = _git_env()
     since_arg = f"--since=@{int(since_epoch)}"
 
-    def one(rels: tuple[str, ...]) -> tuple[list[str], int | None, int]:
+    def one(rels: tuple[str, ...]) -> tuple[list[str], dict[str, Any] | None, int]:
         repo = _checkout(projects_dir, rels)
         if repo is None:
             return [], None, 0
         base = ["git", "-C", str(repo), "-c", "core.fsmonitor=false"]
         rc, out, _dur = _run([*base, "log", "--no-color", "--branches", since_arg, "--pretty=format:%h %ad %s", "--date=short"], TIMEOUT_GIT, env=env)
         rows = [ln.strip()[:160] for ln in out.splitlines() if ln.strip()] if rc == 0 else []
-        rc2, out2, _dur2 = _run([*base, "rev-list", "--count", "--branches", "--not", "--remotes"], TIMEOUT_GIT, env=env)
-        ahead = int(out2) if rc2 == 0 and out2.strip().isdigit() else None
-        return rows[:MAX_COMMITS], ahead, len(rows)
+        return rows[:MAX_COMMITS], collect_unpushed(repo), len(rows)
 
     with ThreadPoolExecutor(max_workers=len(REPOS)) as pool:
         results = list(pool.map(one, [rels for _label, rels, _owner, _gh in REPOS]))
@@ -565,7 +607,7 @@ def build_manifest(
         f_commits = pool.submit(collect_commits, projects_dir, since_epoch)
         found, checkouts, scan_truncated = scan_delta(exp, since_epoch)
         files, by_dir = describe_files(exp, found)
-        unpushed_checkouts = collect_checkouts(exp, checkouts)
+        unpushed_checkouts = collect_checkouts(exp, checkouts, no_net=no_net)
         board_msgs, board_total, head_seq = collect_board(brain_dir, last_board_seq)
         inbox, inbox_total = collect_inbox(exp, since_epoch)
         commits, unpushed, commits_total = f_commits.result()
@@ -589,7 +631,10 @@ def build_manifest(
         "new_files_by_dir": by_dir,
         "new_files_truncated": scan_truncated or len(found) > len(files),
         "new_commits": commits,
-        "unpushed_commits": unpushed,
+        "head_unpushed": {label: row["head"] if row else None for label, row in unpushed.items()},
+        "local_branch_unpushed": {label: sum(row["branches"].values()) if row else None for label, row in unpushed.items()},
+        "local_branch_unpushed_gone": {label: row["gone"] if row else None for label, row in unpushed.items()},
+        "unpushed_branches": {label: row["branches"] for label, row in unpushed.items() if row and row["branches"]},
         "unpushed_checkouts": unpushed_checkouts,
         "dirty_files": dirty,
         "open_prs": prs[0] if prs is not None else None,
@@ -808,15 +853,19 @@ def render_receipt(ns: argparse.Namespace, utc: str, manifest: dict[str, Any], m
     def shown(value: int | None) -> str:
         return "n/a" if value is None else str(value)
 
-    unpushed = sum(n or 0 for n in manifest["unpushed_commits"].values()) + sum(row["unpushed"] for row in manifest["unpushed_checkouts"])
+    def total(key: str) -> int:
+        return sum(n or 0 for n in manifest[key].values())
+
+    checkouts = manifest["unpushed_checkouts"]
     dirty = sorted(((n, label) for label, n in manifest["dirty_files"].items() if n), key=lambda row: (-row[0], row[1]))
     lines = [
         f"[kaizen-mechanical-sync] utc={utc} dry_run={flag(ns.dry_run)} skip_corpus={flag(ns.skip_corpus)} push={flag(ns.push)} "
         f"full_verify={flag(ns.full_verify)} net={flag(not ns.no_net)}",
         f"delta: new_files={counts['new_files']} new_commits={counts['new_commits']} inbox_new={counts['inbox_new']} "
         f"board_msgs={counts['board_messages']} since_ts={manifest['since_ts']} src={manifest['since_source']}",
-        f"github: prs_updated={shown(counts['prs_updated'])} open_prs={shown(counts['open_prs'])} unpushed_commits={unpushed} "
-        f"unpushed_checkouts={len(manifest['unpushed_checkouts'])}",
+        f"github: prs_updated={shown(counts['prs_updated'])} open_prs={shown(counts['open_prs'])} head_unpushed={total('head_unpushed')} "
+        f"local_branch_unpushed={total('local_branch_unpushed')}(gone={total('local_branch_unpushed_gone')}) "
+        f"unpushed_checkouts={len(checkouts)}({sum(row['unpushed'] for row in checkouts)} commits)",
         f"dirty: files={counts['dirty_files']} repos={len(dirty)} " + " ".join(f"{label}={n}" for n, label in dirty),
         f"manifest: {manifest_state} files_listed={len(manifest['new_files'])}/{counts['new_files']}",
         f"checks: epistemic={checks['epistemic']} crystal={checks['crystal']} diagnose={checks['diagnose']} autopeel={checks['autopeel']}",
@@ -870,13 +919,14 @@ def _self_test() -> dict[str, Any]:
         (cart / "NEW.md").write_text("new\n", encoding="utf-8")
         (cart / "OLD.md").write_text("old\n", encoding="utf-8")
         os.utime(cart / "OLD.md", (100, 100))
-        for rel in ("scratch/a/data.log", "scratch/a/node_modules/x.py", "scratch/clone/.git/HEAD", "scratch/clone/y.md"):
+        for rel in ("scratch/a/data.log", "scratch/a/node_modules/x.py", "scratch/clone/.git/HEAD", "scratch/clone/y.md",
+                    "scratch/a/raw/input.md", "scratch/checkout/.git", "scratch/checkout/peer.md", "scratch/ship_test_wt/tree.md"):
             (exp / rel).parent.mkdir(parents=True, exist_ok=True)
             (exp / rel).write_text("x\n", encoding="utf-8")
         found, checkouts, truncated = scan_delta(exp, since[1])
         rows, by_dir = describe_files(exp, found)
         _require([r["path"] for r in rows] == ["cartography/NEW.md", "scratch/a/data.log"], f"delta files: {rows}")
-        _require(not truncated and checkouts == [exp / "scratch" / "clone"], f"checkouts: {checkouts}")
+        _require(not truncated and set(checkouts) == {exp / "scratch" / "clone", exp / "scratch" / "checkout"}, f"checkouts: {checkouts}")
         _require(by_dir == {"cartography": 1, "scratch/a": 1} and len(rows[0]["sha10"]) == 10, f"by_dir: {by_dir}")
 
         # Board: newest messages kept when capped, true total reported, restarted board treated as new.
@@ -984,6 +1034,12 @@ def sync(ns: argparse.Namespace) -> int:
         watermark_state = f"pinned last_compaction_utc={utc} last_board_seq={manifest['board_head_seq']}" if pinned else "PIN_FAILED(cursor unchanged)"
         ok = ok and pinned
     delta_t = time.monotonic() - started
+    print(
+        f"[kaizen-mechanical-sync] skip_corpus={'T' if ns.skip_corpus else 'F'} delta files={manifest['counts']['new_files']} "
+        f"files_listed={len(manifest['new_files'])} unpushed_checkouts={len(manifest['unpushed_checkouts'])} "
+        f"manifest={manifest_state}",
+        flush=True,
+    )
 
     checks, check_times = run_checks(exp, ns.full_verify)
     webidx, web_t = webidx_rag_step(exp, ns.full_verify, ns.dry_run, deadline)
@@ -1035,7 +1091,7 @@ def main() -> int:
     ap.add_argument("--force-corpus", action="store_true", help="Run the corpus compile/verify without --push (may dirty the corpus checkout).")
     ap.add_argument("--push", action="store_true", help="Commit and push the corpus topic branch, only if every corpus gate passed.")
     ap.add_argument("--full-verify", action="store_true", help="Force a WebIdx/RAG rebuild, the compiler's --full-verify and --self-test, and autopeel --strict.")
-    ap.add_argument("--no-net", action="store_true", help="Skip the GitHub PR query.")
+    ap.add_argument("--no-net", action="store_true", help="Skip the GitHub PR query and live Git remote checks.")
     ap.add_argument("--self-test", action="store_true", help="Run the offline self-test and exit.")
     ns = ap.parse_args()
 

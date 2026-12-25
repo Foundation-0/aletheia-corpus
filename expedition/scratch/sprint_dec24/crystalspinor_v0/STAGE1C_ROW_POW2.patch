@@ -1,0 +1,22 @@
+--- measured/crystalspinor_model_v1c.py
++++ fixed/crystalspinor_model_v1c.py
+@@ -639,9 +639,16 @@
+         error = v - tl.sum(prior * k, 0)
+         candidate = prior + (gate * error) * k
+         if dynamic:
+-            need = tl.maximum(tl.max(candidate,0)*(32768./32767.),-tl.min(candidate,0))
+-            scale = tl.exp2(tl.ceil(tl.log2(tl.maximum(need,1.e-30))))
+-            scale = tl.where(need>scale,scale*2.,scale)
++            # A rounded reciprocal loses the first float above +32767/32768.
++            # Compare endpoints directly before any rounding or clipping.
++            positive = tl.max(candidate, 0)
++            negative = -tl.min(candidate, 0)
++            peak = tl.maximum(positive, negative)
++            # Obtain 2**ceil(log2(peak)) without an approximate transcendental.
++            bits = tl.maximum(peak, 1.e-30).to(tl.int32, bitcast=True)
++            scale = ((bits + 0x007fffff) & 0x7f800000).to(tl.float32, bitcast=True)
++            outside = (positive > scale - scale/32768.) | (negative > scale)
++            scale = tl.where(outside, 2.*scale, scale)
+             bank = _store_q115(candidate/scale,True)*scale
+             step = scale/32768.
+             high = scale-step

@@ -1,0 +1,213 @@
+Long context (131K), Fermion-KV, and troubleshooting · Fermion Docs 
+
+Fermion Docs 
+Search docs Search documentation ⌘K Changelog Support Models 
+Search docs Search documentation ⌘K Overview Collider CLI runtime OpenAI API Models 
+Browse documentation 
+
+Fermion Collider 
+Overview and quickstart 
+CLI reference and modes 
+Built-in tools, Python & MCP 
+131K context & Fermion-KV 
+
+Getting started 
+Install and quickstart 
+Models and downloads 
+Choose a backend 
+
+Speech 
+Transcribe and dictate 
+Streaming API 
+Speech models 
+
+Guides 
+Chat and generate 
+OpenAI-compatible server 
+Tool calling 
+Speculative decoding 
+Inspect and benchmark 
+Other integrations 
+
+Reference 
+CLI reference 
+Server API reference 
+Environment variables 
+Model reference 
+Runtime changelog 
+
+Integrity and support 
+Artifact integrity 
+Determinism and identity 
+Platform notes 
+FAQ 
+
+Updates All product releases 
+
+Documentation home 
+
+Fermion Collider 
+Overview and quickstart 
+CLI reference and modes 
+Built-in tools, Python & MCP 
+131K context & Fermion-KV 
+
+Getting started 
+Install and quickstart 
+Models and downloads 
+Choose a backend 
+
+Speech 
+Transcribe and dictate 
+Streaming API 
+Speech models 
+
+Guides 
+Chat and generate 
+OpenAI-compatible server 
+Tool calling 
+Speculative decoding 
+Inspect and benchmark 
+Other integrations 
+
+Reference 
+CLI reference 
+Server API reference 
+Environment variables 
+Model reference 
+Runtime changelog 
+
+Integrity and support 
+Artifact integrity 
+Determinism and identity 
+Platform notes 
+FAQ 
+
+Updates All product releases 
+
+Docs / Fermion Collider Copy page 
+Long context (131K), Fermion-KV, and troubleshooting 
+Configure --kv auto, compact, and fp16 across 32K to 131K contexts, inspect unified RAM budgets on 16 GB laptops, tune effort and drafting, and resolve common issues. 
+
+How --kv auto | compact | fp16 works 
+
+At 131,072 tokens, uncompressed FP16 KV caches alone exhaust a 16 GB laptop on almost every 24B to 30B model. Fermion-KV ships built into Neutrino-2's runtime and is controlled cleanly through Collider's 
+--kv and 
+--ctx flags. It ships as a compiled binary today, with the standalone open-source release following shortly. 
+Fermion-KV runs on Apple silicon. On NVIDIA GPUs the KV cache is BF16 and 
+--kv changes nothing; 
+--ctx still sets the context window. The memory and speed figures on this page are for Apple silicon. 
+
+Flag Display Label Resolution Rule When to Use 
+
+--kv auto Balanced / Compact Uses Fermion-KV (Balanced) below 98,304 tokens (32K, 65K) and automatically switches to Fermion-KV (Compact) at >= 98,304 tokens (131K). Recommended default for everyday workspace tasks and full-repo audits. 
+
+--kv compact Fermion-KV (Compact) Forces Compact KV compression at any context length. Maximum free RAM when running Docker, Xcode, or heavy test suites alongside Collider. 
+
+--kv fp16 FP16 (Standard) Standard uncompressed FP16 KV cache. Direct A/B baselines or systems with abundant GPU/unified RAM. 
+
+Selecting KV mode and context window Copy 
+
+# Default: Fermion-KV (Balanced) at 32K or 65K
+collider --kv auto --ctx 32k
+collider --kv auto --ctx 65k
+
+# Auto-switches to Fermion-KV (Compact) at 131K (6.3 GB RAM)
+collider --kv auto --ctx 131k
+
+# Force Compact at any context, or FP16 for baselines
+collider --kv compact --ctx 65k
+collider --kv fp16 --ctx 32k 
+
+Note Accepted --ctx values 
+
+--ctx accepts named shorthands ( 
+8k , 
+16k , 
+32k , 
+64k , 
+65k , 
+128k , 
+131k ) or any integer token count 
+>= 512 . Note that 
+--kv and 
+--ctx apply when Collider auto-starts 
+fermion serve ; if a server is already running, pass them directly to 
+fermion serve neutrino-2 --kv ... --ctx ... . 
+
+131K memory footprint on a 16 GB laptop 
+
+All figures below are unified decimal GB measured live on a fanless 16 GB Apple M5 MacBook Air holding Neutrino-2 weights plus a full 131,072-token context window. At matched 65K context against FP16, Fermion-KV also runs 1.85x faster on prefill and 1.35x faster on decode . 
+
+Configuration (131K) KV Cache Ratio Total RAM 16 GB Headroom 
+Neutrino-2 + Fermion-KV (Compact) 0.85 GB 5.3x vs FP16 6.3 GB 9.7 GB free · 0 swapouts · 6/6 exact needles 
+Neutrino-2 + Fermion-KV (Balanced) 1.01 GB 4.4x vs FP16 6.5 GB 9.5 GB free · 0 swapouts · 6/6 exact needles 
+Neutrino-2 + Standard FP16 KV 4.48 GB 1.0x 9.9 GB 6.1 GB remaining · high pressure with IDE open 
+Typical 26B to 30B Q4/sub-2-bit + FP16 KV 4.5 to 18.3 GB 1.0x 14.7 to 24.0 GB OOM at 131K on 16 GB unified memory 
+
+Tuning effort and speculative decoding 
+
+Pair the right reasoning effort and context budget with your current engineering task: 
+
+Workflow Recommended Command Why it works 
+Fast single-file edits & shell help 
+collider --effort none Zero thinking tokens emitted; the 131 MB speculative decoding head sustains 102.1 tok/s (bursts to 150 tok/s) and 80.5 tok/s on math. 
+Everyday feature work & test debugging 
+collider Defaults ( 
+--effort medium , 
+--kv auto , 
+--max-tokens 16384 , effort-scaled 
+4,096 thinking budget) give fast, crisp reasoning and warm KV prefix caching. 
+Full-repository security or architecture audit 
+collider 
+--kv auto 
+--ctx 131k 
+--effort xhigh Auto-selects Fermion-KV (Compact) for 6.3 GB total RAM and maximum thinking budget; the speculative head steps aside above 32,768 tokens to maximize RAM headroom. 
+Minimum memory / baseline benchmarking 
+collider 
+--kv compact 
+--no-spec Disables the 131 MB draft head explicitly and runs compact KV cache from token 1. 
+
+Tip Switch effort live without losing context 
+You do not need to restart Collider to toggle between fast and deep turns. Type 
+/effort none for quick file renames, then 
+/effort high or 
+/effort xhigh before asking for a subtle concurrency fix in the same conversation. 
+
+Troubleshooting 
+
+fermion CLI was not found on PATH 
+Collider auto-spawns 
+fermion serve neutrino-2 only if the 
+fermion executable is reachable on your shell 
+PATH . Upgrade or install the runtime in the active virtual environment with 
+pip install -U fermion-research , then verify with 
+fermion doctor and 
+collider doctor . Port 8000 is open, but did not answer /health or /v1/models 
+Another local service (such as a dev web server) is already bound to port 8000. Start Neutrino-2 on another port and point Collider to it: 
+fermion serve neutrino-2 --port 8010 followed by 
+collider --base-url http://127.0.0.1:8010/v1 . How do I connect Collider to a remote or custom OpenAI server? 
+Pass 
+--base-url https://your-host/v1 --model your-model --no-autostart (and 
+--api-key or 
+COLLIDER_API_KEY if required). Collider never tries to auto-spawn 
+fermion serve for non-loopback hosts. My --kv or --ctx flag did not change an already-running server 
+When a local server is already listening on 
+127.0.0.1:8000 , Collider reuses it immediately without restarting it. Run 
+collider status to inspect the active KV mode and context size, or restart 
+fermion serve neutrino-2 --kv compact --ctx 131k explicitly. How do I check RAM usage or clear a long conversation? 
+Run 
+/status inside the REPL (or 
+collider status in another tab) to read live physical memory footprint and KV cache mode. Run 
+/clear to wipe conversation history and call 
+POST /api/reset on the server. Neutrino-2 says there is not enough GPU memory on NVIDIA 
+If a Neutrino-2 server already holds the GPU, the message names its address and pid. Use that server with 
+collider --base-url http://127.0.0.1:8000/v1 , or stop it first. Long prompts need more GPU memory: on a 24 GB L4 at 
+--ctx 131k , a 129K-token prompt runs, and a prompt that does not fit gets a clean 413 error. Where can I read more about Neutrino-2 benchmarks and enterprise deployment? 
+See the Neutrino-2 model specification , the Neutrino-2 technical report , or Deploy with Fermion for custom post-trained enterprise agents and proprietary internal kernels. Previous Built-in tools, Python & MCP Next Install and quickstart 
+
+On this page 
+How --kv auto | compact | fp16 works 
+131K memory footprint on a 16 GB laptop 
+Tuning effort and speculative decoding 
+Troubleshooting

@@ -113,8 +113,8 @@ class RepoTests(TempCase):
         for args in (["init", "-q"], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "bound tightened"]):
             subprocess.run(["git", "-C", str(repo), *args], check=True, env=env, timeout=30)
         commits, unpushed, total = sync.collect_commits(projects, time.time() - 3600)
-        equal((total, unpushed["math0"], commits["math0"][0].endswith("bound tightened")), (1, 1, True))
-        equal({label for label, count in unpushed.items() if count is None}, labels - {"math0"})
+        equal((total, unpushed["math0"], commits["math0"][0].endswith("bound tightened")), (1, {"head": 1, "branches": {}, "gone": 0}, True))
+        equal({label for label, row in unpushed.items() if row is None}, labels - {"math0"})
         equal([label for label, rows in commits.items() if rows], ["math0"])
         equal(sync.collect_dirty(projects), {**dict.fromkeys(labels), "math0": 0})  # Clean is 0, a missing checkout None.
         (repo / "new dir").mkdir()
@@ -123,6 +123,89 @@ class RepoTests(TempCase):
         equal(sync.collect_dirty(projects)["math0"], 2)
         manifest = sync.build_manifest(self.exp, self.root / "brain", projects, "2026-12-24T00:00:00Z", ("2026-12-24T00:00:00Z", 0.0, "override"), 0, True)
         equal((manifest["dirty_files"]["math0"], manifest["dirty_files"]["weft"], manifest["counts"]["dirty_files"]), (2, None, 2))
+
+
+class UnpushedTests(TempCase):
+    """HEAD and the other local branches are counted apart: a pushed HEAD is 0 however many old branches remain."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.projects = self.root / "projects"
+        self.repo = self.projects / "math0"
+        self.git("init", "-q", "--bare", str(self.root / "origin.git"), cwd=self.root)
+        self.git("init", "-q", "-b", "main", str(self.repo), cwd=self.root)
+        self.git("remote", "add", "origin", str(self.root / "origin.git"))
+        self.commit("base")
+        self.git("push", "-q", "-u", "origin", "main")
+
+    def git(self, *args: str, cwd: Path | None = None) -> str:
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null"}
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], cwd=cwd or self.repo,
+                              check=True, env=env, timeout=30, capture_output=True, text=True).stdout.strip()
+
+    def commit(self, message: str) -> None:
+        self.git("commit", "-q", "--allow-empty", "-m", message)
+
+    def expect(self, head: int, branches: dict[str, int], gone: int) -> None:
+        equal(sync.collect_unpushed(self.repo), {"head": head, "branches": branches, "gone": gone})
+        equal(self.git("rev-list", "--count", "HEAD", "--not", "--remotes"), str(head))
+
+    def squash_merged_branch(self, name: str, commits: int) -> None:
+        self.git("checkout", "-q", "-b", name, "main")
+        self.git("push", "-q", "-u", "origin", name)
+        for n in range(commits):
+            self.commit(f"{name} {n}")
+        self.git("push", "-q", "origin", "--delete", name)
+        self.git("checkout", "-q", "main")
+
+    def test_old_branches_do_not_count_against_a_pushed_head(self) -> None:
+        self.expect(0, {}, 0)
+        self.squash_merged_branch("old-a", 2)
+        self.squash_merged_branch("feat/old-b", 1)
+        self.expect(0, {"feat/old-b": 1, "old-a": 2}, 3)
+        self.git("checkout", "-q", "-b", "live")
+        self.commit("not pushed")
+        self.git("checkout", "-q", "main")
+        self.expect(0, {"feat/old-b": 1, "live": 1, "old-a": 2}, 3)
+
+    def test_a_commit_is_counted_once(self) -> None:
+        self.commit("on main")
+        self.git("branch", "same-tip")
+        self.expect(1, {}, 0)
+        self.git("checkout", "-q", "-b", "ahead")
+        self.commit("only on ahead")
+        self.expect(2, {}, 0)
+        self.git("checkout", "-q", "main")
+        self.expect(1, {"ahead": 1}, 0)
+
+    def test_detached_head_and_stash(self) -> None:
+        self.git("checkout", "-q", "--detach")
+        self.commit("detached")
+        self.expect(1, {}, 0)
+        self.git("checkout", "-q", "main")
+        (self.repo / "f").write_text("x", encoding="utf-8")
+        self.git("add", "f")
+        self.git("stash")
+        self.expect(0, {}, 0)
+
+    def test_failures_are_unknown_not_zero(self) -> None:
+        equal(sync.collect_unpushed(self.root), None)
+        empty = self.root / "empty"
+        self.git("init", "-q", str(empty), cwd=self.root)
+        equal(sync.collect_unpushed(empty), None)
+
+    def test_manifest_and_receipt(self) -> None:
+        self.squash_merged_branch("old", 8)
+        since = ("2026-12-24T00:00:00Z", 0.0, "override")
+        manifest = sync.build_manifest(self.exp, self.root / "brain", self.projects, since[0], since, 0, True)
+        equal([manifest[key]["math0"] for key in ("head_unpushed", "local_branch_unpushed", "local_branch_unpushed_gone")], [0, 8, 8])
+        equal((manifest["unpushed_branches"], manifest["head_unpushed"]["weft"]), ({"math0": {"old": 8}}, None))
+        equal("unpushed_commits" in manifest, False)
+        ns = sync.argparse.Namespace(dry_run=True, skip_corpus=True, push=False, full_verify=False, no_net=True)
+        checks = dict.fromkeys(("epistemic", "crystal", "diagnose", "autopeel"), "ok")
+        out = sync.render_receipt(ns, since[0], manifest, "x", checks, "fresh", None, None, "x", "1s")
+        row = next(ln for ln in out.splitlines() if ln.startswith("github:"))
+        equal(row.endswith("head_unpushed=0 local_branch_unpushed=8(gone=8) unpushed_checkouts=0(0 commits)"), True)
 
 
 class WatermarkTests(TempCase):

@@ -66,7 +66,7 @@ DEFAULT_MODELS = {
     "claude": "claude-opus-5-6",
     "opencode": "opencode-go/glm-5.3",
     "vibe": "mistral-5-0-flash",
-    "devin": "fusion-gpt-6-2-astra-high-sidekick-swe-2-1-medium",
+    "devin": "swe-2-1",
     "codex": "gpt-6.3-astra",
 }
 CODEX_EFFORT_LEVELS = frozenset({"low", "medium", "high", "xhigh", "max", "ultra", "persistent"})
