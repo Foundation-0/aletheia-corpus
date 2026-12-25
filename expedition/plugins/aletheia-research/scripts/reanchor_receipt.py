@@ -147,17 +147,21 @@ def pi_inbox_line(exp: Path) -> str:
 
 def kaizen_delta_lines(exp: Path) -> list[str]:
     """Files changed since the last sync watermark, counted by the sync script's own scanner so the two always agree."""
+    savant_status = "savant_sweep: n/a"
     try:
         spec = importlib.util.spec_from_file_location("kaizen_mechanical_sync", PLUGIN_ROOT / "scripts" / "kaizen_mechanical_sync.py")
         kms = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(kms)
-        since_ts, since_epoch, _source = kms.resolve_since(exp, kms.load_watermark(exp), None)
+        watermark = kms.load_watermark(exp)
+        savant_status = kms.savant_sweep_status(watermark)
+        since_ts, since_epoch, _source = kms.resolve_since(exp, watermark, None)
         found, _checkouts, truncated = kms.scan_delta(exp, since_epoch)
         head = f"kaizen_delta: new_files={len(found)}{'+' if truncated else ''} since={since_ts}"
     except Exception as exc:  # a broken sync script must not take the whole re-anchor down
         head = f"kaizen_delta: n/a ({type(exc).__name__})"
     return [
         head,
+        savant_status,
         "kaizen_next: @coordinator reply to user first, then (never wait) kaizen_mechanical_sync.py & + "
         "fresh `kaizen-delta` on profiles/kaizen-ephemeral.md",
     ]

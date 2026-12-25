@@ -11044,3 +11044,82 @@ These are recorded prior verification receipts, not new Lean or Python runs. Fil
 - Receipt: `scratch/sprint_dec24/{CRYSTALSPINOR_KERNELS_PR_RECEIPT,NANBEIGE43_QUANT_PR_RECEIPT,CRYSTALSPINOR_WEFT_PR_RECEIPT}.md` (kernels, quant, weft).
 - SHA-256: `800e43c084907e4da12fb766d8edd35b4ad01b3638e3110d9050155f1cc5dc7a`, `44647a05486e1b01f05951bbc93929f29755c7274cdb67c26627305857d5ef70`, `a8a295699b73c2cbeff848c27bd87a1bd44b0aac4146321718aace6d79498195` (same order).
 - Verdict: [Moissanite-Labs/kernels#45](https://github.com/Moissanite-Labs/kernels/pull/45) (`cca0e2725a63`), `N1` CrystalSpinor-0 Triton `SL(2,C)` WY + Ewald kernels, `211.2K tok/s`, `79.69x`, `0` NaN, `0` OOR in the corrected row-scale regression (historical row scale `112 / 86,067,118,080` OOR). [Moissanite-Labs/quant#216](https://github.com/Moissanite-Labs/quant/pull/216) (`a71022e01166`), `N1` `Nanbeige/Nanbeige4.3-3B` fused Triton W4A16 DualLoop on RTX 3080, `27.57 tok/s` (`14.36x`), NVML peak `5.333 GiB`, steady decode `79.67 W` / `2.89 J/tok`, prefill + passkey `0.185 Wh`, 8K passkey `"729184"`, `6/6 PASS`. [Moissanite-Labs/weft#549](https://github.com/Moissanite-Labs/weft/pull/549) (`57978b93629d`), CrystalSpinor-1 `L6` parallel split-channel, **N1 Experimental — HOLD N2** pending `1,800` updates at `10%` minimum LR across `3/3` seeds and matched-FFN `L4`/`L2` ablation. `0 / 547.3B` OOR (`0 / 5.55T` cumulative), at `1024` bytes `2.9240 bpb` vs RoPE `3.8416`, `4x` T2 `+62.891 pp`, T3 `93.49%`. Recorded live CPU `max_future_grad_nz == 0`, `3x -I` identical stdout `41be147f2c84`, `6/6` mutants killed. Seed 303 showed truncated grokking. Comparisons bundle `4.125x` FFN expansion, `8x` `clock_exit` and learnable `ewald_qv_conv`. At `T=256`, L6 cost `+0.021 bpb` vs RoPE.
+
+## 2026-12-25 LPI-347 T⁰ sealing receipts
+
+SHA-256 digests below were recomputed from the archived file bytes. Test totals are the verified receipts' historical counts.
+
+### Stage 1A · EIM-1
+
+78 audited, retro oracle 24/24. Historical Lean/study checks remain recorded in the source receipt.
+
+- [STAGE1A_RECEIPT.md](../scratch/sprint_dec24/retro_eim1/STAGE1A_RECEIPT.md) `4f2402eac6119e5a5d17c2c047a365cb2d91d611bc3ef9118634c2498348868a`
+- [EIM1_RETRO_GAP_AUDIT.md](../scratch/sprint_dec24/retro_eim1/EIM1_RETRO_GAP_AUDIT.md) `17fd0c882ccdd4f419b699860deeceaeceee460c25bb804067532e187f1ddbf5`
+- [EIM1_FORMULAE_INVENTORY.json](../scratch/sprint_dec24/retro_eim1/EIM1_FORMULAE_INVENTORY.json) `d701b1a65c73d1bdd6240c6466ea0c4a3f0c4e7f640666facd7e5ab917e94bc5`
+- [retro_checks.py](../scratch/sprint_dec24/retro_eim1/retro_checks.py) `6e1f5cbdc7109e23a5d5db842c71dbcac405977eeef06ccc72602c8dadda3da6`
+- [retro_checks.out](../scratch/sprint_dec24/retro_eim1/retro_checks.out) `140141d50edaee5730c207e58199b80d267680350256a2bb34b038b02eed837a`
+
+### Stage 1B · EIM-1 Astra
+
+10 suites / 0 failures. Baseline, replays, optimization and warnings-as-errors stdout share the verified digest.
+
+- [STAGE1B_ASTRA_RECEIPT.md](../scratch/sprint_dec24/retro_eim1/STAGE1B_ASTRA_RECEIPT.md) `82d7ea1f79a92ac925682b26ae4ad63cddbe870fda06c16a51bda8d272d3cdef`
+- [ASTRA_STAGE1B_BEYOND_CORPUS.md](../scratch/sprint_dec24/retro_eim1/ASTRA_STAGE1B_BEYOND_CORPUS.md) `ebb662dca4c881f801ba9cc8b9bc9bc1e848ee2efd9a8b183674cc2961798eb1`
+- [verify_eim1_astra_stage1b.py](../scratch/sprint_dec24/retro_eim1/verify_eim1_astra_stage1b.py) `33ba0b9f8336bff48f8845f09e5ad570c43cac2d59a864d6b1da577b46c6daf2`
+- [verify_eim1_astra_stage1b.out](../scratch/sprint_dec24/retro_eim1/verify_eim1_astra_stage1b.out) `61ac080891017e3d0af14fea37a323e6ed9cdad6836245de8bb04a2eed3db5a9`
+
+### Stage 2A · Peer 12-24 Vision and Text
+
+74 mechanisms, 10 verified / 25 partial / 39 dropped or unextracted. Vision uses the high-resolution transcription.
+
+- [STAGE2A_TEXT_RECEIPT.md](../scratch/sprint_dec24/retro_peer1224/STAGE2A_TEXT_RECEIPT.md) `17b6dfc6c796d497eb388a8f3d06edc961bc0819326189f101931fbb4bc6c7bd`
+- [RAW_IMAGES_HIGHRES_FORENSIC_TRANSCRIPT.md](../scratch/sprint_dec24/retro_peer1224/RAW_IMAGES_HIGHRES_FORENSIC_TRANSCRIPT.md) `5ac42260dfaccf92bbfacd23dc5eab2c8410e307c78a9809a5174d0d58069802`
+- [PEER1224_RETRO_CORPUS_DIFF.md](../scratch/sprint_dec24/retro_peer1224/PEER1224_RETRO_CORPUS_DIFF.md) `066aa33ed169a58449ada21653244ca644491ca32f90985a84451855ee5670e5`
+- [PEER1224_MECHANISMS_INVENTORY.json](../scratch/sprint_dec24/retro_peer1224/PEER1224_MECHANISMS_INVENTORY.json) `a3989bc2cfc1e72e601500a6a6ea29146b2a50aedb01b5fd96b57206957f4cd2`
+
+### Stage 2B · Peer 12-24 Astra
+
+14 groups / 20,769 checks / 0 failures per run; five runs and identical stdout; live L6 excluded in the source receipt.
+
+- [STAGE2B_ASTRA_RECEIPT.md](../scratch/sprint_dec24/retro_peer1224/STAGE2B_ASTRA_RECEIPT.md) `b5194227c915484d137db8bdf63da1f19e0a397adce633a0302069a35e59cae2`
+- [ASTRA_STAGE2B_FRONTIER_SYNTHESIS.md](../scratch/sprint_dec24/retro_peer1224/ASTRA_STAGE2B_FRONTIER_SYNTHESIS.md) `952842cb9904fe249f7b7a774eeecf9fca634db9b7e1809cc0edf208a9c8faa3`
+- [verify_peer1224_astra_stage2b.py](../scratch/sprint_dec24/retro_peer1224/verify_peer1224_astra_stage2b.py) `d6ac998359759648b4cdce0c421f3909f26954c8874e35987a2475abba90ec25`
+- [verify_peer1224_astra_stage2b.out](../scratch/sprint_dec24/retro_peer1224/verify_peer1224_astra_stage2b.out) `2dac6a62debaba3130e2be97620b3f33b3d0ce7b58e28dcf09ec8aef873569fd`
+
+### SOP-26 · Lossless Gate
+
+121 silent drops detected in the full regression and 0 after explicit fixture accounting.
+
+- [SOP26_LOSSLESS_GATE_RECEIPT.md](../scratch/sprint_dec24/SOP26_LOSSLESS_GATE_RECEIPT.md) `47795770e2ec05a18421e07133424dbefae642ed909547f060fc457cc13f541e`
+
+### Savant · 4M retroactive sweep
+
+Completed at 2026-12-25T17:45:00Z. Original report and machine-readable inventory.
+
+- [SUBQ_SAVANT15_RETRO_SWEEP.md](../scratch/sprint_dec24/retro_subq_savant15/SUBQ_SAVANT15_RETRO_SWEEP.md) `c3cc60eaa166d6998b77f13b7194f9cff6ed1e1322aea509288a3241df816b31`
+- [LOST_VALUE_INVENTORY.json](../scratch/sprint_dec24/retro_subq_savant15/LOST_VALUE_INVENTORY.json) `ddbf0f7135207f84e031dd3923900e8f98989a6145f381cc69086359934793c0`
+
+## 2026-12-25 Dec 25 Wave Seal · Law-4 verified audit entries
+
+CPU-only, `0` GPU, `0` push, `0` PR created. Digests recomputed from archived receipt/oracle bytes.
+
+### AUDIT-DEC25-EIM1-BLOG (`LPI-344`, `Law-4 N1`, `Law-5 packaging`)
+- [BLOG_UPGRADE_RECEIPT.md](../scratch/sprint_dec24/retro_eim1/BLOG_UPGRADE_RECEIPT.md) `78a3173f4c4e347de06007767db2f28dd8ec31a25a594d8133f04d9795987ed7` · [`Foundation-0/math0#341`](https://github.com/Foundation-0/math0/pull/341) OPEN, `7c81241707d2928311dafc5b94d57cf371c1125f`.
+- `PUBLISHED_MATCHED=52 EXPLICITLY_ACCOUNTED=41 SILENTLY_DROPPED=0`; `apros` `0/0`; `36` blog tests, `14,151` figure checks, `57/57` JS parse. `Law-4`: corrected false second-dip example (`p=3/20`, stops at 4, 64 wins); PR 325 says 13 vs 15 theorems; Q2 all-denominator Lean still open.
+
+### AUDIT-DEC25-PAST-VALUE (`LPI-347`, `Law-4 N1`, `Law-5 why-peel`)
+- [PAST_VALUE_CLOSURE_RECEIPT.md](../scratch/sprint_dec24/past_value_closure/PAST_VALUE_CLOSURE_RECEIPT.md) `7814ef3f38a410de6e1bc5e1923a63519e9e28184f4f7f4e79172847ae2615ae` · [SLEEP_PAPER_AND_PEEL_RECEIPT.md](../scratch/sprint_dec24/past_value_closure/SLEEP_PAPER_AND_PEEL_RECEIPT.md) `f344759c95844bf4faee8c96925cc4c504a691e23a312dca667689f408cb05a8` · [`Moissanite-Labs/quant#217`](https://github.com/Moissanite-Labs/quant/pull/217) OPEN, `5676e7762f9e2b34e12df9ac837b49c8e641900f`.
+- `9` unique `sleep_paper/` files, `8/8 SHA256SUMS OK`, `12/12` selftests ×3, `apros` `0/0`; `riemannzeta.fun` `1821503/1864813` ACCEPTED/`kernel-verified` superseded by exact gap `+134105615752500/11211513195771260689` via T2 `.std 3 -> .mk1 1 2`; `14/14` portals `rag_available=True`, `K-11` PASS, `K-11b PASS (51/51)`.
+
+### AUDIT-DEC25-PORTAL-808 (`LPI-349`, `Law-4 N1`, `Law-5 Stage 1`)
+- [PORTAL_25580159_RECEIPT.md](../scratch/sprint_dec24/portal_zenodo_25580159/PORTAL_25580159_RECEIPT.md) `8b7875e8e8d83936504558ca57a991a36470d228835c462f16596144fcacaca6` · [WEAVER_808_BRAID_SYNTHESIS.md](../scratch/sprint_dec24/portal_zenodo_25580159/WEAVER_808_BRAID_SYNTHESIS.md) `003746f8654288e6876f97c57b6ce4e94055dc0100d73d2a39c1227deb4c9abc`.
+- [verify_zenodo_25580159_astra.py](../scratch/sprint_dec24/portal_zenodo_25580159/verify_zenodo_25580159_astra.py) `8cd5701c0fdf49bbe11f6e5fde9b8393c199200e84ff05807682eb183c1d0a37` / `.out` `be9cedf6043a92d62488c8e7b95fc8b88f424b6b80e1cad6409e06ddfbcd1b8a` · [ASTRA_25580159_TOMOGRAPHY_AND_CONVERGENCE.md](../scratch/sprint_dec24/portal_zenodo_25580159/ASTRA_25580159_TOMOGRAPHY_AND_CONVERGENCE.md) `51416f890139202c67eb892d24b39bc52a4f741194fbe5dc2299008a35d38000`.
+- `6.7923378519<=inf lambda_min(G_N)<6.7923378521`; `6.0511253608471<Delta_1<6.0511253608473`; `5,761,455` prime centers + `2,198` Gauss sums pass. `Law-4`: `756` audit rows / `51` empty / `6` unproved bridges / honest `0/6` Millennium proved; falsified `E.1(ii)` zero, NS equal-angle `Omega'=178>0`, TeX `797,1280,1767`.
+
+### AUDIT-DEC25-CRYSTALSPINOR-V2 (`LPI-345`, `Law-4 KILL peeled`, `Law-5 Stage 1`)
+- [CRYSTALSPINOR_V2_RECEIPT.md](../scratch/sprint_dec24/crystalspinor_v2_probe/CRYSTALSPINOR_V2_RECEIPT.md) `2750d99523bacf55b1bca7b58fb8526c86f8163b1c19ac605c5fbcef73cf4322` · [PEEL_B1_RECEIPT.md](../scratch/sprint_dec24/crystalspinor_v2_probe/PEEL_B1_RECEIPT.md) `29dcf9945a0bc9c776de7fc210a7dd281078fbd5db7e2043af993de8d31fbee9` · [verify_b1_peel_q.py](../scratch/sprint_dec24/crystalspinor_v2_probe/verify_b1_peel_q.py) `e98a50aa31e0939d1b6361df07469f33be3496834d5889bee34fd92634eb0224` · [STAGE1_VERDICT.json](../scratch/sprint_dec24/crystalspinor_v2_probe/STAGE1_VERDICT.json) `fa1c3207fda9c0e06b2c4cc413178fe46d5392043ea641c4c8e5b91fedb7a442`.
+- A3 PASS (`0` prefix leakage vs `1,536` W8A8 / `892` Q1.15); `fp_loss+BoundedLLG` PASS `3/3` seeds (Lyapunov `-1.14..-0.90`, recovery `97.3%-98.9%`); B1 KILL peeled `142/142` exact-ℚ -> `0.17σ` artifact, Gram split `g·s(1−s)ρ²` vs `g(1−s)(1−ρ²)`. `Law-4`: GO decoupled `A3+fp_loss+BoundedLLG` PR to `siliconcordat/weft`; `Q1.15` `0` active VJPs = missing STE.
+
+### AUDIT-DEC25-SILIQUANT-E1 (`LPI-345`, `Law-4 KILL -> N1`, `Law-5 HOLD`)
+- [E1_RIDGE_RECEIPT.md](../scratch/sprint_dec24/siliquant_e1_ridge_probe/E1_RIDGE_RECEIPT.md) `5158a8e7327af18240d0ea5ca6809f8905891c3528dc5a6eb42b9a5e4bb288c9` · [PEEL_E1_RECEIPT.md](../scratch/sprint_dec24/siliquant_e1_ridge_probe/PEEL_E1_RECEIPT.md) `b90e7aaea449855c07c011c07a3890f26e44cce7cd0f02f2d17632cf6781f8ba` · [verify_e1_peel_q.py](../scratch/sprint_dec24/siliquant_e1_ridge_probe/verify_e1_peel_q.py) `bab538ffef06b950b9f5a70f18ad6b92b8326e1f80f590637d291bba6fbb3cb8`.
+- Exact-ℚ stdout `126a85a93ee8d7fbccd90c6774c31edb6642ced5e9cd8a24ac11cf9f2d4d184f`: `17,273/17,273` `Fraction` checks for `a*=(B-C)/(A-C)`, `C=-E[SE]`; `2-term B/A` KILL `0/12` -> `10/12` wins vs legacy proxy; budget `38.252e-6` vs `15.085e-6`. `Law-4`: honest `HOLD` on `Moissanite-Labs/quant#217` pending Stein shrinkage; population transfer and downstream task loss unmeasured.

@@ -18,6 +18,7 @@ import fnmatch
 from fractions import Fraction
 import hashlib
 import json
+import fcntl
 import os
 from pathlib import Path
 import re
@@ -3896,9 +3897,15 @@ def run_scan(
     }
 
     if advance and watermark_file is not None:
-        next_watermark = {**_foreign_watermark_fields(watermark_file, next_watermark), **next_watermark}
-        wm_bytes = (json.dumps(next_watermark, indent=2, sort_keys=True) + "\n").encode("utf-8")
-        _atomic_write_bytes_nofollow(watermark_file, wm_bytes, label="watermark")
+        parent_fd = _open_parent_dir_nofollow(watermark_file.parent, "watermark", create_dirs=True)
+        try:
+            # Serialize the read/merge/write with mechanical sync and sweep marking.
+            fcntl.flock(parent_fd, fcntl.LOCK_EX)
+            next_watermark = {**_foreign_watermark_fields(watermark_file, next_watermark), **next_watermark}
+            wm_bytes = (json.dumps(next_watermark, indent=2, sort_keys=True) + "\n").encode("utf-8")
+            _atomic_write_bytes_nofollow(watermark_file, wm_bytes, label="watermark")
+        finally:
+            os.close(parent_fd)
 
     return {
         "schema": SCHEMA_SCAN,

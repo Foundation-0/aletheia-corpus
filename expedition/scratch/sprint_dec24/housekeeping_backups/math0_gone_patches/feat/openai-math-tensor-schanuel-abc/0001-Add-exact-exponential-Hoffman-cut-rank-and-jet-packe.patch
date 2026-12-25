@@ -1,0 +1,3846 @@
+From 306b407ffa05f583bb1910aa9dc69b709109688a Mon Sep 17 00:00:00 2001
+From: shahid arifuddin <shahid@askaconsult.com>
+Date: Sat, 12 Dec 2026 14:26:31 -0600
+Subject: [PATCH] Add exact exponential, Hoffman, cut-rank and jet-packet
+ engines with C11 cross-checks
+
+---
+ .github/workflows/dec12-engines.yml |  38 ++++
+ dec12_engines/README.md             |  54 +++++
+ dec12_engines/abc/README.md         | 142 +++++++++++++
+ dec12_engines/abc/abc_scan.c        |  92 ++++++++
+ dec12_engines/abc/explicit.py       |  97 +++++++++
+ dec12_engines/abc/jet_lines.c       | 105 ++++++++++
+ dec12_engines/abc/jets.py           | 173 ++++++++++++++++
+ dec12_engines/abc/test.py           | 144 +++++++++++++
+ dec12_engines/mzv/README.md         |  70 +++++++
+ dec12_engines/mzv/hoffman.c         | 173 ++++++++++++++++
+ dec12_engines/mzv/mzv.py            | 191 +++++++++++++++++
+ dec12_engines/mzv/test.py           | 127 ++++++++++++
+ dec12_engines/real/README.md        | 149 +++++++++++++
+ dec12_engines/real/algebra.py       | 230 ++++++++++++++++++++
+ dec12_engines/real/intervals.py     | 126 +++++++++++
+ dec12_engines/real/realbox.c        | 270 ++++++++++++++++++++++++
+ dec12_engines/real/solve.py         | 172 +++++++++++++++
+ dec12_engines/real/test.py          | 150 ++++++++++++++
+ dec12_engines/real/theory.py        | 311 ++++++++++++++++++++++++++++
+ dec12_engines/tensor/README.md      | 137 ++++++++++++
+ dec12_engines/tensor/coding.py      | 213 +++++++++++++++++++
+ dec12_engines/tensor/oracle.py      | 118 +++++++++++
+ dec12_engines/tensor/tensor.c       | 151 ++++++++++++++
+ dec12_engines/tensor/test.py        | 133 ++++++++++++
+ dec12_engines/verify.py             |  68 ++++++
+ 25 files changed, 3634 insertions(+)
+ create mode 100644 .github/workflows/dec12-engines.yml
+ create mode 100644 dec12_engines/README.md
+ create mode 100644 dec12_engines/abc/README.md
+ create mode 100644 dec12_engines/abc/abc_scan.c
+ create mode 100644 dec12_engines/abc/explicit.py
+ create mode 100644 dec12_engines/abc/jet_lines.c
+ create mode 100644 dec12_engines/abc/jets.py
+ create mode 100644 dec12_engines/abc/test.py
+ create mode 100644 dec12_engines/mzv/README.md
+ create mode 100644 dec12_engines/mzv/hoffman.c
+ create mode 100644 dec12_engines/mzv/mzv.py
+ create mode 100644 dec12_engines/mzv/test.py
+ create mode 100644 dec12_engines/real/README.md
+ create mode 100644 dec12_engines/real/algebra.py
+ create mode 100644 dec12_engines/real/intervals.py
+ create mode 100644 dec12_engines/real/realbox.c
+ create mode 100644 dec12_engines/real/solve.py
+ create mode 100644 dec12_engines/real/test.py
+ create mode 100644 dec12_engines/real/theory.py
+ create mode 100644 dec12_engines/tensor/README.md
+ create mode 100644 dec12_engines/tensor/coding.py
+ create mode 100644 dec12_engines/tensor/oracle.py
+ create mode 100644 dec12_engines/tensor/tensor.c
+ create mode 100644 dec12_engines/tensor/test.py
+ create mode 100644 dec12_engines/verify.py
+
+diff --git a/.github/workflows/dec12-engines.yml b/.github/workflows/dec12-engines.yml
+new file mode 100644
+index 0000000..9be2364
+--- /dev/null
++++ b/.github/workflows/dec12-engines.yml
+@@ -0,0 +1,38 @@
++name: Exponential, zeta, tensor and jet engines
++
++on:
++  pull_request:
++    paths:
++      - "dec12_engines/**"
++      - ".github/workflows/dec12-engines.yml"
++  push:
++    branches: [main]
++    paths:
++      - "dec12_engines/**"
++      - ".github/workflows/dec12-engines.yml"
++  workflow_dispatch:
++
++permissions:
++  contents: read
++
++jobs:
++  engines:
++    runs-on: ubuntu-latest
++    timeout-minutes: 10
++    env:
++      CUDA_VISIBLE_DEVICES: ""
++      WEIGHTS: "0"
++      PYTHONDONTWRITEBYTECODE: "1"
++    steps:
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
++        with:
++          persist-credentials: false
++      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
++        with:
++          python-version: "3.12"
++      - name: Install GMP development headers
++        run: sudo apt-get update && sudo apt-get install -y libgmp-dev
++      - name: Run isolated tests with optimized C11 and ASan/UBSan
++        run: python3 -I -B dec12_engines/verify.py
++      - name: Check for build artifacts
++        run: test -z "$(git status --porcelain --untracked-files=all)"
+diff --git a/dec12_engines/README.md b/dec12_engines/README.md
+new file mode 100644
+index 0000000..7b4e6a9
+--- /dev/null
++++ b/dec12_engines/README.md
+@@ -0,0 +1,54 @@
++# Constructive operators for exponential equations, zeta values, tensors and jets
++
++These CPU tools use the December 11, 2026 editions of four OpenAI preprints.
++Each directory records the source statements, input conventions and limits.
++The C11 and Python implementations share no numerical routines. They exchange
++plain text and check results against independent computations.
++
++| Task | Entry point | Output and scope |
++| --- | --- | --- |
++| [Real exponential field](real/) | `real/solve.py`, `real/theory.py`, `realbox` | Exact argument relations, interval isolation, exclusion, and an unbounded first-order fallback |
++| [Hoffman basis](mzv/) | `mzv/mzv.py`, `hoffman` | Rational coefficients for every admissible word through weight 12, increasing index convention |
++| [Rank and bit budgets](tensor/) | `tensor/oracle.py`, `tensor/coding.py`, `tensor` | Certified lower bounds and witnesses for shared-index cuts, plus empirical rate and error on synthetic matrices |
++| [Primitive sums and jet packets](abc/) | `abc/explicit.py`, `abc/jets.py`, `abc_scan`, `jet_lines` | Exact symbolic bound gaps, radical sweep, dual packet tests and bivariate fault correction |
++
++## Reproduce
++
++On Linux use Python 3.11 or later, a C11 compiler and GMP development headers
++(`libgmp-dev` on Debian). From the repository root run
++
++```sh
++export CUDA_VISIBLE_DEVICES='' WEIGHTS=0 PYTHONDONTWRITEBYTECODE=1
++python3 -I -B dec12_engines/verify.py
++```
++
++This builds in a temporary directory and runs every suite under `-I -B`,
++`-I -O -B` and `-I -B -W error`, both optimized and with ASan/UBSan.
++To keep the binaries for interactive use, run
++
++```sh
++export ENGINE_BIN="$(mktemp -d)"
++python3 -I -B dec12_engines/verify.py --build "$ENGINE_BIN"
++cd dec12_engines
++python3 -I -B real/solve.py '{"box":[[0,1]],"eq":["x0*e0-1"]}'
++python3 -I -B mzv/mzv.py 1 2 5
++python3 -I -B tensor/oracle.py 32 4 1/16 16
++python3 -I -B tensor/coding.py --budget 7200
++python3 -I -B abc/explicit.py 20000 --eps 1/2
++python3 -I -B abc/test.py
++```
++
++## Reading the experiments
++
++* The box solver can return `unknown`. Its optional first-order decision path
++  has no practical time bound. All 21 benchmark systems close on the fast path.
++* The zeta suite checks 2,048 normal forms and 4,079 relations. Largest
++  numerical residuals were $1.20\times10^{-47}$ and $6.38\times10^{-46}$.
++* For $r=32$, $q=4$, $\epsilon=1/16$, the shared-index lower bound is
++  attained at $b=0,4,8,12,16$ with ranks $32,16,11,8,7$. On the separate
++  dense synthetic sample, uniform quantization beats the tested wrap codec
++  at seven bits. No trained parameters are used.
++* The sweep through $c=20{,}000$ has 204 hits among 60,795,198 primitive
++  sums. Larger historical examples are factored separately. At two faulty
++  points per seven on each line, jets recover 21/21 patterns versus 0/21
++  for Reed–Solomon and 1/21 for Lagrange. Each jet costs three scalars.
+diff --git a/dec12_engines/abc/README.md b/dec12_engines/abc/README.md
+new file mode 100644
+index 0000000..da3014f
+--- /dev/null
++++ b/dec12_engines/abc/README.md
+@@ -0,0 +1,142 @@
++# Primitive sums and corrupted polynomial probes
++
++From this directory, with the two C executables in `ENGINE_BIN`, run
++
++```sh
++"$ENGINE_BIN/abc_scan" 20000
++python3 -I -B explicit.py 20000 --eps 1/2
++python3 -I -B test.py
++```
++
++## Effective bound and finite sweep
++
++[OpenAI, *The abc conjecture*, December 11 edition](https://github.com/openai/math/blob/main/preprints/The-abc-conjecture-December-11-2026/build/main.tex#L124-L137)
++defines $\operatorname{tow}_0(t)=t$ and $\operatorname{tow}_{j+1}(t)=2^{\operatorname{tow}_j(t)}$.
++The statement reads
++
++```tex
++\begin{mainthm}[Effective $abc$]\label{thm:abc}
++Let $\eps>0$ be real and put $N=1+\lceil 1/\eps\rceil$.
++For all coprime positive integers $a,b,c$ with $a+b=c$,
++\begin{equation}\label{eq:explicit}
++ c\le\max\big\{\tow_6(10^{15}N),\,\rad(abc)^{1+\eps}\big\}.
++\end{equation}
++In particular $c\le K_\eps\rad(abc)^{1+\eps}$ with
++$K_\eps=\tow_6(10^{15}N)$. For rational $\eps>0$ the least
++possible $K_\eps$ is computable.
++\end{mainthm}
++```
++
++The three-term statement has no four-term exception clause. For rational
++$\epsilon=u/v$, the paper's “The least multiplier” paragraph uses the cutoff
++
++```tex
++\[
++ B_\eps=\max\left\{
++   \tow_6\big(10^{15}(1+\lceil 2/\eps\rceil)\big),\,
++   2^{\lceil 2+\eps\rceil}\right\}.
++\]
++```
++
++We leave towers symbolic. `abc_scan` sweeps $1\le a\le b$, $a+b=c$ up to
++the inclusive limit (2 through 1,000,000). A radical sieve supplies the distinct
++primes of each $c$. Marking their multiples excludes the non-coprime $a$.
++For surviving pairs, the integer $R=\operatorname{rad}(a)\operatorname{rad}(b)\operatorname{rad}(c)$
++fits in 64 bits. Only hits with $R<c$ need logarithms. Output starts with
++`scan limit primitive_count hit_count CPU_seconds triples_per_second`, followed
++by up to five `top a b c R quality` lines ranked in binary64. `--hits` prepends
++every hit. Time includes sieving and the optional hit output.
++
++For the finite maximum, `explicit.py` compares $c^v/R^{u+v}$ exactly on those
++hits and $(1,1,2)$. Every non-hit has multiplier at most $c^{-\epsilon}\le 2^{-\epsilon}$.
++A local optimized run through 20,000 took 0.084535 CPU seconds for 60,795,198
++primitive sums (719,171,917/s), including 204 hits. The top quality was
++1.5678872644 at $(1,4374,4375)$. With $\epsilon=1/2$, the largest **squared**
++multiplier in this sweep was $3125/1512$. This is a lower bound on the
++global squared optimum.
++
++The script separately factors [Nitaj's Table I, rows 1, 2, 4 and 9](https://nitaj.users.lmno.cnrs.fr/abc.html),
++including the examples of Reyssat, de Weger, Browkin and Brzezinski, and Nitaj.
++For Reyssat's $(2,6436341,6436343)$, $R=15042$ and $q=1.6299116841$.
++At the same increment, $K=\operatorname{tow}_6(3\cdot 10^{15})$. The explicit
++threshold exceeds this $c$ by a factor $K/6436343$. The exact squared ratio
++of the published multiplier to the one required by this triple is
++$K^2\cdot279726264/3404825447$. Even the quality ceiling divided by observed
++quality is $\operatorname{tow}_5(3\cdot10^{15})/\log_2(6436343)$.
++
++## Dual packets
++
++[Section `sec:decoder`](https://github.com/openai/math/blob/main/preprints/The-abc-conjecture-December-11-2026/build/main.tex#L2455-L2603)
++uses the following tests, robust decoding identities (`decoder:robust`) and pairing.
++
++```tex
++\[
++ \pi:V\longrightarrow\F_p^b,\qquad
++ \pi(v)=(\langle v,M\rangle)_{M\ \text{of small weight}\ \le aqP}.
++\]
++\begin{align*}
++ \mathcal D_m(v\otimes(S_{i,1}-S_{i,\ell})x)&=0
++   &&(v\in\mathcal G_{i,m},\ \text{all }i,\ell),\\
++ \mathcal D_m(v\otimes S_{i_*,1}x)&=\pi^{\otimes n}(v)\otimes x
++   &&(v\in\mathcal G_{i_*,m}).
++\end{align*}
++\[
++ \bigl(\mathcal D_m(v\otimes u)\bigr)_M
++       =\langle v,MF'\rangle u,\qquad u\in\F_p^r .
++\]
++```
++
++The hypothesis on $v$ permits arbitrary factors at up to $\beta n$ positions,
++with the other factors in the prescribed jet packets. At the target, the output
++**retains** the arbitrary factors' projected coordinates. A perturbation in
++$\ker\pi$ vanishes. A change in those coordinates can change the output.
++
++`jets.section` and `jets.dual_decode` implement a small rational model of this
++pairing. Each functional on polynomials through degree four is stored as five
++moments. Its projection takes the first two. At centre $g$, lift $(a,b)$ by
++$a\,\mathrm{ev}_g+(b-ga)\,\partial_g$. For three masked coordinates set
++$h_j=1-3(T_j-m_j)^2+2(T_j-m_j)^3$ and
++$F'=h_1h_2+h_1h_3+h_2h_3-2h_1h_2h_3$.
++The flat values of $h_j$ at $m_j,m_j+1$ are 1 and 0. The eight squarefree
++tests recover the projected tensor at the first label and give zero at the
++second, even with one arbitrary factor. The test covers 120 basis products.
++This model uses a scalar selector in place of the full Witt-vector and
++matrix construction.
++
++## Bivariate multiplicity probing
++
++For actual correction of unknown packet errors, the separate experiment
++uses the line restrictions of [Kopparty, Saraf and Yekhanin](https://sites.math.rutgers.edu/~ss1984/highratelocal.pdf).
++Here the five directions and seven nodes are fixed over the rationals.
++`jets.encode` takes coefficients keyed by $(i,j)$ of total degree at most
++four. At $(t,mt)$ the packet $(f,f_x,f_y)$ supplies the value and derivative
++$f_x+m f_y$ along the line. The coefficient of $t^d$ on a decoded line is
++a polynomial of degree at most $d$ in $m$. Interpolating it recovers the
++coefficients of every monomial of total degree $d$.
++
++`jets.decode` solves the confluent Welch–Berlekamp system over fractions,
++divides by the error locator and checks the packet disagreement count.
++`jets.decode_binary` uses the independent C11 Newton/Hermite subset search,
++then interpolates in slope in binary64. The C program reads a slope followed
++by seven triples at $t=-3,-2,-1,1,2,3,4$. It emits three rows of five
++ascending coefficients or `reject`, for jets, Reed–Solomon and interpolation
++on the first five values. The absolute binary64 tolerance is $10^{-8}$.
++
++The sweep replaces all three entries at each indicated position. It tries
++every subset of that size, using the same positions on all five lines.
++Entries are recoveries of all 15 coefficients. Exact and binary64 counts agreed.
++
++| Bad positions per line | Order-two jets | Reed–Solomon | Plain Lagrange |
++|---:|---:|---:|---:|
++| 0 | 1/1 | 1/1 | 1/1 |
++| 1 | 7/7 | 7/7 | 2/7 |
++| 2 | 21/21 | 0/21 | 1/21 |
++| 3 | 0/35 | 0/35 | 0/35 |
++
++The comparison holds point count fixed. Jets transmit three scalars per
++point versus one for the other methods. The two-error radius applies per
++line. Beyond the radius, a decoder can reject or return a different polynomial.
++Maximum absolute coefficient error among successful binary64 runs was
++$8.116\cdot10^{-13}$. With constant term $2^{60}+1$, exact recovery still
++worked and binary64 lost the offset. For a probe with widely separated
++scales, normalize before sampling or retain rational packets.
+diff --git a/dec12_engines/abc/abc_scan.c b/dec12_engines/abc/abc_scan.c
+new file mode 100644
+index 0000000..74dfd3b
+--- /dev/null
++++ b/dec12_engines/abc/abc_scan.c
+@@ -0,0 +1,92 @@
++/* Primitive positive sums with a <= b. The cap keeps a*b*c <= 10^18. */
++#include <inttypes.h>
++#include <math.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++
++enum { MAX_C = 1000000, TOP = 5 };
++
++struct hit {
++    unsigned a, c;
++    uint64_t radical;
++    double quality;
++};
++
++static void report(const char *kind, struct hit h)
++{
++    printf("%s %u %u %u %" PRIu64 " %.14f\n",
++           kind, h.a, h.c - h.a, h.c, h.radical, h.quality);
++}
++
++int main(int argc, char **argv)
++{
++    char *end = NULL;
++    long cap = argc > 1 ? strtol(argv[1], &end, 10) : 0;
++    if (cap < 2 || cap > MAX_C || *end || argc > 3 ||
++        (argc == 3 && strcmp(argv[2], "--hits") != 0)) {
++        fprintf(stderr, "usage: abc_scan MAX_C [--hits]  (2..%d)\n", MAX_C);
++        return 2;
++    }
++    const unsigned limit = (unsigned)cap;
++    unsigned *rad = malloc((limit + 1) * sizeof(*rad));
++    unsigned *prime = calloc(limit + 1, sizeof(*prime));
++    unsigned *skip = calloc(limit / 2 + 1, sizeof(*skip));
++    if (!rad || !prime || !skip) {
++        free(skip);
++        free(prime);
++        free(rad);
++        return 1;
++    }
++
++    clock_t start = clock();
++    for (unsigned i = 1; i <= limit; i++)
++        rad[i] = 1;
++    for (unsigned p = 2; p <= limit; p++) {
++        if (prime[p])
++            continue;
++        for (unsigned i = p; i <= limit; i += p) {
++            prime[i] = p;
++            rad[i] *= p;
++        }
++    }
++
++    struct hit top[TOP] = {0};
++    uint64_t triples = 0, hits = 0;
++    for (unsigned c = 2; c <= limit; c++) {
++        /* Stamp multiples of each distinct prime dividing c. */
++        for (unsigned r = rad[c]; r > 1; r /= prime[r])
++            for (unsigned i = prime[r]; i <= c / 2; i += prime[r])
++                skip[i] = c;
++        for (unsigned a = 1; a <= c / 2; a++) {
++            if (skip[a] == c)
++                continue;
++            triples++;
++            uint64_t radical = (uint64_t)rad[a] * rad[c-a] * rad[c];
++            if (radical >= c)
++                continue;
++            hits++;
++            struct hit h = {a, c, radical, log(c) / log((double)radical)};
++            if (argc == 3)
++                report("hit", h);
++            for (int i = 0; i < TOP; i++) {
++                if (h.quality > top[i].quality) {
++                    struct hit tmp = top[i];
++                    top[i] = h;
++                    h = tmp;
++                }
++            }
++        }
++    }
++
++    double seconds = (double)(clock() - start) / CLOCKS_PER_SEC;
++    printf("scan %u %" PRIu64 " %" PRIu64 " %.9f %.0f\n",
++           limit, triples, hits, seconds, seconds > 0 ? triples / seconds : 0.);
++    for (int i = 0; i < TOP && top[i].c; i++)
++        report("top", top[i]);
++    free(skip);
++    free(prime);
++    free(rad);
++    return 0;
++}
+diff --git a/dec12_engines/abc/explicit.py b/dec12_engines/abc/explicit.py
+new file mode 100644
+index 0000000..0aec068
+--- /dev/null
++++ b/dec12_engines/abc/explicit.py
+@@ -0,0 +1,97 @@
++"""Effective abc diagnostics for swept triples and independent historical hits."""
++
++import argparse
++import math
++import os
++from fractions import Fraction
++from pathlib import Path
++from subprocess import check_output
++
++# Nitaj, Table I, rows 1, 2, 4, 9. The factorizations here specify inputs only.
++RECORDS = {
++    "Reyssat": (2, 3**10 * 109, 23**5),
++    "de Weger": (11**2, 3**2 * 5**6 * 7**3, 2**21 * 23),
++    "Browkin, Brzezinski, Nitaj": (283, 5**11 * 13**2, 2**8 * 3**8 * 17**3),
++    "Nitaj": (13 * 19**6, 2**30 * 5, 3**13 * 11**2 * 31),
++}
++
++
++def radical(n):
++    if n < 1:
++        raise ValueError("positive integer required")
++    r, p = 1, 2
++    while p * p <= n:
++        if n % p == 0:
++            r *= p
++            while n % p == 0:
++                n //= p
++        p = 3 if p == 2 else p + 2
++    return r * n
++
++
++def threshold(eps):
++    """Return the input to tow_6, preserving the exact ceiling."""
++    eps = Fraction(eps)
++    if eps <= 0:
++        raise ValueError("epsilon must be positive")
++    return 10**15 * (1 + math.ceil(1 / eps))
++
++
++def multiplier_power(triple, eps):
++    """Exact v-th power of c / rad(abc)^(1+u/v)."""
++    a, b, c = triple
++    if min(a, b) < 1 or a + b != c or math.gcd(a, b) != 1:
++        raise ValueError("expected a primitive positive sum")
++    eps = Fraction(eps)
++    if eps <= 0:
++        raise ValueError("epsilon must be positive")
++    r = math.prod(map(radical, triple))
++    v = eps.denominator
++    return Fraction(c**v, r ** (eps.numerator + v))
++
++
++def scan(limit):
++    executable = Path(os.environ["ENGINE_BIN"]) / "abc_scan"
++    lines = check_output([executable.resolve(), str(limit), "--hits"], text=True)
++    hits, best = [], []
++    for line in lines.splitlines():
++        kind, *values = line.split()
++        if kind == "scan":
++            print(line)
++        else:
++            if kind == "top":
++                best.append(line)
++            elif kind == "hit":
++                hits.append(tuple(map(int, values[:3])))
++    for line in best:
++        print(line)
++    return hits
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("limit", type=int, nargs="?", default=20_000)
++    parser.add_argument("--eps", type=Fraction, default=Fraction(1, 2))
++    args = parser.parse_args()
++    eps = args.eps
++    if eps <= 0 or max(eps.denominator, eps.numerator) > 256:
++        parser.error("use positive epsilon with numerator and denominator at most 256")
++    if not 2 <= args.limit <= 1_000_000:
++        parser.error("use a limit between 2 and 1000000")
++    hits = scan(args.limit)
++    # Every non-hit gives c/R^(1+eps) <= c^(-eps) <= 2^(-eps).
++    value, triple = max((multiplier_power(t, eps), t) for t in [(1, 1, 2), *hits])
++    v = eps.denominator
++    print(f"eps={eps} K=tow_6({threshold(eps)}) sweep_max^{v}={value} at {triple}")
++    for name, triple in RECORDS.items():
++        value = multiplier_power(triple, eps)
++        r = math.prod(map(radical, triple))
++        c = triple[2]
++        print(
++            f"{name} {triple} R={r} q={math.log(c) / math.log(r):.10f} "
++            f"threshold/c=K/{c} (K/observed)^{v}=K^{v} * {1 / value}"
++        )
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/dec12_engines/abc/jet_lines.c b/dec12_engines/abc/jet_lines.c
+new file mode 100644
+index 0000000..805470e
+--- /dev/null
++++ b/dec12_engines/abc/jet_lines.c
+@@ -0,0 +1,105 @@
++/* Binary64 decoder for line restrictions. Try small clean subsets, construct
++   Newton/Hermite polynomials and check consensus over all packets. */
++#include <math.h>
++#include <stdbool.h>
++#include <stdio.h>
++
++enum { N = 7, D = 4 };
++static const int nodes[N] = {-3, -2, -1, 1, 2, 3, 4};
++static const double tolerance = 1e-8;
++
++struct packet {
++    double value, derivative;
++};
++
++static bool interpolate(const struct packet *samples, unsigned mask, int order, double *p)
++{
++    int x[D+2], size = 0;
++    double differences[D+2], derivatives[D+2];
++    for (int i = 0; i < N; i++) {
++        if (!(mask & (1u << i)))
++            continue;
++        for (int j = 0; j < order; j++) {
++            if (size == D+2)
++                return false;
++            x[size] = nodes[i];
++            differences[size] = samples[i].value;
++            derivatives[size] = samples[i].derivative;
++            size++;
++        }
++    }
++    if (size != (D / order + 1) * order)
++        return false;
++    for (int level = 1; level < size; level++) {
++        for (int i = size-1; i >= level; i--) {
++            int delta = x[i] - x[i-level];
++            differences[i] = delta ? (differences[i]-differences[i-1])/delta
++                                   : derivatives[i];
++        }
++    }
++    /* Convert Newton basis to ascending powers by nested multiplication. */
++    for (int j = 0; j < D+2; j++)
++        p[j] = 0;
++    for (int i = size-1; i >= 0; i--) {
++        for (int j = size-1-i; j > 0; j--)
++            p[j] = p[j-1] - x[i]*p[j];
++        p[0] = differences[i] - x[i]*p[0];
++    }
++    for (int j = 0; j < size; j++)
++        if (!isfinite(p[j]))
++            return false;
++    return fabs(p[D+1]) <= tolerance;
++}
++
++static bool agrees(const struct packet *samples, int order, const double *p)
++{
++    int bad = 0;
++    for (int i = 0; i < N; i++) {
++        double y = p[D], dy = 0;
++        for (int j = D-1; j >= 0; j--) {
++            dy = dy*nodes[i] + y;
++            y = y*nodes[i] + p[j];
++        }
++        if (!isfinite(y) || fabs(y - samples[i].value) > tolerance ||
++            (order == 2 && (!isfinite(dy) || fabs(dy - samples[i].derivative) > tolerance)))
++            bad++;
++    }
++    return bad <= (N - D/order - 1)/2;
++}
++
++static void decode(const struct packet *samples, int order, bool consensus)
++{
++    double p[D+2];
++    unsigned first = (1u << (D/order + 1)) - 1;
++    for (unsigned mask = first; mask < (1u << N); mask++) {
++        if (interpolate(samples, mask, order, p) &&
++            (!consensus || agrees(samples, order, p))) {
++            for (int j = 0; j <= D; j++)
++                printf("%.17g%c", p[j], j == D ? '\n' : ' ');
++            return;
++        }
++        if (!consensus)
++            break;
++    }
++    puts("reject");
++}
++
++int main(void)
++{
++    double slope;
++    int rc;
++    while ((rc = scanf("%lf", &slope)) == 1) {
++        struct packet samples[N];
++        for (int i = 0; i < N; i++) {
++            double y, dx, dy;
++            if (scanf("%lf%lf%lf", &y, &dx, &dy) != 3 ||
++                !isfinite(y) || !isfinite(dx + slope*dy))
++                return 2;
++            samples[i] = (struct packet){y, dx + slope*dy};
++        }
++        decode(samples, 2, true);
++        decode(samples, 1, true);
++        decode(samples, 1, false);
++    }
++    return rc == EOF && !ferror(stdin) ? 0 : 2;
++}
+diff --git a/dec12_engines/abc/jets.py b/dec12_engines/abc/jets.py
+new file mode 100644
+index 0000000..e9cfd92
+--- /dev/null
++++ b/dec12_engines/abc/jets.py
+@@ -0,0 +1,173 @@
++"""Exact bivariate order-two multiplicity probing and a small dual packet model."""
++
++from fractions import Fraction as Q
++from itertools import product
++from subprocess import check_output
++
++DEGREE = 4
++SLOPES = (-2, -1, 0, 1, 2)
++NODES = (-3, -2, -1, 1, 2, 3, 4)
++METHODS = ("jets", "rs", "lagrange")
++
++
++def probe(poly, x, y):
++    """The three coefficients of total order < 2 in F(x+u,y+v)."""
++    value = dx = dy = Q(0)
++    for (a, b), coefficient in poly.items():
++        if a < 0 or b < 0 or a + b > DEGREE:
++            raise ValueError("the probe expects a bivariate polynomial of degree <= 4")
++        coefficient = Q(coefficient)
++        value += coefficient * x**a * y**b
++        if a:
++            dx += coefficient * a * x ** (a - 1) * y**b
++        if b:
++            dy += coefficient * b * x**a * y ** (b - 1)
++    return value, dx, dy
++
++
++def encode(poly):
++    """Take packets along five lines through the origin, omitting the origin."""
++    return {m: [probe(poly, t, m * t) for t in NODES] for m in SLOPES}
++
++
++def solve(rows, n, scalar=Q):
++    """Consistent rectangular system, exact by default. Set free variables to zero."""
++    a = [list(map(scalar, row)) for row in rows]
++    pivots = []
++    for col in range(n):
++        i = len(pivots)
++        pivot = next((j for j in range(i, len(a)) if a[j][col]), None)
++        if pivot is None:
++            continue
++        a[i], a[pivot] = a[pivot], a[i]
++        leading = a[i][col]
++        a[i][col:] = [v / leading for v in a[i][col:]]
++        for row in a[i + 1 :]:
++            factor = row[col]
++            if factor:
++                row[col:] = [v - factor * r for v, r in zip(row[col:], a[i][col:])]
++        pivots.append(col)
++    if any(row[n] for row in a[len(pivots) :]):
++        return None
++    result = [scalar(0)] * n
++    for i in reversed(range(len(pivots))):
++        j = pivots[i]
++        result[j] = a[i][n] - sum(a[i][k] * result[k] for k in range(j + 1, n))
++    return result
++
++
++def line_decode(samples, method):
++    """Confluent Welch–Berlekamp on projected (value, derivative) pairs."""
++    if len(samples) != len(NODES) or method not in METHODS:
++        raise ValueError("expected seven samples and one of jets, rs, lagrange")
++    if method == "lagrange":
++        return solve(
++            [[t**j for j in range(DEGREE + 1)] + [value] for t, (value, _) in zip(NODES, samples)][
++                : DEGREE + 1
++            ],
++            DEGREE + 1,
++        )
++
++    order = 2 if method == "jets" else 1
++    errors = (len(samples) - (DEGREE // order + 1)) // 2
++    k = errors * order
++    # N=E*f, E monic of degree k with order-fold roots at the bad nodes.
++    # N' = E'*f + E*f' supplies the second constraint in a jet packet.
++    rows = []
++    for t, (value, derivative) in zip(NODES, samples):
++        powers = [t**i for i in range(DEGREE + k + 1)]
++        rows.append(powers + [-value * x for x in powers[:k]] + [value * powers[k]])
++        if order == 2:
++            diffs = [0] + [i * powers[i - 1] for i in range(1, len(powers))]
++            rhs = [derivative * powers[i] + value * diffs[i] for i in range(k + 1)]
++            rows.append(diffs + [-x for x in rhs[:k]] + [rhs[k]])
++    solution = solve(rows, DEGREE + 2 * k + 1)
++    if solution is None:
++        return None
++    numerator = solution[:-k]
++    locator = solution[-k:] + [Q(1)]
++    quotient = [Q(0)] * (DEGREE + 1)
++    for j in reversed(range(DEGREE + 1)):
++        quotient[j] = numerator[j + k]
++        for i, e in enumerate(locator):
++            numerator[j + i] -= quotient[j] * e
++    if any(numerator):
++        return None
++    # Reject spurious solutions, including packets outside the assumed radius.
++    faults = 0
++    for t, (value, derivative) in zip(NODES, samples):
++        y = sum(a * t**j for j, a in enumerate(quotient))
++        dy = sum(j * quotient[j] * t ** (j - 1) for j in range(1, DEGREE + 1))
++        faults += y != value or (order == 2 and dy != derivative)
++    return quotient if faults <= errors else None
++
++
++def assemble(lines, tolerance=0):
++    """[t^d] F(t,m*t) is a polynomial of degree <= d in the slope m."""
++    if any(lines[m] is None for m in SLOPES):
++        return None
++    poly = {}
++    for degree in range(DEGREE + 1):
++        rows = [[m**j for j in range(degree + 1)] + [lines[m][degree]] for m in SLOPES]
++        coefficients = solve(rows[: degree + 1], degree + 1, float if tolerance else Q)
++        for m in SLOPES:
++            error = sum(c * m**j for j, c in enumerate(coefficients)) - lines[m][degree]
++            if not abs(error) <= tolerance:
++                return None
++        for j, c in enumerate(coefficients):
++            poly[degree - j, j] = c
++    return poly
++
++
++def decode(channels, method="jets"):
++    """Recover coefficients without a list of faulty positions."""
++    lines = {}
++    for m in SLOPES:
++        samples = [(Q(value), Q(dx) + m * Q(dy)) for value, dx, dy in channels[m]]
++        lines[m] = line_decode(samples, method)
++    return assemble(lines)
++
++
++def decode_binary(channels, executable):
++    """Run all three C line decoders in one process, then assemble in binary64."""
++    records = []
++    for m in SLOPES:
++        if len(channels[m]) != len(NODES) or any(len(p) != 3 for p in channels[m]):
++            raise ValueError("each line needs seven value and gradient packets")
++        values = [m] + [value for packet in channels[m] for value in packet]
++        records.append(" ".join(str(float(value)) for value in values))
++    rows = check_output([executable], input="\n".join(records), text=True).splitlines()
++    if len(rows) != len(SLOPES) * len(METHODS):
++        raise ValueError("unexpected decoder output")
++    decoded = {}
++    for j, method in enumerate(METHODS):
++        lines = {}
++        for m, row in zip(SLOPES, rows[j :: len(METHODS)]):
++            lines[m] = None if row == "reject" else list(map(float, row.split()))
++        decoded[method] = assemble(lines, tolerance=1e-8)
++    return decoded
++
++
++def section(g, value, linear):
++    """F_g of two low moments in the dual of Q[T] through degree four."""
++    return (value,) + tuple(
++        value * g**i + (linear - g * value) * i * g ** (i - 1) for i in range(1, 5)
++    )
++
++
++def dual_decode(masks, vectors):
++    """Compute <v,M F'> for all eight tests in a three-channel model."""
++    if len(masks) != 3 or len(vectors) != 3 or any(len(v) != 5 for v in vectors):
++        raise ValueError("expected three masks and three length-five moment vectors")
++    # h(T)=1-3(T-m)^2+2(T-m)^3 has flat values 1,0 at m,m+1.
++    weights = []
++    for m, v in zip(masks, vectors):
++        h = (1 - 3 * m * m - 2 * m**3, 6 * m + 6 * m * m, -3 - 6 * m, 2)
++        weights.append([sum(c * v[i + j] for j, c in enumerate(h)) for i in (0, 1)])
++    result = []
++    for i, j, k in product(range(2), repeat=3):
++        a, b, c = weights[0][i], weights[1][j], weights[2][k]
++        x, y, z = vectors[0][i], vectors[1][j], vectors[2][k]
++        # Substitute F'=h1*h2 + h1*h3 + h2*h3 - 2*h1*h2*h3.
++        result.append(a * b * z + a * y * c + x * b * c - 2 * a * b * c)
++    return tuple(result)
+diff --git a/dec12_engines/abc/test.py b/dec12_engines/abc/test.py
+new file mode 100644
+index 0000000..1d848a5
+--- /dev/null
++++ b/dec12_engines/abc/test.py
+@@ -0,0 +1,144 @@
++"""Deterministic C/Python cross-checks and the packet corruption sweep."""
++
++import math
++import os
++import subprocess
++import sys
++from fractions import Fraction as Q
++from itertools import combinations, product
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parent))
++import explicit
++import jets
++
++BIN = Path(os.environ["ENGINE_BIN"]).resolve()
++
++
++def check(condition, message):
++    if not condition:
++        raise AssertionError(message)
++
++
++def scan_check():
++    result = subprocess.check_output([BIN / "abc_scan", "20000", "--hits"], text=True)
++    lines = result.splitlines()
++    summary = next(row for row in lines if row.startswith("scan"))
++    print(summary)
++    check(summary.split()[1:4] == ["20000", "60795198", "204"], "sweep count")
++    hits = []
++    for line in lines:
++        if not line.startswith("hit"):
++            continue
++        _, a, b, c, r, q = line.split()
++        a, b, c, r = map(int, (a, b, c, r))
++        check(1 <= a <= b and a + b == c and math.gcd(a, b) == 1, "primitive sum")
++        check(explicit.radical(a * b * c) == r < c, "radical")
++        check(abs(float(q) - math.log(c) / math.log(r)) < 1e-13, "quality")
++        hits.append((a, b, c))
++    expected = [
++        (a, c - a, c)
++        for c in range(2, 201)
++        for a in range(1, c // 2 + 1)
++        if math.gcd(a, c) == 1 and explicit.radical(a * (c - a) * c) < c
++    ]
++    check([t for t in hits if t[2] <= 200] == expected, "small exhaustive scan")
++    check(len(set(hits)) == len(hits) == 204, "hit count")
++    check(lines[-5].split()[1:5] == ["1", "4374", "4375", "210"], "best hit")
++    print(lines[-5])
++    eps = Q(1, 2)
++    check(max(explicit.multiplier_power(t, eps) for t in hits) == Q(3125, 1512), "finite maximum")
++    check(
++        explicit.threshold(eps) == 3 * 10**15 and explicit.threshold(Q(3, 7)) == 4 * 10**15,
++        "exact threshold",
++    )
++    for triple, expected_q in zip(
++        explicit.RECORDS.values(), (1.6299116841, 1.6259905201, 1.5807560334, 1.5269992246)
++    ):
++        q = math.log(triple[2]) / math.log(math.prod(map(explicit.radical, triple)))
++        check(abs(q - expected_q) < 1e-10, "historical quality")
++    ratio = explicit.multiplier_power(explicit.RECORDS["Reyssat"], eps)
++    check(ratio == Q(3404825447, 279726264), "record multiplier")
++    for bad in ("-1", "1", "2000x", "1000001"):
++        check(
++            subprocess.run([BIN / "abc_scan", bad], check=False, stderr=subprocess.PIPE).returncode
++            == 2,
++            "scanner accepted an invalid limit",
++        )
++    check(
++        subprocess.run([BIN / "jet_lines"], check=False, input=b"0 1 2").returncode == 2,
++        "partial packet",
++    )
++
++
++def dual_check():
++    masks = (-1, 0, 2)
++    basis = [tuple(int(j == i) for j in range(5)) for i in range(5)]
++    cases = 0
++    for label, bad in product((0, 1), range(3)):
++        spaces = [
++            basis if i == bad else [jets.section(m + label, 1, 0), jets.section(m + label, 0, 1)]
++            for i, m in enumerate(masks)
++        ]
++        for vectors in product(*spaces):
++            expected = tuple(
++                (1 - label) * math.prod(v[j] for v, j in zip(vectors, indices))
++                for indices in product(range(2), repeat=3)
++            )
++            check(jets.dual_decode(masks, vectors) == expected, "dual packet pairing")
++            cases += 1
++    vectors = [jets.section(m, Q(2, 3), -1) for m in masks]
++    original = jets.dual_decode(masks, vectors)
++    vectors[1] = (*vectors[1][:2], 14, 17, -43)
++    check(jets.dual_decode(masks, vectors) == original, "kernel perturbation")
++    vectors[1] = basis[1]
++    check(jets.dual_decode(masks, vectors) != original, "changed projection must propagate")
++    print(f"dual packet basis cases={cases}")
++
++
++def corruption_sweep():
++    poly = {(a, b): Q(2 * a + 1, 3 * b + 7) for a in range(5) for b in range(5 - a)}
++    clean = jets.encode(poly)
++    max_error = 0
++    for count, expected in enumerate(((1, 1, 1), (7, 7, 2), (21, 0, 1), (0, 0, 0))):
++        exact = dict.fromkeys(jets.METHODS, 0)
++        binary = exact.copy()
++        trials = 0
++        for positions in combinations(range(len(jets.NODES)), count):
++            trials += 1
++            channels = {m: list(samples) for m, samples in clean.items()}
++            for m, i in product(jets.SLOPES, positions):
++                channels[m][i] = (101 + i, 102 + m, 103 - i)
++            decoded = jets.decode_binary(channels, BIN / "jet_lines")
++            for method in jets.METHODS:
++                exact[method] += jets.decode(channels, method) == poly
++                if decoded[method] is not None:
++                    error = max(abs(decoded[method][term] - float(c)) for term, c in poly.items())
++                    if error <= 1e-8:
++                        max_error = max(max_error, error)
++                        binary[method] += 1
++        print(f"faults/line={count} trials={trials} exact={exact} binary64={binary}")
++        check(tuple(exact.values()) == expected and exact == binary, "corruption sweep")
++    print(f"maximum recovered binary64 coefficient error={max_error:.3e}")
++
++    # Vary positions by slope and damage only the derivative channels.
++    channels = {m: list(samples) for m, samples in clean.items()}
++    for m in jets.SLOPES:
++        for i in (m + 2, m + 3):
++            value, _, _ = channels[m][i]
++            channels[m][i] = (value, 777, 999)
++    check(jets.decode(channels) == poly, "derivative-only damage")
++
++    # The binary64 map already loses the offset at the input.
++    stressed = dict(poly)
++    stressed[0, 0] = Q(2**60 + 1)
++    channels = jets.encode(stressed)
++    check(jets.decode(channels) == stressed, "large constant over Q")
++    binary = jets.decode_binary(channels, BIN / "jet_lines")["jets"]
++    check(binary is None or binary[0, 0] != stressed[0, 0], "binary64 precision warning")
++
++
++if __name__ == "__main__":
++    scan_check()
++    dual_check()
++    corruption_sweep()
+diff --git a/dec12_engines/mzv/README.md b/dec12_engines/mzv/README.md
+new file mode 100644
+index 0000000..ed8f3e4
+--- /dev/null
++++ b/dec12_engines/mzv/README.md
+@@ -0,0 +1,70 @@
++# Hoffman coordinates through weight 12
++
++Use increasing summation indices, as in [OpenAI, *Algebraic independence of odd zeta values*, §1.1](https://github.com/openai/math/blob/main/preprints/Algebraic-independence-of-odd-zeta-values-December-11-2026/build/main.tex#L121-L170).
++Thus `1 2` means $\sum_{0<i<j} i^{-1}j^{-2}$. The final part must be at least two.
++Reverse input and output tuples if using decreasing summation indices.
++
++Run from this directory with a C11 compiler and Python 3.10 or newer.
++
++```sh
++export CUDA_VISIBLE_DEVICES='' WEIGHTS=0 PYTHONDONTWRITEBYTECODE=1
++export ENGINE_BIN="$(mktemp -d)"
++cc -std=c11 -O3 -Wall -Wextra -Werror hoffman.c -o "$ENGINE_BIN/hoffman"
++python3 -I -B mzv.py 1 2 5
++python3 -I -B test.py
++```
++
++For example, `normal_form((1, 2, 5))` gives the following expansion with
++`Fraction` coefficients. The CLI prints one term per line.
++
++$$
++\zeta(1,2,5)=\tfrac{361}{55}\zeta(3,3,2)+\tfrac{314}{55}\zeta(3,2,3)
++ +\tfrac{246}{55}\zeta(2,3,3)-\tfrac{21016}{825}\zeta(2,2,2,2).
++$$
++
++## Mathematical input
++
++Theorem 1.2 (`thm:hoffman`) in the December 11 edition states
++
++> Let $E=\mathbb{Q}$ or $\overline{\mathbb{Q}}$. The Hoffman family
++> $\bigl(\zeta(u)\bigr)_{u\in\{2,3\}^*}$ is an $E$-basis of
++> the $E$-algebra of multiple zeta values. In each weight $w$
++> the corresponding subfamily is a basis for the $E$-span of
++> all multiple zeta values of weight $w$.
++
++The recurrence preceding (1.1), `eq:zagier`, is
++$d_w=d_{w-2}+d_{w-3}$ for $w\ge1$, with $d_0=1$ and $d_j=0$ for $j<0$.
++The empty word has value one. The theorem specifies the target coordinates.
++The reduction uses the following finite relation system.
++
++* Encode $k$ as a one followed by $k-1$ zeros. Reversal and bit complementation give the dual word.
++* Equate the shuffle of bits with the stuffle of parts, counting multiplicities. In the stuffle, coincident indices contribute their summed exponent.
++* Include the product of $(1)$ with each admissible word of weight $w-1$. The degree-one regularization terms cancel, leaving only convergent terms. Both implementations check this cancellation.
++
++## Computation and checks
++
++`hoffman WEIGHT` collapses dual pairs, pivots outside the Hoffman basis and
++back-substitutes modulo five primes. Each output block starts with the prime
++and the basis words encoded as binary integers printed in decimal. Subsequent
++rows contain an index and its residues in that basis. Python reconstructs
++rationals by the Chinese remainder theorem and the extended Euclidean algorithm.
++
++`table(w)` caches a verified, read-only map. Python independently generates the
++relations, checks every residual with integer arithmetic after clearing
++denominators, and checks the identity block on the basis. It also pivots
++on the full set of nonbasis columns modulo 127. Full column rank there
++certifies full column rank over the rationals. Thus even an incorrect modular
++lift cannot pass as an alternative solution. In weight 12 there are 1,024
++admissible indices, 1,012 pivots and 12 basis elements. Inputs above weight
++12 are rejected. Sufficiency of this relation set at higher weights is untested.
++
++The tests compare a separate direct `Fraction` elimination through weight 9.
++For all weights they also evaluate every index independently by
++[Borwein et al., Hölder convolution (7.1)](https://arxiv.org/abs/math/9910045).
++The iterated integral is split at $2/5$. Each cut contributes a prefix
++polylogarithm at $2/5$ times the reversed, complemented suffix polylogarithm
++at $3/5$. The series use 210 terms and 55 decimal digits. The asymmetry
++exercises both sides of the duality check. Across 2,048 forms including
++the empty word and 4,079 relations, observed maximum absolute residuals
++were $1.20\times10^{-47}$ and $6.38\times10^{-46}$ respectively. The test
++threshold is $10^{-14}$. These residuals are numerical diagnostics.
+diff --git a/dec12_engines/mzv/hoffman.c b/dec12_engines/mzv/hoffman.c
+new file mode 100644
+index 0000000..1520e8b
+--- /dev/null
++++ b/dec12_engines/mzv/hoffman.c
+@@ -0,0 +1,173 @@
++/* One weight of Hoffman coordinates modulo several independent primes.
++   In increasing summation order each part k is 1 followed by k-1 zeros. */
++#include <inttypes.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++enum { LIMIT = 12, WORDS = 1 << LIMIT, COLS = WORDS / 4 };
++static const uint32_t primes[] = {2147483647, 1000000007, 1000000009, 998244353, 1004535809};
++static unsigned first, cols, unknowns, column[WORDS], basis[COLS];
++static int count[WORDS];
++static uint32_t rows[COLS][COLS], p;
++
++static unsigned dual(unsigned x) {
++    unsigned y = 0;
++    for (; x; x >>= 1)
++        y = (y << 1) | (1 - (x & 1));
++    return y;
++}
++
++/* Length of the last part of a nonempty index. */
++static unsigned last(unsigned x) {
++    unsigned n = 1;
++    while (!(x & 1)) {
++        ++n;
++        x >>= 1;
++    }
++    return n;
++}
++
++static int hoffman(unsigned x) {
++    while (x) {
++        unsigned k = last(x);
++        if (k != 2 && k != 3)
++            return 0;
++        x >>= k;
++    }
++    return 1;
++}
++
++static void columns(unsigned w) {
++    first = 1u << (w - 1);
++    /* Identify dual words and put the prescribed free columns last. */
++    for (unsigned x = first; x < 2 * first; x += 2) {
++        unsigned y = dual(x);
++        if (x <= y && !hoffman(x) && !hoffman(y))
++            column[x] = column[y] = cols++;
++    }
++    unknowns = cols;
++    for (unsigned x = first; x < 2 * first; x += 2) {
++        if (hoffman(x)) {
++            basis[cols - unknowns] = x;
++            column[x] = column[dual(x)] = cols++;
++        }
++    }
++}
++
++/* Interleave bits for the shuffle and entire parts for the stuffle.
++   Only the latter admits a diagonal, combining two parts by addition. */
++static void products(unsigned x, unsigned y, unsigned suffix, unsigned bits, int stuffle) {
++    if (!x || !y) {
++        count[((x | y) << bits) | suffix] += stuffle ? -1 : 1;
++        return;
++    }
++    unsigned a = stuffle ? last(x) : 1;
++    unsigned b = stuffle ? last(y) : 1;
++    products(x >> a, y, suffix | ((x & ((1u << a) - 1)) << bits), bits + a, stuffle);
++    products(x, y >> b, suffix | ((y & ((1u << b) - 1)) << bits), bits + b, stuffle);
++    if (stuffle)
++        products(x >> a, y >> b, suffix | (1u << (bits + a + b - 1)), bits + a + b, 1);
++}
++
++static uint32_t inverse(uint64_t a) {
++    uint64_t r = 1;
++    for (unsigned n = p - 2; n; n >>= 1) {
++        if (n & 1)
++            r = r * a % p;
++        a = a * a % p;
++    }
++    return (uint32_t)r;
++}
++
++static int insert(unsigned x, unsigned y) {
++    uint32_t v[COLS] = {0};
++    memset(count, 0, sizeof count);
++    products(x, y, 0, 0, 0);
++    products(x, y, 0, 0, 1);
++    for (unsigned z = first; z < 2 * first; z += 2) {
++        /* Even for x = (1), the single divergent term cancels. */
++        if (count[z + 1])
++            return -1;
++        unsigned j = column[z];
++        v[j] = ((int64_t)v[j] + p + count[z]) % p;
++    }
++    for (unsigned i = 0; i < unknowns; ++i) {
++        if (!v[i])
++            continue;
++        if (!rows[i][i]) {
++            uint64_t scale = inverse(v[i]);
++            for (unsigned j = i; j < cols; ++j)
++                rows[i][j] = scale * v[j] % p;
++            return 1;
++        }
++        uint64_t factor = p - v[i];
++        for (unsigned j = i + 1; j < cols; ++j)
++            v[j] = (v[j] + factor * rows[i][j]) % p;
++    }
++    for (unsigned j = unknowns; j < cols; ++j)
++        if (v[j])
++            return -1;
++    return 0;
++}
++
++static int solve(unsigned w) {
++    unsigned rank = 0;
++    memset(rows, 0, sizeof rows);
++    for (unsigned k = 1; k <= w / 2 && rank < unknowns; ++k) {
++        unsigned a = 1u << (k - 1), b = 1u << (w - k - 1);
++        for (unsigned x = a; x < 2 * a && rank < unknowns; x += 2) {
++            for (unsigned y = b; y < 2 * b && rank < unknowns; y += 2) {
++                if (x > y)
++                    continue;
++                int gain = insert(x, y);
++                if (gain < 0)
++                    return 0;
++                rank += gain;
++            }
++        }
++    }
++    if (rank != unknowns) {
++        fprintf(stderr, "weight %u: rank %u, expected %u\n", w, rank, unknowns);
++        return 0;
++    }
++    /* A U + B H = 0. Replace B with -A^{-1} B by back substitution. */
++    for (unsigned i = unknowns; i-- > 0;) {
++        for (unsigned j = unknowns; j < cols; ++j) {
++            uint64_t t = rows[i][j];
++            for (unsigned k = i + 1; k < unknowns; ++k)
++                t = (t + (uint64_t)rows[i][k] * rows[k][j]) % p;
++            rows[i][j] = t ? p - t : 0;
++        }
++    }
++    for (unsigned i = unknowns; i < cols; ++i)
++        rows[i][i] = 1;
++    return 1;
++}
++
++int main(int argc, char **argv) {
++    char *end = NULL;
++    long w = argc == 2 ? strtol(argv[1], &end, 10) : 0;
++    if (w < 2 || w > LIMIT || *end) {
++        fprintf(stderr, "usage: hoffman WEIGHT (2..%d)\n", LIMIT);
++        return 2;
++    }
++    columns((unsigned)w);
++    for (unsigned i = 0; i < sizeof primes / sizeof primes[0]; ++i) {
++        p = primes[i];
++        if (!solve((unsigned)w))
++            return 1;
++        printf("%" PRIu32, p);
++        for (unsigned j = 0; j < cols - unknowns; ++j)
++            printf(" %u", basis[j]);
++        putchar('\n');
++        for (unsigned x = first; x < 2 * first; x += 2) {
++            printf("%u", x);
++            for (unsigned j = unknowns; j < cols; ++j)
++                printf(" %" PRIu32, rows[column[x]][j]);
++            putchar('\n');
++        }
++    }
++    return 0;
++}
+diff --git a/dec12_engines/mzv/mzv.py b/dec12_engines/mzv/mzv.py
+new file mode 100644
+index 0000000..a442053
+--- /dev/null
++++ b/dec12_engines/mzv/mzv.py
+@@ -0,0 +1,191 @@
++"""Exact Hoffman coordinates, in increasing order of summation indices."""
++
++import argparse
++from collections import Counter
++from fractions import Fraction
++from functools import cache, lru_cache
++from itertools import product
++from math import gcd, isqrt, lcm
++import os
++from pathlib import Path
++import subprocess
++from types import MappingProxyType
++
++
++LIMIT = 12
++PRIMES = (2147483647, 1000000007, 1000000009, 998244353, 1004535809)
++
++
++def dimension(w):
++    if w < 0:
++        return 0
++    a, b, c = 0, 0, 1
++    for _ in range(w):
++        a, b, c = b, c, a + b
++    return c
++
++
++def encode(index):
++    return "".join("1" + "0" * (k - 1) for k in index)
++
++
++def decode(bits):
++    return tuple(len(run) + 1 for run in bits.split("1")[1:])
++
++
++@cache
++def indices(w):
++    if type(w) is not int or not 0 <= w <= LIMIT:
++        raise ValueError(f"weight must be in 0..{LIMIT}")
++    if w == 0:
++        return ((),)
++    if w == 1:
++        return ()
++    return tuple(decode("1" + "".join(t) + "0") for t in product("01", repeat=w - 2))
++
++
++@cache
++def dual(index):
++    return decode(encode(index)[::-1].translate(str.maketrans("01", "10")))
++
++
++@lru_cache(maxsize=2048)
++def merge(u, v, stuffle):
++    """Products with multiplicities. Binary strings shuffle, index tuples stuffle."""
++    if not u or not v:
++        return Counter({u + v: 1})
++    terms = Counter()
++    for a, b in ((u, v), (v, u)):
++        for suffix, mult in merge(a[1:], b, stuffle).items():
++            terms[a[:1] + suffix] += mult
++    if stuffle:
++        for suffix, mult in merge(u[1:], v[1:], True).items():
++            terms[(u[0] + v[0],) + suffix] += mult
++    return terms
++
++
++def relations(w):
++    """Duality, finite double shuffle and the regularized product by (1)."""
++    for u in indices(w):
++        if u < dual(u):
++            yield {u: 1, dual(u): -1}
++    for k in range(1, w // 2 + 1):
++        left = ((1,),) if k == 1 else indices(k)
++        for u in left:
++            for v in indices(w - k):
++                if k == w - k and u > v:
++                    continue
++                row = Counter({decode(a): n for a, n in merge(encode(u), encode(v), False).items()})
++                row.subtract(merge(u, v, True))
++                relation = {a: n for a, n in row.items() if n}
++                if any(a[-1] < 2 for a in relation):
++                    raise ArithmeticError("regularization did not cancel the divergent term")
++                yield relation
++
++
++def _rational(r, m):
++    """Rational reconstruction in the symmetric box |numerator|, denominator <= sqrt(m/2)."""
++    bound = isqrt(m // 2)
++    a, b, s, t = m, r, 0, 1
++    while b > bound:
++        q, rem = divmod(a, b)
++        a, b, s, t = b, rem, t, s - q * t
++    if abs(t) > bound or gcd(t, b) != 1 or gcd(t, m) != 1 or (b - t * r) % m:
++        raise ArithmeticError("failed rational reconstruction")
++    return Fraction(b, t)
++
++
++def _lift(w, basis):
++    exe = Path(os.getenv("ENGINE_BIN", Path(__file__).parent)).resolve() / "hoffman"
++    lines = iter(subprocess.check_output([exe, str(w)], text=True).splitlines())
++    data = {u: [0] * len(basis) for u in indices(w)}
++    modulus = 1
++    for p in PRIMES:
++        scale = pow(modulus, -1, p)
++        if list(map(int, next(lines).split())) != [p] + [int(encode(u), 2) for u in basis]:
++            raise ArithmeticError("unexpected prime or basis")
++        for u, row in data.items():
++            word, *values = map(int, next(lines).split())
++            if word != int(encode(u), 2) or len(values) != len(basis):
++                raise ArithmeticError("unexpected index or coordinate count")
++            for j, value in enumerate(values):
++                if not 0 <= value < p:
++                    raise ArithmeticError("invalid residue")
++                row[j] += modulus * ((value - row[j]) * scale % p)
++        modulus *= p
++    if next(lines, None) is not None:
++        raise ArithmeticError("trailing data")
++    return {u: tuple(_rational(x, modulus) for x in row) for u, row in data.items()}
++
++
++def _pivot(row, shifts, pivots, mask):
++    """Independent rank lower bound modulo 127, packed in 14-bit lanes."""
++    # Each lane holds a residue 0..127 (127 also represents zero).
++    # A scaled addition fits because 127 + 126*127 < 2**14. Fold twice using 2**7 = 1 mod 127.
++    x = sum((n % 127) << shifts[u] for u, n in row.items() if u in shifts)
++    for shift in range(0, 14 * len(shifts), 14):
++        a = (x >> shift) & 127
++        if a in (0, 127):
++            continue
++        if shift not in pivots:
++            pivots[shift] = x, pow(a, -1, 127)
++            return
++        y, inverse = pivots[shift]
++        x += (-a * inverse % 127) * y
++        x = (x & mask) + ((x >> 7) & mask)
++        x = (x & mask) + ((x >> 7) & mask)
++
++
++def verify(w, basis, rows):
++    """Check every coordinate against independently generated relations after clearing denominators."""
++    expected = tuple(u for u in indices(w) if set(u) <= {2, 3})
++    if basis != expected or len(basis) != dimension(w):
++        raise ArithmeticError("unexpected Hoffman basis")
++    if set(rows) != set(indices(w)) or any(len(v) != len(basis) for v in rows.values()):
++        raise ArithmeticError("unexpected table shape")
++    for b in basis:
++        if rows[b] != tuple(int(b == u) for u in basis):
++            raise ArithmeticError("basis coordinates are not the identity")
++    scale = lcm(*(v.denominator for row in rows.values() for v in row))
++    integers = {u: tuple(x.numerator * (scale // x.denominator) for x in row) for u, row in rows.items()}
++    unknowns = [u for u in indices(w) if u not in basis]
++    shifts = {u: 14 * i for i, u in enumerate(unknowns)}
++    mask = sum(127 << shift for shift in shifts.values())
++    pivots = {}
++    for relation in relations(w):
++        if len(pivots) < len(shifts):
++            _pivot(relation, shifts, pivots, mask)
++        terms = [(integers[u], n) for u, n in relation.items()]
++        if any(sum(r[i] * n for r, n in terms) for i in range(len(basis))):
++            raise ArithmeticError("nonzero exact residual")
++    if len(pivots) != len(shifts):
++        raise ArithmeticError("relation rank below target")
++
++
++@cache
++def table(w):
++    """Return the ordered Hoffman basis and read-only coordinate map for a weight."""
++    basis = tuple(u for u in indices(w) if set(u) <= {2, 3})
++    rows = _lift(w, basis) if w >= 2 else {u: (Fraction(1),) for u in indices(w)}
++    verify(w, basis, rows)
++    return basis, MappingProxyType(rows)
++
++
++def normal_form(index):
++    """Return nonzero rational coefficients keyed by Hoffman words."""
++    index = tuple(index)
++    if any(type(k) is not int or k < 1 for k in index) or (index and index[-1] < 2):
++        raise ValueError("positive integer indices ending in at least 2 required")
++    basis, rows = table(sum(index))
++    return {u: c for u, c in zip(basis, rows[index]) if c}
++
++
++if __name__ == "__main__":
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("index", type=int, nargs="*")
++    args = parser.parse_args()
++    try:
++        for word, coefficient in normal_form(args.index).items():
++            print(f"{coefficient} * zeta{word}")
++    except ValueError as error:
++        parser.error(str(error))
+diff --git a/dec12_engines/mzv/test.py b/dec12_engines/mzv/test.py
+new file mode 100644
+index 0000000..e351534
+--- /dev/null
++++ b/dec12_engines/mzv/test.py
+@@ -0,0 +1,127 @@
++"""Second solvers and a numerical check of every relation and reduction."""
++
++from decimal import Decimal, localcontext
++from fractions import Fraction
++from functools import cache
++from pathlib import Path
++import sys
++import unittest
++
++sys.path.insert(0, str(Path(__file__).resolve().parent))
++import mzv
++
++
++def fractions_table(w):
++    """Direct rational elimination for small weights, without CRT or dual compression."""
++    basis = tuple(u for u in mzv.indices(w) if set(u) <= {2, 3})
++    pivots = {}
++    for relation in mzv.relations(w):
++        row = {u: Fraction(n) for u, n in relation.items()}
++        while row:
++            u = min(k for k in row if k not in basis)
++            if u not in pivots:
++                pivots[u] = {k: n / row[u] for k, n in row.items()}
++                break
++            factor = row[u]
++            for k, n in pivots[u].items():
++                row[k] = row.get(k, 0) - factor * n
++                if not row[k]:
++                    del row[k]
++    rows = {u: tuple(Fraction(u == v) for v in basis) for u in basis}
++    for u in sorted(pivots, reverse=True):
++        terms = [(rows[k], n) for k, n in pivots[u].items() if k != u]
++        rows[u] = tuple(-sum(c[j] * n for c, n in terms) for j in range(len(basis)))
++    return basis, rows
++
++
++def evaluate():
++    """Borwein et al., Hölder convolution, using an asymmetric split at 2/5."""
++    # H_u(n) = sum over increasing indices <= n. Li_(u,k)(z) uses H_u(n-1).
++    N = 210
++    one = Decimal(1)
++    left, right = Decimal("0.4"), Decimal("0.6")
++    powers = [(left**n, right**n) for n in range(1, N + 1)]
++
++    @cache
++    def harmonics(u):
++        if not u:
++            return [one] * (N + 1)
++        prefix = harmonics(u[:-1])
++        sums = [Decimal(0)]
++        for n in range(1, N + 1):
++            sums.append(sums[-1] + prefix[n - 1] / n**u[-1])
++        return sums
++
++    @cache
++    def polylogs(bits):
++        if not bits:
++            return one, one
++        exponents = [len(t) + 1 for t in bits.split("1")[1:]]
++        prefix = harmonics(tuple(exponents[:-1]))
++        a = b = Decimal(0)
++        for n, (x, y) in enumerate(powers, 1):
++            coefficient = prefix[n - 1] / n**exponents[-1]
++            a += coefficient * x
++            b += coefficient * y
++        return a, b
++
++    def zeta(u):
++        word = "".join("1".ljust(k, "0") for k in u)
++        result = Decimal(0)
++        for cut in range(len(word) + 1):
++            tail = "".join("0" if c == "1" else "1" for c in reversed(word[cut:]))
++            result += polylogs(word[:cut])[0] * polylogs(tail)[1]
++        return result
++
++    return zeta
++
++
++class HoffmanTest(unittest.TestCase):
++    def test_all(self):
++        count = nrelations = 0
++        error = relation_error = Decimal(0)
++        dims = [1, 0, 1, 1, 1, 2, 2, 3, 4, 5, 7, 9, 12]
++        with localcontext() as ctx:
++            ctx.prec = 55
++            zeta = evaluate()
++            self.assertLess(abs(zeta((2,)) - Decimal("1.64493406684822643647")), Decimal("1e-20"))
++            for w, d in enumerate(dims):
++                basis, rows = mzv.table(w)
++                self.assertEqual(len(basis), d)
++                if w <= 9:
++                    self.assertEqual((basis, rows), fractions_table(w))
++                values = {u: zeta(u) for u in rows}
++                for u, row in rows.items():
++                    predicted = sum(values[b] * x.numerator / x.denominator
++                                    for b, x in zip(basis, row))
++                    error = max(error, abs(predicted - values[u]))
++                for relation in mzv.relations(w):
++                    residual = sum(values[u] * n for u, n in relation.items())
++                    relation_error = max(relation_error, abs(residual))
++                    nrelations += 1
++                count += len(rows)
++        print(f"MZV w=0..12 d={dims} forms={count} max_abs={error:.3E} "
++              f"relations={nrelations} max_abs={relation_error:.3E}")
++        self.assertEqual(count, 2048)
++        self.assertEqual(nrelations, 4079)
++        self.assertLess(max(error, relation_error), Decimal("1e-14"))
++
++    def test_examples(self):
++        self.assertEqual(mzv.normal_form(()), {(): Fraction(1)})
++        self.assertEqual(mzv.normal_form((1, 2)), {(3,): Fraction(1)})
++        self.assertEqual(mzv.normal_form((4,)), {(2, 2): Fraction(4, 3)})
++        self.assertEqual(mzv.normal_form((1, 3)), {(2, 2): Fraction(1, 3)})
++        for index in ((2, 1), (0, 2), (False, 2), (2.0,), (13,)):
++            with self.assertRaises(ValueError):
++                mzv.normal_form(index)
++
++    def test_corrupt_coordinates(self):
++        basis, rows = mzv.table(6)
++        corrupted = dict(rows)
++        corrupted[(6,)] = (Fraction(0), Fraction(0))
++        with self.assertRaises(ArithmeticError):
++            mzv.verify(6, basis, corrupted)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/dec12_engines/real/README.md b/dec12_engines/real/README.md
+new file mode 100644
+index 0000000..60d4292
+--- /dev/null
++++ b/dec12_engines/real/README.md
+@@ -0,0 +1,149 @@
++# Exponential systems on closed boxes
++
++Use Python 3.11+ with the standard library. The independent C11 certificate
++checker requires GMP. From this directory, run
++
++```sh
++export CUDA_VISIBLE_DEVICES='' WEIGHTS=0 PYTHONDONTWRITEBYTECODE=1
++python3 -I -B solve.py '{"box":[[-4,0]],"eq":["x0*e0+1/4"],"gt":["-x0-1"]}'
++python3 -I -B solve.py '{"box":[[0,2],[0,4]],"eq":["e1-e0**2","x0*e0-1"]}'
++python3 -I -B solve.py '{"box":[[0,4],[0,4]],"eq":["12*x0-2*x1-e0","13*x1-3*x0-2*e1"]}'
++python3 -I -B theory.py '["all","x",["some","y",["=",["exp","x"],"y"]]]'
++```
++
++## Input and certificates
++
++Use integer endpoints or rational strings such as `"1/4"`. The lists `eq`,
++`gt` and `ge` mean equal to, strictly greater than and greater than or equal
++to zero. All conditions hold simultaneously. Use `x0,x1,...` for coordinates,
++`e0,e1,...` for their exponentials, `+ - *`, natural powers `**` and division
++by nonzero rational constants. The parser walks expression trees without
++executing input.
++
++`solve(problem, max_nodes=2048, depth=40)` returns rational enclosures.
++A `sat` result needs one certified solution. An `unsat` result requires
++exhaustive exclusion. A positive `unresolved` count means root enumeration
++is incomplete. With no witness this gives `unknown`. A `witness` is a point
++without an isolation claim. A `linear` result has no free coordinates.
++`simple` denotes a nonsingular root **in the reduced coordinates**.
++`tangent` includes a certified order for a univariate equation at zero.
++
++1. Extract homogeneous linear equations and positive exponential binomials
++   $\exp(vx)=c$. Split the rational targets by gcd into pairwise coprime
++   bases. The kernel of the valuation matrix gives exact log relations.
++   For $e_0=2,e_1=4$ the resulting row is $(2,-1)$, whereas $2,3$ certify
++   two independent logarithms. An inconsistent left-kernel equation excludes
++   the whole box. Every integral row $u$ in `relations` certifies $ux=0$
++   and $\prod e_j^{u_j}=1$.
++2. Use a rational nullspace basis $B$ and substitute $x=Bt$ into both
++   polynomials and exponents. Check the eliminated box faces as inequalities.
++   This removes graph equations whose ordinary Jacobian rows coincide.
++3. For each box $X$ with centre $c$, enclose exponentials by positive Taylor
++   sums with geometric remainder, range reduction and outward dyadic rounding.
++   Exclude by signs. For a square system with preconditioner $C$ invertible,
++   form the interval Newton operator in Krawczyk form
++   $K=c-CF(c)+(I-CJ(X))(X-c)$.
++   Intersect with $K$ or bisect. Inclusion $K\subseteq X$ and
++   $\|I-CJ(X)\|_\infty<1$ certify a unique root and nonsingular exponential
++   Jacobian. The reported `contraction` is the rational norm bound on the
++   certifying parent box. For origin contact through order eight, exact
++   vanishing of lower derivatives and a sign-definite first nonzero derivative
++   on the interval certify isolation by Taylor's theorem.
++4. `differential_rank` gives lower and upper bounds, equal when determined.
++   The upper bound comes from the rational chart. Independent log targets
++   and nonzero coordinates give lower bounds. For a two-variable graph whose
++   exponentials are homogeneous polynomials of the same positive degree,
++   unequal coordinates also certify rank two. On a rational line $x=ut$,
++   each exponential would be $a_jt^d$. A nontrivial integer relation with
++   nonzero coefficient sum then makes $t$ algebraic, contradicting Schanuel
++   at this nonzero point. A zero sum would force equal coordinates. This
++   test resolves all four coupled equilibria below. The ordinary analytic
++   Jacobian alone does not determine field-differential rank.
++
++## General first-order path
++
++`theory.decide(f, limit=None)` accepts closed tuples, with JSON arrays as
++the CLI spelling. Terms use variables, 0, 1, binary `+`, `*` and unary `exp`.
++Formulas use `=`, `<`, `not`, `and`, `or`, and `all` or `some` with a variable
++and body. A finite limit bounds deferred instantiations per branch and
++allows a result of `None`. Pass `--complete` to `solve.py` to translate an
++unresolved existential box directly to a sentence and run without a limit.
++This decides existence only. It need not produce root enclosures.
++
++The unbounded algorithm uses the complete axiom scheme in Corollary 1.4.
++It searches for contradictions with each polarity of the sentence by
++iterative deepening. A FIFO interleaves universal instantiations and a
++surjective enumeration of supremum axioms with parameters. Existentials
++receive fresh names. Each function value receives a name as well, so
++universal instances cover nested terms. Ground congruence closure handles
++equality. Every finite refutation is eventually covered. This is an
++executable use of the corollary's axiomatization, with no claim of
++reproducing the 1996 implementation details. Tableau search can take
++impractical time and memory. The measured suite uses the interval path,
++plus separate small quantified regression tests.
++
++## Independent native check
++
++```sh
++export ENGINE_BIN="$(mktemp -d)"
++cc -std=c11 -O3 -Wall -Wextra -Werror realbox.c -lgmp -o "$ENGINE_BIN/realbox"
++printf '1 1/2 3/5 2 1 1 1 -1 0 0\n' | "$ENGINE_BIN/realbox"
++python3 -I -B test.py
++```
++
++This checks $xe^x-1=0$ on $[1/2,3/5]$ and prints `unique`. Input is $n$,
++then $n$ endpoint pairs, then $n$ equations. Each equation starts with the
++term count. Each term is its rational coefficient followed by $n$ coordinate
++powers and $n$ exponential powers. Limits are 1–8 variables, endpoints in
++$[-16,16]$, up to 4,096 terms per equation, powers 0–32 and at most 126
++characters per token. The checker uses 96 Taylor terms after the constant,
++a tail bound, and a rational inverse of the midpoint **interval Jacobian**.
++It reports `unique`, `excluded` or `unknown` on the supplied box.
++
++The 21 cases in `test.py` visited 209 boxes and isolated 21 roots. C certified
++13 unreduced simple-root boxes independently after expansion by $10^{-8}$.
++The negative Lambert case $xe^x=-1/4$ has two roots on $[-4,0]$, versus
++none at $-1/2$. The dimensionless coupled heat balances
++$12x-2y=e^x$, $13y-3x=2e^y$ give $(0.13224,0.22275)$,
++$(0.63680,2.87561)$, $(3.71900,1.70240)$ and $(3.69393,2.06231)$ on
++$[0,4]^2$. A cold-side constraint $y\le1$ keeps just the first.
++The orders of $e^x-1-x$ and $e^x-1-x-x^2/2$ at zero are two and three.
++
++## Source operators
++
++[OpenAI, *Schanuel's conjecture*, December 11 edition](https://github.com/openai/math/blob/main/preprints/Schanuels-conjecture-December-11-2026/build/main.tex#L344-L406)
++cites Macintyre and Wilkie (1996, pp. 441–467) for the reduction.
++Theorem 1.1 (`sc`), Corollary 1.4 (`real`) and Theorem 1.5 (`diff`) give
++the following operators.
++
++```tex
++\begin{theorem}[Schanuel's conjecture]\label{sc}
++For any $z=(z_1,\dots,z_m)\in\C^m$,
++\[
++    \td_{\Q}\Q(z_1,\dots,z_m,e^{z_1},\dots,e^{z_m})
++       \ \ge\ \operatorname{rk}_{\Q} z .
++\]
++\end{theorem}
++\begin{corollary}[The real exponential field]\label{real}
++The first-order theory of $(\R,<,+,\cdot,\exp)$ is decidable.
++It is axiomatized by the ordered field axioms, definable completeness
++and $\exp'=\exp$, $\exp(0)=1$. Here definable completeness means that
++every nonempty definable set of field elements bounded above has
++a supremum, allowing parameters. We use the definable symbols
++$0,1,\le$ freely.
++\end{corollary}
++
++To test this chain rule, consider the field differential
++\[
++               w(z)=dz-\frac{d(e^z)}{e^z}\in\Omega^1_{\C/\Q}.
++\]
++Here $d$ is the universal derivation into the space of K\"ahler
++differentials.
++
++\begin{theorem}[Differential independence]\label{diff}
++For any finite complex tuple $z$, the complex span of the $w(z_j)$
++has dimension $\operatorname{rk}_{\Q}z$. Equivalently, for each
++additive $f:\C\to\C$ there is a field derivation $\delta$ on $\C$
++with $\delta z-\delta(e^z)/e^z=f(z)$ for every $z$.
++\end{theorem}
++```
+diff --git a/dec12_engines/real/algebra.py b/dec12_engines/real/algebra.py
+new file mode 100644
+index 0000000..1663236
+--- /dev/null
++++ b/dec12_engines/real/algebra.py
+@@ -0,0 +1,230 @@
++"""Sparse Q[x, exp(Q-linear forms)] and exact argument-relation certificates."""
++
++import ast
++from fractions import Fraction as Q
++from math import gcd, lcm
++
++
++def dot(a, b):
++    return sum((x * y for x, y in zip(a, b, strict=True)), Q(0))
++
++
++def unit(n, i):
++    return tuple(int(j == i) for j in range(n))
++
++
++def add(a, b):
++    return tuple(x + y for x, y in zip(a, b, strict=True))
++
++
++def rref(rows):
++    """Return pivot -> normalized row. All operations take place over Q."""
++    pivots = {}
++    for row in rows:
++        v = list(map(Q, row))
++        for i, w in pivots.items():
++            if v[i]:
++                v = [a - v[i] * b for a, b in zip(v, w, strict=True)]
++        if not any(v):
++            continue
++        j = next(i for i, a in enumerate(v) if a)
++        v = [a / v[j] for a in v]
++        for i, w in pivots.items():
++            if w[j]:
++                pivots[i] = [a - w[j] * b for a, b in zip(w, v)]
++        pivots[j] = v
++    return pivots
++
++
++def kernel(rows, n):
++    pivots = rref(rows)
++    return [tuple(-pivots[i][j] if i in pivots else int(i == j) for i in range(n))
++            for j in range(n) if j not in pivots]
++
++
++def scale(poly, c):
++    return {m: a * c for m, a in poly.items()} if c else {}
++
++
++def plus(a, b):
++    out = a.copy()
++    for m, c in b.items():
++        out[m] = out.get(m, 0) + c
++        if not out[m]:
++            del out[m]
++    return out
++
++
++def mul(a, b):
++    out = {}
++    for (p, k), c in a.items():
++        for (r, s), d in b.items():
++            key = add(p, r), add(k, s)
++            out[key] = out.get(key, 0) + c * d
++    return {m: c for m, c in out.items() if c}
++
++
++def const(n, c):
++    return {((0,) * n, (0,) * n): Q(c)} if c else {}
++
++
++def parse(expression, n):
++    """x0, e0 = exp(x0), ..., rational arithmetic and natural powers."""
++    zero = (0,) * n
++
++    def read(a):
++        if isinstance(a, ast.Constant) and type(a.value) is int:
++            return const(n, a.value)
++        if isinstance(a, ast.Name) and a.id[0] in 'xe' and a.id[1:].isdigit():
++            i = int(a.id[1:])
++            if i >= n:
++                raise ValueError("coordinate outside box")
++            u = unit(n, i)
++            return {(u, zero) if a.id[0] == 'x' else (zero, u): Q(1)}
++        if isinstance(a, ast.UnaryOp) and isinstance(a.op, ast.USub):
++            return scale(read(a.operand), -1)
++        if isinstance(a, ast.BinOp):
++            f = read(a.left)
++            if isinstance(a.op, ast.Pow) and isinstance(a.right, ast.Constant):
++                power = a.right.value
++                if type(power) is not int or power < 0:
++                    raise ValueError("expected natural power")
++                result = const(n, 1)
++                while power:
++                    if power & 1:
++                        result = mul(result, f)
++                    power //= 2
++                    if power:
++                        f = mul(f, f)
++                return result
++            g = read(a.right)
++            if isinstance(a.op, ast.Add):
++                return plus(f, g)
++            if isinstance(a.op, ast.Sub):
++                return plus(f, scale(g, -1))
++            if isinstance(a.op, ast.Mult):
++                return mul(f, g)
++            if isinstance(a.op, ast.Div) and set(g) == {(zero, zero)}:
++                return scale(f, 1 / g[zero, zero])
++        raise ValueError(f"invalid polynomial {expression!r}")
++
++    return read(ast.parse(expression, mode="eval").body)
++
++
++def derivative(poly, j):
++    out = {}
++    for (p, k), c in poly.items():
++        if p[j]:
++            q = list(p)
++            q[j] -= 1
++            out = plus(out, {(tuple(q), k): c * p[j]})
++        if k[j]:
++            out = plus(out, {(p, k): c * k[j]})
++    return out
++
++
++def substitute(f, columns):
++    """Pull back by the nullspace chart x = B t (columns of B supplied)."""
++    m = len(columns)
++    out = {}
++    for (p, k), c in f.items():
++        term = {((0,) * m, tuple(dot(k, u) for u in columns)): c}
++        for i, power in enumerate(p):
++            if power:
++                linear = {(unit(m, j), (0,) * m): u[i]
++                          for j, u in enumerate(columns) if u[i]}
++                for _ in range(power):
++                    term = mul(term, linear)
++        out = plus(out, term)
++    return out
++
++
++def factor_vectors(numbers):
++    """GCD splitting gives independent, pairwise coprime log generators."""
++    parts = {a for x in numbers for a in (x.numerator, x.denominator) if a > 1}
++    while True:
++        pair = next(((a, b, gcd(a, b)) for a in parts for b in parts
++                     if a < b and gcd(a, b) > 1), None)
++        if pair is None:
++            break
++        a, b, g = pair
++        parts.difference_update((a, b))
++        parts.update(t for t in (g, a // g, b // g) if t > 1)
++    for base in sorted(parts):
++        vector = []
++        for x in numbers:
++            a, b = x.numerator, x.denominator
++            count = 0
++            while a % base == 0:
++                a //= base
++                count += 1
++            while b % base == 0:
++                b //= base
++                count -= 1
++            vector.append(count)
++        yield vector
++
++
++def relations(equations, n):
++    """Extract u.x=0 and exp(v.x)=c. Return consequences, never PSLQ guesses."""
++    linear, logs, values, keep = [], [], [], []
++    for f in equations:
++        if f and all(sum(p) == 1 and not any(k) for p, k in f):
++            linear.append([sum(c * p[i] for (p, _), c in f.items()) for i in range(n)])
++        if len(f) == 2 and all(not any(p) for p, k in f):
++            ((_, k), a), ((_, s), b) = f.items()
++            if a * b < 0:
++                v = tuple(x - y for x, y in zip(k, s))
++                if len(rref(logs + [v])) > len(rref(logs)):
++                    keep.append(f)
++                logs.append(v)
++                values.append(-b / a)
++                continue
++        keep.append(f)
++    factors = list(factor_vectors(values))
++    for row in kernel(factors, len(logs)):
++        linear.append([dot(row, v) for v in zip(*logs)])
++    pivots = rref(linear)
++    rows = []
++    for i in sorted(pivots):
++        v = pivots[i]
++        denominator = lcm(*(x.denominator for x in v))
++        rows.append(tuple(int(x * denominator) for x in v))
++    # A left-kernel vector of the log arguments must annihilate
++    # the valuation columns too. Otherwise even the real log system
++    # is inconsistent. On consistency only independent rows are needed.
++    consistent = len(rref([*zip(*logs), *factors])) == len(rref(logs))
++    return rows, len(rref(factors)), keep if consistent else [const(n, 1)]
++
++
++def independent_equations(polys):
++    """Preserve the input rows selected as a basis of the polynomial row space."""
++    pivots = {}
++    for f in polys:
++        g = f
++        for m, p in pivots.items():
++            if m in g:
++                g = plus(g, scale(p, -g[m]))
++        if g:
++            m = next(iter(g))
++            pivots[m] = scale(g, 1 / g[m])
++            yield f
++
++
++def binary_homogeneous_graph(equations):
++    """Can we solve for both exponentials as homogeneous forms of equal degree?"""
++    rows = {}
++    for f in equations:
++        exp_row = [Q(0), Q(0)]
++        degrees = set()
++        for (p, k), c in f.items():
++            if not any(k):
++                degrees.add(sum(p))
++            elif not any(p) and sum(k) == 1:
++                exp_row[k.index(1)] = c
++            else:
++                break
++        else:
++            if len(degrees) == 1 and 0 not in degrees:
++                rows.setdefault(degrees.pop(), []).append(exp_row)
++    return any(len(rref(group)) == 2 for group in rows.values())
+diff --git a/dec12_engines/real/intervals.py b/dec12_engines/real/intervals.py
+new file mode 100644
+index 0000000..bb5e67a
+--- /dev/null
++++ b/dec12_engines/real/intervals.py
+@@ -0,0 +1,126 @@
++"""Closed rational intervals and a preconditioned interval Newton step."""
++
++from dataclasses import dataclass
++from fractions import Fraction as Q
++from functools import lru_cache
++from math import ceil, floor
++
++from algebra import dot, rref, unit
++
++
++@dataclass(frozen=True)
++class I:
++    lo: Q
++    hi: Q
++
++    def __post_init__(self):
++        if self.lo > self.hi:
++            raise ValueError("inverted interval")
++
++    @property
++    def mid(self):
++        return (self.lo + self.hi) * Q(1, 2)
++
++    @property
++    def width(self):
++        return self.hi - self.lo
++
++    def __neg__(self):
++        return I(-self.hi, -self.lo)
++
++    def __add__(self, b):
++        if isinstance(b, I):
++            return I(self.lo + b.lo, self.hi + b.hi)
++        return I(self.lo + b, self.hi + b)
++
++    __radd__ = __add__
++
++    def __mul__(self, b):
++        if isinstance(b, I):
++            p = (self.lo * b.lo, self.lo * b.hi, self.hi * b.lo, self.hi * b.hi)
++            return I(min(p), max(p))
++        a, c = self.lo * b, self.hi * b
++        return I(min(a, c), max(a, c))
++
++    __rmul__ = __mul__
++
++    def __pow__(self, n):
++        a, b = self.lo ** n, self.hi ** n
++        if n and n % 2 == 0 and self.lo <= 0 <= self.hi:
++            return I(Q(0), max(a, b))
++        return I(min(a, b), max(a, b))
++
++    def outside(self):
++        return self.hi < 0 or self.lo > 0
++
++    def rounded(self, bits):
++        scale = 1 << bits
++        return I(Q(floor(self.lo * scale), scale), Q(ceil(self.hi * scale), scale))
++
++
++def point(x):
++    return I(x, x)
++
++
++@lru_cache(maxsize=2048)
++def exp_bounds(x, bits=96):
++    """Positive Taylor sum, geometric tail, directed dyadic rounding."""
++    if x < 0:
++        b = exp_bounds(-x, bits)
++        return I(1 / b.hi, 1 / b.lo).rounded(bits)
++    shifts = max(0, x.numerator.bit_length() - x.denominator.bit_length() + 2)
++    y = Q(x, 1 << shifts)  # 0 <= y <= 1/2
++    term = total = Q(1)
++    j = 0
++    while True:
++        j += 1
++        term *= y / j
++        if term * (1 << (bits + shifts + 2)) <= 1:
++            break
++        total += term
++    out = I(total, total + 2 * term).rounded(bits + shifts)
++    for _ in range(shifts):
++        out = (out ** 2).rounded(bits + shifts)
++    return out.rounded(bits)
++
++
++def evaluate(poly, box):
++    # Group equal exponential arguments first. This also recognizes exact
++    # zeros at rational points without any transcendental comparisons.
++    groups = {}
++    for (powers, k), c in poly.items():
++        term = point(c)
++        for x, p in zip(box, powers, strict=True):
++            if p:
++                term *= x ** p
++        arg = dot(k, box) if box else point(Q(0))
++        key = (arg, None if arg.width == 0 else k)
++        groups[key] = groups.get(key, point(Q(0))) + term
++    result = point(Q(0))
++    for (arg, _), term in groups.items():
++        if term.lo or term.hi:
++            result += term * I(exp_bounds(arg.lo).lo, exp_bounds(arg.hi).hi)
++    return result
++
++
++def krawczyk(box, equations, jacobian):
++    """Return (enclosure, contraction bound, inclusion), or None if singular."""
++    n = len(box)
++    c = tuple(point(x.mid) for x in box)
++    rows = [tuple(evaluate(p, c).mid for p in row) + unit(n, i)
++            for i, row in enumerate(jacobian)]
++    pivots = rref(rows)
++    if set(pivots) != set(range(n)):
++        return None
++    jcols = list(zip(*[[evaluate(p, box) for p in row] for row in jacobian]))
++    residual = [evaluate(p, c) for p in equations]
++    delta = [x + (-y.mid) for x, y in zip(box, c)]
++    image = []
++    rho = Q(0)
++    for i in range(n):
++        inv = pivots[i][n:]
++        defect = [int(i == j) + (-dot(inv, col)) for j, col in enumerate(jcols)]
++        rho = max(rho, sum(max(abs(x.lo), abs(x.hi)) for x in defect))
++        image.append((c[i] + (-dot(inv, residual)) + dot(defect, delta)).rounded(72))
++    inside = all(x.lo <= y.lo <= y.hi <= x.hi for x, y in zip(box, image))
++    return tuple(image), rho, inside and rho < 1
+diff --git a/dec12_engines/real/realbox.c b/dec12_engines/real/realbox.c
+new file mode 100644
+index 0000000..23a5dcd
+--- /dev/null
++++ b/dec12_engines/real/realbox.c
+@@ -0,0 +1,270 @@
++/* Standalone exact rational Krawczyk test for square systems.
++   n, n endpoint pairs, then for each polynomial its term count followed
++   by rows: coefficient, n powers of x, n powers of exp(x). */
++#include <errno.h>
++#include <stdio.h>
++#include <ctype.h>
++#include <stdlib.h>
++#include <gmp.h>
++
++enum { MAX_N = 8 };
++typedef struct { mpq_t lo, hi; } interval;
++static interval box[MAX_N], center[MAX_N], ex[MAX_N], ec[MAX_N];
++static interval f[MAX_N], fc[MAX_N], jac[MAX_N][MAX_N];
++static mpq_t matrix[MAX_N][2 * MAX_N];
++static int n;
++
++static void init(interval *v)
++{
++    mpq_inits(v->lo, v->hi, NULL);
++}
++
++static void clear(interval *v)
++{
++    mpq_clears(v->lo, v->hi, NULL);
++}
++
++static void assign(interval *r, const mpq_t a)
++{
++    mpq_set(r->lo, a);
++    mpq_set(r->hi, a);
++}
++
++static void add(interval *r, const interval *a)
++{
++    mpq_add(r->lo, r->lo, a->lo);
++    mpq_add(r->hi, r->hi, a->hi);
++}
++
++static void multiply(interval *r, const interval *a)
++{
++    mpq_t p[4];
++    for (int i = 0; i < 4; i++) {
++        mpq_init(p[i]);
++        mpq_mul(p[i], i & 1 ? r->hi : r->lo, i & 2 ? a->hi : a->lo);
++    }
++    assign(r, p[0]);
++    for (int i = 0; i < 4; i++) {
++        if (mpq_cmp(p[i], r->lo) < 0) mpq_set(r->lo, p[i]);
++        if (mpq_cmp(p[i], r->hi) > 0) mpq_set(r->hi, p[i]);
++        mpq_clear(p[i]);
++    }
++}
++
++static void mid(mpq_t r, const interval *a)
++{
++    mpq_add(r, a->lo, a->hi);
++    mpq_div_2exp(r, r, 1);
++}
++
++/* At |x| <= 16 the tail from term 97 is bounded by twice that term.
++   Round outwards once, after the sum and possible reciprocal. */
++static void exponential(mpq_t out, const mpq_t x, int upper)
++{
++    mpq_t t, y, d;
++    mpq_inits(t, y, d, NULL);
++    mpq_abs(y, x);
++    mpq_set_ui(out, 1, 1);
++    mpq_set_ui(t, 1, 1);
++    int neg = mpq_sgn(x) < 0;
++    for (int i = 1; i <= 97; i++) {
++        mpq_mul(t, t, y);
++        mpq_set_ui(d, i, 1);
++        mpq_div(t, t, d);
++        if (i == 97) {
++            if (upper == neg) break;
++            mpq_mul_2exp(t, t, 1);
++        }
++        mpq_add(out, out, t);
++    }
++    if (neg) mpq_inv(out, out);
++    mpq_mul_2exp(t, out, 128);
++    if (upper) mpz_cdiv_q(mpq_numref(out), mpq_numref(t), mpq_denref(t));
++    else mpz_fdiv_q(mpq_numref(out), mpq_numref(t), mpq_denref(t));
++    mpz_set_ui(mpq_denref(out), 1);
++    mpq_div_2exp(out, out, 128);
++    mpq_clears(t, y, d, NULL);
++}
++
++static void evaluate(interval *dest, const mpq_t c, const int *p, const int *k,
++                     const interval *x, const interval *e, int deriv)
++{
++    interval t;
++    init(&t);
++    assign(&t, c);
++    for (int j = 0; j < n; j++) {
++        for (int a = (j == deriv); a < p[j]; a++) multiply(&t, &x[j]);
++        for (int a = 0; a < k[j]; a++) multiply(&t, &e[j]);
++    }
++    add(dest, &t);
++    clear(&t);
++}
++
++static int token(char *buf)
++{
++    int c, n = 0;
++    do c = getchar(); while (c != EOF && isspace(c));
++    while (c != EOF && !isspace(c)) {
++        if (!c || n == 126) return 0;
++        buf[n++] = (char)c;
++        c = getchar();
++    }
++    buf[n] = '\0';
++    return n > 0 && !ferror(stdin);
++}
++
++static int integer(int max)
++{
++    char buf[128], *end;
++    if (!token(buf)) return -1;
++    errno = 0;
++    long a = strtol(buf, &end, 10);
++    return errno || *end || a < 0 || a > max ? -1 : (int)a;
++}
++
++static int rational(mpq_t v)
++{
++    char buf[128];
++    if (!token(buf) || mpq_set_str(v, buf, 10) ||
++        !mpz_sgn(mpq_denref(v))) return 0;
++    mpq_canonicalize(v);
++    return 1;
++}
++
++static int read_system(mpq_t c, mpq_t d)
++{
++    for (int i = 0; i < n; i++) {
++        if (!rational(box[i].lo) || !rational(box[i].hi) ||
++            mpq_cmp(box[i].lo, box[i].hi) > 0 ||
++            mpq_cmp_si(box[i].lo, -16, 1) < 0 || mpq_cmp_ui(box[i].hi, 16, 1) > 0)
++            return 0;
++        mid(c, &box[i]);
++        assign(&center[i], c);
++        exponential(ex[i].lo, box[i].lo, 0);
++        exponential(ex[i].hi, box[i].hi, 1);
++        exponential(ec[i].lo, c, 0);
++        exponential(ec[i].hi, c, 1);
++    }
++    for (int i = 0; i < n; i++) {
++        int terms = integer(4096);
++        if (terms < 0) return 0;
++        while (terms--) {
++            int p[MAX_N], k[MAX_N];
++            if (!rational(c)) return 0;
++            for (int j = 0; j < n; j++) if ((p[j] = integer(32)) < 0) return 0;
++            for (int j = 0; j < n; j++) if ((k[j] = integer(32)) < 0) return 0;
++            evaluate(&f[i], c, p, k, box, ex, -1);
++            evaluate(&fc[i], c, p, k, center, ec, -1);
++            for (int j = 0; j < n; j++) {
++                if (p[j]) {
++                    mpq_set_ui(d, p[j], 1);
++                    mpq_mul(d, d, c);
++                    evaluate(&jac[i][j], d, p, k, box, ex, j);
++                }
++                if (k[j]) {
++                    mpq_set_ui(d, k[j], 1);
++                    mpq_mul(d, d, c);
++                    evaluate(&jac[i][j], d, p, k, box, ex, -1);
++                }
++            }
++        }
++    }
++    char extra;
++    return scanf(" %c", &extra) == EOF && !ferror(stdin);
++}
++
++/* Use the midpoint of the interval Jacobian as preconditioner input. */
++static int invert(mpq_t a, mpq_t b)
++{
++    for (int i = 0; i < n; i++) {
++        for (int j = 0; j < n; j++) mid(matrix[i][j], &jac[i][j]);
++        mpq_set_ui(matrix[i][i+n], 1, 1);
++    }
++    for (int j = 0; j < n; j++) {
++        int k = j;
++        while (k < n && !mpq_sgn(matrix[k][j])) k++;
++        if (k == n) return 0;
++        for (int t = 0; t < 2*n; t++) mpq_swap(matrix[j][t], matrix[k][t]);
++        mpq_set(a, matrix[j][j]);
++        for (int t = 0; t < 2*n; t++) mpq_div(matrix[j][t], matrix[j][t], a);
++        for (int i = 0; i < n; i++) {
++            if (i == j) continue;
++            mpq_set(a, matrix[i][j]);
++            for (int t = 0; t < 2*n; t++) {
++                mpq_mul(b, matrix[j][t], a);
++                mpq_sub(matrix[i][t], matrix[i][t], b);
++            }
++        }
++    }
++    return 1;
++}
++
++static const char *certify(mpq_t a, mpq_t b)
++{
++    for (int i = 0; i < n; i++)
++        if (mpq_sgn(f[i].lo) > 0 || mpq_sgn(f[i].hi) < 0) return "excluded";
++    if (!invert(a, b)) return "unknown";
++    interval image, defect, tmp;
++    init(&image);
++    init(&defect);
++    init(&tmp);
++    int unique = 1, excluded = 0;
++    for (int i = 0; i < n; i++) {
++        assign(&image, center[i].lo);
++        for (int j = 0; j < n; j++) {
++            mpq_neg(a, matrix[i][n+j]);
++            assign(&tmp, a);
++            multiply(&tmp, &fc[j]);
++            add(&image, &tmp);
++        }
++        mpq_set_ui(b, 0, 1);
++        for (int j = 0; j < n; j++) {
++            mpq_set_ui(a, i == j, 1);
++            assign(&defect, a);
++            for (int k = 0; k < n; k++) {
++                mpq_neg(a, matrix[i][n+k]);
++                assign(&tmp, a);
++                multiply(&tmp, &jac[k][j]);
++                add(&defect, &tmp);
++            }
++            mpq_neg(a, defect.lo);
++            mpq_add(b, b, mpq_cmp(a, defect.hi) > 0 ? a : defect.hi);
++            mpq_sub(tmp.lo, box[j].lo, center[j].lo);
++            mpq_neg(tmp.hi, tmp.lo);
++            multiply(&defect, &tmp);
++            add(&image, &defect);
++        }
++        if (mpq_cmp_ui(b, 1, 1) >= 0 || mpq_cmp(image.lo, box[i].lo) < 0 ||
++            mpq_cmp(image.hi, box[i].hi) > 0) unique = 0;
++        if (mpq_cmp(image.hi, box[i].lo) < 0 || mpq_cmp(image.lo, box[i].hi) > 0)
++            excluded = 1;
++    }
++    clear(&image);
++    clear(&defect);
++    clear(&tmp);
++    return excluded ? "excluded" : unique ? "unique" : "unknown";
++}
++
++int main(void)
++{
++    n = integer(MAX_N);
++    if (n < 1) return 2;
++    mpq_t a, b;
++    mpq_inits(a, b, NULL);
++    for (int i = 0; i < n; i++) {
++        init(&box[i]); init(&center[i]); init(&ex[i]); init(&ec[i]);
++        init(&f[i]); init(&fc[i]);
++        for (int j = 0; j < n; j++) init(&jac[i][j]);
++        for (int j = 0; j < 2*n; j++) mpq_init(matrix[i][j]);
++    }
++    int ok = read_system(a, b);
++    if (ok) puts(certify(a, b));
++    for (int i = 0; i < n; i++) {
++        clear(&box[i]); clear(&center[i]); clear(&ex[i]); clear(&ec[i]);
++        clear(&f[i]); clear(&fc[i]);
++        for (int j = 0; j < n; j++) clear(&jac[i][j]);
++        for (int j = 0; j < 2*n; j++) mpq_clear(matrix[i][j]);
++    }
++    mpq_clears(a, b, NULL);
++    return ok ? 0 : 2;
++}
+diff --git a/dec12_engines/real/solve.py b/dec12_engines/real/solve.py
+new file mode 100644
+index 0000000..62db52e
+--- /dev/null
++++ b/dec12_engines/real/solve.py
+@@ -0,0 +1,172 @@
++"""Certified box search for sparse exponential polynomials over Q."""
++
++import argparse
++from collections import deque
++from fractions import Fraction as Q
++import json
++from pathlib import Path
++import sys
++
++sys.path.insert(0, str(Path(__file__).resolve().parent))
++from algebra import (binary_homogeneous_graph, derivative, dot, independent_equations, kernel, parse,
++                     relations, rref, substitute)
++from intervals import I, evaluate, krawczyk, point
++
++
++def rational(x):
++    if type(x) not in (int, str, Q):
++        raise ValueError("use integers or rational strings for endpoints")
++    return Q(x)
++
++
++def prepare(problem):
++    if not isinstance(problem, dict) or set(problem) - {"box", "eq", "gt", "ge"}:
++        raise ValueError("expected a box with eq, gt or ge constraints")
++    box = tuple(I(rational(a), rational(b)) for a, b in problem["box"])
++    n = len(box)
++    if not n:
++        raise ValueError("empty coordinate list")
++    polys = [[parse(f, n) for f in problem.get(kind, [])] for kind in ("eq", "gt", "ge")]
++    return box, polys
++
++
++def signs(box, gt, ge):
++    """-1 impossible, 0 undecided, 1 throughout."""
++    state = 1
++    for group, strict in ((gt, True), (ge, False)):
++        for p in group:
++            v = evaluate(p, box)
++            if v.hi < 0 or (strict and v.hi == 0):
++                return -1
++            if v.lo < 0 or (strict and v.lo == 0):
++                state = 0
++    return state
++
++
++def origin_order(f, x):
++    """Taylor certificate on an entire interval containing zero."""
++    if x.outside():
++        return None
++    for order in range(9):
++        if evaluate(f, (point(Q(0)),)) != point(Q(0)):
++            return order if order and evaluate(f, (x,)).outside() else None
++        f = derivative(f, 0)
++    return None
++
++
++def solve(problem, *, max_nodes=2048, depth=40):
++    original, (eq, gt, ge) = prepare(problem)
++    n = len(original)
++    homogeneous = n == 2 and binary_homogeneous_graph(eq)
++    rows, lower, eq = relations(eq, n)
++    columns = kernel(rows, n)
++    m = len(columns)
++    pivots = rref(rows)
++    domain = tuple(x for i, x in enumerate(original) if i not in pivots)
++    eq = list(independent_equations(substitute(f, columns) for f in eq))
++    _, _, eq = relations(eq, m)  # log rows may coincide on the chart
++    gt = [substitute(f, columns) for f in gt]
++    ge = [substitute(f, columns) for f in ge]
++    # A free-coordinate search must also satisfy the eliminated box faces.
++    for i in pivots:
++        ge.extend(substitute(parse(expr, n), columns)
++                  for expr in (f"x{i}-({original[i].lo})", f"({original[i].hi})-x{i}"))
++    jac = [[derivative(f, i) for i in range(m)] for f in eq]
++    roots, unresolved, cuts, nodes = [], 0, 0, 0
++    stack = deque([(domain, 0)])
++
++    def record(x, kind, **details):
++        lifted = tuple(dot(row, x) for row in zip(*columns)) if m else (point(Q(0)),) * n
++        lo = max(lower, int(any(v.outside() for v in lifted)))
++        # On a rational line x = u t such a graph has exp(x_j) = a_j t^d.
++        # A relation with nonzero coefficient sum would make t algebraic,
++        # contradicting Schanuel for t != 0. A zero sum forces x0 = x1.
++        if homogeneous and (lifted[0] + -lifted[1]).outside():
++            lo = 2
++        hi = lo if all(v.width == 0 for v in lifted) else m
++        enclosure = [[str(v.lo), str(v.hi)] for v in lifted]
++        if all(v.width == 0 for v in lifted) and any(r["box"] == enclosure for r in roots):
++            return
++        roots.append(dict(kind=kind, box=enclosure, differential_rank=[lo, hi], **details))
++
++    while stack and nodes < max_nodes:
++        box, level = stack.popleft()
++        nodes += 1
++        if signs(box, gt, ge) < 0 or any(evaluate(f, box).outside() for f in eq):
++            cuts += 1
++            continue
++        if m == 0:
++            if signs(box, gt, ge) == 1 and not eq:
++                record(box, "linear")
++            else:
++                unresolved += 1
++            continue
++        if m == 1 and eq:
++            order = origin_order(eq[0], box[0])
++            if order:
++                origin = (point(Q(0)),)
++                if any(evaluate(f, origin) != point(Q(0)) for f in eq[1:]) or signs(origin, gt, ge) < 0:
++                    cuts += 1
++                else:
++                    record(origin, "tangent" if order > 1 else "simple", order=order)
++                continue
++        if len(eq) == m:
++            step = krawczyk(box, eq, jac)
++            if step is not None:
++                image, rho, unique = step
++                if any(x.hi < y.lo or y.hi < x.lo for x, y in zip(box, image)):
++                    cuts += 1
++                    continue
++                inner = tuple(I(max(x.lo, y.lo), min(x.hi, y.hi)) for x, y in zip(box, image))
++                if unique:
++                    # Existence on the parent persists under root-preserving
++                    # contractions, even if a later image protrudes slightly.
++                    for _ in range(10):
++                        if max(x.width for x in inner) < Q(1, 2**48):
++                            break
++                        nxt = krawczyk(inner, eq, jac)
++                        if nxt is None:
++                            break
++                        inner = tuple(I(max(x.lo, y.lo), min(x.hi, y.hi))
++                                      for x, y in zip(inner, nxt[0]))
++                    sign = signs(inner, gt, ge)
++                    if sign == 1:
++                        record(inner, "simple", contraction=str(rho))
++                        continue
++                    if sign == -1:
++                        cuts += 1
++                        continue
++                if 2 * max(x.width for x in inner) < max(x.width for x in box):
++                    stack.appendleft((inner, level))
++                    continue
++        c = tuple(point(x.mid) for x in box)
++        if signs(c, gt, ge) == 1 and all(evaluate(p, c) == point(Q(0)) for p in eq):
++            record(c, "witness")
++            unresolved += 1  # existence only, no uniqueness claim
++            break
++        j = max(range(m), key=lambda i: box[i].width)
++        if level >= depth or not box[j].width:
++            unresolved += 1
++            continue
++        x = box[j]
++        for half in (I(x.mid, x.hi), I(x.lo, x.mid)):
++            stack.append((box[:j] + (half,) + box[j+1:], level + 1))
++    unresolved += len(stack)
++    return dict(status="sat" if roots else "unknown" if unresolved else "unsat",
++                roots=roots, relations=rows, reduced_dimension=m, boxes=nodes,
++                excluded=cuts, unresolved=unresolved)
++
++
++if __name__ == "__main__":
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("system", help="JSON with box, eq, gt, ge")
++    parser.add_argument("--nodes", type=int, default=2048)
++    parser.add_argument("--complete", action="store_true", help="unbounded first-order fallback")
++    args = parser.parse_args()
++    data = json.loads(args.system)
++    answer = solve(data, max_nodes=args.nodes)
++    if args.complete and answer["status"] == "unknown":
++        from theory import sentence, decide
++        answer["status"] = "sat" if decide(sentence(*prepare(data))) else "unsat"
++        answer["method"] = "first-order"
++    print(json.dumps(answer, indent=2))
+diff --git a/dec12_engines/real/test.py b/dec12_engines/real/test.py
+new file mode 100644
+index 0000000..6e04fcc
+--- /dev/null
++++ b/dec12_engines/real/test.py
+@@ -0,0 +1,150 @@
++"""Reproduce fast box decisions, then exercise the general decision fallback."""
++
++from decimal import Decimal, localcontext
++from fractions import Fraction as Q
++import os
++from pathlib import Path
++import subprocess
++import sys
++import time
++import unittest
++
++sys.path.insert(0, str(Path(__file__).resolve().parent))
++from intervals import exp_bounds
++from solve import prepare, solve
++from theory import check, clash, decide, field, schema, sentence
++
++
++THERMAL = ["12*x0-2*x1-e0", "13*x1-3*x0-2*e1"]
++# Name, input, expected number of isolated roots, guaranteed differential rank.
++CASES = [
++    ("omega", dict(box=[[0, 1]], eq=["x0*e0-1"]), 1, 1),
++    ("negative-W", dict(box=[[-4, 0]], eq=["x0*e0+1/4"]), 2, 1),
++    ("below-fold", dict(box=[[-4, 0]], eq=["x0*e0+1/2"]), 0, None),
++    ("W-branch", dict(box=[[-4, 0]], eq=["x0*e0+1/4"], gt=["-x0-1"]), 1, 1),
++    ("thermal", dict(box=[[0, 4], [0, 4]], eq=THERMAL), 4, 2),
++    ("thermal-cold", dict(box=[[0, 4], [0, 4]], eq=THERMAL, ge=["1-x1"]), 1, 2),
++    ("two-crossings", dict(box=[[0, 4]], eq=["e0-3*x0"]), 2, 1),
++    ("tangent", dict(box=[[-1, 1]], eq=["e0-1-x0"]), 1, 0),
++    ("cubic", dict(box=[[-1, 1]], eq=["e0-1-x0-x0**2/2"]), 1, 0),
++    ("strict-face", dict(box=[[-1, 1]], eq=["e0-1-x0"], gt=["x0"]), 0, None),
++    ("closed-face", dict(box=[[0, 1]], eq=["e0-1"], ge=["x0"]), 1, 0),
++    ("outside", dict(box=[[1, 2]], eq=["e0-1"]), 0, None),
++    ("redundant", dict(box=[[0, 2], [0, 4]],
++                       eq=["x1-2*x0", "e1-e0**2", "x0*e0-1"]), 1, 1),
++    ("hidden", dict(box=[[0, 2], [0, 4]], eq=["e1-e0**2", "x0*e0-1"]), 1, 1),
++    ("log-powers", dict(box=[[0, 2], [0, 4]], eq=["e1-4", "e0-2"]), 1, 1),
++    ("log-primes", dict(box=[[0, 2], [0, 4]], eq=["e1-3", "e0-2"]), 1, 2),
++    ("log-product", dict(box=[[0, 2]]*3, eq=["e0-2", "e1-3", "e2-6"]), 1, 2),
++    ("inconsistent", dict(box=[[0, 2]]*2, eq=["e0-2", "e1-3", "e0*e1-7"]), 0, None),
++    ("opposite", dict(box=[[-1, 1]]*2, eq=["e0*e1-1", "x1*e1-1"]), 1, 1),
++    ("algebraic", dict(box=[[0, 2]], eq=["x0**2-2"]), 1, 1),
++    ("excluded", dict(box=[[-2, 2]], eq=["x0**2+1"]), 0, None),
++]
++
++
++def c_test(problem, bounds=None):
++    box, (eq, _, _) = prepare(problem)
++    tokens = [len(box)]
++    for a, b in bounds or [(x.lo, x.hi) for x in box]:
++        tokens.extend((a, b))
++    for f in eq:
++        tokens.append(len(f))
++        for (p, k), c in f.items():
++            tokens.extend((c, *p, *k))
++    return subprocess.check_output([Path(os.environ["ENGINE_BIN"]) / "realbox"],
++                                   text=True, input=" ".join(map(str, tokens))).strip()
++
++
++class Boxes(unittest.TestCase):
++    def test_suite(self):
++        total = isolated = checked = 0
++        start = time.perf_counter()
++        for name, problem, count, rank in CASES:
++            with self.subTest(case=name):
++                result = solve(problem)
++                total += result["boxes"]
++                self.assertEqual(result["status"], "sat" if count else "unsat")
++                self.assertEqual(result["unresolved"], 0)
++                self.assertEqual(len(result["roots"]), count)
++                isolated += count
++                if name in ("hidden", "redundant", "log-powers"):
++                    self.assertEqual(result["relations"], [(2, -1)])
++                if name == "log-product":
++                    self.assertEqual(result["relations"], [(1, 1, -1)])
++                for root in result["roots"]:
++                    self.assertEqual(root["differential_rank"], [rank, rank])
++                    if name in ("tangent", "cubic"):
++                        self.assertEqual(root["order"], 2 if name == "tangent" else 3)
++                    for a, b in root["box"]:
++                        self.assertLess(Q(b) - Q(a), Q(1, 10**12))
++                    if root["kind"] == "simple" and not result["relations"]:
++                        pad = Q(1, 10**8)
++                        box = [(Q(a) - pad, Q(b) + pad) for a, b in root["box"]]
++                        self.assertEqual(c_test(problem, box), "unique")
++                        checked += 1
++        elapsed = time.perf_counter() - start
++        print(f"real: {len(CASES)} cases, {total} boxes, {isolated} roots, "
++              f"{checked} C replays in {elapsed:.3f}s")
++
++    def test_independent_ranges(self):
++        for equations in ([], ["x0+x1"]):
++            result = solve(dict(box=[[-1, 1]]*2, eq=equations, gt=["e0-e1"]))
++            self.assertEqual(result["status"], "sat")
++            x, y = result["roots"][0]["box"]
++            self.assertGreater(Q(x[0]), Q(y[0]))
++        result = solve(dict(box=[[0, 1]]*2, eq=["e0-e1-1", "x1-1/4"]))
++        self.assertEqual(result["status"], "sat")
++        self.assertEqual(result["roots"][0]["differential_rank"], [1, 2])
++
++    def test_failure_modes(self):
++        self.assertEqual(solve(CASES[0][1], max_nodes=1)["status"], "unknown")
++        for expression in ("e2", "1.25", "x0/0", "open('x')", "x0**-1"):
++            with self.assertRaises(ValueError):
++                solve(dict(box=[[0, 1]], eq=[expression]))
++        with self.assertRaises(ValueError):
++            solve(dict(box=[[1, 0]]))
++        self.assertEqual(c_test(dict(box=[[-1, 1]], eq=["e0-1-x0"])), "unknown")
++        self.assertEqual(c_test(dict(box=[[-1, 1]], eq=["e0+1"])), "excluded")
++        self.assertEqual(c_test(dict(box=[[-1, 1]]*2, eq=["x1", "x0"])), "unique")
++        for data in ("0", "9", "1\0junk 0 1 1 1 0 1", "1 0 1 1 1/0 0 1", "1 0 17 0", "1 0 1 0 x", "1 0 1 1 -1 0 -2"):
++            proc = subprocess.run([Path(os.environ["ENGINE_BIN"]) / "realbox"],
++                                  input=data, text=True, check=False)
++            self.assertEqual(proc.returncode, 2)
++
++    def test_taylor(self):
++        with localcontext() as ctx:
++            ctx.prec = 100
++            for k in range(-100, 101):
++                x = Q(k, 7)
++                v = exp_bounds(x)
++                numeric = Q((Decimal(k) / 7).exp())
++                self.assertLessEqual(v.lo, numeric)
++                self.assertGreaterEqual(v.hi, numeric)
++
++
++class Theory(unittest.TestCase):
++    def test_language(self):
++        for f in field():
++            check(f)
++        for i in range(256):
++            check(schema(i))
++        for _, problem, _, _ in CASES:
++            check(sentence(*prepare(problem)))
++        with self.assertRaises(ValueError):
++            decide(("=", 0, "free"))
++
++    def test_tableaux(self):
++        self.assertTrue(decide(("=", ("exp", 0), 1)))
++        self.assertFalse(decide(("<", 1, 0)))
++        self.assertTrue(decide(("all", "x", ("some", "y", ("=", "x", "y"))), limit=8))
++        self.assertTrue(decide(("all", "x", ("some", "y", ("=", ("exp", "x"), "y"))), limit=0))
++        self.assertFalse(decide(("some", "x", ("<", "x", "x"))))
++        self.assertTrue(decide(("all", "x", ("=", ("+", "x", 0), "x"))))
++        self.assertTrue(clash([(True, "=", 2, 3), (False, "=", ("exp", 2), ("exp", 3))]))
++        self.assertIsNone(decide(("all", "x", ("<", 0, ("exp", "x"))), limit=0))
++        self.assertFalse(decide(sentence(*prepare(dict(box=[[0, 1]], gt=["0"]))), limit=1))
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/dec12_engines/real/theory.py b/dec12_engines/real/theory.py
+new file mode 100644
+index 0000000..cc74de1
+--- /dev/null
++++ b/dec12_engines/real/theory.py
+@@ -0,0 +1,311 @@
++"""Corollary 1.4 fallback. Fair signed tableaux on both polarities.
++
++This is an unbounded decision algorithm in the computability sense. Use
++solve.py for fast box certificates. A finite step budget can return None.
++"""
++
++import json
++from itertools import count
++from math import isqrt, lcm
++import sys
++
++
++def quantify(op, variables, f):
++    for x in reversed(variables):
++        f = (op, x, f)
++    return f
++
++
++def implies(p, q):
++    return ("or", ("not", p), q)
++
++
++def check(f, names=frozenset(), term=False):
++    """Validate the public tuple language and reject unbound variables."""
++    if term and ((type(f) is int and f in (0, 1)) or (isinstance(f, str) and f in names)):
++        return
++    if not isinstance(f, tuple) or not f or not isinstance(f[0], str):
++        raise ValueError(f"invalid expression {f!r}")
++    op = f[0]
++    if not term and op in ("some", "all") and len(f) == 3 and isinstance(f[1], str):
++        check(f[2], names | {f[1]})
++        return
++    arity = {"+": 2, "*": 2, "exp": 1} if term else {"=": 2, "<": 2, "not": 1, "and": 2, "or": 2}
++    if op not in arity or len(f) != 1 + arity[op]:
++        raise ValueError(f"invalid expression {f!r}")
++    for t in f[1:]:
++        check(t, names, term or op in ("=", "<"))
++
++
++def field():
++    """Ordered field, exp(0)=1 and a first-order epsilon-delta derivative."""
++    x, y, z = "xyz"
++    yield ("=", ("exp", 0), 1)
++    yield ("<", 0, 1)
++    for op, e in (("+", 0), ("*", 1)):
++        yield ("all", x, ("=", (op, x, e), x))
++        yield quantify("all", "xy", ("=", (op, x, y), (op, y, x)))
++        yield quantify("all", "xyz", ("=", (op, (op, x, y), z), (op, x, (op, y, z))))
++    yield ("all", x, ("some", y, ("=", ("+", x, y), 0)))
++    yield ("all", x, ("or", ("=", x, 0), ("some", y, ("=", ("*", x, y), 1))))
++    yield quantify("all", "xyz", ("=", ("*", x, ("+", y, z)), ("+", ("*", x, y), ("*", x, z))))
++    yield quantify("all", "xy", ("or", ("=", x, y), ("or", ("<", x, y), ("<", y, x))))
++    yield quantify("all", "xyz", implies(("and", ("<", x, y), ("<", y, z)), ("<", x, z)))
++    yield quantify("all", "xyz", implies(("<", x, y), ("<", ("+", x, z), ("+", y, z))))
++    yield quantify("all", "xy", implies(("and", ("<", 0, x), ("<", 0, y)), ("<", 0, ("*", x, y))))
++
++    h, d, e = "hde"
++    actual = ("exp", ("+", x, h))
++    tangent = ("+", ("exp", x), ("*", h, ("exp", x)))
++    error = ("*", h, e)
++    positive = ("and", ("<", actual, ("+", tangent, error)), ("<", tangent, ("+", actual, error)))
++    negative = ("and", ("<", ("+", actual, error), tangent), ("<", ("+", tangent, error), actual))
++    near = ("and", ("<", h, d), ("<", 0, ("+", h, d)))
++    control = ("and", implies(("<", 0, h), positive), implies(("<", h, 0), negative))
++    delta = ("some", d, ("and", ("<", 0, d), ("all", h, implies(near, control))))
++    yield quantify("all", (x, e), implies(("<", 0, e), delta))
++    # Give every function value a name so that instantiating universals
++    # only at named elements suffices even for nested terms.
++    for op in ("+", "*"):
++        yield quantify("all", "xy", ("some", z, ("=", (op, x, y), z)))
++    yield ("all", x, ("some", y, ("=", ("exp", x), y)))
++
++
++def unpair(n):
++    diagonal = (isqrt(8 * n + 1) - 1) // 2
++    j = n - diagonal * (diagonal + 1) // 2
++    return diagonal - j, j
++
++
++def schema(index):
++    """Surjective coding of definable sets, v0 distinguished, v1,... parameters."""
++    parameters = set()
++
++    def term(n):
++        i, tag = divmod(n, 6)
++        a, b = unpair(i)
++        if tag < 2:
++            return tag
++        if tag == 2:
++            parameters.add(f"v{i}")
++            return f"v{i}"
++        if tag == 3:
++            return ("exp", term(i))
++        return ("+" if tag == 4 else "*", term(a), term(b))
++
++    def formula(n):
++        i, tag = divmod(n, 5)
++        a, b = unpair(i)
++        if tag < 2:
++            return ("=" if tag == 0 else "<", term(a), term(b))
++        if tag == 2:
++            return ("not", formula(i))
++        if tag == 3:
++            return ("and", formula(a), formula(b))
++        return ("some", f"v{a}", formula(b))
++
++    p = formula(index)
++    x = "v0"
++
++    def upper(u):
++        return ("all", x, implies(p, ("not", ("<", u, x))))
++
++    bounded = ("and", ("some", x, p), ("some", "b", upper("b")))
++    least = ("all", "l", implies(upper("l"), ("not", ("<", "l", "s"))))
++    conclusion = ("some", "s", ("and", upper("s"), least))
++    return quantify("all", sorted(parameters - {x}), implies(bounded, conclusion))
++
++
++def clash(literals):
++    """Congruence closure for ground terms. Strict order is irreflexive."""
++    parent = {0: 0, 1: 1}
++
++    def collect(t):
++        if t not in parent:
++            parent[t] = t
++            if isinstance(t, tuple):
++                for arg in t[1:]:
++                    collect(arg)
++
++    def find(t):
++        while parent[t] != t:
++            t = parent[t]
++        return t
++
++    for sign, op, a, b in literals:
++        collect(a)
++        collect(b)
++        if sign and op == "=":
++            parent[find(a)] = find(b)
++    while True:
++        classes = {}
++        changed = False
++        for t in parent:
++            if isinstance(t, tuple):
++                op, args = t[0], tuple(map(find, t[1:]))
++                u = classes.setdefault((op, args), t)
++                if find(t) != find(u):
++                    parent[find(t)] = find(u)
++                    changed = True
++                # Apply identities in the equivalence classes, retaining
++                # the original terms for congruences discovered later.
++                if op == "exp":
++                    if args[0] != find(0):
++                        continue
++                    u = 1
++                elif op == "*" and find(0) in args:
++                    u = 0
++                else:
++                    identity = find(0 if op == "+" else 1)
++                    if identity not in args:
++                        continue
++                    u = args[1] if args[0] == identity else args[0]
++                if find(t) != find(u):
++                    parent[find(t)] = find(u)
++                    changed = True
++        if not changed:
++            break
++    order = set()
++    for sign, op, a, b in literals:
++        x, y = find(a), find(b)
++        if x == y and sign != (op == "="):
++            return True
++        if op == "<":
++            if (not sign, x, y) in order or (sign and (True, y, x) in order):
++                return True
++            order.add((sign, x, y))
++    return False
++
++
++def ground(term, env):
++    if isinstance(term, str):
++        return env[term]
++    if isinstance(term, int):
++        return term
++    return (term[0], *(ground(t, env) for t in term[1:]))
++
++
++def refuted(goal, polarity, limit):
++    """Close every branch of the bounded tableau or stop at one open leaf."""
++    initial = [(True, f, {}) for f in reversed(list(field()))] + [(polarity, goal, {})]
++    # A FIFO of deferred instantiations includes a recurring schema task.
++    # Fresh integers >= 2 name witnesses, with no distinctness assumption.
++    pending = [(initial, [], [], [], 2, 0)]
++    while pending:
++        work, facts, universals, queue, fresh, steps = pending.pop()
++        while True:
++            if not work:
++                if steps >= limit:
++                    return False
++                if steps == 0:
++                    queue.append(0)
++                steps += 1
++                task = queue.pop(0)
++                if isinstance(task, int):
++                    work.append((True, schema(task), {}))
++                    queue.append(task + 1)
++                else:
++                    work.append(task)
++            sign, f, env = work.pop()
++            op = f[0]
++            if op == "not":
++                work.append((not sign, f[1], env))
++            elif op in ("all", "some"):
++                _, x, body = f
++                if sign == (op == "all"):
++                    # Try a ground term mentioned opposite the bound variable
++                    # immediately, e.g. the witness t in "some y, t = y".
++                    if body[0] in ("=", "<") and x in body[1:]:
++                        other = body[2] if body[1] == x else body[1]
++                        outer = {k: v for k, v in env.items() if k != x}
++                        try:
++                            candidate = ground(other, outer)
++                        except KeyError:
++                            pass  # the term itself depends on x
++                        else:
++                            work.append((sign, body, {**env, x: candidate}))
++                    universals.append((sign, x, body, env))
++                    queue.extend((sign, body, {**env, x: t}) for t in range(fresh))
++                else:
++                    work.append((sign, body, {**env, x: fresh}))
++                    queue.extend((s, b, {**e, v: fresh}) for s, v, b, e in universals)
++                    fresh += 1
++            elif op in ("and", "or"):
++                right = (sign, f[2], env)
++                if sign == (op == "and"):
++                    work.append(right)
++                else:
++                    pending.append((work + [right], facts.copy(), universals.copy(),
++                                    queue.copy(), fresh, steps))
++                work.append((sign, f[1], env))
++            else:
++                facts.append((sign, op, ground(f[1], env), ground(f[2], env)))
++                if clash(facts):
++                    break
++    return True
++
++
++def decide(f, limit=None):
++    """A finite resource limit is optional. None as a result means unresolved."""
++    check(f)
++    for stage in count():
++        budget = 0 if stage == 0 else 1 << (stage - 1)
++        if limit is not None:
++            budget = min(limit, budget)
++        for value in (True, False):
++            if refuted(f, not value, budget):
++                return value
++        if limit is not None and budget >= limit:
++            return None
++
++
++def sentence(box, polys):
++    """Translate an existential box query, clearing denominators with positive LCMs."""
++    names = tuple(f"x{i}" for i in range(len(box)))
++
++    def natural(k):
++        if k <= 1:
++            return k
++        double = ("*", ("+", 1, 1), natural(k // 2))
++        return ("+", double, 1) if k % 2 else double
++
++    def product(factors):
++        if len(factors) == 1:
++            return factors[0]
++        i = len(factors) // 2
++        return ("*", product(factors[:i]), product(factors[i:]))
++
++    def constraint(terms, kind):
++        d = lcm(*(c.denominator for c, _ in terms))
++        sides = [0, 0]
++        for c, factors in terms:
++            if c:
++                t = product([natural(abs(int(d * c))), *factors])
++                sides[c < 0] = ("+", sides[c < 0], t)
++        a, b = sides
++        return {"eq": ("=", a, b), "gt": ("<", b, a), "ge": ("not", ("<", a, b))}[kind]
++
++    conditions = []
++    for x, interval in zip(names, box):
++        conditions.append(constraint([(1, [x]), (-interval.lo, [])], "ge"))
++        conditions.append(constraint([(-1, [x]), (interval.hi, [])], "ge"))
++    for group, kind in zip(polys, ("eq", "gt", "ge"), strict=True):
++        for f in group:
++            terms = []
++            for (p, k), c in f.items():
++                factors = []
++                for x, a, b in zip(names, p, k):
++                    factors.extend([x] * a + [("exp", x)] * b)
++                terms.append((c, factors))
++            conditions.append(constraint(terms, kind))
++    result = conditions.pop()
++    for p in conditions:
++        result = ("and", p, result)
++    return quantify("some", names, result)
++
++
++if __name__ == "__main__":
++    def freeze(x):
++        return tuple(map(freeze, x)) if isinstance(x, list) else x
++
++    print(json.dumps(decide(freeze(json.loads(sys.argv[1])))))
+diff --git a/dec12_engines/tensor/README.md b/dec12_engines/tensor/README.md
+new file mode 100644
+index 0000000..1869c3f
+--- /dev/null
++++ b/dec12_engines/tensor/README.md
+@@ -0,0 +1,137 @@
++# Cut rank and modular quantization
++
++Run from this directory with Python 3.11+ (standard library) and a C11 compiler.
++
++```sh
++export CUDA_VISIBLE_DEVICES="" WEIGHTS=0 PYTHONDONTWRITEBYTECODE=1
++export ENGINE_BIN="$(mktemp -d)"
++cc -std=c11 -O3 -Wall -Wextra -Werror tensor.c -o "$ENGINE_BIN/tensor" -lm
++python3 -I -B test.py
++python3 -I -B oracle.py 32 4 1/16 16
++python3 -I -B coding.py --budget 2080
++```
++
++## Certified shared-index cuts
++
++OpenAI, [*Arithmetic tensor geometry*, December 11, 2026, Theorem 2.1](https://github.com/openai/math/blob/main/preprints/Arithmetic-tensor-geometry-December-11-2026/build/main.tex#L457-L473),
++`thm:robust-cut-rank` (verbatim LaTeX).
++
++```tex
++\begin{theorem}[Rank under a norm error and a divisible error]
++\label{thm:robust-cut-rank}
++Let \(Y\) be a product of shared indices. Suppose
++\[
++ Y=Z+G+E,\qquad Z\in 2^{-b}\Z\ \text{entrywise},\quad
++ G\in 2^q\Z\ \text{entrywise},\quad
++ \|E\|_F\le \epsilon\|Y\|_F
++\]
++for integers \(b\ge0\), \(q\ge1\) and \(0\le\epsilon<1\).
++Fix a cut and let \(r\) be the rank of the flattening of \(Y\).
++Then the rank \(R\) of the flattening of \(Z\) satisfies
++\[
++ R\ \ge\
++ (1-\epsilon^2)r\,
++ \frac{q-\log_2\bigl(1+\epsilon/\sqrt{1-\epsilon^2}\bigr)}{q+b}.
++\]
++\end{theorem}
++```
++
++For a cut, multiply the dimensions of the crossing shared indices to obtain
++`r`. The nonzero part of its flattening consists of identical blocks of
++`I_r`. The same rank and relative norm error apply when a witness is repeated
++on those blocks. The theorem concerns these products only.
++
++`oracle.py r q epsilon max_b` accepts an exact rational tolerance and reports
++changes in either bound as the denominator budget increases. The Python API
++`lower_rank(r,b,q,error2)` takes **squared** relative error. It encloses the
++logarithm by integer square root and repeated squaring with outward rounding,
++increasing precision until both endpoints imply the same integer ceiling.
++It also applies the observation after the theorem that rank is at least one.
++The C command `tensor bound r b q epsilon_num epsilon_den` returns the raw
++real expression in long double for screening. Use Python for certification.
++
++The witness uses the paper's $A_{ij}=L^{i-j}$ example after
++`modular:thm:diagonals`. Take $L=2^q$, split a retained prefix into contiguous
++blocks of width $1+\lfloor b/q\rfloor$ (possibly a shorter last block), and
++put $A$ on each diagonal block of $Z$. Cancel its strictly lower triangle
++with $G$. The upper triangle contributes squared error
++$\sum_{d=1}^{h-1}(h-d)2^{-2qd}$ per block of length $h$. Each dropped
++diagonal contributes one. Each retained block costs one rank.
++`frontier` keeps the cheapest feasible rank from all such widths and prefixes.
++`witness(r,witness_b,q,keep)` materializes the reported $Z,G,E$ as fractions.
++`tensor witness r witness_b q keep` independently emits $2^b Z$ as integers
++for $1\le r\le256$, $0\le b\le30$, $1\le q\le30$.
++
++At $r=32$, $q=4$, $\epsilon=1/16$, the lower and achieved ranks coincide.
++
++| Fractional bits $b$ | Certified minimum rank | Witness relative error squared |
++| ---: | ---: | ---: |
++| 0 | 32 | 0 |
++| 4 | 16 | 1/512 |
++| 8 | 11 | 2693/1048576 |
++| 12 | 8 | 197121/67108864 |
++| 16 | 7 | 210306563/68719476736 |
++
++At $b=6$ the lower bound is 13 and this construction needs 16. An open
++gap makes no optimality claim. Large powers in $Z$ and $G$ can make sharp
++rank witnesses expensive to store. The denominator exponent alone omits
++magnitude, signs and wrap positions.
++
++## Empirical codec for general matrices
++
++`tensor encode m n f b q rank modular` reads exactly $mn$ signed integer
++samples $X$ in row order on standard input. The target is $Y=2^{-f}X$.
++For each rank term it writes an integer column $u$ and row $v$ on two
++successive lines, then writes $m$ rows of wrap counts $W$. Decode as
++$2^{-b}\sum uv^T+2^qW$. The Python interface is
++`coding.encode(samples, f, b, q, rank, modular=True)`. Use dimensions
++1–256, samples with magnitude at most $2^{26}$, $0\le b\le f\le12$,
++$1\le q\le10$, rank from zero to $\min(m,n)$ and modular flag 0 or 1.
++
++```sh
++printf '1024 512 256 128\n' | "$ENGINE_BIN/tensor" encode 2 2 10 6 4 1 1
++python3 -I -B coding.py --spikes 0 --budget 4128
++python3 -I -B coding.py --jitter 2048 --budget 7200
++python3 -I -B coding.py > sweep.csv
++```
++
++Center the residual modulo $2^q$ before and after each term when wraps are
++enabled. Seed with the row containing its largest absolute value. Alternate
++five bounded integer least-squares updates per factor pair, rounding ties
++away from zero. Rank is a factor budget. The number of independent terms
++may be smaller. Both versions use exact integer arithmetic.
++
++The CSV sweep fixes $f=10$, tests $q=2,3,4,5$, $b=4,6,8,10$ and ranks
++0, 1, 2, 4, 8, with and without wraps. It also tests signed symmetric
++uniform quantization at 2–16 bits and every positive truncation rank of
++a one-sided Jacobi SVD. SVD fitting uses floating point. For every method
++the decoded squared relative Frobenius error is evaluated as a fraction.
++`--budget` returns the best observed point per method within a cap in bits.
++
++The payload model assumes known dimensions, input scale and method.
++Uniform stores its exact integer peak in 32 bits. SVD stores $U\Sigma$ and
++$V$ as binary32 plus a 32-bit header. Integer factors use a 32-bit header
++and $1+\lceil(b+q)/2\rceil$ bits per coefficient. For a nonempty wrap list,
++add 17 count bits, 6 width bits, and per nonzero
++$\lceil\log_2(mn)\rceil$ position bits plus a sign and the maximum magnitude
++bit length. These are packed bit counts. Text I/O is for inspection.
++
++With seed 41 the structured source is a rank-two sum of integer outer
++products plus bounded noise. The dense source uses independent random signs,
++mantissas and a capped geometric distribution of binary exponents. Both
++receive 16 signed spikes of magnitudes 8, 16, 32 or 64 at distinct positions,
++favoring aligned wraps. `--jitter` perturbs these spikes by up to the specified
++number of input units. All matrices are synthetic $32\times32$ examples.
++No shared-index bound or inference about trained weights applies here.
++
++| Source | Bit cap | Wrap $(b,q,R)$ | Wrap bits | Relative error | Uniform | SVD32 | Factors without wraps |
++| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
++| Structured | 2080 | (10,2,2) | 1207 | 0.002566 | 0.631011 | 0.859174 | 0.477660 |
++| Dense heavy tail | 6176 | (10,2,8) | 4487 | 0.095183 | 0.127390 | 0.510571 | 0.260090 |
++| Dense heavy tail | 7200 | (10,2,8) | 4487 | 0.095183 | 0.087502 | 0.510571 | 0.260090 |
++| Structured, no spikes | 4128 | (10,2,8) | 3616 | 0.005056 | 0.138596 | 0.004817 | 0.005056 |
++
++At two scalar bits the structured example strongly favors wraps. On the dense
++sample uniform overtakes this rank-limited search at seven bits. With no
++spikes, rank-two SVD wins the last comparison and both integer methods
++choose zero wraps. These crossovers depend on the rank grid and header model.
+diff --git a/dec12_engines/tensor/coding.py b/dec12_engines/tensor/coding.py
+new file mode 100644
+index 0000000..4d91049
+--- /dev/null
++++ b/dec12_engines/tensor/coding.py
+@@ -0,0 +1,213 @@
++"""Integer modular codec and exact decoded-error comparisons on synthetic data."""
++
++import argparse
++import csv
++import sys
++from fractions import Fraction as Q
++from math import copysign, fsum, hypot, isqrt, sqrt
++from random import Random
++from struct import pack, unpack
++from typing import NamedTuple
++
++
++def _nearest(x, d):
++    return (1 if x >= 0 else -1) * ((abs(x) + d // 2) // d)
++
++
++def _factor(data, v, step, bound):
++    den = sum(a * a for a in v) * step
++    if den == 0:
++        return [0] * len(data)
++    return [max(-bound, min(bound, _nearest(sum(x * y for x, y in zip(row, v)), den)))
++            for row in data]
++
++
++def encode(samples, f, b, q, rank, modular=True):
++    """Return integer outer products and coarse wraps, with input in units 2^-f."""
++    m, n = len(samples), len(samples[0]) if samples else 0
++    if not (1 <= m <= 256 and 1 <= n <= 256 and 0 <= b <= f <= 12
++            and 1 <= q <= 10 and 0 <= rank <= min(m, n)
++            and all(len(row) == n and all(type(x) is int and abs(x) <= 2**26
++                                         for x in row) for row in samples)):
++        raise ValueError("invalid codec dimensions, parameters or samples")
++    step, period = 1 << (f - b), 1 << (f + q)
++    bound = (1 << ((b + q + 1) // 2)) - 1
++    residue = [list(row) for row in samples]
++    wraps = [[0] * n for _ in range(m)]
++    factors = []
++    for k in range(rank + 1):
++        if modular:
++            for row, codes in zip(residue, wraps):
++                for j, x in enumerate(row):
++                    w = _nearest(x, period)
++                    row[j] -= period * w
++                    codes[j] += w
++        if k == rank:
++            break
++        pivot = max(residue, key=lambda row: max(map(abs, row)))
++        peak = max(map(abs, pivot))
++        scale = max(1, min(bound, isqrt(peak // step)))
++        v = [_nearest(scale * x, peak or 1) for x in pivot]
++        columns = list(zip(*residue))
++        for _ in range(5):
++            u = _factor(residue, v, step, bound)
++            v = _factor(columns, u, step, bound)
++        factors.append((u, v))
++        for row, a in zip(residue, u):
++            for j, d in enumerate(v):
++                row[j] -= a * d * step
++    return factors, wraps
++
++
++class Point(NamedTuple):
++    method: str
++    bits: int
++    error2: Q
++    rank: int
++    b: int
++    q: int
++    nonzeros: int
++
++
++def _energy(samples):
++    return sum(x * x for row in samples for x in row) or 1
++
++
++def measure(samples, f, b, q, factors, wraps, modular=True):
++    """Budget a sparse index list, both factor matrices, and codec metadata."""
++    m, n, rank = len(samples), len(samples[0]), len(factors)
++    bits = 32 + (m + n) * rank * (1 + (q + b + 1) // 2)
++    nonzero = [w for row in wraps for w in row if w]
++    if nonzero:
++        width = 1 + max(map(abs, nonzero)).bit_length()
++        bits += (17 + 6) + len(nonzero) * ((m * n - 1).bit_length() + width)
++    error = 0
++    for i, row in enumerate(samples):
++        for j, x in enumerate(row):
++            z = sum(u[i] * v[j] for u, v in factors)
++            error += (x - (z << (f - b)) - (wraps[i][j] << (f + q))) ** 2
++    return Point("wrap" if modular else "plain-factor", bits, Q(error, _energy(samples)),
++                 rank, b, q, len(nonzero))
++
++
++def uniform(samples, bits):
++    """Symmetric signed uniform quantization, one exact int32 peak per matrix."""
++    peak = max(abs(x) for row in samples for x in row) or 1
++    levels = 2 ** (bits - 1) - 1
++    error = sum((x * levels - _nearest(x * levels, peak) * peak) ** 2
++                for row in samples for x in row)
++    return Point("uniform", 32 + bits * len(samples) * len(samples[0]),
++                 Q(error, levels * levels * _energy(samples)), 0, bits, 0, 0)
++
++
++def _f32(x):
++    return unpack("f", pack("f", x))[0]
++
++
++def svd(samples):
++    """One-sided Jacobi SVD. Evaluate each truncation after binary32 storage."""
++    m, n = len(samples), len(samples[0])
++    energy = _energy(samples)
++    cols = [list(map(float, col)) for col in zip(*samples)]
++    right = [[float(i == j) for i in range(n)] for j in range(n)]
++    for _ in range(64):
++        changed = False
++        for i, a in enumerate(cols):
++            for j in range(i):
++                b = cols[j]
++                p, q = fsum(x * x for x in a), fsum(y * y for y in b)
++                h = fsum(x * y for x, y in zip(a, b))
++                if min(p, q) <= energy * 1e-30 or abs(h) <= 1e-14 * sqrt(p * q):
++                    continue
++                t = (q - p) / (2 * h)
++                tangent = copysign(1 / (abs(t) + hypot(1, t)), t)
++                c = 1 / hypot(1, tangent)
++                s = c * tangent
++                for left, other in ((a, b), (right[i], right[j])):
++                    for k, (x, y) in enumerate(zip(left, other)):
++                        left[k], other[k] = c * x - s * y, s * x + c * y
++                changed = True
++        if not changed:
++            break
++    else:
++        raise ArithmeticError("Jacobi SVD failed to converge")
++    order = sorted(range(n), key=lambda i: -fsum(x*x for x in cols[i]))
++    residual = [[Q(x) for x in row] for row in samples]
++    for rank, k in enumerate(order[:min(m, n)], 1):
++        v = [Q(_f32(x)) for x in right[k]]
++        for row, a in zip(residual, cols[k]):
++            u = Q(_f32(a))
++            for j, x in enumerate(v):
++                row[j] -= u * x
++        error = sum(x * x for row in residual for x in row)
++        yield Point("svd32", 32 + 32 * rank * (m + n), error / energy, rank, 32, 0, 0)
++
++
++def synthetic(structured, spikes, seed=41, n=32, jitter=0):
++    """Fixed-point f=10 samples. spikes is a count of distinct positions."""
++    rng = Random(seed)
++    def vector():
++        return [rng.randrange(-16, 17) for _ in range(n)]
++
++    def tail():
++        level = 0
++        while level < 6 and rng.randrange(3) == 0:
++            level += 1
++        return rng.choice((-1, 1)) * (rng.randrange(256, 512) << level)
++
++    a, b, c, d = vector(), vector(), vector(), vector()
++    data = [[4 * (x*y + z*w) + rng.randrange(-4, 5) if structured else tail()
++             for y, w in zip(b, d)] for x, z in zip(a, c)]
++    positions = rng.sample(range(n*n), spikes)
++    for index in positions:
++        i, j = divmod(index, n)
++        data[i][j] += rng.choice((-1, 1)) * (1 << rng.randrange(13, 17))
++    if jitter:
++        for index in positions:
++            i, j = divmod(index, n)
++            data[i][j] += rng.randrange(-jitter, jitter + 1)
++    return data
++
++
++def sweep(samples):
++    yield from (uniform(samples, k) for k in range(2, 17))
++    yield from svd(samples)
++    for q in (2, 3, 4, 5):
++        for b in (4, 6, 8, 10):
++            for rank in (0, 1, 2, 4, 8):
++                for modular in (True, False):
++                    encoded = encode(samples, 10, b, q, rank, modular)
++                    yield measure(samples, 10, b, q, *encoded, modular)
++
++
++def best(points, budget):
++    """Best decoded error by method at or below a payload budget."""
++    chosen = {}
++    for point in points:
++        if point.bits > budget:
++            continue
++        old = chosen.get(point.method)
++        if old is None or (point.error2, point.bits) < (old.error2, old.bits):
++            chosen[point.method] = point
++    return chosen
++
++
++if __name__ == "__main__":
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("--seed", type=int, default=41)
++    parser.add_argument("--spikes", type=int, default=16)
++    parser.add_argument("--jitter", type=int, default=0)
++    parser.add_argument("--budget", type=int)
++    args = parser.parse_args()
++    if not 0 <= args.spikes <= 1024 or not 0 <= args.jitter <= 65536:
++        parser.error("expected spikes in [0,1024] and jitter in [0,65536]")
++    writer = csv.writer(sys.stdout, lineterminator="\n")
++    writer.writerow(("source", *Point._fields, "relative_error"))
++    for structured in (True, False):
++        samples = synthetic(structured, args.spikes, args.seed, jitter=args.jitter)
++        points = sweep(samples)
++        if args.budget is not None:
++            points = best(points, args.budget).values()
++        for point in points:
++            writer.writerow(("structured" if structured else "heavy-tail", *point,
++                             f"{sqrt(point.error2):.9g}"))
+diff --git a/dec12_engines/tensor/oracle.py b/dec12_engines/tensor/oracle.py
+new file mode 100644
+index 0000000..5fc1066
+--- /dev/null
++++ b/dec12_engines/tensor/oracle.py
+@@ -0,0 +1,118 @@
++"""Exact cut certificates for products of shared indices, with identity witnesses."""
++
++import argparse
++from fractions import Fraction as Q
++from math import ceil, isqrt
++
++
++def _log_interval(x, bits):
++    """Enclose log2(1+sqrt(x)) with outward-rounded fixed-point squaring."""
++    root = isqrt(x.numerator // x.denominator)
++    prefix = (root + 1).bit_length() - 1
++    if root * root == x and root + 1 == 1 << prefix:
++        return Q(prefix), Q(prefix)
++    unit = 1 << (2 * bits)
++    low = (unit + isqrt((unit * unit * x.numerator) // x.denominator)) >> prefix
++    high = low + 1
++    scale = 1
++    for _ in range(bits):
++        low = low * low // unit
++        high = -(-high * high // unit)
++        if low < 2 * unit <= high:
++            break
++        carry = low >= 2 * unit
++        if carry:
++            low //= 2
++            high = (high + 1) // 2
++        prefix = 2 * prefix + int(carry)
++        scale *= 2
++    return Q(prefix, scale), Q(prefix + 1, scale)
++
++
++def _validate(r, b, q):
++    if any(type(v) is not int for v in (r, b, q)) or r < 1 or b < 0 or q < 1:
++        raise ValueError("need integral r >= 1, b >= 0 and q >= 1")
++
++
++def lower_rank(r, b, q, error2):
++    """Theorem 2.1 rounded up, strengthened to at least one. Input is ε²."""
++    _validate(r, b, q)
++    if not isinstance(error2, (int, Q)) or not 0 <= error2 < 1:
++        raise ValueError("need rational squared relative error in [0,1)")
++    u = 1 - Q(error2)
++    bits = 32
++    while True:
++        lo, hi = _log_interval((1 - u) / u, bits)
++        low = max(1, ceil(u * r * (q - hi) / (q + b)))
++        high = max(1, ceil(u * r * (q - lo) / (q + b)))
++        if low == high:
++            return low
++        # A rational log would give (1+sqrt(x))^n = 2^m. For nonsquare
++        # rational x its conjugate has smaller modulus, an impossibility.
++        # For square x the only rational cases are handled above.
++        bits *= 2
++
++
++def witness(r, b, q, keep=None):
++    """Materialize Z,G,E for I_r in exact arithmetic. Optionally drop a tail."""
++    _validate(r, b, q)
++    keep = r if keep is None else keep
++    if type(keep) is not int or not 1 <= keep <= r:
++        raise ValueError("keep must lie in [1,r]")
++    size = b // q + 1
++    z = [[Q(0)] * r for _ in range(r)]
++    g = [[Q(0)] * r for _ in range(r)]
++    e = [[Q(int(i == j)) for j in range(r)] for i in range(r)]
++    for i in range(keep):
++        start = i // size * size
++        for j in range(start, min(start + size, keep)):
++            z[i][j] = Q(2) ** (q * (i - j))
++            if i > j:
++                g[i][j] = -z[i][j]
++            e[i][j] -= z[i][j] + g[i][j]
++    return z, g, e
++
++
++def frontier(r, q, error2, max_b):
++    """Emit changes in lower and achievable ranks as fractional bits increase."""
++    _validate(r, max_b, q)
++    previous = None
++    best, size, keep, achieved = r, 1, r, Q(0)
++    for b in range(max_b + 1):
++        lower = lower_rank(r, b, q, error2)
++        width = b // q + 1
++        if b % q == 0 and 1 < width <= r:
++            # The error of a full block is sum((width-d)*x**d, 1<=d<width).
++            # Each retained diagonal costs less than deleting it. At a fixed
++            # rank fill the blocks before testing a final partial block.
++            x = Q(1, 1 << (2 * q))
++            def block_cost(h):
++                return x * (h - 1 - h * x + x ** h) / (1 - x) ** 2
++
++            cost = block_cost(width)
++            k = min((r - 1) // width + 1, ceil((1 - error2) * r / (width - cost)))
++            n = min(r, k * width)
++            whole, tail = divmod(n, width)
++            error = whole * cost + block_cost(tail) + (r - n)
++            if error <= error2 * r and k < best:
++                best, size, keep, achieved = k, width, n, error / r
++        elif b == 0:
++            best = keep = ceil((1 - error2) * r)
++            achieved = Q(r - keep, r)
++        if previous != (lower, best):
++            yield b, lower, best, (size - 1) * q, keep, achieved
++            previous = lower, best
++
++
++if __name__ == "__main__":
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("r", type=int)
++    parser.add_argument("q", type=int)
++    parser.add_argument("epsilon", type=Q)
++    parser.add_argument("max_b", type=int)
++    args = parser.parse_args()
++    if not 0 <= args.epsilon < 1:
++        parser.error("epsilon must lie in [0,1)")
++    print("b lower_rank witness_rank witness_b keep relative_error_squared")
++    for row in frontier(args.r, args.q, args.epsilon ** 2, args.max_b):
++        print(*row)
+diff --git a/dec12_engines/tensor/tensor.c b/dec12_engines/tensor/tensor.c
+new file mode 100644
+index 0000000..304f1b8
+--- /dev/null
++++ b/dec12_engines/tensor/tensor.c
+@@ -0,0 +1,151 @@
++/* Integer dyadic factorization and identity witnesses. No matrix library. */
++#include <errno.h>
++#include <inttypes.h>
++#include <math.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++enum { LIMIT = 256, MAX_SAMPLE = 1 << 26 };
++static int64_t residual[LIMIT][LIMIT], wraps[LIMIT][LIMIT];
++
++static int parse(const char *s, int low, int high)
++{
++    char *end;
++    errno = 0;
++    long value = strtol(s, &end, 10);
++    if (errno || end == s || *end != '\0' || value < low || value > high) {
++        fprintf(stderr, "Expected integer in [%d,%d]\n", low, high);
++        exit(2);
++    }
++    return (int)value;
++}
++
++/* Exact nearest integer, half away from zero. */
++static int64_t nearest(int64_t x, int64_t d)
++{
++    return x < 0 ? -((-x + d / 2) / d) : (x + d / 2) / d;
++}
++
++static int64_t clipped(int64_t value, int limit)
++{
++    if (value < -limit) return -limit;
++    return value > limit ? limit : value;
++}
++
++static void center(int m, int n, int64_t period)
++{
++    for (int i = 0; i < m; ++i) {
++        for (int j = 0; j < n; ++j) {
++            int64_t w = nearest(residual[i][j], period);
++            wraps[i][j] += w;
++            residual[i][j] -= w * period;
++        }
++    }
++}
++
++/* Solve one bounded integer least-squares factor with the other fixed.
++   At most 256 terms, |factor| < 2^11 and |residual| < 2^32. */
++static void fit(int rows, int cols, int transpose, int step, int bound,
++                int64_t *target, const int64_t *other)
++{
++    int64_t norm = 0;
++    for (int j = 0; j < cols; ++j) norm += other[j] * other[j];
++    for (int i = 0; i < rows; ++i) {
++        int64_t dot = 0;
++        for (int j = 0; j < cols; ++j) {
++            dot += (transpose ? residual[j][i] : residual[i][j]) * other[j];
++        }
++        target[i] = norm ? clipped(nearest(dot, step * norm), bound) : 0;
++    }
++}
++
++static void vector(int length, const int64_t *values)
++{
++    for (int i = 0; i < length; ++i)
++        printf("%" PRId64 "%c", values[i], i + 1 == length ? '\n' : ' ');
++}
++
++static int encode(char **args)
++{
++    int m = parse(args[0], 1, LIMIT), n = parse(args[1], 1, LIMIT);
++    int f = parse(args[2], 0, 12), b = parse(args[3], 0, f);
++    int q = parse(args[4], 1, 10), rank = parse(args[5], 0, m < n ? m : n);
++    int modular = parse(args[6], 0, 1);
++    int step = 1 << (f - b), period = 1 << (q + f);
++    int bound = (1 << ((q + b + 1) / 2)) - 1;
++    char token[32];
++    for (int i = 0; i < m; ++i) {
++        for (int j = 0; j < n; ++j) {
++            if (scanf("%31s", token) != 1 || strlen(token) == 31) return 2;
++            residual[i][j] = parse(token, -MAX_SAMPLE, MAX_SAMPLE);
++        }
++    }
++    if (scanf("%31s", token) != EOF || ferror(stdin)) return 2;
++
++    if (modular) center(m, n, period);
++    for (int k = 0; k < rank; ++k) {
++        int64_t u[LIMIT], v[LIMIT], peak = 0;
++        int pivot = 0;
++        for (int i = 0; i < m; ++i) {
++            for (int j = 0; j < n; ++j) {
++                int64_t a = llabs(residual[i][j]);
++                if (a > peak) {
++                    peak = a;
++                    pivot = i;
++                }
++            }
++        }
++        int scale = 1;
++        while (scale < bound && (scale + 1) * (scale + 1) <= peak / step)
++            ++scale;
++        for (int j = 0; j < n; ++j)
++            v[j] = peak ? nearest(scale * residual[pivot][j], peak) : 0;
++        for (int sweep = 0; sweep < 5; ++sweep) {
++            fit(m, n, 0, step, bound, u, v);
++            fit(n, m, 1, step, bound, v, u);
++        }
++        vector(m, u);
++        vector(n, v);
++        for (int i = 0; i < m; ++i)
++            for (int j = 0; j < n; ++j)
++                residual[i][j] -= u[i] * v[j] * step;
++        if (modular) center(m, n, period);
++    }
++    for (int i = 0; i < m; ++i) vector(n, wraps[i]);
++    return 0;
++}
++
++static int witness(char **args)
++{
++    int r = parse(args[0], 1, LIMIT), b = parse(args[1], 0, 30);
++    int q = parse(args[2], 1, 30), keep = parse(args[3], 1, r);
++    int width = 1 + b / q;
++    for (int i = 0; i < r; ++i) {
++        int64_t row[LIMIT] = {0};
++        for (int j = 0; i < keep && j < keep; ++j)
++            if (i / width == j / width)
++                row[j] = INT64_C(1) << (b + q * (i - j));
++        vector(r, row);
++    }
++    return 0;
++}
++
++int main(int argc, char **argv)
++{
++    if (argc == 9 && !strcmp(argv[1], "encode")) return encode(argv + 2);
++    if (argc == 6 && !strcmp(argv[1], "witness")) return witness(argv + 2);
++    if (argc == 7 && !strcmp(argv[1], "bound")) {
++        int r = parse(argv[2], 1, 1000000000), b = parse(argv[3], 0, 1000000);
++        int q = parse(argv[4], 1, 1000000), den = parse(argv[6], 1, 1000000000);
++        long double e = (long double)parse(argv[5], 0, den - 1) / den;
++        long double u = (1 - e) * (1 + e);
++        printf("%.18Lg\n", u * r * (q - log2l(1 + e / sqrtl(u))) / (q + b));
++        return 0;
++    }
++    fputs("tensor encode m n f b q rank modular < samples\n"
++          "tensor witness r b q keep\n"
++          "tensor bound r b q epsilon_num epsilon_den\n", stderr);
++    return 2;
++}
+diff --git a/dec12_engines/tensor/test.py b/dec12_engines/tensor/test.py
+new file mode 100644
+index 0000000..74eb2b4
+--- /dev/null
++++ b/dec12_engines/tensor/test.py
+@@ -0,0 +1,133 @@
++"""Replay cut, lattice, compression and C11 checks under isolated Python."""
++
++import math
++import os
++import subprocess
++import sys
++import unittest
++from fractions import Fraction as Q
++from pathlib import Path
++
++HERE = Path(__file__).resolve().parent
++sys.path.insert(0, str(HERE))
++import coding
++import oracle
++
++BINARY = Path(os.environ.get("ENGINE_BIN", HERE)).resolve() / "tensor"
++
++
++def run_c(*args, samples=(), invalid=False):
++    data = "\n".join(" ".join(map(str, row)) for row in samples)
++    result = subprocess.run([str(BINARY), *map(str, args)], text=True, input=data,
++                            capture_output=True, check=False)
++    if result.returncode != (2 if invalid else 0):
++        raise RuntimeError(f"Unexpected tensor {args} status {result.returncode} {result.stderr}")
++    return result.stdout
++
++
++def rank(matrix):
++    basis = {}
++    for row in matrix:
++        for j in range(len(row)):
++            entry = row[j]
++            if entry:
++                if j not in basis:
++                    basis[j] = [x / entry for x in row]
++                    break
++                row = [x - entry * y for x, y in zip(row, basis[j])]
++    return len(basis)
++
++
++class Cut(unittest.TestCase):
++    def test_ceil(self):
++        for r, b, q, num, den in [(30, 6, 4, 0, 1), (32, 8, 4, 1, 16),
++                                  (22, 7, 1, 99, 100), (55, 0, 9, 1, 3)]:
++            e = num / den
++            u = 1 - e * e
++            estimate = u * r * (q - math.log2(1 + e / math.sqrt(u))) / (q + b)
++            value = float(run_c("bound", r, b, q, num, den))
++            self.assertTrue(math.isclose(value, estimate, rel_tol=1e-13))
++            self.assertEqual(oracle.lower_rank(r, b, q, Q(num, den)**2),
++                             max(1, math.ceil(value)))
++        for sign, expected in [(-1, 9), (0, 8), (1, 8)]:
++            self.assertEqual(oracle.lower_rank(32, 1, 3, Q(1, 2) + Q(sign, 2**180)),
++                             expected)
++
++    def test_witness(self):
++        found = []
++        for r, q, tolerance, max_b in [(32, 4, Q(1, 256), 16), (12, 1, Q(1, 2), 4),
++                                        (9, 10, Q(1, 3), 30), (7, 2, Q(0), 6)]:
++            for b, lower, upper, grid, keep, achieved in oracle.frontier(r, q, tolerance, max_b):
++                z, g, e = oracle.witness(r, grid, q, keep)
++                self.assertLessEqual(grid, b)
++                self.assertEqual(rank(z), upper)
++                self.assertLessEqual(lower, upper)
++                self.assertLessEqual(achieved, tolerance)
++                self.assertEqual(sum(x*x for row in e for x in row), r * achieved)
++                if r == 32 and lower == upper:
++                    found.append((b, lower))
++                native = run_c("witness", r, grid, q, keep)
++                self.assertEqual(list(map(int, native.split())), [x*2**grid for row in z for x in row])
++                for i in range(r):
++                    for j in range(r):
++                        self.assertEqual((g[i][j] / 2**q).denominator, 1)
++                        self.assertEqual(z[i][j] + g[i][j] + e[i][j], int(i == j))
++        self.assertEqual(found, [(0, 32), (4, 16), (8, 11), (12, 8), (16, 7)])
++
++    def test_reject(self):
++        for params in [(0, 2, 1, 0), (1, -1, 2, 0), (2, 2, 0, 0), (2, 0, 1, 1)]:
++            with self.assertRaises(ValueError):
++                oracle.lower_rank(*params)
++        run_c("bound", 1, 1, 1, 1, 1, invalid=True)
++        run_c("witness", 3, 31, 2, 2, invalid=True)
++        run_c("witness", 2, 1, "2.5", 1, invalid=True)
++
++
++class Codec(unittest.TestCase):
++    def compare(self, data, f, b, q, k, modular):
++        factors, wraps = coding.encode(data, f, b, q, k, modular)
++        native = run_c("encode", len(data), len(data[0]), f, b, q, k, int(modular),
++                       samples=data)
++        rows = [list(map(int, row.split())) for row in native.splitlines()]
++        self.assertEqual(rows, [v for pair in factors for v in pair] + wraps)
++        return coding.measure(data, f, b, q, factors, wraps, modular)
++
++    def test_native(self):
++        m = 1 << 26
++        for data, f, b, q, k in [([[0, 0]], 1, 1, 3, 1),
++                                 ([[m, -m, 0], [m-1, m, -m]], 12, 12, 10, 2),
++                                 ([[-1, 1, -3, 3]], 0, 0, 1, 0),
++                                 (coding.synthetic(False, 11, n=9), 10, 6, 3, 4)]:
++            for modular in (False, True):
++                self.compare(data, f, b, q, k, modular)
++        self.assertEqual(self.compare([[1024, 512], [256, 128]], 10, 6, 4, 1, True).error2, 0)
++        for bad in [[], [[m + 1]], [[1, 2]], [["7" * 40]]]:
++            run_c("encode", 1, 1, 10, 6, 4, 1, 1, samples=bad, invalid=True)
++
++    def test_baselines(self):
++        diag = [[0, 3], [4, 0]]
++        self.assertEqual([p.error2 for p in coding.svd(diag)], [Q(9, 25), 0])
++        self.assertEqual(coding.uniform([[0, 1, -1]], 2).error2, 0)
++        self.assertEqual(coding.uniform([[1, 2]], 2).error2, Q(1, 5))
++
++    def test_crossover(self):
++        data = coding.synthetic(True, 16)
++        winners = coding.best(coding.sweep(data), 2080)
++        win = self.compare(data, 10, 10, 2, 2, True)
++        self.assertEqual(winners["wrap"], win)
++        self.assertEqual((win.bits, win.error2), (1207, Q(141175, 21433211028)))
++        for method in ("uniform", "svd32", "plain-factor"):
++            self.assertLess(win.error2, winners[method].error2)
++
++        data = coding.synthetic(False, 16)
++        points = list(coding.sweep(data))
++        low, high = [coding.best(points, n) for n in (6176, 7200)]
++        win = self.compare(data, 10, 10, 2, 8, True)
++        self.assertEqual(low["wrap"], win)
++        self.assertEqual(high["wrap"], win)
++        self.assertLess(win.error2, low["uniform"].error2)
++        self.assertGreater(win.error2, high["uniform"].error2)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/dec12_engines/verify.py b/dec12_engines/verify.py
+new file mode 100644
+index 0000000..46c9f25
+--- /dev/null
++++ b/dec12_engines/verify.py
+@@ -0,0 +1,68 @@
++"""Build independent C executables and run the isolated regression suites."""
++
++import argparse
++import ast
++import os
++from pathlib import Path
++import re
++import resource
++from subprocess import run
++import tempfile
++
++ROOT = Path(__file__).resolve().parent
++MODULES = ("real", "mzv", "tensor", "abc")
++MODES = (("-I", "-B"), ("-I", "-O", "-B"), ("-I", "-B", "-W", "error"))
++
++
++def hygiene():
++    home = re.compile(r"/(?:home|Users)/[\w.-]+")
++    token = re.compile(r"(?:hf_|gh[pousr]_|github_pat_|sk-)[\w-]{20}|AKIA[A-Z0-9]{16}")
++    for path in ROOT.rglob("*"):
++        if path.is_symlink() or path.name == "__pycache__" or path.suffix in {".pyc", ".pyo"}:
++            raise ValueError(f"unexpected artifact {path.name}")
++        if path.is_file():
++            data = path.read_bytes().decode()
++            if "\r" in data or home.search(data) or token.search(data):
++                raise ValueError(f"unexpected content in {path.name}")
++            if path.suffix == ".py" and any(isinstance(node, ast.Assert) for node in ast.walk(ast.parse(data))):
++                raise ValueError(f"bare assert in {path.name}")
++
++
++def build(dest, sanitize=False):
++    flags = ["-std=c11", "-Wall", "-Wextra", "-Werror"]
++    if sanitize:
++        flags += ["-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
++                  "-fno-omit-frame-pointer", "-no-pie"]
++    else:
++        flags += ["-O3"]
++    print("C build", *flags, flush=True)
++    dest.mkdir(parents=True, exist_ok=True)
++    for module in MODULES:
++        for src in sorted((ROOT / module).glob("*.c")):
++            libs = ["-lgmp"] if module == "real" else ["-lm"]
++            run([os.environ.get("CC", "cc"), *flags, src, "-o", dest / src.stem, *libs], check=True)
++
++
++def verify(dest):
++    os.environ["ENGINE_BIN"] = str(dest)
++    for sanitize in (False, True):
++        build(dest, sanitize)
++        for mode in MODES:
++            for module in MODULES:
++                print(module, *mode, flush=True)
++                run(["python3", *mode, "test.py"], cwd=ROOT / module, check=True)
++    print("Maximum child RSS (KiB on Linux)", resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)
++
++
++if __name__ == "__main__":
++    os.environ.update(CUDA_VISIBLE_DEVICES="", WEIGHTS="0", PYTHONDONTWRITEBYTECODE="1",
++                      ASAN_OPTIONS="detect_leaks=1:quarantine_size_mb=16", UBSAN_OPTIONS="halt_on_error=1")
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("--build", type=Path, metavar="DIR", help="only build optimized binaries in DIR")
++    args = parser.parse_args()
++    hygiene()
++    if args.build:
++        build(args.build.resolve())
++    else:
++        with tempfile.TemporaryDirectory() as tmp:
++            verify(Path(tmp))
+-- 
+2.56.0
+

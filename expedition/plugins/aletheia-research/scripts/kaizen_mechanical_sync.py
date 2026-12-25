@@ -2,7 +2,7 @@
 """100% non-LLM deterministic Kaizen mechanical sync (LPI-315 / SOP-8 / SOP-21 / SOP-26).
 
     python3 -I -B $HOME/.gemini/config/plugins/aletheia-research/scripts/kaizen_mechanical_sync.py \
-        [--expedition DIR] [--dry-run] [--skip-corpus] [--force-corpus] [--push] [--full-verify]
+        [--expedition DIR] [--mark-savant-sweep RECEIPT] [--dry-run] [--skip-corpus] [--force-corpus] [--push] [--full-verify]
         [--delta-manifest-out PATH] [--since ISO8601] [--no-net]
 
 Zero LLM tokens burned on deterministic plumbing. Order of work:
@@ -50,6 +50,8 @@ import tempfile
 import time
 from typing import Any
 
+SAVANT_CADENCE = 10
+SAVANT_SWEEP_COMMAND = "ext_worker_run.py --cli opencode --model opencode-go/subq-savant-1.5 --sweep-4m"
 SCHEMA_WATERMARK = "aletheia.kaizen_watermark.v1"
 SCHEMA_MANIFEST = "aletheia.kaizen_delta_manifest.v1"
 SCHEMA_SELF_TEST = "aletheia.kaizen_mechanical_sync.self_test.v1"
@@ -72,6 +74,10 @@ REPOS = (
     ("transverse-interp", ("transverse-interp",), "Moissanite-Labs", "transverse-interp"),
     ("weft", ("weft", "expedition/repos/weft"), "Moissanite-Labs", "weft"),
     ("kernels", ("kernels", "expedition/repos/kernels"), "Moissanite-Labs", "kernels"),
+    ("quant", ("quant", "expedition/publish/quant", "siliquant"), "Moissanite-Labs", "quant"),
+    ("siliconcordat", ("siliconcordat", "expedition/publish/siliconcordat", "expedition/symbiosis/repos/ml-siliconcordat"),
+     "Moissanite-Labs", "siliconcordat"),
+    ("f0", ("f0", "expedition/publish/f0", "expedition/repos/f0"), "Foundation-0", "f0"),
     ("quotient-lp-bounds", ("quotient-lp-bounds", "expedition/repos/quotient-lp-bounds"), "Foundation-0", "quotient-lp-bounds"),
     ("ramanujan", ("ramanujan", "expedition/repos/ramanujan", "expedition/publish/ramanujan"), "Foundation-0", "ramanujan"),
     ("math0", ("math0", "expedition/repos/math0"), "Foundation-0", "math0"),
@@ -260,6 +266,39 @@ def load_watermark(exp: Path) -> dict[str, Any]:
     return _load_json_bounded(exp / "cartography" / "kaizen_watermark.json")
 
 
+def _savant_count(wm: dict[str, Any]) -> int:
+    count = wm.get("compactions_since_savant_sweep", 0)
+    return count if type(count) is int and count >= 0 else 0
+
+
+def savant_sweep_status(wm: dict[str, Any]) -> str:
+    count = _savant_count(wm)
+    cadence = wm.get("savant_sweep_cadence_compactions", SAVANT_CADENCE)
+    if type(cadence) is not int or cadence <= 0:
+        cadence = SAVANT_CADENCE
+    if count >= cadence:
+        return f"[SAVANT-SWEEP-DUE] {count}/{cadence} -> run {SAVANT_SWEEP_COMMAND}"
+    last = wm.get("last_savant_sweep_utc")
+    return f"savant_sweep: {count}/{cadence} (last={last or 'n/a'})"
+
+
+def mark_savant_sweep(exp: Path, receipt: Path, *, dry_run: bool) -> int:
+    digest = _sha_file(receipt)
+    if len(digest) != 64:
+        print(f"ERROR[SAVANT_RECEIPT]: unable to hash {receipt}", file=sys.stderr)
+        return 2
+    if not dry_run and not pin_watermark(exp, {
+        "last_savant_sweep_utc": _utc_now_iso(),
+        "last_savant_sweep_sha256": digest,
+        "compactions_since_savant_sweep": 0,
+        "savant_sweep_cadence_compactions": SAVANT_CADENCE,
+    }):
+        print("ERROR[SAVANT_WATERMARK]: pin failed", file=sys.stderr)
+        return 1
+    print(savant_sweep_status(load_watermark(exp)))
+    return 0
+
+
 def _manifest_cursor(exp: Path) -> dict[str, Any]:
     """Cursor fields of the last canonical manifest.
 
@@ -296,16 +335,26 @@ def resolve_board_seq(exp: Path, wm: dict[str, Any]) -> int:
 
 
 def pin_watermark(exp: Path, fields: dict[str, Any]) -> bool:
-    """Merge `fields` into the watermark, re-reading it first so a concurrent scanner advance is not undone."""
+    """Merge fields under the same directory lock used by the session scanner."""
     path = exp / "cartography" / "kaizen_watermark.json"
-    merged = load_watermark(exp)
-    if not merged and path.exists():
-        return False  # unreadable or corrupt: do not replace the scanner's cursors with zeros
-    merged["schema"] = SCHEMA_WATERMARK
-    for key in ("scan_count", "board_seq", "board_lines", "transcript_line", "transcript_step_index"):
-        merged.setdefault(key, 0)
-    merged.update(fields)
-    return _atomic_write_bytes(path, (json.dumps(merged, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            merged = load_watermark(exp)
+            if not merged and path.exists():
+                return False
+            merged["schema"] = SCHEMA_WATERMARK
+            for key in ("scan_count", "board_seq", "board_lines", "transcript_line", "transcript_step_index"):
+                merged.setdefault(key, 0)
+            merged.update(fields)
+            payload = (json.dumps(merged, indent=2, sort_keys=True) + "\n").encode("utf-8")
+            return _atomic_write_bytes(path, payload)
+        finally:
+            os.close(fd)
+    except OSError:
+        return False
 
 
 # ------------------------------------------------------------ delta manifest ---
@@ -841,10 +890,29 @@ def push_corpus(corpus: Path, board_seq: int) -> str:
     return "pushed" if git("push", "origin", f"HEAD:refs/heads/{branch}")[0] == 0 else "FAIL(push)"
 
 
+def conservation_status(exp: Path) -> str:
+    """Measure conservation within a separate 400 ms read-only budget."""
+    gate = PLUGIN_ROOT / "scripts" / "lossless_coverage_gate.py"
+    sprint = exp / "scratch" / "sprint_dec24"
+    try:
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", str(gate), "telemetry", "--root", str(sprint)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, timeout=0.4, check=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "unavailable ledgers=unknown"
+    status = result.stdout.strip()
+    if re.fullmatch(r"(?:OK|DROPPED:[1-9][0-9]*|n/a|unavailable) ledgers=[0-9]+ unpaired=[0-9]+", status):
+        return status
+    return "unavailable ledgers=unknown"
+
+
 # ------------------------------------------------------------------- receipt ---
 
 def render_receipt(ns: argparse.Namespace, utc: str, manifest: dict[str, Any], manifest_state: str, checks: dict[str, str],
-                   webidx: str, corpus: dict[str, str] | None, corpus_sha: str | None, watermark_state: str, runtime: str) -> str:
+                   webidx: str, corpus: dict[str, str] | None, corpus_sha: str | None, watermark_state: str, runtime: str,
+                   savant_status: str) -> str:
     counts = manifest["counts"]
 
     def flag(value: bool) -> str:
@@ -870,12 +938,14 @@ def render_receipt(ns: argparse.Namespace, utc: str, manifest: dict[str, Any], m
         f"manifest: {manifest_state} files_listed={len(manifest['new_files'])}/{counts['new_files']}",
         f"checks: epistemic={checks['epistemic']} crystal={checks['crystal']} diagnose={checks['diagnose']} autopeel={checks['autopeel']}",
         f"webidx: {webidx}",
+        f"conservation={checks.get('conservation', 'n/a ledgers=unknown')}",
     ]
     if corpus is None:
         lines.append(f"corpus: skipped sha={corpus_sha or 'n/a'} (not verified this run)")
     else:
         lines.append("corpus: " + " ".join(f"{key}={value}" for key, value in corpus.items()) + f" sha={corpus_sha or 'n/a'}")
     lines.append(f"watermark: {watermark_state}")
+    lines.append(savant_status)
     lines.append(f"runtime: {runtime}")
     return "\n".join(line[:COLS] for line in lines[:MAX_LINES])
 
@@ -959,7 +1029,7 @@ def _self_test() -> dict[str, Any]:
 
         ns = argparse.Namespace(dry_run=False, skip_corpus=False, push=True, full_verify=True, no_net=True)
         receipt = render_receipt(ns, utc, manifest, MANIFEST_RELPATH, dict.fromkeys(("epistemic", "crystal", "diagnose", "autopeel"), "ok"),
-                                 "fresh", {"compile": "OK", "live_secrets": "0"}, "abc", "pinned", "1s")
+                                 "fresh", {"compile": "OK", "live_secrets": "0"}, "abc", "pinned", "1s", savant_sweep_status({}))
         lines = receipt.splitlines()
         _require(len(lines) <= MAX_LINES and all(len(ln) <= COLS for ln in lines), f"receipt budget: {len(lines)}L")
         _require(any(ln.startswith("dirty: files=0 repos=0") for ln in lines), "receipt dirty row")
@@ -1029,7 +1099,13 @@ def sync(ns: argparse.Namespace) -> int:
     else:
         manifest_state, copied_ok = _write_manifest(exp, ns, manifest)
         ok = ok and copied_ok
-        cursor = {"last_compaction_utc": utc, "last_board_seq": manifest["board_head_seq"], "delta_manifest_path": MANIFEST_RELPATH}
+        cursor = {
+            "last_compaction_utc": utc,
+            "last_board_seq": manifest["board_head_seq"],
+            "delta_manifest_path": MANIFEST_RELPATH,
+            "compactions_since_savant_sweep": _savant_count(wm) + 1,
+            "savant_sweep_cadence_compactions": SAVANT_CADENCE,
+        }
         pinned = not manifest_state.startswith("WRITE_FAILED") and pin_watermark(exp, cursor)
         watermark_state = f"pinned last_compaction_utc={utc} last_board_seq={manifest['board_head_seq']}" if pinned else "PIN_FAILED(cursor unchanged)"
         ok = ok and pinned
@@ -1042,6 +1118,7 @@ def sync(ns: argparse.Namespace) -> int:
     )
 
     checks, check_times = run_checks(exp, ns.full_verify)
+    checks["conservation"] = conservation_status(exp)
     webidx, web_t = webidx_rag_step(exp, ns.full_verify, ns.dry_run, deadline)
     ok = ok and "FAIL" not in webidx
 
@@ -1075,7 +1152,8 @@ def sync(ns: argparse.Namespace) -> int:
         f"{time.monotonic() - started:.1f}s (delta={delta_t:.1f}s ep={check_times['ep']:.1f}s cr={check_times['cr']:.1f}s dx={check_times['dx']:.1f}s "
         f"ap={check_times['ap']:.1f}s web={web_t:.1f}s corpus={time.monotonic() - corpus_started:.1f}s) budget={WALL_BUDGET_S:.0f}s"
     )
-    sys.stdout.write(render_receipt(ns, utc, manifest, manifest_state, checks, webidx, corpus, corpus_sha, watermark_state, runtime) + "\n")
+    sys.stdout.write(render_receipt(ns, utc, manifest, manifest_state, checks, webidx, corpus, corpus_sha, watermark_state, runtime,
+                                    savant_sweep_status(load_watermark(exp))) + "\n")
     return 0 if ok else 1
 
 
@@ -1087,6 +1165,8 @@ def main() -> int:
     ap.add_argument("--delta-manifest-out", default=None, metavar="PATH", help=f"Also write the delta manifest here (always written to <expedition>/{MANIFEST_RELPATH}).")
     ap.add_argument("--since", default=None, help="Override the start of the delta (ISO8601 UTC).")
     ap.add_argument("--dry-run", action="store_true", help="Write nothing: report the delta and the read-only checks only.")
+    ap.add_argument("--mark-savant-sweep", type=Path, metavar="RECEIPT",
+                    help="Hash a completed sweep receipt, stamp UTC and reset cadence without running sync.")
     ap.add_argument("--skip-corpus", action="store_true", help="Skip the corpus compile, verify, and push.")
     ap.add_argument("--force-corpus", action="store_true", help="Run the corpus compile/verify without --push (may dirty the corpus checkout).")
     ap.add_argument("--push", action="store_true", help="Commit and push the corpus topic branch, only if every corpus gate passed.")
@@ -1102,14 +1182,21 @@ def main() -> int:
         except Exception as exc:
             sys.stderr.write(f"ERROR[SELF_TEST_FAILED]: {exc}\n")
             return 2
-    if ns.dry_run:
+
+    def run() -> int:
+        if ns.mark_savant_sweep is not None:
+            exp = Path(ns.expedition).expanduser().resolve()
+            return mark_savant_sweep(exp, ns.mark_savant_sweep.expanduser(), dry_run=ns.dry_run)
         return sync(ns)
+
+    if ns.dry_run:
+        return run()
     lock_fd = _acquire_lock()
     if lock_fd is None:
         sys.stdout.write("[kaizen-mechanical-sync] skipped: another sync is running\n")
         return EX_TEMPFAIL
     try:
-        return sync(ns)
+        return run()
     finally:
         os.close(lock_fd)
 

@@ -238,6 +238,70 @@ class ProcessGroupTeardownTests(unittest.TestCase):
         if mock_kill.call_count < 1 or mock_kill.call_args_list[0].args[0] != 999999:
             raise AssertionError(f"expected _kill_process_group(999999), got {mock_kill.call_args_list!r}")
 
+    def test_sigterm_cancels_devin_preflight_process_group(self) -> None:
+        pid_file = self.root / "auth.pids"
+        fake_devin = self.root / "devin"
+        fake_devin.write_text(
+            f"#!{sys.executable}\n"
+            "import os, pathlib, subprocess, sys, time\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+            f"pathlib.Path({str(pid_file)!r}).write_text(f'{{os.getpid()}} {{child.pid}}')\n"
+            "time.sleep(60)\n",
+            encoding="utf-8",
+        )
+        fake_devin.chmod(0o700)
+        launcher = (
+            f"import sys; sys.path.insert(0, {str(Path(ewr.__file__).parent)!r})\n"
+            "from ext_worker_run import devin_auth_check\n"
+            "raise SystemExit(devin_auth_check())\n"
+        )
+        env = dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}")
+        proc = subprocess.Popen([sys.executable, "-I", "-B", "-c", launcher], env=env)
+        pgid = 0
+        try:
+            pgid, child_pid = map(int, _wait_for_file(pid_file).split())
+            self.assertEqual(os.getpgid(child_pid), pgid)
+            proc.send_signal(signal.SIGTERM)
+            self.assertEqual(proc.wait(timeout=15), 128 + signal.SIGTERM)
+            self.assertFalse(_pid_alive(child_pid))
+            self.assertFalse(ewr._pgroup_alive(pgid))
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            if pgid and ewr._pgroup_alive(pgid):
+                os.killpg(pgid, signal.SIGKILL)
+
+
+class RoutingTests(unittest.TestCase):
+    def test_lpi346_dry_run_routes(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            prompt = root / "prompt.md"
+            prompt.write_text("Verify local command construction.\n", encoding="utf-8")
+            args = ["--dry-run", "--prompt", str(prompt), "--log", str(root / "worker.log")]
+            for cli, model, flags, expected in (
+                ("opencode", "opencode/hy4-flash-free", [], 2),
+                ("opencode", "opencode-go/hy4-flash", [], 2),
+                ("hermes", "tencent/hy4-flash", [], 2),
+                ("hermes", "tencent/hy4-flash:free", [], 2),
+                ("commandcode", "HY4-FLASH:FREE", [], 2),
+                ("commandcode", "tencent/hy4.1-flash", [], 0),
+                ("hermes", "tencent/hy4.1-flash", [], 0),
+                ("commandcode", "hy4.1-flash", [], 0),
+                ("opencode", ewr.SWEEP_MODEL, ["--sweep-4m"], 0),
+                ("opencode", ewr.SWEEP_MODEL, [], 2),
+                ("hermes", "subquadratic/subq-savant-1.5", ["--sweep-4m"], 2),
+                ("hermes", ewr.SWEEP_MODEL, ["--sweep-4m"], 2),
+            ):
+                with self.subTest(cli=cli, model=model, flags=flags):
+                    out = io.StringIO()
+                    with redirect_stdout(out):
+                        rc = ewr.main([*args, "--cli", cli, "--model", model, *flags])
+                    self.assertEqual(rc, expected, out.getvalue())
+                    self.assertIn("route=PASS" if expected == 0 else "[ROUTING-GUARD]", out.getvalue())
+            self.assertFalse((root / "worker.log").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

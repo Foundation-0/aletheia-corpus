@@ -46,7 +46,8 @@ VALID_TIERS = ("P0_local_free", "P1_high_pareto_workhorse", "P2_heavy_frontier")
 VALID_REGIONS = ("local", "eastern", "western")
 VALID_LINEAGES = ("north_america", "europe", "east_asia", "long_context_4m")
 VALID_EFFORT_TIERS = ("medium", "high", "xhigh", "ultra")
-VALID_STATUSES = ("active", "exhausted", "retired")
+VALID_STATUSES = ("active", "exhausted", "retired", "unavailable_nous_404")
+SWEEP_MODEL = "opencode-go/subq-savant-1.5"
 VALID_DOMAINS = ("rl_ml", "lean_c", "general")
 VALID_TASKS = (
     "triage",
@@ -90,7 +91,6 @@ ROTE_FREE_P1_MODELS = frozenset({
     "devin/swe-2-1",
     "muse/ember-1.1",
     "opencode/subq-savant-1.4-free",
-    "hermes/hy4-flash-free",
     "codex/gpt-6.1-terra",
     "commandcode/tencent-hy4.1-flash",
     "hermes/tencent-hy4.1-flash",
@@ -336,6 +336,11 @@ def check_banned_entry(entry: dict[str, object], banned_rules: dict[str, object]
     m_low = model_arg.lower()
     id_low = str(entry["id"]).strip().lower()
     base = m_low.split("#", 1)[0]
+
+    if "hy4-flash" in m_low or "hy4-flash" in id_low:
+        return "retired by LPI-346; use tencent/hy4.1-flash via commandcode or hermes"
+    if "subq-savant-1.5" in base and (base != SWEEP_MODEL or cli != "opencode"):
+        return "Nous route unavailable (LPI-346); use opencode-go/subq-savant-1.5 for 4M sweeps"
 
     for tok in banned_rules["markup_markers"]:  # type: ignore[index]
         t = tok.lower()
@@ -592,6 +597,9 @@ def select_panel(
         cli_low = entry["cli"].lower()
         fam_low = entry["family"].lower()
         m_low = entry["model_arg"].lower()
+        if m_low.split("#", 1)[0] == SWEEP_MODEL and canonical_task not in MEGA_CONTEXT_TASKS:
+            excluded["avoid_for"] += 1
+            continue
         is_claude = cli_low == "claude" or fam_low == "claude" or "claude" in m_low or "claude" in entry["id"].lower()
         if domain == "rl_ml" and (not entry["h4_rl_allowed"] or is_claude):
             excluded["h4_blocked"] += 1
@@ -708,7 +716,10 @@ def select_panel(
             "off_peak_preferred": pick["off_peak_preferred"],
             "frontier_reserve_only": bool(pick.get("frontier_reserve_only", False)),
             "ro_flags": pick["ro_flags"],
-            "canonical_launcher": CLI_CANONICAL_RO.get(str(pick["cli"]), str(pick["cli"])),
+            "canonical_launcher": (
+                CLI_CANONICAL_RO.get(str(pick["cli"]), str(pick["cli"]))
+                + (" --sweep-4m" if pick["model_arg"] == SWEEP_MODEL else "")
+            ),
         }
         if str(pick["cli"]) == "codex":
             if str(pick["id"]).startswith("codex/gpt-6.3-astra"):
@@ -776,12 +787,12 @@ def mark_status(db_path: str | os.PathLike[str], target: str, new_status: str) -
             or entry["cli"] == needle
             or ("/" not in needle and entry["id"].startswith(needle + "/"))
         )
-        if hit:
+        if hit and entry["status"] in {"active", "exhausted"}:
             entry["status"] = new_status
             matched_ids.append(entry["id"])
 
     if not matched_ids:
-        raise ParetoError(f"no model or CLI matched {needle!r}; zero changes written")
+        raise ParetoError(f"no active or exhausted model matched {needle!r}; zero changes written")
 
     validate_db(db)
     serialized = format_db_json(db)
@@ -1219,7 +1230,7 @@ def _live_db_checks(db_path: str | os.PathLike[str]) -> list[dict[str, object]]:
     rec("L01_schema_and_size", len(models) >= 18, f"models={len(models)} bytes={size}<={MAX_DB_BYTES}")
 
     status = {str(m["id"]): m["status"] for m in models}
-    claude, inactive, not_diverse, thin, panels = [], [], [], [], 0
+    claude, inactive, not_diverse, thin, sweep_leaks, panels = [], [], [], [], [], 0
     for task in VALID_TASKS:
         for domain in VALID_DOMAINS:
             for hour in (2, 14):
@@ -1232,6 +1243,8 @@ def _live_db_checks(db_path: str | os.PathLike[str]) -> list[dict[str, object]]:
                         claude.append(where)
                     if any(status[str(s["id"])] != "active" for s in picks):
                         inactive.append(where)
+                    if task not in MEGA_CONTEXT_TASKS and any(s["id"] == SWEEP_MODEL for s in picks):
+                        sweep_leaks.append(where)
                     if len({s["family"] for s in picks}) != len(picks) or len({s["cli"] for s in picks}) != len(picks):
                         not_diverse.append(where)
                     if len(picks) < 2:
@@ -1252,6 +1265,17 @@ def _live_db_checks(db_path: str | os.PathLike[str]) -> list[dict[str, object]]:
         rec("L06_mark_status_round_trip", changed and load_db(copy) == db, f"target={target}")
     lines = render_table(db).splitlines()
     rec("L07_table_bounded", 4 <= len(lines) <= MAX_TABLE_LINES, f"lines={len(lines)}/{MAX_TABLE_LINES}")
+    sweep = next((m for m in models if m["id"] == SWEEP_MODEL), {})
+    sweep_panel = select_panel(db, task="mega_context_weave", domain="general", count=1, utc_hour=14, utc_weekday=2)
+    rec("L08_savant_sweep_only",
+        sweep.get("context_window") == 4_000_000 and not sweep_leaks
+        and any(s["id"] == SWEEP_MODEL and "--sweep-4m" in s["canonical_launcher"] for s in sweep_panel["selected"]),
+        f"4m={sweep.get('context_window')} leaks={len(sweep_leaks)}")
+    retired = [m for m in models if "hy4-flash" in f"{m['id']} {m['model_arg']}".lower()]
+    rec("L09_hy4_retired_nous_unavailable",
+        bool(retired) and all(m["status"] == "retired" for m in retired)
+        and status.get("hermes/subquadratic/subq-savant-1.5") == "unavailable_nous_404",
+        f"retired={len(retired)} nous={status.get('hermes/subquadratic/subq-savant-1.5')}")
     return checks
 
 
@@ -1266,7 +1290,12 @@ def load_fixture() -> tuple[bytes, dict[str, object]]:
         raise ParetoError(f"cannot read selftest fixture: {exc.strerror}") from exc
     if hashlib.sha256(raw).hexdigest() != FIXTURE_SHA256:
         raise ParetoError("selftest fixture does not match FIXTURE_SHA256")
-    return raw, load_db(FIXTURE_PATH)
+    fixture = parse_strict_json(raw.decode("utf-8"))
+    # Apply the LPI-346 retirement after checking the historical fixture bytes.
+    for entry in fixture["models"]:
+        if "hy4-flash" in entry["id"] or "hy4-flash" in entry["model_arg"]:
+            entry["status"] = "retired"
+    return format_db_json(fixture).encode("utf-8"), validate_db(fixture)
 
 
 def run_selftest(db_path: str | os.PathLike[str] = DEFAULT_DB_PATH) -> tuple[int, dict[str, object]]:

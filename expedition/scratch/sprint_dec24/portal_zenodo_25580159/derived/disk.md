@@ -1,0 +1,23 @@
+### Independent counterexample to the disk test
+
+The off-line extension implicit in E.1 uses exactly TeX 401–405, with $s$ now in the right half-strip. Write $F(s)=\eta(s)-s\eta'(s)$. This section uses $F$ only for that function. The limiting disk center is $F(s)/s$. The oracle certifies the following facts at
+
+$$
+s_0=0.97387531176197+37.15635476605551\,i,\qquad r=10^{-8}.
+$$
+
+There is exactly one zero of $F$ in $|s-s_0|<r$ and no zero of $\eta$ there. This gives a compact counterexample by taking the closed square of half-side $r$ about $s_0$. At the enclosed zero $L_N=0$ **for every $N$**. No assumption about zeta zeros enters this argument.
+
+**Analytic truncation.** Use the [eta integral](https://dlmf.nist.gov/25.5) with integrand $t^{s-1}e^{-t}/(1+e^{-t})$ divided by $\Gamma(s)$. Expand the denominator as half the geometric series of ratio $(1-e^{-t})/2$. Summing the first $K=300$ terms gives
+$$
+E_K(s)=\sum_{i=0}^{K-1}(-1)^i\left(1-2^{-K}\sum_{j=0}^i\binom Kj\right)(i+1)^{-s}.
+$$
+The coefficient follows from the binomial expansion or counting trials until the $(i+1)$st success in $K$ fair flips. The omitted part is bounded by $2^{-K}\Gamma(\sigma)/|\Gamma(s)|$. On $|s-s_0|\le1/10$, $\sigma>1/2$, $|\Im s|<38$. The [gamma product](https://dlmf.nist.gov/5.8) gives the ratio as $\prod_{j\ge0}(1+t^2/(\sigma+j)^2)^{1/2}$ for $t=\Im s$. Bound the first factor by 100 and the remaining log by $\tfrac12\int_0^\infty\log(1+t^2/x^2)\,dx=\pi|t|/2<60$. Thus the error is below $100\cdot3^{60}/2^{300}<10^{-55}$. Cauchy on radius $1/20$ gives the derivative errors through order three below $10^{-49}$ on our small disk.
+
+**Integer evaluation.** In `disk_certificate` one unit denotes $1/U$, $U=2^{100}$. Componentwise flooring complex multiplication costs less than two units in modulus. Each reduced log uses 40 downward-rounded terms of $2\operatorname{atanh}z$ for $0\le z\le1/3$. The omitted tail is below one unit, giving less than $9\cdot41$ units after binary reduction. Both components of the center are rounded down. Thus the argument of the exponential after dividing by $2^{14}$ has error below five units and modulus below $1/64$ ($|s_0|<38$, $\log 300<6$). Degree-15 Horner evaluation has tail below $2/(64^{16}16!)<1/U$. The partial Horner values have modulus below 2 by induction. Each step costs at most $2\cdot5+4$ units plus $1/64$ of the incoming error, hence fewer than 100 units including truncation. The true exponentials during the 14 squarings have modulus at most one. If the current absolute error is $e<1$, the next is at most $3e+2/U$. An upper budget of $100\cdot4^{14}<10^{11}$ units suffices. Multiplying by the rounded coefficient and up to two log factors of size below six costs less than $100\cdot10^{11}$ units in total per summand. For the three sums and the combinations $F=\eta-s\eta'$ and $F'=-s\eta''$, the error is below $300\cdot40\cdot100\cdot10^{11}/U<10^{-12}$, with room for the final rounding and analytic tail. The integer comparisons therefore certify
+$$
+\Re\eta(s_0)>0.39,\qquad |F(s_0)|<10^{-10},\qquad |F'(s_0)|>24 .
+$$
+On the small disk each coefficient of $E_K$ has modulus at most one, so $|\eta'|<1801$ and $|F''|\le |\eta''|+|s\eta'''|<3\cdot10^6$. On its circle $10^{-10}+3\cdot10^6r^2/2<24r$. Rouché against $F'(s_0)(s-s_0)$ gives the zero count. The variation in $\eta$ is below $1801r$, ensuring nonvanishing, hence also nonvanishing of $\zeta$ by the eta identity. The counterexample concerns the detector and the universal condition (ii). Declaring the abstract biconditional with RH false solely on these grounds would require knowing RH true.
+
+**Independent full finite ray check.** The second sieve in `full_ray` covers primes to $1.5\cdot10^8$ because the last tent extends beyond the last center. For all ten bins the counts in TeX 669–678 agree. In units $2^{-80}$ the binary log lookup has error below 31 units per entry by the same atanh remainder with 30 terms. The residual ratio uses $z<1/8192$ and three terms. Flooring $z$, its square and the two higher terms costs under 16 units including the remainder, by $|x^j-y^j|\le j|x-y|$ on $[0,1]$. Thus after division, `weight(p)` and `weight(p)+1024` bracket $2^{80}\log(p)/p$ for every sieved prime. Track the sums of weights and prime times weight in $(p/2,p]$ and $(p,3p/2)$. Their coefficients in $U_p$ are $2r-p$ and $3p-2r$, both nonnegative. Use upper weights and a lower $C$. The resulting $5{,}761{,}455$ strict comparisons prove the finite claim independently of the author's arithmetic. Certified lower margins are at least $0.050850816057$ for $p<5$ and $0.085761848265$ for $p\ge5$ in range. The displayed $0.0857618483$ is also rounded upward at 17. The sieve proves no infinite tail by itself.

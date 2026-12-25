@@ -1,0 +1,50 @@
+=== step=84074 line=84064 ts=2026-12-25T05:47:25Z src=MODEL type=GENERIC ===
+--- CONTENT ---
+Created At: 2026-12-24T23:47:25-06:00
+Completed At: 2026-12-24T23:47:32-06:00
+Showing lines 1-45 of 161
+# KG-336B · Dory 2.0 4B Stage-1B Option B+ preflight
+
+**24 December 2026, US Central · $0.00 spent · Offline CPU PASS · Paid launch on hold**
+
+The [kit](dory2_stage1b_kit/) passed three isolated CPU runs. No paid service was called, no local GPU was used and the credential directory was untouched. The source ports and engine are unchanged. The proposed launch still requires PI approval, independently enforced billing limits, a pinned worker image and valid provider terms. There is no live H200, Nebius, CUDA graph, acceptance or quality result in this receipt.
+
+**Recommendation.** Start with the parallel four-head sidecar and verify its first three proposals. At 3.3 emitted tokens per cycle and a 1.60 ms proposal allowance, the model projects **118.24 tok/s**. That acceptance level is a kill gate. A randomly initialized 18.87M-parameter head trained for a short pilot may fall well short. Keep the serial drafter available.
+
+## Offline evidence
+
+Python 3.12.16, PyTorch 2.15.0, Transformers 5.24.0, Safetensors 0.8.0, tokenizers 0.23.3 and Jinja 3.1.6. The isolated tests used a read-only root, private device tree, disconnected network namespace, temporary memory-backed output and one CPU thread. The local snapshot revision is `d6a003a0790b0bf3b9b03a3b3f9e452b4b50d5be`. Full-size checks used configuration, tokenizer, index and meta tensors. The only full-size draft weights were random and temporary.
+
+| Interpreter flags | Exit | Finite gradient tensors per step | Exact checkpoint max error | Result |
+|---|---:|---:|---:|---|
+| `-I -B` | 0 | 84/84 | 0 | PASS |
+| `-I -O -B` | 0 | 84/84 | 0 | PASS |
+| `-I -B -W error` | 0 | 84/84 | 0 | PASS |
+
+All three stdout streams were identical by `cmp`. SHA-256 was `ed9f4b860174fa17786980b60e0a6ac5b005583b4a9da0a8fea1bfd518725110`. **SHA256SUMS 7/7 OK, INPUTS.sha256 12/12 OK, bare assertions 0, PYCACHE=0, WEIGHTS=0** in the kit. Ruff checks passed with E402 excluded for isolated import setup.
+
+| Step | Combined loss | SFT | KL 4→1 | MTP CE | Cache KL | Gradient norm |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 | 3.8897716999053955 | 5.822999 | 0.0000789818 | 5.589992 | 0.0000653309 | 0.687436 |
+| 2 | 3.671175479888916 | 5.805872 | 0.0000761896 | 4.389804 | 0.0000660774 | 0.609221 |
+| 3 | 3.512587547302246 | 5.788737 | 0.0000747109 | 3.532548 | 0.0000675566 | 0.519471 |
+
+The tiny model imports Stage-1A directly with d=64, V=256, I/R/O=2/4/2, k=4, three GDP substeps and 4:2 query/KV heads. It repeats one seeded example and uses a 23-token auxiliary window. The cache term rose slightly while the total loss fell. This checks differentiability and alignment only. An additional BF16 step exercised cached training, FP32 master updates and offline AutoModel reload. The exported port sets strict FP32 exceptions because the default loader narrowed them in a preliminary test.
+
+The CPU virtual-time GDP oracle matched Stage-1A forward, final state and gradients. A CPU backend stand-in checked W8 layout, logits and proposal indexing. Simulated graph replays covered prefix acceptance, rejection, rollback, near-tie replay, EOS and singleton tail. Exact restoration uses the unquantized adapter and draft. W8 is lossy and is compared separately against the decoded W8 reference.
+
+The generator subprocess verified 20 rows in four balanced rounds, with Python, C, CUDA, arithmetic, original IF-style constraints, typed search calls and retrieval summaries. Long Dory lengths were **5,486 / 6,266 / 7,046 / 7,828** including the final assistant EOS. Mock usage was 28,398 input and 312 output tokens. These are local estimates. Real ledger entries require returned usage. Code answers are checked against known exact witnesses without executing untrusted code. Only complete rounds survive. This deliberately narrow dataset tests formatting and training integration. It cannot demonstrate general reasoning or IFBench gains.
+
+## sm_86 latency model
+
+[CrystalSpec findings](dory2_e2e_crystalspec/FINDINGS.md) and the [wall analysis](SOP27_WHY_PEEL_DORY2_E2E_WALLS.md) supply the timings. M=1 takes 17.03 ms at k=4 and 7.91 ms at k=1. The measured fused end-to-end baseline was 56.57 tok/s. At L=3 serial self-spec costs 3×7.91 + 24.88 + 1.43 = 50.04 ms, breaking even at 2.93834 tokens against the kernel baseline. The long-chain zero-verifier asymptote is 17.03/7.91 = 2.15297×. A finite chain can earn a bonus, so that ratio alone is not a universal finite-L bound with verification artificially set to zero. The backbone's 89.9% M=1 squared-ReLU sparsity is not assumed for the new heads.
+
+[Recompute the tables](dory2_stage1b_kit/preflight_math.py) with two FLOPs per MAC, 370,000,000 bytes/ms and signed g128 W8 with one FP16 scale per group. Count dense projections and attention dot products. Count cold weight reads and specified KV traffic. Exclude incidental activation traffic, normalization, softmax, scalar activations, argmax, launch and synchronization from those counts. The shared vocabulary projection has 402,653,184 coefficients, 408,944,640 B and 805,306,368 FLOPs per row. Its bandwidth-only time is 1.105256 ms. Projections below use the reported 1.105 ms singleton and 1.415 ms four-row times.
+
+**EAGLE-1 candidate.** Concatenated normalized Coda and token vectors project 6144→1024. One single-head causal Q/K/V/O block, a 1024→2048→1024 squared-ReLU FFN and a 1024→3072 readout total 17,825,792 coefficients or 18,104,320 B. Start fresh per burst. At step j, read j−1 prior BF16 KV pairs and write one, retaining current self locally. Charge 840,957,952 + 4096j FLOPs, 427,048,960 + 4096j B and 1.105 + (18,104,320 + 4096j)/370,000,000 ms. Steps 1–5 cost 1.153942, 1.153953, 1.153964, 1.153975 and 1.153986 ms. A 5–6 ms budget is appropriate around five steps.
+
+**Parallel MTP.** At t concatenate RMS-normalized post-`norm_f` h_O and e(x[t+1]). One stacked 6144→2048 projection produces four distinct 512-wide squared-ReLU paths. Four independent 512→3072 readouts feed RMS normalization and one frozen M=4 vocabulary call. The engine launches four small up-projections with no inter-token dependency. Head j=0..3 predicts x[t+2+j]. The down and up matrices total 18,874,368 coefficients, 19,169,280 B of W8 payload and **19,170,152 B (18.2821 MiB)** on disk. Including one vocabulary sweep costs 428,113,920 B and 3,258,974,208 linear FLOPs. The measured-head model gives 1.415 + 19,169,280/370,000,000 = **1.466809 ms**. Allow 1.60 ms for planning. Running the first three proposals keeps the four-row call. A standalone three-head variant uses 14,155,776 coefficients, 14,376,960 B plus the vocabulary and 2,444,230,656 linear FLOPs. Its three-row kernel time is unknown.
+
+| Candidate | L | Total draft FLOPs | Modeled B | Draft ms | Cycle ms | E=3 | E=3.5 | E=4 | E=4.5 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| EAGLE | 3 | 2,522,898,432 | 1,281,171,456 | 3.461858 | 29.771858 | 100.766 | 117.561 | 134.355 | impossible |

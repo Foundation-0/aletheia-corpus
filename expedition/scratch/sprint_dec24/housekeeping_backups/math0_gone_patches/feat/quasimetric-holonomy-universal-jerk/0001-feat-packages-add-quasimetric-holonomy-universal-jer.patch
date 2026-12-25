@@ -1,0 +1,2580 @@
+From 3b3490f984bdb8f15a39f054842ca766ea1ab7e2 Mon Sep 17 00:00:00 2001
+From: shahid arifuddin <shahid@askaconsult.com>
+Date: Fri, 4 Dec 2026 14:16:46 -0600
+Subject: [PATCH 1/2] feat(packages): add quasimetric-holonomy-universal-jerk
+ pure-Init Lean 4.36.0 package (literal [] axioms)
+
+---
+ ...quasimetric-holonomy-universal-jerk-ci.yml |  62 ++
+ .../IntRingZeroAxiom.lean                     | 849 ++++++++++++++++++
+ .../LICENSE                                   |  21 +
+ .../QuasimetricHolonomy.lean                  | 446 +++++++++
+ .../QuasimetricHolonomyUniversalJerk.lean     |   5 +
+ .../README.md                                 |  37 +
+ .../UniversalJerkConservation.lean            | 640 +++++++++++++
+ .../VerifyAxioms.lean                         |  69 ++
+ .../lake-manifest.json                        |   6 +
+ .../lakefile.toml                             |  16 +
+ .../lean-toolchain                            |   1 +
+ .../verify_holonomy_jerk.py                   | 320 +++++++
+ 12 files changed, 2472 insertions(+)
+ create mode 100644 .github/workflows/quasimetric-holonomy-universal-jerk-ci.yml
+ create mode 100644 packages/quasimetric-holonomy-universal-jerk/IntRingZeroAxiom.lean
+ create mode 100644 packages/quasimetric-holonomy-universal-jerk/LICENSE
+ create mode 100644 packages/quasimetric-holonomy-universal-jerk/QuasimetricHolonomy.lean
+ create mode 100644 packages/quasimetric-holonomy-universal-jerk/QuasimetricHolonomyUniversalJerk.lean
+ create mode 100644 packages/quasimetric-holonomy-universal-jerk/README.md
+ create mode 100644 packages/quasimetric-holonomy-universal-jerk/UniversalJerkConservation.lean
+ create mode 100644 packages/quasimetric-holonomy-universal-jerk/VerifyAxioms.lean
+ create mode 100644 packages/quasimetric-holonomy-universal-jerk/lake-manifest.json
+ create mode 100644 packages/quasimetric-holonomy-universal-jerk/lakefile.toml
+ create mode 100644 packages/quasimetric-holonomy-universal-jerk/lean-toolchain
+ create mode 100644 packages/quasimetric-holonomy-universal-jerk/verify_holonomy_jerk.py
+
+diff --git a/.github/workflows/quasimetric-holonomy-universal-jerk-ci.yml b/.github/workflows/quasimetric-holonomy-universal-jerk-ci.yml
+new file mode 100644
+index 0000000..0f840db
+--- /dev/null
++++ b/.github/workflows/quasimetric-holonomy-universal-jerk-ci.yml
+@@ -0,0 +1,62 @@
++name: Quasimetric Holonomy & Universal Jerk CI
++
++on:
++  push:
++    branches: [main]
++    paths:
++      - "packages/quasimetric-holonomy-universal-jerk/**"
++      - ".github/workflows/quasimetric-holonomy-universal-jerk-ci.yml"
++  pull_request:
++    paths:
++      - "packages/quasimetric-holonomy-universal-jerk/**"
++      - ".github/workflows/quasimetric-holonomy-universal-jerk-ci.yml"
++  workflow_dispatch:
++
++permissions:
++  contents: read
++
++jobs:
++  verify-lean-and-python:
++    name: Lean 4.36.0 Kernel Replay & 3-Mode Fraction Verifier
++    runs-on: ubuntu-latest
++    timeout-minutes: 15
++    steps:
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
++        with:
++          persist-credentials: false
++
++      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
++        with:
++          python-version: "3.12"
++
++      - name: Install elan & Lean 4.36.0 toolchain
++        run: |
++          set -euo pipefail
++          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
++          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
++          "$HOME/.elan/bin/elan" toolchain install "$(cat packages/quasimetric-holonomy-universal-jerk/lean-toolchain)"
++
++      - name: Build Lean package, audit literal [] axioms, and run leanchecker --fresh
++        working-directory: packages/quasimetric-holonomy-universal-jerk
++        run: |
++          set -euo pipefail
++          export CUDA_VISIBLE_DEVICES=""
++          export PYTHONDONTWRITEBYTECODE=1
++          python3 -I -B verify_holonomy_jerk.py --live-lean
++
++      - name: Run 3-mode isolated Python Fraction verifier parity
++        working-directory: packages/quasimetric-holonomy-universal-jerk
++        run: |
++          set -euo pipefail
++          export CUDA_VISIBLE_DEVICES=""
++          export PYTHONDONTWRITEBYTECODE=1
++          out_b="$(mktemp)"
++          out_ob="$(mktemp)"
++          out_we="$(mktemp)"
++          trap 'rm -f "$out_b" "$out_ob" "$out_we"' EXIT
++          python3 -I -B verify_holonomy_jerk.py > "$out_b"
++          python3 -I -O -B verify_holonomy_jerk.py > "$out_ob"
++          python3 -I -B -W error verify_holonomy_jerk.py > "$out_we"
++          cmp -s "$out_b" "$out_ob"
++          cmp -s "$out_b" "$out_we"
++          cat "$out_b"
+diff --git a/packages/quasimetric-holonomy-universal-jerk/IntRingZeroAxiom.lean b/packages/quasimetric-holonomy-universal-jerk/IntRingZeroAxiom.lean
+new file mode 100644
+index 0000000..8ce1abe
+--- /dev/null
++++ b/packages/quasimetric-holonomy-universal-jerk/IntRingZeroAxiom.lean
+@@ -0,0 +1,849 @@
++/-!
++# Zero-Axiom Constructive Integer Ring, Order, Mod-2 & Linear Normalizer (Literal `[]` Axioms)
++
++SPDX-License-Identifier: MIT
++
++Pure-`Init` Lean 4.36.0 lemmas for `Int` addition, negation, subtraction, multiplication,
++order, mod-2 parity, and certified linear-combination normalization proven constructively
++from `Nat` induction so every theorem reports literal `[]` ("does not depend on any axioms"
++— zero `propext`, zero `Quot.sound`, zero `Classical.choice`).
++-/
++
++namespace ZeroAxiomInt
++
++/-! ## 1. Zero-Axiom `Nat` Arithmetic Helpers -/
++
++theorem nat_add_zero (n : Nat) : n + 0 = n := rfl
++
++theorem nat_zero_add (n : Nat) : 0 + n = n := by
++  induction n with
++  | zero => rfl
++  | succ k ih => exact congrArg Nat.succ ih
++
++theorem nat_add_succ (a b : Nat) : a + Nat.succ b = Nat.succ (a + b) := rfl
++
++theorem nat_succ_add (a b : Nat) : Nat.succ a + b = Nat.succ (a + b) := by
++  induction b with
++  | zero => rfl
++  | succ k ih => exact congrArg Nat.succ ih
++
++theorem nat_add_comm (a b : Nat) : a + b = b + a := by
++  induction b with
++  | zero => exact (nat_zero_add a).symm
++  | succ k ih =>
++    exact Eq.trans (congrArg Nat.succ ih) (nat_succ_add k a).symm
++
++theorem nat_add_assoc (a b c : Nat) : (a + b) + c = a + (b + c) := by
++  induction c with
++  | zero => rfl
++  | succ k ih => exact congrArg Nat.succ ih
++
++theorem nat_mul_zero (n : Nat) : n * 0 = 0 := rfl
++
++theorem nat_zero_mul (n : Nat) : 0 * n = 0 := by
++  induction n with
++  | zero => rfl
++  | succ k ih => exact ih
++
++theorem nat_succ_mul (a b : Nat) : Nat.succ a * b = a * b + b := by
++  induction b with
++  | zero => rfl
++  | succ k ih =>
++    change Nat.succ a * k + Nat.succ a = (a * k + a) + Nat.succ k
++    rw [ih]
++    change Nat.succ ((a * k + k) + a) = Nat.succ ((a * k + a) + k)
++    apply congrArg Nat.succ
++    rw [nat_add_assoc, nat_add_comm k a, ← nat_add_assoc]
++
++theorem nat_mul_comm (a b : Nat) : a * b = b * a := by
++  induction b with
++  | zero => exact (nat_zero_mul a).symm
++  | succ k ih =>
++    change a * k + a = Nat.succ k * a
++    rw [ih, nat_succ_mul]
++
++theorem nat_mul_add (a b c : Nat) : a * (b + c) = a * b + a * c := by
++  induction c with
++  | zero => rfl
++  | succ k ih =>
++    change a * (b + k) + a = a * b + (a * k + a)
++    rw [ih, nat_add_assoc]
++
++theorem nat_add_mul (a b c : Nat) : (a + b) * c = a * c + b * c := by
++  rw [nat_mul_comm, nat_mul_add, nat_mul_comm c a, nat_mul_comm c b]
++
++theorem nat_mul_assoc (a b c : Nat) : (a * b) * c = a * (b * c) := by
++  induction c with
++  | zero => rfl
++  | succ k ih =>
++    change (a * b) * k + a * b = a * (b * k + b)
++    rw [ih, nat_mul_add]
++
++theorem nat_mul_one (a : Nat) : a * 1 = a := by
++  change a * 0 + a = a
++  exact nat_zero_add a
++
++theorem nat_one_mul (a : Nat) : 1 * a = a := by
++  rw [nat_mul_comm, nat_mul_one]
++
++theorem nat_zero_sub (n : Nat) : 0 - n = 0 := by
++  induction n with
++  | zero => rfl
++  | succ k ih =>
++    change Nat.pred (0 - k) = 0
++    rw [ih]
++    rfl
++
++theorem nat_succ_sub_succ (a b : Nat) : Nat.succ a - Nat.succ b = a - b := by
++  induction b with
++  | zero => rfl
++  | succ k ih =>
++    change Nat.pred (Nat.succ a - Nat.succ k) = Nat.pred (a - k)
++    rw [ih]
++
++/-! ## 2. Zero-Axiom Grothendieck Normal Form for `Int` via `Int.subNatNat` -/
++
++theorem subNatNat_eq_ofNat (a : Nat) : Int.subNatNat a 0 = Int.ofNat a := by
++  unfold Int.subNatNat
++  rw [nat_zero_sub]
++  rfl
++
++theorem subNatNat_zero_succ (b : Nat) : Int.subNatNat 0 (Nat.succ b) = Int.negSucc b := by
++  unfold Int.subNatNat
++  rfl
++
++theorem subNatNat_succ_succ (a b : Nat) : Int.subNatNat (Nat.succ a) (Nat.succ b) = Int.subNatNat a b := by
++  unfold Int.subNatNat
++  rw [nat_succ_sub_succ b a]
++  cases (b - a) with
++  | zero => exact congrArg Int.ofNat (nat_succ_sub_succ a b)
++  | succ k => rfl
++
++theorem subNatNat_add_cancel_right (a b k : Nat) :
++    Int.subNatNat (a + k) (b + k) = Int.subNatNat a b := by
++  induction k with
++  | zero => rfl
++  | succ m ih =>
++    exact Eq.trans (subNatNat_succ_succ (a + m) (b + m)) ih
++
++theorem subNatNat_self (a : Nat) : Int.subNatNat a a = 0 := by
++  have h := subNatNat_add_cancel_right 0 0 a
++  rw [nat_zero_add] at h
++  exact h
++
++theorem subNatNat_eq_of_add_eq {a b c d : Nat} (h : a + d = c + b) :
++    Int.subNatNat a b = Int.subNatNat c d := by
++  calc
++    Int.subNatNat a b = Int.subNatNat (a + d) (b + d) := (subNatNat_add_cancel_right a b d).symm
++    _ = Int.subNatNat (c + b) (d + b) := by rw [h, nat_add_comm b d]
++    _ = Int.subNatNat c d := subNatNat_add_cancel_right c d b
++
++private theorem add_ofNat_subNatNat (m c d : Nat) :
++    Int.ofNat m + Int.subNatNat c d = Int.subNatNat (m + c) d := by
++  induction c generalizing d with
++  | zero =>
++    cases d with
++    | zero =>
++      rw [subNatNat_eq_ofNat]
++      exact (subNatNat_eq_ofNat (m + 0)).symm
++    | succ d' =>
++      rw [subNatNat_zero_succ]
++      rfl
++  | succ c' ih =>
++    cases d with
++    | zero =>
++      rw [subNatNat_eq_ofNat]
++      exact (subNatNat_eq_ofNat (m + Nat.succ c')).symm
++    | succ d' =>
++      rw [subNatNat_succ_succ]
++      have hs : Int.subNatNat (m + Nat.succ c') (Nat.succ d') = Int.subNatNat (m + c') d' := by
++        exact subNatNat_succ_succ (m + c') d'
++      rw [hs]
++      exact ih d'
++
++private theorem add_negSucc_subNatNat (m c d : Nat) :
++    Int.negSucc m + Int.subNatNat c d = Int.subNatNat c (Nat.succ m + d) := by
++  induction c generalizing d with
++  | zero =>
++    cases d with
++    | zero =>
++      rw [subNatNat_eq_ofNat]
++      change Int.negSucc m = Int.subNatNat 0 (Nat.succ m)
++      exact (subNatNat_zero_succ m).symm
++    | succ d' =>
++      rw [subNatNat_zero_succ]
++      change Int.negSucc (m + d' + 1) = Int.subNatNat 0 (Nat.succ m + Nat.succ d')
++      have heq : Nat.succ m + Nat.succ d' = Nat.succ (m + d' + 1) := by
++        rw [nat_succ_add, nat_add_succ]
++      rw [heq, subNatNat_zero_succ]
++  | succ c' ih =>
++    cases d with
++    | zero =>
++      rw [subNatNat_eq_ofNat]
++      rfl
++    | succ d' =>
++      rw [subNatNat_succ_succ]
++      have hs : Int.subNatNat (Nat.succ c') (Nat.succ m + Nat.succ d') = Int.subNatNat c' (Nat.succ m + d') := by
++        rw [nat_add_succ, subNatNat_succ_succ]
++      rw [hs]
++      exact ih d'
++
++theorem subNatNat_add_subNatNat (a b c d : Nat) :
++    Int.subNatNat a b + Int.subNatNat c d = Int.subNatNat (a + c) (b + d) := by
++  induction a generalizing b with
++  | zero =>
++    cases b with
++    | zero =>
++      rw [subNatNat_eq_ofNat, nat_zero_add, nat_zero_add]
++      have h := add_ofNat_subNatNat 0 c d
++      rw [nat_zero_add] at h
++      exact h
++    | succ b' =>
++      rw [subNatNat_zero_succ, nat_zero_add]
++      exact add_negSucc_subNatNat b' c d
++  | succ a' iha =>
++    cases b with
++    | zero =>
++      rw [subNatNat_eq_ofNat, nat_zero_add]
++      exact add_ofNat_subNatNat (Nat.succ a') c d
++    | succ b' =>
++      rw [subNatNat_succ_succ]
++      have hs : Int.subNatNat (Nat.succ a' + c) (Nat.succ b' + d) = Int.subNatNat (a' + c) (b' + d) := by
++        rw [nat_succ_add, nat_succ_add, subNatNat_succ_succ]
++      rw [hs]
++      exact iha b'
++
++theorem neg_subNatNat (a b : Nat) : -(Int.subNatNat a b) = Int.subNatNat b a := by
++  induction a generalizing b with
++  | zero =>
++    cases b with
++    | zero => rfl
++    | succ b' =>
++      rw [subNatNat_zero_succ, subNatNat_eq_ofNat]
++      rfl
++  | succ a' iha =>
++    cases b with
++    | zero =>
++      rw [subNatNat_eq_ofNat, subNatNat_zero_succ]
++      rfl
++    | succ b' =>
++      rw [subNatNat_succ_succ, subNatNat_succ_succ]
++      exact iha b'
++
++private theorem mul_ofNat_subNatNat (m c d : Nat) :
++    Int.ofNat m * Int.subNatNat c d = Int.subNatNat (m * c) (m * d) := by
++  cases m with
++  | zero =>
++    rw [nat_zero_mul, nat_zero_mul]
++    cases Int.subNatNat c d with
++    | ofNat k =>
++      change Int.ofNat (0 * k) = Int.subNatNat 0 0
++      rw [nat_zero_mul]
++      rfl
++    | negSucc k =>
++      change Int.negOfNat (0 * (k + 1)) = Int.subNatNat 0 0
++      rw [nat_zero_mul]
++      rfl
++  | succ m' =>
++    induction c generalizing d with
++    | zero =>
++      cases d with
++      | zero => rfl
++      | succ d' =>
++        rw [subNatNat_zero_succ, nat_mul_zero]
++        change Int.negOfNat (Nat.succ m' * Nat.succ d') = Int.subNatNat 0 (Nat.succ m' * Nat.succ d')
++        have hpos : Nat.succ m' * Nat.succ d' = Nat.succ (Nat.succ m' * d' + m') := rfl
++        rw [hpos, subNatNat_zero_succ]
++        rfl
++    | succ c' ih =>
++      cases d with
++      | zero =>
++        rw [subNatNat_eq_ofNat, nat_mul_zero]
++        exact (subNatNat_eq_ofNat _).symm
++      | succ d' =>
++        rw [subNatNat_succ_succ]
++        have hs : Int.subNatNat (Nat.succ m' * Nat.succ c') (Nat.succ m' * Nat.succ d')
++                = Int.subNatNat (Nat.succ m' * c') (Nat.succ m' * d') := by
++          change Int.subNatNat (Nat.succ m' * c' + Nat.succ m') (Nat.succ m' * d' + Nat.succ m') = _
++          exact subNatNat_add_cancel_right _ _ _
++        rw [hs]
++        exact ih d'
++
++private theorem mul_negSucc_subNatNat (m c d : Nat) :
++    Int.negSucc m * Int.subNatNat c d = Int.subNatNat (Nat.succ m * d) (Nat.succ m * c) := by
++  induction c generalizing d with
++  | zero =>
++    cases d with
++    | zero => rfl
++    | succ d' =>
++      rw [subNatNat_zero_succ, nat_mul_zero]
++      exact (subNatNat_eq_ofNat _).symm
++  | succ c' ih =>
++    cases d with
++    | zero =>
++      rw [subNatNat_eq_ofNat, nat_mul_zero]
++      change Int.negOfNat (Nat.succ m * Nat.succ c') = Int.subNatNat 0 (Nat.succ m * Nat.succ c')
++      have hpos : Nat.succ m * Nat.succ c' = Nat.succ (Nat.succ m * c' + m) := rfl
++      rw [hpos, subNatNat_zero_succ]
++      rfl
++    | succ d' =>
++      rw [subNatNat_succ_succ]
++      have hs : Int.subNatNat (Nat.succ m * Nat.succ d') (Nat.succ m * Nat.succ c')
++              = Int.subNatNat (Nat.succ m * d') (Nat.succ m * c') := by
++        change Int.subNatNat (Nat.succ m * d' + Nat.succ m) (Nat.succ m * c' + Nat.succ m) = _
++        exact subNatNat_add_cancel_right _ _ _
++      rw [hs]
++      exact ih d'
++
++theorem subNatNat_mul_subNatNat (a b c d : Nat) :
++    Int.subNatNat a b * Int.subNatNat c d = Int.subNatNat (a * c + b * d) (a * d + b * c) := by
++  induction a generalizing b with
++  | zero =>
++    cases b with
++    | zero =>
++      rw [subNatNat_eq_ofNat, nat_zero_mul, nat_zero_mul]
++      have h := mul_ofNat_subNatNat 0 c d
++      rw [nat_zero_mul, nat_zero_mul] at h
++      exact h
++    | succ b' =>
++      rw [subNatNat_zero_succ, nat_zero_mul, nat_zero_mul, nat_zero_add, nat_zero_add]
++      exact mul_negSucc_subNatNat b' c d
++  | succ a' iha =>
++    cases b with
++    | zero =>
++      rw [subNatNat_eq_ofNat, nat_zero_mul, nat_zero_mul]
++      exact mul_ofNat_subNatNat (Nat.succ a') c d
++    | succ b' =>
++      rw [subNatNat_succ_succ]
++      have h1 : Int.subNatNat (Nat.succ a' * c + Nat.succ b' * d) (Nat.succ a' * d + Nat.succ b' * c)
++              = Int.subNatNat (a' * c + b' * d) (a' * d + b' * c) := by
++        apply subNatNat_eq_of_add_eq
++        rw [nat_succ_mul, nat_succ_mul, nat_succ_mul, nat_succ_mul]
++        calc
++          (a' * c + c + (b' * d + d)) + (a' * d + b' * c)
++              = (a' * c + b' * d) + (c + d) + (a' * d + b' * c) := by
++                apply congrArg (· + (a' * d + b' * c))
++                rw [nat_add_assoc, ← nat_add_assoc c (b' * d) d, nat_add_comm c (b' * d),
++                    nat_add_assoc (b' * d) c d, ← nat_add_assoc]
++          _ = (a' * c + b' * d) + ((a' * d + b' * c) + (c + d)) := by
++                rw [nat_add_assoc, nat_add_comm (c + d) (a' * d + b' * c)]
++          _ = (a' * c + b' * d) + (a' * d + d + (b' * c + c)) := by
++                apply congrArg ((a' * c + b' * d) + ·)
++                rw [nat_add_comm c d, nat_add_assoc (a' * d) (b' * c) (d + c),
++                    ← nat_add_assoc (b' * c) d c, nat_add_comm (b' * c) d,
++                    nat_add_assoc d (b' * c) c, ← nat_add_assoc]
++      rw [h1]
++      exact iha b'
++
++def posPart : Int → Nat
++  | Int.ofNat n => n
++  | Int.negSucc _ => 0
++
++def negPart : Int → Nat
++  | Int.ofNat _ => 0
++  | Int.negSucc n => Nat.succ n
++
++theorem eq_subNatNat (x : Int) : x = Int.subNatNat (posPart x) (negPart x) := by
++  cases x with
++  | ofNat n => exact (subNatNat_eq_ofNat n).symm
++  | negSucc n => exact (subNatNat_zero_succ n).symm
++
++/-! ## 3. Core Zero-Axiom `Int` Ring & Order Lemmas -/
++
++theorem z_add_comm (x y : Int) : x + y = y + x := by
++  rw [eq_subNatNat x, eq_subNatNat y, subNatNat_add_subNatNat, subNatNat_add_subNatNat,
++      nat_add_comm (posPart x), nat_add_comm (negPart x)]
++
++theorem z_add_assoc (x y z : Int) : (x + y) + z = x + (y + z) := by
++  rw [eq_subNatNat x, eq_subNatNat y, eq_subNatNat z]
++  rw [subNatNat_add_subNatNat, subNatNat_add_subNatNat, subNatNat_add_subNatNat, subNatNat_add_subNatNat]
++  rw [nat_add_assoc, nat_add_assoc]
++
++theorem z_add_zero (x : Int) : x + 0 = x := by
++  rw [eq_subNatNat x]
++  change Int.subNatNat (posPart x) (negPart x) + Int.subNatNat 0 0 = _
++  rw [subNatNat_add_subNatNat]
++  rfl
++
++theorem z_zero_add (x : Int) : 0 + x = x := by
++  rw [z_add_comm, z_add_zero]
++
++theorem z_add_neg_self (x : Int) : x + (-x) = 0 := by
++  rw [eq_subNatNat x, neg_subNatNat, subNatNat_add_subNatNat, nat_add_comm (negPart x), subNatNat_self]
++
++theorem z_neg_add_self (x : Int) : (-x) + x = 0 := by
++  rw [z_add_comm, z_add_neg_self]
++
++theorem z_neg_neg (x : Int) : -(-x) = x := by
++  rw [eq_subNatNat x, neg_subNatNat, neg_subNatNat]
++
++theorem z_neg_add (x y : Int) : -(x + y) = (-x) + (-y) := by
++  rw [eq_subNatNat x, eq_subNatNat y, subNatNat_add_subNatNat, neg_subNatNat,
++      neg_subNatNat, neg_subNatNat, subNatNat_add_subNatNat]
++
++theorem z_sub_eq (x y : Int) : x - y = x + (-y) := rfl
++
++theorem z_sub_self (x : Int) : x - x = 0 := z_add_neg_self x
++
++theorem z_mul_comm (x y : Int) : x * y = y * x := by
++  rw [eq_subNatNat x, eq_subNatNat y, subNatNat_mul_subNatNat, subNatNat_mul_subNatNat]
++  rw [nat_mul_comm (posPart x), nat_mul_comm (negPart x),
++      nat_mul_comm (posPart x), nat_mul_comm (negPart x),
++      nat_add_comm (negPart y * posPart x)]
++
++theorem z_mul_zero (x : Int) : x * 0 = 0 := by
++  rw [eq_subNatNat x]
++  change Int.subNatNat (posPart x) (negPart x) * Int.subNatNat 0 0 = 0
++  rw [subNatNat_mul_subNatNat]
++  rw [nat_mul_zero (posPart x), nat_mul_zero (negPart x)]
++  rfl
++
++theorem z_zero_mul (x : Int) : 0 * x = 0 := by
++  rw [z_mul_comm, z_mul_zero]
++
++theorem z_mul_one (x : Int) : x * 1 = x := by
++  rw [eq_subNatNat x]
++  change Int.subNatNat (posPart x) (negPart x) * Int.subNatNat 1 0 = _
++  rw [subNatNat_mul_subNatNat, nat_mul_one, nat_mul_zero, nat_mul_zero, nat_mul_one, nat_zero_add]
++  rfl
++
++theorem z_one_mul (x : Int) : 1 * x = x := by
++  rw [z_mul_comm, z_mul_one]
++
++theorem z_mul_neg (x y : Int) : x * (-y) = -(x * y) := by
++  rw [eq_subNatNat x, eq_subNatNat y, neg_subNatNat, subNatNat_mul_subNatNat,
++      subNatNat_mul_subNatNat, neg_subNatNat]
++
++theorem z_neg_mul (x y : Int) : (-x) * y = -(x * y) := by
++  rw [z_mul_comm, z_mul_neg, z_mul_comm]
++
++theorem z_mul_add (x y z : Int) : x * (y + z) = x * y + x * z := by
++  rw [eq_subNatNat x, eq_subNatNat y, eq_subNatNat z]
++  rw [subNatNat_add_subNatNat, subNatNat_mul_subNatNat,
++      subNatNat_mul_subNatNat, subNatNat_mul_subNatNat, subNatNat_add_subNatNat]
++  apply subNatNat_eq_of_add_eq
++  rw [nat_mul_add, nat_mul_add, nat_mul_add, nat_mul_add]
++  have hL : (posPart x * posPart y + posPart x * posPart z) + (negPart x * negPart y + negPart x * negPart z)
++          = (posPart x * posPart y + negPart x * negPart y) + (posPart x * posPart z + negPart x * negPart z) := by
++    rw [nat_add_assoc, ← nat_add_assoc (posPart x * posPart z),
++        nat_add_comm (posPart x * posPart z) (negPart x * negPart y),
++        nat_add_assoc (negPart x * negPart y), ← nat_add_assoc]
++  have hR : (posPart x * negPart y + posPart x * negPart z) + (negPart x * posPart y + negPart x * posPart z)
++          = (posPart x * negPart y + negPart x * posPart y) + (posPart x * negPart z + negPart x * posPart z) := by
++    rw [nat_add_assoc, ← nat_add_assoc (posPart x * negPart z),
++        nat_add_comm (posPart x * negPart z) (negPart x * posPart y),
++        nat_add_assoc (negPart x * posPart y), ← nat_add_assoc]
++  rw [hL, hR]
++
++theorem z_add_mul (x y z : Int) : (x + y) * z = x * z + y * z := by
++  rw [z_mul_comm, z_mul_add, z_mul_comm z x, z_mul_comm z y]
++
++theorem z_mul_sub (x y z : Int) : x * (y - z) = x * y - x * z := by
++  rw [z_sub_eq, z_mul_add, z_mul_neg, z_sub_eq]
++
++theorem z_sub_mul (x y z : Int) : (x - y) * z = x * z - y * z := by
++  rw [z_sub_eq, z_add_mul, z_neg_mul, z_sub_eq]
++
++theorem z_mul_assoc (x y z : Int) : (x * y) * z = x * (y * z) := by
++  rw [eq_subNatNat x, eq_subNatNat y, eq_subNatNat z]
++  rw [subNatNat_mul_subNatNat, subNatNat_mul_subNatNat,
++      subNatNat_mul_subNatNat, subNatNat_mul_subNatNat]
++  apply subNatNat_eq_of_add_eq
++  let a := posPart x
++  let b := negPart x
++  let c := posPart y
++  let d := negPart y
++  let e := posPart z
++  let f := negPart z
++  change ((a * c + b * d) * e + (a * d + b * c) * f) + (a * (c * f + d * e) + b * (c * e + d * f))
++       = (a * (c * e + d * f) + b * (c * f + d * e)) + ((a * c + b * d) * f + (a * d + b * c) * e)
++  rw [nat_add_mul, nat_add_mul, nat_add_mul, nat_add_mul,
++      nat_mul_add, nat_mul_add, nat_mul_add, nat_mul_add]
++  rw [nat_mul_assoc a c e, nat_mul_assoc b d e, nat_mul_assoc a d f, nat_mul_assoc b c f,
++      nat_mul_assoc a c f, nat_mul_assoc b d f, nat_mul_assoc a d e, nat_mul_assoc b c e]
++  have h1 : (a * (c * e) + b * (d * e)) + (a * (d * f) + b * (c * f))
++          = (a * (c * e) + a * (d * f)) + (b * (c * f) + b * (d * e)) := by
++    rw [nat_add_assoc, ← nat_add_assoc (b * (d * e)),
++        nat_add_comm (b * (d * e)) (a * (d * f)),
++        nat_add_assoc (a * (d * f)), nat_add_comm (b * (d * e)) (b * (c * f)), ← nat_add_assoc]
++  have h2 : (a * (c * f) + a * (d * e)) + (b * (c * e) + b * (d * f))
++          = (a * (c * f) + b * (d * f)) + (a * (d * e) + b * (c * e)) := by
++    rw [nat_add_assoc, ← nat_add_assoc (a * (d * e)),
++        nat_add_comm (a * (d * e)) (b * (c * e)),
++        nat_add_assoc (b * (c * e)), nat_add_comm (a * (d * e)) (b * (d * f)),
++        ← nat_add_assoc (b * (c * e)), nat_add_comm (b * (c * e)) (b * (d * f)),
++        nat_add_assoc (b * (d * f)), nat_add_comm (b * (c * e)) (a * (d * e)),
++        ← nat_add_assoc]
++  rw [h1, h2]
++
++theorem z_eq_zero_of_eq_neg {x : Int} (h : x = -x) : x = 0 := by
++  cases x with
++  | ofNat n =>
++    cases n with
++    | zero => rfl
++    | succ k => cases h
++  | negSucc n => cases h
++
++private theorem nonNeg_exists {m : Int} (h : Int.NonNeg m) : ∃ k : Nat, m = Int.ofNat k := by
++  cases h with
++  | mk k => exact ⟨k, rfl⟩
++
++theorem z_sub_pos_of_lt {a b : Int} (h : a < b) : 0 < b - a := by
++  have ⟨k, hk⟩ := nonNeg_exists h
++  have hshift : (b - a) - 1 = b - (a + 1) := by
++    rw [z_sub_eq, z_sub_eq, z_sub_eq, z_neg_add, z_add_assoc, z_add_comm (-a) (-1), ← z_add_assoc]
++  change Int.NonNeg ((b - a) - (0 + 1))
++  have h01 : (0 : Int) + 1 = 1 := rfl
++  rw [h01, hshift, hk]
++  exact Int.NonNeg.mk k
++
++theorem z_mul_pos {p : Int} (hp : 0 < p) : 0 < p * p := by
++  have ⟨k, hk⟩ := nonNeg_exists hp
++  have hp_eq : p = Int.ofNat (Nat.succ k) := by
++    have h01 : (0 : Int) + 1 = 1 := rfl
++    rw [h01] at hk
++    calc
++      p = (p - 1) + 1 := by rw [z_sub_eq, z_add_assoc, z_neg_add_self, z_add_zero]
++      _ = Int.ofNat k + 1 := by rw [hk]
++      _ = Int.ofNat (Nat.succ k) := rfl
++  rw [hp_eq]
++  change Int.NonNeg (Int.ofNat (Nat.succ k * Nat.succ k) - (0 + 1))
++  have hsq : Nat.succ k * Nat.succ k = Nat.succ (Nat.succ k * k + k) := rfl
++  rw [hsq]
++  have hsub : Int.ofNat (Nat.succ (Nat.succ k * k + k)) - (0 + 1) = Int.ofNat (Nat.succ k * k + k) := by
++    change Int.subNatNat (Nat.succ (Nat.succ k * k + k)) 1 = Int.ofNat (Nat.succ k * k + k)
++    rw [subNatNat_succ_succ, subNatNat_eq_ofNat]
++  rw [hsub]
++  exact Int.NonNeg.mk (Nat.succ k * k + k)
++
++theorem z_lt_add_pos (x d : Int) (hd : 0 < d) : x < x + d := by
++  have ⟨k, hk⟩ := nonNeg_exists hd
++  have h01 : (0 : Int) + 1 = 1 := rfl
++  rw [h01] at hk
++  change Int.NonNeg ((x + d) - (x + 1))
++  have heq : (x + d) - (x + 1) = d - 1 := by
++    rw [z_sub_eq, z_neg_add, z_add_assoc, z_add_comm d (-x + -1),
++        ← z_add_assoc x (-x + -1) d, ← z_add_assoc x (-x) (-1),
++        z_add_neg_self, z_zero_add, z_add_comm (-1) d, z_sub_eq]
++  rw [heq, hk]
++  exact Int.NonNeg.mk k
++
++theorem z_sub_add_sub (a b c : Int) : (b - a) + (c - b) = c - a := by
++  rw [z_sub_eq, z_sub_eq, z_sub_eq]
++  calc
++    (b + -a) + (c + -b) = (b + -b) + (c + -a) := by
++      rw [z_add_assoc b (-a) (c + -b), z_add_comm (-a) (c + -b),
++          z_add_assoc c (-b) (-a), z_add_comm c (-b + -a),
++          ← z_add_assoc b (-b + -a) c, ← z_add_assoc b (-b) (-a),
++          z_add_assoc (b + -b) (-a) c, z_add_comm (-a) c]
++    _ = 0 + (c + -a) := by rw [z_add_neg_self]
++    _ = c + -a := z_zero_add _
++
++/-! ## 4. Zero-Axiom Certified Linear-Combination Solver (`LinExpr`) -/
++
++inductive LinExpr where
++  | const : Int → LinExpr
++  | var : Nat → LinExpr
++  | add : LinExpr → LinExpr → LinExpr
++  | neg : LinExpr → LinExpr
++  | sub : LinExpr → LinExpr → LinExpr
++  | scale : Int → LinExpr → LinExpr
++
++def evalLin (env : Nat → Int) : LinExpr → Int
++  | .const c => c
++  | .var i => env i
++  | .add a b => evalLin env a + evalLin env b
++  | .neg a => -(evalLin env a)
++  | .sub a b => evalLin env a - evalLin env b
++  | .scale k a => k * evalLin env a
++
++def evalForm (env : Nat → Int) (c0 : Int) : List (Nat × Int) → Int
++  | [] => c0
++  | (i, k) :: rest => k * env i + evalForm env c0 rest
++
++def isZeroInt : Int → Bool
++  | Int.ofNat n => match n with | 0 => true | Nat.succ _ => false
++  | Int.negSucc _ => false
++
++private theorem nat_eq_of_beq : ∀ {a b : Nat}, Nat.beq a b = true → a = b
++  | 0, 0, _ => rfl
++  | 0, Nat.succ _, h => nomatch h
++  | Nat.succ _, 0, h => nomatch h
++  | Nat.succ _, Nat.succ _, h => congrArg Nat.succ (nat_eq_of_beq h)
++
++private theorem isZeroInt_eq {a : Int} (h : isZeroInt a = true) : a = 0 := by
++  cases a with
++  | ofNat n =>
++    cases n with
++    | zero => rfl
++    | succ _ => cases h
++  | negSucc _ => cases h
++
++def addTerm (i : Nat) (k : Int) : List (Nat × Int) → List (Nat × Int)
++  | [] => match isZeroInt k with | true => [] | false => [(i, k)]
++  | (j, c) :: rest =>
++    match Nat.beq i j with
++    | true =>
++      match isZeroInt (c + k) with
++      | true => rest
++      | false => (j, c + k) :: rest
++    | false =>
++      match Nat.blt i j with
++      | true => match isZeroInt k with | true => (j, c) :: rest | false => (i, k) :: (j, c) :: rest
++      | false => (j, c) :: addTerm i k rest
++
++def addForms : List (Nat × Int) → List (Nat × Int) → List (Nat × Int)
++  | [], ys => ys
++  | (i, k) :: xs, ys => addForms xs (addTerm i k ys)
++
++def scaleForm (m : Int) : List (Nat × Int) → List (Nat × Int)
++  | [] => []
++  | (i, k) :: rest =>
++    match isZeroInt (m * k) with
++    | true => scaleForm m rest
++    | false => (i, m * k) :: scaleForm m rest
++
++def normLin : LinExpr → Int × List (Nat × Int)
++  | .const c => (c, [])
++  | .var i => (0, [(i, 1)])
++  | .add a b =>
++    let (ca, fa) := normLin a
++    let (cb, fb) := normLin b
++    (ca + cb, addForms fa fb)
++  | .neg a =>
++    let (ca, fa) := normLin a
++    (-ca, scaleForm (-1) fa)
++  | .sub a b =>
++    let (ca, fa) := normLin a
++    let (cb, fb) := normLin b
++    (ca - cb, addForms fa (scaleForm (-1) fb))
++  | .scale m a =>
++    let (ca, fa) := normLin a
++    (m * ca, scaleForm m fa)
++
++private theorem evalForm_add_const (env : Nat → Int) (c1 c2 : Int) (xs : List (Nat × Int)) :
++    evalForm env (c1 + c2) xs = evalForm env c1 xs + c2 := by
++  induction xs with
++  | nil => rfl
++  | cons hd tl ih =>
++    rcases hd with ⟨i, k⟩
++    change k * env i + evalForm env (c1 + c2) tl = (k * env i + evalForm env c1 tl) + c2
++    rw [ih, z_add_assoc]
++
++private theorem evalForm_addTerm (env : Nat → Int) (c0 : Int) (i : Nat) (k : Int) (xs : List (Nat × Int)) :
++    evalForm env c0 (addTerm i k xs) = k * env i + evalForm env c0 xs := by
++  induction xs with
++  | nil =>
++    unfold addTerm
++    cases hk : isZeroInt k with
++    | true =>
++      have hk0 : k = 0 := isZeroInt_eq hk
++      rw [hk0, z_zero_mul, z_zero_add]
++    | false =>
++      change k * env i + c0 = k * env i + c0
++      rfl
++  | cons hd tl ih =>
++    rcases hd with ⟨j, c⟩
++    unfold addTerm
++    cases hij : Nat.beq i j with
++    | true =>
++      have heq : i = j := nat_eq_of_beq hij
++      rw [heq]
++      cases hs : isZeroInt (c + k) with
++      | true =>
++        have hs0 : c + k = 0 := isZeroInt_eq hs
++        change evalForm env c0 tl = k * env j + (c * env j + evalForm env c0 tl)
++        rw [← z_add_assoc, ← z_add_mul, z_add_comm k c, hs0, z_zero_mul, z_zero_add]
++      | false =>
++        change (c + k) * env j + evalForm env c0 tl = k * env j + (c * env j + evalForm env c0 tl)
++        rw [z_add_mul, z_add_comm (c * env j) (k * env j), z_add_assoc]
++    | false =>
++      cases Nat.blt i j with
++      | true =>
++        cases hk : isZeroInt k with
++        | true =>
++          have hk0 : k = 0 := isZeroInt_eq hk
++          rw [hk0, z_zero_mul, z_zero_add]
++        | false => rfl
++      | false =>
++        change c * env j + evalForm env c0 (addTerm i k tl) = k * env i + (c * env j + evalForm env c0 tl)
++        rw [ih, ← z_add_assoc, z_add_comm (c * env j) (k * env i), z_add_assoc]
++
++private theorem evalForm_addForms (env : Nat → Int) (ca cb : Int) (xs ys : List (Nat × Int)) :
++    evalForm env (ca + cb) (addForms xs ys) = evalForm env ca xs + evalForm env cb ys := by
++  induction xs generalizing ys with
++  | nil =>
++    change evalForm env (ca + cb) ys = ca + evalForm env cb ys
++    rw [z_add_comm ca cb, evalForm_add_const, z_add_comm]
++  | cons hd tl ih =>
++    rcases hd with ⟨i, k⟩
++    change evalForm env (ca + cb) (addForms tl (addTerm i k ys)) = (k * env i + evalForm env ca tl) + evalForm env cb ys
++    rw [ih, evalForm_addTerm, ← z_add_assoc (evalForm env ca tl) (k * env i),
++        z_add_comm (evalForm env ca tl) (k * env i), z_add_assoc (k * env i)]
++
++private theorem evalForm_scaleForm (env : Nat → Int) (m c0 : Int) (xs : List (Nat × Int)) :
++    evalForm env (m * c0) (scaleForm m xs) = m * evalForm env c0 xs := by
++  induction xs with
++  | nil => rfl
++  | cons hd tl ih =>
++    rcases hd with ⟨i, k⟩
++    unfold scaleForm
++    cases hp : isZeroInt (m * k) with
++    | true =>
++      have hp0 : m * k = 0 := isZeroInt_eq hp
++      rw [ih]
++      change m * evalForm env c0 tl = m * (k * env i + evalForm env c0 tl)
++      rw [z_mul_add, ← z_mul_assoc, hp0, z_zero_mul, z_zero_add]
++    | false =>
++      change (m * k) * env i + evalForm env (m * c0) (scaleForm m tl) = m * (k * env i + evalForm env c0 tl)
++      rw [ih, z_mul_add, z_mul_assoc]
++
++theorem eval_normLin (env : Nat → Int) (e : LinExpr) :
++    evalForm env (normLin e).1 (normLin e).2 = evalLin env e := by
++  induction e with
++  | const c => rfl
++  | var i =>
++    change 1 * env i + 0 = env i
++    rw [z_one_mul, z_add_zero]
++  | add a b iha ihb =>
++    unfold normLin
++    dsimp only
++    rw [evalForm_addForms, iha, ihb]
++    rfl
++  | neg a iha =>
++    unfold normLin
++    dsimp only
++    have hm1 : -(normLin a).1 = (-1) * (normLin a).1 := by
++      rw [z_neg_mul, z_one_mul]
++    rw [hm1, evalForm_scaleForm, iha, z_neg_mul, z_one_mul]
++    rfl
++  | sub a b iha ihb =>
++    unfold normLin
++    dsimp only
++    have hsub : (normLin a).1 - (normLin b).1 = (normLin a).1 + (-1) * (normLin b).1 := by
++      rw [z_neg_mul, z_one_mul, z_sub_eq]
++    rw [hsub, evalForm_addForms, evalForm_scaleForm, iha, ihb, z_neg_mul, z_one_mul]
++    rfl
++  | scale m a iha =>
++    unfold normLin
++    dsimp only
++    rw [evalForm_scaleForm, iha]
++    rfl
++
++theorem z_lin_eq (env : Nat → Int) (e1 e2 : LinExpr) (h : normLin e1 = normLin e2) :
++    evalLin env e1 = evalLin env e2 := by
++  rw [← eval_normLin env e1, ← eval_normLin env e2, h]
++
++theorem z_pos_add_pos {x y : Int} (hx : 0 < x) (hy : 0 < y) : 0 < x + y := by
++  have ⟨kx, hkx⟩ := nonNeg_exists hx
++  have ⟨ky, hky⟩ := nonNeg_exists hy
++  have h01 : (0 : Int) + 1 = 1 := rfl
++  rw [h01] at hkx hky
++  change Int.NonNeg ((x + y) - (0 + 1))
++  have heq : (x + y) - (0 + 1) = (x - 1) + (y - 1) + 1 := by
++    let env : Nat → Int := fun | 0 => x | 1 => y | _ => 0
++    exact z_lin_eq env
++      (.sub (.add (.var 0) (.var 1)) (.const 1))
++      (.add (.add (.sub (.var 0) (.const 1)) (.sub (.var 1) (.const 1))) (.const 1))
++      rfl
++  rw [heq, hkx, hky]
++  exact Int.NonNeg.mk (kx + ky + 1)
++
++/-! ## 5. Zero-Axiom `Int` Structural Parity (`intEven`) -/
++
++def natEven : Nat → Bool
++  | 0 => true
++  | Nat.succ k => !(natEven k)
++
++def intEven : Int → Bool
++  | Int.ofNat n => natEven n
++  | Int.negSucc n => !(natEven n)
++
++theorem bool_not_not (b : Bool) : (!(!b)) = b := by
++  cases b <;> rfl
++
++theorem intEven_add_one (t : Int) : intEven (t + 1) = !(intEven t) := by
++  cases t with
++  | ofNat n => rfl
++  | negSucc n =>
++    cases n with
++    | zero => rfl
++    | succ k =>
++      have h1 : Int.negSucc (Nat.succ k) + 1 = Int.negSucc k := rfl
++      rw [h1]
++      change (!natEven k) = !(!(!natEven k))
++      exact (bool_not_not (!natEven k)).symm
++
++theorem z_add_left_cancel {a b c : Int} (h : c + a = c + b) : a = b := by
++  calc
++    a = 0 + a := (z_zero_add a).symm
++    _ = ((-c) + c) + a := by rw [z_neg_add_self]
++    _ = (-c) + (c + a) := z_add_assoc (-c) c a
++    _ = (-c) + (c + b) := by rw [h]
++    _ = ((-c) + c) + b := (z_add_assoc (-c) c b).symm
++    _ = 0 + b := by rw [z_neg_add_self]
++    _ = b := z_zero_add b
++
++private theorem nat_pow_two (m : Nat) : m ^ 2 = m * m := by
++  change (1 * m) * m = m * m
++  rw [nat_one_mul]
++
++private theorem nat_pow_three (m : Nat) : m ^ 3 = m * m * m := by
++  change (1 * m) * m * m = m * m * m
++  rw [nat_one_mul]
++
++private theorem nat_pow_four (m : Nat) : m ^ 4 = m * m * m * m := by
++  change (1 * m) * m * m * m = m * m * m * m
++  rw [nat_one_mul]
++
++private theorem nat_pow_five (m : Nat) : m ^ 5 = m * m * m * m * m := by
++  change (1 * m) * m * m * m * m = m * m * m * m * m
++  rw [nat_one_mul]
++
++theorem z_pow2 (x : Int) : x ^ 2 = x * x := by
++  cases x with
++  | ofNat m => exact congrArg Int.ofNat (nat_pow_two m)
++  | negSucc a =>
++    change Int.ofNat ((a + 1) ^ 2) = Int.ofNat ((a + 1) * (a + 1))
++    exact congrArg Int.ofNat (nat_pow_two (a + 1))
++
++theorem z_pow3 (x : Int) : x ^ 3 = x ^ 2 * x := by
++  cases x with
++  | ofNat m =>
++    rw [z_pow2]
++    exact congrArg Int.ofNat (nat_pow_three m)
++  | negSucc a =>
++    rw [z_pow2]
++    change -(Int.ofNat ((a + 1) ^ 3)) = Int.ofNat ((a + 1) * (a + 1)) * Int.negSucc a
++    rw [nat_pow_three]
++    have hneg : Int.negSucc a = -(Int.ofNat (a + 1)) := rfl
++    rw [hneg, z_mul_neg]
++    rfl
++
++theorem z_pow4 (x : Int) : x ^ 4 = x ^ 3 * x := by
++  cases x with
++  | ofNat m =>
++    rw [z_pow3, z_pow2]
++    exact congrArg Int.ofNat (nat_pow_four m)
++  | negSucc a =>
++    rw [z_pow3, z_pow2]
++    change Int.ofNat ((a + 1) ^ 4) = Int.ofNat ((a + 1) * (a + 1)) * Int.negSucc a * Int.negSucc a
++    rw [nat_pow_four]
++    have hneg : Int.negSucc a = -(Int.ofNat (a + 1)) := rfl
++    rw [hneg, z_mul_neg, z_mul_neg, z_neg_mul, z_neg_neg]
++    rfl
++
++theorem z_pow5 (x : Int) : x ^ 5 = x ^ 4 * x := by
++  cases x with
++  | ofNat m =>
++    rw [z_pow4, z_pow3, z_pow2]
++    exact congrArg Int.ofNat (nat_pow_five m)
++  | negSucc a =>
++    rw [z_pow4, z_pow3, z_pow2]
++    change -(Int.ofNat ((a + 1) ^ 5)) = Int.ofNat ((a + 1) * (a + 1)) * Int.negSucc a * Int.negSucc a * Int.negSucc a
++    rw [nat_pow_five]
++    have hneg : Int.negSucc a = -(Int.ofNat (a + 1)) := rfl
++    rw [hneg, z_mul_neg, z_mul_neg, z_neg_mul, z_neg_neg, z_mul_neg, z_neg_mul, z_neg_mul]
++    rfl
++
++end ZeroAxiomInt
+diff --git a/packages/quasimetric-holonomy-universal-jerk/LICENSE b/packages/quasimetric-holonomy-universal-jerk/LICENSE
+new file mode 100644
+index 0000000..99af5fa
+--- /dev/null
++++ b/packages/quasimetric-holonomy-universal-jerk/LICENSE
+@@ -0,0 +1,21 @@
++MIT License
++
++Copyright (c) 2026 Foundation-0
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE.
+diff --git a/packages/quasimetric-holonomy-universal-jerk/QuasimetricHolonomy.lean b/packages/quasimetric-holonomy-universal-jerk/QuasimetricHolonomy.lean
+new file mode 100644
+index 0000000..3eb1aa2
+--- /dev/null
++++ b/packages/quasimetric-holonomy-universal-jerk/QuasimetricHolonomy.lean
+@@ -0,0 +1,446 @@
++/-
++Quasimetric Signed 3-Cycle Holonomy, Discrete Helmholtz-Hodge Decomposition,
++Cooperative Bilinear Synergy, and Non-Riemannian Sub-Additivity Obstructions.
++
++SPDX-License-Identifier: MIT
++
++Pure-`Init` Lean 4.36.0 formalization (zero Mathlib, zero `sorry`, zero `axiom`,
++zero `admit`, zero `partial`, zero `unsafe`, zero `native_decide`, literal `[]` axioms —
++zero `Classical.choice`, zero `propext`, zero `Quot.sound`).
++-/
++
++import IntRingZeroAxiom
++
++namespace InversePsychophysics
++
++open ZeroAxiomInt
++
++/-! ## 1. Quasimetric Signed 3-Cycle Holonomy & Exact Tversky Obstruction -/
++
++/-- Antisymmetric (skew) part of an arbitrary pairwise dissimilarity `D`. -/
++def skewPart {V : Type} (D : V → V → Int) (x y : V) : Int :=
++  D x y - D y x
++
++/-- Symmetric part of an arbitrary pairwise dissimilarity `D`. -/
++def symPart {V : Type} (D : V → V → Int) (x y : V) : Int :=
++  D x y + D y x
++
++/-- Simplicial 0-coboundary (discrete gradient / Tversky prominence potential). -/
++def delta0 {V : Type} (phi : V → Int) (x y : V) : Int :=
++  phi y - phi x
++
++/-- Simplicial 1-coboundary (discrete curl on ordered 3-cycles). -/
++def delta1 {V : Type} (A : V → V → Int) (x y z : V) : Int :=
++  A x y + A y z + A z x
++
++/-- Signed 3-cycle quasimetric holonomy excess: forward loop minus reverse loop. -/
++def holonomy3 {V : Type} (D : V → V → Int) (x y z : V) : Int :=
++  (D x y + D y z + D z x) - (D x z + D z y + D y x)
++
++theorem skewPart_antisym {V : Type} (D : V → V → Int) (x y : V) :
++    skewPart D x y = - skewPart D y x := by
++  unfold skewPart
++  let env : Nat → Int := fun | 0 => D x y | 1 => D y x | _ => 0
++  exact z_lin_eq env (.sub (.var 0) (.var 1)) (.neg (.sub (.var 1) (.var 0))) rfl
++
++theorem skewPart_diag {V : Type} (D : V → V → Int) (x : V) :
++    skewPart D x x = 0 := by
++  unfold skewPart
++  exact z_sub_self (D x x)
++
++theorem symPart_comm {V : Type} (D : V → V → Int) (x y : V) :
++    symPart D x y = symPart D y x := by
++  unfold symPart
++  exact z_add_comm (D x y) (D y x)
++
++theorem decompose_twice {V : Type} (D : V → V → Int) (x y : V) :
++    symPart D x y + skewPart D x y = 2 * D x y := by
++  unfold symPart skewPart
++  let env : Nat → Int := fun | 0 => D x y | 1 => D y x | _ => 0
++  exact z_lin_eq env
++    (.add (.add (.var 0) (.var 1)) (.sub (.var 0) (.var 1)))
++    (.scale 2 (.var 0))
++    rfl
++
++/-- Exact identity: signed 3-cycle holonomy excess equals discrete curl of the skew part. -/
++theorem holonomy3_eq_delta1_skew {V : Type} (D : V → V → Int) (x y z : V) :
++    holonomy3 D x y z = delta1 (skewPart D) x y z := by
++  unfold holonomy3 delta1 skewPart
++  let env : Nat → Int := fun
++    | 0 => D x y | 1 => D y z | 2 => D z x
++    | 3 => D x z | 4 => D z y | 5 => D y x | _ => 0
++  exact z_lin_eq env
++    (.sub (.add (.add (.var 0) (.var 1)) (.var 2)) (.add (.add (.var 3) (.var 4)) (.var 5)))
++    (.add (.add (.sub (.var 0) (.var 5)) (.sub (.var 1) (.var 4))) (.sub (.var 2) (.var 3)))
++    rfl
++
++/-- Exact simplicial cohomology identity: `delta1 ∘ delta0 = 0`. -/
++theorem delta1_delta0_eq_zero {V : Type} (phi : V → Int) (x y z : V) :
++    delta1 (delta0 phi) x y z = 0 := by
++  unfold delta1 delta0
++  let env : Nat → Int := fun | 0 => phi x | 1 => phi y | 2 => phi z | _ => 0
++  exact z_lin_eq env
++    (.add (.add (.sub (.var 1) (.var 0)) (.sub (.var 2) (.var 1))) (.sub (.var 0) (.var 2)))
++    (.const 0)
++    rfl
++
++/-- Tversky Contrast Model Obstruction Theorem:
++    Any quasimetric of the form `D(x,y) = S(x,y) + (phi(y) - phi(x))` with `S` symmetric
++    has identically zero signed 3-cycle holonomy on every triple `(x, y, z)`. -/
++theorem tversky_holonomy_zero {V : Type} (S : V → V → Int) (phi : V → Int)
++    (hS : ∀ a b, S a b = S b a) (x y z : V) :
++    holonomy3 (fun a b => S a b + delta0 phi a b) x y z = 0 := by
++  unfold holonomy3 delta0
++  dsimp only
++  rw [hS x z, hS z y, hS y x]
++  let env : Nat → Int := fun
++    | 0 => S x y | 1 => S y z | 2 => S z x
++    | 3 => phi x | 4 => phi y | 5 => phi z | _ => 0
++  exact z_lin_eq env
++    (.sub
++      (.add (.add (.add (.var 0) (.sub (.var 4) (.var 3))) (.add (.var 1) (.sub (.var 5) (.var 4))))
++            (.add (.var 2) (.sub (.var 3) (.var 5))))
++      (.add (.add (.add (.var 2) (.sub (.var 5) (.var 3))) (.add (.var 1) (.sub (.var 4) (.var 5))))
++            (.add (.var 0) (.sub (.var 3) (.var 4)))))
++    (.const 0)
++    rfl
++
++/-- Contrapositive Witness Theorem:
++    A single triple `(x, y, z)` with nonzero signed 3-cycle holonomy obstructs every
++    representation of `D` as `symmetric metric + scalar prominence potential`. -/
++theorem nonzero_holonomy_obstructs_tversky {V : Type} (D : V → V → Int)
++    (x y z : V) (hH : holonomy3 D x y z ≠ 0) :
++    ¬ ∃ (S : V → V → Int) (phi : V → Int),
++        (∀ a b, S a b = S b a) ∧ (∀ a b, D a b = S a b + delta0 phi a b) := by
++  intro ⟨S, phi, hS, hEq⟩
++  have hEqH : holonomy3 D x y z = holonomy3 (fun a b => S a b + delta0 phi a b) x y z := by
++    unfold holonomy3
++    rw [hEq x y, hEq y z, hEq z x, hEq x z, hEq z y, hEq y x]
++  rw [tversky_holonomy_zero S phi hS x y z] at hEqH
++  exact hH hEqH
++
++/-! ## 2. Canonical Symplectic 2-Form Witness (Non-Vacuity & Exact Area Law) -/
++
++/-- Canonical symplectic bilinear form `omega(u, v) = u.1 * v.2 - u.2 * v.1` on `Int × Int`. -/
++def sympForm (u v : Int × Int) : Int :=
++  u.1 * v.2 - u.2 * v.1
++
++/-- Signed 3-cycle holonomy of the symplectic 2-form equals twice the signed triangle area. -/
++theorem sympForm_holonomy_eq_twice_area (u v w : Int × Int) :
++    holonomy3 sympForm u v w =
++      2 * ((v.1 - u.1) * (w.2 - u.2) - (v.2 - u.2) * (w.1 - u.1)) := by
++  rcases u with ⟨u1, u2⟩
++  rcases v with ⟨v1, v2⟩
++  rcases w with ⟨w1, w2⟩
++  unfold holonomy3 sympForm
++  dsimp only
++  rw [z_sub_mul v1 u1 (w2 - u2), z_mul_sub v1 w2 u2, z_mul_sub u1 w2 u2]
++  rw [z_sub_mul v2 u2 (w1 - u1), z_mul_sub v2 w1 u1, z_mul_sub u2 w1 u1]
++  rw [z_mul_comm u2 u1, z_mul_comm u2 v1, z_mul_comm w2 u1, z_mul_comm v2 u1,
++      z_mul_comm u2 w1, z_mul_comm w2 v1, z_mul_comm w1 v2]
++  let env : Nat → Int := fun
++    | 0 => u1 * v2 | 1 => v1 * u2 | 2 => v1 * w2
++    | 3 => v2 * w1 | 4 => w1 * u2 | 5 => u1 * w2 | 6 => u1 * u2 | _ => 0
++  exact z_lin_eq env
++    (.sub
++      (.add (.add (.sub (.var 0) (.var 1)) (.sub (.var 2) (.var 3))) (.sub (.var 4) (.var 5)))
++      (.add (.add (.sub (.var 5) (.var 4)) (.sub (.var 3) (.var 2))) (.sub (.var 1) (.var 0))))
++    (.scale 2
++      (.sub
++        (.sub (.sub (.var 2) (.var 1)) (.sub (.var 5) (.var 6)))
++        (.sub (.sub (.var 3) (.var 0)) (.sub (.var 4) (.var 6)))))
++    rfl
++
++/-- Constructive non-vacuity witness: symplectic form is not representable by any Tversky model. -/
++theorem sympForm_not_tversky :
++    ¬ ∃ (S : (Int × Int) → (Int × Int) → Int) (phi : (Int × Int) → Int),
++        (∀ a b, S a b = S b a) ∧ (∀ a b, sympForm a b = S a b + delta0 phi a b) := by
++  apply nonzero_holonomy_obstructs_tversky sympForm (0, 0) (1, 0) (0, 1)
++  intro h
++  cases h
++
++/-! ## 3. Exact Finite Discrete Helmholtz-Hodge Orthogonality on `K_n` -/
++
++/-- Exact integer sum over a finite list of vertices. -/
++def listSum {V : Type} (f : V → Int) : List V → Int
++  | [] => 0
++  | x :: xs => f x + listSum f xs
++
++/-- Constructive congruence lemma avoiding `funext` (zero `Quot.sound` / `propext`). -/
++private theorem listSum_congr {V : Type} (f g : V → Int) (vs : List V)
++    (h : ∀ x, f x = g x) : listSum f vs = listSum g vs := by
++  induction vs with
++  | nil => rfl
++  | cons x xs ih =>
++    change f x + listSum f xs = g x + listSum g xs
++    rw [h x, ih]
++
++theorem listSum_add {V : Type} (f g : V → Int) (vs : List V) :
++    listSum (fun x => f x + g x) vs = listSum f vs + listSum g vs := by
++  induction vs with
++  | nil => rfl
++  | cons x xs ih =>
++    change (f x + g x) + listSum (fun x => f x + g x) xs = (f x + listSum f xs) + (g x + listSum g xs)
++    rw [ih]
++    let env : Nat → Int := fun | 0 => f x | 1 => g x | 2 => listSum f xs | 3 => listSum g xs | _ => 0
++    exact z_lin_eq env
++      (.add (.add (.var 0) (.var 1)) (.add (.var 2) (.var 3)))
++      (.add (.add (.var 0) (.var 2)) (.add (.var 1) (.var 3)))
++      rfl
++
++theorem listSum_sub {V : Type} (f g : V → Int) (vs : List V) :
++    listSum (fun x => f x - g x) vs = listSum f vs - listSum g vs := by
++  induction vs with
++  | nil => rfl
++  | cons x xs ih =>
++    change (f x - g x) + listSum (fun x => f x - g x) xs = (f x + listSum f xs) - (g x + listSum g xs)
++    rw [ih]
++    let env : Nat → Int := fun | 0 => f x | 1 => g x | 2 => listSum f xs | 3 => listSum g xs | _ => 0
++    exact z_lin_eq env
++      (.add (.sub (.var 0) (.var 1)) (.sub (.var 2) (.var 3)))
++      (.sub (.add (.var 0) (.var 2)) (.add (.var 1) (.var 3)))
++      rfl
++
++theorem listSum_const {V : Type} (c : Int) (vs : List V) :
++    listSum (fun _ => c) vs = (vs.length : Int) * c := by
++  induction vs with
++  | nil =>
++    change (0 : Int) = 0 * c
++    exact (z_zero_mul c).symm
++  | cons x xs ih =>
++    change c + listSum (fun _ => c) xs = Int.ofNat (Nat.succ xs.length) * c
++    rw [ih]
++    have hnat : Int.ofNat (Nat.succ xs.length) = Int.ofNat xs.length + 1 := rfl
++    rw [hnat, z_add_mul, z_one_mul, z_add_comm]
++    rfl
++
++theorem listSum_mul_left {V : Type} (c : Int) (f : V → Int) (vs : List V) :
++    listSum (fun x => c * f x) vs = c * listSum f vs := by
++  induction vs with
++  | nil =>
++    change (0 : Int) = c * 0
++    exact (z_mul_zero c).symm
++  | cons x xs ih =>
++    change c * f x + listSum (fun x => c * f x) xs = c * (f x + listSum f xs)
++    rw [ih, z_mul_add]
++
++theorem listSum_zero {V : Type} (vs : List V) :
++    listSum (fun _ => (0 : Int)) vs = 0 := by
++  induction vs with
++  | nil => rfl
++  | cons _ xs ih =>
++    change 0 + listSum (fun _ => (0 : Int)) xs = 0
++    rw [ih]
++    rfl
++
++theorem listSum_swap {V : Type} (f : V → V → Int) (xs ys : List V) :
++    listSum (fun x => listSum (fun y => f x y) ys) xs =
++    listSum (fun y => listSum (fun x => f x y) xs) ys := by
++  induction xs with
++  | nil =>
++    change (0 : Int) = listSum (fun _ => (0 : Int)) ys
++    exact (listSum_zero ys).symm
++  | cons x xs' ihx =>
++    change listSum (fun y => f x y) ys + listSum (fun x => listSum (fun y => f x y) ys) xs'
++         = listSum (fun y => f x y + listSum (fun x => f x y) xs') ys
++    rw [ihx, listSum_add]
++
++theorem listSum_neg {V : Type} (f : V → Int) (vs : List V) :
++    listSum (fun x => - f x) vs = - listSum f vs := by
++  induction vs with
++  | nil => rfl
++  | cons x xs ih =>
++    change (- f x) + listSum (fun x => - f x) xs = -(f x + listSum f xs)
++    rw [ih, z_neg_add]
++
++/-- Double sum of any skew-symmetric 1-cochain over `vs × vs` vanishes identically. -/
++theorem skew_double_sum_zero {V : Type} (A : V → V → Int)
++    (hA : ∀ x y, A x y = - A y x) (vs : List V) :
++    listSum (fun x => listSum (fun y => A x y) vs) vs = 0 := by
++  have hSwap : listSum (fun x => listSum (fun y => A x y) vs) vs =
++               - listSum (fun x => listSum (fun y => A x y) vs) vs := by
++    calc
++      listSum (fun x => listSum (fun y => A x y) vs) vs
++          = listSum (fun x => listSum (fun y => - A y x) vs) vs := by
++              apply listSum_congr
++              intro x
++              apply listSum_congr
++              intro y
++              exact hA x y
++      _ = listSum (fun x => - listSum (fun y => A y x) vs) vs := by
++              apply listSum_congr
++              intro x
++              exact listSum_neg (fun y => A y x) vs
++      _ = - listSum (fun x => listSum (fun y => A y x) vs) vs := by
++              exact listSum_neg (fun x => listSum (fun y => A y x) vs) vs
++      _ = - listSum (fun y => listSum (fun x => A y x) vs) vs := by
++              rw [listSum_swap]
++  exact z_eq_zero_of_eq_neg hSwap
++
++/-- Scaled Tversky Hodge potential `n * phi(x) = - sum_{w in vs} A(x, w)` (exact, zero division). -/
++def scaledPhi {V : Type} (A : V → V → Int) (vs : List V) (x : V) : Int :=
++  - listSum (fun w => A x w) vs
++
++/-- Scaled Hodge gradient component `(n * A_grad)(x, y) = n*phi(y) - n*phi(x)`. -/
++def scaledGrad {V : Type} (A : V → V → Int) (vs : List V) (x y : V) : Int :=
++  delta0 (scaledPhi A vs) x y
++
++/-- Scaled Hodge curl component `(n * A_curl)(x, y) = n * A(x, y) - (n * A_grad)(x, y)`. -/
++def scaledCurl {V : Type} (A : V → V → Int) (vs : List V) (x y : V) : Int :=
++  (vs.length : Int) * A x y - scaledGrad A vs x y
++
++/-- Divergence-Free Law: every row sum of the discrete Hodge curl vanishes identically. -/
++theorem scaledCurl_div_free {V : Type} (A : V → V → Int)
++    (hA : ∀ x y, A x y = - A y x) (vs : List V) (x : V) :
++    listSum (fun y => scaledCurl A vs x y) vs = 0 := by
++  unfold scaledCurl scaledGrad delta0 scaledPhi
++  rw [listSum_sub, listSum_mul_left, listSum_sub, listSum_neg, listSum_const, z_mul_neg]
++  have hZero := skew_double_sum_zero A hA vs
++  change (vs.length : Int) * listSum (fun y => A x y) vs -
++         (- listSum (fun y => listSum (fun w => A y w) vs) vs -
++          - ((vs.length : Int) * listSum (fun y => A x y) vs)) = 0
++  rw [hZero]
++  let env : Nat → Int := fun | 0 => (vs.length : Int) * listSum (fun y => A x y) vs | _ => 0
++  exact z_lin_eq env (.sub (.var 0) (.sub (.neg (.const 0)) (.neg (.var 0)))) (.const 0) rfl
++
++/-- The scaled curl preserves skew-symmetry. -/
++theorem scaledCurl_antisym {V : Type} (A : V → V → Int)
++    (hA : ∀ x y, A x y = - A y x) (vs : List V) (x y : V) :
++    scaledCurl A vs x y = - scaledCurl A vs y x := by
++  unfold scaledCurl scaledGrad delta0 scaledPhi
++  have hxy := hA x y
++  rw [hxy, z_mul_neg]
++  let env : Nat → Int := fun
++    | 0 => (vs.length : Int) * A y x
++    | 1 => listSum (fun w => A y w) vs
++    | 2 => listSum (fun w => A x w) vs | _ => 0
++  exact z_lin_eq env
++    (.sub (.neg (.var 0)) (.sub (.neg (.var 1)) (.neg (.var 2))))
++    (.neg (.sub (.var 0) (.sub (.neg (.var 2)) (.neg (.var 1)))))
++    rfl
++
++/-- The scaled curl preserves exact 3-cycle holonomy up to factor `n = |vs|`. -/
++theorem scaledCurl_delta1 {V : Type} (A : V → V → Int) (vs : List V) (x y z : V) :
++    delta1 (scaledCurl A vs) x y z = (vs.length : Int) * delta1 A x y z := by
++  unfold delta1 scaledCurl scaledGrad delta0
++  rw [z_mul_add, z_mul_add]
++  let env : Nat → Int := fun
++    | 0 => (vs.length : Int) * A x y
++    | 1 => (vs.length : Int) * A y z
++    | 2 => (vs.length : Int) * A z x
++    | 3 => scaledPhi A vs x
++    | 4 => scaledPhi A vs y
++    | 5 => scaledPhi A vs z | _ => 0
++  exact z_lin_eq env
++    (.add (.add (.sub (.var 0) (.sub (.var 4) (.var 3)))
++                (.sub (.var 1) (.sub (.var 5) (.var 4))))
++          (.sub (.var 2) (.sub (.var 3) (.var 5))))
++    (.add (.add (.var 0) (.var 1)) (.var 2))
++    rfl
++
++/-- Exact Discrete Helmholtz-Hodge Orthogonality Theorem on `K_n`:
++    `<n * A_grad, n * A_curl>_F = 0` identically for every skew-symmetric `A` on every finite `vs`. -/
++theorem hodge_grad_curl_orthogonal {V : Type} (A : V → V → Int)
++    (hA : ∀ x y, A x y = - A y x) (vs : List V) :
++    listSum (fun x => listSum (fun y => scaledGrad A vs x y * scaledCurl A vs x y) vs) vs = 0 := by
++  have hSplit :
++      listSum (fun x => listSum (fun y => scaledGrad A vs x y * scaledCurl A vs x y) vs) vs =
++      listSum (fun x => listSum (fun y => scaledPhi A vs y * scaledCurl A vs x y) vs) vs -
++      listSum (fun x => listSum (fun y => scaledPhi A vs x * scaledCurl A vs x y) vs) vs := by
++    rw [← listSum_sub]
++    apply listSum_congr
++    intro x
++    rw [← listSum_sub]
++    apply listSum_congr
++    intro y
++    unfold scaledGrad delta0
++    exact z_sub_mul (scaledPhi A vs y) (scaledPhi A vs x) (scaledCurl A vs x y)
++  rw [hSplit]
++  have hTerm2 : listSum (fun x => listSum (fun y => scaledPhi A vs x * scaledCurl A vs x y) vs) vs = 0 := by
++    have hInner : ∀ x, listSum (fun y => scaledPhi A vs x * scaledCurl A vs x y) vs = 0 := by
++      intro x
++      rw [listSum_mul_left, scaledCurl_div_free A hA vs x, z_mul_zero]
++    have hEq : listSum (fun x => listSum (fun y => scaledPhi A vs x * scaledCurl A vs x y) vs) vs =
++               listSum (fun _ => (0 : Int)) vs := by
++      apply listSum_congr
++      intro x
++      exact hInner x
++    rw [hEq, listSum_zero]
++  have hTerm1 : listSum (fun x => listSum (fun y => scaledPhi A vs y * scaledCurl A vs x y) vs) vs = 0 := by
++    rw [listSum_swap]
++    have hInner : ∀ y, listSum (fun x => scaledPhi A vs y * scaledCurl A vs x y) vs = 0 := by
++      intro y
++      rw [listSum_mul_left]
++      have hCol : listSum (fun x => scaledCurl A vs x y) vs = 0 := by
++        have hNeg : listSum (fun x => scaledCurl A vs x y) vs =
++                    - listSum (fun x => scaledCurl A vs y x) vs := by
++          rw [← listSum_neg]
++          apply listSum_congr
++          intro x
++          exact scaledCurl_antisym A hA vs x y
++        rw [hNeg, scaledCurl_div_free A hA vs y]
++        rfl
++      rw [hCol, z_mul_zero]
++    have hEq : listSum (fun y => listSum (fun x => scaledPhi A vs y * scaledCurl A vs x y) vs) vs =
++               listSum (fun _ => (0 : Int)) vs := by
++      apply listSum_congr
++      intro y
++      exact hInner y
++    rw [hEq, listSum_zero]
++  rw [hTerm1, hTerm2]
++  rfl
++
++/-! ## 4. Cooperative Bilinear Synergy Obstruction -/
++
++/-- Yamaguchi-Zhang cooperative bilinear response `R(u, v) = u + gamma * u * v`. -/
++def coopBilinear (gamma u v : Int) : Int :=
++  u + gamma * u * v
++
++/-- Exact mixed-difference (2D synergy curvature) equals `gamma`. -/
++theorem coopBilinear_mixed_diff (gamma : Int) :
++    coopBilinear gamma 1 1 - coopBilinear gamma 1 0 - coopBilinear gamma 0 1 + coopBilinear gamma 0 0 = gamma := by
++  unfold coopBilinear
++  rw [z_mul_one, z_mul_one, z_mul_zero, z_mul_zero]
++  let env : Nat → Int := fun | 0 => gamma | _ => 0
++  exact z_lin_eq env
++    (.add (.sub (.sub (.add (.const 1) (.var 0)) (.add (.const 1) (.const 0)))
++                (.add (.const 0) (.const 0)))
++          (.add (.const 0) (.const 0)))
++    (.var 0)
++    rfl
++
++/-- Non-Additive Synergy Obstruction: whenever `gamma != 0`, no additive model `f(u) + g(v)`
++    can match the cooperative bilinear response even on `{0, 1}^2`. -/
++theorem coopBilinear_obstructs_additive (gamma : Int) (hg : gamma ≠ 0) :
++    ¬ ∃ (f g : Int → Int), ∀ u v, coopBilinear gamma u v = f u + g v := by
++  intro ⟨f, g, hEq⟩
++  have hmd := coopBilinear_mixed_diff gamma
++  rw [hEq 1 1, hEq 1 0, hEq 0 1, hEq 0 0] at hmd
++  have hzero : (f 1 + g 1) - (f 1 + g 0) - (f 0 + g 1) + (f 0 + g 0) = 0 := by
++    let env : Nat → Int := fun | 0 => f 0 | 1 => f 1 | 2 => g 0 | 3 => g 1 | _ => 0
++    exact z_lin_eq env
++      (.add (.sub (.sub (.add (.var 1) (.var 3)) (.add (.var 1) (.var 2)))
++                  (.add (.var 0) (.var 3)))
++            (.add (.var 0) (.var 2)))
++      (.const 0)
++      rfl
++  exact hg (Eq.trans hmd.symm hzero)
++
++/-! ## 5. Non-Riemannian Strict Sub-Additivity Obstruction -/
++
++/-- 1D Riemannian Geodesic Additivity Obstruction:
++    Any metric `d(a, b) = f(|g(a) - g(b)|)` with strictly sub-additive `f` (`f(p + q) < f(p) + f(q)`
++    for `p, q > 0`, e.g., snowflake distortion `t^beta` with `0 < beta < 1`) strictly violates
++    1D Riemannian path additivity `d(x, z) = d(x, y) + d(y, z)` on every ordered triple `g(x) < g(y) < g(z)`. -/
++theorem strict_subadditive_obstructs_riemannian_1d
++    (g : Int → Int) (f : Int → Int)
++    (hSub : ∀ p q, 0 < p → 0 < q → f (p + q) < f p + f q)
++    (x y z : Int) (hxy : g x < g y) (hyz : g y < g z) :
++    f (g z - g x) < f (g y - g x) + f (g z - g y) := by
++  have hp : 0 < g y - g x := z_sub_pos_of_lt hxy
++  have hq : 0 < g z - g y := z_sub_pos_of_lt hyz
++  have hSum : (g y - g x) + (g z - g y) = g z - g x := z_sub_add_sub (g x) (g y) (g z)
++  rw [← hSum]
++  exact hSub (g y - g x) (g z - g y) hp hq
++
++end InversePsychophysics
+diff --git a/packages/quasimetric-holonomy-universal-jerk/QuasimetricHolonomyUniversalJerk.lean b/packages/quasimetric-holonomy-universal-jerk/QuasimetricHolonomyUniversalJerk.lean
+new file mode 100644
+index 0000000..355c331
+--- /dev/null
++++ b/packages/quasimetric-holonomy-universal-jerk/QuasimetricHolonomyUniversalJerk.lean
+@@ -0,0 +1,5 @@
++/-
++SPDX-License-Identifier: MIT
++-/
++import QuasimetricHolonomy
++import UniversalJerkConservation
+diff --git a/packages/quasimetric-holonomy-universal-jerk/README.md b/packages/quasimetric-holonomy-universal-jerk/README.md
+new file mode 100644
+index 0000000..8e91a74
+--- /dev/null
++++ b/packages/quasimetric-holonomy-universal-jerk/README.md
+@@ -0,0 +1,37 @@
++# Quasimetric Holonomy & Universal Jerk Conservation (Pure-`Init` Lean `4.36.0`)
++
++Pure-`Init` Lean `4.36.0` formalization (zero Mathlib, zero `sorry`, zero `axiom`, zero `native_decide`, zero `Classical.choice`, literal `[]` axioms across every theorem and definition) with an exact Python `Fraction` companion verifier.
++
++## Lean Modules
++
++1. **`QuasimetricHolonomy.lean` (`25` theorems: `19` core + `6` finite-sum lemmas):**
++   - Antisymmetric/symmetric decomposition (`skewPart_antisym`, `skewPart_diag`, `symPart_comm`, `decompose_twice`).
++   - Exact simplicial cohomology and signed 3-cycle holonomy (`holonomy3_eq_delta1_skew`, `delta1_delta0_eq_zero`).
++   - Tversky additive-prominence obstruction and canonical symplectic 2-form non-vacuity witness (`tversky_holonomy_zero`, `nonzero_holonomy_obstructs_tversky`, `sympForm_holonomy_eq_twice_area`, `sympForm_not_tversky`).
++   - Exact finite discrete Helmholtz-Hodge decomposition and orthogonality on `K_n` (`skew_double_sum_zero`, `scaledCurl_div_free`, `scaledCurl_antisym`, `scaledCurl_delta1`, `hodge_grad_curl_orthogonal`).
++   - Cooperative bilinear synergy obstruction (`coopBilinear_mixed_diff`, `coopBilinear_obstructs_additive`) and non-Riemannian strict sub-additivity obstruction (`strict_subadditive_obstructs_riemannian_1d`).
++2. **`UniversalJerkConservation.lean` (`8` theorems):**
++   - Expressive quadratic acceleration preservation and forward/converse third-order jerk characterization (`quad_d2_eq_two_a`, `quad_d3_zero`, `d3_zero_implies_quad`).
++   - Constructive `C^1` kink non-vacuity witness (`c1Kink_jerk_pos`) and stride-2 sawtooth spectral amplification (`4x / 16x / 64x`, `sawtooth_amplification`).
++   - Flash-Hogan quintic annihilation by the 6th-order discrete Euler-Lagrange operator (`quintic_euler_lagrange_zero`), exact impulse summation-by-parts identity (`discrete_euler_lagrange_impulse`), and Parseval white-noise obstruction (`parseval_whitenoise_obstruction`).
++3. **`VerifyAxioms.lean`:**
++   - Audits every public theorem and definition across both modules with `#print axioms`, confirming literal `[]` axioms (`does not depend on any axioms`).
++
++## Verification
++
++```bash
++# 1. Pure-Init Lean 4.36.0 build, axiom audit, and fresh kernel replay
++lake build
++lake env lean VerifyAxioms.lean
++lake env leanchecker --fresh QuasimetricHolonomyUniversalJerk
++lake env leanchecker --fresh QuasimetricHolonomy
++lake env leanchecker --fresh UniversalJerkConservation
++
++# 2. Exact Fraction Python companion (bit-identical across 3 isolated modes)
++CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1 python3 -I -B verify_holonomy_jerk.py
++CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1 python3 -I -O -B verify_holonomy_jerk.py
++CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1 python3 -I -B -W error verify_holonomy_jerk.py
++
++# 3. Combined live Lean + exact Fraction verification
++CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1 python3 -I -B verify_holonomy_jerk.py --live-lean
++```
+diff --git a/packages/quasimetric-holonomy-universal-jerk/UniversalJerkConservation.lean b/packages/quasimetric-holonomy-universal-jerk/UniversalJerkConservation.lean
+new file mode 100644
+index 0000000..e74f125
+--- /dev/null
++++ b/packages/quasimetric-holonomy-universal-jerk/UniversalJerkConservation.lean
+@@ -0,0 +1,640 @@
++/-
++Universal Minimum-Jerk Conservation Laws, 6th-Order Discrete Euler-Lagrange Identity,
++Spectral Kink Amplification, and Parseval White-Noise Obstruction.
++
++SPDX-License-Identifier: MIT
++
++Pure-`Init` Lean 4.36.0 formalization (zero Mathlib, zero `sorry`, zero `axiom`,
++zero `admit`, zero `partial`, zero `unsafe`, zero `native_decide`, literal `[]` axioms —
++zero `Classical.choice`, zero `propext`, zero `Quot.sound`).
++-/
++
++import IntRingZeroAxiom
++
++namespace UniversalJerk
++
++open ZeroAxiomInt
++
++def d1 (u : Int → Int) (t : Int) : Int := u (t + 1) - u t
++def d2 (u : Int → Int) (t : Int) : Int := u (t + 2) - 2 * u (t + 1) + u t
++def d3 (u : Int → Int) (t : Int) : Int := u (t + 3) - 3 * u (t + 2) + 3 * u (t + 1) - u t
++def d6 (u : Int → Int) (t : Int) : Int :=
++  u (t + 6) - 6 * u (t + 5) + 15 * u (t + 4) - 20 * u (t + 3)
++  + 15 * u (t + 2) - 6 * u (t + 1) + u t
++
++private theorem sq_shift (t k : Int) :
++    (t + k) * (t + k) = t * t + 2 * (k * t) + k * k := by
++  rw [z_add_mul, z_mul_add, z_mul_add, z_mul_comm t k]
++  let env : Nat → Int := fun | 0 => t * t | 1 => k * t | 2 => k * k | _ => 0
++  exact z_lin_eq env
++    (.add (.add (.var 0) (.var 1)) (.add (.var 1) (.var 2)))
++    (.add (.add (.var 0) (.scale 2 (.var 1))) (.var 2))
++    rfl
++
++/-- 1. Expressive curvature preservation: quadratics keep non-zero acceleration `2 * a`. -/
++theorem quad_d2_eq_two_a (a b c t : Int) :
++    d2 (fun k => a * k * k + b * k + c) t = 2 * a := by
++  unfold d2
++  dsimp only
++  rw [z_mul_assoc a (t + 2) (t + 2), z_mul_assoc a (t + 1) (t + 1), z_mul_assoc a t t]
++  rw [sq_shift t 2, sq_shift t 1]
++  rw [z_mul_add a (t * t + 2 * (2 * t)) (2 * 2), z_mul_add a (t * t) (2 * (2 * t))]
++  rw [z_mul_add a (t * t + 2 * (1 * t)) (1 * 1), z_mul_add a (t * t) (2 * (1 * t))]
++  rw [z_mul_add b t 2, z_mul_add b t 1, z_mul_one b]
++  have h2t : a * (2 * (2 * t)) = 4 * (a * t) := by
++    rw [← z_mul_assoc 2 2 t, z_mul_comm a ((2 * 2) * t), z_mul_assoc (2 * 2) t a, z_mul_comm t a]
++    rfl
++  have h22 : a * (2 * 2) = 4 * a := by rw [z_mul_comm]; rfl
++  have h1t : a * (2 * (1 * t)) = 2 * (a * t) := by
++    rw [z_one_mul t, z_mul_comm a (2 * t), z_mul_assoc 2 t a, z_mul_comm t a]
++  have h11 : a * (1 * 1) = a := by
++    change a * 1 = a
++    exact z_mul_one a
++  have hb2 : b * 2 = 2 * b := z_mul_comm b 2
++  rw [h2t, h22, h1t, h11, hb2]
++  let env : Nat → Int := fun
++    | 0 => a * (t * t) | 1 => a * t | 2 => a | 3 => b * t | 4 => b | 5 => c | _ => 0
++  exact z_lin_eq env
++    (.add
++      (.sub
++        (.add (.add (.add (.add (.var 0) (.scale 4 (.var 1))) (.scale 4 (.var 2)))
++                    (.add (.var 3) (.scale 2 (.var 4))))
++              (.var 5))
++        (.scale 2
++          (.add (.add (.add (.add (.var 0) (.scale 2 (.var 1))) (.var 2))
++                      (.add (.var 3) (.var 4)))
++                (.var 5))))
++      (.add (.add (.var 0) (.var 3)) (.var 5)))
++    (.scale 2 (.var 2))
++    rfl
++
++/-- 2. Forward kernel: every discrete parabola has exact zero 3rd-order jerk. -/
++theorem quad_d3_zero (a b c t : Int) :
++    d3 (fun k => a * k * k + b * k + c) t = 0 := by
++  have h1 := quad_d2_eq_two_a a b c (t + 1)
++  have h0 := quad_d2_eq_two_a a b c t
++  unfold d2 at h1 h0
++  dsimp only at h1 h0
++  have hs2 : t + 1 + 2 = t + 3 := by
++    rw [z_add_assoc]
++    rfl
++  have hs1 : t + 1 + 1 = t + 2 := by
++    rw [z_add_assoc]
++    rfl
++  rw [hs2, hs1] at h1
++  unfold d3
++  dsimp only
++  let q : Int → Int := fun k => a * k * k + b * k + c
++  have hrel :
++      q (t + 3) - 3 * q (t + 2) + 3 * q (t + 1) - q t
++      = (q (t + 3) - 2 * q (t + 2) + q (t + 1)) - (q (t + 2) - 2 * q (t + 1) + q t) := by
++    let env : Nat → Int := fun | 0 => q (t + 3) | 1 => q (t + 2) | 2 => q (t + 1) | 3 => q t | _ => 0
++    exact z_lin_eq env
++      (.sub (.add (.sub (.var 0) (.scale 3 (.var 1))) (.scale 3 (.var 2))) (.var 3))
++      (.sub (.add (.sub (.var 0) (.scale 2 (.var 1))) (.var 2))
++            (.add (.sub (.var 1) (.scale 2 (.var 2))) (.var 3)))
++      rfl
++  change q (t + 3) - 3 * q (t + 2) + 3 * q (t + 1) - q t = 0
++  rw [hrel]
++  change (q (t + 3) - 2 * q (t + 2) + q (t + 1)) - (q (t + 2) - 2 * q (t + 1) + q t) = 0
++  rw [h1, h0]
++  exact z_sub_self (2 * a)
++
++/-- 3. Exact converse: `d3 u = 0` everywhere implies `u` is uniquely quadratic on `Nat`. -/
++theorem d3_zero_implies_quad (u : Int → Int) (h : ∀ t : Int, d3 u t = 0) :
++    ∀ n : Nat,
++      2 * u (Int.ofNat n) =
++        (u 2 - 2 * u 1 + u 0) * (Int.ofNat n) * (Int.ofNat n)
++        + (-u 2 + 4 * u 1 - 3 * u 0) * (Int.ofNat n)
++        + 2 * u 0 := by
++  let P : Nat → Prop := fun n =>
++    2 * u (Int.ofNat n) =
++      (u 2 - 2 * u 1 + u 0) * (Int.ofNat n) * (Int.ofNat n)
++      + (-u 2 + 4 * u 1 - 3 * u 0) * (Int.ofNat n)
++      + 2 * u 0
++  have hBase0 : P 0 := by
++    change 2 * u 0 = (u 2 - 2 * u 1 + u 0) * 0 * 0 + (-u 2 + 4 * u 1 - 3 * u 0) * 0 + 2 * u 0
++    rw [z_mul_zero, z_mul_zero, z_add_zero, z_zero_add]
++  have hBase1 : P 1 := by
++    change 2 * u 1 = (u 2 - 2 * u 1 + u 0) * 1 * 1 + (-u 2 + 4 * u 1 - 3 * u 0) * 1 + 2 * u 0
++    rw [z_mul_one, z_mul_one, z_mul_one]
++    let env : Nat → Int := fun | 0 => u 0 | 1 => u 1 | 2 => u 2 | _ => 0
++    exact z_lin_eq env
++      (.scale 2 (.var 1))
++      (.add (.add (.add (.sub (.var 2) (.scale 2 (.var 1))) (.var 0))
++                  (.sub (.add (.neg (.var 2)) (.scale 4 (.var 1))) (.scale 3 (.var 0))))
++            (.scale 2 (.var 0)))
++      rfl
++  have hBase2 : P 2 := by
++    change 2 * u 2 = (u 2 - 2 * u 1 + u 0) * 2 * 2 + (-u 2 + 4 * u 1 - 3 * u 0) * 2 + 2 * u 0
++    rw [z_mul_assoc _ 2 2]
++    have h4 : (2 : Int) * 2 = 4 := rfl
++    rw [h4, z_mul_comm _ 4, z_mul_comm _ 2]
++    let env : Nat → Int := fun | 0 => u 0 | 1 => u 1 | 2 => u 2 | _ => 0
++    exact z_lin_eq env
++      (.scale 2 (.var 2))
++      (.add (.add (.scale 4 (.add (.sub (.var 2) (.scale 2 (.var 1))) (.var 0)))
++                  (.scale 2 (.sub (.add (.neg (.var 2)) (.scale 4 (.var 1))) (.scale 3 (.var 0)))))
++            (.scale 2 (.var 0)))
++      rfl
++  have hStep : ∀ k : Nat, P k → P (k + 1) → P (k + 2) → P (k + 3) := by
++    intro k hk0 hk1 hk2
++    let a := u 2 - 2 * u 1 + u 0
++    let b := -u 2 + 4 * u 1 - 3 * u 0
++    let c := 2 * u 0
++    let q : Int → Int := fun t => a * t * t + b * t + c
++    have hd := h (Int.ofNat k)
++    unfold d3 at hd
++    have hq := quad_d3_zero a b c (Int.ofNat k)
++    unfold d3 at hq
++    dsimp only at hq
++    have ht1 : Int.ofNat (k + 1) = Int.ofNat k + 1 := rfl
++    have ht2 : Int.ofNat (k + 2) = Int.ofNat k + 2 := rfl
++    have ht3 : Int.ofNat (k + 3) = Int.ofNat k + 3 := rfl
++    change 2 * u (Int.ofNat (k + 3)) = q (Int.ofNat (k + 3))
++    rw [ht3]
++    change 2 * u (Int.ofNat k) = q (Int.ofNat k) at hk0
++    change 2 * u (Int.ofNat (k + 1)) = q (Int.ofNat (k + 1)) at hk1
++    change 2 * u (Int.ofNat (k + 2)) = q (Int.ofNat (k + 2)) at hk2
++    rw [ht1] at hk1
++    rw [ht2] at hk2
++    have h2hd : 2 * (u (Int.ofNat k + 3) - 3 * u (Int.ofNat k + 2) + 3 * u (Int.ofNat k + 1) - u (Int.ofNat k)) = 0 := by
++      rw [hd, z_mul_zero]
++    have hRewrite :
++        2 * u (Int.ofNat k + 3) - q (Int.ofNat k + 3)
++        = 2 * (u (Int.ofNat k + 3) - 3 * u (Int.ofNat k + 2) + 3 * u (Int.ofNat k + 1) - u (Int.ofNat k))
++          - (q (Int.ofNat k + 3) - 3 * q (Int.ofNat k + 2) + 3 * q (Int.ofNat k + 1) - q (Int.ofNat k))
++          + 3 * (2 * u (Int.ofNat k + 2) - q (Int.ofNat k + 2))
++          - 3 * (2 * u (Int.ofNat k + 1) - q (Int.ofNat k + 1))
++          + (2 * u (Int.ofNat k) - q (Int.ofNat k)) := by
++      let env : Nat → Int := fun
++        | 0 => u (Int.ofNat k + 3) | 1 => u (Int.ofNat k + 2) | 2 => u (Int.ofNat k + 1) | 3 => u (Int.ofNat k)
++        | 4 => q (Int.ofNat k + 3) | 5 => q (Int.ofNat k + 2) | 6 => q (Int.ofNat k + 1) | 7 => q (Int.ofNat k)
++        | _ => 0
++      exact z_lin_eq env
++        (.sub (.scale 2 (.var 0)) (.var 4))
++        (.add
++          (.sub
++            (.add
++              (.sub
++                (.scale 2 (.sub (.add (.sub (.var 0) (.scale 3 (.var 1))) (.scale 3 (.var 2))) (.var 3)))
++                (.sub (.add (.sub (.var 4) (.scale 3 (.var 5))) (.scale 3 (.var 6))) (.var 7)))
++              (.scale 3 (.sub (.scale 2 (.var 1)) (.var 5))))
++            (.scale 3 (.sub (.scale 2 (.var 2)) (.var 6))))
++          (.sub (.scale 2 (.var 3)) (.var 7)))
++        rfl
++    have hDiffZero : 2 * u (Int.ofNat k + 3) - q (Int.ofNat k + 3) = 0 := by
++      rw [hRewrite, h2hd]
++      change 0 - (q (Int.ofNat k + 3) - 3 * q (Int.ofNat k + 2) + 3 * q (Int.ofNat k + 1) - q (Int.ofNat k))
++             + 3 * (2 * u (Int.ofNat k + 2) - q (Int.ofNat k + 2))
++             - 3 * (2 * u (Int.ofNat k + 1) - q (Int.ofNat k + 1))
++             + (2 * u (Int.ofNat k) - q (Int.ofNat k)) = 0
++      rw [hq, hk2, hk1, hk0, z_sub_self, z_sub_self, z_sub_self]
++      rw [z_sub_self]
++      rfl
++    calc
++      2 * u (Int.ofNat k + 3) = (2 * u (Int.ofNat k + 3) - q (Int.ofNat k + 3)) + q (Int.ofNat k + 3) := by
++        let env : Nat → Int := fun | 0 => 2 * u (Int.ofNat k + 3) | 1 => q (Int.ofNat k + 3) | _ => 0
++        exact z_lin_eq env (.var 0) (.add (.sub (.var 0) (.var 1)) (.var 1)) rfl
++      _ = 0 + q (Int.ofNat k + 3) := by rw [hDiffZero]
++      _ = q (Int.ofNat k + 3) := z_zero_add _
++  have hTriple : ∀ n : Nat, P n ∧ P (n + 1) ∧ P (n + 2) := by
++    intro n
++    induction n with
++    | zero => exact ⟨hBase0, hBase1, hBase2⟩
++    | succ k ih => exact ⟨ih.2.1, ih.2.2, hStep k ih.1 ih.2.1 ih.2.2⟩
++  intro n
++  exact (hTriple n).1
++
++/-- 4. Non-vacuity witness: `C^1` piecewise-quadratic kink has strictly positive jerk energy `E3 = 2`. -/
++def c1Kink (t : Int) : Int := if t ≤ 0 then 0 else t * t
++
++theorem c1Kink_jerk_pos :
++    d3 c1Kink (-2) * d3 c1Kink (-2) + d3 c1Kink (-1) * d3 c1Kink (-1) = 2 := rfl
++
++/-- 5. Spectral kink targeting: stride-2 sawtooth `(-1)^t` has exact 64x jerk vs 16x acc / 4x vel. -/
++def sawtooth (t : Int) : Int := if intEven t then 1 else -1
++
++private theorem sawtooth_add_one (t : Int) : sawtooth (t + 1) = -sawtooth t := by
++  unfold sawtooth
++  rw [intEven_add_one]
++  cases intEven t <;> rfl
++
++theorem sawtooth_amplification (t : Int) :
++    d1 sawtooth t * d1 sawtooth t = 4 ∧
++    d2 sawtooth t * d2 sawtooth t = 16 ∧
++    d3 sawtooth t * d3 sawtooth t = 64 := by
++  have h1 : sawtooth (t + 1) = -sawtooth t := sawtooth_add_one t
++  have h2 : sawtooth (t + 2) = sawtooth t := by
++    have hs : t + 2 = (t + 1) + 1 := by rw [z_add_assoc]; rfl
++    rw [hs, sawtooth_add_one, h1, z_neg_neg]
++  have h3 : sawtooth (t + 3) = -sawtooth t := by
++    have hs : t + 3 = (t + 2) + 1 := by rw [z_add_assoc]; rfl
++    rw [hs, sawtooth_add_one, h2]
++  have hsq : sawtooth t * sawtooth t = 1 := by
++    unfold sawtooth
++    cases intEven t <;> rfl
++  have hd1 : d1 sawtooth t = (-2) * sawtooth t := by
++    unfold d1
++    rw [h1]
++    let env : Nat → Int := fun | 0 => sawtooth t | _ => 0
++    exact z_lin_eq env (.sub (.neg (.var 0)) (.var 0)) (.scale (-2) (.var 0)) rfl
++  have hd2 : d2 sawtooth t = 4 * sawtooth t := by
++    unfold d2
++    rw [h2, h1]
++    let env : Nat → Int := fun | 0 => sawtooth t | _ => 0
++    exact z_lin_eq env (.add (.sub (.var 0) (.scale 2 (.neg (.var 0)))) (.var 0)) (.scale 4 (.var 0)) rfl
++  have hd3 : d3 sawtooth t = (-8) * sawtooth t := by
++    unfold d3
++    rw [h3, h2, h1]
++    let env : Nat → Int := fun | 0 => sawtooth t | _ => 0
++    exact z_lin_eq env
++      (.sub (.add (.sub (.neg (.var 0)) (.scale 3 (.var 0))) (.scale 3 (.neg (.var 0)))) (.var 0))
++      (.scale (-8) (.var 0))
++      rfl
++  refine ⟨?_, ?_, ?_⟩
++  · rw [hd1, z_mul_assoc (-2) (sawtooth t) ((-2) * sawtooth t),
++        z_mul_comm (sawtooth t) ((-2) * sawtooth t),
++        z_mul_assoc (-2) (sawtooth t) (sawtooth t), hsq, z_mul_one]
++    rfl
++  · rw [hd2, z_mul_assoc 4 (sawtooth t) (4 * sawtooth t),
++        z_mul_comm (sawtooth t) (4 * sawtooth t),
++        z_mul_assoc 4 (sawtooth t) (sawtooth t), hsq, z_mul_one]
++    rfl
++  · rw [hd3, z_mul_assoc (-8) (sawtooth t) ((-8) * sawtooth t),
++        z_mul_comm (sawtooth t) ((-8) * sawtooth t),
++        z_mul_assoc (-8) (sawtooth t) (sawtooth t), hsq, z_mul_one]
++    rfl
++
++/-! Helper linearity & monomial-annihilation lemmas for `d6` (literal `[]` axioms). -/
++
++private theorem d6_add (u v : Int → Int) (t : Int) :
++    d6 (fun k => u k + v k) t = d6 u t + d6 v t := by
++  unfold d6
++  dsimp only
++  let env : Nat → Int := fun
++    | 0 => u (t + 6) | 1 => u (t + 5) | 2 => u (t + 4) | 3 => u (t + 3)
++    | 4 => u (t + 2) | 5 => u (t + 1) | 6 => u t
++    | 7 => v (t + 6) | 8 => v (t + 5) | 9 => v (t + 4) | 10 => v (t + 3)
++    | 11 => v (t + 2) | 12 => v (t + 1) | 13 => v t | _ => 0
++  exact z_lin_eq env
++    (.add (.sub (.add (.sub (.add (.sub (.add (.var 0) (.var 7))
++                                        (.scale 6 (.add (.var 1) (.var 8))))
++                                  (.scale 15 (.add (.var 2) (.var 9))))
++                            (.scale 20 (.add (.var 3) (.var 10))))
++                      (.scale 15 (.add (.var 4) (.var 11))))
++                (.scale 6 (.add (.var 5) (.var 12))))
++          (.add (.var 6) (.var 13)))
++    (.add
++      (.add (.sub (.add (.sub (.add (.sub (.var 0) (.scale 6 (.var 1))) (.scale 15 (.var 2)))
++                              (.scale 20 (.var 3))) (.scale 15 (.var 4))) (.scale 6 (.var 5))) (.var 6))
++      (.add (.sub (.add (.sub (.add (.sub (.var 7) (.scale 6 (.var 8))) (.scale 15 (.var 9)))
++                              (.scale 20 (.var 10))) (.scale 15 (.var 11))) (.scale 6 (.var 12))) (.var 13)))
++    rfl
++
++private theorem d6_mul_left (c : Int) (u : Int → Int) (t : Int) :
++    d6 (fun k => c * u k) t = c * d6 u t := by
++  unfold d6
++  dsimp only
++  rw [z_mul_add, z_mul_sub, z_mul_add, z_mul_sub, z_mul_add, z_mul_sub]
++  have h6 : c * (6 * u (t + 5)) = 6 * (c * u (t + 5)) := by rw [← z_mul_assoc, z_mul_comm c 6, z_mul_assoc]
++  have h15a : c * (15 * u (t + 4)) = 15 * (c * u (t + 4)) := by rw [← z_mul_assoc, z_mul_comm c 15, z_mul_assoc]
++  have h20 : c * (20 * u (t + 3)) = 20 * (c * u (t + 3)) := by rw [← z_mul_assoc, z_mul_comm c 20, z_mul_assoc]
++  have h15b : c * (15 * u (t + 2)) = 15 * (c * u (t + 2)) := by rw [← z_mul_assoc, z_mul_comm c 15, z_mul_assoc]
++  have h6b : c * (6 * u (t + 1)) = 6 * (c * u (t + 1)) := by rw [← z_mul_assoc, z_mul_comm c 6, z_mul_assoc]
++  rw [h6, h15a, h20, h15b, h6b]
++
++private theorem d6_const (c t : Int) : d6 (fun _ => c) t = 0 := by
++  unfold d6
++  dsimp only
++  let env : Nat → Int := fun | 0 => c | _ => 0
++  exact z_lin_eq env
++    (.add (.sub (.add (.sub (.add (.sub (.var 0) (.scale 6 (.var 0))) (.scale 15 (.var 0)))
++                            (.scale 20 (.var 0))) (.scale 15 (.var 0))) (.scale 6 (.var 0))) (.var 0))
++    (.const 0)
++    rfl
++
++private theorem d6_pow1 (t : Int) : d6 (fun k => k) t = 0 := by
++  unfold d6
++  dsimp only
++  let env : Nat → Int := fun | 0 => t | _ => 0
++  exact z_lin_eq env
++    (.add (.sub (.add (.sub (.add (.sub (.add (.var 0) (.const 6)) (.scale 6 (.add (.var 0) (.const 5))))
++                                  (.scale 15 (.add (.var 0) (.const 4))))
++                            (.scale 20 (.add (.var 0) (.const 3))))
++                      (.scale 15 (.add (.var 0) (.const 2))))
++                (.scale 6 (.add (.var 0) (.const 1))))
++          (.var 0))
++    (.const 0)
++    rfl
++
++private theorem pow2_shift (t k : Int) :
++    (t + k) ^ 2 = t ^ 2 + (2 * k) * t + k ^ 2 := by
++  rw [z_pow2 (t + k), z_pow2 t, z_pow2 k, sq_shift t k, z_mul_assoc 2 k t]
++
++private theorem pow3_shift (t k : Int) :
++    (t + k) ^ 3 = t ^ 3 + (3 * k) * (t ^ 2) + (3 * (k ^ 2)) * t + k ^ 3 := by
++  calc
++    (t + k) ^ 3 = (t + k) ^ 2 * (t + k) := z_pow3 (t + k)
++    _ = (t ^ 2 + (2 * k) * t + k ^ 2) * (t + k) := by rw [pow2_shift]
++    _ = (t ^ 2 + (2 * k) * t + k ^ 2) * t + (t ^ 2 + (2 * k) * t + k ^ 2) * k := z_mul_add _ t k
++    _ = (t ^ 2 * t + (2 * k) * t * t + k ^ 2 * t) + (t ^ 2 * k + (2 * k) * t * k + k ^ 2 * k) := by
++        rw [z_add_mul, z_add_mul, z_add_mul, z_add_mul]
++    _ = t ^ 3 + (3 * k) * (t ^ 2) + (3 * (k ^ 2)) * t + k ^ 3 := by
++        have h1 : t ^ 2 * t = t ^ 3 := (z_pow3 t).symm
++        have h2 : (2 * k) * t * t = 2 * (k * (t ^ 2)) := by
++          rw [z_mul_assoc (2 * k) t t, ← z_pow2 t, z_mul_assoc 2 k (t ^ 2)]
++        have h3 : t ^ 2 * k = k * (t ^ 2) := z_mul_comm (t ^ 2) k
++        have h4 : (2 * k) * t * k = 2 * ((k ^ 2) * t) := by
++          rw [z_mul_assoc (2 * k) t k, z_mul_comm t k, ← z_mul_assoc (2 * k) k t,
++              z_mul_assoc 2 k k, ← z_pow2 k, z_mul_assoc 2 (k ^ 2) t]
++        have h5 : k ^ 2 * k = k ^ 3 := (z_pow3 k).symm
++        have h6 : (3 * k) * (t ^ 2) = 3 * (k * (t ^ 2)) := z_mul_assoc 3 k (t ^ 2)
++        have h7 : (3 * (k ^ 2)) * t = 3 * ((k ^ 2) * t) := z_mul_assoc 3 (k ^ 2) t
++        rw [h1, h2, h3, h4, h5, h6, h7]
++        let env : Nat → Int := fun | 0 => t ^ 3 | 1 => k * (t ^ 2) | 2 => (k ^ 2) * t | 3 => k ^ 3 | _ => 0
++        exact z_lin_eq env
++          (.add (.add (.add (.var 0) (.scale 2 (.var 1))) (.var 2))
++                (.add (.add (.var 1) (.scale 2 (.var 2))) (.var 3)))
++          (.add (.add (.add (.var 0) (.scale 3 (.var 1))) (.scale 3 (.var 2))) (.var 3))
++          rfl
++
++private theorem pow4_shift (t k : Int) :
++    (t + k) ^ 4 =
++      t ^ 4 + (4 * k) * (t ^ 3) + (6 * (k ^ 2)) * (t ^ 2) + (4 * (k ^ 3)) * t + k ^ 4 := by
++  calc
++    (t + k) ^ 4 = (t + k) ^ 3 * (t + k) := z_pow4 (t + k)
++    _ = (t ^ 3 + (3 * k) * (t ^ 2) + (3 * (k ^ 2)) * t + k ^ 3) * (t + k) := by rw [pow3_shift]
++    _ = (t ^ 3 + (3 * k) * (t ^ 2) + (3 * (k ^ 2)) * t + k ^ 3) * t
++        + (t ^ 3 + (3 * k) * (t ^ 2) + (3 * (k ^ 2)) * t + k ^ 3) * k := z_mul_add _ t k
++    _ = (t ^ 3 * t + (3 * k) * (t ^ 2) * t + (3 * (k ^ 2)) * t * t + k ^ 3 * t)
++        + (t ^ 3 * k + (3 * k) * (t ^ 2) * k + (3 * (k ^ 2)) * t * k + k ^ 3 * k) := by
++        rw [z_add_mul, z_add_mul, z_add_mul, z_add_mul, z_add_mul, z_add_mul]
++    _ = t ^ 4 + (4 * k) * (t ^ 3) + (6 * (k ^ 2)) * (t ^ 2) + (4 * (k ^ 3)) * t + k ^ 4 := by
++        have h1 : t ^ 3 * t = t ^ 4 := (z_pow4 t).symm
++        have h2 : (3 * k) * (t ^ 2) * t = 3 * (k * (t ^ 3)) := by
++          rw [z_mul_assoc (3 * k) (t ^ 2) t, ← z_pow3 t, z_mul_assoc 3 k (t ^ 3)]
++        have h3 : (3 * (k ^ 2)) * t * t = 3 * ((k ^ 2) * (t ^ 2)) := by
++          rw [z_mul_assoc (3 * k ^ 2) t t, ← z_pow2 t, z_mul_assoc 3 (k ^ 2) (t ^ 2)]
++        have h4 : t ^ 3 * k = k * (t ^ 3) := z_mul_comm (t ^ 3) k
++        have h5 : (3 * k) * (t ^ 2) * k = 3 * ((k ^ 2) * (t ^ 2)) := by
++          rw [z_mul_assoc (3 * k) (t ^ 2) k, z_mul_comm (t ^ 2) k, ← z_mul_assoc (3 * k) k (t ^ 2),
++              z_mul_assoc 3 k k, ← z_pow2 k, z_mul_assoc 3 (k ^ 2) (t ^ 2)]
++        have h6 : (3 * (k ^ 2)) * t * k = 3 * ((k ^ 3) * t) := by
++          rw [z_mul_assoc (3 * k ^ 2) t k, z_mul_comm t k, ← z_mul_assoc (3 * k ^ 2) k t,
++              z_mul_assoc 3 (k ^ 2) k, ← z_pow3 k, z_mul_assoc 3 (k ^ 3) t]
++        have h7 : k ^ 3 * k = k ^ 4 := (z_pow4 k).symm
++        have hs1 : (4 * k) * (t ^ 3) = 4 * (k * (t ^ 3)) := z_mul_assoc 4 k (t ^ 3)
++        have hs2 : (6 * (k ^ 2)) * (t ^ 2) = 6 * ((k ^ 2) * (t ^ 2)) := z_mul_assoc 6 (k ^ 2) (t ^ 2)
++        have hs3 : (4 * (k ^ 3)) * t = 4 * ((k ^ 3) * t) := z_mul_assoc 4 (k ^ 3) t
++        rw [h1, h2, h3, h4, h5, h6, h7, hs1, hs2, hs3]
++        let env : Nat → Int := fun
++          | 0 => t ^ 4 | 1 => k * (t ^ 3) | 2 => (k ^ 2) * (t ^ 2) | 3 => (k ^ 3) * t | 4 => k ^ 4 | _ => 0
++        exact z_lin_eq env
++          (.add (.add (.add (.add (.var 0) (.scale 3 (.var 1))) (.scale 3 (.var 2))) (.var 3))
++                (.add (.add (.add (.var 1) (.scale 3 (.var 2))) (.scale 3 (.var 3))) (.var 4)))
++          (.add (.add (.add (.add (.var 0) (.scale 4 (.var 1))) (.scale 6 (.var 2))) (.scale 4 (.var 3))) (.var 4))
++          rfl
++
++private theorem pow5_shift (t k : Int) :
++    (t + k) ^ 5 =
++      t ^ 5 + (5 * k) * (t ^ 4) + (10 * (k ^ 2)) * (t ^ 3)
++      + (10 * (k ^ 3)) * (t ^ 2) + (5 * (k ^ 4)) * t + k ^ 5 := by
++  calc
++    (t + k) ^ 5 = (t + k) ^ 4 * (t + k) := z_pow5 (t + k)
++    _ = (t ^ 4 + (4 * k) * (t ^ 3) + (6 * (k ^ 2)) * (t ^ 2) + (4 * (k ^ 3)) * t + k ^ 4) * (t + k) := by
++        rw [pow4_shift]
++    _ = (t ^ 4 + (4 * k) * (t ^ 3) + (6 * (k ^ 2)) * (t ^ 2) + (4 * (k ^ 3)) * t + k ^ 4) * t
++        + (t ^ 4 + (4 * k) * (t ^ 3) + (6 * (k ^ 2)) * (t ^ 2) + (4 * (k ^ 3)) * t + k ^ 4) * k := z_mul_add _ t k
++    _ = (t ^ 4 * t + (4 * k) * (t ^ 3) * t + (6 * (k ^ 2)) * (t ^ 2) * t + (4 * (k ^ 3)) * t * t + k ^ 4 * t)
++        + (t ^ 4 * k + (4 * k) * (t ^ 3) * k + (6 * (k ^ 2)) * (t ^ 2) * k + (4 * (k ^ 3)) * t * k + k ^ 4 * k) := by
++        rw [z_add_mul, z_add_mul, z_add_mul, z_add_mul, z_add_mul, z_add_mul, z_add_mul, z_add_mul]
++    _ = t ^ 5 + (5 * k) * (t ^ 4) + (10 * (k ^ 2)) * (t ^ 3)
++        + (10 * (k ^ 3)) * (t ^ 2) + (5 * (k ^ 4)) * t + k ^ 5 := by
++        have h1 : t ^ 4 * t = t ^ 5 := (z_pow5 t).symm
++        have h2 : (4 * k) * (t ^ 3) * t = 4 * (k * (t ^ 4)) := by
++          rw [z_mul_assoc (4 * k) (t ^ 3) t, ← z_pow4 t, z_mul_assoc 4 k (t ^ 4)]
++        have h3 : (6 * (k ^ 2)) * (t ^ 2) * t = 6 * ((k ^ 2) * (t ^ 3)) := by
++          rw [z_mul_assoc (6 * k ^ 2) (t ^ 2) t, ← z_pow3 t, z_mul_assoc 6 (k ^ 2) (t ^ 3)]
++        have h4 : (4 * (k ^ 3)) * t * t = 4 * ((k ^ 3) * (t ^ 2)) := by
++          rw [z_mul_assoc (4 * k ^ 3) t t, ← z_pow2 t, z_mul_assoc 4 (k ^ 3) (t ^ 2)]
++        have h5 : t ^ 4 * k = k * (t ^ 4) := z_mul_comm (t ^ 4) k
++        have h6 : (4 * k) * (t ^ 3) * k = 4 * ((k ^ 2) * (t ^ 3)) := by
++          rw [z_mul_assoc (4 * k) (t ^ 3) k, z_mul_comm (t ^ 3) k, ← z_mul_assoc (4 * k) k (t ^ 3),
++              z_mul_assoc 4 k k, ← z_pow2 k, z_mul_assoc 4 (k ^ 2) (t ^ 3)]
++        have h7 : (6 * (k ^ 2)) * (t ^ 2) * k = 6 * ((k ^ 3) * (t ^ 2)) := by
++          rw [z_mul_assoc (6 * k ^ 2) (t ^ 2) k, z_mul_comm (t ^ 2) k, ← z_mul_assoc (6 * k ^ 2) k (t ^ 2),
++              z_mul_assoc 6 (k ^ 2) k, ← z_pow3 k, z_mul_assoc 6 (k ^ 3) (t ^ 2)]
++        have h8 : (4 * (k ^ 3)) * t * k = 4 * ((k ^ 4) * t) := by
++          rw [z_mul_assoc (4 * k ^ 3) t k, z_mul_comm t k, ← z_mul_assoc (4 * k ^ 3) k t,
++              z_mul_assoc 4 (k ^ 3) k, ← z_pow4 k, z_mul_assoc 4 (k ^ 4) t]
++        have h9 : k ^ 4 * k = k ^ 5 := (z_pow5 k).symm
++        have hs1 : (5 * k) * (t ^ 4) = 5 * (k * (t ^ 4)) := z_mul_assoc 5 k (t ^ 4)
++        have hs2 : (10 * (k ^ 2)) * (t ^ 3) = 10 * ((k ^ 2) * (t ^ 3)) := z_mul_assoc 10 (k ^ 2) (t ^ 3)
++        have hs3 : (10 * (k ^ 3)) * (t ^ 2) = 10 * ((k ^ 3) * (t ^ 2)) := z_mul_assoc 10 (k ^ 3) (t ^ 2)
++        have hs4 : (5 * (k ^ 4)) * t = 5 * ((k ^ 4) * t) := z_mul_assoc 5 (k ^ 4) t
++        rw [h1, h2, h3, h4, h5, h6, h7, h8, h9, hs1, hs2, hs3, hs4]
++        let env : Nat → Int := fun
++          | 0 => t ^ 5 | 1 => k * (t ^ 4) | 2 => (k ^ 2) * (t ^ 3)
++          | 3 => (k ^ 3) * (t ^ 2) | 4 => (k ^ 4) * t | 5 => k ^ 5 | _ => 0
++        exact z_lin_eq env
++          (.add (.add (.add (.add (.add (.var 0) (.scale 4 (.var 1))) (.scale 6 (.var 2))) (.scale 4 (.var 3))) (.var 4))
++                (.add (.add (.add (.add (.var 1) (.scale 4 (.var 2))) (.scale 6 (.var 3))) (.scale 4 (.var 4))) (.var 5)))
++          (.add (.add (.add (.add (.add (.var 0) (.scale 5 (.var 1))) (.scale 10 (.var 2)))
++                            (.scale 10 (.var 3))) (.scale 5 (.var 4))) (.var 5))
++          rfl
++
++private theorem d6_pow2 (t : Int) : d6 (fun k => k ^ 2) t = 0 := by
++  unfold d6
++  dsimp only
++  rw [pow2_shift t 6, pow2_shift t 5, pow2_shift t 4, pow2_shift t 3, pow2_shift t 2, pow2_shift t 1]
++  let env : Nat → Int := fun | 0 => t ^ 2 | 1 => t | _ => 0
++  exact z_lin_eq env
++    (.add
++      (.sub
++        (.add
++          (.sub
++            (.add
++              (.sub (.add (.add (.var 0) (.scale 12 (.var 1))) (.const 36))
++                    (.scale 6 (.add (.add (.var 0) (.scale 10 (.var 1))) (.const 25))))
++              (.scale 15 (.add (.add (.var 0) (.scale 8 (.var 1))) (.const 16))))
++            (.scale 20 (.add (.add (.var 0) (.scale 6 (.var 1))) (.const 9))))
++          (.scale 15 (.add (.add (.var 0) (.scale 4 (.var 1))) (.const 4))))
++        (.scale 6 (.add (.add (.var 0) (.scale 2 (.var 1))) (.const 1))))
++      (.var 0))
++    (.const 0)
++    rfl
++
++private theorem d6_pow3 (t : Int) : d6 (fun k => k ^ 3) t = 0 := by
++  unfold d6
++  dsimp only
++  rw [pow3_shift t 6, pow3_shift t 5, pow3_shift t 4, pow3_shift t 3, pow3_shift t 2, pow3_shift t 1]
++  let env : Nat → Int := fun | 0 => t ^ 3 | 1 => t ^ 2 | 2 => t | _ => 0
++  let p : Int → LinExpr := fun k =>
++    .add (.add (.add (.var 0) (.scale (3 * k) (.var 1))) (.scale (3 * k ^ 2) (.var 2))) (.const (k ^ 3))
++  exact z_lin_eq env
++    (.add (.sub (.add (.sub (.add (.sub (p 6) (.scale 6 (p 5))) (.scale 15 (p 4)))
++                            (.scale 20 (p 3))) (.scale 15 (p 2))) (.scale 6 (p 1))) (.var 0))
++    (.const 0)
++    rfl
++
++private theorem d6_pow4 (t : Int) : d6 (fun k => k ^ 4) t = 0 := by
++  unfold d6
++  dsimp only
++  rw [pow4_shift t 6, pow4_shift t 5, pow4_shift t 4, pow4_shift t 3, pow4_shift t 2, pow4_shift t 1]
++  let env : Nat → Int := fun | 0 => t ^ 4 | 1 => t ^ 3 | 2 => t ^ 2 | 3 => t | _ => 0
++  let p : Int → LinExpr := fun k =>
++    .add (.add (.add (.add (.var 0) (.scale (4 * k) (.var 1))) (.scale (6 * k ^ 2) (.var 2)))
++               (.scale (4 * k ^ 3) (.var 3))) (.const (k ^ 4))
++  exact z_lin_eq env
++    (.add (.sub (.add (.sub (.add (.sub (p 6) (.scale 6 (p 5))) (.scale 15 (p 4)))
++                            (.scale 20 (p 3))) (.scale 15 (p 2))) (.scale 6 (p 1))) (.var 0))
++    (.const 0)
++    rfl
++
++private theorem d6_pow5 (t : Int) : d6 (fun k => k ^ 5) t = 0 := by
++  unfold d6
++  dsimp only
++  rw [pow5_shift t 6, pow5_shift t 5, pow5_shift t 4, pow5_shift t 3, pow5_shift t 2, pow5_shift t 1]
++  let env : Nat → Int := fun | 0 => t ^ 5 | 1 => t ^ 4 | 2 => t ^ 3 | 3 => t ^ 2 | 4 => t | _ => 0
++  let p : Int → LinExpr := fun k =>
++    .add (.add (.add (.add (.add (.var 0) (.scale (5 * k) (.var 1))) (.scale (10 * k ^ 2) (.var 2)))
++                     (.scale (10 * k ^ 3) (.var 3))) (.scale (5 * k ^ 4) (.var 4))) (.const (k ^ 5))
++  exact z_lin_eq env
++    (.add (.sub (.add (.sub (.add (.sub (p 6) (.scale 6 (p 5))) (.scale 15 (p 4)))
++                            (.scale 20 (p 3))) (.scale 15 (p 2))) (.scale 6 (p 1))) (.var 0))
++    (.const 0)
++    rfl
++
++/-- 6. Flash-Hogan quintic polynomials lie in the exact kernel of the 6th-order Euler-Lagrange operator `-d6`. -/
++theorem quintic_euler_lagrange_zero (c0 c1 c2 c3 c4 c5 t : Int) :
++    d6 (fun k => c0 + c1 * k + c2 * k^2 + c3 * k^3 + c4 * k^4 + c5 * k^5) t = 0 := by
++  rw [d6_add, d6_add, d6_add, d6_add, d6_add]
++  rw [d6_const, d6_mul_left, d6_mul_left, d6_mul_left, d6_mul_left, d6_mul_left]
++  rw [d6_pow1, d6_pow2, d6_pow3, d6_pow4, d6_pow5]
++  rw [z_mul_zero, z_mul_zero, z_mul_zero, z_mul_zero, z_mul_zero]
++  rfl
++
++/-- 7. Exact Discrete Euler-Lagrange Summation-by-Parts Identity on impulse test basis `e_k`. -/
++def deltaBasis (k t : Int) : Int :=
++  match isZeroInt (t - k) with
++  | true => 1
++  | false => 0
++
++private theorem deltaBasis_self (k : Int) : deltaBasis k k = 1 := by
++  unfold deltaBasis
++  rw [z_sub_self]
++  rfl
++
++private theorem deltaBasis_shift (k c : Int) (h : isZeroInt c = false) : deltaBasis k (k + c) = 0 := by
++  unfold deltaBasis
++  have hsub : (k + c) - k = c := by
++    let env : Nat → Int := fun | 0 => k | 1 => c | _ => 0
++    exact z_lin_eq env (.sub (.add (.var 0) (.var 1)) (.var 0)) (.var 1) rfl
++  rw [hsub, h]
++
++theorem discrete_euler_lagrange_impulse (u : Int → Int) (k : Int) :
++    d3 u (k - 3) * d3 (deltaBasis k) (k - 3)
++    + d3 u (k - 2) * d3 (deltaBasis k) (k - 2)
++    + d3 u (k - 1) * d3 (deltaBasis k) (k - 1)
++    + d3 u k * d3 (deltaBasis k) k
++    = -d6 u (k - 3) := by
++  have hk_shift : ∀ a b : Int, (k - a) + b = k + (b - a) := by
++    intro a b
++    let env : Nat → Int := fun | 0 => k | 1 => a | 2 => b | _ => 0
++    exact z_lin_eq env (.add (.sub (.var 0) (.var 1)) (.var 2)) (.add (.var 0) (.sub (.var 2) (.var 1))) rfl
++  have hk_sub : ∀ a : Int, k - a = k + (-a) := fun _ => rfl
++  have h0_eq : k + 0 = k := z_add_zero k
++  have he_m3 : d3 (deltaBasis k) (k - 3) = 1 := by
++    unfold d3
++    rw [hk_shift 3 3, hk_shift 3 2, hk_shift 3 1, hk_sub 3]
++    change deltaBasis k (k + 0) - 3 * deltaBasis k (k + (-1)) + 3 * deltaBasis k (k + (-2)) - deltaBasis k (k + (-3)) = 1
++    rw [h0_eq, deltaBasis_self, deltaBasis_shift k (-1) rfl, deltaBasis_shift k (-2) rfl, deltaBasis_shift k (-3) rfl]
++    rfl
++  have he_m2 : d3 (deltaBasis k) (k - 2) = -3 := by
++    unfold d3
++    rw [hk_shift 2 3, hk_shift 2 2, hk_shift 2 1, hk_sub 2]
++    change deltaBasis k (k + 1) - 3 * deltaBasis k (k + 0) + 3 * deltaBasis k (k + (-1)) - deltaBasis k (k + (-2)) = -3
++    rw [h0_eq, deltaBasis_self, deltaBasis_shift k 1 rfl, deltaBasis_shift k (-1) rfl, deltaBasis_shift k (-2) rfl]
++    rfl
++  have he_m1 : d3 (deltaBasis k) (k - 1) = 3 := by
++    unfold d3
++    rw [hk_shift 1 3, hk_shift 1 2, hk_shift 1 1, hk_sub 1]
++    change deltaBasis k (k + 2) - 3 * deltaBasis k (k + 1) + 3 * deltaBasis k (k + 0) - deltaBasis k (k + (-1)) = 3
++    rw [h0_eq, deltaBasis_self, deltaBasis_shift k 2 rfl, deltaBasis_shift k 1 rfl, deltaBasis_shift k (-1) rfl]
++    rfl
++  have he_0 : d3 (deltaBasis k) k = -1 := by
++    unfold d3
++    rw [deltaBasis_self, deltaBasis_shift k 3 rfl, deltaBasis_shift k 2 rfl, deltaBasis_shift k 1 rfl]
++    rfl
++  rw [he_m3, he_m2, he_m1, he_0]
++  unfold d3 d6
++  rw [hk_shift 3 6, hk_shift 3 5, hk_shift 3 4, hk_shift 3 3, hk_shift 3 2, hk_shift 3 1]
++  rw [hk_shift 2 3, hk_shift 2 2, hk_shift 2 1]
++  rw [hk_shift 1 3, hk_shift 1 2, hk_shift 1 1]
++  rw [hk_sub 3, hk_sub 2, hk_sub 1]
++  change (u (k + 0) - 3 * u (k + (-1)) + 3 * u (k + (-2)) - u (k + (-3))) * 1
++       + (u (k + 1) - 3 * u (k + 0) + 3 * u (k + (-1)) - u (k + (-2))) * (-3)
++       + (u (k + 2) - 3 * u (k + 1) + 3 * u (k + 0) - u (k + (-1))) * 3
++       + (u (k + 3) - 3 * u (k + 2) + 3 * u (k + 1) - u k) * (-1)
++       = -(u (k + 3) - 6 * u (k + 2) + 15 * u (k + 1) - 20 * u (k + 0)
++           + 15 * u (k + (-1)) - 6 * u (k + (-2)) + u (k + (-3)))
++  rw [h0_eq, z_mul_one, z_mul_comm _ (-3), z_mul_comm _ 3, z_mul_comm _ (-1)]
++  let env : Nat → Int := fun
++    | 0 => u (k + 3) | 1 => u (k + 2) | 2 => u (k + 1) | 3 => u k
++    | 4 => u (k + (-1)) | 5 => u (k + (-2)) | 6 => u (k + (-3)) | _ => 0
++  exact z_lin_eq env
++    (.add
++      (.add
++        (.add
++          (.sub (.add (.sub (.var 3) (.scale 3 (.var 4))) (.scale 3 (.var 5))) (.var 6))
++          (.scale (-3) (.sub (.add (.sub (.var 2) (.scale 3 (.var 3))) (.scale 3 (.var 4))) (.var 5))))
++        (.scale 3 (.sub (.add (.sub (.var 1) (.scale 3 (.var 2))) (.scale 3 (.var 3))) (.var 4))))
++      (.scale (-1) (.sub (.add (.sub (.var 0) (.scale 3 (.var 1))) (.scale 3 (.var 2))) (.var 3))))
++    (.neg
++      (.add (.sub (.add (.sub (.add (.sub (.var 0) (.scale 6 (.var 1))) (.scale 15 (.var 2)))
++                              (.scale 20 (.var 3))) (.scale 15 (.var 4))) (.scale 6 (.var 5))) (.var 6)))
++    rfl
++
++/-- 8. Parseval White-Noise Obstruction for Proximal AdamW-Jerk vs Acc-Damp (cleared denominators):
++    For any `p > 0` and `q > p` (`alpha = p / q in (0, 1)`), `(1 + alpha) / (1 + 3 * alpha) > (1 - alpha) / (1 + alpha)`. -/
++theorem parseval_whitenoise_obstruction (p q : Int) (hp : 0 < p) (_hpq : p < q) :
++    (q + p) * (q + p) > (q - p) * (q + 3 * p) := by
++  have hl : (q + p) * (q + p) = q * q + 2 * (q * p) + p * p := by
++    rw [z_add_mul, z_mul_add, z_mul_add, z_mul_comm p q]
++    let env : Nat → Int := fun | 0 => q * q | 1 => q * p | 2 => p * p | _ => 0
++    exact z_lin_eq env
++      (.add (.add (.var 0) (.var 1)) (.add (.var 1) (.var 2)))
++      (.add (.add (.var 0) (.scale 2 (.var 1))) (.var 2))
++      rfl
++  have hr : (q - p) * (q + 3 * p) = q * q + 2 * (q * p) - 3 * (p * p) := by
++    rw [z_sub_mul, z_mul_add, z_mul_add, z_mul_comm p q]
++    have h3a : q * (3 * p) = 3 * (q * p) := by rw [← z_mul_assoc, z_mul_comm q 3, z_mul_assoc]
++    have h3b : p * (3 * p) = 3 * (p * p) := by rw [← z_mul_assoc, z_mul_comm p 3, z_mul_assoc]
++    rw [h3a, h3b]
++    let env : Nat → Int := fun | 0 => q * q | 1 => q * p | 2 => p * p | _ => 0
++    exact z_lin_eq env
++      (.sub (.add (.var 0) (.scale 3 (.var 1))) (.add (.var 1) (.scale 3 (.var 2))))
++      (.sub (.add (.var 0) (.scale 2 (.var 1))) (.scale 3 (.var 2)))
++      rfl
++  have hpos : 0 < p * p := z_mul_pos hp
++  have hpos4 : 0 < 4 * (p * p) := by
++    have h2 : 0 < p * p + p * p := z_pos_add_pos hpos hpos
++    have h4 : 0 < (p * p + p * p) + (p * p + p * p) := z_pos_add_pos h2 h2
++    have h4eq : 4 * (p * p) = (p * p + p * p) + (p * p + p * p) := by
++      let env : Nat → Int := fun | 0 => p * p | _ => 0
++      exact z_lin_eq env (.scale 4 (.var 0)) (.add (.add (.var 0) (.var 0)) (.add (.var 0) (.var 0))) rfl
++    rw [h4eq]
++    exact h4
++  have hgap : (q + p) * (q + p) = (q - p) * (q + 3 * p) + 4 * (p * p) := by
++    rw [hl, hr]
++    let env : Nat → Int := fun | 0 => q * q | 1 => q * p | 2 => p * p | _ => 0
++    exact z_lin_eq env
++      (.add (.add (.var 0) (.scale 2 (.var 1))) (.var 2))
++      (.add (.sub (.add (.var 0) (.scale 2 (.var 1))) (.scale 3 (.var 2))) (.scale 4 (.var 2)))
++      rfl
++  change (q - p) * (q + 3 * p) < (q + p) * (q + p)
++  rw [hgap]
++  exact z_lt_add_pos ((q - p) * (q + 3 * p)) (4 * (p * p)) hpos4
++
++end UniversalJerk
+diff --git a/packages/quasimetric-holonomy-universal-jerk/VerifyAxioms.lean b/packages/quasimetric-holonomy-universal-jerk/VerifyAxioms.lean
+new file mode 100644
+index 0000000..fea3551
+--- /dev/null
++++ b/packages/quasimetric-holonomy-universal-jerk/VerifyAxioms.lean
+@@ -0,0 +1,69 @@
++/-
++SPDX-License-Identifier: MIT
++
++Axiom audit for QuasimetricHolonomyUniversalJerk:
++Every non-private declaration in QuasimetricHolonomy (25 theorems + 9 defs)
++and UniversalJerkConservation (8 theorems + 7 defs) must report literal `[]`
++("does not depend on any axioms").
++-/
++
++import QuasimetricHolonomyUniversalJerk
++
++-- QuasimetricHolonomy definitions (9)
++#print axioms InversePsychophysics.skewPart
++#print axioms InversePsychophysics.symPart
++#print axioms InversePsychophysics.delta0
++#print axioms InversePsychophysics.delta1
++#print axioms InversePsychophysics.holonomy3
++#print axioms InversePsychophysics.sympForm
++#print axioms InversePsychophysics.listSum
++#print axioms InversePsychophysics.scaledPhi
++#print axioms InversePsychophysics.scaledGrad
++#print axioms InversePsychophysics.scaledCurl
++#print axioms InversePsychophysics.coopBilinear
++
++-- QuasimetricHolonomy theorems (25 total: 19 core + 6 listSum lemmas)
++#print axioms InversePsychophysics.skewPart_antisym
++#print axioms InversePsychophysics.skewPart_diag
++#print axioms InversePsychophysics.symPart_comm
++#print axioms InversePsychophysics.decompose_twice
++#print axioms InversePsychophysics.holonomy3_eq_delta1_skew
++#print axioms InversePsychophysics.delta1_delta0_eq_zero
++#print axioms InversePsychophysics.tversky_holonomy_zero
++#print axioms InversePsychophysics.nonzero_holonomy_obstructs_tversky
++#print axioms InversePsychophysics.sympForm_holonomy_eq_twice_area
++#print axioms InversePsychophysics.sympForm_not_tversky
++#print axioms InversePsychophysics.listSum_add
++#print axioms InversePsychophysics.listSum_sub
++#print axioms InversePsychophysics.listSum_const
++#print axioms InversePsychophysics.listSum_mul_left
++#print axioms InversePsychophysics.listSum_zero
++#print axioms InversePsychophysics.listSum_swap
++#print axioms InversePsychophysics.listSum_neg
++#print axioms InversePsychophysics.skew_double_sum_zero
++#print axioms InversePsychophysics.scaledCurl_div_free
++#print axioms InversePsychophysics.scaledCurl_antisym
++#print axioms InversePsychophysics.scaledCurl_delta1
++#print axioms InversePsychophysics.hodge_grad_curl_orthogonal
++#print axioms InversePsychophysics.coopBilinear_mixed_diff
++#print axioms InversePsychophysics.coopBilinear_obstructs_additive
++#print axioms InversePsychophysics.strict_subadditive_obstructs_riemannian_1d
++
++-- UniversalJerkConservation definitions (7)
++#print axioms UniversalJerk.d1
++#print axioms UniversalJerk.d2
++#print axioms UniversalJerk.d3
++#print axioms UniversalJerk.d6
++#print axioms UniversalJerk.c1Kink
++#print axioms UniversalJerk.sawtooth
++#print axioms UniversalJerk.deltaBasis
++
++-- UniversalJerkConservation theorems (8)
++#print axioms UniversalJerk.quad_d2_eq_two_a
++#print axioms UniversalJerk.quad_d3_zero
++#print axioms UniversalJerk.d3_zero_implies_quad
++#print axioms UniversalJerk.c1Kink_jerk_pos
++#print axioms UniversalJerk.sawtooth_amplification
++#print axioms UniversalJerk.quintic_euler_lagrange_zero
++#print axioms UniversalJerk.discrete_euler_lagrange_impulse
++#print axioms UniversalJerk.parseval_whitenoise_obstruction
+diff --git a/packages/quasimetric-holonomy-universal-jerk/lake-manifest.json b/packages/quasimetric-holonomy-universal-jerk/lake-manifest.json
+new file mode 100644
+index 0000000..0b4d00c
+--- /dev/null
++++ b/packages/quasimetric-holonomy-universal-jerk/lake-manifest.json
+@@ -0,0 +1,6 @@
++{"version": "1.3.0",
++ "packagesDir": ".lake/packages",
++ "packages": [],
++ "name": "QuasimetricHolonomyUniversalJerk",
++ "lakeDir": ".lake",
++ "fixedToolchain": false}
+diff --git a/packages/quasimetric-holonomy-universal-jerk/lakefile.toml b/packages/quasimetric-holonomy-universal-jerk/lakefile.toml
+new file mode 100644
+index 0000000..6b72a6c
+--- /dev/null
++++ b/packages/quasimetric-holonomy-universal-jerk/lakefile.toml
+@@ -0,0 +1,16 @@
++# SPDX-License-Identifier: MIT
++name = "QuasimetricHolonomyUniversalJerk"
++version = "0.1.0"
++defaultTargets = ["QuasimetricHolonomyUniversalJerk"]
++
++[[lean_lib]]
++name = "QuasimetricHolonomyUniversalJerk"
++
++[[lean_lib]]
++name = "IntRingZeroAxiom"
++
++[[lean_lib]]
++name = "QuasimetricHolonomy"
++
++[[lean_lib]]
++name = "UniversalJerkConservation"
+diff --git a/packages/quasimetric-holonomy-universal-jerk/lean-toolchain b/packages/quasimetric-holonomy-universal-jerk/lean-toolchain
+new file mode 100644
+index 0000000..00f8483
+--- /dev/null
++++ b/packages/quasimetric-holonomy-universal-jerk/lean-toolchain
+@@ -0,0 +1 @@
++leanprover/lean4:v4.36.0
+diff --git a/packages/quasimetric-holonomy-universal-jerk/verify_holonomy_jerk.py b/packages/quasimetric-holonomy-universal-jerk/verify_holonomy_jerk.py
+new file mode 100644
+index 0000000..3b56274
+--- /dev/null
++++ b/packages/quasimetric-holonomy-universal-jerk/verify_holonomy_jerk.py
+@@ -0,0 +1,320 @@
++"""Exact Python Fraction companion verifier for QuasimetricHolonomy & UniversalJerkConservation.
++
++Pure Python standard library (zero external dependencies, zero bare asserts):
++1. Exact Fraction discrete Helmholtz-Hodge decomposition on K_n (divergence-free curl, exact
++   <A_grad, A_curl>_F = 0, exact 3-cycle holonomy preservation, and iso-duration Morse witness).
++2. Exact Fraction Snowflake metric transform (beta = 0.55 = 11/20) rational 20th-power bracket
++   verification proving strict sub-additivity and triangle-inequality restoration.
++3. Exact Fraction Universal Minimum-Jerk verification (Flash-Hogan quintic in ker(-d6),
++   discrete Euler-Lagrange summation-by-parts residual = 0, sawtooth 4/16/64 amplification,
++   and Parseval white-noise obstruction).
++4. Optional `--live-lean` mode running `lake build`, `VerifyAxioms.lean` literal `[]` axiom check,
++   and `leanchecker --fresh` (RC=0) across all Lean modules.
++"""
++
++from __future__ import annotations
++
++import argparse
++from fractions import Fraction
++import json
++import os
++from pathlib import Path
++import shutil
++import subprocess
++import sys
++import tempfile
++
++
++def _check(cond: bool, msg: str) -> None:
++    if not cond:
++        raise RuntimeError(f"HOLONOMY_JERK_VERIFY_FAILED: {msg}")
++
++
++def _hodge_decompose_exact(d_mat: list[list[Fraction]]) -> dict[str, object]:
++    """Exact Fraction discrete Helmholtz-Hodge decomposition on complete graph K_n."""
++    n = len(d_mat)
++    _check(n >= 3 and all(len(row) == n for row in d_mat), "matrix must be n x n with n >= 3")
++
++    skew = [[d_mat[i][j] - d_mat[j][i] for j in range(n)] for i in range(n)]
++    sym = [[d_mat[i][j] + d_mat[j][i] for j in range(n)] for i in range(n)]
++
++    # Verify exact decomposition sym + skew = 2 * D
++    for i in range(n):
++        for j in range(n):
++            _check(sym[i][j] + skew[i][j] == 2 * d_mat[i][j], "sym+skew decomposition mismatch")
++            _check(skew[i][j] == -skew[j][i], "skew antisymmetry failed")
++
++    # Hodge potential phi_i = -(1/n) sum_k skew[i][k]
++    phi = [-sum(skew[i], Fraction(0)) / n for i in range(n)]
++    a_grad = [[phi[j] - phi[i] for j in range(n)] for i in range(n)]
++    a_curl = [[skew[i][j] - a_grad[i][j] for j in range(n)] for i in range(n)]
++
++    # Verify divergence-free row sums = 0
++    for i in range(n):
++        _check(sum(a_curl[i], Fraction(0)) == 0, f"curl row {i} not divergence-free")
++
++    # Verify exact Frobenius orthogonality <A_grad, A_curl>_F == 0
++    inner = sum(a_grad[i][j] * a_curl[i][j] for i in range(n) for j in range(n))
++    _check(inner == 0, f"Hodge orthogonality failed: {inner}")
++
++    # Verify exact 3-cycle holonomy preservation: delta1(A_curl) == delta1(skew) == holonomy3(D)
++    max_holonomy = Fraction(0)
++    for i in range(n):
++        for j in range(n):
++            for k in range(n):
++                h_d = (d_mat[i][j] + d_mat[j][k] + d_mat[k][i]) - (d_mat[i][k] + d_mat[k][j] + d_mat[j][i])
++                c_skew = skew[i][j] + skew[j][k] + skew[k][i]
++                c_curl = a_curl[i][j] + a_curl[j][k] + a_curl[k][i]
++                c_grad = a_grad[i][j] + a_grad[j][k] + a_grad[k][i]
++                _check(c_grad == 0, "delta1(A_grad) must vanish")
++                _check(h_d == c_skew == c_curl, "holonomy3 preservation failed")
++                if abs(h_d) > max_holonomy:
++                    max_holonomy = abs(h_d)
++
++    norm_skew_sq = sum(skew[i][j] * skew[i][j] for i in range(n) for j in range(n))
++    norm_grad_sq = sum(a_grad[i][j] * a_grad[i][j] for i in range(n) for j in range(n))
++    norm_curl_sq = sum(a_curl[i][j] * a_curl[i][j] for i in range(n) for j in range(n))
++    _check(norm_grad_sq + norm_curl_sq == norm_skew_sq, "Pythagorean Hodge energy failed")
++
++    return {
++        "n": n,
++        "inner_grad_curl": str(inner),
++        "norm_skew_sq": str(norm_skew_sq),
++        "norm_grad_sq": str(norm_grad_sq),
++        "norm_curl_sq": str(norm_curl_sq),
++        "curl_energy_fraction": str(norm_curl_sq / norm_skew_sq) if norm_skew_sq > 0 else "0",
++        "max_abs_holonomy3": str(max_holonomy),
++    }
++
++
++def verify_hodge_curl_exact() -> dict[str, object]:
++    """Verify exact Fraction Hodge decomposition on the iso-duration Rothkopf (1957) B-L-V witness."""
++    # Exact rational Morse confusion dissimilarities on iso-duration triple (B, L, V)
++    # Forward loop: (0.60, 0.81, 0.83) -> sum 2.24; reverse loop: (0.66, 0.57, 0.31) -> sum 1.54; H = 7/10
++    d_blv = [
++        [Fraction(0), Fraction(60, 100), Fraction(66, 100)],
++        [Fraction(31, 100), Fraction(0), Fraction(81, 100)],
++        [Fraction(83, 100), Fraction(57, 100), Fraction(0)],
++    ]
++    res_blv = _hodge_decompose_exact(d_blv)
++    _check(res_blv["max_abs_holonomy3"] == "7/10", f"unexpected B-L-V holonomy: {res_blv['max_abs_holonomy3']}")
++
++    # 4-node non-trivial mixed gradient + curl exact witness
++    d_4 = [
++        [Fraction(0), Fraction(10, 10), Fraction(14, 10), Fraction(9, 10)],
++        [Fraction(4, 10), Fraction(0), Fraction(13, 10), Fraction(7, 10)],
++        [Fraction(12, 10), Fraction(5, 10), Fraction(0), Fraction(15, 10)],
++        [Fraction(11, 10), Fraction(8, 10), Fraction(6, 10), Fraction(0)],
++    ]
++    res_4 = _hodge_decompose_exact(d_4)
++    _check(res_4["inner_grad_curl"] == "0", "4-node Hodge orthogonality failed")
++    return {"pass": True, "blv_witness": res_blv, "k4_witness": res_4}
++
++
++def _rational_pow_11_20_bracket(x: Fraction, steps: int = 60) -> tuple[Fraction, Fraction]:
++    """Exact binary-search rational bracket [lo, hi] such that lo^20 <= x^11 <= hi^20 (exact beta = 0.55)."""
++    _check(x > 0, "snowflake argument must be positive")
++    target = x ** 11
++    lo = Fraction(0, 1)
++    hi = max(Fraction(1, 1), x)
++    while (hi ** 20) < target:
++        hi *= 2
++    for _ in range(steps):
++        mid = (lo + hi) / 2
++        if (mid ** 20) <= target:
++            lo = mid
++        else:
++            hi = mid
++    _check((lo ** 20) <= target <= (hi ** 20), "snowflake bracket invariant violated")
++    return lo, hi
++
++
++def verify_snowflake_beta_055_exact() -> dict[str, object]:
++    """Verify exact strict sub-additivity and triangle-inequality restoration for snowflake beta = 11/20 = 0.55."""
++    beta = Fraction(11, 20)
++    # 1. Strict sub-additivity witness: f(p + q) < f(p) + f(q) for (p, q) in {(1, 1), (1, 2), (2, 3), (3, 5)}
++    pairs = ((Fraction(1), Fraction(1)), (Fraction(1), Fraction(2)), (Fraction(2), Fraction(3)), (Fraction(3), Fraction(5)))
++    gaps: list[str] = []
++    for p, q in pairs:
++        lo_p, _ = _rational_pow_11_20_bracket(p)
++        lo_q, _ = _rational_pow_11_20_bracket(q)
++        _, hi_pq = _rational_pow_11_20_bracket(p + q)
++        _check(hi_pq < lo_p + lo_q, f"strict sub-additivity bracket failed for ({p}, {q})")
++        gaps.append(f"{float(lo_p + lo_q - hi_pq):.6f}")
++
++    # 2. Non-metric triangle violation repaired by snowflake beta = 11/20:
++    # Raw distances (d_xy, d_yz, d_xz) = (1, 1, 3) violate triangle inequality (3 > 1 + 1),
++    # whereas 3^(11/20) < 1^(11/20) + 1^(11/20) = 2 because 3^11 = 177147 < 2^20 = 1048576!
++    lhs_pow20 = Fraction(3) ** 11
++    rhs_pow20 = Fraction(2) ** 20
++    _check(lhs_pow20 < rhs_pow20, "exact snowflake triangle restoration failed")
++    return {
++        "pass": True,
++        "beta_exact": str(beta),
++        "strict_subadditivity_pairs_verified": len(pairs),
++        "min_subadditivity_gaps": gaps,
++        "triangle_restoration_exact": {"3^11": int(lhs_pow20), "2^20": int(rhs_pow20), "restored": True},
++    }
++
++
++def verify_universal_jerk_exact() -> dict[str, object]:
++    """Verify exact Fraction minimum-jerk laws matching UniversalJerkConservation.lean."""
++
++    def d1(u, t: int) -> Fraction:
++        return u(t + 1) - u(t)
++
++    def d2(u, t: int) -> Fraction:
++        return u(t + 2) - 2 * u(t + 1) + u(t)
++
++    def d3(u, t: int) -> Fraction:
++        return u(t + 3) - 3 * u(t + 2) + 3 * u(t + 1) - u(t)
++
++    def d6(u, t: int) -> Fraction:
++        return (
++            u(t + 6)
++            - 6 * u(t + 5)
++            + 15 * u(t + 4)
++            - 20 * u(t + 3)
++            + 15 * u(t + 2)
++            - 6 * u(t + 1)
++            + u(t)
++        )
++
++    # 1. Flash-Hogan quintic s(t) = 10*(t/N)^3 - 15*(t/N)^4 + 6*(t/N)^5 in ker(-d6)
++    n_grid = 16
++
++    def flash_hogan(k: int) -> Fraction:
++        tau = Fraction(k, n_grid)
++        return 10 * (tau ** 3) - 15 * (tau ** 4) + 6 * (tau ** 5)
++
++    for t in range(-4, n_grid + 2):
++        _check(d6(flash_hogan, t) == 0, f"Flash-Hogan d6 nonzero at t={t}")
++
++    # 2. Exact discrete Euler-Lagrange summation-by-parts: <d3 u, d3 v> == <-d6 u, v_int>
++    # Choose arbitrary non-polynomial test sequence u and compactly-supported interior test v
++    u_vals = [Fraction((k * k * k * k * k * k) + 7 * k - 3, 5) for k in range(20)]
++    v_vals = [Fraction(0)] * 20
++    for k in range(3, 17):
++        v_vals[k] = Fraction((k - 2) * (17 - k), 11)
++    lhs = sum(d3(lambda i: u_vals[i], t) * d3(lambda i: v_vals[i], t) for t in range(17))
++    rhs = sum((-d6(lambda i: u_vals[i], k - 3)) * v_vals[k] for k in range(3, 17))
++    _check(lhs == rhs, f"discrete Euler-Lagrange residual nonzero: {lhs - rhs}")
++
++    # 3. Stride-2 sawtooth amplification (4, 16, 64)
++    def saw(k: int) -> Fraction:
++        return Fraction(1) if (k % 2 == 0) else Fraction(-1)
++
++    for t in (-3, -2, -1, 0, 1, 2, 3):
++        _check(d1(saw, t) ** 2 == 4, "sawtooth d1^2 != 4")
++        _check(d2(saw, t) ** 2 == 16, "sawtooth d2^2 != 16")
++        _check(d3(saw, t) ** 2 == 64, "sawtooth d3^2 != 64")
++
++    # 4. Parseval white-noise obstruction across exact rational alpha in (0, 1)
++    alphas = (Fraction(1, 10), Fraction(3, 10), Fraction(1, 2), Fraction(4, 5), Fraction(9, 10))
++    parseval_ratios: dict[str, str] = {}
++    for alpha in alphas:
++        h3_sq = (1 + alpha) / (1 + 3 * alpha)
++        h2_sq = (1 - alpha) / (1 + alpha)
++        _check(h3_sq > h2_sq, f"Parseval obstruction failed at alpha={alpha}")
++        parseval_ratios[str(alpha)] = f"{h3_sq}>{h2_sq}"
++
++    return {
++        "pass": True,
++        "flash_hogan_max_d6": "0",
++        "euler_lagrange_residual": str(lhs - rhs),
++        "sawtooth_gains": [4, 16, 64],
++        "parseval_obstruction": parseval_ratios,
++    }
++
++
++def verify_live_lean_package(pkg_dir: Path) -> dict[str, object]:
++    """Run isolated lake build, VerifyAxioms literal-[] audit, and leanchecker --fresh RC=0."""
++    env = dict(os.environ)
++    elan_bin = Path.home() / ".elan" / "bin"
++    if elan_bin.is_dir():
++        env["PATH"] = f"{elan_bin}:{env.get('PATH', '')}"
++
++    with tempfile.TemporaryDirectory(prefix="math0_lean_live_") as tmp:
++        work = Path(tmp) / "pkg"
++        shutil.copytree(
++            pkg_dir,
++            work,
++            ignore=shutil.ignore_patterns(".lake", "__pycache__", "*.pyc"),
++        )
++        build_res = subprocess.run(
++            ["lake", "build"],
++            cwd=work,
++            env=env,
++            capture_output=True,
++            text=True,
++            check=False,
++        )
++        _check(build_res.returncode == 0, f"lake build failed: {build_res.stderr or build_res.stdout}")
++
++        ax_res = subprocess.run(
++            ["lake", "env", "lean", "VerifyAxioms.lean"],
++            cwd=work,
++            env=env,
++            capture_output=True,
++            text=True,
++            check=False,
++        )
++        _check(ax_res.returncode == 0, f"VerifyAxioms.lean failed: {ax_res.stderr or ax_res.stdout}")
++        ax_lines = [ln.strip() for ln in ax_res.stdout.splitlines() if ln.strip()]
++        _check(len(ax_lines) >= 45, f"expected >= 45 axiom lines, got {len(ax_lines)}")
++        bad_lines = [ln for ln in ax_lines if "does not depend on any axioms" not in ln]
++        _check(len(bad_lines) == 0, f"non-empty axiom declarations found: {bad_lines[:5]}")
++
++        modules = (
++            "IntRingZeroAxiom",
++            "QuasimetricHolonomy",
++            "UniversalJerkConservation",
++            "QuasimetricHolonomyUniversalJerk",
++        )
++        for mod in modules:
++            chk = subprocess.run(
++                ["lake", "env", "leanchecker", "--fresh", mod],
++                cwd=work,
++                env=env,
++                capture_output=True,
++                text=True,
++                check=False,
++            )
++            _check(chk.returncode == 0, f"leanchecker --fresh {mod} failed: {chk.stderr or chk.stdout}")
++
++    return {
++        "pass": True,
++        "lake_build_rc": 0,
++        "axiom_lines_audited": len(ax_lines),
++        "all_literal_empty_axioms": True,
++        "leanchecker_fresh_rc": 0,
++        "modules_checked": list(modules),
++    }
++
++
++def main(argv: list[str] | None = None) -> int:
++    parser = argparse.ArgumentParser(description="Verify QuasimetricHolonomy & UniversalJerkConservation.")
++    parser.add_argument("--live-lean", action="store_true", help="Also run lake build + VerifyAxioms + leanchecker --fresh.")
++    args = parser.parse_args(argv)
++
++    checks: dict[str, object] = {
++        "hodge_curl_exact": verify_hodge_curl_exact(),
++        "snowflake_beta_055_exact": verify_snowflake_beta_055_exact(),
++        "universal_jerk_exact": verify_universal_jerk_exact(),
++    }
++    if args.live_lean:
++        checks["live_lean"] = verify_live_lean_package(Path(__file__).resolve().parent)
++
++    overall = all(bool(v.get("pass")) for v in checks.values() if isinstance(v, dict))
++    _check(overall, "one or more verification checks failed")
++    report = {
++        "schema": "quasimetric_holonomy_universal_jerk.v1",
++        "overall_pass": overall,
++        "checks": checks,
++    }
++    print(json.dumps(report, sort_keys=True, indent=2, allow_nan=False))
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main(sys.argv[1:]))
+-- 
+2.56.0
+

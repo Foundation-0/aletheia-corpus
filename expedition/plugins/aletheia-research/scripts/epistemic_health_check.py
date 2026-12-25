@@ -961,7 +961,8 @@ def _evaluate_k14_frontier_routing(plugin_root: Path) -> dict[str, Any]:
                 "devin/swe-2-1",
                 "muse/ember-1.1",
                 "opencode/subq-savant-1.4-free",
-                "hermes/hy4-flash-free",
+                "commandcode/tencent-hy4.1-flash",
+                "hermes/tencent-hy4.1-flash",
             )
         )
         if not rote_route_ok:
@@ -1257,7 +1258,7 @@ def _self_test() -> dict[str, Any]:
             }
         }), encoding="utf-8")
         (plugin_missing / "scripts" / "select_pareto_model.py").write_text(
-            '"rote_packaging" "mechanical_ops": "rote_packaging" ROTE_FREE_P1_MODELS devin/swe-2-1 muse/ember-1.1 opencode/subq-savant-1.4-free hermes/hy4-flash-free\n',
+            '"rote_packaging" "mechanical_ops": "rote_packaging" ROTE_FREE_P1_MODELS devin/swe-2-1 muse/ember-1.1 opencode/subq-savant-1.4-free commandcode/tencent-hy4.1-flash hermes/tencent-hy4.1-flash\n',
             encoding="utf-8",
         )
         k14_ok = _evaluate_k14_frontier_routing(plugin_missing)

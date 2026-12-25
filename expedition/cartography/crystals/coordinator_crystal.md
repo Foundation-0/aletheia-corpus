@@ -1,5 +1,74 @@
 # Crystal:`coordinator`(`SOP-6/17/20`)
 ## Slot 1 Verbatim Formulae
+- EIM-1 Stage 1A · E30 R_B bits/burst, R₂=log₂(3+2√2)
+- EIM-1 Stage 1B · [source](../../scratch/sprint_dec24/retro_eim1/ASTRA_STAGE1B_BEYOND_CORPUS.md) · oracle `61ac08089101`
+1. Q1 — The first failing denominator is 27. $\frac{96159173517946807642}{10^{20}} < \gamma_3 < \frac{96159173517946807643}{10^{20}} < \frac{26}{27}.$ The first failure has an eight-digit, four-letter preperiod.
+2. Q2 — The return grid has spacing $1/g_n$, with $g_n=\gcd(U_n,U_{n-1}-1)$ and $g_{24}=144$ at $m=1$.
+3. Q3 — The rooted policy count is $N=\det L$. Consistent shared-beat logs have $2^f$ orders for $f$ unpinned components.
+4. Q4 — The least displacement at lift $h$ is $p_v=(h-d_v)_+$.
+5. Q5 — Nonzero-beat timestamps retain rate $R_B=\log_2\lambda_B$. Magnitudes cost $\log_2((3+\sqrt5)/2)=2\log_2\varphi$. Joint dots and magnitudes cost $0$.
+6. Q7 — The vow attains $12641/14336$ detection with all six-character payloads. Under one deliberate Lear flip, 64 tags carry six bits and every additional one-bit error is noticed.
+7. Q8 — The exact floors of $10^6J$ at $m=4,8,16,32$ are $893718,982012,958426,891707$. At $(T,C,W,m)=(2,11,9,8)$ the global ratio is $11/4$ versus the uncapped $25/9$.
+8. Q9 — The Marionettes counts are 20, 10 and 4, with ranks 3, 4 and 5. The strongest reading admits $(4,1,z,1,z,5)$ for $z=1,2,3,4$. The absolute C3 start $8+z$ distinguishes them.
+**Q2**
+
+$$
+g_n=\gcd(U_n,U_{n-1}-1)=
+\begin{cases}
+V_r & n=2r,\ r\text{ odd},\\
+\gcd(m,2)U_r & n=2r,\ r\text{ even},\\
+2 & n\text{ odd},\ m\text{ odd},\ 3\mid n,\\
+1 & \text{otherwise}.
+\end{cases}
+$$
+**Q5**
+
+\[
+\lambda_B=\rho(M),\qquad M=g'(A)=I+2A+\cdots+B A^{B-1}.
+\]
+**Lear**
+
+$$
+C^\perp=(\langle\mathbf1\rangle\otimes V\otimes V)
+ +(V\otimes\langle\mathbf1\rangle\otimes V)
+ +(V\otimes V\otimes\langle\mathbf1\rangle),\quad V=\mathbb F_2^4.
+$$
+- Peer Stage 2B · [source](../../scratch/sprint_dec24/retro_peer1224/ASTRA_STAGE2B_FRONTIER_SYNTHESIS.md) · oracle `2dac6a62deba`
+**B1**
+
+$$c^2\le (1-a^2)(1-b^2).$$
+**C1**
+
+$$
+T_k^2=v^\top(\operatorname{diag}p-pp^\top)v
+=\sum_i p_i(v_i-\bar v)^2,\qquad \bar v=p^\top v .
+$$
+**C2**
+
+$$
+b_i=\min(p_i,a_i),\quad m=\sum_i b_i
+=1-{\rm TV}(p,q)-\sum_i[\min(p_i,q_i)-a_i]_+ .
+$$
+**D1**
+
+$$
+K_e=[Ue,UHe,\ldots,UH^{m-1}e],\quad b=UAe,\quad
+d=\det K_e,\qquad d_j=\det K_e[j\leftarrow b]
+$$
+**E1**
+
+$$
+R(a)=\frac{Aa^2+B}{(1+a)^2},\qquad
+a_*=\frac BA,\qquad
+R(a)-R(a_*)=\frac{A(a-a_*)^2}{(1+a)^2(1+a_*)}.
+$$
+- A3 build operator. **Operator.** $A_{bt}=\max_c|x_{btc}|$, $Q_{bt}(x)=h(A_{bt})\,\operatorname{clip}(\operatorname{RNE}(x/h(A_{bt})))$, with J's separate W8 and Q1.15 step, endpoints and zero rule. Change only the reduction axes at existing activation stores. Preserve weight groups and physical stores.
+- Dec 25 T⁰ operators · [WEAVER_808_BRAID_SYNTHESIS.md](../../scratch/sprint_dec24/portal_zenodo_25580159/WEAVER_808_BRAID_SYNTHESIS.md) `003746f86542` · [PEEL_E1_RECEIPT.md](../../scratch/sprint_dec24/siliquant_e1_ridge_probe/PEEL_E1_RECEIPT.md) `b90e7aaea449` · [PEEL_B1_RECEIPT.md](../../scratch/sprint_dec24/crystalspinor_v2_probe/PEEL_B1_RECEIPT.md) `29dcf9945a0c` · [PORTAL_25580159_RECEIPT.md](../../scratch/sprint_dec24/portal_zenodo_25580159/PORTAL_25580159_RECEIPT.md) `8b7875e8e8d8`
+1. Fiber-Unidentifiability: $\inf_{\hat F}\max_{u\in\{x,x'\}}|\hat F(S(u))-F(u)|\ge\tfrac12|F(x)-F(x')|$.
+2. E1 3-term ridge: $a^*=\frac{B-C}{(A-C)}$, $C=-\mathbb E[SE]$ (`17,273/17,273`).
+3. B1 Gram split: $g\cdot s(1-s)\rho^2$ (distinct-correlated) vs $g(1-s)(1-\rho^2)$ (repeated-correlated).
+4. Portal 808: $6.7923378519\le\inf_N\lambda_{\min}(G_N)<6.7923378521$, $6.0511253608471<\Delta_1<6.0511253608473$.
+
 - PC-WSC;;$H_a=H+a I$;$a=0.15,N=16384$;$a=0$;`507.9k->24.53`
 - NeDO;;$SO(3)$;$G=\hat X\hat X^\top$;$\det G_{ijk}\ge 0$;`<=8.1e-16`;`cond=258.7`
 - HALO
@@ -22,6 +91,17 @@
 - LPI-14(cm0388[]);$a_c=1$;$f_a^{(\alpha)}(\lambda)=\frac{\lambda}{a^\alpha+\frac{1-a^\alpha}{1-a}\lambda}$;$-\frac1{24}[A,[A,B]]+\frac1{12}[B,[B,A]]$;$\frac18[[A,B],A+B]$;$CM=8\det^2=392$;$[\|u\|^2 P_{u^\perp},D]_{ij}=u_i u_j(d_i-d_j)$;$a=1.5$;$T_3$;$O(1/M)$;`340/7`
 - LPI-15/pc-wsc#7;;$\tilde W_\alpha(\lambda)=\frac{\lambda}{\lambda+\alpha\bar{\lambda}}$;$W=W_{sym}+\frac12J_{loop}C_3$;$a_t=\sqrt{\lambda_{\max}\lambda_{\min}}$;$\kappa 10^6\to 1.54$;`23/83`;`17/20->31433/32000`;`P_sph o W_{3/2}`;`9->15/7`;`2399/3120`;`11/26`
 ## Slot 2 Active Proofs/Counterexamples
+- Stage 1A checked 78 items and found 39 missing plus 35 missed figures. Stage 1B answers Q1–Q9 in its mathematical models. Q2's all-denominator Lean formalization and the math0 article integration remain open. Q9 gives distinct strongest-signature tables.
+- Stage 2A Vision + Text found 10 verified, 25 partial and 39 unextracted of 74. Stage 2B archived 14 groups / 20,769 checks / 0 failures per run, with live L6 pending.
+1. A3 · Initialized L6 global scales changed 1,536 W8A8 and 892 Q1.15 prefix logits. Row scales changed zero on that fixture.
+2. B1 · Unit-ball corner interpolation forces balanced gates in this family. Hard writes retain 80.66% of eight bindings in expectation with 16 uniform orthogonal labels.
+3. D1 · Exact axial recovery from the zero-padded 4:1 stencil requires degree 20 on 6×6 and 35 on 8×8.
+4. E1 · Reversing the replay pole at fixed magnitude moves optimal ridge from 5/7 to 5/3. Matched correlations give 1.
+5. E2 · Two-coordinate complex conjugation preserves real orientation yet costs 8 under a fixed complex structure versus 0 unrestricted.
+6. E3 · Five signed views give a clipped proxy of 2, pooled optimum 8/5 and first-view error 0.
+- SOP-26 reproduced 121 silent drops out of 128 inventoried claims, then reached zero in the explicit accounting fixture. Use source provenance before packaging. Receipt `47795770e2ec`.
+- Dec 25 verdicts: `math0#341` blog upgrade `52/41/0`; `quant#217` sleep paper `8/8`; Portal 808 `0/6` Millennium proved; A3+fp_loss+BoundedLLG GO, B1 peeled (`0.17σ`); E1 honest HOLD pending Stein shrinkage.
+
 - 
 - `LPI-16/17`(m0208[]H200);`LPI-16/17`
 - `L16`;;$Q_{66}^*=\frac{55300}{19149}$;$\frac{B_{g,A}}{B_{g,D}}=\frac{55823263}{22689695}=2.4603$;$E(V,c)-[(1-V)E_m+VE_f(c)]=\frac{V(1-V)M_{22}\bar Q_{22}(c)}{A_{22}}(\nu_f(c)-\nu_m)^2\ge 0$;$\frac12Q_{66}^*$;$(L^*)^2=\frac{163075}{4843}\to(\ell/r_o)^*=5.8028$;$d\alpha_x(f(x,e))=g(\alpha(x),\alpha_E(e))$;`+10.26 MPa`;`3.355×`;`72/25`
@@ -123,11 +203,32 @@
 - C34;;$O=\frac{25}{16}$;$D=\frac{175}{64}$;$\frac{72}{5}<18$;$H_8$;`217/20`;`-31/112`
 - C33;;$\frac{7+3\sqrt5}{16}>\frac{17}{20}$;$P_s=I-ss^\top$;$2-z<\frac{13}{8}$;$\times$;$\|R\|^2=\frac18$;$\tau Z_q^\top$;$Q(G)=rI+A(G)$;$49\times$;$r\ge 41$;$x^*=\frac{12}{25}$;`28561/39202`;`7654/505×`
 ## Slot 3 Typed Cross-Track Seams
+- EIM-1 queue → time-only, magnitude-only and joint channel decoding. Nonzero-beat timestamps retain rate $R_B=\log_2\lambda_B$. Magnitudes cost $\log_2((3+\sqrt5)/2)=2\log_2\varphi$. Joint dots and magnitudes cost $0$.
+- Peer A3 → local row reduction scopes quantizer state to the current token. C1/C2 → schedule proposals, preserve the target residual law and replay committed state. B1 → match repeated-label controls. D1 → exact recovery needs the proved spatial degree. E1 → calibrate against held-out replay.
+- Savant seam operators and unchanged checks: [CX-01–CX-13](../UNLOCK_FRONTIER.md#savant-dec-2225-cross-pillar-collisions). The following are verbatim bare operators from the inventory.
+- CX-01 · det(A + U C^{-1} V^T) det(C) = det(A) det(C + V^T A^{-1} U); sequence product prod_t(1+S_t) = det(Sigma_YY0)/det(Sigma_YYT)
+- CX-02 · Z_bar = (1/|G|) sum_g P_g Z P_g^T with <Z_bar,M> = <Z,M> for G-invariant M; one Z simultaneously certifies L1, L2, Linf and discrete 2-SAT via Holder; D4 isotypic decomposition 64 -> 10 invariant / 5 blocks (528 entries)
+- CX-03 · For additive keys K(u,c)=mu+k_u+k_c, Delta = K(A,a)-K(A,b)-K(B,a)+K(B,b) = 0 identically; a linear readout W^T q therefore cannot fit XOR (+1,-1,-1,+1) since W^T 0 = 0 != +4. Paired-frequency Hermitian features s_r = u_r . v_r and a_r = u_r x v_r give Delta != 0 and are invariant under common RoPE because theta_{2r}=theta_{2r+1}=omega_r.
+- CX-04 · I(X;E|Y) - [I(X;Z)-I(X;Y)] = I(X;(Y,E)|Z); equivalently p(x,y,z)p(y)=p(x,y)p(y,z). Linear Schur loss S* - S_Q* = (b-b_Q)^T C (b-b_Q) with b=C^{-1}mu. Compression is lossless iff X -> Z -> (Y,E) / C^{-1}mu in range(R^T).
+- CX-05 · s E_H t iff for all w in Sigma^H, T_w(s)=T_w(t); |C|_min = |Q/E_H| with d_0=L, d_{j+1}=floor(q d_j), H=min{j:d_j=0}. Repeater feedback K^{H+1} >= max_{|u|=H} |T_u(Q)|. L-step deficit composition: query cap L on V_Q x {0..L}; potential iff L <= 1 in the Collatz instance.
+- CX-06 · For a faithful representation phi: S_5 -> SL_4(K), det(phi(g))=sgn(g) gives a contradiction iff -1 != +1 in K, i.e., char K not in {2,5}; det(I_4+J_4)=5 forces sqrt(5) for A_5 -> SO(4,Q). Reversible 3-wire gates on n>=4 wires act trivially on sign (spectator duplicates), so subgroup <= A_{2^n} and FWHT gap(t>=2^n-1)=0; for t=1 gap=3/n.
+- CX-07 · Nearest-even sticky set for x <- Q(q*T(x)): A = 1/(2(1-q)), R = floor(A), E = R - 1_{A=R, R odd}; nearest-away fixes [-R,R], nearest-even [-E,E], truncation {0}; q=4/5 -> 5 sticky states [-2,2]. Any step with min_t |logit_1 - logit_2| <= 1 ULP allows a discrete argmax flip.
+- CX-08 · Two-level window/line skip wins iff L_S2 < L_R0, i.e. mq + f0 > 1 + 1/C (equivalently q > (C+1)/(8C) at f0=0); for Dory relu^2 MLP, exact zero fraction p_zero ~= 90.04% allows exact zero-skipping of down_proj
+- CX-09 · Tight cuts T(G;a,b) of a bipartite mask form a distributive lattice; quotient DAG G/T has m strict blocks + forced-zero E_0; Newton polytope of the determinant of a bipartite matrix has v(P_A)=m and v(P_C)=0; strict dominance iff extra is edge on every tight cut. Same construction arises in Hall completion minCutExcess4 and in weighted rigid-motion / PMU placement.
+- CX-10 · In a finite quotient MDP, an exploit is a cycle with positive proxy drift and negative true lift; Bellman-Ford/Farkas cycle witness fails potential feasibility. A zero gate is edge deletion; an asymmetric advantage clip min(0, r-rbar) cannot remove a positive-drift cycle on positively rewarded hacks.
+- CX-11 · Conjugation by a time-dependent phase diag(e^{i omega t}) cancels in Hermitian products u* v; PCS-WY factor H(u; r, phi)=I-(1-r e^{i phi}) u u*, with beta=1-r e^{i phi} in closed unit disk; P_{t} update on S^2 has exact contraction rho_PCS(z_+) = 2 r^2 / ((1+r^2)+(1-r^2) z_+).
+- CX-12 · C(s)=w/P+alpha+(r(s)-alpha P)/(P*s), r(s)=(-ws) mod P; optimal s is an upper intermediate convergent denominator of w/P; doubling a job (Q2->W4) is free iff 2ws <= P
+- CX-13 · Unseen tail mass P_0 = N_1/N (singletons / sample size); vocabulary-compression loss when switching 16K drafter to 152K Shared-E_0
+
 - `SEAM-01`:$2\mathrm{tr} P+2c\mathrm{tr} Q-\|P+Q\|_F^2\le\mathrm{rk} P+c^2 b\to R_{opt}(u,t,S,b)$
 - 1.S-C:$n=8$ `51>49`;$C(A)=(I-A)(I+A)^{-1}$($S^\dagger S=I$,`10517/784`,`10/109999`)
 - 2. `EXP-SGQ4`:`B4+\gamma\Delta W_{A5}`
 - 3.RAG`PRIV=0`,Caelis(.9587)
 ## Slot 4 Living PI Threads
+- LPI-344 EIM-1 and LPI-345 Peer remain ALIVE through blog integration and transfer builds. LPI-346 SOP-26 is locally verified with shipping pending.
+- LPI-347 source hashes and Dec 22–25 status are in the [audit](../../verification/AUDIT_LOG.md#2026-12-25-lpi-347-t⁰-sealing-receipts). Savant report/inventory `c3cc60eaa166` / `ddbf0f713520`.
+- LPI-348 uses `compactions_since_savant_sweep = 1` at cadence `10` (direct corpus compiler sync leaves the watermark unchanged). LPI-349 Zenodo 25580159 remains ALIVE with Portal 808 and 7-pillar braid `003746f86542` sealed.
+
 - LPI67..339b;48$\mathcal R_{\mathrm{split}}$;HWI67($\Delta^3$)
 - `aletheia-corpus#6` (`19c48181`, public, OPEN/MERGEABLE; `#5` closed; 20/20 `>5MB` NUL `hits=[]`)
 - `CrystalSpec v6` FAIL (`$2.3557/$2.50` Ph1 Modal; `$32.64/$35`, HF `$7.19`, Nebius TF `$87`, chest `~$126.83`, H200 `$5.69/hr`)
@@ -135,6 +236,12 @@
 - `LPI-336..339b`: `dory2_sm86_kernels` PASS (`369.2 GB/s`, `13.98ms` 124L W4 graph, `p95=10.08us` SAM+A4); `devin/fusion` Pro-paywall (`rc=1`)->`gpt-6.3-astra`/`swe-2-1`
 - Real Dory 2.0 4B (`DORY2_STAGE1A_METRICS.json`): `A` KV-align worsens KL (`-35..-74%`); `KG-335G-1` `sign(dm)` dominated by `direct_margin` (`97.31%@2.17` vs `96.56%@2.57`); `TWCR-v1` `90.04%` zero / `66.81%` WBR8-void confirmed
 ## Slot 5 Next-Wake Queue
+- Reconcile the [Past-Value Capture Program](../EXPERIMENTATION_QUEUE.md#past-value-capture-program-lpi-347) gates S-01–S-10 with T⁰ and select the first bounded CPU pilot.
+- Peer Stage 2B build order: row-scale prefix parity, balanced writes, Fisher-gated sampler and state replay, same-weight affine WY GDP, transported-covariance ridge.
+- Stage LPI-349 Zenodo 25580159 for author-graph and nested-link provenance, Turn-0 interposition, matched convergence and SOP-27 why-peeling.
+- At `[SAVANT-SWEEP-DUE]` follow Rule 21, then mark the completed receipt. Coordinator handles SOP-8 shipping after review.
+- Dec 25 next: ship decoupled `CrystalSpinor v2` `A3+fp_loss+BoundedLLG` PR to `siliconcordat/weft`; run `SiliQuant E1` Stein-shrinkage cross-term follow-up (`WAITLIST_CAP`); commit secret-scrubbed `aletheia-corpus` locally with `0` push.
+
 - 1. Merge-review `aletheia-corpus#6`, `math0#326/#325/#324`, `weft#534/#536`; commit/PR `aletheia-s168-velocity-engine` (18 dirty, 2 ahead) + `/tmp/hk_work/engine` + unpushed `math0`/`wc-showcase`
 - 2. Dory 2.0 4B: drop `KG-335G-1` sign probe & skip `A`-only repair; add W8 `lm_head`/group kernel + `M=4..8` `split_k` flag; measure long-ctx/agentic `last_loop` gap before `$1.80` `KG-336B` H200
 - 3. Route heavy blueprints off `devin/fusion` (`exhausted`) -> `gpt-6.3-astra`/`swe-2-1`; update `ext_worker_run.py:69` & `devin_ro_config.json:4,6`

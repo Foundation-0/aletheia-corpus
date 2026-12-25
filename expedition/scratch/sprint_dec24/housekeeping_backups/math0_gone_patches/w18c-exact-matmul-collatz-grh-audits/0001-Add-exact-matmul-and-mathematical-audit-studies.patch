@@ -1,0 +1,2060 @@
+From 6125a9a6569a187b62c2bc8e2554ed00a988ad5d Mon Sep 17 00:00:00 2001
+From: Ahraz Arifuddin <ahraz.arifuddin@gmail.com>
+Date: Sun, 20 Dec 2026 17:54:28 -0600
+Subject: [PATCH] Add exact matmul and mathematical audit studies
+
+---
+ .../README.md                                 |  36 +
+ .../REPORT.md                                 |  41 +
+ .../VERIFICATION.md                           |  31 +
+ .../budnitz/README.md                         |   5 +
+ .../budnitz/test_budnitz_inertia_exact.py     |  69 ++
+ .../collatz_probe.py                          |  62 ++
+ .../collatz_result.json                       | 339 +++++++
+ .../daze/README.md                            |   9 +
+ .../daze/verify_w17d_daze_12_19.py            | 273 ++++++
+ .../matmul_summary.json                       | 878 ++++++++++++++++++
+ .../verify_k64.py                             |  32 +
+ .../verify_matmul.py                          | 178 ++++
+ 12 files changed, 1953 insertions(+)
+ create mode 100644 studies/exact-matmul-number-theory-audits/README.md
+ create mode 100644 studies/exact-matmul-number-theory-audits/REPORT.md
+ create mode 100644 studies/exact-matmul-number-theory-audits/VERIFICATION.md
+ create mode 100644 studies/exact-matmul-number-theory-audits/budnitz/README.md
+ create mode 100644 studies/exact-matmul-number-theory-audits/budnitz/test_budnitz_inertia_exact.py
+ create mode 100644 studies/exact-matmul-number-theory-audits/collatz_probe.py
+ create mode 100644 studies/exact-matmul-number-theory-audits/collatz_result.json
+ create mode 100644 studies/exact-matmul-number-theory-audits/daze/README.md
+ create mode 100644 studies/exact-matmul-number-theory-audits/daze/verify_w17d_daze_12_19.py
+ create mode 100644 studies/exact-matmul-number-theory-audits/matmul_summary.json
+ create mode 100644 studies/exact-matmul-number-theory-audits/verify_k64.py
+ create mode 100644 studies/exact-matmul-number-theory-audits/verify_matmul.py
+
+diff --git a/studies/exact-matmul-number-theory-audits/README.md b/studies/exact-matmul-number-theory-audits/README.md
+new file mode 100644
+index 0000000..e23527e
+--- /dev/null
++++ b/studies/exact-matmul-number-theory-audits/README.md
+@@ -0,0 +1,36 @@
++# Exact matrix schemes and number-theory audits
++
++This study records independent finite checks and source inspections. The exact numerical results are not runtime benchmarks, formal Lean proof replays, or new proofs of GRH or Collatz convergence.
++
++- **Exact finite verification:** 1,245 matrix multiplication schemes satisfy the Brent identities; 25 selected schemes also pass a separate rational contraction and 60 altered inputs are rejected by both. The 29 eligible Pareto schemes and aggregate statistics are in [matmul_summary.json](matmul_summary.json). The exponent ranking uses floating-point logarithms; tensor identities, growth and dominance comparisons are exact.
++- **Exact finite verification:** the rational Collatz probe brackets logarithms with rigorous series tails and identifies the row-2 and next intermediate fractions. It does not verify the rotating-cut grid, the lower-range computation, or the existence of a cycle.
++- **Exact finite verification:** a separate integer program verifies the published K64 starter produces 63 perfect matchings, 2,016 distinct edges and 1,953 Hamiltonian unions. This is a check of the finite construction, not a Lean replay or independent verification of the automorphism claims.
++- **Source-inspected; full Lean replay OPEN:** the selected GRH frame and Bessel-shell definitions and the Collatz implication have been read at the cited snapshots. Neither the full dependency closure nor the claimed formal proofs were locally built. Practical matrix runtime and stability are **OPEN**.
++
++[Details, proof, sources and scope](REPORT.md) · [Verification receipt](VERIFICATION.md)
++
++## Reproduce
++
++The Collatz and K64 verifiers use the Python standard library:
++
++```sh
++python3 -I -B collatz_probe.py
++python3 -I -B verify_k64.py
++```
++
++Run from this directory. Matrix verification requires Python 3, NumPy and SciPy. Obtain the externally published corpus (CC BY 4.0) without including it in this repository:
++
++```sh
++git clone https://github.com/aviv-stack/matmul-explicit-schemes.git corpus
++git -C corpus checkout 8fdaf94097014a4a09d933d3b27cc5d7c6c72627
++MATMUL_CORPUS="$PWD/corpus" python3 -I -B verify_matmul.py --workers 4 --output result.json
++```
++
++The source snapshot has 1,245 `r*/*.json` files. Its expected SHA-256 fingerprint is `4ed3afccd39142894770badb91f63ee2ca558412f73d68488b0e5f36901e0b28`: sort the relative POSIX paths lexicographically, and for each feed the UTF-8 path, a NUL byte, and the 32 raw bytes of its content SHA-256 into a cumulative SHA-256. Check the fingerprint before treating a reproduction as the same corpus. The verifier does not download data and emits a checkpoint before the independent checks; only the final JSON with `reference_checks_complete: true` certifies completion. A full run may take substantial CPU time and memory. `--limit 60` is only a partial sample, not a full-corpus result.
++
++For mode parity repeat with `-I -O -B` and `-I -B -W error`, using separate output names, then compare SHA-256 hashes. The output includes the complete set of per-scheme records; the committed summary contains only the frontier and compact aggregate evidence. The verifier sets its temporary directory to its own directory for worker processes.
++
++- **Exact finite verification:** [Budnitz adjacency Schur complement](budnitz/README.md): five rational examples and the Haynsworth inertia identity; unchanged Laplacian Kron semantics fail for the example.
++- **Exact and symbolic verification:** [DAZE mathematical audit](daze/README.md): implication counterexample, distinct moment laws and transforms, and catenoid curvature. Private source audit, Lean replay and operator closure are **OPEN**.
++
++Run `python3 -I -B budnitz/test_budnitz_inertia_exact.py` and `python3 -I -B daze/verify_w17d_daze_12_19.py` from this directory. The latter requires SymPy and mpmath.
+diff --git a/studies/exact-matmul-number-theory-audits/REPORT.md b/studies/exact-matmul-number-theory-audits/REPORT.md
+new file mode 100644
+index 0000000..b17dee4
+--- /dev/null
++++ b/studies/exact-matmul-number-theory-audits/REPORT.md
+@@ -0,0 +1,41 @@
++# Exact checks and boundaries
++
++## Matrix multiplication
++
++The inputs are [aviv-stack/matmul-explicit-schemes](https://github.com/aviv-stack/matmul-explicit-schemes) at commit `8fdaf94097014a4a09d933d3b27cc5d7c6c72627`, CC BY 4.0. The verifier checks each multiplication tensor contraction with scaled integers. It bounds intermediate operations before using SciPy sparse int64 and falls back to unbounded Python integers if necessary. It performs independent Fraction contractions on 25 selected Pareto-layer candidates and verifies that 60 coefficient corruptions are rejected by both paths. These checks establish identities for the recorded corpus, under ordinary software and hardware trust.
++
++The recorded full sweep passed 1,245/1,245, with zero failures or skips: 158 pure integer, 646 noninteger dyadic, 441 non-dyadic. The smallest observed G/(mnp) is 803/20 = 40.15; the best effective exponent, a floating-point ranking, is 2.795563039594824, tied by two 2,328-product schemes. Of 328 eligible schemes, 29 are nondominated. Eligibility requires integer or dyadic coefficients, maximum coefficient magnitude at most 4, and a defined addition ratio. The exact objectives maximize product reduction and minimize both G/(mnp) and additions divided by mp(n−1); equal vectors remain nondominated. These are arithmetic proxies, not speed or numerical-stability results.
++
++### Universal entrywise L1 bound
++
++Let the exact multiplication tensor be `T = sum_r u_r ⊗ v_r ⊗ w_r` and define `G = sum_r ||u_r||_1 ||v_r||_1 ||w_r||_1`. The tensor has exactly mnp unit entries, so its entrywise L1 norm is mnp. The triangle inequality and multiplicativity of entrywise L1 on outer products yield
++
++`mnp = ||T||_1 ≤ sum_r ||u_r ⊗ v_r ⊗ w_r||_1 = G`.
++
++Schoolbook multiplication attains equality. This result applies to this definition of G, not an unrelated Frobenius quantity, and says nothing by itself about measured roundoff or execution time. The corpus floor 803/20 is an empirical minimum, not the universal lower bound.
++
++## Collatz rotating cuts
++
++At [pml777/collatz-cycle-bound](https://github.com/pml777/collatz-cycle-bound/tree/7dfd90ae7c7b3bc4edf8199f19466fdd67497181), the source defines `T(x) = x/2` for even x and `(3x+1)/2` for odd x. The cited `jump_law` is an implication in the source, and `cycle_bounds` assumes a `Grid`, a determinant identity, a permanent floor, a loop, and a strict high-slope condition. The row-2 numeral theorem checks a determinant; it does not provide a Grid witness. The pinned Mathlib dependency was unavailable during the source audit and no Lean replay or axiom output was obtained.
++
++The rational series probe checks upper/lower bounds for log 2 and log 3 using finite atanh series and geometric tail bounds. With continued-fraction n=0 denoting the integer part, row 2 is the n=25, m=2/7 intermediate `(t,k)=(2605281674813,1643749725074)`; the next m=3/7 intermediate is `(3798934114911,2396860564955)`. They are formed using lower neighbor `(1193652440098,753110839881)` and have determinant one with it. A candidate slope alone is not a grid certificate. The claimed row-2 bound additionally depends on the external verification below 2^71, the finite row-2 sweep, and the stated theorem hypotheses; none was independently rerun here. A changed floor does not itself select row 2 or prove convergence.
++
++## GRH source-level audit
++
++The snapshot is the migrated tree in [binary-goldbach-chowla at ed8973cd](https://github.com/Goldbach-Proofs/binary-goldbach-chowla/tree/ed8973cdab5372e520a9be0f301d96791eddc615/Migrated/lsernau/grh-lean/grh_show_term), attributed upstream to [lsernau/grh-lean](https://github.com/lsernau/grh-lean). The inspected `New.grh` has the source type `DirichletLNonvanishingRightOfHalf`, with the explicitly excluded principal-character and s=1 pair. This source-type inspection does not certify its proof or all versions of GRH.
++
++`New.Floors.IsCutBessel` combines a cut pair, real-place size hypotheses and scalar-commutant condition. `New.Floors.Size.GaugesDifferLe.of_succ` compares quotient gauges through a recursive lift and changes a size exponent from t to t+4c+12. These are distinct local operators in a much larger dependency chain; shell estimates alone do not establish the final prime remainder inequality. The source files `Statements.lean`, `OneSidedBound.lean`, `RealShells.lean`, and `TwoGauges.lean` have respective SHA-256 values `9015fcfccb1424cf8f6993667b29009212a47cdf32fba7bd9043dcf24878ac97`, `c43ca9bf9fbec0ba24fa791fca67459bf9e533847cebd1970a7e3a05a304971f`, `33d781b3fd81d2475fc705a360dae1f0fc7f46a6a82d50529d44c6f6709649b4`, and `76bf7c1816b7d7b09cc2bc8dfb85a68451859f811fc2ef891c9dd6da992645fd`. Full Lean build, closure review and axiom verification remain **OPEN**.
++
++## K64
++
++The starter matching comes from Yuu, [A Cyclic Perfect One-Factorization of K₆₄](https://doi.org/10.5281/zenodo.25445161), CC BY 4.0; it is transcribed from `PerfectOneFactorization.lean`, SHA-256 `a4733e0d0ca930dda01cab96c24003825240aa69510b035b4fcc420cc3b3ceaf`. The independent checker validates the involution, rotates it through 63 shifts, checks all 2,016 edges once, and traverses all 1,953 pairs of matchings. Lean compilation and the paper's other structural claims were not independently verified.
++
++## Evidence peel
++
++| Question | Comparison or intervention | Scoped conclusion |
++|---|---|---|
++| Are exact identities robust to changed input? | Fraction contraction and 60 corrupted coefficients | Selected references agree; tested corruptions rejected. |
++| Can this G beat schoolbook? | Compare with L1 norm of the target tensor | No; the triangle inequality is universal for this definition. |
++| Does the row-2 determinant instantiate Grid? | Compare the numeral equality with the full high/low fields | No; full numerical hypotheses remain external. |
++| Do inspected Bessel shells alone prove the stated GRH result? | Trace their types against the final reduction | No such inference is established; full replay remains open. |
++| Do matching pairs form Hamiltonian cycles? | Exhaustively traverse all 1,953 pairs | Yes for this published starter, under the verifier's execution model. |
+diff --git a/studies/exact-matmul-number-theory-audits/VERIFICATION.md b/studies/exact-matmul-number-theory-audits/VERIFICATION.md
+new file mode 100644
+index 0000000..6b78c91
+--- /dev/null
++++ b/studies/exact-matmul-number-theory-audits/VERIFICATION.md
+@@ -0,0 +1,31 @@
++# Verification receipt
++
++All three modes are `-I -B`, `-I -O -B`, and `-I -B -W error`. Output hashes below are SHA-256 and refer to raw output bytes. Collatz and K64 were run with Python 3.14.8. The matrix verifier used Python 3.12.16, NumPy 2.5.5, SciPy 1.18.1, and four workers per mode. The upstream snapshot's 1,245 files matched the fingerprint in the README.
++
++| Check | Output SHA-256 (all three modes) | Result |
++|---|---|---|
++| Collatz rational probe | `63a4d4d745f0bbd57238a052e631f5ffd4d2cda2bdec0ef63fffbebfeed56ae4` | 3/3 identical; [output](collatz_result.json) |
++| K64 finite checker | `279e9dbba2b110794f426f7c49eb93ff5849efd11354455400e4e1092e25379c` | 3/3 identical; 63 matchings, 2,016 edges, 1,953 cycles |
++
++The original retained matrix output files from three modes have the same SHA-256 `4f5d8e2c2292b1635cd8d069f9e34d167e3cc79766bade74675f906c35a97a33`. They contain 1,245 passes, 25 independent reference passes, and 60 corruption rejections by both implementations. A separate comparison of all 328 eligible exact objective vectors reproduces the 29-member frontier. The original verifier SHA-256 was `497c17fb20857be65620ea295b196567c5d99b31e9cbc24db5747784c71fea3c`; the packaged verifier changes the corpus location to an environment variable.
++
++Packaged script SHA-256 values:
++
++- `collatz_probe.py`: `98e0cd045560519355ecf095260ccd8eb83bf677a62c0764ea06a4e805631021`
++- `verify_k64.py`: `9eadec1674713da9bb4882ecb5f91428d3a6e29a810ecb02ac905abc94a18c21`
++- `verify_matmul.py`: `213365e4d6e3f141eb1842f768ab44d6bcfb3b5cf4d99ae560537b024e015cfb`
++
++All three Python files passed syntax compilation and an AST check for bare assertions. Full Lean replay, independent verification of the Collatz floor and grid sweep, matrix runtime benchmarks, and K64 automorphism claims remain open.
++
++## Fresh standalone checks
++
++The packaged Collatz, K64, Budnitz and adapted DAZE checks were each run in the three modes above. Their respective raw-output SHA-256 values were identical across modes:
++
++| Check | SHA-256 |
++|---|---|
++| Collatz | `63a4d4d745f0bbd57238a052e631f5ffd4d2cda2bdec0ef63fffbebfeed56ae4` |
++| K64 | `279e9dbba2b110794f426f7c49eb93ff5849efd11354455400e4e1092e25379c` |
++| Budnitz | `5047b974bb8f63c6adab0639a3234326be7975162261e558509eded0f62fd271` |
++| DAZE | `bf4576c5ac34699f26debfa2dd5c38773db310bf6df444409b7a25cbbef9aebb` |
++
++DAZE checks use SymPy 1.14.0 and mpmath 1.3.0. The adapted verifier does not perform the original private-source or numerical audits. Matrix corpus verification is prior recorded evidence; the full sweep was not rerun for this packaging. Lean replay and independent external-corpus reproduction remain **OPEN**.
+diff --git a/studies/exact-matmul-number-theory-audits/budnitz/README.md b/studies/exact-matmul-number-theory-audits/budnitz/README.md
+new file mode 100644
+index 0000000..bb66f6f
+--- /dev/null
++++ b/studies/exact-matmul-number-theory-audits/budnitz/README.md
+@@ -0,0 +1,5 @@
++# Adjacency Schur complement: five exact examples
++
++For the graph family in [Budnitz, Reduced Graphs Attaining Inertia Equality](https://jacobbudnitz.com/mathematics/reduced-graphs-attaining-inertia-equality/), use adjacency block `M=[[J-I,C],[Cᵀ,J+I-CᵀC-A(D)]]`. When `k≥6`, the point block has inverse `J/(k-1)-I` and inertia `(1,0,k-1)` in positive/zero/negative order. Its Schur complement is `S=I-A(D)+(k-5)J/(k-1)`. Congruence gives the Haynsworth inertia sum.
++
++The rational verifier constructs five k=6 examples, checks the Schur formula and inertia sum, and obtains `(16,0,5)`, `(16,0,5)`, `(15,1,5)`, `(15,0,5)`, `(15,0,5)`. The eliminated adjacency block is indefinite; the complement has positive off-diagonal entries and nonzero row sums in the first example, so it cannot be identified unchanged with an ordinary Laplacian Kron reduction. These examples do not prove the general classification; its combinatorial hypotheses and proof remain separate.
+diff --git a/studies/exact-matmul-number-theory-audits/budnitz/test_budnitz_inertia_exact.py b/studies/exact-matmul-number-theory-audits/budnitz/test_budnitz_inertia_exact.py
+new file mode 100644
+index 0000000..5c344c4
+--- /dev/null
++++ b/studies/exact-matmul-number-theory-audits/budnitz/test_budnitz_inertia_exact.py
+@@ -0,0 +1,69 @@
++#!/usr/bin/env python3
++"""Exact rational congruence checks of the five k=6 examples in Budnitz."""
++from fractions import Fraction as F
++from itertools import combinations
++import json
++
++
++def inertia(a):
++    a = [[F(x) for x in row] for row in a]
++    pos = neg = zero = 0
++    while a:
++        n = len(a)
++        pivot = next((i for i in range(n) if a[i][i]), None)
++        if pivot is None:
++            pair = next(((i, j) for i in range(n) for j in range(i+1, n) if a[i][j]), None)
++            if pair is None:
++                zero += n
++                break
++            i, j = pair
++            # Congruence e_i -> e_i + e_j creates a nonzero diagonal pivot.
++            for t in range(n):
++                a[i][t] += a[j][t]
++            for t in range(n):
++                a[t][i] += a[t][j]
++            pivot = i
++        a[0], a[pivot] = a[pivot], a[0]
++        for row in a:
++            row[0], row[pivot] = row[pivot], row[0]
++        d = a[0][0]
++        pos += d > 0
++        neg += d < 0
++        a = [[a[i][j] - a[i][0]*a[0][j]/d for j in range(1,n)] for i in range(1,n)]
++    return (pos,zero,neg)
++
++
++def example(omit, deleted):
++    k=6
++    pairs=[x for x in combinations(range(1,k+1),2) if x != omit]
++    n=k+len(pairs)
++    M=[[F(0) for _ in range(n)] for _ in range(n)]
++    for i,j in combinations(range(k),2): M[i][j]=M[j][i]=F(1)
++    for j, pair in enumerate(pairs):
++        for i in pair: M[i-1][k+j]=M[k+j][i-1]=F(1)
++    removed={frozenset(e) for e in deleted}
++    for i,j in combinations(range(len(pairs)),2):
++        if not set(pairs[i]) & set(pairs[j]) and frozenset((pairs[i],pairs[j])) not in removed:
++            M[k+i][k+j]=M[k+j][k+i]=F(1)
++    # (J-I)^-1 = J/(k-1)-I. Compute the actual Schur complement.
++    S=[]
++    for i in range(len(pairs)):
++        row=[]
++        for j in range(len(pairs)):
++            correction=sum(M[k+i][a]*(F(1,k-1)-(a==b))*M[b][k+j] for a in range(k) for b in range(k))
++            value=M[k+i][k+j]-correction
++            expected=F(i==j)-F(frozenset((pairs[i],pairs[j])) in removed)+F(k-5,k-1)
++            if value != expected: raise RuntimeError('Schur formula mismatch')
++            row.append(value)
++        S.append(row)
++    actual=inertia(M); schur=inertia(S); block=inertia([row[:k] for row in M[:k]])
++    if actual != tuple(x+y for x,y in zip(block,schur)): raise RuntimeError('Haynsworth mismatch')
++    # A graph Laplacian has zero row sums and nonpositive off-diagonals.
++    return {'pairs':len(pairs),'removed':len(deleted),'inertia':actual,'schur_inertia':schur,'point_inertia':block,'equality':2*actual[0]==actual[2]*(actual[2]+1),'schur_row_sum_first':str(sum(S[0])),'schur_positive_off_diagonal':any(S[i][j]>0 for i in range(len(S)) for j in range(len(S)) if i!=j)}
++
++edge1=((1,2),(3,4)); edge2=((1,3),(2,4))
++cases=[(None,[]),(None,[edge1]),(None,[edge1,edge2]),((5,6),[]),((5,6),[edge1])]
++results=[example(*x) for x in cases]
++expected=[(16,0,5),(16,0,5),(15,1,5),(15,0,5),(15,0,5)]
++if [x['inertia'] for x in results] != expected: raise RuntimeError('paper examples disagree')
++print(json.dumps({'examples':results,'haynsworth':'PASS','ordinary_laplacian_kron_unchanged':'FAIL: indefinite adjacency point block; Schur complement has positive off-diagonal and nonzero row sum'},sort_keys=True,indent=2))
+diff --git a/studies/exact-matmul-number-theory-audits/collatz_probe.py b/studies/exact-matmul-number-theory-audits/collatz_probe.py
+new file mode 100644
+index 0000000..e1d7705
+--- /dev/null
++++ b/studies/exact-matmul-number-theory-audits/collatz_probe.py
+@@ -0,0 +1,62 @@
++#!/usr/bin/env python3
++"""Certified rational log brackets and upper/intermediate convergent search."""
++from fractions import Fraction as F
++import json
++
++
++def check(condition, message):
++    if not condition:
++        raise RuntimeError(message)
++
++
++def log_bracket(z, terms=180):
++    # log((1+z)/(1-z)) = 2 sum z^(2j+1)/(2j+1); bound the tail geometrically.
++    s = sum((z ** (2*j+1) / (2*j+1) for j in range(terms)), F(0)) * 2
++    return s, s + 2*z**(2*terms+1)/((2*terms+1)*(1-z*z))
++
++
++l2, u2 = log_bracket(F(1, 3))
++l3, u3 = log_bracket(F(1, 2))
++lo, hi = l3/u2, u3/l2
++p2, p1, q2, q1 = 0, 1, 1, 0
++convergents, candidates = [], []
++for n in range(31):
++    a, b = lo.numerator//lo.denominator, hi.numerator//hi.denominator
++    check(a == b, f'log interval too wide at n={n}')
++    for m in range(1, a+1):
++        p, q = m*p1+p2, m*q1+q2
++        if q:
++            low_e, high_e = (p*l2-q*u3)/q, (p*u2-q*l3)/q
++            if low_e > 0:
++                candidates.append((p, q, n, m, a, low_e, high_e))
++            else:
++                check(high_e < 0, f'uncertain sign at {n}, {m}')
++    p, q = a*p1+p2, a*q1+q2
++    convergents.append({'n': n, 'a': a, 'p': p, 'q': q, 'side': 'upper' if p*l2-q*u3 > 0 else 'lower'})
++    p2, p1, q2, q1 = p1, p, q1, q
++    lo, hi = 1/(hi-a), 1/(lo-a)
++
++P,H=1193652440098,753110839881
++rows=[(217976794617,137528045312),(1411629234715,890638885193),(2605281674813,1643749725074)]
++check(all(q*H-h*P==1 for q,h in rows), 'determinants')
++check(rows[1]==tuple(a+b for a,b in zip(rows[0],(P,H))) and rows[2]==tuple(a+b for a,b in zip(rows[1],(P,H))), 'mediant ladder')
++
++def locate(pair):
++    found = [(n,m,a, 'convergent' if m==a else 'intermediate') for p,q,n,m,a,_,_ in candidates if (p,q)==pair]
++    check(bool(found), f'not found {pair}')
++    return found
++
++floors=[]
++for bits in (71,72,73,75,80):
++    threshold=F(1,3*2**bits)
++    valid=[]
++    for p,q,n,m,a,low_e,high_e in candidates:
++        check(not (low_e <= threshold <= high_e), f'uncertain floor {bits}, {n},{m}')
++        if high_e < threshold:
++            valid.append((q,p,n,m,a))
++    check(bool(valid), f'need more convergents for {bits}')
++    q,p,n,m,a = min(valid)
++    floors.append({'floor': f'2^{bits}', 'classical_necessary_pair_t_k': [p,q], 'n':n, 'm':m, 'a':a})
++
++out={'method':'rational atanh series with rigorous geometric tail; n=0 is integer part; no float','convergents':convergents[1:31], 'lower_neighbor_P_H':[P,H], 'lower_neighbor_location':[v for v in convergents if (v['p'],v['q'])==(P,H)], 'rows':[{'t_k':list(row),'location':locate(row)} for row in rows], 'next_mediant_after_row2':{'t_k':[rows[2][0]+P,rows[2][1]+H], 'location':locate((rows[2][0]+P,rows[2][1]+H))},'classical_scalar_floors':floors,'note':'Necessary scalar inequality only; changing verified floor or candidate does not certify Grid or cycle existence.'}
++print(json.dumps(out, indent=2, sort_keys=True))
+diff --git a/studies/exact-matmul-number-theory-audits/collatz_result.json b/studies/exact-matmul-number-theory-audits/collatz_result.json
+new file mode 100644
+index 0000000..a45d5c3
+--- /dev/null
++++ b/studies/exact-matmul-number-theory-audits/collatz_result.json
+@@ -0,0 +1,339 @@
++{
++  "classical_scalar_floors": [
++    {
++      "a": 2,
++      "classical_necessary_pair_t_k": [
++        114208327604,
++        72057431991
++      ],
++      "floor": "2^71",
++      "m": 1,
++      "n": 23
++    },
++    {
++      "a": 2,
++      "classical_necessary_pair_t_k": [
++        217976794617,
++        137528045312
++      ],
++      "floor": "2^72",
++      "m": 2,
++      "n": 23
++    },
++    {
++      "a": 2,
++      "classical_necessary_pair_t_k": [
++        217976794617,
++        137528045312
++      ],
++      "floor": "2^73",
++      "m": 2,
++      "n": 23
++    },
++    {
++      "a": 2,
++      "classical_necessary_pair_t_k": [
++        217976794617,
++        137528045312
++      ],
++      "floor": "2^75",
++      "m": 2,
++      "n": 23
++    },
++    {
++      "a": 7,
++      "classical_necessary_pair_t_k": [
++        3798934114911,
++        2396860564955
++      ],
++      "floor": "2^80",
++      "m": 3,
++      "n": 25
++    }
++  ],
++  "convergents": [
++    {
++      "a": 1,
++      "n": 1,
++      "p": 2,
++      "q": 1,
++      "side": "upper"
++    },
++    {
++      "a": 1,
++      "n": 2,
++      "p": 3,
++      "q": 2,
++      "side": "lower"
++    },
++    {
++      "a": 2,
++      "n": 3,
++      "p": 8,
++      "q": 5,
++      "side": "upper"
++    },
++    {
++      "a": 2,
++      "n": 4,
++      "p": 19,
++      "q": 12,
++      "side": "lower"
++    },
++    {
++      "a": 3,
++      "n": 5,
++      "p": 65,
++      "q": 41,
++      "side": "upper"
++    },
++    {
++      "a": 1,
++      "n": 6,
++      "p": 84,
++      "q": 53,
++      "side": "lower"
++    },
++    {
++      "a": 5,
++      "n": 7,
++      "p": 485,
++      "q": 306,
++      "side": "upper"
++    },
++    {
++      "a": 2,
++      "n": 8,
++      "p": 1054,
++      "q": 665,
++      "side": "lower"
++    },
++    {
++      "a": 23,
++      "n": 9,
++      "p": 24727,
++      "q": 15601,
++      "side": "upper"
++    },
++    {
++      "a": 2,
++      "n": 10,
++      "p": 50508,
++      "q": 31867,
++      "side": "lower"
++    },
++    {
++      "a": 2,
++      "n": 11,
++      "p": 125743,
++      "q": 79335,
++      "side": "upper"
++    },
++    {
++      "a": 1,
++      "n": 12,
++      "p": 176251,
++      "q": 111202,
++      "side": "lower"
++    },
++    {
++      "a": 1,
++      "n": 13,
++      "p": 301994,
++      "q": 190537,
++      "side": "upper"
++    },
++    {
++      "a": 55,
++      "n": 14,
++      "p": 16785921,
++      "q": 10590737,
++      "side": "lower"
++    },
++    {
++      "a": 1,
++      "n": 15,
++      "p": 17087915,
++      "q": 10781274,
++      "side": "upper"
++    },
++    {
++      "a": 4,
++      "n": 16,
++      "p": 85137581,
++      "q": 53715833,
++      "side": "lower"
++    },
++    {
++      "a": 3,
++      "n": 17,
++      "p": 272500658,
++      "q": 171928773,
++      "side": "upper"
++    },
++    {
++      "a": 1,
++      "n": 18,
++      "p": 357638239,
++      "q": 225644606,
++      "side": "lower"
++    },
++    {
++      "a": 1,
++      "n": 19,
++      "p": 630138897,
++      "q": 397573379,
++      "side": "upper"
++    },
++    {
++      "a": 15,
++      "n": 20,
++      "p": 9809721694,
++      "q": 6189245291,
++      "side": "lower"
++    },
++    {
++      "a": 1,
++      "n": 21,
++      "p": 10439860591,
++      "q": 6586818670,
++      "side": "upper"
++    },
++    {
++      "a": 9,
++      "n": 22,
++      "p": 103768467013,
++      "q": 65470613321,
++      "side": "lower"
++    },
++    {
++      "a": 2,
++      "n": 23,
++      "p": 217976794617,
++      "q": 137528045312,
++      "side": "upper"
++    },
++    {
++      "a": 5,
++      "n": 24,
++      "p": 1193652440098,
++      "q": 753110839881,
++      "side": "lower"
++    },
++    {
++      "a": 7,
++      "n": 25,
++      "p": 8573543875303,
++      "q": 5409303924479,
++      "side": "upper"
++    },
++    {
++      "a": 1,
++      "n": 26,
++      "p": 9767196315401,
++      "q": 6162414764360,
++      "side": "lower"
++    },
++    {
++      "a": 1,
++      "n": 27,
++      "p": 18340740190704,
++      "q": 11571718688839,
++      "side": "upper"
++    },
++    {
++      "a": 4,
++      "n": 28,
++      "p": 83130157078217,
++      "q": 52449289519716,
++      "side": "lower"
++    },
++    {
++      "a": 8,
++      "n": 29,
++      "p": 683381996816440,
++      "q": 431166034846567,
++      "side": "upper"
++    },
++    {
++      "a": 1,
++      "n": 30,
++      "p": 766512153894657,
++      "q": 483615324366283,
++      "side": "lower"
++    }
++  ],
++  "lower_neighbor_P_H": [
++    1193652440098,
++    753110839881
++  ],
++  "lower_neighbor_location": [
++    {
++      "a": 5,
++      "n": 24,
++      "p": 1193652440098,
++      "q": 753110839881,
++      "side": "lower"
++    }
++  ],
++  "method": "rational atanh series with rigorous geometric tail; n=0 is integer part; no float",
++  "next_mediant_after_row2": {
++    "location": [
++      [
++        25,
++        3,
++        7,
++        "intermediate"
++      ]
++    ],
++    "t_k": [
++      3798934114911,
++      2396860564955
++    ]
++  },
++  "note": "Necessary scalar inequality only; changing verified floor or candidate does not certify Grid or cycle existence.",
++  "rows": [
++    {
++      "location": [
++        [
++          23,
++          2,
++          2,
++          "convergent"
++        ]
++      ],
++      "t_k": [
++        217976794617,
++        137528045312
++      ]
++    },
++    {
++      "location": [
++        [
++          25,
++          1,
++          7,
++          "intermediate"
++        ]
++      ],
++      "t_k": [
++        1411629234715,
++        890638885193
++      ]
++    },
++    {
++      "location": [
++        [
++          25,
++          2,
++          7,
++          "intermediate"
++        ]
++      ],
++      "t_k": [
++        2605281674813,
++        1643749725074
++      ]
++    }
++  ]
++}
+diff --git a/studies/exact-matmul-number-theory-audits/daze/README.md b/studies/exact-matmul-number-theory-audits/daze/README.md
+new file mode 100644
+index 0000000..37ba0a9
+--- /dev/null
++++ b/studies/exact-matmul-number-theory-audits/daze/README.md
+@@ -0,0 +1,9 @@
++# DAZE: mathematical audit
++
++**Exact/symbolic checks.** For `Z = true`, `K = false`, `L = false`, the implication `K ⇒ L` holds but `Z ⇒ L` fails. A separate bridge `Z ⇒ K` is needed; a one-way kernel statement alone does not establish it. The verifier enumerates the truth table.
++
++For an arcsine-distributed variable on [0,1], the nth moment is `binom(2n,n)/4^n`; for the square of a uniform [0,1] variable it is `1/(2n+1)`. Their first nontrivial moments are 1/2 and 1/3. Their respective Laplace transforms are `exp(-t/2) I_0(t/2)` and `sqrt(pi) erf(sqrt(t))/(2 sqrt(t))`, with continuous values 1 at t=0. The verifier checks the exact moment recurrences through n=128 and symbolic transform identities. These are distinct distributions.
++
++For `a>0`, the catenoid parametrized by `(sqrt(r²+a²) cos h, sqrt(r²+a²) sin h, a asinh(r/a))` has metric `dr²+(r²+a²)dh²`. With `G=sqrt(r²+a²)`, direct fundamental-form calculation and `-G''/G` both give Gaussian curvature `-a²/(r²+a²)²`. The script also checks the associated radial conjugation and compares angular conventions.
++
++**OPEN:** source archive and private materials are excluded; their contents are not independently replayed here. Full Lean replay, operator domain and closure, and any claimed proof of RH remain open. Finite and symbolic checks do not establish those claims. This adapted verifier omits the original private-source and numerical audits; it requires SymPy and mpmath.
+diff --git a/studies/exact-matmul-number-theory-audits/daze/verify_w17d_daze_12_19.py b/studies/exact-matmul-number-theory-audits/daze/verify_w17d_daze_12_19.py
+new file mode 100644
+index 0000000..bdc9016
+--- /dev/null
++++ b/studies/exact-matmul-number-theory-audits/daze/verify_w17d_daze_12_19.py
+@@ -0,0 +1,273 @@
++#!/usr/bin/env python3
++"""W17-D. Standalone exact and symbolic checks, adapted from the source audit.
++
++Stdout is a JSON record. Requires SymPy and mpmath.
++No network, GPU, randomness, extraction, or proof-status inference from source strings.
++"""
++import ast
++from collections import Counter
++from fractions import Fraction as F
++from itertools import product
++import json
++from math import comb, gcd
++from pathlib import Path
++
++import mpmath as mp
++import sympy as sp
++
++
++HERE = Path(__file__).resolve().parent
++mp.mp.dps = 90
++TOL = mp.mpf("1e-60")
++counts = Counter()
++symbolic_names = []
++errors = {}
++data = {}
++half = sp.S.Half
++
++
++def check(category, condition, detail):
++    if not condition:
++        raise ArithmeticError(f"{category}: {detail}")
++    counts[category] += 1
++
++
++def zero(name, expr):
++    residual = sp.simplify(expr)
++    check("symbolic", residual == 0, (name, residual))
++    symbolic_names.append(name)
++
++
++def near(name, left, right):
++    err = abs(left - right)
++    check("numerical", mp.isfinite(err) and err < TOL, (name, mp.nstr(err, 10)))
++    errors[name] = max(errors.get(name, 0), err)
++
++
++def exact_moments():
++    rows = []
++    p = b = w = F(1)
++    fib, nxt = 1, 1
++    for n in range(129):
++        if n:
++            p *= F(2*n-1, 2*n)             # Wallis integral recurrence
++            b *= F(2*n, 2*n+1)             # moment of Beta(1, 1/2)
++            w *= F(4*n*n, 4*n*n-1)
++        m = F(1, 2*n+1)
++        central = comb(2*n, n)
++        check("rational", sum(comb(n, k)**2 for k in range(n+1)) == central, n)
++        check("rational", sum(comb(n-k, k) for k in range(n//2+1)) == fib, n)
++        fib, nxt = nxt, fib + nxt
++        check("rational", p == F(central, 4**n), n)
++        check("rational", p*b == m == w*p*p and (n == 0 or p > m), n)
++        if n <= 12:
++            # Integral of (1-u^2)^n from its finite polynomial.
++            check("rational", b == sum(F((-1)**k * comb(n, k), 2*k+1)
++                                       for k in range(n+1)), n)
++            rows.append(dict(n=n, arc=str(p), square=str(m), gap=str(p-m),
++                             independent_multiplier=str(b), wallis=str(w)))
++    check("rational", rows[1]["gap"] == "1/6" and rows[2]["gap"] == "7/40", rows[:3])
++    sphere = {}
++    for d in (2, 3, 4, 16, 256):
++        mean = F(1, d)
++        var = F(3, d*(d+2)) - mean**2
++        check("rational", var == F(2*(d-1), d*d*(d+2)), d)
++        sphere[d] = [str(mean), str(var)]
++    data["moments"] = dict(checked_n=[0, 128], sample=rows, sphere_mean_variance=sphere)
++    n = sp.symbols("n", integer=True, positive=True)
++    t, u, v = sp.symbols("t u v", positive=True)
++    pn = sp.gamma(n+half)/(sp.sqrt(sp.pi)*sp.gamma(n+1))
++    zero("arc moment gamma/binomial", pn-sp.binomial(2*n, n)/4**n)
++    zero("uniform square moment", sp.integrate(u**(2*n), (u, 0, 1))-1/(2*n+1))
++    zero("sqrt(n)*p limit", sp.limit(sp.sqrt(n)*pn, n, sp.oo)-1/sp.sqrt(sp.pi))
++    zero("sqrt(n)*m/p limit", sp.limit(sp.sqrt(n)/((2*n+1)*pn), n, sp.oo)-sp.sqrt(sp.pi)/2)
++    erf = sp.sqrt(sp.pi)*sp.erf(sp.sqrt(t))/(2*sp.sqrt(t))
++    bessel = sp.exp(-t/2)*sp.besseli(0, t/2)
++    zero("nu direct integral", sp.integrate(sp.exp(-t*v)/(2*sp.sqrt(v)), (v, 0, 1))-erf)
++    zero("nu after substitution", sp.integrate(sp.exp(-t*u**2), (u, 0, 1))-erf)
++    zero("arcsine beta exponential series", sp.hyperexpand(sp.hyper([half], [1], -t))-bessel)
++    zero("removable erf value", sp.limit(erf, t, 0, dir="+")-1)
++    zero("Bessel normalization", bessel.subs(t, 0)-1)
++    zero("difference of slopes", sp.series(erf-bessel, t, 0, 3).coeff(t, 1)-sp.Rational(1, 6))
++    zero("Gamma half", sp.gamma(half)-sp.sqrt(sp.pi))
++    zero("Gaussian scaling", sp.integrate(sp.exp(-t*u**2), (u, 0, sp.oo))-sp.sqrt(sp.pi/t)/2)
++    zero("unit disk area", sp.integrate(2*sp.pi*u, (u, 0, 1))-sp.pi)
++    zero("area inversion", sp.sqrt(sp.pi*u**2)/sp.sqrt(sp.pi)-u)
++    zero("polar separability", sp.exp(-sp.pi*(u*u+v*v))-sp.exp(-sp.pi*u*u)*sp.exp(-sp.pi*v*v))
++    zero("theta Mellin poles", 1/(t-1)-1/t+1/t+1/(1-t))
++    zero("Mellin substitution", (u**2)**(t/2-1)*2*u-2*u**(t-1))
++    zero("theta inverted exponent", (1/u)**(t/2-1)*sp.sqrt(u)/u**2-u**((1-t)/2-1))
++    zero("duplication at integer n", sp.gamma(n)-2**(n-1)*sp.gamma(n/2)*sp.gamma((n+1)/2)/sp.sqrt(sp.pi))
++    zero("walk span two heat scaling", 2/sp.sqrt(4*sp.pi*t)-1/sp.sqrt(sp.pi*t))
++    zero("periodic heat time", 4*sp.pi**2*n**2*(t/(4*sp.pi))-sp.pi*n**2*t)
++    zero("PDF half-density", sp.exp(t)*sp.exp(-2*t)*(u*sp.exp(-2*t))**(-half)-u**(-half))
++    zero("PDF generator on a power", sp.I*(half*u**(-t/2)+2*u*sp.diff(u**(-t/2), u))
++         + sp.I*(t-half)*u**(-t/2))
++
++
++def geometry():
++    a, L, eps = sp.symbols("a L epsilon", positive=True)
++    r, h, m, y, r0 = sp.symbols("r h m y r0", real=True)
++    D = r**2+a**2
++    G = sp.sqrt(D)
++    K = -a**2/D**2
++    for label, X in [
++        ("helicoid", sp.Matrix([r*sp.cos(h), r*sp.sin(h), a*h])),
++        ("catenoid", sp.Matrix([G*sp.cos(h), G*sp.sin(h), a*sp.asinh(r/a)]))]:
++        Xr, Xh = X.diff(r), X.diff(h)
++        zero(label+" rr", Xr.dot(Xr)-1)
++        zero(label+" hh", Xh.dot(Xh)-D)
++        zero(label+" rh", Xr.dot(Xh))
++        N = Xr.cross(Xh)/G
++        zero(label+" Gauss equation", (N.dot(Xr.diff(r))*N.dot(Xh.diff(h))
++                                       -N.dot(Xr.diff(h))**2)/D-K)
++    zero("intrinsic curvature", -G.diff(r, 2)/G-K)
++    zero("curvature at neck", K.subs({r: 0, a: sp.exp(-sp.pi)})+sp.exp(2*sp.pi))
++    zero("curvature area primitive", sp.diff(-r/G, r)-K*G)
++    u = sp.Function("u")(r)
++    factor = D**(-sp.Rational(1, 4))*sp.exp(sp.I*m*h)
++    psi = factor*u
++    Hpsi = -sp.diff(G*psi.diff(r), r)/G-psi.diff(h, 2)/D
++    V = m**2/D+(2*a**2-r**2)/(4*D**2)
++    lean = (a**2*m**2+2*a**2+m**2*r**2-r**2)/(4*D**2)
++    zero("Liouville unitarity density", G*D**(-half)-1)
++    zero("full free differential conjugation", Hpsi/factor+u.diff(r, 2)-V*u)
++    zero("independent potential", V-m**2/D-G.diff(r, 2)/(2*G)+G.diff(r)**2/(4*D))
++    zero("Lean winding convention", lean-V.subs(m, m/2))
++    zero("frequency defect", V-lean-3*m**2/(4*D))
++    zero("Lean first winding", lean.subs(m, 1)+3*K/4)
++    zero("corrected potential", lean+3*K/4-(m**2-1)/(4*D))
++    zero("flat cone at r != 0", lean.subs(a, 0)-(m**2-1)/(4*r**2))
++    zero("ordinary m=1 corrected neck", (V+3*K/4).subs({r: 0, m: 1})-3/(4*a*a))
++    zero("angle twist", sp.exp(sp.I*half*2*sp.pi)+1)
++    phi1, phi3 = (sp.cos(j*y/2)/sp.sqrt(sp.pi) for j in (1, 3))
++    zero("PDF Dirichlet eigenvalue", phi1.diff(y, 2)+phi1/4)
++    zero("PDF trace normalization", sp.integrate(phi1**2, (y, -sp.pi, sp.pi))-1)
++    zero("PDF third mode trace", sp.integrate(phi1*phi3, (y, -sp.pi, sp.pi)))
++    zero("third mode point mixing", (phi1*phi3).subs(y, 0)-1/sp.pi)
++    zero("shear mode mixing", sp.integrate(phi3*y*phi1.diff(y), (y, -sp.pi, sp.pi))
++         -sp.Rational(3, 4))
++    # theta=(r-r0)*y/G. D_r at fixed theta becomes the vector field below.
++    rho = r-r0
++    scale = rho/G
++    alpha = 1/rho-r/D
++    zero("aperture", G*scale*2*sp.pi-2*sp.pi*rho)
++    zero("log-shear", scale.diff(r)/scale-alpha)
++    zero("shear derivative", alpha.diff(r)+rho**-2-(r**2-a**2)/D**2)
++    f = sp.Function("f")(r, y)
++
++    def horizontal(g):
++        return g.diff(r)-alpha*y*g.diff(y)
++
++    jet = (-f.diff(r, 2)+2*alpha*y*f.diff(r, y)-(alpha**2*y**2+rho**-2)*f.diff(y, 2)
++           -r/D*f.diff(r)+(alpha.diff(r)-alpha**2+r/D*alpha)*y*f.diff(y))
++    zero("rectified full jet", -horizontal(horizontal(f))-r/D*horizontal(f)
++         -f.diff(y, 2)/(scale**2*D)-jet)
++    W = sp.symbols("W", positive=True)
++    zero("moving aperture jet", sp.sqrt(W)*(jet+(rho**-2-(W*rho)**-2)*f.diff(y, 2))
++         -sp.sqrt(W)*jet-(W**-2-1)*(-rho**-2)*sp.sqrt(W)*f.diff(y, 2))
++    zero("moving aperture zero", W**-2-1+(W-1)*(W+1)/W**2)
++    zero("moving energy rescale", W*rho+(W*rho)**-1-W*(rho+W**-2/rho))
++    zero("point field rescale", (sp.sqrt(W))**2/W-1)
++    # The Euclidean annulus has radii exp(-2L), exp(-L). Metric comparison is local.
++    t = sp.symbols("t", positive=True)
++    w = sp.log(sp.exp(-L)/t)/L
++    zero("capacity energy", sp.integrate(2*sp.pi*t*w.diff(t)**2,
++                                          (t, sp.exp(-2*L), sp.exp(-L)))-2*sp.pi/L)
++    zero("capacity inner value", w.subs(t, sp.exp(-2*L))-1)
++    zero("capacity outer value", w.subs(t, sp.exp(-L)))
++    zero("capacity tends to zero", sp.limit(2*sp.pi/L+sp.pi*sp.exp(-2*L), L, sp.oo))
++    zero("unit Green flux", -2*sp.pi*t*sp.diff(-sp.log(t)/(2*sp.pi), t)-1)
++    # In 1D use 2||u|| ||u'|| and Young's inequality.
++    X, Y = sp.symbols("X Y", nonnegative=True)
++    zero("trace Young gap", eps*X**2+Y**2/eps-2*X*Y-(eps*X-Y)**2/eps)
++    zero("mode mixing at theta0=-pi/2", sp.exp(sp.I*(-sp.pi/2))/(2*sp.pi*G)+sp.I/(2*sp.pi*G))
++    data["geometry"] = dict(K=str(K), potential=str(V), lean=str(lean),
++                            pitch=mp.nstr(mp.exp(-mp.pi), 30),
++                            neck_K=mp.nstr(-mp.exp(2*mp.pi), 30))
++
++
++def arithmetic_and_logic():
++    x, y, r, k, u = sp.symbols("x y r k u", real=True)
++    z = x+sp.I*y
++    zero("Julia signed defect", (1-r*x)**2+(r*y)**2-(x-r)**2-y*y
++         -(1-r*r)*(1-x*x-y*y))
++    zero("Julia extremum", (x+r)**2*(1-2*r*x*u+r*r*x*x)
++         -(1+r*x)**2*(x*x-2*r*x*u+r*r)-2*r*x*(1+u)*(1-r*r)*(1-x*x))
++    zero("contact imaginary part", sp.im(sp.I*k*(z+1)/(z-1))
++         -k*(x*x+y*y-1)/((x-1)**2+y*y))
++    zero("on-line return phase norm", (2*r)**2+(1-r*r)**2-(1+r*r)**2)
++    zero("two traces inverse", (z-r)/(1-r*z)*(1/z-r)/(1-r/z)-1)
++    zero("right versus line", (z-r)/(1-r*z)-z-r*(z*z-1)/(1-r*z))
++    zero("jump at z=-i", (-sp.I-r)/(1+r*sp.I)+sp.I+2*r/(1+r*sp.I))
++    zero("Euler ratio", 1+r*z*(1-r*r)/(1-r*z)-(1-r*r*r*z)/(1-r*z))
++    zero("log Euler derivative", sp.diff(-sp.log(1-x), x)-1/(1-x))
++    zero("totient local series", 1+(1-r*r)*x/(1-x)-(1-r*r*x)/(1-x))
++    zero("centered eigenvalue imag", sp.im(-sp.I*(z-half))+(x-half))
++    zero("power exponent occupation", -(z-half)-sp.Rational(3, 2)+z+1)
++    zero("adjacent completion factor", sp.pi**(-x/2)/sp.pi**(-(x+1)/2)-sp.sqrt(sp.pi))
++    zero("projector determinant", (sp.eye(2)+(x-1)*sp.ones(2)/2).det()-x)
++    zero("one-dimensional double zero", sp.diag(x**2, 1).det()-x**2)
++    zero("product local log linear term", sp.diff(sp.log(1-r*r*x)-sp.log(1-x), x).subs(x, 0)
++         -(1-r*r))
++    t, b = sp.symbols("t b", positive=True)
++    w = b-sp.I*y
++    zero("PNT leading primitive derivative", sp.diff(sp.exp(w*t)/(w*t), t)
++         -sp.exp(w*t)/t+sp.exp(w*t)/(w*t*t))
++    zero("dimension d reflected exponent", (1/t)**(x/2-1)*t**(b/2)/t**2-t**((b-x)/2-1))
++    zero("weighted dilation exponent", sp.exp(2*b*t)*sp.exp(-2*t)*
++         sp.exp(-2*(b-1)*t)-1)
++    A, B, C, E = sp.symbols("A B C E", nonzero=True)
++    zero("two Schur faces", A*(E-C*B/A)-E*(A-B*C/E))
++    zero("inlet inverse", (sp.Matrix([[A, B], [C, E]]).inv()[0, 0])*(A-B*C/E)-1)
++    zero("omitted Schur term", A*(x*x*A+2*x*y*B+y*y*C)-(x*A+y*B)**2-y*y*(A*C-B*B))
++    zero("Lagrange projection", (x*x+y*y)*(r*r+k*k)-(x*r+y*k)**2-(x*k-y*r)**2)
++    zero("projection leaves a row", (sp.Matrix([[0, 1], [1, 0]])*sp.Matrix([1, 0])
++                                     -sp.Matrix([0, 1])).norm())
++    for n in range(1, 257):
++        phi = sum(gcd(n, j) == 1 for j in range(1, n+1))
++        check("rational", phi == sp.totient(n), n)
++        check("rational", F(phi, n) == sum(F(int(sp.mobius(d)), d)
++                                           for d in sp.divisors(n)), n)
++    # Exact prefix values at s=2. No asymptotic inference from these finite values.
++    prefix = F(1)
++    raw_mass = F()
++    for p in list(map(int, sp.primerange(2, 102))):
++        cp2 = (1-F(1, p))*prefix**2/(1-F(1, p**2))**2
++        check("rational", cp2 >= F(1, 2), p)
++        raw_mass += cp2
++        prefix *= (1-F(1, p**3))/(1-F(1, p**2))
++    data["prefix_s2_mass_through_101"] = str(raw_mass)
++    controls = []
++    for Z, K, line in product((False, True), repeat=3):
++        confined, produced = (not K or line), (not Z or K)
++        check("logic", not (confined and produced and Z and not line), (Z, K, line))
++        if confined and Z and not line:
++            controls.append([Z, K, line])
++    check("logic", controls == [[True, False, False]], controls)
++    data["Z_K_line_countervaluation"] = controls
++    for line, pairs in product(range(13), repeat=2):
++        for sound in range(line+1):
++            total = line + 2*pairs
++            check("count", total-sound == 2*pairs+(line-sound)
++                  and (total-sound > 1 or pairs == 0), (line, pairs, sound))
++    zero("off-line pair on line", (sp.I*x-y)*(sp.I*x+y)+x*x+y*y)
++    check("logic", 2*1+0-0 == 2, "sharp shortfall")
++
++
++def main():
++    tree = ast.parse(Path(__file__).read_text())
++    bare = sum(isinstance(item, ast.Assert) for item in ast.walk(tree))
++    check("integrity", bare == 0, bare)
++    exact_moments()
++    geometry()
++    arithmetic_and_logic()
++    data.update(bare_asserts=bare, counts=dict(counts), symbolic_checks=symbolic_names,
++                status="PASS for enumerated tests only",
++                scope="No infinite operator, RH, Lean build or missing-edition validation.",
++                versions={"mpmath": mp.__version__, "sympy": sp.__version__})
++    print(json.dumps(data, indent=2, sort_keys=True, allow_nan=False))
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/studies/exact-matmul-number-theory-audits/matmul_summary.json b/studies/exact-matmul-number-theory-audits/matmul_summary.json
+new file mode 100644
+index 0000000..3e33a82
+--- /dev/null
++++ b/studies/exact-matmul-number-theory-audits/matmul_summary.json
+@@ -0,0 +1,878 @@
++{
++  "complete": true,
++  "corpus_fingerprint_sha256": "4ed3afccd39142894770badb91f63ee2ca558412f73d68488b0e5f36901e0b28",
++  "corrupted_rejected_by_both": [
++    "r09/orly_2026-2x8x8_m99.json",
++    "r09/orly_2026-2x7x9_m98.json",
++    "r10/orly_2026-2x6x9_m85.json",
++    "r09/orly_2026-2x9x9_m125.json",
++    "r09/orly_2026-2x7x10_m109.json",
++    "r09/orly_2026-2x8x10_m124.json",
++    "r10/orly_2026-2x8x11_m137.json",
++    "r09/orly_2026-2x10x10_m154.json",
++    "r09/orly_2026-2x7x11_m120.json",
++    "r09/orly_2026-2x9x11_m153.json",
++    "r10/orly_2026-2x10x12_m184.json",
++    "r09/orly_2026-2x11x11_m186.json",
++    "r10/orly_2026-2x11x11_m185.json",
++    "r10/orly_2026-2x7x12_m130.json",
++    "r09/orly_2026-2x8x12_m149.json",
++    "r10/orly_2026-2x10x13_m200.json",
++    "r10/orly_2026-2x10x11_m170.json",
++    "r10/orly_2026-2x8x12_m148.json",
++    "r09/orly_2026-2x9x12_m167.json",
++    "r10/orly_2026-2x9x12_m166.json",
++    "r10/orly_2026-2x10x14_m215.json",
++    "r09/orly_2026-2x12x12_m220.json",
++    "r09/orly_2026-2x11x12_m203.json",
++    "r10/orly_2026-2x7x13_m141.json",
++    "r10/orly_2026-4x7x9_m185.json",
++    "r09/orly_2026-2x13x13_m258.json",
++    "r10/orly_2026-2x9x13_m180.json",
++    "r09/orly_2026-2x12x13_m240.json",
++    "r10/orly_2026-2x11x12_m202.json",
++    "r09/orly_2026-2x11x13_m220.json",
++    "r10/orly_2026-2x8x13_m161.json",
++    "r09/orly_2026-2x14x14_m299.json",
++    "r10/orly_2026-2x7x15_m163.json",
++    "r10/orly_2026-7x7x7_m246.json",
++    "r10/orly_2026-2x8x14_m173.json",
++    "r10/orly_2026-2x12x15_m276.json",
++    "r09/orly_2026-2x12x14_m258.json",
++    "r10/orly_2026-2x9x14_m194.json",
++    "r09/orly_2026-2x15x15_m343.json",
++    "r10/orly_2026-2x11x13_m219.json",
++    "r09/orly_2026-2x10x15_m231.json",
++    "r09/orly_2026-2x13x14_m278.json",
++    "r10/orly_2026-2x8x15_m186.json",
++    "r09/orly_2026-2x13x16_m318.json",
++    "r09/orly_2026-2x11x15_m253.json",
++    "r10/orly_2026-2x15x15_m342.json",
++    "r09/orly_2026-2x10x16_m246.json",
++    "r10/orly_2026-2x16x16_m389.json",
++    "r09/orly_2026-2x16x16_m390.json",
++    "r09/orly_2026-2x12x16_m294.json",
++    "r10/orly_2026-7x7x8_m274.json",
++    "r09/orly_2026-2x11x16_m270.json",
++    "r09/orly_2026-2x14x17_m364.json",
++    "r09/orly_2026-2x14x15_m321.json",
++    "r09/orly_2026-2x15x18_m411.json",
++    "r10/orly_2026-2x17x17_m439.json",
++    "r10/orly_2026-2x9x15_m208.json",
++    "r10/orly_2026-2x7x18_m195.json",
++    "r09/orly_2026-2x17x17_m440.json",
++    "r09/orly_2026-2x10x17_m262.json"
++  ],
++  "counts": {
++    "fail": 0,
++    "pass": 1245,
++    "skip": 0
++  },
++  "original_output_sha256": "4f5d8e2c2292b1635cd8d069f9e34d167e3cc79766bade74675f906c35a97a33",
++  "pareto": [
++    {
++      "G": "5436362",
++      "G_per_mnp": "2718181/2784",
++      "addition_ratio": "11231/261",
++      "additions": 224620,
++      "denominators": [
++        1,
++        1,
++        32
++      ],
++      "file": "r10/orly_2026-12x16x29_m3180.json",
++      "max_abs_coeff": "2",
++      "max_denom": 32,
++      "nnz": 231328,
++      "omega_eff": 2.8051588566772905,
++      "product_reduction": 0.4288793103448276,
++      "rank": 3180,
++      "rationality": "pure_dyadic",
++      "schoolbook_additions": 5220,
++      "schoolbook_products": 5568,
++      "shape": [
++        12,
++        16,
++        29
++      ]
++    },
++    {
++      "G": "17952414",
++      "G_per_mnp": "2992069/912",
++      "addition_ratio": "2417/64",
++      "additions": 195777,
++      "denominators": [
++        1,
++        1,
++        4
++      ],
++      "file": "r10/orly_2026-12x19x24_m3132.json",
++      "max_abs_coeff": "2",
++      "max_denom": 4,
++      "nnz": 202329,
++      "omega_eff": 2.8055257903981667,
++      "product_reduction": 0.4276315789473685,
++      "rank": 3132,
++      "rationality": "pure_dyadic",
++      "schoolbook_additions": 5184,
++      "schoolbook_products": 5472,
++      "shape": [
++        12,
++        19,
++        24
++      ]
++    },
++    {
++      "G": "5637951",
++      "G_per_mnp": "56949/56",
++      "addition_ratio": "76169/2640",
++      "additions": 152338,
++      "denominators": [
++        1,
++        1,
++        8
++      ],
++      "file": "r10/orly_2026-12x21x22_m3192.json",
++      "max_abs_coeff": "4",
++      "max_denom": 8,
++      "nnz": 158986,
++      "omega_eff": 2.807875272362071,
++      "product_reduction": 0.4242424242424242,
++      "rank": 3192,
++      "rationality": "pure_dyadic",
++      "schoolbook_additions": 5280,
++      "schoolbook_products": 5544,
++      "shape": [
++        12,
++        21,
++        22
++      ]
++    },
++    {
++      "G": "5633831",
++      "G_per_mnp": "804833/792",
++      "addition_ratio": "24607/756",
++      "additions": 172249,
++      "denominators": [
++        1,
++        1,
++        8
++      ],
++      "file": "r10/orly_2026-9x22x28_m3192.json",
++      "max_abs_coeff": "4",
++      "max_denom": 8,
++      "nnz": 178885,
++      "omega_eff": 2.807875272362071,
++      "product_reduction": 0.4242424242424242,
++      "rank": 3192,
++      "rationality": "pure_dyadic",
++      "schoolbook_additions": 5292,
++      "schoolbook_products": 5544,
++      "shape": [
++        9,
++        22,
++        28
++      ]
++    },
++    {
++      "G": "9141272",
++      "G_per_mnp": "163237/114",
++      "addition_ratio": "92741/3024",
++      "additions": 185482,
++      "denominators": [
++        1,
++        1,
++        4
++      ],
++      "file": "r10/orly_2026-12x19x28_m3666.json",
++      "max_abs_coeff": "2",
++      "max_denom": 4,
++      "nnz": 193150,
++      "omega_eff": 2.810070009785359,
++      "product_reduction": 0.4257518796992481,
++      "rank": 3666,
++      "rationality": "pure_dyadic",
++      "schoolbook_additions": 6048,
++      "schoolbook_products": 6384,
++      "shape": [
++        12,
++        19,
++        28
++      ]
++    },
++    {
++      "G": "6153784",
++      "G_per_mnp": "769223/765",
++      "addition_ratio": "17347/714",
++      "additions": 138776,
++      "denominators": [
++        1,
++        1,
++        1
++      ],
++      "file": "r01/orly_2026-24x15x17_m3530.json",
++      "max_abs_coeff": "1",
++      "max_denom": 1,
++      "nnz": 146244,
++      "omega_eff": 2.8106740922891094,
++      "product_reduction": 0.423202614379085,
++      "rank": 3530,
++      "rationality": "pure_int",
++      "schoolbook_additions": 5712,
++      "schoolbook_products": 6120,
++      "shape": [
++        24,
++        15,
++        17
++      ]
++    },
++    {
++      "G": "5386404",
++      "G_per_mnp": "448867/580",
++      "addition_ratio": "217609/6612",
++      "additions": 217609,
++      "denominators": [
++        1,
++        1,
++        8
++      ],
++      "file": "r10/orly_2026-12x20x29_m3987.json",
++      "max_abs_coeff": "1",
++      "max_denom": 8,
++      "nnz": 225931,
++      "omega_eff": 2.811094762287599,
++      "product_reduction": 0.4271551724137931,
++      "rank": 3987,
++      "rationality": "pure_dyadic",
++      "schoolbook_additions": 6612,
++      "schoolbook_products": 6960,
++      "shape": [
++        12,
++        20,
++        29
++      ]
++    },
++    {
++      "G": "2042910",
++      "G_per_mnp": "68097/208",
++      "addition_ratio": "4297/247",
++      "additions": 103128,
++      "denominators": [
++        1,
++        1,
++        1
++      ],
++      "file": "r10/orly_2026-12x20x26_m3609.json",
++      "max_abs_coeff": "1",
++      "max_denom": 1,
++      "nnz": 110658,
++      "omega_eff": 2.8120267654943114,
++      "product_reduction": 0.42163461538461533,
++      "rank": 3609,
++      "rationality": "pure_int",
++      "schoolbook_additions": 5928,
++      "schoolbook_products": 6240,
++      "shape": [
++        12,
++        20,
++        26
++      ]
++    },
++    {
++      "G": "30962036",
++      "G_per_mnp": "7740509/2200",
++      "addition_ratio": "14767/350",
++      "additions": 354408,
++      "denominators": [
++        1,
++        1,
++        8
++      ],
++      "file": "r02/orly_2026-16x22x25_m4994.json",
++      "max_abs_coeff": "4",
++      "max_denom": 8,
++      "nnz": 364796,
++      "omega_eff": 2.8128772607835604,
++      "product_reduction": 0.4325,
++      "rank": 4994,
++      "rationality": "pure_dyadic",
++      "schoolbook_additions": 8400,
++      "schoolbook_products": 8800,
++      "shape": [
++        16,
++        22,
++        25
++      ]
++    },
++    {
++      "G": "5562100",
++      "G_per_mnp": "1390525/2052",
++      "addition_ratio": "53849/2592",
++      "additions": 161547,
++      "denominators": [
++        1,
++        1,
++        1
++      ],
++      "file": "r05/orly_2026-16x19x27_m4738.json",
++      "max_abs_coeff": "2",
++      "max_denom": 1,
++      "nnz": 171455,
++      "omega_eff": 2.817096713731151,
++      "product_reduction": 0.4227582846003899,
++      "rank": 4738,
++      "rationality": "pure_int",
++      "schoolbook_additions": 7776,
++      "schoolbook_products": 8208,
++      "shape": [
++        16,
++        19,
++        27
++      ]
++    },
++    {
++      "G": "1662032",
++      "G_per_mnp": "103877/338",
++      "addition_ratio": "22897/1300",
++      "additions": 91588,
++      "denominators": [
++        1,
++        1,
++        8
++      ],
++      "file": "r03/orly_2026-26x26x8_m3207.json",
++      "max_abs_coeff": "2",
++      "max_denom": 8,
++      "nnz": 98210,
++      "omega_eff": 2.8176248382106963,
++      "product_reduction": 0.40698964497041423,
++      "rank": 3207,
++      "rationality": "pure_dyadic",
++      "schoolbook_additions": 5200,
++      "schoolbook_products": 5408,
++      "shape": [
++        26,
++        26,
++        8
++      ]
++    },
++    {
++      "G": "1266290",
++      "G_per_mnp": "633145/2024",
++      "addition_ratio": "769/46",
++      "additions": 64596,
++      "denominators": [
++        1,
++        1,
++        1
++      ],
++      "file": "r02/orly_2026-8x22x23_m2454.json",
++      "max_abs_coeff": "2",
++      "max_denom": 1,
++      "nnz": 69688,
++      "omega_eff": 2.8192252954496406,
++      "product_reduction": 0.39377470355731226,
++      "rank": 2454,
++      "rationality": "pure_int",
++      "schoolbook_additions": 3864,
++      "schoolbook_products": 4048,
++      "shape": [
++        8,
++        22,
++        23
++      ]
++    },
++    {
++      "G": "416290",
++      "G_per_mnp": "10955/66",
++      "addition_ratio": "4150/297",
++      "additions": 33200,
++      "denominators": [
++        1,
++        1,
++        1
++      ],
++      "file": "r07/orly_2026-6x19x22_m1568.json",
++      "max_abs_coeff": "2",
++      "max_denom": 1,
++      "nnz": 36468,
++      "omega_eff": 2.81998074159033,
++      "product_reduction": 0.3748006379585327,
++      "rank": 1568,
++      "rationality": "pure_int",
++      "schoolbook_additions": 2376,
++      "schoolbook_products": 2508,
++      "shape": [
++        6,
++        19,
++        22
++      ]
++    },
++    {
++      "G": "1201710",
++      "G_per_mnp": "600855/1936",
++      "addition_ratio": "1324/77",
++      "additions": 63552,
++      "denominators": [
++        1,
++        1,
++        8
++      ],
++      "file": "r02/orly_2026-8x22x22_m2360.json",
++      "max_abs_coeff": "1",
++      "max_denom": 8,
++      "nnz": 68448,
++      "omega_eff": 2.8202113543534395,
++      "product_reduction": 0.390495867768595,
++      "rank": 2360,
++      "rationality": "pure_dyadic",
++      "schoolbook_additions": 3696,
++      "schoolbook_products": 3872,
++      "shape": [
++        8,
++        22,
++        22
++      ]
++    },
++    {
++      "G": "13388090",
++      "G_per_mnp": "6694045/5632",
++      "addition_ratio": "67641/2728",
++      "additions": 270564,
++      "denominators": [
++        1,
++        1,
++        1
++      ],
++      "file": "r10/orly_2026-11x32x32_m6478.json",
++      "max_abs_coeff": "1",
++      "max_denom": 1,
++      "nnz": 283872,
++      "omega_eff": 2.822110125793801,
++      "product_reduction": 0.42489346590909094,
++      "rank": 6478,
++      "rationality": "pure_int",
++      "schoolbook_additions": 10912,
++      "schoolbook_products": 11264,
++      "shape": [
++        11,
++        32,
++        32
++      ]
++    },
++    {
++      "G": "1245958",
++      "G_per_mnp": "88997/330",
++      "addition_ratio": "74183/4410",
++      "additions": 74183,
++      "denominators": [
++        1,
++        1,
++        1
++      ],
++      "file": "r10/orly_2026-7x22x30_m2859.json",
++      "max_abs_coeff": "2",
++      "max_denom": 1,
++      "nnz": 80111,
++      "omega_eff": 2.8293739293592193,
++      "product_reduction": 0.38116883116883116,
++      "rank": 2859,
++      "rationality": "pure_int",
++      "schoolbook_additions": 4410,
++      "schoolbook_products": 4620,
++      "shape": [
++        7,
++        22,
++        30
++      ]
++    },
++    {
++      "G": "324404",
++      "G_per_mnp": "81101/525",
++      "addition_ratio": "27719/1995",
++      "additions": 27719,
++      "denominators": [
++        1,
++        1,
++        1
++      ],
++      "file": "r02/orly_2026-5x20x21_m1386.json",
++      "max_abs_coeff": "2",
++      "max_denom": 1,
++      "nnz": 30596,
++      "omega_eff": 2.8370462196061164,
++      "product_reduction": 0.33999999999999997,
++      "rank": 1386,
++      "rationality": "pure_int",
++      "schoolbook_additions": 1995,
++      "schoolbook_products": 2100,
++      "shape": [
++        5,
++        20,
++        21
++      ]
++    },
++    {
++      "G": "101453",
++      "G_per_mnp": "101453/975",
++      "addition_ratio": "3073/225",
++      "additions": 12292,
++      "denominators": [
++        1,
++        1,
++        8
++      ],
++      "file": "r10/orly_2026-5x13x15_m671.json",
++      "max_abs_coeff": "2",
++      "max_denom": 8,
++      "nnz": 13709,
++      "omega_eff": 2.83712093182069,
++      "product_reduction": 0.31179487179487175,
++      "rank": 671,
++      "rationality": "pure_dyadic",
++      "schoolbook_additions": 900,
++      "schoolbook_products": 975,
++      "shape": [
++        5,
++        13,
++        15
++      ]
++    },
++    {
++      "G": "153242",
++      "G_per_mnp": "76621/520",
++      "addition_ratio": "3317/240",
++      "additions": 13268,
++      "denominators": [
++        1,
++        1,
++        8
++      ],
++      "file": "r10/orly_2026-5x13x16_m715.json",
++      "max_abs_coeff": "2",
++      "max_denom": 8,
++      "nnz": 14778,
++      "omega_eff": 2.8381914160065054,
++      "product_reduction": 0.3125,
++      "rank": 715,
++      "rationality": "pure_dyadic",
++      "schoolbook_additions": 960,
++      "schoolbook_products": 1040,
++      "shape": [
++        5,
++        13,
++        16
++      ]
++    },
++    {
++      "G": "104120",
++      "G_per_mnp": "26030/253",
++      "addition_ratio": "239/20",
++      "additions": 10994,
++      "denominators": [
++        1,
++        1,
++        1
++      ],
++      "file": "r03/orly_2026-4x11x23_m697.json",
++      "max_abs_coeff": "1",
++      "max_denom": 1,
++      "nnz": 12480,
++      "omega_eff": 2.8383314409248146,
++      "product_reduction": 0.31126482213438733,
++      "rank": 697,
++      "rationality": "pure_int",
++      "schoolbook_additions": 920,
++      "schoolbook_products": 1012,
++      "shape": [
++        4,
++        11,
++        23
++      ]
++    },
++    {
++      "G": "9636",
++      "G_per_mnp": "803/20",
++      "addition_ratio": "82/9",
++      "additions": 1968,
++      "denominators": [
++        1,
++        1,
++        1
++      ],
++      "file": "r10/orly_2026-2x10x12_m184.json",
++      "max_abs_coeff": "2",
++      "max_denom": 1,
++      "nnz": 2360,
++      "omega_eff": 2.854559019787979,
++      "product_reduction": 0.23333333333333328,
++      "rank": 184,
++      "rationality": "pure_int",
++      "schoolbook_additions": 216,
++      "schoolbook_products": 240,
++      "shape": [
++        2,
++        10,
++        12
++      ]
++    },
++    {
++      "G": "66226",
++      "G_per_mnp": "33113/400",
++      "addition_ratio": "3843/380",
++      "additions": 7686,
++      "denominators": [
++        1,
++        1,
++        4
++      ],
++      "file": "r10/orly_2026-2x20x20_m605.json",
++      "max_abs_coeff": "4",
++      "max_denom": 4,
++      "nnz": 8936,
++      "omega_eff": 2.87461503479071,
++      "product_reduction": 0.24375000000000002,
++      "rank": 605,
++      "rationality": "pure_dyadic",
++      "schoolbook_additions": 760,
++      "schoolbook_products": 800,
++      "shape": [
++        2,
++        20,
++        20
++      ]
++    },
++    {
++      "G": "75548",
++      "G_per_mnp": "37774/441",
++      "addition_ratio": "207/20",
++      "additions": 8694,
++      "denominators": [
++        1,
++        1,
++        2
++      ],
++      "file": "r10/orly_2026-2x21x21_m666.json",
++      "max_abs_coeff": "4",
++      "max_denom": 2,
++      "nnz": 10068,
++      "omega_eff": 2.875747081557084,
++      "product_reduction": 0.24489795918367352,
++      "rank": 666,
++      "rationality": "pure_dyadic",
++      "schoolbook_additions": 840,
++      "schoolbook_products": 882,
++      "shape": [
++        2,
++        21,
++        21
++      ]
++    },
++    {
++      "G": "97464",
++      "G_per_mnp": "48732/529",
++      "addition_ratio": "471/44",
++      "additions": 10833,
++      "denominators": [
++        1,
++        1,
++        4
++      ],
++      "file": "r10/orly_2026-2x23x23_m798.json",
++      "max_abs_coeff": "4",
++      "max_denom": 4,
++      "nnz": 12475,
++      "omega_eff": 2.8785088211957564,
++      "product_reduction": 0.2457466918714556,
++      "rank": 798,
++      "rationality": "pure_dyadic",
++      "schoolbook_additions": 1012,
++      "schoolbook_products": 1058,
++      "shape": [
++        2,
++        23,
++        23
++      ]
++    },
++    {
++      "G": "107560",
++      "G_per_mnp": "13445/144",
++      "addition_ratio": "6029/552",
++      "additions": 12058,
++      "denominators": [
++        1,
++        1,
++        2
++      ],
++      "file": "r10/orly_2026-2x24x24_m868.json",
++      "max_abs_coeff": "4",
++      "max_denom": 2,
++      "nnz": 13842,
++      "omega_eff": 2.879534872988763,
++      "product_reduction": 0.2465277777777778,
++      "rank": 868,
++      "rationality": "pure_dyadic",
++      "schoolbook_additions": 1104,
++      "schoolbook_products": 1152,
++      "shape": [
++        2,
++        24,
++        24
++      ]
++    },
++    {
++      "G": "122522",
++      "G_per_mnp": "61261/625",
++      "addition_ratio": "4513/400",
++      "additions": 13539,
++      "denominators": [
++        1,
++        1,
++        4
++      ],
++      "file": "r10/orly_2026-2x25x25_m940.json",
++      "max_abs_coeff": "4",
++      "max_denom": 4,
++      "nnz": 15469,
++      "omega_eff": 2.8800912920732946,
++      "product_reduction": 0.248,
++      "rank": 940,
++      "rationality": "pure_dyadic",
++      "schoolbook_additions": 1200,
++      "schoolbook_products": 1250,
++      "shape": [
++        2,
++        25,
++        25
++      ]
++    },
++    {
++      "G": "132070",
++      "G_per_mnp": "66035/676",
++      "addition_ratio": "14689/1300",
++      "additions": 14689,
++      "denominators": [
++        1,
++        1,
++        2
++      ],
++      "file": "r10/orly_2026-2x26x26_m1016.json",
++      "max_abs_coeff": "4",
++      "max_denom": 2,
++      "nnz": 16773,
++      "omega_eff": 2.881107722082002,
++      "product_reduction": 0.24852071005917165,
++      "rank": 1016,
++      "rationality": "pure_dyadic",
++      "schoolbook_additions": 1300,
++      "schoolbook_products": 1352,
++      "shape": [
++        2,
++        26,
++        26
++      ]
++    },
++    {
++      "G": "154222",
++      "G_per_mnp": "77111/729",
++      "addition_ratio": "1363/117",
++      "additions": 16356,
++      "denominators": [
++        1,
++        1,
++        2
++      ],
++      "file": "r10/orly_2026-2x27x27_m1094.json",
++      "max_abs_coeff": "4",
++      "max_denom": 2,
++      "nnz": 18598,
++      "omega_eff": 2.8817164074310497,
++      "product_reduction": 0.2496570644718793,
++      "rank": 1094,
++      "rationality": "pure_dyadic",
++      "schoolbook_additions": 1404,
++      "schoolbook_products": 1458,
++      "shape": [
++        2,
++        27,
++        27
++      ]
++    },
++    {
++      "G": "169470",
++      "G_per_mnp": "12105/112",
++      "addition_ratio": "17765/1512",
++      "additions": 17765,
++      "denominators": [
++        1,
++        1,
++        1
++      ],
++      "file": "r10/orly_2026-2x28x28_m1174.json",
++      "max_abs_coeff": "2",
++      "max_denom": 1,
++      "nnz": 20169,
++      "omega_eff": 2.8820053047696033,
++      "product_reduction": 0.2512755102040817,
++      "rank": 1174,
++      "rationality": "pure_int",
++      "schoolbook_additions": 1512,
++      "schoolbook_products": 1568,
++      "shape": [
++        2,
++        28,
++        28
++      ]
++    }
++  ],
++  "rationality_counts": {
++    "non_dyadic": 441,
++    "pure_dyadic": 646,
++    "pure_int": 158
++  },
++  "reference_checks_complete": true,
++  "reference_selected": [
++    "r10/orly_2026-12x16x29_m3180.json",
++    "r10/orly_2026-12x19x24_m3132.json",
++    "r10/orly_2026-12x21x22_m3192.json",
++    "r10/orly_2026-9x22x28_m3192.json",
++    "r10/orly_2026-12x19x28_m3666.json",
++    "r01/orly_2026-24x15x17_m3530.json",
++    "r10/orly_2026-12x20x29_m3987.json",
++    "r10/orly_2026-12x20x26_m3609.json",
++    "r02/orly_2026-16x22x25_m4994.json",
++    "r05/orly_2026-16x19x27_m4738.json",
++    "r03/orly_2026-26x26x8_m3207.json",
++    "r02/orly_2026-8x22x23_m2454.json",
++    "r07/orly_2026-6x19x22_m1568.json",
++    "r02/orly_2026-8x22x22_m2360.json",
++    "r10/orly_2026-11x32x32_m6478.json",
++    "r10/orly_2026-7x22x30_m2859.json",
++    "r02/orly_2026-5x20x21_m1386.json",
++    "r10/orly_2026-5x13x15_m671.json",
++    "r10/orly_2026-5x13x16_m715.json",
++    "r03/orly_2026-4x11x23_m697.json",
++    "r10/orly_2026-2x10x12_m184.json",
++    "r10/orly_2026-2x20x20_m605.json",
++    "r10/orly_2026-2x21x21_m666.json",
++    "r10/orly_2026-2x23x23_m798.json",
++    "r10/orly_2026-2x24x24_m868.json"
++  ],
++  "top_15_omega": [
++    "r10/orly_2026-12x18x19_m2328.json",
++    "r10/orly_2026-9x19x24_m2328.json",
++    "r10/orly_2026-12x24x31_m4824.json",
++    "r10/orly_2026-12x18x20_m2454.json",
++    "r10/orly_2026-9x20x24_m2454.json",
++    "r10/orly_2026-12x24x26_m4108.json",
++    "r10/orly_2026-12x24x29_m4552.json",
++    "r06/orly_2026-6x9x19_m645.json",
++    "r10/orly_2026-12x23x30_m4540.json",
++    "r10/orly_2026-12x18x22_m2706.json",
++    "r10/orly_2026-9x22x24_m2706.json",
++    "r06/orly_2026-6x20x12_m890.json",
++    "r10/orly_2026-6x12x29_m1260.json",
++    "r10/orly_2026-12x23x24_m3710.json",
++    "r10/orly_2026-12x16x25_m2748.json"
++  ]
++}
+diff --git a/studies/exact-matmul-number-theory-audits/verify_k64.py b/studies/exact-matmul-number-theory-audits/verify_k64.py
+new file mode 100644
+index 0000000..fee1b51
+--- /dev/null
++++ b/studies/exact-matmul-number-theory-audits/verify_k64.py
+@@ -0,0 +1,32 @@
++# Starter matching transcribed from Zenodo 25445161, PerfectOneFactorization.lean.
++starter = [63, 43, 15, 62, 37, 39, 20, 60, 45, 29, 22, 12, 11, 52, 21, 2, 31, 25, 53, 55, 6, 14, 10, 54, 41, 17, 48, 50, 46, 9, 32, 16, 30, 44, 40, 51, 61, 4, 57, 5, 34, 24, 47, 1, 33, 8, 28, 42, 26, 58, 27, 35, 13, 18, 23, 19, 59, 38, 49, 56, 7, 36, 3, 0]
++if len(starter) != 64 or any(v == u or not 0 <= u < 64 or starter[u] != v for v,u in enumerate(starter)):
++    raise SystemExit('FAIL starter involution')
++def shift(i, v):
++    return (v+i)%63 if v<63 else 63
++factors = [[shift(i,starter[shift(-i,v)]) for v in range(64)] for i in range(63)]
++edges = {}
++for i, f in enumerate(factors):
++    for v, u in enumerate(f):
++        if v < u:
++            if (v,u) in edges:
++                raise SystemExit('FAIL edge repeated')
++            edges[v,u] = i
++if len(edges) != 2016:
++    raise SystemExit('FAIL edge coverage')
++count=0
++for i in range(63):
++    for j in range(i+1,63):
++        v=0
++        seen=set()
++        for step in range(64):
++            if v in seen:
++                raise SystemExit(f'FAIL cycle {i},{j}')
++            seen.add(v)
++            v = factors[i if step%2==0 else j][v]
++        if v != 0 or len(seen) != 64:
++            raise SystemExit(f'FAIL closure {i},{j}')
++        count+=1
++if count != 1953:
++    raise SystemExit('FAIL count')
++print('PASS 63 perfect matchings, 2016 distinct edges, 1953 Hamilton cycles')
+diff --git a/studies/exact-matmul-number-theory-audits/verify_matmul.py b/studies/exact-matmul-number-theory-audits/verify_matmul.py
+new file mode 100644
+index 0000000..fcdebf1
+--- /dev/null
++++ b/studies/exact-matmul-number-theory-audits/verify_matmul.py
+@@ -0,0 +1,178 @@
++#!/usr/bin/env python3
++"""Exact integer sparse Brent identity and corpus metrics. No network access."""
++import argparse
++import ast
++import copy
++import json
++import math
++import os
++import tempfile
++from collections import defaultdict
++from concurrent.futures import ProcessPoolExecutor
++from fractions import Fraction
++from collections import Counter
++import numpy as np
++from scipy.sparse import csr_matrix
++from pathlib import Path
++
++HERE=Path(__file__).resolve().parent
++os.environ["TMPDIR"] = str(HERE)
++tempfile.tempdir = str(HERE)
++ROOT=Path(os.environ.get('MATMUL_CORPUS', 'matmul-explicit-schemes')).resolve()
++
++def verify(d):
++    m,n,p=d['n']; rank=d['m']
++    if any(type(x) is not int or x<=0 for x in (m,n,p,rank)):
++        raise RuntimeError('invalid dimensions')
++    fs=[]; ds=[]; all_den=[]; maxabs=Fraction(0); nnz=0
++    for name,size in [('u_sparse',m*n),('v_sparse',n*p),('w_sparse',m*p)]:
++        raw=d[name]
++        if set(raw)!={str(i) for i in range(rank)}: raise RuntimeError('invalid rank keys')
++        terms=[]; denom=1
++        for r in range(rank):
++            item=raw[str(r)]; indices=item['i']; coeffs=item['c']
++            if len(indices)!=len(coeffs) or len(set(indices))!=len(indices): raise RuntimeError('invalid sparse vector')
++            term=[]
++            for i,c in zip(indices,coeffs):
++                if type(i) is not int or not 0<=i<size or type(c) not in (int,str): raise RuntimeError('invalid coefficient')
++                f=Fraction(c)
++                if not f: raise RuntimeError('zero sparse coefficient')
++                denom=math.lcm(denom,f.denominator); all_den.append(f.denominator); maxabs=max(maxabs,abs(f)); term.append((i,f))
++            nnz+=len(term); terms.append(term)
++        fs.append(terms); ds.append(denom)
++    ints=[[[ (i,c.numerator*(D//c.denominator)) for i,c in t] for t in ts] for ts,D in zip(fs,ds)]
++    u,v,w=ints; den=math.prod(ds)
++    growth=Fraction(sum(math.prod(sum(abs(c) for _,c in ts[r]) for ts in ints) for r in range(rank)),den)
++    byout=[[] for _ in range(m*p)]
++    for r,t in enumerate(w):
++        for z,c in t: byout[z].append((r,c))
++    additions=sum(max(0,len(t)-1) for ts in (u,v) for t in ts)+sum(max(0,len(t)-1) for t in byout)
++    # Every partial sum is bounded by R times the largest absolute product.
++    # Also bound pairwise multiplication: a factor may be zero in the third
++    # matrix, so the triple-product bound by itself is insufficient.
++    maxima=[max((abs(c) for t in terms for _,c in t),default=0) for terms in ints]
++    bound=math.prod(maxima)*rank
++    if (bound < 2**62 and maxima[0]*maxima[1] < 2**62
++            and max(maxima,default=0) < 2**62 and den < 2**62):
++        def matrix(terms,size):
++            rows=[]; cols=[]; vals=[]
++            for r,term in enumerate(terms):
++                for i,c in term:
++                    rows.append(i); cols.append(r); vals.append(c)
++            return csr_matrix((np.asarray(vals,dtype=np.int64),(rows,cols)),shape=(size,rank),dtype=np.int64)
++        U=matrix(u,m*n); V=matrix(v,n*p); W=matrix(w,m*p)
++        # Sparse int64 operations do not call floating point BLAS.
++        for a in range(m*n):
++            actual=V.multiply(U.getrow(a)).tocsr() @ W.T
++            i,j=divmod(a,n)
++            target=csr_matrix((np.full(p,den,dtype=np.int64),
++                (np.arange(j*p,(j+1)*p),i+np.arange(p)*m)),shape=(n*p,m*p))
++            actual=actual-target
++            actual.eliminate_zeros()
++            if actual.nnz: return None
++    else:
++        # Unbounded Python integers, retaining the sparse contraction.
++        for z,terms in enumerate(byout):
++            sums=defaultdict(int)
++            for r,wc in terms:
++                for x,uc in u[r]:
++                    for y,vc in v[r]: sums[x,y]+=uc*vc*wc
++            a,b=z%m,z//m
++            for j in range(n): sums[a*n+j,j*p+b]-=den
++            if any(sums.values()): return None
++    product=m*n*p; school_add=m*p*(n-1)
++    cls='pure_int' if ds==[1,1,1] else ('pure_dyadic' if all(q&(q-1)==0 for q in all_den) else 'non_dyadic')
++    return dict(shape=[m,n,p],rank=rank,schoolbook_products=product,product_reduction=1-rank/product,omega_eff=3*math.log(rank)/math.log(product) if product>1 else None,rationality=cls,denominators=ds,max_abs_coeff=str(maxabs),max_denom=max(all_den),G=str(growth),G_per_mnp=str(growth/product),additions=additions,schoolbook_additions=school_add,addition_ratio=str(Fraction(additions,school_add)) if school_add else None,nnz=nnz)
++
++def one(path):
++    d=json.loads(path.read_text()); result=verify(d)
++    if result is None: raise RuntimeError('Brent identity failed: '+str(path))
++    result['file']=str(path.relative_to(ROOT))
++    return result
++
++def reference(d):
++    # Independent rational contraction, with coefficients parsed once per input.
++    rows,inner,cols=d['n']
++    rank=d['m']
++    def parse(name):
++        vectors=[]
++        for t in range(rank):
++            item=d[name][str(t)]
++            vectors.append([(i,Fraction(c)) for i,c in zip(item['i'],item['c'])])
++        return vectors
++    left,right,weights=(parse(name) for name in ('u_sparse','v_sparse','w_sparse'))
++    byout=[[] for _ in range(rows*cols)]
++    for t,terms in enumerate(weights):
++        for out,coeff in terms:
++            byout[out].append((t,coeff))
++    for out,terms in enumerate(byout):
++        tensor=defaultdict(Fraction)
++        for t,coeff in terms:
++            for i,a in left[t]:
++                for j,b in right[t]:
++                    tensor[i,j]+=a*b*coeff
++        row=out%rows; col=out//rows
++        for k in range(inner):
++            tensor[row*inner+k,k*cols+col]-=1
++        if any(tensor.values()):
++            return False
++    return True
++
++def reference_one(name):
++    if not reference(json.loads((ROOT/name).read_text())):
++        raise RuntimeError('independent reference rejected '+name)
++    return name
++
++def main():
++    ap=argparse.ArgumentParser(); ap.add_argument('--workers',type=int,default=4); ap.add_argument('--limit',type=int,default=0); ap.add_argument('--output',type=Path); args=ap.parse_args()
++    if any(isinstance(x,ast.Assert) for x in ast.walk(ast.parse(Path(__file__).read_text()))): raise RuntimeError('bare assert')
++    paths=sorted(ROOT.glob('r*/*.json'),key=lambda x:(x.stat().st_size,str(x)))
++    if len(paths)!=1245: raise RuntimeError('expected 1245 schemes')
++    if args.limit: paths=paths[:args.limit]
++    with ProcessPoolExecutor(max_workers=args.workers) as pool:
++        results=[]
++        for i,r in enumerate(pool.map(one,paths,chunksize=1),1):
++            results.append(r)
++            if i%10==0: print('verified',i,'/',len(paths),flush=True)
++    # Exact three-objective nondominance. Undefined addition ratios (n=1)
++    # are ineligible because they do not define the requested objective.
++    viable=[r for r in results if r['rationality']!='non_dyadic' and Fraction(r['max_abs_coeff'])<=4 and r['addition_ratio'] is not None]
++    def objectives(r):
++        return (Fraction(r['schoolbook_products']-r['rank'],r['schoolbook_products']),
++                -Fraction(r['G_per_mnp']),-Fraction(r['addition_ratio']))
++    def dominates(a,b):
++        av=objectives(a); bv=objectives(b)
++        return all(x>=y for x,y in zip(av,bv)) and any(x>y for x,y in zip(av,bv))
++    # Duplicate objective vectors share a rank, and do not dominate one another.
++    front_vectors={objectives(r) for r in viable}
++    layers=[]
++    while front_vectors and sum(map(len,layers))<25:
++        layer={v for v in front_vectors if not any(all(a>=b for a,b in zip(w,v)) and w!=v for w in front_vectors)}
++        layer_rows=sorted((r for r in viable if objectives(r) in layer),key=lambda r:(r['omega_eff'],r['file']))
++        layers.append(layer_rows)
++        front_vectors-=layer
++    frontier=[r['file'] for r in layers[0]] if layers else []
++    chosen=[r['file'] for layer in layers for r in layer][:25]
++    if len(chosen)<min(25,len(viable)): raise RuntimeError('insufficient Pareto candidates')
++    target=args.output or HERE/('all_1245_exact_results.json' if len(paths)==1245 else 'sample_exact.json')
++    checkpoint=target.with_name(target.stem+'.checkpoint.json')
++    partial={'complete':len(paths)==1245,'reference_checks_complete':False,
++        'counts':{'pass':len(results),'fail':0,'skip':0}, 'reference_selected':chosen,
++        'frontier':frontier,'rationality_counts':dict(sorted(Counter(r['rationality'] for r in results).items())),
++        'top_15_omega':[r['file'] for r in sorted(results,key=lambda r:(r['omega_eff'],r['file']))[:15]],'schemes':results}
++    checkpoint.write_text(json.dumps(partial,sort_keys=True,indent=2)+'\n')
++    print('checkpoint',checkpoint,flush=True)
++    with ProcessPoolExecutor(max_workers=args.workers) as pool:
++        for name in pool.map(reference_one, chosen, chunksize=1):
++            print('reference',name,flush=True)
++    controls=[]
++    for path in paths[:60]:
++        d=json.loads(path.read_text()); bad=copy.deepcopy(d)
++        item=bad['w_sparse']['0']['c']; old=Fraction(item[0]); item[0]=str(old+1 if old!=-1 else old+2)
++        if verify(bad) is not None or reference(bad): raise RuntimeError('corruption accepted '+str(path))
++        controls.append(str(path.relative_to(ROOT)))
++    output={'complete':len(paths)==1245,'reference_checks_complete':True,'counts':{'pass':len(results),'fail':0,'skip':0},'reference_selected':chosen,'corrupted_rejected_by_both':controls,'frontier':frontier,'rationality_counts':dict(sorted(Counter(r['rationality'] for r in results).items())), 'top_15_omega': [r['file'] for r in sorted(results,key=lambda r:(r['omega_eff'],r['file']))[:15]],'schemes':results}
++    target=args.output or HERE/('all_1245_exact_results.json' if len(paths)==1245 else 'sample_exact.json')
++    target.write_text(json.dumps(output,sort_keys=True,indent=2)+'\n')
++    print('wrote',target,flush=True)
++if __name__=='__main__': main()
+-- 
+2.56.0
+

@@ -6,7 +6,7 @@
         [--expect f1 ...] [--cwd DIR] [--timeout 1200] [--model M] [--scope systems|ui|pure-lean] [--dry-run]
 
 * Enforces the SOP-11 CLI/pricing routing guard (`rc=2`: `qwen4-max` ONLY on
-  `qwen`, `opencode-go` strictly 1st GLM / 2nd off-peak `deepseek-v4.1-flash`,
+  `qwen`, `opencode-go` GLM / off-peak `deepseek-v4.1-flash` / opted-in 4M sweeps,
   retired `gpt-*-luna` / deprecated `glm-5.2` /
   `commandcode` latency-markup traps, DeepSeek 2x peak windows, and Anthropic or
   opaque `adaptive` models on `devin` blocked) AND the No-Claude-on-ML/RL/Quant/
@@ -65,6 +65,8 @@ DEFAULT_MODELS = {
     "qwen": "qwen4-max",
     "claude": "claude-opus-5-6",
     "opencode": "opencode-go/glm-5.3",
+    "commandcode": "tencent/hy4.1-flash",
+    "hermes": "tencent/hy4.1-flash",
     "vibe": "mistral-5-0-flash",
     "devin": "swe-2-1",
     "codex": "gpt-6.3-astra",
@@ -72,6 +74,7 @@ DEFAULT_MODELS = {
 CODEX_EFFORT_LEVELS = frozenset({"low", "medium", "high", "xhigh", "max", "ultra", "persistent"})
 OPENCODE_GO_GLM_ALLOWED = frozenset({"opencode-go/glm-5.3", "opencode-go/glm-5.3-flash"})
 OPENCODE_GO_DEEPSEEK_OFFPEAK = frozenset({"opencode-go/deepseek-v4.1-flash"})
+SWEEP_MODEL = "opencode-go/subq-savant-1.5"
 RETIRED_MODELS = ("gpt-6-luna", "gpt-5.6-luna", "gpt-5-6-luna")
 RETIRED_LUNA_RE = re.compile(r"gpt-[a-z0-9._-]*-luna\b")
 ANTHROPIC_MODEL_MARKERS = ("claude", "opus", "sonnet", "haiku", "fable")
@@ -107,12 +110,23 @@ def _is_deepseek_peak_utc(now_utc: datetime | None = None) -> bool:
     return dt.weekday() < 5 and (1 <= dt.hour < 4 or 6 <= dt.hour < 10)
 
 
-def routing_guard(cli: str, model: str, *, now_utc: datetime | None = None) -> str | None:
+def routing_guard(cli: str, model: str, *, now_utc: datetime | None = None, sweep_4m: bool = False) -> str | None:
     """Fail-closed SOP-11 CLI/pricing routing guard. Returns an error message or None."""
     m = (model or "").strip()
     m_low = m.lower()
     base = m_low.split("#", 1)[0]
     if not m_low:
+        return None
+    if "hy4-flash" in m_low:
+        return (
+            f"[ROUTING-GUARD] {m} is retired (LPI-346). "
+            "Use --cli commandcode --model tencent/hy4.1-flash or the same slug via Hermes Nous."
+        )
+    if "subq-savant-1.5" in base:
+        if base != SWEEP_MODEL or cli != "opencode":
+            return f"[ROUTING-GUARD] {m} is unavailable on this route (Nous HTTP 404). Use --cli opencode --model {SWEEP_MODEL} --sweep-4m."
+        if not sweep_4m:
+            return f"[ROUTING-GUARD] {m} requires --sweep-4m for a 4M-context retroactive sweep."
         return None
     if cli == "hermes" and ("openrouter" in m_low or base in HERMES_OPENROUTER_ONLY_SLUGS):
         return (
@@ -221,9 +235,10 @@ def build_argv(
     *,
     thinking: str = "",
     read_only: bool = False,
+    sweep_4m: bool = False,
 ) -> list[str]:
     m = resolve_model(cli, model)
-    route_err = routing_guard(cli, m)
+    route_err = routing_guard(cli, m, sweep_4m=sweep_4m)
     if route_err:
         raise ValueError(route_err)
     t_level = (thinking or "").strip()
@@ -389,7 +404,9 @@ def devin_auth_check() -> str | None:
     """Fail-closed pre-flight auth check for Devin CLI (prevents interactive login RC=124 hang)."""
     proc: subprocess.Popen[str] | None = None
     pgid = 0
+    gate = hrg._SignalGate((signal.SIGTERM, signal.SIGINT, signal.SIGHUP))
     try:
+        gate.install()
         proc = subprocess.Popen(
             ["devin", "auth", "status", "--process-model", "in-process"],
             stdin=subprocess.DEVNULL,
@@ -399,18 +416,20 @@ def devin_auth_check() -> str | None:
             start_new_session=True,
         )
         pgid = proc.pid
+        gate.arm()
         stdout, stderr = proc.communicate(timeout=15)
         rc = proc.returncode
     except FileNotFoundError:
         return "[ext_worker_run] ERROR devin binary not found on PATH; cannot verify auth."
     except subprocess.TimeoutExpired:
-        _kill_process_group(pgid, proc, grace_seconds=2.0)
         return "[ext_worker_run] ERROR devin auth status timed out (15s); failing closed."
     except OSError as exc:
         return f"[ext_worker_run] ERROR devin auth status failed ({exc.strerror})."
     finally:
+        gate.ignore()
         if pgid > 0:
-            _kill_process_group(pgid, proc, grace_seconds=1.0)
+            _kill_process_group(pgid, proc, grace_seconds=2.0)
+        gate.restore()
     out = (stdout or "") + "\n" + (stderr or "")
     if rc != 0 or "Not logged in" in out or "Logged in" not in out:
         return "[ext_worker_run] ERROR devin not authenticated; run `devin auth login` first (fail-closed)."
@@ -836,13 +855,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-pool-slots", type=int, default=None, help="External CLI ceiling (1..16; env ALETHEIA_EXT_CLI_MAX_SLOTS, default 8).")
     ap.add_argument("--pool-lock-dir", default="", help="Override external CLI pool lock directory.")
     ap.add_argument("--read-only", action="store_true")
+    ap.add_argument("--sweep-4m", action="store_true", help="Declare a 4M-context retroactive sweep for SubQ Savant.")
     ap.add_argument("--fail-on-fallback", action="store_true",
                     help="With --cli claude: return rc=4 when rc would be 0 but another model silently served the run.")
     ap.add_argument("--dry-run", action="store_true")
     ns = ap.parse_args(argv)
 
     effective_model = resolve_model(ns.cli, ns.model)
-    route_err = routing_guard(ns.cli, effective_model)
+    route_err = routing_guard(ns.cli, effective_model, sweep_4m=ns.sweep_4m)
     if route_err:
         print(route_err)
         return 2
@@ -887,6 +907,7 @@ def main(argv: list[str] | None = None) -> int:
             effective_model,
             thinking=ns.thinking,
             read_only=ns.read_only,
+            sweep_4m=ns.sweep_4m,
         )
     except ValueError as exc:
         print(str(exc))
@@ -945,6 +966,7 @@ def main(argv: list[str] | None = None) -> int:
     # SIGHUP too: the worker has its own session, so a closed terminal would kill only this launcher.
     gate = hrg._SignalGate((signal.SIGTERM, signal.SIGINT, signal.SIGHUP))
     rc: int
+    cleanup_grace = 2.0
     try:
         try:
             os.makedirs(os.path.dirname(log_path) or ".", exist_ok=True)
@@ -965,13 +987,13 @@ def main(argv: list[str] | None = None) -> int:
         try:
             rc = proc.wait(timeout=ns.timeout + 60)
         except subprocess.TimeoutExpired:
-            _kill_process_group(pgid, proc, grace_seconds=5.0)
+            cleanup_grace = 5.0
             rc = 124
         gate.ignore()
     finally:
         gate.ignore()
         if pgid > 0:
-            _kill_process_group(pgid, proc, grace_seconds=2.0)
+            _kill_process_group(pgid, proc, grace_seconds=cleanup_grace)
         if log_fd >= 0:
             os.close(log_fd)
         if pool_fd is not None:

@@ -1319,3 +1319,7 @@ The selector witness counts all homomorphisms from a graph with a prescribed cyc
 
 ### Cycle 135 (`LPI-312..314` Morning Wave: SciBoard, `kernels#40`, Act 5, Socratic Seminar, `hy4.1-flash`) (`2026-12-24T12:47:00Z`, `#8188`, Strict `PRIV=0`, `0` Em/En Dashes)
 - **`CONV-C135-01` (`P800` Cleared, `WIP=24/25`):** Braids SciBoard live outreach (`foundation0-aletheia` sharing `quotient-lp-bounds#28` & `#26`, `4a0aba5e9095`, `0` key leaks), `Moissanite-Labs/kernels#40` (`81f9ec749604`, `6102e188f510`, `/tmp/wt_strike2b_ship` deleted), Act 5 `weft#527` SOP-27 Why-Peel (`4817ef1b0a3f`, `PY-Gauge`), impartial 3-peer Socratic Seminar synthesis (`9ae4f11c9d3e`, `SOP-29`, 3 meta-blind-spots + `<1h` RTX 3080 Stage-1 portfolio in `EXP-Q-LPI313`), and `hy4.1-flash` routing activation (`974c270857e6`, `52` models, `C20 PASS`, `agy plugin validate --strict PASS`).
+
+### CONV-808 · P808 · ONE ~ Millennium (`LPI-349`, 2026-12-25)
+
+- The saved CPU oracle verifies 24 two-terminal Schur responses, $W_8^TW_8=8I$, $W_{16}^TW_{16}=16I$ and 2,198 Boolean Gauss sums. Stage 1 pairs C2 with P538 passivity and SiliQuant with signed Weft/LOP3 coefficients. Keep the shifted Gram inertia test separate from the corrected all-size lower bound. Unit-length CrystalSpinor rows have zero squared-norm covariance, while the unnormalized three-axis limit is $+1/45$. [Seven-pillar comparison](../scratch/sprint_dec24/portal_zenodo_25580159/ASTRA_25580159_TOMOGRAPHY_AND_CONVERGENCE.md#law5) · [Receipt](../scratch/sprint_dec24/portal_zenodo_25580159/PORTAL_25580159_RECEIPT.md)

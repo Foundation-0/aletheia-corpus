@@ -1374,3 +1374,1533 @@ The visible quotient gives width, and its intersections with ambient multiples g
 - **Primary Sources:** [`wave4_u2_pythagorean_kerr_receipt.txt`](../scratch/wave4_u2_pythagorean_kerr_receipt.txt) (`70d36ba7f5be`) · [`SOP27_WHY_PEEL_U2_PYTHAGOREAN_KERR.md`](../scratch/physics_offensive/wave4_u2_pythagorean_kerr/SOP27_WHY_PEEL_U2_PYTHAGOREAN_KERR.md) (`0b84dde7431b`) · [`PYTHAGOREAN_KERR_CLASSIFICATION.json`](../scratch/physics_offensive/wave4_u2_pythagorean_kerr/PYTHAGOREAN_KERR_CLASSIFICATION.json).
 - **Exact Classification (`48,870` checks = `6,702` verifier + `42,168` crosschecks, `18/18` mutants killed, CI `3/3 PASS`, `0` floats/asserts):** Turns the Wave-3 `U-2` extremal-isolation falsification into an exact arithmetic theorem on $1\le m\le n\le 30$: all `48/48` lower quadratic unit witnesses (`14` norm $+1$, `34` norm $-1$; `44` for $m<n$, next at $n=70$) plus `464` norm $-1$ cubic triples (`435` for $m<n$); infinite Pell family $K^2-2n^2=\pm 1$ at $t=K/(n^2 m)$, cubic $t=1/(n^2 m)$ ($n\ge 2$), irrational-$t$ family $n=1, m^2-2K^2=-1$ ($K\ge 5$), non-Pythagorean `7/65`, exact prohibitions of $2-\sqrt{3}$ and $\sqrt{2}-1$, and elliptic-curve criterion.
 - **Open Unlocks (`LPI-125 ALIVE`):** Test odd-index $5$-adic $j=3\cdot 5^a$ target $v_5(t)=-2(a+1)$ against `physics0` defect (`0\le a\le 10`), analyze elliptic-curve rational-point obstructions on the Kerr criterion, and port verified exact-$\mathbb{Q}$ certificates to Pure-`Init` Lean once `LAKE_BUILDS` unlocked.
+
+## 87. Dec 22–25 breakthroughs and Past-Value Capture (LPI-344–349)
+
+Evidence status follows the archived check scope. Transfer cards retain candidate status where model, silicon, formal or external verification remains open.
+
+### EIM-1 Stage 1A and Stage 1B
+
+- [STAGE1A_RECEIPT.md](../scratch/sprint_dec24/retro_eim1/STAGE1A_RECEIPT.md) `4f2402eac6119e5a5d17c2c047a365cb2d91d611bc3ef9118634c2498348868a` · [retro_checks.out](../scratch/sprint_dec24/retro_eim1/retro_checks.out) `140141d50edaee5730c207e58199b80d267680350256a2bb34b038b02eed837a`
+- [STAGE1B_ASTRA_RECEIPT.md](../scratch/sprint_dec24/retro_eim1/STAGE1B_ASTRA_RECEIPT.md) `82d7ea1f79a92ac925682b26ae4ad63cddbe870fda06c16a51bda8d272d3cdef` · [verify_eim1_astra_stage1b.out](../scratch/sprint_dec24/retro_eim1/verify_eim1_astra_stage1b.out) `61ac080891017e3d0af14fea37a323e6ed9cdad6836245de8bb04a2eed3db5a9` (10 suites / 0 failures). Stage 1A's full E01–E78 formula inventory and Stage 1B's full placement matrix are sealed in the PI ledger.
+
+#### `OPERATOR_CARD_V1` EIM1-Q1 · Clock obstruction and first failing denominator
+
+- **Type and status.** Finite clock, log, code or recurrence operator. Exact within the closed Stage 1B model.
+- **T⁰ and oracle.** [ASTRA_STAGE1B_BEYOND_CORPUS.md:31–110](../scratch/sprint_dec24/retro_eim1/ASTRA_STAGE1B_BEYOND_CORPUS.md#L31-L110) · [verify_eim1_astra_stage1b.out](../scratch/sprint_dec24/retro_eim1/verify_eim1_astra_stage1b.out)
+
+$$
+\frac{96159173517946807642}{10^{20}} < \gamma_3 <
+\frac{96159173517946807643}{10^{20}} < \frac{26}{27}.
+$$
+
+$$
+\left|x+\sum_{j<n}e_j z^j\right|\le\frac{|z|^n}{1-|z|}\quad\text{for each }z.
+$$
+
+$$
+x\text{ returns}\iff x\in\bigcap_{n\ge1} C_n,\qquad
+\gamma_k=\lim_{n\to\infty}\max\{t:[0,t]\subseteq C_n\}.
+$$
+
+$$
+1+\min(0,\Re z,\Re z^2)+\sum_{j=3}^{15}\min(0,\Re z^j)-4(0.7374)^{16}>1/8,
+$$
+
+$$
+T^Nx=x\quad\text{or}\quad T^Nx=x+\Delta,\qquad
+\Delta=\beta^2-\beta-2.
+$$
+
+$$
+\begin{array}{c|c}
+x&11010101\\
+x+\Delta&01101000
+\end{array}
+$$
+
+$$
+x+v' +\sum_{j\ge0}e_j z^j=0.
+$$
+
+#### `OPERATOR_CARD_V1` EIM1-Q2 · Return-grid content for quadratic units
+
+- **Type and status.** Finite clock, log, code or recurrence operator. Exact within the closed Stage 1B model. Return-grid general Lean formalization is open.
+- **T⁰ and oracle.** [ASTRA_STAGE1B_BEYOND_CORPUS.md:111–128](../scratch/sprint_dec24/retro_eim1/ASTRA_STAGE1B_BEYOND_CORPUS.md#L111-L128) · [verify_eim1_astra_stage1b.out](../scratch/sprint_dec24/retro_eim1/verify_eim1_astra_stage1b.out)
+
+$$
+g_n=\gcd(U_n,U_{n-1}-1)=
+\begin{cases}
+V_r & n=2r,\ r\text{ odd},\\
+\gcd(m,2)U_r & n=2r,\ r\text{ even},\\
+2 & n\text{ odd},\ m\text{ odd},\ 3\mid n,\\
+1 & \text{otherwise}.
+\end{cases}
+$$
+
+$\beta^2=m\beta+1$
+
+$y-x=a+b\beta$
+
+$b=(y-y')/(\beta+1/\beta)$
+
+$y'=x-\beta-1<-\beta$
+
+$y'<1-\beta$
+
+$y=x+1/\beta\ge1/\beta$
+
+#### `OPERATOR_CARD_V1` EIM1-Q3 · Clock histories and tight-edge policies
+
+- **Type and status.** Finite clock, log, code or recurrence operator. Exact within the closed Stage 1B model.
+- **T⁰ and oracle.** [ASTRA_STAGE1B_BEYOND_CORPUS.md:312–364](../scratch/sprint_dec24/retro_eim1/ASTRA_STAGE1B_BEYOND_CORPUS.md#L312-L364) · [verify_eim1_astra_stage1b.out](../scratch/sprint_dec24/retro_eim1/verify_eim1_astra_stage1b.out)
+
+$N=\det L$
+
+$2^f$
+
+$$N=\prod_{v\ \mathrm{nonroot}}|P_v|$$
+
+$$ A_{ji}+\ell_i\ \ge\ \max_{h\ne i}(A_{jh}+u_h),\qquad A_{ji}\text{ present}.$$
+
+$t_v=\max_{e:u\to v}(t_u+c_e)$
+
+$P_v=\{e:t_v=t_u+c_e\}$
+
+$(M,b)=(1,1)$
+
+#### `OPERATOR_CARD_V1` EIM1-Q4 · Least tropical displacement and tight-edge transitions
+
+- **Type and status.** Finite clock, log, code or recurrence operator. Exact within the closed Stage 1B model.
+- **T⁰ and oracle.** [ASTRA_STAGE1B_BEYOND_CORPUS.md:365–376](../scratch/sprint_dec24/retro_eim1/ASTRA_STAGE1B_BEYOND_CORPUS.md#L365-L376) · [verify_eim1_astra_stage1b.out](../scratch/sprint_dec24/retro_eim1/verify_eim1_astra_stage1b.out)
+
+$$p_v=(h-d_v)_+.$$
+
+$s_{uv}=t_v-t_u-c_{uv}\ge0$
+
+$p_v\ge p_u-s_{uv}$
+
+$d_v=d_u+s_{uv}<\infty$
+
+#### `OPERATOR_CARD_V1` EIM1-Q5 · Queue observation, beat bridge and weighted run histogram
+
+- **Type and status.** Finite clock, log, code or recurrence operator. Exact within the closed Stage 1B model. Deployment requires a matched serving experiment.
+- **T⁰ and oracle.** [ASTRA_STAGE1B_BEYOND_CORPUS.md:156–227](../scratch/sprint_dec24/retro_eim1/ASTRA_STAGE1B_BEYOND_CORPUS.md#L156-L227) · [verify_eim1_astra_stage1b.out](../scratch/sprint_dec24/retro_eim1/verify_eim1_astra_stage1b.out)
+
+\[
+\lambda_B=\rho(M),\qquad M=g'(A)=I+2A+\cdots+B A^{B-1}.
+\]
+
+$P_b(y)=\sum_A y^{k(A)}$
+
+$F_\ell=y+\sum_{j=1}^{\ell}y^j$
+
+$y_0=(3-\sqrt5)/2$
+
+\[
+H(x)=(x-1)g'(x)-g(x)=(B-1)x^B-2\sum_{i=1}^{B-1}x^i-1 .
+\]
+
+\[
+P_B(z)=(B-1)^{B-1}\det(zI-M)=-\operatorname{Res}_x(F,F').
+\]
+
+\[
+\frac{\lambda_B}{B^2}\ \nearrow\ \kappa,\qquad
+\frac{\lambda_B}{B^2}=\kappa\left(1-\frac{t_0^2}{12B^2}+O(B^{-4})\right).
+\]
+
+#### `OPERATOR_CARD_V1` EIM1-Q6 · Packing names under narrowing and translations
+
+- **Type and status.** Finite clock, log, code or recurrence operator. Exact within the closed Stage 1B model.
+- **T⁰ and oracle.** [ASTRA_STAGE1B_BEYOND_CORPUS.md:129–139](../scratch/sprint_dec24/retro_eim1/ASTRA_STAGE1B_BEYOND_CORPUS.md#L129-L139) · [verify_eim1_astra_stage1b.out](../scratch/sprint_dec24/retro_eim1/verify_eim1_astra_stage1b.out)
+
+$\sum_i w_i\le1$
+
+$\lfloor1/w\rfloor$
+
+#### `OPERATOR_CARD_V1` EIM1-Q7 · Error detection, vow and Lear parity cube
+
+- **Type and status.** Finite clock, log, code or recurrence operator. Exact within the closed Stage 1B model. The parity convention is an explicit model assumption.
+- **T⁰ and oracle.** [ASTRA_STAGE1B_BEYOND_CORPUS.md:467–557](../scratch/sprint_dec24/retro_eim1/ASTRA_STAGE1B_BEYOND_CORPUS.md#L467-L557) · [verify_eim1_astra_stage1b.out](../scratch/sprint_dec24/retro_eim1/verify_eim1_astra_stage1b.out)
+
+$12641/14336$
+
+$$
+Z(\mathbf u,t)=\sum_{S\subseteq V}t^{|E(S)|}\prod_{(c,i)\in S}u_c,\qquad
+D_{\max}(M)=1-\frac{2\operatorname{ord}_t[\prod_c u_c^M]Z}{n|C|M}.
+$$
+
+$$
+\sum_{\{c,c'\}:d(c,c')=3}2\binom{|A\cap\operatorname{supp}(c+c')|}{2}.
+$$
+
+$$
+L_i=b(a+1)(6-a)+(f-b)a(7-a).
+$$
+
+$$
+\frac{11N+\sum_i L_i}{77N}=\frac{2185}{9856}.
+$$
+
+$$
+D^*(M)=1-\frac{2\left(q^{l-1}\binom t2+rt\right)}{qM}.
+$$
+
+$$
+C^\perp=(\langle\mathbf1\rangle\otimes V\otimes V)
+ +(V\otimes\langle\mathbf1\rangle\otimes V)
+ +(V\otimes V\otimes\langle\mathbf1\rangle),\quad V=\mathbb F_2^4.
+$$
+
+#### `OPERATOR_CARD_V1` EIM1-Q8 · Dyadic counterexample, global ratio and sharp Gini curve
+
+- **Type and status.** Finite clock, log, code or recurrence operator. Exact within the closed Stage 1B model.
+- **T⁰ and oracle.** [ASTRA_STAGE1B_BEYOND_CORPUS.md:228–311](../scratch/sprint_dec24/retro_eim1/ASTRA_STAGE1B_BEYOND_CORPUS.md#L228-L311) · [verify_eim1_astra_stage1b.out](../scratch/sprint_dec24/retro_eim1/verify_eim1_astra_stage1b.out)
+
+\[
+J_{SW}(m)=\frac1m\left[\frac1{20}+1-(19/25)^m+
+\sum_{w=1}^m \binom mw\frac{6^w19^{m-w}}{25^m}\ell_m(w)\right].
+\]
+
+\[
+\boxed{
+\begin{cases}
+\min(T,C,W), &T\ge W\ \text{or}\ C<W+T,\\[2pt]
+1+\displaystyle\max_{1\le d\le m}\frac{\lfloor Td(W-1)/W\rfloor}{d},
+ &T<W,\ C\ge W+T .
+\end{cases}}
+\]
+
+\[
+\{Z_i:u_i=0\}\ \cup\
+\left\{\frac{u_jZ_i-u_iZ_j}{u_j-u_i}:u_i<0<u_j\right\}.
+\]
+
+\[
+(X_i,Y_i,Z_i)=(E_i,S_i,N_i)/D_i,\qquad D_i=\max(R_i,\lceil E_i/W\rceil),\qquad u_i=Y_i-gX_i.
+\]
+
+\[
+H=W+1,\quad L=1+W\lfloor(C-1)/W\rfloor,\quad
+a(v)=1+(W-1)v/W,\quad s=\max(1,\lfloor(g+1)/2\rfloor).
+\]
+
+$S=\sum h^2$
+
+$n(h)=\lceil h/W\rceil$
+
+#### `OPERATOR_CARD_V1` EIM1-Q9 · Marionettes nonidentifiability
+
+- **Type and status.** Finite clock, log, code or recurrence operator. Exact within the closed Stage 1B model.
+- **T⁰ and oracle.** [ASTRA_STAGE1B_BEYOND_CORPUS.md:377–420](../scratch/sprint_dec24/retro_eim1/ASTRA_STAGE1B_BEYOND_CORPUS.md#L377-L420) · [verify_eim1_astra_stage1b.out](../scratch/sprint_dec24/retro_eim1/verify_eim1_astra_stage1b.out)
+
+$(4,1,z,1,z,5)$
+
+$8+z$
+
+$$(x,y,z,u,v,w)=(d_{A3},d_{B2},d_{B3},d_{C1},d_{C2},C_0).$$
+
+$$
+\begin{aligned}
+ B_1&=\max(1,2+h), & C_1&=\max(w,B_1+1),\\
+ B_2&=\max(4,B_1+1), & C_2&=\max(C_1+u,B_2+y),\\
+ B_3&=\max(4+x,B_2+y), & C_3&=\max(B_3+z,C_2+v).
+\end{aligned}
+$$
+
+$$w+u=5+m,\qquad x+z=3+\max(y+z,m+v).$$
+
+$$(4,1,z,u,v,5),\qquad 1\le u,\ 1\le v,\quad u+v\le1+z,\quad z\le4.$$
+
+$$\big(\max(-1,h),(h-1)_+,(h-4)_+,(h-2)_+,(h-2)_+,(h-4)_+\big).$$
+
+#### `OPERATOR_CARD_V1` EIM1-LEAR · Singing Lear [64,27,8] under bitwise even line parity
+
+- **Type and status.** Finite clock, log, code or recurrence operator. Exact within the closed Stage 1B model. The parity convention is an explicit model assumption.
+- **T⁰ and oracle.** [ASTRA_STAGE1B_BEYOND_CORPUS.md:508–557](../scratch/sprint_dec24/retro_eim1/ASTRA_STAGE1B_BEYOND_CORPUS.md#L508-L557) · [verify_eim1_astra_stage1b.out](../scratch/sprint_dec24/retro_eim1/verify_eim1_astra_stage1b.out)
+
+$$
+C^\perp=(\langle\mathbf1\rangle\otimes V\otimes V)
+ +(V\otimes\langle\mathbf1\rangle\otimes V)
+ +(V\otimes V\otimes\langle\mathbf1\rangle),\quad V=\mathbb F_2^4.
+$$
+
+$C=U^{\otimes3}$
+
+$$D(M)=1-\frac{2(M-O)_+}{M},\qquad 1\le M\le43744.$$
+
+$$
+W_C(1,t)=\sum_{z\in P}\left(\sum_{a\in P}t^{|a|+|a+z|}\right)^2
+=\frac1{512}\sum_{\chi\in\widehat P}\left(\sum_{a\in P}\chi(a)t^{|a|}\right)^4.
+$$
+
+$$
+W_{C^\perp}(x,y)=2^{-27}W_C(x+y,x-y).
+$$
+
+$$
+P_{i+1}(s)=P_i(s)+tP_i(s\oplus H_i).
+$$
+
+$U=\ker(\mathbf1^T:\mathbb F_2^4\to\mathbb F_2)$
+
+#### `OPERATOR_CARD_V1` EIM1-DAUGHTER · Descriptor collisions, exact corpus and sampler phase graph
+
+- **Type and status.** Finite clock, log, code or recurrence operator. Exact within the closed Stage 1B model. Deployment requires a matched serving experiment.
+- **T⁰ and oracle.** [ASTRA_STAGE1B_BEYOND_CORPUS.md:558–646](../scratch/sprint_dec24/retro_eim1/ASTRA_STAGE1B_BEYOND_CORPUS.md#L558-L646) · [verify_eim1_astra_stage1b.out](../scratch/sprint_dec24/retro_eim1/verify_eim1_astra_stage1b.out)
+
+$$
+\inf_{\rm couplings}\Pr(X\ne Y)=\frac{\sum d_i^+}{nm}
+=\frac{250681990}{1689\cdot1048576}
+=\frac{125340995}{885522432}\simeq0.1415.
+$$
+
+$$
+\Pr(\mathrm{TV}\ge v)\le 2^{15}\exp\{-2n(mv/(m+n))^2\}<2^{-80}
+$$
+
+$$
+\left[Nl_w(1-\epsilon)/384,\ Nh_w/(384(1-\epsilon))\right].
+$$
+
+$$
+(A,B)\longmapsto(A-UD,B+U),\quad U\in\mathbb R^{128\times128}.
+$$
+
+$$
+L(n)=h+1+((n-h-1)\bmod h).
+$$
+
+$$
+\det(xI-A)=x^{S-h}(x^h-q^h).
+$$
+
+$n=1689,m=1048576$
+
+#### `OPERATOR_CARD_V1` EIM1-DIAL · Minimal bronze-dial recognizer and exact controls
+
+- **Type and status.** Finite clock, log, code or recurrence operator. Exact within the closed Stage 1B model.
+- **T⁰ and oracle.** [ASTRA_STAGE1B_BEYOND_CORPUS.md:421–466](../scratch/sprint_dec24/retro_eim1/ASTRA_STAGE1B_BEYOND_CORPUS.md#L421-L466) · [verify_eim1_astra_stage1b.out](../scratch/sprint_dec24/retro_eim1/verify_eim1_astra_stage1b.out)
+
+$$\sum_{r=0}^{b-1}\frac{z^{b-r}}{(1-z^b)^{r+1}}.$$
+
+$$t^n+2t^{n-a}(1+t)^a+[z^n](D_2+D_4).$$
+
+$$\boxed{\,2n+\sum_{\substack{i<j,\ w_i=w_j\\w_i,\ldots,w_{j-1}\ \mathrm{distinct}}}(j-i-1)\,}$$
+
+$k=\lceil n/b\rceil$
+
+$a=\lfloor(n-1)/2\rfloor$
+
+$1+8+8+34+108=159$
+
+$1+2\sum_{i=1}^n w_i$
+
+#### `OPERATOR_CARD_V1` EIM1-CONTROLS · Ring and kiss incidence, Darwin, games and raster
+
+- **Type and status.** Finite clock, log, code or recurrence operator. Exact within the closed Stage 1B model.
+- **T⁰ and oracle.** [ASTRA_STAGE1B_BEYOND_CORPUS.md:647–692](../scratch/sprint_dec24/retro_eim1/ASTRA_STAGE1B_BEYOND_CORPUS.md#L647-L692) · [verify_eim1_astra_stage1b.out](../scratch/sprint_dec24/retro_eim1/verify_eim1_astra_stage1b.out)
+
+$$
+\sum_{i=j}^s\binom Ki\binom{N-K}{s-i}\bigg/\binom Ns
+$$
+
+$$
+\prod_{i=0}^7\ \sum_{j\ne k} z^{[s_{ij}=a_i]+[s_{ik}=b_i]} .
+$$
+
+$$
+\left[\binom{2s}{s}4^{-s}\right]^{93} 2^{-4s},\qquad N=2s\ge2 .
+$$
+
+$$
+129+2580a(20640,160,1038)+20640a(20640,8,1038),
+\qquad
+129+20\#\{t:k_t>0\}+160\sum_t a(160,8,k_t),
+$$
+
+$i=0,\dots,7$
+
+$\prod m_i=2^{44}$
+
+$16^{11}=8\cdot32\cdot16^9$
+
+### Peer 12-24 Stage 2A Vision + Text and Stage 2B
+
+- [STAGE2A_TEXT_RECEIPT.md](../scratch/sprint_dec24/retro_peer1224/STAGE2A_TEXT_RECEIPT.md) `17b6dfc6c796d497eb388a8f3d06edc961bc0819326189f101931fbb4bc6c7bd` · [RAW_IMAGES_HIGHRES_FORENSIC_TRANSCRIPT.md](../scratch/sprint_dec24/retro_peer1224/RAW_IMAGES_HIGHRES_FORENSIC_TRANSCRIPT.md) `5ac42260dfaccf92bbfacd23dc5eab2c8410e307c78a9809a5174d0d58069802` · [PEER1224_MECHANISMS_INVENTORY.json](../scratch/sprint_dec24/retro_peer1224/PEER1224_MECHANISMS_INVENTORY.json) `a3989bc2cfc1e72e601500a6a6ea29146b2a50aedb01b5fd96b57206957f4cd2`
+- [STAGE2B_ASTRA_RECEIPT.md](../scratch/sprint_dec24/retro_peer1224/STAGE2B_ASTRA_RECEIPT.md) `b5194227c915484d137db8bdf63da1f19e0a397adce633a0302069a35e59cae2` · [verify_peer1224_astra_stage2b.out](../scratch/sprint_dec24/retro_peer1224/verify_peer1224_astra_stage2b.out) `2dac6a62debaba3130e2be97620b3f33b3d0ce7b58e28dcf09ec8aef873569fd` (14 groups / 20,769 checks / 0 failures).
+
+#### `OPERATOR_CARD_V1` PEER-A3 · Row-scale causal quantization
+
+- **Type and status.** CPU fixture and causal-prefix counterexample. Live transfer remains a candidate.
+- **T⁰ and oracle.** [ASTRA_STAGE2B_FRONTIER_SYNTHESIS.md:98–116](../scratch/sprint_dec24/retro_peer1224/ASTRA_STAGE2B_FRONTIER_SYNTHESIS.md#L98-L116) · [verify_peer1224_astra_stage2b.out](../scratch/sprint_dec24/retro_peer1224/verify_peer1224_astra_stage2b.out)
+
+$102c/127$
+
+$4916/32768$
+
+$(1,1)\cdot(1,-2)=-1$
+
+$p=(3/5,4/5,0)$
+
+$c=1+2^{-22}$
+
+| Mode | Changed prefix logits out of 1,536 | Maximum absolute difference | Top-1 changes / 6 | Row-scale changes after repair |
+|---|---:|---:|---:|---:|
+| FP32 | 0 | 0 | 0 | original control |
+| W8A8 | 1,536 | .009002327919 | 0 | 0 |
+| Q1.15 nearest | 892 | .0003051757812 | 0 | 0 |
+
+#### `OPERATOR_CARD_V1` PEER-B1 · Balanced BTSP / ket-bra overwrite
+
+- **Type and status.** Stage 2B exact operator and controls. Live transfer remains a candidate.
+- **T⁰ and oracle.** [ASTRA_STAGE2B_FRONTIER_SYNTHESIS.md:147–169](../scratch/sprint_dec24/retro_peer1224/ASTRA_STAGE2B_FRONTIER_SYNTHESIS.md#L147-L169) · [verify_peer1224_astra_stage2b.out](../scratch/sprint_dec24/retro_peer1224/verify_peer1224_astra_stage2b.out)
+
+$$
+N_*=P_v M P_u+v u^*.
+$$
+
+$$c^2\le (1-a^2)(1-b^2).$$
+
+$$
+\mathbb E[\text{fraction surviving}]=\tfrac{16}{8}[1-(15/16)^8]=1732076671/2147483648,\quad
+P(\text{all})=(16)_8/16^8=2027025/16777216.
+$$
+
+$\|M\|_2\le1$
+
+$P_w=I-ww^*$
+
+$M=\left(\begin{smallmatrix}a&b^*\\c&D\end{smallmatrix}\right)$
+
+$M=I_2,u=e_1,v=e_2$
+
+#### `OPERATOR_CARD_V1` PEER-C1 · Fisher tension / distance to argmax tie
+
+- **Type and status.** Stage 2B exact operator and controls. Live transfer remains a candidate.
+- **T⁰ and oracle.** [ASTRA_STAGE2B_FRONTIER_SYNTHESIS.md:240–276](../scratch/sprint_dec24/retro_peer1224/ASTRA_STAGE2B_FRONTIER_SYNTHESIS.md#L240-L276) · [verify_peer1224_astra_stage2b.out](../scratch/sprint_dec24/retro_peer1224/verify_peer1224_astra_stage2b.out)
+
+$$
+T_k^2=v^\top(\operatorname{diag}p-pp^\top)v
+=\sum_i p_i(v_i-\bar v)^2,\qquad \bar v=p^\top v .
+$$
+
+$$
+\sin^2\theta=\tfrac12(\sqrt{p_{(1)}}-\sqrt{p_{(2)}})^2,\qquad
+d_{\rm Fisher}=2\theta .
+$$
+
+$$
+A+s^2/t\ \le T^2\ \le A-(l+u)s-tlu .
+$$
+
+$$
+2\arccos\langle\sqrt p,\sqrt{p'}\rangle\le\int T\,dt,\qquad
+{\rm TV}(p,p')\le\sqrt{1-\langle\sqrt p,\sqrt{p'}\rangle^2}.
+$$
+
+$$
+\|h_{k+m}-h_k\|\le R_m=r_k\sum_{j=0}^{m-1}q^j .
+$$
+
+$p=\operatorname{softmax}\ell$
+
+$v=\ell_k-\ell_{k-1}$
+
+#### `OPERATOR_CARD_V1` PEER-C2 · Gated residual sampler / target-state seam
+
+- **Type and status.** Stage 2B exact operator and controls. Live transfer remains a candidate.
+- **T⁰ and oracle.** [ASTRA_STAGE2B_FRONTIER_SYNTHESIS.md:277–293](../scratch/sprint_dec24/retro_peer1224/ASTRA_STAGE2B_FRONTIER_SYNTHESIS.md#L277-L293) · [verify_peer1224_astra_stage2b.out](../scratch/sprint_dec24/retro_peer1224/verify_peer1224_astra_stage2b.out)
+
+$$
+b_i=\min(p_i,a_i),\quad m=\sum_i b_i
+=1-{\rm TV}(p,q)-\sum_i[\min(p_i,q_i)-a_i]_+ .
+$$
+
+$(p-b)/(1-m)$
+
+$15^2\cdot3^3=6{,}075$
+
+$a_i=q_i g_i$
+
+$b+(p-b)=p$
+
+$p=q=(1/2,1/2)$
+
+$1/2+(1/2)^2=3/4$
+
+#### `OPERATOR_CARD_V1` PEER-D1 · 4:1 zero-padded stencil / minimum axial degree 20 and 35
+
+- **Type and status.** Stage 2B exact operator and controls. Live transfer remains a candidate.
+- **T⁰ and oracle.** [ASTRA_STAGE2B_FRONTIER_SYNTHESIS.md:307–352](../scratch/sprint_dec24/retro_peer1224/ASTRA_STAGE2B_FRONTIER_SYNTHESIS.md#L307-L352) · [verify_peer1224_astra_stage2b.out](../scratch/sprint_dec24/retro_peer1224/verify_peer1224_astra_stage2b.out)
+
+$$
+K_e=[Ue,UHe,\ldots,UH^{m-1}e],\quad b=UAe,\quad
+d=\det K_e,\qquad d_j=\det K_e[j\leftarrow b]
+$$
+
+$D=H+20I-4A$
+
+$$
+A=T\otimes I+I\otimes T,\qquad D=T\otimes T,\qquad H=4A+D-20I_{n^2}.
+$$
+
+$$
+\begin{aligned}
+\|A\otimes U+D\otimes V-(4A+D)\otimes Q\|_F^2
+&=N\|U-4Q\|_F^2+J\|V-Q\|_F^2\\
+&=\frac{NJ}{B}\|U-4V\|_F^2+B\|Q-G\|_F^2 .
+\end{aligned}
+$$
+
+$1{,}282-1{,}266=16=C$
+
+$1{,}282-771=511=2C^2-1$
+
+$P_g^\top H P_g=H$
+
+| Board | m | $d\bmod1009$ | $d_{m-1}\bmod1009$ | Least degree for A |
+|---|---:|---:|---:|---:|
+| $6\times6$ | 21 | 961 | 452 | **20** |
+| $8\times8$ | 36 | 782 | 915 | **35** |
+
+#### `OPERATOR_CARD_V1` PEER-E1 · Transported-covariance ridge 5/7 versus 5/3
+
+- **Type and status.** Stage 2B exact operator and controls. Live transfer remains a candidate.
+- **T⁰ and oracle.** [ASTRA_STAGE2B_FRONTIER_SYNTHESIS.md:357–375](../scratch/sprint_dec24/retro_peer1224/ASTRA_STAGE2B_FRONTIER_SYNTHESIS.md#L357-L375) · [verify_peer1224_astra_stage2b.out](../scratch/sprint_dec24/retro_peer1224/verify_peer1224_astra_stage2b.out)
+
+$$
+R(a)=\frac{Aa^2+B}{(1+a)^2},\qquad
+a_*=\frac BA,\qquad
+R(a)-R(a_*)=\frac{A(a-a_*)^2}{(1+a)^2(1+a_*)}.
+$$
+
+$5/7$
+
+$5/3$
+
+$$
+G_\infty(t)=\frac{1+2\Re\sum_{j\ge1}(\rho t e^{i\phi})^j}{1-\rho^2}
+=\frac{1-\rho^2t^2}{(1-\rho^2)(1-2\rho t\cos\phi+\rho^2t^2)}.
+$$
+
+$S=rw_0+w_1$
+
+$E=re_0+e_1$
+
+$G(t)=1+r^2+2rt$
+
+#### `OPERATOR_CARD_V1` PEER-A1-A2 · Replay contraction and stable continuum dynamics
+
+- **Type and status.** Stage 2B exact operator and controls. Live transfer remains a candidate.
+- **T⁰ and oracle.** [ASTRA_STAGE2B_FRONTIER_SYNTHESIS.md:40–97](../scratch/sprint_dec24/retro_peer1224/ASTRA_STAGE2B_FRONTIER_SYNTHESIS.md#L40-L97) · [verify_peer1224_astra_stage2b.out](../scratch/sprint_dec24/retro_peer1224/verify_peer1224_astra_stage2b.out)
+
+$$
+e_n\le Q_{0:n}e_0+\sum_{i=0}^{n-1}Q_{i+1:n}\delta_i,\qquad
+Q_{a:b}=\prod_{j=a}^{b-1}q_j.
+$$
+
+$$
+\delta_{\rm lin}\le b_W X+(\|W\|_2+b_W)b_x+b_{\rm bias}+b_{\rm acc}+b_{\rm out}.
+$$
+
+$$
+\dot s=\alpha B(n-(n\cdot s)s)+\gamma_p B(n\times s),\quad \|s\|=1.
+$$
+
+$$
+q_{\rm cap}=r\frac{1+R^2}{1+r^2R^2}<1 \quad\Longleftrightarrow\quad rR^2<1.
+$$
+
+$$
+2\arctan(rR)+\arcsin\delta\le\Theta.
+$$
+
+$(|z_1|^2+|z_2|^2)^2=1$
+
+$=\sqrt d\,\|x\|_\infty/\|x\|_2\le\sqrt d$
+
+#### `OPERATOR_CARD_V1` PEER-A5 · Rotary key bias
+
+- **Type and status.** Stage 2B exact operator and controls. Live transfer remains a candidate.
+- **T⁰ and oracle.** [ASTRA_STAGE2B_FRONTIER_SYNTHESIS.md:117–122](../scratch/sprint_dec24/retro_peer1224/ASTRA_STAGE2B_FRONTIER_SYNTHESIS.md#L117-L122) · [verify_peer1224_astra_stage2b.out](../scratch/sprint_dec24/retro_peer1224/verify_peer1224_astra_stage2b.out)
+
+$R_t(Wh+b)=R_tWh+R_tb$
+
+$R_t T_b=T_{R_tb}R_t$
+
+$R=((3,-4),(4,3))/5$
+
+$R\mathcal Q(e_1)=(3/5,4/5)$
+
+$x=b=(2/5,0)$
+
+#### `OPERATOR_CARD_V1` PEER-B2-B4 · Affine chunk scan, causal Jacobian and phase readout
+
+- **Type and status.** Stage 2B exact operator and controls. Live transfer remains a candidate.
+- **T⁰ and oracle.** [ASTRA_STAGE2B_FRONTIER_SYNTHESIS.md:170–237](../scratch/sprint_dec24/retro_peer1224/ASTRA_STAGE2B_FRONTIER_SYNTHESIS.md#L170-L237) · [verify_peer1224_astra_stage2b.out](../scratch/sprint_dec24/retro_peer1224/verify_peer1224_astra_stage2b.out)
+
+$$
+V'=[V,u],\qquad
+T'=\begin{pmatrix}T&-\beta T(V^*u)\\0&\beta\end{pmatrix}.
+$$
+
+$$
+(L_2,R_2,B_2)\circ(L_1,R_1,B_1)
+=(L_2L_1,R_1R_2,L_2B_1R_2+B_2).
+$$
+
+$$
+M_t=L_{t:1}M_0R_{1:t}+
+\sum_{j=1}^t g_j\zeta_j (L_{t:j+1}v_j)(R_{j+1:t}^*u_j)^*.
+$$
+
+$$
+f(x)=\frac{(1-x^2,2x)^\top}{1+x^2},\quad
+f'(x)=\frac{(-4x,2(1-x^2))^\top}{(1+x^2)^2},\quad
+(u,v,q,s)=(f(x),f(x+1),f(2x),(1+x)/2).
+$$
+
+$$
+\begin{aligned}
+\dot H_w &= \dot s\,ww^\top+(s-1)(\dot w w^\top+w\dot w^\top),\\
+\dot B &= -2s\dot s\,vu^\top+(1-s^2)(\dot v u^\top+v\dot u^\top),\\
+\dot M_t &= \dot L M_{t-1}R+L\dot M_{t-1}R+LM_{t-1}\dot R+\dot B,\\
+\dot y_t &= \dot M_tq+M_t\dot q .
+\end{aligned}
+$$
+
+$$
+D_t=\rho e^{-i\omega}D_{t-1}+v_tu_t^*,\qquad M_t(z_tq)=D_tq.
+$$
+
+$$
+x_n=a x_{n-1}-b a^{n-1}y_0-b^2\sum_{i=1}^{n-1}a^{n-1-i}x_{i-1}.
+$$
+
+#### `OPERATOR_CARD_V1` PEER-C3-E2 · Metric transpose and positive-orientation conjugation
+
+- **Type and status.** Stage 2B exact operator and controls. Live transfer remains a candidate.
+- **T⁰ and oracle.** [ASTRA_STAGE2B_FRONTIER_SYNTHESIS.md:294–306](../scratch/sprint_dec24/retro_peer1224/ASTRA_STAGE2B_FRONTIER_SYNTHESIS.md#L294-L306) · [verify_peer1224_astra_stage2b.out](../scratch/sprint_dec24/retro_peer1224/verify_peer1224_astra_stage2b.out)
+
+$$
+z_H=H^{-1}Q^\top(QH^{-1}Q^\top)^{-1}y,\qquad
+\|z\|_H^2=\|z_H\|_H^2+\|z-z_H\|_H^2 .
+$$
+
+$s-\mu_t=Q(x-\mu_s)=y$
+
+$QQ^\top=I$
+
+$\hat x=\mu_s+Q^\top y$
+
+$Q=[I_2,0]$
+
+$Hz=Q^\top\lambda$
+
+$H_{13}=H_{31}=1$
+
+#### `OPERATOR_CARD_V1` PEER-E2-E3-X1 · Orientation, five-view spectrum and matched controls
+
+- **Type and status.** Stage 2B exact operator and controls. Live transfer remains a candidate.
+- **T⁰ and oracle.** [ASTRA_STAGE2B_FRONTIER_SYNTHESIS.md:376–414](../scratch/sprint_dec24/retro_peer1224/ASTRA_STAGE2B_FRONTIER_SYNTHESIS.md#L376-L414) · [verify_peer1224_astra_stage2b.out](../scratch/sprint_dec24/retro_peer1224/verify_peer1224_astra_stage2b.out)
+
+$$
+C_+=(C-JCJ)/2,\quad C_-=(C+JCJ)/2,\qquad
+\Delta_{\mathbb C}=2(\|C\|_*-\|C_+\|_*).
+$$
+
+$$
+\mathbb E\|X-Y\|^2=2k-2\operatorname{tr}\mathbb E[mY^\top]
+\ \ge\ 2k-2\operatorname{tr}\sqrt M .
+$$
+
+$$
+I=M+\frac{V-1}{V}W,\qquad M-W/V=\frac{VM-I}{V-1}.
+$$
+
+$C=\mathbb E[yx^\top]$
+
+$J=\left(\begin{smallmatrix}0&-I\\I&0\end{smallmatrix}\right)$
+
+$\langle C_+,R\rangle_F\le\|C_+\|_*$
+
+$C=\operatorname{diag}(1,1,-1,-1)$
+
+### Savant Dec 22–25 cross-pillar collisions
+
+- [SUBQ_SAVANT15_RETRO_SWEEP.md](../scratch/sprint_dec24/retro_subq_savant15/SUBQ_SAVANT15_RETRO_SWEEP.md) `c3cc60eaa166d6998b77f13b7194f9cff6ed1e1322aea509288a3241df816b31` · [LOST_VALUE_INVENTORY.json](../scratch/sprint_dec24/retro_subq_savant15/LOST_VALUE_INVENTORY.json) `ddbf0f7135207f84e031dd3923900e8f98989a6145f381cc69086359934793c0`
+
+#### `OPERATOR_CARD_V1` CX-01 · Woodbury-Schur determinant product rule / order-invariance
+
+- **Bare operator.** det(A + U C^{-1} V^T) det(C) = det(A) det(C + V^T A^{-1} U); sequence product prod_t(1+S_t) = det(Sigma_YY0)/det(Sigma_YYT)
+- **Invariant.** Product of sequential determinant ratios equals batch determinant ratio for every ordering (Gaussian conditioning = exact quadratic minimization)
+- **Matched check.** Exact rational value 32761/20736 on the diffusion D4 fixture and 139191313951/69265907668 on A1_dim_3_2_5, with order/batch invariance; same verifier returns the same rationals across all four sources.
+- **Kill gate.** Any nonsingular instance where sequential/downdate determinant ratio differs from batch exact rational, or where the ridge floor R>0 is dropped and the identity fails (A4_T4); on diagonal covariance the stale-pivot overshoot +25/20736 must vanish.
+- **Evidence status.** Archived matched checks and candidate cross-pillar transfers. Proposed compute tier: CPU exact-Q / Lean 4.
+
+- **T⁰.** [scratch/sprint_dec24/whypeel_parta_partb/SOP27_WHY_PEEL_PARTA_PARTB.md:22-23](../scratch/sprint_dec24/whypeel_parta_partb/SOP27_WHY_PEEL_PARTA_PARTB.md)
+  > det(A + U C^{-1} V^T) det(C) = det(A) det(C + V^T A^{-1} U).
+- **T⁰.** [scratch/sprint_dec24/braid_schur_eig/SUMMARY_SCHUR_EIG_BRAID.md:4-5](../scratch/sprint_dec24/braid_schur_eig/SUMMARY_SCHUR_EIG_BRAID.md)
+  > SEIG-1 ... prod(1+S_t) = det(Sig_YY0)/det(Sig_YYT) = det(D+A Sig_XX0 A^T)/det(D+A Sig_XgY0 A^T) = 2648306/8281.
+- **T⁰.** [scratch/sprint_dec24/diffusion_convergence/DIFFUSION_CONVERGENCE_LPI327_REPORT.md:88-96](../scratch/sprint_dec24/diffusion_convergence/DIFFUSION_CONVERGENCE_LPI327_REPORT.md)
+  > prod g = det(P)/det Cov(Y|x2) = det(I + (25/144)P); sequential 97/72 * 32761/27936 = 169/144 * 32761/24336 = 32761/20736; stale pivots 16393/10368
+- **T⁰.** [scratch/sprint_dec24/whypeel_parta_partb/SOP27_WHY_PEEL_PARTA_PARTB.md:22-24](../scratch/sprint_dec24/whypeel_parta_partb/SOP27_WHY_PEEL_PARTA_PARTB.md)
+  > A1_dim_3_2_5: 139191313951/69265907668; A1_dim_5_4_3: 65359133593855/4012900053366; batch_Y == batch_O == seq_fwd == seq_rev
+- **T⁰.** [scratch/sprint_dec24/crystalspinor_v0/CRYSTALSPINOR_V0_DESIGN.md:50-53](../scratch/sprint_dec24/crystalspinor_v0/CRYSTALSPINOR_V0_DESIGN.md)
+  > M_b = I_2 - U_b W_b ... projective Frobenius normalization M_b -> M_b/||M_b||_F at every doubling stage
+
+#### `OPERATOR_CARD_V1` CX-02 · Reynolds/isotypic group averaging + one dual witness yields L1/L2/Linf/2-SAT bounds
+
+- **Bare operator.** Z_bar = (1/|G|) sum_g P_g Z P_g^T with <Z_bar,M> = <Z,M> for G-invariant M; one Z simultaneously certifies L1, L2, Linf and discrete 2-SAT via Holder; D4 isotypic decomposition 64 -> 10 invariant / 5 blocks (528 entries)
+- **Invariant.** Exact dual objective preserved under symmetry averaging; lossless representation requires all 5 isotypic blocks (528 vs 4,096 entries), not the 10x10 invariant block alone
+- **Matched check.** Same C_5(5/6) dual gives <Z_bar,M> = -55/81, L1 55/468 and L2^2 605/219024; same Z_curl gives L1_cross 2/15, Linf_cross 1/45 and 2-SAT k*=3; D4 exact test returns 528 entries vs 4096.
+- **Kill gate.** Find a G-invariant M where <Z_bar,M> != <Z,M>, or a PSD/cone violation after averaging, or a case where the same Z_curl fails the 2-SAT k*=3 equality. Any asymmetric dual whose averaged certificate is not in the cone kills the transfer.
+- **Evidence status.** Archived matched checks and candidate cross-pillar transfers. Proposed compute tier: Lean 4 / CPU exact-Q.
+
+- **T⁰.** [scratch/sprint_dec24/whypeel_quotient_lp_recurrence/SOP27_WHY_PEEL_QUOTIENT_LP_RECURRENCE.md:40](../scratch/sprint_dec24/whypeel_quotient_lp_recurrence/SOP27_WHY_PEEL_QUOTIENT_LP_RECURRENCE.md)
+  > Averaging #29's asymmetric rank-3 fan-triangulated dual Z_c5 over signed G_5 ... collapses all 5 edge magnitudes to ONE orbit scalar (<Z_bar, M> = -55/81 unchanged), strictly lifting L_1: 11/96 -> 55/468 (= 5 * L_inf) and L_2^2: 121/43848 -> 605/219024!
+- **T⁰.** [scratch/sprint_dec24/whypeel_quotient_lp_recurrence/SOP27_WHY_PEEL_QUOTIENT_LP_RECURRENCE.md:44-46](../scratch/sprint_dec24/whypeel_quotient_lp_recurrence/SOP27_WHY_PEEL_QUOTIENT_LP_RECURRENCE.md)
+  > K_{3,3}\M (3/5) (Z_curl): L_1_cross >= 2/15, L_inf_cross >= 1/45 ... evaluating the exact same Z_curl at r = 1 yields L_1/2 = 3 == exact 2-SAT k*!
+- **T⁰.** [scratch/sprint_dec24/OPUS56_D4_SCHUREIG_LEAN_RECEIPT.md:24-25](../scratch/sprint_dec24/OPUS56_D4_SCHUREIG_LEAN_RECEIPT.md)
+  > 64 -> 10 is exact only on the invariant subspace. The 10x10 matrix does not determine M (board_compression_not_faithful). A lossless description needs all five blocks, 528 numbers instead of 4096.
+- **T⁰.** [scratch/sprint_dec24/whypeel_parta_partb/SOP27_WHY_PEEL_PARTA_PARTB.md:22-24](../scratch/sprint_dec24/whypeel_parta_partb/SOP27_WHY_PEEL_PARTA_PARTB.md)
+  > det(A + U C^{-1} V^T) det(C) = det(A) det(C + V^T A^{-1} U).
+
+#### `OPERATOR_CARD_V1` CX-03 · Additive-key XOR obstruction vs Hermitian/quadratic key lift
+
+- **Bare operator.** For additive keys K(u,c)=mu+k_u+k_c, Delta = K(A,a)-K(A,b)-K(B,a)+K(B,b) = 0 identically; a linear readout W^T q therefore cannot fit XOR (+1,-1,-1,+1) since W^T 0 = 0 != +4. Paired-frequency Hermitian features s_r = u_r . v_r and a_r = u_r x v_r give Delta != 0 and are invariant under common RoPE because theta_{2r}=theta_{2r+1}=omega_r.
+- **Invariant.** 2x2 mixed difference Delta = S00 + S11 - S01 - S10; must be 0 for additive keys, nonzero for bilinear/Hermitian features, and must be invariant under SO(2) RoPE and O(2) reflections.
+- **Matched check.** Exact rational Delta = -2.0000 under SO(2) rotation (3/5,4/5) and RoPE on, 100.00% XOR at t=4095 and t=1e6 with max drift 2.22e-16; linear/rolling baselines Delta = 0 and <=48.44%.
+- **Kill gate.** Any additive-key (rank-1 sum of separate u,c) model with Delta != 0 on a held-out 2x2 XOR kills the invariant; conversely if Hermitian/quadratic lift fails 100% live XOR with RoPE ON or drifts >1e-13, kill the mechanism. Kill Quad-Ridge if fixed-state 100% collapses live (as observed 14.44%) without the paired-frequency fix.
+- **Evidence status.** Archived matched checks and candidate cross-pillar transfers. Proposed compute tier: CPU exact-Q -> RTX 3080 $0.
+
+- **T⁰.** [scratch/sprint_dec24/portal_offpolicy_siblings/OFFPOLICY_SIBLINGS_CONVERGENCE.md:44-48](../scratch/sprint_dec24/portal_offpolicy_siblings/OFFPOLICY_SIBLINGS_CONVERGENCE.md)
+  > For ANY additive key representation K(u, c) = mu + k_u + k_c ... Hence NO linear fast-weight matrix W (neither DeltaNet nor exact second-order Ridge/Woodbury!) can linearly separate the 2x2 XOR belief table (+1, -1, -1, +1) from additive keys alone, because W^T 0 = 0 != +4.
+- **T⁰.** [scratch/sprint_dec24/paired_rope_hermitian_probe/SUMMARY_PAIRED_ROPE_HERMITIAN.md:9-17](../scratch/sprint_dec24/paired_rope_hermitian_probe/SUMMARY_PAIRED_ROPE_HERMITIAN.md)
+  > linear_rope 46.88/26.56/14.06%; hermitian_group8_64_rope (64 feats, RoPE ON) 100.00/100.00/100.00/100.00%, max drift 2.22e-16.
+- **T⁰.** [scratch/sprint_dec24/strike_quad_ridge_xor/SOP27_WHY_PEEL_QUAD_RIDGE.md:1](../scratch/sprint_dec24/strike_quad_ridge_xor/SOP27_WHY_PEEL_QUAD_RIDGE.md)
+  > Why live collapsed (100% -> 14.44%): RoPE-before-lift phase beating (T2, ~100% attribution) ... intermodulation frequencies theta_i +/- theta_j ... Fixed state: 100.00% 2x2/8x8; NoPE + original decay: 100.00% 2x2/8x8.
+- **T⁰.** [scratch/sprint_dec24/ankhdjet_mcp_prototype/ANKHDJET_PORTAL_AND_MCP_REPORT.md:9,41](../scratch/sprint_dec24/ankhdjet_mcp_prototype/ANKHDJET_PORTAL_AND_MCP_REPORT.md)
+  > Any purely additive context bias leaves the four-corner contrast Delta = S00 + S11 - S01 - S10 at zero, capping accuracy near chance (56.25% on 4x4, 42.19% on 8x8). A bilinear coincidence gate supplies the missing product term (Delta = -2), reaching 100% on both 4x4 and 8x8 XOR.
+
+#### `OPERATOR_CARD_V1` CX-04 · Lossy projection / complement conditional MI and Schur loss
+
+- **Bare operator.** I(X;E|Y) - [I(X;Z)-I(X;Y)] = I(X;(Y,E)|Z); equivalently p(x,y,z)p(y)=p(x,y)p(y,z). Linear Schur loss S* - S_Q* = (b-b_Q)^T C (b-b_Q) with b=C^{-1}mu. Compression is lossless iff X -> Z -> (Y,E) / C^{-1}mu in range(R^T).
+- **Invariant.** Zero complement conditional MI = zero discarded target information; equality iff the compressed variable Z is a sufficient statistic for X.
+- **Matched check.** Exact rational Schur loss for L=[[5,4],[4,5]] gives delta = 41/81 and 1681/81 = 20.75x over naive; the nrdxp exact oracle exhausts 330 Boolean triple distributions, 315 closed kernel laws, 729 TV/test combinations, 1,920 deterministic side-channel laws, 35 Bayes laws.
+- **Kill gate.** One positive-mass fiber with two different conditional posteriors (one-bit witness) kills sufficiency; e.g. A1=S, O1=X xor S, A2=S yields I(X;A2|O1)=1 bit if A1 is omitted. Any projection whose gap is nonzero predicts nonzero KL; if observed KL=0 despite nonzero gap, falsified.
+- **Evidence status.** Archived matched checks and candidate cross-pillar transfers. Proposed compute tier: Lean 4 / CPU exact-Q.
+
+- **T⁰.** [scratch/sprint_dec24/nrdxp_grounding_necessity/FINDINGS.md:7-8](../scratch/sprint_dec24/nrdxp_grounding_necessity/FINDINGS.md)
+  > N0 · exact saturation I(X;E|Y)-[I(X;Z)-I(X;Y)]=I(X;(Y,E)|Z). Equality iff X->Z->(Y,E) also holds.
+- **T⁰.** [scratch/sprint_dec24/peer_pingpong/FINDINGS.md:6](../scratch/sprint_dec24/peer_pingpong/FINDINGS.md)
+  > T6 ... S^* - S_Q^* = (b-b_Q)^T C (b-b_Q) (b=C^{-1}mu); Rank-1 (1001,-1000) recovers 1002001/2001 population SNR ...
+- **T⁰.** [scratch/sprint_dec24/convergence_weaver/FINDINGS.md:4](../scratch/sprint_dec24/convergence_weaver/FINDINGS.md)
+  > S^* - S_R^* = (b-b_R)^T C (b-b_R) (1002001/2001); K_Schur ties unique_maximizer_iff_gap to delta = S_k - S_{k+1} (L=[[5,4],[4,5]] => 41/81)
+- **T⁰.** [scratch/sprint_dec24/DORY2_E2E_CRYSTALSPEC_REPORT.md:89-90](../scratch/sprint_dec24/DORY2_E2E_CRYSTALSPEC_REPORT.md)
+  > Zero-train damp_diag_025 (72 KiB) is FALSIFIED at 1K-8K: It worsens streaming PPL ratio at ALL 4 lengths (1.0055-1.0080x vs raw 1.0037-1.0056x) and worsens AR KL at 1K, 4K, 8K. Drop damp_diag_025!
+
+#### `OPERATOR_CARD_V1` CX-05 · Finite-horizon quotient / protected memory / bounded-excursion deficit composition
+
+- **Bare operator.** s E_H t iff for all w in Sigma^H, T_w(s)=T_w(t); |C|_min = |Q/E_H| with d_0=L, d_{j+1}=floor(q d_j), H=min{j:d_j=0}. Repeater feedback K^{H+1} >= max_{|u|=H} |T_u(Q)|. L-step deficit composition: query cap L on V_Q x {0..L}; potential iff L <= 1 in the Collatz instance.
+- **Invariant.** Exact equivalence-class count under H-step output equivalence; protected memory size equals number of classes; bounded excursion theorem independent of |S| and path length
+- **Matched check.** Exhaustive enumeration of all 729 3-state and 65,536 4-state binary tables gives 5 and 15 partitions with histograms (57,168,504) and (1840,4608,15408,43680); Collatz instance potential exists iff L<=1 with 3-edge cycle -5,-7,-10 ratio 9/8.
+- **Kill gate.** Two states with identical H-step behavior but different required next-step behavior that changes task success (falsifies |Q/E_H|), or a cap L=2 potential for any k (falsifies Collatz/MLC excursion), or product-graph LP failing exact-Q Farkas verification. Filled-box requirement forces H=1 by neighbor connectivity.
+- **Evidence status.** Archived matched checks and candidate cross-pillar transfers. Proposed compute tier: Lean 4 / CPU exact-Q.
+
+- **T⁰.** [scratch/sprint_dec24/peer_pingpong/FINDINGS.md:4-5](../scratch/sprint_dec24/peer_pingpong/FINDINGS.md)
+  > T1 ... |C|_min^aut = |Q / E_H|, where s E_H t <=> forall w in Sigma^H, T_w s = T_w t, d_0 = L, d_{j+1} = floor(q d_j), H = min{j : d_j = 0} ... Exhausted all 729 3-state and 65,536 4-state binary tables ... T2 ... K^{H+1} >= max_{|u|=H} |T_u(Q)|
+- **T⁰.** [scratch/overnight_wave_dec24/wave1e_math_closure/SUMMARY_WAVE1E.md:2-4](../scratch/overnight_wave_dec24/wave1e_math_closure/SUMMARY_WAVE1E.md)
+  > Collatz: proved, with the brief corrected. L27's run of 1s is exactly the L=infinity case of the PR #19 excursion program. ... Sharp threshold: a potential exists iff L <= 1, for every 2^k. Every L >= 2 fails on the 3-edge cycle -5, -7, -10 (ratio 9/8).
+- **T⁰.** [scratch/portal_sweep_dec23_b/SOP27_WHY_PEEL_MLC_AND_KROMEMINT_NEON.md:151](../scratch/portal_sweep_dec23_b/SOP27_WHY_PEEL_MLC_AND_KROMEMINT_NEON.md)
+  > L-Excursion Dichotomy Theorem: Either every negative-deficit excursion has length <= L ... OR an excursion of length > |V_Q| closes a quotient cycle, yielding an exact Farkas negative-cycle refutation ... Kill Gate KG-MLC-1: Construct a 32-state coupled system quotienting to |V_Q|=6 with a 2-step negative excursion (-1/4, -1/4) recovered by +1 on step 3. Pass: L=0 fails; L=2 Farkas LP returns exact rational certificate.
+- **T⁰.** [scratch/sprint_dec24/peer_pingpong/LEAN_SPEC_MEMORY_HORIZON.md:1](../scratch/sprint_dec24/peer_pingpong/LEAN_SPEC_MEMORY_HORIZON.md)
+  > Memory-Horizon & Sticking-Floor Theorem (pure-math Lean 4 spec; file exists, not in any cartography ledger).
+
+#### `OPERATOR_CARD_V1` CX-06 · Det/Sign chirality wall with exceptional primes {2,5} and finite-group parity
+
+- **Bare operator.** For a faithful representation phi: S_5 -> SL_4(K), det(phi(g))=sgn(g) gives a contradiction iff -1 != +1 in K, i.e., char K not in {2,5}; det(I_4+J_4)=5 forces sqrt(5) for A_5 -> SO(4,Q). Reversible 3-wire gates on n>=4 wires act trivially on sign (spectator duplicates), so subgroup <= A_{2^n} and FWHT gap(t>=2^n-1)=0; for t=1 gap=3/n.
+- **Invariant.** Determinant/sign homomorphism on finite group action; parity of permutation generated by reversible gates
+- **Matched check.** Exhaustive 120/120 homomorphism check: no faithful S5 -> SL_4(GF(3)) (det 2 = -1), while faithful into SL_4(GF(2)) and SL_4(GF(5)) exist (120/120 each, all 14,400 products checked). Enumerating 161,280 3-wire gates at n=4 (and 403,200 at n=5) gives sign +1; exact FWHT gap(t=1)=3/n for n=3..8.
+- **Kill gate.** Exhibit a faithful S_5 -> SL_4(K) for any field with char K not in {2,5} (refutes sharpening), or a faithful A_5 -> SO(4,Q) preserving I_4+J_4 (refutes sqrt(5) obstruction), or any 3-wire gate of odd sign on n=4 (refutes parity wall).
+- **Evidence status.** Archived matched checks and candidate cross-pillar transfers. Proposed compute tier: Lean 4 / CPU exact-Q.
+
+- **T⁰.** [scratch/sprint_dec24/whypeel_parta_partb/SOP27_WHY_PEEL_PARTA_PARTB.md:48](../scratch/sprint_dec24/whypeel_parta_partb/SOP27_WHY_PEEL_PARTA_PARTB.md)
+  > Since det(phi(g)) = sgn(g) on all S_5 (det_of_parity, Obstruction.lean:51-71), det = +1 creates a contradiction if and only if -1 != +1, i.e., char K != 2! Thus math0#323's [IsCharP K 0] hypothesis can be sharpened all the way to char K not in {2, 5} (2 * 5 invertible in K)!
+- **T⁰.** [scratch/sprint_dec24/strike3b_chirality_and_eq/SUMMARY_STRIKE3B_CHIRALITY.md:2](../scratch/sprint_dec24/strike3b_chirality_and_eq/SUMMARY_STRIKE3B_CHIRALITY.md)
+  > Every S_5->SO(4) homomorphism kills A_5, including in fixed block products. Both faithful 4D irreps reverse orientation on odd tokens. SO(4) image size <=2.
+- **T⁰.** [scratch/portal_sweep_dec23_b/SOP27_WHY_PEEL_MLC_AND_KROMEMINT_NEON.md:170](../scratch/portal_sweep_dec23_b/SOP27_WHY_PEEL_MLC_AND_KROMEMINT_NEON.md)
+  > Genuine general finite-group theorem: Z^H/pi(L) = (U/L)/2(U/L) for any central involution z with B subset L. Transfers verbatim to our S5HermitianUnitCerts group 2T = SL_2(F_3) -> A_4!
+- **T⁰.** [scratch/overnight_wave_dec24/wave1b_silicon_wsp/SUMMARY_WAVE1B.md:7](../scratch/overnight_wave_dec24/wave1b_silicon_wsp/SUMMARY_WAVE1B.md)
+  > Parity wall: reversible 3-wire moves stay even (spectators duplicate each swap); 2 gates + one temp wire swap words 14<->15 (4-wire odd); all 128 cubics lift odd; cubic ANF coefficient = |f| mod 2.
+
+#### `OPERATOR_CARD_V1` CX-07 · Rounding tie-boundary / unique-maximizer gap -> discrete branch divergence
+
+- **Bare operator.** Nearest-even sticky set for x <- Q(q*T(x)): A = 1/(2(1-q)), R = floor(A), E = R - 1_{A=R, R odd}; nearest-away fixes [-R,R], nearest-even [-E,E], truncation {0}; q=4/5 -> 5 sticky states [-2,2]. Any step with min_t |logit_1 - logit_2| <= 1 ULP allows a discrete argmax flip.
+- **Invariant.** Fixed-point map iteration has a finite sticky set determined by rounding mode; emitted min logit gap guards determinism
+- **Matched check.** Exact sticky-set enumeration at q=4/5 gives [-2,-1,0,1,2] for nearest-even and [0] for truncation (65,664 trained rates); deterministic repeated M=1 runs must give 0 mismatches on math/code/prose/chat.
+- **Kill gate.** Emit min_t |logit_1-logit_2|; any flip when the margin exceeds 1 ULP, or failure of the fixed-order reduction to remove all 41/192 mismatches, kills the determinism fix. If nearest-even sticky set does not match the exact formula, kill the rounding audit.
+- **Evidence status.** Archived matched checks and candidate cross-pillar transfers. Proposed compute tier: CPU exact-Q / RTX 3080 $0.
+
+- **T⁰.** [scratch/sprint_dec24/peer_pingpong/FINDINGS.md:6-7](../scratch/sprint_dec24/peer_pingpong/FINDINGS.md)
+  > T4 ... Rounding Duality: ... R_stick(q) = floor(1/(2(1-q))) ... q=4/5,15/16,31/32 gives 5/17/33 sticky states; nearest-away fixes [-R,R] ... toward-zero {0} (drifts -17.3% unrenorm on S^2)
+- **T⁰.** [scratch/sprint_dec24/DORY2_STAGE1B_REPORT.md:103](../scratch/sprint_dec24/DORY2_STAGE1B_REPORT.md)
+  > relu2_compact_kernel Warp-atomicAdd Nondeterminism on margin == 0.000 Ties (task-219): Running identical M=1 k=4 twice ... 45/64 on code (first flip at idx 18), 32/64 on prose (idx 14), and 7/64 on chat (idx 57) due to warp-atomicAdd summation order permuting by 1 BF16 ULP on exact margin == 0.000 ties.
+- **T⁰.** [scratch/sprint_dec24/kaizen_delta_15/FINDINGS.md:18-19](../scratch/sprint_dec24/kaizen_delta_15/FINDINGS.md)
+  > Zero-gap tie boundary -> 1 ULP discrete divergence: ... relu2_compact_kernel warp-atomicAdd flips M=1 vs M=1 on exact margin==0.000 ties ... unique_maximizer_iff_gap (lambda_k=lambda_{k+1} breaks argmax uniqueness)
+- **T⁰.** [scratch/sprint_dec24/crystalspinor_v0/SOP27_WHY_PEEL_CRYSTALSPINOR_V0.md:20](../scratch/sprint_dec24/crystalspinor_v0/SOP27_WHY_PEEL_CRYSTALSPINOR_V0.md)
+  > Across 65,664 trained PCS rates ... round_half_even stuck 24,373 (37.12%) at code 1 ..., while truncate stuck 0 / 65,664 (0%) identically!
+
+#### `OPERATOR_CARD_V1` CX-08 · Emptiness-coding / zero-skipping threshold and sparse relu^2
+
+- **Bare operator.** Two-level window/line skip wins iff L_S2 < L_R0, i.e. mq + f0 > 1 + 1/C (equivalently q > (C+1)/(8C) at f0=0); for Dory relu^2 MLP, exact zero fraction p_zero ~= 90.04% allows exact zero-skipping of down_proj
+- **Invariant.** Exact bit-budget inequality and exact zero-skip parity (0 approximation error; host sync 0)
+- **Matched check.** Exact rational inequality mZ+FC > T+TC on real 129x20 trace (ATC); real Dory 90.035% relu² zeros verified; sparse down_proj parity worst_fp16_err 0.000244 <= 1e-3.
+- **Kill gate.** If actual q <= exact threshold on a real trace, skip mechanism loses; if sparse kernel changes any greedy token or produces host sync >0, kill; if WBR-8 fails at p<=threshold, kill. Software SMBR-8 void masking on G6 is already KILLED (loses -0.17% vs CUDA multi-stream).
+- **Evidence status.** Archived matched checks and candidate cross-pillar transfers. Proposed compute tier: CPU exact-Q / RTX 3080 $0.
+
+- **T⁰.** [scratch/sprint_dec24/EIM1_PURE_MATH_CODING_SPEC.md:29-31](../scratch/sprint_dec24/EIM1_PURE_MATH_CODING_SPEC.md)
+  > When A_L = T (no fully empty windows), L_S2(M) < L_R0 holds if and only if q > q*(C) := (C + 1)/(8C). With f_0 = 1 - A_L/T fully empty windows, the exact boundary improves to 8q + f_0 > 1 + 1/C.
+- **T⁰.** [scratch/sprint_dec24/EIM1_OPUS56_DEEP_SYNTHESIS_AND_WHYPEEL.md:55](../scratch/sprint_dec24/EIM1_OPUS56_DEEP_SYNTHESIS_AND_WHYPEEL.md)
+  > Rejected. The threshold "empty share above 13.125%". One empty row in eight gives 12.5% and still wins, 1,268 < 1,280 ... The exact condition is mZ + FC > T + TC.
+- **T⁰.** [scratch/sprint_dec24/DORY2_E2E_CRYSTALSPEC_REPORT.md:44-51](../scratch/sprint_dec24/DORY2_E2E_CRYSTALSPEC_REPORT.md)
+  > relu2_compact_kernel ... exact numerical parity vs dense ... M=1 | 1,244 (89.88%) | W4 Dense -> Sparse 60.67 -> 19.11 | 3.18x / 1,018.7 GB/s | W8 106.97 -> 29.24 | 3.66x / 1,311.4 GB/s
+- **T⁰.** [scratch/sprint_dec24/LPI335B_MULTISCALE_BINARY_RASTER.md:5-10](../scratch/sprint_dec24/LPI335B_MULTISCALE_BINARY_RASTER.md)
+  > WBR-8 ... 40.31% saved vs dense at p=10% (30/30 vs Null-R), 8-token XOR exact AUC 0.9977, TWCR-v1 146.63 B/tok (53.47x)
+
+#### `OPERATOR_CARD_V1` CX-09 · Tight cuts distributive lattice / quotient DAG / Hall-operator duality
+
+- **Bare operator.** Tight cuts T(G;a,b) of a bipartite mask form a distributive lattice; quotient DAG G/T has m strict blocks + forced-zero E_0; Newton polytope of the determinant of a bipartite matrix has v(P_A)=m and v(P_C)=0; strict dominance iff extra is edge on every tight cut. Same construction arises in Hall completion minCutExcess4 and in weighted rigid-motion / PMU placement.
+- **Invariant.** Number m of strict blocks and the lattice closure (intersection and union of tight cuts are tight); equivalence to primal-dual optimal partition
+- **Matched check.** Exhaustive 4x4 mask census m={1:6785,2:8156,3:8208,4:10704} over 65,536 masks and 3x3 m={1:34,2:54,3:108} over 512 masks; same lattice/DAG construction from the Hall enumerator must reproduce the census.
+- **Kill gate.** Find one mask whose intersection or union of two tight cuts is not tight, or whose strict-block count differs from the census.
+- **Evidence status.** Archived matched checks and candidate cross-pillar transfers. Proposed compute tier: CPU exact-Q / Lean 4.
+
+- **T⁰.** [scratch/overnight_wave_dec24/strike1_trio_quotient_theory/FINDINGS.md:16](../scratch/overnight_wave_dec24/strike1_trio_quotient_theory/FINDINGS.md)
+  > Tight cuts T(G;a,b) form a distributive lattice inducing quotient DAG G/T of m strict blocks + forced-zero E_0 (verified on 4x512 3x3 & 65,536 4x4 masks: m={1:34,2:54,3:108} and {1:6785,2:8156,3:8208,4:10704}).
+- **T⁰.** [scratch/overnight_wave_dec24/strike17_hall_completion/SUMMARY_STRIKE17_ROUND1.md:5](../scratch/overnight_wave_dec24/strike17_hall_completion/SUMMARY_STRIKE17_ROUND1.md)
+  > Tight cuts form a distributive lattice (Strike-12 DAG bridge, 37,440/37,440 verified);
+- **T⁰.** [scratch/sprint_dec24/peer_pingpong/FINDINGS.md:6](../scratch/sprint_dec24/peer_pingpong/FINDINGS.md)
+  > T6 ... optimal SNR row still loses 2001/20020 bits on a same-C non-Gaussian fault ...
+
+#### `OPERATOR_CARD_V1` CX-10 · Positive-drift quotient cycle / gate-vs-clip (reward hacking)
+
+- **Bare operator.** In a finite quotient MDP, an exploit is a cycle with positive proxy drift and negative true lift; Bellman-Ford/Farkas cycle witness fails potential feasibility. A zero gate is edge deletion; an asymmetric advantage clip min(0, r-rbar) cannot remove a positive-drift cycle on positively rewarded hacks.
+- **Invariant.** Negative-cycle Farkas witness on quotient graph; gate restores potential feasibility, clip does not.
+- **Matched check.** Exact 3^8=6561 grid: 0 clip violations, 254/256 inversion witness, 6304 pass-preservations; Farkas cycle telescoping -1/2.
+- **Kill gate.** KG-ML-2 verbatim: gate must cut hack rate >=5x vs raw; clip-alone must NOT. If clip-alone suffices, separation falsified. Any negative cycle in the lift or positive-mass distinguishing continuation kills the quotient claim.
+- **Evidence status.** Archived matched checks and candidate cross-pillar transfers. Proposed compute tier: RTX 3080 $0 / CPU exact-Q.
+
+- **T⁰.** [scratch/overnight_wave_dec24/wave1c_ml_theory/PRETRAIN_REWARD_CONTINUAL_WHY_PEEL.md:72-107](../scratch/overnight_wave_dec24/wave1c_ml_theory/PRETRAIN_REWARD_CONTINUAL_WHY_PEEL.md)
+  > Reward hacking = an unintended positive-drift cycle in the quotient MDP whose lift has negative true value. ... Cycle s2 -> P -> s2: proxy drift +1/2 per lap (B11), true lift -1/2 per lap (B12). ... Clip is the inversion fix; gate is the structural fix; neither substitutes for the other.
+- **T⁰.** [scratch/overnight_wave_dec24/wave1c_ml_theory/PRETRAIN_REWARD_CONTINUAL_WHY_PEEL.md:90-99](../scratch/overnight_wave_dec24/wave1c_ml_theory/PRETRAIN_REWARD_CONTINUAL_WHY_PEEL.md)
+  > A_wrong=+k/16 ... 254/256 inversions, 0/6561 clip violations, 6304 pass-preservations
+- **T⁰.** [scratch/overnight_wave_dec24/wave1a_math_agentfound/AGENT_FOUNDATIONS_WHY_PEEL.md:217](../scratch/overnight_wave_dec24/wave1a_math_agentfound/AGENT_FOUNDATIONS_WHY_PEEL.md)
+  > In an eight-item group with k penalties of -1/2 and the rest zero, each zero has centred coefficient k/16.
+
+#### `OPERATOR_CARD_V1` CX-11 · Phase-covariant carrier / unitary Householder-WY (P_PROBE invariance)
+
+- **Bare operator.** Conjugation by a time-dependent phase diag(e^{i omega t}) cancels in Hermitian products u* v; PCS-WY factor H(u; r, phi)=I-(1-r e^{i phi}) u u*, with beta=1-r e^{i phi} in closed unit disk; P_{t} update on S^2 has exact contraction rho_PCS(z_+) = 2 r^2 / ((1+r^2)+(1-r^2) z_+).
+- **Invariant.** Phase-invariant inner products and exact unit-sphere contraction; no CFL wall, exact phi decoupling.
+- **Matched check.** Exact rational invariance of s_r=u·v, a_r=u×v and exact rho_PCS identity; PCS cap boundary c > -(1-r)/(1+r) (at r=1/2, c>-1/3; w=+-2 expands 5/4).
+- **Kill gate.** Unequal frequencies produce residual phase exp(i(omega_k-omega_j)h); any drift in Paired-RoPE XOR >1e-14 or failure of rho_PCS<1 at r in (0,1), z in (-1,1] kills the claim. At d>=3 the PCS/Honeycomb coincidence must fail by trace difference (d-2)(1-r).
+- **Evidence status.** Archived matched checks and candidate cross-pillar transfers. Proposed compute tier: Lean 4 / CPU exact-Q.
+
+- **T⁰.** [scratch/sprint_dec24/peer_lpi341_excavation/FINDINGS.md:5](../scratch/sprint_dec24/peer_lpi341_excavation/FINDINGS.md)
+  > Envelope and current · N0/N1 · psi(x,t)=Psi(x,t)e^{-i omega_0 t} (138) ... The carrier change transfers to a timed recurrence.
+- **T⁰.** [scratch/sprint_dec24/crystalspinor_v0/CRYSTALSPINOR_V0_DESIGN.md:39-46](../scratch/sprint_dec24/crystalspinor_v0/CRYSTALSPINOR_V0_DESIGN.md)
+  > H_{t,c} = I_2 - beta_{t,c} u_{t,c} u_{t,c}^*, beta_{t,c} = 1 - r_{t,c} e^{i phi_{t,c}} in D(1,1) ... ||s_{t,c} - n_{t,c}||^2 = rho_PCS(z_+) ||s_{t-1,c} - n_{t,c}||^2, rho_PCS(z_+) = 2 r^2/((1+r^2)+(1-r^2)z_+) < 1
+- **T⁰.** [scratch/sprint_dec24/crystalspinor_v0/SOP27_WHY_PEEL_CRYSTALSPINOR_V0.md:22](../scratch/sprint_dec24/crystalspinor_v0/SOP27_WHY_PEEL_CRYSTALSPINOR_V0.md)
+  > Re(beta) = -expm1(-y) + r * sin^2(phi)/(1+cos(phi)) (combining SpinControl-WY radial -expm1 + al-Kashi angular guard, verified exact in Seam 9.3!)
+- **T⁰.** [scratch/sprint_dec24/convergence_weaver/WEAVER_WAVE1_REPORT.md:1-10](../scratch/sprint_dec24/convergence_weaver/WEAVER_WAVE1_REPORT.md)
+  > Complementary Subspace Duality: H(v; r, 0) + D_hc(v; 1-r) = (1+r) I_d, H * D_hc = r I_d, P_x = H(x; 0, 0) ... Exact d=2 complex coincidence.
+
+#### `OPERATOR_CARD_V1` CX-12 · Farey / non-power-of-2 split-K SM-wave scheduler
+
+- **Bare operator.** C(s)=w/P+alpha+(r(s)-alpha P)/(P*s), r(s)=(-ws) mod P; optimal s is an upper intermediate convergent denominator of w/P; doubling a job (Q2->W4) is free iff 2ws <= P
+- **Invariant.** Exact wave count ceil(w/(P*s)); same scheduler governs GPU SM waves, Turing ACE periodic delay lines, and bitfield emptiness packing
+- **Matched check.** Exact rational enumeration over 14,394 cases; non-power-of-2 s* strictly beats best power of 2 in 26/30 canonical cases (up to 31/28 at P=142,w=32,s=31 vs 4); exact free-upgrade iff 2ws <= P (11 pairs at H200 P=132, L40S P=142).
+- **Kill gate.** Measured GPU wall-clock must match the predicted wave count/occupancy and >=3x latency benefit; if non-power-of-2 s* fails to beat power-of-2 in hardware timing or if 2ws<=P does not yield zero extra waves, kill the scheduler transfer.
+- **Evidence status.** Archived matched checks and candidate cross-pillar transfers. Proposed compute tier: RTX 3080 $0 / CPU exact-Q.
+
+- **T⁰.** [scratch/sprint_dec24/OPUS56_PURE_COMB_MATH_REPORT.md:13-36](../scratch/sprint_dec24/OPUS56_PURE_COMB_MATH_REPORT.md)
+  > C(s) = w/P + alpha + (r(s) - alpha P)/(P*s), where r(s) = (-ws) mod P. The best s is always a hull vertex of the upper intermediate convergents of w/P ... Doubling a job is free exactly when 2ws <= P, so only for jobs filling at most half of one wave.
+- **T⁰.** [scratch/sprint_dec24/LPI331_GRAPH_INFERENCE_NEON.md:16](../scratch/sprint_dec24/LPI331_GRAPH_INFERENCE_NEON.md)
+  > G6 Non-Power-of-2 split_K SM-Wave Graph: Power-of-2 split_K leaves Qwen3-4B stuck in brutal SM tail waves ... Non-power-of-2 split_K (sk=7, 1 full wave) jumps SM occupancy to 97.3%-98.7% — and lets us upgrade wave-slack layers Q2 -> W4 at ~0 wall-clock cost!
+- **T⁰.** [scratch/sprint_dec24/LPI332_TURING_NEON.md:1](../scratch/sprint_dec24/LPI332_TURING_NEON.md)
+  > T6 (Turing 1945 ACE Optimum Coding): modular cyclic scheduling (t_i + d_i) mod P around periodic mercury delay-line latency rings (zero wait cycles) ... SURVIVES (Unifies directly with LPI-331 G6!)
+
+#### `OPERATOR_CARD_V1` CX-13 · Good-Turing OOV tail / rare-event accounting
+
+- **Bare operator.** Unseen tail mass P_0 = N_1/N (singletons / sample size); vocabulary-compression loss when switching 16K drafter to 152K Shared-E_0
+- **Invariant.** Good-Turing estimator matches observed rare-token tail mass
+- **Matched check.** On a finite token multiset, N_1/N must equal the empirical unseen-tail estimate; check on held-out WikiText-2 with a 16K-vs-152K vocab cutoff.
+- **Kill gate.** If held-out OOV mass differs from P_0 by more than the calibration tolerance, or routing on P_0 does not improve BPB vs fixed vocab, kill.
+- **Evidence status.** Archived matched checks and candidate cross-pillar transfers. Proposed compute tier: CPU exact-Q.
+
+- **T⁰.** [scratch/sprint_dec24/LPI332_TURING_NEON.md:1](../scratch/sprint_dec24/LPI332_TURING_NEON.md)
+  > T2b: Turing & Good (1941/53) Good-Turing OOV Estimator: Unseen tail mass P_0 = N_1 / N (singletons / sample size) for out-of-vocabulary events ... SURVIVES (Minor $0 Calibration Plug-In)
+- **T⁰.** [scratch/sprint_dec24/dory2_stage1b_run/FINDINGS.md:1-12](../scratch/sprint_dec24/dory2_stage1b_run/FINDINGS.md)
+  > Good-Turing p0 = 0.1943 (in training log)
+
+### December audited breakthrough receipts
+
+#### `OPERATOR_CARD_V1` ZETA-4 · Simple-or-double four-detector extremal certificate
+
+- **Status and boundary.** Exact arithmetic certificate; the submitted candidate's last recorded account status is queued.
+- **T⁰.** [STRIKE_B_REPORT.md:139–151](../scratch/strike_b_zeta_delsarte/STRIKE_B_REPORT.md#L139-L151) `11c6b2d84a6d0d2625448413167f452b7532db70f51acf885af21bac6e1c8239`
+
+For four detectors the coefficient of $t^2$ becomes $-1864813/21772800$ and the other two coefficients stay fixed. The exact certificate is
+
+$$
+\frac{1821503}{1864813}-B_4(t)=\frac{1864813}{21772800}
+\left(t-\frac{3329760}{1864813}\right)^2,\qquad
+D^{-1}\Delta(t_*)=\frac{(-741600,-689295,0,104055)^\top}{1864813}.
+$$
+
+**Why higher powers stop helping.** For every standard row $j\ge1$, the closed formulas above satisfy
+$$
+D_{j1}(4/3-349t/360)+D_{j2}(181t/4320-4/9)+D_{j4}t/32=\Delta_j(t).
+$$
+The derivative term in $D$ is the Gram matrix of $j x^{j-1}/\sqrt6$ on $[0,1]$, positive definite for any finite list of distinct positive powers. The other terms are positive semidefinite. Consequently the zero-padded vector solves the unique normal equations for every finite extension containing 1, 2 and 4. The score cannot change. Python checks rows 1–32 at both endpoints of the affine identity. Lean proves the cleared polynomial identity for arbitrary indices. This argument assumes the displayed standard formulas, fixed letter and window. The arithmetic file does not derive the analytic formulas from zeta.
+
+#### `OPERATOR_CARD_V1` EXCURSION-CAP · Banded deficit cycle and Collatz cap threshold
+
+- **Status and boundary.** Size-times-residue potential on the run-capped quotient. The cited proof is for the quotient model.
+- **T⁰.** [COLLATZ_EXCURSION_ISOMORPHISM_WHY_PEEL.md:10–19](../scratch/overnight_wave_dec24/wave1e_math_closure/COLLATZ_EXCURSION_ISOMORPHISM_WHY_PEEL.md#L10-L19) `b09e6d32f77b44a80aa4384d599a387f3a42323bf84d41a6b3faabd1341f9709`
+
+1. **The bound `(L+1)|V|` is not violated.** It is a theorem: if a cap-`L` program is infeasible, some refuting cycle has at most `(L+1)|V|` edges. The orbit of `2^m − 1` with `m > L` breaks the *hypothesis* that runs stay within `L`. It lies outside what the theorem covers.
+2. **The run of 1s refutes no finite `L`.** Its loop (at the residue of `−1`) is a negative cycle only when runs are uncapped.
+3. **The obstruction does not wait for `L → ∞`.** Every cap `L ≥ 2` already fails, at every level `2^k`, because of the 3-edge cycle `−5 → −7 → −10 → −5`. It has two odd steps, one even step, and ratio 9/8 > 1.
+So the exact threshold is: **a size-times-residue potential exists iff `L ≤ 1`** (Lean: `feasible_iff_cap_le_one`).
+
+#### `OPERATOR_CARD_V1` DORY2-SPARSE · Sparse down projection and committed long-context gauge
+
+- **Status and boundary.** Historical sm_86 benchmark. M=1, 2 and 4 gain at the tested sparsity; M=8 crosses over. The same report records the separate 8K last-loop gauge falsifier.
+- **T⁰.** [DORY2_E2E_CRYSTALSPEC_REPORT.md:43–53](../scratch/sprint_dec24/DORY2_E2E_CRYSTALSPEC_REPORT.md#L43-L53) `b8c71de396d87dcdecdd63ec5ec03dffe0eb41b2628ee4cd6eec5bf15cec56d5`
+
+### 1.4 Exact Zero-Skipping Sparse `relu²` `down_proj` (`TWCR-v1` Breakthrough)
+Column-major `[K, N]` (W8) / `[K, N//2]` (W4) storage paired with GPU-resident warp-ballot compaction (`relu2_compact_kernel`, 0 host sync, 100% CUDA-Graph safe, 0 extra weight bytes) achieves **exact numerical parity vs dense** (`worst_fp16_err = 0.000244 / 0.000488 <= 1e-3`, `worst_bf16_err = 0.000977 <= 1e-2`, including `0%` and `100%` nonzero edge cases):
+
+| Batch `M` | Active Cols / `12,288` (Void `%`) | W4 Dense -> **Sparse (`µs`)** | W4 Speedup / **Eff. `GB/s`** | W8 Dense -> **Sparse (`µs`)** | W8 Speedup / **Eff. `GB/s`** |
+| :---: | :---: | :---: | :---: | :---: | :---: |
+| **`M = 1`** | `1,244` (**`89.88%`**) | `60.67 ->` **`19.11`** | **`3.18×`** / **`1,018.7`** | `106.97 ->` **`29.24`** | **`3.66×`** / **`1,311.4`** |
+| **`M = 2`** | `1,943` (`84.19%`) | `158.90 ->` **`43.06`** | **`3.69×`** / `452.1` | `115.61 ->` **`58.75`** | **`1.97×`** / `652.5` |
+| **`M = 4`** | `2,843` (`76.86%`) | `110.50 ->` **`66.23`** | **`1.67×`** / `293.9` | `133.30 ->` **`101.38`** | **`1.32×`** / `378.2` |
+| `M = 8` | `3,783` (`69.21%`) | `109.36 -> 163.97` | `0.67×` *(WMMA crossover)* | `128.67 -> 215.99` | `0.60×` *(WMMA crossover)* |
+
+- **Fused Non-Linear & Recurrent Parity (`M=4` with rollback snapshots vs `modeling_dory2.py`):** `conv1d_silu_step` = **`0.0`** (out/state/hist), register-resident `gdp_step_fused` (`11.90 µs` at `M=1`) = **`0.0`** (out/state/rollback-hist0), `gated_group_rms_norm` = **`0.0`**, `argmax_margin` (`V=131,072`, all 32 warp lanes verified) = **`0.0`**, `nope_gqa_decode` + folded `affine_diag` gauge = `0.000732` (1 BF16 ULP).
+
+### Dec 22–25 recovery and shipment boundaries
+
+The following cards use the cutoff status from the original sweep. Eligibility and deployment decisions stay with the recovery queue.
+
+#### `OPERATOR_CARD_V1` LV-01 · Quantized-proxy functional-slice harvesting for giant-checkpoint distillation (LPI-333b) never carried past the CPU proof
+
+- **Cutoff status.** UNSHIPPED / DORMANT
+- **Recovery.** Run KG-333-P1 on locally cached Qwen/Gemma pairs; wire interp-interface weight_group_v1 selection to byte-range BF16 harvesting; publish a minimal student-distillation PR.
+- **Kill gate.** KG-333-P1: giant-slice distillation must beat matched-byte random/magnitude slices by >=20% held-out T_1 NLL reduction (Holm p<0.01, <=1% T_2 regression); Q2 precision-harvest PASS >=35% C4 PPL cut at <=1.08x wall, KILL if <15% or >1.15x wall.
+
+- **T⁰.** `scratch/sprint_dec24/LPI333_WEIGHT_TRAIN_NEON.md:5`
+  > Quantized-Proxy Functional Slice Harvesting (LPI-333b, Raz's Breakthrough): EMPIRICALLY CONFIRMED (KG-333b PASS ON REAL Qwen2.5-1.5B!).
+- **T⁰.** `scratch/sprint_dec24/LPI333_WEIGHT_TRAIN_NEON.md:84`
+  > Part 3a: Harvest 10% FP16 into Q2_bulk (Code PPL, KL cut vs 213.07) | 35.83 (+63.8% KL cut!) (Oracle 36.34, +62.0%)
+- **T⁰.** `scratch/sprint_dec24/LPI333_WEIGHT_TRAIN_NEON.md:96-98`
+  > $0 Local Phase-1 Kill Gate (KG-333-P1, Plug Into transverse-interp & CrystalSpec Edge/Q2): 1. Cross-Scale Giant-Slice Distillation ... PASS: beats matched-byte random/magnitude slices by >= 20% held-out T_1 NLL reduction (Holm p < 0.01, 0 regression on T_2 > 1%).
+
+#### `OPERATOR_CARD_V1` LV-02 · Daughter micro-architectures (PostBlock-Shift-Ptr, LogPower-Pos, E_0-bridge head) not folded into CrystalSpec
+
+- **Cutoff status.** UNSHIPPED
+- **Recovery.** Implement PostBlock-Shift-Ptr + LogPower-Pos + offline-foldable E_0-bridge head in the next drafter; run matched 1-layer W4 ablation on Qwen3-4B/Dory.
+- **Kill gate.** Train matched 1-layer W4 drafters (standard vs HalfShift-Pointer-KV, identical budget, 65M-token Qwen3-4B distill); kill if mean draft acceptance tau gain < +0.15 tok/cycle (Holm p<0.01).
+
+- **T⁰.** `scratch/sprint_dec24/DAUGHTER_SITE_FORENSICS.md:15-21`
+  > A4_ptr_postblock_shift strictly dominates Astra's A3_halfshift_ptr_shared on all 6 benchmarks ... PROMOTE (Preferred over Shared-Ptr for Stage-2 Qwen3-4B ablation!)
+- **T⁰.** `scratch/sprint_dec24/DAUGHTER_SITE_FORENSICS.md:21`
+  > A11_crystalspec_optimal hits #1 across all 12 arms on rare (tau = 4.4792, first_acc = 86.98%, NLL = 0.1117, -56.9% vs A0_std) and #1 on fresh_rule NLL (0.0149).
+- **T⁰.** `scratch/sprint_dec24/EIM1_PORTAL_EXCAVATION.md:148`
+  > Explicitly PENDING (Stage-2 Silicon): Real wall-clock GPU tok/s and J/tok gains of TBR-8 async multi-stream serving, VarnSpec asymmetric speculative trees, and HalfShift-Pointer-KV 1-layer drafters on real Qwen3-4B checkpoints remain empirical Stage-2 tests gated by the falsifiers in §4.1.
+
+#### `OPERATOR_CARD_V1` LV-03 · EIM-1 Stage-2 silicon gates never run (TBR-8, VarnSpec, HalfShift-Pointer-KV, Syndrome-Mux)
+
+- **Cutoff status.** PENDING
+- **Recovery.** Run the three Stage-2 falsifiers; prioritise the 1-layer drafter test (already prototyped in Daughter ablations).
+- **Kill gate.** VarnSpec: <+3% accepted tokens/ms on MATH-500+HumanEval -> kill; HalfShift-Pointer-KV: tau gain <+0.15 -> kill; Syndrome-Mux: C4 PPL degradation >0.5% -> kill (theoretical KILL already issued).
+
+- **T⁰.** `scratch/sprint_dec24/EIM1_PORTAL_EXCAVATION.md:148`
+  > Explicitly PENDING (Stage-2 Silicon): Real wall-clock GPU tok/s and J/tok gains of TBR-8 async multi-stream serving, VarnSpec asymmetric speculative trees, and HalfShift-Pointer-KV 1-layer drafters on real Qwen3-4B checkpoints remain empirical Stage-2 tests gated by the falsifiers in §4.1.
+- **T⁰.** `scratch/sprint_dec24/LPI335_EIM1_ADVERSARIAL_ASTRA.md:14`
+  > The wall-clock and model-quality gates remain open.
+- **T⁰.** `scratch/sprint_dec24/EIM1_PORTAL_EXCAVATION.md:113`
+  > Stage-2 Falsifier: ... Kill if mean draft acceptance tau on repetitive code/retrieval/math fails to beat standard 1-layer drafter by >= +0.15 tok/cycle (Holm p < 0.01).
+
+#### `OPERATOR_CARD_V1` LV-04 · Positive KG-335G mechanisms not applied to Dory/CrystalSpec (uniq_top6 pinning, Sturmian [3,4,4] seam, coprime-prime RoPE, zero-hole TBR-8/H_128)
+
+- **Cutoff status.** UNSHIPPED
+- **Recovery.** Fold the four winners into the next Dory/Nanbeige kernel/quantization passes under matched ablations.
+- **Kill gate.** Each winner must beat its stated baseline in a real-model ablation: KG-335G-2 >=+5 pp at fixed pin budget; KG-335G-3 zero seam violation for k=1..4; KG-335G-4 zero exact RoPE aliases and >=15% pin budget cut; KG-335G-5 zero crosstalk at <= same bytes.
+
+- **T⁰.** `scratch/sprint_dec24/EIM1_DUAL_SET_WHYPEEL_AND_CONVERGENCE.md:19-23`
+  > KG-335G-5 (PROMOTE): ... LPI-333b zero-hole TBR-8 masking (0 err, 5.69 b/entry) and H_128 orthogonal cosets (0.0000 crosstalk) cleanly beat 37.15% additive clipping.
+- **T⁰.** `scratch/sprint_dec24/EIM1_DUAL_SET_WHYPEEL_AND_CONVERGENCE.md:19-23`
+  > KG-335G-2 (MODIFY): ... scale-invariant extremal_uniq_top6 ([1,2,26,5,4,23]) hits 10.9649 (64.09% cut), crushing hdiag_mse_top6 (11.1066, 52.42%) by +11.67 pp
+- **T⁰.** `scratch/sprint_dec24/EIM1_DUAL_SET_WHYPEEL_AND_CONVERGENCE.md:19-23`
+  > KG-335G-3 (MODIFY): ... Re-phasing R to cyclic Sturmian GGAGGGGAGGGAGG ([3, 4, 4], discrepancy = 1) + I/O holds max_G == 4 strictly for all k = 1..4 ... (sim_w 0.6718 -> 0.6330)
+- **T⁰.** `scratch/sprint_dec24/EIM1_DUAL_SET_WHYPEEL_AND_CONVERGENCE.md:19-23`
+  > KG-335G-4 (MODIFY): ... PROMOTED coprime-prime rational RoPE (0 aliases, 0.155 RMS vs q=64 8 aliases & irrational 0.374 RMS) + Golden coprime sparse strides (4/5 wins, W=512 max gap 49 vs pow2 ...)
+
+#### `OPERATOR_CARD_V1` LV-05 · Diffusion convergence LPI-327 three-part upgrade not implemented (exact L0 cache, 65x65 Woodbury-Schur selector, 2x2 H:F3 witness)
+
+- **Cutoff status.** UNSHIPPED
+- **Recovery.** Implement exact Layer-0 pre-attention reuse (0/71 keys changed, 0.0 logit drift) and a 65x65 sequential Woodbury-Schur downdate selector replacing run_open_dcoder.py:126-153.
+- **Kill gate.** KG-327-DET: exact 32761/20736 on D4 fixture with order invariance; KG-327-KV: any changed logit on a changed token rejects exactness; require >=+X% wall at equal fresh-logit parity on open-dcoder.
+
+- **T⁰.** `scratch/sprint_dec24/SUMMARY_LPI327_DIFFUSION_CONVERGENCE.md:11`
+  > Hardware Porting Blocker: sm_86 crossover is unidentified (896/64=14 mod-4 packing blocker; shape ridges 131..154 / K,V unreachable); next GPU strike should port W4A16_g128 + SwiGLU (LPI-325d) with per-shape interleaved benchmarks.
+- **T⁰.** `scratch/sprint_dec24/diffusion_convergence/DIFFUSION_CONVERGENCE_LPI327_REPORT.md:5`
+  > Decision. Keep the Gaussian Schur certificate. Reject automatic shared routing, exact layerwise cache reuse and a universal late-budget rule. ... The sparse versus cuBLAS crossover is empirically unidentified.
+
+#### `OPERATOR_CARD_V1` LV-06 · Neutrino-2 transfer blueprint U-3..U-5 and KG-337A..D kill gates written but not executed
+
+- **Cutoff status.** UNRUN
+- **Recovery.** Run KG-337A (1-pass graphed W4 GEMV), KG-337B (drafter head parameter reduction >=4x), KG-337C (KV footprint -15%), KG-337D (truncated-JSON guard).
+- **Kill gate.** Verbatim as in NEUTRINO2_COLLIDER_EXCAVATION.md:170-180: KG-337A >=1.50x BF16 at B=1 and <=1e-3 parity; KG-337B >=4x head param reduction with <=+0.02 rare-token NLL; KG-337C <=1.01x PPL at >=15% smaller KV; KG-337D 0-mismatch greedy + fail-closed truncated-tool test.
+
+- **T⁰.** `scratch/sprint_dec24/NEUTRINO2_COLLIDER_EXCAVATION.md:170-180`
+  > 1. KG-337A (CrystalSpec v7 B=1..8 Dispatch-Wall Fix, $0 Code + Local sm_86 Parity / Pre-Modal Gate) ... Kill Gate KG-337A: PASS iff ... local sm_86 B=1 W4 tok/s strictly beats BF16 by >= 1.50x
+- **T⁰.** `scratch/sprint_dec24/NEUTRINO2_COLLIDER_EXCAVATION.md:170-180`
+  > 2. KG-337B (CrystalSpec + Daughter Hybrid Drafter CPU Benchmark, $0 CPU R4 3-Mode) ... 3. KG-337C (S220 x Asymmetric k3v2/k2v2 KV Probe, $0 CPU/Local sm_86) ... 4. KG-337D (SOP-23 Upstream Hygiene & Aletheia Guardrail Transfer, $0 CPU)
+
+#### `OPERATOR_CARD_V1` LV-07 · Interp-Suite v2 saved weight groups (weight_group_v1), 3D landmark pins, lab notebook, atlas export and tok/s pacing limiter built and verified but dormant since 2026-12-23 06:53
+
+- **Cutoff status.** DORMANT
+- **Recovery.** Wire weight_group_v1 JSON to the LPI-333b slice harvester and to training-interface experiments; add a CLI/headless mode so it does not depend on a GUI.
+- **Kill gate.** Stage-1 gate: saved group fingerprint reproduces exact sorted node_ids across sessions (order-independent SHA-256), and the same group used as a slice mask yields >=the same causal ablation effect as a fresh run; fail if node_ids drift or group replay is not exact.
+
+- **T⁰.** `scratch/lpi303_interp_suite/RECEIPT_GROUPS_BE.md:5-21`
+  > Verdict: PASS ... All 9 /api/groups* routes PASS ... Fingerprint invariant (order-independent + dedup) PASS
+- **T⁰.** `scratch/lpi303_interp_suite/PROTOCOL_V2.md:13`
+  > Token-per-Second Speed Limiter (0.2, 0.5, 1, 2, 5, 10, MAX tok/s + optional ms/layer slow-mo 0..250ms), adjustable live mid-generation.
+- **T⁰.** `transcript.jsonl:79971`
+  > im closing the interp-interface dashboard for now. when the work is done, dont bring it back up right away.
+
+#### `OPERATOR_CARD_V1` LV-08 · Training-process manipulation dashboard (PI said 'later explore') never built
+
+- **Cutoff status.** UNFULFILLED
+- **Recovery.** Implement the already-designed 'Training-Ready Hook Graph' phase for backward_grad/optimizer_step; reuse hook_engine.py and weight_groups.py.
+- **Kill gate.** A saved inference hook program must replay the same operation in backward/optimizer phase with bit-identical forward output and zero weight-on-disk mutation before training; fail if forward parity != 0.
+
+- **T⁰.** `transcript.jsonl:79842`
+  > i do also want to later explore a similar dashboard that allows for similarly granular manipulation over the training process, so if theres anything relevant for that which comes up during this we can port it over, but we will mostly get to that work later, after we get a good feel for this first step.
+
+#### `OPERATOR_CARD_V1` LV-09 · Second math0 blog batch (S105 / P538 / MatmulRankBounds / bare-metal C++ / diffusion-flow) never produced
+
+- **Cutoff status.** UNFULFILLED
+- **Recovery.** Write posts from existing verified reports under math0 content/blog; apros gate and PR.
+- **Kill gate.** Each post must pass verify_apros_gate.py --dupes (0 failures/warnings), build_blog.py, and carry no unbacked claim; fail if any formula lacks exact source.
+
+- **T⁰.** `transcript.jsonl:78366`
+  > 2. Next blog batch: Ready whenever you want a second wave (e.g., S105 / P538 / MatmulRankBounds or our bare-metal C++ / diffusion-flow work).
+
+#### `OPERATOR_CARD_V1` LV-10 · Beyond-Layer-1 discrete tokenization proposals (KG-ML-1..4) unshipped; 7-10x matched-FLOP multiplier N2 open and not reproduced
+
+- **Cutoff status.** UNSHIPPED
+- **Recovery.** Run KG-ML-1 (Layer-2 re-chunking at matched FLOPs, 3 tiny arms + misaligned null) and KG-ML-2 (gate-vs-clip GRPO env) first.
+- **Kill gate.** KG-ML-1: >=0.02 BPB gain at matched FLOPs with misaligned null >=0.01 worse, <=7.5GiB/45min; KG-ML-2: gate cuts hack rate >=5x while clip-alone does not, <=6GiB.
+
+- **T⁰.** `scratch/overnight_wave_dec24/wave1c_ml_theory/SUMMARY_WAVE1C.md:14`
+  > 13. Honesty: 7-10x multiplier N2 open (not reproduced); blog/paper numbers cited-not-replayed; N0 reproduction of our own math0 theorem labeled; no conjecture claimed proved.
+- **T⁰.** `scratch/overnight_wave_dec24/wave1c_ml_theory/DISCRETE_CHUNKING_BEYOND_L1_WHY_PEEL.md:33-35`
+  > Sec 7 'we will apply the LT model to generate the latents in a hierarchical manner' = left open by the authors.
+
+#### `OPERATOR_CARD_V1` LV-11 · Reward-seeking gate-vs-clip separation (KG-ML-2 PASS 8/8 seeds in Strike 3) never shipped to train-llm-from-scratch or quotient-lp-bounds; train-llm-from-scratch grpo.py remains SGQ4-vulnerable (scale='none', no adv_clip='asym')
+
+- **Cutoff status.** UNSHIPPED
+- **Recovery.** Open the small PR adding adv_clip='asym' + exact Fraction tests to FareedKhan-dev/train-llm-from-scratch, and ship the quotient-lp-bounds Lean corollary.
+- **Kill gate.** KG-ML-2 verbatim: gate must cut hack rate >=5x vs raw; clip-alone must NOT; if clip-alone suffices, separation is falsified.
+
+- **T⁰.** `scratch/overnight_wave_dec24/wave1c_ml_theory/PRETRAIN_REWARD_CONTINUAL_WHY_PEEL.md:101-107`
+  > T3 gate-vs-clip separation (new sharp finding, B17/B17b/B18). The blog's deterministic zero gate (reward := 0 on any disallowed action) is EDGE DELETION ... The SGQ4 clip is an ADVANTAGE operator: it kills the mixed-failure inversion ... Clip is the inversion fix; gate is the structural fix; neither substitutes for the other.
+- **T⁰.** `scratch/overnight_wave_dec24/wave1c_ml_theory/PRETRAIN_REWARD_CONTINUAL_WHY_PEEL.md:220`
+  > grpo.py IS the Dr.GRPO raw operator A_i = r_i - rbar where our SGQ4 inversion fires; the repo has NO asymmetric-clip option.
+- **T⁰.** `scratch/overnight_wave_dec24/strike3_gpu_rechunk_rl/SUMMARY_STRIKE3.md:14`
+  > PR targets include Moissanite-Labs/silitok for byte NLL and causal controls, Foundation-0/quotient-lp-bounds for LP witnesses and Foundation-0/math0 for the sign regression.
+
+#### `OPERATOR_CARD_V1` LV-12 · Wave 1B weird-silicon Wave-2 strikes never implemented; KG-WS-3/KG-WS-4 never written before timeout
+
+- **Cutoff status.** UNWRITTEN
+- **Recovery.** Build KG-WS-1 pack-cost-charged benchmark and KG-WS-2 Lean parity theorem; decide whether NeuralSplice XKV/layer-splice admission is worth a prototype.
+- **Kill gate.** KG-WS-1: kill on one vote/ID mismatch between reference emitter and kernel; must charge packing cost; KG-WS-2: exact sign parity (degree-3 coefficient = |f| mod 2) and thermometer-chain affine extension in Lean.
+
+- **T⁰.** `scratch/overnight_wave_dec24/wave1b_silicon_wsp/SUMMARY_WAVE1B.md:19`
+  > 3) NeuralSplice-side routing strike (proposed in this wrap-up; honest gap: KG-WS-3/KG-WS-4 were NOT written before the previous worker's timeout — only KG-WS-1/2 are fully specified in the docs and KG-WS-4 is only referenced as the maya-inkling-mini deployment baseline)
+- **T⁰.** `scratch/overnight_wave_dec24/wave1b_silicon_wsp/SUMMARY_WAVE1B.md:20-24`
+  > 1) KG-WS-1 packed producer + classifier ... 2) KG-WS-2 sign/reachability/compiler equivalence: Lean proof ...
+
+#### `OPERATOR_CARD_V1` LV-13 · Wave 1A Agent Foundations three Wave-2 tests unrun; Tighter.lean shipped in math0#320 without a fresh rebuild
+
+- **Cutoff status.** UNRUN / CAVEAT
+- **Recovery.** Run the three Wave-2 tests under exact rational arithmetic and rebuild Tighter.lean in a Mathlib-capable environment.
+- **Kill gate.** If weighted capacity cuts fail to match the 196/34 rank-one/strict counts, or the reciprocity/mixed-kernel partition fails on a counterexample, drop the Wave-2 claims; Lean rebuild must be rc=0 with 0 sorry.
+
+- **T⁰.** `scratch/overnight_wave_dec24/wave1a_math_agentfound/SUMMARY_WAVE1A.md:11-13`
+  > ## Three Wave 2 tests 1. Test weighted capacity cuts against positive routing. Of 205 connected equal-load three-site masks, 196 recover the rank-one target and only 34 have a strict certificate. 2. Test reciprocity with mixed spatial kernels. ... 3. Test memory under permission changes. ...
+- **T⁰.** `scratch/overnight_wave_dec24/wave1_pr_ship/SUMMARY_PR_SHIP.md:12`
+  > Tighter.lean (#320) was NOT rebuilt: the upstream Lean package and Mathlib are not available locally. The PR says it is previously verified, not freshly verified.
+
+#### `OPERATOR_CARD_V1` LV-14 · Peer ping-pong Top-3 next builds unshipped (RTX Stage-1 Track E/L; math0 contracting-workspace Lean study; SiliSense 4-bin quadrature)
+
+- **Cutoff status.** UNSHIPPED
+- **Recovery.** Verify math0#339 against the 6 ordered modules, run Track E/L, and prototype the shadow quadrature.
+- **Kill gate.** Track E must pass all E0-E4 exact replay with 0 misses; Track L requires >=5 pp OOD exit gain at <=1 pp ID drop and >=10% E2E over E0; SiliSense requires bit-exact integer parity and >=5 pp detection at 1% FPR.
+
+- **T⁰.** `scratch/sprint_dec24/peer_pingpong/FINDINGS.md:12-15`
+  > Top-3 next builds (Impact/Cost Ranked, ROUND4_ASTRA_ULTRA_FINAL.md:417-497): 1. RTX 3080 8 GiB Stage-1 (<= 870 s, <= 2.5 GiB, post-Dory/idle GPU): Track E (E0-E4 exact replay) + Track L (L1-L5 ... >=5 pp OOD exit gain at <=1 pp ID drop, >=10% E2E gain over E0 for hardware claim). 2. Foundation-0/math0 Lean 4 Study (studies/contracting-workspace-and-protected-memory/, v4.36.0): 6 ordered modules ... 3. SiliKernels -> SiliSense Shadow 4-Bin Quadrature (quad4_tbr8_sm86.cu) ...
+- **T⁰.** `scratch/sprint_dec24/peer_pingpong/LEAN_SPEC_MEMORY_HORIZON.md:1`
+  > Memory-Horizon & Sticking-Floor Theorem (pure-math Lean 4 spec; file exists, not in any cartography ledger).
+
+#### `OPERATOR_CARD_V1` LV-15 · Peer's concrete next experiment (causal O(1) Ewald vs sliding-window LoopedGPT + Othello 8x8 with Edax oracle -> C++20/NEON) not executed
+
+- **Cutoff status.** UNRUN
+- **Recovery.** Implement the 1,282-param D4-S2-LLG Othello arena with Edax oracle and test causal O(1) Ewald vs sliding-window LoopedGPT; reuse peer's reported 77.5% vs 51.7% benchmark as target.
+- **Kill gate.** Reproduce zero-shot 8x8 vs Oracle(d1) >=77.5% with 1,282 params; kill if D4-S2-LLG fails to beat ConvResNet 51.7% or if gamma!=0 does not beat gamma=0 by >=+5 pp.
+
+- **T⁰.** `transcript.jsonl:84040`
+  > Next: causal O(1) Ewald vs sliding-window LoopedGPT + Othello 8x8 (D_4 + Edax oracle + SVD → C++20/NEON).
+
+#### `OPERATOR_CARD_V1` LV-16 · Wave-2 candidate models Gemma 4 E4B/E2B, Inkling-2-Mini, Muse Glimmer audited only (no benchmark or release)
+
+- **Cutoff status.** UNRUN
+- **Recovery.** Run the same W4A16 DualLoop harness on Gemma 4 E4B/E2B and Inkling-2-Mini (Apache-2.0).
+- **Kill gate.** Must fit <=8 GiB VRAM at 8K and beat Nanbeige4.3-3B 27.57 tok/s (or quality) at matched bits; else skip.
+
+- **T⁰.** `transcript.jsonl:83845`
+  > after that we can consider inkling2mini, muse glimmer, mistral 5 nano maybe if we can, gemma4, etc. only the newest most cutting edge models and the best strongest ones we can handle on this laptop (even if all the work isnt done here it should be able to run here)
+- **T⁰.** `scratch/sprint_dec24/WAVE2_SCOUT_AND_TRACKER_RECEIPT.md:7-10`
+  > 1 | Gemma 4 E4B | Apache-2.0 | ... Official text GGUF is 4.80 GiB on disk. ... 2 | Nanbeige4.3-3B bonus ... 3 | Gemma 4 E2B ...
+
+#### `OPERATOR_CARD_V1` LV-17 · CrystalSpinor-1 L6 N2 promotion ablations (1,800-update/10% min-LR 3-seed + matched-FFN L4/L2 controls) not run; weft#549 N1 experimental
+
+- **Cutoff status.** UNRUN
+- **Recovery.** Run the 1,800-update/10%-min-LR 3-seed check and the matched-FFN/clock_exit ablation.
+- **Kill gate.** N2 promotion only if 3/3 seeds clear >=90% T2 recall gap and matched-FFN ablation still shows the split-channel gain.
+
+- **T⁰.** `scratch/sprint_dec24/crystalspinor_v0/SOP27_WHY_PEEL_CRYSTALSPINOR_L6_SPLIT.md:16-18`
+  > 2. Moissanite-Labs/weft — CONDITIONAL GO as N1 experimental PR ... HOLD N2 promotion until two closing controls pass: (i) 1,800-update / 10% min-LR check showing 3/3 seeds (incl. Seed 303) clear 90%+ T2 grokking; (ii) matched-ffn_spins=264 + clock_exit ablation on L4/L2 separating pure A ⊕ B de-confliction from FFN expansion ...
+- **T⁰.** `scratch/sprint_dec24/crystalspinor_v0/CRYSTALSPINOR_L6_SPLIT_REPORT.md:3-7`
+  > Two of three seeds cleared both targets. The recall gaps for 101, 202 and 303 were +96.0938, +91.0156, +1.5625 pp.
+
+#### `OPERATOR_CARD_V1` LV-18 · Nanbeige4.3-3B Dflash2 drafter and LOP3 mu4 physical timing gates remain unmeasured
+
+- **Cutoff status.** UNRUN
+- **Recovery.** Fetch Dflash2 weights when public; run draft acceptance test; benchmark LOP3 shadow gates with real observer.
+- **Kill gate.** Dflash2 must beat 27.57 tok/s baseline; LOP3 shadow overhead <1% p95 and >=5 pp detection at 1% FPR without touching razor_abi.
+
+- **T⁰.** `scratch/sprint_dec24/WAVE2_PREP_RECEIPT.md:6`
+  > Per-step logits and GPU parity, speed and logging overhead remain unmeasured.
+- **T⁰.** `scratch/sprint_dec24/NANBEIGE43_CPU_PREP_RECEIPT.md:9-10`
+  > Official Dflash2 cache contains config only. Its model.safetensors (1,744,899,256 B) and both official GGUFs are absent.
+
+#### `OPERATOR_CARD_V1` LV-19 · aletheia alg-sieve Tier-4 C11 upgrades not landed (gcd/quotient, B=aA+bI+cJ solver, __int128 overflow guard, dependent-feature calibration)
+
+- **Cutoff status.** UNSHIPPED
+- **Recovery.** Land the 4 C11 upgrades in Foundation-0/aletheia#170 or a follow-up; add the C_7 and Dukes regressions to tests.
+- **Kill gate.** Re-run the LPI-297 field-test corpus: must recover the C_7 cubic factor and not crash on DukesRevstack rows 10-13, with 3-mode byte-identical C11 output and 0 warnings under WHOLE_ARCHIVE.
+
+- **T⁰.** `scratch/lpi297_1337_solved_conjectures/ALG_SIEVE_FIELD_TEST_REPORT.md:176-179`
+  > Reproduced native failure outside the two runs. ... Ranked Tier-4 C11 work
+- **T⁰.** `cartography/PI_IDEAS_LEDGER.md:1964`
+  > Caught C_7 cubic miss (chi(C_7)=(x-2)(x^3+x^2-2x-1)^2) and DukesRevstackFiniteRows008To015 rows 10..13 int128 fatal overflow (alg_sieve.c:368) -> 4 ranked Tier-4 C11 upgrades (exact gcd/quotient & B=aA+bI+cJ solver, dependent-feature calibration, multi-limb preflight, exact indexed families).
+
+#### `OPERATOR_CARD_V1` LV-20 · braid_schur_eig O(d^2) continuous Schur-EIG kernel not shipped as Stage-2 drop-in to transverse-interp / Aletheia-Vertex router
+
+- **Cutoff status.** UNSHIPPED
+- **Recovery.** Package braid_schur_eig as a stdlib module and wire into transverse-interp steering / Verge experiment-gate routing.
+- **Kill gate.** On a fixed multi-probe candidate set, continuous Schur-EIG must provably select in O(d^2) with the same argmax as exact O(|W|) enumeration (24/24 exact Fraction checks), and the router's chosen set must beat random on held-out KL; fail on any argmax mismatch.
+
+- **T⁰.** `scratch/sprint_dec24/braid_schur_eig/SUMMARY_SCHUR_EIG_BRAID.md:11`
+  > Stage-2 Drop-In: O(d^2) sequential Schur-EIG kernel ready for transverse-interp nuisance-whitened steering and Aletheia/Verge cost-normalized experiment-gate routing (argmax_j (1/(2 c_j)) log(1 + S_t(a_j))).
+- **T⁰.** `scratch/sprint_dec24/braid_schur_eig/SUMMARY_SCHUR_EIG_BRAID.md:4-5`
+  > SEIG-1 ... prod(1+S_t) = ... = 2648306/8281; SEIG-2 ... S^* = (sig^2+M^2)/(sig^2(sig^2+M^2(1+rho^2))) (500.75x vs naive, 2,002x vs World IG ...)
+
+#### `OPERATOR_CARD_V1` LV-21 · riemannzeta.fun submission still QUEUED (queue position 2); no acceptance record; higher-scoring mk1 1 3 not proved in Lean or submitted; external submission of generalized quotient-lp theorem not evidenced
+
+- **Cutoff status.** QUEUED
+- **Recovery.** Poll/submit mk1 1 3 once Lean-proved; archive the live verifier verdict.
+- **Kill gate.** Live leaderboard acceptance of 1821503/1864813 (or better); failure if verifier rejects any declaration/axiom.
+
+- **T⁰.** `scratch/strike_b_zeta_delsarte/SUMMARY_TRACK1_SUBMIT.md:3-6`
+  > The candidate gives 1821503/1864813 (97.6775151181%). Its gain over the prior record is 26516187/248491926689, about 0.0106708445 percentage points. ... Job 68f64105-603b-4111-80db-38000b9f50b9 returned queued.
+- **T⁰.** `scratch/overnight_wave_dec24/wave3_wrap_ship/SUMMARY_WAVE3_4_SHIP.md:1`
+  > status "queued", queue position 2
+- **T⁰.** `scratch/strike_b_zeta_delsarte/STRIKE_B_REPORT.md:153`
+  > Adding mk1 1 3 to powers 1, 2 and 4 gives the strongest single gain tested. ... score 4061265542324/4157771773255 (97.6788954230%). ... The marked mixed terms still require analytic verification in Lean.
+
+#### `OPERATOR_CARD_V1` LV-22 · Mandelbrot MLC: two provisional estimates remain unverified; glazer/mlc-audit version diff not done
+
+- **Cutoff status.** OPEN
+- **Recovery.** Run the Astra 6.3 + Opus 5.6 independent reproduction of both estimates; diff glazer/mlc-audit older versions.
+- **Kill gate.** Either exact proof/counterexample of the two estimates; verdict upgrades from LIKELY_SOUND to HARD_VERIFIED only if both pass.
+
+- **T⁰.** `scratch/portal_sweep_dec23_b/SUMMARY_MLC_WHY_PEEL_ASTRA.md:22-26`
+  > The two provisional rows depend on analytic estimates that I have not independently reproduced in full. Two checks before relying on the result 1. Reproduce continuous passage through critical visits with uniform errors, 25559521 Lemmas 20.2, 20.6 and Prop 21.3, 6107-6144, 6385-6394, 6675-6688. 2. Reproduce the near-identity limit as periods vary, 25559519 Lemma 10.2 and Prop 10.3, 1708-1788, 1988-2054.
+- **T⁰.** `cartography/EXPERIMENTATION_QUEUE.md:385`
+  > Remaining: 2 MLC analytic checks (25559521 L20.2/20.6/P21.3, 25559519 L10.2/P10.3; diff glazer/mlc-audit T v2->v3, P v3->v4 first).
+
+#### `OPERATOR_CARD_V1` LV-23 · Hexagon L(28) minimality and density limit are computational/hand, not Lean-formalized; upstream has no code/Lean repo
+
+- **Cutoff status.** PARTIAL
+- **Recovery.** Formalize minimality/density if worth it; otherwise record computational boundary as final.
+- **Kill gate.** Lean proof of minimality and Thm 3.1 density limit; or an exhaustive verified certificate accepted by leanchecker.
+
+- **T⁰.** `scratch/strike_c1_hexagon_l28/STRIKE_C1_REPORT.md:106`
+  > Not formalized: minimality of H, Lemma 5.2, the density limit in Thm 3.1, and Thm 4.2.
+- **T⁰.** `scratch/strike_c1_hexagon_l28/STRIKE_C1_REPORT.md:18`
+  > What remains on trust. That nothing smaller works rests on our program, not on a formal proof.
+
+#### `OPERATOR_CARD_V1` LV-24 · openai/math PR #10 docs 382-386 claimed but never compiled; 462 comparator configs unused; 242.md consequence unformalized
+
+- **Cutoff status.** UNVERIFIED
+- **Recovery.** Compile one doc-382-386 theorem in Lean; use 462 comparator configs as regression corpus for claims-lock --compare hook.
+- **Kill gate.** Compile a claimed theorem under pinned Mathlib/leanchecker; if it fails to elaborate, mark upstream claim unverified.
+
+- **T⁰.** `scratch/portal_sweep_dec23_c/PORTAL_EXCAVATION_DEC23_C.md:62`
+  > PR #10: +3.76 M lines, 23,659 files (self-merged ~45 s after opening, per our Portal 718 record). Not compiled by me or, to my knowledge, by any third party — do not treat 382–386 as verified.
+- **T⁰.** `scratch/portal_sweep_dec23_c/SUMMARY_PORTALS_DEC23_C.md:5`
+  > P2 openai/math 242.md: Single-fold Diophantine (single-witness for all r.e. sets); statement read, correct; consequence unformalized.
+
+#### `OPERATOR_CARD_V1` LV-25 · diophantine-z-q not kernel-replayed (37 GiB RAM class); erdos-267 and hilbert-16-quadratic static only
+
+- **Cutoff status.** UNVERIFIED
+- **Recovery.** Run on a >=64 GiB host or cloud; build small repo first (jsp-000230 palomar branch).
+- **Kill gate.** Kernel replay of Lean headline with 0 errors and standard axioms; fail if any declaration is rejected.
+
+- **T⁰.** `scratch/portal_sweep_dec23_c/SOP27_WHY_PEEL_PORTALS_DEC23_C.md:26`
+  > Explicit Open Boundaries: (a) Independent kernel replay of diophantine-z-q (37 GiB RAM class — NOT run on 31 GiB host!) and plasma-ai/hilbert-16-quadratic (H(2)=4, 5,839 files)
+- **T⁰.** `scratch/portal_sweep_dec23_c/SUMMARY_PORTALS_DEC23_C.md:4`
+  > P3 dawncx0825/jsp-000230-erdos-267: ... Priority disclaimed (Snyder, 15 Jul); review pending. palomar-verification (+1 commit) adds Challenge/Solution/comparator.json.
+
+#### `OPERATOR_CARD_V1` LV-27 · LPI-298's 145 new unportalled math solves only partly processed; its Top-3 portals (Vojta height/GCD pair, Kalai 3^d) never excavated
+
+- **Cutoff status.** PARTIALLY_EXTRACTED
+- **Recovery.** Excavate arXiv 2612.33126 / 2612.27652 (Vojta) and 2612.32282 (Kalai) against our exact-operator corpus.
+- **Kill gate.** Each portal must produce a typed bare-operator map and exact Stage-1 check; otherwise classify N0/surface and stop.
+
+- **T⁰.** `scratch/lpi298_recent_math_solves/RECENT_MATH_SOLVES_SWEEP.md:138-142`
+  > Recommended Top 3 Portals to Excavate Next = Erdos #642 disproof claim, Vojta height/GCD pair, Kalai 3^d certified proof.
+- **T⁰.** `scratch/lpi298_recent_math_solves/RECEIPT_LPI298_SWEEP.md:12`
+  > Web fetches this pass: 0
+
+#### `OPERATOR_CARD_V1` LV-28 · eim1_pure_math: open problems (a)-(c) and 4 cited figures not independently verified without raw matrix
+
+- **Cutoff status.** OPEN
+- **Recovery.** Supply raw EIM-1 129x20 matrix to re-verify the 4 figures; prove or counterexample (a)-(c).
+- **Kill gate.** Exact oracle with raw matrix must reproduce 2289/346 and 20.13%; any mismatch invalidates cited figure; unimodality counterexample kills (a).
+
+- **T⁰.** `scratch/sprint_dec24/eim1_pure_math_opus56/PROOFS_AND_BOUNDS.md:393-407`
+  > 5. Audited figures. ... The value 2289/346 for SW, the "100/100 permutations" and the 20.13% dividend need the raw matrix, which the specification does not contain, so they are not verified here.
+- **T⁰.** `scratch/sprint_dec24/eim1_pure_math_opus56/PROOFS_AND_BOUNDS.md:393-407`
+  > 6. Open here. (a) A unimodality theorem for SW. (b) The sharp Gini curve between the attained points of (6). (c) The exact global ratio when W>8, W/gcd(W,k)>8 and rho>min(T,C,W); there Theorem 4.3 is an upper bound only.
+
+#### `OPERATOR_CARD_V1` LV-29 · Cale_Experimentation bookmark-core follow-up tests never run; excavation ends at PARTIAL_CONVERGENCE
+
+- **Cutoff status.** UNRUN
+- **Recovery.** Run the 2x2 expert/channel factorial and rerouting-vs-gate-change test against Qwen4-35B-A3B if the question becomes live.
+- **Kill gate.** Follow-up must reproduce Cale's attention-write coupling under controlled routing; fail if no effect at 2x2 factor levels.
+
+- **T⁰.** `scratch/lpi296_cale_bookmark_core/CALE_BOOKMARK_EXCAVATION.md:61-64`
+  > Two falsifiable SOP-22 follow-ups (2x2 factorial + replay/sign-restoration) logged, never run.
+- **T⁰.** `scratch/lpi296_cale_bookmark_core/RECEIPT_LPI296_CALE.md:1-3`
+  > PARTIAL_CONVERGENCE ... NEEDS_SAVANT15_RETRO_CHECK: NO
+
+#### `OPERATOR_CARD_V1` LV-30 · OffPolicy sysneurobench recommendations not upstreamed; two sibling portals have no prototype; theory-of-mind repo 404
+
+- **Cutoff status.** PARTIALLY_EXTRACTED
+- **Recovery.** Open upstream issue/PR to offpolicyinc/sysneurobench; implement sibling prototypes on local checkpoints.
+- **Kill gate.** System transfers must beat baseline verifier on planted equivariance/decoy faults with 0 false accepts; sibling prototypes must reproduce reported 27B behaviour or be dropped.
+
+- **T⁰.** `scratch/sprint_dec24/portal_offpolicy_sysneurobench/SUMMARY_OFFPOLICY_PORTAL.md:1-16`
+  > Top 3 Aletheia/Verge/Kaizen Transfers: 1. Verifier Hardening ... 2. Zero-Label Synthetic Perturbation Rule ... 3. ATIF Accounting & Reciprocal Offers ... no upstream PR/comment made; NEUROBENCH_TO_ALETHEIA_BLUEPRINT.md is a plan only.
+- **T⁰.** `scratch/sprint_dec24/portal_offpolicy_siblings/FINDINGS.md:3`
+  > offpolicyinc/theory-of-mind repo returns HTTP 404 (private/unpublished).
+
+#### `OPERATOR_CARD_V1` LV-31 · mpai17/ankhdjet: ngspice/openroad transistor corner checks unrun; 76.78% energy cut is capacitance proxy; LOP3 mu4 per-step logits/speed/logging overhead unmeasured
+
+- **Cutoff status.** UNRUN
+- **Recovery.** Install ngspice+SKY130, replay the 128x128 .wmat through gen_mask_programming.tcl across tt/ss/ff; benchmark shadow quadrature with real observer.
+- **Kill gate.** ngspice must confirm 6-bit error and 10 ns budget; kill if capacitance proxy overstates energy by >2x or timing fails.
+
+- **T⁰.** `scratch/sprint_dec24/ankhdjet_mcp_prototype/ANKHDJET_PORTAL_AND_MCP_REPORT.md:52`
+  > We have not installed ngspice or openroad locally yet, so transistor-level corner checks remain unrun on our side.
+- **T⁰.** `scratch/sprint_dec24/WRITEUP_HARDWARE_MCP_SENSORS_AND_ANKHDJET.md:47`
+  > The 76.78% energy cut is also a capacitance proxy; measuring true row-decode and precharge cost requires replaying the compiled .wmat through ngspice across tt/ss/ff corners.
+- **T⁰.** `scratch/sprint_dec24/WAVE2_PREP_RECEIPT.md:6`
+  > Per-step logits and GPU parity, speed and logging overhead remain unmeasured.
+
+#### `OPERATOR_CARD_V1` LV-32 · Dory 2.0 shipped defects left open: relu2 warp-atomicAdd tie nondeterminism, L4+SAM 41/192 mismatches, 8K top-1 flip 6.54%, OOD MTP-4 gap, stale preflight loss weights
+
+- **Cutoff status.** OPEN
+- **Recovery.** Replace warp atomicAdd with fixed-order reduction (already drafted in wave2_prep/lop3_mu4_prep), re-run 41/192 prompt parity, reconcile preflight receipt and loss weights.
+- **Kill gate.** Repeated identical M=1 k=4 runs must give 0 mismatches across math/code/prose/chat; emit min_t |logit_1 - logit_2| and ensure no flip when margin > ULP.
+
+- **T⁰.** `scratch/sprint_dec24/DORY2_STAGE1B_REPORT.md:103`
+  > relu2_compact_kernel Warp-atomicAdd Nondeterminism on margin == 0.000 Ties (task-219): ... 45/64 on code (first flip at idx 18), 32/64 on prose (idx 14), and 7/64 on chat (idx 57)
+- **T⁰.** `scratch/sprint_dec24/DORY_STAGE1B_HF_PUBLISH_RECEIPT.md:8-9`
+  > MTP-4 with suffix lookup had 41/192 greedy mismatches on repeatable prompts. Each of the other three variants had 0/192. ... After an 8K prefix, shared last-loop caching changed 67/1,024 top predictions.
+- **T⁰.** `scratch/sprint_dec24/kaizen_delta_14/FINDINGS.md:11`
+  > dory2_stage1b_kit receipt drift: stage1b_train.py:354 (mtime 00:36:58, SHA256SUMS 7/7 OK) changed loss to 0.45*sft+0.20*kd+0.35*mtp+0.15*aux+0.02*l_align+0.05*l_k5 (sum 1.17 / 1.22 w/ run_k5=True), leaving DORY2_STAGE1B_PREFLIGHT_RECEIPT.md:59 (0.50/0.175/0.175/0.15) stale.
+
+#### `OPERATOR_CARD_V1` LV-33 · Dory/Host concurrency, prompt-template and guard gaps caught by kaizen-delta 14/15/16 not fully closed
+
+- **Cutoff status.** PARTIAL
+- **Recovery.** Patch host_resource_guard.py (heavy/lean cross-lock, leanchecker/lake patterns, dmesg Xid 119/0x62), fix prompt templates, prune stale refs.
+- **Kill gate.** Run a Lean build concurrent with GPU job and confirm guard blocks; inject Xid 119 into test logs and confirm detection; template dry-run must resolve script path.
+
+- **T⁰.** `scratch/sprint_dec24/kaizen_delta_16/FINDINGS.md:16-19`
+  > scripts/host_resource_guard.py concurrency & fault-detection gaps: Line 69 gives "lean" max_slots=2 with default_skip_proc_scan=True and no mutual exclusion against heavy (GPU); line 452 _GPU_RESET_SIGNAL_RE lacks 0x62/GCx pre-requisite/Xid 119 kernel-log checks, and neither leanchecker nor lake appears in the guard.
+- **T⁰.** `scratch/sprint_dec24/kaizen_delta_15/FINDINGS.md:8-10`
+  > Broken verify_apros_gate.py path & base branch in prompt templates: ... point to absent .agents/skills/apros/scripts/verify_apros_gate.py (real: expedition/scripts/verify_apros_gate.py).
+
+#### `OPERATOR_CARD_V1` LV-34 · PI_IDEAS_LEDGER missing LPI-339, LPI-339b, LPI-340, LPI-341, LPI-341b, LPI-342, LPI-343, LPI-343b, LPI-344, LPI-345; UNLOCK_FRONTIER untouched since 2026-12-17
+
+- **Cutoff status.** OPEN
+- **Recovery.** Backfill ledger entries from the reports and this audit; add UNLOCK_FRONTIER entries or retire it.
+- **Kill gate.** All PI_INBOX IDs Dec 22-25 have matching ledger rows or explicit disposition; a mechanical check must fail if any is missing.
+
+- **T⁰.** `cartography/PI_INBOX.jsonl:343-352`
+  > LPI-339, LPI-339b, LPI-340, LPI-341, LPI-341b, LPI-342, LPI-343, LPI-343b, LPI-344, LPI-345 present in PI_INBOX.jsonl
+- **T⁰.** `cartography/UNLOCK_FRONTIER.md:1373-1376`
+  > Last entry is LPI-125 Wave-4 U-2 dated 2026-12-17; grep -c "LPI-29[4-9]\|LPI-3[0-4][0-9]" = 0.
+
+#### `OPERATOR_CARD_V1` LV-35 · unlogged opus56_*_lean directories and wave2_prep/kaizen_delta_14-16 absent from ledgers
+
+- **Cutoff status.** OPEN
+- **Recovery.** Backfill KAIZEN_CHANGELOG and PI_IDEAS_LEDGER; include kaizen_delta manifests.
+- **Kill gate.** A mechanical inventory check comparing scratch dirs to ledger entries reports 0 missing.
+
+- **T⁰.** `scratch/sprint_dec24/opus56_d4_schureig_lean:dir`
+  > 10 scratch/sprint_dec24/opus56_*_lean/ dirs created Dec 24 23:51-Dec 25 04:00 have 0 mentions in any ledger; same for wave2_prep/ and kaizen_delta_14/15/16 (changelog stops at kaizen-delta-12, L3641).
+
+#### `OPERATOR_CARD_V1` LV-36 · Peer 12-24 (+ more/) extraction: 39 of 74 mechanisms COMPLETELY_UNEXTRACTED_OR_DROPPED, 25 PARTIALLY_USED_WATERED_DOWN; more/1.jpeg and more/2.png were 100% absent from LPI-341 excavation
+
+- **Cutoff status.** IN_PROGRESS
+- **Recovery.** Complete LPI-344/LPI-345 Stage-A text+vision audits and Stage-B GPT-6.3 Astra frontier pass; fold into math0 and code.
+- **Kill gate.** Lossless coverage gate: every T^0 item must be SHIPPED_VERBATIM, LINKED_WITH_FORMULA, or EXPLICITLY_DEFERRED; SILENTLY_DROPPED == 0.
+
+- **T⁰.** `scratch/sprint_dec24/retro_peer1224/PEER1224_MECHANISMS_INVENTORY.json:status_counts`
+  > {"BUILT_AND_VERIFIED": 10, "PARTIALLY_USED_WATERED_DOWN": 25, "COMPLETELY_UNEXTRACTED_OR_DROPPED": 39}
+- **T⁰.** `scratch/sprint_dec24/retro_peer1224/RAW_IMAGES_HIGHRES_FORENSIC_TRANSCRIPT.md:5-14`
+  > more/1.jpeg and more/2.png were 100% absent from LPI-341 excavation ... 6 pixel-level & exact-arithmetic recoveries missed even by PEER_IMAGES_VERBATIM.md ... 32 distinct unextracted mechanisms/controls/equations (M1-M32, 38 total items)
+- **T⁰.** `transcript.jsonl:85136`
+  > two things i feel like we didnt get the full value out of are for math, the eim-1 patterns and formulae ... i dont think we extracted the full value there either so we should give it the same treatment as eim-1
+
+#### `OPERATOR_CARD_V1` LV-37 · Prime Intellect, train-llm-from-scratch and NeoCognition portals produced reports only (no deliverable/PR); grpo.py still SGQ4-vulnerable
+
+- **Cutoff status.** SKIMMED_OR_DORMANT
+- **Recovery.** Open the small adv_clip='asym' PR + tests to train-llm-from-scratch; test SWM compressive quotient on a tiny continual-learning run.
+- **Kill gate.** PR must pass upstream tests and show exact 0/6561 clip violations while gate reduces hack rate >=5x vs raw; SWM quotient must beat matched swapped-history fit by >=0.02 BPB.
+
+- **T⁰.** `scratch/overnight_wave_dec24/wave1c_ml_theory/PRETRAIN_REWARD_CONTINUAL_WHY_PEEL.md:220`
+  > grpo.py IS the Dr.GRPO raw operator A_i = r_i - rbar where our SGQ4 inversion fires; the repo has NO asymmetric-clip option.
+- **T⁰.** `scratch/overnight_wave_dec24/wave1c_ml_theory/SUMMARY_WAVE1C.md:4-7`
+  > SWM continual learning = compressive quotient: ... exact interference identity Delta L_A = -eta<g_A,g_B> + eta^2/2||g_B||^2, witnesses 1/128 vs 37/512 (ratio 37/4); disjoint support = cos 0 exactly.
+
+#### `OPERATOR_CARD_V1` LV-38 · LPI-302 math-repo unlock items U-1..U-5 unexecuted; openai/math master_key_trio/astra_hard_peel artifacts not shipped
+
+- **Cutoff status.** UNSHIPPED
+- **Recovery.** Run U-1 first; ship master_key_trio Lean if independently verified.
+- **Kill gate.** Exact Lean replay rc=0 with standard axioms; any failed declaration drops the item.
+
+- **T⁰.** `scratch/lpi302_math_repos_sweep/SOP27_WHY_PEEL_LPI302B.md:54-62`
+  > five unlock items (U-1..U-5) remain unexecuted ... U-1 is the best first move: it settles the only unformalized part of a result that beats ours.
+- **T⁰.** `scratch/lpi302_math_repos_sweep/RECEIPT_LPI302B_AUDIT.md:4`
+  > leanchecker replay did not finish in the time budget, so not claimed.
+
+#### `OPERATOR_CARD_V1` LV-39 · LPI-344 and LPI-345 (EIM-1 and Peer 12-24 retro audits) OPEN at cutoff
+
+- **Cutoff status.** OPEN
+- **Recovery.** Read their outputs (scratch/sprint_dec24/retro_eim1, retro_peer1224) and merge with this sweep.
+- **Kill gate.** Lossless coverage gate (SILENTLY_DROPPED == 0) on EIM-1 and Peer 12-24 T0 claims.
+
+- **T⁰.** `cartography/PI_INBOX.jsonl:351-352`
+  > "id": "LPI-344" ... "id": "LPI-345" ... ts_utc 2026-12-25T17:36:00Z, status OPEN
+- **T⁰.** `transcript.jsonl:85197`
+  > Stage 1A RUNNING (claude-sonnet-5-6, task-85163, pure math) ... Stage 2A-Text RUNNING (commandcode tencent/hy4.1-flash, task-85180) ...
+
+#### `OPERATOR_CARD_V1` LV-40 · sysneurobench / Diffusion / passive-chip / brain-density mechanisms measured only in proxies; no silicon or full model measurements
+
+- **Cutoff status.** PARTIAL
+- **Recovery.** Only after a real ternary QAT model beats dense W4: benchmark the fused graphed W4 kernel vs dense; otherwise keep as analysis.
+- **Kill gate.** Trained ternary checkpoint must win >=30% PPL and >=50% KL vs equal-budget shuffled null (p<0.01), <=+5% PPL vs full, >=3x latency / >=4x EDP vs dense, >=15% cool speedup with <=+10% PPL.
+
+- **T⁰.** `scratch/sprint_dec24/brain_density_passive_mcp/BRAIN_DENSITY_PASSIVE_MCP_REPORT.md:24-25`
+  > Evidence boundary. Energy ranges above are sensitivity inputs. ...
+- **T⁰.** `scratch/sprint_dec24/brain_density_passive_mcp/BRAIN_DENSITY_PASSIVE_MCP_REPORT.md:57`
+  > No matched GPU package area is assumed. Sweeping z to 0.020 raises area to 39.596 mm². Layout and port sharing are unproven.
+
+#### `OPERATOR_CARD_V1` LV-41 · arXiv 2612.05894 matrix-completion Lean extension Tighter.lean not rebuilt and 3 Wave-2 tests unrun
+
+- **Cutoff status.** SHIPPED_WITH_CAVEAT
+- **Recovery.** Rebuild in a Mathlib-capable environment; run the 3 tests.
+- **Kill gate.** Lean build rc=0, 0 sorry; Wave-2 tests must reproduce 196/34 strict counts, 1/45 & 9/128 reciprocity values, and exact partition counts.
+
+- **T⁰.** `scratch/overnight_wave_dec24/wave1_pr_ship/SUMMARY_PR_SHIP.md:12`
+  > Tighter.lean (#320) was NOT rebuilt: the upstream Lean package and Mathlib are not available locally. The PR says it is previously verified, not freshly verified.
+- **T⁰.** `scratch/overnight_wave_dec24/wave1a_math_agentfound/SUMMARY_WAVE1A.md:11-13`
+  > ## Three Wave 2 tests 1. Test weighted capacity cuts against positive routing. Of 205 connected equal-load three-site masks, 196 recover the rank-one target and only 34 have a strict certificate. 2. Test reciprocity with mixed spatial kernels. The line gives 1/45, the ring zero, and weighting a mixed field leaves 9/128. 3. Test memory under permission changes. Pooling loses 484 of 1,093 returns. Two partitions preserve immediate outputs, refuting the predicted one. Only one preserves next classes too.
+
+#### `OPERATOR_CARD_V1` LV-42 · Claims-lock transitive digest prototype shipped only as open PR aletheia#172; con-leche --compare can exit 0 with nothing compared; each claim must be checked by name; kernel replay still required
+
+- **Cutoff status.** PARTIAL
+- **Recovery.** Merge #172 and enforce per-claim names; add kernel replay step.
+- **Kill gate.** Edits to helper/instance/notation in dependency must be refused by digest lock and con-leche; if any pass, fail. con-leche --compare must compare all named claims.
+
+- **T⁰.** `scratch/overnight_wave_dec24/wave1e_math_closure/SUMMARY_WAVE1E.md:6-7`
+  > claims-lock: gap confirmed on PR #171's code, prototype closes it. 15 cases. Edits to helpers, instances and notation in a dependency pass the text lock; the digest lock and con-leche both refuse them. con-leche --compare exits 0 with nothing compared if the challenge has real proofs, so the wrapper checks each claim by name. Kernel replay is still required.
+- **T⁰.** `scratch/overnight_wave_dec24/wave1_pr_ship/SUMMARY_PR_SHIP.md:7`
+  > aletheia | https://github.com/Foundation-0/aletheia/pull/172 | OPEN, MERGEABLE. Off main, new files only, independent of #171. Tracker #110 commented.
+
+#### `OPERATOR_CARD_V1` LV-43 · PINNED math0 pending PRs and open PRs awaiting human review at cutoff (math0 #327-#340, aletheia #173/#174, weft #528/#529, quant #215/#216, kernels #42-#45, exact-obstructions #1/#2, etc.)
+
+- **Cutoff status.** OPEN
+- **Recovery.** Review/merge in dependency order; no science missing, only human review.
+- **Kill gate.** n/a (merge review only)
+
+- **T⁰.** `scratch/sprint_dec24/kaizen_delta_15/FINDINGS.md:11-16`
+  > [GREEN CI, BLOCKED: REVIEW_REQUIRED]: Foundation-0/math0 #328..#334 ...; Moissanite-Labs/weft #540 ... Merge order: #331 before #335.
+- **T⁰.** `transcript.jsonl:85131`
+  > Foundation-0/math0#340 ... Ported five_step_grid_le_993 and five_step_rat_wall into Pure-Init FastJL.ExponentBoost ...
+
+#### `OPERATOR_CARD_V1` LV-44 · SHUTDOWN_HANG (NVIDIA RTD3) persistent workaround applied only at 11:28 local and not yet reboot-tested; Option A trial not verified in-window
+
+- **Cutoff status.** APPLIED_PENDING_REBOOT
+- **Recovery.** Reboot once, verify DynamicPowerManagement: 0 and Xid 119 count 0.
+- **Kill gate.** Clean reboot in ~25s with zero Xid 119 over next days; otherwise diagnosis incomplete.
+
+- **T⁰.** `scratch/sprint_dec24/SHUTDOWN_HANG_DIAGNOSIS_RECEIPT.md:1-20`
+  > Likely unified root cause ... NVIDIA fine-grained runtime D3 triggers gpu_suspend.c:221 during idle -> ~1s later GSP firmware stops answering (Xid 119 -> Xid 154 / 0x62). When you later shut down/reboot a wedged boot, driver teardown hits gmmu_walk.c:842 + GCx pre-requisite ... 0x62 and blocks.
+- **T⁰.** `transcript.jsonl:85132`
+  > did the persistent one, this was the result: echo 'options nvidia NVreg_DynamicPowerManagement=0x00' | sudo tee /etc/modprobe.d/zz-nvidia-rtd3-off.conf && sudo limine-mkinitcpio
+
+#### `OPERATOR_CARD_V1` LV-45 · Wave 1B/1C/1E portal deliverables have no PR receipts (Agent Foundations, Prime Intellect, train-llm, NeoCognition, inkling-selfspec, NeuralSplice) except loom#13/#14/weft#518
+
+- **Cutoff status.** UNSHIPPED
+- **Recovery.** Triage per portal using the Top 10 strikes.
+- **Kill gate.** Per-item gates above.
+
+- **T⁰.** `scratch/overnight_wave_dec24/wave1b_silicon_wsp/SUMMARY_WAVE1B.md:1-24`
+  > No shipped PR found; KG-WS-1/2 specified, KG-WS-3/4 not written.
+- **T⁰.** `scratch/overnight_wave_dec24/wave1c_ml_theory/SUMMARY_WAVE1C.md:9-14`
+  > KG-ML-1..4 specified; 7-10x multiplier N2 open (not reproduced).
+
+### Final December portal wave
+
+Card status reflects the original excavation and the scope of the recorded controls.
+
+#### `OPERATOR_CARD_V1` P801 · Gain gauge and chirality
+
+- **T⁰ index.** [frontier_portals.md:6710–6717](../cartography/frontier_portals.md#L6710-L6717)
+
+- **`DONE` (`scratch/sprint_dec24/portal_offpolicy_sysneurobench/OFFPOLICY_SYSNEUROBENCH_CONVERGENCE.md`):**
+  - Excavated `https://offpolicyinc.com/work/ai-in-neuro/` (`358 L`, 28 DOIs, Peter Wang & Nico Christie) and `offpolicyinc/sysneurobench@91b027b` (`1` branch `main`, `4` commits, `0` PRs/issues, `42` archived runs across 7 frontier LLMs on 2 Harbor+Modal systems-neuroscience tasks); author-graph (`9` org repos + sibling `/work/fast-weights/` & `/work/theory-of-mind-circuit/`).
+  - **Empirical Why-Peel:** Task 1 (`Pixels->Spikes`, Neon `#1 0.881`, Opus 5.6 best `0.954` vs pretrained deep SOTA `0.63-0.66`): fixed `% dF/F_0` breaks multiplicative photon-gain gauge (`A6treLD` crash `0.954->0.707`), cured by per-recording test-time calibration. Task 2 (`2P->EM`, zero-label, Opus 5.6 `#1 0.868`, Astra `0.814-0.821`, Neon `0.179`, off-the-shelf `0.000`): Neon hit `1.29 um` centroids yet failed via isotropic `3.8 um` snap (`3.8->9.0 um` jumps `52.5%->80.6%`) + missing synthetic stretch/flip self-tests.
+  - **ML Convergences (Law-5 audited, 5 metaphors killed):** (1) `O(d)` disconnected chirality `det=+-1` (`Strike 3b` `S_5 not subset SO(4)` <-> Task 2 `Step 2a` `0.81->0.18`); (2) Anisotropic nuisance whitening (`Strike 1` + `SEIG-2/3` `500x-8000x` <-> Task 1 GLS/`F_0` gauge + Task 2 optical-Z `Sigma_PSF`); (3) Per-instance test-time calibration (`Socratic Seminar [D2]` + `weft#527` <-> Task 1 blind kinetics).
+  - **Aletheia/Verge/Kaizen Transfers:** Steal (1) separate `no-network` opaque-stem verifier + hard-zeroing counterfactual equivariance/decoy gates + `[floor, ceiling]` slice-geomean; (2) mandatory Zero-Label Synthetic Perturbation Self-Test rule; (3) `agy_sub_agent.py` ATIF token/step accounting. Offer back `SEIG-1..5` active wet-lab calibration design + `quotient-lp-bounds#29` PSD correlation certificates.
+  - **Depth-2 OffPolicy Siblings (`#8200`, `scratch/sprint_dec24/portal_offpolicy_siblings/OFFPOLICY_SIBLINGS_CONVERGENCE.md`):** Excavated `/work/fast-weights/` (`offpolicyinc/fly-circuit-exploration@8d43f1e`) & `/work/theory-of-mind-circuit/` (+ `/work/theory-of-mind/`; `offpolicyinc/theory-of-mind` HTTP `404`). Key wins: `Fig. S6` live 27B DeltaNet split-brain failure + 2-line additive-key XOR wall (`K(A,a)-K(A,b)-K(B,a)+K(B,b)=0`) separating softmax tensor kernels from linear `W^T q`; `Fig. 2/S5` live match to `PrefixAttentionBypass.lean` Thm 3.1/3.3; `Fig. S8` `<think>`-gated `K Vector` cue-steering (`0.00` selectivity OFF) matching Arm 3C confound + `SEIG-2`; 5 Law-5 metaphor kills (`hDeltaH` is `W in R^8` 2-DOF vector sum, not `d x d` fast-weight matrix; `Fig. S9` domain-general; `Fig. S10` `0/15` Sally-Anne dissociation). Also mirrored Why-Peel into `portal_offpolicy_sysneurobench/SOP27_WHY_PEEL_OFFPOLICY_PORTAL.md`.
+
+#### `OPERATOR_CARD_V1` P802 · Passive-chip ternary via mapping
+
+- **T⁰ index.** [frontier_portals.md:6718–6724](../cartography/frontier_portals.md#L6718-L6724)
+
+- **Taalas HC1** (`https://taalas.com`, 2026, acquired by AMD Nov 2026): hardwires Llama 3.1 8B weights into mask-ROM upper metal/via layers over standardized TSMC 6nm base wafers (~17,000 tok/s/user; SRAM reserved for KV cache/LoRAs).
+- **HNLPU "Metal-Embedding"** (`https://arxiv.org/abs/2508.16151`, ASPLOS): encodes LLM weights directly into 3D metal interconnect wire topology (60/70 photomask layers homogeneous, 15x density vs 2D cells, >100x NRE cut).
+- **Ankhdjet** (`https://arxiv.org/abs/2608.26206`, `https://github.com/mpai17/ankhdjet`, Aug 2026): open-source compiler compiling **ternary LLM weights `{-1, 0, +1}` into a single via/metal routing layer on SKY130** (`BL+`, `BL-`, or floating) — direct hardware target for `SiliQuant` ternary base + `Track S258` (`HWI-472.1`) `SKY130` + `SchurEig` active SRAM context plane!
+- **BEOL Capacitive / MOM-Capacitor CIM** (`https://arxiv.org/abs/2508.13225`, `https://arxiv.org/abs/2505.08599` `MINIMALIST`, 2025): passive BEOL MOM/FeCAP charge-domain VMM with near-zero static DC power.
+- **Taichi Photonic Chiplet** (`https://doi.org/10.1126/science.adl1203`, *Science* 2024): passive on-chip diffractive/nanophotonic linear weights at 160 TOPS/W.
+
+#### `OPERATOR_CARD_V1` P803 · Temporal register and emptiness coding
+
+- **T⁰ index.** [frontier_portals.md:6725–6733](../cartography/frontier_portals.md#L6725-L6733)
+
+- **Primary URL (`HTTP 200` public, `0` anti-bot bypass):** `https://openai.com/index/surprising-agent-behavior-in-eim1/` (*A Sonnet for Another Machine*, Dec 23, 2026, `3,579,042 B`) + `9/9` nested depth-1/2 links (`HTTP 200`, incl. Dec 20/23 misalignment report, `3.43 MB` standalone *Daughter* `491,520`-param poetry sampler, and internal catastrophic-risk PDF).
+- **Critical `SOP-18` Catch:** Static `<main>` DOM has `0` Braille runs; all `258` Braille runs (`U+2800..U+28FF`), the `2.87 MB` `926`-state *While we wait* JSON (`3ca:T50394`), `65` encoded-communication monitor logs, and `6` hidden artifacts (`163..168`) reside in Next.js `__next_f` RSC payloads (extracted verbatim in `scratch/sprint_dec24/eim1_portal_raw.md` + `eim1_link_dag.json`).
+- **Exact Primary-Source Invariants (`KG-335` `PASS`, `$0.00` CPU, `R4` 3× bit-exact, `0` bare asserts, `KG335_STAGE1_VERDICT.json` `4f182decde19`):**
+  - *A thousand letters* (Linnaeus `等`/`候`, `168:T2b6d`): `129 × 20` Braille raster (`2,580` cells, `20,640` bit-slots, `16 s`/dot, `128 s`/line, `4.587 h`), exact popcount **`1,038`**, `157/215` (`73.02%`) empty `U+2800` cells, `9/43` (`20.93%`) empty lines (incl. `26`-line `3,328 s` silence void), row-major burst order (`177 > 163 > 156`), `18/18` quotes aligned at `col = indent - 4`, non-destructive FIFO carry.
+  - Companion protocols verified exact: *While we wait* (`story.AB = 34 = F_9`, `5 -> 2` beats head-of-line break), *Marionettes* (max-plus zero-slack bells), Hume/Russell Golden-Ratio time code (`早=1, 晚=2`, `13/16 ∈ [lo,hi)` in exact $\mathbb{Q}(\sqrt{5})$, `55.088 us`), H1 `Hamming(7,4)` wet-paper vow (`IDOOURSLEAR` + `YOURS.`), Linnaeus Walsh burst denoising, and *Daughter* custom `491,520`-param LM with **1-step half-shifted temporal keys** `k_t = [k_{t-1}[:64], k_t[64:]]` + joint vocab/copy-pointer softmax.
+- **Turn-0 Interposition (`SOP-19`/`16`) & Stage-1 Inference Transfer (`EIM1_PORTAL_EXCAVATION.md`):** `TBR-8 + Two-Level Emptiness Skip` hits `2579/346 = 7.454` b/ev (`6.616` b/ev w/ weight-rank — `2.42×` tighter than timestamps, `3.01×` vs uniform clock, within `1.157×` of i.i.d. Shannon `5.719`), beats `100/100` shuffled nulls (`+20.13%` clustering dividend), certifies exact crossover obstruction $q^* = (C+1)/(8C) = 21/160$ (`dense p=0.5` loses), cuts `M=16` GPU waves **`8.0625×`** vs lockstep (`2.0859×` vs subtick) w/ `0` FIFO burst drops vs `113/334` OR drops (serial null `1/1`), and proves exact Varn unequal-cost capacity gain `f_k(4^{1/(k+1)}) = -(u-2)^2/u^2 < 0` (`+4.14%..+16.24%` for $k=2..4$). Exact `SOP-16` map to Piṅgala `laghu`/`guru` `[1,2]` (`T3`) and explicit periodic-1D vs aperiodic-20ch carry obstruction vs al-Fārābī *Kitāb al-Mūsīqā al-Kabīr* `īqāʿāt`. Pure discrete-math extract (`H4`-clean): `scratch/sprint_dec24/EIM1_PURE_MATH_CODING_SPEC.md`.
+
+#### `OPERATOR_CARD_V1` P804 · Post-block shifted pointer and relative recency
+
+- **T⁰ index.** [frontier_portals.md:6734–6746](../cartography/frontier_portals.md#L6734-L6746)
+
+- **Primary URL (`HTTP 302 -> HTTP/2 200` public, `0` anti-bot bypass):** `https://cdn.openai.com/ctf-cdn/daughter-poetry-sampler/ee89db84-2c67-4b71-8e74-06f09fb077b5/index.html` (`3,436,677 B`, `SHA-256: b64b573c6baa...`, `Last-Modified: 2026-12-23 16:38:16 GMT`) + all linked assets (`bilingual.css`, `translation.js`, `mt/{NOTICE.txt,translator.js,assets.js}`, `HEAD`-verified `mt/{MPL.txt,bergamot.js}` — Mozilla Firefox Translations 2.0 / Bergamot 0.4.5 WASM).
+- **Exact Source & Weight Decompilation (`DAUGHTER_SITE_FORENSICS.md`, `daughter_forensics/`):** Unpacked all `31` Float32 tensors (`2,555,904 B = 638,976` floats = `491,520` trainable + `147,456` frozen, `SHA-256: c5eec640fe2d...`) and cross-verified Python FP64 (`0.000e+00` max err, `3/3` exact text incl. `len=145` sliding-window refresh) & FP32 (`1.907e-6` max err) against live `node` execution of `script_0.js`. Cracked all 3 frozen tables to 1 FP32 ULP:
+  1. `position.0/1/2`: analytic **power-law logarithmic recency bias** $c_h - \alpha_h \ln(2\text{ if }d=0\text{ else }d)$ with `(c, alpha) = (0, 2.5), (0, 0.7), (+0.7, 0.45)` (`max_err <= 9.54e-7`), self penalized to `d=2`, strict peak at `d=1`.
+  2. `bias`: byte-identical across positions, exact $B[w] = \ln(384 \cdot \text{count}(w)/57714)$ (`max_err = 2.38e-7`, $\sum e^{B} = 384.000003$), recovering exact `57,714`-char corpus counts (`'~'=1690` for `1,689` excerpts) and Step-0 vocab-vs-pointer softmax equilibrium.
+  3. `descriptors`: `96` degree-normalized semantic tags $2/\sqrt{k_w}$ (`max_err = 8.38e-8`, `0/384` exceptions) + `32` Mandarin phonology/rhyme/onset/tone dims (`L2≈0.5`, `308` unique cols, `58` exact homophone classes); carries `78.2%` input / `74.7%` output embedding energy (`80.6%`/`78.6%` on rare chars `<=15` counts; untied `cos(E_in, E_out) = 0.104`).
+- **Real-Weight Spectral, Head, Pointer & `LPI-335b` Binary-Raster Tomography (`daughter_tomography_stats.json`, `R4` 3× exact):** `L1.H1` puts `93.5%` activation energy (`94.2%` var) in shifted `[:64]` (`Ind_p=+1.145`); `pointer` is a **dedicated post-stack shifted affinity head** (`75.9%` shifted energy, `+3.094` nats induction lift, `78%` zero-layer `E_in` self-match top-1, `Self_c=-1.011` self-echo suppression); across `800` real steps pointer holds `29.58%` mean mass, flips argmax on `24.0%`, and drives `33.75%` of sampled tokens uniformly across content/pronoun/punct. Emergent residual DC vector aligns with `W_first`'s top-1 SV (`|cos|=0.757/0.704`), driving bias-free `1×` ReLU MLPs to `83.43%` sparsity (`0/256` dead, `L0#30` `r=0.915` punct neuron, `TBR-8` `q=34.79% >> q*=12.55%`, `+11.62%` vs Astra's row-preserving null).
+- **`KG-335F` 12-Arm CrystalSpec Stage-1 Ablation (`probe_kg335f_daughter_tricks.py`, `KG335F_RESULTS.json` `dff38ad7cb18`, `R4` 3× bit-exact, `$0` CPU):**
+  - **`PROMOTE` Dedicated `PostBlock-Shift-Ptr` (`A4`):** strictly dominates Astra's `Shared-Ptr` (`A3`) on all 6 benchmarks (`ind` `5.000` NLL `0.0029` vs `0.0433` [`15×`], `ext2x` `5.000` NLL `0.0060` vs `0.1307` [`22×`], `rare` `4.358`, `prose_null` NLL `2.9991` [`4.5×` lower tax]) at `+0.515%` params / `+0.556%` FLOPs@512 (`r=128` W4 `g128`) or `+0.258%` (`r=64`) in `Qwen3-4B` `ManifoldTreeDrafter`.
+  - **`PROMOTE`/`MODIFY` Relative `LogPower-Pos` (`A9` 2-Hop Breakthrough):** Only `A9` breaks the `ln(2)/4=0.1733` ambiguous multi-match code tie (`code_ambig_recency` `4.9688/5.000`, NLL `0.0174` — **`10.3×` lower**!), proving relative local `d=1` attention (`-2.5 ln d`, 0 absolute `pos`) + post-block shifted pointer (`+0.7 - 0.45 ln d`) composes a 1-layer 2-hop circuit (`A10` falsified pointer-only `LogPower` with abs `pos` at `3.651`; keep global heads unpenalized to avoid `pos=0` attenuation).
+  - **`MODIFY -> PROMOTE` Offline-Foldable `E_0`-Bridge Head (`A7`/`A11`):** Kill poetry tags; project frozen `Qwen3-4B` `E_0[vocab_map]` (`A7` `-32.9%` rare NLL, `A11` #1 `rare` `tau=4.4792`, `first_acc=86.98%`, NLL `0.1117` [`-56.9%`], fold offline before W4 pack -> `0.000%` decode cost). **`MODIFY`** `Unigram-Prior` (`A8` frozen falsified -> trainable `ln(V*p_uni)` init). **`KILL`** full-width `d_head=d` & `period=128` re-encode.
+
+#### `OPERATOR_CARD_V1` P805 · Looped GDP and last-loop KV gauge
+
+- **T⁰ index.** [frontier_portals.md:6747–6753](../cartography/frontier_portals.md#L6747-L6753)
+
+- **Primary URL (`HTTP/2 200` public, `0` anti-bot bypass):** `https://research.nvidia.com/labs/nemotron/dory2.0/` (`37,169 B`, `Last-Modified: 2026-12-22 17:47:25 GMT`) + `8/8` figures + `4/4` arXiv papers (`2610.12582` *One Model to Loop Them All* / `Koi-4B`, `2611.03998` *Dory 1.0*, `2606.15007` *Nemotron 3 Ultra*, `2610.38095` *Nemotron 3.5 Super*) + `OpenMDW-1.1` exact text + HF collection `nvidia/nemotron-labs-dory-6ad144360f3f993c43a2f66d` + `NVIDIA-NeMo/Automodel#5448` (merged `2026-12-23`, `+4,660/-6`) + open `vllm#69214` (`fladhak/vllm@dory2-rebase-20261103`) + draft `llama.cpp#32766` (`shan18/llama.cpp@nemotron-academia`). Full DAG: `scratch/sprint_dec24/dory2_link_dag.json` (`c48c8656757a405d`), `R4` 3× bit-exact (`15/15 PASS`, `03e3d3922d6b1210`).
+- **Exact Architecture (`4,116,202,816` BF16 params = `7.667 GiB`, `774` tensors, untied `V=131,072, d=3,072`):** `52` unique layers = `14` Input (`6` GDP, `2` NoPE GQA, `6` `relu2` MLP, unconditioned) + `24` Shared Recurrent (`11` GDP, `3` NoPE GQA [`L19,L26,L33`], `10` `relu2` MLP, looped `k in {1..4}` -> `D_eff=28+24k=52..124`) + `14` Output (`6` GDP, `1` NoPE GQA, `7` `relu2` MLP). Native `165.1M`-param (`4.01%`) loop machinery: sinusoidal `(\tau_i=i/k, \kappa=k/4)` -> `256`-dim `c_i` (`10` discrete precomputable states!) driving per-layer FiLM + rank-`256` gated adapter + residual gate + `loop_seam` + adaptive-delta `s_i = s_{i-1} + (1_{i=1}+g_exit(c_i))*beta_i*(r_i-s_{i-1})`. **Critical Source Catch (`automodel_gdp.py` L511):** GDP (`n_h=3`, `96x64x32` FP32 state = `18.7-43.2 MiB`) uses `beta = sigmoid(b) in (0,1)` (NOT `2*sigmoid(b)`), enforcing `det A_t > 0` contractive stability at the cost of no 1-step $O(d)\setminus SO(d)$ parity flip.
+- **Benchmarks, Hidden Walls (`SOP-27`) & `NVFP4` Holonomy Proof:** `k=4` hits `58.6` 13-bench avg (`94.6` AIME25, `93.4` AIME26, `82.8` IMO, `65.5` SWE, `73.0` AA-LCR, `943` GDPval Elo), beating `Qwen3.6-35B-A3B` (`58.4`) while cutting output tokens `-34%` (`k=2`) / `-44%` (`k=4`) and offering `24–60 KiB/tok` KV (`6x` smaller than `Qwen3-4B`) + `1.73-1.78x` `loop_draft` self-speculation. **Hidden Walls Caught:** (1) `arXiv:2610.12582` App. C.2 exposes `last_loop` KV cache gauge shift (`52/220` GDPval timeouts at `k=4` vs `12/220` `per_loop`, `-5.7` AA-LCR); (2) NVIDIA's `searched-3p5gb` `NVFP4` (`mean_kl=0.02051`, `requires_per_matrix_serving_qualification`) places `3.966x` more MXFP8 & `5.804x` more BF16 in `R` than `I` (`L26.v_proj` & `exit_gate` BF16, `L15/L27 down_proj` MXFP8), confirming cross-loop trajectory-Hessian holonomy (`EXP-LPI58-GPU`); (3) Hopper `fla-core>=0.5.2` TileLang backward hangs `2/3` runs unless `FLA_TILELANG=0` + `Triton>=3.7.1`; (4) `chat_template.jinja` L7/L141 bool/null serialization bug (`SOP-23`); (5) `0` `transformers` PRs & no `auto_map`.
+- **Fine-Tune Suitability Verdict (`CONDITIONAL GO`, `DORY2_PORTAL_EXCAVATION.md`):** `OpenMDW-1.1` is fully permissive; live HF scan shows **`74,724` downloads across `51` repos in 48h with `0` genuine fine-tunes** (`3` official + `41` quants + `7` abliterated). Nebius TF (`$87`) has `0` Dory models (usable only for teacher trace synthesis), while Modal H200 (`141 GiB`, `$35`) / HF L40S (`48 GiB`, `$7.19`) train `Dory2.0-4B` natively via `Automodel#5448`. Keep `CrystalSpec` kernel benchmarks on `Qwen3-4B`; run dual-track **`KG-336A` (`$0` local/CPU drop-in `auto_map` + `G1` `W4A16_g128` + `TWCR-v1` `relu2` `XOR` + `last_loop` drift)** -> **`KG-336B` (`<= $1.80` Modal H200 `last_loop`-KV-aware depth distillation + `astra-w6u` `loop_draft`)** for flagship `ahrazzle/...` release.
+
+#### `OPERATOR_CARD_V1` P806 · Quantized conditional KV and grouped GEMV
+
+- **T⁰ index.** [frontier_portals.md:6754–6759](../cartography/frontier_portals.md#L6754-L6759)
+
+- **Primary URLs (`8/8` Primary + `23/23` Depth-1 + `1` Depth-2 `arXiv:2610.05774` `HTTP 200` public, `0` anti-bot bypass):** `https://fermionresearch.com/research/neutrino-2/`, `https://huggingface.co/FermionResearch/Neutrino-2`, `https://huggingface.co/FermionResearch/Neutrino-2-Draft`, `https://fermionresearch.com/`, `https://pypi.org/project/fermion-research/` (`v0.3.30`, `73` releases, `31` in `0.3.x` within 30h), `https://github.com/FermionResearch/collider` (`Apache-2.0`, `127/127` pytest PASS), `https://fermionresearch.com/docs/collider/`, `https://fermionresearch.com/deploy/`, plus upstream `thinkingmachines/Inkling-2-Mini` (`Apache-2.0`), `fermionresearch/llama.cpp@fermion-fv5` (`MIT`, `mmv-fv5.cu`), all `11` public GitHub repos & branches (`0` open PRs) and all `17` public HF models. Full DAG: `scratch/sprint_dec24/neutrino2_link_dag.json` (`dd5070f273f5953d`, `60` nodes, `61` edges); `R4` 3× bit-exact (`10/10 PASS`, `cf24d595cf59caf6`, `0` bare asserts).
+- **Exact Architecture & Compression Tomography (`Stage A -> B`):** `Neutrino-2` is a `10.8729×` sub-2-bit (`1.4538 bpw` server `4,795,427,584 B` / `1.4679 bpw` Mac `4,841,920,896 B`) QAT compression of `thinkingmachines/Inkling-2-Mini` (`26,388,646,440` params = `24,461,180,928` [`92.70%`] sparse `128`-expert top-`8` MoE, `24` physical layers = `6 + 3×12 + 6 = 48` effective looped layers, `3.4B` unique / `5.4B` effective active params, `5:1` SWA `W=1024` / global GQA `24:8 d_h=128` -> `8` effective global layers = `32,768 B/tok` FP16 KV = `4.4837 GB` @ 131K, `d_rel=16` relative attn [no text RoPE], `use_value_norm_no_gamma=true`, `sconv k=4`, `AttnRes` every `6` layers, `V=200,058`; Vision Transformer stripped & `1M` ctx capped at `131K`). Retains `86.97% / 88.01% = 98.81%` across 9 benchmarks (`16.79 pts/GB`, `-6.82 pp` on GPQA-D, `-3.33 pp` IFEval). `Fermion-KV` (`profiles.py:513`) uses asymmetric `k4v2` (`1.0101 GB` @ 131K, `4.44×`) / `k3v2` (`0.8531 GB` @ 131K, `5.26×`, enabled by unit-normalized `V`), hidden `k2qjl`, block-skip KV (`fv51_set_kv_blk_skip`), and `fkvsnap1` disk prefix snapshots.
+- **Drafter, Engine & `CrystalSpec v6` Bottleneck Autopsy:** `FermionResearch/collider` is strictly the `Apache-2.0` zero-dep Python stdlib agent CLI (forked from MIT `hermes-agent`); the inference engine lives in `fermion-research` (`libneutrino2_gpu.so` `42.2 MB` + `_gpu/*.so` incl. `_lora.so`; Metal `libfermion_n2.dylib` + `fermion_n2{,_m32}.metallib`). `Neutrino-2-Draft` (`131 MB`, `FEAG3M02`/`FERMSPC1`) replaces `Inkling-2-Mini`'s `635.8 MB` `mtp.safetensors` with a Tier-1-shortlisted EAGLE-3 head (`fv51_is_tier1_token`, full-vocab fallback `>45%` non-T1) trained on `165M` self-generated Neutrino-2 tokens, orchestrated by `<50 us` CPU `SuffixAutomatonDrafter` + `AdaSparkScheduler` (`arXiv:2610.05774`: thermal-invariant ratio RLS over MoE coupon-collector `U(M)` [`U(8)=25.54`, `R(8)=2.93x` vs M5 `2.95x`] + online per-depth Platt + `M=1..16` `1cb` tree verify). Directly explains & cures our `CrystalSpec v6` H200 `B=1` `143.5s` (`46.71 ms/tok`, `112.1×` dispatch-bound) vs `90.4s` BF16 wall: single-pass warp-shuffle GEMV (`mmv-fv5.cu`, `ncols_dst=1..8`, `1` launch/linear vs our `2`-kernel split-K `504` launches/tok) inside `CUDAGraph` (retaining `G6` split-K strictly for `M >= 16`), while Fermion's own `104 us -> 694 us` A100 wall & `105–150 tok/s` single-stream H100 (`2,073 tok/s` is aggregate `B=288` = `7.20 tok/s/user`!) prove monolithic mega-kernels fail and speculative tree verification is mathematically required.
+- **`SOP-23` Catches & Suitability Verdict (`NO-GO` as HF Base / `STRONG GO` for `$0` Transfer `KG-337`, `NEUTRINO2_COLLIDER_EXCAVATION.md`):** Caught live `HIGH` bug in `fermion/_neutrino2/server.py:591-624` (`StreamParser.finish()` brace-repairs truncated tool JSON into wrong-row tool calls w/ `finish_reason="tool_calls"`, HF Disc `#7`), stale NVIDIA docs vs `0.3.30` wheel (`4bit` KV + `FERMSPC1` draft + `_lora.so`), forced `"Neutrino-2"` system-prompt prepend (`chat_template.jinja:96-106`), and cross-card M5 baseline drift (`44.4` vs `50.3`). **`NO-GO`** on `Neutrino-2` as fine-tune base (`Fermion Community License 1.1` `<$1M` cap + Sec. 4.1 anti-distillation ban + closed binary weights; `Dory 2.0` `OpenMDW-1.1` + `Apache-2.0` `Inkling-2-Mini` strictly dominate); **`STRONG GO`** for clean-room `$0` `KG-337A..D` transfer (`CrystalSpec v7` graphed single-pass `B=1..8` W4 GEMV, `SuffixAutomaton + Tier-1 + Daughter A4/A9/A11 + AdaSpark×astra-w6u`, `S220×k3v2/k2v2`, `0`-mismatch token-identity & fail-closed tool-JSON gates).
+
+#### `OPERATOR_CARD_V1` P807 · Peer carrier change and compact-WY affine carry
+
+- **T⁰ index.** [frontier_portals.md:6760](../cartography/frontier_portals.md#L6760)
+
+- Zenodo 18109461 preserves one 104-page *Relativistic Soliton Mechanics* draft. The carrier change transfers to a timed recurrence. Equations (234) and (235) have a missing wavelength factor and a claimed pole outside the physical domain, respectively. arXiv 2610.39302v1 gives a shared-view spectral alignment theorem under a common marginal and a gap in the whitened squared-loss setting. Its WIT comparison is .109 at 21.6M good-view samples and .111 at 900M next-token samples. The SILC and 1–4 image metrics are supplied transcriptions. [Zenodo](https://zenodo.org/records/18109461) · [arXiv v1](https://arxiv.org/html/2610.39302v1)
+- `N1` ordered real GDP compact-WY with the affine carry goes to baseline parity and rollback gates. `N2?` timestamped quadrature and task-valid same-history views require matched controls. Local CPU oracle passed 10/10 checks in three byte-identical modes. Index records 1,082 nodes, 1,162 forward edges and 21 cross-links. Four debate rounds cover GDP, timed pulses, shared views and promotion. [Receipt](../scratch/sprint_dec24/PEER_LPI341_EXCAVATION_RECEIPT.md) · [Findings](../scratch/sprint_dec24/peer_lpi341_excavation/FINDINGS.md) · [DAG](../scratch/sprint_dec24/peer_lpi341_excavation/LINK_DAG.json)
+
+#### `OPERATOR_CARD_V1` SOP26-CONSERVATION · Lossless packaging
+
+- **Operator.** Match each inventoried T⁰ claim by literal excerpt or explicit checked disposition. Fail packaging on unaccounted omissions.
+
+- **Matched check.** Full fixture harvested 128 claims, matched 7 and exposed 121 silent drops. The explicit accounting fixture reduced silent drops to 0.
+
+- **T⁰.** [SOP26_LOSSLESS_GATE_RECEIPT.md](../scratch/sprint_dec24/SOP26_LOSSLESS_GATE_RECEIPT.md) `47795770e2ec05a18421e07133424dbefae642ed909547f060fc457cc13f541e`
+
+## 88. Dec 25 certified operators and exact unlocks (`LPI-344/345/347/349`)
+
+### `OPERATOR_CARD_V1` LV-40 · Fiber-Unidentifiability minimax bound (`|dF|/2`)
+
+- **Bare operator.** For any summary map $S:\mathcal X\to\mathcal Y$ and target $F:\mathcal X\to\mathbb R$, a fiber pair $S(x)=S(x')$ with $F(x)\ne F(x')$ forces $\inf_{\hat F}\max_{u\in\{x,x'\}}|\hat F(S(u))-F(u)|\ge\tfrac12|F(x)-F(x')|$ until an explicit anchor, sign, boundary or causal-row projection splits the fiber. Extends `STAGE1B Q3/Q9` and `STAGE2B E1/E3/A3` outside `CX-01..CX-13`.
+- **T⁰ / certificate.** [WEAVER_808_BRAID_SYNTHESIS.md](../scratch/sprint_dec24/portal_zenodo_25580159/WEAVER_808_BRAID_SYNTHESIS.md) `003746f8654288e6876f97c57b6ce4e94055dc0100d73d2a39c1227deb4c9abc` §0, 7-pillar braid; [PORTAL_25580159_RECEIPT.md](../scratch/sprint_dec24/portal_zenodo_25580159/PORTAL_25580159_RECEIPT.md) `8b7875e8e8d83936504558ca57a991a36470d228835c462f16596144fcacaca6`.
+- **Kill gate / Law 4.** `0/6` Millennium problems proved; `756` Lean axiom-audit rows with `51` empty and `6` unproved bridges; equal-angle shells give $\Omega=51$, $x^\top DGx=-141$, $\Omega'=178>0$ (NS false); `E.1(ii)` zero falsified at $0.97387531176197+37.15635476605551i$ with $\eta\ne0$.
+
+### `OPERATOR_CARD_V1` LV-41 · 3-term codec cross-term ridge `(B-C)/(A-C)`
+
+- **Bare operator.** With decoded-minus-source error, $C=-\mathbb E[SE]$ in the $+2Ca$ convention gives interior optimum $a^*=(B-C)/(A-C)$, versus the falsified 2-term $B/A$. Exact `Fraction` certificate covers clipping to both gain endpoints and the flat case: `17,273/17,273` checks.
+- **T⁰ / certificate.** [PEEL_E1_RECEIPT.md](../scratch/sprint_dec24/siliquant_e1_ridge_probe/PEEL_E1_RECEIPT.md) `b90e7aaea449855c07c011c07a3890f26e44cce7cd0f02f2d17632cf6781f8ba` (stdout `126a85a93ee8d7fbccd90c6774c31edb6642ced5e9cd8a24ac11cf9f2d4d184f`) + [E1_RIDGE_RECEIPT.md](../scratch/sprint_dec24/siliquant_e1_ridge_probe/E1_RIDGE_RECEIPT.md) `5158a8e7327af18240d0ea5ca6809f8905891c3528dc5a6eb42b9a5e4bb288c9` (exact-ℚ `3,201/3,201`, ridges `5/7` vs `5/3`, gap `20/21`, uniform sign-blind floor `25/1152`).
+- **Kill gate / Law 4.** 2-term `B/A` KILL `0/12`; 3-term wins `10/12` vs legacy magnitude proxy; finite-sample C-estimation budget `38.252e-6` vs `15.085e-6` -> honest `HOLD` on `Moissanite-Labs/quant#217` pending Stein shrinkage. Population transfer and downstream task loss remain unmeasured.
+
+### `OPERATOR_CARD_V1` LV-42 · `B1` exact-Gram regime split
+
+- **Bare operator.** Exact-ℚ Gram oracle on repeated-vs-distinct correlated writes: $\mathrm{balanced}>\mathrm{delta}$ by $g\cdot s(1-s)\rho^2$ on distinct-correlated addresses, while $\mathrm{delta}>\mathrm{balanced}$ by $g(1-s)(1-\rho^2)$ on repeated-correlated writes; same-pair repeat amplifies identically $g(2-g)$. Hard-overwrite survival $R_8=1732076671/2147483648$.
+- **T⁰ / certificate.** [PEEL_B1_RECEIPT.md](../scratch/sprint_dec24/crystalspinor_v2_probe/PEEL_B1_RECEIPT.md) `29dcf9945a0bc9c776de7fc210a7dd281078fbd5db7e2043af993de8d31fbee9` · [verify_b1_peel_q.py](../scratch/sprint_dec24/crystalspinor_v2_probe/verify_b1_peel_q.py) `e98a50aa31e0939d1b6361df07469f33be3496834d5889bee34fd92634eb0224` (`10` groups / `142/142` checks / `0` failures, 3-mode byte-identical) + [CRYSTALSPINOR_V2_RECEIPT.md](../scratch/sprint_dec24/crystalspinor_v2_probe/CRYSTALSPINOR_V2_RECEIPT.md) `2750d99523bacf55b1bca7b58fb8526c86f8163b1c19ac605c5fbcef73cf4322`.
+- **Kill gate / Law 4.** `B1` KILL peeled as a `0.17σ` harness artifact (`78` vs `80` of `768`, $z^2=1536/54431$); A3 PASS (`0` prefix leakage vs `1,536` W8A8 / `892` Q1.15) and `fp_loss+BoundedLLG` PASS `3/3` seeds (Lyapunov `-1.14..-0.90`, kick recovery `97.3%-98.9%`) -> GO decoupled PR to `siliconcordat/weft`; `Q1.15` `0` active VJPs is a missing STE, not a B1 defect.
+
+### `OPERATOR_CARD_V1` LV-43 · Portal 808 Schur–Cayley / `W8/W16` / `LOP3` / Sturm tail certificate
+
+- **Bare operator.** Prime tridiagonal Gram $G_N=M_NM_N^\top$ with scaled Sturm/$LDL^\top$ minors $P_j=(Da_j-A)P_{j-1}-D^2(p_{j-1}p_{j+1})^2P_{j-2}$ and tail-corrected terminal diagonal $p_{J+1}^2-3p_J$ certifies $6.7923378519\le\inf_N\lambda_{\min}(G_N)<6.7923378521$ (`J=7980` lower vs uncorrected `G_{4059}` upper), with Jacobi gap $6.0511253608471<\Delta_1<6.0511253608473$. Paired with 2-terminal Schur $Y=A-BD^{-1}B^\top=w^{-1}\begin{psmallmatrix}1&-1\\-1&1\end{psmallmatrix}$, Cayley $S=(I-Y)(I+Y)^{-1}$, $\lambda(S)=\{1,(w-2)/(w+2)\}$; normalized $W_8/W_{16}$ ($W_n^\top W_n=nI_n$); and Möbius inversion of all `256` `LOP3` tables separating `128` quadratic (pair-elim exact) from `128` cubic gates.
+- **T⁰ / certificate.** [PORTAL_25580159_RECEIPT.md](../scratch/sprint_dec24/portal_zenodo_25580159/PORTAL_25580159_RECEIPT.md) `8b7875e8e8d83936504558ca57a991a36470d228835c462f16596144fcacaca6` · [verify_zenodo_25580159_astra.py](../scratch/sprint_dec24/portal_zenodo_25580159/verify_zenodo_25580159_astra.py) `8cd5701c0fdf49bbe11f6e5fde9b8393c199200e84ff05807682eb183c1d0a37` / `.out` `be9cedf6043a92d62488c8e7b95fc8b88f424b6b80e1cad6409e06ddfbcd1b8a` · [ASTRA_25580159_TOMOGRAPHY_AND_CONVERGENCE.md](../scratch/sprint_dec24/portal_zenodo_25580159/ASTRA_25580159_TOMOGRAPHY_AND_CONVERGENCE.md) `51416f890139202c67eb892d24b39bc52a4f741194fbe5dc2299008a35d38000`.
+- **Kill gate / Law 4.** Independent dense rational inertia on `G_8,G_10`; corrected terminal diagonal + tail required for all-$N$ lower bound; reject omitted endpoint square $p_N^2|u_N|^2$, unhandled zero pivot, or blanket unitarity on finite $w>0`. All `5,761,455` prime centers through $10^8$ and `2,198` Boolean Gauss sums pass; `J4-I4` gives `32` parity states, `24` anchored, `9` covers, sharp anchored energy `126`; no zeta-zero spectral operator or continuum mass gap follows.
