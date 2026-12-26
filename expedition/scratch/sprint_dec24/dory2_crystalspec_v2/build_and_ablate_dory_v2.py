@@ -26,6 +26,7 @@ V = RELEASE / 'Dory-2.0-4B-CrystalSpec-v2'
 BASE = Path.home() / '.cache/huggingface/hub/models--nvidia--NVIDIA-Nemotron-Labs-Dory2.0-4B-BF16/snapshots/d6a003a0790b0bf3b9b03a3b3f9e452b4b50d5be'
 ARCHIVE = HERE / 'V2_ABLATION_RESULTS.json'
 RESULT = HERE / 'V2_SURGICAL_RESULTS.json'
+EXPORT_REPORT = HERE / 'V2_SELECTED_EXPORT.json'
 S = HERE.parent / 'dory2_stage1a'
 sys.path[:0] = [str(SCAFFOLD), str(HERE.parent / 'ml7_door1b_dory'), str(S)]
 import modeling_dory2 as runtime
@@ -592,14 +593,76 @@ def init_gpu():
     t.manual_seed(319)
 
 
+@t.inference_mode()
+def export_selected():
+    """Rebuild the approved Pareto arm and stage it for independent loading."""
+    check(not V.exists() and V.resolve() == V, 'release directory already exists or is unsafe')
+    prior = json.loads(RESULT.read_text())
+    selected = prior['arms'][P8]
+    check(all(selected[k] == v for k, v in dict(payload_bytes=3266815232,
+          adapter_count=405, fold=FOLD, relu=RELU, damping=LAM,
+          w8_floor=100, w4_down_floor=90).items()), 'selected recipe drift')
+    report = {'status':'INCOMPLETE', 'winner':P8, 'arms':{P8:selected},
+              'gpu':t.cuda.get_device_name(), 'torch':t.__version__,
+              'adapter_sha256':sha(RAW/'adapter.safetensors'), 'snapshot':BASE.name}
+    references(report)
+    cal, _, _ = data()
+    check(hashlib.sha256(b''.join(x.numpy().tobytes() for x in cal)).hexdigest()
+          == prior['calibration_sha256'], 'calibration drift')
+    _, merged = source()
+    print('Calibrating the selected release', flush=True)
+    moments, trace = calibrate(merged, cal)
+    clear()
+    _, sample, diag = local(merged, moments, 24)
+    check(l24_test(sample, diag, trace['x'], trace['cond'], FOLD, RELU)['eligible'],
+          'BF16 invariance')
+    print('Packing', P8, flush=True)
+    sd, cfg, meta = build(merged, moments, [], P8, 'eb', FOLD, RELU)
+    del merged
+    clear()
+    scaffold = sorted(SCAFFOLD.iterdir())
+    check(all(file.is_file() and not file.is_symlink()
+              and file.suffix not in {'.safetensors', '.pyc'} for file in scaffold),
+          'unsafe scaffold')
+    sidecar = RAW/'mtp-w8.safetensors'
+    sidecar_sha = sha(sidecar)
+    check(sidecar_sha == sha(A/'mtp4_sidecar_w8.safetensors'), 'sidecar drift')
+    V.mkdir()
+    for file in scaffold:
+        shutil.copyfile(file, V/file.name)
+    path = V/'model.safetensors'
+    temp = V/'model.safetensors.tmp'
+    try:
+        save_file(sd, temp)
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
+    del sd
+    write(V/'config.json', cfg)
+    shutil.copyfile(sidecar, V/'mtp4_sidecar_w8.safetensors')
+    manifest = meta | dict(arm=P8, adapter_count=405, adapter_sha256=report['adapter_sha256'],
+                           model_sha256=sha(path), file_bytes=path.stat().st_size,
+                           sidecar_sha256=sidecar_sha, group_size=128)
+    write(V/'quant_manifest.json', manifest)
+    report.update(manifest=manifest, status='AWAITING_VERIFICATION',
+                  end_allocated_bytes=t.cuda.memory_allocated())
+    write(EXPORT_REPORT, report)
+    print('EXPORTED', manifest, 'allocated_bytes', report['end_allocated_bytes'], flush=True)
+
+
 if __name__ == '__main__':
     sys.modules['build_and_ablate_dory_v2'] = sys.modules[__name__]
     sys.path.insert(0,str(HERE))
     parser = argparse.ArgumentParser()
-    parser.add_argument('--cpu-selftest',action='store_true')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--cpu-selftest', action='store_true')
+    mode.add_argument('--export-selected', choices=(P8,))
     args = parser.parse_args()
     if args.cpu_selftest:
         selftest()
+    elif args.export_selected:
+        init_gpu()
+        export_selected()
     else:
         init_gpu()
         report = {'status':'INCOMPLETE','arms':{}}

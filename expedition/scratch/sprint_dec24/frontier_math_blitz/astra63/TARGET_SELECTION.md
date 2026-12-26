@@ -1,0 +1,41 @@
+# Target selection and Law-4 prior-art check
+
+**Decision on 26 December 2026.** Choose the remaining $k=3$ case of D. S. Taletskii’s comparison between the number of dominating sets and the number of independent sets. The reason to select it is that an unconditional argument can close the entire parameter range, handle equality, and extend to demands that vary by vertex. The proof uses deletion of vertices in finite simple graphs. It is independent of Schur complements, quotient LPs, return grids and analytic zero counts.
+
+**Priority status.** Keep historical priority at **N0** pending independent review. The proof is a candidate new resolution of the three-demand case and gives a stronger quantitative theorem. I found no earlier resolution of that case in the sources below. A search cannot certify worldwide priority. I make no priority claim for the conjecture itself, the cases $k=1,2$, or the negative family. The proof and the exact checks are available locally. No publication or external review is implied.
+
+## What the source actually asks
+
+1. [Dmitrii Taletskii, *Independent sets versus 4-dominating sets in outerplanar graphs*, §4, Conjecture 1](https://arxiv.org/pdf/2305.01577#page=14) asks the question for arbitrary graphs, including the equality condition. Theorem 1 concerns outerplanar graphs at four. A restriction to that class would change the problem.
+2. [D. S. Taletskii, *Sbornik Mathematics* 214 (2023), 1627–1650, §1, p. 1628](https://www.mathnet.ru/php/archive.phtml?jrnid=sm&option_lang=eng&paperid=9870&wshow=paper) states the proposition and explicitly limits the paper’s proof to $k=1,2$. Section 5 explains why the low-degree analysis does not readily extend. The quantity on the left counts **all** subsets with the outside-neighbor requirement. The quantity on the right includes the empty independent set. No connectivity assumption appears.
+3. The similar-sounding [Gerbner, Keszegh, Methuku, Patkós and Vizer problem](https://arxiv.org/pdf/1709.04720#page=3) counts subsets satisfying both conditions simultaneously. Its exponential bounds do not compare the two totals here.
+4. A GitHub search located [MuhammadAhmadJalil’s proof, commit 056fd038](https://github.com/MuhammadAhmadJalil/taletskii-k-dominating-counterexamples/blob/056fd038ff0b2712f703b5aaf914482f72ce6cad/PROOF.md). Its $K_{k+2}\sqcup K_2$ violates the proposed inequality for **every** $k\ge4$. The [repository statement](https://github.com/MuhammadAhmadJalil/taletskii-k-dominating-counterexamples) explicitly leaves three unresolved. The family and the connected example at six were already available. I discarded the general disproof as a novelty claim.
+
+The target is therefore precise. For **every** finite simple graph with degree sum at most three times its order, prove $D_3\le i$ with equality precisely at 3-regularity, or supply an actual counterexample. The [result](FRONTIER_THEOREM_ASTRA63.md) proves the positive alternative. It even allows integral demands $r_v\in[0,3]$ and gives a bound without any average-degree hypothesis.
+
+## Disk evidence used before selection
+
+Paths are relative to the expedition workspace. The notes supply leads. Entries marked solved by a local author were screened out conservatively, without assuming that local descriptions amount to peer review.
+
+| Local source | Specific finding and disposition |
+|---|---|
+| `scratch/portals/solved_conjectured_1337/CATALOGUE_SOLVED_CONJECTURED.md` and `repo/results/plagne-exact-order/{README,PROOF}.md` | The clone on disk has HEAD `5b4563d3`, later than the catalogue snapshot. The text claims Plagne 2 and 28, with a finite small-order component. Lean coverage of Conjecture 28 starts at 48. Filling this gap would extend formal coverage of an existing written claim. |
+| `scratch/sprint_dec24/portal_1337_dec25/SOLVED_CONJECTURES_DEC25_DELTA.md` and mirror `e0a95d72`, `results/gtz-real-submatrices` | The constant $(1-\sin(\pi/5))/2$ is already attained for six equal-norm rows. The unrestricted conjecture permits unequal norms. I found no certificate for that additional range. |
+| Same mirror, `results/green-12-abelian-mobius-ladder` | The local argument covers density at least $1/4$ for biregular hosts and gives further spectral and moment tests. A sparse host passing a sufficient condition would leave the universal question unresolved. |
+| `scratch/erdos_portal/{ERDOS_OPEN_INDEX.json,FULL_SOLVE_CANDIDATES_RANKED.md,full_solve_pool_statements.json}` | The cached index distinguishes open mathematical questions from open Lean work. For example #273 calls for a covering system, and an unsuccessful bounded sieve cannot close it. For #272 I also located a [later all-orders proof claim](https://proofxiv.org/problems/erdos-problem-272-erdos-272), so I did not treat the small-order frontier in the July paper as current. |
+| `scratch/sprint_dec24/portal_baez_pmp1/{post_text.txt,ASTRA_BAEZ_PMP1_ANALYSIS.md}` | Lines 65–90 of the source lead to the global reciprocity question, paired with the zero-location question. The local quartic and moment tests cannot settle those quantifiers. |
+| `scratch/sprint_dec24/portals_1225/PORTAL2_OPENAI_DISCRETE_GEOMETRY.md` and the newer `results/erdos-unit-distance-moments/README.md` | The portal records a disproof of the near-linear bound. The later finite formula for the maximum is already a written result. A finite point configuration alone cannot settle the remaining asymptotic exponent. |
+| `scratch/sprint_dec24/phi_keystone/PHI_KEYSTONE_EXPLORATION.md` | The binary carry, metallic-unit laws and particular sphere family already have exact checks. The claimed uniqueness depends on the specified family. |
+| `repos/math0/lean` and its pinned `formal_conjectures` checkout | No matching Taletskii statement surfaced under the author spellings or DOI. The proof below defines the counts directly, retaining all graph and subset quantifiers. |
+
+I also reviewed open [Math0 tracker #54](https://github.com/Foundation-0/math0/issues/54), [Erdős tracker #173](https://github.com/Foundation-0/math0/issues/173) and the [showcase request #316](https://github.com/Foundation-0/math0/issues/316). The open PR list included [Weil Gram tests](https://github.com/Foundation-0/math0/pull/347), [EIM-1](https://github.com/Foundation-0/math0/pull/348) and a [small zeta-bound improvement](https://github.com/Foundation-0/math0/pull/349). None supplies the selected theorem.
+
+## Novelty screen and its limits
+
+Searches used the title, DOI `10.4213/sm9870e`, arXiv `2305.01577`, “Taletskii” and “Taletsky” with “3-dominating”, “average degree”, “independent sets”, “proof” and “counterexample”, plus Russian terms for the author, conjecture and both kinds of sets. I checked the original proposition, the earlier concluding conjecture and the two-clique proof. GitHub repository and README searches included “Taletskii” and joint “k-dominating” and “independent sets”. Other hits concerned trees, distance domination, eternal domination or computational complexity. GitHub issue and PR searches for “Taletskii” in `Foundation-0/math0`, `1337isnot1337/solved-conjectures` and `google-deepmind/formal-conjectures` returned no match. The counterexample repository showed main and no open PR or issue. These are bounded searches, subject to indexing and access limits. An unindexed or differently named result could precede this one.
+
+## Verification status
+
+The main `repos/math0/lean` package, at local Math0 commit `7abe6f24`, specifies Lean **v4.33.1**, Mathlib **v4.33.1** and disabled auto-implicit variables. Both the manifest and the installed Mathlib checkout give `0df444a360eaa60ab8c11dca51a86af692955474`. The formal-conjectures checkout matches `c77fdd446d23539302aa73bcfae4a9fa962b8382`. Some standalone studies use 4.36.0. The submitted file targets the main package and imports only Mathlib.
+
+Direct, CPU-only Lean elaboration and kernel checking of the single file succeeded against the existing cached dependencies. Ten axiom reports list only `propext`, `Classical.choice` and `Quot.sound`. The independent standard-library oracle is exact for its rational certificates and finite census. The census is supplementary. All-orders claims rest on the Lean proofs. The coordinator’s Lake build and fresh checker replay remain pending.

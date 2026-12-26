@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Stage-2 RTX 3080 Falsification Runner for FC-Net v2 (Post-Blinded-R1 Hardened, B13 Enforced)
+# Stage-2 RTX 3080 Falsification Runner for FC-Net v2 (Post-Blinded-R2 Hardened, R2-10/R2-11)
 # Guarded via host_resource_guard.py (heavy pool, GPU idle, strict <=40 min / 2400s timeout).
-# DO NOT RUN until blinded R2 re-audit passes & GPU slot is cleared!
+# DO NOT RUN until blinded R3 final gate passes & GPU slot is cleared!
 
 export HF_HUB_OFFLINE=1
 export TRANSFORMERS_OFFLINE=1
@@ -15,12 +15,16 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PY="$HOME/.venvs/aletheia-gpu/bin/python3"
 GUARD="$HOME/Projects/expedition/scripts/host_resource_guard.py"
 OUT_JSON="${1:-$SCRIPT_DIR/stage2_gpu_results.json}"
+EXPECTED_SEEDS="370,371"
 
-# B13 Fix: Select target physical GPU cleanly (honoring first entry of CUDA_VISIBLE_DEVICES if set, else 0)
-GPU_ID="${CUDA_VISIBLE_DEVICES:-0}"
-GPU_ID="${GPU_ID%%,*}"
+# R2-11 Fix: Distinguish unset vs explicitly empty CUDA_VISIBLE_DEVICES BEFORE defaulting to GPU 0!
+if [ "${CUDA_VISIBLE_DEVICES+set}" = "set" ]; then
+  GPU_ID="${CUDA_VISIBLE_DEVICES%%,*}"
+else
+  GPU_ID="0"
+fi
 if [ -z "${GPU_ID}" ]; then
-  echo "ERROR: CUDA_VISIBLE_DEVICES is empty; cannot run GPU Stage-2" >&2
+  echo "ERROR: CUDA_VISIBLE_DEVICES is explicitly empty; refusing GPU launch (R2-11)" >&2
   exit 1
 fi
 
@@ -34,8 +38,10 @@ if ! : > "${PROBE_FILE}" 2>/dev/null; then
 fi
 rm -f "${PROBE_FILE}"
 
+# R2-11 Fix: Bind results strictly to this unique RUN_ID & clear any stale prior JSON!
+RUN_ID="stage2-$(date -u +%Y%m%dT%H%M%SZ)-$$-${RANDOM}"
+rm -f "${OUT_JSON}"
 RUN_RC=0
-FINAL_RC=0
 
 post_exit_vram_guard() {
   local trap_rc=$?
@@ -44,40 +50,47 @@ post_exit_vram_guard() {
     eff_rc="${trap_rc}"
   fi
 
-  # B13 Fix: Bounded (timeout 15s) selected-GPU post-exit VRAM check ALWAYS runs (even after OOM/timeout!)
+  # R2-11 Fix: Bounded (timeout 15s) selected-GPU post-exit VRAM check ALWAYS runs!
   if ! command -v nvidia-smi >/dev/null 2>&1; then
-    echo "ERROR: nvidia-smi not found; cannot verify post-exit VRAM < 50 MiB (fail-closed B13)" >&2
+    echo "ERROR: nvidia-smi not found; cannot verify post-exit VRAM < 50 MiB (fail-closed R2-11)" >&2
     exit 1
   fi
   local exit_vram=""
-  if ! exit_vram="$(timeout 15 nvidia-smi --id="${GPU_ID}" --query-gpu=memory.used --format=csv,noheader,nounits 2>/dev/null | head -n 1 | tr -d '[:space:]')"; then
-    echo "ERROR: Timed out or failed querying nvidia-smi --id=${GPU_ID} (fail-closed B13)" >&2
+  if ! exit_vram="$(timeout -k 5 15 nvidia-smi --id="${GPU_ID}" --query-gpu=memory.used --format=csv,noheader,nounits 2>/dev/null | head -n 1 | tr -d '[:space:]')"; then
+    echo "ERROR: Timed out or failed querying nvidia-smi --id=${GPU_ID} (fail-closed R2-11)" >&2
     exit 1
   fi
   if ! [[ "${exit_vram}" =~ ^[0-9]+$ ]]; then
     echo "ERROR: Invalid EXIT_VRAM_MIB from nvidia-smi --id=${GPU_ID}: '${exit_vram}'" >&2
     exit 1
   fi
-  echo "POST_EXIT_GPU_ID=${GPU_ID} POST_EXIT_VRAM_MIB=${exit_vram}"
+  echo "POST_EXIT_RUN_ID=${RUN_ID} POST_EXIT_GPU_ID=${GPU_ID} POST_EXIT_VRAM_MIB=${exit_vram}"
 
-  # B13 Fix: Finalize JSON kill-gate verdict ONLY AFTER physical post-exit VRAM is observed!
-  if [ -f "${OUT_JSON}" ]; then
-    local fin_rc=0
-    CUDA_VISIBLE_DEVICES="" "$PY" -I -B "$SCRIPT_DIR/train_and_falsify_stage2.py" \
-      --finalize-post-exit-vram "${exit_vram}" \
-      --out-json "${OUT_JSON}" || fin_rc=$?
-    if [ "${fin_rc}" -eq 1 ]; then
-      eff_rc=1
-    elif [ "${eff_rc}" -eq 0 ] && [ "${fin_rc}" -ne 0 ]; then
-      eff_rc="${fin_rc}"
-    fi
+  # R2-11 Fix: Missing output JSON MUST fail non-zero! Bounded (timeout 30s) finalizer checks
+  # run_id, expected_seeds, guarded run_rc, and post_exit_vram_mib < 50 before writing verdict!
+  if [ ! -f "${OUT_JSON}" ]; then
+    echo "ERROR: Expected results JSON missing after run: ${OUT_JSON} (fail-closed R2-11)" >&2
+    exit 1
   fi
+  local fin_rc=0
+  timeout -k 5 30 env CUDA_VISIBLE_DEVICES="" "$PY" -I -B "$SCRIPT_DIR/train_and_falsify_stage2.py" \
+    --finalize-post-exit-vram "${exit_vram}" \
+    --run-id "${RUN_ID}" \
+    --run-rc "${eff_rc}" \
+    --expected-seeds "${EXPECTED_SEEDS}" \
+    --out-json "${OUT_JSON}" || fin_rc=$?
 
   if [ "${exit_vram}" -ge 50 ]; then
     echo "ERROR: Post-exit VRAM leak detected on GPU ${GPU_ID} (${exit_vram} MiB >= 50 MiB)" >&2
     exit 1
   fi
-  exit "${eff_rc}"
+  if [ "${fin_rc}" -ne 0 ] && [ "${fin_rc}" -ne 2 ]; then
+    exit 1
+  fi
+  if [ "${eff_rc}" -ne 0 ]; then
+    exit "${eff_rc}"
+  fi
+  exit "${fin_rc}"
 }
 
 trap post_exit_vram_guard EXIT
@@ -90,8 +103,9 @@ trap post_exit_vram_guard EXIT
   --timeout-seconds 2400 \
   -- "$PY" -I -B "$SCRIPT_DIR/train_and_falsify_stage2.py" \
      --run-gpu \
+     --run-id "${RUN_ID}" \
      --arms "llama,qwen4_mini,fc_static_deep,fc_v2_no_comp,fc_net_v2" \
-     --seeds "370,371" \
+     --seeds "${EXPECTED_SEEDS}" \
      --batch-size 16 \
      --seq-len 256 \
      --same-data-examples 2048 \

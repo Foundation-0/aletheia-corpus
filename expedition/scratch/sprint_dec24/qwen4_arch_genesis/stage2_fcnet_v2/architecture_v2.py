@@ -141,6 +141,173 @@ def safe_dot_bounds(a: torch.Tensor, b: torch.Tensor, dim: int = -1) -> tuple[to
     return lb, ub
 
 
+def _indep_dot_bounds_fp64(a64: torch.Tensor, b64: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """R2-4 Standalone Independent Verifier Helper: scaled FP64 dot interval [lb, ub] along dim=-1.
+
+    Completely decoupled from ClusteredCertifiedArchive & safe_dot_bounds so producer faults
+    cannot propagate into independent certificate verification.
+    """
+    a_b, b_b = torch.broadcast_tensors(a64.to(torch.float64), b64.to(torch.float64))
+    d = int(a_b.shape[-1])
+    if d == 0:
+        z = a_b.sum(dim=-1)
+        return z, z
+    gamma_d = (d * EPS64) / (1.0 - d * EPS64)
+    fin = torch.isfinite(a_b).all(dim=-1, keepdim=True) & torch.isfinite(b_b).all(dim=-1, keepdim=True)
+    ac = torch.where(fin, a_b, torch.zeros_like(a_b))
+    bc = torch.where(fin, b_b, torch.zeros_like(b_b))
+    sa = ac.abs().amax(dim=-1, keepdim=True)
+    sb = bc.abs().amax(dim=-1, keepdim=True)
+    nz = (sa > 0.0) & (sb > 0.0)
+    ah = ac / torch.where(sa > 0.0, sa, torch.ones_like(sa))
+    bh = bc / torch.where(sb > 0.0, sb, torch.ones_like(sb))
+    p_hat = (ah * bh).sum(dim=-1, keepdim=True)
+    m_hat = (ah.abs() * bh.abs()).sum(dim=-1, keepdim=True)
+    e_hat = 4.0 * gamma_d * m_hat + 4.0 * float(d) * TINY64
+    sp = sa * sb
+    ok = fin & torch.isfinite(sp)
+    uf = torch.where(nz & (sp == 0.0), torch.full_like(sp, float(d) * TINY64), torch.zeros_like(sp))
+    bp = torch.where(nz, torch.full_like(sp, 4.0 * float(d) * TINY64), torch.zeros_like(sp))
+    pos_inf = torch.full_like(sp, float("inf"))
+    neg_inf = torch.full_like(sp, float("-inf"))
+    ub = torch.nextafter(torch.nextafter(sp * (p_hat + e_hat) + uf + bp, pos_inf), pos_inf)
+    lb = torch.nextafter(torch.nextafter(sp * (p_hat - e_hat) - uf - bp, neg_inf), neg_inf)
+    ub = torch.where(nz, ub, torch.zeros_like(ub))
+    lb = torch.where(nz, lb, torch.zeros_like(lb))
+    good = ok & torch.isfinite(ub) & torch.isfinite(lb)
+    nan_t = torch.full_like(ub, float("nan"))
+    return torch.where(good, lb, nan_t).squeeze(-1), torch.where(good, ub, nan_t).squeeze(-1)
+
+
+def _indep_lse_lower_fp64(dot_lb: torch.Tensor, valid_mask: torch.Tensor) -> torch.Tensor:
+    """R2-4 Standalone Independent Verifier Helper: downward-enclosed logsumexp lower bound."""
+    has_any = valid_mask.any(dim=-1, keepdim=True)
+    fin_valid = torch.where(valid_mask, torch.isfinite(dot_lb), torch.ones_like(valid_mask)).all(dim=-1, keepdim=True)
+    ok = has_any & fin_valid
+    masked = torch.where(valid_mask & ok, dot_lb, torch.full_like(dot_lb, float("-inf")))
+    l_max = masked.amax(dim=-1, keepdim=True)
+    n_val = valid_mask.to(torch.float64).sum(dim=-1, keepdim=True).clamp_min(1.0)
+    diff = torch.where(valid_mask & ok, (masked - l_max).clamp_min(-745.0), torch.full_like(dot_lb, -1000.0))
+    terms = torch.where(valid_mask & ok, torch.exp(diff), torch.zeros_like(dot_lb))
+    s_lb = (terms.sum(dim=-1, keepdim=True) * (1.0 - (4.0 * n_val + 8.0) * EPS64)).clamp_min(1.0)
+    log_s_lb = (torch.log(s_lb) * (1.0 - 4.0 * EPS64) - 4.0 * EPS64).clamp_min(0.0)
+    m_raw = l_max + log_s_lb - 4.0 * EPS64 * l_max.abs()
+    neg_inf = torch.full_like(m_raw, float("-inf"))
+    m_lb = torch.nextafter(torch.nextafter(m_raw, neg_inf), neg_inf)
+    return torch.where(ok & torch.isfinite(m_lb), m_lb, torch.full_like(m_lb, float("nan")))
+
+
+def _indep_log_drop_upper_fp64(
+    ub: torch.Tensor,
+    cnt_indep: torch.Tensor,
+    drop_mask: torch.Tensor,
+    m_lb: torch.Tensor,
+) -> torch.Tensor:
+    """R2-4 Standalone Independent Verifier Helper: upward log-domain dropped-mass bound."""
+    Hq, C = ub.shape
+    pos_inf = torch.full_like(ub, float("inf"))
+    neg_inf = torch.full_like(ub, float("-inf"))
+    lc = torch.log(cnt_indep.clamp_min(1.0))
+    lc_up = torch.nextafter(lc * (1.0 + 4.0 * EPS64) + 4.0 * EPS64, pos_inf)
+    raw_l = lc_up + (ub - m_lb)
+    pad_l = 8.0 * EPS64 * (lc_up.abs() + ub.abs() + m_lb.abs() + 1.0)
+    l_up = torch.where(drop_mask, torch.nextafter(torch.nextafter(raw_l + pad_l, pos_inf), pos_inf), neg_inf)
+    has_any = drop_mask.any(dim=-1)
+    any_nan = torch.where(drop_mask, torch.isnan(l_up), torch.zeros_like(drop_mask)).any(dim=-1)
+    any_pinf = torch.where(drop_mask, l_up == float("inf"), torch.zeros_like(drop_mask)).any(dim=-1)
+    l_max = l_up.amax(dim=-1, keepdim=True)
+    shift = torch.where(drop_mask & (~any_nan.unsqueeze(-1)) & (~any_pinf.unsqueeze(-1)), l_up - l_max, torch.full_like(l_up, -1000.0))
+    exp_up = torch.where(drop_mask, torch.exp(shift.clamp_min(-745.0)) * (1.0 + 8.0 * EPS64) + TINY64, torch.zeros_like(l_up))
+    s_up = exp_up.sum(dim=-1) * (1.0 + 4.0 * float(C) * EPS64)
+    log_s_up = torch.log(s_up.clamp_min(1.0)) * (1.0 + 4.0 * EPS64) + 4.0 * EPS64
+    lm_sq = l_max.squeeze(-1)
+    p1 = torch.full((Hq,), float("inf"), dtype=torch.float64, device=ub.device)
+    n1 = torch.full((Hq,), float("-inf"), dtype=torch.float64, device=ub.device)
+    res = torch.nextafter(torch.nextafter(lm_sq + log_s_up + 4.0 * EPS64 * (lm_sq.abs() + 1.0), p1), p1)
+    res = torch.where(has_any, res, n1)
+    res = torch.where(any_pinf, p1, res)
+    return torch.where(any_nan, torch.full_like(res, float("nan")), res)
+
+
+def _indep_log_delta_lower_fp64(delta: float) -> float:
+    ld = math.log(delta)
+    return math.nextafter(math.nextafter(ld - 8.0 * EPS64 * (abs(ld) + 1.0), -math.inf), -math.inf)
+
+
+def _indep_l2_norm_upper_fp64(x64: torch.Tensor) -> torch.Tensor:
+    """R2-4 Standalone Independent Verifier Helper: overflow/underflow-free FP64 L2 norm upper bound on dim=-1."""
+    x_f = x64.to(torch.float64)
+    d = int(x_f.shape[-1])
+    if d == 0:
+        return x_f.sum(dim=-1)
+    gamma_d = (d * EPS64) / (1.0 - d * EPS64)
+    fin = torch.isfinite(x_f).all(dim=-1, keepdim=True)
+    xc = torch.where(fin, x_f, torch.zeros_like(x_f))
+    s = xc.abs().amax(dim=-1, keepdim=True)
+    nz = s > 0.0
+    u = xc / torch.where(nz, s, torch.ones_like(s))
+    ru = torch.sqrt((u * u).sum(dim=-1, keepdim=True))
+    ru_up = ru * (1.0 + 4.0 * gamma_d) + 4.0 * EPS64 * math.sqrt(float(d))
+    prod = s * ru_up
+    pos_inf = torch.full_like(prod, float("inf"))
+    up = torch.nextafter(torch.nextafter(prod, pos_inf), pos_inf)
+    up = torch.where(nz, up, torch.zeros_like(up))
+    return torch.where(fin & torch.isfinite(up), up, torch.full_like(up, float("nan"))).squeeze(-1)
+
+
+def _indep_dense_attn_fp64(
+    q64: torch.Tensor,
+    base_k64: torch.Tensor,
+    base_v64: torch.Tensor,
+    kc: torch.Tensor | None,
+    vc: torch.Tensor | None,
+    mk: torch.Tensor | None,
+) -> torch.Tensor:
+    """R2-4 Standalone Independent Verifier Helper: exact FP64 dense reference output."""
+    Hq = int(q64.shape[0])
+    if kc is None or vc is None or mk is None:
+        sc = (q64.unsqueeze(1) @ base_k64.transpose(-1, -2)).squeeze(1)
+        probs = F.softmax(sc, dim=-1)
+        return (probs.unsqueeze(1) @ base_v64).squeeze(1)
+    C, M, dk = int(kc.shape[1]), int(kc.shape[2]), int(kc.shape[3])
+    dv = int(vc.shape[3])
+    flat_k = kc.reshape(Hq, C * M, dk)
+    flat_v = vc.reshape(Hq, C * M, dv)
+    flat_m = mk.reshape(Hq, C * M)
+    sc_b = (q64.unsqueeze(1) @ base_k64.transpose(-1, -2)).squeeze(1)
+    sc_c = (q64.unsqueeze(1) @ flat_k.transpose(-1, -2)).squeeze(1).masked_fill(~flat_m, float("-inf"))
+    probs = F.softmax(torch.cat((sc_b, sc_c), dim=-1), dim=-1)
+    nb = int(base_k64.shape[1])
+    return (probs[:, :nb].unsqueeze(1) @ base_v64).squeeze(1) + (probs[:, nb:].unsqueeze(1) @ flat_v).squeeze(1)
+
+
+def _indep_cert_error_bound_fp64(
+    v_max_f: float,
+    total_tokens: int,
+    dk: int,
+    dv: int,
+    delta: float,
+    out_dtype: torch.dtype,
+) -> float:
+    """R2-4 Standalone Independent Verifier Helper: length-N outward-rounded FP64/cast error bound."""
+    if not (math.isfinite(delta) and 0.0 <= delta <= 1.0 and math.isfinite(v_max_f) and v_max_f >= 0.0):
+        return float("nan")
+    n_tok = max(1, int(total_tokens) + 1)
+    if float(n_tok) * EPS64 >= 0.01:
+        return float("nan")
+    gamma_n = (float(n_tok) * EPS64) / (1.0 - float(n_tok) * EPS64)
+    f_out = torch.finfo(out_dtype)
+    sqrt_dv_up = math.nextafter(math.sqrt(float(dv)), math.inf)
+    acc_slack = (32.0 * float(dk + dv) * EPS64 + 16.0 * gamma_n * sqrt_dv_up) * v_max_f + sqrt_dv_up * TINY64
+    cast_slack = (
+        (0.5 * float(f_out.eps) * sqrt_dv_up * v_max_f + sqrt_dv_up * float(f_out.tiny))
+        if out_dtype != torch.float64
+        else 0.0
+    )
+    raw = 2.0 * v_max_f * delta + acc_slack + cast_slack
+    return math.nextafter(math.nextafter(raw * (1.0 + 16.0 * EPS64), math.inf), math.inf)
+
+
 class RMSNorm(nn.Module):
     """Standard RMSNorm (optionally zero-centered 1+w to mirror Qwen4MoeTextRMSNorm)."""
 
@@ -375,14 +542,32 @@ class ClusteredCertifiedArchive:
         self.work_dtype = torch.float64 if k_null.dtype == torch.float64 else torch.float32
         self.device = k_null.device
 
-        self.k_null = k_null.to(self.work_dtype)  # (H, dk)
-        self.v_null = v_null.to(self.work_dtype)  # (H, dv)
+        # R2-4 Fix: Clone null inputs so external mutations NEVER alias internal archive null keys/values!
+        self.k_null = k_null.to(self.work_dtype).clone()  # (H, dk)
+        self.v_null = v_null.to(self.work_dtype).clone()  # (H, dv)
+        # R2-7 Fix: Pre-allocate reusable device constants & head-index tensors ONCE (0 host transfers during decode!)
+        self._true_t: torch.Tensor = torch.tensor(True, dtype=torch.bool, device=self.device)
+        self._zero_f64_t: torch.Tensor = torch.tensor(0.0, dtype=torch.float64, device=self.device)
+        self._zero_i64_t: torch.Tensor = torch.tensor(0, dtype=torch.long, device=self.device)
+        self._head_idx_cache: dict[tuple[int, ...], torch.Tensor] = {}
+        if self.H >= 2:
+            self._head_idx_cache[(0, 1)] = torch.tensor([0, 1], dtype=torch.long, device=self.device)
+        self._head_idx_cache[tuple(range(self.H))] = torch.arange(self.H, dtype=torch.long, device=self.device)
         self._reset_state_to_null()
 
+    def _resolve_head_idx(self, head_indices: list[int] | tuple[int, ...] | None) -> torch.Tensor | None:
+        if head_indices is None:
+            return None
+        key = tuple(head_indices)
+        t = self._head_idx_cache.get(key)
+        if t is None:
+            t = torch.tensor(key, dtype=torch.long, device=self.device)
+            self._head_idx_cache[key] = t
+        return t
+
     def _reset_state_to_null(self) -> None:
-        """B7 Fix: Unconditionally reset all cluster state, tail, telemetry, and v_max to null-only."""
-        vn_null = float(safe_l2_norm_upper(self.v_null.detach(), dim=-1).max().item())
-        self.v_max: float = vn_null
+        """B7 + R2-7 Fix: Unconditionally reset all cluster state, tail, device telemetry, and v_max_t."""
+        self.v_max_t: torch.Tensor = safe_l2_norm_upper(self.v_null.detach(), dim=-1).amax()
         self.n_clusters: int = 0
         self.k_clus: torch.Tensor | None = None      # (H, C, M, dk) FP64
         self.v_clus: torch.Tensor | None = None      # (H, C, M, dv) FP64
@@ -401,12 +586,21 @@ class ClusteredCertifiedArchive:
         self.last_pruned_clusters: int = 0
         self.last_total_clusters: int = 0
         self.last_cert_ok: bool = True
+        self.last_cert_ok_t: torch.Tensor = self._true_t
+        self.last_pruned_tokens_t: torch.Tensor = self._zero_f64_t
+        self.last_pruned_clusters_t: torch.Tensor = self._zero_i64_t
         self.last_m_lb: torch.Tensor | None = None
+        self.last_m_lb_cluster_mask: torch.Tensor | None = None
         self.last_ub: torch.Tensor | None = None
+        self.last_kept_cluster_mask: torch.Tensor | None = None
+
+    @property
+    def v_max(self) -> float:
+        return float(self.v_max_t.item())
 
     def clone(self) -> "ClusteredCertifiedArchive":
         dup = ClusteredCertifiedArchive(self.k_null.clone(), self.v_null.clone(), self.n_clusters_target, self.n_iters)
-        dup.v_max = self.v_max
+        dup.v_max_t = self.v_max_t.clone()
         dup.n_clusters = self.n_clusters
         dup.k_clus = None if self.k_clus is None else self.k_clus.clone()
         dup.v_clus = None if self.v_clus is None else self.v_clus.clone()
@@ -421,14 +615,18 @@ class ClusteredCertifiedArchive:
         dup.tail_v = [t.clone() for t in self.tail_v]
         dup.total_tokens = self.total_tokens
         dup.last_cert_ok = self.last_cert_ok
+        dup.last_cert_ok_t = self.last_cert_ok_t.clone()
         return dup
 
     def _update_vmax_from_tensor(self, v_tensor: torch.Tensor) -> None:
-        vn = float(safe_l2_norm_upper(v_tensor.detach(), dim=-1).max().item())
-        if not (math.isfinite(self.v_max) and math.isfinite(vn)):
-            self.v_max = float("nan")
-        elif vn > self.v_max:
-            self.v_max = vn
+        """R2-7 Fix: Pure on-device v_max update (ZERO .item() host sync!)."""
+        vn_t = safe_l2_norm_upper(v_tensor.detach(), dim=-1).amax()
+        nan_t = torch.full_like(self.v_max_t, float("nan"))
+        self.v_max_t = torch.where(
+            torch.isfinite(self.v_max_t) & torch.isfinite(vn_t),
+            torch.maximum(self.v_max_t, vn_t),
+            nan_t,
+        )
 
     def _compute_enclosures_from_padded(
         self,
@@ -436,7 +634,12 @@ class ClusteredCertifiedArchive:
         v_clus64: torch.Tensor,
         mask: torch.Tensor,
     ) -> None:
-        """B1 Fix: Overflow-free, underflow-free scaled FP64 box + ball enclosures."""
+        """B1 + R2-1 Fix: Overflow/underflow-free FP64 box + stored-center ball enclosures.
+
+        Computes distance to the ACTUAL stored FP64 center mu64, and disables the ball enclosure
+        (setting rho = NaN while keeping the exact box enclosure active!) whenever cluster scale
+        lies in the subnormal rounding regime (< TINY64 / EPS64) or near-overflow (> 1e300).
+        """
         H, C, M, dk = k_clus64.shape
         counts = mask.to(torch.float64).sum(dim=-1)  # (H, C)
         nonempty = counts > 0.0
@@ -450,23 +653,38 @@ class ClusteredCertifiedArchive:
         box_lo = torch.where(nonempty.unsqueeze(-1), box_lo, torch.zeros_like(box_lo))
         box_hi = torch.where(nonempty.unsqueeze(-1), box_hi, torch.zeros_like(box_hi))
 
-        # Scaled cluster mean: s_c = max_{i in c, d} |k_{i,d}| prevents sum overflow on +-1e200!
         k_clean = torch.where(m_exp & fin_k[:, :, None, None], k_clus64, torch.zeros_like(k_clus64))
         s_c = k_clean.abs().amax(dim=(2, 3), keepdim=True)  # (H, C, 1, 1)
+        s_c_2d = s_c.squeeze(-1).squeeze(-1)  # (H, C)
         s_safe = torch.where(s_c > 0.0, s_c, torch.ones_like(s_c))
-        k_scaled = k_clean / s_safe  # in [-1, 1] -> zero sum overflow!
+        k_scaled = k_clean / s_safe
         mu_scaled = k_scaled.sum(dim=2) / counts.clamp_min(1.0).unsqueeze(-1)  # (H, C, dk)
         mu64 = mu_scaled * s_c.squeeze(2)
 
-        # Scaled ball radius: compute norm in scaled space then scale back with outward nextafter!
-        diff_scaled = torch.where(m_exp, k_scaled - mu_scaled.unsqueeze(2), torch.zeros_like(k_scaled))
-        rho_scaled = safe_l2_norm_upper(diff_scaled, dim=-1).amax(dim=-1)  # (H, C)
-        # Add mean-rounding slack (2*M*eps64*sqrt(dk)) in scaled space before multiplying by s_c!
-        rho_scaled_pad = rho_scaled + 4.0 * float(M) * EPS64 * math.sqrt(float(dk))
-        rho_prod = rho_scaled_pad * s_c.squeeze(-1).squeeze(-1)
-        rho_out = torch.nextafter(torch.nextafter(rho_prod, torch.full_like(rho_prod, float("inf"))), torch.full_like(rho_prod, float("inf")))
-        rho_out = torch.where(nonempty & fin_k, rho_out, torch.where(nonempty, torch.full_like(rho_out, float("nan")), torch.zeros_like(rho_out)))
-        mu64 = torch.where(nonempty.unsqueeze(-1) & fin_k.unsqueeze(-1), mu64, torch.where(nonempty.unsqueeze(-1), torch.full_like(mu64, float("nan")), torch.zeros_like(mu64)))
+        # R2-1 Fix: Ball enclosure valid ONLY when s_c == 0 (all-zero cluster) OR strictly in normal domain
+        # [TINY64 / EPS64, 1e300] where actual (k_i - mu64) subtraction has exact normal Higham bound!
+        normal_min = TINY64 / EPS64
+        ball_domain_ok = fin_k & ((s_c_2d == 0.0) | ((s_c_2d >= normal_min) & (s_c_2d <= 1e300)))
+        diff_actual = torch.where(
+            m_exp & ball_domain_ok[:, :, None, None],
+            k_clean - mu64.unsqueeze(2),
+            torch.zeros_like(k_clean),
+        )
+        rho_raw = safe_l2_norm_upper(diff_actual, dim=-1).amax(dim=-1)  # (H, C)
+        sub_err_pad = 4.0 * math.sqrt(float(dk)) * EPS64 * (s_c_2d + mu64.abs().amax(dim=-1))
+        rho_pad = rho_raw + sub_err_pad
+        inf_2d = torch.full_like(rho_pad, float("inf"))
+        rho_out = torch.nextafter(torch.nextafter(rho_pad, inf_2d), inf_2d)
+        rho_out = torch.where(
+            nonempty & ball_domain_ok & torch.isfinite(rho_out),
+            rho_out,
+            torch.where(nonempty, torch.full_like(rho_out, float("nan")), torch.zeros_like(rho_out)),
+        )
+        mu64 = torch.where(
+            nonempty.unsqueeze(-1) & ball_domain_ok.unsqueeze(-1),
+            mu64,
+            torch.where(nonempty.unsqueeze(-1), torch.full_like(mu64, float("nan")), torch.zeros_like(mu64)),
+        )
 
         self.n_clusters = C
         self.k_clus = k_clus64
@@ -500,8 +718,9 @@ class ClusteredCertifiedArchive:
             return
 
         with _NoTF32(), torch.amp.autocast(device_type=keys.device.type, enabled=False):
-            k64 = keys.to(torch.float64)
-            v64 = vals.to(torch.float64)
+            # R2-4 Fix: Always .clone() to prevent mutable input-tensor aliasing into cached clusters!
+            k64 = keys.detach().to(torch.float64).clone()
+            v64 = vals.detach().to(torch.float64).clone()
             self._update_vmax_from_tensor(v64)
 
             if chronological:
@@ -509,21 +728,21 @@ class ClusteredCertifiedArchive:
                 n_full = T // block_size
                 rem = T - n_full * block_size
                 if n_full > 0:
-                    kc = k64[:, : n_full * block_size].reshape(self.H, n_full, block_size, self.dk)
-                    vc = v64[:, : n_full * block_size].reshape(self.H, n_full, block_size, self.dv)
+                    kc = k64[:, : n_full * block_size].reshape(self.H, n_full, block_size, self.dk).clone()
+                    vc = v64[:, : n_full * block_size].reshape(self.H, n_full, block_size, self.dv).clone()
                     mk = torch.ones(self.H, n_full, block_size, dtype=torch.bool, device=self.device)
                     self._compute_enclosures_from_padded(kc, vc, mk)
                 if rem > 0:
                     base = n_full * block_size
                     for i in range(rem):
-                        self.tail_k.append(keys[:, base + i].to(self.work_dtype))
-                        self.tail_v.append(vals[:, base + i].to(self.work_dtype))
+                        self.tail_k.append(keys[:, base + i].detach().to(self.work_dtype).clone())
+                        self.tail_v.append(vals[:, base + i].detach().to(self.work_dtype).clone())
                 return
 
             C = min(self.n_clusters_target, max(1, T // 8))
             if C <= 1:
-                kc = k64.unsqueeze(1)
-                vc = v64.unsqueeze(1)
+                kc = k64.unsqueeze(1).clone()
+                vc = v64.unsqueeze(1).clone()
                 mk = torch.ones(self.H, 1, T, dtype=torch.bool, device=self.device)
                 self._compute_enclosures_from_padded(kc, vc, mk)
                 return
@@ -565,9 +784,9 @@ class ClusteredCertifiedArchive:
             self._compute_enclosures_from_padded(k_pad, v_pad, mask)
 
     def push_step(self, k_t: torch.Tensor, v_t: torch.Tensor) -> None:
-        """Append 1 live decode token (H, dk), (H, dv) to the unclustered tail."""
-        kf = k_t.to(self.work_dtype)
-        vf = v_t.to(self.work_dtype)
+        """Append 1 live decode token (H, dk), (H, dv) to the unclustered tail (cloned to prevent aliasing)."""
+        kf = k_t.to(self.work_dtype).clone()
+        vf = v_t.to(self.work_dtype).clone()
         self.tail_k.append(kf)
         self.tail_v.append(vf)
         self._update_vmax_from_tensor(vf)
@@ -579,20 +798,26 @@ class ClusteredCertifiedArchive:
         out_dtype: torch.dtype | None = None,
         compare_both_cast: bool = False,
     ) -> float:
-        """B1 + B3 Fix: Outward-rounded error certificate covering pruning mass + FP64 acc + 1 or 2 output casts."""
-        if not (math.isfinite(delta) and 0.0 <= delta <= 1.0 and math.isfinite(self.v_max)):
+        """B1 + B3 + R2-2 Fix: Outward-rounded error certificate scaling FP64 accumulation with attention length N."""
+        v_max_f = self.v_max
+        if not (math.isfinite(delta) and 0.0 <= delta <= 1.0 and math.isfinite(v_max_f)):
             return float("nan")
+        n_tok = max(1, self.total_tokens + 1)
+        if float(n_tok) * EPS64 >= 0.01:
+            return float("nan")
+        gamma_n = (float(n_tok) * EPS64) / (1.0 - float(n_tok) * EPS64)
         dt = self.work_dtype if out_dtype is None else out_dtype
         f_out = torch.finfo(dt)
         sqrt_dv_up = math.nextafter(math.sqrt(float(self.dv)), math.inf)
-        acc_slack = 32.0 * EPS64 * float(self.dk + self.dv) * self.v_max + sqrt_dv_up * TINY64
+        # R2-2 Fix: Scale FP64 softmax + value reduction forward-error allowance with attention length N!
+        acc_slack = (32.0 * float(self.dk + self.dv) * EPS64 + 16.0 * gamma_n * sqrt_dv_up) * v_max_f + sqrt_dv_up * TINY64
         n_casts = 2.0 if compare_both_cast else 1.0
         cast_slack = (
-            n_casts * (0.5 * float(f_out.eps) * sqrt_dv_up * self.v_max + sqrt_dv_up * float(f_out.tiny))
+            n_casts * (0.5 * float(f_out.eps) * sqrt_dv_up * v_max_f + sqrt_dv_up * float(f_out.tiny))
             if dt != torch.float64
             else 0.0
         )
-        raw = 2.0 * self.v_max * delta + acc_slack + cast_slack
+        raw = 2.0 * v_max_f * delta + acc_slack + cast_slack
         return math.nextafter(math.nextafter(raw * (1.0 + 16.0 * EPS64), math.inf), math.inf)
 
     def block_upper_bounds(self, q_scaled: torch.Tensor, head_indices: list[int] | None = None) -> torch.Tensor:
@@ -607,7 +832,8 @@ class ClusteredCertifiedArchive:
         if head_indices is None:
             lo, hi, mu, rho, cnt = self.box_lo, self.box_hi, self.ball_mu, self.ball_rho, self.clus_counts
         else:
-            idx = torch.tensor(head_indices, dtype=torch.long, device=self.device)
+            idx = self._resolve_head_idx(head_indices)
+            require(idx is not None, "head_indices resolution failed")
             lo, hi, mu, rho, cnt = self.box_lo[idx], self.box_hi[idx], self.ball_mu[idx], self.ball_rho[idx], self.clus_counts[idx]
 
         with _NoTF32(), torch.amp.autocast(device_type=q_scaled.device.type, enabled=False):
@@ -684,14 +910,101 @@ class ClusteredCertifiedArchive:
         nb = base_k64.shape[1]
         return (probs[:, :nb].unsqueeze(1) @ base_v64).squeeze(1) + (probs[:, nb:].unsqueeze(1) @ flat_v).squeeze(1)
 
+    @staticmethod
+    def _log_delta_lower(delta: float) -> float:
+        ld = math.log(delta)
+        return math.nextafter(math.nextafter(ld - 8.0 * EPS64 * (abs(ld) + 1.0), -math.inf), -math.inf)
+
+    @staticmethod
+    def _rigorous_log_cluster_terms_upper(
+        ub: torch.Tensor,
+        cnt: torch.Tensor,
+        m_lb: torch.Tensor,
+        mask: torch.Tensor,
+    ) -> torch.Tensor:
+        """R2-3 Fix: Upward-rounded log(|c| * exp(ub - m_lb)) = log(|c|) + ub - m_lb (ZERO subnormal underflow!)."""
+        pos_inf = torch.full_like(ub, float("inf"))
+        neg_inf = torch.full_like(ub, float("-inf"))
+        lc = torch.log(cnt.clamp_min(1.0))
+        lc_up = torch.nextafter(lc * (1.0 + 4.0 * EPS64) + 4.0 * EPS64, pos_inf)
+        raw_l = lc_up + (ub - m_lb)
+        pad_l = 8.0 * EPS64 * (lc_up.abs() + ub.abs() + m_lb.abs() + 1.0)
+        l_up = torch.nextafter(torch.nextafter(raw_l + pad_l, pos_inf), pos_inf)
+        return torch.where(mask, l_up, neg_inf)
+
+    @classmethod
+    def _rigorous_log_suffix_upper(
+        cls,
+        ub_sorted: torch.Tensor,
+        cnt_sorted: torch.Tensor,
+        m_lb: torch.Tensor,
+    ) -> torch.Tensor:
+        """R2-3 Fix: Rigorous log-domain upper bound on log(sum_{j > k} |c_j| exp(ub_j - m_lb))."""
+        Hq, C = ub_sorted.shape
+        nonempty = cnt_sorted > 0.0
+        l_up = cls._rigorous_log_cluster_terms_upper(ub_sorted, cnt_sorted, m_lb, nonempty)  # (Hq, C)
+        pos_inf = torch.full((Hq, C), float("inf"), dtype=torch.float64, device=ub_sorted.device)
+        neg_inf = torch.full((Hq, C), float("-inf"), dtype=torch.float64, device=ub_sorted.device)
+
+        idx = torch.arange(C, device=ub_sorted.device)
+        suf_tri = idx.unsqueeze(0) >= idx.unsqueeze(1)  # (C, C): row s selects j >= s
+        valid = suf_tri.unsqueeze(0) & nonempty.unsqueeze(1)  # (Hq, C, C)
+        has_any = valid.any(dim=-1)  # (Hq, C)
+        l_mat = torch.where(valid, l_up.unsqueeze(1), torch.full((Hq, C, C), float("-inf"), dtype=torch.float64, device=ub_sorted.device))
+        l_max = l_mat.amax(dim=-1, keepdim=True)  # (Hq, C, 1)
+        any_nan = torch.where(valid, torch.isnan(l_mat), torch.zeros_like(valid)).any(dim=-1)
+        any_pos_inf = torch.where(valid, l_mat == float("inf"), torch.zeros_like(valid)).any(dim=-1)
+
+        shift = torch.where(valid & (~any_nan.unsqueeze(-1)) & (~any_pos_inf.unsqueeze(-1)), l_mat - l_max, torch.full_like(l_mat, -1000.0))
+        # Explicit +TINY64 inside exp_up bounds ANY underflowed exp(shift) < 2^-1074 upward!
+        exp_up = torch.where(valid, torch.exp(shift.clamp_min(-745.0)) * (1.0 + 8.0 * EPS64) + TINY64, torch.zeros_like(l_mat))
+        s_up = exp_up.sum(dim=-1) * (1.0 + 4.0 * float(C) * EPS64)
+        log_s_up = torch.log(s_up.clamp_min(1.0)) * (1.0 + 4.0 * EPS64) + 4.0 * EPS64
+        lm_sq = l_max.squeeze(-1)
+        log_suf_raw = lm_sq + log_s_up + 4.0 * EPS64 * (lm_sq.abs() + 1.0)
+        log_suf = torch.nextafter(torch.nextafter(log_suf_raw, pos_inf), pos_inf)
+        log_suf = torch.where(has_any, log_suf, neg_inf)
+        log_suf = torch.where(any_pos_inf, pos_inf, log_suf)
+        log_suf = torch.where(any_nan, torch.full_like(log_suf, float("nan")), log_suf)
+        return torch.cat((log_suf[:, 1:], torch.full((Hq, 1), float("-inf"), dtype=torch.float64, device=ub_sorted.device)), dim=-1)
+
+    @classmethod
+    def _rigorous_log_subset_upper(
+        cls,
+        ub: torch.Tensor,
+        cnt: torch.Tensor,
+        subset_mask: torch.Tensor,
+        m_lb: torch.Tensor,
+    ) -> torch.Tensor:
+        """R2-4 Fix: Independent log-domain upper bound on dropped probability mass for an arbitrary cluster subset."""
+        Hq, C = ub.shape
+        l_up = cls._rigorous_log_cluster_terms_upper(ub, cnt, m_lb, subset_mask)
+        has_any = subset_mask.any(dim=-1)  # (Hq,)
+        any_nan = torch.where(subset_mask, torch.isnan(l_up), torch.zeros_like(subset_mask)).any(dim=-1)
+        any_pos_inf = torch.where(subset_mask, l_up == float("inf"), torch.zeros_like(subset_mask)).any(dim=-1)
+        l_max = l_up.amax(dim=-1, keepdim=True)  # (Hq, 1)
+        shift = torch.where(subset_mask & (~any_nan.unsqueeze(-1)) & (~any_pos_inf.unsqueeze(-1)), l_up - l_max, torch.full_like(l_up, -1000.0))
+        exp_up = torch.where(subset_mask, torch.exp(shift.clamp_min(-745.0)) * (1.0 + 8.0 * EPS64) + TINY64, torch.zeros_like(l_up))
+        s_up = exp_up.sum(dim=-1) * (1.0 + 4.0 * float(C) * EPS64)
+        log_s_up = torch.log(s_up.clamp_min(1.0)) * (1.0 + 4.0 * EPS64) + 4.0 * EPS64
+        lm_sq = l_max.squeeze(-1)
+        pos_inf = torch.full((Hq,), float("inf"), dtype=torch.float64, device=ub.device)
+        neg_inf = torch.full((Hq,), float("-inf"), dtype=torch.float64, device=ub.device)
+        raw = lm_sq + log_s_up + 4.0 * EPS64 * (lm_sq.abs() + 1.0)
+        res = torch.nextafter(torch.nextafter(raw, pos_inf), pos_inf)
+        res = torch.where(has_any, res, neg_inf)
+        res = torch.where(any_pos_inf, pos_inf, res)
+        return torch.where(any_nan, torch.full_like(res, float("nan")), res)
+
     def query(
         self,
         q_scaled: torch.Tensor,
         delta: float = 0.0,
         min_keep_clusters: int = 2,
         head_indices: list[int] | None = None,
+        sync_telemetry: bool = True,
     ) -> torch.Tensor:
-        """Query selected heads with exact FP64 dense or fail-closed certified-sparse pruning (B1, B2, B4)."""
+        """Query selected heads with exact FP64 dense or ZERO-HOST-SYNC branchless certified-sparse pruning (R2-1..R2-4, R2-7)."""
         orig_dtype = q_scaled.dtype
         Hq = int(q_scaled.shape[0])
         if head_indices is None:
@@ -700,17 +1013,20 @@ class ClusteredCertifiedArchive:
             k_null_sub, v_null_sub = self.k_null, self.v_null
         else:
             require(Hq == len(head_indices), "head_indices length mismatch")
-            h_idx = torch.tensor(head_indices, dtype=torch.long, device=self.device)
+            h_idx = self._resolve_head_idx(head_indices)
+            require(h_idx is not None, "head_indices resolution failed")
             k_null_sub, v_null_sub = self.k_null[h_idx], self.v_null[h_idx]
 
-        # B4 Fix: Full causal denominator ALWAYS equals Hq * self.total_tokens (excl. synthetic null)!
+        # B4 + R2-7 Fix: Full causal denominator ALWAYS equals Hq * self.total_tokens; reuse pre-allocated device constants!
         self.last_total_causal_tokens = Hq * self.total_tokens
-        self.last_cert_ok = True
+        self.last_cert_ok_t = self._true_t
         self.last_m_lb = None
+        self.last_m_lb_cluster_mask = None
         self.last_ub = None
+        self.last_kept_cluster_mask = None
 
         with _NoTF32(), torch.amp.autocast(device_type=q_scaled.device.type, enabled=False):
-            q64 = q_scaled.to(torch.float64)  # (Hq, dk)
+            q64 = q_scaled.to(torch.float64)
             base_k_list = [k_null_sub.to(torch.float64).unsqueeze(1)]
             base_v_list = [v_null_sub.to(torch.float64).unsqueeze(1)]
             if self.tail_k:
@@ -720,13 +1036,17 @@ class ClusteredCertifiedArchive:
                     tk, tv = tk[h_idx], tv[h_idx]
                 base_k_list.append(tk)
                 base_v_list.append(tv)
-            base_k64 = torch.cat(base_k_list, dim=1)  # (Hq, T_base, dk)
-            base_v64 = torch.cat(base_v_list, dim=1)  # (Hq, T_base, dv)
+            base_k64 = torch.cat(base_k_list, dim=1)
+            base_v64 = torch.cat(base_v_list, dim=1)
 
             if self.n_clusters == 0 or self.k_clus is None:
-                self.last_pruned_tokens = 0
-                self.last_pruned_clusters = 0
-                self.last_total_clusters = 0
+                self.last_pruned_tokens_t = self._zero_f64_t
+                self.last_pruned_clusters_t = self._zero_i64_t
+                if sync_telemetry:
+                    self.last_cert_ok = True
+                    self.last_pruned_tokens = 0
+                    self.last_pruned_clusters = 0
+                    self.last_total_clusters = 0
                 return self._dense_query_fp64(q64, base_k64, base_v64, None, None, None).to(orig_dtype)
 
             kc = self.k_clus if h_idx is None else self.k_clus[h_idx]
@@ -735,104 +1055,81 @@ class ClusteredCertifiedArchive:
             cnt = self.clus_counts if h_idx is None else self.clus_counts[h_idx]
             require(kc is not None and vc is not None and mk is not None and cnt is not None, "cache")
 
-            total_nonempty_c = int((cnt > 0.0).sum().item())
-            total_clus_toks = int(cnt.sum().item())
-            self.last_total_clusters = total_nonempty_c
-
             if delta <= 0.0 or self.n_clusters <= min_keep_clusters:
-                self.last_pruned_tokens = 0
-                self.last_pruned_clusters = 0
+                self.last_kept_cluster_mask = cnt > 0.0
+                self.last_pruned_tokens_t = self._zero_f64_t
+                self.last_pruned_clusters_t = self._zero_i64_t
+                if sync_telemetry:
+                    self.last_cert_ok = True
+                    self.last_pruned_tokens = 0
+                    self.last_pruned_clusters = 0
+                    self.last_total_clusters = int((cnt > 0.0).sum().item())
                 return self._dense_query_fp64(q64, base_k64, base_v64, kc, vc, mk).to(orig_dtype)
 
-            require(math.isfinite(delta) and 0.0 <= delta <= 1.0, f"delta must be in [0, 1], got {delta}")
-            if not (math.isfinite(self.v_max) and bool(torch.isfinite(q64).all().item())):
-                self.last_cert_ok = False
-                self.last_pruned_tokens = 0
-                self.last_pruned_clusters = 0
-                return self._dense_query_fp64(q64, base_k64, base_v64, kc, vc, mk).to(orig_dtype)
+            require(math.isfinite(delta) and 0.0 < delta <= 1.0, f"delta must be in (0, 1], got {delta}")
 
-            # B1 Fix: Check every nonempty cluster upper bound is strictly finite BEFORE sorting/pruning!
+            # B1 + R2-1 + R2-7 Fix: Pure on-device bounds & branchless fail-closed certification checks!
             ub = self.block_upper_bounds(q64, head_indices=head_indices)  # (Hq, C)
             self.last_ub = ub
             nonempty_mask = cnt > 0.0
-            if not bool(torch.where(nonempty_mask, torch.isfinite(ub), torch.ones_like(nonempty_mask)).all().item()):
-                self.last_cert_ok = False
-                self.last_pruned_tokens = 0
-                self.last_pruned_clusters = 0
-                return self._dense_query_fp64(q64, base_k64, base_v64, kc, vc, mk).to(orig_dtype)
+            ub_fin = torch.where(nonempty_mask, torch.isfinite(ub), torch.ones_like(nonempty_mask)).all()
+            in_fin = torch.isfinite(self.v_max_t) & torch.isfinite(q64).all()
 
-            ub_sorted, order = ub.sort(dim=-1, descending=True)
+            ub_sort_in = torch.where(nonempty_mask & torch.isfinite(ub), ub, torch.full_like(ub, float("-inf")))
+            ub_sorted, order = ub_sort_in.sort(dim=-1, descending=True)
             cnt_sorted = cnt.gather(1, order)
 
-            # B2 Fix: Rigorous downward-enclosed lower bound m_lb on retained dots (base + top clusters)!
-            top_idx = order[:, :min_keep_clusters]
-            M = kc.shape[2]
+            # B2 Fix: Rigorous downward-enclosed lower bound m_lb on retained dots (base + top clusters)
+            C, M = kc.shape[1], kc.shape[2]
+            top_idx, _ = order[:, :min_keep_clusters].sort(dim=-1)
+            top_cluster_mask = torch.zeros(Hq, C, dtype=torch.bool, device=self.device).scatter_(1, top_idx, True) & nonempty_mask
+            self.last_m_lb_cluster_mask = top_cluster_mask
             top_k = kc.gather(1, top_idx[:, :, None, None].expand(-1, -1, M, self.dk)).reshape(Hq, min_keep_clusters * M, self.dk)
-            top_m = mk.gather(1, top_idx[:, :, None].expand(-1, -1, M)).reshape(Hq, min_keep_clusters * M)
-            ret_k = torch.cat((base_k64, top_k), dim=1)  # (Hq, T_base + K0*M, dk)
+            top_m = (mk & nonempty_mask.unsqueeze(-1)).gather(1, top_idx[:, :, None].expand(-1, -1, M)).reshape(Hq, min_keep_clusters * M)
+            ret_k = torch.cat((base_k64, top_k), dim=1)
             ret_m = torch.cat((torch.ones(Hq, base_k64.shape[1], dtype=torch.bool, device=self.device), top_m), dim=1)
-            ret_dot_lb, _ = safe_dot_bounds(q64.unsqueeze(1), ret_k, dim=-1)  # (Hq, T_ret)
-            m_lb = self._rigorous_logsumexp_lower(ret_dot_lb, ret_m)  # (Hq, 1)
+            ret_dot_lb, _ = safe_dot_bounds(q64.unsqueeze(1), ret_k, dim=-1)
+            m_lb = self._rigorous_logsumexp_lower(ret_dot_lb, ret_m)
             self.last_m_lb = m_lb
+            mlb_fin = torch.isfinite(m_lb).all()
 
-            if not bool(torch.isfinite(m_lb).all().item()):
-                self.last_cert_ok = False
-                self.last_pruned_tokens = 0
-                self.last_pruned_clusters = 0
-                return self._dense_query_fp64(q64, base_k64, base_v64, kc, vc, mk).to(orig_dtype)
+            # R2-3 Fix: Log-domain upward dropped-mass bound (immune to exp subnormal underflow!)
+            log_drop_if_keep_k = self._rigorous_log_suffix_upper(ub_sorted, cnt_sorted, m_lb)
+            drop_ok = ~torch.isnan(log_drop_if_keep_k).any()
+            cert_ok_t = in_fin & ub_fin & mlb_fin & drop_ok
+            self.last_cert_ok_t = cert_ok_t
 
-            # B1 + B2 Fix: Upward-rounded dropped cluster mass; any large diff (>50) forces keep unconditionally!
-            pos_inf = torch.full_like(ub_sorted, float("inf"))
-            raw_diff = torch.where(cnt_sorted > 0.0, ub_sorted - m_lb, torch.full_like(ub_sorted, -1000.0))
-            diff_up = torch.nextafter(raw_diff, pos_inf)
-            huge_diff = (cnt_sorted > 0.0) & (diff_up > 50.0)
-            safe_exp = torch.exp(diff_up.clamp_max(50.0)) * (1.0 + 8.0 * EPS64)
-            c_mass = torch.where(
-                cnt_sorted > 0.0,
-                torch.nextafter(cnt_sorted * safe_exp, pos_inf),
-                torch.zeros_like(cnt_sorted),
-            )
-            c_mass = torch.where(huge_diff, torch.full_like(c_mass, float("inf")), c_mass)
-
-            if bool(torch.isnan(c_mass).any().item()):
-                self.last_cert_ok = False
-                self.last_pruned_tokens = 0
-                self.last_pruned_clusters = 0
-                return self._dense_query_fp64(q64, base_k64, base_v64, kc, vc, mk).to(orig_dtype)
-
-            suffix_raw = c_mass.flip(-1).cumsum(dim=-1).flip(-1)
-            suffix_up = torch.where(
-                torch.isfinite(suffix_raw),
-                torch.nextafter(suffix_raw * (1.0 + 4.0 * float(self.n_clusters) * EPS64), pos_inf),
-                suffix_raw,
-            )
-            drop_if_keep_k = torch.cat((suffix_up[:, 1:], torch.zeros(Hq, 1, dtype=torch.float64, device=self.device)), dim=-1)
-            # NaN-safe comparison: keep if drop > delta OR drop is non-finite!
-            need_more = (drop_if_keep_k > delta) | (~torch.isfinite(drop_if_keep_k))
-            nonempty_per_h = (cnt > 0.0).sum(dim=-1).clamp_min(1)
+            log_delta_lb = self._log_delta_lower(delta)
+            need_more = (log_drop_if_keep_k > log_delta_lb) | torch.isnan(log_drop_if_keep_k) | (log_drop_if_keep_k == float("inf"))
+            nonempty_per_h = nonempty_mask.sum(dim=-1).clamp_min(1)
             k_counts = (need_more.sum(dim=-1) + 1).clamp(min=min_keep_clusters)
             k_counts = torch.minimum(k_counts, nonempty_per_h)
-            k_max = int(k_counts.max().item())
 
-            c_pos = torch.arange(self.n_clusters, device=self.device).unsqueeze(0)
-            kept_mask_sorted = (c_pos < k_counts.unsqueeze(1)) & (cnt_sorted > 0.0)
-            kept_tokens = int(torch.where(kept_mask_sorted, cnt_sorted, torch.zeros_like(cnt_sorted)).sum().item())
-            kept_clusters = int(kept_mask_sorted.sum().item())
-            self.last_pruned_tokens = total_clus_toks - kept_tokens
-            self.last_pruned_clusters = total_nonempty_c - kept_clusters
+            c_pos = torch.arange(C, device=self.device).unsqueeze(0)
+            kept_sorted = (c_pos < k_counts.unsqueeze(1)) & (cnt_sorted > 0.0)
+            # Branchless fail-closed fallback: if cert_ok_t is False, keep ALL nonempty clusters (dense)!
+            kept_sorted = torch.where(cert_ok_t, kept_sorted, cnt_sorted > 0.0)
+            kept_orig = torch.zeros(Hq, C, dtype=torch.bool, device=self.device).scatter_(1, order, kept_sorted)
+            self.last_kept_cluster_mask = kept_orig
 
-            sel_idx = order[:, :k_max]
-            sel_k = kc.gather(1, sel_idx[:, :, None, None].expand(-1, -1, M, self.dk)).reshape(Hq, k_max * M, self.dk)
-            sel_v = vc.gather(1, sel_idx[:, :, None, None].expand(-1, -1, M, self.dv)).reshape(Hq, k_max * M, self.dv)
-            sel_m = mk.gather(1, sel_idx[:, :, None].expand(-1, -1, M))
-            sel_c_ok = (torch.arange(k_max, device=self.device).unsqueeze(0) < k_counts.unsqueeze(1)).unsqueeze(-1)
-            tok_valid = (sel_m & sel_c_ok).reshape(Hq, k_max * M)
+            kept_tok_t = torch.where(kept_orig, cnt, torch.zeros_like(cnt)).sum()
+            self.last_pruned_tokens_t = cnt.sum() - kept_tok_t
+            self.last_pruned_clusters_t = nonempty_mask.sum() - kept_orig.sum()
+            if sync_telemetry:
+                self.last_cert_ok = bool(cert_ok_t.item())
+                self.last_pruned_tokens = int(self.last_pruned_tokens_t.item())
+                self.last_pruned_clusters = int(self.last_pruned_clusters_t.item())
+                self.last_total_clusters = int(nonempty_mask.sum().item())
 
+            # R2-7 Fix: Zero-host-sync fixed-shape masked cluster attention (ZERO .item() / nonzero!)
+            tok_valid = (mk & kept_orig.unsqueeze(-1)).reshape(Hq, C * M)
+            flat_k = kc.reshape(Hq, C * M, self.dk)
+            flat_v = vc.reshape(Hq, C * M, self.dv)
             sc_base = (q64.unsqueeze(1) @ base_k64.transpose(-1, -2)).squeeze(1)
-            sc_sel = (q64.unsqueeze(1) @ sel_k.transpose(-1, -2)).squeeze(1).masked_fill(~tok_valid, float("-inf"))
+            sc_sel = (q64.unsqueeze(1) @ flat_k.transpose(-1, -2)).squeeze(1).masked_fill(~tok_valid, float("-inf"))
             probs = F.softmax(torch.cat((sc_base, sc_sel), dim=-1), dim=-1)
             nb = base_k64.shape[1]
-            out64 = (probs[:, :nb].unsqueeze(1) @ base_v64).squeeze(1) + (probs[:, nb:].unsqueeze(1) @ sel_v).squeeze(1)
+            out64 = (probs[:, :nb].unsqueeze(1) @ base_v64).squeeze(1) + (probs[:, nb:].unsqueeze(1) @ flat_v).squeeze(1)
             return out64.to(orig_dtype)
 
     @torch.no_grad()
@@ -843,14 +1140,36 @@ class ClusteredCertifiedArchive:
         delta: float,
         head_indices: list[int] | None = None,
     ) -> tuple[bool, float]:
-        """B3 Fix: Independently verify upper-bound soundness, lower-bound soundness, and local error bound
-        on an ACTUAL query executed during decode (returns (ok, err/bound ratio)).
+        """B3 + R2-4 Fix: Independently verify:
+          (1) upper-bound soundness (ub >= exact_max_dot for all nonempty clusters),
+          (2) retained-mass lower-bound soundness (last_m_lb <= independent retained m_lb),
+          (3) dropped-mass inequality (independent log_drop <= log_delta_lb), and
+          (4) numerical FP64-reference output agreement (err <= certified_error_bound).
         """
-        if not self.last_cert_ok:
+        if not bool(self.last_cert_ok_t.item()):
+            return False, float("inf")
+        if not (math.isfinite(delta) and 0.0 <= delta <= 1.0):
             return False, float("inf")
         orig_dtype = q_scaled.dtype
         Hq = int(q_scaled.shape[0])
-        h_idx = None if head_indices is None else torch.tensor(head_indices, dtype=torch.long, device=self.device)
+        if self.last_total_causal_tokens != Hq * self.total_tokens:
+            return False, float("inf")
+        if self.clustered_tokens + len(self.tail_k) != self.total_tokens:
+            return False, float("inf")
+        # R2-4 Fix: Independently validate & construct requested head indices (NEVER read shared _head_idx_cache!)
+        if head_indices is None:
+            if Hq != self.H:
+                return False, float("inf")
+            h_idx: torch.Tensor | None = None
+        else:
+            if not isinstance(head_indices, (list, tuple)) or len(head_indices) != Hq:
+                return False, float("inf")
+            h_list: list[int] = []
+            for hi in head_indices:
+                if isinstance(hi, bool) or not isinstance(hi, int) or not (0 <= hi < self.H):
+                    return False, float("inf")
+                h_list.append(hi)
+            h_idx = torch.tensor(h_list, dtype=torch.long, device=self.device)
         k_null_sub = self.k_null if h_idx is None else self.k_null[h_idx]
         v_null_sub = self.v_null if h_idx is None else self.v_null[h_idx]
 
@@ -867,25 +1186,132 @@ class ClusteredCertifiedArchive:
                 base_v_list.append(tv)
             base_k64 = torch.cat(base_k_list, dim=1)
             base_v64 = torch.cat(base_v_list, dim=1)
+            if not (
+                bool(torch.isfinite(q64).all().item())
+                and bool(torch.isfinite(base_k64).all().item())
+                and bool(torch.isfinite(base_v64).all().item())
+                and bool(torch.isfinite(y_sparse).all().item())
+            ):
+                return False, float("inf")
 
             kc = None if self.k_clus is None else (self.k_clus if h_idx is None else self.k_clus[h_idx])
             vc = None if self.v_clus is None else (self.v_clus if h_idx is None else self.v_clus[h_idx])
             mk = None if self.clus_mask is None else (self.clus_mask if h_idx is None else self.clus_mask[h_idx])
             cnt = None if self.clus_counts is None else (self.clus_counts if h_idx is None else self.clus_counts[h_idx])
 
-            # 1. Verify ub >= exact_max_dot for EVERY valid token in EVERY nonempty cluster
-            if kc is not None and mk is not None and cnt is not None and self.last_ub is not None:
-                _, exact_dot_up = safe_dot_bounds(q64[:, None, None, :], kc, dim=-1)
-                exact_dot_up = exact_dot_up.masked_fill(~mk, float("-inf"))
-                max_tok_up = exact_dot_up.amax(dim=-1)
-                nonempty = cnt > 0.0
-                if bool((nonempty & ((~torch.isfinite(self.last_ub)) | (self.last_ub < max_tok_up))).any().item()):
+            if kc is not None:
+                if mk is None or cnt is None or vc is None or self.last_kept_cluster_mask is None:
+                    return False, float("inf")
+                C, M = kc.shape[1], kc.shape[2]
+                if tuple(self.last_kept_cluster_mask.shape) != (Hq, C):
+                    return False, float("inf")
+                # R2-4 Fix: Reject any nonfinite valid clustered key/value!
+                if bool((mk.unsqueeze(-1) & (~torch.isfinite(kc))).any().item()) or bool((mk.unsqueeze(-1) & (~torch.isfinite(vc))).any().item()):
+                    return False, float("inf")
+                # R2-4 Fix: Reconstruct cluster cardinalities independently from clus_mask & verify cached counts + telemetry!
+                cnt_indep = mk.to(torch.float64).sum(dim=-1)  # (Hq, C)
+                if not bool((cnt == cnt_indep).all().item()):
+                    return False, float("inf")
+                per_head_tot = cnt_indep.sum(dim=-1)
+                if not bool((per_head_tot == float(self.clustered_tokens)).all().item()):
+                    return False, float("inf")
+                nonempty = cnt_indep > 0.0
+                drop_mask = nonempty & (~self.last_kept_cluster_mask)
+                exp_pruned = torch.where(drop_mask, cnt_indep, torch.zeros_like(cnt_indep)).sum()
+                exp_pruned_c = int(drop_mask.sum().item())
+                if not (
+                    bool(torch.isfinite(self.last_pruned_tokens_t).item())
+                    and float(self.last_pruned_tokens_t.item()) == float(exp_pruned.item())
+                    and int(self.last_pruned_clusters_t.item()) == exp_pruned_c
+                ):
                     return False, float("inf")
 
-            # 2. Verify ||y_dense_fp64 - y_sparse||_2 <= certified_error_bound(delta, orig_dtype, compare_both_cast=False)
-            y_dense64 = self._dense_query_fp64(q64, base_k64, base_v64, kc, vc, mk)
-            err = float(safe_l2_norm_upper(y_dense64 - y_sparse.to(torch.float64), dim=-1).max().item())
-            bnd = self.certified_error_bound(delta, out_dtype=orig_dtype, compare_both_cast=False)
+                if self.last_ub is None:
+                    if bool(drop_mask.any().item()):
+                        return False, float("inf")
+                else:
+                    if tuple(self.last_ub.shape) != (Hq, C):
+                        return False, float("inf")
+                    # (1) Standalone independent upper-bound soundness (R2-4 Fix: reject ANY nonfinite valid dot bound!)
+                    _, exact_dot_up = _indep_dot_bounds_fp64(q64[:, None, None, :], kc)
+                    if bool((mk & (~torch.isfinite(exact_dot_up))).any().item()):
+                        return False, float("inf")
+                    exact_dot_up_m = exact_dot_up.masked_fill(~mk, float("-inf"))
+                    max_tok_up = exact_dot_up_m.amax(dim=-1)
+                    if bool((nonempty & ((~torch.isfinite(max_tok_up)) | (~torch.isfinite(self.last_ub)) | (self.last_ub < max_tok_up))).any().item()):
+                        return False, float("inf")
+
+                    # (2) Standalone independent retained-mass lower bound (R2-4 Fix: ZERO shared producer helpers!)
+                    if self.last_m_lb is None or self.last_m_lb_cluster_mask is None:
+                        return False, float("inf")
+                    if tuple(self.last_m_lb_cluster_mask.shape) != (Hq, C):
+                        return False, float("inf")
+                    if not bool(torch.isfinite(self.last_m_lb).all().item()):
+                        return False, float("inf")
+                    # Subset proof: every cluster in last_m_lb_cluster_mask MUST be nonempty AND actually kept!
+                    if bool((self.last_m_lb_cluster_mask & (~(nonempty & self.last_kept_cluster_mask))).any().item()):
+                        return False, float("inf")
+
+                    kept_tok_mask = (mk & self.last_kept_cluster_mask.unsqueeze(-1)).reshape(Hq, C * M)
+                    all_ret_k = torch.cat((base_k64, kc.reshape(Hq, C * M, self.dk)), dim=1)
+                    all_ret_m = torch.cat((torch.ones(Hq, base_k64.shape[1], dtype=torch.bool, device=self.device), kept_tok_mask), dim=1)
+                    ret_dot_lb, _ = _indep_dot_bounds_fp64(q64.unsqueeze(1), all_ret_k)
+                    if bool((all_ret_m & (~torch.isfinite(ret_dot_lb))).any().item()):
+                        return False, float("inf")
+                    m_lb_kept_indep = _indep_lse_lower_fp64(ret_dot_lb, all_ret_m)
+
+                    m_lb_top_rows: list[torch.Tensor] = []
+                    for h_i in range(Hq):
+                        c_ids = torch.nonzero(self.last_m_lb_cluster_mask[h_i], as_tuple=False).squeeze(-1)
+                        if c_ids.numel() > 0:
+                            tk_h = kc[h_i, c_ids].reshape(1, -1, self.dk)
+                            tm_h = mk[h_i, c_ids].reshape(1, -1)
+                            rk_h = torch.cat((base_k64[h_i : h_i + 1], tk_h), dim=1)
+                            rm_h = torch.cat((torch.ones(1, base_k64.shape[1], dtype=torch.bool, device=self.device), tm_h), dim=1)
+                        else:
+                            rk_h = base_k64[h_i : h_i + 1]
+                            rm_h = torch.ones(1, base_k64.shape[1], dtype=torch.bool, device=self.device)
+                        dlb_h, _ = _indep_dot_bounds_fp64(q64[h_i : h_i + 1].unsqueeze(1), rk_h)
+                        if bool((rm_h & (~torch.isfinite(dlb_h))).any().item()):
+                            return False, float("inf")
+                        m_lb_top_rows.append(_indep_lse_lower_fp64(dlb_h, rm_h))
+                    m_lb_top_indep = torch.cat(m_lb_top_rows, dim=0)
+                    if not (bool(torch.isfinite(m_lb_kept_indep).all().item()) and bool(torch.isfinite(m_lb_top_indep).all().item())):
+                        return False, float("inf")
+                    m_lb_verified = torch.maximum(m_lb_top_indep, m_lb_kept_indep)
+                    if not bool((self.last_m_lb <= m_lb_verified).all().item()):
+                        return False, float("inf")
+
+                    # (3) Standalone independent dropped-mass inequality (using ONLY verified cnt_indep & m_lb_verified!)
+                    if bool(drop_mask.any().item()):
+                        if delta <= 0.0:
+                            return False, float("inf")
+                        log_drop_indep = _indep_log_drop_upper_fp64(self.last_ub, cnt_indep, drop_mask, m_lb_verified)
+                        log_delta_lb = _indep_log_delta_lower_fp64(delta)
+                        if bool((torch.isnan(log_drop_indep) | (log_drop_indep > log_delta_lb)).any().item()):
+                            return False, float("inf")
+
+            # (4) Completely independent FP64-reference output agreement (ZERO shared producer helpers!)
+            v_norms_base = _indep_l2_norm_upper_fp64(base_v64)
+            if not bool(torch.isfinite(v_norms_base).all().item()):
+                return False, float("inf")
+            v_max_indep = float(v_norms_base.amax().item())
+            if vc is not None and mk is not None and bool(mk.any().item()):
+                v_norms_clus = _indep_l2_norm_upper_fp64(vc)
+                if bool((mk & (~torch.isfinite(v_norms_clus))).any().item()):
+                    return False, float("inf")
+                v_clus_max = float(torch.where(mk, v_norms_clus, torch.zeros_like(v_norms_clus)).amax().item())
+                v_max_indep = max(v_max_indep, v_clus_max)
+            # Verify cached v_max_t is finite and NOT under-reported below true v_max_indep!
+            if not bool(torch.isfinite(self.v_max_t).item()) or float(self.v_max_t.item()) < v_max_indep:
+                return False, float("inf")
+
+            y_dense64 = _indep_dense_attn_fp64(q64, base_k64, base_v64, kc, vc, mk)
+            err_t = _indep_l2_norm_upper_fp64(y_dense64 - y_sparse.to(torch.float64))
+            if not bool(torch.isfinite(err_t).all().item()):
+                return False, float("inf")
+            err = float(err_t.max().item())
+            bnd = _indep_cert_error_bound_fp64(v_max_indep, self.total_tokens, self.dk, self.dv, delta, orig_dtype)
             if not (math.isfinite(err) and math.isfinite(bnd) and bnd >= 0.0):
                 return False, float("inf")
             ratio = (err / bnd) if bnd > 0.0 else (0.0 if err == 0.0 else float("inf"))
@@ -1293,6 +1719,12 @@ class FCNetV2Stream:
         self.f_ring = torch.zeros(3, D, dtype=self.dtype, device=self.device)
         self.z_k = torch.zeros(self.cfg.n_views, D, dtype=self.dtype, device=self.device)
         self.z_v = torch.zeros(self.cfg.n_views, D, dtype=self.dtype, device=self.device)
+        # R2-7 + R3-1 Fix: Pre-allocate reusable device constants & expose per-step on-device selection evidence!
+        self._true_t = torch.tensor(True, dtype=torch.bool, device=self.device)
+        self._zero_f64_t = torch.tensor(0.0, dtype=torch.float64, device=self.device)
+        self._comp_head_indices: tuple[int, ...] = tuple(range(model.compiler.r_ret)) if model.compiler is not None else ()
+        if model.compiler is not None and (self.cfg.n_layers - 1) in self.archives:
+            self.archives[self.cfg.n_layers - 1]._resolve_head_idx(self._comp_head_indices)
         self.t = 0
         self.release_positions: list[int] = []
         self.last_pruned_tokens = 0
@@ -1300,6 +1732,11 @@ class FCNetV2Stream:
         self.last_pruned_clusters = 0
         self.last_total_clusters = 0
         self.last_step_cert_ok = True
+        self.last_step_cert_ok_t = self._true_t
+        self.last_step_pruned_tokens_t = self._zero_f64_t
+        self.last_step_kept_masks: list[torch.Tensor | None] = []
+        self.last_step_pruned_per_query_t: list[torch.Tensor] = []
+        self.last_step_query_meta: list[tuple[int, tuple[int, ...] | None]] = []
         self.last_step_cert_queries = 0
         self.last_step_cert_violations = 0
         self.last_step_cert_max_ratio = 0.0
@@ -1386,10 +1823,20 @@ class FCNetV2Stream:
         self.t = T
         return m.lm_head(m.final_norm(h_last))
 
-    def _step_from_embed(self, x_t: torch.Tensor, verify_local_cert: bool = False) -> tuple[torch.Tensor, bool]:
+    def _step_from_embed(
+        self,
+        x_t: torch.Tensor,
+        verify_local_cert: bool = False,
+        sync_telemetry: bool = True,
+    ) -> tuple[torch.Tensor, bool]:
         m = self.m
         cfg = self.cfg
         pruned_tok, tot_causal_tok, pruned_c, tot_c = 0, 0, 0, 0
+        cert_ok_t = self._true_t
+        step_pruned_t = self._zero_f64_t
+        step_kept_masks: list[torch.Tensor | None] = []
+        step_pruned_per_q: list[torch.Tensor] = []
+        step_query_meta: list[tuple[int, tuple[int, ...] | None]] = []
         cert_ok = True
         cert_q = 0
         cert_v = 0
@@ -1410,13 +1857,19 @@ class FCNetV2Stream:
                 v_h = v_t[0, :, 0, :]
                 arch = self.archives[i]
                 arch.push_step(k_h, v_h)
-                a_v = arch.query(q_h, delta=self.certified_delta)
-                pruned_tok += arch.last_pruned_tokens
+                a_v = arch.query(q_h, delta=self.certified_delta, sync_telemetry=sync_telemetry)
+                cert_ok_t = cert_ok_t & arch.last_cert_ok_t
+                step_pruned_t = step_pruned_t + arch.last_pruned_tokens_t
+                step_kept_masks.append(arch.last_kept_cluster_mask)
+                step_pruned_per_q.append(arch.last_pruned_tokens_t)
+                step_query_meta.append((i, None))
                 tot_causal_tok += arch.last_total_causal_tokens
-                pruned_c += arch.last_pruned_clusters
-                tot_c += arch.last_total_clusters
-                if not arch.last_cert_ok:
-                    cert_ok = False
+                if sync_telemetry:
+                    pruned_tok += arch.last_pruned_tokens
+                    pruned_c += arch.last_pruned_clusters
+                    tot_c += arch.last_total_clusters
+                    if not arch.last_cert_ok:
+                        cert_ok = False
                 if verify_local_cert and self.certified_delta > 0.0:
                     ok_q, rat_q = arch.verify_query_certificate(q_h, a_v, self.certified_delta)
                     cert_q += 1
@@ -1441,15 +1894,21 @@ class FCNetV2Stream:
                 t_slow = m.compiler._slow_temp_scale(x_t.dtype).view(m.compiler.r_ret, 1)
                 qs = m.compiler.qs_norm(m.compiler.q_slow_proj(x_t).view(m.compiler.r_ret, m.compiler.dk)).to(x_t.dtype) * t_slow
                 arch_last = self.archives[cfg.n_layers - 1]
-                ret_v = arch_last.query(qs, delta=self.certified_delta, head_indices=[0, 1])
-                pruned_tok += arch_last.last_pruned_tokens
+                ret_v = arch_last.query(qs, delta=self.certified_delta, head_indices=self._comp_head_indices, sync_telemetry=sync_telemetry)
+                cert_ok_t = cert_ok_t & arch_last.last_cert_ok_t
+                step_pruned_t = step_pruned_t + arch_last.last_pruned_tokens_t
+                step_kept_masks.append(arch_last.last_kept_cluster_mask)
+                step_pruned_per_q.append(arch_last.last_pruned_tokens_t)
+                step_query_meta.append((cfg.n_layers - 1, self._comp_head_indices))
                 tot_causal_tok += arch_last.last_total_causal_tokens
-                pruned_c += arch_last.last_pruned_clusters
-                tot_c += arch_last.last_total_clusters
-                if not arch_last.last_cert_ok:
-                    cert_ok = False
+                if sync_telemetry:
+                    pruned_tok += arch_last.last_pruned_tokens
+                    pruned_c += arch_last.last_pruned_clusters
+                    tot_c += arch_last.last_total_clusters
+                    if not arch_last.last_cert_ok:
+                        cert_ok = False
                 if verify_local_cert and self.certified_delta > 0.0:
-                    ok_c, rat_c = arch_last.verify_query_certificate(qs, ret_v, self.certified_delta, head_indices=[0, 1])
+                    ok_c, rat_c = arch_last.verify_query_certificate(qs, ret_v, self.certified_delta, head_indices=self._comp_head_indices)
                     cert_q += 1
                     if not ok_c:
                         cert_ok = False
@@ -1460,24 +1919,39 @@ class FCNetV2Stream:
                 self.z_k, self.z_v = m.compiler.compile_views(views, x_t)
             x_t = m.compiler.apply_compiled(x_t, self.z_k, self.z_v)
 
-        self.last_pruned_tokens = pruned_tok
+        self.last_step_cert_ok_t = cert_ok_t
+        self.last_step_pruned_tokens_t = step_pruned_t
+        self.last_step_kept_masks = step_kept_masks
+        self.last_step_pruned_per_query_t = step_pruned_per_q
+        self.last_step_query_meta = step_query_meta
         self.last_total_causal_tokens = tot_causal_tok
-        self.last_pruned_clusters = pruned_c
-        self.last_total_clusters = tot_c
-        self.last_step_cert_ok = cert_ok
-        self.last_step_cert_queries = cert_q
-        self.last_step_cert_violations = cert_v
-        self.last_step_cert_max_ratio = cert_ratio
+        if sync_telemetry:
+            self.last_pruned_tokens = pruned_tok
+            self.last_pruned_clusters = pruned_c
+            self.last_total_clusters = tot_c
+            self.last_step_cert_ok = cert_ok
+            self.last_step_cert_queries = cert_q
+            self.last_step_cert_violations = cert_v
+            self.last_step_cert_max_ratio = cert_ratio
         logits = m.lm_head(m.final_norm(x_t))
         self.t += 1
         return logits, fired
 
-    def step(self, token_id: int, verify_local_cert: bool = False) -> tuple[torch.Tensor, bool]:
-        return self._step_from_embed(self.m.embed.weight[token_id], verify_local_cert=verify_local_cert)
+    def step(self, token_id: int, verify_local_cert: bool = False, sync_telemetry: bool = True) -> tuple[torch.Tensor, bool]:
+        return self._step_from_embed(self.m.embed.weight[token_id], verify_local_cert=verify_local_cert, sync_telemetry=sync_telemetry)
 
-    def step_tensor(self, tok_1: torch.Tensor, verify_local_cert: bool = False) -> tuple[torch.Tensor, bool]:
-        """B12 Fix: Zero-host-sync tensor step matching Static*Decoders."""
-        return self._step_from_embed(self.m.embed(tok_1)[0], verify_local_cert=verify_local_cert)
+    def step_tensor(
+        self,
+        tok_1: torch.Tensor,
+        verify_local_cert: bool = False,
+        sync_telemetry: bool = False,
+    ) -> tuple[torch.Tensor, bool]:
+        """B12 + R2-7 Fix: Zero-host-sync tensor step matching Static*Decoders (0 .item(), 0 nonzero!)."""
+        return self._step_from_embed(
+            self.m.embed(tok_1)[0],
+            verify_local_cert=verify_local_cert,
+            sync_telemetry=(sync_telemetry or verify_local_cert),
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -1778,15 +2252,18 @@ class Qwen4MiniQSA(nn.Module):
                 valid_blk = b_ids < complete_blks.unsqueeze(1)
                 scores_masked = scores.masked_fill(~valid_blk.unsqueeze(0), float("-inf"))
                 if targets is not None and input_ids is not None and state is None:
+                    # R2-5 Fix: Fixed B*T normalization (0.0 on unmatched rows -> ZERO future-target grad coupling!)
                     blk_toks = input_ids[:, : n_blk * self.gs].view(B, n_blk, self.gs)
                     has_tgt = (blk_toks.unsqueeze(1) == targets.unsqueeze(-1).unsqueeze(-1)).any(dim=-1) & valid_blk.unsqueeze(0)
                     has_any = has_tgt.any(dim=-1) & (targets != -100)
-                    if has_any.any():
-                        raw_logits = (raw_dots.sum(dim=1) / math.sqrt(self.ihd)).masked_fill(~valid_blk.unsqueeze(0), float("-inf"))
-                        log_p = F.log_softmax(raw_logits[has_any], dim=-1)
-                        tgt_dist = has_tgt[has_any].to(work_dtype)
-                        tgt_dist = tgt_dist / tgt_dist.sum(dim=-1, keepdim=True)
-                        idx_aux = (-(tgt_dist * log_p.masked_fill(tgt_dist == 0, 0.0)).sum(dim=-1).mean()).to(x.dtype)
+                    raw_logits = (raw_dots.sum(dim=1) / math.sqrt(self.ihd)).masked_fill(~valid_blk.unsqueeze(0), float("-inf"))
+                    safe_logits = torch.where(has_any.unsqueeze(-1), raw_logits, torch.zeros_like(raw_logits))
+                    log_p = F.log_softmax(safe_logits, dim=-1)
+                    tgt_cnt = has_tgt.to(work_dtype).sum(dim=-1, keepdim=True).clamp_min(1.0)
+                    tgt_dist = has_tgt.to(work_dtype) / tgt_cnt
+                    per_pos_ce = -(tgt_dist * log_p.masked_fill(tgt_dist == 0.0, 0.0)).sum(dim=-1)
+                    per_pos_ce = torch.where(has_any, per_pos_ce, torch.zeros_like(per_pos_ce))
+                    idx_aux = (per_pos_ce.sum() / float(B * T)).to(x.dtype)
                 k_blk = min(self.budget // self.gs, n_blk)
                 sorted_sc, sorted_b = scores_masked.sort(dim=-1, descending=True, stable=True)
                 top_sc, top_b = sorted_sc[..., :k_blk], sorted_b[..., :k_blk]
@@ -1829,19 +2306,22 @@ class Qwen4MiniMoE(nn.Module):
             r_probs = F.softmax(r_logits.to(work_dtype), dim=-1)
             top_v, top_i = r_probs.topk(self.k, dim=-1)
             top_v_norm = (top_v / top_v.sum(dim=-1, keepdim=True)).to(xf.dtype)
-            # B6 Fix: Strictly causal per-position load-balancing aux (averages over batch B independently
-            # at every time step t -> ZERO future-token gradient coupling across sequence positions!).
-            oh_bt = F.one_hot(top_i, num_classes=self.E).to(work_dtype).sum(dim=1).view(B, T, self.E)
+            # B6 + R2-7 Fix: Strictly causal per-position load-balancing aux using scatter_ (ZERO F.one_hot host sync!)
+            oh_flat = torch.zeros(xf.shape[0], self.k, self.E, dtype=work_dtype, device=x.device)
+            oh_flat.scatter_(-1, top_i.unsqueeze(-1), 1.0)
+            oh_bt = oh_flat.sum(dim=1).view(B, T, self.E)
             rp_bt = r_probs.view(B, T, self.E)
             aux_per_t = self.E * (oh_bt.mean(dim=0) * rp_bt.mean(dim=0)).sum(dim=-1)  # (T,)
             aux = aux_per_t.mean().to(xf.dtype)
 
-        if xf.dtype == torch.float64 and xf.shape[0] <= 256:
-            gu_w = self.exp_gu[top_i]
+        # R2-7 Fix: Fixed-shape batched gather for small-batch/decode (xf.shape[0] <= 16) in ALL dtypes
+        # -> ZERO torch.where / nonzero AND ZERO host sync during Qwen4Mini decode!
+        if xf.shape[0] <= 16 or (xf.dtype == torch.float64 and xf.shape[0] <= 256):
+            gu_w = self.exp_gu[top_i].to(xf.dtype)
             h_gu = torch.matmul(gu_w, xf.unsqueeze(1).unsqueeze(-1)).squeeze(-1)
             g, u = h_gu.chunk(2, dim=-1)
             act = F.silu(g) * u
-            dn_w = self.exp_dn[top_i]
+            dn_w = self.exp_dn[top_i].to(xf.dtype)
             y = torch.matmul(dn_w, act.unsqueeze(-1)).squeeze(-1)
             out = (y * top_v_norm.unsqueeze(-1)).sum(dim=1)
         else:

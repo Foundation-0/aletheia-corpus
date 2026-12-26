@@ -309,3 +309,7 @@
 ## Hugging Face diffusion release | 2026-12-21
 
 - Public [DSSC bare-metal diffusion](https://huggingface.co/ahrazzle/dssc-baremetal-diffusion-poc-mlabs) at commit `37896630aa107907ecaf98b55b4ca5e6ee173da0`, [Diffusion Models collection](https://huggingface.co/collections/ahrazzle/diffusion-models-6b28ca47b00bd45ef8a7a49f) (1 item). All 15 fingerprints and original science/split hashes exact, native/portable evaluation parity 0, Python max abs difference 4.76837158203125e-7. Safetensors SHA-256 `709c24e744c5a4b4878cb6083c9a21c08eb1860801df4f14cb359404bf28f9eb`, binary SHA-256 `4f358f10d241259f772eb42ac2f96288808f2ee4e1e47a9b910550bb24a0634a`. Report: `scratch/lpi206_ml_campaign/REPORT_W21_HF_WAVE1A_PUBLISHED.md`.
+
+## Hugging Face Dory release | 2026-12-26
+
+- Public [Dory 2.0-4B CrystalSpec v2](https://huggingface.co/ahrazzle/Dory-2.0-4B-CrystalSpec-v2) at commit `816e5e58d4e57f283e4443b002bd2da5d6e88896`. Weight SHA-256 `7aebf7282e49a1d4a6a45824789180451a04009e474216f8baf4490edc226838`. Published without collection registration. [Live release receipt](scratch/sprint_dec24/dory2_crystalspec_v2/PUBLISH_LIVE_FINAL_RECEIPT.md).

@@ -2,7 +2,8 @@
 import sys
 from pathlib import Path
 import torch
-sys.path.insert(0,str(Path.home()/'hf-releases/dory2-4b-crystalspec-v2'))
+release = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path.home()/'hf-releases/dory2-4b-crystalspec-v2'
+sys.path.insert(0,str(release))
 import modeling_dory2 as m
 
 

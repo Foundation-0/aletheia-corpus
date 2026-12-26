@@ -1,0 +1,24 @@
+A 05-trainer-batch-domain.patch
+B 01-int8-parity.patch
+C 02-decoupled-decay.patch
+D 03-cpu-turn.patch
+E 04-empty-probe.patch
+F 06-release-check-mode.patch
+
+A PASS
+`marsv4_train_main` now rejects datasets with fewer than `batch_size` training records before indexing `all_data`, and moving `InitV4GeoTables()` into the verify and post-validation training paths preserves all required initialization without intermediate callers depending on it.
+
+B PASS
+`ForwardLossFp64V4` in `src/marsv4_cpu_ref.h` and `src/marsv4_train.cu` now lets `RunQ15ParityV4` evaluate the already INT8-quantized `P8` without re-quantizing its weights to Q1.15, while retaining Q1.15 state quantization and default behavior for existing callers.
+
+C PASS
+`Mp2sHybridOptimizer::Step` in `src/mp2s_optimizer.h` now applies the same decoupled weight decay on zero-momentum early exits as on normal matrix updates, matching the scalar AdamW path without changing nonzero updates.
+
+D PASS
+`ParseBoard64OrInitial` in `src/othello8.h` correctly swaps the initial board for white-to-move while preserving the black-to-move state, and all affected `eval` call sites in `src/marsv4_cpu.cpp`, `src/marsv4.cu`, and `mac/marsv4_metal.mm` use it consistently.
+
+E PASS
+The `N == 0` guard in `src/marsv4_cpu.cpp` prevents the `bench` path from dividing by zero and reporting meaningless NaN metrics for an empty probe file, returning a clear error instead.
+
+F PASS
+Setting the executable mode on `tools/check_clean_release.sh` fixes direct invocation from the `Makefile` `check-clean` target without changing script behavior.

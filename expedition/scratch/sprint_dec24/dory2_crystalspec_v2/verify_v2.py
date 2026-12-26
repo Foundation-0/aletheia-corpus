@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+import argparse
 import ctypes as ct
 import json
 import sys
@@ -305,8 +306,14 @@ def verify(report, metrics, *, directory=V, diagnostic=False):
 
 
 if __name__=='__main__':
-    report = json.loads(b.RESULT.read_text())
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--selected-release', action='store_true',
+                        help='Verify the explicitly selected Pareto release')
+    args = parser.parse_args()
+    report = json.loads((b.EXPORT_REPORT if args.selected_release else b.RESULT).read_text())
     check(report['status']=='AWAITING_VERIFICATION' and report['winner'],'no selected build')
+    if args.selected_release:
+        check(report['winner']==b.P8, 'unexpected approved release')
     check(b.sha(V/'model.safetensors')==report['manifest']['model_sha256'],'file hash')
     b.init_gpu()
     metrics = dict(model_sha256=report['manifest']['model_sha256'],energy_power_status=STATUS,
@@ -315,11 +322,13 @@ if __name__=='__main__':
     verify(report,metrics)
     b.clear()
     metrics['end_allocated_bytes'] = t.cuda.memory_allocated()
-    metrics['pass'] = (metrics['dominates'] and metrics['gen12']['correct']==12 and
+    metrics['pass'] = ((args.selected_release or metrics['dominates']) and
+        metrics['end_allocated_bytes']==0 and metrics['gen12']['correct']==12 and
         metrics['lyapunov']['clamped_k4']['per_k']['k8']['lambda_L_cum'] < 0 and
         all(x['hit'] for x in metrics['long'].values()) and
         all(metrics['decode'][k]==0 for k in ('repeat_flips','tie_flips','speculative_mismatches'))
         and metrics['peak_bytes']<=4.2*GiB)
     write(V/'TRAINING_METRICS.json',metrics)
     check(metrics['pass'],'release verification failed')
-    print('PASS',metrics['peak_bytes'],metrics['end_allocated_bytes'])
+    print(f"PASS peak_allocated_bytes={metrics['peak_bytes']} "
+          f"end_allocated_bytes={metrics['end_allocated_bytes']}", flush=True)

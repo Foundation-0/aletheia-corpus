@@ -7,7 +7,7 @@ import torch as t
 from safetensors.torch import save_file
 from transformers import AutoModelForCausalLM
 
-v=Path.home()/'hf-releases/dory2-4b-crystalspec-v2'
+v = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path.home()/'hf-releases/dory2-4b-crystalspec-v2'
 sys.path.insert(0,str(v))
 import modeling_dory2 as m
 

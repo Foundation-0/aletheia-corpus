@@ -15,8 +15,12 @@
 >
 ---
 
-## Active Ranked Queue (25 / 25 Open WIP slots, 2026-12-26)
+## Active Ranked Queue (18 top open table rows + 1 reserved program slot / 25; 20 total K-09 table rows incl. LPI-272/280 <= 25, 2026-12-26)
 
+> Dec 26 Blitz & Savant Sweep #10 seal: `ML-7-DOOR1-CLOSER` closed (`CLOSED_ARTIFACT`, `ML-7B` falsified at `Holm p = 1` vs stochastic nulls, `KV >= Q8` kept) and `EXP-Q-LPI373-EIM1-BARE-CHIP-BINARY` verified/shipped via [`Moissanite-Labs/kernels#50`](https://github.com/Moissanite-Labs/kernels/pull/50) (`42394aebf006`), both moved verbatim to [`EXPERIMENTATION_QUEUE_ARCHIVE_DEC25.md`](EXPERIMENTATION_QUEUE_ARCHIVE_DEC25.md#2026-12-26--savant-sweep-10--dec-26-blitz-closure-zero-deletion); `EXP-Q-LPI370-FCNET-STAGE3` promoted `QUEUED -> IN_PROGRESS` (GPU blocked pending R3 P0 fixes); shipped blitz PRs (`math0#351..#353`, `definition#20`, `kernels#48..#50`, `coherence-llm#3`, `MarsMV4#2..#7`, HF `Dory-2.0-4B-CrystalSpec-v2`) & `S-10` audit recorded as `DONE / SHIPPED` (`K-09` `20 <= 25`).
+
+> Dec 26 FC-Net seal: Stage 2 closed and Stage 3 queued. The Stage-2 row was absent from this queue at seal time; it is recorded in the completed section below. Counted open table rows `18 -> 19`, plus one reserved LPI-347 program slot `19 -> 20/25`; prior `25/25` header was stale.
+>
 > Dec 26 closer seal. [ML-6 CLOSED/HOLD and four historical rows archived](EXPERIMENTATION_QUEUE_ARCHIVE_DEC25.md#2026-12-26-ml-6-closure-and-wip-reconciliation). Door 1 takes the ML-6 slot. WIP `29 -> 25/25` including legacy `OPEN` and `RUNNING` rows.
 >
 > Dec 26 wave close. Three completed math rows moved to the [completed section](#2026-12-26-math-and-industrial-geometry-wave-close). Three Stage 1 transfer rows are sealed; `LPI-357` remains active for ML-5 and Stage 2.
@@ -53,7 +57,7 @@
 | 49 | **`EXP-W21-WAVE2B-DIFFUSIONVL`** (Wave 2B) | `2026-12-21` | `TBD` | `hustvl/DiffusionVL-Qwen2.5VL-3B`: language-matrix Q4, visual preservation and clock-corrected denoising residuals. Compare matched controls and reject visual degradation or unsupported residual gains. | W21 Wave 2B | **`QUEUED`** |
 | 50 | **`EXP-W21-WAVE2C-SUMI`** (Wave 2C) | `2026-12-21` | `TBD` | `tohoku-nlp/sumi-7b`: uniform GIDD revision/hysteresis + PACT + Value-Brake Q4; compare against matched unmodified revision and quantization controls. | M1 Max handoff | **`QUEUED`** |
 | 51 | **`EXP-W21-E1-EIGENSWA-TANGENT`** (E1-EigenSWA-Tangent, Batch D1/D2) | `2026-12-21` | `TBD` | Gauge-aligned spherical row-shell + Kronecker eigenbasis readout + Suffix-KKT schedule; reject effects without matched gauge, basis and schedule controls. | Batch D1/D2 | **`QUEUED`** |
-| 70 | **`ML-7-DOOR1-CLOSER`** (`LPI-31/32`, `LPI-357`, `LPI-365/366`) | `2026-12-26` | `TBD` | Live `ML-7A × ML-7B` end-to-end prototype on `Dory 2.0-4B`. Use matched random/magnitude/frequency controls, test the `Issue #12` KV law with a `q8_0` baseline, and check `Gemma-4-E2B` PLE. [Preregistration](../scratch/sprint_dec24/ml7_door1_closer/BRIEF_DOOR1_ML7_CLOSER.md) SHA-256 `13100f000532a4edb2441e65a48aa2b72c2aa79ee4d191d4ef34f774461b7a5e`. | `@door-closer`, local RTX 3080 (`$0`), strict H4 zero-Claude | **`RUNNING / IN_PROGRESS`** |
+| 71 | **`EXP-Q-LPI370-FCNET-STAGE3`** (`LPI-370`) | `2026-12-26` | `TBD` | **Stage-3 Fused `fc_static_deep` pivot (`R2 FAIL` -> R3 P0 Fixes Active):** Triton/CUDA fused `HouseholderDelta`; variable-lag `gen_copy`; delayed attention sharpening; BF16 sparse-gather with integrity probe. R2 blinded audit `VERDICT: FAIL` (`blinded_audit_stage3_r2_pass.log:118`, 3 P0 blockers: ALiBi FP32 logit rounding, `KG-V3-4` `trained_bf16_520_causal_leak`, G4 distinct signed report); GPU launch stays blocked pending R3 PASS. [Stage-2 verdict](../scratch/sprint_dec24/qwen4_arch_genesis/stage2_fcnet_v2/STAGE2_GPU_VERDICT.md) | `@arch-genesis-neon`, local research; strict H4 zero-Claude | **`IN_PROGRESS`** |
 | 55 | **`EXP-Q-LPI345-E1-STEIN-SHRINKAGE`** (`LPI-345`, `PEER-BUILD-5`, `Moissanite-Labs/quant#217`) | `2026-12-25` | `TBD` | 3-term codec cross-term ridge `a*=(B-C)/(A-C)` with `C=-E[SE]` (`17,273/17,273` exact `Fraction` checks `126a85a93ee8`, `10/12` wins vs legacy proxy) -> finite-sample Stein-shrinkage estimator for C. Kill gate: held-out excess risk above `38.252e-6` vs `15.085e-6` budget, or failure to beat all matched rivals on anti/mixed cells. Honest `HOLD` until shrinkage clears the gate. [PEEL_E1_RECEIPT.md](../scratch/sprint_dec24/siliquant_e1_ridge_probe/PEEL_E1_RECEIPT.md) `b90e7aae`. | `Moissanite-Labs/quant` (`WAITLIST_CAP` until slot frees) | **`WAITLIST_CAP`** |
 
 Six seed-205 WAITLIST_CAP rows are preregistered but not open WIP; promote only after a completed active row closes. Closed stage rows retain follow-up limitations in their archived receipts and PI ledger. Stage-1 seed-205 runs are recorded in `verification/AUDIT_LOG.md` (2026-12-20); the full tensor diff remains pending.
@@ -85,6 +89,18 @@ The program occupies one open slot. Each child starts on the waitlist. Selection
 | LPI-349 | [Zenodo 25580159](https://zenodo.org/records/25580159) · reconcile the local T⁰ extraction and link DAG; verify author and nested-link coverage, run Turn-0 interposition and matched convergence, then SOP-27 why-peel. | WAITLIST_CAP |
 
 ---
+
+### 2026-12-26 · Savant Sweep #10 & Dec 26 Breakthrough Blitz Seal (`DONE / SHIPPED`, Closed Out of Active WIP)
+
+- **`ML-7-DOOR1-CLOSER` (`CLOSED_ARTIFACT` / `R-7`):** Archived verbatim to `EXPERIMENTATION_QUEUE_ARCHIVE_DEC25.md`. `ML-7B` trace-slice lost KL & NLL on `5/5` seeds vs random/magnitude/Gaussian stochastic nulls (`Holm p = 1`; `door1b` `KG-D1B-3 FAIL`), so `ML-7B`/Cale slicing is struck from `"10x"` multiplier (`O6`) claims while preserving the independent **`KV >= Q8`** law (`q4_0` key noise `319.78x` / KL `5.56x`). [Door 1 findings](../scratch/sprint_dec24/ml7_door1_closer/FINDINGS.md)
+- **`EXP-Q-LPI373-EIM1-BARE-CHIP-BINARY` (`VERIFIED / SHIPPED`):** Cross-family verified and shipped in [`Moissanite-Labs/kernels#50`](https://github.com/Moissanite-Labs/kernels/pull/50) (`42394aebf006fee19d1179b823073970f01b0713`, `22/22` Lean `4.37.1` thms `leanchecker --fresh` exit `0`, `bank=(x+23*(x>>5)+31*(x>>10))&31`, `-17.5%` epilogue cycles, `38,582` checks `3x R4`, `SHA256SUMS` `9/9 OK`, `audit-check PASS 10/10`, `apros --dupes 0/0`).
+- **Shipped PRs & Live Releases (`DONE / SHIPPED`):** `Foundation-0/math0#351` (`648f0ac`, EIM-1 Blitz + 34 Lean thms + 3 figures, `R-6` `p <= 1.47e-11`), `Foundation-0/math0#352` (`cd541778`, Taletskii `k=3` `N2` candidate, `leanchecker --fresh` PASS; `MuhammadAhmadJalil/taletskii-k-dominating-counterexamples` held `AWAITING_PI_SIGN_OFF`), `Foundation-0/math0#353` (`4b4a7f26`, Spherical Schur-LP + General `(d,k)` `120` Lean thms, `leanchecker --fresh` PASS), `[REDACTED_SECRET:private_org_ref]#20` (`23e35714`, `DefinitionMasterTheorem` 51 + `WdCsdMasterTheorem` 46 = `97` pure-`Init` Lean thms, `leanchecker --fresh` PASS), `Moissanite-Labs/kernels#48` (`ec688593`, Bronze Dial v2.1 `70/70` Lean thms), `Moissanite-Labs/kernels#49` (`1798bedc`, `WD-CSD v1-v3` live `2.782x` / `3.02x` tok/J @ `128K`, `1.334x` @ `Dory L5`), `Moissanite-Labs/kernels#50` (`42394aeb`, `sm86-bank-maps-and-epilogue` `22/22` Lean thms), `project-89/coherence-llm#3` (`23b31fa2`), `evaccorp/MarsMV4#2..#7` (`41866f0..bc82e92`), HF `ahrazzle/Dory-2.0-4B-CrystalSpec-v2` (`816e5e58`, `R-8` superseding stale blocked docs), and `S-10` `frontier_adversarial_audit` (`39561b375011`).
+
+### 2026-12-26 · `LPI-370` Stage-2 closed; Stage-3 follow-up
+
+| Queue ID | Status | Outcome |
+| --- | --- | --- |
+| `EXP-Q-LPI370-FCNET-STAGE2` (historical Stage-2 record; no active row was present at seal) | `CLOSED_FAIL` | RTX 3080 `fc_net_v2` overall FAIL on seeds `370/371`; `fc_static_deep` won Same-Data, 4x OOD and 4K graph decode. The Stage-3 pivot is queued above. [Verdict](../scratch/sprint_dec24/qwen4_arch_genesis/stage2_fcnet_v2/STAGE2_GPU_VERDICT.md) |
 
 ## Recently Completed & Shipped (`2026-12-06`–`2026-12-18` — Closed Out of Active WIP)
 
