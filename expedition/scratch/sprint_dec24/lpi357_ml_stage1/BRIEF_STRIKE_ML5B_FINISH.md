@@ -1,0 +1,13 @@
+# Strike ML-5b Finish Brief ($0 CPU) — Complete R4 Verification & Write FINDINGS.md
+
+**STRICT H4 / ZERO LOCAL GPU / ZERO CLOUD SPEND:** Zero Claude usage. Always run with `CUDA_VISIBLE_DEVICES="" HF_HUB_OFFLINE=1` and `[REDACTED_SECRET:unix_home_path]/.venvs/aletheia-gpu/bin/python3`. Do NOT touch local CUDA or `chabi/`. Working directory: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/lpi357_ml_stage1/strike_ml5b_dory_full_arch/`.
+
+## Context
+The previous run hit the 900s timeout right after completing `PROTOCOL.md`, `run_strike_ml5b.py` (40K), `kernels.cpp` (7.8K), and `verify_r4.py` (4.8K), and confirming full-seed peak RSS ~5.1 GiB (< 6 GiB) and ~21s/seed dense QC fit.
+Refer to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/lpi357_ml_stage1/BRIEF_STRIKE_ML5B_DORY_FULL_ARCH.md` for the exact preregistered kill gates (`KG-ML5B-1` and `KG-ML5B-2`).
+
+## Tasks
+1. Finish any in-progress repeated-work optimization in `run_strike_ml5b.py` so each R4 mode runs comfortably in `< 180 s` with RSS `< 6 GiB` and zero bare `assert`s. If trivial to log as an extra diagnostic field (without altering any gate math), also record the step-1 gradient spectral ratio $\|S\|_F / (\sqrt{d}\|S\|_{\text{op}})$ at `R=I` vs `R=KH` to directly verify the spectral-throttle hypothesis!
+2. Execute full R4 3-mode verification (`-I -B`, `-I -O -B`, `-I -B -W error`) using `[REDACTED_SECRET:unix_home_path]/.venvs/aletheia-gpu/bin/python3` with `CUDA_VISIBLE_DEVICES="" HF_HUB_OFFLINE=1` (via `verify_r4.py`), verifying byte-identical `results_ml5b.json` and stdout, zero stderr/warnings, and saving `r4.json`.
+3. Clean up ALL temporary scratch/tuning files (`bench.py`, `check.py`, `fast.cpp`, `fast.py`, `fast.so`, `measure.py`, `peak`, `peak.cpp`, `speed.py`, `speed2.py`, `test_all.py`, `test_forward.py`, `trial.py`, any compiled `.so` or `__pycache__`, empty stderr files), leaving ONLY clean reproducible deliverables (`PROTOCOL.md`, `run_strike_ml5b.py`, `kernels.cpp` if used, `verify_r4.py`, `results_ml5b.json`, `r4.json`, `FINDINGS.md`).
+4. Write concise `FINDINGS.md` (`<= 30L`) with exact `PASS`/`PARTIAL`/`FALSIFIED` verdicts for `KG-ML5B-1` and `KG-ML5B-2`, exact Dory Mamba-2+MLP+Attention+Embed/LM-Head invariance errors (FP64 & BF16), exact multi-layer sequential forward-pass table (W3 & W4), Inkling-2-Mini residual-gauge check & `2304` `KH + QC-5` result, full-model CPU conversion time estimate, SHA-256 hashes, `SOP-25` diagnosis, and concrete go/no-go for packaging `Moissanite-Labs/quant` PR + Stage-2 full-model Dory W4 GPU PPL test!

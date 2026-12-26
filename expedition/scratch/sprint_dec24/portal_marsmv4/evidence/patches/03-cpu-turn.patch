@@ -1,0 +1,70 @@
+--- a/src/marsv4_cpu.cpp
++++ b/src/marsv4_cpu.cpp
+@@ -168,7 +168,7 @@
+ 
+     if (cmd == "eval") {
+         const bool blk = !(turn_str == "W" || turn_str == "w" || turn_str == "white" || turn_str == "O");
+-        Othello8State s = board_str.empty() ? Othello8State::Initial() : ParseBoard64(board_str, blk);
++        Othello8State s = ParseBoard64OrInitial(board_str, blk);
+         float mar = 0.0f, logits[65]{};
+         CpuV4Model::DumpTap tap{nullptr, nullptr, nullptr, nullptr, nullptr, &mar, logits};
+         const auto t0 = std::chrono::steady_clock::now();
+--- a/src/marsv4.cu
++++ b/src/marsv4.cu
+@@ -7112,7 +7112,7 @@
+         marsv4::cpu::CpuV4Model cm;
+         cm.Load(ckpt);
+         const bool blk = !(turn_str == "W" || turn_str == "w" || turn_str == "white" || turn_str == "O");
+-        Othello8State s = board_str.empty() ? Othello8State::Initial() : ParseBoard64(board_str, blk);
++        Othello8State s = ParseBoard64OrInitial(board_str, blk);
+         float mar = 0.0f, logits[65]{};
+         marsv4::cpu::CpuV4Model::DumpTap tap{nullptr, nullptr, nullptr, nullptr, nullptr, &mar, logits};
+         const auto t0 = std::chrono::steady_clock::now();
+@@ -7260,7 +7260,7 @@
+ 
+     if (mode == "eval") {
+         const bool blk = !(turn_str == "W" || turn_str == "w" || turn_str == "white" || turn_str == "O");
+-        Othello8State s = board_str.empty() ? Othello8State::Initial() : ParseBoard64(board_str, blk);
++        Othello8State s = ParseBoard64OrInitial(board_str, blk);
+         // Warmup CUDA Graph once so reported timing reflects live search speed
+         (void)eng.Search(s, 32, 0.0, false);
+         eng.ClearCache();
+--- a/mac/marsv4_metal.mm
++++ b/mac/marsv4_metal.mm
+@@ -1692,7 +1692,7 @@
+         marsv4::cpu::CpuV4Model cm;
+         cm.Load(ckpt);
+         const bool blk = !(turn_str == "W" || turn_str == "w" || turn_str == "white" || turn_str == "O");
+-        Othello8State s = board_str.empty() ? Othello8State::Initial() : ParseBoard64(board_str, blk);
++        Othello8State s = ParseBoard64OrInitial(board_str, blk);
+         float mar = 0.0f, logits[65]{};
+         marsv4::cpu::CpuV4Model::DumpTap tap{nullptr, nullptr, nullptr, nullptr, nullptr, &mar, logits};
+         const auto t0 = std::chrono::steady_clock::now();
+@@ -1936,7 +1936,7 @@
+ 
+     if (mode == "eval") {
+         const bool blk = !(turn_str == "W" || turn_str == "w" || turn_str == "white" || turn_str == "O");
+-        Othello8State s = board_str.empty() ? Othello8State::Initial() : ParseBoard64(board_str, blk);
++        Othello8State s = ParseBoard64OrInitial(board_str, blk);
+         (void)eng.Search(s, 32, 0.0, false);
+         eng.ClearCache();
+         auto r = eng.Search(s, max_sims, max_sims > 0 ? 0.0 : time_ms, false, use_lcb);
+--- a/src/othello8.h
++++ b/src/othello8.h
+@@ -222,6 +222,16 @@
+     st.my  = black_to_move ? blk : wht;
+     st.opp = black_to_move ? wht : blk;
+     return st;
++}
++
++static inline Othello8State ParseBoard64OrInitial(const std::string& raw, bool black_to_move) {
++    if (!raw.empty()) return ParseBoard64(raw, black_to_move);
++    Othello8State state = Othello8State::Initial();
++    if (!black_to_move) {
++        std::swap(state.my, state.opp);
++        state.black_to_move = false;
++    }
++    return state;
+ }
+ 
+ static inline std::string FormatBoard64(const Othello8State& s) {

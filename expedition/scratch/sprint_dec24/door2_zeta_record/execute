@@ -1,0 +1,11 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")"
+echo "/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)" >live/cgroup
+dir=$(cat live/cgroup)
+trap 'for f in memory.peak memory.max memory.swap.peak memory.events; do echo "$f"; cat "$dir/$f"; done >live/memory.log' EXIT
+test "$(cat "$dir/memory.max")" -lt 4294967296
+./run "$@"
+for mode in '-I -B' '-I -O -B' '-I -B -W error'; do
+  python3 $mode validate.py
+done

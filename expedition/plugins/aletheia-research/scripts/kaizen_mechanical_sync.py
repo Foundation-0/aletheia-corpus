@@ -77,6 +77,7 @@ REPOS = (
     ("quant", ("quant", "expedition/publish/quant", "siliquant"), "Moissanite-Labs", "quant"),
     ("siliconcordat", ("siliconcordat", "expedition/publish/siliconcordat", "expedition/symbiosis/repos/ml-siliconcordat"),
      "Moissanite-Labs", "siliconcordat"),
+    ("definition", ("definition", "expedition/publish/definition", "expedition/repos/definition"), "Foundation-0", "definition"),
     ("f0", ("f0", "expedition/publish/f0", "expedition/repos/f0"), "Foundation-0", "f0"),
     ("quotient-lp-bounds", ("quotient-lp-bounds", "expedition/repos/quotient-lp-bounds"), "Foundation-0", "quotient-lp-bounds"),
     ("ramanujan", ("ramanujan", "expedition/repos/ramanujan", "expedition/publish/ramanujan"), "Foundation-0", "ramanujan"),
@@ -93,6 +94,7 @@ SELF_ARTIFACTS = (
     "cartography/kaizen_watermark.json",
     "cartography/kaizen_delta_manifest.json",
     "cartography/EPISTEMIC_WEB_INDEX.json",
+    "cartography/EPISTEMIC_WEB_INDEX.md",
     "cartography/epistemic_rag.sqlite",
 )
 # Dependency/build trees: never research output, and millions of files under scratch/.
@@ -102,6 +104,8 @@ PRUNE_DIRS = frozenset(
 DELTA_EXCLUDED_DIRS = frozenset(("raw", "checkout"))
 # Listed ahead of logs/data when the manifest has to be cut to MAX_MANIFEST_FILES.
 PRIORITY_EXTS = (".md", ".tex", ".lean", ".py")
+NOISE_DIRS = frozenset(("generated", "obj", "__pycache__", ".lake", ".build", "node_modules"))
+NOISE_EXTS = frozenset((".log", ".o", ".a", ".so", ".bin", ".elf", ".pt", ".pth", ".safetensors", ".gguf"))
 WEBIDX_INPUTS = (
     "cartography/frontier_portals.md",
     "cartography/EXPERIMENTATION_QUEUE.md",
@@ -421,7 +425,28 @@ def describe_files(exp: Path, found: list[tuple[float, int, str]]) -> tuple[list
     return rows, top
 
 
-def collect_checkouts(exp: Path, checkouts: list[Path], no_net: bool = False) -> list[dict[str, Any]]:
+def _noise_file(exp: Path, row: tuple[float, int, str]) -> bool:
+    _, size, rel = row
+    path = Path(rel)
+    if NOISE_DIRS.intersection(path.parts) or path.suffix.lower() in NOISE_EXTS:
+        return True
+    if not path.suffix and size > 1024 * 1024:
+        try:
+            with (exp / path).open("rb") as handle:
+                return handle.read(4) == b"\x7fELF"
+        except OSError:
+            pass
+    return False
+
+
+def _repo_path(repo: Path, projects_dir: Path) -> str:
+    try:
+        return repo.relative_to(projects_dir).as_posix()
+    except ValueError:
+        return str(repo)
+
+
+def collect_checkouts(exp: Path, checkouts: list[Path], no_net: bool = False, projects_dir: Path | None = None) -> list[dict[str, Any]]:
     """Count HEAD commits outside tracked remotes and locally available origin history."""
     env = _git_env()
     env["GIT_TERMINAL_PROMPT"] = "0"
@@ -443,7 +468,7 @@ def collect_checkouts(exp: Path, checkouts: list[Path], no_net: bool = False) ->
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         counts = list(pool.map(ahead, checkouts))
-    rows = [{"path": repo.relative_to(exp).as_posix(), "unpushed": n} for repo, n in zip(checkouts, counts) if n]
+    rows = [{"path": _repo_path(repo, projects_dir or exp.parent), "unpushed": n} for repo, n in zip(checkouts, counts) if n]
     return sorted(rows, key=lambda row: (-row["unpushed"], row["path"]))
 
 
@@ -655,8 +680,9 @@ def build_manifest(
         f_dirty = pool.submit(collect_dirty, projects_dir)
         f_commits = pool.submit(collect_commits, projects_dir, since_epoch)
         found, checkouts, scan_truncated = scan_delta(exp, since_epoch)
-        files, by_dir = describe_files(exp, found)
-        unpushed_checkouts = collect_checkouts(exp, checkouts, no_net=no_net)
+        filtered = [row for row in found if not _noise_file(exp, row)]
+        files, by_dir = describe_files(exp, filtered)
+        unpushed_checkouts = collect_checkouts(exp, checkouts, no_net=no_net, projects_dir=projects_dir)
         board_msgs, board_total, head_seq = collect_board(brain_dir, last_board_seq)
         inbox, inbox_total = collect_inbox(exp, since_epoch)
         commits, unpushed, commits_total = f_commits.result()
@@ -669,6 +695,8 @@ def build_manifest(
         "since_source": since_source,
         "counts": {
             "new_files": len(found),
+            "new_files_raw_count": len(found),
+            "new_files_filtered_noise": len(found) - len(filtered),
             "new_commits": commits_total,
             "inbox_new": inbox_total,
             "board_messages": board_total,
@@ -678,7 +706,7 @@ def build_manifest(
         },
         "new_files": files,
         "new_files_by_dir": by_dir,
-        "new_files_truncated": scan_truncated or len(found) > len(files),
+        "new_files_truncated": scan_truncated or len(filtered) > len(files),
         "new_commits": commits,
         "head_unpushed": {label: row["head"] if row else None for label, row in unpushed.items()},
         "local_branch_unpushed": {label: sum(row["branches"].values()) if row else None for label, row in unpushed.items()},
@@ -686,6 +714,8 @@ def build_manifest(
         "unpushed_branches": {label: row["branches"] for label, row in unpushed.items() if row and row["branches"]},
         "unpushed_checkouts": unpushed_checkouts,
         "dirty_files": dirty,
+        "dirty_repos": {_repo_path(repo, projects_dir): dirty[label] for label, rels, _owner, _gh in REPOS
+                        if (repo := _checkout(projects_dir, rels)) is not None and dirty[label]},
         "open_prs": prs[0] if prs is not None else None,
         "prs_updated": prs[1] if prs is not None else None,
         "inbox_new": inbox,
@@ -925,15 +955,15 @@ def render_receipt(ns: argparse.Namespace, utc: str, manifest: dict[str, Any], m
         return sum(n or 0 for n in manifest[key].values())
 
     checkouts = manifest["unpushed_checkouts"]
-    dirty = sorted(((n, label) for label, n in manifest["dirty_files"].items() if n), key=lambda row: (-row[0], row[1]))
+    dirty = sorted(((n, path) for path, n in manifest["dirty_repos"].items() if n), key=lambda row: (-row[0], row[1]))
     lines = [
         f"[kaizen-mechanical-sync] utc={utc} dry_run={flag(ns.dry_run)} skip_corpus={flag(ns.skip_corpus)} push={flag(ns.push)} "
         f"full_verify={flag(ns.full_verify)} net={flag(not ns.no_net)}",
-        f"delta: new_files={counts['new_files']} new_commits={counts['new_commits']} inbox_new={counts['inbox_new']} "
+        f"delta: new_files={counts['new_files']} raw={counts['new_files_raw_count']} noise={counts['new_files_filtered_noise']} new_commits={counts['new_commits']} inbox_new={counts['inbox_new']} "
         f"board_msgs={counts['board_messages']} since_ts={manifest['since_ts']} src={manifest['since_source']}",
         f"github: prs_updated={shown(counts['prs_updated'])} open_prs={shown(counts['open_prs'])} head_unpushed={total('head_unpushed')} "
         f"local_branch_unpushed={total('local_branch_unpushed')}(gone={total('local_branch_unpushed_gone')}) "
-        f"unpushed_checkouts={len(checkouts)}({sum(row['unpushed'] for row in checkouts)} commits)",
+        f"unpushed_checkouts={len(checkouts)}({sum(row['unpushed'] for row in checkouts)} commits) " + " ".join(f"{row['path']}={row['unpushed']}" for row in checkouts),
         f"dirty: files={counts['dirty_files']} repos={len(dirty)} " + " ".join(f"{label}={n}" for n, label in dirty),
         f"manifest: {manifest_state} files_listed={len(manifest['new_files'])}/{counts['new_files']}",
         f"checks: epistemic={checks['epistemic']} crystal={checks['crystal']} diagnose={checks['diagnose']} autopeel={checks['autopeel']}",
@@ -947,7 +977,8 @@ def render_receipt(ns: argparse.Namespace, utc: str, manifest: dict[str, Any], m
     lines.append(f"watermark: {watermark_state}")
     lines.append(savant_status)
     lines.append(f"runtime: {runtime}")
-    return "\n".join(line[:COLS] for line in lines[:MAX_LINES])
+    # Repository paths must remain complete even when there are many checkouts.
+    return "\n".join(line if line.startswith(("github:", "dirty:")) else line[:COLS] for line in lines[:MAX_LINES])
 
 
 # ----------------------------------------------------------------- self-test ---
@@ -1112,6 +1143,7 @@ def sync(ns: argparse.Namespace) -> int:
     delta_t = time.monotonic() - started
     print(
         f"[kaizen-mechanical-sync] skip_corpus={'T' if ns.skip_corpus else 'F'} delta files={manifest['counts']['new_files']} "
+        f"raw={manifest['counts']['new_files_raw_count']} noise={manifest['counts']['new_files_filtered_noise']} "
         f"files_listed={len(manifest['new_files'])} unpushed_checkouts={len(manifest['unpushed_checkouts'])} "
         f"manifest={manifest_state}",
         flush=True,
@@ -1135,6 +1167,11 @@ def sync(ns: argparse.Namespace) -> int:
             dirty_now = _dirty_count(corpus_dir)
             if dirty_now is not None and manifest["dirty_files"].get("aletheia-corpus") != dirty_now:
                 manifest["dirty_files"]["aletheia-corpus"] = dirty_now
+                corpus_key = _repo_path(corpus_dir, projects_dir)
+                if dirty_now:
+                    manifest["dirty_repos"][corpus_key] = dirty_now
+                else:
+                    manifest["dirty_repos"].pop(corpus_key, None)
                 manifest["counts"]["dirty_files"] = sum(n or 0 for n in manifest["dirty_files"].values())
                 manifest_state, copied_ok = _write_manifest(exp, ns, manifest)
                 ok = ok and copied_ok
@@ -1147,6 +1184,21 @@ def sync(ns: argparse.Namespace) -> int:
             ok = False
     elif not ns.dry_run and corpus is None and corpus_sha and not isinstance(wm.get("last_corpus_sha"), str):
         ok = pin_watermark(exp, {"last_corpus_sha": corpus_sha}) and ok  # first run: seed the field from disk
+
+    # Checks and corpus compilation may modify files already listed in the delta.
+    # Refresh their metadata and hashes after all sync-owned writes have finished.
+    if not ns.dry_run:
+        for row in manifest["new_files"]:
+            path = exp / row["path"]
+            try:
+                st = path.stat()
+                row["bytes"] = st.st_size
+                row["mtime_utc"] = _dt.datetime.fromtimestamp(st.st_mtime, _dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                row["sha10"] = _sha_file(path)[:10]
+            except OSError:
+                row["sha10"] = "n/a"
+        manifest_state, copied_ok = _write_manifest(exp, ns, manifest)
+        ok = ok and copied_ok and not manifest_state.startswith("WRITE_FAILED")
 
     runtime = (
         f"{time.monotonic() - started:.1f}s (delta={delta_t:.1f}s ep={check_times['ep']:.1f}s cr={check_times['cr']:.1f}s dx={check_times['dx']:.1f}s "

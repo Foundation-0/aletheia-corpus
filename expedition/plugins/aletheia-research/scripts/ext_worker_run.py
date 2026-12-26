@@ -508,6 +508,63 @@ def _same_claude_model(a: str, b: str) -> bool:
     )
 
 
+def _wait_claude_with_fallback_abort(proc: subprocess.Popen[Any], log_fd: int,
+                                     requested_model: str, timeout: float) -> tuple[int, bool]:
+    """Poll complete log lines while the worker runs, without buffering its stdout in a pipe."""
+    target = _norm_claude_model(requested_model)
+    alias = not target.startswith("claude-")
+    deadline = time.monotonic() + timeout
+    skipping = False
+    exited_rc: int | None = None
+    # Reopen the same inode with an independent offset; never follow a replaced log path.
+    with open(f"/proc/self/fd/{log_fd}", "rb") as stream:
+        while True:
+            while True:
+                pos = stream.tell()
+                raw = stream.readline(MAX_STREAM_LINE)
+                if not raw:
+                    break
+                if not raw.endswith(b"\n") and len(raw) < MAX_STREAM_LINE and exited_rc is None:
+                    stream.seek(pos)  # The writer has not finished this line yet.
+                    break
+                if skipping:
+                    skipping = not raw.endswith(b"\n")
+                    continue
+                if not raw.endswith(b"\n") and len(raw) == MAX_STREAM_LINE:
+                    skipping = True
+                    continue
+                try:
+                    obj = json.loads(raw.decode("utf-8", "replace"))
+                except (ValueError, RecursionError):
+                    continue
+                if not isinstance(obj, dict):
+                    continue
+                if obj.get("subtype") == "model_refusal_fallback":
+                    return 4, True
+                if alias and obj.get("type") == "system" and obj.get("subtype") == "init":
+                    model = obj.get("model")
+                    if isinstance(model, str) and model.strip():
+                        target, alias = _norm_claude_model(model), False
+                message = obj.get("message")
+                served = message.get("model") if isinstance(message, dict) else None
+                if obj.get("type") != "assistant" or not isinstance(served, str) or not served.strip():
+                    continue
+                model = _norm_claude_model(served)
+                if model == CLAUDE_SYNTHETIC_MODEL or (model.startswith(CLAUDE_AUX_PREFIX) and "haiku" not in target):
+                    continue
+                if not _same_claude_model(model, target):
+                    return 4, True
+            if exited_rc is not None:
+                return exited_rc, False
+            exited_rc = proc.poll()
+            if exited_rc is not None:
+                continue  # Drain anything written between the previous EOF and exit.
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(proc.args, timeout)
+            time.sleep(min(0.5, remaining))
+
+
 def audit_claude_stream_models(log_path: Path, requested_model: str) -> dict[str, Any]:
     """Compare every `message.model` in a Claude stream-json log with the requested model.
 
@@ -967,6 +1024,7 @@ def main(argv: list[str] | None = None) -> int:
     gate = hrg._SignalGate((signal.SIGTERM, signal.SIGINT, signal.SIGHUP))
     rc: int
     cleanup_grace = 2.0
+    aborted_fallback = False
     try:
         try:
             os.makedirs(os.path.dirname(log_path) or ".", exist_ok=True)
@@ -985,7 +1043,10 @@ def main(argv: list[str] | None = None) -> int:
             return 127
         gate.arm()
         try:
-            rc = proc.wait(timeout=ns.timeout + 60)
+            if ns.cli == "claude" and ns.fail_on_fallback:
+                rc, aborted_fallback = _wait_claude_with_fallback_abort(proc, log_fd, effective_model, ns.timeout + 60)
+            else:
+                rc = proc.wait(timeout=ns.timeout + 60)
         except subprocess.TimeoutExpired:
             cleanup_grace = 5.0
             rc = 124
@@ -1009,6 +1070,8 @@ def main(argv: list[str] | None = None) -> int:
         f"[ext_worker_run] cli={ns.cli} rc={rc} elapsed={elapsed:.1f}s log={_short(log_path)} ({log_size} B)",
         pool_summary(cap, snapshot),
     ]
+    if aborted_fallback:
+        header.insert(1, "[ext_worker_run] fallback: ABORTED_MID_STREAM rc=4")
     homing = homing_summary(log_path)
     if homing:
         header.append(homing)

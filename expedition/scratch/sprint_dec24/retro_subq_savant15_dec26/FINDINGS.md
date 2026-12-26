@@ -1,0 +1,25 @@
+# SUBQ_SAVANT15 Dec 26 Sweep Receipt (2026-12-25T17:45:00Z -> 2026-12-26T06:15:00Z)
+- **Model/route:** opencode-go/subq-savant-1.5 (4M sweep); CPU-only, read-only, zero GPU/Lean/push, strict H4.
+- **Counts:** 21 cross-pillar collisions (CX26-01..21); 42 lost/unshipped/stalled items (LV26-01..42); 26 portal endpoints (25 FULLY_EXTRACTED, 1 PARTIALLY_EXTRACTED: Portal 813 Cale); 3 ML-7 designs (+1 bonus); 8 top strikes.
+- **T0 sources:** 1,743 post-cutoff transcript entries (17 PI inputs, 9 checkpoints); 19 PI_INBOX entries (LPI-347..365); all 21 named research dirs + in-flight math0_baez_pmp1_lean; ledgers/crystal/AUDIT_LOG.
+## Top 5 cross-pillar bare-operator collisions
+1. **CX26-01 Diagonal-gate centralizer:** for diagonal D^(m), R D^(m) R^T=D^(m) iff R in prod_c O(|E_c|); ||off(RDR^T)||_F^2 = sum_j d_j^2 - sum_i (sum_j R_ij^2 d_j)^2 = sum_i Var_{P_i}(d). Dory 3072/3072 distinct gates (off 0.9520, err 0.3742), Inkling 2304 filters, Gemma z=288/1,178,880=0.0244%; Cale static masks/GroupMamba share the diagonal class. (lpi357_ml_stage1/ML5B_WHY_PEEL_AND_ML6_DESIGN.md:5-7)
+2. **CX26-02 Input 71.05% SSE x Cale slicing x Parseval:** E||Ex||^2=||EP_parallel||_F^2+||EP_perp||_F^2, 1-r/d=143/144=99.3056% (meas 99.4143/99.4132%); Cale S_pull=sqrt(sum (a*w*inv_rms)^2 d^T G_pull d), G_pull=G_place+G_router+G_sh+exit_scale G_exit. (ML4_ML5_WHY_PEEL.md:18-19; strike_ml6_factored_gauge/FINDINGS.md:2,4; scoring.py:1-9,122-132)
+3. **CX26-03 Post-rounding [I,Q]!=0:** pre-pack BA=0 -> INT8 50/127=0.3937>0.15 (2.625x cap); ML-4B/ML-2A hinge 8.11e-16->0.03634 (W3)/0.01558 (W4) + 143x P_perp leak; FTLC _Float16/1 ULP break. (portals_1225/PORTALS_1_TO_6_UNIFIED_WHY_PEEL.md:75-79,107; ML4_ML5_WHY_PEEL.md:21)
+4. **CX26-05 Fiber-Unidentifiability:** S(x)=S(x') => inf_g sup_x |g(Sx)-F(x)| >= (1/2)|F(x)-F(x')| (one-sided lower bound = full diameter; squared floor = E[Var(F|S)]); linear rank r=rank([L;T])-rank(L). (fiber_unidentifiability/FIBER_UNIDENTIFIABILITY_WHY_PEEL.md:38-72,169-191)
+5. **CX26-06 Three-term ridge:** R(a)=(A a^2+2 C a+B)/(1+a)^2, a*=(B-C)/(A-C): sleep paper §3 = Stage 2B E1 = SiliQuant E1; t=a/(1+a) gives R=B-2(B-C)t+Dt^2; LPI-360 r=(1-c)/c gives L=A+B+A/r+Br. (SOP27_WHY_PEEL_PAST_VALUE_CLOSURE.md:38; SOP27_WHY_PEEL_SILIQUANT_E1.md:21-38)
+## Top 5 lost / unshipped / stalled items
+1. **LV26-01** sleep_paper 9 files stranded on Moissanite-Labs/quant#217 (OPEN at 5676e776); 8/8 SHA, 12/12 selftests x3, not in origin/main. (past_value_closure/PAST_VALUE_CLOSURE_RECEIPT.md:4)
+2. **LV26-02** mk1 1 3 marked detector score 4061265542324/4157771773255 (97.678895%) beats novarax by 46035371718174944007/24997097886412045884638515 but not Lean-proved/submitted; only UNLOCK_FRONTIER LV-21. (SOP27_WHY_PEEL_PAST_VALUE_CLOSURE.md:23)
+3. **LV26-24** LPI-365 Cale portal not sealed in PI_IDEAS_LEDGER/EXPERIMENTATION_QUEUE/CONVERGENCE_WEAVES (no CONV-813)/AUDIT_LOG/UNLOCK_FRONTIER; only PI_INBOX + frontier_portals.md:6798-6812; 5 SOP-23 bugs B1-B5 unsent; Gemma-4 PLE eps 64x discovery unbraided (author_readmes/axiya-model-fixes_README.md:17-31).
+4. **LV26-06/07** ML-6 stale RUNNING in PI_IDEAS_LEDGER.md:4793, EXPERIMENTATION_QUEUE.md:470, coordinator_crystal.md:230,243 vs actual HOLD/KG-ML6A/B FALSIFIED (AUDIT_LOG.md:11183); 71.05% input-SSE finding has no ML-7 row.
+5. **LV26-09/10** E1 Stein shrinkage PARTIAL/HOLD (0/6 scalar, 2/6 spectral; 38.25e-6 vs 15.08e-6 budget) and CrystalSpinor B1 recall NO-GO + Q1.15 missing STE. (PEEL_E1_RECEIPT.md:3-9; PEEL_B1_RECEIPT.md:12,14)
+## Top 3 ML-7 GPU designs (RTX 3080 8 GiB, $0, strict H4)
+1. **ML-7A Input-side layer-local factored gauge:** y=(W R^T)(R x), R=B F_KH (H_1024 x O_3 Dory; H_256 x O_9 Inkling; H_512 x O_3 Gemma), B_l block-diag O(64); never crosses diagonal gate D_l; targets 71.05% input SSE. Gates: <=1e-12 FP64, BF16 peak <=0.003, >=10% pooled W4 MSE vs KH and >=5% token/t4 L2 in >=4/5 seeds, overhead <=1.5%.
+2. **ML-7B Trace-activated input-slice carving:** pullback score S_{l,e,c}=sqrt(sum (a*w*inv_rms)^2 d^T G_pull d) with G_pull normalized tr=D; select k%=12.5/6.25/3.125. Gates: >=10x count share of input SSE, >=20% held-out NLL/KL over best random/magnitude/frequency null (Holm p<0.01, 5/5 seeds), Jaccard >=0.6.
+3. **ML-7C Router-subspace-exact + post-pack-certified quantization:** preserve top-r=16 router subspace, quantize P_perp; exact integer certificate (s_A s_B)^2 tr((q_A q_A^T)(q_B^T q_B)) <= tau^2; replay kernels#46 (1.914 ms NVFP4 / 3.788 ms MXFP8, err 6.10e-5). Gates: perpendicular fraction 143/144 +-1%, >=10% router KL/flip gain, reject 50/127 witness.
+- **Bonus ML-7D:** cached Gemma-4 PLE per_layer_model_projection.weight RMS 0.000384 vs 0.02476 (eps=1e-6 -> 0.24x/0.64x; x64/x53.65 restores 14/96->54/96); concept-only from license-null repo.
+## Deliverable SHA-256
+- SUBQ_SAVANT15_DEC26_CONVERGENCE_SWEEP.md: `95998c280b5ada26e082cc4c28caed9c56deead8e41d6b1ec7b4e24ec6f06d23`
+- CONVERGENCE_INVENTORY_DEC26.json: `b17274f5bcc980b4712b1e8a47a70d2557853aee93da28e87c6fd3ca21808825`
+- FINDINGS.md: self-hash excluded (digest recorded in SHA256SUMS alongside all three files).

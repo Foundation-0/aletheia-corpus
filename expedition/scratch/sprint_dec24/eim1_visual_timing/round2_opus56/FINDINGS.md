@@ -1,0 +1,25 @@
+# Round 2 findings (Opus 5.6): 56/56 checks, 3 R4 modes byte-identical
+- **Machine (stated in the artifact text):** in-order, multi-issue asynchronous copy of 4 tiles; one-tile single-ported buffers; unit latency; unlimited ports. Ask = issue, Wait = advance one beat.
+- **Critical buffer count B_c = 1 + b/a** (a, b = read, write latency). T_first = max(N a + b, ceil(N/B)(a+b) + ((N-1) mod B) a); T_story = ceil(N/B)(a+b), optimal for any order.
+- First order gains nothing from more buffers iff N <= B or B >= B_c. Reordering at B strictly wins iff (N-1) mod B != 0 or (N > B and B > B_c). For a=b, B=2 the gain is 1 beat (N even) or 0 (N odd).
+- **Ports can reverse it:** with 1 read + 1 write port every order needs N+1; the first program attains it, the reordered one takes 2N-2ceil(N/B)+1+[N mod B=1] (N=16, B=4: 17 vs 25).
+- P shared ports: optimum max(2ceil(N/B), ceil(2N/P)). Unrolling past the ports: same T, H = N(B/P-1).
+- One issue per cycle, latency L: B = L reaches the bound 2N-1+L (N=64, L=8: 135 vs 583 cycles in first order).
+- **H and A/pi:** S_in+S_out = W1-N, S_out-S_in = H+N, A/pi = T/8 + (5/32)W1 + (25/512)W2, W1 = int rho, W2 = int rho^2 (rho = transfers left). Buffer-beats used = H+2N; B*T >= 2N.
+- 2222 is RR WW RR WW (H=0) or RR RR WW WW (H=4). Same rhythm on 4 buffers costs >= 4 more H on all 34. The R/W trace fixes H.
+- FALSIFIED: A/pi as buffer energy (corr with H about -.15 at fixed T); A/pi as a fingerprint (non-reversal clashes from 9 transfers, 113112 = 121131).
+- **Duality:** #blocked Ask - #blocked Wait = #bubbles over the choice tree (dial: 224-224 = 0). On one run, blocked Wait - blocked Ask = waits taken too early; 0 only for the greedy play.
+- **Dial-Marionettes:** I_i = max(I_{i-1}+a, O_{i-B}+b, O_{i-1}), O_i = max(I_i+a, O_{i-1}+b). Marionettes drops the last two terms of I_i. With a serial write port, in-order issue on any B >= 2 = free issue on exactly 2 buffers.
+- Obstruction: reordered dial plays (T = 4, 2) fit no serial-station shop (T >= 5).
+- Marionettes promise scene, all 63 cost sets: stations A,B,C shift (d-1)+, d, (d-2)+. End delay is elastic (d-4)+, rigid (d-1)+.
+- **499 lights:** on 761/761 play pages, flat dwell = h_i and time = clock; lit lights = live tiles.
+- **Image 08:** trace R RW RW RW W; each fetch lane glows for exactly 2 bands (H=0). FALSIFIED: half-rate or double-pumped writeback.
+- **Image 10:** the 8:5 colour word has minimal service error 12/13 (13 of 1,287 frames); true of balanced words at any ratio. The golden angle itself is aesthetic: loses to round-robin (unit stride), XOR fold (powers of 2), equal phases (ripple), bit-reversal (unknown n).
+- **Register:** the 875 coincidences are collective; no voice pair or polling period passes .01. **Other images:** null, by inspection only.
+- Falsifiers: any (N,B,a,b) breaking T_first; a history tree breaking the bubble law; a play page whose dwell differs from h_i; a non-balanced 8:5 frame with range 12/13.
+- Takeaways: compute B_c first; unroll to P or L, no further; with 1R+1W keep simple order and 2 buffers; log transfer direction; split read/write queues before adding a third buffer.
+- Limits: model only, no hardware timed. The shared environment has no PIL or matplotlib, so the script decodes PNG itself.
+- SHA-256 script 635393ac2869f4805a160e3aacd9796ee4eeaa3d5ed5cb74734cf1d2eca78d47
+- SHA-256 report ce062edbe8ae927bf4b927864d90c8d67dda337140d275dc0d17e1e090d84e8a
+- SHA-256 schedules_159.csv fcb9319b4168e2cb562cbdca3e6f3c9386a1d4333c6a2a4bdeb92a2541f307d9
+- SHA-256 r4/run1-3.txt (identical) b26061576d1691d5ed10169495e7789b08fc76c6b065e81680306903e617a886

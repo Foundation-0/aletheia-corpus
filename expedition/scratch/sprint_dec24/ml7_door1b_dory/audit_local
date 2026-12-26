@@ -1,0 +1,85 @@
+import json, math, hashlib, itertools, ast, pathlib
+from tokenizers import Tokenizer
+P=pathlib.Path
+src=P("door1b_dory_close.py")
+def require(test, msg):
+    if not test:
+        raise ValueError(msg)
+def get_texts(p):
+    a=ast.parse(p.read_text())
+    d={k.targets[0].id:ast.literal_eval(k.value) for k in a.body if isinstance(k,ast.Assign) and getattr(k.targets[0],"id","") in ("TASKS","CAL","BLOCKS")}
+    return d
+def data_audit():
+    prev=P("../ml7_door1_closer/door1_ml7_closer.py")
+    old,new=map(get_texts,(prev,src))
+    tok=Tokenizer.from_file(str(next(P("~/.cache/huggingface/hub").expanduser().glob("models--nvidia--NVIDIA-Nemotron-Labs-Dory2.0-4B-BF16/snapshots/d6*/tokenizer.json"))))
+    def encode(s):
+        return tok.encode(s,add_special_tokens=False).ids
+    seen=set()
+    for d in [old,new]:
+        for s in d["CAL"]+d["BLOCKS"]+[q for q,_ in d["TASKS"]]:
+            row=encode(s)
+            spans=set(zip(*(row[i:] for i in range(8))))
+            if d is new:
+                require(not spans & seen,"8gram overlap")
+            seen.update(spans)
+    cal=[encode(s)[:128] for s in new["CAL"]]
+    ev=[[1]+encode(s) for s in new["BLOCKS"]]
+    return tok,new["TASKS"],cal,ev
+tok,tasks,cal,ev=data_audit()
+require([a for q,a in tasks]==[50-6*3,24//2-5,30-4-3*6,8*4-5-2,2*(2*3+1)+1,(34-7)//3,7*7-5,4*3+2,2,2*(1+2+3+4),6+9,2*(7-2)],"gold")
+print("split and task audit passed",sum(map(len,cal)),sum(len(x)-1 for x in ev))
+p=P("results_door1b_dory.json")
+if not p.exists():
+    exit()
+d=json.loads(p.read_text())
+require(d["source"]==hashlib.sha256(src.read_bytes()).hexdigest(),"source")
+for name,x in [("cal",cal),("eval",ev)]:
+    require(hashlib.sha256(json.dumps(x,separators=(",",":")).encode()).hexdigest()==d["dataset"][name+"_sha256"],"sha")
+for n,v in (d["arms"]|d["diagnostic"]).items():
+    if "gen" in v:
+        gs=v["gen"]["tasks"]
+        require(len(gs)==12 and sum(q["correct"] for q in gs)==v["gen"]["correct"],n)
+        for q,(_,gold) in zip(gs,tasks):
+            require(tok.decode(q["token_ids"],skip_special_tokens=False)==q["raw"],"decode "+n)
+            require(0<q["tokens"]<=1024 and not set(q["token_ids"])&{2,11},n)
+            require(q["correct"]==(q["eos"] in (2,11) and q["closed"] and q["final"] in [str(gold),"\\boxed{"+str(gold)+"}"]),n)
+    if "pooled" not in v:
+        continue
+    b=v["blocks"]
+    require([i["tokens"] for i in b]==[len(r)-1 for r in ev],"lengths")
+    for part,z in [("pooled",b),("prose",b[:6]),("stem",b[6:])]:
+        for metric in ("nll","kl","top1"):
+            val=sum(i[metric]*i["tokens"] for i in z)/sum(i["tokens"] for i in z)
+            require(math.isclose(val,v[part][metric],abs_tol=2e-9),"aggregation "+n+" "+metric)
+    a=v["allocation"]
+    expected=0 if n in ["BF16_REF","W4_RTN","D1B_CLIP_ONLY","NULL_ISO_CLIP"] else 35328
+    require(sum(a["by_family"].values())==sum(a["region"].values())==sum(a["per_layer"].values())==expected and a["bits"]==6144*expected,n)
+    require(a["region"]["loop"]==sum(x for k,x in a["per_layer"].items() if 14<=int(k[1:3])<38),n)
+    print(n,v["pooled"]["kl"],v.get("gen",{}).get("correct"),a["region"])
+if d.get("complete"):
+    arms=d["arms"]
+    require(len(arms)==14 and len(set(x["allocation"]["mask_sha256"] for k,x in arms.items() if k.startswith("NULL_RAND_")))==5,"arm count")
+    for n,tests in d["comparisons"].items():
+        for key,entry in tests.items():
+            diff=[(q[key]-r[key])*q["tokens"] for q,r in zip(arms[n]["blocks"],arms[d["chosen"]]["blocks"])]
+            obs=math.fsum(diff)
+            tail=sum(math.fsum(x*y for x,y in zip(diff,signs))>=obs for signs in itertools.product([-1,1],repeat=12))
+            require(tail/4096==entry["permutation"],"p-value")
+    print("permutations PASS")
+if d.get('complete'):
+    for candidate,tests in d['candidate_comparisons'].items():
+        for m in ('kl','nll'):
+            for name,v in tests.items():
+                deltas=[y[m]-x[m] for x,y in zip(arms[candidate]['blocks'],arms[name]['blocks'])]
+                n=sum(z!=0 for z in deltas)
+                w=sum(z>0 for z in deltas)
+                require(v[m]['sign']==sum(math.comb(n,k) for k in range(w,n+1))/2**n,'sign')
+            for names,tag in [(list(tests),'all8'),([k for k in tests if k.startswith("NULL_RAND")],'seeds5')]:
+                for test in ('sign','permutation'):
+                    vals=sorted((tests[name][m][test],name) for name in names)
+                    for i,(p,name) in enumerate(vals):
+                        require(tests[name][m][test+'_holm_'+tag]==min(1,max(q*(len(vals)-j) for j,(q,_) in enumerate(vals[:i+1]))),'Holm')
+    print("sign tests and Holm PASS")
+    print("eos",sum(t['eos'] in {2,11} for v in arms.values() for t in v['gen']['tasks']))
+    print("termination", {k:d.get(k) for k in ['allocated_exit','device_peak_MiB','peak_allocated','peak_reserved','idle_MiB','samples','seconds','gates']})

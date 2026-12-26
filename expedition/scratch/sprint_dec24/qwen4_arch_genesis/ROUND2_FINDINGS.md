@@ -1,0 +1,22 @@
+# LPI-370 · Round 2 Findings (ALL `B1–B12` + `N1–N4` + NaN/VRAM CLOSED): `FC-Net v1` & R4 Harness
+- **Verdict:** Froze 100%-learned **`FC-Net v1`** (ZERO hardcoded XOR / 8-byte exact-hash / ASCII delimiters) + closed ALL **12 blockers (`B1–B12`)**, ALL **4 re-audit guards (`N1–N4`)**, all-6-arm decode VRAM cap, and `max(prev, NaN)` guard in `stage1_genesis/`. CPU-only (`CUDA_VISIBLE_DEVICES=""`, `HF_HUB_OFFLINE=1`, strict `H4=0`, zero GPU/Lean, `0` bare `assert`s).
+- **Bilateral Red-Team & Portal Convergence:**
+  - *Accepted from Astra / `marsmv4`:* Zero tail flush; unpruned Qwen4 router `Z>=1/32, ||J||<=1/2` (`c*(Z)` scoped strictly to post-hoc carving); `R=16`-view batched frame compilation (`B=1` AI `9.09–12.06 F/B`); global Banach contraction `Lip<=0.75` (resolving `marsmv4`'s `1.375574979` Cayley antipode-gain obstruction).
+  - *Fixed in Astra's `Loom` + `coherence-llm` + `EIM-1`:* Deleted hardcoded 8-byte hash, XOR bits & ASCII delimiters; restored learned semantic archive (`CertifiedBlockArchive`, NoPE QK-norm + full-FP64 bounds/dot/softmax/sum); added column Householder `W_orth=H(u1)H(u2)` & fast `Householder-Delta` (`beta in (0,2)`); added EIM-1 slow-clock slack `min(b[i+B]-b[i]-L-1)` diagnostic.
+- **Verbatim `FC-Net v1` Primitive:** `S_t=(I-beta_t k_t k_t^T)e^{g_t}S_{t-1}+beta_t k_t v_t^T` (`beta_t=2*sigmoid in (0,2)`); `A_b=(1+0.1*tanh(s_b))*SiLU(X_b' U)V`; `Z^{j+1}=tanh(A_b+J_R Z^j H(u_1)H(u_2) diag(0.75*sigmoid(g)))`; `l_t=O^T SiLU([F; Z_b^4] f_t / sqrt(D))`.
+- **Final 3 Re-Audit Closures (`B7, N2` + NaN Guard):**
+  - `B7` Qwen4Mini GDN state matmuls corrected to exact `3*8*16^2 = 6,144` MACs/tok/layer (fixing `4,718,592` excess at `T=256`: `qw_exec=193,855,488`); FC fast attn `6,316,032` vs `3,158,016` + HD chunk `+1,572,864` (`fc_exec=857,473,024 > fc_alg=843,452,416 > fc1=841,486,336`) + observed release prefix sums.
+  - `N2` ALL `CertifiedBlockArchive.query` dots, bounds (FP64 Higham `4*gamma_d` + 2-ULP `nextafter(+inf)`), softmax, `v_max` norm & value sums run strictly in FP64 with `_NoTF32`, adding `sqrt(dv)*finfo(dt).tiny` subnormal/FTZ floor: passes `(4096,2^-12)` (`ub=4096.0002441407>=exact`), `(2^30,0)/(2^30,-16)` BF16 tie (`2.813e-08<=5.906e-03`), AND `V=2^-133` BF16 subnormal witness (**`4.521e-41<=1.176e-38`**)!
+  - `NaN Guard`: added `safe_max_finite` + explicit `sparse_all_finite` check forbidding `max(prev, NaN)` concealment (unit-tested fail-closed on simulated `NaN` in `KG_V1_5`).
+- **Exact Parameter Parity & `B=1` BF16 AI (`T=4,096` / `1M`):** `FC-Net v1` small `963,046` P (`+0.0106%` vs `962,944`): **`739.5 KB/B`, `AI = 9.088 F/B`** (sparse) / `5.814 F/B` (dense) vs `1.000` / `~1.04 F/B`; large `199.22M` P: **`12.061 F/B`** @ 4K / **`9.054 F/B`** @ 1M.
+- **3× Isolated R4 CPU Verification PASS (`-I -B`, `-I -O -B`, `-I -B -W error`):**
+  - Identical stdout across all 3 modes: **`SHA-256 = 2b5395b420cfa7ea7d392ab325a1525d19ddc0daee44437f9ec81146d2a7e385`**.
+  - All 6 gates + `B1–B12` + `N1–N4` + PTE (`ub=[2.00,3.00]`) + EIM-1 (`B2_L4=0`) PASS; `0.0` FP64 leak, `7.22e-16` stream, `3.89e-16` prefill, `3.98e-13` grad_diff, `qwen4_T80=4.44e-16`, `0` dead tensors (`31/33/95`), `jac_norm=0.375<0.75`, `KG-V1-6=True` across all 6 arms, `N4+All6VRAM+NaN_fail_closed=OK`.
+- **SHA-256 Checksums:**
+  - `FINAL_V1_ARCHITECTURE_SPEC.md`: `c19bd5b377dc1d98b4467ef68feded6449729eb502d82617acf77e9e0003d2a1`
+  - `FINAL_V1_PLAIN_ENGLISH.md`: `e84779594eab42e686e06573cfee944ee3c19af28cd7e7195ec082e701696d66`
+  - `stage1_genesis/architecture.py`: `5b0347fc07bda8e9bbb114ef8744da56bcd9078f3f376767be88496741a2c40b`
+  - `stage1_genesis/train_and_falsify_stage1.py`: `65c37ef84faf33dcfb5f18c6692bff997294a0447379bedb7b1228db6b2d2522`
+  - `stage1_genesis/run_stage1_gpu.sh`: `69a8d6e1885c8b1a4b722312013a906ceb620cc60cc4ec34e1b0859d0864814b`
+  - `stage1_genesis/cpu_selftest_receipt.json`: `e416e7a702c6d35bbb525ee679c7fa9e17568e81a0ccd8335441fff8bbe0c0e5`
+  - `ROUND2_FINDINGS.md`: recorded on board `[done]` post (self-hash excluded).

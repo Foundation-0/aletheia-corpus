@@ -1,0 +1,35 @@
+constexpr int Count=182;
+void register_0(Entry*);
+void register_1(Entry*);
+void register_2(Entry*);
+void register_3(Entry*);
+void register_4(Entry*);
+void register_5(Entry*);
+void register_6(Entry*);
+void register_7(Entry*);
+void register_8(Entry*);
+void register_9(Entry*);
+void register_10(Entry*);
+void register_11(Entry*);
+void register_12(Entry*);
+void register_13(Entry*);
+void register_14(Entry*);
+void register_15(Entry*);
+void register_all(Entry* table) {
+  register_0(table);
+  register_1(table);
+  register_2(table);
+  register_3(table);
+  register_4(table);
+  register_5(table);
+  register_6(table);
+  register_7(table);
+  register_8(table);
+  register_9(table);
+  register_10(table);
+  register_11(table);
+  register_12(table);
+  register_13(table);
+  register_14(table);
+  register_15(table);
+}

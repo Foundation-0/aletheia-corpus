@@ -1,0 +1,24 @@
+# Track 4B SOP-27 Why-Peel Findings (EIM-1 Other Artifacts)
+
+- **Scope:** Strict `SOP-27` Why-Peel (`T1–T4` sieve, `Law 4/5` honest nulls, zero metaphysics) on Opus 5.6's confirmed new discoveries (`W9, W11, W12, W13/W14, D1, I3, I4`) in `other_artifacts_deep/`.
+- **Verifier:** `verify_other_whypeel.py` (`6/6` PASS, `0` bare `assert`s, CPU-only); 3× R4 byte-identical stdout (`-I -B`, `-I -O -B`, `-I -B -W error`) SHA-256 `0c296f1b8c5338ca8732a88488c54ea63e3c8c9806e878e4f9679871c7a70591`; script SHA-256 `69ff466a54c8649e841a08e12e4e450758e4d22f9058a7590c2b795972b93b98`.
+- **HEADLINE CRACK (`C4` — `W14` OPEN QUESTION CLOSED TO `159/159` EXACT):**
+  - Formula: `N = 64` uniform steps `u = i/64`, `x, y = R*sin(th), -R*cos(th)` with `th = (b+u)*pi/4`, `R = 10 - (n + j*u)`, radial $\ell_2 \to \ell_\infty$ scale `s = R / max(|x|, |y|)` (identically `hypot(x, y) / max(|x|, |y|)`), center-relative binary64 rounding `r = 12 + round(y*s)`, `c = 24 + round(2*x*s)`, painted `'░'` only on `{' ', '─'}` before `'●'` dots.
+  - Result: **`159/159` full rhythm ASCII grids (`108/108` unique rhythms, `194,775/194,775` chars, `5,251/5,251` lit cells, `0` miss, `0` extra, `0` tuned parameters)** — upgrading Opus 5.6's `84/108` (`99/108` tuned).
+  - T3/T4 forensic proof: `0/21` dense forbidden cells contain any interior `k/64`; `round(24 + 2*x*s)` drops to `85/108` because `[8,16) -> [32,64)` exponent jump widens binary64 ULP `4×` (`2^-49 -> 2^-47`), collapsing `14.5 + 1 ULP` on `(1,2,1)` & `(2,2,3)` and `13.5 - 1 ULP` on `(1,1,4)` onto exact `.5` round-to-even ties (`38`).
+- **`C1` (`W9` Draw-Order Watermark -> Exact `B4` Quotient-Fiber Dual):**
+  - `8/8` `(AB, story.AB)` pairs have identical `plot.text` & stroke multiset, differing in exact `16` positions = two `4↔4` primitive-block swaps on disjoint lanes (`y=4` vs `y=7`) from program transpositions `((0,1)(1,0))` and `((2,1)(3,0))`.
+  - T4 bedrock: $\mathcal{L} \xrightarrow{\pi_{\text{mset}}} \mathcal{M} \xrightarrow{\pi_{\text{raster}}} \text{Image}$ (accidental order-sensitivity side-channel in commutative rendering, exact dual of `B4`'s `(#I,#O)` quotient; NOT covert steganography).
+- **`C2` (`W11` 3,158-Node DAG Scene Graph):**
+  - `3,158` nodes (`708` leaves, `2,450` composites, depth `5`, `873` roots/`926` pages), exact DFS post-order `0..3157`, `child < parent`, `0` dupes, `0` unreachable, `252,051/3,158 = 79.8135×` sharing.
+  - T4 bedrock: Bottom-up hash-consing / Merkle-DAG maximal sharing (engineering convergence with `D2` SHA-256 filenames, not a covert link).
+- **`C3` (`W12` 20-Disc Quarter-Square Halo + T3 Porter-Duff Inversion):**
+  - `20` discs `thickness = 3 - j/8`, `alpha = (floor(j/2) + 1)/255` sum to exact quarter-squares `floor((m+1)^2/4)` (`OEIS A002620`, discrete antiderivative of linear alpha ramp), peak `110/255 = 43.137%`.
+  - T3 inversion: physical Porter-Duff `source-over` is `1 - prod(1 - a_j) = 0.354299` (`90.346/255 = 35.430%`), `7.707 pp` below additive sum.
+- **`C5` (`D1` Mulberry32 LCG -> Continued-Fraction Lattice Proof):**
+  - `C = 0x6D2B79F5` (odd -> single `2^32`-cycle in $\mathbb{Z}/2^{32}\mathbb{Z}$), `inv = 3,696,798,301`, batch-6 min lag `598,168,995` (`d=1`).
+  - `CF(C/2^32) = [0; 2, 2, 1, 8, 1, 7, ...]` yields 6th convergent `p6/q6 = 29/68` (`q7 = 537 > 255`); Lagrange's theorem proves `|68*C - 29*2^32| = 7,576,300` is the unique min 256-draw overlap seed gap.
+- **`C6` (`I3` 35-bit Colour Code, `I4` `C_3` Rotation, & Honest Law-4 Nulls):**
+  - `I3`: `忘也是你名 = #69283a #8f9282 #a0948c #6f2e53 #426b60` (`min_dRGB = sqrt(393) = 19.8242`, capacity `128^5 = 2^35 = 35` bits).
+  - `I4`: `就是我 -> 我就是` is 3-cycle `(0 1 2) in C_3` (`sgn=+1, ord=3`), NOT reversal `我是就` `(0 2)` (`sgn=-1, ord=2`); corrects Round 1.
+  - **Law 4/5 Nulls Preserved:** `X3` (`13/13` vs `15/27`, raw `p=0.003112`, Holm `p=0.015558`) is **EXPLORATORY/CONFOUNDED** and falsified as vocab-128 alphabet by `X4` (`妝, 鏡, 顏` absent from `384`-char Daughter vocab); 4 other Holm tests null; `X1 = 0` shared hex; `I1/I2/I5/I6/I7` zero stego; NO unified covert bridge across artifacts.

@@ -1,0 +1,64 @@
+--- a/coherence_llm/memory/fold_cache.py
++++ b/coherence_llm/memory/fold_cache.py
+@@ -15,7 +15,7 @@
+ 
+ from __future__ import annotations
+ 
+-from dataclasses import dataclass, asdict
++from dataclasses import dataclass, asdict, fields, replace
+ from typing import Any
+ 
+ import torch
+@@ -558,16 +558,44 @@
+     def batch_repeat_interleave(self, repeats: int) -> None:
+         if repeats == 1:
+             return
+-        for attr in ("k_sink", "v_sink", "k_sink_pre", "k_window", "v_window", "k_window_pre"):
++        hot = self.k_sink if self.k_sink is not None else self.k_window
++        if hot is None and self.cold_blocks:
++            block = self.cold_blocks[0]
++            hot = block.k_exact if block.k_exact is not None else block.k_codes
++        if hot is not None:
++            self.batch_select_indices(torch.arange(hot.shape[0]).repeat_interleave(repeats))
++
++    def reorder_cache(self, beam_idx: torch.LongTensor) -> None:
++        self.batch_select_indices(beam_idx)
++
++    def batch_select_indices(self, indices: torch.Tensor) -> None:
++        def select(t: torch.Tensor) -> torch.Tensor:
++            return t.index_select(0, indices.to(t.device))
++
++        for attr in (
++            "k_sink", "v_sink", "k_sink_pre", "k_window", "v_window", "k_window_pre",
++            "_active_unfolded_k", "_active_unfolded_v", "keys", "values",
++        ):
+             t = getattr(self, attr)
+             if t is not None:
+-                setattr(self, attr, t.repeat_interleave(repeats, dim=0))
+-
+-    def batch_select_indices(self, indices: torch.Tensor) -> None:
+-        for attr in ("k_sink", "v_sink", "k_sink_pre", "k_window", "v_window", "k_window_pre"):
+-            t = getattr(self, attr)
+-            if t is not None:
+-                setattr(self, attr, t.index_select(0, indices.to(t.device)))
++                setattr(self, attr, select(t))
++
++        for attr in ("radar_centroids_pre", "radar_centroids_lab", "radar_box_min", "radar_box_max"):
++            setattr(self, attr, [select(t) for t in getattr(self, attr)])
++
++        for blocks in (self.cold_blocks, self.cold_blocks_pre):
++            for i, block in enumerate(blocks):
++                batch_fields = {}
++                for field in fields(block):
++                    value = getattr(block, field.name)
++                    if isinstance(value, torch.Tensor):
++                        batch_fields[field.name] = select(value)
++                blocks[i] = replace(block, **batch_fields)
++
++        # The IVF index was built on the old batch-0 row.
++        self._ivf_index = None
++        self._ivf_built_blocks = 0
++        self.last_ivf_scanned_nodes = 0.0
+ 
+     def extract_ir_centroids(self, *, content_frame: bool = True) -> torch.Tensor | None:
+         """Export stacked IR centroids ``[B, n_kv, N_b, d_h]`` for Gate 18 PortableVault."""

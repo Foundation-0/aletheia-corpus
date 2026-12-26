@@ -1,0 +1,12 @@
+# SOP-26 mechanical sync receipt — 2026-12-25
+- Generated Web index Markdown excluded with JSON/RAG; listed files' metadata and sha10 refreshed after sync writes, including manifest copy.
+- Added [REDACTED_SECRET:private_org_ref]; checkout: [REDACTED_SECRET:unix_home_path]/[REDACTED_SECRET:private_org_ref] (origin verified).
+- Devin fusion and swe-2-1 set exhausted, with Pro paywall notes; reactivate only after access is verified.
+- Sync self-test and isolated rebuild/hash/copy regression passed; dry-run under -W error passed.
+- Selector --help, selftest and fast_engineering sample passed; neither Devin model selected.
+- Health: HEALTHY (alerts=0, warns=1); strict agy plugin validation passed.
+- K-11 reads level 1–4 Portal/P headings in cartography/frontier_portals.md, sorts unique IDs, checks the last 10: P800–P809.
+- It extracts P/Portal single IDs and ascending ranges of at most 50 from cartography/CONVERGENCE_WEAVES.md and direct scratch/PORTALS_*CONVERGE*.md, scratch/SUBQ_4M_RETRO_WEAVE*.md (non-symlink files).
+- Sources cover P800, P808, P809; P801–P807 have no matching IDs/ranges and trigger WARN. If all covered, a global evidence-marker regex is also required.
+- Existing manifest uses sha10 prefixes and big/n/a sentinels; concurrent external writers cannot be frozen by this sync.
+- Backups: /tmp/sop26-backup-20261225/ (script, database, changelog; prior receipt if present).

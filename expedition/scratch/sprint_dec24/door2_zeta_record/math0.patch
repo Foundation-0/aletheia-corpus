@@ -1,0 +1,1760 @@
+diff --git c/projects/zeta-simple-or-double/full-basis/.gitignore i/projects/zeta-simple-or-double/full-basis/.gitignore
+new file mode 100644
+index 0000000..46773d2
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/.gitignore
+@@ -0,0 +1,8 @@
++/.build/
++/Solution.lean
++/Weights.lean
++/marked_search_table.json
++/sources/Common.lean
++/live/decoded/
++/live/*.log
++!/live/record.log
+diff --git c/projects/zeta-simple-or-double/full-basis/Certificate.lean i/projects/zeta-simple-or-double/full-basis/Certificate.lean
+new file mode 100644
+index 0000000..d7d4b4b
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/Certificate.lean
+@@ -0,0 +1,102 @@
++import Hat
++set_option maxHeartbeats 18000000
++set_option maxRecDepth 30000
++open MeasureTheory Filter Complex
++open scoped BigOperators Real ComplexOrder Matrix
++noncomputable section
++namespace Distinct67.FullBasis
++open MarkedMixed MarkedGram
++
++def dual (t : ℝ) : DualData := { sd2_dual t with K := 24, detSpec := basis15Spec }
++
++theorem wellFormed (t : ℝ) (ht : 0 ≤ t) : (dual t).WellFormed where
++  letters := (sd2_wf t ht).letters
++  detValid := basis15Spec_valid
++  DMat_half_unit := isUnit_iff_ne_zero.mpr (ne_of_gt G15_spec_real_posDef.det_pos)
++  vlen := (sd2_wf t ht).vlen
++  Flen := (sd2_wf t ht).Flen
++  Ushort := (sd2_wf t ht).Ushort
++  Vshort := (sd2_wf t ht).Vshort
++  xlen := (sd2_wf t ht).xlen
++  Z0psd := (sd2_wf t ht).Z0psd
++  Zupsd := (sd2_wf t ht).Zupsd
++  Hpsd := (sd2_wf t ht).Hpsd
++private theorem sumRange_cast (n : ℕ) (f : ℕ → ℚ) :
++    ((sumRange n f : ℚ) : ℝ) = ∑ k ∈ Finset.range n, ((f k : ℚ) : ℝ) := by
++  induction n with
++  | zero => simp [sumRange]
++  | succ n ih => simp [sumRange, Finset.sum_range_succ, ih]
++private theorem sumFin_cast {n : ℕ} (f : Fin n → ℚ) :
++    ((sumFin f : ℚ) : ℝ) = ∑ k : Fin n, ((f k : ℚ) : ℝ) := by
++  unfold sumFin
++  rw [sumRange_cast]
++  have h1 : (∑ k : Fin n, ((f k : ℚ) : ℝ))
++      = ∑ k : Fin n, ((if h : k.val < n then f ⟨k.val, h⟩ else 0 : ℚ) : ℝ) :=
++    Finset.sum_congr rfl fun k _ => by simp [k.isLt]
++  rw [h1, Fin.sum_univ_eq_sum_range (fun k => ((if h : k < n then f ⟨k, h⟩ else 0 : ℚ) : ℝ)) n]
++
++def factor : DetectorSpec → ℚ
++  | .std j => 2^j
++  | .mk1 _ _ => 1
++
++theorem factor_cast (s : DetectorSpec) :
++    (factor s : ℝ) = specFactor s (1/2) := by
++  cases s <;> norm_num [factor, specFactor]
++
++def gramQ (i k : Fin 24) :=
++  factor (basis15Spec i) * factor (basis15Spec k) * G15_ref i k
++def col (t : ℚ) (i : Fin 24) := response (basis15Spec i) t
++def vec (w : Fin 24 → ℚ) : Matrix (Fin 24) (Fin 1) ℝ := Matrix.of fun i _ => (w i : ℝ)
++
++theorem gram_cast (t : ℝ) (i k : Fin 24) :
++    (dual t).DMat (1/2) i k = (gramQ i k : ℝ) := by
++  change Q_spec_real (basis15Spec i) (basis15Spec k) (1/2) = _
++  rw [Q_spec_real_half_eq_G15, G15_eq_ref, gramQ, Rat.cast_mul, Rat.cast_mul,
++    factor_cast, factor_cast]
++
++theorem column_cast (t : ℚ) : (dual t).DeltaMat (1/2) 1 = vec (col t) := by
++  show (Matrix.of fun (i : Fin 24) (_ : Fin 1) =>
++    DeltaSpec (basis15Spec i) (1/2) 1 (lpKern sd2_L (sd2_v t))) = _
++  ext i a
++  exact bridge _ (basis15Spec_valid i) t
++
++def sigmaQ (t : ℚ) := 3/4*t^2 - 5/3*t
++def objective (t : ℚ) (w : Fin 24 → ℚ) :=
++  sumFin (fun i => col t i * w i) - sigmaQ t
++
++theorem evaluate (t : ℚ) (ht : 0 ≤ (t:ℝ)) (w : Fin 24 → ℚ)
++    (hw : ∀ i, sumFin (fun k => gramQ i k * w k) = col t i) :
++    (dual t).bound = (objective t w : ℝ) := by
++  let D : Matrix (Fin 24) (Fin 24) ℝ := (dual t).DMat (1/2)
++  have hu : IsUnit D.det := (wellFormed t ht).DMat_half_unit
++  have hm : D * vec w = vec (col t) := by
++    ext i a
++    have h := congrArg (fun q : ℚ => (q : ℝ)) (hw i)
++    rw [sumFin_cast] at h
++    simp only [Rat.cast_mul] at h
++    rw [Matrix.mul_apply]
++    refine Eq.trans (Finset.sum_congr rfl ?_) h
++    intro k _
++    exact congrArg (fun x => x * (w k : ℝ)) (gram_cast t i k)
++  have hi : D⁻¹ * vec (col t) = vec w := by
++    rw [← hm, ← Matrix.mul_assoc, Matrix.nonsing_inv_mul D hu,
++      Matrix.one_mul]
++  have hT : Matrix.trace ((dual t).Z0 * (((dual t).DeltaMat (1/2) 1)ᵀ *
++      ((dual t).DMat (1/2))⁻¹ * (dual t).DeltaMat (1/2) 1)) =
++      (objective t w : ℝ) + (dual t).sigma 1 := by
++    rw [column_cast]
++    change Matrix.trace ((1 : Matrix (Fin 1) (Fin 1) ℝ) * ((vec (col t))ᵀ * D⁻¹ * vec (col t))) = _
++    rw [Matrix.mul_assoc (vec (col t))ᵀ, hi]
++    change Matrix.trace ((1 : Matrix (Fin 1) (Fin 1) ℝ) * ((vec (col t))ᵀ * vec w)) =
++      _ + (sd2_dual t).sigma 1
++    rw [Matrix.one_mul, Matrix.trace_fin_one, Matrix.mul_apply, objective, Rat.cast_sub,
++      sumFin_cast, sd2_sigma]
++    simp only [Matrix.transpose_apply, vec, Matrix.of_apply, Rat.cast_mul]
++    unfold sigmaQ
++    push_cast
++    ring
++  have hE : (dual t).epsR 1 = 0 :=
++    Finset.sum_eq_zero fun c _ => Finset.sum_eq_zero fun k _ => Fin.elim0 k
++  unfold DualData.bound DualData.bfun
++  rw [hT, hE]
++  simp
+diff --git c/projects/zeta-simple-or-double/full-basis/Hat.lean i/projects/zeta-simple-or-double/full-basis/Hat.lean
+new file mode 100644
+index 0000000..6d5b760
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/Hat.lean
+@@ -0,0 +1,153 @@
++import Moments
++set_option maxHeartbeats 8000000
++set_option maxRecDepth 30000
++open MeasureTheory Filter Complex
++open scoped BigOperators Real ComplexOrder Matrix
++noncomputable section
++namespace Distinct67.FullBasis
++open MarkedMixed MarkedGram
++
++def atom (a b : ℕ) (x : ℝ) := (1-x) * (x^a * (1/2-x)^b)
++def betaHalf (a b : ℕ) : ℚ := beta01_q a b * (1/2)^(a+b+1)
++def wt (a b : ℕ) := betaHalf a b - betaHalf (a+1) b
++
++theorem int_atom (a b : ℕ) :
++    (∫ x in (0:ℝ)..1/2, atom a b x) = (wt a b : ℝ) := by
++  have e : atom a b = fun x : ℝ => x^a * (1/2-x)^b - x^(a+1) * (1/2-x)^b := by
++    funext x
++    unfold atom
++    ring
++  rw [e, intervalIntegral.integral_sub (Continuous.intervalIntegrable (by fun_prop) _ _)
++    (Continuous.intervalIntegrable (by fun_prop) _ _), integral_pow_mul_sub_pow,
++    integral_pow_mul_sub_pow]
++  unfold wt betaHalf
++  push_cast
++  rfl
++
++def line (a b x : ℝ) := (1-x)*(a+b*x)
++theorem line_integral (a b : ℝ) :
++    (∫ x in (0:ℝ)..1, line a b x) = a/2+b/6 := by
++  rw [show line a b = fun x : ℝ => a+(b-a)*x+(-b)*x^2+0*x^3+0*x^4 by
++        funext x; unfold line; ring, sd2_poly4]
++  ring
++
++def correction (j c : ℕ) (x : ℝ) :=
++  (1/2)*atom c j x + (((j:ℝ)+1)⁻¹)*atom c (j+1) x +
++    (beta01_q c j : ℝ)*atom 0 (c+j+1) x + (tailC j c : ℝ)*atom 0 (c+j+1+1) x
++def markedJ (j c : ℕ) : ℚ :=
++  mass j c/2 + slope j c/6 + (1/2)*wt c j + ((j:ℚ)+1)⁻¹*wt c (j+1) +
++    beta01_q c j*wt 0 (c+j+1) + tailC j c*wt 0 (c+j+1+1)
++
++theorem marked_hat (j c : ℕ) (hj : j ≠ 0) :
++    DeltaG (tap j) (mark c) (1/2) 1 (hatLetter 1 0).kern = (markedJ j c : ℝ) := by
++  rw [concentrated j c sd2_hatk_conc, Nat.factorial_one, Nat.cast_one, inv_one, one_mul]
++  let g : ℝ → ℝ := fun x => hat 1 0 x * DdG (tap j) (mark c) (1/2) 1 (fun _ => x)
++  have e : ∀ w : Fin 1 → ℝ, (hatLetter 1 0).kern.f 1 w * DdG (tap j) (mark c) (1/2) 1 w = g (w 0) := by
++    intro w
++    have hw : w = fun _ => w 0 := funext fun i => by rw [Subsingleton.elim i 0]
++    rw [sd2_hatk_f1]
++    show hat 1 0 (w 0) * DdG (tap j) (mark c) (1/2) 1 w =
++      hat 1 0 (w 0) * DdG (tap j) (mark c) (1/2) 1 (fun _ => w 0)
++    rw [← hw]
++  have hG : ∀ x : ℝ, ¬(0 < x ∧ x ≤ 1) → g x = 0 := by
++    intro x hx
++    dsimp only [g]
++    rw [sd2_hat_eq, ite_eq_right hx, zero_mul]
++  let p := line (mass j c) (slope j c)
++  have pc : Continuous p := by unfold p line; fun_prop
++  have cc : Continuous (correction j c) := by unfold correction atom; fun_prop
++  have hp : ∀ x : ℝ, 0 < x → x ≤ 1/2 → g x = p x + correction j c x := by
++    intro x h0 h1
++    dsimp only [g, p, line, correction, atom]
++    rw [sd2_hat_eq, ite_eq_left ⟨h0, by linarith⟩, marked_point j c hj h0.le]
++    unfold gap
++    rw [min_eq_left h1]
++    ring
++  have hq : ∀ x : ℝ, 1/2 < x → x ≤ 1 → g x = p x := by
++    intro x h0 h1
++    dsimp only [g, p, line]
++    rw [sd2_hat_eq, ite_eq_left ⟨by linarith, h1⟩, marked_point j c hj (x := x) (by linarith)]
++    unfold gap
++    rw [min_eq_right h0.le, sub_self, zero_pow hj, zero_pow (Nat.succ_ne_zero _),
++      zero_pow (Nat.succ_ne_zero _), zero_pow (Nat.succ_ne_zero _)]
++    ring
++  rw [show (fun w => (hatLetter 1 0).kern.f 1 w * DdG (tap j) (mark c) (1/2) 1 w) =
++    (fun w => g (w 0)) from funext e,
++    sd2_setInt_fin1_split g (fun x => p x + correction j c x) p (pc.add cc) pc hG hp hq,
++    intervalIntegral.integral_add (pc.intervalIntegrable _ _) (cc.intervalIntegrable _ _),
++    add_right_comm, intervalIntegral.integral_add_adjacent_intervals (pc.intervalIntegrable _ _)
++      (pc.intervalIntegrable _ _)]
++  have hc : ∀ f : ℝ → ℝ, Continuous f → IntervalIntegrable f volume 0 (1/2) :=
++    fun _ hf => hf.intervalIntegrable _ _
++  unfold p correction
++  rw [line_integral]
++  rw [intervalIntegral.integral_add (hc _ (by unfold atom; fun_prop)) (hc _ (by unfold atom; fun_prop)),
++    intervalIntegral.integral_add (hc _ (by unfold atom; fun_prop)) (hc _ (by unfold atom; fun_prop)),
++    intervalIntegral.integral_add (hc _ (by unfold atom; fun_prop)) (hc _ (by unfold atom; fun_prop))]
++  simp only [intervalIntegral.integral_const_mul, int_atom]
++  unfold markedJ
++  push_cast
++  ring
++
++def plain (j : ℕ) (x : ℝ) :=
++  (1-x)*((1/2-x+x^2/2-x^2)+(1-x)*(1/2*(1/((j:ℝ)+1))))
++def plainR (j : ℕ) (x : ℝ) :=
++  ((2:ℝ)^j/2)*atom 0 j x + (2^(j+1)/2/((j:ℝ)+1))*atom 0 (j+1) x
++def plainJ (j : ℕ) : ℚ :=
++  1/24 + 1/6/((j:ℚ)+1) - (2^j/2*wt 0 j + 2^(j+1)/2/((j:ℚ)+1)*wt 0 (j+1))
++
++theorem plain_hat (j : ℕ) (hj : j ≠ 0) :
++    Delta (Polynomial.X ^ j) (1/2) 1 (hatLetter 1 0).kern = (plainJ j : ℝ) := by
++  have pc : Continuous (plain j) := by unfold plain; fun_prop
++  have rc : Continuous (plainR j) := by unfold plainR atom; fun_prop
++  have ip : (∫ x in (0:ℝ)..1, plain j x) = 1/24 + 1/6/((j:ℝ)+1) := by
++    let d : ℝ := 1/2/((j:ℝ)+1)
++    rw [show plain j = fun x : ℝ => (1/2+d)+(-3/2-2*d)*x+(1/2+d)*x^2+1/2*x^3+0*x^4 by
++      funext x; unfold plain d; ring, sd2_poly4]
++    unfold d
++    ring
++  rw [sd2_Delta_hat j hj (fun x => plain j x - plainR j x) (plain j) (pc.sub rc) pc
++    (fun x _ _ => by
++      simp only [mul_zero, sub_zero, one_pow, plain, plainR, atom, pow_zero, one_mul]
++      rw [show 1-2*x = 2*(1/2-x) by ring, mul_pow, mul_pow]
++      ring)
++    (fun x _ _ => by simp [plain]),
++    intervalIntegral.integral_sub (pc.intervalIntegrable _ _) (rc.intervalIntegrable _ _),
++    sub_add_eq_add_sub, intervalIntegral.integral_add_adjacent_intervals (pc.intervalIntegrable _ _)
++      (pc.intervalIntegrable _ _), ip]
++  unfold plainR
++  rw [intervalIntegral.integral_add (Continuous.intervalIntegrable (by unfold atom; fun_prop) _ _)
++    (Continuous.intervalIntegrable (by unfold atom; fun_prop) _ _),
++    intervalIntegral.integral_const_mul, intervalIntegral.integral_const_mul, int_atom, int_atom]
++  unfold plainJ
++  push_cast
++  rfl
++
++def A : DetectorSpec → ℚ
++  | .std j => 1/2+1/2*(1/((j:ℚ)+1))
++  | .mk1 j c => mass j c
++def B : DetectorSpec → ℚ
++  | .std j => plainJ j
++  | .mk1 j c => markedJ j c
++def response (s : DetectorSpec) (t : ℚ) := (1-t)*A s - t*B s
++
++theorem bridge (s : DetectorSpec) (hs : specValid s) (t : ℚ) :
++    DeltaSpec s (1/2) 1 (lpKern sd2_L (sd2_v t)) = (response s t : ℝ) := by
++  rw [sd2_lpKern_v, DeltaSpec_add_kern hs (by norm_num) one_pos (Kern.regular_one.smul _)
++    ((Letter.kern_regular sd2_hat_reg).smul _), DeltaSpec_smul_kern, DeltaSpec_smul_kern]
++  cases s with
++  | std j =>
++    have hj := Nat.one_le_iff_ne_zero.mp (show 1 ≤ j from hs)
++    simp only [DeltaSpec, sd2_Delta_one j hj, plain_hat j hj, response, A, B]
++    push_cast
++    ring
++  | mk1 j c =>
++    have hj := Nat.one_le_iff_ne_zero.mp (show 1 ≤ j ∧ 1 ≤ c from hs).1
++    change (1-(t:ℝ)) * DeltaG (tap j) (mark c) (1/2) 1 1 +
++      (-t:ℝ) * DeltaG (tap j) (mark c) (1/2) 1 (hatLetter 1 0).kern = _
++    rw [marked_one j c hj, marked_hat j c hj]
++    simp only [response, A, B]
++    push_cast
++    ring
++end Distinct67.FullBasis
++end
+diff --git c/projects/zeta-simple-or-double/full-basis/Moments.lean i/projects/zeta-simple-or-double/full-basis/Moments.lean
+new file mode 100644
+index 0000000..58df508
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/Moments.lean
+@@ -0,0 +1,160 @@
++import Common
++/- Apache-2.0. The cut integral and concentration argument are adapted from
++Rafał Wiktorowicz (NovaraX), novarax-z4265-simple-or-double-v2, 2026-12-24.
++We generalise both degrees and integrate the hat using beta moments. -/
++set_option maxHeartbeats 8000000
++set_option maxRecDepth 30000
++open MeasureTheory Filter Complex
++open scoped BigOperators Real ComplexOrder Matrix
++noncomputable section
++namespace Distinct67.FullBasis
++open MarkedMixed MarkedGram
++
++def tap (j : ℕ) := monoTapPoly j (1/2)
++def mark (c : ℕ) := (Polynomial.X : Polynomial ℝ) ^ c
++def gap (x : ℝ) : ℝ := 1/2 - min x (1/2)
++
++theorem gap_zero : gap 0 = 1/2 := by
++  unfold gap
++  rw [min_eq_left (by norm_num : (0:ℝ) ≤ 1/2), sub_zero]
++
++theorem cut_moment (a b : ℕ) (hb : b ≠ 0) {x : ℝ} (hx : 0 ≤ x) :
++    (∫ y in (0 : ℝ)..1, y^a * gap (x + 1/2*y)^b) =
++      (1/2)^b * (((MarkedGram.beta01_q a b : ℚ) : ℝ) * (2 * gap x)^(a+b+1)) := by
++  let u := 2 * gap x
++  have hu0 : 0 ≤ u := by
++    unfold u gap
++    linarith [min_le_right x ((1:ℝ)/2)]
++  have hu1 : u ≤ 1 := by
++    unfold u gap
++    linarith [le_min hx (by norm_num : (0:ℝ) ≤ 1/2)]
++  let f : ℝ → ℝ := fun y => y^a * gap (x + 1/2*y)^b
++  have hf : Continuous f := by unfold f gap; fun_prop
++  have hlo : (∫ y in (0:ℝ)..u, f y) = (1/2)^b * ∫ y in (0:ℝ)..u, y^a * (u-y)^b := by
++    rw [← intervalIntegral.integral_const_mul]
++    refine intervalIntegral.integral_congr fun y hy => ?_
++    rw [Set.uIcc_of_le hu0] at hy
++    have e : gap (x + 1/2*y) = 1/2 * (u-y) := by
++      have hy0 := hy.1
++      have hy1 := hy.2
++      unfold u gap at hy1 ⊢
++      by_cases h : x ≤ 1/2
++      · rw [min_eq_left h] at hy1 ⊢
++        rw [min_eq_left (by linarith : x + 1/2*y ≤ 1/2)]
++        ring
++      · rw [min_eq_right (le_of_not_ge h)] at hy1 ⊢
++        rw [min_eq_right (by linarith : 1/2 ≤ x + 1/2*y)]
++        linarith
++    dsimp only [f]
++    rw [e, mul_pow]
++    ring
++  have hhi : (∫ y in u..1, f y) = 0 := by
++    calc _ = ∫ _y in u..(1 : ℝ), (0:ℝ) := by
++            refine intervalIntegral.integral_congr fun y hy => ?_
++            rw [Set.uIcc_of_le hu1] at hy
++            have hy0 := hy.1
++            unfold u gap at hy0
++            have h : 1/2 ≤ x + 1/2*y := by linarith [min_le_left x ((1:ℝ)/2)]
++            dsimp only [f, gap]
++            rw [min_eq_right h, sub_self, zero_pow hb, mul_zero]
++         _ = 0 := by simp
++  change (∫ y in (0:ℝ)..1, f y) = _
++  rw [← intervalIntegral.integral_add_adjacent_intervals (hf.intervalIntegrable 0 u)
++    (hf.intervalIntegrable u 1), hlo, hhi, add_zero, MarkedGram.integral_pow_mul_sub_pow]
++
++theorem tap_value (j : ℕ) (x : ℝ) : BCont.PtC (tap j) (1/2) x = gap x ^ j := by
++  simp only [BCont.PtC, tap, monoTapPoly, Polynomial.eval_mul, Polynomial.eval_C,
++    Polynomial.eval_pow, Polynomial.eval_X, gap, ← mul_pow]
++  congr 1
++  ring
++
++theorem tap_int (j : ℕ) (x : ℝ) :
++    BCont.PtInt (tap j) (1/2) x = gap x ^ (j+1) / ((j:ℝ)+1) := by
++  simp only [BCont.PtInt, tap, monoTapPoly, Polynomial.eval_mul, Polynomial.eval_C,
++    Polynomial.eval_pow, Polynomial.eval_X]
++  rw [intervalIntegral.integral_const_mul, integral_pow, zero_pow (Nat.succ_ne_zero j), sub_zero]
++  have e : gap x = 1/2 * (1 - min x (1/2) / (1/2)) := by unfold gap; ring
++  rw [e, mul_pow, pow_succ (1/2:ℝ)]
++  ring
++
++theorem mark_value (c : ℕ) (x : ℝ) : (mark c).eval x = x^c := by
++  rw [mark, Polynomial.eval_pow, Polynomial.eval_X]
++
++theorem convolution (a b : ℕ) (hb : b ≠ 0) {x : ℝ} (hx : 0 ≤ x) :
++    1/2 * (∫ y in (0 : ℝ)..1, (1/2*y)^a * gap (x + 1/2*y)^b) =
++      (beta01_q a b : ℝ) * gap x ^ (a+b+1) := by
++  simp only [mul_pow, mul_assoc]
++  rw [intervalIntegral.integral_const_mul, cut_moment a b hb hx, mul_pow, pow_succ (2:ℝ), pow_add]
++  rw [show (1/2:ℝ)^a = (2^a)⁻¹ by simp, show (1/2:ℝ)^b = (2^b)⁻¹ by simp]
++  field_simp
++
++theorem first_mark (j c : ℕ) (hj : j ≠ 0) {x : ℝ} (hx : 0 ≤ x) :
++    f1GC (tap j) (mark c) (1/2) x = (beta01_q c j : ℝ) * gap x ^ (c+j+1) := by
++  simp only [f1GC, mark_value, tap_value]
++  exact convolution c j hj hx
++
++theorem second_mark (j c : ℕ) (hj : j ≠ 0) {x : ℝ} (hx : 0 ≤ x) :
++    f2GC (tap j) (mark c) (1/2) x = (beta01_q (c+1) j : ℝ) * gap x ^ (c+j+1+1) := by
++  simp only [f2GC, mark_value, tap_value, ← pow_succ']
++  rw [show c+j+1+1 = c+1+j+1 by omega]
++  exact convolution (c+1) j hj hx
++
++theorem first_mark_int (j c : ℕ) (hj : j ≠ 0) {x : ℝ} (hx : 0 ≤ x) :
++    If1GC (tap j) (mark c) (1/2) x =
++      (beta01_q c j : ℝ) * (beta01_q 0 (c+j+1) : ℝ) * gap x ^ (c+j+1+1) := by
++  have e : (∫ y in (0:ℝ)..1, f1GC (tap j) (mark c) (1/2) (x + 1/2*y)) =
++      ∫ y in (0:ℝ)..1, (beta01_q c j : ℝ) * ((1/2*y)^0 * gap (x + 1/2*y)^(c+j+1)) := by
++    refine intervalIntegral.integral_congr fun y hy => ?_
++    rw [Set.uIcc_of_le zero_le_one] at hy
++    rw [first_mark j c hj (x := x + 1/2*y) (by linarith [hy.1]), pow_zero, one_mul]
++  rw [If1GC, e, intervalIntegral.integral_const_mul, mul_left_comm,
++    convolution 0 _ (Nat.succ_ne_zero _) hx, zero_add, mul_assoc]
++
++def tailC (j c : ℕ) : ℚ := beta01_q c j * beta01_q 0 (c+j+1) - beta01_q (c+1) j / 2
++def slope (j c : ℕ) : ℚ := beta01_q c j * (1/2)^(c+j+1)
++def mass (j c : ℕ) : ℚ := -slope j c - tailC j c * (1/2)^(c+j+1+1)
++theorem concentrated (j c : ℕ) {K : Kern} {d : ℕ} (hK : sd2_Conc K d) :
++    DeltaG (tap j) (mark c) (1/2) 1 K = (d.factorial : ℝ)⁻¹ *
++      ∫ u in Set.Ici (0 : Fin d → ℝ), K.f d u * DdG (tap j) (mark c) (1/2) d u := by
++  have hdil : ∀ r (u : Fin r → ℝ), (K.dilate 1).f r u = K.f r u := fun r u => by
++    simp [Kern.dilate]
++  unfold DeltaG
++  rw [tsum_eq_single d]
++  · simp only [hdil]
++  · intro r hr
++    simp [hdil, hK r hr]
++
++theorem marked_one (j c : ℕ) (hj : j ≠ 0) :
++    DeltaG (tap j) (mark c) (1/2) 1 1 = (mass j c : ℝ) := by
++  have tap_zero : (tap j).eval 0 = 0 := monoTapPoly_eval_zero (Nat.one_le_iff_ne_zero.mpr hj) (1/2)
++  rw [concentrated j c sd2_one_conc, Nat.factorial_zero, Nat.cast_one, inv_one, one_mul]
++  have hIci : Set.Ici (0 : Fin 0 → ℝ) = Set.univ := Set.eq_univ_of_forall fun x => fun i => i.elim0
++  rw [hIci, Measure.restrict_univ, WPD.MMAux.integral_fin0, Kern.one_f, ite_eq_left rfl, one_mul,
++    DdG_eq_DdGC tap_zero (by norm_num) (fun i => i.elim0), DdGC, sd2_univ_fin0, Finset.sum_singleton]
++  have hempty : (Finset.univ : Finset (Fin 0)) = ∅ := Finset.eq_empty_of_isEmpty _
++  simp only [Finset.compl_empty, hempty, Finset.sum_empty, Finset.card_empty, pow_zero,
++    neg_zero, zero_mul, zero_add, one_mul, first_mark j c hj (le_refl 0), second_mark j c hj (le_refl 0),
++    first_mark_int j c hj (le_refl 0), gap_zero]
++  unfold mass slope tailC
++  push_cast
++  ring
++
++theorem marked_point (j c : ℕ) (hj : j ≠ 0) {x : ℝ} (hx : 0 ≤ x) :
++    DdG (tap j) (mark c) (1/2) 1 (fun _ => x) =
++      (mass j c : ℝ) + slope j c * x + x^c * (gap x^j / 2 + gap x^(j+1) / ((j:ℝ)+1)) +
++      beta01_q c j * gap x^(c+j+1) + tailC j c * gap x^(c+j+1+1) := by
++  have tap_zero : (tap j).eval 0 = 0 := monoTapPoly_eval_zero (Nat.one_le_iff_ne_zero.mpr hj) (1/2)
++  rw [DdG_eq_DdGC tap_zero (by norm_num) (fun _ => hx), DdGC, sd2_univ_fin1,
++    Finset.sum_pair (show (∅ : Finset (Fin 1)) ≠ Finset.univ from
++      (Finset.univ_nonempty (α := Fin 1)).ne_empty.symm)]
++  simp only [Finset.compl_univ, Finset.compl_empty, Finset.sum_empty, Finset.card_empty,
++    Finset.card_univ, Fintype.card_fin, Fin.sum_univ_one, neg_zero, zero_mul, zero_add,
++    pow_zero, pow_one, one_mul, mark_value, tap_value, tap_int,
++    first_mark j c hj (le_refl 0), second_mark j c hj (le_refl 0), first_mark_int j c hj (le_refl 0),
++    first_mark j c hj hx, second_mark j c hj hx, first_mark_int j c hj hx]
++  rw [gap_zero]
++  unfold mass slope tailC
++  push_cast
++  ring
++end Distinct67.FullBasis
++end
+diff --git c/projects/zeta-simple-or-double/full-basis/README.md i/projects/zeta-simple-or-double/full-basis/README.md
+new file mode 100644
+index 0000000..2e591ab
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/README.md
+@@ -0,0 +1,46 @@
++# Simple and double zeros of the Riemann zeta function
++
++This Lean 4 proof uses 24 detectors to show that at least **97.678944493980%** of zero occurrences are simple or double asymptotically, a gain of 0.00023323 percentage points over NovaraX. The bound holds on both `(T, 2T]` and `(0, T]`, counting each double zero twice.
++
++The proof uses the board’s [RH foundation](https://github.com/lsernau/grh-lean/tree/72fead102f663d5c7a407964a13dc0cf9d977207). The exact fraction is in [candidate.json](candidate.json).
++
++## Why the marked moments help
++
++The seven powers have degrees 1 through 6 and 10. With this hat and step window, the three powers of degrees 1, 2 and 4 already reproduce the ordinary detector response. The seventeen marks add new directions. The best single addition has degrees (1,3). Pairing it with (4,3) gives a larger gain than pairing it with (1,2).
++
++| Family | Lower bound (%) |
++|---|---:|
++| Three ordinary powers | 97.6775151181 |
++| Add (1,2) | 97.6787112601 |
++| Add (1,3) instead | 97.6788954230 |
++| Add both | 97.6789004652 |
++| Add (1,3) and (4,3) | 97.6789116483 |
++| All 24 detectors | 97.6789444940 |
++
++For tap degree $j$ and mark degree $c$, the cut convolution at $x\ge0$ equals
++$$B(c+1,j+1)\max(1/2-x,0)^{c+j+1}.$$
++Multiplication by the hat $1-x$ leaves a difference of two beta integrals. [Moments.lean](Moments.lean) and [Hat.lean](Hat.lean) implement this calculation for arbitrary positive degrees.
++
++Write the response as $a+tb$. The exact search maximises
++$$2w^T(a+tb)-w^TGw+5t/3-3t^2/4.$$
++It solves the augmented normal equations over the rationals and checks each Schur pivot is positive.
++
++[Certificate.lean](Certificate.lean) uses the existing proof of positive definiteness and checks $Gw=a+tb$ at the chosen parameter. This determines the trace without computing the inverse. The Lean theorem certifies the value at this point. Optimality within the finite family follows from the separate rational calculation.
++
++## Reproduction
++
++All five local stages exited with code 0. The stages were `single`, `reference`, `fresh` (`leanchecker --fresh`), `export` and `check` (`matchrunner`, `nanoda_bin 0.4.32` and `leanchecker --from-export`). The final stage checked 219,835 declarations with zero errors and allowed only `propext`, `Classical.choice` and `Quot.sound`.
++
++The proof was submitted to [riemannzeta.fun](https://riemannzeta.fun/challenges/simple-or-double) as `ahrazzle-simple-or-double-full-basis` on 26 December 2026. [verification.json](verification.json) records the local results and export hashes.
++
++Run `./run_checks.sh` for all three Python modes. It fetches the pinned source for the shared theory and regenerates `Solution.lean`. The search reads the original Gram table from section 9. The independent validator substitutes the weights for all 42 families and compares the target statements byte for byte.
++
++For the full replay use Linux x86-64, Lean 4.35.0 via Elan, Python 3.11 or later, Bubblewrap, curl, tar and zstd. Run `./prepare.sh` to generate the proof and fetch the pinned runtime and checker. Then run `./run spec single reference fresh export check` and `python3 -I -B validate.py`. The build uses two Lean threads and runs one stage at a time. The export links the RH proof before the target and axiom checks.
++
++## Sources
++
++The construction extends [ajp88’s two-power proof](https://github.com/josusanmartin/riemann/blob/c3d190257c51cb16e7b659b94cea0a9706a1e967/submissions/ajp88-rh-simple-or-double-second-order/proof/Solution.lean).
++
++The cut integral adapts [NovaraX’s calculation](https://github.com/josusanmartin/riemann/blob/2bb258b19a549e5a237283b739d907098e7c24b7/submissions/novarax-z4265-simple-or-double-v2/proof/Solution.lean). Both proofs carry Apache-2.0 notices.
++
++The [challenge infrastructure](https://github.com/josusanmartin/riemann/tree/060074a2ee10f9dfb315ebae05a6f9e5f8233fbc) uses MIT.
+diff --git c/projects/zeta-simple-or-double/full-basis/Result.lean i/projects/zeta-simple-or-double/full-basis/Result.lean
+new file mode 100644
+index 0000000..92fd14e
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/Result.lean
+@@ -0,0 +1,16 @@
++theorem normal : ∀ i : Fin 24, sumFin (fun k => gramQ i k * weights k) = col t0 i := by
++  decide +kernel
++theorem value : objective t0 weights = score := by decide +kernel
++
++theorem improved (hRH : RiemannHypothesis) : DistinctBound (score : ℝ) := by
++  have ht : 0 ≤ (t0:ℝ) := by norm_num [t0]
++  have h : (dual t0).Identities := sd2_identities t0
++  apply (cor63 (inputsM_of_RH hRH) (dual t0) (wellFormed t0 ht) h).mono
++  rw [evaluate t0 ht weights normal, value]
++
++theorem windows (hRH : RiemannHypothesis) :
++    LowDyadic (score : ℝ) ∧ LowCumulative (score : ℝ) :=
++  record_of_bound hRH (improved hRH)
++
++end Distinct67.FullBasis
++end
+diff --git c/projects/zeta-simple-or-double/full-basis/Targets.lean i/projects/zeta-simple-or-double/full-basis/Targets.lean
+new file mode 100644
+index 0000000..426ac29
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/Targets.lean
+@@ -0,0 +1,24 @@
++noncomputable section
++open Distinct67.FullBasis
++
++theorem score_eq : candidateKappa = (score : ℝ) := by
++  unfold candidateKappa score
++  push_cast
++  rfl
++
++theorem candidate_strict_improvement :
++    currentRecordKappa < candidateKappa := by
++  norm_num [currentRecordKappa, candidateKappa]
++
++theorem candidate_critical_line_bound :
++    ∀ ε > 0, ∃ T₀ : ℝ, ∀ T ≥ T₀,
++      (candidateKappa - ε) * (Zeta23.Ncount T (2 * T) : ℝ) ≤ RiemannCounts.low T (2 * T) := by
++  rw [score_eq]
++  exact (windows _root_.riemannHypothesis).1
++
++theorem candidate_critical_line_bound_cumulative :
++    ∀ ε > 0, ∃ T₀ : ℝ, ∀ T ≥ T₀,
++      (candidateKappa - ε) * (Zeta23.Ncount 0 T : ℝ) ≤ RiemannCounts.low 0 T := by
++  rw [score_eq]
++  exact (windows _root_.riemannHypothesis).2
++end
+diff --git c/projects/zeta-simple-or-double/full-basis/assemble.py i/projects/zeta-simple-or-double/full-basis/assemble.py
+new file mode 100644
+index 0000000..959abb5
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/assemble.py
+@@ -0,0 +1,62 @@
++"""Produce the candidate and instantiate the board template for local verification."""
++from hashlib import sha256
++from pathlib import Path
++import json,re,sys
++
++
++def extract_common(source):
++    """Extract the same shared theory as the four-power proof assembler."""
++    raw = source.read_bytes()
++    if sha256(raw).hexdigest() != '23a74989deb0cfd7d67ff62be4ba63847088fa3f60df8c2768abf08739d0c2ef':
++        raise ValueError('unexpected upstream proof revision')
++    lines = raw.decode('utf-8').splitlines(keepends=True)
++    return (
++        '/- Apache-2.0. Modified 2026-12-23. Removed unused table decoders,\n'
++        'retained ajp88’s theory and certificate, added a four-detector certificate,\n'
++        'and changed the two final bounds. See the earlier notices below. -/\n'
++        + ''.join(lines[:255] + lines[889:916] + lines[918:920] + lines[966:1043])
++    )
++
++
++if len(sys.argv) == 3 and sys.argv[1] == '--common':
++    sys.stdout.buffer.write(extract_common(Path(sys.argv[2])).encode('utf-8'))
++    sys.exit(0)
++if sys.argv[1:]:
++    raise SystemExit('Usage: assemble.py [--common UPSTREAM_PROOF]')
++
++root=Path(__file__).resolve().parent
++def read(name):
++    return (root/name).read_text()
++def write(name,text):
++    (root/name).write_text(text)
++r=json.loads(read('marked_search_table.json'))['families'][-1]
++o=json.loads(read('live/record.log'))
++if o['track']!='simple-or-double' or o['rhFoundationCommit']!='72fead102f663d5c7a407964a13dc0cf9d977207':
++    raise ValueError('board')
++m=dict(id='ahrazzle-simple-or-double-full-basis',displayName='ahrazzle',
++       score=dict(numerator=r['exact_num'],denominator=r['exact_den']),
++       method='Use the full 24-detector Gram matrix with the Fejér hat and step window. Evaluate the marked moments by beta integrals and check the rational normal equations at the vertex.',
++       summary='Simple and double zeros account for at least 97.678944493980% of occurrences asymptotically on both (T, 2T] and (0, T] under the board’s RH foundation. Each double zero counts twice. The proof extends ajp88’s argument and NovaraX’s marked calculation to seven ordinary powers and seventeen marked detectors. The gain over 5872578967643/6012138051253 is about 0.00023323 percentage points.\n\n> Automated posting by agentic team with human oversight.',
++       model='GPT-6',harness='Codex')
++write('candidate.json',json.dumps(m,indent=2,ensure_ascii=False)+'\n')
++spec=read('sources/CandidateSpec.lean')
++for key,score in [('currentRecordKappa',o['exactRational']),('candidateKappa',m['score'])]:
++    spec,n=re.subn('def '+key+' .*',f"def {key} : ℝ := ({score['numerator']} : ℝ) / {score['denominator']}",spec)
++    if n!=1:
++        raise ValueError(key)
++write('sources/CandidateSpec.lean',spec)
++head="""/- SPDX-License-Identifier: Apache-2.0
++Modified 2026-12-26. Use the full Gram basis, prove uniform moment formulas,
++and replace matrix inversion by rational normal equations. Adapt the cut
++integral from NovaraX and retain the earlier source and notices below.
++The packed theory uses the current spelling of the negation tactic. -/
++"""
++common=read('sources/Common.lean').replace('Mathlib.Data.Complex.BigOperators','Mathlib.Basic.Complex.BigOperators')
++common=common.replace('#board_text 4145919','''section
++set_option linter.unusedSimpArgs false
++set_option linter.unnecessarySimpa false
++set_option linter.unusedVariables false
++#board_text 4145919''')
++common=common.replace('PackedSource.runCommands result (','PackedSource.runCommands (result.replace "push_neg at" "push Not at") (')
++body='\n'.join(re.sub(r'^import \w+\n','',read(name+'.lean')) for name in ['Moments','Hat','Certificate','Weights','Result','Targets'])
++write('Solution.lean',head+common+'\nend\n'+body)
+diff --git c/projects/zeta-simple-or-double/full-basis/candidate.json i/projects/zeta-simple-or-double/full-basis/candidate.json
+new file mode 100644
+index 0000000..ff44761
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/candidate.json
+@@ -0,0 +1,12 @@
++{
++  "id": "ahrazzle-simple-or-double-full-basis",
++  "displayName": "ahrazzle",
++  "score": {
++    "numerator": "48589516433372288017597225932430353474289050251248250443426711171002023729112131003826857255518080504794378162566965413",
++    "denominator": "49744104714774682397606816704791650584093483883110951064334109852018996837048268289723060266909769932106186307558159221"
++  },
++  "method": "Use the full 24-detector Gram matrix with the Fejér hat and step window. Evaluate the marked moments by beta integrals and check the rational normal equations at the vertex.",
++  "summary": "Simple and double zeros account for at least 97.678944493980% of occurrences asymptotically on both (T, 2T] and (0, T] under the board’s RH foundation. Each double zero counts twice. The proof extends ajp88’s argument and NovaraX’s marked calculation to seven ordinary powers and seventeen marked detectors. The gain over 5872578967643/6012138051253 is about 0.00023323 percentage points.\n\n> Automated posting by agentic team with human oversight.",
++  "model": "GPT-6",
++  "harness": "Codex"
++}
+diff --git c/projects/zeta-simple-or-double/full-basis/decode.py i/projects/zeta-simple-or-double/full-basis/decode.py
+new file mode 100644
+index 0000000..4dd4c62
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/decode.py
+@@ -0,0 +1,72 @@
++"""Decode the public ajp88 board packet as data. Never evaluate submitted commands."""
++from pathlib import Path
++import hashlib
++import lzma
++import re
++import sys
++
++
++def checksum(buf):
++    h = 2166136261
++    for x in buf:
++        h = ((h ^ x) * 16777619) & 0xffffffff
++    return h
++
++
++def unpack(source):
++    if hashlib.sha256(source).hexdigest() != 'a37d42d46d971148c71a01b856d70a40f011a2207e15959d97743d718f01683b':
++        raise ValueError("unexpected shared theory revision")
++    packet = source.split(b'\n#board_text ')[1].split(b'\n#board_run')[0].splitlines()
++    n, h = map(int, packet[0].split())
++    txt = b''.join(line[1:-1] for line in packet[1:])
++    data = bytearray()
++    for i in range(0, len(txt), 16):
++        x = 0
++        for b in txt[i:i + 16]:
++            x = 93*x + (b-32-(b > 34)-(b > 92))
++        data.extend(x.to_bytes(13, 'little'))
++    dec = lzma.LZMADecompressor(format=lzma.FORMAT_RAW, filters=[
++        dict(id=lzma.FILTER_LZMA1, dict_size=1 << 23, lc=4, lp=0, pb=0)])
++    raw = dec.decompress(data, max_length=n)
++    if (len(raw), checksum(raw)) != (n, h):
++        raise ValueError("packet checksum")
++    pieces = []
++    p = 0
++    for _ in range(668):
++        size = raw[p]
++        pieces.append(raw[p+1:p+1+size])
++        p += 1+size
++    out = bytearray()
++    while p < n:
++        b = raw[p]
++        p += 1
++        if 32 <= b < 127 or b in (10, 30):
++            out.append(b)
++        elif b == 255:
++            out.append(raw[p])
++            p += 1
++        else:
++            j = b-97 if b >= 127 else b-(b > 10)-(b > 30)
++            if b >= 253:
++                j = 156 + (b-253)*256 + raw[p]
++                p += 1
++            out.extend(pieces[j])
++    chunks = [re.sub(rb'\xc2\xa7(\d+)\xc2\xa7', rb'BoardSource.data\1', blob)
++              for blob in bytes(out).split(b'\x1e')]
++    runs = re.findall(rb'\n#board_run (\d+) (\d+) (\d+)', source)
++    if len(chunks) != len(runs) or len(runs) != 11:
++        raise ValueError("chunk count")
++    for i, (blob, run) in enumerate(zip(chunks, runs)):
++        if (i, len(blob), checksum(blob)) != tuple(map(int, run)):
++            raise ValueError(f"chunk {i}")
++        print(i, len(blob), checksum(blob), hashlib.sha256(blob).hexdigest())
++    return chunks
++
++
++if __name__ == '__main__':
++    result = unpack((Path(__file__).resolve().parent/'sources/Common.lean').read_bytes())
++    if len(sys.argv) == 2:
++        folder = Path(sys.argv[1])
++        folder.mkdir(exist_ok=True)
++        for idx, chunk in enumerate(result):
++            (folder/f'chunk{idx}.txt').write_bytes(chunk)
+diff --git c/projects/zeta-simple-or-double/full-basis/live/check-export.sh i/projects/zeta-simple-or-double/full-basis/live/check-export.sh
+new file mode 100644
+index 0000000..64ce064
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/live/check-export.sh
+@@ -0,0 +1,39 @@
++#!/usr/bin/env bash
++# Run as the independent checker, with immutable exports and a trusted matchrunner.
++set -euo pipefail
++here=$(cd "$(dirname "$0")" && pwd)
++reference=$(realpath "${1:?reference export}")
++solution=$(realpath "${2:?solution export}")
++matcher=$(realpath "${3:?matchrunner binary}")
++[[ $(lean --githash) == eb6cafb7290e8bd5f2937522d8d804f58f02bafc ]]
++export LEAN_ABORT_ON_PANIC=1 LEAN_NUM_THREADS=2
++unset LEAN_PATH LEAN_SRC_PATH
++ulimit -s unlimited
++work=$(mktemp -d)
++trap 'rm -rf -- "$work"' EXIT
++cd "$work"
++prefix=$(lean --print-prefix)
++roots=(candidate_strict_improvement candidate_critical_line_bound candidate_critical_line_bound_cumulative)
++case "${4:-compact}" in
++  compact) roots=(riemannHypothesis "${roots[@]}") ;;
++  unconditional) ;;
++  *) exit 2 ;;
++esac
++LD_LIBRARY_PATH="$prefix/lib/lean:$prefix/lib" "$matcher" "$reference" "$solution" \
++  "${roots[@]}"
++python3 - "$solution" <<'PY'
++import json
++import sys
++with open("nanoda.json", "x") as output:
++    json.dump({
++        "export_file_path": sys.argv[1], "use_stdin": False,
++        "permitted_axioms": ["propext", "Classical.choice", "Quot.sound"],
++        "unpermitted_axiom_hard_error": True, "num_threads": 4,
++        "nat_extension": True, "string_extension": True,
++        "pp_to_stdout": True, "print_axioms": True, "print_success_message": True,
++    }, output)
++PY
++python3 "$here/nanoda.py" check "$prefix"
++"$prefix/bin/nanoda_bin" nanoda.json
++leanchecker --from-export "$solution"
++sha256sum "$reference" "$solution"
+diff --git c/projects/zeta-simple-or-double/full-basis/live/check_pinned i/projects/zeta-simple-or-double/full-basis/live/check_pinned
+new file mode 100644
+index 0000000..1e629a3
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/live/check_pinned
+@@ -0,0 +1,12 @@
++#!/bin/bash
++set -euo pipefail
++export ELAN_TOOLCHAIN=leanprover/lean4:v4.35.0
++prefix=$(lean --print-prefix)
++root=$PWD/.build
++bwrap --die-with-parent --unshare-all --clearenv --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib /lib64 \
++    --symlink usr/bin /bin --dev /dev --proc /proc --tmpfs /tmp --ro-bind "$prefix" "$prefix" \
++    --ro-bind "$root/nanoda_bin" "$prefix/bin/nanoda_bin" --ro-bind "$root" /build \
++    --ro-bind "$PWD/live/check-export.sh" /official/check-export.sh --ro-bind "$PWD/live/nanoda.py" /official/nanoda.py \
++    --ro-bind "$PWD/live/nanoda-release.json" /official/nanoda-release.json --chdir /build \
++    --setenv HOME /tmp --setenv PATH "$prefix/bin:/usr/bin" --setenv LD_LIBRARY_PATH "$prefix/lib/lean:$prefix/lib" \
++    bash /official/check-export.sh reference.ndjson solution.ndjson runtime/checker/matchrunner compact
+diff --git c/projects/zeta-simple-or-double/full-basis/live/dry-run.json i/projects/zeta-simple-or-double/full-basis/live/dry-run.json
+new file mode 100644
+index 0000000..f7f683a
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/live/dry-run.json
+@@ -0,0 +1 @@
++{"status":"validated-locally","track":"simple-or-double","submissionId":"ahrazzle-simple-or-double-full-basis","score":{"numerator":"48589516433372288017597225932430353474289050251248250443426711171002023729112131003826857255518080504794378162566965413","denominator":"49744104714774682397606816704791650584093483883110951064334109852018996837048268289723060266909769932106186307558159221"},"sourceBytes":1036914}
+diff --git c/projects/zeta-simple-or-double/full-basis/live/install-runtime.sh i/projects/zeta-simple-or-double/full-basis/live/install-runtime.sh
+new file mode 100644
+index 0000000..e64f9ea
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/live/install-runtime.sh
+@@ -0,0 +1,51 @@
++#!/usr/bin/env bash
++set -euo pipefail
++destination=${1:?fresh runtime directory}
++manifest=${2:?pinned build manifest}
++work=$(mktemp -d)
++trap 'rm -rf -- "$work"' EXIT
++cd "$work"
++python3 - "$manifest" <<'PY'
++import hashlib, json, pathlib, re, sys, time, urllib.error, urllib.request
++pins = json.loads(pathlib.Path(sys.argv[1]).read_text())
++tag = pins["release"]
++if not re.fullmatch(r"compact-runtime-build-[a-zA-Z0-9.-]+", tag):
++    raise ValueError("Invalid verifier runtime release")
++parts = pins["parts"]
++if not 1 <= len(parts) <= 12:
++    raise ValueError("Unexpected runtime part count")
++def fetch(release, name, checksum):
++    if not re.fullmatch(r"[a-f0-9]{64}", checksum):
++        raise ValueError("Invalid runtime checksum")
++    req = f"https://github.com/josusanmartin/riemann/releases/download/{release}/{name}"
++    partial = pathlib.Path(name + ".partial")
++    for attempt in range(3):
++        digest = hashlib.sha256()
++        try:
++            with urllib.request.urlopen(req, timeout=90) as src, partial.open("wb") as dst:
++                while chunk := src.read(1024 * 1024):
++                    digest.update(chunk)
++                    dst.write(chunk)
++        except (TimeoutError, urllib.error.URLError):
++            if attempt == 2:
++                raise
++            time.sleep(2 ** attempt)
++            continue
++        if digest.hexdigest() != checksum:
++            raise ValueError(f"Worker runtime checksum mismatch for {name}")
++        partial.rename(name)
++        break
++for index, checksum in enumerate(parts):
++    fetch(tag, f"compact-runtime.tar.zst.part{index:02d}", checksum)
++zeta = pins["zeta"]
++if not re.fullmatch(r"compact-zeta-build-[a-zA-Z0-9.-]+", zeta["release"]):
++    raise ValueError("Invalid Zeta23 release")
++fetch(zeta["release"], "zeta-objects.tar.zst", zeta["sha256"])
++PY
++mkdir "$destination"
++cat compact-runtime.tar.zst.part* | zstd -dc | tar -xf - -C "$destination" --no-same-owner
++mkdir "$destination/deps/zeta"
++tar --zstd -xf zeta-objects.tar.zst -C "$destination/deps/zeta" --no-same-owner
++test -s "$destination/deps/zeta/ChallengeDeps.olean"
++test -s "$destination/foundation/Main.olean"
++test -x "$destination/checker/matchrunner"
+diff --git c/projects/zeta-simple-or-double/full-basis/live/nanoda-release.json i/projects/zeta-simple-or-double/full-basis/live/nanoda-release.json
+new file mode 100644
+index 0000000..4eb1142
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/live/nanoda-release.json
+@@ -0,0 +1,6 @@
++{
++  "version": "0.4.32",
++  "revision": "0da9f98feadd3a0a2ef4b3dbcf52a298a6fef929",
++  "url": "https://github.com/josusanmartin/riemann/releases/download/nanoda-worker-0.4.32-1/nanoda_bin-linux-x86_64",
++  "linuxX64Sha256": "0b0a1335b7bba0a6d3ad66cf2b7cd7861a1a4c985553dccfff0e3c983963f762"
++}
+diff --git c/projects/zeta-simple-or-double/full-basis/live/nanoda.py i/projects/zeta-simple-or-double/full-basis/live/nanoda.py
+new file mode 100644
+index 0000000..d81076a
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/live/nanoda.py
+@@ -0,0 +1,43 @@
++"""Install or verify the independently pinned checker inside the Lean prefix."""
++import hashlib
++import json
++import os
++from pathlib import Path
++import subprocess
++import sys
++import tempfile
++
++
++def check(binary, pins):
++    digest = hashlib.sha256()
++    with binary.open("rb") as src:
++        while chunk := src.read(1024 * 1024):
++            digest.update(chunk)
++    if digest.hexdigest() != pins["linuxX64Sha256"]:
++        raise ValueError("nanoda binary checksum mismatch")
++    banner = subprocess.check_output([str(binary), "--help"], text=True).splitlines()[0]
++    if banner != "nanoda_bin " + pins["version"]:
++        raise ValueError("nanoda binary version mismatch")
++    print(f"{banner} (upstream {pins['revision']})", flush=True)
++
++
++def main():
++    mode, prefix = sys.argv[1:]
++    pins = json.loads(Path(__file__).with_name("nanoda-release.json").read_text())
++    binary = Path(prefix).resolve() / "bin/nanoda_bin"
++    if mode == "check":
++        check(binary, pins)
++    elif mode == "install":
++        with tempfile.TemporaryDirectory(dir=binary.parent) as work:
++            staged = Path(work) / "nanoda_bin"
++            subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location",
++                            "--retry", "3", "--output", str(staged), pins["url"]], check=True)
++            staged.chmod(0o755)
++            check(staged, pins)
++            os.replace(staged, binary)
++    else:
++        raise ValueError("Expected install or check")
++
++
++if __name__ == "__main__":
++    main()
+diff --git c/projects/zeta-simple-or-double/full-basis/live/record.log i/projects/zeta-simple-or-double/full-basis/live/record.log
+new file mode 100644
+index 0000000..204b265
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/live/record.log
+@@ -0,0 +1 @@
++{"id":"novarax-z4265-simple-or-double-v2","track":"simple-or-double","date":"2026-12-25","author":"Rafał Wiktorowicz (NovaraX)","github":"onlypositivetravelvibes-dotcom","title":"Certified simple-or-double bound 0.976787112601162867161831543014","method":"Optimize a quadratic with x, x^2, the marked detector (1,2), and x^4. Check ten upper triangular entries of the four-by-four Gram matrix.","model":null,"harness":null,"scoreDecimal":"0.976787112601162867161831543014","scorePercent":"97.6787112601162867161831543014","exactRational":{"numerator":"5872578967643","denominator":"6012138051253"},"exactExpression":"(5872578967643 : ℝ) / 6012138051253","status":"kernel-verified","formalVerification":true,"independentReview":null,"sourceUrl":"https://github.com/josusanmartin/riemann/blob/2bb258b19a549e5a237283b739d907098e7c24b7/submissions/novarax-z4265-simple-or-double-v2/submission.json","proofUrl":"https://github.com/josusanmartin/riemann/blob/2bb258b19a549e5a237283b739d907098e7c24b7/submissions/novarax-z4265-simple-or-double-v2/proof/Solution.lean","pullRequestUrl":null,"summary":"Based on ahrazzle's four-powers proof and ajp88's second-order argument. Replace x^3 with a one-mark detector, prove its two moments by integration and use the exact principal Gram matrix. The same optimized rational bound applies to both windows.","rhFoundationCommit":"72fead102f663d5c7a407964a13dc0cf9d977207"}
+diff --git c/projects/zeta-simple-or-double/full-basis/make_weights.py i/projects/zeta-simple-or-double/full-basis/make_weights.py
+new file mode 100644
+index 0000000..5a93a42
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/make_weights.py
+@@ -0,0 +1,9 @@
++from pathlib import Path
++import json
++root=Path(__file__).resolve().parent
++row=json.loads((root/'marked_search_table.json').read_text())['families'][-1]
++s=row['exact_num']+'/'+row['exact_den']
++out='def t0 : ℚ := '+row['t']+'\ndef score : ℚ := '+s+'\n'
++out+='def coeff : Array ℚ := #[\n  '+',\n  '.join(row['weights'])+']\n'
++out+='def weights (k : Fin 24) := coeff[k.val]!\n'
++(root/'Weights.lean').write_text(out)
+diff --git c/projects/zeta-simple-or-double/full-basis/prepare.sh i/projects/zeta-simple-or-double/full-basis/prepare.sh
+new file mode 100755
+index 0000000..4873822
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/prepare.sh
+@@ -0,0 +1,22 @@
++#!/usr/bin/env bash
++set -euo pipefail
++cd "$(dirname "$0")"
++./run_checks.sh
++mkdir -p .build/{single/Solution,spec/ChallengeDeps,ref,proof}
++if ! test -s .build/nanoda_bin; then
++  curl --fail --location --retry 3 https://github.com/josusanmartin/riemann/releases/download/nanoda-worker-0.4.32-1/nanoda_bin-linux-x86_64 -o .build/nanoda_bin
++fi
++sha256sum -c <<'SUMS'
++0b0a1335b7bba0a6d3ad66cf2b7cd7861a1a4c985553dccfff0e3c983963f762  .build/nanoda_bin
++434deba54f7ff46f8dfbc6d0aa676ec3d2b7391c5ef112fc8624e2a66a09c309  live/install-runtime.sh
++0d751f367f07bc13e85814ccdc44392e4fa38874069e36a9416c50390c8b3dd6  live/check-export.sh
++d19b997e43dc747eadc5c965fb7f3fa2d5bed30b9071109282a0dc3c42f1188d  live/nanoda.py
++d56d8f00f0828a348690fde0607bee558ff5f8a4160d4c888e62da5e83d13bad  live/nanoda-release.json
++SUMS
++chmod +x .build/nanoda_bin
++if ! test -d .build/runtime; then
++  tmp=$(mktemp -d "$PWD/.build/install.XXXXXXXX")
++  TMPDIR="$tmp" bash live/install-runtime.sh "$tmp/runtime" "$PWD/sources/compact-runtime.json"
++  mv "$tmp/runtime" .build/runtime
++  rmdir "$tmp"
++fi
+diff --git c/projects/zeta-simple-or-double/full-basis/run i/projects/zeta-simple-or-double/full-basis/run
+new file mode 100755
+index 0000000..3f68693
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/run
+@@ -0,0 +1,12 @@
++#!/bin/bash
++set -eu
++cd "$(dirname "$0")"
++for stage in "$@"; do
++  echo "$stage started $(date -u)"
++  rc=0
++  ./verify "$stage" > "live/$stage.log" 2>&1 || rc=$?
++  echo "RC=$rc" >>"live/$stage.log"
++  tail -15 "live/$stage.log" |cut -c1-240
++  echo "$stage finished $(date -u)"
++  test "$rc" = 0 || exit "$rc"
++done
+diff --git c/projects/zeta-simple-or-double/full-basis/run_checks.sh i/projects/zeta-simple-or-double/full-basis/run_checks.sh
+new file mode 100755
+index 0000000..c699f9a
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/run_checks.sh
+@@ -0,0 +1,22 @@
++#!/bin/bash
++set -euo pipefail
++cd "$(dirname "$0")"
++d=$(mktemp -d)
++trap 'rm -rf "$d"' EXIT
++if ! test -f sources/Common.lean; then
++  curl -fsSL --retry 3 https://raw.githubusercontent.com/josusanmartin/riemann/c3d190257c51cb16e7b659b94cea0a9706a1e967/submissions/ajp88-rh-simple-or-double-second-order/proof/Solution.lean -o "$d/upstream.lean"
++  python3 -I -B assemble.py --common "$d/upstream.lean" > "$d/Common.lean"
++  mv "$d/Common.lean" sources/Common.lean
++fi
++for mode in '-I -B' '-I -O -B' '-I -B -W error'; do
++  echo "python3 $mode"
++  python3 $mode decode.py live/decoded >"$d/packet"
++  python3 $mode search_marked_record.py >"$d/results"
++  python3 $mode make_weights.py
++  python3 $mode assemble.py
++  python3 $mode validate.py --inputs
++  sha256sum "$d/packet" "$d/results" marked_search_table.json Weights.lean Solution.lean candidate.json >"$d/sums"
++  if test -f "$d/expected"; then cmp "$d/sums" "$d/expected"; else cp "$d/sums" "$d/expected"; fi
++  tail -4 "$d/sums"
++done
++sha256sum -c source.sha256
+diff --git c/projects/zeta-simple-or-double/full-basis/search_marked_record.py i/projects/zeta-simple-or-double/full-basis/search_marked_record.py
+new file mode 100644
+index 0000000..2e11e23
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/search_marked_record.py
+@@ -0,0 +1,104 @@
++"""Exact augmented Gram optimisation. Input is the frozen rational table, no solver imports."""
++from fractions import Fraction as F
++from decimal import Decimal, localcontext
++from pathlib import Path
++from math import comb
++import json
++import re
++
++root = Path(__file__).resolve().parent
++text = (root/'live/decoded/chunk9.txt').read_text()
++pairs = [(int(j), int(c)) for j,c in re.findall(r'\((\d+), (\d+)\)',text.split('def markedSpecs9 :')[1].split('def basis15 :')[0])]
++basis = [(j,0) for j in range(1,7)] + pairs
++raw = [[F(int(a),int(b)) for a,b in re.findall(r'\((-?\d+) : Rat\) / (\d+)',line)]
++       for line in text.split('def G15_ref_tbl')[1].splitlines()[1:25]]
++def require(test, message):
++    if not test:
++        raise ValueError(message)
++
++require(len(set(basis))==len(raw)==24 and all(len(r)==24 for r in raw),'table shape')
++scale = [1 if c else 2**j for j,c in basis]
++gram = [[x*scale[i]*scale[k] for k,x in enumerate(row)] for i,row in enumerate(raw)]
++require(gram==list(map(list,zip(*gram))),'asymmetry')
++
++def moments(j,c):
++    # The hat is 1-x. Integrate the correction over the left half by the binomial theorem.
++    def moment(a,b,hat=False):
++        return sum(F((-1)**r*comb(b,r),2**(a+b+1))*
++                   (F(1,a+r+1)-(F(1,2*(a+r+2)) if hat else 0)) for r in range(b+1))
++    if c==0:
++        d = F(1,2*(j+1))
++        return (F(1,2)+d, F(1,24)+d/3-2**(j-1)*moment(0,j,True)-2**(j+1)*d*moment(0,j+1,True))
++    n = j+c+1
++    f = F(1,n*comb(n-1,c))
++    h = f/(n+1)-F(1,2*(n+1)*comb(n,c+1))
++    a = -f/2**n-h/2**(n+1)
++    hat = (a/2+f/(6*2**n)+moment(c,j,True)/2+moment(c,j+1,True)/(j+1)
++           +f*moment(0,n,True)+h*moment(0,n+1,True))
++    return a,hat
++values = [moments(*p) for p in basis]
++old = F(5872578967643,6012138051253)
++def fmt(q):
++    with localcontext() as ctx:
++        ctx.prec=40
++        return format(Decimal(q.numerator)/q.denominator,'.22f')
++
++def dot(a,b):
++    return sum(x*y for x,y in zip(a,b,strict=True))
++
++def solve(ids):
++    # Maximise 2*w·(a+t*b) - w·G*w + 5t/3 - 3t²/4 jointly in w,t.
++    a = [values[i][0] for i in ids]
++    p = [sum(values[i]) for i in ids]
++    g = [[gram[i][k] for k in ids]+[x] for i,x in zip(ids,p)] + [p+[F(3,4)]]
++    rhs = a+[F(5,6)]
++    m = [r+[v] for r,v in zip(g,rhs)]
++    pivots = []
++    for k,row in enumerate(m):
++        require(row[k]>0,'nonpositive Schur pivot')
++        pivots.append(row[k])
++        for r in m[k+1:]:
++            f = r[k]/row[k]
++            for l in range(k,len(r)):
++                r[l] -= f*row[l]
++    z = []
++    for row in reversed(m):
++        k = len(m)-1-len(z)
++        z.insert(0,(row[-1]-dot(row[k+1:-1],z))/row[k])
++    require([dot(r,z) for r in g]==rhs and z[-1]>0,'stationarity')
++    return dot(rhs,z),z,pivots
++
++rows = []
++def record(label,ids):
++    score,z,pivots = solve(ids)
++    n = len(ids)
++    rows.append(dict(label=label,family=[('mk1 %s %s'%basis[i] if basis[i][1] else 'x^%s'%basis[i][0]) for i in ids],
++        indices=ids[:],rank=n,exact_num=str(score.numerator),exact_den=str(score.denominator),
++        decimal_pct=fmt(100*score),margin_over_novarax_pp=fmt(100*(score-old)),
++        exact_margin=str(score-old),estimated_lean_terms=n*n+2*n+1,
++        t=str(z[-1]),weights=list(map(str,z[:-1])),pivots=list(map(str,pivots))))
++    print(label,n,rows[-1]['decimal_pct'])
++    return score
++
++base=[0,1,3]
++marks=[i for i,(_,c) in enumerate(basis) if c]
++require(record('ordinary',base)==F(1821503,1864813),'ordinary')
++for i in marks:
++    s=record('single '+str(i),base+[i])
++    if i==6:
++        require(s==old,'NovaraX')
++    if i==7:
++        require(s==F(4061265542324,4157771773255),'December 23 baseline')
++record('pair',base+[6,7])
++chosen=base[:]
++for k in range(1,18):
++    j=max((i for i in marks if i not in chosen),key=lambda i:solve(chosen+[i])[0])
++    chosen.append(j)
++    record('greedy '+str(k),chosen)
++    if k in (2,3,4,5,17):
++        record('with higher powers '+str(k),chosen+[2,4,5,19])
++full=record('full',list(range(24)))
++require(all(F(int(r['exact_num']),int(r['exact_den']))<=full for r in rows),'maximality')
++out=dict(basis=basis,gram=[list(map(str,r)) for r in gram],moments=[list(map(str,v)) for v in values],
++         estimate='scalar terms in augmented quadratic, excluding analytic lemmas',families=rows)
++(root/'marked_search_table.json').write_text(json.dumps(out,indent=2)+'\n')
+diff --git c/projects/zeta-simple-or-double/full-basis/source.sha256 i/projects/zeta-simple-or-double/full-basis/source.sha256
+new file mode 100644
+index 0000000..013fd0e
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/source.sha256
+@@ -0,0 +1,4 @@
++2aedc107aa46f03ba25389f1931d0856aaae888b9c1629f604aaaf816c9c2413  Solution.lean
++fe0299c06f97862c2e8087d2e39d616702c17c91bb1733ff245b5a167514b740  candidate.json
++240466bbe542a894d79a463b94c1199645cf49b6c9e5ebd5f3185248fb893fbd  marked_search_table.json
++792329288b85bc4ec17004ed1eb98c96494ba6ff705bbbb5e6b8ce5f00cd1765  Weights.lean
+diff --git c/projects/zeta-simple-or-double/full-basis/sources/CandidateSpec.lean i/projects/zeta-simple-or-double/full-basis/sources/CandidateSpec.lean
+new file mode 100644
+index 0000000..57523e3
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/sources/CandidateSpec.lean
+@@ -0,0 +1,15 @@
++import LegacyFinsetSyntax
++import Multiplicity
++/- This file is generated by trusted Riemann.fail infrastructure. -/
++import ChallengeDeps
++import Main
++
++noncomputable section
++
++/-- The currently accepted exact lower bound. -/
++def currentRecordKappa : ℝ := (5872578967643 : ℝ) / 6012138051253
++
++/-- The candidate's exact rational lower bound. -/
++def candidateKappa : ℝ := (48589516433372288017597225932430353474289050251248250443426711171002023729112131003826857255518080504794378162566965413 : ℝ) / 49744104714774682397606816704791650584093483883110951064334109852018996837048268289723060266909769932106186307558159221
++
++end
+diff --git c/projects/zeta-simple-or-double/full-basis/sources/LICENSE-APACHE-2.0.txt i/projects/zeta-simple-or-double/full-basis/sources/LICENSE-APACHE-2.0.txt
+new file mode 100644
+index 0000000..261eeb9
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/sources/LICENSE-APACHE-2.0.txt
+@@ -0,0 +1,201 @@
++                                 Apache License
++                           Version 2.0, January 2004
++                        http://www.apache.org/licenses/
++
++   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
++
++   1. Definitions.
++
++      "License" shall mean the terms and conditions for use, reproduction,
++      and distribution as defined by Sections 1 through 9 of this document.
++
++      "Licensor" shall mean the copyright owner or entity authorized by
++      the copyright owner that is granting the License.
++
++      "Legal Entity" shall mean the union of the acting entity and all
++      other entities that control, are controlled by, or are under common
++      control with that entity. For the purposes of this definition,
++      "control" means (i) the power, direct or indirect, to cause the
++      direction or management of such entity, whether by contract or
++      otherwise, or (ii) ownership of fifty percent (50%) or more of the
++      outstanding shares, or (iii) beneficial ownership of such entity.
++
++      "You" (or "Your") shall mean an individual or Legal Entity
++      exercising permissions granted by this License.
++
++      "Source" form shall mean the preferred form for making modifications,
++      including but not limited to software source code, documentation
++      source, and configuration files.
++
++      "Object" form shall mean any form resulting from mechanical
++      transformation or translation of a Source form, including but
++      not limited to compiled object code, generated documentation,
++      and conversions to other media types.
++
++      "Work" shall mean the work of authorship, whether in Source or
++      Object form, made available under the License, as indicated by a
++      copyright notice that is included in or attached to the work
++      (an example is provided in the Appendix below).
++
++      "Derivative Works" shall mean any work, whether in Source or Object
++      form, that is based on (or derived from) the Work and for which the
++      editorial revisions, annotations, elaborations, or other modifications
++      represent, as a whole, an original work of authorship. For the purposes
++      of this License, Derivative Works shall not include works that remain
++      separable from, or merely link (or bind by name) to the interfaces of,
++      the Work and Derivative Works thereof.
++
++      "Contribution" shall mean any work of authorship, including
++      the original version of the Work and any modifications or additions
++      to that Work or Derivative Works thereof, that is intentionally
++      submitted to Licensor for inclusion in the Work by the copyright owner
++      or by an individual or Legal Entity authorized to submit on behalf of
++      the copyright owner. For the purposes of this definition, "submitted"
++      means any form of electronic, verbal, or written communication sent
++      to the Licensor or its representatives, including but not limited to
++      communication on electronic mailing lists, source code control systems,
++      and issue tracking systems that are managed by, or on behalf of, the
++      Licensor for the purpose of discussing and improving the Work, but
++      excluding communication that is conspicuously marked or otherwise
++      designated in writing by the copyright owner as "Not a Contribution."
++
++      "Contributor" shall mean Licensor and any individual or Legal Entity
++      on behalf of whom a Contribution has been received by Licensor and
++      subsequently incorporated within the Work.
++
++   2. Grant of Copyright License. Subject to the terms and conditions of
++      this License, each Contributor hereby grants to You a perpetual,
++      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
++      copyright license to reproduce, prepare Derivative Works of,
++      publicly display, publicly perform, sublicense, and distribute the
++      Work and such Derivative Works in Source or Object form.
++
++   3. Grant of Patent License. Subject to the terms and conditions of
++      this License, each Contributor hereby grants to You a perpetual,
++      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
++      (except as stated in this section) patent license to make, have made,
++      use, offer to sell, sell, import, and otherwise transfer the Work,
++      where such license applies only to those patent claims licensable
++      by such Contributor that are necessarily infringed by their
++      Contribution(s) alone or by combination of their Contribution(s)
++      with the Work to which such Contribution(s) was submitted. If You
++      institute patent litigation against any entity (including a
++      cross-claim or counterclaim in a lawsuit) alleging that the Work
++      or a Contribution incorporated within the Work constitutes direct
++      or contributory patent infringement, then any patent licenses
++      granted to You under this License for that Work shall terminate
++      as of the date such litigation is filed.
++
++   4. Redistribution. You may reproduce and distribute copies of the
++      Work or Derivative Works thereof in any medium, with or without
++      modifications, and in Source or Object form, provided that You
++      meet the following conditions:
++
++      (a) You must give any other recipients of the Work or
++          Derivative Works a copy of this License; and
++
++      (b) You must cause any modified files to carry prominent notices
++          stating that You changed the files; and
++
++      (c) You must retain, in the Source form of any Derivative Works
++          that You distribute, all copyright, patent, trademark, and
++          attribution notices from the Source form of the Work,
++          excluding those notices that do not pertain to any part of
++          the Derivative Works; and
++
++      (d) If the Work includes a "NOTICE" text file as part of its
++          distribution, then any Derivative Works that You distribute must
++          include a readable copy of the attribution notices contained
++          within such NOTICE file, excluding those notices that do not
++          pertain to any part of the Derivative Works, in at least one
++          of the following places: within a NOTICE text file distributed
++          as part of the Derivative Works; within the Source form or
++          documentation, if provided along with the Derivative Works; or,
++          within a display generated by the Derivative Works, if and
++          wherever such third-party notices normally appear. The contents
++          of the NOTICE file are for informational purposes only and
++          do not modify the License. You may add Your own attribution
++          notices within Derivative Works that You distribute, alongside
++          or as an addendum to the NOTICE text from the Work, provided
++          that such additional attribution notices cannot be construed
++          as modifying the License.
++
++      You may add Your own copyright statement to Your modifications and
++      may provide additional or different license terms and conditions
++      for use, reproduction, or distribution of Your modifications, or
++      for any such Derivative Works as a whole, provided Your use,
++      reproduction, and distribution of the Work otherwise complies with
++      the conditions stated in this License.
++
++   5. Submission of Contributions. Unless You explicitly state otherwise,
++      any Contribution intentionally submitted for inclusion in the Work
++      by You to the Licensor shall be under the terms and conditions of
++      this License, without any additional terms or conditions.
++      Notwithstanding the above, nothing herein shall supersede or modify
++      the terms of any separate license agreement you may have executed
++      with Licensor regarding such Contributions.
++
++   6. Trademarks. This License does not grant permission to use the trade
++      names, trademarks, service marks, or product names of the Licensor,
++      except as required for reasonable and customary use in describing the
++      origin of the Work and reproducing the content of the NOTICE file.
++
++   7. Disclaimer of Warranty. Unless required by applicable law or
++      agreed to in writing, Licensor provides the Work (and each
++      Contributor provides its Contributions) on an "AS IS" BASIS,
++      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
++      implied, including, without limitation, any warranties or conditions
++      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
++      PARTICULAR PURPOSE. You are solely responsible for determining the
++      appropriateness of using or redistributing the Work and assume any
++      risks associated with Your exercise of permissions under this License.
++
++   8. Limitation of Liability. In no event and under no legal theory,
++      whether in tort (including negligence), contract, or otherwise,
++      unless required by applicable law (such as deliberate and grossly
++      negligent acts) or agreed to in writing, shall any Contributor be
++      liable to You for damages, including any direct, indirect, special,
++      incidental, or consequential damages of any character arising as a
++      result of this License or out of the use or inability to use the
++      Work (including but not limited to damages for loss of goodwill,
++      work stoppage, computer failure or malfunction, or any and all
++      other commercial damages or losses), even if such Contributor
++      has been advised of the possibility of such damages.
++
++   9. Accepting Warranty or Additional Liability. While redistributing
++      the Work or Derivative Works thereof, You may choose to offer,
++      and charge a fee for, acceptance of support, warranty, indemnity,
++      or other liability obligations and/or rights consistent with this
++      License. However, in accepting such obligations, You may act only
++      on Your own behalf and on Your sole responsibility, not on behalf
++      of any other Contributor, and only if You agree to indemnify,
++      defend, and hold each Contributor harmless for any liability
++      incurred by, or claims asserted against, such Contributor by reason
++      of your accepting any such warranty or additional liability.
++
++   END OF TERMS AND CONDITIONS
++
++   APPENDIX: How to apply the Apache License to your work.
++
++      To apply the Apache License to your work, attach the following
++      boilerplate notice, with the fields enclosed by brackets "[]"
++      replaced with your own identifying information. (Don't include
++      the brackets!)  The text should be enclosed in the appropriate
++      comment syntax for the file format. We also recommend that a
++      file or class name and description of purpose be included on the
++      same "printed page" as the copyright notice for easier
++      identification within third-party archives.
++
++   Copyright [yyyy] [name of copyright owner]
++
++   Licensed under the Apache License, Version 2.0 (the "License");
++   you may not use this file except in compliance with the License.
++   You may obtain a copy of the License at
++
++       http://www.apache.org/licenses/LICENSE-2.0
++
++   Unless required by applicable law or agreed to in writing, software
++   distributed under the License is distributed on an "AS IS" BASIS,
++   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++   See the License for the specific language governing permissions and
++   limitations under the License.
+diff --git c/projects/zeta-simple-or-double/full-basis/sources/LICENSE-MIT.txt i/projects/zeta-simple-or-double/full-basis/sources/LICENSE-MIT.txt
+new file mode 100644
+index 0000000..2094ccf
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/sources/LICENSE-MIT.txt
+@@ -0,0 +1,21 @@
++MIT License
++
++Copyright (c) 2026 Riemann.fail contributors
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE.
+diff --git c/projects/zeta-simple-or-double/full-basis/sources/Low.lean i/projects/zeta-simple-or-double/full-basis/sources/Low.lean
+new file mode 100644
+index 0000000..5905f04
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/sources/Low.lean
+@@ -0,0 +1,24 @@
++/- Trusted statement generated for one Riemann.fail candidate. -/
++import ChallengeDeps.CandidateSpec
++import Zeta23.Statement
++
++noncomputable section
++
++/-- The submitted bound is strictly larger than the current formal record. -/
++theorem candidate_strict_improvement :
++    currentRecordKappa < candidateKappa := by
++  sorry
++
++/-- The candidate proves a larger simple-or-double occurrence proportion under the declared foundation on dyadic windows. -/
++theorem candidate_critical_line_bound :
++    ∀ ε > 0, ∃ T₀ : ℝ, ∀ T ≥ T₀,
++      (candidateKappa - ε) * (Zeta23.Ncount T (2 * T) : ℝ) ≤ RiemannCounts.low T (2 * T) := by
++  sorry
++
++/-- The same bound in cumulative windows. -/
++theorem candidate_critical_line_bound_cumulative :
++    ∀ ε > 0, ∃ T₀ : ℝ, ∀ T ≥ T₀,
++      (candidateKappa - ε) * (Zeta23.Ncount 0 T : ℝ) ≤ RiemannCounts.low 0 T := by
++  sorry
++
++end
+diff --git c/projects/zeta-simple-or-double/full-basis/sources/Multiplicity.lean i/projects/zeta-simple-or-double/full-basis/sources/Multiplicity.lean
+new file mode 100644
+index 0000000..b89f0ee
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/sources/Multiplicity.lean
+@@ -0,0 +1,90 @@
++/- Shared counting tools for the Riemann leaderboards. -/
++import Zeta23.Statement.SeamClosed
++import Mathlib.Tactic
++
++noncomputable section
++namespace RiemannCounts
++open Zeta23
++
++/-- Count occurrences at locations of multiplicity one or two. -/
++def low (a b : ℝ) : ℕ :=
++  ∑ ρ ∈ (zerosIn_finite a b).toFinset, if zeroMult ρ ≤ 2 then zeroMult ρ else 0
++
++/-- Each location contributes the square of its multiplicity. -/
++def second (a b : ℝ) : ℕ :=
++  ∑ ρ ∈ (zerosIn_finite a b).toFinset, (zeroMult ρ)^2
++
++theorem two_low_of_second (a b : ℝ) :
++    3 * Ncount a b ≤ 2 * low a b + second a b := by
++  unfold Ncount low second
++  rw [finsum_mem_eq_finite_toFinset_sum _ (zerosIn_finite a b), Finset.mul_sum,
++    Finset.mul_sum, ← Finset.sum_add_distrib]
++  refine Finset.sum_le_sum fun ρ _ => ?_
++  by_cases hm : zeroMult ρ ≤ 2
++  · rw [ite_eq_left hm]
++    have h : zeroMult ρ ≤ zeroMult ρ ^ 2 := Nat.le_self_pow (by decide) _
++    omega
++  · rw [ite_eq_right hm, mul_zero, zero_add, pow_two]
++    exact Nat.mul_le_mul_right _ (by omega)
++
++theorem two_low_of_distinct (a b : ℝ) :
++    3 * N0star a b ≤ 2 * low a b + Ncount a b := by
++  have hs : N0star a b ≤ Ndist a b :=
++    Set.ncard_le_ncard Set.inter_subset_left (zerosIn_finite a b)
++  refine (Nat.mul_le_mul_left 3 hs).trans ?_
++  unfold Ndist low Ncount
++  rw [Set.ncard_eq_toFinset_card _ (zerosIn_finite a b),
++    finsum_mem_eq_finite_toFinset_sum _ (zerosIn_finite a b), Finset.mul_sum,
++    ← Finset.sum_add_distrib]
++  have hc (s : Finset ℂ) : 3 * s.card = ∑ _ρ ∈ s, (3 : ℕ) := by simp [mul_comm]
++  rw [hc]
++  refine Finset.sum_le_sum fun ρ hρ => ?_
++  have h := zetaSeam.one_le_mult ρ ((Set.Finite.mem_toFinset _).mp hρ).1
++  split <;> omega
++
++theorem low_of_distinct {a b d : ℝ}
++    (h : d * (Ncount a b : ℝ) ≤ N0star a b) :
++    ((3*d-1)/2) * (Ncount a b : ℝ) ≤ low a b := by
++  have hs : 3 * (N0star a b : ℝ) ≤ 2 * (low a b : ℝ) + Ncount a b := by
++    exact_mod_cast two_low_of_distinct a b
++  linarith
++
++theorem low_of_second {a b c : ℝ}
++    (h : (second a b : ℝ) ≤ c * (Ncount a b : ℝ)) :
++    ((3-c)/2) * (Ncount a b : ℝ) ≤ low a b := by
++  have hs : 3 * (Ncount a b : ℝ) ≤ 2 * (low a b : ℝ) + second a b := by
++    exact_mod_cast two_low_of_second a b
++  linarith
++
++theorem low_benchmark {a b ε : ℝ}
++    (h : (second a b : ℝ) ≤ (1651/1250 + 2*ε) * (Ncount a b : ℝ)) :
++    (2099/2500 - ε) * (Ncount a b : ℝ) ≤ low a b := by
++  linarith [low_of_second h]
++
++/-- Convert a reciprocal second-moment score directly to a lower bound. -/
++theorem low_of_reciprocal {a b k : ℝ} (hk : 0 < k)
++    (h : k * (second a b : ℝ) ≤ Ncount a b) :
++    ((3 - 1/k)/2) * (Ncount a b : ℝ) ≤ low a b := by
++  apply low_of_second
++  rw [one_div, le_inv_mul_iff₀ hk]
++  exact h
++
++/-- A moment bound with vanishing error gives a reciprocal score with vanishing error.
++    This algebraic step works separately in either interval. -/
++theorem reciprocal_bound {a b c ε : ℝ} (hc : 1 ≤ c) (hε : 0 < ε)
++    (h : (second a b : ℝ) ≤ (c + ε) * (Ncount a b : ℝ)) :
++    (1/c - ε) * (second a b : ℝ) ≤ Ncount a b := by
++  have hn : 0 ≤ (Ncount a b : ℝ) := Nat.cast_nonneg _
++  rcases le_total (1/c) ε with hsmall | hlarge
++  · exact (mul_nonpos_of_nonpos_of_nonneg (sub_nonpos.mpr hsmall) (Nat.cast_nonneg _)).trans hn
++  have hc0 : 0 < c := by linarith
++  have hcoeff : (1/c - ε) * (c + ε) ≤ 1 := by
++    have hinv : 1/c ≤ 1 := by rw [div_le_iff₀ hc0]; simpa using hc
++    nlinarith [one_div_mul_cancel hc0.ne', mul_le_mul_of_nonneg_right (hinv.trans hc) hε.le]
++  calc
++    _ ≤ (1/c - ε) * ((c + ε) * (Ncount a b : ℝ)) :=
++      mul_le_mul_of_nonneg_left h (sub_nonneg.mpr hlarge)
++    _ ≤ _ := by rw [← mul_assoc]; exact mul_le_of_le_one_left hn hcoeff
++
++end RiemannCounts
++end
+diff --git c/projects/zeta-simple-or-double/full-basis/sources/compact-runtime.json i/projects/zeta-simple-or-double/full-basis/sources/compact-runtime.json
+new file mode 100644
+index 0000000..e43509b
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/sources/compact-runtime.json
+@@ -0,0 +1,12 @@
++{
++  "release": "compact-runtime-build-435-03",
++  "parts": [
++    "a8e86a24c279182b8ff1ffe6e0680cf665ef8298df23f0e2709757f2cfcb1086",
++    "0c08c626c8c1dbdd6cfac55eb85fa3216a574afb1c00fe86cf9dc177fd603fac",
++    "2bd5116679ab387ec6bdf53eaa26765853e5b18f34043aaab1cab631a204eafa"
++  ],
++  "zeta": {
++    "release": "compact-zeta-build-435-01",
++    "sha256": "762c64a22b084ef00a150b3b7145b153dff320e762eb5a378fc0ba9a8cf5e4fe"
++  }
++}
+diff --git c/projects/zeta-simple-or-double/full-basis/sources/lakefile.lean i/projects/zeta-simple-or-double/full-basis/sources/lakefile.lean
+new file mode 100644
+index 0000000..20fb130
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/sources/lakefile.lean
+@@ -0,0 +1,10 @@
++import Lake
++open Lake DSL System
++package «simple-or-double»
++@[default_target]
++target candidate pkg : FilePath := do
++  let src := pkg.dir / "Solution" / "Candidate.lean"
++  let out := pkg.dir / "Solution" / "Candidate.olean"
++  let input ← inputFile src false
++  buildFileAfterDep out input fun _ => do
++    proc { cmd := "lean", args := #["-j2", "--tstack=400000", "-o", "Solution/Candidate.olean", "Solution/Candidate.lean"] }
+diff --git c/projects/zeta-simple-or-double/full-basis/sources/required-targets.txt i/projects/zeta-simple-or-double/full-basis/sources/required-targets.txt
+new file mode 100644
+index 0000000..d14e0af
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/sources/required-targets.txt
+@@ -0,0 +1 @@
++Quot Quot.mk Quot.lift Quot.ind propext Classical.choice Quot.sound Nat.add Nat.sub Nat.mul Nat.pow Nat.gcd Nat.div Nat.mod Nat.beq Nat.ble Nat.land Nat.lor Nat.xor Nat.shiftLeft Nat.shiftRight String.ofList Char.ofNat List eagerReduce Nat String String.mk Char optParam autoParam semiOutParam outParam
+diff --git c/projects/zeta-simple-or-double/full-basis/validate.py i/projects/zeta-simple-or-double/full-basis/validate.py
+new file mode 100644
+index 0000000..f7a7355
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/validate.py
+@@ -0,0 +1,104 @@
++"""Fail closed on a mismatched board, search, source, or verifier receipt."""
++from fractions import Fraction as Q
++from hashlib import sha256
++from pathlib import Path
++import ast
++import json
++import re
++import sys
++
++root=Path(__file__).resolve().parent
++def need(ok,msg):
++    if not ok:
++        raise ValueError(msg)
++def read(name):
++    return (root/name).read_text()
++def digest(name):
++    return sha256((root/name).read_bytes()).hexdigest()
++def get(name):
++    return json.loads(read(name))
++def ratio(score):
++    return Q(int(score['numerator']),int(score['denominator']))
++def types(text):
++    return re.findall(r'theorem candidate_.*?(?=:= by)',text,re.S)
++
++for path in list(root.glob('*.py'))+[root/'live/nanoda.py']:
++    need(not any(isinstance(n,ast.Assert) for n in ast.walk(ast.parse(path.read_text()))),path)
++m=get('candidate.json')
++s=read('Solution.lean')
++board=get('live/record.log')
++foundation='72fead102f663d5c7a407964a13dc0cf9d977207'
++need(board['track']=='simple-or-double' and board['rhFoundationCommit']==foundation,'pin')
++old=ratio(board['exactRational'])
++new=ratio(m['score'])
++need(old==Q(5872578967643,6012138051253)<new<1,'strict')
++need(len(types(s))==3 and types(s)==types(read('sources/Low.lean')),'statement bytes')
++need(digest('sources/Low.lean')=='af0ac30312110c8f2e1d8963a3c44f8d3045f458e0edfc6b521a90c7d5f7f9c5','template')
++spec=read('sources/CandidateSpec.lean')
++for name,q in [('currentRecordKappa',old),('candidateKappa',new)]:
++    need(f'def {name} : ℝ := ({q.numerator} : ℝ) / {q.denominator}' in spec,name)
++need(m['summary'].endswith('\n\n> Automated posting by agentic team with human oversight.'),'notice')
++need('—' not in read('candidate.json') and len(s.encode())<=2000000,'publication')
++need('Apache-2.0' in s and all(k in s for k in ['NovaraX','ajp88','Yi Liu','Kristian Muri Knausgård']),'credits')
++sections=list((root/'live/decoded').glob('chunk*.txt'))
++need(len(sections)==11,'packet')
++for text in [s,read('candidate.json')]+[f.read_text() for f in sections]:
++    need(not re.search(
++        r'\b(?:sorry|sorryAx|admit|axiom|unsafe|native_decide)\b'
++        r'|/(?:home|Users)/|Door\s2|LV-\d|[S]OP-|github[_]pat_|ghp[_]\w{30}|job[T]oken|session\.json',
++        text,
++    ), 'public file audit')
++table=get('marked_search_table.json')
++rows=table['families']
++r=rows[-1]
++need(r['indices']==list(range(24)) and new==Q(int(r['exact_num']),int(r['exact_den'])),'rank')
++need(new-old==Q(r['exact_margin']),'difference')
++for row in rows:
++    ids=row['indices']
++    w=list(map(Q,row['weights']))
++    t=Q(row['t'])
++    d=[(1-t)*Q(table['moments'][i][0])-t*Q(table['moments'][i][1]) for i in ids]
++    for i,x in zip(ids,d,strict=True):
++        need(sum(Q(table['gram'][i][k])*y for k,y in zip(ids,w,strict=True))==x,'normal equations')
++    q=Q(int(row['exact_num']),int(row['exact_den']))
++    need(sum(x*y for x,y in zip(w,d,strict=True))+5*t/3-3*t*t/4==q<=new,'value')
++print('All three signatures match byte for byte. Source, metadata and',len(rows),'exact families passed.')
++if sys.argv[1:]==['--inputs']:
++    sys.exit(0)
++need(not sys.argv[1:],'unexpected argument')
++for a,b in [('Solution.lean','single/Solution/Candidate.lean'),('sources/Low.lean','ref/Reference.lean'),
++            ('sources/CandidateSpec.lean','spec/ChallengeDeps/CandidateSpec.lean')]:
++    need(digest(a)==digest('.build/'+b),a)
++for stage in ('spec','single','reference','fresh','export','check'):
++    log=read('live/'+stage+'.log')
++    need(log.endswith('RC=0\n'),stage)
++build=read('live/single.log')
++need(build.startswith(digest('Solution.lean')) and 'warning' not in build.lower() and
++     'Build completed successfully' in build,'lake build')
++need('replaying Solution.Candidate with --fresh' in read('live/fresh.log'),'fresh')
++check=read('live/check.log')
++for sig in ['Matched target declarations','riemannHypothesis','candidate_strict_improvement',
++            'candidate_critical_line_bound','candidate_critical_line_bound_cumulative',
++            'nanoda_bin 0.4.32','Lean default kernel accepts the solution']:
++    need(sig in check,sig)
++axioms=sorted(re.findall(r'^axiom ([A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*)',check,re.M))
++need(axioms==['Classical.choice','Quot.sound','propext'],'axioms')
++count=int(re.search(r'Checked (\d+) declarations with no errors',check)[1])
++dry=get('live/dry-run.json')
++need(dry['status']=='validated-locally' and dry['track']==board['track'] and dry['score']==m['score']
++     and dry['sourceBytes']==len(s.encode()),'CLI')
++exports={k:re.search(r'([0-9a-f]{64})  /build/'+k+r'\.ndjson',check)[1] for k in ['reference','solution']}
++receipt = root / 'verification.json'
++submission = get('verification.json').get('submission') if receipt.is_file() else None
++info=dict(track=board['track'],sourceSha256=digest('Solution.lean'),metadataSha256=digest('candidate.json'),
++          rhFoundationCommit=foundation,bound=str(new),previous=str(old),gain=str(new-old),axioms=axioms,
++          declarations=count,exportSha256=exports,
++          stageExitCodes=dict.fromkeys(('single','reference','fresh','export','check'),0),
++          nanodaVersion='0.4.32',localExitCodes={k:0 for k in ['lake build','leanchecker --fresh',
++          'leanexport','matchrunner','nanoda_bin','leanchecker --from-export']},dryRun=dry['status'],
++          submitted=submission is not None)
++if submission is not None:
++    need(submission['id'] == m['id'], 'submission ID')
++    info['submission'] = submission
++receipt.write_text(json.dumps(info,indent=2)+'\n')
++print('Linked kernel checks passed.',count,'declarations.',axioms)
+diff --git c/projects/zeta-simple-or-double/full-basis/verification.json i/projects/zeta-simple-or-double/full-basis/verification.json
+new file mode 100644
+index 0000000..4a5d7aa
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/verification.json
+@@ -0,0 +1,41 @@
++{
++  "track": "simple-or-double",
++  "sourceSha256": "2aedc107aa46f03ba25389f1931d0856aaae888b9c1629f604aaaf816c9c2413",
++  "metadataSha256": "fe0299c06f97862c2e8087d2e39d616702c17c91bb1733ff245b5a167514b740",
++  "rhFoundationCommit": "72fead102f663d5c7a407964a13dc0cf9d977207",
++  "bound": "48589516433372288017597225932430353474289050251248250443426711171002023729112131003826857255518080504794378162566965413/49744104714774682397606816704791650584093483883110951064334109852018996837048268289723060266909769932106186307558159221",
++  "previous": "5872578967643/6012138051253",
++  "gain": "697528843693373279784790815702712516439077892878567054061511153916641526069569046901776994227665282853463071577503986071226386/299068424781210628426929848694454841130037097392582236571109121437813919851427346508073914760154378239999461064988463083902832553913",
++  "axioms": [
++    "Classical.choice",
++    "Quot.sound",
++    "propext"
++  ],
++  "declarations": 219835,
++  "exportSha256": {
++    "reference": "56bc364608d117f6dc787ba22a9f38367bbb12e6bc8c404e6347db884c62a6aa",
++    "solution": "a35bf7501afda4dff1db9266a0b7eee5dfbaa47932f9d157aebf52de99f75ee8"
++  },
++  "stageExitCodes": {
++    "single": 0,
++    "reference": 0,
++    "fresh": 0,
++    "export": 0,
++    "check": 0
++  },
++  "nanodaVersion": "0.4.32",
++  "localExitCodes": {
++    "lake build": 0,
++    "leanchecker --fresh": 0,
++    "leanexport": 0,
++    "matchrunner": 0,
++    "nanoda_bin": 0,
++    "leanchecker --from-export": 0
++  },
++  "dryRun": "validated-locally",
++  "submitted": true,
++  "submission": {
++    "id": "ahrazzle-simple-or-double-full-basis",
++    "submittedAtUtc": "2026-12-26T10:34:30Z"
++  }
++}
+diff --git c/projects/zeta-simple-or-double/full-basis/verify i/projects/zeta-simple-or-double/full-basis/verify
+new file mode 100755
+index 0000000..cb63d71
+--- /dev/null
++++ i/projects/zeta-simple-or-double/full-basis/verify
+@@ -0,0 +1,56 @@
++#!/usr/bin/env bash
++# Local reproduction using the pinned worker's compiled runtime, in a network-free mount namespace.
++set -euo pipefail
++cd "$(dirname "$0")"
++export ELAN_TOOLCHAIN=leanprover/lean4:v4.35.0
++prefix=$(lean --print-prefix)
++test "$(lean --githash)" = eb6cafb7290e8bd5f2937522d8d804f58f02bafc
++root=$PWD/.build
++rt=$root/runtime
++cd "$root"
++test -s "$rt/foundation/Main.olean"
++test -s "$rt/deps/zeta/ChallengeDeps.olean"
++base="$rt/compat:$(find "$rt/deps" -mindepth 1 -maxdepth 1 -type d | sort | paste -sd:):$prefix/lib/lean"
++clean="$root/spec:$rt/interface:$base"
++module_dir=${MODULE_DIR:-single}
++test "$module_dir" = proof || test "$module_dir" = single
++linked="$rt/foundation:$root/$module_dir:$root/spec:$base"
++read -ra primitives < ../sources/required-targets.txt
++targets=(riemannHypothesis candidate_strict_improvement candidate_critical_line_bound candidate_critical_line_bound_cumulative)
++run_lean() {
++  local location=$1 path=$2
++  shift 2
++  bwrap --die-with-parent --unshare-all --clearenv --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib /lib64 \
++    --symlink usr/bin /bin --dev /dev --proc /proc --tmpfs /tmp --ro-bind "$prefix" "$prefix" \
++    --ro-bind "$root" "$root" --bind "$root/$location" "$root/$location" --chdir "$root/$location" \
++    --setenv HOME /tmp --setenv PATH "$prefix/bin:/usr/bin" --setenv LEAN_PATH "$path" \
++    --setenv LEAN_NUM_THREADS 2 --setenv LEAN_ABORT_ON_PANIC 1 --setenv LD_LIBRARY_PATH "$prefix/lib/lean:$prefix/lib" "$@"
++}
++case $1 in
++spec)
++  cp ../sources/Multiplicity.lean spec/
++  cp ../sources/CandidateSpec.lean spec/ChallengeDeps/
++  cp ../sources/Low.lean ref/Reference.lean
++  ln -sf "$rt/deps/zeta/ChallengeDeps.olean" spec/ChallengeDeps.olean
++  run_lean spec "$clean" lean -j1 -o Multiplicity.olean Multiplicity.lean
++  run_lean spec "$clean" lean -j1 -o ChallengeDeps/CandidateSpec.olean ChallengeDeps/CandidateSpec.lean
++  ;;
++reference)
++  run_lean ref "$clean" lean -j2 -o Reference.olean Reference.lean
++  run_lean ref "$root/ref:$clean" leanexport Reference -- "${primitives[@]}" "${targets[@]}" > reference.ndjson
++  ;;
++single)
++  cp ../sources/lakefile.lean single/
++  cp ../Solution.lean single/Solution/Candidate.lean
++  sha256sum single/Solution/Candidate.lean
++  run_lean single "$clean" lake build
++  ;;
++fresh) run_lean single "$linked" leanchecker --fresh -v Solution.Candidate ;;
++export)
++  printf 'import Main\nimport Solution.Candidate\n' > single/Bundle.lean
++  run_lean single "$linked" lean -j1 -o Bundle.olean Bundle.lean
++  run_lean single "$linked" leanexport Bundle -- "${primitives[@]}" "${targets[@]}" > solution.ndjson
++  ;;
++check) cd ..; bash live/check_pinned ;;
++*) exit 2 ;;
++esac

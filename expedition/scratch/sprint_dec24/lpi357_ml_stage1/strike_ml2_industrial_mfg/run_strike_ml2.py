@@ -1,56 +1,9 @@
 #!/usr/bin/env python3
-"""LPI-357 Strike ML-2: industrial/manufacturing quantization operators on REAL
-cached open-weight tensors (CPU-only, zero GPU, zero downloads).
+"""LPI-357 Strike ML-2. Offline CPU slice proxies, not full model inference.
 
-Preregistered Stage-1 protocol (see BRIEF_STRIKE_ML2_INDUSTRIAL_MFG.md):
-  SEEDS = (101, 202, 303, 404, 505); group size 64 along input dim; symmetric
-  per-(row,group) absmax grid, qmax = 2^(bits-1)-1, scales FIXED from the
-  original tensor for every method (matched bit budget: bits + 16/64 bpw).
-
-  2A Controlled Implosion: sensitivity-ordered block rounding; after each block
-     is rounded, its protected-direction error E_j V_j is exactly cancelled by a
-     minimum-norm update on the remaining working-copy columns that lies in the
-     span of V_R (protected rows), so feedback has zero component on unprotected
-     input directions: dA_R = -E_j V_j (V_R^T V_R + ridge I)^-1 V_R^T.
-     Baselines: simultaneous RTN, random-order implosion (matched-compute null),
-     textbook column-wise GPTQ (Hessian from calibration, seed 101 only,
-     secondary reference; the gate compares RTN and random-order only).
-     Protected basis V = top-16 right singular vectors of W (data-free).
-     Calibration model: X = 3*Z[:, :16] @ V.T + 0.5*Z (anisotropic, seeded);
-     held-out draw seed+1000; scrambled null = column-permuted X (seed+2000).
-     KG-ML2A (primary fixture: Inkling router, W3 and W4): protected drift AND
-     router top-8 flip reduced >=30% vs RTN and >=15% vs random-order, with
-     unprotected Frobenius and held-out KL <= 1.05x RTN.
-
-  2B Schroeder prime-width QRD: Q_p = DHT_p diag(chi_p), DHT the real orthogonal
-     Hartley matrix (cas kernel, orthogonal for ANY width), chi_p the Legendre
-     sign sequence (chi(0)=+1): the real +-1 phase form of Schroeder's QRD.
-     Mixed-radix Kronecker factorization covers real non-2^k dims exactly
-     (2304=2^8*3^2, 2560=2^9*5, 3072=2^10*3, 10240=2^11*5): zero padding.
-     Baselines: identity, zero-padded FWHT (stores next-2^k entries), Haar
-     (primes <=257 only, memory cap). KG-ML2B: zero padding on non-2^k widths,
-     mean W3/W4 MSE reduction vs identity >=20%, mean QRD MSE <= mean FWHT MSE.
-
-  2C layer-rotation interleaving: Givens pair-rotation of each layer's input
-     space by l*theta before W3 rounding, inverse-rotated after; linear stack
-     with RMS renormalization (proxy, no learned gammas). KG-ML2C part 1:
-     67 deg AND golden angle beat ALL rational controls (0, 90, 60 deg) on
-     worst-case depth amplification max_l ||e_l||/||e_{l-1}|| in >=4/5 seeds.
-     Part 2: SIMP p=1->2->3 continuation with Helmholtz (r^2=1, 3 Jacobi iters,
-     eta=0.5) 2:4 masks vs one-shot magnitude 2:4 at 50% sparsity; >=10% mean
-     held-out multi-layer output MSE reduction.
-
-  2D two-pass roughing/finishing: W3 base (scale s=amax/3) + 1-bit residual sign
-     at DERIVED scale s/4 (zero extra stored bits; exactly 4+16/64 bpw, same as
-     single-pass W4). Stoney bilateral balancing: residual-sign flips only
-     (bit-preserving, <=2% of entries) on BOTH paired projections, cancelling
-     output mean then skew drift (M_net -> 0). KG-ML2D: mean-shift <=0.75x
-     single-pass (mean over seeds) AND beats unpaired two-pass in >=4/5 seeds.
-
-Determinism: single-threaded BLAS, seeded default_rng only, float64 for 2A/2B,
-float32 for 2C/2D stacks. results_ml2.json + stdout are parity artifacts
-(byte-identical across -I -B / -I -O -B / -I -B -W error). Latency/RSS/wall go
-to run_meta.json (non-parity). Zero bare asserts (AST self-audit at startup).
+See ../BRIEF_STRIKE_ML2_INDUSTRIAL_MFG.md. No continuous corrections are
+retained in quantized weights. All scores use the decoded fixed-bit grids.
+Nondeterministic measurements go only to run_meta.json.
 """
 import os
 
@@ -61,7 +14,6 @@ os.environ["CUDA_VISIBLE_DEVICES"] = ""
 os.environ["HF_HUB_OFFLINE"] = "1"
 
 import ast
-import gc
 import hashlib
 import json
 import resource
@@ -89,10 +41,11 @@ FILES = {
 SEEDS = (101, 202, 303, 404, 505)
 GROUP = 64
 R_PROT = 16
-N_CALIB = 512
-N_STACK = 256
+N_CALIB = 256
+N_STACK = 128
 HDR_CACHE = {}
-META = {"latency_s": {}, "fixture_sha256": {}}
+META = {"latency_s": {}}
+FIXTURES = {}
 
 
 def require(cond, msg):
@@ -130,45 +83,49 @@ def header_of(path):
     return HDR_CACHE[path]
 
 
+ROUTER = "model.llm.layers.0.mlp.gate.weight"
+GEMMA = "model.language_model.layers.{}.{}.weight"
+DORY = "model.layers.{}.mixer.{}_proj.weight"
+
+
 def load_tensor(model, name, rows=None, cols=None, dtype=np.float64):
-    """mmap the shard, copy ONLY the requested slice, bf16 -> f32 -> dtype."""
     path = os.path.join(SNAPS[model], FILES[model])
     hdr, base = header_of(path)
-    if name not in hdr:
-        raise RuntimeError("tensor %s missing in %s" % (name, path))
     info = hdr[name]
     shape = info["shape"]
-    o0, o1 = info["data_offsets"]
-    if len(shape) == 1:
-        mm = np.memmap(path, dtype=np.uint8, mode="r", offset=base + o0,
-                       shape=(o1 - o0,))
-        raw = np.array(mm, dtype=np.uint8)
-        if info["dtype"] == "BF16":
-            require(o0 % 2 == 0, "unaligned bf16 offset")
-            u16 = raw.view(np.uint16)
-            out = (u16.astype(np.uint32) << 16).view(np.float32)
-        elif info["dtype"] == "F32":
-            out = raw.view(np.float32)
-        else:
-            raise RuntimeError("unsupported dtype " + info["dtype"])
-        out = np.array(out, dtype=dtype)
-    elif len(shape) == 2:
-        require(info["dtype"] == "BF16", "2D fixture must be BF16")
-        require(o0 % 2 == 0, "unaligned bf16 offset")
-        r, c = shape
-        mm = np.memmap(path, dtype=np.uint16, mode="r", offset=base + o0,
-                       shape=(r, c))
-        rsl = slice(0, r) if rows is None else slice(*rows)
-        csl = slice(0, c) if cols is None else slice(*cols)
-        u16 = np.array(mm[rsl, csl], dtype=np.uint16)
-        out = np.array((u16.astype(np.uint32) << 16).view(np.float32),
-                       dtype=dtype)
-        raw = u16.tobytes()
-    else:
-        raise RuntimeError("unsupported rank")
-    key = "%s/%s%s%s" % (model, name, rows or "", cols or "")
-    META["fixture_sha256"][key] = hashlib.sha256(raw).hexdigest()
-    return out
+    start, end = info["data_offsets"]
+    fmt = {"BF16": "<u2", "F32": "<f4"}[info["dtype"]]
+    require(end - start == np.prod(shape) * np.dtype(fmt).itemsize,
+            "unexpected tensor size")
+    bounds = (rows, cols)[:len(shape)]
+    for n, bound in zip(shape, bounds):
+        require(bound is None or 0 <= bound[0] < bound[1] <= n, "bad slice")
+    mm = np.memmap(path, dtype=fmt, mode="r", offset=base + start, shape=tuple(shape))
+    raw = mm[tuple(slice(*b) if b else slice(None) for b in bounds)].copy()
+    key = f"{model}/{name}{rows or ''}{cols or ''}"
+    FIXTURES[key] = dict(tensor=name, model=model, shape=shape, bounds=bounds,
+                         dtype=info["dtype"], slice_shape=raw.shape,
+                         sha256=hashlib.sha256(raw).hexdigest())
+    if fmt == "<u2":
+        raw = (raw.astype("<u4") << 16).view("<f4")
+    require(np.isfinite(raw).all() and np.any(raw), "empty or nonfinite fixture")
+    return raw.astype(dtype, copy=False)
+
+
+def mean(values):
+    return float(np.mean(list(values)))
+
+
+def average(records):
+    return {k: mean(r[k] for r in records) for k in records[0]}
+
+
+def verdict(passed, partial):
+    return "PROMOTE_TO_STAGE2" if passed else "PARTIAL" if partial else "FALSIFIED"
+
+
+def scrambled(x, seed):
+    return np.ascontiguousarray(x[:, np.random.default_rng(seed + 2000).permutation(x.shape[1])])
 
 
 def grid_scales(W, bits, group):
@@ -178,6 +135,8 @@ def grid_scales(W, bits, group):
     Wg = W.reshape(m, n // group, group)
     amax = np.abs(Wg).max(axis=2, keepdims=True)
     scale = np.where(amax > 0, amax / qmax, np.ones_like(amax))
+    scale = scale.astype(np.float16).astype(W.dtype)
+    require(np.all(scale > 0), "scale underflow")
     return scale, qmax
 
 
@@ -187,76 +146,6 @@ def rtn(W, bits, group=GROUP):
     Wg = W.reshape(m, n // group, group)
     q = np.clip(np.rint(Wg / scale), -qmax, qmax)
     return (q * scale).reshape(m, n)
-
-
-def protected_basis(W, r=R_PROT):
-    m, n = W.shape
-    if m <= n:
-        G = W @ W.T
-        w, U = np.linalg.eigh(G)
-        k = min(r, m)
-        w, U = w[-k:], U[:, -k:]
-        require(float(w[0]) > 1e-12, "degenerate protected spectrum")
-        V = W.T @ U / np.sqrt(w)[None, :]
-    else:
-        G = W.T @ W
-        w, V = np.linalg.eigh(G)
-        k = min(r, n)
-        V = V[:, -k:]
-    Q, _ = np.linalg.qr(V)
-    return np.ascontiguousarray(Q)
-
-
-def implosion(W, V, bits, order, ridge=1e-8):
-    m, n = W.shape
-    B = GROUP
-    nb = n // B
-    r = V.shape[1]
-    scale, qmax = grid_scales(W, bits, B)
-    A = W.copy()
-    Q = np.empty_like(W)
-    eye = np.eye(r)
-    for pos, b in enumerate(order):
-        sl = slice(b * B, (b + 1) * B)
-        s = scale[:, b:b + 1, 0]
-        q = np.clip(np.rint(A[:, sl] / s), -qmax, qmax)
-        Q[:, sl] = q * s
-        E = A[:, sl] - Q[:, sl]
-        rem = order[pos + 1:]
-        if len(rem) * B >= 2 * r:
-            Ridx = np.concatenate([np.arange(bb * B, (bb + 1) * B)
-                                   for bb in rem])
-            Vr = V[Ridx, :]
-            Gm = Vr.T @ Vr + ridge * eye
-            Bc = -np.linalg.solve(Gm, (E @ V[sl, :]).T).T
-            A[:, Ridx] += Bc @ Vr.T
-    return Q
-
-
-def cholesky_inv(H):
-    L = np.linalg.cholesky(H)
-    Li = np.linalg.solve(L, np.eye(H.shape[0]))
-    return Li.T @ Li
-
-
-def gptq(W, X, bits, damp=0.01):
-    m, n = W.shape
-    H = X.T @ X / X.shape[0]
-    d = float(np.mean(np.diag(H)))
-    require(d > 0, "degenerate calibration covariance")
-    H = H + damp * d * np.eye(n)
-    Hinv = cholesky_inv(H)
-    scale, qmax = grid_scales(W, bits, GROUP)
-    A = W.copy()
-    Q = np.empty_like(W)
-    for j in range(n):
-        s = scale[:, j // GROUP]
-        q = np.clip(np.rint(A[:, j] / s), -qmax, qmax)
-        Q[:, j] = q * s
-        e = (A[:, j] - Q[:, j]) / Hinv[j, j]
-        if j + 1 < n:
-            A[:, j + 1:] -= e[:, None] * Hinv[j, j + 1:][None, :]
-    return Q
 
 
 def softmax_kl(Y, Yq):
@@ -269,43 +158,6 @@ def softmax_kl(Y, Yq):
     return float(np.mean(np.sum(p * (lp - lq), axis=1)))
 
 
-def metrics_2a(W, Q, V, X, topk=None, bias=None):
-    D = Q - W
-    WV = W @ V
-    DV = D @ V
-    pn = float(np.linalg.norm(WV))
-    require(pn > 0, "zero protected energy")
-    Wperp = W - WV @ V.T
-    Dperp = D - DV @ V.T
-    upn = float(np.linalg.norm(Wperp))
-    require(upn > 0, "zero unprotected energy")
-    Y = X @ W.T
-    Yq = X @ Q.T
-    yn = float(np.sum(Y * Y))
-    require(yn > 0, "zero output energy")
-    out = {
-        "prot_drift": float(np.linalg.norm(DV)) / pn,
-        "unprot_drift": float(np.linalg.norm(Dperp)) / upn,
-        "out_relmse": float(np.sum((Yq - Y) ** 2)) / yn,
-        "out_kl": softmax_kl(Y, Yq),
-    }
-    if topk is not None:
-        b = 0.0 if bias is None else bias[None, :]
-        t1 = np.argsort(Y + b, axis=1)[:, -topk:]
-        t2 = np.argsort(Yq + b, axis=1)[:, -topk:]
-        s1 = np.sort(t1, axis=1)
-        s2 = np.sort(t2, axis=1)
-        out["flip_rate"] = float(np.mean(np.any(s1 != s2, axis=1)))
-    return out
-
-
-def calib_draw(rng, V, n_tok, dtype=np.float64):
-    r = V.shape[1]
-    Z = rng.standard_normal((n_tok, V.shape[0]))
-    X = 3.0 * (Z[:, :r] @ V.T) + 0.5 * Z
-    return np.ascontiguousarray(X, dtype=dtype)
-
-
 def timed(tag, fn, *a, **kw):
     t0 = time.perf_counter()
     out = fn(*a, **kw)
@@ -314,119 +166,138 @@ def timed(tag, fn, *a, **kw):
     return out
 
 
+def sequential(W, bits, order, basis=None, calibration=None):
+    """Round blocks, then refit the live suffix. Never store the refit itself.
+
+    With basis V solve D_fixed V_fixed + d_live V_live = 0 (minimum norm).
+    This stronger condition also kills the cross block until the final RTN.
+    GPTQ-style control solves the damped output LS problem instead, in token
+    space via the dual normal equations, with no protected directions.
+    """
+    idx = np.arange(W.shape[1]).reshape(-1, GROUP)[order].ravel()
+    w = np.ascontiguousarray(W[:, idx])
+    scales, qmax = grid_scales(w, bits, GROUP)
+    q = np.empty_like(w)
+    if basis is not None:
+        design = np.ascontiguousarray(basis[idx])
+        ridge = 0.
+    else:
+        design = np.ascontiguousarray(calibration[:, idx].T)
+        ridge = 0.01 * np.sum(design ** 2) / len(idx)
+    gram = design.T @ design + ridge * np.eye(design.shape[1])
+    drift = np.zeros((len(W), design.shape[1]))
+    worst = 0.
+    for b in range(len(order)):
+        sl = slice(b * GROUP, (b + 1) * GROUP)
+        v = design[sl]
+        if b:
+            coeff = np.linalg.solve(gram, -drift.T).T
+            if basis is not None:
+                live = design[b * GROUP:]
+                worst = max(worst, float(np.linalg.norm(drift + coeff @ (live.T @ live))))
+            target = w[:, sl] + coeff @ v.T
+        else:
+            target = w[:, sl]
+        s = scales[:, b]
+        q[:, sl] = s * np.clip(np.rint(target / s), -qmax, qmax)
+        gram -= v.T @ v
+        drift += (q[:, sl] - w[:, sl]) @ v
+    if basis is not None:
+        require(worst < 1e-10, "live projection failed")
+    decoded = q[:, np.argsort(idx)]
+    original_scale, _ = grid_scales(W, bits, GROUP)
+    codes = decoded.reshape(len(W), -1, GROUP) / original_scale
+    require(np.array_equal(codes, np.rint(codes)) and np.max(np.abs(codes)) <= qmax,
+            "non-grid feedback leaked into output")
+    return decoded, worst
+
+
+def top8(y, bias):
+    scores = 1 / (1 + np.exp(-y)) + bias
+    return np.sort(np.argsort(scores, axis=1, kind="stable")[:, -8:])
+
+
+def router_metrics(W, Q, U, V, bias, probes):
+    d = Q - W
+    dv = d @ V
+    scale = np.linalg.norm(W @ V)
+    result = dict(prot_drift=float(np.linalg.norm(dv) / scale),
+                  hinge_frob=float(np.linalg.norm(dv - U @ (U.T @ dv))),
+                  unprot_drift=float(np.linalg.norm(d - dv @ V.T) /
+                                     np.linalg.norm(W - (W @ V) @ V.T)))
+    for split, (x, y, ids) in probes.items():
+        yq = x @ Q.T
+        result[split + "_kl"] = softmax_kl(y, yq)
+        result[split + "_frob"] = float(np.linalg.norm(yq - y) / np.linalg.norm(y))
+        result[split + "_flip"] = float(np.mean(np.any(top8(yq, bias) != ids, axis=1)))
+    return result
+
+
+def router_gate(a):
+    q = a["implosion"]
+    g = {}
+    for baseline in ("rtn", "random_order"):
+        for k in ("prot_drift", "cal_flip", "held_flip"):
+            g[f"{k}_cut_vs_{baseline}"] = 1 - q[k] / a[baseline][k]
+        for k in ("frob", "kl"):
+            g[f"perp_{k}_ratio_vs_{baseline}"] = q["perp_" + k] / a[baseline]["perp_" + k]
+    g["pass"] = all(g[f"{k}_cut_vs_{ref}"] >= cut
+                    for ref, cut in (("rtn", .30), ("random_order", .15))
+                    for k in ("prot_drift", "cal_flip")) and all(
+                        g[f"perp_{k}_ratio_vs_rtn"] <= 1.05 for k in ("frob", "kl"))
+    return g
+
+
 def exp2a():
-    fixtures = [
-        ("inkling_router_L0", "inkling", "model.llm.layers.0.mlp.gate.weight",
-         None, None, 8, "model.llm.layers.0.mlp.gate.bias"),
-        ("gemma_qproj_L0", "gemma",
-         "model.language_model.layers.0.self_attn.q_proj.weight",
-         None, None, None, None),
-        ("dory_up_L1_slice", "dory", "model.layers.1.mixer.up_proj.weight",
-         (0, 1024), None, None, None),
-    ]
-    results = {}
-    for fname, model, tname, rows, cols, topk, bname in fixtures:
-        W = load_tensor(model, tname, rows=rows, cols=cols, dtype=np.float64)
-        V = protected_basis(W)
-        bias = None if bname is None else load_tensor(model, bname)
-        nb = W.shape[1] // GROUP
-        sens = np.array([np.linalg.norm(W[:, b * GROUP:(b + 1) * GROUP]
-                                        @ V[b * GROUP:(b + 1) * GROUP, :])
-                         for b in range(nb)])
-        order_sens = np.argsort(-sens, kind="stable")
-        per_seed = {k: [] for k in
-                    ("rtn", "implosion", "random_order", "gptq")}
-        ho_seed = {k: [] for k in ("rtn", "implosion", "random_order")}
-        null_seed = {k: [] for k in ("rtn", "implosion")}
-        for bits in (3, 4):
-            for seed in SEEDS:
-                rng = np.random.default_rng(seed)
-                X = calib_draw(rng, V, N_CALIB)
-                Xho = calib_draw(np.random.default_rng(seed + 1000), V,
-                                 N_CALIB)
-                perm = np.random.default_rng(seed + 2000).permutation(
-                    W.shape[1])
-                order_rand = np.random.default_rng(seed + 3000).permutation(nb)
-                Qs = {}
-                Qs["rtn"] = timed("2a_rtn", rtn, W, bits)
-                Qs["implosion"] = timed("2a_implosion", implosion, W, V, bits,
-                                        order_sens)
-                Qs["random_order"] = timed("2a_random_order", implosion, W, V,
-                                           bits, order_rand)
-                if seed == SEEDS[0]:
-                    Qs["gptq"] = timed("2a_gptq", gptq, W, X, bits)
-                for k, Q in Qs.items():
-                    per_seed[k].append(metrics_2a(W, Q, V, X, topk, bias))
-                    if k in ho_seed:
-                        ho_seed[k].append(metrics_2a(W, Q, V, Xho, topk, bias))
-                if bits == 4:
-                    for k in ("rtn", "implosion"):
-                        null_seed[k].append(metrics_2a(
-                            W, Qs[k], V, X[:, perm], topk, bias))
-            agg = {}
-            for k, lst in per_seed.items():
-                agg[k] = {m: float(np.mean([d[m] for d in lst]))
-                          for m in lst[0]}
-            for k, lst in ho_seed.items():
-                agg[k + "_ho"] = {m: float(np.mean([d[m] for d in lst]))
-                                  for m in lst[0]}
-            if bits == 4:
-                for k, lst in null_seed.items():
-                    agg[k + "_scrambled_null"] = {
-                        m: float(np.mean([d[m] for d in lst]))
-                        for m in lst[0]}
-            results.setdefault(fname, {})[str(bits)] = agg
-        results[fname]["spec"] = {
-            "model": model, "tensor": tname, "shape": list(W.shape),
-            "slice_rows": rows, "topk": topk, "r_prot": V.shape[1],
-        }
-        del W, V, bias
-        gc.collect()
-    prim = results["inkling_router_L0"]
-    gate = {}
-    for bits in ("3", "4"):
-        a = prim[bits]
-        red_rtn_prot = 1.0 - a["implosion"]["prot_drift"] / a["rtn"]["prot_drift"]
-        red_rand_prot = (1.0 - a["implosion"]["prot_drift"]
-                         / a["random_order"]["prot_drift"])
-        red_rtn_flip = 1.0 - a["implosion"]["flip_rate"] / max(
-            a["rtn"]["flip_rate"], 1e-12)
-        red_rand_flip = 1.0 - a["implosion"]["flip_rate"] / max(
-            a["random_order"]["flip_rate"], 1e-12)
-        reg_frob = a["implosion_ho"]["out_relmse"] / max(
-            a["rtn_ho"]["out_relmse"], 1e-12)
-        reg_kl = a["implosion_ho"]["out_kl"] / max(a["rtn_ho"]["out_kl"], 1e-12)
-        ok = (red_rtn_prot >= 0.30 and red_rand_prot >= 0.15
-              and red_rtn_flip >= 0.30 and red_rand_flip >= 0.15
-              and reg_frob <= 1.05 and reg_kl <= 1.05)
-        gate["w" + bits] = {
-            "red_rtn_prot": red_rtn_prot, "red_rand_prot": red_rand_prot,
-            "red_rtn_flip": red_rtn_flip, "red_rand_flip": red_rand_flip,
-            "ho_frob_ratio_vs_rtn": reg_frob, "ho_kl_ratio_vs_rtn": reg_kl,
-            "pass": bool(ok),
-        }
-    passed = all(g["pass"] for g in gate.values())
-    verdict = "PROMOTE_TO_STAGE2" if passed else (
-        "PARTIAL" if any(g["pass"] for g in gate.values()) else "FALSIFIED")
-    return {"fixtures": results, "gate": gate, "verdict": verdict}
+    W = load_tensor("inkling", ROUTER)
+    bias = load_tensor("inkling", ROUTER.replace(".weight", ".bias"))
+    eig, u = np.linalg.eigh(W @ W.T)
+    U = u[:, -R_PROT:]
+    V = W.T @ U / np.sqrt(eig[-R_PROT:])
+    require(np.linalg.norm(V.T @ V - np.eye(R_PROT)) < 1e-10, "bad SVD basis")
+    blocks = W.shape[1] // GROUP
+    sensitivity = np.linalg.norm(W.reshape(len(W), blocks, GROUP).transpose(1, 0, 2)
+                                 @ V.reshape(blocks, GROUP, -1), axis=(1, 2))
+    order = np.argsort(-sensitivity, kind="stable")
 
+    def draw(seed):
+        rng = np.random.default_rng(seed)
+        return (3 * rng.standard_normal((N_CALIB, R_PROT)) @ V.T
+                + .5 * rng.standard_normal((N_CALIB, W.shape[1])))
 
-def legendre_signs(p):
-    chi = np.ones(p)
-    for n in range(1, p):
-        if pow(n, (p - 1) // 2, p) != 1:
-            chi[n] = -1.0
-    return chi
-
-
-def dht_matrix(p):
-    n = np.arange(p)
-    ang = 2.0 * np.pi * np.outer(n, n) / p
-    return (np.cos(ang) + np.sin(ang)) / np.sqrt(p)
-
-
-def qrd_prime(p):
-    return dht_matrix(p) * legendre_signs(p)[None, :]
+    results, gate = {}, {}
+    for bits in (3, 4):
+        key = f"w{bits}"
+        ref = timed(key + "_rtn", rtn, W, bits)
+        guard = timed(key + "_implosion", sequential, W, bits, order, V)
+        records = []
+        for seed in SEEDS:
+            x, held = draw(seed), draw(seed + 1000)
+            probes = {}
+            for split, z in dict(cal=x, held=held, scrambled=scrambled(x, seed),
+                                 perp=held - (held @ V) @ V.T).items():
+                y = z @ W.T
+                probes[split] = z, y, top8(y, bias)
+            perm = np.random.default_rng(seed + 3000).permutation(blocks)
+            methods = dict(rtn=(ref, 0.), implosion=guard,
+                           random_order=timed(key + "_random", sequential, W, bits, perm, V),
+                           gptq=timed(key + "_gptq", sequential, W, bits, order, None, x))
+            entry = {"seed": seed}
+            for name, (q, residual) in methods.items():
+                entry[name] = router_metrics(W, q, U, V, bias, probes)
+                if name in ("implosion", "random_order"):
+                    entry[name]["max_live_residual"] = residual
+            records.append(entry)
+        agg = {m: average([r[m] for r in records]) for m in methods}
+        results[key] = dict(seeds=records, means=agg)
+        gate[key] = router_gate(agg)
+    passes = [g["pass"] for g in gate.values()]
+    gate["pass"] = all(passes)
+    return dict(router=ROUTER, rank=R_PROT, topk=8, tokens=N_CALIB, bits=results,
+                protocol="Top SVD pairs. Sigmoid+bias top8, logit softmax KL. "
+                         "Cal flips, independent held-out perpendicular output Frobenius/KL vs RTN. "
+                         "Hinge Frobenius uses (I-UU.T)(Q-W)V after final rounding.",
+                gate=gate, verdict=verdict(all(passes), any(passes)))
 
 
 def factorize(n):
@@ -440,32 +311,6 @@ def factorize(n):
     if n > 1:
         fs.append(n)
     return fs
-
-
-def is_prime(p):
-    if p < 2:
-        return False
-    d = 2
-    while d * d <= p:
-        if p % d == 0:
-            return False
-        d += 1
-    return True
-
-
-def mixed_apply(X, factors, inverse=False):
-    """Kronecker of (DHT_p diag(chi_p)) applied along input axis, no padding."""
-    out = X
-    seq = list(reversed(factors)) if inverse else factors
-    for p in seq:
-        M = qrd_prime(p)
-        if inverse:
-            M = M.T
-        lead = out.shape[0]
-        rest = out.shape[1] // p
-        t = out.reshape(lead, rest, p)
-        out = (t @ M.T).reshape(lead, rest * p)
-    return out
 
 
 def fwht(X):
@@ -505,152 +350,152 @@ def quant_mse_cos(W, Q):
     return mse, 1.0 - cos
 
 
-def rotated_quant(W, fwd, inv, bits, group):
-    Wr = fwd(W)
-    Qr = rtn(Wr, bits, group)
-    return inv(Qr)
+def qrd_plan(n):
+    """C_p[i,j]=exp(2πi ((i-j)^2 mod p)/p)/sqrt(p), odd prime p.
+    Bundle binary factors in a separate normalized Sylvester transform.
+    Treat adjacent real rows as real/imaginary parts, p real codes per row.
+    """
+    fs = factorize(n)
+    h = 2 ** fs.count(2)
+    odd = np.ones((1, 1), dtype=complex)
+    for p in fs:
+        if p != 2:
+            j = np.arange(p)
+            residues = (j[:, None] - j) ** 2 % p
+            odd = np.kron(odd, np.exp((2j * np.pi / p) * residues) / np.sqrt(p))
+    require(h * len(odd) == n, "QRD width")
+    orth = float(np.sqrt(h) * np.linalg.norm(odd.conj().T @ odd - np.eye(len(odd))))
+    require(orth < 1e-10, "nonunitary chirp")
+
+    def apply(x, inverse=False):
+        require(len(x) % 2 == 0 and x.shape[1] == n, "expected pairs of rows")
+        z = (x[::2] + 1j * x[1::2]).reshape(-1, h, len(odd))
+        z = z @ (odd.conj() if inverse else odd.T)
+        if h > 1:
+            # Each odd-factor coordinate gets its own h-point transform.
+            z = fwht(z.transpose(0, 2, 1).reshape(-1, h))
+            z = z.reshape(-1, len(odd), h).transpose(0, 2, 1)
+        out = np.empty_like(x)
+        out[::2], out[1::2] = z.real.reshape(-1, n), z.imag.reshape(-1, n)
+        return out
+
+    return apply, orth
+
+
+def haar_image(w, seed):
+    """Apply a Haar draw restricted to the row span, without n² storage.
+    If W.T=U R, Haar @ U is a uniform frame. Compare errors in this frame
+    (MSE and row cosines are unchanged by applying the orthogonal inverse).
+    """
+    _, r = np.linalg.qr(w.T)
+    g = np.random.default_rng(seed).standard_normal((w.shape[1], len(r)))
+    q, t = np.linalg.qr(g)
+    image = (r.T @ (q * np.sign(np.diag(t))).T)
+    require(np.allclose(image @ image.T, w @ w.T, atol=1e-11), "Haar gram mismatch")
+    return image
+
+
+def bench_matvec(tag, fn, vector):
+    fn(vector)
+    start = time.perf_counter()
+    for _ in range(20):
+        fn(vector)
+    META["latency_s"][tag] = [(time.perf_counter() - start) / 20]
+
+
+def transform_trial(w, apply, padded, seed, prime):
+    n = w.shape[1]
+    z = apply(w)
+    wp = fwht(np.pad(w, ((0, 0), (0, padded - n))))
+    err = float(np.max(np.abs(apply(z, True) - w)))
+    require(err < 1e-11 and np.max(np.abs(fwht(wp)[:, :n] - w)) < 1e-11,
+            "transform roundtrip")
+    images = dict(identity=w, qrd=z, fwht=wp, haar=haar_image(w, seed))
+    rec = {"qrd_roundtrip_max": err}
+    for name, image in images.items():
+        rec[name + "_crest"] = crest_rows(image)
+        for bits in (3, 4):
+            group = image.shape[1] if prime else GROUP
+            q = rtn(image, bits, group)
+            ref = w
+            if name == "qrd":
+                q = apply(q, True)
+            elif name == "fwht":
+                q = fwht(q)[:, :n]
+            elif name == "haar":
+                ref = image
+            mse, cos = quant_mse_cos(ref, q)
+            rec[f"{name}_w{bits}_mse"] = mse
+            rec[f"{name}_w{bits}_cos_error"] = cos
+    return rec
+
+
+def transform_summary(cases, split):
+    out = {}
+    for bits in (3, 4):
+        metrics = [case[split] for case in cases]
+        q = f"qrd_w{bits}_mse"
+        gain = [1 - m[q] / m[f"identity_w{bits}_mse"] for m in metrics]
+        ratio = [m[q] / m[f"fwht_w{bits}_mse"] for m in metrics]
+        out[f"mean_gain_vs_identity_w{bits}"] = mean(gain)
+        out[f"mean_qrd_over_fwht_w{bits}"] = mean(ratio)
+    return out
 
 
 def exp2b():
-    out = {"primes": {}, "real_dims": {}}
-    prime_src = [
-        ("gemma_qproj", "gemma",
-         "model.language_model.layers.0.self_attn.q_proj.weight", 64),
-        ("inkling_router", "inkling", "model.llm.layers.0.mlp.gate.weight", 64),
-    ]
-    for p in (31, 61, 127, 257):
-        Qp = qrd_prime(p)
-        orth = float(np.linalg.norm(Qp.T @ Qp - np.eye(p)))
-        require(orth < 1e-10, "QRD not orthogonal: %g" % orth)
-        rng = np.random.default_rng(7000 + p)
-        G = rng.standard_normal((p, p))
-        Hq, Hr = np.linalg.qr(G)
-        Hq = Hq * np.sign(np.diag(Hr))[None, :]
-        pad = next_pow2(p)
-        entry = {"orth_err": orth, "pad_fwht": pad,
-                 "storage_ratio_fwht": pad / p, "storage_ratio_qrd": 1.0,
-                 "sources": {}}
-        x = rng.standard_normal(p)
-        t0 = time.perf_counter()
-        for _ in range(200):
-            Qp @ x
-        META["latency_s"]["2b_qrd_matvec_p%d" % p] = [
-            (time.perf_counter() - t0) / 200.0]
-        for sname, model, tname, nrows in prime_src:
-            W = load_tensor(model, tname, rows=(0, nrows), cols=(0, p))
-            crest0 = crest_rows(W)
-            rec = {"crest_before": crest0}
-            for bits in (3, 4):
-                mse_id, cos_id = quant_mse_cos(W, rtn(W, bits, p))
-                Wq = rotated_quant(W, lambda A: A @ Qp.T,
-                                   lambda A: A @ Qp, bits, p)
-                mse_q, cos_q = quant_mse_cos(W, Wq)
-                Wpad = np.zeros((W.shape[0], pad))
-                Wpad[:, :p] = W
-                Qpad = fwht(Wpad)
-                Qpad = rtn(Qpad, bits, pad)
-                Qpad = fwht(Qpad)[:, :p]
-                mse_h, cos_h = quant_mse_cos(W, Qpad)
-                Wh = rotated_quant(W, lambda A: A @ Hq.T,
-                                   lambda A: A @ Hq, bits, p)
-                mse_ha, cos_ha = quant_mse_cos(W, Wh)
-                rec["w%d" % bits] = {
-                    "mse_identity": mse_id, "cos_identity": cos_id,
-                    "mse_qrd": mse_q, "cos_qrd": cos_q,
-                    "mse_fwht_padded": mse_h, "cos_fwht_padded": cos_h,
-                    "mse_haar": mse_ha, "cos_haar": cos_ha,
-                }
-            rec["crest_qrd"] = crest_rows(W @ Qp.T)
-            entry["sources"][sname] = rec
-            del W
-        out["primes"][str(p)] = entry
-    dim_src = [
-        ("inkling_router_2304", "inkling",
-         "model.llm.layers.0.mlp.gate.weight", None),
-        ("gemma_qproj_2560", "gemma",
-         "model.language_model.layers.0.self_attn.q_proj.weight", (0, 256)),
-        ("dory_up_3072", "dory", "model.layers.1.mixer.up_proj.weight",
-         (0, 256)),
-        ("gemma_gate_10240", "gemma",
-         "model.language_model.layers.0.mlp.gate_proj.weight", (0, 128)),
-    ]
-    for dname, model, tname, rows in dim_src:
-        W = load_tensor(model, tname, rows=rows)
-        dim = W.shape[1]
-        fs = factorize(dim)
-        require(all(is_prime(f) for f in fs), "non-prime factor")
-        require(int(np.prod(fs)) == dim, "factorization mismatch")
-        rt = mixed_apply(mixed_apply(W, fs), fs, inverse=True)
-        rt_err = float(np.max(np.abs(rt - W)))
-        require(rt_err < 1e-9 * max(1.0, float(np.max(np.abs(W)))),
-                "mixed-radix QRD roundtrip error %g" % rt_err)
-        pad = next_pow2(dim)
-        crest0 = crest_rows(W)
-        rec = {"dim": dim, "factors": fs, "pad_fwht": pad,
-               "storage_ratio_fwht": pad / dim, "storage_ratio_qrd": 1.0,
-               "crest_before": crest0,
-               "crest_qrd": crest_rows(mixed_apply(W, fs))}
-        for bits in (3, 4):
-            mse_id, cos_id = quant_mse_cos(W, rtn(W, bits, GROUP))
-            Wq = rotated_quant(W, lambda A: mixed_apply(A, fs),
-                               lambda A: mixed_apply(A, fs, inverse=True),
-                               bits, GROUP)
-            mse_q, cos_q = quant_mse_cos(W, Wq)
-            Wpad = np.zeros((W.shape[0], pad))
-            Wpad[:, :dim] = W
-            Qpad = fwht(Wpad)
-            Qpad = rtn(Qpad, bits, GROUP)
-            Qpad = fwht(Qpad)[:, :dim]
-            mse_h, cos_h = quant_mse_cos(W, Qpad)
-            rec["w%d" % bits] = {
-                "mse_identity": mse_id, "cos_identity": cos_id,
-                "mse_qrd": mse_q, "cos_qrd": cos_q,
-                "mse_fwht_padded": mse_h, "cos_fwht_padded": cos_h,
-            }
-        t0 = time.perf_counter()
-        for _ in range(20):
-            mixed_apply(W, fs)
-        META["latency_s"]["2b_qrd_apply_%s" % dname] = [
-            (time.perf_counter() - t0) / 20.0]
-        out["real_dims"][dname] = rec
-        del W
-        gc.collect()
-    gains = {b: [] for b in ("3", "4")}
-    vs_h = {b: [] for b in ("3", "4")}
-    pad_ok = True
-    for grp in ("primes", "real_dims"):
-        for key, rec in out[grp].items():
-            srcs = rec["sources"] if grp == "primes" else {key: rec}
-            for sname, r in srcs.items():
-                if r.get("storage_ratio_qrd", 1.0) != 1.0:
-                    pad_ok = False
-                for b in ("3", "4"):
-                    e = r["w" + b]
-                    gains[b].append(1.0 - e["mse_qrd"] / e["mse_identity"])
-                    vs_h[b].append(e["mse_qrd"] / e["mse_fwht_padded"])
-    gate = {
-        "zero_padding_nonpow2": bool(pad_ok),
-        "mean_gain_vs_identity_w3": float(np.mean(gains["3"])),
-        "mean_gain_vs_identity_w4": float(np.mean(gains["4"])),
-        "min_gain_vs_identity": float(min(gains["3"] + gains["4"])),
-        "mean_qrd_over_fwht_w3": float(np.mean(vs_h["3"])),
-        "mean_qrd_over_fwht_w4": float(np.mean(vs_h["4"])),
-    }
-    ok_pad = gate["zero_padding_nonpow2"]
-    ok_gain = (gate["mean_gain_vs_identity_w3"] >= 0.20
-               and gate["mean_gain_vs_identity_w4"] >= 0.20)
-    ok_h = (gate["mean_qrd_over_fwht_w3"] <= 1.0
-            and gate["mean_qrd_over_fwht_w4"] <= 1.0)
-    gate["pass"] = bool(ok_pad and ok_gain and ok_h)
-    verdict = ("PROMOTE_TO_STAGE2" if gate["pass"] else
-               "PARTIAL" if (ok_pad and (ok_gain or ok_h)) else "FALSIFIED")
-    out["gate"] = gate
-    out["verdict"] = verdict
-    return out
+    cases = {}
+    sources = [("gemma", GEMMA.format(0, "self_attn.q_proj"), 2560),
+               ("inkling", ROUTER, 2304), ("dory", DORY.format(1, "up"), 3072),
+               ("gemma", GEMMA.format(0, "mlp.down_proj"), 10240)]
+    for model, tensor, width in sources:
+        widths = [31, 61, 127, 257, width] if model == "inkling" or width == 2560 else [width]
+        for n in widths:
+            key = f"{model}_{n}"
+            prime, pad = n != width, next_pow2(n)
+            require(pad > n, "expected nonbinary width")
+            apply, orth = qrd_plan(n)
+            trials = []
+            for seed in SEEDS:
+                start = int(np.random.default_rng(seed).integers(0, 128 - 32 + 1))
+                w = load_tensor(model, tensor, (start, start + 32), (0, n))
+                if seed == SEEDS[0]:
+                    bench_matvec(key + "_qrd_pair", apply, w[:2])
+                    bench_matvec(key + "_fwht_pair",
+                                 lambda x: fwht(np.pad(x, ((0, 0), (0, pad - n)))), w[:2])
+                    bench_matvec(key + "_identity_pair", np.copy, w[:2])
+                trials.append(dict(seed=seed, row_start=start,
+                                   real=transform_trial(w, apply, pad, seed, prime),
+                                   scrambled=transform_trial(scrambled(w, seed), apply,
+                                                             pad, seed, prime)))
+            stored = dict(qrd=apply(w).shape[1], fwht=pad, identity=n, haar=n)
+            cost = {f"w{b}": {k: b * d + 16 * (1 if prime else d // GROUP)
+                               for k, d in stored.items()} for b in (3, 4)}
+            cases[key] = dict(tensor=tensor, dim=n, factors=factorize(n), prime=prime,
+                              orth_err=orth, stored=stored, bits_per_row=cost, seeds=trials,
+                              real=average([t["real"] for t in trials]),
+                              scrambled=average([t["scrambled"] for t in trials]))
+    gate = transform_summary(cases.values(), "real")
+    pad_ok = all(c["stored"]["qrd"] == c["dim"] and
+                 all(row["qrd"] <= row["fwht"] for row in c["bits_per_row"].values())
+                 for c in cases.values())
+    gain_ok = all(gate[f"mean_gain_vs_identity_w{b}"] >= .20 for b in (3, 4))
+    fwht_ok = all(gate[f"mean_qrd_over_fwht_w{b}"] <= 1 for b in (3, 4))
+    gate.update(zero_padding_nonpow2=pad_ok, identity_pass=gain_ok,
+                fwht_pass=fwht_ok, **{"pass": pad_ok and gain_ok and fwht_ok})
+    return dict(cases=cases, gate=gate, scrambled=transform_summary(cases.values(), "scrambled"),
+                by_width_type={label: transform_summary([c for c in cases.values()
+                               if c["prime"] == prime], "real")
+                               for label, prime in (("prime", True), ("native", False))},
+                protocol="Unitary quadratic chirp on paired real rows, binary factors FWHT. "
+                         "One scale per prime row or padded counterpart, group64 on native widths. "
+                         "Mean of case ratios of five-seed means. Haar via uniform row frame.",
+                verdict=verdict(gate["pass"], pad_ok and (gain_ok or fwht_ok)))
 
 
 def givens_rotate(W, theta, inverse=False):
     c, s = np.cos(theta), np.sin(theta)
+    if theta % (np.pi / 2) == 0:
+        c, s = round(c), round(s)
     if inverse:
         s = -s
     m, n = W.shape
@@ -664,7 +509,7 @@ def givens_rotate(W, theta, inverse=False):
 
 
 def rmsnorm(h):
-    return h / np.sqrt(np.mean(h * h, axis=1, keepdims=True) + 1e-6)
+    return h / np.sqrt(np.mean(h * h, axis=1, keepdims=True))
 
 
 def stack_forward(mats, X):
@@ -686,8 +531,7 @@ def helmholtz(rho, r2=1.0, iters=3):
 
 
 def top2_mask(score):
-    m, ng, four = score.shape
-    idx = np.argpartition(-score, 1, axis=2)[:, :, :2]
+    idx = np.argsort(-score, axis=2, kind="stable")[:, :, :2]
     mask = np.zeros_like(score)
     np.put_along_axis(mask, idx, 1.0, axis=2)
     return mask
@@ -696,8 +540,8 @@ def top2_mask(score):
 def simp_mask(W):
     m, n = W.shape
     g = np.abs(W).reshape(m, n // 4, 4)
-    rho = g / (g.max(axis=2, keepdims=True) + 1e-12)
-    mask = None
+    peak = g.max(axis=2, keepdims=True)
+    rho = np.divide(g, peak, out=np.zeros_like(g), where=peak > 0)
     for p in (1, 2, 3):
         tf = helmholtz(rho.reshape(m, n)).reshape(m, n // 4, 4)
         score = (tf ** p) * g
@@ -711,257 +555,208 @@ def oneshot_mask(W):
     return top2_mask(np.abs(W).reshape(m, n // 4, 4)).reshape(m, n)
 
 
+def stack_draw(seed, n):
+    return np.random.default_rng(seed).standard_normal((N_STACK, n), dtype=np.float32)
+
+
+def rotate_quant(w, degrees):
+    theta = np.deg2rad(degrees % 360)
+    return givens_rotate(rtn(givens_rotate(w, theta), 3), theta, inverse=True)
+
+
+def layer_trial(mats, masks, angles, seed, null):
+    n = mats[0].shape[1]
+    x, ho = stack_draw(seed, n), stack_draw(seed + 5000, n)
+    if null:
+        x, ho = scrambled(x, seed), scrambled(ho, seed)
+    fp = stack_forward(mats, x)
+    rec = {}
+    for name, increments in angles.items():
+        qmats = [rotate_quant(w, deg) for w, deg in zip(mats, increments)]
+        hs = stack_forward(qmats, x)
+        errors = [float(np.linalg.norm(a - b)) for a, b in zip(hs[1:], fp[1:])]
+        amps = [y / x0 for x0, y in zip(errors, errors[1:])]
+        rec[name] = dict(worst_amp=max(amps), depth_errors=errors,
+                         final_mse=float(np.mean((hs[-1] - fp[-1]) ** 2)))
+    target = stack_forward(mats, ho)[-1]
+    for name, pruned in masks.items():
+        y = stack_forward(pruned, ho)[-1]
+        rec[name + "_mse"] = float(np.mean((y - target) ** 2))
+    require(rec["deg0"] == rec["deg90"], "group RTN quadrant mismatch")
+    return rec
+
+
+def layer_gate(records):
+    gate = {}
+    for a in ("deg67", "golden"):
+        gate["wins_" + a + "_vs_all_rational"] = sum(
+            r[a]["worst_amp"] < min(r[c]["worst_amp"] for c in ("deg0", "deg90", "deg60"))
+            for r in records)
+    rotation = min(gate.values()) >= 4
+    red = mean(1 - r["simp_mse"] / r["oneshot_mse"] for r in records)
+    gate.update(rotation_pass=rotation, simp_pass=red >= .10, simp_mean_mse_reduction=red,
+                simp_seed_wins=sum(r["simp_mse"] < r["oneshot_mse"] for r in records),
+                mean_worst_amp={a: mean(r[a]["worst_amp"] for r in records)
+                                for a in ("deg0", "deg90", "deg60", "deg67", "golden", "random")})
+    gate["pass"] = rotation and gate["simp_pass"]
+    return gate
+
+
 def exp2c():
-    names = [
-        "model.language_model.layers.0.self_attn.q_proj.weight",
-        "model.language_model.layers.0.self_attn.o_proj.weight",
-        "model.language_model.layers.1.self_attn.q_proj.weight",
-        "model.language_model.layers.1.self_attn.o_proj.weight",
-        "model.language_model.layers.2.self_attn.q_proj.weight",
-    ]
-    mats = [load_tensor("gemma", t, dtype=np.float32) for t in names]
-    dim0 = mats[0].shape[1]
-    phi_gold = (1.0 + np.sqrt(5.0)) / 2.0
-    angles = {"deg0": 0.0, "deg90": 90.0, "deg60": 60.0,
-              "deg67": 67.0, "golden": 360.0 / phi_gold ** 2}
-    seeds_out = []
+    names = [GEMMA.format(i // 2, "self_attn." + ("q_proj" if i % 2 == 0 else "o_proj"))
+             for i in range(5)]
+    bound = (0, 1024)
+    mats = [load_tensor("gemma", t, bound, bound, np.float32) for t in names]
+    masks = {}
+    for name, fn in (("simp", simp_mask), ("oneshot", oneshot_mask)):
+        pruned = []
+        for w in mats:
+            mask = fn(w)
+            require(np.all(mask.reshape(-1, 4).sum(axis=1) == 2), "bad 2:4 mask")
+            pruned.append(w * mask)
+        masks[name] = pruned
+    steps = dict(deg0=0., deg90=90., deg60=60., deg67=67., golden=360 / ((1 + np.sqrt(5)) / 2)**2)
+    angles = {k: np.arange(len(names)) * step for k, step in steps.items()}
+    records = []
     for seed in SEEDS:
-        rng = np.random.default_rng(seed)
-        X = np.ascontiguousarray(rng.standard_normal((N_STACK, dim0)),
-                                 dtype=np.float32)
-        fp = stack_forward(mats, X)
-        rec = {}
-        for aname, deg in angles.items():
-            qmats = []
-            for l, W in enumerate(mats):
-                th = np.deg2rad(deg * l)
-                Wr = givens_rotate(W, th)
-                Q = rtn(Wr, 3, GROUP)
-                qmats.append(givens_rotate(Q, th, inverse=True))
-            hs = stack_forward(qmats, X)
-            errs = [float(np.linalg.norm(hs[i] - fp[i]))
-                    for i in range(len(mats) + 1)]
-            amps = [errs[i] / max(errs[i - 1], 1e-30)
-                    for i in range(2, len(errs))]
-            fn = float(np.sum(fp[-1] * fp[-1]))
-            rec[aname] = {"worst_amp": float(max(amps)),
-                          "final_relmse": errs[-1] ** 2 / fn}
-        th_rand = np.random.default_rng(seed + 4000).uniform(
-            0.0, 180.0, size=len(mats))
-        qmats = []
-        for l, W in enumerate(mats):
-            th = np.deg2rad(th_rand[l])
-            Q = rtn(givens_rotate(W, th), 3, GROUP)
-            qmats.append(givens_rotate(Q, th, inverse=True))
-        hs = stack_forward(qmats, X)
-        errs = [float(np.linalg.norm(hs[i] - fp[i]))
-                for i in range(len(mats) + 1)]
-        amps = [errs[i] / max(errs[i - 1], 1e-30)
-                for i in range(2, len(errs))]
-        rec["random"] = {"worst_amp": float(max(amps)),
-                         "final_relmse": errs[-1] ** 2 / float(np.sum(fp[-1] * fp[-1]))}
-        Xho = np.ascontiguousarray(
-            np.random.default_rng(seed + 5000).standard_normal(
-                (N_STACK, dim0)), dtype=np.float32)
-        fph = stack_forward(mats, Xho)
-        fn = float(np.sum(fph[-1] * fph[-1]))
-        simp_m = [W * simp_mask(W) for W in mats]
-        one_m = [W * oneshot_mask(W) for W in mats]
-        hs_s = stack_forward(simp_m, Xho)
-        hs_o = stack_forward(one_m, Xho)
-        rec["simp_mse"] = float(np.sum((hs_s[-1] - fph[-1]) ** 2)) / fn
-        rec["oneshot_mse"] = float(np.sum((hs_o[-1] - fph[-1]) ** 2)) / fn
-        seeds_out.append(rec)
-    wins67 = sum(1 for r in seeds_out if r["deg67"]["worst_amp"] < min(
-        r["deg0"]["worst_amp"], r["deg90"]["worst_amp"],
-        r["deg60"]["worst_amp"]))
-    winsg = sum(1 for r in seeds_out if r["golden"]["worst_amp"] < min(
-        r["deg0"]["worst_amp"], r["deg90"]["worst_amp"],
-        r["deg60"]["worst_amp"]))
-    simp_red = float(np.mean([1.0 - r["simp_mse"] / r["oneshot_mse"]
-                              for r in seeds_out]))
-    simp_wins = sum(1 for r in seeds_out if r["simp_mse"] < r["oneshot_mse"])
-    gate = {
-        "wins_deg67_vs_all_rational": wins67,
-        "wins_golden_vs_all_rational": winsg,
-        "rotation_pass": bool(wins67 >= 4 and winsg >= 4),
-        "simp_mean_mse_reduction": simp_red,
-        "simp_seed_wins": simp_wins,
-        "simp_pass": bool(simp_red >= 0.10),
-        "mean_worst_amp": {a: float(np.mean([r[a]["worst_amp"]
-                                             for r in seeds_out]))
-                           for a in list(angles) + ["random"]},
-        "mean_final_relmse_w3": {a: float(np.mean([r[a]["final_relmse"]
-                                                   for r in seeds_out]))
-                                 for a in list(angles) + ["random"]},
-    }
-    gate["pass"] = bool(gate["rotation_pass"] and gate["simp_pass"])
-    verdict = ("PROMOTE_TO_STAGE2" if gate["pass"] else
-               "PARTIAL" if (gate["rotation_pass"] or gate["simp_pass"])
-               else "FALSIFIED")
-    del mats
-    gc.collect()
-    return {"stack": names, "seeds": seeds_out, "gate": gate,
-            "verdict": verdict}
+        angles["random"] = np.random.default_rng(seed + 4000).uniform(0, 180, len(names))
+        records.append(dict(seed=seed, random_degrees=angles["random"].tolist(),
+                            real=layer_trial(mats, masks, angles, seed, False),
+                            scrambled=layer_trial(mats, masks, angles, seed, True)))
+    gate = layer_gate([r["real"] for r in records])
+    return dict(stack=names, steps=steps, seeds=records, gate=gate,
+                protocol="RMS-normalized linear proxy, W3 input Givens. Worst adjacent "
+                         "error norm ratio from depth 2. Separate 2:4 held-out BF16 pruning, "
+                         "SIMP p=1,2,3 with Helmholtz r²=1, three Jacobi steps per p.",
+                scrambled=layer_gate([r["scrambled"] for r in records]),
+                verdict=verdict(gate["pass"], gate["rotation_pass"] or gate["simp_pass"]))
 
 
-def two_pass(W, bits=3):
-    """W3 base + 1-bit residual sign at derived scale s/4: exactly 4 bpw + 1
-    scale per group, identical storage to single-pass W4."""
-    scale, qmax = grid_scales(W, bits, GROUP)
-    m, n = W.shape
-    Wg = W.reshape(m, n // GROUP, GROUP)
-    q = np.clip(np.rint(Wg / scale), -qmax, qmax)
-    base = q * scale
-    r = Wg - base
-    sign = np.where(r >= 0, 1.0, -1.0)
-    recon = base + sign * (scale / 4.0)
-    return recon.reshape(m, n), q, sign, scale
+def two_pass(w):
+    """Return decoded W3 + one sign at s/4 and its other legal sign choice."""
+    scale, _ = grid_scales(w, 3, GROUP)
+    base = rtn(w, 3)
+    delta = np.where(w >= base, np.float32(.25), np.float32(-.25))
+    delta.reshape(scale.shape[0], -1, GROUP)[:] *= scale
+    return base + delta, base - delta
 
 
-def two_pass_recon(q, sign, scale):
-    return (q * scale + sign * (scale / 4.0)).reshape(
-        q.shape[0], q.shape[1] * GROUP)
+def raw_moments(w):
+    # Third central moment from three raw moments allows exact updates after a flip.
+    w = w.astype(np.float64)
+    return np.stack([w.mean(axis=1), (w * w).mean(axis=1), (w * w * w).mean(axis=1)])
 
 
-def flip_budget(sign):
-    return int(0.02 * sign.size)
+def moments(raw):
+    a, b, c = raw
+    return np.stack((a, c - 3 * a * b + 2 * a ** 3))
 
 
-def balance_mean(recon_q, sign, scale, target, sens, budget):
-    """Greedy residual-sign flips reducing |target_i|; sens[j] = mean effect
-    of a unit recon change at column j. recon delta of a flip = -sign*s/2."""
-    m = sign.shape[0]
-    ng = sign.shape[1]
-    cand = np.argsort(-np.abs(sens))[:8]
-    flips = 0
-    tgt = target.copy()
-    for j in cand:
-        gj = j // GROUP
-        sg = scale[:, gj:gj + 1]
-        delta = -sign[:, gj, j % GROUP] * (sg[:, 0] / 2.0) * sens[j]
-        new = tgt + delta
-        take = np.abs(new) < np.abs(tgt)
-        if flips + int(take.sum()) > budget:
-            break
-        sign[take, gj, j % GROUP] *= -1.0
-        tgt = np.where(take, new, tgt)
-        flips += int(take.sum())
-    return flips, tgt
+def balance(up, down):
+    """Pair U rows with D columns. Minimize the net change of mean and third
+    central moment, normalized by a common channel RMS and its cube.
+    Alternate the two sides. Each group gets at most one sign flip per row.
+    """
+    qu, alt_u = two_pass(up)
+    qd, alt_d = two_pass(down)
+    ref_u, ref_d = raw_moments(up), raw_moments(down.T)
+    target = moments(ref_u) + moments(ref_d)
+    rms = np.sqrt((ref_u[1] + ref_d[1]) / 2)
+    units = np.stack((rms, rms ** 3))
+    require(np.all(units > 0), "dead channel")
+    raw = [raw_moments(qu), raw_moments(qd.T)]
+
+    def residual():
+        return (moments(raw[0]) + moments(raw[1]) - target) / units
+
+    def report():
+        net = residual()
+        return dict(mean_abs=float(np.abs(net[0]).mean()),
+                    third_abs=float(np.abs(net[1]).mean()),
+                    net_rms=float(np.sqrt(np.mean(net * net))),
+                    exact_zero=bool(np.all(net == 0)))
+
+    before = report()
+    flips = [0, 0]
+    rows, n = up.shape
+    require(up.shape == down.T.shape, "invalid pair")
+    for start in range(0, n, GROUP):
+        sl = slice(start, start + GROUP)
+        for i, (q, alt) in enumerate(((qu, alt_u), (qd.T, alt_d.T))):
+            a, b = q[:, sl].astype(np.float64), alt[:, sl].astype(np.float64)
+            changes = np.stack((b - a, b * b - a * a, b * b * b - a * a * a)) / n
+            candidates = raw[i][:, :, None] + changes
+            other = moments(raw[1-i]) - target
+            net = (moments(candidates) + other[:, :, None]) / units[:, :, None]
+            loss = (net * net).sum(axis=0)
+            j = loss.argmin(axis=1)
+            take = np.flatnonzero(loss[np.arange(rows), j] < (residual() ** 2).sum(axis=0))
+            k = j[take]
+            raw[i][:, take] = candidates[:, take, k]
+            q[take, start + k] = alt[take, start + k]
+            flips[i] += len(take)
+    predicted = residual()
+    raw = [raw_moments(qu), raw_moments(qd.T)]
+    require(np.max(np.abs(residual() - predicted)) < 1e-10, "moment update mismatch")
+    require(max(flips) <= .02 * up.size, "flip cap exceeded")
+    return qu, qd, dict(before=before, after=report(), flips_up_down=flips)
+
+
+def pair_forward(h, up, down):
+    return rmsnorm(h + np.maximum(h @ up.T, 0) ** 2 @ down.T)
+
+
+def output_drift(fp, q):
+    d = q - fp
+    scale = float(np.sqrt(np.mean(fp * fp)))
+    return dict(mean_shift=float(np.abs(d.mean(axis=0)).mean()) / scale,
+                drift_rel=float(np.linalg.norm(d) / np.linalg.norm(fp)),
+                skew_shift=float(np.abs(moments(raw_moments(q.T))[1]
+                                        - moments(raw_moments(fp.T))[1]).mean()) / scale ** 3)
+
+
+def pair_gate(records):
+    methods = ("single_w4", "two_pass", "bilateral")
+    avg = {m: average([r[m] for r in records]) for m in methods}
+    cut = 1 - avg["bilateral"]["mean_shift"] / avg["single_w4"]["mean_shift"]
+    drift_cut = 1 - avg["bilateral"]["drift_rel"] / avg["single_w4"]["drift_rel"]
+    wins = sum(r["bilateral"]["mean_shift"] < r["two_pass"]["mean_shift"] for r in records)
+    return {"means": avg, "cut_vs_single": cut, "wins_vs_unpaired": wins,
+            "output_drift_cut_vs_single": drift_cut, "pass": cut >= .25 and wins >= 4}
 
 
 def exp2d():
-    pairs = []
-    for l in (1, 3, 6):
-        U = load_tensor("dory", "model.layers.%d.mixer.up_proj.weight" % l,
-                        rows=(0, 1024), dtype=np.float32)
-        D = load_tensor("dory", "model.layers.%d.mixer.down_proj.weight" % l,
-                        cols=(0, 1024), dtype=np.float32)
-        pairs.append((U, D))
-    d = pairs[0][0].shape[1]
-
-    def phi(z):
-        r = np.maximum(z, 0.0)
-        return r * r
-
-    def forward(pq, X):
-        h = rmsnorm(X)
-        for (U, D), (QU, QD) in zip(pairs, pq):
-            z = h @ QU.T
-            a = phi(z)
-            h = rmsnorm(h + a @ QD.T)
-        return h
-
-    seeds_out = []
-    for seed in SEEDS:
-        rng = np.random.default_rng(seed)
-        X = np.ascontiguousarray(rng.standard_normal((N_STACK, d)),
-                                 dtype=np.float32)
-        fp = forward(pairs, X)
-        fn = float(np.sqrt(np.mean(fp * fp)))
-        require(fn > 0, "zero stack output")
-        rec = {}
-        for method in ("single_w4", "two_pass", "two_pass_bilateral"):
-            pq = []
-            flips_total = 0
-            for (U, D) in pairs:
-                if method == "single_w4":
-                    QU, QD = rtn(U, 4), rtn(D, 4)
-                else:
-                    QU, qU, sU, scU = two_pass(U)
-                    QD, qD, sD, scD = two_pass(D)
-                    if method == "two_pass_bilateral":
-                        mx = X.mean(axis=0)
-                        mu = ((QU - U) @ X.T).mean(axis=1)
-                        f1, _ = balance_mean(qU, sU, scU, mu, mx,
-                                             flip_budget(sU))
-                        QU = two_pass_recon(qU, sU, scU)
-                        P = phi(X @ QU.T)
-                        mP = P.mean(axis=0)
-                        drift = P @ QD.T - phi(X @ U.T) @ D.T
-                        my = drift.mean(axis=0)
-                        f2, my2 = balance_mean(qD, sD, scD, my, mP,
-                                               flip_budget(sD))
-                        QD = two_pass_recon(qD, sD, scD)
-                        drift = P @ QD.T - phi(X @ U.T) @ D.T
-                        dc = drift - drift.mean(axis=0, keepdims=True)
-                        Pc = P - mP[None, :]
-                        skew = np.mean(dc ** 3, axis=0)
-                        C = (dc * dc).T @ Pc / X.shape[0]
-                        f3 = 0
-                        cand = np.argsort(-np.abs(C), axis=1)[:, :8]
-                        for rep in range(4):
-                            for i in range(QD.shape[0]):
-                                if f3 >= flip_budget(sD):
-                                    break
-                                j = int(cand[i, rep])
-                                gj = j // GROUP
-                                delta = (-sD[i, gj, j % GROUP]
-                                         * (scD[i, gj, 0] / 2.0))
-                                ds = 3.0 * delta * C[i, j]
-                                if abs(skew[i] + ds) < abs(skew[i]):
-                                    sD[i, gj, j % GROUP] *= -1.0
-                                    skew[i] += ds
-                                    f3 += 1
-                        QD = two_pass_recon(qD, sD, scD)
-                        flips_total += f1 + f2 + f3
-                pq.append((QU, QD))
-            hq = forward(pq, X)
-            drift = hq - fp
-            ms = float(np.mean(np.abs(drift.mean(axis=0)))) / fn
-            rel = float(np.linalg.norm(drift)) / float(np.linalg.norm(fp))
-            dc = drift - drift.mean(axis=0, keepdims=True)
-            sk = float(np.mean(np.abs(np.mean(dc ** 3, axis=0)))) / (fn ** 3)
-            rec[method] = {"mean_shift": ms, "drift_rel": rel,
-                           "skew_shift": sk, "flips": flips_total}
-        seeds_out.append(rec)
-    ms_single = float(np.mean([r["single_w4"]["mean_shift"] for r in seeds_out]))
-    ms_bal = float(np.mean([r["two_pass_bilateral"]["mean_shift"]
-                            for r in seeds_out]))
-    ms_unp = float(np.mean([r["two_pass"]["mean_shift"] for r in seeds_out]))
-    wins = sum(1 for r in seeds_out
-               if r["two_pass_bilateral"]["mean_shift"]
-               < r["two_pass"]["mean_shift"])
-    cut = 1.0 - ms_bal / max(ms_single, 1e-30)
-    gate = {
-        "mean_shift_single_w4": ms_single,
-        "mean_shift_two_pass": ms_unp,
-        "mean_shift_bilateral": ms_bal,
-        "cut_vs_single": cut,
-        "wins_vs_unpaired": wins,
-        "mean_drift_rel": {m: float(np.mean([r[m]["drift_rel"]
-                                             for r in seeds_out]))
-                           for m in ("single_w4", "two_pass",
-                                     "two_pass_bilateral")},
-        "pass": bool(cut >= 0.25 and wins >= 4),
-    }
-    verdict = ("PROMOTE_TO_STAGE2" if gate["pass"] else
-               "PARTIAL" if (cut >= 0.25 or wins >= 4) else "FALSIFIED")
-    del pairs
-    gc.collect()
-    return {"pairs": "dory layers 1,3,6 up[:1024,:]/down[:,:1024], relu2, "
-                     "residual+rmsnorm proxy stack",
-            "seeds": seeds_out, "gate": gate, "verdict": verdict}
+    # Stream one layer, batching all seeds and independent input permutations.
+    x = [stack_draw(s, 3072) for s in SEEDS]
+    h = rmsnorm(np.concatenate(x + [scrambled(a, s) for a, s in zip(x, SEEDS)]))
+    states = dict.fromkeys(("fp", "single_w4", "two_pass", "bilateral"), h)
+    logs = {}
+    for layer in (1, 3, 6):
+        u = load_tensor("dory", DORY.format(layer, "up"), rows=(0, 1024), dtype=np.float32)
+        d = load_tensor("dory", DORY.format(layer, "down"), cols=(0, 1024), dtype=np.float32)
+        states["fp"] = pair_forward(states["fp"], u, d)
+        states["single_w4"] = pair_forward(states["single_w4"], rtn(u, 4), rtn(d, 4))
+        states["two_pass"] = pair_forward(states["two_pass"], two_pass(u)[0], two_pass(d)[0])
+        qu, qd, logs[str(layer)] = balance(u, d)
+        states["bilateral"] = pair_forward(states["bilateral"], qu, qd)
+        del u, d, qu, qd
+    records = []
+    for i, seed in enumerate(SEEDS):
+        r = {"seed": seed}
+        for name, offset in (("real", i), ("scrambled", i + len(SEEDS))):
+            sl = slice(offset * N_STACK, (offset + 1) * N_STACK)
+            r[name] = {k: output_drift(states["fp"][sl], v[sl])
+                       for k, v in states.items() if k != "fp"}
+        records.append(r)
+    gate = pair_gate([r["real"] for r in records])
+    return dict(seeds=records, gate=gate, moments=logs,
+                protocol="Dory 1/3/6, squared ReLU residual + RMS. Dense 4.25 bpw: "
+                         "W4 or W3 plus sign at scale/4. M_net is the paired sum of "
+                         "row/column mean and third central moment shifts in channel RMS units. "
+                         "Weight-only sign fit. Gate on final normalized mean shift.",
+                scrambled=pair_gate([r["scrambled"] for r in records]),
+                verdict=verdict(gate["pass"], gate["cut_vs_single"] >= .25 or
+                                gate["wins_vs_unpaired"] >= 4))
 
 
 def write_json(path, obj):
@@ -973,58 +768,31 @@ def write_json(path, obj):
 
 
 def main():
-    t_start = time.perf_counter()
+    start = time.perf_counter()
     self_audit()
     avail = mem_available_kib()
-    require(avail > 1_500_000, "MemAvailable guard: <1.5 GiB free")
-    require(np.__version__ >= "2.0", "numpy>=2 required")
-    results = {
-        "strike": "LPI-357_ML2_industrial_mfg",
-        "seeds": list(SEEDS), "group": GROUP,
-        "exp2a": exp2a(),
-        "exp2b": exp2b(),
-        "exp2c": exp2c(),
-        "exp2d": exp2d(),
-    }
+    require(avail > 1_500_000, "insufficient MemAvailable")
+    results = dict(strike="LPI-357_ML2_industrial_mfg", seeds=SEEDS, group=GROUP,
+                   snapshots=SNAPS, shards=FILES, fixtures=FIXTURES, stack_tokens=N_STACK,
+                   probes="Synthetic Gaussian inputs. A adds independent N(0,9) top-16 "
+                          "coordinates to N(0,0.25) noise. Null permutes input columns per seed. "
+                          "B permutes weight columns. No null samples enter primary means.",
+                   grid="Signed symmetric absmax RTN, FP16 scales. Dense except 2:4 pruning.")
+    for label, fn in zip("abcd", (exp2a, exp2b, exp2c, exp2d)):
+        results["exp2" + label] = timed("exp2" + label, fn)
+        require(peak_rss_mib() < 512, "RSS limit exceeded")
+    digest = write_json(os.path.join(WORKDIR, "results_ml2.json"), results)
     rss = peak_rss_mib()
-    require(rss < 512.0, "peak RSS %.1f MiB exceeds 512 MiB cap" % rss)
-    sha = write_json(os.path.join(WORKDIR, "results_ml2.json"), results)
-    meta = {
-        "argv": sys.argv[1:], "python": sys.version.split()[0],
-        "numpy": np.__version__,
-        "flags": {"O": not __debug__, "W_error": sys.flags.warnoptions},
-        "wall_s": time.perf_counter() - t_start,
-        "peak_rss_mib": rss, "mem_available_kib_start": avail,
-        "latency_s_mean": {k: float(np.mean(v))
-                           for k, v in META["latency_s"].items()},
-        "fixture_sha256": META["fixture_sha256"],
-    }
+    require(rss < 512, "RSS limit exceeded")
+    meta = dict(python=sys.version.split()[0], numpy=np.__version__,
+                argv=sys.orig_argv, wall_s=time.perf_counter() - start, peak_rss_mib=rss,
+                mem_available_kib_start=avail, results_sha256=digest,
+                latency_s_mean={k: mean(v) for k, v in META["latency_s"].items()})
     write_json(os.path.join(WORKDIR, "run_meta.json"), meta)
-    g2a, g2b, g2c, g2d = (results["exp2a"]["gate"], results["exp2b"]["gate"],
-                          results["exp2c"]["gate"], results["exp2d"]["gate"])
-    print("STRIKE_ML2 LPI-357 industrial_mfg R4")
-    print("KG-ML2A verdict=%s w3_pass=%s w4_pass=%s "
-          "red_rtn_prot_w3=%.4f red_rand_prot_w3=%.4f "
-          "red_rtn_flip_w3=%.4f red_rand_flip_w3=%.4f" % (
-              results["exp2a"]["verdict"], g2a["w3"]["pass"],
-              g2a["w4"]["pass"], g2a["w3"]["red_rtn_prot"],
-              g2a["w3"]["red_rand_prot"], g2a["w3"]["red_rtn_flip"],
-              g2a["w3"]["red_rand_flip"]))
-    print("KG-ML2B verdict=%s zero_pad=%s gain_id_w3=%.4f gain_id_w4=%.4f "
-          "qrd_over_fwht_w3=%.4f qrd_over_fwht_w4=%.4f" % (
-              results["exp2b"]["verdict"], g2b["zero_padding_nonpow2"],
-              g2b["mean_gain_vs_identity_w3"],
-              g2b["mean_gain_vs_identity_w4"],
-              g2b["mean_qrd_over_fwht_w3"], g2b["mean_qrd_over_fwht_w4"]))
-    print("KG-ML2C verdict=%s wins67=%d wins_golden=%d rot_pass=%s "
-          "simp_red=%.4f simp_pass=%s" % (
-              results["exp2c"]["verdict"], g2c["wins_deg67_vs_all_rational"],
-              g2c["wins_golden_vs_all_rational"], g2c["rotation_pass"],
-              g2c["simp_mean_mse_reduction"], g2c["simp_pass"]))
-    print("KG-ML2D verdict=%s cut_vs_single=%.4f wins_unpaired=%d pass=%s" % (
-        results["exp2d"]["verdict"], g2d["cut_vs_single"],
-        g2d["wins_vs_unpaired"], g2d["pass"]))
-    print("RESULTS_SHA256 %s" % sha)
+    for label in "abcd":
+        exp = results["exp2" + label]
+        print("KG-ML2" + label.upper(), exp["verdict"], "pass=" + str(exp["gate"]["pass"]))
+    print("RESULTS_SHA256", digest)
 
 
 if __name__ == "__main__":

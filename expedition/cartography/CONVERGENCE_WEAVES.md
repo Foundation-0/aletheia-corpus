@@ -1327,3 +1327,49 @@ The selector witness counts all homomorphisms from a graph with a prescribed cyc
 ### CONV-809 · P809 · `1337isnot1337/solved-conjectures` Dec-25 Delta (`LPI-351`, 2026-12-25)
 
 - Exact main range `5064a184a996..e0a95d728c13` (`215` commits / `854` files / `48` result docs / `421` `.lean` / `9,881` `T^0` claims) braided across all 7 pillars with exact-$\mathbb{Q}$ Stage-A -> Stage-B operators, `0` `N2` promotions: `oneSidedQuotientLowerBound` / `S = A + K T (V^T - K^T A)`, signed `DAD` Sturm inertia, capped second moment vs `E1` `(B-C)/(A-C)` (rejected `(y-y_0)/(yp_0)` lookalike), `LOP3` 128/128 Walsh split, trace-exchange Khintchine, and `#2892/#2906/#2907` all-declaration audit vs `lossless_coverage_gate.py:42`. `U1..U3` `HOLD / AWAITING_PI_SIGNOFF`; oracle `INTERPOSE_HITS.json` `46b93c75e37efdb5620d80fc53ab256f3845a2b29dbf5219a63987322c3f9663`, `T0_CLAIMS_LEDGER.jsonl` `d4a1ddfb6b6b6157760794e8f7564a5df4a9e6edf1e48551de2ef7755c7352f0`. [7-pillar braid](../scratch/sprint_dec24/portal_1337_dec25/WEAVER_1337_DEC25_BRAID.md) `9da0601b6855` · [Portal receipt](../scratch/sprint_dec24/portal_1337_dec25/PORTAL_1337_DEC25_RECEIPT.md)
+
+### CONV-801 · P801 · OffPolicy Inc. `sysneurobench` & Siblings (`LPI-319`, 2026-12-24)
+
+- Law-5 verified (5 metaphors killed, incl. `hDeltaH` vector sum vs `d x d` fast weights): `O(d)` disconnected chirality (`det=+-1`) aligns `S_5` vs `SO(4)` with Task 2 `Step 2a` (`0.81->0.18`); anisotropic nuisance whitening (`SEIG-2/3`) pairs with Task 1 photon-gain calibration and Task 2 optical-Z `Sigma_PSF`; sibling `Fig. S6` matches additive-key XOR wall `K(A,a)-K(A,b)-K(B,a)+K(B,b)=0` (`CX-03`) and `Fig. 2/S5` matches `PrefixAttentionBypass.lean`. [Convergence](../scratch/sprint_dec24/portal_offpolicy_sysneurobench/OFFPOLICY_SYSNEUROBENCH_CONVERGENCE.md) `2801c2c3da97` · [Why-Peel](../scratch/sprint_dec24/portal_offpolicy_sysneurobench/SOP27_WHY_PEEL_OFFPOLICY_PORTAL.md) `1ded06c1b220`
+
+### CONV-802 · P802 · Passive-Chip Embedded Weights Suite (`LPI-322`, 2026-12-24)
+
+- Law-5 scoped hardware bridge: `Ankhdjet` (`arXiv:2608.26206`, `SKY130` ternary `{-1,0,+1}` single-via routing) gives an explicit physical target for ternary base weights alongside active SRAM context planes (`HNLPU` 3D metal topology, `Taalas HC1` mask-ROM base, BEOL MOM/FeCAP CIM, `Taichi` photonic weights); no performance parity assumed across differing process nodes or power envelopes. [Writeup](../scratch/sprint_dec24/WRITEUP_HARDWARE_MCP_SENSORS_AND_ANKHDJET.md) `8874d1740c61`
+
+### CONV-803 · P803 · OpenAI EIM-1 Temporal Braille Register (`LPI-335` / `KG-335`, 2026-12-24)
+
+- Exact-$\mathbb{Q}$ oracle `PASS` (`3x -I` bit-exact): `129 x 20` Braille raster (popcount `1,038`, `73.02%` empty cells) -> `TBR-8` + two-level emptiness skip (`2579/346 = 7.454` b/ev, beats `100/100` shuffled nulls, exact crossover $q^* = (C+1)/(8C) = 21/160$, `CX-08`), `M=16` wave reduction `8.0625x`, Varn unequal-cost gain, and explicit `SOP-16` periodic-1D vs aperiodic-20ch obstruction vs al-Farabi `iqa'at`. [Excavation](../scratch/sprint_dec24/EIM1_PORTAL_EXCAVATION.md) `49e8c258619b` · [Verdict](../scratch/sprint_dec24/KG335_STAGE1_VERDICT.json) `4f182decde19`
+
+### CONV-804 · P804 · EIM-1 `Daughter` Decompilation & `KG-335F` (`LPI-335c`, 2026-12-24)
+
+- Exact Float32 tensor decompilation (`31` tensors, `0.000e+00` FP64 err vs `node`, `3/3` exact texts) -> `KG-335F` 12-arm ablation (`3x` bit-exact, `$0` CPU): `PROMOTE` dedicated `PostBlock-Shift-Ptr` (`A4`: `15x/22x` lower NLL than `A3` shared pointer), relative `LogPower-Pos` (`A9`: breaks `ln(2)/4` tie, `10.3x` lower NLL; `A10` abs-pos falsified), and offline-foldable `E_0`-bridge head (`A11`: `-56.9%` rare NLL); `KILL` full-width head & `period=128` re-encode. [KG335F results](../scratch/sprint_dec24/daughter_forensics/KG335F_RESULTS.json) `dff38ad7cb18`
+
+### CONV-805 · P805 · NVIDIA Dory 2.0 4B Looped GDP-Attention (`LPI-336` / `KG-336`, 2026-12-24)
+
+- Law-5 verified architecture & obstruction map (`15/15 PASS` 3x bit-exact): `beta = sigmoid(b) in (0,1)` enforces $\det A_t > 0$ contraction (no 1-step $O(d)\setminus SO(d)$ flip); `arXiv:2610.12582` App. C.2 exposes `last_loop` KV gauge shift (`52/220` vs `12/220` timeouts); `NVFP4` concentrates `3.966x` MXFP8 / `5.804x` BF16 in `R` (cross-loop holonomy). Later `ML-5b` (`5e5947080531`) closed the dense residual gauge path (`38` nonconstant diagonal gates, `0.3742` err -> NO-GO). [Excavation](../scratch/sprint_dec24/DORY2_PORTAL_EXCAVATION.md) `eff6ba6df835`
+
+### CONV-806 · P806 · Fermion `Neutrino-2` / `Collider` Excavation (`LPI-337` / `KG-337`, 2026-12-24)
+
+- Law-5 verified (`10/10 PASS` 3x bit-exact; `NO-GO` as HF base under `Fermion Community License 1.1` anti-distillation ban): `1.4538 bpw` QAT of `Inkling-2-Mini` (`26.39B` / `5.4B` active), `Fermion-KV` `k3v2`/`k4v2` (`unit-norm V`), `Neutrino-2-Draft` Tier-1 EAGLE-3 + `AdaSparkScheduler`, and `mmv-fv5.cu` single-pass warp-shuffle GEMV diagnosing `CrystalSpec v6` `B=1` dispatch wall (`504` launches/tok); `SOP-23` caught `StreamParser.finish()` silent JSON brace repair bug. [Excavation](../scratch/sprint_dec24/NEUTRINO2_COLLIDER_EXCAVATION.md) `19c789567dfd`
+
+### CONV-807 · P807 · Peer Zenodo `18109461` & `arXiv:2610.39302v1` (`LPI-341`, 2026-12-25)
+
+- Exact CPU oracle `10/10 PASS` in 3 byte-identical modes (`LINK_DAG.json` `1,082` nodes, `1,162` edges): Zenodo `18109461` Eqs. (234)/(235) carry a missing wavelength factor and an unphysical pole (carrier shift maps only as `N1` ordered real GDP compact-WY w/ affine carry); `arXiv:2610.39302v1` shared-view spectral alignment theorem has a whitened squared-loss gap and stays `N2?` pending matched controls. [Receipt](../scratch/sprint_dec24/PEER_LPI341_EXCAVATION_RECEIPT.md) `596cdddb68c6` · [Findings](../scratch/sprint_dec24/peer_lpi341_excavation/FINDINGS.md) `001667b6052e`
+
+### CONV-810 · P810 · `mbzuai-oryx/LoopedWSP` (`LPI-363`, 2026-12-26)
+
+- Law-5 verified (`$0` CPU, strict H4; `bayt-al-hikma` null rejected): exact FP32 binary24 collapse of parabolic lifting `(r,c,r^2+c^2)` (`s=1388` first tie, `1648` 4-way zero, `2049` sign flip `target_w=0.0000` vs `weft#560` gyro-relative $\mathbb{H}^3$); exact `tau(2x-1/2)` deadband `|delta|<=1/4` + Knaster-Tarski absorbing `t<=2D`; `hanoi`/`checker` `Wq=Wk=0` -> `O(log T)` Blelloch scan (`kernels#41`); `chess_v16` `1,950x` RAM / `2,382.1x` FLOPs wall kills dense W4 RTN-64 (`487x` still wasted). Shipped: `LoopedWSP#5` (`bbcb650a8440`), `LoopedWSP#4`, `math0#346` (`19530c7d4375`, 6 pure-`Init` Lean 4.36.0 theorems, `leanchecker --fresh` RC=0). [Findings](../scratch/sprint_dec24/portal_looped_wsp/FINDINGS.md) `01859d085d8c` · [Why-Peel](../scratch/sprint_dec24/portal_looped_wsp/LOOPED_WSP_WHY_PEEL.md) `1eeb59b35a70`
+
+### CONV-811 · P811 · Oryx Author-Graph Siblings (`LPI-363b`, 2026-12-26)
+
+- Law-5 verified (`2` real + `2` audited nulls `bio`/`bayt-al-hikma`, `VQS` quarantined `license: null`, strict H4): `GroupMamba` `csms6s.py:108,185` `(H,W)` vs `(W,H)` backward bug fixed in `GroupMamba#7` (`66a2d68038ca`, `16/16 gradcheck` -> `0.0`, adjoint proved in `math0#346`) + `#5/#6` comments; reused `self.norm`/SE shares `[R,D]=0` centralizer wall with `Gemma-4` (`288/1.18M`) and `Dory` (`ML-5b`); `S2-JEPA` `m*=sqrt(f_ref/f_t)` <-> `ML-4B` Parseval `143/144` & `ReLUGeluGrad` <-> `tau` deadband; `Guaranteed-Guess` OBSTRUCTED vs `CrystalSpec v7` KV drafting (Levenshtein-only eval). [Findings](../scratch/sprint_dec24/portal_looped_wsp/author_graph/FINDINGS.md) `b4dc0c2eb1ac` · [PR receipt](../scratch/sprint_dec24/upstream_prs/GroupMamba_docs/FINDINGS.md) `406c241b8f7e`
+
+### CONV-812 · P812 · Baez Post-Millennium Problem 1 (`LPI-364`, 2026-12-26)
+
+- Pure-math Law-5 synthesis: Astra `gpt-6.3-astra` R4 3/3 byte-exact (`FINDINGS_ASTRA.md` `9002d23e45b5`, `ASTRA_BAEZ_PMP1_ANALYSIS.md` `a06eb0ef77f7`, `astra_pmp1_exact.py` `ec35cf4fee56`) establishes finite-field Frobenius trace/Gram rank 4 on 162 $\mathbb{F}_3$ quintics, 56 3x3 false positives on 697 quartics, Schur pivot `-63` at `(3,2,0)`, unbounded-degree purity flip, sharp floor `2099/2500`, and `(0,p,2p)` pairwise additivity failure. Companion report (`FINDINGS.md` `95401a33836b`, `OPUS56_BAEZ_PMP1_ANALYSIS.md` `1cd62f85dd5a`, `sanity_pmp1.out` `9cbd03d2d0ee` 18/18 PASS — served by `claude-opus-5-5` after `claude-opus-5-6` Turn-1 `model_refusal_fallback`) adds `N1` `definition` (`exists_castelnuovoSeveri` from docs only) and `N0` `math0`/`continuum` bounds; no Millennium assertion proved.
+
+### CONV-813 · P813 · Portal 813 Cale cartridges (`LPI-365`, 2026-12-26)
+
+- **PARTIAL_CONVERGENCE.** MIT `ParkingSoman/Cale_Experimentation` supports the `LPI-31/32` trace-slice locator. `ML-5b/6` localize the diagonal-gate and `71.05%` input-SSE walls. Here `[D_scale, D_gate]=0` allows row-wise `W4->W6`. The top-`1/8` upgrade cuts selected input SSE by an estimated `93.75%` at `+0.25 bpw`. `ML-4B` supplies damped renorm $c^*(Z)=\frac{1}{Z+\lambda(1-Z)}$.
+- **KV and packing.** [Cale Issue #12](https://github.com/ParkingSoman/Cale_Experimentation/issues/12) shows Dory `Q6_K` at `6/6` versus carved Cale at `3/6` on `X1–X6`. Dory's `q4_0` KV score declines `7/8 -> 5/8 -> 4/8` on Stage 1-Hard. The peel derives `289x` key variance relative to `q8_0` and calls for `>=q8_0` on the six GQA KV layers. `quotient-lp-bounds` gives the covering-LP example `K_LP*=1 < K_1+K_2=2`. `kernels#46` offers ragged offsets in place of Cale's `1.59–6.43x` padding.
+- **Obstruction and follow-up.** Standalone reasoning transfer is obstructed by backbone and PLE dependence (`0/69` strict at `PLE=OFF`). Test end-to-end with `ML-7-DOOR1-CLOSER`. `SOP-23` defects `B1–B5` are staged. [FINDINGS.md](../scratch/sprint_dec24/portal_cale_cartridges/FINDINGS.md) · [FINDINGS_PEEL.md](../scratch/sprint_dec24/portal_cale_cartridges/FINDINGS_PEEL.md)

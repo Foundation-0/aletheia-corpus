@@ -1,0 +1,14 @@
+# LPI-357 ML-1..ML-4 ledger seal
+- Updated experimentation queue, PI ideas ledger, audit log, upstream PR queue, and coordinator crystal.
+- Stage-1 transfer rows DONE / FALSIFIED / STAGE1_SEALED; LPI-357 remains active for ML-5 and Stage 2.
+- ML-4 prereg SHA-256: `bdf3908eba739d0d01a97182024045d78c5e877c70b655df6f72bb80167da337`.
+- ML-5 prereg SHA-256: `c8dada4ffc77d3d83af36361b53779522be5062197344dc7f88fdff56770257b`.
+- Live PRs OPEN: kernels#46 `ab46b4d0db86`, weft#560 `abfa6f69df85`.
+- Weft W4A8 drift: −4.2% vs RMSNorm; −21.0% vs RMSNorm + BoundedLLG.
+- ML-4 perpendicular error energy: 99.4143% / 99.4132% (W3/W4).
+- Quant benchmark-only follow-up held for ML-5; no corpus compile or push.
+- Removed two paywall stubs and six empty completed-strike stderr files; no trial file found.
+- Coordinator crystal 32151 B; formula gate 4/4 PASS.
+- Epistemic health HEALTHY, alerts=0; K-09 PASS, 22 counted open/queued rows <=25.
+- K-11 warning: recent portals P801–P807 lack convergence/braid receipt coverage.
+- CPU-only ledger work; no local GPU, Claude, corpus push, or chabi changes.

@@ -3661,3 +3661,14 @@
 - Rule 21 mandates the ten-compaction OpenCode Savant 1.5 sweep. Sync pins the count once per real manifest-backed run. Both receipts report when a sweep is due. The scanner and sync serialize watermark writes so a scan cannot overwrite a concurrent sweep reset or increment. The initial completed receipt is [SUBQ_SAVANT15_RETRO_SWEEP.md](../scratch/sprint_dec24/retro_subq_savant15/SUBQ_SAVANT15_RETRO_SWEEP.md) `c3cc60eaa166d6998b77f13b7194f9cff6ed1e1322aea509288a3241df816b31` at 2026-12-25T17:45:00Z. Marking a completed receipt sets UTC and SHA-256 and resets the count.
 - K-14 now checks the active catalog identifiers for CommandCode and Hermes HY4.1. The previous check still required the retired Hermes HY4 model.
 - Status is ALIVE through coordinator SOP-8 shipping and the downstream experiments. [Strike A verification receipt](../scratch/sprint_dec24/SEAL_AND_SAVANT10_RECEIPT.md)
+
+SOP-26 (2026-12-25): Exclude generated Web index from delta; refresh manifest hashes after sync writes; monitor [REDACTED_SECRET:private_org_ref].
+Devin fusion and swe-2-1 gated as exhausted pending verified Pro access; K-11 coverage warning documented in SOP26_SYNC_FIX_RECEIPT.md.
+
+## LPI-366 — SOP-26 Systemic Fix: Door-Closer Protocol & `K-16` Aging-Door Gate (2026-12-26)
+
+- **PI Oversight:** Recurring pattern of knocking on doors (`LPI-31/32` trace-sliced weights before `Cale_Experimentation`; `ML-5b` `[R, D_gate] != 0` before inverting to `[D_mask, D_gate] = 0`) without closing in and pulling breakthroughs out into working artifacts (`PI_INBOX.jsonl` had `335/376` open rows; `K-07..K-15` had 3 intake/breadth/reflection gates and 0 conversion gate; `profiles/` lacked a Closer role).
+- **Option A (Recommended — Applied & Verified):** Added `profiles/closer.md` (preemption-immune `@door-closer` running a 3-Cycle Kick-the-Door-Down Loop: build ugly end-to-end primitive FIRST -> immediate Law-2b operator inversion on first obstruction -> terminal `CLOSED_ARTIFACT` or T4 `IMPOSSIBILITY_CERT`), `references/DOOR_CLOSER_PROTOCOL.md`, and fail-open `K-16` (`aging_doors_and_portal_binge`) in `scripts/epistemic_health_check.py` (with self-test + Portal-Binge Guard `>=4` portals/72h with `0` closed PI insights).
+- **Option B (Alternate):** Hard WIP=2 freeze across research threads with cold portal quarantine (`PORTAL_BACKLOG.md`) until an active thread ships a public artifact.
+- **Option C (Alternate):** 2-hour "Demo-or-Die" sprints banning passive Stage-0/Stage-1 weight diagnostics for PI ideas and shipping minimal public prototypes on Day 1.
+- **Harness Companion Fix (2026-12-26):** Patched `scripts/ext_worker_run.py` (`+64/-1`, SHA-256 `81c68f2d61a9c2592b87f61dd09c17c8bb65060ba07bdc02f6c23705170e7da4`) for `0.63s` mid-stream `model_refusal_fallback` abort (R4 3/3 PASS, `agy plugin validate --strict` PASS; receipt `scratch/sprint_dec24/KAIZEN_EXT_WORKER_FALLBACK_FIX.md`).

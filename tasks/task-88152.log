@@ -1,0 +1,18 @@
+[ext_worker_run] cli=codex rc=0 elapsed=633.4s log=~/Projects/expedition/scratch/sprint_dec24/qwen4_arch_genesis/blinded_audit_fcnet_v2_r1_clean.log (398157 B)
+pool_cap=8 (mem=24.7G load=1.6 heavy=idle)
+homing=ORBITING p_fail=0.19 score=+0.61 (0.5ms)
+--- receipt ---
+VERDICT: FAIL
+**Do not authorize the preregistered GPU run yet.** I found blocking mathematical, accounting, validation, and resource-enforcement defects.
+All five SHA-256 checks passed. I reproduced the supplied CPU receipt and stdout hash in all three Python modes, with GPU visibility disabled and filesystem wri
+# 1. Blocking Bugs
+## B1 — FP64 enclosure and error certificate are mathematically unsound
+**Location:** `architecture_v2.py:350–356, 389–394, 458–475, 492–510, 595–606`
+The Higham allowances assume ordinary relative-error arithmetic. They do not cover underflow in norm computation, overflow in intermediate quantities, or NaN pr
+I reproduced three finite-input counterexamples on CPU.
+| Counterexample | Observed result |
+|---|---|
+| FP64 `q=(1e-200,0)`, cluster keys `(1,0),(-1,0)` | Returned upper bound `9.88e-324`, actual maximum dot `1e-200` |
+| FP64 values containing `(1e-200,0)`, singleton clusters with logits `0,0,-10` | `v_max=0`, dense–sparse error `1.5133e-205`, certified bound `3.1467e-308` |
+| FP64 `q=(1e-200,0)`, three clusters each containing keys `(±1e200,0)` | NaN upper bounds, two tokens pruned, output error approximately `0.0419` against bound
+... [+169 receipt lines on disk]

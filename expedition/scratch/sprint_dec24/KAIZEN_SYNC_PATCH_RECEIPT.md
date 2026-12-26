@@ -1,0 +1,21 @@
+# Kaizen sync patch and velocity-engine triage — 2026-12-26
+- Patched `~/.gemini/config/plugins/aletheia-research/scripts/kaizen_mechanical_sync.py`.
+- Filters requested build directories, extensions, and extensionless >1 MiB ELF files before listing/hashing; counts retain raw and filtered-noise totals.
+- Counts cover files encountered by the existing bounded scanner; already-pruned trees are not counted. Truncation now refers to eligible files.
+- Adds Projects-relative `dirty_repos` and checkout paths; summary emits complete repo paths. Existing `dirty_files` labels remain compatible.
+- `python3 -I -B ... --dry-run --skip-corpus`: exit 0.
+- `python3 -I -O -B ... --dry-run --skip-corpus`: exit 0.
+- `python3 -I -B -W error ... --dry-run --skip-corpus`: exit 0, no Python warnings.
+- Watermark and canonical manifest SHA-256 unchanged across runs; offline self-test and noise-classification checks passed; AST bare asserts: 0.
+- Triage uses local remote-tracking refs only; no fetch. Upstream branch: ahead 2/behind 53; `origin/main`: ahead 2/behind 51.
+- Ahead: `e7fbbec` claims-lock verifier and planted faults; `26f3c71` keyword-inside-term test. Both absent from local `origin/main` ancestry; upstream contains other commits with similar subjects, not proof of equivalence.
+- First five `origin/main`-only: `7b5b459`, `6d61be9`, `967435e`, `13b7564`, `304cdf9`.
+- Modified (13): `aletheia/__init__.py`, `audit_check.py`, `claim_witness.py`, `cli.py`, `diagnose.py`, `flow_audit.py`, `magnetic_field_v21.py`, `zone_b_fuzzer.py`;
+- `tests/test_aletheia_cli.py`, `test_continual_toroid_flow_r5.py`, `test_v21_claim_witness.py`, `test_v21_magnetic_field.py`, `test_v21_zone_b_fuzzer.py`.
+- Untracked (5): `aletheia/law2b_rescue_guard.py`, `aletheia/sop12_guard.py`, `tests/test_fast_paths_lpi318.py`, `tests/test_law2b_rescue_guard_r5.py`, `tests/test_sop12_guard_r5.py`.
+- All 18 match local snapshot `wip/velocity-engine-snapshot-dec24` (`d1b5dad`) byte-for-byte. Eight tracked files match local main; five differ. Four guard files differ from main; fast-path test is absent there.
+- Snapshot labels work superseded by PRs 171/173, but local `origin/main` does not establish full equivalence; fast-path branch `57cab96` also differs. Treat remaining differences and two ahead commits as potentially unshipped until reviewed.
+- Safe clean workspace recommendation (not executed; preserves this checkout and snapshot):
+  `git -C [REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia-s168-velocity-engine worktree add -b triage/velocity-clean [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/velocity-clean origin/main`
+- Review `git diff origin/main wip/velocity-engine-snapshot-dec24` and the two ahead commits in the new worktree before any later cleanup; no deletion recommended yet.
+- No GPU, lake build, Claude, push, or destructive Git commands used.

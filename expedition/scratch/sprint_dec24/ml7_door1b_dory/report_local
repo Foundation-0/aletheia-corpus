@@ -1,0 +1,128 @@
+from pathlib import Path
+import hashlib,json
+src="door1b_dory_close.py"
+out="results_door1b_dory.json"
+def sha(p):
+    return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+d=json.loads(Path(out).read_text())
+a=d["arms"]
+ref=a["BF16_REF"]
+base=a["W4_RTN"]
+k=d["chosen"]
+z=a[k]
+kv=a["D1B_CROSS_DAMP_KV8"]
+r=d["dataset"]
+o="D1B_O_DAMP"
+c="D1B_CROSS_DAMP"
+cmp=d["comparisons"]
+ver=d["verdict"]
+verdicts=" · ".join(f"{g} {'PASS' if v else 'FAIL'}" for g,v in d["gates"].items())
+def cut(v):
+    return 100*(1-v['pooled']['kl']/base['pooled']['kl'])
+def delta(v,p,metric='nll',target=base):
+    return v[p][metric]-target[p][metric]
+def fmt(v):
+    return f"{v['pooled']['nll']:.6f}|{v['prose']['nll']:.6f}|{v['stem']['nll']:.6f}|{v['pooled']['kl']:.6f}|{v['prose']['kl']:.6f}|{v['stem']['kl']:.6f}|{100*v['pooled']['top1']:.3f}"
+def row(n,v,full):
+    gen=v['gen']
+    eos=sum(q['eos'] is not None for q in gen['tasks'])
+    s=f"|{n}|{fmt(v)}|"
+    if full:
+        s+=f"{100*v['prose']['top1']:.3f}|{100*v['stem']['top1']:.3f}|{eos}|"
+    return s+f"{gen['correct']}/12|"
+def table(full=False):
+    header="|Arm|NLL|Prose|STEM|KL|Prose|STEM|Top-1 %|"
+    if full:
+        header+="Prose %|STEM %|EOS|"
+    header+="GEN|"
+    return [header,"|---|"+"---:|"*(header.count('|')-2)]+[row(n,v,full) for n,v in a.items()]
+def pct(v):
+    return 100*v["allocation"]["region"]["loop"]/35328
+def winners(m):
+    return sum(comp[m]["delta_null_minus_candidate"]>0 for name,comp in cmp.items() if name.startswith("NULL_RAND"))
+def passes(m,test,tag):
+    return sum(comp[m][test+"_holm_"+tag]<.05 for name,comp in cmp.items() if tag=="all8" or name.startswith("NULL_RAND"))
+def simple(v):
+    return f"{v['allocation']['region']['loop']:,} ({pct(v):.2f}%)"
+def both(v):
+    return f"{delta(v,'pooled'):+.6f} pooled and {delta(v,'prose'):+.6f} prose"
+sweep=d["diagnostic"]
+info=f"{k} cut pooled KL by {cut(z):.3f}% vs W4_RTN. NLL changed by {both(z)}."
+sig=f"Random wins by pooled mean were {winners('kl')}/5 KL and {winners('nll')}/5 NLL. Holm over five seeds passed {passes('kl','permutation','seeds5')}/5 KL and {passes('nll','permutation','seeds5')}/5 NLL permutations."
+allocation=f"Looped W6 rows out of 35,328 were {simple(a[o])} for O and {simple(a[c])} for cross."
+receipt=f"R4 3/3, zero bare asserts or self-test stderr. Peak allocated/reserved {d['peak_allocated']/2**30:.3f}/{d['peak_reserved']/2**30:.3f} GiB. Device peak {d['device_peak_MiB']} MiB sampled, exit {d['allocated_exit']} B allocated, idle {d['idle_MiB']} MiB."
+find=[f"# ML-7-CLOSE · Door 1B · Dory 2.0-4B · {ver}",verdicts+"  ",info+"  ","Uniform O beat cross on pooled NLL, 2.291248 vs 2.293788. KV8 used cross weights. No sweep triggered.  ",sig+"  ",allocation+"  ",receipt,""]+table()+["",f"SHA-256 `{src}` `{sha(src)}`  ",f"SHA-256 `{out}` `{sha(out)}`  ","[Report](DOOR1B_DORY_REPORT.md) · [Checksums](SHA256SUMS)"]
+if len(find)>30:
+    raise ValueError("length")
+Path("FINDINGS.md").write_text("\n".join(find)+"\n")
+report=[f"# Door 1B · Dory 2.0-4B · {ver}","",info,"",verdicts,"",
+"## Evaluation","",
+f"CAL uses 128 content tokens from each of eight original prose and eight STEM documents. EVAL contains {ref['prose']['tokens']:,} prose and {ref['stem']['tokens']:,} STEM targets, six independent contexts per domain. No eight-token span was shared among the original texts or with the earlier calibration, evaluation and task texts. The twelve generation questions are fresh. Data and template hashes are in the JSON.",
+"",
+"Each evaluation block starts at BOS with cleared state. Scores are token-weighted means in nats, computed from full-vocabulary FP32 log probabilities. KL is forward KL from BF16. Top-1 measures agreement with BF16. GEN counts exact integer answers, allowing a single boxed integer, after the thinking delimiter and with native EOS. All arms used the cached Jinja template with thinking and medium effort enabled, greedy decoding and a 1,024-token ceiling. Only questions and a common formatting instruction entered the template.",
+""]+table(True)+["",
+f"BF16 ran first and scored {ref['gen']['correct']}/12. Its completions used {min(x['tokens'] for x in ref['gen']['tasks'])}–{max(x['tokens'] for x in ref['gen']['tasks'])} tokens. The primary selection rule was minimum pooled KL among O and cross, with pooled NLL as tie-breaker. This comparison uses a single held-out suite for selection and testing, so the null tests are conditional on that selection.",
+"",
+f"The KV8 arm uses the mask and weight scales of {k}. GQA keys and values use signed int8 groups of 32 with FP16 scales in a separate cache per visit. Its pooled KL moved by {delta(kv,'pooled','kl',z):+.6f} and NLL by {delta(kv,'pooled',target=z):+.6f} vs that parent. The aggregate cache quantization MSE was {kv['kv8']['mse']:.7g}, including padded positions.",
+"",
+"## Allocation and calibration","",
+"All 231 mixer projections use symmetric g128 RTN with caps 7 or 31. Embeddings, output head, conditioning, seam, norms and convolution keep their checkpoint values. The experiment stores integer codes in byte containers and restores BF16 for multiplication. Bit budgets count incremental weight payload. No packed checkpoint or deployment speedup is claimed. Clipping changes the existing scale, costing zero extra scale bits. Reconstruction remains lossy.",
+"",
+"Both precisions search 1.00 down to 0.84 in steps of 0.02. Dense groups use the visit-summed second moment per calibration token plus its channel mean. Down uses a unit weight per visit. GDP gates keep RTN. The isotropic null clips even GDP gates, so its comparison also includes that gate-policy difference. O rows use mean squared post-gates. The corrected input pullback sums 4a times the squared gated down-column norm divided by residual mean square plus epsilon, normalized by the token count. Each score multiplies the pullback by diagonal squared-error savings from W4 to W6 and divides by twice the input width. QKV and down use unit pullbacks.",
+"",
+"Mixed arms each spend 217,055,232 bits, or 0.25 bpw relative to W_in. If d rows have width 12,288 and n have width 3,072, the two required equalities are n + 4d = 35,328 and n + d = 35,328. Hence d = 0. All four families were scored. The primary cross mask enforces both equalities. The separate bit-only greedy ranking selected "+str(d["unconstrained_bit_greedy"]["by_family"]["W_down"])+" down rows and "+str(d["unconstrained_bit_greedy"]["rows"])+" total rows. It would trade 32 standard-width rows for 8 wide rows, a net deficit of 24. This is a mask audit only. Uniform O uses the top scores within fixed quotas of 1,218 or 1,219 per layer. The five random masks sample without replacement from all 89,088 O rows.",
+"",allocation,"",
+"|Arm|Pre 0–13|Loop 14–37|Post 38–51|Loop %|O|QKV|W_in|W_down|","|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
+for n,v in a.items():
+    h=v["allocation"]
+    if h["rows"]:
+        report.append(f"|{n}|"+"|".join(map(str,[*h['region'].values(),f"{pct(v):.2f}",*h['by_family'].values()]))+"|")
+report+=["","## Paired null tests","",sig,"",
+"One-sided tests favor lower error. Each sign test drops tied blocks. Permutations flip whole block differences weighted by target count over all 4,096 assignments, including ties. Holm adjustment is separate per endpoint and test. The JSON includes both the five-seed family and the family of all eight nulls. For a conservative gate I required strict mean wins and both adjusted tests below 0.05 across all eight. Using only the five-seed correction also fails for NLL. The table shows null minus candidate and exact one-sided p-values. H8 and H5 give Holm-adjusted sign / permutation pairs.",
+"", "|Null|Metric|Difference|Wins|Sign p|Permutation p|H8|H5|","|---|---|---:|---:|---:|---:|---|---|"]
+for n,tests in cmp.items():
+    for metric,u in tests.items():
+        def h(tag):
+            if 'sign_holm_'+tag not in u:
+                return '–'
+            return f"{u['sign_holm_'+tag]} / {u['permutation_holm_'+tag]}"
+        report.append(f"|{n}|{metric}|{u['delta_null_minus_candidate']:+.8f}|{u['block_wins']}|{u['sign']}|{u['permutation']}|{h('all8')}|{h('seeds5')}|")
+report+=["","## Contingency",""]
+if sweep:
+    report += [f"The primary result triggered one evaluation-only sweep at {d['sweep_decision_seconds']:.1f} s of the guarded run. It held the {k} allocator family fixed and reused the same blocks. All six cells are shown. They do not change the primary verdict.","","|λ / floor|KL cut %|NLL|Prose|STEM|KL|Prose|STEM|Top-1 %|","|---|---:|---:|---:|---:|---:|---:|---:|---:|",f"|1 / 0.84 primary|{cut(z):.3f}|{fmt(z)}|"]
+    for name,v in sweep.items():
+        _,lam,_,floor=name.split('_')
+        report.append(f"|{lam} / 0.{floor}|{cut(v):.3f}|{fmt(v)}|")
+else:
+    report += [f"No sweep ran. At {d['sweep_decision_seconds']:.1f} s, the selected KL cut was {cut(z):.3f}% and prose ΔNLL was {delta(z,'prose'):+.6f}. The trigger requires ≥25% cut, a missed KL threshold or prose win, and elapsed time below 750 s."]
+report+=["","## Reproduction","",receipt,f"The {d['device']} run used Torch {d['torch']}, snapshot `{r['snapshot']}`, and {d['samples']} device samples at a requested 200 ms interval. The GPU phase ran for 464.4 s through the last arm. The JSON records individual completions, block means, layer counts, mask and scale hashes, and the GDP recurrence check. Run from a copy of the output directory to preserve the recorded results.","",
+'''~~~bash
+export HF_HUB_OFFLINE=1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+py="$HOME/.venvs/aletheia-gpu/bin/python3"
+guard="$HOME/.gemini/config/plugins/aletheia-research/scripts/host_resource_guard.py"
+python3 -I -B "$guard" --exec --min-mem-gib 12 --require-gpu-idle --timeout-seconds 900 -- "$py" -I -B door1b_dory_close.py
+python3 -I -B "$guard" --exec --min-mem-gib 12 --require-gpu-idle --timeout-seconds 900 -- "$py" -I -B door1b_dory_close.py --finalize
+~~~''']
+def describe(n):
+    v=a[n]
+    u=a["NULL_UNIF_O"]
+    return f"{n} reduced KL by {cut(v):.3f}% and changed NLL by {both(v)} against W4_RTN. Against uniform O, its pooled KL difference was {delta(v,'pooled','kl',u):+.6f} and its NLL difference was {delta(v,'pooled','nll',u):+.6f}."
+notes=["## Why the gate failed","",describe(o), "",describe(c),"",
+"Cross reduced KL relative to O by "+f"{a[o]['pooled']['kl']-a[c]['pooled']['kl']:.6f}. Cross spent {a[c]['allocation']['by_family']['QKV']:,} rows on QKV and moved {a[o]['allocation']['region']['loop']-a[c]['allocation']['region']['loop']:,} upgrades out of the loop relative to O. The observed residual-stream allocation pattern is consistent with high value for O, but whole-arm comparisons cannot isolate the causal effect of loop multiplicity.",
+"",
+f"Clipping alone cut KL by {cut(a['D1B_CLIP_ONLY']):.3f}% but changed NLL by {both(a['D1B_CLIP_ONLY'])}. With the same clipping, corrected W_in reached {a['NULL_WIN_FIXED']['pooled']['kl']:.6f} KL and {a['NULL_WIN_FIXED']['pooled']['nll']:.6f} NLL. The derivative correction restores the local sensitivity formula. It does not guarantee that its ranking minimizes end-to-end loss.",
+"",
+"|Candidate|Pooled KL wins / 8|Pooled NLL wins / 8|Holm permutation KL / 8|Holm permutation NLL / 8|Holm sign KL / 8|Holm sign NLL / 8|","|---|---:|---:|---:|---:|---:|---:|"]
+for arm in [o,c]:
+    comparisons=d["candidate_comparisons"][arm]
+    cells=[]
+    for stat in ["delta_null_minus_candidate","permutation_holm_all8","sign_holm_all8"]:
+        for metric in ["kl","nll"]:
+            cells.append(sum(test[metric][stat]>0 if stat.startswith("delta") else test[metric][stat]<.05 for test in comparisons.values()))
+    notes.append("|"+arm+"|"+"|".join(map(str,cells))+"|")
+notes+=["","Cross lost the pooled NLL comparison to uniform O and seeds 577 and 2459. O had lower mean KL and NLL than every null, yet its permutation comparison with uniform O gave Holm-adjusted p = 0.14013671875 for KL and 0.3779296875 for NLL. Neither candidate passed KG-D1B-3, even considering permutation tests alone. All 168 generations reached EOS and scored correctly. This ceiling limits the ability of GEN_12 to distinguish the methods.","","For twelve non-tied blocks, ten wins give a one-sided sign p of 79/4096. Even the first Holm cutoff over five seeds is 0.01, so ten wins cannot clear that first comparison. Five random masks share the same twelve contexts. They are not sixty independent samples.",""]
+pos=report.index("## Evaluation")
+report[pos:pos]=notes
+
+Path("DOOR1B_DORY_REPORT.md").write_text("\n".join(report)+"\n")
+Path("SHA256SUMS").write_text("".join(sha(k)+"  "+k+"\n" for k in [src,out,"DOOR1B_DORY_REPORT.md","FINDINGS.md"]))

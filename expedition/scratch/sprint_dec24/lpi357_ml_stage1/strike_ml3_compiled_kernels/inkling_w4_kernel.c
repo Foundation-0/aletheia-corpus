@@ -22,6 +22,48 @@ struct expert {
     struct projection down;
 };
 
+/* Bind the two projections directly to an ExpertStore resident blob.
+ * NVFP4 projection order is weight, scale, FP32 amax, FP32 denominator.
+ * MXFP8 stores weight followed by E8M0 scales. Keep the blob alive while
+ * the descriptor is in use. Sources are the little-endian S-01 layout.
+ */
+int ink_bind_expert(int bits, const uint8_t *blob, size_t bytes, struct expert *out)
+{
+    if (!blob || !out || (bits != 4 && bits != 8))
+        return -1;
+    const size_t groups = bits == 4 ? 16 : 32;
+    const size_t outer_bytes = bits == 4 ? 2 * sizeof(float) : 0;
+    const size_t cols[] = {HIDDEN, INNER};
+    struct expert bound;
+    struct projection *descriptors[] = {&bound.gate_up, &bound.down};
+    size_t offset = 0;
+    for (size_t i = 0; i < 2; ++i) {
+        const size_t weights = HIDDEN * cols[i] * bits / 8;
+        const size_t scales = HIDDEN * cols[i] / groups;
+        if (bytes - offset < weights + scales + outer_bytes)
+            return -1;
+        struct projection *p = descriptors[i];
+        p->weight = blob + offset;
+        p->scale = p->weight + weights;
+        p->outer = 1.f;
+        if (bits == 4) {
+            float amax, denominator;
+            memcpy(&amax, p->scale + scales, sizeof amax);
+            memcpy(&denominator, p->scale + scales + sizeof amax, sizeof denominator);
+            if (!isfinite(amax) || !isfinite(denominator) || denominator == 0.f)
+                return -1;
+            p->outer = amax / denominator;
+            if (!isfinite(p->outer))
+                return -1;
+        }
+        offset += weights + scales + outer_bytes;
+    }
+    if (offset != bytes)
+        return -1;
+    *out = bound;
+    return 0;
+}
+
 static float e4m3(unsigned code)
 {
     unsigned exp = (code >> 3) & 15;
@@ -105,6 +147,22 @@ static float dot4(const uint8_t *weight, const uint8_t *scale, float outer,
     return sum8(_mm256_add_ps(sum0, sum1));
 }
 
+static inline int mx_requires_bf16_round(uint8_t scale)
+{
+    /* Normal E4M3 products are exact in BF16 for this common scale range. */
+    return scale < 10 || scale > 246;
+}
+
+#ifdef __AVX512F__
+static inline __m512 bf16_round16(__m512 value)
+{
+    __m512i bits = _mm512_castps_si512(value);
+    __m512i lsb = _mm512_and_si512(_mm512_srli_epi32(bits, 16), _mm512_set1_epi32(1));
+    bits = _mm512_add_epi32(bits, _mm512_add_epi32(lsb, _mm512_set1_epi32(0x7fff)));
+    return _mm512_castsi512_ps(_mm512_and_si512(bits, _mm512_set1_epi32(-65536)));
+}
+#endif
+
 static float dot8(const uint8_t *weight, const uint8_t *scale, float outer,
                   const float *table, const float *x, size_t cols)
 {
@@ -115,8 +173,12 @@ static float dot8(const uint8_t *weight, const uint8_t *scale, float outer,
         const __m512 s = _mm512_set1_ps(table[256 + scale[i / 32]]);
         const __m512i code0 = _mm512_cvtepu8_epi32(_mm_loadu_si128((const __m128i *)(weight + i)));
         const __m512i code1 = _mm512_cvtepu8_epi32(_mm_loadu_si128((const __m128i *)(weight + i + 16)));
-        const __m512 w0 = _mm512_mul_ps(_mm512_i32gather_ps(code0, table, 4), s);
-        const __m512 w1 = _mm512_mul_ps(_mm512_i32gather_ps(code1, table, 4), s);
+        __m512 w0 = _mm512_mul_ps(_mm512_i32gather_ps(code0, table, 4), s);
+        __m512 w1 = _mm512_mul_ps(_mm512_i32gather_ps(code1, table, 4), s);
+        if (mx_requires_bf16_round(scale[i / 32])) {
+            w0 = bf16_round16(w0);
+            w1 = bf16_round16(w1);
+        }
         sum0 = _mm512_fmadd_ps(w0, _mm512_loadu_ps(x + i), sum0);
         sum1 = _mm512_fmadd_ps(w1, _mm512_loadu_ps(x + i + 16), sum1);
     }
@@ -129,8 +191,12 @@ static float dot8(const uint8_t *weight, const uint8_t *scale, float outer,
             const __m128i codes = _mm_loadu_si128((const __m128i *)(weight + i + j));
             const __m256i code0 = _mm256_cvtepu8_epi32(codes);
             const __m256i code1 = _mm256_cvtepu8_epi32(_mm_srli_si128(codes, 8));
-            const __m256 w0 = _mm256_mul_ps(_mm256_i32gather_ps(table, code0, 4), s);
-            const __m256 w1 = _mm256_mul_ps(_mm256_i32gather_ps(table, code1, 4), s);
+            __m256 w0 = _mm256_mul_ps(_mm256_i32gather_ps(table, code0, 4), s);
+            __m256 w1 = _mm256_mul_ps(_mm256_i32gather_ps(table, code1, 4), s);
+            if (mx_requires_bf16_round(scale[i / 32])) {
+                w0 = bf16_round8(w0);
+                w1 = bf16_round8(w1);
+            }
             sum0 = _mm256_fmadd_ps(w0, _mm256_loadu_ps(x + i + j), sum0);
             sum1 = _mm256_fmadd_ps(w1, _mm256_loadu_ps(x + i + j + 8), sum1);
         }
@@ -179,7 +245,7 @@ static void apply_expert(const struct expert *expert, const float *table, const 
  * As in S-01, the caller supplies unique top-k IDs and precomputed router gains.
  * In BF16 mode x holds float32 representations of BF16 activations.
  * Router gains and the expert sum use FP32 in both modes.
- * W8 assumes finite native blocks with dequantized values representable by BF16.
+ * Packed inputs must encode finite values and valid scale bytes.
  */
 int ink_slice(const struct expert *experts, int slots, const int *ids, const float *gains,
               int routes, const float *x, int bits, int bf16, float gate_cap,

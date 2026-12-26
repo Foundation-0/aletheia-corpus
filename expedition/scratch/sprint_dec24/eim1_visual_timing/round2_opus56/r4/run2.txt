@@ -1,0 +1,113 @@
+
+## A. The machine, in the artifact's own words, and all 159 schedules
+ok  A1 text specifies: copy kernel, one-tile buffers, unit transfers, in-order issue, head-of-line blocking 
+ok  A2 159 rhythm pages = generated schedules, page for page 
+    program      n   T range  H range  peak live  A/pi range           best (T,H,A/pi)
+    A             1   8..8     0..0     1..1       43/3..43/3           11111111: (8, 0, 43/3)
+    AB            8   5..8     0..0     1..2       14285/1536..43/3     12221: (5, 0, 14285/1536)
+    ABCD          8   5..8     0..0     1..2       14285/1536..43/3     12221: (5, 0, 14285/1536)
+    story.AB     34   4..8     0..4     2..2       43/6..43/3           2222: (4, 0, 43/6)
+    story.ABCD  108   2..8     0..12    4..4       43/12..43/3          44: (2, 0, 43/12)
+ok  A3 PARETO: in each program one schedule, the greedy one, minimises T, H, W1, W2 and A/pi at once 
+ok  A4 B*T >= 2N always; equality only for the greedy play of A, story.AB, story.ABCD 
+
+## B. H (buffer residency) and A/pi (backlog) are orthogonal readouts
+ok  B1 S_in+S_out = W1-N, S_out-S_in = H+N  (A/pi sees the sum, buffers pay the difference) 
+ok  B2 A/pi = T/8 + (5/32) W1 + (25/512) W2, W1 = int(rho dt), W2 = int(rho^2 dt), rho = transfers left 
+ok  B3 Little: sum of live tiles over beats = H + 2N = buffer-beats actually used 
+ok  B4 PARITY: H = sum(j*d_j) - N (mod 2), so a rhythm fixes H mod 2 
+ok  B5 same rhythm, 4 buffers minus 2 buffers: dH = 2[3 in C]+4[4 in C]+2[5 in C], always >= 4 on all 34 | {4: 13, 6: 12, 8: 9}
+    2222 on 2 buffers: RR WW RR WW  H = 0 | on 4 buffers: RR RR WW WW  H = 4
+ok  B6 H is hidden only from a direction-blind probe: the R/W trace fixes H, the count rhythm does not 
+ok  B7 A/pi separates 106 of 108 at n=8; the 2 collisions are reversals with W1 = 4T 
+ok  B8 A/pi(v) - A/pi(rev v) = (35/32)(W1-4T) for all 108 
+ok  B9 FALSIFIED as a law: A/pi is not injective up to reversal beyond n=8 | n:(schedules, values, non-reversal clashes) {4: (8, 8, 0), 5: (15, 15, 0), 6: (29, 29, 0), 7: (56, 56, 0), 8: (108, 106, 0), 9: (208, 203, 4), 10: (401, 328, 56), 11: (773, 727, 37), 12: (1490, 1358, 90)}
+ok  B10 FALSIFIED: A/pi is not register-lifetime energy (at fixed T it is nearly uncorrelated with H) | story.ABCD corr(A,H) at T=3..7: [-0.147, -0.144, -0.144, -0.146, -0.147]; corr(A,W1) = 0.992
+
+## C. Ask/Wait duality is a bubble-counting law on the choice tree
+ok  C1 artifact: blocked Ask = blocked Wait = 224 over 602 waiting pages 
+ok  C2 on one run they are NOT equal: blocked Wait = T, and blocked Wait - blocked Ask = voluntary early waits 
+ok  C3 that slack is 0 for exactly one play per program, the greedy one 
+ok  C4 LAW: #blocked Ask - #blocked Wait = #bubbles (legal empty waits), for every (N,B,L,ports) tried | 288 machines; e.g. story N=4 B=4 L=2: (states, blkAsk, blkWait, bubbles) = (237, 87, 86, 1)
+ok  C5 L=1 never has bubbles; with free ports L>=2 always has some; with capped ports latency can be hidden completely | bubble-free with L>=2 (N,B,grouped,L,ports each way): [(2, 2, 1, 2, 1), (2, 3, 1, 2, 1), (2, 4, 1, 2, 1), (3, 3, 1, 2, 1), (3, 3, 1, 2, 2), (3, 3, 1, 3, 1), (3, 4, 1, 2, 1), (3, 4, 1, 2, 2), (3, 4, 1, 3, 1), (4, 2, 1, 2, 1), (4, 4, 1, 2, 1), (4, 4, 1, 2, 2), (4, 4, 1, 3, 1)]
+
+## D. Order against buffers: closed forms with read latency a, write latency b
+ok  D1 T_first = max(N a + b, ceil(N/B)(a+b) + ((N-1) mod B) a) | 6144 cases
+ok  D2 T_story = ceil(N/B)(a+b), which meets the pigeonhole lower bound for any order 
+ok  D3 more buffers never help the first order iff ceil(N/B)=1 or B >= B_c = 1 + b/a 
+ok  D4 reordering at B strictly wins iff (N-1) mod B != 0 or (N > B and B > 1 + b/a) 
+ok  D5 reorder at B strictly beats ANY buffer count in the first order iff ceil(N/B)(a+b) < N a + b; for a=b, N>=2, B>=2: always except B=2 with N odd 
+    reorder at B vs first order at 2B, B=2..4, N=2..16, a=1..6, b=1..8: {'doubling better': 535, 'reorder better': 1527, 'tie': 98}
+ok  D6 doubling SRAM does beat reordering in a real region (slow writes) | N=16,B=2,a=1,b=8: reorder 72 vs doubled first 39; both 36
+ok  D7 one issue per cycle, latency L: first = (N-1)(L+1)+2L (B>=2); story = (2N/B-1)max(B,L)+B-1+L (B|N); B=L meets the bound 2N-1+L 
+    cycles for N=64, L=8, one issue/cycle: first 583 | story B=2,4,8,16: [513, 259, 135, 135] | bound 135
+
+## E. Ports decide whether order matters
+ok  E1 P shared ports: optimum = max(2 ceil(N/B), ceil(2N/P)) (exact search, N<=20, B,P<=8) 
+ok  E2 one read + one write port: every order needs N+1, and the FIRST program attains it for B>=2 
+ok  E3 REVERSAL: on that port the reordered program costs 2N-2ceil(N/B)+1+[N mod B=1], worse than N+1 for B>=3, N>=3 
+    beats, N=16:   ports        first(B) first(2B) story(B) optimum(B)
+      B=2         1R+1W            17       17       17       17
+      B=2         2 shared         17       17       16       16
+      B=2         4 shared         17       17       16       16
+      B=2         free             17       17       16       16
+      B=4         1R+1W            17       17       25       17
+      B=4         2 shared         17       17       16       16
+      B=4         4 shared         17       17        8        8
+      B=4         free             17       17        8        8
+      B=8         1R+1W            17       17       29       17
+      B=8         2 shared         17       17       16       16
+      B=8         4 shared         17       17        8        8
+      B=8         free             17       17        4        4
+ok  E4 over-unrolling: P shared ports, P|B|N, story greedy has T=2N/P and H=N(B/P-1); B=P gives the same T with H=0 | 2222 on 4 buffers is P=2, B=4: H=4
+ok  E5 schedules that fit a 1R+1W port | {'A': 1, 'AB': 8, 'ABCD': 8, 'story.AB': 8, 'story.ABCD': 2}
+
+## F. Dial and Marionettes: one event graph, different switches
+ok  F1 two-station Marionettes = event graph without buffer and order edges; first program + write port = blocking flow shop, any B>=2 | 6561 cost matrices in {1,2,3}
+ok  F2 IDENTITY: with a serial write port, in-order issue on ANY B>=2 buffers = decoupled issue on exactly 2, start time by start time 
+ok  F3 makespans nest: Marionettes <= 3 buffers <= 2 buffers = in-order | means {'inf': 11.0288, 'B2': 11.3333, 'B3': 11.0302, 'inorder': 11.3333}; in-order strictly worse in 1701
+ok  F4 with unit costs all four give the 'count' schedule 12221, start time by start time 
+ok  F5 OBSTRUCTION: no serial-station shop reaches the reordered optima (T >= N+1 = 5 > 4 > 2) 
+ok  F6 63 cost sets fit the first movement; in all 63 the locked stations shift (A,B,C) = ((d-1)+, d, (d-2)+) | predicts the script: +1 'on your thumb', +2 'A2 has to follow you', +3 'it would take all three'
+ok  F7 end-time penalty for lateness d: elastic (d-4)+, rigid (d-1)+; rigidity costs exactly 3 beats once d>=4 
+
+## G. The 499 lights carry the residency that the dial drops
+ok  G1 on all 602 waiting + 159 finished pages the 4 light tracks are the 4 tiles: start = in-beat, flat dwell = h_i, time = clock | dwell census of 499 tracks {0: 221, 1: 132, 2: 59, 3: 87}; 499 tracks occur on these pages
+ok  G2 lit lights = tiles now in or entering/leaving a buffer (a live-buffer occupancy meter) | {0: 27, 1: 265, 2: 177, 3: 68, 4: 65}
+
+## H. Image 08: one read port, one write port, two buffers
+ok  H1 fetch k peaks in band k, write k in band k+1: trace R RW RW RW W 
+ok  H2 each fetch lane stays lit in exactly bands k and k+1 (the write's 2nd harmonic lands on it): tile residency drawn, H=0 | [[142, 92, 1, -1, 1], [16, 126, 90, 0, 0], [4, 13, 126, 102, 54], [14, 8, 18, 130, 119]]
+ok  H3 FALSIFIED half-rate/double-pumped port: writes last one full band, 4 out for 4 in 
+ok  H4 lanes alternate above/below 400 Hz by tile parity (440,360,480,320), as an A/B double buffer would; chance 1/3, so OPEN 
+
+## I. Image 10: golden / Sturmian scheduling, tested
+ok  I1 disk colours read from pixels give an 8:5 frame with service error range 12/13, the minimum possible | TWTWTTWTTWTWT
+ok  I2 THEOREM check: for coprime p:m the minimum is (m-1)/m and only the m rotations of the balanced word reach it | 8:5 -> 13 of 1287 frames; blocky 8T5W has range 40/13
+ok  I3 FALSIFIED on banks, unit stride: golden reuses a bank sooner than round-robin (which reaches the bound B) | {4: 2, 8: 5, 13: 8, 16: 8, 32: 21}
+    stall cycles per access (1024 accesses, bank busy B cycles)   low-bits  golden  xor-fold
+      B=8   unit stride                                           0.000    0.170    0.328
+      B=8   powers of 2, 1..256                                   5.105    1.178    0.639
+      B=8   Fibonacci, 1..233                                     1.332    4.258    1.351
+      B=8   all 1..256                                            1.497    1.457    1.715
+      B=16  unit stride                                           0.000    0.859    0.230
+      B=16  powers of 2, 1..256                                   9.544    0.963    0.169
+      B=16  Fibonacci, 1..233                                     1.996    7.451    2.186
+      B=16  all 1..256                                            1.995    2.020    2.608
+      B=32  unit stride                                           0.000    0.483    0.126
+      B=32  powers of 2, 1..256                                  16.643    1.320    0.113
+      B=32  Fibonacci, 1..233                                     1.993   11.692    2.289
+      B=32  all 1..256                                            2.490    2.591    3.535
+ok  I4 golden hashing beats low-order bits on power-of-2 strides, loses on Fibonacci strides and unit stride, ties (within 5%) over all strides 
+ok  I5 a plain XOR fold beats golden on power-of-2 strides at every size 
+ok  I6 peak concurrency when jobs arrive one at a time: golden stays within +2 of ceil(n d), but so does bit-reversal, with lower mean | 5056 (n,duty) cases: mean excess golden 0.721, bit-reversal 0.512; golden better 484, worse 1479
+ok  I7 with n known, equal spacing has zero excess for every n and duty: golden is never better 
+ok  I8 FALSIFIED for supply ripple: equal phases cancel harmonics 1..M-1; golden leaves up to 34-57% of full coherence there | {4: 0.546, 8: 0.343, 13: 0.336, 16: 0.571, 32: 0.394}
+
+## J. Register as a 20-channel trace; the other pictures
+ok  J1 the two silence figures agree: 26 blank lines = 3328 s (55m28s) sit inside 215 empty slots = 3440 s; dot to dot 3456 s 
+ok  J2 trace is sparse and bursty (875 coincident pairs) | duty 0.0503, peak load 9 of 20, var/mean 1.68
+ok  J3 no channel pair and no polling period stands out at .05/5 (max-statistic nulls) | p: period(1..64 slots) 0.027, pairs lag0 0.317, lag1 0.618, lag2 0.180; same-voice runs 125, p 0.015
+ok  J4 an axis-aligned-edge test does not separate the known chart 08 from the painted cover 04: no automatic floorplan claim is possible | {'01': 0.517, '03': 0.102, '04': 0.171, '05': 0.089, '08': 0.169, '09': 0.512, '10': 0.101, '11': 0.128, '13': 0.094, '14': 0.077, '15': 0.063}
+
+ALL 56 CHECKS PASSED

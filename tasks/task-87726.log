@@ -1,0 +1,16 @@
+[ext_worker_run] cli=codex rc=0 elapsed=182.3s log=~/Projects/expedition/scratch/sprint_dec24/qwen4_arch_genesis/pre_gpu_audit_astra.log (187099 B)
+pool_cap=8 (mem=16.9G load=1.6 heavy=idle)
+homing=CONVERGING p_fail=0.15 score=+0.71 (0.3ms)
+receipt=~/Projects/expedition/scratch/sprint_dec24/qwen4_arch_genesis/pre_gpu_audit_astra.receipt.txt MISSING (showing final result from log)
+--- receipt ---
+**VERDICT: `BLOCK_PRE_GPU`**
+Static inspection and exact arithmetic only. No GPU execution or filesystem modifications.
+### BLOCKERS
+- **B1 — AMP dtype mismatch.** `architecture.py:631,663,686` — `ret_views` is FP32 under autocast, while `slow_mem_out` returns BF16. Boolean indexed assignment
+- **B2 — Guaranteed VRAM cap violation.** `architecture.py:533-535,688-689`, `train_and_falsify_stage1.py:288-290,784-793` — FP32 evaluation at `B=64,T=1024` re
+- **B3 — Disconnected surprise BCE.** `architecture.py:703-716` — `clk_f` is created inside `no_grad`, severing BCE gradients to clock parameters. Move line 714
+- **B4 — Noncausal auxiliary supervision.** `architecture.py:705-713` — frame median includes future prediction errors and ignored targets encoded as zero. Use 
+- **B5 — Llama cached prefill leaks future context.** `architecture.py:842-855`, `train_and_falsify_stage1.py:346-349` — passing an empty cache disables causal 
+- **B6 — Invalid equal-time checkpoints.** `train_and_falsify_stage1.py:755-794,818` — evaluation consumes training slots, training can extend to 175 seconds, a
+- **B7 — FLOP parity is approximate.** `architecture.py:1256-1301` — identical charges for K=1/K=4 omit equilibrium work, clock auxiliaries and actual release-d
+... [+26 receipt lines on disk]

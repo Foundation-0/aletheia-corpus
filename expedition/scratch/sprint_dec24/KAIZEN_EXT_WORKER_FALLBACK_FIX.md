@@ -1,0 +1,12 @@
+# Claude fallback mid-stream abort
+- Diff stat (baseline: pre-change file; new files vs /dev/null):
+- `ext_worker_run.py`: 64 insertions, 1 deletion.
+- `test_ext_worker_fallback_abort.py`: 130 insertions, 0 deletions.
+- `KAIZEN_EXT_WORKER_FALLBACK_FIX.md`: 12 insertions, 0 deletions.
+- Total: 3 files changed, 206 insertions, 1 deletion.
+- R4 `python3 -I -B`: PASS, 5 tests, 3.824s; A 0.636s, B 1.289s, C 0.635s.
+- R4 `python3 -I -O -B`: PASS, 5 tests, 3.815s; A 0.628s, B 1.291s, C 0.633s.
+- R4 `python3 -I -B -W error`: PASS, 5 tests, 3.820s; A 0.632s, B 1.289s, C 0.636s.
+- Case B releases the same 60-second mock after proving it remains running; no network calls.
+- `agy plugin validate --strict`: PASS; `python3 -I -B -m py_compile`: PASS.
+- Patched `ext_worker_run.py` SHA-256: `81c68f2d61a9c2592b87f61dd09c17c8bb65060ba07bdc02f6c23705170e7da4`.

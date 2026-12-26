@@ -1,0 +1,21 @@
+# LPI-370 · Astra Round 1 | Test a classifier generated from the prefix
+- **Decision** — Test Loom. Reject the combined QH-EQN, WS-AMM and SR-FNN stack. CPU only, H4 non-Claude, zero GPU or Lean work. GPU quality and speed remain open.
+- QH forces the final boundary and cannot infer contraction from shrinking residuals. WS has sequential chunk priors, a full-rank ridge correction and an inexact beam. SR pays for each denoise sweep. Fixed-support Qwen top-8 normalization is selected-logit softmax with $Z\ge1/32$.
+- **Fast clock** — Append every byte. $c_t=x_{1+\max\{s<t:q_s=q_t\}}$ for exact eight-byte keys, zero embedding on miss. $f_t$ joins four newest byte embeddings, $E[c_t]$ and eight prefix-XOR signs.
+- **Slow clock** — First delimiter per four-byte frame, else fourth byte. No forced close. With geometric lags, $X_{b,r}=f_{b-l_r}\odot(1+f_b/2)+f_b/2+P_r$, $A_b=\mathrm{SiLU}(X_bU)V$.
+- $J=2\mathbf1\mathbf1^\top/R-I$, $Z^0=P$, $Z^{j+1}=\tanh(A_b+JZ^j\mathrm{diag}(.75\sigma(g)))$. Depth Lipschitz $\le.75$. Tape inclusion and XOR preserve information separately.
+- $\ell_t=O^\top\mathrm{SiLU}(\begin{bmatrix}F\\Z_b^4\end{bmatrix}f_t/\sqrt D)$ using the latest release or zero rows before it. Stable predecessor sort and scans parallelize training. Sixteen past views share one weight sweep.
+- **R4 PASS ×3** — Isolated normal, optimized and warnings-as-errors outputs identical. FP64 117 prefixes, 38/38 mutated cuts changed future releases, leak=0.0, step=1.11022302e-15, grad_step=1.77635684e-14.
+- All seven trainable tensors, three seeds, FP64 RMS [3.83475921e-05,0.00108790439]. FP32 step=1.1920929e-06, BF16 step=0.0009765625. BF16 first_zeros=5, persistent_zeros=0.
+- sv_error=0.0 jac_norm=0.398898022 radius=0.396790526 bound=0.425740855 max_ratio=0.395152516 delta24=5.52e-10. Parallel and streaming memory_gap=1048576 payload=234 xor=234.
+- Separate learned FP32 probes gave delay=1024/1024 fast_only_ceiling=0.5, copy=526/526, recall=256/256 gap=4096 on copy weights, sum=1548/1548 width=128 with feedback, parity=4096/4096 with explicit XOR.
+- The three-byte prototype failed after 105 correct bytes. Eight-byte keys still select only the latest successor. The million-gap test covers memory alone. No universal stack or copy guarantee.
+- W4 teacher regression MSE after 100 updates was 0.025556 float, 0.703671 literal round, 0.031772 STE, 0.032368 WHT+STE. No routed language bank tested.
+- **B=1 BF16 model** — 4,096 and 1,048,576 positions. Small P=962944 B=630160 F=7321600 AI=11.618636537. Large P=206188544 B=111117184 F=1620123648 AI=14.580315930 per emitted byte.
+- Small matched MHA AI=0.999502488 / 0.999997713. Source Qwen4 ≈1.04 / 1.30 F/B per subword. Cold staged estimates, no measured throughput. Re-streaming weights per row removes the gain.
+- **Stage 1** — $0 local RTX 3080, 2,580 s hard stop, six arms × two seeds. 962,944 parameters, 11,515,881,062,400 charged training FLOPs, same-data and 140 s snapshots. WikiText-2 raw plus four task families, 256→1,024.
+- **Kill** unless both seeds beat both Llama and Qwen4-Mini at matched work and time by ≥0.08 nat/byte or ≥15 pp 4× macro with regression caps. Require ≥0.03 nat/byte over rigid and random phases, ≥0.01 or ≥3 pp over one pass.
+- Require ≥95% 4× recall and random-copy bytes, ≥90% online sum and parity, ≤5 pp drops, stable K=8, zero leaks. At 4K require ≥1.8× the faster baseline’s replay bytes/s, no greater peak memory and p99 ≤2×. Full gates in §6.
+- SHA-256 `ASTRA_ROUND1_REDTEAM_AND_SYNTHESIS.md` `9793d3dc7b430c9623e3e9f3d4d977977f4c970e71bafb90bad6eb916a26a765`
+- SHA-256 `verify_genesis_round1.py` `3c1e8e97425fb71cc66dae28c8a35e9721b980092da91da71dcf40ca82769caa`
+- SHA-256 each verifier stdout `4eecdca8563d93522df93a9c5ab4ca426d72f8bc0cf226d241c0bb12e1ce9a6a`

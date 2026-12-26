@@ -17,7 +17,6 @@ import json
 import math
 import os
 from pathlib import Path
-import re
 import resource
 import statistics
 import struct
@@ -127,6 +126,7 @@ def model_inventory(live):
         cached_bytes = sum(p.stat().st_size for p in files)
         params_by_dtype = Counter()
         text_values = 0
+        ple_values = ple_row_values = 0
         for name, entries in tensors.items():
             if name == "mtp.safetensors":
                 continue
@@ -135,6 +135,9 @@ def model_inventory(live):
                 params_by_dtype[item["dtype"]] += count
                 if key.startswith(("model.language_model.", "language_model.", "model.embed_tokens.")):
                     text_values += count
+                if key == "model.language_model.embed_tokens_per_layer.weight":
+                    ple_values = count
+                    ple_row_values = item["shape"][1]
 
         widths = {key: val for key, val in text.items() if isinstance(val, int)
                   and not isinstance(val, bool) and val > 0 and
@@ -142,7 +145,10 @@ def model_inventory(live):
                    or "intermediate_size" in key)}
         semantics = {k: v for k, v in text.items() if k in (
             "model_type", "num_hidden_layers", "num_attention_heads", "num_key_value_heads",
-            "loop_config", "n_recurrent_loops", "num_local_experts", "max_position_embeddings")}
+            "loop_config", "n_recurrent_loops", "n_input_layers", "n_recurrent_layers",
+            "n_output_layers", "num_local_experts", "max_position_embeddings", "tie_word_embeddings")}
+        if isinstance(text.get("layer_types"), list):
+            semantics["layer_type_counts"] = dict(Counter(text["layer_types"]))
         experts = text.get("n_routed_experts", text.get("num_experts"))
         top_k = text.get("num_experts_per_tok", text.get("top_k_experts"))
         payload = index.get("metadata", {}).get("total_size")
@@ -165,13 +171,19 @@ def model_inventory(live):
             qualifiers.append("Config only. Exact tensor count and shard size are unavailable.")
         elif repo in MODELS[3:5]:
             logical = params_by_dtype["BF16"] + params_by_dtype["F32"] + params_by_dtype["F16"]
-            active = {"dense_text_resident_parameters": text_values}
-            qualifiers.append("Text count includes full token and per-layer embedding tables. "
-                              "The effective per-token parameter count is lower.")
+            require(ple_values > 0 and text.get("tie_word_embeddings"), "unexpected Gemma PLE schema")
+            active = {"dense_text_resident_parameters": text_values,
+                      "dense_text_with_one_PLE_row": text_values - ple_values + ple_row_values}
+            qualifiers.append("One-row PLE count includes the full tied logits matrix and one PLE row, "
+                              "with no optional vision or audio tower.")
         elif repo == MODELS[5]:
             routed = 3 * widths["hidden_size"] * widths["moe_intermediate_size"] * top_k * text["num_hidden_layers"]
-            active = {"routed_mlp_parameters_top8": routed, "nominal_active_parameters": 4_000_000_000}
-            qualifiers.append("A4B is the model designation. Exact total active count requires tensor shapes.")
+            require(sum(".experts." in key for key in weights) == 2 * text["num_hidden_layers"],
+                    "unexpected Gemma routed expert index")
+            active = {"routed_mlp_parameters_top8": routed, "nominal_active_parameters": 4_000_000_000,
+                      "derived_all_nonrouted_plus_top8_parameters": logical - routed * (experts // top_k - 1)}
+            qualifiers.append("The derived count uses indexed total minus inactive routed matrices. "
+                              "It includes the full nonrouted multimodal model and embedding tables.")
         elif repo == MODELS[6]:
             fallback = next(entry for entry in prior.values() if entry["hf_repo_id"] == repo)
             active = {"prior_nominal_active_parameters": int(fallback["active_params_b"] * 1e9)}
@@ -196,6 +208,7 @@ def model_inventory(live):
         }
         if repo == MODELS[6]:
             rows[repo]["prior_lpi353_architecture_secondary"] = fallback["arch"]
+            rows[repo]["index_contains_shared_expert"] = any(".mlp.shared_expert." in key for key in weights)
     return rows
 
 
@@ -258,6 +271,8 @@ def source_metadata():
         "historical_gpu_slice_decode": live["timings"]["slice"]["decode"],
         "historical_gpu_python_ppl": live["scores"]["slice"]["held_target"]["ppl"],
         "historical_gpu_prose_ppl": live["scores"]["slice"]["held_reference"]["ppl"],
+        "historical_gpu_python_null_ppl": {arm: live["scores"][arm]["held_target"]["ppl"]
+                                           for arm in ("random", "magnitude")},
         "gpu_op_profile_available": False,
         "physical_layers_by_bits": dict(Counter(layer_formats.values())),
         "applications_per_token_by_bits": dict(apps), "top8_max_expert_calls_by_bits": dict(max_calls),
@@ -292,6 +307,8 @@ def compile_kernels(directory):
 
 def load_ink(path):
     lib = ct.CDLL(str(path))
+    lib.ink_bind_expert.argtypes = [ct.c_int, PTR, ct.c_size_t, ct.POINTER(Expert)]
+    lib.ink_bind_expert.restype = ct.c_int
     lib.ink_slice.argtypes = [ct.POINTER(Expert), ct.c_int, PTR, PTR, ct.c_int, PTR, ct.c_int,
                              ct.c_int, ct.c_float, ct.c_float, ct.c_int, PTR]
     lib.ink_slice.restype = ct.c_int
@@ -313,27 +330,45 @@ FP8 = decode_e4m3()
 
 
 class Fixture:
-    def __init__(self, bits, mask):
+    def __init__(self, bits, mask, lib):
         self.bits = bits
         rng = np.random.default_rng(SEED + bits)
         self.packed = {}
+        self.blobs = {}
         self.slots = (Expert * 128)()
         for eid in mask:
-            parts = []
+            pieces = []
             for cols in (HIDDEN, INNER):
                 raw = rng.integers(0, 256, size=(HIDDEN, cols * bits // 8), dtype=np.uint8)
                 if bits == 8:
                     raw[(raw & 127) == 127] -= 1
                     scale = rng.integers(111, 115, size=(HIDDEN, cols // 32), dtype=np.uint8)
-                    outer = 1.
+                    scale[0, :3] = [0, 1, 9]
+                    factor = None
                 else:
                     scale = rng.integers(8, 28, size=(HIDDEN, cols // 16), dtype=np.uint8)
-                    outer = float(rng.uniform(.75, 1.15))
-                parts.append((raw, scale, np.float32(outer)))
+                    factor = np.array([rng.uniform(.75, 1.15) * 5, 5.], dtype="<f4")
+                pieces.append((raw, scale, factor))
+            blob = np.concatenate([item.view(np.uint8).reshape(-1) for projection in pieces
+                                   for item in projection if item is not None])
+            self.blobs[eid] = blob
+            require(lib.ink_bind_expert(bits, ptr(blob), blob.nbytes, ct.byref(self.slots[eid])) == 0,
+                    "C refused S-01 blob")
+            parts = []
+            offset = 0
+            for raw, scale, factor in pieces:
+                raw_end = offset + raw.nbytes
+                scale_end = raw_end + scale.nbytes
+                size = 0 if factor is None else factor.nbytes
+                outer = 1. if factor is None else factor[0] / factor[1]
+                parts.append((blob[offset:raw_end].reshape(raw.shape),
+                              blob[raw_end:scale_end].reshape(scale.shape), np.float32(outer)))
+                offset = scale_end + size
             self.packed[eid] = tuple(parts)
-            self.slots[eid] = Expert(*(Projection(ptr(raw), ptr(scale), outer) for raw, scale, outer in parts))
-        self.expert_bytes = sum(a.nbytes + b.nbytes + (8 if bits == 4 else 0)
-                                for a, b, _ in self.packed[mask[0]])
+        self.expert_bytes = self.blobs[mask[0]].nbytes
+        example = self.blobs[mask[0]]
+        require(lib.ink_bind_expert(bits, ptr(example), example.nbytes - 1, ct.byref(Expert())) == -1,
+                "C accepted truncated S-01 blob")
         self.x = rng.normal(0, .28, size=(1, HIDDEN)).astype(np.float32)
         self.x = torch.from_numpy(self.x).to(torch.bfloat16).float().numpy()
         gains = np.array([[.16, .12, .12, .15, .14, .11, .10, .10]], dtype=np.float32)
@@ -471,7 +506,7 @@ def ink_tests(directory, live, meta, benchmark):
     for bits, description in meta["formats"].items():
         layer = description["first_layer"]
         mask = live["masks"]["slice"][str(layer)]
-        f = Fixture(bits, mask)
+        f = Fixture(bits, mask, lib)
         require(f.expert_bytes == live["plan"]["expert_transfer_bytes_by_layer"][str(layer)],
                 "fixture bytes disagree with S-01 packed experts")
         exact_codes = compare_unpacked(f, (lib, avx2), mask)
@@ -618,7 +653,8 @@ def wy_verify(lib, dtype, cases):
     for normals, expected in cases:
         groups.setdefault(len(normals), []).append((normals, expected))
 
-    max_orth, max_det, max_ref, max_s5, wrong_sign, orth_failures = 0., 0., 0., 0., 0, 0
+    max_orth, max_det, max_ref, max_s5, max_single_block = 0., 0., 0., 0., 0.
+    wrong_sign = orth_failures = single_block_failures = 0
     tolerance = 1e-14 if dtype == np.float64 else 1e-6
     for k, group in groups.items():
         actual_heads = len(group)
@@ -648,7 +684,11 @@ def wy_verify(lib, dtype, cases):
             if exact is not None:
                 max_s5 = max(max_s5, float(np.abs(matrix - exact).max()))
         wrong_sign += int(np.count_nonzero(np.sign(det) != (-1) ** k))
-        orth_failures += int(np.count_nonzero(orth >= tolerance))
+        failures = int(np.count_nonzero(orth >= tolerance))
+        orth_failures += failures
+        if k <= 5:
+            max_single_block = max(max_single_block, float(orth.max()))
+            single_block_failures += failures
     # A real 5-cycle needs four transpositions. The SO(4) control fixes
     # the fifth coordinate and has determinant +1 for all angles.
     bad = np.zeros((1, 5, lanes), dtype=dtype)
@@ -656,6 +696,8 @@ def wy_verify(lib, dtype, cases):
     require(lib.o5_prepare(1, lanes, ptr(bad), ptr(v), ptr(t)) == -2, "zero normal was accepted")
     return {"chains": len(cases), "S5_and_Hones_lift_cases": 240, "max_reflector_count": max(groups),
             "max_orthogonality_inf_norm": max_orth, "orthogonality_failures": orth_failures,
+            "max_single_block_orthogonality_inf_norm": max_single_block,
+            "single_block_orthogonality_failures": single_block_failures,
             "max_abs_det_minus_signed_one": max_det, "det_sign_failures": wrong_sign,
             "max_abs_vs_seq_reference": max_ref, "max_abs_vs_exact_S5_and_lift": max_s5}
 

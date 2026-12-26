@@ -227,21 +227,23 @@ $$
 - 3.RAG`PRIV=0`,Caelis(.9587)
 ## Slot 4 Living PI Threads
 - Dec 26 math wave sealed. `math0#343` `cca9239` has 186 named proofs, `continuum#97` `9c49071` has 54, `math0#344` `cf68bfd` has 156 and 19,287 exact checks, `definition#19` `b41ba72` has 77, and `continuum#98` `d3ab933` has 70 plus 20 definitions and 4,096 finite morphology cases. Four fresh kernel checks exited 0. The integrated `math0#344` replay was in progress at T0. [Wave audit](../../verification/AUDIT_LOG.md#2026-12-26-math-and-industrial-geometry-wave-close)
-- ALIVE. `LPI-360` metriplectic ML for quantization kicks, loops and diffusion, including the lapse/horizon inquiry. `LPI-361` controlled-implosion block rounding and Schröder prime QRD, `LPI-361b` 67-degree/golden-angle rotation and SIMP + Helmholtz, `LPI-361c` multi-pass roughing/finishing and Stoney bilateral skinning. Three Stage 1 transfer rows join `LPI-357` Inkling-2-Mini, Qwen4-35B-A3B, Gemma-4 and Nemotron-3.5 at WIP 25/25. [Experimentation queue](../EXPERIMENTATION_QUEUE.md)
+- ALIVE. `LPI-360` metriplectic quantization, loops, diffusion and lapse/horizon. `LPI-361` block rounding and Schröder prime QRD, `LPI-361b` 67-degree/golden-angle rotation and SIMP + Helmholtz, `LPI-361c` roughing/finishing and Stoney skinning. `LPI-357`: `ML-5` PARTIAL (`52042d40`), `ML-5b` FALSIFIED NO-GO (`5e594708`, R4 3/3 byte-exact), `ML-6` HOLD (`e0dc2705`, both gates falsified, 71.05% input SSE). `LPI-363/b` SHIPPED (`LoopedWSP#5/#4` `bbcb650a`, `GroupMamba#7/#5/#6` `66a2d680`, `math0#346` 6 Init thms `19530c7d`). P812 Baez PMP1: Astra `a06eb0ef77f7` R4 3/3; companion `1cd62f85dd5a` served by `claude-opus-5-5` fallback.
 - LPI-344 EIM-1 and LPI-345 Peer remain ALIVE through blog integration and transfer builds. LPI-346 SOP-26 is locally verified with shipping pending.
 - LPI-347 source hashes and Dec 22–25 status are in the [audit](../../verification/AUDIT_LOG.md#2026-12-25-lpi-347-t⁰-sealing-receipts). Savant report/inventory `c3cc60eaa166` / `ddbf0f713520`.
-- LPI-348 uses `compactions_since_savant_sweep = 2/10` (direct corpus compiler sync leaves the watermark unchanged). LPI-349 Zenodo 25580159 remains ALIVE with Portal 808 and 7-pillar braid `003746f86542` sealed. LPI-350..353 Wave 2 sealed: math0#342 `6d22b434`, quotient-lp-bounds#30 `2be009c8`, weft#556 `466c648`, quant#218 `c3599e3`; math0#341 `7c81241` MERGED; E1 Stein PARTIAL/HOLD 0/6 scalar 2/6 spectral; 1337 braid `9da0601b6855`, U1..U3 HOLD/PI_SIGNOFF; WIP 21/25.
+- LPI-348 historic `compactions_since_savant_sweep = 2/10`, now 0/10 (Dec 26 `95998c280b5a`). LPI-349 Zenodo 25580159 ALIVE (P808, 7-pillar braid `003746f86542`). LPI-350..353 Wave 2 sealed: math0#342 `6d22b434`, quotient-lp-bounds#30 `2be009c8`, weft#556 `466c648`, quant#218 `c3599e3`; math0#341 `7c81241` MERGED; E1 Stein PARTIAL/HOLD 0/6 scalar 2/6 spectral; 1337 braid `9da0601b6855`, U1..U3 HOLD/PI_SIGNOFF; WIP 25/25.
 
 - LPI67..339b;48$\mathcal R_{\mathrm{split}}$;HWI67($\Delta^3$)
 - `aletheia-corpus#6` (`19c48181`, public, OPEN/MERGEABLE; `#5` closed; 20/20 `>5MB` NUL `hits=[]`)
-- `CrystalSpec v6` FAIL (`$2.3557/$2.50` Ph1 Modal; `$32.64/$35`, HF `$7.19`, Nebius TF `$87`, chest `~$126.83`, H200 `$5.69/hr`)
+- `CrystalSpec v6` FAIL (`$2.3557/$2.50` Ph1 Modal; `$32.64/$35`, HF `$7.19`, Nebius TF `$87`, chest `~$126.83`, H200 `$5.69/hr` historical note; ML-3 Modal GPU-only `$4.9896/hr`)
 - `LPI-335f` `KG-335G-1..5` + `math0#326` (`c511501`, 23 inline figs, 39 Lean thms, CI OK, 0 `opus56` leaks; `math0#325` also OPEN)
 - `LPI-336..339b`: `dory2_sm86_kernels` PASS (`369.2 GB/s`, `13.98ms` 124L W4 graph, `p95=10.08us` SAM+A4); `devin/fusion` Pro-paywall (`rc=1`)->`gpt-6.3-astra`/`swe-2-1`
 - **Dec 26 SEALED (`6/6` CI GREEN, `668` Lean thms):** `math0#343/#344/#345@42d8cf9` (`186/156/125`, `M1–M3` + GW `$k^2/4$`), `continuum#97/#98` (`54/70`), `definition#19` (`77`); peer posts LIVE (`1337#2932`, `hybrid-cls-v2#4`). `ML-1` (`734000bb381b`): `1A` `FALSIFIED` (`9.5%/9.9%` overhead), `1B` `M3` `0/0` rank bypass / exact `60%` `L=8` wall, `1C` `poincare_h3` `PROMOTE` vs RMSNorm (`A3=0`, `-20%` K8 drift -> `weft#557`).
+- `LPI-364` SHIPPED `Foundation-0/math0#347` `de34e49bf45e` (64 pure-`Init`). `LPI-365` P813 PARTIAL_CONVERGENCE, `[D_scale, D_gate]=0`, $c^*(Z)=\frac{1}{Z+\lambda(1-Z)}$.
 ## Slot 5 Next-Wake Queue
-- Reconcile `LPI-347` `S-01..S-10`, Peer Stage 2B builds, `LPI-349` Zenodo 25580159, and `LPI-348` `[SAVANT-SWEEP-DUE]` (6/10).
-- `LPI-357` `$0` CPU active (RTX 3080 needs reboot for `zz-nvidia-rtd3-off`): `ML-2` (`qwen4-max`) & `ML-3` (`gpt-6.2-sol`) running; next: `ML-1A-v2` residual metriplectic, `M3` $L\ge 14$/rotated escape, `weft` $\mathbb{H}^3$ PR, `Inkling`/`Dory`/`Gemma-4`/`Qwen4` Stage 2.
+- Reconcile `LPI-347` `S-01..S-10`, Peer Stage 2B and `LPI-349`.
+- `LPI-357` `$0` CPU: `ML-1..4` sealed, `ML-5b` FALSIFIED NO-GO (`5e594708`, R4 3/3), `ML-6` HOLD. `kernels#46` `ab46b4d0` / `weft#560` `b220be6` (`13/13` GREEN) / `math0#346` / `LoopedWSP#5/#4` / `GroupMamba#7/#5/#6` OPEN. Stage 2 pending. RTX 3080 reboot for `zz-nvidia-rtd3-off`.
 
+- `ML-7-DOOR1-CLOSER` RUNNING. `ML-7A × ML-7B`, Dory KV and Gemma PLE, RTX 3080 `$0`, H4.
 - 1. Merge-review `aletheia-corpus#6`, `math0#326/#325/#324`, `weft#534/#536`; commit/PR `aletheia-s168-velocity-engine` (18 dirty, 2 ahead) + `/tmp/hk_work/engine` + unpushed `math0`/`wc-showcase`
 - 2. Dory 2.0 4B: drop `KG-335G-1` sign probe & skip `A`-only repair; add W8 `lm_head`/group kernel + `M=4..8` `split_k` flag; measure long-ctx/agentic `last_loop` gap before `$1.80` `KG-336B` H200
 - 3. Route heavy blueprints off `devin/fusion` (`exhausted`) -> `gpt-6.3-astra`/`swe-2-1`; update `ext_worker_run.py:69` & `devin_ro_config.json:4,6`

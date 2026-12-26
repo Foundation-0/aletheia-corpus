@@ -1,0 +1,5 @@
+PASS
+
+- Defect: `coherence_llm/memory/monoid_fold.py:attend_chunk` passed the full chunk `q_pre` and `pos_new[-1]` to `_auto_unfold_for_query`, which scores `q_pre[0, :, -1, :]`; for `L_q > 1` chunks in `_make_monoid_attention_forward`, the shared unfolded set (and its bin-moment surgery via `unfold_retained_indices`) was selected by a future query in the chunk, so earlier queries' attention depended on future query vectors.
+- Fix: `q_pre[:, :, :1, :]` with `pos_new[0]` selects the chunk's first query, which is causal for every retained row and every query in the chunk; `q_pos` only sets `unf_last_used` stamps in `unfold_retained_indices`, so `refold_indices` LRU and `conserved_mass` invariants are unaffected.
+- Minimal/no regression: one call site; the sliced `[B, n_q, 1, d_h]` tensor is valid for `_auto_unfold_for_query`'s `q_pre[0, :, -1, :]` and `n_g` reshape, `L_q == 1` decode steps and all `auto_unfold_k == 0` paths are unchanged, and `tests/test_monoid_fold.py` auto-unfold coverage uses `L_q == 1`.

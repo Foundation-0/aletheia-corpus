@@ -765,3 +765,57 @@ Audit receipt: `scratch/ext_pr_teorth_opt/RECEIPT.md`. All three URLs returned H
 - **Bug 2 (`POSTED`, `hippocampus.py` unbudgeted separator silent span trim):** Byte vocab (`w=1`), capacity `N=21`, length `L=40`, zero noise, critical span `[0,5)` (score `100`, `56` excess bits): tail takes `16` slots, span fills the remaining `5`, then an unbudgeted separator (`10`) brings length to `22 > 21` and silently trims token `0` (`[1,2,3,4,10,24..39]`) while reporting `retained_spans=1`, `evicted_candidates=0`, and targeted `WITHIN_CAPACITY`. Concrete fix: reserve separator budget before span selection (or model separator cost inside weighted-interval DP) and verify post-assembly source-span containment before emitting `WITHIN_CAPACITY`.
 
 - **Peer contribution (`POSTED`, PI-approved).** Verified `math0#343` tightenings shared with 1337isnot1337/solved-conjectures. [Issue #2932 comment 8083206367](https://github.com/1337isnot1337/solved-conjectures/issues/2932#issuecomment-8083206367)
+
+## LPI-357 Stage-1 upstream (2026-12-26)
+
+| Target | Status | Evidence / next action |
+|---|---|---|
+| [Moissanite-Labs/kernels#46](https://github.com/Moissanite-Labs/kernels/pull/46) | OPEN | `ab46b4d0db8623e15b4f288eda1d421c188408c2`; CPU packed Inkling study, [receipt](../scratch/sprint_dec24/lpi357_ml_stage1/PR_A_KERNELS_RECEIPT.md). |
+| [Moissanite-Labs/weft#560](https://github.com/Moissanite-Labs/weft/pull/560) | OPEN | `b220be6de354852984323747ac50897c0776b632` (on `abfa6f69df85ae448099e92dcef04af9ca62500b`); `13/13` CI GREEN after `abu-aska` review (`1e-14` bounds on NumPy `1.26.4`/`2.5.5`, `--shards` checks 26 README values, `quantise`/`mobius` guards, 12/12 tests, `apros --dupes 0/0`); [receipt](../scratch/sprint_dec24/weft_pr560_fix_docs/FINDINGS.md) `f7574bf6dec8`, prior [receipt](../scratch/sprint_dec24/lpi357_ml_stage1/PR_B_WEFT_RECEIPT.md); W4A8 drift -4.2% vs RMSNorm and -21.0% vs RMSNorm + BoundedLLG. |
+| [Moissanite-Labs/weft#562](https://github.com/Moissanite-Labs/weft/pull/562) | OPEN / MERGEABLE / REVIEW_REQUIRED | `a33825fdd48b94225defe811b6a575abd948cda5`; ScholarlyArticle structured data on paper pages. Updated 2026-12-26T08:29:57Z. [Discovery](../scratch/sprint_dec24/KAIZEN_DELTA_31.md). |
+| [Moissanite-Labs/weft#564](https://github.com/Moissanite-Labs/weft/pull/564) | OPEN / MERGEABLE / REVIEW_REQUIRED | `95a43861fe08999ac26498daf2e195f2d8da7679`; `site: llms.txt entry point generated from paper front matter (#563)`. Updated 2026-12-26T09:46:51Z. [Discovery](../scratch/sprint_dec24/KAIZEN_DELTA_32.md). |
+| Moissanite-Labs/quant ML-2 / ML-4 / ML-5b | NO-GO / HOLD | `ML-5` PARTIAL (`52042d40c075`, Dory `-43.96%/-44.52%` MSE, Gemma centralizer wall); `ML-5b` FALSIFIED **NO-GO** (`5e5947080531`, R4 3/3 byte-exact, `0/5` W4 joint wins, 38 Dory gates + 2,304 Inkling filters). Keep the `quant` PR and Stage-2 Dory W4 GPU PPL on hold. `ML-6` closed on `KG-ML6A/B` falsification. The input-side follow-up is `ML-7-DOOR1-CLOSER`. No production promotion of falsified operators. |
+
+## Cycle 140 · LPI-363/363b Shipped Upstream PRs & Issues (2026-12-26, Strict H4 Zero-Claude)
+
+| Target | Status | Commit / Verification / `apros --dupes` |
+|---|---|---|
+| [Foundation-0/math0#346](https://github.com/Foundation-0/math0/pull/346) | OPEN | `19530c7d4375e828b11c4cf7a85550cc3b77fa43` (`feat/looped-wsp-and-cross-scan-exact-theorems`, 6 pure-`Init` Lean 4.36.0 theorems: `bipartite_mod3_min_modulus`, `tau_gate_quarter_margin`, `maze_monotone_absorbing_2D`, `parabolic_binary24_ulp_collapse`, `prefix_avg_blelloch_equiv`, `cross_scan_transpose_adjoint`; `lake build` + `leanchecker --fresh` RC=0; `apros --dupes 0/0`); [receipt](../scratch/sprint_dec24/upstream_prs/math0_pr346_docs/FINDINGS.md) `7c2fc8740d3d`. |
+| [mbzuai-oryx/LoopedWSP#5](https://github.com/mbzuai-oryx/LoopedWSP/pull/5) | OPEN | `bbcb650a8440cb09f62d8159bf6969c0ab42d723` (`fix/cli-guards-and-sparse-flops`, 3 CLI guards + CPU `torch32` + sparse `flops.py`, 8/8 unittest R4 3-mode, 285 dense FLOPs parity; `apros --dupes 0/0`); [receipt](../scratch/sprint_dec24/upstream_prs/LoopedWSP_docs/FINDINGS.md) `2c699781aa6f`. |
+| [mbzuai-oryx/LoopedWSP#4](https://github.com/mbzuai-oryx/LoopedWSP/issues/4) | OPEN | Parabolic lifting `(r,c,r^2+c^2)` FP32 binary24 collapse repro (`s=1388/1648/2049`, `target_w=0.0000` reversal); `apros --dupes 0/0`; [body](../scratch/sprint_dec24/upstream_prs/LoopedWSP_docs/LIVE_I4.md). |
+| [amshaker/GroupMamba#7](https://github.com/amshaker/GroupMamba/pull/7) | OPEN | `66a2d68038ca5c099c55e99c37ff58d633522a10` (`fix/cross-scan-nonsquare-backward`, `csms6s.py:108,185` `(H,W)->(W,H)`, max grad err `1.875/2.0 -> 0.0`, 16/16 `gradcheck` R4 3-mode; `apros --dupes 0/0`); [receipt](../scratch/sprint_dec24/upstream_prs/GroupMamba_docs/FINDINGS.md) `406c241b8f7e`. |
+| [amshaker/GroupMamba#5](https://github.com/amshaker/GroupMamba/issues/5) & [#6](https://github.com/amshaker/GroupMamba/issues/6) | COMMENTED | Clarified Hadamard multiplicative skip (`groupmamba.py:147`) & 4× Mamba-1 `SS2D` (`d_state=1`, not SSD); `apros --dupes 0/0`; [I5](../scratch/sprint_dec24/upstream_prs/GroupMamba_docs/LIVE_I5.md) & [I6](../scratch/sprint_dec24/upstream_prs/GroupMamba_docs/LIVE_I6.md). |
+
+## Dec 26 · LPI-364 shipped and LPI-365 peer package staged
+
+| Target | Status | Commit / evidence |
+| --- | --- | --- |
+| [Foundation-0/math0#347](https://github.com/Foundation-0/math0/pull/347) | OPEN | `de34e49bf45eed914ef068f5bb3b09b7c762aead` (`de34e49bf45e`), 64 pure-`Init` Lean 4.36.0 theorems, 64/64 axiom audit, `lake build` and `leanchecker --fresh` RC=0, `apros --dupes 0/0`. [PR findings](../scratch/sprint_dec24/upstream_prs/math0_baez_pmp1_lean_docs/FINDINGS.md) |
+| `ParkingSoman/Cale_Experimentation` (MIT), planned PR #1 | STAGED_AFTER_DOOR1 | `B1+B4`, ~25 LOC. Correct 4-bit metadata and README channel/padding figures, export `donor_bias` and calibrated probabilities. [Findings peel](../scratch/sprint_dec24/portal_cale_cartridges/FINDINGS_PEEL.md) |
+| `ParkingSoman/Cale_Experimentation` (MIT), planned PR #2 | STAGED_AFTER_DOOR1 | `B3+B5`. Remove the prefill host sync and strengthen paraphrase/identifier overlap checks. [Findings peel](../scratch/sprint_dec24/portal_cale_cartridges/FINDINGS_PEEL.md) |
+| `parkingsoman/Programmable-Cartridges-MLX`, planned HF note | STAGED_AFTER_DOOR1 | `B2`. Flag the stray 3.71 GB temporary shard. [Findings peel](../scratch/sprint_dec24/portal_cale_cartridges/FINDINGS_PEEL.md) |
+
+## Dec 26 · LPI-368 Coherence LLM runtime fixes
+
+| Target | Status | Commit and gates |
+| --- | --- | --- |
+| [project-89/coherence-llm#1](https://github.com/project-89/coherence-llm/pull/1) | OPEN | `40842068b66f047a32a69b1e764dd763de6083c3` on `fix/olmo2-qk-norm-axis`. Both hooks match stock OLMo-2 logits on CPU. Blinded audit PASS, apros `0/0`. |
+| `project-89/coherence-llm` MonoidFold prefix causality | HOLD | Original patch failed the blinded audit because it disables retrieval in multi-token prefill. The first-query revision passed a fresh blinded audit, all three CPU modes, the core suite and apros `0/0`. Posting approval for that revision is pending. |
+| [project-89/coherence-llm#2](https://github.com/project-89/coherence-llm/pull/2) | OPEN | `0cbb0bbbecd4c09631d9961dc18d2ea11ac52bc5` on `fix/foldkv-batch-remap`. Three remaps match fresh caches exactly on CPU. Blinded audit PASS, apros `0/0`. |
+
+[Receipt](../scratch/sprint_dec24/portal_coherence_llm/OPENED_PRS_RECEIPT.md)
+
+## Dec 26 · LPI-371 EIM-1 Bronze Dial
+
+| Target | Status | Commit and verification |
+| --- | --- | --- |
+| [Foundation-0/math0#348](https://github.com/Foundation-0/math0/pull/348) | OPEN | Updated `a15c0f5ca3087a1d8dafba7349b3e15fb6a77ae4` (update comment `8090902716`, from `c7d6d4d9`); standalone theorem pack + `dial_scheduler_ref.py` (`57/57` clean checkout, `61/61` w/ register) + 6 scope tightenings, 3/3 CPU R4 byte-identical, checksums verified, `apros --dupes` 0/0. |
+| [Foundation-0/math0#350](https://github.com/Foundation-0/math0/pull/350) | SUBMITTED / OPEN | `caa37bd247647525eb8caf0dca6624926741055e`. Bronze Dial compiler and EIM-1 artifact checks. 88/88 compiler checks with identical output in three modes, single-file Lean exit 0, 27/27 checksums, and prose gate 0/0. |
+| [Moissanite-Labs/kernels#47](https://github.com/Moissanite-Labs/kernels/pull/47) | OPEN | `04554ebf881ae5d7b921c0c43984f32377ae9b93`; `studies/sm86-copy-calibration/`, 60 source-only files, 59/59 `SHA256SUMS`, 3× R4 `2b8d7026...`, `apros --dupes` 0/0. [Receipt](../scratch/sprint_dec24/eim1_visual_timing/KERNELS_STEP0_PR_RECEIPT.md) |
+
+
+## Dec 26 · Door 2 simple-or-double record
+
+- [Foundation-0/math0#349](https://github.com/Foundation-0/math0/pull/349) · SUBMITTED / OPEN at `c130aa5c5f786e76bbeb01c8a42ea712b40045f2`. Door 2 closed with the 24-detector Lean 4 bound of 97.678944493980% and the live submission `ahrazzle-simple-or-double-full-basis`. All five recorded local stages passed. [Door 2 PR receipt](../scratch/sprint_dec24/door2_zeta_record/DOOR2_PR_RECEIPT.md)
+
+- [Foundation-0/math0#351](https://github.com/Foundation-0/math0/pull/351) · OPEN at `04755023326d7513f7ac47778f9754264783d2ec` (`content/blog-eim1-bronze-dial-and-other-artifacts`). Extends post 05 with the timed Bronze Dial, Build Order, Why-Peels, and Other-Artifact tomography to 35 inline interactive figures (`59` blog total, `19,757` `test_heroes.js` checks, `36/36` `test_build_blog.py`, `apros --dupes` `0/0`). [Blog V3 findings](../scratch/sprint_dec24/eim1_visual_timing/BLOG_V3_FINDINGS.md)

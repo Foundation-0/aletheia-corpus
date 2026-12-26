@@ -1,0 +1,1 @@
+All five hashes matched, and I reproduced the CPU receipt and its stdout hash. I also found that the pruning denominator omits live decode tokens and that graph validation checks only 16 of 128 steps. I’ll test whether those gaps can change a verdict.

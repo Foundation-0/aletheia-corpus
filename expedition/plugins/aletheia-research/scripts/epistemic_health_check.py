@@ -40,6 +40,7 @@ Zero bare asserts, LF-only, zero host-path leaks, R4-parity clean across `-I -B`
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 from fractions import Fraction
 import hashlib
 import importlib.util
@@ -1033,6 +1034,91 @@ def check_k15_unpeeled_breakthroughs(
     return base
 
 
+def check_k16_aging_doors(
+    exp: Path,
+    *,
+    now_utc: datetime | None = None,
+    stale_hours: float = 48.0,
+    portal_binge_window_hours: float = 72.0,
+    portal_binge_threshold: int = 4,
+) -> dict[str, Any]:
+    """K-16: advisory Door-Closer / Aging-PI-Spark & Portal-Binge guard (`SOP-26` / `LPI-366`; fail-open)."""
+    base: dict[str, Any] = {
+        "gate": "K-16",
+        "name": "aging_doors_and_portal_binge",
+        "status": "PASS",
+        "open_pi_insights": 0,
+        "stale_pi_insights": 0,
+        "recent_portals_72h": 0,
+        "closed_pi_insights_72h": 0,
+        "oldest_open_ids": [],
+        "warnings": [],
+    }
+    inbox = exp / "cartography" / "PI_INBOX.jsonl"
+    if not inbox.exists():
+        base["skipped"] = "PI_INBOX.jsonl absent"
+        return base
+    now = now_utc or datetime.now(timezone.utc)
+    open_statuses = {"OPEN", "ALIVE", "ACTIVE", "PARTIAL"}
+    closed_statuses = {"DONE", "VERIFIED", "CLOSED_ARTIFACT", "IMPOSSIBILITY_CERT", "DROPPED", "SHIPPED"}
+    stale_items: list[tuple[float, str]] = []
+    try:
+        for raw in inbox.read_text(encoding="utf-8", errors="replace").splitlines():
+            s = raw.strip()
+            if not s:
+                continue
+            try:
+                rec = json.loads(s)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(rec, dict):
+                continue
+            kind = str(rec.get("kind", "")).lower()
+            status = str(rec.get("status", "")).upper()
+            rid = str(rec.get("id", "?"))
+            ts_raw = str(rec.get("ts_utc", "")).strip()
+            age_h: float | None = None
+            if ts_raw:
+                try:
+                    dt = datetime.fromisoformat(ts_raw.replace("Z", "+00:00"))
+                    if dt.tzinfo is None:
+                        dt = dt.replace(tzinfo=timezone.utc)
+                    age_h = max(0.0, (now - dt).total_seconds() / 3600.0)
+                except ValueError:
+                    age_h = None
+            is_pi_insight = kind.startswith("pi_insight") or kind in {"pi_idea", "insight", "pi_hypothesis"}
+            is_portal = "portal" in kind
+            if is_pi_insight:
+                if status in open_statuses:
+                    base["open_pi_insights"] += 1
+                    if age_h is None or age_h >= stale_hours:
+                        base["stale_pi_insights"] += 1
+                        stale_items.append((age_h if age_h is not None else 9999.0, rid))
+                elif status in closed_statuses and age_h is not None and age_h <= portal_binge_window_hours:
+                    base["closed_pi_insights_72h"] += 1
+            if is_portal and age_h is not None and age_h <= portal_binge_window_hours:
+                base["recent_portals_72h"] += 1
+    except Exception as exc:  # fail-open: K-16 is advisory
+        base["skipped"] = f"parse error: {exc}"
+        return base
+    stale_items.sort(key=lambda x: (-x[0], x[1]))
+    base["oldest_open_ids"] = [rid for _, rid in stale_items[:8]]
+    if base["recent_portals_72h"] >= portal_binge_threshold and base["closed_pi_insights_72h"] == 0:
+        base["status"] = "WARN"
+        base["warnings"].append(
+            f"PORTAL_BINGE_GUARD: {base['recent_portals_72h']} portals opened in <=72h with 0 PI insights closed "
+            f"(open_pi_insights={base['open_pi_insights']}, stale={base['stale_pi_insights']}); "
+            "dispatch `@door-closer` (`profiles/closer.md`) on 1 ripping door before excavating new portals."
+        )
+    elif base["stale_pi_insights"] >= 5:
+        base["status"] = "WARN"
+        base["warnings"].append(
+            f"AGING_DOORS={base['stale_pi_insights']} open PI insights >={int(stale_hours)}h "
+            f"(sample: {', '.join(base['oldest_open_ids'][:5])}); dedicate `@door-closer` to pull top door to terminal artifact."
+        )
+    return base
+
+
 def run_all(exp: Path, *, max_rag_age_hours: float = 96.0) -> dict[str, Any]:
     gates = [
         check_k07_crystals(exp),
@@ -1045,6 +1131,7 @@ def run_all(exp: Path, *, max_rag_age_hours: float = 96.0) -> dict[str, Any]:
         check_k13_cognitive_diversity(exp),
         check_k14_frontier_routing_discipline(exp),
         check_k15_unpeeled_breakthroughs(exp),
+        check_k16_aging_doors(exp),
     ]
     alerts = sum(1 for g in gates if g["status"] == "ALERT")
     warns = sum(1 for g in gates if g["status"] == "WARN")
@@ -1284,11 +1371,35 @@ def _self_test() -> dict[str, Any]:
             raise RuntimeError(f"K-15 failed to clear peeled N1: {k15_ok}")
         if k15_state.exists():
             raise RuntimeError("K-15 scan must be read-only (state file was written)")
+        # K-16 self-test: portal binge with 0 closed insights -> WARN; closing 1 insight -> PASS
+        k16_exp = tmp / "k16_exp"
+        (k16_exp / "cartography").mkdir(parents=True)
+        now_t = datetime(2026, 12, 26, 6, 0, 0, tzinfo=timezone.utc)
+        rows = [
+            {"id": "LPI-T1", "kind": "pi_insight", "ts_utc": "2026-12-23T00:00:00Z", "status": "OPEN"},
+            {"id": "LPI-P1", "kind": "portal", "ts_utc": "2026-12-25T10:00:00Z", "status": "OPEN"},
+            {"id": "LPI-P2", "kind": "portal_math", "ts_utc": "2026-12-25T12:00:00Z", "status": "OPEN"},
+            {"id": "LPI-P3", "kind": "portal_excavation", "ts_utc": "2026-12-25T14:00:00Z", "status": "OPEN"},
+            {"id": "LPI-P4", "kind": "portal", "ts_utc": "2026-12-25T16:00:00Z", "status": "OPEN"},
+        ]
+        (k16_exp / "cartography" / "PI_INBOX.jsonl").write_text(
+            "\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8"
+        )
+        k16_warn = check_k16_aging_doors(k16_exp, now_utc=now_t)
+        if k16_warn["status"] != "WARN" or k16_warn["recent_portals_72h"] != 4:
+            raise RuntimeError(f"K-16 failed to warn on portal binge: {k16_warn}")
+        rows.append({"id": "LPI-T2", "kind": "pi_insight", "ts_utc": "2026-12-25T20:00:00Z", "status": "CLOSED_ARTIFACT"})
+        (k16_exp / "cartography" / "PI_INBOX.jsonl").write_text(
+            "\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8"
+        )
+        k16_ok = check_k16_aging_doors(k16_exp, now_utc=now_t)
+        if k16_ok["status"] != "PASS" or k16_ok["closed_pi_insights_72h"] != 1:
+            raise RuntimeError(f"K-16 failed to clear once 1 insight closed: {k16_ok}")
     return {"schema": SCHEMA, "self_test": "PASS"}
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Standalone Epistemic Health Checker (K-07..K-15).")
+    ap = argparse.ArgumentParser(description="Standalone Epistemic Health Checker (K-07..K-16).")
     ap.add_argument("--expedition", default=os.path.expanduser("~/Projects/expedition"))
     ap.add_argument("--max-rag-age-hours", type=float, default=96.0)
     ap.add_argument("--self-test", action="store_true")
@@ -1321,6 +1432,12 @@ def main(argv: list[str] | None = None) -> int:
             elif g["gate"] == "K-15":
                 extra = f", skipped: {g['skipped']}" if g.get("skipped") else ""
                 print(f"  K-15: {g['status']} (unpeeled={g['unpeeled']}, peeled={g['peeled']}{extra})")
+            elif g["gate"] == "K-16":
+                extra = f", skipped: {g['skipped']}" if g.get("skipped") else ""
+                print(
+                    f"  K-16: {g['status']} (open_pi={g['open_pi_insights']}, stale={g['stale_pi_insights']}, "
+                    f"portals_72h={g['recent_portals_72h']}, closed_72h={g['closed_pi_insights_72h']}{extra})"
+                )
             else:
                 print(f"  {g['gate']}: {g['status']}")
             for err in g.get("errors", []) + g.get("violations", []):

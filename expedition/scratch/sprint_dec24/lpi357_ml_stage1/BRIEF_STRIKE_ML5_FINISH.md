@@ -1,0 +1,13 @@
+# Strike ML-5 Finish Brief ($0 CPU) — Complete R4 Verification & Write FINDINGS.md
+
+**STRICT H4 / ZERO LOCAL GPU / ZERO CLOUD SPEND:** Zero Claude usage. Always run with `CUDA_VISIBLE_DEVICES="" HF_HUB_OFFLINE=1` and `[REDACTED_SECRET:unix_home_path]/.venvs/aletheia-gpu/bin/python3`. Do NOT touch local CUDA or `chabi/`. Working directory: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/lpi357_ml_stage1/strike_ml5_full_layer_cayley/`.
+
+## Context
+The previous run hit the 900s timeout while running Mode 1 of `run_strike_ml5.py` (after writing `PROTOCOL.md`, `run_strike_ml5.py`, `kernels.cpp`, `verify_r4.py`, `layer_clocks.py`, and test outputs `gemma.test.json` and `dory.test.json`).
+Refer to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/lpi357_ml_stage1/BRIEF_STRIKE_ML5_FULL_LAYER_CAYLEY.md` for the exact preregistered kill gates (`KG-ML5A` and `KG-ML5B`).
+
+## Tasks
+1. Inspect `run_strike_ml5.py`, `verify_r4.py`, `kernels.cpp`, `PROTOCOL.md`, and `layer_clocks.py` to confirm zero bare `assert`s, full coverage of both preregistered gates (`KG-ML5A` and `KG-ML5B`, 5 seeds, BF16 round-trip, GQA/RoPE honesty, held-out Gaussian + $t_4$ + scrambled nulls, exact offline CPU conversion timing), and fast wall time (`< 180 s` per R4 mode). If Mode 1 was taking >150 s, check whether `kernels.cpp` is already wired in `run_strike_ml5.py` or if any redundant work can be removed without changing the preregistered protocol.
+2. Run full R4 3-mode verification (`-I -B`, `-I -O -B`, `-I -B -W error`) using `[REDACTED_SECRET:unix_home_path]/.venvs/aletheia-gpu/bin/python3` with `CUDA_VISIBLE_DEVICES="" HF_HUB_OFFLINE=1` (via `verify_r4.py` or directly), confirming byte-identical `results_ml5.json` and stdout, zero stderr/warnings, and saving `r4.json`.
+3. Remove temporary scratch/tuning files (`*.tmp`, `bench.py`, `mini.py`, `perf3.py`, `perf4.py`, `reduced.py`, `plain.cpp`, `gemma.test.json`, `dory.test.json`, any compiled `.so` or `__pycache__`, empty `mode*.stderr`) once R4 passes cleanly, leaving ONLY clean reproducible deliverables (`PROTOCOL.md`, `run_strike_ml5.py`, `kernels.cpp` if used by `run_strike_ml5.py`, `verify_r4.py`, `results_ml5.json`, `r4.json`, `FINDINGS.md`).
+4. Write concise `FINDINGS.md` (`<= 30L`) with exact `PASS`/`PARTIAL`/`FALSIFIED` verdicts for `KG-ML5A` and `KG-ML5B`, full-layer numbers (Identity vs Block-64 FWHT vs Kronecker-Hadamard vs Pure Quartic-Cayley vs KH+QC hybrid), BF16 round-trip exact invariance check, CPU wall-time per layer, SHA-256 hashes of `results_ml5.json` and stdout, `SOP-25` diagnosis, and clear recommendation for `Moissanite-Labs/quant` / Stage-2 GPU full-model PPL testing.

@@ -1,0 +1,90 @@
+dial_scheduler_ref.py: exact model checks; no hardware was timed
+
+## M1 schedule compiler
+ok   M1.01 closed forms t_first and t_batched equal the cycle simulator | 5120 machines; batched meets the lower bound on all
+ok   M1.02 simple order: extra buffers are useless iff N <= B or B >= B_c = 1 + b/a 
+ok   M1.03 N=16 B=2 a=1 b=8: batch 72, double the buffers 39, both 36; T*(6,4)=4 > ceil(12/4)=3 
+ok   M1.04 CORRECTION: 'below B_c doubling beats reordering' is false as stated; it holds strictly when N > B and 2B <= B_c | batching wins 199 of 810 cases with B < B_c, e.g. (N,B,a,b)=(4,2,2,3): 10 < 11; amended rule 652/652
+ok   M1.05 retiming law T = X_m + L + 1 equals the split-queue simulator | 19200 machines
+ok   M1.06 x_retime's endpoint scan equals the full maximum over j 
+ok   M1.07 ... and is optimal over ALL schedules (exhaustive state search) | 252 machines
+ok   M1.08 retiming beats doubled buffers in simple order iff X_m < m L 
+ok   M1.09 1R+1W reversal, N=16 B=4: (simple, simple 2B, batched, retimed) | L=1 (17, 17, 25, 17), L=4 (65, 65, 29, 23); 65/23 = 2.83x
+ok   M1.10 LINEARIZATION: the split-queue schedule runs at the same speed on plain in-order issue | 6048/6048 machines
+ok   M1.11 synthesize() is legal, never beats the bound, and is certified optimal on every machine with separate ports | separate ports 4032/4032, shared ports 1849/2016 (rest: bound not met, status unknown); actions {'BATCH': 3420, 'KEEP_ORDER': 2130, 'RETIME': 498}
+ok   M1.12 regime switch: 1R+1W L=1 / 1R+1W L=4 / free ports | KEEP_ORDER T=17 H=0 optimal=True limit=PORT ; RETIME T=23 H=0 optimal=True limit=BUFFER ; BATCH T=8 H=0 optimal=True limit=BUFFER
+ok   M1.13 SIZING: B = P(a+b) reaches the port bound; one buffer fewer is slower on long runs | N=16 L=4 1R+1W: B=4 -> 23, B=5 -> 20, B=6 -> 20
+ok   M1.14 past the port count (unit latency, P|B|N) batching gives the same T and H = N(B/P-1) | P=2 B=4 N=4: T=4 H=4 (dial 2222)
+ok   M1.15 with latency L the cap is P*L, not P: larger batches add nothing | P=1 L=8 N=64, batch 1/2/4/8/16: [1024, 513, 259, 135, 135]
+ok   M1.16 regenerated schedules equal schedules_159.csv | 159
+ok   M1.17 Pareto front over (T, B, H, A/pi): 3 of 159, all H=0, A/pi = 43/(3B) | A 11111111 (8,1,0,43/3); story.AB 2222 (4,2,0,43/6); story.ABCD 44 (2,4,0,43/12)
+ok   M1.18 fewest barriers (interval hitting set) + 1 = unit-latency T 
+ok   M1.19 interval matrices are TU; C_5 is not: |det| = 2, LP = 5/2 (primal = dual = 1/2 vector), integer optimum 3 
+ok   M1.20 a ring alone does not break TU: C_4 is TU, C_3 and C_5 are not, so the wrap flag is conservative 
+ok   M1.21 cyclic barrier placement (cut + greedy, no LP) equals brute force | 1500 random rings, 833 linear, 667 wrapped
+ok   M1.22 guards refuse bad machines 
+
+## M2 max-plus verifier
+ok   M2.01 recurrence = independent longest-path solver, in-order and free issue | 200/200 random profiles, both modes
+ok   M2.02 serial-port collapse: simple order on any B >= 2 = free issue on exactly 2 
+ok   M2.03 monotone and non-expansive: one transfer slower by d delays the end by at most d (fixed order) 
+ok   M2.04 violations() = independent cycle replay on perturbed schedules | 6000 schedules, 2361 legal, 3639 rejected
+ok   M2.05 dial choice tree: 602 states, blkAsk - blkWait = J is 224 - 224 = 0 
+ok   M2.06 LAW blkAsk - blkWait = J on every machine tried | 252 machines, J from 0 to 31
+ok   M2.07 CORRECTION: this is a law of the choice tree, not of a run. Per run: blkWait = T and blkWait - blkAsk = early waits | summed over 159 runs 833 - 308 = 525, not 0; equal in 5 runs
+ok   M2.08 run identity at any latency: early waits = blkWait - blkAsk + bubbles | 4000 random runs; without the bubble term it fails on 2993
+     latency jitter: read latency 4 + uniform{0..J}, N=256, 1R+1W, mean cycles of 20 runs
+       B    J  order for L=4  order for L=4+J  split queues  split gain over the better order
+       4    0         323.00           323.00        323.00       0.00%
+       4    2         433.20           433.20        414.10       4.41%
+       4    8         732.50           732.50        675.05       7.84%
+       4   32        1926.25          1926.25       1721.55      10.63%
+       8    0         260.00           260.00        260.00       0.00%
+       8    2         356.05           262.00        262.00       0.00%
+       8    8         614.55           387.15        378.20       2.31%
+       8   32        1654.40          1024.00        949.50       7.28%
+      16    0         260.00           260.00        260.00       0.00%
+      16    2         356.70           262.00        262.00       0.00%
+      16    8         614.50           268.00        268.00       0.00%
+      16   32        1651.20           551.75        535.55       2.94%
+ok   M2.09 planning the fixed order for WORST-CASE latency recovers most of what split queues would give | split queues never slower in any run; largest gain 10.6%
+
+## M3 prefetch sizer
+ok   M3.01 slow clock R=4: L=4/8/12 -> B=2/3/4 
+ok   M3.02 stride rule = sizer on long periodic streams | 171 (L,R) pairs
+ok   M3.03 forward plan = backward feasibility test | 5000 random streams, 2082 feasible
+ok   M3.04 CORRECTION: the margin min(b[i+B]-b[i]-L-1) >= 0 is necessary but not sufficient | 542 streams pass the margin test and still stall (start-up or ports)
+ok   M3.05 burst witness: margin 0, yet one port stalls | PORT at tile 5: ready 13, needed 12
+ok   M3.06 ... and the sizer finds the right count for each port budget | P=1/2/free -> B=7/6/4
+ok   M3.07 guards 
+
+## M4 trace codec and telemetry
+ok   M4.01 register round trip, bit exact | 129 rows x 20 channels, 1038 events
+ok   M4.02 size: 2,580 B -> 1,019 B payload (masks 323 + cells 696), 1,031 B framed | 2.53x payload, 2.50x framed
+ok   M4.03 CORRECTION: the register has 129 rows, not 168 (168 is in the file name); 129 x 20 = 2580 
+ok   M4.04 HONEST BASELINE: general compression is smaller here; the only case for the mask codec is a simple bounded decoder (not timed) | {'slot bitmap + 20-bit slot masks': 1464, 'row bitmap + 20-bit masks + cells': 968, 'zlib -9 of raw cells': 918}
+     order-0 entropy of the event bits: 742 B
+ok   M4.05 random traces at every density round-trip; growth never exceeds the 12-byte frame 
+ok   M4.06 every single-bit flip and every truncation is refused | 8248 flips, 1031 truncations
+ok   M4.07 non-canonical bodies with a valid CRC are refused 
+ok   M4.08 PTE pair: equal sums and squares, unequal cubes 
+ok   M4.09 the pair is the whole difference between the colliding backlogs 
+ok   M4.10 second-moment telemetry collides exactly | A/pi = 11383/1536, 6905/768, 5657/486
+ok   M4.11 ... and 8A/pi = T + (5/4)W1 + (25/64)W2 at N=8 
+ok   M4.12 box + extremum separates all three pairs 
+ok   M4.13 CORRECTION: box + extremum is not injective either; with at most 4 transfers per beat it first fails at 13 transfers | e.g. 1131124 / 1211314 -> UNKNOWN
+ok   M4.14 adding moments never fixes it: Prouhet sets match every moment up to k, for k = 1..6 
+ok   M4.15 CORRECTION: signed #I-#O fixes H but is not lossless; the pair (#I, #O) is | 9 signed clashes in the 159, e.g. story.ABCD 111311/113111; pair clashes 0
+
+## M5 credit arbiter and bank guard
+ok   M5.01 8:5 word has service error 12/13, the least of all 1,287 frames; exactly its 13 rotations reach it | BABAABABAABAA; block 8+5 gives 40/13
+ok   M5.02 any coprime ratio: error (m-1)/m, exact share, longest wait ceil(m/p) | all p:q with p+q < 40; the golden ratio is not special
+ok   M5.03 with random requests: no slot wasted, no idle client granted, contended slots still within 12/13 | 9798 contended of 20000 slots
+ok   M5.04 golden angle on 32 banks, unit stride: 2-5 lost banks in every 32-access window; low bits lose 0 
+ok   M5.05 stalls per access (low bits, xor fold, golden) | {'unit': [0.0, 0.126, 0.483], '2^0..2^8': [16.643, 0.113, 1.32], '1..256': [2.49, 3.535, 2.591]}
+ok   M5.06 GUARD: xor fold is no default either; strides 31, 33, 62, 66 collapse it and its all-stride mean is the worst | stalls/access [15.33, 15.36, 15.33, 15.36]
+ok   M5.07 bank_guard picks by measurement | {'[1]': 'low_bits', '[1, 3, 33]': 'low_bits', '[1, 2, 4, 8, 16, 32, 64, 128, 256]': 'xor_fold', '[1, 32, 33]': 'xor_fold'}
+     mixed strides 1,32,33 have no good map: worst stalls/access low bits 30.97, xor fold 15.36
+ok   M5.08 odd strides never stall on low bits, so prefer changing the stride 
+
+ALL 61 CHECKS PASSED

@@ -21,3 +21,29 @@
 > Completed `EXP-Q-LPI354-UPSTREAM-CROSSPOLLINATION` row moved verbatim from the active table to free 1 WIP slot for `LPI-358` under the `K-09` hard cap `<= 25`.
 
 | 59 | **`EXP-Q-LPI354-UPSTREAM-CROSSPOLLINATION`** (`LPI-354`, `2026-12-26T01:14:05Z`, prereg `4b654375035fff4d3df600fb1e17cd5e37aa6f27b0e1d6539e8a1751c2a98287`) | `2026-12-26` | `TBD` | PI-signed `U1..U3` post to `1337isnot1337/solved-conjectures` + adopt upstream `#2892` 8-kind Lean declaration scan into `scripts/lossless_coverage_gate.py` (`theorem|lemma|def|abbrev|structure|inductive|class|instance`, explicit `decl_kind`, `0644` chmod). Kill gate: `apros --dupes` failures/warnings `> 0`, any internal-ID/home-path leak, gate R4 parity break, or `K-09` WIP `> 25`. | Coordinator posts verified draft; local CPU gate worker | `CLOSED_ARCHIVED_DEC26` |
+
+## 2026-12-26 ML-6 closure and WIP reconciliation
+
+### ML-6 CLOSED/HOLD
+
+| Rank | Queue ID | Date (UTC) | Stage | Findings | Owner | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| 62 | **`EXP-Q-LPI357-ML-BUILD-QUEUE`** (`LPI-357`, `2026-12-26T01:14:05Z`, prereg `4b654375035fff4d3df600fb1e17cd5e37aa6f27b0e1d6539e8a1751c2a98287`) | `2026-12-26` | `STAGE1_SEALED` | Stage-1 ML-1..ML-4 complete; [kernels#46](https://github.com/Moissanite-Labs/kernels/pull/46) `ab46b4d0db86` and [weft#560](https://github.com/Moissanite-Labs/weft/pull/560) `b220be6de354` (`13/13` CI GREEN after `abu-aska` review) shipped. `ML-5` **PARTIAL** (`52042d40c075`, Dory `-43.96%/-44.52%` MSE, Gemma centralizer wall `45/1536`); `ML-5b` **FALSIFIED NO-GO** (`5e5947080531`, R4 3/3 byte-exact, 38 Dory conditioned gates + 2,304 Inkling filters block dense `R`, `0/5` W4 joint wins); `ML-6` **CLOSED/HOLD** (`KG-ML6A/B` FALSIFIED, `71.05%` input-projection SSE, R4 `3/3` byte-exact on CPU, strict H4). [Findings](../scratch/sprint_dec24/lpi357_ml_stage1/strike_ml6_factored_gauge/FINDINGS.md) SHA-256 `5a4d43e9e201cab1da742f0da5433542ea788409a46fcce90083b631750b7fe1`. Stage-2 GPU runs pending PI approval and `host_resource_guard`. | ML Build Queue (`$0` CPU, strict H4) | **`CLOSED/HOLD`** |
+
+The ML-6 protocol SHA-256 is `e0dc2705f4620fcf4e3a1016d5505518463d5779efd2187a0a42eb4c5a4e6833`. The results JSON SHA-256 is `63b2b0dee1e3ab8e1e9ea5e2ffc435c43b3042a52dd3bfe865212442cc7b7c25`.
+
+### Historical rows retired from open WIP
+
+- `EXP-Q-LPI256`. The full 224-page excavation is recorded at `19dda0ae4220`.
+- `EXP-Q-LPI258`. The original portal and model intake has the REINFORCE-K and `quant#209` handoff receipts.
+- `EXP-Q-LPI281`. The consultation outcome is recorded in the PI ledger and public synthesis `badece70da88`.
+- `EXP-Q-LPI286`. The publishing directive is standing policy. Batch 1 is staged (`fb1e6bbfafa1`).
+
+Original rows follow with their historical status labels.
+
+```text
+| EXP-Q-LPI256 | LPI-256 Hamiltonian Chiral Lattice Gauge Theories Full Excavation, Bare-Operator Extraction & Pre-S3 Implication Audit | RUNNING | 2026-12-21T14:46:39Z | Full-text PDF excavation + Law-5 Stage A->B bare operator + Turn-0 interposition + G1/G2/G3 & Tidepool implication test |
+| EXP-Q-LPI258 | OPEN | P0 | LPI-258: Zero-skim `arXiv:2612.27713` + `nvidia/Nemotron-Labs-Cascade-3-30B-A3B` (#1 prio > Glimmer 1.5 > Inkling 2 Mini > Qwen 4 > Gemma 4) | prereg `7def44127a31c7cc` | `vibe/mistral-5-0-flash` | 2026-12-21T15:03:57Z |
+| EXP-Q-LPI281 | IN_PROGRESS | P0 | LPI-281: Stage A->B label-stripped Continuum-Pattern consultation (`LPI281_PUBLIC_SYNTHESIS.md` `badece70da88`; Opus 5.6 `rc=4` cryptanalysis double-fallback `5.6->5.5->5`, 0 retries; `m=4` pinned at `1/4`, Move 4 refuted inside fixed grain). Next kill-gates: `m=5` block vs universal `1/4`, single-observer `m=3,4` slack, graded two-anchor cokernel (`0600` air-gap). |
+| EXP-Q-LPI286 | IN_PROGRESS | P0 | LPI-286: Drop PDF papers & AlphaXiv permanently (`-EV`); pivot to `apros`-polished Markdown blog posts for `Foundation-0/math0` (`scratch/math0_blog_writeups/`, 4 ready-to-drop drafts `5ce0adde44d5`/`3897c15496f7`/`080ff8247f81`/`5224aafff8bf` + `INDEX.md` `fb1e6bbfafa1`; pre-publish: push `k=5` files, strip internal header comments from 4 Post 2 code/Lean files, hold until `math0/site/` rework lands). |
+```

@@ -1,0 +1,23 @@
+# Kaizen Delta 34 Findings (`2026-12-26T10:45:35Z` -> `2026-12-26T12:30:17Z`, H4=0, 0 GPU/lake)
+Manifest: `286` files (`new_files_truncated: false`, `277` in `scratch/sprint_dec24`), `16` board msgs (`#8455..#8470`), `0` commits, `0` inbox, `2` PR updates (`math0#350,#351`). Sealed checksums OK: `stage1_gpu=OK`, `step0b=OK`, `step0=OK`.
+
+## 1. Unpushed / Dirty / Corpus / PRs
+- **`Foundation-0/aletheia-corpus#6` — NEEDS FRESH DEC-26 COMPILE/PUSH:** PR `#6` (`OPEN/MERGEABLE`) sits at `0476dac65b00c25001fd483f5b3a863a0c95960f` (`2026-12-26T03:50:42Z` / Dec 25 `21:50 -0600`), predating `LPI-372`, `math0#348` `a15c0f5`, `#349`, `#350`, `#351`, `Step 0`, `Step 0B`, `Dory v2`, and `FC-Net v1`. Run `kaizen_mechanical_sync.py --push` after sealing ledger rows.
+- **`aletheia-s168-velocity-engine`** (`expedition/publish/...`): still `18` dirty (`13M + 5??`), `ahead 2 / behind 53` (`26f3c71`), `1` unpushed branch (`wip/velocity-engine-snapshot-dec24`). Commit/rebase or stash + sync.
+- **Branch/checkout backlog (unchanged since #8456):** `math0` `9` `[gone]` local branches (likely merged/cleanup), `quant` `+3` (`feat/exact-operator-braid-weave`), `wc-showcase` `+1` (`feat/wc-multimodal-highn-dec11`), `16` stale scratch checkouts (top: `nrdxp_grounding_necessity/checkout` `+21`, Dec 24; `math0_fast_push` `+3`, Dec 18; `pr_stage_w18r4/qing` `+2`, Dec 20; `ground0-popper-lean` `+1`, Dec 14).
+- **PRs verified live (`OPEN/MERGEABLE`, CI green):** `math0#350` (`caa37bd2`, CodeQL Python/Actions/CodeQL `SUCCESS`), `math0#351` (`04755023`, CodeQL + Pages `build` `SUCCESS`, `deploy` `SKIPPED`). Delta-33 stale `#348` queue row is CLOSED (`UPSTREAM_PR_QUEUE.md:814` now cites `a15c0f5`).
+- **Stale doc claim:** `BLOG_V3_FINDINGS.md:2` still says `Not pushed`, but `origin/content/blog-eim1-bronze-dial-and-other-artifacts` IS at `04755023326d7513f7ac47778f9754264783d2ec` (`math0#351`).
+
+## 2. Unlogged Verdicts, Ledger Gaps & Open Errata
+- **`verification/AUDIT_LOG.md` (tail = Door 2 `math0#349`) & `cartography/PI_IDEAS_LEDGER.md` (tail = `LPI-372`):** ZERO entries yet for:
+  1. `FC-Net v1` Stage-1 GPU verdict (`STAGE1_GPU_VERDICT.md`, `FAIL` 370/371, `fc_static` OOD `LM1024=1.404` win; `LPI-370` in `AUDIT_LOG.md` still says `ACTIVE_STAGE1_READY`).
+  2. `Step 0` (`STEP0_FINDINGS.md`: `STEP0_PCIE=PASS`, `STEP0_CP_ASYNC=FAIL`, `3.602×` immediate vs `2.165×` `switch(k)`, XOR `3.689×` trap).
+  3. `Step 0B` (`STEP0B_FINDINGS.md`: `STEP0B_CP_ASYNC_STATIC=FAIL` at `6.90%` vs `5.0%`, `294/294` linearizer wins, `3.123×` median vs naive, `403/404` pairs).
+  4. `Dory v2` (`WINNER_BUILD_FINDINGS.md`: `STILL_MIXED`, `V2_PARETO_W8_GAUGE` lost C4/STEM/tok/s to Stage-1B, `SHA256SUMS absent`).
+  5. `Foundation-0/math0#350` & `#351` (present in `UPSTREAM_PR_QUEUE.md:815,822`, absent from `AUDIT_LOG.md` & `PI_IDEAS_LEDGER.md`).
+- **Unpatched errata & divergence:** `neon_synthesis/ROUND2_UNIFIED_SYNTHESIS.md` mtime unchanged (`03:29` local), leaving L22/40/68/72/74 errata open (#8458). `BLOG_V3_FINDINGS.md:27` flags 3 diffs vs brief/source (`OTHER_ARTIFACTS_WHYPEEL.md` §6 Holm values, `72/72` grid 6 vs 7 exceptions, `542` vs `338` generators); harmonize before merging `#351`.
+
+## 3. Missed Convergences & Process Inefficiencies
+- **Convergence (Saturation Cliff = Rigid-Schedule Law):** `STEP0B_FINDINGS.md:19-22` (depth plateau at `B_sat=6`, `N=96` `B=6->12` flat `6,630` cyc, `2 KiB` read widening flipped batch `-31.3%->+1.92%`, `3.23%` reversal) and `STAGE1_GPU_VERDICT.md:22-26` (`fc_static` beats learned-clock `fc_net` by `3.48×` MACs & `0.40` nats/B; `q^4=0.020` voids `K=4`) share one bare form: **unmodeled saturation/overhead flattens dynamic slack**. Check for `FC-Net v2` (`#8470`): cap static `cp.async` pipelines at `B<=6` (not fitted `7`) and probe actual saturation depth before `V2_M3` codegen; keep `R/C=1` rigid stride.
+- **Process/Manifest Noise:** `step0b_static_cp_async/` (`38M`, incl. `25M`+`4.5M` ELF binaries) and `other_artifacts_deep/opus56_other_artifacts.log` (`5.9M`) push `277` files into the delta manifest (mostly `generated/k*.cu`, `obj/*.log`, NVML JSONs). Update `kaizen_mechanical_sync.py` to skip `generated/`, `obj/`, `*.log` from `new_files` listing (keep counts) and emit full repo paths to avoid `publish/` lookup misses; add a `dory2` `SHA256SUMS` or archive decision.
+- **Next Actions:** (1) Seal `AUDIT_LOG.md` + `PI_IDEAS_LEDGER.md` rows for items 1–5; (2) run `kaizen_mechanical_sync.py --push` to refresh `aletheia-corpus#6`; (3) update `BLOG_V3_FINDINGS.md:2` + reconcile `#351` Holm/grid notes; (4) resolve `vel-eng` 18 dirty/`+2/-53` and prune `math0` 9 `[gone]` branches; (5) patch `ROUND2_UNIFIED_SYNTHESIS.md` errata.

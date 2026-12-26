@@ -1,0 +1,53 @@
+# Dory 2.0-4B `CrystalSpec v2` — Runnable Release Design & RTX 3080 Ablation Spec
+**Target:** `ahrazzle/Dory2.0-4B-CrystalSpec-v2` (`SOP-13`, Apache-2.0, runs on 8 GiB RTX 3080 `<= 4.5 GiB` peak). **Sources:** `dory2-4b-crystalspec-stage1b` (`439fdbb2e8a9`), `stage1b-raw/adapter.safetensors` (`405` BF16 tensors), `results_door1b_dory.json` (`D1B_O_DAMP -33.89%` KL, `D1B_CROSS_DAMP -34.05%` KL, `12/12` `GEN_12`), `KAIZEN_DELTA_29.md`. Strictly CPU-only synthesis (`PRIV=0`, `H4=0`).
+
+## 1. Verified Schema, Ancestor Audit & Ridge-Inversion Diagnosis
+- **`modeling_dory2.py` Packing Schema:** `CrystalSpecW4Linear` (`w_striped` `I32 [K, N//8]`, `scales` `F16 [K//128, N]`, V5-striped symmetric `[-7,7]` g128), `CrystalSpecW8Linear` (`q_weight` `I8 [N, K]`, `scales` `F16 [N, K//128]`), `CrystalSpecW8Embedding` (`I8` + `F16` g128), native BF16 `nn.Linear` (any module omitted from `w4_modules`/`w8_modules`), FP32 `A_log`/`dt_bias`.
+- **Stage-1B (`2.84031 GiB = 3,049,760,000 B`, `1,006` tensors):** `158` W4 + `74` W8 (`embed/lm_head` `780.0 MiB`, `46` GDP `a/b` `26.3 MiB`, `11` `rec_attn` `L19/26/33` `70.1 MiB` + `L26.v` BF16 `6.0 MiB`, `10+1` `mlp_down` `L3,6,8,10,27,29,31,34,36,43,51` `402.2 MiB`, `L35/37/50.out`, `L12.k`) + `loop_machinery` BF16 `314.9 MiB`.
+- **`stage1b-raw/adapter.safetensors` (`405` BF16 `replace-by-name`, `404.85 MiB`):** `380` `layers.14..51.loop_conditioning.*` + `9` `layers.{19,26,33}.mixer.{q,k,v}_proj.weight` + `4` `loop_conditioner.mlp.*` + `9` `loop_seam.*` + `3` `state_update.*`. Does **not** overwrite `out_proj`/`o_proj`/`up_proj`/`down_proj` (cleanly composable with `O`-priority quantization!).
+- **Two Major Stage-1B Bugs Exposed by Door 1B + `KAIZEN_DELTA_29`:**
+  1. **Undamped `λ=0` Clipping + OLS Contraction (`dory2_quant_and_bench.py`):** `quantize_w4_hdiag_clip_ls` used `h_diag.clamp_min(1e-12)` (`λ=0`), clipped down to `alpha=0.60`, and ran 2-iter undamped OLS refit — the **exact same rank-deficient inversion bug** braided in `KAIZEN_DELTA_29` (`LPI-365` damped renorm $c^*(Z)=\frac{1}{Z+\lambda(1-Z)}$ × `Door 1 M2` EB-damped $\tilde H = H + \lambda\bar H, \lambda > \lambda^* = 4/7$).
+  2. **Under-Protected Looped `O`:** Stage-1B left **`9/11` `4×`-looped GDP `out_proj` (`L14,16,18,21,23,25,28,30,32`) in W4** while spending `219.4 MiB` pinning `6` `1×`-visited outer `mlp_down` (`L3,6,8,10,43,51`) in W8! Yet Door 1B proved looped `O` + `L39.v_proj` (`5,654` rows) drive `-33.89%..-34.05%` KL and `-0.0177` NLL at `12/12` `GEN_12`.
+
+## 2. Pillar Specifications (A–E) & Exact Mathematical Validity Audit
+- **(A) Stage-1B QAT/Attractor Merge:** Stream-merge all `405` `stage1b-raw/adapter.safetensors` BF16 tensors onto base `Dory 2.0-4B@d6a003a0` (`lyap=-0.0493`, `k1->4=87.97%`, `WT2 0.9808×` BF16); include 1 control arm without adapter to verify synergy.
+- **(B) Exact Looped-`O` Byte Reallocation (Exact `W4->W8` Deltas: `out_proj=4.50 MiB`, `down_proj=18.00 MiB`, `gdp v_proj=13.50 MiB`):**
+  - **Equal-Byte Arm (`V2-EQ`, `3,049,760,000 B = 2.84031 GiB`, `0 B` delta!):** Rank the `6` outer `1×`-visited `mlp_down` pins (`L3,6,8,10,43,51`) by balanced-`CAL_2048` saved loss; demote bottom **`3` outer `down_proj` (`-56,623,104 B = -54.00 MiB`)** to W4 (keeping all `5` looped `down_proj` `L27,29,31,34,36` + top `3` outer pins W8); promote **ALL `9` remaining `4×`-looped GDP `out_proj` (`+42,467,328 B = +40.50 MiB`) + `L39.v_proj` (`+14,155,776 B = +13.50 MiB`)** to W8 (`14/14` looped `O` in W8, exact `0 B` net!).
+  - **High-Fidelity Pareto Arms (`~3.02–3.03 GiB`, `<= 4.2 GiB` peak VRAM):**
+    - `V2-PARETO-BF16` (`3.02735 GiB`, `+191.53 MiB`): Keep all `11` Stage-1B `down_proj` W8 + promote ALL `14` looped `O` (`L14..37`) to native **`BF16`** + `L39.v_proj` W8 + `3` outer GQA `o_proj` (`L5,12,42`) W8.
+    - `V2-PARETO-W8` (`3.02049 GiB`, `+184.50 MiB`): Keep all `11` Stage-1B `down_proj` W8 + `5` remaining looped `down_proj` (`L15,17,20,22,24`) W8 + ALL `29/29` `O` W8 + `L39.v_proj` W8.
+- **(C) Family-Split EB-Damped Clipping (`CAL_2048`: `16×128` balanced `8` prose + `8` STEM/code, disjoint from eval):**
+  - Dense-input W4 (`O/QKV/W_in`): $\tilde H = H + \lambda\bar H$ (`λ = 1.0 > 4/7`), `f ∈ [0.84, 1.00]` (`step 0.02`), **NO undamped OLS refit**.
+  - Sparse `ReLU²` W4 `W_down`: **Critical Door 1B Catch!** Blind `NULL_ISO_CLIP` (`H=1`) blew up KL **`+30.32%`** (`0.14721`), and `D1B_CLIP_ONLY` (`H=1` on `W_down`) dragged prose NLL `+0.016`. Therefore ablate W4 `W_down` across `{unclipped f=1.00, EB-damped λ=1.0 f>=0.90, iso H=1 f>=0.84}` and pick the prose-NLL winner!
+  - `GDP_gate` (`z` W4, `a/b` W8): keep **unclipped (`f=1.00`)** (non-additive exponential decay sensitivity).
+- **(D) Zero-Overhead Gauge Validity Audit on `modeling_dory2.py` (CPU-Verified on Real `L24` Weights!):**
+  1. **`ReLU²` Gauge (`W_down D_s^{-2} ReLU²(D_s W_up x) == W_down ReLU²(W_up x)`):** **100% EXACT** (`FP64 max_err = 2.13e-14`, zero overhead). **CRITICAL CATCH:** Weight-only cubic-root `(c_dn/c_up)^{1/3}` is **`+12.3%..+13.3%` WORSE** on real `L24 down_proj` (`up_proj` is row-quantized & invariant to $s_j$, while `down_proj` scales input variance by $s_j^{+4}$!); `alpha=0.50` blows up OOD `+45.7%`. Only gentle EB-damped AWQ-`ReLU²` $s_j = (\tilde H_j/\mathrm{med}(\tilde H))^{-\alpha/4}$ ($\alpha \in \{0.15, 0.25\}$, clamped `[0.65, 1.50]`; `-37.3%` RTN ID / `-16.9%` OOD on `L24`) is viable — **strictly gated** vs $\alpha=0$!
+  2. **`RMSNorm -> Linear` EB-Damped SmoothQuant/AWQ Fold ($s_j = (\tilde H_j/\mathrm{med}(\tilde H))^{+\alpha/2}$, $\alpha \in \{0.15, 0.25\}$, `[0.5, 2.0]`):**
+     - `L0..13` (`loop_conditioning is None`): **2-tensor fold** (`norm.weight / s`, `mixer_in * s`) — **EXACT**.
+     - `L14..51` (`38` layers w/ `Dory2LoopConditioning.modulate()`): **NAIVE 2-tensor fold is BROKEN (`max_err = 0.7483`!!)** due to `beta_head` + rank-256 adapter `down_proj/up_proj`. **EXACT 5-tensor similarity fold** (`norm.weight / s`, `beta_head.{w,b} / s`, `loop_conditioning.down_proj * s`, `loop_conditioning.up_proj / s`, `mixer_in * s`) is **EXACT (`FP64 max_err = 2.66e-15`)** with zero runtime cost!
+     - GDP `mixer.norm.weight -> mixer.out_proj.weight` (`23` layers): **2-tensor fold** — **EXACT** (no bias/residual between them).
+     - **NON-EXACT / FORBIDDEN BRANCHES:** `model.norm_f` (breaks `mtp4_sidecar_w8` + `lm_head` already W8), `model.loop_seam.entry_norm` (feeds residual `x` into `L14.norm`), GQA `v_proj -> o_proj` (mutates cached `V` gauge & 3:1 GQA sharing; looped `o_proj` already W8/BF16), residual skip `x + gate * hidden`.
+- **(E) `modeling_dory2.py` Runtime & Systems Upgrades:**
+  - **KV `>= Q8`/BF16 Guard:** Enforce `kv_cache_dtype in ("bfloat16", "float16", "q8_0")` (`ValueError` on `q4_0` unless `allow_unsafe_kv_q4=True`; Door 1 `319.78×` key noise, Door 1B lossless `KV8` `KL 0.07431`).
+  - **Deterministic Tie Handling (`task-219`):** Fixed-order shared-mem tree or associative `int32` reduction in sparse `relu2` kernels + FP32 logit tie-break (`0/64` deterministic greedy flips on `margin==0`).
+  - **First-Class `k=1->4` Self-Spec & `direct_margin` API:** Expose `generate_self_spec(draft_loops=1, target_loops=4, sam=True)` (`E[L]=3.154`, reads full KV+GDP Protected Core) & `generate_direct_margin(tau=...)` (`75.62 tok/s`, `k_bar=2.04`) on `Dory2ForCausalLM`; keep `mtp4_sidecar_w8` optional for in-dist math.
+  - **Clean Teardown & Hygiene:** Context-managed `Dory2Cache.clear()` (`0 B` GPU exit); drop `dir=ROOT` in `TemporaryDirectory()` (eliminates `20.2%` Triton delta noise per `KAIZEN_DELTA_29`); use `all(e is not None for e in ends)`; log 3 line-ref updates in `SOP27_WHY_PEEL_DOOR1.md` (`:372->:390`, `:109->:100`, `:92->:78`).
+
+## 3. Head-to-Head RTX 3080 Ablation Matrix & Ship Gates (`$0` Local, `~30 min`, `<= 5.5 GiB`)
+| Arm | Adapter (`405`) | Payload (`GiB`) | Clipping (`CAL_2048`) | Gauges (`D1/D2`) | Purpose |
+|---|---:|---:|---|---|---|
+| `V1B_REF` | Yes | `2.840` | Stage-1B `λ=0, f>=0.60+OLS` | None | Ancestor baseline (`439fdbb2e8a9`) |
+| `V2_EQ_CLIP` | Yes | `2.840` (`0 B Δ`) | EB-damped `λ=1.0, f>=0.84` + `W_down` ablate | None | Isolates EB-damped clip + `3` outer `down` -> `9` looped `O` + `L39.v` |
+| `V2_EQ_GAUGE` | Yes | `2.840` (`0 B Δ`) | Same as `V2_EQ_CLIP` | Exact 5-tensor + `α∈{0.15,0.25}` `ReLU²` | Gates zero-overhead gauges (keep ONLY if strictly better KL + prose NLL!) |
+| `V2_EQ_NOADAPT` | **No** | `2.840` (`0 B Δ`) | Same as `V2_EQ_CLIP` | Best of above | Isolates Stage-1B adapter synergy vs base BF16 |
+| `V2_PARETO_BF16` | Yes | `3.027` (`+192 MiB`) | Same as `V2_EQ_CLIP` | Best of above | High-fidelity Pareto: `14/14` looped `O` native **BF16** + `11` `down` W8 |
+| `V2_PARETO_W8` | Yes | `3.020` (`+185 MiB`) | Same as `V2_EQ_CLIP` | Best of above | High-fidelity Pareto: `29/29` ALL `O` W8 + `10/10` looped `down` W8 |
+
+- **Unified Eval Suite (All Arms):** (1) Stage-1B `WT2 / C4 / Math / WT2-1024` (`k=1..4`, `k1->4` agree); (2) Door 1B fresh `12`-block `prose + STEM` KL, NLL, Top-1 (`>= 2,679` toks); (3) Native-`<think>` `GEN_12` (`1024`-tok EOS, greedy); (4) `k=1->4` self-spec & `direct_margin` tok/s + `8K` `1,024`-tok AR flip + NVML peak VRAM (`0 B` exit).
+- **Ship Gates (`KG-V2-1..4`):** (1) Beats `V1B_REF` on **BOTH** `k=4` geomean PPL AND Door 1B KL + prose NLL; (2) Beats `8.23 GB` base BF16 on `WT2/C4/Math` (`ratio < 1.0`) AND hits `>= 11/12` `GEN_12`; (3) `0/64` deterministic greedy tie flips + `KV >= Q8` guard passes unit tests; (4) Peak VRAM `<= 4.5 GiB` (`0 B` exit), `SHA256SUMS` + `SOP-13` card pass -> **ship BOTH `V2-EQ` (`2.84 GiB`) AND winning `V2-PARETO` (`~3.02 GiB`)** (or single dominating arm).
+
+## 4. `$0` Local RTX 3080 vs Optional `$1–3` Modal H200 Decision
+| Path | Cost / Wall | What It Unlocks | Recommendation |
+|---|---:|---|---|
+| **`$0` Local RTX 3080 (`CrystalSpec v2`)** | **`$0` / `~30 min`** | Fixes Stage-1B `λ=0/f=0.60` OLS bug, promotes `14/14` looped `O` (+ `L39.v`) at `0 B` delta (`2.84 GiB`) & `~3.02 GiB` BF16-`O` Pareto, gates exact 5-tensor & AWQ-`ReLU²` gauges, ships hardened `modeling_dory2.py` (`KV>=Q8`, det ties, `k=1->4` + `direct_margin` API) to HF immediately. | **EXECUTE NOW (Default Ship).** |
+| **Optional Modal `1× H200` (`CrystalSpec v2.1` adapter)** | `$1.50–$2.80` / `~18 min` | `200–400` Phase-1 `k=1->4` + `8K` `last_loop` steps (vs Stage-1B's `23` steps -> `p1: 88% -> 92%+`, `65–80+ tok/s` lossless self-spec, `8K` flip `7% -> <2%`) + `SU(2)`/Glial `k=4..8` contracting stabilizer. *(Do NOT retrain attention-free `MTP-4` MLP — `T4` Protected-Core wall!)* | **Optional Phase-2 Upgrade** after `v2` ships; drops into exact `v2` quantizer. |

@@ -1,0 +1,19 @@
+import Common
+open Distinct67 Distinct67.MarkedGram Distinct67.MarkedMixed
+#check Matrix.PosDef.isUnit
+#check Matrix.PosDef.det_pos
+#check Matrix.nonsing_inv_mul
+#check Matrix.inv_mul_cancel_left
+#check Matrix.inv_mul_eq_iff_eq_mul
+#check intervalIntegral.integral_mul_const
+#check integral_pow_mul_sub_pow
+#check monoTapPoly_eval_zero
+#check f1GC
+#check DeltaG
+#check sd2_setInt_fin1_split
+#check sd2_poly4
+#check sd2_sigma
+#check Rat.cast_sum
+#print specFactor
+#print DeltaSpec
+#print specValid

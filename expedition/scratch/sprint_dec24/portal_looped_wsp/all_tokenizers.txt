@@ -1,0 +1,319 @@
+=== weights/more_networks/chess_v13/tokenizer.py ===
+def tokenize(text):
+    """(byte, position) for every character, bytes as printable ASCII (byte - 32, clipped to 0..95)."""
+    return [(min(max(ord(ch) - 32, 0), 95), i) for i, ch in enumerate(text)]
+=== weights/more_networks/chess_v14/tokenizer.py ===
+def tokenize(text):
+    """(byte, position) for every character, bytes as printable ASCII (byte - 32, clipped to 0..95)."""
+    return [(min(max(ord(ch) - 32, 0), 95), i) for i, ch in enumerate(text)]
+=== weights/more_networks/chess_v15/tokenizer.py ===
+def tokenize(text):
+    """(byte, position) for every character, bytes as printable ASCII (byte - 32, clipped to 0..95)."""
+    return [(min(max(ord(ch) - 32, 0), 95), i) for i, ch in enumerate(text)]
+=== weights/more_networks/chess_v16/tokenizer.py ===
+def tokenize(text):
+    """(byte, position) for every character, bytes as printable ASCII (byte - 32, clipped to 0..95). The prompt is the
+    71 position characters and the history (three moves of 4 characters, oldest first), padded with "-" to 83."""
+    text = text[:83].ljust(83, "-")
+    return [(min(max(ord(ch) - 32, 0), 95), i) for i, ch in enumerate(text)]
+=== weights/more_networks/clrs_lcs_length/tokenizer.py ===
+"""Generic character tokenizer: one token per character, two fields.
+
+field 0: the character's code point, clamped to 255 (codes >= 255 share 255)
+field 1: the character's position in the text, clamped to 2047
+"""
+
+
+def tokenize(text: str):
+    return [(min(ord(ch), 255), min(i, 2047)) for i, ch in enumerate(text)]
+=== weights/more_networks/clrs_mst_prim/tokenizer.py ===
+"""Generic number-aware character tokenizer.
+
+Splits any text into tokens: a decimal number literal (digits, optionally '.' and more digits) is one token;
+every other character is its own token. Each token is a tuple of 4 fields:
+  0 cls  : character code (clipped to 255) for single-character tokens, 256 for a number token
+  1 ival : integer part of a number token (clipped to 999), else 0
+  2 fval : first three fractional digits of a number token as an integer 0..999 (right-padded), else 0
+  3 pos  : token position (clipped to 8191)
+Nothing here knows about any task.
+"""
+import re
+
+import numpy as np
+
+_RX = re.compile(r"[0-9]+(?:\.[0-9]+)?|.", re.S)
+NUM = 256
+
+
+def tokenize(text):
+    out = []
+    for i, m in enumerate(_RX.finditer(text)):
+        t = m.group(0)
+        p = min(i, 8191)
+        if t[0] in "0123456789":
+            ip, _, fp = t.partition(".")
+            out.append((NUM, min(int(ip), 999), int((fp + "000")[:3]), p))
+        else:
+            out.append((min(ord(t), 255), 0, 0, p))
+    return np.array(out, dtype=np.int64).reshape(-1, 4)
+=== weights/more_networks/clrs_scc/tokenizer.py ===
+"""Generic character tokenizer: one token per character of the text.
+
+Field 0: the character's code point, ord(c), with every code point >= 127 mapped to 127 (table size 128).
+Field 1: the character's position in the text, 0-based, clipped at 4095 (table size 4096).
+Nothing else; it works on any string."""
+
+CHAR_TABLE = 128
+POS_TABLE = 4096
+
+
+def tokenize(text: str):
+    return [(min(ord(c), CHAR_TABLE - 1), min(i, POS_TABLE - 1)) for i, c in enumerate(text)]
+=== weights/more_networks/graphwalks/tokenizer.py ===
+"""Generic byte-chunk tokenizer with a local byte-context window.
+
+The text is encoded as UTF-8 bytes and split into lines at b"\\n" (the newline itself belongs to no chunk). Each line
+is cut into chunks of CHUNK = 4 bytes, left to right; an empty line gives one empty chunk. One token per chunk.
+
+Fields of a token whose chunk starts at byte offset p of the whole byte stream:
+  0 .. 83  : the byte at stream position p + o for o = -24 .. 59, as byte + 1 (0 = outside the text)   table 257
+  84       : index of the chunk within its line, capped at 127                                           table 128
+  85       : 1 for the first token of the text, else 0                                                   table 2
+  86       : 1 for the last token of the text, else 0                                                    table 2
+
+Nothing here depends on what the text says; it works on any string.
+"""
+import numpy as np
+
+CHUNK = 4
+LO, HI = -24, 60          # window offsets o in [LO, HI)
+NWIN = HI - LO
+FIELDS = NWIN + 3
+SIZES = [257] * NWIN + [128, 2, 2]
+
+
+def tokenize(text: str):
+    b = np.frombuffer(text.encode("utf-8", "surrogatepass"), dtype=np.uint8)
+    L = len(b)
+    nl = np.flatnonzero(b == 10)
+    starts = np.concatenate([[0], nl + 1])            # line starts
+    ends = np.concatenate([nl, [L]])                  # line ends (exclusive)
+    lens = ends - starts
+    nch = np.maximum(1, -(-lens // CHUNK))            # chunks per line
+    tok_line = np.repeat(np.arange(len(starts)), nch)
+    first_tok = np.concatenate([[0], np.cumsum(nch)[:-1]])
+    cidx = np.arange(len(tok_line)) - first_tok[tok_line]
+    pos = starts[tok_line] + CHUNK * cidx            # stream offset of each chunk start
+    n = len(pos)
+    padded = np.zeros(L + NWIN + 2, dtype=np.int64)
+    padded[-LO:-LO + L] = b.astype(np.int64) + 1      # padded[i - LO] = byte i + 1
+    T = np.zeros((n, FIELDS), dtype=np.int64)
+    for k in range(NWIN):
+        T[:, k] = padded[pos + k]                     # offset o = LO + k -> padded index pos + o - LO
+    T[:, NWIN] = np.minimum(cidx, 127)
+    T[0, NWIN + 1] = 1
+    T[n - 1, NWIN + 2] = 1
+    return T
+=== weights/more_networks/maze_size_10k/tokenizer.py ===
+"""Generic character tokenizer. One token per character (every character of the text, unchanged), with fields:
+  0..6  bit k of the character's code point (k = 0..6)
+  7     1 if the code point is 128 or more, else 0
+  8     line number of the character (newlines before it), mod 64
+  9     column of the character (characters since the last newline), mod 64
+Nothing here depends on what the text is about."""
+import numpy as np
+
+MOD = 64
+
+
+def tokenize(text: str):
+    out = []
+    line = col = 0
+    for ch in text:
+        o = ord(ch)
+        out.append([(o >> k) & 1 for k in range(7)] + [1 if o >= 128 else 0, line % MOD, col % MOD])
+        if ch == "\n":
+            line, col = line + 1, 0
+        else:
+            col += 1
+    return np.asarray(out, dtype=np.int64).reshape(len(out), 10)
+=== weights/more_networks/maze_size_1k/tokenizer.py ===
+"""Generic character tokenizer: one token per character of the text, two fields.
+
+field 0: ord(ch) % 7            (a 7-bucket hash of the character code)
+field 1: position class          0 = first character of the text, 1 = odd index, 2 = even index (not first)
+
+Works on any text; it knows nothing about the content.
+"""
+
+
+def tokenize(text: str):
+    return [(ord(ch) % 7, 0 if i == 0 else (1 if i % 2 else 2)) for i, ch in enumerate(text)]
+=== weights/more_networks/maze_size_20k/tokenizer.py ===
+"""Generic character-level tokenizer.
+
+Every character of the text is one token with three fields:
+  0: the character's code point, clamped to 127 (all non-ASCII characters share code 127);
+  1: its line index (number of '\\n' characters before it), clamped to 31;
+  2: its column index (characters since the last '\\n' before it), clamped to 31.
+A newline character belongs to the line it ends. Works on any string.
+"""
+import numpy as np
+
+
+def tokenize(text: str):
+    out = np.zeros((len(text), 3), dtype=np.int64)
+    line = col = 0
+    for i, ch in enumerate(text):
+        out[i] = (min(ord(ch), 127), min(line, 31), min(col, 31))
+        if ch == "\n":
+            line, col = line + 1, 0
+        else:
+            col += 1
+    return out
+=== weights/more_networks/maze_size_40k/tokenizer.py ===
+"""Generic character tokenizer.
+
+One token per character of the text, exactly as given. Each token has five fields:
+  0: low nibble of the code point   (ord(c) % 16)
+  1: next nibble of the code point  ((ord(c) // 16) % 16)
+  2: position, base-32 digit 0      (i % 32)
+  3: position, base-32 digit 1      ((i // 32) % 32)
+  4: 1 for the first token, else 0
+Works on any text (code points and positions wrap around); it knows nothing about any task.
+"""
+
+
+def tokenize(text: str):
+    return [(ord(c) % 16, (ord(c) // 16) % 16, i % 32, (i // 32) % 32, int(i == 0)) for i, c in enumerate(text)]
+=== weights/more_networks/maze_size_5k/tokenizer.py ===
+"""Generic byte tokenizer.
+
+The text is encoded as UTF-8. Each byte becomes one token with 11 integer fields:
+  fields 0-7 : the 8 bits of the byte (bit 0 = least significant), each 0 or 1;
+  fields 8-10: the byte's position in the text modulo 9, 10 and 11 (a residue-number positional code).
+It works unchanged on any text and knows nothing about what the text contains.
+"""
+import numpy as np
+
+MODULI = (9, 10, 11)
+N_FIELDS = 8 + len(MODULI)
+
+
+def tokenize(text: str):
+    data = text.encode("utf-8")
+    T = np.zeros((len(data), N_FIELDS), dtype=np.int64)
+    for i, b in enumerate(data):
+        for k in range(8):
+            T[i, k] = (b >> k) & 1
+        for f, m in enumerate(MODULI):
+            T[i, 8 + f] = i % m
+    return T
+=== weights/more_networks/planbench_blocksworld/tokenizer.py ===
+"""Generic byte tokenizer: one token per UTF-8 byte of the text, two fields:
+field 0 = the byte value (0..255), field 1 = the token's position, clipped to 16383."""
+P = 16384
+
+
+def tokenize(text: str):
+    data = text.encode("utf-8")
+    return [(b, min(i, P - 1)) for i, b in enumerate(data)]
+=== weights/more_networks/planbench_logistics/tokenizer.py ===
+"""Generic byte tokenizer: one token per UTF-8 byte of the text, two fields:
+field 0 = the byte value (0..255), field 1 = the token's position, clipped to 16383."""
+P = 16384
+
+
+def tokenize(text: str):
+    data = text.encode("utf-8")
+    return [(b, min(i, P - 1)) for i, b in enumerate(data)]
+=== weights/more_networks/planbench_mystery_blocksworld/tokenizer.py ===
+"""Generic byte tokenizer: one token per UTF-8 byte of the text, two fields:
+field 0 = the byte value (0..255), field 1 = the token's position, clipped to 16383."""
+P = 16384
+
+
+def tokenize(text: str):
+    data = text.encode("utf-8")
+    return [(b, min(i, P - 1)) for i, b in enumerate(data)]
+=== weights/more_networks/satlib/tokenizer.py ===
+"""Generic text tokenizer (knows nothing about any task).
+
+Pre-tokenization, in the style of byte/char tokenizers that fold a leading space into the next token and keep
+integers as value tokens:
+- A single ' ' or '\n' directly before a non-whitespace character is folded into that token as its "leading
+  whitespace" (0 none, 1 space, 2 newline). Any other whitespace character is a token of its own.
+- An integer is a run of ASCII digits, optionally preceded by '-', split into chunks of at most 3 digits; the sign
+  belongs to the first chunk. Every other character is one token.
+
+Fields per token (all clipped to their table sizes):
+  0 kind   = leading_ws * 257 + base   (base: char code for codes < 255, 255 for any other char, 256 for an integer)
+  1 number = 0 for non-integers, else 1 + 2 * value + sign       (value 0..999, sign 1 if '-')
+  2 position in the token sequence                                (clipped to 4095)
+  3 line index (number of newlines before the token)              (clipped to 1023)
+  4 column: index of the token within its line                    (clipped to 63)
+"""
+
+POS_MAX, LINE_MAX, COL_MAX = 4095, 1023, 63
+
+
+def _digit(c):
+    return "0" <= c <= "9"
+
+
+def tokenize(text):
+    out = []
+    n, i, line, col = len(text), 0, 0, 0
+    while i < n:
+        c, ws = text[i], 0
+        if c in (" ", "\n") and i + 1 < n and not text[i + 1].isspace():
+            ws = 1 if c == " " else 2
+            if c == "\n":
+                line, col = line + 1, 0
+            i += 1
+            c = text[i]
+        if _digit(c) or (c == "-" and i + 1 < n and _digit(text[i + 1])):
+            sign = 1 if c == "-" else 0
+            i += sign
+            j = i
+            while j < n and j - i < 3 and _digit(text[j]):
+                j += 1
+            value = int(text[i:j])
+            kind, num = ws * 257 + 256, 1 + 2 * value + sign
+            i = j
+        else:
+            kind, num = ws * 257 + min(ord(c), 255), 0
+            i += 1
+        out.append((kind, num, min(len(out), POS_MAX), min(line, LINE_MAX), min(col, COL_MAX)))
+        col += 1
+        if c == "\n" and ws == 0:          # a newline that was its own token starts a new line
+            line, col = line + 1, 0
+    return out if out else _empty()
+
+
+def _empty():
+    import numpy as np
+    return np.zeros((0, 5), dtype=np.int64)
+=== weights/more_networks/sudoku_extreme/tokenizer.py ===
+"""Generic byte-level tokenizer: one token per UTF-8 byte of the text.
+
+Fields: (byte value 0..255, absolute position clamped to 0..1023). Works on any text; knows nothing about the task.
+"""
+NPOS = 1024
+
+
+def tokenize(text: str):
+    return [(b, min(i, NPOS - 1)) for i, b in enumerate(text.encode("utf-8"))]
+=== weights/more_networks/sudoku_loop_limit/tokenizer.py ===
+"""Generic character tokenizer: one token per Unicode character.
+
+Field 0: the character's byte value (code point if < 256, otherwise 255).
+Field 1: the token's position in the text, clipped to 1023.
+
+It knows nothing about the task; it works unchanged on any text."""
+
+MAX_POS = 1024
+
+
+def tokenize(text: str):
+    return [(min(ord(ch), 255), min(i, MAX_POS - 1)) for i, ch in enumerate(text)]
