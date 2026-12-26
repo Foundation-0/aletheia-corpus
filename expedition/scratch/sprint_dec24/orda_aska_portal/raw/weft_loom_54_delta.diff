@@ -1,0 +1,137 @@
+diff --git a/experiments/m1max-silicon-wave1-2026-12-26/README.md b/experiments/m1max-silicon-wave1-2026-12-26/README.md
+index 604de19..cf67b57 100644
+--- a/experiments/m1max-silicon-wave1-2026-12-26/README.md
++++ b/experiments/m1max-silicon-wave1-2026-12-26/README.md
+@@ -11,12 +11,15 @@ and how do they inform Project Weft's `E14`, `E15`, `I4`, and Horizon-II designs
+ ## Status
+ 
+ `partial` (Wave 1 of an ongoing empirical expedition).
+-- **Clean-room verified (`V001`-`V006`):** Topology, DVFS `3.125 mV` DAC quantization, `IOHID` float32-in-Q16.16 bug,
++- **Clean-room verified (`V001`-`V011`):** Topology, DVFS `3.125 mV` DAC quantization, `IOHID` float32-in-Q16.16 bug,
+   `0.0888 C/LSB` `tdie` quantization, power-mode paradox, `DCZID_EL0 = 64 B` vs `128 B` cache line, 32-bit
+-  truncation bugs, and `AppleSMC` `+9.20000 C` `Tg` pair lock.
+-- **Preliminary / pending clean-room audit (`data/metal_*.csv`, `data/amx_*.csv`):** Metal 32-core GPU core/DVFS
+-  ramps, pointer-chase cache staircase, threadgroup SRAM bank period, register-file occupancy cliff, AMX 3-cluster
+-  topology, `4096 B` row-stride aliasing cliff, and wake latency.
++  truncation bugs, `AppleSMC` `+9.20000 C` `Tg` pair lock, `V007` (`FALSIFIED` compute `MTLBuffer` compression,
++  `1.0000015x` `GFX DCS RD`), `V008` (AMX `4096 B` stride cliff + `+128 B` minimum pad fix + 3-cluster topology),
++  `V009` (sync `waitUntilCompleted` `388.8 MHz` GPU floor lockout + `8.39 ms` ProMotion spikes), and `V011`
++  (`1.000 Hz` 100 Hz-resolved SMC phase stagger + `1/4095` 12-bit ADC denominator).
++- **Preliminary / pending clean-room audit (`data/metal_*.csv`, `data/amx_*.csv`):** Core ramp, pointer-chase cache
++  staircase, TGEM bank sweep (note two-point subtraction spikes on strides `1/15/17`), register-occupancy sweep
++  (note mid-range `56..120` reg dips are `V009` DVFS aliasing; true spill cliff starts strictly `>128` regs).
+ 
+ ## Preregistration
+ 
+@@ -83,8 +86,8 @@ All numbers below trace to committed CSVs in `data/` and are actively undergoing
+      DRAM `~465 ns` at `96-256 MB`. Sequential `128 MB` pointer-chase drops to `253.7 ns` (GPU prefetcher).
+    - Threadgroup SRAM has an exact `128-byte` bank conflict period (`41 ns -> 66.3 ns` at stride `64x16b`,
+      `32x32b`, `16x64b`; stride 0 broadcasts cleanly).
+-   - `maxThreadsPerTG` steps down `1024 -> 896 -> ... -> 384` (~48K 32-bit regs/core), with a ~3.5x spill collapse
+-     above 128 live FP32 regs/thread.
++   - **Note on mid-range dips (peer review catch):** Dividing `pure_alu` TFLOPS by the fused `voltage-states9` P-states stays flat at `3.54-3.59e-3 TFLOPS/MHz` across `56..120` regs. Those mid-range oscillations were `V009` DVFS aliasing; the true spill cliff starts strictly above `128` regs (`144` regs jumps `3.53x` in `mem_latency_hiding`).
++   - **Note on `metal_tgmem.csv` two-point subtraction:** Single-dispatch spikes distorted strides `1`, `15`, and `17`. Follow-up pipelined TGEM swizzle (`raw` vs `XOR` vs `(23,31)` vs `+1`) and pipelined occupancy sweeps are being tracked in `moissanite-labs/kernels`.
+    - **Confound notice (NOT yet claimed):** Early streaming-read bandwidth hit `643 GB/s` at `128 MB` on constant
+      `0x01` fills, but `for (r=0; r<reps; r++)` ran inside a 1024-TG dispatch where each wave touches `16-32 MB <
+      48 MB` SLC. Wave-local SLC reuse explains ~617 GB/s without hardware compression. `metal_bandwidth.csv` is
+diff --git a/experiments/m1max-silicon-wave1-2026-12-26/SHA256SUMS b/experiments/m1max-silicon-wave1-2026-12-26/SHA256SUMS
+index cc6496c..d3ff426 100644
+--- a/experiments/m1max-silicon-wave1-2026-12-26/SHA256SUMS
++++ b/experiments/m1max-silicon-wave1-2026-12-26/SHA256SUMS
+@@ -1,4 +1,4 @@
+-c8cfd6367fc5d387968a908d2e19e07599957e08f68c43a78ace2d6fca52f36b  README.md
++1d26aa9418116f4bc5356e80eb2218ac205a1ba308d586e612583b4cd1f83274  README.md
+ 740e2fbb0f97813d65b904f36f95260f3b52f7cc6c7a08fec5ea41bdd6e7773a  data/amx_size_sweep.csv
+ 2149589c7dc42e38b274f8a8286899f4a1173f6495991b66f527e54455adffc2  data/amx_topology.csv
+ 8dce9fbb21e66a4b1c3522ec2f20ea4d429db0dc090b04e8d0a56c2c82bbcd02  data/amx_wakeup.csv
+@@ -9,4 +9,5 @@ d2fc6356efa8dcee1528dfc4e033d790507a162653f48f79da400622889988e2  data/metal_dev
+ 4a9fff32d993234e8276b3bb37efda17a099af59cdc0d247daafd6d293a50f9d  data/metal_dvfs_ramp.csv
+ 93595db366c72e344142d0bf115491a23af33c9e56662e7b84795600a85aaa26  data/metal_pchase.csv
+ 6d19be376a0369670daf8a0c8f4a07830cfcfc5a7e396b12691e42fe382aa757  data/metal_reg_occupancy.csv
++ca97493a02b0fecadd95ba796c0ca0fe8f14274f9cc8fa9f27422009c0df1750  data/metal_reg_occupancy_pipelined.csv
+ f979e7d2eeb7002cf0df5153aba07e3edd7ad32d3a6078bc65a8d4e15313a563  data/metal_tgmem.csv
+diff --git a/experiments/m1max-silicon-wave1-2026-12-26/data/metal_reg_occupancy_pipelined.csv b/experiments/m1max-silicon-wave1-2026-12-26/data/metal_reg_occupancy_pipelined.csv
+new file mode 100644
+index 0000000..abe20dd
+--- /dev/null
++++ b/experiments/m1max-silicon-wave1-2026-12-26/data/metal_reg_occupancy_pipelined.csv
+@@ -0,0 +1,61 @@
++mode,n_live_regs,max_threads_per_tg,used_tg_threads,iters,med_gpu_ns,min_gpu_ns,tflops,p6_ref_tflops
++pure_alu,4,1024,256,1024,644000.0,643499.9,3.3346,9.979
++pure_alu,8,1024,256,512,561124.9,560625.0,3.8271,9.960
++pure_alu,12,1024,256,341,522250.1,522000.0,4.1080,10.020
++pure_alu,16,1024,256,256,504500.0,504041.6,4.2567,10.019
++pure_alu,20,1024,256,204,489541.8,489375.1,4.3696,7.803
++pure_alu,24,1024,256,170,481125.0,480666.8,4.4460,10.018
++pure_alu,28,1024,256,146,477875.1,477624.8,4.4850,9.955
++pure_alu,32,1024,256,128,473125.1,472958.2,4.5389,10.019
++pure_alu,36,1024,256,113,471500.0,468583.3,4.5234,10.002
++pure_alu,40,1024,256,102,471458.3,468500.0,4.5372,10.019
++pure_alu,44,1024,256,93,470750.0,470500.0,4.5574,10.017
++pure_alu,48,896,256,85,467625.0,467124.9,4.5744,8.488
++pure_alu,52,832,256,78,461249.8,460625.2,4.6103,10.017
++pure_alu,56,832,256,73,463541.8,463291.8,4.6237,7.708
++pure_alu,60,768,256,68,463416.8,463000.0,4.6159,10.017
++pure_alu,64,704,256,64,463541.8,463125.1,4.6328,8.571
++pure_alu,72,640,256,64,519749.9,518708.3,4.6482,10.017
++pure_alu,80,576,256,64,575708.5,575583.4,4.6627,10.013
++pure_alu,88,512,256,64,632250.0,631874.9,4.6703,9.905
++pure_alu,96,512,256,64,684333.3,684124.9,4.7071,9.993
++pure_alu,104,448,256,64,739708.3,739625.0,4.7176,8.640
++pure_alu,112,384,256,64,796541.6,794499.9,4.7180,8.582
++pure_alu,120,384,256,64,856583.2,853583.4,4.7007,9.998
++pure_alu,128,384,256,64,1456416.4,1454375.0,2.9490,10.020
++pure_alu,144,384,256,64,4983708.3,4729874.9,0.9695,10.014
++pure_alu,160,384,256,64,9317541.7,9248666.7,0.5762,10.016
++pure_alu,176,384,256,64,16573208.4,16374958.4,0.3563,7.879
++pure_alu,192,384,256,64,24598541.7,23889458.3,0.2619,10.017
++pure_alu,208,384,256,64,31146874.9,29421791.7,0.2241,7.381
++pure_alu,224,384,256,64,38391124.9,36138416.7,0.1958,10.013
++mem_latency_hiding,4,1024,256,64,1613375.0,1588333.2,0.1040,10.013
++mem_latency_hiding,8,1024,256,32,794541.8,792291.7,0.1900,10.019
++mem_latency_hiding,12,1024,256,21,516125.0,515375.1,0.2773,10.021
++mem_latency_hiding,16,1024,256,16,401250.1,400083.4,0.3554,10.019
++mem_latency_hiding,20,1024,256,16,400958.3,400624.9,0.4393,10.016
++mem_latency_hiding,24,1024,256,16,403999.8,400791.6,0.5191,10.022
++mem_latency_hiding,28,1024,256,16,401875.0,401166.7,0.6053,10.015
++mem_latency_hiding,32,1024,256,16,401624.9,400625.2,0.6893,10.023
++mem_latency_hiding,36,1024,256,16,402250.1,400958.1,0.7716,10.015
++mem_latency_hiding,40,1024,256,16,401750.2,401208.2,0.8561,10.020
++mem_latency_hiding,44,1024,256,16,402083.4,401249.9,0.9388,10.006
++mem_latency_hiding,48,896,256,16,402666.9,402125.1,1.0208,9.962
++mem_latency_hiding,52,832,256,16,403499.9,402791.7,1.1018,10.019
++mem_latency_hiding,56,832,256,16,402375.1,402000.0,1.1883,10.020
++mem_latency_hiding,60,768,256,16,403250.1,402666.9,1.2690,10.019
++mem_latency_hiding,64,704,256,16,404166.8,403625.2,1.3491,10.019
++mem_latency_hiding,72,640,256,16,404083.4,403375.1,1.5155,9.993
++mem_latency_hiding,80,576,256,16,406041.7,405666.7,1.6734,10.022
++mem_latency_hiding,88,512,256,16,406416.6,405000.1,1.8370,10.018
++mem_latency_hiding,96,512,256,16,406750.0,406124.9,2.0005,10.021
++mem_latency_hiding,104,448,256,16,407750.0,406875.0,2.1602,10.013
++mem_latency_hiding,112,384,256,16,409249.9,408750.0,2.3162,10.017
++mem_latency_hiding,120,384,256,16,409791.7,409166.8,2.4769,10.021
++mem_latency_hiding,128,384,256,16,684291.6,681791.7,1.5814,7.895
++mem_latency_hiding,144,384,256,16,1730666.5,1721374.9,0.7028,10.017
++mem_latency_hiding,160,384,256,16,3494499.9,3489666.6,0.3865,10.022
++mem_latency_hiding,176,384,256,16,5038666.5,4994791.7,0.2947,10.001
++mem_latency_hiding,192,384,256,16,6452499.9,6408500.0,0.2509,10.020
++mem_latency_hiding,208,384,256,16,8023416.9,7970833.5,0.2185,10.019
++mem_latency_hiding,224,384,256,16,10110083.3,9461500.0,0.1867,10.008
+diff --git a/notes/m1max-horizon-ii-rung-a-telemetry.md b/notes/m1max-horizon-ii-rung-a-telemetry.md
+index 281dbd7..1bec471 100644
+--- a/notes/m1max-horizon-ii-rung-a-telemetry.md
++++ b/notes/m1max-horizon-ii-rung-a-telemetry.md
+@@ -27,10 +27,9 @@ with zero `sudo` and zero special entitlements (clean-room verified in `V001` th
+      `PMU_RC` lost-perf reason codes, throttlers, context-switch latencies.
+    - `CPU Stats`: 24 MHz per-core/cluster P-state residency histograms.
+    - `PMP`: `M$` and `DRAM` stall % histograms, BW histograms, DVFS floor votes, Volt-Temp heatmaps.
+-2. **`AppleSMC` (`2,216` keys / `857` live floats):** Direct read of temperatures, voltages (`VC10..53`, `VP*`, `VR*`),
+-   currents, powers (`PSTR`, `PHPC`, `PMVC`, etc.), and fan RPMs. Preliminary fast-baseline sampling shows a 1.000 Hz
+-   phase-staggered RTOS refresh cadence (`PSTR` at `0 ms`, `VC10/11` at `+500 ms`, `Tp00..02/VP0b` at `+567 ms`,
+-   `Tg04/05` at `+600 ms`), and `V006` warns that all four `Tg` pairs carry an exact `+9.20000 C` virtual offset.
++   - `AppleSMC` (`2,216` keys / `857` live floats): `V011` 100 Hz polling confirms a `1.000 Hz` phase-staggered RTOS refresh cadence (`PSTR` at `0 ms`, `VC10/11` at `+517.5 ms`, `Tp00..02` at `+571.1 ms`, `VP0b/VP2b` at `+597.2 ms`, `Tg04/05` at `+635.1 ms`), and `V006` warns that all four `Tg` pairs carry an exact `+9.20000 C` virtual offset (2,280-sample thermal traces confirm all 10 `Tp` pairs, incl. `Tp01-Tp00 = +8.9960 C`, are likewise locked; rare 1-sample departures are non-atomic reads straddling the `1.000 Hz` latch tick).
++   - **High-rate ZOH breakthrough (preliminary, pending audit):** `IOReport` `AMC Stats` and `CPU/GPU Stats` update continuously at `>= 440.3 Hz` (`2.21 ms` poll-limited), `GPU Energy (nJ)` updates at `120.4 Hz` (`p50 = 8.78 ms`, matching `sgx` `gpu-power-sample-period = 8 ms`), and `IOHID` `PMU tdie0` reads on-demand at `>= 30 Hz`.
++   - **`AMC Stats` DSID trap (preliminary, pending audit):** `Group 0` = CPU, `Group 11` = `ANE0` (exact `128 B/count`), `Group 16` = `DISP0` (100% bypass), and **`Group 13` = `AGX GPU`** (64 B read beats into 128 B SLC lines -> cold DRAM looks like `50.10%` naive hits; use `1 - (2*M_13)/(H_13+M_13)`).
+ 3. **`IOHIDEventSystemClient` (`164` sensors):** Needs the macOS 27.2.1 `V001` decode fix (64/64 SMC-backed `0xff08`
+    `evType=25` rails stuff raw IEEE-754 `float32` bits into the Q16.16 slot). `PMU tdie*` sensors quantize to exact
+    `0.088800 C/LSB` (`V002`).

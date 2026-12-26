@@ -447,17 +447,9 @@ def benchmark_decode_eager_or_sparse_v3(
     wd_info: dict[str, Any] | None = None
     is_fc_sparse = isinstance(base_stream, FCStaticDeepV3Stream) and (certified_delta > 0.0)
     if is_fc_sparse and use_wd_csd and base_stream.archive.k_clus is not None:
-        # Calibrate WD-CSD congruence on prefix queries (CPU/GPU safe, falls back cleanly to identity if unavailable)
-        attn_blk = model.blocks[model.cfg.attn_layer]
-        if attn_blk.attn is not None:
-            q_cal_in = torch.tensor([pref[-min(64, prefill_len) :]], dtype=torch.long, device=device)
-            h_cal = model.embed(q_cal_in)
-            for bi in range(model.cfg.attn_layer):
-                h_cal, _, _, _, _ = model.blocks[bi](h_cal)
-            att_m = attn_blk.attn
-            ts = att_m.temp_scale(h_cal.dtype).view(1, att_m.n_heads, 1, 1)
-            q_cal = (att_m.q_norm(att_m.q_proj(h_cal).view(1, -1, att_m.n_heads, att_m.head_dim)).transpose(1, 2) * ts)[0]
-            wd_info = base_stream.archive.calibrate_wd_csd(q_cal)
+        # R4 P1.2: Calibrate WD-CSD directly from exact full-context post-conv + post-HD prefill queries (0% deviation!)
+        require(base_stream.last_prefill_q_tail is not None, "Missing exact full-context prefill queries for WD-CSD calibration")
+        wd_info = base_stream.archive.calibrate_wd_csd(base_stream.last_prefill_q_tail)
 
     # Preallocate device capture buffers (zero host syncs inside timed loop!)
     timed_logits = torch.empty((n_repeats, decode_steps, vocab_size), dtype=torch.float32, device=device)
@@ -476,6 +468,7 @@ def benchmark_decode_eager_or_sparse_v3(
     window_bps: list[float] = []
     timed_backends_seen: set[str] = set()
     timed_accums_seen: set[str] = set()
+    timed_dispatch_steps = 0
     _, _, dev_used_peak = measure_device_vram_mib(device)
 
     for rep in range(n_repeats):
@@ -486,6 +479,10 @@ def benchmark_decode_eager_or_sparse_v3(
         for k in range(decode_steps):
             if isinstance(st, FCStaticDeepV3Stream):
                 lg = st.step_tensor(cont_t[k : k + 1], sync_telemetry=False)
+                # R4 P1.3: Record backend + accum dtype on EVERY dispatch step (pure Python strings -> 0 host syncs!)
+                timed_backends_seen.add(st.last_sparse_backend_used)
+                timed_accums_seen.add(st.last_sparse_logit_accum_dtype)
+                timed_dispatch_steps += 1
                 if is_fc_sparse and timed_cert_ok is not None and timed_kept_masks is not None and timed_mask_valid is not None and timed_pruned_per_q is not None:
                     timed_cert_ok[rep, k].copy_(st.last_step_cert_ok_t)
                     km = st.last_step_kept_mask
@@ -499,9 +496,6 @@ def benchmark_decode_eager_or_sparse_v3(
             timed_out_ids[rep, k] = lg.argmax()
         if device.type == "cuda":
             torch.cuda.synchronize()
-        if isinstance(st, FCStaticDeepV3Stream):
-            timed_backends_seen.add(st.last_sparse_backend_used)
-            timed_accums_seen.add(st.last_sparse_logit_accum_dtype)
         window_bps.append(decode_steps / max(1e-9, time.perf_counter() - tw0))
         _, _, du_rep = measure_device_vram_mib(device)
         dev_used_peak = safe_vram_max(dev_used_peak, du_rep)
@@ -516,9 +510,15 @@ def benchmark_decode_eager_or_sparse_v3(
     local_cert_violations = 0
     local_cert_max_ratio = 0.0
     captured_logits: list[torch.Tensor] = []
+    diag_backends_seen: set[str] = set()
+    diag_accums_seen: set[str] = set()
+    diag_dispatch_steps = 0
     for k in range(decode_steps):
         if isinstance(st_diag, FCStaticDeepV3Stream):
             lg = st_diag.step_tensor(cont_t[k : k + 1], verify_local_cert=(certified_delta > 0.0), sync_telemetry=True)
+            diag_backends_seen.add(st_diag.last_sparse_backend_used)
+            diag_accums_seen.add(st_diag.last_sparse_logit_accum_dtype)
+            diag_dispatch_steps += 1
             pruned_tok_sum += st_diag.last_pruned_tokens
             total_causal_tok_sum += st_diag.last_total_causal_tokens
             pruned_c_sum += st_diag.last_pruned_clusters
@@ -542,8 +542,13 @@ def benchmark_decode_eager_or_sparse_v3(
     obs_sparse_accum = st_diag.last_sparse_logit_accum_dtype if isinstance(st_diag, FCStaticDeepV3Stream) else None
     if is_fc_sparse:
         require(
-            timed_backends_seen == {obs_sparse_backend} and timed_accums_seen == {obs_sparse_accum},
-            f"Backend drift between timed and diagnostic sparse decode: timed={timed_backends_seen}/{timed_accums_seen} vs diag={obs_sparse_backend}/{obs_sparse_accum}",
+            timed_dispatch_steps == n_repeats * decode_steps
+            and diag_dispatch_steps == decode_steps
+            and len(timed_backends_seen) == 1
+            and len(timed_accums_seen) == 1
+            and timed_backends_seen == diag_backends_seen == {obs_sparse_backend}
+            and timed_accums_seen == diag_accums_seen == {obs_sparse_accum},
+            f"Backend/accum drift or intermittent fallback across decode steps: timed={timed_backends_seen}/{timed_accums_seen} (n={timed_dispatch_steps}) vs diag={diag_backends_seen}/{diag_accums_seen} (n={diag_dispatch_steps})",
         )
     del st_diag
 
@@ -574,6 +579,25 @@ def benchmark_decode_eager_or_sparse_v3(
             and all(p == pruned_tok_sum for p in timed_pruned_tokens_per_rep)
         )
         timed_cluster_counts_exact = bool(all_masks_present and (total_c_sum == recomp_tot_c) and (pruned_c_sum == recomp_pr_c))
+        # R7 P0.1 + R8 P0.1: Record exact per-head fixed-archive cluster sizes & per-cluster pruned step counts!
+        per_head_pruning: list[dict[str, Any]] = []
+        for h_i in range(h_cnt):
+            ne_h = nonempty_m[:, h_i, :]
+            dr_h = drop_m[:, h_i, :]
+            cc_h = clus_cnt_cpu[h_i]
+            ne_idx = cc_h > 0.0
+            c_sizes_h = [int(round(float(x))) for x in cc_h[ne_idx].tolist()]
+            c_drops_h = [int(x) for x in dr_h[:, ne_idx].sum(dim=0).tolist()]
+            pr_tok_h = int(round(float(torch.where(dr_h, cc_h.unsqueeze(0).expand_as(dr_h), torch.zeros_like(dr_h, dtype=torch.float64)).sum().item())))
+            per_head_pruning.append({
+                "head": h_i,
+                "total_cluster_evals": int(ne_h.sum().item()),
+                "pruned_cluster_evals": int(dr_h.sum().item()),
+                "pruned_token_evals": pr_tok_h,
+                "max_cluster_size": max(c_sizes_h) if c_sizes_h else 0,
+                "cluster_sizes": c_sizes_h,
+                "cluster_pruned_steps": c_drops_h,
+            })
     else:
         timed_valid_masks_per_rep = [0] * n_repeats
         diag_valid_masks = 0
@@ -581,6 +605,7 @@ def benchmark_decode_eager_or_sparse_v3(
         timed_pruned_exact = True
         timed_cluster_counts_exact = True
         timed_pruned_tokens_per_rep = [0] * n_repeats
+        per_head_pruning = []
 
     all_finite = bool(torch.isfinite(diag_stack).all().item() and timed_val["timed_all_finite"])
     e2e_err = 0.0
@@ -649,6 +674,7 @@ def benchmark_decode_eager_or_sparse_v3(
         "total_causal_token_evals": total_causal_tok_sum, "pruned_token_evals": pruned_tok_sum, "token_prune_ratio": tok_ratio,
         "total_cluster_evals": total_c_sum, "pruned_cluster_evals": pruned_c_sum, "cluster_prune_ratio": clus_ratio,
         "max_cluster_size": max_clus_sz,
+        "per_head_pruning": per_head_pruning if is_fc_sparse else None,
         "prune_auto_gate_threshold": gate_thr, "pruning_enabled_gate": prune_gate_active,
         "all_finite": all_finite, "sparse_all_finite": all_finite,
         "timed_all_finite": timed_val["timed_all_finite"], "timed_cert_all_ok": timed_val["timed_cert_all_ok"],
@@ -820,14 +846,24 @@ def _run_single_gpu_arm_v3(
     torch.cuda.manual_seed_all(seed)
     rng = random.Random(seed)
     model = build_arm_v3(arm, hd_backend=hd_backend).float().to(device)
+    if arm == "llama" and hasattr(model, "set_sdpa_backend"):
+        # R5 P0.1: Force strict Flash-only SDPA on CUDA during Llama training (fail-closed if unavailable!)
+        model.set_sdpa_backend("flash")
     opt = torch.optim.AdamW(model.parameters(), lr=1e-3, betas=(0.9, 0.95), weight_decay=0.1)
 
+    llama_sdpa_backend = "flash" if arm == "llama" else None
+    llama_sdpa_backends_seen: set[str] = set()
+    warmup_steps_untimed = 2
+    cuda_step0_profiled_mm_flops_per_seq: int | None = None
+    cuda_step0_profiled_sdpa_fwd_flops_per_seq: int | None = None
+    cuda_step0_profiled_sdpa_bwd_flops_per_seq: int | None = None
+    cuda_step0_profiled_flops_per_seq: int | None = None
     alg_flops_ex = charged_train_flops_per_seq_v3(arm, seq_len, executed=False)
-    exec_flops_ex = charged_train_flops_per_seq_v3(arm, seq_len, executed=True)
-    target_eq_work_ex = compute_exact_eq_work_examples(
-        arm, seq_len, target_flops, charged_train_macs_per_seq_v3, flops_fn=charged_train_flops_per_seq_v3
-    )
+    exec_flops_ex = charged_train_flops_per_seq_v3(arm, seq_len, executed=True, llama_sdpa_backend=(llama_sdpa_backend or "flash"))
+    target_eq_work_ex = max(1, int(round(target_flops / float(exec_flops_ex))))
 
+    # R8 P1.3: Reset peak stats & start continuous 50 Hz NVML v2 monitor BEFORE warm-up & profiling
+    # so warm-up + profiling + training + eval + decode are ALL continuously monitored!
     torch.cuda.synchronize()
     torch.cuda.reset_peak_memory_stats(device)
     train_only_s = 0.0
@@ -850,6 +886,43 @@ def _run_single_gpu_arm_v3(
     require(vram_mon.backend == "nvml_v2", f"GPU Stage-3 requires live out-of-band nvml_v2 monitor (got {vram_mon.backend})")
 
     try:
+        # R7 P1.1 + R8 P1.1: Identical untimed fwd+bwd+JIT warm-up + step-0 FlopCounterMode across EVERY arm,
+        # followed by exact restoration of initial model/optimizer/RNG state (never resetting peak VRAM!).
+        init_snap = capture_full_training_snapshot(model, opt, rng, device)
+        for _ in range(warmup_steps_untimed):
+            x_wu = torch.randint(0, 256, (batch_size, seq_len), dtype=torch.long, device=device)
+            y_wu = torch.randint(0, 256, (batch_size, seq_len), dtype=torch.long, device=device)
+            opt.zero_grad(set_to_none=True)
+            with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+                lg_wu, ax_wu = model(x_wu, targets=y_wu)
+                l_wu = F.cross_entropy(lg_wu.reshape(-1, 256).float(), y_wu.reshape(-1), ignore_index=IGNORE_INDEX) + ax_wu
+            l_wu.backward()
+            opt.step()
+            del x_wu, y_wu, lg_wu, ax_wu, l_wu
+        if device.type == "cuda":
+            from torch.utils.flop_counter import FlopCounterMode
+
+            x_pr = torch.randint(0, 256, (1, seq_len), dtype=torch.long, device=device)
+            opt.zero_grad(set_to_none=True)
+            with FlopCounterMode(display=False) as _fcm_f:
+                with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+                    _lg_pr, _ax_pr = model(x_pr, targets=x_pr)
+            with FlopCounterMode(display=False) as _fcm_b:
+                (_lg_pr.sum() + _ax_pr).backward()
+            f_ops = {str(k): int(v) for k, v in _fcm_f.get_flop_counts().get("Global", {}).items()}
+            b_ops = {str(k): int(v) for k, v in _fcm_b.get_flop_counts().get("Global", {}).items()}
+            p_mm = f_ops.get("aten.mm", 0) + b_ops.get("aten.mm", 0)
+            cuda_step0_profiled_mm_flops_per_seq = p_mm
+            if arm == "llama":
+                p_sf = sum(v for k, v in f_ops.items() if "scaled_dot_product" in k)
+                p_sb = sum(v for k, v in b_ops.items() if "scaled_dot_product" in k)
+                cuda_step0_profiled_sdpa_fwd_flops_per_seq = p_sf
+                cuda_step0_profiled_sdpa_bwd_flops_per_seq = p_sb
+                cuda_step0_profiled_flops_per_seq = p_mm + ((p_sf + p_sb) * (seq_len * (seq_len + 1))) // (2 * seq_len * seq_len)
+            del x_pr, _lg_pr, _ax_pr
+        restore_full_training_snapshot(model, opt, rng, device, init_snap)
+        del init_snap
+        torch.cuda.synchronize()
         while True:
             cur_bs = max(1, target_eq_work_ex - seen_examples) if (eq_work_state is None and (seen_examples + batch_size >= target_eq_work_ex)) else batch_size
             full_snap = capture_full_training_snapshot(model, opt, rng, device)
@@ -870,6 +943,9 @@ def _run_single_gpu_arm_v3(
             with torch.amp.autocast("cuda", dtype=torch.bfloat16):
                 logits, aux = model(x_b, targets=y_b)
                 loss = F.cross_entropy(logits.reshape(-1, 256).float(), y_b.reshape(-1), ignore_index=IGNORE_INDEX) + aux
+            if arm == "llama" and hasattr(model, "layers"):
+                for blk_l in model.layers:
+                    llama_sdpa_backends_seen.add(getattr(blk_l, "last_sdpa_backend_used", "unknown"))
             require(bool(torch.isfinite(loss).item()), f"NaN/Inf loss in {arm} seed={seed} step={step}")
             loss.backward()
             gnorm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -921,6 +997,10 @@ def _run_single_gpu_arm_v3(
                     break
 
         require(eq_time_state is not None and eq_time_train_s <= slot_seconds, f"Slot overrun: {eq_time_train_s:.6f} > {slot_seconds}")
+        if arm == "llama":
+            require(llama_sdpa_backends_seen == {"flash"}, f"Llama training requires strict Flash-only SDPA on every step (saw {llama_sdpa_backends_seen})")
+            if hasattr(model, "set_sdpa_backend"):
+                model.set_sdpa_backend("auto")
         if all_grads_finite:
             require(eq_work_state is not None and same_data_state is not None, f"Incomplete checkpoints on {arm}")
         peak_train_alloc, peak_train_res, dev_train_end = measure_device_vram_mib(device)
@@ -982,6 +1062,12 @@ def _run_single_gpu_arm_v3(
     del model, model_bf16, same_data_state, eq_work_state, eq_time_state
     return {
         "steps": step, "seen_examples": seen_examples, "train_only_s": train_only_s, "eq_time_train_s": eq_time_train_s,
+        "warmup_steps_untimed": warmup_steps_untimed,
+        "llama_sdpa_backend": llama_sdpa_backend,
+        "cuda_step0_profiled_mm_flops_per_seq": cuda_step0_profiled_mm_flops_per_seq,
+        "cuda_step0_profiled_sdpa_fwd_flops_per_seq": cuda_step0_profiled_sdpa_fwd_flops_per_seq,
+        "cuda_step0_profiled_sdpa_bwd_flops_per_seq": cuda_step0_profiled_sdpa_bwd_flops_per_seq,
+        "cuda_step0_profiled_flops_per_seq": cuda_step0_profiled_flops_per_seq,
         "eq_work_examples_actual": eq_work_examples_actual, "eq_time_examples_actual": eq_time_examples_actual,
         "peak_train_vram_mib": peak_train_alloc, "peak_eval_vram_mib": peak_eval_alloc,
         "peak_decode_vram_mib": peak_decode_alloc, "peak_reserved_vram_mib": peak_reserved_all,
@@ -1017,7 +1103,7 @@ def run_gpu_stage3(args: argparse.Namespace) -> int:
     arms = tuple(a.strip() for a in args.arms.split(",") if a.strip())
     seeds = [int(s) for s in args.seeds.split(",") if s.strip()]
     batch_size, seq_len = int(args.batch_size), int(args.seq_len)
-    target_flops = 6 * int(args.eq_work_llama_examples) * charged_train_macs_per_seq_v3("llama", seq_len, executed=False)
+    target_flops = int(args.eq_work_llama_examples) * charged_train_flops_per_seq_v3("llama", seq_len, executed=True, llama_sdpa_backend="flash")
     proto = default_stage3_protocol(arms=arms, slot_seconds=float(args.slot_seconds))
 
     p_counts = {a: count_params(build_arm_v3(a, hd_backend="ref")) for a in arms}
@@ -1099,9 +1185,10 @@ def run_cpu_selftest(out_json: pathlib.Path | None = None) -> dict[str, Any]:
     gate_res = run_pre_audit_gate()
     require(gate_res["overall_pass"], f"Pre-audit gate failed: {gate_res}")
 
-    # 2. Mini 4-arm dry-run (train 2 steps + eval + eager/static/sparse+WD-CSD decode + FP64 integrity)
-    raw_train = load_wikitext_bytes("train", verify_hash=True)
-    raw_val = load_wikitext_bytes("validation", verify_hash=True)
+    # 2. Mini 4-arm dry-run (100% self-contained synthetic bytes — zero external WikiText reads outside snapshot!)
+    rng_syn = random.Random(370)
+    raw_train = bytes(rng_syn.randrange(256) for _ in range(16384))
+    raw_val = bytes(rng_syn.randrange(256) for _ in range(8192))
     dry_arms: dict[str, Any] = {}
     for arm in STAGE3_CORE_ARMS:
         torch.manual_seed(370)
@@ -1187,7 +1274,7 @@ if __name__ == "__main__":
         out_p = pathlib.Path(args.out_json) if args.out_json else (HARNESS_DIR / "stage3_gpu_results.json")
         arms_t = tuple(a.strip() for a in args.arms.split(",") if a.strip())
         exp_s = tuple(s.strip() for s in args.expected_seeds.split(",") if s.strip())
-        t_flops = 6 * int(args.eq_work_llama_examples) * charged_train_macs_per_seq_v3("llama", int(args.seq_len), executed=False)
+        t_flops = int(args.eq_work_llama_examples) * charged_train_flops_per_seq_v3("llama", int(args.seq_len), executed=True, llama_sdpa_backend="flash")
         proto = default_stage3_protocol(arms=arms_t, slot_seconds=float(args.slot_seconds))
         spec = FinalizerSpec(
             arms=arms_t,

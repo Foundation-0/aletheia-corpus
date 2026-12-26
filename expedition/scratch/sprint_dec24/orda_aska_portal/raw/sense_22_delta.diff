@@ -1,0 +1,252 @@
+diff --git a/docs/m1max-telemetry-portals.md b/docs/m1max-telemetry-portals.md
+index 53c6ac1..a0511ec 100644
+--- a/docs/m1max-telemetry-portals.md
++++ b/docs/m1max-telemetry-portals.md
+@@ -58,7 +58,29 @@ All claims are split into **Part E (`exact`)** (deterministic bits/tables/comman
+ 
+ ---
+ 
+-## 3. Reproducers & Data in This PR
++## 3. Clean-Room Verified High-Rate ZOH, `V011b` Seqlock, & `V013`-`V020` Upgrades (`AUDIT_LOG.md`)
++
++1. **Breaking NVML's `~10 Hz` ZOH ceiling (`V020`, VERIFIED):**
++   - `IOReport` **`AMC Stats`**: **`1,215.1 Hz`** (`0.82 ms` poll-limited, `397/399` changed; **>121x faster than NVML**).
++   - `IOReport` **`GPU Energy (nJ)`**: **`120.4 Hz`** (`p50 = 8.78 ms`, matching `sgx` `gpu-power-sample-period = 8 ms`; **12x faster than NVML**).
++   - `IOHID` **`PMU tdie0`** (`evType=15`): **`33.0 Hz`** (bypassing `AppleSMC`'s `1.000 Hz` cache; `TD00..24` display sensors refresh at `6.000 s`).
++   - Dark-silicon `ANE1` verified under live `ANE0` load (`Ta06 = 56.82 C` while `Ta0E = 10.80700 C` frozen).
++2. **`V011b` Seqlock Resolution (VERIFIED):**
++   - Bracketed seqlock `Tp00 -> Tp01 -> Tp00` (`720/720` clean samples) proved **`Tp01 - Tp00 = +8.99600 C` (`spread = 0.000004 C`)** is a rigid clone just like `Tg05 - Tg04 = +9.20000 C`; the rare 1-sample departure occurs on the `1.000 Hz` SMC latch tick. **Seqlocking is mandatory when differencing paired SMC keys.**
++3. **`AMC Stats / DSID Group Stats` Rosetta Stone & `64 B` GPU Beat Trap (`V018`, VERIFIED):**
++   - **`Group 0`** = CPU (`PCPU0+PCPU1+ECPU`); **`Group 11`** = `ANE0` (exact `128 B/count`, `99.76%` `ANE0 WR` SLC absorption); **`Group 16`** = `DISP0` (`H = 0` in all captures, 100% SLC bypass).
++   - **`Group 13`** = `AGX GPU` (`GFX+GFX1`, both `Shared` and `Private`). **Verified counter trap:** GPU issues **64 B read beats** into **128 B SLC lines** (`(H+M)*64 / fab = 0.9984`, `M*128 / DCS = 1.0009`). On cold DRAM streaming, naive `H/(H+M)` reads **`50.19%`**; corrected formula **`1 - (2*M_13) / (H_13 + M_13)`** gives **`0.39%`** (vs true `0.63%`).
++   - Also verified: `CLK019 == CLK020` (`0`-tick diff, GPU PLLs lockstep) and `recommendedMaxWorkingSetSize = 51.8400 GiB` / `maxBufferLength = 38.8800 GiB` (`V013`).
++4. **Additional Verified `V014`-`V017` Highlights:**
++   - `V014`: XNU `pthread_join()` QoS promotion trap (`1.292 -> 2.515 GHz`, max `3.057 GHz`); `E<->E` `64 B` vs `P<->E` `128 B` coherency sectors + two-tier `P<->P` `ldaddal` (`45 -> 15-24 -> 7.0 ns`).
++   - `V015`: Exact Firestorm **DMP 4 GiB VA-segment comparator** `(ptr >> 32) == (aop >> 32)` (fires `6/6` bits `26..31`, **100% silent `8/8` bits `32..39`**).
++   - `V016` (partial/repaired): `LDNP` SLC bypass verified (`3.17x` fewer DRAM misses), while 128 B-unrolled `8P LDP` (`119.5 GB/s`) matches `LDNP` (`121.7 GB/s`, `+1.8%`, not `+25%`).
++   - `V017` (Part E exact): `0 / 4,096` bit diffs across `P-AMX`, `E-AMX`, Metal `simdgroup_float8x8`, and `fmaf()` on ill-conditioned `64x64` SGEMM (`2,982 ULP` drift); GPU FP32 `DAZ=ON/FTZ=ON` vs FP16 subnormals preserved.
++5. **Thermal & Power Notes (preliminary, `04_sensors_physical_world`):**
++   - Shared AMX coprocessor diodes at `Tp08/09/0A` (`PACC0`, `3.64x` vs `P8`) and `Tp0S/0T/0U` (`PACC1`, `3.50x`, peak `114.7 C`).
++   - Concurrent `GPU + AMX` pulls `82.90 W` total (`65.00 W` SoC; `GPU_nJ = 32.18 W`, `100.4%` of solo `32.04 W`) with `0` `SOCHOT0` and `0` `ADCLK_TRIG`.
++
++## 4. Reproducers & Data in This PR
+ 
+ All files in `tests/m1max_portals/` are checksummed in `tests/m1max_portals/SHA256SUMS`:
+ - `verify_001_iohid_smc_f32_q16.c` (compile on macOS with `cc -O2 -framework CoreFoundation -framework IOKit`)
+@@ -69,7 +91,7 @@ All files in `tests/m1max_portals/` are checksummed in `tests/m1max_portals/SHA2
+ 
+ Linux CI runs the existing pure-stdlib SiliSense suite unchanged; the macOS reproducers above are standalone opt-in hardware checks and do not open sensors during Linux CI.
+ 
+-## 4. Disclosure
++## 5. Disclosure
+ 
+ - Hardware measurements, binary decoders, clean-room verifiers, and this write-up were produced by an agentic hardware characterization swarm with human oversight on a single Apple M1 Max (`MacBookPro18,2`).
+ - Single-die binning values (e.g., exact P0/P1 voltages, GPU quadrant voltages, `Ta06`/`Ta0E` offsets, fan caps) are specific to this die and chassis (`Part I: E3_REIMPLEMENTED` on this host, not yet replicated across other M1 Max dies).
+diff --git a/tests/m1max_portals/SHA256SUMS b/tests/m1max_portals/SHA256SUMS
+index bb9e5f1..a19f549 100644
+--- a/tests/m1max_portals/SHA256SUMS
++++ b/tests/m1max_portals/SHA256SUMS
+@@ -1,7 +1,7 @@
+ 76fa8f2d08e004a53f569d4bc2f36861d1b7a1d3462fc41eb44e00732dfa60fd  README.md
+ 8691ebeb8db8b874e840ef0f4f604027f6be36ed67c379aac7896dd6fab736f4  dvfs_tables.csv
+ 8c9beaac4de3875eaa948efa5d1fbca96c1ff15340a506772b48462506b5f96c  dvfs_tables.json
+-aa5fcd35cdb2457c94feb7b286346e63a1b09983ca64d2fe293c3e9e0feb47a5  verify_001_iohid_smc_f32_q16.c
+-8314909bfdb8d76f485807a635d8c1bc49d035b00f2fe18b422b592b4a353b7d  verify_002_dvfs_and_dt.py
+-2dc29782f6cdfc2c2e9e5b9a8293dbc74434b6653544d07d48f8baeaf7e825fd  verify_003_dczid_and_zva.c
+-0fdd2d2fed5bfd96cd0e9cc7f140ea1e4a764d5bde4bdc79193ee756a6dce5aa  verify_004_smc_pairs.c
++373018f1fc29c8189cc4aadb3e0e4baa377c9125f25b8e6c5f20a3ab1ea07d86  verify_001_iohid_smc_f32_q16.c
++5d90d84d8950dc3ae05671ce6c348e5b91bc773b4d37a84a50ce82b1af0d82e1  verify_002_dvfs_and_dt.py
++48631d40dbd2b13443299a0ae9b64b55e4d549ff355520ca574189fafb770671  verify_003_dczid_and_zva.c
++3114e29dd67d396654918f5cc1111e51e5a62683e64c9377dbd0a1a5a60a1d2b  verify_004_smc_pairs.c
+diff --git a/tests/m1max_portals/verify_001_iohid_smc_f32_q16.c b/tests/m1max_portals/verify_001_iohid_smc_f32_q16.c
+index 221d7d3..f87a9dd 100644
+--- a/tests/m1max_portals/verify_001_iohid_smc_f32_q16.c
++++ b/tests/m1max_portals/verify_001_iohid_smc_f32_q16.c
+@@ -164,7 +164,7 @@ static void test_power_rails(io_connect_t smc) {
+ 
+     for (CFIndex i = 0; i < cnt; i++) {
+         IOHIDServiceClientRef svc = (IOHIDServiceClientRef)CFArrayGetValueAtIndex(svcs, i);
+-        char prod[64], loc[64];
++        char prod[64];
+         get_cfstr(svc, CFSTR("Product"), prod, sizeof(prod));
+         int64_t usage = get_cfint(svc, CFSTR("PrimaryUsage"));
+         int64_t locid = get_cfint(svc, CFSTR("LocationID"));
+@@ -193,7 +193,12 @@ static void test_power_rails(io_connect_t smc) {
+         CFRelease(ev);
+ 
+         // Also test round(fval * 65536.0) as uint32 -> float32
+-        int64_t q16_reconstructed = llround(fval * 65536.0);
++        double q16_scaled = fval * 65536.0;
++        if (!isfinite(q16_scaled) || q16_scaled < -2147483648.0 || q16_scaled > 2147483647.0) {
++            printf("%-24s | 0x%04llx | %-8s | (fval out of int32 range: %f)\n", prod, usage, smckey, fval);
++            continue;
++        }
++        int64_t q16_reconstructed = llround(q16_scaled);
+         uint32_t u32_from_fval = (uint32_t)(int32_t)q16_reconstructed;
+         float f32_from_fval = 0.0f;
+         memcpy(&f32_from_fval, &u32_from_fval, 4);
+@@ -222,7 +227,7 @@ static void test_power_rails(io_connect_t smc) {
+                     strcpy(match_s, "EXACT_BITS");
+                     smc_matched_exact++;
+                     f32_smc_count++;
+-                } else if (fabsf(f32_from_fval - smc_f32) < 0.05f && fabsf(fval) > 100.0) {
++                } else if (fabsf(f32_from_fval - smc_f32) < 0.05f && fabs(fval) > 100.0) {
+                     strcpy(match_s, "LIVE_F32");
+                     f32_smc_count++;
+                 } else if (fabs(fval - (double)smc_f32) < 0.05) {
+@@ -299,13 +304,16 @@ static void test_tdie_quantization(void) {
+     double *all_vals = calloc((size_t)ntdie * NSAMP, sizeof(double));
+     int64_t *all_q16 = calloc((size_t)ntdie * NSAMP, sizeof(int64_t));
+ 
++    int *valid_cnt = calloc((size_t)ntdie, sizeof(int));
++
+     for (int s = 0; s < NSAMP; s++) {
+         for (int i = 0; i < ntdie; i++) {
+             IOHIDEventRef ev = IOHIDServiceClientCopyEvent(tdies[i], 15, 0, 0);
+             if (ev) {
+                 double v = IOHIDEventGetFloatValue(ev, field15);
+-                all_vals[i * NSAMP + s] = v;
+-                all_q16[i * NSAMP + s] = llround(v * 65536.0);
++                int idx = valid_cnt[i]++;
++                all_vals[i * NSAMP + idx] = v;
++                all_q16[i * NSAMP + idx] = llround(v * 65536.0);
+                 CFRelease(ev);
+             }
+         }
+@@ -314,13 +322,18 @@ static void test_tdie_quantization(void) {
+ 
+     // For each sensor, find unique values and consecutive unique diffs
+     for (int i = 0; i < ntdie; i++) {
++        int nvalid = valid_cnt[i];
++        if (nvalid == 0) {
++            printf("%-20s | uniq=  0 | (all events NULL)\n", names[i]);
++            continue;
++        }
+         double tmp[400];
+-        memcpy(tmp, &all_vals[i * NSAMP], NSAMP * sizeof(double));
+-        qsort(tmp, NSAMP, sizeof(double), cmp_double);
++        memcpy(tmp, &all_vals[i * NSAMP], (size_t)nvalid * sizeof(double));
++        qsort(tmp, (size_t)nvalid, sizeof(double), cmp_double);
+ 
+         double uniq[400];
+         int nu = 0;
+-        for (int s = 0; s < NSAMP; s++) {
++        for (int s = 0; s < nvalid; s++) {
+             if (nu == 0 || fabs(tmp[s] - uniq[nu - 1]) > 1e-9) {
+                 uniq[nu++] = tmp[s];
+             }
+@@ -347,6 +360,7 @@ static void test_tdie_quantization(void) {
+         }
+     }
+ 
++    free(valid_cnt);
+     free(all_vals);
+     free(all_q16);
+     CFRelease(svcs);
+diff --git a/tests/m1max_portals/verify_002_dvfs_and_dt.py b/tests/m1max_portals/verify_002_dvfs_and_dt.py
+index 6354781..f93e2ff 100644
+--- a/tests/m1max_portals/verify_002_dvfs_and_dt.py
++++ b/tests/m1max_portals/verify_002_dvfs_and_dt.py
+@@ -121,7 +121,9 @@ def main():
+         f1, v1 = p1[i] if i < len(p1) else (0, 0)
+         s0 = p0_sram[i][1] if i < len(p0_sram) else -1
+         s1 = p1_sram[i][1] if i < len(p1_sram) else -1
+-        print(f"  P[{i:2d}]: P0={f0/1e6:7.2f}MHz {v0:4d}mV (SRAM {s0:4d}mV, d={s0-v0:+4d}) | P1={f1/1e6:7.2f}MHz {v1:4d}mV (SRAM {s1:4d}mV, d={s1-v1:+4d}) | P1-P0={v1-v0:+4d}mV")
++        m0 = 65536000.0 / f0 if f0 else 0.0
++        m1 = 65536000.0 / f1 if f1 else 0.0
++        print(f"  P[{i:2d}]: P0={m0:7.2f}MHz {v0:4d}mV (SRAM {s0:4d}mV, d={s0-v0:+4d}) | P1={m1:7.2f}MHz {v1:4d}mV (SRAM {s1:4d}mV, d={s1-v1:+4d}) | P1-P0={v1-v0:+4d}mV")
+ 
+     if e_sram:
+         print("\n--- E-cluster logic vs SRAM ---")
+@@ -187,10 +189,14 @@ def main():
+     print(f"Values: {all_v_pmgr}")
+     # Null control: what fraction of random integers in [400..1100] match floor(k*3.125)?
+     # Density of floor(k*3.125) is 8/25 = 32%!
++    import math
+     null_hits = sum(1 for v in range(400, 1101) if check_dac_step(v)[0])
+     null_p = null_hits / (1101 - 400)
++    hyper_p = math.comb(null_hits, ok_cnt) / math.comb(701, ok_cnt) if ok_cnt <= null_hits else 0.0
+     print(f"Null control: density of floor(k*3.125) in [400..1100] is {null_hits}/701 = {null_p:.4f}")
+-    print(f"Chance of {ok_cnt}/{len(all_v_pmgr)} random matches: {null_p**ok_cnt:.3e}")
++    print(f"Chance of {ok_cnt}/{len(all_v_pmgr)} matches: iid={null_p**ok_cnt:.3e}, exact_hypergeometric={hyper_p:.3e}")
++    if bad:
++        sys.exit(2)
+ 
+     print("\n=== 2. P-core L2 Cache Size: IODeviceTree vs sysctl ===")
+     for p, n in nodes:
+diff --git a/tests/m1max_portals/verify_003_dczid_and_zva.c b/tests/m1max_portals/verify_003_dczid_and_zva.c
+index 8b2e807..bdd1922 100644
+--- a/tests/m1max_portals/verify_003_dczid_and_zva.c
++++ b/tests/m1max_portals/verify_003_dczid_and_zva.c
+@@ -92,16 +92,17 @@ int main(void) {
+     printf("CNTFRQ_EL0 = %llu Hz, CNTVCT_EL0 = %llu\n", cntfrq, cntvct);
+ 
+     // 5. host_basic_info.memory_size vs hw.memsize_usable vs hw.cachesize[0]
+-    host_basic_info_data_t hbi;
++    host_basic_info_data_t hbi = {0};
+     mach_msg_type_number_t count = HOST_BASIC_INFO_COUNT;
+     kern_return_t kr = host_info(mach_host_self(), HOST_BASIC_INFO, (host_info_t)&hbi, &count);
+     uint64_t memsize = 0, memsize_usable = 0, cachesize[10] = {0};
+     size_t sz = sizeof(memsize);
+-    sysctlbyname("hw.memsize", &memsize, &sz, NULL, 0);
++    if (sysctlbyname("hw.memsize", &memsize, &sz, NULL, 0) != 0) { perror("hw.memsize"); return 1; }
+     sz = sizeof(memsize_usable);
+-    sysctlbyname("hw.memsize_usable", &memsize_usable, &sz, NULL, 0);
++    if (sysctlbyname("hw.memsize_usable", &memsize_usable, &sz, NULL, 0) != 0) { perror("hw.memsize_usable"); return 1; }
+     sz = sizeof(cachesize);
+-    sysctlbyname("hw.cachesize", cachesize, &sz, NULL, 0);
++    if (sysctlbyname("hw.cachesize", cachesize, &sz, NULL, 0) != 0) { perror("hw.cachesize"); return 1; }
++    if (kr != KERN_SUCCESS) { fprintf(stderr, "host_info failed: %d\n", kr); return 1; }
+     printf("host_basic_info (kr=%d): memory_size (u32)=%u (0x%08x), max_mem (u64)=%llu (0x%llx)\n",
+            kr, hbi.memory_size, hbi.memory_size, (unsigned long long)hbi.max_mem, (unsigned long long)hbi.max_mem);
+     printf("sysctl hw.memsize        = %llu (0x%llx)\n", memsize, memsize);
+diff --git a/tests/m1max_portals/verify_004_smc_pairs.c b/tests/m1max_portals/verify_004_smc_pairs.c
+index ca7db57..dc5da35 100644
+--- a/tests/m1max_portals/verify_004_smc_pairs.c
++++ b/tests/m1max_portals/verify_004_smc_pairs.c
+@@ -60,7 +60,8 @@ static int smc_read(io_connect_t conn, const char *k, float *fval, char type_out
+     if (IOConnectCallStructMethod(conn, 2, &in, sizeof(in), &out, &olen) != KERN_SUCCESS || out.result != 0) return -2;
+     memcpy(raw, out.bytes, 32);
+     if (strcmp(type_out, "flt ") == 0 && sz == 4) {
+-        uint32_t u = raw[0] | (raw[1]<<8) | (raw[2]<<16) | (raw[3]<<24);
++        uint32_t u = (uint32_t)raw[0] | ((uint32_t)raw[1] << 8) |
++                     ((uint32_t)raw[2] << 16) | ((uint32_t)raw[3] << 24);
+         memcpy(fval, &u, 4);
+         return 0;
+     }
+@@ -76,9 +77,11 @@ int main(void) {
+     IOObjectRelease(svc);
+ 
+     // Get #KEY count
+-    float dummy = 0; char tp[5]; uint32_t sz = 0; uint8_t raw[32];
+-    smc_read(conn, "#KEY", &dummy, tp, &sz, raw);
+-    uint32_t nkeys = ((uint32_t)raw[0]<<24) | ((uint32_t)raw[1]<<16) | ((uint32_t)raw[2]<<8) | raw[3];
++    float dummy = 0; char tp[5] = {0}; uint32_t sz = 0; uint8_t raw[32] = {0};
++    if (smc_read(conn, "#KEY", &dummy, tp, &sz, raw) < 0 || sz < 4) {
++        fprintf(stderr, "Failed to read #KEY\n"); IOServiceClose(conn); return 1;
++    }
++    uint32_t nkeys = ((uint32_t)raw[0]<<24) | ((uint32_t)raw[1]<<16) | ((uint32_t)raw[2]<<8) | (uint32_t)raw[3];
+     printf("Total SMC keys (#KEY): %u (type=%s sz=%u)\n", nkeys, tp, sz);
+ 
+     printf("\n--- All Tg* (GPU thermal) keys (2 samples, 200ms apart) ---\n");
+@@ -98,12 +101,17 @@ int main(void) {
+         if (smc_read(conn, tg_keys[i], &tg1[i], tp, &sz, raw) != 0) tg1[i] = NAN;
+     }
+     usleep(200000);
++    // Name-based pairing for known GPU sensor pairs (Tg04/05, Tg0C/0D, Tg0K/0L, Tg0S/0T)
+     for (int i = 0; i < ntg; i++) {
+         if (smc_read(conn, tg_keys[i], &tg2[i], tp, &sz, raw) != 0) tg2[i] = NAN;
+         printf("  %s: t0=%9.4f C | t1=%9.4f C", tg_keys[i], tg1[i], tg2[i]);
+-        if (i > 0 && i % 2 == 1) {
+-            printf(" | pair(%s-%s): d0=%+9.5f C, d1=%+9.5f C",
+-                   tg_keys[i], tg_keys[i-1], tg1[i]-tg1[i-1], tg2[i]-tg2[i-1]);
++        char prev_name[5] = { tg_keys[i][0], tg_keys[i][1], tg_keys[i][2], (char)(tg_keys[i][3] - 1), 0 };
++        for (int j = 0; j < ntg; j++) {
++            if (strcmp(tg_keys[j], prev_name) == 0 && (tg_keys[i][3] == '5' || tg_keys[i][3] == 'D' || tg_keys[i][3] == 'L' || tg_keys[i][3] == 'T')) {
++                printf(" | pair(%s-%s): d0=%+9.5f C, d1=%+9.5f C",
++                       tg_keys[i], tg_keys[j], tg1[i]-tg1[j], tg2[i]-tg2[j]);
++                break;
++            }
+         }
+         printf("\n");
+     }

@@ -39,11 +39,59 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 EPS64 = float(torch.finfo(torch.float64).eps)
+U64 = 0.5 * EPS64
 TINY64 = float(torch.finfo(torch.float64).tiny)
 MAX64 = float(torch.finfo(torch.float64).max)
 EPS32 = float(torch.finfo(torch.float32).eps)
 U32 = 0.5 * EPS32
 TINY32 = float(torch.finfo(torch.float32).tiny)
+# R7 P0.2 + P1.3 + R8 P1.2: Exact 1-to-1 magnitude domain parity with fused_sparse_gather_attn.py (|q|, |k|, |v| <= 2^20)
+MAX_CERTIFIED_Q_ABS = 1048576.0
+MAX_CERTIFIED_K_ABS = 1048576.0
+MAX_CERTIFIED_V_ABS = 1048576.0
+
+
+def _logit_rounding_slack_upper(
+    accum_dtype_str: str,
+    q_norm_max: float,
+    k_norm_max: float,
+    bias_abs_max: float,
+    dk: int,
+    dv: int,
+    n_tok: int,
+    v_max: float,
+) -> float:
+    """Universal outward-rounded Higham dot+bias+softmax L2 error slack across ALL float dtypes (FP64/FP32/BF16/FP16)."""
+    if not (
+        math.isfinite(q_norm_max) and q_norm_max >= 0.0
+        and math.isfinite(k_norm_max) and k_norm_max >= 0.0
+        and math.isfinite(bias_abs_max) and bias_abs_max >= 0.0
+        and math.isfinite(v_max) and v_max >= 0.0
+    ):
+        return float("nan")
+    dt_map = {
+        "float64": torch.float64,
+        "float32": torch.float32,
+        "bfloat16": torch.bfloat16,
+        "float16": torch.float16,
+    }
+    acc_dt = dt_map.get(accum_dtype_str, torch.float32)
+    fi = torch.finfo(acc_dt)
+    u = 0.5 * float(fi.eps)
+    tiny_u = float(fi.tiny)
+    qk_up = math.nextafter(q_norm_max * k_norm_max, math.inf)
+    s_max = math.nextafter(qk_up + bias_abs_max, math.inf)
+    if not math.isfinite(s_max):
+        return float("nan")
+    denom_d = 1.0 - float(dk + 4) * u
+    if denom_d <= 0.0:
+        return float("nan")
+    gam_d = (float(dk + 4) * u) / denom_d
+    eta_logit = math.nextafter(gam_d * s_max + float(dk + 4) * tiny_u, math.inf)
+    # Exact softmax L_inf -> L_1 TV bound: ||p_hat - p||_1 <= 2*tanh(eta/2) <= min(2.0, eta)
+    l1_shift = 2.0 if (not math.isfinite(eta_logit) or eta_logit >= 2.0) else eta_logit
+    red_slack = (16.0 * float(dv + max(1, n_tok)) * u) * v_max
+    return math.nextafter(math.nextafter(v_max * l1_shift + red_slack, math.inf), math.inf)
 
 
 def _fp32_logit_slack_upper(
@@ -55,27 +103,7 @@ def _fp32_logit_slack_upper(
     n_tok: int,
     v_max: float,
 ) -> float:
-    """Outward-rounded FP32 dot+bias+softmax L2 output error slack (fixes P0.1 q=2^20,k=8 tie bound)."""
-    if not (
-        math.isfinite(q_norm_max) and q_norm_max >= 0.0
-        and math.isfinite(k_norm_max) and k_norm_max >= 0.0
-        and math.isfinite(bias_abs_max) and bias_abs_max >= 0.0
-        and math.isfinite(v_max) and v_max >= 0.0
-    ):
-        return float("nan")
-    qk_up = math.nextafter(q_norm_max * k_norm_max, math.inf)
-    s_max = math.nextafter(qk_up + bias_abs_max, math.inf)
-    if not math.isfinite(s_max):
-        return float("nan")
-    denom_d = 1.0 - float(dk + 4) * U32
-    if denom_d <= 0.0:
-        return float("nan")
-    gam_d = (float(dk + 4) * U32) / denom_d
-    eta_logit = math.nextafter(gam_d * s_max + float(dk + 4) * TINY32, math.inf)
-    # Softmax Jacobian L_inf -> L_1 operator norm <= 1 (and ||p - p'||_1 <= 2 always!)
-    l1_shift = 2.0 if (not math.isfinite(eta_logit) or eta_logit >= 2.0) else eta_logit
-    red_slack = (16.0 * float(dv + max(1, n_tok)) * U32) * v_max
-    return math.nextafter(math.nextafter(v_max * l1_shift + red_slack, math.inf), math.inf)
+    return _logit_rounding_slack_upper("float32", q_norm_max, k_norm_max, bias_abs_max, dk, dv, n_tok, v_max)
 
 STAGE3_ARMS = (
     "llama",
@@ -406,11 +434,22 @@ def chunk_householder_delta(
         ("fused_householder_delta", "chunk_householder_delta_triton"),
     )
     if fn is not None:
-        _LAST_HD_BACKEND_USED = "triton_fused_hd"
-        return fn(
+        out_hd = fn(
             query, key, value, g, beta, chunk_size=chunk_size,
             initial_state=initial_state, output_final_state=output_final_state,
         )
+        # R5 P1.1: Read actual executed backend directly from fused_householder_delta module (never guessed pre-call!)
+        mod_hd = sys.modules.get("_stage3_ext_fused_householder_delta")
+        actual_bk = mod_hd.get_last_hd_backend() if (mod_hd is not None and hasattr(mod_hd, "get_last_hd_backend")) else "unknown"
+        if actual_bk == "triton":
+            _LAST_HD_BACKEND_USED = "triton_fused_hd"
+        elif actual_bk == "triton_interpret":
+            _LAST_HD_BACKEND_USED = "triton_interpret_hd"
+        else:
+            _LAST_HD_BACKEND_USED = "python_fallback"
+        if backend == "triton":
+            require(_LAST_HD_BACKEND_USED == "triton_fused_hd", f"backend='triton' requested, but fused_householder_delta executed '{actual_bk}' (no silent fallback)")
+        return out_hd
     require(backend != "triton", "backend='triton' requested but fused_householder_delta kernel not available")
     _LAST_HD_BACKEND_USED = "python_ref"
     return chunk_gated_delta_rule_ref(
@@ -466,7 +505,8 @@ def safe_l2_norm_upper(x: torch.Tensor, dim: int = -1, keepdim: bool = False) ->
     sq_up = torch.nextafter(u_up * u_up, pos_inf)
     ss = sq_up.sum(dim=dim, keepdim=True)
     gamma = (float(d + 4) * EPS64) / max(1e-12, 1.0 - float(d + 4) * EPS64)
-    ss_up = torch.nextafter(ss * (1.0 + gamma), pos_inf)
+    # R7 P0.2: Include normalized-space underflow floor (d+4)*TINY64 BEFORE scaling by s!
+    ss_up = torch.nextafter(ss * (1.0 + gamma) + float(d + 4) * TINY64, pos_inf)
     rn = torch.nextafter(torch.sqrt(ss_up), pos_inf)
     out = torch.nextafter(s * rn, pos_inf)
     out = torch.where(s == 0.0, torch.zeros_like(out), out)
@@ -477,7 +517,7 @@ def safe_l2_norm_upper(x: torch.Tensor, dim: int = -1, keepdim: bool = False) ->
 
 
 def safe_dot_bounds(a: torch.Tensor, b: torch.Tensor, dim: int = -1) -> tuple[torch.Tensor, torch.Tensor]:
-    """Subnormal-safe FP64 outward-rounded [lo, hi] interval enclosing exact real a . b."""
+    """Subnormal-safe FP64 outward-rounded [lo, hi] interval enclosing exact real a . b (incl. normalized underflow!)."""
     af = a.to(torch.float64)
     bf = b.to(torch.float64)
     d = int(af.shape[dim])
@@ -492,9 +532,10 @@ def safe_dot_bounds(a: torch.Tensor, b: torch.Tensor, dim: int = -1) -> tuple[to
     abs_u = prod_u.abs().sum(dim=dim)
     scale = (sa * sb).squeeze(dim)
     dot = dot_u * scale
-    abs_sum = abs_u * scale
     gamma = (float(d + 4) * EPS64) / max(1e-12, 1.0 - float(d + 4) * EPS64)
-    err = abs_sum * (2.0 * gamma) + float(d + 4) * TINY64
+    # R7 P0.2: Account for underflow of normalized ua*ub BEFORE multiplying by scale (closes q=2^-520, k=2^460/2^1000!)
+    err_u = abs_u * (2.0 * gamma) + float(d + 4) * TINY64
+    err = err_u * scale + float(d + 4) * TINY64
     neg_inf = torch.full_like(dot, float("-inf"))
     pos_inf = torch.full_like(dot, float("inf"))
     lo = torch.nextafter(torch.nextafter(dot - err, neg_inf), neg_inf)
@@ -509,7 +550,7 @@ def safe_dot_bounds(a: torch.Tensor, b: torch.Tensor, dim: int = -1) -> tuple[to
 
 
 def _indep_dot_bounds_fp64(a: torch.Tensor, b: torch.Tensor, dim: int = -1) -> tuple[torch.Tensor, torch.Tensor]:
-    """Standalone verifier dot-product interval (zero shared producer helpers, R2-4)."""
+    """Standalone verifier dot-product interval (zero shared producer helpers, R2-4 + R7 P0.2 underflow-safe)."""
     af = a.to(torch.float64)
     bf = b.to(torch.float64)
     d = int(af.shape[dim])
@@ -520,9 +561,9 @@ def _indep_dot_bounds_fp64(a: torch.Tensor, b: torch.Tensor, dim: int = -1) -> t
     pu = (af / sa_s) * (bf / sb_s)
     sc = (sa * sb).squeeze(dim)
     dot = pu.sum(dim=dim) * sc
-    ab = pu.abs().sum(dim=dim) * sc
+    ab_u = pu.abs().sum(dim=dim)
     gam = (float(d + 4) * EPS64) / max(1e-12, 1.0 - float(d + 4) * EPS64)
-    err = ab * (2.0 * gam) + float(d + 4) * TINY64
+    err = (ab_u * (2.0 * gam) + float(d + 4) * TINY64) * sc + float(d + 4) * TINY64
     neg_inf = torch.full_like(dot, float("-inf"))
     pos_inf = torch.full_like(dot, float("inf"))
     lo = torch.nextafter(torch.nextafter(dot - err, neg_inf), neg_inf)
@@ -706,9 +747,11 @@ class ClusteredCertifiedArchiveV3:
         self._v_max_val: float = 0.0
         self._v_max_t: torch.Tensor = torch.zeros((), dtype=torch.float64, device=self.device)
         self._v_max_dirty: bool = False
+        self._v_dom_ok_t: torch.Tensor = torch.tensor(True, dtype=torch.bool, device=self.device)
         self._k_max_val: float = 0.0
         self._k_max_t: torch.Tensor = torch.zeros((), dtype=torch.float64, device=self.device)
         self._k_max_dirty: bool = False
+        self._k_dom_ok_t: torch.Tensor = torch.tensor(True, dtype=torch.bool, device=self.device)
         self._last_q_norm_val: float = float("nan")
         self._last_q_norm_t: torch.Tensor = torch.full((), float("nan"), dtype=torch.float64, device=self.device)
         self._last_q_norm_dirty: bool = False
@@ -731,6 +774,7 @@ class ClusteredCertifiedArchiveV3:
         self.last_m_lb: torch.Tensor | None = None
         self.last_m_lb_cluster_mask: torch.Tensor | None = None
         self.last_query_pos: int = 0
+        self.last_out_dtype: torch.dtype | None = None
         self.last_sparse_backend_used: str = "unqueried"
         self.last_sparse_logit_accum_dtype: str = "unknown"
 
@@ -771,12 +815,15 @@ class ClusteredCertifiedArchiveV3:
         dup._v_max_val = self._v_max_val
         dup._v_max_t = self._v_max_t.clone()
         dup._v_max_dirty = self._v_max_dirty
+        dup._v_dom_ok_t = self._v_dom_ok_t.clone()
         dup._k_max_val = self._k_max_val
         dup._k_max_t = self._k_max_t.clone()
         dup._k_max_dirty = self._k_max_dirty
+        dup._k_dom_ok_t = self._k_dom_ok_t.clone()
         dup._last_q_norm_val = self._last_q_norm_val
         dup._last_q_norm_t = self._last_q_norm_t.clone()
         dup._last_q_norm_dirty = self._last_q_norm_dirty
+        dup.last_out_dtype = self.last_out_dtype
         return dup
 
     @property
@@ -810,12 +857,15 @@ class ClusteredCertifiedArchiveV3:
 
     def _update_vmax_from_tensor(self, v: torch.Tensor, sync: bool = True) -> None:
         with _NoTF32(), torch.amp.autocast(device_type=v.device.type, enabled=False):
-            n_up = safe_l2_norm_upper(v.to(torch.float64), dim=-1)
+            vf64 = v.to(torch.float64)
+            n_up = safe_l2_norm_upper(vf64, dim=-1)
             if n_up.numel() == 0:
                 return
+            v_in_dom = torch.isfinite(vf64).all() & (vf64.abs() <= MAX_CERTIFIED_V_ABS).all()
+            self._v_dom_ok_t = self._v_dom_ok_t & v_in_dom
             mx_t = n_up.max()
             nan_t = torch.full_like(self._v_max_t, float("nan"))
-            both_fin = torch.isfinite(self._v_max_t) & torch.isfinite(mx_t)
+            both_fin = torch.isfinite(self._v_max_t) & torch.isfinite(n_up).all() & torch.isfinite(mx_t)
             self._v_max_t = torch.where(both_fin, torch.maximum(self._v_max_t, mx_t), nan_t)
             if sync:
                 mx = float(self._v_max_t.item())
@@ -826,12 +876,15 @@ class ClusteredCertifiedArchiveV3:
 
     def _update_kmax_from_tensor(self, k: torch.Tensor, sync: bool = True) -> None:
         with _NoTF32(), torch.amp.autocast(device_type=k.device.type, enabled=False):
-            n_up = safe_l2_norm_upper(k.to(torch.float64), dim=-1)
+            kf64 = k.to(torch.float64)
+            n_up = safe_l2_norm_upper(kf64, dim=-1)
             if n_up.numel() == 0:
                 return
+            k_in_dom = torch.isfinite(kf64).all() & (kf64.abs() <= MAX_CERTIFIED_K_ABS).all()
+            self._k_dom_ok_t = self._k_dom_ok_t & k_in_dom
             mx_t = n_up.max()
             nan_t = torch.full_like(self._k_max_t, float("nan"))
-            both_fin = torch.isfinite(self._k_max_t) & torch.isfinite(mx_t)
+            both_fin = torch.isfinite(self._k_max_t) & torch.isfinite(n_up).all() & torch.isfinite(mx_t)
             self._k_max_t = torch.where(both_fin, torch.maximum(self._k_max_t, mx_t), nan_t)
             if sync:
                 mx = float(self._k_max_t.item())
@@ -1067,9 +1120,11 @@ class ClusteredCertifiedArchiveV3:
         self._v_max_val = 0.0
         self._v_max_t = torch.zeros((), dtype=torch.float64, device=self.device)
         self._v_max_dirty = False
+        self._v_dom_ok_t = torch.tensor(True, dtype=torch.bool, device=self.device)
         self._k_max_val = 0.0
         self._k_max_t = torch.zeros((), dtype=torch.float64, device=self.device)
         self._k_max_dirty = False
+        self._k_dom_ok_t = torch.tensor(True, dtype=torch.bool, device=self.device)
         self._update_vmax_from_tensor(self.v_null, sync=True)
         self._update_kmax_from_tensor(self.k_null, sync=True)
 
@@ -1167,13 +1222,24 @@ class ClusteredCertifiedArchiveV3:
         query_pos: int | None = None,
     ) -> float:
         v_max_f = self.v_max
-        if not (math.isfinite(delta) and 0.0 <= delta <= 1.0 and math.isfinite(v_max_f)):
+        if not (
+            math.isfinite(delta) and 0.0 <= delta <= 1.0 and math.isfinite(v_max_f)
+            and bool(self._v_dom_ok_t.item()) and bool(self._k_dom_ok_t.item())
+        ):
             return float("nan")
         n_tok = max(1, self.total_tokens + 1)
         if float(n_tok) * EPS64 >= 0.01:
             return float("nan")
         gamma_n = (float(n_tok) * EPS64) / (1.0 - float(n_tok) * EPS64)
-        dt = self.work_dtype if out_dtype is None else out_dtype
+        # P0.2: Include final output query dtype rounding whenever lower precision than archive work_dtype!
+        if out_dtype is not None:
+            dt = out_dtype
+        else:
+            cand_dt = q_scaled.dtype if q_scaled is not None else self.last_out_dtype
+            if cand_dt is not None and torch.finfo(cand_dt).eps > torch.finfo(self.work_dtype).eps:
+                dt = cand_dt
+            else:
+                dt = self.work_dtype
         f_out = torch.finfo(dt)
         sqrt_dv_up = math.nextafter(math.sqrt(float(self.dv)), math.inf)
         acc_slack = (32.0 * float(self.dk + self.dv) * EPS64 + 16.0 * gamma_n * sqrt_dv_up) * v_max_f + sqrt_dv_up * TINY64
@@ -1183,30 +1249,29 @@ class ClusteredCertifiedArchiveV3:
             if dt != torch.float64
             else 0.0
         )
-        # P0.2: ALWAYS include FP32 logit rounding slack for non-FP64/FP32-logit paths (never silently zero!)
+        # R5 P0.2: ALWAYS include universal Higham magnitude-dependent logit rounding slack across ALL dtypes (FP64/FP32/BF16)!
         eff_accum = self.last_sparse_logit_accum_dtype if logit_accum_dtype is None else logit_accum_dtype
-        needs_fp32_slack = (eff_accum == "float32") or (eff_accum == "unknown" and dt != torch.float64)
-        fp32_slack = 0.0
-        if needs_fp32_slack:
-            if q_scaled is not None:
-                q_max_f = float(safe_l2_norm_upper(q_scaled.detach().to(torch.float64), dim=-1).max().item())
-            elif math.isfinite(self.last_q_norm_max):
-                q_max_f = self.last_q_norm_max
-            else:
-                # Conservative kernel-domain ceiling (|q_i| <= 2^20) when called before any query
-                q_max_f = math.sqrt(float(self.dk)) * 1048576.0
-            k_max_f = self.k_max
-            if query_pos is not None:
-                q_pos_eff = max(0, int(query_pos))
-            elif math.isfinite(self.last_q_norm_max):
-                q_pos_eff = self.last_query_pos
-            else:
-                q_pos_eff = max(self.last_query_pos, self.total_tokens)
-            b_max_f = max(self.alibi_slopes_tuple, default=0.0) * float(q_pos_eff)
-            fp32_slack = _fp32_logit_slack_upper(q_max_f, k_max_f, b_max_f, self.dk, self.dv, n_tok, v_max_f)
-            if not math.isfinite(fp32_slack):
-                return float("nan")
-        raw = 2.0 * v_max_f * delta + acc_slack + cast_slack + fp32_slack
+        if eff_accum == "unknown":
+            eff_accum = "float64" if dt == torch.float64 else "float32"
+        if q_scaled is not None:
+            q_max_f = float(safe_l2_norm_upper(q_scaled.detach().to(torch.float64), dim=-1).max().item())
+        elif math.isfinite(self.last_q_norm_max):
+            q_max_f = self.last_q_norm_max
+        else:
+            # Conservative kernel-domain ceiling (|q_i| <= 2^20) when called before any query
+            q_max_f = math.sqrt(float(self.dk)) * 1048576.0
+        k_max_f = self.k_max
+        if query_pos is not None:
+            q_pos_eff = max(0, int(query_pos))
+        elif math.isfinite(self.last_q_norm_max):
+            q_pos_eff = self.last_query_pos
+        else:
+            q_pos_eff = max(self.last_query_pos, self.total_tokens)
+        b_max_f = max(self.alibi_slopes_tuple, default=0.0) * float(q_pos_eff)
+        logit_slack = _logit_rounding_slack_upper(eff_accum, q_max_f, k_max_f, b_max_f, self.dk, self.dv, n_tok, v_max_f)
+        if not math.isfinite(logit_slack):
+            return float("nan")
+        raw = 2.0 * v_max_f * delta + acc_slack + cast_slack + logit_slack
         return math.nextafter(math.nextafter(raw * (1.0 + 16.0 * EPS64), math.inf), math.inf)
 
     def block_upper_bounds(self, q_scaled: torch.Tensor, query_pos: int | None = None) -> torch.Tensor:
@@ -1283,6 +1348,7 @@ class ClusteredCertifiedArchiveV3:
         sparse_backend: str = "ref",
     ) -> torch.Tensor:
         out_dtype = q_scaled.dtype
+        self.last_out_dtype = out_dtype
         q_pos = max(0, self.total_tokens - 1) if query_pos is None else int(query_pos)
         self.last_query_pos = q_pos
         # B4 + R2-7 exact causal-token denominator (excludes synthetic unprunable null anchor slot)
@@ -1299,12 +1365,27 @@ class ClusteredCertifiedArchiveV3:
             else:
                 self._last_q_norm_dirty = True
             base_k64, base_v64, base_b64 = self._base_kv_and_bias_fp64(q_pos)
+            # R5 P1.2 + R6 P1.1 + R7 P0.2/P1.3 + R8 P1.2: Zero-sync finiteness + exact |q|, |k|, |v| <= 2^20 domain!
+            q_bad_h = (~torch.isfinite(q64)).any(dim=-1) | (q64.abs() > MAX_CERTIFIED_Q_ABS).any(dim=-1)
+            kv_fin_t = (
+                torch.isfinite(self._v_max_t)
+                & torch.isfinite(self._k_max_t)
+                & self._v_dom_ok_t
+                & self._k_dom_ok_t
+                & torch.isfinite(base_v64).all()
+                & (base_v64.abs() <= MAX_CERTIFIED_V_ABS).all()
+                & torch.isfinite(base_k64).all()
+                & (base_k64.abs() <= MAX_CERTIFIED_K_ABS).all()
+            )
+            def _poison_q_oob(y_res: torch.Tensor) -> torch.Tensor:
+                return torch.where(q_bad_h.unsqueeze(-1), torch.full_like(y_res, float("nan")), y_res)
+
             if self.n_clusters == 0 or self.k_clus is None or self.v_clus is None or self.clus_mask is None or self.clus_counts is None or self.pos_clus is None:
                 self.last_pruned_tokens = 0
                 self.last_pruned_clusters = 0
                 self.last_total_clusters = 0
-                self.last_cert_ok = True
-                self.last_cert_ok_t = self._true_t
+                self.last_cert_ok_t = kv_fin_t & (~q_bad_h.any())
+                self.last_cert_ok = bool(self.last_cert_ok_t.item()) if sync_telemetry else True
                 self.last_pruned_tokens_t = self._zero_f64_t
                 self.last_pruned_clusters_t = self._zero_i64_t
                 self.last_kept_cluster_mask = None
@@ -1314,7 +1395,7 @@ class ClusteredCertifiedArchiveV3:
                 self.last_sparse_backend_used = "python_ref_fp64"
                 self.last_sparse_logit_accum_dtype = "float64"
                 sc = (q64.unsqueeze(1) @ base_k64.transpose(-1, -2)).squeeze(1) + base_b64
-                return (F.softmax(sc, dim=-1).unsqueeze(1) @ base_v64).squeeze(1).to(out_dtype)
+                return _poison_q_oob((F.softmax(sc, dim=-1).unsqueeze(1) @ base_v64).squeeze(1).to(out_dtype))
 
             kc, vc, pc, mk, cnt = self.k_clus, self.v_clus, self.pos_clus, self.clus_mask, self.clus_counts
             C, M = kc.shape[1], kc.shape[2]
@@ -1336,13 +1417,13 @@ class ClusteredCertifiedArchiveV3:
                     self.last_ub = None
                     self.last_m_lb = None
                     self.last_m_lb_cluster_mask = None
-                    self.last_cert_ok_t = self._true_t
+                    self.last_cert_ok_t = kv_fin_t & (~q_bad_h.any())
                     self.last_pruned_tokens_t = self._zero_f64_t
                     self.last_pruned_clusters_t = self._zero_i64_t
                     self.last_sparse_backend_used = "python_ref_fp64"
                     self.last_sparse_logit_accum_dtype = "float64"
                     if sync_telemetry:
-                        self.last_cert_ok = True
+                        self.last_cert_ok = bool(self.last_cert_ok_t.item())
                         self.last_pruned_tokens = 0
                         self.last_pruned_clusters = 0
                         self.last_total_clusters = int(completed.sum().item())
@@ -1363,7 +1444,7 @@ class ClusteredCertifiedArchiveV3:
                             ka, va, ba = base_k64[h], base_v64[h], base_b64[h]
                         sc_h = (q64[h : h + 1] @ ka.transpose(-1, -2)).squeeze(0) + ba
                         out_heads.append((F.softmax(sc_h, dim=-1).unsqueeze(0) @ va).squeeze(0))
-                    return torch.stack(out_heads, dim=0).to(out_dtype)
+                    return _poison_q_oob(torch.stack(out_heads, dim=0).to(out_dtype))
                 partial_active = nonempty & (self.pos_min <= float(q_pos)) & (self.pos_max > float(q_pos))
                 part_tok_mask = causal_mk & partial_active.unsqueeze(-1)  # (H, C, M)
                 part_any = bool(part_tok_mask.any().item())
@@ -1393,22 +1474,22 @@ class ClusteredCertifiedArchiveV3:
                 self.last_ub = None
                 self.last_m_lb = None
                 self.last_m_lb_cluster_mask = None
-                self.last_cert_ok_t = self._true_t
+                self.last_cert_ok_t = kv_fin_t & (~q_bad_h.any())
                 self.last_pruned_tokens_t = self._zero_f64_t
                 self.last_pruned_clusters_t = self._zero_i64_t
                 self.last_sparse_backend_used = "python_ref_fp64"
                 self.last_sparse_logit_accum_dtype = "float64"
                 if sync_telemetry:
-                    self.last_cert_ok = True
+                    self.last_cert_ok = bool(self.last_cert_ok_t.item())
                     self.last_pruned_tokens = 0
                     self.last_pruned_clusters = 0
                     self.last_total_clusters = int(completed.sum().item())
-                return _indep_exact_attn_fp64(q64, base_k64, base_v64, base_b64, kc, vc, eff_clus_mk, clus_b64).to(out_dtype)
+                return _poison_q_oob(_indep_exact_attn_fp64(q64, base_k64, base_v64, base_b64, kc, vc, eff_clus_mk, clus_b64).to(out_dtype))
 
             ub = self.block_upper_bounds(q64, query_pos=q_pos)
             self.last_ub = ub
             ub_bad = (completed & (~torch.isfinite(ub))).any(dim=-1)
-            q_bad = (~torch.isfinite(q64)).any(dim=-1)
+            q_bad = q_bad_h
             safe_ub = torch.where(completed & (~ub_bad.unsqueeze(-1)), ub, torch.full_like(ub, float("-inf")))
             ub_sorted, order = safe_ub.sort(dim=-1, descending=True, stable=True)
             cnt_sorted = cnt.gather(1, order)
@@ -1470,7 +1551,7 @@ class ClusteredCertifiedArchiveV3:
             log_suf = torch.where(any_nan_s | any_inf_s, pos_inf_c, log_suf)
 
             can_drop_sorted = (idx_c.unsqueeze(0) >= k_min) & comp_sorted & (log_suf <= log_delta_lo)
-            head_bad = ub_bad | q_bad | (~torch.isfinite(m_lb.squeeze(-1)))
+            head_bad = ub_bad | q_bad | (~torch.isfinite(m_lb.squeeze(-1))) | (~kv_fin_t)
             can_drop_sorted = can_drop_sorted & (~head_bad.unsqueeze(-1))
             keep_sorted = comp_sorted & (~can_drop_sorted)
             kept_mask = torch.zeros(self.H, C, dtype=torch.bool, device=self.device)
@@ -1498,11 +1579,12 @@ class ClusteredCertifiedArchiveV3:
                         ("fused_sparse_gather_attn", "sparse_gather_clustered_attn"),
                     )
                 if sg_fn is not None:
-                    bias_dtype = torch.float64 if out_dtype == torch.float64 else torch.float32
-                    # P0.3: Never down-cast higher-precision archive KV (e.g. FP32 archive with BF16 query)
-                    sg_dtype = torch.float32 if (self.work_dtype == torch.float32 or out_dtype == torch.float32) else out_dtype
+                    # P0.3 + P1.1: Promote losslessly to higher of (work_dtype, out_dtype) and attest EXACT requested accum dtype!
+                    sg_dtype = torch.promote_types(self.work_dtype, out_dtype)
+                    req_accum = "float64" if sg_dtype == torch.float64 else "float32"
+                    bias_dtype = torch.float64 if req_accum == "float64" else torch.float32
                     self.last_sparse_backend_used = "triton_fused_override" if is_override else "triton_fused_sparse_gather"
-                    self.last_sparse_logit_accum_dtype = "float64" if out_dtype == torch.float64 else "float32"
+                    self.last_sparse_logit_accum_dtype = req_accum
                     # P1.5: Reuse pre-cast contiguous cluster KV (zero per-step O(T) recast!)
                     kc_w = self.k_clus_work if (self.k_clus_work is not None and self.k_clus_work.dtype == sg_dtype) else kc.to(sg_dtype).contiguous()
                     vc_w = self.v_clus_work if (self.v_clus_work is not None and self.v_clus_work.dtype == sg_dtype) else vc.to(sg_dtype).contiguous()
@@ -1516,9 +1598,9 @@ class ClusteredCertifiedArchiveV3:
                         v_base=base_v64.to(sg_dtype).contiguous(),
                         base_bias=base_b64.to(bias_dtype).contiguous(),
                         clus_bias=clus_b64.to(bias_dtype).contiguous(),
-                        logit_accum_dtype="float32",
+                        logit_accum_dtype=req_accum,
                     )
-                    return y_sg if y_sg.dtype == out_dtype else y_sg.to(out_dtype)
+                    return _poison_q_oob(y_sg if y_sg.dtype == out_dtype else y_sg.to(out_dtype))
                 require(
                     sparse_backend != "triton",
                     "sparse_backend='triton' requested, but fused_sparse_gather_attn kernel is unavailable (no silent fallback)",
@@ -1534,7 +1616,7 @@ class ClusteredCertifiedArchiveV3:
             probs = F.softmax(torch.cat((sc_b, sc_c), dim=-1), dim=-1)
             nb = base_k64.shape[1]
             y64 = (probs[:, :nb].unsqueeze(1) @ base_v64).squeeze(1) + (probs[:, nb:].unsqueeze(1) @ vc.reshape(self.H, C * M, self.dv)).squeeze(1)
-            return y64.to(out_dtype)
+            return _poison_q_oob(y64.to(out_dtype))
 
     def verify_query_certificate(
         self,
@@ -1550,8 +1632,11 @@ class ClusteredCertifiedArchiveV3:
             base_k64, base_v64, base_b64 = self._base_kv_and_bias_fp64(q_pos)
             if not (
                 bool(torch.isfinite(q64).all().item())
+                and bool((q64.abs() <= MAX_CERTIFIED_Q_ABS).all().item())
                 and bool(torch.isfinite(base_k64).all().item())
+                and bool((base_k64.abs() <= MAX_CERTIFIED_K_ABS).all().item())
                 and bool(torch.isfinite(base_v64).all().item())
+                and bool((base_v64.abs() <= MAX_CERTIFIED_V_ABS).all().item())
                 and bool(torch.isfinite(y_sparse).all().item())
             ):
                 return False, float("inf")
@@ -1562,7 +1647,12 @@ class ClusteredCertifiedArchiveV3:
                 C, M = kc.shape[1], kc.shape[2]
                 if tuple(self.last_kept_cluster_mask.shape) != (self.H, C):
                     return False, float("inf")
-                if bool((mk.unsqueeze(-1) & (~torch.isfinite(kc))).any().item()) or bool((mk.unsqueeze(-1) & (~torch.isfinite(vc))).any().item()):
+                if (
+                    bool((mk.unsqueeze(-1) & (~torch.isfinite(kc))).any().item())
+                    or bool((mk.unsqueeze(-1) & (kc.abs() > MAX_CERTIFIED_K_ABS)).any().item())
+                    or bool((mk.unsqueeze(-1) & (~torch.isfinite(vc))).any().item())
+                    or bool((mk.unsqueeze(-1) & (vc.abs() > MAX_CERTIFIED_V_ABS)).any().item())
+                ):
                     return False, float("inf")
                 cnt_indep = mk.to(torch.float64).sum(dim=-1)
                 if not bool((cnt == cnt_indep).all().item()):
@@ -1661,15 +1751,17 @@ class ClusteredCertifiedArchiveV3:
             sdv = math.nextafter(math.sqrt(float(self.dv)), math.inf)
             acc = (32.0 * float(self.dk + self.dv) * EPS64 + 16.0 * gam_n * sdv) * v_max_indep + sdv * TINY64
             cst = (0.5 * float(f_out.eps) * sdv * v_max_indep + sdv * float(f_out.tiny)) if y_sparse.dtype != torch.float64 else 0.0
-            # P0.1: Include rigorous FP32 dot+ALiBi logit rounding slack whenever FP32 logit accumulation ran!
-            fp32_slack = 0.0
-            if self.last_sparse_logit_accum_dtype == "float32":
-                q_max_indep = float(safe_l2_norm_upper(q64, dim=-1).max().item())
-                fp32_slack = _fp32_logit_slack_upper(q_max_indep, k_max_indep, b_max_indep, self.dk, self.dv, n_tok, v_max_indep)
-                if not math.isfinite(fp32_slack):
-                    return False, float("inf")
-            bnd = math.nextafter(math.nextafter((2.0 * v_max_indep * delta + acc + cst + fp32_slack) * (1.0 + 16.0 * EPS64), math.inf), math.inf)
-            err = float((y_sparse.to(torch.float64) - y_exact).pow(2).sum(dim=-1).sqrt().max().item())
+            # R5 P0.2: Include universal Higham dot+ALiBi logit rounding slack for ALL accum dtypes (FP64/FP32/BF16)!
+            q_max_indep = float(safe_l2_norm_upper(q64, dim=-1).max().item())
+            eff_v_accum = self.last_sparse_logit_accum_dtype
+            if eff_v_accum == "unknown":
+                eff_v_accum = "float64" if y_sparse.dtype == torch.float64 else "float32"
+            logit_slack = _logit_rounding_slack_upper(eff_v_accum, q_max_indep, k_max_indep, b_max_indep, self.dk, self.dv, n_tok, v_max_indep)
+            if not math.isfinite(logit_slack):
+                return False, float("inf")
+            bnd = math.nextafter(math.nextafter((2.0 * v_max_indep * delta + acc + cst + logit_slack) * (1.0 + 16.0 * EPS64), math.inf), math.inf)
+            # R6 P0.2: Underflow/overflow-safe scaled L2 norm (prevents 1e-200^2 -> 0.0 underflow false PASS!)
+            err = float(safe_l2_norm_upper(y_sparse.to(torch.float64) - y_exact, dim=-1).max().item())
             if not (math.isfinite(err) and math.isfinite(bnd) and bnd >= 0.0):
                 return False, float("inf")
             ratio = (err / bnd) if bnd > 0.0 else (0.0 if err == 0.0 else float("inf"))
@@ -1789,6 +1881,7 @@ class MultiHeadHybridAttentionV3(nn.Module):
         self.k_null = nn.Parameter(torch.randn(n_heads, head_dim) * 0.02)
         self.v_null = nn.Parameter(torch.zeros(n_heads, head_dim))
         self.o_proj = nn.Linear(n_heads * head_dim, d_model, bias=False)
+        self.last_prefill_q_tail: torch.Tensor | None = None
 
     def temp_scale(self, dtype: torch.dtype) -> torch.Tensor:
         return (self.log_temp.clamp(-2.0, 3.5).exp() * (self.head_dim ** -0.5)).to(dtype)
@@ -1860,7 +1953,7 @@ class MultiHeadHybridAttentionV3(nn.Module):
                         )
                     del b_tile
                 attn = torch.cat(chunks, dim=2).to(x.dtype)
-        elif x.dtype == torch.float64 or compute_entropy or return_attn_probs:
+        elif x.dtype == torch.float64 or compute_entropy or return_attn_probs or (self.training and T <= 512):
             with torch.amp.autocast(device_type=x.device.type, enabled=False):
                 sc = q.to(work_dtype) @ k_all.to(work_dtype).transpose(-1, -2)
                 bias = self._build_alibi_additive_mask(T, x.device, work_dtype)
@@ -1882,7 +1975,12 @@ class MultiHeadHybridAttentionV3(nn.Module):
                 ).to(x.dtype)
 
         out = self.o_proj(attn.transpose(1, 2).reshape(B, T, self.n_heads * self.head_dim))
-        kv_pack = (k_all, v_all, k_raw[:, -1, :].detach().clone()) if return_kv else None
+        if return_kv:
+            # P1.2: Cache exact full-context post-conv/post-HD tail queries for WD-CSD calibration (0% deviation!)
+            self.last_prefill_q_tail = q[0, :, -min(64, T) :, :].detach().clone()
+            kv_pack = (k_all, v_all, k_raw[:, -1, :].detach().clone())
+        else:
+            kv_pack = None
         return out, ent_loss, kv_pack, probs_out
 
 
@@ -2065,6 +2163,7 @@ class FCStaticDeepV3Stream:
         self.last_step_pruned_t: torch.Tensor = self._zero_f64_t
         self.last_sparse_backend_used: str = "unqueried"
         self.last_sparse_logit_accum_dtype: str = "unknown"
+        self.last_prefill_q_tail: torch.Tensor | None = None
 
     def clone(self, certified_delta: float | None = None) -> "FCStaticDeepV3Stream":
         dup = FCStaticDeepV3Stream(
@@ -2077,6 +2176,7 @@ class FCStaticDeepV3Stream:
         dup.hd_states = [s.clone() for s in self.hd_states]
         dup.k_prev_raw = self.k_prev_raw.clone()
         dup.archive = self.archive.clone()
+        dup.last_prefill_q_tail = None if self.last_prefill_q_tail is None else self.last_prefill_q_tail.clone()
         dup.t = self.t
         return dup
 
@@ -2097,6 +2197,7 @@ class FCStaticDeepV3Stream:
             if need_kv and kv_i is not None:
                 k_all, v_all, k_raw_last = kv_i
                 self.k_prev_raw.copy_(k_raw_last[0])
+                self.last_prefill_q_tail = None if blk.attn is None or blk.attn.last_prefill_q_tail is None else blk.attn.last_prefill_q_tail.clone()
                 self.archive.build_prefill_clusters(
                     k_all[0, :, 1:, :], v_all[0, :, 1:, :], chronological=self.chronological_blocks
                 )
@@ -2401,10 +2502,52 @@ def count_params(model: nn.Module) -> int:
     return sum(p.numel() for p in model.parameters() if p.requires_grad)
 
 
-def charged_train_flops_per_seq_v3(arm: str, t: int = 256, executed: bool = False) -> int:
-    """Exact train FLOPs/seq (fwd+bwd). Executed FC arms charge full fused HD GEMM FLOPs (3,590,324,224/batch16)."""
-    if not executed or arm in ("llama", "qwen4_mini"):
-        return 6 * charged_train_macs_per_seq_v3(arm, t, executed=executed)
+def expected_profiled_mm_flops_per_seq_v3(arm: str, t: int = 256) -> int:
+    """Exact dimension-derived fwd+bwd aten.mm FLOPs/seq for step-0 FlopCounterMode cross-checks (R8 P0.2/P1.1)."""
+    if arm == "llama":
+        return 6 * t * (5 * (4 * 128 * 128 + 3 * 128 * 296) + 128 * 256)
+    if arm == "qwen4_mini":
+        # Non-conv linear projections + QSA + MoE + HC + lm_head (excludes 3*256*4 = 3,072 conv1d MACs/tok)
+        mm_tok = (
+            3 * (128 * 528)
+            + 128 * 592
+            + 9 * 2 * 512 * 16 + 8 * 512 * 4
+            + 4 * 128 * (8 + 1 + 3 * 3 * 32)
+            + 128 * 256
+        )
+        return 6 * t * mm_tok
+    if arm in ("fc_v3_nope_warm", "fc_v3_alibi_only", "fc_v3_conv2k_only", "fc_static_deep_v3"):
+        use_k_conv2 = arm in ("fc_v3_conv2k_only", "fc_static_deep_v3")
+        D, V, n_layers = 128, 256, 4
+        hd_h, hd_d, att_h, att_d = 4, 16, 4, 32
+        sd = hd_h * hd_d
+        hd_mm_tok = D * (3 * sd + 2 * hd_h) + sd * D
+        attn_mm_tok = 4 * D * (att_h * att_d)
+        mlp_last = 450 if use_k_conv2 else 451
+        mlp_tok = (3 * 3 * D * 451) + (3 * D * mlp_last)
+        return 6 * t * (n_layers * hd_mm_tok + attn_mm_tok + mlp_tok + D * V)
+    raise ValueError(f"Unknown Stage-3 arm: {arm}")
+
+
+def expected_llama_profiled_sdpa_flops_per_seq(t: int = 256) -> tuple[int, int]:
+    """Exact dimension-derived FlopCounterMode (sdpa_fwd, sdpa_bwd) FLOPs/seq for 5L Llama FlashAttention."""
+    sdpa_fwd = 2 * 5 * 2 * 128 * t * t
+    sdpa_bwd = 5 * 5 * 2 * 128 * t * t
+    return sdpa_fwd, sdpa_bwd
+
+
+def charged_train_flops_per_seq_v3(
+    arm: str,
+    t: int = 256,
+    executed: bool = False,
+    llama_sdpa_backend: str = "flash",
+) -> int:
+    """Exact train FLOPs/seq (fwd+bwd): backend-exact Llama SDPA, Qwen GDN bwd asymmetry, & fused HD GEMM FLOPs."""
+    if arm in ("llama", "qwen4_mini"):
+        b3 = _load_stage2_baselines()
+        return int(b3.charged_train_flops_per_seq_baseline(arm, t, executed=executed, llama_sdpa_backend=llama_sdpa_backend))
+    if not executed:
+        return 6 * charged_train_macs_per_seq_v3(arm, t, executed=False)
     if arm in ("fc_v3_nope_warm", "fc_v3_alibi_only", "fc_v3_conv2k_only", "fc_static_deep_v3"):
         use_k_conv2 = arm in ("fc_v3_conv2k_only", "fc_static_deep_v3")
         D, V, n_layers, conv_k = 128, 256, 4, 4
@@ -2427,11 +2570,16 @@ def charged_train_flops_per_seq_v3(arm: str, t: int = 256, executed: bool = Fals
     raise ValueError(f"Unknown Stage-3 arm: {arm}")
 
 
-def charged_train_macs_per_seq_v3(arm: str, t: int = 256, executed: bool = False) -> int:
+def charged_train_macs_per_seq_v3(
+    arm: str,
+    t: int = 256,
+    executed: bool = False,
+    llama_sdpa_backend: str = "flash",
+) -> int:
     """Exact dual algorithmic (executed=False) & fused-GEMM executed (executed=True) MACs/seq."""
     if arm in ("llama", "qwen4_mini"):
         b3 = _load_stage2_baselines()
-        return int(b3.charged_train_macs_per_seq_baseline(arm, t, executed=executed))
+        return int(b3.charged_train_macs_per_seq_baseline(arm, t, executed=executed, llama_sdpa_backend=llama_sdpa_backend))
     if arm in ("fc_v3_nope_warm", "fc_v3_alibi_only", "fc_v3_conv2k_only", "fc_static_deep_v3"):
         if executed:
             return (charged_train_flops_per_seq_v3(arm, t, executed=True) + 3) // 6

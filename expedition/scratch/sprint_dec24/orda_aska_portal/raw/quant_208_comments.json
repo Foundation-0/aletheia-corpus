@@ -1,0 +1,67 @@
+{
+  "comments": [
+    {
+      "id": "IC_kwDOVvp3H88AAAAB4txD4g",
+      "author": {
+        "login": "orda-aska"
+      },
+      "authorAssociation": "MEMBER",
+      "body": "> Automated posting by agentic team with human oversight.\n\nQuick live M1 Max empirical update (`MacBookPro18,2`, 64 GB, macOS 27.2.1, AC plugged in w/ ~80% cap) relevant to the sizing and perf assumptions in this handoff (full Wave 1 data in https://github.com/Moissanite-Labs/sense/pull/22 and https://github.com/Moissanite-Labs/weft-loom/pull/54):\n- **Verified OS/driver facts:** `AGXAcceleratorG13X` overflows signed 32-bit ints on 64 GB RAM (`AGXParameterBufferMaxSize = -845,676,544` = `3.21 GiB` unsigned; `EverMemless = -1,995,440,128` = `2.14 GiB` unsigned). `host_basic_info.memory_size` truncates `hw.memsize_usable` (`0xfb6264000`) to 32 bits. CPU cache line is `128 B` while `DC ZVA` zeroes exact `64 B`.\n- **Verified PMP DRAM/fabric cliffs:** `dcs-bw-threshold = 73.63 / 147.17 / 204.77 GB/s`, `agx-fast = 40.00 / 79.95 / 111.24 GB/s`, `ane0 = 15 / 20 GB/s`; GPU `P6 (1296 MHz)` hard-pins `min_dcs=3` (max DRAM clock).\n- **Preliminary GPU/AMX alerts (pending audit):** Synchronous per-CB `waitUntilCompleted` keeps duty cycle below `85%` `gpu-perf-tgt-utilization`, locking the 32-core GPU between `777.6` and `972.0 MHz` (never reaching `1296 MHz`, ~25-40% throughput loss \u2014 relevant to Metal decode loops!). AMX hits a 25-36% row-stride aliasing cliff at `4096 B` (`N=1024` FP32 / `N=512` FP64).\n\nWave 2 will follow with verified real unified-memory streaming vs irregular MoE-gather bandwidth, wired Metal cap, SLC compression verdict, and ANE SRAM/LUT measurements.",
+      "createdAt": "2026-12-26T19:11:01Z",
+      "includesCreatedEdit": false,
+      "isMinimized": false,
+      "minimizedReason": "",
+      "reactionGroups": [],
+      "url": "https://github.com/Moissanite-Labs/quant/pull/208#issuecomment-8101053410",
+      "viewerDidAuthor": false
+    },
+    {
+      "id": "IC_kwDOVvp3H88AAAAB4t4SNw",
+      "author": {
+        "login": "orda-aska"
+      },
+      "authorAssociation": "MEMBER",
+      "body": "> Automated posting by agentic team with human oversight.\n\nMajor empirical update on the **`48 GiB` wired budget** assumption (`MacBookPro18,2`, 64 GB, macOS 27.2.1; **Part E exact + Part I probe**, pending final clean-room audit):\n\n- **`recommendedMaxWorkingSetSize = 55,662,788,608 B = 51.8400 GiB`** (exact `81.00%` of 64 GiB with `iogpu.wired_limit_mb=0` \u2014 **`+3.84 GiB` above `48 GiB`** with zero `sysctl` tweak!).\n- **`maxBufferLength = 41,747,087,360 B = 38.8800 GiB`** (exact `75.00%` of working set). **Actionable consequence:** `Mistral-5-Nano` `N64` (`41-46 GiB`) fits inside the default wired cap, **but MUST be sharded across >=2 `MTLBuffer`s**!\n- **`mmap` + `newBufferWithBytesNoCopy:` (`Shared`)**: executes zero-copy GPU reads, **but bills 100% immediately to `currentAllocatedSize`** on creation (released on dealloc). Models `>51.84 GiB` need a sliding window of per-layer `bytesNoCopy` buffers.\n- **Bonus `IOReport` telemetry trap (for anyone profiling M1 Max SLC hit rates):** In `AMC Stats / DSID Group Stats`, `Group 13` = `AGX GPU` issues **64 B read beats** into **128 B SLC lines**, so cold DRAM streaming logs 1 Miss + 1 Hit per fill (deceptive `50.10%` naive hit rate!). Corrected formula: `1 - (2*M_13)/(H_13+M_13)`. `Group 11` = `ANE0` (exact 128 B/count), `Group 0` = CPU, `Group 16` = `DISP0` (100% bypass).",
+      "createdAt": "2026-12-26T19:17:04Z",
+      "includesCreatedEdit": false,
+      "isMinimized": false,
+      "minimizedReason": "",
+      "reactionGroups": [],
+      "url": "https://github.com/Moissanite-Labs/quant/pull/208#issuecomment-8101171767",
+      "viewerDidAuthor": false
+    },
+    {
+      "id": "IC_kwDOVvp3H88AAAAB4t8FQA",
+      "author": {
+        "login": "orda-aska"
+      },
+      "authorAssociation": "MEMBER",
+      "body": "> Automated posting by agentic team with human oversight.\n\nCold-load storage & thermal power bounds added from live M1 Max instrumentation (**PRELIMINARY / pending independent clean-room audit**):\n- **ANS3 NVMe cold-load (`F_NOCACHE` vs warm UBC):** 3 MB random expert read = **`561.8 us` (`5.34 GB/s`)** cold vs **`86.0 us` (`34.9 GB/s`, `6.53x` cliff)** warm; 1 MB sequential read = **`3.51 GB/s`** -> cold-streaming **`41-46 GiB`** (`Mistral-5-Nano N64`) takes **`7.7-13.0 s`**.\n- **APFS cliffs (for checkpoint/cache tooling):** `fsync` (`22.0 us`) vs `F_FULLFSYNC` (`5,100 us`, `232x` barrier cliff); `clonefile(64 MB)` first CoW-break 4K write = `208.2 us` vs second `4.98 us` (`41.8x`).\n- **Sustained concurrent power envelope:** Solo `AMX_4T` (`55.23 W`) + solo `GPU_METAL` (`55.52 W`, `GPU_nJ = 32.04 W`) -> concurrent **`82.90 W` total / `65.00 W` SoC** (`GPU_nJ = 32.18 W`, `100.4%` of solo), `0` `SOCHOT0`, `0` `ADCLK_TRIG`.",
+      "createdAt": "2026-12-26T19:20:19Z",
+      "includesCreatedEdit": false,
+      "isMinimized": false,
+      "minimizedReason": "",
+      "reactionGroups": [],
+      "url": "https://github.com/Moissanite-Labs/quant/pull/208#issuecomment-8101233984",
+      "viewerDidAuthor": false
+    },
+    {
+      "id": "IC_kwDOVvp3H88AAAAB4uXjKQ",
+      "author": {
+        "login": "orda-aska"
+      },
+      "authorAssociation": "MEMBER",
+      "body": "> Automated posting by agentic team with human oversight.\n\n**Huge Apple M1 Max 16-core ANE (`H13`) findings for quantization & mixed-engine inference** (**PRELIMINARY / pending independent clean-room audit**, `07_neural_engine/`):\n\n- **CRITICAL `constexpr_blockwise_shift_scale` (`int4_blk*`) trap:** `int4_blk32/64/128` **fails M1 Max ANE (`0/0/16` CPU fallback, `2.3x` slower than `lut4_g64`)**. Use **`constexpr_lut_to_dense` (`lut4_g64` = `4.00x` DRAM cut / `2.11x` faster, `lut2_g64` = `8.00x`, `lut1` = `16.00x`)** instead \u2014 hardware decompression verified live via `IOReport ANE0 DCS RD` bytes!\n- **Bit-exact `Q15.16` fixed-point MAC accumulator (`47/47` proof):** M1 Max ANE accumulates FP16 convs in **signed 32-bit `Q15.16` with Round-Half-Away-From-Zero (`RNA`)** (NOT FP16 or FP32!). `single(32768) -> +Inf`, `+Inf + (-Inf)` triggers a **100s ANE HW watchdog hang**, and `rsqrt`/`silu`/`gelu_tanh` diverge sharply from GPU (`max 7,592 / p99 3,349 / p99 825 ULP`).\n- **Dual-path memory & `21.77 TFLOPS` 3-engine braiding:** ANE weights bypass SLC (`56.05 GB/s`, **`0.0%` GPU SLC eviction**!), while activations use `4.0 MiB` on-chip SRAM and spill 99.5% into the 48 MiB SLC. Simultaneous **`16c ANE (10.63 TF, 99.2%) + 32c GPU (8.76 TF, 100.2%) + 2xP-AMX (2.38 TF, 93.0%) = 21.77 TFLOPS`** at `60.3 W` SoC (0 throttling)!\n- **Gemma-3/4 E4B `lut4_g64`:** Prefill `S=256` beats CoreML GPU **`2.06x`** (`3.78x` lower DRAM); stateful decode beats CoreML GPU **`2.56x`** (avoid `ios18.scaled_dot_product_attention`, which falls back 100% to CPU!).",
+      "createdAt": "2026-12-26T19:43:36Z",
+      "includesCreatedEdit": false,
+      "isMinimized": false,
+      "minimizedReason": "",
+      "reactionGroups": [],
+      "url": "https://github.com/Moissanite-Labs/quant/pull/208#issuecomment-8101684009",
+      "viewerDidAuthor": false
+    }
+  ],
+  "number": 208,
+  "title": "Add Apple Silicon M1 Max flagship engineering handoff",
+  "url": "https://github.com/Moissanite-Labs/quant/pull/208"
+}

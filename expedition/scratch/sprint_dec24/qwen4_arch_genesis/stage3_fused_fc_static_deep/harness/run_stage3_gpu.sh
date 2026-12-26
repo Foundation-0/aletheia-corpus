@@ -15,7 +15,8 @@ export FLA_TILELANG=0
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PY="$HOME/.venvs/aletheia-gpu/bin/python3"
 GUARD="$HOME/Projects/expedition/scripts/host_resource_guard.py"
-OUT_JSON="${1:-$SCRIPT_DIR/stage3_gpu_results.json}"
+OUT_DIR_DEFAULT="${STAGE3_OUT_DIR:-$SCRIPT_DIR}"
+OUT_JSON="${1:-$OUT_DIR_DEFAULT/stage3_gpu_results.json}"
 EXPECTED_SEEDS="370,371"
 PASS_REPORT="${STAGE3_PASS_REPORT:-}"
 
@@ -42,12 +43,15 @@ fi
 GATE_ARGS=(--sums "$SCRIPT_DIR/SHA256SUMS" --prereg "$SCRIPT_DIR/FC_NET_V3_PREREG.md" --pass-report "${PASS_REPORT}" --require-g4 --max-seconds 5.0)
 CUDA_VISIBLE_DEVICES="" "$PY" -I -B "$SCRIPT_DIR/pre_audit_cpu_gate.py" "${GATE_ARGS[@]}"
 
-# Verify output path writability BEFORE acquiring GPU!
+# Verify output path writability BEFORE acquiring GPU (supports $1 or STAGE3_OUT_DIR for RO snapshots)!
 OUT_DIR="$(dirname "${OUT_JSON}")"
-mkdir -p "${OUT_DIR}"
+if ! mkdir -p "${OUT_DIR}" 2>/dev/null; then
+  echo "ERROR: Cannot create output directory: ${OUT_DIR} (pass writable \$1 or set STAGE3_OUT_DIR)" >&2
+  exit 1
+fi
 PROBE_FILE="${OUT_JSON}.sh_write_probe.$$"
 if ! : > "${PROBE_FILE}" 2>/dev/null; then
-  echo "ERROR: Output path not writable: ${OUT_JSON}" >&2
+  echo "ERROR: Output path not writable: ${OUT_JSON} (pass writable \$1 or set STAGE3_OUT_DIR)" >&2
   exit 1
 fi
 rm -f "${PROBE_FILE}"

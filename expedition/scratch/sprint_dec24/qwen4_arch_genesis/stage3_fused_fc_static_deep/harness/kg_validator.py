@@ -79,6 +79,7 @@ class Stage3Protocol:
     slot_seconds: float = 140.0
     seq_len: int = 256
     batch_size: int = 16
+    same_data_examples: int = 2048
     attn_heads: int = 4
     n_attn_layers_primary: int = 1
     n_clusters_max: int = 128
@@ -238,15 +239,31 @@ def evaluate_kill_gates_v3(
             and (float(qw_e["lm_nats_1024"]) - float(prim_e["lm_nats_1024"]) >= m)
         )
 
-    # --- KG-V3-1: Complete evals + R2-8a exact stopping/FLOPs across ALL arms + quality win ---
+    # --- KG-V3-1: Complete evals + R2-8a exact stopping/FLOPs across ALL arms + symmetric warmup + profiler parity + quality win ---
     all_work_time_ok = _is_strict_int(target_algorithmic_flops) and target_algorithmic_flops > 0 and exp_batch_size > 0
+    warmups_seen: set[int] = set()
     if all_work_time_ok:
         for a in protocol.arms:
             ad = arms[a]
+            # R7 P1.1: Symmetric untimed warm-up across ALL arms (prevents JIT-in-timed-slot EqT bias!)
+            wu = ad.get("warmup_steps_untimed")
+            if require_cuda_graph:
+                if not (_is_strict_int(wu) and wu >= 2):
+                    all_work_time_ok = False
+                else:
+                    warmups_seen.add(wu)
+            elif wu is not None:
+                if not (_is_strict_int(wu) and wu >= 0):
+                    all_work_time_ok = False
+                else:
+                    warmups_seen.add(wu)
             eqw_ev = ad.get("equal_work_eval")
             eqt_ev = ad.get("equal_time_eval")
+            sd_ev = ad.get("same_data_eval")
             evals_ok = valid_eval_dict(eqw_ev) and valid_eval_dict(eqt_ev)
-            if not evals_ok:
+            sd_present = sd_ev is not None
+            sd_ok = valid_eval_dict(sd_ev) if sd_present else (not require_cuda_graph)
+            if not (evals_ok and sd_ok):
                 all_work_time_ok = False
             eq_t_s = ad.get("eq_time_train_s")
             tr_s = ad.get("train_only_s")
@@ -260,8 +277,54 @@ def evaluate_kill_gates_v3(
             ):
                 all_work_time_ok = False
             alg_f_seq = flops_fn(a, exp_seq_len, False) if flops_fn is not None else (6 * macs_fn(a, exp_seq_len, False))
-            exec_f_seq = flops_fn(a, exp_seq_len, True) if flops_fn is not None else (6 * macs_fn(a, exp_seq_len, True))
-            exp_ex = compute_exact_eq_work_examples(a, exp_seq_len, target_algorithmic_flops, macs_fn, flops_fn=flops_fn)
+            if a == "llama":
+                ll_sdpa = ad.get("llama_sdpa_backend")
+                ll_sdpa_ok = (ll_sdpa == "flash") if require_cuda_graph else (ll_sdpa in ("flash", "math"))
+                if not ll_sdpa_ok:
+                    all_work_time_ok = False
+                eff_ll_sdpa = ll_sdpa if ll_sdpa in ("flash", "math") else "flash"
+                try:
+                    exec_f_seq = flops_fn(a, exp_seq_len, True, eff_ll_sdpa) if flops_fn is not None else (6 * macs_fn(a, exp_seq_len, True))
+                except TypeError:
+                    exec_f_seq = flops_fn(a, exp_seq_len, True) if flops_fn is not None else (6 * macs_fn(a, exp_seq_len, True))
+                exp_ex = max(1, int(round(target_algorithmic_flops / float(exec_f_seq))))
+                # R7 P1.2 + R8 P0.2: Validate EACH FlopCounterMode component (mm, sdpa_fwd, sdpa_bwd) directly
+                # against its exact dimension-derived value (kills (1721334009, 1024, 2560) tampering!)
+                if require_cuda_graph:
+                    exp_ll_mm = 6 * exp_seq_len * (5 * (4 * 128 * 128 + 3 * 128 * 296) + 128 * 256)
+                    exp_ll_sf = 2 * 5 * 2 * 128 * exp_seq_len * exp_seq_len
+                    exp_ll_sb = 5 * 5 * 2 * 128 * exp_seq_len * exp_seq_len
+                    p_mm = ad.get("cuda_step0_profiled_mm_flops_per_seq")
+                    p_sf = ad.get("cuda_step0_profiled_sdpa_fwd_flops_per_seq")
+                    p_sb = ad.get("cuda_step0_profiled_sdpa_bwd_flops_per_seq")
+                    p_tot = ad.get("cuda_step0_profiled_flops_per_seq")
+                    if not (
+                        _is_strict_int(p_mm) and p_mm == exp_ll_mm
+                        and _is_strict_int(p_sf) and p_sf == exp_ll_sf
+                        and _is_strict_int(p_sb) and p_sb == exp_ll_sb
+                        and _is_strict_int(p_tot) and p_tot > 0
+                    ):
+                        all_work_time_ok = False
+                    else:
+                        exp_causal_prof = p_mm + ((p_sf + p_sb) * (exp_seq_len * (exp_seq_len + 1))) // (2 * exp_seq_len * exp_seq_len)
+                        if (
+                            p_tot != exp_causal_prof
+                            or abs(float(exp_ex * p_tot) - float(target_algorithmic_flops)) / float(target_algorithmic_flops) > EQ_WORK_FLOP_TOL
+                        ):
+                            all_work_time_ok = False
+            else:
+                exec_f_seq = flops_fn(a, exp_seq_len, True) if flops_fn is not None else (6 * macs_fn(a, exp_seq_len, True))
+                exp_ex = compute_exact_eq_work_examples(a, exp_seq_len, target_algorithmic_flops, macs_fn, flops_fn=flops_fn)
+                # R8 P1.1: Validate step-0 FlopCounterMode aten.mm component across ALL non-Llama confirmatory arms too!
+                if require_cuda_graph:
+                    p_mm_a = ad.get("cuda_step0_profiled_mm_flops_per_seq")
+                    if a == "qwen4_mini":
+                        exp_mm_a = 6 * exp_seq_len * (3 * 128 * 528 + 128 * 592 + 9 * 2 * 512 * 16 + 8 * 512 * 4 + 4 * 128 * (8 + 1 + 3 * 3 * 32) + 128 * 256)
+                    else:
+                        mlp_last_a = 450 if a in ("fc_v3_conv2k_only", "fc_static_deep_v3") else 451
+                        exp_mm_a = 6 * exp_seq_len * (4 * (128 * (3 * 64 + 8) + 64 * 128) + 4 * 128 * 128 + (3 * 3 * 128 * 451 + 3 * 128 * mlp_last_a) + 128 * 256)
+                    if not (_is_strict_int(p_mm_a) and p_mm_a == exp_mm_a):
+                        all_work_time_ok = False
             rec_ex = ad.get("eq_work_examples_actual")
             rec_f = ad.get("algorithmic_flops_eq_work")
             rec_ef = ad.get("executed_flops_eq_work")
@@ -305,6 +368,17 @@ def evaluate_kill_gates_v3(
                     all_work_time_ok = False
                 if eqt_ex == rec_ex and evals_ok and (not eval_dicts_equal(eqw_ev, eqt_ev)):
                     all_work_time_ok = False
+                # R6 P1.2: Identical-checkpoint consistency for same_data_eval when EqT or EqW == same_data_examples!
+                if seen_rec >= protocol.same_data_examples and require_cuda_graph and (not sd_present):
+                    all_work_time_ok = False
+                if eqt_ex == protocol.same_data_examples and (not (sd_present and sd_ok and evals_ok and eval_dicts_equal(sd_ev, eqt_ev))):
+                    all_work_time_ok = False
+                if rec_ex == protocol.same_data_examples and (not (sd_present and sd_ok and evals_ok and eval_dicts_equal(sd_ev, eqw_ev))):
+                    all_work_time_ok = False
+        if require_cuda_graph and len(warmups_seen) != 1:
+            all_work_time_ok = False
+        elif len(warmups_seen) > 1:
+            all_work_time_ok = False
 
     p_arm = protocol.primary_arm
     gates: dict[str, bool] = {}
@@ -372,9 +446,11 @@ def evaluate_kill_gates_v3(
             arm_vram_valid = False
         mon_be = ad.get("physical_vram_monitor_backend")
         mon_n = ad.get("physical_vram_monitor_samples")
-        # P1.3: GPU runs MUST strictly use out-of-band nvml_v2 (rejecting nvml_v1 & cuda_mem_get_info!)
+        # P1.3 + R8 P1.3: GPU runs MUST strictly use continuous 50 Hz out-of-band nvml_v2
+        # (>= 85% of 50 Hz * train_only_s, rejecting 140 samples in 140s!)
         valid_backends = ("nvml_v2",) if require_cuda_graph else ("nvml_v2", "cpu_noop", "injected")
-        min_mon_samples = max(10, int(exp_slot_s)) if require_cuda_graph else 1
+        mon_dur_s = float(ad["train_only_s"]) if _finite_pos(ad.get("train_only_s")) else float(exp_slot_s)
+        min_mon_samples = max(10, int(math.floor(0.85 * 50.0 * max(mon_dur_s, 0.5 * exp_slot_s)))) if require_cuda_graph else 1
         if not (mon_be in valid_backends and _is_strict_int(mon_n) and mon_n >= min_mon_samples):
             all_vram_ok = False
 
@@ -509,17 +585,122 @@ def evaluate_kill_gates_v3(
         tp_reps = b_sp.get("timed_pruned_tokens_per_rep")
         vm_reps = b_sp.get("timed_valid_masks_per_rep")
         d_vm = b_sp.get("diag_valid_masks")
-        # P1.2: Enforce pr_c <= pr_ev <= pr_c * max_cluster_size (kills 1,320,709 pruned tokens from 1 dropped cluster!)
-        max_possible_c_sz = max(1, exp_prefill - protocol.min_keep_clusters)
-        c_sz_ok = _is_strict_int(max_c_sz) and (1 <= max_c_sz <= max_possible_c_sz)
-        pr_tok_clus_ok = (
-            c_sz_ok
-            and _is_strict_int(pr_ev) and _is_strict_int(pr_c)
-            and (pr_c <= pr_ev <= pr_c * max_c_sz)
-            and (pr_ev <= pr_c * max_possible_c_sz)
+        # P1.2 + R4 P0.3 + R5 P0.3 + R6 P0.1: Enforce fixed-archive divisibility (tot_c % decode_steps == 0),
+        # per-head pigeonhole lower bound min_c_from_cap = ceil(N / max_cluster_size),
+        # upper bound max_cluster_size <= N - (min_c_any_head - 1) (<= 3969 for 4096/128!),
+        # mandatory retained-cluster floor (ret_c >= 1,024 whenever max_cluster_size < N!),
+        # AND both dropped and retained token capacity bounds!
+        clustered_ev = exp_prefill * exp_head_queries
+        h_tot = max(1, protocol.n_attn_layers_primary * protocol.attn_heads)
+        tot_c_div_ok = _is_strict_int(tot_c) and exp_steps > 0 and (tot_c % exp_steps == 0)
+        n_clus_step = (tot_c // exp_steps) if tot_c_div_ok else 0
+        c_sz_pos = tot_c_div_ok and _is_strict_int(max_c_sz) and (1 <= max_c_sz <= exp_prefill)
+        min_c_from_cap = ((exp_prefill + max_c_sz - 1) // max_c_sz) if c_sz_pos else 1
+        min_c_any_head = max(1, min_c_from_cap, n_clus_step - (h_tot - 1) * c_max_proto) if c_sz_pos else 1
+        max_possible_c_sz = max(1, exp_prefill - (min_c_any_head - 1))
+        c_sz_ok = (
+            c_sz_pos
+            and (max_c_sz <= max_possible_c_sz)
+            and (h_tot * min_c_from_cap <= n_clus_step <= h_tot * c_max_proto)
         )
+        pr_tok_clus_ok = False
+        if c_sz_ok and _is_strict_int(pr_ev) and _is_strict_int(pr_c) and _is_strict_int(tot_c):
+            ret_c = tot_c - pr_c
+            ret_ev = clustered_ev - pr_ev
+            # Whenever max_c_sz < exp_prefill, EVERY head has >= ceil(N/max_c_sz) >= 2 clusters -> 0 single-cluster heads!
+            if max_c_sz < exp_prefill:
+                max_single_heads = 0
+            else:
+                max_single_heads = min(h_tot, max(0, (h_tot * c_max_proto - n_clus_step) // max(1, c_max_proto - 1)))
+            min_ret_per_step = (h_tot - max_single_heads) * min(c_max_proto, protocol.min_keep_clusters) + max_single_heads
+            min_ret_c = min_ret_per_step * exp_steps
+            # R7 P0.1 aggregate single-cluster retention floor: any head forced to retain only 1 cluster
+            # must be a 1-cluster head retaining ALL exp_prefill * exp_steps tokens!
+            min_keep_eff = min(c_max_proto, protocol.min_keep_clusters)
+            min_single_from_ret = max(0, h_tot * min_keep_eff - (ret_c // exp_steps))
+            min_ret_ev_single = min_single_from_ret * exp_prefill * exp_steps
+            # R7 P0.1 exact per-head retention & pruning capacity verification!
+            ph_list = b_sp.get("per_head_pruning")
+            ph_ok = isinstance(ph_list, list) and len(ph_list) == h_tot
+            if ph_ok:
+                seen_h: set[int] = set()
+                sum_tot_c_h, sum_pr_c_h, sum_pr_ev_h, max_c_sz_h = 0, 0, 0, 0
+                clustered_ev_h = exp_prefill * exp_steps
+                for entry in ph_list:
+                    if not isinstance(entry, dict):
+                        ph_ok = False; break
+                    h_id = entry.get("head")
+                    tc_h = entry.get("total_cluster_evals")
+                    pc_h = entry.get("pruned_cluster_evals")
+                    pe_h = entry.get("pruned_token_evals")
+                    mc_h = entry.get("max_cluster_size")
+                    cs_h = entry.get("cluster_sizes")
+                    cd_h = entry.get("cluster_pruned_steps")
+                    if not (
+                        _is_strict_int(h_id) and 0 <= h_id < h_tot and h_id not in seen_h
+                        and _is_strict_int(tc_h) and tc_h > 0 and (tc_h % exp_steps == 0)
+                        and _is_strict_int(pc_h) and 0 <= pc_h <= tc_h
+                        and _is_strict_int(pe_h) and 0 <= pe_h <= clustered_ev_h
+                        and _is_strict_int(mc_h) and 1 <= mc_h <= exp_prefill
+                        and isinstance(cs_h, list) and isinstance(cd_h, list)
+                    ):
+                        ph_ok = False; break
+                    seen_h.add(h_id)
+                    c_h = tc_h // exp_steps
+                    rc_h = tc_h - pc_h
+                    re_h = clustered_ev_h - pe_h
+                    min_rc_h = min(c_h, protocol.min_keep_clusters) * exp_steps
+                    # R8 P0.1: Exact bijective fixed-archive proof via (cluster_sizes, cluster_pruned_steps)
+                    # + exact modular identity (pe_h - pc_h) % (mc_h - 1) == 0 whenever mc_h == N - (c_h - 1)!
+                    if not (
+                        len(cs_h) == c_h and len(cd_h) == c_h
+                        and all(_is_strict_int(sz) and 1 <= sz <= mc_h for sz in cs_h)
+                        and all(_is_strict_int(dr) and 0 <= dr <= exp_steps for dr in cd_h)
+                        and sum(cs_h) == exp_prefill
+                        and max(cs_h) == mc_h
+                        and sum(cd_h) == pc_h
+                        and sum(sz * dr for sz, dr in zip(cs_h, cd_h)) == pe_h
+                    ):
+                        ph_ok = False; break
+                    if c_h > 1 and mc_h == exp_prefill - (c_h - 1) and mc_h > 1:
+                        if ((pe_h - pc_h) % (mc_h - 1)) != 0:
+                            ph_ok = False; break
+                    if not (
+                        1 <= c_h <= c_max_proto
+                        and mc_h <= exp_prefill - (c_h - 1)
+                        and c_h <= exp_prefill <= c_h * mc_h
+                        and rc_h >= min_rc_h
+                        and (c_h > 1 or (pc_h == 0 and pe_h == 0 and re_h == clustered_ev_h))
+                        and pc_h <= pe_h <= pc_h * mc_h
+                        and rc_h <= re_h <= rc_h * mc_h
+                        and ((pe_h == 0 and pc_h == 0) or (pe_h > 0 and pc_h > 0))
+                    ):
+                        ph_ok = False; break
+                    sum_tot_c_h += tc_h
+                    sum_pr_c_h += pc_h
+                    sum_pr_ev_h += pe_h
+                    if mc_h > max_c_sz_h:
+                        max_c_sz_h = mc_h
+                if ph_ok and not (
+                    len(seen_h) == h_tot
+                    and sum_tot_c_h == tot_c
+                    and sum_pr_c_h == pr_c
+                    and sum_pr_ev_h == pr_ev
+                    and max_c_sz_h == max_c_sz
+                ):
+                    ph_ok = False
+            pr_tok_clus_ok = (
+                ph_ok
+                and (pr_c <= pr_ev <= pr_c * max_c_sz)
+                and (pr_ev <= pr_c * max_possible_c_sz)
+                and (ret_c >= min_ret_c)
+                and (ret_ev >= min_ret_ev_single)
+                and (ret_c <= ret_ev <= ret_c * max_c_sz)
+                and (tot_c <= clustered_ev <= tot_c * max_c_sz)
+            )
         clus_ok = (
-            _is_strict_int(tot_c) and exp_head_queries <= tot_c <= c_max_proto * exp_head_queries
+            tot_c_div_ok
+            and exp_head_queries <= tot_c <= c_max_proto * exp_head_queries
             and _is_strict_int(pr_c) and 0 <= pr_c <= tot_c - exp_head_queries
             and (pr_c * c_max_proto <= max(0, c_max_proto - protocol.min_keep_clusters) * tot_c)
             and finite_in_range(cl_ratio, 0.0, 1.0)
@@ -650,8 +831,9 @@ def evaluate_kill_gates_v3(
         if a not in ("llama", "qwen4_mini"):
             allowed_hd_dt = ("float32",) if require_cuda_graph else ("float32", "float64")
             hd_be_ok = (integ.get("hd_backend_used") == "triton_fused_hd") if require_cuda_graph else True
+            # R5 P0.3: Audited Triton HD kernel strictly requires chunk_size == 32 (rejects chunk_size=1!)
             hd_ok = bool(
-                _is_strict_int(integ.get("hd_chunk_size")) and 1 <= integ["hd_chunk_size"] <= 32
+                _is_strict_int(integ.get("hd_chunk_size")) and integ["hd_chunk_size"] == 32
                 and integ.get("hd_accum_dtype") in allowed_hd_dt
                 and hd_be_ok
             )

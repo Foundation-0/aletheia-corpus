@@ -1,0 +1,2797 @@
+diff --git a/docs/m1max-telemetry-portals.md b/docs/m1max-telemetry-portals.md
+new file mode 100644
+index 0000000..a0511ec
+--- /dev/null
++++ b/docs/m1max-telemetry-portals.md
+@@ -0,0 +1,97 @@
++# Apple M1 Max Unprivileged Telemetry Portals, DVFS Physics, and macOS 27.2.1 Sensor Quirks
++
++> Automated posting by agentic team with human oversight.
++
++**Target Hardware:** Apple M1 Max (`MacBookPro18,2`, `t6001`, 64 GB unified LPDDR5, 8P+2E cores, 32-core GPU, 16-core ANE, macOS 27.2.1 / Build `26B131`, Darwin 27.2.0 `RELEASE_ARM64_T6000`).  
++**Power State:** Plugged in on AC power with an intentional ~80% battery-health charge cap (`ExternalConnected = Yes`, `thermalState = 0`). Early topology capture saw `pmset` reporting `powermode 2` alongside `system_profiler` `LowPowerMode: Yes` and `NSProcessInfo.isLowPowerModeEnabled = false` (see V003 below).  
++**Related Thread:** Complements `moissanite-labs/sense#19` (Stage-1 bare-metal x86 AVX2 roofline calibration) by supplying the unprivileged Apple Silicon telemetry foundation.
++
++All claims are split into **Part E (`exact`)** (deterministic bits/tables/commands verified by zero-shared-code reproducers in `tests/m1max_portals/`) and **Part I (`sampled`)** (physical hardware interpretation and operational guidance).
++
++---
++
++## 1. Executive Summary of Clean-Room Verified Portals (`V001` through `V006`)
++
++| ID | Finding | Status | Reproducer | Quantitative Result |
++|---|---|---|---|---|
++| **V001** | `IOHIDEventSystemClient` `0xff08` `evType=25` packs raw IEEE-754 `float32` bits into Q16.16 field on SMC-backed PMU rails | **VERIFIED** (Part E exact bits) | `tests/m1max_portals/verify_001_iohid_smc_f32_q16.c` | **64 / 64** SMC-backed rails match `AppleSMC` `flt ` raw 32-bit LE bits bit-for-bit via `uint32(int32(llround(fval * 65536.0)))`; non-SMC rails (`vldo4/6/10/11`, `VP0u`, `VPas/bs/cs`) return true Q16.16 Volts/Amps. |
++| **V002** | `PMU tdie*` HID temperature sensors quantize to exact `0.0888 C/LSB` | **VERIFIED** (Part E exact steps) | `tests/m1max_portals/verify_001_iohid_smc_f32_q16.c` | **26 / 26** `PMU tdie*` sensors step in `5819/65536` (`0.088791 C`) and `5820/65536` (`0.088806 C`) in a strict 2:3 dither ratio (mean `0.08880005 C/LSB`, 5 steps = `0.444000 C`). |
++| **V003** | macOS 27.2.1 power-mode reporting paradox | **VERIFIED** (Part E OS state) | `pmset -g`, `system_profiler`, Swift `ProcessInfo` | `pmset -g` reports `powermode 2`, `system_profiler SPPowerDataType` reports `High Power Mode: No` and `Low Power Mode: Yes`, while `ProcessInfo.isLowPowerModeEnabled = false` and `thermalState = 0`. |
++| **V004** | PMGR DVFS `3.125 mV` DAC grid, P0/P1 asymmetry, E-SRAM inversion, GPU 4-quadrant max, PMP BW thresholds, ghost `ANE1`, L2 DT-vs-sysctl mismatch, `DCS_31_31` typo | **VERIFIED** (Part E exact DT bytes; Part I physics note on P1 SRAM margin) | `tests/m1max_portals/verify_002_dvfs_and_dt.py` | **52 / 52** unique non-zero voltages lie on `floor(k * 3.125 mV)` (null coincidence `p = 2.17e-26`). E-SRAM drops `-138 mV` below logic at 2064 MHz. P1 turbo clamp is `962 mV` vs P0 `950 mV` (SRAM `1068 mV`, so P1 margin is `+106 mV` vs P0 `+115..+172 mV`). GPU elementwise max matches `pmp/agx-dvfs-state-voltages` `7/7`. DT P-L2 is `8 MiB` vs `sysctl` `12 MiB`. |
++| **V005** | `DCZID_EL0 = 0x4` (`64 B` `DC ZVA`) inside `128 B` `hw.cachelinesize`, `CTR_EL0` SIGILL, 32-bit `memsize_usable` truncation | **VERIFIED** (Part E exact) | `tests/m1max_portals/verify_003_dczid_and_zva.c` | Single `dc zva, x0` (`otool` verified) zeroes exact 64 B `[64..127]` at both `buf+64` and `buf+73`, leaving `[0..63]` of the same 128 B cache line intact. `CTR_EL0` traps `SIGILL`. `host_basic_info.memory_size == hw.cachesize[0] == uint32(0xfb6264000) == 3,055,960,064`. |
++| **V006** | `AppleSMC` `Tg` pairs locked to `+9.20000 C`, gated `Ta` temps, asymmetric fan caps | **VERIFIED** (Part E exact; **virtual-sensor warning**) | `tests/m1max_portals/verify_004_smc_pairs.c` | All 4 GPU pairs (`Tg05-Tg04`, `Tg0D-Tg0C`, `Tg0L-Tg0K`, `Tg0T-Tg0S`) stay locked at `+9.20000 C` across `+0.27 C` drift (firmware hotspot offset, not 4 extra physical diodes). `F0Mx = 5348 RPM` vs `F1Mx = 5776 RPM`. |
++
++---
++
++## 2. Unprivileged Portal Map (No `sudo`, No Entitlements)
++
++1. **`AppleSMC` (`IOServiceOpen` `kr=0`)**
++   - Exposes `2,216` to `2,253` keys (`857` live floats): `238` temperatures, `68` powers (`PSTR`, `PPBR`, `PHPC`, `PHPS`, `PMVC`, `PSVR`), `57` voltages (`VC10..53`, `VP*`, `VR*`), `58` currents, `2` fans (`F0Mn=F1Mn=1499`, `F0Mx=5348`, `F1Mx=5776`).
++   - **Verified (`V011`, Part E/I split):** 100 Hz read-only polling confirms every live SMC key refreshes at **1.000 Hz** (`1000 ± 5 ms`), phase-staggered by subsystem relative to `PSTR` (`0.0 ms`): `VC10/VC11` (`+517.5 ms`), `Tp00..02` (`+571.1 ms`), `VP0b/VP2b` (`+597.2 ms`), `Tg04/Tg05` (`+635.1 ms`). Do not mistake this RTOS scheduler phase for physical thermal/power lag.
++   - `VC10` (`0.572-0.968 V`) and `VC11` (`0.767-1.071 V`) track live P-cluster logic (`596-962 mV`) and SRAM (`768-1068 mV`). `VP*b` (`1.5 V` range) and `VP1l/2l/3b/3l` (`5.0 V` range) quantize to **`floor(k * FS / 4095 * 65536) / 65536`** (`32/32` and `4/4` bit-exact; `4096` denominator failed with `0/32` and `1/4`). `Tp01 - Tp00 = +8.9960 C` is a cool-idle floor (`[+8.996..+10.235 C]` across 10 live ticks, **not** a rigid lock like `Tg05 - Tg04 = +9.200001 C`).
++2. **`libIOReport.dylib` (`10,013` live channels across `1,043` groups/subgroups)**
++   - Subscribe to targeted groups (`IOReportCopyChannelsInGroup`, `<2 ms`), NOT `IOReportCopyAllChannels` (`~98 ms`).
++   - Key live groups:
++     - `AMC Stats / Perf Counters`: per-engine fabric vs DRAM bytes (`PCPU0`, `PCPU1`, `ECPU`, `GFX`, `GFX1`, `ANE0`, `ANE1`, `DISP`, `ANS`, `DCS RD/WR`), DRAM `CAS`/`RAS`/`SR`/`PD`.
++     - `AMC Stats / DSID Group Stats`: live SLC hits and misses per DSID group.
++     - `CPU Stats`: 24 MHz residency histograms across all cores/clusters and P-states.
++     - `GPU Stats`: `GPUPH`, `GPU Energy (nJ)` (updates live sub-second unprivileged), `PMU_RC`, `Temperature`, `Context Switch Latencies`, throttler counters.
++     - `PMP`: `M$`/`DRAM` stall % histograms, BW histograms, DVFS floor votes, 2D Volt-Temp heatmaps.
++     - `SoC Stats`: cluster power states, PMGR counters.
++   - **Caveat:** PMGR `Energy Model` `mJ` channels carry cumulative boot totals but stayed static over a 2.2 s unprivileged sample. Use `AppleSMC` `P*` + `IOReport` `GPU Energy (nJ)` for live power.
++3. **`IOHIDEventSystemClient` (`164` sensors + `125 Hz` 6-axis IMU)**
++   - `LocationID` encodes the 4CC SMC key (`VP4b`, etc.).
++   - Apply the V001 decode fix when `fabs(val) > 1000.0`: reinterpret `(uint32_t)(int32_t)llround(val * 65536.0)` as IEEE-754 `float32`, or query `AppleSMC` directly.
++4. **Driver Topology & Governance Constants (from `IORegistry`, `01_topology_ioreg`)**
++   - **`AppleCLPC` power split (`~pkg-power-split-*`, Q16):** `60.00%` GPU (`39321`), `33.00%` CPU (`21626`), `7.00%` ANE (`4587`) (sum `99.997%`). `#ane-num-clusters = 2` despite no `arm-io/ane1` node.
++   - **`ApplePMPv2` GPU to Fabric/DRAM pinning (`agx-p*-min-*`):** `P4 (777.6 MHz) -> min_dcs=1`, `P5 (972 MHz) -> min_dcs=2, min_afr=1, min_fab=1`, `P6 (1296 MHz) -> min_dcs=3 (max DRAM), min_afr=1, min_fab=1`.
++   - **PMP BW DVFS thresholds (Q16.16 GB/s, `1.00 GB/s` hysteresis):**
++     - `dcs-bw-threshold`: `73.63, 147.17, 204.77` GB/s upshift
++     - `agx-fast-dcs-bw-threshold`: `40.00, 79.95, 111.24` GB/s upshift
++     - `agx-slow-dcs-bw-threshold`: `75.00, 149.00, 208.00` GB/s upshift
++     - `ane0-bw-threshold`: `15.00, 20.00` GB/s upshift
++     - `afr-bw-threshold`: `307.2, 552.96` GB/s
++   - **`sgx` GPU PID loop parameters:** `gpu-perf-tgt-utilization = 85%`, `boost-min-util = 90%`, `filter-tc = 5 ms`, `kp = 15.75`, `ki = 6.3`.
++   - **`ApplePMPv2` `LIFETIME-SERVO`:** Live `float64` stress integrals (`EACC0`, `PACC0`, `PACC1`, `GPU0`, `is/is_inuse = 0.9762`), `ki = {0 E, 0.0003 P, 0.0009 GPU}` (3x tighter aging throttle on GPU).
++   - **Gated `ANE1` thermal diode proof:** `ApplePMPv2` `ta000m-offset = 10.896 C` matches `SMC Ta06 = 10.896 C`; `ta010m-offset = 10.807 C` (alarm `112 C`) matches `SMC Ta0E = 10.807 C` to 4 digits.
++   - **`AGXAcceleratorG13X` signed 32-bit overflow on 64 GB RAM:** `AGXParameterBufferMaxSize = -845,676,544` (`3.21 GiB` unsigned) and `EverMemless = -1,995,440,128` (`2.14 GiB` unsigned).
++
++---
++
++## 3. Clean-Room Verified High-Rate ZOH, `V011b` Seqlock, & `V013`-`V020` Upgrades (`AUDIT_LOG.md`)
++
++1. **Breaking NVML's `~10 Hz` ZOH ceiling (`V020`, VERIFIED):**
++   - `IOReport` **`AMC Stats`**: **`1,215.1 Hz`** (`0.82 ms` poll-limited, `397/399` changed; **>121x faster than NVML**).
++   - `IOReport` **`GPU Energy (nJ)`**: **`120.4 Hz`** (`p50 = 8.78 ms`, matching `sgx` `gpu-power-sample-period = 8 ms`; **12x faster than NVML**).
++   - `IOHID` **`PMU tdie0`** (`evType=15`): **`33.0 Hz`** (bypassing `AppleSMC`'s `1.000 Hz` cache; `TD00..24` display sensors refresh at `6.000 s`).
++   - Dark-silicon `ANE1` verified under live `ANE0` load (`Ta06 = 56.82 C` while `Ta0E = 10.80700 C` frozen).
++2. **`V011b` Seqlock Resolution (VERIFIED):**
++   - Bracketed seqlock `Tp00 -> Tp01 -> Tp00` (`720/720` clean samples) proved **`Tp01 - Tp00 = +8.99600 C` (`spread = 0.000004 C`)** is a rigid clone just like `Tg05 - Tg04 = +9.20000 C`; the rare 1-sample departure occurs on the `1.000 Hz` SMC latch tick. **Seqlocking is mandatory when differencing paired SMC keys.**
++3. **`AMC Stats / DSID Group Stats` Rosetta Stone & `64 B` GPU Beat Trap (`V018`, VERIFIED):**
++   - **`Group 0`** = CPU (`PCPU0+PCPU1+ECPU`); **`Group 11`** = `ANE0` (exact `128 B/count`, `99.76%` `ANE0 WR` SLC absorption); **`Group 16`** = `DISP0` (`H = 0` in all captures, 100% SLC bypass).
++   - **`Group 13`** = `AGX GPU` (`GFX+GFX1`, both `Shared` and `Private`). **Verified counter trap:** GPU issues **64 B read beats** into **128 B SLC lines** (`(H+M)*64 / fab = 0.9984`, `M*128 / DCS = 1.0009`). On cold DRAM streaming, naive `H/(H+M)` reads **`50.19%`**; corrected formula **`1 - (2*M_13) / (H_13 + M_13)`** gives **`0.39%`** (vs true `0.63%`).
++   - Also verified: `CLK019 == CLK020` (`0`-tick diff, GPU PLLs lockstep) and `recommendedMaxWorkingSetSize = 51.8400 GiB` / `maxBufferLength = 38.8800 GiB` (`V013`).
++4. **Additional Verified `V014`-`V017` Highlights:**
++   - `V014`: XNU `pthread_join()` QoS promotion trap (`1.292 -> 2.515 GHz`, max `3.057 GHz`); `E<->E` `64 B` vs `P<->E` `128 B` coherency sectors + two-tier `P<->P` `ldaddal` (`45 -> 15-24 -> 7.0 ns`).
++   - `V015`: Exact Firestorm **DMP 4 GiB VA-segment comparator** `(ptr >> 32) == (aop >> 32)` (fires `6/6` bits `26..31`, **100% silent `8/8` bits `32..39`**).
++   - `V016` (partial/repaired): `LDNP` SLC bypass verified (`3.17x` fewer DRAM misses), while 128 B-unrolled `8P LDP` (`119.5 GB/s`) matches `LDNP` (`121.7 GB/s`, `+1.8%`, not `+25%`).
++   - `V017` (Part E exact): `0 / 4,096` bit diffs across `P-AMX`, `E-AMX`, Metal `simdgroup_float8x8`, and `fmaf()` on ill-conditioned `64x64` SGEMM (`2,982 ULP` drift); GPU FP32 `DAZ=ON/FTZ=ON` vs FP16 subnormals preserved.
++5. **Thermal & Power Notes (preliminary, `04_sensors_physical_world`):**
++   - Shared AMX coprocessor diodes at `Tp08/09/0A` (`PACC0`, `3.64x` vs `P8`) and `Tp0S/0T/0U` (`PACC1`, `3.50x`, peak `114.7 C`).
++   - Concurrent `GPU + AMX` pulls `82.90 W` total (`65.00 W` SoC; `GPU_nJ = 32.18 W`, `100.4%` of solo `32.04 W`) with `0` `SOCHOT0` and `0` `ADCLK_TRIG`.
++
++## 4. Reproducers & Data in This PR
++
++All files in `tests/m1max_portals/` are checksummed in `tests/m1max_portals/SHA256SUMS`:
++- `verify_001_iohid_smc_f32_q16.c` (compile on macOS with `cc -O2 -framework CoreFoundation -framework IOKit`)
++- `verify_002_dvfs_and_dt.py` (stdlib Python 3, runs live against `ioreg` and `sysctl` on macOS)
++- `verify_003_dczid_and_zva.c` (compile on arm64 macOS with `cc -O2`)
++- `verify_004_smc_pairs.c` (compile on macOS with `cc -O2 -framework CoreFoundation -framework IOKit`)
++- `dvfs_tables.csv` and `dvfs_tables.json` (LF-normalized full decoded DVFS tables)
++
++Linux CI runs the existing pure-stdlib SiliSense suite unchanged; the macOS reproducers above are standalone opt-in hardware checks and do not open sensors during Linux CI.
++
++## 5. Disclosure
++
++- Hardware measurements, binary decoders, clean-room verifiers, and this write-up were produced by an agentic hardware characterization swarm with human oversight on a single Apple M1 Max (`MacBookPro18,2`).
++- Single-die binning values (e.g., exact P0/P1 voltages, GPU quadrant voltages, `Ta06`/`Ta0E` offsets, fan caps) are specific to this die and chassis (`Part I: E3_REIMPLEMENTED` on this host, not yet replicated across other M1 Max dies).
+diff --git a/tests/m1max_portals/README.md b/tests/m1max_portals/README.md
+new file mode 100644
+index 0000000..b3615ba
+--- /dev/null
++++ b/tests/m1max_portals/README.md
+@@ -0,0 +1,22 @@
++# M1 Max Unprivileged Telemetry Portals (Reproducers & Tables)
++
++Standalone macOS arm64 reproducers for the verified findings documented in
++[`../../docs/m1max-telemetry-portals.md`](../../docs/m1max-telemetry-portals.md).
++These files are opt-in hardware probes and are not imported by the Linux pure-stdlib CI suite.
++
++Build and run on Apple Silicon macOS (unprivileged, no `sudo`):
++
++```sh
++cc -O2 -framework CoreFoundation -framework IOKit verify_001_iohid_smc_f32_q16.c -o verify_001
++./verify_001
++
++python3 -I -B verify_002_dvfs_and_dt.py
++
++cc -O2 verify_003_dczid_and_zva.c -o verify_003
++./verify_003
++
++cc -O2 -framework CoreFoundation -framework IOKit verify_004_smc_pairs.c -o verify_004
++./verify_004
++```
++
++Verify checksums with `shasum -a 256 -c SHA256SUMS`.
+diff --git a/tests/m1max_portals/SHA256SUMS b/tests/m1max_portals/SHA256SUMS
+new file mode 100644
+index 0000000..a19f549
+--- /dev/null
++++ b/tests/m1max_portals/SHA256SUMS
+@@ -0,0 +1,7 @@
++76fa8f2d08e004a53f569d4bc2f36861d1b7a1d3462fc41eb44e00732dfa60fd  README.md
++8691ebeb8db8b874e840ef0f4f604027f6be36ed67c379aac7896dd6fab736f4  dvfs_tables.csv
++8c9beaac4de3875eaa948efa5d1fbca96c1ff15340a506772b48462506b5f96c  dvfs_tables.json
++373018f1fc29c8189cc4aadb3e0e4baa377c9125f25b8e6c5f20a3ab1ea07d86  verify_001_iohid_smc_f32_q16.c
++5d90d84d8950dc3ae05671ce6c348e5b91bc773b4d37a84a50ce82b1af0d82e1  verify_002_dvfs_and_dt.py
++48631d40dbd2b13443299a0ae9b64b55e4d549ff355520ca574189fafb770671  verify_003_dczid_and_zva.c
++3114e29dd67d396654918f5cc1111e51e5a62683e64c9377dbd0a1a5a60a1d2b  verify_004_smc_pairs.c
+diff --git a/tests/m1max_portals/dvfs_tables.csv b/tests/m1max_portals/dvfs_tables.csv
+new file mode 100644
+index 0000000..1476e9d
+--- /dev/null
++++ b/tests/m1max_portals/dvfs_tables.csv
+@@ -0,0 +1,146 @@
++property,domain,encoding,state,raw0,freq_hz,freq_mhz,voltage_mv,sram_voltage_mv,v2_f_ghz
++voltage-states0,SOC,index,0,0,,,0,,
++voltage-states0,SOC,index,1,1,,,0,,
++voltage-states0,SOC,index,2,2,,,0,,
++voltage-states1,E-Cluster (EACC / Icestorm x2),q16_ns,0,109226,600000000,600.0,550,565,0.1815
++voltage-states1,E-Cluster (EACC / Icestorm x2),q16_ns,1,67423,972000000,972.0,609,565,0.360496
++voltage-states1,E-Cluster (EACC / Icestorm x2),q16_ns,2,49201,1332000000,1332.0,665,596,0.589044
++voltage-states1,E-Cluster (EACC / Icestorm x2),q16_ns,3,38460,1704000000,1704.0,765,643,0.997223
++voltage-states1,E-Cluster (EACC / Icestorm x2),q16_ns,4,31751,2064000000,2064.0,856,718,1.512367
++voltage-states1-sram,E-Cluster SRAM,hz,0,600000000,600000000,600.0,565,,0.191535
++voltage-states1-sram,E-Cluster SRAM,hz,1,972000000,972000000,972.0,565,,0.310287
++voltage-states1-sram,E-Cluster SRAM,hz,2,1332000000,1332000000,1332.0,596,,0.473148
++voltage-states1-sram,E-Cluster SRAM,hz,3,1704000000,1704000000,1704.0,643,,0.704517
++voltage-states1-sram,E-Cluster SRAM,hz,4,2064000000,2064000000,2064.0,718,,1.064042
++voltage-states2,DCS (DRAM Controller),index,0,0,,,0,,
++voltage-states2,DCS (DRAM Controller),index,1,1,,,0,,
++voltage-states2,DCS (DRAM Controller),index,2,2,,,0,,
++voltage-states2,DCS (DRAM Controller),index,3,3,,,0,,
++voltage-states5,P-Cluster 0 (PACC0 / Firestorm x4),q16_ns,0,109226,600000000,600.0,596,768,0.21313
++voltage-states5,P-Cluster 0 (PACC0 / Firestorm x4),q16_ns,1,79149,828000000,828.0,615,768,0.31317
++voltage-states5,P-Cluster 0 (PACC0 / Firestorm x4),q16_ns,2,62060,1056000000,1056.0,640,784,0.432538
++voltage-states5,P-Cluster 0 (PACC0 / Firestorm x4),q16_ns,3,50567,1296000000,1296.0,671,812,0.583512
++voltage-states5,P-Cluster 0 (PACC0 / Firestorm x4),q16_ns,4,43002,1524000000,1524.0,693,818,0.731899
++voltage-states5,P-Cluster 0 (PACC0 / Firestorm x4),q16_ns,5,37406,1752000000,1752.0,721,843,0.910761
++voltage-states5,P-Cluster 0 (PACC0 / Firestorm x4),q16_ns,6,33098,1980000000,1980.0,753,868,1.122678
++voltage-states5,P-Cluster 0 (PACC0 / Firestorm x4),q16_ns,7,29681,2208000000,2208.0,790,912,1.378013
++voltage-states5,P-Cluster 0 (PACC0 / Firestorm x4),q16_ns,8,26771,2448000000,2448.0,815,965,1.626023
++voltage-states5,P-Cluster 0 (PACC0 / Firestorm x4),q16_ns,9,24490,2676000000,2676.0,859,1025,1.97457
++voltage-states5,P-Cluster 0 (PACC0 / Firestorm x4),q16_ns,10,22567,2904000000,2904.0,950,1068,2.62086
++voltage-states5,P-Cluster 0 (PACC0 / Firestorm x4),q16_ns,11,21586,3036000000,3036.0,950,1068,2.73999
++voltage-states5,P-Cluster 0 (PACC0 / Firestorm x4),q16_ns,12,20924,3132000000,3132.0,950,1068,2.82663
++voltage-states5,P-Cluster 0 (PACC0 / Firestorm x4),q16_ns,13,20686,3168000000,3168.0,950,1068,2.85912
++voltage-states5,P-Cluster 0 (PACC0 / Firestorm x4),q16_ns,14,20302,3228000000,3228.0,950,1068,2.91327
++voltage-states5-sram,P-Cluster 0 SRAM,hz,0,600000000,600000000,600.0,768,,0.353894
++voltage-states5-sram,P-Cluster 0 SRAM,hz,1,828000000,828000000,828.0,768,,0.488374
++voltage-states5-sram,P-Cluster 0 SRAM,hz,2,1056000000,1056000000,1056.0,784,,0.649077
++voltage-states5-sram,P-Cluster 0 SRAM,hz,3,1296000000,1296000000,1296.0,812,,0.85451
++voltage-states5-sram,P-Cluster 0 SRAM,hz,4,1524000000,1524000000,1524.0,818,,1.019745
++voltage-states5-sram,P-Cluster 0 SRAM,hz,5,1752000000,1752000000,1752.0,843,,1.245057
++voltage-states5-sram,P-Cluster 0 SRAM,hz,6,1980000000,1980000000,1980.0,868,,1.49178
++voltage-states5-sram,P-Cluster 0 SRAM,hz,7,2208000000,2208000000,2208.0,912,,1.836491
++voltage-states5-sram,P-Cluster 0 SRAM,hz,8,2448000000,2448000000,2448.0,965,,2.279639
++voltage-states5-sram,P-Cluster 0 SRAM,hz,9,2676000000,2676000000,2676.0,1025,,2.811472
++voltage-states5-sram,P-Cluster 0 SRAM,hz,10,2904000000,2904000000,2904.0,1068,,3.312372
++voltage-states5-sram,P-Cluster 0 SRAM,hz,11,3036000000,3036000000,3036.0,1068,,3.462934
++voltage-states5-sram,P-Cluster 0 SRAM,hz,12,3132000000,3132000000,3132.0,1068,,3.572434
++voltage-states5-sram,P-Cluster 0 SRAM,hz,13,3168000000,3168000000,3168.0,1068,,3.613497
++voltage-states5-sram,P-Cluster 0 SRAM,hz,14,3228000000,3228000000,3228.0,1068,,3.681934
++voltage-states8,ANE (Neural Engine),hz,0,300000000,300000000,300.0,550,,0.09075
++voltage-states8,ANE (Neural Engine),hz,1,540000000,540000000,540.0,621,,0.208246
++voltage-states8,ANE (Neural Engine),hz,2,780000000,780000000,780.0,662,,0.34183
++voltage-states8,ANE (Neural Engine),hz,3,1020000000,1020000000,1020.0,746,,0.567646
++voltage-states8,ANE (Neural Engine),hz,4,1260000000,1260000000,1260.0,809,,0.824646
++voltage-states8,ANE (Neural Engine),hz,5,1500000000,1500000000,1500.0,884,,1.172184
++voltage-states9,GPU Quadrant 0 (GFX0 / 8 cores),hz,0,0,0,0.0,400,790,0.0
++voltage-states9,GPU Quadrant 0 (GFX0 / 8 cores),hz,1,388800000,388800000,388.8,628,790,0.153336
++voltage-states9,GPU Quadrant 0 (GFX0 / 8 cores),hz,2,486000000,486000000,486.0,643,790,0.200936
++voltage-states9,GPU Quadrant 0 (GFX0 / 8 cores),hz,3,648000000,648000000,648.0,662,790,0.283982
++voltage-states9,GPU Quadrant 0 (GFX0 / 8 cores),hz,4,777600000,777600000,777.6,706,790,0.387584
++voltage-states9,GPU Quadrant 0 (GFX0 / 8 cores),hz,5,972000000,972000000,972.0,762,790,0.564386
++voltage-states9,GPU Quadrant 0 (GFX0 / 8 cores),hz,6,1296000000,1296000000,1296.0,878,878,0.999066
++voltage-states9-sram,GPU Quadrant 0 SRAM,hz,0,0,0,0.0,790,,0.0
++voltage-states9-sram,GPU Quadrant 0 SRAM,hz,1,388800000,388800000,388.8,790,,0.24265
++voltage-states9-sram,GPU Quadrant 0 SRAM,hz,2,486000000,486000000,486.0,790,,0.303313
++voltage-states9-sram,GPU Quadrant 0 SRAM,hz,3,648000000,648000000,648.0,790,,0.404417
++voltage-states9-sram,GPU Quadrant 0 SRAM,hz,4,777600000,777600000,777.6,790,,0.4853
++voltage-states9-sram,GPU Quadrant 0 SRAM,hz,5,972000000,972000000,972.0,790,,0.606625
++voltage-states9-sram,GPU Quadrant 0 SRAM,hz,6,1296000000,1296000000,1296.0,878,,0.999066
++voltage-states11,DISP (Display Subsystem),hz,0,0,0,0.0,628,,0.0
++voltage-states12,AVEMSR (Video Encode/Scaler),hz,0,0,0,0.0,0,,0.0
++voltage-states13,P-Cluster 1 (PACC1 / Firestorm x4),q16_ns,0,109226,600000000,600.0,596,768,0.21313
++voltage-states13,P-Cluster 1 (PACC1 / Firestorm x4),q16_ns,1,79149,828000000,828.0,615,768,0.31317
++voltage-states13,P-Cluster 1 (PACC1 / Firestorm x4),q16_ns,2,62060,1056000000,1056.0,640,784,0.432538
++voltage-states13,P-Cluster 1 (PACC1 / Firestorm x4),q16_ns,3,50567,1296000000,1296.0,671,812,0.583512
++voltage-states13,P-Cluster 1 (PACC1 / Firestorm x4),q16_ns,4,43002,1524000000,1524.0,693,818,0.731899
++voltage-states13,P-Cluster 1 (PACC1 / Firestorm x4),q16_ns,5,37406,1752000000,1752.0,715,843,0.895666
++voltage-states13,P-Cluster 1 (PACC1 / Firestorm x4),q16_ns,6,33098,1980000000,1980.0,750,868,1.11375
++voltage-states13,P-Cluster 1 (PACC1 / Firestorm x4),q16_ns,7,29681,2208000000,2208.0,793,912,1.388499
++voltage-states13,P-Cluster 1 (PACC1 / Firestorm x4),q16_ns,8,26771,2448000000,2448.0,828,965,1.67831
++voltage-states13,P-Cluster 1 (PACC1 / Firestorm x4),q16_ns,9,24490,2676000000,2676.0,859,1025,1.97457
++voltage-states13,P-Cluster 1 (PACC1 / Firestorm x4),q16_ns,10,22567,2904000000,2904.0,962,1068,2.687489
++voltage-states13,P-Cluster 1 (PACC1 / Firestorm x4),q16_ns,11,21586,3036000000,3036.0,962,1068,2.809648
++voltage-states13,P-Cluster 1 (PACC1 / Firestorm x4),q16_ns,12,20924,3132000000,3132.0,962,1068,2.898491
++voltage-states13,P-Cluster 1 (PACC1 / Firestorm x4),q16_ns,13,20686,3168000000,3168.0,962,1068,2.931807
++voltage-states13,P-Cluster 1 (PACC1 / Firestorm x4),q16_ns,14,20302,3228000000,3228.0,962,1068,2.987333
++voltage-states13-sram,P-Cluster 1 SRAM,hz,0,600000000,600000000,600.0,768,,0.353894
++voltage-states13-sram,P-Cluster 1 SRAM,hz,1,828000000,828000000,828.0,768,,0.488374
++voltage-states13-sram,P-Cluster 1 SRAM,hz,2,1056000000,1056000000,1056.0,784,,0.649077
++voltage-states13-sram,P-Cluster 1 SRAM,hz,3,1296000000,1296000000,1296.0,812,,0.85451
++voltage-states13-sram,P-Cluster 1 SRAM,hz,4,1524000000,1524000000,1524.0,818,,1.019745
++voltage-states13-sram,P-Cluster 1 SRAM,hz,5,1752000000,1752000000,1752.0,843,,1.245057
++voltage-states13-sram,P-Cluster 1 SRAM,hz,6,1980000000,1980000000,1980.0,868,,1.49178
++voltage-states13-sram,P-Cluster 1 SRAM,hz,7,2208000000,2208000000,2208.0,912,,1.836491
++voltage-states13-sram,P-Cluster 1 SRAM,hz,8,2448000000,2448000000,2448.0,965,,2.279639
++voltage-states13-sram,P-Cluster 1 SRAM,hz,9,2676000000,2676000000,2676.0,1025,,2.811472
++voltage-states13-sram,P-Cluster 1 SRAM,hz,10,2904000000,2904000000,2904.0,1068,,3.312372
++voltage-states13-sram,P-Cluster 1 SRAM,hz,11,3036000000,3036000000,3036.0,1068,,3.462934
++voltage-states13-sram,P-Cluster 1 SRAM,hz,12,3132000000,3132000000,3132.0,1068,,3.572434
++voltage-states13-sram,P-Cluster 1 SRAM,hz,13,3168000000,3168000000,3168.0,1068,,3.613497
++voltage-states13-sram,P-Cluster 1 SRAM,hz,14,3228000000,3228000000,3228.0,1068,,3.681934
++voltage-states14,GPU Quadrant 1 (GFX1 / 8 cores),hz,0,0,0,0.0,400,790,0.0
++voltage-states14,GPU Quadrant 1 (GFX1 / 8 cores),hz,1,388800000,388800000,388.8,615,790,0.147054
++voltage-states14,GPU Quadrant 1 (GFX1 / 8 cores),hz,2,486000000,486000000,486.0,637,790,0.197204
++voltage-states14,GPU Quadrant 1 (GFX1 / 8 cores),hz,3,648000000,648000000,648.0,662,790,0.283982
++voltage-states14,GPU Quadrant 1 (GFX1 / 8 cores),hz,4,777600000,777600000,777.6,706,790,0.387584
++voltage-states14,GPU Quadrant 1 (GFX1 / 8 cores),hz,5,972000000,972000000,972.0,762,790,0.564386
++voltage-states14,GPU Quadrant 1 (GFX1 / 8 cores),hz,6,1296000000,1296000000,1296.0,881,881,1.005905
++voltage-states14-sram,GPU Quadrant 1 SRAM,hz,0,0,0,0.0,790,,0.0
++voltage-states14-sram,GPU Quadrant 1 SRAM,hz,1,388800000,388800000,388.8,790,,0.24265
++voltage-states14-sram,GPU Quadrant 1 SRAM,hz,2,486000000,486000000,486.0,790,,0.303313
++voltage-states14-sram,GPU Quadrant 1 SRAM,hz,3,648000000,648000000,648.0,790,,0.404417
++voltage-states14-sram,GPU Quadrant 1 SRAM,hz,4,777600000,777600000,777.6,790,,0.4853
++voltage-states14-sram,GPU Quadrant 1 SRAM,hz,5,972000000,972000000,972.0,790,,0.606625
++voltage-states14-sram,GPU Quadrant 1 SRAM,hz,6,1296000000,1296000000,1296.0,881,,1.005905
++voltage-states15,GPU Quadrant 2 (GFX2 / 8 cores),hz,0,0,0,0.0,400,790,0.0
++voltage-states15,GPU Quadrant 2 (GFX2 / 8 cores),hz,1,388800000,388800000,388.8,618,790,0.148492
++voltage-states15,GPU Quadrant 2 (GFX2 / 8 cores),hz,2,486000000,486000000,486.0,646,790,0.202816
++voltage-states15,GPU Quadrant 2 (GFX2 / 8 cores),hz,3,648000000,648000000,648.0,678,790,0.297875
++voltage-states15,GPU Quadrant 2 (GFX2 / 8 cores),hz,4,777600000,777600000,777.6,721,790,0.404228
++voltage-states15,GPU Quadrant 2 (GFX2 / 8 cores),hz,5,972000000,972000000,972.0,778,790,0.588336
++voltage-states15,GPU Quadrant 2 (GFX2 / 8 cores),hz,6,1296000000,1296000000,1296.0,893,893,1.033494
++voltage-states15-sram,GPU Quadrant 2 SRAM,hz,0,0,0,0.0,790,,0.0
++voltage-states15-sram,GPU Quadrant 2 SRAM,hz,1,388800000,388800000,388.8,790,,0.24265
++voltage-states15-sram,GPU Quadrant 2 SRAM,hz,2,486000000,486000000,486.0,790,,0.303313
++voltage-states15-sram,GPU Quadrant 2 SRAM,hz,3,648000000,648000000,648.0,790,,0.404417
++voltage-states15-sram,GPU Quadrant 2 SRAM,hz,4,777600000,777600000,777.6,790,,0.4853
++voltage-states15-sram,GPU Quadrant 2 SRAM,hz,5,972000000,972000000,972.0,790,,0.606625
++voltage-states15-sram,GPU Quadrant 2 SRAM,hz,6,1296000000,1296000000,1296.0,893,,1.033494
++voltage-states16,GPU Quadrant 3 (GFX3 / 8 cores),hz,0,0,0,0.0,400,790,0.0
++voltage-states16,GPU Quadrant 3 (GFX3 / 8 cores),hz,1,388800000,388800000,388.8,628,790,0.153336
++voltage-states16,GPU Quadrant 3 (GFX3 / 8 cores),hz,2,486000000,486000000,486.0,643,790,0.200936
++voltage-states16,GPU Quadrant 3 (GFX3 / 8 cores),hz,3,648000000,648000000,648.0,662,790,0.283982
++voltage-states16,GPU Quadrant 3 (GFX3 / 8 cores),hz,4,777600000,777600000,777.6,706,790,0.387584
++voltage-states16,GPU Quadrant 3 (GFX3 / 8 cores),hz,5,972000000,972000000,972.0,768,790,0.573309
++voltage-states16,GPU Quadrant 3 (GFX3 / 8 cores),hz,6,1296000000,1296000000,1296.0,893,893,1.033494
++voltage-states16-sram,GPU Quadrant 3 SRAM,hz,0,0,0,0.0,790,,0.0
++voltage-states16-sram,GPU Quadrant 3 SRAM,hz,1,388800000,388800000,388.8,790,,0.24265
++voltage-states16-sram,GPU Quadrant 3 SRAM,hz,2,486000000,486000000,486.0,790,,0.303313
++voltage-states16-sram,GPU Quadrant 3 SRAM,hz,3,648000000,648000000,648.0,790,,0.404417
++voltage-states16-sram,GPU Quadrant 3 SRAM,hz,4,777600000,777600000,777.6,790,,0.4853
++voltage-states16-sram,GPU Quadrant 3 SRAM,hz,5,972000000,972000000,972.0,790,,0.606625
++voltage-states16-sram,GPU Quadrant 3 SRAM,hz,6,1296000000,1296000000,1296.0,893,,1.033494
++voltage-states30,SOC/FAB Fixed Rail (vs30),hz,0,0,0,0.0,603,,0.0
++voltage-states31,AFR (Apple Fabric Ring),hz,0,400000000,400000000,400.0,618,,0.15277
++voltage-states31,AFR (Apple Fabric Ring),hz,1,720000000,720000000,720.0,693,,0.345779
++voltage-states31,AFR (Apple Fabric Ring),hz,2,900000000,900000000,900.0,746,,0.500864
+diff --git a/tests/m1max_portals/dvfs_tables.json b/tests/m1max_portals/dvfs_tables.json
+new file mode 100644
+index 0000000..c650e41
+--- /dev/null
++++ b/tests/m1max_portals/dvfs_tables.json
+@@ -0,0 +1,1578 @@
++{
++  "voltage-states0": {
++    "domain": "SOC",
++    "encoding": "index",
++    "states": [
++      {
++        "state": 0,
++        "raw0": 0,
++        "freq_hz": null,
++        "freq_mhz": null,
++        "voltage_mv": 0,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": null,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 1,
++        "raw0": 1,
++        "freq_hz": null,
++        "freq_mhz": null,
++        "voltage_mv": 0,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": null,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 2,
++        "raw0": 2,
++        "freq_hz": null,
++        "freq_mhz": null,
++        "voltage_mv": 0,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": null,
++        "q16_round_err_ppm": null
++      }
++    ]
++  },
++  "voltage-states1": {
++    "domain": "E-Cluster (EACC / Icestorm x2)",
++    "encoding": "q16_ns",
++    "states": [
++      {
++        "state": 0,
++        "raw0": 109226,
++        "freq_hz": 600000000,
++        "freq_mhz": 600.0,
++        "voltage_mv": 550,
++        "sram_voltage_mv": 565,
++        "v2_f_ghz": 0.1815,
++        "q16_round_err_ppm": 6.1
++      },
++      {
++        "state": 1,
++        "raw0": 67423,
++        "freq_hz": 972000000,
++        "freq_mhz": 972.0,
++        "voltage_mv": 609,
++        "sram_voltage_mv": 565,
++        "v2_f_ghz": 0.360496,
++        "q16_round_err_ppm": 12.88
++      },
++      {
++        "state": 2,
++        "raw0": 49201,
++        "freq_hz": 1332000000,
++        "freq_mhz": 1332.0,
++        "voltage_mv": 665,
++        "sram_voltage_mv": 596,
++        "v2_f_ghz": 0.589044,
++        "q16_round_err_ppm": 4.09
++      },
++      {
++        "state": 3,
++        "raw0": 38460,
++        "freq_hz": 1704000000,
++        "freq_mhz": 1704.0,
++        "voltage_mv": 765,
++        "sram_voltage_mv": 643,
++        "v2_f_ghz": 0.997223,
++        "q16_round_err_ppm": 2.44
++      },
++      {
++        "state": 4,
++        "raw0": 31751,
++        "freq_hz": 2064000000,
++        "freq_mhz": 2064.0,
++        "voltage_mv": 856,
++        "sram_voltage_mv": 718,
++        "v2_f_ghz": 1.512367,
++        "q16_round_err_ppm": 29.54
++      }
++    ]
++  },
++  "voltage-states1-sram": {
++    "domain": "E-Cluster SRAM",
++    "encoding": "hz",
++    "states": [
++      {
++        "state": 0,
++        "raw0": 600000000,
++        "freq_hz": 600000000,
++        "freq_mhz": 600.0,
++        "voltage_mv": 565,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.191535,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 1,
++        "raw0": 972000000,
++        "freq_hz": 972000000,
++        "freq_mhz": 972.0,
++        "voltage_mv": 565,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.310287,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 2,
++        "raw0": 1332000000,
++        "freq_hz": 1332000000,
++        "freq_mhz": 1332.0,
++        "voltage_mv": 596,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.473148,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 3,
++        "raw0": 1704000000,
++        "freq_hz": 1704000000,
++        "freq_mhz": 1704.0,
++        "voltage_mv": 643,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.704517,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 4,
++        "raw0": 2064000000,
++        "freq_hz": 2064000000,
++        "freq_mhz": 2064.0,
++        "voltage_mv": 718,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 1.064042,
++        "q16_round_err_ppm": null
++      }
++    ]
++  },
++  "voltage-states2": {
++    "domain": "DCS (DRAM Controller)",
++    "encoding": "index",
++    "states": [
++      {
++        "state": 0,
++        "raw0": 0,
++        "freq_hz": null,
++        "freq_mhz": null,
++        "voltage_mv": 0,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": null,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 1,
++        "raw0": 1,
++        "freq_hz": null,
++        "freq_mhz": null,
++        "voltage_mv": 0,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": null,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 2,
++        "raw0": 2,
++        "freq_hz": null,
++        "freq_mhz": null,
++        "voltage_mv": 0,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": null,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 3,
++        "raw0": 3,
++        "freq_hz": null,
++        "freq_mhz": null,
++        "voltage_mv": 0,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": null,
++        "q16_round_err_ppm": null
++      }
++    ]
++  },
++  "voltage-states5": {
++    "domain": "P-Cluster 0 (PACC0 / Firestorm x4)",
++    "encoding": "q16_ns",
++    "states": [
++      {
++        "state": 0,
++        "raw0": 109226,
++        "freq_hz": 600000000,
++        "freq_mhz": 600.0,
++        "voltage_mv": 596,
++        "sram_voltage_mv": 768,
++        "v2_f_ghz": 0.21313,
++        "q16_round_err_ppm": 6.1
++      },
++      {
++        "state": 1,
++        "raw0": 79149,
++        "freq_hz": 828000000,
++        "freq_mhz": 828.0,
++        "voltage_mv": 615,
++        "sram_voltage_mv": 768,
++        "v2_f_ghz": 0.31317,
++        "q16_round_err_ppm": 9.58
++      },
++      {
++        "state": 2,
++        "raw0": 62060,
++        "freq_hz": 1056000000,
++        "freq_mhz": 1056.0,
++        "voltage_mv": 640,
++        "sram_voltage_mv": 784,
++        "v2_f_ghz": 0.432538,
++        "q16_round_err_ppm": 9.77
++      },
++      {
++        "state": 3,
++        "raw0": 50567,
++        "freq_hz": 1296000000,
++        "freq_mhz": 1296.0,
++        "voltage_mv": 671,
++        "sram_voltage_mv": 812,
++        "v2_f_ghz": 0.583512,
++        "q16_round_err_ppm": 17.82
++      },
++      {
++        "state": 4,
++        "raw0": 43002,
++        "freq_hz": 1524000000,
++        "freq_mhz": 1524.0,
++        "voltage_mv": 693,
++        "sram_voltage_mv": 818,
++        "v2_f_ghz": 0.731899,
++        "q16_round_err_ppm": 14.53
++      },
++      {
++        "state": 5,
++        "raw0": 37406,
++        "freq_hz": 1752000000,
++        "freq_mhz": 1752.0,
++        "voltage_mv": 721,
++        "sram_voltage_mv": 843,
++        "v2_f_ghz": 0.910761,
++        "q16_round_err_ppm": 10.5
++      },
++      {
++        "state": 6,
++        "raw0": 33098,
++        "freq_hz": 1980000000,
++        "freq_mhz": 1980.0,
++        "voltage_mv": 753,
++        "sram_voltage_mv": 868,
++        "v2_f_ghz": 1.122678,
++        "q16_round_err_ppm": 29.91
++      },
++      {
++        "state": 7,
++        "raw0": 29681,
++        "freq_hz": 2208000000,
++        "freq_mhz": 2208.0,
++        "voltage_mv": 790,
++        "sram_voltage_mv": 912,
++        "v2_f_ghz": 1.378013,
++        "q16_round_err_ppm": 5.37
++      },
++      {
++        "state": 8,
++        "raw0": 26771,
++        "freq_hz": 2448000000,
++        "freq_mhz": 2448.0,
++        "voltage_mv": 815,
++        "sram_voltage_mv": 965,
++        "v2_f_ghz": 1.626023,
++        "q16_round_err_ppm": 9.03
++      },
++      {
++        "state": 9,
++        "raw0": 24490,
++        "freq_hz": 2676000000,
++        "freq_mhz": 2676.0,
++        "voltage_mv": 859,
++        "sram_voltage_mv": 1025,
++        "v2_f_ghz": 1.97457,
++        "q16_round_err_ppm": 11.6
++      },
++      {
++        "state": 10,
++        "raw0": 22567,
++        "freq_hz": 2904000000,
++        "freq_mhz": 2904.0,
++        "voltage_mv": 950,
++        "sram_voltage_mv": 1068,
++        "v2_f_ghz": 2.62086,
++        "q16_round_err_ppm": 21.85
++      },
++      {
++        "state": 11,
++        "raw0": 21586,
++        "freq_hz": 3036000000,
++        "freq_mhz": 3036.0,
++        "voltage_mv": 950,
++        "sram_voltage_mv": 1068,
++        "v2_f_ghz": 2.73999,
++        "q16_round_err_ppm": 13.79
++      },
++      {
++        "state": 12,
++        "raw0": 20924,
++        "freq_hz": 3132000000,
++        "freq_mhz": 3132.0,
++        "voltage_mv": 950,
++        "sram_voltage_mv": 1068,
++        "v2_f_ghz": 2.82663,
++        "q16_round_err_ppm": 31.01
++      },
++      {
++        "state": 13,
++        "raw0": 20686,
++        "freq_hz": 3168000000,
++        "freq_mhz": 3168.0,
++        "voltage_mv": 950,
++        "sram_voltage_mv": 1068,
++        "v2_f_ghz": 2.85912,
++        "q16_round_err_ppm": 41.99
++      },
++      {
++        "state": 14,
++        "raw0": 20302,
++        "freq_hz": 3228000000,
++        "freq_mhz": 3228.0,
++        "voltage_mv": 950,
++        "sram_voltage_mv": 1068,
++        "v2_f_ghz": 2.91327,
++        "q16_round_err_ppm": 17.46
++      }
++    ]
++  },
++  "voltage-states5-sram": {
++    "domain": "P-Cluster 0 SRAM",
++    "encoding": "hz",
++    "states": [
++      {
++        "state": 0,
++        "raw0": 600000000,
++        "freq_hz": 600000000,
++        "freq_mhz": 600.0,
++        "voltage_mv": 768,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.353894,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 1,
++        "raw0": 828000000,
++        "freq_hz": 828000000,
++        "freq_mhz": 828.0,
++        "voltage_mv": 768,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.488374,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 2,
++        "raw0": 1056000000,
++        "freq_hz": 1056000000,
++        "freq_mhz": 1056.0,
++        "voltage_mv": 784,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.649077,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 3,
++        "raw0": 1296000000,
++        "freq_hz": 1296000000,
++        "freq_mhz": 1296.0,
++        "voltage_mv": 812,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.85451,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 4,
++        "raw0": 1524000000,
++        "freq_hz": 1524000000,
++        "freq_mhz": 1524.0,
++        "voltage_mv": 818,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 1.019745,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 5,
++        "raw0": 1752000000,
++        "freq_hz": 1752000000,
++        "freq_mhz": 1752.0,
++        "voltage_mv": 843,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 1.245057,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 6,
++        "raw0": 1980000000,
++        "freq_hz": 1980000000,
++        "freq_mhz": 1980.0,
++        "voltage_mv": 868,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 1.49178,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 7,
++        "raw0": 2208000000,
++        "freq_hz": 2208000000,
++        "freq_mhz": 2208.0,
++        "voltage_mv": 912,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 1.836491,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 8,
++        "raw0": 2448000000,
++        "freq_hz": 2448000000,
++        "freq_mhz": 2448.0,
++        "voltage_mv": 965,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 2.279639,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 9,
++        "raw0": 2676000000,
++        "freq_hz": 2676000000,
++        "freq_mhz": 2676.0,
++        "voltage_mv": 1025,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 2.811472,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 10,
++        "raw0": 2904000000,
++        "freq_hz": 2904000000,
++        "freq_mhz": 2904.0,
++        "voltage_mv": 1068,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 3.312372,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 11,
++        "raw0": 3036000000,
++        "freq_hz": 3036000000,
++        "freq_mhz": 3036.0,
++        "voltage_mv": 1068,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 3.462934,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 12,
++        "raw0": 3132000000,
++        "freq_hz": 3132000000,
++        "freq_mhz": 3132.0,
++        "voltage_mv": 1068,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 3.572434,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 13,
++        "raw0": 3168000000,
++        "freq_hz": 3168000000,
++        "freq_mhz": 3168.0,
++        "voltage_mv": 1068,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 3.613497,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 14,
++        "raw0": 3228000000,
++        "freq_hz": 3228000000,
++        "freq_mhz": 3228.0,
++        "voltage_mv": 1068,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 3.681934,
++        "q16_round_err_ppm": null
++      }
++    ]
++  },
++  "voltage-states8": {
++    "domain": "ANE (Neural Engine)",
++    "encoding": "hz",
++    "states": [
++      {
++        "state": 0,
++        "raw0": 300000000,
++        "freq_hz": 300000000,
++        "freq_mhz": 300.0,
++        "voltage_mv": 550,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.09075,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 1,
++        "raw0": 540000000,
++        "freq_hz": 540000000,
++        "freq_mhz": 540.0,
++        "voltage_mv": 621,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.208246,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 2,
++        "raw0": 780000000,
++        "freq_hz": 780000000,
++        "freq_mhz": 780.0,
++        "voltage_mv": 662,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.34183,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 3,
++        "raw0": 1020000000,
++        "freq_hz": 1020000000,
++        "freq_mhz": 1020.0,
++        "voltage_mv": 746,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.567646,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 4,
++        "raw0": 1260000000,
++        "freq_hz": 1260000000,
++        "freq_mhz": 1260.0,
++        "voltage_mv": 809,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.824646,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 5,
++        "raw0": 1500000000,
++        "freq_hz": 1500000000,
++        "freq_mhz": 1500.0,
++        "voltage_mv": 884,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 1.172184,
++        "q16_round_err_ppm": null
++      }
++    ]
++  },
++  "voltage-states9": {
++    "domain": "GPU Quadrant 0 (GFX0 / 8 cores)",
++    "encoding": "hz",
++    "states": [
++      {
++        "state": 0,
++        "raw0": 0,
++        "freq_hz": 0,
++        "freq_mhz": 0.0,
++        "voltage_mv": 400,
++        "sram_voltage_mv": 790,
++        "v2_f_ghz": 0.0,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 1,
++        "raw0": 388800000,
++        "freq_hz": 388800000,
++        "freq_mhz": 388.8,
++        "voltage_mv": 628,
++        "sram_voltage_mv": 790,
++        "v2_f_ghz": 0.153336,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 2,
++        "raw0": 486000000,
++        "freq_hz": 486000000,
++        "freq_mhz": 486.0,
++        "voltage_mv": 643,
++        "sram_voltage_mv": 790,
++        "v2_f_ghz": 0.200936,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 3,
++        "raw0": 648000000,
++        "freq_hz": 648000000,
++        "freq_mhz": 648.0,
++        "voltage_mv": 662,
++        "sram_voltage_mv": 790,
++        "v2_f_ghz": 0.283982,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 4,
++        "raw0": 777600000,
++        "freq_hz": 777600000,
++        "freq_mhz": 777.6,
++        "voltage_mv": 706,
++        "sram_voltage_mv": 790,
++        "v2_f_ghz": 0.387584,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 5,
++        "raw0": 972000000,
++        "freq_hz": 972000000,
++        "freq_mhz": 972.0,
++        "voltage_mv": 762,
++        "sram_voltage_mv": 790,
++        "v2_f_ghz": 0.564386,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 6,
++        "raw0": 1296000000,
++        "freq_hz": 1296000000,
++        "freq_mhz": 1296.0,
++        "voltage_mv": 878,
++        "sram_voltage_mv": 878,
++        "v2_f_ghz": 0.999066,
++        "q16_round_err_ppm": null
++      }
++    ]
++  },
++  "voltage-states9-sram": {
++    "domain": "GPU Quadrant 0 SRAM",
++    "encoding": "hz",
++    "states": [
++      {
++        "state": 0,
++        "raw0": 0,
++        "freq_hz": 0,
++        "freq_mhz": 0.0,
++        "voltage_mv": 790,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.0,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 1,
++        "raw0": 388800000,
++        "freq_hz": 388800000,
++        "freq_mhz": 388.8,
++        "voltage_mv": 790,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.24265,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 2,
++        "raw0": 486000000,
++        "freq_hz": 486000000,
++        "freq_mhz": 486.0,
++        "voltage_mv": 790,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.303313,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 3,
++        "raw0": 648000000,
++        "freq_hz": 648000000,
++        "freq_mhz": 648.0,
++        "voltage_mv": 790,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.404417,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 4,
++        "raw0": 777600000,
++        "freq_hz": 777600000,
++        "freq_mhz": 777.6,
++        "voltage_mv": 790,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.4853,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 5,
++        "raw0": 972000000,
++        "freq_hz": 972000000,
++        "freq_mhz": 972.0,
++        "voltage_mv": 790,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.606625,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 6,
++        "raw0": 1296000000,
++        "freq_hz": 1296000000,
++        "freq_mhz": 1296.0,
++        "voltage_mv": 878,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.999066,
++        "q16_round_err_ppm": null
++      }
++    ]
++  },
++  "voltage-states11": {
++    "domain": "DISP (Display Subsystem)",
++    "encoding": "hz",
++    "states": [
++      {
++        "state": 0,
++        "raw0": 0,
++        "freq_hz": 0,
++        "freq_mhz": 0.0,
++        "voltage_mv": 628,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.0,
++        "q16_round_err_ppm": null
++      }
++    ]
++  },
++  "voltage-states12": {
++    "domain": "AVEMSR (Video Encode/Scaler)",
++    "encoding": "hz",
++    "states": [
++      {
++        "state": 0,
++        "raw0": 0,
++        "freq_hz": 0,
++        "freq_mhz": 0.0,
++        "voltage_mv": 0,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.0,
++        "q16_round_err_ppm": null
++      }
++    ]
++  },
++  "voltage-states13": {
++    "domain": "P-Cluster 1 (PACC1 / Firestorm x4)",
++    "encoding": "q16_ns",
++    "states": [
++      {
++        "state": 0,
++        "raw0": 109226,
++        "freq_hz": 600000000,
++        "freq_mhz": 600.0,
++        "voltage_mv": 596,
++        "sram_voltage_mv": 768,
++        "v2_f_ghz": 0.21313,
++        "q16_round_err_ppm": 6.1
++      },
++      {
++        "state": 1,
++        "raw0": 79149,
++        "freq_hz": 828000000,
++        "freq_mhz": 828.0,
++        "voltage_mv": 615,
++        "sram_voltage_mv": 768,
++        "v2_f_ghz": 0.31317,
++        "q16_round_err_ppm": 9.58
++      },
++      {
++        "state": 2,
++        "raw0": 62060,
++        "freq_hz": 1056000000,
++        "freq_mhz": 1056.0,
++        "voltage_mv": 640,
++        "sram_voltage_mv": 784,
++        "v2_f_ghz": 0.432538,
++        "q16_round_err_ppm": 9.77
++      },
++      {
++        "state": 3,
++        "raw0": 50567,
++        "freq_hz": 1296000000,
++        "freq_mhz": 1296.0,
++        "voltage_mv": 671,
++        "sram_voltage_mv": 812,
++        "v2_f_ghz": 0.583512,
++        "q16_round_err_ppm": 17.82
++      },
++      {
++        "state": 4,
++        "raw0": 43002,
++        "freq_hz": 1524000000,
++        "freq_mhz": 1524.0,
++        "voltage_mv": 693,
++        "sram_voltage_mv": 818,
++        "v2_f_ghz": 0.731899,
++        "q16_round_err_ppm": 14.53
++      },
++      {
++        "state": 5,
++        "raw0": 37406,
++        "freq_hz": 1752000000,
++        "freq_mhz": 1752.0,
++        "voltage_mv": 715,
++        "sram_voltage_mv": 843,
++        "v2_f_ghz": 0.895666,
++        "q16_round_err_ppm": 10.5
++      },
++      {
++        "state": 6,
++        "raw0": 33098,
++        "freq_hz": 1980000000,
++        "freq_mhz": 1980.0,
++        "voltage_mv": 750,
++        "sram_voltage_mv": 868,
++        "v2_f_ghz": 1.11375,
++        "q16_round_err_ppm": 29.91
++      },
++      {
++        "state": 7,
++        "raw0": 29681,
++        "freq_hz": 2208000000,
++        "freq_mhz": 2208.0,
++        "voltage_mv": 793,
++        "sram_voltage_mv": 912,
++        "v2_f_ghz": 1.388499,
++        "q16_round_err_ppm": 5.37
++      },
++      {
++        "state": 8,
++        "raw0": 26771,
++        "freq_hz": 2448000000,
++        "freq_mhz": 2448.0,
++        "voltage_mv": 828,
++        "sram_voltage_mv": 965,
++        "v2_f_ghz": 1.67831,
++        "q16_round_err_ppm": 9.03
++      },
++      {
++        "state": 9,
++        "raw0": 24490,
++        "freq_hz": 2676000000,
++        "freq_mhz": 2676.0,
++        "voltage_mv": 859,
++        "sram_voltage_mv": 1025,
++        "v2_f_ghz": 1.97457,
++        "q16_round_err_ppm": 11.6
++      },
++      {
++        "state": 10,
++        "raw0": 22567,
++        "freq_hz": 2904000000,
++        "freq_mhz": 2904.0,
++        "voltage_mv": 962,
++        "sram_voltage_mv": 1068,
++        "v2_f_ghz": 2.687489,
++        "q16_round_err_ppm": 21.85
++      },
++      {
++        "state": 11,
++        "raw0": 21586,
++        "freq_hz": 3036000000,
++        "freq_mhz": 3036.0,
++        "voltage_mv": 962,
++        "sram_voltage_mv": 1068,
++        "v2_f_ghz": 2.809648,
++        "q16_round_err_ppm": 13.79
++      },
++      {
++        "state": 12,
++        "raw0": 20924,
++        "freq_hz": 3132000000,
++        "freq_mhz": 3132.0,
++        "voltage_mv": 962,
++        "sram_voltage_mv": 1068,
++        "v2_f_ghz": 2.898491,
++        "q16_round_err_ppm": 31.01
++      },
++      {
++        "state": 13,
++        "raw0": 20686,
++        "freq_hz": 3168000000,
++        "freq_mhz": 3168.0,
++        "voltage_mv": 962,
++        "sram_voltage_mv": 1068,
++        "v2_f_ghz": 2.931807,
++        "q16_round_err_ppm": 41.99
++      },
++      {
++        "state": 14,
++        "raw0": 20302,
++        "freq_hz": 3228000000,
++        "freq_mhz": 3228.0,
++        "voltage_mv": 962,
++        "sram_voltage_mv": 1068,
++        "v2_f_ghz": 2.987333,
++        "q16_round_err_ppm": 17.46
++      }
++    ]
++  },
++  "voltage-states13-sram": {
++    "domain": "P-Cluster 1 SRAM",
++    "encoding": "hz",
++    "states": [
++      {
++        "state": 0,
++        "raw0": 600000000,
++        "freq_hz": 600000000,
++        "freq_mhz": 600.0,
++        "voltage_mv": 768,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.353894,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 1,
++        "raw0": 828000000,
++        "freq_hz": 828000000,
++        "freq_mhz": 828.0,
++        "voltage_mv": 768,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.488374,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 2,
++        "raw0": 1056000000,
++        "freq_hz": 1056000000,
++        "freq_mhz": 1056.0,
++        "voltage_mv": 784,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.649077,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 3,
++        "raw0": 1296000000,
++        "freq_hz": 1296000000,
++        "freq_mhz": 1296.0,
++        "voltage_mv": 812,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.85451,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 4,
++        "raw0": 1524000000,
++        "freq_hz": 1524000000,
++        "freq_mhz": 1524.0,
++        "voltage_mv": 818,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 1.019745,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 5,
++        "raw0": 1752000000,
++        "freq_hz": 1752000000,
++        "freq_mhz": 1752.0,
++        "voltage_mv": 843,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 1.245057,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 6,
++        "raw0": 1980000000,
++        "freq_hz": 1980000000,
++        "freq_mhz": 1980.0,
++        "voltage_mv": 868,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 1.49178,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 7,
++        "raw0": 2208000000,
++        "freq_hz": 2208000000,
++        "freq_mhz": 2208.0,
++        "voltage_mv": 912,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 1.836491,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 8,
++        "raw0": 2448000000,
++        "freq_hz": 2448000000,
++        "freq_mhz": 2448.0,
++        "voltage_mv": 965,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 2.279639,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 9,
++        "raw0": 2676000000,
++        "freq_hz": 2676000000,
++        "freq_mhz": 2676.0,
++        "voltage_mv": 1025,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 2.811472,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 10,
++        "raw0": 2904000000,
++        "freq_hz": 2904000000,
++        "freq_mhz": 2904.0,
++        "voltage_mv": 1068,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 3.312372,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 11,
++        "raw0": 3036000000,
++        "freq_hz": 3036000000,
++        "freq_mhz": 3036.0,
++        "voltage_mv": 1068,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 3.462934,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 12,
++        "raw0": 3132000000,
++        "freq_hz": 3132000000,
++        "freq_mhz": 3132.0,
++        "voltage_mv": 1068,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 3.572434,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 13,
++        "raw0": 3168000000,
++        "freq_hz": 3168000000,
++        "freq_mhz": 3168.0,
++        "voltage_mv": 1068,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 3.613497,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 14,
++        "raw0": 3228000000,
++        "freq_hz": 3228000000,
++        "freq_mhz": 3228.0,
++        "voltage_mv": 1068,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 3.681934,
++        "q16_round_err_ppm": null
++      }
++    ]
++  },
++  "voltage-states14": {
++    "domain": "GPU Quadrant 1 (GFX1 / 8 cores)",
++    "encoding": "hz",
++    "states": [
++      {
++        "state": 0,
++        "raw0": 0,
++        "freq_hz": 0,
++        "freq_mhz": 0.0,
++        "voltage_mv": 400,
++        "sram_voltage_mv": 790,
++        "v2_f_ghz": 0.0,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 1,
++        "raw0": 388800000,
++        "freq_hz": 388800000,
++        "freq_mhz": 388.8,
++        "voltage_mv": 615,
++        "sram_voltage_mv": 790,
++        "v2_f_ghz": 0.147054,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 2,
++        "raw0": 486000000,
++        "freq_hz": 486000000,
++        "freq_mhz": 486.0,
++        "voltage_mv": 637,
++        "sram_voltage_mv": 790,
++        "v2_f_ghz": 0.197204,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 3,
++        "raw0": 648000000,
++        "freq_hz": 648000000,
++        "freq_mhz": 648.0,
++        "voltage_mv": 662,
++        "sram_voltage_mv": 790,
++        "v2_f_ghz": 0.283982,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 4,
++        "raw0": 777600000,
++        "freq_hz": 777600000,
++        "freq_mhz": 777.6,
++        "voltage_mv": 706,
++        "sram_voltage_mv": 790,
++        "v2_f_ghz": 0.387584,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 5,
++        "raw0": 972000000,
++        "freq_hz": 972000000,
++        "freq_mhz": 972.0,
++        "voltage_mv": 762,
++        "sram_voltage_mv": 790,
++        "v2_f_ghz": 0.564386,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 6,
++        "raw0": 1296000000,
++        "freq_hz": 1296000000,
++        "freq_mhz": 1296.0,
++        "voltage_mv": 881,
++        "sram_voltage_mv": 881,
++        "v2_f_ghz": 1.005905,
++        "q16_round_err_ppm": null
++      }
++    ]
++  },
++  "voltage-states14-sram": {
++    "domain": "GPU Quadrant 1 SRAM",
++    "encoding": "hz",
++    "states": [
++      {
++        "state": 0,
++        "raw0": 0,
++        "freq_hz": 0,
++        "freq_mhz": 0.0,
++        "voltage_mv": 790,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.0,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 1,
++        "raw0": 388800000,
++        "freq_hz": 388800000,
++        "freq_mhz": 388.8,
++        "voltage_mv": 790,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.24265,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 2,
++        "raw0": 486000000,
++        "freq_hz": 486000000,
++        "freq_mhz": 486.0,
++        "voltage_mv": 790,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.303313,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 3,
++        "raw0": 648000000,
++        "freq_hz": 648000000,
++        "freq_mhz": 648.0,
++        "voltage_mv": 790,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.404417,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 4,
++        "raw0": 777600000,
++        "freq_hz": 777600000,
++        "freq_mhz": 777.6,
++        "voltage_mv": 790,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.4853,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 5,
++        "raw0": 972000000,
++        "freq_hz": 972000000,
++        "freq_mhz": 972.0,
++        "voltage_mv": 790,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.606625,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 6,
++        "raw0": 1296000000,
++        "freq_hz": 1296000000,
++        "freq_mhz": 1296.0,
++        "voltage_mv": 881,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 1.005905,
++        "q16_round_err_ppm": null
++      }
++    ]
++  },
++  "voltage-states15": {
++    "domain": "GPU Quadrant 2 (GFX2 / 8 cores)",
++    "encoding": "hz",
++    "states": [
++      {
++        "state": 0,
++        "raw0": 0,
++        "freq_hz": 0,
++        "freq_mhz": 0.0,
++        "voltage_mv": 400,
++        "sram_voltage_mv": 790,
++        "v2_f_ghz": 0.0,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 1,
++        "raw0": 388800000,
++        "freq_hz": 388800000,
++        "freq_mhz": 388.8,
++        "voltage_mv": 618,
++        "sram_voltage_mv": 790,
++        "v2_f_ghz": 0.148492,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 2,
++        "raw0": 486000000,
++        "freq_hz": 486000000,
++        "freq_mhz": 486.0,
++        "voltage_mv": 646,
++        "sram_voltage_mv": 790,
++        "v2_f_ghz": 0.202816,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 3,
++        "raw0": 648000000,
++        "freq_hz": 648000000,
++        "freq_mhz": 648.0,
++        "voltage_mv": 678,
++        "sram_voltage_mv": 790,
++        "v2_f_ghz": 0.297875,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 4,
++        "raw0": 777600000,
++        "freq_hz": 777600000,
++        "freq_mhz": 777.6,
++        "voltage_mv": 721,
++        "sram_voltage_mv": 790,
++        "v2_f_ghz": 0.404228,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 5,
++        "raw0": 972000000,
++        "freq_hz": 972000000,
++        "freq_mhz": 972.0,
++        "voltage_mv": 778,
++        "sram_voltage_mv": 790,
++        "v2_f_ghz": 0.588336,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 6,
++        "raw0": 1296000000,
++        "freq_hz": 1296000000,
++        "freq_mhz": 1296.0,
++        "voltage_mv": 893,
++        "sram_voltage_mv": 893,
++        "v2_f_ghz": 1.033494,
++        "q16_round_err_ppm": null
++      }
++    ]
++  },
++  "voltage-states15-sram": {
++    "domain": "GPU Quadrant 2 SRAM",
++    "encoding": "hz",
++    "states": [
++      {
++        "state": 0,
++        "raw0": 0,
++        "freq_hz": 0,
++        "freq_mhz": 0.0,
++        "voltage_mv": 790,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.0,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 1,
++        "raw0": 388800000,
++        "freq_hz": 388800000,
++        "freq_mhz": 388.8,
++        "voltage_mv": 790,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.24265,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 2,
++        "raw0": 486000000,
++        "freq_hz": 486000000,
++        "freq_mhz": 486.0,
++        "voltage_mv": 790,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.303313,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 3,
++        "raw0": 648000000,
++        "freq_hz": 648000000,
++        "freq_mhz": 648.0,
++        "voltage_mv": 790,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.404417,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 4,
++        "raw0": 777600000,
++        "freq_hz": 777600000,
++        "freq_mhz": 777.6,
++        "voltage_mv": 790,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.4853,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 5,
++        "raw0": 972000000,
++        "freq_hz": 972000000,
++        "freq_mhz": 972.0,
++        "voltage_mv": 790,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.606625,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 6,
++        "raw0": 1296000000,
++        "freq_hz": 1296000000,
++        "freq_mhz": 1296.0,
++        "voltage_mv": 893,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 1.033494,
++        "q16_round_err_ppm": null
++      }
++    ]
++  },
++  "voltage-states16": {
++    "domain": "GPU Quadrant 3 (GFX3 / 8 cores)",
++    "encoding": "hz",
++    "states": [
++      {
++        "state": 0,
++        "raw0": 0,
++        "freq_hz": 0,
++        "freq_mhz": 0.0,
++        "voltage_mv": 400,
++        "sram_voltage_mv": 790,
++        "v2_f_ghz": 0.0,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 1,
++        "raw0": 388800000,
++        "freq_hz": 388800000,
++        "freq_mhz": 388.8,
++        "voltage_mv": 628,
++        "sram_voltage_mv": 790,
++        "v2_f_ghz": 0.153336,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 2,
++        "raw0": 486000000,
++        "freq_hz": 486000000,
++        "freq_mhz": 486.0,
++        "voltage_mv": 643,
++        "sram_voltage_mv": 790,
++        "v2_f_ghz": 0.200936,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 3,
++        "raw0": 648000000,
++        "freq_hz": 648000000,
++        "freq_mhz": 648.0,
++        "voltage_mv": 662,
++        "sram_voltage_mv": 790,
++        "v2_f_ghz": 0.283982,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 4,
++        "raw0": 777600000,
++        "freq_hz": 777600000,
++        "freq_mhz": 777.6,
++        "voltage_mv": 706,
++        "sram_voltage_mv": 790,
++        "v2_f_ghz": 0.387584,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 5,
++        "raw0": 972000000,
++        "freq_hz": 972000000,
++        "freq_mhz": 972.0,
++        "voltage_mv": 768,
++        "sram_voltage_mv": 790,
++        "v2_f_ghz": 0.573309,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 6,
++        "raw0": 1296000000,
++        "freq_hz": 1296000000,
++        "freq_mhz": 1296.0,
++        "voltage_mv": 893,
++        "sram_voltage_mv": 893,
++        "v2_f_ghz": 1.033494,
++        "q16_round_err_ppm": null
++      }
++    ]
++  },
++  "voltage-states16-sram": {
++    "domain": "GPU Quadrant 3 SRAM",
++    "encoding": "hz",
++    "states": [
++      {
++        "state": 0,
++        "raw0": 0,
++        "freq_hz": 0,
++        "freq_mhz": 0.0,
++        "voltage_mv": 790,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.0,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 1,
++        "raw0": 388800000,
++        "freq_hz": 388800000,
++        "freq_mhz": 388.8,
++        "voltage_mv": 790,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.24265,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 2,
++        "raw0": 486000000,
++        "freq_hz": 486000000,
++        "freq_mhz": 486.0,
++        "voltage_mv": 790,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.303313,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 3,
++        "raw0": 648000000,
++        "freq_hz": 648000000,
++        "freq_mhz": 648.0,
++        "voltage_mv": 790,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.404417,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 4,
++        "raw0": 777600000,
++        "freq_hz": 777600000,
++        "freq_mhz": 777.6,
++        "voltage_mv": 790,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.4853,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 5,
++        "raw0": 972000000,
++        "freq_hz": 972000000,
++        "freq_mhz": 972.0,
++        "voltage_mv": 790,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.606625,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 6,
++        "raw0": 1296000000,
++        "freq_hz": 1296000000,
++        "freq_mhz": 1296.0,
++        "voltage_mv": 893,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 1.033494,
++        "q16_round_err_ppm": null
++      }
++    ]
++  },
++  "voltage-states30": {
++    "domain": "SOC/FAB Fixed Rail (vs30)",
++    "encoding": "hz",
++    "states": [
++      {
++        "state": 0,
++        "raw0": 0,
++        "freq_hz": 0,
++        "freq_mhz": 0.0,
++        "voltage_mv": 603,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.0,
++        "q16_round_err_ppm": null
++      }
++    ]
++  },
++  "voltage-states31": {
++    "domain": "AFR (Apple Fabric Ring)",
++    "encoding": "hz",
++    "states": [
++      {
++        "state": 0,
++        "raw0": 400000000,
++        "freq_hz": 400000000,
++        "freq_mhz": 400.0,
++        "voltage_mv": 618,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.15277,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 1,
++        "raw0": 720000000,
++        "freq_hz": 720000000,
++        "freq_mhz": 720.0,
++        "voltage_mv": 693,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.345779,
++        "q16_round_err_ppm": null
++      },
++      {
++        "state": 2,
++        "raw0": 900000000,
++        "freq_hz": 900000000,
++        "freq_mhz": 900.0,
++        "voltage_mv": 746,
++        "sram_voltage_mv": null,
++        "v2_f_ghz": 0.500864,
++        "q16_round_err_ppm": null
++      }
++    ]
++  }
++}
+\ No newline at end of file
+diff --git a/tests/m1max_portals/verify_001_iohid_smc_f32_q16.c b/tests/m1max_portals/verify_001_iohid_smc_f32_q16.c
+new file mode 100644
+index 0000000..f87a9dd
+--- /dev/null
++++ b/tests/m1max_portals/verify_001_iohid_smc_f32_q16.c
+@@ -0,0 +1,385 @@
++// Clean-room independent verification of:
++// V001: IOHIDEventSystemClient evType=25 (0xff08) raw bits vs AppleSMC 'flt ' keys
++// V002: PMU tdie* ADC quantization step size (raw Q16.16 integer vs float)
++// Zero shared code with sibling agents. Strictly read-only IOKit/IOHID queries.
++
++#include <CoreFoundation/CoreFoundation.h>
++#include <IOKit/IOKitLib.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <math.h>
++#include <unistd.h>
++
++// Private IOHIDEventSystemClient declarations (standard macOS IOKit framework symbols)
++typedef struct __IOHIDEventSystemClient *IOHIDEventSystemClientRef;
++typedef struct __IOHIDServiceClient *IOHIDServiceClientRef;
++typedef struct __IOHIDEvent *IOHIDEventRef;
++
++extern IOHIDEventSystemClientRef IOHIDEventSystemClientCreate(CFAllocatorRef allocator);
++extern int IOHIDEventSystemClientSetMatching(IOHIDEventSystemClientRef client, CFDictionaryRef match);
++extern CFArrayRef IOHIDEventSystemClientCopyServices(IOHIDEventSystemClientRef client);
++extern CFTypeRef IOHIDServiceClientCopyProperty(IOHIDServiceClientRef service, CFStringRef key);
++extern IOHIDEventRef IOHIDServiceClientCopyEvent(IOHIDServiceClientRef service, int64_t type, int32_t options, int64_t depth);
++extern double IOHIDEventGetFloatValue(IOHIDEventRef event, int32_t field);
++extern int64_t IOHIDEventGetIntegerValue(IOHIDEventRef event, int32_t field);
++
++// AppleSMC read-only structures (standard 80-byte SMCParamStruct)
++typedef struct {
++    char major;
++    char minor;
++    char build;
++    char reserved;
++    uint16_t release;
++} SMCKeyData_vers_t;
++
++typedef struct {
++    uint16_t version;
++    uint16_t length;
++    uint32_t cpuPLimit;
++    uint32_t gpuPLimit;
++    uint32_t memPLimit;
++} SMCKeyData_pLimitData_t;
++
++typedef struct {
++    uint32_t dataSize;
++    uint32_t dataType;
++    uint8_t  dataAttributes;
++} SMCKeyData_keyInfo_t;
++
++typedef struct {
++    uint32_t key;
++    SMCKeyData_vers_t vers;
++    SMCKeyData_pLimitData_t pLimitData;
++    SMCKeyData_keyInfo_t keyInfo;
++    uint8_t result;
++    uint8_t status;
++    uint8_t data8;
++    uint32_t data32;
++    uint8_t bytes[32];
++} SMCKeyData_t;
++
++static uint32_t fourcc(const char *s) {
++    return ((uint32_t)(uint8_t)s[0] << 24) |
++           ((uint32_t)(uint8_t)s[1] << 16) |
++           ((uint32_t)(uint8_t)s[2] << 8)  |
++           ((uint32_t)(uint8_t)s[3]);
++}
++
++static void fourcc_str(uint32_t v, char out[5]) {
++    out[0] = (char)((v >> 24) & 0xff);
++    out[1] = (char)((v >> 16) & 0xff);
++    out[2] = (char)((v >> 8)  & 0xff);
++    out[3] = (char)(v & 0xff);
++    out[4] = '\0';
++}
++
++static int smc_read_key(io_connect_t conn, const char *keystr, uint8_t out_bytes[32], uint32_t *out_size, uint32_t *out_type) {
++    SMCKeyData_t in = {0}, out = {0};
++    size_t out_len = sizeof(out);
++    in.key = fourcc(keystr);
++    in.data8 = 9; // kSMCGetKeyInfo
++    kern_return_t kr = IOConnectCallStructMethod(conn, 2, &in, sizeof(in), &out, &out_len);
++    if (kr != KERN_SUCCESS || out.result != 0) return -1;
++
++    uint32_t sz = out.keyInfo.dataSize;
++    uint32_t tp = out.keyInfo.dataType;
++    memset(&in, 0, sizeof(in));
++    memset(&out, 0, sizeof(out));
++    in.key = fourcc(keystr);
++    in.keyInfo.dataSize = sz;
++    in.data8 = 5; // kSMCReadKey
++    out_len = sizeof(out);
++    kr = IOConnectCallStructMethod(conn, 2, &in, sizeof(in), &out, &out_len);
++    if (kr != KERN_SUCCESS || out.result != 0) return -2;
++
++    memcpy(out_bytes, out.bytes, 32);
++    *out_size = sz;
++    *out_type = tp;
++    return 0;
++}
++
++static CFDictionaryRef make_match(int page, int usage) {
++    CFStringRef keys[2] = { CFSTR("PrimaryUsagePage"), CFSTR("PrimaryUsage") };
++    CFNumberRef vals[2];
++    vals[0] = CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &page);
++    vals[1] = CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &usage);
++    CFDictionaryRef d = CFDictionaryCreate(kCFAllocatorDefault, (const void**)keys, (const void**)vals,
++                                           usage >= 0 ? 2 : 1,
++                                           &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
++    CFRelease(vals[0]);
++    CFRelease(vals[1]);
++    return d;
++}
++
++static void get_cfstr(IOHIDServiceClientRef svc, CFStringRef prop, char *buf, size_t n) {
++    buf[0] = '\0';
++    CFTypeRef v = IOHIDServiceClientCopyProperty(svc, prop);
++    if (v) {
++        if (CFGetTypeID(v) == CFStringGetTypeID()) {
++            CFStringGetCString((CFStringRef)v, buf, (CFIndex)n, kCFStringEncodingUTF8);
++        } else if (CFGetTypeID(v) == CFNumberGetTypeID()) {
++            long long num = 0;
++            CFNumberGetValue((CFNumberRef)v, kCFNumberLongLongType, &num);
++            snprintf(buf, n, "%lld", num);
++        }
++        CFRelease(v);
++    }
++}
++
++static int64_t get_cfint(IOHIDServiceClientRef svc, CFStringRef prop) {
++    int64_t num = -1;
++    CFTypeRef v = IOHIDServiceClientCopyProperty(svc, prop);
++    if (v) {
++        if (CFGetTypeID(v) == CFNumberGetTypeID()) {
++            CFNumberGetValue((CFNumberRef)v, kCFNumberSInt64Type, &num);
++        }
++        CFRelease(v);
++    }
++    return num;
++}
++
++static void test_power_rails(io_connect_t smc) {
++    printf("=== V001: IOHID 0xff08 (evType=25) vs AppleSMC Direct Read ===\n");
++    IOHIDEventSystemClientRef client = IOHIDEventSystemClientCreate(kCFAllocatorDefault);
++    CFDictionaryRef match = make_match(0xff08, -1); // all usages under page 0xff08
++    IOHIDEventSystemClientSetMatching(client, match);
++    CFRelease(match);
++
++    CFArrayRef svcs = IOHIDEventSystemClientCopyServices(client);
++    if (!svcs) {
++        printf("No 0xff08 services found\n");
++        CFRelease(client);
++        return;
++    }
++
++    CFIndex cnt = CFArrayGetCount(svcs);
++    printf("Found %ld services on page 0xff08\n", (long)cnt);
++    printf("%-24s | %-6s | %-8s | %-12s | %-12s | %-10s | %-11s | %-10s | %-10s\n",
++           "Product", "Usage", "SMCKey", "HID_Float", "HID_IntRaw", "AsF32_LE", "SMC_Hex", "SMC_F32", "BitMatch");
++    printf("----------------------------------------------------------------------------------------------------------------------------\n");
++
++    int smc_matched_exact = 0, smc_compared = 0, q16_non_smc = 0, f32_smc_count = 0;
++
++    for (CFIndex i = 0; i < cnt; i++) {
++        IOHIDServiceClientRef svc = (IOHIDServiceClientRef)CFArrayGetValueAtIndex(svcs, i);
++        char prod[64];
++        get_cfstr(svc, CFSTR("Product"), prod, sizeof(prod));
++        int64_t usage = get_cfint(svc, CFSTR("PrimaryUsage"));
++        int64_t locid = get_cfint(svc, CFSTR("LocationID"));
++
++        // Try reading SMC key from LocationID if 4 ASCII chars (or search)
++        char smckey[5] = {0};
++        if (locid > 0 && locid <= 0xFFFFFFFFLL) {
++            fourcc_str((uint32_t)locid, smckey);
++        }
++        int smckey_printable = 1;
++        for (int k = 0; k < 4; k++) {
++            if (smckey[k] < 0x20 || smckey[k] > 0x7e) smckey_printable = 0;
++        }
++        if (!smckey_printable) strcpy(smckey, "----");
++
++        // Try evType=25, field = (25 << 16) | 0
++        int32_t field25 = (25 << 16) | 0;
++        IOHIDEventRef ev = IOHIDServiceClientCopyEvent(svc, 25, 0, 0);
++        if (!ev) {
++            printf("%-24s | 0x%04llx | %-8s | (no evType=25)\n", prod, usage, smckey);
++            continue;
++        }
++
++        double fval = IOHIDEventGetFloatValue(ev, field25);
++        int64_t ival = IOHIDEventGetIntegerValue(ev, field25);
++        CFRelease(ev);
++
++        // Also test round(fval * 65536.0) as uint32 -> float32
++        double q16_scaled = fval * 65536.0;
++        if (!isfinite(q16_scaled) || q16_scaled < -2147483648.0 || q16_scaled > 2147483647.0) {
++            printf("%-24s | 0x%04llx | %-8s | (fval out of int32 range: %f)\n", prod, usage, smckey, fval);
++            continue;
++        }
++        int64_t q16_reconstructed = llround(q16_scaled);
++        uint32_t u32_from_fval = (uint32_t)(int32_t)q16_reconstructed;
++        float f32_from_fval = 0.0f;
++        memcpy(&f32_from_fval, &u32_from_fval, 4);
++
++        // Immediately read SMC key if printable and smc connected
++        char smc_hex[16] = "N/A";
++        char smc_val_s[16] = "N/A";
++        char match_s[16] = "-";
++
++        if (smc && smckey_printable) {
++            uint8_t sbytes[32] = {0};
++            uint32_t ssz = 0, stp = 0;
++            if (smc_read_key(smc, smckey, sbytes, &ssz, &stp) == 0 && ssz == 4) {
++                char tpstr[5];
++                fourcc_str(stp, tpstr);
++                uint32_t smc_u32_le = ((uint32_t)sbytes[0]) | ((uint32_t)sbytes[1] << 8) |
++                                      ((uint32_t)sbytes[2] << 16) | ((uint32_t)sbytes[3] << 24);
++                float smc_f32 = 0.0f;
++                memcpy(&smc_f32, &smc_u32_le, 4);
++                snprintf(smc_hex, sizeof(smc_hex), "0x%08x", smc_u32_le);
++                snprintf(smc_val_s, sizeof(smc_val_s), "%.6f", smc_f32);
++                smc_compared++;
++
++                // Compare exact uint32 or close float (since live sensor may tick by 1 LSB between calls)
++                if (u32_from_fval == smc_u32_le) {
++                    strcpy(match_s, "EXACT_BITS");
++                    smc_matched_exact++;
++                    f32_smc_count++;
++                } else if (fabsf(f32_from_fval - smc_f32) < 0.05f && fabs(fval) > 100.0) {
++                    strcpy(match_s, "LIVE_F32");
++                    f32_smc_count++;
++                } else if (fabs(fval - (double)smc_f32) < 0.05) {
++                    strcpy(match_s, "TRUE_Q16");
++                    q16_non_smc++;
++                } else {
++                    snprintf(match_s, sizeof(match_s), "DIFF(%s)", tpstr);
++                }
++            }
++        } else {
++            if (fabs(fval) < 100.0) {
++                strcpy(match_s, "Q16_NOSMC");
++                q16_non_smc++;
++            } else {
++                strcpy(match_s, "BIG_NOSMC");
++            }
++        }
++
++        // Check whether IOHIDEventGetIntegerValue differs from q16_reconstructed
++        printf("%-24s | 0x%04llx | %-8s | %12.4f | %12lld | %10.6f | %-11s | %-10s | %-10s (u32=0x%08x)\n",
++               prod, usage, smckey, fval, ival, f32_from_fval, smc_hex, smc_val_s, match_s, u32_from_fval);
++    }
++
++    printf("\nSummary V001: compared=%d, exact_bit_match=%d, f32_in_q16_slot=%d, true_q16=%d\n",
++           smc_compared, smc_matched_exact, f32_smc_count, q16_non_smc);
++
++    // Extra adversarial check: read back-to-back in tight loop on a stable key (e.g. VP5b, VP0b, vldo4)
++    // to check if HID_Float*65536 matches SMC key bit-for-bit AND check IOHIDEventGetIntegerValue behavior!
++    CFRelease(svcs);
++    CFRelease(client);
++}
++
++static int cmp_double(const void *a, const void *b) {
++    double da = *(const double *)a, db = *(const double *)b;
++    return (da < db) ? -1 : (da > db) ? 1 : 0;
++}
++
++static void test_tdie_quantization(void) {
++    printf("\n=== V002: PMU tdie* ADC Step Quantization Check ===\n");
++    IOHIDEventSystemClientRef client = IOHIDEventSystemClientCreate(kCFAllocatorDefault);
++    CFDictionaryRef match = make_match(0xff00, 5); // Apple vendor temperature sensors
++    IOHIDEventSystemClientSetMatching(client, match);
++    CFRelease(match);
++
++    CFArrayRef svcs = IOHIDEventSystemClientCopyServices(client);
++    if (!svcs) {
++        printf("No 0xff00/5 temp services\n");
++        CFRelease(client);
++        return;
++    }
++
++    CFIndex cnt = CFArrayGetCount(svcs);
++    int32_t field15 = (15 << 16) | 0; // kIOHIDEventFieldTemperatureLevel
++
++    // Collect tdie services
++    IOHIDServiceClientRef tdies[64];
++    char names[64][64];
++    int ntdie = 0;
++    for (CFIndex i = 0; i < cnt && ntdie < 64; i++) {
++        IOHIDServiceClientRef svc = (IOHIDServiceClientRef)CFArrayGetValueAtIndex(svcs, i);
++        char prod[64];
++        get_cfstr(svc, CFSTR("Product"), prod, sizeof(prod));
++        if (strstr(prod, "tdie") != NULL) {
++            tdies[ntdie] = svc;
++            strncpy(names[ntdie], prod, 63);
++            names[ntdie][63] = '\0';
++            ntdie++;
++        }
++    }
++    printf("Found %d tdie sensors (out of %ld total temp sensors)\n", ntdie, (long)cnt);
++
++    // Sample all tdie sensors 400 times at 10ms intervals (~4 seconds, zero CPU load)
++    const int NSAMP = 400;
++    double *all_vals = calloc((size_t)ntdie * NSAMP, sizeof(double));
++    int64_t *all_q16 = calloc((size_t)ntdie * NSAMP, sizeof(int64_t));
++
++    int *valid_cnt = calloc((size_t)ntdie, sizeof(int));
++
++    for (int s = 0; s < NSAMP; s++) {
++        for (int i = 0; i < ntdie; i++) {
++            IOHIDEventRef ev = IOHIDServiceClientCopyEvent(tdies[i], 15, 0, 0);
++            if (ev) {
++                double v = IOHIDEventGetFloatValue(ev, field15);
++                int idx = valid_cnt[i]++;
++                all_vals[i * NSAMP + idx] = v;
++                all_q16[i * NSAMP + idx] = llround(v * 65536.0);
++                CFRelease(ev);
++            }
++        }
++        usleep(10000); // 10ms
++    }
++
++    // For each sensor, find unique values and consecutive unique diffs
++    for (int i = 0; i < ntdie; i++) {
++        int nvalid = valid_cnt[i];
++        if (nvalid == 0) {
++            printf("%-20s | uniq=  0 | (all events NULL)\n", names[i]);
++            continue;
++        }
++        double tmp[400];
++        memcpy(tmp, &all_vals[i * NSAMP], (size_t)nvalid * sizeof(double));
++        qsort(tmp, (size_t)nvalid, sizeof(double), cmp_double);
++
++        double uniq[400];
++        int nu = 0;
++        for (int s = 0; s < nvalid; s++) {
++            if (nu == 0 || fabs(tmp[s] - uniq[nu - 1]) > 1e-9) {
++                uniq[nu++] = tmp[s];
++            }
++        }
++        double min_step = 1e9, max_step = 0;
++        int64_t min_q16_step = 1LL << 60;
++        double steps[400];
++        int nst = 0;
++        for (int u = 1; u < nu; u++) {
++            double d = uniq[u] - uniq[u - 1];
++            int64_t dq = llround(uniq[u] * 65536.0) - llround(uniq[u - 1] * 65536.0);
++            steps[nst++] = d;
++            if (d < min_step) min_step = d;
++            if (d > max_step) max_step = d;
++            if (dq < min_q16_step) min_q16_step = dq;
++        }
++        if (nu > 1) {
++            printf("%-20s | uniq=%3d | range=[%.6f, %.6f] | min_step=%.8f C (q16_step=%lld/65536) | first 5 steps:",
++                   names[i], nu, uniq[0], uniq[nu - 1], min_step, min_q16_step);
++            for (int k = 0; k < nst && k < 5; k++) printf(" %.6f", steps[k]);
++            printf("\n");
++        } else {
++            printf("%-20s | uniq=  1 | val=%.6f (q16=%lld)\n", names[i], uniq[0], llround(uniq[0] * 65536.0));
++        }
++    }
++
++    free(valid_cnt);
++    free(all_vals);
++    free(all_q16);
++    CFRelease(svcs);
++    CFRelease(client);
++}
++
++int main(void) {
++    io_service_t svc = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSMC"));
++    io_connect_t smc = 0;
++    if (svc) {
++        kern_return_t kr = IOServiceOpen(svc, mach_task_self(), 0, &smc);
++        IOObjectRelease(svc);
++        if (kr != KERN_SUCCESS) {
++            printf("Warning: AppleSMC IOServiceOpen failed (0x%x)\n", kr);
++            smc = 0;
++        }
++    }
++    test_power_rails(smc);
++    test_tdie_quantization();
++    if (smc) IOServiceClose(smc);
++    return 0;
++}
+diff --git a/tests/m1max_portals/verify_002_dvfs_and_dt.py b/tests/m1max_portals/verify_002_dvfs_and_dt.py
+new file mode 100644
+index 0000000..f93e2ff
+--- /dev/null
++++ b/tests/m1max_portals/verify_002_dvfs_and_dt.py
+@@ -0,0 +1,257 @@
++#!/usr/bin/env python3
++"""
++Clean-room independent verification of cartographer's IODeviceTree, DVFS, PMP,
++ghost ANE1, cache-size discrepancy, and sysctl/mach truncation claims (V003/V004).
++Zero shared code with sibling agents.
++"""
++import plistlib
++import struct
++import subprocess
++import sys
++import ctypes
++from collections import defaultdict
++
++def load_ioreg_plist(plane):
++    raw = subprocess.check_output(["ioreg", "-p", plane, "-l", "-a"])
++    return plistlib.loads(raw)
++
++def walk_tree(node, path="", out=None):
++    if out is None:
++        out = []
++    name = node.get("IORegistryEntryName", "?")
++    cur = f"{path}/{name}" if path else name
++    out.append((cur, node))
++    for ch in node.get("IORegistryEntryChildren", []):
++        walk_tree(ch, cur, out)
++    return out
++
++def decode_u32_pairs(blob):
++    if len(blob) % 8 != 0:
++        raise ValueError(f"len={len(blob)}")
++    return [struct.unpack_from("<II", blob, i) for i in range(0, len(blob), 8)]
++
++def check_dac_step(v_mv):
++    # Check if v_mv == floor(k * 3.125) for some integer k
++    # Equivalently, k = ceil(v_mv / 3.125) or floor(v_mv / 3.125)
++    # Wait: floor(k * 25 / 8) == v_mv <=> 8*v_mv <= 25*k < 8*(v_mv+1)
++    # Check if integer k exists in [ceil(8*v/25), floor((8*(v+1)-1)/25)]
++    lo = (8 * v_mv + 24) // 25
++    hi = (8 * (v_mv + 1) - 1) // 25
++    return (lo <= hi), (lo if lo <= hi else None)
++
++def main():
++    dt = load_ioreg_plist("IODeviceTree")
++    nodes = walk_tree(dt)
++    by_name = defaultdict(list)
++    phandles = {}
++    for p, n in nodes:
++        by_name[n.get("IORegistryEntryName", "")].append((p, n))
++        if "AAPL,phandle" in n:
++            vph = n["AAPL,phandle"]
++            if isinstance(vph, bytes) and len(vph) == 4:
++                ph = struct.unpack("<I", vph)[0]
++                phandles[ph] = p
++            elif isinstance(vph, int):
++                phandles[vph] = p
++
++    print("=== 1. PMGR DVFS Voltage-States Raw Binary Audit ===")
++    pmgr_nodes = by_name.get("pmgr", [])
++    if len(pmgr_nodes) != 1:
++        raise ValueError(f"expected 1 pmgr, got {len(pmgr_nodes)}")
++    pmgr_path, pmgr = pmgr_nodes[0]
++    print(f"pmgr path: {pmgr_path}")
++
++    vs_keys = sorted([k for k in pmgr.keys() if k.startswith("voltage-states")])
++    all_voltages = set()
++    all_sram_voltages = set()
++    tables = {}
++
++    for k in vs_keys:
++        blob = pmgr[k]
++        if not isinstance(blob, bytes) or len(blob) == 0 or len(blob) % 8 != 0:
++            print(f"  {k}: non-pair type={type(blob).__name__} len={len(blob) if isinstance(blob, bytes) else 'N/A'}")
++            continue
++        pairs = decode_u32_pairs(blob)
++        tables[k] = pairs
++        for f, v in pairs:
++            if v > 0:
++                all_voltages.add(v)
++        # Also look for matching sram table?
++        print(f"  {k:28s}: n={len(pairs):2d} | raw0=({pairs[0][0]}, {pairs[0][1]}mV) .. rawN=({pairs[-1][0]}, {pairs[-1][1]}mV)")
++
++    # Check sram voltage-states keys too
++    sram_keys = sorted([k for k in pmgr.keys() if "sram" in k.lower() and "voltage" in k.lower()])
++    print("SRAM voltage keys in pmgr:", sram_keys)
++    for k in sram_keys:
++        blob = pmgr[k]
++        if isinstance(blob, bytes) and len(blob) % 8 == 0:
++            pairs = decode_u32_pairs(blob)
++            tables[k] = pairs
++            for f, v in pairs:
++                if v > 0:
++                    all_sram_voltages.add(v)
++            print(f"  {k:28s}: n={len(pairs):2d} | {pairs}")
++
++    # Check voltage-states1 encoding!
++    print("\n--- E-cluster voltage-states1 detailed ---")
++    for idx, (raw0, v) in enumerate(tables["voltage-states1"]):
++        # Test both Hz and Q16-ns period interpretations
++        mhz_hz = raw0 / 1e6
++        # If raw0 is Q16-ns period: period_ns = raw0 / 65536.0 => freq_MHz = 1000.0 / (raw0 / 65536.0) = 65536000.0 / raw0
++        # Wait or if raw0 is Hz directly? Let's print both!
++        mhz_q16ns = 65536000.0 / raw0 if raw0 else 0
++        print(f"  E[{idx}]: raw0={raw0} (0x{raw0:08x}) | as_MHz={mhz_hz:.3f} | as_Q16ns_MHz={mhz_q16ns:.3f} | V={v} mV")
++
++    # Check E-cluster SRAM key
++    for sk in sorted(pmgr.keys()):
++        if "states1" in sk or "ecpu" in sk.lower() or "pcpu" in sk.lower():
++            val = pmgr[sk]
++            if isinstance(val, bytes) and len(val) <= 256:
++                print(f"  pmgr[{sk}]: len={len(val)} u32s={struct.unpack('<' + 'I'*(len(val)//4), val) if len(val)%4==0 else val.hex()}")
++
++    print("\n--- P0 (voltage-states5) vs P1 (voltage-states13) ---")
++    p0 = tables.get("voltage-states5", [])
++    p1 = tables.get("voltage-states13", [])
++    p0_sram = tables.get("voltage-states5-sram", [])
++    p1_sram = tables.get("voltage-states13-sram", [])
++    e_sram = tables.get("voltage-states1-sram", [])
++    print(f"  counts: P0={len(p0)}, P1={len(p1)}, P0_sram={len(p0_sram)}, P1_sram={len(p1_sram)}, E_sram={len(e_sram)}")
++    for i in range(max(len(p0), len(p1))):
++        f0, v0 = p0[i] if i < len(p0) else (0, 0)
++        f1, v1 = p1[i] if i < len(p1) else (0, 0)
++        s0 = p0_sram[i][1] if i < len(p0_sram) else -1
++        s1 = p1_sram[i][1] if i < len(p1_sram) else -1
++        m0 = 65536000.0 / f0 if f0 else 0.0
++        m1 = 65536000.0 / f1 if f1 else 0.0
++        print(f"  P[{i:2d}]: P0={m0:7.2f}MHz {v0:4d}mV (SRAM {s0:4d}mV, d={s0-v0:+4d}) | P1={m1:7.2f}MHz {v1:4d}mV (SRAM {s1:4d}mV, d={s1-v1:+4d}) | P1-P0={v1-v0:+4d}mV")
++
++    if e_sram:
++        print("\n--- E-cluster logic vs SRAM ---")
++        e0 = tables["voltage-states1"]
++        for i in range(len(e0)):
++            f, v = e0[i]
++            sv = e_sram[i][1] if i < len(e_sram) else -1
++            print(f"  E[{i}]: raw={f} ({f/1e6:.2f}MHz or {65536000/f:.2f}MHz) logic={v}mV sram={sv}mV diff={sv-v:+d}mV")
++
++    print("\n--- GPU Quadrants (voltage-states9/14/15/16) vs pmp/agx-dvfs-state-voltages ---")
++    gkeys = ["voltage-states9", "voltage-states14", "voltage-states15", "voltage-states16"]
++    gtabs = [tables.get(k, []) for k in gkeys]
++    n_g = max(len(t) for t in gtabs)
++    elem_max = []
++    for i in range(n_g):
++        freqs = [t[i][0] if i < len(t) else 0 for t in gtabs]
++        volts = [t[i][1] if i < len(t) else 0 for t in gtabs]
++        mx = max(volts)
++        elem_max.append(mx)
++        print(f"  G[{i}]: freq={freqs[0]/1e6:7.2f} MHz | Q0..3={volts} mV | max={mx} mV")
++
++    pmp_nodes = by_name.get("pmp", [])
++    if pmp_nodes:
++        pmp_path, pmp = pmp_nodes[0]
++        print(f"pmp path: {pmp_path}")
++        for k in ["agx-dvfs-state-voltages", "dcs-bw-threshold", "agx-fast-dcs-bw-threshold", "agx-slow-dcs-bw-threshold", "ane0-bw-threshold"]:
++            if k in pmp:
++                b = pmp[k]
++                u32s = struct.unpack("<" + "I"*(len(b)//4), b) if isinstance(b, bytes) and len(b)%4==0 else b
++                if "bw-threshold" in k and isinstance(u32s, tuple):
++                    q16 = [round(x / 65536.0, 4) for x in u32s]
++                    print(f"  pmp[{k}]: raw={u32s} | Q16={q16}")
++                else:
++                    print(f"  pmp[{k}]: raw={u32s}")
++            else:
++                # search child nodes of pmp
++                pass
++        # Also search all subnodes under pmp for those keys
++        pmp_sub = walk_tree(pmp, pmp_path)
++        for sp, sn in pmp_sub:
++            for k in sn:
++                if any(tok in k.lower() for tok in ["agx-dvfs", "bw-threshold", "lts-voltage", "ane1", "dcs-bw"]):
++                    b = sn[k]
++                    if isinstance(b, bytes) and len(b)%4 == 0 and len(b) <= 128:
++                        u32s = struct.unpack("<" + "I"*(len(b)//4), b)
++                        q16 = [round(x/65536.0, 4) for x in u32s]
++                        print(f"  {sp}[{k}]: u32={u32s} | Q16={q16}")
++                    else:
++                        print(f"  {sp}[{k}]: {b}")
++
++    print("\n--- 3.125 mV DAC Quantization Check across ALL unique voltages ---")
++    # Collect voltages from ALL voltage-states* in pmgr (including sram) AND sgx/pmp if present
++    all_v_pmgr = sorted(all_voltages | all_sram_voltages)
++    ok_cnt = 0
++    bad = []
++    for v in all_v_pmgr:
++        ok, k = check_dac_step(v)
++        if ok:
++            ok_cnt += 1
++        else:
++            bad.append(v)
++    print(f"PMGR unique non-zero voltages: total={len(all_v_pmgr)}, match floor(k*3.125mV)={ok_cnt}, mismatches={bad}")
++    print(f"Values: {all_v_pmgr}")
++    # Null control: what fraction of random integers in [400..1100] match floor(k*3.125)?
++    # Density of floor(k*3.125) is 8/25 = 32%!
++    import math
++    null_hits = sum(1 for v in range(400, 1101) if check_dac_step(v)[0])
++    null_p = null_hits / (1101 - 400)
++    hyper_p = math.comb(null_hits, ok_cnt) / math.comb(701, ok_cnt) if ok_cnt <= null_hits else 0.0
++    print(f"Null control: density of floor(k*3.125) in [400..1100] is {null_hits}/701 = {null_p:.4f}")
++    print(f"Chance of {ok_cnt}/{len(all_v_pmgr)} matches: iid={null_p**ok_cnt:.3e}, exact_hypergeometric={hyper_p:.3e}")
++    if bad:
++        sys.exit(2)
++
++    print("\n=== 2. P-core L2 Cache Size: IODeviceTree vs sysctl ===")
++    for p, n in nodes:
++        if "l2-cache-size" in n or "l1-dcache-size" in n:
++            l2 = struct.unpack("<I", n["l2-cache-size"])[0] if isinstance(n.get("l2-cache-size"), bytes) and len(n["l2-cache-size"])==4 else n.get("l2-cache-size")
++            l1d = struct.unpack("<I", n["l1-dcache-size"])[0] if isinstance(n.get("l1-dcache-size"), bytes) and len(n["l1-dcache-size"])==4 else n.get("l1-dcache-size")
++            cluster = n.get("cluster-type", b"")
++            print(f"  {p}: cluster={cluster} l1d={l1d} l2={l2} ({l2/(1024*1024) if isinstance(l2,int) else l2} MiB)")
++    for key in ["hw.perflevel0.l2cachesize", "hw.perflevel1.l2cachesize", "hw.cachelinesize", "hw.memsize", "hw.memsize_usable", "hw.cachesize"]:
++        val = subprocess.check_output(["sysctl", "-n", key]).decode().strip()
++        print(f"  sysctl {key} = {val}")
++
++    print("\n=== 3. Ghost ANE1 & Phandle 0x14f Check ===")
++    ane1_hits = []
++    for p, n in nodes:
++        if "ane1" in p.lower():
++            ane1_hits.append((p, "<node name>"))
++        for k, v in n.items():
++            if "ane1" in k.lower():
++                ane1_hits.append((p, f"prop:{k}"))
++            elif isinstance(v, bytes) and b"ANE1" in v:
++                ane1_hits.append((p, f"bytes:{k}"))
++            elif isinstance(v, str) and "ane1" in v.lower():
++                ane1_hits.append((p, f"str:{k}={v}"))
++    print(f"Total ANE1 occurrences in IODeviceTree: {len(ane1_hits)}")
++    for p, why in ane1_hits[:25]:
++        print(f"  {p} -> {why}")
++    clpc_nodes = by_name.get("clpc", [])
++    for cp, cn in clpc_nodes:
++        for k in sorted(cn.keys()):
++            if "ane" in k.lower():
++                b = cn[k]
++                u32s = struct.unpack("<" + "I"*(len(b)//4), b) if isinstance(b, bytes) and len(b)%4==0 else b
++                print(f"  {cp}[{k}] = {[hex(x) for x in u32s] if isinstance(u32s, tuple) else u32s}")
++    print(f"  Does phandle 0x14f exist in IODeviceTree? {0x14f in phandles} (nearby: {[hex(x) for x in sorted(phandles.keys()) if 0x148 <= x <= 0x155]})")
++
++    print("\n=== 4. SGX / GPU MTR Thermal Sites & Fast-Die Mask ===")
++    for p, n in by_name.get("sgx", []):
++        for k in sorted(n.keys()):
++            if any(t in k.lower() for t in ["mtr", "fast-die", "sochot", "sensor", "temp", "fuse", "quad"]):
++                v = n[k]
++                if isinstance(v, bytes) and len(v) <= 64:
++                    u32s = struct.unpack("<" + "I"*(len(v)//4), v) if len(v)%4==0 else None
++                    print(f"  {p}[{k}]: len={len(v)} hex={v.hex()} u32={[hex(x) for x in u32s] if u32s else None}")
++                else:
++                    print(f"  {p}[{k}]: {v}")
++
++    print("\n=== 5. DCS Typo Check (DCS_31_31 vs DCS_30_31) ===")
++    for p, n in nodes:
++        for k, v in n.items():
++            if isinstance(v, bytes) and b"DCS_31_31" in v:
++                idx = v.find(b"DCS_31_31")
++                print(f"  Found DCS_31_31 in {p}[{k}]: {v[max(0,idx-24):idx+32]!r}")
++            if isinstance(v, bytes) and b"DCS_30_31" in v:
++                print(f"  Found DCS_30_31 in {p}[{k}]")
++
++if __name__ == "__main__":
++    main()
+diff --git a/tests/m1max_portals/verify_003_dczid_and_zva.c b/tests/m1max_portals/verify_003_dczid_and_zva.c
+new file mode 100644
+index 0000000..bdd1922
+--- /dev/null
++++ b/tests/m1max_portals/verify_003_dczid_and_zva.c
+@@ -0,0 +1,114 @@
++// Clean-room independent verification of V005:
++// 1. Read DCZID_EL0 directly in inline asm
++// 2. Test CTR_EL0 trap (SIGILL) cleanly via sigsetjmp/siglongjmp
++// 3. Empirically execute `dc zva` on a 256-byte 0xFF-filled buffer to prove
++//    exact zeroed block size (64B vs 128B hw.cachelinesize)
++// 4. Verify host_basic_info.memory_size vs hw.memsize_usable 32-bit truncation
++
++#include <mach/mach.h>
++#include <sys/sysctl.h>
++#include <signal.h>
++#include <setjmp.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++static sigjmp_buf g_jmp;
++static volatile sig_atomic_t g_got_sigill = 0;
++
++static void sigill_handler(int sig) {
++    (void)sig;
++    g_got_sigill = 1;
++    siglongjmp(g_jmp, 1);
++}
++
++__attribute__((noinline))
++static void exec_dc_zva(void *ptr) {
++    asm volatile("dc zva, %0" :: "r"(ptr) : "memory");
++}
++
++int main(void) {
++    // 1. DCZID_EL0
++    uint64_t dczid = 0;
++    asm volatile("mrs %0, dczid_el0" : "=r"(dczid));
++    uint64_t bs = dczid & 0xFULL;
++    uint64_t dzp = (dczid >> 4) & 1ULL;
++    size_t zva_bytes = 4ULL << bs;
++    printf("DCZID_EL0 = 0x%llx (BS=%llu => %zu bytes, DZP=%llu)\n", dczid, bs, zva_bytes, dzp);
++
++    // 2. Empirically test dc zva on 256-byte 0xFF buffer aligned to 256 bytes
++    uint8_t *buf = NULL;
++    if (posix_memalign((void **)&buf, 256, 256) != 0) abort();
++    memset(buf, 0xFF, 256);
++
++    // Execute dc zva at offset +64 (inside second 64B chunk of first 128B cache line!)
++    exec_dc_zva(buf + 64);
++
++    int first_zero = -1, last_zero = -1, zero_count = 0;
++    for (int i = 0; i < 256; i++) {
++        if (buf[i] == 0x00) {
++            if (first_zero < 0) first_zero = i;
++            last_zero = i;
++            zero_count++;
++        } else if (buf[i] != 0xFF) {
++            printf("UNEXPECTED byte at %d: 0x%02x\n", i, buf[i]);
++        }
++    }
++    printf("Empirical dc zva(buf+64): zeroed_count=%d, range=[%d..%d]\n", zero_count, first_zero, last_zero);
++
++    // Also test at offset +73 (unaligned within [64..127]) to verify 64B alignment masking!
++    memset(buf, 0xAA, 256);
++    exec_dc_zva(buf + 73);
++    first_zero = -1; last_zero = -1; zero_count = 0;
++    for (int i = 0; i < 256; i++) {
++        if (buf[i] == 0x00) {
++            if (first_zero < 0) first_zero = i;
++            last_zero = i;
++            zero_count++;
++        }
++    }
++    printf("Empirical dc zva(buf+73): zeroed_count=%d, range=[%d..%d]\n", zero_count, first_zero, last_zero);
++    free(buf);
++
++    // 3. Test CTR_EL0 trap
++    struct sigaction sa = {0}, oldsa = {0};
++    sa.sa_handler = sigill_handler;
++    sigemptyset(&sa.sa_mask);
++    sigaction(SIGILL, &sa, &oldsa);
++    uint64_t ctr = 0;
++    if (sigsetjmp(g_jmp, 1) == 0) {
++        asm volatile("mrs %0, ctr_el0" : "=r"(ctr));
++        printf("CTR_EL0 readable: 0x%llx\n", ctr);
++    } else {
++        printf("CTR_EL0 trapped with SIGILL (got_sigill=%d)\n", (int)g_got_sigill);
++    }
++    sigaction(SIGILL, &oldsa, NULL);
++
++    // 4. CNTFRQ_EL0 and CNTVCT_EL0
++    uint64_t cntfrq = 0, cntvct = 0;
++    asm volatile("mrs %0, cntfrq_el0" : "=r"(cntfrq));
++    asm volatile("mrs %0, cntvct_el0" : "=r"(cntvct));
++    printf("CNTFRQ_EL0 = %llu Hz, CNTVCT_EL0 = %llu\n", cntfrq, cntvct);
++
++    // 5. host_basic_info.memory_size vs hw.memsize_usable vs hw.cachesize[0]
++    host_basic_info_data_t hbi = {0};
++    mach_msg_type_number_t count = HOST_BASIC_INFO_COUNT;
++    kern_return_t kr = host_info(mach_host_self(), HOST_BASIC_INFO, (host_info_t)&hbi, &count);
++    uint64_t memsize = 0, memsize_usable = 0, cachesize[10] = {0};
++    size_t sz = sizeof(memsize);
++    if (sysctlbyname("hw.memsize", &memsize, &sz, NULL, 0) != 0) { perror("hw.memsize"); return 1; }
++    sz = sizeof(memsize_usable);
++    if (sysctlbyname("hw.memsize_usable", &memsize_usable, &sz, NULL, 0) != 0) { perror("hw.memsize_usable"); return 1; }
++    sz = sizeof(cachesize);
++    if (sysctlbyname("hw.cachesize", cachesize, &sz, NULL, 0) != 0) { perror("hw.cachesize"); return 1; }
++    if (kr != KERN_SUCCESS) { fprintf(stderr, "host_info failed: %d\n", kr); return 1; }
++    printf("host_basic_info (kr=%d): memory_size (u32)=%u (0x%08x), max_mem (u64)=%llu (0x%llx)\n",
++           kr, hbi.memory_size, hbi.memory_size, (unsigned long long)hbi.max_mem, (unsigned long long)hbi.max_mem);
++    printf("sysctl hw.memsize        = %llu (0x%llx)\n", memsize, memsize);
++    printf("sysctl hw.memsize_usable = %llu (0x%llx), low32 = %u (0x%08x)\n",
++           memsize_usable, memsize_usable, (uint32_t)memsize_usable, (uint32_t)memsize_usable);
++    printf("sysctl hw.cachesize[0..3]= %llu, %llu, %llu, %llu\n",
++           cachesize[0], cachesize[1], cachesize[2], cachesize[3]);
++    return 0;
++}
+diff --git a/tests/m1max_portals/verify_004_smc_pairs.c b/tests/m1max_portals/verify_004_smc_pairs.c
+new file mode 100644
+index 0000000..dc5da35
+--- /dev/null
++++ b/tests/m1max_portals/verify_004_smc_pairs.c
+@@ -0,0 +1,136 @@
++// Clean-room independent check of AppleSMC anomalies claimed in #11:
++// 1. GPU thermal sensor pairs Tg04/05..Tg0S/0T exact +9.200 C offset?
++// 2. ANE thermal sensors Ta05/06/0D/0E stuck ~8.4/10.8 C while ANE gated?
++// 3. Asymmetric fan max RPM: F0Mx=5348 vs F1Mx=5776?
++// Strictly read-only AppleSMC queries.
++
++#include <IOKit/IOKitLib.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <string.h>
++#include <math.h>
++#include <unistd.h>
++
++typedef struct { char major, minor, build, reserved; uint16_t release; } SMCKeyData_vers_t;
++typedef struct { uint16_t version, length; uint32_t cpuPLimit, gpuPLimit, memPLimit; } SMCKeyData_pLimitData_t;
++typedef struct { uint32_t dataSize, dataType; uint8_t dataAttributes; } SMCKeyData_keyInfo_t;
++typedef struct {
++    uint32_t key;
++    SMCKeyData_vers_t vers;
++    SMCKeyData_pLimitData_t pLimitData;
++    SMCKeyData_keyInfo_t keyInfo;
++    uint8_t result, status, data8;
++    uint32_t data32;
++    uint8_t bytes[32];
++} SMCKeyData_t;
++
++static uint32_t fourcc(const char *s) {
++    return ((uint32_t)(uint8_t)s[0] << 24) | ((uint32_t)(uint8_t)s[1] << 16) |
++           ((uint32_t)(uint8_t)s[2] << 8)  | ((uint32_t)(uint8_t)s[3]);
++}
++static void fourcc_str(uint32_t v, char o[5]) {
++    o[0]=(v>>24)&0xff; o[1]=(v>>16)&0xff; o[2]=(v>>8)&0xff; o[3]=v&0xff; o[4]=0;
++}
++
++static int smc_read_idx(io_connect_t conn, uint32_t idx, char out_key[5]) {
++    SMCKeyData_t in = {0}, out = {0};
++    size_t olen = sizeof(out);
++    in.data8 = 8; // kSMCGetKeyFromIndex
++    in.data32 = idx;
++    if (IOConnectCallStructMethod(conn, 2, &in, sizeof(in), &out, &olen) != KERN_SUCCESS || out.result != 0)
++        return -1;
++    fourcc_str(out.key, out_key);
++    return 0;
++}
++
++static int smc_read(io_connect_t conn, const char *k, float *fval, char type_out[5], uint32_t *sz_out, uint8_t raw[32]) {
++    SMCKeyData_t in = {0}, out = {0};
++    size_t olen = sizeof(out);
++    in.key = fourcc(k);
++    in.data8 = 9;
++    if (IOConnectCallStructMethod(conn, 2, &in, sizeof(in), &out, &olen) != KERN_SUCCESS || out.result != 0) return -1;
++    uint32_t sz = out.keyInfo.dataSize, tp = out.keyInfo.dataType;
++    fourcc_str(tp, type_out);
++    *sz_out = sz;
++    memset(&in, 0, sizeof(in)); memset(&out, 0, sizeof(out));
++    in.key = fourcc(k);
++    in.keyInfo.dataSize = sz;
++    in.data8 = 5;
++    olen = sizeof(out);
++    if (IOConnectCallStructMethod(conn, 2, &in, sizeof(in), &out, &olen) != KERN_SUCCESS || out.result != 0) return -2;
++    memcpy(raw, out.bytes, 32);
++    if (strcmp(type_out, "flt ") == 0 && sz == 4) {
++        uint32_t u = (uint32_t)raw[0] | ((uint32_t)raw[1] << 8) |
++                     ((uint32_t)raw[2] << 16) | ((uint32_t)raw[3] << 24);
++        memcpy(fval, &u, 4);
++        return 0;
++    }
++    return 1;
++}
++
++int main(void) {
++    io_service_t svc = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSMC"));
++    io_connect_t conn = 0;
++    if (!svc || IOServiceOpen(svc, mach_task_self(), 0, &conn) != KERN_SUCCESS) {
++        printf("Failed to open AppleSMC\n"); return 1;
++    }
++    IOObjectRelease(svc);
++
++    // Get #KEY count
++    float dummy = 0; char tp[5] = {0}; uint32_t sz = 0; uint8_t raw[32] = {0};
++    if (smc_read(conn, "#KEY", &dummy, tp, &sz, raw) < 0 || sz < 4) {
++        fprintf(stderr, "Failed to read #KEY\n"); IOServiceClose(conn); return 1;
++    }
++    uint32_t nkeys = ((uint32_t)raw[0]<<24) | ((uint32_t)raw[1]<<16) | ((uint32_t)raw[2]<<8) | (uint32_t)raw[3];
++    printf("Total SMC keys (#KEY): %u (type=%s sz=%u)\n", nkeys, tp, sz);
++
++    printf("\n--- All Tg* (GPU thermal) keys (2 samples, 200ms apart) ---\n");
++    char tg_keys[64][5];
++    int ntg = 0;
++    char ta_keys[64][5];
++    int nta = 0;
++    for (uint32_t i = 0; i < nkeys; i++) {
++        char k[5];
++        if (smc_read_idx(conn, i, k) == 0) {
++            if (k[0]=='T' && k[1]=='g' && ntg < 64) strcpy(tg_keys[ntg++], k);
++            if (k[0]=='T' && k[1]=='a' && nta < 64) strcpy(ta_keys[nta++], k);
++        }
++    }
++    float tg1[64], tg2[64];
++    for (int i = 0; i < ntg; i++) {
++        if (smc_read(conn, tg_keys[i], &tg1[i], tp, &sz, raw) != 0) tg1[i] = NAN;
++    }
++    usleep(200000);
++    // Name-based pairing for known GPU sensor pairs (Tg04/05, Tg0C/0D, Tg0K/0L, Tg0S/0T)
++    for (int i = 0; i < ntg; i++) {
++        if (smc_read(conn, tg_keys[i], &tg2[i], tp, &sz, raw) != 0) tg2[i] = NAN;
++        printf("  %s: t0=%9.4f C | t1=%9.4f C", tg_keys[i], tg1[i], tg2[i]);
++        char prev_name[5] = { tg_keys[i][0], tg_keys[i][1], tg_keys[i][2], (char)(tg_keys[i][3] - 1), 0 };
++        for (int j = 0; j < ntg; j++) {
++            if (strcmp(tg_keys[j], prev_name) == 0 && (tg_keys[i][3] == '5' || tg_keys[i][3] == 'D' || tg_keys[i][3] == 'L' || tg_keys[i][3] == 'T')) {
++                printf(" | pair(%s-%s): d0=%+9.5f C, d1=%+9.5f C",
++                       tg_keys[i], tg_keys[j], tg1[i]-tg1[j], tg2[i]-tg2[j]);
++                break;
++            }
++        }
++        printf("\n");
++    }
++
++    printf("\n--- All Ta* (ANE thermal) keys ---\n");
++    for (int i = 0; i < nta; i++) {
++        float v = NAN;
++        int rc = smc_read(conn, ta_keys[i], &v, tp, &sz, raw);
++        printf("  %s: rc=%d type=%s val=%.5f C\n", ta_keys[i], rc, tp, v);
++    }
++
++    printf("\n--- Fan keys (F0Mx, F1Mx, F0Mn, F1Mn, F0Ac, F1Ac) ---\n");
++    const char *fkeys[] = {"F0Mx", "F1Mx", "F0Mn", "F1Mn", "F0Ac", "F1Ac"};
++    for (int i = 0; i < 6; i++) {
++        float v = NAN;
++        int rc = smc_read(conn, fkeys[i], &v, tp, &sz, raw);
++        printf("  %s: rc=%d type=%s val=%.2f\n", fkeys[i], rc, tp, v);
++    }
++
++    IOServiceClose(conn);
++    return 0;
++}

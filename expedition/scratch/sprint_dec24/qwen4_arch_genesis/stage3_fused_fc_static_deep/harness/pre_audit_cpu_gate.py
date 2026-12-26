@@ -136,6 +136,7 @@ def probe_step0_attention_health(
     seed: int = 370,
     min_norm_h: float = 0.65,
     max_pmax_mean: float = 0.35,
+    max_pmax_peak: float = 0.65,
     max_pmax_99_frac: float = 0.01,
 ) -> tuple[bool, dict[str, Any]]:
     """G2: Single CPU forward+backward Step-0 attention entropy & gradient-norm probe."""
@@ -170,16 +171,26 @@ def probe_step0_attention_health(
         for h in range(int(p_f.shape[1])):
             nh_h = float(norm_ent[:, h, t_mask].mean().item())
             pm_h = float(p_max[:, h, t_mask].mean().item())
+            pp_h = float(p_max[:, h, t_mask].max().item())
             f99_h = float((p_max[:, h, t_mask] > 0.99).float().mean().item())
             h_ok = (
                 math.isfinite(nh_h) and nh_h >= min_norm_h
                 and math.isfinite(pm_h) and pm_h <= max_pmax_mean
+                and math.isfinite(pp_h) and pp_h <= max_pmax_peak
                 and math.isfinite(f99_h) and f99_h <= max_pmax_99_frac
             )
             if not h_ok:
                 ok = False
             head_reports.append(
-                {"layer": li, "head": h, "norm_H": nh_h, "p_max_mean": pm_h, "frac_gt_099": f99_h, "pass": h_ok}
+                {
+                    "layer": li,
+                    "head": h,
+                    "norm_H": nh_h,
+                    "p_max_mean": pm_h,
+                    "p_max_peak": pp_h,
+                    "frac_gt_099": f99_h,
+                    "pass": h_ok,
+                }
             )
     if len(head_reports) == 0:
         ok = False

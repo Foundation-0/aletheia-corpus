@@ -231,6 +231,8 @@ class LlamaBlock(nn.Module):
         self.norm2 = RMSNorm(D)
         self.gate_up = nn.Linear(D, 2 * cfg.mlp_hidden, bias=False)
         self.down = nn.Linear(cfg.mlp_hidden, D, bias=False)
+        self.sdpa_backend_mode: str = "auto"
+        self.last_sdpa_backend_used: str = "uninitialized"
 
     def forward(
         self,
@@ -266,10 +268,26 @@ class LlamaBlock(nn.Module):
             attn = (p @ v.to(work_dt)).to(x.dtype)
         else:
             if T == 1:
+                self.last_sdpa_backend_used = "sdpa_step"
                 attn = F.scaled_dot_product_attention(q, k, v, is_causal=False)
             elif S == T:
-                attn = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+                if self.sdpa_backend_mode == "flash":
+                    from torch.nn.attention import SDPBackend, sdpa_kernel
+
+                    with sdpa_kernel(SDPBackend.FLASH_ATTENTION):
+                        attn = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+                    self.last_sdpa_backend_used = "flash"
+                elif self.sdpa_backend_mode == "math":
+                    from torch.nn.attention import SDPBackend, sdpa_kernel
+
+                    with sdpa_kernel(SDPBackend.MATH):
+                        attn = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+                    self.last_sdpa_backend_used = "math"
+                else:
+                    self.last_sdpa_backend_used = "auto"
+                    attn = F.scaled_dot_product_attention(q, k, v, is_causal=True)
             else:
+                self.last_sdpa_backend_used = "sdpa_masked"
                 cmask = torch.ones(T, S, dtype=torch.bool, device=x.device).tril(S - T)
                 attn = F.scaled_dot_product_attention(q, k, v, attn_mask=cmask)
         x = x + self.o_proj(attn.transpose(1, 2).reshape(B, T, D))
@@ -287,6 +305,11 @@ class LlamaRoPE(nn.Module):
         self.final_norm = RMSNorm(cfg.d_model)
         self.lm_head = nn.Linear(cfg.d_model, cfg.vocab_size, bias=False)
         self._init_weights()
+
+    def set_sdpa_backend(self, mode: str) -> None:
+        require(mode in ("auto", "flash", "math"), f"Unsupported Llama SDPA backend mode: {mode}")
+        for blk in self.layers:
+            blk.sdpa_backend_mode = mode
 
     def _init_weights(self) -> None:
         nn.init.normal_(self.embed.weight, std=0.02)
@@ -767,6 +790,11 @@ class Qwen4Mini(nn.Module):
         self.lm_head = nn.Linear(cfg.d_model, cfg.vocab_size, bias=False)
         self._init_weights()
 
+    def set_sdpa_backend(self, mode: str) -> None:
+        require(mode in ("auto", "flash", "math"), f"Unsupported Llama SDPA backend mode: {mode}")
+        for blk in self.layers:
+            blk.sdpa_backend_mode = mode
+
     def _init_weights(self) -> None:
         nn.init.normal_(self.embed.weight, std=0.02)
         nn.init.normal_(self.lm_head.weight, std=1.0 / math.sqrt(self.cfg.d_model))
@@ -844,14 +872,67 @@ def build_baseline_arm(arm: str) -> nn.Module:
     raise ValueError(f"Unknown baseline arm: {arm}")
 
 
-def charged_train_macs_per_seq_baseline(arm: str, t: int, executed: bool = False) -> int:
+def charged_train_flops_per_seq_baseline(
+    arm: str,
+    t: int,
+    executed: bool = False,
+    llama_sdpa_backend: str = "flash",
+) -> int:
+    """Exact train FLOPs/seq (fwd+bwd): backend-exact Llama SDPA (flash vs math) & Qwen GDN bwd asymmetry."""
     cs = 32
     nc = (t + cs - 1) // cs if t > 0 else 0
-    t_pad = nc * cs
     if arm == "llama":
+        if not executed:
+            return 6 * charged_train_macs_per_seq_baseline(arm, t, executed=False)
+        require(llama_sdpa_backend in ("flash", "math"), f"Unsupported llama_sdpa_backend: {llama_sdpa_backend}")
+        lin_fwd_macs = t * (5 * (4 * 128 * 128 + 3 * 128 * 296) + 128 * 256)
+        if llama_sdpa_backend == "math":
+            # Math SDPA executes full dense T*T attention pairs & saves P (2.0x bwd -> 6x fwd MACs; 1,929,904,128 @ T=256)
+            att_fwd_macs = 5 * 2 * 128 * (t * t)
+            return 6 * (lin_fwd_macs + att_fwd_macs)
+        # Ideal causal triangular FlashAttention-2 model: T*(T+1)//2 pairs in fwd + 2.5x bwd recomputation (7x fwd MACs).
+        # Note: Live CUDA FlashAttention-2 diagonal-tile masking executes small additional masked tile MACs (~+0.5*B_c*T),
+        # which is conservative against Primary and empirically recorded during GPU launch via FlopCounterMode telemetry.
+        att_fwd_macs = 5 * 2 * 128 * (t * (t + 1) // 2)
+        return 6 * lin_fwd_macs + 7 * att_fwd_macs
+    if arm == "qwen4_mini":
+        if not executed:
+            return 6 * charged_train_macs_per_seq_baseline(arm, t, executed=False)
+        fixed_non_rec = (
+            3 * (128 * 528 + 256 * 4)
+            + 128 * 592
+            + 9 * 2 * 512 * 16 + 8 * 512 * 4
+            + 4 * 128 * (8 + 1 + 3 * 3 * 32)
+            + 128 * 256
+        )
+        idx = 96 * t * (t // 4)
+        att = 2 * 128 * t * t
+        non_rec_fwd = t * fixed_non_rec + idx + att
+        # Exact CPU-profiled forward + backward MACs per Qwen GDN layer (Hv=8, cs=32, dk=dv=16):
+        # fwd = 5,734,400 MACs; bwd = 12,288,000 MACs (+2x dL GEMM from solve_triangular bwd, -1x trsm, -4 boundary state ops)
+        hv, d = 8, 16
+        gdn_fwd_layer = hv * nc * (3 * cs * cs * d + cs * (cs - 1) * d + 3 * cs * d * d)
+        gdn_bwd_layer = hv * nc * (8 * cs * cs * d + cs * (cs - 1) * d) + hv * max(0, 6 * nc - 4) * cs * d * d
+        return 6 * non_rec_fwd + 2 * 3 * (gdn_fwd_layer + gdn_bwd_layer)
+    raise ValueError(f"Unknown baseline arm: {arm}")
+
+
+def charged_train_macs_per_seq_baseline(
+    arm: str,
+    t: int,
+    executed: bool = False,
+    llama_sdpa_backend: str = "flash",
+) -> int:
+    cs = 32
+    nc = (t + cs - 1) // cs if t > 0 else 0
+    if arm == "llama":
+        if executed:
+            return (charged_train_flops_per_seq_baseline(arm, t, executed=True, llama_sdpa_backend=llama_sdpa_backend) + 3) // 6
         att_pairs = t * (t + 1) // 2
         return t * (5 * (4 * 128 * 128 + 3 * 128 * 296) + 128 * 256) + 5 * 2 * 128 * att_pairs
     if arm == "qwen4_mini":
+        if executed:
+            return (charged_train_flops_per_seq_baseline(arm, t, executed=True) + 3) // 6
         rec_state_tok = 3 * 3 * (8 * 16 * 16)
         fixed_non_rec = (
             3 * (128 * 528 + 256 * 4)
@@ -860,12 +941,6 @@ def charged_train_macs_per_seq_baseline(arm: str, t: int, executed: bool = False
             + 4 * 128 * (8 + 1 + 3 * 3 * 32)
             + 128 * 256
         )
-        if executed:
-            gdn_chunk_mm = 3 * 3 * nc * 8 * cs * cs * 16
-            gdn_tri_solve = 3 * nc * 8 * cs * (cs - 1) * 16
-            idx = 96 * t * (t // 4)
-            att = 2 * 128 * t * t
-            return t * fixed_non_rec + t_pad * rec_state_tok + gdn_chunk_mm + gdn_tri_solve + idx + att
         idx = 96 * sum(i // 4 for i in range(1, t + 1))
         att = 2 * 128 * sum(min(64, i - i % 4) + i % 4 for i in range(1, t + 1))
         return t * (fixed_non_rec + rec_state_tok) + idx + att

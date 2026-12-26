@@ -63,7 +63,7 @@ a_*=\frac BA,\qquad
 R(a)-R(a_*)=\frac{A(a-a_*)^2}{(1+a)^2(1+a_*)}.
 $$
 - A3 build operator. **Operator.** $A_{bt}=\max_c|x_{btc}|$, $Q_{bt}(x)=h(A_{bt})\,\operatorname{clip}(\operatorname{RNE}(x/h(A_{bt})))$, with J's separate W8 and Q1.15 step, endpoints and zero rule. Change only the reduction axes at existing activation stores. Preserve weight groups and physical stores.
-- Dec 25 T⁰ operators · [WEAVER_808_BRAID_SYNTHESIS.md](../../scratch/sprint_dec24/portal_zenodo_25580159/WEAVER_808_BRAID_SYNTHESIS.md) `003746f86542` · [PEEL_E1_RECEIPT.md](../../scratch/sprint_dec24/siliquant_e1_ridge_probe/PEEL_E1_RECEIPT.md) `b90e7aaea449` · [PEEL_B1_RECEIPT.md](../../scratch/sprint_dec24/crystalspinor_v2_probe/PEEL_B1_RECEIPT.md) `29dcf9945a0c` · [PORTAL_25580159_RECEIPT.md](../../scratch/sprint_dec24/portal_zenodo_25580159/PORTAL_25580159_RECEIPT.md) `8b7875e8e8d8`
+- Dec 25 T⁰ ops (`WEAVER_808` `003746f86542`, `PEEL_E1` `b90e7aaea449`, `PEEL_B1` `29dcf9945a0c`, `P808` `8b7875e8e8d8`)
 1. Fiber-Unidentifiability: $\inf_{\hat F}\max_{u\in\{x,x'\}}|\hat F(S(u))-F(u)|\ge\tfrac12|F(x)-F(x')|$.
 2. E1 3-term ridge: $a^*=\frac{B-C}{(A-C)}$, $C=-\mathbb E[SE]$ (`17,273/17,273`).
 3. B1 Gram split: $g\cdot s(1-s)\rho^2$ (distinct-correlated) vs $g(1-s)(1-\rho^2)$ (repeated-correlated).
@@ -102,7 +102,6 @@ $$
 - SOP-26 reproduced 121 silent drops out of 128 inventoried claims, then reached zero in the explicit accounting fixture. Use source provenance before packaging. Receipt `47795770e2ec`.
 - Dec 25 verdicts: `math0#341` blog upgrade `52/41/0`; `quant#217` sleep paper `8/8`; Portal 808 `0/6` Millennium proved; A3+fp_loss+BoundedLLG GO, B1 peeled (`0.17σ`); E1 honest HOLD pending Stein shrinkage.
 
-- 
 - `LPI-16/17`(m0208[]H200);`LPI-16/17`
 - `L16`;;$Q_{66}^*=\frac{55300}{19149}$;$\frac{B_{g,A}}{B_{g,D}}=\frac{55823263}{22689695}=2.4603$;$E(V,c)-[(1-V)E_m+VE_f(c)]=\frac{V(1-V)M_{22}\bar Q_{22}(c)}{A_{22}}(\nu_f(c)-\nu_m)^2\ge 0$;$\frac12Q_{66}^*$;$(L^*)^2=\frac{163075}{4843}\to(\ell/r_o)^*=5.8028$;$d\alpha_x(f(x,e))=g(\alpha(x),\alpha_E(e))$;`+10.26 MPa`;`3.355×`;`72/25`
 - `L17`;;$\Pi_{u\to v}(w)=w-\frac{\langle v,w\rangle}{1+\langle u,v\rangle}(u+v)$;$\arctan\alpha$;$\det G=\frac{256}{625},hol^2=\frac{64}{185}$;$\Omega\approx|\delta A||\delta B|\sin\phi$;$-\frac25$;$\Delta^2=\frac{16}{25}$;$a_\ell=0/1$;$g_a=J^\top J+aI$;`-0.30/-0.27`;`3.93×/2.67×`;`p=.0072`
@@ -158,20 +157,6 @@ $$
 - C109(L152-155)
 - C110(+L156-158)
 - C111(W21)
-- C112
-- C113
-- C114
-- C115
-- C116
-- C117
-- C118
-- C125
-- C120
-- C121
-- C122
-- C123
-- C124
-- C125
 - C75;;$T(g)T(h)=T(gh)+\delta(h)T(gh^{-1})$;$E_5$;$P=(\frac{25}{4},\frac{75}{8}),2P=(\frac{1681}{144},-\frac{62279}{1728})$;$E_{11,13}$;$Q=(\frac{537}{4},-\frac{26109}{8})$;$\Delta=-2^{12}3^{12}\cdot 11\cdot 13^6$;$a_p(E_d)=(\frac dp)a_p(E)$;$v_{n+k-1}\le W_n\le t^n W_0$;$4r(r-1)$;$L(M)=-3$;$(x^2+y^2)M$;$\sum_{i=0}^r s^i+(1-s)\sum_{i=0}^{r-1}(r-i)s^i=r+1$;`21/25`;`63,120/63,120`;`1,270/1,270`;`3/5`;`2/3`
 - C63(145P647-648AXv1);$9113+89=9202,Q_{iso}^2=I,\frac{64}{25},\frac{33}{25},\frac{27}{29}>\frac{23}{25},\Delta E\in[1.2686,1.2705],\frac{1681}{144}$
 - C62(141P628-646);$8865+248=9113,\det(DMD)=4^{\sum e_i}\det M,\frac{96953}{12000},\frac{19}{29},\frac{23}{29},\frac{101}{111},\frac{17}{72},J(x)x=0$
@@ -226,8 +211,8 @@ $$
 - 2. `EXP-SGQ4`:`B4+\gamma\Delta W_{A5}`
 - 3.RAG`PRIV=0`,Caelis(.9587)
 ## Slot 4 Living PI Threads
-- Dec 26 math wave sealed. `math0#343` `cca9239` has 186 named proofs, `continuum#97` `9c49071` has 54, `math0#344` `cf68bfd` has 156 and 19,287 exact checks, `definition#19` `b41ba72` has 77, and `continuum#98` `d3ab933` has 70 plus 20 definitions and 4,096 finite morphology cases. Four fresh kernel checks exited 0. The integrated `math0#344` replay was in progress at T0. [Wave audit](../../verification/AUDIT_LOG.md#2026-12-26-math-and-industrial-geometry-wave-close)
-- ALIVE. `LPI-360` metriplectic quantization, loops, diffusion and lapse/horizon. `LPI-361` block rounding and Schröder prime QRD, `LPI-361b` 67-degree/golden-angle rotation and SIMP + Helmholtz, `LPI-361c` roughing/finishing and Stoney skinning. `LPI-357`: `ML-5` PARTIAL (`52042d40`), `ML-5b` FALSIFIED NO-GO (`5e594708`, R4 3/3 byte-exact), `ML-6` HOLD (`e0dc2705`, both gates falsified, 71.05% input SSE). `LPI-363/b` SHIPPED (`LoopedWSP#5/#4` `bbcb650a`, `GroupMamba#7/#5/#6` `66a2d680`, `math0#346` 6 Init thms `19530c7d`). P812 Baez PMP1: Astra `a06eb0ef77f7` R4 3/3; companion `1cd62f85dd5a` served by `claude-opus-5-5` fallback.
+- Dec 26 math wave SHAs: `math0#343` `cca9239`, `continuum#97` `9c49071`, `math0#344` `cf68bfd` (`19,287` checks), `definition#19` `b41ba72`, `continuum#98` `d3ab933` (`4,096` cases). [Wave audit](../../verification/AUDIT_LOG.md#2026-12-26-math-and-industrial-geometry-wave-close)
+- ALIVE: `LPI-360` metriplectic; `LPI-361/b/c` block QRD, golden-angle SIMP, Stoney; `LPI-357`: `ML-5` `52042d40`, `ML-5b` NO-GO `5e594708`, `ML-6` HOLD `e0dc2705`; `LPI-363/b` SHIPPED (`LoopedWSP#5/#4` `bbcb650a`, `GroupMamba#7/#5/#6` `66a2d680`, `math0#346` `19530c7d`); P812 Astra `a06eb0ef77f7`, `opus-5-5` `1cd62f85dd5a`.
 - LPI-344 EIM-1 and LPI-345 Peer remain ALIVE through blog integration and transfer builds. LPI-346 SOP-26 is locally verified with shipping pending.
 - LPI-347 source hashes and Dec 22–25 status are in the [audit](../../verification/AUDIT_LOG.md#2026-12-25-lpi-347-t⁰-sealing-receipts). Savant report/inventory `c3cc60eaa166` / `ddbf0f713520`.
 - LPI-348 historic `compactions_since_savant_sweep = 2/10`, now 0/10 (Dec 26 `95998c280b5a`). LPI-349 Zenodo 25580159 ALIVE (P808, 7-pillar braid `003746f86542`). LPI-350..353 Wave 2 sealed: math0#342 `6d22b434`, quotient-lp-bounds#30 `2be009c8`, weft#556 `466c648`, quant#218 `c3599e3`; math0#341 `7c81241` MERGED; E1 Stein PARTIAL/HOLD 0/6 scalar 2/6 spectral; 1337 braid `9da0601b6855`, U1..U3 HOLD/PI_SIGNOFF; WIP 25/25.
@@ -238,6 +223,8 @@ $$
 - `LPI-335f` `KG-335G-1..5` + `math0#326` (`c511501`, 23 inline figs, 39 Lean thms, CI OK, 0 `opus56` leaks; `math0#325` also OPEN)
 - `LPI-336..339b`: `dory2_sm86_kernels` PASS (`369.2 GB/s`, `13.98ms` 124L W4 graph, `p95=10.08us` SAM+A4); `devin/fusion` Pro-paywall (`rc=1`)->`gpt-6.3-astra`/`swe-2-1`
 - **Dec 26 SEALED (`6/6` CI GREEN, `668` Lean thms):** `math0#343/#344/#345@42d8cf9` (`186/156/125`, `M1–M3` + GW `$k^2/4$`), `continuum#97/#98` (`54/70`), `definition#19` (`77`); peer posts LIVE (`1337#2932`, `hybrid-cls-v2#4`). `ML-1` (`734000bb381b`): `1A` `FALSIFIED` (`9.5%/9.9%` overhead), `1B` `M3` `0/0` rank bypass / exact `60%` `L=8` wall, `1C` `poincare_h3` `PROMOTE` vs RMSNorm (`A3=0`, `-20%` K8 drift -> `weft#557`).
+- D39 (`19:20Z`): `LPI-374`/`math0#351` `f6c35d23` (`Gal=C_2\times C_2\times S_3\times S_4`, $[K:\mathbb Q]=48$, $\Delta=-563$, $\lambda_2=3+2\sqrt2=H(1)^{-2}$, $Cl(\mathrm{Ring}\cap\mathrm{Kiss})\simeq S^1$, $[64,27,8]\leftrightarrow[64,37,4]$); `math0#354` `62ff0496`+`taletskii#1` `7a07e05a` ($\frac{2}{(k+1)(k+2)}\le\lambda_c(k)\le\frac{2}{(k-1)(k-2)}$, $\lim_{k\to\infty}k^2\lambda_c(k)=2$, $(\frac32)^2>\frac{11}{5}>(\frac54)^2$, $k\ge6$ $K_{k+2}+K_2$, $k=5$ $n=19$ $1359>1245$); `connected_k4` `e1de9c57` ($\Phi(G)=\frac{4^{|V|}D_4^2}{2^{|E|}i^2}\le1$, $(121/128)^M$, $(2048/753)^2<8$, $\lambda_c(T_4)=27/16$); `v4_braid` `b1bb937f` (`2/3\to11184811/16777216`); `LPI-375`/`kernels#51` `8dc4b25f` (`bank=(x+23(x\gg5)+31(x\gg10))\&31`, `128B` Metal period, AMX `4096B/+128B`, `388.8MHz` DVFS `<85%`).
+- D40 (20:23Z): P815/k#52 (V021,V008 24.5/167.9us,ANE lut/Q15.16,21.77TF); S3 R9 FAIL(KG4=T,2MiB) OOD4x 1.97/4.11,4K 754/590B/s,31/28%; v4 2.12x/0.53x; v5 742230e9 live 4103/729us@128K,413@L5(0v,21GB/s:8w/G16/2xV/Q,Mu).
 - `LPI-364` SHIPPED `Foundation-0/math0#347` `de34e49bf45e` (64 pure-`Init`). `LPI-365` P813 PARTIAL_CONVERGENCE, `[D_scale, D_gate]=0`, $c^*(Z)=\frac{1}{Z+\lambda(1-Z)}$.
 ## Slot 5 Next-Wake Queue
 - Reconcile `LPI-347` `S-01..S-10`, Peer Stage 2B and `LPI-349`.

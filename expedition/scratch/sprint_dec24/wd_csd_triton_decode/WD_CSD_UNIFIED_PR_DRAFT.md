@@ -24,7 +24,11 @@ Two measured hardware bottlenecks drove the progression from `0.855x` (`v1`) to 
 | `128K` passkey (`32/8`) | `1509.0` / `137.71` | `1625.7` (`0.933x`) | `1157.3` (`1.312x`) | `809.5` (`1.864x`, `67.63`) | `542.4` (`2.782x`, `45.61`) | `-66.9%` (`3.02x` tok/J) | `88.1%` (`2/154/3036`) |
 | `Dory-2.0-4B` L5 (`8K`, `24/8`) | `123.8` / `10.60` | `149.1` (`0.824x`) | `110.7` (`1.123x`) | `112.3` (`1.102x`, `9.27`) | `92.8` (`1.334x`, `7.23`) | `-31.8%` (`1.47x` tok/J) | `64.8%` (`1/51/252`) |
 
-In `v3` at `128K` INT8, per-stage medians are `screen = 106.5 us`, `compact = 20.5 us`, `gather = 425.0 us`, and `reduce = 11.3 us` (compared with `1046.5 us` gather in `v2`). On `Dory-2.0-4B` L5 (`8K`), the offline Kubo-Ando fold keeps pre-fold FP64 dot error `<= 8.88e-15` (`inv_res = 1.05e-15`, `cond_L = 4.795`).
+In `v3` at `128K` INT8, per-stage medians are `screen = 106.5 us`, `compact = 20.5 us`, `gather = 425.0 us` (`78%`), and `reduce = 11.3 us` (`gather = 706.6 us`, `87%` in BF16). `v3` reaches `1.864x` BF16 and `2.782x` INT8 (`3.02x` tok/J), below our `2.5x` BF16 / `4.0x` INT8 stretch gate due to single-CTA gather occupancy and residual `64`-split skew.
+
+Related studies cover the `sm_86` async-copy queue law (`https://github.com/Moissanite-Labs/kernels/pull/48`), `(23, 31)` bank skew and staggered epilogue waits (`https://github.com/Moissanite-Labs/kernels/pull/50`), and spherical frame-potential LP bounds (`https://github.com/Foundation-0/math0/pull/353`).
+
+On `Dory-2.0-4B` L5 (`8K`), the offline Kubo-Ando fold keeps pre-fold FP64 dot error `<= 8.88e-15` (`inv_res = 1.05e-15`, `cond_L = 4.795`).
 
 ## 2. Formal Foundation, Metric Theory, and Bilinear Quantization
 

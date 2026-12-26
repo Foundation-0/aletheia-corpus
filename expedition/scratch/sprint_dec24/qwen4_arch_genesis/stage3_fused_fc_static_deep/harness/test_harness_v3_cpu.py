@@ -157,10 +157,16 @@ def _make_v3_passing_fixture(proto: Stage3Protocol, target_flops: int) -> dict[s
         n_attn_layers=proto.n_attn_layers_primary, attn_heads=proto.attn_heads,
         min_keep_clusters=proto.min_keep_clusters,
     )
-    pruned_ev = int(round(0.62 * exp_causal))
-    prune_ratio = float(pruned_ev) / float(exp_causal)
+    # Exact physically-realizable per-head fixed-archive partition (128 clusters, sum=4096, max=64):
+    # [64]*16 + [32]*80 + [16]*32 = 1024 + 2560 + 512 = 4096 tokens/head; drop 66x32 + 32x16 = 2624 tokens/step/head!
+    sizes_h = [64] * 16 + [32] * 80 + [16] * 32
+    drops_h = [0] * 16 + [0] * 14 + [proto.decode_steps] * 66 + [proto.decode_steps] * 32
+    pc_h = sum(drops_h)
+    pe_h = sum(sz * dr for sz, dr in zip(sizes_h, drops_h))
     tot_c = 128 * exp_head_q
-    pr_c = int(round(0.65 * tot_c))
+    pr_c = proto.attn_heads * pc_h
+    pruned_ev = proto.attn_heads * pe_h
+    prune_ratio = float(pruned_ev) / float(exp_causal)
     cl_ratio = float(pr_c) / float(tot_c)
     t256 = {
         "recall_exact": 0.70, "recall_fuzzy": 0.65, "copy_uniform": 0.94, "copy_struct": 0.96,
@@ -200,10 +206,17 @@ def _make_v3_passing_fixture(proto: Stage3Protocol, target_flops: int) -> dict[s
         n_ex_t = n_ex + 160
         has_p = (n_ex % proto.batch_size) != 0
         n_steps = ((n_ex // proto.batch_size) + (1 if has_p else 0)) + ((n_ex_t - n_ex) // proto.batch_size)
+        from architecture_v3 import expected_profiled_mm_flops_per_seq_v3 as _exp_mm_fn
         arms[a] = {
             "steps": n_steps,
             "seen_examples": n_ex_t,
             "train_only_s": 139.8,
+            "warmup_steps_untimed": 2,
+            "llama_sdpa_backend": ("flash" if a == "llama" else None),
+            "cuda_step0_profiled_mm_flops_per_seq": _exp_mm_fn(a, proto.seq_len),
+            "cuda_step0_profiled_sdpa_fwd_flops_per_seq": (167_772_160 if a == "llama" else None),
+            "cuda_step0_profiled_sdpa_bwd_flops_per_seq": (419_430_400 if a == "llama" else None),
+            "cuda_step0_profiled_flops_per_seq": (1_721_335_808 if a == "llama" else None),
             "eq_work_examples_actual": n_ex,
             "algorithmic_flops_eq_work": n_ex * alg_f,
             "executed_flops_eq_work": n_ex * exec_f,
@@ -221,6 +234,7 @@ def _make_v3_passing_fixture(proto: Stage3Protocol, target_flops: int) -> dict[s
             "post_teardown_allocated_bytes": 0,
             "post_teardown_reserved_mib": 0.0,
             "train_integrity_ok": True,
+            "same_data_eval": _ev(l256, l1024),
             "equal_work_eval": _ev(l256, l1024),
             "equal_time_eval": _ev(l256, l1024),
             "decode_4k_exact_eager": {
@@ -280,6 +294,18 @@ def _make_v3_passing_fixture(proto: Stage3Protocol, target_flops: int) -> dict[s
                     "total_cluster_evals": tot_c, "pruned_cluster_evals": pr_c,
                     "cluster_prune_ratio": cl_ratio,
                     "max_cluster_size": 64,
+                    "per_head_pruning": [
+                        {
+                            "head": hi,
+                            "total_cluster_evals": tot_c // proto.attn_heads,
+                            "pruned_cluster_evals": pc_h,
+                            "pruned_token_evals": pe_h,
+                            "max_cluster_size": 64,
+                            "cluster_sizes": list(sizes_h),
+                            "cluster_pruned_steps": list(drops_h),
+                        }
+                        for hi in range(proto.attn_heads)
+                    ],
                     "prune_auto_gate_threshold": 0.50, "pruning_enabled_gate": True,
                     "end_to_end_logit_max_err": 0.05, "end_to_end_argmax_match": 1.0,
                 }
@@ -321,7 +347,106 @@ def run_all_tests() -> None:
     macs_alg = {a: charged_train_macs_per_seq_v3(a, 256, executed=False) for a in STAGE3_ARMS}
     macs_exec = {a: charged_train_macs_per_seq_v3(a, 256, executed=True) for a in STAGE3_ARMS}
     require(macs_exec["fc_static_deep_v3"] > macs_alg["fc_static_deep_v3"], "Expected exec > alg MACs")
-    # P1.4: Verify executed FC train FLOPs include exact 3,590,324,224 fused HD GEMM FLOPs/batch16 (roofline.py)!
+    # P1.4 + R4 P0.1: Verify executed FLOPs match exact CPU forward+backward operator profiling (0-FLOP residual on qwen4_mini!)
+    from torch.utils._python_dispatch import TorchDispatchMode as _TDM
+    import baselines_v3 as _b3
+
+    class _ExactMacCounter(_TDM):
+        def __init__(self) -> None:
+            self.macs = 0
+
+        def __torch_dispatch__(self, func, types, args=(), kwargs=None):
+            kwargs = kwargs or {}
+            name = str(func)
+            if name == "aten.mm.default":
+                self.macs += int(args[0].shape[0] * args[0].shape[1] * args[1].shape[1])
+            elif name == "aten.addmm.default":
+                self.macs += int(args[1].shape[0] * args[1].shape[1] * args[2].shape[1])
+            elif name == "aten.bmm.default":
+                self.macs += int(args[0].shape[0] * args[0].shape[1] * args[0].shape[2] * args[1].shape[2])
+            elif name == "aten.linalg_solve_triangular.default":
+                a_sh, b_sh = args[0].shape, args[1].shape
+                batch = 1
+                for dim_v in a_sh[:-2]:
+                    batch *= int(dim_v)
+                n_s, nrhs = int(a_sh[-1]), int(b_sh[-1])
+                tri = n_s * (n_s - 1) // 2 if bool(kwargs.get("unitriangular", False)) else n_s * (n_s + 1) // 2
+                self.macs += batch * tri * nrhs
+            elif name == "aten.convolution.default":
+                out_c = func(*args, **kwargs)
+                self.macs += int(out_c.shape[0] * out_c.shape[1] * out_c.shape[2] * args[1].shape[1] * args[1].shape[2])
+                return out_c
+            elif name == "aten.convolution_backward.default":
+                self.macs += int(2 * args[0].shape[0] * args[0].shape[1] * args[0].shape[2] * args[2].shape[1] * args[2].shape[2])
+            return func(*args, **kwargs)
+
+    # Single Qwen GDN layer fwd (5,734,400) + bwd (12,288,000) exact MAC profiling
+    q_p = torch.randn(1, 256, 4, 16, requires_grad=True)
+    k_p = torch.randn(1, 256, 4, 16, requires_grad=True)
+    v_p = torch.randn(1, 256, 8, 16, requires_grad=True)
+    g_p = -torch.ones(1, 256, 8, requires_grad=True)
+    b_p = torch.full((1, 256, 8), 0.5, requires_grad=True)
+    with _ExactMacCounter() as _gf:
+        _go, _ = _b3.chunk_gated_delta_rule(q_p, k_p, v_p, g_p, b_p, chunk_size=32)
+    with _ExactMacCounter() as _gb:
+        _go.sum().backward()
+    require(_gf.macs == 5_734_400 and _gb.macs == 12_288_000, f"GDN fwd/bwd MAC mismatch: {_gf.macs}/{_gb.macs}")
+
+    # Full qwen4_mini fwd+bwd profiled FLOPs == charged_train_flops_per_seq_v3(..., executed=True) (0-FLOP diff!)
+    torch.manual_seed(370)
+    x_prof = torch.randint(0, 256, (1, 256), dtype=torch.long)
+    m_qp = build_arm_v3("qwen4_mini").float().train()
+    with _ExactMacCounter() as _qmf:
+        _qlg, _qax = m_qp(x_prof, targets=x_prof)
+    with _ExactMacCounter() as _qmb:
+        (_qlg.sum() + _qax).backward()
+    prof_qwen_flops = 2 * (_qmf.macs + _qmb.macs)
+    led_qwen_flops = charged_train_flops_per_seq_v3("qwen4_mini", 256, executed=True)
+    require(prof_qwen_flops == led_qwen_flops == 1_186_332_672, f"Qwen executed FLOP mismatch: prof={prof_qwen_flops} != led={led_qwen_flops}")
+
+    # R5 P0.1: Full llama math-SDPA CPU profiled FLOPs == charged_train_flops_per_seq_v3("llama", 256, True, "math") (0-FLOP diff!)
+    m_lp = build_arm_v3("llama").float().train()
+    m_lp.set_sdpa_backend("math")
+    with _ExactMacCounter() as _lmf:
+        _llg, _ = m_lp(x_prof)
+    with _ExactMacCounter() as _lmb:
+        _llg.sum().backward()
+    prof_llama_math = 2 * (_lmf.macs + _lmb.macs)
+    led_llama_math = charged_train_flops_per_seq_v3("llama", 256, executed=True, llama_sdpa_backend="math")
+    require(
+        prof_llama_math == led_llama_math == 1_929_904_128
+        and all(blk.last_sdpa_backend_used == "math" for blk in m_lp.layers),
+        f"Llama math-SDPA FLOP mismatch: prof={prof_llama_math} != led={led_llama_math}",
+    )
+    m_lp.set_sdpa_backend("flash")
+    from torch.utils.flop_counter import FlopCounterMode as _FCM
+    with _FCM(display=False) as _fl_f:
+        _llg_fl, _ = m_lp(x_prof)
+    with _FCM(display=False) as _fl_b:
+        _llg_fl.sum().backward()
+    fl_f_ops = {str(k): v for k, v in _fl_f.get_flop_counts().get("Global", {}).items()}
+    fl_b_ops = {str(k): v for k, v in _fl_b.get_flop_counts().get("Global", {}).items()}
+    fl_sdpa_f = sum(v for k, v in fl_f_ops.items() if "scaled_dot_product" in k)
+    fl_sdpa_b = sum(v for k, v in fl_b_ops.items() if "scaled_dot_product" in k)
+    fl_mm_tot = fl_f_ops.get("aten.mm", 0) + fl_b_ops.get("aten.mm", 0)
+    require(
+        all(blk.last_sdpa_backend_used == "flash" for blk in m_lp.layers)
+        and fl_mm_tot == 1_426_587_648
+        and fl_sdpa_f > 0 and 2 * fl_sdpa_b == 5 * fl_sdpa_f,
+        f"Llama Flash-only SDPA profiling/2.5x-bwd check failed: mm={fl_mm_tot}, sdpa_f={fl_sdpa_f}, sdpa_b={fl_sdpa_b}",
+    )
+    led_llama_flash = charged_train_flops_per_seq_v3("llama", 256, executed=True, llama_sdpa_backend="flash")
+    require(led_llama_flash == 1_721_335_808, f"Unexpected Llama flash FLOPs: {led_llama_flash}")
+
+    # Confirm ALL 4 confirmatory arms hit <=0.05% executed-FLOP EqW parity (Llama Flash target = 10.631T!)
+    t_eqw_flops = 6176 * led_llama_flash
+    for a_eq in STAGE3_CORE_ARMS:
+        ex_eq = compute_exact_eq_work_examples(a_eq, 256, t_eqw_flops, charged_train_macs_per_seq_v3, flops_fn=charged_train_flops_per_seq_v3)
+        ef_eq = ex_eq * charged_train_flops_per_seq_v3(a_eq, 256, executed=True)
+        rel_eq = abs(ef_eq - t_eqw_flops) / float(t_eqw_flops)
+        require(rel_eq <= 0.0005, f"Arm {a_eq} EqW executed FLOP drift {rel_eq:.5%} > 0.05% (ex={ex_eq})")
+
+    # Verify executed FC train FLOPs include exact 3,590,324,224 fused HD GEMM FLOPs/batch16 (roofline.py)!
     f_exec_v3 = charged_train_flops_per_seq_v3("fc_static_deep_v3", 256, executed=True)
     f_alg_v3 = charged_train_flops_per_seq_v3("fc_static_deep_v3", 256, executed=False)
     # Batch16 HD GEMM FLOPs = 3,590,324,224 vs alg HD state FLOPs = 6 * 16 * 256 * 4 * 3072 = 301,989,888
@@ -373,6 +498,8 @@ def run_all_tests() -> None:
     b_hd = 2.0 * torch.sigmoid(torch.randn(2, 40, 4, dtype=torch.float64, generator=gen_hd))
     y_ref_hd, s_ref_hd = chunk_gated_delta_rule_ref(q_hd, k_hd, v_hd, g_hd, b_hd, chunk_size=32, output_final_state=True)
     y_ast_hd, s_ast_hd = _mod_hd.fused_householder_delta(q_hd, k_hd, v_hd, g_hd, b_hd, chunk_size=32, output_final_state=True)
+    # R5 P1.1: Verify fused_householder_delta exposes its actual post-execution backend ("fallback" on CPU FP64!)
+    require(hasattr(_mod_hd, "get_last_hd_backend") and _mod_hd.get_last_hd_backend() == "fallback", f"Expected fallback HD backend on CPU FP64, got {getattr(_mod_hd, 'get_last_hd_backend', lambda: None)()}")
     astra_hd_err = max(float((y_ref_hd - y_ast_hd).abs().max().item()), float((s_ref_hd - s_ast_hd).abs().max().item()))
     require(astra_hd_err <= 1e-12, f"Astra fused_householder_delta FP64 parity exceeded 1e-12: {astra_hd_err}")
     # GQA 2->4 head parity between harness ref & Astra fused_householder_delta (R1 Audit P1)
@@ -547,13 +674,14 @@ def run_all_tests() -> None:
     arch_big.build_prefill_clusters(k_big, v_big, chronological=True, block_size=2)
 
     def _sim_fp32_gather(q_scaled, *, k_clus, v_clus, clus_mask, kept_cluster_mask, k_base, v_base, base_bias, clus_bias, logit_accum_dtype):
+        acc_dt = torch.float64 if logit_accum_dtype == "float64" else torch.float32
         Hq, Cq, Mq, Dq = k_clus.shape
         kt = clus_mask & kept_cluster_mask.unsqueeze(-1)
-        sb = (q_scaled.float().unsqueeze(1) @ k_base.float().transpose(-1, -2)).squeeze(1) + base_bias.float()
-        sc = ((q_scaled.float().unsqueeze(1) @ k_clus.float().reshape(Hq, Cq * Mq, Dq).transpose(-1, -2)).squeeze(1) + clus_bias.float().reshape(Hq, Cq * Mq)).masked_fill(~kt.reshape(Hq, Cq * Mq), float("-inf"))
+        sb = (q_scaled.to(acc_dt).unsqueeze(1) @ k_base.to(acc_dt).transpose(-1, -2)).squeeze(1) + base_bias.to(acc_dt)
+        sc = ((q_scaled.to(acc_dt).unsqueeze(1) @ k_clus.to(acc_dt).reshape(Hq, Cq * Mq, Dq).transpose(-1, -2)).squeeze(1) + clus_bias.to(acc_dt).reshape(Hq, Cq * Mq)).masked_fill(~kt.reshape(Hq, Cq * Mq), float("-inf"))
         pr = F.softmax(torch.cat((sb, sc), dim=-1), dim=-1)
         nb = k_base.shape[1]
-        return ((pr[:, :nb].unsqueeze(1) @ v_base.float()).squeeze(1) + (pr[:, nb:].unsqueeze(1) @ v_clus.float().reshape(Hq, Cq * Mq, Dq)).squeeze(1)).to(q_scaled.dtype)
+        return ((pr[:, :nb].unsqueeze(1) @ v_base.to(acc_dt)).squeeze(1) + (pr[:, nb:].unsqueeze(1) @ v_clus.to(acc_dt).reshape(Hq, Cq * Mq, Dq)).squeeze(1)).to(q_scaled.dtype)
 
     register_sparse_gather_kernel(_sim_fp32_gather)
     try:
@@ -606,6 +734,181 @@ def run_all_tests() -> None:
         register_sparse_gather_kernel(None)
     ok_mp, rat_mp = arch_mp.verify_query_certificate(q_mp, y_mp, delta=1e-3, query_pos=64)
     require(ok_mp and rat_mp <= 1.0, f"P0.3 FP32-prefill->BF16-archive cert failed: ok={ok_mp}, rat={rat_mp}")
+
+    # R4 Audit P0.2: FP32 archive + BF16 query + constant value 1.00390625, delta=0.001 (NO kernel override!) -> default bound PASS!
+    const_v = 1.00390625
+    arch_mp2 = ClusteredCertifiedArchiveV3(torch.zeros(1, 32, dtype=torch.float32), torch.full((1, 32), const_v, dtype=torch.float32), alibi_slopes=(0.0,), n_clusters=2)
+    arch_mp2.build_prefill_clusters(torch.zeros(1, 4, 32, dtype=torch.float32), torch.full((1, 4, 32), const_v, dtype=torch.float32), chronological=True, block_size=2)
+    q_mp2 = torch.zeros(1, 32, dtype=torch.bfloat16)
+    y_mp2 = arch_mp2.query(q_mp2, delta=1e-3, min_keep_clusters=1, query_pos=4, sparse_backend="ref")
+    err_mp2 = float((y_mp2.double() - const_v).pow(2).sum(dim=-1).sqrt().max().item())
+    bnd_mp2 = arch_mp2.certified_error_bound(1e-3)
+    ok_mp2, rat_mp2 = arch_mp2.verify_query_certificate(q_mp2, y_mp2, delta=1e-3, query_pos=4)
+    require(ok_mp2 and rat_mp2 <= 1.0 and math.isfinite(bnd_mp2) and err_mp2 <= bnd_mp2, f"R4 P0.2 FP32-archive/BF16-query underbound: err={err_mp2} > bnd={bnd_mp2}")
+
+    # R4 Audit P1.1: FP64 sparse query at q=2^20, k=8 MUST request & attest float64 accumulation (0 cert violations!)
+    req_seen_f64: list[str] = []
+
+    def _spy_f64_gather(q_scaled, *, k_clus, v_clus, clus_mask, kept_cluster_mask, k_base, v_base, base_bias, clus_bias, logit_accum_dtype):
+        req_seen_f64.append(str(logit_accum_dtype))
+        return _sim_fp32_gather(q_scaled, k_clus=k_clus, v_clus=v_clus, clus_mask=clus_mask, kept_cluster_mask=kept_cluster_mask, k_base=k_base, v_base=v_base, base_bias=base_bias, clus_bias=clus_bias, logit_accum_dtype=logit_accum_dtype)
+
+    arch_f64q = ClusteredCertifiedArchiveV3(torch.zeros(1, 32, dtype=torch.float64), torch.zeros(1, 32, dtype=torch.float64), alibi_slopes=(0.0625,), n_clusters=2)
+    arch_f64q.build_prefill_clusters(k_big.double(), v_big.double(), chronological=True, block_size=2)
+    register_sparse_gather_kernel(_spy_f64_gather)
+    try:
+        y_f64q = arch_f64q.query(q_big.double(), delta=1e-3, min_keep_clusters=1, query_pos=4, sparse_backend="triton")
+    finally:
+        register_sparse_gather_kernel(None)
+    ok_f64q, rat_f64q = arch_f64q.verify_query_certificate(q_big.double(), y_f64q, delta=1e-3, query_pos=4)
+    require(ok_f64q and rat_f64q <= 1.0 and req_seen_f64 == ["float64"] and arch_f64q.last_sparse_logit_accum_dtype == "float64", f"R4 P1.1 FP64 sparse accum failed: req={req_seen_f64}, ok={ok_f64q}, rat={rat_f64q}")
+
+    # R5 Audit P0.2: Exact R5 counterexample (D=32, delta=0.001, slope=1/16, 6 singleton clusters, query_pos=5,
+    # q=(2^20*17, 1*15), null/final keys=(2^20*17, +-2^-9*15), opposing unit values) -> exact real err = tanh(15/512) = 0.029288496
+    # MUST be bounded with 0 violations across FP64, FP32, AND BF16 (both ref & FP32-gather)!
+    exact_r5_err = math.tanh(15.0 / 512.0)
+    for dt_r5, bk_r5 in (
+        (torch.float64, "ref"),
+        (torch.float32, "ref"),
+        (torch.bfloat16, "ref"),
+        (torch.bfloat16, "triton"),
+    ):
+        q_r5 = torch.cat((torch.full((1, 17), float(2**20), dtype=dt_r5), torch.ones((1, 15), dtype=dt_r5)), dim=-1)
+        kn_r5 = torch.cat((torch.full((1, 17), float(2**20), dtype=dt_r5), torch.full((1, 15), -float(2**-9), dtype=dt_r5)), dim=-1)
+        vn_r5 = torch.zeros((1, 32), dtype=dt_r5); vn_r5[0, 0] = 1.0
+        kc_r5 = torch.zeros((1, 6, 32), dtype=dt_r5)
+        kc_r5[0, 5, :17] = float(2**20); kc_r5[0, 5, 17:] = float(2**-9)
+        vc_r5 = torch.zeros((1, 6, 32), dtype=dt_r5); vc_r5[0, 5, 0] = -1.0
+        arch_r5 = ClusteredCertifiedArchiveV3(kn_r5, vn_r5, alibi_slopes=(0.0625,), n_clusters=6)
+        arch_r5.build_prefill_clusters(kc_r5, vc_r5, chronological=True, block_size=1)
+        register_sparse_gather_kernel(_sim_fp32_gather if bk_r5 == "triton" else None)
+        try:
+            y_r5 = arch_r5.query(q_r5, delta=1e-3, min_keep_clusters=1, query_pos=5, sparse_backend=bk_r5)
+        finally:
+            register_sparse_gather_kernel(None)
+        bnd_r5 = arch_r5.certified_error_bound(1e-3)
+        ok_r5, rat_r5 = arch_r5.verify_query_certificate(q_r5, y_r5, delta=1e-3, query_pos=5)
+        # True exact real output at coord 0 is -tanh(15/512) (since k_null has v=+1, score 17*2^40 - 15/512 and k[5] has v=-1, score 17*2^40 + 15/512)
+        err_r5_vs_real = abs(float(y_r5[0, 0].double().item()) - (-exact_r5_err))
+        require(
+            ok_r5 and rat_r5 <= 1.0 and math.isfinite(bnd_r5) and err_r5_vs_real <= bnd_r5 and exact_r5_err <= bnd_r5,
+            f"R5 P0.2 counterexample underbounded (dt={dt_r5}, bk={bk_r5}): err_real={err_r5_vs_real:.6f}, bnd={bnd_r5:.6f}, ok={ok_r5}",
+        )
+
+    # R5 Audit P1.2: NaN values MUST fail preliminary certification (last_cert_ok == False, 0 pruned) & independent verifier!
+    kn_nv = torch.zeros(1, 32, dtype=torch.bfloat16)
+    vn_nv = torch.zeros(1, 32, dtype=torch.bfloat16)
+    kc_nv = torch.zeros(1, 8, 32, dtype=torch.bfloat16)
+    vc_nv = torch.zeros(1, 8, 32, dtype=torch.bfloat16); vc_nv[0, 0, 0] = float("nan")
+    arch_nv = ClusteredCertifiedArchiveV3(kn_nv, vn_nv, alibi_slopes=(0.0625,), n_clusters=4)
+    arch_nv.build_prefill_clusters(kc_nv, vc_nv, chronological=True, block_size=2)
+    q_nv = torch.ones(1, 32, dtype=torch.bfloat16)
+    y_nv = arch_nv.query(q_nv, delta=1e-3, min_keep_clusters=1, query_pos=8, sparse_backend="ref")
+    ok_nv, _ = arch_nv.verify_query_certificate(q_nv, y_nv, delta=1e-3, query_pos=8)
+    require((not arch_nv.last_cert_ok) and (not bool(arch_nv.last_cert_ok_t.item())) and arch_nv.last_pruned_tokens == 0 and (not ok_nv), "R5 P1.2 NaN V passed preliminary certification!")
+
+    # R6 Audit P0.2: Underflow-safe norm at values=1e-200, Q=K=0, delta=0.001 ALiBi (rejects wrong 0 output, accepts real!)
+    kn_u = torch.zeros(1, 32, dtype=torch.float64)
+    vn_u = torch.zeros(1, 32, dtype=torch.float64)
+    kc_u = torch.zeros(1, 4, 32, dtype=torch.float64)
+    vc_u = torch.full((1, 4, 32), 1e-200, dtype=torch.float64)
+    arch_u = ClusteredCertifiedArchiveV3(kn_u, vn_u, alibi_slopes=(0.0625,), n_clusters=2)
+    arch_u.build_prefill_clusters(kc_u, vc_u, chronological=True, block_size=2)
+    q_u = torch.zeros(1, 32, dtype=torch.float64)
+    y_u = arch_u.query(q_u, delta=1e-3, min_keep_clusters=1, query_pos=4, sparse_backend="ref")
+    ok_u_real, rat_u_real = arch_u.verify_query_certificate(q_u, y_u, delta=1e-3, query_pos=4)
+    ok_u_zero, rat_u_zero = arch_u.verify_query_certificate(q_u, torch.zeros_like(y_u), delta=1e-3, query_pos=4)
+    require(ok_u_real and rat_u_real <= 1.0 and (not ok_u_zero) and rat_u_zero > 100.0, f"R6 P0.2 1e-200 underflow norm failed: real=({ok_u_real},{rat_u_real}), zero=({ok_u_zero},{rat_u_zero})")
+
+    # R6 Audit P1.1: Non-finite K (NaN key) MUST fail preliminary certification across BOTH delta=1e-3 AND delta=0.0!
+    for d_nk in (1e-3, 0.0):
+        kn_nk = torch.zeros(1, 32, dtype=torch.bfloat16)
+        vn_nk = torch.ones(1, 32, dtype=torch.bfloat16)
+        kc_nk = torch.zeros(1, 8, 32, dtype=torch.bfloat16); kc_nk[0, 0, 0] = float("nan")
+        vc_nk = torch.ones(1, 8, 32, dtype=torch.bfloat16)
+        arch_nk = ClusteredCertifiedArchiveV3(kn_nk, vn_nk, alibi_slopes=(0.0625,), n_clusters=4)
+        arch_nk.build_prefill_clusters(kc_nk, vc_nk, chronological=True, block_size=2)
+        y_nk = arch_nk.query(torch.ones(1, 32, dtype=torch.bfloat16), delta=d_nk, min_keep_clusters=1, query_pos=8, sparse_backend="ref")
+        ok_nk, _ = arch_nk.verify_query_certificate(torch.ones(1, 32, dtype=torch.bfloat16), y_nk, delta=d_nk, query_pos=8)
+        require((not arch_nk.last_cert_ok) and (not bool(arch_nk.last_cert_ok_t.item())) and arch_nk.last_pruned_tokens == 0 and (not ok_nk), f"R6 P1.1 NaN K passed prelim cert (delta={d_nk})!")
+
+    # R7 Audit P0.2 + P1.3: (a) Direct safe_dot_bounds underflow-safe check on q=(2^20,2^-520,0), k=(0,2^460,2^1000);
+    # (b) Exact 1-to-1 CPU/Triton magnitude domain parity (|q|=2^21 poisoned to NaN & rejected; |k|=2^1000 rejected!).
+    from architecture_v3 import safe_dot_bounds as _sdb, _indep_dot_bounds_fp64 as _idb
+    q_r7u = torch.zeros(1, 32, dtype=torch.float64); q_r7u[0, 0] = float(2**20); q_r7u[0, 1] = float(2.0**-520)
+    k_r7u = torch.zeros(1, 32, dtype=torch.float64); k_r7u[0, 1] = float(2.0**460); k_r7u[0, 2] = float(2.0**1000)
+    exact_r7u_dot = float(2.0**-60)  # 8.673617379884035e-19
+    _, hi_s_r7u = _sdb(q_r7u, k_r7u, dim=-1)
+    _, hi_i_r7u = _idb(q_r7u, k_r7u, dim=-1)
+    require(float(hi_s_r7u.item()) >= exact_r7u_dot and float(hi_i_r7u.item()) >= exact_r7u_dot, f"R7 P0.2 safe_dot_bounds underflowed: {hi_s_r7u.item()}/{hi_i_r7u.item()} < {exact_r7u_dot}")
+    # Archive with k=2^1000 MUST fail preliminary & independent certification (out of <=2^20 domain!)
+    arch_r7k = ClusteredCertifiedArchiveV3(torch.zeros(1, 32, dtype=torch.float64), torch.ones(1, 32, dtype=torch.float64), alibi_slopes=(0.0,), n_clusters=2)
+    arch_r7k.build_prefill_clusters(k_r7u.unsqueeze(1).repeat(1, 4, 1), torch.ones(1, 4, 32, dtype=torch.float64), chronological=True, block_size=2)
+    y_r7k = arch_r7k.query(q_r7u, delta=1e-3, min_keep_clusters=1, query_pos=4, sparse_backend="ref")
+    ok_r7k, _ = arch_r7k.verify_query_certificate(q_r7u, y_r7k, delta=1e-3, query_pos=4)
+    require((not arch_r7k.last_cert_ok) and (not ok_r7k), "R7 P0.2 out-of-domain k=2^1000 was not rejected!")
+    # |q| = 2^21 MUST poison output to NaN & fail cert across BF16/FP32/FP64 (matching Triton kernel 1-to-1!)
+    for dt_q21 in (torch.bfloat16, torch.float32, torch.float64):
+        arch_q21 = ClusteredCertifiedArchiveV3(torch.zeros(1, 32, dtype=dt_q21), torch.ones(1, 32, dtype=dt_q21), alibi_slopes=(0.0625,), n_clusters=2)
+        arch_q21.build_prefill_clusters(torch.ones(1, 4, 32, dtype=dt_q21), torch.ones(1, 4, 32, dtype=dt_q21), chronological=True, block_size=2)
+        q21 = torch.zeros(1, 32, dtype=dt_q21); q21[0, 0] = float(2**21)
+        y21 = arch_q21.query(q21, delta=1e-3, min_keep_clusters=1, query_pos=4, sparse_backend="ref")
+        ok21, _ = arch_q21.verify_query_certificate(q21, y21, delta=1e-3, query_pos=4)
+        require(bool(y21.isnan().all().item()) and (not arch_q21.last_cert_ok) and (not ok21), f"R7 P1.3 |q|=2^21 not poisoned/rejected for {dt_q21}")
+
+    # R8 Audit P1.2: 96 BF16 values of 2^125 (overflows FP32 accumulation -> +inf) MUST fail prelim cert + return NaN bound!
+    kn_v125 = torch.zeros(1, 32, dtype=torch.bfloat16)
+    vn_v125 = torch.zeros(1, 32, dtype=torch.bfloat16)
+    kc_v125 = torch.zeros(1, 96, 32, dtype=torch.bfloat16)
+    vc_v125 = torch.full((1, 96, 32), float(2.0**125), dtype=torch.bfloat16)
+    arch_v125 = ClusteredCertifiedArchiveV3(kn_v125, vn_v125, alibi_slopes=(0.0625,), n_clusters=3)
+    arch_v125.build_prefill_clusters(kc_v125, vc_v125, chronological=True, block_size=32)
+    q_v125 = torch.zeros(1, 32, dtype=torch.bfloat16)
+    y_v125 = arch_v125.query(q_v125, delta=1e-3, min_keep_clusters=1, query_pos=96, sparse_backend="ref")
+    ok_v125, _ = arch_v125.verify_query_certificate(q_v125, y_v125, delta=1e-3, query_pos=96)
+    require((not arch_v125.last_cert_ok) and arch_v125.last_pruned_tokens == 0 and math.isnan(arch_v125.certified_error_bound(1e-3)) and (not ok_v125), "R8 P1.2 96x2^125 V overflow passed prelim cert!")
+
+    # R4 Audit P1.2: WD-CSD calibration tail queries match full-context post-conv+HD L=3 prefill queries (0.0 deviation!)
+    torch.manual_seed(385)
+    m_wdq = build_arm_v3("fc_static_deep_v3").double().eval()
+    pref_96 = [int((i * 37 + 11) % 256) for i in range(96)]
+    st_wdq = FCStaticDeepV3Stream(m_wdq, certified_delta=1e-3)
+    with torch.no_grad():
+        _ = st_wdq.prefill(pref_96)
+        x_w96 = m_wdq.embed(torch.tensor([pref_96], dtype=torch.long))
+        for bi in range(m_wdq.cfg.attn_layer):
+            x_w96, _, _, _, _ = m_wdq.blocks[bi](x_w96)
+        ab = m_wdq.blocks[m_wdq.cfg.attn_layer]
+        xp_c = F.pad(x_w96.transpose(1, 2), (ab.conv_kernel - 1, 0))
+        h_w96 = ab.conv_norm(x_w96 + F.conv1d(xp_c, ab.conv.weight.to(x_w96.dtype), groups=m_wdq.cfg.d_model).transpose(1, 2))
+        h_w96 = ab.hd_norm(h_w96 + ab.hd(h_w96).to(h_w96.dtype))
+        am = ab.attn
+        ts_w = am.temp_scale(h_w96.dtype).view(1, am.n_heads, 1, 1)
+        q_exact_tail = (am.q_norm(am.q_proj(h_w96).view(1, 96, am.n_heads, am.head_dim)).transpose(1, 2) * ts_w)[0, :, -64:, :]
+    require(st_wdq.last_prefill_q_tail is not None and float((st_wdq.last_prefill_q_tail - q_exact_tail).abs().max().item()) == 0.0, "R4 P1.2 WD-CSD calibration query mismatch")
+
+    # R4 Audit P1.3: Per-step backend attestation MUST reject intermittent mid-repeat fallback!
+    from train_and_falsify_stage3 import benchmark_decode_eager_or_sparse_v3 as _bench_sp_fn
+    flaky_calls = [0]
+
+    def _flaky_sparse_gather(q_scaled, *, k_clus, v_clus, clus_mask, kept_cluster_mask, k_base, v_base, base_bias, clus_bias, logit_accum_dtype):
+        flaky_calls[0] += 1
+        out_f = _sim_fp32_gather(q_scaled, k_clus=k_clus, v_clus=v_clus, clus_mask=clus_mask, kept_cluster_mask=kept_cluster_mask, k_base=k_base, v_base=v_base, base_bias=base_bias, clus_bias=clus_bias, logit_accum_dtype=logit_accum_dtype)
+        # Drop override right after step 1 -> step 2 silently falls back to python_ref_fp64 -> restore after!
+        if flaky_calls[0] == 1:
+            register_sparse_gather_kernel(None)
+        return out_f
+
+    m_flk = build_arm_v3("fc_static_deep_v3").to(torch.bfloat16).eval()
+    flaky_rejected = False
+    register_sparse_gather_kernel(_flaky_sparse_gather)
+    try:
+        _ = _bench_sp_fn("fc_static_deep_v3", m_flk, bytes(range(256)), torch.device("cpu"), prefill_len=32, decode_steps=4, n_repeats=1, certified_delta=1e-3, sparse_backend="auto")
+    except RuntimeError:
+        flaky_rejected = True
+    finally:
+        register_sparse_gather_kernel(None)
+    require(flaky_rejected, "R4 P1.3 intermittent mid-repeat sparse fallback was not rejected!")
 
     # R3 Audit P0.4: 4096 tokens / 128 clusters / 4 heads / WD-CSD / all-zero values -> PASS (0 false rejects!)
     torch.manual_seed(383)
@@ -749,7 +1052,7 @@ def run_all_tests() -> None:
         graph_capable_arms=("llama", "fc_v3_nope_warm", "fc_static_deep_v3"),
         exp_n_temps={"llama": 0, "qwen4_mini": 0, "fc_v3_nope_warm": 4, "fc_static_deep_v3": 4},
     )
-    target_flops = 6 * 6176 * charged_train_macs_per_seq_v3("llama", 256, executed=False)
+    target_flops = 6176 * charged_train_flops_per_seq_v3("llama", 256, executed=True, llama_sdpa_backend="flash")
     base_fx = _make_v3_passing_fixture(proto, target_flops)
     res_ok = evaluate_kill_gates_v3(
         base_fx, target_flops, proto, charged_train_macs_per_seq_v3,
@@ -788,6 +1091,27 @@ def run_all_tests() -> None:
         ("r3_nvml_v1_backend_reject", lambda f: f["arms"]["llama"].__setitem__("physical_vram_monitor_backend", "nvml_v1")),
         ("r3_600mib_teardown_reserved_reject", lambda f: f["arms"]["llama"].__setitem__("post_teardown_reserved_mib", 600.0)),
         ("r3_eqw_exec_flop_drift_reject", lambda f: f["arms"]["fc_static_deep_v3"].__setitem__("executed_flops_eq_work", int(round(f["arms"]["fc_static_deep_v3"]["executed_flops_eq_work"] * 1.17)))),
+        # R4 Audit P0.3 mutation: max_cluster_size=32 with 4096/128, 42598 dropped clusters & 1320709 dropped tokens (violates retained capacity!)
+        ("r4_retained_cap_maxclus32_reject", lambda f: f["arms"]["fc_static_deep_v3"]["decode_4k_sparse_clustered"].__setitem__("max_cluster_size", 32)),
+        # R5 Audit P0.1 + P0.3 mutations: max_cluster_size=4094 (>3969), tot_c=65535 (indivisible by 128), hd_chunk_size=1 (!=32), llama_sdpa_backend="math"
+        ("r5_max_cluster_size_4094_reject", lambda f: f["arms"]["fc_static_deep_v3"]["decode_4k_sparse_clustered"].__setitem__("max_cluster_size", 4094)),
+        ("r5_tot_c_65535_indivisible_reject", lambda f: f["arms"]["fc_static_deep_v3"]["decode_4k_sparse_clustered"].update({"total_cluster_evals": 65535, "cluster_prune_ratio": float(f["arms"]["fc_static_deep_v3"]["decode_4k_sparse_clustered"]["pruned_cluster_evals"]) / 65535.0})),
+        ("r5_hd_chunk_size_1_reject", lambda f: f["arms"]["fc_static_deep_v3"]["integrity"].__setitem__("hd_chunk_size", 1)),
+        ("r5_llama_sdpa_math_gpu_reject", lambda f: f["arms"]["llama"].__setitem__("llama_sdpa_backend", "math")),
+        # R6 Audit P0.1 + P1.2 mutations: 49,152 evals / 48,384 dropped / max_clus=64 (ret=768<1024), AND EqT==2048 contradictory same_data_eval!
+        ("r6_retained_floor_768_lt_1024_reject", lambda f: f["arms"]["fc_static_deep_v3"]["decode_4k_sparse_clustered"].update({"total_cluster_evals": 49152, "pruned_cluster_evals": 48384, "cluster_prune_ratio": 48384.0 / 49152.0, "max_cluster_size": 64})),
+        ("r6_same_data_eqt_2048_contradict_reject", lambda f: f["arms"]["llama"].update({"eq_time_examples_actual": 2048, "algorithmic_flops_eq_time": 2048 * charged_train_flops_per_seq_v3("llama", 256, False), "executed_flops_eq_time": 2048 * charged_train_flops_per_seq_v3("llama", 256, True), "seen_examples": f["arms"]["llama"]["eq_work_examples_actual"], "steps": (f["arms"]["llama"]["eq_work_examples_actual"] // 16), "train_only_s": 140.5, "same_data_eval": {**f["arms"]["llama"]["equal_time_eval"], "lm_nats_256": 9.99}})),
+        # R7 Audit P0.1 + P1.1 + P1.2 mutations: 32,768/32,000/4,096/1,320,709 (6 ret clus/step -> >=2 single-clus heads!),
+        # asymmetric untimed warmup (llama=2, fc=0), and CUDA profiler FLOPs mismatch (+5% drift)!
+        ("r7_per_head_ret_32768_32000_4096_reject", lambda f: f["arms"]["fc_static_deep_v3"]["decode_4k_sparse_clustered"].update({"total_cluster_evals": 32768, "pruned_cluster_evals": 32000, "cluster_prune_ratio": 32000.0 / 32768.0, "max_cluster_size": 4096, "per_head_pruning": [{"head": 0, "total_cluster_evals": 128, "pruned_cluster_evals": 0, "pruned_token_evals": 0, "max_cluster_size": 4096}, {"head": 1, "total_cluster_evals": 128, "pruned_cluster_evals": 0, "pruned_token_evals": 0, "max_cluster_size": 4096}, {"head": 2, "total_cluster_evals": 16256, "pruned_cluster_evals": 16000, "pruned_token_evals": 660355, "max_cluster_size": 64}, {"head": 3, "total_cluster_evals": 16256, "pruned_cluster_evals": 16000, "pruned_token_evals": 660354, "max_cluster_size": 64}]})),
+        ("r7_asymmetric_warmup_reject", lambda f: f["arms"]["fc_static_deep_v3"].__setitem__("warmup_steps_untimed", 0)),
+        ("r7_cuda_profiler_flop_drift_reject", lambda f: f["arms"]["llama"].__setitem__("cuda_step0_profiled_flops_per_seq", int(round(1_721_335_808 * 1.05)))),
+        # R8 Audit P0.1 + P0.2 + P1.3 mutations: M=3969 non-divisible remainder, contradictory (mm,fwd,bwd)=(1721334009,1024,2560),
+        # 140 VRAM samples in 140s (<50Hz), and non-Llama arm profiler aten.mm mismatch!
+        ("r8_m3969_mod3968_impossible_reject", lambda f: f["arms"]["fc_static_deep_v3"]["decode_4k_sparse_clustered"].update({"max_cluster_size": 3969, "per_head_pruning": [{**e, "max_cluster_size": 3969, "cluster_sizes": [3969] + [1] * 127} for e in f["arms"]["fc_static_deep_v3"]["decode_4k_sparse_clustered"]["per_head_pruning"]]})),
+        ("r8_llama_prof_component_tamper_reject", lambda f: f["arms"]["llama"].update({"cuda_step0_profiled_mm_flops_per_seq": 1_721_334_009, "cuda_step0_profiled_sdpa_fwd_flops_per_seq": 1024, "cuda_step0_profiled_sdpa_bwd_flops_per_seq": 2560, "cuda_step0_profiled_flops_per_seq": 1_721_335_808})),
+        ("r8_140_samples_in_140s_reject", lambda f: f["arms"]["llama"].__setitem__("physical_vram_monitor_samples", 140)),
+        ("r8_fc_prof_mm_mismatch_reject", lambda f: f["arms"]["fc_static_deep_v3"].__setitem__("cuda_step0_profiled_mm_flops_per_seq", 999)),
     ]
     for lbl, fn in muts:
         fx = copy.deepcopy(base_fx)
@@ -843,6 +1167,16 @@ def run_all_tests() -> None:
     for bad_lbl, mut_doc in [
         ("bf16_1.0", lambda d: d["seeds"]["370"]["arms"]["fc_static_deep_v3"]["integrity"].__setitem__("trained_bf16_520_causal_leak", 1.0)),
         ("wd_inv_1.0", lambda d: d["seeds"]["370"]["arms"]["fc_static_deep_v3"]["decode_4k_sparse_clustered"]["wd_csd_info"].__setitem__("invariance_err_fp64", 1.0)),
+        ("r4_maxclus32", lambda d: d["seeds"]["370"]["arms"]["fc_static_deep_v3"]["decode_4k_sparse_clustered"].__setitem__("max_cluster_size", 32)),
+        ("r5_maxclus4094", lambda d: d["seeds"]["370"]["arms"]["fc_static_deep_v3"]["decode_4k_sparse_clustered"].__setitem__("max_cluster_size", 4094)),
+        ("r5_totc65535", lambda d: d["seeds"]["370"]["arms"]["fc_static_deep_v3"]["decode_4k_sparse_clustered"].update({"total_cluster_evals": 65535, "cluster_prune_ratio": float(d["seeds"]["370"]["arms"]["fc_static_deep_v3"]["decode_4k_sparse_clustered"]["pruned_cluster_evals"]) / 65535.0})),
+        ("r5_hd_c1", lambda d: d["seeds"]["370"]["arms"]["fc_static_deep_v3"]["integrity"].__setitem__("hd_chunk_size", 1)),
+        ("r6_ret768", lambda d: d["seeds"]["370"]["arms"]["fc_static_deep_v3"]["decode_4k_sparse_clustered"].update({"total_cluster_evals": 49152, "pruned_cluster_evals": 48384, "cluster_prune_ratio": 48384.0 / 49152.0, "max_cluster_size": 64})),
+        ("r6_samedata_contradict", lambda d: d["seeds"]["370"]["arms"]["llama"].update({"eq_time_examples_actual": 2048, "algorithmic_flops_eq_time": 2048 * charged_train_flops_per_seq_v3("llama", 256, False), "executed_flops_eq_time": 2048 * charged_train_flops_per_seq_v3("llama", 256, True), "seen_examples": d["seeds"]["370"]["arms"]["llama"]["eq_work_examples_actual"], "steps": (d["seeds"]["370"]["arms"]["llama"]["eq_work_examples_actual"] // 16), "train_only_s": 140.5, "same_data_eval": {**d["seeds"]["370"]["arms"]["llama"]["equal_time_eval"], "lm_nats_256": 9.99}})),
+        ("r7_32768_32000_4096", lambda d: d["seeds"]["370"]["arms"]["fc_static_deep_v3"]["decode_4k_sparse_clustered"].update({"total_cluster_evals": 32768, "pruned_cluster_evals": 32000, "cluster_prune_ratio": 32000.0 / 32768.0, "max_cluster_size": 4096})),
+        ("r8_m3969", lambda d: d["seeds"]["370"]["arms"]["fc_static_deep_v3"]["decode_4k_sparse_clustered"].update({"max_cluster_size": 3969, "per_head_pruning": [{**e, "max_cluster_size": 3969, "cluster_sizes": [3969] + [1] * 127} for e in d["seeds"]["370"]["arms"]["fc_static_deep_v3"]["decode_4k_sparse_clustered"]["per_head_pruning"]]})),
+        ("r8_prof_tamper", lambda d: d["seeds"]["370"]["arms"]["llama"].update({"cuda_step0_profiled_mm_flops_per_seq": 1_721_334_009, "cuda_step0_profiled_sdpa_fwd_flops_per_seq": 1024, "cuda_step0_profiled_sdpa_bwd_flops_per_seq": 2560, "cuda_step0_profiled_flops_per_seq": 1_721_335_808})),
+        ("r8_140samp", lambda d: d["seeds"]["370"]["arms"]["llama"].__setitem__("physical_vram_monitor_samples", 140)),
     ]:
         doc_m = copy.deepcopy(doc_2s)
         mut_doc(doc_m)

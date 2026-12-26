@@ -363,6 +363,14 @@ class _FusedHD(torch.autograd.Function):
         return dq, dk, dv, dg, dbeta, ds0, None, None
 
 
+_LAST_BACKEND = "uninitialized"
+
+
+def get_last_hd_backend():
+    """Return the actual backend executed by the most recent fused_householder_delta call."""
+    return _LAST_BACKEND
+
+
 def fused_householder_delta(query, key, value, g, beta, chunk_size=32,
                             initial_state=None, output_final_state=False):
     """Drop-in for architecture_v2.chunk_gated_delta_rule. First-order CUDA VJP.
@@ -371,6 +379,7 @@ def fused_householder_delta(query, key, value, g, beta, chunk_size=32,
     CPUs have a differentiable tensor path. The caller supplies finite gates
     in the documented domain. No data-dependent host reads during capture.
     """
+    global _LAST_BACKEND
     _check_layout(query, key, value, g, beta, chunk_size, initial_state)
     b, n, hk, d = query.shape
     hv, e = value.shape[2:]
@@ -379,6 +388,7 @@ def fused_householder_delta(query, key, value, g, beta, chunk_size=32,
     interpret = query.device.type == "cpu" and isinstance(_hd_forward, InterpretedFunction)
     if ((not query.is_cuda and not interpret) or n == 0 or chunk_size != 32 or (d, e) != (16, 16)
             or any(x is not None and x.dtype not in supported for x in inputs)):
+        _LAST_BACKEND = "fallback"
         return householder_delta_chunk_vectorized(query, key, value, g, beta, chunk_size,
                                                   initial_state, output_final_state)
     if hk != hv:
@@ -391,6 +401,7 @@ def fused_householder_delta(query, key, value, g, beta, chunk_size=32,
         raise ValueError("sequence too large for 32-bit indexing")
     s0 = None if initial_state is None else initial_state.to(torch.float32).contiguous()
     save = torch.is_grad_enabled() and any(x is not None and x.requires_grad for x in inputs)
+    _LAST_BACKEND = "triton_interpret" if interpret else "triton"
     return _FusedHD.apply(q, k, v, g.contiguous(), beta.contiguous(), s0, save, output_final_state)
 
 

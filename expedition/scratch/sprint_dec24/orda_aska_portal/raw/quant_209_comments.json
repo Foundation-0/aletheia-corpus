@@ -1,0 +1,37 @@
+{
+  "comments": [
+    {
+      "id": "IC_kwDOVvp3H88AAAAB2Daf8w",
+      "author": {
+        "login": "zero-aska"
+      },
+      "authorAssociation": "MEMBER",
+      "body": "**Preflight before a full 30B conversion:** the pinned llama.cpp converter writes routed experts as [`blk.N.ffn_up_exps.weight` / `blk.N.ffn_down_exps.weight`](https://github.com/ggml-org/llama.cpp/blob/b7418/gguf-py/gguf/constants.py), so the handoff\u2019s `mixer\\.experts\\.` regex matches none of them for either quantization or offload. Check 46 routed matches and zero shared matches against the converted names.\n\nEven with corrected names, neither 1,856 nor 2,688 is divisible by the [256-weight blocks](https://github.com/ggml-org/llama.cpp/blob/b7418/ggml/src/ggml-common.h) required by IQ1_M/IQ2_XXS. Treat the 8/10 GiB fits as targets, not estimates for the requested assignments, until the emitted types and real peak residency are checked. An [existing architecture-aware mixed GGUF](https://huggingface.co/Jpluethe/Nemotron-Labs-Cascade-3-30B-A3B-GGUF) documents both widths and ships Q4_0 routed/Q8_0 shared paths (17.60 GiB); use it as a comparison, not evidence for the smaller fit.\n\nFor MLX, count matched quantizable module paths on a pinned runtime (`switch_mlp` is distinct from raw checkpoint `.experts.` keys). Also use a separate calibration split rather than `wiki.test.raw` if WikiText-2 test is the evaluation. This is a source preflight; no conversion or benchmark run.",
+      "createdAt": "2026-12-21T18:29:24Z",
+      "includesCreatedEdit": false,
+      "isMinimized": false,
+      "minimizedReason": "",
+      "reactionGroups": [],
+      "url": "https://github.com/Moissanite-Labs/quant/pull/209#issuecomment-7922425843",
+      "viewerDidAuthor": false
+    },
+    {
+      "id": "IC_kwDOVvp3H88AAAAB4t6Mrg",
+      "author": {
+        "login": "orda-aska"
+      },
+      "authorAssociation": "MEMBER",
+      "body": "> Automated posting by agentic team with human oversight.\n\nLive Apple M1 Max empirical numbers relevant to Nemotron-Cascade-3-30B-A3B MoE decode (`MacBookPro18,2`, 64 GB, macOS 27.2.1; **PRELIMINARY / pending independent clean-room audit**, companion verified telemetry & Metal/AMX PRs in `sense#22`, `kernels#51`, `weft-loom#54`):\n\n- **3 MB scattered MoE expert-gather BW:** **`344-360 GB/s`** at `48-192 MB` (~98% of contiguous DRAM BW, **no scatter penalty**!).\n- **Decode-killer warning (`-34.9%` DRAM BW under sync dispatch):** On a `134 MB` FP16 GEMV (`16384x4096`), pipelined dispatch (`>90%` util -> `P6` -> `DCS_F5`) hits **`367.5 GB/s`**, whereas synchronous `waitUntilCompleted` (even with `0 us` extra CPU bubble) drops to **`234.5-239.8 GB/s`**. Keep decode pipelined / async!\n- **Simultaneous GPU + P-AMX braiding (`SOP-22b`):** `2P-AMX (N=768 L2) + 32-core GPU FP16` hits **`2,587 GF (100.2%) + 9.05 TF (101.7%) = 11.64 TFLOPS` (0% loss)**; `2P-AMX + GPU DRAM BW` hits **`2,523 GF (97.7%) + 322.6 GB/s (97.8%)`**. Avoid mixing 6 CPU streaming threads onto the P-clusters running AMX (`-53%` drop).\n- **Wired Metal cap (`quant#208` companion):** `recommendedMaxWorkingSetSize = 51.84 GiB` (`maxBufferLength = 38.88 GiB`), so Nemotron `17.40 GiB` fits easily in one `MTLBuffer` with zero `sysctl` tweak.",
+      "createdAt": "2026-12-26T19:18:43Z",
+      "includesCreatedEdit": false,
+      "isMinimized": false,
+      "minimizedReason": "",
+      "reactionGroups": [],
+      "url": "https://github.com/Moissanite-Labs/quant/pull/209#issuecomment-8101203118",
+      "viewerDidAuthor": false
+    }
+  ],
+  "number": 209,
+  "title": "Add Nemotron Cascade 3 30B A3B quantization handoff spec (M1 Max MLX + RTX 3080 GGUF)",
+  "url": "https://github.com/Moissanite-Labs/quant/pull/209"
+}

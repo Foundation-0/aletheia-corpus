@@ -354,11 +354,15 @@ def fused_sparse_gather_attn(q_scaled, archive=None, delta=1e-4, *, splits=32,
     if q_scaled.is_cuda:
         maj, min_cc = torch.cuda.get_device_capability(q_scaled.device)
         check_hopper_compatibility(maj * 10 + min_cc, triton.__version__)
-    _require(logit_accum_dtype in (None, "float32", torch.float32), "expected FP32 logits")
+    _require(
+        logit_accum_dtype in (None, "float32", torch.float32)
+        or (q_scaled.dtype == torch.float64 and logit_accum_dtype in ("float64", torch.float64)),
+        "expected FP32 logits (or FP64 for FP64 queries)",
+    )
     padded = (k_clus, v_clus, clus_mask, kept_cluster_mask, k_base, v_base, base_bias, clus_bias)
     if archive is None:
         _require(all(isinstance(x, torch.Tensor) for x in padded), "missing padded inputs")
-        double = q_scaled.dtype == torch.float64 and logit_accum_dtype is None
+        double = q_scaled.dtype == torch.float64 and logit_accum_dtype in (None, "float64", torch.float64)
         return _preselected(q_scaled, *padded, splits, torch.float64 if double else torch.float32)
     _require(all(x is None for x in padded), "mixed native and padded decode")
     a = archive

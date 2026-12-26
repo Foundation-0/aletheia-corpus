@@ -3,7 +3,7 @@
 - `CUDA_VISIBLE_DEVICES=""`, H4=0, no Lake build, no push. Triton 3.9.0, PyTorch 2.15.0+cu132.
 - `$HOME/.venvs/aletheia-gpu/bin/python3` ran `test_stage3_kernels_cpu.py` with `-I -B`, `-I -O -B` and `-I -B -W error`.
 - All three exited 0 with identical stdout. Six Python files, zero bare assertions.
-- `CPU_RESULTS.json` SHA-256 `c154d32409f642779dccf9b63402be5abfbdebc238876baf45d17af5a06bc6b6`.
+- `CPU_RESULTS.json` SHA-256 `7610f99a26faba65d254850466ee181052ec65e3c9ff074d364bc042af41a28e`.
 - FP64 recurrence, WY, JIT equations and adjoints passed at 1e−12. Peak parity error ≤2.274e−13.
 - All 32 finite differences passed, peak ≤2.472e−13. Compiled Inductor forward/backward ≤5.774e−15.
 - Offline sm_86 builds passed for both HD directions and four sparse kernels. Tested HD specializations had zero spills.

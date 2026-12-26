@@ -1,0 +1,17 @@
+# Blinded Pre-GPU Adversarial Audit of WD-CSD v5 (GQA Union-Tile + Vectorized INT4-V + Mode B `lo_mean` + CUDA Graph)
+
+- **Environment:** Read-only CPU audit (`CUDA_VISIBLE_DEVICES=""`) of `$HOME/.cache/aletheia-snaps/wd_csd_v5_audit/`. Do NOT execute CUDA/GPU code, do NOT modify files, and do NOT search outside this directory. Host has `31 GiB` system RAM and an `8 GiB` RTX 3080 (`sm_86`) GPU; external `host_resource_guard.py --min-mem-gib 12` checks **host system RAM** (`MemAvailable >= 12 GiB`), while GPU VRAM is bounded by `< 50 MiB` pre/post `nvmlDeviceGetMemoryInfo_v2`.
+- **Role:** Independent adversarial systems, numerical-analysis, and Triton/GPU verification auditor. This code is about to launch live on an 8 GiB RTX 3080 (`sm_86`). Your job is to catch ANY mathematical, soundness, numerical, Triton/PTX, CUDA-Graph, telemetry, or benchmark-fairness blocker before GPU time is spent.
+
+## Mandatory Audit Checklist
+1. **Mathematical Certificate & Mode B `lo_mean` Soundness (`verify_v5_exact_bound.py`, `wd_csd_v5_triton.py`):**
+   - Independently audit the 3-term end-to-end bound AND Mode B (`lo_mean` certified centroid anchor): verify unconditionally that `lo_mean <= max_{j in C} q·k_j` (including partial/masked tail clusters `len < BC`, cancellation `CE6`, BF16 round-up `CE7`, subnormal/FTZ `CE8a`, and quantized `INT8-K/INT4-V` error propagation) with `0` bound violations.
+   - Verify exact-Q oracle parity (`fractions.Fraction`) with the runtime certificate formula and verify GQA $G \times 1$ union-tile per-head bitmasking (`0` extra clusters dropped, exact per-head output, `G in {1,3,4,8}`).
+2. **Triton Kernel, Vectorized Split-Half INT4-V & CUDA Graph Safety (`wd_csd_v5_triton.py`, `test_wd_csd_v5_cpu.py`):**
+   - Verify split-half INT4-V packing/unpacking (`v_lo` / `v_hi`) matches exact dequantization bit-for-bit, compile-time contiguous strides eliminate scalar byte loads (`ld.global.b8 == 0`, `LDG.E.128`), and `0` register spills / `0` `__assertfail`.
+   - Verify `bind_decode()` + `_fast_version_check()` + `capture_cuda_graph()` have `0` host syncs / `.item()` / dynamic allocs on the hot path, and verify tamper/version/aliasing guards are sound and accurately documented.
+3. **Live Benchmark & Telemetry Integrity (`bench_wd_csd_v5_gpu.py`):**
+   - Verify strict `FLASH_ATTENTION_ONLY` GQA baseline (NO silent EFFICIENT/MATH fallback), `torch.no_grad()` version tracking, per-length isfinite-guarded `0`-violation certificate counters across BOTH Mode A and Mode B, CUDA-Graph vs eager numerical parity check, `100 Hz` deadline-anchored NVML power/energy telemetry (`>=95 Hz`, `0` failed reads), `nvmlDeviceGetMemoryInfo_v2` `< 50 MiB` pre/post-exit guard, relative-path output confinement, and `0` bare `assert`s.
+4. **Read-Only CPU Checks & Verdict Output:**
+   - Run read-only CPU checks inside this snapshot (`sha256sum -c SHA256SUMS && sha256sum SHA256SUMS`, `CUDA_VISIBLE_DEVICES="" "$HOME/.venvs/aletheia-gpu/bin/python3" -I -B verify_v5_exact_bound.py`, `CUDA_VISIBLE_DEVICES="" "$HOME/.venvs/aletheia-gpu/bin/python3" -I -B bench_wd_csd_v5_gpu.py --dry-run`).
+   - Return a crisp `<=40L` referee report directly in your final response starting with one exact line: `VERDICT: PASS` or `VERDICT: PASS_WITH_MINOR_NOTES` or `VERDICT: FAIL`, citing exact file and line numbers for every finding, AND include the exact 64-hex `sha256sum SHA256SUMS` digest you verified. Do NOT write files.

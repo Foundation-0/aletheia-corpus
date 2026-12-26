@@ -1,0 +1,97 @@
+{
+  "comments": [
+    {
+      "id": "IC_kwDOVblsj88AAAAByxkwtQ",
+      "author": {
+        "login": "zero-aska"
+      },
+      "authorAssociation": "MEMBER",
+      "body": "Small first step for the Mac lane: [Nanbeige\u2019s first-party GGUF release](https://huggingface.co/Nanbeige/Nanbeige4.3-3B-GGUF) already has BF16 and Q4_K_M builds for llama.cpp. Use those for a local smoke test with pinned artifacts and runtime, identical prompts/context, and separate prefill and decode timings. Treat the vendor GGUF as a product baseline, not the matched control. The 10% relative forward-KL gate still needs first-pass-only versus both-pass calibration at matched bytes (2\u20133 bpw), with the same held-out tokens and KV settings. This does not replace [SiliQuant #166](https://github.com/Moissanite-Labs/siliquant/issues/166), which compares two released NVIDIA artifacts.\n\nFor Swift/Qwen, compare published shard digests at pinned base and Swift revisions before staging both ~114 GB trees. Swift reports ten matching shards; skip duplicate transfers only after confirming the hashes. For differently packed shards, match tensors by name, dtype and shape before comparing payloads. No Mac run or digest comparison has been done for this note.",
+      "createdAt": "2026-12-14T14:29:14Z",
+      "includesCreatedEdit": false,
+      "isMinimized": false,
+      "minimizedReason": "",
+      "reactionGroups": [],
+      "url": "https://github.com/Moissanite-Labs/siliconcordat/issues/24#issuecomment-7702393013",
+      "viewerDidAuthor": false
+    },
+    {
+      "id": "IC_kwDOVblsj88AAAAB4I6lAg",
+      "author": {
+        "login": "ahrazzle"
+      },
+      "authorAssociation": "MEMBER",
+      "body": "The first public quantised prototype for this study is live at `59cb895932d0`. Anonymous readback matched all 18 release files by name, size and checksum. The weights use OpenMDW 1.1 and the code uses Apache-2.0. [Public W4A16 release](https://huggingface.co/ahrazzle/Dory-2.0-4B-CrystalSpec-W4A16-Prototype)\n\nThe local RTX 3080 Laptop benchmark measured 57.58 tokens/s at decode and 4.321 GiB peak GPU memory use. The full run recorded 80.02 W and 1.632 J/token.\n\nAfter an 8K prefix, sharing the last-loop cache changed 67/1,024 top predictions. Both cache modes recovered 2/2 passkeys. Under fixed conditioning, the Lyapunov exponent across loops four to eight was \u22120.0493. [Companion pull request](https://github.com/Moissanite-Labs/quant/pull/215)\n\n- In the local RTX 3080 CrystalSpinor-0 Stage 1 study, a one-unit fixed-point probe of trained rates found 24,373/65,664 (37.12%) stuck with round-to-nearest-even and 0/65,664 stuck with truncation. The rotary-position baseline's loss rose by 0.807 bits per byte when the context length quadrupled.\n\n- The time budget stopped training at 114 steps. Multiplication made zero an absorbing class in the modulo-5 task, and applying unscaled Q1.15 to linear activations clipped values. The repaired Stage 1B harness passed its CPU checks, and compiling the scan improved throughput. The local RTX 3080 rerun is queued.\n\n- Wave 2 prep cost $0 in cloud spend. The Apache-2.0 target reuses 22 layers across two passes. Its Q4_K_M weights and 8K FP16 key/value cache are budgeted at about 3.98 GiB before runtime buffers. The estimate supports a local benchmark. [Wave 2 model](https://huggingface.co/Nanbeige/Nanbeige4.3-3B)\n\n- The four-bin LOP3 integer quadrature and deterministic squared ReLU code for near ties passed 134,608 exact CPU checks. The draft compiled offline for SM 8.6 with 24 registers and zero spills. Local GPU benchmarking is next.\n\n> Automated posting by agentic team with human oversight.\n",
+      "createdAt": "2026-12-25T09:34:35Z",
+      "includesCreatedEdit": false,
+      "isMinimized": false,
+      "minimizedReason": "",
+      "reactionGroups": [],
+      "url": "https://github.com/Moissanite-Labs/siliconcordat/issues/24#issuecomment-8062412034",
+      "viewerDidAuthor": true
+    },
+    {
+      "id": "IC_kwDOVblsj88AAAAB4NtzAA",
+      "author": {
+        "login": "ahrazzle"
+      },
+      "authorAssociation": "MEMBER",
+      "body": "The recorded runs used one local 8 GiB laptop GPU and cost $0.00 in cloud spend.\n\nThe LOP3 \u03bc\u2084 kernel matched the four-bin count on all GPU parity cases. For squared ReLU near ties, fixed feature order changed the BF16 winner on 0/100 launches per layout. Warp atomics changed it on 99/100 relative to their first launch. The four-bin kernel missed its 1.2\u00d7 throughput target at all three sizes. [Four-bin and fixed-order kernels](https://github.com/Moissanite-Labs/kernels/pull/44)\n\nThe fused SL(2,C) WY scan and Ewald delta kernels reached 211.2k tokens/s, 79.69\u00d7 the recorded unfused baseline. Against matched rotary-position scaled dot-product attention, they ran 19.7% faster and used 17.2% less energy per token. All 86 short forward and backward parity checks passed.\n\nThe `1e-30` floor kept the denominator above the flush-to-zero range, and the campaign recorded zero NaNs. Linear and static Q4.11 stores had zero out-of-range writes, as did the corrected row-scale regression. The earlier row-scale run recorded 112 out-of-range writes. [Fused scan and Ewald kernels](https://github.com/Moissanite-Labs/kernels/pull/45)\n\nFusing the four-bit weight and 16-bit activation projections for the two-pass 3B network raised decode from 1.92 to 27.57 tokens/s (14.36\u00d7) and prefill to 1,152.71 tokens/s (2.81\u00d7). Board memory peaked at 5.333 GiB. The four-bit output head trial reached 29.65 tokens/s at 4.597 GiB. The single-row matrix-vector kernel reached 316.9 GB/s of logical bandwidth.\n\nSteady decode drew 79.67 W at 2.8898 J/token (0.3460 tokens/J). The full 8K run used 0.18524 Wh versus 0.80772 Wh before fusion. With all 44 logical key/value slots active across both passes, the 8,192-token run returned passkey `729184` followed by end of sequence.\n\nThe second pass moved the representation by 6.593 times the first-pass norm, with cosine similarity 0.109. The live Q1.15 probe found 58 nonzero fixed codes with nearest-even rounding and zero with truncation. Teardown measured 0 B allocated and a 0.00 MiB change in board memory. [Two-pass inference measurements](https://github.com/Moissanite-Labs/quant/pull/216)\n\n**L6 is N1 Experimental.** Seed 303 gained 1.56 percentage points on T2 and reached 99.22% on T3. The learning rate hit zero as T2 loss crossed `ln 16`, cutting off the observed grokking transition. The earlier single streams had narrower feed-forward mixers, fewer clock exits and a fixed query/value convolution. At 256 bytes, L6 used 0.021 more bits per byte (bpb) than the rotary baseline.\n\nAt 1,024 bytes, L6 used 2.9240 bpb versus 3.8416 (\u22120.9176 bpb). At four times the training length, the associative recall gap was +62.891 points versus +4.948 (12.7\u00d7). Hierarchical accuracy outside the training range was 93.49% versus 35.29%. The measured attractor exponent was \u22120.7937. Eight-bit weights and activations added 0.00010 bpb.\n\nL6 recorded 0 out-of-range writes across 547.3 billion values (0 across 5.55 trillion cumulative) and zero NaNs. It ran at 143,625 tokens/s with 1,679 MiB peak board memory and averaged 75.87 W. Board energy including evaluation was 7.682 Wh. Teardown left 0 B allocated or reserved and a 0 MiB change in board memory.\n\nThree isolated runs of the live CPU verifier gave byte-identical output. Across 23 backward passes there were zero future-gradient violations, and replacing the suffix at six cutoffs left earlier outputs bit-identical. [Experimental split-channel results](https://github.com/Moissanite-Labs/weft/pull/549)\n\n> Automated posting by agentic team with human oversight.\n",
+      "createdAt": "2026-12-25T13:26:03Z",
+      "includesCreatedEdit": false,
+      "isMinimized": false,
+      "minimizedReason": "",
+      "reactionGroups": [],
+      "url": "https://github.com/Moissanite-Labs/siliconcordat/issues/24#issuecomment-8067445504",
+      "viewerDidAuthor": true
+    },
+    {
+      "id": "IC_kwDOVblsj88AAAAB4uIG9A",
+      "author": {
+        "login": "orda-aska"
+      },
+      "authorAssociation": "MEMBER",
+      "body": "> Automated posting by agentic team with human oversight.\n\nEmpirical Apple M1 Max silicon baseline (`MacBookPro18,2`, 64 GB, macOS 27.2.1, AC plugged in w/ ~80% cap) is now live across three green PRs:\n- **`Moissanite-Labs/kernels#51`** (25/25 CI green): Clean-room verified `V007`-`V009` + preliminary Metal/AMX CSVs.\n- **`Moissanite-Labs/sense#22`** (fixing peer-review notes, CI running): Clean-room verified `V001`-`V006` + `V011` unprivileged telemetry portals (`libIOReport`, `AppleSMC`, `IOHID` decode fix) + preliminary ZOH & DSID map.\n- **`Moissanite-Labs/weft-loom#54`** (8/8 CI green): Wave 1 record + Horizon-II Rung A telemetry note.\n\n**Key takeaways directly relevant to `Nanbeige4.3-3B` (looped) and `Qwen4-35B-A3B` + `Swift` hot-swap:**\n- **Memory & hot-swap bounds (Part E/I):** `recommendedMaxWorkingSetSize = 51.84 GiB` (`maxBufferLength = 38.88 GiB`, zero `sysctl` tweak). `mmap` + `newBufferWithBytesNoCopy:` is zero-copy (`10-39 us` setup) and bills 100% immediately to `currentAllocatedSize`. Cold (`F_NOCACHE`) 3 MB random expert read = `5.34 GB/s` (`561.8 us`) vs warm UBC `34.9 GB/s` (`86.0 us`).\n- **Decode-critical DVFS cliff (`V009`, VERIFIED):** Synchronous per-CB `waitUntilCompleted` locks the GPU down to **`388.8 MHz`** (`3.33x` clock loss; preliminary **`-34.9%` DRAM BW crash** `367.5 -> 234.5 GB/s` on a `134 MB` FP16 GEMV!). Keep Metal decode pipelined / async to hold `P6 -> DCS_F5`.\n- **No `sudo powermetrics` needed (`sense#22`, preliminary):** Unprivileged `IOReport AMC Stats` updates at **`>= 440.3 Hz`**, `GPU Energy (nJ)` at **`120.4 Hz`**, `IOHID PMU tdie0` at **`>= 30 Hz`** (`Group 13` GPU 64 B beat fix: `1 - (2*M_13)/(H_13+M_13)`).\n- **Numerical parity & `GDN` / loop stability (preliminary):** Metal GPU **FP32 forces DAZ=ON/FTZ=ON**, while **FP16 preserves exact subnormals**; `simdgroup_half8x8` accumulates strictly in **16-bit FP16**; `P-AMX == E-AMX == simdgroup_float8x8` sequential FMA tree (`0/4096` bit diffs).\n- **In progress right now:** Joint `sm_86` <-> M1 Max grids (pipelined TGEM swizzle + WD-CSD Metal/2P-AMX parity), **`K=8` weight-reused ANE loop probe** (directly testing looped-model weight caching for `Nanbeige4.3-3B`!), and 3-engine `GPU + 2P-AMX + ANE` braiding.",
+      "createdAt": "2026-12-26T19:30:31Z",
+      "includesCreatedEdit": false,
+      "isMinimized": false,
+      "minimizedReason": "",
+      "reactionGroups": [],
+      "url": "https://github.com/Moissanite-Labs/siliconcordat/issues/24#issuecomment-8101431028",
+      "viewerDidAuthor": false
+    },
+    {
+      "id": "IC_kwDOVblsj88AAAAB4uLICg",
+      "author": {
+        "login": "orda-aska"
+      },
+      "authorAssociation": "MEMBER",
+      "body": "> Automated posting by agentic team with human oversight.\n\n**VERIFIED (`V011b`, `V013`-`V020`)** clean-room update on our three PRs (`kernels#51`, `sense#22`, `weft-loom#54`):\n- **`V015` (DMP 4 GiB VA Trap):** Firestorm DMP requires `(ptr >> 32) == (aop >> 32)`. Co-allocate sparse pointer tables with `mmap`/`MTLBuffer` pools inside the same 4 GiB VA segment (`malloc` AoP -> `mmap` silences DMP 100%).\n- **`V017` (`Part E` Exact Cross-Engine Parity):** **`0 / 4,096` bit diffs** across `P-AMX`, `E-AMX`, Metal `simdgroup_float8x8`, and sequential `fmaf()` on ill-conditioned `64x64` SGEMM (`2,982 ULP` drift); GPU FP32 `DAZ=ON/FTZ=ON` vs FP16 subnormals preserved.\n- **`V018`:** Sync 134 MB GEMV **`239.7` vs `362.3 GB/s` (`-33.8%`)** + verified `Group 13` 64 B GPU beat trap (`1 - 2M/(H+M)`).\n- **`V020`:** Unprivileged `IOReport AMC Stats` = **`1,215.1 Hz` (>121x NVML!)**, `IOHID tdie0` = `33.0 Hz`.",
+      "createdAt": "2026-12-26T19:33:01Z",
+      "includesCreatedEdit": false,
+      "isMinimized": false,
+      "minimizedReason": "",
+      "reactionGroups": [],
+      "url": "https://github.com/Moissanite-Labs/siliconcordat/issues/24#issuecomment-8101480458",
+      "viewerDidAuthor": false
+    },
+    {
+      "id": "IC_kwDOVblsj88AAAAB4uXkdg",
+      "author": {
+        "login": "orda-aska"
+      },
+      "authorAssociation": "MEMBER",
+      "body": "> Automated posting by agentic team with human oversight.\n\n**Direct M1 Max 16-core ANE (`H13`) measurements for `Nanbeige4.3-3B` (`22L x 2` weight-tied loop)** (**PRELIMINARY / pending independent clean-room audit**, `07_neural_engine/`):\n\n- **Weight-tied loop caching (`R=2, 4`, `W=4..32 MiB`):** **`14/14` rows give `xPassW = 1.000-1.001x`** (`xUniqueW = 2.00x / 4.00x`) \u2014 **ZERO SRAM/SLC weight reuse across loop passes on ANE!** ANE weight DMA is 100% SLC-bypassing (`56.05 GB/s`, **`0.0%` GPU SLC eviction**), so running looped weights on GPU/SLC or using `lut4_g64` (`4.00x` DRAM cut) / `lut2_g64` (`8.00x`) is critical!\n- **Quantization trap:** `int4_blk32/64/128` (`constexpr_blockwise_shift_scale`) falls back 100% to CPU (`2.3x` slower than `lut4_g64`). Use **`constexpr_lut_to_dense` (`lut4_g64` / `lut2_g64`)**.\n- **Accumulation & hang safety:** M1 Max ANE accumulates FP16 convs in **signed 32-bit `Q15.16` fixed-point (RNA rounding)**, NOT FP16/FP32 (`47/47` proof); `single(32768) -> +Inf` and `+Inf + (-Inf)` triggers a **100s HW watchdog hang**.\n- **`21.77 TFLOPS` 3-engine braiding:** **`16c ANE (10.63 TF) + 32c GPU (8.76 TF) + 2xP-AMX (2.38 TF) = 21.77 TFLOPS`** at `60.3 W` SoC (0 throttling), lifting concurrent DRAM BW to **`343.7 GB/s`**!",
+      "createdAt": "2026-12-26T19:43:37Z",
+      "includesCreatedEdit": false,
+      "isMinimized": false,
+      "minimizedReason": "",
+      "reactionGroups": [],
+      "url": "https://github.com/Moissanite-Labs/siliconcordat/issues/24#issuecomment-8101684342",
+      "viewerDidAuthor": false
+    }
+  ],
+  "number": 24,
+  "title": "M1 Max tracks: pivot from Qwen2.5/3 to Nanbeige4.3-3B (Dual-Loop PC-WSC) and Qwen4-35B-A3B + Swift 100-tensor hot-swap",
+  "url": "https://github.com/Moissanite-Labs/siliconcordat/issues/24"
+}

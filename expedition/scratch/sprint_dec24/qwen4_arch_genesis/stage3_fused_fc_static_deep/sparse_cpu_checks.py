@@ -297,8 +297,29 @@ def _check_harness_hook():
             k_base=kb_d, v_base=vb_d, base_bias=bb_d, clus_bias=bc_al, splits=1, logit_accum_dtype="float32",
         )
         _check(abs(float(out_d[0, 0].double().item()) - exp_al) <= 1e-3, f"runtime B={b_dyn} mismatch")
+    # R4 P1.1: FP64 query with logit_accum_dtype="float64" at q=2^20, k=8 MUST accumulate in FP64 (0 cert viol!)
+    q_f64 = torch.zeros(1, 32, dtype=torch.float64); q_f64[0, 0] = float(2**20)
+    kb_f64 = torch.zeros(1, 1, 32, dtype=torch.float64)
+    vb_f64 = torch.zeros(1, 1, 32, dtype=torch.float64)
+    kc_f64 = torch.zeros(1, 2, 2, 32, dtype=torch.float64)
+    kc_f64[0, 0, 1, 0] = 8.0; kc_f64[0, 1, 1, 0] = 8.0
+    vc_f64 = torch.zeros(1, 2, 2, 32, dtype=torch.float64)
+    vc_f64[0, 0, 1, 0] = 1.0; vc_f64[0, 1, 1, 0] = -1.0
+    mk_f64 = torch.ones(1, 2, 2, dtype=torch.bool)
+    kp_f64 = torch.ones(1, 2, dtype=torch.bool)
+    bb_f64 = torch.zeros(1, 1, dtype=torch.float64)
+    bc_f64 = torch.tensor([[[-0.25, -0.1875], [-0.125, -0.0625]]], dtype=torch.float64)
+    out_f64 = sg.fused_sparse_gather_attn(
+        q_scaled=q_f64, k_clus=kc_f64, v_clus=vc_f64, clus_mask=mk_f64, kept_cluster_mask=kp_f64,
+        k_base=kb_f64, v_base=vb_f64, base_bias=bb_f64, clus_bias=bc_f64, splits=1, logit_accum_dtype="float64",
+    )
+    sc_f64 = torch.tensor([0.0, -0.25, 8.0 * float(2**20) - 0.1875, -0.125, 8.0 * float(2**20) - 0.0625], dtype=torch.float64)
+    exp_f64 = float((sc_f64.softmax(0) * torch.tensor([0.0, 0.0, 1.0, 0.0, -1.0], dtype=torch.float64)).sum().item())
+    err_f64 = abs(float(out_f64[0, 0].item()) - exp_f64)
+    _check(err_f64 <= 1e-12, f"FP64 q=2^20,k=8 accum mismatch (expected FP64): got={out_f64[0,0].item()} exp={exp_f64} err={err_f64}")
     errors["neg_inf_tile_err"] = err_inf
     errors["alibi_512_514_fp32_err"] = err_al
+    errors["fp64_q2e20_accum_err"] = err_f64
     errors["runtime_base_len_ok"] = True
     errors["strided_q_ok"] = True
     errors["q_overflow_poison_ok"] = True
