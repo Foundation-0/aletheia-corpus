@@ -81,7 +81,7 @@ class Fixture:
         (w / "metrics.csv").write_text("a,b,c,d,e\n" + "".join(f"{i},{i+1},{i+2},{i+3},{i+4}\n" for i in range(400)), encoding="utf-8")
         (w / "SHA256SUMS").write_text("".join(f"{'a'*64}  file_{i:03d}.bin\n" for i in range(80)), encoding="utf-8")
         (w / "transcript.jsonl").write_text("".join(json.dumps({"step_index": i, "type": "GENERIC", "content": "x" * 120}) + "\n" for i in range(60)), encoding="utf-8")
-        (w / "sass_dump.txt").write_text("".join(f"/*{i:04x}*/ IMAD R0, R1, R2, R3 ; raw sass trace line\n" for i in range(120)), encoding="utf-8")
+        (w / "sass_dump.txt").write_text("".join(f"/*{i:04x}*/ IMAD R0, R1, R2, R3 ; raw sass trace line\n" for i in range(140)), encoding="utf-8")
         (w / "plain_hashes.txt").write_text("".join(f"{'f'*64}  item_{i:03d}\n" for i in range(80)), encoding="utf-8")
         (w / "scratch" / "X_RECEIPT.md").write_text("".join(f"r{i}\n" for i in range(60)), encoding="utf-8")
         (w / "scratch" / "BRIEF_SAMPLE.md").write_text("".join(f"brief line {i:02d} " + "b" * 60 + "\n" for i in range(32)), encoding="utf-8")
@@ -275,7 +275,7 @@ class TestH2(Base):
             "cat big_summary.txt",
         ):
             self.passed(self.fx.cmd(COORD, c, user=c))
-        # Code (>12 KiB) & symbolic (>3 KiB) & unbounded dumps are blocked
+        # Code (>12 KiB) & symbolic (>6 KiB under SOP-26 H2) & unbounded dumps are blocked
         for c in (
             "awk '{print}' big.py",
             "sed -n '1,350p' big.py",
@@ -362,9 +362,39 @@ class TestH2(Base):
     def test_pipeline_bounded_code_and_symbolic_allowed_and_unbounded_blocked(self) -> None:
         self.passed(self.fx.cmd(COORD, "grep -n x_0 big.py | tail -n 20 | cut -c1-160"))
         self.denied(self.fx.cmd(COORD, "grep -n x_0 big.py | tail -n 60", user="x"), "HYGIENE-H2")
-        self.denied(self.fx.cmd(COORD, "grep -n step run.log | tail -n 20", user="y"), "HYGIENE-H2")
-        self.passed(self.fx.cmd(COORD, "grep -n step run.log | tail -n 20 | cut -c1-120", user="z"))
+        # Normal multi-line log <= 25 lines is safe without cut; minified wide-line JSON still requires cut.
+        self.passed(self.fx.cmd(COORD, "grep -n step run.log | tail -n 20", user="y1"))
+        self.denied(self.fx.cmd(COORD, "grep -n blob wide_one_line.json | tail -n 20", user="y2"), "HYGIENE-H2")
+        self.passed(self.fx.cmd(COORD, "grep -n step run.log | head -n 40 | cut -c1-160", user="z"))
         self.assertEqual(self.fx.state_of(COORD)["turn_inspections"], 1)
+
+    def test_sop26_h2_loosened_bounds(self) -> None:
+        """SOP-26 Option A: self-consistent H2 bounds, jq validators, bounded gh/network, wide-line guard."""
+        for c in (
+            "grep -n step run.log | head -n 35 | cut -c1-140",
+            "grep -n step run.log | head -n 40 | cut -c1-160",
+            "jq -c empty data.json 2>&1 | head -n 5 && echo OK",
+            "jq -c empty data.json",
+            "jq length data.json",
+            "jq -c '.k001' data.json | head -n 20",
+            "gh pr view 12 --json number,state,url,title",
+            "gh api repos/org/repo/pulls/12 --jq .state",
+            "gh pr view 12 | head -n 30 | cut -c1-160",
+            "hf whoami",
+            "curl -sL https://example.com -o /tmp/page.html",
+        ):
+            self.passed(self.fx.cmd(COORD, c, user=c))
+        for c in (
+            "cat data.json",
+            "grep -n step run.log",
+            "jq . data.json",
+            "gh pr view 12",
+            "gh pr view 12 --json body,comments",
+            "gh api repos/org/repo/pulls/12",
+            "curl -sL https://example.com",
+            "xxd data.json | head -n 20",
+        ):
+            self.denied(self.fx.cmd(COORD, c, user=c), "HYGIENE-H2")
 
     def test_inline_python_heredoc_counts_as_inspection(self) -> None:
         self.passed(self.fx.cmd(COORD, "python3 - <<'PY'\nprint(open('small.txt').read())\nPY"))
@@ -377,6 +407,8 @@ class TestH2(Base):
         self.denied(self.fx.cmd(COORD, 'qwen -m qwen4-max -p "$(cat scratch/PROMPT_UI.md)"'), "stdout streaming")
         self.denied(self.fx.cmd(COORD, 'devin -p --prompt-file scratch/PROMPT_UI.md'), "stdout streaming")
         self.passed(self.fx.cmd(COORD, 'devin -p --prompt-file scratch/PROMPT_UI.md > scratch/d.log 2>&1'))
+        self.denied(self.fx.cmd(COORD, 'codex exec -s read-only "check syntax"'), "stdout streaming")
+        self.passed(self.fx.cmd(COORD, 'codex exec -s read-only "check syntax" > scratch/cx.log 2>&1'))
 
     def test_orchestration_tools_never_blocked_even_when_turn_budget_exhausted(self) -> None:
         fx = self.fx
@@ -784,6 +816,7 @@ class TestExtWorkerRun(unittest.TestCase):
         self.pool_dir.mkdir()
         self.env = dict(os.environ)
         self.env["PATH"] = f"{self.bin}{os.pathsep}{self.env.get('PATH', '')}"
+        self.env["ALETHEIA_ATIF_TELEMETRY"] = str(self.d / "atif.jsonl")  # Not the real ledger.
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
@@ -802,6 +835,7 @@ class TestExtWorkerRun(unittest.TestCase):
         self.assertEqual(cp.returncode, 0, cp.stdout)
         out = cp.stdout.decode()
         self.assertIn("DRY-RUN cli=qwen", out)
+        self.assertRegex(out, r"pool_cap=(?:[1-9]|1[0-6]) \(mem=.*G load=.* heavy=(?:idle|held)\)")
         self.assertIn("--approval-mode yolo", out)
         self.bounded(out)
         self.assertFalse((self.d / "q.log").exists())
@@ -825,6 +859,7 @@ class TestExtWorkerRun(unittest.TestCase):
         self.assertEqual(cp.returncode, 0, out + cp.stderr.decode())
         self.bounded(out)
         self.assertIn("rc=0", out)
+        self.assertIn("pool_cap=", out)
         self.assertIn("out.txt=", out)
         self.assertIn("receipt lines on disk", out)
         self.assertGreater((self.d / "q.log").stat().st_size, 10_000)
@@ -858,7 +893,6 @@ class TestExtWorkerRun(unittest.TestCase):
             ("opencode", "opencode-go/gpt-6-luna", "retired"),
             ("commandcode", "gpt-6-luna", "retired"),
             ("opencode", "opencode-go/muse-spark-1.3-contributor", "opencode-go is reserved"),
-            ("opencode", "opencode/iceman-free", "trains on prompt data"),
             ("commandcode", "deepseek/deepseek-v4.1-flash-ultrafast", "latency markup"),
             ("commandcode", "glm-5.3-flashx", "latency markup"),
             ("qwen", "opencode-go/glm-5.3", "require --cli opencode"),
@@ -876,7 +910,10 @@ class TestExtWorkerRun(unittest.TestCase):
             ("opencode", "opencode-go/glm-5.3"),
             ("opencode", "opencode-go/glm-5.3-flash"),
             ("opencode", "opencode/deepseek-v4.1-flash-free"),
+            ("opencode", "opencode/subq-savant-1.4-free"),
+            ("opencode", "opencode/iceman-free"),
             ("opencode", ""),  # defaults to opencode-go/glm-5.3
+            ("muse", "muse-spark-1.3-contributor"),
             ("vibe", "mistral-large-4-0"),
             ("commandcode", "thinkingmachines/inkling-2-mini"),
             ("hermes", "tencent/hy4-flash:free"),
@@ -945,23 +982,22 @@ class TestExtWorkerRun(unittest.TestCase):
         self.assertEqual(ro_cfg["permission_mode"], "normal")
         self.assertFalse(ro_cfg["subagents_enabled"])
         self.assertFalse(ro_cfg["read_config_from"]["claude"])
-        self.assertEqual(ro_cfg["agent"]["model"], "fusion-gpt-6-2-astra-high-sidekick-swe-2-1-medium")
+        self.assertEqual(ro_cfg["agent"]["model"], "swe-2-1")
         for tool in ("read", "grep", "glob", "find_file_by_name"):
             self.assertIn(tool, ro_cfg["permissions"]["allow"])
         for denied in ("edit", "write", "exec", "webfetch", "web_search", "Fetch(http://*)", "Fetch(https://*)"):
             self.assertIn(denied, ro_cfg["permissions"]["deny"])
 
         d_def = ewr.build_argv("devin", "p.md", "hi", ".", 360, "", read_only=True)
-        self.assertIn("--respect-workspace-trust", d_def)
-        self.assertEqual(d_def[d_def.index("--respect-workspace-trust") + 1], "false")
+        self.assertIn("--respect-workspace-trust=false", d_def)
         self.assertEqual(d_def[d_def.index("--process-model") + 1], "in-process")
         self.assertEqual(d_def[d_def.index("--verbosity") + 1], "0")
         self.assertEqual(d_def[d_def.index("--permission-mode") + 1], "normal")
         self.assertEqual(d_def[d_def.index("--config") + 1], str(ro_path))
-        self.assertEqual(d_def[d_def.index("--model") + 1], "fusion-gpt-6-2-astra-high-sidekick-swe-2-1-medium")
+        self.assertEqual(d_def[d_def.index("--model") + 1], "swe-2-1")
 
         d_alias = ewr.build_argv("devin", "p.md", "hi", ".", 360, "fusion", read_only=True)
-        self.assertEqual(d_alias[d_alias.index("--model") + 1], "fusion-gpt-6-2-astra-high-sidekick-swe-2-1-medium")
+        self.assertEqual(d_alias[d_alias.index("--model") + 1], "swe-2-1")
 
         d_swe = ewr.build_argv("devin", "p.md", "hi", ".", 360, "swe-2-1-high", read_only=True)
         self.assertEqual(d_swe[d_swe.index("--model") + 1], "swe-2-1-high")
@@ -1043,12 +1079,76 @@ class TestExtWorkerRun(unittest.TestCase):
         self.assertIn('{"lines":5,"sum":28,"product":2310,"ro_ok":true}', out_ok)
         self.bounded(out_ok)
 
-    def test_ext_cli_poolboy_three_slot_cap(self) -> None:
+    def test_codex_argv_ro_rw_effort_guards_and_jsonl(self) -> None:
+        sys.path.insert(0, str(SCRIPTS))
+        import ext_worker_run as ewr
+
+        cx_ro = ewr.build_argv("codex", "p.md", "hi", "/tmp/cx", 360, "", read_only=True)
+        self.assertEqual(cx_ro[:2], ["codex", "exec"])
+        self.assertEqual(cx_ro[cx_ro.index("-s") + 1], "read-only")
+        self.assertNotIn("--dangerously-bypass-approvals-and-sandbox", cx_ro)
+        self.assertIn("--skip-git-repo-check", cx_ro)
+        self.assertEqual(cx_ro[cx_ro.index("-C") + 1], "/tmp/cx")
+        self.assertIn("--json", cx_ro)
+        self.assertEqual(cx_ro[cx_ro.index("-m") + 1], "gpt-6.3-astra")
+        self.assertEqual(cx_ro[cx_ro.index("--effort") + 1], "xhigh")
+
+        cx_rw = ewr.build_argv("codex", "p.md", "hi", "/tmp/cx", 360, "gpt-6.3-astra", thinking="ultra", read_only=False)
+        self.assertIn("--dangerously-bypass-approvals-and-sandbox", cx_rw)
+        self.assertNotIn("-s", cx_rw)
+        self.assertEqual(cx_rw[cx_rw.index("-m") + 1], "gpt-6.3-astra")
+        self.assertEqual(cx_rw[cx_rw.index("--effort") + 1], "ultra")
+
+        cx_hash = ewr.build_argv("codex", "p.md", "hi", "/tmp/cx", 360, "gpt-6.3-astra#ultra", read_only=True)
+        self.assertEqual(cx_hash[cx_hash.index("-m") + 1], "gpt-6.3-astra")
+        self.assertEqual(cx_hash[cx_hash.index("--effort") + 1], "ultra")
+
+        for argv in (cx_ro, cx_rw, cx_hash):
+            self.assertNotIn("-c", argv)  # Deprecated by Codex.
+
+        import epistemic_health_check as ehc
+        import select_pareto_model as spm
+        for head, ultra in (("codex exec --effort ultra", True), ("codex exec -c model_reasoning_effort=ultra", True), ("codex exec --effort xhigh", False)):
+            self.assertEqual(ehc._k13_classify_peer_log("LOG_CODEX_1.log", head)[2], ultra, head)
+            self.assertEqual(spm._classify_peer_log_ext("LOG_CODEX_1.log", head)[3], ultra, head)
+
+        for bad_mod in ("claude-opus-5-5", "opus", "gpt-6-luna", "qwen4-max", "opencode-go/glm-5.3", "gpt-6.3-astra#bogus"):
+            cp_bad = self.ewr("--cli", "codex", "--model", bad_mod, "--prompt", "PROMPT_QUANT.md", "--log", "cx.log", "--dry-run")
+            self.assertEqual(cp_bad.returncode, 2, (bad_mod, cp_bad.stdout.decode()))
+            self.assertIn("[ROUTING-GUARD]", cp_bad.stdout.decode())
+
+        cp_off = self.ewr("--cli", "codex", "--thinking", "off", "--prompt", "PROMPT_UI.md", "--log", "cx.log", "--dry-run")
+        self.assertEqual(cp_off.returncode, 2, cp_off.stdout.decode())
+        self.assertIn("[ROUTING-GUARD]", cp_off.stdout.decode())
+
+        for extra in (["--read-only"], ["--model", "gpt-6.3-astra#ultra"], ["--thinking", "ultra"]):
+            cp_ok = self.ewr("--cli", "codex", *extra, "--prompt", "PROMPT_QUANT.md", "--log", "cx.log", "--dry-run")
+            self.assertEqual(cp_ok.returncode, 0, cp_ok.stdout.decode())
+            self.assertIn("route=PASS h4=PASS", cp_ok.stdout.decode())
+
+        fake_codex = self.bin / "codex"
+        fake_codex.write_text(
+            "#!/bin/sh\n"
+            "echo '{\"type\":\"thread.started\",\"thread_id\":\"t1\"}'\n"
+            "echo '{\"type\":\"turn.started\"}'\n"
+            "echo '{\"type\":\"item.completed\",\"item\":{\"id\":\"i1\",\"type\":\"agent_message\",\"text\":\"FINAL: codex astra ok\"}}'\n"
+            "echo '{\"type\":\"turn.completed\"}'\n"
+            "exit 0\n",
+            encoding="utf-8",
+        )
+        fake_codex.chmod(0o755)
+        cp_run = self.ewr("--cli", "codex", "--thinking", "ultra", "--prompt", "PROMPT_QUANT.md", "--log", "cx_run.log", "--read-only", "--timeout", "60")
+        out_run = cp_run.stdout.decode()
+        self.assertEqual(cp_run.returncode, 0, out_run + cp_run.stderr.decode())
+        self.assertIn("FINAL: codex astra ok", out_run)
+        self.bounded(out_run)
+
+    def test_ext_cli_poolboy_explicit_one_slot_cap(self) -> None:
         sys.path.insert(0, str(SCRIPTS))
         import host_resource_guard as hrg
 
         pool_dir = self.d / "cap_locks"
-        slot_paths = hrg.pool_slot_paths("ext-cli", lock_dir=pool_dir)
+        slot_paths = hrg.pool_slot_paths("ext-cli", max_slots=1, lock_dir=pool_dir)
         fds: list[int] = []
         try:
             for sp in slot_paths:
@@ -1056,17 +1156,17 @@ class TestExtWorkerRun(unittest.TestCase):
                 self.assertIsNotNone(fd)
                 if fd is not None:
                     fds.append(fd)
-            # 4th concurrent live call fails closed with rc=5 when --pool-wait 0
+            # The explicit ceiling keeps this cross-process test deterministic.
             cp_full = self.ewr(
                 "--cli", "qwen", "--prompt", "PROMPT_UI.md", "--log", "full.log",
-                "--timeout", "60", "--pool-wait", "0", "--pool-lock-dir", str(pool_dir),
+                "--timeout", "60", "--pool-wait", "0", "--pool-lock-dir", str(pool_dir), "--max-pool-slots", "1",
             )
             self.assertEqual(cp_full.returncode, 5, cp_full.stdout.decode() + cp_full.stderr.decode())
             self.assertIn("EXT_CLI_POOL_FULL", cp_full.stdout.decode())
             # --dry-run never contends on live pool slots
             cp_dry = self.ewr(
                 "--cli", "qwen", "--prompt", "PROMPT_UI.md", "--log", "dry.log",
-                "--pool-wait", "0", "--pool-lock-dir", str(pool_dir), "--dry-run",
+                "--pool-wait", "0", "--pool-lock-dir", str(pool_dir), "--max-pool-slots", "1", "--dry-run",
             )
             self.assertEqual(cp_dry.returncode, 0, cp_dry.stdout.decode())
         finally:
@@ -1075,7 +1175,7 @@ class TestExtWorkerRun(unittest.TestCase):
         # Once 1 slot frees, execution succeeds cleanly
         cp_after = self.ewr(
             "--cli", "qwen", "--prompt", "PROMPT_UI.md", "--log", "after.log",
-            "--timeout", "60", "--pool-wait", "0", "--pool-lock-dir", str(pool_dir),
+            "--timeout", "60", "--pool-wait", "0", "--pool-lock-dir", str(pool_dir), "--max-pool-slots", "1",
         )
         try:
             self.assertEqual(cp_after.returncode, 0, cp_after.stdout.decode())

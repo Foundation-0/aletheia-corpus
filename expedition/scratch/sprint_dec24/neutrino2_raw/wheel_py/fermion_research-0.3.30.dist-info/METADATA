@@ -1,0 +1,305 @@
+Metadata-Version: 2.4
+Name: fermion-research
+Version: 0.3.30
+Summary: Neutrino-2 on Apple silicon Macs and NVIDIA GPUs (chat, Studio UI, OpenAI-compatible API, Collider agent interface) and Phonon speech recognition, from Fermion Research
+Author: Fermion Research
+Maintainer: Fermion Research
+License-Expression: Apache-2.0 AND LicenseRef-Fermion-Community-1.1
+Project-URL: Homepage, https://fermionresearch.com
+Project-URL: Documentation, https://fermionresearch.com/docs/
+Project-URL: Repository, https://github.com/fermionresearch/phonon
+Project-URL: Models, https://huggingface.co/FermionResearch
+Project-URL: Issue Tracker, https://github.com/fermionresearch/phonon/issues
+Keywords: llm,quantization,ternary,sub-2-bit,bitnet,inference,transformers,openai-api,cpu-inference,edge-ai,speech-recognition,asr,speech-to-text,mlx,apple-silicon
+Classifier: Development Status :: 4 - Beta
+Classifier: Environment :: Console
+Classifier: Intended Audience :: Developers
+Classifier: Intended Audience :: Science/Research
+Classifier: Operating System :: MacOS :: MacOS X
+Classifier: Operating System :: Microsoft :: Windows
+Classifier: Operating System :: POSIX :: Linux
+Classifier: Programming Language :: Python :: 3
+Classifier: Programming Language :: Python :: 3.10
+Classifier: Programming Language :: Python :: 3.11
+Classifier: Programming Language :: Python :: 3.12
+Classifier: Programming Language :: Python :: 3.13
+Classifier: Programming Language :: Python :: 3.14
+Classifier: Topic :: Scientific/Engineering :: Artificial Intelligence
+Classifier: Topic :: Software Development :: Libraries :: Python Modules
+Requires-Python: >=3.10
+Description-Content-Type: text/markdown
+License-File: LICENSE
+License-File: NOTICE
+License-File: LICENSE-NEUTRINO-2.md
+License-File: NOTICE-NEUTRINO-2
+License-File: LICENSE-PHONON-NANO.md
+License-File: LICENSE-LLVM-OPENMP.txt
+Requires-Dist: torch>=2.5; sys_platform == "linux" and platform_machine == "x86_64"
+Requires-Dist: torch>=2.3; (sys_platform != "darwin" or platform_machine != "x86_64") and (sys_platform != "linux" or platform_machine != "x86_64")
+Requires-Dist: torch<2.3,>=2.2; sys_platform == "darwin" and platform_machine == "x86_64"
+Requires-Dist: transformers>=5.0; sys_platform != "darwin" or platform_machine != "x86_64"
+Requires-Dist: transformers<5.1,>=5.0; sys_platform == "darwin" and platform_machine == "x86_64"
+Requires-Dist: numpy>=1.26; sys_platform != "darwin" or platform_machine != "x86_64"
+Requires-Dist: numpy<2,>=1.26; sys_platform == "darwin" and platform_machine == "x86_64"
+Requires-Dist: huggingface_hub>=0.23
+Requires-Dist: tokenizers<1.0,>=0.20
+Requires-Dist: jinja2
+Requires-Dist: safetensors
+Requires-Dist: soundfile
+Requires-Dist: scipy
+Requires-Dist: zstandard
+Provides-Extra: mlx
+Requires-Dist: mlx; (sys_platform == "darwin" and platform_machine == "arm64") and extra == "mlx"
+Requires-Dist: mlx-audio; (sys_platform == "darwin" and platform_machine == "arm64") and extra == "mlx"
+Requires-Dist: mlx-lm; (sys_platform == "darwin" and platform_machine == "arm64") and extra == "mlx"
+Dynamic: license-file
+
+# fermion-research
+
+The `fermion` command runs **Neutrino-2** (on Apple silicon Macs and NVIDIA GPUs on Linux and Windows, with a browser Studio UI, an OpenAI-compatible local API and `collider`, the open-source agent interface for Neutrino-2) and the **Phonon** speech models from one install.
+
+## Neutrino-2
+
+Neutrino-2 runs locally on Apple silicon Macs at over 100 tok/s on a fanless 16 GB MacBook Air, with 131K context and speculative decoding that leaves the output unchanged. It is new in 0.3.0; upgrade the existing package:
+
+```bash
+pip install -U fermion-research
+fermion doctor                        # check the machine, runtime and weights
+fermion chat neutrino-2               # interactive local chat (--kv auto|compact|balanced|fp16 --ctx 32k|65k|131k)
+fermion serve neutrino-2              # OpenAI-compatible API at http://127.0.0.1:8000/v1
+fermion studio neutrino-2             # launches local server + opens browser Studio UI
+fermion generate neutrino-2 "Write a haiku"   # one answer, printed to stdout
+fermion bench neutrino-2              # prefill and decode speed on this machine
+fermion update                        # upgrade later (pip, pipx or uv tool; also `collider update`)
+```
+
+Reasoning effort: `--effort none|low|medium|high` (default `medium`). The default reply budget is 16,384 tokens (`--max-new`), with an effort-scaled thinking budget (up to 4,096 at `medium`, 2,048 at `low`, 12,288 at `high`, and 0 at `none`) plus a thinking-loop circuit breaker. Through the API, set `reasoning_effort` per request (`"none"` answers at once):
+
+```python
+from openai import OpenAI
+client = OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="local")
+r = client.chat.completions.create(
+    model="neutrino-2",
+    messages=[{"role": "user", "content": "Hello"}],
+    extra_body={"reasoning_effort": "medium"},
+)
+print(r.choices[0].message.content)
+```
+
+The server speaks OpenAI's Chat Completions, Responses and Completions APIs (`/v1/chat/completions`, `/v1/responses`, `/v1/completions`, where the reply continues the prompt), streamed or not, with tools, `tool_choice` and JSON output; clients configured without the `/v1` suffix work too.
+
+Docs: https://www.fermionresearch.com/docs/quickstart/ and https://www.fermionresearch.com/docs/collider/
+
+KV cache options (`--kv`):
+- `--kv auto` *(default)*: picks the mode for the context length: Fermion-KV Balanced for 32K and 65K, Fermion-KV Compact at 131K (`>= 98,304` tokens)
+- `--kv compact`: Fermion-KV (Compact) for ultra-low RAM at any context length
+- `--kv balanced`: Fermion-KV (Balanced) at any context length
+- `--kv fp16`: FP16 (Standard) uncompressed KV cache for A/B comparison
+
+Weights are discovered in `$FERMION_MODEL_DIR` and `~/.fermion/models/`, and auto-downloaded from `FermionResearch/Neutrino-2` on Hugging Face when missing.
+
+### NVIDIA GPUs (Linux)
+
+On Linux x86_64 with an NVIDIA GPU (Turing or newer: T4, RTX 20 series and every later GPU; CUDA driver that matches your PyTorch build), the same commands run Neutrino-2 on the GPU. It needs about 8 GB of free GPU memory: the engine sizes the context to the free memory, up to `--ctx`, and `--kv auto` switches to the 4-bit Fermion-KV cache when BF16 cannot hold the context, so an 8 GB GPU holds a 32K context, and a 16 GB T4 or a 24 GB L4 the full 131K for 4 conversations at once (a 129K-token prompt runs on both). `fermion doctor` shows the free memory and the room for context:
+
+```bash
+pip install -U fermion-research
+fermion chat neutrino-2
+fermion serve neutrino-2 --ctx 131k   # OpenAI-compatible API at http://127.0.0.1:8000/v1
+```
+
+`fermion serve` answers several conversations at once on NVIDIA GPUs: as many as fit at the chosen `--ctx` while at least max(2 GB, 15% of the GPU) stays free for the desktop and other programs, up to 8 on GPUs under 40 GB and 16 from 40 GB (on Windows: 4 under 40 GB, 8 at 40-80 GB, 16 above). The context is never shortened for this. On an L4 by default, 8 clients streaming together get 140 tok/s in total at 32K and 128 tok/s at 131K (4 clients: 98 and 90 tok/s). `--parallel N` asks for N conversations at once, and `--parallel 1` serves one at a time. `fermion chat` uses a Neutrino-2 server that is already running instead of loading the model a second time.
+
+The first run downloads the 4.80 GB server weights from Hugging Face and checks their SHA-256. On NVIDIA GPUs the draft head (speculative decoding, same output) speeds up decoding when one conversation runs at a time (`fermion chat`, or `fermion serve --parallel 1`); it downloads on first run (130 MB), and `--no-spec` turns it off. With `--kv auto` its cache is BF16, or the 4-bit Fermion-KV cache (about 4x smaller) when BF16 cannot hold the context or the 4-bit cache holds more conversations at once: an 8 GB GPU holds a 32K context instead of 12K, and an L4 at 131K serves 4 conversations at once instead of 2. `--kv compact` and `--kv balanced` always use the 4-bit cache there, and `--kv fp16` keeps BF16. CPU-only Linux and Windows are not supported for Neutrino-2 in this release; the speech models run on any CPU.
+
+### NVIDIA GPUs (Windows)
+
+On Windows 10 or 11 (64-bit) with an NVIDIA GPU (Turing or newer: RTX 20, 30, 40 and 50 series, T4, A-series and L-series cards), the same commands run Neutrino-2 on the GPU, natively, without WSL. You need the NVIDIA driver and Python 3.10 to 3.14 from python.org. You do not need the CUDA Toolkit or Visual Studio. PyTorch needs the Microsoft Visual C++ Redistributable (https://aka.ms/vs/17/release/vc_redist.x64.exe); most Windows machines already have it, and `fermion doctor` says so when it is missing.
+
+Install PyTorch with CUDA first, then fermion-research. The order matters: `pip install torch` on Windows gives the CPU-only build, which cannot run Neutrino-2.
+
+```powershell
+py -m venv fermion-env
+fermion-env\Scripts\activate
+pip install torch --index-url https://download.pytorch.org/whl/cu126
+pip install -U fermion-research
+fermion doctor
+fermion chat neutrino-2
+fermion serve neutrino-2              # OpenAI-compatible API at http://127.0.0.1:8000/v1
+fermion studio neutrino-2             # starts the server and opens Studio in your browser
+collider
+```
+
+On an RTX 50-series GPU, use the cu128 index instead: `pip install torch --index-url https://download.pytorch.org/whl/cu128`.
+
+The first run downloads the 4.80 GB server weights from Hugging Face and checks their SHA-256. GPU memory needs are the same as on Linux; `fermion doctor` shows what fits on your GPU. The commands work in PowerShell and in cmd.exe. Collider's terminal tool runs commands in cmd.exe on Windows.
+
+If PyTorch was already installed from PyPI (the CPU-only build), `fermion doctor` says so. Replace it with:
+
+```powershell
+pip install --force-reinstall torch --index-url https://download.pytorch.org/whl/cu126
+```
+
+To stop a server started with `fermion studio`, run `fermion studio --stop`, or press Ctrl-C in the window where `fermion serve` runs.
+
+### Collider
+
+`collider` is the open-source (Apache-2.0) agent interface for Neutrino-2. It installs with the package and starts `fermion serve neutrino-2` for you:
+
+```bash
+collider
+collider "Inspect this repo and run the test suite"
+```
+
+## Phonon Speech Models
+
+The `fermion` command also transcribes audio files, transcribes the microphone live on Apple silicon, and serves OpenAI-compatible speech endpoints. Phonon-2.5 transcribes 25 languages, Phonon-2.5 English and Phonon-2 are English models, and `phonon` runs Phonon-2.5 English. Every Phonon-2 family model runs on Apple silicon through MLX, on CPUs under Linux (x86-64 and Arm), Windows and macOS (Apple silicon and Intel Macs), and on NVIDIA GPUs through the CUDA container.
+
+## Phonon Nano
+
+Phonon Nano is an 8.4 MB English speech-to-text model with punctuation and capitalisation. This release runs it on Apple silicon Macs; other platforms run it through the Phonon SDK (https://www.fermionresearch.com/phonon/sdk/). A plain install is all it needs, no extra:
+
+```bash
+pip install -U fermion-research
+fermion transcribe phonon-nano meeting.m4a
+```
+
+From Python:
+
+```python
+import fermion
+speech = fermion.load_speech("phonon-nano")
+print(speech.transcribe("meeting.m4a"))             # beam search (beam size 5)
+print(speech.transcribe("meeting.m4a", fast=True))  # faster, greedy decoding
+```
+
+Phonon Nano is under the Fermion Community License 1.1 (`LICENSE-PHONON-NANO.md`): free for personal and non-commercial use, for research and education, and for organisations with under US$1M in revenue and under US$1M in funding, with commercial use by those organisations registered at https://fermionresearch.com/phonon/register; larger organisations need a commercial licence.
+
+## Models
+
+| Model | Download | Weights |
+|---|--:|---|
+| **Phonon-2.5** (`phonon-2.5`), 25 languages | 156 MB | [FermionResearch/Phonon-2.5](https://huggingface.co/FermionResearch/Phonon-2.5) |
+| **Phonon-2.5 English** (`phonon-2.5-en`) | 158 MB | [FermionResearch/Phonon-2.5-English](https://huggingface.co/FermionResearch/Phonon-2.5-English) |
+| **Phonon-2** (`phonon-2`) | 164 MB | [FermionResearch/Phonon-2](https://huggingface.co/FermionResearch/Phonon-2) |
+| Phonon-1 (`phonon-1`) | 415 MB | [FermionResearch/Phonon-1](https://huggingface.co/FermionResearch/Phonon-1) |
+| Phonon-1 Micro (`phonon-1-micro`) | 285 MB | [FermionResearch/Phonon-1-Micro](https://huggingface.co/FermionResearch/Phonon-1-Micro) |
+| Phonon-1 Big (`phonon-1-big`) | 581 MB | [FermionResearch/Phonon-1-Big](https://huggingface.co/FermionResearch/Phonon-1-Big) |
+
+Accuracy and speed for each model are on its model page ([fermionresearch.com/models/phonon-2](https://fermionresearch.com/models/phonon-2/) and the model cards above).
+
+## Install
+
+Python 3.10 or newer (macOS's built-in python3 is 3.9). On a Mac, create a virtual environment with a newer Python first.
+
+```bash
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install fermion-research
+```
+
+On Linux, Windows and Intel Mac CPUs, that line is the whole setup: Phonon-2 runs on the CPU engine. On Linux, install torch from its CPU wheel index first, which skips the GPU build. For Neutrino-2 on an NVIDIA GPU under Windows, install PyTorch from its CUDA index before fermion-research (see NVIDIA GPUs (Windows) above).
+
+```bash
+pip install --no-deps torch --index-url https://download.pytorch.org/whl/cpu   # Linux only
+pip install fermion-research
+```
+
+On Apple silicon, the Phonon-2 family uses the MLX speech runtime; add it with the `[mlx]` extra. Phonon Nano does not need it: a plain `pip install -U fermion-research` runs Phonon Nano on Apple silicon.
+
+```bash
+pip install "fermion-research[mlx]"
+```
+
+Intel Macs: Phonon-2 runs on the CPU engine (Python 3.10 to 3.12; the install resolves the last Intel torch wheel, 2.2.2, with transformers 5.0).
+
+Supported CPUs: x86-64 with SSE4.1 or newer (AVX2, AVX-512 VNNI and AMX processors run faster tiers of the same kernels) and 64-bit Arm with NEON (dotprod and i8mm processors run faster tiers), on Linux, Windows and Intel Macs; Apple silicon Macs run the MLX engine. `fermion describe` shows the features found on your machine and the tier it runs.
+
+The CPU container runs on amd64 and arm64.
+
+```bash
+docker run --rm -v "$PWD":/audio -v phonon-cache:[REDACTED_SECRET:unix_home_path]/.cache ghcr.io/fermionresearch/phonon-cpu:2.0.12 transcribe phonon-2 /audio/recording.wav
+```
+
+The CUDA container runs Phonon-2 on NVIDIA GPUs.
+
+```bash
+docker run --rm --gpus all -v "$PWD":/audio -v phonon-cache:[REDACTED_SECRET:unix_home_path]/.cache ghcr.io/fermionresearch/phonon-cuda:1.0.11 transcribe phonon-2 /audio/recording.wav
+```
+
+## Run
+
+Transcribe a file, transcribe the microphone live, or start a local OpenAI-compatible server. `phonon` runs Phonon-2.5 English, `phonon-2` runs Phonon-2, `phonon-1` runs Phonon-1, and `fermion <command> <model>` runs any model by name. Name the model. Phonon never guesses.
+
+```bash
+phonon transcribe meeting.wav               # transcribe a file with Phonon-2.5 English
+phonon transcribe meeting.wav --hotwords "Ada, Quillon"    # favour names and terms
+phonon listen                               # live microphone transcription (Apple silicon)
+phonon serve                                # OpenAI-compatible HTTP server on 127.0.0.1:8000
+fermion transcribe phonon-2.5-en meeting.wav  # the same, naming the model
+fermion transcribe phonon-2.5 reunion.wav   # Phonon-2.5, 25 languages
+fermion transcribe phonon-2 call.wav        # Phonon-2, the earlier English model
+fermion transcribe phonon-nano meeting.m4a         # Phonon Nano (Apple silicon), beam search
+fermion transcribe phonon-nano meeting.m4a --fast  # greedy decoding, faster
+```
+
+Any OpenAI-compatible client can then send audio to the server.
+
+```bash
+curl -s http://127.0.0.1:8000/v1/audio/transcriptions \
+  -F "file=@meeting.wav" \
+  -F "model=phonon-2"
+```
+
+### Streaming
+
+`phonon serve` also transcribes live audio over a WebSocket at `/v1/audio/stream`. The protocol and a reference client are in
+[docs/server.md](https://github.com/fermionresearch/phonon/blob/main/docs/server.md#get-v1audiostream-websocket).
+
+### Dictation tools
+
+A dictation tool keeps one Phonon server running and sends each recording to it, over a local port or an owner-only Unix socket.
+
+```bash
+fermion serve phonon-2 --port 8010 --threads 4         # or: phonon serve --port 8010
+fermion serve phonon-2 --unix-socket ~/.cache/fermion/phonon.sock   # owner-only socket in place of an API key
+```
+
+```toml
+engine = "whisper"
+[whisper]
+backend = "remote"
+remote_endpoint = "http://127.0.0.1:8010"
+remote_model = "phonon-2"
+```
+
+Keeping the server running at login is covered in [docs/server.md](https://github.com/fermionresearch/phonon/blob/main/docs/server.md).
+
+`fermion models` lists every model with its aliases and marks the ones already on the machine.
+
+## Neutrino
+
+The same install runs the Neutrino language models. `fermion chat` opens a conversation, `fermion generate` completes a prompt, and `fermion serve` starts an OpenAI-compatible chat endpoint, each with the model named.
+
+```bash
+fermion chat neutrino-8b                     # interactive
+fermion generate neutrino-8b 'Write a haiku'
+fermion serve neutrino-8b                    # OpenAI-compatible chat completions
+```
+
+## Documentation
+
+- [The command line](https://github.com/fermionresearch/phonon/blob/main/docs/cli.md)
+- [The HTTP server and its API](https://github.com/fermionresearch/phonon/blob/main/docs/server.md)
+- [Installation on every platform](https://github.com/fermionresearch/phonon/blob/main/docs/install.md)
+- [Running on CPUs, no GPU required](https://github.com/fermionresearch/phonon/blob/main/docs/cpu.md)
+- [The NVIDIA CUDA image](https://github.com/fermionresearch/phonon/blob/main/docs/cuda.md)
+- [Fixes for common problems](https://github.com/fermionresearch/phonon/blob/main/docs/troubleshooting.md)
+
+## Licence
+
+The Python package wrapper is Apache-2.0, except for two bundled model-runtime carve-outs:
+
+- **Neutrino-2** bundled native Metal 4 runtime libraries (`libfermion_n2.dylib`, `fermion_n2.metallib`) and Neutrino-2 model/draft weights are licensed under the **Fermion Community License 1.1**: free for personal and non-commercial use, for research and education, and for organisations with under US$1M in annual revenue and under US$1M in total funding (one-time registration); larger organisations require a commercial licence at https://www.fermionresearch.com/deploy.
+- **Phonon Nano** bundled engine libraries and Phonon Nano weights are licensed under the **Fermion Community License 1.1** (`LICENSE-PHONON-NANO.md`): free for personal and non-commercial use, for research and education, and for organisations with under US$1M in revenue and under US$1M in funding, with commercial use registered at https://fermionresearch.com/phonon/register; larger organisations need a commercial licence.
+
+The Phonon-2, Phonon-2.5 and Phonon-2.5 English weights are released under CC-BY-4.0. They are derivatives of NVIDIA's parakeet-tdt-0.6b-v3, with the changes listed in the NOTICE file of each weights repository ([Phonon-2](https://huggingface.co/FermionResearch/Phonon-2/blob/main/NOTICE), [Phonon-2.5](https://huggingface.co/FermionResearch/Phonon-2.5/blob/main/NOTICE), [Phonon-2.5 English](https://huggingface.co/FermionResearch/Phonon-2.5-English/blob/main/NOTICE)). The Phonon-1 family weights and the command line are released under Apache-2.0, and Phonon-1 is built on [Qwen/Qwen3-ASR-0.6B](https://huggingface.co/Qwen/Qwen3-ASR-0.6B), also under Apache-2.0.

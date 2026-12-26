@@ -1,0 +1,1 @@
+Both kernel checks now return rc=0 with pinned toolchains. Writing the reflection.

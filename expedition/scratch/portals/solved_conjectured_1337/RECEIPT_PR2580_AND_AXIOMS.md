@@ -1,0 +1,12 @@
+# PR #2580 and Fast JL axiom check
+- Checked 2026-12-20: [PR #2580](https://github.com/1337isnot1337/solved-conjectures/pull/2580) is OPEN at `98d3d0584e4b59fb6d0368c3cc1cadd44f364a5b` (base `d1f6b6026bf600cc730547dfcf244f7b195c28ce`).
+- `gh pr diff ... | head -n 80` failed: GitHub HTTP 406, diff exceeds 300 files. Paginated PR-files API supplied the patches instead.
+- Fast JL `README.md` adds full Lean status, links the proof, and describes a different scale sequence and a rotation chosen before block signs; it removes the old no-Lean claim.
+- `audit.md` adds the Lean scope: embedding and restricted isometry; the formal argument does not estimate the written random layers' success probability.
+- The PR as a whole is not prose-only: it adds Fast JL Lean modules, including `FastJLMain.lean` and `FastJLEmbeddings.lean`; the PR reports 1,352 added Lean modules overall.
+- Its added `FastJL*.lean` paths differ from local `Conjectures/FastJohnsonLindenstrauss/ExponentBoost.lean`; no direct change to that file or evident mathematical contradiction in the inspected material. A full merge or proof comparison was not performed.
+- Local checkout `5b4563d39f1938839d44b79bfbc80c0679dbee07`: imported `Conjectures.FastJohnsonLindenstrauss.ExponentBoost` with `PATH="$HOME/.elan/bin:$PATH" lake env lean /tmp/check_fastjl_axioms.lean`.
+- `five_step_grid_le_993`: `[propext, Quot.sound]`.
+- `five_step_rat_wall`: `[propext, Classical.choice, Quot.sound]`.
+- Both use only the repository's permitted axioms. The query used the existing compiled module; it was not a fresh rebuild or full audit.
+- Temporary file deleted; `git status --porcelain=v1` empty before and after.

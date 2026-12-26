@@ -1,0 +1,24 @@
+# Strike 7: deficit-credit minimax, Lean 4 (2026-12-23)
+- **PR:** https://github.com/Foundation-0/quotient-lp-bounds/pull/23 (OPEN, MERGEABLE); note on #13: issuecomment-8016396489
+- **Commit:** `7270312897d482af53623e17a4ca4b3843b69ea0` on `feat/deficit-credit-minimax-lean`, 14 files, all in `studies/deficit_credit_minimax/`
+- **Checks (rerun on the pushed commit):** `lake build` exit 0, 0 warnings; `leanchecker --fresh DeficitCredit` exit 0; Lean 4.36.0, zero Mathlib
+- **Audit:** 114 theorems, 684 declarations, only propext / Classical.choice / Quot.sound; planted sorry, axiom, native_decide each rejected (throwaway copies, removed)
+- **Floor (any causal controller, any state type, at most R safe steps in a row, extra cost >= m ticks otherwise):** rho >= 1 + m/(q(R+1)); original weights: **1 + 1/(4R+4)**
+- **DCA, entry D-1, all D,R >= 1 (exact):** rho* = 1 + max(P/(R+1), (P+F-q)/(R+3))/q; 37/36 at R=8, 69/68 at R=16; constant (D-1+F)/q
+- **Streak-reset (exact):** 1 + max(P/(R+1), (LF-q)/(L+1))/q; bait ratio L(q+F)/(q(L+1)), free of R; 7/5 at L=4
+- **CORRECTION 1 to the brief:** the floor is NOT reached for all weights; it is iff F(R+1) <= q(R+1)+2P. F=5, R=8 gives exactly 23/22, and no entry level repairs it
+- **CORRECTION 2:** D-1 is optimal for all weights but not uniquely sharp. Original weights: e is sharp iff D <= e+2, or D = e+3 and (D=3 or R<=4). D-2 ties for every R
+- **Bridge:** guaranteed ratio iff potential iff no positive loop (finite reachable set); potential lifts along quotients as in PROOF.md section 1
+- **Outside Lean, local only:** tables equal the original script on 84 automata; formulas match exact cycle search on 3,840 parameter sets
+- **Limits:** baseline is the safe move, not hindsight optimum; average-case retention not formalized; no CI workflow added (files kept inside the study folder), so CI does not build it; no literature search
+- **Commit trailer:** "Claude" without the model name, to respect the ban on that word in shipped text
+- **SHA-256:**
+  - README.md `3703b78a0328fa5e59b72e7e873b01d7c4667234a6d2b506e4d4b418a70c3272`
+  - Audit.lean `495d41ffa6643198b96259d43c62efc00541dd444dc13f1956c7dd009c1e0c9b`
+  - Basic.lean `8f07a12b571595489a8ed76863638f5b8cd0f4c0f895c56bff9a80598219c18d`
+  - Automaton.lean `dd1332e41a56a9233735ec06f091ceb0c23294c4f97173a4af93c4e701b76125`
+  - StreakReset.lean `94cacf38557199f7e800c9d01bb793c5a63ad3b229ad2d75193fcf1751e3549a`
+  - Minimax.lean `258c1faa6512323e119692c6fb7cad78116e48aed1aa1eabc91d399a1863aa53`
+  - Entry.lean `374a4347ff48e5137452b618947e66c51d5882d36133351df21ae545c809cc9d`
+  - Duality.lean `13b0a995af7304047cfd641f06190d0a4e0a7fe98367a33225cd9bbec5340748`
+  - Examples.lean `f6de7ba7b2e6e0c7d5f616ceeba4cb7eca7086d7201e385b8a68010609eca0f9`

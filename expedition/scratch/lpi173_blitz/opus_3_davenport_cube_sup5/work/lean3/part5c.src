@@ -1,0 +1,315 @@
+
+/-- Near-ceiling support-5 atoms contain a chiral ceiling circuit on four of their vectors. -/
+theorem near_ceiling_chiral {m1 m2 m3 : Int}
+    (hm1 : 2 ≤ m1) (hm2 : m1 ≤ m2) (hm3 : m2 ≤ m3)
+    {v : Fin 5 → Int × Int × Int} {a : Fin 5 → Int}
+    (hb : ∀ i, InBox3 m1 m2 m3 (v i).1 (v i).2.1 (v i).2.2)
+    (hinj : ∀ i j, i ≠ j → v i ≠ v j)
+    (ha : ∀ i, 0 < a i) (hz : ZeroSum5_3D v a) (hmin : Minimal5_3D v a)
+    (hdet : det3 V0 V1 V2 ≠ 0)
+    (hL : Ceiling3D m1 m2 m3 - 1 ≤ sum5 a) :
+    (∀ i, v i ≠ (0, 0, 0)) ∧
+    ∃ (p : Fin 5) (r ur : Fin 5 → Int) (vC vX vY vZ : Int × Int × Int),
+      r p = 0 ∧ (∀ i, 0 ≤ r i) ∧ ZeroSum5_3D v r ∧ sum5 r = Ceiling3D m1 m2 m3 ∧
+      sum5 (fun i => ur i * r i) = 1 ∧ ChiralCeilTuple m1 m2 m3 vC vX vY vZ ∧
+      ∀ i, i ≠ p → v i = vC ∨ v i = vX ∨ v i = vY ∨ v i = vZ := by
+  obtain ⟨hnz, p, q, r, s, ur, us, d, u, vv, hpq, hr_nn, hs_nn, hrp, hsq, hzr, hzs, hmin_r, hmin_s,
+    hbez_r, hbez_s, hd, hu, hvv, huv, hdec⟩ := rank3_min5_det012_decomp hm1 hm2 hm3 hb hinj ha hz hmin hdet
+  have pos_of_bez : ∀ x y : Fin 5 → Int, (∀ i, 0 ≤ x i) → sum5 (fun i => y i * x i) = 1 →
+      0 < sum5 x := by
+    intro x y hx hbz
+    by_cases h : 0 < sum5 x
+    · exact h
+    · exfalso
+      have h0 := hx 0; have h1 := hx 1; have h2 := hx 2; have h3 := hx 3; have h4 := hx 4
+      dsimp [sum5] at h hbz
+      have e0 : x 0 = 0 := by omega
+      have e1 : x 1 = 0 := by omega
+      have e2 : x 2 = 0 := by omega
+      have e3 : x 3 = 0 := by omega
+      have e4 : x 4 = 0 := by omega
+      rw [e0, e1, e2, e3, e4] at hbz; simp at hbz
+  have hrpos := pos_of_bez r ur hr_nn hbez_r
+  have hspos := pos_of_bez s us hs_nn hbez_s
+  obtain ⟨_, lr, gr⟩ := sub_minimal_5_3d_gap hm1 hm2 hm3 hb hinj hnz hr_nn hrpos hzr hmin_r hrp
+  obtain ⟨_, ls, gs⟩ := sub_minimal_5_3d_gap hm1 hm2 hm3 hb hinj hnz hs_nn hspos hzs hmin_s hsq
+  refine ⟨hnz, ?_⟩
+  by_cases hR : Ceiling3D m1 m2 m3 - 1 ≤ sum5 r
+  · have hRC := gr hR
+    obtain ⟨vC, vX, vY, vZ, ht, hmem⟩ := lr hRC
+    exact ⟨p, r, ur, vC, vX, vY, vZ, hrp, hr_nn, hzr, hRC, hbez_r, ht, hmem⟩
+  by_cases hS : Ceiling3D m1 m2 m3 - 1 ≤ sum5 s
+  · have hSC := gs hS
+    obtain ⟨vC, vX, vY, vZ, ht, hmem⟩ := ls hSC
+    exact ⟨q, s, us, vC, vX, vY, vZ, hsq, hs_nn, hzs, hSC, hbez_s, ht, hmem⟩
+  exfalso
+  have hsum : d * sum5 a = u * sum5 r + vv * sum5 s := by
+    have e0 := hdec 0; have e1 := hdec 1; have e2 := hdec 2; have e3 := hdec 3; have e4 := hdec 4
+    dsimp [sum5]; grind
+  have hC2 : 2 ≤ Ceiling3D m1 m2 m3 := by have := four_m3_gap hm1 hm2 hm3; omega
+  have q1 : u * sum5 r ≤ u * (Ceiling3D m1 m2 m3 - 2) :=
+    Int.mul_le_mul_of_nonneg_left (by omega) (by omega)
+  have q2 : vv * sum5 s ≤ vv * (Ceiling3D m1 m2 m3 - 2) :=
+    Int.mul_le_mul_of_nonneg_left (by omega) (by omega)
+  have q3 : (u + vv) * (Ceiling3D m1 m2 m3 - 2) ≤ d * (Ceiling3D m1 m2 m3 - 2) :=
+    Int.mul_le_mul_of_nonneg_right huv (by omega)
+  have q4 : d * (Ceiling3D m1 m2 m3 - 1) ≤ d * sum5 a := Int.mul_le_mul_of_nonneg_left hL (by omega)
+  have e1 : (u + vv) * (Ceiling3D m1 m2 m3 - 2) =
+      u * (Ceiling3D m1 m2 m3 - 2) + vv * (Ceiling3D m1 m2 m3 - 2) := Int.add_mul _ _ _
+  have e2 : d * (Ceiling3D m1 m2 m3 - 1) = d * (Ceiling3D m1 m2 m3 - 2) + d := by grind
+  omega
+
+/-! ## Part 6: Index normalisation and the unconditional closure theorem -/
+
+/-- Data carried through index swaps. -/
+def Bundle5 (m1 m2 m3 C L : Int) (v : Fin 5 → Int × Int × Int) (a r ur : Fin 5 → Int)
+    (p : Fin 5) : Prop :=
+  (∀ i, InBox3 m1 m2 m3 (v i).1 (v i).2.1 (v i).2.2) ∧ (∀ i j, i ≠ j → v i ≠ v j) ∧
+  (∀ i, v i ≠ (0, 0, 0)) ∧ (∀ i, 0 < a i) ∧ ZeroSum5_3D v a ∧ Minimal5_3D v a ∧ sum5 a = L ∧
+  r p = 0 ∧ (∀ i, 0 ≤ r i) ∧ ZeroSum5_3D v r ∧ sum5 r = C ∧ sum5 (fun i => ur i * r i) = 1
+
+theorem bundle_swap {m1 m2 m3 C L : Int} {v : Fin 5 → Int × Int × Int} {a r ur : Fin 5 → Int}
+    {p : Fin 5} (i j : Fin 5) (hB : Bundle5 m1 m2 m3 C L v a r ur p) :
+    Bundle5 m1 m2 m3 C L (fun t => v (swap5 i j t)) (fun t => a (swap5 i j t))
+      (fun t => r (swap5 i j t)) (fun t => ur (swap5 i j t)) (swap5 i j p) := by
+  obtain ⟨hb, hinj, hnz, ha, hz, hmin, hL, hrp, hr, hzr, hrs, hbez⟩ := hB
+  refine ⟨fun t => hb _, fun t1 t2 hne => hinj _ _ (fun h => hne (swap5_inj h)), fun t => hnz _,
+    fun t => ha _, zeroSum5_swap i j hz, minimal5_swap i j hmin, (sum5_swap i j a).trans hL,
+    ?_, fun t => hr _, zeroSum5_swap i j hzr, (sum5_swap i j r).trans hrs,
+    (sum5_swap i j (fun t => ur t * r t)).trans hbez⟩
+  show r (swap5 i j (swap5 i j p)) = 0
+  rw [swap5_invol]; exact hrp
+
+theorem swap_ne4 {k i t : Fin 5} (hk : k ≠ 4) (hi : i ≠ 4) (ht : t ≠ 4) : swap5 k i t ≠ 4 := by
+  intro h
+  have : swap5 k i (swap5 k i t) = swap5 k i 4 := by rw [h]
+  rw [swap5_invol, swap5_other (Ne.symm hk) (Ne.symm hi)] at this
+  exact ht this
+
+theorem swap_fix4 {k i : Fin 5} (hk : k ≠ 4) (hi : i ≠ 4) : swap5 k i 4 = 4 :=
+  swap5_other (Ne.symm hk) (Ne.symm hi)
+
+/-- One normalisation step: move a vector from index `i` to index `k` (both `≠ 4`). -/
+theorem bundle_step {m1 m2 m3 C L : Int} {v : Fin 5 → Int × Int × Int} {a r ur : Fin 5 → Int}
+    {vC vX vY vZ : Int × Int × Int} (k i : Fin 5) (hk : k ≠ 4) (hi : i ≠ 4)
+    (hB : Bundle5 m1 m2 m3 C L v a r ur 4)
+    (hmem : ∀ t, t ≠ 4 → v t = vC ∨ v t = vX ∨ v t = vY ∨ v t = vZ) :
+    Bundle5 m1 m2 m3 C L (fun t => v (swap5 k i t)) (fun t => a (swap5 k i t))
+      (fun t => r (swap5 k i t)) (fun t => ur (swap5 k i t)) 4 ∧
+    (∀ t, t ≠ 4 → v (swap5 k i t) = vC ∨ v (swap5 k i t) = vX ∨ v (swap5 k i t) = vY ∨
+      v (swap5 k i t) = vZ) ∧
+    v (swap5 k i k) = v i ∧ (∀ t, t ≠ k → t ≠ i → v (swap5 k i t) = v t) := by
+  have h := bundle_swap k i hB
+  rw [swap_fix4 hk hi] at h
+  refine ⟨h, fun t ht => hmem _ (swap_ne4 hk hi ht), by rw [(swap5_self k i).1], ?_⟩
+  intro t h1 h2; rw [swap5_other h1 h2]
+
+theorem reindex {m1 m2 m3 C L : Int} {v : Fin 5 → Int × Int × Int} {a r ur : Fin 5 → Int}
+    {p : Fin 5} {vC vX vY vZ : Int × Int × Int}
+    (hB : Bundle5 m1 m2 m3 C L v a r ur p)
+    (hmem : ∀ i, i ≠ p → v i = vC ∨ v i = vX ∨ v i = vY ∨ v i = vZ) :
+    ∃ (v' : Fin 5 → Int × Int × Int) (a' r' ur' : Fin 5 → Int),
+      Bundle5 m1 m2 m3 C L v' a' r' ur' 4 ∧ v' 0 = vC ∧ v' 1 = vX ∧ v' 2 = vY ∧ v' 3 = vZ := by
+  -- Step 0: move the extra vector to index 4.
+  have hB0 := bundle_swap p 4 hB
+  rw [(swap5_self p 4).1] at hB0
+  have hmem0 : ∀ t, t ≠ 4 → v (swap5 p 4 t) = vC ∨ v (swap5 p 4 t) = vX ∨
+      v (swap5 p 4 t) = vY ∨ v (swap5 p 4 t) = vZ := by
+    intro t ht; apply hmem
+    intro h; apply ht
+    have : swap5 p 4 (swap5 p 4 t) = swap5 p 4 p := by rw [h]
+    rw [swap5_invol, (swap5_self p 4).1] at this; exact this
+  generalize hw0 : (fun t => v (swap5 p 4 t)) = w0 at hB0 hmem0
+  generalize (fun t => a (swap5 p 4 t)) = a0 at hB0
+  generalize (fun t => r (swap5 p 4 t)) = r0 at hB0
+  generalize (fun t => ur (swap5 p 4 t)) = u0 at hB0
+  have hmem0' : ∀ t, t ≠ 4 → w0 t = vC ∨ w0 t = vX ∨ w0 t = vY ∨ w0 t = vZ := by
+    intro t ht; rw [← hw0]; exact hmem0 t ht
+  clear hmem0 hw0
+  have hinj0 := hB0.2.1
+  -- Step 1: `vC` to index 0.
+  have ex0 : ∃ i, i ≠ 4 ∧ w0 i = vC := by
+    by_cases h : ∃ i, i ≠ 4 ∧ w0 i = vC
+    · exact h
+    · exfalso
+      have m : ∀ t, t ≠ 4 → w0 t = vX ∨ w0 t = vY ∨ w0 t = vZ := by
+        intro t ht
+        rcases hmem0' t ht with e | e
+        · exact absurd ⟨t, ht, e⟩ h
+        · exact e
+      exact pigeonhole_4_in_3 (hinj0 0 1 (by decide)) (hinj0 0 2 (by decide)) (hinj0 0 3 (by decide))
+        (hinj0 1 2 (by decide)) (hinj0 1 3 (by decide)) (hinj0 2 3 (by decide))
+        (m 0 (by decide)) (m 1 (by decide)) (m 2 (by decide)) (m 3 (by decide))
+  obtain ⟨i0, hi0, hwi0⟩ := ex0
+  obtain ⟨hB1, hmem1, hk1, _⟩ := bundle_step (vC := vC) (vX := vX) (vY := vY) (vZ := vZ)
+    0 i0 (by decide) hi0 hB0 hmem0'
+  generalize hw1 : (fun t => w0 (swap5 0 i0 t)) = w1 at hB1
+  generalize (fun t => a0 (swap5 0 i0 t)) = a1 at hB1
+  generalize (fun t => r0 (swap5 0 i0 t)) = r1 at hB1
+  generalize (fun t => u0 (swap5 0 i0 t)) = u1 at hB1
+  have hm1 : ∀ t, t ≠ 4 → w1 t = vC ∨ w1 t = vX ∨ w1 t = vY ∨ w1 t = vZ := by
+    intro t ht; rw [← hw1]; exact hmem1 t ht
+  have h10 : w1 0 = vC := by rw [← hw1]; exact hk1.trans hwi0
+  clear hmem1 hk1 hw1
+  have hinj1 := hB1.2.1
+  -- Step 2: `vX` to index 1.
+  have notC1 : ∀ t, t ≠ 4 → t ≠ 0 → w1 t = vX ∨ w1 t = vY ∨ w1 t = vZ := by
+    intro t ht ht0
+    rcases hm1 t ht with e | e
+    · exact absurd (e.trans h10.symm) (hinj1 t 0 ht0)
+    · exact e
+  have ex1 : ∃ i, i ≠ 4 ∧ i ≠ 0 ∧ w1 i = vX := by
+    by_cases h : ∃ i, i ≠ 4 ∧ i ≠ 0 ∧ w1 i = vX
+    · exact h
+    · exfalso
+      have m : ∀ t, t ≠ 4 → t ≠ 0 → w1 t = vY ∨ w1 t = vZ := by
+        intro t ht ht0
+        rcases notC1 t ht ht0 with e | e
+        · exact absurd ⟨t, ht, ht0, e⟩ h
+        · exact e
+      exact pigeonhole_3_in_2 (hinj1 1 2 (by decide)) (hinj1 1 3 (by decide)) (hinj1 2 3 (by decide))
+        (m 1 (by decide) (by decide)) (m 2 (by decide) (by decide)) (m 3 (by decide) (by decide))
+  obtain ⟨i1, hi1, hi10, hwi1⟩ := ex1
+  obtain ⟨hB2, hmem2, hk2, hfix2⟩ := bundle_step (vC := vC) (vX := vX) (vY := vY) (vZ := vZ)
+    1 i1 (by decide) hi1 hB1 hm1
+  have h20' := hfix2 0 (by decide) (Ne.symm hi10)
+  generalize hw2 : (fun t => w1 (swap5 1 i1 t)) = w2 at hB2
+  generalize (fun t => a1 (swap5 1 i1 t)) = a2 at hB2
+  generalize (fun t => r1 (swap5 1 i1 t)) = r2 at hB2
+  generalize (fun t => u1 (swap5 1 i1 t)) = u2 at hB2
+  have hm2 : ∀ t, t ≠ 4 → w2 t = vC ∨ w2 t = vX ∨ w2 t = vY ∨ w2 t = vZ := by
+    intro t ht; rw [← hw2]; exact hmem2 t ht
+  have h20 : w2 0 = vC := by rw [← hw2]; exact h20'.trans h10
+  have h21 : w2 1 = vX := by rw [← hw2]; exact hk2.trans hwi1
+  clear hmem2 hk2 hfix2 h20' hw2
+  have hinj2 := hB2.2.1
+  -- Step 3: `vY` to index 2.
+  have notCX : ∀ t, t ≠ 4 → t ≠ 0 → t ≠ 1 → w2 t = vY ∨ w2 t = vZ := by
+    intro t ht ht0 ht1
+    rcases hm2 t ht with e | e | e
+    · exact absurd (e.trans h20.symm) (hinj2 t 0 ht0)
+    · exact absurd (e.trans h21.symm) (hinj2 t 1 ht1)
+    · exact e
+  have ex2 : ∃ i, i ≠ 4 ∧ i ≠ 0 ∧ i ≠ 1 ∧ w2 i = vY := by
+    by_cases h : ∃ i, i ≠ 4 ∧ i ≠ 0 ∧ i ≠ 1 ∧ w2 i = vY
+    · exact h
+    · exfalso
+      have m : ∀ t, t ≠ 4 → t ≠ 0 → t ≠ 1 → w2 t = vZ := by
+        intro t ht ht0 ht1
+        rcases notCX t ht ht0 ht1 with e | e
+        · exact absurd ⟨t, ht, ht0, ht1, e⟩ h
+        · exact e
+      exact hinj2 2 3 (by decide)
+        ((m 2 (by decide) (by decide) (by decide)).trans (m 3 (by decide) (by decide) (by decide)).symm)
+  obtain ⟨i2, hi2, hi20, hi21, hwi2⟩ := ex2
+  obtain ⟨hB3, hmem3, hk3, hfix3⟩ := bundle_step (vC := vC) (vX := vX) (vY := vY) (vZ := vZ)
+    2 i2 (by decide) hi2 hB2 hm2
+  have h30' := hfix3 0 (by decide) (Ne.symm hi20)
+  have h31' := hfix3 1 (by decide) (Ne.symm hi21)
+  generalize hw3 : (fun t => w2 (swap5 2 i2 t)) = w3 at hB3
+  generalize (fun t => a2 (swap5 2 i2 t)) = a3 at hB3
+  generalize (fun t => r2 (swap5 2 i2 t)) = r3 at hB3
+  generalize (fun t => u2 (swap5 2 i2 t)) = u3 at hB3
+  have hm3 : ∀ t, t ≠ 4 → w3 t = vC ∨ w3 t = vX ∨ w3 t = vY ∨ w3 t = vZ := by
+    intro t ht; rw [← hw3]; exact hmem3 t ht
+  have h30 : w3 0 = vC := by rw [← hw3]; exact h30'.trans h20
+  have h31 : w3 1 = vX := by rw [← hw3]; exact h31'.trans h21
+  have h32 : w3 2 = vY := by rw [← hw3]; exact hk3.trans hwi2
+  have hinj3 := hB3.2.1
+  have h33 : w3 3 = vZ := by
+    rcases hm3 3 (by decide) with e | e | e | e
+    · exact absurd (e.trans h30.symm) (hinj3 3 0 (by decide))
+    · exact absurd (e.trans h31.symm) (hinj3 3 1 (by decide))
+    · exact absurd (e.trans h32.symm) (hinj3 3 2 (by decide))
+    · exact e
+  exact ⟨w3, a3, r3, u3, hB3, h30, h31, h32, h33⟩
+
+/-- **Main Theorem A (support-5 gap closure).**  For every box `2 ≤ m₁ ≤ m₂ ≤ m₃`, every minimal
+    zero-sum sequence of full rank with exactly five distinct support vectors in
+    `[-m₁,m₁]×[-m₂,m₂]×[-m₃,m₃]` has length at most `Ceiling3D m₁ m₂ m₃ - 2`. -/
+theorem box3d_rank3_support5_le_ceiling_sub_two {m1 m2 m3 L : Int}
+    (hm1 : 2 ≤ m1) (hm2 : m1 ≤ m2) (hm3 : m2 ≤ m3)
+    (h5 : MinZeroSum5_3D_Rank3 m1 m2 m3 L) :
+    L ≤ Ceiling3D m1 m2 m3 - 2 := by
+  rcases h5 with ⟨v, a, hb, hinj, ha, hLeq, hz, hmin, i, j, k, hdet⟩
+  have hij : i ≠ j := by
+    intro h; subst h; apply hdet; dsimp [det3]; grind
+  have hik : i ≠ k := by
+    intro h; subst h; apply hdet; dsimp [det3]; grind
+  have hjk : j ≠ k := by
+    intro h; subst h; apply hdet; dsimp [det3]; grind
+  let v1 := fun t => v (swap5 0 i t)
+  let a1 := fun t => a (swap5 0 i t)
+  let j1 := swap5 0 i j
+  let k1 := swap5 0 i k
+  have hv1_0 : v1 0 = v i := by dsimp [v1]; rw [(swap5_self 0 i).1]
+  have hv1_j1 : v1 j1 = v j := by dsimp [v1, j1]; rw [swap5_invol]
+  have hv1_k1 : v1 k1 = v k := by dsimp [v1, k1]; rw [swap5_invol]
+  have hj1_ne0 : j1 ≠ 0 := by
+    intro h; exact hij (swap5_inj (h.trans (swap5_self 0 i).2.symm)).symm
+  have hk1_ne0 : k1 ≠ 0 := by
+    intro h; exact hik (swap5_inj (h.trans (swap5_self 0 i).2.symm)).symm
+  have hj1k1 : j1 ≠ k1 := fun h => hjk (swap5_inj h)
+  let v2 := fun t => v1 (swap5 1 j1 t)
+  let a2 := fun t => a1 (swap5 1 j1 t)
+  let k2 := swap5 1 j1 k1
+  have hv2_0 : v2 0 = v i := by
+    dsimp only [v2]; rw [swap5_other (by decide) hj1_ne0.symm]; exact hv1_0
+  have hv2_1 : v2 1 = v j := by
+    dsimp only [v2]; rw [(swap5_self 1 j1).1]; exact hv1_j1
+  have hv2_k2 : v2 k2 = v k := by
+    dsimp only [v2, k2]; rw [swap5_invol]; exact hv1_k1
+  have hk2_ne0 : k2 ≠ 0 := by
+    by_cases h1 : k1 = 1
+    · dsimp only [k2]; rw [h1, (swap5_self 1 j1).1]; exact hj1_ne0
+    · by_cases h2 : k1 = j1
+      · exact False.elim (hj1k1 h2.symm)
+      · dsimp only [k2]; rw [swap5_other h1 h2]; exact hk1_ne0
+  have hk2_ne1 : k2 ≠ 1 := by
+    intro h
+    have := swap5_inj (h.trans (swap5_self 1 j1).2.symm)
+    exact hj1k1 this.symm
+  let v3 := fun t => v2 (swap5 2 k2 t)
+  let a3 := fun t => a2 (swap5 2 k2 t)
+  have hv3_0 : v3 0 = v i := by
+    dsimp only [v3]; rw [swap5_other (by decide) hk2_ne0.symm]; exact hv2_0
+  have hv3_1 : v3 1 = v j := by
+    dsimp only [v3]; rw [swap5_other (by decide) hk2_ne1.symm]; exact hv2_1
+  have hv3_2 : v3 2 = v k := by
+    dsimp only [v3]; rw [(swap5_self 2 k2).1]; exact hv2_k2
+  have hdet3 : det3 (v3 0).1 (v3 0).2.1 (v3 0).2.2 (v3 1).1 (v3 1).2.1 (v3 1).2.2
+                    (v3 2).1 (v3 2).2.1 (v3 2).2.2 ≠ 0 := by
+    rw [hv3_0, hv3_1, hv3_2]; exact hdet
+  have hsum_eq : sum5 a3 = sum5 a := by
+    have e3 : sum5 a3 = sum5 a2 := sum5_swap 2 k2 a2
+    have e2 : sum5 a2 = sum5 a1 := sum5_swap 1 j1 a1
+    have e1 : sum5 a1 = sum5 a := sum5_swap 0 i a
+    omega
+  have hb3 : ∀ t, InBox3 m1 m2 m3 (v3 t).1 (v3 t).2.1 (v3 t).2.2 := fun t => hb _
+  have hinj3 : ∀ t1 t2, t1 ≠ t2 → v3 t1 ≠ v3 t2 := fun t1 t2 hne =>
+    hinj _ _ (fun h => hne (swap5_inj (swap5_inj (swap5_inj h))))
+  have ha3 : ∀ t, 0 < a3 t := fun t => ha _
+  have hz3 : ZeroSum5_3D v3 a3 := zeroSum5_swap 2 k2 (zeroSum5_swap 1 j1 (zeroSum5_swap 0 i hz))
+  have hmin3 : Minimal5_3D v3 a3 :=
+    minimal5_swap 2 k2 (minimal5_swap 1 j1 (minimal5_swap 0 i hmin))
+  by_cases hc : L ≤ Ceiling3D m1 m2 m3 - 2
+  · exact hc
+  exfalso
+  obtain ⟨hnz, p, r, ur, vC, vX, vY, vZ, hrp, hr, hzr, hrs, hbez, ht, hmem⟩ :=
+    near_ceiling_chiral hm1 hm2 hm3 hb3 hinj3 ha3 hz3 hmin3 hdet3 (by omega)
+  have hB : Bundle5 m1 m2 m3 (Ceiling3D m1 m2 m3) L v3 a3 r ur p :=
+    ⟨hb3, hinj3, hnz, ha3, hz3, hmin3, by omega, hrp, hr, hzr, hrs, hbez⟩
+  obtain ⟨v', a', r', ur', hB', h0, h1, h2, h3⟩ := reindex hB hmem
+  obtain ⟨hb', hinj', hnz', ha', hz', hmin', hL', hrp', _, hzr', hrs', hbez'⟩ := hB'
+  have := normalized_gap hm1 hm2 hm3 hb' hinj' hnz' ha' hz' hmin' hrp' hzr' hrs' hbez' ht h0 h1 h2 h3
+  omega
+
+/-- **Main Theorem B (exact rank-3 support-5 value).**  On every box attaining the ceiling,
+    the maximal length of a full-rank support-5 minimal zero-sum is exactly `Ceiling3D - 2`. -/
+theorem box3d_rank3_support5_exact {m1 m2 m3 : Int}
+    (hm1 : 2 ≤ m1) (hm2 : m1 ≤ m2) (hm3 : m2 ≤ m3)
+    (hatt : Box3DAttainsCeiling m1 m2 m3) :
+    MinZeroSum5_3D_Rank3 m1 m2 m3 (Ceiling3D m1 m2 m3 - 2) ∧
+    ∀ L, MinZeroSum5_3D_Rank3 m1 m2 m3 L → L ≤ Ceiling3D m1 m2 m3 - 2 :=
+  ⟨box3d_rank3_support5_exists_ceiling_sub_two hm1 hm2 hm3 hatt,
+   fun _ h => box3d_rank3_support5_le_ceiling_sub_two hm1 hm2 hm3 h⟩

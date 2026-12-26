@@ -1,0 +1,21 @@
+# Strike 17 Round 2 | Astra 6.3
+
+- **HO-1 PASS.** Connected weak Hall gives unique recovery for every positive unit pair. The equality proof handles arbitrary perturbations.
+- All 37,440 connected tight profile-mask cases passed, including 27,068 uniform order-four masks. Another 634 rational single-bridge tests passed.
+- The quadratic uses absolute t in its determinant term. At a tight cut the negative-step increment is a(1-a)(t²-4t).
+- **HO-2 TIGHTENED.** The lattice holds. A fixed crossing admits nonzero signed entries iff a constituent ordered component pair contains a cycle.
+- Size alone suffices on complete blocks. The weighted minimum is 3 by 3, the uniform square minimum is 4 by 4.
+- **HO-3 PASS with corrections.** A gap excludes every zero-multiplier KKT solution. One positive multiplier alone proves too little.
+- The 1/9 star gives 4/5 versus 7/8. The asymmetric optima are (6√3−2)/13 and 5/(4√3). At −1/17 the squared norm is 121/289.
+- Uniform d-leaf optima are d/(d+2) and (d−1)/d. Even d saturates the wall. Odd d gives strict triple separation for d≥3.
+- **HO-4 PASS and converse.** Even optimized signed saturation forces uniform weights and the design Gram identity. The cycle gap ratio grows as 4m/π².
+- **HO-5 PASS wall, FAIL original descent recipe.** A single missing rectangle attains its wall. Remove compatible common endpoint directions before testing strictness.
+- Use the same violating z in both restricted frame factors. The twice-gain minus squared costs equals z*(A−B)z + ‖(A−B)z‖².
+- **HO-6 PASS obstruction, FAIL cut labels.** Of 124 directed subsets, 24 have nonempty missing blocks, 88 full neighborhoods are strict and 12 are singular.
+- The six-row triple forces norm at least 169474583496739644/135395056062845371 > 5/4. D has nonzero tangent part.
+- The PF ratio theorem holds. The given six-row frames lack common positivity. A negative mapped coordinate already excludes nonnegative Y.
+- **Lean first target, report §6.3.** Minimal 3 by 4, two holes, strict walls 3/4, exact minimum squared norm 9/8. Explicit alternate factor cost 307147/153600 < 2.
+- **Minimal square, §6.2.** A 3-regular 4 by 4 mask with coherence one has exact minimum 31/25. Another 4 by 4 example has 14 observations.
+- Prior spectrum overlap appears in Capponi and Stojnic, equations 17–19 and 27. No novelty certification.
+- Independent CPU verifier passed all three R4 modes with 16/16 planted faults caught and zero bare assertions. No GPU or Lean build.
+- Stdout SHA-256 is d6b5c07f664bad4606613682cc425eb5eebf55e68e8e427d3b5e05faabf18b76.

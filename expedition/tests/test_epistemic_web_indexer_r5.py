@@ -546,6 +546,45 @@ class TestEpistemicWebIndexerR5(unittest.TestCase):
         finally:
             shutil.rmtree(tmp)
 
+    def test_06_full_portal_body_and_private_line_scrubbing(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="ewi_portal_body_"))
+        try:
+            (tmp / "cartography").mkdir(parents=True)
+            long_prefix = "Intro context sentence. " * 20  # > 480 chars, well past old 240-char stub cap
+            fake_tok = "gh" + "p_" + "Z" * 24
+            host_leak = "/" + "home/alice/private_dir/file.txt"
+            (tmp / "cartography" / "frontier_portals.md").write_text(
+                "## Portal 999 — Full Body Indexing Regression\n"
+                f"{long_prefix}\n"
+                "- Late operator past 2400 chars: " + ("filler " * 360) + "schur complement and cayley su(2) holonomy.\n"
+                f"- Private line 1: wc-opti internal eval details\n"
+                f"- Private line 2: halo-private branch secret\n"
+                f"- Private line 3: chabi/vault.key\n"
+                f"- Private line 4: HOLD_PRIVATE_TOS raw dump\n"
+                f"- Private line 5: private-publish/secret_repo\n"
+                f"- Private line 6: {fake_tok}\n"
+                f"- Host path scrubbed line: see {host_leak} for pure-Init Lean 4 proof.\n",
+                encoding="utf-8",
+            )
+            nodes = ewi._ingest_frontier_portals(tmp)
+            self.assertEqual(len(nodes), 1)
+            p = nodes[0]
+            self.assertEqual(p["id"], "portal:P999")
+            # Summary preserves full body well beyond old 240/2048 caps
+            self.assertGreater(len(p["summary"]), 2500)
+            self.assertIn("schur complement", p["summary"].lower())
+            self.assertIn("aletheia_calculus", p["operator_tags"])
+            self.assertIn("cayley_su2_unitary", p["operator_tags"])
+            self.assertIn("lean4_pure_init", p["operator_tags"])
+            # Private/WC/HALO/Meta/chabi/secret lines and raw host paths are completely stripped
+            for forbidden in ("wc-opti", "halo-private", "chabi/", "HOLD_PRIVATE_TOS", "private-publish/", fake_tok, "/" + "home/alice"):
+                self.assertNotIn(forbidden, p["summary"])
+            self.assertIn("<local-path>", p["summary"])
+            # Passes fail-closed privacy & node validator cleanly
+            ewi.validate_node(p)
+        finally:
+            shutil.rmtree(tmp)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

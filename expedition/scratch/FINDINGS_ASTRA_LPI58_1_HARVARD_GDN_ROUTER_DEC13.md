@@ -1,0 +1,14 @@
+# Harvard-GDN and bounded routing
+- [PR #17](https://github.com/Moissanite-Labs/hone/pull/17) open, unmerged. Two commits on `feat/harvard-gdn-router-noninterference`, 9 files confined to the study.
+- HEAD `c8b3b998549141db64344d3b1690625047f4c4d6` verified against the remote.
+- A · 196 scaled axis writes in dimension 128, squared homogeneous residual and target error both 0. Independent (1,0),(1,1) leave (−1/2,1/2), squared norm 1/2. Effective rank alone cannot certify erasure.
+- L1a · Every protected prefix is invariant for Pk=0, DP=P. Maximum measured drift 0. L1 alone permits unbounded score lead, first task 704 versus −698 and 512/512 slots replaced overall.
+- B · 64 synthetic top-8/256 tasks. Guarded replacements 0/512, minimum gap 37/8, maximum radius 7064435/9435176. Clean loss 0/64, worst relative logit error 1/96 < 2%.
+- Filters · Nyquist mean 0, period-three energy ratio 1/4, ridge 100 gives gains 1/101 and 100/101. At 2^54 exact winner 1→1, binary64 winner 1→0.
+- C · Finite binary decisions obey 1−2D ≤ TV. Erasure example I=C=3/4 bit, TV=3/4, Dmin=1/8, 2^(8I)=64. Untrusted action spread 0. Positive semantic information alone need not influence a fixed control.
+- Lean 4.36.0 · 49/49 literal [] axiom lists. Build and fresh kernel replay RC 0. Fresh peak RSS 118708 KiB.
+- C11 · Strict -O3 measured 1243401467 margin pairs/s over 33554432 tests. -O1 ASan/UBSan clean. Both byte-identical to the oracle.
+- Python · Isolated normal, optimised and warnings-as-errors outputs byte-identical. Accepted 13/13 controls. Killed 96/96 forgeries across 8 classes, 0 false accepts.
+- certificate.json SHA-256 `ed301d4027b7ad92d151492868d6ef2500caad3d863561fed0f0c0a160a086e5`.
+- Audit passed with 0 findings, leaks and path issues. Local working tree clean before temporary clone removal.
+- [CI](https://github.com/Moissanite-Labs/hone/actions/runs/49075888941/job/150959703749) passed 1/1 in 19 s. Existing workflow covers the core library. The study ran locally.

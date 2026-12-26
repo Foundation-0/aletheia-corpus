@@ -1,0 +1,33 @@
+# Build & Self-Publish `Moissanite-Labs/muon-newton-schulz-orth-certs` (Exact Polar Factor Newton–Schulz Odd-Polynomial Contraction, Frobenius vs Spectral Calibration, Unnormalized Cubic Blowup Obstruction & AVX-512F Engine)
+
+Create, rigorously verify, and self-publish a brand-new public Apache-2.0 repository **`Moissanite-Labs/muon-newton-schulz-orth-certs`** at `[REDACTED_SECRET:unix_home_path]/Projects/muon-newton-schulz-orth-certs`.
+
+## Mathematical & ML-Optimizer Core (Zero-Shared-Code Exact Rational Certificates + Obstructions)
+Establish exact `fractions.Fraction` / integer algebraic certificates and optimizer failure obstructions for **Muon / orthogonalized matrix-gradient updates via odd-degree Newton–Schulz polar iterations**:
+1. **Exact Polar-Factor Orthogonality & Odd-Polynomial Singular-Value Map Certificates:**
+   - For matrix updates $G \in \mathbb{Q}^{m \times n}$ ($m \le n$) with exact rational Gram matrices $A = G G^\top$ and exact orthogonal-factor constructions ($G = U \Sigma V^\top$ over rational orthogonal Householder/Cayley blocks so singular values $\sigma_i \in \mathbb{Q}_{\ge 0}$ are exact!):
+     - Certify that EVERY odd matrix polynomial $P(X) = a X + b (X X^\top) X + c (X X^\top)^2 X$ preserves singular subspaces identically: $P(U \Sigma V^\top) = U\, p(\Sigma)\, V^\top$ with scalar odd map $p(\sigma) = a \sigma + b \sigma^3 + c \sigma^5$, leaving zero cross-singular-mode leakage (`0` exact $\mathbb{Q}$ residual!).
+     - Certify **classical cubic Newton–Schulz** ($p_3(\sigma) = \frac{3}{2}\sigma - \frac{1}{2}\sigma^3$): prove exact closed-form residual identity
+       $$1 - p_3(\sigma)^2 = (1 - \sigma^2)^2 \left(1 + \frac{\sigma^2}{4}\right) \ge 0$$
+       (exact quadratic convergence to $1$ on $(0, \sqrt{3})$, monotone non-overshoot on $(0, 1]$, and exact sign-preservation of $\sigma = 0$ null-modes!).
+     - Certify **quintic Muon-style accelerated odd polynomials** ($p_5(\sigma) = a \sigma + b \sigma^3 + c \sigma^5$ with exact rational coefficients, including both classical Halley/Padé-style $15/8 - 10/8 + 3/8$ exact cubic convergence $1 - p_5(\sigma)^2 = (1 - \sigma^2)^3 (\cdots)$ AND steep-slope Muon-5 coefficients $(a, b, c) \in \mathbb{Q}^3$ boosting small singular values faster while remaining inside a certified contraction band $[\sigma_{\min}, \sigma_{\max}]$!).
+2. **Exact Frobenius-Norm vs Spectral-Norm Calibration & Steepest-Descent Dual-Norm Certificates:**
+   - Certify the **spectral-norm steepest-descent duality** behind Muon: for any matrix $G \neq 0$, the exact polar factor $O^* = U V^\top$ maximizes $\langle G, \Delta \rangle_F = \operatorname{tr}(G^\top \Delta)$ over the spectral-norm unit ball $\|\Delta\|_2 \le 1$, attaining exact nuclear norm $\|G\|_* = \sum_i \sigma_i$, whereas Frobenius-normalized steepest descent $\Delta_F = G / \|G\|_F$ attains only $\|G\|_F \le \|G\|_*$ with exact Cauchy–Schwarz gap ratio $\|G\|_* / \|G\|_F \in [1, \sqrt{\operatorname{rank}(G)}]$!
+   - Certify **Frobenius pre-normalization safety**: since $\|G\|_2 \le \|G\|_F$, rescaling $X_0 = G / \|G\|_F$ guarantees $\sigma_i(X_0) \in [0, 1]$ for all $i$, placing EVERY singular value strictly inside the cubic contraction basin $(0, 1]$ — while exposing the exact **small-singular-value slowdown** when $\operatorname{rank}(G) = r$ is large and $\sigma_{\min}(X_0) \le 1/\sqrt{r}$!
+3. **Exact Unnormalized Cubic Blowup Obstruction, Steep-Quintic Overshoot & Low-Precision Orthogonality Drift:**
+   - Construct explicit exact-$\mathbb{Q}$ **divergence obstructions** for classical cubic NS when $\sigma_0 > \sqrt{3}$ (e.g., $\sigma_0 = 2 \implies p_3(2) = -1$ flips sign in 1 step; $\sigma_0 = 5/2 \implies p_3(5/2) = -65/16$ explodes super-exponentially!), proving why pre-normalization is algebraically mandatory!
+   - Construct explicit **steep-quintic fixed-point oscillation / overshoot witnesses** where high-slope Muon coefficients $(a, b, c)$ exhibit bounded limit-cycle oscillation around $1$ instead of converging to $1$ ($p_5(1) \neq 1$), quantified exactly in $\mathbb{Q}$ by $\|O_k O_k^\top - I\|_F^2$!
+   - Exhibit explicit **bfloat16 / binary32 Gram-squaring cancellation & orthogonality-defect witnesses** on ill-conditioned gradients ($\kappa = 10^4$) where `bf16` NS loses small singular directions ($\sigma_{\min} \to 0$) and deviates from $O O^\top = I$ while exact $\mathbb{Q}$ maintains exact subspace fidelity!
+
+## Independent Native C11 + AVX2 + AVX-512F Verification & Benchmarking Engine
+- Build a strict C11 (`-std=c11 -Wall -Wextra -Werror -Wpedantic`) native verifier + SIMD engine with **scalar**, **AVX2**, and **AVX-512F** implementations (`__attribute__((target(...)))` + runtime CPUID dispatch, clean compile with ASan + UBSan) covering:
+  1. Exact `int64_t` integer-scaled batched Gram matrix $G G^\top$, cubic/quintic odd-polynomial step evaluation, and orthogonality defect $\|O O^\top - I\|_F^2$ verification (**zero differing bits** across scalar, AVX2, and AVX-512F!).
+  2. Exact `int64_t` batched trace duality $\operatorname{tr}(G^\top O)$ and Frobenius norm squared $\|G\|_F^2$ verification (**zero differing bits**!).
+- Include full mutation testing (Python + C fault/corruption injection), deterministic dataset generation (`data/*.jsonl` + exact `SHA256SUMS`), and single-command `make check` (`OMP_NUM_THREADS=1`, peak RSS well below `1 GiB`).
+
+## Verification, Hygiene & Self-Publishing Rules (STRICT)
+- Run Python verification in ALL 3 strict modes: `python3 -I -B`, `python3 -I -O -B`, `python3 -I -B -W error` (0 bare `assert`s, 0 `__pycache__` committed, 0 warnings).
+- Run `aletheia audit-check [REDACTED_SECRET:unix_home_path]/Projects/muon-newton-schulz-orth-certs` and ensure `PASS` (`WEIGHTS=0`, 0 host paths `[REDACTED_SECRET:unix_home_path]`, 0 secrets, 0 internal IDs, 0 model/vendor names in README/code!).
+- Write README in crisp, direct technical prose (no hype, no filler).
+- Create public repo `Moissanite-Labs/muon-newton-schulz-orth-certs` (`gh repo create Moissanite-Labs/muon-newton-schulz-orth-certs --public --description "Exact rational Muon polar-factor Newton-Schulz contractions, spectral-nuclear duality, blowup obstructions, and AVX-512F certificates"`), push clean `main`, verify a fresh public clone in `/tmp` passes `make check` cleanly, and remove the temp clone afterward.
+- Write a `<=24`-line verification receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_ASTRA_W9H_MUON_NEWTON_SCHULZ_ORTH_CERTS_DEC11.md` with exact remote commit SHA, counts, speedup numbers, sanitizer + 3-mode + `audit-check` verdicts.

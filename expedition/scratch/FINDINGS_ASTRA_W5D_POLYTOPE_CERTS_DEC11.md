@@ -1,0 +1,20 @@
+# Exact polytope certificates
+- Local repository `[REDACTED_SECRET:unix_home_path]/Projects/astra-w5d-polytope-certs` for `Foundation-0/polytope-certs`.
+- Clean `main` at `569ac6dc317186d576ead99362eee535f8fb64a6`.
+- `SHA256SUMS` SHA-256 `4c79f46111d19d44e8a1487f39220cb6d02f1f0b093234b8b038924ce0d549cd`. All 23 listed files passed `sha256sum -c`.
+- Three isolated replays matched across four Python modes and both C builds. The 869 records total 37,456 bytes.
+- Certificate SHA-256 `06507bb43db68e5c690779280304ab466c909284398f3aae9fd0c486b8c1f06d`.
+- Exact V↔H on 15 polytopes in dimensions 2–4 gave 136 vertices, 158 facets and 1,811 slack checks. All 353 ridges and all vertex ranks passed.
+- Euler held for 15/15 and Dehn–Sommerville for 10/10 simplicial cases. The square pyramid's formal h is (1,2,1,1).
+- All five regular Platonic types passed exact metric and incidence checks over ℚ(√5). The 24-cell has f=(24,96,96,24).
+- Gale evenness matched every facet of C₄(n) for n=6,7,8. All 15/21/28 pairs are edges, with 9/14/20 facets at the upper bound.
+- Pick (2A,I,B) gave (1,0,3), (30,8,16), (36,15,8), (57,26,7). All 14 Ehrhart polynomials and 70 reciprocity checks passed.
+- Reeve r=1,2,3,5,7 has (I,B)=(0,4), width 1 and V=r/6. Thus (I,B) cannot determine 3D volume.
+- 6L(t)=6+(12−r)t+6t²+rt³ and h*(z)=1+(r−1)z². L(2)=9+r distinguishes every example.
+- Klee–Minty ε=1/4 with slack scale 8^(i−1) gave 7/15/31/63 strictly improving Dantzig pivots and 8/16/32/64 distinct vertices.
+- One alternate pivot attained x_d=1 in every case. Nonnegative dual weights certified zero gap.
+- Each of Python, C11 -O3 and C11 ASan/UBSan killed 319/319 live computation mutants and rejected 216/216 altered certificates. Sanitizers were clean.
+- Fresh-tree median CLI times were 1,429,403 µs Python, 17,557 µs optimized C (81.4× faster) and 85,106 µs sanitized C.
+- Peak child RSS was 143,380 KiB including compilation, with 28,328 KiB during replay. The process tree peaked at 178,068 KiB sampled every 25 ms, below 250 MiB.
+- N0 for classical mathematics. N1 limited to paired implementation and test engineering. No mathematical priority claim.
+- CPU only, single-threaded, WEIGHTS=0. No network, pushes, PRs or Lean builds.

@@ -1,0 +1,11 @@
+# Sintering neck certificates · 12 December 2026
+- Public Apache-2.0 repository https://github.com/aska-physical/powder-metallurgy-sintering-neck-certs
+- Remote main SHA `9e1ca4b0063d0e87a431ff2b3ebe2f7d900d03b3` equals the clean local and anonymous checkouts.
+- 9 theorems, 4 counterexamples (warped bridge and 3 binary32 cases), 37 polynomial identities.
+- Fresh anonymous clone passed `OMP_NUM_THREADS=1 make check` with `WEIGHTS=0` and was removed.
+- All three strict Python modes passed. Eight tables and SHA256SUMS reproduced byte for byte.
+- Strict C11 and ASan/UBSan passed. Scalar, AVX2 and AVX-512F differed by 0 bits over 16,387 schedules, 6 outputs and 10 pairs.
+- Python killed 591/591 mutations (27 formulae, 564 fields). Native killed 18/18 compiled mutations. Both scored 100%.
+- Seven-trial process CPU medians in the anonymous clone used 1,023 passes per trial.
+- Scalar took 0.331328 s, AVX2 took 0.061336 s (5.402×) and AVX-512F took 0.040448 s (8.191×).
+- `aletheia audit-check` passed locally and in the clone. All 4 scripts passed the three modes. 0 bare assertions, warnings, caches, leaks or safety findings.

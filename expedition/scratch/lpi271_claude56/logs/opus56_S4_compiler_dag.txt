@@ -1,0 +1,97 @@
+```python
+from itertools import count
+from typing import NamedTuple
+
+TAG_BITS, REF_BITS = 8, 32
+type Atom = int | str | None
+
+class Node(NamedTuple):
+    op: str
+    kids: tuple[int, ...]
+    atom: Atom
+
+    @property
+    def bits(self) -> int:
+        match self.atom:
+            case None: payload = 0
+            case str(s): payload = 8 * len(s.encode())
+            case int(n): payload = n.bit_length() + 1  # sign bit
+        return TAG_BITS + REF_BITS * len(self.kids) + payload
+
+class Cost(NamedTuple):
+    dag_nodes: int
+    tree_nodes: int
+    dag_bits: int
+    tree_bits: int
+
+class Dag:
+    def __init__(self) -> None:
+        self.nodes: dict[int, Node] = {}  # insertion order is topological
+        self.index: dict[tuple[type, Node], int] = {}
+        self.ids = count()
+
+    def mk(self, op: str, *kids: int, atom: Atom = None) -> int:
+        if any(k not in self.nodes for k in kids): raise KeyError(kids)
+        node = Node(op, kids, atom)
+        key = (type(atom), node)  # type keeps 1 and True distinct
+        if key not in self.index:
+            self.index[key] = i = next(self.ids)
+            self.nodes[i] = node
+        return self.index[key]
+
+    def reach(self, *roots: int) -> list[int]:  # parents before children
+        live, out = set(roots), []
+        if live - self.nodes.keys(): raise KeyError(roots)
+        for i in reversed(self.nodes):
+            if i in live:
+                out.append(i)
+                live.update(self.nodes[i].kids)
+        return out
+
+    def gc(self, *roots: int) -> list[int]:
+        keep = set(self.reach(*roots))
+        dead = [i for i in reversed(self.nodes) if i not in keep]
+        for i in dead:
+            node = self.nodes.pop(i)
+            del self.index[type(node.atom), node]
+        return dead
+
+    def cost(self, root: int) -> Cost:
+        order, size, bits = self.reach(root), {}, {}
+        for i in reversed(order):  # children first, no tree expansion
+            n = self.nodes[i]
+            size[i] = 1 + sum(size[k] for k in n.kids)
+            bits[i] = n.bits + sum(bits[k] for k in n.kids)
+        return Cost(len(order), size[root], sum(self.nodes[i].bits for i in order), bits[root])
+```
+
+Unit check for `(x + y) * (x + y)`, plus one dead node:
+
+```python
+g = Dag(); x, y = g.mk("var", atom="x"), g.mk("var", atom="y")
+a, b = g.mk("add", x, y), g.mk("add", x, y)
+root, junk = g.mk("mul", a, b), g.mk("neg", x)
+assert a == b and g.cost(root) == Cost(4, 7, 176, 280)  # 4 < 7 nodes, 176 < 280 bits
+assert g.gc(root) == [junk] and junk not in g.nodes
+```
+
+I had no Python execution tool in this session, so I traced the check by hand rather than running it.
+
+**How it works**
+- **Sharing:** children are interned before their parents, so comparing `(op, child IDs, atom)` is equivalent to deep structural equality. Each lookup is shallow.
+- **GC:** a node can only refer to existing nodes, so insertion order is already topological. One reverse pass marks everything reachable, with no recursion, in O(V + E). Dead nodes are removed parents first, and IDs are never reused, so a stale ID cannot silently point to a new node.
+- **Cost:** tree size is computed bottom up over the DAG, so an exponentially large tree still takes linear time. Python integers keep the counts exact.
+
+**Bit arithmetic**
+
+| Node | Bits each | DAG copies | Tree copies |
+|---|---|---|---|
+| `var` | 8 + 8 = 16 | 2 | 4 |
+| `add` | 8 + 64 = 72 | 1 | 2 |
+| `mul` | 8 + 64 = 72 | 1 | 1 |
+| **Total bits** | | **176** | **280** |
+
+**Limits**
+- "Exact" is relative to this cost model: an 8-bit opcode, 32-bit child references and raw payload bits. It allows up to 256 operators and 2^32 IDs. A serialized format would also need payload length prefixes.
+- Both totals use the same per-node cost, so the difference comes only from sharing.
+- Floats are deliberately excluded from `Atom`, because `0.0 == -0.0` would merge distinct constants. To support them, key on their bit pattern.

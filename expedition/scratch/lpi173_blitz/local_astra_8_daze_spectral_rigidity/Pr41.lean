@@ -1,0 +1,41 @@
+prelude
+import Bands
+import Flow
+import Helicoid
+
+namespace PrimeBands
+open Lean.Grind Std Circle Bands Census Flow Helicoid
+
+variable {F : Type} [Field F] [LE F] [LT F] [LawfulOrderLT F] [IsLinearOrder F] [OrderedRing F]
+
+/-- Cayley phase (p+i)/(p-i). -/
+def phase (p : F) : C F := ((p^2-1)/(p^2+1),2*p/(p^2+1))
+
+def turn (z : C F) : Mat F := ⟨z.1,-z.2,z.2,z.1⟩
+
+theorem phase_eq (p : F) :
+    (phase p).1*(p^2+1) = p^2-1 ∧ (phase p).2*(p^2+1) = 2*p := by
+  have := OrderedRing.sq_nonneg (a:=p)
+  have hd : p^2+1 ≠ 0 := by grind
+  exact ⟨Field.div_mul_cancel hd,Field.div_mul_cancel hd⟩
+
+theorem phase_unit (p : F) : norm (phase p) = 1 := by
+  obtain ⟨hx,hy⟩ := phase_eq p
+  have := OrderedRing.sq_nonneg (a:=p)
+  have hp := OrderedRing.sq_pos (show p^2+1 ≠ 0 by grind)
+  have hz := zero_product (show (norm (phase p)-1)*(p^2+1)^2 = 0 by unfold norm; grind)
+  rcases hz with h|h
+  · grind
+  rw [h] at hp
+  grind
+
+theorem closed_turns (p q s : F) :
+    det (loop (turn (phase p)) (turn (phase q)) s) = 1 := by
+  have aux : ∀ t : F, det (turn (phase t)) = 1 := by
+    intro t
+    have := phase_unit t
+    simp only [det,turn,norm] at *
+    grind
+  exact det_loop (aux p) (aux q) s
+
+def readout (p q s : F) := tr (loop (turn (phase p)) (turn (phase q)) s)

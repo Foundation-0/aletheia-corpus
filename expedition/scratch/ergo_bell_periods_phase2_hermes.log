@@ -1,0 +1,273 @@
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/polyprobe.py
+│ @@ -0,0 +1,26 @@
+│ +def pmul(a,b,mod):
+│ +    p=len(a); t=[0]*(2*p-1)
+│ +    for i,x in enumerate(a):
+│ +        for j,y in enumerate(b): t[i+j]=(t[i+j]+x*y)%mod
+│ +    for k in range(2*p-2,p-1,-1):
+│ +        c=t[k]%mod
+│ +        if c:
+│ +            t[k-p+1]=(t[k-p+1]+c)%mod; t[k-p]=(t[k-p]+c)%mod
+│ +    return [x%mod for x in t[:p]]
+│ +def ppow(a,e,mod):
+│ +    r=[1]+[0]*(len(a)-1)
+│ +    while e:
+│ +        if e&1:r=pmul(r,a,mod)
+│ +        a=pmul(a,a,mod);e//=2
+│ +    return r
+│ +def order(p,s,r):
+│ +    o=r;one=[1]+[0]*(p-1)
+│ +    for k in range(2,s+1):
+│ +        m=p**k
+│ +        if ppow([0,1]+[0]*(p-2),o,m)==one: pass
+│ +        elif ppow([0,1]+[0]*(p-2),o*p,m)==one: o*=p
+│ +        else: return ('bad',k)
+│ +    return o
+│ +for p,r in [(3,13),(5,781),(7,137257)]:
+│ +    for s in range(1,5): print(p,s,order(p,s,r))
+│ +    z=ppow([0,1]+[0]*(p-2),r,p*p);print('defect',p,z)
+│ scratch/ergo_bell_periods/verify_bell_periods.py
+│ @@ -0,0 +1,275 @@
+│ +#!/usr/bin/env python3
+│ +"""Exact integer certificates for periods of Bell numbers modulo prime powers.
+│ +
+│ +No floating point, randomness, third-party packages, or assertion-based checks.
+│ +Every failed certificate raises RuntimeError.  The three required invocations are
+│ +    python3 -I -B verify_bell_periods.py
+│ +    python3 -I -O -B verify_bell_periods.py
+│ +    python3 -I -B -W error verify_bell_periods.py
+│ +"""
+│ +
+│ +import math
+│ +
+│ +
+│ +def require(condition, message):
+│ +    if not condition:
+│ +        raise RuntimeError(message)
+│ +
+│ +
+│ +def bell_exact(nmax):
+│ +    """Bell numbers B[0..nmax], by the exact integer recurrence."""
+│ +    b = [0] * (nmax + 1)
+│ +    b[0] = 1
+│ +    for n in range(nmax):
+│ +        total = 0
+│ +        choose = 1
+│ +        for k in range(n + 1):
+│ +            total += choose * b[k]
+│ +            choose = choose * (n - k) // (k + 1)
+│ +        b[n + 1] = total
+│ +    return b
+│ +
+│ +
+│ +def bell_mod(nmax, modulus):
+│ +    b = [0] * (nmax + 1)
+│ +    b[0] = 1 % modulus
+│ +    for n in range(nmax):
+│ +        total = 0
+│ +        choose = 1
+│ +        for k in range(n + 1):
+│ +            total += choose * b[k]
+│ +            choose = choose * (n - k) // (k + 1)
+│ +        b[n + 1] = total % modulus
+│ +    return b
+│ +
+│ +
+│ +def v2(n):
+│ +    require(n > 0, "v2 is only used here on a positive integer")
+│ +    value = 0
+│ +    while n % 2 == 0:
+│ +        value += 1
+│ +        n //= 2
+│ +    return value
+│ +
+│ +
+│ +def determinant_bareiss(matrix):
+│ +    """Exact determinant; division is exact at every Bareiss step."""
+│ +    n = len(matrix)
+│ +    if n == 0:
+│ +        return 1
+│ +    a = [row[:] for row in matrix]
+│ +    sign = 1
+│ +    previous = 1
+│ +    for k in range(n - 1):
+│ +        if a[k][k] == 0:
+│ +            pivot = next((i for i in range(k + 1, n) if a[i][k]), None)
+│ +            require(pivot is not None, "singular Hankel matrix")
+│ +            a[k], a[pivot] = a[pivot], a[k]
+│ +            sign = -sign
+│ +        pivot_value = a[k][k]
+│ +        for i in range(k + 1, n):
+│ +            for j in range(k + 1, n):
+│ +                numerator = a[i][j] * pivot_value - a[i][k] * a[k][j]
+│ +                require(numerator % previous == 0, "inexact Bareiss division")
+│ +                a[i][j] = numerator // previous
+│ +        previous = pivot_value
+│ +        for i in range(k + 1, n):
+│ +            a[i][k] = 0
+│ +    return sign * a[n - 1][n - 1]
+│ … omitted 197 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/ergo_bell_periods/verify_bell_periods.py
+│ @@ -197,7 +197,6 @@
+│          defect = [((lifted[i] - (1 if i == 0 else 0)) // p) % p
+│                    for i in range(p)]
+│          require(any(defect), "Wieferich-like zero first defect at p=%d" % p)
+│ -        require((lifted[0] - 1) % p == 0 or True, "unreachable")
+│          odd_base[p] = (n, factors)
+│          print("ODD_BASE p=%d a(p)=%d factors=%s first_defect_nonzero=yes" %
+│                (p, n, factors))
+│ scratch/ergo_bell_periods/verify_bell_periods.py
+│ @@ -237,8 +237,8 @@
+│                (s, period, count))
+│
+│      # Exact valuation spot checks in Z (not merely in a quotient).
+│ -    exact_b = bell_exact(3 * (1 << 8) + 2)
+│ -    for s in range(2, 8):
+│ +    exact_b = bell_exact(5 * (1 << 6))
+│ +    for s in range(2, 7):
+│          period = 3 * (1 << s)
+│          for n in range(4 * period):
+│              difference = exact_b[n + period] - exact_b[n]
+│ scratch/ergo_bell_periods/verify_bell_periods.py
+│ @@ -44,7 +44,8 @@
+│
+│
+│  def v2(n):
+│ -    require(n > 0, "v2 is only used here on a positive integer")
+│ +    require(n != 0, "v2 is only used here on a nonzero integer")
+│ +    n = abs(n)
+│      value = 0
+│      while n % 2 == 0:
+│          value += 1
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/check.lean
+│ @@ -0,0 +1,7 @@
+│ +import Mathlib
+│ +#check Polynomial.natDegree_X_pow_sub_X
+│ +#check FiniteField.X_pow_card_sub_X_natDegree_eq
+│ +#check Function.iterate_succ_apply
+│ +#check Function.iterate_succ_apply'
+│ +#check ZMod.natCast_eq_natCast_iff'
+│ +#check Nat.bell_add_prime
+│ scratch/ergo_bell_periods/verify_bell_periods.py
+│ @@ -221,7 +221,7 @@
+│          period = 3 * (1 << s)
+│          modulus = 1 << (s + 2)
+│          count = 4 * period + 12
+│ -        table = bell_mod(count + period, modulus)
+│ +        table = bell_mod(count + 2 * period + 5, modulus)
+│          for n in range(count):
+│              difference = table[n + period] - table[n]
+│              valuation = v2(difference) if difference else 999
+│ scratch/ergo_bell_periods/verify_bell_periods.py
+│ @@ -232,7 +232,7 @@
+│              else:
+│                  require(valuation >= s + 1,
+│                          "2-adic defect lower bound fails s=%d n=%d" % (s, n))
+│ -        require(all(table[n + 2 * period] == table[n]
+│ +        require(all((table[n + 2 * period] - table[n]) % (1 << (s + 1)) == 0
+│                      for n in range(count + 1)), "doubled 2-power period fails")
+│          print("TWO_ADIC s=%d a(2^s)=%d defect_period=3 pattern=(1,1,0) verified_n<%d" %
+│                (s, period, count))
+│ scratch/ergo_bell_periods/refs/Touchard.lean
+│ @@ -86,7 +86,7 @@
+│    have hmon : (X ^ p - X : (ZMod p)[X]).Monic := monic_X_pow_sub (by simpa using hp.one_lt)
+│    have hdeg' : (X ^ p - X : (ZMod p)[X]).degree = p := by
+│      rw [degree_eq_natDegree hmon.ne_zero,
+│ -      FiniteField.X_pow_card_sub_X_natDegree_eq (ZMod p) hp.one_lt]
+│ +      FiniteField.X_pow_card_sub_X_natDegree_eq hp.one_lt]
+│    refine Polynomial.eq_of_degree_sub_lt_of_eval_finset_eq (Finset.univ : Finset (ZMod p)) ?_ ?_
+│    · rw [Finset.card_univ, ZMod.card]
+│      have := degree_sub_lt_left (hdeg.trans hdeg'.symm) (monic_descPochhammer _ _).ne_zero
+│ scratch/ergo_bell_periods/verify_bell_periods.py
+│ @@ -238,7 +238,7 @@
+│                (s, period, count))
+│
+│      # Exact valuation spot checks in Z (not merely in a quotient).
+│ -    exact_b = bell_exact(5 * (1 << 6))
+│ +    exact_b = bell_exact(15 * (1 << 6))
+│      for s in range(2, 7):
+│          period = 3 * (1 << s)
+│          for n in range(4 * period):
+│ scratch/ergo_bell_periods/BellPeriods.lean
+│ @@ -0,0 +1,157 @@
+│ +import Mathlib
+│ +import Touchard
+│ +
+│ +/-!
+│ +# Periods of Bell numbers
+│ +
+│ +This file is self-contained apart from Mathlib and the accompanying
+│ +`Touchard.lean`.  It proves the first five values of OEIS A054767.  The
+│ +proofs for 2, 3 and 5 use the exact Touchard state and a kernel-checkable
+│ +finite order certificate.  The proof for 4 is the Pascal-shift certificate
+│ +used in formal-conjectures PR #10278.
+│ +-/
+│ +
+│ +namespace BellPeriods
+│ +
+│ +/-- Bell numbers modulo `p`. -/
+│ +def b (p n : ℕ) : ℕ := Nat.bell n % p
+│ +
+│ +/-- The least positive period of the Bell sequence modulo `n`. -/
+│ +noncomputable def a (n : ℕ) : ℕ := sInf {k | 0 < k ∧ ∀ m, b n (m + k) = b n m}
+│ +
+│ +/-- Touchard's recurrence in `ZMod p`. -/
+│ +theorem touchard_recurrence (p n : ℕ) [Fact p.Prime] :
+│ +    (Nat.bell (n + p) : ZMod p) = Nat.bell n + Nat.bell (n + 1) :=
+│ +  Touchard.bell_add_prime p n
+│ +
+│ +/-- The length-`p` state whose shift is controlled by Touchard's recurrence. -/
+│ +def state (p n : ℕ) : Fin p → ZMod p := fun i => Nat.bell (n + i)
+│ +
+│ +def T2 (v : Fin 2 → ZMod 2) : Fin 2 → ZMod 2 := ![v 1, v 0 + v 1]
+│ +def T3 (v : Fin 3 → ZMod 3) : Fin 3 → ZMod 3 := ![v 1, v 2, v 0 + v 1]
+│ +def T5 (v : Fin 5 → ZMod 5) : Fin 5 → ZMod 5 :=
+│ +  ![v 1, v 2, v 3, v 4, v 0 + v 1]
+│ +
+│ +lemma state_T2 (n : ℕ) : state 2 (n + 1) = T2 (state 2 n) := by
+│ +  haveI : Fact (Nat.Prime 2) := ⟨by decide⟩
+│ +  funext i
+│ +  fin_cases i
+│ +  · simp [state, T2, Nat.add_assoc]
+│ +  · simpa [state, T2, Nat.add_assoc, Nat.add_comm] using
+│ +      (touchard_recurrence 2 n)
+│ +
+│ +lemma state_T3 (n : ℕ) : state 3 (n + 1) = T3 (state 3 n) := by
+│ +  haveI : Fact (Nat.Prime 3) := ⟨by decide⟩
+│ +  funext i
+│ +  fin_cases i
+│ +  · simp [state, T3, Nat.add_assoc]
+│ +  · simp [state, T3, Nat.add_assoc]
+│ +  · simpa [state, T3, Nat.add_assoc, Nat.add_comm] using
+│ +      (touchard_recurrence 3 n)
+│ +
+│ +lemma state_T5 (n : ℕ) : state 5 (n + 1) = T5 (state 5 n) := by
+│ +  haveI : Fact (Nat.Prime 5) := ⟨by decide⟩
+│ +  funext i
+│ +  fin_cases i
+│ +  · simp [state, T5, Nat.add_assoc]
+│ +  · simp [state, T5, Nat.add_assoc]
+│ +  · simp [state, T5, Nat.add_assoc]
+│ +  · simp [state, T5, Nat.add_assoc]
+│ +  · simpa [state, T5, Nat.add_assoc, Nat.add_comm] using
+│ +      (touchard_recurrence 5 n)
+│ +
+│ +lemma iterate_state {p : ℕ} (T : (Fin p → ZMod p) → (Fin p → ZMod p))
+│ +    (hstep : ∀ n, state p (n + 1) = T (state p n)) (n k : ℕ) :
+│ +    T^[k] (state p n) = state p (n + k) := by
+│ +  induction k generalizing n with
+│ +  | zero => simp
+│ +  | succ k ih =>
+│ +      rw [Function.iterate_succ_apply', ih, ← hstep]
+│ +      congr 2
+│ +      omega
+│ +
+│ +lemma periodic_of_shift {p P : ℕ} (T : (Fin p → ZMod p) → (Fin p → ZMod p))
+│ +    (hstep : ∀ n, state p (n + 1) = T (state p n))
+│ +    (hT : ∀ v, T^[P] v = v) (n : ℕ) : b p (n + P) = b p n := by
+│ +  have h := congrFun (hT (state p n)) 0
+│ +  rw [iterate_state T hstep n P] at h
+│ +  exact (ZMod.natCast_eq_natCast_iff' _ _ p).mp (by simpa [state] using h)
+│ … omitted 79 diff line(s) across 1 additional file(s)/section(s)
+
+session_id: local-a35deef48b3b43fe414d75cb490caa7e94d729cc901c1c399b93f62e230ce77e

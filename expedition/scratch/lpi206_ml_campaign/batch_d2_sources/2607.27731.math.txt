@@ -1,0 +1,1047 @@
+Towards joint scaling laws with optimal batch size schedules
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+Contributions:
+2 Discrete loss prediction by sequences of batch size and learning rate
+2.1 From learning rate sequence to loss sequence
+2.2 From batch size sequence to loss sequence
+2.3 Precise characterization under linear regression
+3 Continuous loss prediction and optimal batch size schedule
+3.1 Data-optimal and compute-optimal batch size schedule
+3.2 Optimal batch size leverages variance reduction
+3.3 General computational cost-optimal batch size schedule
+4 Joint scaling laws and universal dynamics
+4.1 Hyperparameter scaling
+4.2 Universal dynamics
+5 Post-training experiments
+5.1 Vision-language model
+5.2 Math-domain fine-tuning
+6 Conclusion
+References
+A Theoretical results
+A.1
+A.2
+A.3
+A.4 and
+constant learning rate
+linear learning rate
+WSD
+cosine learning rate
+A.5
+A.6
+B Experiment details
+B.1 ,
+B.2 ,
+B.3 ,
+C Ablation results
+C.1 Optimizers
+C.2 Peak learning rate
+C.3 Training precision
+C.4 Base batch size
+C.5 The \eta/B ratio does not determine training dynamics
+Setup.
+Design.
+Results.
+D Further experiment details
+E How existing paper use batch size?
+License: arXiv.org perpetual non-exclusive license
+arXiv:2607.27731v1 [cs.LG] 30 Jul 2026
+Towards joint scaling laws with optimal batch size schedules
+Jiaxiang Li
+Affiliation: Meta
+Zhiqi Bu
+Affiliation: Meta
+Shiyun Xu
+Affiliation: Independent researcher
+Abstract
+Modern deep learning typically keeps the batch size static throughout training, thus overlooking the joint effect of learning rate and batch size on the training dynamics. In this paper, we study the deep learning dynamics through the lens of convex optimization and derive a joint characterization of loss in terms of both schedules, applicable to general optimizers and model architectures. This characterization yields a closed-form optimal batch size schedule for any prescribed learning rate schedule, and further leads to joint scaling laws that consistently outperform static batch size baselines, highlighting the significance of dynamic batch size schedule in large language model training.
+1 Introduction
+Large-scale model training has been central to recent progress in artificial intelligence (Kaplan et al., 2020; Hoffmann et al., 2022a), but its effectiveness depends critically on robust choices of hyperparameters, particularly the learning rate and batch size (BS).
+The learning rate controls the magnitude of parameter updates: overly small values slow optimization, whereas overly large values can destabilize training and cause loss divergence (Yang et al., 2021; Li et al., 2025). The batch size controls a trade-off between model quality and systems efficiency: larger batches can improve throughput by exploiting data parallelism, amortizing communication, and increasing hardware utilization (Shallue et al., 2019; Goyal et al., 2017; Rajbhandari et al., 2020); however, beyond a critical regime, increasing the batch size can degrade model performance under fixed data or compute budgets, because it reduces the number of optimization steps and changes the gradient-noise profile (McCandlish et al., 2018; Golmant et al., 2018; Keskar et al., 2017).
+Consequently, hyperparameter selection is essential for efficient model training, yet exhaustive tuning is often prohibitively computationally expensive at frontier scale. This motivates principled methods for transferring or scaling hyperparameters across model sizes and training horizons, so that small-scale experiments can reliably inform large-scale ones (Kaplan et al., 2020; Li et al., 2025; Hu et al., 2024; Zhang et al., 2025; Bergsma et al., 2025a; Shuai et al., 2024; Bi et al., 2024).
+For the learning rate, the mainstream practice is to use a schedule \{\eta_{t}\}_{t=1}^{T} rather than a fixed constant. Common schedules typically combine warmup, which mitigates early-training instability, with decay, which improves late-stage optimization (Vaswani et al., 2017; Godbole et al., 2023; Defazio et al., 2023; Schaipp et al., 2025). Under maximal update parametrization ( \mu P), optimal learning rates can transfer across model sizes when the training horizon is fixed (Yang et al., 2021; Yang et al., 2024; Dey et al., 2026). Furthermore, when the training horizon T changes, the optimal peak learning rate must be rescaled, often following a power law of the form \eta^{\star}(T)\propto T^{-\alpha} (Bi et al., 2024; Bjorck et al., 2025; Bu et al., 2026).
+In contrast, batch size has been less explored systematically as a scheduled hyperparameter. Existing approaches often use fixed batch sizes or hand-designed batch-size schedules coupled to the learning-rate schedule (Smith et al., 2018; Balles et al., 2017; Meterez et al., 2025). See Appendix E for a summarization of batch size schedules for recent LLMs. This is potentially suboptimal: a fixed batch size is only a constrained special case of a broader class of batch-size schedules \{B_{t}\}_{t=1}^{T} .
+This gap motivates a principled study of batch-size scheduling and its transfer across model sizes and training horizons.
+In this work, we study the fundamental question:
+What is the optimal batch size schedule and which factors determine it?
+Our approach builds on the stochastic convex optimization theory, capturing the training dynamics of deep learning (Defazio et al., 2023) which is non-convex and non-smooth. To be specific, we develop a principled and generalizable mapping in (2.6) that characterizes the loss sequence from both the learning rate sequence and the batch size sequence.
+This sequence-to-sequence characterization is empirically accurate and analytically tractable to formalize a constrained optimization problem: the objective is the last iteration of the loss sequence, the domain is batch size sequences, and the constraint is data or compute budgets. We solve this problem for the optimal batch size schedule in Theorem 3.
+In summary, our answer is that the optimal batch size schedule is a function of total computational budget and learning rate schedule shape (cosine, linear, WSD), but independent of peak learning rate, weight decay, model size, model architecture, or optimizer. As a result, the batch size becomes a principled scaling dimension rather than a separately tuned hyperparameter.
+Contributions:
+1.
+Loss prediction by learning rate and batch size schedules.
+We derive an any-iteration loss characterization in (2.5) from any learning rate and batch size schedules. This characterization is empirically precise for general optimizers and model architectures, providing evidence for the convex dominance in deep learning.
+2.
+Closed-form optimal batch size schedule.
+We derive the closed-form optimal batch size for any learning rate schedule in Theorem 3, given the data, compute or general budgets. Notably, the optimal batch size schedule is independent of the peak learning rate, thus decoupled from the learning rate tuning.
+3.
+Joint scaling laws and universal dynamics.
+We build joint scaling laws that employ 1/\sqrt{T} -scaling of learning rate and weight decay, as well as our scale-free batch size schedule, with an improvement on compute efficiency by 6\sim 15\% and zero computational overhead. Crucially, we show that the optimal batch size schedule preserves universal training dynamics, also known as supercollapse, rendering a robust and high-performing recipe for scaling.
+4.
+Empirical ablations in various regimes.
+We validate the advantage of our batch size schedules, in pre-training and fine-tuning regimes, on Llama3 (dense), Qwen3 (MoE) and vision-language models up to 7B parameters, with AdamW and Muon optimizers, across different scales and configurations in Appendix C.
+Figure 1: Dynamic batch size outperforms static batch size under fixed compute of 1e20 FLOPs on Fineweb-edu dataset: (I) for fixed training horizon, dynamic batch size schedule (same BS) achieves better loss than static baselines; (II) for the same loss, dynamic batch size schedule (larger BS) uses significantly fewer iterations than static baselines, with the same learning rate. Upper row: Llama3-7B (dense). Lower row: Qwen3-A1B (MoE). See the evaluation in Table 1 and Figure 9.
+Table 1: Dynamic batch size generally outperforms static batch size (marked in green) by lm-evaluation-harness v0.4 on the last-iterate. See Figure 9 for the evaluation on intermediate iterates.
+Model
+Batch Size
+LAMBADA
+HellaSwag
+ARC-Easy
+ARC-Challenge
+WinoGrande
+PIQA
+OpenBookQA
+BoolQ
+Llama3 (dense)
+static
+32.23
+42.93
+56.22
+29.26
+53.03
+67.89
+32.40
+61.89
+dynamic
+35.36
+44.33
+56.36
+30.46
+53.99
+68.34
+33.20
+62.26
+Qwen3 (MoE)
+static
+36.06
+45.61
+57.83
+32.59
+52.49
+68.77
+34.00
+61.47
+dynamic
+37.71
+46.80
+59.09
+32.25
+55.33
+69.97
+36.20
+61.59
+2 Discrete loss prediction by sequences of batch size and learning rate
+We start with the stochastic gradient descent (SGD) as
+\mathbf{w}_{t+1}=\mathbf{w}_{t}-\eta_{t}\mathbf{g}_{t} ,
+where \mathbf{w}_{t} is the parameters, \eta_{t} is the learning rate, \mathbf{g}_{t}=\mathbf{g}(\mathbf{w}_{t}) is the mini-batch gradient with batch size B_{t} ,
+and 1\leq t\leq T with T total iterations. In what follows, we denote \mathbf{w}_{*} as the minimizer of loss L , and D=\|\mathbf{w}_{t}-\mathbf{w}_{*}\| .
+2.1 From learning rate sequence to loss sequence
+The prediction from learning rate to loss value has been investigated under convexity or strong convexity loss, Lipschitz continuity or smoothness, and averaged or current iterate. We follow the work of Defazio et al. (2023); Bu et al. (2026); Schaipp et al. (2025) and study the sequence-to-sequence prediction under convex loss and SGD in Theorem 1 (see proof in Section A.1).
+Theorem 1.
+For convex loss and any learning rate sequence \eta_{t} , under SGD optimizer, we have
+\displaystyle\mathbb{E}L(\mathbf{w}_{\tau};\eta_{t})\leq L_{*}+\frac{D^{2}}{2\sum_{t=1}^{\tau}\eta_{t}}+\frac{1}{2}\sum_{t=1}^{\tau-1}\frac{\eta_{t}^{2}\mathbb{E}\|\mathbf{g}_{t}\|^{2}}{\sum_{k=t+1}^{\tau}\eta_{k}}+\frac{1}{2}\eta_{\tau}\mathbb{E}\|\mathbf{g}_{\tau}\|^{2}
+(2.1)
+We emphasize that although the theoretical basis for Theorem 1 is limited to convex loss and SGD optimizer, the empirical applicability generalizes to non-convex neural networks (e.g. LLM and VLM) and adaptive optimizers (e.g. AdamW and Muon) as extensively investigated in Bu et al. (2026).
+2.2 From batch size sequence to loss sequence
+To understand the effect of batch size on the loss, we simply assume
+\displaystyle\mathbb{E}\|\mathbf{g}_{t}\|^{2}\leq G^{2}+{X}/{B_{t}}
+(2.2)
+where G upper bounds the norm of expected gradient \|\mathbb{E}\mathbf{g}_{t}\| , and X upper bounds the trace of per-example gradient covariance matrix. We derive (2.2) and extend it to adaptive optimizers in Section A.2.
+Theorem 2.
+Assuming (2.2), for convex loss and any learning rate sequence \eta_{t} , we have
+\displaystyle\begin{split}\mathbb{E}L(\mathbf{w}_{\tau};\eta_{t},B_{t})\leq L_{*}+\frac{D^{2}}{2\sum_{t=1}^{\tau}\eta_{t}}+\frac{1}{2}\sum_{t=1}^{\tau-1}\frac{\eta_{t}^{2}(G^{2}+X/B_{t})}{\sum_{k=t+1}^{\tau}\eta_{k}}+\frac{\eta_{\tau}}{2}(G^{2}+X/B_{\tau})\end{split}
+(2.3)
+Proof of Theorem 2.
+Substituting (2.2) to Theorem 1.
+∎
+2.3 Precise characterization under linear regression
+We validate Theorem 2 and thus justify the assumptions (2.1) and (2.2) on the various sequences of learning rate and batch size in Figure 2, where we construct three variables
+x_{1,\tau}=\frac{1}{2\sum_{t=1}^{\tau}\eta_{t}},x_{2,\tau}=\frac{1}{2}\sum_{t=1}^{\tau-1}\frac{\eta_{t}^{2}}{\sum_{k=t+1}^{\tau}\eta_{k}}+\frac{\eta_{\tau}}{2},x_{3,\tau}=\frac{1}{2}\sum_{t=1}^{\tau-1}\frac{\eta_{t}^{2}/B_{t}}{\sum_{k=t+1}^{\tau}\eta_{k}}+\frac{\eta_{\tau}/B_{\tau}}{2}
+then solve a linear regression11
+1
+If B_{t} is constant, then the features (\bm{x}_{2},\bm{x}_{3}) are collinear and perfectly correlated, rendering the coefficients (G,X) indistinguishable, although the linear regression is solvable. with \bm{L}=[L_{1},...,L_{T}] :
+\displaystyle\min_{L_{*},D,G,X}\left\|L_{*}+D^{2}\bm{x}_{1}+G^{2}\bm{x}_{2}+X\bm{x}_{3}-\bm{L}\right\|_{2}^{2}
+(2.4)
+constant batch size, dynamic learning rate
+constant learning rate, dynamic batch size
+Figure 2: Sequence-to-sequence prediction by Theorem 2 for Llama3-1B model on Fineweb-edu data, trained by Muon-NSGD optimizer. Top two rows: B_{t} is fixed ( B=256*1024 ) and \eta_{t} is dynamic. Bottom two rows: \eta_{t} is fixed ( \eta=0.01 ) and B_{t} is dynamic. Similar patterns for AdamW optimizer can be observed in Figure 10.
+As shown in Figure 2, for all cases, a precise characterization emerges after an initial transient phase. This indicates that the training dynamics become dominated by convexity, and that the inequality in Theorem 2 may be replaced by equality in practice22
+2
+X/G^{2} is essentially the critical batch size B_{\text{simple}} defined in McCandlish et al. (2018), which we treat as time-independent in line with Merrill et al. (2025); Golmant et al. (2018).:
+\displaystyle\begin{split}\mathbb{E}L(\mathbf{w}_{\tau})\approx L_{*}+\frac{D^{2}}{2\sum_{t=1}^{\tau}\eta_{t}}+\frac{1}{2}\sum_{t=1}^{\tau-1}\frac{\eta_{t}^{2}(G^{2}+X/B_{t})}{\sum_{k=t+1}^{\tau}\eta_{k}}+\frac{\eta_{\tau}}{2}(G^{2}+X/B_{\tau})\end{split}
+(2.5)
+Specifically, if the learning rate decays to zero ( \eta_{T}=0 ), then for the last iterate,
+\displaystyle\begin{split}\mathbb{E}L(\mathbf{w}_{T})\approx L_{*}+\frac{D^{2}}{2\sum_{t=1}^{T}\eta_{t}}+\frac{1}{2}\sum_{t=1}^{T-1}\frac{\eta_{t}^{2}(G^{2}+X/B_{t})}{\sum_{k=t+1}^{T}\eta_{k}}\end{split}
+(2.6)
+3 Continuous loss prediction and optimal batch size schedule
+Now we optimize the batch size with respect to the last-iterate loss in (2.6), subject to some constraints on the data size, compute budget, wall-clock training time, etc. To derive closed-form solutions, we will work in the continuous regime and replace the summations in (2.6) by integrals:
+\displaystyle L_{*}+\frac{D^{2}}{2\int_{0}^{T}\eta_{t}dt}+\frac{G^{2}}{2}\int_{0}^{T}\left(\frac{\eta_{t}^{2}}{\int_{t}^{T}\eta_{k}dk}\right)dt+\frac{X}{2}\int_{0}^{T}\left(\frac{\eta_{t}^{2}/B_{t}}{\int_{t}^{T}\eta_{k}dk}\right)dt
+(3.1)
+For static batch size B_{t}=B_{\textup{static}} , we get
+\displaystyle L_{\text{static}}(T):=L_{*}+\frac{D^{2}}{2\int_{0}^{T}\eta_{t}dt}+\frac{G^{2}}{2}\int_{0}^{T}\left(\frac{\eta_{t}^{2}}{\int_{t}^{T}\eta_{k}dk}\right)dt+\frac{X}{2B_{\textup{static}}}\int_{0}^{T}\left(\frac{\eta_{t}^{2}}{\int_{t}^{T}\eta_{k}dk}\right)dt
+(3.2)
+3.1 Data-optimal and compute-optimal batch size schedule
+We optimize the batch size given a fixed amount of data budget K=B_{\textup{static}}T , while the learning rate schedule and the number of total iterations T are fixed. This is equivalent to optimizing the batch size given a fixed compute budget C=6NK (FLOPs), where N is model size.
+It suffices to only minimize the last term of (3.1) with respect to B_{t} :
+\displaystyle\min_{B_{t}}\int_{0}^{T}\left(\frac{1}{B_{t}}\frac{\eta_{t}^{2}}{\int_{t}^{T}\eta_{k}dk}\right)dt,\quad\text{s.t.}\int_{0}^{T}B_{t}dt=K
+(3.3)
+We solve this problem in Theorem 3 with a proof in Section A.3.
+Theorem 3.
+The closed-form solution to (3.3) is
+\displaystyle B_{t}^{\textup{optim}}=K\cdot\frac{b_{t}}{\int_{0}^{T}b_{t}dt}=\frac{K}{2}\frac{\eta_{t}}{\sqrt{\int_{0}^{T}\eta_{k}dk\int_{t}^{T}\eta_{k}dk}}\textup{ where }b_{t}:=\frac{\eta_{t}}{\sqrt{\int_{t}^{T}\eta_{k}dk}}
+(3.4)
+Importantly, the optimal batch size schedule only depends on the shape of the learning rate schedule, not the peak learning rate. Thus, B_{t}^{\textup{optim}} is fully decoupled from learning rate tuning and scale-free in terms of model size (see Table 2 for the independence on \eta_{t} , and Figure 11 for ablations on peak learning rate).
+To give some concrete examples, we summarize the optimal batch size schedules corresponding to different learning rate schedules, which are visualized in Figure 3 33
+3
+We observe no empirical difference whether the learning rate warmup is calculated in B_{t}^{\text{optim}} or not.. The endpoint behavior of B_{t}^{\mathrm{optim}} is governed by the order at which the learning rate approaches zero: if \eta_{t}\sim(T-t)^{p} as t\to T , then b_{t}=\eta_{t}/\sqrt{\int_{t}^{T}\eta_{k}\,dk}\sim(T-t)^{(p-1)/2} , so schedules with a nonzero terminal slope ( p=1 , e.g. linear and the WSD cooldown) yield a constant terminal batch size, whereas schedules that flatten to zero ( p=2 , e.g. cosine with \eta_{t}\propto(T-t)^{2} ) drive B_{t}^{\mathrm{optim}}\to 0 .
+Remark 3.1.
+Our characterization
+departs from the common simplification that the training dynamics are governed by the ratio \eta_{t}/B_{t} alone (Smith et al., 2018; Goyal et al., 2017; McCandlish et al., 2018), under which learning rate decay could be freely traded for batch size increase. We test this directly in Section C.5: for configurations with matched \eta_{t}/B_{t} trajectories and identical token budgets, realizing the schedule through the learning rate consistently outperforms realizing it through the batch size (by +0.017 to +0.743 validation loss; see Table 4). Hence \eta_{t}/B_{t} is not a sufficient statistic for the training dynamics, and we justify that optimizing the batch size schedule is an independent dimension rather than as a re-parameterization of the learning rate.
+Table 2: Optimal batch size schedules for different learning rate schedules.
+learning rate
+\eta_{t} formula
+b_{t} formula
+B_{t}^{\textup{optim}} formula
+constant
+\eta
+\sqrt{\frac{\eta}{T-t}}
+\frac{B_{\text{static}}}{2}\sqrt{\frac{T}{T-t}}
+cosine
+\frac{\eta}{2}(\cos(\frac{\pi t}{T})+1)
+\sqrt{\frac{\eta}{2}}\frac{1+\cos(\pi t/T)}{\sqrt{T-t-T\sin(\pi t/T)/\pi}}
+\frac{B_{\text{static}}\,\cos^{2}\!\left(\frac{\pi t}{2T}\right)}{\,\sqrt{1-\frac{t}{T}-\frac{1}{\pi}\sin\frac{\pi t}{T}}}
+linear
+\eta(1-t/{T})
+\sqrt{\frac{2\eta}{T}}
+B_{\text{static}}
+WSD
+\begin{cases}\eta&\textit{ if }t\leq cT\\
+\eta\frac{T-t}{T-cT}&\textit{ if }t>cT\end{cases}
+\begin{cases}\sqrt{\frac{2\eta}{T+cT-2t}}&\text{ if }t\leq cT\\
+\sqrt{\frac{2\eta}{T-cT}}&\text{ if }t>cT\end{cases}
+\begin{cases}\frac{B_{\text{static}}T}{\sqrt{(T+cT-2t)(T+cT)}}&\text{ if }t\leq cT\\
+\frac{B_{\text{static}}}{\sqrt{1-c^{2}}}&\text{ if }t>cT\end{cases}
+Figure 3: Optimal batch size schedules (blue) by Theorem 3 and static schedules (orange) for cosine, WSD, and constant learning rate schedules.
+3.2 Optimal batch size leverages variance reduction
+To demonstrate the theoretical advantage of the optimal batch size schedule, we firstly derive the last-iterate loss.
+Corollary 3.2.
+Substituting (3.4) back to (3.1), we have
+L_{\textup{dynamic}}(T):=L_{*}+\frac{D^{2}}{2\int_{0}^{T}\eta_{t}dt}+\frac{G^{2}}{2}\int_{0}^{T}\left(\frac{\eta_{t}^{2}}{\int_{t}^{T}\eta_{k}dk}\right)dt+\frac{X}{2B_{\textup{static}}T}\left(\int_{0}^{T}\frac{\eta_{t}}{\sqrt{\int_{t}^{T}\eta_{k}dk}}dt\right)^{2}
+Secondly, we compare L_{\textup{dynamic}} in Corollary 3.2 to L_{\text{static}} in (3.2), where the only difference is in the last terms. This difference explains the advantage of optimal batch size through the lens of variance reduction, as we show in Corollary 3.3.
+Corollary 3.3.
+Denoting Z_{t}:=\frac{\eta_{t}}{\sqrt{\int_{t}^{T}\eta_{k}dk}} , we show that the difference is always non-positive,
+L_{\textup{dynamic}}(T)-L_{\textup{static}}(T)=\frac{XT}{2B_{\textup{static}}}\left[\left(\frac{\int_{0}^{T}Z_{t}dt}{T}\right)^{2}-\frac{\int_{0}^{T}Z_{t}^{2}dt}{T}\right]\leq 0
+Proof of Corollary 3.3.
+Jensen’s inequality, or Cauchy-Schwarz inequality applied to Z_{t} and 1 .
+∎
+Additionally, we derive three facts from Table 3.
+•
+Variance reduction: Our batch size schedule reduces the gradient covariance term with \frac{X}{B_{\text{static}}} . For example, dynamic batch size improves 1.061\frac{X}{B_{\text{static}}}\to\frac{X}{B_{\text{static}}} for cosine learning rate, and 2.47\frac{X}{B_{\text{static}}}\to 1.9\frac{X}{B_{\text{static}}} for WSD learning rate with 10% cooldown.
+•
+Scaled learning rate: The optimal peak learning rate for our batch size schedule is 1/\sqrt{T} -scaled for qualified learning rate, by minimizing L(T)-L_{*} over \eta in the third column.
+•
+Optimal loss convergence rate: Our batch size schedule consequently achieves O(1/\sqrt{T}) loss convergence in the last column.
+Table 3: Loss prediction by dynamic and static batch size schedules for different learning rate schedules.
+learning rate
+batch size
+L(T)-L_{*}
+optimal L(T)-L_{*}
+constant
+dynamic
+\frac{D^{2}}{2T\eta}+\frac{\eta}{2}G^{2}\ln T+\frac{2\eta X}{B_{\textup{static}}}
+D\sqrt{G^{2}\frac{\ln T}{T}+4X/{B_{\textup{static}}}\frac{1}{T}}
+static
+\frac{D^{2}}{2T\eta}+\frac{\eta}{2}G^{2}\ln T+\frac{\eta X}{2B_{\textup{static}}}\ln T
+D\sqrt{G^{2}\frac{\ln T}{T}+X/B_{\textup{static}}\frac{\ln T}{T}}
+cosine
+dynamic
+\frac{D^{2}}{T\eta}+{1.061\eta}G^{2}+\frac{X\eta}{B_{\text{static}}}
+2D\sqrt{1.061G^{2}+X/B_{\textup{static}}}\sqrt{\frac{1}{T}}
+static
+\frac{D^{2}}{T\eta}+1.061\eta G^{2}+1.061\frac{X\eta}{B_{\textup{static}}}
+2D\sqrt{1.061G^{2}+1.061X/B_{\textup{static}}}\sqrt{\frac{1}{T}}
+WSD
+dynamic
+\frac{D^{2}}{(1+c)T\eta}+\eta G^{2}\left[1+\frac{1}{2}\ln\frac{1+c}{1-c}\right]+\eta X/B_{\textup{static}}(1+c)
+\frac{2D}{\sqrt{(1+c)T}}\sqrt{\left[1+\frac{1}{2}\ln\frac{1+c}{1-c}\right]G^{2}+(1+c)\frac{X}{B_{\textup{static}}}}
+static
+\frac{D^{2}}{(1+c)T\eta}+\eta(G^{2}+X/B_{\textup{static}})\left[1+\frac{1}{2}\ln\left(\frac{1+c}{1-c}\right)\right]
+\frac{2D}{\sqrt{(1+c)T}}\sqrt{G^{2}+\frac{X}{B_{\textup{static}}}}\sqrt{1+\frac{1}{2}\ln\left(\frac{1+c}{1-c}\right)}
+Figure 4: Dynamic batch size consistently outperforms static batch size for Llama3-1B model on Fineweb-edu data, trained by Muon-NSGD optimizer. Left to right: cosine, WSD, and constant learning rate. Relative improvement of best perplexity is 0.8%, 2.5%, and 14.6%, respectively.
+3.3 General computational cost-optimal batch size schedule
+Theoretically, we can derive the optimal batch size for any general computational cost function f , as an extension of (3.3), e.g. the wall-clock training time.
+\displaystyle\min_{B}\int_{0}^{T}\left(\frac{\eta_{t}^{2}}{B_{t}}\frac{1}{\int_{t}^{T}\eta_{s}ds}\right)dt,\quad s.t.\int_{0}^{T}f(B_{t})dt=K
+(3.5)
+Notice that when f(B)=B , the following reduces to the data-optimal case in Theorem 3. We obtain the closed form solution to (3.5) as B_{t}^{*}(\lambda) in Lemma 4 (see proof in Section A.5).
+Lemma 4.
+Denote g^{-1}(x)=x^{2}f^{\prime}(x) , then we can determine \lambda and B_{t}^{*} through
+\int_{0}^{T}f\left(g\left(\frac{\eta_{t}^{2}}{\int_{t}^{T}\eta_{s}ds}/\lambda\right)\right)dt=K,\quad B_{t}^{*}=g\left(\frac{\eta_{t}^{2}}{\int_{t}^{T}\eta_{s}ds}/\lambda\right)
+4 Joint scaling laws and universal dynamics
+4.1 Hyperparameter scaling
+With our batch size schedule in Theorem 3, we present the joint scaling laws of multiple hyperparameters, which extends the single scaling law of peak learning rate in Bu et al. (2026): with \eta^{*}(N,T) and \kappa^{*}(N,T) being the optimal peak learning rate and weight decay for model size N and horizon T ,
+\displaystyle\begin{split}\text{peak learning rate: }&\eta^{*}(N,T)=\eta^{*}(N_{\text{small}},T_{\text{small}})/\sqrt{T/T_{\text{small}}}\\
+\text{optimal batch size: }&B_{t}^{\text{optim}}(T)=\frac{\text{total data}}{2}\frac{\eta^{*}_{t}}{\sqrt{\int_{0}^{T}\eta^{*}_{k}dk\int_{t}^{T}\eta^{*}_{k}dk}}\\
+\text{weight decay: }&\kappa(N,T)=\kappa^{*}(N_{\text{small}},T_{\text{small}})/\sqrt{T/T_{\text{small}}}\end{split}
+(4.1)
+We theoretically validate (4.1) in Theorem 5, showing that 1/\sqrt{T} scaling of peak learning rate and weight decay leads to asymptotically optimal loss convergence.
+Theorem 5.
+Assuming (2.2), convex loss and bounded parameters, for SGD with weight decay \mathbf{w}_{t+1}=(1-\eta_{t}\kappa)\mathbf{w}_{t}-\eta_{t}\mathbf{g}_{t} and for qualified schedule with \eta_{\text{ref}}/\sqrt{T} peak learning rate, we have
+\mathbb{E}L(\mathbf{w}_{T})-L_{*}=O(1/\sqrt{T})
+under static batch size and optimal batch size schedule if \kappa=O(1/\sqrt{T}) .
+We demonstrate on the Llama3 and Qwen3 MoE families that the optimal batch size schedule is highly beneficial, on a wide range of model sizes (from 0.1B to 7B) and compute budgets (up to 1e21 FLOPs). We visualize two experiments in Figure 5, one with fixed compute and the other with fixed TPP. For the static batch size, we determine the optimal learning rate by following Bu et al. (2026): the peak learning rate is scaled as \eta_{\text{ref}}/\sqrt{T} , independent of model size, where \eta_{\text{ref}} is tuned on small-scale runs. Weight decay is determined in the same manner. We emphasize that our batch size schedule directly uses the same learning rate and weight decay tuned for the static batch size, rendering the comparison fair but conservative. Nevertheless, in both experiments, the optimal batch size significantly outperforms the static batch size, with 15% improvement of compute efficiency on Llama3 as well as 6% improvement on Qwen3 MoE (see the middle column). Especially, the performance is consistent for most iterations during training.
+Figure 5: Dynamic batch size significantly outperforms static batch size for Llama3 (top row) and Qwen3 MoE (bottom row). Left: perplexity under fixed compute of 1e20 FLOPs. Quadratic functions are fitted between validation loss and log(model size) following Hoffmann et al. (2022b). Middle & Right: TPP=50 for Llama3 and TPP=100 for Qwen3 MoE. Power laws are fitted between validation loss and compute FLOPs.
+4.2 Universal dynamics
+Crucially, our joint scaling laws lead to the universal dynamics (Qiu et al., 2025; Bergsma et al., 2025b), where different models share the same normalized loss curve when
+(I)
+TPP is fixed (governing depth, width, and training horizon).
+(II)
+Hyperparameters are scaled (governing learning rate and weight decay).
+In Figure 6, each loss curve is normalized on the training horizon x=t/T and on the validation loss F(x)=\frac{L(\mathbf{w}_{xT})-L_{*}}{L(\mathbf{w}_{T})-L_{*}} . In addition, we observe another universal dynamics when the loss is normalized with respect to tokens x=\frac{\int_{0}^{t}B_{k}dk}{\int_{0}^{T}B_{k}dk} , besides to iterations. Notice that these two types of normalization are equivalent for static batch size but different for dynamic batch size. As a result, our joint scaling laws enable the robust prediction of future scaling and demonstrate the advantage of optimal batch size.
+Figure 6: Dynamic batch size has universal dynamics with respect to normalized iterations and normalize tokens, similar to the static batch size for which two types of normalization are equivalent. Each plot shows 4 runs of Qwen3 MoE with TPP=100 from 0.4 to 2B parameters, with lighter color being smaller model size .
+5 Post-training experiments
+We further test our batch size schedule on two post-training experiments—vision-language model (VLM) and math-domain fine-tuning. See additional experiment details in Appendix D.
+5.1 Vision-language model
+We train vision-language models (VLM) with SmoLM2-360M-Instruct as language backbone and Siglip2-large as vision backbone, following nanoVLM codebase (Wiedmann et al., 2025) on the Cauldron dataset (Laurençon et al., 2024). We train with Muon-NSGD optimizer. The static batch size is 0.26M tokens for text and 512*512 pixels for image.
+Figure 7: Normalized radar comparison of dynamic vs. static batch size across VLM benchmarks. Left: MMStar subtasks. Right: other benchmarks (MMMU, ScienceQA, TextVQA, DocVQA, InfoVQA, OCRBench, and MME). Each axis is normalized by \max(\text{Dynamic BS},\text{Static BS}) so that mixed-scale metrics are visually comparable. See Table 6 for absolute scores.
+Figure 7 and Table 6 compare the dynamic and static batch sizes across various VLM evaluation tasks, where the dynamic batch size outperforms the static baseline on 7 of 9 tasks, while the static baseline can be slightly better on some MMStar subtasks. Overall, we see that dynamic batch size is competitive or superior for VLM tasks, with no significant regression on any benchmark.
+5.2 Math-domain fine-tuning
+We fine-tune Qwen3-0.6B (Team, 2025) on orca_math dataset (Mitra et al., 2024) with AdamW optimizer and WSD learning rate schedule. The peak learning rate is selected via a sweep with a constant batch size. In Figure 8, dynamic batch size shows better overall trajectories on both validation loss and GSM8K accuracy than static batch size.
+Figure 8: Dynamic batch size consistently outperforms static batch size on math-domain fine-tuning. Left: validation loss and 5-shot GSM8K accuracy over iterations. Right: the same metrics plotted against total tokens consumed.
+6 Conclusion
+In this work, we validated that the convex optimization theory can characterize the training dynamics of deep learning in (2.5), from the perspectives of learning rate and batch size schedules. This allows us to reverse-engineer and derive an optimal batch size schedule, which is decoupled from the choice of learning rate (no hyperparameter tuning) and consistently outperforms static batch size. As a result, we build joint scaling laws that inform the scaling of hyperparameters, and lead to better scaling of model performance.
+Throughout the paper, we ablate the most representative configurations to test the optimal batch size schedule: optimizers (Muon-NSGD and AdamW), model families (Llama3 and Qwen3 MoE), model sizes and training horizons in Figure 5, and learning rate schedules in Figure 2 and Figure 4. We provide additional ablations in the Appendix C: (I) We observe that our batch size schedule always outperforms the static batch size for any learning rate, even the non-optimal ones. (II) While our batch size always outperforms the static baseline, the advantage vanishes in theory as B\to\infty yet is practically significant even when the base batch size is increased 8\times . (III) However, the advantage may vanish under purely low-precision training.
+References
+Balles et al. (2017)
+L. Balles, J. Romero, and P. Hennig
+Coupling adaptive batch sizes with learning rates.
+In Proceedings of the Thirty-Third Conference on
+Uncertainty in Artificial Intelligence, UAI 2017,
+Sydney, Australia, August 11-15, 2017,
+External Links: Link
+Cited by: §1.
+Bergsma et al. (2025a)
+S. Bergsma, N. S. Dey, G. Gosal, G. Gray, D. Soboleva, and J. Hestness
+Power lines: scaling laws for weight decay and batch size in LLM pre-training.
+In The Thirty-ninth Annual Conference on Neural
+Information Processing Systems,
+External Links: Link
+Cited by: §1.
+Bergsma et al. (2025b)
+S. Bergsma, B. C. Zhang, N. Dey, S. Muhammad, G. Gosal, and J. Hestness
+Scaling with collapse: efficient and predictable training of llm families.
+arXiv preprint arXiv:2509.25087.
+Cited by: §4.2.
+Bi et al. (2024)
+X. Bi, D. Chen, G. Chen, S. Chen, D. Dai, C. Deng, H. Ding, K. Dong, Q. Du, Z. Fu, et al.
+Deepseek llm: scaling open-source language models with longtermism.
+arXiv preprint arXiv:2401.02954.
+Cited by: §1,
+§1.
+Bjorck et al. (2025)
+J. Bjorck, A. Benhaim, V. Chaudhary, F. Wei, and X. Song
+Scaling optimal lr across token horizons.
+In International Conference on Learning Representations,
+Vol. 2025, pp. 83640–83657.
+Cited by: §1.
+Boreiko et al. (2025)
+V. Boreiko, Z. Bu, and S. Zha
+Towards understanding of orthogonalization in muon.
+In Tiny Titans: The next wave of On-Device Learning for
+Foundational Models (TTODLer-FM),
+Cited by: §C.1.
+Brown et al. (2020)
+T. B. Brown, B. Mann, N. Ryder, M. Subbiah, J. Kaplan, P. Dhariwal, A. Neelakantan, P. Shyam, G. Sastry, A. Askell, S. Agarwal, A. Herbert-Voss, G. Krueger, T. Henighan, R. Child, A. Ramesh, D. M. Ziegler, J. Wu, C. Winter, C. Hesse, M. Chen, E. Sigler, M. Litwin, S. Gray, B. Chess, J. Clark, C. Berner, S. McCandlish, A. Radford, I. Sutskever, and D. Amodei
+Language Models are Few-Shot Learners.
+In Advances in Neural Information Processing Systems,
+Vol. 33, pp. 1877–1901.
+External Links: Link
+Cited by: Table 7.
+Bu et al. (2026)
+Z. Bu, S. Xu, and J. Mao
+Convex dominance in deep learning i: a scaling law of loss and learning rate.
+In The Fourteenth International Conference on Learning
+Representations,
+External Links: Link
+Cited by: §1,
+§2.1,
+§2.1,
+§4.1,
+§4.1.
+Chowdhery et al. (2023)
+A. Chowdhery, S. Narang, J. Devlin, M. Bosma, G. Mishra, A. Roberts, P. Barham, H. W. Chung, C. Sutton, S. Gehrmann, P. Schuh, K. Shi, S. Tsvyashchenko, J. Maynez, A. Rao, P. Barnes, Y. Tay, N. Shazeer, V. Prabhakaran, E. Reif, N. Du, B. Hutchinson, R. Pope, J. Bradbury, J. Austin, M. Isard, G. Gur-Ari, P. Yin, T. Duke, A. Levskaya, S. Ghemawat, S. Dev, H. Michalewski, X. Garcia, V. Misra, K. Robinson, L. Fedus, D. Zhou, D. Ippolito, D. Luan, H. Lim, B. Zoph, A. Spiridonov, R. Sepassi, D. Dohan, S. Agrawal, M. Omernick, A. M. Dai, T. S. Pillai, M. Pellat, A. Lewkowycz, E. Moreira, R. Child, O. Polozov, K. Lee, Z. Zhou, X. Wang, B. Saeta, M. Diaz, O. Firat, M. Catasta, J. Wei, K. Meier-Hellstern, D. Eck, J. Dean, S. Petrov, and N. Fiedel
+PaLM: Scaling Language Modeling with Pathways.
+Journal of Machine Learning Research 24 (240), pp. 1–113.
+External Links: Link
+Cited by: Table 7.
+DeepSeek-AI (2026)
+DeepSeek-AI
+DeepSeek-V4: Towards Highly Efficient Million-Token Context Intelligence.
+Note: Technical report
+External Links: Link
+Cited by: Table 7.
+Defazio et al. (2023)
+A. Defazio, A. Cutkosky, H. Mehta, and K. Mishchenko
+Optimal linear decay learning rate schedules and further refinements.
+arXiv preprint arXiv:2310.07831.
+Cited by: §A.1,
+§1,
+§1,
+§2.1.
+Dey et al. (2026)
+N. Dey, B. Zhang, L. Noci, M. Li, B. Bordelon, S. Bergsma, C. Pehlevan, B. Hanin, and J. Hestness
+Don’t be lazy: completep enables compute-efficient deep transformers.
+Advances in Neural Information Processing Systems 38, pp. 137707–137739.
+Cited by: §1.
+Godbole et al. (2023)
+V. Godbole, G. E. Dahl, J. Gilmer, C. J. Shallue, and Z. Nado
+Deep learning tuning playbook.
+Note: Version 1.0
+External Links: Link
+Cited by: §1.
+Golmant et al. (2018)
+N. Golmant, N. Vemuri, Z. Yao, V. Feinberg, A. Gholami, K. Rothauge, M. W. Mahoney, and J. Gonzalez
+On the computational inefficiency of large batch sizes for stochastic gradient descent.
+arXiv preprint arXiv:1811.12941.
+Cited by: §1,
+footnote 2.
+Goyal et al. (2017)
+P. Goyal, P. Dollár, R. Girshick, P. Noordhuis, L. Wesolowski, A. Kyrola, A. Tulloch, Y. Jia, and K. He
+Accurate, large minibatch sgd: training imagenet in 1 hour.
+arXiv preprint arXiv:1706.02677.
+Cited by: §C.5,
+§1,
+Remark 3.1.
+Grattafiori et al. (2024)
+A. Grattafiori, A. Dubey, A. Jauhri, A. Pandey, A. Kadian, A. Al-Dahle, A. Letman, A. Mathur, A. Schelten, A. Vaughan, et al.
+The llama 3 herd of models.
+arXiv preprint arXiv:2407.21783.
+Cited by: Table 7.
+Hoffmann et al. (2022a)
+J. Hoffmann, S. Borgeaud, A. Mensch, E. Buchatskaya, T. Cai, E. Rutherford, D. d. L. Casas, L. A. Hendricks, J. Welbl, A. Clark, et al.
+Training compute-optimal large language models.
+arXiv preprint arXiv:2203.15556.
+Cited by: §1.
+Hoffmann et al. (2022b)
+J. Hoffmann, S. Borgeaud, A. Mensch, E. Buchatskaya, T. Cai, E. Rutherford, D. de Las Casas, L. A. Hendricks, J. Welbl, A. Clark, T. Hennigan, E. Noland, K. Millican, G. van den Driessche, B. Damoc, A. Guy, S. Osindero, K. Simonyan, E. Elsen, J. W. Rae, O. Vinyals, and L. Sifre
+Training Compute-Optimal Large Language Models.
+In Advances in Neural Information Processing Systems,
+Vol. 35.
+External Links: Link
+Cited by: Table 7,
+Table 7,
+Figure 5.
+Hu et al. (2024)
+S. Hu, Y. Tu, X. Han, C. He, G. Cui, X. Long, Z. Zheng, Y. Fang, Y. Huang, W. Zhao, et al.
+Minicpm: unveiling the potential of small language models with scalable training strategies.
+arXiv preprint arXiv:2404.06395.
+Cited by: §1.
+Kaplan et al. (2020)
+J. Kaplan, S. McCandlish, T. Henighan, T. B. Brown, B. Chess, R. Child, S. Gray, A. Radford, J. Wu, and D. Amodei
+Scaling laws for neural language models.
+arXiv preprint arXiv:2001.08361.
+Cited by: §1,
+§1.
+Keskar et al. (2017)
+N. S. Keskar, D. Mudigere, J. Nocedal, M. Smelyanskiy, and P. T. P. Tang
+On large-batch training for deep learning: generalization gap and sharp minima.
+In International Conference on Learning Representations,
+Cited by: §1.
+Kimi Team (2025)
+Kimi Team
+Kimi K2: Open Agentic Intelligence.
+External Links: Document,
+Link
+Cited by: Table 7.
+Laurençon et al. (2024)
+H. Laurençon, L. Tronchon, M. Cord, and V. Sanh
+What matters when building vision-language models?.
+Cited by: §5.1.
+Li et al. (2025)
+H. Li, W. Zheng, J. Hu, Q. Wang, H. Zhang, Z. Wang, S. Xuyang, Y. Fan, S. Zhou, X. Zhang, et al.
+Predictable scale: part i–optimal hyperparameter scaling law in large language model pretraining.
+arXiv e-prints, pp. arXiv–2503.
+Cited by: §1,
+§1.
+Loshchilov and Hutter (2019)
+I. Loshchilov and F. Hutter
+Decoupled weight decay regularization.
+In International Conference on Learning Representations,
+Cited by: §C.1.
+McCandlish et al. (2018)
+S. McCandlish, J. Kaplan, D. Amodei, and O. D. Team
+An empirical model of large-batch training.
+arXiv preprint arXiv:1812.06162.
+Cited by: §C.5,
+§1,
+Remark 3.1,
+footnote 2.
+Merrill et al. (2025)
+W. Merrill, S. Arora, D. Groeneveld, and H. Hajishirzi
+Critical batch size revisited: a simple empirical approach to large-batch language model training.
+In The Thirty-ninth Annual Conference on Neural
+Information Processing Systems,
+Cited by: footnote 2.
+Meterez et al. (2025)
+A. Meterez, D. Morwani, J. Wu, C. Oncescu, C. Pehlevan, and S. M. Kakade
+Seesaw: accelerating training by balancing learning rate and batch size scheduling.
+Cited by: §1.
+Mitra et al. (2024)
+A. Mitra, H. Khanpour, C. Rosset, and A. Awadallah
+Orca-math: unlocking the potential of slms in grade school math.
+Cited by: §5.2.
+Qiu et al. (2025)
+S. Qiu, L. Xiao, A. G. Wilson, J. Pennington, and A. Agarwala
+Scaling collapse reveals universal dynamics in compute-optimally trained neural networks.
+In International Conference on Machine Learning,
+pp. 50697–50720.
+Cited by: §4.2.
+Rae et al. (2021)
+J. W. Rae, S. Borgeaud, T. Cai, K. Millican, J. Hoffmann, F. Song, J. Aslanides, S. Henderson, R. Ring, S. Young, et al.
+Scaling Language Models: Methods, Analysis & Insights from Training Gopher.
+External Links: Document,
+Link
+Cited by: Table 7,
+Table 7.
+Rajbhandari et al. (2020)
+S. Rajbhandari, J. Rasley, O. Ruwase, and Y. He
+ZeRO: memory optimizations toward training trillion parameter models.
+In Proceedings of the International Conference for High
+Performance Computing, Networking, Storage and
+Analysis,
+pp. 1–16.
+Cited by: §1.
+Schaipp et al. (2025)
+F. Schaipp, A. Hägele, A. Taylor, U. Simsekli, and F. Bach
+The surprising agreement between convex optimization theory and learning-rate scheduling for large model training.
+In International Conference on Machine Learning,
+Cited by: §1,
+§2.1.
+Shallue et al. (2019)
+C. J. Shallue, J. Lee, J. Antognini, J. Sohl-Dickstein, R. Frostig, and G. E. Dahl
+Measuring the effects of data parallelism on neural network training.
+Journal of Machine Learning Research 20 (112), pp. 1–49.
+Cited by: §1.
+Shuai et al. (2024)
+X. Shuai, Y. Wang, Y. Wu, X. Jiang, and X. Ren
+Scaling law for language models training considering batch size.
+arXiv preprint arXiv:2412.01505.
+Cited by: §1.
+Smith et al. (2018)
+S. L. Smith, P. Kindermans, and Q. V. Le
+Don’t decay the learning rate, increase the batch size.
+In International Conference on Learning Representations,
+External Links: Link
+Cited by: §C.5,
+§1,
+Remark 3.1.
+Smith et al. (2022)
+S. Smith, M. Patwary, B. Norick, P. LeGresley, S. Rajbhandari, J. Casper, Z. Liu, S. Prabhumoye, G. Zerveas, V. Korthikanti, et al.
+Using deepspeed and megatron to train megatron-turing nlg 530b, a large-scale generative language model.
+arXiv preprint arXiv:2201.11990.
+Cited by: Table 7.
+Team (2025)
+Q. Team
+Qwen3 technical report.
+External Links: Link
+Cited by: §5.2.
+Vaswani et al. (2017)
+A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser, and I. Polosukhin
+Attention is all you need.
+Advances in neural information processing systems 30.
+Cited by: §1.
+Wiedmann et al. (2025)
+L. Wiedmann, A. R. Gosthipaty, and A. Marafioti
+NanoVLM.
+GitHub.
+Note: https://github.com/huggingface/nanoVLM
+Cited by: §5.1.
+Yang et al. (2025)
+A. Yang, A. Li, B. Yang, B. Zhang, B. Hui, B. Zheng, B. Yu, C. Gao, C. Huang, C. Lv, et al.
+Qwen3 technical report.
+arXiv preprint arXiv:2505.09388.
+Cited by: Table 7.
+Yang et al. (2021)
+G. Yang, E. Hu, I. Babuschkin, S. Sidor, X. Liu, D. Farhi, N. Ryder, J. Pachocki, W. Chen, and J. Gao
+Tensor programs v: tuning large neural networks via zero-shot hyperparameter transfer.
+Advances in Neural Information Processing Systems 34, pp. 17084–17097.
+Cited by: §1,
+§1.
+Yang et al. (2024)
+G. Yang, D. Yu, C. Zhu, and S. Hayou
+Tensor programs vi: feature learning in infinite depth neural networks.
+In International Conference on Learning Representations,
+Vol. 2024, pp. 55099–55150.
+Cited by: §1.
+Zeng et al. (2023)
+A. Zeng, X. Liu, Z. Du, Z. Wang, H. Lai, M. Ding, Z. Yang, Y. Xu, W. Zheng, X. Xia, W. L. Tam, Z. Ma, Y. Xue, J. Zhai, W. Chen, P. Zhang, Y. Dong, and J. Tang
+GLM-130B: An Open Bilingual Pre-trained Model.
+In The Eleventh International Conference on Learning
+Representations,
+External Links: Link
+Cited by: Table 7.
+Zhang et al. (2025)
+H. Zhang, D. Morwani, N. Vyas, J. Wu, D. Zou, U. Ghai, D. Foster, and S. M. Kakade
+How does critical batch size scale in pre-training?.
+In The Thirteenth International Conference on Learning
+Representations,
+Cited by: §1.
+Appendix A Theoretical results
+A.1 Theorem 1
+Proof of Theorem 1.
+Theorem 10 in Defazio et al. (2023) gives an upper bound of the loss
+\displaystyle\mathbb{E}L(\mathbf{w}_{\tau})\leq L_{*}+\frac{D^{2}}{2\sum_{t=1}^{T}\eta_{t}}+\frac{1}{2}\left(\frac{\sum_{t=1}^{\tau}\eta_{t}^{2}\mathbb{E}\|\mathbf{g}_{t}\|^{2}}{\sum_{t=1}^{\tau}\eta_{t}}+\sum_{k=1}^{\tau-1}\frac{\eta_{k}}{\sum_{t=k+1}^{\tau}\eta_{t}}\frac{\sum_{t=k}^{\tau}\eta_{t}^{2}\mathbb{E}\|\mathbf{g}_{t}\|^{2}}{\sum_{t=k}^{\tau}\eta_{t}}\right)
+(A.1)
+To simplify the notation, we write
+x_{t}=\eta_{t}^{2}\mathbb{E}\|\mathbf{g}_{t}\|^{2},A_{k}=\frac{\eta_{k}}{\sum_{t=k+1}^{\tau}\eta_{t}\sum_{t=k}^{\tau}\eta_{t}}=\frac{1}{\sum_{t=k+1}^{\tau}\eta_{t}}-\frac{1}{\sum_{t=k}^{\tau}\eta_{t}}
+so that (A.1) becomes
+\displaystyle L_{*}+\frac{D^{2}}{2\sum_{t=1}^{\tau}\eta_{t}}+\frac{1}{2}\frac{1}{\sum_{t=1}^{\tau}\eta_{t}}\sum_{t=1}^{\tau}x_{t}+\frac{1}{2}\sum_{k=1}^{\tau-1}\left(A_{k}\sum_{t=k}^{\tau}x_{t}\right)
+\displaystyle=
+\displaystyle L_{*}+\frac{D^{2}}{2\sum_{t=1}^{\tau}\eta_{t}}+\frac{1}{2}\frac{1}{\sum_{t=1}^{\tau}\eta_{t}}\sum_{t=1}^{\tau-1}x_{t}+\frac{1}{2}\frac{x_{\tau}}{\sum_{t=1}^{\tau}\eta_{t}}+\frac{1}{2}\sum_{k=1}^{\tau-1}\left(A_{k}\sum_{t=k}^{\tau}x_{t}\right)
+\displaystyle=
+\displaystyle L_{*}+\frac{D^{2}}{2\sum_{t=1}^{\tau}\eta_{t}}+\frac{1}{2}\frac{1}{\sum_{t=1}^{\tau}\eta_{t}}\sum_{t=1}^{{\tau}-1}x_{t}+\frac{1}{2}x_{\tau}\frac{1}{\sum_{t=1}^{\tau}\eta_{t}}+\frac{1}{2}x_{\tau}\sum_{k=1}^{{\tau}-1}A_{k}+\frac{1}{2}\sum_{k=1}^{{\tau}-1}\left(A_{k}\sum_{t=k}^{{\tau}-1}x_{t}\right)
+We exchange the double sum to yield
+\sum_{k=1}^{{\tau}-1}\left(A_{k}\sum_{t=k}^{{\tau}-1}x_{t}\right)=\sum_{t=1}^{{\tau}-1}\left(x_{t}\sum_{k=1}^{t}A_{k}\right) , and obtain
+\displaystyle L_{*}+\frac{D^{2}}{2\sum_{t=1}^{\tau}\eta_{t}}+\frac{1}{2}x_{\tau}\left(\frac{1}{\sum_{s=1}^{\tau}\eta_{s}}+\sum_{k=1}^{{\tau}-1}A_{k}\right)+\frac{1}{2}\sum_{t=1}^{{\tau}-1}x_{t}\left(\frac{1}{\sum_{s=1}^{\tau}\eta_{s}}+\sum_{k=1}^{t}A_{k}\right)
+which can be further simplified to
+\displaystyle L_{*}+\frac{D^{2}}{2\sum_{t=1}^{\tau}\eta_{t}}+\frac{1}{2}\frac{x_{\tau}}{\eta_{\tau}}+\frac{1}{2}\sum_{t=1}^{{\tau}-1}x_{t}\frac{1}{\sum_{s=t+1}^{\tau}\eta_{s}}
+because the telescoping sum gives \sum_{k=1}^{t}A_{k}=\frac{1}{\sum_{s=t+1}^{\tau}\eta_{s}}-\frac{1}{\sum_{s=1}^{\tau}\eta_{s}} .
+∎
+A.2 Equation 2.2
+According to the mean-covariance decomposition,
+\displaystyle\mathbb{E}\|\mathbf{g}_{t}\|^{2}=\|\mathbb{E}\mathbf{g}_{t}\|^{2}+\text{tr}(\text{Cov}(\mathbf{g}_{t})).
+(A.2)
+Let G be the upper bound of \|\mathbb{E}\mathbf{g}_{t}\| and X be the upper bound of trace of \Sigma_{t}:=Cov_{\xi}(g(\mathbf{w}_{t};\xi)) which is the per-example stochastic gradient at iteration t , where
+\xi is a data sample drawn from the data distribution.
+Since
+Cov(\mathbf{g}_{t})=Cov\left(\frac{1}{B_{t}}\sum_{i=1}^{B_{t}}g(w_{t};\xi_{t,i})\right)=\frac{1}{B_{t}}\Sigma_{t}
+, it gives
+tr(Cov(\mathbf{g}_{t}))=tr(\frac{1}{B_{t}}\Sigma_{t})\leq\frac{X}{B_{t}}.
+Therefore,
+\displaystyle\mathbb{E}\|\mathbf{g}_{t}\|^{2}=\|\mathbb{E}\mathbf{g}_{t}\|^{2}+tr(Cov(\mathbf{g}_{t}))\leq G^{2}+\frac{X}{B_{t}}.
+(A.3)
+Remark A.1.
+For adaptive gradient descent \mathbf{w}_{t+1}=\mathbf{w}_{t}-\eta_{t}\phi(\mathbf{g}_{t}) , suppose some upper bounds G,X , then we obtain
+\mathbb{E}\|\phi(\mathbf{g}_{t})\|^{2}\leq G^{2}+X/B_{t}+O_{p}(1/B_{t}^{2})
+A.3 Theorem 3
+Proof of Theorem 3.
+Using the notation of b_{t} , we rewrite the minimization problem (3.3) as
+\min_{B_{t}}\int_{0}^{T}\frac{b_{t}^{2}}{B_{t}}\,dt\text{ s.t.}\int_{0}^{T}B_{t}\,dt=K.
+The Lagrangian functional associated with the equality constraint is, with \lambda\in\mathbb{R} ,
+\int_{0}^{T}\frac{b_{t}^{2}}{B_{t}}dt+\lambda\left(\int_{0}^{T}B_{t}dt-K\right)=\int_{0}^{T}\left(\frac{b_{t}^{2}}{B_{t}}+\lambda B_{t}\right)dt-\lambda K.
+Denote the integrand as \ell_{t}(B_{t}):=\frac{b_{t}^{2}}{B_{t}}+\lambda B_{t} . The first-order condition gives
+\frac{\partial\ell_{t}}{\partial B_{t}}=-\frac{b_{t}^{2}}{B_{t}^{2}}+\lambda=0\Longrightarrow B_{t}^{\textup{optim}}=\frac{b_{t}}{\sqrt{\lambda}},
+Next, we determine \lambda from the constraint:
+\int_{0}^{T}B_{t}^{\textup{optim}}\,dt=\frac{1}{\sqrt{\lambda}}\int_{0}^{T}b_{t}\,dt=K\Longrightarrow\frac{1}{\sqrt{\lambda}}=\frac{K}{\int_{0}^{T}b_{t}\,dt}\Longrightarrow B_{t}^{\textup{optim}}=K\cdot\frac{b_{t}}{\int_{0}^{T}b_{t}\,dt}.
+To make B_{t}^{\textup{optim}} explicit on \eta_{t} , notice that
+\int_{0}^{T}b_{t}dt=2\sqrt{\int_{0}^{T}\eta_{k}dk}.
+∎
+A.4 Table 2 and Table 3
+Here we derive b_{t} , B_{t}^{\text{optim}} and L(T) . We omit the optimal L(T) because it is trivial to minimize the formula L_{*}+a/\eta+b\cdot\eta .
+constant learning rate
+We start from \eta_{t}=\eta . Firstly, we write
+b_{t}:=\frac{\eta_{t}}{\sqrt{\int_{t}^{T}\eta_{s}ds}}=\sqrt{\frac{\eta}{T-t}}
+Secondly, we get
+\int_{0}^{T}b_{t}dt=2\sqrt{T\eta}
+Thirdly, we get
+B_{t}=BT\cdot\frac{b_{t}}{\int_{0}^{T}b_{t}dt}=\frac{BT}{2\sqrt{T(T-t)}}
+Lastly, substituting B_{t} and \eta_{t} into the loss bound:
+L(T)=L_{*}+\frac{D^{2}}{2T\eta}+\frac{\eta}{2}G^{2}\ln T+\frac{2\eta X}{B}
+linear learning rate
+We start from \eta_{t}=\eta(1-t/T) . Firstly, we write
+b_{t}:=\frac{\eta_{t}}{\sqrt{\int_{t}^{T}\eta_{s}ds}}=\frac{\eta(1-\frac{t}{T})}{\sqrt{\frac{(T-t)^{2}}{2T}}}=\sqrt{\frac{2}{T}}
+Secondly, we get
+B_{t}=B
+Lastly, substituting B_{t} and \eta_{t} into the loss bound:
+L_{*}+\frac{D^{2}}{T\eta}+\eta(G^{2}+X/B)
+WSD
+We start from \eta_{t}=\begin{cases}\eta&\textit{ if }t\leq cT\\
+\eta\frac{T-t}{T-cT}&\textit{ if }t>cT\end{cases} .
+Firstly, we write
+b_{t}:=\frac{\eta_{t}}{\sqrt{\int_{t}^{T}\eta_{s}ds}}
+where
+\int_{t}^{T}\eta_{s}ds=\begin{cases}\frac{\eta}{2}(T+cT-2t)&\text{ if }t\leq cT\\
+\frac{\eta}{2}\frac{(T-t)^{2}}{(T-cT)}&\text{ if }t>cT\end{cases}
+so that
+b_{t}=\begin{cases}\sqrt{\frac{2\eta}{T+cT-2t}}&\text{ if }t\leq cT\\
+\sqrt{\frac{2\eta}{T-cT}}&\text{ if }t>cT\end{cases}
+Secondly, we get
+\int_{0}^{T}b_{t}dt=\sqrt{2\eta(T+cT)}
+Thirdly, we get
+B_{t}=BT\cdot\frac{b_{t}^{*}}{\int_{0}^{T}b_{t}^{*}dt}=\begin{cases}\frac{BT}{\sqrt{(T+cT-2t)(T+cT)}}&\text{ if }t\leq cT\\
+\frac{BT}{\sqrt{(T-cT)(T+cT)}}=\frac{B}{\sqrt{1-c^{2}}}&\text{ if }t>cT\end{cases}
+Lastly, substituting B_{t} and \eta_{t} into the loss bound:
+\displaystyle L_{*}+\frac{D^{2}}{\eta(1+c)T}+\frac{\eta}{2}\left[2+\ln\frac{1+c}{1-c}\right]G^{2}+\eta(1+c)\frac{X}{B}.
+cosine learning rate
+We start from \eta_{t}=\frac{\eta}{2}(1+\cos{(\frac{\pi t}{T})}) .
+Firstly, we write
+b_{t}:=\frac{\eta_{t}}{\sqrt{\int_{t}^{T}\eta_{s}ds}}=\cos^{2}\!\left(\frac{\pi t}{2T}\right)\sqrt{\frac{\eta}{\frac{T}{2}\left(1-\frac{t}{T}-\frac{1}{\pi}\sin\frac{\pi t}{T}\right)}}.
+Secondly, we get
+B_{t}=BT\cdot\frac{b_{t}}{\int_{0}^{T}b_{t}dt}=\frac{B\,\cos^{2}\!\left(\frac{\pi t}{2T}\right)}{\,\sqrt{1-\frac{t}{T}-\frac{1}{\pi}\sin\frac{\pi t}{T}}},
+Thirdly, substituting B_{t} and \eta_{t} into the loss bound:
+L_{*}+\frac{D^{2}}{T\eta}+1.061\eta G^{2}+\frac{\eta X}{B}
+A.5 Lemma 4
+Proof of Lemma 4.
+Similar to Theorem 3, using the notation of b_{t} , we rewrite the minimization problem (3.5) as
+\min_{B_{t}}\int_{0}^{T}\frac{b_{t}^{2}}{B_{t}}\,dt\text{ s.t.}\int_{0}^{T}f(B_{t})\,dt=K.
+The Lagrangian functional associated with the equality constraint is, with \lambda\in\mathbb{R} ,
+\int_{0}^{T}\frac{b_{t}^{2}}{B_{t}}dt+\lambda\left(\int_{0}^{T}f(B_{t})dt-K\right)=\int_{0}^{T}\left(\frac{b_{t}^{2}}{B_{t}}+\lambda f(B_{t})\right)dt-\lambda K.
+Denote the integrand as \ell_{t}(B_{t}):=\frac{b_{t}^{2}}{B_{t}}+\lambda f(B_{t}) . The first-order condition gives
+\frac{\partial\ell_{t}}{\partial B_{t}}=-\frac{b_{t}^{2}}{B_{t}^{2}}+\lambda f^{\prime}(B_{t})=0\Longrightarrow g^{-1}(B_{t})=B_{t}^{2}f^{\prime}(B_{t})=\frac{b_{t}^{2}}{\lambda}\Longrightarrow B_{t}^{*}=g\left(\frac{b_{t}^{2}}{\lambda}\right),
+Next, we determine \lambda from the constraint:
+\int_{0}^{T}f(B_{t}^{*})\,dt=K\Longrightarrow\int_{0}^{T}f\left(g\left(\frac{\eta_{t}^{2}}{\int_{t}^{T}\eta_{s}ds}/\lambda\right)\right)dt=K\Longrightarrow B_{t}^{*}=g\left(\frac{\eta_{t}^{2}}{\int_{t}^{T}\eta_{s}ds}/\lambda\right)
+∎
+A.6 Theorem 5
+Proof of Theorem 5.
+Denote L_{\kappa}(\mathbf{w})=L(\mathbf{w})+\frac{\kappa}{2}\|\mathbf{w}\|^{2} , then SGD with weight decay on L is equivalent to SGD without weight decay on L_{\kappa} , where the bounded gradient condition becomes \nabla L_{\kappa}=\nabla L+\kappa\mathbf{w}\Longrightarrow\|\nabla L_{\kappa}\|=\|\nabla L\|+\kappa\|\mathbf{w}\|\leq G+\kappa W .
+It is not hard to obtain (c.f. (2.6))
+\mathbb{E}L_{\kappa}(\mathbf{w}_{T})-L_{\kappa,*}\leq\frac{D^{2}}{2\sum_{t=1}^{T}\eta_{t}}+\frac{1}{2}\sum_{t=1}^{T-1}\frac{\eta_{t}^{2}((G+\kappa W)^{2}+X/B_{t})}{\sum_{k=t+1}^{T}\eta_{k}}
+as long as the learning rate decays to zero for any fixed T .
+Notice that weight decay does not impact the last term X/B_{t} , rendering the same minimization problem as (3.3) and hence the same solution B_{t}^{\text{optim}} , i.e. our optimal batch size schedule.
+For qualified learning rate schedule and scaled peak learning rate, we get \Theta(1/\sqrt{T}) loss by Table 3, where the only difference is on G . Therefore, under either static batch size or optimal batch size, we get
+\mathbb{E}L_{\kappa}(\mathbf{w}_{T})-L_{\kappa,*}=O(1/\sqrt{T})
+To translate the gap between regularized loss L_{\kappa} to the gap between vanilla loss L , we need
+\mathbb{E}L(\mathbf{w}_{T})-L_{*}\leq\mathbb{E}L_{\kappa}(\mathbf{w}_{T})-L_{*}\leq\mathbb{E}L_{\kappa}(\mathbf{w}_{T})-L_{\kappa,*}+L_{\kappa,*}-L_{*}.
+The first difference has already been derived. The second difference is obvious by contradiction:
+L_{\kappa,*}-L_{*}\leq\frac{\kappa}{2}\|\mathbf{w}_{*}\|^{2}\leq\frac{\kappa}{2}W^{2}
+All in all, we need
+\mathbb{E}L(\mathbf{w}_{T})-L_{*}\leq O(1/\sqrt{T})+\frac{\kappa}{2}W^{2}
+which requires \kappa=O(1/\sqrt{T}) .
+∎
+Appendix B Experiment details
+B.1 Figure 1, Table 1
+We train with WSD learning rate schedule and cooldown at 0.9; peak learning rate is 0.02. The optimizer is Muon-NSGD. Default initialization in Huggingface.
+Llama3 model has 48 layer, hidden size 3072, intermediate size 3072*4, batch size 256, and sequence length 1024. Qwen3 MoE model has 3B total parameters, 32 layers, hidden size 2048, intermediate size 2048*3, moe intermediate size 2048/4, 16 experts, batch size 512, and sequence length 4096.
+Figure 9: Evaluation of intermediate iterates for Llama3-8B with dynamic or static batch size.
+B.2 Figure 2, Figure 4
+Llama3 model has 28 layer, hidden size 1024, intermediate size 3072, batch size 256, and sequence length 1024. Figure 10 is analogous to Figure 2 but uses AdamW optimizer. The losses are smoothed by time weighted EMA.
+constant batch size, dynamic learning rate
+constant learning rate, dynamic batch size
+Figure 10: Sequence-to-sequence prediction by Theorem 2 for Llama3-1B model on Fineweb-edu data, trained by AdamW optimizer. Top two rows: B_{t} is fixed ( B=256*1024 ) and \eta_{t} is dynamic. Bottom two rows: \eta_{t} is fixed ( \eta=0.002 ) and B_{t} is dynamic.
+B.3 Figure 5, Figure 6
+We use WSD learning rate schedule with 10% cooldown and Muon-NSGD optimizer. For Figure 5 (left column), the peak learning rate is 0.01; for other figures, the peak learning rate is scaled as 2/\sqrt{T} . TPP is based on active parameters for MoE and total parameters for dense models.
+For Llama3 models, we experiment with
+•
+total parameters 111M, 8 layers, 512 hidden size
+•
+total parameters 274M, 8 layers, 1024 hidden size
+•
+total parameters 426M, 10 layers, 1280 hidden size
+•
+total parameters 507M, 10 layers, 1440 hidden size
+•
+total parameters 631M, 12 layers, 1536 hidden size
+•
+total parameters 898M, 14 layers, 1792 hidden size
+•
+total parameters 1.236B, 16 layers, 2048 hidden size
+•
+total parameters 2.163B, 20 layers, 2560 hidden size
+•
+total parameters 3.569B, 28 layers, 2880 hidden size
+•
+total parameters 6.585B, 48 layers, 3072 hidden size
+The intermediate size is set to 4 times hidden size, batch size 256, and sequence
+length 1024.
+For Qwen3 MoE models, we experiment with
+•
+active parameters 438M, 8 layers, 1280 hidden size
+•
+active parameters 606M, 16 layers, 1536 hidden size
+•
+active parameters 826M, 24 layers, 1792 hidden size
+•
+active parameters 1.127B, 32 layers, 2048 hidden size
+The intermediate size is set to 3 times hidden size, MoE intermediate size is 1/4 hidden size, 16 experts, batch size 512, and sequence length 4096.
+Appendix C Ablation results
+C.1 Optimizers
+Our main optimizer is Muon-NSGD (Boreiko et al., 2025). We additionally experiment on AdamW optimizer (Loshchilov and Hutter, 2019) to confirm the applicability of Theorem 2 in Figure 10. We also trained VLM in Section 5.1 with AdamW.
+C.2 Peak learning rate
+We have ablated O(1/\sqrt{T}) learning rate in Section 4, which is empirically the optimal learning rate. Furthermore, we show in Figure 11 that optimal batch size always outperforms static batch size for any learning rate, larger or smaller than the optimal learning rate (which is 0.01 in this case). This holds because our batch size derived in Theorem 3 is decoupled from the peak learning rate.
+Figure 11: Impact of batch size schedules for Llama3 1B model on Fineweb-edu data. Left to right: peak learning rate=0.003,0.01 (optimal), 0.03.
+C.3 Training precision
+By default, we use mixed-precision training. We also observe strong performance of optimal batch size schedule when using full-precision training. However, with half-precision training, the advantage of our batch size vanishes in comparison to the static batch size.
+Figure 12: Impact of batch size schedules for Llama3 1B model on Fineweb-edu data. Left to right: full-precision (fp32), mixed precision (fp32/bf16), and half-precision (bf16).
+C.4 Base batch size
+We show in Figure 13 and Figure 14 that optimal batch size always outperforms static batch size for any base batch size, under fixed compute and fixed iterations. Note that the advantage vanishes as B approaches infinity, because the advantage is inversely proportional to base batch size by Corollary 3.3. Here B =1X is 128k tokens.
+Figure 13: Impact of batch size schedules for Llama3 1B model on Fineweb-edu data, under fixed compute (larger batch uses fewer iterations).
+Figure 14: Impact of batch size schedules for Llama3 1B model on Fineweb-edu data, under fixed iterations of 40000.
+C.5 The \eta/B ratio does not determine training dynamics
+A natural hypothesis, suggested by the linear scaling rule (Goyal et al., 2017; Smith et al., 2018) and the analysis in McCandlish et al. (2018), is that training dynamics are governed by the ratio \eta/B rather than by \eta and B individually. If true, one could freely trade learning rate schedules for batch size schedules as long as \eta(t)/B(t) remains unchanged. We design a controlled experiment to test this hypothesis directly.
+Setup.
+We train Qwen3-0.6B from scratch on FineWeb-EDU using AdamW with batch size 256 and sequence length 1024. Each run trains for 10,000 steps, consuming 2.6 B tokens. We sweep over three learning rate schedules (WSD, cosine, linear) and three base learning rates ( 3\times 10^{-4} , 10^{-3} , 3\times 10^{-3} ), with \eta_{\min}=0.1\,\eta_{\max} .
+Design.
+For each (schedule, \eta_{\max} ) pair, we run two configurations that produce the same \eta/B trajectory at every step:
+•
+Type 1 (LR schedule): \eta(t) follows the schedule, B=G is constant. The ratio is \eta(t)/G .
+•
+Type 2 (BS schedule): \eta=\eta_{\text{const}} is fixed, B(t)\propto 1/\eta_{\text{ref}}(t) so that \eta_{\text{const}}/B(t)=\eta_{\text{ref}}(t)/G . Here \eta_{\text{const}}=T/\sum_{t=0}^{T-1}1/\eta_{\text{ref}}(t) is chosen to match the total token budget exactly.
+Both configurations consume identical total tokens by construction. If \eta/B is the governing quantity, Type 1 and Type 2 should yield the same loss.
+Results.
+Figure 15 and Figure 16 show the validation loss curves versus iteration and total tokens, respectively. Across all 9 configurations, the LR-schedule run (Type 1, blue) consistently outperforms the BS-schedule run (Type 2, orange), often by a significant margin. Table 4 summarizes the final validation loss: the gap ranges from +0.017 to +0.74 in favor of Type 1. The effect is largest at small learning rates and for cosine/linear schedules, where the BS-schedule run must use a very small constant \eta_{\text{const}} to satisfy the token budget constraint.
+These results demonstrate that \eta/B alone does not determine training dynamics. The learning rate schedule provides benefits beyond its effect on the \eta/B ratio—likely through its interaction with the optimizer state and loss landscape curvature.
+Figure 15: Validation loss vs. iteration for Type 1 (LR schedule + constant BS, blue) and Type 2 (constant LR + inverse BS, orange), which share the same \eta/B trajectory. Columns: WSD, cosine, and linear schedules. Rows top to bottom: \eta_{\max}=3\times 10^{-3} , 10^{-3} , 3\times 10^{-4} . The LR-schedule run consistently achieves lower loss despite identical \eta/B at every step. Curves smoothed with a 50-iteration running average.
+Figure 16: Same comparison as Figure 15, plotted against total tokens consumed. Since both types consume exactly the same number of tokens, the x-axes are aligned. The LR-schedule advantage persists when controlling for compute budget.
+Table 4: Final validation loss for Type 1 (LR schedule) vs. Type 2 (BS schedule) across all configurations. \Delta is Type 2 minus Type 1; positive values indicate the LR schedule wins.
+\eta_{\max}
+Schedule
+Type 1 (LR sched.)
+Type 2 (BS sched.)
+\Delta
+3\times 10^{-3}
+WSD
+3.015
+3.033
++0.019
+3\times 10^{-3}
+Cosine
+3.050
+3.082
++0.031
+3\times 10^{-3}
+Linear
+3.041
+3.059
++0.017
+10^{-3}
+WSD
+2.995
+3.035
++0.039
+10^{-3}
+Cosine
+3.042
+3.093
++0.051
+10^{-3}
+Linear
+3.035
+3.063
++0.028
+3\times 10^{-4}
+WSD
+3.077
+3.212
++0.136
+3\times 10^{-4}
+Cosine
+3.221
+3.964
++0.743
+3\times 10^{-4}
+Linear
+3.239
+3.655
++0.416
+Appendix D Further experiment details
+Table 5 summarizes the hyperparameters used in the post-training experiments of Section 5.
+Table 5: Hyperparameters for the VLM and math fine-tuning experiments in Section 5. For the LR sweep, we train with constant batch size and select the best LR by validation loss and downstream accuracy, then fix it for the dynamic-vs.-static comparison.
+Hyperparameter
+VLM
+Math
+Model
+SmoLM2+Siglip2
+Qwen3-0.6B
+Dataset
+Cauldron
+OrcaMath
+Optimizer
+Muon-NSGD
+AdamW
+LR schedule
+WSD
+WSD
+Peak LR
+2e-3
+1e-5
+Min LR
+0
+0
+Weight decay
+0.01
+0.01
+Context length
+4096
+512
+Base batch size
+64
+32
+Total steps
+40000
+500
+Table 6 reports the absolute scores for VLM benchmark tasks under dynamic and static batch size schedules.
+Table 6: Benchmark scores for dynamic and static batch sizes on VLM evaluation (§5.1). Bold text indicates the better value per benchmark.
+Benchmark
+Dynamic
+Static
+MMMU (acc)
+0.2411
+0.2311
+ScienceQA
+0.3954
+0.3924
+TextVQA
+0.3556
+0.3397
+DocVQA
+0.1847
+0.1704
+InfoVQA
+0.1099
+0.1067
+OCRBench
+0.2810
+0.2720
+MME-Perception
+704.03
+653.82
+MME-Cognition
+169.29
+171.79
+MMStar (average)
+0.2361
+0.2377
+Coarse Perception
+0.2782
+0.2819
+Fine-grained Perception
+0.2287
+0.2317
+Instance Reasoning
+0.2457
+0.2392
+Logical Reasoning
+0.2335
+0.2341
+Math
+0.2082
+0.2369
+Science
+0.2222
+0.2024
+Appendix E How existing paper use batch size?
+In this section we summarize the learning rate and batch size schedules used in training recent open source models. We summarize the schedules each model uses in Table 7, also visualize them in Figure 17 and 18. It could be seen that, most of the recent models are using a non-constant batch-size schedule, however they mostly employ a step function batch size schedule heuristically.
+Model
+Learning-rate schedule
+Batch-size schedule
+Where specified
+Llama 3 405B
+Peak LR 8\times 10^{-5} . Linear warmup for 8{,}000 steps; cosine decay to 8\times 10^{-7} over 1.2 M steps; final long-context annealing linearly decays LR to 0 over the last 40 M tokens.
+4 M tokens/update initially; 8 M after 252 M tokens; 16 M after 2.87 T tokens.
+(Grattafiori et al., 2024, Sec. 3.4, pp. 14–15).
+Qwen3 / Qwen3.5 / Qwen3.6
+Numeric LR schedule not disclosed in the public report/pages I found. Qwen3 states that predicted optimal LR/batch strategies are obtained by scaling laws and that LR decay is accelerated in Stage 2.
+Numeric batch-size schedule not disclosed. Publicly stated stages: >30 T tokens at 4K context, then \sim 5 T higher-quality tokens at 4K, then hundreds of billions of tokens at 32K.
+(Yang et al., 2025, Sec. 3.2, p. 4).
+DeepSeek-V4 Flash / Pro
+Flash: 2{,}000 -step linear warmup; LR 2.7\times 10^{-4} for most training; near the end, cosine decay to 2.7\times 10^{-5} . Pro: same strategy, peak 2.0\times 10^{-4} , end 2.0\times 10^{-5} . Exact decay-start token count not disclosed.
+Flash: batch size increases from a small size to 75.5 M tokens/update, then stays there. Pro: maximum batch 94.4 M tokens/update. Exact ramp endpoint not disclosed.
+(DeepSeek-AI, 2026, Sec. 4.2.2, pp. 24–25).
+Kimi-K2
+MuonClip with WSD. 500 -step warmup to 2\times 10^{-4} , i.e. about 500\times 67 M =33.5 B tokens; constant 2\times 10^{-4} until 10 T tokens; cosine decay to 2\times 10^{-5} over the next 5.5 T tokens; terminal/long-context phase decays from 2\times 10^{-5} to 7\times 10^{-6} , with decay shape not explicitly specified.
+Constant 67 M tokens/update.
+(Kimi Team, 2025, Sec. 2.5, p. 9).
+GPT-3 175B
+Peak LR 0.6\times 10^{-4}=6\times 10^{-5} . Linear warmup for 375 M tokens; cosine decay to 10\% of peak over 260 B tokens; constant at 10\% of peak through 300 B tokens.
+Final batch 3.2 M tokens/update. Batch linearly increases from 32 K tokens/update to final size over the first 4 – 12 B tokens, depending on model size; the 175B-specific ramp length is not separately stated.
+(Brown et al., 2020, Table 2.1, p. 8; App. B, p. 42).
+MT-NLG 530B
+Peak LR 5\times 10^{-5} . Linear warmup for 1 B tokens; cosine decay targeting 10\% of peak over 340 B tokens. Training stops at 270 B tokens, so the LR does not reach the 10\% target.
+Batch starts at 32 sequences and increases by 32 sequences until 1{,}920 sequences over first 12 B tokens. With sequence length 2{,}048 , this is 65{,}536\to 3.93 M tokens/update.
+(Smith et al., 2022, Sec. 3.2, p. 10).
+PaLM 540B
+Adafactor. LR 10^{-2} for first 10{,}000 steps, then inverse-square-root decay proportional to 1/\sqrt{k} , where k is the step number.
+Sequence length 2{,}048 . Batch size 512 until step 50 K, 1{,}024 until step 115 K, and 2{,}048 until step 255 K; equivalently about 1.05 M, 2.10 M, and 4.19 M tokens/update.
+(Chowdhery et al., 2023, Sec. 5, p. 10).
+Chinchilla 70B
+Peak LR 1\times 10^{-4} . Uses Gopher training setup except listed changes: warmup from 10^{-7} to peak over 1{,}500 steps, followed by 10\times cosine decay.
+Batch 1.5 M \to 3 M tokens/update, doubled midway. Since Chinchilla trains on 1.4 T tokens, this is about 700 B tokens at each batch size.
+(Hoffmann et al., 2022b, Sec. 4.1/Table 4, p. 9);
+(Rae et al., 2021, Sec. 3.2, p. 6).
+Gopher 280B
+Peak LR 4\times 10^{-5} . Warmup from 10^{-7} to peak over first 1{,}500 steps, followed by 10\times cosine decay.
+Batch 3 M \to 6 M tokens/update. The Chinchilla paper states the batch is doubled midway; for 300 B training tokens this gives roughly 150 B tokens at each batch size.
+(Rae et al., 2021, Sec. 3.1–3.2/Table 1, p. 6);
+(Hoffmann et al., 2022b, Table 4, p. 9).
+GLM-130B
+Peak LR 8\times 10^{-5} . Warmup from 10^{-7} to peak over first 0.5\% of samples, then 10\times cosine decay to 8\times 10^{-6} . For 400 B tokens, 0.5\%\approx 2 B tokens.
+Sequence length 2{,}048 . Batch warmup from 192 to 4{,}224 sequences over first 2.5\% of samples, then constant; equivalently 0.393 M \to 8.65 M tokens/update, with the ramp lasting about 10 B tokens.
+(Zeng et al., 2023, p. 5; Table 11, p. 48).
+Table 7: Pre-training learning-rate and batch-size schedules. Batch size is expressed as tokens per optimizer update unless otherwise noted.
+LR
+LR normalized
+Batch size
+Batch size normalized
+Llama 3 405B
+Kimi-K2
+DeepSeek-V4 Pro (approximate)
+GPT-3 175B
+MT-NLG 530B
+Figure 17:
+Learning-rate and batch-size schedules used in large-scale language model pre-training, part 1. The data are collected from the corresponding existing publications specified in Table 7.
+Each row corresponds to one model.
+The four columns show, from left to right: learning rate in original coordinates,
+learning rate in normalized coordinates, batch size in original coordinates,
+and batch size in normalized coordinates.
+In normalized plots, both axes are scaled to lie in [0,1] .
+LR
+LR normalized
+Batch size
+Batch size normalized
+PaLM 540B
+Chinchilla 70B
+Gopher 280B
+GLM-130B
+Figure 18:
+Learning-rate and batch-size schedules used in large-scale language model pre-training, part 2. The data are collected from the corresponding existing publications specified in Table 7.
+Each row corresponds to one model.
+The four columns show, from left to right: learning rate in original coordinates,
+learning rate in normalized coordinates, batch size in original coordinates,
+and batch size in normalized coordinates.
+In normalized plots, both axes are scaled to lie in [0,1] .
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

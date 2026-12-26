@@ -1,0 +1,14 @@
+# RECEIPT W18-R1B - rename manifest (dry run)
+- GitHub Moissanite-Labs: 13 renames, 0 collisions (139 repos scanned, 541 open PRs total).
+- GitHub: transverse-interp->interp; sili-vertical->vertical; siligemma->gemma; siliglimmer->glimmer; silikernels->kernels; sililoop->loop; siliquant->quant; siliqwen->qwen (archived); silisense->sense; silistack->stack; silitok->tok (archived); silitrain->train; silqing->qing.
+- Kept: siliconcordat(+site) heritage names, archived *-certs stubs, exo/weft/holo/hone family names.
+- HF ahrazzle: 62 models + 4 datasets + 1 space = 67 renames, collisions 0, downloads preserved 23504, likes 7.
+- HF collections: 6 (metadata only; move_repo not applicable).
+- scope_check: 0 non-ML/foreign HF repos - all 67 are Moissanite Labs ML artifacts.
+- New GitHub repo recommendation: 0 (train/stack/quant/kernels cover the needs).
+- Auth: GitHub gh = ahrazzle (keyring); HF whoami = ahrazzle (user), org M-Labs.
+- move_repo preserves downloads, likes, git history and permanent redirects (HfApi 2.4.0 / HF Hub rename semantics).
+- Local checkouts: 447 with origin; 27 point at renamed repos (paths in manifest).
+- Dry run only: nothing renamed, moved, created, deleted or pushed.
+- Manifest: scratch/lpi206_ml_campaign/RENAME_MANIFEST_W18R1.json
+- Blueprint: scratch/lpi206_ml_campaign/RENAME_BLUEPRINT_W18R1.md

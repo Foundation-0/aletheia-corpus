@@ -1,0 +1,293 @@
+Intelligence at one-eighth the bits · Fermion Research 
+
+Fermion Research ™ 
+
+Products 
+Models 
+Research 
+Docs 
+Newsroom 
+Careers Install Detta 
+
+Intelligence at one-eighth the bits 
+
+One-shot two-bit conversion lands near chance. Training inside the constraint produces 72.1 MMLU from a 3.88 GB artifact. This is what changed inside the weights. 
+Published one-shot two-bit conversions of 8B models score 24.2 and 24.7 on five-shot MMLU. Random choice scores 25.0. Neutrino-1 8B uses three states for the same class of projection weights and scores 72.1 . The important difference is not the nominal bit width. It is when the constraint enters training. 
+Every Neutrino training forward pass uses the representation that ships. The model learns which connections should be negative, zero, or positive while the optimizer coordinates those choices across 36 layers. The result is an 8.19-billion-parameter model that retains about 96 percent of Qwen3-8B general knowledge in a 3.88 GB serving artifact, 4.2 times fewer bytes than the bf16 reference. 
+The constraint has to be present during training 
+A decoder reads nearly every projection weight for every generated token. Reducing those bytes lowers the memory traffic on an H100, an Apple GPU, and a desktop CPU at the same time. But the smaller representation is useful only if the network can still coordinate its intermediate activations inside it. 
+Rounding after training changes millions of terms independently. A small error in one weight is usually harmless; millions of unrelated errors passing through 36 residual updates are not. Ternary QAT makes the forward pass expose that error during optimization, while a higher-precision carrier retains the gradient updates that never ship with the model. 
+What is actually ternary 
+The constraint applies to seven matrices in each decoder layer. Four serve attention. The query and output matrices are 4,096 by 4,096; key and value are narrower because 32 query heads share 8 key-value heads. Each head has width 128. 
+Gate, up, and down form the feed-forward block. The first two expand the residual stream from 4,096 to 12,288; the third writes it back. Together, the seven matrices contain 192,937,984 ternary weights per layer. The feed-forward group contains 78.3 percent of them, so it dominates both the byte budget and the depth-wise measurements. 
+Every layer has the same rank, width, and 72,351,744-byte weight lane. The differences we observe by depth therefore come from the learned state pattern, not from a changing architecture. 
+
+One of 36 identical decoder layers, area to weight count 192,937,984 ternary weights per layer 
+
+gate 4096 × 12288 · 50,331,648 
+up 4096 × 12288 · 50,331,648 
+down 12288 × 4096 · 50,331,648 
+
+q 4096 × 4096 
+o 4096 × 4096 
+k 4096 × 1024 
+v 4096 × 1024 
+feed-forward gate, up, down · 78.3% of the layer attention q, k, v, o · 21.7% of the layer 
+hidden width 4096, feed-forward width 12288, 32 query heads over 8 key and value heads at head dimension 128, so k and v are a quarter of q Fig. 1 Each rectangle's area is proportional to its share of the layer's weights. 
+Three states and a shared scale 
+A ternary weight has three states: minus, zero, or plus. The state has no magnitude by itself. The format groups consecutive input weights into fixed blocks. Each block shares one higher-precision scale. 
+The scale sets the block magnitude. Each state sets a sign or removes the contribution. The stored weight equals the state times the scale. This replaces one 16-bit value per weight with ternary states and a smaller set of scales. 
+The zero state changes the learned connectivity. A float network can make a connection small. A ternary network can remove it. Training selects which connections use minus, zero, or plus. The resulting weight distribution has three mass points, with most weights at zero. 
+
+One block of the ternary lane 
+
+consecutive weights along one input row 
+
+0 
++ 
+0 
+0 
+− 
+0 
++ 
+0 
+0 
+− 
+0 
++ × 
+scale 
+stored weight = state × block scale − subtracts 0 connection removed + adds 
+Storage precision by tensor class 
+
+attention projections, all 36 layers ternary + block scales 
+feed-forward matrices, all 36 layers ternary + block scales 
+token embeddings int8 · a lookup returns one row verbatim 
+output head int8 · decides tokens by small logit margins 
+norm gains fp32 · one value per activation channel Fig. 2 A block scale, the three ternary states, and the tensor classes retained at higher precision. 
+Some tensors need more precision. A linear output sums hundreds of ternary contributions, so individual errors can cancel. An embedding lookup returns one row without that averaging. Any row error changes the full token representation. 
+The output head must separate one token from 151,936 alternatives. Small logit margins matter there. The model also has 308,224 normalization gains, and each one scales a full activation channel. Embeddings, the output head, and normalization gains therefore stay at higher precision. 
+Why rounding lands near chance 
+Neutrino-1 8B starts from Qwen3-8B. Every training forward pass uses the ternary representation that ships. Higher-precision optimizer state carries the gradients. The projection weights adapt together under the ternary constraint. Qwen supplied the base model; Fermion Research developed the adaptation and training method. 
+Post-training quantization trains in floating point and rounds the weights later. At ternary precision, this removes most measured accuracy. Published results for rounded 8B models sit near 25 on four-choice knowledge tests. Random answers also score 25. A similar model trained with ternary QAT scores 72.1. 
+Quantization error explains the failure. One linear output sums hundreds of weight and activation products. A trained network depends on how these terms cancel. Post-training quantization rounds each weight independently to a nearby level. 
+Each error is small, but unrelated errors accumulate across a row. The output then differs from the float activation. Thirty-six layers compound that difference. The final quality loss is large. 
+
+One output feature accumulating along a row of its weight matrix the trained computation rounded after training ternary QAT 
+
+the feature the layer emits, and the value rounding hands it 
+weights accumulated along the row, 1 to 180 the gap at the right edge is the feature the layer emits against the value rounding hands it 
+Per-weight error of the rounded path 
+
+every individual error stays inside the same bound; the sum of them does not 
+schematic accumulation of one feature, no measured values · the QAT path draws its states at the shipped 8B’s measured 18.7 / 62.6 / 18.7 occupancy Fig. 3 Accumulation of bounded per-weight quantization errors across one output row. 
+Two published one-shot two-bit conversions score 24.2 and 24.7 on five-shot MMLU. Random answers score 25.0. Three models trained for their target representation score 47.24, 65.75, and 72.1 at the same artifact size. At this precision, post-training rounding removes most measured task performance. 
+
+MMLU, five-shot 
+
+25 40 55 70 
+25.0, chance on a four-choice test 24.2 and 24.7 two published roundings of an 8B, 3 GB class 72.1 Neutrino-1 8B , 2.56 GB 65.75 Ternary-Bonsai-8B , 2.18 GB 47.24 Two-bit, training-aware , 2 GB class 
+Rounded after training Ternary QAT 
+Five published results for 8B-class models at or below three gigabytes. Post-training rounding scores near chance; models trained with the target representation score at least twenty-two points higher. Fig. 4 Five published results at the same artifact size, split by whether the format was present during training. 
+Quantization-aware training applies the constraint before the model ships. Every training forward pass uses ternary weights. The loss measures that representation. The gradient reaches a higher-precision carrier inside the optimizer, but that carrier never ships. 
+Training selects sign patterns, zero positions, and block scales that work together. The shipped projection weights come from this constrained process. They are not a post-training conversion. 
+2.56 GB on the wire, 3.88 GB in memory 
+Three equally likely states carry 1.58 bits of information. Hardware stores whole bits, so a simple container uses two bits per state. It wastes about one fifth of that space. Trained models make the states uneven, which creates more coding headroom. The release transport recovers both gaps. 
+
+Stored width of one weight, one step down per halving 
+
+32 16 8 4 2 1 
+
+32 fp32 
+16 fp16 
+8 int8 
+4 int4 
+1.58 ternary 
+information in one stored ternary weight · 1.58 hatched cap · whole-bit padding, removed by coded transport Fig. 5 Nominal storage width from fp32 to ternary weights on a logarithmic scale. 
+The download codes the weight stream near its information content. The receiving machine expands it without loss. The 8B download uses 2.56 GB and expands to the 3.88 GB artifact the engine serves. The 0.6B file uses 328 MB and downloads in 238 MB. That download is within 0.007 percent of its order-0 coding bound. 
+The weights chose where to go sparse 
+We inspected every tensor in the shipping container. The model has 8.19 billion parameters, including 6,945,767,424 ternary states. These cover every attention and feed-forward projection across 36 layers. Just under 63 percent use the zero state. The map below shows all 252 tensors. 
+
+Share of weights in the zero state, every tensor of the shipped 8B 36 layers × 7 projections · 6,945,767,424 weights counted 
+q k v o gate up down attention feed-forward 
+1 61.92 61.84 62.26 63.13 62.01 61.96 60.59 2 62.46 62.40 62.41 62.66 69.82 63.58 70.59 3 62.29 62.30 62.27 62.35 68.69 63.97 72.47 4 62.36 62.34 62.33 62.54 70.48 63.25 65.96 5 62.26 62.24 62.31 62.34 63.37 62.65 61.85 6 62.17 62.20 62.30 62.52 62.15 61.91 61.02 7 62.28 62.26 62.67 62.98 62.16 62.25 62.04 8 62.30 62.21 62.27 62.62 62.08 62.11 62.10 9 62.21 62.18 62.15 62.27 62.11 62.22 62.37 10 62.44 62.43 62.41 62.80 62.18 62.33 62.58 11 62.35 62.43 62.39 62.68 62.19 62.33 62.55 12 62.45 62.53 62.42 62.64 62.21 62.32 62.48 13 62.39 62.37 62.49 62.96 62.30 62.42 62.48 14 62.46 62.36 62.32 62.62 62.36 62.47 62.70 15 62.31 62.27 62.30 62.54 62.32 62.44 62.64 16 62.37 62.33 62.34 62.28 62.40 62.48 62.71 17 62.40 62.50 62.62 62.79 62.54 62.70 61.85 18 62.32 62.32 62.30 62.57 62.41 62.42 62.63 19 62.30 62.35 62.04 62.41 62.53 62.52 62.69 20 62.53 62.50 62.29 62.65 62.62 62.62 62.77 21 62.42 62.21 62.29 62.41 62.49 62.45 62.62 22 62.44 62.30 62.12 62.33 62.53 62.42 62.52 23 62.36 62.14 62.24 62.47 62.43 62.35 62.37 24 62.49 62.01 63.33 62.54 62.30 62.23 62.30 25 62.68 62.22 63.51 63.01 62.17 62.14 62.14 26 62.29 62.08 62.29 62.08 62.11 62.07 62.08 27 62.40 62.15 62.54 62.55 62.11 62.11 62.22 28 62.21 61.98 62.36 62.20 62.01 62.01 61.99 29 62.30 62.34 62.15 62.41 61.99 62.01 61.91 30 62.45 62.45 62.87 62.28 61.98 62.01 62.14 31 62.41 62.48 62.86 62.40 61.97 62.03 62.09 32 62.44 62.62 62.76 62.19 61.97 62.02 62.10 33 62.54 62.62 62.84 62.18 61.92 61.97 61.96 34 62.52 62.62 62.89 61.98 61.98 62.02 61.99 35 62.49 62.66 63.11 62.58 62.06 62.15 62.09 36 62.19 62.27 62.64 62.72 61.92 62.12 62.24 
+
+60.6 % 61.6 % 62.63 % 64 % 67 % 72.5 % hue depth is nonlinear, so the flat band keeps its texture 
+counted on true, unpadded rows of every quantized projection · the two dark rows are layers 2 and 3, the one cool cell is the layer 1 down projection at 60.59% Fig. 6 Zero-state occupancy of all 252 shipped tensors, with decoder layers as rows and projection types as columns. 
+Attention zero share varies by 1.67 points across 36 layers. The layer 1 key matrix uses 61.84 percent zeros. The layer 25 value matrix uses 63.51 percent. Depth has little effect on attention density. 
+The feed-forward matrices differ in layers 2 through 4. The down matrix reaches 72.47 percent zeros, and the gate reaches 70.48 percent. Both sit about ten points above later layers and return to the common range by layer 5. The layer 1 down matrix is the densest tensor at 60.59 percent zeros. 
+The learned weights created this pattern. The early feed-forward rows have heavier tails than the rest of the network. Neither the format nor the training objective required that result. It appears only in matrices that write back to the residual stream. 
+
+Zero share against depth, one line per projection down gate up q, k v, o 
+
+62 % 
+65 % 
+68 % 
+71 % 
+layers 2 to 4 · down reaches 72.47% , gate 70.48% 
+from layer 5 on, all seven projections sit inside a band one point wide 
+1 6 12 18 24 30 36 
+decoder layer, 1 to 36 
+The attention band at its own scale 
+
+62.0 
+62.5 
+63.0 
+63.5 
+1 6 12 18 24 30 36 
+the full range of the four attention projections across all 36 layers is 1.67 points wide, against 11.88 points across the feed-forward matrices Fig. 7 Zero-state occupancy by depth for three feed-forward and four attention projection types. 
+The vocabulary is now the expensive part 
+Parameter count and file size measure different things. The model has 8,190,735,360 parameters. Ternary projections account for 6,945,767,424. Two untied int8 vocabulary tables account for 1,244,659,712. The remaining 308,224 values are fp32 normalization gains. 
+The ternary lane uses 2.60 GB. The vocabulary tables use 1.24 GB. Scales, normalization values, and row metadata use 26 MB. Ternary states make up 84.8 percent of the parameters but 67.2 percent of the file. 
+
+Neutrino-1 8B, by parameter 
+
+ternary projection weights · 6,945,767,424 int8 embedding parameters · 1,244,659,712 fp32 norm parameters · 308,224 
+
+Neutrino-1 8B, by byte 
+
+ternary weight lane · 2.60 GB token embeddings · 1.24 GB scales, norms, metadata · 26 MB 
+
+Neutrino-1 0.6B, by byte 
+
+ternary weight lane · 165 MB token embeddings · 156 MB scales, norms, metadata · 7 MB 
+byte lanes sum exactly to file size on both containers · 84.8% of the 8B’s parameters are ternary states, and they occupy 67.2% of the bytes Fig. 8 Parameter share and byte share by tensor class for the 8B and 0.6B artifacts. 
+The 0.6B file has a different balance. Its tied int8 vocabulary table has 155,582,464 parameters and uses 47.5 percent of the file. The ternary lane uses 50.4 percent. A fixed vocabulary takes a larger share as the decoder gets smaller. The 8B vocabulary uses 32.1 percent of its file. 
+The 3.88 GB artifact reaches 33.7 tokens per second through the optimized MLX path. On an NVIDIA L4, it reaches 30.7 tokens per second. It uses 4.68 GiB of VRAM with 4,096 tokens of context. This fits on an 8 GB card. 
+Memory movement limits single-stream decode. Each generated token reads every active weight. The released artifact moves 4.2 times fewer weight bytes per token than Qwen3-8B at bf16. Both models use the same memory system. 
+Zero share predicts transport size 
+Zero share predicts download size. Across layers, the ternary lane codes to 0.516 through 0.569 of its raw bytes. Zero share and coded size correlate at minus 0.92. Layers 2 through 4 have the most zeros and the smallest coded size. 
+Projection types follow the same order. The down matrix codes to 0.543 of its raw size. The key matrix codes to 0.567. 
+
+Coded size against zero share, one point per decoder layer correlation across the 36 layers · −0.92 
+
+0.520 0.535 0.550 0.565 
+
+whole ternary lane · 0.552 
+layers 2, 3 and 4 
+down gate up v o q k 
+
+62 % 63 % 64 % 65 % 66 % 67 % 
+
+zero share of the layer’s ternary weights 
+
+whole ternary lane 0.552 
+down projection, all 36 layers 0.5431 
+gate projection, all 36 layers 0.5468 
+up projection, all 36 layers 0.5553 
+v projection, all 36 layers 0.5614 
+o projection, all 36 layers 0.5633 
+q projection, all 36 layers 0.5668 
+k projection, all 36 layers 0.5670 
+one decoder layer, 36 of them · the right-hand rug is the seven projection aggregates on the same axis the embedding lanes hold 0.883 of raw, and the whole file ships at 0.661 
+per-layer and per-projection ratios reproduce the shipped quantized-lane total to within 0.03% ; the file-level figure is the shipped measurement Fig. 9 Coded-size ratio by layer and projection type as a function of zero-state occupancy. 
+The int8 vocabulary tables compress less. They retain 0.883 of their raw size. The complete 3.88 GB artifact downloads in 2.56 GB, or 0.661 of its raw size. The mix of ternary weights and dense vocabulary sets that ratio. 
+The state distribution survives a 14-fold scale change 
+The 0.6B model separates format effects from model effects. Its state shares sit within 0.4 point of the 8B across a fourteenfold parameter gap. Zero uses 62.26 percent against 62.63. Plus uses 18.87 against 18.68. Minus uses 18.86 against 18.69. 
+Other ratios change with scale. The 0.6B has 28 layers, a hidden width of 1,024, and a feed-forward width of 3,072. Attention uses 40 percent of each layer, compared with 21.7 percent in the 8B. Ternary states make up 73.9 percent of its parameters, compared with 84.8 percent in the 8B. Its vocabulary also uses more bytes than its ternary weights. 
+
+Seven measurements of both shipped containers, one shared scale Neutrino-1 8B Neutrino-1 0.6B 
+
+80 % 60 % 40 % 20 % 
+
+state statistics 
+parameter, byte and shape accounting 
+
+zero share 62.63 62.26 
+plus share 18.68 18.87 
+minus share 18.69 18.86 
+ternary share of parameters 84.80 73.89 
+weight lane share of bytes 67.21 50.39 
+vocabulary share of bytes 32.12 47.47 
+attention share of a layer 21.74 40.00 
+
+zero share 62.63 62.26 
+plus share 18.68 18.87 
+minus share 18.69 18.86 
+ternary share of parameters 84.80 73.89 
+weight lane share of bytes 67.21 50.39 
+vocabulary share of bytes 32.12 47.47 
+attention share of a layer 21.74 40.00 
+the 8B carries two untied int8 vocabulary tables, the 0.6B one tied table of 155,582,464 parameters serving both ends, which is why its vocabulary crosses above its weight lane Fig. 10 State occupancy and file composition for the 8B and 0.6B artifacts. 
+Knowledge survives better than behavior 
+One average would hide how retention changes by task. Against Qwen3-8B at full precision, Neutrino-1 8B retains 96 percent of general knowledge. It retains 87 percent on the re-annotated knowledge set and 87 percent on strict instruction following. Tool-use retention is 79 percent. 
+The Neutrino artifact uses 4.2 times fewer bytes. Per stored byte, those four axes reach 4.03, 3.65, 3.65, and 3.32 times the reference. 
+Knowledge retains more than behavior in this comparison. Many weights distribute each knowledge result. Linear sums can also cancel individual state errors. Strict instruction and tool-use tests score complete episodes instead. One failed step can fail the episode. 
+This order has held across every model we trained. Knowledge responds strongly to the weights. Behavior depends more on post-training and full-episode checks. 
+One behavior axis exceeds the reference. Neutrino-1 8B follows the required answer format more often and stops where the reference drifts. This result comes from behavior training, not from storage format alone. 
+
+general knowledge · 96 percent of the reference 4.03× 
+
+knowledge, re-annotated set · 87 percent 3.65× 
+
+strict instruction following · 87 percent 3.65× 
+
+tool calling · 79 percent 3.32× 
+
+answer-format discipline · returns above the reference 4.2× and up 
+
++ 
+0 Qwen3-8B at bf16 = 1.0× 
+Benchmark retention divided by stored bytes, relative to the bf16 reference at 4.2 times the byte count. The format-discipline result is categorical because its score exceeds the reference. Fig. 11 Benchmark retention normalized by stored bytes on five evaluation axes. The dashed line shows the bf16 reference size. 
+Behavior objectives still interfere 
+Behavior objectives interact during post-training. Tool-use pressure reduced strict instruction following. Instruction pressure preserved tool use but changed termination behavior. These effects repeated in the same direction across stages. We recorded the affected axis after every stage. 
+A stage with two independent checks changed this pattern. Both checked behaviors improved together. This was the first two-axis gain in the program. Unmeasured axes can still fall, so evaluation coverage affects training decisions. 
+We do not accept a behavior gain until the full battery passes. Later stages use more checks at once so they detect adjacent regressions before checkpoint selection. 
+What the result establishes 
+Neutrino-1 8B retains 96 percent of Qwen3-8B general knowledge while using 4.2 times fewer bytes. One behavior axis exceeds the reference. State shares remain almost constant from 0.6B to 8B across a fourteenfold parameter gap. These results measure the same ternary representation during training, storage, and inference. 
+
+More from the lab All research 
+
+Introducing the Neutrino-1 models 
+Announcement · July 27, 2026 
+Introducing the Neutrino-1 models 
+Three open-weight models trained for a compact ternary format and released with CUDA, Apple-silicon, and x86 runtimes. 
+The Neutrino Engine 
+Research · July 27, 2026 
+The Neutrino Engine 
+An A100 can move the weights for one measured decoder step in 104 microseconds. The step takes 694. The Neutrino Engine is built around the gap. 
+
+Newsletter 
+Release notes and research updates by email. 
+Subscribe 
+
+Navigate 
+Products 
+Fermion Collider 
+Neutrino-2 
+Models 
+Research 
+Documentation 
+Changelog 
+
+Company 
+Mission 
+Newsroom 
+Careers 
+Deploy with Fermion 
+
+Download 
+Fermion Collider 
+Detta 
+Neutrino-2 
+Phonon Nano 
+Phonon-2.5 
+Phonon-2.5 English 
+Phonon-2 
+Phonon-2 Core ML 
+Neutrino-1 8B 
+Neutrino-1 0.6B 
+Neutrino-1 0.6B-Chat 
+Phonon-1 
+Phonon-1 Micro 
+pip: fermion-research 
+llama.cpp fork 
+
+Connect 
+X 
+Hugging Face 
+GitHub 
+Email 
+
+© 2026 Fermion Research. All rights reserved. 
+Fermion Research Fermion 
+Research

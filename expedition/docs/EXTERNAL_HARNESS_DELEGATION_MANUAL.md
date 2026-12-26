@@ -6,6 +6,7 @@ Compact delegation reference extracted directly from each installed harness's li
 1. **Prompt content:** Never mention the target model, vendor, tier, or CLI harness inside prompts; state only role, target paths, invariants, read-only constraint, and expected verdict/output format. Record provenance externally.
 2. **Environment & quoting:** Always set `PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`, `OPENBLAS_NUM_THREADS=1`; pass multi-line/code prompts via single-quoted heredoc (`PROMPT=$(cat <<'EOF' ... EOF)`) or `--prompt-file` / `--query-file`; wrap every call in `timeout <secs>`.
 3. **Read-only hygiene:** Enforce read-only with native tool/permission flags (not prompts alone), verify `git status --porcelain` stays empty, write raw stdout/stderr outside target repos (clean once persisted), and run upstream `git merge-tree --write-tree` checks against fresh `/dev/shm` clones.
+4. **Data-retention policy (0 ZDR / pre-CLI scrubbing theater):** The PI intentionally enables data retention everywhere. Feed real research, code, studies, cartography, and audit files directly to external CLI peers (free, contributor, or paid) with **ZERO ZDR-only bans and ZERO pre-CLI text scrubbing/rewriting**. Exclude ONLY live credential files (`chabi/*`, `.env`, SSH keys) and Meta `HOLD_PRIVATE_TOS` `0600` raw outputs by directory/file path skip.
 
 ---
 
@@ -61,7 +62,7 @@ Compact delegation reference extracted directly from each installed harness's li
 - **From docs:**
   - Always invoke via `opencode run` (optional `[directory]` positional belongs only to interactive top-level `opencode`); `--file / -f <path>` attaches files directly and stdin pipes cleanly.
   - `--auto` auto-approves non-denied permissions; `--archived` keeps scripted runs out of interactive lists; `--standalone` uses an isolated server; `--format default|json`, `--thinking`.
-  - Sessions: `-s <ses_id>`, `-c`, `--fork` (`opencode session list|export|delete`). Inspect model IDs live with `opencode models`.
+  - Sessions: `-s <ses_id>`, `-c`, `--fork` (`opencode session list|export|delete`). Inspect model IDs live with `opencode models` (includes free `4M`-context non-Claude `H4`-safe **`opencode/subq-savant-1.4-free`** for holistic corpus weaves & long-context audits alongside `opencode/{deepseek-v4.1-flash-free,hy4-flash-free}` and `opencode-go/{glm-5.3,glm-5.3-flash,deepseek-v4.1-flash}`).
 
 ## 5. CommandCode (`commandcode 1.93.4`) — `commandcode --help`, `commandcode.ai/docs`
 - **Canonical headless audit:**
@@ -101,3 +102,10 @@ Compact delegation reference extracted directly from each installed harness's li
 - **From docs:**
   - Approval & sandboxing are ON by default; pass `--yolo` (or `--disable-approval` / `--disable-sandbox`) for non-interactive headless execution, and pair with `--disable-write --disable-shell` for strictly non-mutating audits.
   - `--disable-web-tools` and `--no-foreign-personal-context` isolate runs from web access and foreign rules/skills; `--max-model-steps <N>` caps model turns; `--max-tool-output-bytes <N>` caps tool outputs (`0` or `>= 9`); `--json` emits JSONL events; `--output-schema <file>` shapes final JSON (`meta` provider); `-w create|existing` (`--worktree-base <ref>`) isolates git worktrees cleanly.
+
+---
+
+## 9. Lean 4 External Kernel Verifier (`leanchecker`) — Critical Stdin Hang Guard
+- **NEVER run `leanchecker --help` or `leanchecker --version` (hangs on stdin).** `leanchecker` ignores unrecognized CLI flags or attempts to read from standard input indefinitely when invoked without a module target, causing silent hangs until timeout.
+- **Canonical safe invocation:** Always pass `--fresh <ModuleName>` with stdin closed (`</dev/null` or `stdin=subprocess.DEVNULL`) inside the built Lake project directory:
+  `lake env leanchecker --fresh <ModuleName> </dev/null` (must exit `RC=0`).

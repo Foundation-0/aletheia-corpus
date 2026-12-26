@@ -1,0 +1,205 @@
+Choose and verify a backend · Fermion Docs 
+
+Fermion Docs 
+Search docs Search documentation ⌘K Changelog Support Models 
+Search docs Search documentation ⌘K Overview Collider CLI runtime OpenAI API Models 
+Browse documentation 
+
+Fermion Collider 
+Overview and quickstart 
+CLI reference and modes 
+Built-in tools, Python & MCP 
+131K context & Fermion-KV 
+
+Getting started 
+Install and quickstart 
+Models and downloads 
+Choose a backend 
+
+Speech 
+Transcribe and dictate 
+Streaming API 
+Speech models 
+
+Guides 
+Chat and generate 
+OpenAI-compatible server 
+Tool calling 
+Speculative decoding 
+Inspect and benchmark 
+Other integrations 
+
+Reference 
+CLI reference 
+Server API reference 
+Environment variables 
+Model reference 
+Runtime changelog 
+
+Integrity and support 
+Artifact integrity 
+Determinism and identity 
+Platform notes 
+FAQ 
+
+Updates All product releases 
+
+Documentation home 
+
+Fermion Collider 
+Overview and quickstart 
+CLI reference and modes 
+Built-in tools, Python & MCP 
+131K context & Fermion-KV 
+
+Getting started 
+Install and quickstart 
+Models and downloads 
+Choose a backend 
+
+Speech 
+Transcribe and dictate 
+Streaming API 
+Speech models 
+
+Guides 
+Chat and generate 
+OpenAI-compatible server 
+Tool calling 
+Speculative decoding 
+Inspect and benchmark 
+Other integrations 
+
+Reference 
+CLI reference 
+Server API reference 
+Environment variables 
+Model reference 
+Runtime changelog 
+
+Integrity and support 
+Artifact integrity 
+Determinism and identity 
+Platform notes 
+FAQ 
+
+Updates All product releases 
+
+Docs / Getting started Copy page 
+Choose and verify a backend 
+Neutrino-2 runs on Apple silicon through Metal 4 and on Linux NVIDIA GPUs through CUDA; Neutrino-1 selects an optimized native CPU runtime where available and a PyTorch reference path elsewhere. 
+
+Platform matrix 
+
+Neutrino-2 runs on Apple silicon Macs through Metal 4 kernels, with Fermion-KV and its 131 MB speculative head, and on Linux x86_64 with an NVIDIA GPU (Turing or newer, 8 GB or more of GPU memory) through CUDA kernels. Both run 131K context. On NVIDIA the draft head runs with one conversation at a time ( 
+fermion chat , 
+--parallel 1 ), and 
+--kv auto picks BF16 or the 4-bit Fermion-KV cache. CPU-only Linux is not supported for Neutrino-2. The Neutrino-1 rows below cover 
+neutrino-8b and 
+neutrino-0.6b across 
+fermion chat , 
+fermion generate , and 
+fermion serve . Speech backends are different: on Apple silicon, Phonon runs on the MLX engine; on Linux (x86-64 and 64-bit ARM), x86-64 Windows, and on a Mac without the MLX runtime or with 
+FERMION_DEVICE=cpu , it runs on the CPU engine. See Speech platforms below. 
+
+Platform Default path Status 
+Neutrino-2: macOS arm64 Native Metal 4 GPU path with 131K Fermion-KV and the 131 MB speculative head 
+Neutrino-2: Linux x86-64 NVIDIA Native CUDA Turing or newer, 8 GB+ GPU memory, BF16 or 4-bit Fermion-KV cache, draft head with one conversation at a time. About 40 tok/s on an L4, 80 on an A100 and 105 on an H100, single stream 
+Neutrino-1: macOS arm64 Native CPU Optimized CPU path and local transport expansion 
+Neutrino-1: Linux x86-64 Native CPU Optimized CPU path 
+Neutrino-1: Linux arm64 PyTorch Reference path 
+Neutrino-1: Windows x86-64 PyTorch Reference path 
+Neutrino-1: CUDA or MPS device PyTorch Reference path 
+
+See what your machine selected 
+
+shell Copy 
+
+fermion doctor
+fermion info --model neutrino-8b
+fermion bench --tokens 64 
+
+doctor shows whether this machine runs Neutrino-2 on Metal or CUDA. For Neutrino-1, 
+info names the active backend and explains why. Published throughput figures describe the native path. 
+bench measures the exact path active on the current machine. 
+
+Pin or require a backend 
+
+shell Copy 
+
+fermion chat neutrino-8b --backend native
+fermion generate neutrino-8b "Hello" --backend torch --dtype float32 
+
+--backend native fails rather than silently using a slower path. Use 
+--native-bin or 
+FERMION_NATIVE_BIN to select a specific runner. 
+
+Native-only options 
+
+--kv-dtype int8 and 
+--yarn-factor require the native backend. Combining either with 
+--backend torch is an error. 
+
+Native thread settings 
+
+The native runner uses one fewer thread than the detected CPU count, capped at 16. Set 
+FERMION_THREADS to choose a count, and raise the ceiling deliberately with 
+FERMION_MAX_THREADS . 
+
+shell Copy 
+
+FERMION_THREADS=12 fermion bench
+FERMION_MAX_THREADS=24 FERMION_THREADS=24 fermion bench 
+
+Speech platforms 
+
+Phonon-2.5, Phonon-2.5 English and Phonon-2 run on Apple silicon through MLX, the default engine on a Mac, and on plain CPUs on Linux (x86-64 and 64-bit ARM) and x86-64 Windows. On a Mac, the pip package plus the MLX stack is the complete runtime: 
+
+shell Copy 
+
+pip install fermion-research
+pip install mlx mlx-audio mlx-lm soundfile scipy zstandard
+fermion models
+fermion transcribe phonon-2.5 meeting.wav
+fermion transcribe phonon-2 meeting.wav 
+On Linux and Windows the same commands run on the CPU engine, no GPU required; 
+fermion listen (live microphone) is Apple silicon only, 
+transcribe and 
+serve run everywhere: 
+
+shell Copy 
+
+pip install fermion-research torch safetensors soundfile scipy zstandard
+fermion transcribe phonon-2.5 meeting.wav
+fermion transcribe phonon-2 meeting.wav 
+On Linux, install torch from its CPU wheel index first ( 
+pip install --no-deps torch --index-url https://download.pytorch.org/whl/cpu ) to skip the much larger GPU build. The Linux x86-64 engine needs glibc 2.28 or newer (Ubuntu 18.10 or newer, Debian 10+, RHEL 8+) and falls back to full precision on older systems; Linux on 64-bit ARM runs the same engine. On Windows the plain torch wheel already is the CPU build; a clean machine may also need Microsoft's 
+vc_redist.x64.exe (the fix when 
+import torch fails with WinError 126). Transcription is deterministic on every engine, and transcripts across engines are same-accuracy, not word-identical. 
+FERMION_DEVICE=cpu selects the CPU engine on a Mac. Intel Macs run Phonon-2 on the CPU engine with Python 3.10 to 3.12; the Phonon-1 family is not available on Intel Macs. 
+Phonon-2.5 and Phonon-2.5 English run on the same engines as Phonon-2: MLX on Apple silicon, the CPU engine on Linux (x86-64 and 64-bit ARM) and x86-64 Windows, and the CUDA path on NVIDIA GPUs. They run at about the same speed as Phonon-2, and they will get a lot faster in the coming weeks. 
+With Phonon-2, the CPU engine transcribes a single stream at 143 times realtime on eight Zen 5 cores (16 vCPU), 52 times on Google Axion, and 40 times on the CPU of an M5 MacBook Air; through MLX, an M5 MacBook Air reaches 174 times realtime. 
+fermion speech bench measures the machine in front of you: 
+
+shell Copy 
+
+fermion speech bench --audio recording.wav 
+A CPU image runs the same weights anywhere Docker does, Docker Desktop included; the same image runs on Arm (linux/arm64) and x86-64: 
+
+shell Copy 
+
+docker run --rm -v "$PWD":/audio -v phonon-cache:[REDACTED_SECRET:unix_home_path]/.cache ghcr.io/fermionresearch/phonon-cpu:2.0.12 transcribe phonon-2.5 /audio/recording.wav 
+On NVIDIA GPUs, the CUDA image runs the same weights: 
+
+shell Copy 
+
+docker run --rm --gpus all -v "$PWD":/audio -v phonon-cache:[REDACTED_SECRET:unix_home_path]/.cache ghcr.io/fermionresearch/phonon-cuda:1.0.11 transcribe phonon-2.5 /audio/recording.wav 
+Every container serves the same endpoint as 
+fermion serve , so a client written against one works unmodified against the others. The Neutrino backend and sampler flags have no meaning for a speech model; if you set one, the server says so once at startup and ignores it. Previous Models and downloads Next Transcribe and dictate 
+
+On this page 
+Platform matrix 
+See what your machine selected 
+Pin or require a backend 
+Native thread settings 
+Speech platforms

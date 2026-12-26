@@ -1,0 +1,62 @@
+class Block(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.norm = nn.LayerNorm(D)
+        self.qkv = nn.Linear(D,3*D,bias=False)
+        self.proj = nn.Linear(D,D,bias=False)
+        self.ff = nn.Sequential(nn.LayerNorm(D), nn.Linear(D,2*D,bias=False),
+                                nn.GELU(), nn.Linear(2*D,D,bias=False))
+
+    def forward(self,x,mask):
+        b,t,d = x.shape
+        q,k,v = self.qkv(self.norm(x)).view(b,t,3,HEADS,d//HEADS).permute(2,0,3,1,4)
+        score = (q @ k.transpose(-2,-1)) * (d//HEADS)**-.5
+        weights = score.masked_fill(mask[:t,:t], -torch.inf).softmax(-1)
+        x = x + self.proj((weights @ v).transpose(1,2).reshape(b,t,d))
+        return x + self.ff(x)
+
+
+class Model(nn.Module):
+    def __init__(self, arm, surprise):
+        super().__init__()
+        self.arm, self.surprise = arm, surprise
+        size = 128 if arm in ARMS[3:] else V
+        self.emb = nn.Embedding(size,D)
+        self.pos = nn.Parameter(torch.randn(T,D)*.2)
+        self.blocks = nn.ModuleList(Block() for _ in range(4))
+        self.head = nn.Sequential(nn.LayerNorm(D),nn.Linear(D,size,bias=False))
+        if arm in ARMS[3:]:
+            self.local_emb = nn.Embedding(V,D//2)
+            self.local_out = nn.Linear(D//2,V,bias=False)
+        self.register_buffer('mask',torch.ones(T,T,dtype=torch.bool).triu(1))
+        self.register_buffer('read',torch.arange(T)//3*2+torch.arange(T)%3)
+
+    def forward(self,x):
+        h = self.blocks[0](self.emb(x)+self.pos,self.mask)
+        compressed = self.arm == ARMS[2]
+        if compressed:
+            a,b,c = h.view(len(x),-1,3,D).unbind(2)
+            ai, bi = x[:,::3], x[:,1::3]
+            # Cut after the more surprising of the triple's first two tokens.
+            prev = F.pad(x[:,2::3][:,:-1],(1,0),value=BOS)
+            sa = self.surprise[prev,ai]
+            sa = torch.where(ai==BOS, torch.zeros_like(sa), sa)
+            sb = self.surprise[ai,bi]
+            left = sb > sa
+            first = torch.where(left[...,None], (a+b)*.5, a)
+            second = torch.where(left[...,None], c, (b+c)*.5)
+            pooled = torch.stack([first,second],2).flatten(1,2)
+            z = F.layer_norm(pooled,(D,))
+            # Fixed scalar product VQ, nearest cells, identity straight-through Jacobian.
+            with torch.no_grad():
+                q = torch.where(z>=0,.8,-.8)
+            u = q + (z-z.detach())
+        else:
+            u = h
+        for block in self.blocks[1:3]:
+            u = block(u,self.mask)
+        if compressed:
+            u = h + F.pad(u,(0,0,1,0)).index_select(1,self.read)
+        return self.head(self.blocks[3](u,self.mask))
+
+

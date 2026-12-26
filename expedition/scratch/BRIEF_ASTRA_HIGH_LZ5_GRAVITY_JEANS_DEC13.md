@@ -1,0 +1,35 @@
+# Autonomous Engineering Brief: Multi-Fluid Jeans Schur-Complement Inertia & Symplectic Virial Certificates (`Foundation-0/gravity`)
+
+You are working in `/tmp/work_lz5_gravity`, a fresh shallow clone of `Foundation-0/gravity`.
+**CRITICAL RULES:**
+- Keep ALL root files untouched! Put ALL new files exclusively under `studies/symplectic-virial-jeans-schur-certs/`.
+- Do NOT touch root `lakefile.toml`, `lean-toolchain`, `formal/`, or `research/`. Your study must be 100% self-contained with its own `studies/symplectic-virial-jeans-schur-certs/lean/lean-toolchain` (`leanprover/lean4:v4.36.0`) and `lean/lakefile.toml`.
+- Environment: `CUDA_VISIBLE_DEVICES=""` `PYTHONDONTWRITEBYTECODE=1`. Acquire `flock /tmp/aletheia_lean_build.lock` around `lake build` and `$HOME/.local/bin/leanchecker --fresh` so Lean builds never collide on host RAM!
+- Zero internal IDs (`EXP-*`, `LPI-*`, `SUBQ-*`, `LZ-*`, `SOP-*`, `Track S*`, `CS-*`), zero `[REDACTED_SECRET:unix_home_path]` paths, zero model/AI/CLI names anywhere in code, docs, commits, or PR body. Write `STUDY.md` and PR text in crisp, direct technical prose (no filler, no buzzwords).
+
+## Scientific Scope (Exact 4-Language Formal & Computational Certificate)
+Build `studies/symplectic-virial-jeans-schur-certs/` proving and certifying three exact gravitational-dynamics operator laws over exact integers/rationals (zero floats in verification):
+1. **Multi-Fluid Coupled Jeans Instability — Exact Rank-1 Schur-Complement Determinant & Single-Unstable-Mode Inertia Law:**
+   - Consider an $m$-fluid self-gravitating medium ($m \in \{2, 3, 4\}$) with densities $\rho_i > 0$, sound speeds $c_i > 0$, gravitational coupling $G > 0$, and wavenumber $k > 0$.
+   - The symmetrized linearized acoustic-gravitational operator is $S(k) = D(k) - u u^\top$, where $D(k) = \operatorname{diag}(d_1,\dots,d_m)$ with $d_i = k^2 c_i^2 > 0$ and $u_i = \sqrt{4\pi G \rho_i}$ (with exact rational squares $a_i = u_i^2 = 4\pi G \rho_i$ so every determinant, minor, Schur complement, and quadratic form lives purely in $\mathbb{Q}$ / $\mathbb{Z}$!).
+   - Prove universally in pure-`Init` Lean 4 (ZERO Mathlib, ZERO `sorry`/`axiom`/`native_decide`, ZERO tautological hardcoded single-number theorems — universal algebraic proofs over quantified `Int` parameters!):
+     (a) **Exact Multi-Fluid Determinant Law (2-fluid, 3-fluid, and 4-fluid universal algebraic identities):**
+         $$\det(D - u u^\top) = \left(\prod_{i=1}^m d_i\right)\left(1 - \sum_{i=1}^m \frac{a_i}{d_i}\right)$$
+         cleared of denominators over `Int`, giving the exact additive effective Jeans wavenumber threshold $k_{J,\text{eff}}^2 = \sum_{i=1}^m \frac{a_i}{c_i^2} = \sum_{i=1}^m k_{J,i}^2$ (so adding any extra gravitating fluid with $\rho_i > 0$ STRICTLY lowers the stability margin and strictly increases $k_{J,\text{eff}}^2$!).
+     (b) **Exact Single-Unstable-Mode Law (Universal Sylvester-Inertia / Schur-Complement Certificate):**
+         For any $d_1, \dots, d_m > 0$ and $a_1, \dots, a_m \ge 0$, using the exact $LDL^\top$ / border-Schur factorization of $S(k) = D - u u^\top$ (and universal quadratic-form positivity on the $(m-1)$-dimensional hyperplane $u^\top x = 0$: $x^\top S(k) x = \sum_i d_i x_i^2 - (u^\top x)^2 = \sum_i d_i x_i^2 > 0$ for all nonzero $x \perp u$!):
+         - Prove universally that $S(k)$ is strictly positive definite on the codimension-1 subspace $u^\top x = 0$, hence can have **AT MOST ONE** non-positive eigenvalue regardless of the number of fluids $m$!
+         - Prove the exact sign characterization: $S(k) \succ 0 \iff 1 - \sum_{i=1}^m \frac{a_i}{d_i} > 0$, marginal criticality $\iff \sum_{i=1}^m \frac{a_i}{d_i} = 1$, and exact single unstable collapse mode $\iff \sum_{i=1}^m \frac{a_i}{d_i} > 1$ (explicit witness vector $v = D^{-1} u$ satisfies $v^\top S(k) v = (\sum a_i/d_i)(1 - \sum a_i/d_i) < 0$!).
+2. **Exact Symplectic Preservation & Discrete Virial / Machian Zero-Energy Identity:**
+   - Prove universally over `Int` (cleared denominators) that the 1-step Störmer–Verlet / leapfrog map $M_{\text{SV}}(h, \omega^2)$ and implicit-midpoint Cayley map $M_{\text{Cay}}(h, \omega^2)$ satisfy exact canonical symplectic invariance $M^\top J M = J$ and $\det M = 1$ (preserving phase-space area & modified shadow Hamiltonian identically!), whereas explicit Euler satisfies $\det M_{\text{Euler}} = 1 + h^2 \omega^2 > 1$ for all $h \ne 0, \omega \ne 0$ (strict phase-space expansion).
+   - Prove universally the exact virial / Machian zero-energy Lagrange–Jacobi identity $\ddot I = 2(2T + U) = 2(T + E)$: at Machian zero energy ($E = T + U = 0$) with $T > 0$, $\ddot I = 2T > 0$ strictly (preventing static collapse without energy dissipation), and exact stationary virial equilibrium $\ddot I = 0 \iff 2T + U = 0 \iff E = -T$.
+3. **Floating-Point Near-Critical Jeans Sign-Flip Trap (`binary64` Control):**
+   - Construct an exact integer multi-fluid Jeans instance where $k^2 = k_{J,\text{eff}}^2$ perturbed by $2^{-54}$ (or near-balanced multi-fluid denominators where `binary64` rounds $1 - \sum a_i/d_i$ to `0.0` or flips sign!), contrasting exact integer/rational Schur-complement arithmetic against `binary64`.
+
+## Deliverables (Under `studies/symplectic-virial-jeans-schur-certs/`)
+1. `lean/lean-toolchain` (`leanprover/lean4:v4.36.0`), `lean/lakefile.toml`, `lean/SymplecticJeansCert.lean`: pure-`Init` (`prelude` + targeted `Init.*` only), **>=60 universal theorems**, `0 sorry`, `0 axiom`, `0 native_decide`, `#print axioms` = `[]` for every theorem, `lake build` + `$HOME/.local/bin/leanchecker --fresh` `RC=0` with peak RSS `< 250 MiB`.
+2. `python/verify_symplectic_jeans.py`: exact `int`/`fractions.Fraction` verifier, `0` bare `assert`s, `R4` parity across `python3 -I -B`, `python3 -I -O -B`, `python3 -I -B -W error`, emits deterministic `certificate.json`, runs a rich mutation suite (`>=80` mutants across all checks, `100%` rejected, `0` false accepts).
+3. `src/symplectic_jeans_cert.c`: strict `-std=c11 -Wall -Wextra -Werror`, exact integer arithmetic (`__int128`/multi-word overflow-checked), byte-identical `certificate.json` parity with Python, compiles and passes both `-O3` and `-fsanitize=address,undefined`, includes clean throughput benchmark (valid checks/s).
+4. `certificate.json`, `check.sh` (runs Lean, 3x Python, C11 `-O3` + ASan/UBSan, byte-parity, mutants, returns `0`), `STUDY.md`, `.gitignore`.
+5. Run `$HOME/.local/bin/aletheia audit-check --safety-scan --include-host-hygiene --lean-audit studies/symplectic-virial-jeans-schur-certs` and verify `PASS` (`0` findings).
+6. Create branch `feat/symplectic-virial-jeans-schur-certs` from `origin/main`, commit cleanly (no `.lake`, no binaries, no `__pycache__`), push to `Foundation-0/gravity`, open a PR (`gh pr create`), check `gh pr checks`, write a `<=24L` receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_ASTRA_LZ5_GRAVITY_JEANS_DEC13.md` (PR URL, commit SHA, Lean theorem count + RSS, Python/C11/mutant stats, `certificate.json` SHA-256, audit status), and remove `/tmp/work_lz5_gravity` after remote verification.

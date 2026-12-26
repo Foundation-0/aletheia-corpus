@@ -1,0 +1,5 @@
+# Fast Check: Inspect solved-conjectures PR #2580 + Local #print axioms on FastJL
+
+1. Run `gh pr view 2580 --repo 1337isnot1337/solved-conjectures --json number,title,state,author,updatedAt,body,files` and `gh pr diff 2580 --repo 1337isnot1337/solved-conjectures | head -n 80` to see what PR `#2580` actually changes in `results/fast-johnson-lindenstrauss/README.md` and `audit.md` (does it touch Lean or math, or is it just an audit/prose note? Does it conflict with our Lean formalization?).
+2. In `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/portals/solved_conjectured_1337/repo/lean` (NOTE: we are an external contributor on local Linux — run `PATH="$HOME/.elan/bin:$PATH" lake env lean` LOCALLY, do NOT attempt SSH to any remote homelab!), run `#print axioms` on `FastJohnsonLindenstrauss.five_step_grid_le_993` and `FastJohnsonLindenstrauss.five_step_rat_wall` (via a temp file in `/tmp/check_fastjl_axioms.lean` — delete `/tmp/check_fastjl_axioms.lean` afterward, leave `repo/` 100% clean!).
+3. Write a `<=15L` receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/portals/solved_conjectured_1337/RECEIPT_PR2580_AND_AXIOMS.md`.

@@ -1,0 +1,19 @@
+# Atomic hydrogen verification · 2026-12-11
+- [Public repository](https://github.com/aska-physical/atomic-hydrogen-runge-lenz-so4-certs) under Apache-2.0.
+- Remote `main` and anonymous clone HEAD both equal `f1cd242627acd10354019991ecf44209534815ec`.
+- Fresh public clone `OMP_NUM_THREADS=1 make check` PASS in 12.28 s with peak child RSS 146,016 KiB. Cleaned and removed the clone.
+- Regeneration and SHA-256 PASS for 6 JSONL files containing 19,417 records.
+- Python `-I -B`, `-I -O -B` and `-I -B -W error` PASS with byte-identical output.
+- Python output SHA-256 `31ffbc298b31cedcf1e2c6732371373a3a7d136597a57e75b60e88546683ed5d`.
+- Kepler checks covered 13,500 states and 52 polynomial zeros. The perturbation breaks LRL conservation on 13,152 nonradial states.
+- Quantum operators gave 27 identities and 3 broken components. Pauli checks covered 1,080 brackets, 6 equal-spin and 30 unequal-spin pairs.
+- Clebsch–Gordan checks covered 21 multiplets and 91 basis vectors. Shell capacities were 2, 8, 18, 32, 50 and 72.
+- Radial checks covered 21 slopes and 2 exact split levels. Oscillator checks covered 56 states and 9,072 bracket actions.
+- Spectra covered 2,016 lines, 41,664 Ritz triples and 3,888 dipole elements including 858 same-ℓ zeros.
+- All 7 binary32 witnesses matched native bits. The naive gap vanished at n = 22,500,000.
+- Strict C11, ASan and UBSan PASS. Scalar, AVX2 and AVX-512F differed by 0 bits on 3,954,096 LRL states and 1,162,088 Ritz triples.
+- The suites rejected 168 Python and 2,144 native mutations.
+- Kernel medians used 7 samples of 32,768 warm batches of 256 rows each on the clone.
+- LRL scalar 9.713 ns/row, AVX2 1.417 (6.854×), AVX-512F 1.173 (8.280×).
+- Ritz scalar 2.631 ns/row, AVX2 0.579 (4.542×), AVX-512F 0.402 (6.549×).
+- `aletheia audit-check` PASS, including a second run with all 3 modes and host hygiene. Zero bare assertions, caches, warnings, leaks or safety findings. WEIGHTS=0.

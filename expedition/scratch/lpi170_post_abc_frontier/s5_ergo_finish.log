@@ -1,0 +1,140 @@
+│ scratch/lpi170_post_abc_frontier/prellberg_independent_check.py
+│ @@ -1,69 +1,108 @@
+│ -import ast, re, os, sys, json, hashlib
+│ +import ast, re, sys, json, hashlib, subprocess
+│  from fractions import Fraction as Q
+│  from decimal import Decimal, localcontext
+│  from pathlib import Path
+│
+│ -base=Path('/tmp/prellberg_replay/prime-tail')
+│ +base = Path('/tmp/prellberg_replay/prime-tail')
+│ +
+│ +
+│ +def read_text(path):
+│ +    with open(path, 'r', encoding='utf-8') as fh:
+│ +        return fh.read()
+│ +
+│ +
+│ +def require(condition, message):
+│ +    if not condition:
+│ +        raise RuntimeError(message)
+│ +
+│ +
+│  # 1. AST zero-float audit
+│ -for fn in ['verify.py','patch.py']:
+│ -    src=(base/fn).read_text(); tree=ast.parse(src)
+│ -    floats=[n.lineno for n in ast.walk(tree) if isinstance(n,ast.Constant) and isinstance(n.value,float)]
+│ -    floatcalls=[n.lineno for n in ast.walk(tree) if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id=='float']
+│ -    divs=[n.lineno for n in ast.walk(tree) if isinstance(n,ast.BinOp) and isinstance(n.op,ast.Div)]
+│ -    mathimp=[n.lineno for n in ast.walk(tree) if isinstance(n,(ast.Import,ast.ImportFrom)) and any(a.name=='math' or a.name.startswith('math.') for a in n.names)]
+│ -    print(f'AST {fn}: float_literals={floats} float_calls={floatcalls} div_lines={divs} math_imports={mathimp}')
+│ +for fn in ['verify.py', 'patch.py']:
+│ +    src = read_text(base / fn)
+│ +    tree = ast.parse(src)
+│ +    floats = [n.lineno for n in ast.walk(tree)
+│ +              if isinstance(n, ast.Constant) and isinstance(n.value, float)]
+│ +    floatcalls = [n.lineno for n in ast.walk(tree)
+│ +                  if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+│ +                  and n.func.id == 'float']
+│ +    divs = [n.lineno for n in ast.walk(tree)
+│ +            if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Div)]
+│ +    mathimp = [n.lineno for n in ast.walk(tree)
+│ +               if isinstance(n, (ast.Import, ast.ImportFrom))
+│ +               and any(a.name == 'math' or a.name.startswith('math.')
+│ +                       for a in n.names)]
+│ +    print(f'AST {fn}: float_literals={floats} float_calls={floatcalls} '
+│ +          f'div_lines={divs} math_imports={mathimp}')
+│
+│  # 2. independent exact-rational certificate recomputation from archived log + checked-in changed.dat
+│ -log=(base/'fortyeight.log').read_text()
+│ -line=Q(re.search(r'^line_ub (\d+/\d+)$',log,re.M)[1])
+│ -tail=Q(re.search(r'remaining 0 K0_accepted_ub 0/1 K1_accepted_ub (\d+/\d+)',log)[1])
+│ -old_a=Q(17279991828882727034256,17280000000000000000000)
+│ -old_b=Q(4423679998341573347235636,4423680000000000000000000)
+│ -s=Q('1.00000073888263036')
+│ -data=list(map(int,(base/'changed.dat').read_text().split()))
+│ -assert data[:7]==[96,17,1,4,1,100000,1000000] and len(data)==7+2*96**2+97**2
+│ -mass=sum(data[7:7+2*96**2])
+│ -assert mass==1445362690, mass
+│ -assert max(old_a,tail)<old_b<1
+│ -assert s*line<2
+│ -def atan(q,count):
+│ -    return sum(Q((-1)**j,(2*j+1)*q**(2*j+1)) for j in range(count))
+│ -pi_lo=16*atan(5,18)-4*atan(239,7)
+│ -assert s*s*old_b*3 < Q(303964,10**6)*pi_lo**2
+│ -bound=s*Q(mass,921600000)
+│ -assert bound>Q('1.568320049862615')
+│ +log = read_text(base / 'fortyeight.log')
+│ +line = Q(re.search(r'^line_ub (\d+/\d+)$', log, re.M)[1])
+│ +tail = Q(re.search(r'remaining 0 K0_accepted_ub 0/1 K1_accepted_ub (\d+/\d+)', log)[1])
+│ +old_a = Q(17279991828882727034256, 17280000000000000000000)
+│ +old_b = Q(4423679998341573347235636, 4423680000000000000000000)
+│ +s = Q('1.00000073888263036')
+│ +data = list(map(int, read_text(base / 'changed.dat').split()))
+│ +require(data[:7] == [96, 17, 1, 4, 1, 100000, 1000000]
+│ +        and len(data) == 7 + 2 * 96**2 + 97**2, 'changed.dat header/length')
+│ +mass = sum(data[7:7 + 2 * 96**2])
+│ +require(mass == 1445362690, f'mass numerator {mass}')
+│ +require(max(old_a, tail) < old_b < 1, 'inherited angular bounds')
+│ +require(s * line < 2, 'line-load rescaling')
+│ +
+│ … omitted 83 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/lpi170_post_abc_frontier/tsp_c21c_ast_audit.py
+│ @@ -1,9 +1,47 @@
+│ -import ast, re
+│ -src=open('/tmp/tsp_c21c_audit/verify_c21c.py').read()
+│ -t=ast.parse(src)
+│ -print('float_literals=',[n.lineno for n in ast.walk(t) if isinstance(n,ast.Constant) and isinstance(n.value,float)])
+│ -print('float_calls=',[n.lineno for n in ast.walk(t) if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id=='float'])
+│ -print('true_div=',[n.lineno for n in ast.walk(t) if isinstance(n,ast.BinOp) and isinstance(n.op,ast.Div)])
+│ -print('math_imports=',[(type(n).__name__,[a.name for a in n.names],n.lineno) for n in ast.walk(t) if isinstance(n,(ast.Import,ast.ImportFrom)) and any(a.name=='math' or a.name.startswith('math.') for a in n.names)])
+│ -print('native_div_tokens=',len(re.findall(r'(?<!/)/(?!/)',src)))
+│ -print('sorry/axiom/native_decide=',re.findall(r'\b(?:sorry|axiom|native_decide|admit)\b',src))+import ast
+│ +import io
+│ +import re
+│ +import tokenize
+│ +
+│ +path = '/tmp/tsp_c21c_audit/verify_c21c.py'
+│ +with open(path, 'r', encoding='utf-8') as fh:
+│ +    src = fh.read()
+│ +t = ast.parse(src)
+│ +float_literals = [n.lineno for n in ast.walk(t)
+│ +                  if isinstance(n, ast.Constant) and isinstance(n.value, float)]
+│ +float_calls = [n.lineno for n in ast.walk(t)
+│ +               if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+│ +               and n.func.id == 'float']
+│ +true_div = [n.lineno for n in ast.walk(t)
+│ +            if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Div)]
+│ +math_imports = []
+│ +math_names = []
+│ +for n in ast.walk(t):
+│ +    if isinstance(n, ast.Import):
+│ +        for a in n.names:
+│ +            if a.name == 'math' or a.name.startswith('math.'):
+│ +                math_imports.append((n.lineno, a.name))
+│ +    elif isinstance(n, ast.ImportFrom):
+│ +        if n.module == 'math' or (n.module or '').startswith('math.'):
+│ +            math_imports.append((n.lineno, n.module))
+│ +            math_names.extend(a.name for a in n.names)
+│ +slash_ops = [tok.start[0] for tok in tokenize.generate_tokens(
+│ +    io.StringIO(src).readline)
+│ +    if tok.type == tokenize.OP and tok.string in ('/', '/=')]
+│ +bare_asserts = [n.lineno for n in ast.walk(t) if isinstance(n, ast.Assert)]
+│ +forbidden = re.findall(r'\b(?:sorry|axiom|native_decide|admit)\b', src)
+│ +print('float_literals=', float_literals)
+│ +print('float_calls=', float_calls)
+│ +print('true_div_AST=', true_div)
+│ +print('math_imports=', math_imports)
+│ +print('math_imported_names=', math_names)
+│ +print('true_division_tokens=', slash_ops)
+│ +print('bare_assert_lines=', bare_asserts)
+│ +print('sorry/axiom/native_decide/admit=', forbidden)
+│ +exact_math_only = set(math_names) <= {'factorial', 'isqrt'}
+│ +print('math_import_exact_integer_functions_only=', exact_math_only)
+│ +if float_literals or float_calls or true_div or slash_ops or forbidden \
+│ +        or not exact_math_only:
+│ +    raise SystemExit('AST AUDIT FAILED')
+│ +print('AST AUDIT PASSED: no floats, no true division, no forbidden proof tokens; '
+│ +      'upstream bare asserts are sanity guards only (final checks are explicit).')
+
+session_id: local-7fcfc9ac9c7d6cede9c2a1edc289bce92cd41458957e48eec779730bdf7104a3

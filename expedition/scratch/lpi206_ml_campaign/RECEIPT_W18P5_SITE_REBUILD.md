@@ -1,0 +1,16 @@
+# W18-P5B receipt: Moissanite-Labs/interp site rebuild
+- PR: https://github.com/Moissanite-Labs/interp/pull/37 (branch `site/value-brake-headline-paper`, base main 6460996)
+- Commit: 0c93ba5c65151219b65ddcc93adc09c09cfb6c04 (author/committer Ahraz Arifuddin)
+- AlphaXiv linked: https://www.alphaxiv.org/abs/2612.value-brake-bit-allocation-qwen25 (HTTP 200; landing, papers index, reader)
+- Structure: docs/index.html headline -> paper/value-brake-bit-allocation/; docs/paper/ = index of both papers; old reader -> paper/sleep-consolidation-resolvent/; legacy paper/sleep-consolidation-resolvent.pdf kept
+- Sources: papers/value-brake-bit-allocation/{paper.md,paper.tex,references.bib,generate_figures.py,figures/}; reader built by scripts/build_value_brake_reader.py (--check OK)
+- test_repo_hygiene.py: PASS, 0 failures (205 files); run_checks.py --test-hygiene PASS
+- Link check: 420 internal href/src (with #fragments) across 4 pages, 0 broken
+- PDF SHA-256 match: 32e0290759097b13ca5b1ce5c7e1c47dd12b2af660dfd4e7e1e015838d953cad, 750,693 B, 17 pages
+- Chromium 1440x900 + 390x844, 4 pages: 0 horizontal overflow, 0 broken images/SVGs (4/4 figs), 0 HTTP 4xx, 0 console errors
+- KaTeX: new reader 258 nodes, 0 katex-error, 0 raw TeX; old reader's only "$" is the literal "$0 GPU" in its text
+- Fixed during audit: KaTeX MathML escaping table scroll (mobile 636px), long hash in refs (428px)
+- Leak scan: 0 internal IDs, 0 /home/, 0 WEIGHTS, 0 bare asserts in changed files
+- Previews: lpi206_ml_campaign/site_previews/{home,papers,value-brake,sleep}_{desktop,mobile}.png
+- Detail shots: value-brake_{desktop,mobile}_{theorem,table,figure,refs}.png, home_{desktop,mobile}_paper-band.png
+- Flagged, left as is: old reader "LaTeX source" link 404s (pre-existing); no ledger row for new paper

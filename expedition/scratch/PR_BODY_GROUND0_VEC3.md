@@ -1,0 +1,27 @@
+Floating-point LP duals, heuristic tensor factorisations, and ad-hoc integer scans share one quiet failure mode: a rounding residual or an unchecked bit flip turns an apparent proof into an unchecked claim. This pull request adds an exact, zero-float certificate atlas across three mathematical pillars under `theorems/frontier-math-certificates/` and a companion Pure-`Init` Lean `4.36.0` package under `packages/frontier-math-certificates-lean/` (`130` public theorems, zero `Classical.choice`, zero `sorryAx`, `5/5` `leanchecker --fresh` replays), wired into `.github/workflows/verify-lean.yml` and `SHA256SUMS`.
+
+## What Is Added
+
+### 1. Exact Rational Delsarte–Gegenbauer Kissing-Number Atlas ($d \in \{3..16, 24\}$)
+- Zero-float rational certificates (`certificates/kissing_atlas_d3_16_24.json`) hitting the sharp classical optima $d = 8 \implies \tau_8 \le 240$ ($E_8$) and $d = 24 \implies \tau_{24} \le 196{,}560$ (Leech lattice), and matching the Odlyzko–Sloane (1979) Delsarte LP upper bounds across $d = 3..16$ (`13, 25, 46, 82, 140, 380, 595, 915, 1416, 2233, 3492, 5431, 8313`).
+- Verified simultaneously on two independent non-positivity bases over $[-1, 1/2]$: exact rational Sturm chains (Python `fractions.Fraction`) and exact factored-SOS polynomial identities $-f_d(t) = C F(t) + R(t)$ (`R \equiv 0` for all `14` dimensions $d \in \{4..16, 24\}$, diagonally-dominant rational residual for $d = 3$), checked identically in self-contained C11 arbitrary-precision arithmetic (`src/kissing_exact_check.c`), Python, and Pure-`Init` Lean `4.36.0` (`KissingDelsarteCert.lean`, `65` public theorems).
+- Scope: numerical LP bounds are classical (`N0`: Delsarte–Goethals–Seidel 1977; Odlyzko–Sloane 1979; Levenshtein 1979) and modern SDP bounds tighten dimensions outside $d \in \{8, 24\}$; Schoenberg spherical positivity is classical harmonic analysis outside the Pure-`Init` kernel.
+
+### 2. Bilinear Matrix-Multiplication Atlas & Exact Rational Farkas Subtree Pruner
+- **Bilinear schemes (`9,513` total 6-index Brent tensor entries):** Bitwise `uint64_t` C11 flip-graph engine (`src/flip_graph_f2.c`, `~2.26M` flips/sec) discovering from scratch over $\mathbb{F}_2$ an explicit rank-`47` $\langle 4,4,4\rangle$ scheme (`36.379s`, starting from Strassen's `49`-term scheme), together with $\langle 2,4,4\rangle \le 26$, $\langle 3,3,4\rangle \le 29$, and $\langle 3,4,4\rangle \le 39$ over $\mathbb{F}_2$ and integer witnesses for Strassen $\langle 2,2,2\rangle = 7$ and Laderman $\langle 3,3,3\rangle \le 23$. All `9,513` tensor entries are independently checked in C11, Python, and Pure-`Init` Lean `4.36.0` (`BilinearMatMulCert.lean`, `24` public theorems, via proved carry-free radix-64 evaluation for `terms.length < 64`).
+- **Farkas subtree pruner:** Exact integer-cleared Farkas dual certificates (`certificates/farkas_bnb_receipt.json`) across `12` packing B&B instances (`8` root-LP-feasible / 0–1-infeasible + `4` root-LP-infeasible), cutting explored nodes from `22,014` to `92` (`239.3x` reduction) across `28` certificates (`depths 0..3`), verified at `~10.8–11.3M` certificates/sec in C11 `__int128` (`src/farkas_cert_check.c`) with `0/1,000` false prunes and `0/1,000` forged duals accepted on a `1,000`-feasible-LP matched null, plus universal soundness proofs in `FarkasPrunerCert.lean` (`20` public theorems).
+
+### 3. Erdős–Straus Universal Mod-840 Reduction & Exhaustive $10^8$ Prime Scan
+- Pure-`Init` Lean `4.36.0` proof (`ErdosStrausReductionCert.lean`, `21` public theorems) establishing multiplicative closure and `12` explicit parametric identities that eliminate `834/840` (`99.286%`) of all residue classes modulo `840` for every $n \ge 2$, leaving only the six classical Mordell classes $\{1, 121, 169, 289, 361, 529\} \pmod{840}$, plus kernel-checked witnesses for the five hardest primes below $10^8$.
+- Overflow-proof `__uint128_t` C11 prime scanner (`src/erdos_straus_scan.c`) verifying all `5,761,455` primes (`179,468` open-residue primes) up to `100,000,000` in `~0.31s` with `0` failures and witness XOR digest `886c66e1936ee1b9` (explicitly scoped below the $10^{17}$ numerical record of Salez 2014).
+
+### 4. Wave-2 Dry-Run Scaling Manifest
+- Dry-run-validated `41`-shard, `4`-campaign specification (`theorems/frontier-math-certificates/wave2_scale_spec/`) at `$0` Wave-1 spend (`plan_sha256: 2032cd5ff53c22ec72475b551468ec340e0d2bfb5c5206f64e3fc9e355f02d95`).
+
+## Verification
+
+- **Pure-`Init` Lean `4.36.0` + `leanchecker --fresh`:** `130` public theorems (`0` private), `0` disallowed axioms (`10 []`, `45 [propext]`, `75 [propext, Quot.sound]`; zero `Classical.choice`, zero `sorryAx`), `5/5` modules replayed (`axioms_manifest.txt` SHA-256 `af9a4b607bc1cd881bb55e54877a2846e9e35f4da9494970f885c772bd357a1c`), added to `.github/workflows/verify-lean.yml`.
+- **C11 (`-std=c11 -O2 -Wall -Wextra -Werror`):** `4/4` verifiers compile cleanly with zero warnings and pass across all certificates.
+- **Python 3-mode isolated parity (`-I -B`, `-I -O -B`, `-I -B -W error`):** Byte-identical stdout across all three modes, zero bare `assert`s, zero floats, `14/14` adversarial mutations killed (`0` escapes).
+- **Ledger & checksums:** Clean export `scripts/verify_ground0.py` passes `10,518` checks with `0` findings (`3`-mode byte-identical) and `sha256sum -c SHA256SUMS` passes `590/590` files.
+- **Note:** Cleans up a pre-existing merge-conflict comment fragment on lines 58–62 of `packages/README.md` while registering `frontier-math-certificates-lean`.

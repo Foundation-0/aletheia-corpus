@@ -1,0 +1,825 @@
+diff --git a/studies/four-charge-equilibria/FlatQuartic.lean b/studies/four-charge-equilibria/FlatQuartic.lean
+new file mode 100644
+index 0000000..3745677
+--- /dev/null
++++ b/studies/four-charge-equilibria/FlatQuartic.lean
+@@ -0,0 +1,65 @@
++/- The quartic obstruction at every real unit singular direction of the
++   four-source flat cubic. See MAXWELL.md for the geometric reduction. -/
++open Lean.Grind Std
++
++namespace FourCharges
++
++variable {R : Type} [CommRing R]
++
++/-- In the node equations, the inverse squared radius is 5z² - 2Sz - 2.
++    The summand below contributes to eight times the quartic coefficient. -/
++def quartic8 (s z : R) : R :=
++  let d := 5 * z^2 - 2 * s * z - 2
++  35 * z^4 - 30 * d * z^2 + 3 * d^2
++
++def mean (f : R → R) : List (R × R) → R
++  | [] => 0
++  | (t, z) :: xs => t * f z + mean f xs
++
++def residual (s z : R) := 5 * z^2 - 5 - 3 * s * z
++
++private theorem expansion (s : R) (xs : List (R × R)) :
++    5 * mean (quartic8 s) xs + 8 * mean (fun z => (residual s z)^2) xs =
++      (132 * s^2 - 400) * mean (fun z => z^2) xs +
++      360 * s * mean id xs + 260 * mean (fun _ => 1) xs -
++      48 * s * mean (fun z => 5 * z^3) xs := by
++  induction xs with
++  | nil => simp only [mean]; grind only
++  | cons a xs ih =>
++    obtain ⟨t, z⟩ := a
++    simp only [mean, id_eq]
++    unfold quartic8 residual at *
++    grind only
++
++variable [LE R] [LT R] [LawfulOrderLT R] [IsLinearOrder R] [OrderedRing R]
++
++private theorem positiveAverage (s : R) (xs : List (R × R))
++    (hp : ∀ a ∈ xs, 0 ≤ a.1) :
++    0 ≤ mean (fun z => (residual s z)^2) xs := by
++  induction xs with
++  | nil => exact Std.le_refl _
++  | cons a xs ih =>
++    obtain ⟨t,z⟩ := a
++    have ht : 0 ≤ t := hp (t,z) (by simp)
++    have h := OrderedRing.mul_nonneg ht (OrderedRing.sq_nonneg (a := residual s z))
++    have hh := ih (fun a ha => hp a (by simp [ha]))
++    simp only [mean]
++    grind only
++
++/-- The weighted node equations force a strictly negative quartic. -/
++theorem flatNodeQuartic (s : R) (xs : List (R × R))
++    (hp : ∀ a ∈ xs, 0 ≤ a.1)
++    (h0 : mean (fun _ => 1) xs = 1)
++    (h1 : mean id xs = 0)
++    (h2 : mean (fun z => z^2) xs = 1)
++    (h3 : mean (fun z => 5 * z^3) xs = 3 * s) :
++    5 * mean (quartic8 s) xs ≤ -140 - 12 * s^2 ∧ mean (quartic8 s) xs < 0 := by
++  have eq := expansion s xs
++  rw [h0, h1, h2, h3] at eq
++  have h := positiveAverage s xs hp
++  have hs := OrderedRing.sq_nonneg (a := s)
++  grind only
++
++end FourCharges
++
++#print axioms FourCharges.flatNodeQuartic
+diff --git a/studies/four-charge-equilibria/MAXWELL.md b/studies/four-charge-equilibria/MAXWELL.md
+new file mode 100644
+index 0000000..8632074
+--- /dev/null
++++ b/studies/four-charge-equilibria/MAXWELL.md
+@@ -0,0 +1,261 @@
++# What a flat equilibrium can split into
++
++Consider four positive **fixed** sources in three-space,
++$V(x)=\sum_i q_i/|x-a_i|$. A flat point has $\nabla V=0$ and $D^2V=0$.
++The [earlier search](https://github.com/Foundation-0/point-charges/blob/da0aaa4f44780e27eef1ca44d80f4d743592095a/results/2026-11-15-four-charges-eleven.md)
++parametrised these configurations, computed local multiplicity 11 at the
++regular tetrahedron and asked what happens when the cubic is singular.
++
++**Results.** At any flat point the projectivised cubic has $k\le3$ singularities.
++All are real ordinary nodes, even when counted over the complex numbers.
++The local complex multiplicity of the field zero is $8+k$ and the local
++real degree of the **gradient** is $k$. All four values occur. In particular,
++under small perturbations at most eleven equilibria can originate at one
++flat point. The assertion about degree zero in the earlier heuristic needs
++the smooth-cubic hypothesis.
++
++In an open neighbourhood of the equal-charge regular tetrahedron, **eleven
++is a sharp global upper bound**. For nearby flat configurations there are
++exactly $3-k$ other equilibria, all simple of Morse index two. An explicit
++one-parameter perturbation below gives exactly eleven simple equilibria.
++The same argument gives exact counts along asymmetric paths. No global
++bound for arbitrary site and charge data follows.
++
++[Shiva Kintali](https://shivakintali.github.io/papers/Maxwell4.pdf) already
++proved the eleven-point lower bound by lowering the apex charge of a
++trigonal pyramid, with eight local zeros for a fixed height above the
++regular value and at least three others by degree. See also his
++[larger study](https://shivakintali.github.io/papers/Maxwell-Lower-Bounds.pdf).
++The new questions here concern the singular cubic, an upper bound and
++the exact count as the shape and the charges vary together.
++
++## Equilibrium and the determinant before imposing flatness
++
++For a tetrahedron with an interior test point $x$ let $\mu_i$ be its
++barycentric coordinates, $v_i=a_i-x$, $R_i=v_i\cdot v_i$, $G_{ij}=v_i\cdot v_j$
++and $L=\sum q_i R_i^{-3/2}$. Equilibrium is equivalent to
++$q_i=L\mu_i R_i^{3/2}$ by affine independence. Every equilibrium is interior.
++The normalised Hessian is $3M-I$, with $M=\sum_i\mu_i v_i v_i^T/R_i$ of trace one.
++By the minors formula for a Gram matrix,
++
++```math
++\det(H/L)=2-9\sum_{i<j}\frac{\mu_i\mu_j(R_iR_j-G_{ij}^2)}{R_iR_j}
+++27\frac{(6\mathcal V)^2\prod_i\mu_i}{\prod_i R_i}\sum_i\mu_i R_i ,
++```
++
++where $\mathcal V$ is tetrahedron volume. Indeed the triple product omitting
++$i$ has square $(6\mathcal V)^2\mu_i^2$. All Gram entries use squared distances,
++$2G_{ij}=R_i+R_j-r_{ij}^2$. After clearing $\prod R_i$ this is a polynomial
++test. Negative determinant gives index one, positive gives index two, and at
++zero the trace forces either one zero eigenvalue or the zero matrix.
++For planar sites the normal eigenvalue is $-L$, excluding flatness.
++
++## Coordinates and Taylor coefficients
++
++Translate a flat point to zero. Write $y_i=a_i/|a_i|^2$ and normalise
++$V(0)=1$, so $t_i=q_i/|a_i|>0$ sum to one. Rescale lengths (and charges
++together) to make $\sum t_i|y_i|^2=3$. Then
++
++```math
++\sum t_i y_i=0,\quad \sum t_i y_i y_i^T=I,\quad
++y_i\cdot y_j=\delta_{ij}/t_i-1 .
++```
++
++Indeed the first two equations are the gradient and Hessian conditions.
++The matrix with columns $\sqrt{t_i}(1,y_i)^T$ is orthogonal, proving the
++last equation and the converse. Given any positive $t$ of sum one, orthogonal
++completion gives this frame, uniquely up to an orthogonal map and locally
++analytically in $t$. Take $a_i=y_i/|y_i|^2$, $q_i=t_i/|y_i|$.
++These are the coordinates of [the earlier parametrisation](https://github.com/Foundation-0/point-charges/blob/da0aaa4f44780e27eef1ca44d80f4d743592095a/explore/four_eleven/flat_param.py)
++with $t_i=n_i^2$. They also give uniqueness of the flat shape with a marked
++flat point for any prescribed positive charge ratios. Invert
++$t^{3/2}/\sqrt{1-t}$ on $(0,1)$ for each scaled charge. The sum of inverses
++increases continuously from zero to four.
++
++Use $z_i=y_i\cdot x$, $d_i=1/t_i-1$, $S=\sum z_i$ and
++$\langle f\rangle=\sum_i t_i f_i$. The map to $z$ identifies three-space
++isometrically with $\langle z\rangle=0$ in the weighted metric. Write
++$R=\langle z^2\rangle$. Complexify bilinearly. Expanding
++$V=\sum t_i(1-2z_i+d_i R)^{-1/2}=1+C+F+O(|x|^5)$ gives
++
++```math
++2C=5\langle z^3\rangle-3RS,\qquad
++8F=35\langle z^4\rangle-30R\langle d z^2\rangle+3R^2\langle d^2\rangle .
++```
++
++## All singular directions are real, nodal and transverse to the quartic
++
++At a projective singularity the differential of $C$ vanishes on the
++weighted mean-zero space. The four components of its weighted gradient are
++equal. Taking their weighted mean fixes that constant, giving
++
++```math
++5z_i^2-2Sz_i=R(1+1/t_i).
++```
++
++If $R=0$, each $z_i$ is zero or $2S/5$, impossible by the mean condition
++and positivity. Normalise $R=1$ and write $b_i=5z_i-S$. Then
++$b_i^2=S^2+5(1+1/t_i)$ and $\langle b\rangle=-S$. If $S$ is nonreal, each
++$|\Im b_i|<|\Im S|$, a contradiction. Indeed adding a positive real number
++to $S^2$ strictly decreases $|S^2|-\Re(S^2)$ when this quantity is positive,
++until it reaches zero. Thus $S,z,b$ are real and no $b_i$ vanishes.
++
++The transverse plane is $T=\{1,z\}^\perp$ in the weighted metric.
++The Hessian of $C$ on it is $3\langle b\,h^2\rangle$ as a quadratic form.
++It has trace zero by harmonicity and the radial kernel. It cannot vanish
++identically. Otherwise multiplication by $b$ would take $T$ onto
++$\mathrm{span}(1,z)$, so $1/b\in T$. But then both
++$\langle 1/b\rangle$ and $\langle z/b\rangle$ would vanish, contrary to
++$5z=b+S$. Thus the transverse eigenvalues have opposite signs and the
++singularity is an ordinary node. The cubic is reduced since every singularity
++is isolated. There are at most three nodes. A line joining any two must be
++a component by restriction of a cubic to the line. A line component can
++contain at most two nodes, at its intersections with the residual conic.
++Four nodes would therefore force six line components.
++
++Substitute $d=5z^2-2Sz-2$ in the quartic. Using $C=0$ and
++$\langle(z^2-1-\langle z^3\rangle z)^2\rangle\ge0$ yields
++
++```math
++8F=-40\langle z^4\rangle+12(1+S^2)
++\le -28-\frac{12}{5}S^2<0 .
++```
++
++This strict sign controls both the splitting and the index.
++
++## Counting the local branches
++
++Near a unit representative $n$ of a node use $x=r(n+w)$ with $w\perp n$,
++allowing signed or complex $r$. Divide the gradient by $r^2$ and continue to
++$r=0$. Its two transverse equations have invertible derivative in $w$.
++After solving them, the remaining scalar equation has derivative $4F(n)<0$
++in $r$ at the node, since $D^2C(n)n=0$. Thus there is exactly one solution
++in this chart for every nearby flat parameter, real for real parameters.
++It lies on $r=0$ exactly when the node persists. A nonzero solution has
++index two. The transverse Hessian has opposite signs by continuity after
++division by $r$, and with
++$g(r)=n\cdot\nabla V(r(n+w(r)))/r^2$ the remaining Schur complement
++is $r^2g'(r)<0$. Indeed the transverse gradient vanishes on the solved
++curve, so differentiating the potential twice along it at a critical
++point computes that complement.
++
++This also proves isolation over the complex numbers. Any sequence of other
++zeros tending to the centre would have a limiting projective direction by
++compactness. The divided gradient forces that direction to be a node,
++contradicting uniqueness in its chart. The same compactness argument accounts
++for every nearby zero under flat perturbation.
++
++Smooth cubics occur densely in the flat family. To see this take the regular
++frame with $t_i=1/4$ and rows $y_i=(+++),(+--),(-+-),(--+)$ of signs
++representing $\pm1$. Here $C=15x_1x_2x_3$ and the three nodes are the axes.
++At each axis $n$ the remaining scalar equation at $r=0$ has differential
++$3\sum_i \dot t_i (y_i\cdot n)$ with respect to $t$. Indeed at that axis
++$z_i=\pm1$ and differentiating $\langle z\rangle=0$ gives
++$\sum\dot z_i=-4\sum\dot t_i z_i$. Substitution in $2C$ gives
++$\dot C=\sum\dot t_i z_i$, and the transverse correction drops out.
++These three differentials are independent on $\sum\dot t_i=0$. Hence
++locally the three node equations are analytic coordinates, so every
++$k=0,1,2,3$ occurs. Elsewhere, write $C$ in three coordinates by eliminating
++$z_4$ using the mean condition. Its discriminant is rational in $t$ and is
++not identically zero by this example.
++
++For a smooth projective cubic, its three quadratic partials have only
++the origin as common zero. They have local intersection multiplicity eight
++by Bézout (equivalently the complete intersection has Hilbert series
++$(1+s)^3$). Higher terms preserve that multiplicity by homotopy on a small
++complex sphere, since the quadratic gradient is bounded away from zero
++on the unit sphere. The real degree is zero since the leading gradient is
++even on the two-sphere. Now perturb a flat parameter with $k$ nodes within
++the flat family to a smooth cubic. The central zero contributes eight,
++and the charts give precisely $k$ other simple zeros, each of real degree
++$+1$. Conservation of local complex multiplicity and real degree gives
++$8+k$ and $k$. This is also the nodal case of the
++[superisolated singularity formula](https://www.persee.fr/doc/cras_0764-4442_1995_num_321_11_26433).
++The chart proof keeps track of the real signs.
++
++## From the local count to a neighbourhood theorem
++
++The regular tetrahedron with equal charges has no other equilibrium. Use
++unit edge length and barycentrics $\mu_i$. The squared distances are
++$A-\mu_i$, $A=(1+\sum\mu_i^2)/2$. The function $u(A-u)^{3/2}$ has one
++turning point on $(0,A)$, so equal charges allow at most two coordinate
++values. Suppose the larger occurs $m$ times and their ratio is $x^3>1$.
++Put $D=mx^3+4-m$. The small coordinate is $1/D$, the large one $x^3/D$.
++The small-coordinate distance is $x$ times the large-coordinate distance.
++Taking the difference of squares gives
++
++```math
++(x+1)(D^2+mx^6+4-m-2x^3 D)-2(x^2+x+1)D=0.
++```
++
++For $m=1,2,3$ respectively the left sides factor as
++
++```math
++\begin{aligned}
++&-2(x-1)(x^4+2x^3+3x^2+6x+3),\\
++&2(x-1)^2(x+1)(x^4+2x^3+x^2+2x+1),\\
++&2x^2(x-1)(3x^4+6x^3+3x^2+2x+1).
++\end{aligned}
++```
++
++None vanishes. For nearby data, convex-hull confinement and uniform dominance
++of each charge near its site give a common compact region avoiding the
++sites. Hence all equilibria tend to the centre as the data tend to regular.
++Use a small complex ball about the centre where the chosen square-root
++branches stay analytic. No zeros occur on its boundary for small
++perturbations. The complex zero set inside is compact and therefore finite
++by the maximum principle for analytic sets. Conservation of multiplicity
++then bounds the number of distinct real zeros. Thus eleven is a global bound
++for every sufficiently small perturbation. For flat perturbations the three
++charts give exactly $3-k$ others. In particular the proposed route via five
++other equilibria at a flat configuration cannot work in this neighbourhood.
++
++## A sign rule for three-scale splittings
++
++Write $Y_i$ for the four regular sign vectors above. Fix real three-vectors
++$c,b$ with every coordinate nonzero. For small $\epsilon>0$ take
++
++```math
++t_i=(1+\epsilon Y_i\cdot c)/4,\qquad
++q_i=\frac{t_i-\epsilon^5 (Y_i\cdot b)/4}{|y_i|}.
++```
++
++Here $y_i$ is any analytic flat frame continuing $Y_i$ at those $t_i$, and the
++sites are still $y_i/|y_i|^2$. The exact total number of equilibria is
++
++```math
++N=3+2\,\#\{j:c_j b_j>0\}+2\,\mathbf{1}_{b_1b_2b_3>0}.
++```
++
++All are simple. In particular every odd number from 3 through 11 occurs.
++Taking $c=(1,2,4)$ and $b=(1,1,1)$ gives eleven, with no equal edges.
++Indeed the squared distances are $r_i^2+r_j^2+2r_i^2r_j^2$ where
++$r_i^2=t_i/(1-t_i)$. Their first derivatives at zero are a common positive
++multiple of the six distinct values $\pm 2c_j$.
++
++The change in gradient is $-\epsilon^5(b+O(\epsilon)+O(|x|))$, using
++$\sum Y_i Y_i^T=4I$. The flat cubic values at the positive coordinate axes
++are $\epsilon c_j+O(\epsilon^2)$ by the node differentials above.
++The regular axial quartic is $-7/2$.
++
++* At $x=\epsilon^{5/2}u$ divide the gradient by $\epsilon^5$. Its limit is
++  $15(u_2u_3,u_1u_3,u_1u_2)-b$. There are two simple complex zeros,
++  real exactly when $b_1b_2b_3>0$, since $u_1^2=b_2b_3/(15 b_1)$
++  and the other coordinates then follow. The Jacobian determinant is
++  $2\cdot15^3 u_1u_2u_3\ne0$.
++* On each axis $n=e_j$ use the chart above with $r=\epsilon^2 s$ and $s$
++  near a nonzero constant. After division by $r^2$ the transverse solution
++  has $w=O(\epsilon)$. The remaining equation divided by $\epsilon$ limits
++  to $3c_j-b_j/s^2=0$, with two simple roots, real exactly for $c_j b_j>0$.
++* With $r=\epsilon s$ the same procedure gives $3c_j-14s=0$, one simple
++  real root per axis.
++
++The limits are analytic after rescaling (use $\sqrt\epsilon$ in the first).
++In the axial projections the regular cubic gradient error from $w$ is quadratic
++because its Hessian kills the axis. These facts justify division by
++$\epsilon$ after transverse elimination. The implicit function theorem gives
++$2+6+3=11$ distinct simple complex zeros, exhausting the local multiplicity.
++Conjugation and uniqueness preserve reality of the real branches. Counting
++them gives the formula, with $(N-3)/2$ of index one and $(N+3)/2$ of index
++two by degree three and zero trace. This is an existence result for all
++sufficiently small parameters, with no explicit radius claimed.
+diff --git a/studies/four-charge-equilibria/MUTUAL.md b/studies/four-charge-equilibria/MUTUAL.md
+new file mode 100644
+index 0000000..8370a25
+--- /dev/null
++++ b/studies/four-charge-equilibria/MUTUAL.md
+@@ -0,0 +1,171 @@
++# Four free charges have at most one equilibrium shape
++
++Let $q_1,\ldots,q_4$ be nonzero real numbers, with fixed labels. Take the energy
++$U=\sum_{i<j} q_i q_j/r_{ij}$ at distinct points $p_i$ in the plane or in space.
++We require **every** force to vanish. In particular this question differs from
++counting the zeros of a field made by four fixed sources.
++
++**Result.** Up to translations, orthogonal maps and positive scaling there is
++either one equilibrium or none. Every equilibrium spans a plane. The inertia
++(positive, negative, zero) of the full energy Hessian is $(2,2,4)$ in the
++plane and $(3,2,7)$ in space. Thus its only null directions are infinitesimal
++similarities. Both the convex and the one-interior-point cases occur.
++
++## An existence test
++
++Choose the common sign of the charges so their sum is positive. Reject zero
++sum and equal signs. There is exactly one $s>0$ for which
++
++```math
++t_i=\frac{2s q_i}{\sqrt{4+s^2 q_i^2}+s q_i},\qquad
++\sum_i t_i^2=1 .
++```
++
++Accept exactly when $\sum_i t_i=1$. Indeed $t\mapsto t/\sqrt{1-t}$ strictly
++increases from $-\infty$ to $+\infty$ on $t<1$, with the displayed inverse.
++Each $|t_i|$ increases from zero with $s$, and one tends to infinity.
++This is an algebraic test, with no approximate equality intended. One can
++equivalently impose $t_i^2=s^2q_i^2(1-t_i)$ and $t_i q_i>0$.
++
++Put $u_i=1-t_i$. For prescribed distances require, in addition, one common
++value of $r_{ij}^2 u_i u_j$ on all six edges. The three products of distances
++on opposite edges must therefore agree. Conversely, given positive distances
++with those three products equal, write $r_{ij}^{-2}=b_i b_j$ with $b_i>0$
++(recover $b_i=r_{jk}/(r_{ij}r_{ik})$). Take $u_i=3b_i/\sum b_j$,
++$t_i=1-u_i$. Check $\sum t_i^2=1$, no $t_i=0$, and proportionality of
++$q_i$ to $t_i/\sqrt{u_i}$ up to either common sign. With free magnitudes the
++sign test alone in place of proportionality suffices.
++
++## Derivation and realisation
++
++A tetrahedron fails at any vertex by independence of its three incident
++vectors. On a line order the points and divide the forces by their own charges.
++The skew matrix with upper entries $r_{ij}^{-2}$ would have a nonzero kernel.
++Its Pfaffian is
++$(r_{12}r_{34})^{-2}-(r_{13}r_{24})^{-2}+(r_{14}r_{23})^{-2}>0$.
++
++For a planar spanning configuration let $P$ have rows $p_i^T$ and $e$ be
++the all-ones vector. The Laplacian with weights $w_{ij}=q_iq_j/r_{ij}^3$
++kills $e$ and the coordinate columns of $P$. Its rank is one. If $a$ spans
++the affine dependence, then $w_{ij}=c a_i a_j$ for $i\ne j$. No entry vanishes,
++and multiplying around a triangle shows $c>0$. Hence the distances factor as
++above. Rescale lengths so the squared distance matrix is
++$D=\mathrm{diag}(1/u)(ee^T-I)\mathrm{diag}(1/u)$ with $\sum u_i=3$. Then
++
++```math
++D^{-1}=uu^T/3-\mathrm{diag}(u_i^2),\qquad
++\alpha=D^{-1}e=(u_i t_i)_i .
++```
++
++Since $Da$ is constant by expanding squared distances, $a$ is proportional to
++$\alpha$. Thus $\sum\alpha_i=0$, equivalent to $\sum t_i^2=\sum t_i=1$.
++The weights now give $q_i\propto t_i/\sqrt{u_i}$, whose entries sum to
++more than one before multiplication by the common factor, since each
++$t_i/\sqrt{1-t_i}>t_i$. This justifies the sign choice in the test.
++
++Conversely, for $e^T x=0$ put $y_i=x_i/u_i$. Then $u^T y=0$ and
++$x^TDx=(t^Ty)^2-\|y\|^2\le0$ with equality precisely for $x$ in the
++span of $\alpha$. Hence $-D/2$ restricted to $e^\perp$ is a positive
++semidefinite Gram form of rank two. Taking the images of $e_i-e_4$ in its
++Euclidean quotient gives the sites, with the stated distances and dependence.
++The resulting stress Laplacian is a negative multiple of $\alpha\alpha^T$,
++so all forces vanish. The Gram form also gives uniqueness. The signs of the
++affine dependence give the Radon partition. Three positive $t_i$ put the
++negative one inside their triangle. Two of each give the intersecting diagonals
++of a convex quadrilateral. One positive is impossible since $t_i<1$.
++Examples are $(1,1,1,-1) /2$ and $(5,3,-1,-1)/6$ respectively.
++
++## The four-dimensional shape Hessian
++
++Use the normalizations $r_{ij}^2=1/(u_i u_j)$ and $q_i=t_i/\sqrt{u_i}$.
++Changing length and charge scales multiplies the Hessian by a positive scalar.
++For planar velocities $v_i$ put
++$l_{ij}=(p_i-p_j)\cdot(v_i-v_j)/r_{ij}^2$, $V=\sum_i\alpha_i v_i$.
++Let $S$ be the diagonal bilinear form on the six edges with entries $t_i t_j$.
++Use $\mathbf 1$ for the constant edge vector. Direct differentiation gives
++
++```math
++H[v,v]=3 S(l,l)+\|V\|^2,\qquad S(l,\mathbf 1)=0 .
++```
++
++Indeed $w_{ij}=\alpha_i\alpha_j$ and the first variation vanishes.
++The map $v\mapsto l$ has kernel the rigid motions. Fix a spanning triangle
++by subtracting a translation and a rotation, then two independent directions
++fix the fourth velocity. Hence its image is the entire five-dimensional
++hyperplane displayed above. Dilation gives $\mathbf 1$, which is isotropic
++since $\sum t_i=\sum t_i^2=1$. Pass to
++$W=\mathbf 1^{\perp_S}/\langle\mathbf 1\rangle$. This removes one positive
++and one negative square from $S$ (pair the isotropic vector with a dual one).
++
++Set $E=\{e,t\}^\perp$ in Euclidean four-space, $h_i=\sum_{j\ne i}t_j l_{ij}$,
++and $A l=\mathrm{proj}_E h$. Adding a constant to $l$ adds a multiple of $u$
++to $h$, so $A$ is defined on $W$. We claim $\|V\|^2=2\|A l\|^2$.
++In fact $y=\dot D\alpha=2(h_i/u_i)_i$ also equals $c e-2PV$ for a scalar $c$
++by differentiating the distances while holding $\alpha$ fixed.
++Choose $b$ with $e^Tb=0$, $P^Tb=V$. Then $Db=y$ up to a constant vector.
++Since $e^TD^{-1}e=0$, we get
++$y^TD^{-1}y=b^TDb=-2\|V\|^2$. The explicit inverse gives instead
++$-4(\|h\|^2-(\sum h_i)^2/3)$. As $h\perp t$ and $u=e-t$ has squared length
++three and is perpendicular to $t$, this proves the claim.
++
++The $S$-dual of $l\mapsto z^T A l$ for $z\in E$ is the edge vector with
++entries $z_i/t_i+z_j/t_j$. It belongs to the hyperplane since $z\perp u$.
++Its $S$-square is $\sum_i(1/t_i-2)z_i^2$, using $e^Tz=0$. Consequently
++
++```math
++K=I_E+\tfrac23 A S^{-1} A^T
++=\tfrac13\,\mathrm{diag}((2-t_i)/t_i)\big|_E
++```
++
++as forms, with $S$ now on $W$. Write $R$ for the unrestricted diagonal
++matrix on the right before division by three. In the basis $e,t$ the
++restriction of $R^{-1}$ has matrix
++
++```math
++\begin{pmatrix} B & 2B-1 \\ 2B-1 & 4B-3\end{pmatrix},
++\qquad B=\sum_i\frac{t_i}{2-t_i},\qquad
++1-B=\frac12\sum_i\frac{t_i^2(1-t_i)}{2-t_i}>0 .
++```
++
++The determinant is $B-1<0$. The identity follows by subtracting
++$\sum t_i(1-t_i)/2=0$. Thus the $R$-orthogonal complement of $E$, spanned by
++$R^{-1}e,R^{-1}t$, takes one square of each sign. If $m$ entries of $t$ are
++negative, $K$ has $m-1$ negative squares and no kernel.
++
++Before removing the isotropic pair the edge form has $m(4-m)$ negative squares.
++Finally eliminate either diagonal block of
++$\left(\begin{smallmatrix}3S&\sqrt2 A^T\\ \sqrt2 A&-I_E\end{smallmatrix}\right)$.
++This gives the same inertia for $H|_W\oplus(-I_E)$ and $3S\oplus(-K)$.
++Thus the negative count of $H|_W$ is $m(4-m)-1-(m-1)=2$ for both $m=1,2$,
++with no zero. In space the normal velocities decouple and contribute
++$(\sum\alpha_i v_{i,\perp})^2$, one positive square and three zeros. This
++proves the full inertia statement.
++
++## Corollaries and scope
++
++For the planar problem with fixed labels, when the test passes there are
++exactly two classes if only translations, positive dilations and rotations
++are allowed. A reflection exchanges them. An orientation-reversing map
++cannot fix a labelled spanning triangle pointwise. In space the reflection
++can be implemented by a rotation of the plane about a line in it.
++
++The same argument works for $N=d+2$ charges spanning $\mathbb R^d$, $d\ge2$,
++with the $1/r$ potential. Keep the two moment equations on $t$, replace
++$\sum u_i=3$ and $\|u\|^2=3$ by $N-1$ in the distance calculation and projection,
++and take $E$ of dimension $N-2$. The factor three from differentiating the
++potential is unchanged. The complete framework still has only rigid motions
++in the kernel of the length differential. In a spanning simplex basis the
++differential preserves all inner products to first order, hence is
++skew-symmetric after translation, and the last velocity is determined.
++The rank is $dN-d(d+1)/2=\binom N2-1$. The same two-by-two determinant
++therefore gives shape index $m(N-m-1)$ with no further kernel.
++This extension concerns full affine span in that dimension.
++
++Dividing each equilibrium equation by $q_i$ gives the signed-mass equations
++with multiplier zero. [Yu and Zhu](https://journals.sns.it/index.php/annaliscienze/article/download/7364/2935)
++treat nonzero multipliers by normalisation to $\pm1$.
++[Piña and Lonngi](https://arxiv.org/abs/1212.3219) use related signed
++Dziobek equations. [Hu and Zhou](https://arxiv.org/abs/2609.12817)
++study effective interactions $m_i m_j-e_i e_j$ with positive masses.
++The factorisation here uses pure pair products and does not extend the
++test to their general mixed interaction.
+diff --git a/studies/four-charge-equilibria/README.md b/studies/four-charge-equilibria/README.md
+new file mode 100644
+index 0000000..21b242d
+--- /dev/null
++++ b/studies/four-charge-equilibria/README.md
+@@ -0,0 +1,57 @@
++# Four-charge equilibria
++
++[Four freely moving charges](MUTUAL.md) have at most one equilibrium shape
++up to similarity, including reflection. A scalar monotonicity test decides
++existence from the charges alone. The shape Hessian has index two and no
++kernel. The argument also gives an index formula for $d+2$ charges of full
++affine span in dimension $d$.
++
++[Four fixed positive sources](MAXWELL.md) present a different question.
++At a field zero with vanishing Hessian the multiplicity is eight plus the
++number of projective nodes of the cubic term, and the degree of the gradient
++is the number of nodes. This gives a sharp neighbourhood theorem around the
++regular tetrahedron and a sign rule for asymmetric splittings. The largest
++count over all four-source configurations remains undetermined here.
++[Kintali](https://shivakintali.github.io/papers/Maxwell4.pdf) proved the
++eleven-point lower bound. [Earlier project work](https://github.com/Foundation-0/point-charges/pull/22)
++includes the flat parametrisation and the regular multiplicity calculation.
++
++These are proposed written proofs. The numerical checks below do not
++establish the universal geometric or analytic statements. No external
++refereeing or exhaustive priority search is claimed.
++
++## Reproduction
++
++In this directory run the following with Python 3.12.
++
++```sh
++python3 -I -B verify.py
++python3 -I -O -B verify.py
++python3 -I -B -W error verify.py
++```
++
++The [exact checks](verify.py) reconstruct 124 rational Gram matrices, assemble
++the Hessians in site coordinates, and compare their inertia and a determinant
++ratio with the proof. They also check 256 fixed-source Hessians, the three
++regular factorisations, the quartic identity, the splitting signs and three
++truncated local algebras. For the last check the Taylor series come directly
++from the four inverse square roots. Row reduction computes quotient lengths
++modulo the fifth and sixth powers of the maximal ideal. Equal lengths imply
++stabilisation by Nakayama's lemma. The cases have lengths 8, 10 and 11.
++The occurrence of 9 follows from the three independent node differentials.
++
++[FlatQuartic.lean](FlatQuartic.lean) proves the strict quartic estimate after
++substituting the unit node equation, over a linearly ordered commutative ring.
++The weights are nonnegative and the four moment equations are hypotheses.
++In the proof's notation the conclusion is $40F\le-140-12S^2$ and $8F<0$.
++Only this algebraic step is formalised. To reproduce with Lean 4.36.0
++and a private output directory, run
++
++```sh
++build=$(mktemp -d)
++lean +leanprover/lean4:v4.36.0 -j1 -o "$build/FlatQuartic.olean" FlatQuartic.lean
++LEAN_PATH="$build" leanchecker +leanprover/lean4:v4.36.0 --fresh FlatQuartic
++```
++
++The theorem's printed dependencies are `propext`, `Classical.choice` and
++`Quot.sound`. There are no project imports or added axioms.
+diff --git a/studies/four-charge-equilibria/verify.py b/studies/four-charge-equilibria/verify.py
+new file mode 100644
+index 0000000..7e3d87d
+--- /dev/null
++++ b/studies/four-charge-equilibria/verify.py
+@@ -0,0 +1,241 @@
++"""Exact independent checks for MUTUAL.md and MAXWELL.md. Python standard library."""
++from collections import Counter, defaultdict
++from fractions import Fraction as Q
++from itertools import combinations, product
++from math import prod
++
++
++def require(test, problem):
++    if not test:
++        raise ValueError(problem)
++
++
++def dot(a, b):
++    return sum(x*y for x, y in zip(a, b, strict=True))
++
++
++def minus(a, b):
++    return [x-y for x, y in zip(a, b, strict=True)]
++
++
++def matvec(a, x):
++    return [dot(row, x) for row in a]
++
++
++def det(a):
++    if not a:
++        return 1
++    return sum((-1)**i * v * det([r[:i]+r[i+1:] for r in a[1:]])
++               for i, v in enumerate(a[0]) if v)
++
++
++def inertia(a):
++    """Rational diagonalisation. If only off-diagonal pivots remain, add a basis vector."""
++    signs = Counter()
++    a = [list(map(Q, row)) for row in a]
++    while a:
++        n = len(a)
++        k = next((i for i in range(n) if a[i][i]), None)
++        if k is None:
++            pair = next(((i, j) for i, j in combinations(range(n), 2) if a[i][j]), None)
++            if pair is None:
++                signs[0] += n
++                break
++            k, j = pair
++            a[k] = [x+y for x, y in zip(a[k], a[j])]
++            for row in a:
++                row[k] += row[j]
++        p = a[k][k]
++        signs[1 if p > 0 else -1] += 1
++        keep = [i for i in range(n) if i != k]
++        a = [[a[i][j] - a[i][k]*a[j][k]/p for j in keep] for i in keep]
++    return signs[1], signs[-1], signs[0]
++
++
++def shapes():
++    # Rational lines through a puncture of the parameter sphere.
++    seen = set()
++    for a, b, c in product(range(-5, 6), repeat=3):
++        d = (a, b, c, -a-b-c)
++        if 0 in d:
++            continue
++        t = tuple(Q(i == 0) - Q(2*a*x, dot(d, d)) for i, x in enumerate(d))
++        if 0 not in t:
++            seen.add(tuple(sorted(t)))
++    return sorted(seen)
++
++
++def check_shape(t):
++    require(sum(t) == dot(t, t) == 1, "sphere")
++    u = [1-x for x in t]
++    # Reconstruct the sites from distances alone in the rational metric
++    # whose basis is p0-p3, p1-p3 and a unit normal.
++    r = [[Q(i != j)/(u[i]*u[j]) for j in range(4)] for i in range(4)]
++    g = [[(r[i][3]+r[j][3]-r[i][j])/2 for j in range(3)] for i in range(3)]
++    require(inertia(g) == (2, 0, 1), "Gram rank")
++    g0, g1 = g[:2]
++    area = g0[0]*g1[1]-g0[1]**2
++    sites = [(1, 0, 0), (0, 1, 0),
++             ((g0[2]*g1[1]-g1[2]*g0[1])/area, (g1[2]*g0[0]-g0[2]*g0[1])/area, 0),
++             (0, 0, 0)]
++    metric = [g0[:2]+[0], g1[:2]+[0], [0, 0, 1]]
++    forces = [[Q(0)]*3 for _ in range(4)]
++    h = [[Q(0)]*12 for _ in range(12)]
++    radial = [[Q(0)]*12 for _ in range(12)]
++    for i, j in combinations(range(4), 2):
++        x = minus(sites[i], sites[j])
++        y = matvec(metric, x)
++        require(dot(x, y) == r[i][j], "distance")
++        w = t[i]*t[j]/r[i][j]
++        for k in range(3):
++            forces[i][k] += w*y[k]
++            forces[j][k] -= w*y[k]
++            for l in range(3):
++                for a, b in product((i, j), repeat=2):
++                    p, q = 3*a+k, 3*b+l
++                    m = w if a == b else -w
++                    outer = 3*m*y[k]*y[l]/r[i][j]
++                    radial[p][q] += outer
++                    h[p][q] += outer - m*metric[k][l]
++    require(not any(map(any, forces)), "mutual force")
++    plane = [i for i in range(12) if i % 3 != 2]
++    def restrict(matrix, idx):
++        return [[matrix[i][j] for j in idx] for i in idx]
++    require(inertia(h) == (3, 2, 7), "spatial Hessian")
++    require(inertia(restrict(h, plane)) == (2, 2, 4), "plane Hessian")
++    # Freeze sites 2,3 for a similarity slice, then check the determinant ratio
++    # independently using the complementary minor of the diagonal form R.
++    b = sum(x/(2-x) for x in t)
++    ratio = prod((2-x)/x for x in t)*(b-1)/27
++    d = det(restrict(radial, [0, 1, 3, 4]))
++    require(d and det(restrict(h, [0, 1, 3, 4])) == ratio*d, "Schur ratio")
++    require(2*(1-b) == sum(x*x*(1-x)/(2-x) for x in t) > 0, "inertia gap")
++    return sum(x < 0 for x in t)
++
++
++def maxwell():
++    sites = [[0, 0, 0], [2, 0, 0], [1, 3, 0], [1, -2, 5]]
++    volume6 = det(sites[1:])
++    counts = Counter()
++    for a in product(range(1, 5), repeat=4):
++        mu = [Q(x, sum(a)) for x in a]
++        centre = [dot(col, mu) for col in zip(*sites)]
++        v = [minus(p, centre) for p in sites]
++        r = [dot(x, x) for x in v]
++        d = range(3)
++        h = [[3*sum(w*x[i]*x[j]/s for w, x, s in zip(mu, v, r)) - (i == j)
++              for j in d] for i in d]
++        pair = sum(mu[i]*mu[j]*(1-dot(v[i], v[j])**2/(r[i]*r[j]))
++                   for i, j in combinations(range(4), 2))
++        triple = volume6**2*prod(mu)*dot(mu, r)/prod(r)
++        require(sum(h[i][i] for i in d) == 0 and det(h) == 2-9*pair+27*triple,
++                "Maxwell determinant")
++        counts[inertia(h)] += 1
++    require(set(counts) == {(1, 2, 0), (2, 1, 0)}, "both Morse indices")
++    return sorted(counts.items())
++
++
++def polynomial_checks():
++    # Degree <= 7. Eight distinct values certify each identity.
++    for x in range(-3, 5):
++        factors = [-2*(x-1)*(x**4+2*x**3+3*x**2+6*x+3),
++                   2*(x-1)**2*(x+1)*(x**4+2*x**3+x*x+2*x+1),
++                   2*x*x*(x-1)*(3*x**4+6*x**3+3*x*x+2*x+1)]
++        for m, f in enumerate(factors, 1):
++            d = m*x**3+4-m
++            require(f == (x+1)*(d*d+m*x**6+4-m-2*x**3*d)-2*(x*x+x+1)*d,
++                    "regular factor")
++    # Bidegree <= (4,2) in z,s after using the node equation.
++    for z, s in product(range(-2, 3), range(-1, 2)):
++        d = 5*z*z-2*s*z-2
++        q = 35*z**4-30*d*z*z+3*d*d
++        w = 5*z*z-5-3*s*z
++        require(5*q+8*w*w == (132*s*s-400)*z*z+360*s*z+260-48*s*5*z**3,
++                "quartic square")
++    signs = [(1,1,1), (1,-1,-1), (-1,1,-1), (-1,-1,1)]
++    for x in product(range(4), repeat=3):
++        require(5*sum(dot(x, y)**3 for y in signs) == 8*15*prod(x), "regular cubic")
++    require(det([minus(y, signs[-1]) for y in signs[:3]]) != 0, "wall transversality")
++    require([dot(col, [3, -1, -1, -1]) for col in zip(*signs)] == [4]*3, "tilt")
++    require(35-30*3+3*9 == -28, "axial quartic")
++    counts = set()
++    for b in product((-1, 1), repeat=3):
++        for c in product((-1, 1), (-2, 2), (-4, 4)):
++            tilt = [dot(y, c) for y in signs]
++            require([dot(col, tilt) for col in zip(*signs)] == [4*x for x in c],
++                    "asymmetric tilt")
++            require(len({x+y for x, y in combinations(tilt, 2)}) == 6, "scalene")
++            counts.add(3+2*sum(x*y > 0 for x, y in zip(c, b))+2*(prod(b) > 0))
++    require(counts == {3, 5, 7, 9, 11}, "splitting signs")
++
++
++# A separate local algebra calculation. Expand the actual source potentials
++# in z0,z1,z2 with z3 eliminated, retaining total degrees <= 6.
++def add(a, b, c=1):
++    result = defaultdict(Q, a)
++    for m, v in b.items():
++        result[m] += c*v
++    return {m:v for m, v in result.items() if v}
++
++
++def mul(a, b):
++    result = defaultdict(Q)
++    for m, v in a.items():
++        for n, w in b.items():
++            if sum(m)+sum(n) <= 6:
++                result[tuple(x+y for x, y in zip(m, n))] += v*w
++    return {m:v for m, v in result.items() if v}
++
++
++def jet(weights):
++    t = [Q(v, sum(weights)) for v in weights]
++    z = [{tuple(int(i == j) for j in range(3)):Q(1)} for i in range(3)]
++    last = {}
++    for w, p in zip(t[:3], z):
++        last = add(last, p, -w/t[3])
++    z.append(last)
++    radius = {}
++    for w, p in zip(t, z):
++        radius = add(radius, mul(p, p), w)
++    v = {}
++    for w, p in zip(t, z):
++        perturbation = add(add({}, p, -2), radius, 1/w-1)
++        term = {(0, 0, 0):w}
++        for j in range(1, 7):
++            term = add({}, mul(term, perturbation), Q(1-2*j, 2*j))
++            v = add(v, term)
++    require(min(map(sum, v)) == 3, "flatness")
++    return v
++
++
++def length(v, cutoff):
++    # Gaussian elimination on the ideal of partials modulo m^cutoff.
++    pivots = {}
++    monomials = [a for a in product(range(cutoff), repeat=3) if sum(a) < cutoff]
++    for i in range(3):
++        for m in monomials:
++            if sum(m)+2 >= cutoff:
++                continue
++            row = {tuple(a+b-(j == i) for j, (a,b) in enumerate(zip(k, m))):c*k[i]
++                   for k, c in v.items() if k[i] and sum(k)+sum(m) <= cutoff}
++            while row:
++                key = min(row, key=lambda x: (sum(x), x))
++                if key not in pivots:
++                    pivots[key] = {k:c/row[key] for k, c in row.items()}
++                    break
++                row = add(row, pivots[key], -row[key])
++    return len(monomials)-len(pivots)
++
++
++if __name__ == "__main__":
++    cases = Counter(check_shape(t) for t in shapes())
++    require(set(cases) == {1, 2}, "Radon types")
++    print("Free configurations by negative count", sorted(cases.items()))
++    print("Fixed tetrahedron by inertia", maxwell())
++    polynomial_checks()
++    print("Regular factorisations, quartic identity and axial tilt passed")
++    for weights, target in [((4, 1, 1, 1), 8), ((2, 2, 1, 1), 10), ((1, 1, 1, 1), 11)]:
++        v = jet(weights)
++        sizes = [length(v, k) for k in (5, 6)]
++        require(sizes == [target, target], ("local algebra", weights, sizes))
++        print("Local gradient quotient", weights, sizes)

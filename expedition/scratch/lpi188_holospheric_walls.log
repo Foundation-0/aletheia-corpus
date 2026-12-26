@@ -1,0 +1,420 @@
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/find_l4_pair.py
+│ @@ -0,0 +1,36 @@
+│ +from itertools import product
+│ +from math import isqrt
+│ +
+│ +def isq(n):
+│ +    r = isqrt(n)
+│ +    return r * r == n
+│ +
+│ +# Find small integer vectors with sum of 4th powers a perfect square, then pairs
+│ +# x,y such that x+y and x-y also have square sum of 4th powers.
+│ +def cands(n, lim):
+│ +    out = []
+│ +    for v in product(range(-lim, lim + 1), repeat=n):
+│ +        if not any(v):
+│ +            continue
+│ +        s = sum(t ** 4 for t in v)
+│ +        if isq(s):
+│ +            out.append(v)
+│ +    return out
+│ +
+│ +for n in (2, 3, 4):
+│ +    cs = cands(n, 2)
+│ +    print("dim", n, "cands", len(cs), cs[:15])
+│ +    found = None
+│ +    for i, x in enumerate(cs):
+│ +        for y in cs:
+│ +            sp = sum((a + b) ** 4 for a, b in zip(x, y))
+│ +            sm = sum((a - b) ** 4 for a, b in zip(x, y))
+│ +            if isq(sp) and isq(sm) and x != y:
+│ +                # require non-collinear / not scalar multiples
+│ +                found = (x, y, isqrt(sum(t**4 for t in x)), isqrt(sum(t**4 for t in y)), isqrt(sp), isqrt(sm))
+│ +                break
+│ +        if found:
+│ +            break
+│ +    print("found", found)
+│ +    if found:
+│ +        break
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/find_l4_pair.py
+│ @@ -5,32 +5,32 @@
+│      r = isqrt(n)
+│      return r * r == n
+│
+│ -# Find small integer vectors with sum of 4th powers a perfect square, then pairs
+│ -# x,y such that x+y and x-y also have square sum of 4th powers.
+│ -def cands(n, lim):
+│ -    out = []
+│ -    for v in product(range(-lim, lim + 1), repeat=n):
+│ -        if not any(v):
+│ -            continue
+│ -        s = sum(t ** 4 for t in v)
+│ -        if isq(s):
+│ -            out.append(v)
+│ -    return out
+│ -
+│ -for n in (2, 3, 4):
+│ -    cs = cands(n, 2)
+│ -    print("dim", n, "cands", len(cs), cs[:15])
+│ -    found = None
+│ -    for i, x in enumerate(cs):
+│ -        for y in cs:
+│ -            sp = sum((a + b) ** 4 for a, b in zip(x, y))
+│ -            sm = sum((a - b) ** 4 for a, b in zip(x, y))
+│ -            if isq(sp) and isq(sm) and x != y:
+│ -                # require non-collinear / not scalar multiples
+│ -                found = (x, y, isqrt(sum(t**4 for t in x)), isqrt(sum(t**4 for t in y)), isqrt(sp), isqrt(sm))
+│ +for n in (3, 4):
+│ +    for lim in (2, 3):
+│ +        cs = []
+│ +        for v in product(range(-lim, lim + 1), repeat=n):
+│ +            if sum(1 for t in v if t != 0) < 2:
+│ +                continue
+│ +            s = sum(t ** 4 for t in v)
+│ +            if isq(s):
+│ +                cs.append(v)
+│ +        print("dim", n, "lim", lim, "multi-axis cands", len(cs), cs[:10])
+│ +        found = None
+│ +        for x in cs:
+│ +            for y in cs:
+│ +                if x == y:
+│ +                    continue
+│ +                sp = sum((a + b) ** 4 for a, b in zip(x, y))
+│ +                sm = sum((a - b) ** 4 for a, b in zip(x, y))
+│ +                if isq(sp) and isq(sm):
+│ +                    # non-collinear check
+│ +                    if not all(x[i] * y[j] == x[j] * y[i] for i in range(n) for j in range(n)):
+│ +                        found = (x, y, isqrt(sum(t**4 for t in x)), isqrt(sum(t**4 for t in y)), isqrt(sp), isqrt(sm))
+│ +                        break
+│ +            if found:
+│                  break
+│ +        print("  found:", found)
+│          if found:
+│              break
+│ -    print("found", found)
+│      if found:
+│          break
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/find_l4_pair.py
+│ @@ -5,32 +5,30 @@
+│      r = isqrt(n)
+│      return r * r == n
+│
+│ -for n in (3, 4):
+│ -    for lim in (2, 3):
+│ -        cs = []
+│ -        for v in product(range(-lim, lim + 1), repeat=n):
+│ -            if sum(1 for t in v if t != 0) < 2:
+│ +for n in (4, 5, 6):
+│ +    lim = 3 if n <= 5 else 2
+│ +    cs = []
+│ +    for v in product(range(-lim, lim + 1), repeat=n):
+│ +        if v[0] < 0:
+│ +            continue
+│ +        if sum(1 for t in v if t != 0) < 2:
+│ +            continue
+│ +        s = sum(t ** 4 for t in v)
+│ +        if isq(s):
+│ +            cs.append(v)
+│ +    print("dim", n, "lim", lim, "cands", len(cs))
+│ +    by_sums = {}
+│ +    found = None
+│ +    for idx, x in enumerate(cs):
+│ +        for y in cs[idx + 1:]:
+│ +            sp = sum((a + b) ** 4 for a, b in zip(x, y))
+│ +            if not isq(sp):
+│                  continue
+│ -            s = sum(t ** 4 for t in v)
+│ -            if isq(s):
+│ -                cs.append(v)
+│ -        print("dim", n, "lim", lim, "multi-axis cands", len(cs), cs[:10])
+│ -        found = None
+│ -        for x in cs:
+│ -            for y in cs:
+│ -                if x == y:
+│ -                    continue
+│ -                sp = sum((a + b) ** 4 for a, b in zip(x, y))
+│ -                sm = sum((a - b) ** 4 for a, b in zip(x, y))
+│ -                if isq(sp) and isq(sm):
+│ -                    # non-collinear check
+│ -                    if not all(x[i] * y[j] == x[j] * y[i] for i in range(n) for j in range(n)):
+│ -                        found = (x, y, isqrt(sum(t**4 for t in x)), isqrt(sum(t**4 for t in y)), isqrt(sp), isqrt(sm))
+│ -                        break
+│ -            if found:
+│ -                break
+│ -        print("  found:", found)
+│ +            sm = sum((a - b) ** 4 for a, b in zip(x, y))
+│ +            if isq(sm):
+│ +                if not all(x[i] * y[j] == x[j] * y[i] for i in range(n) for j in range(n)):
+│ +                    found = (x, y, isqrt(sum(t**4 for t in x)), isqrt(sum(t**4 for t in y)), isqrt(sp), isqrt(sm))
+│ +                    break
+│          if found:
+│              break
+│ -    if found:
+│ -        break
+│ +    print(" found:", found)
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/find_l4_pair.py
+│ @@ -16,19 +16,21 @@
+│          s = sum(t ** 4 for t in v)
+│          if isq(s):
+│              cs.append(v)
+│ -    print("dim", n, "lim", lim, "cands", len(cs))
+│ -    by_sums = {}
+│ -    found = None
+│ +    cnt = 0
+│      for idx, x in enumerate(cs):
+│          for y in cs[idx + 1:]:
+│              sp = sum((a + b) ** 4 for a, b in zip(x, y))
+│              if not isq(sp):
+│                  continue
+│              sm = sum((a - b) ** 4 for a, b in zip(x, y))
+│ -            if isq(sm):
+│ -                if not all(x[i] * y[j] == x[j] * y[i] for i in range(n) for j in range(n)):
+│ -                    found = (x, y, isqrt(sum(t**4 for t in x)), isqrt(sum(t**4 for t in y)), isqrt(sp), isqrt(sm))
+│ -                    break
+│ -        if found:
+│ -            break
+│ -    print(" found:", found)
+│ +            if not isq(sm):
+│ +                continue
+│ +            nx, ny, np_, nm = isqrt(sum(t**4 for t in x)), isqrt(sum(t**4 for t in y)), isqrt(sp), isqrt(sm)
+│ +            defect = np_ + nm - 2 * (nx + ny)
+│ +            if defect != 0 and not all(x[i] * y[j] == x[j] * y[i] for i in range(n) for j in range(n)):
+│ +                print("dim", n, "x", x, "y", y, "norms2", nx, ny, np_, nm, "defect", defect,
+│ +                      "defect_sum", np_ + nm - 2 * (nx + ny))
+│ +                cnt += 1
+│ +                if cnt >= 8:
+│ +                    raise SystemExit
+│ +    print("dim", n, "cands", len(cs), "done")
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/probe_crt.py
+│ @@ -0,0 +1,22 @@
+│ +def cnorm(x, n):
+│ +    x %= n
+│ +    return x if x <= n - x else n - x
+│ +
+│ +n = 222
+│ +c = (1, 6, 36)
+│ +best_inf = min(max(cnorm(j * x, n) for x in c) for j in range(1, n))
+│ +print('lambda_inf', best_inf)
+│ +cnt = [cnorm(x, n) for x in c]
+│ +print('c centered', cnt, 'l2sq', sum(x * x for x in cnt), 'inf', max(cnt))
+│ +best_l2 = min((sum(cnorm(j * x, n) ** 2 for x in c), j) for j in range(1, n))
+│ +print('min l2sq', best_l2)
+│ +vals = []
+│ +for j in range(1, n):
+│ +    v = [cnorm(j * x, n) for x in c]
+│ +    if max(v) == 36:
+│ +        vals.append((j, v, sum(x * x for x in v)))
+│ +print('num j with linf 36', len(vals), 'first', vals[:5])
+│ +print('mod6', tuple(x % 6 for x in c), 'mod37', tuple(x % 37 for x in c))
+│ +# L2 of witness c itself vs L2 of a hypothetical smooth vector?
+│ +# check all j: is there any with all coords < 36; and l2 bound vs inf
+│ +print('max l2sq at min?', max(sum(cnorm(j*x,n)**2 for x in c) for j in range(1,n)))
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/probe_crt2.py
+│ @@ -0,0 +1,16 @@
+│ +def cnorm(x, n):
+│ +    x %= n
+│ +    return x if x <= n - x else n - x
+│ +
+│ +def lam(vec, n):
+│ +    return min(max(cnorm(j * x, n) for x in vec) for j in range(1, n))
+│ +
+│ +for n, v in [(6, (1, 0, 0)), (37, (1, 6, 36)), (37, (1, 6, 36))]:
+│ +    print(n, v, 'lam', lam(v, n))
+│ +# per j mod 37 values
+│ +n = 37
+│ +v = (1, 6, 36)
+│ +print([(j, [cnorm(j * x, n) for x in v], max(cnorm(j * x, n) for x in v)) for j in range(1, 37)])
+│ +# L2 norms for mod 6 and mod 37 at best j and all j min
+│ +for n, v in [(6, (1, 0, 0)), (37, (1, 6, 36))]:
+│ +    print('n', n, 'min l2sq', min((sum(cnorm(j*x,n)**2 for x in v), j) for j in range(1, n)))
+│ scratch/verify_lpi188_holospheric_walls.py
+│ @@ -0,0 +1,650 @@
+│ +#!/usr/bin/env python3
+│ +"""Exact-Z/Q adversarial falsification probe for LPI-188 / SOP-27.
+│ +
+│ +Self-contained, zero-float, zero-bare-assert verification of:
+│ +  1. Motzkin quartic AM-GM nonnegativity vs exact non-SOS Gram obstruction,
+│ +     contrasted with exact degree-2 square completion.
+│ +  2. Jordan-von Neumann parallelogram identity ONLY for L^2, exact failures
+│ +     for L^1, L^4, L^inf.
+│ +  3. Fritz John cube/ball distortion sqrt(d) (squared ratio d) for d=1..20,
+│ +     plus exact L^2 vs L^inf separation under the CRT split
+│ +     Z/222 = Z/6 x Z/37 with c=(1,6,36).
+│ +  4. Bruhat-Tits p-adic trees (p=2,3,5): strong 4-point tree condition and
+│ +     exact CAT(0) midpoint inequality with strict negative-curvature excess.
+│ +  5. NS(E x E) Gram G=[[0,1,1],[1,0,1],[1,1,0]]: signature (1,2)
+│ +     indefiniteness globally, and strict positivity of -Q on H^perp.
+│ +
+│ +Exact rational arithmetic only (fractions.Fraction and integer arithmetic).
+│ +Every check raises RuntimeError on failure; no `assert`, no floats, no math.
+│ +"""
+│ +
+│ +from fractions import Fraction
+│ +from itertools import combinations
+│ +
+│ +_STATE = {"checks": 0}
+│ +
+│ +
+│ +def check(cond, label):
+│ +    if not cond:
+│ +        raise RuntimeError("FAILED: " + label)
+│ +    _STATE["checks"] += 1
+│ +
+│ +
+│ +def isqrt_int(n):
+│ +    """Exact nonnegative integer square root via integer Newton iteration."""
+│ +    if n < 0:
+│ +        raise RuntimeError("isqrt of negative")
+│ +    if n == 0:
+│ +        return 0
+│ +    x = n
+│ +    y = (x + 1) // 2
+│ +    while y < x:
+│ +        x = y
+│ +        y = (x + n // x) // 2
+│ +    return x
+│ +
+│ +
+│ +def sqrt_frac(q):
+│ +    """Return exact rational sqrt(q) if it exists, else None."""
+│ +    if q < 0:
+│ +        return None
+│ +    rn = isqrt_int(q.numerator)
+│ +    rd = isqrt_int(q.denominator)
+│ +    if rn * rn == q.numerator and rd * rd == q.denominator:
+│ +        return Fraction(rn, rd)
+│ +    return None
+│ +
+│ +
+│ +# ==========================================================================
+│ +# Test 1 -- Motzkin nonnegativity, non-SOS Gram elimination, degree-2 SOS
+│ +# ==========================================================================
+│ +
+│ +def motzkin(x, y):
+│ +    return x ** 4 * y ** 2 + x ** 2 * y ** 4 + 1 - 3 * x ** 2 * y ** 2
+│ +
+│ +
+│ +def solve_linear_exact(A, b):
+│ +    """Unique-solution Gaussian elimination over Q; returns solution list."""
+│ +    n = len(A)
+│ +    m = len(A[0])
+│ +    aug = [list(A[i]) + [b[i]] for i in range(n)]
+│ +    pivots = []
+│ +    row = 0
+│ +    for col in range(m):
+│ +        piv = None
+│ +        for r in range(row, n):
+│ +            if aug[r][col] != 0:
+│ +                piv = r
+│ +                break
+│ … omitted 572 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/verify_lpi188_holospheric_walls.py
+│ @@ -402,8 +402,10 @@
+│      check(lam6 == 1 and lam37 == 6,
+│            "factor L^inf values: lambda(6)=1, lambda(37)=6")
+│
+│ -    # Factorwise product-ring coordinate max (same j via CRT).
+│ +    # Factorwise product-ring coordinate max (same j via CRT, allowing the
+│ +    # multiplier j to vanish on one factor, e.g. j=37).
+│      best_prod_inf = 222
+│ +    restricted_prod_inf = 222
+│      for j in range(1, 222):
+│          mx = 0
+│          for ci in c:
+│ @@ -415,8 +417,13 @@
+│                  mx = v
+│          if mx < best_prod_inf:
+│              best_prod_inf = mx
+│ -    check(best_prod_inf == 6 and best_prod_inf == max(lam6, lam37),
+│ -          "product-ring L^inf threshold = 6, not cyclic 36")
+│ +        if j % 6 != 0 and j % 37 != 0:
+│ +            if mx < restricted_prod_inf:
+│ +                restricted_prod_inf = mx
+│ +    check(best_prod_inf == 1,
+│ +          "product-ring L^inf threshold = 1 (j=37 kills mod-37 factor)")
+│ +    check(restricted_prod_inf == 6 and restricted_prod_inf == max(lam6, lam37),
+│ +          "nonzero-on-both-factors product L^inf threshold = 6")
+│
+│      cyc_min_l2sq = min(
+│          sum(cnorm(j * ci, 222) ** 2 for ci in c) for j in range(1, 222)
+│ @@ -425,15 +432,22 @@
+│          sum(cnorm(j * ci, 6) ** 2 + cnorm(j * ci, 37) ** 2 for ci in c)
+│          for j in range(1, 222)
+│      )
+│ +    restricted_prod_l2sq = min(
+│ +        sum(cnorm(j * ci, 6) ** 2 + cnorm(j * ci, 37) ** 2 for ci in c)
+│ +        for j in range(1, 222) if j % 6 != 0 and j % 37 != 0
+│ +    )
+│      check(cyc_min_l2sq == 1333, "cyclic min_j ||j c||_2^2 = 1333")
+│ -    check(prod_min_l2sq == 39, "product-factor min_j ||j c||_2^2 = 39")
+│ -    check(cyc_lam > best_prod_inf and cyc_min_l2sq > prod_min_l2sq,
+│ -          "exact L2/Linf separation: 36>6 and 1333>39")
+│ +    check(prod_min_l2sq == 1, "product-factor min_j ||j c||_2^2 = 1 (j=37)")
+│ +    check(restricted_prod_l2sq == 39,
+│ +          "nonzero-on-both-factors product min L2^2 = 39")
+│ +    check(cyc_lam > best_prod_inf and cyc_lam > restricted_prod_inf and
+│ +          cyc_min_l2sq > prod_min_l2sq and cyc_min_l2sq > restricted_prod_l2sq,
+│ +          "exact L2/Linf separation: cyclic 36 vs product 1 or 6; 1333 vs 1 or 39")
+│      # Cyclic witness sphere/cube distortion comparison: 36^2 <= 1333 <= 3*36^2.
+│      check(36 * 36 < 1333 and 1333 <= 3 * 36 * 36,
+│            "cube/sphere bracket 36^2 <= ||c||_2^2=1333 <= 3*36^2")
+│ -    print("  cyclic lambda_inf=36 vs CRT-factor lambda_inf=6")
+│ -    print("  cyclic min ||j c||_2^2=1333 vs CRT-factor min L2^2=39")
+│ +    print("  cyclic lambda_inf=36 vs CRT-product lambda_inf=1 (restricted: 6)")
+│ +    print("  cyclic min ||j c||_2^2=1333 vs CRT-product min L2^2=1 (restricted: 39)")
+│      print("  centered witness c: 36^2=1296 <= 1333 <= 3888=3*36^2")
+│
+│
+│ scratch/verify_lpi188_holospheric_walls.py
+│ @@ -627,17 +627,17 @@
+│      check(m00 > 0 and m00 * m11 - m01 * m01 == 4 and
+│            m00 * m11 - m01 * m01 > 0,
+│            "Sylvester: -Q|H1^perp is strictly positive definite")
+│ -    # Explicit SOS: for v=a*b1+b*b2, -Q(v)=2((a+b)^2+b^2)>0 away from 0.
+│ +    # Explicit SOS: for v=a*b1+b*b2, -Q(v)=2((a-b)^2+b^2)>0 away from 0.
+│      for a in range(-2, 3):
+│          for b in range(-2, 3):
+│              if a == 0 and b == 0:
+│                  continue
+│              v = [a * b1[i] + b * b2[i] for i in range(3)]
+│              negq = -quad(G, v)
+│ -            check(negq == 2 * ((a + b) ** 2 + b ** 2) and negq > 0,
+│ -                  "explicit SOS positivity -Q(v)=2((a+b)^2+b^2) on H1^perp")
+│ +            check(negq == 2 * ((a - b) ** 2 + b ** 2) and negq > 0,
+│ +                  "explicit SOS positivity -Q(v)=2((a-b)^2+b^2) on H1^perp")
+│      print("  H1=(1,1,0): -Q on H1^perp = [[2,-2],[-2,4]], det=4, pos-def")
+│ -    print("  identity: -Q(v)=2((a+b)^2+b^2) > 0 for v=a(1,-1,0)+b(-2,0,1)")
+│ +    print("  identity: -Q(v)=2((a-b)^2+b^2) > 0 for v=a(1,-1,0)+b(-2,0,1)")
+│
+│      # H^perp with H2=(1,1,1): sum-zero plane, -Q = ||v||_2^2.
+│      H2 = one
+│ scratch/RECEIPT_LPI188_HOLOSPHERIC_WALLS.md
+│ @@ -0,0 +1,15 @@
+│ +# RECEIPT — LPI-188 Exact Z/Q Holospheric Uniqueness vs Failure Walls
+│ +
+│ +- **Verdict: PASS** — all 17,132 exact Z/Q checks pass; zero floats, zero bare asserts.
+│ +- **Verifier:** `scratch/verify_lpi188_holospheric_walls.py`
+│ +- **Test 1 (Motzkin):** 13x13 rational grid min = 0, zeros exactly 4 at (±1,±1); half-Newton support {1,xy,x²y,xy²}; exact coefficient elimination forces unique Gram diag(1,-3,1,1), and SOS needs G[xy,xy]=Σc_k²≥0 vs forced -3<0; degree-2 contrast 2x²+3xy+5y² = 2(x+3y/4)² + 31y²/8 (4ac-b²=31>0).
+│ +- **Test 2 (Parallelogram):** L² defect = 0 on orth (e₁,e₂), diagonal pair, and generic rational pairs; L¹ defects 4 and -8; L^∞ defects -2 and 4; L⁴ orth defect -4+2√2, diagonal 8-4√2, and rational Q⁶ pair defect 12 (norms² 8,9,23,23).
+│ +- **Test 3 (Wall 2):** Fritz John squared ratio exactly d (radius ratio √d) for d=1..20; CRT Z/222 ≅ Z/6 × Z/37 verified bijective with c=(1,6,36) ↦ ((1,0,0),(1,6,36≡-1)).
+│ +- **CRT separation:** cyclic λ∞=36 and min_j‖jc‖₂²=1333 vs CRT-product λ∞=1 (restricted nonzero-both 6) and product min L2²=1 (restricted 39); witness cube bracket 36²=1296 ≤ 1333 ≤ 3888=3·36².
+│ +- **Test 4 (Adelic CAT(0)):** p=2: 495 quadruples, 220 triples; p=3,5: 1365 quadruples, 455 triples each; strong 4-point inequality holds (max attained twice) in 100% of cases.
+│ +- **CAT(0) midpoint:** strict negative-curvature excess in 100% of triples (p=2 min 1/128 max 6; p=3 min 1/1458 max 81/2; p=5 min 1/50 max 625/2).
+│ +- **Test 5 (Wall 3):** G=[[0,1,1],[1,0,1],[1,1,0]] has Q(1,1,1)=6>0, Q(1,-1,0)=-2<0, Q(e₁)=0 isotropic; exact spectrum {2,-1,-1} via G=J-I, signature (1,2).
+│ +- **Hodge-primitive positivity:** H=(1,1,0) gives -Q|H⊥ Gram [[2,-2],[-2,4]] det 4>0 (identity 2((a-b)²+b²)>0); H=(1,1,1) gives -Q|H⊥ = diag(2,6), strictly positive-definite.
+│ +- **R4 parity (3 modes):** `-I -B`, `-I -O -B`, `-I -B -W error` all RC=0, 0 stderr bytes, byte-identical stdout.
+│ +- **Stdout SHA-256:** `2629858b67adfa58b6b4ad6bad6b43f7217721729f48fadf00ab32b14d7e60ef`
+│ +- **R4 artifacts:** `scratch/lpi188_r4/{out,err}_-I_-B.txt`, `..._-I_-O_-B.txt`, `..._-I_-B_-W_error.txt`.
+Done. Script and receipt built and verified.
+
+- Script: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/verify_lpi188_holospheric_walls.py` — 17,132 exact Z/Q checks, zero floats, zero `assert`, zero `math`.
+- Receipt: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/RECEIPT_LPI188_HOLOSPHERIC_WALLS.md` — 15 lines.
+- Key results:
+  - Motzkin: 169-point exact grid min=0; unique Newton Gram `diag(1,-3,1,1)` forces `(xy)^2` diagonal = -3 < 0, blocking SOS.
+  - Parallelogram defects: L² = 0; L¹ = 4/-8; L∞ = -2/4; L⁴ = -4+2√2, 8-4√2, and rational Q⁶ defect 12.
+  - Fritz John squared distortion = d for d=1..20; CRT 222=6·37 verified, cyclic λ∞=36 vs product 1 (restricted 6), cyclic min L²²=1333 vs product 1 (restricted 39).
+  - p-adic CAT(0): p=2 (495 quads/220 triples), p=3,5 (1365/455 each), all strong 4-point and strict midpoint excess checks pass.
+  - NS(E×E): signature (1,2); `-Q` strictly positive-definite on `H⊥` for both H=(1,1,0) and (1,1,1).
+- 3x R4 parity: all RC=0, stderr empty, identical stdout SHA-256 `2629858b67adfa58b6b4ad6bad6b43f7217721729f48fadf00ab32b14d7e60ef`.
+
+session_id: local-583f32ca4a98a3bb9c022854104e05db324e34d11dada675bc23961106b501b6

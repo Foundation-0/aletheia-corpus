@@ -1,0 +1,19 @@
+# Speculative decoding certificates · 11 December 2026
+- Local repo `[REDACTED_SECRET:unix_home_path]/Projects/astra-w4y-speculative-certs`, clean `main` for `Moissanite-Labs/speculative-certs`, Apache-2.0.
+- Commit `fc1bd44f564c7b026d2a451cb10e002b92795352`. Offline, no remote, push, PR or Lean build.
+- Manifest SHA-256 `45b5f4a64d2b33bf4dbdc75440f792e0463e1f5f54b1c9fe94d088a3fa3020a2`. All 41 files passed `sha256sum -c SHA256SUMS`.
+- CPU only, `CUDA_VISIBLE_DEVICES="" OMP_NUM_THREADS=1 WEIGHTS=0`. Peak process RSS 141,820 KiB, sampled process tree 187,720 KiB.
+- For p=(1/2,1/3,1/6), q=(1/4,3/4,0), maximal acceptance = dual = 7/12, TV(p,q)=5/12, residual=(3/5,0,2/5), output TV=0.
+- Redrawing from p gives TV 5/36. Missing normalization loses 35/144 mass, giving TV 35/144 with a failure token or 7/48 if assigned to the last token.
+- Binary16 denominator flush at 2⁻¹⁵ with rejection on zero gives TV 1/65536. Rounding 2⁻²⁶ to zero under the same policy gives TV 1/201326584.
+- Three sequential residual attempts accept 7/12, 1/4 and 1/24 unconditionally, total 7/8, fallback 1/8, output TV=0.
+- Expected emissions include one recovery or bonus token. IID α=3/4 at depth 4 gives 781/256. Three-level Markov chain gives 163/64.
+- At c=1/64 per proposed edge, best Markov tree for k≤4 and depth≤3 is (2,3), E[L]=3099/1024, score 1033/416.
+- For repeated p=(1/4,3/4), q=(3/4,1/4), same c, global regular-tree optimum (3,2) has α₃=23/32, E[L]=2289/1024, score 2289/1216. Widths ≥6 score ≤64/35.
+- 20 Python tests. C11 exact integer parity on 5,006 pairs per build, AVX-512F confirmed in cpuinfo and at runtime. Forced scalar and ASan+UBSan passed.
+- V in order 32,000 / 49,152 / 128,256 / 151,936. AVX-512F speedups **2.640× / 2.774× / 2.352× / 2.377×**.
+- Scalar 51.304 / 77.768 / 166.709 / 195.446 µs. Vector 19.437 / 28.034 / 70.886 / 82.223 µs and 26.342 / 28.053 / 28.949 / 29.566 logical GB/s.
+- Timings cover a warm scan plus one inverse draw, median of 11 batches. No end-to-end inference claim.
+- 172/172 paired source mutants killed on identical first witnesses in Python, C11 -O3 and ASan+UBSan. Additional 64/64 rational edits and 20/20 vector edits per C build.
+- Three fresh isolated replays were byte-identical, digest `18d5b09a11af5a615ee327e0c6ed9d5dfe9176b7f267d4fd5b0c050ade1026cc`.
+- N0 for established coupling, expectation and scan results. N1 for local failure witnesses, worked optima and implementation evidence. No priority claim.

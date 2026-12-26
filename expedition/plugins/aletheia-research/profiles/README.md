@@ -39,13 +39,14 @@ Universal role-profile library and deterministic brief compiler for the `alethei
 - `thin-worker` — Context-absorbing reads, edits, sweeps, and test runs (`SOP-20`)
 - `engineer` — C++/CUDA/Python engineering remediation, SASS/parity gating, & repo porting (`SOP-11`, `SOP-14`, `SOP-17`, `SOP-20`)
 - `corpus-compiler` — Secret-scrubbed Rule-8 `aletheia-corpus` archival compiler (`SOP-8`, `SOP-17`, `SOP-20`)
-- `council-router` — Active external-CLI peer collaboration & multi-arch council router (`SOP-11`, 8 CLIs / 13+ families)
+- `council-router` — Active external-CLI peer collaboration & multi-arch council router (`SOP-11`, 9 CLIs / 14+ families)
 - `verifier` — Independent zero-shared-code adversarial tomography oracle (`Laws 1–5`, `R1–R7`)
 - `cartographer` — Portal-keeper, recursive link/portfolio excavator & Turn-0 interposer (`SOP-9/10/16/18/19/23`)
 - `scout` — Read-only Turn-0 portal & `SOP-22` `U-1..U-5` / `SOP-23` excavator (`SOP-9/10/16/18/19/22/23`)
 - `shipper` — Build-in-Public PR-first org publisher, HF release (`SOP-13`), zero-drop `UPSTREAM_PR_QUEUE` (`SOP-23`) & `apros` gate (`SOP-11b/13/14/15/23/24`)
 - `probe` — First-principles domain experiment and formal proof builder
 - `kaizen-core` — **Persistent Long-Lived Hyperspheric Recursive Kaizen & Epistemic Synthesizer** (`gemini-4-neon-xhigh`, `SOP-16/17/19/21/22/23`, Torus-Knot + `Caelis` $S^{d-1}$ loop, 5-slot Hot-Cache Mind Crystals `cartography/crystals/*.md`, `epistemic_health_check.py` `K-07..K-10` + `crystal_formula_check.py`; parks on `swarm_wait`, NEVER self-terminates)
+- `kaizen-ephemeral` — Fresh per-compaction epistemic Kaizen worker (`kaizen-delta`): audits ONLY `cartography/kaizen_delta_manifest.json`, reports, then `swarm kill` (mechanical work lives in `scripts/kaizen_mechanical_sync.py`)
 - `kaizen-optimizer` — Autonomous mechanical rolling-window Kaizen lint helper (`SOP-21` / `K-01..K-06`)
 - `kaizen-weaver` — Legacy stateless fallback alias superseded by persistent `kaizen-core` (`SOP-17`/`SOP-21`)
 

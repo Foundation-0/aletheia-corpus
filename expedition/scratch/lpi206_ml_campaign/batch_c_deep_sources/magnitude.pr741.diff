@@ -1,0 +1,1232 @@
+diff --git a/.changeset/fix-cuda-routed-verify-row-classes.md b/.changeset/fix-cuda-routed-verify-row-classes.md
+new file mode 100644
+index 0000000000..10bed50f4c
+--- /dev/null
++++ b/.changeset/fix-cuda-routed-verify-row-classes.md
+@@ -0,0 +1,5 @@
++---
++"@magnitudedev/cli": patch
++---
++
++Keep draft verification rows bit-identical to one-row decode, so a temperature 0 answer no longer depends on the draft width.
+diff --git a/inference/engine/executor/src/native/tuning/ranged.rs b/inference/engine/executor/src/native/tuning/ranged.rs
+index 89222266f4..214928fa9c 100644
+--- a/inference/engine/executor/src/native/tuning/ranged.rs
++++ b/inference/engine/executor/src/native/tuning/ranged.rs
+@@ -13,6 +13,10 @@
+ //! ([`row_cuts`]), each side holding rows the case is measured at; the
+ //! graph binds each range's kernel by its node's rows
+ //! ([`RangedKernels`](crate::native::RangedKernels)), whatever the cuts.
++//! The decode rows, one through `VERIFY_ROWS`, are never cut: every launch
++//! they select is a row class or a staging pass, so one unit owns their
++//! arithmetic and a verification row computes the bits plain decode
++//! computes for it.
+ //!
+ //! A range's search is of what its rows can run and nothing else. Its
+ //! points are rows of the range, and Seismic's search measures a point once
+@@ -86,11 +90,7 @@ pub(crate) fn narrow_served(entry_served: Range<u64>, caller_served: Range<u64>)
+ ///   launch (`M >= BATCH_FROM and M <= 16`) cannot run below the least
+ ///   `BATCH_FROM` and its row GEMV (`M < BATCH_FROM`) cannot from the
+ ///   greatest on, so both are cuts, while between them the search places
+-///   the flip itself, within one range;
+-/// - within the decode rows, each row count at which a launch that runs on
+-///   both sides of it groups its configurations differently by the grid
+-///   they dispatch ([`tile_cuts`]): a parameter that tiles the rows
+-///   (`ceil_div(M, TOKENS)`) cuts past each of its values.
++///   the flip itself, within one range, except within the decode rows.
+ ///
+ /// Where a specialization forms a program
+ /// (`BackendName::specializations_form_programs`), nothing else cuts. Two
+@@ -117,22 +117,10 @@ pub(crate) fn row_cuts(
+     held.sort_unstable();
+     held.dedup();
+     let mut cuts = reach_cuts(&held, |row| declared.reach(row));
+-    let tiled = served.start + 1..served.end.min(VERIFY_ROWS + 2);
+-    for (ordinal, launch) in implementation.launches.iter().enumerate() {
+-        for axis in &launch.groups {
+-            let Some((names, assignments)) = declared.tiled(ordinal, axis) else {
+-                continue;
+-            };
+-            cuts.extend(tile_cuts(
+-                tiled.clone(),
+-                |row| declared.can_hold(launch.when.as_ref(), Some(ordinal), row),
+-                |row| tiling(axis, &names, &assignments, row_dim, row, statics),
+-            ));
+-        }
+-    }
+     if !implementation.backend.specializations_form_programs() {
+         cuts.extend(point_cuts(&held, &cuts));
+     }
++    cuts.retain(|&cut| cut > VERIFY_ROWS);
+     cuts.sort_unstable();
+     cuts.dedup();
+     if !cuts.is_empty() && held.len() > 1 {
+@@ -226,20 +214,6 @@ fn reach_cuts<R: PartialEq>(held: &[u64], reach: impl Fn(u64) -> R) -> Vec<u64>
+         .collect()
+ }
+ 
+-/// The rows of `rows` at which a launch that `runs` at the row and at the
+-/// one below it groups its configurations differently by the grid axis
+-/// they dispatch (`tiling`: [`tiling`] of [`Declared::tiled`]). A
+-/// verification's rows are few, and at each tile value's own row count that
+-/// value fills its tile where the others leave theirs part empty, so each
+-/// value is the best somewhere only there: one row cannot be tiled, so
+-/// every configuration dispatches one grid, and from two rows on the tiles
+-/// part them. A prefill's rows fill every tile but their last, so `rows`
+-/// are the decode rows'.
+-fn tile_cuts(rows: Range<u64>, runs: impl Fn(u64) -> bool, tiling: impl Fn(u64) -> Vec<usize>) -> Vec<u64> {
+-    rows.filter(|&row| runs(row - 1) && runs(row) && tiling(row - 1) != tiling(row))
+-        .collect()
+-}
+-
+ /// An implementation's declaration at a unit's statics: the values the
+ /// statics admit of each entry and launch parameter, and with them what a row
+ /// count can run and whether it has more than one reachable configuration.
+@@ -603,33 +577,6 @@ impl<'a> Declared<'a> {
+             .map(|scratch| self.can_hold(scratch.when.as_ref(), None, row));
+         launches.into_iter().chain(scratch).collect()
+     }
+-
+-    /// The tuning parameters launch `launch`'s grid axis `axis` reads, with
+-    /// every assignment of the values they can take ([`Self::values`]),
+-    /// where the axis reads the rows too: what [`tiling`] groups. None for
+-    /// any other axis, which no parameter tiles the rows of.
+-    ///
+-    /// # Panics
+-    ///
+-    /// Where the axis reads an undeclared parameter: the checker admits
+-    /// none such.
+-    fn tiled(&self, launch: usize, axis: &NativeNatExpr) -> Option<(Vec<String>, Vec<Vec<u64>>)> {
+-        let (mut dimensions, mut names) = (Vec::new(), Vec::new());
+-        axis.dimensions(&mut dimensions);
+-        axis.parameters(&mut names);
+-        if names.is_empty() || !dimensions.iter().any(|name| name == self.row_dim) {
+-            return None;
+-        }
+-        let domains = names
+-            .iter()
+-            .map(|name| {
+-                self.values(Some(launch), name)
+-                    .unwrap_or_else(|| panic!("grid parameter `{name}` is declared"))
+-            })
+-            .collect::<Vec<_>>();
+-        let assignments = assignments(&domains);
+-        Some((names, assignments))
+-    }
+ }
+ 
+ /// The values of entry parameter `name`, declared with `values`, that
+@@ -703,67 +650,6 @@ fn can_hold(
+     )
+ }
+ 
+-/// Every assignment of one value from each of `domains`, in their order.
+-fn assignments(domains: &[&[u64]]) -> Vec<Vec<u64>> {
+-    domains.iter().fold(vec![Vec::new()], |partial, values| {
+-        partial
+-            .iter()
+-            .flat_map(|prefix| {
+-                values.iter().map(move |value| {
+-                    let mut assignment = prefix.clone();
+-                    assignment.push(*value);
+-                    assignment
+-                })
+-            })
+-            .collect()
+-    })
+-}
+-
+-/// How the grid axis `axis` groups `assignments` of the parameters `names`
+-/// at `row` rows and `statics`: for each assignment, the first that
+-/// dispatches as many groups along the axis as it does. An axis that does
+-/// not evaluate (it reads another dimension of the call) groups them all
+-/// as one, at every row count.
+-fn tiling(
+-    axis: &NativeNatExpr,
+-    names: &[String],
+-    assignments: &[Vec<u64>],
+-    row_dim: &str,
+-    row: u64,
+-    statics: &NativeSpecialization,
+-) -> Vec<usize> {
+-    let groups = assignments
+-        .iter()
+-        .map(|assignment| {
+-            axis.evaluate(
+-                &|name: &str| {
+-                    if name == row_dim {
+-                        Some(row)
+-                    } else {
+-                        statics.static_value(name)
+-                    }
+-                },
+-                &|name: &str| {
+-                    names
+-                        .iter()
+-                        .position(|candidate| candidate == name)
+-                        .map(|position| assignment[position])
+-                },
+-            )
+-            .ok()
+-        })
+-        .collect::<Vec<_>>();
+-    groups
+-        .iter()
+-        .map(|count| {
+-            groups
+-                .iter()
+-                .position(|other| other == count)
+-                .expect("an assignment groups with itself")
+-        })
+-        .collect()
+-}
+-
+ /// The ranges of `served`, the rows an entry takes, that it is tuned and
+ /// dispatched by: `served` cut at each of `cuts` ([`row_cuts`]) inside it,
+ /// where the case's points (`points`, the rows it is measured at) lie on
+@@ -1076,7 +962,8 @@ mod tests {
+ 
+         // The CPU's projection states nothing by its rows and forms no
+         // program: a range at each measured row count of the rows it
+-        // serves. Metal's is cut by its declaration alone.
++        // serves past the decode rows, which are one. Metal's is cut by its
++        // declaration alone.
+         let project = |backend| {
+             seismic::generated::native_implementation_for_backend::<magnitude_kernels::project_rows::Entry>(backend)
+                 .unwrap()
+@@ -1091,13 +978,10 @@ mod tests {
+         };
+         assert_eq!(
+             ranges(EVERY_ROW, &points(512)),
+-            vec![1..2, 2..3, 3..5, 5..9, 9..17, 17..33, 33..65, 65..129, 129..257, 257..u64::MAX]
+-        );
+-        assert_eq!(ranges(EVERY_ROW, &points(8)), vec![1..2, 2..3, 3..5, 5..u64::MAX]);
+-        assert_eq!(
+-            ranges(1..VERIFY_ROWS + 1, &points(512)),
+-            vec![1..2, 2..3, 3..5, 5..9, 9..VERIFY_ROWS + 1]
++            vec![1..17, 17..33, 33..65, 65..129, 129..257, 257..u64::MAX]
+         );
++        assert_eq!(ranges(EVERY_ROW, &points(8)), vec![EVERY_ROW]);
++        assert_eq!(ranges(1..VERIFY_ROWS + 1, &points(512)), vec![1..VERIFY_ROWS + 1]);
+         assert_eq!(
+             ranges(VERIFY_ROWS + 1..u64::MAX, &points(64)),
+             vec![VERIFY_ROWS + 1..33, 33..u64::MAX]
+@@ -1126,96 +1010,6 @@ mod tests {
+         assert_eq!(admitted("TOKENS", &values, &conjuncts, &plain.with_param("TOKENS", 4)), [4]);
+     }
+ 
+-    #[test]
+-    fn a_grid_that_tiles_the_rows_cuts_where_its_tiles_part_the_configurations() {
+-        let statics = NativeSpecialization::new().with_static("KV", 2).with_static("G", 4);
+-        let read = |axis: &NativeNatExpr| {
+-            let mut names = Vec::new();
+-            axis.parameters(&mut names);
+-            names
+-        };
+-        let decode = 2..VERIFY_ROWS + 2;
+-        // `KV * ceil_div(M, TOKENS)`, `TOKENS in [1, 2, 4, 8]`.
+-        let tokens = NativeNatExpr::Mul(
+-            Box::new(NativeNatExpr::Dimension("KV".into())),
+-            Box::new(NativeNatExpr::CeilDiv(rows(), Box::new(parameter("TOKENS")))),
+-        );
+-        let (names, values) = (read(&tokens), assignments(&[&[1, 2, 4, 8]]));
+-        let tiles = |row: u64| tiling(&tokens, &names, &values, "M", row, &statics);
+-        // One row is one tile under every value; two part the one-row tile
+-        // from the others.
+-        assert_eq!(tiles(1), [0, 0, 0, 0]);
+-        assert_eq!(tiles(2), [0, 1, 1, 1]);
+-        assert_eq!(tiles(4), tiles(3));
+-        assert_eq!(tiles(9), tiles(8));
+-        let cuts = tile_cuts(decode.clone(), |_| true, &tiles);
+-        assert_eq!(cuts, vec![2, 3, 5]);
+-        // The decode rows' points 1, 2, 4 and 8 each take a range of their
+-        // own.
+-        assert_eq!(
+-            row_ranges(1..VERIFY_ROWS + 1, &cuts, &points(512)),
+-            vec![1..2, 2..3, 3..5, 5..VERIFY_ROWS + 1]
+-        );
+-        // A launch that does not run on both sides of a row is cut there
+-        // by its condition, never by its tiles.
+-        assert_eq!(tile_cuts(decode.clone(), |row| row >= 2, &tiles), vec![3, 5]);
+-
+-        // A tile a form selects and a parameter sizes:
+-        // `(1 - MATRIX) * M + MATRIX * ceil_div(M, max(1, WARPS * 16 / G))`,
+-        // `MATRIX in [0, 1]`, `WARPS in [4, 8, 1, 2]`, four query heads a
+-        // kv head: tiles of 16, 32, 4 and 8 rows.
+-        let binary = |make: fn(Box<NativeNatExpr>, Box<NativeNatExpr>) -> NativeNatExpr,
+-                      left: NativeNatExpr,
+-                      right: NativeNatExpr| make(Box::new(left), Box::new(right));
+-        let tile = binary(
+-            NativeNatExpr::Max,
+-            constant(1),
+-            binary(
+-                NativeNatExpr::Div,
+-                binary(NativeNatExpr::Mul, parameter("WARPS"), constant(16)),
+-                NativeNatExpr::Dimension("G".into()),
+-            ),
+-        );
+-        let formed = binary(
+-            NativeNatExpr::Add,
+-            binary(
+-                NativeNatExpr::Mul,
+-                binary(NativeNatExpr::Sub, constant(1), parameter("MATRIX")),
+-                *rows(),
+-            ),
+-            binary(
+-                NativeNatExpr::Mul,
+-                parameter("MATRIX"),
+-                binary(NativeNatExpr::CeilDiv, *rows(), tile),
+-            ),
+-        );
+-        let names = read(&formed);
+-        assert_eq!(names, ["MATRIX", "WARPS"]);
+-        let values = assignments(&[&[0, 1], &[4, 8, 1, 2]]);
+-        assert_eq!(values.len(), 8);
+-        assert_eq!(values[6], [1, 1]);
+-        // The matrix form parts from the row form at two rows, and its
+-        // four-row and eight-row tiles from the wider ones past their rows.
+-        assert_eq!(
+-            tile_cuts(decode.clone(), |_| true, |row| tiling(&formed, &names, &values, "M", row, &statics)),
+-            vec![2, 5, 9, 17]
+-        );
+-
+-        // A tile wider than the decode rows cuts nothing there; nor does
+-        // an axis the rows do not decide.
+-        let wide = assignments(&[&[32, 64, 128]]);
+-        let names = read(&tokens);
+-        assert!(tile_cuts(decode.clone(), |_| true, |row| tiling(&tokens, &names, &wide, "M", row, &statics)).is_empty());
+-        let columns = NativeNatExpr::Mul(
+-            rows(),
+-            Box::new(NativeNatExpr::CeilDiv(
+-                Box::new(NativeNatExpr::Dimension("N".into())),
+-                Box::new(parameter("TOKENS")),
+-            )),
+-        );
+-        assert!(tile_cuts(decode, |_| true, |row| tiling(&columns, &names, &wide, "M", row, &statics)).is_empty());
+-    }
+-
+     #[test]
+     fn o_indexed_entries_cut_by_their_row_dimension() {
+         let bf16 = Element::bf16();
+@@ -1244,10 +1038,10 @@ mod tests {
+         // entry monolithic; binding `"O"` partitions its row regimes.
+         assert!(row_cuts(&cuda_expand, &cuda_statics, "M", &EVERY_ROW, &points(512)).is_empty());
+         let cuda_cuts = row_cuts(&cuda_expand, &cuda_statics, "O", &EVERY_ROW, &points(512));
+-        assert_eq!(cuda_cuts, vec![2, 9, VERIFY_ROWS + 1, 65]);
++        assert_eq!(cuda_cuts, vec![VERIFY_ROWS + 1, 65]);
+         assert_eq!(
+             row_ranges(EVERY_ROW, &cuda_cuts, &points(512)),
+-            vec![1..2, 2..9, 9..VERIFY_ROWS + 1, VERIFY_ROWS + 1..65, 65..u64::MAX]
++            vec![1..VERIFY_ROWS + 1, VERIFY_ROWS + 1..65, 65..u64::MAX]
+         );
+ 
+         let metal_expand = seismic::generated::native_implementation_at::<magnitude_kernels::dense_expand::Entry>(
+@@ -1259,7 +1053,10 @@ mod tests {
+         .at_device(&seismic::device::BackendFloor(seismic::BackendName::Metal));
+         let metal_statics = cuda_statics.with_static("GB", 0).with_static("UB", 0);
+         let metal_cuts = row_cuts(&metal_expand, &metal_statics, "O", &EVERY_ROW, &points(512));
+-        assert!(metal_cuts.contains(&2), "Metal dense_expand cuts O=1: {metal_cuts:?}");
++        assert!(
++            metal_cuts.iter().all(|&cut| cut > VERIFY_ROWS),
++            "Metal dense_expand keeps the decode rows one unit: {metal_cuts:?}"
++        );
+         assert!(
+             metal_cuts.contains(&(VERIFY_ROWS + 1)),
+             "Metal dense_expand cuts verify from prefill: {metal_cuts:?}"
+@@ -1395,7 +1192,7 @@ mod tests {
+             .with_static("LB", 0)
+             .with_param("OPERAND", 0);
+         let tunable_cuts = row_cuts(&cuda_expand, &cuda_statics, "O", &EVERY_ROW, &points(512));
+-        assert_eq!(tunable_cuts, vec![2, 9, 17, 65]);
++        assert_eq!(tunable_cuts, vec![17, 65]);
+ 
+         // Once `INT8=0` is also fixed (or when the weight format itself forces
+         // `INT8=0`, such as F32 weights where `dense_bytes(W) == 4` alongside
+@@ -1403,11 +1200,8 @@ mod tests {
+         // `17..65` into `65..` instead of splitting out a dead Census-only unit.
+         let fixed_int8_statics = cuda_statics.clone().with_param("INT8", 0);
+         let cuts = row_cuts(&cuda_expand, &fixed_int8_statics, "O", &EVERY_ROW, &points(512));
+-        assert_eq!(cuts, vec![2, 9, 17]);
+-        assert_eq!(
+-            row_ranges(EVERY_ROW, &cuts, &points(512)),
+-            vec![1..2, 2..9, 9..17, 17..u64::MAX]
+-        );
++        assert_eq!(cuts, vec![17]);
++        assert_eq!(row_ranges(EVERY_ROW, &cuts, &points(512)), vec![1..17, 17..u64::MAX]);
+ 
+         let f32_expand = magnitude_kernels::dense_expand::native_entry_with(
+             magnitude_kernels::dense_expand::Elements {
+@@ -1426,11 +1220,8 @@ mod tests {
+             .unwrap()
+             .at_device(&seismic::device::BackendFloor(seismic::BackendName::Cuda));
+         let f32_cuts = row_cuts(&cuda_f32_expand, &cuda_statics, "O", &EVERY_ROW, &points(512));
+-        assert_eq!(f32_cuts, vec![2, 9, 17]);
+-        assert_eq!(
+-            row_ranges(EVERY_ROW, &f32_cuts, &points(512)),
+-            vec![1..2, 2..9, 9..17, 17..u64::MAX]
+-        );
++        assert_eq!(f32_cuts, vec![17]);
++        assert_eq!(row_ranges(EVERY_ROW, &f32_cuts, &points(512)), vec![1..17, 17..u64::MAX]);
+     }
+ 
+     #[test]
+@@ -1674,7 +1465,7 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn cuda_routed_gate_up_cuts_decode_at_m5() {
++    fn cuda_routed_gate_up_keeps_the_decode_rows_one_unit() {
+         let nvfp4 = Element::stored("nvfp4g16a4", seismic::BackendName::Cuda.resident_layout())
+             .expect("nvfp4g16a4@mma16");
+         let entry = magnitude_kernels::routed_gate_up::native_entry_with(
+@@ -1698,9 +1489,6 @@ mod tests {
+             .with_static("US", 256)
+             .with_static("LB", 0);
+         let cuts = row_cuts(&cuda, &statics, "M", &(1..17), &[1, 2, 4, 8, 16]);
+-        assert!(
+-            cuts.contains(&2) && cuts.contains(&5),
+-            "CUDA routed_gate_up must split M=1..2, M=2..5, M=5..9; got cuts={cuts:?}"
+-        );
++        assert!(cuts.is_empty(), "CUDA routed_gate_up keeps M=1..17 one unit; got cuts={cuts:?}");
+     }
+ }
+diff --git a/inference/engine/executor/src/native/tuning/tests.rs b/inference/engine/executor/src/native/tuning/tests.rs
+index 5fe9fa0087..8a8180fcec 100644
+--- a/inference/engine/executor/src/native/tuning/tests.rs
++++ b/inference/engine/executor/src/native/tuning/tests.rs
+@@ -5132,10 +5132,10 @@ fn served_row_ranges_exclude_unreachable_prefill_union_shared_callers_and_stay_c
+         case
+     };
+ 
+-    // 1. Narrow-only binding (`1..9`): zero tuning units or compiles for M >= 65
+-    //    (in fact zero for M >= 9).
++    // 1. Narrow-only binding (`1..33`): zero tuning units or compiles for M >= 65
++    //    (in fact zero for M >= 33).
+     let narrow_only = make_case("draft-narrow-only");
+-    let narrow_entries = run_walk(&[(1..9, narrow_only.clone())], None);
++    let narrow_entries = run_walk(&[(1..33, narrow_only.clone())], None);
+     let mut narrow_bindings: Vec<&str> = narrow_entries
+         .iter()
+         .map(|entry| entry.bindings.as_str())
+@@ -5143,13 +5143,8 @@ fn served_row_ranges_exclude_unreachable_prefill_union_shared_callers_and_stay_c
+     narrow_bindings.sort();
+     assert_eq!(
+         narrow_bindings,
+-        vec![
+-            "draft-narrow-only,M=1..2",
+-            "draft-narrow-only,M=2..3",
+-            "draft-narrow-only,M=3..5",
+-            "draft-narrow-only,M=5..9",
+-        ],
+-        "narrow-only binding must only tune reachable ranges inside 1..9"
++        vec!["draft-narrow-only,M=1..17", "draft-narrow-only,M=17..33"],
++        "narrow-only binding must only tune reachable ranges inside 1..33"
+     );
+     assert!(
+         narrow_bindings
+@@ -5159,16 +5154,16 @@ fn served_row_ranges_exclude_unreachable_prefill_union_shared_callers_and_stay_c
+     );
+     assert_eq!(
+         narrow_only.formations.get(),
+-        4,
+-        "only the 4 reachable narrow units should be formed"
++        2,
++        "only the 2 reachable narrow units should be formed"
+     );
+     assert!(
+         narrow_only
+             .seen
+             .borrow()
+             .iter()
+-            .all(|(label, _, _)| matches!(label.as_str(), "m1" | "m2" | "m4" | "m8")),
+-        "no unreachable M >= 16 point may be built or timed: {:?}",
++            .all(|(label, _, _)| matches!(label.as_str(), "m1" | "m2" | "m4" | "m8" | "m16" | "m32")),
++        "no unreachable M >= 64 point may be built or timed: {:?}",
+         *narrow_only.seen.borrow()
+     );
+ 
+@@ -5176,7 +5171,7 @@ fn served_row_ranges_exclude_unreachable_prefill_union_shared_callers_and_stay_c
+     let shared_narrow = make_case("shared-key");
+     let shared_wide = make_case("shared-key");
+     let shared_entries = run_walk(
+-        &[(1..9, shared_narrow.clone()), (EVERY_ROW, shared_wide.clone())],
++        &[(1..33, shared_narrow.clone()), (EVERY_ROW, shared_wide.clone())],
+         None,
+     );
+     let shared_bindings: Vec<&str> = shared_entries
+@@ -5191,11 +5186,11 @@ fn served_row_ranges_exclude_unreachable_prefill_union_shared_callers_and_stay_c
+     );
+     assert_eq!(
+         shared_entries.len(),
+-        10,
+-        "full 1..=512 CPU partition has 10 ranges without duplicate narrow splits: {shared_bindings:?}"
++        6,
++        "full 1..=512 CPU partition has 6 ranges without duplicate narrow splits: {shared_bindings:?}"
+     );
+ 
+-    // 3. Cache-hit safety: a cache hit under a narrow domain (1..9) must NOT
++    // 3. Cache-hit safety: a cache hit under a narrow domain (1..33) must NOT
+     //    suppress later wider coverage (EVERY_ROW) on the same base tuning key.
+     let root = std::env::temp_dir().join(format!(
+         "magnitude-tuning-served-range-cache-{}",
+@@ -5205,16 +5200,16 @@ fn served_row_ranges_exclude_unreachable_prefill_union_shared_callers_and_stay_c
+     let cache = KernelCache::open(root.clone(), crate::DEFAULT_KERNEL_CACHE_BYTES).unwrap();
+ 
+     let first_narrow = make_case("cache-safety");
+-    let first_entries = run_walk(&[(1..9, first_narrow)], Some(&cache));
+-    assert_eq!(first_entries.len(), 4);
++    let first_entries = run_walk(&[(1..33, first_narrow)], Some(&cache));
++    assert_eq!(first_entries.len(), 2);
+     assert!(first_entries.iter().all(|e| e.origin == TuningOrigin::Searched));
+ 
+     let later_wide = make_case("cache-safety");
+     let wide_entries = run_walk(&[(EVERY_ROW, later_wide)], Some(&cache));
+     assert_eq!(
+         wide_entries.len(),
+-        10,
+-        "wide caller after narrow cache hit must still cover all 10 ranges"
++        6,
++        "wide caller after narrow cache hit must still cover all 6 ranges"
+     );
+     let mut stored_ranges: Vec<&str> = wide_entries
+         .iter()
+@@ -5229,16 +5224,11 @@ fn served_row_ranges_exclude_unreachable_prefill_union_shared_callers_and_stay_c
+         .collect();
+     assert_eq!(
+         stored_ranges,
+-        vec![
+-            "cache-safety,M=1..2",
+-            "cache-safety,M=2..3",
+-            "cache-safety,M=3..5",
+-            "cache-safety,M=5..9",
+-        ],
++        vec!["cache-safety,M=1..17", "cache-safety,M=17..33"],
+         "narrow ranges may reuse their cached records"
+     );
+     assert!(
+-        searched_ranges.contains(&"cache-safety,M=9..17")
++        searched_ranges.contains(&"cache-safety,M=33..65")
+             && searched_ranges.contains(&"cache-safety,M=65..129")
+             && searched_ranges.contains(&"cache-safety,M=129..257")
+             && searched_ranges.contains(&"cache-safety,M=257.."),
+diff --git a/inference/engine/kernels/kernels/attention.seismic b/inference/engine/kernels/kernels/attention.seismic
+index b9428a48c2..f27b8486b2 100644
+--- a/inference/engine/kernels/kernels/attention.seismic
++++ b/inference/engine/kernels/kernels/attention.seismic
+@@ -812,10 +812,10 @@ native attention_decode for cuda from "cuda/attention_decode.cu":
+         arithmetic SLICES in [1, 2, 4, 8] default least where (MATRIX == 1 and SLICES == 1) or (MATRIX == 0 and G % SLICES == 0 and WARPS % SLICES == 0 and ((G / SLICES) * (2 * P + S) <= 1024 or SLICES == WARPS or G % (2 * SLICES) != 0)),
+         arithmetic STAGES in [2, 3, 4] default 2, arithmetic COLUMNS in [1, 2, 4] default greatest where COLUMNS == 1 or (MATRIX == 1 and (WARPS == 1 or WARPS == 2) and (2 * P + S) == 256 and COLUMNS == 4 and COLUMNS * WARPS * 32 <= device.max_group_threads), arithmetic QREG in [0, 1] default least where (QREG == 0 and MATRIX == 1 and COLUMNS == 4) or (QREG == MATRIX))
+     where KR == 0 and KS == 0 and NQ == N and RA == 0 and RT == 0 and RO == 0 and VK == 0 and SK <= 1 and (I == 0 or I == 2 * P + S) and (U == 0 or U == 1 or U == 2 * P + S) and (I == 0 or U == 0) and F <= 1 and N <= 1 and NV <= 1 and (2 * P + S) % 32 == 0 and G % SLICES == 0 and WARPS % SLICES == 0 and (MATRIX == 1 or (WARPS >= 4 and STAGES == 2 and COLUMNS == 1 and QREG == 0)) and (MATRIX == 1 or (G + WARPS) * (2 * P + S) * 4 + WARPS * (G / SLICES) * 8 <= device.shared_bytes_per_group) and (MATRIX == 0 or (SLICES == 1 and (QREG == 0 or 2 * P + S <= 256 or COLUMNS >= 2) and G <= WARPS * 16 and min((2 * P + S), 256 * COLUMNS) % (16 * COLUMNS) == 0 and ((2 * P + S) <= 256 or (2 * P + S) % 256 == 0) and ((1 - QREG) * (WARPS * 16 * (2 * P + S) + STAGES * (32 - 16 * min(1, (2 * P + S) / 257)) * ((min((2 * P + S), 256) + min(1, COLUMNS - 1) * ((2 * P + S) - min((2 * P + S), 256))) + min((2 * P + S), 256 * COLUMNS))) + QREG * max(WARPS * 16 * (2 * P + S), STAGES * (32 - 16 * min(1, (2 * P + S) / 257)) * ((min((2 * P + S), 256) + min(1, COLUMNS - 1) * ((2 * P + S) - min((2 * P + S), 256))) + min((2 * P + S), 256 * COLUMNS)))) * 2 + WARPS * COLUMNS * (2 * P + S) * 4 + 576 + min(1, COLUMNS - 1) * min(1, (2 * P + S) / 257) * COLUMNS * WARPS * 1024 <= device.shared_bytes_per_group))
+-    scratch partials bytes (M * KV * G * ceil_div(PARTS, (1 - MATRIX) * M + MATRIX * ceil_div(M, max(1, WARPS * 16 / G))) * (2 * P + S) * 4)
+-    scratch statistics bytes (M * KV * G * ceil_div(PARTS, (1 - MATRIX) * M + MATRIX * ceil_div(M, max(1, WARPS * 16 / G))) * 8)
++    scratch partials bytes (M * KV * G * PARTS * (2 * P + S) * 4)
++    scratch statistics bytes (M * KV * G * PARTS * 8)
+     launch attention_decode_partial:
+-        threadgroups (KV, ceil_div(PARTS, (1 - MATRIX) * M + MATRIX * ceil_div(M, max(1, WARPS * 16 / G))), (1 - MATRIX) * M + MATRIX * ceil_div(M, max(1, WARPS * 16 / G)))
++        threadgroups (KV, PARTS, (1 - MATRIX) * M + MATRIX * ceil_div(M, max(1, WARPS * 16 / G)))
+         threads_per_threadgroup (COLUMNS * WARPS * 32, 1, 1)
+         shared_bytes ((1 - MATRIX) * ((G + WARPS) * (2 * P + S) * 4 + WARPS * (G / SLICES) * 8) + MATRIX * (((1 - QREG) * (WARPS * 16 * (2 * P + S) + STAGES * (32 - 16 * min(1, (2 * P + S) / 257)) * ((min((2 * P + S), 256) + min(1, COLUMNS - 1) * ((2 * P + S) - min((2 * P + S), 256))) + min((2 * P + S), 256 * COLUMNS))) + QREG * max(WARPS * 16 * (2 * P + S), STAGES * (32 - 16 * min(1, (2 * P + S) / 257)) * ((min((2 * P + S), 256) + min(1, COLUMNS - 1) * ((2 * P + S) - min((2 * P + S), 256))) + min((2 * P + S), 256 * COLUMNS)))) * 2 + WARPS * COLUMNS * (2 * P + S) * 4 + 576 + min(1, COLUMNS - 1) * min(1, (2 * P + S) / 257) * COLUMNS * WARPS * 1024))
+     launch attention_decode_merge:
+@@ -1060,14 +1060,13 @@ native attention_prefill for cuda from "cuda/attention_prefill.cu":
+         QREG in [0, 1] default least where ATTEND_REGION + (65 + min(1, KS)) * 16 <= device.shared_bytes_per_group or QREG == 1)
+     # The key partitions of a query tile: SPLIT_GROUPS over the query tiles
+     # and kv heads, and for the decode row classes (M <= VERIFY_ROWS, no
+-    # WorkList): for M >= 2 and G > WARPS * 8, over head groups (G / 8, KS == 0
+-    # and G % 8 == 0) or tokens (M, KS > 0); otherwise over kv heads alone.
++    # WorkList) over kv heads alone, as one row's: head groups (G / 8) and
++    # tokens (KS > 0) of M >= 2 and G > WARPS * 8 add blocks.
+     let VERIFY_MULTI = min(1, M / 2) * (1 - min(1, M / (VERIFY_ROWS + 1))) * (1 - min(1, B)) * min(1, G / (WARPS * 8 + 1))
+     let VERIFY_GROUPED = VERIFY_MULTI * (1 - min(1, KS)) * (1 - min(1, G % 8))
+     let VERIFY_TOKENS = VERIFY_MULTI * min(1, KS)
+     let G_GROUPS = max(1, VERIFY_GROUPED * (G / 8))
+-    let VERIFY_X = VERIFY_GROUPED * G_GROUPS + VERIFY_TOKENS * M + (1 - VERIFY_GROUPED - VERIFY_TOKENS)
+-    let PARTITIONS = max(1, ceil_div(SPLIT_GROUPS, max(VERIFY_X, ceil_div(M, WARPS * 16 / G) * min(1, M / (VERIFY_ROWS + 1) + B)) * KV))
++    let PARTITIONS = max(1, ceil_div(SPLIT_GROUPS, max(1, ceil_div(M, WARPS * 16 / G) * min(1, M / (VERIFY_ROWS + 1) + B)) * KV))
+     let WIDTH = 2 * P + S
+     let WIDE = min(1, WIDTH / 257)
+     let SPLIT = WIDE * min(1, COLUMNS - 1)
+@@ -1721,10 +1720,10 @@ native attention_decode_k8v4 for cuda from "cuda/attention_decode_k8v4.cu":
+         arithmetic SLICES in [1, 2, 4, 8] default least where (MATRIX == 1 and SLICES == 1) or (MATRIX == 0 and G % SLICES == 0 and WARPS % SLICES == 0 and ((G / SLICES) * ((2 * P + S) / 32) <= 32 or SLICES == WARPS or G % (2 * SLICES) != 0)),
+         arithmetic STAGES in [2, 3, 4] default 2, arithmetic COLUMNS in [1, 2, 4] default greatest where COLUMNS == 1 or (MATRIX == 1 and (WARPS == 1 or WARPS == 2) and (2 * P + S) == 256 and COLUMNS == 4 and 2 * COLUMNS * WARPS * 32 <= device.max_group_threads), arithmetic QREG in [0, 1] default least where (QREG == 0 and MATRIX == 1 and COLUMNS == 4) or (QREG == MATRIX))
+     where NQ == N and RA == 0 and RT == 0 and RO == 0 and VK == 0 and SK <= 1 and 32 * KC == AFFINE_KEY_BITS * (2 * P + S) and 32 * VC == AFFINE_VALUE_BITS * (2 * P + S) and AFFINE_GROUP * KP == 2 * (2 * P + S) and KP == VP and (I == 0 or I == 2 * P + S) and (U == 0 or U == 1 or U == 2 * P + S) and (I == 0 or U == 0) and F <= 1 and N <= 1 and NV <= 1 and (2 * P + S == 32 or 2 * P + S == 64 or 2 * P + S == 128 or 2 * P + S == 256 or 2 * P + S == 512) and G % SLICES == 0 and WARPS % SLICES == 0 and (1 + MATRIX) * COLUMNS * WARPS * 32 <= device.max_group_threads and (MATRIX == 1 or (WARPS >= 4 and STAGES == 2 and COLUMNS == 1 and QREG == 0)) and (MATRIX == 1 or (G / SLICES) * ((2 * P + S) / 32) <= 64 or SLICES == 8 or G % (2 * SLICES) != 0) and (MATRIX == 1 or (G + WARPS) * (2 * P + S) * 4 + WARPS * (G / SLICES) * 8 <= device.shared_bytes_per_group) and (MATRIX == 0 or (SLICES == 1 and (QREG == 0 or 2 * P + S <= 256 or COLUMNS >= 2) and G <= WARPS * 16 and min((2 * P + S), 256 * COLUMNS) % (16 * COLUMNS) == 0 and ((2 * P + S) <= 256 or (2 * P + S) % 256 == 0) and ((1 - QREG) * (WARPS * 16 * (2 * P + S) + STAGES * (32 - 16 * min(1, (2 * P + S) / 256)) * ((min((2 * P + S), 256) + min(1, COLUMNS - 1) * ((2 * P + S) - min((2 * P + S), 256))) + min((2 * P + S), 256 * COLUMNS))) + QREG * max(WARPS * 16 * (2 * P + S), STAGES * (32 - 16 * min(1, (2 * P + S) / 256)) * ((min((2 * P + S), 256) + min(1, COLUMNS - 1) * ((2 * P + S) - min((2 * P + S), 256))) + min((2 * P + S), 256 * COLUMNS)))) * 2 + WARPS * COLUMNS * (2 * P + S) * 4 + min(1, COLUMNS - 1) * min(1, (2 * P + S) / 257) * 2 * COLUMNS * WARPS * 1024 + 576 <= device.shared_bytes_per_group))
+-    scratch partials bytes (M * KV * G * ceil_div(PARTS, (1 - MATRIX) * M + MATRIX * ceil_div(M, max(1, WARPS * 16 / G))) * (2 * P + S) * 4)
+-    scratch statistics bytes (M * KV * G * ceil_div(PARTS, (1 - MATRIX) * M + MATRIX * ceil_div(M, max(1, WARPS * 16 / G))) * 8)
++    scratch partials bytes (M * KV * G * PARTS * (2 * P + S) * 4)
++    scratch statistics bytes (M * KV * G * PARTS * 8)
+     launch attention_decode_k8v4_partial:
+-        threadgroups (KV, ceil_div(PARTS, (1 - MATRIX) * M + MATRIX * ceil_div(M, max(1, WARPS * 16 / G))), (1 - MATRIX) * M + MATRIX * ceil_div(M, max(1, WARPS * 16 / G)))
++        threadgroups (KV, PARTS, (1 - MATRIX) * M + MATRIX * ceil_div(M, max(1, WARPS * 16 / G)))
+         threads_per_threadgroup ((1 + MATRIX) * COLUMNS * WARPS * 32, 1, 1)
+         shared_bytes ((1 - MATRIX) * ((G + WARPS) * (2 * P + S) * 4 + WARPS * (G / SLICES) * 8) + MATRIX * (((1 - QREG) * (WARPS * 16 * (2 * P + S) + STAGES * (32 - 16 * min(1, (2 * P + S) / 256)) * ((min((2 * P + S), 256) + min(1, COLUMNS - 1) * ((2 * P + S) - min((2 * P + S), 256))) + min((2 * P + S), 256 * COLUMNS))) + QREG * max(WARPS * 16 * (2 * P + S), STAGES * (32 - 16 * min(1, (2 * P + S) / 256)) * ((min((2 * P + S), 256) + min(1, COLUMNS - 1) * ((2 * P + S) - min((2 * P + S), 256))) + min((2 * P + S), 256 * COLUMNS)))) * 2 + WARPS * COLUMNS * (2 * P + S) * 4 + min(1, COLUMNS - 1) * min(1, (2 * P + S) / 257) * 2 * COLUMNS * WARPS * 1024 + 576))
+     launch attention_decode_k8v4_merge:
+diff --git a/inference/engine/kernels/kernels/cuda/attention_decode.cu b/inference/engine/kernels/kernels/cuda/attention_decode.cu
+index 0eb573042c..c85fbe65d9 100644
+--- a/inference/engine/kernels/kernels/cuda/attention_decode.cu
++++ b/inference/engine/kernels/kernels/cuda/attention_decode.cu
+@@ -8,7 +8,7 @@
+ #define ATTENTION_QUERY_GROUP SEISMIC_DIM_G
+ #define ATTENTION_INTERLEAVED SEISMIC_DIM_I
+ #define ATTENTION_SEPARATE SEISMIC_DIM_U
+-// attention_decode (M <= 8): split-KV decode attention.
++// attention_decode (M <= VERIFY_ROWS): split-KV decode attention.
+ //
+ // L1 `attention_decode_partial`, one block per (kv head, partition, row
+ // tile). A row's tokens (its visible spans in order, then its fresh span)
+@@ -231,13 +231,9 @@ extern "C" __global__ void __launch_bounds__(WARPS * 32)
+ 
+ 
+ extern "C" __global__ void __launch_bounds__(attention::W) attention_decode_merge(SEISMIC_KERNEL_PARAMS) {
+-    constexpr int Q_TILE =
+-        SEISMIC_TUNE_MATRIX ? ((SEISMIC_TUNE_WARPS * 16 / SEISMIC_DIM_G) > 0 ? (SEISMIC_TUNE_WARPS * 16 / SEISMIC_DIM_G) : 1) : 1;
+-    const int row_slices = static_cast<int>((SEISMIC_DIM_M + Q_TILE - 1) / Q_TILE);
+-    const int active_parts = (SEISMIC_TUNE_PARTS + row_slices - 1) / row_slices;
+     attention::decode_gate<SEISMIC_TUNE_PARTS>(
+         ATTENTION_INPUTS(),
+         reinterpret_cast<const float *>(SEISMIC_PTR(SEISMIC_BUFFER_SCRATCH_PARTIALS)),
+         reinterpret_cast<const float *>(SEISMIC_PTR(SEISMIC_BUFFER_SCRATCH_STATISTICS)),
+-        SEISMIC_RESULT_0_OUT, blockIdx.x, blockIdx.y, threadIdx.x, active_parts);
++        SEISMIC_RESULT_0_OUT, blockIdx.x, blockIdx.y, threadIdx.x);
+ }
+diff --git a/inference/engine/kernels/kernels/cuda/attention_decode_k8v4.cu b/inference/engine/kernels/kernels/cuda/attention_decode_k8v4.cu
+index 16e1e18338..c6ea94e877 100644
+--- a/inference/engine/kernels/kernels/cuda/attention_decode_k8v4.cu
++++ b/inference/engine/kernels/kernels/cuda/attention_decode_k8v4.cu
+@@ -9,7 +9,7 @@
+ #define ATTENTION_QUERY_GROUP SEISMIC_DIM_G
+ #define ATTENTION_INTERLEAVED SEISMIC_DIM_I
+ #define ATTENTION_SEPARATE SEISMIC_DIM_U
+-// attention_decode_k8v4 (M <= 8): `attention_decode`'s split-KV decode over
++// attention_decode_k8v4 (M <= VERIFY_ROWS): `attention_decode`'s split-KV decode over
+ // affine K8/V4 history.
+ //
+ // L1 `attention_decode_k8v4_partial`, one block per (kv head, partition, row),
+@@ -324,13 +324,9 @@ extern "C" __global__ void __launch_bounds__(attention::W) attention_decode_k8v4
+     // Let a programmatic dependent start (its first weight loads overlap this
+     // launch; it still waits for this launch's completion).
+     seismic_dependents_launch();
+-    constexpr int Q_TILE =
+-        SEISMIC_TUNE_MATRIX ? ((SEISMIC_TUNE_WARPS * 16 / SEISMIC_DIM_G) > 0 ? (SEISMIC_TUNE_WARPS * 16 / SEISMIC_DIM_G) : 1) : 1;
+-    const int row_slices = static_cast<int>((SEISMIC_DIM_M + Q_TILE - 1) / Q_TILE);
+-    const int active_parts = (SEISMIC_TUNE_PARTS + row_slices - 1) / row_slices;
+     attention::decode_gate<SEISMIC_TUNE_PARTS>(
+         ATTENTION_INPUTS(),
+         reinterpret_cast<const float *>(SEISMIC_PTR(SEISMIC_BUFFER_SCRATCH_PARTIALS)),
+         reinterpret_cast<const float *>(SEISMIC_PTR(SEISMIC_BUFFER_SCRATCH_STATISTICS)),
+-        SEISMIC_RESULT_0_OUT, blockIdx.x, blockIdx.y, threadIdx.x, active_parts);
++        SEISMIC_RESULT_0_OUT, blockIdx.x, blockIdx.y, threadIdx.x);
+ }
+diff --git a/inference/engine/kernels/kernels/cuda/lib/attention/prefill.cuh b/inference/engine/kernels/kernels/cuda/lib/attention/prefill.cuh
+index ce1a876438..354842e202 100644
+--- a/inference/engine/kernels/kernels/cuda/lib/attention/prefill.cuh
++++ b/inference/engine/kernels/kernels/cuda/lib/attention/prefill.cuh
+@@ -454,7 +454,7 @@ struct PrefillRows {
+     static constexpr bool MULTI_TILE = MULTI;
+     static constexpr int H_TILE = HEAD_TILE;
+     static constexpr int TILE_QT = ROWS / H_TILE;
+-    static constexpr int MIN_TILES = DECODE ? ((H_TILE < G || !MULTI) ? 4 : 2) : 16;
++    static constexpr int MIN_TILES = DECODE ? 2 : 16;
+     static_assert(G % H_TILE == 0 && TILE_QT >= 1, "head tile divides G and fits a block");
+     const u8 *queries;
+     const u8 *keys;
+diff --git a/inference/engine/kernels/kernels/cuda/lib/routed/gate_up.cuh b/inference/engine/kernels/kernels/cuda/lib/routed/gate_up.cuh
+index 631f32dbc6..9fbb0054cc 100644
+--- a/inference/engine/kernels/kernels/cuda/lib/routed/gate_up.cuh
++++ b/inference/engine/kernels/kernels/cuda/lib/routed/gate_up.cuh
+@@ -95,7 +95,7 @@ constexpr bool STAGED_OPERANDS = RECIPE != 0;
+                               blockIdx.x, SEISMIC_DIM_H, SEISMIC_PTR(SEISMIC_BUFFER_SCRATCH_OPERANDS));
+ 
+ #define ROUTED_GATE_UP_GATHERED_BODY(NB)                                                                        \
+-    using Shape = routed::DecodeGatheredShape<GATHER_TPW, GATHER_KSPLIT, NB>;                                   \
++    using Shape = routed::DecodeGatheredShape<GATHER_TPW, KSPLIT, NB>;                                          \
+     using Readers = routed::DecodeReaders<packets::W0, packets::W1>;                                            \
+     __shared__ projection::GemvShared<Shape, Raw, 0, routed::DecodePoints<packets::W0, packets::W1>> shared;    \
+     __shared__ routed::Gathered table;                                                                          \
+diff --git a/inference/engine/kernels/kernels/cuda/lib/routed/up.cuh b/inference/engine/kernels/kernels/cuda/lib/routed/up.cuh
+index bedc003a95..bed2623494 100644
+--- a/inference/engine/kernels/kernels/cuda/lib/routed/up.cuh
++++ b/inference/engine/kernels/kernels/cuda/lib/routed/up.cuh
+@@ -79,7 +79,7 @@ constexpr bool STAGED_OPERANDS = RECIPE != 0;
+                               blockIdx.x, SEISMIC_DIM_H, SEISMIC_PTR(SEISMIC_BUFFER_SCRATCH_OPERANDS));
+ 
+ #define ROUTED_UP_GATHERED_BODY(NB)                                                                             \
+-    using Shape = routed::DecodeGatheredShape<GATHER_TPW, GATHER_KSPLIT, NB>;                                   \
++    using Shape = routed::DecodeGatheredShape<GATHER_TPW, KSPLIT, NB>;                                          \
+     using Readers = routed::DecodeReaders<packets::W0>;                                                         \
+     __shared__ projection::GemvShared<Shape, Raw, 0, routed::DecodePoints<packets::W0>> shared;                 \
+     __shared__ routed::Gathered table;                                                                          \
+diff --git a/inference/engine/kernels/kernels/cuda/routed_down.cu b/inference/engine/kernels/kernels/cuda/routed_down.cu
+index d96b35284c..c2bf59146f 100644
+--- a/inference/engine/kernels/kernels/cuda/routed_down.cu
++++ b/inference/engine/kernels/kernels/cuda/routed_down.cu
+@@ -91,15 +91,15 @@ __global__ void routed_down_summed(SEISMIC_KERNEL_PARAMS) { ROUTED_DOWN_SUMMED_B
+ #endif
+ 
+ #ifdef SEISMIC_FORMING_ROUTED_DOWN_GATHERED
+-template <int GATHER_KSPLIT, int GATHER_TPW>
++template <int KSPLIT, int GATHER_TPW>
+ __launch_bounds__(routed::DECODE_THREADS, routed::decode_min_blocks_tpw<1, GATHER_TPW, packets::W0>())
+-__global__ void routed_down_gathered(SEISMIC_KERNEL_PARAMS) { ROUTED_DOWN_GATHERED_BODY(GATHER_TPW, GATHER_KSPLIT, 1) }
++__global__ void routed_down_gathered(SEISMIC_KERNEL_PARAMS) { ROUTED_DOWN_GATHERED_BODY(GATHER_TPW, KSPLIT, 1) }
+ #endif
+ 
+ #ifdef SEISMIC_FORMING_ROUTED_DOWN_GATHERED16
+-template <int GATHER_KSPLIT, int GATHER_TPW>
++template <int KSPLIT, int GATHER_TPW>
+ __launch_bounds__(routed::DECODE_THREADS, routed::decode_min_blocks_tpw<routed::DECODE_BATCHES, GATHER_TPW, packets::W0>())
+ __global__ void routed_down_gathered16(SEISMIC_KERNEL_PARAMS) {
+-    ROUTED_DOWN_GATHERED_BODY(GATHER_TPW, GATHER_KSPLIT, routed::DECODE_BATCHES)
++    ROUTED_DOWN_GATHERED_BODY(GATHER_TPW, KSPLIT, routed::DECODE_BATCHES)
+ }
+ #endif
+diff --git a/inference/engine/kernels/kernels/cuda/routed_down_project.cu b/inference/engine/kernels/kernels/cuda/routed_down_project.cu
+index da27e0309f..1eab9ecbcb 100644
+--- a/inference/engine/kernels/kernels/cuda/routed_down_project.cu
++++ b/inference/engine/kernels/kernels/cuda/routed_down_project.cu
+@@ -72,19 +72,19 @@ __global__ void routed_down_project_summed(SEISMIC_KERNEL_PARAMS) {
+ #endif
+ 
+ #ifdef SEISMIC_FORMING_ROUTED_DOWN_PROJECT_GATHERED
+-template <int GATHER_KSPLIT, int GATHER_TPW>
++template <int KSPLIT, int GATHER_TPW>
+ __launch_bounds__(routed::DECODE_THREADS, routed::decode_min_blocks_tpw<1, GATHER_TPW, packets::W0>())
+ __global__ void routed_down_project_gathered(SEISMIC_KERNEL_PARAMS) {
+     ROUTED_DOWN_LATE_FAST_EXIT;
+-    ROUTED_DOWN_GATHERED_BODY(GATHER_TPW, GATHER_KSPLIT, 1)
++    ROUTED_DOWN_GATHERED_BODY(GATHER_TPW, KSPLIT, 1)
+ }
+ #endif
+ 
+ #ifdef SEISMIC_FORMING_ROUTED_DOWN_PROJECT_GATHERED16
+-template <int GATHER_KSPLIT, int GATHER_TPW>
++template <int KSPLIT, int GATHER_TPW>
+ __launch_bounds__(routed::DECODE_THREADS, routed::decode_min_blocks_tpw<routed::DECODE_BATCHES, GATHER_TPW, packets::W0>())
+ __global__ void routed_down_project_gathered16(SEISMIC_KERNEL_PARAMS) {
+     ROUTED_DOWN_LATE_FAST_EXIT;
+-    ROUTED_DOWN_GATHERED_BODY(GATHER_TPW, GATHER_KSPLIT, routed::DECODE_BATCHES)
++    ROUTED_DOWN_GATHERED_BODY(GATHER_TPW, KSPLIT, routed::DECODE_BATCHES)
+ }
+ #endif
+diff --git a/inference/engine/kernels/kernels/cuda/routed_expand.cu b/inference/engine/kernels/kernels/cuda/routed_expand.cu
+index bba0500e51..15bd68f8d7 100644
+--- a/inference/engine/kernels/kernels/cuda/routed_expand.cu
++++ b/inference/engine/kernels/kernels/cuda/routed_expand.cu
+@@ -195,7 +195,7 @@ __global__ void routed_expand_choice(SEISMIC_KERNEL_PARAMS) {
+ #endif
+ 
+ #define ROUTED_EXPAND_GATHERED_BODY(NB)                                                                        \
+-    using Shape = routed::DecodeGatheredShape<GATHER_TPW, GATHER_KSPLIT, NB>;                                  \
++    using Shape = routed::DecodeGatheredShape<GATHER_TPW, KSPLIT, NB>;                                         \
+     using RoutedReaders = routed::DecodeReaders<packets::W0, packets::W1>;                                     \
+     using SharedReaders = routed::DecodeReaders<packets::W2, packets::W3>;                                     \
+     using Points = typename projection::PointsOf<typename routed::DecodeUnion<RoutedReaders, SharedReaders>::type>::type; \
+@@ -232,7 +232,7 @@ __global__ void routed_expand_choice(SEISMIC_KERNEL_PARAMS) {
+     SHARED_EXPERT(Shape, shared, group, INBLOCK_OP);
+ 
+ #ifdef SEISMIC_FORMING_ROUTED_EXPAND_GATHERED
+-template <int GATHER_KSPLIT, int GATHER_TPW>
++template <int KSPLIT, int GATHER_TPW>
+ __launch_bounds__(routed::DECODE_THREADS, routed::decode_min_blocks<1, packets::W0, packets::W1, packets::W2, packets::W3>())
+ __global__ void routed_expand_gathered(SEISMIC_KERNEL_PARAMS) {
+     ROUTED_EXPAND_GATHERED_BODY(1)
+@@ -240,7 +240,7 @@ __global__ void routed_expand_gathered(SEISMIC_KERNEL_PARAMS) {
+ #endif
+ 
+ #ifdef SEISMIC_FORMING_ROUTED_EXPAND_GATHERED8
+-template <int GATHER_KSPLIT, int GATHER_TPW>
++template <int KSPLIT, int GATHER_TPW>
+ __launch_bounds__(routed::DECODE_THREADS, routed::decode_min_blocks<1, packets::W0, packets::W1, packets::W2, packets::W3>())
+ __global__ void routed_expand_gathered8(SEISMIC_KERNEL_PARAMS) {
+     ROUTED_EXPAND_GATHERED_BODY(1)
+@@ -248,7 +248,7 @@ __global__ void routed_expand_gathered8(SEISMIC_KERNEL_PARAMS) {
+ #endif
+ 
+ #ifdef SEISMIC_FORMING_ROUTED_EXPAND_GATHERED16
+-template <int GATHER_KSPLIT, int GATHER_TPW>
++template <int KSPLIT, int GATHER_TPW>
+ __launch_bounds__(routed::DECODE_THREADS, routed::decode_min_blocks<routed::DECODE_BATCHES, packets::W0, packets::W1, packets::W2, packets::W3>())
+ __global__ void routed_expand_gathered16(SEISMIC_KERNEL_PARAMS) {
+     ROUTED_EXPAND_GATHERED_BODY(routed::DECODE_BATCHES)
+diff --git a/inference/engine/kernels/kernels/cuda/routed_gate_up.cu b/inference/engine/kernels/kernels/cuda/routed_gate_up.cu
+index 4d5bd62adf..2435540e2b 100644
+--- a/inference/engine/kernels/kernels/cuda/routed_gate_up.cu
++++ b/inference/engine/kernels/kernels/cuda/routed_gate_up.cu
+@@ -47,7 +47,7 @@ __global__ void routed_gate_up_stage(SEISMIC_KERNEL_PARAMS) {
+ #endif
+ 
+ #ifdef SEISMIC_FORMING_ROUTED_GATE_UP_GATHERED
+-template <int GATHER_KSPLIT, int GATHER_TPW>
++template <int KSPLIT, int GATHER_TPW>
+ __launch_bounds__(routed::DECODE_THREADS, routed::decode_min_blocks_tpw<1, GATHER_TPW, packets::W0, packets::W1>())
+ __global__ void routed_gate_up_gathered(SEISMIC_KERNEL_PARAMS) {
+     ROUTED_GATE_UP_GATHERED_BODY(1)
+@@ -55,7 +55,7 @@ __global__ void routed_gate_up_gathered(SEISMIC_KERNEL_PARAMS) {
+ #endif
+ 
+ #ifdef SEISMIC_FORMING_ROUTED_GATE_UP_GATHERED8
+-template <int GATHER_KSPLIT, int GATHER_TPW>
++template <int KSPLIT, int GATHER_TPW>
+ __launch_bounds__(routed::DECODE_THREADS, routed::decode_min_blocks_tpw<1, GATHER_TPW, packets::W0, packets::W1>())
+ __global__ void routed_gate_up_gathered8(SEISMIC_KERNEL_PARAMS) {
+     ROUTED_GATE_UP_GATHERED_BODY(1)
+@@ -63,7 +63,7 @@ __global__ void routed_gate_up_gathered8(SEISMIC_KERNEL_PARAMS) {
+ #endif
+ 
+ #ifdef SEISMIC_FORMING_ROUTED_GATE_UP_GATHERED16
+-template <int GATHER_KSPLIT, int GATHER_TPW>
++template <int KSPLIT, int GATHER_TPW>
+ __launch_bounds__(routed::DECODE_THREADS, routed::decode_min_blocks_tpw<routed::DECODE_BATCHES, GATHER_TPW, packets::W0, packets::W1>())
+ __global__ void routed_gate_up_gathered16(SEISMIC_KERNEL_PARAMS) {
+     ROUTED_GATE_UP_GATHERED_BODY(routed::DECODE_BATCHES)
+diff --git a/inference/engine/kernels/kernels/cuda/routed_gate_up_part.cu b/inference/engine/kernels/kernels/cuda/routed_gate_up_part.cu
+index 411704ac17..75f893a172 100644
+--- a/inference/engine/kernels/kernels/cuda/routed_gate_up_part.cu
++++ b/inference/engine/kernels/kernels/cuda/routed_gate_up_part.cu
+@@ -96,7 +96,7 @@ __global__ void routed_gate_up_part_stage(SEISMIC_KERNEL_PARAMS) {
+ #endif
+ 
+ #ifdef SEISMIC_FORMING_ROUTED_GATE_UP_PART_GATHERED
+-template <int GATHER_KSPLIT, int GATHER_TPW>
++template <int KSPLIT, int GATHER_TPW>
+ __launch_bounds__(routed::DECODE_THREADS, routed::decode_min_blocks_tpw<1, GATHER_TPW, packets::W0, packets::W1>())
+ __global__ void routed_gate_up_part_gathered(SEISMIC_KERNEL_PARAMS) {
+     ROUTED_GATE_UP_LATE_FAST_EXIT;
+@@ -105,7 +105,7 @@ __global__ void routed_gate_up_part_gathered(SEISMIC_KERNEL_PARAMS) {
+ #endif
+ 
+ #ifdef SEISMIC_FORMING_ROUTED_GATE_UP_PART_GATHERED8
+-template <int GATHER_KSPLIT, int GATHER_TPW>
++template <int KSPLIT, int GATHER_TPW>
+ __launch_bounds__(routed::DECODE_THREADS, routed::decode_min_blocks_tpw<1, GATHER_TPW, packets::W0, packets::W1>())
+ __global__ void routed_gate_up_part_gathered8(SEISMIC_KERNEL_PARAMS) {
+     ROUTED_GATE_UP_LATE_FAST_EXIT;
+@@ -114,7 +114,7 @@ __global__ void routed_gate_up_part_gathered8(SEISMIC_KERNEL_PARAMS) {
+ #endif
+ 
+ #ifdef SEISMIC_FORMING_ROUTED_GATE_UP_PART_GATHERED16
+-template <int GATHER_KSPLIT, int GATHER_TPW>
++template <int KSPLIT, int GATHER_TPW>
+ __launch_bounds__(routed::DECODE_THREADS, routed::decode_min_blocks_tpw<routed::DECODE_BATCHES, GATHER_TPW, packets::W0, packets::W1>())
+ __global__ void routed_gate_up_part_gathered16(SEISMIC_KERNEL_PARAMS) {
+     ROUTED_GATE_UP_LATE_FAST_EXIT;
+diff --git a/inference/engine/kernels/kernels/cuda/routed_output.cu b/inference/engine/kernels/kernels/cuda/routed_output.cu
+index 8169f1073c..6dfad928b7 100644
+--- a/inference/engine/kernels/kernels/cuda/routed_output.cu
++++ b/inference/engine/kernels/kernels/cuda/routed_output.cu
+@@ -28,15 +28,15 @@ __global__ void routed_output_summed(SEISMIC_KERNEL_PARAMS) { ROUTED_OUTPUT_SUMM
+ #endif
+ 
+ #ifdef SEISMIC_FORMING_ROUTED_OUTPUT_GATHERED
+-template <int GATHER_KSPLIT, int GATHER_TPW>
++template <int KSPLIT, int GATHER_TPW>
+ __launch_bounds__(routed::DECODE_THREADS, routed::decode_branch_min_blocks<1, GATHER_TPW, packets::W0, packets::W1>())
+-__global__ void routed_output_gathered(SEISMIC_KERNEL_PARAMS) { ROUTED_OUTPUT_GATHERED_BODY(GATHER_TPW, GATHER_KSPLIT, 1) }
++__global__ void routed_output_gathered(SEISMIC_KERNEL_PARAMS) { ROUTED_OUTPUT_GATHERED_BODY(GATHER_TPW, KSPLIT, 1) }
+ #endif
+ 
+ #ifdef SEISMIC_FORMING_ROUTED_OUTPUT_GATHERED16
+-template <int GATHER_KSPLIT, int GATHER_TPW>
++template <int KSPLIT, int GATHER_TPW>
+ __launch_bounds__(routed::DECODE_THREADS, routed::decode_branch_min_blocks<routed::DECODE_BATCHES, GATHER_TPW, packets::W0, packets::W1>())
+ __global__ void routed_output_gathered16(SEISMIC_KERNEL_PARAMS) {
+-    ROUTED_OUTPUT_GATHERED_BODY(GATHER_TPW, GATHER_KSPLIT, routed::DECODE_BATCHES)
++    ROUTED_OUTPUT_GATHERED_BODY(GATHER_TPW, KSPLIT, routed::DECODE_BATCHES)
+ }
+ #endif
+diff --git a/inference/engine/kernels/kernels/cuda/routed_output_project.cu b/inference/engine/kernels/kernels/cuda/routed_output_project.cu
+index 0165077167..0a48479089 100644
+--- a/inference/engine/kernels/kernels/cuda/routed_output_project.cu
++++ b/inference/engine/kernels/kernels/cuda/routed_output_project.cu
+@@ -23,17 +23,17 @@ __global__ void routed_output_project_summed(SEISMIC_KERNEL_PARAMS) { ROUTED_OUT
+ #endif
+ 
+ #ifdef SEISMIC_FORMING_ROUTED_OUTPUT_PROJECT_GATHERED
+-template <int GATHER_KSPLIT, int GATHER_TPW>
++template <int KSPLIT, int GATHER_TPW>
+ __launch_bounds__(routed::DECODE_THREADS, routed::decode_branch_min_blocks<1, GATHER_TPW, packets::W0, packets::W1>())
+ __global__ void routed_output_project_gathered(SEISMIC_KERNEL_PARAMS) {
+-    ROUTED_OUTPUT_GATHERED_BODY(GATHER_TPW, GATHER_KSPLIT, 1)
++    ROUTED_OUTPUT_GATHERED_BODY(GATHER_TPW, KSPLIT, 1)
+ }
+ #endif
+ 
+ #ifdef SEISMIC_FORMING_ROUTED_OUTPUT_PROJECT_GATHERED16
+-template <int GATHER_KSPLIT, int GATHER_TPW>
++template <int KSPLIT, int GATHER_TPW>
+ __launch_bounds__(routed::DECODE_THREADS, routed::decode_branch_min_blocks<routed::DECODE_BATCHES, GATHER_TPW, packets::W0, packets::W1>())
+ __global__ void routed_output_project_gathered16(SEISMIC_KERNEL_PARAMS) {
+-    ROUTED_OUTPUT_GATHERED_BODY(GATHER_TPW, GATHER_KSPLIT, routed::DECODE_BATCHES)
++    ROUTED_OUTPUT_GATHERED_BODY(GATHER_TPW, KSPLIT, routed::DECODE_BATCHES)
+ }
+ #endif
+diff --git a/inference/engine/kernels/kernels/cuda/routed_output_streamed.cu b/inference/engine/kernels/kernels/cuda/routed_output_streamed.cu
+index b559f977c2..de653fc914 100644
+--- a/inference/engine/kernels/kernels/cuda/routed_output_streamed.cu
++++ b/inference/engine/kernels/kernels/cuda/routed_output_streamed.cu
+@@ -27,17 +27,17 @@ __global__ void routed_output_streamed_summed(SEISMIC_KERNEL_PARAMS) { ROUTED_OU
+ #endif
+ 
+ #ifdef SEISMIC_FORMING_ROUTED_OUTPUT_STREAMED_GATHERED
+-template <int GATHER_KSPLIT, int GATHER_TPW>
++template <int KSPLIT, int GATHER_TPW>
+ __launch_bounds__(routed::DECODE_THREADS, routed::decode_branch_min_blocks<1, GATHER_TPW, packets::W0, packets::W1>())
+ __global__ void routed_output_streamed_gathered(SEISMIC_KERNEL_PARAMS) {
+-    ROUTED_OUTPUT_GATHERED_BODY(GATHER_TPW, GATHER_KSPLIT, 1)
++    ROUTED_OUTPUT_GATHERED_BODY(GATHER_TPW, KSPLIT, 1)
+ }
+ #endif
+ 
+ #ifdef SEISMIC_FORMING_ROUTED_OUTPUT_STREAMED_GATHERED16
+-template <int GATHER_KSPLIT, int GATHER_TPW>
++template <int KSPLIT, int GATHER_TPW>
+ __launch_bounds__(routed::DECODE_THREADS, routed::decode_branch_min_blocks<routed::DECODE_BATCHES, GATHER_TPW, packets::W0, packets::W1>())
+ __global__ void routed_output_streamed_gathered16(SEISMIC_KERNEL_PARAMS) {
+-    ROUTED_OUTPUT_GATHERED_BODY(GATHER_TPW, GATHER_KSPLIT, routed::DECODE_BATCHES)
++    ROUTED_OUTPUT_GATHERED_BODY(GATHER_TPW, KSPLIT, routed::DECODE_BATCHES)
+ }
+ #endif
+diff --git a/inference/engine/kernels/kernels/cuda/routed_up.cu b/inference/engine/kernels/kernels/cuda/routed_up.cu
+index 2001392a09..7c0e9b2c64 100644
+--- a/inference/engine/kernels/kernels/cuda/routed_up.cu
++++ b/inference/engine/kernels/kernels/cuda/routed_up.cu
+@@ -29,7 +29,7 @@ __global__ void routed_up_stage(SEISMIC_KERNEL_PARAMS) {
+ #endif
+ 
+ #ifdef SEISMIC_FORMING_ROUTED_UP_GATHERED
+-template <int GATHER_KSPLIT, int GATHER_TPW>
++template <int KSPLIT, int GATHER_TPW>
+ __launch_bounds__(routed::DECODE_THREADS, routed::decode_min_blocks_tpw<1, GATHER_TPW, packets::W0>())
+ __global__ void routed_up_gathered(SEISMIC_KERNEL_PARAMS) {
+     seismic_dependency_wait();
+@@ -39,7 +39,7 @@ __global__ void routed_up_gathered(SEISMIC_KERNEL_PARAMS) {
+ #endif
+ 
+ #ifdef SEISMIC_FORMING_ROUTED_UP_GATHERED8
+-template <int GATHER_KSPLIT, int GATHER_TPW>
++template <int KSPLIT, int GATHER_TPW>
+ __launch_bounds__(routed::DECODE_THREADS, routed::decode_min_blocks_tpw<1, GATHER_TPW, packets::W0>())
+ __global__ void routed_up_gathered8(SEISMIC_KERNEL_PARAMS) {
+     seismic_dependency_wait();
+@@ -49,7 +49,7 @@ __global__ void routed_up_gathered8(SEISMIC_KERNEL_PARAMS) {
+ #endif
+ 
+ #ifdef SEISMIC_FORMING_ROUTED_UP_GATHERED16
+-template <int GATHER_KSPLIT, int GATHER_TPW>
++template <int KSPLIT, int GATHER_TPW>
+ __launch_bounds__(routed::DECODE_THREADS, routed::decode_min_blocks_tpw<routed::DECODE_BATCHES, GATHER_TPW, packets::W0>())
+ __global__ void routed_up_gathered16(SEISMIC_KERNEL_PARAMS) {
+     seismic_dependency_wait();
+diff --git a/inference/engine/kernels/kernels/cuda/routed_up_part.cu b/inference/engine/kernels/kernels/cuda/routed_up_part.cu
+index 4beb3b1234..29deba7392 100644
+--- a/inference/engine/kernels/kernels/cuda/routed_up_part.cu
++++ b/inference/engine/kernels/kernels/cuda/routed_up_part.cu
+@@ -90,7 +90,7 @@ __global__ void routed_up_part_stage(SEISMIC_KERNEL_PARAMS) {
+ #endif
+ 
+ #ifdef SEISMIC_FORMING_ROUTED_UP_PART_GATHERED
+-template <int GATHER_KSPLIT, int GATHER_TPW>
++template <int KSPLIT, int GATHER_TPW>
+ __launch_bounds__(routed::DECODE_THREADS, routed::decode_min_blocks_tpw<1, GATHER_TPW, packets::W0>())
+ __global__ void routed_up_part_gathered(SEISMIC_KERNEL_PARAMS) {
+     seismic_dependency_wait();
+@@ -101,7 +101,7 @@ __global__ void routed_up_part_gathered(SEISMIC_KERNEL_PARAMS) {
+ #endif
+ 
+ #ifdef SEISMIC_FORMING_ROUTED_UP_PART_GATHERED8
+-template <int GATHER_KSPLIT, int GATHER_TPW>
++template <int KSPLIT, int GATHER_TPW>
+ __launch_bounds__(routed::DECODE_THREADS, routed::decode_min_blocks_tpw<1, GATHER_TPW, packets::W0>())
+ __global__ void routed_up_part_gathered8(SEISMIC_KERNEL_PARAMS) {
+     seismic_dependency_wait();
+@@ -112,7 +112,7 @@ __global__ void routed_up_part_gathered8(SEISMIC_KERNEL_PARAMS) {
+ #endif
+ 
+ #ifdef SEISMIC_FORMING_ROUTED_UP_PART_GATHERED16
+-template <int GATHER_KSPLIT, int GATHER_TPW>
++template <int KSPLIT, int GATHER_TPW>
+ __launch_bounds__(routed::DECODE_THREADS, routed::decode_min_blocks_tpw<routed::DECODE_BATCHES, GATHER_TPW, packets::W0>())
+ __global__ void routed_up_part_gathered16(SEISMIC_KERNEL_PARAMS) {
+     seismic_dependency_wait();
+diff --git a/inference/engine/kernels/kernels/routed.seismic b/inference/engine/kernels/kernels/routed.seismic
+index 68a4aec83f..1fe5e37e6c 100644
+--- a/inference/engine/kernels/kernels/routed.seismic
++++ b/inference/engine/kernels/kernels/routed.seismic
+@@ -527,7 +527,7 @@ projection routed for metal:
+ # its expert's weights.
+ projection routed for cuda:
+     let DECODE_GROUPS = ceil_div(ceil_div(ceil_div(most(W, N), 16), TPW), 4 / KSPLIT) for choice | summed
+-    let GATHER_GROUPS = ceil_div(ceil_div(ceil_div(most(W, N), 16), GATHER_TPW), 4 / GATHER_KSPLIT) for choice | summed
++    let GATHER_GROUPS = ceil_div(ceil_div(ceil_div(most(W, N), 16), GATHER_TPW), 4 / KSPLIT) for choice | summed
+     let INBLOCK_SMEM_LIMIT = max(1, min(device.shared_bytes_per_group, 49152) - 4096) for choice | summed
+     let SHARED_ROW_TABLE_RESERVE = sum(W, form(W, GEMV_RECORDS) * 8192 + (1 - form(W, GEMV_RECORDS)) * form(W, S8_ENTRIES) * 16384) for choice | summed
+     let SHARED_ROW_RESERVE = 8192 + 1024 + SHARED_ROW_TABLE_RESERVE for choice | summed
+@@ -568,12 +568,6 @@ projection routed for cuda:
+     params (TPW in [1, 2] default 1 for choice | summed,
+         arithmetic KSPLIT in [1, 2, 4] default least where (KSPLIT == 1 and (most(W, WIDTH) / (64 * 2) < 8 or (most(W, WIDTH) < 4096 and ceil_div(ceil_div(most(W, N), 16), 4) * (K + SHARED) >= 2 * device.units))) or (KSPLIT == 2 and (most(W, WIDTH) / (64 * 4) < 8 or ceil_div(ceil_div(most(W, N), 16), 4 / 2) * (K + SHARED) >= 2 * device.units)) or KSPLIT == 4 for choice,
+         arithmetic KSPLIT in [1, 2, 4] default least where (KSPLIT == 1 and (most(W, WIDTH) / (64 * 2) < 8 or ceil_div(ceil_div(most(W, N), 16), 4) * (K + SHARED) >= 2 * device.units)) or (KSPLIT == 2 and (most(W, WIDTH) / (64 * 4) < 8 or ceil_div(ceil_div(most(W, N), 16), 4 / 2) * (K + SHARED) >= 2 * device.units)) or KSPLIT == 4 for summed,
+-        # Match single-row `KSPLIT`'s `2 * device.units` occupancy bar: gathered
+-        # multi-row CTAs (`NB >= 1`) are heavier in registers than single-row
+-        # decode CTAs, so demanding `4 * device.units` needlessly forces
+-        # `GATHER_KSPLIT = 2` (halving N per CTA and adding SMEM K-reduction,
+-        # 2-4x slower on high-SM GPUs) when 2+ waves already saturate the SMs.
+-        arithmetic GATHER_KSPLIT in [1, 2, 4] default least where (GATHER_KSPLIT == 1 and (most(W, WIDTH) / (64 * 2) < 8 or ceil_div(ceil_div(most(W, N), 16), 4) * 6 * (K + SHARED) >= 2 * device.units)) or (GATHER_KSPLIT == 2 and (most(W, WIDTH) / (64 * 4) < 8 or ceil_div(ceil_div(most(W, N), 16), 4 / 2) * 6 * (K + SHARED) >= 2 * device.units)) or GATHER_KSPLIT == 4 for choice | summed,
+         GATHER_TPW in [1, 2] default 1 for choice | summed,
+         form GATHERED in [0, 1] default 1 for choice,
+         # On SM120/SM121 (`device.fp4_mma == 1`), stacked direct-operand-scale
+@@ -629,18 +623,20 @@ projection routed for cuda:
+         threads_per_threadgroup (128, 1, 1)
+         shared_bytes (SHARED_ROW_FITS * most(W, WIDTH) * SHARED_ROW_PAIR_BYTES / 2)
+     launch gathered for choice when GATHERED == 1 and M >= 2 and M <= 4 and PER_ROW == 0:
+-        reads (GATHER_KSPLIT, GATHER_TPW)
++        reads (KSPLIT, GATHER_TPW)
++        alike (choice)
+         threadgroups (GATHER_GROUPS, M * K + SHARED, 1)
+         threads_per_threadgroup (128, 1, 1)
+         shared_bytes (CHOICE_NVFP4 * M * CHOICE_OP_BYTES)
+     launch gathered8 for choice when GATHERED == 1 and M >= 5 and M <= 8 and PER_ROW == 0:
+-        reads (GATHER_KSPLIT, GATHER_TPW)
++        reads (KSPLIT, GATHER_TPW)
++        alike (choice)
+         threadgroups (GATHER_GROUPS, M * K + SHARED, 1)
+         threads_per_threadgroup (128, 1, 1)
+         shared_bytes (CHOICE_NVFP4 * M * CHOICE_OP_BYTES)
+     launch gathered16 for choice when GATHERED == 1 and M > 8 and M <= VERIFY_ROWS and PER_ROW == 0:
+-        reads (GATHER_KSPLIT, GATHER_TPW)
+-        alike (gathered)
++        reads (KSPLIT, GATHER_TPW)
++        alike (choice)
+         threadgroups (GATHER_GROUPS, M * K + SHARED, 1)
+         threads_per_threadgroup (128, 1, 1)
+     launch stage for summed when (M >= 2 and M <= VERIFY_ROWS and any(W, (operands(W) == 3) or ((operands(W) == 1 or operands(W) == 2) and (M > 8 or device.fp4_mma == 0 or 8 * ceil_div(WIDTH / 2 + WIDTH / 16 + 4, 16) * 16 > INBLOCK_SMEM_LIMIT)))) or (SHARED_ROW_FITS == 0 and (M == 1 or M > VERIFY_ROWS) and any(W, (operands(W) == 1 or operands(W) == 2) or operands(W) == 3)):
+@@ -653,13 +649,14 @@ projection routed for cuda:
+         threads_per_threadgroup (128, 1, 1)
+         shared_bytes (SHARED_ROW_FITS * most(W, WIDTH) * SHARED_ROW_PAIR_BYTES / 2)
+     launch gathered for summed when M > 1 and M <= 8:
+-        reads (GATHER_KSPLIT, GATHER_TPW)
++        reads (KSPLIT, GATHER_TPW)
++        alike (summed)
+         threadgroups (GATHER_GROUPS, M * K + SHARED, 1)
+         threads_per_threadgroup (128, 1, 1)
+         shared_bytes (SUMMED_INBLOCK_SHARED)
+     launch gathered16 for summed when M > 8 and M <= VERIFY_ROWS:
+-        reads (GATHER_KSPLIT, GATHER_TPW)
+-        alike (gathered)
++        reads (KSPLIT, GATHER_TPW)
++        alike (summed)
+         threadgroups (GATHER_GROUPS, M * K + SHARED, 1)
+         threads_per_threadgroup (128, 1, 1)
+     launch grids for grouped when STACKED == 1:
+diff --git a/inference/engine/kernels/tests/attention_family.rs b/inference/engine/kernels/tests/attention_family.rs
+index ae65b2dfa4..fedb5c2f3a 100644
+--- a/inference/engine/kernels/tests/attention_family.rs
++++ b/inference/engine/kernels/tests/attention_family.rs
+@@ -4081,6 +4081,11 @@ fn check_verify_widths(
+                             expected.2.clone(),
+                         );
+                         check(&format!("{label} rows {block:?}"), &actual, &rows, case);
++                        let bits = |values: &[f32]| values.iter().map(|value| value.to_bits()).collect::<Vec<_>>();
++                        assert!(
++                            bits(&actual.0) == bits(&widest.0[block.start * row..block.end * row]),
++                            "{label} rows {block:?}: bits differ from the same rows at width {VERIFY_ROWS}"
++                        );
+                     }
+                 }));
+                 if outcome.is_err() {
+diff --git a/inference/engine/kernels/tests/attention_k8v4.rs b/inference/engine/kernels/tests/attention_k8v4.rs
+index bf32ffdc4c..2621961683 100644
+--- a/inference/engine/kernels/tests/attention_k8v4.rs
++++ b/inference/engine/kernels/tests/attention_k8v4.rs
+@@ -2172,7 +2172,7 @@ fn verify_rows_attend_their_history_at_every_width() {
+                         let kernel = decode_kernel(&device, geometry, &config);
+                         // Each launch against the widest block's host model
+                         // (its rows `rows`), its appended vectors among the
+-                        // widest block's; the planes it leaves.
++                        // widest block's; the planes and the bits it leaves.
+                         let run = |encoded: &Encoded, label: &str, rows: std::ops::Range<usize>| {
+                             let mut bound =
+                                 Bound::new_with_slab_rows(&device, encoded, slab_rows, false);
+@@ -2185,9 +2185,11 @@ fn verify_rows_attend_their_history_at_every_width() {
+                                 expected.1.clone(),
+                             );
+                             check(label, &widest, &gated, &bound, &block);
+-                            bound.planes()
++                            let bits = bf16_values(&gated).iter().map(|value| value.to_bits()).collect::<Vec<_>>();
++                            (bound.planes(), bits)
+                         };
+-                        let planes = run(&widest, &format!("{label} width {VERIFY_ROWS}"), 0..VERIFY_ROWS);
++                        let (planes, widest_bits) =
++                            run(&widest, &format!("{label} width {VERIFY_ROWS}"), 0..VERIFY_ROWS);
+                         for block in verify_blocks() {
+                             let mut case = Case::new(
+                                 geometry,
+@@ -2207,7 +2209,11 @@ fn verify_rows_attend_their_history_at_every_width() {
+                                 case,
+                                 planes: planes.clone(),
+                             };
+-                            run(&narrow, &format!("{label} rows {block:?}"), block.clone());
++                            let (_, bits) = run(&narrow, &format!("{label} rows {block:?}"), block.clone());
++                            assert!(
++                                bits == widest_bits[block.start * row..block.end * row],
++                                "{label} rows {block:?}: bits differ from the same rows at width {VERIFY_ROWS}"
++                            );
+                         }
+                     }));
+                     if outcome.is_err() {
+diff --git a/inference/engine/kernels/tests/checked_bundle.rs b/inference/engine/kernels/tests/checked_bundle.rs
+index e1c2dd0a69..6d0e6fd9b6 100644
+--- a/inference/engine/kernels/tests/checked_bundle.rs
++++ b/inference/engine/kernels/tests/checked_bundle.rs
+@@ -83,11 +83,10 @@ fn standard_library_round_trips_byte_identically() {
+ fn launches_chosen_by_rows_up_to_a_draft_verification_are_row_classes() {
+     use seismic_lang::checked::NativeSpecialization;
+     use seismic_lang::registry::BackendName;
+-    let verify = magnitude_kernels::constants::VERIFY_ROWS;
+-    // The widest verify body on every backend is 8 rows (Metal's
+-    // PROJECTION_FOR_SEVERAL_ROWS, Vulkan's PROJECTION_GEMV_MAX_M): a wider
+-    // verification has no class there. The bodies assert the same bound.
+-    assert!(verify <= 8, "VERIFY_ROWS {verify} exceeds the 8 rows the verify bodies serve");
++    let rows_of = |backend: BackendName| match backend {
++        BackendName::Metal | BackendName::Vulkan => magnitude_kernels::constants::PROJECTION_GEMV_MAX_M,
++        _ => magnitude_kernels::constants::VERIFY_ROWS,
++    };
+     let module = decode_checked_bundle(magnitude_kernels::bundle_bytes())
+         .expect("the embedded kernel bundle decodes");
+     let (mut classes, mut offenders) = (0, Vec::new());
+@@ -96,6 +95,7 @@ fn launches_chosen_by_rows_up_to_a_draft_verification_are_row_classes() {
+             let Some(native) = module.native_implementation(entry.id, backend) else {
+                 continue;
+             };
++            let verify = rows_of(backend);
+             let row_launches = declared::row_launches(native);
+             classes += declared::row_classes(native).len();
+             for largest in [false, true] {
+diff --git a/inference/engine/kernels/tests/contract_parity.rs b/inference/engine/kernels/tests/contract_parity.rs
+index bcd67b6e1e..ab2d2d3150 100644
+--- a/inference/engine/kernels/tests/contract_parity.rs
++++ b/inference/engine/kernels/tests/contract_parity.rs
+@@ -1628,103 +1628,6 @@ fn metal_routed_decode_narrow_vs_gathered_defaults() {
+     }
+ }
+ 
+-#[test]
+-fn cuda_routed_gather_ksplit_defaults() {
+-    let bf16 = Element::bf16();
+-    let cuda_5090 = OverrideDevice {
+-        backend: BackendName::Cuda,
+-        overrides: &[("units", 170)],
+-    };
+-    let cuda_spark = OverrideDevice {
+-        backend: BackendName::Cuda,
+-        overrides: &[("units", 48)],
+-    };
+-
+-    // Inkling 2 Mini (H=2304, F=1152, K=8, SHARED=0):
+-    // - M=1 keeps KSPLIT=4 (gate_up) / KSPLIT=2 (down) to fill 170 SMs.
+-    // - Gathered verify (6 * (K + SHARED) = 48 active experts) defaults to GATHER_KSPLIT=1
+-    //   on both RTX 5090 (units=170) and Spark (units=48).
+-    let gate_up_dims = [
+-        ("M", 8),
+-        ("H", 2304),
+-        ("E", 128),
+-        ("K", 8),
+-        ("F", 1152),
+-        ("GS", 0),
+-        ("US", 0),
+-        ("XS", 0),
+-        ("TR", 0),
+-        ("LB", 0),
+-    ];
+-    let gate_up_5090 = magnitude_kernels::routed_gate_up::Entry::contract_default_params(
+-        BackendName::Cuda,
+-        Some(&cuda_5090),
+-        &[("A", bf16), ("EGW", bf16), ("EUW", bf16)],
+-        &gate_up_dims,
+-    )
+-    .expect("CUDA routed_gate_up Inkling 5090 defaults resolve");
+-    assert_eq!(param_value(&gate_up_5090, "KSPLIT"), 4);
+-    assert_eq!(param_value(&gate_up_5090, "GATHER_KSPLIT"), 1);
+-
+-    let gate_up_spark = magnitude_kernels::routed_gate_up::Entry::contract_default_params(
+-        BackendName::Cuda,
+-        Some(&cuda_spark),
+-        &[("A", bf16), ("EGW", bf16), ("EUW", bf16)],
+-        &gate_up_dims,
+-    )
+-    .expect("CUDA routed_gate_up Inkling Spark defaults resolve");
+-    assert_eq!(param_value(&gate_up_spark, "GATHER_KSPLIT"), 1);
+-
+-    let down_dims = [
+-        ("M", 8),
+-        ("H", 2304),
+-        ("E", 128),
+-        ("K", 8),
+-        ("F", 1152),
+-        ("XS", 0),
+-        ("TR", 0),
+-    ];
+-    let down_5090 = magnitude_kernels::routed_down::Entry::contract_default_params(
+-        BackendName::Cuda,
+-        Some(&cuda_5090),
+-        &[("A", bf16), ("EDW", bf16), ("R", bf16)],
+-        &down_dims,
+-    )
+-    .expect("CUDA routed_down Inkling 5090 defaults resolve");
+-    assert_eq!(param_value(&down_5090, "KSPLIT"), 2);
+-    assert_eq!(param_value(&down_5090, "GATHER_KSPLIT"), 1);
+-
+-    let down_spark = magnitude_kernels::routed_down::Entry::contract_default_params(
+-        BackendName::Cuda,
+-        Some(&cuda_spark),
+-        &[("A", bf16), ("EDW", bf16), ("R", bf16)],
+-        &down_dims,
+-    )
+-    .expect("CUDA routed_down Inkling Spark defaults resolve");
+-    assert_eq!(param_value(&down_spark, "GATHER_KSPLIT"), 1);
+-
+-    // Small N / tiny K still analytically splits to GATHER_KSPLIT=4 on wide SMs.
+-    let small_5090 = magnitude_kernels::routed_gate_up::Entry::contract_default_params(
+-        BackendName::Cuda,
+-        Some(&cuda_5090),
+-        &[("A", bf16), ("EGW", bf16), ("EUW", bf16)],
+-        &[
+-            ("M", 8),
+-            ("H", 2048),
+-            ("E", 16),
+-            ("K", 2),
+-            ("F", 256),
+-            ("GS", 0),
+-            ("US", 0),
+-            ("XS", 0),
+-            ("TR", 0),
+-            ("LB", 0),
+-        ],
+-    )
+-    .expect("CUDA routed_gate_up small defaults resolve");
+-    assert_eq!(param_value(&small_5090, "GATHER_KSPLIT"), 4);
+-}
+-
+ #[test]
+ fn cpu_gated_delta_chunk_rows_default_respects_worker_parallelism() {
+     let f32_el = Element::f32();
+diff --git a/inference/engine/kernels/tests/routed.rs b/inference/engine/kernels/tests/routed.rs
+index eff76fff5c..8e44d163fc 100644
+--- a/inference/engine/kernels/tests/routed.rs
++++ b/inference/engine/kernels/tests/routed.rs
+@@ -2685,16 +2685,12 @@ fn decode_specialization<E: seismic::Entry>(
+         .unwrap();
+     let statics = single_stream_statics(&implementation.statics, statics);
+     // The per-choice decode expansion, for an entry with a gathered form
+-    // the mapping does not name (`GATHERED`, `MATRIX`, `GATHER_TPW`, `GATHER_KSPLIT`).
++    // the mapping does not name (`GATHERED`, `MATRIX`, `GATHER_TPW`).
+     let gather_tpw = mapping
+         .iter()
+         .find(|(name, _)| *name == "TPW")
+         .map_or(1, |(_, value)| *value);
+-    let gather_ksplit = mapping
+-        .iter()
+-        .find(|(name, _)| *name == "KSPLIT")
+-        .map_or(1, |(_, value)| *value);
+-    let forms = [("GATHERED", 0), ("MATRIX", 0), ("GATHER_TPW", gather_tpw), ("GATHER_KSPLIT", gather_ksplit)]
++    let forms = [("GATHERED", 0), ("MATRIX", 0), ("GATHER_TPW", gather_tpw)]
+         .into_iter()
+         .filter(|(name, _)| {
+         implementation.params.iter().any(|parameter| parameter.name == *name)

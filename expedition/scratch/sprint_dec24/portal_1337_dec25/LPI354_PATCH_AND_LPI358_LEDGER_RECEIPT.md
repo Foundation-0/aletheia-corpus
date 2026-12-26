@@ -1,0 +1,9 @@
+# LPI-354 Patch + LPI-358 Ledger Registration Receipt (2026-12-26)
+
+- **10-kind Lean scan:** `LEAN_KINDS` extended with `axiom`, `opaque` plus bodyless `axiom|opaque` boundary fallback; `0644` ledger chmod preserved. `scripts/lossless_coverage_gate.py` = corpus mirror `ae8dc42186cc241346e2e0542cc95d0b4a10a7e8bfd4100a6a5ba382553a7f2f` (`755`).
+- **Unit test:** `test_harvest_axiom_and_opaque_declaration_kinds` added (`decl_kind`, line, snippet, `0644`); `tests/test_lossless_coverage_gate.py` = corpus mirror `a05907cfbdc109f627e2f2f2a1a4e3912d6ac47038a1277a2ecfea8b9b3d6bbd`.
+- **3-mode parity:** `python3 -I -B`, `-I -O -B`, `-I -B -W error` all `15/15 passed`, byte-identical stdout `da10890bcb06b1628804de896449451525f1b30ea5066a8d9a75a16b2a1a8870`.
+- **Live CI:** `Moissanite-Labs/quant#218` `11/11 pass` (exit `0`); `Moissanite-Labs/weft#557` `13/13 pass` incl. `dco` (exit `0`).
+- **Post:** `UPSTREAM_1337_CROSSPOLLINATION_POST.md` `38b37b6179168a401852a67858d4cf46acdaba374a567cb20974039913747ede`: `weft#556 -> #557`, ten kinds incl. `axiom`/`opaque`; `verify_apros_gate.py --dupes` exit `0`, `0 failure(s), 0 warning(s)`; zero home paths, internal IDs, model/CLI/vendor names; exact closing line intact. No `gh issue create`.
+- **LPI-358 ledger:** `PI_IDEAS_LEDGER.md` `ALIVE` entry, `EXPERIMENTATION_QUEUE.md` `EXP-Q-LPI358-SCALE-REVERSAL-DUALITY` `QUEUED`, `EXP-Q-LPI354-UPSTREAM-CROSSPOLLINATION` archived verbatim 1-for-1 (`CLOSED_ARCHIVED_DEC26`), `AUDIT_LOG.md` prereg `62c170e5bbbbd42753f5d89eea7a49b65ebf92a70842d565804159ce8b2d8095` (brief `bd784b2bd8a4b71b4f13cff0e396ca81db814e8f475ef563076ab92d27dc9c8f`).
+- **Health:** `HEALTHY (alerts=0, warns=1 pre-existing K-11)`, `K-09 PASS`, open WIP `25/25 <= 25`. Untouched: `unlocks_1337_dec25/`, `phi_keystone/`, `scale_reversal_duality/`.

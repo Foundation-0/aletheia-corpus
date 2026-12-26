@@ -1,0 +1,15 @@
+# GPTQ and OBQ verification receipt · 2026-12-11
+- [Moissanite-Labs/gptq-hessian-cholesky-quant-certs](https://github.com/Moissanite-Labs/gptq-hessian-cholesky-quant-certs) is public under Apache-2.0.
+- Remote `main`, local HEAD and anonymous checkout matched `78b696ab4a67504247ce041c36bb9047170db1f5`.
+- Local and fresh public clone `make check` PASS with OMP_NUM_THREADS=1. Clone ran in 7.71 s, peak RSS 195,736 KiB. Clean checkout verified and temporary directory removed.
+- Both SHA-256 checks and byte regeneration PASS. 48 rational systems across dimensions 1–12 and 5 obstruction records.
+- Python PASS in `-I -B`, `-I -O -B` and `-I -B -W error`. Each mode rejected 134 + 220 = 354 mutations.
+- All 312 KKT and deletion checks passed. RTN loss decreased in 195 cases and tied in 117.
+- 936 compensated steps, 144 row loss identities, 312 lazy block runs including 140 divisor widths. Exact residual 0.
+- Two undamped Gram failures and one indefinite failure repaired by positive shifts.
+- Six orders and 64 lattice candidates checked. Full costs were 441/100 fixed, 301/100 act-order, 501/100 greedy and 281/100 globally optimal.
+- Binary32 second pivot −1/128 produced NaN. Unit damping gave 255/128. Exact determinant 589 and 99,998,166 < κ₂ < 99,998,167.
+- Strict C11, ASan and UBSan PASS on scalar, AVX2 and AVX-512F. 4,208 systems at dimension 8 and 33,664 single-column cases.
+- Per path, 134,656 row trials and 7,002,112 words matched with zero differing bits. All 161 mutations per path rejected, 483 total.
+- Fresh clone combined kernel medians over seven trials in ns/row were scalar 139.59, AVX2 51.47 (2.712×), AVX-512F 35.53 (3.928×).
+- `aletheia audit-check` PASS, extended safety and host hygiene PASS, both verifier parity checks PASS. WEIGHTS=0. Zero warnings, bare assertions, caches, leaks or host paths.

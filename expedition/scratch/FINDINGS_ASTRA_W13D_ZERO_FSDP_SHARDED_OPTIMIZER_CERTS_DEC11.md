@@ -1,0 +1,12 @@
+# ZeRO and FSDP sharded optimiser certificates
+- [Public repository](https://github.com/Moissanite-Labs/zero-fsdp-sharded-optimizer-certs) · Apache-2.0 confirmed · clean main · WEIGHTS=0
+- Remote SHA `6902ac03b021bfd687951a5894d0a82c9fb8a144` matched local HEAD and the anonymous checkout.
+- Local and fresh anonymous `/tmp` clone passed `OMP_NUM_THREADS=1 make check`. Clone run took 15.465 s. Clone and temporary home removed.
+- 11 exact theorem records cover accounting (6), accumulation and overlap (4), and fixed-point associativity (1).
+- 5 counterexamples cover ring placement, padding, fixed microbatch size, retention cost and binary32 summation order.
+- Ring traffic is 3/2 of baseline for N ≥ 2. All 120 fixed-point reductions recover the exact sum 2⁻²⁴.
+- All five data files and SHA256SUMS reproduced byte for byte in `-I -B`, `-I -O -B` and `-I -B -W error`.
+- Python killed 932/932 mutations per mode (907 values and 25 formulae). Native killed 60/60 (45 formulae and 15 input faults) in each build. Both reached 100%.
+- Strict C11 and ASan/UBSan passed. Scalar, AVX2 and AVX-512F differed in 0 bits against the oracle and one another over 8,195 rank counts and 7,867,200 bits per path.
+- Anonymous clone medians over seven process CPU trials of 4,195,840 rows each were 30,291 µs scalar, 14,490 µs AVX2 (2.090×) and 11,897 µs AVX-512F (2.546×).
+- `aletheia audit-check` PASS locally and in the clone. All 28 files passed safety and host checks, with 0 bare assertions, 0 warnings, 0 bytecode caches and 0 leaks.

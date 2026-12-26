@@ -1,0 +1,1 @@
+The table below pools both templates and both operators for each model and direction, 212 trials each. Component columns count wins from initially correct recipients. “Full other” and “Full wrong” use all 212 trials. The last two columns restrict further to prompts where **both** formats were initially correct and show the number of such trials and their full-patch wins.

@@ -1,0 +1,21 @@
+The certificate proves a 32 MiB cache bound, not a 24 MiB one. This host has 24 MiB of L3, and the certified core is 31,086,323 bytes before decoder workspace. I’ll test the codec and recall claims independently, and keep capacity arithmetic separate from measured cache residency.
+
+The exact oracle passed all 2.4 million Voronoi inequalities, and all 65,536 finite codewords round-tripped. The Gaussian test shows a real MSE improvement, but less than the predicted 51.61%. At both long contexts, Woodbury recovered 46/96 early needles versus 27/96 for heavy-hitter eviction; it did not meet the separate 3× traffic gate. I’m now checking the trained-checkpoint decode and launch receipts.
+
+**Stage 1 verdict: FALSIFY. No GPU job was submitted; spend was $0.** The finite E8 codec improved distortion, and Woodbury improved long-range recall over eviction. Neither met its full promotion gate.
+
+| Test | Measured result |
+|---|---|
+| Exact E8 geometry | All 2,400,000 Voronoi inequalities passed on 10,000 vectors; all 65,536 finite codewords round-tripped. |
+| MSE vs ternary | **43.44% lower** on Gaussian inputs, **23.62%** on outliers, **38.20%** after Hadamard rotation. E8 beat uniform INT2 on all three, but missed the **51.61%** prediction. |
+| Footprint | **2.0 payload bpw; 29.5818 MiB** for the core with row scales. The native LUT brings that to **30.0818 MiB**: below 32 MiB, but larger than this host’s **24 MiB L3**. |
+| Long-context recall | At **both** T=8,192 and 16,384, E8 Woodbury recovered **46/96** early needles, versus **27/96** for heavy-hitter eviction, **0/96** for sliding window, **45/96** for ternary Woodbury and **8/96** for shuffled keys. |
+| Composition and traffic | Four constructed orthogonal patches unloaded with zero drift. The composed query read **1,024 logical coefficient bytes** versus **429** for heavy-hitter KV, so the required **3× traffic reduction failed**. |
+| Native CPU | The requantized trained checkpoint ran at **6.776 tok/s** full-depth; the packed matrix sweep reached **4.188 GB/s**. All 16 greedy outputs repeated one token, so the timing is not evidence of LM quality. RAPL was unreadable; J/tok is `null`. |
+
+C11 scalar, AVX2, VNNI and ASan/UBSan checks passed. All three isolated Python modes reproduced the scientific outputs; peak verification RSS was **136,144 KiB**.
+
+The HF launcher dry-ran successfully for both GPU flavors: one attempt, a server-side 45-minute timeout, and conservative compute bounds of **$2.113 for RTX PRO 6000** or **$3.838 for H200**. It refuses submission on this Stage-1 verdict.
+
+Findings and exact launch command: [FINDINGS.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/track3_hone_e8_scale3/FINDINGS.md)  
+11-line receipt: [track3_hone_e8_receipt.txt](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/track3_hone_e8_receipt.txt)

@@ -1,0 +1,2236 @@
+                       RESEARCH PREPRINT                                                                      16 December 2026
+
+
+
+                       Elliptic Curve Discrete Logarithms
+                       in L[1/2] Time
+                       Kaiyi Zhang
+                       Tsinghua University
+
+                       Abstract. We present a deterministic classical algorithm for computing discrete logarithms on
+                       arbitrary elliptic curves over finite fields Fq . The algorithm runs in worst-case time
+                                                           √              √           p          
+                                                  Lq [1/2, 12] = exp ( 12 + o (1)) ln q ln ln q .
+
+                       To the best of our knowledge, this is the first publicly described classical approach to achieve an
+                       L[1/2] time bound for the general elliptic curve discrete logarithm problem.
+
+
+
+
+hexagon:2612.02490v1
+                       Our approach reduces the search for a discrete logarithm to the evaluation of weighted sums. Given
+                       two points P and Q, we use elliptic nets to construct a weight that is nonzero precisely when [ x ] P = Q.
+                       By representing candidate logarithms as digit vectors and summing over spheres, we can isolate
+                       individual solutions and recover their digits successively. The key to evaluating these sums efficiently
+                       is a connection between elliptic nets, theta functions and Gaussian sums over lattices.
+                       We also give an independent formal proof in Lean 4 that a different deterministic algorithm solves
+                       the same problem in worst-case time Lq [1/2, c] for some absolute constant c > 0.
+
+
+                       1 The question and the two bounds
+                         Let p be a prime and f a monic irreducible polynomial of degree m over F p . The field
+                       k = F p [t0 ]/( f ) of size q = pm is given in its power basis. We allow all nonsingular long
+                       Weierstrass equations
+
+                                                  E:    y2 + a1 xy + a3 y = x3 + a2 x2 + a4 x + a6                         (1.1)
+
+                       over k, with identity O. Given P, Q ∈ E(k), the requested output is the least i ≥ 0 with
+                       [i ] P = Q, or a separate word for absence. A second output format includes ord( P) even
+                       on failure. No order, factorization or membership promise is supplied. All integers are in
+                       binary. Write
+                                                       q                                          p            
+                             n = 3 + ⌈log2 q⌉,    Xn = n log2 n,     Lq [1/2, c] = exp (c + o (1)) ln q ln ln q .
+
+                       Thus an upper bound with constant c means log2 T ≤ (c + o (1)) Xn as q → ∞, uniformly on
+                       valid inputs.
+                       Theorem 1.1 (Machine-checked existence, [27]). For some fixed real c > 0, a fixed deterministic
+                       single-tape machine solves the problem in worst-case bit time bounded by Lq [1/2, c]. The version
+                       returning the order as well has such a bound, possibly with a different constant.
+                       Theorem 1.2 (Explicit bound by mathematical analysis). For each of the two output formats    √ there
+                       is a fixed deterministic single-tape machine whose worst-case bit time is bounded by Lq [1/2, 12].
+                         The two theorems have the same input and output conventions. Section 2 identifies
+                       the archived proof of Theorem 1.1. We give an independent argument for Theorem 1.2 in
+                       Sections 3–10 and Appendix A. This primarily AI-generated work awaits human review.
+                       Neither time bound predicts a practical crossover.
+
+                                                                           1
+Elliptic curve discrete logarithms                                                      Kaiyi Zhang
+
+
+
+1.1 Where the leading constant comes from
+                √
+  Arrange about n small digits into d groups of equal capacity. Write Y for the radix of a
+whole group. The integer choices in (4.1) give
+                      √ q                               √
+                  d ∼ 12 n/ log2 n,         log2 Y = (1/ 12 + o (1)) Xn .            (1.2)
+                                       √
+Write D∗ for a factor of the form 2O( n) in an upper bound. Fixed products and fixed powers
+of such factors still have this form. Their logarithms are o ( Xn ).
+   The key distinction for a single head is how far it needs to move during each part of the
+calculation. We store dense coefficient arrays on the right of an origin marker. To evaluate
+the sum at one interpolation node, we first evaluate the fixed series there. Their values,
+together with short descriptions of the exponents and constraints, fit on the left. The head
+stays on that side throughout the numerical sum, then brings one ring element back to the
+marker.
+
+              Stage                                 Count    Cost per item   Total
+              Operations with array access          Y8       Y2              Y 10
+              Local node evaluations                Y2       Y 4 nd/2        Y 6 nd/2
+
+
+All entries suppress factors D∗ . A node uses at most D∗ Y 4 frequency tuples. Each tuple
+entails at most d interval restrictions and can be handled in D∗ nd/2 steps. The two rows
+account for different runs of the head, so we add their costs. In units of Xn the normalized
+logarithmic bound is               (             √ )
+                                      10   6       12      √
+                             max √ , √ +                = 12.
+                                       12   12    2
+Section 10 proves that the numerical calculation never needs to retrieve an array coefficient
+after a node has been prepared.
+
+1.2 How the sum identifies an integer
+   An elliptic net vanishes on relations among points. A polynomial quotient, evaluated
+even where both original terms vanish, produces a weight with the opposite support. A sum
+of weights could vanish by cancellation. By varying the center and the squared length of a
+digit vector, we arrange that a solution contributes alone to at least one sum. Once a sum is
+nonzero, fixing one digit at a time recovers a witness.
+   The remaining difficulty is evaluating a sum whose individual terms need not be enu-
+merated. We deform all points together to a nodal curve. Theta expansions on this family
+have quadratic exponents and signed inequalities. A signed difference for each of at most d
+quotients leaves just one interval per quotient after expansion. A rational identity replaces
+many coordinate restrictions by a single quadratic test at each digit level. Simultaneous ap-
+proximation of the remaining intervals uses a lattice Gaussian algorithm whose dependence
+on dimension s is 2O(s) .
+
+1.3 Relation to earlier work
+   We use L[1/2] as shorthand for Lq [1/2, c] with an absolute constant c > 0. For b = ⌈log2 q⌉,
+                           √
+this means a bound of 2O( b log b) . The claim in the abstract concerns a uniform worst-case
+bound over all elliptic curves and all explicitly presented finite fields.
+
+
+
+                                               2
+Elliptic curve discrete logarithms                                                                         Kaiyi Zhang
+
+
+
+Field restrictions and heuristics. Diem [2, Theorem 2] proved an expected-time bound that
+                                 √ of extension fields. For binary fields F2b , Semaev [19]
+is subexponential for certain families
+gave a heuristic estimate of 2O( b log b) based on summation polynomials and a first fall
+degree assumption. Theorem 1.2 requires no such assumption.
+Prime fields. Let q = p > 3 be prime and suppose Q ∈ ⟨ P⟩. Given the order of P, Akshima
+                                                                                         1/4
+et al. [1, Corollary 2] give an expected time bound of 2O(b/(log b) ) . For each fixed integer
+h ≥ 2, Kaarelson [5, Theorem 1] obtains expected time p2/h+o(1) as p grows. Under a tensor
+contraction
+         √ assumption, Liu, Zhang and Ren [8, Theorem 1.1] give a deterministic bound
+of 2O(b/ log log b) for prime-order curves. Saroha [16] extends that result to arbitrary curves
+over prime fields and includes a membership test under the same assumption. The bounds
+above do not give the L[1/2] rate.
+Coordinates and elliptic nets. The algorithm uses the coordinates of points throughout, so
+Shoup’s lower bound for generic group algorithms [20, Theorem 1] does not apply. Lauter
+and Stange [6, Theorem 1] related elliptic curve discrete logarithms in odd characteristic
+to problems about elliptic divisibility sequences. We use Stange’s elliptic nets [22] to
+construct weights supported on solutions, then sum the weights over spheres. The quadratic
+summation method grew out of earlier work on multiplicative groups of finite fields [25].
+Earlier versions. Our preprint of 15 December 2026 [26] introduced the sphere and theta
+approach and proposed the same leading constant on multiple tapes with a smaller space
+bound. Here we use rational residue weights in every characteristic and count the movements
+of a single head. We retain dense arrays, allowing D∗ Y 2 bits of space. The separate Lean
+proof [27] uses a different search procedure.
+
+2 The common specification and the archived proof
+2.1 From a word to a mathematical problem
+  The specification in Specification.lean is independent of the evaluator. A natural number
+has its binary digits in increasing order of significance, with digit β written as 1β. Append
+00. The number zero has no preceding digits. A pair has the tag 01 followed by the two
+words. Tuples associate to the right and lists end with number zero. These rules give a
+unique parse by recursion.
+  Write residues in [0, p), polynomials in ascending coefficient order and field elements with
+exactly m coefficients. The list for f includes its leading 1. Use the number zero for O and a
+coordinate pair for a finite point. The input is
+                                       (( p, f ), ( a1 , a2 , a3 , a4 , a6 ), P, Q).
+Its length is O(n) since m(1 + log p) = O(n). Primality, irreducibility, nonsingularity and
+incidence are promises. No behaviour is specified on malformed words. The problem uses
+explicit coordinates throughout.
+   The failure word is 00. A successful value i is the pair of numbers (i, 0), so i = 0 gives
+010000. For a joint answer pair the order with the answer word. The head starts over the
+first input symbol in state zero and halts over the first output symbol with all other work
+erased. The tape is two-sided. Its blank and the symbols for bits zero and one have distinct
+codes 0, 1, 2. The machine has a fixed finite alphabet and finite control.
+   In SearchAt(c) the machine and a clock t : N → N are chosen before the valid input. The
+machine halts in at most t(q) transitions and returns the specified answer. The clock satisfies
+         ln t(q)                                              p                  
+    p                −→ c,           t(q) ≤ exp (c + ϵ)           ln q ln ln q         eventually for every ϵ > 0.
+        ln q ln ln q
+
+                                                            3
+Elliptic curve discrete logarithms                                                                        Kaiyi Zhang
+
+
+
+The predicate OrderAndSearchAt uses the same quantifiers and requires the order even if the
+logarithm is absent. The limit concerns the upper bound. The running time on a particular
+input can be smaller.
+
+2.2 What was checked
+Proof of Theorem 1.1. In the versioned archive [27], the following declarations in the names-
+pace ECSolve are proved in Verification.lean.
+
+              Declaration                                 Proposition, with namespace omitted
+              elliptic_discrete_logarithm                 ∃c ∈ R,         0 < c ∧ SearchAt(c)
+              order_and_logarithm                         ∃c ∈ R,         0 < c ∧ OrderAndSearchAt(c)
+
+The definition of correctness quantifies over every natural solution, so in the success case
+the returned integer is the least one. In the other case it proves nonexistence. The predicate
+for a pair also specifies the least positive period. Thus the two propositions give the stated
+conclusions.
+   To locate the main dependencies, Algorithm.lean proves correctness of the algorithm from
+an annihilator, primary decomposition and weighted prefix searches. The simultaneous
+reconstruction and the implementation of the numerical solver in Gauss.lean discharge the
+prefix-cost premise of AlgorithmBits.lean. The machine compiler accounts for bit operations
+and single-tape simulation. There is no unimplemented summation oracle in the two
+declarations above.
+
+   The ec-dlog-lean-v1 archive uses Lean 4.30.0-rc2. Its main build checks 508 local modules.
+The build with optional parameter results checks 522. The declaration audit allows only
+propositional extensionality, classical choice and the quotient axiom. Nanoda and con-
+leche also accepted the exported proofs of the search theorem and its expanded single-tape
+statement. The external checks specify the two roots and their dependencies.
+Separation of the arguments. The following construction uses spheres in place of the prefix
+queries, and a different lattice sum routine. We do not assign a numerical value to the
+exponent of the archived compiler. Theorem 1.2 will follow by counting the operations and
+tape movements of the construction itself.
+
+3 An elliptic net supported on solutions
+3.1 A regular model for the net
+   Write L( x ) = a1 x + a3 and N ( x ) = x3 + a2 x2 + a4 x + a6 . Use affine points R j = ( x j , y j ),
+1 ≤ j ≤ s, with distinct x j and Zj = 2y j + L( x j ) ̸= 0. The notation Rv = ∑ j [v j ] R j is reserved
+for integer vectors v. For standard basis vectors e j , set
+
+                A j (v) = 2v2j − v j ∑ vi ,   Bij (v) = vi v j ,           Dv = ∑ A j (v) + ∑ Bij (v).
+                                     i                                               j             i< j
+
+Following the net convention of [22], we fix the normalization of Wv by the complex formula
+
+                                                           σ(∑ j v j z j )
+                                 Wv =                  A j (v)
+                                                                                               .                (3.1)
+                                         ∏ j σ(z j )             ∏i< j σ (zi + z j ) Bij (v)
+
+Here σ (z) = z + O(z5 ), x = ℘ − ( a21 + 4a2 )/12 and 2y + L( x ) = −℘′ . Thus W0 = 0,
+W−v = −Wv , Wei = Wei +e j = 1 for i ̸= j, and W2ei = Zi . We spell out the algebraic meaning
+of (3.1) since the characteristic can divide an index.
+
+                                                                 4
+Elliptic curve discrete logarithms                                                                             Kaiyi Zhang
+
+
+
+   Over Z[ a1 , a2 , a3 , a4 , a6 , x1 , . . . , xs ] adjoin y j subject to y2j + L( x j )y j = N ( x j ). Denote this
+ring by A. It is free on the squarefree monomials in the y j . It embeds in its characteristic-zero
+generic fibre, a domain by geometric integrality of the product of the generic curves. Put
+
+                       Ej = Zj2 = L( x j )2 + 4N ( x j ),                  D = ∏ E j ∏ ( x j − x i ).
+                                                                                    j      i< j
+
+Use weights one for all base indeterminates and two for y j . Reduction in the free basis never
+increases weighted degree.
+                                                                                    2
+Lemma 3.1. If ∥v∥1 ≤ H for an integer H ≥ 1, then D H Wv ∈ A and its weighted degree is
+O(s2 H 2 ). Under any specialization to the indicated open set of a smooth curve,
+
+                                          Wv = 0          ⇐⇒              Rv = O.
+
+Proof. For v ̸= 0 discard zero entries. Set mi = |vi |, ϵi = sgn(vi ), hi = (m2i ) and u = ∑i mi .
+Let f j be the usual ordered basis 1, x, y, x2 , xy, . . . of L(u[O]), with the first u elements taken
+in order of pole. In particular, xi has pole order 2i and xi y has pole order 2i + 3. At ϵi Ri
+expand the ordinate as ηi (w) in w = x − xi . Form
+
+                            M(i,h),j = [wh ] f j ( xi + w, ηi (w)),                     0 ≤ h < mi ,
+
+with rows ordered first by i, then by h. The confluent formula in our convention is
+
+                                                 m i u + ∑ j >i m i m j    det M ∏i (−ϵi Zi )hi
+                        Wv = (−1)∑i hi ∏ ϵi                                                                .         (3.2)
+                                             i                            ∏i< j, ϵi =ϵj ( x j − xi )mi m j
+
+Before confluence we use the Frobenius–Stickelberger determinant formula, in the basis
+above. For its derivative form see Ônishi [13, equation (0.1)]. With complex parameters wi
+our normalization gives
+
+                                                     σ ( ∑ i wi ) ∏ i < j σ ( wi − w j )
+                                 det( f j (wi )) =                                                .
+                                                                   ∏ i σ ( wi ) u
+Fix all but the last point in general position. Both sides are elliptic with pole order at most u
+at O and vanish at the first u − 1 points. Riemann–Roch leaves a one-dimensional space. The
+leading term as the last point tends to O reduces the scalar to that for u − 1, starting from 1.
+Let the ith cluster coalesce at ϵi zi . Divide by its Vandermonde in the increments, in increasing
+row order. The confluence on the left supplies (−ϵi Zi )hi , and the internal differences on the
+right supply (−1)hi . For pairs of equal signs use σ (zi − z j )σ (zi + z j ) = ( x j − xi )σ (zi )2 σ (z j )2 .
+                                                                                                        mm
+Opposite signs give a signed sum argument. The sign from every pair of clusters is ϵi i j
+and the point denominators contribute ∏i ϵimi u . This proves (3.2).
+   If ηi = ∑ bh wh , then b0 is yi or − L( xi ) − yi , and
+                                                                                 !
+                                                                    h −1
+                        ϵi Zi
+                  bh =          [ w h ] N ( x i + w ) − a 1 bh −1 − ∑ b j bh − j   ( h ≥ 1).
+                         Ei                                         j =1
+
+
+Induction gives Ei2h−1 bh ∈ A of weighted degree at most 12h − 2 for h ≥ 1. In the induction
+the two positive indices in a product have combined denominator Ei2h−2 before the final
+division. Multiplying row (i, h) by Ei2h now gives entries of weighted degree at most 16u.
+The total exponent used at i is mi (mi − 1). Every remaining denominator exponent is at most
+                                                             2
+u2 . The determinant, factors Zihi and unused factors of D H have combined degree at most
+24s2 H 2 .
+
+                                                              5
+Elliptic curve discrete logarithms                                                                  Kaiyi Zhang
+
+
+
+  This defines the same rational net in every characteristic. Singularity of the matrix is
+equivalent to a nonzero function in L(u[O]) vanishing with the indicated multiplicities. The
+degree is exhausted. The divisor criterion on a genus-one curve is precisely ∑i [mi ]ϵi Ri =
+O. Coefficients of formal series, rather than divided derivatives, give this test also in
+characteristics two and three. For v = 0 take the zero element directly.
+
+3.2 Regularizing a multiplication quotient
+   The addition identity for (3.1), in the form of Stange [22, Lemma 4.2], gives
+                                        Wu+v Wu−v = ( x ( Rv ) − x ( Ru ))Wu2 Wv2 ,                       (3.3)
+                              ∑      Wu+v Wu−v Ww2 = 0.                                                   (3.4)
+                               cyc
+
+The first line holds on the open set where Ru , Rv are affine. This follows from the
+characteristic-zero identity on the smooth locus by regularity there. The second, summed
+cyclically over (u, v, w), is a regular identity without coordinates of these sums. We may
+prove it in characteristic zero and specialize in A[1/D ]. The same argument applies below
+after denominators have been removed.
+   Fix e = e1 . For odd b > 0 write ψb ( x ) = ∑ljb=0 c j x j for the division polynomial, with formal
+degree lb = (b2 − 1)/2 and leading coefficient b before reduction. Set
+                                                                       lb
+                                                              Cb,v = ∑ c j Xv (Wv2 )lb − j .
+                                                                                 j
+                        Xv = x1 Wv2 − Wv+e Wv−e ,                                                         (3.5)
+                                                                      j =0
+
+If Wv ̸= 0, then Xv = Wv2 x ( Rv ) by (3.3). At a zero it equals −Wv+e Wv−e ̸= 0 by Lemma 3.1.
+In particular X0 = 1. The division-polynomial identity and composition give
+                         Wbv = Wv Cb,v ,                                     Cbc,v = Cb,cv Cc,v ,         (3.6)
+                     Wv = 0 =⇒          Cb,v = bXvlb .                                                    (3.7)
+For v ̸= 0 cancel Wv in the universal fraction field first, using (3.1). Formula (3.5) extends the
+result through its zero set. At v = 0 the assertion is immediate. No inverse of b was used.
+   For clarity, the standard division polynomial recurrences [21] have ψj = Z [2| j] Pj ( x ) for
+Z = 2y + L( x ). With F = Z2 and ϵ = [2 | k ] they read
+                    P2k+1 = F2ϵ Pk+2 Pk3 − F2(1−ϵ) Pk−1 Pk3+1                           ( k ≥ 2),
+                       P2k = Pk ( Pk+2 Pk2−1 − Pk−2 Pk2+1 )                             ( k ≥ 3).
+For reference let b2 = a21 + 4a2 , b4 = 2a4 + a1 a3 , b6 = a23 + 4a6 and b8 = a21 a6 + 4a2 a6 − a1 a3 a4 +
+a2 a23 − a24 . The initial values, obtained also from (3.2) in rank one, are P1 = P2 = 1 and
+               P3 = 3x4 + b2 x3 + 3b4 x2 + 3b6 x + b8 ,
+             P4 = 2x6 + b2 x5 + 5b4 x4 + 10b6 x3 + 10b8 x2 + (b2 b8 − b4 b6 ) x + b4 b8 − b62 .
+The recurrences follow from (3.4) on (k + 1, k, 1) and (k + 1, k − 1, 1), reducing Z2 = F before
+                                                              2
+specialization. Over the complex generic curve, ψj ∼ jz1− j , x ∼ z−2 , Z ∼ 2z−3 at zero. This
+also checks the leading coefficient for odd j. With the usual weights 2 for x and i for ai , Pj is
+homogeneous of weight j2 − 1 − 3[2 | j]. Thus every c j in (3.5) has degree at most b2 − 1 in
+the base coefficients. Lemma 3.1 applied at v, v ± e shows that
+                       2 2                             2 2
+              D ( H +2) b Cb,v ∈ A,    wt deg D ( H +2) b Cb,v ≤ 30s2 ( H + 2)2 b2 .
+                                                              
+                                                                                             (3.8)
+                                                                                        2
+Here H ≥ 1 bounds ∥v∥1 . Indeed, clearing Xv and Wv2 by D2( H +2) bounds the weighted
+degrees by 49s2 ( H + 2)2 . The homogeneous degree lb gives the asserted bound with room
+                                2
+for one further factor D ( H +2) .
+
+                                                         6
+Elliptic curve discrete logarithms                                                              Kaiyi Zhang
+
+
+
+3.3 Telescoping without dividing at a zero
+  Let M be an odd integer prime to p annihilating the points. Fix a chain 0 = A0 <
+A1 < · · · < At = M with odd differences b j = A j+1 − A j . The symbols A j here are integer
+endpoints. Define
+                       Ω(v) = ∑ Cbj ,v W( A j+1 + A j )v+2e ∏ WA2 h v+e .                (3.9)
+                                         j<t                          0≤ h ≤ t
+                                                                     h̸= j,j+1
+
+Proposition 3.2. The regular identity
+                                                                  t −1
+                                       Ω(v) = CM,v WMv+2e ∏ WA2 h v+e
+                                                                  h =1
+
+holds even if a partial product vanishes. Under the annihilation hypothesis, Ω(v) ̸= 0 exactly when
+Rv = O.
+
+Proof. Write p j = WA2 j v+e and q j = WA j v+2e WA j v . In (3.4) use the triple A j+1 v + e, A j v + e, e.
+This gives
+                               q j+1 p j − q j p j+1 = Wbj v W( A j+1 + A j )v+2e .
+Multiply by the other ph and sum. Since q0 = 0 and p0 = 1, only the term at t remains.
+Cancel the common Wv universally for v ̸= 0, as above. At the zero vector use ∑ j b j = M. If
+Rv ̸= O, (3.6) forces CM,v = 0. Otherwise (3.7) is a unit and the other factors correspond to
+R1 and [2] R1 , both nonzero by the assumptions on the points.
+
+Example 3.3. On y2 = x3 + x + 1 over F13 the point (4, 2) has order nine. For the rank-one
+net and endpoints 0, 1, 4, 9 one gets
+
+                                      i b0 = 1 b1 = 3 b2 = 5 Ω(i )
+                                      0      4     12      7  10
+                                      1     12      9      5    0
+                                      8      9      4      0    0
+                                      9     12     10      8    4
+
+The entry p1 is zero at i = 8. At 0 and 9 the represented point is the same, but the weights
+differ. The search below uses only one surviving contribution at the decisive step.
+
+4 Finding the order and the least representative
+4.1 Removing two primary components
+  Compute NE = #E(k ) in polynomial bit time by Schoof’s method [17]. The fixed family of
+smooth projective Weierstrass cubics also fits the polynomial point-counting result of [14,
+Theorem F]. Field operations take polynomial bit time by reduction modulo f and polynomial
+                                                  √
+Euclidean inversion. By Hasse’s bound NE ≤ ( q + 1)2 ≤ 4q < 2n . One implementation
+works for odd primes ℓ ̸= p with the algebra
+
+                                     k [ x, y]/(ψℓ ( x ), y2 + L( x )y − N ( x )).
+
+It is finite étale of dimension ℓ2 − 1 by separability of [ℓ] and the distinct pairs of nonzero
+geometric ℓ-torsion points. For each j mod ℓ test π 2 R + [q] R = [ j]πR for the generic point R,
+with π the q-power Frobenius. Only the trace class works on all components. If a denominator
+or equality test separates components, split by the kernel and image of multiplication by
+the element in question. Over the product of fields these are complementary ideals. Their
+
+                                                          7
+Elliptic curve discrete logarithms                                                                        Kaiyi Zhang
+
+
+
+dimensions add, and linear algebra suffices. Small primes of polynomial size whose product
+           √
+exceeds 4 q determine the trace by Hasse’s bound. Taking primes by trial division suffices,
+as in the elementary counting estimate of Section 8. Successive squaring for Frobenius and
+arithmetic on the quotient algebras take polynomial bit time. This procedure works also in
+small characteristic.
+   Remove the exact powers of 2 and p from NE , counting the prime 2 only once if p = 2.
+The remaining divisor M is odd and prime to p. For each nontrivial block Nj multiply both
+points by NE /Nj . These multipliers have gcd one. Solve each projected problem, retaining
+its actual base order r j . A failure excludes a global solution. For the joint output continue
+to compute the order in every block even if the logarithm is already known to be absent.
+Otherwise the classes combine by CRT modulo ∏ r j = ord( P), because r j | Nj and the blocks
+are pairwise coprime. This remains valid for a noncyclic point group. The trivial group and
+zero points are handled directly. If the base is zero its order is one. Otherwise a zero target
+has logarithm zero but the order computation still proceeds.
+   For a block ℓ a with ℓ = 2 or p, use the digit recovery of Pohlig and Hellman [15, Section IV]
+in additive notation. Find the base order ℓb by repeated multiplication, and check [ℓb ] Q = O
+in this block. If b > 0, starting with x0 = 0 solve successively
+
+              [ℓb−1− j ]( Q − [ x j ] P) = [c j ]([ℓb−1 ] P),   x j +1 = x j + ℓ j c j ,   0 ≤ c j < ℓ.
+
+At each step the left side is ℓ-torsion. Reject if the digit does not exist and verify the final
+equation. For ℓ = 2, 3 direct comparison suffices.
+   For ℓ = p > 3 pass to short form y2 = x3 + Ax + B0 . Use the logarithmic differential of
+Semaev [18]. For a nonzero p-torsion point R take f R with divisor p[ R] − p[O]. Since all
+multiplicities vanish in k, d f R / f R = c( R)ω is regular, where ω = −dx/(2y). Put c(O) = 0.
+The map c is additive because f R f R′ / f R+ R′ is a constant times the pth power of the ratio of a
+line to a vertical line, with the usual vertical and identity conventions. Its kernel is trivial.
+Indeed d f R = 0 implies f R ∈ k ( E) p by separability of x and [k( E) : k ( E) p ] = p. This would
+make [ R] − [O] principal.
+   For a deterministic evaluation use w = x/y at O. Then x = w−2 (1 + O(w4 )), y =
+  −
+w 3 (1 + O(w4 )), ω = (1 + O(w4 ))dw. In Miller’s addition chain [11, Algorithm 1] for the
+divisor j[ R] − [ jR] − ( j − 1)[O], record the linear coefficient after factoring out the leading
+monomial of each function in w. Multiplication adds the coefficients. A nonvertical chord or
+tangent of slope λ contributes −λ, and a vertical line contributes zero. The final coefficient
+at j = p is c( R). This needs O(log p) field operations. Divide the two nonzero differential
+coordinates as appropriate, taking zero directly for a zero target, then test for a prime-field
+digit and verify the point equation.
+
+4.2 A query on a sphere
+   Choose the following integers, computed by exact comparisons,
+
+                 √
+                            q              
+           a = ⌈ n ⌉, d =       12n/⌈log2 n⌉ , g = ⌈ a/d⌉, Arad = 2⌈n/(2a)⌉ ,
+                                                                                                                (4.1)
+                                          B = A2rad + 1,        Y = Bg .
+
+In particular B is odd, B a > 2n and Y d ≥ B a . We have log2 B = n/a + O(1) and gd ≤ a + d.
+These give (1.2). The choice does not depend on the characteristic. Bounded input sizes can
+always be handled by repeated point addition.
+
+
+
+                                                           8
+Elliptic curve discrete logarithms                                                                          Kaiyi Zhang
+
+
+
+  From now on use the remaining odd block and write P, Q for its points. Both are killed
+by M < 2n . The actual order r of P is unknown. We need only sums of (3.9) with
+                                                                           k 0 −1
+                                     i = C + val( x ),       val( x ) = ∑ B j x j ,
+                                                                           j =0                                   (4.2)
+                                                             a ( B − 1)2
+                        x ∈ Zk 0 ,       ∥ x ∥2 = J ≤ J∗ =                 ,        0 ≤ k0 ≤ a.
+                                                                   4
+We use v = i on P for the order and v = (i, −1) on P, Q for search. In the latter case test
+Q = O, ± P first. All other input columns satisfy the hypotheses of Section 3.
+Lemma 4.1 (Isolation). If |i − C | ≤ ( Bk0 − 1)/2, among all representations in (4.2) with unre-
+stricted squared norm the unique shortest one is the balanced expansion, with | x j | ≤ ( B − 1)/2.
+Every other one has squared norm larger by at least two.
+
+Proof. Adding ( B − 1)/2 to each digit gives the usual complete expansion. A difference of
+two representations has the form u j = Bt j+1 − t j with t0 = tk0 = 0 and integer carries, by
+successive reduction modulo B. Writing ∆ j = t j+1 − t j gives
+
+           ∑ u2j = ( B − 1)2 ∑ t2j+1 + B ∑ ∆2j ,              ∑ | u j | ≤ ( B − 1 ) ∑ | t j +1 | + ∑ | ∆ j | .
+            j                        j           j             j                        j            j
+
+Thus ∥ x + u∥2 − ∥ x ∥2 ≥ ∑ j (u2j − ( B − 1)|u j |) ≥ ∑ j |∆ j |. A nonzero carry sequence starts and
+ends at zero and has total variation at least two.
+                                                                                 √
+  A nonzero sum on a sphere yields a witness. Try all | xk0 −1 | ≤ J and fix one with
+a nonzero subsum. Update J, C, k0 and continue to dimension zero. This costs at most
+    √
+a(2⌊ J∗ ⌋ + 1) more queries. There may be cancellation on other spheres.
+Order. Test positive multiples up to 8aB directly, solving the whole component by enumera-
+tion if a return occurs. Otherwise try
+
+                     1 ≤ k0 < a,                         C = ABk0 , 0 ≤ J ≤ J∗ .
+                                         4a ≤ A ≤ 8aB + 1,
+                                                           √
+Every represented integer is positive, since | val( x )| ≤ a( Bk0 − 1)/2. Take the least witness
+extracted from all nonzero sums. To see that it is r, take the largest k0 such that 8aBk0 ≤ r. It
+exists and is less than a. Round r/Bk0 to the nearest integer A. Then |r − C | ≤ ( Bk0 − 1)/2
+by oddness of B. This entire family of spheres lies in (0, 2r ). Only r can contribute and its
+shortest representation is unique. Proposition 3.2 therefore supplies a nonzero sum.
+Logarithm.   Keep that k0 , now known. Try C = ABk0 for 0 ≤ A ≤ ⌈r/Bk0 ⌉ and the same
+                                                                                √
+range of J. Each family at one center spans an interval of width at most a( Bk0 − 1) < r.
+Every solution in [0, r ) has a nearby center with a balanced representation. Its shortest sphere
+has exactly one nonzero term. Thus all sums vanish exactly in the no-solution case. Reduce
+any witness modulo r to the least nonnegative representative and check it. There are at most
+D∗ queries including recovery.
+
+4.3 Large multiples with short coefficients
+   In the base-Y expansion of M, split each nonzero even digit c as (c − 1) + 1. Add the
+resulting positive odd digits times their place values to form the chain of (3.9). There are at
+most 2d steps. Each term contains at most 4d − 1 ordinary nets and, by (3.6), at most d small
+quotients, since
+                                  CcY h ,v = Cc,Y h v ∏ CY,Y j v .                        (4.3)
+                                                               j<h
+
+
+                                                         9
+Elliptic curve discrete logarithms                                                                               Kaiyi Zhang
+
+
+
+A factor with c = 1 costs nothing.
+   Use integer columns B j e1 and, if needed, Y j e2 in the original index lattice. For each
+ordinary index multiply the base-Y coefficients of the fixed endpoint by the base-B coefficients
+of the unknown integer, retaining the convolution without carries. Coefficients of an endpoint
+are O(Y ), and each digit of the input or of a fixed center is at most D∗ . The fixed centers
+after extraction have O( a) base-B digits since their absolute values are at most (10aB + 2) B a .
+                              √
+Hence O( a + gd) = O( n) columns suffice. For quotient indices only a shift by Y j is needed.
+   Keep the first column e1 . Shift each other column by a small multiple of e1 to avoid O
+and all previous points and their negatives, and subtract the corresponding multiple from
+the coefficient of the first column. For column j there are at most 2j − 1 exclusions. Try
+shifts 0, 1, . . . , 2j − 1. They give distinct points when r > 2j − 1, which holds eventually since
+r > 8aB and j = O( a). In the odd block every nonidentity point automatically has Zj ̸= 0.
+Bounded input sizes throughout the proof can be handled by enumeration.
+   For column matrix T with columns t j , put W       e for the new net. The change of variables [22,
+Proposition 4.3] is
+                                                                                     A (v)          vi v j
+                  WTv = J (v)W
+                             e v,                                 J (v) = ∏ Wt j j           ∏ Wt +t ,
+                                                                                                    i        j
+                                                                                                                       (4.4)
+                                                                              j              i< j
+                                      2
+                  Cb,Tv = J (v)b −1 C
+                                    eb,v .                                                                             (4.5)
+
+The first line follows directly by cancelling the sigma factors in (3.1). Both sides are regular
+where the new points are admissible, so the equality specializes. The second follows from
+(3.5) because J (e1 ) = 1 and J (v + e1 )J (v − e1 ) = J (v)2 . Thus X and W 2 acquire the same
+factor before the homogeneous substitution. All fixed bases here are nonzero.
+   For a net of rank at most two evaluate a fixed large index v by choosing b to be its vector
+of residues modulo two if any entry is odd, and 2e1 otherwise. Then Wb is 1 or Z1 . Set
+u = (v + b)/2, w = (v − b)/2. By (3.4),
+
+                                Wv Wb = Wu+e Wu−e Ww2 − Ww+e Ww−e Wu2 .
+
+All indices at depth j are within distance four in maximum norm of v/2 j . Memoization
+leaves a bounded number per level. Use (3.2) for the bounded base cases. In particular the
+precomputation takes polynomial bit time in n.
+   Dropping tildes, each query is a sum of D∗ expressions of the form
+                                                h0         h1
+                                                                              Qρ ( x )
+                                          ∑ ∏ Wv (x) ∏ Cb ,w (x) ∏ cρ
+                                                       µ          ν   ν
+                                                                                         .                             (4.6)
+                                     ∥ x ∥2 = J µ =1       ν =1           ρ
+
+The indices are integral affine functions, h0 ≤ 4d − 1, h1 ≤ d, bν ≤ Y are positive odd, and
+cρ ∈ k× . The Qρ are integer-valued of degree at most two, with polynomial bit length. On
+the sphere the two index norms have respective bounds HW ≤ YD∗ and HC ≤ D∗ . These
+different bounds will be used before expanding a quotient.
+   Here and below the bounds can be formed without iterating through a sphere. For
+                                               √
+example for v = v0 + ∑ x j v′j take ∥v0 ∥1 + ⌈ J ⌉ ∑ j ∥v′j ∥1 , and increase to at least one. For
+quotient indices the convolution in (4.3) shifts positions without multiplying the digit sizes
+by bν . That multiplication is charged later, only once.
+
+5 One common degeneration over the input field
+   The aim is to compute (4.6) without expanding a multivariate polynomial table whose size
+is exponential in the number of points. All points and factors move with the same variable S.
+
+                                                            10
+Elliptic curve discrete logarithms                                                                               Kaiyi Zhang
+
+
+
+We first identify a polynomial of bounded degree whose value at S = 1 gives the answer. Its
+expansion is computed at S = 0.
+
+5.1 Projection to the chosen ordinates
+  Choose u j ∈ k× different from ±1 and pairwise distinct up to inversion. Only O(s)
+exclusions are needed. Put
+
+                                                  uj                                 u2j
+                                      ξj =                 ,          ηj =                    .
+                                               (1 − u j )2                    (1 − u j )3
+
+On the nodal curve y2 + xy = x3 , the two ordinates at ξ j are η j , −ξ j − η j . Their difference is
+u j (1 + u j )/(1 − u j )3 . Move from this curve to (1.1) by
+
+                          a1 (S) = 1 + ( a1 − 1)S,                  ai ( S ) = ai S        (i = 2, 3, 4),
+                                                                                                                       (5.1)
+                          a6 (S) = S + ( a6 − 1)S2 , x j (S) = ξ j + ( x j − ξ j )S.
+
+Then D (0) D (1) ̸= 0. Indeed ξ j − ξ i = (u j − ui )(1 − ui u j )/((1 − ui )2 (1 − u j )2 ). Here and
+below D (S) is the base polynomial defined in Section 3 after substitution. Write ES for
+the family. The usual invariants satisfy c4 ( ES ) = 1 + O(S), c6 ( ES ) = −1 + O(S), ∆( ES ) =
+− S + O ( S2 ).
+   For one sum (4.6) let
+                                                                                h1
+                                                     2
+                                            e0 = h0 HW + ( HC + 2)2 ∑ bν2 .
+                                                                               ν =1
+
+Use integer upper bounds for HW , HC . Multiply by D (S)e0 , keeping the external powers of
+the cρ as constants in k. By Lemma 3.1 and (3.8), after reduction in the free basis the result is
+
+                                ∑           FI (S) ∏ Yi ,            G (S) = ∑ FI (S) ∏ yi .
+                             I ⊆{1,...,s}         i∈ I                           I                i∈ I
+
+
+Here Yi denotes the variable ordinate at xi (S) and yi is its input value. The second operation
+is linear on the free basis. At S = 1 it is an evaluation homomorphism. Before this
+specialization we use only linearity. Thus the desired answer is G (1)/D (1)e0 . An integer K
+can be chosen with
+
+                   K ≥ max(4Y2 , 128s2 (e0 + 1)),                       K ≤ Y 2 D∗ ,                deg G ≤ K.         (5.2)
+
+After clearing, the product has weighted degree at most 30s2 e0 by the two degree bounds and
+the free-basis reductions. The base indeterminates are replaced by polynomials of degree at
+most two, so deg G ≤ 60s2 e0 . One may use the ceiling of the displayed maximum.
+  Let Yi± (S) be the unique formal branches at zero. The difference is a unit. On each branch
+vector ϵ evaluate the uncleared sum Hϵ (S), and put
+                                                                s       yi − Yi−ϵi (S)
+                                     Wϵ (S) = D (S)e0 ∏               ϵi         − ϵi     .                            (5.3)
+                                                               i =1 Yi ( S ) − Yi     (S)
+
+Two-point interpolation in every ordinate gives G = ∑ϵ Wϵ Hϵ . The same branch is used in
+every factor involving a given column. There are 2s ≤ D∗ choices. It suffices to compute the
+sum modulo SK+1 .
+
+
+
+
+                                                                11
+Elliptic curve discrete logarithms                                                                                Kaiyi Zhang
+
+
+
+5.2 Integral Tate formulas
+   Let S j (t) = ∑ a≥1 a j t a /(1 − t a ). On the Tate equation
+        Y 2 + XY = X 3 + A4 (t) X + A6 (t),                    A4 = −5S3 ,                   A6 = −(5S3 + 7S5 )/12,
+the division by twelve is made over the integers before reduction. For every integer a, 12
+divides a3 (5 + 7a2 ). The standard coordinates [9] are
+                                  U
+                               (1 − U )2 a,k∑
+                   X (U, t) =           +      kt ak (U k + U −k − 2),                                                      (5.4)
+                                            ≥1
+                                    2
+                                                                        
+                                  U                     k          k+1
+                               (1 − U )3 a,k∑
+                                                 ak          k            −k
+                    Y (U, t) =          +      t           U −           U +k .                                             (5.5)
+                                            ≥1
+                                                       2            2
+The second identity follows over characteristic zero from 2Y + X = U∂U X. Its integral
+expression works in characteristic two.
+  Seek a change of coordinates
+                                     x = γ2 X + r,         y = γ3 Y + wγ2 X + z
+from this equation to ES . With all ai = ai (S) the five equations are
+                                                                                    a1 + 2w − γ = 0,
+                                                                      a2 − wa1 + 3r − w2 = 0,
+                                                                                  a3 + ra1 + 2z = 0,
+                          a4 − wa3 + 2ra2 − (z + rw) a1 + 3r2 − 2wz − γ4 A4 = 0,
+                              a6 + ra4 + r2 a2 + r3 − za3 − rza1 − z2 − γ6 A6 = 0.
+At (γ, w, r, z, t) = (1, 0, 0, 0, 0) and S = 0 their Jacobian is
+                                                             
+                                          −1 2 0 0 0
+                                         0 −1 3 0 0
+                                                             
+                                         0     0 1 2 0 .
+                                                             
+                                         0     0 0 −1 5
+                                                             
+                                           0    0 0 0 1
+The matrix is upper triangular with diagonal −1, −1, 1, −1, 1. It is unimodular. Coefficient
+recursion gives a unique solution in k [[S]] with t(S) = −S + O(S2 ). In particular S(t) exists.
+                                                 ϵ
+Solve x j (S) = γ2 X (Uj , t) + r with Uj (0) = u j j . The initial derivative (1 + U )/(1 − U )3 is a
+                                                           ϵ
+unit. The resulting ordinate is the unique Yj j .
+
+5.3 The net and its regular quotient on every branch
+   Set Tl = l (l − 1)/2 for all integers l and define
+      Θ( Z, t) = ∑ (−1)l t Tl Z l ,         Λ ( t ) = ∏ (1 − t a )3 ,                  Hb ( Z, t) = Θ( Z b , t)/Θ( Z, t).
+                   l ∈Z                               a ≥1
+               v
+For Zv∗ = ∏ j Uj j and Gv∗ = ∏ j Θ(Uj , t) A j (v) ∏i< j Θ(Ui Uj , t)vi v j , the latter a unit, the formulas
+are
+                                                          Tv
+                            Wv = (γΛ) Dv −1 ∏ Uj j ( Gv∗ )−1 Θ( Zv∗ , t),                                                   (5.6)
+                                                  j
+                                                                Tbv j − Tv j
+                           Cb,v = (γΛ)(b −1) Dv ∏ Uj
+                                            2                                            2
+                                                                               ( Gv∗ )1−b Hb ( Zv∗ , t).                    (5.7)
+                                                      j
+
+In particular neither line requires testing a variable Zv∗ (0) for equality to one.
+
+                                                               12
+Elliptic curve discrete logarithms                                                            Kaiyi Zhang
+
+
+
+Proof. Over the complex numbers with 0 < |t| < 1 write U = exp(−z) and use periods
+2πi, log t. Comparing the polar part and the constant term in (5.4) gives X + 1/12 = ℘(z)
+and 2Y + X = −℘′ (z). The Jacobi triple product [12] gives
+
+                           Θ( Z, t) = (1 − Z ) ∏ (1 − t a )(1 − t a Z )(1 − t a /Z ).
+                                                   a ≥1
+
+Consequently ez/2 Θ(e−z , t)/Λ(t) is odd with derivative one at zero and has precisely the
+simple zeros of σ. Its quotient by σ is exp(cz2 ), since the second logarithmic derivative of
+this quotient is entire and periodic by Θ(tZ, t) = − Z −1 Θ( Z, t). The exponent cancels in (3.1)
+by
+                                  !2
+                                 ∑ vj zj      = ∑ A j (v)z2j + ∑ vi v j (zi + z j )2 .
+                                     j            j               i< j
+
+Scaling the lattice by γ−1 contributes γ Dv −1 . Collecting the remaining factors gives (5.6),
+including the sign. Write J ( Z, t) = Θ( Z, t)/(1 − Z ). The triple product gives J ∈ 1 +
+tZ[ Z, Z −1 ][[t]] and
+
+                           Hb ( Z, t) = (1 + Z + · · · + Z b−1 ) J ( Z b , t) J ( Z, t)−1 .
+In particular Hb (1, t) = b, including when p divides b after reduction.
+   To specialize, first use independent indeterminates for the nodal parameters and the input
+base coefficients and abscissas. Every initial denominator in the recursions is invertible after
+localizing the integer polynomial ring at the ui , 1 ± ui , ui − u j and 1 − ui u j for distinct indices.
+The Jacobian has determinant −1. The identities hold coefficientwise in characteristic zero by
+the analytic calculation for generic parameters, or by expanding convergent series near the
+node. The localized ring is a domain with no integer torsion. By (3.2) this first proves (5.6) in
+                                                                                                   ϵv
+its power series ring. For v ̸= 0 the constant term of the variable theta factor, 1 − ∏ j u j j j , is
+nonzero in this domain. Multiply the proposed right side of (5.7) by Wv and use (3.6), then
+cancel in the domain. For v = 0 both sides are b by X0 = 1. Now specialize to the given field,
+including at any vanishing argument of the original denominator.
+
+5.4 Three indices and one signed difference
+  The quotient contributes one direction condition, expressed as a difference of two half-lines.
+With χ(ν, k ) = 1ν≥0 − 1k<0 , put
+
+                         Λ(t)Hb ( Z, t) =       ∑ (−1)l+ν χ(ν, k)tT +T + +νk Zbl+k .
+                                                                          l   ν 1
+                                                                                                    (5.8)
+                                              l,ν,k ∈Z
+
+The ν = 0 part is paired before evaluation. More explicitly, pair
+
+                                         (l, k) ←→ (1 − l, k + b(2l − 1))                           (5.9)
+
+whenever both geometric indices are nonnegative. The exponent and the Laurent index are
+unchanged, with opposite signs. What remains has l = − j, j ≥ 0, 0 ≤ k < b(2j + 1). Every
+coefficient is then finite.
+   To prove (5.8), the meromorphic series ∑ν∈Z (−1)ν t Tν+1 /(1 − tν Z ) has product with Θ( Z, t)
+invariant under Z 7→ tZ. Indeed shift ν and use Θ(1, t) = 0. The product has no poles on the
+compact torus and its value at Z = 1 is Λ(t). Expand the positive and negative denominators
+in their respective directions on |t| < | Z | < 1. The term at zero is Θ( Z b , t)/(1 − Z ) and gives
+precisely the finite pairing above. All resulting coefficients are integral, so the identity also
+holds after reduction. In a product of quotients one may pair at the first eligible position.
+Section 6 gives a finite truncation preserving this cancellation.
+
+                                                          13
+Elliptic curve discrete logarithms                                                      Kaiyi Zhang
+
+
+
+6 A rational identity for many digits at once
+   A geometric index k in (5.8) can have size of order Y 2 D∗ . Ordinary base-B digits would
+create one interval per place. We use redundant digits and a single quadratic test for all
+coordinates at each level. The identity that makes this possible is over Q. The next section
+explains how to use it even when the denominators are divisible by the input characteristic.
+
+6.1 An identity on simultaneous residue classes
+   Let A ≥ 2 be even, B = A2 + 1 and N0 = 4B. For h ≥ 1 and z ∈ (Z/B)h define
+
+   R(v, w) = ∥v∥2 + ∥w∥2 ,            a j (z) = #{(v, w) ∈ Z2h : v + Aw ≡ z mod B, R(v, w) = j}.
+
+Lemma 6.1 (Common weights). Put Hh = ⌊hN02 /12⌋. There are rational numbers c0 , . . . , c Hh
+such that
+                                       Hh
+                                       ∑ c j a j (z) = 1            for every z.              (6.1)
+                                       j =0
+
+The weights and a positive common denominator of polynomial bit length can be found in ( B + h)O(1)
+bit operations.
+
+Proof. Give Z2 the squared norm 2(v2 + w2 ). The lattice L B defined by the zero residue has
+basis ( B, 0), (− A, 1) and Gram matrix
+                                                                        
+                            B −A                2            −1       1 A
+                 G = 2B             , det G = 4B ,      N0 G = 2             .
+                           −A 1                                       A B
+
+Write L = LhB , D = L∨ /L and Q L ( x ) = ⟨ x, x ⟩/2. The pairing β on D modulo one is
+nondegenerate. The quadratic form Q L on D takes values in N10 Z/Z, and N0 D = 0. Since
+L ⊆ Z2h ⊆ L∨ , each z picks out a coset δz on which Q L is integral.
+  For ℑτ > 0 put e(t) = exp(2πit) and
+
+                                         θδ (τ ) =      ∑ e(τQ L (x)).
+                                                      x ∈ L+δ
+
+The coefficients of θδz at infinity are a j (z). For M = ac db ∈ SL2 (Z) let F |h M = (cτ +
+                                                              
+
+d)−h F ( Mτ ). Put T : τ 7→ τ + 1, S0 : τ 7→ −1/τ. On the column of theta functions these
+generators act by the standard Weil matrices for a finite quadratic module [24, Definition 5.1].
+In our conventions they are
+
+                                     UT eδ = e( Q L (δ))eδ ,
+                                              (−i)h
+                                     US0 eδ = p      ∑ e(− β(γ, δ))eγ .
+                                                |D| γ∈D
+
+The first is immediate. For the second
+                                     p apply Poisson summation [3, pp. 2–4] to the Gaussian
+on the translate. The covolume is |D| and the rank is 2h. The two Fourier signs agree
+on the theta column because θ−γ = θγ . Use the displayed negative sign for the matrix. In
+particular every transform is bounded at infinity and
+
+                                                                    (−i)h
+                                              [q0 ](θδz |h S0 ) =         ,                   (6.2)
+                                                                    (2B)h
+
+where q = e(τ ). Only the zero coset contributes a constant term.
+
+
+                                                          14
+Elliptic curve discrete logarithms                                                                        Kaiyi Zhang
+
+
+
+A common multiplier. We verify the congruence subgroup needed for the degree bound. For
+a ∈ D put
+              X a ez = ez+ a ,       Za ez = e( β( a, z))ez ,       Vr,s ( a) = e(rsQ L ( a)) Xra Zsa .
+Conjugation by UT changes (r, s) to (r, r + s) and conjugation by US0 changes it to (s, −r ).
+Indeed the latter sends Xra to Z−ra and Zsa to Xsa , and reversing their order contributes
+e(−2rsQ L ( a)). For a word representing M the action on the column (r, s)t is therefore J MJ,
+where J exchanges the coordinates. The operators Vr,s ( a) depend only on (r, s) mod N0 .
+  If M ≡ I mod N0 the word matrix commutes with every Xa , Za . The Za force it to be
+diagonal by nondegeneracy, and the Xa force the diagonal entries to agree. For M ∈ Γ1 ( N0 ),
+meaning M ≡ T b mod N0 for some b, the word matrix is a scalar times UTb . Consequently
+every integral component of the theta column transforms by the same scalar. This argument
+works for any word for M.
+A finite vanishing test. Suppose F = ∑z bz θδz is nonzero. Let m0 = [SL2 (Z) : Γ1 ( N0 )] ≤ N02 ,
+since the bottom row modulo N0 determines a left orbit under Γ1 ( N0 ). Take the product
+of F |h M over representatives of Γ1 ( N0 )\ SL2 (Z), including the identity. It is nonzero and
+transforms under the full group by a character, since the factors are permuted up to constants.
+The relations S04 = I and S02 = (S0 T )3 show that the twelfth power of the character is trivial.
+The twelfth power of the product is a holomorphic form of weight 12hm0 for the full group.
+By the valence formula [23, Theorem 2.11] its order at infinity is at most hm0 . It is at least
+12 ord∞ F because the other factors are bounded. Hence vanishing through Hh forces F = 0.
+   By (6.2) a relation on the truncated coefficient vectors must have ∑z bz = 0. Over Q the
+functional sending each vector to one is therefore well defined on the span. Extending to the
+whole vector space gives (6.1).
+Constructing the weights. In Q[ X ]/( X Hh +1 ) enumerate the one-coordinate polynomials Vb
+                                          √
+for each residue b, by trying |v|, |w| ≤ Hh . In the direct sum of this ring and Q, start
+with (1, 1). At each of h stages send a basis through the B linear maps (V, c) 7→ (VVb , c)
+and retain a maximal independent sublist of the images. All partial products use the same
+truncation. At the last stage these pairs span all the required pairs, with at most Hh + 2
+retained. Solve for the functional on this list. Its values then hold on the entire span.
+                                                                                 √
+   Each retained vector is an actual product with coefficients at most (1 + 2 Hh )2h . Exact
+elimination with minor bounds gives polynomial bit lengths, including denominators. More
+explicitly one can use a nonsingular minor for the pivot columns of the final system, set
+the other unknowns to zero and take the absolute determinant of that minor as common
+denominator. This gives the claimed deterministic bit bound.
+
+Example 6.2. For A = 2, h = 2 we have B = 5 and Hh = 66. Take c0 = 1, c2 = −15, c66 = 1/3
+and zero elsewhere. Enumeration in [−8, 8]4 gives ( a0 , a2 , a66 ) = (1, 0, 0) for the zero label
+and (0, 1, 48) for all other labels. This identity will also serve in characteristic three, where
+the last weight has no direct reduction.
+6.2 Splitting a signed cone by slope
+   In (5.8) put El = Tl + Tν+1 + νk, w = bl + k. Use
+                 H0 = 1ν≥0 ,          Hλ = 12ν≥λ(2k+1)          (0 < λ < ∞ ),         H∞ = 1k<0 .
+
+With λ j = B2j /(4K ) write the telescoping sum
+                                                  g −1
+                          χ = ( H0 − Hλ0 ) + ∑ ( Hλ j − Hλ j+1 ) + ( Hλg − H∞ ).                                (6.3)
+                                                  j =0
+
+
+                                                         15
+Elliptic curve discrete logarithms                                                       Kaiyi Zhang
+
+
+
+For k ≥ 0 these indicators are nonincreasing in the ordered list, and for k < 0 nondecreasing.
+Thus nonzero differences have the original signs. In their support, |ν| |k + 1/2| ≤ Tν+1 + νk
+and El ≥ 0. For terms of order at most K this gives the following choices of coordinates and
+numbers of low digits.
+
+                        Part                      Coordinates     Numbers of levels
+                        Ordinary theta            l               g
+                        First difference, ν = 0   L = 2l − 1, w   g, 2g
+                        Middle difference j       l, ν, k         g, j, 2g − j
+                        Last difference           l, ν, k         g, g, g
+                                                                                               √
+Indeed in the first √difference ν2 ≤ Kλ0 = 1/4, and the paired remainder has | L| ≤ 5 K,
+|w| ≤ 4K, as b ≤ K. In the middle range λ j ≤ |ν|/|k + 1/2| ≤ λ j+1 , so |ν| ≤ B j+1 /2
+                                                                            √
+and |k| ≤√ 1 + 2K/B j . In the last range |k| ≤ 1 + 2K/Y and |ν| ≤ 2K. In every part
+|l | ≤ 1 + 2K. The original indicator inequalities, not these upper bounds, determine which
+side includes an equality. Only the first part fixes ν exactly. For ν = 0 its test is k ≥ 0. Points
+with ν ̸= 0 in that first difference have degree greater than K and are omitted.
+
+6.3 One common ball at the top
+   For a coordinate y with the indicated number my of levels write
+
+                                     y = ∑ B j (vyj + uwyj ) + Bmy zy .                        (6.4)
+                                         j<my
+
+Here u = Arad . At level j collect every active coordinate into a single group of size h j .
+Impose R j ≤ Hh j and multiply by the weight in (6.1) at R j . For each fixed tuple of output
+integers the total representation weight over Q is one. First sum over choices giving their
+required residues at the lowest level. For each choice the next target integers are obtained
+by subtracting and dividing by B. The same assertion at the next level proves the claim by
+induction. Different levels use separate weights. No independence of coordinates within a
+level is needed.
+   Let H∗ = max j Hh j , taking zero for an empty list. For every required output in the ranges
+above, and every representation satisfying the low-level constraints,
+                                                       √
+                            |zy | ≤ |y|/Bmy + (1 + |u|) 2H∗ /( B − 1).
+
+The right side is at most D∗ . Use one constraint ∑y z2y ≤ V∗ with V∗ the sum of squares of
+the rounded upper bounds. It removes none of these representations. Conversely, for every
+tuple satisfying the quadratic restrictions, (6.4) gives
+                                        √     B my − 1        √
+                        |y| ≤ (1 + |u|)⌈ H∗ ⌉          + Bmy ⌈ V∗ ⌉ ≤ Bmy D∗ .
+                                               B−1
+Use this larger bound for interpolation, including tuples whose exponents exceed K. In
+particular, even after separating the two indicators of a middle difference, |νk| ≤ Y 2 D∗ . In the
+first part l = ( L + 1)/2 and k = w − bl. Impose odd L by solving for its lowest v-digit, which
+has coefficient one. If L = v + ∑ c j z′j , put v = 1 + 2z′ − ∑(c j mod 2)z′j . This parametrization
+is bijective. Both l and k are integral affine functions in the new variables. The new variable
+is bounded by D∗ on the constrained set.
+
+Lemma 6.3. For each fixed choice of differences, multiply the weights at a level by their positive
+common denominator. Let Dw be the product of these denominators. With the indicated restrictions
+
+                                                     16
+Elliptic curve discrete logarithms                                                       Kaiyi Zhang
+
+
+
+the integer-weighted expansion agrees through degree K with Dw times the contribution of that choice,
+including the paired interpretation at ν = 0. The assertion holds over any commutative coefficient
+ring for fixed unit bases. No separate condition on the total t-exponent is necessary. The number of
+                       √
+integer variables is O( n) and each completely separated term uses at most d affine intervals.
+
+Proof. Before separating the two indicators in a difference all contributing exponents are
+nonnegative. An individual exponent above K cannot contribute. For ν = 0, negate every
+digit and the top variable of L, leaving w unchanged. This implements (5.9), preserves
+all quadratic constraints and weights, and reverses the sign. The parity substitution is a
+bijection on the set where this involution acts. In its new coordinates the free variable z′ for
+L changes to −1 − z′ as the other digits of L change sign. Hence the enlarged support still
+cancels in pairs, including when several factors are present. Every required unpaired tuple
+is fully covered. Its total representation weight after clearing is Dw by the digit induction, an
+equality of integers. This reasoning holds before any specialization, since the powers of the
+units depend only on the represented integers. This proves equality modulo tK+1 .
+                                          √
+   The dimension is O( a + gd) = O( n). There are at most (2g + 4)d choices of slopes
+and signs, bounded by D∗ . For each choice one indicator per quotient remains. On the
+finite support a half-line can be cut to a finite interval by the digit bounds. Clear its
+rational coefficients by positive denominators first. The largest lengths have logarithm
+O(log K + log D∗ + log n) = O( Xn ). For example a finite slope gives 8Kν − B2j (2k + 1) ≥ 0,
+now an integral half-line test with a computable bound on the absolute value of its left side.
+The difference may be separated at a unit interpolation node as explained next. In particular
+a negative exponent from just one side is never treated as a negative power of a formal
+uniformizer.
+
+7 Interpolation before division by the common denominator
+    Here the order of the operations matters. The rational weights of Lemma 6.1 need not
+reduce to the input field. We first clear their denominators. If a denominator has a factor
+pe , we compute with one more base-p digit than e. The division will take place on the low
+coefficients of an interpolated polynomial.
+
+7.1 A common lift of the units
+  Fix an entire sum of the form (4.6), a branch in (5.3) and one choice of differences in (6.3).
+Leave the sphere variable x free. Express the branch sum in t by substituting S(t). Put the
+branch multiplier Wϵ (S) aside until this sum has been recovered. The low-level weights have
+now been multiplied by their respective common denominators. Write
+
+                 Dw = pe D ′ ,       p ∤ D′ ,   M0 = pe+1 ,   R = (Z/M0 Z)[t0 ]/( fe),
+
+where fe is the monic lift of f with its lower coefficients in [0, p). An empty product gives
+Dw = 1. The number of tables is at most 2g. Their sizes and the bit lengths of the weights and
+denominators are bounded by D∗ , by Lemma 6.1. In particular log2 M0 ≤ log2 Dw + log2 p ≤
+D∗ .
+  The ring R is free of rank m over Z/M0 Z, with residue field k. Every element with
+nonzero residue is a unit. If ab ≡ 1 mod p then b ∑ej=0 (1 − ab) j is an inverse of a. Ring
+operations and unit inversion cost D∗ bit operations by ordinary polynomial arithmetic and
+the Euclidean algorithm in k.
+  Keep the integer signs, the indicator differences and the explicit monomial t E separate.
+The remaining factors in (5.6), (5.7) and (5.8), together with the external bases from (4.6), are
+
+
+                                                     17
+Elliptic curve discrete logarithms                                                          Kaiyi Zhang
+
+
+
+powers of units. These include Λ−1 from the left side of (5.8). First choose a single lift of
+each original unit to
+                                      R [ t ] / ( t K +1 ).
+For example, lift every coefficient by its power-basis representatives. The constant coefficient
+remains invertible. Use the same lift for every redundant representation and for both sides
+of each signed difference. Inverse series and large powers are computed from these lifts. No
+elliptic curve over R has to be constructed.
+   Let Hcan denote the truncated sum with the chosen lifts, using the represented angles
+before digit expansion. In the first difference take the finite unpaired part of (5.9). Only
+terms of order at most K matter on the signed support. By Lemma 6.3, the sum with cleared
+weights and redundant digits equals
+
+                                        Dw Hcan    (mod tK+1 ).                                    (7.1)
+
+This is an identity over R. Our goal is the reduction of Hcan to k. In particular we never
+choose lifts independently for different representations of the same summand.
+
+7.2 Bounding the degree of the interpoland
+   Let z collect the scalar digits, the redundant digits, the new variables from the parity
+change and the top variables. Bounding each by C ≤ D∗ is possible on the full set given by
+the quadratic constraints alone. The powers of the unit bases are integer-valued polynomials
+in z of total degree at most two. For example Zv∗ has exponents affine in the scalar digits
+and its Laurent index is affine in the angle variables. Their product is quadratic. In the first
+difference the Laurent index is w.
+   Use the integral basis
+                                            
+                                             zi
+                             1,      zi ,        ,     z i z j ( i < j ).                  (7.2)
+                                              2
+
+The coefficients follow by finite differences at 0, ei , 2ei , ei + e j . After the parity substitution
+the forms are integer-valued on the entire integer lattice. Each coefficient has polynomial bit
+length in n. The number of factors in this basis is polynomial in n.
+   For a factor V aP(z) with P from (7.2), form U = [V a ]K and U ′ = [V −a ]K in the truncated
+ring, writing [ · ]K for the representative of degree at most K. As ordinary polynomials over
+R use
+                           U (t) P(z)+ J0 U ′ (t) J0 , J0 = C2 + 1, C ≥ 1.                         (7.3)
+Both exponents are strictly positive, and their sum is at most 3J0 . The expression agrees
+with the original power through degree K. The same representatives and shifts are used
+throughout this group.
+   For now keep each signed difference intact. On its support every summand has 0 ≤
+E ≤ E∗ ≤ Y 2 D∗ , by the bounds on l, ν, k and the use of Tl alone in the first difference. For
+a computable E∗ sum the bounds on the absolute values of the triangular terms and the
+products |νk |, using the level counts of the current group. If r0 is the number of shifted pairs,
+the ordinary sum H  b (t) has degree less than
+
+                                     N = 1 + E∗ + 3Kr0 J0 ≤ Y 2 D∗ .                               (7.4)
+
+Equation (7.1) holds for its truncation. Neither the pairing under reflection nor the inverse
+relation between U and U ′ has to hold at scalar nodes.
+
+
+                                                   18
+Elliptic curve discrete logarithms                                                    Kaiyi Zhang
+
+
+
+7.3 Evaluation, interpolation and reduction
+   Take N lifts to R of distinct nonzero elements of k. They exist for all sufficiently large
+n because log2 N = o (n). At a node λ, the values of U, U ′ may even be nonzero nonunits.
+Only their positive powers are used. If either is zero, the whole group at that node is zero.
+The monomial λ E can use negative powers because λ is a unit. Absorb its large coefficients
+by (7.2) and (7.3) directly in R.
+   Now expand the signed differences. A point off the support cancels between the two
+sides at this very node, since all other data are unchanged. This is the only step at which
+a negative E is allowed. No negative power of the formal variable t occurs in b    H. Section 8
+evaluates the separated sums exactly in R.
+   Every node difference is a unit. Ordinary Lagrange interpolation in R[t] therefore recovers
+H. Retain only its coefficients of degrees 0 through K. In the power basis choose representa-
+ b
+tives in [0, M0 ) for their individual coordinates. By (7.1) each such coordinate is divisible
+by pe . Divide these integers by pe , reduce modulo p, and multiply by ( D ′ mod p)−1 . This is
+well defined because changing the representative by M0 changes the quotient by p. In this
+way we recover exactly Hcan mod p, without an inverse of p in any ring.
+   Perform this recovery for each group with its own Dw . Sum in k [t]/(tK+1 ), substitute t(S),
+and multiply by the branch factor (5.3). Summing over branches gives G (S) modulo SK+1 .
+By (5.2) its degree is at most K, so we have the full polynomial. Evaluate at 1 and divide
+by D (1)e0 . This recovers the full sum (4.6) with its own K and e0 . Finally add the recovered
+sums for the query in k.
+Example 7.1 (Why the division is late). Take the weights in Example 6.2 at p = 3. A level
+has integer weights 3, −45, 1 after multiplication by three. A single level requires modulus 9
+and two levels can use modulus 27. For the zero label at one level the sum of the cleared
+weights is 3. Every nonzero label gives −45 + 48 = 3 as well.
+   Even if a polynomial is divisible by three modulo tK+1 , its individual node values need
+not be divisible by three. In (Z/9Z)[t], 3 + tK+1 at t = 1 gives 4. Likewise lifting two copies
+of the same unit independently can change the answer. Modulo four the two lifts 1, 3 of the
+same residue have sum zero, whereas two copies of 1 have sum two. After division by two
+the residues differ. These examples explain the shared lifts and the order of reconstruction.
+
+8 From a scalar value to Gaussian sums
+8.1 Integer reconstruction
+   Fix a separated sum at one unit node of Section 7. All powers are nonnegative and their
+total exponent is bounded by an explicit W ≤ D∗ . For instance use 3J0 times the total number
+of pairs in (7.3), including those from λ E . Write s for the number of integer variables and
+h for the number of quadratic restrictions. Use the scalar sphere, the low-level tables with
+cleared weights, and the top ball. All remain in force on both sides of a signed difference.
+   Represent each remaining nonzero base as a polynomial of degree < m over Z in an
+indeterminate X, using coordinates in [0, M0 ). This also works for a nonunit of R. Use the
+same representatives for the scalar integer weights modulo M0 and keep the signs separate.
+The sum of these ordinary polynomial products is a polynomial Z satisfying
+
+               deg Z ≤ DZ = (m − 1)W,         ∥ Z ∥1 ≤ UZ = (2C + 1)s M0h (mM0 )W .
+
+The base coefficient norm is at most mM0 , and at most (2C + 1)s tuples can contribute. Both
+DZ and the bit length of UZ are at most D∗ . Reducing the recovered coefficients modulo M0
+and then modulo fe gives the exact separated sum in R.
+
+                                               19
+Elliptic curve discrete logarithms                                                          Kaiyi Zhang
+
+
+
+   Use odd auxiliary primes ℓ > DZ + ∑ j deg Vj + 2, where Vj now range over the polynomial
+representatives of bases at this node. Skip primes killing an entire Vj . A bound b0 on the
+number skipped is the bit length of the product of the absolute values of one nonzero
+coefficient from each Vj . Take primes until their product exceeds 2UZ . At each prime, at
+least DZ + 1 field elements avoid all roots of these polynomials, so interpolation and signed
+CRT suffice.
+   For a deterministic size bound, let T be the sum of the prime threshold, b0 , the bit length
+of 2UZ and four. Trial division up to J = 16T 2 suffices. Indeed
+                                                    
+                                                  J
+                                 J
+                                2 / ( J + 1) ≤         ≤ J π( J) ,
+                                                 J/2
+where π ( J ) counts primes, since the multiplicity at each prime l in the middle binomial
+coefficient is at most ⌊logl J ⌋. These inequalities and log2 J ≤ 4T give π ( J ) ≥ 2T. Hence all
+primes, the total number of auxiliary interpolation points, and the cost of the arithmetic
+apart from the sums are bounded by D∗ .
+   At an auxiliary point find a primitive root ρ of Fℓ and the table of its powers by enumera-
+tion. Taking the table indices of the nonzero base values combines all their exponents into
+an integer-valued quadratic P(z). For a cleared weight at level i use the table entry
+                                                           
+                                  ai,j = ( Di ci,j ) mod M0 mod ℓ,
+
+where Di is the denominator for that level. This includes negative weights. The remaining
+sign (−1)σ(z) has integral affine exponent, the sum of the theta indices l, the indices ν and
+the number of negative choices when expanding the differences. Keep it as an integer sign
+even in characteristic two. It contributes (ℓ − 1)σ (z)/2 to P(z). In particular (z2i ) is formed as
+an integer before reduction modulo the even number ℓ − 1. Let f j be the least nonnegative
+representative of ρ j mod ℓ. We must recover the integer
+                                                                    h
+                            ∑ f P(z) mod (ℓ−1) ∏ 1 Iν ( pν (z)) ∏ ai,Ji (z) 1 Ji (z)≤mi .         (8.1)
+                           z ∈ Zs                  ν               i =1
+
+The pν are integral affine and the Iν are integer intervals. Read a weight beyond its table as
+zero. The scalar sphere uses a point mass, the top ball uses constant one and the cleared
+weights use their chosen representatives reduced modulo ℓ. All entries are in [0, ℓ). The
+answer has at most log2 ((2C + 1)s ℓh+1 ) + 1 bits. An approximation within 1/4 suffices to
+round and then reduce modulo ℓ. The modulus M0 and entire weight tables may occupy
+D∗ bits. After scanning the tables separately, only rational phase and Gaussian data, affine
+constraints and precision requests of polynomial bit length in n pass to a single interval sum.
+
+8.2 Damped congruences for multiple constraints
+  We give the precision details in a slightly more general form to allow a second use in
+Section 9. Suppose Ji are nonnegative on real space and integer-valued on the integer lattice.
+They are quadratic or of lower degree. Allow rational weights of either sign with | ai,j | ≤ A∗ ,
+A∗ ≥ 1. Put
+                                                       h
+                                              V = ∑ Ji /(mi + 1).
+                                                   i =1
+Allow an initial Gaussian exp(−πG0 ) and a rational quadratic phase e( Q). Suppose the
+quadratic part of G0 + V/2 is positive definite and
+
+                                          ∑ e−π(G (z)+V (z)/2) ≤ B∗ .
+                                                       0
+                                                                                                  (8.2)
+                                         z ∈ Zs
+
+                                                           20
+Elliptic curve discrete logarithms                                                                  Kaiyi Zhang
+
+
+
+For (8.1) take G0 = 0 and A∗ = ℓ. This last choice uses the reduction of each individual table
+entry modulo M0 and then modulo ℓ before the transform. Positive definiteness follows
+from the squared norms R j of all low digits, the scalar sphere and top ball, and invertibility
+of the parity substitution over R. If the real minimum in (8.2) is at least −δ for δ ≥ 0, take
+                                                    √
+                                   B∗ = 25⌈δ⌉ (1 + ⌈ U ⌉)s ,
+
+where U ≥ 1 bounds the largest absolute row sum of the inverse quadratic matrix. Complete
+the square and bound a translated one-dimensional Gaussian sum by one plus the integral.
+Rational elimination and determinant bounds show that log2 B∗ is polynomial in n in our
+applications. Zero-dimensional sums are direct.
+  For now omit f and let the target absolute error be 2− P0 . For h > 0 set
+
+                    Pf = P0 + ⌈log2 B∗ ⌉ + h⌈log2 A∗ ⌉ + 12,                    Li′ = 8h(mi + 1).
+
+Replace the ith table by
+                                                   mi
+                                e−πPf Ji /(mi +1) ∑ ai,j eπPf j/(mi +1) 1 Ji ≡ j mod Li′ .                (8.3)
+                                                   j =0
+
+Inside the constraints this is exact. Elsewhere a nonzero product requires V ≥ 8h. At most
+one entry per axis contributes, so the total extra absolute mass is bounded by
+
+                                     B∗ A∗h exp(πPf h − 4πPf h) < 2− P0 −5 .
+
+For h = 0 we omit this operation. This choice puts the precision in the damping and keeps
+the periods independent of it.
+   Finite Fourier inversion replaces the congruences by quadratic phases bi Ji /Li′ and outer
+factors
+                                1 mi
+                               Li′ j∑
+                                       ai,j eπPf j/(mi +1) e(−bi j/Li′ ).
+                                    =0
+
+The sum of absolute values of the product weights is at most W f = ∏i [(mi + 1)25Pf A∗ ]. There
+are N f = ∏i Li′ choices. When f is present expand it first by finite Fourier inversion of period
+ℓ − 1, giving phases bP/(ℓ − 1) and total absolute weight at most ℓ2 . Take P0 = 8 + 2⌈log2 ℓ⌉
+for each such frequency. The new Gaussian has exponent G = G0 + Pf V and total mass
+at most B∗ . For clarity, take B∗ ≥ 1 and approximate the combined coefficient and the
+remaining sum for each tuple to absolute error
+
+                                                         2− P0 −8
+                                          η=                             .
+                                                 N f (1 + B∗ )(1 + W f )
+
+For h > 0 it suffices to approximate each table factor within θ = η/(4hW f ). Each exact factor
+is bounded by its contribution to W f , a number at least one. The product error is at most
+W f ((1 + θ )h − 1) ≤ η/2. Compute each weighted term by argument reduction and Taylor
+series, then round to a common dyadic grid to total error θ/2 per term. Sum exactly before
+dividing by Li′ and rounding to θ/2 again. This suffices since mi + 1 ≤ Li′ . More explicitly,
+reduce phases modulo one and write an exponential argument as w = π (γ + 2iα) with
+0 ≤ γ ≤ Pf and |α| ≤ 1. To multiply by a weight of modulus at most A∗ use
+
+                     q∗ = ⌈log2 (1/θ )⌉ + ⌈log2 A∗ ⌉ + 5Pf + ⌈log2 ( Pf + 2)⌉ + 16
+
+
+                                                           21
+Elliptic curve discrete logarithms                                                          Kaiyi Zhang
+
+
+
+bits for π. This perturbs w by at most ( Pf + 2)2−q∗ . Along the perturbation the derivative of
+the exponential has modulus at most 25Pf +2 . For the resulting rational complex argument b           w,
+take Taylor terms through degree j − 1 with j ≥ max(6|w         b |, q∗ ). The integral remainder on the
+                                   5Pf +2    j        5Pf +2− j
+segment has modulus at most 2             |w| /j! ≤ 2
+                                           b                    . These bounds leave room to round
+each weighted term with total error at most θ/2. All requested precisions are polynomial in
+n. Ceilings in precision budgets can always use integer upper bounds obtained from binary
+lengths.
+   Use common dyadic denominators for the products and sums over frequency tuples.
+The error is bounded by N f η ( B∗ + W f + 1) ≤ 2− P0 −8 , apart from the already bounded
+mass outside the constraints. For the additional transform of f compute each of its ℓ − 1
+coefficients within 2− P0 −8 /[(ℓ + 1)(1 + B∗ W f )]. Each inner result has magnitude at most
+B∗ W f + 1 after the preceding approximation. The sum of the absolute outer weights is at
+most ℓ2 , so the propagated error including final dyadic rounding to 2− P0 −4 is less than 1/4.
+Increasing the number of integer bits by the logarithm of the number of summands suffices
+for the accumulators. The cost of forming one frequency coefficient uses the sum of the table
+lengths. Their Cartesian product occurs only in the frequency count.
+Proposition 8.1. For each scalar node the number of calls, including auxiliary primes and interpola-
+tion, is at most D∗ Y 4 . Each is a sum
+                                                               d′
+                                      ∑ e−πG(z) e(Q(z)) ∏ 1[ai ,ai +Li ) ( pi (z))                (8.4)
+                                     z ∈ Zs                 i =1
+              √
+with s = O( n), d′ ≤ d, log2 (2 maxi Li ) = O( Xn ) for nonempty lists, and rational quadratic data
+of polynomial bit length. The quadratic part of G is positive definite. The required absolute precision
+in bits, the negative part of the real minimum and the logarithm of a mass bound are polynomial in n.
+
+Proof. There are at most 2g low levels with mi + 1 ≤ B2 nO(1) . The scalar andp top constraints
+have mi + 1 ≤ D∗ . The number of tables h is at most 2g + 2. Since g = O( log n), we have
+(8h)h nO( g) ≤ D∗ . Thus N f ≤ D∗ ( B2 nO(1) )2g ≤ D∗ Y4 . All remaining loops and the work of
+forming the data of any one call cost D∗ . The support and interval bounds follow from
+Lemma 6.3. Only the current frequency tuple is needed.
+
+9 Joint evaluation of affine intervals
+Theorem 9.1. In (8.4) write d for the number of intervals, L ≥ 1 for an upper bound on their
+lengths and s for the lattice dimension. Take integer half-open intervals, discarding an empty term
+immediately. Assume G, Q are rational of degree at most two, the quadratic part of G is positive
+definite and the pi are integral affine. Suppose
+
+                                       min
+                                         R
+                                         s
+                                           G ≥ −b,          ∑ e−πG(z) ≤ 2b .
+                                                           z ∈ Zs
+
+If the input length and the nonnegative integers M, b are polynomial in n, the sum can be evaluated
+to absolute error 2− M in bit time
+
+                          2O(s+d log log(n+4)) (1 + log2 (2L) + log2 (n + 2))d nO(1)
+
+and 2O(s+d log log(n+4)) nO(1) working bits. The affine functions may be dependent.
+  The only lattice routine used is Theorem A.1 of Appendix A. In r integer variables it
+evaluates an unrestricted positive definite Gaussian with rational quadratic phase in time
+and space 2O(r) times a polynomial in the data length, precision and a bound on the negative
+part of the real minimum.
+
+                                                          22
+Elliptic curve discrete logarithms                                                                         Kaiyi Zhang
+
+
+
+9.1 Short boxes in additional variables
+Lemma 9.2. Let x ∈ Zm range over a box with integer half-open endpoints of absolute value at most
+B0 = nO(1) , B0 ≥ 1. The sum
+
+                                       ∑         ∑ e−π(G (z)+G (x)) e(Q0 (z, x))
+                                                                 0       1
+
+                                     x in box   z ∈ Zs
+
+can be computed in 2O(s+m log log(n+4)) nO(1) time and space under the same data and precision
+assumptions. Here G0 satisfies the hypotheses on G, G1 is a sum of nonnegatively weighted affine
+squares and Q0 is an arbitrary rational quadratic.
+
+Proof. If m = 0 use the unrestricted routine. Otherwise retain the ball ∥ x ∥2 ≤ mB02 and write
+each interval as a difference of translates of H (y) = 1y≥0 . The 2m terms begin with a vector
+of affine arguments y satisfying
+
+                                            ∥y∥2 ≤ mW 2 ,                W = 2B0 .                               (9.1)
+
+At one step take the least even A ≥ W 1/5 and T = A2 + 1. Thus W 2/5 ≤ T ≤ 10W 2/5 . By
+Lemma 6.1, with HT = ⌊m(4T )2 /12⌋, insert
+
+                     1=        ∑     cR ,        r = y − Tw − Av,                   R = ∥r ∥2 + ∥ v ∥2 .
+                           w,v∈Zm
+                            R ≤ HT
+
+Each admissible residue representation uniquely determines w. Put e = r + Av. Then
+
+                          ∥e∥2 ≤ TR ≤ 43 mT 3 ,                      ∥w∥2 ≤ 2mW 2 /T 2 + 83 mT.                  (9.2)
+
+Expand
+                          ∏ H ( yi ) =           ∑        ∏ H (wi ) ∏( H (yi ) − H (wi )).
+                           i                 I ⊆{1,...,m} i ∈
+                                                            /I               i∈ I
+
+When a difference is nonzero, |yi | ≤ |yi − Twi |. Before separating the differences impose the
+single additional constraint ∑i∈ I y2i ≤ THT . Now expand them. Each of the at most 3m terms
+has m new half-line arguments yi′ , each equal to wi or, for i ∈ I, possibly yi . In every term,
+including at points that cancel,
+
+                                     ∥y′ ∥2 ≤ THT + ∥w∥2 < 1400mW 6/5 .
+
+Thus (9.1) holds again with W ′ = ⌈40W 3/5 ⌉. Keeping the square norm of the whole vector
+avoids a dimension factor per step.
+   Take the first ℓ with (3/5)ℓ ⌈log2 (2B0 )⌉ ≤ 1. Then ℓ = O(log log(n + 4)) and Wℓ ≤ 2 · 415/2 ,
+since W ′ ≤ 41W 3/5 . All rounded powers here can be computed by integer comparisons.
+                                        √
+Enumerate u ∈ Zm    ≥0 of norm at most     mWℓ and impose ∥y(ℓ) − u∥2 ≤ 0 for each term. There
+are at most
+                              eπm ∑ e−π ∥u∥ /Wℓ ≤ [eπ (1 + Wℓ )]m
+                                               2   2
+
+
+                                            u ∈ Zm
+
+choices. Enumerate by residual squared radius, since every feasible prefix extends by zeros.
+   Each path has at most h = 2ℓ + 2 constraints. In the short variables x and all new v, w, the
+quadratic part of V in (8.3) is positive definite. A common null direction vanishes on x by
+the initial ball. At each step the summands of R force the new v and then w to vanish in the
+direction. Together with G0 this gives (8.2), with polynomial logarithm by the inverse matrix
+bound. All coefficients and all rational weights have polynomial bit length by the explicit
+recurrence and Lemma 6.1. This argument does not require positive weights.
+
+                                                                 23
+Elliptic curve discrete logarithms                                                                                   Kaiyi Zhang
+
+
+
+  Apply (8.3) to all constraints simultaneously. Since ∑ j<ℓ log2 (2Wj ) = O(log2 (2B0 ) + ℓ),
+the product of periods is bounded by
+                                  (2B0 )O(1) (2hm)O(ℓ+1) ≤ nO(1) 2O(m log log(n+4)) .
+Indeed, aside from the first and last constraints each step contributes upper bounds 1 +
+4mT 2 /3 and 1 + 4mT 3 /3 for the two table lengths. The number of paths is 2O(m(ℓ+1)) . For
+example, Np = (2 · 3ℓ ⌈24(1 + Wℓ )⌉)m bounds the number of paths including final vectors.
+Take P0 = M + ⌈log2 Np ⌉ + 4 on each path in (8.3), with the rational weight bound including
+all cleared or uncleared entries used there. Sum rounded dyadics at the same precision. This
+leaves room for a final rounding at error 2− M−2 . All that remains for one frequency is the
+unrestricted routine on s + m + 2mℓ variables. Generate paths and frequencies in sequence.
+This proves the lemma.
+
+9.2 Dyadic scales and a shared damping parameter
+   We prove Theorem 9.1. Take d ≥ 1 since d = 0 is immediate. Put
+                                                  Z x
+                                                                 2
+                                 Φ( x ) =                   e−πv dv,        F ( x ) = Φ( x ) − 1/2.
+                                                   −∞
+For interval i with left endpoint ai let β = ai − 1/2 and Eσ (u) = Φ((u − β)/σ ) − Φ((u − β −
+Li )/σ ). Set T0 = M + b + d + 32 and choose the least power of two A0 with A20 ≥ 4T0 . With
+σj = Li /2 j and Ji = ⌈log2 (2A0 Li )⌉, the error of the last smoothed interval at any integer is at
+             2
+most e−π A0 < 2−4T0 . The combined error is at most d2b−4T0 since each smoothed indicator
+lies in [0, 1].
+    Use Eσ0 + ∑ jJ=
+                  i
+                    1 ( Eσj − E2σj ) and separate the two endpoints at the finer scales. Up to sign
+each factor becomes
+           f i ( x i ) = F ( x i ) − F ( y i ),             xi = ( pi (z) − ei )/σj ,        yi = xi − 1   or   xi /2,
+where ei is a chosen half-integer endpoint. The number of groups is
+                           NG = ∏(1 + 2Ji ) ≤ [O(1 + log2 (2L) + log2 (n + 2))]d .                                            (9.3)
+                                       i
+                                                    2
+Both types satisfy | f i ( x )| ≤ 25 e−πx /4 . Use ( x − v)2 ≥ x2 /2 − 1 for 0 ≤ v ≤ 1 in the first type
+and the Gaussian tail in the second.
+  Fix a group and insert a single complex parameter
+                                     H (ϵ) = ∑ e−πG(z) e( Q(z)) ∏ e−πϵxi f i ( xi ).
+                                                                                         2
+
+
+                                                        z                       i
+
+It is analytic for ℜϵ > −1/8 with absolute value at most 2b+5d by uniform absolute conver-
+gence. We need H (0). Set
+                                                                                                     j
+      Λ0 = M + b + 5d + ⌈log2 NG ⌉ + 32,                             l0 = 1024Λ0 ,      ϵj = 2 +           ( 0 ≤ j ≤ l0 ) .
+                                                                                                    64l0
+Extrapolate to zero using Lagrange interpolation. In the Cauchy remainder on the circle
+about 2 of radius 2 + 1/16, the ratio of the distance from zero to a node to the distance from
+the contour to that node is at most 129/131. Thus the error is at most
+                                            33 · 2b+5d (129/131)l0 +1 < 2−10Λ0 .
+The sum of absolute weights is at most (258l0 )l0 /l0 ! < 210l0 by the factorial denominators.
+Compute these rational weights exactly. Accuracy 2− P with P = 16l0 at each node gives
+propagation error at most 2−6l0 . This extrapolation applies to the combined endpoint
+differences in H.
+
+                                                                       24
+Elliptic curve discrete logarithms                                                                                   Kaiyi Zhang
+
+
+
+9.3 Half-integer frequencies
+   Fix 2 ≤ ϵ ≤ 2 + 1/64. Put R = P + b + 20d + 32, D = 8R, J = DR and r j = 2j + 1. Use
+                                        J −1
+                                                    2          2   e(r j x/(2D )) − e(r j y/(2D ))
+                        F ( x, y) = ∑ e−πr j /(4D )                                                .                       (9.4)
+                                        j=− J
+                                                                                πir j
+
+For either relation between x and y, uniformly on the real axis,
+                                           2
+                                     e−πϵx |F ( x, y) − F ( x ) + F (y)| < 2−2R .                                          (9.5)
+In fact Poisson summation gives
+                    1
+                       ∑   e−π ( j+1/2) /D e(( j + 1/2)u/D ) = ∑ (−1)k e−π (u−kD) .
+                                       2  2                                      2
+
+                    D j ∈Z                                     k ∈Z
+                                                                                                                              2
+On |u| ≤ 2R the terms on the right with k ̸= 0 have total absolute value at most 4e−π ( D−2R) .
+                                               2          ∞     2            2
+On the left the omitted tail is at most 2e−πR /D + 2 R e−πv dv ≤ 4e−πR . For | x | ≤ R,
+                                                       R
+                                                                  2
+integration from y to x gives (9.4) with error at most 32Re−πR . Outside this range use
+              2
+(4J + 1)e−2πR . Both bounds imply (9.5). The damped approximants have modulus at most
+two, so the product replacement costs less than d2b+d−2R < 2− P−6 .
+
+9.4 Removing every reciprocal in one interpolation
+  Enumerating the frequency vectors would cost (2J )d . Keep the ji as lattice variables.
+Replace 1/(πir ) in every factor by
+                                                    t
+                              A(t, r ) =                   ,               A(0, r ) = 1/(πir ).
+                                               e(rt/2) − 1
+Call the combined sum H(t). Use
+               B2 = 2b (8J )d ,                         l1 = 8( P + ⌈log2 B2 ⌉ + 32),
+               A1 = 64J + 4l1 ,                         Pj = A1 + j,              t j = 1/Pj      ( 0 ≤ j ≤ l1 ) .
+On the closed disk of center 1/A1 and radius 2/A1 we have |πirt| ≤ 6π J/A1 < 1/3. From
+|ew − 1 − w| ≤ |w|2 e|w| /2 it follows that A is analytic there after removal of the singularity
+at zero and | A| ≤ 2/(π |r |) ≤ 1. Thus |H| ≤ B2 . The nodes lie within 1/(5A1 ) of the center.
+The Cauchy interpolation bound at zero is 2B2 (5/9)l1 +1 < 2− P−6 . The weights and a bound
+for their absolute sum are
+                                         (−1)l1 − j Pjl1
+                               ωj =                        ,            W2 = [2( A1 + l1 )]l1 .
+                                          j!(l1 − j)!
+All precisions, including ⌈log2 W2 ⌉, are polynomial.
+   For P′ = Pj the ratio in the following geometric sum has P′ th power −1, since r is odd of
+either sign. Hence
+                                                 ′
+                                              1 P −1
+                              A(1/P , r ) = − ′ ∑ e(rk/(2P′ )).
+                                     ′
+                                                                                         (9.6)
+                                             2P k=0
+For each choice of Xi = xi or yi in the endpoint differences we now have, up to sign and
+(2P′ )−d ,                                      "                                    #!
+                                                                          (2ji + 1)2
+                       ∑               exp −π G (z) + ϵ ∑ xi (z) + ∑
+                                                                  2
+                                                                             4D2
+                      z ∈ Zs                              i           i
+             − J ≤ ji < J, 0≤k i < P ′
+                                                                                      ! (9.7)
+                                                     (2j + 1) Xi (z)       (2j + 1)k
+                                        · e Q(z) + ∑ i               +∑ i ′ i .
+                                                   i
+                                                          2D            i
+                                                                               2P
+
+                                                                   25
+Elliptic curve discrete logarithms                                                         Kaiyi Zhang
+
+
+
+The phase is quadratic. The extra 2d variables have polynomially bounded endpoints.
+Lemma 9.2 applies, using G + ϵ ∑i xi2 on z. The outer coefficients for the endpoint choices
+have absolute sum 2d /(2P′ )d ≤ 1. Request error 2− P−12−⌈log2 W2 ⌉ in (9.7). After extrapolating
+in t the resulting error is at most 2− P−12 . Exact rational arithmetic on the polynomial number
+of interpolation weights, with dyadic rounding of the inner sums, suffices.
+   Together these bounds give 2− P accuracy for each H (ϵ j ). Extrapolate in ϵ and sum
+over the groups. The two sets of interpolation nodes and weights and all powers (2P′ )d are
+common to all groups. A common denominator can be obtained by multiplying polynomially
+many denominators of polynomial bit length, using a common dyadic grid for the inner
+approximations. The accumulator needs at most ⌈log2 NG ⌉ further integer bits. The total
+error, allowing 2− M−2 for final rounding, is bounded by
+
+                             d2b−4T0 + NG (2−10Λ0 + 2−6l0 ) + 2− M−2 < 2− M .
+
+There are polynomially many shared interpolation nodes per group and 2d endpoint choices.
+The scales, paths and frequencies are enumerated sequentially, keeping a single path, the
+running totals and the workspace of one unrestricted sum. Combining (9.3) with Lemma 9.2
+proves Theorem 9.1.                                                                    □
+
+10 A single head and two work regions
+  An interpolation node is used in two different ways. First the machine reads long
+polynomials to form their values at the node. Then it sums functions of those values over
+many frequencies. We isolate the data needed by the second calculation. This allows us to
+charge for travel to the coefficient arrays only during the first calculation and on returning
+the result.
+
+10.1 The schedule and the long arrays
+   Call a record short if it occupies at most D∗ bits, including its address and length. A
+record operation reads or writes a bounded number of such records and performs at most
+polynomial work in their lengths. A degree-K series occupies K + 1 coefficient records. We
+count operations before charging for access to a record. The bounds use a fixed number of
+factors of type D∗ .
+   For a query, fix one entire sum of the form (4.6), one branch of (5.3) and one choice of
+differences in (6.3). Call this a group. The digit vector x remains a summation variable.
+Inside this group use the following order.
+  (i) Form the truncated unit powers U, U ′ of (7.3) and retain their coefficient arrays. Choose
+      the interpolation nodes in (7.4).
+ (ii) For one node λ, evaluate the arrays there, prepare the data in Lemma 10.2, and run
+      the local calculation of Lemma 10.3. Store its single answer H b (λ). Repeat for the other
+      nodes.
+(iii) Interpolate over R only after the node values are available. Recover the low coefficients
+      in k, then accumulate group and branch contributions in the order of Section 7.
+The same node in two groups counts as two calls. The branch multiplier (5.3) remains with
+the outer calculation.
+
+Lemma 10.1. The number of node calls, including all search queries, is at most D∗ Y 2 . Outside the
+local calculations at most D∗ Y 8 record operations suffice. All retained arrays and outer data occupy
+at most D∗ Y 2 bits.
+
+
+                                                   26
+Elliptic curve discrete logarithms                                                            Kaiyi Zhang
+
+
+
+Proof. The small-order scan, all centers and squared lengths, digit recovery, chain summands,
+branch choices and slope partitions together contribute a factor at most D∗ . Indeed B ≤ D∗ ,
+                             √                            √
+the point list has length O( n), and d log(2g + 4) = O( n). During digit recovery we try
+all possible values of the next digit and continue along a single nonzero subsum. Thus only
+one path of further searches is needed per nonzero sum. Point counting, primary reduction
+and the fixed column calculations take polynomial bit time. To prepare each group, construct
+at most 2g nonempty weight tables by Lemma 6.1. Computing their common denominators,
+multiplying them, finding the p-adic valuation by repeated division and constructing M0
+take at most D∗ bit operations in total. Each group has N ≤ D∗ Y 2 nodes by (7.4).
+Truncated series. For one group K ≤ D∗ Y 2 . Ordinary convolution and coefficient recursion
+give addition, multiplication and inversion of unit series through degree K in O(K2 ) coeffi-
+cient operations and O(K ) records. Repeated squaring handles signed integer powers with
+polynomially many exponent bits. Horner composition with zero constant term takes O(K3 )
+operations and O(K ) records. These bounds apply also to the lifted units over R.
+   The five implicit series in Section 5 can be found one coefficient at a time. At order
+j set the new coefficients to zero, recompute the residual through degree j and use the
+constant Jacobian to correct them. The initial derivatives for the point parameters similarly
+solve the remaining scalar equations. The series (5.4) and (5.5) need at most ∑uK=1 ⌊K/u⌋ =
+O(K log(2K )) pairs. At each pair a bounded number of truncated √ powers suffices, as U and
+1 − U are units. For a fixed theta base there are only O(1 + K ) triangular indices. The
+invariant series and Λ have the same or smaller cost. Thus even recomputing the residual
+from scratch at all K orders costs at most D∗ K4 operations. Accumulate one term at a time
+and reuse the power buffers, for D∗ K bits. The reversion of t(S), the branch projection and
+the fixed powers in (7.3) fit these bounds as well. The variable angles in (5.8) are described
+by quadratic expressions and constraints. We never form an array indexed by all their values.
+Evaluation and interpolation. Enumerate distinct nonzero residues and lift them. Evaluating
+all the fixed representative polynomials at all the nodes by Horner’s rule costs at most D∗ NK
+operations. Copying the short data for each node and storing its result costs at most D∗ N
+operations, as shown next. Ordinary Lagrange interpolation, forming each basis polynomial
+afresh by multiplication by linear factors, needs O( N 3 ) ring operations and O( N ) records.
+Dividing the low coefficients as in Section 7 costs at most D∗ K operations. In particular the
+long part of the algorithm has at most
+
+                              D∗ K4 + NK + N 3 + K + N ≤ D∗ Y 8
+                                                          
+
+
+operations, with K, N replaced by their largest bounds over groups. The live arrays occupy
+at most D∗ (K + N ) bits. This includes the accumulated low coefficients and room for the
+final composition.
+
+10.2 Exactly what crosses the origin
+Lemma 10.2 (Data for one node). For a fixed group and node λ, a copy of at most D∗ bits suffices
+             b (λ) without access to any series coefficient, any other node, or the partially interpolated
+to determine H
+answer. The return value is a single element of R.
+
+Proof. Use the following data. All indices and loop bounds in this description are supplied
+by value.
+(i) The ring parameters p, m, M0 , fe, the node λ, and the two values U (λ), U ′ (λ) for every
+    shifted pair in (7.3). Both representatives are evaluated separately. In particular U ′ (λ) is
+    not computed by inverting U (λ).
+
+                                                   27
+Elliptic curve discrete logarithms                                                               Kaiyi Zhang
+
+
+
+ (ii) The shift J0 , the bound C, the coefficient lists in the basis (7.2), the exponent E, and the
+      affine signs and interval tests for the chosen differences. The signs include the choice of
+      side when a difference is expanded.
+(iii) The quadratic forms Ji , integer bounds mi and their separate tables of cleared weights
+      reduced modulo M0 . A point mass or a constant table may instead be specified by its
+      parameters.
+There are polynomially many unit powers. Each value in R uses O(m log(2M0 )) ≤ D∗ bits.
+In particular the potentially large p-adic precision is allowed here. The number of integer
+                       √
+variables is s = O( n). Each quadratic has at most (s+2 2) coefficients and their bit lengths
+are polynomial in n. The angle and affine test bounds involve powers of B through 2g and
+polynomial expressions in K and short bounds. Their binary lengths are polynomial in n
+as well. There are at most 2g + 2 tables. The low tables have lengths at most B2 nO(1) each,
+and each of the other lengths is at most D∗ . Storing them separately costs the sum of their
+lengths times the bit cost of an entry.
+   To verify sufficiency, write E(z) = ∑ j e j Pj (z) in (7.2). Form λe j and λ−e j from the copy of λ
+and apply the same shift. This is possible since λ is a unit. After expanding the differences,
+set a summand to zero before evaluating any powers if some Ji (z) > mi . On the remaining
+finite set |zi | ≤ C, and each side uses terms of the form
+                                                                       P (z)+ J0
+                            (−1)σ(z) ∏ ai,Ji (z) ∏ 1 Iν ( pν (z)) ∏ b j j          (b′j ) J0 .        (10.1)
+                                       i          ν                j
+
+Here b j , b′j are either the supplied representative values or the powers of λ just formed. The
+weight ai,j denotes the integer representative in [0, M0 ), acting on R by scalar multiplication.
+Section 8 reduces this integer modulo each auxiliary prime. The two sides of each difference
+share the values and shifts. On the finite set all shifted exponents are strictly positive, so even
+zero bases and nonunits are allowed. The later extension off this set in (8.3) uses quadratic
+phases after passing to nonzero auxiliary values.
+   Equation (10.1) is a description of the sum. It supplies all data for Section 8 without
+listing the summands. That section performs the auxiliary interpolation and CRT on the
+copy. Adding the signed sides in R gives exactly H     b (λ), before the division of Section 7. No
+further information from the group is needed.
+
+Why the two values travel together.  Take R = Z/9Z, K = 2, U (t) = 1 + 2t and U ′ (t) =
+1 − 2t + 4t2 . Their product is 1 modulo t3 . Nevertheless at λ = 2 their values are 5 and 4,
+whereas 5−1 = 2 in R. At λ = 1 both values are the nonunit 3. This local example only
+concerns the evaluation of the representatives. It requires no full set of interpolation nodes.
+
+10.3 Time and live data inside the node calculation
+Lemma 10.3. Starting with the data of Lemma 10.2, the entire evaluation of one node uses at most
+D∗ Y 4 nd/2 short-record operations. The simultaneously live data, including all suspended loops,
+occupy at most D∗ bits.
+
+Proof. We give the bounds from the outermost numerical loop inwards. There are at most
+2d ≤ D∗ choices of signs, processed in succession.
+Exact outer arithmetic. The positive shift gives W ≤ 3J0 r where r counts all pairs, including
+those for E. Thus DZ and log2 (2UZ ) of Section 8 are at most D∗ . The auxiliary primes and
+their number are bounded by D∗ . At any one prime, primitive roots, power tables and the
+interpolation data in the variable X fit in D∗ bits. Stop CRT as soon as the product exceeds
+
+                                                       28
+Elliptic curve discrete logarithms                                                         Kaiyi Zhang
+
+
+
+2UZ . With ℓmax the largest prime tried, the CRT registers for all coefficients together have
+length at most                                                
+                      O ( DZ + 1)(log2 (2UZ ) + log2 ℓmax + 1) ≤ D∗ .
+This includes the integer lifts needed at that node. The work for this arithmetic outside the
+sums is at most D∗ .
+Fourier coefficients and sums. At the auxiliary point the weights have been reduced again,
+so we use A∗ = ℓ in (8.3). Compute the individual table factors for the current frequency by
+separate scans. The product of the periods controls the number of iterations, not the length
+of a stored array. A mixed-radix counter uses O(1 + log2 N f ) bits. Proposition 8.1 bounds
+the total number of interval sums for one node by D∗ Y 4 , including all the auxiliary choices.
+   After the two reductions the quantities log2 N f , log2 B∗ , log2 W f and the precision requests
+are polynomial in n. In particular the large lifted modulus is never used as a precision
+request. For example, if each table factor is rounded on a grid with q1 fractional bits and
+each interval sum has q2 fractional bits, one may accumulate their products exactly using
+                                                                   
+                         hq1 + q2 + log2 N f (1 + B∗ )(1 + W f ) + 4
+
+bits per real component, with the errors specified in Section 8. The bound uses the sum of
+absolute magnitudes, so cancellation incurs no additional word length. The transform of f
+adds only polynomially many bits.
+Intervals and Gaussian calls. There are at most d intervals and log2 (2L) = O( Xn ). Theo-
+rem 9.1 gives the operation count per tuple
+                                     √
+                              2O( n+d log log(n+4)) (1 + Xn )d nO(1) ≤ D∗ nd/2 ,                 (10.2)
+                            √
+since d log log(n + 4) = O( n). The scale groups in (9.3) are again generated from mixed-
+radix counters. Their number can be large, but its logarithm is O( Xn ). The common rational
+denominators of Section 9 have polynomial bit length, as do the numerators of partial sums.
+In particular the absolute mass in (9.7) before its outer factors is at most 2b (2JP′ )d . Each
+short-box path is processed separately.
+                                                       √                              √
+   The dimension of the unrestricted Gaussian is O( n + d log log(n + 4)) = O( n). Its
+precision and input length are polynomial in n. In Appendix A, select the largest approximate
+real diagonal entry and apply the zero test. When recursion is needed, form the selected
+column sum and release its lattice tables before making the single recursive call. The column
+sum, the chosen index and the remaining data in a suspended frame use polynomially many
+bits. The depth is polynomial. Only one set of closest-vector lists and two adjacent doubling
+tables need to be active. Their combined length is at most D∗ .
+   Thus the live storage consists of the copied input, the outer arithmetic data, one set of
+counters and accumulators for the enclosing loops, and the workspace of one Gaussian call.
+These lengths add. The operation counts multiply over loops, giving the asserted bound
+from (10.2).
+
+10.4 A one-tape implementation
+Lemma 10.4 (Local access on a single tape). Suppose the outer computation has G short-record
+operations on at most S live bits. It makes N0 calls. Each call receives arguments by value and returns
+one short record. It uses at most S0 live bits including the arguments and result, and has at most L0
+record operations. The space bounds include record headers, counters and saved control. Charge to G
+the preparation and copying of each argument record and the transfer of each result. Let R0 bound the
+
+
+                                                     29
+Elliptic curve discrete logarithms                                                         Kaiyi Zhang
+
+
+
+length of a short record and assume R0 ≥ ⌈log2 (2 + S + S0 )⌉. The computation can be implemented
+on one two-sided tape in at most
+
+                   (1 + R0 )O(1) [( G + N0 + 1)(1 + S + S0 ) + N0 ( L0 + 1)(1 + S0 )]           (10.3)
+
+transitions, with the head at the origin upon entry to and exit from each call. The programs for the
+record operations are fixed and take polynomial time on short operands.
+
+Proof. Use one alphabet with a fixed number of tracks. The origin has a permanent marker
+until final cleanup. The two occupied intervals grow in opposite directions.
+
+                   ←− Local data and work   Origin    Stored arrays and saved control −→
+
+Store records consecutively with self-delimiting indices and lengths, and maintain an end
+marker on each side. Include the record headers in the space counts. A bounded number
+of additional tracks carry a travelling counter and short buffers. To inspect the next data
+cell, shift the travelling information by one cell on these tracks. A sweep over the buffer,
+preserving a symbol in the control as needed, does this in polynomial time in its length. The
+buffer extends away from the origin. A positional counter needs O(log(2 + S + S0 )) = O( R0 )
+bits. In our application its length is polynomial in n. For a scan restricted to the left, the
+buffer and the end test also stay on the left.
+   Access to a bounded number of records takes a bounded number of scans. Insertion and
+deletion can move the intervening suffix by at most one short-record length, by copying
+backwards on extension and forwards on contraction. Reuse freed space and clear the old
+tail. These operations cost at most a polynomial in 1 + R0 per cell traversed. Local arithmetic
+on short inputs can use a separate, reusable polynomial-size buffer growing away from the
+origin. Its cost is absorbed in the same polynomial factor. The extra buffer does not have to
+be traversed on every step of an arithmetic operation.
+   The outer program may traverse both intervals, and pays the first term of (10.3). Before
+a call, copy the arguments onto the left and put the head over the marker. All control
+information needed to resume the outer program stays on the right or in the finite control.
+During the call each instruction operates on a left-hand record or the marker. The fixed call
+program can use the marker as a reflecting endpoint. By induction on transitions, changing
+any cells strictly to the right leaves the complete local trajectory unchanged. No cell strictly
+to the right is written during the call.
+   On completion, locate the single result record, carry it in the short buffer to the marker,
+erase the temporary left interval on the other tracks and return the head to the marker. This
+needs at most a constant number of additional left scans up to the short-buffer factor. The
+second term of (10.3) follows. Moving the result to its destination is an outer operation. In
+particular the number of local steps does not multiply the length of the right interval.
+
+10.5 The resulting clock
+Proof of Theorem 1.2. The support in Proposition 3.2 and isolation in Section 4 give the order
+and the least solution or certify absence. Sections 5–7 reduce each query to finitely many
+node values. Section 8 recovers them exactly, since the estimates in Section 9 and Appendix A
+guarantee the rounding.
+   Use increasing order in the coordinate representations whenever a choice is required. If
+the prescribed shifts or distinct residues are unavailable, compute the answer by consecutive
+multiples until the first return. For the shifts there are O( a) exclusions and the base has
+passed the small-order test. For the nodes the required number is 2o(n) < q − 1 eventually.
+
+                                                     30
+Elliptic curve discrete logarithms                                                      Kaiyi Zhang
+
+
+
+Thus the fallback affects only bounded input sizes. The machine can try the lists or test their
+sizes directly.
+   Apply Lemma 10.4 with the two calculations of Lemmas 10.1 and 10.3. The interface in
+Lemma 10.2 contains no references to right-hand data. The bounds are
+                                     G ≤ D∗ Y 8 ,   S ≤ D∗ Y 2 ,           R 0 ≤ D∗ ,
+                                               2               4 d/2
+                                                                                             (10.4)
+                                N0 ≤ D∗ Y , L0 ≤ D∗ Y n                ,   S0 ≤ D ∗ .
+For clarity, even a complete scan of both intervals for each short record copied across the
+origin costs a total of at most D∗ Y 4 over all nodes. The preceding Horner evaluations cost at
+most D∗ Y 6 transitions after the scan charge. Both allowances are already in the first term of
+(10.3). A short-record operation internal to a node costs only D∗ transitions. Together these
+give
+                                      T ≤ D∗ Y 10 + Y 6 nd/2 .
+                                                            
+                                                                                          (10.5)
+   The input is parsed on the original tape. Its length and the output length are O(n). The
+final erasure, placement of the answer and return to the origin need only the outer scan
+allowance. Splitting write and move instructions costs a fixed factor. The integer bounds,
+counters and precision choices are generated by the program. Its control is independent of
+the input. The occupied length, including working buffers, is at most D∗ Y 2 bits.
+                                    √
+   From (4.1), log2 Y =p n/d  + O (   n). To optimize the upper bound, consider integer
+dimensions with d ∼ α n/ log2 n for a real parameter α > 0. Only the integer rule (4.1) will
+be used by the machine. Then
+                                       log2 Y   1             d log2 n   α
+                                              −→ ,                     −→ .
+                                         Xn     α               2Xn      2
+Since log2 D∗ = o ( Xn ), taking the logarithm in (10.5) gives
+                                                                    
+                                         log2 T          10 6 α
+                                lim sup         ≤ max       , +        .
+                                  q→∞      Xn             α α 2
+            √                           √
+For
+p    α  =     12 the second   term   is   12 and the first is strictly smaller. Finally (ln 2) Xn ∼
+   ln q ln ln q. To match the exact clock of Section 2, write Tq for the maximum number of
+transitions over valid inputs of field size q, using zero for an empty set. For q ≥ 3 use
+                                                   √ p
+                            t(q) = max{ Tq , ⌈exp( 12 ln q ln ln q)⌉}.
+Fill in the
+          √smaller arguments separately. The normalized logarithm of this upper bound
+tends to 12. The machine receives no clock as input.
+                                                               √   √            √
+Choice of parameter. The excess of 6/α + α/2 over    12 is (α − 12)2 /(2α). Thus 12 min-
+imizes this upper bound. This calculation gives no lower bound for other implementations.
+Scope of verification. The archived theorem in Section 2 proves an existential time constant.
+The sphere algorithm, lifting procedure, local evaluation schedule and estimates in (10.4)
+are justified here by mathematical arguments. Two supplementary Lean calculations check
+the invariance of a given confined tape run under changes outside its interval and the clock
+calculation under stated cost bounds. They take confinement and cost bounds as hypotheses.
+The explicit constant for this algorithm has no end-to-end formal verification.
+Provenance. Kaiyi Zhang set the research objective. OpenAI Codex contributed substantially
+to the design, derivations, formalization, finite tests and writing. The manuscript is primarily
+AI-generated. As of this version, no part of the work has been both checked and understood
+by a human.
+
+                                                         31
+Elliptic curve discrete logarithms                                                                    Kaiyi Zhang
+
+
+
+A A normalized algorithm for lattice Gaussian sums
+Theorem A.1. Let A be rational symmetric positive definite of size s, a ∈ Qs , and Q a rational
+polynomial of degree at most two. For data of total bit length N the sum
+
+                            ∑ exp(−π ∥z − a∥2A )e(Q(z)),                      ∥ x ∥2A = x t Ax,
+                           z ∈ Zs
+
+can be approximated with complex absolute error 2− P in deterministic bit time and space 2O(s) ( N +
+P)O(1) . The polynomial exponent is independent of s.
+
+   For comparison, Elkies and Kieffer [4, Theorem 1.4] evaluate Riemann theta functions at
+                                                                                                2
+reduced arguments in quasi-linear time in the precision, with a dimension factor 2O(s log s) .
+Here s grows with the input. We need a 2O(s) factor and can afford polynomial dependence
+on the precision.
+   Completing the square allows any rational Gaussian exponent with positive definite
+quadratic part and real minimum at least −b, with N + P + b in place of N + P. The
+outside factor has modulus at most 25b and the centered mass has a bound as in (8.2). If the
+completed minimum is −t with 0 ≤ t ≤ b, one can compute eπt to error 2−l by inverting e−πt
+computed to error 2−l −10⌈b⌉−4 , since the latter exponential is at least 2−5⌈b⌉ . If the centered
+mass is at most 2u , evaluating the centered sum and the outside factor to P + 5⌈b⌉ + u + 4
+fractional bits suffices. The estimates below use absolute errors throughout. Dimension zero
+is direct.
+
+A.1 Linear phases and half translates
+   First consider
+                                T ( G, F, c, ξ ) =       ∑         exp(−π ∥ x ∥2G )e(ξ t x )               (A.1)
+                                                      x ∈ FZr +c
+
+for a rational nonsingular F, rational symmetric positive definite G and rational c, ξ. Write L
+for their total bit length. For h ∈ {0, c}, a ∈ {0, 1}r , put
+
+                     Λ = FZr ,            Sh,a = Λ + h + Fa/2,                 dh,a = min ∥ x ∥2G .
+                                                                                       x ∈Sh,a
+
+For τ ≥ 1 define Mτ (h, a) to be the sum over this translate of exp(−πτ (∥ x ∥2G − dh,a )), and
+Zτ (h, a) the same sum with the phase e(ξ t x ). We have Mτ ≥ 1, | Zτ | ≤ Mτ . The target is
+e−πdc,0 Z1 (c, 0). The subtractions in the exponent are exact rational subtractions.
+   On a pair x, y ∈ Sh,a use u = ( x + y)/2, v = ( x − y)/2. The two integer coefficient
+vectors have sum and difference of the same parity b. Thus the image is the disjoint
+union of Sh,a⊕b × S0,b over b ∈ {0, 1}r , using bitwise addition modulo two. The inverse is
+(u + v, u − v). Substituting closest points in these two translates proves dh,a⊕b + d0,b ≥ dh,a
+by the parallelogram identity. Hence
+
+                                           wb = exp(−2πτ (dh,a⊕b + d0,b − dh,a )) ≤ 1,
+                                    Mτ (h, a)2 = ∑ wb M2τ (h, a ⊕ b) M2τ (0, b),                           (A.2)
+                                                  b
+                       Mτ (h, a) Zτ (h, a) = ∑ wb Z2τ (h, a ⊕ b) Z2τ (0, b).
+                                                  b
+
+For the last line put a phase only on x = u + v. Every level uses the same frequency. The real
+square root and subsequent division have denominators controlled by Mτ ≥ 1, regardless of
+complex cancellation.
+  Take the products q0 , g0 of the positive denominators of F/2, c and G respectively. Put
+R = g0 q20 . The squared norms belong to R−1 Z. In a shell of excess k/R, two points with
+
+                                                             32
+Elliptic curve discrete logarithms                                                         Kaiyi Zhang
+
+
+
+the same lattice coefficients modulo 2(k + 1) have a midpoint in the translate. The distance
+squared is then at most 4k/R by the parallelogram identity. If they differ, their difference is
+2(k + 1) Fz with z ̸= 0, so its squared norm is at least 4(k + 1)2 /R, a contradiction. The shell
+count is therefore at most [2(k + 1)]r . For k = 0 this gives at most one global minimizer per
+coefficient parity. Compute a closest point in each h + Fa/2 + Fb + 2Λ and retain those with
+the globally smallest squared distance. This finds all ties exactly. We detail the preprocessing
+cost below.
+   Let U = 2u be the least power of two strictly larger than 2r r!(1 + R)r+1 . Since (1 + k )r ≤
+r!(k+r r) and (1 − e−π/R )−1 ≤ 1 + R, we have Mτ < U for all τ ≥ 1. For τ = 2 J the contribution
+of all nonminimal terms to either table is bounded by
+
+                                      U exp(−π (2 J − 1)/R).                                     (A.3)
+
+Both log2 R and u are polynomial in L.
+
+A.2 Closest vectors, including preprocessing
+    We give the details for a rational metric so that a change to real coordinates costs no
+precision. The approach uses Voronoi cells as in Micciancio and Voulgaris [10]. After scaling
+by q0 all inputs to a closest-vector query are integral, with integral positive definite inner
+product matrix D = g0 G. Use this metric in the current subsection.
+    For a lattice L0 keep one shortest vector in each nonzero class of L0 /2L0 and its negative.
+Denote this list by A. It suffices to check the inequalities 2⟨ x, v⟩ ≤ ∥v∥2 for v ∈ A to
+test membership in the closed Voronoi cell V of zero, even in a larger ambient space. For
+any omitted w ̸= 0 choose its class representative v, taking zero for the zero class. Then
+(w + v)/2, (w − v)/2 are two nonzero lattice vectors summing to w with sum of squared
+norms at most ∥w∥2 . Add their inequalities and use induction on integral squared norms.
+    To find a shortest vector of x + L0 compute ρ = maxv∈A 2⟨ x, v⟩/∥v∥2 . Rank zero needs no
+query. Stop if ρ ≤ 1. Else subtract an attaining v. The squared norm decreases. Put y = x/ρ.
+Then y ∈ V and ∥y − v∥ = ∥y∥, so y − v ∈ V . By convexity ( x − v)/ρ ∈ V . Thus from 2V
+this procedure stays in 2V . In that set a fixed coset contains at most 3rank L0 points. Two
+points differing by 3w give 3∥w∥2 ≤ 2∥w∥2 from the two inequalities for w, −w, so reduction
+modulo 3L0 on the coset is injective. For an arbitrary target take the least nonnegative j
+with 2 j ≥ 2∥ x ∥ + 1. Then x ∈ 2 j V since every nonzero lattice vector has norm at least one.
+Descend successively for 2 j−1 L0 , . . . , L0 by scaling the same list. Each stage starts in twice its
+cell.
+    For construction apply LLL with parameter 3/4 [7, Proposition 1.26 and Remark 1.38]
+once to the integral basis in the D metric. Use full backward size reduction in increasing
+column order before checking for an exchange, and restart after each exchange. Denote
+the columns by bi , their orthogonalized lengths by hi and the prefix lattices by Li . We have
+h2i+1 ≥ h2i /2. For any specified parity pattern in Li , back substitution rounding to the nearest
+permitted integer gives squared norm at most ∑ j≤i h2j ≤ (2i − 1)h2i . The last coefficient k
+                                                √
+alone contributes k2 h2i . Enumerate |k| ≤ 2i − 1 of the required parity. For each k query the
+scaled list for 2Li−1 at kbi + ∑ j<i ϵ j b j , where ϵ is the parity pattern. Keep a shortest result.
+Building each prefix list once costs 2O(r) queries in all.
+    For the bit bound let Dinit denote the initial product of the prefix Gram determinants.
+Size reduction preserves this product and each exchange multiplies it by at most 3/4. It is a
+positive integer with initial bit length polynomial by minor bounds. Each prefix determinant
+is between 1√and Dinit . Thus 1/Dinit ≤ h2i ≤ Dinit . After full reduction the column lengths
+are at most rDinit . At the next pass their initial lengths are bounded by the larger C of this
+quantity and the largest original length. Before reducing a column its projection coefficients
+
+                                                  33
+Elliptic curve discrete logarithms                                                                     Kaiyi Zhang
+
+
+                             √
+have absolute value at most C Dinit . The subtracted multiples satisfy
+                                                       1
+                                                         ∑
+                                     p                                   p
+                        | zi | ≤ C       Dinit + 1 +          |z j | ≤ (C Dinit + 1)(3/2)r .
+                                                       2 j >i
+
+This adds only polynomially many bits to the intermediate column norms. Since ∥ x ∥22 ≤
+∥ D −1 ∥∞ ∥ x ∥2 with polynomial bit length of the inverse, the coordinates have polynomial bit
+length as well. Recompute projections by rational elimination using Gram minors.
+   The enumerated k has O(r ) bits. The powers 2 j used for the scaled lattices can have
+polynomially many bits in the input length. The nonincreasing residual lengths keep all
+coordinates within polynomial bit length. A query uses at most 3r strict descents per scale
+and at most 2√r+1 list entries per scan. For the prefix lists the number of targets is bounded
+by ∑ri=1 2i (2⌊ 2i − 1⌋ + 1), and the half translates require at most 22r+1 parity queries. Even
+with sequential scans the overall time and space are 2O(r) LO(1) .
+
+A.3 Absolute precision in doubling
+   For target 2−t in (A.1) let
+
+               v = r + 3u + 12,                                 B0 = 1 + R(t + u + 5v + 16),
+               J = max(6, 2⌈log2 B0 ⌉),                         p0 = t + ( J + 5)v,      η = 2− p0 .
+
+Since 1 + J ≤ 2 J/2 we have 2 J ≥ B0 (1 + J ) ≥ 1 + R( p0 + u + 16). Thus (A.3) is less than η/16.
+Initialize the real table by the number of closest points and the complex one by their phase
+sum, rounding each phase on a common dyadic grid to absolute error at most                − p0 −r −6 .
+                                                                                       √2
+Rounding the latter sum to p0 fractional bits per component adds at most η/ 2, giving
+initial error below η.
+   For clarity, reduce rational phases modulo one first. For e−πz , z ≥ 0, return zero at
+precision 2−l if z ≥ l. Otherwise compute π by Machin’s formula and arctangent series with
+⌈log2 (2 + l )⌉ + 8 extra bits. On the nonpositive real or imaginary axis the exponential has
+derivative of modulus at most one. At an approximate argument w on the same axis the
+Taylor error through degree j − 1 is at most |w| j /j!, so j ≥ max(2 exp(1)|w|, l + 8) suffices.
+All rational arithmetic costs a polynomial in precision and bit length.
+   Suppose child entries have absolute error at most E ∈ [η, 1]. Compute the weights of (A.2)
+with error at most η, rounded to the same p0 fractional bits and clipped to [0, 1]. Accumulate
+exactly at denominator 23p0 . The error per product is at most (3U + U 2 ) E ≤ 4U 2 E. Each
+right side therefore has error at most 4 · 2r U 2 E. The first approximate sum is nonnegative,
+and taking its square root cannot increase this bound because the true root is at least one.
+Round by integer square root within η and clip to [1, U ]. Division in the second line by that
+approximate root, then rounding to complex error at most η, gives
+                      b − Z | ≤ 4 · 2r U 2 E + U | M
+                     |Z                            b − M | + η ≤ 10 · 2r U 3 E ≤ 2v E.
+
+This also bounds the real error. Inductively the final error is at most 2 Jv η = 2−t−5v . Restore
+the factor e−πdc,0 within η and round to t + 2 fractional bits in each component for error
+below 2−t . The two adjacent tables and distance table cost 2O(r) ( L + t)O(1) bits. As J and p0
+are polynomial, the same bound holds for time even with sequential scans.
+
+A.4 Quadratic phases by a single recursive call per level
+   We prove Theorem A.1. At a stage with target δ = 2−m write A, a, Q for the current
+data, initially m = P. Let A0 be the starting matrix. Take the least nonnegative h with
+2h ≥ ∥ A0−1 ∥∞ , computed by rational elimination. At depth k the matrix will be 4k A0 ⪰ µk I,
+µk = 22k−h .
+
+                                                           34
+Elliptic curve discrete logarithms                                                                    Kaiyi Zhang
+
+
+
+Stopping rule. If µk ≥ 64(s + m + 1)2 , keep only the vector z∗ obtained by rounding each
+coordinate of a to a nearest integer, breaking ties deterministically. Every other vector has
+some coordinate at distance at least 1/2 from its center. Keeping half of the real exponent
+for summation bounds the omitted mass by
+                                                  2
+                                     e−8π (s+m+1) (1 +           2/µk )s < 2−m−6 .
+                                                             p
+
+
+Here the one-dimensional translated Gaussian estimate follows by integrating its superlevel
+counts, bounded by length plus one. The remaining term can be evaluated directly to error
+below 2−m−2 . No nearest-vector assertion in the A metric is required for z∗ .
+Choosing a single child. Otherwise split z = 2x + ϵ, ϵ ∈ {0, 1}s , and denote its child sums
+by Aϵ . Their centers are aϵ = ( a − ϵ)/2, their matrices 4A and their phases Q(2x + ϵ) =
+4x t Cx + bϵt x + cϵ , with C = C t the quadratic part of Q. Let
+
+               J0 = 2s ,       Gϵη = Aϵ Aη ,           τ = δ/(16J0 ),         pG = 2m + 2s + 10.
+
+We show below how to compute entries of this Gram matrix to error 2− pG = τ 2 /4 without
+recursion. Choose an index ∗ of largest approximate real diagonal entry. If that entry is
+at most 4τ 2 , all | Aϵ | < 3τ and returning zero is sufficient. Otherwise | A∗ |2 > 15τ 2 /4 and
+| Aϵ |2 ≤ | A∗ |2 + τ 2 /2. In particular | Aϵ | ≤ 2| A∗ |.
+   Recurse only on A∗ , requesting error τ/4 = 2−m−s−6 . Then
+
+                                     G
+                                     bϵ∗        τ 2 /4 + 2| A∗ |τ/4
+                                         − Aϵ ≤                     ≤ τ.
+                                     Ab∗             | A∗ | − τ/4
+
+Sum the selected column of dyadics exactly and divide by A   b∗ . With rounding error δ/4 the
+total error is at most J0 τ + δ/4 < δ. Only the diagonal and one column are needed.
+Gram entries without recursion. In the product of two children use u = x + y, v = x − y. The
+parity restriction u ≡ v mod 2 is the average of e(ρt (u − v)/2) over ρ ∈ {0, 1}s . Set
+
+             B = 2A,                  a′ = aϵ + aη ,                          b′ = aϵ − aη ,
+             D = 4C,                   f = (bϵ − bη + ρ)/2,                    g = (bϵ + bη − ρ)/2.
+
+With c′ = cϵ − cη , the Gram entry is the average of the sums
+
+                            ∑ e−π(∥u−a ∥ +∥v−b ∥ ) e(ut Dv + f t u + gt v + c′ ).
+                                            ′ 2        ′ 2
+                                              B          B
+
+                           u,v∈Zs
+
+Poisson summation in v [3, pp. 2–4] with Fourier kernel e(− x t y) yields frequencies ν =
+                                                        − π ∥ ν ∥2
+k − D t u − g, k ∈ Zs , real factor (det B)−1/2 e      B−1 and additional phase − b ′ t ν. This is the
+
+Fourier transform of the translated Gaussian. For fixed u the function of v is a Schwartz
+function. The transformed sum converges absolutely because the triangular change in the
+next display is invertible and the real form is positive definite. Use rational data
+                                                               ′
+                                                                −a
+                                                                             
+                       B     0               I    0                            f
+                G=                , F=                , c=           , ξ=           .
+                       0 B −1               − Dt I              −g            −b′
+
+The sum equals D0 T ( G, F, c, ξ ) from (A.1) in rank 2s, with D0 = e(c′ + f t a′ )(det B)−1/2 . If
+V = s(h + 1), then | D0 | ≤ 2V . Use the bound |T | ≤ 2u computed for this call. Compute
+both factors to absolute error 2−l with l = pG + u + V + 12. For D0 use l + V + 4 bits for
+the phase and approximate the square root of 1/ det B by scaled integer square root to l + 4
+
+                                                         35
+Elliptic curve discrete logarithms                                                         Kaiyi Zhang
+
+
+
+bits. Their product error is below 2− pG −6 . Round the components to pG + 4 fractional bits.
+Averaging the dyadics over ρ preserves the required accuracy.
+Depth and bit length.      At depth k the precision request is m = P + (s + 6)k. Put H0 =
+N + h + P + s + 8. At k = 4H0 we have µk ≥ 27H0 and s + m + 1 ≤ 5H02 , so the stopping
+rule has already applied. Minor bounds give h = N O(1) . Along the chosen path the starting
+variable is 2k x + dk with 0 ≤ dk,i < 2k . Reconstruct all centers and polynomials directly
+from this substitution. Their bit lengths are polynomial in N + P. Magnitudes of child sums
+are at most (1 + 2h/2 )s . Thus all Gram data, target precisions and rational arithmetic have
+polynomial bit lengths.
+   Each level uses at most 2J0 Gram entries, each averaging J0 linear-phase calls of rank 2s.
+There is only one recursive child per level and the depth is polynomial. The time and space
+of the linear-phase routine therefore give the bounds of Theorem A.1.                      □
+
+References
+ [1] Akshima, R. Bacho, Y.-H. Huang, E. Kiltz, A. Nishaburi, S. Nooripoor, N. Tittelbach and E.
+     Wiedijk. A subexponential time algorithm for elliptic curve discrete logarithm. Cryptology
+     ePrint Archive, 2026/3187, Corollary 2.
+
+ [2] C. Diem. On the discrete logarithm problem in elliptic curves II. Algebra & Number Theory 7
+     (2013), 1281–1323, Theorem 2.
+
+ [3] N. D. Elkies. Introduction to theta functions of lattices. Math 272y, Harvard University, 16
+     September 2019, pp. 2–4.
+
+ [4] N. D. Elkies and J. Kieffer. Fast evaluation of Riemann theta functions in any dimension.
+     arXiv:2505.22382v2 (2025), Theorem 1.4.
+
+ [5] K. Kaarelson. A fast algorithm for elliptic-curve discrete logarithms. Preprint, version 2, 1
+     November 2026, Theorem 1. Source and supplementary material.
+
+ [6] K. E. Lauter and K. E. Stange. The elliptic curve discrete logarithm problem and equivalent hard
+     problems for elliptic divisibility sequences. arXiv:0803.0728v2 (2008), Theorem 1.
+
+ [7] A. K. Lenstra, H. W. Lenstra Jr. and L. Lovász. Factoring polynomials with rational coefficients.
+     Mathematische Annalen 261 (1982), 515–534. See also the rational inner product case.
+
+ [8] S. Liu, B. Zhang and K. Ren. A deterministic subexponential-time algorithm for the discrete
+     logarithm problem. Cryptology ePrint Archive, 2026/3020, Theorem 1.1.
+
+ [9] L. Meier and V. Ozornova. Rings of modular forms and a splitting of TMF0 (7). Appendix
+     A.3, Theorem A.16. See also J. H. Silverman, Advanced Topics in the Arithmetic of Elliptic Curves,
+     Springer, 1994, Theorem V.1.1.
+
+[10] D. Micciancio and P. Voulgaris. A deterministic single exponential time algorithm for most
+     lattice problems based on Voronoi cell computations. SIAM Journal on Computing 42 (2013),
+     1364–1391. See also the extended abstract, Corollary 3.3.
+
+[11] V. S. Miller. The Weil pairing, and its efficient calculation. Journal of Cryptology 17 (2004),
+     235–261, Algorithm 1.
+
+[12] NIST Digital Library of Mathematical Functions. Jacobi’s triple product, §20.5, equation (20.5.9).
+
+[13] Y. Ônishi. Determinant expressions for hyperelliptic functions. Proceedings of the Edinburgh
+     Mathematical Society 48 (2005), 705–742. See equation (0.1) in the preprint.
+
+[14] J. Pila. Counting points on curves over families in polynomial time. arXiv:math/0504570,
+     Theorem F.
+
+
+
+
+                                                 36
+Elliptic curve discrete logarithms                                                          Kaiyi Zhang
+
+
+
+[15] S. C. Pohlig and M. E. Hellman. An improved algorithm for computing logarithms over GF( p)
+     and its cryptographic significance. IEEE Transactions on Information Theory 24 (1978), 106–110,
+     Section IV.
+
+[16] A. Saroha. The deterministic discrete-logarithm algorithm of Liu, Zhang and Ren is slower
+                                      2524279
+      than exhaustive search below 22    : a parameter fix, and an extension to every elliptic curve.
+      Cryptology ePrint Archive, 2026/3145.
+
+[17] R. Schoof. Counting points on elliptic curves over finite fields. Journal de Théorie des Nombres
+     de Bordeaux 7 (1995), 219–254.
+
+[18] I. A. Semaev. Evaluation of discrete logarithms in a group of p-torsion points of an elliptic curve
+     in characteristic p. Mathematics of Computation 67 (1998), 353–356.
+
+[19] I. Semaev. New algorithm for the discrete logarithm problem on elliptic curves. arXiv:1504.01175
+     (2015).
+
+[20] V. Shoup. Lower bounds for discrete logarithms and related problems. EUROCRYPT 1997,
+     pp. 256–266, Theorem 1.
+
+[21] J. H. Silverman. The Arithmetic of Elliptic Curves. 2nd ed., Springer, 2009, Chapters III and XI.
+
+[22] K. E. Stange. Elliptic nets and elliptic curves. Algebra & Number Theory 5 (2011), 197–229,
+     especially Lemma 4.2 and Proposition 4.3.
+
+[23] W. A. Stein. Modular Forms, a Computational Approach. American Mathematical Society, 2007,
+     Theorem 2.11.
+
+[24] F. Strömberg. Weil representations associated with finite quadratic modules. Mathematische
+     Zeitschrift 275 (2013), 509–527. See Definition 5.1 in the preprint.
+
+[25] K. Zhang. Deterministic discrete logarithms in finite fields via lattice Gaussian sums. Preprint
+     v2.2, 13 December 2026. Hexagon 2612.01628v1.
+
+[26] K. Zhang. A deterministic subexponential algorithm for elliptic curve discrete logarithms.
+     Preprint, 15 December 2026.
+
+[27] K. Zhang. A machine-checked subexponential algorithm for elliptic curve discrete logarithms.
+     Preprint, 16 December 2026. Lean sources and proof exports, release ec-dlog-lean-v1.
+
+
+
+
+                                                  37
+

@@ -1,0 +1,63 @@
+You are conducting an independent, strictly read-only technical audit of two paired pull requests staged in the current working directory. You have ONLY `read_file` enabled (no shell, no writes). Use parallel `read_file` calls to inspect all staged files efficiently and thoroughly.
+
+### Staged Files in Current Working Directory (16 files)
+
+**Pull Request A (`siliquant/`, 13 repository files + `PR_182_BODY.md`):**
+1. `PR_182_BODY.md` (PR description)
+2. `siliquant/.github/workflows/verify-wilkinson-tubeguard.yml` (69 L)
+3. `siliquant/docs/WILKINSON_TUBE_ELECTRICAL_TO_NN.md` (253 L)
+4. `siliquant/studies/wilkinson-tubeguard-unification/STUDY.md` (61 L)
+5. `siliquant/studies/wilkinson-tubeguard-unification/SHA256SUMS` (10 L)
+6. `siliquant/studies/wilkinson-tubeguard-unification/verify_wilkinson_tubeguard.py` (487 L)
+7. `siliquant/studies/wilkinson-tubeguard-unification/test_mutations.py` (151 L)
+8. `siliquant/studies/wilkinson-tubeguard-unification/brev_sm120_bench/golden_cpu_ref.py` (149 L)
+9. `siliquant/studies/wilkinson-tubeguard-unification/brev_sm120_bench/nvfp4_mcfwht_sm120.cu` (293 L)
+10. `siliquant/studies/wilkinson-tubeguard-unification/brev_sm120_bench/run_brev_sm120_bench.sh` (41 L)
+11. `siliquant/studies/wilkinson-tubeguard-unification/scripts/run_tubeguard_1a_siligoedel.py` (1,565 L)
+12. `siliquant/studies/wilkinson-tubeguard-unification/scripts/run_tubeguard_1b_qwen4_moe.py` (1,352 L)
+13. `siliquant/studies/wilkinson-tubeguard-unification/receipts/tubeguard_1a_siligoedel_receipt.json` (4,466 L)
+14. `siliquant/studies/wilkinson-tubeguard-unification/receipts/tubeguard_1b_qwen4_moe_receipt.json` (5,726 L)
+
+**Pull Request B (`transverse-interp/`, 1 repository file + `PR_16_BODY.md`):**
+15. `PR_16_BODY.md` (PR description)
+16. `transverse-interp/research_notes/wilkinson_tube_electrical_to_nn.md` (166 L)
+
+Read all 16 files. For the four large files (>1,000 lines), use bounded `offset`/`limit` reads in parallel batches to inspect the summary/aggregate sections, key logic, and schema without skipping critical data.
+
+### Audit Checklist
+
+1. **Exact Prose-to-Receipt Consistency (Cross-File & Cross-PR):**
+   Verify every numeric claim in `STUDY.md`, `docs/WILKINSON_TUBE_ELECTRICAL_TO_NN.md`, `research_notes/wilkinson_tube_electrical_to_nn.md`, `PR_182_BODY.md`, and `PR_16_BODY.md` against the raw JSON receipts (`tubeguard_1a_siligoedel_receipt.json` and `tubeguard_1b_qwen4_moe_receipt.json`) and experiment scripts:
+   - Study 1A metrics: live quantised AUROC and 95% CI, top-10% flip capture vs Random-10% and Entropy-10% (exact pp gains and Holm-Bonferroni p-values), 64-token survival multiplier, Tier-1 vs Tier-2 escalation split, Layer 0 condition number and Cholesky failure at damping `a=0`, `H1` global mean hMSE and Layer 0 comparison, `H4` dense 8B weight MSE / top-decile MSE / flips / PPL, `H5` false-safe rates and counts.
+   - Study 1B metrics: total MoE routing events, `nvfp4_mcfwht` perplexity loss reduction vs naive NVFP4 and BF16 baseline, norm-stratified L2 jump ratios (pooled and `3+` swaps, strata counts, Holm p-values), upstream hidden-state drift share of persistent router flips (check whether different docs quote different figures!), FP16-router flip/PPL reductions and memory overhead, live causal `Router-TubeGuard-5%` vs `Random-5%`, `H5` MoE false-safe rates.
+   - Check verbatim / mathematical alignment between `docs/WILKINSON_TUBE_ELECTRICAL_TO_NN.md` and `research_notes/wilkinson_tube_electrical_to_nn.md`.
+
+2. **Hypothesis & Verdict Honesty:**
+   Check whether `H1`, `H2`, `H3`, `H4`, and `H5` verdicts accurately reflect the pre-registered kill gates and raw receipts without overclaiming, cherry-picking, or hiding negative results. Specifically verify:
+   - `H1`: global hMSE falsified vs `a=0` Cholesky cliff supported.
+   - `H2`: supported cleanly with strictly inference-observable scoring (verify in `run_tubeguard_1a_siligoedel.py` that scoring never peeks at reference BF16 logits!).
+   - `H3` & `H4`: exact nuances (local 5% gate capped by upstream drift; dense 8B PPL vs 35B MoE PPL).
+   - `H5`: honest reporting of false-safe blindspot rates and scaling under MoE routing churn.
+
+3. **Exact-Rational Verifier, Mutation Suite, Telemetry, and CUDA Benchmark Integrity:**
+   - Audit `verify_wilkinson_tubeguard.py`: pure-stdlib exact rational arithmetic (`fractions.Fraction`, `math.isqrt`), zero bare `assert` statements, exactness of witnesses `W1`–`W6`, Holm-Bonferroni monotonicity check, NVML receipt checks, and `SHA256SUMS` verification. Flag any vacuous checks, float shortcuts where exact rationals are claimed, or missing receipt cross-checks.
+   - Audit `test_mutations.py`: verify all 10 mutants actually test meaningful failure modes and are non-vacuous, with zero bare `assert`s.
+   - Audit NVML telemetry in both JSON receipts and all prose docs: real hardware power/energy fields (`nvml_avg_power_w`, `energy_wh_run`, `energy_j_per_tok`, `energy_tok_per_j`), internal consistency (`W * s / 3600 ≈ Wh`, `J/tok * tok/J ≈ 1`), and presence of the board-level energy disclaimer excluding host CPU/DRAM/NIC/storage/PUE.
+   - Audit `brev_sm120_bench/` (`golden_cpu_ref.py`, `nvfp4_mcfwht_sm120.cu`, `run_brev_sm120_bench.sh`) and `.github/workflows/verify-wilkinson-tubeguard.yml` for correctness, security, and bit-exact math alignment (including whether the CUDA kernel and CPU golden reference implement the same mean-centered FWHT + E4M3FN/E2M1 quantisation math).
+
+4. **Public-Repository Hygiene (Both PRs):**
+   Scan every staged file (including PR bodies, scripts, workflows, JSON receipts, and markdown docs) for:
+   - Secrets, API tokens, credentials, or private keys.
+   - Absolute local user home directory paths (e.g., POSIX or macOS home paths).
+   - Internal tracking/experiment/process IDs or uncleaned internal jargon.
+   - References to AI coding tools, LLM assistants, or external audit harnesses.
+   - Stray artifacts or broken relative markdown links.
+
+### Output Format
+
+Provide a rigorous, structured audit report with:
+1. **Overall Verdict:** one of `PASS`, `PASS_WITH_NITS`, `PASS_WITH_MINOR`, `FAIL` (explain why).
+2. **Severity Counts:** `BLOCKER (B)`, `MAJOR (M)`, `MINOR (m)`, `NIT (N)`.
+3. **Findings Table & Detailed Evidence:** every finding with exact `file:line`, quoted evidence, mathematical/numeric check, and concrete fix recommendation.
+4. **Checklist Verification Summary:** explicit pass/fail/caveat for each of the 4 audit areas above.
+5. **Files Read:** list of every staged file you read.

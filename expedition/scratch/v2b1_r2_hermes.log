@@ -1,0 +1,136 @@
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/audit_probe_r2.py
+│ @@ -0,0 +1,115 @@
+│ +#!/usr/bin/env python3
+│ +"""Read-only audit probe r2: verify RO prefix-cache view + real Lean 4.36.0 leanchecker --fresh,
+│ +pure-python algebraic identities, and budget arithmetic. Writes only inside tempdirs."""
+│ +import math
+│ +import sys
+│ +import tempfile
+│ +from pathlib import Path
+│ +
+│ +CWD = Path("[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit")
+│ +sys.path.insert(0, str(CWD))
+│ +
+│ +import modal_sgq4_v2b1_braid as v2b1
+│ +from sgq4_lean_verifier import SharedOleanPrefixCache, verify_proofs_batch
+│ +from sgq4_common import canonical_json_bytes, loads_strict_json
+│ +
+│ +print("IMPORT_OK", v2b1.STUDY_ID_V2B1)
+│ +
+│ +bg = v2b1.validate_v2b1_budget_and_timeout(hard_budget_usd=4.50, timeout_seconds=2310)
+│ +print("BUDGET", bg)
+│ +print("HAND_ARITH_2310 =", round(2310/3600*6.90, 4))
+│ +try:
+│ +    v2b1.validate_v2b1_budget_and_timeout(hard_budget_usd=4.50, timeout_seconds=2340)
+│ +    print("2340_ALLOWED worst", round(2340/3600*6.90, 4))
+│ +except Exception as e:
+│ +    print("2340_REJECTED", str(e)[:80])
+│ +
+│ +dirty = {"a": -0.0, "b": [-0.0, {"c": -0.0, "d": -1.5}], "t": (-0.0, 2.0)}
+│ +clean = v2b1._sanitize_json_neg_zero(dirty)
+│ +print("SANITIZED", clean)
+│ +print("STRICT_ROUNDTRIP", loads_strict_json(canonical_json_bytes(clean)))
+│ +try:
+│ +    loads_strict_json('{"x": -0.0}')
+│ +    print("STRICT_PARSE_NEGZERO_ACCEPTED_BAD")
+│ +except Exception:
+│ +    print("STRICT_PARSE_NEGZERO_REJECTED_OK")
+│ +
+│ +import random
+│ +rng = random.Random(7)
+│ +d_out, d_in, r_u, r_v = 5, 4, 2, 3
+│ +def mat(m, n, f):
+│ +    return [[f() for _ in range(n)] for _ in range(m)]
+│ +Au = mat(r_u, d_in, lambda: rng.uniform(-1, 1))
+│ +Bu = mat(d_out, r_u, lambda: rng.uniform(-1, 1))
+│ +Av = mat(r_v, d_in, lambda: rng.uniform(-1, 1))
+│ +Bv = mat(d_out, r_v, lambda: rng.uniform(-1, 1))
+│ +su, sv = 0.37, 1.91
+│ +def mm(A, B):
+│ +    return [[sum(A[i][t]*B[t][j] for t in range(len(B))) for j in range(len(B[0]))] for i in range(len(A))]
+│ +def tr(A):
+│ +    return sum(A[i][i] for i in range(len(A)))
+│ +def T(A):
+│ +    return [[A[i][j] for i in range(len(A))] for j in range(len(A[0]))]
+│ +U = [[su*x for x in row] for row in mm(Bu, Au)]
+│ +V = [[sv*x for x in row] for row in mm(Bv, Av)]
+│ +dense = sum(U[i][j]*V[i][j] for i in range(d_out) for j in range(d_in))
+│ +gram_b = mm(T(Bv), Bu)
+│ +gram_a = mm(Au, T(Av))
+│ +lhs = su*sv*tr(mm(gram_b, gram_a))
+│ +print("INNER_IDENTITY", abs(dense-lhs) < 1e-12, dense, lhs)
+│ +
+│ +tiny_rec = {
+│ +    "record_id": "audit_ro_001",
+│ +    "module": "SGQ4AuditRO",
+│ +    "module_id": "SGQ4AuditRO",
+│ +    "theorem_name": "audit_ro_true",
+│ +    "qualified_name": "SGQ4AuditRO.audit_ro_true",
+│ +    "context_prefix": (
+│ +        "namespace SGQ4AuditRO\n"
+│ +        "def helperBase : Nat := 21\n"
+│ +        "def helperStep : Nat := 21\n"
+│ +        "def helperVal : Nat := helperBase + helperStep\n"
+│ +    ),
+│ +    "statement_signature": "theorem audit_ro_true : helperVal = 42",
+│ +}
+│ +with SharedOleanPrefixCache(axiom_mode="pure_init") as real_cache:
+│ +    st = real_cache.build_from_records([tiny_rec], workers=1, lean_timeout_s=30.0)
+│ +    print("PFX_BUILD", {k: st[k] for k in ("compiled_ok", "eligible_prefixes", "sealed_readonly")})
+│ +    man = v2b1.export_prefix_cache_manifest(real_cache)
+│ … omitted 37 diff line(s) across 1 additional file(s)/section(s)
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/audit_probe_r2.py
+│ @@ -27,7 +27,7 @@
+│  dirty = {"a": -0.0, "b": [-0.0, {"c": -0.0, "d": -1.5}], "t": (-0.0, 2.0)}
+│  clean = v2b1._sanitize_json_neg_zero(dirty)
+│  print("SANITIZED", clean)
+│ -print("STRICT_ROUNDTRIP", loads_strict_json(canonical_json_bytes(clean)))
+│ +print("STRICT_ROUNDTRIP", loads_strict_json(canonical_json_bytes(clean).decode("utf-8")))
+│  try:
+│      loads_strict_json('{"x": -0.0}')
+│      print("STRICT_PARSE_NEGZERO_ACCEPTED_BAD")
+## Blinded Pre-Spend Read-Only Technical Audit — Round 2 (`EXP-SGQ4-V2B-1`)
+
+Scope: full read of `modal_sgq4_v2b1_braid.py` (3,047 lines), `test_sgq4_v2b1_braid.py`, `PREREG_SGQ4_V2B1_BRAID.json`, the three artifacts, plus the imported contracts (`verify_proofs_batch`/`SharedOleanPrefixCache`, `run_pass_at_k_eval_loop`, `run_stage0_baseline_eval_loop`, `NvmlEnergyMonitor`, `aggregate_nvml_phase_summaries`, `compute_pass8_diversity_metrics`, `prepare_local_hf_snapshot_dir`, stage-1/V2 adapter metadata writers). Live checks run locally: budget guard (`2310s × $6.90/hr = $4.4275` confirmed; 2,340 s → $4.485 still ≤ $4.50), recursive `-0.0` sanitizer, strict-JSON `-0.0` rejection, real Lean 4.36.0 prefix-cache → manifest → RO-view path (Lean 4.36.0 confirmed installed; probe hit a `bytes`-vs-`str` bug in *my own* probe harness before reaching the verify step, not in the module).
+
+### What is sound (verified)
+
+- **Braid math/metrics.** `<U,V> = s_u s_v tr((B_v^T B_u)(A_u A_v^T))` is the correct cyclic trace (confirmed algebraically against a dense reference); G-metric insertion `A_u G A_v^T` and `||B A g^{1/2}||_F` reduced-QR (`||R_B R_A^T||_F`) are both correct and avoid outer-product squaring. The orthogonality residual at `:704` is a genuine independent rank-2r inner product `<V^⊥, U>`, not a tautological subtraction. `kappa` formulas match the prereg, orth κ bound `≤ √2` holds in the test fixtures.
+- **Merge.** `W + α(BA) + β(BA)` with `float64` accumulation and a single `→bf16` cast; `ple_shards_modified` is measured on the actual rewritten shard key sets (fail-closed), untouched shards are symlinked, and dense orth-residual is re-checked at `1e-9` in `:934-938`. Adapter `modules[*].scale/is_router_gate/rank` metadata genuinely exists on both sealed adapters and delta semantics `scale·B A` match the V2 LoRA forward (`x @ Aᵀ @ Bᵀ · scale`).
+- **Parity.** `pass8_gen` prompt order (record-major × 8 attempts) chunked at 256 yields exactly the same 7 vLLM call boundaries (256×6 + 64) and the same seed stream `20261206..20262805` as V2's `run_pass_at_k_eval_loop` path; `repair3` starts at `20262806` (+1600), matching V2's continued cursor. `build_pass8_eval_from_verdicts` reproduces `pass_at_1`/`pass_at_k`/`verified_proofs`/attempt-verdict semantics field-for-field, and `verify_proofs_batch` really does dedupe cross-arm by `(prefix, statement, theorem, qualified, cand)` — the "unified dedup" claim is not cosmetic.
+- **Reserve/isolation/governance.** `pass8_and_verify_deadline = t0+1905`, `hard_deadline = t0+2265`, per-arm slices capped at 480 s, bounded `join/terminate/kill`, winner reserve 360 s checked before every repair3 (`:2187-2200`). Output-subdir guard, 8-module + 4-baseline H4 binding, cumulative ledger guard (27.5735 → 32.001 projected, both caps OK), recursive `-0.0` at every `write_atomic_text_lf`, zero bare `assert`, zero host-path literals, `O_NOFOLLOW` leaf reads, recursive `G_dual` fail-closed, `run_local_reverify_v2b1` adapter-SHA re-binding.
+- **Also verified sound:** `choose winner` uses a pass8-only rank tuple consistent with "guaranteed repair3 on best-Pass@8"; resume path skips only fully-valid, NVML-strict, fingerprint-matched checkpoints (the test asserts zero redundant GPU calls); the "0 accepted axiom/sorry" gates are wired to `compute_v2_diversity_metrics` exactly like V2.
+
+### Findings
+
+**P0 — none.** No crash, no sealed-artifact write, no cap breach path found: every budget/timeout/deadline path fails closed rather than over-spending, and worst case (2,310 s) is $4.4275 ≤ $4.50.
+
+**P1-1 `modal_sgq4_v2b1_braid.py:1552-1558` (prereg `budget_policy.wall_budget_breakdown_expected_s`) — the 400 s unified-verify allocation is ~2.5–4.5× optimistic, and the schedule has no slack for it.**
+Mechanism: 6,400 candidates are handed to `verify_proofs_batch` (dedup across arms is negligible in reality, since candidate text differs per arm). The only measured anchor in this repo is V2's own Step-C eval NVML segment: **670.51 s wall for one arm = ~2,200 candidate verifications including ~58 s warm load and ~122 s generation** (`FINDINGS_V2_BASE_RLVR.md:26`, same verifier, same 14 workers, same umbrella path). That leaves ~0.14–0.22 s per candidate → **~900–1,400 s for 6,400 candidates**, versus the 400 s budgeted at `:1552-1558` and the prereg's `"unified_cross_arm_dedup_leanchecker_fresh": 400`. With the plan's own 872 s for four arms plus ~60 s preflight, verify starts near `t0+930` and needs to finish by `pass8_and_verify_deadline = t0+1905` — a ~975 s window for ~900–1,400 s of work. On overrun every unfinished slot becomes `ERR_BATCH_DEADLINE_EXCEEDED`, `build_pass8_eval_from_verdicts` breaks at the first affected problem (`:1112-1114`), all four arms become `pass8_deadline_truncated`, `all_4_pass8_complete=False`, and `evaluate_v2b1_kill_gates` returns `FAIL_CLOSED_INCOMPLETE` (`:1502-1503`) — i.e. the full ~$3–4.4 is spent and *no* scientific verdict is produced, repeatably rather than exceptionally.
+Minimal fix: treat 400 s as a lower bound rather than a plan. Either (a) re-derive the prereg breakdown from V2's measured 670.51 s/2,200-candidate figure (≈1,200 s for 6,400) and re-check that `60 + 872 + 1200 + 253 + 45 ≤ timeout`, raising `timeout_seconds` toward the already-legal 2,340 s ($4.485) or trimming to 3 arms; or (b) keep 2,310 s but move the verify floor so the 360 s reserve is taken *after* a measured-rate extrapolation (`t_v0 + ceil(unique_candidates / 14) * 0.20 s`), aborting to `FAIL_CLOSED_INCOMPLETE` with an explicit `verify_capacity_insufficient` receipt *before* paying for arm 2–4 generation. Either way the 360 s reserve must remain protected; today the reserve is protected but the science is not.
+
+**P1-2 `modal_sgq4_v2b1_braid.py:2295-2299` + prereg `nvml_telemetry_policy.valid_sample_ratio_required: 1.0` — the NVML gate is stricter than the monitor it consumes, so a single transient poll failure voids an otherwise complete sweep.**
+Mechanism: `_nvml_segment_strict_ok` (`:1690-1696`) requires `pwr_valid_ratio == 1.0` and `pwr_fail_cnt == 0` per segment; `NvmlEnergyMonitor` samples every 0.05 s over ~200–480 s per arm (≈4,000–9,600 polls × 8 segments), while its own invariant only promises `>= 0.95` (`modal_sgq4_stage01.py:1095, 1257-1265`). One `nvmlDeviceGetPowerUsage` hiccup (thermal/ECC/MIG blip, driver quiesce at `nvmlShutdown`) makes `pwr_valid_ratio = 0.9997`, `nvml_all_complete=False`, verdict `FAIL_CLOSED_NVML_INCOMPLETE` (`:1504-1505`) — full spend, no verdict. This is *internally consistent with the prereg*, so it is a design brittleness rather than a spec violation, but it is the second independent way this sweep can burn $3–4.4 and return nothing.
+Minimal fix: amend the prereg to `valid_sample_ratio_required: 0.999` (still ~1e-3) *and* `_nvml_segment_strict_ok` to `pwr_valid_ratio >= 0.999 and pwr_fail_cnt <= max(1, sample_count // 1000)`, keeping `telemetry_complete` (the physics check) as the hard gate; or pre-register the exact `min_valid_power_ratio` passed into `NvmlEnergyMonitor` so class default and gate cannot diverge.
+
+**P2-1 `:1170-1176`, `:1356`** — `pass8_pct`/`pass1_pct` are `_r(...,2)` strings-worthy floats used directly in `>= 63.0` / `>= 37.0`; with n=200 the values are exact 0.5 pp steps so no rounding escape exists today, but a future `expected_n` not divisible by 200 silently moves a gate. Compare on integer counts (`pass8_count * 1000 >= 630 * n`).
+**P2-2 `:1097-1098`** — `build_pass8_eval_from_verdicts` computes `complete_problems = len(candidates)//k` and trusts contiguity; if a future generator ever emits a partial *middle* batch, the slice-to-problem mapping silently misaligns records. Assert `len(candidates) % k == 0` (fail closed) instead of relying on the Phase-2 truncation logic at `:2071-2079`.
+**P2-3 `:1921`/`:1952`** — `nvml_seg` is honestly labelled `pass8_gpu_gen_per_arm`, but the segment includes cold vLLM load (up to ~150 s) and merge is excluded only incidentally (monitor created after merge). The prereg calls the phase "GPU-only J/tok"; either rename the metric unit to `generated_pass8_tokens_incl_load` or start the monitor after the load handshake.
+**P2-4 `:958`** — `st_save_file(tensors, ..., metadata={"format": "pt"})` rewrites 8 shards per arm (~35 GB of writes/arm) inside `/tmp`; four arms serially is ~140 GB of ephemeral writes. No correctness issue, but it is unaccounted-for wall/disk in the 872 s estimate and a plausible source of the P1-1 overrun.
+**P3-1 `:2229-2234`** — `v2b1_final_result.json` + the returned Modal envelope carry `arm_results` (6,400 verdict dicts) *and* `verified_test_proofs_doc`; large but bounded.
+**P3-2 `:1379-1418`** — bootstrap seeds are `seed + base_idx*10 + offset`; verified consistent with the stated V2 offsets, but the mapping is only asserted by comment, not by a fixture in `test_sgq4_v2b1_braid.py`.
+**P3-3 (test-suite reproducibility)** — `artifacts/v2b1_test_report.json` claims 5/5 PASS, but the suite imports `torch`/`safetensors`, which are absent in this audit environment (Python 3.14.9), so the claim was **not** reproducible here; Lean 4.36.0 *is* present and the RO-view contract is otherwise exercised only by that unrun test.
+**P3-4 `:2700-2714`** — the ledger is updated with the all-in *bound* (conservative, fine) but `cumulative_total_usd` is recomputed from `by_stage` while the guard reads the stored total; if a crash lands between `write_atomic_text_lf(receipt)` and the ledger write, the run is un-ledgered. Reserve the ledger write before the receipt.
+
+### Bottom line
+
+The geometry, merge, parity and governance machinery are unusually careful and I found no P0 and no silent-corruption/soundness bug. What I do not accept is the spend plan: the 400 s verify allocation is contradicted by the only measured eval in this repo (670 s for 2,200 candidates on the same verifier and worker count), and the 1.0 NVML ratio gate turns a single missed 50 ms poll into a null run. Together those are two independent, pre-registered-by-code ways to spend ~$3–4.4 and emit only `FAIL_CLOSED_INCOMPLETE`. Both should be fixed (or the timeout re-derived toward the already-legal 2,340 s) before live spend.
+
+Severity counts: `P0=0 | P1=2 | P2=4 | P3=4`
+
+`VERDICT: HOLD (0|2)`
+
+⚠️ File-mutation verifier: 1 file edit(s) FAILED this turn despite any wording above that may suggest otherwise. Run `git status` or `read_file` to confirm what actually landed.
+  • `[REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/audit_probe.py` — [write_file] Refusing to overwrite `[REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/audit_probe.py`: `[REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/audit_probe.py` exists but this task has not seen its full current conte…
+
+session_id: local-578fde33cd5bd704ba9ed7182a7c4a24b8ecf0542cba44bef0212a1e5434672f

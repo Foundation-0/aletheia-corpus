@@ -1,0 +1,21 @@
+# Spectral flow certificates · 11 December 2026
+
+- Clean local `main` at `[REDACTED_SECRET:unix_home_path]/Projects/astra-w4x-spectral-flow-certs` for `Foundation-0/spectral-flow-certs`.
+- Commit `30ce2244cc8f5e4eae0556a1489494ab9ab22345` · MIT · 36 witnesses.
+- `SHA256SUMS` SHA-256 `d2107f97dcc52960ff1cf0221cdd36962543c5a0102aab186672b9d9f030b2a0` · `sha256sum -c` passed 63/63.
+- Five closed surfaces passed $\partial^2=0$, full $L_k$, 45 rational orthogonal projectors, Euler–Poincaré and Gauss–Bonnet.
+- Tetrahedron, octahedron and icosahedron have $\beta=(1,0,1)$, $\chi=2$. The $(7,21,14)$ torus has $(1,2,1)$, $\chi=0$.
+- $(6,15,10)$ projective plane has $\chi=1$, $\beta_{\mathbb Q}=(1,0,0)$, $\beta_{\mathbb F_2}=(1,1,1)$. Integral $\partial b=2z$ and odd binary cocycle pairing prove order two.
+- Forman on the five surfaces in that order is $4,2,0,-2,0$. Filled $K_7$ gives $7$ with the torus walk unchanged. Three weighted incidence cases verify 12 Bochner residuals.
+- 33 graphs, 526 edges, 1,052 rational transport plans with tight dual potentials at idleness 0 and 1/2. $\kappa_{\rm LLY}=2\kappa_{1/2}$.
+- $Q_{1..4}$ has $\kappa_0=0$ and $\lambda_1=\kappa_{\rm LLY}=2/d=2h$. $K_{3..8}$ has $\kappa_0=(n-2)/(n-1)$ and $\lambda_1=\kappa_{\rm LLY}=n/(n-1)$.
+- Minimum ordinary curvature is $-1/3$ on Petersen, $-2/3$ on Heawood and the heptagon patch, $-1$ on the double star.
+- 189,708 eligible cuts among 328,731 subsets. Sturm counts certify $h^2/2\le\lambda_1\le2h$ and $\lambda_1\ge\min\kappa_{\rm LLY}$ throughout.
+- Cycles have $\lambda_1/h^2\to\pi^2/2$. $C_{16}$ gives $h=1/8$, $\lambda_1\in[77/1024,39/512]$.
+- Two 8-cliques joined by a bridge give $\kappa_0=-3/2$ there, $h=1/57$, gap the smaller root of $56x^2-71x+2$ in $[29/1024,15/512]$. Family gaps tend to zero.
+- Four isolated Python modes and independent C11 `__int128` optimised and sanitised builds gave identical results. Three isolated regenerations were byte-identical.
+- All 771 connected labelled graphs of orders 2–5 passed 8,588 independent dual searches. All five surface relabellings passed.
+- Python, C `-O3` and ASan/UBSan each killed 152/152 paired source mutants and 323/323 witness mutants, rejected 74 bad inputs and accepted 3 valid alternatives.
+- Clean `make check` passed. Five-process median full verification including I/O was 776,549,051 ns Python and 177,853,117 ns C, about 4.37× on this host.
+- Peak RSS 189,420 KiB including compilation, 20,932 KiB in the final benchmark. CPU only, one thread, `WEIGHTS=0`. No network, pushes, PRs or Lean builds.
+- **N0** classical results. **N1** candidate joint certificate format and verification suite only. No priority claim. Graph limit 16 vertices, fixed-width overflow fails closed.

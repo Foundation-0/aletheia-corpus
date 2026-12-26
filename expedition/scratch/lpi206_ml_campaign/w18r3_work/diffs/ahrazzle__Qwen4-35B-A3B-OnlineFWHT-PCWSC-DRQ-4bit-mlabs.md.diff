@@ -1,0 +1,130 @@
+--- ahrazzle/Qwen4-35B-A3B-OnlineFWHT-PCWSC-DRQ-4bit-mlabs:before
++++ ahrazzle/Qwen4-35B-A3B-OnlineFWHT-PCWSC-DRQ-4bit-mlabs:after
+@@ -11,6 +11,6 @@
+   - zh
+ tags:
+-  - siliqwen
+-  - siliquant
++  - qwen
++  - moissanite-labs
+   - qwen4
+   - moe
+@@ -29,11 +29,11 @@
+   <a href="https://huggingface.co/ahrazzle/Qwen4-35B-A3B-OnlineFWHT-PCWSC-DRQ-4bit-mlabs">Hugging Face</a> |
+   <a href="https://huggingface.co/collections/ahrazzle/best-in-class-standard-stack-6b060e6988afd65942cd7768">Collection</a> |
+-  <a href="https://github.com/Moissanite-Labs/quant">SiliQuant</a> |
++  <a href="https://github.com/Moissanite-Labs/quant">Moissanite Quant</a> |
+   <a href="https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/main/LICENSE">License</a>
+   <br>
+   <b>Lineage</b>:
+-  <a href="https://huggingface.co/ahrazzle/Qwen4-35B-A3B-SLQW4PLE-8GB-B2-Pro-mlabs">SiliQwen-4 v1 (8GB B2-Pro)</a> &rarr;
+-  <a href="https://huggingface.co/ahrazzle/Qwen4-35B-A3B-SLQW-v5-8GB-B2-Pro-mlabs">SiliQwen-4 v2 (.slqw v5)</a> &rarr;
+-  <b>SiliQwen-4 v3 (Online-FWHT, this release)</b>
++  <a href="https://huggingface.co/ahrazzle/Qwen4-35B-A3B-SLQW4PLE-8GB-B2-Pro-mlabs">Moissanite Qwen-4 v1 (8GB B2-Pro)</a> &rarr;
++  <a href="https://huggingface.co/ahrazzle/Qwen4-35B-A3B-SLQW-v5-8GB-B2-Pro-mlabs">Moissanite Qwen-4 v2 (.slqw v5)</a> &rarr;
++  <b>Moissanite Qwen-4 v3 (Online-FWHT, this release)</b>
+   <br>
+   <b>License</b>: <a href="https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/main/LICENSE">Apache 2.0 (Inherited)</a> |
+@@ -41,9 +41,9 @@
+ </p>
+ 
+-# SiliQwen-4-35B-A3B v3 — Online-FWHT + PC-WSC+DRQ 4-bit
++# Qwen4-35B-A3B-OnlineFWHT-PCWSC-DRQ-4bit-mlabs
+ 
+ ## In plain words
+ 
+-SiliQwen-4-35B-A3B v3 is a 4-bit compressed copy of Qwen's Qwen4-35B-A3B, a large mixture-of-experts model that reads text and images and writes replies, where only a few of its many expert sub-networks run for each token. It is built from the upstream weights, keeping the full multimodal architecture with no LoRA recovery, and it fits on a single 24 GB GPU (23.532 GiB resident) plus about 20 GiB of CPU memory for the large embedding table. It is for people who want the full model at roughly half the memory, with standard transformers loading, and for research on low-bit quantization of expert models. The honest trade-off: held-out WikiText-2 perplexity is 9.7502 against 9.7696 for the 16-bit original, essentially equal, but decode speed drops from 9.81 tok/s to 6.86 tok/s with the bundled Triton kernel. It is not a new model, and the optional 345 KB vision guard is a front-door filter, not a complete defence against adaptive attacks.
++Moissanite Qwen-4-35B-A3B v3 is a 4-bit compressed copy of Qwen's Qwen4-35B-A3B, a large mixture-of-experts model that reads text and images and writes replies, where only a few of its many expert sub-networks run for each token. It is built from the upstream weights, keeping the full multimodal architecture with no LoRA recovery, and it fits on a single 24 GB GPU (23.532 GiB resident) plus about 20 GiB of CPU memory for the large embedding table. It is for people who want the full model at roughly half the memory, with standard transformers loading, and for research on low-bit quantization of expert models. The honest trade-off: held-out WikiText-2 perplexity is 9.7502 against 9.7696 for the 16-bit original, essentially equal, but decode speed drops from 9.81 tok/s to 6.86 tok/s with the bundled Triton kernel. It is not a new model, and the optional 345 KB vision guard is a front-door filter, not a complete defence against adaptive attacks.
+ 
+ | Quick read | Result |
+@@ -68,7 +68,7 @@
+ - **Optional vision guard:** a tiny 345 KB filter watches for high-frequency patterns in images and blocks static visual exploits, with 0/12 false positives on clean OCR cards.
+ 
+-Folding a rotated expert weight matrix back to BF16 (`(W Q) Q^T -> BF16`) looks algebraically harmless until you put it inside a 256-expert Mixture-of-Experts model: a `3e-8` relative Frobenius rounding perturbation is enough to flip `3.83%` of top-8 routing decisions across 40 layers and impose a `0.0226` WikiText-2 KL-divergence tax before a single bit is quantised. **SiliQwen-4-35B-A3B v3** eliminates that fold-back tax entirely by keeping the blockwise Fast Walsh-Hadamard Transform (FWHT) rotation **online** on input activations (`x @ Q` in FP32) and quantising the rotated weights directly with 4-bit **PC-WSC+DRQ**, paired with fused Triton W4A16 GEMV kernels and standard `transformers` (`AutoModelForImageTextToText` / `AutoModelForCausalLM`) loading.
+-
+-Unlike our earlier bare-metal text-only `.slqw` releases ([`SiliQwen-4-35B-A3B-8GB-B2-Pro`](https://huggingface.co/ahrazzle/Qwen4-35B-A3B-SLQW4PLE-8GB-B2-Pro-mlabs) and [`siliqwen4-v2-b2pro`](https://huggingface.co/ahrazzle/Qwen4-35B-A3B-SLQW-v5-8GB-B2-Pro-mlabs)), which traded multimodal vision and standard Hugging Face interoperability for extreme `< 8 GiB` VRAM compression via custom CUDA arenas and LoRA recovery, **v3** preserves the full multimodal `Qwen/Qwen4-35B-A3B` architecture (`c93e56b88723`, Apache-2.0) with **zero LoRA recovery**, fits resident GPU weights inside a single 24 GB GPU (**`23.532 GiB`** resident VRAM, **`24.135 GiB`** peak PyTorch VRAM), and achieves **`9.7502` held-out WikiText-2 perplexity** (slightly ahead of the `9.7696` BF16 baseline) and **`0.068006` forward KL-divergence** with **`12/12` exact prompts** and **`12/12` high-resolution OCR/VQA** (ahead of BF16 `11/12`).
++Folding a rotated expert weight matrix back to BF16 (`(W Q) Q^T -> BF16`) looks algebraically harmless until you put it inside a 256-expert Mixture-of-Experts model: a `3e-8` relative Frobenius rounding perturbation is enough to flip `3.83%` of top-8 routing decisions across 40 layers and impose a `0.0226` WikiText-2 KL-divergence tax before a single bit is quantised. **Moissanite Qwen-4-35B-A3B v3** eliminates that fold-back tax entirely by keeping the blockwise Fast Walsh-Hadamard Transform (FWHT) rotation **online** on input activations (`x @ Q` in FP32) and quantising the rotated weights directly with 4-bit **PC-WSC+DRQ**, paired with fused Triton W4A16 GEMV kernels and standard `transformers` (`AutoModelForImageTextToText` / `AutoModelForCausalLM`) loading.
++
++Unlike our earlier bare-metal text-only `.slqw` releases ([`Qwen4-35B-A3B-SLQW4PLE-8GB-B2-Pro-mlabs`](https://huggingface.co/ahrazzle/Qwen4-35B-A3B-SLQW4PLE-8GB-B2-Pro-mlabs) and [`Qwen4-35B-A3B-SLQW-v5-8GB-B2-Pro-mlabs`](https://huggingface.co/ahrazzle/Qwen4-35B-A3B-SLQW-v5-8GB-B2-Pro-mlabs)), which traded multimodal vision and standard Hugging Face interoperability for extreme `< 8 GiB` VRAM compression via custom CUDA arenas and LoRA recovery, **v3** preserves the full multimodal `Qwen/Qwen4-35B-A3B` architecture (`c93e56b88723`, Apache-2.0) with **zero LoRA recovery**, fits resident GPU weights inside a single 24 GB GPU (**`23.532 GiB`** resident VRAM, **`24.135 GiB`** peak PyTorch VRAM), and achieves **`9.7502` held-out WikiText-2 perplexity** (slightly ahead of the `9.7696` BF16 baseline) and **`0.068006` forward KL-divergence** with **`12/12` exact prompts** and **`12/12` high-resolution OCR/VQA** (ahead of BF16 `11/12`).
+ 
+ * **Zero BF16 fold-back tax via online Kronecker FWHT** – Weights are stored rotated (`W_rot = W Q`) across greedy power-of-two orthogonal blocks (`2048 -> [2048]`, `512 -> [512]`, `4304 -> [4096, 128, 64, 16]`, `4608 -> [4096, 512]`), so the inverse rotation is never folded back through BF16 rounding; cold-reloaded forward KLD drops `-36.8%` versus unrotated 4-bit `PC-WSC+DRQ` (`0.107644 -> 0.068006`) and `-29.4%` versus weight-folded FWHT (`0.096349 -> 0.068006`).
+@@ -77,17 +77,17 @@
+ * **Fused Triton W4A16 GEMV + optional `345 KB` Schmitt vision guard** – Autoregressive decode reaches **`6.86 tok/s`** via the bundled Triton W4A16 GEMV kernel (`2.23x` faster than the `3.08 tok/s` PyTorch fallback), and an optional cold-verified `345 KB` (`86,019`-parameter) hysteretic multi-band vision guard is bundled under `extras/schmitt_multiband_vision_guard/` (`12/12` clean OCR, `0/12` false positives, `3/3` static high-frequency exploits latched, `-93.75%` boundary chattering; see the white-box adaptive PGD caveat below).
+ 
+-## **SiliQwen-4-35B-A3B Lineage & Cumulative Progression**
+-
+-Each release in the `SiliQwen-4` series targets a distinct hardware/capability operating point on `Qwen/Qwen4-35B-A3B`, building directly on the measurements from its predecessors:
++## **Moissanite Qwen-4-35B-A3B Lineage & Cumulative Progression**
++
++Each release in the `Moissanite Qwen-4` series targets a distinct hardware/capability operating point on `Qwen/Qwen4-35B-A3B`, building directly on the measurements from its predecessors:
+ 
+ | Release / Experimental Stage | Runtime & Scope | Disk / Resident Footprint | Disjoint WT2 PPL | Disjoint WT2 KLD | Prompts / OCR | Key Mechanism & Trade-off |
+ | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+-| [`SiliQwen-4-35B-A3B-8GB-B2-Pro`](https://huggingface.co/ahrazzle/Qwen4-35B-A3B-SLQW4PLE-8GB-B2-Pro-mlabs) (**v1**) | Custom CUDA `.slqw v4` (text-only) | `14.67 GiB` (`7.16 GiB` VRAM + `7.80 GiB` CPU mmap) | `10.700`* | — | Text-only | `D4` (`2.125 bpw`) + `E8` (`4.125 bpw`) + `GL(128)^16` + `10.66 MiB` LoRA (`+3.50%` vs `10.339` BF16 on its split) |
+-| [`siliqwen4-v2-b2pro`](https://huggingface.co/ahrazzle/Qwen4-35B-A3B-SLQW-v5-8GB-B2-Pro-mlabs) (**v2**) | Custom CUDA `.slqw v5` (text-only) | `14.61 GiB` (`21,502` packed tensors) | — | — | Text-only | `v5` tensor container (`17.34 dB` mean quantised SQNR) |
++| [`Qwen4-35B-A3B-SLQW4PLE-8GB-B2-Pro-mlabs`](https://huggingface.co/ahrazzle/Qwen4-35B-A3B-SLQW4PLE-8GB-B2-Pro-mlabs) (**v1**) | Custom CUDA `.slqw v4` (text-only) | `14.67 GiB` (`7.16 GiB` VRAM + `7.80 GiB` CPU mmap) | `10.700`* | — | Text-only | `D4` (`2.125 bpw`) + `E8` (`4.125 bpw`) + `GL(128)^16` + `10.66 MiB` LoRA (`+3.50%` vs `10.339` BF16 on its split) |
++| [`Qwen4-35B-A3B-SLQW-v5-8GB-B2-Pro-mlabs`](https://huggingface.co/ahrazzle/Qwen4-35B-A3B-SLQW-v5-8GB-B2-Pro-mlabs) (**v2**) | Custom CUDA `.slqw v5` (text-only) | `14.61 GiB` (`21,502` packed tensors) | — | — | Text-only | `v5` tensor container (`17.34 dB` mean quantised SQNR) |
+ | Upstream `Qwen/Qwen4-35B-A3B` (BF16) | `transformers` (multimodal) | `~108 GiB` (`~70 GiB` GPU + `38.2 GiB` CPU PLE) | `9.7696` | `0.000000` | `12/12` / `11/12` | Unquantised reference (`9.81 tok/s` without `causal_conv1d`/`fla`) |
+ | Unrotated 4-bit `PC-WSC+DRQ` (ablation) | Multimodal (BF16 fold-back) | 4-bit experts | — | `0.107644` | — / `11/12` | Baseline Hessian-weighted 4-bit (`DRQ`: `0.107357`) |
+ | Weight-folded `FWHT + PC-WSC+DRQ` (ablation) | Multimodal (`(W Q) Q^T -> BF16`) | 4-bit experts | — | `0.096349` | — / `12/12` | `-10.49%` KLD, `7.06%` router flips; exposed `0.0226` KLD BF16 fold-back tax |
+ | Pure 4-bit Online-FWHT (`G=64`, ablation) | `transformers` + Triton (multimodal) | `22.09 GiB` GPU VRAM | `9.8151` | `0.078099` | `12/12` / `12/12` | Zero fold-back tax; `40/40` layers in 4-bit |
+-| **`SiliQwen-4-35B-A3B v3` (this release)** | **`transformers` + Triton (multimodal)** | **`43.20 GiB` (`23.532 GiB` GPU + `19.67 GiB` CPU PLE)** | **`9.7502`** | **`0.068006`** | **`12/12` / `12/12`** | **`36x` 4-bit Online-FWHT + `4x` INT8 `[16,21,23,30]` + 5-shard INT8 PLE, zero LoRA, `6.86 tok/s`, `345 KB` vision guard** |
++| **`Moissanite Qwen-4-35B-A3B v3` (this release)** | **`transformers` + Triton (multimodal)** | **`43.20 GiB` (`23.532 GiB` GPU + `19.67 GiB` CPU PLE)** | **`9.7502`** | **`0.068006`** | **`12/12` / `12/12`** | **`36x` 4-bit Online-FWHT + `4x` INT8 `[16,21,23,30]` + 5-shard INT8 PLE, zero LoRA, `6.86 tok/s`, `345 KB` vision guard** |
+ 
+ *\*v1 was evaluated on a different WikiText-2 text-only slice (where BF16 scored `10.339` PPL); v3 and every ablation below the BF16 row share the exact same disjoint multimodal evaluation split (`cal_eval_overlap = 0`, 12 WikiText-2 test passages, 1,888 NLL tokens, 768 KLD tokens).*
+@@ -112,5 +112,5 @@
+ All published headline metrics come from a fresh cold Python subprocess (`cold_verify_worker_qwen4.py`) loading the exported `.safetensors` shards from disk via `AutoModelForImageTextToText.from_pretrained(..., trust_remote_code=True)` followed by `model.to("cuda:0")` on an `NVIDIA H200` (`torch 2.6.0+cu124`, `transformers 5.27.1`, `TF32` disabled, `float32_matmul_precision="highest"`), plus a second cold parity check on the exact uploaded shards (`delta_wt2_ppl = 0.000000`, `delta_wt2_nll = 0.000000`, `load_and_infer.py` `RC = 0`).
+ 
+-| Metric (Cold Subprocess Reload) | BF16 Baseline | SiliQwen-4 v3 (Online-FWHT) | Notes |
++| Metric (Cold Subprocess Reload) | BF16 Baseline | Moissanite Qwen-4 v3 (Online-FWHT) | Notes |
+ | :--- | :---: | :---: | :--- |
+ | **Cold Load Time** | — | **`5.3 s`** | `11` shards, `0` meta tensors, `40/40` BF16 routers verified |
+@@ -158,6 +158,6 @@
+ 
+ ```bash
+-hf download ahrazzle/Qwen4-35B-A3B-OnlineFWHT-PCWSC-DRQ-4bit-mlabs --local-dir ./SiliQwen-4-35B-A3B-v3-OnlineFWHT-4bit
+-cd ./SiliQwen-4-35B-A3B-v3-OnlineFWHT-4bit
++hf download ahrazzle/Qwen4-35B-A3B-OnlineFWHT-PCWSC-DRQ-4bit-mlabs --local-dir ./Qwen4-35B-A3B-OnlineFWHT-PCWSC-DRQ-4bit-mlabs
++cd ./Qwen4-35B-A3B-OnlineFWHT-PCWSC-DRQ-4bit-mlabs
+ sha256sum -c SHA256SUMS
+ ```
+@@ -211,15 +211,15 @@
+ # Text prompt
+ python3 load_and_infer.py \
+-  --model-path ./SiliQwen-4-35B-A3B-v3-OnlineFWHT-4bit \
++  --model-path ./Qwen4-35B-A3B-OnlineFWHT-PCWSC-DRQ-4bit-mlabs \
+   --prompt "Explain why keeping MoE routers in BF16 matters for 4-bit quantisation."
+ 
+ # Multimodal image + text prompt
+ python3 load_and_infer.py \
+-  --model-path ./SiliQwen-4-35B-A3B-v3-OnlineFWHT-4bit \
++  --model-path ./Qwen4-35B-A3B-OnlineFWHT-PCWSC-DRQ-4bit-mlabs \
+   --image ./sample_table.png \
+   --prompt "Read the total value in the bottom-right cell."
+ 
+ # Force pure-PyTorch dequant fallback (for debugging or non-Triton environments)
+-QWEN4_FWHT_DISABLE_TRITON=1 python3 load_and_infer.py --model-path ./SiliQwen-4-35B-A3B-v3-OnlineFWHT-4bit
++QWEN4_FWHT_DISABLE_TRITON=1 python3 load_and_infer.py --model-path ./Qwen4-35B-A3B-OnlineFWHT-PCWSC-DRQ-4bit-mlabs
+ ```
+ 
+@@ -230,8 +230,8 @@
+ | Stack Layer | Component | Role in This Release | Public Repository |
+ | :--- | :--- | :--- | :--- |
+-| **Quantisation & Receipts** | **SiliQuant** | Online-FWHT + `PC-WSC+DRQ` quantisation, verification suite, and receipts | [`Moissanite-Labs/siliquant`](https://github.com/Moissanite-Labs/quant) |
+-| **Silicon Kernels** | **SiliKernels** | Low-bit CUDA/PTX and CPU kernel lineage | [`Moissanite-Labs/silikernels`](https://github.com/Moissanite-Labs/kernels) |
++| **Quantisation & Receipts** | **Moissanite Quant** | Online-FWHT + `PC-WSC+DRQ` quantisation, verification suite, and receipts | [`Moissanite-Labs/quant`](https://github.com/Moissanite-Labs/quant) |
++| **GPU Kernels** | **Moissanite Kernels** | Low-bit CUDA/PTX and CPU kernel lineage | [`Moissanite-Labs/kernels`](https://github.com/Moissanite-Labs/kernels) |
+ | **Verified Compiler** | **HoloEmit** | Formally verified kernel emission | [`Moissanite-Labs/holoemit`](https://github.com/Moissanite-Labs/holoemit) |
+-| **Metrology & Telemetry** | **SiliSense** | Hardware metrology and telemetry standards | [`Moissanite-Labs/silisense`](https://github.com/Moissanite-Labs/sense) |
++| **Metrology & Telemetry** | **Moissanite Sense** | Hardware metrology and telemetry standards | [`Moissanite-Labs/sense`](https://github.com/Moissanite-Labs/sense) |
+ | **Bounded Adaptation** | **ML Weft / Weft-Loom** | Weight-space bounds and controlled adaptation | [`Moissanite-Labs/weft`](https://github.com/Moissanite-Labs/weft) · [`Moissanite-Labs/weft-loom`](https://github.com/Moissanite-Labs/weft-loom) |
+ | **Verification Harness** | **Aletheia** | Isolated parity and integrity auditing | [`Foundation-0/aletheia`](https://github.com/Foundation-0/aletheia) |
+@@ -248,6 +248,6 @@
+ 
+ ```bibtex
+-@misc{moissanitelabs2026siliqwen4v3,
+-  title={SiliQwen-4-35B-A3B v3: Online-FWHT + PC-WSC+DRQ 4-bit},
++@misc{moissanitelabs2026qwen4v3,
++  title={Moissanite Qwen-4-35B-A3B v3: Online-FWHT + PC-WSC+DRQ 4-bit},
+   author={Moissanite Labs and Foundation-0},
+   year={2026},

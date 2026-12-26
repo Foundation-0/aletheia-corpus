@@ -1,0 +1,11 @@
+# CFH PR #1 review fix receipt
+- Commit: 6321bb5 on feat/counterfactual-harness-v1 (pushed)
+- CI: bash with set -euo pipefail, redirection instead of tee, check_receipt.py asserts all_passed is boolean true and source digest before cmp
+- Negative fixtures: check_receipt.py negative-fixture and tests/test_fail_closed.py reject failing gates, false all_passed, corrupted, stale and differing receipts
+- Trust boundary: README top section states grade scores trusted grader verdicts, caller owns counterfactual construction and metric wiring, staging under one user is not containment
+- Chance: decoy_collapse_gate(chance=0 default) and chance_collapse_gate enforce |accuracy - chance| <= margin; verdict accepts optional chance
+- Regression: test_balanced_table_chance and test_verdict_decoy_chance cover chance=0, Fraction(1,8) and accuracy above chance plus margin
+- R4 normal, -O, -W error: 67 tests, 13/13 faults rejected, all_passed true, 0 bare asserts, receipts byte-identical (sha256 1b274a3b7e36ab288fdc911b0e997d3a0e49b917ac75ff399ead2b08e1f79f0e)
+- Source digest in receipt: 81fbbdae75119cf7278eef364f5d4a349e78fe15bf3abd15b6c3a5ab53d54864
+- GitHub Actions CI: python 3.10 and 3.14 both pass (run 51617616634)
+- Reply comment: issuecomment-8038344877, apros gate 0 failures on staged and live text

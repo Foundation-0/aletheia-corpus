@@ -1,0 +1,255 @@
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/sgq4_v2b1_audit/verify_artifacts.py
+│ @@ -0,0 +1,38 @@
+│ +import hashlib, json, sys
+│ +from pathlib import Path
+│ +
+│ +CWD = Path("[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit")
+│ +
+│ +def sha(b): return hashlib.sha256(b).hexdigest()
+│ +
+│ +def canon(obj):
+│ +    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode()
+│ +
+│ +plan = json.loads((CWD/"artifacts/v2b1_dry_run_plan.json").read_bytes())
+│ +rep = json.loads((CWD/"artifacts/v2b1_test_report.json").read_bytes())
+│ +ledger = json.loads((CWD/"artifacts/modal_spend_ledger.json").read_bytes())
+│ +
+│ +print("plan payload ok:", sha(canon({k:v for k,v in plan.items() if k!="payload_sha256"})) == plan["payload_sha256"])
+│ +print("test report payload ok:", sha(canon({k:v for k,v in rep.items() if k!="payload_sha256"})) == rep["payload_sha256"])
+│ +print("prereg sha in plan:", plan["prereg_v2b1_sha256"], "actual:", sha((CWD/"PREREG_SGQ4_V2B1_BRAID.json").read_bytes()))
+│ +print("plan fp:", plan["v2b1_config_fingerprint_sha256"])
+│ +print("budget:", plan["budget_guard"])
+│ +print("cum:", plan["cumulative_spend_guard"])
+│ +print("ledger:", json.dumps(ledger, indent=1)[:1200])
+│ +
+│ +# recompute config fingerprint from plan contents
+│ +prereg_doc = plan["prereg_v2b1"]
+│ +payload = {
+│ +  "schema": "sgq4_v2b1_config_fp.v1",
+│ +  "study_id": "EXP-SGQ4-V2B-1",
+│ +  "prereg_v2b1_sha256": plan["prereg_v2b1_sha256"],
+│ +  "dataset_summary_payload_sha256": plan["dataset_summary_payload_sha256"],
+│ +  "stage0_rollouts_sha256": plan["stage0_rollouts_sha256"],
+│ +  "a2_weights_sha256": prereg_doc["source_adapters_readonly"]["a2_expected_weights_sha256"],
+│ +  "a4_weights_sha256": prereg_doc["source_adapters_readonly"]["a4_expected_weights_sha256"],
+│ +  "braid_arms": prereg_doc["braid_arms"],
+│ +  "eval_policy": prereg_doc["eval_policy"],
+│ +  "runner_sha256": sha((CWD/"modal_sgq4_v2b1_braid.py").read_bytes()),
+│ +}
+│ +fp = sha(canon(payload))
+│ +print("recomputed fp:", fp, "match:", fp == plan["v2b1_config_fingerprint_sha256"])
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/sgq4_v2b1_audit/env_probe.py
+│ @@ -0,0 +1,9 @@
+│ +import shutil, sys
+│ +print(sys.version)
+│ +for m in ("torch", "safetensors", "modal", "vllm", "pynvml"):
+│ +    try:
+│ +        mod = __import__(m)
+│ +        print(m, "OK", getattr(mod, "__version__", ""))
+│ +    except Exception as e:
+│ +        print(m, "MISSING", type(e).__name__, e)
+│ +print("lean:", shutil.which("lean"), "leanchecker:", shutil.which("leanchecker"))
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/sgq4_v2b1_audit/import_probe.py
+│ @@ -0,0 +1,7 @@
+│ +import sys
+│ +sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit")
+│ +try:
+│ +    import modal_sgq4_v2b1_braid as m
+│ +    print("import OK", m.STUDY_ID_V2B1)
+│ +except Exception as e:
+│ +    import traceback; traceback.print_exc()
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/sgq4_v2b1_audit/ro_view_probe.py
+│ @@ -0,0 +1,74 @@
+│ +import sys, os, json, tempfile, multiprocessing as mp
+│ +sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit")
+│ +import modal_sgq4_v2b1_braid as v2b1
+│ +from sgq4_lean_verifier import SharedOleanPrefixCache, verify_proofs_batch
+│ +
+│ +tiny_rec = {
+│ +    "record_id": "test_ro_view_001",
+│ +    "module": "SGQ4ROViewTest",
+│ +    "module_id": "SGQ4ROViewTest",
+│ +    "theorem_name": "ro_view_true",
+│ +    "qualified_name": "SGQ4ROViewTest.ro_view_true",
+│ +    "context_prefix": (
+│ +        "namespace SGQ4ROViewTest\n"
+│ +        "def helperBase : Nat := 21\n"
+│ +        "def helperStep : Nat := 21\n"
+│ +        "def helperVal : Nat := helperBase + helperStep\n"
+│ +    ),
+│ +    "statement_signature": "theorem ro_view_true : helperVal = 42",
+│ +}
+│ +
+│ +with SharedOleanPrefixCache(axiom_mode="pure_init") as cache:
+│ +    st = cache.build_from_records([tiny_rec], workers=1, lean_timeout_s=30.0)
+│ +    print("build:", {k: st[k] for k in ("compiled_ok", "eligible_prefixes", "failed_compile", "deadline_stopped")})
+│ +    manifest = v2b1.export_prefix_cache_manifest(cache)
+│ +    print("manifest entries:", len(manifest["entries"]), "cache_dir:", manifest["cache_dir"])
+│ +    view = v2b1.ReadOnlyOleanPrefixCacheView.from_manifest(manifest)
+│ +    print("view sealed:", view.is_sealed, "lookup hit:", view.lookup(tiny_rec["context_prefix"], axiom_mode="pure_init") is not None)
+│ +
+│ +    verdicts, dl = verify_proofs_batch(
+│ +        [(tiny_rec, "theorem ro_view_true : helperVal = 42 := by rfl")],
+│ +        axiom_mode="pure_init", submission_mode="auto", unwrap_markdown=True,
+│ +        use_leanchecker_fresh=True, allow_shaped_partial=False,
+│ +        prefix_cache=view, verify_workers=1, lean_threads=1,
+│ +        lean_timeout_s=30.0, leanchecker_timeout_s=120.0,
+│ +    )
+│ +    v = verdicts[0]
+│ +    print("verdict:", {k: v.get(k) for k in ("verified", "error_code", "lean_compile_ok", "axiom_ok", "leanchecker_fresh_ok", "prefix_cache_hit", "timed_out")})
+│ +    print("dl hit:", dl)
+│ +
+│ +    # Also prove a WRONG proof is rejected through the same view (soundness)
+│ +    verdicts2, dl2 = verify_proofs_batch(
+│ +        [(tiny_rec, "theorem ro_view_true : helperVal = 43 := by rfl")],
+│ +        axiom_mode="pure_init", submission_mode="auto", unwrap_markdown=True,
+│ +        use_leanchecker_fresh=True, allow_shaped_partial=False,
+│ +        prefix_cache=view, verify_workers=1, lean_threads=1,
+│ +        lean_timeout_s=30.0, leanchecker_timeout_s=120.0,
+│ +    )
+│ +    print("wrong verdict:", {k: verdicts2[0].get(k) for k in ("verified", "error_code", "leancompile_ok" if False else "lean_compile_ok")})
+│ +
+│ +    # spawn-subprocess parity: reconstruct view in a fresh process from JSON manifest
+│ +    man_p = os.path.join(tempfile.mkdtemp(prefix="sgq4_man_"), "m.json")
+│ +    with open(man_p, "w") as f:
+│ +        json.dump(manifest, f)
+│ +
+│ +    def child(p):
+│ +        sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit")
+│ +        import json as _j
+│ +        import modal_sgq4_v2b1_braid as vb
+│ +        from sgq4_lean_verifier import verify_proofs_batch as vpb
+│ +        man = _j.load(open(p))
+│ +        vv = vb.ReadOnlyOleanPrefixCacheView.from_manifest(man)
+│ +        vd, d = vpb([(tiny_rec, "theorem ro_view_true : helperVal = 42 := by rfl")],
+│ +                    axiom_mode="pure_init", use_leanchecker_fresh=True,
+│ +                    prefix_cache=vv, verify_workers=1, lean_threads=1,
+│ +                    lean_timeout_s=30.0, leanchecker_timeout_s=120.0)
+│ +        print("CHILD:", vd[0]["verified"], vd[0]["leanchecker_fresh_ok"], vd[0]["prefix_cache_hit"], vd[0]["error_code"])
+│ +
+│ +    ctx = mp.get_context("spawn")
+│ +    p = ctx.Process(target=child, args=(man_p,))
+│ +    p.start(); p.join(120)
+│ +    print("child exit:", p.exitcode)
+│ +
+│ +    view.cleanup()
+│ +    print("parent cache survives view cleanup:", cache.cache_dir.is_dir())
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/sgq4_v2b1_audit/ro_view_probe.py
+│ @@ -1,7 +1,6 @@
+│  import sys, os, json, tempfile, multiprocessing as mp
+│ -sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit")
+│ -import modal_sgq4_v2b1_braid as v2b1
+│ -from sgq4_lean_verifier import SharedOleanPrefixCache, verify_proofs_batch
+│ +
+│ +STUDY = "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit"
+│
+│  tiny_rec = {
+│      "record_id": "test_ro_view_001",
+│ @@ -18,57 +17,64 @@
+│      "statement_signature": "theorem ro_view_true : helperVal = 42",
+│  }
+│
+│ -with SharedOleanPrefixCache(axiom_mode="pure_init") as cache:
+│ -    st = cache.build_from_records([tiny_rec], workers=1, lean_timeout_s=30.0)
+│ -    print("build:", {k: st[k] for k in ("compiled_ok", "eligible_prefixes", "failed_compile", "deadline_stopped")})
+│ -    manifest = v2b1.export_prefix_cache_manifest(cache)
+│ -    print("manifest entries:", len(manifest["entries"]), "cache_dir:", manifest["cache_dir"])
+│ -    view = v2b1.ReadOnlyOleanPrefixCacheView.from_manifest(manifest)
+│ -    print("view sealed:", view.is_sealed, "lookup hit:", view.lookup(tiny_rec["context_prefix"], axiom_mode="pure_init") is not None)
+│
+│ -    verdicts, dl = verify_proofs_batch(
+│ -        [(tiny_rec, "theorem ro_view_true : helperVal = 42 := by rfl")],
+│ -        axiom_mode="pure_init", submission_mode="auto", unwrap_markdown=True,
+│ -        use_leanchecker_fresh=True, allow_shaped_partial=False,
+│ -        prefix_cache=view, verify_workers=1, lean_threads=1,
+│ -        lean_timeout_s=30.0, leanchecker_timeout_s=120.0,
+│ -    )
+│ -    v = verdicts[0]
+│ -    print("verdict:", {k: v.get(k) for k in ("verified", "error_code", "lean_compile_ok", "axiom_ok", "leanchecker_fresh_ok", "prefix_cache_hit", "timed_out")})
+│ -    print("dl hit:", dl)
+│ +def child(p):
+│ +    sys.path.insert(0, STUDY)
+│ +    import json as _j
+│ +    import modal_sgq4_v2b1_braid as vb
+│ +    from sgq4_lean_verifier import verify_proofs_batch as vpb
+│ +    man = _j.load(open(p))
+│ +    vv = vb.ReadOnlyOleanPrefixCacheView.from_manifest(man)
+│ +    vd, d = vpb([(tiny_rec, "theorem ro_view_true : helperVal = 42 := by rfl")],
+│ +                axiom_mode="pure_init", use_leanchecker_fresh=True,
+│ +                prefix_cache=vv, verify_workers=1, lean_threads=1,
+│ +                lean_timeout_s=30.0, leanchecker_timeout_s=120.0)
+│ +    print("CHILD:", vd[0]["verified"], vd[0]["leanchecker_fresh_ok"], vd[0]["prefix_cache_hit"], vd[0]["error_code"], flush=True)
+│
+│ -    # Also prove a WRONG proof is rejected through the same view (soundness)
+│ -    verdicts2, dl2 = verify_proofs_batch(
+│ -        [(tiny_rec, "theorem ro_view_true : helperVal = 43 := by rfl")],
+│ -        axiom_mode="pure_init", submission_mode="auto", unwrap_markdown=True,
+│ -        use_leanchecker_fresh=True, allow_shaped_partial=False,
+│ -        prefix_cache=view, verify_workers=1, lean_threads=1,
+│ -        lean_timeout_s=30.0, leanchecker_timeout_s=120.0,
+│ -    )
+│ -    print("wrong verdict:", {k: verdicts2[0].get(k) for k in ("verified", "error_code", "leancompile_ok" if False else "lean_compile_ok")})
+│
+│ -    # spawn-subprocess parity: reconstruct view in a fresh process from JSON manifest
+│ -    man_p = os.path.join(tempfile.mkdtemp(prefix="sgq4_man_"), "m.json")
+│ -    with open(man_p, "w") as f:
+│ -        json.dump(manifest, f)
+│ +def main():
+│ +    sys.path.insert(0, STUDY)
+│ +    import modal_sgq4_v2b1_braid as v2b1
+│ +    from sgq4_lean_verifier import SharedOleanPrefixCache, verify_proofs_batch
+│
+│ -    def child(p):
+│ -        sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit")
+│ -        import json as _j
+│ -        import modal_sgq4_v2b1_braid as vb
+│ -        from sgq4_lean_verifier import verify_proofs_batch as vpb
+│ -        man = _j.load(open(p))
+│ -        vv = vb.ReadOnlyOleanPrefixCacheView.from_manifest(man)
+│ -        vd, d = vpb([(tiny_rec, "theorem ro_view_true : helperVal = 42 := by rfl")],
+│ -                    axiom_mode="pure_init", use_leanchecker_fresh=True,
+│ -                    prefix_cache=vv, verify_workers=1, lean_threads=1,
+│ -                    lean_timeout_s=30.0, leanchecker_timeout_s=120.0)
+│ -        print("CHILD:", vd[0]["verified"], vd[0]["leanchecker_fresh_ok"], vd[0]["prefix_cache_hit"], vd[0]["error_code"])
+│ +    with SharedOleanPrefixCache(axiom_mode="pure_init") as cache:
+│ +        st = cache.build_from_records([tiny_rec], workers=1, lean_timeout_s=30.0)
+│ +        print("build:", {k: st[k] for k in ("compiled_ok", "eligible_prefixes", "failed_compile", "deadline_stopped")}, flush=True)
+│ … omitted 44 diff line(s) across 1 additional file(s)/section(s)
+# EXP-SGQ4-V2B-1 — Blinded Pre-Spend Read-Only Technical Audit (Round 3)
+
+## Method / evidence
+- Full static read of `modal_sgq4_v2b1_braid.py` (3112 lines) plus the imported runtime surfaces it depends on: `sgq4_lean_verifier.py` (`SharedOleanPrefixCache`, `verify_proofs_batch`, `_verify_proof_compile_stage`), `sgq4_v2_base_rlvr.py` (`aggregate_nvml_phase_summaries`, `compute_v2_diversity_metrics`, `SEALED_BASELINES_N200`), `sgq4_stage1.py` (merge convention, diversity metrics), `modal_sgq4_stage01.py` (`NvmlEnergyMonitor`, `run_stage0_baseline_eval_loop`).
+- Re-derived artifact integrity programmatically (not by eye): `v2b1_dry_run_plan.json` payload hash, `v2b1_test_report.json` payload hash, `prereg_v2b1_sha256`, and the full `v2b1_config_fingerprint_sha256` (7916f128… — recomputed from plan contents + on-disk runner SHA). All **match**. Ledger sums reconcile exactly to 27.5735; +4.485 = 32.0585 ≤ 107.0.
+- Verified budget arithmetic exactly: 2340 s × $6.90/hr = **$4.4850 ≤ $4.50**, and the Modal app `timeout` is set from the validated plan (`build_modal_v2b1_h200_app_spec(timeout_seconds=budget["timeout_seconds"])`), so a single run cannot exceed the cap.
+- Environment: real Lean **4.36.0** + `leanchecker` present; the runner module imports cleanly (no torch needed at import). No torch/safetensors/vllm here, and the staged tree lacks `data/` + sealed baseline artifacts, so I could **not** re-execute the Lean end-to-end or the 5-test suite. The `ReadOnlyOleanPrefixCacheView` contract was therefore verified by direct inspection against `sgq4_lean_verifier.py` (identical `lookup` keying, `cache_dir/module_name.olean` path, `is_sealed/closed`, non-destructive `cleanup`), not re-run.
+
+## P0 — none found
+No spend-overrun (hard cap triple-enforced: budget validator, cumulative-ledger guard, Modal timeout), no path that rewrites sealed A2/A4/PLE (writes confined to `/checkpoints/v2b1_braid/` + tmp; PLE key match is correct for `…layers.1.ple.ple_embedding`), no crash path in the happy path or the truncation/resume/optional-failure branches, and no all-or-nothing verify cliff (per-arm `write_atomic_text_lf` + `commit_ckpt_vol_fn()` after every arm).
+
+## P1 — one genuine parity/soundness blocker
+
+**P1-1 `modal_sgq4_v2b1_braid.py:2354-2362` (with `:2273-2276`, `:2349-2353`) — the 0.999 NVML tolerance is defeated at the gate that actually decides the verdict, and the gate is not scoped to core segments.**
+`nvml_all_complete` ANDs `nvml_pass8_agg["telemetry_complete"]` **and** `nvml_sweep_total["telemetry_complete"]`. `nvml_sweep_total` aggregates `all_nvml_segments`, which includes *every* repair3 segment, including the optional non-winner (`rank_pos > 0`) arms appended at `:2275-2276`. The imported aggregator (`sgq4_v2_base_rlvr.py:1559-1569`) sets `telemetry_complete = phys_ok`, which requires `pwr_fail == 0 and pwr_valid_ratio == 1.0`. Consequences:
+  - one transient `nvmlDeviceGetPowerUsage` failure out of ~thousands of 0.05 s polls (which `_nvml_segment_strict_ok` at `:1709-1715` correctly accepts at 0.999) flips `nvml_all_complete` to False → `evaluate_v2b1_kill_gates` (`:1520-1528`) returns `FAIL_CLOSED_NVML_INCOMPLETE` even when the protocol and all KG metrics are valid;
+  - a blip in an **optional, non-core** extra-arm repair3 segment (accepted for non-winner at `:2262-2271`, deliberately outside `stopped_on_oom`) can poison a complete winner's PASS.
+This contradicts `PREREG_SGQ4_V2B1_BRAID.json:186-196` (`valid_sample_ratio_required=0.999`, `core_gated_segments="all_4_pass8_arms_plus_winner_repair3"`). It cannot fabricate a PASS, but it can discard a scientifically valid $4.485 run and emit a wrong FAIL verdict — a pre-spend blocker. The fix is to gate on `_nvml_segment_strict_ok` over exactly the 4 pass8 + winner repair3 segments and drop the `pwr_fail==0/ratio==1.0` aggregate from `nvml_all_complete`.
+
+## P2 (three)
+- **`:1494` and `:1503`** — `single_mode_le_30_0` adds `single_mode_den >= 1`, which is not in the prereg gate. With zero multi-solved theorems the prereg metric is 0.0 % (pass) but the code fails closed, so a high-diversity arm (e.g. 126/200 solved exactly once, pass@8 = 63 %) is denied KG-V2B1/Track-2. Extra strictness, not a false pass.
+- **`:2014-2029`** — the explicit `verify_floor=500 s` only bounds `arm_dl`; `join_timeout_s` has a hard floor of 120 s (`max(120.0, (arm_dl-now)+30)`), so an arm launched after `gen_cap_dl` can still run ~120 s past it, eroding the verify window below the promised 500 s floor and pushing the run toward `FAIL_CLOSED_INCOMPLETE` under adverse timing (no spend overrun — the hard deadline still governs).
+- **`:2761-2781`, `:2858-2888`** — ledger write happens only in the client's `finally`. An SIGKILL/host loss between Modal billing and receipt write leaves no `v2b1_braid` ledger entry, so a retry passes the cumulative guard and two full-timeout runs could settle ~$8.97, above the study's $4.50 cap (the $107 ladder still holds). Residual spend-integrity risk, not an in-code overrun.
+
+## P3 (four)
+- **`:19-26`** — docstring still advertises `timeout=2310 s / $4.4275 / 11.8 min margin` and a single "ONE unified" verify pass; the implementation is 2340 s/$4.485 and arm-by-arm. Stale operator-facing documentation.
+- **`:429-435`** — `discover_persisted_g_dual_files` skips dot-directories and does not descend past depth 3; a persisted G_dual tensor under a hidden or depth-4 directory would bypass `ERR_V2B1_G_DUAL_PRESENT_UNSUPPORTED` (volume precheck says none exist).
+- **`:1494`** — `single_mode_pct` is a 2-dp rounded float, not an integer-exact comparison like the 63.0/37.0/59.5 gates; not exploitable at `den ≤ 200`, but inconsistent with the claimed integer-exact KG checks.
+- **`:2262-2271` / `:2009`** — an optional extra-arm repair3 failure `break`s the ranked queue instead of continuing to lower-ranked arms, and a resumed raw checkpoint restores `merge_report` from `cand.get("merge_report", {})`, so a resumed arm's final result can carry an empty merge report.
+
+## Confirmed sound (no finding)
+Braid math and merge are consistent with the training-time LoRA convention (`delta = B·A·scale`, `scale = alpha/rank`; verified against `_V2MoELoRALinear.forward` and the Stage-1 merge), float64→BF16 with the dense orthogonality residual cross-check (`≤1e-9`); `ple_shards_modified` is measured over rewritten-shard key sets and fails closed; cross-arm memoization keys on `(record_id, candidate)` and never caches `timed_out` or `ERR_BATCH_DEADLINE_EXCEEDED` verdicts, so each arm still gets a full independent count; `attempts` + `% k == 0` guard present; ranked Track-2 handoff follows the ranked order; H4 binds 8 code modules + 4 sealed baselines + prereg + dataset; `-0.0` sanitizer applied recursively to every persisted payload; pass@8/pass@1 gates are integer-exact.
+
+P0=0 | P1=1 | P2=3 | P3=4
+
+VERDICT: HOLD (0|1)
+
+session_id: local-2601baab5b2a3848c484d096e395f7a16af09d2d3b681378c9bfaae386b7b2a5

@@ -1,0 +1,14 @@
+# LPI-258 toolchain preparation
+- Latest API release: v1.2.0, no binary archive; official b13578 Ubuntu x64 staged.
+- b13578 includes llama-quantize, llama-imatrix, llama-perplexity and llama-cli.
+- Converter: SUPPORTED architecture registration NemotronHForCausalLM; GGUF nemotron_h_moe support present. End-to-end conversion untested.
+- Quantizer help confirms --tensor-type and --tensor-type-file; matching uses C++ regex search.
+- HF config: architectures [NemotronHForCausalLM], model_type nemotron_h.
+- License: OpenMDW-1.1, model card license metadata is other.
+- 13 safetensors shards: 63,156,689,416 bytes, 58.8192505911 GiB including headers.
+- Index: 6,243 names; routed expert HF regex: ^backbone\.layers\.[0-9]+\.mixer\.experts\.[0-9]+\.(up_proj|down_proj)\.weight$.
+- Expert count 5,888; all 355 remaining HF names are spine or other non-routed tensors.
+- GGUF output names and type fallback coverage are not verified; estimates are not confirmed output sizes.
+- Script: [REDACTED_SECRET:unix_home_path]/hf-releases/_build_scripts/build_nemotron_cascade3_r3080_gguf.sh
+- Script is a fail-closed skeleton, dry-run checked; pipeline and calibration remain to be implemented.
+- No weights downloaded, quantization, compilation, or HF upload performed.

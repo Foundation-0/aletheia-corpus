@@ -1,0 +1,78 @@
+## Audit report — EXP-SGQ4-V2B-1 Round 5 hotfix
+
+Read-only. No files were modified (bytecode for the syntax check was redirected to scratch; the audit tree still shows original mtimes/sizes).
+
+### 1. Change 1 — BF16 co-packed PLE hash invariance (`modal_sgq4_v2b1_braid.py:840-1003`)
+
+What the code actually does, checked line by line:
+
+- Module-level guard retained: any LoRA target whose name contains `.ple.` or `ple_embedding` raises `ERR_BRAID_PLE_FORBIDDEN` before the output dir is created (869-873). A second, shard-level guard rejects a LoRA target key that is itself a PLE key (922-926). Both fail closed.
+- Pre-merge hash over every PLE key in each *touched* shard (914-919), post-merge re-hash of the same tensor objects before the shard is written (965-974), `require_ok(ple_shards_modified == 0)` fires before `st_save_file` (975-980).
+- Key-detection pattern `".ple." in key or "ple_embedding" in key` is exactly the repo-wide PLE convention (`modal_sgq4_stage01.py:3219`, `:3038-3041`, `:3242`; `sgq4_stage1.py:954`), and covers the documented Qwen4 path `model.language_model.layers.1.ple.ple_embedding` under either spelling.
+- No residual Round-4 “shard contains a PLE key” rejection exists anywhere: the only `weight_map` consumer in the file is this merge; the only `ERR_BRAID_PLE*` sites are 871/924/977. The artifact claim “8 rewritten shards” is corroborated by `FINDINGS_V2_BASE_R…
+
+RLVR.md:7` (“14.57s 8/33-shard merge, ple_shards_modified=0”), i.e. the V2 merge already rewrote co-packed PLE shards without mutation.
+- The merge never writes through an alias: `w_base.to(torch.float64)` copies, `tensors[wkey]` is dict replacement, PLE tensor storage is untouched by `st_save_file`. So the in-memory pre/post hash comparison is a valid aliasing/mutation tripwire.
+
+BF16 `view(torch.uint8)` verdict: technically sound. After `detach().cpu().contiguous()` the last stride is 1 and the element-size ratio is exact (2 bytes/elem), which is the only precondition PyTorch imposes; `.numpy()` on the uint8 view plus `.tobytes()` yields raw little-endian bytes including NaN payload bits. This is strictly stronger than `torch.equal`. No P0/P1.
+
+### 2. Change 2 — timeout 2340 → 2280 and budget
+
+Arithmetic re-computed, not taken on faith:
+
+    rate bound      2280/3600 * 6.90      = 4.3700000000  -> 4.3700  (matches guard/report)
+    conservative    2280/3600 * 5.00      = 3.1666666667  -> 3.1667  (matches report)
+    prior fail-fast 57.621s * 6.90/3600    = 0.110439...   -> 0.1104  (matches ledger run)
+    cumulative      0.1104 + 4.3700       = 4.4804 <= 4.50   (margin 0.0196)
+    global          27.6839 + 4.3700      = 32.0539 <= 107.00 (margin 74.9461)
+
+Ledger integrity: `cumulative_usd_by_stage` sums to 27.6839 = `cumulative_total_usd`; `v2b1_braid` runs sum to 0.1104 over 57.623 s. Both caps are enforced on the live path, not just documented: `enforce_v2b1_cumulative_spend_guard` is called in plan build (2681) and again at live entry (2832), and the Modal function is created with `timeout=plan.budget_guard.timeout_seconds` (2827-2830, 2880).
+
+### 3. Change 3 — prereg / dry-run / test consistency (cryptographically checked)
+
+I re-derived these rather than trusting the files:
+
+    SHA256(PREREG_SGQ4_V2B1_BRAID.json) = 083f9a50…c9a6 == plan.prereg_v2b1_sha256   MATCH
+    plan.prereg_v2b1 (embedded)         == on-disk prereg object                      MATCH
+    SHA256(canonical(plan - payload))   = e2b001cf…3540 == plan.payload_sha256         MATCH
+    test_report.dry_run_plan_sha256     = e2b001cf…3540 == plan.payload_sha256         MATCH
+    SHA256(canonical(report - payload)) = 9b42bd60…b278 == report.payload_sha256       MATCH
+    config fingerprint recomputed       = 893698de…f8f3 == plan fingerprint            MATCH
+      (with runner_sha256 = SHA256(modal_sgq4_v2b1_braid.py) = 111b5966…30ae)
+
+The fingerprint recomputation is the decisive one: it proves the dry-run plan was built from *this* hotfixed runner source and *this* prereg, and that the plan's arms/eval policy are the ones on disk. timeout=2280 / worst_case=4.37 / projected cumulative=4.4804 appear identically in prereg (144-148), the plan (2-18), and the test report (line 22). Test count 5/5 matches the 5 test functions defined and invoked in `main()`. `py_compile` on both changed Python files passes.
+
+### 4. Findings
+
+P2
+
+- P2-1 Settlement headroom is thin: $4.4804 vs $4.50 leaves $0.0196 ≈ 10.2 s of H200 time. The arithmetic claim is correct, but it assumes billed GPU wall ≤ the 2280 s function timeout; the spend receipt only *records* `within_hard_cap=false` after the fact, it cannot prevent an overrun. 2250 s (=$4.4229 cumulative) would keep ~70 s of real slack.
+- P2-2 The production PLE-invariance proof is in-memory only. Pre/post hashes are taken on the same loaded tensor objects, so what is proven is “the merge did not mutate the PLE buffer”, not “the written shard carries identical PLE bytes”. The guarantee does transfer (safetensors writes an unchanged contiguous tensor verbatim) and the *test* does verify file-level equality (test 311-316), but the live path never re-reads the rewritten shard to confirm it. Cheap to close: re-hash the PLE slice from the written file.
+
+P3
+
+- P3-1 `V2B1_MAX_TIMEOUT_SECONDS` is still 2340 (line 124): a 2340 s call would be $4.485 per-run and $4.5954 cumulative, i.e. only the ledger guard stops it. Fail-closed, but the constant no longer encodes a cumulative-safe maximum.
+- P3-2 Stale constant in test fixture: `worst_case_all_in_usd=4.4275` (test:489) is the 2310 s-era value; harmless (missing-ledger assertion only) but inconsistent with the new 4.3700.
+- P3-3 The fail-closed test (test:317-333) exercises the *module-name* guard (869-873), not the shard-key guard (922-926). The second branch has no test.
+- P3-4 `ple_shards_modified` can never be non-zero in a returned report because the abort is inside the per-shard loop — the counter is pass/fail signal, not a count.
+- P3-5 `_tensor_raw_sha256` has no 0-dim guard (a scalar PLE-shaped tensor would raise a raw `RuntimeError`, not an `SGQ4Error`, and burn another fail-fast) and `.tobytes()` materialises a full second copy per PLE tensor (~3 GiB/shard order). The repo already has a chunked, zero-copy `_stream_tensor_to_sha256` (`modal_sgq4_stage01.py:3175-3209`) that could be reused.
+- P3-6 A PLE guard failure in the Pass@8 phase is recorded as `stopped_on_oom=True` / `oom_or_subproc_error` (2062-2074), i.e. the error class most relevant to this hotfix would be misattributed in the kill-gate artifact (verdict is still correctly FAIL_CLOSED).
+- P3-7 `tests_passed = len(results)` (test:810) counts executed, not passed; `all_passed` is correct.
+- P3-8 Resume path copies `merge_report` without re-asserting `ple_shards_modified` (2040); the fingerprint gate makes this safe, but the assertion is not applied on resume.
+- P3-9 Docstring line 10-11 still says “`ple_shards_modified=0` measured directly over rewritten shard key sets”; it is now hash-verified, so the wording understates the mechanism.
+
+### 5. Verification limits (stated plainly)
+
+`torch`/`safetensors` are not installed in this environment, and the bundle has no `data/dataset_summary.json` or `artifacts/stage0_verified_pass8_rollouts.json`, so the 5 tests and `build_v2b1_dry_run_plan()` cannot be re-executed here. I therefore verified the test claim through the artifact hash chain above rather than by re-running it: the report's payload hash resolves, it points at the exact plan payload, and that plan is cryptographically bound to the on-disk hotfixed runner and prereg. The claim “5/5 PASS, 3× `-I -B` bit-identical” is consistent and plausible (result records contain no timings or temp paths), but I did not reproduce the runs.
+
+Also noting operationally: because both the prereg and the runner SHA changed, any pre-existing H4 clearance receipt will now fail closed (`ERR_H4_CODE_SHA_MISMATCH`); a fresh receipt bound to `083f9a50…` / `111b5966…` is required before `--live-modal`.
+
+### Summary
+
+The hotfix is correct on all three axes it claims: the byte hashing is valid for BF16, the PLE invariance proof is fail-closed and cannot be bypassed by the real `model-00032` co-packing case, and every budget/prereg/dry-run/test number ties out exactly, including the fingerprint binding to the hotfixed source. Nothing found rises to a spend-blocking defect.
+
+P0=0 | P1=0 | P2=2 | P3=9
+
+VERDICT: CLEAR_FOR_LIVE_SPEND (0|0)
+
+session_id: local-d0d2e7beaa4c050a052728d1214351e5c2e850ccdeaf2b6bbbf28356124b98fa

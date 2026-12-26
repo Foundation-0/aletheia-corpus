@@ -1,0 +1,107 @@
+--- ahrazzle/Gemma-4-E2B-it-A16-BlockH4-CUDA-sm86-v1-mlabs:before
++++ ahrazzle/Gemma-4-E2B-it-A16-BlockH4-CUDA-sm86-v1-mlabs:after
+@@ -9,6 +9,6 @@
+   - en
+ tags:
+-  - siligemma
+-  - siliquant
++  - gemma
++  - moissanite-labs
+   - aletheia
+   - a16-lattice
+@@ -22,5 +22,5 @@
+ <p align="center">
+   <a href="https://huggingface.co/ahrazzle/Gemma-4-E2B-it-A16-BlockH4-CUDA-sm86-v1-mlabs">Hugging Face</a> |
+-  <a href="https://huggingface.co/collections/ahrazzle/siliquant-flagships-6b09fd348ec8b911eb469008">SiliQuant Flagships</a> |
++  <a href="https://huggingface.co/collections/ahrazzle/best-in-class-custom-stack-6b09fd348ec8b911eb469008">Moissanite Quant Flagships</a> |
+   <a href="https://github.com/Moissanite-Labs/gemma">GitHub</a> |
+   <a href="https://ai.google.dev/gemma/docs/gemma_4_license">License</a>
+@@ -30,9 +30,9 @@
+ </p>
+ 
+-# SiliGemma 1.0 (`ahrazzle/Gemma-4-E2B-it-A16-BlockH4-CUDA-sm86-v1-mlabs`)
++# Gemma-4-E2B-it-A16-BlockH4-CUDA-sm86-v1-mlabs
+ 
+ ## In plain words
+ 
+-SiliGemma 1.0 is the flagship bare-metal inference engine for Gemma-4-E2B-it, a text-only export of the Gemma 4 instruction model, paired with a packed weight archive. It runs the model in C++20 and CUDA with no Python, PyTorch, `transformers` or `cuBLAS` at decode, and its logits match an FP32 PyTorch reference to `6.51e-5`. It is for people deploying this model on an Ampere GPU who want exact numerics and a fixed memory budget, not a training framework or a multimodal model. It runs on one consumer GPU, an NVIDIA RTX 3080 Laptop, using `2.33 GiB` at a 128K context. The honest trade-off: batched throughput is strong at `873.20 tok/s` (`B=16`), but single-stream `B=1` reaches only `135.02 tok/s`, below the pre-registered `150 tok/s` floor, because per-layer norm sync and low occupancy cap it.
++Moissanite Gemma 1.0 is the flagship bare-metal inference engine for Gemma-4-E2B-it, a text-only export of the Gemma 4 instruction model, paired with a packed weight archive. It runs the model in C++20 and CUDA with no Python, PyTorch, `transformers` or `cuBLAS` at decode, and its logits match an FP32 PyTorch reference to `6.51e-5`. It is for people deploying this model on an Ampere GPU who want exact numerics and a fixed memory budget, not a training framework or a multimodal model. It runs on one consumer GPU, an NVIDIA RTX 3080 Laptop, using `2.33 GiB` at a 128K context. The honest trade-off: batched throughput is strong at `873.20 tok/s` (`B=16`), but single-stream `B=1` reaches only `135.02 tok/s`, below the pre-registered `150 tok/s` floor, because per-layer norm sync and low occupancy cap it.
+ 
+ | Quick read | Result |
+@@ -57,7 +57,7 @@
+ - **Zero-KV recurrent loop**: layers `25..33` run a second time with no extra key/value cache and no extra weights.
+ 
+-Code and technical detail: [Moissanite-Labs/siligemma](https://github.com/Moissanite-Labs/gemma) for the engine, packer and verifier.
+-
+-**SiliGemma 1.0** is the flagship **Anchor-Free Bare-Metal C++20/CUDA `sm_86` (Stage-2)** release of [`google/gemma-4-E2B-it`](https://huggingface.co/google/gemma-4-E2B-it), pairing a `33`-kernel zero-spill Ampere inference engine (`0 B` stack, `0` `LDL`/`STL`, `<= 48` registers) with the verified `[16, 11, 4]` Extended Hamming `A_16 Block-H4` (`4.5 bpw`, `g=32`) `.slgb` weight archive. At decode runtime it eliminates **100% of Python, PyTorch, `transformers`, `cuBLAS`, and sparse overflow anchors** while delivering exact `FP32` logit parity (`6.51e-5` max error at `B=1`, `cos = 0.9999999999993`) and **`873.20 tok/s` (`B=16`)** / **`135.02 tok/s` (`B=1`)** on an RTX 3080 Laptop GPU.
++Code and technical detail: [Moissanite-Labs/gemma](https://github.com/Moissanite-Labs/gemma) for the engine, packer and verifier.
++
++**Moissanite Gemma 1.0** is the flagship **Anchor-Free Bare-Metal C++20/CUDA `sm_86` (Stage-2)** release of [`google/gemma-4-E2B-it`](https://huggingface.co/google/gemma-4-E2B-it), pairing a `33`-kernel zero-spill Ampere inference engine (`0 B` stack, `0` `LDL`/`STL`, `<= 48` registers) with the verified `[16, 11, 4]` Extended Hamming `A_16 Block-H4` (`4.5 bpw`, `g=32`) `.slgb` weight archive. At decode runtime it eliminates **100% of Python, PyTorch, `transformers`, `cuBLAS`, and sparse overflow anchors** while delivering exact `FP32` logit parity (`6.51e-5` max error at `B=1`, `cos = 0.9999999999993`) and **`873.20 tok/s` (`B=16`)** / **`135.02 tok/s` (`B=1`)** on an RTX 3080 Laptop GPU.
+ 
+ This release introduces five **key architectural and systems advances**:
+@@ -71,5 +71,5 @@
+ ## **Models Overview**
+ 
+-Every 16-element weight vector $y \in A_{16} = 2\mathbb{Z}^{16} + C_{[16, 11, 4]}$ is rotated by an order-4 Walsh–Hadamard transform (`Block-H4`) and packed into `4`-bit two's-complement nibbles (`[-8, 7]`) at group size `g=32` (`16 B` packed codewords + `2 B` IEEE `FP16` scale = `4.5 bpw`). At load time, `siligemma_bench_sm86` links strictly standard OS/CUDA runtime libraries (`0` Python/PyTorch/`transformers`/`cuBLAS` anchors) and enforces `bos_token_id = 2`, IEEE CRC-32 header checksums, and structural `0`-dead-KV validation before executing static-arena CUDA Graphs.
++Every 16-element weight vector $y \in A_{16} = 2\mathbb{Z}^{16} + C_{[16, 11, 4]}$ is rotated by an order-4 Walsh–Hadamard transform (`Block-H4`) and packed into `4`-bit two's-complement nibbles (`[-8, 7]`) at group size `g=32` (`16 B` packed codewords + `2 B` IEEE `FP16` scale = `4.5 bpw`). At load time, `gemma_bench_sm86` links strictly standard OS/CUDA runtime libraries (`0` Python/PyTorch/`transformers`/`cuBLAS` anchors) and enforces `bos_token_id = 2`, IEEE CRC-32 header checksums, and structural `0`-dead-KV validation before executing static-arena CUDA Graphs.
+ 
+ | Property | Specification |
+@@ -146,18 +146,18 @@
+ 
+ ```bash
+-hf download ahrazzle/Gemma-4-E2B-it-A16-BlockH4-CUDA-sm86-v1-mlabs --local-dir ./SiliGemma-1.0
+-cd ./SiliGemma-1.0
++hf download ahrazzle/Gemma-4-E2B-it-A16-BlockH4-CUDA-sm86-v1-mlabs --local-dir ./Gemma-4-E2B-it-A16-BlockH4-CUDA-sm86-v1-mlabs
++cd ./Gemma-4-E2B-it-A16-BlockH4-CUDA-sm86-v1-mlabs
+ 
+ # 1. Verify bundle checksums & 100% [16, 11, 4] SECDED syndromes across gemma4_formb_g32.slgb
+ sha256sum -c SHA256SUMS
+-python3 -B tools/pack_siligemma_formb.py verify ./gemma4_formb_g32.slgb
++python3 -B tools/pack_*.py verify ./gemma4_formb_g32.slgb
+ 
+ # 2. Compile bare-metal sm_86 Stage-2 CUDA kernels, audit SASS (0 spill / 0 LDL / 0 STL / <=48 regs), & run CPU selftest
+ make compile-cuda && make audit-sass
+-CUDA_VISIBLE_DEVICES="" /tmp/siligemma_build/siligemma_bench_sm86 --cpu-selftest
++CUDA_VISIBLE_DEVICES="" /tmp/gemma_build/gemma_bench_sm86 --cpu-selftest
+ 
+ # 3. Run GPU hardware selftest & live CUDA Graph benchmark on the packed .slgb archive
+-/tmp/siligemma_build/siligemma_bench_sm86 --selftest-gpu
+-/tmp/siligemma_build/siligemma_bench_sm86 --run-slgb ./gemma4_formb_g32.slgb --bench-all
++/tmp/gemma_build/gemma_bench_sm86 --selftest-gpu
++/tmp/gemma_build/gemma_bench_sm86 --run-slgb ./gemma4_formb_g32.slgb --bench-all
+ make clean
+ ```
+@@ -168,8 +168,8 @@
+ ```bash
+ # Pure-CPU streaming packer (< 250 MiB RAM, zero PyTorch / GPU dependencies)
+-python3 -B tools/pack_siligemma_formb.py pack \
++python3 -B tools/pack_*.py pack \
+   --safetensors /path/to/google_gemma4_e2b_it/model.safetensors \
+   --out ./gemma4_formb_g32.slgb
+-python3 -B tools/pack_siligemma_formb.py verify ./gemma4_formb_g32.slgb
++python3 -B tools/pack_*.py verify ./gemma4_formb_g32.slgb
+ ```
+ 
+@@ -190,9 +190,9 @@
+ | Stack Layer | Component | Role in This Release | Public Repository |
+ | :--- | :--- | :--- | :--- |
+-| **SiliGemma Engine** | **SiliGemma** | Stage-2 `33`-kernel bare-metal `sm_86` engine, `.slgb` binary packer/verifier, & tests | [`Moissanite-Labs/siligemma`](https://github.com/Moissanite-Labs/gemma) |
+-| **Lattice Quantization & ECC** | **SiliQuant** | `[16, 11, 4]` Extended Hamming `A_16` + `Block-H4` quantization & lattice toolkit | [`Moissanite-Labs/siliquant`](https://github.com/Moissanite-Labs/quant) |
+-| **Bare-Metal Silicon Kernels** | **SiliKernels** | Zero-spill Ampere `sm_86` CUDA/PTX & Intel `AVX-512` VBMI/VNNI inference kernels | [`Moissanite-Labs/silikernels`](https://github.com/Moissanite-Labs/kernels) |
++| **Moissanite Gemma Engine** | **Moissanite Gemma** | Stage-2 `33`-kernel bare-metal `sm_86` engine, `.slgb` binary packer/verifier, & tests | [`Moissanite-Labs/gemma`](https://github.com/Moissanite-Labs/gemma) |
++| **Lattice Quantization & ECC** | **Moissanite Quant** | `[16, 11, 4]` Extended Hamming `A_16` + `Block-H4` quantization & lattice toolkit | [`Moissanite-Labs/quant`](https://github.com/Moissanite-Labs/quant) |
++| **Bare-Metal GPU Kernels** | **Moissanite Kernels** | Zero-spill Ampere `sm_86` CUDA/PTX & Intel `AVX-512` VBMI/VNNI inference kernels | [`Moissanite-Labs/kernels`](https://github.com/Moissanite-Labs/kernels) |
+ | **Verified Zero-Spill Compiler** | **HoloEmit** | Formally verified pure-`Init` `Lean 4.36.0` compiler targeting zero-spill `sm_86` & `AVX-512` kernels | [`Moissanite-Labs/holoemit`](https://github.com/Moissanite-Labs/holoemit) |
+-| **Metrology & Telemetry** | **SiliSense** | Pure-stdlib silicon physics metrology & `.sys` hardware fault-canary telemetry | [`Moissanite-Labs/silisense`](https://github.com/Moissanite-Labs/sense) |
++| **Metrology & Telemetry** | **Moissanite Sense** | Pure-stdlib hardware physics metrology & `.sys` hardware fault-canary telemetry | [`Moissanite-Labs/sense`](https://github.com/Moissanite-Labs/sense) |
+ | **Bounded Adaptation** | **ML Weft / Weft-Loom** | Deterministic weight-space bounds & zero-drift rollback safeguards | [`Moissanite-Labs/weft`](https://github.com/Moissanite-Labs/weft) · [`Moissanite-Labs/weft-loom`](https://github.com/Moissanite-Labs/weft-loom) |
+ | **Workbench OS & Exoskeleton** | **ML-OS / Aletheion** | Research workbench OS & host hardware exoskeleton | [`Moissanite-Labs/ml-os`](https://github.com/Moissanite-Labs/ml-os) · [`Foundation-0/aletheion`](https://github.com/Foundation-0/aletheion) |
+@@ -211,6 +211,6 @@
+ 
+ ```bibtex
+-@misc{moissanitelabs2026siligemma1,
+-  title={SiliGemma 1.0: Anchor-Free Bare-Metal Ampere Inference for Gemma-4-E2B},
++@misc{moissanitelabs2026gemma1,
++  title={Moissanite Gemma 1.0: Anchor-Free Bare-Metal Ampere Inference for Gemma-4-E2B},
+   author={Moissanite Labs and Foundation-0},
+   year={2026},

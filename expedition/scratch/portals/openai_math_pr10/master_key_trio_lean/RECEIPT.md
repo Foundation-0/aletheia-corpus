@@ -1,0 +1,21 @@
+# Receipt: master-key / spectral-defect / Witt pole-cap trio (Pure-Init Lean 4.36.0)
+
+- Package: `lean-toolchain` v4.36.0, `lakefile.toml` (`warningAsError = true`), 3 modules plus `CheckAxioms.lean`. No Mathlib.
+- Theorems: 91 in total (SpectralDefectKey 51, WittPoleCapJump 16, SparseRationalityAndWeighted 24). Zero `sorry`/`admit`/`native_decide`/`axiom`.
+- Key: `(‖z‖²/u+h‖z+t‖²)(1+hu) = h‖t‖² + ‖(1+hu)z+hu t‖²/u`; infimum `h‖t‖²/(1+hu)`, attained. Budget `≤ h(k²D+Ck)/(1+hu)` for unbounded k gives `‖t‖² ≤ D`; strict gap U*U>D gives injectivity mod torsion (`noTorsionRelation`). The gap is necessary (`gap_is_necessary`).
+- Spectral: `F ≥ B_k = 2kc²(d+2)/(d−k+2)` for ≥k zeros in any position, tight at `c+kc/(d−k+2)`; d=4,k=1,c=1/4 gives 3/20. `Σ(λ−c)²<c²` gives full rank (tight by diag(c..c,0)). `F<B₁` gives full rank. Markov count `#bad·B_k ≤ ΣF`. Double count + sandwich `2m≤W≤m+𝒬 ⇒ m≤𝒬`.
+- Witt: region `4g≤3T, 2g≤D, 8g≤4T+D` ⇔ G^aH^bX^c exponents. Exact minima ⌈4g/3⌉=(4g+2)/3 and, with D=T+g, ⌈7g/5⌉=(7g+4)/5 (all g). Jump ≥ ⌊g/15⌋, zero iff g∈{0,1,2,4,5,7,10}.
+  - Lower bound for all g follows from the `GraphRestriction` stripping steps. These are HYPOTHESES (consistent: Region satisfies them).
+  - Kernel `decide +kernel` on F₂[x,y] bitmask rows: generator weights (3,3,4,8)/(2,2,3,4)/(1,1,2,2); witnesses attain both thresholds for g≤50; exhaustive non-existence one below both thresholds for g≤6.
+- Sparse: Burnside model `αdδ ≤ 1` ⇒ (αδ>1/2 ⇒ d=1). `scalar_comparison` is the abstract limit step; the Euler-product bounds are hypotheses. Sharp at 1/2: the ℤ/2 (ℚ(i)) model has equality. Kernel check: x²+1 splits mod odd prime q<400 iff q≡1 mod 4 (37/77).
+- Weighted: `‖Uv‖² > 4β(Σ|vᵢ|rᵢ)²`, Rᵢ=rᵢ², plugs into the key (`weighted_separation`). CS majorant `(Σ|vᵢ|rᵢ)² ≤ aΣRᵢvᵢ²` (Loewner suffices). θ↑1/3 limit gives coefficient 4 (sharp). Retained tilt, pairing, 9/8 gap.
+- Not formalized: PSD Gram → spectrum (spectral theorem); the geometric graph restriction for all g; Dedekind-zeta inputs.
+- `#print axioms` (91/91, RC=0): 82 `[propext, Classical.choice, Quot.sound]`, 4 `[propext, Quot.sound]`, 3 `[propext]`, 2 none.
+- `lake build --wfail` from clean `.lake`: RC=0, zero warnings (`build.txt`).
+- `leanchecker -v` (3 modules): RC=0. `leanchecker --fresh` per module: RC=0 / RC=0 / RC=0 (45s, 83s, 52s).
+- Python `verify_master_key_trio.py` (Fraction/int only, RuntimeError on failure): thresholds g≤50, 860 caps, exhaustive g≤6, 1680 tight + 5040 perturbed spectra, 480 tilt cases.
+- R4 parity (`-I -B`, `-I -O -B`, `-I -B -W error`): RC=0 ×3, stdout SHA-256 `096902c3828469982a7357c712c7f734822dba19df15310fea242957768da5c6` (identical).
+- Staging: `scratch/pr_stage/pr_math0_master_key_trio`, branch `feat/master-key-spectral-defect-witt-threshold` off origin/main `52fb2fc`.
+  - Commit `c68d7562a19ea85bd1858a2f164b2498599dcc7b` (author and committer Ahraz Arifuddin). 15 files under `master-key-spectral-defect-witt-threshold/`, no `.lake`/`.olean`. NOT pushed, no PR.
+  - Banned-term scan clean; staged copy rebuilt in a temp dir with identical verifier output. No overlapping open math0 PRs found.
+- Commit omits attribution trailers per the math0 public-PR rule.

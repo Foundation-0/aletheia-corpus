@@ -1,0 +1,17 @@
+[ext_worker_run] cli=claude rc=0 elapsed=235.1s log=~/Projects/expedition/scratch/sprint_dec24/sonnet56_shutdown_hang_diag_v2.jsonl (458505 B)
+pool_cap=8 (mem=21.5G load=2.1 heavy=idle)
+claude_models: pure=claude-sonnet-5-6 counts=sonnet-5-6:38
+homing=CONVERGING p_fail=0.13 score=+0.73 (0.3ms)
+receipt=~/Projects/expedition/scratch/sprint_dec24/SHUTDOWN_HANG_DIAGNOSIS_RECEIPT.md sha=93d659a0e6e5 (3694 B)
+--- receipt ---
+# Shutdown/reboot hang: diagnosis, 2026-12-25 (read-only; no fix applied or tested)
+**Machine:** ASUS UX582HS, BIOS .303 (2022-04-21) · 7.2.15-1-omarchy · RTX 3080M `10de:249c` + TigerLake iGPU · nvidia-open-dkms 615.78.08 · Limine 12.9.4 (UKI)
+**Config:** cmdline `quiet splash loglevel=0` (hides shutdown text), no nvidia params; `nvidia_drm modeset=1`; runtime D3 **fine-grained**; powerd/persistenced 
+## Cause (strong correlation; hang point is inferred)
+NVIDIA GSP firmware wedges during use; the driver then most likely blocks tearing down the dead GPU at shutdown.
+- Chain: `gpu_suspend.c:221` assert → ~1 s later GSP stops answering → 6 s RPC timeout `Xid 119` (`nvidia-smi`) → `Xid 154` reset required, never done.
+- Wedged boots (journal -b -8,-5,-3,-2,-1; assert precedes 4 of 5, not -5). No system suspend in them, so runtime D3 is the suspected trigger.
+- -b -1/-2/-3: `Xid 119` at 12-25 01:40 / 12-24 14:00 / 12-11 21:04; each shutdown logs `gmmu_walk.c:842` + `GCx pre-requisite ... 0x62`.
+- Reboots, last entry → next boot: not wedged (-10, -9) **26 s, 25 s**; wedged (-8,-5,-2,-1) **4, 23, 11, 2 min**.
+- Limit: -1/-2/-3 reach `/boot`/`/home` unmount, then journald stops. Arrival at `systemd-shutdown`/kernel is **not** provable from logs.
+... [+18 receipt lines on disk]

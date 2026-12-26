@@ -1,0 +1,20 @@
+# Braid group certificates | 2026-12-11
+- Public [Foundation-0/braid-group-artin-garside-certs](https://github.com/Foundation-0/braid-group-artin-garside-certs) · Apache-2.0
+- Remote main `9638d528d4d6096503848718132dc2741cb198cc` matches local HEAD and anonymous clone.
+- Fresh public clone in /tmp passed `make check` in 13.525 s with OMP_NUM_THREADS=1 and peak RSS 142,252 KiB.
+- Clean worktree before and after byte-identical regeneration. All three SHA256SUMS entries passed. Temporary clone removed.
+- 409 JSONL records cover 402 pairs (237 equal, 165 distinct), 4 Alexander polynomials and 3 kernel words.
+- 552 word reports. All 409 Fox Jacobians agreed with unreduced Burau matrices.
+- B3–B6 cover 10 adjacent and 10 far relations, 14 flips, 14 centrality checks and 34 pure generators.
+- Garside tests passed for 872 simples, 2,055 signed words and 6 invalid forms.
+- Bigelow B5 has 122 expanded letters, exact reduced I4 and freely reduced x1 image length 521,066,001.
+- Derived B5 pair of sigma3 conjugates has 260 letters. Bigelow’s published sigma3 pair is in B6 with 44 letters.
+- Python verification and mutation suites PASS under `-I -B`, `-I -O -B` and `-I -B -W error`.
+- Strict C11 release and ASan + UBSan with leak detection PASS. Scalar, AVX2 and AVX-512F differ by 0 bits.
+- 100 native pairs at five points, 1,000 determinant and reference checks, 10,240 packed words.
+- Rejected 840 Python and 172 native mutations per run (100 Burau, 72 packed).
+- Public clone benchmark medians over 7 samples, speedups relative to scalar on this host.
+- Burau 122-letter batch at five points took 147,326.09 ns scalar, 15,884.16 ns AVX2 (9.28×), 10,928.19 ns AVX-512F (13.48×).
+- Packed B6 length-64 words took 118.26 ns/word scalar, 15.84 ns AVX2 (7.47×), 7.94 ns AVX-512F (14.90×).
+- `aletheia audit-check` PASS, extended safety and host scan PASS, both strict scripts PASS.
+- WEIGHTS=0. Zero leaks, host paths, internal IDs, model/vendor names, bare assertions, warnings or Python caches.

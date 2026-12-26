@@ -1,0 +1,16 @@
+# Chemical stoichiometry and Gibbs certificates · 2026-12-11
+- [Public repository](https://github.com/aska-physical/chemical-stoichiometry-gibbs-certs) · Apache-2.0 · clean main
+- Remote commit `74131434f25a74da096ffd7066d424e7c74541f9` matched the local and anonymous clone heads.
+- Fresh public clone in /tmp passed `make check` in 5.95 s with OMP_NUM_THREADS=1. Clean status confirmed and clone removed.
+- Peak child RSS 142,508 KiB. Sampled process tree peak 149,828 KiB.
+- 58 networks, 198 reaction columns, 157 rational states, 59 moiety laws, 14 flux witnesses, 59 left and 45 right basis vectors.
+- 51 deficiency-zero cases, 49 weakly reversible at deficiency zero, 7 deficiency-one cases.
+- 46 rational detailed equilibria, 3 real-only algebraic equilibria, 3 violated cycle products, 6 networks with irreversible steps.
+- Wegscheider gives real existence. The rational test checks perfect powers. The two driven rings have products 4 and 5 and unit currents.
+- 2,401 determinant tests and four binary32/64 drift witnesses passed. Three JSONL files reproduced byte for byte with SHA256SUMS.
+- PASS in `python3 -I -B`, `python3 -I -O -B` and `python3 -I -B -W error`.
+- Strict C11 release and ASan+UBSan PASS. Scalar, AVX2 and AVX-512F agreed on 17,635 self-test, 980 exported and 8,228 wide rows, zero differing bits.
+- Rejected 6,484 certificate/input, 54 drift, 32 native and 15 stream mutations, counting each test once.
+- Fresh-clone kernel medians over 9 samples of 2,097,152 rows each, excluding generation and validation.
+- Narrow AVX2 1.724× and AVX-512F 2.061× versus scalar. Wide AVX2 1.345× and AVX-512F 1.813×.
+- `aletheia audit-check` PASS. Extended safety and host scans PASS. WEIGHTS=0, leaks=0, bare asserts=0, caches=0.

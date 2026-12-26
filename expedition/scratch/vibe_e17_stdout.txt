@@ -1,0 +1,71 @@
+All files read end-to-end and all derived statistics computed exactly. Here is the audit report.
+
+---
+
+# Adversarial Audit Report — `studies/goedel-prover-v2-8b-rem-pcwsc`
+
+## VERDICT: `PASS_WITH_NITS`
+
+No blockers. One digit-level rounding drift found (Wilson CI lower bound, STUDY.md line 44). All quantitative, subset, budget, and integrity claims verified against sealed receipts.
+
+## BLOCKERS
+
+None.
+
+## NITS / OBSERVATIONS
+
+1. **STUDY.md:44 — Wilson 95% CI lower bound drift.** Claim: Arm5 `Pass@4 = 11/80` Wilson 95% CI `[7.86%, 22.97%]`. Exact recomputation with the verifier's own `wilson_ci_95` (z = 1.959963984540054, `verify_goedel_rem_pcwsc_receipts.py:73-80`) gives `[7.8547%, 22.9671%]` → `[7.85%, 22.97%]`. Lower bound is **7.85%, not 7.86%** (0.01 pp drift). Upper bound matches.
+2. **Theorem names unverifiable from receipts (by design).** STUDY.md names gained/lost theorems (`int_nonneg_exists_nat`, `nat_ac_wz`, `z_eq_subPair`, `subNatNat_zero_succ`, `rep_negSucc`, `rep_add_common`, `nat_sub_succ_eq_of_lt_af`, `d_of_ge`, `nat_succ_ne_zero`). Receipts carry only `record_id`s in `d1d2_lean_grade_report.json`, so names cannot be tied to IDs. However, the `by_module` deltas corroborate the counts exactly: Arm5 vs Arm0 Pass@1 is +1 in each of VehicleOperators.lean (4→5), IncentreCWCBridge.lean (2→3), WSCompilerCert.lean (0→1) — three disjoint families, matching the "three additional theorems across three disjoint module families" claim (STUDY.md:43).
+3. **STUDY.md:3 — `8.19B` parameter count** is a public model-card figure; not derivable from receipts (preregistration.json records `bf16_size_gib: 15.26`). Consistent, but external.
+4. **SHA256SUMS** (20 lines) covers every snapshot file except `.gitignore` and itself — no self-reference paradox, no omitted hashed artifact.
+5. **CI workflow** (`.github/workflows/goedel-prover-v2-8b-rem-pcwsc-ci.yml:41-44`) invokes `site/build_hub.py` at repo root, which is outside this snapshot — cannot be audited here.
+6. Hygiene scan of all 20 files (full reads): **0 bare `assert`** (all use `require`/`require_ok`), **0** `[REDACTED_SECRET:unix_home_path]` or `[REDACTED_SECRET:macos_users_path]` paths (only `/tmp/goedel_rem_pcwsc_work` default workdir and `/proc/meminfo`), **0** internal tracking IDs (`Track S*`, `EXP-*`, `SOP-*`, `CS-*`, `AUDIT-*`, `#45xx`), **0** AI/vendor/assistant names, **0** `WC_PRIV`/secret strings, **0** committed weights (`.gitignore` + `check.sh` gate 5 enforce). Model/dataset identifiers present (`Goedel-LM/Goedel-Prover-V2-8B`, `dfd02e62...`) are legitimate public pins matching `preregistration.json:107-113`.
+
+## DIGIT-BY-DIGIT PARITY TABLE
+
+| STUDY.md line | Claim | Receipt source (exact value) | Status |
+|---|---|---|---|
+| 3 | `2,400` proofs graded | `d0_lean_grade_report.json` `total_candidates_graded: 160` + `d1d2_lean_grade_report.json` `total_candidates_graded: 2240` = 2400 | MATCH |
+| 3 | model rev `dfd02e6271a58375dfbf3ece0175277cf6b6a89a` | `preregistration.json` `model.revision`; `d0_preflight_meta.json` `model_revision` | MATCH |
+| 3 | Arm5 KLD `0.014879` vs RTN `0.047309`, `3.18x` | `arm_Arm5...json` `ppl_kld.test_proof_kld_vs_bf16: 0.014879`; `arm_Arm4...json`: `0.047309`; 0.047309/0.014879 = 3.1796 → 3.18 | MATCH |
+| 3 | `9/80` vs `6/80`, 3 gained 0 lost | `d1d2` `pass_at_1_count` Arm5=9 (0.1125), Arm0=6 (0.075); Arm0 pass1 IDs ⊂ Arm5 pass1 IDs; b_only=3, a_only=0 | MATCH |
+| 3 | `10/80 -> 8/80 -> 6/80 -> 5/80` | `d1d2` `pass_at_k_count` Arm0=10, Arm1=8, Arm2=6, Arm3=5 | MATCH |
+| 12 | prereg SHA `019be2b9...15e6b` | `SHA256SUMS:3`; `d0_preflight_meta.json` `locked_prereg_sha256`; `stage_d1d2_gpu_diagnostics.json` `locked_prereg_sha256` | MATCH |
+| 14 | `128` cal proofs, `g=128`, `<=3` DRQ rounds | `preregistration.json` `split_counts.cal_train_128: 128`, `method_constraints.pcwsc_group_size: 128`, `drq_max_rounds: 3` | MATCH |
+| 14 | `117` rejected trajectories, SHA `7a68708b617f154c`, rank k=64 | `d0_lean_grade_report.json` `exported_failures_count: 117`, `exported_failures_sha256: 7a68708b617f154c...`; `preregistration.json` `rem_rank_k: 64` | MATCH |
+| 19 | D0 `a10g-large`, `1187 s`, `$0.4946` | `d0_preflight_meta.json` `hf_job_flavor/hf_job_running_secs/hf_job_estimated_usd`; `hf_job_execution_metadata.json` job `6b1ee117...` | MATCH |
+| 21 | `2.7x` over 15% floor | 0.40625/0.15 = 2.7083 | MATCH |
+| 23 | direct `10/32` (31.25%), `13/32` (40.625%), `36/128`, 0 viol. | `d0` `mode_direct`: `pass_at_1_count: 10` (0.3125), `pass_at_k_count: 13` (0.40625), `verified_attempts: 36`, `n_attempts: 128`, `total_axiom_violations: 0` | MATCH |
+| 24 | think `7/32` (21.875%), `7/32`, 0 viol. | `d0` `mode_think`: 7 (0.21875), `verified_attempts: 7` | MATCH |
+| 25 | `117` = `92` + `25`; `63`/`54` split | `compiler_rejected_count` 92 + 25 = 117 (63/54 split is internal, not in receipts) | MATCH (total) |
+| 27 | `2,240` test proofs, 1 disallowed-axiom each in Arm5/Arm5b | 7 arms × `total_completions: 320` = 2240; `d1d2` error_code_counts Arm5 `ERR_DISALLOWED_AXIOM: 1`, Arm5b `ERR_DISALLOWED_AXIOM: 1` | MATCH |
+| 30-37 | table row values (PPL/KLD/FailAmp/AdvAmp/Pass/Verified/Loops/Mathlib × 7 arms) | each matches `arm_*.json` `ppl_kld.test_proof_ppl`, `test_proof_kld_vs_bf16`, `fail_adv.fail_amp_gain`, `fail_adv.adv_amp_prenorm` and `d1d2` per-arm counts (all 56 cells checked) | MATCH |
+| 43 | McNemar `b_only=3, a_only=0, p=0.25`; Wilson `[6.03%, 20.02%]` | 2·C(3,0)/2³ = 0.25; wilson(9,80) = [6.0327%, 20.0182%] | MATCH |
+| 44 | Pass@4 `11/80` (13.75%), Wilson `[7.86%, 22.97%]`, `110%`, +3 gained/−2 lost; loops `26.7%`, `35.3%`; RTN `+1.25 pp` | wilson(11,80) = **[7.8547%, 22.9671%]**; 0.1375/0.125 = 110%; Arm5 solved − Arm0 solved = 3 IDs, Arm0 − Arm5 = 2 IDs; (15−11)/15 = 26.67%; (17−11)/17 = 35.29%; 13.75−12.50 = 1.25 | **DRIFT on lower CI bound (7.86 vs 7.85)**; rest MATCH |
+| 53 | `min_k_eff=64`, leaks `4.26e-8/4.21e-8/3.73e-8`, `mean_perp_frac=0.1749`, `mean_rem_tr64=0.4819..0.4820`, prefix `2c61ac330d12487d` | `stage_d1d2_gpu_diagnostics.json` `rem_subspace_summary` (h200 4.26e-08, a100 4.21e-08, l4 3.73e-08; tr64 h200 0.482, a100/l4 0.4819); `weights_sha256_before_prefix` | MATCH |
+| 55 | Arm1 FailAmp `1456.77` vs nulls `1495.94..1496.55` / `1491.74..1492.34`; PPL `4.0655->4.0620`; AdvAmp `301.36->262.47` (−12.9%); loops `15->13`, `9` | `arm_Arm1` `fail_amp_gain: 1456.772004`; `bf16_null_diagnostics_by_gpu` ranges exactly 1495.944568–1496.554907 and 1491.74475–1492.337254; −12.903% | MATCH |
+| 59-62 | Arm1 `8/80` (−2.50 pp), Arm2 `6/80` (−5.00 pp), Arm3 `5/80` (−6.25 pp, −50.0%) | `d1d2` pass_at_k_count 8/6/5; deltas 10.00−12.50 = −2.50 pp etc.; (0.125−0.0625)/0.125 = 0.50 | MATCH |
+| 62 | KLD `73.9x`, loops `14.3x` (`15 -> 214`) | 0.046184/0.000625 = 73.8944; 214/15 = 14.2667; `tactic_loop_rejected_count` Arm0=15, Arm3=214 | MATCH |
+| 68 | Arm5b KLD `0.007094`, `2.10x` below Arm5, `6.67x` below RTN, PPL `+0.36%`, loops `15->7`, `7/80` vs `6/80` | 0.014879/0.007094 = 2.0974; 0.047309/0.007094 = 6.6689; 4.080291/4.065472−1 = +0.3645% | MATCH |
+| 70 | Arm5b `Pass@4 == Pass@1 = 7/80`, strict subset of Arm5, `a_only=3, b_only=0, p=0.25` | `d1d2` Arm5b pass_at_1_count = pass_at_k_count = 7; solved IDs ⊂ Arm5's 11; vs Arm0 solved: a_only = {12729614, 2d7ed7e7, 991a26ec} = 3, b_only = 0 | MATCH |
+| 76-80 | KG_D0..KG_D4 verdicts | all reproduced from receipts (see below) | MATCH |
+| 83 | `$5.2448` vs `$5.30` cap, `$0.0552` margin | `hf_job_execution_metadata.json`: Σ jobs = 5.2448, `budget_margin_remaining_usd: 0.0552`, `budget_hard_cap_usd: 5.3` | MATCH |
+| 84 | cancellations `6b1ef2d2...` h200 `1893 s` `$2.6292`; `6b1efaf7...` a100 `2440 s` `$1.6944`; L4 OOM `6b1f06c5...` 192 MiB; wall-cap `6b1f1034...` 15 m | `hf_job_execution_metadata.json` jobs[3,4,5,7] | MATCH |
+
+## CLAIM-BY-CLAIM VERIFICATION
+
+**2,400 proofs / 0 axiom violations.** `d0_lean_grade_report.json` `total_candidates_graded: 160`, `total_axiom_violations: 0`; `d1d2_lean_grade_report.json` `total_candidates_graded: 2240`, `total_axiom_violations: 0`. Sum = 2,400. Both reports: `lean_version: "4.36.0"`, `use_leanchecker_fresh: true`, `axiom_mode: "pure_init"`. Disallowed-axiom rejections: Arm5 and Arm5b each `ERR_DISALLOWED_AXIOM: 1` (rejected, not accepted); D0 has none. VERIFIED.
+
+**Arm5 superset claim.** Arm0 `pass1_record_ids` (6 IDs) ⊆ Arm5 `pass1_record_ids` (9 IDs); diff = {`0dcfa089acf4f3c6`, `12729614ef282783`, `2aaf57fcbb084c15`} = 3 gained, 0 lost; exact two-sided McNemar p = 2·1/8 = 0.25. Pass@4: Arm5 solved set (11) vs Arm0 (10): +3/−2 as claimed. VERIFIED (names corroborated only at module level — see NITS #2).
+
+**Strict subset chain.** Solved sets in `d1d2_lean_grade_report.json`: Arm3 (5) ⊂ Arm2 (6) ⊂ Arm1 (8) ⊂ Arm0 (10), each loss exactly one/two IDs as claimed (Arm1 loses `2d7ed7e7…`, `991a26ec…`; Arm2 additionally `12729614…`, `b83ecfdd…`; Arm3 additionally `2890827e…`). VERIFIED.
+
+**Cliffs.** KLD 0.046184/0.000625 = 73.89x; loops 214/15 = 14.27x. VERIFIED.
+
+**Arm5b collapse.** pass_at_k_count == pass_at_1_count == 7 (0.0875 == 0.0875); strict subset of Arm5's solved set. VERIFIED.
+
+**Budget honesty.** 8 jobs sum to exactly $5.2448 ≤ $5.30 cap, margin $0.0552; Arm6/6b/7/8 and teardown (`nvml_10hz_collected: false`, `zero_drift_after_collected: false`, status `NOT_COLLECTED_BUDGET_STOP`) honestly recorded as budget-stopped in both `hf_job_execution_metadata.json` (`budget_stopped_arms`) and `stage_d1d2_gpu_diagnostics.json` (`teardown_telemetry`); KG_D4 honestly `PARTIAL_ORACLE_VERIFIED_TEARDOWN_BUDGET_STOPPED`. VERIFIED.
+
+**SHA256SUMS / check.sh / verifier.** Manifest lists all 20 artifacts, no self-entry. `check.sh` runs 5 gates: AST zero-bare-assert scan, `sha256sum -c`, 3-mode byte-parity of grader selftest + verifier, 3-mode mutant suite, forbidden-artifact scan. `verify_goedel_rem_pcwsc_receipts.py` re-seals every receipt in producer-appropriate canonicalization, checks the full cross-receipt hash chain (prereg → d0_meta → d0_grade → gpu_diag), arm partition (executed ∪ budget-stopped == 11 preregistered arms, disjoint), per-field arm-vs-diagnostics drift, orthogonality, FWHT/pack self-checks, budget sum vs cap, and all five kill gates with honest verdict strings. No blind spots found.
+
+**test_mutants.py.** 10 receipt mutants (M01–M10) each reseal with a valid `receipt_sha256` yet target a distinct verifier check (P1c, seal mismatch, arm drift, axiom, partition, orth leak, FWHT parity, budget cap, pack self-check, D0 chain) with distinct expected error codes, plus 3 AST mutants (M11–M13) forcing `detect_tactic_loop` / `detect_mathlib_hallucination` / `detect_sorry_or_axiom` to `return False`, killed via nonzero selftest exit, plus 3 exact-statistics unit checks (McNemar 92/512, Wilson(11,80), Holm). 13/13 genuine kills, none vacuous or hardcoded. VERIFIED.

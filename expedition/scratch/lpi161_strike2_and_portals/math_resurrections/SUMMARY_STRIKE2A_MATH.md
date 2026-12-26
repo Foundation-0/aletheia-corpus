@@ -1,0 +1,16 @@
+# Strike 2A · math resurrections
+- FB-02: fixed-target tropical Farkas alternative verified for one or two hits; deficient column certifies infeasibility. `280182^2+1=40193*5^9`, `40193 ≡ 3 (mod 5)`; for `i_5 ≡ 2 (mod 5)`, `(v_5(280182-i_5),v_5(280182+i_5))=(9,0)`, reversed at the conjugate place.
+- Exact Gaussian factors: `280182+i=(2+i)^9(-103+172i)` and `280182-i=(2-i)^9(-103-172i)`.
+- FB-13: the proposed Euler sum has positive derivative, not a stationary point; `F(q)=-2q^3-2q^5-2q^6`, `qF'(q)-F(q)=-4q^3-8q^5-10q^6<0`.
+- In the six-form relaxation, the increasing and decreasing branches cross and all six constraints saturate; `D=2(q+2)U-5V` has ascending coefficients `[-24,12,-12,-528,508,-472,-80,384,92]`.
+- `1.0760850752812496849712616980174426458918 < q0 < 1.0760850752812496849712616980174426458919`.
+- `0.8127213450919989193483067887372628608072 < a0=5/(2(q0+2)) < 0.8127213450919989193483067887372628608073`; `c_* ≤ a0` uses the prior #185 argument and does not improve its algebraic bound.
+- FB-15: exact cyclotomic degree 48, Sturm variations `(24,24,23,23)`, 40 nested sexagesimal cells; `0;01,02,49,43,11,14,44,16,26,18,28,49,20,26,50,41,13,06,46,25,26,26,34,06,40,18,50,31,06,35,20,44,06,39,18,05,38,58,02,00`.
+- Cell `(N/60^40,(N+1)/60^40)`, `N=2332949477400685870479422552750554152819413703643270483574060214016920`; decimal truncation: `0.01745240643728351281941897851631619247225272030713964268361242764059`.
+- Tenth sexagesimal digit is `18` by both truncation and rounding, versus historical `17`.
+- AST: zero bare asserts in all three scripts. R4 exit codes in order `python3 -I -B`, `python3 -I -O -B`, `python3 -I -B -W error`: FB-02 `0/0/0`, FB-13 `0/0/0`, FB-15 `0/0/0`; stdout identical per script.
+- SHA-256 FB-02 `0f79b399eaa7e7a0768d913bb7de31bd986599ed5a01ba6a7cc49b01c211fffd`.
+- SHA-256 FB-13 `468e3fcf46baa987de1adc6a3617d2f7d55a1e6744703b0f4d7747b9e1db7066`.
+- SHA-256 FB-15 `13fdcd63118d9c54ba96ed0ee56c495687f823166674f5550ce399cc674cca95`.
+- Lean: current replay timed out at 45s (exit 124) during fresh Strike311 check; prior worker.log records `Strike311 fresh replay PASS` and `StrikeLocal fresh replay PASS`; no source `sorry` or axiom declarations. Abstract theorems use standard `propext`, `Classical.choice`, `Quot.sound`; the three finite local checks use no axioms. Formalization covers selected lemmas.
+- PR readiness: evidence ready for review and preparation for `Foundation-0/math0` (FB-02, FB-13) and `Foundation-0/bayt-al-hikma` (FB-15); no PR created. Preserve prior-work attribution and formalization scope.

@@ -1,0 +1,459 @@
+Introducing the Neutrino-1 models · Fermion Research 
+
+Fermion Research ™ 
+
+Products 
+Models 
+Research 
+Docs 
+Newsroom 
+Careers Install Detta 
+
+Introducing the Neutrino-1 models 
+
+Today, we are releasing Neutrino-1: three open-weight models trained for a compact ternary format with CUDA, Apple-silicon, and x86 runtimes. 
+The release contains Neutrino-1 8B, Neutrino-1 0.6B, and Neutrino-1 0.6B-Chat. The 8B is the general-purpose model for knowledge, instruction following, and tool use. The 0.6B can run independently or serve as its draft model, while 0.6B-Chat is post-trained for conversational use. 
+Neutrino-1 8B has 8,190,735,360 parameters, yet its compressed download is 2.56 GB and its serving artifact occupies 3.88 GB . A conventional fp16 model of the same size requires about 16 GB of weights. The difference matters during generation because single-stream decoding moves nearly every model weight for every token. 
+The three releases share a tokenizer, container layout, loader, and inference engine. The same model file runs on CUDA, Apple silicon, and x86, and the engine can load the 8B and 0.6B together for speculative decoding. We are releasing the weights, manifests, MLX packs, GGUF support, static binaries, and Python package today. 
+The Neutrino-1 family 
+Neutrino-1 8B is a decoder-only transformer with 36 layers and a 4,096-wide residual stream. It uses 32 query heads and 8 key-value heads, each 128 dimensions wide. This 4:1 grouped-query arrangement reduces KV-cache memory by four relative to caching all 32 heads. 
+Rotary position embeddings span each head, and RMS normalization is applied to queries and keys before they enter the cache. Each layer expands from 4,096 to 12,288 through a gated feed-forward block. The model has a 151,936-token vocabulary, separate input and output tables, and supports up to 40,960 tokens of context. 
+Neutrino-1 0.6B follows the same design at one quarter of the width: 28 layers, a 1,024-wide residual stream, 16 query heads, 8 key-value heads, and a 3,072-wide feed-forward block. It shares the 8B tokenizer and ties its input and output embeddings into one 156 MB table. Because both models use the same token space, the 0.6B can draft directly for the 8B without a remapping stage. 
+
+both geometries at one scale: row width is the residual stream, row count is the layer count 
+
+Neutrino-1 8B 36 layers · 4,096 wide 
+
+Neutrino-1 0.6B 28 layers · 1,024 wide 
+attention share of the layer’s bytes feed-forward share 
+
+Neutrino-1 8B 
+Parameters 8,190,735,360 
+Layers 36 
+Residual stream 4,096 
+Attention 32 query / 8 KV heads 
+Feed-forward 12,288 
+Embeddings untied, 622 MB each 
+On disk 3.88 GB 
+Download 2.56 GB 
+Vocabulary share of the file 32.1 % 
+
+Neutrino-1 0.6B 
+Parameters 596,049,920 
+Layers 28 
+Residual stream 1,024 
+Attention 16 query / 8 KV heads 
+Feed-forward 3,072 
+Embeddings tied, 156 MB 
+On disk 328 MB 
+Download 238 MB 
+Vocabulary share of the file 47.5 % 
+Both models share a tokenizer, format, and runtime. Vocabulary weights occupy 47.5 percent of the 0.6B file and 32.1 percent of the 8B file. Fig. 1 Both containers at one scale. Width is the residual stream, split at each model's measured attention share. 
+How the weights are stored 
+Every attention and feed-forward projection in the 8B model is trained and stored in a ternary representation. Across 36 layers, this covers 252 matrices and 6.95 billion weights. Each stored weight is negative, zero, or positive; per-row scale metadata provides its magnitude. 
+Those projection weights occupy 2.60 GB, or roughly two thirds of the serving artifact. Exactly 62.6 percent are in the zero state. That share is stable across attention layers, although the early feed-forward blocks become sparser: the layer 2 down projection reaches 72.5 percent zeros and the layer 3 gate reaches 70.5 percent. 
+
+all 6.95B ternary weights, by stored state 
+
+− 18.7% 
+zero 62.6% 
++ 18.7% 
+share of weights stored exactly zero, by layer 
+
+60 65 70 
+down 72.5% at layer 2 gate 70.5% at layer 3 up attention (q·k·v·o band) 
+0 5 10 15 20 25 30 35 
+layer index, 0 to 35 
+Measured over the shipping container, 2026-07-27. Attention holds a flat code density at every depth; the first feed-forward blocks silence hardest. Fig. 2 Weight-state occupancy of the shipping container, measured over all 6.95 billion ternary weights. 
+We retain more precision for tensors that do not benefit from the same averaging effect. The two vocabulary tables use int8 rows with per-row scales and occupy 622 MB each. Normalization vectors remain at full precision and use 1.2 MB. There are no fp16 tensors in the container. 
+Each decoder layer therefore has the same 72,351,744-byte footprint. Attention accounts for 21.7 percent of a layer and the feed-forward block for 78.3 percent. 
+For distribution, we code each tensor class separately. Ternary layers compress without loss to about 55 percent of their raw size, while the denser int8 embeddings retain 88 percent. The resulting 2.56 GB download expands to the same byte-identical container on every supported platform. 
+
+the shipping container, area is bytes 3.88 GB 
+
+0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 
+
+input table 622 MB 
+output table 622 MB 
+
+ternary weight lane, 36 layers of 72.4 MB · 2.60 GB int8 embeddings · 1.24 GB scales, metadata, norms · 26 MB 
+ships tightest loosest · tile tint is the layer’s coded-transport ratio, 0.516 to 0.569 
+one of those 36 tiles, expanded by projection 72.4 MB 
+
+q 
+k 
+v 
+o 
+
+gate 
+up 
+down 
+attention · 21.7% feed-forward · 78.3% 
+Every layer costs the same 72,351,744 bytes of weight lane, and the two embedding tables together cost more than seventeen layers. Fig. 3 Artifact composition by tensor class and decoder layer. Tile tint encodes each layer's coded-transport ratio. 
+Training for the representation 
+Neutrino-1 8B begins from Qwen3-8B, which we credit as the base model. We continued training with ternary quantization-aware training: every forward pass uses the same constrained representation that later ships in the engine, while higher-precision optimizer state carries the gradients. 
+This distinction is central to the release. Neutrino-1 is not a floating-point model rounded to two bits after training. Its projection weights learn together while already restricted to the target representation. 
+Later stages focused on instruction following, tool use, mathematics, and clean termination. These objectives interact. In one run, a tool-use stage added twenty points to tool performance but removed nine points from strict instruction following; a mathematics-heavy stage reduced tool use. 
+We therefore ran the complete installed evaluation battery after every stage and carried vulnerable objectives into later batches. That reduced the nine-point instruction loss to less than half a point without giving back the tool-use gain. We selected checkpoints on the release engines, not only in the training harness, and stopped stages when more optimization no longer improved the full battery. 
+Capabilities 
+Across the complete 57-subject, 14,042-question five-shot MMLU run, Neutrino-1 8B scores 72.1 on five-shot MMLU. On MMLU-Redux it scores 67.8 in a generative evaluation with thinking disabled. 
+On IFEval, the prompt-strict score is 77.2 . The same run scores 80.2 on instruction-strict and 76.3 on prompt-loose. The BFCL v3 macro score is 68.9 across thirteen categories. 
+For GSM8K, we report two extraction rules because output formatting can otherwise be mistaken for mathematical ability. Flexible extraction takes the last number and scores 53.4 . The stated rule accepts a number only in the requested answer position. It scores 51.73 . The gap is under two points. Both runs are zero-shot and use no chain of thought, unlike many published GSM8K results that use eight-shot prompts with worked reasoning. 
+We use the same prompt format, shot count, extraction rule, and generation limit for every model in the comparison. This is important on strict tasks: one 16-bit instruction model loses nearly all of its flexible GSM8K score under the stated rule because it fails the answer format, not because it fails the arithmetic. 
+
+Axis Neutrino-1 8B 8.19B Gemma-4-E4B 4B effective Llama-3.1-8B 8B Ternary-Bonsai-8B 8B Gemma-3n-E4B 4B effective AQLM 2-bit Llama-3-8B 8B 
+How the weights were made Ternary, trained in it 16-bit, uncompressed 16-bit, uncompressed Ternary, trained in it 16-bit, uncompressed 2-bit, after training 
+Download 2.56 GB 16.02 GB 16.06 GB 2.18 GB 15.70 GB 4.08 GB 
+MMLU five-shot 72.1 70.57 68.3 65.75 64.9 zero-shot 58.72 
+IFEval prompt-strict 77.2 88.26 our run, thinking off 80.4 vendor, mean of four readings 83.65 our run; their card 81.8 84.41 external published run not published 
+BFCL v3, macro over 13 subsets 68.9 not published 76.1 vendor, version unstated 71.45 our run; their card 73.9 not published not published 
+GSM8K, stated format 51.73 1.00 not published 39.67 not published not published 
+GSM8K, flexible extraction 53.4 30.67 84.5 8-shot, with reasoning 35.00 our rule; card 91 60.12 external published run 50.87 8-shot 
+Context window tokens 40,960 131,072 vendor card 131,072 vendor card 65,536 vendor card 32,768 vendor card 8,192 inherits Llama-3 
+Decode, Apple laptop tok/s 33.7 optimized MLX 30 community M4 Pro, 4-bit 32.0 community M3 Max, llama.cpp 49.0 our MLX run vendor publishes no rate no laptop runtime 
+Decode, one H100 80 GB tok/s 396 not published 158 not published not published not published 
+Drafted decode, same machine tok/s 763 no rate published 373 none for the 8B not published no drafting path 
+How the weights were made 
+Neutrino-1 8B Ternary, trained in it 
+Gemma-4-E4B 16-bit, uncompressed 
+Llama-3.1-8B 16-bit, uncompressed 
+Ternary-Bonsai-8B Ternary, trained in it 
+Gemma-3n-E4B 16-bit, uncompressed 
+AQLM 2-bit Llama-3-8B 2-bit, after training Download 
+Neutrino-1 8B 2.56 GB 
+Gemma-4-E4B 16.02 GB 
+Llama-3.1-8B 16.06 GB 
+Ternary-Bonsai-8B 2.18 GB 
+Gemma-3n-E4B 15.70 GB 
+AQLM 2-bit Llama-3-8B 4.08 GB MMLU five-shot 
+Neutrino-1 8B 72.1 
+Gemma-4-E4B 70.57 
+Llama-3.1-8B 68.3 
+Ternary-Bonsai-8B 65.75 
+Gemma-3n-E4B 64.9 zero-shot 
+AQLM 2-bit Llama-3-8B 58.72 IFEval prompt-strict 
+Neutrino-1 8B 77.2 
+Gemma-4-E4B 88.26 our run, thinking off 
+Llama-3.1-8B 80.4 vendor, mean of four readings 
+Ternary-Bonsai-8B 83.65 our run; their card 81.8 
+Gemma-3n-E4B 84.41 external published run 
+AQLM 2-bit Llama-3-8B not published BFCL v3, macro over 13 subsets 
+Neutrino-1 8B 68.9 
+Gemma-4-E4B not published 
+Llama-3.1-8B 76.1 vendor, version unstated 
+Ternary-Bonsai-8B 71.45 our run; their card 73.9 
+Gemma-3n-E4B not published 
+AQLM 2-bit Llama-3-8B not published GSM8K, stated format 
+Neutrino-1 8B 51.73 
+Gemma-4-E4B 1.00 
+Llama-3.1-8B not published 
+Ternary-Bonsai-8B 39.67 
+Gemma-3n-E4B not published 
+AQLM 2-bit Llama-3-8B not published GSM8K, flexible extraction 
+Neutrino-1 8B 53.4 
+Gemma-4-E4B 30.67 
+Llama-3.1-8B 84.5 8-shot, with reasoning 
+Ternary-Bonsai-8B 35.00 our rule; card 91 
+Gemma-3n-E4B 60.12 external published run 
+AQLM 2-bit Llama-3-8B 50.87 8-shot Context window tokens 
+Neutrino-1 8B 40,960 
+Gemma-4-E4B 131,072 vendor card 
+Llama-3.1-8B 131,072 vendor card 
+Ternary-Bonsai-8B 65,536 vendor card 
+Gemma-3n-E4B 32,768 vendor card 
+AQLM 2-bit Llama-3-8B 8,192 inherits Llama-3 Decode, Apple laptop tok/s 
+Neutrino-1 8B 33.7 optimized MLX 
+Gemma-4-E4B 30 community M4 Pro, 4-bit 
+Llama-3.1-8B 32.0 community M3 Max, llama.cpp 
+Ternary-Bonsai-8B 49.0 our MLX run 
+Gemma-3n-E4B vendor publishes no rate 
+AQLM 2-bit Llama-3-8B no laptop runtime Decode, one H100 80 GB tok/s 
+Neutrino-1 8B 396 
+Gemma-4-E4B not published 
+Llama-3.1-8B 158 
+Ternary-Bonsai-8B not published 
+Gemma-3n-E4B not published 
+AQLM 2-bit Llama-3-8B not published Drafted decode, same machine tok/s 
+Neutrino-1 8B 763 
+Gemma-4-E4B no rate published 
+Llama-3.1-8B 373 
+Ternary-Bonsai-8B none for the 8B 
+Gemma-3n-E4B not published 
+AQLM 2-bit Llama-3-8B no drafting path 
+Measured on standard public harnesses, July 2026. Byte counts are the whole artifact in decimal gigabytes. MMLU is five-shot everywhere except Gemma-3n-E4B, whose published figure is zero-shot. Our GSM8K is zero-shot with no chain of thought under two extraction rules: flexible takes the last number in the answer, stated requires the answer in the form the prompt asked for. Other models in the table do not publish an equivalent stated-format result, so their columns appear only in the flexible row; both published results are eight-shot. IFEval is prompt-level strict for every cell we measured; Llama-3.1-8B publishes one IFEval number that is the mean of its four prompt and instruction readings under strict and loose grading. BFCL is the thirteen-subset macro of version three; Llama-3.1-8B publishes a zero-shot BFCL accuracy without naming a version, so the two are not the same meter. The Ternary-Bonsai-8B and Gemma-4-E4B scores are our own runs of those checkpoints at settings identical to ours, Gemma-4-E4B from its base repository and with its reasoning mode off; where those runs disagree with the vendor card the cell prints the card figure beside ours. The Llama-3.1-8B figures are its published ones, as is the AQLM row. The two-bit rounded row is a published study of an 8B with no released artifact, so its bytes are a class figure. Not published means the vendor states no number and we hold none. Fig. 4 Six models, twelve axes, no empty cells. Rival columns carry every axis we could source, including the rows where the class is ahead of us; the full battery is on the model card. 
+The 16-bit artifacts use fifteen to sixteen gigabytes. The two post-training two-bit conversions use fewer bytes but score near chance. Models trained for their target format occupy a different region of the size-to-score plot. 
+
+download, GB (log) MMLU 
+Neutrino Neutrino-1 8B 2.56 GB 72.1 Llama-3.1 Llama-3.1-8B 16.06 GB 68.3 Gemma-4 Gemma-4-E4B 16.02 GB 70.57 Gemma-3n Gemma-3n-E4B 15.70 GB 64.9 Bonsai Ternary-Bonsai-8B 2.18 GB 65.75 AQLM 2-bit AQLM 2-bit Llama-3-8B 4.08 GB 58.72 
+Six artifacts, each joined from download size to five-shot MMLU: three 16-bit, two ternary, and one rounded to 2-bit after training. Fig. 5 Each line joins a model's download size to its five-shot MMLU score. 
+Tool use 
+BFCL combines thirteen suites into one macro score. We also report each suite. Function composition scores range from 70.0 to 85.0 across simple, multiple, parallel, and parallel-multiple calls. Relevance detection ranges from 77.1 to 80.0. 
+The model declines an irrelevant function almost as reliably as it selects the correct one. The live suites use schemas from public real-world APIs with varied argument names and nested fields. 
+
+Held signatures 
+
+simple 82.3 
+multiple 83.5 
+parallel 73.0 
+parallel multiple 70.0 
+Relevance detection 
+
+irrelevance 81.3 
+live relevance 77.8 
+live irrelevance 76.9 
+Live, real-world APIs 
+
+live simple 61.6 
+live multiple 52.0 
+live parallel 56.3 
+live parallel multiple 37.5 
+Other languages 
+
+javascript 54.0 
+java 43.0 
+20 90 
+Scored subsets from the preceding run on one colour scale. The current independently measured macro is 68.9 . Fig. 6 BFCL v3 by category, grouped by what each suite tests. The macro mean over the thirteen is 68.9. 
+Local inference 
+Single-stream decoding is usually limited by memory bandwidth rather than arithmetic throughput: each token streams the 2.60 GB ternary lane and the 622 MB output table. A smaller serving artifact lowers that bandwidth floor on every backend, while the engine determines how closely the hardware approaches it. 
+Through the optimized MLX path, the artifact decodes at 33.7 tokens per second. The separate CPU-only path reaches 24.9 while the GPU stays idle. Both paths stream the same packed weights through one memory system. On an H100 80 GB, the plain path reaches 396 tokens per second. 
+We also tested the engine with public BitNet b1.58-2B4T weights. Our container reaches 102.4 tokens per second on the Apple M5 test system. The reference bitnet.cpp build reaches 89.0 on the same machine and in the same session. Both runs share the same power and thermal conditions. 
+Model weights have a fixed cost. Context memory grows with each token. The 4:1 grouped-query cache uses 147,456 bytes per token at 16-bit precision across 36 layers. A 4,096-token history uses 604 MB. The full 40,960-token range uses 6.0 GB. 
+The model weights remain at 3.88 GB . Ungrouped 32-head attention would make the cache four times larger and push the full-context total past 28 GB. Grouped-query attention keeps the model and maximum cache below 10 GB. 
+
+resident memory, GB 
+
+4 8 12 16 
+weights · 3.88 GB , constant 16-bit KV cache 9.92 GB total at 40,960 32-bit KV cache (reference CPU runtime) 4,096 ctx · 4.48 GB 
+0 8k 16k 24k 32k 40k 
+context length, tokens 
+Computed from the container’s attention geometry: 8 KV heads of 128 dimensions over 36 layers is 147,456 bytes per token of context at 16-bit precision. Fig. 7 Resident memory against context length, computed from the container's attention geometry. 
+Speculative decoding 
+Drafted decode uses two models in one format. Neutrino-1 0.6B proposes a short token sequence. The 8B scores up to seven proposed positions in one forward pass. The engine keeps the longest exact match and then emits the next token from the 8B. 
+Greedy drafted decode cannot emit a token that the 8B would reject. We still test the implementation against plain decode, token by token. The release path produced 27,648 consecutive tokens with zero differences. 
+Speed depends on how many proposed tokens the 8B accepts. On an H100 80 GB, counting output reaches 763 tokens per second against 396.7 without drafting. Facts reach 500, code 437, prose 422, and chat 402. On counting prompts, the 8B accepts all six proposed tokens on every verify pass. Each 8B pass emits about seven tokens. 
+Both models occupy one MLX process that peaks at 4.3 GiB. Factual prompts reach 25.71 tokens per second against 22.00 without drafting. The 8B accepts 74 percent of proposed tokens. Six prompts produced identical tokens with drafting on and off. 
+
+one verify cycle, end to end 
+01 The 0.6B drafts One to seven tokens, length chosen from recent acceptance. 
+02 The 8B verifies in one pass Every drafted position scored in a single batched forward pass. 
+03 The agreed prefix is kept The longest run where both models chose the same token. 
+04 The 8B emits the next token From its own distribution, then the loop restarts. 
+Factual prompts leave 5.0 drafted tokens alive per pass and need 86 passes for 512 tokens; code leaves 1.8 and needs 181 . 
+certified delivered rate by content class, against 396.7 tok/s plain decode on an H100 80 GB 
+
+counting ×1.92 763.0 tok/s 
+facts ×1.26 500.1 tok/s 
+code ×1.10 436.6 tok/s 
+prose ×1.06 422.2 tok/s 
+chat ×1.01 401.8 tok/s 
+1.0 × 1.25 × 1.5 × 1.75 × 2.0 × 
+Stage means come from the 2026-07-25 mechanics probe. The drafted path is certified exact on the shipping configuration: 27,648 consecutive tokens compared against plain decode with zero divergences. Fig. 8 The verify cycle and what it delivers per content class. Certified across 27,648 consecutive tokens. 
+The controller selects draft length for each step. Factual completions accept 96 to 99 percent of proposed tokens at every tested length, so the controller uses seven-token drafts. Other text accepts fewer tokens as the draft grows. The controller then shortens the draft to one or two tokens. 
+
+drafted tokens accepted by the 8B, percent 
+
+25 50 75 100 
+facts prose (technical) explanation exam-style prose (story) code chat (factual) adversarial counting chat (open) 
+2 3 4 5 6 
+draft length, tokens per verify pass 
+Nine prompt classes, one runtime, and one draft model in the 2026-07-25 probe. The controller uses longer drafts when recent acceptance is high and shorter drafts when it is low. Fig. 9 Acceptance against draft length, nine prompt classes, one runtime and one draft model. 
+The 0.6B models 
+Neutrino-1 0.6B can run alone or draft for the 8B. Alone, it reaches 1,177 tokens per second on an H100 80 GB. Paired with the 8B, it produced 27,648 tokens with zero differences from plain decode. On counting prompts, the pair reaches 762.6 tokens per second and accepts all six proposed tokens per pass. 
+The model has 596,049,920 parameters. Its file uses 328 MB, and its download uses 238 MB . The native binary reaches 225 tokens per second on the native CPU path. MLX reaches 201.2 tokens per second in 0.526 GiB of memory. 
+The model uses the 8B tokenizer, so proposed tokens need no remapping. The vocabulary table uses 47.5 percent of the 0.6B file. The same table class uses 32.1 percent of the 8B file. The small model ties its embeddings because vocabulary is its largest storage cost. 
+Qwen3-0.6B is the full-precision reference at the same parameter count. Its bf16 weights use 1.50 GB and score 60.82 on zero-shot ARC-easy. Neutrino-1 0.6B scores 53.45 from a 238 MB download. Its process uses 0.526 GiB, just over one third of the reference weight size. 
+
+87.9 percent of Qwen3-0.6B’s ARC-easy, at 6.3 times fewer bytes. 
+Neutrino-1 0.6B Qwen3-0.6B, bf16 0.238 GB Download 1.50 GB 0.328 GB On disk 1.50 GB 596,049,920 Parameters 596,049,920 53.45 ARC-easy 60.82 
+Both sides graded on our harness at zero-shot accuracy. Qwen3-0.6B is the base model this container was built from, and the Neutrino side is the shipped container. Fig. 10 The 596,049,920-parameter models evaluated on the same harness at bf16 and ternary weight precision. 
+Neutrino-1 0.6B-Chat adds conversational post-training to the same container. The chat stage changed state occupancy by less than 0.1 percentage point in every projection. It left the tied embedding table byte-identical. The stage rearranged ternary states inside the projections without replacing the model. 
+We test the chat model on the engines users receive. It answered 20 of 20 sentence fragments and 30 of 30 factual prompts, produced no absurd affirmations, and leaked no template text in five checks. It held its identity in all eight probes. Across the held-out response set, every reply was well formed, with zero nonsense affirmations and zero prompt parroting. 
+Stopping is measured separately because a useful first answer can still be followed by a loop. The static binary terminated cleanly on 88.5 percent of the stop-discipline set and looped on 4.5 percent. MLX terminated on 85 percent and looped on 5 percent. Reporting both runtimes makes backend-specific decoding failures visible instead of hiding them behind a single conversational score. 
+
+Decode rate 
+Neutrino-1 0.6B, single-stream greedy 
+225 tok/s, native binary on an Apple M5 
+201.2 tok/s, MLX on the same M5 
+0.53 GiB peak memory, MLX 
+1,177 tok/s drafting on an H100 80 GB 
+
+Conversation 
+Neutrino-1 0.6B-Chat, held-out prompts, shipping container 
+20/20 sentence fragments answered 
+30/30 factual prompts answered 
+0 absurd answers 
+0/5 chat-template leaks 
+
+Form and identity 
+Neutrino-1 0.6B-Chat, 100 held-out probes 
+8/8 identity probes held 
+1.000 well-formed replies 
+0.000 nonsense affirmation rate 
+0.000 parrot rate 
+
+Stop discipline 
+Neutrino-1 0.6B-Chat, on both shipping runtimes 
+0.885 termination, static C binary 
+0.045 loop rate, static C binary 
+0.85 termination, MLX pack 
+0.05 loop rate, MLX pack Fig. 11 The small models, graded on the shipping containers and the runtimes they ship on. 
+Run Neutrino-1 
+The pip package includes the engine, loader, and chat interface. The repository also includes static binaries for macOS arm64 and Linux x86-64. These binaries run the container on the CPU without Python in the execution path. Each model records its compatible engine version, and the loader checks that version before use. 
+
+$ pip install fermion-research 
+$ fermion chat fermionresearch/Neutrino-8B 
+On the first 8B run, fermion downloads a 2.56 GB coded transport with a progress bar, verifies its SHA-256, and unpacks it locally. Later runs load from cache. 
+Long context with bounded KV memory 
+
+$ fermion chat fermionresearch/Neutrino-8B --kv-dtype int8 --yarn-factor 4 
+The native window is 40,960 tokens. --yarn-factor 4 extends the loaded window toward 160K without changing the artifact; --kv-dtype int8 holds 131,072 tokens in about 9.3 GiB. fp16 is the default, fp32 preserves byte-identical 0.1.9 output, and --yarn-factor 1.0 is exact identity. 
+A local OpenAI-compatible server 
+
+$ fermion serve fermionresearch/Neutrino-8B 
+Serves at http://127.0.0.1:8000/v1. Point any OpenAI client at that base URL; the key can be any string. Tool calling, streaming, and a persistent KV session are on by default. 
+Plain Transformers 
+
+$ hf download fermionresearch/Neutrino-8B --local-dir Neutrino-8B \ 
+--exclude "gguf/*" --exclude "*.tv4z" 
+
+import fermion 
+from transformers import AutoModelForCausalLM, AutoTokenizer 
+model = AutoModelForCausalLM.from_pretrained("Neutrino-8B") 
+tokenizer = AutoTokenizer.from_pretrained("Neutrino-8B") 
+Import fermion first to register the trtc_v4 model type. Load from the downloaded local directory; passing the Hub repository id directly to from_pretrained does not work. 
+GGUF, through our llama.cpp fork only 
+
+$ git clone https://github.com/fermionresearch/llama.cpp && cd llama.cpp 
+$ git checkout fermion-fv5 
+$ cmake -B build -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF -DGGML_METAL=OFF 
+$ cmake --build build -j --target llama-completion 
+The pack uses the FV5 tensor type: stock llama.cpp, Ollama, and LM Studio cannot load it. The fermion-fv5 branch is the CPU/CUDA build and requires -DGGML_METAL=OFF. For Apple-GPU kernels, use the live fermion-fv5-metal branch and omit that flag. 
+MLX, on Apple silicon 
+
+$ cd Neutrino-8B/mlx 
+$ pip install -r requirements.txt 
+$ python -m fermion_mlx --model ../neutrino-8b_v4.bin --mode chat --tokenizer . 
+Run this exact sequence after downloading the repository. The working directory and relative model path are required. 
+
+The full CLI 
+
+Command What it does 
+
+fermion chat neutrino-8b Start an interactive streaming chat. Session caching is enabled by default. 
+
+fermion serve neutrino-8b Run a local OpenAI-compatible API with streaming and tool calling. 
+
+fermion generate Generate a one-shot completion. Scripted output is deterministic by default. 
+
+fermion info Verify the container header and SHA-256 against the model manifest. 
+
+fermion bench Measure decode performance on the current machine. 
+
+fermion inspect Inspect weight occupancy and per-layer byte counts inside a container. 
+
+fermion verify Check that a speculative draft and target model produce identical tokens. 
+Every command names its model, a Hub id or a local path. 
+Fermion documentation 
+
+zsh · fermion chat 
+$ pip install fermion-research $ fermion chat Neutrino-1 8B · 3.88 GB · loaded > how far away is the moon? The Moon orbits Earth at an average distance of about 384,400 km, roughly 1.3 light-seconds. The distance varies from around 363,000 km at perigee to 405,000 km at apogee. 24.9 tok/s · native CPU path Fig. 12 fermion chat, static capture; the rate line is the measured native CPU figure. 
+The release also includes a GGUF pack and a public llama.cpp fork with two tensor types for the format. The CUDA build offloads all 36 layers. On an NVIDIA L4, it reaches 30.7 tokens per second. It peaks at 4.68 GiB of VRAM with 4,096 tokens of context. 
+Under greedy decode, the CPU build matches a full-precision expansion of the container. An MLX pack serves Apple GPUs. We compare every converted pack with the shipping container, token by token, before release. 
+Availability 
+All three models are available now. The Neutrino-1 8B repository includes the weights, manifest, and install files. The download uses 2.56 GB . All three models ship as open weights under the Apache License 2.0. The license permits commercial use, modification, fine-tuning, and redistribution. 
+The GGUF pack, MLX implementation, and llama.cpp fork are public. Fermion keeps the optimized kernels closed. 
+
+Neutrino-1 8B 
+Weights, native binaries, GGUF pack, MLX pack. Hugging Face 
+
+$ fermion chat fermionresearch/Neutrino-8B Run Neutrino-1 8B 
+
+$ pip install fermion-research 
+$ fermion chat fermionresearch/Neutrino-8B 
+First run downloads a 2.56 GB coded transport, shows progress, verifies its SHA-256, and unpacks locally. Later runs load from cache. 
+
+Neutrino-1 0.6B 
+The draft model, and a fast model on its own. Hugging Face 
+
+$ fermion chat fermionresearch/Neutrino-0.6B Run Neutrino-1 0.6B 
+
+$ pip install fermion-research 
+$ fermion chat fermionresearch/Neutrino-0.6B 
+First run downloads the 0.24 GB coded transport, shows progress, verifies its SHA-256, and unpacks locally. Later runs load from cache. 
+
+Neutrino-1 0.6B-Chat 
+The conversational small model. Hugging Face 
+
+$ fermion chat fermionresearch/Neutrino-0.6B-Chat Run Neutrino-1 0.6B-Chat 
+
+$ pip install fermion-research 
+$ fermion chat fermionresearch/Neutrino-0.6B-Chat 
+First run downloads about 0.33 GB of raw model files with progress and verifies them. This model does not use the coded transport. Later runs load from cache. 
+
+fermion-research 
+The engine, the loader, and the chat front end. PyPI 
+
+$ pip install fermion-research 
+
+llama.cpp fork 
+Adds the format to the llama.cpp toolchain. GitHub 
+
+$ git clone https://github.com/fermionresearch/llama.cpp && git checkout fermion-fv5 
+Two related reports add more detail. Intelligence at one-eighth the bits covers ternary QAT and the model format. The Neutrino Engine covers the local runtime. 
+
+More from the lab All research 
+
+Intelligence at one-eighth the bits 
+Research · July 27, 2026 
+Intelligence at one-eighth the bits 
+One-shot two-bit conversion lands near chance. Training inside the constraint produces 72.1 MMLU from a 3.88 GB artifact. This is what changed inside the weights. 
+The Neutrino Engine 
+Research · July 27, 2026 
+The Neutrino Engine 
+An A100 can move the weights for one measured decoder step in 104 microseconds. The step takes 694. The Neutrino Engine is built around the gap. 
+
+Newsletter 
+Release notes and research updates by email. 
+Subscribe 
+
+Navigate 
+Products 
+Fermion Collider 
+Neutrino-2 
+Models 
+Research 
+Documentation 
+Changelog 
+
+Company 
+Mission 
+Newsroom 
+Careers 
+Deploy with Fermion 
+
+Download 
+Fermion Collider 
+Detta 
+Neutrino-2 
+Phonon Nano 
+Phonon-2.5 
+Phonon-2.5 English 
+Phonon-2 
+Phonon-2 Core ML 
+Neutrino-1 8B 
+Neutrino-1 0.6B 
+Neutrino-1 0.6B-Chat 
+Phonon-1 
+Phonon-1 Micro 
+pip: fermion-research 
+llama.cpp fork 
+
+Connect 
+X 
+Hugging Face 
+GitHub 
+Email 
+
+© 2026 Fermion Research. All rights reserved. 
+Fermion Research Fermion 
+Research

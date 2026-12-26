@@ -1,0 +1,16 @@
+import json,subprocess,pathlib,concurrent.futures as cf
+root=pathlib.Path(__file__).parent
+clusters=[
+ ('paired-scales','Stage A: lift three same-label coordinates to an affine line using an integer residual of norm less than one. Split each precision exponent s=E+j with E in residue/multiple mesh; estimate the quadratic second difference after multiplying by B^(E-j). Shared fractional carry correction b_ij dot L_iE reuses vectors by endpoint. Stage B: count affine hyperplane arrangement sign patterns in O(D^2) variables then independent label signs with multiplicities at most two and exponential moment union bound.'),
+ ('finite-fiber-rank','Stage A: split residue mod four into parity p and high bit q, a four-distinct arithmetic progression exists iff difference p_i xor p_j occurs in both high fibers. Replace large difference-avoiding fibers by affine hyperplanes when odd dependency is a triangle or a five-circuit. Stage B: A_ij=1+v_i dot(p_i+p_j) over F2, rank at most n+1, A Hadamard A^T=I; tensor factorization gives m <= (n+1)^2. Use orbit normalization and exact finite search for exceptions.'),
+ ('rounded-interval-potential','Stage A: monotonicity and subadditivity plus two-piece gluing 2u+v <= n+1. Rounded rational lengths floor(um/M+1/2) keep integer defect at most one. Nonnegative integer linear combinations certify r(x) <= (x/m+13/30)r(m). Stage B: fill unused endpoint with remainder; dyadic three-part allowance b_j satisfies 2b_(j+1)<=b_j+6 ell_j. Convex combination and telescoping charge log density drops, finite tail savings, rational LP dual certificate.'),
+ ('tagged-reflection','Stage A: reflect decreasing gap pattern into an increasing gap pattern; dyadic extraction size recurrence F(d,k)=sum binom(d,i), i<k. Encode payload digits <v_i with binary Sidon tags at weights 2v_i in radices 8v_i; no carries identify unordered cell pair. Stage B: mixed additive representation cap bounds each payload class, or use complementary recursive contexts of equal shape and gap lengths; bitwise complement fixes positionwise digit sum and creates exponentially many representations.'),
+ ('divisor-hall-wall','Stage A: near-minimal transversal of arithmetic progressions has a long run of singleton blocks. Residue-class rigidity pins the run; a missing class point requires every admissible step to divide some exceptional distance. LCM lower bound from alternating beta-binomial integer identity forces a forbidden step. Stage B: complete divisor sieve with exact small witnesses; separately contract coordinate-flat matroid slots along cycles, rank intersection bounds give Hall except one common hyperplane, a transposition removes unique witness by counting candidate swaps.')]
+def run(item):
+ slug,body=item
+ p=subprocess.run(['python3','-I','-B',str(pathlib.Path.home()/'Projects/expedition/tools/portal_ingest_interpose.py'),'--title',slug,'--text',body,'--json'],capture_output=True,text=True,timeout=90)
+ if p.returncode: raise RuntimeError(p.stderr)
+ d=json.loads(p.stdout); (root/f'interpose_{slug}.json').write_text(json.dumps(d,indent=2))
+ print(slug,d['pillars_hit'],len(d['rag_hits']),[(h.get('bucket'),h.get('title')) for h in d['rag_hits'][:3]],flush=True)
+with cf.ThreadPoolExecutor(max_workers=3) as e:list(e.map(run,clusters))
+(root/'interpose_queries.json').write_text(json.dumps(clusters,indent=2))

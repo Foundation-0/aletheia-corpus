@@ -1,0 +1,11 @@
+# W18-D PR 36 update receipt
+- PR: https://github.com/Moissanite-Labs/transverse-interp/pull/36 (open draft)
+- Branch: `peels-7-9-swiglu-circuit-map`
+- Commit: `d5c95295a8f04c23f48b3f2afd071b38db2b5700` (one additive commit, non-force push)
+- Files changed: 10 (8 added, 2 updated)
+- W17-B fresh 3× R4 output SHA-256: `b08ae425d85c6c316fdfc81665627012c1fd51f229b77cb9b369f45fda0548b6`
+- W18-A stored JSON SHA-256: `e8cb67bd5b192059ecd093394eb1e71f0b02a863f723aa18d02a2a97a3bc4e8c` (model inference not rerun)
+- Changed-file audit: `asserts=0`, `host_paths=0`, `secrets=0` (common patterns), `WEIGHTS=0`; py_compile and diff check PASS.
+- Repository-wide hygiene FAIL: two pre-existing internal-label matches in unchanged W16-A and W17-C reports.
+- ChainSearch historical output's `10*50` is not a move from the listed live state; corrected check uses `500-75=425`, preserving output hash.
+- Author and committer: Ahraz Arifuddin <ahraz.arifuddin@gmail.com>.

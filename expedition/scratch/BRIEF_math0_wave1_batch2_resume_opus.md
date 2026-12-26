@@ -1,0 +1,17 @@
+ALETHEIA-SCOPE: pure-math
+
+# Task: Resume & Finish Wave 1 Batch 2 PR (`[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/math0_batch2` -> `Foundation-0/math0`) + Update Clean Tracker `#173`
+
+## Context
+A prior run (`task-61099`) already packaged and hygiene-checked **5 of the 6** problems (`#686`, `#835`, `#151`, `#243`, `#1056`) inside `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/math0_batch2` and hit the 30-minute timeout while finishing `#461`!
+
+## Exact Steps (Fast Finish — Do Not Redo Already-Packaged Folders!)
+1. Inspect `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/math0_batch2` (`git status`, `git branch`, `ls studies/erdos-open-progress/`) and read `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/BRIEF_math0_wave1_batch2_opus.md` for the full rules and the `#461` source directories (`full_solve_461/`, `full_solve_461_astra/`, `full_solve_461_astra_receipt.txt`).
+2. Finish packaging **`#461`** cleanly in `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/math0_batch2` (matching the exact style, `apros` prose, `3/3` R4 parity, `0` floats in exact cores, `0` bare `assert`s, `0` sorry / standard axioms on any included Lean files, and `0` hygiene leaks).
+3. Ensure zero merge conflict with Batch 1 PR (`Foundation-0/math0#181`, branch `feat/erdos-open-progress-batch1` — do NOT touch `studies/erdos-open-progress/README.md` if Batch 1 owns it, or keep Batch 2 strictly in per-problem subfolders `studies/erdos-open-progress/erdos-{686,461,835,151,243,1056}/` so both PRs merge cleanly with ZERO conflicts!).
+4. Run a fast final hygiene scan across `git diff` / all staged files in `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/math0_batch2`:
+   - `0` internal IDs (`SOP-*`, `LPI-*`, `EXP-*`, `Track S*`, `CS-*`, `AUDIT-*`, `KG-*`, `Wave 1/2`), `0` host paths (`[REDACTED_SECRET:unix_home_path]`, `shahid`), `0` vendor/model/CLI names (`claude`, `codex`, `astra`, `gemini`, `devin`, `qwen`, `openai`, `anthropic`), `0` `Co-Authored-By`, `0` `__pycache__`, `0` `.lake/` dirs, `0` `sorry`, `0` blobs > 5 MB.
+5. Read `[REDACTED_SECRET:unix_home_path]/.agents/skills/apros/SKILL.md` AND `[REDACTED_SECRET:unix_home_path]/.agents/skills/apros/references/source-examples.md` before writing the PR body and `#173` additions.
+6. Commit cleanly (`Author: Ahraz Arifuddin <shahid@askaconsult.com>`) on branch `feat/erdos-open-progress-batch2` (branched from `origin/main`), push non-force to `Foundation-0/math0`, and open the PR!
+7. Update **`Foundation-0/math0#173`** (`gh issue edit`) keeping the clean two-section structure (Section 1: New Solves & Record Improvements; Section 2: Meaningful Progress on Open Problems — zero repo-management noise!), preserving all existing Batch 1 & record rows and adding the 6 newly packaged open-problem entries (`#243` unbounded-rise theorem extending Cook's Thm A, `#686`, `#461`, `#835`, `#151`, `#1056`) linking directly to the new PR!
+8. Clean up temporary `/tmp/gen686`, `/tmp/strip686`, `/tmp/lean835`, `/tmp/ext835`, `/tmp/e461` if leftover, and write a compact <=20-line receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/math0_wave1_batch2_receipt.txt` with `PR_URL`, `COMMIT_SHA`, `BRANCH`, `PROBLEMS_PACKAGED`, `LEAN_FILES_INCLUDED`, `R4_VERIFIED_SCRIPTS`, `ISSUE_173_UPDATED=YES`, `HYGIENE_LEAKS=0`, `PYCACHE=0`, `CLEANUP_OK=YES`.

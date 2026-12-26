@@ -1,0 +1,15 @@
+import HasseWeilGlobalParityDraft
+#print axioms Math0.HasseWeilGlobalParity.meromorphicOrderAt_L_one
+#print axioms Math0.HasseWeilGlobalParity.analyticOrderAt_L_one
+#print axioms Math0.HasseWeilGlobalParity.rank_eq_analyticOrderNatAt_L_one
+#print axioms Math0.HasseWeilGlobalParity.global_parity_conjecture
+#print axioms Math0.HasseWeilGlobalParity.even_rank_iff_sign_eq_one
+#print axioms Math0.HasseWeilGlobalParity.odd_rank_iff_sign_eq_neg_one
+#print axioms Math0.HasseWeilGlobalParity.rank_pos_of_sign_eq_neg_one
+#print axioms Math0.HasseWeilGlobalParity.central_nonvanishing_iff_rank_zero
+#print axioms Math0.HasseWeilGlobalParity.infinite_points_of_sign_eq_neg_one
+#print axioms Math0.HasseWeilGlobalParity.two_le_rank_of_central_zero_and_sign_one
+#print axioms Math0.HasseWeilGlobalParity.rank_one_of_simple_central_zero
+#print axioms Math0.HasseWeilGlobalParity.deriv_L_zero_determines_rank_parity
+#print axioms Math0.HasseWeilGlobalParity.central_nonvanishing_iff_finite_points_of_rank_eq
+#print axioms Math0.HasseWeilGlobalParity.central_nonvanishing_iff_finite_points

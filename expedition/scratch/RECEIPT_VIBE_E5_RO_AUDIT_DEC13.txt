@@ -1,0 +1,44 @@
+All files across the four bundles have now been read in full (certificate JSON payloads were cross-checked via the Python/C emitters rather than raw dumps, since schema consistency is what matters). Here is the audit report.
+
+# Independent Read-Only Technical Audit — Four Study Bundles
+
+## 1. Summary Table
+
+| Directory | Verdict | Key basis |
+|---|---|---|
+| `pr1_weft275` | `PASS_WITH_CAVEAT` | Sound proofs/oracles; minor hygiene caveat (certificate rewritten on every run) |
+| `pr2_ground0_47` | `PASS_WITH_CAVEAT` | Sound proofs/oracles; internal project code in a `/tmp` lock filename |
+| `pr3_weftloom53` | `PASS_WITH_CAVEAT` | Sound proofs/oracles; toolchain version inconsistency between docs/certificate and `lean-toolchain` |
+| `pr4_math0_101` | `PASS_WITH_CAVEAT` | Sound proofs/oracles; internal project code in a `/tmp` lock filename |
+
+## 2. Per-Directory Detailed Findings
+
+### `pr1_weft275` — PASS_WITH_CAVEAT
+- **Lean integrity (clean):** `lean/MoeRouterPinningCert.lean` is `prelude` + four targeted `Init.*` imports only; no Mathlib, no `sorry`/`admit`/`axiom`/`native_decide`/`unsafe` anywhere in the 704 lines. All 39 public theorems are universally quantified over `Nat`/`Int`/`List` and each has a `#print axioms` (lines 665–703). Statements match STUDY.md claims (bit-budget decomposition, SwiGLU cancellation `overhead_swiglu_lt_inv`, sharp top-k margin witnesses `int_swap_witness_sharp`, list-wise error bounds, orthogonal swap cliff). No tautological statements found.
+- **Python (clean):** `python/verify_moe_pinning.py` uses a `chk()` failure-collector, not bare `assert`s; strict type checks (`is_exact_int` rejects bools); mutation suite re-signs SHA-256 for the 72 semantic mutants so rejection exercises recomputation, not just the hash.
+- **C11 (clean):** `src/moe_pinning_cert.c` has overflow-checked `__int128` add/sub/mul/abs/floor-div, a self-contained FIPS 180-4 SHA-256, strict JSON parsing with checked allocations; `check.sh` enforces byte-identical stdout across `python3 -I/-O/-W error` and both C builds, plus a forbidden-token grep on the Lean source (`check.sh:76-84`).
+- **Caveat:** `verify_moe_pinning.py:435-437` unconditionally rewrites `certificate.json` on every run (no `--write` gate, unlike pr2–pr4). Output is deterministic so parity holds, but the verifier is not read-only by default.
+- No host-path leaks; lock file is a generic `/tmp/lean_build.lock` overridable via env.
+
+### `pr2_ground0_47` — PASS_WITH_CAVEAT
+- **Lean integrity (clean):** `lean/RewriteHolonomyCert.lean` (1040 lines) is `prelude` + `Init.Data.Int.Basic`, `Init.NotationExtra`, `Init.RCases`; builds its own `Int` ring/order library from `subNatNat`, defines matrix/affine-pass algebra, and ends with 118 `#print axioms` lines matching 118 `theorem` declarations. `check.sh:40-41` enforces the name/`#print axioms` inventory match and rejects any `depends on axioms` output. Theorems (`faithfulCriterion`, `squareFormula`, `commutatorLoop`, `gaugeTrace`, `clearedDet2/3`, `zeroEnergy`/`driftEnergy`/`perfectRanking`, etc.) are genuinely universal and match STUDY.md's claims, including the explicit non-vacuousness caveats (shear-blind cases, degenerate configurations).
+- **Python/C11 (clean):** Python uses `require()` exceptions, no bare asserts, 90+ mutants with false-accept detection. C uses checked 64-bit rationals with `__int128` intermediates, `volatile` checksum in `--bench` so the loop is not hoistable; division guarded (`rat` checks `d > 0`).
+- **Caveat (hygiene):** `check.sh:47` hardcodes the lock path `/tmp/aletheia_lean_build.lock` — "aletheia" is an internal project/audit tracking code embedded in a committed script.
+
+### `pr3_weftloom53` — PASS_WITH_CAVEAT
+- **Lean integrity (clean):** `lean/OrthogonalForgettingCert.lean` (4043 lines) is `prelude` + six `Init.*` modules; no Mathlib/forbidden tokens. Public theorems (A1–A14, B1–B10, C1–C15, D1–D11, E1–E22 ≈ 72) are universally quantified over arbitrary `d`, `r`, matrices over `Int`; `check.sh:24` greps for forbidden tokens, `check.sh:29-32` pins the theorem count to exactly 72, and lines 60-80 verify all 72 `#print axioms` outputs report zero axioms. Statements match STUDY.md (projector algebra, zero-forgetting, pigeonhole floor, Läuchli all-`s` stability `2s²+1`, `3s²+1`).
+- **Python (clean):** `verify_orthogonal_forgetting.py` is `require()`-based; `check.sh:86-95` AST-verifies zero bare `assert`s; 80-mutant suite with strict tree equality (type, key-order, value). C11 certifier uses overflow-checked `__int128`, `volatile` zero-barrier/sink in `--bench` (un-hoistable), byte-parity `cmp` against `certificate.json`.
+- **Caveat (doc inconsistency):** `STUDY.md:42` and `python/verify_orthogonal_forgetting.py:31` (and the emitted certificate's `lean_certificate.toolchain`) state `leanprover/lean4:v4.29.0`, but `lean/lean-toolchain:1` pins `leanprover/lean4:v4.36.0`. The build uses v4.36.0, so the documented/certified toolchain string is stale.
+
+### `pr4_math0_101` — PASS_WITH_CAVEAT
+- **Lean integrity (clean, with a note):** `lean/GeneralQIncidenceMatroidCert.lean` (1796 lines) is `prelude` + `Init.Data.Int.Basic`/`Init.Data.List.Notation`; no Mathlib. It uses `by decide +kernel` extensively inside `Expr.identity` — this is kernel `decide` on a boolean zero-test whose correctness is then proved generally by `Tree.valZero`/`valCollect`/`Expr.identity`, so it is not `native_decide` and not an axiom; the `minor_*` lemmas prove statements over an arbitrary `Laws R` ring, not hardcoded numbers. Theorems (`generalGap`, `generalMixing`, `fano`/`nonFano`, `directSumObstruction`, `pappus`/`nonPappus`, `frameMod`, …) match STUDY.md, including honest scope limits (Gram action taken as hypothesis; degenerate-configuration caveats for Pappus).
+- **Python/C11 (clean):** Python is `require()`-based with an `Invalid` exception and a mutation suite that raises on any false accept (826+396 claimed edits; `check.sh` independently re-derives the small rounding rows in bash arithmetic and greps the certificate). C uses 128-bit limbs with explicit operand-bound checks, a `volatile` function pointer + sink in `--bench`, and checked rounding.
+- **Caveat (hygiene):** `check.sh:42` hardcodes `/tmp/aletheia_lean_build.lock` (internal project code in a committed script), same as pr2.
+
+### Cross-cutting checks performed
+- No `sorry`/`axiom`/`admit`/`native_decide`/`unsafe`/`partial`/`implemented_by` in any `.lean` file; no Mathlib imports anywhere (manifests list zero packages).
+- No bare Python `assert` used for verification in any of the four verifiers (pr3 enforces this by AST check; the others use exception/`chk` patterns).
+- No hardcoded pass flags or stubbed tests; benchmarks use `volatile` sinks/barriers or subprocess timing, so no hoistable timed loops.
+- No unguarded division (all C divisions guarded by nonzero checks; Python `Fraction` denominators checked positive) and no unchecked allocation/file I/O.
+- No absolute host paths (no `[REDACTED_SECRET:unix_home_path]` strings in any file); dynamic `$HOME/.local/bin/leanchecker` lookup only.
+- Internal tracking codes: only the `/tmp/alethia_lean_build.lock` filename in `pr2_ground0_47/check.sh:47` and `pr4_math0_101/check.sh:42`; the directory names themselves (weft275, ground0_47, weftloom53, math0_101) resemble experiment/wave codes but appear only as directory names, not inside file contents.

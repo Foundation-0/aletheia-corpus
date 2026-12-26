@@ -51,11 +51,32 @@ except BaseException as _exc:  # noqa: BLE001 - fail open on ANY bootstrap failu
     raise SystemExit(_fail_open("context_hygiene_reset", {}, _exc))
 
 
+def _eval_sop26(role: str, payload: dict[str, Any], st: dict[str, Any]) -> str:
+    """Fail-open SOP-26 / CS-36 PI Oversight one-shot directive (coordinator & root only)."""
+    if role == "worker":
+        return ""
+    if not (isinstance(payload.get("lastUserInput"), str) and payload.get("lastUserInput", "").strip()):
+        if not payload.get("transcriptPath"):
+            return ""
+    try:
+        scripts_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        import sop26_oversight_guard  # noqa: E402
+
+        return sop26_oversight_guard.evaluate_preinvocation_for_reset(payload, st)
+    except BaseException:
+        return ""
+
+
 def reset(payload: dict[str, Any], policy: dict[str, Any]) -> dict[str, Any]:
     sid = hc.safe_sid(payload.get("conversationId"))
     with hc.StateTxn(policy, sid) as st:
         role = hc.resolve_role(payload, policy, st)
         if not hc.is_enforced(role, policy):
+            sop26_msg = _eval_sop26(role, payload, st)
+            if sop26_msg:
+                return {"injectSteps": [{"systemMessage": {"systemMessage": sop26_msg}}]}
             return {}
         turn_reset = False
         if payload.get("hookEventName") == "UserPromptSubmit":
@@ -82,6 +103,9 @@ def reset(payload: dict[str, Any], policy: dict[str, Any]) -> dict[str, Any]:
         if err_mtime > float(st.get("errors_seen", 0.0)):
             st["errors_seen"] = err_mtime
             messages.append("[HYGIENE-WARN] aletheia-hygiene hook internal error logged (calls failed open): see $HOME/.cache/aletheia-hygiene/hook_errors.log")
+        sop26_msg = _eval_sop26(role, payload, st)
+        if sop26_msg:
+            messages.append(sop26_msg)
     hc.prune_state(policy)
     if not messages:
         return {}

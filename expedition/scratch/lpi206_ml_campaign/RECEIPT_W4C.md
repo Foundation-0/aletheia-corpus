@@ -1,0 +1,5 @@
+# W4-C receipt — Exploratory Writeup V2
+- Output: `scratch/lpi206_ml_campaign/EXPLORATORY_WRITEUP_ML_BREAKTHROUGHS_V2.md` (4086 words)
+- SHA-256: `2c8cb7c63dc5549a8889935bc45a499ac45ae44f29ca7e287f7e0ed2c0f27028`
+- Sections covered: (0) What Just Broke Open Since V1 — Cartan Shock, Attn-MLP tug-of-war, 4 Causal Surgery twists, Glimmer live; (1) W3-A Cartan gl(d)=sym(d)+so(d), both hypotheses 0/4, antipodal census; (2) W3-B surgery — entry sphere-lock 45x-270x vs Hone 200x calm, exit inversion R/T 0.13-0.21, mid-stack collective paradox (joint 0.153/0.900/0.021 nats), bow-tie rank-1 nave vs rank-64/miss gates; (3) unified picture + 3 Cathedral design conjectures; (4) W4-A next tests; (5) Muse Glimmer 1.5 live on H200 (ahrazzle/6b280f251ba84414f287d486), -12.39% err / -13.18% KL, 4.49 bpw, Walsh-128 dropped; (6) honest falsification ledger.
+- Inputs: V1 writeup, RECEIPT/REPORT_W3A, RECEIPT/REPORT_W3B, RECEIPT/REPORT_GLIMMER_BRAID, PROMPT_W4A_SOP27_MASTER_PEEL.md. Single pass, no verification loops. All numbers exact from source reports.

@@ -1,0 +1,20 @@
+# Complete Paper #3 v1.0 Audit & Surgical Repair to v1.1 (`All-r Fuss-Catalan Quasimodular Tower + Weierstrass-Eisenstein p² Cusp-Form Congruences`)
+
+## Context — Two Real Findings Caught During Independent Audit of v1.0
+An independent check of `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/alphaxiv_allr_fcq_weierstrass/` (using `/var/tmp/check_paper3_fcq.py`, which is already on disk!) caught two real blocking precision defects before publication:
+1. **Recursive Main Term vs Classical Bernoulli–Eisenstein Identification:** The pinned Lean source (`Foundation-0/math0` PR `#112`, `/var/tmp/math0_allr_paper_src` or check the actual Lean files) proves the congruence for a **recursively defined main term**, and identifies that term with the classical Bernoulli–Eisenstein expression **through weight 20**, NOT at every weight.
+2. **Exact-$\mathbb{Q}$ Counterexample to "Exactly $+2$" at $p = 23$:** While all rows in both numerical tables reproduced identically, at $p = 23$ the depth-splitting Eisenstein coefficient has $23$-adic valuation $-1$ and the cusp coefficient has valuation $+2$, giving a **gap of $3$** (not $2$). That supports the divisibility lower bound ($\ge +2$) while **falsifying equality ("exactly $+2$")** in both bases for all primes! (And reporting $p = 23$ explicitly as a sharp phenomenon makes the paper strictly stronger and more honest!)
+
+## Your Mission
+1. **Run & Inspect `/var/tmp/check_paper3_fcq.py`** (and inspect all files in `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/alphaxiv_allr_fcq_weierstrass/` + the Lean ground-truth files in `/var/tmp/math0_allr_paper_src` or `math0` branches `palomar/all-r-fcq` & `#112` — do NOT run `lake build` due to RAM cap).
+2. **Complete a thorough check for ANY OTHER subtle scope/theorem/citation/numeric discrepancies** across `paper.tex`, `paper.md`, `references.bib`, and `METADATA.json` (verify every arXiv ID / DOI live via `export.arxiv.org` / Crossref if not yet checked, verify every Lean theorem count, axiom set, and hypothesis).
+3. **Record the complete v1.0 blinded findings** cleanly in `[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/reports/BLIND_AUDIT_ALPHAXIV_ALLR_FCQ_V1.md` (`0` model/vendor/CLI names, `0` `[REDACTED_SECRET:unix_home_path]` paths, `0` internal IDs, clear verdict `FAIL` on v1.0 listing exact `B1`, `B2`, and any other `B*`/`N*` items found).
+4. **Surgically repair `paper.tex`, `paper.md`, `references.bib`, and `METADATA.json` to `v1.1`** (reading `[REDACTED_SECRET:unix_home_path]/.agents/skills/apros/SKILL.md` so edits keep Raz's crisp, direct voice):
+   - Fix `B1` cleanly: state precisely that the Lean proof establishes the congruence for the recursively defined main term uniformly, and identifies it with the classical Bernoulli–Eisenstein expression through weight $20$.
+   - Fix `B2` cleanly: replace any "exactly $+2$" universal claim with the proved/verified lower bound ($\ge +2$), AND report the $p = 23$ depth-splitting witness (Eisenstein valuation $-1$, cusp valuation $+2$, gap $3$) explicitly as a verified finding!
+   - Fix any additional `B*`/`N*` items you uncovered, bump `METADATA.json` to `"version": "v1.1"`, and ensure 100% parity between `paper.tex`, `paper.md`, and `METADATA.json`.
+5. **Recompile `paper.pdf` via `tectonic`** (check `/var/tmp/tectonic_bin/tectonic` or `$HOME/.local/bin/tectonic`) and verify:
+   - `tectonic` exit code `0`, `?? = 0`, `[?] = 0`, `Undefined = 0`, `0` raw `\cite` leaks
+   - `$HOME/.local/bin/aletheia audit-check [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/alphaxiv_allr_fcq_weierstrass` PASS (`0` host paths, `0` internal IDs, `0` AI/vendor/CLI names).
+   - **Do NOT upload yet** — we will run an independent Asian-family blinded sign-off on `v1.1` right after!
+6. Write a compact `<= 22`-line receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/paper3_v11_repair_receipt.txt` summarizing all v1.0 findings (`B1`, `B2`, any others), exact v1.1 repairs, `p=23` exact verification output, compiled PDF page count/SHA-256, and `audit-check` status.

@@ -1,0 +1,7 @@
+Widening the Hadamard block changes which codebook wins on exactly the same outliers. At H16 the shifted book loses to both INT2 and rectangular E8; at H256 it beats both. At H512 the shifted error is 0.24820, against 0.30770 for INT2 and 0.27756 for rectangular E8. The ordering also holds on three deployed projections, including at their actual full input width of 1,024.
+
+The geometry does not carry the decoder with it. Using 16-bit words for attention and 12-bit words elsewhere fits the packed core in 23.240112 MiB (23.593765 MiB with auxiliaries and normalised keys), but raises perplexity from 36.04 to 783.70 on 128 paired held-out targets. Choosing upgrades by reconstruction sensitivity brings perplexity down to 313.15 at 23.798706 MiB of packed matrices. Neither allocation beats ternary. The FP16 reference is reconstructed from the deployment package; there is no dense master in this comparison.
+
+The study includes the C11 packed kernels, exact distortion and byte frontiers, individual projection interventions, full-forward parity checks and a separate equal-memory readout replay. The latter reads 100 rather than 429 bytes per addressed query, but charging the snapshot refresh at the eight queries actually tested reduces the gain from 4.29x to 2.64x.
+
+No weights or validation tokens are included. No training job was submitted. The reproduction commands and the limits of each comparison are in `studies/shifted-e8p-readout`.

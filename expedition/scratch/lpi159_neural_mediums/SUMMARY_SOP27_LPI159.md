@@ -1,0 +1,19 @@
+# LPI-159 · SOP-27 decision
+- N0. K1 partial, K2 still trips, K3 learned synthetic comparisons repaired. H3b's 9/4 fails. H4 deferred.
+- Common test across the three media — can identical retained features demand different answers?
+- v1 mixed weak training, wrapped scalars, ordered “symmetric” inputs and reused negatives. v2 changed several factors.
+- Bessel OOD AUROC .9990 vs .4966. Bounded Schur MSE at 16 copies 1.01e−6 vs 2.514 and 42.355.
+- Schur 1.593× misses 1.25×. Repeating one row changes its relative weight. Scalar shrinkage alone predicts a decrease.
+- Paired squared output drift 5.99e−8. It is O(λ²) for fixed full row rank and bounded gain. Normalize authenticated copies for exact invariance.
+- Tower OOD carry/product/gcd30 98.76/92.42/100%. Gain over bits on gcd30 is 13.26 pp, below 15.
+- Pure depths, odd p, Haar micro ceiling p/(p+1). At 3 it is 3/4 uncapped, 547/729 capped at 3, 75.03428% on the OOD box.
+- 62.52% is no ceiling. Replay got 6,094/6,132 non-ties and 1,589/6,156 ties. Minimum-depth rule scored 75.67%.
+- Actual control includes injective OOD logs. The 60% gate lacks theoretical support.
+- gcd30 needs divisibility alone. Parity rule gets 89% on complete periods. Bits caught all 3,196 both-even pairs.
+- Exploratory binary retraining on gcd105 reduced balanced accuracy from 83.62% to 50.05%. Parity has zero CRT advantage.
+- Strict cone depth 94.79→89.58%, forward/reverse 100/100%, cycle/negation 91.67/89.37%. Labels share closure witnesses.
+- Symmetric paired ceiling 50%. Sharp ordinary tripod squared distortion 4/3. Strict potential sign drives v2 decisions.
+- Proposed PREREG-LPI-159-V2 separates synthetic controls, gold parsing and tokenized inkling-2-mini-base interventions.
+- Require positive text gains, perplexity ≤1.005× and wall time ≤1.5× before deployment claims.
+- Fraction oracle R4 exits 0/0/0, identical stdout, zero bare asserts. Replay matched frozen arithmetic and bounded metrics.
+- See SOP27_WHY_PEEL_LPI159.md for L0–L5, both sieves, U-1–U-5, proofs and reproduction code.

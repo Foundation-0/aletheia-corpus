@@ -1,0 +1,11 @@
+# Org PR receipt
+- PR: https://github.com/Moissanite-Labs/transverse-interp/pull/35 (open; CI queued at verification).
+- Branch: `feat/swiglu-damper-and-fingerprint-tomography` → `main`.
+- Head: `a5b6befb98287c6eb74bf943ccd5079a815ddb18`.
+- Files: `.github/workflows/ci.yml`; `mechanistic_tomography/README.md`; `mechanistic_tomography/__init__.py`; `mechanistic_tomography/compositional_birth.py`; `mechanistic_tomography/fingerprint_tomography.py`; `mechanistic_tomography/swiglu_damper.py`; `tests/test_mechanistic_tomography.py`.
+- `[REDACTED_SECRET:unix_home_path]/.venvs/aletheia-gpu/bin/python3 -I -B tests/test_mechanistic_tomography.py`: 12/12 pass.
+- `[REDACTED_SECRET:unix_home_path]/.venvs/aletheia-gpu/bin/python3 -I -O -B tests/test_mechanistic_tomography.py`: 12/12 pass.
+- `[REDACTED_SECRET:unix_home_path]/.venvs/aletheia-gpu/bin/python3 -I -B -W error tests/test_mechanistic_tomography.py`: 12/12 pass, zero warnings.
+- AST scan of all added Python files: 0 bare asserts.
+- Diff hygiene: 0 matches for home paths, specified internal IDs, or common credential patterns; 0 binary files or model weights; `git diff --check` clean.
+- Open-PR overlap: no existing open PR uses this branch or touches these tomography paths; #34 covers a separate toolkit. Fetched main remained `6460996fef30`.

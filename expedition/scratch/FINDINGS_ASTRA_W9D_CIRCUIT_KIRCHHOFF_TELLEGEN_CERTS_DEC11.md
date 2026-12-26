@@ -1,0 +1,18 @@
+# Circuit certificates verification • 2026-12-11
+- [Public repository](https://github.com/aska-physical/circuit-kirchhoff-tellegen-certs) · Apache-2.0 · clean main
+- Remote main `58b7d49153f291e809bcd325eef8406a9956f5d5` matches local and anonymous clone.
+- Local and fresh public `make check` PASS with OMP_NUM_THREADS=1. Temporary clone removed.
+- Fresh clone elapsed 4.43 s, peak RSS 145,032 KiB (141.63 MiB) including compilation.
+- 4 JSONL files, 38 records. SHA256SUMS and deterministic regeneration PASS.
+- 20 networks, 68 cycle generators, 402 vertex pairs. KCL, KVL, Ohm, Tellegen and Thomson residuals zero.
+- Foster, weighted matrix-tree and edge marginals PASS. Four Y–Δ reductions preserve 31 exterior pairs.
+- 176 Rayleigh updates, 169 strict and 7 unchanged. All agree with independent re-solves.
+- Affine and cubic Wardrop latency 3/2 → 2 (+1/3). Ohmic resistance 3/2 → 4/3.
+- Binary32 and binary64 KCL and power drift reproduced. Exact baselines zero.
+- PASS in python3 `-I -B`, `-I -O -B` and `-I -B -W error`. Strict C11, ASan and UBSan PASS.
+- 10 batches, 1,309 lanes, 11,572 edge instances. Scalar, AVX2 and AVX-512F each matched 30,988 integers with zero differing bits.
+- Rejected 192 Python mutations, 100 C mutations per path and 59 reader or oracle corruptions.
+- Fresh clone fused CPU medians over 7 trials, excluding input, comparison and solves.
+- Scalar 3.569 ns/edge, AVX2 1.378 ns/edge (2.590×), AVX-512F 1.225 ns/edge (2.913×).
+- `aletheia audit-check` PASS, 20 files. Extra script and safety checks PASS.
+- WEIGHTS=0, bare asserts=0, pycache=0, warnings=0, leaks=0, host paths=0, internal IDs=0, vendor and model names=0.

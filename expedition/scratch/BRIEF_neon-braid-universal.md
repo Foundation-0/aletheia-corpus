@@ -1,0 +1,25 @@
+# Pure-Neon Grand Convergence Weaver (`SOP-22b` + `SOP-27`): Braid Today's 16+ Breakthroughs into Universal Meta-Theorems
+
+You are a Pure-Neon (`gemini-4-neon-xhigh`) master portal-weaver and mathematical synthesizer. Your mission is **cross-pillar convergence**: take the bare-operator skeletons of our 16+ verified breakthroughs today and braid them (`Law 5` Stage A → B, zero vocabulary smuggling!) to discover and **formally prove in Lean 4.36.0** genuinely new **universal theorems / cross-domain solves**!
+
+## Today's Verified Arsenal to Braid (Inspect `FINDINGS.md` / `HEADLINER_ENTRY.json` in `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi173_blitz/` and `Foundation-0/math0` PRs `#201`–`#216`)
+1. **3-Puncture Infinity Deduplication (`#214`):** `hasPoleOrderLE_translate_of_neg` collapsed 4 pole series → 3 punctures $\{0,1,\infty\}$, slashing rational `abc` to `12233/1600`.
+2. **Belyi–Syzygy Master Criterion (`#210`):** $Q_{\mathrm{syz}}(\Phi;S) > 1 \iff s > 2 + R_{\mathrm{out}}$ (60 Pure-`Init` Lean thms).
+3. **Hilbert-Book Exact Slope 2 (`#203`, `#212`, `cloud2_w4`):** Universal coordinate-test obstruction $n(r-1) > 2r^2 \implies n \ge \max(9, 2r+3)$ (0 axioms) matching 3-moment matrix construction $n_{\min}(r)=2r+3$.
+4. **Krein Hierarchy & Variance–Influence (`#209`):** Bandelt–Dress / cut-cone / Schoenberg separation + $Q_2 < 87$ / $63$.
+5. **Ramsey Multiplicity Schatten-4 Lock (`#206`):** $K_5/K_6$ records + 4-cycle / Schatten-4 optimality lock $2A \ge R > U$.
+6. **Exact 2-Adic Divided-Difference & Tree Vandermonde Laws (`#215`, `#216`):** Sharp 7-coeff triangular Newton iff classification + tree-shape-invariant $W(T) = \sum_\ell (2 + v_2(n_\ell))$ for arbitrarily nested nonlinear orbit differences.
+7. **Combinatorial & Diophantine Thresholds (`#205`, `#207`, `#208`, `#213`, `neon-erdos-open`):** Erdős #1157 local per-block rounding, mixed linear–reciprocal Rado $F(k,\ell)=k\ell+k-1$ & prime-endpoint jump, rectangular 3-support Davenport $D^{(3)}(R)=4mn-\delta$, Towell 4th Conjecture $R_2^{\neq}(4t\pm 1)$, and 4 settled open Erdős problems via `uniform_superelliptic_encard_le`.
+8. **Riesz Geometry & Continuum (`cloud3`, `continuum#90`):** Cross-polytope $2^d$ minima onset $3k < d+2$, planar 9-well certificate, signed defect–DAZE continuum bridge.
+
+## High-Yield Convergence Candidates (Pick the 1–2 STRONGEST exact-operator braids!)
+- **Braid A (Universal Curvature-Rigidity / Metric-Book-Krein-Ramsey Law):** Notice that `#203/#212/cloud2_w4` (coordinate quadratic forms on non-negative row-bounded matrices), `#206` (Schatten-4 / 4-cycle quadratic lock $2A \ge R > U$), and `#209` (Krein / cut-cone / $\ell_2$ negative-type obstructions) ALL share a **single exact-operator kernel**: quadratic-form positivity / Gram-matrix negative-type / Schatten-$p$ moment obstructions on finite weighted hypergraphs/books! Can you extract and **formally prove a unified Exact Curvature-Moment Obstruction Master Theorem** that specializes to Hilbert-Book lower bounds, Ramsey Schatten-4 locks, AND Krein/cut-cone separations — AND yields a **brand-new nontrivial theorem/bound in a 4th domain** (e.g., Turán / Zarankiewicz / hypergraph code / equiangular lines / sphere packing)?
+- **Braid B (2-Adic / Ultrametric Newton–Belyi–Superelliptic Bridge):** Does the sharp 7-coefficient 2-adic divided-difference isometry (`#215`) + shape-invariant tree operator (`#216`) extend to **arbitrary primes $p \ge 2$** (exact $p$-adic divided-difference rigidity & Hensel isometry for orthogonal polynomials / recursive nonlinear trees), OR combine with `Belyi–Syzygy` (`#210`) / `uniform_superelliptic_encard_le` to settle a new Diophantine/valuation finiteness theorem?
+- **Braid C (Local Per-Block Rounding + Rectangular Davenport + Mixed Rado):** Unify the exact modular/lattice covering threshold operator behind `#205`, `#207`, `#208`, `#213` to crack a brand-new open combinatorial threshold (e.g., **even-$k$ Towell's 4th Conjecture** OR **higher-dimensional $d$-box 3-support Davenport constant** OR **general $r$-edge Erdős #1157**)!
+
+## Requirements
+1. Strip all labels (`Law 5`), pick the **1–2 sharpest, deepest, genuinely novel exact-operator convergences**, and apply **SOP-27 Why-Peel** until you hit a clean, rock-solid theorem!
+2. Formalize the complete theorem(s) + nontrivial specializations in **Pure-`Init` Lean 4.36.0** (`-DwarningAsError=true`, `leanchecker -v` & `--fresh` PASS, 0 `sorry`, 0 custom `axiom`) + **3× R4 exact Python oracle** (`0` bare asserts, `0` floats, positive + negative controls).
+3. Stage a clean `apros` PR locally at `/tmp/pr_math0_grand_convergence` (branch `feat/<descriptive-theorem-slug>`, author `Ahraz Arifuddin <ahraz.arifuddin@gmail.com>`, DO NOT push, ZERO forbidden leaks).
+4. Write `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi173_blitz/neon_braid_universal/{PR_BODY.md,HEADLINER_ENTRY.json,FINDINGS.md}`.
+5. Post concise `<=8L` `@coordinator [done]` with exact theorem statement(s), Lean thm count, SHA-256s, staged path/branch, and `swarm_wait`.

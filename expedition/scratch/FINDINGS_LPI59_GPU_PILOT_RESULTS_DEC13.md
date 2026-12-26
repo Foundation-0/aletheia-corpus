@@ -1,0 +1,22 @@
+# FINDINGS: EXP-LPI59-GPU-PILOT (`Nanbeige/Nanbeige4.3-3B` Live `1x L4` Sleep-Consolidation Pilot)
+
+- **Shipped PR:** `https://github.com/Moissanite-Labs/siliquant/pull/164` (`feat/sleep-consolidation-nanbeige43-pilot`, commit `a8e74b0eae89fbd9880882fc04f85d12396066c2`, add-only 9 files, `WEIGHTS=0`, `aletheia audit-check --safety-scan PASS`, `54/54` single-site mutants killed, `3x -I` byte-identical).
+- **HF Job & Spend:** `ahrazzle/6b1e93becc12545d6566a19e` (`l4x1`, `$0.80/hr`), `2,276 s` running (`157 s` scheduling), exact GPU spend **`$0.5058`** (`569/1125 USD`, under `$0.90` cap); hit hard `38m` timeout after atomically sealing `S0` (`b68d54f01d49...`) and `S1ab` (`dd3890483855...`). Local untouched SHAs verified (`PREREG 7e571bd5...`, `runner 11b3b044...`).
+- **NVML Telemetry (sealed through S1b, `1254.25 s`, `12,437` 10 Hz board-level samples):** `avg=63.04 W`, `peak=90.88 W`, `21.963 Wh` (`79,068.1 J`), `768,085` tok, `0.102942 J/tok`, `9.714 tok/J`, peak VRAM `14.103 / 12.933 GiB` (NVML/Torch).
+
+## Preregistered Gate Scorecard (Zero Post-Hoc Threshold Moving)
+- **`S0_parity_gate`: `VERIFIED` (`8/8`)** — exact weight/calib/eval SHA parity; `BF16 WT2 PPL=31.7334`, `9/16` prompts, `Hol=5.341537`, `L0 qkv cos=0.014497`, `gen_cond=3987.6555`; `max|U_T^T V_REM|=4.94e-8 < 1e-4`.
+- **`S0c_rem_subspace_extraction`: `VERIFIED`** — strictly orthogonal `V_REM` (`min_k_eff=64`) across 88 sites; dream Loop-2 variance spills `16.77%` into $P_\perp$ (`3.35x` enriched over `<=5%` calib tail), `55.45%` top-16 / `65.31%` top-64.
+- **`S1a_bf16_sanity_gate`: `FALSIFIED` (`3/4`)** — primary `t95/g0.50` gives **`BF16 WT2 KLD=1.84923`** (`37.0x` over `<=0.05` cap, `PPL 109.78`, `0/16` prompts; best `t95/g0.75` still `0.73123`). Norm shrinkage (`grp128 0.7846x`, `Frob 0.7837x`) & null gaps (`unif 10.71`, `rand 10.41`) pass.
+- **`S1b_rtn_quant_gate`: `VERIFIED` (split: `4-bit FALSIFIED`, `3-bit VERIFIED`)** — passes `"4-bit and/or 3-bit"` rule strictly via 3-bit RTN (`3.125` dec bpw):
+  - **4-bit RTN (`FALSIFIED`):** `base KLD 0.4745` (`PPL 35.24`, `5/16`) vs `t95/g0.50` `1.8204` (`0/16`) & best `t95/g0.75` `0.8960` (`4/16`).
+  - **3-bit RTN (`VERIFIED`, U-shaped curve):** `base KLD 3.5907` (`PPL 467.26`, `0/16`, `D3Amp 1.295x`, `L21 3.60x`, `Hol 4.030`, `Dream 0.536`, `Adv 1.357`) -> `t95/g0.50` `KLD 2.0852` (`-41.9%`, `PPL 103.80`, `Dream 0.499`, `Adv 1.155`); `t95/g0.75` **`KLD 1.9956` (`-44.4%`, `PPL 95.24`, `3/16` prompts, `D3Amp 1.080x`, `L21 1.936x`, `Hol 5.397`, `Cos 0.936`)**; `t98/g0.50` **`KLD 1.6794` (`-53.2%`, `PPL 76.45`, `6.11x` lower, `Top1 0.503`)**; nulls explode (`unif 11.32`, `rand 13.17`).
+- **`S1c_pcwsc_drq_showdown_gate`: `UNRUN` (timeout)** — unsealed stdout before kill: `base PC-WSC+DRQ 4b KLD 0.1925` (`9/16`) vs `NREM-SHY 4b` `1.8427` (`0/16`, `9.57x` worse); `base PC-WSC 3b KLD 1.1828` (`+2274 s`).
+- **`S2_rem_unlearning_gate` & `S3_braid_gate`: `UNRUN` (timeout)** — never started; overdose cliff & braid remain untested live.
+
+## SOP-25 Diagnosis & Crisp Next-Step Recommendations
+- **Two root causes of BF16/4b failure:** (1) Heavy calibration tails (`mean_r95_frac=0.4217`) -> discontinuous step cutoff shears held-out modes across 44 recurrent layers; (2) coordinate-basis $\ell_\infty$ Gibbs ringing (`global_max_abs` rises monotonically `1.4141 -> 1.6016 -> 1.8125 -> 2.0312 -> 2.2969` even as `mean_group128_max_abs` falls `0.7846x`).
+- **Exact cure (`Foundation-0/bi0#4` Thm 4, `arXiv:2612.07754`):** Smooth **Woodbury–Tikhonov** filter $W_{\mathrm{WT}}(a,\gamma) = W(I - (1-\gamma)a(H+aI)^{-1})$, eigenvalue transfer $F_{\mathrm{WT}}(\lambda) = \gamma + (1-\gamma)\lambda/(\lambda+a)$, exact AM–GM mode distortion cap $\lambda(1-F_{\mathrm{WT}})^2 \le \frac{1}{4}(1-\gamma)^2 a$ (verified over $\mathbb{Q}$), zero $O(d^3)$ `eigh` (reuses `PC-WSC` Cholesky).
+- **Part-2 (`1x L4`, `~12m`, `~$0.16`):** Skip hard-cutoff `S1a/S1b/4b`; run smooth `WT-NREM` ($a_{\mathrm{rel}} \in \{10^{-4}..10^{-1}\}$) vs `BF16 KLD <= 0.05` & 3-bit `PC-WSC+DRQ`, plus full `S2` REM overdose sweep (`eps in {0.05..1.0}`) & `S3` braid (`WT-NREM x REM`).
+- **Strike E (`Qwen4-35B-A3B` H200):** **HOLD hard-cutoff NREM-SHY** (do NOT burn H200 on discontinuous $P_T$); gate any MoE smooth Woodbury–Tikhonov test strictly on Part-2 passing `BF16 KLD <= 0.05` on `Nanbeige4.3-3B`.
+- **Local receipts:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi59_sleep_pilot_receipts/{stage_s0_baseline_and_spectrum.json,stage_s1_nrem_shy_sanity_and_rtn.json,job_logs_full.txt}`.

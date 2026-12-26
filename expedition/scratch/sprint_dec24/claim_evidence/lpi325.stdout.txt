@@ -1,0 +1,72 @@
+=== ANKHDJET LIVE PORTAL + PASSIVE TERNARY BULK / ACTIVE HARDWARE-MCP ===
+GATE_PASS portal_geometry | col_pitch=1.70 row_pitch=1.30 tap_every=8 tcl_paint_vias=(2,2,1)
+GATE_PASS compiler_artifact_pin | frozen_bulk.wmat sha256=2077db2a55887d0b
+GATE_PASS compiled_shape | 128x128 exact
+GATE_PASS signed_off_memh_match | 64x32 .wpos/.wneg.memh bit-exact
+GATE_PASS signed_off_lvs_spice_match | 2048 1T NMOS drain nets exact
+GATE_PASS real_tile_in_bulk | compiled chunk (1,1) == weights/test0.wmat byte-exact
+GATE_PASS lef_lib_consistent | LEF 54.600x97.900 um, Liberty area 5347.8 um2
+
+--- COMPILED ANKHDJET MASK STATS (SKY130) ---
+bulk 128x128: +1=4573 (27.91%) -1=4627 (28.24%) 0=7184 (43.85%)
+bulk vias: via1=9200 via2=9200 via3=4573 total=22973 | M2 jog=10401.0 um | tap_rows=15
+bulk area: pitch=2.21 um2/wt -> 36208.6 um2; with 15 tap rows=2.4690 um2/wt -> 40451.8 um2
+grid: 2x4=8 macros (64x32), 16384 weights, 0 padded, 16896 wmat bytes
+real tile test0 64x32: +1=500 -1=513 0=1035 (docs/results.md 500/513/1035); vias=2526; jog=1142.9 um; macro LEF=5345.3 um2 (2.6112 um2/wt)
+GATE_PASS real_tile_doc_counts | 500/513/1035 matches docs/results.md
+GATE_PASS astra_tile_budget | K=64 L=14 active=0.21875<=0.219 fill=0.571429>=4/7
+GATE_PASS sram_rank_budget | r=8 used; production N=32,d=4096: r=15=32071936 bits<=33554432, r=16=34177024 bits>33554432
+GATE_PASS woodbury_c_inverse | max|C*C^-1-I|=3.331e-16
+GATE_PASS woodbury_identity | max|LHS-RHS|=1.665e-16
+
+--- LINEAR CONTEXT-SHIFT BENCHMARK (32 contexts, d=128, r=8, L=14/64) ---
+frozen_only        mean_rel_l2=153.5515% max_rel_l2=194.4822%
+linear_mcp         mean_rel_l2=42.8630% max_rel_l2=52.3559%
+bilinear_mcp       mean_rel_l2=42.8630% max_rel_l2=52.3559%
+random_mask_null   mean_rel_l2=111.5639% max_rel_l2=132.7943%
+fp64_reference     mean_rel_l2=0.0000% max_rel_l2=0.0000%
+ternary_quantization_floor_on_active_tiles=43.1749%
+GATE_PASS linear_mcp_beats_frozen | 42.8630% < 153.5515%
+GATE_PASS random_null_no_free_lunch | 42.8630% < 111.5639%
+GATE_PASS fp64_reference_exact | max_rel_l2=0.000e+00%
+GATE_PASS all_context_fills | min_fill>=4/7 on 32 contexts
+
+--- XOR BINDING TASKS (4x4 and 8x8, U(1)-INVARIANT Paired-RoPE Hermitian gate) ---
+4x4 acc%: frozen_only=56.25 linear_mcp=56.25 bilinear_mcp=100.00 random_mask_null=56.25 fp64_reference=100.00
+4x4 additive-key wall: linear Delta=0.0000 (XOR needs -2), bilinear Hermitian Delta=-2.0000
+GATE_PASS xor_wall_4x4 | bilinear=100% linear=56.25%
+8x8 acc%: frozen_only=42.19 linear_mcp=42.19 bilinear_mcp=100.00 random_mask_null=42.19 fp64_reference=100.00
+8x8 additive-key wall: linear Delta=0.0000 (XOR needs -2), bilinear Hermitian Delta=-2.0000
+GATE_PASS xor_wall_8x8 | bilinear=100% linear=42.19%
+U(1) RoPE phase (3/5,4/5): max dot/cross rotation drift=0.000e+00, max|(2^nbits-1)-dot - (i^j)|=0.000e+00
+GATE_PASS rope_u1_gate_invariance | drift=0.000e+00 <= 1e-14
+multi-position RoPE t=[4095, 1000000]: max drift=8.882e-16, max XOR/Delta err=8.882e-16
+GATE_PASS rope_multiposition_invariance | t=4095,1000000 drift=8.882e-16 <= 1e-14
+
+--- ASAP7 (7 nm) PERIPHERY AREA KILL-GATE (LPI-322) ---
+3-5nm SRAM=35.433 mm2 (tie z<=0.016124 um2/bit); 32 mm2 budget (z<=0.012926 um2/bit)
+ASAP7 bare cell z=0.01350 -> 32.616 mm2 (beats SRAM, misses 32 mm2)
+ASAP7 cell+periphery z=0.02596 -> 45.995 mm2 (FAILS SRAM by +10.56 mm2; Kaizen 45.997 mm2)
+ASAP7 compacted z=0.004087 -> 22.509 mm2 (PASSES 32 mm2 and SRAM)
+GATE_PASS asap7_periphery_kill_gate | bare=32.616 cell+per=45.995 (FAIL +10.56) compacted=22.509 mm2
+
+--- BITLINE SWITCHING ACTIVITY / DYNAMIC ENERGY PROXY (SKY130) ---
+derived C_line=35.301 fF (3.66 pJ / (32 * 1.80^2)); E_toggle=0.114375 pJ; cap_bl_per_row=0.9375 fF, cap_pre_per_col=3.28125 fF (abstracts.yaml)
+frozen_only: 9200.0 BL toggles per 128-row sweep, 1052.250 pJ (8.2207 pJ/row)
+bilinear_mcp: 2136.5 BL toggles per 128-row sweep, 244.362 pJ (1.9091 pJ/row), reduction=76.78%
+GATE_PASS switching_energy_reduction | 76.78% fewer BL+/BL- discharges
+
+--- PLANTED FAULTS (9) ---
+GATE_PASS F01_via_polarity_flip | 556 BLN->BLP cells; via3=5129 vs 4573, M2 jog=10770.8 vs 10401.0 um
+GATE_PASS F02_block_fill_ratio_break | corrupted fill=0.4375 < 4/7=0.5714
+GATE_PASS F03_bilinear_gate_removed_xor | ablated 8x8 acc=42.19% Delta=0.00 vs full=100% Delta=-2.00
+GATE_PASS F04_woodbury_inverse_corrupt | max|C*Cinv_bad-I|=0.2486, residual dist2=0.038147
+GATE_PASS F05_sram_rank_budget | r=16 needs 34177024 bits > 33554432 (r=15 needs 32071936)
+GATE_PASS F06_shuffled_context_masks | null=111.5639% > mcp=42.8630%
+GATE_PASS F07_active_tile_cap_breach | 20/64=0.31250 > 0.219
+GATE_PASS F08_memh_artifact_drift | 1 .wpos.memh bit drift detected against .wmat
+GATE_PASS F09_rope_rotation_invariance | raw ui[1]*vj[1] @(3/5,4/5): 4x4=12.50% Delta=-0.0800, 8x8=9.38% Delta=-0.0800; fixed Hermitian=100% Delta=-2.0000
+
+FAULT_SUMMARY caught=9 planted=9
+R4_STATUS=PASS
+PAYLOAD_SHA256=03527edbaff77b9c9668711a87aad28720a85b68ca3a7e9856c19ddb921d451c

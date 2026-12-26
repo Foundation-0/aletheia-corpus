@@ -1,0 +1,1236 @@
+                                                      PACT: Certifying What Is Written in Parallel Decoding
+                                                                 of Diffusion Language Models
+
+                                                                 Yanchao Li1,2 , Yusu Zhang2 , Jiaqing Xie2 , Yi Ban1,2 ,
+                                                              Ben Gao2 , Zhongyu Huang2 , Tianfan Fu1,2,* , Yuqiang Li2,*
+                                                          1
+                                                              Nanjing University, 2 Shanghai Artificial Intelligence Laboratory
+                                                                                        *
+                                                                                            Corresponding authors
+
+
+
+                                                                Abstract                                   Top-choice order                                     fails the tests
+                                                                                                           cleaned = ''.join(...)
+                                            Parallel decoding speeds up masked diffusion
+
+
+
+
+arXiv:2611.04152v1 [cs.CL] 3 Nov 2026
+                                                                                                           if cleaned cleaned == cleaned[::-1]:
+                                            language models by writing several tokens per
+                                                                                                           Both copies were written in one step, scored 0.14, and accepted.
+                                            forward pass. Published commit rules choose                    In the finished answer, the model gives each probability 0.001.
+                                            these tokens by testing the predicted distribu-
+                                            tions. Under sampling the written tokens are                   Ours                                               passes the tests
+                                            drawn, and these tests do not see them. We find                cleaned_text = ''.join(...)
+                                            that answer quality follows the reliability of the             return cleaned_text == cleaned_text[::-1]
+                                            tokens actually written. An answer’s log proba-
+                                            bility splits into this reliability and the depen-            Answers with a doubled word, every decoder run at our speed
+                                            dence within each step. We propose PACT, a                     EB-Sampler                                                      52%
+                                            training-free commit rule that draws the tokens                       fixed k                                                  31%
+                                            first, certifies the set it will write and spaces                                                                              20%
+                                                                                                            Fast-dLLM
+                                            the positions of each step apart. This certificate
+                                                                                                                  TACG                                                     12%
+                                            holds at every temperature, and we show that
+                                                                                                          Fast-dLLM++                                                     7.1%
+                                            no rule with the same guarantee commits more
+                                            positions. Experiments use four models of the                          Ours                                                   0.9%
+                                            LLaDA and Dream families and HumanEval,
+                                                                                                                            0         25           50          75%
+                                            MBPP, GSM8K, MATH500 and IFEval bench-
+                                                                                                             LLaDA-8B           LLaDA-MoE     LLaDA2.1-mini        Dream-7B
+                                            marks. PACT reaches the quality of published
+                                            commit rules with fewer forward passes. Spac-
+                                                                                                         Figure 1: A test that cannot see the draw writes the
+                                            ing removes positions from each step, yet it
+                                                                                                         same word twice. Top, two answers of LLaDA-8B
+                                            usually lowers the total cost because later steps
+                                                                                                         to HumanEval/48 at τ = 0.1. Bottom, the share of
+                                            then write more tokens. At the same speed,
+                                                                                                         answers with one word written twice in a row at matched
+                                            published decoders also write a word twice in
+                                                                                                         forward passes, with bars at the median over models
+                                            a row far more often than PACT. These results
+                                                                                                         (Appendix C.6).
+                                            suggest that commit rules should certify the
+                                            tokens they write. Code is available at https:
+                                            //github.com/LiZaiyuan0619/PACT.
+                                                                                                         are often decoded by sampling. Reinforcement
+                                                                                                         learning and test-time scaling rely on it for diverse
+                                        1   Introduction
+                                                                                                         answers (Olausson et al., 2026; Fang et al., 2026).
+                                        Masked diffusion language models generate text                      However, commit rules face two problems when
+                                        from a fully masked answer (Sahoo et al., 2024;                  the decoder samples. First, their tests read the
+                                        Shi et al., 2024; Nie et al., 2025). Over a series               predicted distributions and not the drawn tokens.
+                                        of steps, they fill in its positions several at a time.          Under sampling a drawn token can be far less likely
+                                        A commit rule decides which positions each step                  than the most likely one, and the test misses this
+                                        fills. Filling more of them saves forward passes but             gap. Second, the tokens of one step depend on each
+                                        raises the risk of writing a wrong token. Training-              other, and this dependence cannot be measured
+                                        free commit rules have moved from a fixed number                 from the distributions of a single forward pass. In
+                                        of positions per step to a test that sets this number.           Figure 1, a rule that orders and scores positions by
+                                        They make decoding several times faster (Wu et al.,              their top choice accepts cleaned twice in one step,
+                                        2026a; Ben-Hamu et al., 2025; Kim et al., 2025;                  yet the finished answer gives each copy almost no
+                                        Kasa et al., 2026; Wang et al., 2026). These models              probability.
+
+                                                                                                     1
+   We find that quality follows the actual reliability                tions as its guarantee allows, at any temper-
+of what a decoder writes, the log probability of the                  ature. Under a Markov assumption, spacing
+written tokens. Across rule families and four mod-                    bounds the dependence within a step.
+els, it predicts pass@1 better than the reliability
+reported on the most likely tokens, and far better                 4. We show on four models that PACT needs
+than the number of forward passes. The log proba-                     fewer forward passes than five published rules
+bility of an answer is also the sum of two terms, the                 at matched quality.
+actual reliability of each step and the dependence
+among the tokens it writes. This suggests that a               2     Related Work
+rule should certify the tokens it writes and keep the
+tokens of one step apart.                                      Caching, block-wise decoding, distillation and
+   We propose PACT, a Post-draw Accumulated                    early exit make masked diffusion language mod-
+Certificate for Tokens. At each step PACT draws                els faster by changing the cost of each step or the
+the tokens first and orders the positions by the log           number of steps (Appendix A). They can be com-
+probability of their drawn tokens. It then commits             bined with the commit rule, the part of the decoder
+the longest prefix of this order whose log probabil-           that picks which masked positions to fill at each
+ities add up to at least log τ . The set it certifies is       step. Early rules rank the positions by confidence
+therefore the set it writes, at any temperature. We            and fill a fixed number per step (Nie et al., 2025).
+prove that it commits as many positions as this guar-          Adaptive rules let a test decide this number. Some
+antee allows. PACT also spaces the positions of                test each position on its own, by its top probability
+one step at least a minimum gap apart, to lower the            (Wu et al., 2026a; Yu et al., 2026), the stability
+dependence among them. It is training-free, adds               of its prediction across steps (Kim et al., 2025) or
+no forward passes and changes only the commit                  signals from the decoding trajectory (Wang et al.,
+rule.                                                          2026). Others sort the positions and test a prefix as
+   We evaluate PACT on four masked diffusion lan-              a whole, bounding its summed entropy (Ben-Hamu
+guage models from the LLaDA and Dream families,                et al., 2025) or the joint probability of its most
+on HumanEval, MBPP, GSM8K, MATH500 and                         likely tokens (Kasa et al., 2026). These tests are
+IFEval. At matched quality on code and math, it                computed from the predicted distributions alone,
+needs fewer forward passes than each of the five               so a step fills the same positions whatever tokens
+published rules, and the margin grows as decoding              are drawn. PACT also tests a prefix as a whole. It
+gets faster. These savings also shorten the decod-             tests the drawn tokens, so its certificate covers the
+ing time. As the temperature rises, ordering by the            set it writes at every temperature (Section 3.2).
+top choice collapses, while PACT keeps most of its                A step that commits several positions draws each
+accuracy. The doubled word of Figure 1 turns up                token from its own marginal, so the dependence
+far more often under the published decoders than               between the tokens is left out. Analyses show that
+under PACT at the same speed. These results make               the resulting error lowers quality and moves sam-
+PACT a faster and more reliable way to decode                  ples away from the model’s distribution (Zhong
+masked diffusion language models by sampling.                  et al., 2026; Tang et al., 2026; Zhang et al., 2026;
+   The main contributions are summarized as fol-               Kang et al., 2026). Dependence-aware rules choose
+lows.                                                          which positions to commit together, from attention
+                                                               (Kim et al., 2026), a trained head (Ringel et al.,
+  1. We identify that published commit rules test              2026), a small autoregressive model (Israel et al.,
+     the predicted distributions alone, while the              2025) or the uncertainty of earlier context (He
+     written tokens are drawn. Under sampling, we              et al., 2026). Spreading the positions of a step
+     find that quality follows the actual reliability          apart also weakens their dependence (Luxembourg
+     of what is written.                                       et al., 2026; Besnier et al., 2025). PACT applies
+  2. We propose PACT, a commit rule that certi-                this idea inside its certificate, where positions that
+     fies the drawn tokens it writes and spaces the            lie too close give way to farther ones. The certifi-
+     positions of one step, with no training and no            cate then bounds one of the two sums that make up
+     extra forward passes.                                     the answer’s log probability, and spacing shrinks
+                                                               the other (Section 3.3). Section 4.3 measures what
+  3. We prove that PACT commits as many posi-                  spacing adds to the certificate.
+
+                                                           2
+a                                            compute spent                   reported reliability                            actual reliability         b                                           four models
+
+                           0.4
+
+
+
+
+LLaDA-8B, pass@1                                                                                                                                         mean error of the guess
+                                                                                                                                                                                   0.10
+
+
+                           0.2
+                                                                                                                                                                                   0.05
+
+
+
+                           0.0                                                                                                                                                        0
+                                     10        30         100    256   −100                    −10        −1           −100       −10          −1                                           compute reported         actual
+                                     forward passes per answer                     log-probability                            log-probability
+                                                                                                                                                                                   LLaDA-8B                LLaDA2.1-mini
+                           Ours                  other rules            fixed k                       shared trend                  80% of settings                                LLaDA-MoE               Dream-7B
+
+ c                                                  stand-in rules           d                        reported ≥ τ, actually < τ                    e                                     other orders at the same τ
+
+                                 0                                                            50%                                                                                                 their pass@1, % of ours
+                                             observed = predicted                                     dark part, below τ/10                         100%
+
+
+
+
+   observed drop, pass@1
+                                             within ±0.05
+                                                                                                                                                      50%
+
+
+                                                                             share of steps
+                                                                                                                                                        0%
+                           −0.2                                                               25%                                                        3×                         their forward passes, × ours
+
+                                                                                                                                                        2×
+
+                           −0.4                                                                                                                         1×
+                                                                                              0%
+                                      −0.4              −0.2            0                             0.3              0.1             0.05                                           0.3            0.1              0.05
+                                                 predicted drop                                                threshold τ, faster →                                                         threshold τ, faster →
+                  average per token                       capped threshold                    our order                   top choice                       margin                                              random
+                  random picks                                                                LLaDA-8B                    LLaDA-MoE                        LLaDA2.1-mini                                       Dream-7B
+
+
+Figure 2: Quality follows the reliability of what is written, and tests on the distributions misjudge it. (a)
+Pass@1 of LLaDA-8B against three axes. (b) Error of predicting pass@1 from each axis, holding out one rule
+family at a time. (c) Stand-in rules, built to hold another quantity fixed. (d) Steps where the reported reliability
+reaches τ and the actual reliability does not, under four orders with one shared test. (e) The other three orders
+against ours. Appendix C.6 defines each quantity.
+
+
+3                           Method                                                                                        under greedy decoding. To make this precise, we
+                                                                                                                          compare two quantities for a set S,
+3.1                              Preliminaries                                                                                    X                           X
+                                                                                                                          R̂(S) =     log pi (x̂i ), R(S) =     log pi (xi ),
+A masked diffusion language model starts from a
+                                                                                                                                         i∈S                                                          i∈S
+fully masked answer and fills in part of it at every                                                                                                                      (1)
+step (Sahoo et al., 2024; Shi et al., 2024). At each                                                                      where x̂i = arg maxv pi (v) is the most likely to-
+step it gives every masked position i ∈ M a dis-                                                                          ken at position i. The reported reliability R̂(S)
+tribution pi over the vocabulary, and the decoder                                                                         is computed on the most likely tokens, and rules
+                                1/T
+draws a token xi from qi ∝ pi at temperature                                                                              that threshold the top probability certify a bound
+T . A commit rule keeps the drawn tokens of a                                                                             on it. The actual reliability R(S) is computed on
+set S ⊆ M and leaves the other positions masked.                                                                          the written tokens and is known only once they are
+Each step costs one forward pass. Committed to-                                                                           drawn.
+kens are not revised.
+   We describe a commit rule by three parts, a score                                                                      3.2     PACT
+for each position, an order over the positions and                                                                        PACT keeps these three parts and changes each of
+a cut that ends the ordered list. The cut sets how                                                                        them. As its name says, it draws the tokens first and
+many positions a step commits, and the score and                                                                          certifies the set it is about to write. Its score for a
+the order set which. Published rules compute their                                                                        position is the written-word score si = log pi (xi ),
+test from the distributions alone, for each position                                                                      the log probability of the token drawn there. Sort-
+or summed along the order (Section 2). Their de-                                                                          ing the positions by this score gives our order
+cision is therefore the same whichever tokens are                                                                         π = (π1 , π2 , . . . ). PACT commits the longest pre-
+drawn, and it speaks for the written tokens only                                                                          fix S = {π1 , . . . , πk∗ } of π whose scores add up
+
+                                                                                                                      3
+                       HumanEval                MBPP                   GSM8K           MATH500              IFEval
+Method               Acc.     Speed     Acc.       Speed         Acc.      Speed    Acc.     Speed      Acc.    Speed
+ LLaDA-8B
+One token per step   38.3      1.0×      39.1      1.0×           57.6      1.0×     27.5     1.0×      46.1     1.0×
+Fast-dLLM            34.8      2.9×      34.9      2.1×           57.5      2.7×     26.0     2.0×      49.0     1.9×
+Fast-dLLM++          23.2      3.9×      23.5      3.0×           52.5      4.5×     24.5     2.7×      50.7     2.1×
+EB-Sampler           33.2      3.3×      33.7      2.6×           57.7      3.3×     25.9     2.3×      47.8     1.9×
+KLASS                34.4      1.4×      35.4      1.2×           58.1      1.3×     25.8     1.1×      52.5     1.3×
+TACG                 34.7      2.8×      33.7      2.1×           57.4      2.9×     26.1     2.0×      50.6     1.7×
+Fixed k (k=4)        24.5      4.0×      25.9      4.0×           54.9      4.0×     24.1     4.0×      42.2     4.0×
+Ours                 36.0      3.3×      37.0      2.2×           59.3      4.7×     27.5     2.4×      51.9     2.2×
+ LLaDA-MoE
+One token per step   52.1      1.0×      51.6      1.0×           44.9      1.0×     26.8     1.0×      56.9     1.0×
+Fast-dLLM            47.9      4.0×      47.7      2.5×           44.1      2.2×     26.2     2.4×      58.2     1.7×
+Fast-dLLM++          33.9      5.9×      31.2      3.5×           39.7      3.7×     23.8     3.2×      57.3     1.9×
+EB-Sampler           48.4      4.8×      46.6      3.0×           41.0      2.6×     25.2     2.4×      59.3     1.7×
+KLASS                49.5      1.8×      44.6      1.2×           43.7      1.1×     24.6     1.1×      56.2     1.2×
+TACG                 45.8      4.2×      45.1      2.4×           40.4      2.5×     25.0     2.6×      59.1     1.6×
+Fixed k (k=4)        38.3      4.0×      32.6      4.0×           35.8      4.0×     23.8     4.0×      49.4     4.0×
+Ours                 50.1      5.2×      48.5      2.9×           44.9      3.5×     26.4     3.7×      60.1     1.8×
+ LLaDA2.1-mini
+One token per step   21.5      1.0×      14.5      1.0×           28.6      1.0×     15.7     1.0×      14.8     1.0×
+Fast-dLLM            19.6      1.4×      13.6      1.3×           29.2      1.5×     16.4     1.9×      14.2     1.2×
+Fast-dLLM++          11.9      1.5×       9.6      1.4×           27.7      1.4×     14.1     1.8×      19.5     1.6×
+EB-Sampler           16.1      1.3×      12.1      1.3×           31.6      1.3×     15.5     1.8×      19.6     1.3×
+KLASS                16.8      1.0×      12.6      1.0×           33.1      1.0×     15.8     1.1×      19.0     1.0×
+TACG                 17.5      1.3×      12.2      1.2×           31.6      1.3×     15.2     1.8×      18.2     1.3×
+Fixed k (k=4)         5.6      4.0×       1.7      4.0×           14.3      4.0×      9.7     4.0×      12.1     4.0×
+Ours                 19.8      1.9×      14.8      1.8×           31.6      2.3×     16.7     2.9×      19.5     1.7×
+ Dream-7B
+One token per step   20.9      1.0×      25.0      1.0×           42.3      1.0×     24.9     1.0×      26.0     1.0×
+Fast-dLLM            22.7      1.9×      25.2      2.2×           41.8      1.9×     25.5     1.4×      31.0     2.7×
+Fast-dLLM++          16.8      3.7×      15.7      4.7×           32.4      4.2×     20.9     3.3×      39.1     4.1×
+EB-Sampler           28.3      2.0×      24.9      2.2×           41.7      2.2×     26.7     1.4×      30.5     2.5×
+KLASS                24.4      1.2×      30.6      1.2×           44.5      1.3×     26.8     1.1×      42.9     1.7×
+TACG                 25.5      2.3×      24.3      2.7×           39.6      2.4×     24.9     1.8×      40.0     2.8×
+Fixed k (k=4)        17.8      4.0×      14.4      4.0×           51.7      4.0×     27.1     4.0×      37.5     4.0×
+Ours                 31.9      5.1×      26.2      7.9×           43.1      3.7×     26.2     6.7×      41.5     6.7×
+
+Table 1: Accuracy and speed of every method at one setting. Acc. is pass@1 (%) and Speed is the tokens written
+per forward pass. Each baseline runs at the setting given in Appendix C.3, and PACT at τ = 0.5, without spacing on
+LLaDA2.1-mini. In each column, the best of the published rules and PACT is in bold and the second best underlined.
+
+
+to at least log τ , where                                        k ∗ positions, the count that (2) allows. If too few
+                n                        o                       positions qualify, the scan lowers the gap one step
+    k ∗ = max m
+                         P
+                             s
+                          j≤m πj ≥ log τ  .            (2)       at a time. Listing the kept positions in the order of
+                                                                 π as π g , PACT commits the longest prefix of π g
+When no prefix passes, it commits π1 so that every               with at most k ∗ positions whose scores add up to
+step makes progress. This set-level cut tests the                at least log τ . The cut is recomputed on π g , since a
+committed set as a whole. Because the test reads                 position with a lower score can push the sum below
+the drawn tokens, the set PACT certifies is the set              log τ . Spacing only filters the order, so it adds no
+it writes, at any temperature. No rule with this                 forward passes.
+guarantee commits more positions (Proposition 3).                   Algorithm 1 in Appendix B.1 lists one step of
+    The set-level cut accounts for how reliable each             PACT. The threshold τ sets how much reliability
+committed token is, but not for how the tokens com-              each step keeps, and with it the balance between
+mitted together depend on each other. Neighboring                speed and quality. We set the minimum gap to g =
+positions are the riskiest pair to commit in one step,           8 by default. PACT is training-free and changes
+since each is decided from a context that lacks the              only the step that picks the committed set.
+other (Luxembourg et al., 2026). The third change
+therefore spaces the committed positions apart by                3.3     Theoretical Analysis
+filtering the order. Spacing scans π and keeps a                 PACT certifies each step through the tokens it
+position only if it lies at least g away from every              writes. To see what this controls over a whole
+position kept so far. The scan stops once it holds               answer, let a decode commit S1 , . . . , SK in this
+
+                                                             4
+a                                    LLaDA-8B                      LLaDA-MoE                         LLaDA2.1-mini                   Dream-7B             c                                                             fastest settings
+                                                                                                                                                     12                                            LLaDA-8B
+
+ times faster at
+                                                                                         10                                                                                                        outside
+                           10                          9.4
+                                                                                                                                 8.4 8.9                                                        5× band
+                                                                                                                                                                                                                               3.1              3.1
+                                                                                                                                                                                                           2.7                                        2.4 2.7 2.2
+
+
+
+
+                                                                                                                                                          ours ÷ fixed k, same forward passes
+                                                                                                                                                                                                3×                       1.8             2.2
+
+matched pass@1
+                                     4.9         4.9
+                            5 4.2          3.5                     4.1 4.6         4.4                                                     4.1 4.8                                              1×
+                                                                             3.2
+                                                                                                     2.1 1.7 1.9 2.0 2.8
+                                                                                                                                                                                                     LLaDA-MoE
+                            0                                                                                                                                                                                                                                outside
+                                      Ours                               Fast-dLLM++                          EB-Sampler                     fixed k                                            5×                             4.5              4.5            band
+                                                                                                                                                                                                                  3.8                                 3.3
+b                                     Fast-dLLM                          TACG                                 KLASS                                                                                   2.9                2.4             2.8
+                                                                                                                                                                                                3×          1.8
+                           0.4                                                                0.20                                                                                              1×
+                                                             0.4
+
+
+
+      pass@1, four tasks
+                                                                                                                           0.3                                                                         0.1   0.05                  0.02         0.01         0.005
+                           0.3                                                                0.15                                                                                                   Dream-7B
+                                                             0.3
+                                                                                                                           0.2                                                                                               4.9         5.3         4.9         4.8
+                           0.2                                                                0.10                                                                                              5×   3.8         4.4
+                                                             0.2                                                                                                                                                                                           3.2         3.6
+                                                                                                                                                                                                                                   2.5         3.0
+                                                                                                                                                                                                3×         2.0         2.3
+                           0.1                                                                0.05                         0.1
+                                                             0.1                                                                                                                                1×
+                                                                                                                                                                                                      0.3         0.2        0.15         0.1        0.05 0.02
+                           0.0                               0.0                              0.00                         0.0
+                                 1    4     16 64                  1    4     16 64                  1   4    16 64              1    4     16 64                                                                 threshold τ, faster →
+
+                                                                       tokens per forward pass, faster →                                                                                                   pass@1                                           pass@8
+
+
+Figure 3: Speed and quality of every decoder. (a) Speed-up of PACT over each published rule at matched pass@1
+on code and math. (b) The sweeps behind a. (c) PACT against fixed k at the same forward passes, with dark bars
+significantly above one. Appendix C.6 gives the matched level, the tasks, the band of c and the test.
+
+
+order, with R(Sk ) taken at the state where Sk is                                                                          Proposition 2. Distribution-only tests. For every
+committed. For a committed set S, let PS (xS ) be                                                                          set S, R̂(S) ≥ R(S), with equality if and only
+the probability the model assigns to its tokens when                                                                       if every position in S receives its most likely to-
+they are revealed one at a time in the order of π. Its                                                                     ken. If S is chosen from the distributions alone,
+dependence term is D(S) = log PS (xS ) − R(S).                                                                             ET [R(S)] is non-increasing in T and tends to R̂(S)
+Proposition 1. Decomposition. Let log P (x) be                                                                             as T → 0 when each most likely token is unique.
+the log probability the model assigns to the answer                                                                        P T = 1, the expected gap E[R̂(S) − R(S)] is
+                                                                                                                           At
+when its tokens are revealed one at a time in commit                                                                          i∈S [H(pi ) − H∞ (pi )], where H and H∞ are
+order. Then                                                                                                                the entropy and the min-entropy.
+
+                                                        K
+                                                        X                          K
+                                                                                   X                                          A rule that decides from the distributions alone
+                             log P (x) =                      R(Sk ) +                        D(Sk ).         (3)          commits the same set at a given state whatever
+                                                        k=1                        k=1                                     the temperature. The tokens it writes there lose
+                                                                                                                           reliability as the temperature rises. The gap closes
+If the sets and the order within each set are fixed
+                                                                                                                           only under greedy decoding, the setting in which
+in advance and T = 1, parallel
+                            Q Qdecoding draws                                                                              guarantees on the most likely tokens apply. Within
+the answer   from  Q(x)  =    k   i∈Sk pi (xi ), and
+     P                                                                                                                     single steps, orders that ignore the draw often report
+EQ [ k D(Sk )] = −KL(Q ∥ P ) ≤ 0.
+                                                                                                                           a reliability at or above τ while the written tokens
+   The first sum collects the reliability of what each                                                                     fall below it (Figure 2d). Ordering by the drawn
+step writes, and a rule can check it once the tokens                                                                       tokens rarely leaves such a gap, and at the same
+are drawn. The second sum is the cost of writing                                                                           τ it reaches a higher pass@1 with fewer forward
+several tokens at once, and a single forward pass                                                                          passes (Figure 2e, Appendix D.1).
+does not reveal it. The threshold τ bounds every
+term of the first sum, and spacing shrinks the terms                                                                       Proposition 3. Largest certified set. Except when
+of the second. The first sum tracks quality. Across                                                                        no prefix passes and a single position is committed,
+rule families and four models, pass@1 follows the                                                                          every set PACT commits satisfies R(S) ≥ log τ ,
+actual reliability of the weakest steps, while the                                                                         at every temperature and after any filter that only
+reported reliability predicts it worse and compute                                                                         removes positions from π. Without spacing, PACT
+far worse (Figure 2a–b). Rules built to hold an-                                                                           commits the largest set S with R(S) ≥ log τ . As
+other quantity fixed lose about the pass@1 that this                                                                       τ → 1, PACT commits one position per step, and
+relation predicts (Figure 2c).                                                                                             with g = 1 spacing leaves π unchanged.
+
+                                                                                                                     5
+                              LLaDA-8B                       LLaDA-MoE                              Dream-7B
+                            Qwen3-8B (AR)
+one token per step
+
+        Fast-dLLM                      2.7×                         4.1×                                     1.8×
+
+            fixed k                3.9×                              3.8×                             3.9×
+        EB-Sampler          8.0×                        15.7×                               13.1×
+      (pass@1 ≈ 0)
+         Ours τ 0.3               4.9×                       8.4×                              7.3×
+
+        Ours τ 0.05       11.1×                         15.1×                              15.8×
+
+                      1           10          100   1           10           100       1            10              100
+                          seconds per problem            seconds per problem                  seconds per problem
+
+      Figure 4: Decoding time per problem. Multiples are speed-ups over one token per step (Appendix C.4).
+
+
+   The set PACT certifies is thus the set it writes,          from the LLaDA and Dream families. We use
+and spacing keeps it so. The guarantee also costs             HumanEval and MBPP for code, GSM8K and
+no parallelism within a step, since any rule with             MATH500 for math, and IFEval for instruction
+the same guarantee commits at most as many po-                following (Appendices C.1 and C.2).
+sitions. Decoding one token per step is the end of
+this family where τ approaches one.                           Baselines. We compare PACT with five pub-
+                                                              lished commit rules, Fast-dLLM (a per-token
+Proposition 4. Spacing bounds the dependence                  threshold), Fast-dLLM++, EB-Sampler, KLASS
+term. Suppose that at a given state the model’s               and TACG. All of them follow the definitions in
+conditionals come from one joint distribution P               their papers and run in our decoder under the same
+over the masked positions, with marginals pi , and            protocol as PACT (Appendix C.3). Two simple
+that P is Markov along the sequence. Let the m                decoders serve as references, one token per step
+positions of S lie pairwise at least g apart, and let         and fixed k. Fixed k commits at every step the
+JI (g) and JL (g) be the largest mutual information           k positions whose drawn tokens have the highest
+and the largest lautum information L(X; Y ) =                 probability. For decoding time, we add Qwen3-8B,
+KL(PX PY ∥ PXY ) between two positions g apart.               an autoregressive model of similar size.
+Then
+                                                           Metrics and protocol. We report pass@1 over
+      0 ≤ EPS D(S) ≤ (m − 1) JI (g),
+                                                           eight samples per problem, and pass@8 where
+      0 ≤ −E⊗i pi D(S) ≤ (m − 1) JL (g),                     noted. Cost is the number of forward passes per
+and both JI and JL are non-increasing in g.                  answer. Each answer fills all 256 positions, includ-
+                                                             ing the padding after it ends. The tokens written
+   The first expectation draws the set from the joint,
+                                                             per forward pass therefore equal the speed-up over
+and the second draws each position on its own,
+                                                             one token per step. Each problem is decoded at
+as parallel decoding does at T = 1. Either way,
+                                                             temperature 0.6 as a single block of 256 tokens,
+the sum of marginals misjudges the set by at most
+                                                             so the commit rule alone decides the decoding or-
+m − 1 times the dependence between positions g
+                                                             der. The diffusion models run without a key-value
+apart. This dependence shrinks as g grows. The
+                                                             cache (Appendix C.4). PACT uses g = 8 except
+factor m − 1 makes spacing matter more when a
+                                                             on LLaDA2.1-mini, which runs without spacing
+step writes many tokens. Both assumptions are
+                                                             (Section 4.4). Differences are tested with a paired
+idealizations, so Section 4.4 tests only the trend
+                                                             bootstrap, and Appendix C.5 reports the variation
+they predict. Appendix B.2 gives the proofs.
+                                                             across seeds. Appendix D.2 repeats the comparison
+4      Experiments                                           with 32-token blocks.
+
+4.1     Setup                                                 4.2       Main Results
+Models and benchmarks. We evaluate PACT on                   At one setting each, published rules that are
+four masked diffusion language models, LLaDA-                more accurate than PACT are almost always
+8B, LLaDA-MoE, LLaDA2.1-mini and Dream-7B.                   slower (Table 1). We first run each method at one
+Two are dense and two are mixtures of experts,               setting, as a user would. The per-token threshold is
+
+                                                         6
+a                                         LLaDA-8B                      LLaDA-MoE                       Dream-7B              b
+                          100       pass@1 0.22     +48 92         pass@1 0.22                   pass@1 0.15
+
+forward passes to reach                                                                                                                sets reporting
+                                                                                                                                                                                        without written-
+                                                                                                                                                            15                               word score
+                                                                                   +39 68
+                                                                                                                 +31 56                                     10
+                          50             +13 +1.0
+
+
+   the same pass@1                                                                                                                  more than written (%)
+                                                                                                                                                             5
+                                    30                                  +14 +0.3
+                                                                                                       +8 +1.6
+                                                                   15                            16                                                          0
+                                                                                                                                                                 with it, always 0
+                           0
+                                                                                                                                                                 0.02      0.1              0.3      0.7
+                                      full method               written-word score removed              per-token threshold                                              threshold τ, ← faster
+                                      spacing removed           set-level cut removed                                                                 8B                   MoE                    Dream
+
+c                                                                                                                             d
+                                    91% cheaper                    89% cheaper                   94% cheaper                                                60                  4–16 plateau
+
+forward passes,           100                                                                                                 fewer forward                 40
+                                                                                                                                passes than                 20
+ with spacing             50                                                                                                    no gap (%)                   0
+
+                           0                                                                                                                           −20
+                                0         50        100        0         50        100       0          50       100                                                 2      4           8    16     32
+                                                  forward passes per problem, without spacing (τ 0.05)                                                                      minimum gap
+                                                                                                                                                            τ 0.02              τ 0.2             MoE
+                                      Code          Code, 512 tokens             GSM8K           MATH500            IFEval                                  τ 0.1               8B                Dream
+
+
+Figure 5: Ablations of PACT. (a) Forward passes on code to reach the pass@1 printed in each panel, as the parts of
+PACT are removed in turn. (b) Committed sets on code that report more than they write. (c) Forward passes of each
+problem with and without spacing, on the models of a. (d) The saving of spacing on code by minimum gap.
+
+
+slower than PACT on every model and benchmark,                                                        one with its key-value cache. With one answer per
+at similar accuracy. Since the methods differ in                                                      problem, PACT is faster than it at both thresholds
+speed and accuracy at once, Figure 3 compares                                                         (Appendix D.4).
+them at matched quality and at matched speed.
+   At matched quality, PACT needs fewer for-                                                          4.3    Ablations
+ward passes than every published rule on ev-                                                          At the same pass@1, the set-level cut accounts
+ery model (Figure 3a–b). Figure 3a compares the                                                       for most of the forward passes PACT saves over
+fastest setting of each method that reaches the same                                                  the per-token threshold (Figure 5a). Figure 5a
+pass@1. PACT is close to the published rules when                                                     removes the parts of PACT one at a time. This
+each forward pass writes few tokens, and it pulls                                                     matches Proposition 3, by which the set-level cut
+ahead as decoding gets faster (Figure 3b).                                                            commits the largest set that meets its guarantee.
+   At the fastest settings, PACT is several times                                                     Spacing adds a further saving.
+more accurate than fixed k at the same forward                                                           The written-word score makes every commit-
+passes (Figure 3c). Figure 3c pairs each fast set-                                                    ted set report the reliability of exactly what it
+ting of PACT with fixed k. PACT leads on pass@8                                                       writes (Figure 5b). Without it, a committed set can
+as well as on pass@1, and its answers stay as var-                                                    report a higher reliability than the tokens it writes
+ied as those of one token per step (Appendix D.6).                                                    (Appendix D.6). With it, the two reliabilities are
+Unlike fixed k, PACT lets the reliability of each                                                     one quantity, and Proposition 3 turns the threshold
+step decide how many tokens it writes, more where                                                     into a guarantee on what is written. This costs al-
+the answer is easy and fewer where it is hard.                                                        most no forward passes (Figure 5a), and its effect
+   The forward passes PACT saves carry over                                                           on accuracy grows with the sampling temperature
+to decoding time (Figure 4). PACT adds only                                                           (Section 4.4).
+sorting and summing to each step, so the time it                                                         Spacing saves forward passes on almost ev-
+saves tracks the forward passes it saves. Matched                                                     ery problem, and the saving grows as decoding
+to the accuracy of one token per step, PACT is                                                        gets faster (Figure 5c–d). Figure 5c compares the
+faster on almost every benchmark (Appendix D.3).                                                      forward passes of each problem with and without
+Qwen3-8B decodes eight answers almost as fast as                                                      spacing, and Figure 5d varies the minimum gap.
+
+                                                                                                 7
+a                                                       b                              LLaDA-8B, MATH500 LLaDA-MoE, MATH500               c
+                                                                                  90
+
+                                                                                                                                            accuracy kept,
+                                            gap 1 → 8                                       forward passes     forward passes
+                                                                                                                                                               100
+                                  −72% LLaDA2.1-mini                                        33 → 21, −36%      20 → 15, −26%
+                    0.2
+|true − summed|
+                                    −42% LLaDA-MoE                                60
+                                      −54% LLaDA-8B
+
+
+
+
+                                                        tokens per forward pass
+                                                                                                                                                                50
+
+                                                                                                                                          % of greedy pass@1
+                                       −45% Dream-7B                              30
+
+per written token
+                    0.1                                                                                                                                              0–2% left
+                                                                                                                                                                     at T = 1.0
+                                                                                   0                                                                             0
+                                                                                       Dream-7B, MATH500          Dream-7B, MBPP
+                                                                                  90         forward passes           forward passes
+                     0                                                                                                                                         ×8        LLaDA-8B
+                                                                                                                                             forward passes,
+                                                                                            19 → 12, −37%             18 → 13, −31%                                      LLaDA-MoE
+                                                                                  60                                                                                     LLaDA2.1-mini
+   tokens           20                                                                                                                                                   Dream-7B
+
+                                                                                                                                                × greedy
+                                                                                                                                                               ×4
+  per step          10                                                            30
+
+                     0                                                             0                                                                           ×1
+                          1   2      4   8   16   32                                   0       50       100% 0           50        100%                              0      0.3    0.6          1.0
+                              minimum gap                                                  share of the answer written (τ 0.05)                                          sampling temperature
+                LLaDA-8B                 LLaDA-MoE                                no spacing                       spacing, gap 8                        Ours                      our order only
+                LLaDA2.1-mini            Dream-7B                                 spacing writes more              spacing writes less                   top-choice order
+
+
+Figure 6: Effects of spacing and of the sampling temperature. (a) Dependence term and step size against the
+minimum gap. (b) Tokens written per forward pass along the answer. (c) Accuracy and forward passes against the
+sampling temperature, for three rules that share the set-level cut. Appendix C.6 gives the settings.
+
+
+The saving grows as τ falls and each step writes                                                              Proposition 2 predicts this, since the gap of a rule
+more tokens, as the factor m − 1 in Proposition 4                                                             that decides from the distributions alone widens
+suggests. At the faster thresholds, gaps on either                                                            with the temperature.
+side of g = 8 save about as much, so the choice of                                                               At the same speed, the published decoders
+g is not critical.                                                                                            write doubled words far more often than PACT
+                                                                                                              (Figure 1). Two copies of a word can each be
+4.4                 Analysis                                                                                  likely on their own and unlikely together. A test
+Spacing shrinks the dependence term by about                                                                  built from single positions cannot see this, and it
+half (Figure 6a). The term per written token falls                                                            accepts both in one step. Spacing keeps neighbor-
+as the gap widens, the trend Proposition 4 predicts                                                           ing positions out of the same step, so such pairs
+when dependence decays with distance. On three                                                                rarely form under PACT.
+of the models the steps also grow with the gap, so
+the reduction does not come from smaller steps.                                                               5     Conclusion
+   Spacing lets later steps write more tokens,
+so an answer needs fewer forward passes (Fig-                                                                 This paper revisits what a commit rule certifies
+ure 6b). Figure 6b follows the tokens written per                                                             when masked diffusion language models are de-
+forward pass along an answer. Within a step, spac-                                                            coded by sampling. We showed that published
+ing commits at most k ∗ positions, so it can only                                                             rules decide from the predicted distributions alone,
+shorten the committed prefix. The saving comes                                                                while answer quality depends on how reliable the
+from the later steps, which write more tokens once                                                            written tokens are. PACT certifies the written to-
+the committed ones are spread across the answer.                                                              kens and spaces the positions within a step, act-
+On LLaDA2.1-mini the steps stay near four tokens                                                              ing on the two terms of the answer’s log proba-
+at every gap (Figure 6a), so spacing has little to                                                            bility. On four models, it saved forward passes at
+gain and we run it without spacing.                                                                           matched quality and wrote far fewer doubled words
+   As the sampling temperature rises, ordering                                                                at matched speed. Speed-ups in parallel decoding
+by the top choice loses accuracy far faster than                                                              are usually framed as how much risk each step may
+PACT (Figure 6c). Figure 6c raises the temper-                                                                take. Our results suggest that which tokens the risk
+ature for three rules that differ only in how they                                                            is measured on matters as well. A natural next step
+order and score positions (Appendix D.6). Order-                                                              is to certify the joint probability of what each step
+ing by the drawn tokens avoids the collapse, and                                                              writes. In uses that sample many answers, what a
+scoring them as well keeps more of the accuracy.                                                              commit rule certifies may matter as much as how
+GSM8K shows the same pattern (Appendix D.5).                                                                  many tokens it commits.
+
+                                                                                                         8
+Limitations                                                          cessing Systems, volume 38, Main Conference, pages
+                                                                     55981–56007. Curran Associates, Inc.
+Like other training-free commit rules, PACT sees
+one distribution per position in each forward pass.                Thomas Bertolani, Davide Bucciarelli, Leonardo Zini,
+Its certificate therefore covers the summed log prob-                Marcella Cornia, and Lorenzo Baraldi. 2026. Dif-
+                                                                     fusion language models: An experimental analysis.
+ability of the written tokens. Their joint probability               Preprint, arXiv:2606.19475.
+also contains the dependence among them, which
+cannot be measured from these distributions when                   Victor Besnier, Mickael Chen, David Hurych, Eduardo
+the step is decided. Spacing lowers this depen-                      Valle, and Matthieu Cord. 2025. Halton scheduler for
+                                                                     masked generative image transformer. In The Thir-
+dence indirectly, and bounds on it rest on assump-                   teenth International Conference on Learning Repre-
+tions about how dependence decays along the se-                      sentations.
+quence. Measuring it directly would take extra
+forward passes or a trained estimator.                             Tiwei Bie, Maosong Cao, Xiang Cao, Bingsen Chen,
+                                                                     Fuyuan Chen, Kun Chen, Lun Du, Daozhuo Feng,
+   The certificate rests on the model’s own prob-                    Haibo Feng, Mingliang Gong, et al. 2026. Llada2. 1:
+abilities. It limits the error that parallel decoding                Speeding up text diffusion via token editing. arXiv
+adds, and it cannot correct a model that is confi-                   preprint arXiv:2602.08676.
+dently wrong. The outputs also keep the biases
+                                                                   Mark Chen, Jerry Tworek, Heewoo Jun, Qiming
+of the underlying model, and they need the same                     Yuan, Henrique Ponde De Oliveira Pinto, Jared Ka-
+checks as any model output.                                         plan, Harri Edwards, Yuri Burda, Nicholas Joseph,
+   Our experiments cover four masked diffusion                      Greg Brockman, et al. 2021. Evaluating large
+language models from two families and English                       language models trained on code. arXiv preprint
+                                                                    arXiv:2107.03374.
+benchmarks of code, math and instruction follow-
+ing, all scored automatically. Longer generations,                 Sitan Chen, Kevin Cong, and Jerry Li. 2025. Opti-
+other languages and open-ended tasks judged by                        mal inference schedules for masked diffusion models.
+people are left to future work.                                       Preprint, arXiv:2511.04647.
+   We count cost in forward passes. The time that
+                                                                   Zigeng Chen, Gongfan Fang, Xinyin Ma, Ruonan Yu,
+a saved pass is worth depends on the rest of the                     and Xinchao Wang. 2026. dparallel: Learnable paral-
+inference stack, since caches, block-wise models                     lel decoding for dLLMs. In The Fourteenth Interna-
+and batching all change the cost of a pass.                          tional Conference on Learning Representations.
+
+                                                                   Karl Cobbe, Vineet Kosaraju, Mohammad Bavarian,
+                                                                     Mark Chen, Heewoo Jun, Lukasz Kaiser, Matthias
+References                                                           Plappert, Jerry Tworek, Jacob Hilton, Reiichiro
+Marianne Arriola, Subham Sekhar Sahoo, Aaron                         Nakano, Christopher Hesse, and John Schulman.
+ Gokaslan, Zhihan Yang, Zhixuan Qi, Jiaqi Han,                       2021. Training verifiers to solve math word prob-
+ Justin T Chiu, and Volodymyr Kuleshov. 2025. Block                  lems. Preprint, arXiv:2110.14168.
+ diffusion: Interpolating between autoregressive and
+ diffusion language models. In The Thirteenth Inter-               Liancheng Fang, Aiwei Liu, Henry Peng Zou, Yankai
+ national Conference on Learning Representations.                    Chen, Enze Ma, Leyi Pan, Chunyu Miao, Wei-Chieh
+                                                                     Huang, Xue Liu, and Philip S. Yu. 2026. Locally
+Jacob Austin, Augustus Odena, Maxwell Nye, Maarten                   confident, globally stuck: The quality-exploration
+   Bosma, Henryk Michalewski, David Dohan, Ellen                     dilemma in diffusion language models. Preprint,
+   Jiang, Carrie Cai, Michael Terry, Quoc Le, and                    arXiv:2604.00375.
+   Charles Sutton. 2021. Program synthesis with large
+   language models. Preprint, arXiv:2108.07732.                    Zhenghao He, Bohan Liu, Guangzhi Xiong, and
+                                                                     Aidong Zhang. 2026. Reliable parallel decoding
+Jinbin Bai, Yixuan Li, Yuchen Zhu, Yi Xin, Qingyu                    in masked diffusion language models. Preprint,
+   Shi, Aosong Feng, Xiaohong Liu, Molei Tao, Jianru                 arXiv:2609.36452.
+   Xue, Xiangtai Li, and Ming-Hsuan Yang. 2026. Effi-
+   cient test-time scaling via hierarchical search and self-       Daniel Mingyi Israel, Guy Van den Broeck, and Aditya
+   verification for discrete diffusion language models.              Grover. 2025. Accelerating diffusion LLMs via adap-
+   In Forty-third International Conference on Machine                tive parallel decoding. In The Thirty-ninth Annual
+   Learning.                                                         Conference on Neural Information Processing Sys-
+                                                                     tems.
+Heli Ben-Hamu, Itai Gat, Daniel Severo, Niklas S Nolte,
+  and Brian Karrer. 2025. Accelerated sampling from                Wonjun Kang, Kevin Galim, Seunghyuk Oh, Min-
+  masked diffusion models via entropy bounded un-                   jae Lee, Yuchen Zeng, Shuibai Zhang, Coleman
+  masking. In Advances in Neural Information Pro-                   Richard Charles Hooper, Yuezhou Hu, Hyung Il Koo,
+
+
+                                                               9
+  Nam Ik Cho, and Kangwook Lee. 2026. Parallel-                  Theo X. Olausson, Metod Jazbec, Xi Wang, Armando
+  bench: Understanding the trade-offs of parallel de-              Solar-Lezama, Christian A. Naesseth, Stephan
+  coding in diffusion LLMs. In The Fourteenth Inter-               Mandt, and Eric Nalisnick. 2026. A tale of two tem-
+  national Conference on Learning Representations.                 peratures: Simple, efficient, and diverse sampling
+                                                                   from diffusion language models. In Third Confer-
+Siva Rajesh Kasa, Yasong Dai, Sumit Negi, and Hong-                ence on Language Modeling.
+   dong Li. 2026. Fast-dllm++: Fréchet profile de-
+   coding for faster diffusion llm inference. Preprint,          Yong-Hyun Park, Chieh-Hsin Lai, Satoshi Hayakawa,
+   arXiv:2606.02955.                                               Yuhta Takida, and Yuki Mitsufuji. 2025. Jump your
+                                                                   steps: Optimizing sampling schedule of discrete dif-
+BumJun Kim, Dongjae Jeon, Moongyu Jeon, and Albert                 fusion models. In The Thirteenth International Con-
+  No. 2026. DAPD: Dependency-aware parallel decod-                 ference on Learning Representations.
+  ing via attention for diffusion LLMs. In Forty-third
+  International Conference on Machine Learning.                  Liran Ringel, Ameen Ali, and Yaniv Romano.
+                                                                    2026. Dependency-guided parallel decoding in
+Seo Hyun Kim, Sunwoo Hong, Hojung Jung, Youngrok                    discrete diffusion language models. Preprint,
+  Park, and Se-Young Yun. 2025. KLASS: KL-guided                    arXiv:2604.02560.
+  fast inference in masked diffusion models. In The
+  Thirty-ninth Annual Conference on Neural Informa-              Subham Sekhar Sahoo, Marianne Arriola, Yair Schiff,
+  tion Processing Systems.                                         Aaron Gokaslan, Edgar Marroquin, Justin T Chiu,
+                                                                   Alexander Rush, and Volodymyr Kuleshov. 2024.
+Pengxiang Li, Yefan Zhou, Dilxat Muhtar, Lu Yin,                   Simple and effective masked diffusion language mod-
+  Shilin Yan, Li Shen, Yi Liang, Soroush Vosoughi,                 els. In Advances in Neural Information Processing
+  and Shiwei Liu. 2026. Diffusion language model                   Systems, volume 37, pages 130136–130184. Curran
+  knows the answer before it decodes. In The Four-                 Associates, Inc.
+  teenth International Conference on Learning Repre-
+  sentations.                                                    Jucheng Shen, Gaurav Sarkar, Yeonju Ro, Sharath
+                                                                   Nittur Sridhar, Zhangyang Wang, Aditya Akella,
+Hunter Lightman, Vineet Kosaraju, Yuri Burda, Harri-               and Souvik Kundu. 2026. Improving the through-
+  son Edwards, Bowen Baker, Teddy Lee, Jan Leike,                  put of diffusion-based large language models via a
+  John Schulman, Ilya Sutskever, and Karl Cobbe.                   training-free confidence-aware calibration. In Find-
+  2024. Let’s verify step by step. In The Twelfth Inter-           ings of the Association for Computational Linguistics:
+  national Conference on Learning Representations.                 ACL 2026, pages 9826–9837, San Diego, California,
+                                                                   United States. Association for Computational Lin-
+Yi Lu, Deyang Kong, Jianing Wang, Linsen Guo, Xue                  guistics.
+  Wang, Qi Guo, Tao Gui, Xuanjing Huang, Wei
+  Ye, Shikun Zhang, and Wei Wang. 2026. Adap-                    Jiaxin Shi, Kehang Han, Zhe Wang, Arnaud Doucet, and
+   tive test-time compute allocation for block diffusion            Michalis Titsias. 2024. Simplified and generalized
+   language models in complex reasoning. Preprint,                  masked diffusion for discrete data. In The Thirty-
+   arXiv:2602.09555.                                                eighth Annual Conference on Neural Information
+                                                                    Processing Systems.
+Omer Luxembourg, Haim H. Permuter, and Eliya Nach-
+  mani. 2026. Plan for speed: Dilated scheduling for             Luhan Tang, Longxuan Yu, Shaorong Zhang, and
+  masked diffusion language models. In Forty-third                 Greg Ver Steeg. 2026. Is your diffusion sampler actu-
+ International Conference on Machine Learning.                     ally correct? a sampler-centric evaluation of discrete
+                                                                   diffusion language models. In Forty-third Interna-
+Xinyin Ma, Runpeng Yu, Gongfan Fang, and Xinchao                   tional Conference on Machine Learning.
+  Wang. 2025. dkv-cache: The cache for diffusion
+  language models. In Advances in Neural Information             Chengcheng Wang, Tingzhang Luo, Wenhao Li,
+  Processing Systems, volume 38, Main Conference,                  Jianyuan Guo, and Chang Xu. 2026.           Tacg:
+  pages 149009–149033. Curran Associates, Inc.                     Trajectory-aware commit gating for diffusion lan-
+                                                                   guage model decoding. Preprint, arXiv:2607.03236.
+Zanlin Ni, Shenzhi Wang, Yang Yue, Tianyu Yu, Weilin
+  Zhao, Yeguo Hua, Tianyi Chen, Jun Song, Cheng                  Chengyue Wu, Hao Zhang, Shuchen Xue, Zhijian Liu,
+  Yu, Bo Zheng, and Gao Huang. 2026. The flexibility               Shizhe Diao, Ligeng Zhu, Ping Luo, Song Han, and
+  trap: Rethinking the value of arbitrary order in diffu-          Enze Xie. 2026a. Fast-dLLM: Training-free acceler-
+  sion language models. In Forty-third International               ation of diffusion LLM by enabling KV cache and
+  Conference on Machine Learning.                                  parallel decoding. In The Fourteenth International
+                                                                   Conference on Learning Representations.
+Shen Nie, Fengqi Zhu, Zebin You, Xiaolu Zhang,
+  Jingyang Ou, Jun Hu, JUN ZHOU, Yankai Lin, Ji-                 Xiaoyou Wu, Cheng-Jhih Shih, Binfei Ji, Yong Liu, and
+  Rong Wen, and Chongxuan Li. 2025. Large language                 Yingyan Celine Lin. 2026b. Blockbatch: Multi-scale
+  diffusion models. In The Thirty-ninth Annual Con-                consensus decoding for efficient diffusion language
+  ference on Neural Information Processing Systems.                model inference. Preprint, arXiv:2605.29233.
+
+
+                                                            10
+An Yang, Anfeng Li, Baosong Yang, Beichen Zhang,                   Another line studies the order and the schedule
+  Binyuan Hui, Bo Zheng, Bowen Yu, Chang Gao,                   of decoding. Some work sets how many positions
+  Chengen Huang, Chenxu Lv, et al. 2025. Qwen3
+                                                                each step decodes from the error of parallel decod-
+  technical report. arXiv preprint arXiv:2505.09388.
+                                                                ing (Park et al., 2025; Chen et al., 2025). Others ask
+Jiacheng Ye, Zhihui Xie, Lin Zheng, Jiahui Gao, Zirui           how much an arbitrary decoding order helps (Ni
+   Wu, Xin Jiang, Zhenguo Li, and Lingpeng Kong.                et al., 2026) and how these models behave across
+   2025. Dream 7b: Diffusion large language models.
+   Preprint, arXiv:2508.15487.
+                                                                tasks and decoding settings (Bertolani et al., 2026).
+
+Runpeng Yu, Xinyin Ma, and Xinchao Wang. 2026.                  B     Method Details
+  Dimple: Discrete diffusion multimodal large lan-
+  guage model with parallel decoding. Preprint,                 B.1    Algorithm
+  arXiv:2505.16990.                                             Algorithm 1 gives one step of PACT in the notation
+Shaorong Zhang, Longxuan Yu, Rob Brekelmans,
+                                                                of Section 3.2. Besides the forward pass of the
+  Luhan Tang, Salman Asif, and Greg Ver Steeg. 2026.            model, a step draws the tokens, sorts the masked
+  Generation order and parallel decoding in masked dif-         positions, adds up scores and scans the order. It
+  fusion models: An information-theoretic perspective.          adds no forward passes, and Appendix D.3 shows
+  Preprint, arXiv:2602.00286.
+                                                                that its decoding time follows its forward passes.
+Yangyang Zhong, Yanmei Gu, Zhengqing Zang, Xi-                  The scan keeps the full gap g whenever k ∗ posi-
+  aomeng Li, Yuqi Ding, Xibei Jia, Yuting Shen, Zhen-           tions lie that far apart, and lowers it one step at a
+  zhong Lan, Liwang Zhu, Weiping Liu, Junlin Zhou,              time otherwise. Lowering the gap keeps the cer-
+  Haisheng Liu, Zhong Xin Yu, Pengxin Luo, Donglian
+  Qi, Yunfeng Yan, and Junbo Zhao. 2026. Parallelism
+                                                                tificate, since the scan still keeps a subsequence of
+  and generation order in masked diffusion language             π (Proposition 3). Sorting takes O(|M | log |M |)
+  models: Limits today, potential tomorrow. In Find-            operations and each scan O(|M |k ∗ ), far fewer than
+  ings of the Association for Computational Linguistics:        a forward pass.
+  ACL 2026, pages 7178–7218, San Diego, California,
+  United States. Association for Computational Lin-             B.2    Proofs
+  guistics.
+                                                                Every statement concerns a single step at a fixed
+Jeffrey Zhou, Tianjian Lu, Swaroop Mishra, Siddhartha           state, except Proposition 1, which concerns a whole
+   Brahma, Sujoy Basu, Yi Luan, Denny Zhou, and                 decode. We write pi for the distribution of position
+   Le Hou. 2023. Instruction-following evaluation for
+   large language models. Preprint, arXiv:2311.07911.           i at the state where it is committed.
+
+Fengqi Zhu, Zebin You, Yipeng Xing, Zenan Huang,                Proof of Proposition 1. Reveal the answer one
+  Lin Liu, Yihong Zhuang, Guoshan Lu, Kangyu Wang,              token at a time in commit order.Q By the chain
+  Xudong Wang, Lanning Wei, et al. 2025. Llada-                 rule, the model assigns it P (x) = K     k=1 PSk (xSk ),
+  moe: A sparse moe diffusion language model. arXiv             where PSk conditions on every token committed be-
+  preprint arXiv:2509.24389.
+                                                                fore step k. By the definition of D, log PSk (xSk ) =
+                                                                R(Sk ) + D(Sk ), and summing over k gives (3).
+A    Related Work in Detail
+                                                                   Now fix the sets and the order within each set
+Several lines of work make masked diffusion lan-                in advance, and take T = 1. The product P (x)
+guage models faster without changing the commit                 then multiplies the model’s conditionals along one
+rule. Caching reuses computation across steps (Ma               fixed order, so it sums to one over answers. Ev-
+et al., 2025). Block-wise decoding generates the                ery position is drawn from its own marginal, so
+answer block by block, and later work adapts the                parallel decoding
+                                                                                Q draws
+                                                                                      Q      the answer with proba-
+block size or the budget of steps (Arriola et al.,              bility
+                                                                P      Q(x)  =      k   i∈Sk pi (xi ), and log Q(x) =
+2025; Shen et al., 2026; Wu et al., 2026b; Lu et al.,              k R(Sk ). Subtracting this from (3) and taking
+2026). Distillation trains a model to write more                the expectation under Q,
+tokens per step (Chen et al., 2026), and early exit                   hP           i                               
+stops decoding once the answer is settled (Li et al.,             EQ      k D(S k )   = EQ log P (x) − log Q(x)
+2026). These methods change the cost of a step                                       = −KL(Q ∥ P ) ≤ 0.
+or the number of steps, and each can be combined
+with a commit rule. Sampled answers also matter                 The sets and the order have to be fixed in advance.
+for test-time scaling, which searches over many of              An adaptive rule chooses its sets from the drawn
+them (Bai et al., 2026).                                        tokens. An order that depends on the drawn tokens
+
+                                                           11
+Algorithm 1 One step of PACT                                    on the most likely token when it is unique, and
+Require: masked positions M , distributions pi ,                m(β) → log p(x̂). At β = 1 the draw follows p
+    temperature T , threshold τ , minimum gap g                 itself, so m(1) = −H(p) and log p(x̂) − m(1) =
+ 1: for each i ∈ M do                                           log maxv p(v) + H(p) = H(p) − H∞ (p), with
+                                    1/T                         H∞ (p) = − log maxv p(v) the min-entropy. A set
+ 2:      draw xi from qi ∝ pi            and set si =
+    log pi (xi )                                                chosen from the distributions alone does not de-
+ 3: end for                                                     pend on the draws at this state, so ET [R(S)] =
+                                                                P
+ 4: π ← the positions of M sorted by si , highest                  i∈S mi (1/T ), and each statement follows by
+    first                                                       summing over S.
+ 5: k ∗ ← the largest m with
+                                   P
+                                      j≤m sπj ≥ log τ ,
+    or 1 if no m passes                                         Proof of Proposition 3. When the maximum in
+ 6: π g ← empty list, h ← g                                     (2) is over a non-empty
+                                                                                P         set, the committed set sat-
+ 7: while π g holds fewer than k ∗ positions do                 isfies R(S) = j≤k∗ sπj ≥ log τ by construction.
+ 8:      for j = 1, . . . , |M | do                             The scores are computed on the drawn tokens, so
+ 9:           if π g holds k ∗ positions then                   the bound holds whatever distribution the tokens
+10:                break                                        were drawn from, at any temperature and under top-
+11:           end if                                            k or top-p truncation. A filter that only removes
+12:           if πj ∈/ π g and πj lies at least h away          positions yields a subsequence of π, and the cut
+    from every position in π g then                             recomputed along it satisfies the same bound by
+13:                add πj to π g                                the same argument.
+14:           end if                                               For the largest set, let S ′ have m positions and
+15:      end for                                                R(S ′ ) ≥ log τ . The m largest scores add up to at
+16:      h←h−1                                                  least the scores of S ′ ,
+17: end while                                                        X             X
+18: list π g in the order of π                                             sπj ≥           si = R(S ′ ) ≥ log τ,
+19: k ← the largest m ≤ k ∗ with
+                                         P
+                                                                                   i∈S ′
+                                            j≤m sπj ≥
+                                                   g                 j≤m
+
+    log τ , or 1 if no m passes
+                                      g
+20: commit xi at the positions π1 , . . . , πk
+                                              g                 so the prefix of π of length m passes. Every score
+                                                                is at most zero, so prefix sums do not increase with
+                                                                length, and the longest passing prefix has length
+can also keep P (x) from summing to one, unless                 k ∗ ≥ m.
+the conditionals come from one joint distribution.                 For the endpoint, committing two posi-
+                                                                tions requires sπ1 + sπ2 ≥ log τ , that is
+Proof of Proposition 2. Each term of the dif-                   pπ1 (xπ1 ) pπ2 (xπ2 ) ≥ τ . The product is below one
+ference satisfies log pi (x̂i ) − log pi (xi ) ≥ 0, with        unless both drawn tokens have probability one, so
+equality exactly when xi is a most likely token.                for τ close enough to one only π1 is committed.
+Summing over S gives the inequality and its equal-              With g = 1 any two distinct positions lie at least g
+ity case.                                                       apart, so the scan takes the positions of π in order,
+   For the dependence on T , fix one position                   π g is the prefix of π of length k ∗ , and the recom-
+and drop its index. With β = 1/T , the to-                      puted cut returns the set of (2).
+ken is drawn
+          P from      qβ (v) = p(v)β /Z(β), where
+Z(β) = v p(v)β . The expected score m(β) =                      Proof of Proposition 4. List the positions of S in
+Eqβ [log p(x)] is the derivative of log Z, and as in            sequence order as s1 < · · · < sm , so that consecu-
+any exponential family its own derivative is a vari-            tive ones lie at least g apart. Because the condition-
+ance,                                                           als come from one joint P , the probability PS does
+          d                                                     not depend on the order of revealing. Because P is
+m(β) =       log Z(β),                                          Markov along the sequence, so is the subsequence
+         dβ
+                                                                Xs1 , . . . , Xsm .
+          d2
+m′ (β) =
+                                       
+            2
+              log Z(β) = Varqβ log p(x) ≥ 0.                       For the first bound, the expected depen-
+         dβ
+                                                                dence term under PS is the total correlation of
+Hence m is non-decreasing in β and non-increasing               XS , the expectation under P of log P (XS ) −
+                                                                P
+in T . As β → ∞ the weights qβ concentrate                         j log psj (Xsj ). The chain rule and the Markov
+
+
+                                                           12
+property give                                              and MBPP (Austin et al., 2021) contributes its 500
+             P                                          test problems. For GSM8K (Cobbe et al., 2021)
+  EPS D(S) = j≥2 I Xsj ; Xs1 , . . . , Xsj−1               we shuffle the test split once under a fixed seed and
+               P                 
+              = j≥2 I Xsj ; Xsj−1 ≥ 0.                     keep the first 500 problems. IFEval (Zhou et al.,
+                                                           2023) contributes the first 500 of its 541 prompts.
+    For the second bound, the Markov property gives        Keeping 500 problems of each bounds the cost of
+                                                           our sweeps, which all run on the same problems.
+      log P (xS ) = log ps1 (xs1 )
+                      P                                       The prompt holds the question. For HumanEval
+                    + j≥2 log P xsj | xsj−1 .              and MBPP, a fixed instruction asks the model to
+                                                           complete the given function. A MATH500 question
+Write Qj = psj−1 ⊗ psj for the product of the
+                                                           ends with an instruction to put the final answer in a
+marginals of a consecutive pair and Pj for their
+                                                           box. Our code gives the exact prompts. We place
+joint. When every position is drawn from its own
+                                                           the prompt in a single user turn and apply the chat
+marginal,
+                                                           template of the model, with no system message and
+                                                           no examples. Each answer has 256 positions.
+               P                           
+ −E⊗i pi D(S) = j≥2 EQj log Qj − log Pj
+                   P                                          A code answer is scored by running the first code
+                = j≥2 L Xsj−1 ; Xsj ≥ 0.
+                                                           block it contains against the tests of the benchmark.
+  It remains to bound one pair. Let a and a + d be         A math answer is correct when its final answer is
+two positions with d ≥ g. Since Xa → Xa+g →                equivalent to the reference. IFEval uses its official
+Xa+d is a Markov chain, the data processing in-            strict check, and an answer counts as correct when
+equality gives                                             it follows every instruction in its prompt.
+
+       I(Xa ; Xa+d ) ≤ I(Xa ; Xa+g ) ≤ JI (g).             C.3   Baselines
+
+For the lautum information, pass the second co-            We implement the five published rules in the same
+ordinate of both PXa PXa+g and PXa Xa+g through            decoder as PACT, following the equations and algo-
+the channel P (Xa+d | Xa+g ). The first becomes            rithms of their papers. Every rule writes the tokens
+PXa PXa+d , and by the Markov property the second          drawn at the sampling temperature, so the rules
+becomes PXa Xa+d . A divergence does not increase          differ only in which positions they commit. Fast-
+under a common channel, so                                 dLLM scores a position by the probability of its
+                                                           most likely token, as in Algorithm 1 of its paper.
+      L(Xa ; Xa+d ) ≤ L(Xa ; Xa+g ) ≤ JL (g).                 Table 3 lists the parameter of each rule, its value
+                                                           in Table 1 and its range in Figure 3. Table 1 runs
+Each of the m − 1 terms is therefore at most JI (g)        each rule at one value on every model and bench-
+or JL (g). The same inequalities with d = g + 1            mark. Each point of Figure 3 is a setting that was
+show that JI and JL are non-increasing in g.               run on all four code and math benchmarks of a
+                                                           model. Not every rule is swept on IFEval, so Fig-
+C     Experimental Details                                 ure 3 leaves it out. KLASS keeps its default thresh-
+C.1    Models                                              olds on LLaDA-8B and LLaDA-MoE.
+Table 2 lists the checkpoints of LLaDA-8B,
+                                                           C.4   Cost and Timing
+LLaDA-MoE (Zhu et al., 2025), LLaDA2.1-mini
+(Bie et al., 2026), Dream-7B (Ye et al., 2025) and         Every method fills the 256 positions of an answer
+Qwen3-8B (Yang et al., 2025), with their licenses.         in the same way, so forward passes count the same
+Each model decodes with its own tokenizer and              work across methods. On every model and bench-
+chat template. LLaDA2.1-mini also decodes the              mark, PACT writes answers about as long as those
+answer as one block and without token editing, so          of one token per step, or longer. The cost of a rule
+committed tokens stay fixed for every model.               includes every forward pass it makes. The eight
+                                                           answers of a problem are decoded together, so the
+C.2    Benchmarks                                          cost of each is the number of forward passes until
+Table 2 also gives the problems we use from each           all eight are filled. No diffusion decoder in our
+benchmark. HumanEval (Chen et al., 2021) and               comparison uses a key-value cache, which keeps
+MATH500 (Lightman et al., 2024) are used in full,          the comparison to the commit rule itself.
+
+                                                      13
+ Checkpoint                     Parameters    License          Benchmark    Problems used                License
+ LLaDA-8B-Instruct              8B            MIT              HumanEval    all 164                      MIT
+ LLaDA-MoE-7B-A1B-Instruct      7B            Apache-2.0       MBPP         all 500 test problems        CC BY 4.0
+ LLaDA2.1-mini                  16B           Apache-2.0       GSM8K        500 of 1,319 test problems   MIT
+ Dream-v0-Instruct-7B           7B            Apache-2.0       MATH500      all 500                      MIT
+ Qwen3-8B                       8B            Apache-2.0       IFEval       first 500 of 541             Apache-2.0
+
+Table 2: Models and benchmarks. Checkpoints are the releases on Hugging Face. Every method decodes the same
+problems of each benchmark.
+
+
+   Rule            Parameter    Table 1   Figure 3           C.6   Measurements
+   Fast-dLLM       threshold    0.9       0.1 to 0.95        For each committed set S we record the reported
+   Fast-dLLM++     δ            0         0 to 1
+   EB-Sampler      γ            0.5       0.5 to 24          reliability R̂(S) and the actual reliability R(S) of
+   KLASS           confidence   0.9       0.3 to 0.9         (1). Figure 2a summarizes a setting by the 5th
+   TACG            threshold    0.9       0.5 to 0.95        percentile of each over the steps of its answers,
+   Fixed k         k            4         4 to 16
+   PACT            τ            0.5       0.02 to 0.7        which reflects the weakest steps of a decode.
+                                                                Figure 2b predicts the pass@1 of each rule fam-
+Table 3: Settings of each rule. KLASS keeps its KL           ily from one axis. We hold out one family, fit a
+threshold at 0.001. PACT uses g = 8, without spacing         monotone curve of pass@1 against the axis on the
+on LLaDA2.1-mini, and Figure 3 also sweeps it without        settings of the other families, and read the held-
+spacing.
+                                                             out settings off this curve. The error is the mean
+                                                             absolute difference between the observed and the
+                                                             predicted pass@1, and settings outside the range
+   Times are seconds on NVIDIA H200 GPUs, the
+                                                             of the curve are not predicted. The trend line in
+hardware of every experiment in this paper. In Fig-
+                                                             Figure 2a is the same fit on every setting.
+ure 4 and Table 5, each diffusion model and Qwen3-
+                                                                Figure 2c tests this relation with stand-in rules,
+8B are timed on the same GPU, and Qwen3-8B
+                                                             built to hold one other quantity fixed. Each of them
+decodes with a key-value cache through Hugging
+                                                             matches a reference rule in the number of positions
+Face Transformers. The times in Figure 8 are
+                                                             per step, in forward passes or in the average score
+recorded by the runs of our sweeps.
+                                                             per token, and commits other positions. We pair
+   Figure 4 times 50 HumanEval problems, with                each with a reference setting within 15% of its for-
+the eight answers of each problem decoded together           ward passes. Its predicted drop in pass@1 is read
+as one block of 256 tokens. Fast-dLLM and fixed              from the curve of Figure 2a at its actual reliability.
+k run at their settings in Table 1, and EB-Sampler              Figure 2d and e compare four orders that share
+at γ = 16 on LLaDA-8B and γ = 24 on the other                one set-level cut on the reported reliability. The
+two models. On the full HumanEval set, PACT                  top-choice order ranks positions by the probability
+keeps 80% to 98% of the pass@1 of one token per              of their most likely token, the margin order by the
+step at τ = 0.3.                                             gap between their two most likely tokens, and the
+                                                             random order at random. Our order ranks them
+C.5   Statistics                                             by the written-word score. Figure 2d counts the
+                                                             steps whose committed set has R̂(S) ≥ log τ and
+Intervals and tests come from a paired bootstrap             R(S) < log τ .
+over problems. Each resample draws problems                     Figure 3a and b average pass@1 and forward
+with replacement and keeps the two methods paired            passes over HumanEval, MBPP, GSM8K and
+on each problem. We draw 10,000 resamples un-                MATH500, and c averages the two code bench-
+der a fixed seed and take the 2.5th and 97.5th per-          marks. In panel a, PACT is faster than every pub-
+centiles as the 95% interval.                                lished rule on every model whenever the matched
+   Our runs use seed 113. Rerunning a setting with           pass@1 lies between 50% and 90% of the best
+seed 217 or 331 changes pass@1 by 1.0 point at the           pass@1 of PACT. Panel c compares PACT and
+median and pass@8 by 2.4 points. These medians               fixed k at the same forward passes within the band
+are over 24 reruns of Fast-dLLM and PACT on the              of 11 to 26 forward passes per answer, and a
+code benchmarks of LLaDA-8B and LLaDA-MoE.                   light bar lies outside this band. LLaDA2.1-mini is
+
+                                                        14
+slower than the band at every setting, so c leaves it                                                                              τ (darker = faster)
+out. A dark bar is significantly above one under a                                                                   0.05     0.1        0.2     0.3       0.5    0.7
+
+paired bootstrap over problems.                                                                                     LLaDA-8B                             LLaDA-MoE
+                                                                                                             88% of problems cost more             84% of problems cost more
+   Figure 6a measures the dependence term D(S)
+                                                                                                           150                                  120
+of each committed set. We reveal the written to-
+
+
+
+
+                                                             forward passes per answer, top-choice order
+kens of S one at a time in the order of π, with one                                                        100                                   80
+forward pass per token. The revealed probabili-
+                                                                                                            50                                   40
+ties give log PS (xS ), and D(S) is this value minus
+R(S). These forward passes serve only the mea-                                                               0                                    0
+surement and count toward no cost. Figure 6a uses                                                                0   50      100     150               0    40    80    120
+40 HumanEval problems at τ = 0.05, with 95%                                                                      LLaDA2.1-mini                             Dream-7B
+                                                                                                             93% of problems cost more             75% of problems cost more
+intervals over problems. It plots |D(S)| divided by
+the size of S, over committed sets of at least two                                                         200                                  150
+positions. Figure 6c decodes the code benchmarks                                                                                                100
+at τ = 0.1, and its three rules run without spacing.                                                       100
+                                                                                                                                                 50
+   Figure 1 counts the answers in which a word of
+two or more letters appears twice in a row. Each                                                             0                                    0
+                                                                                                                 0     100     200                     0   50    100 150
+setting of a published decoder is paired with the
+                                                                                                                      forward passes per answer, our order
+setting of PACT closest in forward passes on the
+same model and benchmark, when the two lie                   Figure 7: Forward passes per problem under two
+within 15%. The counts cover HumanEval, MBPP,                orders. Each point is a HumanEval problem at one τ ,
+GSM8K and MATH500 on the four models. One                    under the top-choice order and under our order with
+token per step writes such a doubled word in about           the same set-level cut. Each panel gives the share of
+1% of its answers.                                           problems in the shaded triangle, where the top-choice
+                                                             order costs more.
+D     Further Results
+D.1    Orders per Problem                                    on the commit rule. The points of PACT follow the
+Figure 7 compares the forward passes of each prob-           line fitted without them, and the time PACT saves
+lem under the top-choice order and under our order.          follows the forward passes it saves.
+Points above the diagonal are problems on which                 Figure 9 matches PACT to the pass@1 of one
+the top-choice order costs more. On every model              token per step on each benchmark of LLaDA-8B,
+most problems lie above it. This is the per-problem          LLaDA-MoE and LLaDA2.1-mini. PACT is faster
+view of the cost in Figure 2e.                               on almost every benchmark, by up to about eight
+                                                             times on LLaDA-8B.
+D.2    32-Token Blocks
+                                                             D.4                                             Autoregressive Model
+Our experiments decode each answer as a single
+block of 256 positions, so the commit rule alone             Table 5 times decoding with one answer per prob-
+decides which positions are filled first. Fast-dLLM          lem. The diffusion models decode greedily in 32-
+decodes in blocks of 32 tokens. Table 4 repeats the          token blocks, as Fast-dLLM does, and every de-
+comparison with these blocks at temperature 0.6,             coder writes at most 256 tokens. PACT is faster
+on the code and math benchmarks of LLaDA-8B                  than Qwen3-8B at both thresholds.
+and Dream-7B. PACT uses g = 4, since a block
+                                                             D.5                                             Temperature on GSM8K
+holds only 32 positions.
+  At the speed of Fast-dLLM, PACT reaches com-               Figure 10 repeats Figure 6c on GSM8K. As the
+parable accuracy on every benchmark.                         temperature rises, the top-choice order loses ac-
+                                                             curacy and spends more forward passes. PACT
+D.3    Decoding Time                                         changes far less on both counts.
+Figure 8 plots the seconds per answer of the settings
+in our sweeps against their forward passes. On each          D.6                                             Notes on Section 4
+model the points lie close to one line through the           Over the eight answers of a problem, PACT gives
+origin, so the time of a forward pass hardly depends         about as many distinct final answers as one token
+
+                                                        15
+                                                                       LLaDA-8B                                                            Dream-7B
+                                                   HumanEval        MBPP        GSM8K            MATH500              HumanEval          MBPP         GSM8K           MATH500
+Speed of Fast-dLLM                                      2.2×          1.7×            2.6×                1.7×                1.7×       1.7×             2.6×              1.6×
+Acc. of Fast-dLLM                                        36.7          37.2            80.3                38.0                50.0       47.5             83.7              44.7
+Acc. of PACT                                             39.3          38.1            80.9                37.5                51.5       47.4             85.3              44.6
+
+Table 4: Fast-dLLM and PACT with 32-token blocks. Speed is tokens written per forward pass, and Acc. is
+pass@1 (%) at the speed of Fast-dLLM. PACT is swept over τ with g = 4 and read at that speed by interpolation.
+
+                                                                    PACT            other decoders            line fitted without PACT
+
+                                       LLaDA-8B                           LLaDA-MoE                                LLaDA2.1-mini                           Dream-7B
+                                18.3 ms per pass                    24.0 ms per pass                          39.7 ms per pass                     16.9 ms per pass
+                        4
+                                                                                                                                           4
+
+
+
+
+   seconds per answer
+                                                            4                                         8
+
+
+                        2                                                                                                                  2
+                                                            2                                         4
+
+
+
+
+                        0                                   0                                         0                                    0
+                            0            100         200        0             100          200            0          100         200           0          100         200
+                                                                                    forward passes per answer
+
+Figure 8: Decoding time against forward passes. Each point is one setting on the code benchmarks. The dashed
+line is fitted through the origin on the settings of the other decoders, and its slope is printed as the time of one
+forward pass.
+
+
+ Decoder                                               HumanEval                GSM8K                    The saving of spacing holds on every task group
+ Qwen3-8B                                                       4.66                   3.99           of Figure 5c, including code answers of 512 tokens,
+  LLaDA-8B                                                                                            twice the usual length. On IFEval, spacing also
+    One token per step                                5.50 (0.85×)        4.54 (0.88×)
+    Fast-dLLM                                          1.83 (2.6×)         1.34 (3.0×)
+                                                                                                      raises pass@1 at every threshold we ran.
+    PACT, τ = 0.3                                      1.02 (4.6×)         0.72 (5.5×)                   The three rules of Figure 6c write the same to-
+    PACT, τ = 0.05                                     0.65 (7.2×)         0.49 (8.1×)                kens under greedy decoding. They diverge once
+  Dream-7B
+    One token per step                                5.24 (0.89×)        4.57 (0.87×)                the drawn token can differ from the most likely one,
+    Fast-dLLM                                          2.15 (2.2×)         1.36 (2.9×)                which is where ordering by the top choice starts to
+    PACT, τ = 0.3                                      1.31 (3.6×)         0.78 (5.1×)                lose accuracy.
+    PACT, τ = 0.05                                     0.64 (7.3×)         0.51 (7.8×)
+
+Table 5: Time per problem against an autoregressive
+model. Seconds per problem with one answer per prob-
+lem, and in parentheses the speed-up over Qwen3-8B.
+All decoders write at most 256 tokens on the same GPU,
+on 50 problems of each benchmark. The diffusion mod-
+els decode greedily in 32-token blocks, and Qwen3-8B
+decodes with a key-value cache. Fastest within a model
+in bold, second fastest underlined.
+
+
+per step on GSM8K and MATH500, and a similar
+share of distinct 4-grams on every benchmark.
+  Without the written-word score, committed sets
+that report more than they write grow more com-
+mon as τ falls (Figure 5b). Faster steps commit
+more positions, and less certain ones.
+
+                                                                                                 16
+                                           LLaDA-8B           LLaDA2.1-mini       lower bound
+                                           LLaDA-MoE          not reached
+
+
+
+
+best pass@1 gap
+                     +0.03
+
+
+                                      0
+
+
+                     −0.03
+
+
+
+                                     9×    at the pass@1 of one token per step
+
+
+
+
+                  speed-up in time
+                                     7×
+
+                                     5×
+
+                                     3×
+
+                                     1×
+                                           val           PP        8K        00             val
+                                        anE          MB         GSM      TH5            IFE
+                                     Hum                              MA
+
+
+Figure 9: Speed-up in time at the accuracy of one
+token per step. Top, the best pass@1 of PACT minus
+that of one token per step. Bottom, the speed-up at
+the fastest setting of PACT that reaches the pass@1 of
+one token per step. A light bar is a lower bound, since
+the fastest setting already reaches it. A dashed outline
+marks a benchmark where no setting reaches it.
+
+                                          Ours            our order only         top-choice order
+                                          LLaDA-8B        LLaDA-MoE              Dream-7B
+
+
+                                     100
+
+    accuracy kept
+
+
+
+(% of greedy pass@1)
+                                      50
+                                             greedy (T = 0)
+                                             all three rules identical
+                                             top-choice order
+                                             11% to 44% left at T = 1.0
+                                       0
+
+                                     ×8
+
+
+
+      forward passes
+                                     ×6
+
+
+
+        (× greedy)
+                                     ×4
+
+
+                                     ×2
+                                     ×1
+                                             0                0.3          0.6                      1.0
+                                                              sampling temperature
+
+Figure 10: Sampling temperature on GSM8K.
+Pass@1 as a share of greedy pass@1 (top) and forward
+passes as a multiple of greedy (bottom), for the three
+rules of Figure 6c on three models.
+
+
+                                                                                                          17
+

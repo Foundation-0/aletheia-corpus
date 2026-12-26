@@ -1,0 +1,9 @@
+Finish verifying and shipping the already-built PR in `/tmp/math0_gowers_u3_fl` (branch `feat/gowers-u3-fl-parity`, folder `projects/gowers-u3-fl-parity/`) to `Foundation-0/math0`:
+
+1. Run under `flock /tmp/lean_build.lock`:
+   - `cd /tmp/math0_gowers_u3_fl/projects/gowers-u3-fl-parity/lean && lake build && lake env "$HOME/.local/bin/leanchecker" --fresh GowersU3FLParity` (NO `-j 1` flag!).
+   - Run `lake env lean VerifyAxioms.lean` and verify ALL top-level theorems print `does not depend on any axioms` (`[]` axioms, `0` `sorry`, `0` `native_decide`). Fix any missing theorem in `VerifyAxioms.lean` if needed so 100% of top-level `theorem` declarations in `GowersU3FLParity.lean` are checked!
+2. Run `verify_gowers_u3_fl_parity.py` under `python3 -I -B`, `python3 -I -O -B`, and `python3 -I -B -W error`; confirm bit-identical SHA-256 of `GOWERS_U3_FL_PARITY_CERT.json` and `all_checks_passed: true`.
+3. Run `"$HOME/.local/bin/aletheia" audit-check --safety-scan /tmp/math0_gowers_u3_fl/projects/gowers-u3-fl-parity/` and confirm `status=PASS`, `leak_count: 0`, `bare_assert_count: 0`, `unseeded_rng_warning_count: 0`, `pycache_count: 0`, `0` internal IDs (`WEAVE-4M`/`EXP-`/`SOP-`/`LPI-`/`Track`/`P6xx`), `0` AI/model names, `0` `/home/` paths. Fix any violation cleanly before committing.
+4. Commit add-only `projects/gowers-u3-fl-parity/`, push (`git push -q -u origin feat/gowers-u3-fl-parity`), and open PR on `Foundation-0/math0` via `gh pr create` (clean prose in Ahraz Arifuddin's voice, zero internal IDs/model names).
+5. Write compact receipt (`<=16` lines) to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/weave4m_gowers_u3_fl_pr_receipt.txt` with PR URL, branch, commit SHA, exact theorem count & `#print axioms []` count, `leanchecker --fresh` RC, 3x `-I` SHA-256, and `audit-check` status.

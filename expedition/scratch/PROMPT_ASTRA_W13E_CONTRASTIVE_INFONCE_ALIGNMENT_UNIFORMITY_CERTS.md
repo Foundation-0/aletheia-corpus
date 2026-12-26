@@ -1,0 +1,24 @@
+# Exact Certificate & AVX-512F Verification Engine: `Moissanite-Labs/contrastive-infonce-alignment-uniformity-certs`
+
+Build, verify, and publish a brand-new, self-contained **public Apache-2.0** repository:
+- GitHub repo: **`Moissanite-Labs/contrastive-infonce-alignment-uniformity-certs`** (create publicly under `Moissanite-Labs` with `gh repo create Moissanite-Labs/contrastive-infonce-alignment-uniformity-certs --public --description "Exact rational certificates and AVX-512F verification kernels for contrastive InfoNCE, hyperspherical alignment-uniformity on S^(d-1), simplex ETF collapse, and temperature scaling"`).
+- Local workspace: `[REDACTED_SECRET:unix_home_path]/Projects/contrastive-infonce-alignment-uniformity-certs`
+
+## Core ML Geometry & Representation Certificate Domains (Exact `int`/`fractions.Fraction` Oracle — ZERO Floats in Proofs!)
+1. **Exact Hyperspherical $S^{d-1}$ Simplex Equiangular Tight Frame (ETF) & Welch Bound Certificates:**
+   - Exact rational unit-sphere embeddings on $S^{d-1}$ (constructed via exact rational Pythagorean / regular-simplex / Hadamard vertices where $\|u_i\|_2^2 = 1$ EXACTLY in $\mathbb{Q}$!), proving the exact **Simplex ETF Uniformity Optimum**: for $K \le d + 1$ unit vectors, $\sum_{i \ne j} \langle u_i, u_j \rangle \ge -K$ with exact equality iff $\sum_i u_i = 0$ and pairwise inner products attain the exact equiangular minimum $\langle u_i, u_j \rangle = -\frac{1}{K - 1}$!
+   - Exact **Welch / Rankin Frame-Potential Lower Bound**: $\sum_{i,j} \langle u_i, u_j \rangle^2 \ge \frac{K^2}{d}$ for $K \ge d$, proving strict optimality of tight frames & exact **Dimensional Collapse Obstruction** (when representations collapse onto a rank-$r < d$ subspace, frame potential jumps strictly above $K^2/d$ to at least $K^2/r$!).
+2. **Exact Contrastive InfoNCE Surrogate Bounds, Temperature-Scaling Regimes & False-Negative Repulsion Obstruction:**
+   - Exact rationalized InfoNCE / log-sum-exp convexity & pairwise margin identities (using exact cleared-denominator rational exponentials / Padé / dyadic Boltzmann weights $w_{ij} = \exp_{\mathbb{Q}}(s_{ij}/\tau)$!), proving exact temperature-hardness monotonicity (smaller $\tau$ concentrates gradient weight strictly onto the hardest negative!).
+   - Exact **False-Negative Repulsion & Dimensional-Collapse Obstructions**: (a) prove exact gradient reversal when a semantically positive sample appears in the negative batch (InfoNCE pushes identical embeddings apart with exact positive repulsion force proportional to $w_{\mathrm{fn}} / \sum w$!), and (b) prove exact **Uniformity-Without-Alignment / Alignment-Without-Uniformity Degeneracy** (mapping all inputs to a single constant point achieves `alignment loss = 0` while maximizing pairwise inner product to `+1`, destroying uniformity!).
+   - Exact **Batch-Size Lower Bound on Mutual Information**: InfoNCE with $N$ candidates is strictly capped by $\ln N$ (`I(X;Y) <= ln N`), proving small-batch saturation obstruction!
+3. **Exact `binary32` Small-Temperature Log-Sum-Exp Overflow Witness & Strict C11 + ASan/UBSan + Scalar / AVX2 / AVX-512F Engine:**
+   - Demonstrate exact `binary32` overflow/NaN at small $\tau \le 1/100$ without max-shift stabilization vs exact max-shifted stabilization & exact rational margin ordering.
+   - Implement exact scaled-integer Gram matrix $U U^\top$, Welch frame-potential $\sum_{i,j} G_{ij}^2$, alignment/uniformity separation, and hard-negative margin verification kernels in strict C11 with Scalar (`-fno-tree-vectorize`), AVX2, and AVX-512F paths.
+   - Prove **0 differing bits** across Scalar, AVX2, and AVX-512F over thousands of hyperspherical batches, kill `100%` of injected Python and native mutations, and benchmark 7-trial CPU-time medians (`OMP_NUM_THREADS=1`).
+
+## Mandatory Build, Audit & Publishing Hygiene
+- `Makefile` with `make check` running: exact Python certificate generator + verifier in all 3 strict modes (`python3 -I -B`, `python3 -I -O -B`, `python3 -I -B -W error`), `SHA256SUMS` byte-exact regeneration check, strict C11 + ASan + UBSan build & bit-exact SIMD + mutation suite, and 7-trial benchmark.
+- Clean `README.md` (natural British technical prose, **0 internal IDs**, **0 host paths**, **0 model/vendor/CLI names**, `WEIGHTS=0`, Apache-2.0 `LICENSE`).
+- Push clean `main` to `Moissanite-Labs/contrastive-infonce-alignment-uniformity-certs`, verify in a fresh anonymous `/tmp` clone (`make check` with `OMP_NUM_THREADS=1`), remove `/tmp` clone, and pass `aletheia audit-check` cleanly (`0` bare assertions, `0` warnings, `0` `__pycache__`, `0` leaks).
+- Write a `<=20`-line receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_ASTRA_W13E_CONTRASTIVE_INFONCE_ALIGNMENT_UNIFORMITY_CERTS_DEC11.md` with repo URL, remote SHA, exact theorem/counterexample counts, mutation kill counts, SIMD speedups, and `audit-check` verdict.

@@ -1,0 +1,18 @@
+# aska-physical/kinematics-screw-certs
+- Local repository `[REDACTED_SECRET:unix_home_path]/Projects/astra-w5u-kinematics-screw-certs` on clean `main`, no remotes. MIT, 2026.
+- Commit `0f0e92c62ec14aca10fef1b3f22aebe885dd49fc`
+- SHA256SUMS SHA-256 `5890a94d54ac1a26bce41d0b05e8bbbe3425ca407fb7bceb1379b7e46d6602d3`, 35/35 files verified against HEAD.
+- 79 records, 2,579 numeric fields. Group 6, screw 21, line 4, Ball 7, Lie 4, planar 7, Bennett 16, broken 1, arm 9, platform 4.
+- Six runs passed 474/474 record checks. Each also passed 512 associativity and 216 Jacobi basis triples.
+- Four isolated Python modes (optimization and warnings-as-errors on/off, bytecode disabled) and C11 -O3 and ASan/UBSan emitted identical bytes.
+- Verification SHA-256 `62b70f8d2dcb006f986db0f9c0285858cb2bf1d91b9b7997a11ac4c7e3717735`
+- Unit dual quaternions passed Study, Cayley, inverse, double-cover and SE(3) homomorphism checks. Three screw axes tested at powers −2 through 4.
+- Reciprocal bases cover dimensions 1–5. Planar change-point rank drops from 2 to 1.
+- Bennett 4R with uv = −5 and generic mobility −2 closes at 16 distinct parameters, rank 3. Adding 1/1000 to the common second length gives residual (9,−12,3)/13000 and rank 4.
+- 6R arm passed three regular solves and two rank-5 poses each for wrist, elbow and shoulder. Both null vectors verified.
+- Stewart–Gough passed two regular poses and both ±90° singularities with free twists (0,0,1,0,0,∓10).
+- AVX-512F median speedups (15 trials, prepacked, i9-11900H) were 7.362× at 4,096, 7.142× at 16,384 and 2.698× at 65,536.
+- Python, checked scalar, forced scalar and SIMD matched with 0 differing bits over 86,016 batch rows.
+- Passed 51 boundary cases (145 executions). Killed 5,158/5,158 record mutants in each of Python and both C builds, 14/14 Python and 17/17 C source mutants. Unique total 5,189/5,189 (100%). Zero sanitizer errors.
+- Clean build and audit peak RSS 152,176 KiB. Verification and batch checks peaked at 57,164 KiB. `OMP_NUM_THREADS=1` `CUDA_VISIBLE_DEVICES=""`
+- `WEIGHTS=0`. Law-4 novelty tag — `N0` kinematics/mechanics, `N1` engineering candidate for independent cross-language exact certification & verified AVX-512F dual-quaternion kernel.

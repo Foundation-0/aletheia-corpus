@@ -1,0 +1,667 @@
+"""Zero-dependency OpenAI-compatible HTTP/SSE client and optional `fermion serve` launcher."""
+from __future__ import annotations
+
+import http.client
+import json
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, List, Optional
+from urllib.parse import urlparse
+
+DEFAULT_BASE_URL = "http://127.0.0.1:8000/v1"
+DEFAULT_API_KEY = "fermion-local"
+DEFAULT_MODEL = "neutrino-2"
+
+KV_PUBLIC_CHOICES = ("auto", "compact", "balanced", "fp16")
+KV_AUTO_COMPACT_MIN_CTX = 98304
+
+_KV_LABELS = {
+    "auto": "Fermion-KV (Balanced)",
+    "compact": "Fermion-KV (Compact)",
+    "balanced": "Fermion-KV (Balanced)",
+    "fp16": "FP16 (Standard)",
+}
+
+
+def parse_ctx_tokens(spec: Optional[str]) -> Optional[int]:
+    """Parse user-friendly `--ctx` values like 32k, 65k, 131k, or integer token counts."""
+    if spec is None:
+        return None
+    s = str(spec).strip().lower()
+    if not s:
+        return None
+    named = {
+        "8k": 8192,
+        "16k": 16384,
+        "32k": 32768,
+        "64k": 65536,
+        "65k": 65536,
+        "128k": 131072,
+        "131k": 131072,
+        "256k": 262144,
+        "512k": 524288,
+        "1m": 1048576,
+    }
+    if s in named:
+        return named[s]
+    if s.endswith("k") and s[:-1].isdigit():
+        return int(s[:-1]) * 1024
+    if s.endswith("m") and s[:-1].isdigit() and int(s[:-1]) > 0:
+        return int(s[:-1]) * 1024 * 1024
+    if s.isdigit():
+        val = int(s)
+        if val >= 512:
+            return val
+    raise ValueError(f"Invalid --ctx value {spec!r}. Valid examples: 32k, 65k, 131k, 512k, 1M.")
+
+
+def resolve_kv_alias(kv_alias: str = "auto", ctx: Optional[str] = None) -> str:
+    """Resolve context-aware `--kv` alias: `auto` picks `compact` at >= 98,304 tokens (131K)."""
+    key = str(kv_alias or "auto").strip().lower()
+    if key not in KV_PUBLIC_CHOICES:
+        raise ValueError(f"Unknown --kv mode {kv_alias!r}. Valid choices: {', '.join(KV_PUBLIC_CHOICES)}")
+    if key == "auto":
+        ctx_tok = parse_ctx_tokens(ctx)
+        if ctx_tok is not None and ctx_tok >= KV_AUTO_COMPACT_MIN_CTX:
+            return "compact"
+    return key
+
+
+def kv_display_label(kv_alias: str, ctx: Optional[str] = None) -> str:
+    eff = resolve_kv_alias(kv_alias, ctx=ctx)
+    return _KV_LABELS.get(eff, "Fermion-KV (Balanced)")
+
+
+def local_cache_label(kv_alias: str, ctx: Optional[str] = None) -> str:
+    """The cache `fermion serve` will really use on this machine (Apple silicon: Fermion-KV; NVIDIA: BF16 or 4-bit)."""
+    import platform
+
+    if sys.platform == "darwin" and platform.machine().lower() == "arm64":
+        return kv_display_label(kv_alias, ctx=ctx)
+    key = str(kv_alias or "auto").strip().lower()
+    if key == "fp16":
+        return "BF16 cache"
+    if key in ("compact", "balanced"):
+        return "Fermion-KV 4-bit cache"
+    return "BF16 or Fermion-KV 4-bit cache (whichever fits the GPU)"
+
+
+def normalize_base_url(base_url: str) -> str:
+    url = (base_url or DEFAULT_BASE_URL).strip().rstrip("/")
+    if not url.startswith(("http://", "https://")):
+        url = "http://" + url
+    return url
+
+
+def _split_url(base_url: str) -> tuple[str, str, int, str]:
+    parsed = urlparse(normalize_base_url(base_url))
+    scheme = parsed.scheme or "http"
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or (443 if scheme == "https" else 80)
+    prefix = parsed.path.rstrip("/")
+    return scheme, host, port, prefix
+
+
+def _make_conn(scheme: str, host: str, port: int, timeout: float) -> http.client.HTTPConnection:
+    if scheme == "https":
+        return http.client.HTTPSConnection(host, port, timeout=timeout)
+    return http.client.HTTPConnection(host, port, timeout=timeout)
+
+
+class ColliderClient:
+    """Minimal, inspectable OpenAI-compatible HTTP + SSE client."""
+
+    def __init__(
+        self,
+        *,
+        base_url: str = DEFAULT_BASE_URL,
+        api_key: str = DEFAULT_API_KEY,
+        model: str = DEFAULT_MODEL,
+        timeout: float = 300.0,
+    ):
+        self.base_url = normalize_base_url(base_url)
+        self.api_key = api_key or DEFAULT_API_KEY
+        self.model = model or DEFAULT_MODEL
+        self.timeout = float(timeout)
+        self._scheme, self._host, self._port, self._prefix = _split_url(self.base_url)
+
+    @property
+    def host(self) -> str:
+        return self._host
+
+    @property
+    def port(self) -> int:
+        return self._port
+
+    def _headers(self, extra: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+        h = {"Accept": "application/json"}
+        if self.api_key:
+            h["Authorization"] = f"Bearer {self.api_key}"
+        if extra:
+            h.update(extra)
+        return h
+
+    def _root_path(self, path: str) -> str:
+        return path if path.startswith("/") else "/" + path
+
+    def _v1_path(self, suffix: str) -> str:
+        clean = suffix if suffix.startswith("/") else "/" + suffix
+        if self._prefix:
+            return f"{self._prefix}{clean}"
+        return f"/v1{clean}"
+
+    def get_json(self, path: str, timeout: float = 3.0) -> Optional[dict]:
+        conn = _make_conn(self._scheme, self._host, self._port, timeout)
+        try:
+            conn.request("GET", path, headers=self._headers())
+            resp = conn.getresponse()
+            body = resp.read().decode("utf-8", errors="replace")
+            if resp.status == 200:
+                return json.loads(body)
+        except Exception:
+            return None
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+        return None
+
+    def post_json(self, path: str, payload: dict, timeout: float = 15.0) -> Optional[dict]:
+        conn = _make_conn(self._scheme, self._host, self._port, timeout)
+        try:
+            raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            conn.request(
+                "POST",
+                path,
+                body=raw,
+                headers=self._headers({"Content-Type": "application/json"}),
+            )
+            resp = conn.getresponse()
+            body = resp.read().decode("utf-8", errors="replace")
+            if resp.status == 200:
+                return json.loads(body)
+        except Exception:
+            return None
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+        return None
+
+    def status(self, timeout: float = 1.5) -> Optional[dict]:
+        """Probe `/api/status` or `/health`, falling back to `/v1/models` for generic OpenAI servers."""
+        for p in ("/api/status", "/health"):
+            res = self.get_json(self._root_path(p), timeout=timeout)
+            if isinstance(res, dict):
+                return res
+        models = self.list_models(timeout=timeout)
+        if models is not None:
+            return {"status": "ok", "model": self.model, "models": models}
+        return None
+
+    def list_models(self, timeout: float = 2.0) -> Optional[List[dict]]:
+        res = self.get_json(self._v1_path("/models"), timeout=timeout)
+        if isinstance(res, dict) and isinstance(res.get("data"), list):
+            return res["data"]
+        return None
+
+    def reset_cache(self) -> Optional[dict]:
+        return self.post_json(self._root_path("/api/reset"), {}, timeout=5.0)
+
+    def warm_prefix(
+        self,
+        messages: List[Dict[str, Any]],
+        tools: Optional[List[Dict[str, Any]]] = None,
+        effort: str = "medium",
+    ) -> Optional[dict]:
+        payload: Dict[str, Any] = {"messages": messages, "reasoning_effort": effort}
+        if tools:
+            payload["tools"] = tools
+        return self.post_json(self._root_path("/api/warm_prefix"), payload, timeout=120.0)
+
+    def stream_chat_completion(
+        self,
+        *,
+        messages: List[Dict[str, Any]],
+        tools: Optional[List[Dict[str, Any]]] = None,
+        effort: str = "medium",
+        temperature: float = 0.4,
+        max_tokens: int = 16384,
+        on_thinking: Optional[Callable[[str], None]] = None,
+        on_content: Optional[Callable[[str], None]] = None,
+    ) -> Dict[str, Any]:
+        """Stream `/v1/chat/completions` SSE chunks (content, reasoning_content, tool_calls)."""
+        payload: Dict[str, Any] = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": float(temperature),
+            "max_tokens": int(max_tokens),
+            "stream": True,
+        }
+        if effort:
+            payload["reasoning_effort"] = effort
+        if tools:
+            payload["tools"] = tools
+
+        raw_body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        # Long prompts can take minutes to prefill before the first byte arrives.
+        conn = _make_conn(self._scheme, self._host, self._port, max(self.timeout, 3600.0))
+
+        t_req = time.perf_counter()
+        first_tok_t: Optional[float] = None
+        thinking_parts: List[str] = []
+        content_parts: List[str] = []
+        tool_calls_by_idx: Dict[int, Dict[str, Any]] = {}
+        finish_reason = "stop"
+        got_finish = False
+        stats: Dict[str, Any] = {}
+        usage: Dict[str, Any] = {}
+        stuck: Any = None
+
+        try:
+            try:
+                conn.request(
+                    "POST",
+                    self._v1_path("/chat/completions"),
+                    body=raw_body,
+                    headers=self._headers(
+                        {"Content-Type": "application/json", "Accept": "text/event-stream"}
+                    ),
+                )
+                resp = conn.getresponse()
+            except (ConnectionError, OSError, http.client.HTTPException) as exc:
+                raise RuntimeError(f"Lost connection to the server at {self.base_url} ({exc})") from None
+            if resp.status != 200:
+                err_body = resp.read().decode("utf-8", errors="replace")
+                raise RuntimeError(f"Server error HTTP {resp.status}: {_error_message(err_body)}")
+
+            ctype = (resp.getheader("Content-Type") or "").lower()
+            if "application/json" in ctype and "text/event-stream" not in ctype:
+                obj = json.loads(resp.read().decode("utf-8", errors="replace"))
+                choice = (obj.get("choices") or [{}])[0]
+                msg = choice.get("message") or {}
+                rc = msg.get("reasoning_content") or ""
+                ct = msg.get("content") or ""
+                if rc and on_thinking:
+                    on_thinking(rc)
+                if ct and on_content:
+                    on_content(ct)
+                return {
+                    "thinking": rc,
+                    "content": ct,
+                    "tool_calls": msg.get("tool_calls") or [],
+                    "finish_reason": choice.get("finish_reason") or "stop",
+                    "stats": obj.get("fermion_stats") or {},
+                    "usage": obj.get("usage") or {},
+                    "stuck": obj.get("fermion_stuck"),
+                    "ttft_s": round(time.perf_counter() - t_req, 3),
+                    "total_s": round(time.perf_counter() - t_req, 3),
+                }
+
+            while True:
+                try:
+                    raw_line = resp.readline()
+                except (ConnectionError, OSError, http.client.HTTPException) as exc:
+                    raise RuntimeError(f"Lost connection to the server at {self.base_url} ({exc})") from None
+                if not raw_line:
+                    if not got_finish:
+                        # the stream ended without [DONE] or a finish_reason: the server went away mid-answer
+                        raise RuntimeError(
+                            f"Lost connection to the server at {self.base_url}: it stopped before the answer finished"
+                        )
+                    break
+                line = raw_line.decode("utf-8", errors="replace").strip()
+                if not line or not line.startswith("data:"):
+                    continue
+                data_str = line[5:].strip()
+                if data_str == "[DONE]":
+                    got_finish = True
+                    break
+                try:
+                    obj = json.loads(data_str)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(obj, dict):
+                    continue
+                if obj.get("error"):
+                    raise RuntimeError(f"Server error: {_error_message(obj)}")
+                if obj.get("fermion_stats"):
+                    stats = obj["fermion_stats"]
+                if obj.get("fermion_stuck"):
+                    stuck = obj["fermion_stuck"]
+                if obj.get("usage"):
+                    usage = obj["usage"]
+                choices = obj.get("choices") or []
+                if not choices:
+                    continue
+                ch = choices[0]
+                if ch.get("finish_reason"):
+                    finish_reason = ch["finish_reason"]
+                    got_finish = True
+                delta = ch.get("delta") or {}
+                rc = delta.get("reasoning_content")
+                if rc:
+                    if first_tok_t is None:
+                        first_tok_t = time.perf_counter()
+                    thinking_parts.append(rc)
+                    if on_thinking:
+                        on_thinking(rc)
+                ct = delta.get("content")
+                if ct:
+                    if first_tok_t is None:
+                        first_tok_t = time.perf_counter()
+                    content_parts.append(ct)
+                    if on_content:
+                        on_content(ct)
+                tcs = delta.get("tool_calls")
+                if tcs:
+                    if first_tok_t is None:
+                        first_tok_t = time.perf_counter()
+                    for tc in tcs:
+                        if not isinstance(tc, dict):
+                            continue
+                        try:
+                            idx = int(tc.get("index", len(tool_calls_by_idx)))
+                        except (TypeError, ValueError):
+                            idx = len(tool_calls_by_idx)
+                        entry = tool_calls_by_idx.get(idx)
+                        if entry is None:
+                            entry = {
+                                "id": tc.get("id") or f"call_{idx}",
+                                "type": tc.get("type") or "function",
+                                "function": {"name": "", "arguments": ""},
+                            }
+                            tool_calls_by_idx[idx] = entry
+                        if tc.get("id"):
+                            entry["id"] = tc["id"]
+                        fn = tc.get("function") or {}
+                        if fn.get("name"):
+                            entry["function"]["name"] += fn["name"]
+                        if fn.get("arguments"):
+                            a = fn["arguments"]
+                            entry["function"]["arguments"] += a if isinstance(a, str) else json.dumps(a, ensure_ascii=False)
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+        t_end = time.perf_counter()
+        ordered_tcs = [tool_calls_by_idx[i] for i in sorted(tool_calls_by_idx.keys())]
+        return {
+            "thinking": "".join(thinking_parts),
+            "content": "".join(content_parts),
+            "tool_calls": ordered_tcs,
+            "finish_reason": finish_reason,
+            "stats": stats,
+            "usage": usage,
+            "stuck": stuck,
+            "ttft_s": round((first_tok_t - t_req), 3) if first_tok_t is not None else round(t_end - t_req, 3),
+            "total_s": round(t_end - t_req, 3),
+        }
+
+
+def _error_message(body: Any) -> str:
+    """Pull the human-readable message out of an OpenAI-style error body."""
+    obj = body
+    if isinstance(body, (str, bytes)):
+        try:
+            obj = json.loads(body)
+        except Exception:
+            txt = body.decode("utf-8", "replace") if isinstance(body, bytes) else body
+            return txt.strip()[:500] or "no details"
+    if isinstance(obj, dict):
+        err = obj.get("error", obj)
+        if isinstance(err, dict):
+            return str(err.get("message") or err.get("detail") or json.dumps(err))[:500]
+        if err:
+            return str(err)[:500]
+    return json.dumps(obj)[:500]
+
+
+@dataclass
+class ManagedServer:
+    """Handle for a `fermion serve` child process spawned automatically by Collider."""
+
+    process: Optional[subprocess.Popen]
+    status: Dict[str, Any]
+    log_path: Optional[str] = None
+
+    def stop(self) -> None:
+        """Stop the server Collider started (and anything it spawned). Safe to call more than once."""
+        proc = self.process
+        if proc is None or proc.poll() is not None:
+            return
+        posix = os.name == "posix"
+        try:
+            if posix:
+                os.killpg(proc.pid, signal.SIGTERM)
+            else:
+                proc.terminate()
+        except Exception:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+        try:
+            proc.wait(timeout=5.0)
+            return
+        except Exception:
+            pass
+        try:
+            if posix:
+                os.killpg(proc.pid, signal.SIGKILL)
+            else:
+                proc.kill()
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+        try:
+            proc.wait(timeout=3.0)
+        except Exception:
+            pass
+
+
+def _is_loopback(host: str) -> bool:
+    return host in ("127.0.0.1", "localhost", "::1")
+
+
+def _is_port_open(host: str, port: int) -> bool:
+    try:
+        infos = socket.getaddrinfo(host, int(port), type=socket.SOCK_STREAM)
+    except OSError:
+        return False
+    for fam, stype, proto, _cn, addr in infos:
+        try:
+            with socket.socket(fam, stype, proto) as s:
+                s.settimeout(0.25)
+                if s.connect_ex(addr) == 0:
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def find_fermion_command() -> Optional[List[str]]:
+    """Locate the `fermion` command from fermion-research: next to this Python, on PATH, or as a module."""
+    # Prefer the `fermion` installed next to this Python (same environment as Collider), then PATH.
+    bindir = os.path.dirname(os.path.abspath(sys.executable))
+    for name in ("fermion", "fermion.exe"):
+        cand = os.path.join(bindir, name)
+        if os.path.isfile(cand) and os.access(cand, os.X_OK):
+            return [cand]
+    exe = shutil.which("fermion")
+    if exe:
+        return [exe]
+    try:
+        import importlib.util
+
+        if importlib.util.find_spec("fermion") is not None and importlib.util.find_spec("fermion.cli") is not None:
+            return [sys.executable, "-c", "import sys; from fermion.cli import main; sys.argv[0] = 'fermion'; sys.exit(main())"]
+    except Exception:
+        pass
+    return None
+
+
+def _server_log_path() -> str:
+    home = os.environ.get("FERMION_HOME", "").strip()
+    base = os.path.expanduser(home) if home else os.path.join(os.path.expanduser("~"), ".fermion")
+    d = os.path.join(base, "studio")
+    try:
+        os.makedirs(d, exist_ok=True)
+    except OSError:
+        import tempfile
+
+        d = tempfile.gettempdir()
+    return os.path.join(d, "collider-serve.log")
+
+
+def _log_reason(log_path: str) -> str:
+    """The last meaningful lines of the auto-started server's log (no Python traceback frames)."""
+    try:
+        with open(log_path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            f.seek(max(0, size - 8192))
+            txt = f.read().decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+    lines = [ln.rstrip() for ln in txt.replace("\r", "\n").splitlines() if ln.strip()]
+    keep = [ln for ln in lines if not ln.startswith(("Traceback", "  File ", "    ")) and "%|" not in ln]
+    return "\n".join(keep[-3:])
+
+
+def ensure_local_server(
+    client: ColliderClient,
+    *,
+    autostart: bool = True,
+    kv: str = "auto",
+    ctx: Optional[str] = None,
+    no_spec: bool = False,
+    effort: str = "medium",
+    quiet: bool = False,
+    startup_timeout: float = 1800.0,
+) -> ManagedServer:
+    """Connect to a running OpenAI server or auto-spawn `fermion serve neutrino-2`.
+
+    The first start downloads the model weights, so the wait is long; it ends early if the
+    server process exits, and Ctrl-C stops the half-started server.
+    """
+    st = client.status(timeout=1.5)
+    if st is not None:
+        return ManagedServer(process=None, status=st)
+
+    if not autostart or not _is_loopback(client.host):
+        raise RuntimeError(
+            f"No server responding at {client.base_url}.\n"
+            f"Start one locally with:\n"
+            f"  pip install -U fermion-research\n"
+            f"  fermion serve {client.model} --kv {kv}" + (f" --ctx {ctx}" if ctx else "")
+        )
+
+    if _is_port_open(client.host, client.port):
+        raise RuntimeError(
+            f"Port {client.port} on {client.host} is in use by a program that is not an OpenAI-compatible server. "
+            f"Stop it, or point Collider at another port with --base-url."
+        )
+
+    fermion_cmd = find_fermion_command()
+    if not fermion_cmd:
+        raise RuntimeError(
+            f"No server is running at {client.base_url} and the `fermion` command was not found.\n"
+            "Install the Neutrino-2 runtime and start it:\n"
+            "  pip install -U fermion-research\n"
+            f"  fermion serve {client.model} --kv {kv}"
+        )
+
+    eff_kv = resolve_kv_alias(kv, ctx=ctx)
+    cmd = [
+        *fermion_cmd,
+        "serve",
+        client.model,
+        "--host",
+        client.host,
+        "--port",
+        str(client.port),
+        "--kv",
+        eff_kv,
+        "--effort",
+        effort,
+    ]
+    if ctx:
+        cmd.extend(["--ctx", str(ctx)])
+    if no_spec:
+        cmd.append("--no-spec")
+
+    log_path = _server_log_path()
+    ctx_str = f" · {str(ctx).upper()} ctx" if ctx else ""
+    print(
+        f"[collider] Starting `fermion serve {client.model}` "
+        f"({local_cache_label(kv, ctx=ctx)}{ctx_str}) on http://{client.host}:{client.port}/v1 ...",
+        file=sys.stderr,
+        flush=True,
+    )
+
+    log_f = open(log_path, "ab")
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=log_f,
+            stderr=subprocess.STDOUT,
+            start_new_session=(os.name == "posix"),
+            # Windows: its own process group, so a Ctrl-C in Collider does not also stop the server it started
+            creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if sys.platform == "win32" else 0,
+        )
+    except OSError as exc:
+        log_f.close()
+        raise RuntimeError(f"Could not start `fermion serve`: {exc}") from None
+    finally:
+        try:
+            log_f.close()
+        except Exception:
+            pass
+    managed = ManagedServer(process=proc, status={}, log_path=log_path)
+
+    t0 = time.time()
+    next_note = t0 + 20.0
+    try:
+        while time.time() - t0 < startup_timeout:
+            if proc.poll() is not None:
+                reason = _log_reason(log_path)
+                raise RuntimeError(
+                    f"`fermion serve {client.model}` exited (code {proc.returncode})"
+                    + (f":\n{reason}" if reason else ".")
+                    + f"\nFull log: {log_path}"
+                )
+            st = client.status(timeout=0.5)
+            if st is not None:
+                managed.status = st
+                return managed
+            if time.time() >= next_note:
+                print(
+                    f"[collider] Still starting ({int(time.time() - t0)}s). The first start downloads the model weights. "
+                    f"Log: {log_path}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                next_note = time.time() + 30.0
+            time.sleep(0.25)
+    except BaseException:
+        managed.stop()
+        raise
+
+    managed.stop()
+    raise RuntimeError(
+        f"Timed out after {startup_timeout:.0f}s waiting for the server at {client.base_url}. Log: {log_path}"
+    )

@@ -1,0 +1,25 @@
+# LPI-95 and LPI-103: Future-back unlocks
+
+N0 anchor. Evidence and limits: [why-peel](SOP27_WHY_PEEL_DEIXIV.md), [Astra report](REPORT_DEIXIV_ASTRA.md), [DAG](deixiv_link_dag.json). N1 marks proposed experiments and deductions; N0 identifies source observations. No N2 novelty claim. These are proposed branches or PRs, not completed work. Stage 1 gates are preregistered feasibility and falsification gates, not claims of success.
+
+## U-1: Allocation lens, Moissanite-Labs/quant
+
+N1 proposal. PR: add a reproducible importer for Nemotron-Cascade-3 and Muse-Glimmer-1.5 sensitivity tables, with Inkling-2-Mini as an independent follow-up. Pin 0020 implementation and implement its exact op6b_kkt_scalar and local_out_mse_kkt rules including allowed bit choices, granularity and tie handling. Hold calibration prompts apart from evaluation prompts. Compare allocations at equal realized bytes including scales, headers, tails and expert padding; use high-precision output KL, routing agreement and task accuracy. Include local-MSE, uniform, random and depth-only controls. Stage 1 kill gate: stop the claimed transfer if the exact rule or layer mapping cannot be reproduced, equal-byte configurations cannot be constructed, or held-out paired KL does not improve over local-MSE in both initial models. Report raw per-layer results and uncertainty; do not infer a win from the 27/28 source subset.
+
+## U-2: Layout and boundary lens, Moissanite-Labs/quant and interp
+
+N1 proposal. PR: benchmark supported expert widths 64, 128, 192, 256 and 320 on pinned llama.cpp and MLX versions, or record unsupported layouts. Measure physical bytes and latency at fixed batch and prompt set; record modulo 64 and modulo 256 separately. Instrument router scores before and after quantization and test the sufficient gap > 2e using measured component error. Stage 1 kill gate: abandon a residue-based saving claim if matched-byte benefit vanishes, the required shapes are unsupported, or any claimed gap certificate fails on measured scores. Equality at 2e is not certified. Backends and models must be measured; group size 64 does not prove their layout.
+
+## U-3: Distinguishing experiments lens, Moissanite-Labs/interp
+
+N1 proposal. PR: define a finite candidate set of causal mechanisms and eligible activation or intervention queries. Quotient candidates only when their predicted labels agree across the whole specified test universe, then solve the pair-cover problem and verify each pair has a witness. Compare the selected fixed battery with random and greedy batteries at equal cost, on held-out circuits and independent data. Stage 1 kill gate: reject an identifying fingerprint when two candidates have identical eligible labels but different measured causal effects, when selected probes fail on held-out interventions, or when candidate coverage is unknown. The 21-world optimum is specific to 0039 and is not a transferable query count. Refit readers and measure route masks and mixed-edit effects.
+
+## U-4: Protected subspace lens, Moissanite-Labs/tidepool and interp
+
+N1 proposal. PR: define the actual protected linear readout W^T, compute a numerically checked basis B with W^T B near zero, and compare equal-norm in-kernel and out-of-kernel edits. Measure protected readout drift, target response, downstream nonlinear output and routing crossings. For a weighted physical recurrence also verify A^T W 1 = W 1 with unequal cell areas, then compare scalar and vectorized implementations at matched inputs. Stage 1 kill gate: stop the invariance claim when the kernel residual exceeds a preregistered numerical tolerance, the target reader also annihilates the edit, protected outputs drift beyond tolerance, or route crossings invalidate frozen-gate predictions. Record precision and tolerance before execution. No physical stability or performance result follows from the linear identity.
+
+## U-5: Proof and publication lens, Foundation-0/math0 and aletheia-corpus
+
+N1 proposal. math0 PR: formalize the finite clamp, behavior quotient, explicit 21-world injection and the disjoint-region lower bound in Lean; separately check each lower-bound pair and avoid claiming LP relaxation integrality. Stage 1 kill gate: reject if any forced pair differs outside its claimed region, the suite merges two behaviors, or the formal model fails to match pinned 0039 semantics. Negative control: delete the event-true x=3 world and verify the stated pair merges.
+
+N1 proposal. aletheia-corpus PR: a clean-checkout manifest validator joins claim, file, expected hash, source commit, toolchain and proof statement; distinguish source hash mappings from downloadable files, check paths and run positive and negative controls. Stage 1 kill gate: reject a release if a referenced mandatory input is absent, a digest mismatches, proof reproduction fails, or the gate rejects all valid fixtures. Include the 0039 nested metadata path as a regression fixture and preserve both 0007 receipt digests. Hash agreement does not certify provenance or scientific truth.

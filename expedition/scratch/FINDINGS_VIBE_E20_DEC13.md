@@ -1,0 +1,18 @@
+# VIBE-E20 Digest — `Moissanite-Labs/transverse-interp#14` (`7e79835`)
+- **Verdict:** `NEEDS_CHANGES` (`6` blockers: `3` blinded `vibe/mistral-large-4-0` + `3` mechanical/CI-PDF; AlphaXiv: `NOT_READY_YET`).
+- **Blinded Audit:** `vibe/mistral-large-4-0` RO (`--thinking low --enabled-tools read_file --max-turns 35 --time-limit 360`, 0 bash, 100% blinded prompt) -> `rc=0`, `122s`, `steps=5`, `9/9` files read; snapshot `$HOME/.cache/aletheia-snaps/ti14_audit/` deleted & verified gone.
+- **Live CI & PDF:** `gh pr checks 14` = `10/10` GREEN (incl. `CodeQL`, `lean436-formal-kernel`, `verify-and-build-pdf` run `49179288181`); artifact `sleep-consolidation-resolvent.pdf` (`25` pages A4, `608,028 B`, `sha256=90729d5e...`).
+- **Offline Gates:** `6/6` `SHA256SUMS` OK; 3-mode R4 `verify_paper.py --check-sha` byte-identical `PASS` (`71/71` cites, `28` labels/`24` refs); `0` bare `assert`s; `48/48` headline arithmetic checks match; `0` host paths, secrets, AI/vendor/CLI names, or `WC_PRIV` leaks.
+- **Blockers (Must Fix Before AlphaXiv):**
+  - **B1** (`main.tex:262-611`, CI `run 49179288181`): All `9/9` tables overflow A4 width; **`8/9` overflow `+115.37 pt` to `+253.70 pt`**, physically clipping right columns off the PDF page.
+  - **B2** (`main.tex:292-295`, `PAPER_DRAFT.md:91`): Cephalopod equation `d_2 R - d_1 S = R H_off S` has undefined `d_1, d_2` on actual inverses (`d_1=d_2=1` -> `R - S = R H_off S`).
+  - **B3** (`main.tex:255, 266-272, 299, 624-626, 631`; `PAPER_DRAFT.md:87`): Blanket `[Pending live experiment]` contradicts live USWS/Schmitt/Torpor GPU results; Table 1 lists `4` pending ops vs `2` in §§7–8.
+  - **B4** (`main.tex:463, 484`, `PAPER_DRAFT.md:133`): `Inkling-2-Mini` asserts `"12L core x 3 passes = 48 logical steps"` (`12x3 = 36 != 48`).
+  - **B5** (`references.bib:62, 72, 224-251, 293-447`): `26/71` comparative-bio `@misc` entries lack `title` fields; placeholder `{DRQ Authors}`/`{DMO Authors}`; `3` entries omit venue/DOI/URL.
+  - **B6** (`main.tex:36-40, 269`; `PAPER_DRAFT.md:80`; `EVIDENCE_LEDGER.md:18-20`): Internal tag `N0` leaks `6x`; abstract is `1,126` words / `9,684` chars (>5x arXiv `1,920`-char limit).
+- **Top Nits:**
+  - `main.tex:278` (major): Undefined `a, c, y_m` in Gauss–Seidel closure `(ac)^m y_m = (b^2)^m y_0`.
+  - `main.tex:117-121, 242, 246, 299, 311-312, 320`: Missing hypotheses (`x_0>=0`, interior `eta_*`) & locally undefined `K, Q, P_(lambda,ij), L^(lambda), B, L^c`.
+  - `README.md:19-23`: Header `480` thms/`300` mutants vs `744`/`468` nested sum; `main.tex:361/405/455`: unremarked `Nanbeige4.3-3B` cross-part drift (`5/16` vs `6/16`).
+  - `apros`/CI: Mix of British/American spelling (`formalise` vs `formalizes`/`minimizer`); workflow tags `@v4`/`@v5` unpinned; `verify_paper.py` skips `Overfull \hbox`/`N0`/`[Pending`.
+- **Full Report:** `verification/reports/VIBE_E20_TRANSVERSE_INTERP_14_DEC13.md`

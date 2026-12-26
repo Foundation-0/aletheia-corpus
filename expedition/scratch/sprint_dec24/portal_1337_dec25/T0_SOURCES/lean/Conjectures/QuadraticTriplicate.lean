@@ -1,0 +1,4 @@
+import Conjectures.QuadraticTriplicate.Main
+import Conjectures.QuadraticTriplicate.Compat
+import Conjectures.QuadraticTriplicate.Local
+import Conjectures.QuadraticTriplicate.Radicals

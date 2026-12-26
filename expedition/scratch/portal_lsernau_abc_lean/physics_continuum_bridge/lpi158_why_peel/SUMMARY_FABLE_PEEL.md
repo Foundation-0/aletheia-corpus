@@ -1,0 +1,16 @@
+# SUMMARY_FABLE_PEEL · LPI-158 B — Continuum-Physics Why-Peel (Fable lineage)
+
+**Bedrock identity (real-space RG loss law).** For nested taps T ⊆ U with orthogonal projectors Π_T = F_T G_T⁻¹ F_T* (Π_TΠ_U = Π_T):
+**H − Q_T = (H − Q_U) + ‖(Π_U − Π_T)Y‖²** — coarse-graining loss is exactly additive and quadratic; Π_U−Π_T projects onto the shell of modes integrated out. Beyond positivity, the surviving identity is block congruence (Haynsworth inertia), not dynamics.
+
+**Peel W_0→W_bedrock.** W_0: chain G = P D_r Pᵀ, G_ij = t_min(i,j), K = ΔᵀD_r⁻¹Δ = G⁻¹ (lattice free field: G = propagator, K = action). W_1: Schur–Kron decimation = Gaussian conditioning = RG step; S_T = A − CD⁻¹Cᵀ = G_T⁻¹; energy split (v,y)ᵀK(v,y) = Q_T(v) + (y+D⁻¹Cᵀv)ᵀD(y+D⁻¹Cᵀv); X_I|X_T ~ N(−D⁻¹Cᵀv, D⁻¹). W_2: trees G_uv = d_r(o, lca(u,v)); residue leaves are a log clock, not p-adic distance. W_3: Strassen/Cantor analogies killed. W_4: meta-fold = artwork + 2035 inversion.
+
+**3-regime phase diagram (separated by signature).** I Hilbert/Green: grounded resistance kernel PSD on every connected graph; KahlerSchur.lean Kähler split + universal SOS over Z[i]. II CAT(0)/affine-invariant SPD(n): tripod det G = −4, ratio 9/4, R⁴ ≥ n⁹ (19,684 > 19,683); **Bures √82 > 9** certifies regime II ≠ regime I. III indefinite Krein/non-commutative: PTKrein.lean null-norm/EP2 Jordan theorems, inertia (3,1) witness; **commutator curvature (Q₁₂²+Q₂₁²)(u−v)²** — curvature from non-commutativity, not metric. Tripod paradox = three separated operations (cycle X indefinite off trees; squaring D_p breaks PSD on trees, inertia (2,1,0); cone-angle defect 2). Causal-currents caveat: nonzero commutator ⇒ neither circulation nor injectivity loss; per-map claims only.
+
+**2035 Future-Back Inversion.** Blind spot: one marked Y compatible through ALL restrictions. Predicts pivot (6) det C_T^⊥/det G_T = s_T/H + height rigidity; the loss formula (7); and two realizations of same (G,v) with different H (K4: H/log p = 15 vs 12, both E/log p = 12) — boundary data does not determine hidden information.
+
+**Portfolio map (true pieces vs separate puzzles).** True: #70/#87 brownian-tap-schur-tripod (TapTripod.lean); KahlerSchur.lean regime-I half; #83 gain-realizability (Sherman–Morrison Möbius envelope g = Gτ/(1+τ)). Separate puzzles: #84 Leech, #85 Hagedorn, #86 H4/600-cell, PTKrein.lean half, wall-breaker-adelic, periodic-table-invariants (index only), thesis/ (legend, not theorem source), expedition-synthesis scripts.
+
+**Law-4/Law-5 kills.** Inversion ⇒ no Gibbs/probability law (b, 2b counterexample); entropy = squared norm only via information point + splitting lemma; Strassen ≠ quadratic dual Q_T; Cantor = fixed-point obstruction (1/2 ≤ 1/4 contradiction), no negative covariance; NO Berry/PT/Kähler dynamics transferred (inertia ≠ generators); no Witt/Vojta↔B₀ᵀj=0 intertwining; a+b=c not an adelic cycle; HasFullNorm ⇏ resistor signs.
+
+**Next theorems (falsifiable).** (1) RG shell-additivity master theorem in exact ℚ incl. one-(G,v,H) compatibility — falsifier: any nested triple violating (7). (2) Signature phase-boundary classifier: X PSD iff tree; C_o inertia (2,1,0) on tripod; Bures √82 > 9. (3) Commutator-curvature quantization: (Q₁₂²+Q₂₁²)(u−v)² exact 2nd-order term, vanishes iff pulses commute.

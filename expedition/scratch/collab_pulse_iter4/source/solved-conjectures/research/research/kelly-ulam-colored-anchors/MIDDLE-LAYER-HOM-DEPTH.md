@@ -1,0 +1,31 @@
+# Kelly–Ulam: cycles with only leaf decorations cannot see the parity
+
+**2026-12-16. Restricted research result for #1643.** For the even and odd middle-layer pairs, corresponding vertices have identical diagonal entries for every matrix word in adjacency and the degree diagonal. In particular every cycle with leaves appended at its positions has the same homomorphism count, regardless of its length or the numbers of leaves. Even arbitrary such cycles glued together at one vertex, with arbitrary trees attached at that shared vertex, give equal counts. This holds for all distinct nonnegative port loads and common marker padding. In the degree-separated regime, the smallest pendant-tree depth of a distinguishing unicyclic source is exactly two.
+
+## 1. Pointwise agreement of word diagonals
+
+Write A for the adjacency matrix and D for the degree diagonal in each host. Simultaneously flip the signs of all state fibers while fixing all nonstate vertices. This is an automorphism: an edge rule comparing two signs is preserved under a simultaneous flip, and nonstate incidences do not depend on state signs. Use the same clone coordinates on both signs. The resulting involution splits the vertex space into its symmetric and antisymmetric subspaces, both invariant under A and D. Write P₊ and P₋ for the orthogonal projections onto these subspaces. For any word W in A,D we have
+
+    W(v,v) = ⟨P₊e_v, W P₊e_v⟩ + ⟨P₋e_v, W P₋e_v⟩.
+
+The symmetric subspaces of the two hosts have a basis correspondence under the port permutation aligning the loads. For nonstate vertices use the matched individual basis vectors, and for each pair of state clones of opposite signs with the same coordinate use its normalized sum. Under this correspondence both restricted matrices match. Within one fiber, the two cliques have the same edges between equal signs. Across support edges the matching of the signs can change, but the symmetric matrix entry depends only on the existence of a support edge. Incidences to nonstate vertices are unchanged after load alignment, and D gives the same degrees on matched positions. Thus the symmetric contribution to the word diagonal agrees for corresponding vertices.
+
+The antisymmetric contribution is zero at each nonstate vertex. On the antisymmetric space all vectors are supported on state fibers with opposite entries at the paired signs. In the original common bare-core coordinates, A acts there identically in the two hosts: the newly attached leaves do not touch any state, and each nonstate row has zero output after summing opposite entries. The restriction of D also matches and is scalar there, since state degrees are unchanged and uniform. Thus for a fixed state vertex in bare-core coordinates the antisymmetric word contribution is identical in the two hosts. It is also constant over all state vertices: the alternating port action is transitive on supports, the global sign flip reaches both signs, and twin permutations applied identically at the two signs reach every clone index. These core permutations commute with the global flip and with the restricted A,D. It does not matter that an odd load alignment moves a state vertex to a different bare-core support. We can therefore take any alignment of individual state clones compatible with the support and clone-index correspondence, and the antisymmetric contributions agree across it as well.
+
+This proves pointwise equality under load alignment, which is stronger than equality of traces. The argument needs no assumption about which degrees can be recognized from the adjacency data.
+
+## 2. Rooted and unrooted homomorphism consequences
+
+Take a cycle of length s with a_i leaves appended at its i-th cycle vertex, for 0≤i<s. Root this graph at cycle position zero. For fixed root image v its homomorphism count is the v-diagonal of the word
+
+    D^a_0 A D^a_1 A ⋯ D^a_(s−1) A.
+
+The factors count independent choices of images for the leaves at a visited cycle position, and the diagonal enforces closure of the cycle walk. Thus its rooted count matches pointwise under the alignment, and summing over v gives the unrooted equality. If several such graphs meet only at their common root, their rooted counts multiply. The same holds if arbitrary trees are joined there too: rooted tree counts agree because the equitable cells of the two hosts have identical neighbor tables, as in the [tree-count proof](MIDDLE-LAYER-WL-SEPARATOR.md#1-identical-ordinary-color-refinement). A one-vertex gluing uses separate homomorphism choices on each attached graph, so it needs no condition on whether their images overlap in the host.
+
+In particular, a connected unicyclic distinguishing source cannot have all its attachments of depth at most one. It also cannot have only one cycle position with an attachment of depth greater than one: root there, treat the deeper attachment as a rooted tree, and apply the product argument. These exclusions hold even if the source cycle is much longer than the shortest negative support cycle.
+
+Under the earlier designated-degree separation hypothesis, the [explicit homomorphism expansion](MIDDLE-LAYER-WL-SEPARATOR.md#4-eliminate-the-host-labels-with-tree-decorations) produces a distinguishing unicyclic source with a shortest possible cycle of length g=h+1 and attachments of depth at most two. The first result above excludes depth one, so depth two is exact in this regime. Without that hypothesis, the [uniform witness](MIDDLE-LAYER-UNIFORM-HOM-WITNESS.md) gives depth at most three, and whether depth two always suffices is left open here.
+
+## Attribution and audit
+
+The symmetric/antisymmetric split uses the standard idea for signed two-lifts; see [Bilu–Linial](https://arxiv.org/abs/math/0312022). [Ivanov](https://arxiv.org/abs/2608.11930v1) supplies the earlier parity/common-card mechanism. The localized diagonal equality and source restrictions proved here concern these specific selectors. They do not establish equality for arbitrary cactus graphs or resolve ordinary reconstruction. Direct written audit checked both invariant subspaces, constancy of the antisymmetric diagonal despite the decorations, and fixed-root multiplication. No independent review, formal verification or priority claim.

@@ -1,0 +1,16 @@
+# Receipt: `wave24-pr-publisher` — `ground0` PR #36 + 7 Breakthrough Tracker `#1` Issues (Dec 12, 2026)
+
+- **Auth & Guardrails:** `orda-aska` active (`gh auth status`); `WEIGHTS=0`, `0` `__pycache__`, `0` pushes to `main`, `8/8` clean worktrees; `apros` prose (`0` internal IDs, host paths, model/vendor names, or secrets in public bodies); `8/8` live readback + hygiene scan `PASS`.
+
+## Part A — `Foundation-0/ground0` Stacked PR #36 (`OPEN`, `MERGEABLE`, `isPrivate=false`)
+- **PR & Branch:** https://github.com/Foundation-0/ground0/pull/36 (`OPEN`, `MERGEABLE`, CI `39` triggered: `2` `SUCCESS`, `20` `IN_PROGRESS`, `17` `QUEUED`) | `feat/exact-cert-foundations-5-lean` @ `235bca01333eb96f645e67a227afedc1efad14ef` -> `feat/exact-cert-foundations-4-lean` (`de1bd1826a76b8f09186680edc5bdcfc4a9e5969`, PR #35 `OPEN`; `1` commit, non-duplicating).
+- **Lean & Ledger Replay:** `packages/exact-cert-foundations-5-lean` = `922/922` public + `52/52` private Pure-`Init` `[]`-axiom theorems (`ArakawaCoriolisFluidCore` 216, `MuonAdamWOptimizerCore` 179, `BooleanFourierBentCore` 169, `ContinuedFracPellJacobiCore` 181, `KrawtchoukMacWilliamsCore` 177; `60` shared lemmas + `862` domain results, raising hosted `[]` total `8,851` -> `9,773`, `37` packages, `10,557` hosted public theorems, `16,600` combined). Prior commit certification: `lake build` (`0` warnings), `567/567` `Prop` args used, `leanchecker --fresh 6/6` PASS; live replay: `SHA256SUMS` `357/357` OK, `verify_ledger.py` (`10,029` checks) 3-mode byte-identical PASS (`-I -B`, `-I -O -B`, `-I -B -W error`), `scripts/verify_lean_packages.py --package exact-cert-foundations-5-lean` PASS (manifest sha256 `ca01115a5b490ef40bb023bfc8f57c9117dd959cd30b5c4945f5702b3b477eca`), `aletheia audit-check .` PASS (`358` files, `0` leaks/caches).
+
+## Part B — 7 Breakthrough Tracker `#1` Issues (`OPEN`, `isPrivate=false`, `Apache-2.0`, readback `PASS`)
+1. `Moissanite-Labs/low-rank-galore-projection-certs` @ `d117c6d041f44f7a33c13d7d5b26a9823e913f4d` — https://github.com/Moissanite-Labs/low-rank-galore-projection-certs/issues/1 (`OPEN`, readback `PASS`)
+2. `aska-physical/plasma-debye-langmuir-landau-certs` @ `c64678046b061825fb1c9ef55e53873d0ec61fb5` — https://github.com/aska-physical/plasma-debye-langmuir-landau-certs/issues/1 (`OPEN`, readback `PASS`)
+3. `Moissanite-Labs/grouped-query-mqa-kv-bandwidth-certs` @ `7a8f2f4b596a69e20a1a51b09cd1647c82d7a937` — https://github.com/Moissanite-Labs/grouped-query-mqa-kv-bandwidth-certs/issues/1 (`OPEN`, readback `PASS`)
+4. `Foundation-0/number-theory-mobius-dirichlet-certs` @ `bcea829650c48c5a9a3c5fc829ef23488afc8b7c` — https://github.com/Foundation-0/number-theory-mobius-dirichlet-certs/issues/1 (`OPEN`, readback `PASS`)
+5. `aska-physical/nuclear-binding-qvalue-decay-certs` @ `537b6a53d89d0d2694d82ad8768ebfdb0a6ae36e` — https://github.com/aska-physical/nuclear-binding-qvalue-decay-certs/issues/1 (`OPEN`, readback `PASS`)
+6. `Moissanite-Labs/knowledge-distillation-kl-temp-certs` @ `c1cc8f4bba698be4b2c5ae9b20834c40367aeb91` — https://github.com/Moissanite-Labs/knowledge-distillation-kl-temp-certs/issues/1 (`OPEN`, readback `PASS`)
+7. `Foundation-0/discrete-exterior-calculus-hodge-certs` @ `d04de96fdbcae9aa7494a74e39d62d846e80e8cd` — https://github.com/Foundation-0/discrete-exterior-calculus-hodge-certs/issues/1 (`OPEN`, readback `PASS`)

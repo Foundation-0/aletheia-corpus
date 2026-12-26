@@ -1,0 +1,4 @@
+python3 -I -B [REDACTED_SECRET:unix_home_path]/Projects/expedition/tools/portal_ingest_interpose.py \
+ --title "ParkingSoman Cale_Experimentation qwen4-35b-bookmark-core" \
+ --text "A layered sparse mixture of gated bilinear maps. Remove one additive write or a static lookup, measure normalized absolute changes of top-k routing weights and gated products on the original support. Combine projection alignment, amplitude variation, participation ratio and sign coherence. Truncate adjacent coactivation matrices W_l^T W_(l+1)/N rowwise. Three damped forward and backward weighted-average passes propagate local scores. Hierarchical hard masks prune output blocks, groups and coordinates. Recompute top-k softmax on surviving groups. Compare against matched random deletion on held-out inputs." \
+ --json > interpose_hits.json

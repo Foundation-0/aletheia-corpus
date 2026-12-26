@@ -1,0 +1,56 @@
+# Pure-`Init` `[]`-Axiom Lean `4.36.0` Mega-Wave 10 (`Foundation-0/ground0`): `packages/exact-cert-foundations-10-lean` — SHATTERING `15,500+ []` HOSTED THEOREMS!
+
+You are adding a brand-new, self-contained **Pure-`Init` (`[]`-axiom, ZERO Mathlib, ZERO external dependencies)** Lean `4.36.0` formalization package to `Foundation-0/ground0`, pushing `ground0` from **`14,316 []`** past **`15,500+ []`** hosted Pure-`Init` `[]`-axiom theorems across `42` packages!
+
+## Repository & Branch Setup (STRICT)
+- Clone cleanly from `[REDACTED_SECRET:unix_home_path]/Projects/astra-w14a-ground0-lean9` (currently at `789742fff1332404a30232c01668bb980a0a595b`, branch `feat/exact-cert-foundations-9-lean`) into `[REDACTED_SECRET:unix_home_path]/Projects/astra-w15a-ground0-lean10`, and create a fresh branch:
+  `feat/exact-cert-foundations-10-lean`
+  directly on top of `789742fff1332404a30232c01668bb980a0a595b`.
+- Set `origin` remote to `https://github.com/Foundation-0/ground0.git`.
+- **Do NOT push to GitHub** (leave a clean local single-commit branch `feat/exact-cert-foundations-10-lean` on top of `789742fff1332404a30232c01668bb980a0a595b` so our publisher opens the next stacked PR cleanly!).
+- Inspect `packages/exact-cert-foundations-9-lean` (`lakefile.toml`, `lean-toolchain`, `VerifyAxioms.lean`, `axioms_manifest.txt`, `README.md`) and root `ledger.json` + `verify_ledger.py` first so your new package matches every existing `ground0` convention down to the last byte.
+
+## Target Scope: `>=1,200` Public Pure-`Init` `[]`-Axiom Theorems Across 5 Disjoint Frontier Modules
+Build `packages/exact-cert-foundations-10-lean` using **Lean `4.36.0` (`Init` ONLY — NO Mathlib, NO `sorry`, NO `axiom`, NO `native_decide`, NO `Lean.ofReduceBool`, NO `Lean.trustCompiler`, NO `propext`, NO `Classical.choice`, NO `Quot.sound`)**.
+
+**CRITICAL HYGIENE RULE (ZERO UNUSED `Prop` BINDERS, ZERO WARNINGS):**
+- Every single `theorem` (public and private) MUST have **ZERO unused `Prop` hypotheses** and **ZERO unused variables/warnings** under `lake build`!
+- Every theorem must establish a meaningful, distinct algebraic, combinatorial, physical, or systems-certificate law — NO trivial padding!
+- Every single public theorem MUST be printed & verified in `VerifyAxioms.lean` (`#print axioms ...`) and confirmed `depends on axioms: []` by both `lake env lean` AND `$HOME/.local/bin/leanchecker --fresh`!
+
+Design 5 clean domain modules (`>=240` distinct public `[]`-axiom theorems each, total **`>=1,200` public theorems**) + `VerifyAxioms.lean`:
+
+1. **`QuantizationRotationCodebookCore.lean`** (`>=240` public theorems):
+   - Exact **KIVI 2-bit asymmetric KV-cache quantization**: per-channel Key vs per-token Value group error bounds, exact residual-buffer zero-error preservation, exact asymmetric zero-point affine range conservation, and channel-vs-token variance separation witness proving per-token Key quantization strictly increases error when channel outlier spread dominates!
+   - Exact **QuaRot / SpinQuant Hadamard & Cayley orthogonal rotations**: Walsh–Hadamard orthogonality $H_n^\top H_n = n I_n$ ($n \in \{2,4,8\}$), exact $\ell_2$-norm and inner-product invariance $(Hx)^\top(Hy) = n x^\top y$, exact $\ell_\infty$ outlier-flattening bound (`[1,0,...,0]` maps to `[1,...,1]` reducing peak-to-RMS by $\sqrt{n}$), and exact rational Cayley transform $Q(A) = (I-A)(I+A)^{-1}$ orthogonality $Q^\top Q = I$ for skew-symmetric $A^\top = -A$!
+   - Exact **HQQ Half-Quadratic Quantization & MXFP6/AQLM**: exact soft-thresholding / $\ell_1$ proximal shrinkage monotonicity, exact strict-majority median invariance theorem (proving a strict majority at a knot $z$ pins the median at $z$, PLUS explicit counterexample proving a single minority replacement CAN shift a non-majority median!), MXFP6 E3M2 vs E2M3 exact mantissa-step vs exponent-range tradeoff, and AQLM/VPTQ codebook beam-width-2 dominance over greedy!
+
+2. **`DistributedOptimizationRlDecodingCore.lean`** (`>=240` public theorems):
+   - Exact **ZeRO Stage 1/2/3 & FSDP memory & communication algebra**: exact parameter/gradient/optimizer-state byte partitioning across $N$ ranks ($4\Psi + 12\Psi/N$, $2\Psi + 14\Psi/N$, $16\Psi/N$), exact strict monotonic Stage 1 -> Stage 2 -> Stage 3 memory reduction for $N > 1$, exact collective communication volume identity (`2\Psi` vs `3\Psi`), and exact zero-remainder sharding conservation!
+   - Exact **PPO clipped surrogate & GAE ($\lambda, \gamma$)**: exact clipped objective $\min(r A, \operatorname{clip}(r, 1-\epsilon, 1+\epsilon) A)$ pessimistic-lower-bound theorem ($\le r A$ for ALL $r, A, \epsilon > 0$), exact sign-asymmetric active clipping regimes ($A > 0, r > 1+\epsilon$ vs $A < 0, r < 1-\epsilon$), exact zero-gradient plateau proof outside $[1-\epsilon, 1+\epsilon]$, and exact GAE telescoping identity ($\lambda = 0 \implies A_t = \delta_t$, $\lambda = 1 \implies A_t = \sum_{l \ge 0} \gamma^l \delta_{t+l}$)!
+   - Exact **Contrastive InfoNCE & Nucleus/Min-p Sampling**: exact softmax shift-invariance and temperature monotonicity on logits, exact InfoNCE lower bound $\ge 0$ and perfect-alignment limit, exact Top-p (nucleus) / Min-p support inclusion monotonicity ($p_1 \le p_2 \implies S(p_1) \subseteq S(p_2)$), and exact renormalization probability mass conservation!
+
+3. **`AnalyticNumberPellTopologyCore.lean`** (`>=240` public theorems):
+   - Exact **Continued Fractions & Pell Equations**: exact convergent determinant recurrence $p_k q_{k-1} - p_{k-1} q_k = (-1)^{k-1}$, exact coprimality witness via Bézout identity, exact Brahmagupta–Fibonacci / Pell norm multiplicativity $(x_1^2 - D y_1^2)(x_2^2 - D y_2^2) = (x_1 x_2 + D y_1 y_2)^2 - D(x_1 y_2 + y_1 x_2)^2$, exact negative-Pell prime obstruction ($p \equiv 3 \pmod 4$ divides $D \implies x^2 - D y^2 \ne -1$ via quadratic-residue mod $4$ / mod $p$!), and explicit $D=34$ converse counterexample witness!
+   - Exact **Chebyshev / Legendre / Kummer Primality & Valuation Identities**: exact Legendre $v_p(n!)$ recurrence, exact Kummer carry-counting relation for $\binom{n}{k}$, exact Möbius inversion on small divisor lattices, and exact prime-power divisibility laws!
+   - Exact **Simplicial Homology, Discrete Morse & Graph Riemann–Roch (Chip-Firing)**: exact boundary nilpotence $\partial_k \circ \partial_{k+1} = 0$ on explicit tetrahedron/octahedron/torus-patch simplicial chains, exact Euler–Poincaré alternating sum identity $\sum (-1)^k f_k = \sum (-1)^k \beta_k$, exact Forman discrete Morse cancellation inequality ($c_k \ge \beta_k$, alternating Morse inequalities), and exact graph Laplacian degree-sum zero invariance (chip-firing total divisor degree conservation $\deg(D - L v) = \deg(D)$)!
+
+4. **`ElectrochemistryThermoelectricPhotovoltaicCore.lean`** (`>=240` public theorems):
+   - Exact **Corrosion Tafel–Evans & Battery Butler–Volmer**: exact linear polarization Stern–Geary slope positivity, exact anodic-cathodic mixed-potential current balance ($i_a + i_c = 0$), exact Faraday mass-loss proportionality $m = M Q / (n F)$, exact galvanic area-ratio current amplification ($i_a = (A_c/A_a) i_c$), and exact SEI parabolic growth rate scaling $L^2 \propto t$!
+   - Exact **Thermoelectric Peltier–Seebeck $ZT$ & Photovoltaic Shockley–Queisser**: exact thermoelectric figure-of-merit $ZT = S^2 \sigma T / \kappa$ rational positivity and Carnot ceiling bound $\eta_{\mathrm{TE}} < \eta_C = 1 - T_c/T_h$, exact Onsager–Kelvin relations ($\Pi = S T$, $\mu_T = T dS/dT$ discrete analogue), exact photovoltaic fill-factor bound $0 < \mathrm{FF} = P_{\max}/(V_{oc} I_{sc}) < 1$, and exact series/shunt parasitic resistance power-loss monotonicity!
+   - Exact **Heat Exchanger $\varepsilon$–NTU & LMTD**: exact First-Law enthalpy balance $C_h (T_{h,i} - T_{h,o}) = C_c (T_{c,o} - T_{c,i})$, exact Second-Law temperature-cross impossibility in parallel flow ($T_{c,o} < T_{h,o}$), exact counterflow dominance over parallel flow ($\varepsilon_{\mathrm{cf}} \ge \varepsilon_{\mathrm{pf}}$), exact $C_r = 0$ phase-change limit $\varepsilon = 1 - e^{-\mathrm{NTU}}$ (via rational Padé/Taylor enclosures), and exact LMTD $\le$ arithmetic mean inequality ($a \ne b \implies \mathrm{LMTD}(a,b) < (a+b)/2$ in exact cleared-power form)!
+
+5. **`MechanicsFractureViscoelasticResonatorCore.lean`** (`>=240` public theorems):
+   - Exact **Fracture Mechanics (Griffith–Irwin–Paris) & CNC Machining Chatter**: exact Griffith critical stress-crack product $\sigma_c^2 a = \text{const}$ scaling, exact Irwin stress-intensity factor $K_I = Y \sigma \sqrt{\pi a}$ squared monotonicity, exact Paris fatigue crack-growth rate positivity & stress-ratio $R = K_{\min}/K_{\max}$ bounds, and exact CNC chatter critical depth-of-cut $b_{\lim} = -1 / (2 K_s \operatorname{Re}[G(\omega)])$ stability boundary (only negative real part of transfer function triggers chatter!)!
+   - Exact **Rosenthal Welding Heat-Affected Zone & Piezoelectric BVD Resonator**: exact Rosenthal 3D quasi-steady peak-temperature width scaling, exact cooling-rate inverse-heat-input proportionality, exact Butterworth–Van Dyke (BVD) series vs parallel resonance ordering ($\omega_p^2 = \omega_s^2 (1 + C_m/C_0) > \omega_s^2$), and exact electromechanical coupling factor $k_{\mathrm{eff}}^2 = (\omega_p^2 - \omega_s^2)/\omega_p^2 = C_m / (C_0 + C_m) \in (0, 1)$!
+   - Exact **Polymer Viscoelasticity (Maxwell, Kelvin–Voigt, Standard Linear Solid)**: exact Maxwell relaxation modulus ordering, exact Kelvin–Voigt creep compliance boundedness ($J(t) < 1/E$), exact SLS instantaneous vs equilibrium modulus inequality ($E_\infty < E_0$), and exact complex storage/loss modulus loss-tangent positivity $\tan\delta = E''/E' > 0$ (Second-Law dissipation certificate)!
+
+## Build, Verification & Hygiene (STRICT — SERIALIZE LEAN VIA FLOCK!)
+- Wrap EVERY `lake build`, `lake env lean`, and `$HOME/.local/bin/leanchecker --fresh` command inside:
+  `flock -x /tmp/astra_lean_pool.lock bash -lc "..."`
+  so Lean builds never contend on RAM with concurrent builds!
+- Run `$HOME/.local/bin/leanchecker --fresh` on EVERY new module AND `VerifyAxioms` (`RC=0` across all 6!).
+- Update root `ledger.json` (recording exact package entry, theorem count, SHA-256 of `axioms_manifest.txt`, and updated grand total hosted `[]` count!) and run `verify_ledger.py` in ALL 3 strict modes: `python3 -I -B`, `python3 -I -O -B`, `python3 -I -B -W error` (all PASS!).
+- Run `aletheia audit-check [REDACTED_SECRET:unix_home_path]/Projects/astra-w15a-ground0-lean10` and `aletheia audit-check [REDACTED_SECRET:unix_home_path]/Projects/astra-w15a-ground0-lean10/packages/exact-cert-foundations-10-lean` — BOTH must PASS (`WEIGHTS=0`, `0` host paths, `0` secrets, `0` internal IDs, `0` `__pycache__`, `0` model/vendor names in additions!).
+- Commit cleanly on branch `feat/exact-cert-foundations-10-lean` (1 single clean commit above `789742fff1332404a30232c01668bb980a0a595b`). **Do NOT push!**
+- Write a `<=24`-line verification receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_ASTRA_W15A_GROUND0_LEAN10_DEC12.md` with exact commit SHA, exact per-module public & private `[]` counts, updated grand-total hosted `[]` count, `leanchecker --fresh`, 3-mode `verify_ledger.py`, and `audit-check` verdicts.

@@ -1,0 +1,44 @@
+from dist2 import *
+def coeff(q):
+ # delta =2/5
+ j=2*q//5
+ A=max(F(q*(5*i-2*q),3*i*(i-1)) for i in range(max(2,j),q+1))
+ B=max([F(q,q+1)]+[F(5*(q*i-i+1)-2*q*q,3*i*(i-1)) for i in range(max(2,j),q+1)])
+ return A,B
+def compute(data):
+ G=defaultdict(list)
+ for d,p in data:
+  factors=fac(d);q=max(factors)
+  k=d if q<=3 else d//(q**factors[q])
+  h=d if q<=100 else k
+  a,b=coefficients2(h,d,p)
+  G[q].append((k,a,b,d,sum(1<<s for s in fac(k) if s>3)))
+ H=0
+ S=sorted(G[2]+G[3])
+ for i,(d,a,b,*_) in enumerate(S):
+  H+=F(1,d)-max([F(1,d*e) for e,x,y,*_ in S[:i] if gcd(d,e,a*y-b*x)==1]+[0])
+ print('base',len(S),repr_f(H),flush=True)
+ X=Y=Z=0;L=10**16;count=0
+ for q,T in sorted(G.items()):
+  if q<5 or len(T)<2:continue
+  A,B=coeff(q) if q<=100 else (F(25*q,24*q-60),)*2
+  U=V=W=0
+  for i,(k,a,b,d,h) in enumerate(T):
+   for n,c,f,e,t in T[i+1:]:
+    count+=1
+    r=(h|t).bit_count()
+    g=a*f-b*c
+    z=gcd(k,n,g)
+    u=2*z*5**r*L
+    v=3**r*d*e
+    x=(u+v-1)//v
+    U+=x
+    if q<=100 and d==k*q and e==n*q and g%q:V+=x
+    else:W+=x
+  X+=A*U;Y+=B*V+A*W
+  if q<23:print(q,len(T),A,B,U//10**10,V//10**10)
+ print(count,repr_f(H+X/L),repr_f(H+Y/L))
+if __name__=='__main__':
+ import sys
+ data=dict((p,d) for f in sys.argv[1:] for d,p in json.load(open(f)))
+ compute([(d,p) for p,d in data.items()])

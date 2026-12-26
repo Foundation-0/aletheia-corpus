@@ -1,0 +1,20 @@
+# FINDINGS: Blackwell `sm_120a` NVFP4 + Mean-Centred FWHT & SASS/FMA Audit (`2026-12-14`)
+
+- **Hardware & Brev Spend:** `NVIDIA RTX PRO 4500 Blackwell Server Edition` (`sm_120a`, 82 SMs, `32623 MiB` GDDR7 ECC, `165 W` TDP, Driver `595.112.13`, CUDA `13.2` / `nvcc 13.2.51`, `cuobjdump 13.2.86`, root `ncu 2026.1.0.0`). Instance `sm120-nvfp4` (`g7.2xlarge`, `$3.02/hr`) lived `16m 49s` (`10:52:33Z -> 11:09:22Z`, **`$0.85 USD`**; `<= $0.95 USD` w/ teardown); `brev ls` verified **`0` running instances** (`No instances in org aska`).
+- **PR Shipped (CI GREEN):** **`https://github.com/Moissanite-Labs/silikernels/pull/32`** (`feat/sm120-nvfp4-fwht-sass`, commit `9830b8a`, add-only `studies/sm120-nvfp4-fwht-sass/` + `.github/workflows/verify-sm120-nvfp4-fwht-sass.yml`; **25/25 CI checks GREEN**, `aletheia audit-check` PASS `0` leaks/bare-asserts, `3x -I` + C11 oracle + 7-mutation tamper tests PASS).
+- **Native FP4 SASS & Zero-Spill `ncu`:** Native `F2FP.SATFINITE.E2M1.F32.PACK_AB_MERGE_C` & `F2FP.F16.E2M1.UNPACK_B` (`0` FP4/FP8 codec mismatches). **All 11 `ncu` kernels have `0` spills (`LDL=0, STL=0`)**; all 5 quantisers use `0 B` static SMEM at `92.7–93.4%` DRAM SOL (`83.5–85.0%` occ, `17–18` regs).
+- **Transform Tax (`8192x4096`, steady-state `165.0 W` NVML, `n=24–25`):**
+  - `quant_plain`: `0.2047 ms`, `4.122 uJ/tok` (`0.00%`); `fwht16_uncentered`: `0.2052 ms`, `+0.26%` energy (butterfly hidden under GDDR7 BW);
+  - `fwht16_mc_fused` (zero-extra-shuffle `(H_16 x)_0=4*mu`, saves `3 SHFL.BFLY` & `1 reg` vs `mc_pre`): `0.2169 ms`, `+5.99%` time / `+6.03%` energy;
+  - `fwht64_mc_fused`: `0.2145 ms`, `+4.81%` time / `+4.83%` energy (4× fewer FP32 mean writes than `mc16`).
+- **NVML Run Telemetry & Disclaimer:** `553` samples @ `10.000 Hz` (`55.20 s`, `libnvidia-ml.so.1`), `nvml_avg_power_w=137.07 W`, `peak=168.76 W`, `energy_wh_run=2.10465887 Wh` (board-level total rail draw including idle/GDDR7/PCIe/VRM losses, not isolated on-die/Landauer energy).
+- **Study A (`Φ_16` & Wilkinson RMS Tube, `M=4096, K=1024, N=128`):**
+  - On realistic DC+multi-outlier LLM activations (`multi_outlier_llm_real`, `kurt=26.89`), uncentred `FWHT_16` **worsens** every metric (`Φ_16: 2.480->2.854`, `log_relL2: 0.1323->0.1375`), whereas fused MC `FWHT_16` contracts `Φ_16: 2.480->1.802` (`1.793` w/ `FWHT_64`), cuts logit rel-$L_2$ **`-11.1%`** (`0.1176`), and cuts argmax flips **`-8.4%`** (`717->657`).
+  - Isotropic RMS tube $T_{\mathrm{RMS}}$ concentrates flips **`5×–10×`** (`38.8–51.4%` inside vs `3.0–11.0%` outside across all 7 distributions; BF16 `0` outside).
+  - **Honest Obstruction (`attention_sink_spike`, 1-sparse, zero DC):** `Φ_16` contracts `3.967->1.262`, yet plain NVFP4 wins (`rec_relL2 0.0922` vs `0.1134`, flips `734` vs `861`) because E2M1 is logarithmic: a lone spike snaps onto exact `6.0*s` while Hadamard spreads all 16 entries into E2M1's coarsest `[4, 6]` gap (`33%`).
+- **Study B (12,000-Case `sm_120a` Compiler SASS/FMA Audit):**
+  - `cpu_ieee_nofma` vs `gpu_strict_nofma_O0`: **`0 / 12,000`** sign disagreements (bit-exact cross-arch parity).
+  - Default `-O3 -fmad=true` introduces **`4,435`** divergences vs strict (`659` inter-mode flips; exact flips `1,067->2,760`): `FMUL+FFMA` / `DMUL+DFMA` trigger **`766/2000`** FP32 & **`637/2000`** FP64 determinant sign flips plus **`1,805` (90.25%)** & **`1,725` (86.25%)** antisymmetry violations (witnesses: FP32 `(16391,16390,16394,16393)` exact `+3` -> `-1/-4`; FP64 `(268435463..466)` exact `-2` -> `+6/+8`), and amplify `dot_margin_fp32` errors **`3.65×`** (`188->687`).
+  - `--use_fast_math` collapses `k_orbital_fp32` `98->33` insts to unrefined `MUFU.RCP` (`194` divergences vs default, `244` exact flips).
+  - Mean-centring eliminates **100%** of DC-cliff `FWHT_16` failures: **`0 / 3,000`** errors across FP32, FP16, BF16, and NVFP4 (vs `1400 / 3000 / 3000 / 2937` uncentred).
+- **Local Raw Archive:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/brev_sm120_out/out/` (`41/41` SHA-256 verified) + timing log `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/brev_sm120_stage/brev_timing.log`.

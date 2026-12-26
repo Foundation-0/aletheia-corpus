@@ -1,0 +1,34 @@
+# Build & Self-Publish `Moissanite-Labs/prefix-radix-kv-sharing-certs` (Exact RadixAttention Prefix-Tree Sharing & Causal Suffix-Independence, Shared-Prefix Hit-Rate Conservation, Volatile-Header Cache-Busting & Bidirectional Obstructions & AVX-512F Engine)
+
+Create, rigorously verify, and self-publish a brand-new public Apache-2.0 repository **`Moissanite-Labs/prefix-radix-kv-sharing-certs`** at `[REDACTED_SECRET:unix_home_path]/Projects/prefix-radix-kv-sharing-certs`.
+
+## Mathematical & LLM-Serving Systems Core (Zero-Shared-Code Exact Rational/Integer Certificates + Obstructions)
+Establish exact `fractions.Fraction` / integer algebraic certificates and serving-cache obstructions for **Automatic Prefix Caching / RadixAttention KV-Tree Sharing (vLLM / SGLang)**:
+1. **Exact Causal Suffix-Independence & Block-Aligned Prefix-Hash Sharing Certificates:**
+   - Model a multi-layer causal self-attention prefill operator over exact rational token embeddings and weights in $\mathbb{Q}$ (exact rational causal attention weights $A_{ij} = 0$ for $j > i$):
+     - Certify **exact prefix-state invariance**: for ANY two token sequences $x = p \| s_1$ and $y = p \| s_2$ sharing common prefix $p$ of length $L$, prove constructively in exact $\mathbb{Q}$ that ALL hidden states and KV cache entries at positions $0 \dots L-1$ are **bitwise / rationally identical** ($K_x[0:L] = K_y[0:L]$, $V_x[0:L] = V_y[0:L]$, `0` residual!) regardless of suffix lengths or contents $s_1 \neq s_2$!
+     - Certify **exact block-aligned vs token-granular radix-tree sharing**: for block size $B \in \{1, 4, 8, 16, 32\}$ and request tree $T$ with $R$ requests sharing prefix length $L$, prove exact prefill token-compute reduction
+       $$\text{HitTokens}_{\text{block}}(L, B) = B \cdot \lfloor L / B \rfloor, \qquad \text{WastedSubBlock}(L, B) = L \bmod B$$
+       and exact tree-wide unique KV-slot count $|E(T)|$ vs naive unshared total $\sum_{r=1}^R |x_r|$ (`0` residual!), proving exact **multi-turn / tree-of-thought quadratic-to-linear savings** (a $K$-turn conversation of turn length $\Delta$ requires $O(K^2 \Delta)$ unshared prefill tokens vs exact $K \Delta$ cached tokens!).
+2. **Exact Radix-Tree LRU Leaf-Eviction Invariant & Cache-Schedule Ordering Certificates:**
+   - Model a capacity-$C$ radix KV tree under **leaf-only LRU eviction** (evicting only reference-count-`0` leaf nodes so internal shared ancestor prefixes stay pinned while any descendant is active or more recently used!):
+     - Certify **Belady-free prefix-preservation invariant**: at every step, active in-flight requests retain `100%` of their ancestor prefix blocks (`0` dangling-parent violations!), total live + cached blocks never exceed capacity $C$, and exact hit rate matches independent replay (`0` discrepancy!).
+     - Certify **cache-aware LPM (Longest-Prefix-Match) request scheduling** vs naive FIFO scheduling on fixed capacity $C$: construct explicit interleaved request batches (`A_1, B_1, A_2, B_2, ...` with shared prefixes exceeding $C/2$) proving constructively in exact $\mathbb{Q}$ that **FIFO thrashing collapses prefix hit rate to `0%`**, whereas **LPM radix ordering** raises hit rate to exact $(K-1)/K$ (`>= 75%–93.75%`) with identical total output!
+3. **Exact Volatile-Header Cache-Busting, Bidirectional-Mask & Sliding-Window Boundary Obstructions + Binary32 Attention Drift:**
+   - **Volatile-Header Cache-Busting Obstruction:** Prove constructively that prepending a single changing token (e.g., request timestamp / UUID at index `0`) before a shared $L$-token system prompt destroys **100%** of prefix-tree matches (`HitTokens: L → 0`), forcing full $R \cdot L$ redundant prefill!
+   - **Bidirectional-Mask Sharing Obstruction:** Contrast causal attention against **bidirectional / prefix-LM cross-suffix attention** ($A_{ij} > 0$ for $i < L \le j$): prove constructively in exact $\mathbb{Q}$ that altering suffix token $s_1 \neq s_2$ mutates prefix keys/values at position $0 \dots L-1$ by an exact nonzero distortion $\|K_x[0:L] - K_y[0:L]\|_F^2 > 0$, making prefix KV reuse algebraically unsound under bidirectional masks!
+   - **Sliding-Window Boundary & RoPE Position-Offset Obstruction:** Prove constructively that reusing a cached prefix block at a shifted absolute position $\Delta p \neq 0$ (mid-prompt reuse without position recomputation) breaks RoPE relative-phase alignment with exact nonzero rational error unless rotary phases are re-applied!
+   - Exhibit explicit **binary32 cached-vs-recomputed prefill drift witnesses** (where batched GEMM tiling vs single-query prefill introduces binary32 rounding differences on shared prefix KV values while exact $\mathbb{Q}$ preserves `0` residual!).
+
+## Independent Native C11 + AVX2 + AVX-512F Verification & Benchmarking Engine
+- Build a strict C11 (`-std=c11 -Wall -Wextra -Werror -Wpedantic`) native verifier + SIMD engine with **scalar**, **AVX2**, and **AVX-512F** implementations (`__attribute__((target(...)))` + runtime CPUID dispatch, clean compile with ASan + UBSan) covering:
+  1. Exact `uint32_t` / `uint64_t` batched Longest-Common-Prefix (LCP) length & block-aligned prefix-match counting across packed token-ID arrays (**zero differing bits** across scalar, AVX2, and AVX-512F!).
+  2. Exact `int64_t` batched causal-attention prefix-KV invariance & radix-tree LRU capacity/hit-rate accounting verification (**zero differing bits**!).
+- Include full mutation testing (Python + C fault/corruption injection), deterministic dataset generation (`data/*.jsonl` + exact `SHA256SUMS`), and single-command `make check` (`OMP_NUM_THREADS=1`, peak RSS well below `1 GiB`).
+
+## Verification, Hygiene & Self-Publishing Rules (STRICT)
+- Run Python verification in ALL 3 strict modes: `python3 -I -B`, `python3 -I -O -B`, `python3 -I -B -W error` (0 bare `assert`s, 0 `__pycache__` committed, 0 warnings).
+- Run `aletheia audit-check [REDACTED_SECRET:unix_home_path]/Projects/prefix-radix-kv-sharing-certs` and ensure `PASS` (`WEIGHTS=0`, 0 host paths `[REDACTED_SECRET:unix_home_path]`, 0 secrets, 0 internal IDs, 0 model/vendor names in README/code!).
+- Write README in crisp, direct technical prose (no hype, no filler).
+- Create public repo `Moissanite-Labs/prefix-radix-kv-sharing-certs` (`gh repo create Moissanite-Labs/prefix-radix-kv-sharing-certs --public --description "Exact rational RadixAttention prefix-KV sharing, causal invariance, LPM vs FIFO thrashing, volatile-header and bidirectional obstructions, and AVX-512F engine"`), push clean `main`, verify a fresh public clone in `/tmp` passes `make check` cleanly, and remove the temp clone afterward.
+- Write a `<=24`-line verification receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_ASTRA_W9W_PREFIX_RADIX_KV_SHARING_CERTS_DEC11.md` with exact remote commit SHA, counts, speedup numbers, sanitizer + 3-mode + `audit-check` verdicts.

@@ -1,0 +1,12 @@
+# Wave 1A Verification Receipt — Lean 4 Door 1 (4D Tusi Simplex & Quartic Strata)
+- Repo/Branch: `Foundation-0/continuum` `feat/trace-one-gram-moment-envelope` (PR #96)
+- Commit SHA: `c454f27f7b2e44e430edb7ef456c625aed48bf33`
+- SHA-256:
+  - `b09ec57dbac8` `studies/trace-one-gram-moment-envelope/lean/TraceOneGram/Tusi4DSimplex.lean`
+  - `d59f8c153ee3` `studies/trace-one-gram-moment-envelope/lean/TraceOneGram/Arithmetic.lean`
+  - `d6b5aefbd8ed` `studies/trace-one-gram-moment-envelope/lean/TraceOneGram/Polynomial.lean`
+  - `c0ac15957e7b` `studies/trace-one-gram-moment-envelope/lean/VerifyAxioms.lean`
+  - `a9ef1ce6a8df` `studies/trace-one-gram-moment-envelope/README.md`
+- Theorems: 14 new 4D Tusi simplex & quartic-stratum theorems + 22 existing envelope theorems = 36 main theorems, ALL `[]` (zero axioms — not even `propext`/`Classical.choice`/`Quot.sound`), `0 sorry`, `0 admit`, `0 native_decide`.
+- Verification: `lake build` RC=0 (12 jobs); `leanchecker --fresh` RC=0 on all 5 modules (`Arithmetic`, `Polynomial`, `Envelope`, `Tusi4DSimplex`, `TraceOneGram`).
+- Hygiene: `audit_hygiene.py ok=True` (`home=[] id=[] priv=[] dash=0`) across all 7 touched files.

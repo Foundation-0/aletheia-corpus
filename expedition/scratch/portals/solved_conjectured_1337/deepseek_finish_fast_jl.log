@@ -1,0 +1,166 @@
+│ scratch/pr_stage/pr_math0_fast_jl_walsh_boost/pkg/scripts/verify_fast_jl_walsh.py
+│ @@ -0,0 +1,200 @@
+│ +"""Exact Z/Q verifier for the fast-JL Walsh-block boosting package.
+│ +
+│ +ZERO floats, ZERO bare asserts: all arithmetic uses Python int and
+│ +fractions.Fraction.  Any failed check raises ArithmeticError.
+│ +"""
+│ +from fractions import Fraction as Q
+│ +from random import Random
+│ +
+│ +
+│ +def require(test, msg):
+│ +    if not test:
+│ +        raise ArithmeticError(msg)
+│ +
+│ +
+│ +CHECKS = 0
+│ +
+│ +
+│ +def check(test, msg):
+│ +    global CHECKS
+│ +    CHECKS += 1
+│ +    require(test, msg)
+│ +
+│ +
+│ +# ---------- 1. Exact Sylvester-Walsh-Hadamard matrices ----------
+│ +
+│ +def hadamard(k):
+│ +    H = [[1]]
+│ +    for _ in range(k):
+│ +        H = [row + row for row in H] + [row + [-x for x in row] for row in H]
+│ +    return H
+│ +
+│ +
+│ +def matmul(A, B):
+│ +    m, n, p = len(A), len(B), len(B[0])
+│ +    return [[sum(A[i][l] * B[l][j] for l in range(n)) for j in range(p)]
+│ +            for i in range(m)]
+│ +
+│ +
+│ +def transpose(A):
+│ +    return [list(col) for col in zip(*A)]
+│ +
+│ +
+│ +def frob_sq(A):
+│ +    return sum(v * v for row in A for v in row)
+│ +
+│ +
+│ +def trace(A):
+│ +    return sum(A[i][i] for i in range(len(A)))
+│ +
+│ +
+│ +def submatrix(A, rows, cols):
+│ +    return [[A[i][j] for j in cols] for i in rows]
+│ +
+│ +
+│ +def schatten4(A):
+│ +    G = matmul(transpose(A), A)
+│ +    return trace(matmul(G, G))
+│ +
+│ +
+│ +def signed_perm(H, signs, perm):
+│ +    # (D P H)_{i,j} = signs[i] * H[perm[i]][j], with D signs +-1, P permutation.
+│ +    return [[signs[i] * H[perm[i]][j] for j in range(len(H))] for i in range(len(H))]
+│ +
+│ +
+│ +def is_perm(p, n):
+│ +    return sorted(p) == list(range(n))
+│ +
+│ +
+│ +print("1. Sylvester-Walsh-Hadamard orthogonality and submatrix moments")
+│ +for k in range(2, 7):
+│ +    H = hadamard(k)
+│ +    N = len(H)
+│ +    check(N == 1 << k, f"size N={N}")
+│ +    check(all(v in (1, -1) for row in H for v in row), f"entries +-1 N={N}")
+│ +    check(all(H[i][0] == 1 for i in range(N)), f"first column all ones N={N}")
+│ +    check(matmul(transpose(H), H) == [[N if i == j else 0 for j in range(N)]
+│ +                                      for i in range(N)], f"H^T H = N I N={N}")
+│ +    check(trace(matmul(transpose(H), H)) == N * N, f"tr(H^T H)=N^2 N={N}")
+│ … omitted 122 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/pr_stage/pr_math0_fast_jl_walsh_boost/pkg/scripts/gen_axiom_audit.py
+│ @@ -0,0 +1,13 @@
+│ +import pathlib, re
+│ +root = pathlib.Path('[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/pr_stage/pr_math0_fast_jl_walsh_boost/pkg')
+│ +names = []
+│ +for f in ['FastJL/WalshOrthogonal.lean','FastJL/ExponentBoost.lean','FastJL/SubmatrixWall.lean']:
+│ +    t = (root / f).read_text()
+│ +    for m in re.finditer(r"^theorem\s+([A-Za-z0-9_']+)", t, re.M):
+│ +        names.append(m.group(1))
+│ +lines = ['import FastJL', '']
+│ +for n in names:
+│ +    lines.append(f'#print axioms FastJL.{n}')
+│ +pathlib.Path('/tmp/axiom_audit.lean').write_text('\n'.join(lines) + '\n')
+│ +pathlib.Path('/tmp/theorem_names.txt').write_text('\n'.join(names) + '\n')
+│ +print(len(names), 'theorems,', len(set(names)), 'unique')
+│ scratch/pr_stage/pr_math0_fast_jl_walsh_boost/repo/studies/fast-jl-walsh-block-boosting/README.md
+│ @@ -0,0 +1,38 @@
+│ +# Fast Johnson–Lindenstrauss Walsh-Block Boosting and Exact Submatrix Walls — Pure-`Init` Lean 4.36.0 & Exact $\mathbb{Z}/\mathbb{Q}$ Study
+│ +
+│ +Self-contained pure-`Init` **Lean 4.36.0** package (`0` Mathlib, `0` external dependencies, `0` custom axioms, `0` `native_decide`) together with a zero-float Python (`int` / `fractions.Fraction`) verifier. The package develops exact integer matrix algebra for Sylvester–Walsh–Hadamard blocks, signed-permutation isometries, finite-$N$ submatrix wall witnesses, and the exact rational trajectories of the $`V^T D V`$ exponent-boosting recursion used in the fast Johnson–Lindenstrauss construction.
+│ +
+│ +## Package Layout
+│ +
+│ +- `FastJL.lean` — root module importing the three components.
+│ +- `FastJL/WalshOrthogonal.lean` — finite sums over `Fin n`, `Int` matrices, signed-permutation isometries (`diag_mul_diag`, `permMatrix_transpose_mul_self`), the `V^T D V` block (`vtDV_orthogonal`), Parseval energy conservation (`energy_conservation`), exact Sylvester–Walsh–Hadamard orthogonality $`H_k^T H_k = 2^k I`$ entrywise over $`\mathbb{Z}`$ (`H_gram`), the all-ones column wall witness (`wall_witness`), top-left flat-spectrum dyadic blocks (`topLeft_gram`, `topLeft_flat_spectrum`), and exact $`s \times s`$ submatrix Frobenius energy $`s^2`$ (`frobSq_submatrix_H`).
+│ +- `FastJL/ExponentBoost.lean` — exact rational boosting trajectories: baseline $`a_{n+1} = \frac{3}{2} a_n`$ from $`a_0 = 1/128`$ crosses $`1/4`$ first at $`n = 9`$ with $`a_9 = 19683/65536`$ (`baseExp_first_crossing`, `baseExp_ninth`, `baseExp_output_barrier`); sharpened $`a_{n+1} = 2 a_n - \delta`$ with $`\delta = 1/4096`$ crosses at $`n = 6`$ with $`a_6 = 1985/4096`$ (`sharpExp_sixth`, `sharpExp_inputs_barrier`, `sharpExp_output_barrier`); strict-doubling-cap optimality showing five steps are impossible from $`1/128`$ (`five_steps_cap`, `five_steps_below_quarter`, `iteration_count_summary`).
+│ +- `FastJL/SubmatrixWall.lean` — division-free Cauchy–Schwarz via the Lagrange identity (`lagrange_double_sum`, `cauchy_schwarz`), the Rayleigh/Frobenius upper bound $`\|A x\|^2 \le \mathrm{frob}(A)^2 \|x\|^2`$ (`rayleigh_upper`), tight lower/wall certificates (`wall_tightness`, `wall_lower_exact`), and kernel-checked finite-$N$ `decide` certificates for $`N \in \{4, 8\}`$ (`cert_N4_s2_*`, `cert_N8_s4_*`, `cert_N4_s3_schatten4`, `cert_N4_allones_*`).
+│ +- `scripts/verify_fast_jl_walsh.py` — exact $`\mathbb{Z}/\mathbb{Q}`$ verifier (no floating point, no bare assertions) for Walsh–Hadamard orthogonality and signed-permutation invariance at $`N \in \{4, 8, 16, 32, 64\}`$, submatrix Frobenius and Schatten-4 trace moments, extremal all-ones witnesses, both boosting trajectories, five-step optimality, and the top-$`s`$ pigeonhole wall $`R_V(s)^2 \ge s/N`$.
+│ +
+│ +## Reproducing All Checks
+│ +
+│ +Requires Python 3.11+ (standard library only) and `leanprover/lean4:v4.36.0`.
+│ +
+│ +```bash
+│ +cd studies/fast-jl-walsh-block-boosting
+│ +
+│ +# Lean build with warnings as errors
+│ +lake build --wfail
+│ +
+│ +# Kernel replay of every module
+│ +lake env leanchecker -v FastJL
+│ +LEAN_PATH="$PWD/.lake/build/lib/lean" leanchecker --fresh FastJL
+│ +LEAN_PATH="$PWD/.lake/build/lib/lean" leanchecker --fresh FastJL.WalshOrthogonal
+│ +LEAN_PATH="$PWD/.lake/build/lib/lean" leanchecker --fresh FastJL.ExponentBoost
+│ +LEAN_PATH="$PWD/.lake/build/lib/lean" leanchecker --fresh FastJL.SubmatrixWall
+│ +
+│ +# Exact Z/Q verifier under three flag sets
+│ +PYTHONDONTWRITEBYTECODE=1 python3 -I -B scripts/verify_fast_jl_walsh.py
+│ +PYTHONDONTWRITEBYTECODE=1 python3 -I -O -B scripts/verify_fast_jl_walsh.py
+│ +PYTHONDONTWRITEBYTECODE=1 python3 -I -B -W error scripts/verify_fast_jl_walsh.py
+│ +```
+│ +
+│ +## Scope
+│ +
+│ +This study formalizes and independently verifies the exact finite-dimensional algebra, finite-$N$ submatrix certificates, and exact rational iteration-count arithmetic underlying the block-boosting analysis. It does not formalize the analytic concentration or probability estimates of the full embedding theorem.
+│ /tmp/cleanup_lake.py
+│ @@ -0,0 +1,3 @@
+│ +import shutil
+│ +shutil.rmtree('[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/pr_stage/pr_math0_fast_jl_walsh_boost/repo/studies/fast-jl-walsh-block-boosting/.lake', ignore_errors=True)
+│ +print('deleted .lake')
+│ scratch/portals/solved_conjectured_1337/RECEIPT_FAST_JL_STRIKE.md
+│ @@ -0,0 +1,14 @@
+│ +# Receipt: Fast JL Walsh-Block Boosting & Submatrix Walls
+│ +
+│ +- **Boosting recurrence:** baseline `a_{n+1} = (3/2) a_n` from `a_0 = 1/128` crosses `1/4` first at `n = 9` (`a_9 = 19683/65536`); sharpened `a_{n+1} = 2 a_n - delta` (any fixed `delta > 0` via log absorption) with `delta = 1/4096` crosses at `n = 6` (`a_6 = 1985/4096 < 1/2`).
+│ +- **Proved tightness barrier:** under strict doubling cap `A_{n+1} < 2 A_n` from `A_0 = 32` (scaled 4096), `A_5 <= 993 < 1024` so five steps can never reach `1/4`; six is necessary and sufficient (vs nine in the written proof).
+│ +- **Lean package:** pure `Init`, Lean `4.36.0`, `0` `sorry`, `0` custom axioms, `0` `native_decide`.
+│ +- **Modules/theorems:** 4 modules (`FastJL`, `FastJL.WalshOrthogonal`, `FastJL.ExponentBoost`, `FastJL.SubmatrixWall`), `115` declared theorems (115 unique), `0` warnings.
+│ +- **Build:** `lake clean && lake build --wfail` exit `0`, 0 warnings (both draft `pkg/` and staged repo path).
+│ +- **Axiom audit:** `#print axioms` on all `115` theorems; only `propext`, `Classical.choice`, `Quot.sound` (8 propext-only, 27 propext+Quot.sound, 69 all three, 1 Quot.sound-only; 0 unexpected).
+│ +- **Kernel replay:** `leanchecker -v FastJL` exit `0`; `leanchecker --fresh` exit `0` on all four modules.
+│ +- **Exact verifier:** `scripts/verify_fast_jl_walsh.py`, zero floats, zero bare asserts, `635` exact `Z/Q` checks (N=4..64 orthogonality, signed-perm isometry, Frobenius/Schatten-4 moments, extremal all-ones witness, both trajectories, 5-step barrier, 200-vector top-s wall).
+│ +- **3x R4:** 3 flag sets (`-I -B`, `-I -O -B`, `-I -B -W error`), each run 3x (9 runs): RC `0`, stderr `0` bytes, identical stdout SHA-256 `4ac7fec59b3db921e9705b620080563c9c5691fbefc9e794f4519c0c9b09ee3e`.
+│ +- **Leak scan:** `rg` on staged study returned `RG_EXIT=1` (zero matches for paths, program IDs, vendor/model/CLI names, `Co-Authored-By`, `sorry`).
+│ +- **Staged commit:** `7d739207e1daea3d4bb7b5aace0f064f436721ab` on branch `feat/fast-jl-walsh-block-boosting-and-submatrix-walls`, path `studies/fast-jl-walsh-block-boosting/`; author/committer `Ahraz Arifuddin <ahraz.arifuddin@gmail.com>`; NOT pushed, no PR opened. `.lake/` removed.
+│ +- **Issue #1726 port note:** the core finite-N proposition (`H_k^T H_k = 2^k I`, all-ones wall witness, top-left flat spectrum, `s×s` submatrix Frobenius `s^2`, Lagrange Cauchy–Schwarz, and the exact `3/2` vs `2a - delta` rational trajectories with the 5-step optimality barrier) maps directly into `results/fast-johnson-lindenstrauss/` in `1337isnot1337/solved-conjectures`: register the modules under its `lean/` shared package/ProofAudit (or vendor the self-contained pure-`Init` package), link the sharpened six-step result to `power.md`/`embedding.md` where nine layers were used, and cite the exact verifier as a replacement/extension of `check_constants`.
+Done.
+
+- Lean package already compiled cleanly under Lean 4.36.0; `lake clean && lake build --wfail` exits 0 with 0 warnings, 4 modules / 115 theorems, all `#print axioms` standard-only, `leanchecker -v FastJL` and `--fresh` on all 4 modules exit 0.
+- Wrote and ran `pkg/scripts/verify_fast_jl_walsh.py`: 635 exact `Z/Q` checks, zero floats, zero bare asserts; 9 runs across the 3 flag sets all RC 0, 0 stderr, identical stdout SHA-256 `4ac7fec59b3db921e9705b620080563c9c5691fbefc9e794f4519c0c9b09ee3e`.
+- Staged into `Foundation-0/math0` under `studies/fast-jl-walsh-block-boosting/` (no `.lake`, no caches), re-built cleanly, deleted `.lake`, re-verified, leak scan `RG_EXIT=1`.
+- Committed as `7d739207e1daea3d4bb7b5aace0f064f436721ab` on `feat/fast-jl-walsh-block-boosting-and-submatrix-walls` with the requested author/committer; not pushed.
+- Receipt written to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/portals/solved_conjectured_1337/RECEIPT_FAST_JL_STRIKE.md` (14 lines).
+
+session_id: local-bdd1b360ac8c6775f25dfedf58f202fd6043d1b47e307b083bb1302583ef28e6

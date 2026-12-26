@@ -1,0 +1,155 @@
+import Erdos700
+
+/-!
+# Five distinct prime factors in Erdős 700(a)
+
+The first possible largest prime is 37. The first possible product is 21630.
+For each other product in either range a certificate gives one index and
+two prime factors omitted by its binomial coefficient.
+-/
+
+namespace Erdos700
+namespace Five
+
+open Finset
+
+private def carry (n k p j : ℕ) : Bool :=
+  Nat.ble (p ^ j) (k % (p ^ j) + (n - k) % (p ^ j))
+
+private def seen (n k p h : ℕ) : Bool :=
+  (List.range' 1 h).any (carry n k p)
+
+private def part (n k p : ℕ) : ℕ :=
+  if seen n k p 16 then p else 1
+
+private def score (n k c d e : ℕ) : ℕ :=
+  part n k 2 * part n k 3 * part n k c * part n k d * part n k e
+
+private def segment (n c d e start len : ℕ) : Bool :=
+  (List.range' start len).all (fun k => Nat.ble (n / e) (score n k c d e))
+
+set_option maxRecDepth 32768
+set_option maxHeartbeats 4000000
+
+variable {a b c d e n k p h : ℕ}
+
+private theorem visible (hp : p.Prime) (hk : k ≤ n) (hd : p ∣ n) :
+    part n k p ∣ p ∧ part n k p ∣ Nat.gcd n (n.choose k) := by
+  unfold part
+  split
+  · rename_i he
+    obtain ⟨i, hi, hc⟩ := List.any_eq_true.mp he
+    obtain ⟨h1, h2⟩ := List.mem_range'_1.mp hi
+    refine ⟨dvd_refl _, Nat.dvd_gcd hd ((hp.dvd_iff_one_le_factorization
+      (Nat.choose_pos hk).ne').mpr ?_)⟩
+    rw [Nat.factorization_choose hp hk (show Nat.log p n < Nat.log p n + 17 by omega)]
+    exact card_pos.mpr ⟨i, mem_filter.mpr ⟨mem_Ico.mpr ⟨h1, by omega⟩, Nat.ble_eq.mp hc⟩⟩
+  · exact ⟨one_dvd _, one_dvd _⟩
+
+private theorem combine {i j x y z : ℕ} (hij : i.Coprime j)
+    (hx : x ∣ i ∧ x ∣ z) (hy : y ∣ j ∧ y ∣ z) : x * y ∣ i * j ∧ x * y ∣ z :=
+  ⟨Nat.mul_dvd_mul hx.1 hy.1,
+    (Nat.Coprime.of_dvd hx.1 hy.1 hij).mul_dvd_of_dvd_of_dvd hx.2 hy.2⟩
+
+private theorem absent (hp : p.Prime) (hk : k ≤ n) (hn : 0 < n)
+    (hh : n < p ^ h) (he : seen n k p h = false) :
+    p.Coprime (Nat.gcd n (n.choose k)) := by
+  apply hp.coprime_iff_not_dvd.mpr
+  intro hd
+  have hpos := hp.factorization_pos_of_dvd (Nat.choose_pos hk).ne'
+    (hd.trans (Nat.gcd_dvd_right _ _))
+  rw [Nat.factorization_choose hp hk (Nat.log_lt_of_lt_pow hn.ne' hh)] at hpos
+  obtain ⟨i, hi⟩ := card_pos.mp hpos
+  obtain ⟨hi, hc⟩ := mem_filter.mp hi
+  have hh' := mem_Ico.mp hi
+  have : seen n k p h = true := List.any_eq_true.mpr
+    ⟨i, List.mem_range'_1.mpr ⟨hh'.1, by omega⟩, Nat.ble_eq.mpr hc⟩
+  simp [he] at this
+
+private theorem from_segment {u v : ℕ} (hs : segment n c d e u v = true)
+    (lo : u ≤ k) (hi : k < u + v) : n / e ≤ score n k c d e :=
+  Nat.ble_eq.mp (List.all_eq_true.mp hs k (List.mem_range'_1.mpr ⟨lo, hi⟩))
+
+private theorem positive (hc : c.Prime) (hd : d.Prime) (he : e.Prime)
+    (hfac : 2 ∣ n ∧ 3 ∣ n ∧ c ∣ n ∧ d ∣ n ∧ e ∣ n ∧
+      Nat.Coprime 6 c ∧ Nat.Coprime (6 * c) d ∧ Nat.Coprime (6 * c * d) e)
+    (hsize : 1 < e ∧ e ≤ n / 2 ∧ n < e ^ 5 ∧ seen n e e 5 = false)
+    (hall : ∀ k, 1 < k → k ≤ n / 2 → n / e ≤ score n k c d e) : f n = n / e := by
+  obtain ⟨h2, h3, hcn, hdn, hen, h6, h6c, h6cd⟩ := hfac
+  obtain ⟨hel, heh, hh, hu⟩ := hsize
+  have mem : Nat.gcd n (n.choose e) ∈ fSet n := ⟨e, hel, heh, rfl⟩
+  have hn : 0 < n := by omega
+  refine le_antisymm ((show f n ≤ _ from Nat.sInf_le mem).trans ?_) ?_
+  · have hco := absent he (by omega : e ≤ n) hn hh hu
+    have hdiv : Nat.gcd n (n.choose e) ∣ e * (n / e) := by
+      rw [Nat.mul_div_cancel' hen]
+      exact Nat.gcd_dvd_left _ _
+    exact Nat.le_of_dvd (Nat.div_pos (by omega) (by omega)) (hco.symm.dvd_of_dvd_mul_left hdiv)
+  · have hm : f n ∈ fSet n := Nat.sInf_mem ⟨_, mem⟩
+    obtain ⟨k, hk, hkn, eq⟩ := hm
+    have kle : k ≤ n := by omega
+    have h23 := combine (by decide : Nat.Coprime 2 3)
+      (visible Nat.prime_two kle h2) (visible Nat.prime_three kle h3)
+    have h23c := combine h6 h23 (visible hc kle hcn)
+    have h23cd := combine h6c h23c (visible hd kle hdn)
+    have hscore := (combine h6cd h23cd (visible he kle hen)).2
+    rw [eq]
+    exact (hall k hk hkn).trans (Nat.le_of_dvd (Nat.gcd_pos_of_pos_left _ hn) hscore)
+
+/-! A failed equality is certified by a pair of omitted prime factors. -/
+
+private def rejects (n e k p q : ℕ) : Bool :=
+  decide (1 < k ∧ k ≤ n / 2 ∧ p.Prime ∧ q.Prime ∧ p ≠ q ∧
+    e < p * q ∧ p * q ∣ n ∧ n < p ^ 24 ∧ n < q ^ 24) &&
+    !(seen n k p 24) && !(seen n k q 24)
+
+private theorem reject_sound {q : ℕ} (he : e ∣ n) (hc : rejects n e k p q = true) :
+    f n < n / e := by
+  simp only [rejects, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hc
+  obtain ⟨⟨⟨hk, hkn, hp, hq, _, hlt, hdiv, h1, h2⟩, ha⟩, hb⟩ := hc
+  have hn : 0 < n := by omega
+  have hco := (absent hp (by omega : k ≤ n) hn h1 ha).mul_left
+    (absent hq (by omega : k ≤ n) hn h2 hb)
+  let g := Nat.gcd n (n.choose k)
+  have hmem : g ∈ fSet n := ⟨k, hk, hkn, rfl⟩
+  have hgd : g ∣ p * q * (n / (p * q)) := by
+    rw [Nat.mul_div_cancel' hdiv]
+    exact Nat.gcd_dvd_left _ _
+  have hpos := Nat.div_pos (Nat.le_of_dvd hn hdiv) (Nat.mul_pos hp.pos hq.pos)
+  have hle : g ≤ n / (p * q) := Nat.le_of_dvd hpos (hco.symm.dvd_of_dvd_mul_left hgd)
+  have hl : n / (p * q) < n / e := by
+    rw [Nat.div_lt_iff_lt_mul (Nat.mul_pos hp.pos hq.pos)]
+    exact (Nat.div_mul_cancel he).symm.trans_lt (Nat.mul_lt_mul_of_pos_left hlt
+      (Nat.div_pos (Nat.le_of_dvd hn he) (Nat.pos_of_dvd_of_pos he hn)))
+  exact (show f n ≤ g from Nat.sInf_le hmem).trans_lt
+    (hle.trans_lt hl)
+
+private def small : List ℕ := [2,3,5,7,11,13,17,19,23,29,31,37]
+private def large : List ℕ := [41,43,47,53,59,61,67,71,73,79,83,89,97,101,103]
+
+private def below (u : ℕ) := small.filter fun v => decide (v < u)
+
+private def rows (e : ℕ) : List ℕ :=
+  let ds := below (if e ≤ 37 then e else 24)
+  (ds.flatMap fun d => (below d).flatMap fun c =>
+    (below c).flatMap fun b => (below b).map fun a => a * b * c * d * e).filter
+      (fun n => decide ((e ≤ 37 ∨ n ≤ 21630) ∧ n ≠ 48174 ∧ n ≠ 21630))
+
+private def verify (e : ℕ) : List ℕ → List (ℕ × ℕ × ℕ) → Bool
+  | [], [] => true
+  | n :: ns, (k, p, q) :: cs => rejects n e k p q && verify e ns cs
+  | _, _ => false
+
+private theorem covered (he : e ∣ n) {ns : List ℕ} {cs : List (ℕ × ℕ × ℕ)}
+    (hcheck : verify e ns cs = true) (hn : n ∈ ns) : f n < n / e := by
+  induction ns generalizing cs with
+  | nil => simp at hn
+  | cons i is ih =>
+    cases cs with
+    | nil => simp [verify] at hcheck
+    | cons t ts =>
+      rcases t with ⟨k,p,q⟩
+      rw [verify, Bool.and_eq_true] at hcheck
+      rcases List.mem_cons.mp hn with rfl | h
+      · exact reject_sound he hcheck.1
+      · exact ih hcheck.2 h

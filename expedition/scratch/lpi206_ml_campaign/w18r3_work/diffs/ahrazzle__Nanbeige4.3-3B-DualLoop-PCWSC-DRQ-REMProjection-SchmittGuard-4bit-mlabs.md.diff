@@ -1,0 +1,58 @@
+--- ahrazzle/Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-REMProjection-SchmittGuard-4bit-mlabs:before
++++ ahrazzle/Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-REMProjection-SchmittGuard-4bit-mlabs:after
+@@ -28,5 +28,5 @@
+   <a href="https://huggingface.co/ahrazzle/Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-4bit-mlabs">v1 Parent</a> |
+   <a href="https://huggingface.co/collections/ahrazzle/best-in-class-standard-stack-6b060e6988afd65942cd7768">Collection</a> |
+-  <a href="https://github.com/Moissanite-Labs/quant">SiliQuant</a> |
++  <a href="https://github.com/Moissanite-Labs/quant">Moissanite Quant</a> |
+   <a href="https://github.com/Foundation-0/bi0">bi0</a> |
+   <a href="https://github.com/Foundation-0/aletheia">Aletheia</a> |
+@@ -37,9 +37,9 @@
+ </p>
+ 
+-# SiliNanbeige-4.3-3B-v2
++# Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-REMProjection-SchmittGuard-4bit-mlabs
+ 
+ ## In plain words
+ 
+-SiliNanbeige-4.3-3B-v2 is a 4-bit compressed copy of Nanbeige's 4.3-3B model, a "looped" transformer that runs the same 22 layers twice, with two extra stabilisation mechanisms stacked on top. It is built from the v1 4-bit checkpoint without re-quantising anything: the packed weights stay bit-identical, and the release adds a small input projector at 88 sites plus a runtime guard that watches the boundary between the two loops. It is for research on how looped models amplify off-manifold perturbations and for low-VRAM inference (3.4742 GiB), not as a new model or a broad reasoning benchmark. It loads through transformers with trust_remote_code=True, and a Triton kernel gives 10.59 tok/s decode on an L4. The honest trade-off: WikiText-2 perplexity improves from 31.8153 to 31.1992 and KL divergence from 0.193105 to 0.190704, but C4 perplexity moves slightly the other way (48.1813 to 49.1356) and the 16-prompt exact check drops from 9/16 to 8/16, so the gain is not uniform. The guard latches on gross injected perturbations but not on mild in-manifold ones.
++Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-REMProjection-SchmittGuard-4bit-mlabs is a 4-bit compressed copy of Nanbeige's 4.3-3B model, a "looped" transformer that runs the same 22 layers twice, with two extra stabilisation mechanisms stacked on top. It is built from the v1 4-bit checkpoint without re-quantising anything: the packed weights stay bit-identical, and the release adds a small input projector at 88 sites plus a runtime guard that watches the boundary between the two loops. It is for research on how looped models amplify off-manifold perturbations and for low-VRAM inference (3.4742 GiB), not as a new model or a broad reasoning benchmark. It loads through transformers with trust_remote_code=True, and a Triton kernel gives 10.59 tok/s decode on an L4. The honest trade-off: WikiText-2 perplexity improves from 31.8153 to 31.1992 and KL divergence from 0.193105 to 0.190704, but C4 perplexity moves slightly the other way (48.1813 to 49.1356) and the 16-prompt exact check drops from 9/16 to 8/16, so the gain is not uniform. The guard latches on gross injected perturbations but not on mild in-manifold ones.
+ 
+ | Quick read | Result |
+@@ -63,5 +63,5 @@
+ - **Matched-null controls:** random projection bases in the same orthogonal complement were tested alongside, and they made the drift measures worse, which is evidence the chosen directions are doing real work rather than any projection helping.
+ 
+-`SiliNanbeige-4.3-3B-v2` compounds two verified Dual-Loop stabilisation mechanisms directly onto [`ahrazzle/Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-4bit-mlabs`](https://huggingface.co/ahrazzle/Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-4bit-mlabs) (commit `71b4ecaa68c575f3c743703535d219310cadf8ef`) without re-quantising its packed 4-bit weights: a factorised Hessian-orthogonal `REM(eps=0.30, k=64)` input projector across all 88 decoder linear input sites, and a zero-parameter runtime `SchmittMultiBandLoopGuard` operating across the Loop-1 / Loop-2 recurrence boundary.
++`Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-REMProjection-SchmittGuard-4bit-mlabs` compounds two verified Dual-Loop stabilisation mechanisms directly onto [`ahrazzle/Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-4bit-mlabs`](https://huggingface.co/ahrazzle/Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-4bit-mlabs) (commit `71b4ecaa68c575f3c743703535d219310cadf8ef`) without re-quantising its packed 4-bit weights: a factorised Hessian-orthogonal `REM(eps=0.30, k=64)` input projector across all 88 decoder linear input sites, and a zero-parameter runtime `SchmittMultiBandLoopGuard` operating across the Loop-1 / Loop-2 recurrence boundary.
+ 
+ Looped transformers reuse the same 22 physical decoder blocks across two sequential passes (`num_loops = 2`), so ungrounded directions that sit outside the calibration Hessian can compound across passes rather than damp out. Our v1 checkpoint solved the 4-bit quantisation side of that recurrence by quantising against the joint Loop-1 + Loop-2 Hessian (`PC-WSC + DRQ`) rather than Loop-1 alone. `v2` leaves every single one of those 154 packed `SymInt4Linear` `qweight` and `scales` tensors bit-identical to `v1` and adds two orthogonal defences: `REM` attenuates off-support Loop-2 dream modes at the linear inputs (`-9.53%` `DreamAmp`, `-5.34%` logit-facing `AdvPost`, `-17.17%` `AdvGain`, while *lowering* WikiText-2 KLD from `0.193105` to `0.190704` and perplexity from `31.8153` to `31.1992`), whereas the runtime Schmitt guard watches four directional Dual-Loop holonomy bands and latches contractive Loop-2 damping only when representations leave the clean envelope (`0/76` clean false positives and `0.00000000` KLD drift on clean text, `93.75%` chattering-flip suppression, and `-38.74%` further post-guard holonomy contraction on Gaussian off-manifold injections).
+@@ -170,6 +170,6 @@
+ 
+ ```bash
+-hf download ahrazzle/Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-REMProjection-SchmittGuard-4bit-mlabs --local-dir ./SiliNanbeige-4.3-3B-v2
+-cd ./SiliNanbeige-4.3-3B-v2 && sha256sum -c SHA256SUMS
++hf download ahrazzle/Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-REMProjection-SchmittGuard-4bit-mlabs --local-dir ./Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-REMProjection-SchmittGuard-4bit-mlabs
++cd ./Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-REMProjection-SchmittGuard-4bit-mlabs && sha256sum -c SHA256SUMS
+ ```
+ 
+@@ -178,5 +178,5 @@
+ ```bash
+ python3 load_and_infer.py \
+-  --model ./SiliNanbeige-4.3-3B-v2 \
++  --model ./Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-REMProjection-SchmittGuard-4bit-mlabs \
+   --prompt "What is 2^12 - 1000? Reply with only the integer." \
+   --max-new-tokens 64
+@@ -189,5 +189,5 @@
+ from transformers import AutoModelForCausalLM, AutoTokenizer
+ 
+-model_id = "./SiliNanbeige-4.3-3B-v2"  # or "ahrazzle/Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-REMProjection-SchmittGuard-4bit-mlabs"
++model_id = "./Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-REMProjection-SchmittGuard-4bit-mlabs"  # or "ahrazzle/Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-REMProjection-SchmittGuard-4bit-mlabs"
+ tokenizer = AutoTokenizer.from_pretrained(model_id, trust_remote_code=True)
+ model = AutoModelForCausalLM.from_pretrained(
+@@ -244,5 +244,5 @@
+ ## Custom Infrastructure Stack & Source Repositories
+ 
+-- **Quantisation, REM Subspace & Verification Study:** [Moissanite-Labs/siliquant](https://github.com/Moissanite-Labs/quant)
++- **Quantisation, REM Subspace & Verification Study:** [Moissanite-Labs/quant](https://github.com/Moissanite-Labs/quant)
+ - **Schmitt Hysteresis & Multi-Band Loop Control Primitives:** [Foundation-0/bi0](https://github.com/Foundation-0/bi0)
+ - **Verification & Audit Tooling:** [Foundation-0/aletheia](https://github.com/Foundation-0/aletheia)

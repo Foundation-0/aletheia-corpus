@@ -1,0 +1,39 @@
+# Build & Self-Publish `Moissanite-Labs/fp8-e4m3-e5m2-format-certs` (Exact Exhaustive 256-Code E4M3FN & E5M2 Bit-Level Algebra, Dynamic Range vs Precision Tradeoff, Exact RTNE Rounding, Subnormal & Overflow Obstructions & AVX-512F Engine)
+
+Create, rigorously verify, and self-publish a brand-new public Apache-2.0 repository **`Moissanite-Labs/fp8-e4m3-e5m2-format-certs`** at `[REDACTED_SECRET:unix_home_path]/Projects/fp8-e4m3-e5m2-format-certs`.
+
+## Mathematical & Low-Precision Arithmetic Core (Zero-Shared-Code Exact Rational/Integer Certificates + Obstructions)
+Establish exact `int` / `fractions.Fraction` bit-exact certificates and obstructions for **OCP/IEEE FP8 Formats (`E4M3FN` and `E5M2`), Complete 256-Code Finite Enumeration, Exact Tie-to-Even Rounding, and Block/Tensor Scaling**:
+1. **Exact Exhaustive 256-Code Enumeration & Complete Dyadic-Rational Value Tables (`E4M3FN` & `E5M2`):**
+   - Decode ALL `256` 8-bit patterns (`0x00 .. 0xFF`) of **BOTH** standard FP8 formats into exact `fractions.Fraction` dyadic rationals ($m \cdot 2^e$) + special classifications (`+0, -0, subnormal, normal, +inf, -inf, NaN`):
+     - **`E4M3FN` (bias `7`, NO infinities, ONLY `0x7F` & `0xFF` are NaN!):**
+       - Certify exact counts: `2` zeros (`+0, -0`), `14` finite subnormals (`±1/512 .. ±7/512`, spacing `2^{-9} = 1/512`), `238` finite normals (`±1/64 .. ±448`, max finite `448 = (1 + 6/8) \cdot 2^8`!!), `0` infinities, `2` NaNs (`0x7F, 0xFF`) -> exact sum `2 + 14 + 238 + 0 + 2 = 256`!
+       - Certify exact smallest positive subnormal `2^{-9} = 1/512`, smallest positive normal `2^{-6} = 1/64`, max finite `448`, and exact ULP spacing `2^{e - 3}` across every binade!
+     - **`E5M2` (IEEE-754 compliant, bias `15`, `0x7C/0xFC` = `±inf`, `0x7D..0x7F / 0xFD..0xFF` = `NaN`):**
+       - Certify exact counts: `2` zeros, `6` finite subnormals (`±2^{-16} .. ±3 \cdot 2^{-16}`), `240` finite normals (`±2^{-14} .. ±57344`, max finite `57344 = (1 + 3/4) \cdot 2^{15}`!), `2` infinities, `6` NaNs -> exact sum `2 + 6 + 240 + 2 + 6 = 256`!
+   - Certify **exact monotonicity & sign-magnitude bijection**: for both formats, stripping the sign bit maps all finite non-negative codes `0x00 .. max_finite_code` strictly monotonically onto $\mathbb{Q}_{\ge 0}$ (`0` inversions!), and exact negation flips ONLY bit 7!
+2. **Exact Tie-to-Even (RTNE) Quantization, Exact Error Envelopes & Complete $256 \times 256$ Exact-Accumulated Dot-Product & Casting Theorems:**
+   - Implement exact rational **IEEE Round-to-Nearest-Even (RTNE)** encoders `encode_e4m3fn(q)` and `encode_e5m2(q)` (both saturating and non-saturating/overflowing modes!):
+     - Certify **exact idempotence** `encode(decode(c)) == c` across ALL `254` finite `E4M3FN` codes and ALL `248` finite `E5M2` codes (`0` mismatches!).
+     - Certify **exact half-ULP tie-to-even parity** at EVERY SINGLE exact midpoint between consecutive finite representable values (all `126` positive midpoints in `E4M3FN` and all `123` positive midpoints in `E5M2`): verify exact tie resolution selects the code with LSB `== 0`, and shifting by $\pm \epsilon = \pm 2^{-30}$ strictly flips the rounded code to the nearest neighbor!
+     - Certify the **exact dynamic-range vs relative-precision duality theorem** between `E4M3FN` and `E5M2`:
+       - Inside every shared normal binade $[2^e, 2^{e+1})$ ($e \in [-6, 8]$), worst-case relative rounding error satisfies $\varepsilon_{\mathrm{E4M3}} \le 2^{-4} = 1/16$ (`6.25%`) vs $\varepsilon_{\mathrm{E5M2}} \le 2^{-3} = 1/8$ (`12.5%`) — **exact `2×` tighter relative error for `E4M3FN`!**
+       - Dynamic range span (`max / min_normal`): `E5M2` covers `57344 / 2^{-14} = 939,524,096 \approx 2^{29.8}` vs `E4M3FN` covering `448 / 2^{-6} = 28,672 \approx 2^{14.8}` — **exact `32,768×` (`2^{15}×`) wider normal dynamic range for `E5M2`!** (explaining constructively why training uses `E4M3` for forward weights/activations and `E5M2` for gradients!).
+   - Certify **exact `FP8 × FP8` product integer-mantissa bit-width theorem**: every finite `E4M3FN × E4M3FN` product lies on the exact dyadic grid $2^{-18} \mathbb{Z}$ (mantissa product $\le 15 \times 15 = 225 < 2^8$), proving that a `32`-bit / `int64` Kulisch/fixed-point accumulator sums arbitrary dot products of `E4M3FN` values with **ZERO rounding error** (contrast with naive `FP8` sequential accumulation!).
+3. **Exact `E4M3FN` Overflow-to-NaN vs Saturate Obstruction, Subnormal Underflow Collapse & Double-Rounding (`FP32 -> FP16 -> FP8`) Discrepancy Witness:**
+   - **Non-Saturating `E4M3FN` Overflow-to-NaN Obstruction:** Because `E4M3FN` has NO `±inf`, exhibit exact rational boundary `448 + 16 = 464` (midpoint between `448` and phantom `480`): prove that `463` rounds to `448`, `464` rounds to `448` (even LSB `0x7E` -> wait verify LSB of `448` (`0x7E`, LSB `0`!) vs `464 + 1 = 465` overflowing to `NaN` (`0x7F`) in non-saturating mode vs `448` in saturating mode!! — check exact LSB in oracle!).
+   - **Double-Rounding (`Q -> FP16 -> E4M3FN` vs Direct `Q -> E4M3FN`) Obstruction:** Exhibit an explicit exact rational witness $q \in \mathbb{Q}$ lying slightly below an `E4M3FN` midpoint where intermediate rounding to `binary16` snaps $q$ ONTO the exact `E4M3FN` midpoint, causing `E4M3FN` RTNE to round to the WRONG code compared to direct exact rounding from $\mathbb{Q}$ (`0` tolerance, exact bit witness!).
+   - **Sequential FP8 Accumulation Catastrophic Swamping Witness:** Summing `256` copies of `1/8` in sequential `E4M3FN` stalls permanently at `16.0` (because `ULP(16.0) = 2.0`, so `16.0 + 0.125 = 16.0`!! `50%` total sum lost!), whereas exact integer/FP32 accumulation returns exact `32.0`!
+
+## Independent Native C11 + AVX2 + AVX-512F Verification & Benchmarking Engine
+- Build a strict C11 (`-std=c11 -Wall -Wextra -Werror -Wpedantic`) native verifier + SIMD engine with **scalar**, **AVX2**, and **AVX-512F** implementations (`__attribute__((target(...)))` + runtime CPUID dispatch, clean compile with ASan + UBSan) covering:
+  1. Exhaustive bit-exact `E4M3FN` and `E5M2` decode-to-scaled-integer + RTNE re-encode idempotence and midpoint tie-to-even verification across ALL `256` codes & packed batch arrays (**zero differing bits** across scalar, AVX2, and AVX-512F!).
+  2. Exact `int64_t` Kulisch/fixed-point `E4M3FN × E4M3FN` batched dot-product accumulation vs naive sequential `E4M3FN` swamping comparison (**zero differing bits**!).
+- Include full mutation testing (Python + C fault/corruption injection), deterministic dataset generation (`data/*.jsonl` + exact `SHA256SUMS`), and single-command `make check` (`OMP_NUM_THREADS=1`, peak RSS well below `1 GiB`).
+
+## Verification, Hygiene & Self-Publishing Rules (STRICT)
+- Run Python verification in ALL 3 strict modes: `python3 -I -B`, `python3 -I -O -B`, `python3 -I -B -W error` (0 bare `assert`s, 0 `__pycache__` committed, 0 warnings).
+- Run `aletheia audit-check [REDACTED_SECRET:unix_home_path]/Projects/fp8-e4m3-e5m2-format-certs` and ensure `PASS` (`WEIGHTS=0`, 0 host paths `[REDACTED_SECRET:unix_home_path]`, 0 secrets, 0 internal IDs, 0 model/vendor names in README/code!).
+- Write README in crisp, direct technical prose (no hype, no filler).
+- Create public repo `Moissanite-Labs/fp8-e4m3-e5m2-format-certs` (`gh repo create Moissanite-Labs/fp8-e4m3-e5m2-format-certs --public --description "Exhaustive 256-code exact dyadic-rational E4M3FN and E5M2 FP8 algebra, RTNE midpoint ties, Kulisch exact accumulation, double-rounding and swamping obstructions, and AVX-512F engine"`), push clean `main`, verify a fresh public clone in `/tmp` passes `make check` cleanly, and remove the temp clone afterward.
+- Write a `<=24`-line verification receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_ASTRA_W12K_FP8_E4M3_E5M2_FORMAT_CERTS_DEC11.md` with exact remote commit SHA, counts, speedup numbers, sanitizer + 3-mode + `audit-check` verdicts.

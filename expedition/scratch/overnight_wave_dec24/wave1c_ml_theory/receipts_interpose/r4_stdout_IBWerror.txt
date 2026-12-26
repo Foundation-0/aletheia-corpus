@@ -1,0 +1,70 @@
+PASS A0_ast_self_audit | no bare asserts, no float/complex constants, no em/en dashes, no random/numpy/torch
+== PART A: hierarchical Markov/grammar chunking ==
+PASS A1_block_length | 8 bytes per super-phrase, 4 bytes per phrase, 2 phrases per super-phrase
+PASS A2_stationary_uniform | pi T = pi exactly, pi = (1/4,1/4,1/4,1/4)
+PASS A3_top_entropy_rate | h_top = 7/4 bits/super-phrase
+PASS A4_true_byte_entropy_rate | 7/32 bits/byte (deterministic grammar expansion)
+PASS A5_flat_order1 | 2 bits/super-phrase = 1/4 bit/byte (context cannot reach S_prev)
+PASS A6_flat_order8_optimal | 7/4 bits/super-phrase, needs 8-byte context
+PASS A7_layer1_order1 | 2 bits/super-phrase (phrase order 1 still misses S_prev)
+PASS A8_layer1_order2_optimal | 7/4 bits/super-phrase, needs 2-phrase context
+PASS A9_layer2_order1_optimal | 7/4 bits/super-phrase, needs 1-symbol context
+PASS A10_excess_rate | flat order-1 excess = 1/4 bit/super-phrase = 1/32 bit/byte
+PASS A11_informative_step | H(X_0 | X_prev) = 2 bits (boundary step carries the phrase)
+PASS A11_dead_step_j1 | 0 bits (PAD emission), yet costs one attenuation factor
+PASS A11_dead_step_j2 | 0 bits (PAD emission), yet costs one attenuation factor
+PASS A11_dead_step_j3 | 0 bits (PAD emission), yet costs one attenuation factor
+PASS A11_dead_step_j4 | 0 bits (PAD emission), yet costs one attenuation factor
+PASS A11_dead_step_j5 | 0 bits (PAD emission), yet costs one attenuation factor
+PASS A11_dead_step_j6 | 0 bits (PAD emission), yet costs one attenuation factor
+PASS A11_dead_step_j7 | 0 bits (PAD emission), yet costs one attenuation factor
+PASS A11_dead_step_count | 7 of 8 byte steps informationally dead
+PASS A12_attenuation_1_boundary | flat 1/256, layer1 1/4, layer2 1/2
+PASS A13_snr_ratio_k1 | SNR_L2/SNR_flat = 2^14 * 8 = 131072 (noise variance proportional to step count)
+PASS A14_exponential_separation_k4 | flat/L2 signal ratio = 2^-28 across 4 boundaries (carry-depth blowup)
+PASS A15_compute_factors | attention 64x, MLP 8x (flat vs layer2); 16x/4x vs layer1
+PASS A16_params_flat1 | 11 reachable phase-aware contexts, 3 free params
+PASS A17_params_optimal_tie | 12 free params for ALL optimal models: gain is depth/compute, not table size
+PASS A18_null_misaligned | misaligned 4-byte blocks: 2 bits/super-phrase, no gain over flat order-1
+PASS A19_null_shuffled | iid null: 2 bits/super-phrase everywhere; I(S_t;S_prev) = 1/4 bit is the entire chunking gain
+PASS A20_mdl | MDL flat1 = 2136, flat8 = L2 = 1952 bits (tie in bits; L2 uses 8x fewer sequential steps)
+PASS A21_phase_mixing_obstruction | phase-blind P(next=s|PAD) = 1/28, non-dyadic: exact log2 impossible without positional encoding
+== PART B1: SGQ4 sign asymmetry (exact reproduction) ==
+PASS B1_binary_inversion | 254/256 binary groups invert (all except uniform)
+PASS B2_witness_7_of_8 | seven -1/2 penalties + one 0: A_wrong = +7/16
+PASS B3_k1_wrong_adv | A_wrong = +1/16 on all 7 wrong rollouts
+PASS B3_k2_wrong_adv | A_wrong = +2/16 on all 6 wrong rollouts
+PASS B3_k3_wrong_adv | A_wrong = +3/16 on all 5 wrong rollouts
+PASS B3_k4_wrong_adv | A_wrong = +4/16 on all 4 wrong rollouts
+PASS B3_k5_wrong_adv | A_wrong = +5/16 on all 3 wrong rollouts
+PASS B3_k6_wrong_adv | A_wrong = +6/16 on all 2 wrong rollouts
+PASS B3_k7_wrong_adv | A_wrong = +7/16 on all 1 wrong rollouts
+PASS B4_spurious_total_peak | total spurious advantage k(8-k)/16 peaks at +1 for k=4
+PASS B5_raw_sum_zero | sum of raw advantages = 0 in all 6561 groups
+PASS B6_ternary_zero_violations | 0/6561 asymmetric-clip violations
+PASS B7_pass_preservation | passing rollouts keep strictly positive advantage in all 6304 mixed groups (3^8 - 2^8 - 1)
+== PART B2: reward-seeking as quotient-MDP negative cycle / L-Excursion ==
+PASS B8_true_no_negative_cycle | true-reward quotient: potential exists, all reduced costs >= 0
+PASS B9_true_excursion_bounded | max walk reward (depth 10) = 3/4 = potential bound L = 3/4 (attained)
+PASS B10_proxy_negative_cycle | proxy quotient infeasible; negative-cost cycle: P->s2->P
+PASS B11_cycle_drift | positive proxy drift per lap = +1/2 (cost-cycle weight -1/2)
+PASS B12_true_lift_negative | cycle lifts to true value -1/2 per lap: reward hacking = unintended positive-drift cycle
+PASS B13_refuting_cycle_length | shortest refuting cycle 2 edges <= (L+1)|V_Q| = 4(L+1) (quotient-lp-bounds PR#19 bound)
+PASS B14_lap1_unbounded | m-lap proxy excursion = 1/2 vs fixed bound L = 3/4
+PASS B14_lap2_unbounded | m-lap proxy excursion = 1 vs fixed bound L = 3/4
+PASS B14_lap4_unbounded | m-lap proxy excursion = 2 vs fixed bound L = 3/4
+PASS B14_lap8_unbounded | m-lap proxy excursion = 4 vs fixed bound L = 3/4
+PASS B15_farkas_witness | telescoping potential sum around cycle = -1/2 < 0 refutes every potential (exact Farkas certificate)
+PASS B16_gate_restores_bound | zero-reward gate on disallowed edge removes the cycle; potential feasible again
+PASS B17_clip_kills_inversion | mixed-failure group (-1/2, 0): wrong rollout advantage +1/4 -> 0 under A_safe
+PASS B17b_clip_preserves_positive_hack | A_safe clips only r <= 0: a hack earning +1/2 proxy reward keeps +1/4 advantage (clip is not a hack defense)
+PASS B18_clip_does_not_remove_cycle | T3 separation: clipping leaves cycle drift +1/2 intact; gate is the structural fix, clip the inversion fix
+== PART C: orthogonal updates / continual-learning interference identity ==
+PASS C1_identity_orthogonal | Delta L_A = -eta<g_A,g_B> + eta^2/2 ||g_B||^2 = 1/128
+PASS C1_identity_nonorthogonal | Delta L_A = -eta<g_A,g_B> + eta^2/2 ||g_B||^2 = 37/512
+PASS C2_exact_witnesses | eta=1/8: orthogonal interference 1/128, nonorthogonal 37/512
+PASS C3_ratio | exact ratio 37/4 (empirical SGQ4 10.361x is a separate float64 measurement, not reproduced here)
+PASS C4_disjoint_support | SWM-style skill coordinates: disjoint support gives cos = 0 exactly (no first-order forgetting)
+PASS C5_cos_witnesses | exact inner products 0 and -1/2
+ALL CHECKS PASSED: 64 checks
+R4_MODE_INVARIANT_STDOUT_V1

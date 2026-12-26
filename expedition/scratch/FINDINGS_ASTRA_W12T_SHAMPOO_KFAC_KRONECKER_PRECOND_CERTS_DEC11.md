@@ -1,0 +1,15 @@
+# Shampoo, K-FAC and Kronecker preconditioning · 11 December 2026
+- [Public repository](https://github.com/Moissanite-Labs/shampoo-kfac-kronecker-precond-certs) · Apache-2.0 confirmed · clean main · WEIGHTS=0
+- Remote SHA `c590b10ce841af7c8588fcdfdfb6ba29073e19b7` matches local HEAD and the anonymous checkout.
+- Local and fresh anonymous `/tmp` clone passed `OMP_NUM_THREADS=1 make check`. Clone run took 10.69 s. Clone removed.
+- 9 exact theorem records cover five Kronecker identities, independent Fisher factorisation, Shampoo statistics, fourth roots with update, and conditioning.
+- 5 counterexamples cover dependent Fisher, undamped rank one, coupled instability, binary32 indefiniteness and binary32 asymmetry.
+- All nine ordered pairs of block orders 2, 3 and 4 passed. The quadratic condition number fell from 4,096 to 1. The dependent Fisher peak was 3/2 of the K-FAC estimate.
+- All four tables and SHA256SUMS reproduced byte for byte in `-I -B`, `-I -O -B` and `-I -B -W error`.
+- Python killed 173/173 mutations per mode (158 fields and 15 formulae). Native killed 24/24 (eight per path). Both reached 100%.
+- Strict C11, ASan and UBSan passed. Scalar, AVX2 and AVX-512F each differed from the reference in 0 of 14,155,776 bits.
+- The exact Python oracle checked all 16,384 cases per kernel. The coupled step included 16,054 non-commuting pairs.
+- Anonymous clone medians over seven process CPU trials, 1,048,576 matrices per trial, speedups relative to scalar on this host.
+- AXB took 15.33 ns/matrix scalar, 4.03 ns AVX2 (3.80×) and 3.51 ns AVX-512F (4.37×).
+- The coupled step took 24.40 ns/matrix scalar, 4.02 ns AVX2 (6.07×) and 3.47 ns AVX-512F (7.04×).
+- `aletheia audit-check` PASS locally and in the clone. Extended safety and host checks passed on 24 files, 2/2 scripts. Zero bare assertions, warnings, bytecode caches or leaks.

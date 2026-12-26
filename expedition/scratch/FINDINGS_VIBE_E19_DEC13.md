@@ -1,0 +1,8 @@
+# VIBE-E19 Digest — `Moissanite-Labs/siliquant#173` (`454e3ab`)
+- **Verdict:** `PASS_WITH_NITS` (`0` blockers; blinded `vibe/mistral-large-4-0` `rc=0` in `51s` + independent CPU reproduction).
+- **Live CI (`gh pr checks 173`):** `12/12` PASS (`Verify SiliQwen-4 v3 Onl...` `7s`, `CodeQL` `4/4`, `CI/cpu-parity-and-hygiene` `3/3`, `hub-check` `12s`, sibling verifiers).
+- **Receipt Parity:** `PPL=9.7502` (`<9.7696` BF16), `KLD=0.068006`, v8 parity `delta=+0.000000`, `23.532 GiB` GPU / `24.135 GiB` peak / `19.67 GiB` CPU PLE, `12/12` prompts, `12/12` OCR, `6.86 tok/s` (`2.23x` Triton), `345 KB` (`344,932 B`) Vision Guard (`0/12` FPR, `-93.75%` chatter, white-box PGD caveat), `10 Hz` NVML (`141.311 W` decode / `144.388 W` full, `0x0` flags) all match sealed JSONs; `14/14` overlapping blocks between `cold_verify_result.json` & `evaluation_receipt.json` identical.
+- **Integrity & Mutants:** `8/8` study `SHA256SUMS` OK; `30/30` live Hub `SHA256SUMS` (`6132e666...`, `11/11` shards) verified bit-for-bit; `10/10` mutants killed across `-I -B`, `-I -O -B`, `-I -B -W error` (byte-identical).
+- **Hygiene:** `0` bare `assert`s, `WEIGHTS=0`, `0` internal IDs/AI names/`WC_PRIV`/host-path leaks in shipped artifacts (only `test_mutants.py:100` mutant payload & `verify_siliqwen4_v3_receipts.py:36` regex).
+- **Nits:** (1) `STUDY.md:15` v1 row `14.67 GiB` vs `7.16+7.80=14.96 GiB`; (2) `STUDY.md:31` / `evaluation_receipt.json:8` `+0.0299` reference (`0.094438`) unstored; (3) verifier checks ranges/only `wt2_kld_mean` cross-file, not prose pinning.
+- **Cleanup & Full Report:** `$HOME/.cache/aletheia-snaps/sq173_audit/` deleted; full report at `verification/reports/VIBE_E19_SILIQUANT_173_DEC13.md`.

@@ -1,0 +1,18 @@
+# FINDINGS: EXP-V6-W2-YANGMILLS-BOOTSTRAP-1 (2026-12-14)
+
+- **PR & CI:** `https://github.com/Foundation-0/continuum/pull/64` (`feat/yangmills-orthogonal-bootstrap`, HEAD `7a3ae8bebe9f7ba5754e13943fbe339d54696c52`, strictly add-only 19 files `<700 KiB`), **34/34 GH Actions CI GREEN** (`0` failing, `1` skipped `Pages/deploy`; Python 3.11/3.12/3.13 + Lean `4.36.0` + `Verify Periodic Table` + `CodeQL`).
+- **Lean `4.36.0`:** **18/18** Pure-`Init` theorems (`lean/YangMillsOrthoCerts.lean`, `axioms ⊆ {propext}`, `0` `sorry`/`axiom`/`native_decide`/`omega`/`Classical.choice`/`Quot.sound`), **`leanchecker --fresh` `RC=0`** (local + CI).
+- **1D Ortho Preconditioning (`3,600/3,600` exact $\mathbb{Q}$ match, `0` mismatches, `0` control flips):**
+  - `quartic_g1` $K=22$: mono `29/200 = 14.5%` ($\log_{10}\kappa=18.05$) vs `0/200` all 4 ortho (`herm_dyadic` `5.01`, `-13.04` orders, McNemar $p_{\text{Holm}}=2.38\times 10^{-7}$, Fisher $7.98\times 10^{-8}$); pooled `30/1800 (1.67%)` vs `0/1800` ($p=1.86\times 10^{-9}$).
+  - `double_well_mu-5`: $K=18$ mono `66/200 = 33.0%` vs `0/200` all 4 ($p_{\text{Holm}}=1.84\times 10^{-18}$); $K=20$ mono `103/200 = 51.5%` vs `0/200` all 4 ($p_{\text{Holm}}=1.42\times 10^{-29}$); $K=22$ mono `16/200 = 8.0%`, `herm_dyadic` `1` ($1.59\times 10^{-2}$), `herm_isqrt` `4` ($2.38\times 10^{-1}$), `cheb`/`leg` **`0/200`** ($1.83\times 10^{-3}$). Pooled `185/1800 (10.28%)` vs `cheb`/`leg` `0/1800` ($p=4.08\times 10^{-56}$).
+- **C11 Graded Diagonal Bareiss (`K=20`):** Naive global-LCM makes `herm_isqrt` `2.70x` slower (`6031` vs `2235 µs`); exact graded diagonal congruence $D_{\mathrm{grad}} M D_{\mathrm{grad}}$ cuts max pivot bits **`39.2%–63.9%`** (`5400 -> 1947`) and gives **`3.40x–8.53x` C11 speedup** (`618–719 µs`).
+- **2D Yang–Mills ($H = p_x^2 + p_y^2 + m^2(x^2+y^2) + g x^2 y^2$) & Support-Matching Bifurcation (`600/600` exact $\mathbb{Q}$ match, `0` control flips):**
+  - `massive_YM_m1_g1` (`D=4..8`): `0/300` flips all bases; `D=8` $\log_{10}\kappa$: mono `17.26` vs 2D `herm_dyadic` `6.43` (`-10.83` orders).
+  - `pure_YM_m0_g1` (`D=8`, unconfined flat valleys $x=0, y=0$): mono `23/60 = 38.3%` (`21.45`), compact-support 2D `cheb` **FAILS WORSE `24/60 = 40.0%`** (`18.00`), unbounded 2D `herm_dyadic` **`0/60`** (`10.01`, `-11.44` orders, $p_{\text{Holm}}=4.77\times 10^{-6}$; pooled `0/300` vs `32/300`, $p=4.66\times 10^{-10}$).
+  - 10/10 $D_4$ KMS-SDP blocks: exact triangular congruence cuts $\log_{10}\kappa \in [2.89, 9.53] \to [0.000, 0.030]$.
+- **Exact Zero-Float Rational Brackets (5-way R4 Python == ISO C11 `-O2` == ASan/UBSan parity, `18/18` mutations):**
+  - 1D `quartic_g1` $E_0 \in [1.392349042879, 1.392351641531]$ (`w=2.60e-6`, ref `1.392351641530`, unconditional).
+  - 1D `double_well_mu-5` $E_0 \in [-3.410148764603, -3.410142761167]$ (`w=6.00e-6`, unconditional), odd $E_1 \le -3.250675362279$ (unconditional), $\Delta E \in [0.158142761167, 0.159473402324]$ (ref `0.159467398951`; $E_{1,\text{lo}}=-3.252$ finite-scan $K=20/22$ witnesses).
+  - 2D `massive_YM_m1_g1` $E_0 \in [2.195860271578, 2.195918085300]$ (`w=5.78e-5`, ref `2.195918085200`, unconditional).
+  - 2D `pure_YM_m0_g1` $E_0 \in [1.108148309129, 1.108224539610]$ (`w=7.62e-5`, ref `1.108223157593`, unconditional w/ 2-step exact Borwein–Wolkowicz diagonal facial reduction dropping rays `(0,10,0,0)` & `(0,8,0,0)`, `r: 15 -> 13`).
+- **Blinded EU RO Audit (`vibe`/`mistral-large-4-0`, `$0`, `H4` `0`-Claude):** **`PASS_WITH_MINORS` (`0` blocking defects)**; all 3 doc/comment minors fixed in `7a3ae8b`, `aletheia audit-check --safety-scan --include-host-hygiene --lean-audit` `PASS`, snapshot & `/var/tmp/exp_v6_w2_ym_bootstrap` purged.

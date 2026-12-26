@@ -1,0 +1,48 @@
+--- ahrazzle/Goedel-Prover-V3-SelectiveGDN-Joint1b46-NVFP4-mlabs:before
++++ ahrazzle/Goedel-Prover-V3-SelectiveGDN-Joint1b46-NVFP4-mlabs:after
+@@ -21,13 +21,13 @@
+   - honex-24b
+   - tubeguard
+-  - siliquant
++  - moissanite-labs
+   - safetensors
+ ---
+ 
+-# SiliGoedel-V3.3-SelectiveGDN-Joint1b46-NVFP4
++# Goedel-Prover-V3-SelectiveGDN-Joint1b46-NVFP4-mlabs
+ 
+ ## In plain words
+ 
+-SiliGoedel-V3.3 is a text-only language model that writes formal proofs in Lean 4. It is a compressed copy of SiliGoedel-V3.2, which itself descends from Goedel-Prover-V3. Only the feed-forward (MLP) layers are compressed to 4-bit floating point; the layers that pass information between tokens stay at full BF16 precision, because earlier tests showed that compressing those broke long proofs. It is for people generating Lean proofs on a CUDA GPU, and it is not a general chat model or a substitute for checking proofs with Lean itself. It needs GPU memory for a 31.47 GB checkpoint, plus the uncompressed BF16 model if you use the escalation path. The honest trade-off is quality: alone it solves 23 of 80 test theorems against 29 of 80 for the uncompressed model, and it reaches 27 of 80 only when the small Hone-X 24B controller routes the uncertain steps to the BF16 fallback.
++Goedel-Prover-V3-SelectiveGDN-Joint1b46-NVFP4-mlabs is a text-only language model that writes formal proofs in Lean 4. It is a compressed copy of Goedel-Prover-V3-PCWSC-DRQ-LoRA-SchmittTrigger-v3.2-mlabs, which itself descends from Goedel-Prover-V3. Only the feed-forward (MLP) layers are compressed to 4-bit floating point; the layers that pass information between tokens stay at full BF16 precision, because earlier tests showed that compressing those broke long proofs. It is for people generating Lean proofs on a CUDA GPU, and it is not a general chat model or a substitute for checking proofs with Lean itself. It needs GPU memory for a 31.47 GB checkpoint, plus the uncompressed BF16 model if you use the escalation path. The honest trade-off is quality: alone it solves 23 of 80 test theorems against 29 of 80 for the uncompressed model, and it reaches 27 of 80 only when the small Hone-X 24B controller routes the uncertain steps to the BF16 fallback.
+ 
+ | Quick read | Result |
+@@ -57,5 +57,5 @@
+ ## Why Selective Token-Mixing Preservation Matters
+ 
+-Quantising all 400 linear matrices of `SiliGoedel-V3.2` with `Joint1b x 4/6` preserves held-out WikiText-2 perplexity cleanly (`8.5983` vs `8.4030` BF16) yet drops live autoregressive Lean `4.36.0` Pass@1 from `29/80` to `19/80`. Isolating the three architectural subsystems on the exact same 80-theorem Pure-Init benchmark reveals why:
++Quantising all 400 linear matrices of `Goedel-Prover-V3-PCWSC-DRQ-LoRA-SchmittTrigger-v3.2-mlabs` with `Joint1b x 4/6` preserves held-out WikiText-2 perplexity cleanly (`8.5983` vs `8.4030` BF16) yet drops live autoregressive Lean `4.36.0` Pass@1 from `29/80` to `19/80`. Isolating the three architectural subsystems on the exact same 80-theorem Pure-Init benchmark reveals why:
+ 
+ 1. **Keeping only the 48 GDN recurrent layers in BF16 is not enough.** Quantising MLPs plus the 16 Full-Attention layers (`Arm C`, `7.9379 bpw`, `2.0156x`) stays stuck at `19/80` standalone and only reaches `20/80` even with `Hone-X 24B 5%` escalation. Quantisation noise in the 64 `q/k/v/o_proj` matrices corrupts long-range attention routing in multi-step proof contexts.
+@@ -98,5 +98,6 @@
+ from pathlib import Path
+ from huggingface_hub import snapshot_download
+-from siligoedel_selective_gdn_loader import load_packed_siligoedel_selective_checkpoint
++# The repository ships one *_loader.py; import its packed-checkpoint loader:
++from <loader module> import <packed-checkpoint loader>
+ from honex_24b_ctrl import HoneX24Config, HoneX24TubeGuardController, P05_Q16
+ 
+@@ -104,5 +105,5 @@
+ # Set keep_packed_on_gpu=True for lowest VRAM (dequantises MLP blocks on the fly),
+ # or keep_packed_on_gpu=False to unpack 192 MLP matrices into BF16 on load.
+-state_dict, meta = load_packed_siligoedel_selective_checkpoint(
++state_dict, meta = <packed-checkpoint loader>(
+     local_dir, device="cuda", keep_packed_on_gpu=True
+ )
+@@ -129,5 +130,5 @@
+ | Study `Arm D` (`MLP-Only + Hone-X 5%` 80-thm) | `343.871` | `840.281` | `280.63` | `26.80539` | `22,783` | `4.235588` | `0.2361` | `61.0` |
+ 
+-> Energy readings are not guaranteed to be consistent due to uncontrollable variables (thermal state, ambient temperature, fan curve, and dynamic power limits). Board-level GPU power is sampled via NVML `nvmlDeviceGetPowerUsage` at `10 Hz` (trapezoidal integration over wall time) and excludes host CPU, DRAM, NIC, storage, and datacenter PUE overhead. Board-rail GPU energy per token sits orders of magnitude above the Landauer physical erasure floor ($k_B T \ln 2 \approx 2.87 \times 10^{-21}\ \text{J/bit}$ at $300\ \text{K}$) because CMOS capacitance switching, HBM/SRAM data movement, and static leakage dominate real silicon dissipation.
++> Energy readings are not guaranteed to be consistent due to uncontrollable variables (thermal state, ambient temperature, fan curve, and dynamic power limits). Board-level GPU power is sampled via NVML `nvmlDeviceGetPowerUsage` at `10 Hz` (trapezoidal integration over wall time) and excludes host CPU, DRAM, NIC, storage, and datacenter PUE overhead. Board-rail GPU energy per token sits orders of magnitude above the Landauer physical erasure floor ($k_B T \ln 2 \approx 2.87 \times 10^{-21}\ \text{J/bit}$ at $300\ \text{K}$) because CMOS capacitance switching, HBM/SRAM data movement, and static leakage dominate real hardware dissipation.
+ 
+ ## Limitations & Scope

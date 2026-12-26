@@ -1,0 +1,17 @@
+# Continued-fraction certificate verification · 2026-12-11
+- [Foundation-0/number-theory-continued-frac-certs](https://github.com/Foundation-0/number-theory-continued-frac-certs) is public under Apache-2.0.
+- Remote `main` and the clean local checkout match `d6695f847800c04696f69b5e288b3b1f8fd1c134`.
+- Anonymous clone in `/tmp` passed `make check` in 4.592 s with `OMP_NUM_THREADS=1` and peak RSS 143,164 KiB. Clone removed.
+- Five JSONL tables contain 3,165 records. Byte-for-byte regeneration and all SHA-256 checks passed.
+- Python PASS in `-I -B`, `-I -O -B` and `-I -B -W error` modes. Rejected 64 mutations per run.
+- Verified 1,964 rationals and 110 nonsquares in 2–120, with 526 period states, 1,162 convergents, 24 odd periods and 880 unit powers.
+- Best approximation covered 1,010,019,505,590,630 denominators with multiplicity by determinant cases. Direct scans checked 1,035,780 across 820 bounds.
+- Legendre and Hurwitz thresholds held for 797 and 714 convergents respectively. All 942 triples contained a Hurwitz hit.
+- D=61, L=11 gave negative (29718, 3805) and fundamental positive (1766319049, 226153980).
+- D=109, L=15 gave negative (8890182, 851525) and fundamental positive (158070671986249, 15140424455100).
+- Verified 27,833 Farey neighbors in 64 orders and 1,023 Stern–Brocot nodes.
+- Both dyadic and step-rounded expansions first diverged at binary32/binary64 indices 9/19 for 61 and 8/16 for 109. Binary64 preserved the first period.
+- Strict C11 and ASan+UBSan PASS. Scalar, AVX2 and AVX-512F each checked 2,103 steps and 5,030 pairs with zero differing bits.
+- Native checks detected 495 input mutations and 23,040 bit flips and rejected 12 unsafe inputs.
+- Fresh-clone median speedups over scalar, AVX2 then AVX-512F, were 1.932× and 2.645× for steps, 1.674× and 2.265× for Farey.
+- `aletheia audit-check` PASS, including a second run with script and safety checks. WEIGHTS=0. No bare assertions, warnings, caches, path leaks, secrets, internal IDs or model/vendor names found.

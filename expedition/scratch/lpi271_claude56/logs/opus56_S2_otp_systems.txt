@@ -1,0 +1,90 @@
+# Fail-closed memory admission guard
+
+**Sizing for 32 GiB** (about 31 GiB MemTotal): 5 slots x 4 GiB cap + 6 GiB reserve = 26 GiB. The product is a hard bound only if the cap is enforced, so launch each guard in its own cgroup:
+
+`systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 python3.12 guard.py CMD...`
+
+**Admission rule:** own a slot AND own the gate AND `some avg10 < 10.0` AND `MemAvailable >= 6 GiB + 4 GiB`. A missing file, parse failure, or unexpected exception prevents the spawn. The thresholds are starting points to tune against your workload.
+
+## 1. State machine
+
+| From | Event / guard | Action | To |
+|---|---|---|---|
+| INIT | runtime dir and subreaper OK | install flag-only signal handlers | SLOT |
+| INIT | any error | none | DENIED (nonzero) |
+| SLOT | `flock(slot_i, EX\|NB)` succeeds | keep the fd for the guard's lifetime | GATE |
+| SLOT | all slots busy | none | DENIED (75) |
+| GATE | gate lock acquired | none | PROBE |
+| GATE | gate busy, or stop requested | drop slot | DENIED (75) |
+| PROBE | both metrics parsed and within limits | spawn in new session, child inherits slot fd | SETTLING |
+| PROBE | limit breached or probe error | drop gate and slot | DENIED (75, or 1 on error) |
+| SETTLING | 10 s elapsed | drop gate | RUNNING |
+| SETTLING, RUNNING | leader exits | none | KILLING |
+| SETTLING, RUNNING | stop requested | `killpg(SIGTERM)`, start 5 s timer | TERMINATING |
+| TERMINATING | leader exits or timer expires | none | KILLING |
+| KILLING | always, even after a clean exit | `killpg(SIGKILL)`, drop gate | REAPING |
+| REAPING | `waitpid(-pgid)` gives ECHILD | none | DECIDE |
+| DECIDE | rc = 0 or stop requested | drop slot | DONE (rc) |
+| DECIDE | failure, at most 3 failures in 60 s | record timestamp, keep slot | GATE |
+| DECIDE | 4th failure in 60 s | drop slot | ESCALATED (70) |
+
+- **Restarts:** these are OTP `transient` semantics, and every restart passes through GATE and PROBE again. Denials do not count toward intensity.
+- **Multiple children:** this guard supervises one child. If one supervisor hosts several, `one_for_one` restarts only the failed child, but the intensity window is shared, and exceeding it terminates all of them.
+
+## 2. Race conditions
+
+**A. Probe-to-allocation gap (thundering herd).** Several guards read the same healthy MemAvailable, then all spawn. PSI is a lagging average, and a new child has not touched its pages yet.
+
+*Close:* one global gate lock covers probe, spawn, and a 10 s settle window, so the next guard sees some of the previous child's effect. Settling is only a heuristic for slow-growing jobs. The hard bound on guarded jobs is slots x `MemoryMax`.
+
+**B. Supervisor dies while its child lives.** Python fds are close-on-exec by default, so SIGKILL of the guard would free the slot while the workload keeps its memory. The pool then oversubscribes.
+
+*Close:* pass the slot fd to the child. `flock` belongs to the open file description, so the slot stays held until the last inheriting process closes it. Two rules follow:
+- Never call `LOCK_UN`, because it releases the lock for every holder. Only close the fd.
+- Never unlink slot files, because two guards could then lock different inodes under the same name.
+
+**C. PID/PGID reuse during teardown.** If the leader is reaped first and its group is empty, the number can be recycled, and `killpg` could hit an unrelated group.
+
+*Close:* detect exit with `waitid(..., WNOWAIT)`, which leaves the leader as a zombie that pins the PGID. Send the group SIGKILL, and only then reap. `PR_SET_CHILD_SUBREAPER` makes orphaned descendants reparent to the guard, so it can reap them too.
+
+## 3. Skeleton (25 lines)
+
+```python
+import contextlib, ctypes, fcntl, os, re, signal, subprocess, sys, time
+SLOTS, CAP, RESERVE, PSI_MAX, GRACE, SETTLE = 5, 4 << 30, 6 << 30, 10.0, 5.0, 10.0
+DIR, stop, hist = os.environ["XDG_RUNTIME_DIR"] + "/admit", [], []; os.makedirs(DIR, 0o700, exist_ok=True)
+def lock(name):
+    f = open(f"{DIR}/{name}", "a")
+    with contextlib.suppress(BlockingIOError): return fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB) or f
+def grab(path, pat): return float(re.search(pat, open(path).read(), re.M)[1])  # raises on bad data: no spawn
+def healthy(): return (grab("/proc/pressure/memory", r"^some avg10=(\d+\.\d+)") < PSI_MAX
+                       and grab("/proc/meminfo", r"^MemAvailable:\s+(\d+) kB") * 1024 >= RESERVE + CAP)
+def run(cmd, slot, gate):
+    p, t0, term = subprocess.Popen(cmd, start_new_session=True, pass_fds=(slot.fileno(),)), time.monotonic(), None
+    while not os.waitid(os.P_PID, p.pid, os.WEXITED | os.WNOWAIT | os.WNOHANG):
+        if stop and term is None: term = time.monotonic(); os.killpg(p.pid, signal.SIGTERM)
+        if term is not None and time.monotonic() - term > GRACE: break
+        if time.monotonic() - t0 > SETTLE: gate.close()  # idempotent
+        time.sleep(0.1)
+    os.killpg(p.pid, signal.SIGKILL); gate.close(); rc = p.wait()  # kill group BEFORE reaping leader
+    with contextlib.suppress(ChildProcessError):
+        while os.waitpid(-p.pid, 0): pass
+    return rc
+for s in (signal.SIGTERM, signal.SIGINT): signal.signal(s, lambda *_: stop.append(1))
+slot = None if ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) else next((f for i in range(SLOTS) if (f := lock(f"slot{i}"))), None)
+while slot and not stop and (gate := lock("gate")) and healthy():
+    rc = run(sys.argv[1:], slot, gate); now = time.monotonic(); hist = [t for t in hist if now - t < 60] + [now]
+    if rc == 0 or stop or len(hist) > 3: sys.exit(rc if rc == 0 or stop else 70)
+sys.exit(75)  # EX_TEMPFAIL: denied, caller may requeue with jittered backoff
+```
+
+I have not executed this. Test it with a fork-heavy child, a child that ignores SIGTERM, and `kill -9` on the guard.
+
+## Known limits
+
+- **Escapees:** a descendant that calls `setsid()` leaves the process group and survives `killpg`. If it still has the slot fd, the slot stays held. For guaranteed cleanup, have an external manager write `1` to the scope's `cgroup.kill`, which also kills the guard.
+- **Closed fds:** a program that closes inherited fds defeats the fix for race B. Tracking slot ownership by cgroup removes that dependency.
+- **Uninterruptible sleep:** a task stuck in D state blocks REAPING even after SIGKILL. The slot stays held, which is the correct fail-closed result.
+- **Transient zombies:** orphans adopted during a long run stay as zombies until their group is drained at REAPING.
+- **Grace period:** the leader's exit ends it for the whole group, so a leader should wait for its workers before exiting.
+- **Throughput:** settling limits long-running jobs to about one admission per 10 s, and concurrent callers get exit code 75.

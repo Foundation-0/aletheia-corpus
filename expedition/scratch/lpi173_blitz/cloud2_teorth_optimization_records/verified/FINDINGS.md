@@ -1,0 +1,25 @@
+# VERIFIED_PASS — Ramsey Multiplicity Records ($K_5$ / $C_{89b}$ and $K_6$ / $C_{89c}$)
+
+- **Verdict:** `VERIFIED_PASS` (audited against live `teorth/optimizationproblems` `main` @ `4d32733b`; zero pushes performed).
+- **$K_5$ ($C_{89b}$, 512-part signed 4-cube):**
+  - Prior (`[Kaw2026-89b]`, $r=3417/9883$): `1610998912284106855769456749/977085763430832241672736210944`
+  - Compact ($r=15033/43480$, $q=6707/21740$): `1168152889275177906235096808569/708495548270167254878283366400000` (beats prior by $2.488708 \times 10^{-18} > 10^{-18}$)
+  - Tighter ($r=157879/456634$, $q=70438/228317$): `15673714979759994163603416177079938391/9506253325201064188052898478602128982016` ($1.0734 \times 10^{-23}$ tighter; within $9.92 \times 10^{-28}$ of $P_5(r_5^*)$)
+- **$K_6$ ($C_{89c}$, 2048-part signed 4-cube):**
+  - Prior (`[NW2026-89c]`, $r=1609/5682$): `74914549705283230600451866438529054135/1657108492662805434606443703473304860884992`
+  - Compact ($r=19547/69028$, $q=14967/34514$): `215900042162730926088628274586379576970198961019/4775705051176300900732593966454836906269086029185024` (beats prior by $4.480095 \times 10^{-22} > 10^{-22}$)
+  - Tighter ($r=88766/313467$, $q=135935/313467$): `177317484356058583191507813054634696381717660665298943/3922259566132139792965847407095371200939231757396361609216` ($3.5441 \times 10^{-26}$ tighter; within $2.73 \times 10^{-29}$ of $P_6(r_6^*)$)
+- **Lean 4.36.0 (`RamseyMultiplicityK5K6Records.lean`):** Pure `Init`, `-DwarningAsError=true` PASS, `leanchecker -v` PASS, `leanchecker --fresh` PASS; **0 axioms** across all 13 theorems (`check5`, `check6`, `bound5*`, `bound6*`, `stationary5`, `stationary6`, `ranks`); 0 `sorry`/`admit`/`axiom`/`native_decide`/`unsafe`.
+- **Python `3× R4` (`verify_ramsey_k5_k6.py`):** `-I -B`, `-I -O -B`, `-I -B -W error` ALL PASS; 0 AST `Assert` nodes; 41 orbit rows regenerated; 19 negative controls rejected.
+- **SOP-27 Peel (`SOP27_PEEL.md`):** Four-cycle non-negativity + Schatten-4 Hölder + $2A \ge R > U$ lock all balanced refinements (any order $m \ge 2$) at $s = 1$; diagonal dominance (`gap = 2040`, `90500`), all boundary orbits locked ($+7.12 \times 10^{-6}$ $K_5$, $+3.89 \times 10^{-8}$ $K_6$), and $K_5$ vertex-weight Hessian strictly PD ($\lambda_{\min} = +9.31 \times 10^{-4}$).
+- **Staged `Foundation-0/math0` PR (local only, NO push):**
+  - Repo: `/tmp/pr_math0_ramsey_k5_k6`, branch `feat/ramsey-multiplicity-k5-k6-records`, commit `20debb72ffabfb9757999f8292cf2c09cce3e13f`
+  - Author/committer: `Ahraz Arifuddin <ahraz.arifuddin@gmail.com>`; zero-leak grep CLEAN; `HEADLINER_ENTRY.json` valid against `math0#200` schema; `TEORTH_PR_DRAFT.md` ready for PI review.
+- **SHA-256 receipts:**
+  - `RamseyMultiplicityK5K6Records.lean`: `0aef5d9785b6001971f4c359f26cfe4413272e6b53bff84bab31918b316004b9`
+  - `verify_ramsey_k5_k6.py`: `bf1f8e9ee122c05407cd9f15379873a780db2faa3df2ec170d1f7c917d956d43`
+  - `SOP27_PEEL.md`: `add36802861d1ca878540a1d6f8fcb8c2c3213564ffdbb9bf1630fcbd37f97fc`
+  - `PR_BODY.md`: `e4372b2d942646e9277149d058ca60a21aff87e741919dbbab0e68318d3048ba`
+  - `HEADLINER_ENTRY.json`: `0fc8cf4aae7b84d960c62e5c5c60a2df039509ca1f2846de395b77f4b153ed7f`
+  - `TEORTH_PR_DRAFT.md`: `ec6510f2b485fd4fe4c6f3c8f42613878d78849d86960a4c721c279d8acf8dc3`
+  - `studies/ramsey-multiplicity-k5-k6/README.md`: `de9dc0de48eafff387bb63ab77972c3ca628b189fe2969c32514832933878682`

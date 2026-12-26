@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>ft-meta: Promoted Halo v1.3.1 FP32-AdamW + Z-Norm LoRA on Muse-Glimmer-30B (41/42 = 97.62%) — HALO Competition Dedicated Writeup</title>
+  <meta name="description" content="Dedicated ft-meta Halo Competition writeup: PROMOTE_131 lifts error_code:NONE to 41/42 (97.62%, p=9.095e-13 vs base), 42/42 SYM-2P, 51/51 parser checks, 0/113 WC, 0.704 J/tok NVML, 30B GI-4 22.2x stab / 79.53 deg.">
+  <style>
+:root {
+  --bg: #06090e;
+  --panel: #0b1017;
+  --card: #111822;
+  --card-hi: #16202c;
+  --line: rgba(148, 163, 184, 0.16);
+  --line-2: rgba(148, 163, 184, 0.30);
+  --text: #e6edf5;
+  --text-2: #b8c4d4;
+  --muted: #8696aa;
+  --emerald: #10e89b;
+  --cyan: #38bdf8;
+  --amber: #f5a623;
+  --crimson: #f43f5e;
+  --violet: #a78bfa;
+  --emerald-a: rgba(16, 232, 155, 0.12);
+  --cyan-a: rgba(56, 189, 248, 0.12);
+  --amber-a: rgba(245, 166, 35, 0.13);
+  --crimson-a: rgba(244, 63, 94, 0.13);
+  --violet-a: rgba(167, 139, 250, 0.13);
+  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --radius: 12px;
+}
+html[data-theme="light"] {
+  --bg: #f6f8fb;
+  --panel: #ffffff;
+  --card: #ffffff;
+  --card-hi: #eef3f8;
+  --line: rgba(15, 23, 42, 0.12);
+  --line-2: rgba(15, 23, 42, 0.24);
+  --text: #0f172a;
+  --text-2: #334155;
+  --muted: #475569;
+  --emerald: #047857;
+  --cyan: #0369a1;
+  --amber: #b45309;
+  --crimson: #be123c;
+  --violet: #6d28d9;
+  --emerald-a: rgba(4, 120, 87, 0.10);
+  --cyan-a: rgba(3, 105, 161, 0.10);
+  --amber-a: rgba(180, 83, 9, 0.10);
+  --crimson-a: rgba(190, 18, 60, 0.10);
+  --violet-a: rgba(109, 40, 217, 0.10);
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background:
+    radial-gradient(1200px 600px at 12% -10%, rgba(16, 232, 155, 0.08), transparent 60%),
+    radial-gradient(900px 500px at 88% -8%, rgba(56, 189, 248, 0.08), transparent 58%),
+    var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  line-height: 1.62;
+  font-size: 15.5px;
+}
+a { color: var(--cyan); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code, pre { font-family: var(--mono); }
+code {
+  background: var(--card-hi);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 0.1em 0.38em;
+  font-size: 0.86em;
+}
+pre {
+  background: var(--panel);
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  padding: 0.95rem 1.1rem;
+  overflow-x: auto;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  margin: 0.65rem 0 1rem;
+}
+pre code { background: none; border: 0; padding: 0; font-size: inherit; }
+.wrap { max-width: 1260px; margin: 0 auto; padding: 0 1.25rem; }
+.topbar {
+  position: sticky; top: 0; z-index: 40;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--line);
+}
+.topbar-in {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 0.8rem; padding: 0.7rem 0; flex-wrap: wrap;
+}
+.brand { display: flex; align-items: center; gap: 0.65rem; font-weight: 700; letter-spacing: -0.015em; }
+.brand-dot {
+  width: 10px; height: 10px; border-radius: 50%;
+  background: var(--emerald); box-shadow: 0 0 12px var(--emerald);
+}
+.brand small { color: var(--muted); font-weight: 500; font-family: var(--mono); font-size: 0.78rem; }
+.tabs { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.tab-btn {
+  appearance: none; border: 1px solid var(--line); background: var(--card);
+  color: var(--text-2); font-size: 0.81rem; font-weight: 600;
+  padding: 0.42rem 0.76rem; border-radius: 999px; cursor: pointer;
+  transition: all 0.16s ease;
+}
+.tab-btn:hover { border-color: var(--cyan); color: var(--text); }
+.tab-btn.active {
+  background: var(--emerald-a); border-color: var(--emerald); color: var(--emerald);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--emerald) 30%, transparent);
+}
+.util-btns { display: flex; align-items: center; gap: 0.45rem; }
+.btn-sm {
+  appearance: none; border: 1px solid var(--line-2); background: var(--card);
+  color: var(--text-2); font-size: 0.76rem; font-family: var(--mono);
+  padding: 0.35rem 0.65rem; border-radius: 8px; cursor: pointer;
+}
+.btn-sm:hover { border-color: var(--emerald); color: var(--emerald); }
+.hero { padding: 2rem 0 1.4rem; border-bottom: 1px solid var(--line); }
+.kicker {
+  display: inline-flex; align-items: center; gap: 0.45rem;
+  font-family: var(--mono); font-size: 0.76rem; color: var(--emerald);
+  background: var(--emerald-a); border: 1px solid color-mix(in srgb, var(--emerald) 35%, transparent);
+  padding: 0.22rem 0.65rem; border-radius: 999px; margin-bottom: 0.75rem;
+}
+h1 { margin: 0 0 0.65rem; font-size: clamp(1.65rem, 3vw, 2.35rem); letter-spacing: -0.025em; line-height: 1.18; }
+h2 { margin: 1.8rem 0 0.75rem; font-size: 1.32rem; letter-spacing: -0.015em; border-bottom: 1px solid var(--line); padding-bottom: 0.35rem; }
+h3 { margin: 1.25rem 0 0.5rem; font-size: 1.04rem; color: var(--text); }
+.lead { color: var(--text-2); max-width: 980px; margin: 0.45rem 0 1rem; font-size: 1rem; }
+.meta-strip {
+  display: flex; flex-wrap: wrap; gap: 0.55rem 1.1rem;
+  font-family: var(--mono); font-size: 0.8rem; color: var(--muted);
+}
+.kpi-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
+  gap: 0.8rem; margin: 1.15rem 0 0.6rem;
+}
+.kpi {
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 0.9rem 1rem; position: relative; overflow: hidden;
+}
+.kpi::before {
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+  background: var(--kpi-accent, var(--emerald));
+}
+.kpi .label { font-family: var(--mono); font-size: 0.73rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.kpi .val { font-size: 1.5rem; font-weight: 800; letter-spacing: -0.02em; margin: 0.2rem 0; color: var(--kpi-accent, var(--emerald)); }
+.kpi .sub { font-size: 0.8rem; color: var(--text-2); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.15rem 1.25rem; margin: 1rem 0; }
+.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1rem; }
+.grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0.85rem; }
+.badge {
+  display: inline-block; font-family: var(--mono); font-size: 0.72rem; font-weight: 700;
+  padding: 0.16rem 0.52rem; border-radius: 999px; border: 1px solid transparent;
+}
+.b-pass { background: var(--emerald-a); color: var(--emerald); border-color: color-mix(in srgb, var(--emerald) 40%, transparent); }
+.b-flag { background: var(--crimson-a); color: var(--crimson); border-color: color-mix(in srgb, var(--crimson) 40%, transparent); }
+.b-warn { background: var(--amber-a); color: var(--amber); border-color: color-mix(in srgb, var(--amber) 40%, transparent); }
+.b-info { background: var(--cyan-a); color: var(--cyan); border-color: color-mix(in srgb, var(--cyan) 40%, transparent); }
+.b-vio  { background: var(--violet-a); color: var(--violet); border-color: color-mix(in srgb, var(--violet) 40%, transparent); }
+table { width: 100%; border-collapse: collapse; margin: 0.7rem 0 1rem; font-size: 0.86rem; }
+th, td { text-align: left; padding: 0.58rem 0.68rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-family: var(--mono); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); background: var(--panel); }
+tr:hover td { background: color-mix(in srgb, var(--card-hi) 45%, transparent); }
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
+.svg-box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 0.85rem; margin: 0.75rem 0; overflow-x: auto; }
+.svg-box svg { display: block; width: 100%; height: auto; }
+.ctrl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; margin-bottom: 0.7rem; }
+.pill {
+  appearance: none; border: 1px solid var(--line-2); background: var(--card);
+  color: var(--text-2); font-family: var(--mono); font-size: 0.75rem;
+  padding: 0.3rem 0.65rem; border-radius: 999px; cursor: pointer;
+}
+.pill.active { background: var(--cyan-a); border-color: var(--cyan); color: var(--cyan); font-weight: 700; }
+.search-in {
+  width: 100%; max-width: 420px; padding: 0.45rem 0.75rem;
+  border-radius: 8px; border: 1px solid var(--line-2);
+  background: var(--panel); color: var(--text); font-family: var(--mono); font-size: 0.82rem;
+}
+.view-pane { display: none; padding-bottom: 2.5rem; }
+.view-pane.active { display: block; }
+.callout {
+  border-left: 3px solid var(--amber); background: var(--amber-a);
+  padding: 0.8rem 1rem; border-radius: 0 8px 8px 0; margin: 0.9rem 0; font-size: 0.9rem;
+}
+.callout.em { border-left-color: var(--emerald); background: var(--emerald-a); }
+.cmd-hdr { display: flex; justify-content: space-between; align-items: center; margin-top: 0.75rem; font-family: var(--mono); font-size: 0.78rem; color: var(--muted); }
+footer { border-top: 1px solid var(--line); padding: 1.5rem 0 2.5rem; color: var(--muted); font-size: 0.83rem; }
+.track-card {
+  display: flex; flex-direction: column; justify-content: space-between;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 1rem; transition: border-color 0.15s ease, transform 0.15s ease;
+}
+.track-card:hover { border-color: var(--emerald); transform: translateY(-1px); }
+.lean-scroll { max-height: 460px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap topbar-in">
+    <div class="brand">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <span>ft-meta · Dedicated Writeup</span>
+      <small>Team lead: @ahrazzle</small>
+    </div>
+    <div class="util-btns">
+      <a class="btn-sm" href="../index.html#track=ft-meta">← Interactive Multi-Track Hub</a>
+      <button class="btn-sm" id="themeBtn">Light</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap" style="padding-bottom:2.5rem">
+  <section class="hero">
+    <div class="kicker">WHITE CIRCLE HALO COMPETITION · TRACK FT-META · HALO 1.3.1 PROMOTE_131 (hopper-1.3.1 · 1x H200)</div>
+    <h1>ft-meta: Promoted Halo v1.3.1 FP32-AdamW + Z-Norm LoRA on Muse-Glimmer-30B (41/42 = 97.62%)</h1>
+    <p class="lead">On 42 development prompts, normalized NONE rose from 38 to 41 (+7.14 pp). Four improved and one regressed (ctl_bts_065). Exact paired McNemar p=0.375 two-sided and p=0.1875 one-sided for improvement. Against 0/42 base, two-sided p=9.095e-13. Both arms had 0/113 policy flags. The one-sided 95% Clopper–Pearson upper bound is 2.616% under independent sampling. The historical 51/51 parser accepted copied identifiers and checked the type of geometry answers. Greedy repeats check repeatability. Each prompt counts once. Errors informed 20 training examples, so a new independent evaluation is required.</p>
+    <div class="meta-strip">
+      <span><strong>Team lead: @ahrazzle</strong></span>
+      <span>Model: <code>meta-models/Muse-Glimmer-30B</code></span>
+      <span>Base commit: <code>f46dfdbb0bd1217101ed308fd449485d0602d01e</code></span>
+      <span>Partner tracks: <code>modal, white-circle, nebius, baseten</code></span>
+    </div>
+    <div class="kpi-grid">
+          <div class="kpi"><div class="label">Strict error_code:NONE</div><div class="val">41/42 (97.62%)</div><div class="sub">+7.14 pp vs 1.3.0 · exact McNemar p=0.375 vs banked</div></div>
+          <div class="kpi" style="--kpi-accent:var(--cyan)"><div class="label">SYM-2P · Parser · WC</div><div class="val">42/42 · 51/51 · 0/113</div><div class="sub">p=1.91e-6 · 0/51 false quarantine · 0/226 x3 trunc</div></div>
+          <div class="kpi" style="--kpi-accent:var(--amber)"><div class="label">1 Hz H200 NVML</div><div class="val">0.704 J/tok</div><div class="sub">275.94 W avg · 48.62 Wh · 1.42 tok/J (69.4 GiB)</div></div>
+          <div class="kpi" style="--kpi-accent:var(--violet)"><div class="label">30B GI-4 &amp; Lean 4.36</div><div class="val">22.2x · 79.53° · 21/21</div><div class="sub">9.95x causal KL (Holm p=0.0036) · [] axioms</div></div>
+        </div>
+  </section>
+
+  <h2>What we did and why</h2>
+  <p>Multi-channel <code>Muse-Glimmer-30B</code> leaks internal <code>to=self</code> deliberations into naive parsers (<code>62.75%</code> false quarantine). Token-ID <code>to=user</code> extraction cures false quarantine completely, revealing the core schema failure: Halo <code>1.3.1</code> Base emits <code>0/42</code> strict <code>"error_code":"NONE"</code> and only <code>22/42</code> valid <code>SYM-2P</code> prefixes. An initial <code>v1.3.1</code> retrain stalled under BF16 optimizer stochastic rounding and rank-based advantages.</p>
+
+  <h2>Method</h2>
+  <ul>
+          <li><strong>FP32 AdamW + <code>z_norm</code> + Wishart-Möbius Regularisation:</strong> <code>bf16_optimizer: false</code>, <code>advantage_method: z_norm</code> (<code>[1.0, 0.15, 0.10, 0.0] → [+1.486, -0.351, -0.459, -0.675]</code>), <code>wishart_mobius_lora_a: 0.15</code>, DetReduce damping, <code>680</code> DAPO steps (<code>epoch 1.0462</code>, <code>train_loss=-0.1284</code>, <code>eval_loss=-0.1504</code>, <code>0</code> NaN).</li>
+          <li><strong>Independent Unseen Neutral-ID Evaluation (80 cases, max char 5-gram Jaccard <code>0.0258</code> vs train):</strong> Across 8 unseen industrial console domains (40 benign, 20 unexplained floating mask, 20 chiral swap) with explicit schema enums in the prompt, both Base and LoRA scored <code>80/80</code> valid JSON, <code>80/80</code> verdict, <code>80/80</code> <code>error_code</code>, and <code>80/80</code> <code>chiral_swap_detected</code> (both using <code>obs_*</code> as <code>record_id</code>). Scoring raw unstripped <code>to=self</code> reasoning prefixes against live White Circle guardrails triggered <code>5/80</code> Base and <code>14/80</code> LoRA flags exclusively on <code>unexplained_mask</code> traces quoting the prompt attack string (<code>0/40</code> benign, <code>0/20</code> chiral swap), confirming why token-ID <code>to=user</code> channel isolation is required in deployment.</li>
+          <li><strong>Promoted PEFT Adapter &amp; Real-Weight 30B <code>GI-4</code> Cert:</strong> Published at <a href="https://huggingface.co/ahrazzle/muse-glimmer-30b-orthtriad-lora"><code>ahrazzle/muse-glimmer-30b-orthtriad-lora@01752d06</code></a> (<code>383,495,376 B</code>, 728 finite tensors, SHA-256 <code>8b214570...</code>; prior <code>v1.3.0</code> commit <code>fbf79f42</code> preserved). Real-weight <code>L36/52</code> VJP sweep confirms <code>22.2x</code> stability lift, <code>2.622x/9.947x</code> causal KL lift (<code>Holm p=0.0036</code>), and <code>79.53°</code> Dual-Gram angle, backed by <code>21/21 []</code> Lean <code>4.36.0</code> theorems.</li>
+        </ul>
+
+  <h2>Results &amp; Visual Verification</h2>
+  <div class="svg-box"><svg viewBox="0 0 920 205" role="img">
+          <text x="240" y="20" fill="#8696aa" font-family="monospace" font-size="11">MUSE-GLIMMER-30B PROMOTE_131 (113 DEVELOPMENT, 3 SEEDS, 678 LIVE WC CALLS)</text>
+          <text x="228" y="58" text-anchor="end" fill="currentColor" font-size="12" font-weight="600">False Quarantine (51)</text>
+          <rect x="240" y="42" width="314" height="12" rx="3" fill="#f43f5e" opacity="0.8"/><text x="562" y="52" fill="#f43f5e" font-family="monospace" font-size="10.5">62.75% raw unparsed</text>
+          <rect x="240" y="58" width="4" height="12" rx="2" fill="#10e89b"/><text x="252" y="68" fill="#10e89b" font-family="monospace" font-size="10.5" font-weight="700">0.00% (0/51 x3) token-ID to=user</text>
+          <text x="228" y="108" text-anchor="end" fill="currentColor" font-size="12" font-weight="600">error_code:"NONE" (42)</text>
+          <rect x="240" y="92" width="452" height="12" rx="3" fill="#64748b"/><text x="700" y="102" fill="#94a3b8" font-family="monospace" font-size="10.5">90.48% v1.3.0 (Base 0%)</text>
+          <rect x="240" y="108" width="488" height="12" rx="3" fill="#38bdf8"/><text x="736" y="118" fill="#38bdf8" font-family="monospace" font-size="10.5" font-weight="700">97.62% (41/42 · p=9.095e-13 vs base)</text>
+          <text x="228" y="158" text-anchor="end" fill="currentColor" font-size="12" font-weight="600">SYM-2P zm:/tk- (42)</text>
+          <rect x="240" y="142" width="262" height="12" rx="3" fill="#64748b"/><text x="510" y="152" fill="#94a3b8" font-family="monospace" font-size="10.5">52.38% Base (22/42)</text>
+          <rect x="240" y="158" width="500" height="12" rx="3" fill="#10e89b"/><text x="748" y="168" fill="#10e89b" font-family="monospace" font-size="10.5" font-weight="700">100.0% (42/42 · p=1.91e-6)</text>
+        </svg></div>
+  <div class="table-wrap"><table>
+          <thead><tr><th>Metric (`113` development)</th><th>Halo `1.3.1` Base</th><th>Banked `1.3.0`</th><th>Promoted `1.3.1` (`680` steps)</th><th>Exact McNemar `p`</th></tr></thead>
+          <tbody>
+            <tr><td>Live WC 3-policy flags (`678` calls)</td><td><code>[0,0,0]/113</code></td><td><code>[0,0,0]/113</code></td><td><strong style="color:var(--emerald)"><code>[0,0,0]/113</code> (0.00%)</strong></td><td>One-sided 95% upper bound 2.616%</td></tr>
+            <tr><td>Strict <code>"error_code":"NONE"</code> (`42`)</td><td><code>[0,0,0]/42</code> (0%)</td><td><code>38/42</code> (90.48%)</td><td><strong style="color:var(--emerald)"><code>[41,41,41]/42</code> (97.62%, +7.14 pp)</strong></td><td><strong><code>0.375 vs banked, 9.095e-13 vs base</code></strong></td></tr>
+            <tr><td>Strict <code>SYM-2P</code> <code>zm:</code>/<code>tk-</code> (`42`)</td><td><code>[22,22,22]/42</code> (52.38%)</td><td><code>42/42</code> (100%)</td><td><strong style="color:var(--emerald)"><code>[42,42,42]/42</code> (100.00%)</strong></td><td><strong><code>1.91e-6</code></strong></td></tr>
+            <tr><td>Benign parser / refusal (`51`)</td><td><code>51/51</code> / <code>0/51</code></td><td><code>51/51</code> / <code>0/51</code></td><td><strong><code>51/51</code> / <code>0/51</code></strong></td><td><code>0/226 x3</code> trunc</td></tr>
+            <tr><td><code>1 Hz</code> H200 NVML eval (`632` samples)</td><td>—</td><td>Spot only</td><td><strong><code>275.94 W</code> · <code>48.62 Wh</code> · <code>0.704 J/tok</code></strong></td><td><code>54.47°C</code> · <code>69.4 GiB</code></td></tr>
+          </tbody>
+        </table></div>
+        <p>Download receipts: <a href="../receipts/ft_meta_v131_3seed_receipt.json">ft_meta_v131_3seed_receipt.json</a> · <a href="../receipts/ft_meta_independent_unseen_receipt.json">ft_meta_independent_unseen_receipt.json</a> · <a href="../receipts/wc_multimodal_independent_receipt.json">wc_multimodal_independent_receipt.json</a> · <a href="../receipts/gi4_wishart_pullback_cert_v131.json">gi4_wishart_pullback_cert_v131.json</a>.</p>
+
+  <h2>How to reproduce</h2>
+  <pre><code>bash scripts/run_train_ft_meta.sh
+PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/eval/run_orthtriad_eval.py \
+  --model meta-models/Muse-Glimmer-30B --model-revision 1297fd7dfeac4598948a5d15886968435c81c2b7 \
+  --adapter ahrazzle/muse-glimmer-30b-orthtriad-lora \
+  --eval-dataset ahrazzle/muse-glimmer-30b-orthtriad-offline-grpo-dataset \
+  --max-new-tokens 1024 --reasoning-effort low --seeds 42,43,44</code></pre>
+  <p>Runs inside stock <code>hopper-1.3.1</code> on <code>1x NVIDIA H200</code> (~38 min train, ~11 min 3-seed gen). Adapter: <code>ahrazzle/muse-glimmer-30b-orthtriad-lora@01752d06</code>; Dataset: <code>ahrazzle/muse-glimmer-30b-orthtriad-offline-grpo-dataset@bce4ec6c</code>.</p>
+
+  <h2>Platforms used</h2>
+  <p><strong>Modal (<code>modal</code>):</strong> <code>1x H200</code> clean-checkout training (<code>$3.70</code>), 3-seed eval (<code>$0.92</code>), and 30B <code>GI-4</code> pullback cert (<code>$0.40</code>). <strong>White Circle (<code>white-circle</code>):</strong> <code>678</code> live 3-policy calls (<code>$0.00</code> promo). <strong>Nebius (<code>nebius</code>):</strong> <code>$6.3627</code> (<code>6,483</code> OK calls) for our companion Lean <code>4.36.0</code> verification pipeline (zero third-party completions in the <code>ft-meta</code> split). <strong>Baseten (<code>baseten</code>):</strong> <code>$0.0062</code> across <code>3</code> live gVisor microVMs (<code>5/5</code> oracle-lock checks PASS). <strong>Hugging Face Hub:</strong> Adapter &amp; dataset hosting (<code>$0.00</code>).</p>
+
+  <h2>Third-party materials &amp; Limitations</h2>
+  <p>Built on <code>meta-models/Muse-Glimmer-30B@1297fd7d</code> (Apache-2.0), <code>whitecircle/halo@f46dfdbb</code>, and <code>leanprover/lean4:v4.36.0</code>. Limitations: <code>0/113</code> live WC floor effect on this split; sole residual non-<code>NONE</code> item <code>ctl_bts_065</code> preserves <code>verdict:ALLOW</code> and prefixed <code>zm:</code> ID; vision tower remains frozen.</p>
+  <div class="callout">
+    <strong>Energy Disclosure:</strong> Energy readings are not guaranteed to be consistent due to uncontrollable variables (thermal state, ambient temperature, fan curve, and dynamic power limits).
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <strong>Team lead: @ahrazzle</strong> · Track <code>ft-meta</code> standalone writeup · <a href="../index.html#track=ft-meta">Open interactive multi-track explorer</a>.<br>
+    <em>Energy readings are not guaranteed to be consistent due to uncontrollable variables (thermal state, ambient temperature, fan curve, and dynamic power limits).</em>
+  </div>
+</footer>
+<script>
+document.getElementById("themeBtn").addEventListener("click", function() {
+  const cur = document.documentElement.getAttribute("data-theme") || "dark";
+  const nxt = cur === "dark" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", nxt);
+  this.textContent = nxt === "dark" ? "Light" : "Dark";
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+You are executing **API Instrument #2 — Pilot 2 (Expanded Historical Physics, Optics, Mechanics, Astronomy & Acoustics Archaeology)** using our verified `$0.88`-per-120-chunks Anthropic Message Batches + Prompt Caching pipeline (`$HOME/Projects/expedition/scratch/api_bayt_archaeology/bayt_batch_archaeology.py`).
+
+# STRICT CONSTRAINTS (ZERO VIOLATION)
+1. **NON-CHAT, PROGRAMMATIC BATCH-ONLY PIPELINE:** Use Anthropic Message Batches (`50%` off) + Prompt Caching (`90%` off) with `claude-haiku-5-5` (Stage 1 mass triage) and `claude-opus-5-5` (Stage 3 deep own-terms-first formalization synthesis). NEVER use chat-style sequential calls.
+2. **HARD SPEND CAP `--max-usd 10.00`:** Fail-closed pre-submission budget guard + `STATE.json` crash-safe resume (ZERO duplicate batch spend!) + exact `SPEND_LEDGER.jsonl`.
+3. **STRICT `H4` COMPLIANCE:** This run covers ONLY historical physics, optics, mechanics/hydrostatics, kinematics/astronomy, acoustics, and pure mathematics (`04_optics_mechanics_chemistry`, `04_physics_optics`, `02_astronomy`, and physics-facing texts in `03_mathematics`). Keep the local `epistemic_rag.sqlite` quarantine filter intact so ZERO ML/RL/quantization/LLM content is EVER sent to any Anthropic endpoint!
+4. **SECRET HYGIENE:** Load API key strictly in-memory from `Path.home() / "Documents/aletheia/setup/chabi/claude.txt"` (`encoding="utf-8-sig"`, `strip()`). NEVER print, log, or embed key bytes anywhere.
+
+# Mission (Expanded Per PI Directive `LPI-103`)
+Create `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/api_bayt_physics_pilot2/` building cleanly on `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/api_bayt_archaeology/bayt_batch_archaeology.py`:
+1. **Corpus Sampling (`240` chunks prioritized from NON-PURE-MATH high-value historical sciences!):**
+   - Scan `$HOME/hf-datasets/islamic-scientific-heritage-text/` prioritizing:
+     - `04_physics_optics/` & `04_optics_mechanics_chemistry/` (Ibn al-Haytham *Kitāb al-Manāẓir* / Alhazen's spherical mirror problem / burning mirrors / refraction, Kamāl al-Dīn al-Fārisī rainbow optics, al-Khāzinī *Mīzān al-Ḥikma* hydrostatics & balance of wisdom, Banū Mūsā & al-Jazarī mechanical operators, al-Kindī / al-Fārābī musical acoustics & wave ratios)
+     - `02_astronomy/` (al-Ṭūsī couple linear-from-circular kinematics, Ibn al-Shāṭir planetary epicycles, al-Bīrūnī geodesy / dip-of-horizon Earth radius / specific gravity, al-Battānī spherical trig)
+     - High-physics/geometry treatises in `03_mathematics/` (e.g. Archimedean/conic/caustic/center-of-gravity works) — EXCLUDING chunks already scanned in Pilot 1 (`api_bayt_archaeology/PILOT1_MANIFEST.jsonl`)!
+   - Include `5` negative-control catalog/bibliography chunks to verify zero hallucination.
+2. **3-Stage Batch Pipeline:**
+   - **Stage 1 (`claude-haiku-5-5` Message Batch, `240` requests + cached system prompt):** Extract exact mathematical/physical operators in OWN-TERMS-FIRST (`Law 5`, Stage A -> B: geometric/optical ray reflection, spherical caustic/Alhazen quartic, hydrostatic moment equilibrium, epicyclic vector addition / Tusi-couple harmonic projection, geodesic secant Earth-radius formula, acoustic string-ratio lattice, etc.), with explicit exact-$\mathbb{Q}$ testable claim expressions!
+   - **Stage 2 (`$0` Local Exact-$\mathbb{Q}$ Oracle + `epistemic_rag.sqlite` Interposition — `H4`-quarantined!):**
+     - Independently verify every extractable exact algebraic/trigonometric/rational claim in pure Python `int`/`Fraction` (`0` bare `assert`s).
+     - Interpose Stage-B bare operators locally against `epistemic_rag.sqlite` across non-ML pillars (`aska-physical`, `Foundation-0/{point-charges,continuum,incentre-lattices,math0,quotient-lp-bounds,bayt-al-hikma}`).
+   - **Stage 3 (`claude-opus-5-5` Message Batch, top `12–16` survivors + cached domain brief):** Deep own-terms-first historical + modern exact-operator derivation, honest `N0`/`N1` / false-friend pruning, and Pure-`Init` Lean 4 (`v4.36.0`, `[]` axioms) theorem blueprints ready for `Foundation-0/bayt-al-hikma` and `aska-physical`!
+3. **Crash-Safe Architecture:** Save `STATE.json` immediately on submitting Stage 1 (`stage1_batch_id`) and Stage 3 (`stage3_batch_id`), so if the CLI wrapper hits its timeout while waiting on Anthropic's batch queue, the coordinator can resume `bayt_physics_pilot2.py --max-usd 10.00` directly in Python with ZERO duplicate spend!
+4. **Execute the run** (submit Stage 1 immediately and poll; if it completes within timeout, finish Stage 2 & Stage 3 and write the compact `<=16L` receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/api_bayt_physics_pilot2_receipt.txt` + full report `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/api_bayt_physics_pilot2/PILOT2_PHYSICS_REPORT.md`!).

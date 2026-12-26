@@ -1,0 +1,16 @@
+# FINDINGS: `EXP-LPI61C` — `ahrazzle/SiliNanbeige-4.3-3B-v2` (Ancestry-First Compounding)
+- **Live HF Model (Public):** https://huggingface.co/ahrazzle/SiliNanbeige-4.3-3B-v2 | **Commit:** `1cd45561ba6253f949e1565aa9c7ca723fa6244e`
+- **HF Collection:** `ahrazzle/best-in-class-standard-stack-6b060e6988afd65942cd7768` | **Parent (`v1`):** `ahrazzle/Nanbeige4.3-3B-DualLoop-PCWSC-DRQ-4bit` (`71b4ecaa68`)
+- **Checkpoint SHA-256 (`model.safetensors`, `3,730,423,112 B` / `3.4742 GiB`):** `09d76f0773944f58ad15f2eb4335355a011903256398310d73d62cfffcacd7b3`
+- **Siliquant PR (Add-Only, `WEIGHTS=0`, CI 12/12 GREEN):** https://github.com/Moissanite-Labs/siliquant/pull/175 (commit `e838859`)
+- **Winning Route:** **Route B** (bit-frozen `154/154` `v1` `SymInt4Linear` + `88` FP16 `REMInputProjector(eps=0.30, k=64)`, `+64.88 MB`, `0` double-quant, `0` pre-quant `WT-NREM`) + `$0`-param `SchmittMultiBandLoopGuard` v2 (`theta_high=1.20, theta_low=0.78, dwell_min=2, gamma=0.35`).
+- **Exact `v1 -> v2` Delta (NVIDIA L4 `l4x1`, disjoint eval):**
+  - **WT2 (`32x512`):** PPL `31.8153 -> 31.1992` (`-0.6161`), KLD vs BF16 `0.193105 -> 0.190704` (`-0.002401`; gate `<= +0.010`), Top1 `0.8181 -> 0.8186`.
+  - **C4 (`16x512`):** PPL `48.1813 -> 49.1356`, KLD vs BF16 `0.238163 -> 0.238639` (`+0.000476`; gate `<= +0.010`).
+  - **DreamAmp:** `0.581505 -> 0.526112` (**`-9.53%` vs `v1`**, beats matched rank-64 null `0.594434` [`+2.22%`] by **`11.75 pp`**).
+  - **AdvAmp:** AdvPost `3.9592 -> 3.7477` (**`-5.34%` vs `v1`**, beats null `4.0314` [`+1.82%`] by **`7.17 pp`**); AdvGain `332.06 -> 275.05` (`-17.17%`); AdvPre `0.2781` (`-24.17%` vs BF16 `0.3667`).
+  - **Route A Comparator (`REM -> PC-WSC+DRQ`):** WT2 KLD `0.197579` (`+0.004474`), C4 KLD `0.235107` (`-0.003056`), DreamAmp `-7.92%` (null `+4.81%`), AdvPost `-13.98%`, Prompts `7/16` (lost tie-break to Route B `8/16`).
+- **Schmitt v2 Verification:** Clean FPR `0/76` (`0/32` WT2, `0/16` C4, `0/16` prompts, `0/12` clean chat), `0.00000000` KLD drift; `93.75%` chatter suppression (`16 -> 1` flips); `12/16` (`75.0%`) targeted OOD/collapse latches (`4/4` Gaussian embeds `-38.74%` holonomy `4.7533 -> 2.9119`, `4/4` `adv_embed_eps200`, `3/4` rep-collapse, `1/4` rand-tokens); disclosed in-manifold probes `0/4` each (`gcg_symbol_soup`, `eps005`, `eps015`).
+- **Cold Subprocess Parity & NVML (`10 Hz` board-only, uncontrolled):** `max_float_abs_diff = 0.00000000`, `memory_allocated == 0` pre-spawn; Triton `10.59 tok/s` (`59.380 W`, `5.598302 J/tok`, `0.178626 tok/J`, `0.59715 Wh`) vs PyTorch fallback `1.17 tok/s`, Prompts `8/16` identical.
+- **Exact Cumulative HF Cloud Spend (`l4x1` `$0.80/h`):** **`$0.9893`** (`4,452` billed running secs across 7 jobs; final passing job `6b1f339983f78225c4a399fd`, `1,716s` / `$0.3813`) — strictly under `$1.20` cap; `0` local GPU, `WEIGHTS=0` in `expedition/` & `siliquant`.
+- **Verification Status:** `ALL 14/14` release gates `PASS`, `SHA256SUMS` `15/15` (HF) & `12/12` (`siliquant`), `check.sh` 3-mode parity + `9/9` mutants `PASS`, `aletheia audit-check --safety-scan PASS`.

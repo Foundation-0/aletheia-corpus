@@ -1,0 +1,70 @@
+I'll audit all 13 files. Starting with parallel reads of the smaller files, then slicing the large Lean file.
+
+---
+
+Now the Python, test, and C files, plus the first slice of the Lean file.
+
+---
+
+Reading the remaining three slices of the Lean file.
+
+---
+
+All 13 files read end-to-end. Report below.
+
+---
+
+# Audit Report: `math0_pr103/` — Equitable Partitions of H(3,4)
+
+**VERDICT: PASS_WITH_NITS**
+
+**Coverage Summary (100% of all 13 files):**
+| File | Lines read |
+|---|---|
+| `.github/workflows/hamming-h34-equitable-ci.yml` | 1–200 |
+| `studies/.../.gitignore` | 1–7 |
+| `studies/.../lean-toolchain` | 1 |
+| `studies/.../lakefile.toml` | 1–7 |
+| `studies/.../lake-manifest.json` | 1–5 |
+| `studies/.../README.md` | 1–87 |
+| `studies/.../VerifyAxioms.lean` | 1–190 |
+| `studies/.../axiom_audit.log` | 1–188 |
+| `studies/.../certificate.json` | 1–240 |
+| `studies/.../hamming_h34_equitable_verify.py` | 1–827 |
+| `studies/.../test_hamming_h34_equitable.py` | 1–316 |
+| `studies/.../src/hamming_h34_cert.c` | 1–752 |
+| `studies/.../HammingH34Equitable.lean` | 1–1000, 1001–2000, 2001–3000, 3001–3954 |
+
+## Section 1: Lean 4.36.0 Mathematical Soundness & Non-Vacuity
+
+- **Toolchain/purity:** `lean-toolchain:1` = `leanprover/lean4:v4.36.0`; `lake-manifest.json:3` = `"packages": []`; `HammingH34Equitable.lean` has **no `import` at all** (pure default `Init`); `VerifyAxioms.lean:1` imports only the project module. `lakefile.toml:7` sets `-DwarningAsError=true`.
+- **Forbidden constructs:** Full 3,954-line read found zero occurrences of `sorry`, `admit`, `axiom`, `native_decide`, `unsafe`, `partial`, `extern`, `implemented_by`, `csimp`, or macro/elaborator escapes. `by decide` is used extensively (e.g. `d2_count_forced ... := by decide`) but `decide` is kernel-checked and not on the forbidden list. The CI hygiene step (`.yml` lines 66–92) independently greps for these tokens.
+- **Axiom reconciliation:** `VerifyAxioms.lean` contains exactly 188 `#print axioms HammingH34Equitable.<name>` lines (lines 2–190), and `axiom_audit.log` has exactly 188 lines, **every one** ending in `does not depend on any axioms`. The names match, in order, every `theorem` declaration I read in `HammingH34Equitable.lean` (from `bool_eq_of_beq` through `std_genetic_code_exact_defects`). The CI step (`.yml` lines 107–127) enforces `checked == thms` and byte-equality of stdout with `axiom_audit.log`.
+- **Non-vacuity of core definitions:** `Vert` is a 3-coordinate structure over a 4-element `Base`; `hammingDist`/`adj` (lines ~470–480) faithfully encode H(3,4)=K₄□K₄□K₄; `IsEquitable` (line ~1060) is the standard constant-intersection-number definition with no extra hypotheses. The headline impossibility `genetic_code_multiset_no_equitable_partition` (line ~2860) is non-vacuous because `std_genetic_code_has_multiset` (line ~3900) proves the concrete 21-class genetic code satisfies `HasGeneticCodeMultiset`.
+- **Central contradiction chain:** `two_singleton_three_div_lower_bound` (≥48) is proved by automorphism transport (`autMap`/`autInv`, `autMap_v_cases`) reducing any singleton pair to representatives (100/110/111), then case-splitting into `d1_exact_sixty_three_div` (=60), `d2_forty_eight_three_div` (≥48), `d3_fifty_four_three_div` (≥54). Each case is built from `biShell_union` → `shell_size_three_indivisible`/`three_div_transfer` with `decide`-verified finite facts (`d2_deg_S23` etc.) — a rigorous shell-cascade, not a vacuous bound. `genetic_code_multiset_counts` computes exactly 24 three-divisible vertices for the multiset (3·6+2·3), giving 48 ≰ 24 via `no_equitable_two_singletons_lt_48`.
+- **Phase diagram k=1..4:** k=1 bound (36) via triangle-monochrome lemmas; k=2 (48); k=3 impossibility via `fourthVert` unique-tri-distance argument checked by `decide` over all 186 triples; k=4 constructive 21-block witness `witness21Blocks` verified equitable by `isEquitable_of_bool ... (by decide)`. All existence claims have checked witnesses; impossibility claims have explicit hypotheses, none vacuous.
+
+## Section 2: Python & C11 Exactness & Mutation Audit
+
+- **Bare `assert`:** zero in both Python files. All checks use `raise ValueError` (verifier) or `unittest` methods (tests); `assert_target` in `test_...py:282` is a variable name, not a statement. The AST test (`test_...py:167–181`) and CI (`.yml:83–88`) enforce this.
+- **Floating point / division / power:** zero float literals, zero `ast.Div`, zero `ast.Pow` in both Python files (only `//` floor division at `verify.py:137`); no floats anywhere in C (bench uses integer nanoseconds via `timespec_get`, `cert.c:620–624`).
+- **C11 audit:** `uint64_t` bitmasks with `1ULL << v` only for v<64 (no UB); `popcnt64`/`ctz64` loop-based; fixed-size stack arrays (`sig[64][65]`, `rem[7]`, `frozen[64]`) all bounded by construction; only runtime input is `--iters` via `atoi` with a ≥1 clamp; no dynamic allocation, no format-string issues. Mathematically mirrors the Python oracle (same shells, witnesses, genetic-code table, 1-WL refine, refuter, 186-triple check).
+- **Mutant count:** Groups sum to 12+10+8+8+6+6 = **50** (`test_...py:155–303`), with `self.assertEqual(total, 50)` / `assertEqual(killed, 50)` as hard checks at lines 305–306. Each mutant is a distinct single-site perturbation (vertex recolor, swap, length change, k=3 collision/non-uniqueness, certificate field tamper) and is "killed" only if it breaks equitability or changes the certificate — non-tautological.
+
+## Section 3: Honest Scope & Cross-File Reconciliation
+
+All headline numbers reconcile exactly across README, certificate.json, Lean, Python, and C: 64 vertices / degree 9 / 288 undirected edges / 3 triangles; shells 60/48/54 (k=1: 36); enumeration 45+2+16=63 with 0 target-multiset matches; k=3: 186/186; genetic code 11/21 blocks, 77/441 pairs, L¹=89, 48-block refinement (2¹⁶,1³²); witnesses (18,12,9,9,6,6,2,1,1), (12³,6,4³,3,3,2,1,1), (12³,8,6,6,3,3,1,1), and 21-block (8²,4⁷,2⁸,1⁴) with 0 three-div vertices. Deficit 48−24=24 consistent everywhere. No overclaiming found; scope statements match the proofs.
+
+## Section 4: Public Hygiene & CI Audit
+
+- **Hygiene scan (all 13 files):** no `/home/`, `/Users/`, `/mnt/`, `/root/` paths; no tracking/experiment IDs; no assistant/tool attribution strings; no secrets/token patterns; no binaries. README's repro block uses only generic `/tmp/` paths.
+- **CI (`hamming-h34-equitable-ci.yml`):** all four actions SHA-pinned with version comments (lines 20, 24, 29, 36); `permissions: contents: read` (line 15); `timeout-minutes: 25` (line 18); `persist-credentials: false`; Lean tarball SHA-256-verified (lines 42–56); version grep check (line 62); `leanchecker --fresh` (line 114); C11 `-std=c11 -Wall -Wextra -Werror -pedantic` at -O3 plus ASan/UBSan build (lines 132–144); Python parity across `-I -B`, `-I -O -B`, `-I -B -W error` with `cmp` (lines 157–160); clean-tree check (lines 170–172).
+
+## Findings List
+
+- **[NIT]** `studies/hamming-h34-equitable-partition/.gitignore:7` — `!axiom_audit.log` is a no-op negation; no preceding rule ignores `*.log`.
+- **[NOTE]** `README.md:64` cites C refuter search nodes 57/28/44 (d=1/2/3) while `certificate.json:96–110` records the Python refuter's 23/22/18 — different search implementations (C has extra parity pruning in `can_partition_target`, `cert.c:285–320`), so both can be correct, but a casual reader may read them as contradictory.
+- **[NOTE]** `README.md:66` benchmark rates (~30,660 bundles/s, ~41 refutations/s) are machine-dependent runtime claims, not statically verifiable.
+- **[NOTE]** `HammingH34Equitable.lean` relies heavily on `decide` for finite checks (all ≤64-vertex exhaustive facts); this is kernel-verified and sound, but means the proofs are computation-backed rather than purely symbolic.
+
+No blockers. The PR is internally consistent, axiom-free as claimed, exact-integer throughout, and CI is hardened.

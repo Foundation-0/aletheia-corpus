@@ -1,0 +1,131 @@
+I'll start by surveying the staged files, then read the core artifacts in depth.
+
+Shell is denied by policy — I'll use the file tools directly.
+
+I audited all 12 staged files (shell execution is denied by policy, so this is a pure static/cross-reference review; I could not recompute SHA-256 digests, and `modal_sgq4_stage01.py`, `sgq4_dataset.py`, `sgq4_lean_verifier.py` are not in the snapshot).
+
+## 1. Braid mathematics & numerical precision — substantially correct
+
+`compute_lora_pair_inner_product` [modal_sgq4_v2b1_braid.py:592-615](file://[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/sgq4_v2b1_audit/modal_sgq4_v2b1_braid.py) correctly realizes `tr(U G Vᵀ) = s_u·s_v·tr((B_vᵀB_u)(A_u G A_vᵀ))` via `sum(gram_b * gram_a.T)`; the `g_mat=None` branch is the exact Frobenius form. `_low_rank_frobenius_norm_qr` is valid for all four reduced-QR shape cases (`m≷k`, `n≷k`), and the Cholesky path computes `‖BAL‖_F` with `G = LLᵀ`, i.e. `⟨BA,BA⟩_G`. The three concatenated factorizations at lines 701-717 expand exactly to `V − cU`, `αU + βV`, and `αU + β(V − cU)`; since `U ⊥ V^⊥`, `kappa_add_ortho = (a+b)/√(a²+b²) ≤ √2` as preregistered. Zero-norm (`proj_coeff → 0`), collinear, and `cos` clamping edge cases are handled, and the merge re-verifies dense orthogonality at ≤1e-9 (line 933-939). BF16 bit-exactness is covered by a real reference test (`ERR_TEST_BITEXACT`).
+
+## 2. Security & hygiene — clean
+
+Zero bare `assert`s, zero host-path literals, zero secret-shaped strings across all runtime modules. Strict JSON (dup-key, non-finite, `-0.0`, underflow rejection) is used on every read path. H4 binding covers 8 runtime modules + prereg + dataset summary + all 4 sealed baselines, with forbidden-reviewer and `p0/p1/snap_gone` checks. Mount-safe reads (`O_DIRECTORY|O_NOFOLLOW` ancestor walk + `fstat(S_ISREG)` pre/post) precede any 35B load, and write isolation is confined to `/checkpoints/v2b1_braid/`.
+
+---
+
+# Findings
+
+### P0-1 — Wall-time budget cannot cover the mandatory 4-arm protocol; full ~$4.43 is spent for a deterministic `FAIL_CLOSED_INCOMPLETE`
+
+`modal_sgq4_v2b1_braid.py:1756` and `:1960` / `:2052`
+
+```
+hard_deadline = t_gpu0 + max(180.0, float(timeout_s) - finalize_margin)   # = t_gpu0 + 2265s
+... _run_spawn_phase(..., pass8_dl=hard_deadline)   # identical for B1, B2, B3, B4
+```
+
+**Mechanism.** There is no per-arm wall allocation: every arm's Pass@8 deadline is the single global `hard_deadline`. The measured cost of one n=200 arm on this exact stack is pinned by the proven V2 path — `modal_sgq4_v2_base_rlvr.py:123` (`V2_EVAL_RESERVE_SECONDS = 1260.0  # 21 min guaranteed for 24s merge + ~780s n=200 eval`), corroborated by the live V2 run (6,123 s GPU with `train_loop_deadline = t_gpu0 + 5340`, `14.57s` 8/33-shard merge per `FINDINGS_V2_BASE_RLVR.md:7`). That ~780 s covers merge + 35B vLLM load + Pass@8 (1,600 gens) + repair3 (≤600 gens). Decomposing it at the most charitable end (merge 15 s + load 120 s + Pass@8 450 s + repair3 180 s) gives **585 s per Pass@8-only arm**; 4 arms = **2,340 s > 2,265 s available**, before the preregistered mandatory winner repair3 (+180 s inline, +315 s dedicated) and before the parent's ~30-60 s float64 geometry pass over 290 modules (6 QR factorizations each) and the once-in-parent `.olean` prefix-cache build. Central estimate is 2,700-3,100 s, i.e. 20-37 % over.
+
+This is not tunable inside the cap: `V2B1_MAX_TIMEOUT_SECONDS = 2340` (line 123) is itself the $4.485 ceiling. B3/B4 will therefore hit `hard_deadline`, set `deadline_truncated=True`, drive `all_4_pass8_complete=False` → `protocol_complete=False` → `FAIL_CLOSED_INCOMPLETE` (line 1390), while the ledger is still charged the full `$4.4275`. Worse, that verdict is textually indistinguishable from the preregistered falsifier's honest Law-4 null.
+
+**Minimal fix.** Not fixable by a parameter change. Before spend, amend the prereg to one of: (a) raise the authorized cap to ≈$7.00 with `timeout_seconds ≈ 3600`; or (b) reduce scope to fit 2,265 s — e.g. `paired_test_pure_init_n = 100` for the Pass@8 screen with n=200 only on the winner, or drop to 2 arms (B3/B4, the RMS-matched pair that the hypothesis actually discriminates). Either way `pass8_mandatory_all_4_arms` must be restated to something achievable.
+
+---
+
+### P1-1 — Preregistered `winner_repair3_reserve_seconds = 300.0` is never implemented; the 120 s / 180 s thresholds guarantee a truncated, wasted winner repair3
+
+`modal_sgq4_v2b1_braid.py:2031` (and `:1568`, `:1754-1756`); prereg `PREREG_SGQ4_V2B1_BRAID.json:147`
+
+```python
+min_needed = 120.0 if rank_pos == 0 else extra_rep3_margin
+```
+
+**Mechanism.** `winner_repair3_reserve_seconds` appears only in the prereg and the dry-run plan — grep confirms it is read nowhere in the runner. Only `finalize_margin_seconds` and `extra_arm_repair3_min_margin_seconds` are consumed (lines 1754-1755), so no wall time is held back from the Pass@8 phase for the guaranteed winner repair3. The fallback floor is then `120.0 s` for a *dedicated* repair3 subprocess, which must first re-run the full braid merge (`arm_merged_dir` is `rmtree`'d at line 1897, so the merge is unconditionally redone at line 1790) **and** cold-load a 35B vLLM engine. The merge alone is 14.57 s measured and the engine load is unambiguously >>105 s, so at `rem_s = 120 s` the deadline expires before the first generation: `run_stage0_baseline_eval_loop` returns `deadline_truncated=True` with 0 traces → `repair3_evaluated=False` → `winner_repair3_complete=False` → `FAIL_CLOSED_INCOMPLETE`, having consumed the remaining wall. The inline-B4 threshold `rem_s >= 180.0` (line 1568) is the same trap without the merge/load overhead. This is a regression from the proven V2 design, which reserved the eval window up front (`train_loop_deadline = t_gpu0 + min(5400, max(600, timeout_s - V2_EVAL_RESERVE_SECONDS))`, `modal_sgq4_v2_base_rlvr.py:1088`).
+
+**Minimal fix.**
+```python
+# line ~1756
+rep3_reserve = float(budget_pol.get("winner_repair3_reserve_seconds", 300.0))
+hard_deadline  = t_gpu0 + max(180.0, float(timeout_s) - finalize_margin)
+pass8_deadline = hard_deadline - rep3_reserve          # held back for the winner
+# line 1960 / 2052: pass8_dl=pass8_deadline
+# line 2031:
+min_needed = rep3_reserve if rank_pos == 0 else extra_rep3_margin
+# line 1568:
+if leads_prior and rem_s >= rep3_reserve:
+```
+(Also allocate the Pass@8 window per arm, e.g. `(pass8_deadline - now) / arms_remaining`, so B1 cannot starve B2-B4.)
+
+---
+
+### P1-2 — `G_dual` runtime check is cosmetic: the preregistered primary metric is silently never used
+
+`modal_sgq4_v2b1_braid.py:1709` (with `:560`, `:1713`)
+
+```python
+geometry = compute_braid_geometry(..., g_dual_map=None, ...)   # hardcoded
+```
+
+**Mechanism.** The prereg mandates `check_persisted_g_dual_at_runtime: true` with `primary_metric_if_g_dual_persisted: "dual_gram_fisher_tr_U_G_VT"` and Frobenius only as `documented_fallback_if_g_dual_absent`. `discover_persisted_g_dual_files` (line 386) does run and its result is logged into `geometry["g_dual_files_found"]`, but it gates nothing: `g_dual_map` is unconditionally `None`, so `use_g_metric` is always `False` and `inner_product_metric` is always `"frobenius_exact_float64"`. If any `*g_dual*`/`*fisher*` tensor is in fact present on `sgq4-v1-checkpoints`, the run proceeds with the fallback metric and records a `metric` field asserting a policy it did not follow — and B4's `proj_coeff`, the only arm whose weights depend on the metric, is computed under the wrong geometry with no error. (Relatedly, the two metric paths are mutually inconsistent: the merge's dense residual check at line 933 is a *Frobenius* inner product and would fail `rel_err <= 1e-9` for any non-identity `G`, so the `g_mat` plumbing at lines 609-613/682 is not actually usable as written.)
+
+**Minimal fix.** Make the discovery fail-closed immediately after line 1691:
+```python
+require_ok(
+    not adapters["g_dual_files_found"],
+    "ERR_V2B1_G_DUAL_PRESENT",
+    f"Persisted G_dual present {adapters['g_dual_files_found']}; prereg mandates "
+    "dual_gram_fisher_tr_U_G_VT as primary metric, runner only implements G=I fallback",
+)
+```
+
+---
+
+### P1-3 — `ReadOnlyOleanPrefixCacheView` duck-type substitution is never exercised through the real verifier path
+
+`modal_sgq4_v2b1_braid.py:1015-1054`, consumed at `:1545`, `:1593`, `:1624` (all `# type: ignore[arg-type]`)
+
+**Mechanism.** Every arm's Pass@8 and repair3 run is handed a `ReadOnlyOleanPrefixCacheView` where the sealed baselines (`sgq4_stage1.py:1190-1299`) passed a real `SharedOleanPrefixCache`. The view implements only `axiom_mode`, `cache_dir`, `is_sealed`, `lookup`. From the test stub at `test_sgq4_v2b1_braid.py:686-689` the real class additionally carries at least `_entries`, `_sealed`, `_stats`, `stats()`, `build_from_records()`, `cleanup()`, and `__enter__`/`__exit__` — none of which the view provides. The offline suite calls `view.lookup(...)` **directly** (lines 436-439) and stubs out the cache entirely in the orchestrator test (line 691), so the substitution is never driven through `run_pass_at_k_eval_loop` / `run_stage0_baseline_eval_loop` / `verify_proofs_batch`. Any attribute those consumers touch beyond `lookup` raises `AttributeError` in the spawn child → `exitcode != 0` → `ERR_V2B1_SUBPROC_FAIL` at line 1877 on arm **B1**, aborting the whole single-shot run after the 35B load has already been paid for. I cannot discharge this statically because `sgq4_lean_verifier.py` is not in the snapshot.
+
+**Minimal fix.** Either make the view a real read-only subclass that inherits the unused members, or add a $0 contract assertion before the first spawn:
+```python
+_PFX_IFACE = ("axiom_mode", "cache_dir", "is_sealed", "lookup", "stats", "cleanup")
+require_ok(
+    all(hasattr(ReadOnlyOleanPrefixCacheView, m) for m in _PFX_IFACE),
+    "ERR_V2B1_PFX_VIEW_IFACE", "RO prefix cache view missing SharedOleanPrefixCache members",
+)
+```
+plus one offline test that calls the real `verify_proofs_batch(..., prefix_cache=view)` on a single mock record.
+
+---
+
+## P2 (low)
+
+1. **`ple_shards_modified` is a hardcoded literal** (line 979) and the guard `require_ok(int(mrep["ple_shards_modified"]) == 0, ...)` (line 1802) is therefore tautological — it can never detect a PLE tensor living inside a rewritten shard, so `ple_shards_modified_must_be_zero` is attested but unverified. Compute it from the actual key set of each touched shard.
+2. **Partial-Pass@8 resume is dead code.** `initial_pass8_rows` (1786/1841) is never supplied by any caller, and `arm_{id}_pass8_progress.json` (1530) is written but never read. Only *fully complete* arms resume (1911-1916), so a mid-arm failure discards up to ~10 min of paid GPU time.
+3. **`stopped_on_oom` is set once to `False` and never updated** (1777). Any subprocess OOM/crash aborts the run with no `v2b1_kill_gates.json` emitted; V2 instead propagated the flag and still wrote a FAIL_CLOSED receipt.
+4. **`proc.join()` has no timeout** (1876): a hung vLLM child blocks until Modal kills the container at 2310 s, skipping finalization and the last volume commit.
+5. **Unguarded crash at the most expensive moment**: `aggregate_nvml_phase_summaries(segs, ...)` (2102) raises `ERR_NVML_AGG_EMPTY` if a resumed arm's checkpoint lacks `nvml_pass8`.
+6. **Merge host-RAM headroom**: five simultaneous float64 densifications (`u_mat`, `v_mat`, `v_eff`, `delta`, `w_base.to(float64)`) vs the proven FP32 Stage-1 path (`sgq4_stage1.py:1027`) — ~4-5× peak per module on top of a ~2 GB loaded shard.
+7. **RPC return bloat**: `verified_test_proofs_doc` is embedded in the remote envelope (2233) *and* written to the volume (2202), alongside 4 arms of full records + repair traces; the client then re-parses all of it through the per-float strict JSON hooks.
+8. **`discover_persisted_g_dual_files` scans 5 fixed directories non-recursively** (389-395); a `G_dual` one level deeper is missed.
+9. **Retry is effectively single-shot**: after a failed run logs `$X`, `enforce_v2b1_cumulative_spend_guard` requires `X + 4.4275 ≤ 4.50`, so any retry needs a manually reduced `--timeout-seconds` — which compounds P0-1.
+
+## P3 (nits)
+
+1. `g_kappa_orth_proj` returns `1.0` when `g_norm_a4_perp <= eps` but `g_norm_a4 > 0` (782), inconsistent with the per-module `inf` branch (721).
+2. `V2B1_ORTH_EPS = 1e-30` is compared against squared norms (699) and plain norms (719-721, 780-782) interchangeably.
+3. `_low_rank_frobenius_norm_qr` docstring claims "cancellation-free"; cancellation is deferred into a 2r×2r float64 product (rel. error ~ε·κ, not zero).
+4. Prereg identity `kappa_orth_proj = ‖V‖/‖V^⊥‖ = 1/√(1−cos²)` holds per-module but not for the reported global aggregate (782), which is a per-module-orthogonalized energy ratio.
+5. `compute_arm_summary` derives the KG-gated `tampered_attempts` from its own `ec_counts` (1083) rather than `div["tampered_errors"]` — two definitions of one gated quantity.
+6. Bootstrap sub-metric seed offsets differ from the V2 convention (1297-1305 vs `sgq4_v2_base_rlvr.py:1663-1668`); harmless but breaks seed-trace comparability.
+7. Merge accumulates in float64 while the sealed A2/A4 baselines merged in float32 — immaterial at these delta magnitudes, nominal protocol delta.
+8. `run_local_reverify_v2b1` copies `a2/a4_weights_sha256` into the report without re-checking them against the prereg.
+9. `k_attempts` comes from `STAGE0_PASSK_ATTEMPTS` rather than the preregistered `eval_policy.k_attempts` (1537).
+10. No `-0.0` sanitizer on the remote→client envelope (2593): a single `-0.0` anywhere in 4 arms of eval records hard-fails `loads_strict_json` *after* the spend.
+
+---
+
+`P0=1 | P1=3 | P2=9 | P3=10`
+
+`VERDICT: HOLD (1|3)`

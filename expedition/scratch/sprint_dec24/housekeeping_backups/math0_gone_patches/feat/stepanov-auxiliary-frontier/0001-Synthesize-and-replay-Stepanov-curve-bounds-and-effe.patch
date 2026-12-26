@@ -1,0 +1,2297 @@
+From 99e9d3191824c3b68e01867bd40636ca1ac0052a Mon Sep 17 00:00:00 2001
+From: shahid arifuddin <shahid@askaconsult.com>
+Date: Sat, 12 Dec 2026 13:15:28 -0600
+Subject: [PATCH] Synthesize and replay Stepanov curve bounds and effective
+ binomial measures
+
+---
+ .github/workflows/stepanov.yml  |  35 ++++
+ README.md                       |   1 +
+ studies/stepanov/CURVES.md      | 181 ++++++++++++++++++
+ studies/stepanov/README.md      | 180 ++++++++++++++++++
+ studies/stepanov/RESULTS.md     | 118 ++++++++++++
+ studies/stepanov/curvecheck.py  | 269 ++++++++++++++++++++++++++
+ studies/stepanov/curves.py      | 323 ++++++++++++++++++++++++++++++++
+ studies/stepanov/field.py       |  66 +++++++
+ studies/stepanov/frontier.py    |  73 ++++++++
+ studies/stepanov/indices.py     |  80 ++++++++
+ studies/stepanov/pade.py        | 208 ++++++++++++++++++++
+ studies/stepanov/padecheck.py   | 250 ++++++++++++++++++++++++
+ studies/stepanov/run.py         |  93 +++++++++
+ studies/stepanov/test_curves.py | 176 +++++++++++++++++
+ studies/stepanov/test_pade.py   | 108 +++++++++++
+ 15 files changed, 2161 insertions(+)
+ create mode 100644 .github/workflows/stepanov.yml
+ create mode 100644 studies/stepanov/CURVES.md
+ create mode 100644 studies/stepanov/README.md
+ create mode 100644 studies/stepanov/RESULTS.md
+ create mode 100644 studies/stepanov/curvecheck.py
+ create mode 100644 studies/stepanov/curves.py
+ create mode 100644 studies/stepanov/field.py
+ create mode 100644 studies/stepanov/frontier.py
+ create mode 100644 studies/stepanov/indices.py
+ create mode 100644 studies/stepanov/pade.py
+ create mode 100644 studies/stepanov/padecheck.py
+ create mode 100644 studies/stepanov/run.py
+ create mode 100644 studies/stepanov/test_curves.py
+ create mode 100644 studies/stepanov/test_pade.py
+
+diff --git a/.github/workflows/stepanov.yml b/.github/workflows/stepanov.yml
+new file mode 100644
+index 0000000..63cd04a
+--- /dev/null
++++ b/.github/workflows/stepanov.yml
+@@ -0,0 +1,35 @@
++name: Stepanov exact comparisons
++on:
++  push:
++    branches: [main]
++    paths: ["studies/stepanov/**", ".github/workflows/stepanov.yml"]
++  pull_request:
++    paths: ["studies/stepanov/**", ".github/workflows/stepanov.yml"]
++  workflow_dispatch:
++
++permissions:
++  contents: read
++
++jobs:
++  replay:
++    runs-on: ubuntu-latest
++    timeout-minutes: 3
++    steps:
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
++        with:
++          persist-credentials: false
++      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
++        with:
++          python-version: "3.12"
++      - name: Compare all witnesses in three isolated modes
++        working-directory: studies/stepanov
++        env:
++          CUDA_VISIBLE_DEVICES: ""
++          WEIGHTS: "0"
++        run: |
++          set -euo pipefail
++          python3 -I -B run.py --check > "$RUNNER_TEMP/standard.json"
++          python3 -I -O -B run.py --check > "$RUNNER_TEMP/optimized.json"
++          python3 -I -B -W error run.py --check > "$RUNNER_TEMP/warnings.json"
++          cmp "$RUNNER_TEMP/standard.json" "$RUNNER_TEMP/optimized.json"
++          cmp "$RUNNER_TEMP/standard.json" "$RUNNER_TEMP/warnings.json"
+diff --git a/README.md b/README.md
+index def2756..0a225bd 100644
+--- a/README.md
++++ b/README.md
+@@ -10,6 +10,7 @@ Foundation-0's home for machine-checkable mathematics. As of 14 Nov 2026 ([owner
+ 
+ What is here today:
+ 
++- **[Stepanov and Padé auxiliary polynomials](studies/stepanov/README.md)** — exact Python synthesis and independent replay for 72 finite-field curves, effective binomial irrationality measures and a sharp bivariate index obstruction. [Comparison tables](studies/stepanov/RESULTS.md).
+ - **[AREAS.md](AREAS.md)** — survey of where Foundation-0 can make progress in mathematics.
+ - **[data/codetables/](data/codetables/)** — census snapshot and script for open entries on [codetables.de](data/codetables/README.md) (see that README for files and how to re-run the census).
+ - **[RESULTS.md](RESULTS.md)**, [`lean/`](lean/), and [`results/`](results/) — Lean-verified OEIS conjectures and formal-conjectures statements. Formally verified by the Lean kernel; manuscripts not peer reviewed. Catalogue: [CONTENTS.md](CONTENTS.md).
+diff --git a/studies/stepanov/CURVES.md b/studies/stepanov/CURVES.md
+new file mode 100644
+index 0000000..19b4fcd
+--- /dev/null
++++ b/studies/stepanov/CURVES.md
+@@ -0,0 +1,181 @@
++# Point counts from polynomial identities
++
++The search builds linear systems over the prime field before enumerating any
++points. The replay in `curvecheck.py` tries every pair on every twist. Counts
++refer to smooth projective models. Coefficient vectors start at degree zero.
++
++For a nonzero polynomial $P$, the Hasse derivative $D^{(m)}P(X)$ is the
++coefficient of $T^m$ in $P(X+T)$. On $X^i$ it gives
++$\binom{i}{m}X^{i-m}$ for $i\ge m$ and zero otherwise. If the first $M$
++coefficients vanish at each of $n$ distinct arguments, the corresponding
++linear factors to power $M$ divide $P$, hence $n\le\lfloor\deg P/M\rfloor$.
++Repeated ordinary differentiation multiplies the Hasse derivative by $m!$.
++Already $X^p$ has ordinary derivative zero and $D^{(p)}X^p=1$.
++
++## Square covers
++
++`square(p, g, f=None, max_shift=7)` accepts squarefree $f$ of degree
++$d=2g+1$ over an odd prime field with $p\le127$. The sweep uses $X^d-X$.
++The double cover ramifies at the $d$ roots and infinity, so Riemann–Hurwitz
++gives genus $g$. Write $r=\deg\gcd(f,X^p-X)$ and $h=(p-1)/2$.
++For $s=1,-1$, let $n_s$ count arguments where $f(x)^h=s$. Each gives two
++points on $y^2=\delta f(x)$ with $\delta^h=s$. The $r$ rational roots and
++the single point at infinity occur on both twists. Thus $n_++n_-=p-r$.
++Bounds $L_s$ on $n_s$ give the projective interval
++
++$$
++1+r+2\max(0,p-r-L_-)\le N\le 1+r+2L_+.
++$$
++
++Subtracting $p+1$ gives the corresponding bounds on the quadratic
++character sum. The computation keeps the two signs separate.
++
++### A kernel with a Frobenius shift
++
++Set $e=h+1$. Choose $U,V$ over the prime field of $X$-degree at most $A$
++and $Z$-degrees at most $B,C$ respectively. Impose the identity
++
++$$
++U(X,Z) + V(X,Z) f(Z)^e / f(X)^e \equiv 0 \pmod{(Z-X)^M}
++$$
++
++in $\mathbb F_p(X)[Z]$ with $M\le p$. For a column $X^a Z^b$ from block
++$j=0,1$, the $m$th Hasse jet at $Z=X$ multiplied by $f(X)^m$ is
++$X^a H_m(X)$. Differentiating with respect to **Z** gives
++
++$$
++H_0=X^b,\qquad (m+1)H_{m+1}=fH'_m+(je-m)f'H_m.
++$$
++
++Only integers below $M$ are inverted. Every coefficient of these polynomials
++for $0\le m<M$ is a row in the system. When every exponent of $f$ is
++$1\bmod k$, powers in this column stay congruent to $a+b\bmod k$.
++Elimination works independently in each residue class. Increasing $a$ by
++one multiplies a reduced column and its recorded combination by $X$,
++a triangular change of basis that preserves the first dependence.
++Each byte in the packed solver holds a residue. It reduces after each
++scaled addition, so $2(p-1)<256$ prevents carries.
++
++Substitute $Z=X^p$. At $x$ with $f(x)^h=s$, the denominator is a unit and
++
++$$
++\frac{f(X^p)^e}{f(X)^e}
++=f(X)^h\,(f(X)^h)^p
++\equiv s f(X)^h \pmod{(X-x)^p}.
++$$
++
++As $X^p-X$ has a simple zero at $x$, the auxiliary
++$U(X,X^p)+y^{p-1}V(X,X^p)$ on the twist reduces to a polynomial
++$P_s=U(X,X^p)+s f(X)^h V(X,X^p)$ of order at least $M$ there.
++Each sparse term `[a,b,j,c]` contributes $c X^{a+pb}s^j f(X)^{hj}$.
++The implementation rejects zero specializations, then divides out every
++factor supported on $f=0$ for the searched kernels. These factors are
++units at each selected point. The degree bound uses the final quotient.
++
++### Baselines, optimization and obstructions
++
++* `raw` uses the first two diagonal jets with
++  $U=2f+(Z-X)f'$, $V=-2f$, $M=2$, before any factor removal. This fixed
++  first-order Taylor choice gives degree $d(p+1)/2$.
++* `plain` drops the $y^{p-1}$ block. A polynomial forced to vanish on all
++  nonbranch arguments needs degree at least $M(p-r)$, attained by powers
++  of $(X^p-X)/\gcd(f,X^p-X)$. Its exact interval radius is $p-r$.
++* `best` includes both baselines and searches $g\le B\le\min(7,p-1)$
++  by default, $C\in\{B-g-1,B-g\}\cap\mathbb Z_{\ge0}$ and
++  $B+1\le M\le\min(p,B+C+1)$. It takes the first kernel relation in
++  increasing $A<p$ per triple and minimizes the integer bound, breaking
++  ties by degree. This optimizes a finite candidate set. Other kernel
++  combinations and larger boxes can change the result.
++
++There is a rank obstruction even in the shifted family. If $B<e$ and
++$e+C<p$, the $B+C+2$ functions $Z^b$ and $Z^b f(Z)^e$ have a nonzero
++Hasse Wronskian. Translate the monomial bases to a simple root of $f$ over
++the algebraic closure. The orders are $0,\ldots,B,e,\ldots,e+C$, distinct
++modulo $p$. In the determinant of consecutive jets starting at order zero,
++the lowest possible coefficient is the product of the leading coefficients
++times the determinant of the binomials in those orders. The latter is
++Vandermonde divided by the product of the row factorials, a unit.
++Evaluating at the indeterminate $X$ and rescaling columns by units preserves
++rank, so $M\le B+C+1$. For either searched value of $C$, the degree budget
++$D=A+\max(pB,pC+dh)$ therefore satisfies
++
++$$
++2D/M-p\ \ge\ (2A+pg-d)/M .
++$$
++
++This quantifies the cost **before** specialization, factor removal and
++integer rounding. It does not give a universal genus-dependent loss for all
++Stepanov constructions. At $p=89$, $g=2$, $(A,B,C,M)=(59,7,4,11)$,
++the negative specialization vanishes identically while the positive one
++gives $n_+\le34$ after removal. The accepted pair gives $54\le N\le74$.
++The `collapsed` records preserve the discarded relations for replay.
++For background on Frobenius and nonvanishing in the full method see
++[Tao, §9.1](https://terrytao.wordpress.com/wp-content/uploads/2021/05/expander-book.pdf#page=209).
++
++## Artin–Schreier covers
++
++Consider $y^p-y=X^2-t/2$ over $q=p^2$ for $t\in\mathbb F_p$.
++There is one point over infinity since the pole order two is coprime to
++$p$. The [Artin–Schreier genus formula](https://arxiv.org/abs/math/0105005)
++gives $(p-1)/2$. The map $y\mapsto y^p-y$ has kernel of size $p$
++and trace-zero image. Consequently $n_t$ arguments with
++$x^2+(x^p)^2=t$ give $1+pn_t$ points. For bounds $L_t$ on these classes,
++the count at $t=0$ lies between $1+p\max(0,q-\sum_{t\ne0}L_t)$
++and $1+p L_0$.
++
++The unshifted witness is $X^q-X$. The raw witness
++$(X^{2p}+X^2-t)^p$ has order at least $p$. The kernel search writes the
++monomials in increasing degree as $X^a Y^b Z^c$, where $a,b<p$,
++$Y=X^p$, $Z=X^q$. On the curve $Y^2=y^q-y^p+t/2$.
++At a rational argument, substitute $X+T,Y+T^p,X+T^q$ and reduce each jet
++using only $Y^2=t-X^2$. This gives linear constraints over the prime field
++with rows indexed by the jet order, parity of the remaining $Y$ power
++and exponent of $X$. For $M=1,\ldots,p+1$ the search tests degrees through
++$2pM$, the raw degree per order times $M$. The $T^p$ term matters at
++$M=p+1$. A dependence gives a nonzero polynomial since distinct input
++degrees remain distinct after Frobenius specialization.
++
++### Splitting the trace conic
++
++The output retains this first search as `kernel` with interval `before_split`.
++For a second construction choose $i^2=-1$ in the quadratic field. Set
++$u=x+i x^p$, $v=x-i x^p$, so $uv=t$ and $u+v=2x$. Frobenius can
++act in two ways.
++
++* If $i^p=i$, then $u^p=iv$ and $v^p=-iu$. Thus $u^{p+1}+v^{p+1}=0$.
++  When $t=0$ both factors vanish, so $X$ suffices.
++* If $i^p=-i$, then $u^p=-iu$ and $v^p=iv$. When $t\ne0$ this gives
++  $u^{p-1}+v^{p-1}=0$. For $t=0$, remove one factor of $X$ from
++  $X^{2p}+X^2$, retaining a zero at the origin.
++
++For nonzero $t$ the recurrence $D_0=2$, $D_1=2X$,
++$D_n=2XD_{n-1}-tD_{n-2}$ gives $D_n(x)=u^n+v^n$. Its leading
++coefficient is $2^n$. These degree bounds sum to exactly $q$ across
++the $p$ twists, forcing equality in each without enumeration.
++The optimized witness retains a kernel on ties. In particular the
++kernel alone gives $[1,46]$ at $p=5$ and splitting gives $[6,6]$.
++
++## Comparisons and replay
++
++For each searched square kernel, `budget` is $D$ above and `wronskian`
++is the binomial determinant modulo $p$, after removing leading units.
++It is null outside the distinct-order hypothesis. The checker recomputes
++all diagonal jets by expanding the cleared identity, reconstructs the
++specialization, and checks divisibility at the branch locus. For both
++families it then tests each fibre by counting all solutions in $y$.
++Successive synthetic divisions by $X-x$ give the actual orders at the
++selected arguments. This is a local parameter there. The `orders` lists
++store minima and use null for empty classes. The bound uses the requested
++multiplicity even if the observed minimum is higher.
++
++The integer radii are $\lfloor2g\sqrt q\rfloor$ for Hasse–Weil and
++$g\lfloor2\sqrt q\rfloor$ for Serre. We keep their full symmetric
++intervals, including negative endpoints. For Ihara, write $T=N-q-1$.
++Cauchy applied to the $g$ paired Frobenius traces gives
++$N\le N_2\le q^2+1+2gq-T^2/g$, where $N_2$ counts points over the
++quadratic extension of the base. Solve $T(T+g)\le gq(q-1+2g)$ for
++the upper endpoint. By [Auer, §7, equations (8)–(11)](https://webdoc.sub.gwdg.de/ebook/dissts/Oldenburg/Auer1999.pdf#page=49),
++Oesterlé agrees with Weil for $2g\le q-\sqrt q$ and then with Ihara up
++to $2g^2\le q(q-1)^2$. The driver rejects larger genera. Only $(q,g)=(7,3)$
++on this grid improves the Serre upper endpoint this way, from 23 to 22.
++No comparison bound is used to clip a Stepanov interval.
+diff --git a/studies/stepanov/README.md b/studies/stepanov/README.md
+new file mode 100644
+index 0000000..c26dc66
+--- /dev/null
++++ b/studies/stepanov/README.md
+@@ -0,0 +1,180 @@
++# Stepanov and Padé auxiliary polynomials
++
++The [tables](RESULTS.md) give effective irrationality measures for twelve
++positive real roots and compare point bounds on 69 square covers and three
++Artin–Schreier curves. The study uses Python 3.11+ and the standard library.
++The proofs below and in [CURVES.md](CURVES.md) accompany executable checks.
++These computational results rely on cited theorems and have not undergone
++peer review or formal verification.
++
++From this directory, run
++
++```sh
++export CUDA_VISIBLE_DEVICES="" WEIGHTS=0
++out=$(mktemp -d)
++python3 -I -B run.py --check > "$out/standard.json"
++python3 -I -O -B run.py --check > "$out/optimized.json"
++python3 -I -B -W error run.py --check > "$out/warnings.json"
++cmp "$out/standard.json" "$out/optimized.json"
++cmp "$out/standard.json" "$out/warnings.json"
++```
++
++`--check` runs the tests, compares the regenerated Markdown and prints all
++witnesses. `--json` runs just the verified sweep. `--table` renders the tables.
++The JSON represents rationals as strings and polynomials in ascending degree.
++For a different squarefree quintic, use the Python API from this directory.
++
++```python
++import curves, curvecheck, frontier
++row = frontier.annotate(curves.square(11, 2, [1, 0, 3, 0, 0, 1]))
++print(row["optimized"], curvecheck.verify(row))
++```
++
++## What changes the bounds
++
++* Every optimized interval is narrower than the fixed raw choice. The search
++  improves on the unshifted interval in 60 cases. In 65 cases the width is
++  below both integer Hasse–Weil and Serre widths. These bounds depend on
++  the specific curves. No uniform improvement follows.
++* For $y^2=x^5-x$ over $\mathbb F_{89}$ the positive witness has normalized
++  Hasse Wronskian 81 and degree budget 682. Specialization and removal of
++  branch factors leave degree 376 at multiplicity 11. The negative
++  specialization of this relation is zero. A different relation on that
++  twist certifies the lower endpoint 54, attained by the exhaustive count.
++* The rational search tests 1 and both neighbours of $v\alpha$ divided
++  by $v$ for $1\le v\le64$. The table keeps the unit seed and any strict
++  exponent improvement. For $\sqrt[3]{2}$ the seed $5/4$ gives $609/250$.
++  For $\sqrt[3]{17}$ the seed $18/7$ gives $2201/1000$. Constants here are
++  conservative. [Voutier's historical comparison and Table 1](https://arxiv.org/pdf/0802.1266)
++  give Baker's 1964 exponent 2.955, Chudnovsky's asymptotic
++  $2.4297\ldots+\epsilon$, Bennett's 2.45 and Voutier's effective
++  2.4325 for $\sqrt[3]{2}$. Liouville gives 3.
++
++## From Padé forms to all denominators
++
++Let $\lambda=1/k$, $k=3,4$, and $\alpha=r^{1/k}$ for positive rational $r$.
++Reject rational roots. Write $z=r/(u/v)^k-1$ for a positive rational seed.
++The polynomials $P_n,Q_n$ are the terminating hypergeometric series
++$\,{}_2F_1(-n,-n\mp\lambda;-2n;-z)$ respectively, normalized at zero.
++[Euler's transformation](https://dlmf.nist.gov/15.8.E1) gives
++$P_n-Q_n(1+z)^\lambda=O(z^{2n+1})$. Apply it with a generic lower
++parameter and take the limit to $-2n$ coefficientwise through degree $2n$,
++where all denominators are nonzero.
++
++Write $p_n,q_n$ for the two leading coefficients and $W=P_n'Q_n-P_nQ_n'$.
++The polynomial $(1+z)W-\lambda P_nQ_n$ vanishes through degree $2n-1$.
++Its top coefficient is $-\lambda p_nq_n$. This determines the first
++error term and hence the entire consecutive determinant by degree,
++
++$$
++P_n Q_{n+1}-Q_n P_{n+1}
++= -\lambda p_n q_n z^{2n+1}/(2n+1).
++$$
++
++The determinant is nonzero for every $n$ at a nonzero seed displacement.
++The driver also checks the ordinary Wronskian at each specialization.
++`padecheck.py` solves the Taylor equations independently and evaluates
++both determinants by coefficient sums.
++
++### The theorem input and the exact comparison
++
++We use [Voutier, Theorems 2.1 and 2.2(a), Table 1](https://arxiv.org/pdf/2111.01044v3)
++with $m=1$ and integers in the imaginary quadratic field $\mathbb Q(i)$.
++These published hypergeometric estimates supply uniform control over all
++orders. The code checks their application, including the rounding of the
++exponential constants. It does not reprove the denominator estimates.
++
++Reduce $1+z$ or its reciprocal to $a/b>1$, put $d=a-b$,
++$S=(\sqrt a+\sqrt b)^2$ and use
++
++| k | B | Published log D | Upper D used | $H^2$ |
++|---|---|---|---|---|
++| 3 | $2\cdot10^{14}$ | 0.916 | $5/2$ | $\gcd(d^2,27)$ |
++| 4 | $3\cdot10^{26}$ | 1.579 | $243/50$ | $\gcd(d^2,64)$ |
++
++Here $B=C_{1,k}$ and $H=\mathcal N_{d^2,k}$ in the paper's notation.
++Set $Q=DS/H$, $E=HS/(Dd^2)$. Since $Q/E=(Dd/H)^2>1$ and $Q>1$,
++the test $E^n\ge Q^m$ for $n>m>0$ ensures $E>1$ and
++$\kappa=\log Q/\log E\le n/m$. The search finds the least thousandth
++$\mu=1+n/m$ below $k$ meeting this test. Squaring gives an exact comparison
++in $\mathbb Z[\sqrt{ab}]$ after clearing denominators. The checker brackets
++the square roots with rational endpoints and uses a Taylor tail majorant
++for each exponential.
++
++For $h=\lceil\mu-1\rceil$ take
++
++$$
++c=3aB(20B)^h\max(k,\lceil H\rceil^h),\qquad
++C=1/(a v (2u)^h c).
++$$
++
++Voutier gives $|\beta-P/Q'|>1/(c(Q')^\mu)$ for
++$\beta=(a/b)^{1/k}$ and all integers $P,Q'$ with $Q'>0$. For
++$\alpha=u\beta/v$ apply this to $vp/(uq)$ and rescale. For
++$\alpha=u/(v\beta)$ and $0<p/q<2u/v$, apply it to $uq/(vp)$
++and multiply the error by $p/(q\beta)$. Use $\beta\le a$ and
++$vp<2uq$. Outside this range the distance is at least $u/(av)$.
++Thus in either orientation, for all integers $p,q$ with $q>0$,
++
++$$
++|\alpha-p/q|> C q^{-\mu}.
++$$
++
++If the search fails, use $\mu=k$ and
++$C^{-1}=k\,\mathrm{den}(r)(1+\lceil r\rceil)^{k-1}$.
++For errors below one, factor the nonzero difference $r-(p/q)^k$ and
++bound each term of the other factor using $|p/q|<1+\lceil r\rceil$.
++Larger errors satisfy the claim immediately. Independently, exact
++integer comparisons generate 66 continued-fraction convergents per row.
++The next convergent on the same side gives a strict lower bound on
++the distance for each of the first 64. This is a regression check.
++
++### Where the seed matters
++
++Rounding $v\alpha$ already gives $|\alpha-u/v|\le1/(2v)$ for every
++real $\alpha$. The exact obstruction for **this estimate** at a target
++$t>2$ is $E^{t-1}\le Q$. It depends on the reduced height and the
++prime factors of the gap. For unit-seed $r=1\pm1/N$, success is equivalent to
++$S>D^{t/(t-2)}$. Since $S+1/S=4N\pm2$, the crossover follows by a
++rational comparison for the listed targets. The tests check the grid
++boundary separately. For the cubic at $N=20$, $S<78<(5/2)^5$,
++so this method misses $5/2$. The first cubic below $5/2$ occurs at 25
++before rounding and 26 on the grid. The continuous exponent tends to 2
++as $N$ grows, with the algebraic number changing at every step.
++The quartic Liouville benchmark is 4. We also test the stronger target 3.
++
++## Simultaneous approximation and the two-variable index
++
++`indices.py` constructs a common quartic denominator for $(1-z)^{1/3}$,
++$\log(1-z)$, $(1+z)^{1/4}$ and $\log(1+z)$. The four errors vanish
++through degree five. The five polynomials have constant Wronskian
++$-23168683200000000000000000$. The checker uses powers, logarithmic
++derivatives and a permutation determinant. For common-denominator
++approximation of the two roots the larger error is bounded below by
++the maximum of their two individual lower bounds. The log jets certify
++local approximation only.
++
++For bidegree $(6,2)$ impose vanishing of the jets with $i+3j<6t$ at
++the three pairs $(x,x)$ with $x^3=2$ and at $(5/4,63/50)$.
++At $t=2/3$ there are 20 conditions on 21 coefficients. The exact
++kernel is one-dimensional. At $5/6$ its dimension is zero.
++The checker substitutes the kernel vector over the rationals and
++splits the cubic modulo 31 to prove ranks 20 and 21 independently.
++
++This is a sharp instance of [Dyson's lemma, exercise 10](https://www.dpmms.cam.ac.uk/~pv270/diophantine-example-sheet-2.pdf).
++At $5/6$ the volume $4(5/6)^2/2=25/18$ exceeds the allowance
++$1+(4-2)\cdot2/(2\cdot6)=4/3$. A direct proof uses the coefficient
++span of $P=A(X)+B(X)Y+C(X)Y^2$. At rank three its Wronskian has
++degree at most $6+5+4-3=12$ after degree elimination. At each site
++use the basis $P(X,y),P_Y(X,y),C(X)$ with vanishing orders at least
++$5,2,0$. The Wronskian has order at least four there, impossible at
++four distinct sites. At rank two at most one specialization can vanish
++identically, so three sites each cost at least four in a Wronskian of
++degree at most ten. At rank one two sites each cost five in degree six.
++
++These finite constraints explain a failure of one choice of auxiliary
++space. They imply neither that every effective method needs such a seed
++nor that a universal effective Roth bound is impossible. The study makes
++no general nonvanishing or effectivity claim for arbitrary algebraic numbers.
++
++Implemented and checked with OpenAI GPT-6 (Codex).
+diff --git a/studies/stepanov/RESULTS.md b/studies/stepanov/RESULTS.md
+new file mode 100644
+index 0000000..acf2eb9
+--- /dev/null
++++ b/studies/stepanov/RESULTS.md
+@@ -0,0 +1,118 @@
++# Exact comparisons
++
++Regenerate with `python3 -I -B run.py --table`. See [the proof](README.md) for conventions.
++
++## Binomial roots
++
++For a root of degree k of r, the lower bound is C / q^μ. The last two columns
++show the Wronskian and consecutive determinant at the indicated seed, order 4.
++
++| k | r | Seed | μ | 1/C | W | Δ |
++|---|---|---|---|---|---|---|
++| 3 | 2 | 1 | 3 | 27 | 6747283/1928934 | -143/22320522 |
++| 3 | 2 | 5/4 | 609/250 | 56623104 × 10^46 | 722765055111401/2018737792968750 | -143/8448958396911621093750 |
++| 3 | 17 | 1 | 3 | 972 | 95775803969/964467 | -4913442586624/11160261 |
++| 3 | 17 | 18/7 | 2201/1000 | 88864962084864 × 10^44 | 3612266228604703694640632059/10842374902044864487358988288 | 143/174205549109348059376711494885202360008704 |
++| 3 | 7/8 | 1 | 1369/500 | 73728 × 10^44 | 16295048059/72236924928 | 143/2995809750614016 |
++| 3 | 7/8 | 22/23 | 1337/500 | 279166299880292352 × 10^44 | 4374179492821591529604549709001/13129472909537792875115071930368 | 25390625/24346841839901100411805107657776933146686652416 |
++| 3 | 15/16 | 1 | 2571/1000 | 294912 × 10^44 | 8909560751725/32362142367744 | 143/1533854592314376192 |
++| 3 | 19/20 | 1 | 2533/1000 | 4608 × 10^46 | 7066840332809/24690355200000 | 143/11428107264000000000 |
++| 3 | 63/64 | 1 | 2397/1000 | 4718592 × 10^44 | 6021722868845899/18936476448325632 | 143/402090778247659832475648 |
++| 3 | 127/128 | 1 | 469/200 | 18874368 × 10^44 | 2762182347226281613/8483541448849883136 | 143/205870478462801834227531776 |
++| 4 | 9/8 | 1 | 3627/1000 | 5038848 × 10^107 | 2416197236331/6734508720128 | -2431/63050394783186944 |
++| 4 | 17/16 | 1 | 3213/1000 | 17978112 × 10^107 | 129515345057131/431008558088192 | -2431/32281802128991715328 |
++| 4 | 21/20 | 1 | 78/25 | 27433728 × 10^107 | 9724028786139/33554432000000 | -2431/240518168576000000000 |
++| 4 | 65/64 | 1 | 2797/1000 | 219024 × 10^82 | 462429380964679531/1765411053929234432 | -2431/8462480737302404222943232 |
++| 4 | 129/128 | 1 | 2679/1000 | 86266944 × 10^80 | 28914788298421974891/112986307451471003648 | -2431/4332790137498830962146934784 |
++
++| k | Sign | Strict target | First N before rounding | First N on grid |
++|---|---|---|---|---|
++| 3 | -1 | 3 | 5 | 5 |
++| 3 | -1 | 5/2 | 25 | 26 |
++| 4 | 1 | 4 | 6 | 6 |
++| 4 | 1 | 3 | 29 | 29 |
++| 4 | 1 | 5/2 | 678 | 686 |
++
++## Projective curves
++
++H denotes y² = x^(2g+1) − x over a prime field. A denotes y^p − y = x² over its quadratic extension.
++Intervals include infinity. HW and S are the integer Hasse–Weil and Serre intervals.
++I and O are the Ihara and Oesterlé upper bounds. The ratios compare optimized width with HW and S.
++Gain is the width saved against the raw and unshifted intervals respectively.
++Parameters give the primary witness’s coefficient degree and requested multiplicity.
++Full coefficients, twists and attained orders appear in `run.py --json`.
++
++| Curve | q | g | Count | Raw | Unshifted | Optimized | Gain | A,M | HW | S | I | O | Width/HW | Width/S |
++|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
++| H | 7 | 1 | 8 | [4, 16] | [4, 12] | [4, 12] | 4, 0 | 1, 1 | [3, 13] | [3, 13] | 15 | 13 | 4/5 | 4/5 |
++| H | 7 | 2 | 8 | [4, 24] | [4, 12] | [4, 12] | 12, 0 | 1, 1 | [-2, 18] | [-2, 18] | 18 | 18 | 2/5 | 2/5 |
++| H | 7 | 3 | 8 | [8, 36] | [8, 8] | [8, 8] | 28, 0 | 1, 1 | [-7, 23] | [-7, 23] | 22 | 22 | 0 | 0 |
++| H | 11 | 1 | 12 | [4, 22] | [4, 20] | [8, 16] | 10, 8 | 6, 3 | [6, 18] | [6, 18] | 23 | 18 | 2/3 | 2/3 |
++| H | 11 | 2 | 12 | [4, 34] | [4, 20] | [4, 20] | 14, 0 | 1, 1 | [-1, 25] | [0, 24] | 28 | 25 | 8/13 | 2/3 |
++| H | 11 | 3 | 12 | [4, 46] | [4, 20] | [4, 20] | 26, 0 | 1, 1 | [-7, 31] | [-6, 30] | 33 | 31 | 8/19 | 4/9 |
++| H | 13 | 1 | 8 | [4, 24] | [4, 24] | [8, 20] | 8, 8 | 6, 3 | [7, 21] | [7, 21] | 27 | 21 | 6/7 | 6/7 |
++| H | 13 | 2 | 14 | [6, 40] | [6, 22] | [6, 22] | 18, 0 | 1, 1 | [0, 28] | [0, 28] | 33 | 28 | 4/7 | 4/7 |
++| H | 13 | 3 | 20 | [8, 56] | [8, 20] | [8, 20] | 36, 0 | 1, 1 | [-7, 35] | [-7, 35] | 39 | 35 | 2/7 | 2/7 |
++| H | 17 | 1 | 16 | [6, 30] | [4, 32] | [12, 24] | 12, 16 | 6, 3 | [10, 26] | [10, 26] | 35 | 26 | 3/4 | 3/4 |
++| H | 17 | 2 | 30 | [6, 50] | [6, 30] | [6, 30] | 20, 0 | 1, 1 | [2, 34] | [2, 34] | 43 | 34 | 3/4 | 3/4 |
++| H | 17 | 3 | 16 | [4, 66] | [4, 32] | [4, 32] | 34, 0 | 1, 1 | [-6, 42] | [-6, 42] | 50 | 42 | 7/12 | 7/12 |
++| H | 19 | 1 | 20 | [6, 34] | [4, 36] | [12, 28] | 12, 16 | 6, 3 | [12, 28] | [12, 28] | 39 | 28 | 1 | 1 |
++| H | 19 | 2 | 20 | [4, 54] | [4, 36] | [6, 34] | 22, 4 | 15, 4 | [3, 37] | [4, 36] | 47 | 37 | 14/17 | 7/8 |
++| H | 19 | 3 | 20 | [8, 78] | [8, 32] | [8, 32] | 46, 0 | 1, 1 | [-6, 46] | [-4, 44] | 55 | 46 | 6/13 | 1/2 |
++| H | 23 | 1 | 24 | [8, 40] | [4, 44] | [16, 32] | 16, 24 | 6, 3 | [15, 33] | [15, 33] | 47 | 33 | 8/9 | 8/9 |
++| H | 23 | 2 | 24 | [4, 64] | [4, 44] | [8, 40] | 28, 8 | 15, 4 | [5, 43] | [6, 42] | 57 | 43 | 16/19 | 8/9 |
++| H | 23 | 3 | 24 | [4, 88] | [4, 44] | [4, 44] | 44, 0 | 1, 1 | [-4, 52] | [-3, 51] | 66 | 52 | 5/7 | 20/27 |
++| H | 29 | 1 | 40 | [12, 48] | [4, 56] | [20, 40] | 16, 32 | 6, 3 | [20, 40] | [20, 40] | 59 | 40 | 1 | 1 |
++| H | 29 | 2 | 30 | [6, 80] | [6, 54] | [14, 46] | 42, 16 | 28, 6 | [9, 51] | [10, 50] | 72 | 51 | 16/21 | 4/5 |
++| H | 29 | 3 | 40 | [4, 108] | [4, 56] | [6, 54] | 56, 4 | 28, 5 | [-2, 62] | [0, 60] | 82 | 62 | 3/4 | 4/5 |
++| H | 31 | 1 | 32 | [12, 52] | [4, 60] | [22, 42] | 20, 36 | 10, 4 | [21, 43] | [21, 43] | 63 | 43 | 10/11 | 10/11 |
++| H | 31 | 2 | 32 | [4, 84] | [4, 60] | [16, 48] | 48, 24 | 28, 6 | [10, 54] | [10, 54] | 76 | 54 | 8/11 | 8/11 |
++| H | 31 | 3 | 32 | [8, 120] | [8, 56] | [8, 56] | 64, 0 | 1, 1 | [-1, 65] | [-1, 65] | 88 | 65 | 8/11 | 8/11 |
++| H | 37 | 1 | 40 | [16, 60] | [4, 72] | [28, 48] | 24, 48 | 15, 5 | [26, 50] | [26, 50] | 75 | 50 | 5/6 | 5/6 |
++| H | 37 | 2 | 38 | [6, 100] | [6, 70] | [20, 56] | 58, 28 | 28, 6 | [14, 62] | [14, 62] | 91 | 62 | 3/4 | 3/4 |
++| H | 37 | 3 | 44 | [8, 140] | [8, 68] | [12, 64] | 80, 8 | 28, 5 | [2, 74] | [2, 74] | 104 | 74 | 13/18 | 13/18 |
++| H | 41 | 1 | 32 | [18, 66] | [4, 80] | [30, 54] | 24, 52 | 15, 5 | [30, 54] | [30, 54] | 83 | 54 | 1 | 1 |
++| H | 41 | 2 | 54 | [6, 110] | [6, 78] | [26, 58] | 72, 40 | 38, 10 | [17, 67] | [18, 66] | 101 | 67 | 16/25 | 2/3 |
++| H | 41 | 3 | 32 | [4, 150] | [4, 80] | [10, 74] | 82, 12 | 28, 5 | [4, 80] | [6, 78] | 115 | 80 | 16/19 | 8/9 |
++| H | 43 | 1 | 44 | [18, 70] | [4, 84] | [32, 56] | 28, 56 | 15, 5 | [31, 57] | [31, 57] | 87 | 57 | 12/13 | 12/13 |
++| H | 43 | 2 | 44 | [4, 114] | [4, 84] | [26, 62] | 74, 44 | 38, 10 | [18, 70] | [18, 70] | 105 | 70 | 9/13 | 9/13 |
++| H | 43 | 3 | 44 | [8, 162] | [8, 80] | [14, 74] | 94, 12 | 28, 5 | [5, 83] | [5, 83] | 121 | 83 | 10/13 | 10/13 |
++| H | 47 | 1 | 48 | [20, 76] | [4, 92] | [36, 60] | 32, 64 | 15, 5 | [35, 61] | [35, 61] | 95 | 61 | 12/13 | 12/13 |
++| H | 47 | 2 | 48 | [4, 124] | [4, 92] | [28, 68] | 80, 48 | 38, 10 | [21, 75] | [22, 74] | 115 | 75 | 20/27 | 10/13 |
++| H | 47 | 3 | 48 | [4, 172] | [4, 92] | [16, 80] | 104, 24 | 43, 9 | [7, 89] | [9, 87] | 132 | 89 | 32/41 | 32/39 |
++| H | 53 | 1 | 40 | [24, 84] | [4, 104] | [40, 68] | 32, 72 | 15, 5 | [40, 68] | [40, 68] | 107 | 68 | 1 | 1 |
++| H | 53 | 2 | 54 | [6, 140] | [6, 102] | [34, 74] | 94, 56 | 38, 10 | [25, 83] | [26, 82] | 130 | 83 | 20/29 | 5/7 |
++| H | 53 | 3 | 40 | [4, 192] | [4, 104] | [18, 90] | 116, 28 | 48, 8 | [11, 97] | [12, 96] | 148 | 97 | 36/43 | 6/7 |
++| H | 59 | 1 | 60 | [26, 94] | [4, 116] | [46, 74] | 40, 84 | 21, 6 | [45, 75] | [45, 75] | 119 | 75 | 14/15 | 14/15 |
++| H | 59 | 2 | 60 | [4, 154] | [4, 116] | [36, 84] | 102, 64 | 38, 10 | [30, 90] | [30, 90] | 144 | 90 | 4/5 | 4/5 |
++| H | 59 | 3 | 60 | [4, 214] | [4, 116] | [22, 98] | 134, 36 | 48, 8 | [14, 106] | [15, 105] | 164 | 106 | 19/23 | 38/45 |
++| H | 61 | 1 | 72 | [28, 96] | [4, 120] | [48, 76] | 40, 88 | 28, 7 | [47, 77] | [47, 77] | 123 | 77 | 14/15 | 14/15 |
++| H | 61 | 2 | 62 | [6, 160] | [6, 118] | [38, 86] | 106, 64 | 38, 10 | [31, 93] | [32, 92] | 149 | 93 | 24/31 | 4/5 |
++| H | 61 | 3 | 92 | [8, 224] | [8, 116] | [24, 100] | 140, 32 | 48, 8 | [16, 108] | [17, 107] | 170 | 108 | 19/23 | 38/45 |
++| H | 67 | 1 | 68 | [30, 106] | [4, 132] | [52, 84] | 44, 96 | 15, 5 | [52, 84] | [52, 84] | 135 | 84 | 1 | 1 |
++| H | 67 | 2 | 68 | [4, 174] | [4, 132] | [40, 96] | 114, 72 | 28, 6 | [36, 100] | [36, 100] | 163 | 100 | 7/8 | 7/8 |
++| H | 67 | 3 | 68 | [8, 246] | [8, 128] | [30, 106] | 162, 44 | 42, 8 | [19, 117] | [20, 116] | 186 | 117 | 38/49 | 19/24 |
++| H | 71 | 1 | 72 | [32, 112] | [4, 140] | [56, 88] | 48, 104 | 21, 6 | [56, 88] | [56, 88] | 143 | 88 | 1 | 1 |
++| H | 71 | 2 | 72 | [4, 184] | [4, 140] | [44, 100] | 124, 80 | 38, 10 | [39, 105] | [40, 104] | 173 | 105 | 28/33 | 7/8 |
++| H | 71 | 3 | 72 | [4, 256] | [4, 140] | [28, 116] | 164, 48 | 48, 8 | [22, 122] | [24, 120] | 197 | 122 | 22/25 | 11/12 |
++| H | 73 | 1 | 80 | [34, 114] | [4, 144] | [58, 90] | 48, 108 | 28, 7 | [57, 91] | [57, 91] | 147 | 91 | 16/17 | 16/17 |
++| H | 73 | 2 | 70 | [6, 190] | [6, 142] | [46, 102] | 128, 80 | 38, 10 | [40, 108] | [40, 108] | 178 | 108 | 14/17 | 14/17 |
++| H | 73 | 3 | 68 | [8, 266] | [8, 140] | [52, 96] | 214, 88 | 55, 10 | [23, 125] | [23, 125] | 203 | 125 | 22/51 | 22/51 |
++| H | 79 | 1 | 80 | [36, 124] | [4, 156] | [64, 96] | 56, 120 | 28, 7 | [63, 97] | [63, 97] | 159 | 97 | 16/17 | 16/17 |
++| H | 79 | 2 | 80 | [4, 204] | [4, 156] | [50, 110] | 140, 92 | 78, 12 | [45, 115] | [46, 114] | 192 | 115 | 6/7 | 15/17 |
++| H | 79 | 3 | 80 | [8, 288] | [8, 152] | [36, 124] | 192, 56 | 78, 10 | [27, 133] | [29, 131] | 219 | 133 | 44/53 | 44/51 |
++| H | 83 | 1 | 84 | [38, 130] | [4, 164] | [68, 100] | 60, 128 | 45, 9 | [66, 102] | [66, 102] | 167 | 102 | 8/9 | 8/9 |
++| H | 83 | 2 | 84 | [4, 214] | [4, 164] | [70, 98] | 182, 132 | 54, 11 | [48, 120] | [48, 120] | 202 | 120 | 7/18 | 7/18 |
++| H | 83 | 3 | 84 | [4, 298] | [4, 164] | [38, 130] | 202, 68 | 78, 10 | [30, 138] | [30, 138] | 230 | 138 | 23/27 | 23/27 |
++| H | 89 | 1 | 80 | [42, 138] | [4, 176] | [72, 108] | 60, 136 | 28, 7 | [72, 108] | [72, 108] | 179 | 108 | 1 | 1 |
++| H | 89 | 2 | 54 | [6, 230] | [6, 174] | [54, 74] | 204, 148 | 59, 11 | [53, 127] | [54, 126] | 216 | 127 | 10/37 | 5/18 |
++| H | 89 | 3 | 80 | [4, 318] | [4, 176] | [42, 138] | 218, 76 | 78, 10 | [34, 146] | [36, 144] | 246 | 146 | 6/7 | 8/9 |
++| H | 97 | 1 | 80 | [46, 150] | [4, 192] | [80, 116] | 68, 152 | 45, 9 | [79, 117] | [79, 117] | 195 | 117 | 18/19 | 18/19 |
++| H | 97 | 2 | 78 | [6, 250] | [6, 190] | [62, 134] | 172, 112 | 81, 9 | [59, 137] | [60, 136] | 236 | 137 | 12/13 | 18/19 |
++| H | 97 | 3 | 116 | [8, 350] | [8, 188] | [48, 148] | 242, 80 | 78, 10 | [39, 157] | [41, 155] | 268 | 157 | 50/59 | 50/57 |
++| H | 101 | 1 | 104 | [48, 156] | [4, 200] | [84, 120] | 72, 160 | 45, 9 | [82, 122] | [82, 122] | 203 | 122 | 9/10 | 9/10 |
++| H | 101 | 2 | 102 | [6, 260] | [6, 198] | [66, 138] | 182, 120 | 66, 11 | [62, 142] | [62, 142] | 245 | 142 | 9/10 | 9/10 |
++| H | 101 | 3 | 104 | [4, 360] | [4, 200] | [50, 154] | 252, 92 | 96, 11 | [42, 162] | [42, 162] | 279 | 162 | 13/15 | 13/15 |
++| A | 9 | 1 | 16 | [1, 19] | [1, 28] | [16, 16] | 18, 27 | 2, 2 | [4, 16] | [4, 16] | 19 | 16 | 0 | 0 |
++| A | 25 | 2 | 6 | [1, 51] | [1, 126] | [6, 6] | 50, 125 | 1, 1 | [6, 46] | [6, 46] | 62 | 46 | 0 | 0 |
++| A | 49 | 3 | 92 | [1, 99] | [1, 344] | [92, 92] | 98, 343 | 6, 4 | [8, 92] | [8, 92] | 137 | 92 | 0 | 0 |
+diff --git a/studies/stepanov/curvecheck.py b/studies/stepanov/curvecheck.py
+new file mode 100644
+index 0000000..48613d1
+--- /dev/null
++++ b/studies/stepanov/curvecheck.py
+@@ -0,0 +1,269 @@
++"""Independent finite-field replay using pairs and repeated synthetic division."""
++
++from fractions import Fraction
++from itertools import product
++from math import comb, isqrt
++
++
++def _require(ok, reason):
++    if not ok:
++        raise ValueError(reason)
++
++
++def _degree(coeffs, p):
++    _require(coeffs and coeffs[-1] != 0, "expected a nonzero, trimmed polynomial")
++    _require(all(type(c) is int and 0 <= c < p for c in coeffs), "invalid coefficient")
++    return len(coeffs) - 1
++
++
++def _gcd(a, b, p):
++    a, b = list(a), list(b)
++    while True:
++        while b and not b[-1]:
++            b.pop()
++        if not b:
++            return [x * pow(a[-1], -1, p) % p for x in a]
++        while len(a) >= len(b):
++            scale = a[-1] * pow(b[-1], -1, p)
++            for i, value in enumerate(reversed(b), 1):
++                a[-i] = (a[-i] - scale * value) % p
++            a.pop()
++        a, b = b, a
++
++
++def _power(f, n, p):
++    # Kronecker substitution. Each coefficient is at most sum(f)^n.
++    bits = n * sum(f).bit_length()
++    packed = sum(c << (bits * i) for i, c in enumerate(f)) ** n
++    mask = (1 << bits) - 1
++    result = []
++    for i in range((len(f) - 1) * n + 1):
++        value = (packed & mask) % p
++        if value:
++            result.append((i, value))
++        packed >>= bits
++    return result
++
++
++def _check_budget(w, a, p, d):
++    """Replay the translated Hasse Wronskian by elimination on binomial rows."""
++    b, c, m = w["B"], w["C"], w["M"]
++    g, e = d // 2, (p + 1) // 2
++    _require(c in (b - g, b - g - 1) and c >= 0, "invalid degree caps")
++    budget = a + max(p * b, p * c + d * (p // 2))
++    _require(w["budget"] == budget, "incorrect degree budget")
++    if b >= e or e + c >= p:
++        _require(w["wronskian"] is None, "unsupported rank claim")
++        return
++    orders = [*range(b + 1), *range(e, e + c + 1)]
++    n = len(orders)
++    matrix = [[comb(i, j) % p for j in range(n)] for i in orders]
++    det = 1
++    for k, pivot in enumerate(matrix):
++        _require(pivot[k], "zero leading minor")
++        det = det * pivot[k] % p
++        for row in matrix[k + 1:]:
++            scale = row[k] * pow(pivot[k], -1, p)
++            for j in range(k, n):
++                row[j] = (row[j] - scale * pivot[j]) % p
++    _require(det == w["wronskian"], "incorrect Hasse Wronskian")
++    _require(m < n and 2 * budget - m * p >= 2 * a + p * g - d, "rank obstruction violated")
++
++
++def _square_terms(w, p, f, half, full, collapsed=False):
++    """Expand U(X,Z) f(X)^e + V(X,Z) f(Z)^e at Z=X+T, then check specialization."""
++    terms, sign, m = w["terms"], w["target"], w["M"]
++    _require(terms and sign in (-1, 1) and 1 <= m <= p, "invalid diagonal parameters")
++    _require(len({tuple(t[:3]) for t in terms}) == len(terms), "duplicate monomial")
++    degree = max(t[0] for t in terms)
++    _require(w["deg_A"] == degree, "incorrect coefficient degree")
++    if "B" in w:
++        _check_budget(w, degree, p, len(f) - 1)
++    jets, expansion = {}, {}
++    for a, b, j, c in terms:
++        _require(min(a, b) >= 0 and j in (0, 1) and 0 < c < p, "invalid sparse term")
++        if "B" in w:
++            _require(a < p and b <= (w["C"] if j else w["B"]), "degree cap exceeded")
++        for i, value in full:
++            k = b + i * j
++            jet = jets.setdefault(a + b + i, [0] * m)
++            for r in range(min(k + 1, m)):
++                jet[r] += value * c * comb(k, r)
++        for i, value in half if j else [(0, 1)]:
++            u = a + p * b + i
++            expansion[u] = (expansion.get(u, 0) + c * value * sign**j) % p
++    _require(all(v % p == 0 for jet in jets.values() for v in jet), "nonzero diagonal jet")
++    top = max((k for k, v in expansion.items() if v), default=-1)
++    _require((top == -1) == collapsed, "incorrect collapse claim")
++    if collapsed:
++        return
++    poly = [expansion.get(i, 0) for i in range(top + 1)]
++    # Only the searched witnesses discard factors on the branch locus.
++    if "B" in w:
++        while len(divisor := _gcd(poly, f, p)) > 1:
++            quotient = []
++            while len(poly) >= len(divisor):
++                c = poly.pop()
++                quotient.append(c)
++                for i, v in enumerate(reversed(divisor[:-1]), 1):
++                    poly[-i] = (poly[-i] - v * c) % p
++            _require(not any(poly), "inexact branch division")
++            poly = quotient[::-1]
++    _require(poly == w["coeffs"], "incorrect specialization")
++
++
++def _enumerate(p, d, f, square):
++    """Solve every fibre of every twist by trying every y in the field."""
++    elements = list(product(range(p), range(1 if square else p)))
++
++    def multiply(x, y):
++        a, b = x
++        c, e = y
++        return (a * c + d * b * e) % p, (a * e + b * c) % p
++
++    lhs = []
++    for y in elements:
++        if square:
++            lhs.append(multiply(y, y))
++        else:
++            z = y
++            for _ in range(p - 1):
++                z = multiply(z, y)
++            lhs.append(((z[0] - y[0]) % p, (z[1] - y[1]) % p))
++
++    targets = (1, -1) if square else range(p)
++    selected = {t: [] for t in targets}
++    counts = {t: 1 for t in targets}  # the unique point at infinity
++    branches = 0
++    for x in elements:
++        a, b = 0, 0
++        for c in reversed(f):
++            a, b = multiply((a, b), x)
++            a = (a + c) % p
++        for t in targets:
++            if square:
++                rhs = ((a if t == 1 else d * a) % p, 0)
++            else:
++                # Subtract a constant of trace t.
++                rhs = ((a - t * ((p + 1) // 2)) % p, b)
++            size = lhs.count(rhs)
++            counts[t] += size
++            if size == 1 and square:
++                branches += int(t == 1)
++            elif size:
++                _require(size == (2 if square else p), "unexpected fibre size")
++                selected[t].append(x)
++    _require(sum(map(len, selected.values())) + branches == len(elements), "lost a fibre")
++    return selected, counts, branches
++
++
++def _order(coeffs, x, p, d):
++    """The m-th remainder at x is the coefficient of T^m in P(x+T)."""
++    # Each selected point is unramified. All points in its fibre share
++    # the parameter X-x and the same jet, since the witness depends on X.
++    a, b = x
++    if b == 0:
++        values = list(coeffs)
++        for m in range(len(values)):
++            for i in range(len(values) - 1, m, -1):
++                values[i - 1] = (values[i - 1] + a * values[i]) % p
++            if values[m]:
++                return m
++    work = [(c, 0) for c in coeffs]
++    for m in range(len(work)):
++        for i in range(len(work) - 1, m, -1):
++            u, v = work[i]
++            r, s = work[i - 1]
++            work[i - 1] = ((r + a * u + d * b * v) % p, (s + a * v + b * u) % p)
++        if work[m] != (0, 0):
++            return m
++    raise ValueError("zero polynomial has no finite order")
++
++
++def verify(row, orders=None):
++    """Return the projective count. Optionally record minimum orders per twist."""
++    p, q, g, f = (row[key] for key in ("p", "q", "g", "f"))
++    _require(type(p) is int and p > 2 and all(p % n for n in range(2, isqrt(p) + 1)),
++             "expected an odd prime")
++    _require(row["kind"] in ("square", "as"), "unknown curve family")
++    square = row["kind"] == "square"
++    degree = _degree(f, p)
++    cover = 2 if square else p
++    _require(type(q) is int and q == (p if square else p * p), "incorrect field size")
++    _require(degree > 0 and degree % cover, "expected a unique point at infinity")
++    _require(type(g) is int and 2 * g == (degree - 1) * (cover - 1), "incorrect genus")
++    if square:
++        derivative = [i * f[i] % p for i in range(1, len(f))]
++        _require(_gcd(f, derivative, p) == [1], "singular square cover")
++        half, full = (_power(f, n, p) for n in (p // 2, p // 2 + 1))
++        for item in row["collapsed"]:
++            _square_terms(item, p, f, half, full, collapsed=True)
++    residues = {a * a % p for a in range(p)}
++    d = next(a for a in range(p) if a not in residues)
++    selected, counts, branches = _enumerate(p, d, f, square)
++    _require(type(row["branches"]) is int and branches == row["branches"],
++             "incorrect branch count")
++    primary = 1 if square else 0
++    groups = [("raw", "baseline"), ("plain", "unshifted"), ("best", "optimized")]
++    if "kernel" in row:
++        groups.append(("kernel", "before_split"))
++    for group, label in groups:
++        witnesses = row[group]
++        _require([w["target"] for w in witnesses] == list(selected), "missing or wrong twist")
++        bounds = {}
++        minima = []
++        for w in witnesses:
++            t, m, coeffs = w["target"], w["M"], w["coeffs"]
++            _require(type(t) is int and type(w["bound"]) is int, "nonintegral witness")
++            deg = _degree(coeffs, p)
++            _require(type(m) is int and m > 0, "invalid multiplicity")
++            if square:
++                _require(w["twist"] == ("terms" in w), "missing or spurious terms")
++                if w["twist"]:
++                    _require(group != "plain", "unexpected twist")
++                    _square_terms(w, p, f, half, full)
++                else:
++                    _require(w == row["plain"][int(t < 0)] and group != "raw", "wrong basis")
++            _require(w["bound"] == deg // m, "incorrect degree bound")
++            _require(len(selected[t]) * m <= deg, "degree too small for all fibres")
++            least = min((_order(coeffs, x, p, d) for x in selected[t]), default=None)
++            _require(least is None or least >= m, f"nonzero Hasse coefficient at order {least}")
++            minima.append(least)
++            bounds[t] = 1 + branches + cover * w["bound"]
++            _require(counts[t] <= bounds[t], "twist violates the bound")
++        if orders is not None:
++            orders[group] = minima
++
++        # Each base coordinate accounts for exactly 'cover' points over
++        # the full set of twists, even at a rational branch point.
++        total = cover * q + len(bounds)
++        upper = bounds.pop(primary)
++        lower = max(1 + branches, total - sum(bounds.values()))
++        _require(all(type(n) is int for n in row[label]), "nonintegral interval")
++        _require(row[label] == [lower, upper], "incorrect projective interval")
++        _require(lower <= counts[primary] <= upper, "projective count outside interval")
++    return counts[primary]
++
++
++def check_comparisons(row):
++    """Check integer endpoints via defining inequalities, without rounding roots."""
++    q, g, n = row["q"], row["g"], row["count"]
++    center = q + 1
++    width = row["optimized"][1] - row["optimized"][0]
++    for key, scale, ratio in zip(("weil", "serre"), (1, g), row["width_ratios"], strict=True):
++        lo, hi = row[key]
++        r, rem = divmod(hi - center, scale)
++        square = 4 * q * (g // scale) ** 2
++        _require(not rem and 0 <= r and r * r <= square < (r + 1) ** 2, f"incorrect {key} radius")
++        _require(lo + hi == 2 * center and lo <= n <= hi, f"incorrect {key} interval")
++        _require(Fraction(ratio) * (hi - lo) == width, f"incorrect {key} width ratio")
++
++    # Ihara uses N_2 >= N_1 and Cauchy on the g conjugate pairs.
++    e = row["ihara"] - center
++    limit = g * (q * q - q + 2 * g * q)
++    _require(e >= 0 and e * (e + g) <= limit < (e + 1) * (e + g + 1) and n <= row["ihara"],
++             "incorrect Ihara bound")
++    _require(2 * g * g <= q * (q - 1) ** 2, "outside the first two Oesterlé regimes")
++    first = q >= 2 * g and (q - 2 * g) ** 2 >= q
++    _require(row["oesterle"] == (row["weil"][1] if first else row["ihara"]),
++             "incorrect Oesterlé bound")
+diff --git a/studies/stepanov/curves.py b/studies/stepanov/curves.py
+new file mode 100644
+index 0000000..6ce6f17
+--- /dev/null
++++ b/studies/stepanov/curves.py
+@@ -0,0 +1,323 @@
++"""Symbolic Stepanov search. No points or point counts enter the linear systems."""
++
++from functools import lru_cache
++from math import comb, gcd
++
++from field import Field
++
++PRIMES = (7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59,
++          61, 67, 71, 73, 79, 83, 89, 97, 101)
++
++
++def _trim(f):
++    while f and not f[-1]:
++        f.pop()
++    return f
++
++
++def _divide(p, f, g):
++    rem = f.copy()
++    # Sparse curve models often need division by X^d - X^e.
++    support = [(i, c) for i, c in enumerate(g) if c]
++    d = len(g) - 1
++    if len(support) == 2 and g[-1] == 1 and support[0][1] == p - 1:
++        shift = d - support[0][0]
++        for i in range(len(f) - 1, d - 1, -1):
++            rem[i - shift] = (rem[i - shift] + rem[i]) % p
++        return rem[d:], _trim(rem[:d])
++    quotient = [0] * (len(f) - len(g) + 1)
++    inv = pow(g[-1], -1, p)
++    while len(rem) >= len(g):
++        k = len(rem) - len(g)
++        factor = rem[-1] * inv % p
++        quotient[k] = factor
++        for i, c in support:
++            rem[i + k] = (rem[i + k] - c * factor) % p
++        _trim(rem)
++    return quotient, rem
++
++
++def _gcd(p, a, b):
++    while b:
++        a, b = b, _divide(p, a, b)[1]
++    return [c * pow(a[-1], -1, p) % p for c in a]
++
++
++def _power(p, f, n):
++    terms = [(i, c) for i, c in enumerate(f) if c]
++    result = [1]
++    for _ in range(n):
++        product = [0] * (len(f) + len(result) - 1)
++        for i, c in terms:
++            for j, r in enumerate(result):
++                if r:
++                    product[i + j] = (product[i + j] + c * r) % p
++        result = product
++    return result
++
++
++@lru_cache(maxsize=4)
++def _scalars(p):
++    # Each byte stores one residue. Even the sum of two residues fits.
++    if p > 127:
++        raise ValueError("the packed solver requires p <= 127")
++    return [bytes(k * i % p for i in range(256)) for k in range(p)]
++
++
++def _axpy(v, w, multiply, reduce_mod):
++    v += int.from_bytes(w.translate(multiply), "little")
++    return int.from_bytes(v.to_bytes((v.bit_length() + 7) // 8, "little").translate(reduce_mod),
++                          "little")
++
++
++def _reduce(p, column, combination, pivots):
++    """Column elimination carrying the combination of input columns."""
++    table = _scalars(p)
++    while column:
++        length = (column.bit_length() + 7) // 8
++        lead = column >> (8 * (length - 1))
++        if length not in pivots:
++            pivots[length] = (column.to_bytes(length, "little"),
++                              combination.to_bytes((combination.bit_length() + 7) // 8, "little"),
++                              -pow(lead, -1, p))
++            break
++        v, w, factor = pivots[length]
++        mul = table[lead * factor % p]
++        column = _axpy(column, v, mul, table[1])
++        combination = _axpy(combination, w, mul, table[1])
++    return column, combination
++
++
++def _jets(p, f, step, b, j, order):
++    """Numerators of Hasse jets of Z^b f(Z)^e, with e=j(p+1)/2."""
++    e = j * ((p + 1) // 2)
++    terms = [(i, c) for i, c in enumerate(f) if c]
++    jet = {b: 1}
++    for m in range(order):
++        yield [(k // step, c) for k, c in jet.items()]
++        if m + 1 == order:
++            break
++        # H_{m+1} = (f H'_m + (e-m) f' H_m)/(m+1), valid for m+1 < p.
++        nxt = {}
++        inv = pow(m + 1, -1, p)
++        for k, value in jet.items():
++            for i, c in terms:
++                r = k + i - 1
++                nxt[r] = (nxt.get(r, 0) + c * value * (k + (e - m) * i) * inv) % p
++        jet = {k: v for k, v in nxt.items() if v}
++
++
++def _square_kernel(p, jets, step, B, C, M):
++    """Find the first dependence, trying successive x-degree caps A < p."""
++    basis = [(b, 0) for b in range(B + 1)] + [(b, 1) for b in range(C + 1)]
++    n = len(basis)
++    columns = []
++    for k, key in enumerate(basis):
++        v = sum(c << (8 * (i * M + m))
++                for m, jet in enumerate(jets[key][:M]) for i, c in jet)
++        columns.append((v, 1 << (8 * (key[0] // step * n + k))))
++
++    # Each column uses only x powers congruent to a+b mod step. Advancing
++    # a multiplies the earlier reduced column and its combination by x.
++    pivots = [{} for _ in range(step)]
++    for a in range(p):
++        for k, (b, j) in enumerate(basis):
++            v, w = columns[k]
++            r = (a + b) % step
++            if a and r == 0:
++                v <<= 8 * M
++                w <<= 8 * n
++            v, w = _reduce(p, v, w, pivots[r])
++            if not v:
++                terms = []
++                for pos, coeff in enumerate(w.to_bytes((w.bit_length() + 7) // 8, "little")):
++                    if coeff:
++                        t, index = divmod(pos, n)
++                        u, twist = basis[index]
++                        terms.append([t * step + r - u, u, twist, coeff])
++                return terms
++            columns[k] = v, w
++    return None
++
++
++def _specialize(p, terms, sign, power):
++    coeffs = [0] * (1 + max(a + p * b + j * power[-1][0] for a, b, j, c in terms))
++    for a, b, j, c in terms:
++        start = a + p * b
++        if not j:
++            coeffs[start] += c
++        else:
++            for i, v in power:
++                coeffs[start + i] += sign * c * v
++    return _trim([c % p for c in coeffs])
++
++
++def _strip(p, coeffs, f):
++    """Remove factors supported on the excluded branch locus."""
++    if f[0] == 0:
++        coeffs = coeffs[next(i for i, c in enumerate(coeffs) if c):]
++    while True:
++        factor = _gcd(p, coeffs, f)
++        if len(factor) == 1:
++            return coeffs
++        coeffs = _divide(p, coeffs, factor)[0]
++
++
++def _witness(target, coeffs, M, twist, deg_A, **info):
++    if not coeffs or not coeffs[-1]:
++        raise ValueError("zero or untrimmed witness")
++    return dict(target=target, coeffs=coeffs, M=M, twist=twist, deg_A=deg_A,
++                bound=(len(coeffs) - 1) // M, **info)
++
++
++def _score(w):
++    return w["bound"], len(w["coeffs"])
++
++
++def _box(p, d, B, C, terms):
++    """Degree budget and normalized leading term of the translated Wronskian."""
++    A = max(t[0] for t in terms)
++    h = (p - 1) // 2
++    e = h + 1
++    budget = A + max(p * B, p * C + d * h)
++    leading = None
++    if B < e and e + C < p:
++        orders = [*range(B + 1), *range(e, e + C + 1)]
++        leading = 1
++        for j, value in enumerate(orders):
++            for i in range(j):
++                leading = leading * (value - orders[i]) * pow(j - i, -1, p) % p
++    return dict(deg_A=A, B=B, C=C, terms=terms, budget=budget, wronskian=leading)
++
++
++def square(p, g, f=None, max_shift=7):
++    """Search an odd-degree smooth square cover over F_p, with ascending f."""
++    field = Field(p)
++    _scalars(p)
++    if type(max_shift) is not int or max_shift < 0:
++        raise ValueError("expected a nonnegative shift cap")
++    if type(g) is not int or g < 1:
++        raise ValueError("expected positive integral genus")
++    d = 2 * g + 1
++    f = list(f) if f is not None else [0, p - 1] + [0] * (d - 2) + [1]
++    if (len(f) != d + 1 or not f[-1] or
++            any(type(c) is not int or not 0 <= c < p for c in f)):
++        raise ValueError("expected degree 2g+1 with canonical coefficients")
++    df = _trim(field.hasse(f, 1))
++    if len(_gcd(p, f, df)) != 1:
++        raise ValueError("singular square cover")
++    signs = (1, -1)
++    frobenius = [0, p - 1] + [0] * (p - 2) + [1]
++    branches = _gcd(p, f, frobenius)
++    generic = _divide(p, frobenius, branches)[0]
++    plain = [_witness(s, generic, 1, False, 1) for s in signs]
++
++    # U = 2f + (Z-X)f', V = -2f. The formal diagonal jets of orders 0,1 vanish.
++    tangent = [(i, 0, 0, (2 - i) * c) for i, c in enumerate(f) if c]
++    tangent += [(i, 1, 0, c) for i, c in enumerate(df) if c]
++    tangent += [(i, 0, 1, -2 * c) for i, c in enumerate(f) if c]
++    tangent = [[a, b, j, c % p] for a, b, j, c in tangent if c % p]
++    power = [(i, c) for i, c in enumerate(_power(p, f, (p - 1) // 2)) if c]
++    raw = [_witness(s, _specialize(p, tangent, s, power), 2, True, d, terms=tangent)
++           for s in signs]
++    best = [min(pair, key=_score) for pair in zip(raw, plain)]
++
++    step = gcd(*(i - 1 for i, c in enumerate(f) if c))
++    limit = min(p - 1, max_shift)
++    jets = {(b, j): list(_jets(p, f, step, b, j, min(p, 2 * limit + 1)))
++            for b in range(limit + 1) for j in range(2)}
++    collapsed = []
++    for B in range(g, limit + 1):
++        for C in range(max(0, B - g - 1), B - g + 1):
++            for M in range(B + 1, min(p + 1, B + C + 2)):
++                terms = _square_kernel(p, jets, step, B, C, M)
++                if terms is None:
++                    break  # all larger orders impose a superset of these constraints
++                box = _box(p, d, B, C, terms)
++                for k, s in enumerate(signs):
++                    coeffs = _specialize(p, terms, s, power)
++                    if not coeffs:
++                        collapsed.append(dict(M=M, target=s, **box))
++                        continue
++                    coeffs = _strip(p, coeffs, f)
++                    witness = _witness(s, coeffs, M, True, **box)
++                    best[k] = min(best[k], witness, key=_score)
++    return dict(kind="square", p=p, q=p, g=g, f=f, branches=len(branches) - 1,
++                raw=raw, plain=plain, best=best, collapsed=collapsed)
++
++
++def _trace_kernel(p, target, M):
++    """Reduce the first M jets on the conic X²+Y²=target."""
++    pivots = {}
++    coordinates = {}
++    q = p * p
++    for degree in range(2 * p * M + 1):
++        # At a point X, substitute X+T, Y+T^p and X+T^q. Here M <= p+1.
++        c, ab = divmod(degree, q)
++        b, a = divmod(ab, p)
++        entries = {}
++        for m in range(M):
++            for j in range(min(m // p, b) + 1):
++                k = m - j * p
++                if k > a:
++                    continue
++                u = comb(b, j) * comb(a, k)
++                half, odd = divmod(b - j, 2)
++                for i in range(half + 1):
++                    key = m, odd, a - k + c + 2 * i
++                    coeff = u * comb(half, i) * (-1)**i * target**(half - i)
++                    entries[key] = (entries.get(key, 0) + coeff) % p
++        v = sum(value << (8 * coordinates.setdefault(key, len(coordinates)))
++                for key, value in entries.items() if value)
++        v, w = _reduce(p, v, 1 << (8 * degree), pivots)
++        if not v:
++            coeffs = list(w.to_bytes(degree + 1, "little"))
++            A = max(i % p for i, u in enumerate(coeffs) if u)
++            return _witness(target, coeffs, M, True, A, shift=degree // q)
++    return None
++
++
++def _split_conic(field, target, i):
++    """Use the Frobenius action on X ± iY, where Y = X^p, i² = -1."""
++    p = field.p
++    fixed = field.power(i, p) == i
++    if target == 0:
++        # If Frobenius interchanges the two lines their only rational
++        # intersection is zero. Otherwise X^(2p-1) + X vanishes.
++        coeffs = [0, 1] if fixed else [0, 1] + [0] * (2 * p - 3) + [1]
++    else:
++        # Dickson polynomial D_n(2X,target) = u^n + v^n for u v = target.
++        n = p + 1 if fixed else p - 1
++        previous, coeffs = [2], [0, 2]
++        for _ in range(2, n + 1):
++            nxt = [0] + [2 * c % p for c in coeffs]
++            for j, c in enumerate(previous):
++                nxt[j] = (nxt[j] - target * c) % p
++            previous, coeffs = coeffs, nxt
++    A = max(j % p for j, c in enumerate(coeffs) if c)
++    return _witness(target, coeffs, 1, True, A, split=True)
++
++
++def artin_schreier(p):
++    """Study y^p - y = x² over F_(p²) and all its additive twists."""
++    field = Field(p, quadratic=True)
++    q = field.q
++    i = next(x for x in range(q) if field.mul(x, x) == p - 1)
++    raw, plain, kernel, best = [], [], [], []
++    for target in range(p):
++        # T_t^p is an explicit order-p certificate, T_t = X^(2p)+X²-t.
++        coeffs = [0] * (2 * q + 1)
++        coeffs[0], coeffs[2 * p], coeffs[2 * q] = (-target) % p, 1, 1
++        raw.append(_witness(target, coeffs, p, True, 0))
++        plain.append(_witness(target, [0, p - 1] + [0] * (q - 2) + [1], 1, False, 1))
++        choices = [_trace_kernel(p, target, m) for m in range(1, p + 2)]
++        kernel.append(min([raw[-1], plain[-1]] + [w for w in choices if w], key=_score))
++        split = _split_conic(field, target, i)
++        best.append(min(kernel[-1], split, key=lambda w: w["bound"]))
++    return dict(kind="as", p=p, q=q, g=(p - 1) // 2, f=[0, 0, 1], branches=0,
++                raw=raw, plain=plain, kernel=kernel, best=best)
++
++
++def sweep():
++    return ([square(p, g) for p in PRIMES for g in (1, 2, 3)]
++            + [artin_schreier(p) for p in (3, 5, 7)])
+diff --git a/studies/stepanov/field.py b/studies/stepanov/field.py
+new file mode 100644
+index 0000000..5e2de20
+--- /dev/null
++++ b/studies/stepanov/field.py
+@@ -0,0 +1,66 @@
++"""Odd finite fields. Store a + b u as a + p b with u² a nonsquare."""
++
++from math import comb, isqrt
++
++
++class Field:
++    def __init__(self, p, quadratic=False):
++        if type(p) is not int or p < 3 or any(p % n == 0 for n in range(2, isqrt(p) + 1)):
++            raise ValueError("expected an odd prime")
++        self.p = p
++        self.q = p * p if quadratic else p
++        self.d = None
++        if quadratic:
++            self.d = next(i for i in range(2, p) if pow(i, (p - 1) // 2, p) == p - 1)
++
++    def _check(self, x):
++        if type(x) is not int or not 0 <= x < self.q:
++            raise ValueError("noncanonical field element")
++
++    def add(self, x, y):
++        self._check(x)
++        self._check(y)
++        p = self.p
++        return (x + y) % p + p * ((x // p + y // p) % p)
++
++    def neg(self, x):
++        self._check(x)
++        p = self.p
++        return (-x) % p + p * (-(x // p) % p)
++
++    def mul(self, x, y):
++        self._check(x)
++        self._check(y)
++        p = self.p
++        if self.d is None:
++            return x * y % p
++        b, a = divmod(x, p)
++        d, c = divmod(y, p)
++        return (a * c + self.d * b * d) % p + p * ((a * d + b * c) % p)
++
++    def power(self, x, n):
++        self._check(x)
++        if type(n) is not int:
++            raise ValueError("expected integer exponent")
++        if n < 0:
++            return self.power(self.inv(x), -n)
++        result = 1
++        while n:
++            if n & 1:
++                result = self.mul(result, x)
++            x = self.mul(x, x)
++            n >>= 1
++        return result
++
++    def inv(self, x):
++        self._check(x)
++        if x == 0:
++            raise ZeroDivisionError("zero has no multiplicative inverse")
++        return self.power(x, self.q - 2)
++
++    def hasse(self, coeffs, m):
++        """Return [T^m] f(X+T), coefficients in increasing degree order."""
++        if type(m) is not int or m < 0:
++            raise ValueError("expected nonnegative Hasse order")
++        return [self.mul(coeffs[i], comb(i, m) % self.p)
++                for i in range(m, len(coeffs))] or [0]
+diff --git a/studies/stepanov/frontier.py b/studies/stepanov/frontier.py
+new file mode 100644
+index 0000000..f7a170c
+--- /dev/null
++++ b/studies/stepanov/frontier.py
+@@ -0,0 +1,73 @@
++"""Generate and independently check the curve and Diophantine comparisons."""
++
++from fractions import Fraction
++from math import isqrt
++
++import curvecheck
++import curves
++import indices
++import pade
++import padecheck
++from field import Field
++
++
++def annotate(row):
++    """Translate bounds on x-coordinates into projective point intervals."""
++    q, g, b = row["q"], row["g"], row["branches"]
++    cover = 2 if row["kind"] == "square" else row["p"]
++    groups = [("raw", "baseline"), ("plain", "unshifted"), ("best", "optimized")]
++    if "kernel" in row:
++        groups.append(("kernel", "before_split"))
++    for group, label in groups:
++        first, *rest = row[group]
++        lower = max(0, q - b - sum(w["bound"] for w in rest))
++        row[label] = [1 + b + cover * x for x in (lower, first["bound"])]
++
++    # First two ranges of Oesterlé's explicit formula.
++    if 2 * g**2 > q * (q - 1)**2:
++        raise ValueError("outside the two implemented Oesterlé ranges")
++    weil = isqrt(4 * g**2 * q)
++    serre = g * isqrt(4 * q)
++    row["weil"] = [q + 1 - weil, q + 1 + weil]
++    row["serre"] = [q + 1 - serre, q + 1 + serre]
++    disc = g**2 + 4 * g * q * (q - 1 + 2 * g)
++    row["ihara"] = q + 1 + (isqrt(disc) - g) // 2
++    row["oesterle"] = min(row["weil"][1], row["ihara"])
++    width = row["optimized"][1] - row["optimized"][0]
++    row["width_ratios"] = [str(Fraction(width, 2 * r)) for r in (weil, serre)]
++    return row
++
++
++def checked_sweep():
++    rows = curves.sweep()
++    for row in rows:
++        annotate(row)
++        orders = {}
++        row["count"] = curvecheck.verify(row, orders)
++        row["orders"] = orders
++        curvecheck.check_comparisons(row)
++    measures = pade.sweep()
++    for row in measures:
++        row["convergent64"] = padecheck.verify(row)
++    thresholds = [
++        [k, sign, str(t), pade.crossover(k, sign, t, grid=False), pade.crossover(k, sign, t)]
++        for k, sign, targets in ((3, -1, (3, Fraction(5, 2))), (4, 1, (4, 3, Fraction(5, 2))))
++        for t in targets
++    ]
++    index = indices.dyson()
++    padecheck.verify_dyson(index)
++    joint = indices.simultaneous()
++    padecheck.verify_simultaneous(joint)
++    collapse = []
++    for p in sorted({r["p"] for r in rows}):
++        field = Field(p)
++        xp = [0] * p + [1]
++        ordinary = xp
++        for _ in range(p):
++            ordinary = field.hasse(ordinary, 1)
++        hasse = field.hasse(xp, p)
++        if ordinary != [0] or hasse != [1]:
++            raise ArithmeticError("incorrect characteristic-p derivatives")
++        collapse.append([p, ordinary[0], hasse[0]])
++    return dict(curves=rows, measures=measures, thresholds=thresholds,
++                dyson=index, simultaneous=joint, collapse=collapse)
+diff --git a/studies/stepanov/indices.py b/studies/stepanov/indices.py
+new file mode 100644
+index 0000000..9aa99f5
+--- /dev/null
++++ b/studies/stepanov/indices.py
+@@ -0,0 +1,80 @@
++"""Exact jet constraints for a two-variable index and a simultaneous Padé problem."""
++
++from fractions import Fraction
++from math import comb, factorial, lcm, prod
++
++
++def _kernel(rows):
++    """Return nullity, one integral relation if present, and signed pivot product."""
++    matrix = [list(map(Fraction, row)) for row in rows]
++    width = len(matrix[0])
++    pivots = []
++    determinant = 1
++    for j in range(width):
++        r = len(pivots)
++        i = next((i for i in range(r, len(matrix)) if matrix[i][j]), None)
++        if i is None:
++            continue
++        matrix[r], matrix[i] = matrix[i], matrix[r]
++        divisor = matrix[r][j]
++        determinant *= divisor if r == i else -divisor
++        row = matrix[r] = [x / divisor for x in matrix[r]]
++        for i, other in enumerate(matrix):
++            if i != r and other[j]:
++                matrix[i] = [x - other[j] * y for x, y in zip(other, row)]
++        pivots.append(j)
++    free = sorted(set(range(width)) - set(pivots))
++    if not free:
++        return 0, [], determinant
++    j = free[0]
++    vector = [Fraction(int(i == j)) for i in range(width)]
++    for p, row in zip(pivots, matrix):
++        vector[p] = -row[j]
++    scale = lcm(*(v.denominator for v in vector))
++    return len(free), [int(v * scale) for v in vector], 0
++
++
++def _jets(level):
++    """Vanish at (t,t), t³=2, and at (5/4,63/50) for index < level/6."""
++    for v in range(3):
++        for u in range(level - 3 * v):
++            block = [[] for _ in range(4)]
++            for i in range(7):
++                for j in range(3):
++                    c = comb(i, u) * comb(j, v)
++                    e, r = divmod(i + j - u - v, 3)
++                    for h in range(3):
++                        block[h].append(c * 2**e if c and r == h else 0)
++                    block[3].append(c * Fraction(5, 4)**(i - u) * Fraction(63, 50)**(j - v))
++            yield from block
++
++
++def dyson():
++    """Solve the two systems on either side of the sharp feasible index."""
++    dim, vector, _ = _kernel(_jets(4))
++    blocked, _, _ = _kernel(_jets(5))
++    if dim != 1 or blocked:
++        raise ArithmeticError("unexpected index ranks")
++    return dict(coefficients=vector, nullities=[dim, blocked], indices=["2/3", "5/6"],
++                volume=str(4 * Fraction(5, 6)**2 / 2), ceiling=str(1 + Fraction(2, 6)))
++
++
++def simultaneous():
++    """Degree-four common denominator for two roots and two logarithms."""
++    series = []
++    for k, sign in ((3, -1), (4, 1)):
++        root = [Fraction(1)]
++        for i in range(1, 6):
++            root.append(root[-1] * sign * (Fraction(1, k) - i + 1) / i)
++        series.extend([root, [0] + [Fraction(-(-sign)**i, i) for i in range(1, 6)]])
++    # Cancel degree 5 of each product Q*f, then truncate to get P.
++    dim, Q, _ = _kernel(f[:0:-1] for f in series)
++    if dim != 1 or not Q[0]:
++        raise ArithmeticError("degenerate simultaneous constraints")
++    forms = [Q] + [[sum(Q[j] * f[i - j] for j in range(i + 1)) for i in range(5)]
++                   for f in series]
++    _, _, det = _kernel(forms)
++    W = det * prod(factorial(i) for i in range(5))
++    if not W:
++        raise ArithmeticError("dependent forms")
++    return dict(forms=[list(map(str, p)) for p in forms], W=str(W))
+diff --git a/studies/stepanov/pade.py b/studies/stepanov/pade.py
+new file mode 100644
+index 0000000..6c24268
+--- /dev/null
++++ b/studies/stepanov/pade.py
+@@ -0,0 +1,208 @@
++"""Binomial Padé approximants and effective measures with exact comparisons."""
++
++from dataclasses import dataclass
++from fractions import Fraction
++from math import ceil, gcd, isqrt
++
++
++def diagonal(k, n):
++    """Return P,Q of type [n/n] for (1+z)^(1/k), constant coefficients 1."""
++    if k < 2 or n < 0:
++        raise ValueError("invalid root or order")
++
++    def series(sign):
++        coefficients = [Fraction(1)]
++        for i in range(n):
++            coefficients.append(coefficients[-1] * (n - i) * (k * (n - i) + sign)
++                                / (k * (2 * n - i) * (i + 1)))
++        return coefficients
++
++    return series(1), series(-1)
++
++
++def evaluate(poly, z):
++    value = derivative = Fraction(0)
++    for c in reversed(poly):
++        derivative, value = value + z * derivative, c + z * value
++    return value, derivative
++
++
++def _root_floor(x, k):
++    lo, hi = 0, 1 << ((x.bit_length() + k - 1) // k)
++    while hi - lo > 1:
++        m = (lo + hi) // 2
++        if m ** k <= x:
++            lo = m
++        else:
++            hi = m
++    return lo
++
++
++def _surd_power(a, b, n):
++    """Return x,y with x+y sqrt(ab) = (a+b+2 sqrt(ab))^n."""
++    x, y, r, s = 1, 0, a + b, 2
++    while n:
++        if n % 2:
++            x, y = x * r + a * b * y * s, x * s + y * r
++        n //= 2
++        if n:
++            r, s = r * r + a * b * s * s, 2 * r * s
++    return x, y
++
++
++# Voutier, arXiv:2111.01044v3, Theorems 2.1 and 2.2, Table 1.
++# D bounds exp(log D_1) from above. The checker verifies these roundings.
++_DATA = {3: (Fraction(5, 2), 2 * 10**14, 27),
++         4: (Fraction(243, 50), 3 * 10**26, 64)}
++
++
++@dataclass(frozen=True)
++class Growth:
++    """Parameters for a positive power (a/b)^(1/k), a>b coprime."""
++
++    k: int
++    a: int
++    b: int
++
++    @classmethod
++    def at(cls, k, base):
++        a, b = base.as_integer_ratio()
++        if k not in _DATA or a <= 0 or a == b:
++            raise ValueError("expected a positive nonunit cubic or quartic base")
++        return cls(k, max(a, b), min(a, b))
++
++    @property
++    def bonus_squared(self):
++        return gcd((self.a - self.b)**2, _DATA[self.k][2])
++
++    def compare(self, n, m):
++        """Sign of E^n - Q^m for integers n >= m >= 0."""
++        if not n >= m >= 0:
++            raise ValueError("invalid exponent comparison")
++        a, b = self.a, self.b
++        # S^(2(n-m)) >= (D²/H²)^(n+m) (a-b)^(4n).
++        x, y = _surd_power(a, b, 2 * (n - m))
++        u, v = _DATA[self.k][0].as_integer_ratio()
++        scale = (v * v * self.bonus_squared) ** (n + m)
++        diff = u ** (2 * (n + m)) * (a - b) ** (4 * n) - x * scale
++        if diff < 0:
++            return 1
++        delta = a * b * (y * scale)**2 - diff**2
++        return (delta > 0) - (delta < 0)
++
++    def exponent(self):
++        """Smallest certified thousandth below k, or the Liouville fallback."""
++        if self.compare(self.k - 1, 1) <= 0:
++            return Fraction(self.k)
++        lo, hi = 1000, (self.k - 1) * 1000
++        while hi - lo > 1:
++            j = (lo + hi) // 2
++            if self.compare(j, 1000) >= 0:
++                hi = j
++            else:
++                lo = j
++        return 1 + Fraction(hi, 1000)
++
++    def constant(self, seed, mu):
++        u, v = seed.as_integer_ratio()
++        h = ceil(mu - 1)
++        B = _DATA[self.k][1]
++        H = isqrt(self.bonus_squared - 1) + 1
++        c = 3 * self.a * B * (20 * B)**h * max(self.k, H**h)
++        return Fraction(1, self.a * v * (2 * u)**h * c)
++
++
++def certificate(k, radicand, seed=1, n=4):
++    """Certify the positive real root using a positive rational scale."""
++    if any(type(t) not in (int, Fraction) for t in (radicand, seed)):
++        raise TypeError("expected integer or Fraction")
++    if k not in _DATA or radicand <= 0 or seed <= 0 or n < 1:
++        raise ValueError("invalid binomial problem")
++    radicand, seed = Fraction(radicand), Fraction(seed)
++    if all(_root_floor(t, k)**k == t for t in radicand.as_integer_ratio()):
++        raise ValueError("rational roots have no positive uniform constant")
++
++    base = radicand / seed**k
++    rates = Growth.at(k, base)
++    mu = rates.exponent()
++    if mu == k:
++        constant = Fraction(1, k * radicand.denominator * (1 + ceil(radicand))**(k - 1))
++    else:
++        constant = rates.constant(seed, mu)
++
++    z = base - 1
++    P, Q = diagonal(k, n)
++    P1, Q1 = diagonal(k, n + 1)
++    p, dp = evaluate(P, z)
++    q, dq = evaluate(Q, z)
++    W = dp * q - p * dq
++    det = p * evaluate(Q1, z)[0] - q * evaluate(P1, z)[0]
++    # (1+z)W - PQ/k has just its top term. It also determines
++    # the first nonzero coefficient of P_n Q_{n+1} - Q_n P_{n+1}.
++    top = -P[-1] * Q[-1] / k
++    if (k * base * W - p * q != k * top * z**(2 * n)
++            or (2 * n + 1) * det != top * z**(2 * n + 1)):
++        raise ArithmeticError("Padé differential identity failed")
++    if not (W and det and q):
++        raise ArithmeticError("degenerate Padé pair")
++    return dict(k=k, radicand=str(radicand), seed=str(seed), z=str(z), n=n,
++                P=list(map(str, P)), Q=list(map(str, Q)), W=str(W), det=str(det),
++                mu=str(mu), C=str(constant), method="pade" if mu < k else "liouville")
++
++
++def search(k, radicand, limit=16):
++    """Test both neighbours of v*alpha for 1 <= v <= limit, plus 1."""
++    if limit < 1:
++        raise ValueError("empty seed search")
++    best = certificate(k, radicand)
++    seeds = {Fraction(1)}
++    for v in range(1, limit + 1):
++        u = _root_floor(radicand * v**k // 1, k)
++        for num in (u, u + 1):
++            seed = Fraction(num, v)
++            if seed > 0 and seed not in seeds:
++                seeds.add(seed)
++                rates = Growth.at(k, Fraction(radicand) / seed**k)
++                if rates.exponent() < Fraction(best["mu"]):
++                    best = certificate(k, radicand, seed)
++    return best
++
++
++def crossover(k, sign, target, *, grid=True):
++    """First N>=2 strictly below target, with optional thousandth rounding."""
++    if (sign not in (-1, 1) or type(target) not in (int, Fraction)
++            or not Fraction(2001, 1000) < target <= k):
++        raise ValueError("invalid crossover")
++    cutoff = ceil(1000 * (target - 1)) - 1
++
++    def passes(N):
++        rates = Growth.at(k, Fraction(N + sign, N))
++        if grid:
++            return rates.compare(cutoff, 1000) >= 0
++        return rates.compare(*(target - 1).as_integer_ratio()) > 0
++
++    lo, hi = 1, 2
++    while not passes(hi):
++        lo, hi = hi, hi * 2
++    while hi - lo > 1:
++        m = (lo + hi) // 2
++        if passes(m):
++            hi = m
++        else:
++            lo = m
++    return hi
++
++
++def sweep():
++    """Keep the unit seed and any strict improvement among nearby rationals."""
++    problems = [(3, 2), (3, 17)] + [
++        (k, Fraction(N + sign, N))
++        for k, sign in ((3, -1), (4, 1)) for N in (8, 16, 20, 64, 128)
++    ]
++    rows = []
++    for k, radicand in problems:
++        rows.append(certificate(k, radicand))
++        best = search(k, radicand, 64)
++        if best["seed"] != "1":
++            rows.append(best)
++    return rows
+diff --git a/studies/stepanov/padecheck.py b/studies/stepanov/padecheck.py
+new file mode 100644
+index 0000000..08cb72d
+--- /dev/null
++++ b/studies/stepanov/padecheck.py
+@@ -0,0 +1,250 @@
++"""Independent arithmetic checks of binomial Padé and approximation certificates."""
++
++from fractions import Fraction
++from functools import cache
++from itertools import permutations, product
++from math import ceil, factorial, isqrt, perm, prod
++
++
++def convergents(radicand, k):
++    """Enumerate convergents to a positive irrational root by trial mediants."""
++    if radicand <= 0 or k < 2:
++        raise ValueError("expected a positive radicand and degree at least two")
++    a, b = radicand.as_integer_ratio()
++    r, s, p, q = 0, 1, 1, 0
++    increasing = True
++    while True:
++        def before(t):
++            # The Möbius map alternates between increasing and decreasing.
++            diff = b * (r + t * p) ** k - a * (s + t * q) ** k
++            if diff == 0:
++                raise ValueError("the root is rational")
++            return (diff < 0) == increasing
++
++        lo, hi = 0, 1
++        while before(hi):
++            lo, hi = hi, 2 * hi
++        while hi - lo > 1:
++            mid = (hi + lo) // 2
++            if before(mid):
++                lo = mid
++            else:
++                hi = mid
++        r, s, p, q = p, q, r + lo * p, s + lo * q
++        yield p, q
++        increasing = not increasing
++
++
++def check_convergents(radicand, k, constant, mu, count=64):
++    """Use strict algebraic brackets, independent of the all-denominator proof."""
++    if constant <= 0 or mu < 2 or count < 1:
++        raise ValueError("invalid approximation test")
++    stream = convergents(radicand, k)
++    terms = [next(stream) for _ in range(count + 2)]
++    for (p, q), (u, v) in zip(terms, terms[2:]):
++        # The next convergent on the same side lies strictly between p/q
++        # and the root. Try exponent 2 first to avoid giant integer powers.
++        gap = Fraction(abs(p * v - u * q), q * v)
++        scaled = gap * q * q / constant
++        if scaled < 1:
++            n, d = (mu - 2).as_integer_ratio()
++            if scaled ** d * q ** n < 1:
++                raise ValueError(f"convergent {p}/{q} fails the gap test")
++    return list(terms[count - 1])
++
++
++@cache
++def diagonal(k, n):
++    """Solve Q f = P mod z^(2n+1) with Q(0) = 1, directly over Q."""
++    series = [Fraction(1)]
++    for i in range(2 * n):
++        series.append(series[-1] * (1 - k * i) / (k * (i + 1)))
++    matrix = [[series[m - j] for j in range(1, n + 1)] + [-series[m]]
++              for m in range(n + 1, 2 * n + 1)]
++    for col in range(n):
++        pivot = next((r for r in range(col, n) if matrix[r][col]), None)
++        if pivot is None:
++            raise ValueError("singular Taylor constraints")
++        matrix[pivot], matrix[col] = matrix[col], matrix[pivot]
++        row = [x / matrix[col][col] for x in matrix[col]]
++        for r in range(n):
++            if r != col:
++                matrix[r] = [x - matrix[r][col] * y for x, y in zip(matrix[r], row)]
++        matrix[col] = row
++    q = (Fraction(1), *(r[-1] for r in matrix))
++    p = tuple(sum(q[j] * series[i - j] for j in range(i + 1)) for i in range(n + 1))
++    return p, q
++
++
++def _check_forms(row, z):
++    k, n = row["k"], row["n"]
++    if type(n) is not int or n < 1:
++        raise ValueError("invalid Padé order")
++    p, q = diagonal(k, n)
++    if row["P"] != list(map(str, p)) or row["Q"] != list(map(str, q)):
++        raise ValueError("Padé coefficients disagree with Taylor constraints")
++    wronskian = sum((i - j) * a * b * z ** (i + j - 1)
++                    for i, a in enumerate(p) for j, b in enumerate(q) if i != j)
++    r, s = diagonal(k, n + 1)
++    det = sum((p[i] * s[j] - q[i] * r[j]) * z ** (i + j)
++              for i in range(n + 1) for j in range(n + 2))
++    if not wronskian or not det or row["W"] != str(wronskian) or row["det"] != str(det):
++        raise ValueError("non-vanishing check failed")
++
++
++def enough_growth(a, b, D, H2, mu):
++    """Enclose Q^(2r) / E^(2m) where m/r = mu - 1. Here Q > 1."""
++    if not a > b > 0 or not mu > 2:
++        raise ValueError("expected a > b > 0 and exponent > 2")
++    m, r = (mu - 1).as_integer_ratio()
++    scale = 10**12
++    while True:
++        x = (a + b) * scale
++        t = isqrt(4 * a * b * scale**2)
++        u = t if t * t == 4 * a * b * scale**2 else t + 1
++        # (√a ± √b)^2 = a+b ± 2√(ab), with t/scale <= 2√(ab) <= u/scale.
++        A = D.numerator ** (2 * (r + m))
++        B = (D.denominator**2 * H2 * scale**2) ** (r + m)
++        if A * (x + u) ** (2 * r) * (x - t) ** (2 * m) <= B:
++            return True
++        if A * (x + t) ** (2 * r) * (x - u) ** (2 * m) > B:
++            return False
++        # Equality is possible only for rational √(ab), as the two
++        # conjugates differ when m > r. That case has u = t above.
++        scale *= scale
++
++
++def _pade_constant(k, seed, z, mu):
++    """Recheck Voutier, arXiv:2111.01044v3, Theorems 2.1 and 2.2, Table 1."""
++    if not 2 < mu < k:
++        raise ValueError("expected a strict improvement on Liouville")
++    b, a = sorted((1 + z).as_integer_ratio())
++    d = a - b
++    if k == 3:
++        log_d, D, B = Fraction(916, 1000), Fraction(5, 2), 2 * 10**14
++        H2 = 27 if d % 9 == 0 else 9 if d % 3 == 0 else 1
++    else:
++        log_d, D, B = Fraction(1579, 1000), Fraction(243, 50), 3 * 10**26
++        H2 = min(d & -d, 8) ** 2
++    # Dominate exp(log_d) using a geometric majorant from term 12.
++    term = total = Fraction(1)
++    for j in range(1, 12):
++        term *= log_d / j
++        total += term
++    if total + term * log_d / (12 - log_d) > D:
++        raise ValueError("insufficient denominator bound")
++
++    if not enough_growth(a, b, D, H2, mu):
++        raise ValueError("exponent is too small for this seed")
++    h = ceil(mu - 1)
++    c = 3 * a * B * (20 * B) ** h * max(k, (isqrt(H2 - 1) + 1) ** h)
++    u, v = seed.as_integer_ratio()
++    return Fraction(1, c * a * v * (2 * u) ** h)
++
++
++def _perfect_power(x, k):
++    root = x
++    while root ** k > x:
++        root = ((k - 1) * root + x // root ** (k - 1)) // k
++    return root ** k == x
++
++
++def verify(row):
++    """Verify a certificate and return its 64th convergent, counting from 1."""
++    k = row["k"]
++    keys = ("radicand", "seed", "z", "mu", "C")
++    if type(k) is not int or not all(isinstance(row[key], str) for key in keys):
++        raise ValueError("expected integral degree and rational strings")
++    x, seed, z, mu, C = (Fraction(row[key]) for key in keys)
++    if 1000 % mu.denominator:
++        raise ValueError("exponent outside the thousandths grid")
++    if k not in (3, 4) or x <= 0 or seed <= 0 or seed ** k * (1 + z) != x:
++        raise ValueError("invalid binomial reduction")
++    if all(_perfect_power(t, k) for t in x.as_integer_ratio()):
++        raise ValueError("the root is rational")
++    _check_forms(row, z)
++    if row["method"] == "pade":
++        expected = _pade_constant(k, seed, z, mu)
++    elif row["method"] == "liouville" and mu == k:
++        expected = Fraction(1, k * x.denominator * (1 + ceil(x)) ** (k - 1))
++    else:
++        raise ValueError("unsupported measure")
++    if C != expected:
++        raise ValueError("incorrect effective constant")
++    return check_convergents(x, k, C, mu)
++
++
++def verify_dyson(row):
++    """Check the exact relation and lower-bound ranks by splitting T³−2 mod 31."""
++    coefficients = row["coefficients"]
++    if len(coefficients) != 21 or not any(coefficients) or not all(
++            type(c) is int for c in coefficients):
++        raise ValueError("expected a nonzero integral relation")
++    points = [(x, x) for x in range(31) if x**3 % 31 == 2]
++    points.append((5 * pow(4, -1, 31) % 31, 63 * pow(50, -1, 31) % 31))
++    pivots = {}
++    for weight in range(5):
++        for v in range(weight // 3 + 1):
++            u = weight - 3 * v
++            terms = [(perm(i, u) * perm(j, v), max(0, i - u), max(0, j - v))
++                     for i, j in product(range(7), range(3))]
++            if weight < 4:
++                diagonal = [0] * 9
++                rational = Fraction(0)
++                for c, (w, i, j) in zip(coefficients, terms):
++                    diagonal[i + j] += c * w
++                    rational += c * w * Fraction(5, 4) ** i * Fraction(63, 50) ** j
++                while len(diagonal) > 3:
++                    top = diagonal.pop()
++                    diagonal[-3] += 2 * top
++                if rational or any(diagonal):
++                    raise ValueError("index relation fails over Q")
++            for x, y in points:
++                jet = [w * x ** i * y ** j % 31 for w, i, j in terms]
++                for j in range(21):
++                    if not jet[j]:
++                        continue
++                    if j not in pivots:
++                        pivots[j] = [z * pow(jet[j], -1, 31) % 31 for z in jet]
++                        break
++                    jet = [(z - jet[j] * t) % 31 for z, t in zip(jet, pivots[j])]
++        if weight in (3, 4) and len(pivots) != {3: 20, 4: 21}[weight]:
++            raise ValueError("insufficient modular rank")
++    volume = len(points) * Fraction(5, 6) ** 2 / 2
++    ceiling = 1 + Fraction(2, 6)
++    if (row["nullities"] != [1, 0] or row["indices"] != ["2/3", "5/6"]
++            or row["volume"] != str(volume) or row["ceiling"] != str(ceiling)):
++        raise ValueError("incorrect index or volume")
++
++
++def verify_simultaneous(row):
++    """Test the quotient series via kth powers and logarithmic derivatives."""
++    forms = [list(map(Fraction, poly)) for poly in row["forms"]]
++    if len(forms) != 5 or any(len(p) != 5 for p in forms):
++        raise ValueError("expected five quartics")
++    q = forms[0]
++    if not q[0] or any(not sum(c * N ** (4 - i) for i, c in enumerate(q))
++                       for N in (8, 16, 20, 64, 128)):
++        raise ValueError("denominator vanishes")
++    for p, k, sign in zip(forms[1:], (3, 0, 4, 0), (-1, -1, 1, 1)):
++        series = []
++        for i, c in enumerate(p + [0]):
++            lower = sum(q[j] * series[i - j] for j in range(1, min(4, i) + 1))
++            series.append((c - lower) / q[0])
++        if k:
++            power = [Fraction(1)] + [0] * 5
++            for _ in range(k):
++                power = [sum(power[j] * series[i - j] for j in range(i + 1))
++                         for i in range(6)]
++            if series[0] != 1 or power != [1, sign, 0, 0, 0, 0]:
++                raise ValueError("incorrect binomial jet")
++        elif series[0] or series[1] != sign or any(
++            i * series[i] + sign * (i - 1) * series[i - 1] for i in range(2, 6)
++        ):
++            raise ValueError("incorrect logarithmic jet")
++    W = 0
++    for order in permutations(range(5)):
++        inversions = sum(x > y for i, x in enumerate(order) for y in order[i + 1:])
++        W += (-1) ** inversions * prod(factorial(j) * forms[i][j] for i, j in enumerate(order))
++    if not W or str(W) != row["W"]:
++        raise ValueError("invalid simultaneous Wronskian")
+diff --git a/studies/stepanov/run.py b/studies/stepanov/run.py
+new file mode 100644
+index 0000000..0f0a383
+--- /dev/null
++++ b/studies/stepanov/run.py
+@@ -0,0 +1,93 @@
++"""Reproduce the comparison tables or emit the complete witness stream."""
++
++import argparse
++import json
++import sys
++import unittest
++from fractions import Fraction
++from pathlib import Path
++
++HERE = Path(__file__).resolve().parent
++if __name__ == "__main__":
++    sys.path.insert(0, str(HERE))
++
++import frontier
++
++
++def _denominator(c):
++    d = Fraction(c).denominator
++    e = 0
++    while d % 10 == 0:
++        d //= 10
++        e += 1
++    return f"{d} × 10^{e}" if e else str(d)
++
++
++def report(result):
++    lines = [
++        "# Exact comparisons",
++        "",
++        "Regenerate with `python3 -I -B run.py --table`. See [the proof](README.md) for conventions.",
++        "",
++        "## Binomial roots",
++        "",
++        "For a root of degree k of r, the lower bound is C / q^μ. The last two columns",
++        "show the Wronskian and consecutive determinant at the indicated seed, order 4.",
++        "",
++        "| k | r | Seed | μ | 1/C | W | Δ |",
++        "|---|---|---|---|---|---|---|",
++    ]
++    for r in result["measures"]:
++        lines.append(f"| {r['k']} | {r['radicand']} | {r['seed']} | {r['mu']} | "
++                     f"{_denominator(r['C'])} | {r['W']} | {r['det']} |")
++    lines.extend(["", "| k | Sign | Strict target | First N before rounding | First N on grid |",
++                  "|---|---|---|---|---|"])
++    for k, sign, target, exact, first in result["thresholds"]:
++        lines.append(f"| {k} | {sign} | {target} | {exact} | {first} |")
++
++    lines.extend([
++        "", "## Projective curves", "",
++        "H denotes y² = x^(2g+1) − x over a prime field. A denotes y^p − y = x² over its quadratic extension.",
++        "Intervals include infinity. HW and S are the integer Hasse–Weil and Serre intervals.",
++        "I and O are the Ihara and Oesterlé upper bounds. The ratios compare optimized width with HW and S.",
++        "Gain is the width saved against the raw and unshifted intervals respectively.",
++        "Parameters give the primary witness’s coefficient degree and requested multiplicity.",
++        "Full coefficients, twists and attained orders appear in `run.py --json`.",
++        "",
++        "| Curve | q | g | Count | Raw | Unshifted | Optimized | Gain | A,M | HW | S | I | O | Width/HW | Width/S |",
++        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
++    ])
++    for row in result["curves"]:
++        name = "H" if row["kind"] == "square" else "A"
++        w = row["best"][0]
++        width = row["optimized"][1] - row["optimized"][0]
++        gains = [row[key][1] - row[key][0] - width for key in ("baseline", "unshifted")]
++        cells = [name, row["q"], row["g"], row["count"], row["baseline"], row["unshifted"],
++                 row["optimized"], f"{gains[0]}, {gains[1]}", f"{w['deg_A']}, {w['M']}",
++                 row["weil"], row["serre"], row["ihara"], row["oesterle"], *row["width_ratios"]]
++        lines.append("| " + " | ".join(map(str, cells)) + " |")
++    return "\n".join(lines) + "\n"
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__)
++    mode = parser.add_mutually_exclusive_group()
++    mode.add_argument("--json", action="store_true", help="print all verified witnesses")
++    mode.add_argument("--table", action="store_true", help="print the Markdown tables")
++    mode.add_argument("--check", action="store_true", help="run tests and compare the tables")
++    args = parser.parse_args()
++    if args.check:
++        suite = unittest.defaultTestLoader.discover(str(HERE))
++        if not unittest.TextTestRunner().run(suite).wasSuccessful():
++            raise SystemExit(1)
++    result = frontier.checked_sweep()
++    if args.table:
++        print(report(result), end="")
++    else:
++        if args.check and report(result) != (HERE / "RESULTS.md").read_text(encoding="utf-8"):
++            raise SystemExit("RESULTS.md differs from the regenerated tables")
++        print(json.dumps(result, separators=(",", ":"), sort_keys=True))
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/studies/stepanov/test_curves.py b/studies/stepanov/test_curves.py
+new file mode 100644
+index 0000000..6ee60ab
+--- /dev/null
++++ b/studies/stepanov/test_curves.py
+@@ -0,0 +1,176 @@
++"""Local controls for multiplicity, smoothness and finite-field arithmetic."""
++
++import sys
++import unittest
++from pathlib import Path
++
++if __name__ == "__main__":
++    sys.path.insert(0, str(Path(__file__).resolve().parent))
++
++import curvecheck
++from curves import artin_schreier, square
++from field import Field
++from frontier import annotate
++
++
++def _trace_example():
++    # Over F_9, Tr(x²)=0 at x=0 and x^4=-1. The other two fibres
++    # have x²=-1 and x²=1. The first witness is (x^5+x)^6.
++    high = [0] * 31
++    high[6], high[18], high[30] = 1, 2, 1
++    row = dict(kind="as", p=3, q=9, g=1, f=[0, 0, 1], branches=0)
++    for group, label in (("raw", "baseline"), ("plain", "unshifted"), ("best", "optimized")):
++        row[group] = [
++            dict(target=0, coeffs=high.copy(), M=6, bound=5),
++            dict(target=1, coeffs=[1, 0, 1], M=1, bound=2),
++            dict(target=2, coeffs=[2, 0, 1], M=1, bound=2),
++        ]
++        row[label] = [16, 16]
++    return row
++
++
++class CurveReplayTests(unittest.TestCase):
++    def test_artin_schreier_twists(self):
++        # Nonzero solutions of Tr(x²)=0 satisfy x^(2p-2)=-1.
++        for p, count in ((3, 16), (5, 6), (7, 92)):
++            row = annotate(artin_schreier(p))
++            self.assertEqual(curvecheck.verify(row), count)
++            row["before_split"][0] += 1
++            with self.assertRaisesRegex(ValueError, "projective interval"):
++                curvecheck.verify(row)
++
++    def test_custom_square_cover(self):
++        row = annotate(square(11, 2, f=[1, 0, 3, 0, 0, 1]))
++        self.assertEqual(curvecheck.verify(row), 18)
++        with self.assertRaises(ValueError):
++            square(11, 1, f=[0, 0, 0, 1])
++        with self.assertRaises(ValueError):
++            square(11, 1, max_shift=-1)
++        with self.assertRaises(ValueError):
++            square(131, 1)
++
++    def test_sparse_reconstruction(self):
++        row = annotate(square(11, 1))
++        w = row["best"][0]
++        # Scaling just the specialized polynomial preserves every root order.
++        w["coeffs"] = [2 * c % 11 for c in w["coeffs"]]
++        with self.assertRaisesRegex(ValueError, "specialization"):
++            curvecheck.verify(row)
++        row = annotate(square(11, 1))
++        term = row["best"][0]["terms"][0]
++        term[3] = term[3] % 10 + 1
++        with self.assertRaisesRegex(ValueError, "diagonal"):
++            curvecheck.verify(row)
++
++    def test_collapsed_twist(self):
++        row = annotate(square(89, 2))
++        self.assertEqual(len(row["collapsed"]), 2)
++        curvecheck.verify(row)
++        row["collapsed"][0]["target"] *= -1
++        with self.assertRaisesRegex(ValueError, "collapse"):
++            curvecheck.verify(row)
++
++    def test_obstruction(self):
++        for key in ("budget", "wronskian"):
++            row = annotate(square(11, 1))
++            row["best"][0][key] = 0
++            with self.subTest(key=key), self.assertRaises(ValueError):
++                curvecheck.verify(row)
++
++    def test_small_field_comparisons(self):
++        row = dict(q=7, g=3, count=8, optimized=[1, 11], weil=[-7, 23],
++                   serre=[-7, 23], ihara=22, oesterle=22, width_ratios=["1/3", "1/3"])
++        curvecheck.check_comparisons(row)
++        for key, value in (("oesterle", 23), ("ihara", 21), ("serre", [-8, 24]),
++                           ("width_ratios", ["1/3", "1/2"])):
++            with self.subTest(key=key), self.assertRaises(ValueError):
++                curvecheck.check_comparisons(dict(row, **{key: value}))
++
++    def test_hasse_detects_invisible_perturbation(self):
++        row = _trace_example()
++        orders = {}
++        self.assertEqual(curvecheck.verify(row, orders), 16)
++        self.assertEqual(orders["best"], [6, 1, 1])
++        # (X^9-X)^3 vanishes at every x, as do all its ordinary derivatives.
++        c = row["best"][0]["coeffs"]
++        c[27], c[3] = 1, 2
++        with self.assertRaisesRegex(ValueError, "order 3"):
++            curvecheck.verify(row)
++
++    def test_reject_invalid_certificates(self):
++        for key, value in (("coeffs", [0]), ("M", 0), ("bound", 4), ("target", 1)):
++            with self.subTest(key=key), self.assertRaises(ValueError):
++                row = _trace_example()
++                row["plain"][0][key] = value
++                curvecheck.verify(row)
++        for key, value in (("q", 3), ("g", 2), ("f", [1, 0, 0, 1]),
++                           ("branches", 1), ("baseline", [15, 16])):
++            with self.subTest(key=key), self.assertRaises(ValueError):
++                row = _trace_example()
++                row[key] = value
++                curvecheck.verify(row)
++
++    def test_branch_points(self):
++        # y²=x³-x over F_7 has three affine branch points and two
++        # two-point fibres. Its nonsquare twist exchanges the two pairs.
++        row = annotate(square(7, 1))
++        self.assertEqual(row["branches"], 3)
++        self.assertEqual(curvecheck.verify(row), 8)
++        row["f"] = [0, 0, 0, 1]
++        with self.assertRaisesRegex(ValueError, "singular"):
++            curvecheck.verify(row)
++        # The repeated factor of X(X²+1)² has no F_7-rational root.
++        row.update(g=2, f=[0, 1, 0, 2, 0, 1])
++        with self.assertRaisesRegex(ValueError, "singular"):
++            curvecheck.verify(row)
++
++
++class FieldTests(unittest.TestCase):
++    def test_invalid_inputs(self):
++        for n in (2, 9, 15):
++            with self.assertRaises(ValueError):
++                Field(n)
++        with self.assertRaises(ValueError):
++            Field(3).add(3, 0)
++        with self.assertRaises(ValueError):
++            Field(3).hasse([1], -1)
++
++    def test_frobenius_and_inverses(self):
++        for p in (3, 5, 7):
++            field = Field(p, quadratic=True)
++            for x in range(p * p):
++                a, b = x % p, x // p
++                self.assertEqual(field.power(x, p), a + p * (-b % p))
++                self.assertEqual(field.add(x, field.neg(x)), 0)
++                if x:
++                    self.assertEqual(field.mul(x, field.inv(x)), 1)
++            with self.assertRaises(ZeroDivisionError):
++                field.inv(0)
++
++    def test_characteristic_collapse(self):
++        for p in (3, 7, 101):
++            field = Field(p)
++            xp = [0] * p + [1]
++            self.assertEqual(field.hasse(xp, p), [1])
++            for _ in range(p):
++                xp = field.hasse(xp, 1)
++            self.assertEqual(xp, [0])
++
++    def test_hasse_translation(self):
++        field = Field(3, quadratic=True)
++        poly = [5, 2, 3, 7, 6, 1, 4, 0, 8]
++
++        def evaluate(coeffs, a):
++            value = 0
++            for c in reversed(coeffs):
++                value = field.add(c, field.mul(value, a))
++            return value
++
++        for x in range(9):
++            shifted = [evaluate(field.hasse(poly, m), x) for m in range(len(poly))]
++            for h in range(9):
++                self.assertEqual(evaluate(shifted, h), evaluate(poly, field.add(x, h)))
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/studies/stepanov/test_pade.py b/studies/stepanov/test_pade.py
+new file mode 100644
+index 0000000..9a07d85
+--- /dev/null
++++ b/studies/stepanov/test_pade.py
+@@ -0,0 +1,108 @@
++"""Cross-check the two constructions and reject altered evidence."""
++
++import sys
++import unittest
++from fractions import Fraction
++from itertools import islice
++from pathlib import Path
++
++if __name__ == "__main__":
++    sys.path.insert(0, str(Path(__file__).resolve().parent))
++
++import indices
++import pade
++import padecheck
++
++
++class PadeTests(unittest.TestCase):
++    def test_taylor_system(self):
++        for k in (3, 4):
++            for n in range(8):
++                pair = pade.diagonal(k, n)
++                self.assertEqual(tuple(map(tuple, pair)), padecheck.diagonal(k, n))
++
++    def test_convergents(self):
++        terms = padecheck.convergents(2, 3)
++        self.assertEqual(list(islice(terms, 5)), [(1, 1), (4, 3), (5, 4), (29, 23), (34, 27)])
++        with self.assertRaisesRegex(ValueError, "gap"):
++            padecheck.check_convergents(2, 3, Fraction(1), Fraction(3))
++
++    def test_seed_improvement(self):
++        for x, seed, exponent in ((2, "5/4", "609/250"), (17, "18/7", "2201/1000")):
++            direct = pade.certificate(3, x)
++            self.assertEqual(direct["method"], "liouville")
++            best = pade.search(3, x)
++            self.assertEqual((best["seed"], best["mu"]), (seed, exponent))
++            self.assertEqual(padecheck.verify(best), padecheck.verify(direct))
++
++    def test_reject_rational_root(self):
++        for k, x in ((3, 8), (4, Fraction(81, 16))):
++            with self.assertRaises(ValueError):
++                pade.certificate(k, x)
++
++    def test_denominator_bonus(self):
++        for k, a, b, h2 in ((3, 1009, 1000, 27), (4, 193, 201, 64)):
++            x = Fraction(a, b)
++            self.assertEqual(pade.Growth.at(k, x).bonus_squared, h2)
++            row = pade.certificate(k, x)
++            self.assertEqual(row["method"], "pade")
++            padecheck.verify(row)
++
++    def test_reject_tampering(self):
++        row = pade.certificate(3, Fraction(19, 20))
++        self.assertEqual(row["mu"], "2533/1000")
++        for key, value in (("W", "0"), ("det", "1"), ("P", row["Q"]),
++                           ("Q", row["P"]), ("mu", "5/2"), ("seed", "2"),
++                           ("method", "liouville"), ("C", "1/1000")):
++            with self.subTest(key=key), self.assertRaises(ValueError):
++                padecheck.verify({**row, key: value})
++
++    def test_unit_seed_thresholds(self):
++        with self.assertRaises(ValueError):
++            pade.crossover(3, -1, Fraction(2001, 1000))
++        for k, sign, target, first in (
++            (3, -1, 3, 5), (3, -1, Fraction(5, 2), 26),
++            (4, 1, 4, 6), (4, 1, 3, 29), (4, 1, Fraction(5, 2), 686),
++        ):
++            self.assertEqual(pade.crossover(k, sign, target), first)
++            D = Fraction(5, 2) if k == 3 else Fraction(243, 50)
++            # S + 1/S = 4N + 2 sign. Strictly exceeding R requires
++            # 4N + 2 sign > R + 1/R, even when the threshold is integral.
++            R = D ** (target // (target - 2))
++            critical = (R + 1 / R - 2 * sign) // 4 + 1
++            self.assertEqual(pade.crossover(k, sign, target, grid=False), critical)
++            for N in (first - 1, first):
++                b, a = sorted((N, N + sign))
++                threshold = target - Fraction(1, 1000)
++                passes = padecheck.enough_growth(a, b, D, 1, threshold)
++                self.assertEqual(passes, N == first)
++                row = pade.certificate(k, Fraction(N + sign, N))
++                self.assertEqual(Fraction(row["mu"]) < target, passes)
++                padecheck.verify(row)
++
++    def test_seed_search_on_the_binomial_grid(self):
++        row = pade.search(3, Fraction(7, 8), limit=64)
++        self.assertEqual((row["seed"], row["mu"]), ("22/23", "1337/500"))
++        padecheck.verify(row)
++
++    def test_dyson(self):
++        row = indices.dyson()
++        padecheck.verify_dyson(row)
++        with self.assertRaises(ValueError):
++            padecheck.verify_dyson({**row, "nullities": [1, 1]})
++        row["coefficients"][0] += 1
++        with self.assertRaises(ValueError):
++            padecheck.verify_dyson(row)
++
++    def test_simultaneous(self):
++        row = indices.simultaneous()
++        padecheck.verify_simultaneous(row)
++        with self.assertRaises(ValueError):
++            padecheck.verify_simultaneous({**row, "W": "0"})
++        row["forms"][2][3] = "0"
++        with self.assertRaisesRegex(ValueError, "logarithmic"):
++            padecheck.verify_simultaneous(row)
++
++
++if __name__ == "__main__":
++    unittest.main()
+-- 
+2.56.0
+

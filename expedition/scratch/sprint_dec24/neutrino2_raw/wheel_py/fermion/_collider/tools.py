@@ -1,0 +1,932 @@
+"""Extensible Tool Registry and built-in local tools for Fermion Collider."""
+from __future__ import annotations
+
+import fnmatch
+import importlib
+import importlib.util
+import inspect
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional
+
+MAX_TOOL_OUTPUT_CHARS = 16000
+MAX_READ_BYTES = 8 * 1024 * 1024
+MAX_FULL_READ_BYTES = 2 * 1024 * 1024  # larger files are read line by line, never whole
+MAX_COUNT_SCAN_CHARS = 256 * 1024 * 1024  # past this, read_file stops counting lines
+
+_MAGIC = [
+    (b"\x89PNG\r\n\x1a\n", "PNG image"), (b"\xff\xd8\xff", "JPEG image"), (b"GIF8", "GIF image"),
+    (b"%PDF", "PDF document"), (b"PK\x03\x04", "ZIP archive (or docx/xlsx/jar/wheel)"), (b"\x1f\x8b", "gzip data"),
+    (b"\x7fELF", "ELF executable"), (b"\xcf\xfa\xed\xfe", "Mach-O executable"), (b"SQLite format 3", "SQLite database"),
+    (b"BZh", "bzip2 data"), (b"\xfd7zXZ", "xz data"), (b"7z\xbc\xaf", "7-Zip archive"), (b"RIFF", "RIFF (WAV/AVI/WebP)"),
+    (b"OggS", "Ogg audio"), (b"fLaC", "FLAC audio"), (b"ID3", "MP3 audio"), (b"\x00asm", "WebAssembly"),
+    (b"\x93NUMPY", "NumPy array"), (b"MZ", "Windows executable"),
+]
+
+
+def _binary_kind(head: bytes) -> str:
+    for sig, name in _MAGIC:
+        if head.startswith(sig):
+            return name
+    if len(head) > 12 and head[4:8] == b"ftyp":
+        return "MP4/MOV video"
+    return ""
+
+
+def _looks_binary(head: bytes) -> bool:
+    if not head:
+        return False
+    if head.startswith((b"\xff\xfe", b"\xfe\xff", b"\xef\xbb\xbf")):
+        return False  # text with a byte-order mark
+    if b"\x00" in head or _binary_kind(head):
+        return True
+    ctrl = sum(1 for c in head if c < 9 or 13 < c < 32)
+    return ctrl > len(head) * 0.1
+
+
+@dataclass
+class ToolSpec:
+    """Single OpenAI-compatible function tool registered with Collider."""
+
+    name: str
+    description: str
+    parameters: Dict[str, Any]
+    handler: Callable[[Dict[str, Any], str], str]
+    source: str = "builtin"
+
+    def to_openai_schema(self) -> Dict[str, Any]:
+        return {
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "description": self.description,
+                "parameters": self.parameters,
+            },
+        }
+
+
+def _py_type_to_json_schema(ann: Any) -> str:
+    if ann in (int, "int"):
+        return "integer"
+    if ann in (float, "float"):
+        return "number"
+    if ann in (bool, "bool"):
+        return "boolean"
+    if ann in (list, "list"):
+        return "array"
+    if ann in (dict, "dict"):
+        return "object"
+    return "string"
+
+
+def _infer_parameters(fn: Callable[..., Any]) -> Dict[str, Any]:
+    sig = inspect.signature(fn)
+    props: Dict[str, Any] = {}
+    required: List[str] = []
+    for pname, param in sig.parameters.items():
+        if pname in ("base_dir", "workdir", "_ctx"):
+            continue
+        props[pname] = {"type": _py_type_to_json_schema(param.annotation)}
+        if param.default is inspect.Parameter.empty:
+            required.append(pname)
+    return {"type": "object", "properties": props, "required": required}
+
+
+class ToolRegistry:
+    """Hackable registry for built-in, custom Python, and MCP server tools."""
+
+    def __init__(self) -> None:
+        self._tools: Dict[str, ToolSpec] = {}
+
+    def register(self, spec: ToolSpec) -> ToolSpec:
+        self._tools[spec.name] = spec
+        return spec
+
+    def unregister(self, name: str) -> None:
+        self._tools.pop(name, None)
+
+    def get(self, name: str) -> Optional[ToolSpec]:
+        return self._tools.get(name)
+
+    def list_tools(self) -> List[ToolSpec]:
+        return list(self._tools.values())
+
+    def names(self) -> List[str]:
+        return list(self._tools.keys())
+
+    def openai_schemas(self) -> List[Dict[str, Any]]:
+        return [spec.to_openai_schema() for spec in self._tools.values()]
+
+    def tool(
+        self,
+        *,
+        name: Optional[str] = None,
+        description: Optional[str] = None,
+        parameters: Optional[Dict[str, Any]] = None,
+        source: str = "custom",
+    ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+        """Decorator that registers a regular Python function as an agent tool."""
+
+        def decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
+            t_name = name or fn.__name__
+            t_desc = description or (inspect.getdoc(fn) or f"Run custom tool {t_name}").splitlines()[0]
+            t_params = parameters or _infer_parameters(fn)
+            sig = inspect.signature(fn)
+            accepts_base_dir = "base_dir" in sig.parameters
+
+            takes_any = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+            accepted = {n for n, p in sig.parameters.items()
+                        if p.kind in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)}
+            required = [n for n, p in sig.parameters.items()
+                        if p.default is inspect.Parameter.empty and n not in ("base_dir", "workdir", "_ctx")
+                        and p.kind in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)]
+
+            def _wrapper(args: Dict[str, Any], base_dir: str) -> str:
+                call_kwargs = dict(args) if takes_any else {k: v for k, v in args.items() if k in accepted}
+                missing = [n for n in required if n not in call_kwargs]
+                if missing:
+                    return json.dumps({"error": f"{t_name} needs the argument(s): {', '.join(missing)}"})
+                if accepts_base_dir and "base_dir" not in call_kwargs:
+                    call_kwargs["base_dir"] = base_dir
+                res = fn(**call_kwargs)
+                if isinstance(res, str):
+                    return res
+                if res is None:
+                    return json.dumps({"ok": True})
+                return json.dumps(res, ensure_ascii=False, default=str)
+
+            self.register(
+                ToolSpec(
+                    name=t_name,
+                    description=t_desc,
+                    parameters=t_params,
+                    handler=_wrapper,
+                    source=source,
+                )
+            )
+            return fn
+
+        return decorator
+
+    def execute(self, name: str, raw_args: Any, base_dir: str) -> str:
+        spec = self._tools.get(name)
+        if spec is None:
+            avail = ", ".join(sorted(self._tools)) or "none"
+            return json.dumps({"error": f"Unknown tool: {name!r}. Available tools: {avail}"})
+        if isinstance(raw_args, str):
+            try:
+                args = json.loads(raw_args) if raw_args.strip() else {}
+            except json.JSONDecodeError as exc:
+                return json.dumps({"error": f"Invalid JSON arguments for {name}: {exc}. Send the arguments as a JSON object."})
+        elif isinstance(raw_args, dict):
+            args = raw_args
+        elif raw_args is None:
+            args = {}
+        else:
+            args = raw_args
+        if not isinstance(args, dict):
+            return json.dumps({"error": f"Arguments for {name} must be a JSON object, got {type(args).__name__}"})
+        try:
+            if spec.source == "custom":
+                out = _call_with_timeout(spec.handler, args, base_dir, name)
+            else:
+                out = spec.handler(args, base_dir)
+            if out is None:
+                return json.dumps({"ok": True})
+            out = out if isinstance(out, str) else json.dumps(out, ensure_ascii=False, default=str)
+            if len(out) > 4 * MAX_TOOL_OUTPUT_CHARS and spec.source != "builtin":
+                out = truncate_lines(out, 4 * MAX_TOOL_OUTPUT_CHARS, f"{name} output")
+            return out
+        except subprocess.TimeoutExpired:
+            return json.dumps({"error": f"Tool {name} timed out"})
+        except Exception as exc:
+            return json.dumps({"error": f"{type(exc).__name__}: {exc}"})
+
+    def load_plugin_module(self, target: str) -> List[str]:
+        """Load a custom Python tool plugin from a file path or importable module name.
+
+        Plugins define `register_tools(registry: ToolRegistry)` or a `TOOLS` list of ToolSpec.
+        """
+        _alias_collider_cli()
+        before = set(self._tools.keys())
+        p = Path(target).expanduser()
+        try:
+            if p.is_file():
+                mod_name = f"collider_plugin_{p.stem}"
+                spec = importlib.util.spec_from_file_location(mod_name, str(p.resolve()))
+                if spec is None or spec.loader is None:
+                    raise RuntimeError(f"Cannot load Python plugin from {p}")
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+            elif target.endswith(".py") or os.sep in target or "/" in target:
+                raise RuntimeError(f"Tool module file not found: {p}")
+            else:
+                mod = importlib.import_module(target)
+
+            if hasattr(mod, "register_tools") and callable(mod.register_tools):
+                mod.register_tools(self)
+            elif hasattr(mod, "TOOLS"):
+                for item in mod.TOOLS:
+                    if isinstance(item, ToolSpec) or all(hasattr(item, a) for a in ("name", "parameters", "handler")):
+                        self.register(item)
+            else:
+                raise RuntimeError(
+                    f"Plugin {target!r} must define `register_tools(registry)` or `TOOLS = [ToolSpec(...)]`"
+                )
+        except RuntimeError:
+            raise
+        except Exception as exc:
+            raise RuntimeError(f"Could not load tool module {target!r}: {type(exc).__name__}: {exc}") from None
+        return sorted(set(self._tools.keys()) - before)
+
+
+def _custom_tool_timeout() -> float:
+    try:
+        v = float(os.environ.get("COLLIDER_TOOL_TIMEOUT", ""))
+        return v if v > 0 else 600.0
+    except ValueError:
+        return 600.0
+
+
+def _call_with_timeout(handler, args: Dict[str, Any], base_dir: str, name: str) -> Any:
+    """Run a plugin tool, but stop waiting for it after COLLIDER_TOOL_TIMEOUT seconds (default 600).
+
+    Python cannot stop a running function, so a tool that hangs keeps running in the background; the model gets an
+    error and the session goes on instead of freezing. Ctrl-C still returns to the prompt at once.
+    """
+    import threading
+
+    box: Dict[str, Any] = {}
+
+    def run():
+        try:
+            box["out"] = handler(args, base_dir)
+        except BaseException as exc:  # handed to the caller below
+            box["exc"] = exc
+
+    t = threading.Thread(target=run, name=f"collider-tool-{name}", daemon=True)
+    t.start()
+    limit = _custom_tool_timeout()
+    t.join(limit)
+    if t.is_alive():
+        return json.dumps({"error": f"Tool {name} did not finish within {limit:.0f}s; Collider stopped waiting for it"})
+    if "exc" in box:
+        raise box["exc"]
+    return box.get("out")
+
+
+def _alias_collider_cli() -> None:
+    """Let plugins written as `from collider_cli.tools import ...` load in every install of Collider.
+
+    Collider ships inside fermion-research as `fermion._collider`; a plugin that imports `collider_cli`
+    then gets this package when no separate checkout is installed.
+    """
+    pkg = __name__.rsplit(".", 1)[0]
+    if pkg == "collider_cli" or "collider_cli" in sys.modules:
+        return
+    if importlib.util.find_spec("collider_cli") is not None:
+        return
+    parent = sys.modules.get(pkg)
+    if parent is None:
+        return
+    sys.modules["collider_cli"] = parent
+    for sub in ("tools", "client", "agent", "mcp", "cli"):
+        full = f"{pkg}.{sub}"
+        try:
+            sys.modules[f"collider_cli.{sub}"] = importlib.import_module(full)
+        except Exception:
+            pass
+
+
+def _resolve_path(raw: str, base_dir: str) -> Path:
+    p = Path(raw).expanduser()
+    if not p.is_absolute():
+        p = Path(base_dir) / p
+    return p.resolve()
+
+
+def _truncate(s: str, limit: int = MAX_TOOL_OUTPUT_CHARS) -> str:
+    if len(s) <= limit:
+        return s
+    half = limit // 2 - 40
+    return f"{s[:half]}\n... [truncated {len(s) - limit} chars] ...\n{s[-half:]}"
+
+
+def _kill_process_tree(proc: subprocess.Popen) -> None:
+    """Stop a command started by run_shell_command and everything it spawned."""
+    if proc.poll() is not None:
+        return
+    try:
+        if os.name == "posix":
+            os.killpg(proc.pid, signal.SIGTERM)
+        else:
+            proc.terminate()
+    except Exception:
+        pass
+    try:
+        proc.wait(timeout=2.0)
+        return
+    except Exception:
+        pass
+    try:
+        if os.name == "posix":
+            os.killpg(proc.pid, signal.SIGKILL)
+        else:
+            proc.kill()
+    except Exception:
+        pass
+    try:
+        proc.wait(timeout=2.0)
+    except Exception:
+        pass
+
+
+MAX_CAPTURE_BYTES = 64 * 1024 * 1024  # per stream; a command that prints more than this is stopped
+KEEP_HEAD_BYTES = 256 * 1024  # what is kept of a long output: its start and its end
+KEEP_TAIL_BYTES = 256 * 1024
+
+_ANSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]")
+
+
+def clean_terminal_text(text: str) -> str:
+    """What a terminal would show: no colour codes, and a line redrawn with \\r (a progress bar) keeps its last state."""
+    if not text:
+        return text
+    text = _ANSI_RE.sub("", text)
+    if "\r" in text:
+        lines = []
+        for ln in text.split("\n"):
+            if ln.endswith("\r"):
+                ln = ln.rstrip("\r")
+            if "\r" in ln:
+                parts = [x for x in ln.split("\r")]
+                ln = next((x for x in reversed(parts) if x.strip()), "")
+            lines.append(ln)
+        text = "\n".join(lines)
+    return text.replace("\x08", "").replace("\x07", "")
+
+
+def truncate_lines(text: str, limit: int, what: str = "output") -> str:
+    """Shorten text to about `limit` chars by keeping whole lines from its start and its end, and say what was cut."""
+    if len(text) <= limit:
+        return text
+    lines = text.split("\n")
+    head_budget, tail_budget = int(limit * 0.4), int(limit * 0.6)
+    head: List[str] = []
+    used = 0
+    for ln in lines:
+        if used + len(ln) + 1 > head_budget:
+            break
+        head.append(ln)
+        used += len(ln) + 1
+    tail: List[str] = []
+    used = 0
+    for ln in reversed(lines[len(head):]):
+        if used + len(ln) + 1 > tail_budget:
+            break
+        tail.append(ln)
+        used += len(ln) + 1
+    tail.reverse()
+    if not head and not tail:  # one enormous line
+        return f"{text[:head_budget]}\n[... {len(text) - head_budget - tail_budget} chars cut ...]\n{text[-tail_budget:]}"
+    cut = len(lines) - len(head) - len(tail)
+    cut_chars = len(text) - sum(len(x) + 1 for x in head) - sum(len(x) + 1 for x in tail)
+    note = f"[... {cut} lines ({cut_chars} chars) of {what} cut here ...]"
+    return "\n".join(head + [note] + tail)
+
+
+def run_shell_command(command: str, workdir: str, timeout_s: float, max_bytes: int = MAX_CAPTURE_BYTES) -> Dict[str, Any]:
+    """Run a shell command with no stdin, in its own process group.
+
+    Output is read as it arrives. Only its start and its end are kept, so a command that prints a lot still finishes
+    normally; a command that prints more than max_bytes on one stream (an endless flood) is stopped. On timeout or
+    Ctrl-C (KeyboardInterrupt) the whole process group is stopped; Ctrl-C is then re-raised.
+    """
+    import threading
+
+    bash = ("/bin/bash" if os.path.exists("/bin/bash") else shutil.which("bash")) if os.name == "posix" else None
+    popen_kw: Dict[str, Any] = dict(cwd=workdir, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if os.name == "posix":
+        popen_kw["start_new_session"] = True
+    env = dict(os.environ)
+    # No pager, no colour, no prompts: there is no terminal on the other end.
+    env.update({"PAGER": "cat", "GIT_PAGER": "cat", "TERM": "dumb", "NO_COLOR": "1", "GIT_TERMINAL_PROMPT": "0",
+                "DEBIAN_FRONTEND": "noninteractive", "PIP_NO_INPUT": "1", "PYTHONUNBUFFERED": "1"})
+    popen_kw["env"] = env
+    if bash:
+        proc = subprocess.Popen([bash, "-c", command], **popen_kw)
+    else:
+        proc = subprocess.Popen(command, shell=True, **popen_kw)
+    keep_head = min(KEEP_HEAD_BYTES, max_bytes // 2)
+    keep_tail = min(KEEP_TAIL_BYTES, max_bytes - keep_head)
+    state = {k: {"head": bytearray(), "tail": bytearray(), "total": 0} for k in ("out", "err")}
+    flooded = threading.Event()
+
+    def _pump(stream, key):
+        st = state[key]
+        try:
+            while True:
+                chunk = stream.read1(65536) if hasattr(stream, "read1") else stream.read(65536)
+                if not chunk:
+                    break
+                st["total"] += len(chunk)
+                room = keep_head - len(st["head"])
+                if room > 0:
+                    st["head"].extend(chunk[:room])
+                    chunk = chunk[room:]
+                if chunk:
+                    st["tail"].extend(chunk)
+                    if len(st["tail"]) > keep_tail:
+                        del st["tail"][: len(st["tail"]) - keep_tail]
+                if st["total"] > max_bytes:
+                    flooded.set()
+                    break
+        except (OSError, ValueError):
+            pass
+
+    th = [threading.Thread(target=_pump, args=(proc.stdout, "out"), daemon=True),
+          threading.Thread(target=_pump, args=(proc.stderr, "err"), daemon=True)]
+    for t in th:
+        t.start()
+    timed_out = False
+    deadline = time.monotonic() + float(timeout_s)
+    try:
+        while proc.poll() is None:
+            if flooded.is_set():
+                _kill_process_tree(proc)
+                break
+            if time.monotonic() >= deadline:
+                timed_out = True
+                _kill_process_tree(proc)
+                break
+            time.sleep(0.02)
+    except BaseException:
+        _kill_process_tree(proc)
+        raise
+    for t in th:
+        # A background job (`server &`) can keep the pipes open after the shell exits: do not wait for it.
+        t.join(timeout=1.0)
+    for t, s in zip(th, (proc.stdout, proc.stderr)):
+        if t.is_alive():
+            continue  # closing would wait for the background job; the reader ends when it does
+        try:
+            s.close()
+        except Exception:
+            pass
+
+    def _text(key: str) -> str:
+        st = state[key]
+        dec = lambda b: bytes(b).decode("utf-8", errors="replace")
+        if not st["tail"]:
+            return dec(st["head"])
+        dropped = st["total"] - len(st["head"]) - len(st["tail"])
+        if dropped <= 0:
+            return dec(st["head"] + st["tail"])
+        return f"{dec(st['head'])}\n[... {dropped} bytes cut here ...]\n{dec(st['tail'])}"
+
+    out, err = _text("out"), _text("err")
+    if flooded.is_set():
+        err += f"\n[output passed {max_bytes} bytes; the command was stopped]"
+    return {
+        "exit_code": None if (timed_out or flooded.is_set()) else proc.returncode,
+        "stdout": out,
+        "stderr": err,
+        "timed_out": timed_out,
+        "flooded": flooded.is_set(),
+        "stdout_bytes": state["out"]["total"],
+        "stderr_bytes": state["err"]["total"],
+    }
+
+
+def register_builtin_tools(registry: ToolRegistry, *, include_extra: bool = False) -> ToolRegistry:
+    """Register the 6 core local tools (plus 3 optional extra tools)."""
+
+    def _read_file(args: Dict[str, Any], base_dir: str) -> str:
+        p = _resolve_path(str(args.get("path", "")), base_dir)
+        if not p.exists():
+            return json.dumps({"error": f"File not found: {p}"})
+        if p.is_dir():
+            return json.dumps({"error": f"Path is a directory, use list_dir: {p}"})
+        if not p.is_file():
+            return json.dumps({"error": f"Not a regular file (device, pipe or socket): {p}"})
+        try:
+            start = int(args["start_line"]) if args.get("start_line") is not None else None
+            end = int(args["end_line"]) if args.get("end_line") is not None else None
+        except (TypeError, ValueError):
+            return json.dumps({"error": "start_line and end_line must be integers"})
+        size = p.stat().st_size
+        with p.open("rb") as fh:
+            head = fh.read(8192)
+        if _looks_binary(head):
+            kind = _binary_kind(head)
+            return json.dumps({"error": f"Binary file, not text: {p} ({size} bytes{', ' + kind if kind else ''}). "
+                                        "Use the terminal (for example `file`, `xxd | head`, or a Python script) to inspect it."})
+        if start is None and end is None:
+            if size <= MAX_FULL_READ_BYTES:
+                enc0 = "utf-16" if head.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
+                text = p.read_text(encoding=enc0, errors="replace")
+                if len(text) <= MAX_TOOL_OUTPUT_CHARS:
+                    return text
+            # Too long to return whole: show the first lines and say how to read the rest.
+            start, end, partial = 1, None, True
+        else:
+            partial = False
+        s_idx = max(0, (start or 1) - 1)
+        e_idx = end if end is not None else None
+        out_lines: List[str] = []
+        used = 0
+        n_lines = 0
+        last_shown = s_idx
+        enc = "utf-16" if head.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
+        scanned = 0
+        with p.open("r", encoding=enc, errors="replace", newline=None) as fh:
+            for i, ln in enumerate(fh):
+                n_lines = i + 1
+                scanned += len(ln)
+                if i < s_idx or (e_idx is not None and i >= e_idx) or used > MAX_TOOL_OUTPUT_CHARS:
+                    if (e_idx is not None and i >= e_idx and not partial) or (i >= s_idx and scanned > MAX_COUNT_SCAN_CHARS):
+                        n_lines = None  # stopped early; total unknown
+                        break
+                    continue
+                ln = ln.rstrip("\n")
+                if len(ln) > 2000:
+                    ln = ln[:2000] + f" [... line is {len(ln)} chars long, cut ...]"
+                entry = f"{i + 1}: {ln}"
+                if used + len(entry) + 1 > MAX_TOOL_OUTPUT_CHARS and out_lines:
+                    used = MAX_TOOL_OUTPUT_CHARS + 1
+                    continue
+                out_lines.append(entry)
+                used += len(entry) + 1
+                last_shown = i + 1
+        body = "\n".join(out_lines) if out_lines else "(no lines in that range)"
+        want_end = e_idx if e_idx is not None else n_lines
+        if want_end is not None and last_shown < want_end:
+            total = f" of {n_lines}" if n_lines else ""
+            body += (f"\n[showing lines {s_idx + 1}-{last_shown}{total} ({size} bytes in the file). "
+                     f"Read more with start_line={last_shown + 1}, or use search_files to find what you need.]")
+        return body
+
+    def _write_file(args: Dict[str, Any], base_dir: str) -> str:
+        p = _resolve_path(str(args.get("path", "")), base_dir)
+        content = str(args.get("content", ""))
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content, encoding="utf-8")
+        return json.dumps({"ok": True, "path": str(p), "bytes": len(content.encode("utf-8"))})
+
+    def _edit_file(args: Dict[str, Any], base_dir: str) -> str:
+        p = _resolve_path(str(args.get("path", "")), base_dir)
+        if not p.exists():
+            return json.dumps({"error": f"File not found: {p}"})
+        old_t = str(args.get("old_text", ""))
+        new_t = str(args.get("new_text", ""))
+        if not old_t:
+            return json.dumps({"error": "old_text must not be empty; use write_file to create or overwrite a file"})
+        cur = p.read_text(encoding="utf-8", errors="replace")
+        if old_t not in cur:
+            return json.dumps({"error": f"old_text not found in {p}"})
+        count = cur.count(old_t)
+        replace_all = bool(args.get("replace_all"))
+        if count > 1 and not replace_all:
+            return json.dumps({"error": f"old_text appears {count} times in {p}; include more surrounding text so it "
+                                        "matches once, or set replace_all to change every occurrence"})
+        p.write_text(cur.replace(old_t, new_t) if replace_all else cur.replace(old_t, new_t, 1), encoding="utf-8")
+        return json.dumps({"ok": True, "path": str(p), "replacements": count if replace_all else 1})
+
+    def _list_dir(args: Dict[str, Any], base_dir: str) -> str:
+        p = _resolve_path(str(args.get("path") or "."), base_dir)
+        if not p.exists():
+            return json.dumps({"error": f"Directory not found: {p}"})
+        if not p.is_dir():
+            return json.dumps({"error": f"Not a directory: {p}"})
+        try:
+            max_depth = max(1, min(3, int(args.get("max_depth") or 1)))
+        except (TypeError, ValueError):
+            max_depth = 1
+        limit = 250
+        entries: List[str] = []
+        more = 0
+
+        def walk(cur: Path, depth: int):
+            nonlocal more
+            try:
+                items = sorted(cur.iterdir(), key=lambda x: (not x.is_dir(), x.name.lower()))
+            except OSError as exc:
+                entries.append(f"{cur.relative_to(p)}/ [cannot list: {exc.strerror or exc}]")
+                return
+            for it in items:
+                if it.name.startswith(".") and depth > 1:
+                    continue
+                if len(entries) >= limit:
+                    more += 1
+                    continue
+                rel = str(it.relative_to(p))
+                if it.is_symlink():
+                    try:
+                        target = os.readlink(it)
+                    except OSError:
+                        target = "?"
+                    kind = "/" if it.is_dir() else ("" if it.exists() else " (broken link)")
+                    entries.append(f"{rel}{kind} -> {target}")
+                    continue  # never walk into links: they can loop or leave the folder
+                entries.append(rel + ("/" if it.is_dir() else ""))
+                if it.is_dir() and depth < max_depth and it.name not in (".git", ".venv", "node_modules", "__pycache__"):
+                    walk(it, depth + 1)
+
+        walk(p, 1)
+        if not entries:
+            return "(empty directory)"
+        if more:
+            entries.append(f"[... {more} more entries not shown; list a subdirectory, or use search_files or the terminal (find) to narrow down]")
+        return "\n".join(entries)
+
+    def _search_files(args: Dict[str, Any], base_dir: str) -> str:
+        pattern = str(args.get("pattern", ""))
+        if not pattern:
+            return json.dumps({"error": "pattern is required"})
+        root = _resolve_path(str(args.get("path") or "."), base_dir)
+        glob_pat = args.get("glob")
+        if not root.exists():
+            return json.dumps({"error": f"Path not found: {root}"})
+        # Paths inside the workspace are shown relative to it: shorter, and ready to pass to read_file.
+        real_base = os.path.realpath(base_dir)
+        try:
+            shown_root = os.path.relpath(root, real_base)
+            if shown_root.startswith(".."):
+                shown_root = str(root)
+        except ValueError:
+            shown_root = str(root)
+        literal = False
+        try:
+            rx = re.compile(pattern)
+        except re.error:
+            literal = True  # not a valid regex: search for the text as written
+            rx = re.compile(re.escape(pattern))
+        note = "(pattern is not a valid regular expression; searched for it as plain text)\n" if literal else ""
+        rg = shutil.which("rg")
+        if rg:
+            cmd = [rg, "-n", "--max-count", "50", "--color", "never", "--max-columns", "300"]
+            if literal:
+                cmd.append("-F")
+            if glob_pat:
+                cmd.extend(["-g", str(glob_pat)])
+            cmd.extend(["-e", pattern, "--", shown_root])
+            try:
+                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
+                                      cwd=real_base, encoding="utf-8", errors="replace")
+            except subprocess.TimeoutExpired:
+                return json.dumps({"error": "search took longer than 60s; search a smaller folder or use a glob"})
+            out = (proc.stdout or "").strip()
+            if proc.returncode == 2 and not out:
+                return json.dumps({"error": (proc.stderr or "search failed").strip()[:500]})
+            return note + (truncate_lines(out, MAX_TOOL_OUTPUT_CHARS, "matches") if out else "(no matches)")
+        hits: List[str] = []
+        skip_dirs = {".git", ".venv", "venv", "node_modules", "__pycache__", ".mypy_cache", ".tox", "dist", "build"}
+        t_end = time.monotonic() + 60
+        scanned = 0
+        stopped = ""
+
+        def files():
+            if root.is_file():
+                yield root
+                return
+            for dirpath, dirnames, filenames in os.walk(root):  # does not follow symlinked folders
+                dirnames[:] = sorted(d for d in dirnames if d not in skip_dirs and not d.startswith("."))
+                for fn in sorted(filenames):
+                    yield Path(dirpath) / fn
+
+        for f in files():
+            if len(hits) >= 200:
+                stopped = "[stopped at 200 matches; narrow the pattern, path or glob]"
+                break
+            if time.monotonic() > t_end:
+                stopped = f"[stopped after 60s and {scanned} files; search a smaller folder or use a glob]"
+                break
+            if glob_pat and not (fnmatch.fnmatch(f.name, str(glob_pat)) or fnmatch.fnmatch(str(f), str(glob_pat))):
+                continue
+            try:
+                if not f.is_file() or f.stat().st_size > 20 * 1024 * 1024:
+                    continue
+                with f.open("rb") as fh:
+                    if _looks_binary(fh.read(4096)):
+                        continue
+                scanned += 1
+                with f.open("r", encoding="utf-8", errors="replace") as fh:
+                    per_file = 0
+                    for ln_no, line in enumerate(fh, 1):
+                        if rx.search(line):
+                            try:
+                                shown = os.path.relpath(f, real_base)
+                                if shown.startswith(".."):
+                                    shown = str(f)
+                            except ValueError:
+                                shown = str(f)
+                            hits.append(f"{shown}:{ln_no}:{line.rstrip()[:300]}")
+                            per_file += 1
+                            if per_file >= 50 or len(hits) >= 200:
+                                break
+            except OSError:
+                continue
+        body = "\n".join(hits) if hits else "(no matches)"
+        if stopped:
+            body += "\n" + stopped
+        return note + truncate_lines(body, MAX_TOOL_OUTPUT_CHARS, "matches")
+
+    def _terminal(args: Dict[str, Any], base_dir: str) -> str:
+        command = str(args.get("command", "")).strip()
+        if not command:
+            return json.dumps({"error": "command is required"})
+        workdir = str(_resolve_path(str(args["workdir"]), base_dir)) if args.get("workdir") else base_dir
+        if not Path(workdir).is_dir():
+            return json.dumps({"error": f"workdir is not a directory: {workdir}"})
+        try:
+            timeout_s = max(1, min(600, int(args.get("timeout") or 120)))
+        except (TypeError, ValueError):
+            timeout_s = 120
+        res = run_shell_command(command, workdir, timeout_s)
+        out_txt = truncate_lines(clean_terminal_text(res["stdout"]), 10000, "stdout")
+        err_txt = truncate_lines(clean_terminal_text(res["stderr"]), 4000, "stderr")
+        payload: Dict[str, Any] = {"exit_code": res["exit_code"], "stdout": out_txt, "stderr": err_txt}
+        if res["timed_out"]:
+            payload["error"] = (
+                f"command did not finish within {timeout_s}s and was stopped (output so far is above). It may be "
+                "waiting for input (there is none: stdin is closed) or running forever, like a server. Run long jobs "
+                "in the background with output to a file (`cmd > out.log 2>&1 &`), or pass a larger timeout."
+            )
+        elif res["flooded"]:
+            payload["error"] = "command printed far too much output and was stopped; redirect its output to a file and search it"
+        elif len(res["stdout"]) > len(out_txt) or res["stdout_bytes"] > len(res["stdout"].encode("utf-8", "replace")):
+            payload["note"] = (f"stdout was {res['stdout_bytes']} bytes; only its start and end are shown. Redirect it "
+                               "to a file and use search_files or read_file with start_line/end_line to see the rest.")
+        return json.dumps(payload, ensure_ascii=False)
+
+    core = [
+        ToolSpec(
+            name="read_file",
+            description="Read a UTF-8 text file from disk. Supports optional 1-based line range.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Absolute or relative file path."},
+                    "start_line": {"type": "integer", "description": "Optional 1-based start line."},
+                    "end_line": {"type": "integer", "description": "Optional 1-based end line (inclusive)."},
+                },
+                "required": ["path"],
+            },
+            handler=_read_file,
+        ),
+        ToolSpec(
+            name="write_file",
+            description="Create or overwrite a UTF-8 text file (creates parent directories automatically).",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Destination file path."},
+                    "content": {"type": "string", "description": "Full text content to write."},
+                },
+                "required": ["path", "content"],
+            },
+            handler=_write_file,
+        ),
+        ToolSpec(
+            name="edit_file",
+            description="Replace an exact text occurrence in an existing file (it must match exactly once unless replace_all is set).",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Target file path."},
+                    "old_text": {"type": "string", "description": "Exact substring to find."},
+                    "new_text": {"type": "string", "description": "Replacement text."},
+                    "replace_all": {"type": "boolean", "description": "Replace every occurrence (default: the text must match once)."},
+                },
+                "required": ["path", "old_text", "new_text"],
+            },
+            handler=_edit_file,
+        ),
+        ToolSpec(
+            name="list_dir",
+            description="List files and directories under a path.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Directory path (default: current directory)."},
+                    "max_depth": {"type": "integer", "description": "Max recursion depth (1-3, default 1)."},
+                },
+                "required": [],
+            },
+            handler=_list_dir,
+        ),
+        ToolSpec(
+            name="search_files",
+            description="Search file contents with a regex pattern inside a directory.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "pattern": {"type": "string", "description": "Regular expression or literal string to match."},
+                    "path": {"type": "string", "description": "Root directory or file to search (default '.')."},
+                    "glob": {"type": "string", "description": "Optional filename glob filter (e.g. '*.py')."},
+                },
+                "required": ["pattern"],
+            },
+            handler=_search_files,
+        ),
+        ToolSpec(
+            name="terminal",
+            description=(
+                f"Execute a local shell command ({'bash' if os.name == 'posix' else 'Windows cmd.exe'}) "
+                "and return stdout, stderr, and exit_code. There is no stdin and no terminal: commands that ask "
+                "for input get end-of-file. Long outputs are shortened to their start and end."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "command": {"type": "string", "description": "Shell command to run."},
+                    "workdir": {"type": "string", "description": "Optional working directory."},
+                    "timeout": {"type": "integer", "description": "Timeout in seconds (default 120, max 600)."},
+                },
+                "required": ["command"],
+            },
+            handler=_terminal,
+        ),
+    ]
+    for spec in core:
+        registry.register(spec)
+
+    if include_extra:
+        def _web_fetch(args: Dict[str, Any], _base_dir: str) -> str:
+            url = str(args.get("url", "")).strip()
+            if not (url.startswith("http://") or url.startswith("https://")):
+                return json.dumps({"error": "url must start with http:// or https://"})
+            max_chars = max(500, min(20000, int(args.get("max_chars") or 8000)))
+            req = urllib.request.Request(url, headers={"User-Agent": "FermionCollider/1.0"})
+            with urllib.request.urlopen(req, timeout=15) as r:
+                txt = r.read(max_chars * 2).decode("utf-8", errors="replace")
+            return _truncate(txt, max_chars)
+
+        def _delete_file(args: Dict[str, Any], base_dir: str) -> str:
+            p = _resolve_path(str(args.get("path", "")), base_dir)
+            if not p.exists():
+                return json.dumps({"error": f"File not found: {p}"})
+            if p.is_dir():
+                return json.dumps({"error": f"Refusing to delete directory via delete_file: {p}"})
+            p.unlink()
+            return json.dumps({"ok": True, "deleted": str(p)})
+
+        def _move_file(args: Dict[str, Any], base_dir: str) -> str:
+            src = _resolve_path(str(args.get("src", "")), base_dir)
+            dst = _resolve_path(str(args.get("dst", "")), base_dir)
+            if not src.exists():
+                return json.dumps({"error": f"Source not found: {src}"})
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(src), str(dst))
+            return json.dumps({"ok": True, "src": str(src), "dst": str(dst)})
+
+        for spec in (
+            ToolSpec(
+                name="web_fetch",
+                description="Fetch text content from an HTTP/HTTPS URL.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "url": {"type": "string", "description": "HTTP or HTTPS URL to fetch."},
+                        "max_chars": {"type": "integer", "description": "Max characters to return (default 8000)."},
+                    },
+                    "required": ["url"],
+                },
+                handler=_web_fetch,
+            ),
+            ToolSpec(
+                name="delete_file",
+                description="Delete a single file on disk.",
+                parameters={
+                    "type": "object",
+                    "properties": {"path": {"type": "string", "description": "File path to delete."}},
+                    "required": ["path"],
+                },
+                handler=_delete_file,
+            ),
+            ToolSpec(
+                name="move_file",
+                description="Move or rename a file or directory.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "src": {"type": "string", "description": "Source path."},
+                        "dst": {"type": "string", "description": "Destination path."},
+                    },
+                    "required": ["src", "dst"],
+                },
+                handler=_move_file,
+            ),
+        ):
+            registry.register(spec)
+
+    return registry

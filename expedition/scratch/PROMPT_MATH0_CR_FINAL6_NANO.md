@@ -1,0 +1,9 @@
+Close the final 6 remaining `Foundation-0/math0` `CHANGES_REQUESTED` wrap-up PRs cleanly:
+1. **`#271`** (`feat/erdos-635-window-exact-max-card`): CI job `50617855968` failed in 50s right after commit `0feb6578` modified `logs/axioms.txt` — check `gh run view 50617855968 --repo Foundation-0/math0 --log-failed | tail -n 50` immediately! Fix the exact remaining CI error (e.g. `SHA256SUMS` or `logs/axioms.txt` diff), verify locally, commit as `Ahraz Arifuddin <ahraz.arifuddin@gmail.com>`, push cleanly (`git push origin feat/erdos-635-window-exact-max-card`), and comment!
+2. **`#204, #203, #202, #201, #198`** (all 5 already have green CI and commits pushed after their `CHANGES_REQUESTED` review):
+   - For each PR, check its latest `CHANGES_REQUESTED` review vs commits & comments AFTER `submitted_at`.
+   - If ALL requested changes were ALREADY addressed in subsequent commits (just missing a re-review request!), IMMEDIATELY run `gh pr edit <N> --repo Foundation-0/math0 --add-reviewer <reviewer_login> || true` (and post a 2-line ready-for-rereview summary if no post-fix reply exists yet) — DO NOT clone or touch git unless an actual unaddressed gap remains!
+   - If ANY genuine unaddressed gap remains in one of `#204, #203, #202, #201, #198`, check out ONLY that PR's branch cleanly (`git checkout -B <branch> origin/<branch>` — NEVER stage files on `main`!), fix it honestly, verify locally, commit with BOTH `GIT_AUTHOR_*` and `GIT_COMMITTER_*` = `Ahraz Arifuddin <ahraz.arifuddin@gmail.com>`, push, comment, and re-request review!
+
+Use `$HOME/Projects/expedition/scratch/pr_stage/math0_cr_final6/repo` for git operations and delete `$HOME/Projects/expedition/scratch/pr_stage/math0_cr_final6` before exiting.
+Write a crisp `<=25`-line receipt to `$HOME/Projects/expedition/scratch/math0_cr_final6_receipt.md` with exact status + SHA for `#271, #204, #203, #202, #201, #198`.

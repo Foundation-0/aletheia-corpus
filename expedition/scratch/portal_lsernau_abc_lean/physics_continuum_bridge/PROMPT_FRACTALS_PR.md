@@ -1,0 +1,19 @@
+# Formalize Dyadic Sabra Equal-Flux Prime-Factor Corollary in `Foundation-0/fractals` (Clean PR)
+
+Read:
+- `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/portal_lsernau_abc_lean/physics_continuum_bridge/REPORT_NT_TO_PHYSICS_CONTINUUM.md` (Seam 6 and Section 7 Stage-1 Target 2)
+- `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/portal_lsernau_abc_lean/physics_continuum_bridge/SabraPrime.lean`
+- `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/portal_lsernau_abc_lean/physics_continuum_bridge/check_sabra.sh`
+- `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/portal_lsernau_abc_lean/physics_continuum_bridge/verify_lpi157.py`
+- `[REDACTED_SECRET:unix_home_path]/.agents/skills/apros/SKILL.md` (mandatory voice guide for the public `README.md` and GitHub PR description)
+
+## Task
+1. Inspect `[REDACTED_SECRET:unix_home_path]/Projects/expedition/repos/fractals` (`git fetch origin`, check `origin/main` and PR `#69` `feat/sabra-2adic-valuation...` via `gh pr view 69 -R Foundation-0/fractals` or `git show` to see the exact dyadic Sabra equal-flux recurrence and folder conventions!).
+2. Create a clean git worktree from `origin/main` at `/tmp/fractals_sabra_prime_wt` on a new branch `feat/sabra-dyadic-jacobsthal-prime-growth`.
+3. Under a clean study folder (e.g., `studies/sabra-dyadic-prime-growth/` matching existing repo structure), add:
+   - `SabraPrime.lean` (extended cleanly so that in addition to `Sabra.cancel` and `Sabra.prime_bound`, it ALSO formalizes the exact rational-coefficient recurrence/closed-form identity identifying the reduced numerator of the equal-flux dyadic Sabra shell coefficient with the Jacobsthal sequence $J_n = (2^n - (-1)^n)/3$ — and proving $\gcd(J_n, 2^k) = 1$, i.e. $J_n$ is always odd so no powers of $2$ cancel it — then applying `Sabra.prime_bound` to get $P^+(J_n) > n^{2-\eta}$ eventually for every $\eta > 0$!).
+   - Verify `SabraPrime.lean` compiles cleanly with exit `0`, `0 sorry`, `0 warnings`, and `#print axioms` showing ONLY `[propext, Classical.choice, Quot.sound]` using `flock /tmp/aletheia_lean_abc.lock` inside `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/portal_lsernau_abc_lean/repo` (recording the pinned upstream commit `lsernau/abc-lean@6b1a33c1a32933e35fb9584b09ac00f74f4eea16` and Lean `4.36.0`).
+   - A clean, zero-shared-code exact-$\mathbb{Q}$ Python verifier (`verify_sabra_prime.py`, `fractions.Fraction`, `0` bare `assert`s, verified under `python3 -I -B`, `python3 -I -O -B`, `python3 -I -B -W error` all exiting `0`) checking 128 shells of the equal-flux dyadic Sabra recurrence, reduced numerator $= (2^n - (-1)^n)/3$, oddness, and explicit prime-factor lower bounds, PLUS the negative-control kills (showing Kerr algebraic-unit selection and generic KAM small-divisor bounds do NOT follow).
+   - A concise, honest `README.md` in the voice of `[REDACTED_SECRET:unix_home_path]/.agents/skills/apros/SKILL.md`: clearly framing this as a narrow arithmetic consequence on the exact rational coefficients of the equal-flux dyadic Sabra recurrence (NOT a new measured turbulence scaling exponent or black-hole selection rule), referencing `Foundation-0/fractals#69` and `Foundation-0/math0#191`, with zero internal IDs (`LPI-*`, `SOP-*`, `CS-*`, model names) and zero local paths (`[REDACTED_SECRET:unix_home_path]`).
+4. Verify zero leaks via grep, commit cleanly, push to `origin`, open a PR against `Foundation-0/fractals` (`main`), and remove `/tmp/fractals_sabra_prime_wt` cleanly afterward.
+5. Write `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/portal_lsernau_abc_lean/physics_continuum_bridge/SUMMARY_FRACTALS_PR.md` (`<=25 lines`) with: PR URL, commit SHA, Lean file SHA-256, theorem names & `#print axioms`, 3× Python check receipt, and zero-leak check result.

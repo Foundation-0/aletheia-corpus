@@ -1,0 +1,85 @@
+--- ahrazzle/Gemma-4-26B-A4B-it-FWHT-PCWSC-DRQ-4bit-mlabs:before
++++ ahrazzle/Gemma-4-26B-A4B-it-FWHT-PCWSC-DRQ-4bit-mlabs:after
+@@ -20,13 +20,13 @@
+ - 5-bit
+ - triton
+-- siliquant
+-- siligemma
++- moissanite-labs
++- gemma
+ ---
+ 
+-# SiliGemma-4-26B-A4B-FWHT-PCWSC-DRQ-4bit
++# Gemma-4-26B-A4B-it-FWHT-PCWSC-DRQ-4bit-mlabs
+ 
+ ## In plain words
+ 
+-SiliGemma-4-26B-A4B is a bit-packed 4-bit and 5-bit compressed copy of Google's Gemma 4 26B-A4B instruction model, a mixture-of-experts vision-language model with 26B parameters of which about 4B run per token. It is built from the upstream weights, keeping all routers, dense MLP projections, embeddings and norms in 16-bit while the expert weights go to 4 bits and attention and vision projections to 5 bits. It is for people who want the full multimodal model on a single 16 GB consumer GPU (14.5902 GiB resident), not as a new model or a reasoning benchmark. It loads through standard transformers with trust_remote_code=True and a bundled Triton kernel for fast decode. The honest trade-off: WikiText-2 perplexity is 58.8972 against 57.9034 for the 16-bit original, with 0.064847 KL divergence and 90.82% top-1 token agreement, and decode runs at 8.23 tok/s, 94.0% of the 16-bit 8.76 tok/s. The 12-prompt exact suite and the 12 high-resolution OCR tasks both score 12/12, matching the original.
++Moissanite Gemma-4-26B-A4B is a bit-packed 4-bit and 5-bit compressed copy of Google's Gemma 4 26B-A4B instruction model, a mixture-of-experts vision-language model with 26B parameters of which about 4B run per token. It is built from the upstream weights, keeping all routers, dense MLP projections, embeddings and norms in 16-bit while the expert weights go to 4 bits and attention and vision projections to 5 bits. It is for people who want the full multimodal model on a single 16 GB consumer GPU (14.5902 GiB resident), not as a new model or a reasoning benchmark. It loads through standard transformers with trust_remote_code=True and a bundled Triton kernel for fast decode. The honest trade-off: WikiText-2 perplexity is 58.8972 against 57.9034 for the 16-bit original, with 0.064847 KL divergence and 90.82% top-1 token agreement, and decode runs at 8.23 tok/s, 94.0% of the 16-bit 8.76 tok/s. The 12-prompt exact suite and the 12 high-resolution OCR tasks both score 12/12, matching the original.
+ 
+ | Quick read | Result |
+@@ -51,5 +51,5 @@
+ - **Fused Triton kernels:** dedicated GPU kernels multiply 4-bit and 5-bit weights against activations without unpacking them, giving 2.46x the plain PyTorch speed.
+ 
+-`SiliGemma-4-26B-A4B-FWHT-PCWSC-DRQ-4bit` is a bit-packed, cold-verified multimodal checkpoint of [`google/gemma-4-26B-A4B-it`](https://huggingface.co/google/gemma-4-26B-A4B-it) (`4d7ae4984b7db7de8f8457170b3f1a419ee76d52`) compressed from `48.07 GiB` (BF16) to **`14.5902 GiB` resident VRAM** (`15.0461 GiB` peak during 64-token autoregressive decode), bringing the full 26B-parameter (4B-active) MoE vision-language model onto a single 16 GB consumer GPU.
++`Gemma-4-26B-A4B-it-FWHT-PCWSC-DRQ-4bit-mlabs` is a bit-packed, cold-verified multimodal checkpoint of [`google/gemma-4-26B-A4B-it`](https://huggingface.co/google/gemma-4-26B-A4B-it) (`4d7ae4984b7db7de8f8457170b3f1a419ee76d52`) compressed from `48.07 GiB` (BF16) to **`14.5902 GiB` resident VRAM** (`15.0461 GiB` peak during 64-token autoregressive decode), bringing the full 26B-parameter (4B-active) MoE vision-language model onto a single 16 GB consumer GPU.
+ 
+ Rather than folding an orthogonal rotation back into BF16 weights before quantisation — which in our prior ablation injected a `0.006018` KL-divergence floor and flipped `1.641%` of MoE router selections — this release applies a Kronecker-factored blockwise Fast Walsh-Hadamard Transform (**Online-FWHT**) in FP32 directly on activations, paired with preconditioned weight-space whitening (**PC-WSC**, $a_{\mathrm{rel}} = 0.15$) and damping-refined quantisation (**DRQ**, $\beta = 0.10, \alpha = 0.30, 2$ rounds). Keeping the rotated activations and scale products in FP32 prevents 7-bit BF16 mantissa swamping when Gemma-4 outlier channels are spread across coordinates, while every sensitive structural component — all 30 MoE routers (`layer.router`), all 90 parallel dense MLP projections (`layer.mlp`), tied embeddings (`embed_tokens` / `lm_head`), and norms — stays in unquantised BF16/FP32.
+@@ -67,7 +67,7 @@
+ Calibration ran in a single forward pass over 16 disjoint WikiText-2 `validation` passages (`min_chars=900`, SHA-256 `6f5a04fa721d1344...`) and 16 synthetic natural-statistic images (`0` overlap with the held-out `test` split `024156d02f0c958d...` or the 12 high-resolution OCR/chart/table tasks). Across all layers, DRQ reduced the surrogate curvature objective by `3.87%` (mean calibration MSE `-2.91%`) on experts and `4.18%` (mean calibration MSE `-4.23%`) on attention and vision projections.
+ 
+-## SiliGemma Family Lineage
++## Gemma Family Lineage
+ 
+-This checkpoint continues the [`ahrazzle/SiliGemma-*`](https://huggingface.co/ahrazzle) series, applying the Online-FWHT + PC-WSC+DRQ stack to Gemma-4's sparse 128-expert architecture:
++This checkpoint continues the [`ahrazzle/Gemma-*`](https://huggingface.co/ahrazzle) series, applying the Online-FWHT + PC-WSC+DRQ stack to Gemma-4's sparse 128-expert architecture:
+ 
+ | Repository | Base Model | Method / Role | Scope |
+@@ -79,6 +79,6 @@
+ | [`ahrazzle/Gemma-4-31B-it-SLQW-v5-8GB-mlabs`](https://huggingface.co/ahrazzle/Gemma-4-31B-it-SLQW-v5-8GB-mlabs) | `google/gemma-4-31B-it` | Dense 31B quantised v2 | Dense 31B flagship |
+ | [`ahrazzle/Gemma-4-31B-it-OrthTriad-LoRA-GRPO-mlabs`](https://huggingface.co/ahrazzle/Gemma-4-31B-it-OrthTriad-LoRA-GRPO-mlabs) | `google/gemma-4-31B-it` | OrthTriad LoRA adapter | Dense 31B adapter |
+-| [`ahrazzle/Gemma-3-27B-it-A16-BG128-b560s16-4.5bpw-GGUF-mlabs`](https://huggingface.co/ahrazzle/Gemma-3-27B-it-A16-BG128-b560s16-4.5bpw-GGUF-mlabs) | `google/gemma-3-27b-it` | Siliquant Hadamard 4.5 bpw | Prior-generation 27B |
+-| [`ahrazzle/Gemma-4-E4B-it-Hadamard-SECDED-KVCompression-v3-mlabs`](https://huggingface.co/ahrazzle/Gemma-4-E4B-it-Hadamard-SECDED-KVCompression-v3-mlabs) / [`2.0`](https://huggingface.co/ahrazzle/Gemma-4-E2B-it-A16-BlockH4-CUDA-sm86-v2-mlabs) / [`1.0`](https://huggingface.co/ahrazzle/Gemma-4-E2B-it-A16-BlockH4-CUDA-sm86-v1-mlabs) | Earlier Gemma series | Progressive Siliquant iterations | Founding lineage |
++| [`ahrazzle/Gemma-3-27B-it-A16-BG128-b560s16-4.5bpw-GGUF-mlabs`](https://huggingface.co/ahrazzle/Gemma-3-27B-it-A16-BG128-b560s16-4.5bpw-GGUF-mlabs) | `google/gemma-3-27b-it` | quant Hadamard 4.5 bpw | Prior-generation 27B |
++| [`ahrazzle/Gemma-4-E4B-it-Hadamard-SECDED-KVCompression-v3-mlabs`](https://huggingface.co/ahrazzle/Gemma-4-E4B-it-Hadamard-SECDED-KVCompression-v3-mlabs) / [`2.0`](https://huggingface.co/ahrazzle/Gemma-4-E2B-it-A16-BlockH4-CUDA-sm86-v2-mlabs) / [`1.0`](https://huggingface.co/ahrazzle/Gemma-4-E2B-it-A16-BlockH4-CUDA-sm86-v1-mlabs) | Earlier Gemma series | Progressive quant iterations | Founding lineage |
+ 
+ ## Cold Verification and Ablation Comparison
+@@ -86,5 +86,5 @@
+ All evaluation metrics for this release were recorded in a **fresh Python subprocess** after freeing the build model (`32.0 MiB` residual) and reloading the 4 sharded safetensors from disk via `AutoModelForImageTextToText.from_pretrained(..., trust_remote_code=True)`.
+ 
+-The table below situates the cold-verified packed checkpoint alongside our prior Gemma-4-26B-A4B ablation suite (`Moissanite-Labs/siliquant`, same WikiText-2 `test` `min_chars=900` split). Earlier ablation rows ran in-memory fake-quantisation with FP32 scales and are tagged accordingly; this release stores genuine packed `uint8` weights with `float16` scales and `uint8` zero-points.
++The table below situates the cold-verified packed checkpoint alongside our prior Gemma-4-26B-A4B ablation suite (`Moissanite-Labs/quant`, same WikiText-2 `test` `min_chars=900` split). Earlier ablation rows ran in-memory fake-quantisation with FP32 scales and are tagged accordingly; this release stores genuine packed `uint8` weights with `float16` scales and `uint8` zero-points.
+ 
+ | Configuration | Storage | VRAM (GiB) | WT2 PPL (↓) | WT2 KLD vs BF16 (↓) | Router Repl. (↓) | Exact Prompts | High-Res OCR |
+@@ -98,5 +98,5 @@
+ | `4b Haar null` + PC-WSC+DRQ *(in-memory fake-quant)* | Fake-quant FP32 sc | 14.75 | 57.5265 | 0.064718 | 0.04505 | 12/12 | — |
+ | `4b Folded FWHT` + PC-WSC+DRQ *(in-memory fake-quant)* | Fake-quant FP32 sc | 14.75 | 59.0543 | 0.060035 | 0.03776 | 12/12 | 12/12 |
+-| **`SiliGemma-4-26B-A4B-FWHT-PCWSC-DRQ-4bit` *(this release)*** | **Packed `uint8` + `fp16` sc (cold reload)** | **14.59** | **58.8972** | **0.064847** | **0.03828** | **12/12** | **12/12** |
++| **`Gemma-4-26B-A4B-it-FWHT-PCWSC-DRQ-4bit-mlabs` *(this release)*** | **Packed `uint8` + `fp16` sc (cold reload)** | **14.59** | **58.8972** | **0.064847** | **0.03828** | **12/12** | **12/12** |
+ 
+ A few points worth reading closely rather than glossing over:
+@@ -163,12 +163,12 @@
+ 
+ ```bash
+-hf download ahrazzle/Gemma-4-26B-A4B-it-FWHT-PCWSC-DRQ-4bit-mlabs --local-dir ./siligemma4-26b-fwht
+-python3 ./siligemma4-26b-fwht/load_and_infer.py \
+-  --model-path ./siligemma4-26b-fwht \
++hf download ahrazzle/Gemma-4-26B-A4B-it-FWHT-PCWSC-DRQ-4bit-mlabs --local-dir ./gemma4-26b-fwht
++python3 ./gemma4-26b-fwht/load_and_infer.py \
++  --model-path ./gemma4-26b-fwht \
+   --prompt "Explain why an orthogonal transform reduces weight quantisation error in two sentences."
+ 
+ # Multimodal OCR / VQA
+-python3 ./siligemma4-26b-fwht/load_and_infer.py \
+-  --model-path ./siligemma4-26b-fwht \
++python3 ./gemma4-26b-fwht/load_and_infer.py \
++  --model-path ./gemma4-26b-fwht \
+   --image ./sample.png \
+   --prompt "Read the serial code in this image and reply with only the code."
+@@ -182,5 +182,5 @@
+ 
+ ```bash
+-cd ./siligemma4-26b-fwht
++cd ./gemma4-26b-fwht
+ sha256sum -c SHA256SUMS
+ ```

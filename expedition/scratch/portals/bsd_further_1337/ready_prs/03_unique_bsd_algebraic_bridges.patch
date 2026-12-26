@@ -1,0 +1,156 @@
+From 9dfbb5ca4059968fb470dc52713482f3ccccf841 Mon Sep 17 00:00:00 2001
+From: Ahraz Arifuddin <ahraz.arifuddin@gmail.com>
+Date: Sat, 19 Dec 2026 23:28:10 -0600
+Subject: [PATCH] Add exact leading-term and symmetric-square algebra
+
+---
+ .../BSD/AtlasEuler/SymSquareDefect.lean       | 47 +++++++++++++++++++
+ .../BSD/LeadingTerm/HeightIndex.lean          | 34 ++++++++++++++
+ .../BSD/LeadingTerm/SensorSeparation.lean     | 40 ++++++++++++++++
+ 3 files changed, 121 insertions(+)
+ create mode 100644 OAI/NumberTheory/BSD/AtlasEuler/SymSquareDefect.lean
+ create mode 100644 OAI/NumberTheory/BSD/LeadingTerm/HeightIndex.lean
+ create mode 100644 OAI/NumberTheory/BSD/LeadingTerm/SensorSeparation.lean
+
+diff --git a/OAI/NumberTheory/BSD/AtlasEuler/SymSquareDefect.lean b/OAI/NumberTheory/BSD/AtlasEuler/SymSquareDefect.lean
+new file mode 100644
+index 00000000..7d5e72e7
+--- /dev/null
++++ b/OAI/NumberTheory/BSD/AtlasEuler/SymSquareDefect.lean
+@@ -0,0 +1,47 @@
++module
++
++public import Mathlib.Algebra.Polynomial.Basic
++import Mathlib.Tactic.Linarith
++import Mathlib.Tactic.Ring
++
++/-! Algebraic identities for a degree-three local factor. -/
++
++@[expose] public section
++
++namespace OAI.NumberTheory.BSD.AtlasEuler
++
++/-- The defect identity is an equality of integers. -/
++theorem defect_identity (p a b : ℤ) (hb : b = a ^ 2 - p) :
++    4 * p - a ^ 2 = 3 * p - b := by
++  rw [hb]
++  ring
++
++/-- An integral square bound gives both endpoints of the trace box. -/
++theorem trace_bounds (p a b : ℤ) (hb : b = a ^ 2 - p)
++    (ha : a ^ 2 ≤ 4 * p - 3) : -p ≤ b ∧ b ≤ 3 * p - 3 ∧ 3 ≤ 4 * p - a ^ 2 := by
++  have hsq := sq_nonneg a
++  omega
++
++/-- A strict integral square bound also implies the sharp box. -/
++theorem trace_bounds_of_lt (p a b : ℤ) (hb : b = a ^ 2 - p)
++    (ha : a ^ 2 < 4 * p) : -p ≤ b ∧ b ≤ 3 * p - 3 ∧ 3 ≤ 4 * p - a ^ 2 := by
++  have hmod : a ^ 2 % 4 = 0 ∨ a ^ 2 % 4 = 1 := by
++    have h0 : 0 ≤ a % 4 := Int.emod_nonneg _ (by norm_num)
++    have h4 : a % 4 < 4 := Int.emod_lt_of_pos _ (by norm_num)
++    have hcases : a % 4 = 0 ∨ a % 4 = 1 ∨ a % 4 = 2 ∨ a % 4 = 3 := by omega
++    rcases hcases with h | h | h | h <;> simp [pow_two, Int.mul_emod, h]
++  have hsq := sq_nonneg a
++  omega
++
++/-- The factored cubic is an identity in the polynomial ring. -/
++theorem euler_factor_split (p a : ℤ) :
++    (1 - Polynomial.C p * Polynomial.X) *
++      (1 - Polynomial.C (a ^ 2 - 2 * p) * Polynomial.X +
++        Polynomial.C (p ^ 2) * Polynomial.X ^ 2) =
++    1 - Polynomial.C (a ^ 2 - p) * Polynomial.X +
++      Polynomial.C (p * (a ^ 2 - p)) * Polynomial.X ^ 2 -
++      Polynomial.C (p ^ 3) * Polynomial.X ^ 3 := by
++  simp only [map_sub, map_mul, map_pow, map_ofNat]
++  ring
++
++end OAI.NumberTheory.BSD.AtlasEuler
+diff --git a/OAI/NumberTheory/BSD/LeadingTerm/HeightIndex.lean b/OAI/NumberTheory/BSD/LeadingTerm/HeightIndex.lean
+new file mode 100644
+index 00000000..246e9fa1
+--- /dev/null
++++ b/OAI/NumberTheory/BSD/LeadingTerm/HeightIndex.lean
+@@ -0,0 +1,34 @@
++module
++
++public import Mathlib.LinearAlgebra.Matrix.Determinant.Basic
++import Mathlib.Tactic.Ring
++
++/-! Exact identities for a binary height pairing and a change of lattice basis. -/
++
++@[expose] public section
++
++namespace OAI.NumberTheory.BSD.LeadingTerm
++
++open Matrix
++
++/-- The quadratic expression associated with a symmetric binary Gram matrix. -/
++def binaryHeight {R : Type*} [CommRing R] (G : Matrix (Fin 2) (Fin 2) R) (x y : R) : R :=
++  G 0 0 * x ^ 2 + 2 * G 0 1 * x * y + G 1 1 * y ^ 2
++
++/-- Polarization recovers four times the Gram determinant. -/
++theorem polarization_det {R : Type*} [CommRing R] (G : Matrix (Fin 2) (Fin 2) R)
++    (hsym : G 1 0 = G 0 1) :
++    4 * G.det = binaryHeight G 1 1 * binaryHeight G 1 (-1) -
++      (binaryHeight G 1 0 - binaryHeight G 0 1) ^ 2 := by
++  rw [Matrix.det_fin_two, hsym]
++  simp only [binaryHeight]
++  ring
++
++/-- A basis change scales the determinant by the square of its determinant. -/
++theorem determinant_basis_change {R : Type*} [CommRing R] {n : Type*} [Fintype n]
++    [DecidableEq n] (G M : Matrix n n R) :
++    (M.transpose * G * M).det = M.det ^ 2 * G.det := by
++  rw [Matrix.det_mul, Matrix.det_mul, Matrix.det_transpose]
++  ring
++
++end OAI.NumberTheory.BSD.LeadingTerm
+diff --git a/OAI/NumberTheory/BSD/LeadingTerm/SensorSeparation.lean b/OAI/NumberTheory/BSD/LeadingTerm/SensorSeparation.lean
+new file mode 100644
+index 00000000..62111387
+--- /dev/null
++++ b/OAI/NumberTheory/BSD/LeadingTerm/SensorSeparation.lean
+@@ -0,0 +1,40 @@
++module
++
++public import Mathlib.RingTheory.PowerSeries.Derivative
++public import Mathlib.RingTheory.PowerSeries.NoZeroDivisors
++public import Mathlib.RingTheory.Localization.FractionRing
++import Mathlib.Tactic.FieldSimp
++
++/-! Scaling a formal series preserves its logarithmic derivative in the fraction
++field, while scaling each coefficient. No analytic interpretation is assumed. -/
++
++@[expose] public section
++
++namespace OAI.NumberTheory.BSD.LeadingTerm
++
++open PowerSeries
++
++variable {K : Type*} [Field K]
++
++/-- Scalar multiplication scales every coefficient, including a leading coefficient. -/
++theorem coefficient_scale (c : K) (f : K⟦X⟧) (r : ℕ) :
++    coeff r (C c * f) = c * coeff r f := coeff_C_mul r f c
++
++/-- The logarithmic derivative in the fraction field is invariant under nonzero
++constant scaling. The fraction field allows series with zero constant coefficient. -/
++theorem logDerivative_scale (c : K) (hc : c ≠ 0) (f : K⟦X⟧) :
++    algebraMap K⟦X⟧ (FractionRing K⟦X⟧) (derivative (C c * f)) /
++        algebraMap K⟦X⟧ (FractionRing K⟦X⟧) (C c * f) =
++      algebraMap K⟦X⟧ (FractionRing K⟦X⟧) (derivative f) /
++        algebraMap K⟦X⟧ (FractionRing K⟦X⟧) f := by
++  have hC : (C c : K⟦X⟧) ≠ 0 := by
++    intro h
++    have := congrArg (coeff 0) h
++    apply hc
++    simpa using this
++  have hC' : algebraMap K⟦X⟧ (FractionRing K⟦X⟧) (C c) ≠ 0 :=
++    fun h => hC ((IsFractionRing.injective K⟦X⟧ (FractionRing K⟦X⟧)) (by simpa using h))
++  rw [derivative.leibniz, derivative_C, smul_zero, add_zero, smul_eq_mul, map_mul, map_mul]
++  exact mul_div_mul_left _ _ hC'
++
++end OAI.NumberTheory.BSD.LeadingTerm
+-- 
+2.56.0
+

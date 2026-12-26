@@ -32,7 +32,7 @@ from sgq4_common import (
     write_atomic_text_lf,
 )
 from sgq4_dataset import materialize_record
-from sgq4_lean_verifier import SharedOleanPrefixCache, verify_proof
+from sgq4_lean_verifier import SharedOleanPrefixCache, verify_proofs_batch
 
 STUDY_DIR = Path(__file__).resolve().parent
 DATA_DIR = STUDY_DIR / "data"
@@ -90,26 +90,23 @@ def run_local_reverify_v2(
             workers=1,
             lean_timeout_s=max(20.0, float(lean_timeout_s)),
         )
-        for idx, it in enumerate(items):
+        batch_pairs = [(test_by_id[str(it["record_id"])], str(it["proof"])) for it in items]
+        verdicts, dl_stopped = verify_proofs_batch(
+            batch_pairs,
+            axiom_mode="pure_init",
+            submission_mode="auto",
+            unwrap_markdown=True,
+            use_leanchecker_fresh=True,
+            allow_shaped_partial=False,
+            prefix_cache=prefix_cache,
+            verify_workers=1,
+            lean_threads=1,
+            lean_timeout_s=float(lean_timeout_s),
+            leanchecker_timeout_s=float(leanchecker_timeout_s),
+        )
+        for idx, (it, ver) in enumerate(zip(items, verdicts, strict=True)):
             rid = str(it["record_id"])
-            proof_txt = str(it["proof"])
             rec = test_by_id[rid]
-            ver = verify_proof(
-                context_prefix=rec["context_prefix"],
-                expected_statement_signature=rec["statement_signature"],
-                theorem_name=rec["theorem_name"],
-                qualified_name=rec.get("qualified_name"),
-                candidate_text=proof_txt,
-                axiom_mode="pure_init",
-                submission_mode="auto",
-                unwrap_markdown=True,
-                use_leanchecker_fresh=True,
-                allow_shaped_partial=False,
-                lean_timeout_s=float(lean_timeout_s),
-                leanchecker_timeout_s=float(leanchecker_timeout_s),
-                lean_threads=1,
-                prefix_cache=prefix_cache,
-            )
             ok = bool(ver.get("verified") is True and ver.get("leanchecker_fresh_ok") is True and ver.get("axiom_ok") is True)
             if ok:
                 passed += 1
@@ -132,12 +129,13 @@ def run_local_reverify_v2(
         "study_id": "EXP-SGQ4-V2",
         "adapter_weights_sha256": adapter_sha,
         "workers": 1,
+        "deadline_stopped": bool(dl_stopped),
         "solved_union_theorems": len(needed_ids),
         "unique_accepted_proofs_tested": len(items),
         "passed_leanchecker_fresh": passed,
         "failed_count": failed,
         "axiom_violations": axiom_violations,
-        "all_passed": (failed == 0 and axiom_violations == 0 and passed == len(items)),
+        "all_passed": (not dl_stopped and failed == 0 and axiom_violations == 0 and passed == len(items)),
         "failures": failures,
         "prefix_cache_stats": pfx_stats,
         "peak_self_rss_mib": _peak_self_rss_mib(),

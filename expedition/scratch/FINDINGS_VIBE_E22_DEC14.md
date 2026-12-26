@@ -1,0 +1,13 @@
+# FINDINGS — Blinded RO Audit `VIBE-E22` (`Moissanite-Labs/siliquant#174`)
+
+- **Verdict:** **`PASS_WITH_NITS`** (`0` blockers, `0` majors, `4` minors, `5` info)
+- **Target:** `Moissanite-Labs/siliquant#174` (`fc3d45207a9b49bea8f6712c33a8e3ccf56eb3f1`, `11` add-only files, `12/12` CI GREEN) + live HF [`ahrazzle/SiliGemma-4-26B-A4B-FWHT-PCWSC-DRQ-4bit`](https://huggingface.co/ahrazzle/SiliGemma-4-26B-A4B-FWHT-PCWSC-DRQ-4bit) (`24474243fd1eb2ddd12a63d9ebb200091600a528`, `private=false`, `gated=false`, `18` verified release files / `19` tree entries w/ `.gitattributes`, in collection `ahrazzle/best-in-class-standard-stack-6b060e6988afd65942cd7768`).
+- **Blinded Reviewer:** `vibe/mistral-large-4-0` (`vibe 3.2.1`, `--thinking low --enabled-tools read_file`, `0` bash, `VIBE_RC=0`, `111.9s`, `18` `read_file` calls, `15/15` snapshot files read, `0` leaks in `6,937 B` blinded prompt; snapshot deleted post-verdict).
+- **Offline Mechanical Reproduction:** `check.sh` **PASS** (`8/8` study `SHA256SUMS`, byte-identical `-I -B`/`-I -O -B`/`-I -B -W error`, `12/12` genuine mutants caught on exact intended invariants, `0` bare `assert`s, `WEIGHTS=0`); `17/17` live HF `SHA256SUMS` & byte sizes match `export_manifest.json` (`15,698,637,905 B + 1,509 B = 15,698,639,414 B`), `index.json` has `2,108` tensors, live HF `evaluation_receipt.json` is byte-identical (`bb7faf57...`), `11/11` `LPI-61` SiliGemma family HF repos live/public, `0` internal IDs/host-paths/secrets/AI-vendor/`WC_PRIV` leaks.
+- **Exact Numeric Parity:** `14.5902` / `15.0461 GiB` VRAM, `KLD=0.064847`, `PPL=58.8972`, `top1=90.82%`, `rtr_repl=0.03828`, `12/12` prompts & OCR, `8.23 tok/s` (`2.464x`), `10 Hz` NVML `151.800 W` / `12.347302 J/tok` / `1.03580 Wh` + verbatim PUE disclaimer, honest `+0.0048` `fp16` scale delta, `wt_nrem_applied=false` / `rem_applied=false`, and Apache-2.0 attribution all **MATCH**.
+- **Top Nits (non-blocking):**
+  1. `F1` (`minor`): Whole-suite `peak_vram_torch_gib=22.8402 GiB` and H200 NVML allocator peaks (`17.412`/`25.158 GiB`) exceed 16 GiB while `README.md:28` claims "single 16 GB consumer GPU" (scoped defensibly to `14.5902` resident / `15.0461` 64-tok decode peak; worth 1 clarifying sentence).
+  2. `F2` (`minor`): Workflow `verify-siligemma4-26b-publish.yml:23,25` uses tag-pinned `@v4`/`@v5` rather than commit-SHA-pinned actions.
+  3. `F3` (`minor`): `verify_siligemma4_26b_receipts.py:180` OCR floor (`>= 11`) is looser than the verified `12/12` headline.
+  4. `F4` (`minor`): Verifier uses range bounds (`kld <= 0.065`) and omits cross-checks on `cold_rec` NVML / `hub_publish_receipt.total_repo_bytes` (manually confirmed exact).
+- **Full Report:** `verification/reports/VIBE_E22_SILIQUANT_174_DEC14.md`

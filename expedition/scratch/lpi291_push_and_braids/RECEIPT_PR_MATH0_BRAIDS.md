@@ -1,0 +1,16 @@
+# Receipt: math0 PR #314 follow-up
+- PR: https://github.com/Foundation-0/math0/pull/314
+- Pushed commit: cb552937d910743cadfef218e9b02415925641ad (parent d2d9082)
+- Comment: https://github.com/Foundation-0/math0/pull/314#issuecomment-7953773214
+- Added (weighted-spectral-turan-rank3/universal_all_omega/): REPORT.md, verify_braid_a_exact.py, BraidAUniversalRank3.lean, braid_a_moments.tsv, braid_a_moments.svg, braid_a_spectra.tsv
+- Added (odd-girth-uniform-bound-and-cut-redundancy/): clebsch_2k2_cut_and_cone/{REPORT.md, verify_braid_b_exact.py, six_flag_squares.json}, SQRT_EPS_STABILITY_PROOF.md
+- Modified: weighted-spectral-turan-rank3/README.md, odd-girth-uniform-bound-and-cut-redundancy/README.md
+- Lean: BraidAUniversalRank3.lean rc=0, 14 theorems, 0 sorry, 0 axioms (14 "does not depend on any axioms")
+- R4 (-I -B, -I -O -B, -I -B -W error): rc=0, bit-identical stdout in all three modes
+  - verify_braid_a_exact.py stdout SHA-256: 28a406b1e09521cfd6faf6a147b8d026f67e2a187192f191c160dc1a2ddb0033
+  - verify_braid_b_exact.py stdout SHA-256: 91835c9494e5c598af83f3d639022733a83a97f4dc513f97ca24ae5b99ef85d8
+- Zero bare asserts in both .py files; zero __pycache__; zero em/en dashes
+- audit_hygiene.py: ok=True, 0 issues on all 12 added/modified files
+- site/ untouched (0 paths in diff)
+- Deviation: verify_braid_a_exact.py now reads the repo's ../verify_weighted_spectral_exact.py (digest updated) instead of an internal inputs/ file; tables still match byte for byte
+- Worktree wt_math0_pr314 removed and confirmed gone

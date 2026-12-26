@@ -1,0 +1,178 @@
+/- Reading edition
+Combines imported chart, integral basis, stage weight and cone classification results into
+the main four-term unit equation statements over number fields and function fields.
+-/
+
+import P.Consequences.T.TwoChartIntegralBasisConstruction
+import P.Consequences.T.TraceDualityByClearingDenominators
+import P.Consequences.R.RegularDifferentialsFromTraceDuality
+import P.Consequences.I.IntegralBasisGenusAndChartCorollaries
+import P.Arithmetic.P.PadicGrowthFunctionConstruction
+import P.Arithmetic.P.PadicGaussValuationsAndLogTwists
+import P.Arithmetic.P.PadicCubicParameterForJ
+import P.Arithmetic.P.PadicApproximateDerivationLifting
+import P.Arithmetic.P.PadicApproxLogDerivationExtension
+import P.Arithmetic.S.SmoothCubicDerivationAndPlaces
+import P.Arithmetic.B.BoundaryGermValuations
+import P.Arithmetic.P.PadicCurveDerivationNonexistence
+import P.Arithmetic.S.SinglePoleSpacesAndCubicModels
+import P.Arithmetic.C.CubicFunctionFieldTransfer
+import P.Arithmetic.P.PadicCubicValuationGrowth
+import P.Arithmetic.G.GluingChartGraphsIntoAnAtlas
+import P.Arithmetic.P.PadicRectangleRepresentation
+import P.Arithmetic.G.GaussApproximateDerivationComparison
+import P.Arithmetic.A.AdmissibleFramePolynomialNormalization
+import P.Arithmetic.R.RationalFunctionSquareBasisConstruction
+import P.Arithmetic.Q.QuadraticCorrectionFromSquareBasis
+import P.Arithmetic.Q.QuadraticCorrectionTripleFormBounds
+import P.Arithmetic.T.TripleFormValuationReduction
+import P.Arithmetic.D.DirectionalTripleFormComparison
+import P.Arithmetic.Q.QuadrilateralRadiusPermutationInvariance
+import P.Arithmetic.L.LexicographicValuationCaseAssembly
+import P.Arithmetic.A.AdmissibleAuxiliaryValuationBounds
+import P.Arithmetic.M.MatchedQuadrupleValuationBounds
+import P.Arithmetic.S.StrictPairingGapCaseAnalysis
+import P.Arithmetic.D.DyadicUnboundedKeysReduction
+import P.Arithmetic.R.RectangleRepresentationAndDirectionalBounds
+import P.Arithmetic.S.SquareStepValuationObstruction
+import P.Arithmetic.D.DyadicStrictPairingGapReduction
+import P.Arithmetic.P.PairingCaseAssembly
+import P.Arithmetic.B.BoundaryValuationOrderNonnegativity
+import P.Arithmetic.B.BoxIntegralityValuationBounds
+import P.Arithmetic.S.SeventhPowerOrderGapEstimates
+import P.Arithmetic.V.ValuationAgreementOnBoundedProducts
+import P.Arithmetic.R.RationalFunctionDegreeBoundReduction
+import P.Arithmetic.F.FourPolynomialDegreeBoundTransfer
+import P.Arithmetic.B.BoundedQuadraticDecompositions
+import P.Arithmetic.Q.QuadraticLiftErrorEstimates
+import P.Arithmetic.O.OddMultiplicityReciprocalBound
+import P.Arithmetic.L.LocalToSymmetricFlatIndexClassification
+import P.Arithmetic.S.SeventhPowerOrderAndBlockReduction
+import P.Arithmetic.B.BoundedProductsAndPairMaximumWitnesses
+import P.Arithmetic.P.PairAndFullIndexGapReductions
+import P.Arithmetic.N.NoPairingExclusionFromLocalBounds
+import P.Arithmetic.F.FourTermValuationAndPermutationBounds
+import P.Arithmetic.E.EmptyIndexAndBoundsAssembly
+import P.Arithmetic.A.ApproximateDerivationOcticBounds
+import P.Arithmetic.O.OcticPairingChoiceAndSwapInvariance
+import P.Arithmetic.O.OcticSingularRootValuationEstimates
+import P.Arithmetic.U.UniformTopDimensionFrameReduction
+import P.Arithmetic.O.OcticTopDominanceFrameReduction
+import P.Arithmetic.B.BoundaryValuationNonnegativity
+import P.Arithmetic.F.FinitePlaceBoxIntegrality
+import P.Arithmetic.B.BoundedProductsAndValuationAgreement
+import P.Arithmetic.O.OcticUniqueSingularRootValuationEstimates
+import P.Arithmetic.O.OcticFrameReductionToFlatTransfers
+import P.Arithmetic.N.NonFullFrameValuationReduction
+import P.Arithmetic.O.OcticCrossPairApproximation
+import P.Arithmetic.O.OcticDirectionalValuationDichotomy
+import P.Arithmetic.O.OcticPairSwapInvariance
+import P.Arithmetic.C.ContractedFlatDirectionReduction
+import P.Arithmetic.O.OcticComplexMaximumReduction
+import P.Arithmetic.O.OcticBlockValuationPropagation
+import P.Arithmetic.O.OcticFlatBlockDescent
+import P.Arithmetic.O.OcticWronskianCriterion
+import P.Arithmetic.R.RationalFunctionFieldDerivationAndPlace
+import P.Arithmetic.C.CurvePlacesAndUltrametricRoots
+import P.Arithmetic.G.GaussValuationsAndComplexConstruction
+import P.Arithmetic.C.CubicModelToTwoAdicComplex
+import P.Arithmetic.I.IntervalDimensionFromWideScales
+import P.Arithmetic.A.ArchimedeanFromScalesAssembly
+import P.Arithmetic.C.ConstantElementsAndUnitStep
+import P.Arithmetic.C.CrossPairDerivativeApproximation
+import P.Arithmetic.C.CoordinateBoundsFromCrossPairEstimate
+import P.Arithmetic.R.ReductionChainImplication
+import P.Arithmetic.S.StrictCoordinateApproximationImprovement
+import P.Arithmetic.P.PermutationEdgeExpansionProof
+import P.Arithmetic.O.OcticCoordinateInversionReduction
+import P.Arithmetic.F.FunctionFieldOcticClassification
+import P.Arithmetic.E.EighthRootExtensionsAndGenusBounds
+import P.Arithmetic.D.DyadicLiftAtlasValuationLemmas
+import P.Arithmetic.C.CubicFunctionFieldTransferPart2
+import P.Arithmetic.Q.QuadrilateralEstimatesToUniformParameters
+import P.Arithmetic.Q.QuadrilateralTruncatedValuationStability
+import P.Arithmetic.Q.QuadrilateralMaximizerPersistence
+import P.Arithmetic.Q.QuadrilateralDirectionalMaximum
+import P.Arithmetic.Q.QuadrilateralLocalOrderReduction
+import P.Arithmetic.E.EdgeStabilityCorrectionContradiction
+import P.Arithmetic.Q.QuadrilateralPlaceInvariance
+import P.Arithmetic.U.UniformRadiusScaleAndQuadrilateralBound
+import P.Arithmetic.Q.QuadrilateralOrderEightDichotomy
+import P.Arithmetic.Q.QuadrilateralCurveReduction
+
+namespace ArithmeticCore.FourPointHypotheses
+
+section Curves2
+open Polynomial ArithmeticResults ArithmeticCore.PadicCubicGrowth
+
+theorem quadratic_cover_case (h : Curves2.HyperellipticGenusFormula) : QuadraticModelGenusFormula := by
+  intro k K _ _ _ _ f t y hf hd ⟨h1, h2, h3, h4⟩
+  have hn : (X ^ 2 - C f : k[X][X]).natDegree = 2 := natDegree_X_pow_sub_C
+  exact (h k K f t y hf hd ⟨h1, h2, by simp [h3], by omega, by rw [hn, h4]⟩).2
+
+theorem low_genus_model_exists : LowGenusModelExistence :=
+  have h := Curves2.integral_basis_corollaries_reduction Curves2.exists_two_chart_integral_basis Curves2.trace_dual_denominator_bounds (Curves2.differential_basis_of_trace_duality Curves2.trace_dual_denominator_bounds)
+  bounded_family_reduction h.2 (quadratic_cover_case h.1)
+
+theorem toChartAtlas : AdaptedTransformationExistence := chart_construction_of_path_approximation rectangle_representation basic_bound_from_admissible_frame centered_path_approximation_exists
+
+theorem small_alpha_local_case : UnitDiscriminantAtlasWithChartData := curve_derivation_main toChartAtlas exists_boundary_germ_valuation gauss_approximation_comparison derivation_flow_from_smooth_cubic
+
+theorem large_alpha_local_case : LargeParameterAtlasWithChartData := cubic_growth_of_auxiliary_hypotheses toChartAtlas exists_boundary_germ_valuation gauss_approximation_comparison derivation_flow_from_smooth_cubic
+end Curves2
+
+section DiophantineExamples
+open ArithmeticCore.DiophantineExamples
+
+theorem four_term_local_estimates : Loc :=
+  have a : LocalSymbolBounds := ⟨quadratic_correction_of_square_basis, quadratic_symbol_bounds, triple_form_valuation_reduction quadratic_symbol_bounds, directional_triple_form_bound⟩
+  have s := radius_properties_of_local_estimates a
+  ⟨a, s, translation_selection a s, admissible_estimates_reduction a s, error_comparison_of_three_hypotheses a s (admissible_estimates_reduction a s), strict_pairing_gap_reduction_holds a s⟩
+
+theorem four_point_hypotheses_hold : LocalAndDirectionalHypotheses :=
+  ⟨four_term_local_estimates, local_to_unbounded_keys_sub four_term_local_estimates, rectangle_bounds_of_local_estimates four_term_local_estimates, square_step_obstruction four_term_local_estimates, local_to_strict_pairing_gap_case four_term_local_estimates,
+    sub_from_pairing_cases_holds four_term_local_estimates.2.1 (local_to_unbounded_keys_sub four_term_local_estimates) (rectangle_bounds_of_local_estimates four_term_local_estimates) (square_step_obstruction four_term_local_estimates) (local_to_strict_pairing_gap_case four_term_local_estimates),
+    boundary_valuation_nonneg, box_integrality, nonneg_order_and_seven_dvd_of_eq, equivalent_valuations_agree⟩
+
+theorem empty_index_and_auxiliary_bounds : EmptyIndexAndAuxiliaryBounds :=
+  empty_index_and_bounds_reduction (block_propagation_reduction four_point_hypotheses_hold) (plane_curve_bound_of_image_bound four_point_hypotheses_hold (local_to_flat_index_classification four_term_local_estimates)) (full_index_gap_exclusion_reduction four_point_hypotheses_hold)
+    (pair_index_gap_exclusion_reduction four_point_hypotheses_hold) (some_no_pairing_exclusion_reduction four_point_hypotheses_hold odd_multiplicity_reciprocal_bound) (four_term_reduction_of_local_bounds four_point_hypotheses_hold odd_multiplicity_reciprocal_bound)
+
+theorem four_polynomial_degree_bound_char_zero : CharZeroFourPolynomialDegreeBound :=
+  padic_to_char_zero_degree_reduction (padic_degree_bound_of_auxiliary_bounds (ValuationComplexes.combined_consequences_of_approx_logs ValuationComplexes.exists_padic_approximate_logarithm) ratfunc_square_basis_existence four_point_hypotheses_hold)
+end DiophantineExamples
+
+section OcticBounds
+open ArithmeticCore.OcticBounds
+
+theorem combined_stage_bounds : UniformGraphDichotomy ∧ FlatMinorScaleBound :=
+  have r := dyadic_octic_approximation_bounds
+  have c := translation_gives_choice r
+  have t := translation_selection r c
+  have e := top_level_reduction t (frame_reduction_uniform_top_dimension r c t) (TopDominanceFrameReduction r c t) boundary_valuation_nonneg box_integrality equivalent_valuations_agree
+  ⟨block_propagation_reduction c t boundary_valuation_nonneg box_integrality equivalent_valuations_agree e (main_frame_reduction r c t) (frame_reduction_full_to_flat r c t)
+      (frame_reduction_non_full_dichotomy r c t) (cross_pair_approximation_bound r c t),
+    flat_block_iteration_reduction c boundary_valuation_nonneg box_integrality equivalent_valuations_agree e (flat_approximation_frame_reduction r c t) has_pair_gadget (contracted_flat_frame_reduction r c t)⟩
+end OcticBounds
+
+open ArithmeticCore.PadicCubicGrowth ArithmeticCore.GaussNorm in
+theorem low_genus_fermat_classification : LowGenusFermatClassification :=
+  have c := OcticBounds.translation_gives_choice OcticBounds.dyadic_octic_approximation_bounds
+  cone_classification low_genus_model_exists
+    (two_adic_structures_of_cubic_atlases ValuationComplexes.exists_padic_approximate_logarithm (imported_model_of_transfer_hypothesis exists_cubic_parameter_for_j) derivation_flow_from_smooth_cubic small_alpha_local_case large_alpha_local_case
+      (complex_existence_reduction fourPointObstruction_holds RadiusTransitions DiophantineExamples.exists_bounded_quadratic_decomposition))
+    OcticBounds.wronskian_criterion2 OcticBounds.rational_field_derivation_exists
+    (paired_quadratics_of_local_inputs OcticBounds.dyadic_octic_approximation_bounds c (OcticBounds.translation_selection OcticBounds.dyadic_octic_approximation_bounds c) OcticBounds.wronskian_criterion2 combined_stage_bounds.1
+      combined_stage_bounds.2 fourPointObstruction_holds intervalDimensionModel_of_wideScale archimedeanFromScales_holds unitStep_holds cross_pair_approximation_bound coordinate_bounds_of_cross_pair reductionChain_holds
+      exists_strictly_smaller_approx_radius controlled_approx_upgrade_of_lt_half permutationEdgeExpansion_holds octic_representation_reduction)
+
+open ArithmeticCore.PadicCubicGrowth ArithmeticCore.QuadrilateralBound in
+theorem function_field_main_theorem : LowGenusQuadrilateralConclusion :=
+  quadrilateral_reduction_of_curve_inputs low_genus_model_exists four_polynomial_degree_bound_char_zero
+    (transfer_of_model_and_atlas ValuationComplexes.exists_padic_approximate_logarithm (imported_model_of_transfer_hypothesis exists_cubic_parameter_for_j) derivation_flow_from_smooth_cubic small_alpha_local_case large_alpha_local_case
+      (atlas_construction_implies_common RadiusTransitions DiophantineExamples.exists_bounded_quadratic_decomposition DiophantineExamples.quadratic_lift_estimates))
+    (quadrilateral_bound_of_two_inputs DiophantineExamples.quadrilateral_bound_of_index_bounds order_dichotomy_of_local_estimates four_point_hypotheses_hold empty_index_and_auxiliary_bounds (estimates_imply_uniform_parameters four_point_hypotheses_hold empty_index_and_auxiliary_bounds) quadrilateral_local_order_reduction
+      (stability_implies_edge_contradiction truncated_valuation_stability maximizer_persists_without_symmetry exists_direction_attaining_base_max quadrilateral_local_order_reduction))
+    DiophantineExamples.ExplicitInequalities2.hyperelliptic_function_field_exists low_genus_fermat_classification
+
+end ArithmeticCore.FourPointHypotheses

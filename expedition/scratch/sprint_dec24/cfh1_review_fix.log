@@ -1,0 +1,556 @@
+│ scratch/sprint_dec24/cfh_pr1_fix/counterfactual_harness/gates.py
+│ @@ -38,20 +38,57 @@
+│
+│
+│  def decoy_collapse_gate(
+│ -    real_score: ExactNumber, decoy_score: ExactNumber, max_decoy_ratio: ExactNumber
+│ +    real_score: ExactNumber,
+│ +    decoy_score: ExactNumber,
+│ +    max_decoy_ratio: ExactNumber,
+│ +    chance: ExactNumber = 0,
+│  ) -> GateResult:
+│ -    """Pass only if the score on shuffled or decoy input falls to ``ratio * real`` or less.
+│ -
+│ -    The size of the decoy score counts, so a strong negative correlation is no collapse.
+│ +    """Pass only if the decoy score falls to chance plus ``ratio`` of the real excess.
+│ +
+│ +    The distance from ``chance`` counts, so a strong negative correlation is no collapse.
+│ +    With the default ``chance=0`` the bound is ``abs(decoy_score) <= ratio * real_score``.
+│ +    On a balanced table with ``n`` classes a uniform random guess scores ``1/n`` by
+│ +    construction. Pass that analytic value as ``chance`` so a solver that cannot beat
+│ +    random guessing is not falsely failed.
+│      """
+│      real, decoy = to_fraction(real_score, "real_score"), to_fraction(decoy_score, "decoy_score")
+│      ratio = to_fraction(max_decoy_ratio, "max_decoy_ratio")
+│ +    baseline = to_fraction(chance, "chance")
+│      require(0 <= ratio < 1, "VACUOUS_THRESHOLD", "max_decoy_ratio must be in [0, 1)")
+│ -    if real <= 0:
+│ -        return GateResult("decoy_collapse", False, abs(decoy), "real_score > 0", "no real signal to collapse")
+│ -    passed = abs(decoy) <= ratio * real
+│ -    detail = "decoy collapsed" if passed else "decoy score survived"
+│ -    return GateResult("decoy_collapse", passed, abs(decoy) / real, f"<= {fraction_text(ratio)}", detail)
+│ +    require(0 <= baseline < 1, "INVALID_CHANCE", "chance must be in [0, 1)")
+│ +    excess = real - baseline
+│ +    if excess <= 0:
+│ +        return GateResult(
+│ +            "decoy_collapse", False, abs(decoy - baseline), "real_score > chance", "no real signal to collapse"
+│ +        )
+│ +    passed = abs(decoy - baseline) <= ratio * excess
+│ +    if baseline == 0:
+│ +        detail = "decoy collapsed" if passed else "decoy score survived"
+│ +        return GateResult("decoy_collapse", passed, abs(decoy) / real, f"<= {fraction_text(ratio)}", detail)
+│ +    bound = f"<= {fraction_text(baseline)} + {fraction_text(ratio)} * ({fraction_text(real)} - {fraction_text(baseline)})"
+│ +    detail = "decoy collapsed to chance" if passed else "decoy score above chance"
+│ +    return GateResult("decoy_collapse", passed, abs(decoy - baseline) / excess, bound, detail)
+│ +
+│ +
+│ +def chance_collapse_gate(
+│ +    accuracy: ExactNumber, chance: ExactNumber, margin: ExactNumber
+│ +) -> GateResult:
+│ +    """Pass only if ``accuracy`` lies within ``margin`` of the analytic ``chance`` level.
+│ +
+│ +    This is the explicit margin form of the decoy collapse test for balanced tables,
+│ +    where a uniform random guess has a nonzero expected score such as 1/8 on 8 classes.
+│ +    """
+│ +    acc = to_fraction(accuracy, "accuracy")
+│ +    baseline = to_fraction(chance, "chance")
+│ +    limit = to_fraction(margin, "margin")
+│ +    require(0 <= baseline < 1, "INVALID_CHANCE", "chance must be in [0, 1)")
+│ +    require(0 <= limit < 1 - baseline, "VACUOUS_THRESHOLD", "margin must leave room for a real signal")
+│ +    passed = abs(acc - baseline) <= limit
+│ +    detail = "decoy collapsed to chance" if passed else "decoy score above chance"
+│ +    return GateResult(
+│ +        "decoy_collapse", passed, abs(acc - baseline),
+│ +        f"<= {fraction_text(limit)} from {fraction_text(baseline)}", detail,
+│ +    )
+│
+│
+│  def equivariance_gate(
+│ scratch/sprint_dec24/cfh_pr1_fix/counterfactual_harness/gates.py
+│ @@ -262,7 +262,10 @@
+│      require(top["schema"] == VERDICT_SCHEMA, "INVALID_VERDICT", f"schema must be {VERDICT_SCHEMA}")
+│      spec = _fields(top["gates"], "gates", {"decoy_collapse", "equivariance", "positive_control", "frame_parity"})
+│
+│ -    decoy = _fields(spec["decoy_collapse"], "decoy_collapse", {"real_score", "decoy_score", "max_decoy_ratio"})
+│ +    decoy = _fields(
+│ +        spec["decoy_collapse"], "decoy_collapse",
+│ +        {"real_score", "decoy_score", "max_decoy_ratio"}, frozenset({"chance"}),
+│ +    )
+│      equivariance = _fields(
+│          spec["equivariance"], "equivariance", {"base_score", "perturbed_scores", "max_drop"}, frozenset({"required"})
+│      )
+│ scratch/sprint_dec24/cfh_pr1_fix/counterfactual_harness/__init__.py
+│ @@ -2,8 +2,8 @@
+│  from .atif import CTX_CLIFF_RISK, StepRecord, TelemetryRecorder, load_steps, rollup
+│  from .core import HarnessError, canonical_json, parse_strict_json, to_fraction
+│  from .gates import (
+│ -    GateResult, Slice, SliceScore, decoy_collapse_gate, equivariance_gate, frame_parity_gate, grade_verdict,
+│ -    positive_control_gate, smoothed_slice_geomean,
+│ +    GateResult, Slice, SliceScore, chance_collapse_gate, decoy_collapse_gate, equivariance_gate, frame_parity_gate,
+│ +    grade_verdict, positive_control_gate, smoothed_slice_geomean,
+│  )
+│  from .prereq_dag import DagScore, Milestone, score_prerequisite_dag
+│  from .sandbox import (
+│ scratch/sprint_dec24/cfh_pr1_fix/counterfactual_harness/__init__.py
+│ @@ -15,7 +15,8 @@
+│
+│  __all__ = [
+│      "CTX_CLIFF_RISK", "CommandReceipt", "DagScore", "GateResult", "HarnessError", "Milestone", "Slice", "SliceScore",
+│ -    "StagedItem", "StagedWorkspace", "StepRecord", "TelemetryRecorder", "canonical_json", "decoy_collapse_gate",
+│ +    "StagedItem", "StagedWorkspace", "StepRecord", "TelemetryRecorder", "canonical_json", "chance_collapse_gate",
+│ +    "decoy_collapse_gate",
+│      "equivariance_gate", "frame_parity_gate", "grade_verdict", "load_steps", "parse_strict_json",
+│      "positive_control_gate", "probe_network_isolation", "purge_agent_scratch", "rollup", "run_in_workspace",
+│      "run_isolated_command", "safe_read_json", "score_prerequisite_dag", "smoothed_slice_geomean",
+│ scratch/sprint_dec24/cfh_pr1_fix/check_receipt.py
+│ @@ -0,0 +1,166 @@
+│ +"""Fail-closed checks for verify.py receipts.
+│ +
+│ +Byte comparison alone lets three identical failure receipts pass. Every receipt
+│ +must report full success against the current sources before receipts are compared.
+│ +"""
+│ +from __future__ import annotations
+│ +
+│ +import json
+│ +from pathlib import Path
+│ +import sys
+│ +
+│ +ROOT = Path(__file__).resolve().parent
+│ +sys.path.insert(0, str(ROOT))
+│ +
+│ +from counterfactual_harness.core import canonical_json  # noqa: E402
+│ +from verify import source_digest  # noqa: E402
+│ +
+│ +RECEIPT_SCHEMA = "counterfactual_harness.verify.v1"
+│ +RECEIPT_KEYS = frozenset({
+│ +    "schema", "source_sha256", "tests_run", "tests_failed", "tests_skipped",
+│ +    "faults_planted", "faults_rejected", "all_passed",
+│ +})
+│ +
+│ +
+│ +def _non_negative_int(value: object) -> bool:
+│ +    return type(value) is int and value >= 0
+│ +
+│ +
+│ +def validate(raw: bytes, expected_digest: str | None = None) -> dict:
+│ +    """Return the receipt only when it reports full success against current sources."""
+│ +    try:
+│ +        receipt = json.loads(raw.decode("utf-8"))
+│ +    except (UnicodeDecodeError, ValueError) as exc:
+│ +        raise ValueError("receipt is not valid UTF-8 JSON") from exc
+│ +    if not isinstance(receipt, dict):
+│ +        raise ValueError("receipt is not an object")
+│ +    if set(receipt) != RECEIPT_KEYS:
+│ +        raise ValueError("receipt keys do not match the expected schema")
+│ +    if receipt["schema"] != RECEIPT_SCHEMA:
+│ +        raise ValueError("receipt schema mismatch")
+│ +    if receipt["all_passed"] is not True:
+│ +        raise ValueError("all_passed is not boolean true")
+│ +    if not _non_negative_int(receipt["tests_run"]) or receipt["tests_run"] <= 0:
+│ +        raise ValueError("tests_run must be a positive integer")
+│ +    if receipt["tests_failed"] != 0 or receipt["tests_skipped"] != 0:
+│ +        raise ValueError("receipt reports failed or skipped tests")
+│ +    if not _non_negative_int(receipt["faults_planted"]) or receipt["faults_planted"] <= 0:
+│ +        raise ValueError("faults_planted must be a positive integer")
+│ +    if receipt["faults_rejected"] != receipt["faults_planted"]:
+│ +        raise ValueError("not every planted fault was rejected")
+│ +    digest = receipt["source_sha256"]
+│ +    if not isinstance(digest, str) or (expected_digest is not None and digest != expected_digest):
+│ +        raise ValueError("receipt source digest does not match the checkout")
+│ +    return receipt
+│ +
+│ +
+│ +def load_checked(path: str | Path, expected_digest: str | None = None) -> bytes:
+│ +    """Read a receipt and reject it unless it reports full success."""
+│ +    raw = Path(path).read_bytes()
+│ +    validate(raw, expected_digest)
+│ +    return raw
+│ +
+│ +
+│ +def all_identical(raws: list[bytes]) -> bool:
+│ +    return bool(raws) and all(raw == raws[0] for raw in raws[1:])
+│ +
+│ +
+│ +def _success_fixture() -> bytes:
+│ +    receipt = {
+│ +        "schema": RECEIPT_SCHEMA,
+│ +        "source_sha256": source_digest(),
+│ +        "tests_run": 62,
+│ +        "tests_failed": 0,
+│ +        "tests_skipped": 0,
+│ +        "faults_planted": 13,
+│ +        "faults_rejected": 13,
+│ +        "all_passed": True,
+│ +    }
+│ … omitted 88 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/sprint_dec24/cfh_pr1_fix/check_receipt.py
+│ @@ -8,6 +8,7 @@
+│  import json
+│  from pathlib import Path
+│  import sys
+│ +import tempfile
+│
+│  ROOT = Path(__file__).resolve().parent
+│  sys.path.insert(0, str(ROOT))
+│ @@ -80,7 +81,7 @@
+│
+│
+│  def negative_fixture() -> bool:
+│ -    """Confirm that failing or corrupted receipts are rejected, and a clean one accepted."""
+│ +    """Confirm that failing or corrupted receipts exit nonzero and a clean one passes."""
+│      clean = _success_fixture()
+│      digest = source_digest()
+│      variants: list[tuple[str, bytes]] = []
+│ @@ -99,43 +100,35 @@
+│      variants.append(("corrupted_json", clean[:-3]))
+│      variants.append(("wrong_schema", b'{"schema": "other"}'))
+│
+│ -    accepted_clean = True
+│ -    try:
+│ -        validate(clean, digest)
+│ -        if not all_identical([clean, clean, clean]):
+│ -            accepted_clean = False
+│ -    except ValueError:
+│ -        accepted_clean = False
+│ +    ok = True
+│ +    with tempfile.TemporaryDirectory(prefix="cfh_receipt_fixture_") as directory:
+│ +        root = Path(directory)
+│ +        good = root / "clean.json"
+│ +        good.write_bytes(clean)
+│ +        try:
+│ +            load_checked(good, digest)
+│ +            if main(["same", str(good), str(good), str(good)]) != 0:
+│ +                print("negative fixture rejected a clean success receipt", file=sys.stderr)
+│ +                ok = False
+│ +        except (OSError, ValueError):
+│ +            print("negative fixture rejected a clean success receipt", file=sys.stderr)
+│ +            ok = False
+│
+│ -    rejected_all = True
+│ -    for name, raw in variants:
+│ -        try:
+│ -            validate(raw, digest)
+│ -        except ValueError:
+│ -            continue
+│ -        print(f"negative fixture accepted a bad receipt: {name}", file=sys.stderr)
+│ -        rejected_all = False
+│ +        for name, raw in variants:
+│ +            bad = root / "bad.json"
+│ +            bad.write_bytes(raw)
+│ +            check_exit = main(["check", str(bad)])
+│ +            same_exit = main(["same", str(bad), str(bad), str(bad)])
+│ +            if check_exit == 0 or same_exit == 0:
+│ +                print(f"negative fixture accepted a bad receipt: {name}", file=sys.stderr)
+│ +                ok = False
+│
+│ -    # Three identical failure receipts must never pass a byte comparison.
+│ -    failure = json.loads(clean.decode("utf-8"))
+│ -    failure["all_passed"] = False
+│ -    failure_raw = canonical_json(failure).encode("utf-8")
+│ -    try:
+│ -        if all_identical([failure_raw, failure_raw, failure_raw]):
+│ -            rejected_all = False
+│ -            print("negative fixture accepted three identical failure receipts", file=sys.stderr)
+│ -    except ValueError:
+│ -        pass
+│ -
+│ -    differing = [clean, clean[:-1]]
+│ -    try:
+│ -        if all_identical(differing):
+│ -            rejected_all = False
+│ +        other = root / "other.json"
+│ +        other.write_bytes(clean[:-1])
+│ +        if main(["same", str(good), str(other)]) == 0:
+│              print("negative fixture accepted differing receipts", file=sys.stderr)
+│ -    except ValueError:
+│ … omitted 8 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/sprint_dec24/cfh_pr1_fix/verify.py
+│ @@ -17,7 +17,7 @@
+│
+│  def source_digest() -> str:
+│      digest = hashlib.sha256()
+│ -    files = [ROOT / "verify.py"]
+│ +    files = [ROOT / "verify.py", ROOT / "check_receipt.py"]
+│      for folder, pattern in (("counterfactual_harness", "*.py"), ("tests", "*.py"), ("examples", "*.json")):
+│          files.extend((ROOT / folder).glob(pattern))
+│      for path in sorted(files):
+│ scratch/sprint_dec24/cfh_pr1_fix/tests/test_gates.py
+│ @@ -3,8 +3,9 @@
+│
+│  from counterfactual_harness.core import HarnessError
+│  from counterfactual_harness.gates import (
+│ -    MAX_SLICES, STANDARD_PERTURBATIONS, VERDICT_SCHEMA, Slice, decoy_collapse_gate, equivariance_gate,
+│ -    frame_parity_gate, grade_verdict, integer_root, positive_control_gate, smoothed_slice_geomean,
+│ +    MAX_SLICES, STANDARD_PERTURBATIONS, VERDICT_SCHEMA, Slice, chance_collapse_gate, decoy_collapse_gate,
+│ +    equivariance_gate, frame_parity_gate, grade_verdict, integer_root, positive_control_gate,
+│ +    smoothed_slice_geomean,
+│  )
+│
+│
+│ scratch/sprint_dec24/cfh_pr1_fix/tests/test_gates.py
+│ @@ -36,6 +36,20 @@
+│          self.assertFalse(decoy_collapse_gate("0.9", "-0.9", "0.1").passed)
+│          self.assertFalse(decoy_collapse_gate(0, 0, "0.1").passed)
+│          self.refuses("VACUOUS_THRESHOLD", decoy_collapse_gate, 1, 0, 1)
+│ +
+│ +    def test_balanced_table_chance(self) -> None:
+│ +        """An exact 8x8 XOR lookup scores near 1/8 on a shuffled table by construction."""
+│ +        chance, margin = Fraction(1, 8), Fraction(1, 20)
+│ +        decoy = Fraction(1301, 10000)  # 13.01% on 8x8 XOR.
+│ +        self.assertFalse(chance_collapse_gate(decoy, 0, margin).passed)
+│ +        self.assertTrue(chance_collapse_gate(decoy, chance, margin).passed)
+│ +        self.assertFalse(chance_collapse_gate(chance + margin + Fraction(1, 1000), chance, margin).passed)
+│ +        self.assertFalse(decoy_collapse_gate(1, decoy, margin, chance=0).passed)
+│ +        self.assertTrue(decoy_collapse_gate(1, decoy, margin, chance=chance).passed)
+│ +        self.assertFalse(decoy_collapse_gate(1, Fraction(1, 5), margin, chance=chance).passed)
+│ +        self.refuses("INVALID_CHANCE", decoy_collapse_gate, 1, decoy, margin, 1)
+│ +        self.refuses("INVALID_CHANCE", chance_collapse_gate, decoy, 1, margin)
+│ +        self.refuses("VACUOUS_THRESHOLD", chance_collapse_gate, decoy, chance, 1 - chance)
+│
+│      def test_equivariance(self) -> None:
+│          self.assertTrue(equivariance_gate("0.9", {"rotation": "0.8"}, "0.1").passed)
+│ scratch/sprint_dec24/cfh_pr1_fix/tests/test_gates.py
+│ @@ -147,6 +147,15 @@
+│          report = grade_verdict(verdict())
+│          self.assertTrue(report["all_gates_passed"])
+│          self.assertEqual(report["final_score"], "0.800000000000")
+│ +
+│ +    def test_verdict_decoy_chance(self) -> None:
+│ +        payload = verdict()
+│ +        payload["gates"]["decoy_collapse"] = {
+│ +            "real_score": 1, "decoy_score": "0.1301", "max_decoy_ratio": "0.05", "chance": "1/8",
+│ +        }
+│ +        self.assertTrue(grade_verdict(payload)["all_gates_passed"])
+│ +        payload["gates"]["decoy_collapse"]["chance"] = 0
+│ +        self.assertFalse(grade_verdict(payload)["all_gates_passed"])
+│
+│      def test_each_gate_alone_zeroes_the_score(self) -> None:
+│          edits = {
+│ scratch/sprint_dec24/cfh_pr1_fix/tests/test_fail_closed.py
+│ @@ -0,0 +1,56 @@
+│ +"""Negative fixtures for the verification pipeline itself."""
+│ +from contextlib import redirect_stdout
+│ +import io
+│ +from pathlib import Path
+│ +import subprocess
+│ +import sys
+│ +import tempfile
+│ +import unittest
+│ +
+│ +import check_receipt
+│ +from counterfactual_harness.cli import main as cli_main
+│ +from counterfactual_harness.core import canonical_json
+│ +from verify import ROOT, source_digest
+│ +
+│ +
+│ +class FailClosed(unittest.TestCase):
+│ +    def test_failing_gate_exits_nonzero(self) -> None:
+│ +        with redirect_stdout(io.StringIO()):
+│ +            self.assertEqual(cli_main(["grade", str(ROOT / "examples" / "verdict_pass.json")]), 0)
+│ +            self.assertEqual(cli_main(["grade", str(ROOT / "examples" / "verdict_mirror_fail.json")]), 1)
+│ +
+│ +    def test_negative_fixture_rejects_all_bad_receipts(self) -> None:
+│ +        result = subprocess.run(
+│ +            [sys.executable, "-I", "-B", str(ROOT / "check_receipt.py"), "negative-fixture"],
+│ +            capture_output=True, text=True, check=False,
+│ +        )
+│ +        self.assertEqual(result.returncode, 0, result.stderr)
+│ +
+│ +    def test_three_identical_failure_receipts_are_rejected(self) -> None:
+│ +        receipt = {
+│ +            "schema": check_receipt.RECEIPT_SCHEMA,
+│ +            "source_sha256": source_digest(),
+│ +            "tests_run": 64,
+│ +            "tests_failed": 1,
+│ +            "tests_skipped": 0,
+│ +            "faults_planted": 13,
+│ +            "faults_rejected": 13,
+│ +            "all_passed": False,
+│ +        }
+│ +        raw = canonical_json(receipt).encode("utf-8")
+│ +        with tempfile.TemporaryDirectory(prefix="cfh_negative_") as directory:
+│ +            paths = []
+│ +            for index in range(3):
+│ +                path = Path(directory, f"failure_{index}.json")
+│ +                path.write_bytes(raw)
+│ +                paths.append(str(path))
+│ +            result = subprocess.run(
+│ +                [sys.executable, "-I", "-B", str(ROOT / "check_receipt.py"), "same", *paths],
+│ +                capture_output=True, text=True, check=False,
+│ +            )
+│ +            self.assertEqual(result.returncode, 1)
+│ +            self.assertIn("all_passed", result.stderr)
+│ +
+│ +
+│ +if __name__ == "__main__":
+│ +    unittest.main()
+│ scratch/sprint_dec24/cfh_pr1_fix/.github/workflows/ci.yml
+│ @@ -17,6 +17,9 @@
+│      name: verify (python ${{ matrix.python }})
+│      runs-on: ubuntu-24.04
+│      timeout-minutes: 10
+│ +    defaults:
+│ +      run:
+│ +        shell: bash
+│      strategy:
+│        fail-fast: false
+│        matrix:
+│ @@ -32,21 +35,47 @@
+│          with:
+│            python-version: ${{ matrix.python }}
+│        - name: Allow unprivileged user namespaces
+│ -        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+│ +        run: |
+│ +          set -euo pipefail
+│ +          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+│        - name: Tests and planted faults, normal mode
+│ -        run: python3 -I -B verify.py | tee "$RUNNER_TEMP/normal.json"
+│ +        run: |
+│ +          set -euo pipefail
+│ +          python3 -I -B verify.py > "$RUNNER_TEMP/normal.json"
+│ +          python3 -I -B check_receipt.py check "$RUNNER_TEMP/normal.json"
+│        - name: Tests and planted faults, optimised mode
+│ -        run: python3 -I -O -B verify.py | tee "$RUNNER_TEMP/optimised.json"
+│ +        run: |
+│ +          set -euo pipefail
+│ +          python3 -I -O -B verify.py > "$RUNNER_TEMP/optimised.json"
+│ +          python3 -I -B check_receipt.py check "$RUNNER_TEMP/optimised.json"
+│        - name: Tests and planted faults, warnings as errors
+│ -        run: python3 -I -B -W error verify.py | tee "$RUNNER_TEMP/strict.json"
+│ +        run: |
+│ +          set -euo pipefail
+│ +          python3 -I -B -W error verify.py > "$RUNNER_TEMP/strict.json"
+│ +          python3 -I -B check_receipt.py check "$RUNNER_TEMP/strict.json"
+│ +      - name: Negative fixture fails closed
+│ +        run: |
+│ +          set -euo pipefail
+│ +          python3 -I -B check_receipt.py negative-fixture
+│ +          if python3 -I -B -c 'import sys; sys.exit(1)' | tee "$RUNNER_TEMP/negative.json"; then
+│ +            echo 'failing verifier unexpectedly produced a zero exit' >&2
+│ +            exit 1
+│ +          fi
+│ +          if python3 -I -B check_receipt.py check "$RUNNER_TEMP/negative.json"; then
+│ +            echo 'empty receipt unexpectedly passed validation' >&2
+│ +            exit 1
+│ +          fi
+│        - name: All three receipts are byte-identical
+│          working-directory: ${{ runner.temp }}
+│          run: |
+│ +          set -euo pipefail
+│            sha256sum normal.json optimised.json strict.json
+│ +          python3 -I -B "$GITHUB_WORKSPACE/check_receipt.py" same normal.json optimised.json strict.json
+│            cmp normal.json optimised.json
+│            cmp normal.json strict.json
+│        - name: Installed package passes its own self-test
+│          run: |
+│ +          set -euo pipefail
+│            python3 -m pip install --no-deps .
+│            cd "$RUNNER_TEMP"
+│            python3 -I -m counterfactual_harness self-test
+│ scratch/sprint_dec24/cfh_pr1_fix/README.md
+│ @@ -3,6 +3,12 @@
+│  This is a small Python library and command line tool for grading work you do not trust, such as a benchmark submission written by an automated agent. It runs the submission in a locked-down folder, checks that the score survives a set of tests a cheat would fail, and gives a score of zero if any test fails. It needs Python 3.10 or newer on Linux and has no other dependencies.
+│
+│  A high score can come from a leaked label, a memorised file order or a metric that never fails. So the harness changes the input in ways where the right behaviour is known, and looks at how the score moves.
+│ +
+│ +## Trust boundary
+│ +
+│ +`grade` scores trusted grader-authored verdicts. It checks the arithmetic and the gate decisions on the numbers in that file. The submission must never write the verdict file, and the caller must wire real metric outputs into it. The harness also does not construct the counterfactuals; exact counterfactual construction stays with the caller.
+│ +
+│ +Staging inputs under the same user is not containment for hostile code. A staged command can read what that user can read and reach local sockets. Run third-party execution in a genuinely isolated environment, such as a separate container or user with no access to answers or secrets. CI checks the harness itself, not the runner host.
+│
+│  ## Try it
+│
+│ scratch/sprint_dec24/cfh_pr1_fix/README.md
+│ @@ -26,7 +26,7 @@
+│
+│  | Gate | Passes when | Catches |
+│  | --- | --- | --- |
+│ -| Decoy collapse | the score on shuffled input falls to a set fraction of the real score | answers that ignore the input |
+│ +| Decoy collapse | the score on shuffled input falls to `chance` plus a set fraction of the real excess | answers that ignore the input |
+│  | Equivariance | rotation, mirror flip, gain change and stretch each cost no more than `max_drop` | answers tied to one orientation or scale |
+│  | Positive control | a case known to be good is scored as good | a metric that cannot detect anything |
+│  | Frame parity | the number of scored frames equals the number expected | dropped or repeated frames |
+│ scratch/sprint_dec24/cfh_pr1_fix/README.md
+│ @@ -34,6 +34,8 @@
+│  All four must be present in a verdict file. If stretch, say, should change the answer in your problem, list the perturbations that do apply under `required`. A gate also fails when its settings mean it could never fail, for example when `max_drop` is as large as the score itself.
+│
+│  Gate decisions use exact fractions. A JSON number such as `0.1` is read as 1/10, and the Python functions refuse binary floats.
+│ +
+│ +On a balanced table with `n` classes, a uniform random guess scores `1/n` by construction. Set `chance` in `decoy_collapse` to that analytic value, or call `chance_collapse_gate(accuracy, chance, margin)` to enforce `|accuracy - chance| <= margin`. On an 8x8 XOR lookup the chance level is `1/8`, so a decoy accuracy near 13% is expected rather than a failure. The default `chance` is `0`, which keeps earlier verdict files unchanged.
+│
+│  ## The score
+│
+│ scratch/sprint_dec24/cfh_pr1_fix/README.md
+│ @@ -95,6 +95,8 @@
+│
+│  Each command runs the unit tests and plants 13 faults, including linked files, a pipe in place of a result, a solver that breaks under mirroring, a tampered input and a false claim of isolation. Every fault has to be rejected, and a matching clean case has to be accepted. The three receipts are identical byte for byte.
+│
+│ +CI enforces the verifier exit code and requires `all_passed: true` on each receipt before comparing them. `check_receipt.py` also checks that the receipt source digest matches the checkout, so stale or copied receipts fail. `python3 -I -B check_receipt.py negative-fixture` confirms that corrupted and failing receipts exit nonzero.
+│ +
+│  ## Origin
+│
+│  The separate locked grader, the gates that zero the score and the smoothed geometric mean follow ideas in [sysneurobench](https://github.com/offpolicyinc/sysneurobench). The code here was written from scratch.
+│ scratch/sprint_dec24/cfh_pr1_fix/tests/test_cli.py
+│ @@ -92,9 +92,12 @@
+│
+│  class SourceRules(unittest.TestCase):
+│      def test_no_assert_statements_and_only_stdlib_imports(self) -> None:
+│ -        files = [*(ROOT / "counterfactual_harness").glob("*.py"), *(ROOT / "tests").glob("*.py"), ROOT / "verify.py"]
+│ +        files = [
+│ +            *(ROOT / "counterfactual_harness").glob("*.py"), *(ROOT / "tests").glob("*.py"),
+│ +            ROOT / "verify.py", ROOT / "check_receipt.py",
+│ +        ]
+│          self.assertGreater(len(files), 10)
+│ -        allowed = sys.stdlib_module_names | {"counterfactual_harness"}
+│ +        allowed = sys.stdlib_module_names | {"counterfactual_harness", "verify", "check_receipt"}
+│          for path in files:
+│              for node in ast.walk(ast.parse(path.read_text())):
+│                  self.assertNotIsInstance(node, ast.Assert, path.name)
+│ scratch/sprint_dec24/cfh_pr1_fix/README.md
+│ @@ -35,7 +35,9 @@
+│
+│  Gate decisions use exact fractions. A JSON number such as `0.1` is read as 1/10, and the Python functions refuse binary floats.
+│
+│ -On a balanced table with `n` classes, a uniform random guess scores `1/n` by construction. Set `chance` in `decoy_collapse` to that analytic value, or call `chance_collapse_gate(accuracy, chance, margin)` to enforce `|accuracy - chance| <= margin`. On an 8x8 XOR lookup the chance level is `1/8`, so a decoy accuracy near 13% is expected rather than a failure. The default `chance` is `0`, which keeps earlier verdict files unchanged.
+│ +On a balanced table with `n` classes, a uniform random guess scores `1/n` by construction. Set `chance` in `decoy_collapse` to that analytic value, or call `chance_collapse_gate(accuracy, chance, margin)` to enforce `|accuracy - chance| <= margin`.
+│ +
+│ +On an 8x8 XOR lookup the chance level is `1/8`, so a decoy accuracy near 13% is expected rather than a failure. The default `chance` is `0`, which keeps earlier verdict files unchanged.
+│
+│  ## The score
+│
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/cfh_reply.md
+│ @@ -0,0 +1,9 @@
+│ +Fixed in 6321bb5.
+│ +
+│ +CI now redirects each verifier run to a receipt file so its exit code is enforced, sets `set -euo pipefail` on every step, and checks `all_passed` is boolean true plus a source digest match before comparing receipts. Three identical failure receipts can no longer pass.
+│ +
+│ +Negative fixtures now reject failing gates, corrupted receipts, false `all_passed` values and differing receipts. The local suite runs 67 tests and rejects 13 planted faults in all three modes with byte-identical receipts.
+│ +
+│ +The trust boundary is stated at the top of the README: `grade` scores trusted grader-authored verdicts, exact counterfactual construction and honest metric wiring stay with the caller, and staging under one user is not containment for hostile code.
+│ +
+│ +The decoy collapse gate now accepts `chance` (default 0) and `chance_collapse_gate` enforces `|accuracy - chance| <= margin`. A balanced 8 class table with analytic chance 1/8 passes at 13.01% decoy accuracy and fails above chance plus margin.
+│ scratch/sprint_dec24/SUMMARY_CFH1_REVIEW_FIX.md
+│ @@ -0,0 +1,11 @@
+│ +# CFH PR #1 review fix receipt
+│ +- Commit: 6321bb5 on feat/counterfactual-harness-v1 (pushed)
+│ +- CI: bash with set -euo pipefail, redirection instead of tee, check_receipt.py asserts all_passed is boolean true and source digest before cmp
+│ +- Negative fixtures: check_receipt.py negative-fixture and tests/test_fail_closed.py reject failing gates, false all_passed, corrupted, stale and differing receipts
+│ +- Trust boundary: README top section states grade scores trusted grader verdicts, caller owns counterfactual construction and metric wiring, staging under one user is not containment
+│ +- Chance: decoy_collapse_gate(chance=0 default) and chance_collapse_gate enforce |accuracy - chance| <= margin; verdict accepts optional chance
+│ +- Regression: test_balanced_table_chance and test_verdict_decoy_chance cover chance=0, Fraction(1,8) and accuracy above chance plus margin
+│ +- R4 normal, -O, -W error: 67 tests, 13/13 faults rejected, all_passed true, 0 bare asserts, receipts byte-identical (sha256 1b274a3b7e36ab288fdc911b0e997d3a0e49b917ac75ff399ead2b08e1f79f0e)
+│ +- Source digest in receipt: 81fbbdae75119cf7278eef364f5d4a349e78fe15bf3abd15b6c3a5ab53d54864
+│ +- GitHub Actions CI: python 3.10 and 3.14 both pass (run 51617616634)
+│ +- Reply comment: issuecomment-8038344877, apros gate 0 failures on staged and live text
+Pushed commit `6321bb5` to `feat/counterfactual-harness-v1` and posted the reply at issuecomment-8038344877. Both CI jobs (Python 3.10 and 3.14) pass.
+
+What changed:
+- CI: `set -euo pipefail` on every step, verifier output redirected instead of piped to `tee`, and `check_receipt.py` asserts `all_passed is True` plus a current source digest before `cmp`. Three identical failure receipts now fail.
+- Negative fixtures: `check_receipt.py negative-fixture` and `tests/test_fail_closed.py` reject failing gates, false `all_passed`, corrupted/stale receipts, and differing receipts.
+- Trust boundary: README states up front that `grade` scores trusted grader-authored verdicts, counterfactual construction and honest metric wiring stay with the caller, and staging under one user is not containment.
+- `chance`: `decoy_collapse_gate` accepts `chance: ExactNumber = 0` (backward compatible), `chance_collapse_gate` enforces `|accuracy - chance| <= margin`, and verdicts accept optional `chance`. Regression tests cover `chance=0`, `Fraction(1, 8)`, and accuracy above `chance + margin`.
+
+Verified locally: all three R4 modes return 0 with 67 tests, 13/13 faults rejected, 0 bare asserts, byte-identical receipts, and `negative-fixture` passing. Reply and README passed the apros gate with 0 failures. Receipt: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/SUMMARY_CFH1_REVIEW_FIX.md` (11 lines).
+
+session_id: local-0defef7de0597a284a454154d4fd266d5ce2afb96d23e48547c620ce8f8c3911

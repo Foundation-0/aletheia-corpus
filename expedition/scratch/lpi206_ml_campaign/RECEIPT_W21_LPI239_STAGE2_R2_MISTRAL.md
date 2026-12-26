@@ -1,0 +1,11 @@
+# RECEIPT W21 LPI-239 Stage-2 Round 2 (Mistral) | 2026-12-21 | zero em dashes
+Verdict: NEEDS_ROUND3_ARBITRATION, exactly 3 narrow disputes (D1 halt-rule shape, D2 mean-field gain, D3 val restage rule), each specified both ways in the spec.
+Verification: /tmp/lpi239_r2_verify.py via aletheia-gpu python3 -I -B, FP64 central FD, zero bare asserts: 87 checks, 0 failures.
+Task 1: param parity 98,688 exact on all three arms; Round-1 adjoints 4.1/4.2/4.3 all CORRECT (worst rel err 2.6e-07, mutations detected); 9x bound holds algebraically but does not prevent rank collapse.
+Attack 1 CONFIRMED: sign-flipped context gives ||dS||_F = 0 exactly and identical query pressure output (||dp|| = 0) while first-moment field differs (||dmu|| = 0.117); repair R1 zero-param signed RoPE mean field; LPI-241 O1 integrated.
+Attack 2 CONFIRMED: radial proposal gives delta = 0, latch at scan 2 on a wrong byte with the proximity certificate true; repair R2 label-free online margin gate gap > 32 R_k; Perrone P3 as optional diagnostic only.
+Attack 3 CONFIRMED: rank-1 field h_ij = alpha_i beta_j passes every current G3 ratio (1.50/2.07/2.45) with participation ratio 1.0 and pairwise corr 1.0; repair R3 erank guard PR >= 8, max |corr| <= 0.995; Feng used only via self-contained Prop 14.2 / eq 12.4 / App A, Law-4 ban respected.
+Attack 4 CONFIRMED: staged val is 110,977 B from 1 trajectory vs required 500 KB / 20; train has 259 records but only 36 trajectories (max 18 rows from one); repairs R4 restage with trajectory dedup + window protections and R5 preregistered baseline-strengthening pilot.
+Attack 5 PARTIAL: scan block 66,048 B exceeds 48 KiB L1d (L2-resident only); 8 tapes 19.26 MiB exceed 16 MiB L3; all other ledger arithmetic verified; FP64 throughput on i9-11900H flagged as mandatory pre-flight measurement.
+Task 3: byte codec margin sqrt(3/8) = 0.6124 verified exhaustively, injective encode satisfies Perrone Prop 3.40; continuous circle codec E(v) = v e0 + sqrt(1-v^2) e1 specified for the staged 8x8 patches, exact round trip, value error <= 0.36 eps, zero learned params, core weights unchanged.
+Full critique, gates G1-G6 (R2 edition), Stage-3 build contract and pre-flight: SPEC_LPI239_R2_MISTRAL_CRITIQUE_AND_LOCK.md in this directory. /tmp scripts deleted. No Stage-3 compilation or training started.

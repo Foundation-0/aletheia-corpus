@@ -1,0 +1,22 @@
+# Metamaterial certificates
+- Local repository `[REDACTED_SECRET:unix_home_path]/Projects/astra-w5l-metamaterial-certs`
+- Target `aska-physical/metamaterial-certs` · clean main · local only · no remote · MIT 2026
+- Commit `a0f70fb7b9be96e154c3bea8640a00602f276497`
+- SHA256SUMS SHA-256 `8ce9681e7962b9ce84c68c4a588d212968ce80585ff4c8bf256f4418586a1452` · 35/35 passed
+- 570 records · 309 chain, 7 gap, 194 layers, 10 SSH, 3 wall, 11 frame, 6 hinge, 16 mixture, 14 stable
+- 49/49 unit tests · 90,000 arithmetic pairs · 9 rejection probes · all 64 SHA-256 padding residues
+- Python -I -B, -I -O -B, -I -B -W error, -I -O -B -W error and C11 -O3 with and without ASan/UBSan agreed byte for byte.
+- Verification SHA-256 `5d2e9baae0a284a1a8102bf7222245c14ef9fd28ca4a2455949a318b26965443`
+- Polynomial det T = 1, exact trace, edges, Chebyshev power bounds and unit-port transmission.
+- Masses (1,3), unit springs, gap (2/3,2), λ=1 · det(T^40) = 1 exactly and 0 in binary64.
+- SSH winding, semi-infinite decay and exact wall residual 0. At v=2,w=3,N=2 the inner pair is ±1. The proposed ±4/3 fails.
+- Both frame kernels verified. Regular to twisted Kagome (rank,N0,Ns) (3,3,3) → (4,2,2), index 0, distorted windings (0,±1).
+- Re-entrant ν = −3/8 and −25/168, rotating squares −1, convex controls positive. 2D/3D VRH and HS bounds with 10⁻⁷ controls.
+- 707/707 mutants killed (100%) · 626 record, 35 format/domain, 21 Python source, 25 C source · 0 sanitizer errors
+- SIMD sweep matched Python on 16,384 points · 8,190 pass, 4 edges, 8,190 stop
+- Sweep SHA-256 `b5ffbcafaf7fa60c45463768dd68f4f366c0022e2c1710f81a31af22e7aa9a5f`
+- One warmup then three runs · OMP_NUM_THREADS=1 · CUDA_VISIBLE_DEVICES=""
+- Python/C median verification 213237099/7738515 ns (27.56×), sweep 630616260/5650543 ns (111.60×).
+- Peak RSS 21,012 KiB overall, below 250 MiB. Checked C rejects out-of-range intermediates.
+- WEIGHTS=0
+- Law-4 novelty tag — N0 mathematics/mechanics, N1 engineering candidate for independent cross-language exact certification.

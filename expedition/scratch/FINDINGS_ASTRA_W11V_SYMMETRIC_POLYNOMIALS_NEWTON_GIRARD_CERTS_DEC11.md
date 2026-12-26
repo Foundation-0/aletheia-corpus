@@ -1,0 +1,16 @@
+# Symmetric polynomials verification · 2026-12-11
+- [Public repository](https://github.com/Foundation-0/symmetric-polynomials-newton-girard-certs) · Apache-2.0 · clean main
+- Remote main `98cea05d93c9613cd4335a4adc763f5daac9d42a` matches local HEAD and unauthenticated clone.
+- Public clone `make check` PASS in 9.462 s with OMP_NUM_THREADS=1, peak child RSS 169,156 KiB. Temporary clone removed.
+- Python PASS in all three modes `-I -B`, `-I -O -B`, `-I -B -W error`. All 170 injected faults rejected per mode.
+- Strict C11 and ASan + UBSan PASS. Optimized and sanitized dumps match each other and Python on 4,099 × 55 fields.
+- Scalar, AVX2 and AVX-512F agree on 135,267 outputs per batch, three batches and 33 tail lengths. Zero differing bits.
+- C mutations include 4,099 changes each to p, h and e, 2,044 negative gaps, 2,650 triple and 1,790 quadruple collapses, 99 detected bit flips.
+- Median of seven trials × 32 batches on this host, in ns/tuple — scalar 73.79, AVX2 20.22 (3.650×), AVX-512F 15.37 (4.800×).
+- 13 deterministic JSONL files, 5,416 rows. All hashes PASS. SHA256SUMS digest `3e9146197a0a6bedc9cfe5d1bce5f9086c00db94e01e998830cc3686bf8ba5a7`.
+- Newton–Girard and Wronski PASS through n=8, k=12 across 49 tuples and 1,248 orbits covering 203,490 monomials.
+- 168 Newton and 84 Maclaurin gaps, 48 characteristic and Cayley–Hamilton checks, 72 basis tables and two parity witnesses PASS.
+- 270 Schur cases, 1,205 Kostka entries and 10,339 disjoint path families PASS. Cauchy PASS on 175 ordinary and 250 full dual degree slices.
+- 30 discriminant lists and 76 cubics PASS. Mixed-sign real roots obey Newton. Nonreal cubic examples violate it.
+- Wilkinson PASS for both shifts with ten real roots and five conjugate pairs each. Direct e19/e20 errors are zero, recurrence errors +23,205,600,256 and −110,426,010,624.
+- `aletheia audit-check` PASS, extended safety and host-hygiene scan PASS. WEIGHTS=0, bare asserts=0, pycache=0, leaks=0, warnings=0.

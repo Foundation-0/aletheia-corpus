@@ -1,0 +1,18 @@
+# FP8 verification receipt · 2026-12-11
+- [Moissanite-Labs/fp8-e4m3-e5m2-format-certs](https://github.com/Moissanite-Labs/fp8-e4m3-e5m2-format-certs) is public, Apache-2.0, with a clean main.
+- Remote main SHA `1137b1e56b9443b2900da1521fae90829cb976cd` matches local HEAD and the anonymous clone.
+- E4M3FN has 256 codes, 2 zeros, 14 subnormals, 238 normals, 0 infinities and 2 NaNs.
+- E5M2 has 256 codes, 2 zeros, 6 subnormals, 240 normals, 2 infinities and 6 NaNs.
+- PASS for 254 + 248 finite round trips, 126 + 123 positive midpoints, both signs, ±2⁻³⁰, both policies and two overflow boundaries. Zero inversions or mismatches.
+- 1,024 casts, 136 exact finite codes each way, 262,144 ordered products (252,004 finite), 1,024 finite-subset dots and 48 scaling records.
+- The normal span ratio is 32,768. On [1/64, 448] the relative bounds are 1/16 and 1/8, with sharp maxima 1/17 and 1/9.
+- E4M3FN retains 448 at 464. At 465 it gives NaN or clamps to 448. Direct 4863/4096 gives 0x39 and binary16 staging gives 0x3a.
+- Sequential 256 eighths stall at 2. The exact sum is 32. A 256-term E4M3FN dot needs up to 45 signed bits. The int64 limit is 175,304,787 terms.
+- Strict C11 scalar, AVX2, AVX-512F and forced scalar PASS. ASan + UBSan PASS. Zero differing bits.
+- Python PASS in all modes `-I -B`, `-I -O -B` and `-I -B -W error`. SHA256SUMS and regeneration PASS for five JSONL files.
+- Rejected 25 data faults, 5 Python source mutants, 6 C source mutants and 17 output faults per native backend.
+- aletheia audit-check PASS. Extended safety and host checks PASS. WEIGHTS=0. No leaks, bytecode, bare assertions, vendor names or internal IDs detected.
+- Clean local and anonymous public clone `make check` PASS with OMP_NUM_THREADS=1. The fresh-clone check took 16.91 s, peak child RSS 143,976 KiB. Temporary clone removed.
+- Fresh-clone speedups over scalar, AVX2 / AVX-512F, median of seven trials on one core, 16,384 elements.
+- E4M3FN decode 3.32× / 5.69×, encode 2.89× / 6.98×, dot 6.65× / 9.25×.
+- E5M2 decode 2.88× / 4.99×, encode 2.88× / 6.98×.

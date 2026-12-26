@@ -1,0 +1,14 @@
+You are completing `LPI-272F` (Incentre convex quadrilateral & `d`-D simplex subdivision invariants in standalone pure-`Init` Lean 4 + 3-mode R4 exact Python) inside `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi272_opus56_math/incentre`.
+
+STRICT OPERATIONAL RULES (DO NOT VIOLATE):
+- ZERO `WebSearch`, ZERO `WebFetch`, ZERO `curl`, ZERO downloading papers! Do pure first-principles mathematics directly.
+- Do NOT run `ls` on `[REDACTED_SECRET:unix_home_path]/Projects/` or any unrelated directory; work strictly inside `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi272_opus56_math/incentre`.
+- Write and compile ALL THREE deliverables early and incrementally so you finish cleanly well inside 900s!
+
+Read `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi272_opus56_math/PROMPT_LPI272F_INCENTRE.md` first, then produce ALL THREE verified deliverables inside `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi272_opus56_math/incentre`:
+1. `IncentreQuadSimplex.lean`: ZERO imports (pure `Init`), ZERO `sorry`, compiles RC=0 with `~/.elan/bin/lean`, with `#guard_msgs in #print axioms` on EVERY headline theorem proving **`does not depend on any axioms`** (`[]` zero axioms!). Must prove:
+   - Exact **general convex quadrilateral diagonal-area cross-ratio theorem**: for ANY 4 points `A, B, C, D` with diagonal intersection `P`, `Area(ABP) * Area(CDP) = Area(BCP) * Area(DAP)` (exact `Int` cross-product polynomial identity, universally true for ALL quadrilaterals, not just squares/rectangles/parallelograms!),
+   - Exact **ray-sliding Cevian volume/area conservation law** (`0 < t < 1` sliding interior center along vertex rays preserves total area/volume AND induces an exact affine scaling law on the `3` sub-triangle / `(d+1)` sub-simplex area ratios and second-moment / inertia invariants),
+   - Exact **fractal `k`-level subdivision area/volume measure & spectral contraction law** for both 2D triangles (`3^k` cells) and general `d`-dimensional simplices (`(d+1)^k` cells, exact barycentric subdivision `1/(d+1)^k` volume uniformity and exact closed-form diagonal-bisected hypercube / orthoscheme simplex count `d!` + moment recurrence).
+2. `verify_incentre_subdivision.py`: Exact `int` / `fractions.Fraction` ONLY (ZERO floats, ZERO bare `assert`), independently verifies general convex quadrilaterals (squares, rectangles, parallelograms, rhombuses, kites, arbitrary asymmetric convex quads), ray-sliding perturbations (`t in Q \cap (0, 1)`), multi-level fractal subdivision (`k=1..5`), and `d in {2, 3, 4, 5, 6}` simplex subdivision invariants & spectral contraction matrices; byte-identical stdout across `-I -B`, `-I -O -B`, `-I -B -W error` (empty stderr).
+3. `REPORT_LPI272F_INCENTRE.md`: Concise rigorous report with Law-4 tags, theorem/axiom list, SHA-256 hashes, ZERO em dashes (`U+2014`) and ZERO en dashes (`U+2013`).

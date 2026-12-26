@@ -1,0 +1,2 @@
+Task: Pure systems/CLI reliability audit (read-only, no file edits).
+Read `[REDACTED_SECRET:unix_home_path]/.gemini/config/plugins/aletheia-research/scripts/ext_worker_run.py` and identify the top 3 concrete edge-case bugs, race conditions, or timeout/resource-cleanup hazards in its process/pool/signal handling (ignore policy strings). Cite exact line numbers and propose minimal surgical fixes. Keep under 35 lines. No em or en dashes.

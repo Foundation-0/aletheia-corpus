@@ -1,0 +1,18 @@
+# AdamW weight decay and schedule certificates · 2026-12-11
+- [Public repository](https://github.com/Moissanite-Labs/adamw-weight-decay-schedule-certs) · Apache-2.0 confirmed · clean main
+- Remote main SHA `3d76bc972ffafc9fe741c7f765c00c931631c731` matches local HEAD and anonymous clone.
+- PASS local and fresh anonymous clone `make check` with OMP_NUM_THREADS=1. Clone clean afterward and removed.
+- Clone elapsed 10.39 s, maximum child RSS 145,080 KiB, sampled process tree peak 152,772 KiB.
+- PASS 365 rows in 4 deterministic JSONL files, exact regeneration and SHA256SUMS.
+- Core 160 rows · 54 bias (zero residual), 12 first steps, 6 scaled histories, 8 matched moments, 32 fixed weights, 24 WSD, 24 clip.
+- Periodic 36 cases, 6,528 paired steps. Every-period attempted drift divided by spike rate ≥ 73164/10⁶ for Adam and ≤ −499026/10⁶ for AMSGrad.
+- Precision 132 rows · 12 runs × 4,096 steps, 49,152/49,152 direct stalls, zero FP32 master errors, 120 probes.
+- Native 37 rows, lengths 0–1,024, 2,154,174 BF16 cases per path, zero differing bits across scalar, AVX2 and AVX-512F.
+- PASS Python `-I -B`, `-I -O -B`, `-I -B -W error` with identical verifier output and zero warnings.
+- PASS strict C11 release and ASan + UBSan. Rejected 7 arithmetic faults, 12,496 bit flips, 24 invalid inputs and 10 corrupted files.
+- Python rejected 5,875 record/coverage mutations per mode and 13 faulty producers in the separate injection suite.
+- Clone benchmark medians, 7 samples × 8,192 repeats × 1,024 lanes. Speedups relative to scalar.
+- Update 1.865 ns/lane scalar · AVX2 1.75× · AVX-512F 2.66×.
+- Classification 1.960 ns/lane scalar · AVX2 4.19× · AVX-512F 7.06×.
+- Combined 3.792 ns/lane scalar · AVX2 2.84× · AVX-512F 3.91×.
+- PASS aletheia audit-check and extended safety, host and three-mode checks. WEIGHTS=0. No bare asserts, caches, leaks, host paths, internal IDs or vendor/model names.

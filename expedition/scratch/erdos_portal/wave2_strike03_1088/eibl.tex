@@ -1,0 +1,475 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[hmargin=28mm,vmargin=26mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,amsmath,amssymb,amsthm,mathtools,microtype}
+\usepackage[hidelinks]{hyperref}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newcommand{\R}{\mathbb R}
+\newcommand{\E}{\mathbb E}
+\newcommand{\rank}{\operatorname{rank}}
+\newcommand{\dist}{\operatorname{dist}}
+\newcommand{\step}[1]{\par\smallskip\noindent\textbf{#1.}\enspace}
+\newcommand{\dd}{\mathrm{d}}
+\title{Distinct distances in high dimension:\\ a square-root bound for Erd\H os problem 1088}
+\author{Friedrich Eibl}
+\date{}
+\begin{document}
+\maketitle
+\begin{abstract}
+Call a finite point set rainbow if its unordered pairs have pairwise distinct
+distances, and let $f_d(n)$ be the least number of points in $\R^d$ that
+guarantees a rainbow $n$-point subset. Erd\H os asked whether
+$\log f_d(n)=o(d)$ for every fixed $n$. We show $f_d(n)\le 2^{C_n\sqrt d}$,
+which answers the question affirmatively. The argument combines a
+discrepancy-type halving lemma for low-rank matrices, a potential function
+that crosses the gaps between the possible values of a matrix, a rectangle
+theorem for bounded-rank matrices covered by row and column functions, and a
+greedy selection of distances. Both bounds have been formally verified in
+Lean~4 with Mathlib (Section~\ref{sec:lean}).
+\end{abstract}
+
+\noindent Call a finite point set \emph{rainbow} if its unordered pairs have distinct distances.
+Let \(f_d(n)\) be the least number of points in \(\R^d\) that guarantees a rainbow
+\(n\)-point subset. Erd\H os asked whether \(\log_2 f_d(n)=o(d)\) for every fixed \(n\ge3\) \cite{problem}.
+
+\begin{theorem}\label{main}
+For every fixed \(n\ge3\) there is a constant \(C_n\) such that, for all \(d\ge1\),
+\[
+  \boxed{\quad f_d(n)\le 2^{C_n\sqrt d}.\quad}
+\]
+Writing \(s=\binom n2-1\), we also have \(f_d(n)\ge\binom{d+1}{s}+2\) for \(d\ge s\).
+\end{theorem}
+
+\noindent The upper bound gives an affirmative answer since \(C_n\sqrt d/d\to0\).
+The order of growth remains undetermined, even as between polynomial and
+superpolynomial growth for general fixed \(n\).
+
+\step{Relation to previous work}
+The July working report \cite{report} gives a constant-weight construction and
+a reduction to spheres. A subsequent preprint by Howe, Huffman, Kohlmeyer and
+Kruer \cite{hhkk} gives \(2^{O_n(\sqrt d\log(d+2))}\). We use their row and column
+functions, dimension halving and induction on a rainbow set with bounded distance
+multiplicities. We give all the arguments below. The two changes are as follows.
+
+\begin{itemize}
+\setlength{\itemsep}{3pt}
+\item We adapt the discrepancy method of Sudakov and Tomon \cite{st} and Hunter,
+Milojevi\'c, Sudakov and Tomon \cite{hmst} to a union of short intervals. Integrating a
+variance bound across each gap removes the logarithmic factor in the exponent.
+\item We use one disjoint set of candidates per unchosen point. A bound on
+the number of exceptional rows between any two such sets lets us assign
+distinct distances greedily. This gives one induction for every \(n\).
+\end{itemize}
+
+\step{Why a matrix rectangle helps}
+Imagine splitting the points into two large groups. If every point of the
+first group sees the second group at a single distance, possibly different
+for each observer, then all differences within the first group are orthogonal
+to all differences within the second. At least one group lives in half the
+dimension. The central difficulty is to recover such a pair of groups when
+the allowed distance may depend on either endpoint. Theorem~\ref{rect}
+does this, and Sections 4--5 show why avoiding a rainbow set creates the
+required restrictions on distances.
+
+\step{Lower bound}
+Take the indicator vectors of all \(s\)-subsets of \(\{1,\ldots,d+1\}\).
+Their coordinate sum is \(s\), so they lie in a Euclidean \(d\)-flat. Their nonzero
+squared distances belong to \(\{2,4,\ldots,2s\}\), one value short of the number
+required. Include also the point \(\frac{s}{d+1}(1,\ldots,1)\) of the same flat.
+It is distinct from every vector for \(d\ge s\) and equidistant from them all.
+Any \(n\)-set using this extra point repeats a distance. This proves the lower
+bound, adding one point to the construction in \cite{report}.
+
+
+
+\section{A halving step for a real matrix}
+For a matrix \(A\), let \(p(A)\) and \(v(A)\) be the mean and population variance
+of its entries. A rectangle is a set of rows times a set of columns. A \emph{half}
+retains exactly half the rows and half the columns. For iterations we initially
+trim each side to the largest power of two no larger than its size, losing
+a factor of at most two. We handle a singleton side separately.
+
+\begin{lemma}\label{discrep}
+Let \(A\) have even side lengths \(m,l\), mean \(p\), and standard deviation
+\(\sigma>0\). Suppose \(\rank(A-pJ)\le R\), where \(J\) is all ones. Put
+\(\delta=p-\min_H p(H)\), where \(H\) runs through the halves. Every half satisfies
+\[
+  -\delta\le p(H)-p\le 3\delta,\qquad v(H)\le4\sigma^2.
+\]
+There is a half \(H_0\) with
+\[
+ \max_{H_0}|A_{ij}-p|\le 2\sqrt R\,\sigma,\qquad
+ v(H_0)\le 96\pi\sqrt R\,\sigma\delta .
+\]
+\end{lemma}
+
+\begin{proof}
+Write \(B=A-pJ\). Each half belongs to a partition into four halves, proving
+the mean bounds. Averaging \(B_{ij}^2\) on a half proves the variance bound.
+
+For \(u\in[-1,1]^m\) and \(w\in[-1,1]^l\), we first show that
+\[
+ \frac{|u^\top B w|}{ml}\le 24\delta. \tag{1}
+\]
+A balanced sign vector has half of its entries equal to \(+1\). Every zero-mean
+vector in the cube is a convex combination of balanced sign vectors. Indeed, at
+a vertex of this slice of the cube at most one coordinate can be interior, since
+two could be perturbed in opposite directions. Evenness forces the last coordinate
+to be a sign too. Write \(u=\bar u{\bf1}+2u_0\), where \(u_0=(u-\bar u{\bf1})/2\)
+is in this slice, and likewise for \(w\). For two balanced signs, or one balanced
+sign and one constant sign, the normalized bilinear form is bounded by
+\(3\delta\) in absolute value by partitioning into four halves. The constant
+term vanishes. The other coefficients sum in absolute value to at most \(2+2+4=8\).
+
+Factor \(B=UV^\top\) with the columns of \(U\) orthonormal, using a basis for
+the column space. The sums of squared row norms in \(U,V\) are at most \(R\)
+and exactly \(ml\sigma^2\), respectively. Keep the half of each with smallest
+norms, obtaining \(H_0\). The retained norms are at most \(\sqrt{2R/m}\) and
+\(\sqrt{2m}\sigma\). Their product is \(L=2\sqrt R\,\sigma\).
+
+On retained indices take the signs of the inner products of the row vectors
+with a common standard Gaussian, and put zero elsewhere, also for zero vectors.
+For nonzero vectors with correlation \(t\), the expected product of signs is
+\(2\arcsin(t)/\pi\), since disagreement has probability \(\arccos(t)/\pi\)
+by rotational symmetry. Thus the expected contribution of each retained entry
+to \(u^\top B w\) is at least \(2B_{ij}^2/(\pi L)\). By (1),
+\[
+ 24\delta\ge \frac{2}{\pi Lml}\sum_{H_0} B_{ij}^2
+       \ge \frac{v(H_0)}{2\pi L}.
+\]
+Rearranging gives the bound \(48\pi L\delta=96\pi\sqrt R\,\sigma\delta\) for the variance.
+\end{proof}
+
+
+\section{Crossing gaps between possible values}
+\begin{lemma}\label{gap}
+Suppose \(A\) has entries in \([0,2]\), rank at most \(R-1\), and side lengths
+that are powers of two. Put \(\varepsilon=1/(8\sqrt R)\). If its entries lie in a
+union of at most \(k\) closed intervals of length at most \(\varepsilon\), then
+after \(O(k\sqrt R)\) halvings we can reach a singleton side or a rectangle of
+standard deviation at most \(\varepsilon\). The implied constant is absolute.
+\end{lemma}
+
+\begin{proof}
+Intersect the intervals with \([0,2]\), merge overlaps, and include the singleton
+endpoints \(0,2\). On each complementary gap \((a,b)\) define
+\(h(t)=(t-a)(b-t)\), and put \(h=0\) elsewhere. Set
+\[
+ g(t)=\sqrt{\varepsilon^2+h(t)},\qquad F(p)=\sqrt R\int_0^p\frac{\dd t}{g(t)}.
+\]
+For a uniform entry \(Z\) of any current rectangle with mean \(p\) and variance
+\(v\), we have \(v\ge h(p)\). Indeed, when \(p\in(a,b)\), taking expectations in
+\((Z-a)(Z-b)\ge0\) gives this inequality. We use the following bounds.
+\[
+ 0\le F(p)\le\sqrt R\,[k+(k+1)\pi],\qquad
+ |g(t)-g(u)|\le 8\sqrt R\,|t-u|. \tag{2}
+\]
+For the integral, the intervals have total length at most \(k\varepsilon\), and
+each gap contributes at most
+\(\int_a^b((t-a)(b-t))^{-1/2}\dd t=\pi\), by the substitution
+\(t=a+(b-a)\sin^2 z\). For the second bound use \(|h'|\le2\) on each piece
+and \(g\ge\varepsilon\).
+
+Let \(c=2^{-80}\). While both sides exceed one and \(v>\varepsilon^2\), track
+\[
+ \Phi=F(p)+\frac{c}{8}\log_2(v/\varepsilon^2).
+\]
+Here \(g(p)\le\sqrt{2v}\). Apply Lemma~\ref{discrep} and put \(u=cg(p)/\sqrt R\).
+
+\step{If \(\delta\ge u\)}
+Take a half of minimum mean. On \([p-u,p]\), (2) gives \(g(t)\le 2g(p)\).
+Hence \(F\) falls by at least \(c/2\). Variance grows by at most a factor of
+four, so \(\Phi\) falls by at least \(c/4\) if the iteration continues.
+
+\step{If \(\delta<u\)}
+Take \(H_0\). Its mean increases by at most \(3u\), so \(F\) increases by at
+most \(6c\), since \(g(t)\ge g(p)/2\) for \(|t-p|\le3u\) by (2). Its variance is at most
+\[
+ 96\pi\sqrt R\sqrt v\,\delta \le 96\pi\sqrt2\,c\,v<2^{-60}v.
+\]
+Thus \(\Phi\) again falls by at least \(c/4\) if the iteration continues.
+
+At every nonterminal stage \(\Phi\ge0\) and initially it is \(O(k\sqrt R+\log(2R))\),
+as \(v\le4\). This proves the lemma, counting a possible final step separately.
+\end{proof}
+
+\step{Why the gap length disappears}
+The variance bound is strongest near the middle of a gap. It becomes weak
+near the endpoints, where the mean might change only slightly. The integral
+in (2) compensates for that slowdown. Its value for one gap is unchanged
+by rescaling the gap to unit length. The floor \(\varepsilon\) controls how
+much the integral can increase on a step taken to reduce variance.
+
+\section{Matrices covered by row and column functions}
+A \emph{type} is a function of the row alone or of the column alone. A list of
+types covers \(M\) if at each entry at least one of them equals \(M_{ij}\).
+The matching type may vary from entry to entry.
+
+\begin{theorem}\label{rect}
+If \(M\) has real rank at most \(r\ge1\) and a cover by \(k\ge1\) types,
+there is a rectangle on which \(M\) agrees with a single type, retaining at
+least \(2^{-C k^2\sqrt r}\) of each side for an absolute \(C\).
+\end{theorem}
+\begin{proof}
+We show how to discard one type at a cost of \(2^{O(k\sqrt r)}\) in each
+side length. Repetition proves the theorem.
+
+\step{Normalize the range}
+Find a fixed minimum type \(a\) and maximum type \(b\) on a subrectangle by
+two tournaments of comparisons. For two functions of the same index, keep
+half that index set on which one weak ordering holds. For opposite indices,
+split at a median of the row function. If at least half the columns have value at most
+the median, keep those columns and the rows at or above the median.
+Otherwise reverse the inequalities. Thus each comparison costs at most two per side.
+If \(a=b\) everywhere we are done.
+
+If \(a,b\) use the same index, either they agree on at least half of it and
+we finish there, or we retain the strict part and take \(Q=b-a\).
+Otherwise, transposing if needed, \(a_i\le b_j\) on the entire rectangle.
+Choose \(\max_i a_i\le t\le\min_j b_j\). Compare \(t-a_i\) and \(b_j-t\) by the
+same rule, retaining a rectangle on which one dominates. Take \(Q\) to be
+the larger. Again we can finish where \(Q=0\) or keep at least half with
+\(Q>0\). Thus \(Q\) depends on just one index and \(Q\le b-a\le 2Q\).
+
+Set \(A=(M-a)/Q\) entrywise. Then \(0\le A\le2\) and
+\(\rank A\le r+1\), since division scales rows or columns.
+Every normalized type \((\tau-a)/Q\) takes values in \([0,2]\) and has
+rank at most two. The two extreme types now have values \(0\) and at least \(1\).
+
+\step{Confine each normalized type to a short interval}
+Put \(R=r+2\) and \(\varepsilon=1/(8\sqrt R)\). For any one normalized type
+\(T\) of rank \(t\in\{1,2\}\), choose \(t\) rows supporting a maximum absolute
+\(t\times t\) minor. Every row is a linear combination of these rows with
+coefficients in \([-1,1]\), by Cramer's rule and maximality. Retain the largest
+class of columns after binning the \(t\) selected entries into intervals of
+length \(\varepsilon/4\). This costs \(O(\varepsilon^{-2})\), and every row
+now oscillates by at most \(\varepsilon/2\). Group the rows by binning their minima
+over the retained columns into intervals of length \(\varepsilon/2\).
+Keeping a largest bin costs \(O(\varepsilon^{-1})\) and gives an interval of
+length at most \(\varepsilon\) for all entries of \(T\). Rank zero needs no work.
+
+Do this for every type, then trim to powers of two and apply Lemma~\ref{gap}.
+If a side is a singleton, one type covers at least \(1/k\) of the other side.
+Otherwise take the half from Lemma~\ref{discrep} (or keep a constant matrix).
+Its entries are within \(2\sqrt R\,\varepsilon=1/4\) of the mean before this
+last halving. Hence its range cannot meet both extreme types. Discard an
+absent one and return to the original coordinates. The total log loss in
+this round is \(O(k+k\log R+k\sqrt R)=O(k\sqrt r)\).
+Repeating on the original matrix restricted to the new rectangle keeps
+the rank bound \(r\) unchanged. The sum of the costs over the successive
+list sizes is \(O(k^2\sqrt r)\).
+\end{proof}
+
+\section{An abundance of choices between two sets}
+Fix \(n\ge3\), \(q=\binom n2\), and let \(s_n(d)\) denote the maximum size of a finite
+rainbow-\(n\)-free set in \(\R^d\). We prove finiteness by induction from
+\(s_n(0)=1\). Fix \(d\ge1\), any such set \(X\), and put
+\[
+ h=s_n(\lfloor d/2\rfloor),\qquad K=2n^2,\qquad
+ L=2^{C K^2\sqrt{d+2}},\qquad P=(d+3)^K ,
+\]
+where \(C\) is from Theorem~\ref{rect}. Use squared distances \(D(x,y)=\|x-y\|^2\)
+as labels. Write \(D(S)\) for the labels of unordered pairs in \(S\).
+
+\step{A forbidden rectangle}
+Every cross matrix of \(D\) has rank at most \(d+2\) by expansion of the
+square. If it is covered by \(K\) types, one side has size at most \(Lh\).
+Indeed, on a single-type rectangle \(U\times V\) the mixed difference gives
+\[
+ 0=D(x,y)-D(x',y)-D(x,y')+D(x',y')=-2\langle x-x',y-y'\rangle .
+\]
+Thus the direction spaces of the two affine spans are orthogonal. One has
+dimension at most \(\lfloor d/2\rfloor\), so its set has at most \(h\) points.
+Apply Theorem~\ref{rect} to obtain the assertion.
+
+\step{The induction assertion}
+Let \(S\subset X\) be rainbow of size \(j\), and \(W\subset X\setminus S\) satisfy
+\(S\cup\{x\}\) rainbow for every \(x\in W\). Suppose
+\[
+ |\{x\in W:D(s,x)=t\}|\le b
+       \quad(s\in S,\ t\in\R),\qquad b\ge Lh .
+\]
+The parameter \(b\) bounds how often each label can occur from a given
+point of \(S\). We claim \(|W|\le G_j b\) for all such triples, with \(G_j\ge1\) polynomial
+in \(d\) for fixed \(n\). The case \(j=n-1\) holds with \(G_{n-1}=1\) since
+\(W\) is empty. Given the assertion for \(j+1\), put
+\[
+ \eta=\frac1{4P(G_{j+1}+n^2)},\qquad M=\frac{4n^2}{\eta},
+ \qquad G_j=2nM^n . \tag{3}
+\]
+
+\step{Choices between sets}
+For disjoint \(A,B\subseteq W\) with \(|B|\ge Mb\), all but at most \(Lh\)
+points \(c\in A\) have at least \(q\) different labels into \(B\), each occurring
+at least \(\eta |B|\) times. To prove this, take the exceptional rows \(c\) with
+fewer than \(q\) such labels. List those labels (padded
+to \(q\) row functions), the labels of \(D(S)\), and \(D(c,s),D(x,s)\) for
+\(s\in S\), where \(x\in B\) indexes columns. This uses at most
+\(q+\binom j2+2j\le K\) types.
+Call an entry uncovered if it matches none of them.
+
+For fixed \(c\), set aside at most \(j^2 b\) columns with \(D(x,s)=D(c,s')\)
+for some \(s,s'\in S\). Every remaining uncovered \(x\) extends \(S\cup\{c\}\)
+to a rainbow set. Indeed, the two lists of labels from \(c\) and \(x\) to \(S\)
+are disjoint by this exclusion. Each list separately avoids \(D(S)\) and has
+no repetitions by the assumption on \(W\). Finally \(D(c,x)\) avoids both
+lists and \(D(S)\) because the entry is uncovered.
+On those columns the multiplicities from \(c\) are below \(\eta|B|\), and
+those from \(S\) are at most \(b\le\eta|B|\). The assertion at \(j+1\)
+therefore bounds the total number of uncovered entries per exceptional row by
+\[
+ j^2 b+G_{j+1}\eta |B|\le |B|/(4P). \tag{4}
+\]
+
+Return to the full column set \(B\). On the exceptional rows form the matrix
+\(F=\prod_\tau(D-\tau)\) with entrywise product over the covering types.
+Its rank is at most \(P\), since each factor has rank at most \(d+3\) and the rank
+of an entrywise product is at most the product of the ranks, by expansion into
+rank-one terms. By (4) the union of supports of a row basis occupies at most
+\(|B|/4\) columns. All rows vanish on the other columns. There the types cover
+the distance matrix exactly, with more than \(Lh\) columns. The forbidden
+rectangle bound gives at most \(Lh\) exceptional rows, as claimed.
+
+\section{Choosing the points and closing the induction}
+Suppose \(|W|>G_jb\). Form \(n-j\) disjoint candidate sets in \(W\), each of
+size at least \(M^n b\), possible by (3) even after rounding up. We choose
+one point per set. Write \(T\) for those already chosen, initially empty.
+Maintain the following two conditions.
+
+\begin{enumerate}
+\setlength{\itemsep}{2pt}
+\item \(S\cup T\) is rainbow. For each \(z\in T\) and each remaining set \(B\),
+\(D(z,x)\) is constant for \(x\in B\). These reserved labels, one per
+\((z,B)\), are distinct from each other and from \(D(S\cup T)\).
+\item For every remaining candidate \(x\), all labels from \(x\) to \(S\) are
+distinct and avoid both \(D(S\cup T)\) and all reserved labels.
+\end{enumerate}
+
+\noindent Both hold initially. Pick one candidate set \(A\). By the preceding
+section we can choose \(c\in A\) with at least \(q\) frequent labels into
+each other set \(B\) simultaneously, since at most \(nLh\) points are
+exceptional in total. The size check below ensures \(|A|>nLh\).
+
+Adding \(c\) realizes the old reservations for \(A\) and adds the labels
+from \(c\) to \(S\). By the two conditions there is no collision.
+For each remaining \(B\), choose a frequent label from \(c\) greedily,
+avoiding all realized and reserved labels, including earlier choices in
+this step. Each occupied label represents a different edge among the
+\(n\) positions. The edge now being assigned is vacant, so at most \(q-1\)
+labels are forbidden. Restrict \(B\) to the corresponding distance class.
+
+Finally delete any \(x\) whose labels to \(S\) hit a newly added label
+from \(c\) to \(S\) or a new reservation. There are at most \(n\) such new
+labels, so at most \(n^2b\) deletions per set. Both conditions are restored.
+Each remaining set retains at least
+\(\eta |B|-n^2 b\ge |B|/M\) when \(|B|\ge Mb\). Thus after \(i<n-j\)
+steps every current set has size at least \(M^{n-i}b\ge Mb>nLh\).
+The final point completes a rainbow \(n\)-set, a contradiction.
+
+This proves the assertion. Taking \(S=\varnothing,\ W=X,\ b=Lh\) gives
+\[
+ s_n(d)\le G_0 L\,s_n(\lfloor d/2\rfloor).
+\]
+By (3), \(\log_2 G_0=O_n(\log(d+2))\). Each step costs \(O_n(\sqrt d)\)
+in the logarithm, and \(\sum_{i\ge0}\sqrt{d/2^i}=O(\sqrt d)\).
+Since \(f_d(n)=s_n(d)+1\), this finishes Theorem~\ref{main}. \hfill\(\square\)
+
+\section{Dependence on the target size}
+There is a uniform version of the estimate. With an absolute constant in
+the \(O\)-notation, the preceding argument gives
+\[
+  \log_2 f_d(n)=O\!\left(n^4\sqrt d+
+                    n^{n+1}\log_2^2(d+3)\right)
+           \qquad(n\ge3,\ d\ge1).
+\]
+To see this, keep both variables in (3). Since \(G_{j+1}\ge1\),
+\[
+ \begin{aligned}
+ \log_2 G_j
+ &=\log_2(2n)+n\log_2\!\left(16n^2P(G_{j+1}+n^2)\right)\\
+ &\le n\log_2 G_{j+1}+O(n^3\log_2(d+3)).
+ \end{aligned}
+\]
+The geometric sum \(1+n+\cdots+n^{n-2}\le 2n^{n-2}\) now gives
+\(\log_2 G_0=O(n^{n+1}\log_2(d+3))\). There are \(O(\log(d+3))\)
+positive dimensions in the halving recursion. Meanwhile, the costs
+\(\log_2 L=O(n^4\sqrt{d+2})\) sum to \(O(n^4\sqrt d)\) by the same
+geometric series as before.
+
+\step{Consequence}
+For any fixed \(0<\alpha<1\), one still has \(f_d(n)=2^{o(d)}\) uniformly for
+\[
+  3\le n\le \alpha\frac{\log d}{\log\log d}
+\]
+as \(d\to\infty\), with natural logarithms in this display. Indeed,
+\(n^{n+1}\le d^{\alpha+o(1)}\) in this range, while
+\(n^4\sqrt d\le d^{1/2+o(1)}\).
+
+\step{Where the main loss occurs}
+For fixed \(n\), the \(\sqrt d\) term enters through Theorem~\ref{rect}.
+If a rectangle theorem with log loss \(O_k(\log r)\) were available, this
+dimension-halving argument would give \(\log f_d(n)=O_n(\log^2 d)\).
+Even that conditional estimate would leave a gap to the polynomial lower
+bound. No such stronger rectangle theorem is assumed here.
+
+
+\section{Formal verification}\label{sec:lean}
+Theorem~\ref{main}, both bounds, and the resulting answer
+$\log_2 f_d(n)=o(d)$ to Erd\H os's question, are proved in Lean~4 with
+Mathlib (directory \texttt{lean/}). The formal statements are
+\begin{itemize}
+\setlength{\itemsep}{2pt}
+\item \texttt{UpperBoundStatement}: for every $n$ there is $C$ such that for
+all $d\ge1$, every finite $X\subset\R^d$ with $|X|\ge 2^{C\sqrt d}$ contains a
+rainbow $n$-subset;
+\item \texttt{ErdosQuestionStatement}: for every $n$ and $\varepsilon>0$ there
+is $d_0$ such that for $d\ge d_0$ every $X\subset\R^d$ with
+$|X|\ge2^{\varepsilon d}$ contains a rainbow $n$-subset;
+\item \texttt{LowerBoundStatement}: for $n\ge3$ and $d\ge s=\binom n2-1$ there
+is a set of $\binom{d+1}{s}+1$ points of $\R^d$ without a rainbow $n$-subset.
+\end{itemize}
+All three theorems depend only on Lean's standard axioms (\texttt{propext},
+\texttt{Classical.choice}, \texttt{Quot.sound}).
+
+The formal proof follows the argument above with these changes, none of
+which affects the $\sqrt d$ exponent for fixed $n$.
+\begin{itemize}
+\setlength{\itemsep}{2pt}
+\item In Lemma~\ref{discrep} the Gaussian rounding is replaced by an elementary
+iteration over Rademacher sums with clipping, and the convexity argument for
+(1) by an exchange argument. The constants become $8\delta$ in (1) and
+$4096\cdot 2\sqrt{R}\,\sigma\delta$ for $v(H_0)$.
+\item In Lemma~\ref{gap} the integral $F$ is replaced by a Riemann sum over a
+grid of mesh $\Delta=c\varepsilon/(2\sqrt R)$, with $c=2^{-134}$. Each gap is
+bounded by a telescoping sum instead of the arcsine integral, which gives
+$F=O(k^2\sqrt R)$ instead of $O(k\sqrt R)$.
+\item In Theorem~\ref{rect} the confinement step bins the two selected rows
+in squares of side $\varepsilon/8$, and breakpoints are clamped to $[0,2]$.
+The loss becomes $2^{O(k^3\sqrt r)}$.
+\item In Sections 4 and 5 the number of frequent labels is $3n^2$ instead of
+$q$, covers use $6n^2$ types, and $\eta$, $M$, $G_j$ are taken with slightly
+larger constants, all as natural numbers.
+\item The dimension induction runs over all finite-dimensional real inner
+product spaces, so a set whose differences span a subspace of dimension at
+most $d/2$ is handled by the induction hypothesis directly.
+\end{itemize}
+
+\begingroup\small
+\begin{thebibliography}{9}
+\bibitem{problem} T. Bloom, ed., \href{https://www.erdosproblems.com/1088}{Erd\H os Problems, no.~1088}.
+See also the \href{https://erdosproblemaday.com/problem/1088}{problem statement and formalization links}.
+\bibitem{report} P. White and Claude, \href{https://erdosproblemaday.com/report/1088}{Erd\H os problem 1088, working report},
+Erd\H os Problem a Day, July 2026.
+\bibitem{hhkk} W. Howe, G. Huffman, J. Kohlmeyer and L. Kruer,
+\href{https://hexagonmath.org/2611.00766v1}{Subexponential bounds for distinct-distance subsets},
+Hexagon 2611.00766v1, November 2026. See especially Sections 2, 4, 6 and 9.
+\bibitem{st} B. Sudakov and I. Tomon,
+\href{https://doi.org/10.1007/s10107-024-02117-9}{Matrix discrepancy and the log-rank conjecture},
+\emph{Mathematical Programming} \textbf{212} (2025), 567--579.
+\bibitem{hmst} Z. Hunter, A. Milojevi\'c, B. Sudakov and I. Tomon,
+\href{https://arxiv.org/abs/2411.13510}{Disjoint pairs in set systems and combinatorics of low rank matrices},
+arXiv:2411.13510. See Section 4, especially Lemmas 4.2, 4.4 and 4.6.
+\end{thebibliography}
+\endgroup
+\end{document}

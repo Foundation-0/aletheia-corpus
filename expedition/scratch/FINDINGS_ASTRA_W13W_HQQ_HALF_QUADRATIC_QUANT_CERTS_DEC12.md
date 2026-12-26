@@ -1,0 +1,14 @@
+# HQQ exact certificates and native verification · 12 December 2026
+- [Public repository](https://github.com/Moissanite-Labs/hqq-half-quadratic-quant-certs) · Apache-2.0 · WEIGHTS=0.
+- Remote main at `e98546c4c09d35c69dbcd658f50f0177c1a21250` matches the clean local checkout.
+- 7 theorems, 5 counterexamples and 20 exact alternating steps. All three strict Python modes and SHA256SUMS passed.
+- One minority replacement can move a median. A strict majority at the same knot guarantees exact invariance.
+- The joint fit covers 0 < p ≤ 1. Rounding both parameters to binary16 raises absolute error from 0 to 1/6144.
+- All 31,744 non-negative finite binary16 values, 31,743 midpoint ties and 6,384 median cases passed.
+- Optimised and ASan/UBSan runs each found 0 differing bits in 204,472,320 across 16,384 groups and three paths.
+- An independent rational check matched every output on 128 further groups.
+- Mutations killed were 16/16 Python and 12/12 native (100% each).
+- Anonymous clone passed `OMP_NUM_THREADS=1 make check` and was removed. CPU medians use 7 trials of 524,288 groups.
+- Dot product took 41,400 µs scalar, 4,740 µs AVX2 (8.73×) and 3,815 µs AVX-512F (10.85×).
+- Residual, shrinkage and zero-point update took 167,249 µs scalar, 5,884 µs AVX2 (28.42×) and 4,559 µs AVX-512F (36.69×).
+- `aletheia audit-check` passed locally and in the clone with 0 bare assertions, 0 warnings, 0 caches and 0 leaks.

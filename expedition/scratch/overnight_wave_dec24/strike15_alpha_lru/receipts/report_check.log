@@ -1,0 +1,93 @@
+benchmark.py: OK
+guarded_runtime.py: OK
+verify_alpha_lru_exact_q.py: OK
+PROTOCOL.md: OK
+run_guarded.sh: OK
+Verified 120 fits, 20 paired tests and both NVML traces. FALSIFIED
+Verified 120 fits, 20 paired tests and both NVML traces. FALSIFIED
+64 l1_baseline max absolute change from prior CPython fit 0.0
+64 l2_supersymbol max absolute change from prior CPython fit 0.0
+64 l2_entropy_spike max absolute change from prior CPython fit 0.0
+64 lhsq_anon_spatial max absolute change from prior CPython fit 1.1731722571184378e-06
+208 l1_baseline max absolute change from prior CPython fit 0.0
+208 l2_supersymbol max absolute change from prior CPython fit 0.0
+208 l2_entropy_spike max absolute change from prior CPython fit 0.0
+208 lhsq_anon_spatial max absolute change from prior CPython fit 0.0
+# Do pointers to recent tokens save bits?
+
+This tool tests a lossless way to represent repeated names in code. It lets people building tokenisers compare the cost of predicting the pattern with the cost of spelling out the names.
+
+**The joint claim failed.** At 171k parameters the method beat all four controls on the scoped grammar. On CPython, pointers and merging cost 3.290527 and 3.057878 bits per original byte (BPB). Direct prediction cost 2.732781 and 2.439258. Lower is better.
+
+## Gate A failed on cache hits
+
+Calibration used the last tenth of the training stream. It chose 16 closed tokens and 16 cache slots on CPython. The score used the cost of predicting the next event and any literal from one previous token. It favoured the smallest cache. The [protocol](PROTOCOL.md) fixes this choice before test scoring. The result applies to the selected setting.
+
+| Held-out data | Hits | Misses | Hit rate | Miss rate | Merged symbols / Layer 1 | Ratio |
+|:--|--:|--:|--:|--:|--:|--:|
+| Grammar | 18,531 | 4,096 | 81.8977% | 18.1023% | 7,949 / 47,302 | 0.168048 |
+| CPython | 35,519 | 118,865 | 23.0069% | 76.9931% | 102,721 / 233,462 | 0.439990 |
+
+On CPython, merging raw tokens gave 216,155 symbols (0.925868). The pointer method cleared the 0.72 length threshold. It fell short of the required 50% hit rate among open tokens. The grammar used ten closed syntax tokens and 16 cache slots. It paid exactly two literals per function.
+
+## Gate B and total cost
+
+Gate B FAIL. Results by corpus and size are grammar 171k PASS, CPython 171k FAIL, grammar 1.51M FAIL, CPython 1.51M FAIL. Each cell gives mean ± sample standard deviation across seeds 17, 29, 43, 71 and 101. Each fit uses 171,136 or 1,514,656 trainable parameters.
+
+| Arm | Grammar 171k | CPython 171k | Grammar 1.51M | CPython 1.51M |
+|:--|--:|--:|--:|--:|
+| `l1_baseline` | 0.395771 ± 0.006659 | 2.732781 ± 0.006889 | 0.378750 ± 0.006434 | 2.439258 ± 0.009667 |
+| `l2_supersymbol` | 0.439015 ± 0.023991 | 2.755543 ± 0.007143 | 0.439102 ± 0.036159 | 2.474685 ± 0.008927 |
+| `l2_entropy_spike` | 0.393228 ± 0.005701 | 2.684021 ± 0.007273 | 0.354150 ± 0.001053 | 2.367807 ± 0.004189 |
+| `lhsq_anon_spatial` | 0.611986 ± 0.002066 | 3.302055 ± 0.004258 | 0.580849 ± 0.001588 | 3.000093 ± 0.004388 |
+| `alpha_lru_only` | 0.324430 ± 0.001773 | 3.345116 ± 0.008361 | 0.321607 ± 0.001688 | 3.118082 ± 0.002429 |
+| `alpha_lru_l2` | 0.310359 ± 0.000548 | 3.290527 ± 0.006804 | 0.314456 ± 0.002764 | 3.057878 ± 0.003878 |
+
+At 1.51M the grammar gain over entropy routing was 0.039694 BPB. It missed the 0.05 margin despite a small p value. The merged method had the lowest mean on the grammar at both sizes.
+
+On CPython, merging changed the cost relative to pointers alone by -0.054589 BPB at 171k and -0.060204 at 1.51M. Compared with entropy routing, the changes were +0.606506 and +0.690071 BPB.
+
+The next table gives the cost of the other arm minus the cost of merged pointers. Positive values favour merged pointers. Parentheses give two-sided paired Student p values against zero. The five pairs measure seed variation on one fixed split. With so few pairs the test depends on the normality assumption. The p values are unadjusted.
+
+| Arm | Grammar 171k | CPython 171k | Grammar 1.51M | CPython 1.51M |
+|:--|--:|--:|--:|--:|
+| `l1_baseline` | +0.085412 (9.1283e-06) | -0.557746 (7.9231e-08) | +0.064294 (5.7466e-05) | -0.618620 (3.8045e-09) |
+| `l2_supersymbol` | +0.128656 (0.00029225) | -0.534983 (5.9644e-08) | +0.124646 (0.0014324) | -0.583193 (1.5377e-08) |
+| `l2_entropy_spike` | +0.082869 (7.1443e-06) | -0.606506 (6.1021e-09) | +0.039694 (2.6423e-06) | -0.690071 (2.2288e-10) |
+| `lhsq_anon_spatial` | +0.301627 (6.4081e-10) | +0.011528 (0.0073883) | +0.266393 (3.5728e-09) | -0.057786 (1.6668e-05) |
+| `alpha_lru_only` | +0.014071 (0.00010923) | +0.054589 (5.034e-07) | +0.007151 (0.0082142) | +0.060204 (3.0843e-06) |
+
+The grammar needs savings of at least 0.05 BPB against each of the first four arms. CPython needs positive savings against direct prediction, raw merging and anonymous grouping. Each required p must be below 0.01. Both sizes must pass. Pointers alone are an extra comparison on both corpora, as is entropy routing on CPython.
+
+## Where the bits went
+# Recency pointers and Layer 2 | FALSIFIED
+Gate A FAIL on CPython. Ratio 102721/233462 = 0.439990 ≤ 0.72. Hits 35519/154384 = 23.0069% < 50%, misses 118865. F=16, K=16.
+Grammar ratio 7949/47302 = 0.168048, 18531 hits (81.8977%), 4096 misses. F=10, K=16. Calibration used training only.
+Gate B FAIL. Results by corpus and size are grammar 171k PASS, CPython 171k FAIL, grammar 1.51M FAIL, CPython 1.51M FAIL. Paired two-sided p < 0.01, grammar margin 0.05 BPB.
+Total bits per original byte, mean ± sample SD across 17, 29, 43, 71, 101. Both sizes include every head.
+
+| Arm | Grammar 171k | CPython 171k | Grammar 1.51M | CPython 1.51M |
+|:--|--:|--:|--:|--:|
+| `l1_baseline` | 0.395771 ± 0.006659 | 2.732781 ± 0.006889 | 0.378750 ± 0.006434 | 2.439258 ± 0.009667 |
+| `l2_supersymbol` | 0.439015 ± 0.023991 | 2.755543 ± 0.007143 | 0.439102 ± 0.036159 | 2.474685 ± 0.008927 |
+| `l2_entropy_spike` | 0.393228 ± 0.005701 | 2.684021 ± 0.007273 | 0.354150 ± 0.001053 | 2.367807 ± 0.004189 |
+| `lhsq_anon_spatial` | 0.611986 ± 0.002066 | 3.302055 ± 0.004258 | 0.580849 ± 0.001588 | 3.000093 ± 0.004388 |
+| `alpha_lru_only` | 0.324430 ± 0.001773 | 3.345116 ± 0.008361 | 0.321607 ± 0.001688 | 3.118082 ± 0.002429 |
+| `alpha_lru_l2` | 0.310359 ± 0.000548 | 3.290527 ± 0.006804 | 0.314456 ± 0.002764 | 3.057878 ± 0.003878 |
+
+On CPython, merging changed the cost relative to pointers alone by -0.054589 BPB at 171k and -0.060204 at 1.51M. Compared with entropy routing, the changes were +0.606506 and +0.690071 BPB.
+Grammar at 1.51M missed the entropy margin with a gain of 0.039694 BPB (p = 2.64235e-06).
+Merged CPython macro + recovery including 96 bits overhead is 1.537507 + 1.753019 = 3.290527 and 1.515613 + 1.542265 = 3.057878 BPB.
+Ideal model costs assume shared weights and codebooks. The exact cyclic threshold does not generalise to all access orders.
+Guarded RTX 3080 Laptop GPU. All 120 fits, 20 paired comparisons, both traces and byte round trips verified.
+
+| Parameters | NVML samples | Seconds | Mean W | Wh | Device peak MiB | Torch peak MiB | Exit bytes | Post MiB |
+|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| 171,136 | 2,629 | 135.724 | 71.857 | 2.709067 | 1045.1875 | 480.3379 | 0 | 2 |
+| 1,514,656 | 3,299 | 169.711 | 72.977 | 3.440291 | 927.1875 | 348.5156 | 0 | 2 |
+
+Three exact modes agree, eight planted faults caught. [Report](verified/STAGE1_VERDICT.json) and [README](verified/README.md). SHA256SUMS PASS. WEIGHTS=0.
+PASS /tmp/wt_strike15_alpha_lru_gpu/tools/alpha-lru-layer2/PROTOCOL.md
+PASS /tmp/wt_strike15_alpha_lru_gpu/tools/alpha-lru-layer2/README.md
+PASS /tmp/wt_strike15_alpha_lru_gpu/tools/alpha-lru-layer2/STAGE1_VERDICT.json
+summary: 0 failure(s), 0 warning(s)

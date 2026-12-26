@@ -1,0 +1,29 @@
+# Wave 3O · Solved conjectures · 11 Dec 2026 Central
+- [Report](../../astra-w3o-solved-conjectures/EXCAVATION_REPORT.md) · [251 verdicts](../../astra-w3o-solved-conjectures/survey/PACKAGES.md) · [Proof](../../astra-w3o-solved-conjectures/repo/results/brown-mol/THRESHOLD.md)
+- Frozen main 68cd93d755cb0263d3aaec2acce9d6334cb2c87e. 136 branches including 133 review, 9,632 commits, 28,972 distinct branch-tip blobs.
+- GitHub PRs 147 open, 566 merged, 32 closed unmerged. Issues 539 open, 352 closed. All 147 open diffs indexed, 25 extra heads fetched.
+- Author graph 50 public repositories, 13 forks. conway-99, erdos-99, collatz, scientific-correctness, verifier and alpoge-rh-replay stand out.
+- Published source index has 581 arXiv numbers, 419 DOI paths and 46 Erdős IDs. The historic audit records seven earlier public resolutions.
+- 251 results graded at stated scope. 44 VERIFIED, 206 PARTIAL, 1 GAP_FOUND, zero whole headline theorems FALSIFIED. All N0 for priority.
+- 65 targeted reviews, 186 source screens. Another 90 document groups and 675 research/work groups PARTIAL. Full semantic audit incomplete.
+- VERIFIED at scope include S–Z real thresholds, NSS near-full, Brown–Mol, Haralambis triples, Perron reduction, line asymptotic, pinned distances, strong C6, critical graphs.
+- VERIFIED also include the 1095 exceptions 2,3,6 with 448 witnesses and 740 blocks, sharp abelian-cover bound 32 and rank-five dual Chow q≥17.
+- PARTIAL include Hadamard 2396, global 5–8-speed classifications and agnostic VC. Six-speed empty input can leave all four flags true.
+- GAP_FOUND in triangular D(n) overview and strict prefactor. Detailed argument handles both. FALSIFIED blanket shifted 58–94 open claim. Ma’s 64,66 pass.
+- Static scan of 8,382 Lean files and 152,551 theorem/lemma heads. All 13,727 required names located. 336 holes in integration exercises. No kernel replay.
+- SOP-19 hit 5/7 pillars. Law-5 S105 matches both degree-43 translated discriminants. CRT survival equals the ground0/continuum Vieta specialization.
+- math0 trace and Bayt rotation recover the boundary norms. Rigidity gives a contraction. Incentre dimension, gravity fit and Barba width prevent stronger transfers.
+- SOP-27 bedrock is hub factorization, convex modulus exclusion through 40 and one phase winding from 41 onward. Three-jump signed periods fail to extend to four.
+- Local feat/brown-mol-exact-threshold at 77968a0bbd3c1b5b74377b11d725ae5c9834a6d1. Sharp family cutoff r≥41. Existing 206-vertex witness credited.
+- 266 cell checks, 13 boundary samples, 400 hull comparisons, 28 rejection tests, 36/36 source mutants killed. Three isolated and three variant runs byte-identical.
+- Local Markdown and 13 site tests passed. Disk-backed site validation passed 1,357 pages. Hosted checks pending. No push, PR, GPU, paid API or vault write.
+- Memory violation during one stopped regex search at 589,904 KiB RSS observed. No added markers or bare asserts. Upstream 79 name and 4 URL matches preserved.
+- SHA-256 report 7e9665e011eff0a1a2711a4c3d8cb874e745f8a7fc9d1c2ca5c279e10da0616a
+- SHA-256 ledger 7a1b47a4c3e47ccd61c870257b8ddb652e998235333b4dcfb5c41d4ae6e2427c
+- SHA-256 interposition f28e64b82f5cabd98dd1e0edf168fca3c09b5f7e2a9358696518d093f36940b2
+- SHA-256 patch deb4eb465793bddb179049981a8804dc2940d94cf20af98dd1d0e9e0426236f5
+- SHA-256 proof a54d02b0911c41463bb11b9b72d3c1714821dd934ef3e3f82ee249506da290f6
+- SHA-256 checker aeffba6a5769117f5c7a7c06a140b1cf67cc5b156b02690b2a49bbab5f7c4d16
+- SHA-256 tests 673d947e8ffa98791fe5367f0dc85ac8e67c02610207cb0093512e63165feea2
+- SHA-256 each replay 1de254f3ce4115c6a23f15f68139173ebb0b77a19e34c65c47531c5e09e0a011
+- From the excavation root run `sha256sum -c SHA256SUMS`. The manifest covers this receipt and all durable evidence.

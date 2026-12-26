@@ -1,0 +1,19 @@
+/- Reading edition
+Proves the algebraic cut statement by feeding specialization, matrix and projective height
+lemmas into a general reduction.
+-/
+
+import P.AdditionalResults.A.AlgebraicSpecializationVanishing
+import P.Siegel.E.EffectiveExponentAssembly
+import P.Siegel.E.ExplicitExponentsForModelExistence
+import P.Siegel.T.TranscendenceInputAssembly
+import P.Siegel.E.ExtensionsIntoAlgebraicallyClosedFields
+
+set_option autoImplicit false
+namespace GrowthBounds.Q
+open Siegel2
+
+theorem algebraic_cut_proof : BoundedDefiningEquations :=
+  equation_height_of_inputs (FrobeniusProjectiveFiltration.Height3.explicit_model_existence FrobeniusProjectiveFiltration.PolynomialCoefficientEstimates.weight_polynomial_matrix_bound FrobeniusProjectiveFiltration.everyAtom.shear_to_monic_leading_term FrobeniusProjectiveFiltration.BoxAuxIndex.projective_height_properties FrobeniusProjectiveFiltration.everyAtom.denominator_clearing_bound3) (uniformHeightOrSubspace.I.lattice_kernel_generators_bound FrobeniusProjectiveFiltration.PolynomialCoefficientEstimates.weight_polynomial_matrix_bound FrobeniusProjectiveFiltration.everyAtom.star) FrobeniusProjectiveFiltration.BoxAuxIndex.projective_height_properties FrobeniusProjectiveFiltration.everyAtom.monic_relation_bound
+
+end GrowthBounds.Q

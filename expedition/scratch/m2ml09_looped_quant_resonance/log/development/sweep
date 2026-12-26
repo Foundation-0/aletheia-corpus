@@ -1,0 +1,32 @@
+def basin_sweep():
+    # Integer units of the finest code. No input or output hits a threshold.
+    result = {}
+    for name, grid in formats().items():
+        ticks = [int(x*2**18) for x in grid]
+        totals = [0, 0, 0, 0]
+        for k in range(2049):
+            raw = 64*k
+            saved = nearest(raw, ticks)
+            for j, threshold in enumerate((3*2**18, 2**18)):
+                totals[2*j] += int(10*raw < threshold < 10*saved)
+                totals[2*j+1] += int(10*saved < threshold < 10*raw)
+        result[name] = totals
+    return result
+
+
+def basin_oracle():
+    # Two monotone cuts suffice. Count lattice points before each midpoint.
+    from bisect import bisect_left
+    result = {}
+    for name, grid in formats().items():
+        counts = []
+        for level in (F(3, 10), F(1, 10)):
+            k = bisect_left(grid, level)
+            mid = 2048*(grid[k-1]+grid[k])
+            start = int(mid) + int(mid.denominator != 1 or k % 2 == 1)
+            gap = (int(level*4096)+1) - start
+            counts.extend([max(gap, 0), max(-gap, 0)])
+        result[name] = counts
+    return result
+
+

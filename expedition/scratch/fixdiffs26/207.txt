@@ -1,0 +1,450 @@
+MERGE ea1b975b5f Merge origin/main into fix-pr207 (skipped, diff vs first parent includes main)
+COMMIT 67eb8fc03f Address review: drop removed Zenodo source, add CI and axiom audit, check prime extension
+  FILE added .github/workflows/mixed-linear-reciprocal-rado-ci.yml (+166/-0)
+  PATCH:
+    @@ -0,0 +1,166 @@
+    +name: Mixed Linear Reciprocal Rado CI
+    +
+    +on:
+    +  push:
+    +    branches: [main]
+    +    paths:
+    +      - "studies/mixed-linear-reciprocal-rado/**"
+    +      - ".github/workflows/mixed-linear-reciprocal-rado-ci.yml"
+    +  pull_request:
+    +    paths:
+    +      - "studies/mixed-linear-reciprocal-rado/**"
+    +      - ".github/workflows/mixed-linear-reciprocal-rado-ci.yml"
+    +  workflow_dispatch:
+    +
+    +permissions:
+    +  contents: read
+    +
+    +# A newer push to a pull request cancels that pull request's older run. Runs on main are never cancelled.
+    +concurrency:
+    +  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+    +  cancel-in-progress: true
+    +
+    +jobs:
+    +  verify:
+    +    name: Lean 4.36.0 build, leanchecker and axiom audit; Python oracle ${{ matrix.python-version }}
+    +    runs-on: ubuntu-latest
+    +    timeout-minutes: 30
+    +    strategy:
+    +      fail-fast: false
+    +      matrix:
+    +        python-version: ["3.10", "3.12", "3.13"]
+    +    steps:
+    +      - uses: actions/checkout@v4
+    +        with:
+    +          persist-credentials: false
+    +
+    +      - uses: actions/setup-python@v5
+    +        with:
+    +          python-version: ${{ matrix.python-version }}
+    +
+    +      - name: Cache Lean 4.36.0 toolchain
+    +        id: cache-lean4
+    +        uses: actions/cache@v4
+    +        with:
+    +          path: ${{ runner.tool_cache }}/lean-4.36.0
+    +          key: lean4-v4.36.0-${{ runner.os }}-${{ runner.arch }}-2b7ab1ed
+    +
+    +      - name: Install Lean 4.36.0 from SHA-256-verified official release
+    +        if: steps.cache-lean4.outputs.cache-hit != 'true'
+    +        env:
+    +          LEAN_TARBALL_URL: "https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst"
+    +          LEAN_TARBALL_SHA256: "2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb"
+    +          LEAN_DIR: ${{ runner.tool_cache }}/lean-4.36.0
+    +          TMP_ARCHIVE: ${{ runner.temp }}/lean-4.36.0-linux.tar.zst
+    +        run: |
+    +          set -euo pipefail
+    +          [ "$(uname -m)" = "x86_64" ]
+    +          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-delay 5 \
+    +            -o "$TMP_ARCHIVE" "$LEAN_TARBALL_URL"
+    +          printf '%s  %s\n' "$LEAN_TARBALL_SHA256" "$TMP_ARCHIVE" | sha256sum -c -
+    +          mkdir -p "$LEAN_DIR"
+    +          tar --zstd -xf "$TMP_ARCHIVE" --strip-components=1 -C "$LEAN_DIR"
+    +          rm -f "$TMP_ARCHIVE"
+    +
+    +      - name: Add Lean 4.36.0 to PATH and verify version
+    +        env:
+    +          LEAN_DIR: ${{ runner.tool_cache }}/lean-4.36.0
+    +        run: |
+    +          set -euo pipefail
+    +          echo "$LEAN_DIR/bin" >> "$GITHUB_PATH"
+    +          "$LEAN_DIR/bin/lean" --version | grep -Fq "version 4.36.0"
+    +
+    +      - name: Hygiene (no build artefacts, CRLF, path leaks, bare assert, sorry/axiom/native_decide)
+    +        env:
+    +          PYTHONDONTWRITEBYTECODE: "1"
+    +        run: |
+    +          python3 -I -B - <<'PY'
+    +          import ast
+    +          import re
+    +          from pathlib import Path
+    +
+    +          slash = chr(47)
+    +          rx_home = re.compile(slash + "ho" + "me" + slash + r"[A-Za-z0-9._-]+")
+    +          rx_users = re.compile(slash + "Us" + "ers" + slash + r"[A-Za-z0-9._-]+")
+    +          forbidden = (r"\bsorry\b", r"\badmit\b", r"\bnative_decide\b", r"^axiom\s", r"\bunsafe\b", r"^import\s+Mathlib")
+    +          for p in sorted(Path("studies/mixed-linear-reciprocal-rado").rglob("*")):
+    +              if p.is_symlink():
+    +                  raise SystemExit(f"Symlink forbidden: {p}")
+    +              if ".lake" in p.parts or p.name == "__pycache__" or p.suffix in (".pyc", ".pyo", ".olean", ".ilean"):
+    +                  raise SystemExit(f"Build/bytecode artifact forbidden: {p}")
+    +              if not p.is_file():
+    +                  continue
+    +              raw = p.read_bytes()
+    +              if raw.startswith(b"\x7fELF") or b"\r" in raw:
+    +                  raise SystemExit(f"ELF or CRLF forbidden: {p}")
+    +              txt = raw.decode("utf-8")
+    +              if rx_home.search(txt) or rx_users.search(txt):
+    +                  raise SystemExit(f"Host path leak in {p}")
+    +              if p.suffix == ".py":
+    +                  for node in ast.walk(ast.parse(txt, filename=str(p))):
+    +                      if isinstance(node, ast.Assert):
+    +                          raise SystemExit(f"Bare assert in {p}:{node.lineno}")
+    +              if p.suffix == ".lean" and p.name != "VerifyAxioms.lean":
+    +                  for tok in forbidden:
+    +                      if re.search(tok, txt, flags=re.MULTILINE):
+    +                          raise SystemExit(f"Forbidden Lean token {tok} in {p}")
+    +          print("HYGIENE_PASS=1")
+    +          PY
+    +
+    +      - name: Lean lake build (-DwarningAsError=true), leanchecker --fresh, and axiom audit
+    +        env:
+    +          PYTHONDONTWRITEBYTECODE: "1"
+    +        run: |
+    +          python3 -I -B - <<'PY'
+    +          import re
+    +          import shutil
+    +          import subprocess
+    +          import tempfile
+    +          from pathlib import Path
+    +
+    +          study = Path("studies/mixed-linear-reciprocal-rado")
+    +          lean_src = (study / "MixedLinearReciprocalRado.lean").read_text(encoding="utf-8")
+    +          verify_src = (study / "VerifyAxioms.lean").read_text(encoding="utf-8")
+    +          thms = re.findall(r"^theorem\s+([A-Za-z0-9_']+)\b", lean_src, flags=re.MULTILINE)
+    +          checked = re.findall(r"^#print axioms\s+(?:[A-Za-z0-9_']+\.)?([A-Za-z0-9_']+)\s*$", verify_src, flags=re.MULTILINE)
+    +          missing = sorted(set(thms) - set(checked))
+    +          if missing:
+    +              raise SystemExit(f"theorems without #print axioms: {missing}")
+    +          expected_log = (study / "axiom_audit.log").read_text(encoding="utf-8")
+    +          with tempfile.TemporaryDirectory() as td:
+    +              proj = Path(td) / "leanproj"
+    +              shutil.copytree(study, proj, ignore=shutil.ignore_patterns(".lake", "__pycache__"))
+    +              subprocess.run(["lake", "build"], cwd=proj, check=True)
+    +              subprocess.run(["lake", "env", "leanchecker", "--fresh", "MixedLinearReciprocalRado"], cwd=proj, check=True)
+    +              ax = subprocess.run(["lake", "env", "lean", "VerifyAxioms.lean"],
+    +                                  cwd=proj, capture_output=True, text=True, check=True)
+    +              if ax.stdout != expected_log:
+    +                  raise SystemExit("VerifyAxioms.lean stdout != axiom_audit.log")
+    +              if "sorryAx" in ax.stdout:
+    +                  raise SystemExit("sorryAx in axiom audit")
+    +          print("LEAN_BUILD_LEANCHECKER_AXIOM_AUDIT_PASS=1")
+    +          PY
+    +
+    +      - name: Python oracle under -I, -I -O and -I -B -W error (outputs must be identical)
+    +        working-directory: studies/mixed-linear-reciprocal-rado
+    +        env:
+    +          PYTHONDONTWRITEBYTECODE: "1"
+    +        run: |
+    +          set -euo pipefail
+    +          out_b="$(mktemp)"
+    +          out_ob="$(mktemp)"
+    +          out_we="$(mktemp)"
+    +          trap 'rm -f "$out_b" "$out_ob" "$out_we"' EXIT
+    +          for script in verify_mixed_rado.py; do
+    +            python3 -I -B "$script" > "$out_b"
+    +            python3 -I -O -B "$script" > "$out_ob"
+    +            python3 -I -B -W error "$script" > "$out_we"
+    +            cmp -s "$out_b" "$out_ob"
+    +            cmp -s "$out_b" "$out_we"
+    +            cat "$out_b"
+    +          done
+    +          sha256sum -c SHA256SUMS
+    +
+    +      - name: Verify clean working tree
+    +        run: |
+    +          git status --porcelain --untracked-files=all | grep -q . && { echo "Dirty working tree"; exit 1; } || true
+  FILE modified README.md (+1/-0)
+  PATCH:
+    @@ -14,6 +14,7 @@ What is here today:
+     
+     - **[Coprime neighbours and small prime factors of binomial coefficients](studies/erdos_1100_1095/README.md)** — Erdős #1100 and #1095. An exhaustive search over subset orders gives G(k) = 1, 2, 4, 7, 13, 22, 38, 62 for k = 1..8, checked against a stored certificate, together with an upper bound on the growth of g(k) that rests on an analytic argument, not on a machine check. The check is a Python verifier with a C++ search, run by [its CI workflow](.github/workflows/erdos-1100-1095-ci.yml). Not Lean-verified.
+     - **[Stepanov and Padé auxiliary polynomials](studies/stepanov/README.md)** — exact Python synthesis and independent replay for 72 finite-field curves, effective binomial irrationality measures and a sharp bivariate index obstruction. [Comparison tables](studies/stepanov/RESULTS.md).
+    +- **[Mixed linear–reciprocal Rado numbers](studies/mixed-linear-reciprocal-rado/README.md)** — exact values $F(k,\ell)=k\ell+k-1$ on infinite progressions of $\ell$ and uniform bounds $k\ell+k-1\le F(k,\ell)\le k\ell+k$ (odd $\ell$) or $k\ell+2k$ (even $\ell$) for $k\ge4$, $\ell\ge k^2$. Pure-`Init` Lean 4.36.0 proof with a committed axiom audit and an exact-rational Python oracle, both run in [CI](.github/workflows/mixed-linear-reciprocal-rado-ci.yml). Not peer reviewed; priority subject to literature review.
+     - **[Progression-free sets and delayed additive bases](studies/erdos-142-28/README.md)** — four-term progressions in $(\mathbb Z/4\mathbb Z)^5$ ($424\le r_4\le450$), transversal multiplicities for prime lengths and horizons of capped additive bases, variants of [Erdős 142](https://www.erdosproblems.com/142) and [28](https://www.erdosproblems.com/28). Four independent exact programs, replayed in CI on Python 3.11 to 3.13.
+     - **[AREAS.md](AREAS.md)** — survey of where Foundation-0 can make progress in mathematics.
+     - **[Future-back unlocks for big descents](docs/FUTURE_BACK_UNLOCKS.md)** with its [deterministic minor scan](docs/future_back_unlocks_scan.py) and [exact checks](docs/future_back_unlocks_checks.py) — where ordinary log-concavity outlives real-rootedness in the big-descent rows, with exact counts.
+  FILE added studies/mixed-linear-reciprocal-rado/.gitignore (+5/-0)
+  PATCH:
+    @@ -0,0 +1,5 @@
+    +.lake/
+    +*.olean
+    +__pycache__/
+    +*.pyc
+    +!axiom_audit.log
+  FILE modified studies/mixed-linear-reciprocal-rado/HEADLINER_ENTRY.json (+3/-3)
+  PATCH:
+    @@ -1,8 +1,8 @@
+     {
+       "title": "Exact progressions and uniform additive bounds for mixed linear-reciprocal Rado numbers",
+       "tex": "k\\ell+k-1\\le F(k,\\ell)\\le k\\ell+k(2-(\\ell\\bmod 2)),\\qquad kt+k-1\\mid(k-1)(\\ell-t)\\implies F(k,\\ell)=k\\ell+k-1",
+    -  "text": "For $k\\ge4$ and $\\ell\\ge k^2$, any avoiding two-colouring reaching $k\\ell$ forces $1,\\dots,k-1$ red by reciprocal splitting, which pins $k$ blue, $k\\ell$ red, and blue bands on both sides of $k\\ell$. Balancing two opposite-side denominators yields $F(k,\\ell)=k\\ell+k-1$ on infinite arithmetic progressions for every $k\\ge4$ (including $\\ell=1+(2k-1)j$), beating the eventual $(k+1)\\ell$ bound by $\\ell-k+1$, and forces $F(k,\\ell)\\le k\\ell+k$ for odd $\\ell$ and $k\\ell+2k$ for even $\\ell$.",
+    -  "evidence": "Standalone Init-only Lean 4.36.0 proof replayed with leanchecker (-v and --fresh); axioms restricted to propext, Classical.choice, Quot.sound; exact-arithmetic Python oracle verified across three execution modes on 680 uniform bounds, 510 exact thresholds and 16 negative controls.",
+    +  "text": "For $k\\ge4$ and $\\ell\\ge k^2$, any avoiding two-colouring reaching $k\\ell$ forces $1,\\dots,k-1$ red by reciprocal splitting, which pins $k$ blue, $k\\ell$ red, and blue bands on both sides of $k\\ell$. Balancing two opposite-side denominators yields $F(k,\\ell)=k\\ell+k-1$ on infinite arithmetic progressions for every $k\\ge4$ (including $\\ell=1+(2k-1)j$), and forces $F(k,\\ell)\\le k\\ell+k$ for odd $\\ell$ and $k\\ell+2k$ for even $\\ell$.",
+    +  "evidence": "Standalone Init-only Lean 4.36.0 proof (lake build with -DwarningAsError=true, leanchecker --fresh, committed #print axioms audit; axioms restricted to propext, Classical.choice, Quot.sound), re-run in CI; exact-arithmetic Python oracle verified across three execution modes on 680 uniform bounds, 510 exact thresholds, 128 prime-extension colourings and 18 negative controls.",
+       "url": "https://github.com/Foundation-0/math0/tree/main/studies/mixed-linear-reciprocal-rado",
+    -  "problem": "Determine the mixed off-diagonal Rado number F(k,l) for x_1+...+x_k=y in red against 1/x_1+...+1/x_l=1/y in blue when k>=4 and l>=k^2, tightening prior 3kl and eventual (k+1)l upper bounds."
+    +  "problem": "Determine the mixed off-diagonal Rado number F(k,l) for x_1+...+x_k=y in red against 1/x_1+...+1/x_l=1/y in blue when k>=4 and l>=k^2, tightening the 3kl upper bound of Gaiser-Zavhorodko (arXiv:2612.02949, Theorem 4.4)."
+     }
+  FILE modified studies/mixed-linear-reciprocal-rado/README.md (+13/-10)
+  PATCH:
+    @@ -6,6 +6,8 @@ or a blue solution to
+     $$\sum_{i=1}^{\ell} \frac{1}{x_i} = \frac{1}{y},$$
+     with repetitions allowed in both equations.
+     
+    +**Status.** Items 1 and 2 of the theorem below are formally verified by the Lean 4.36.0 kernel (`Mixed.progression`, `Mixed.near`, `Mixed.lower`) for all $k \ge 4$ and $\ell \ge k^2$, and are re-run by [CI](../../.github/workflows/mixed-linear-reciprocal-rado-ci.yml) together with an exact Python oracle on finite ranges. The prime-extension remark in the Mechanism section is Theorem 4.1 of the cited paper; here it is checked by the oracle on 128 pairs $(k, \ell)$ and is not a Lean theorem. Not peer reviewed; priority is subject to independent literature review.
+    +
+     **Theorem.** Assume $k \ge 4$ and $\ell \ge k^2$.
+     1. **Exact infinite progressions.** Whenever $1 \le t \le k - 2$ and $(kt + k - 1) \mid (k - 1)(\ell - t)$,
+        $$F(k, \ell) = k\ell + k - 1.$$
+    @@ -16,7 +18,9 @@ with repetitions allowed in both equations.
+        $$k\ell + k - 1 \le F(k, \ell) \le k\ell + 2k.$$
+        Hence $F(k, \ell) = k\ell + O(k)$ uniformly across $\ell \ge k^2$.
+     
+    -Gaiser and Zavhorodko ([arXiv:2612.02949](https://arxiv.org/abs/2612.02949)) established the lower bound $k\ell + k - 1$ and upper bound $3k\ell$ in this range; He ([doi:10.5281/zenodo.25029513](https://doi.org/10.5281/zenodo.25029513)) subsequently reported an eventual fixed-$k$ upper bound $(k + 1)\ell$. The sharp progressions improve $(k + 1)\ell$ by $\ell - k + 1$, and the uniform estimate collapses the additive error from linear in $\ell$ to $O(k)$. Priority of the sharp family and uniform estimate remains subject to independent literature review.
+    +Gaiser and Zavhorodko, *Off-diagonal Rado numbers for equations with unit fractions* ([arXiv:2612.02949](https://arxiv.org/abs/2612.02949), version 1), prove the lower bound $F(k,\ell) \ge k\ell + k - 1$ for $k \le \ell$, with $F(k,\ell) \ge k\ell + k$ when $k\ell + k - 1$ is prime (their Theorem 4.1), and the upper bound $F(k,\ell) \le 3k\ell$ for $k \ge 4$ and all $\ell \ge k^2$ (their Theorem 4.4). The range $\ell \ge k^2$ above is the range of that proof. The exact values on the progressions in item 1 and the bounds $k\ell + k$ and $k\ell + 2k$ in item 2 are what this study proves; priority remains subject to independent literature review.
+    +
+    +An earlier version of this study also compared with a reported eventual fixed-$k$ upper bound $(k+1)\ell$ from a Zenodo record (DOI `10.5281/zenodo.25029513`, whose tombstone gives the DOI as `...25029514`). That record has been removed by Zenodo (HTTP 410, "Record deleted", removal reason "spam", 2026-12-18), so its claim cannot be read or checked, and **this study makes no comparison with it**.
+     
+     ## Mechanism
+     
+    @@ -30,28 +34,27 @@ In the reverse direction, any avoiding colouring reaching $k\ell$ is rigid from
+       $$\frac{a}{k\ell - s} + \frac{\ell - a}{k\ell + q} = \frac{1}{k} \iff k a (q + s) = q(k\ell - s).$$
+       At $q = k - 1$, coprimality $\gcd(k, k - 1) = 1$ forces $k \mid s$, so $s = kt$ ($1 \le t \le k - 2$) and integrality of $a$ becomes $(kt + k - 1) \mid (k - 1)(\ell - t)$. Choosing $(t, q) = (1, k)$ for odd $\ell$ and $(t, q) = (2, 2k)$ for even $\ell$ gives $a = (\ell - t)/2 \in \mathbb{Z}$ unconditionally (`Mixed.near`).
+     
+    -When $p = k\ell + k - 1$ is prime, extending the canonical colouring by placing $p$ in blue still avoids $U_\ell$ (clearing denominators modulo $p$ rules out any use of $p$, while avoiding $p$ keeps $\sum 1/x_i > 1/k$), so $F(k, \ell) \ge k\ell + k$. Combined with the odd-$\ell$ upper bound, every odd $\ell \ge k^2$ with $k\ell + k - 1$ prime satisfies $F(k, \ell) = k\ell + k$, showing that the odd-$\ell$ upper bound cannot be lowered. Whether the even-$\ell$ upper bound $k\ell + 2k$ tightens to $k\ell + k$ remains open.
+    +*(Argued; Theorem 4.1 of Gaiser–Zavhorodko; not a Lean theorem here.)* When $p = k\ell + k - 1$ is prime, extending the canonical colouring by placing $p$ in blue still avoids $U_\ell$ (clearing denominators modulo $p$ rules out any use of $p$, while avoiding $p$ keeps $\sum 1/x_i > 1/k$), so $F(k, \ell) \ge k\ell + k$. Combined with the odd-$\ell$ upper bound, every odd $\ell \ge k^2$ with $k\ell + k - 1$ prime satisfies $F(k, \ell) = k\ell + k$, showing that the odd-$\ell$ upper bound cannot be lowered. The oracle checks the extension colouring exactly (no red $k$-sum, and no blue solution through $p$ by the $p$-adic denominator argument combined with the interval $[(\ell-m)/(k\ell-1), (\ell-m)/k]$) for the 128 pairs with $4 \le k \le 8$, odd or even $\ell \in [k^2, k^2+79]$ and $p$ prime, e.g. $(k,\ell) = (4,17)$, $p = 71$. Whether the even-$\ell$ upper bound $k\ell + 2k$ tightens to $k\ell + k$ remains open.
+     
+     ## Files
+     
+    -- [`MixedLinearReciprocalRado.lean`](MixedLinearReciprocalRado.lean): standalone `Init`-only Lean 4.36.0 proof (`Mixed.lower`, `Mixed.initial`, `Mixed.finish`, `Mixed.sharp`, `Mixed.near`, `Mixed.progression`), depending only on `[propext, Classical.choice, Quot.sound]`.
+    -- [`verify_mixed_rado.py`](verify_mixed_rado.py): exact-arithmetic (`fractions.Fraction`) certificate verifier checking 680 uniform bounds, 510 sharp thresholds, and 16 negative controls.
+    +- [`MixedLinearReciprocalRado.lean`](MixedLinearReciprocalRado.lean): standalone `Init`-only Lean 4.36.0 proof (`Mixed.lower`, `Mixed.initial`, `Mixed.finish`, `Mixed.sharp`, `Mixed.near`, `Mixed.progression`), built with `lake build` (`-DwarningAsError=true` in `lakefile.toml`); [`VerifyAxioms.lean`](VerifyAxioms.lean) prints `#print axioms` for every theorem, the output is committed as [`axiom_audit.log`](axiom_audit.log) and diffed in CI. Axioms: at most `[propext, Classical.choice, Quot.sound]`; no `sorry`, `native_decide` or custom axiom.
+    +- [`verify_mixed_rado.py`](verify_mixed_rado.py): exact-arithmetic (`fractions.Fraction`) certificate verifier checking 680 uniform bounds, 510 sharp thresholds, the prime-extension colouring for 128 pairs, and 18 negative controls.
+     - [`HEADLINER_ENTRY.json`](HEADLINER_ENTRY.json): structured summary record.
+     - [`SHA256SUMS`](SHA256SUMS): integrity checksums.
+     
+     ## Reproduce
+     
+    -Requires Lean 4.36.0 (`lean`, `leanchecker`) and Python 3.10+ (standard library only).
+    +Requires Lean 4.36.0 (`lake`, `lean`, `leanchecker`) and Python 3.10+ (standard library only). Note that `lean/lean-toolchain` at the repository root pins an older toolchain; this study has its own `lean-toolchain` (v4.36.0) and is built from this directory by [CI](../../.github/workflows/mixed-linear-reciprocal-rado-ci.yml) (Python 3.10, 3.12, 3.13).
+     
+     ```sh
+     sha256sum -c SHA256SUMS
+    -lean -DwarningAsError=true -o MixedLinearReciprocalRado.olean MixedLinearReciprocalRado.lean
+    -LEAN_PATH=. leanchecker -v MixedLinearReciprocalRado
+    -LEAN_PATH=. leanchecker --fresh MixedLinearReciprocalRado
+    -rm -f MixedLinearReciprocalRado.olean
+    +lake build
+    +lake env leanchecker --fresh MixedLinearReciprocalRado
+    +lake env lean VerifyAxioms.lean | diff - axiom_audit.log
+     python3 -I -B verify_mixed_rado.py
+     python3 -I -O -B verify_mixed_rado.py
+     python3 -I -B -W error verify_mixed_rado.py
+     ```
+     
+    -All three Python invocations produce byte-identical output: `bounds 680 sharp 510 rejected 16`.
+    +All three Python invocations produce byte-identical output (CI compares them): `bounds 680 sharp 510 prime-extension 128 rejected 18`.
+  FILE modified studies/mixed-linear-reciprocal-rado/SHA256SUMS (+8/-3)
+  PATCH:
+    @@ -1,4 +1,9 @@
+     cf7d5cd6fd95da94b9830dc6904702cd7fa1bc583179fcf88e085308c2ff10c9  MixedLinearReciprocalRado.lean
+    -dd4121755348df267047c57b1ed0ac794f843606689fb96489df528fe1559ec8  verify_mixed_rado.py
+    -11350bc8d667b45ce57e977b01b741ca534a26f4f2031366f32ff81c94b0aa94  HEADLINER_ENTRY.json
+    -25b91acbf9a036ee5bffd6b2285110113b33eea69481f607d9d976439860e4f6  README.md
+    +0ef59e962b40d1e24a19d99e18a97844db0aef0c27b1c1c1ea3cd6fa84aa8dc4  verify_mixed_rado.py
+    +812c49e00afa957395599f19e39897cf97e5125644cbed7eaf493eddfd40bc35  README.md
+    +d0a5fc457bdd6d3c10a8479d48f514c8459dd37c2f6fe827acc9eb257a1c5497  HEADLINER_ENTRY.json
+    +3f8b15eda86e3359d43882e2e41d6d5834b5f0d2d16530e76fa6decdd5d39f7b  lakefile.toml
+    +582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a  lean-toolchain
+    +75f0ae44122622a598a22630849ce183953b7d51d39deed7e20d0f7fe5ea32ac  lake-manifest.json
+    +1b535b19ef4c8b73bbffc7c88ee17e32784003f96133bbf6d0608410494d6d75  VerifyAxioms.lean
+    +2719b25c647df961a3a22bacda8f8e22bdd12090235a8fbbed3e85ca620bd066  axiom_audit.log
+  FILE added studies/mixed-linear-reciprocal-rado/VerifyAxioms.lean (+23/-0)
+  PATCH:
+    @@ -0,0 +1,23 @@
+    +import MixedLinearReciprocalRado
+    +
+    +#print axioms Mixed.copies
+    +#print axioms Mixed.join
+    +#print axioms Mixed.fill
+    +#print axioms Mixed.band
+    +#print axioms Mixed.heavy
+    +#print axioms Mixed.lower
+    +#print axioms Mixed.forceR
+    +#print axioms Mixed.forceB
+    +#print axioms Mixed.center
+    +#print axioms Mixed.sides
+    +#print axioms Mixed.splitBan
+    +#print axioms Mixed.room
+    +#print axioms Mixed.plain
+    +#print axioms Mixed.big
+    +#print axioms Mixed.first
+    +#print axioms Mixed.second
+    +#print axioms Mixed.initial
+    +#print axioms Mixed.finish
+    +#print axioms Mixed.sharp
+    +#print axioms Mixed.near
+    +#print axioms Mixed.progression
+  FILE added studies/mixed-linear-reciprocal-rado/axiom_audit.log (+21/-0)
+  PATCH:
+    @@ -0,0 +1,21 @@
+    +'Mixed.copies' does not depend on any axioms
+    +'Mixed.join' does not depend on any axioms
+    +'Mixed.fill' depends on axioms: [propext, Quot.sound]
+    +'Mixed.band' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Mixed.heavy' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Mixed.lower' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Mixed.forceR' does not depend on any axioms
+    +'Mixed.forceB' does not depend on any axioms
+    +'Mixed.center' depends on axioms: [propext]
+    +'Mixed.sides' depends on axioms: [propext, Quot.sound]
+    +'Mixed.splitBan' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Mixed.room' depends on axioms: [propext, Quot.sound]
+    +'Mixed.plain' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Mixed.big' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Mixed.first' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Mixed.second' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Mixed.initial' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Mixed.finish' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Mixed.sharp' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Mixed.near' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Mixed.progression' depends on axioms: [propext, Classical.choice, Quot.sound]
+  FILE added studies/mixed-linear-reciprocal-rado/lake-manifest.json (+5/-0)
+  PATCH:
+    @@ -0,0 +1,5 @@
+    +{"version": "1.1.0",
+    + "packagesDir": ".lake/packages",
+    + "packages": [],
+    + "name": "mixedLinearReciprocalRado",
+    + "lakeDir": ".lake"}
+  FILE added studies/mixed-linear-reciprocal-rado/lakefile.toml (+6/-0)
+  PATCH:
+    @@ -0,0 +1,6 @@
+    +name = "mixedLinearReciprocalRado"
+    +defaultTargets = ["MixedLinearReciprocalRado"]
+    +
+    +[[lean_lib]]
+    +name = "MixedLinearReciprocalRado"
+    +moreLeanArgs = ["-DwarningAsError=true"]
+  FILE added studies/mixed-linear-reciprocal-rado/lean-toolchain (+1/-0)
+  PATCH:
+    @@ -0,0 +1 @@
+    +leanprover/lean4:v4.36.0
+  FILE modified studies/mixed-linear-reciprocal-rado/verify_mixed_rado.py (+50/-1)
+  PATCH:
+    @@ -23,6 +23,45 @@ def lower(k, l, n):
+         need(F(l, blue[-1]) > F(1, blue[0]), "blue range")
+     
+     
+    +def is_prime(p):
+    +    return p >= 2 and all(p % d for d in range(2, int(p**0.5)+1))
+    +
+    +
+    +def extension(k, l):
+    +    """The canonical colouring of [1, p], p = k*l+k-1 prime, with p coloured blue.
+    +
+    +    Checks (exactly) that it has no red solution of the k-sum equation and no blue
+    +    solution of the l-term reciprocal equation, which gives F(k, l) >= k*l+k.
+    +    This is Theorem 4.1 of Gaiser-Zavhorodko (arXiv:2612.02949v1); here it is only
+    +    checked for the (k, l) the oracle visits, not proved in Lean."""
+    +    z, p = k*l, k*l+k-1
+    +    need(is_prime(p) and k >= 4 and l >= k*k, "prime domain")
+    +    red = list(range(1, k)) + list(range(z, p))
+    +    mask = sum(1 << x for x in red)
+    +    sums = 1
+    +    for _ in range(k):
+    +        out = 0
+    +        for x in red:
+    +            out |= sums << x
+    +        sums = out & ((1 << (p+1))-1)
+    +    need(not sums & mask, "red collision")
+    +    # Blue vertices are [k, z-1] and p.  A blue solution avoiding p has
+    +    # sum >= l/(z-1) > 1/k >= 1/y (as in `lower`).  A solution using p exactly m
+    +    # times (1 <= m <= l): the other l-m terms have denominators < p, so their sum R
+    +    # has denominator coprime to p, hence so must 1/y - m/p; and R lies in
+    +    # [(l-m)/(z-1), (l-m)/k].
+    +    need(F(l, z-1) > F(1, k), "blue range")
+    +    for m in range(1, l+1):
+    +        for y in list(range(k, z)) + [p]:
+    +            t = F(1, y) - F(m, p)
+    +            if t.denominator % p == 0:
+    +                continue
+    +            if m == l:
+    +                need(t != 0, "blue solution through p")
+    +            else:
+    +                need(not F(l-m, z-1) <= t <= F(l-m, k), "blue solution through p")
+    +
+    +
+     def edge(k, l, n, color, y, xs):
+         need(color in (0, 1), "color")
+         need(len(xs) == (l if color else k), "arity")
+    @@ -140,6 +179,8 @@ def check(c, y, xs):
+             ("vertex", lambda: check(1, 4, [0]*22)),
+             ("vertex", lambda: check(0, 92, [89, 1, 1, 1])),
+             ("color", lambda: check(2, 4, [1]*4)),
+    +        ("prime domain", lambda: extension(4, 18)),
+    +        ("prime domain", lambda: extension(3, 17)),
+             ("satisfiable", lambda: need(refute([check(0, 4, [1]*4)], {}),
+                                          "satisfiable")),
+         ]
+    @@ -170,7 +211,15 @@ def main():
+                     lower(k, l, k*l+m-1)
+                     upper(k, l, t, m, k*l+m)
+                     exact += 1
+    -    print("bounds", near, "sharp", exact, "rejected", controls())
+    +    ext = 0
+    +    for k in range(4, 9):
+    +        for l in range(k*k, k*k+80):
+    +            if is_prime(k*l+k-1):
+    +                extension(k, l)
+    +                ext += 1
+    +    need(ext > 0, "no prime case")
+    +    print("bounds", near, "sharp", exact, "prime-extension", ext,
+    +          "rejected", controls())
+     
+     
+     if __name__ == "__main__":
+COMMIT f5b3ba04a1 verify_mixed_rado.py: use math.isqrt instead of a float power in is_prime; regenerate SHA256SUMS
+  FILE modified studies/mixed-linear-reciprocal-rado/SHA256SUMS (+1/-1)
+  PATCH:
+    @@ -1,5 +1,5 @@
+     cf7d5cd6fd95da94b9830dc6904702cd7fa1bc583179fcf88e085308c2ff10c9  MixedLinearReciprocalRado.lean
+    -0ef59e962b40d1e24a19d99e18a97844db0aef0c27b1c1c1ea3cd6fa84aa8dc4  verify_mixed_rado.py
+    +101d6f9663fda2ecdb57569d8248be433cfe5e6c1517d581bdf243ee9a39dedc  verify_mixed_rado.py
+     812c49e00afa957395599f19e39897cf97e5125644cbed7eaf493eddfd40bc35  README.md
+     d0a5fc457bdd6d3c10a8479d48f514c8459dd37c2f6fe827acc9eb257a1c5497  HEADLINER_ENTRY.json
+     3f8b15eda86e3359d43882e2e41d6d5834b5f0d2d16530e76fa6decdd5d39f7b  lakefile.toml
+  FILE modified studies/mixed-linear-reciprocal-rado/verify_mixed_rado.py (+2/-2)
+  PATCH:
+    @@ -1,5 +1,5 @@
+     from fractions import Fraction as F
+    -from math import gcd
+    +from math import gcd, isqrt
+     
+     
+     def need(ok, why):
+    @@ -24,7 +24,7 @@ def lower(k, l, n):
+     
+     
+     def is_prime(p):
+    -    return p >= 2 and all(p % d for d in range(2, int(p**0.5)+1))
+    +    return p >= 2 and all(p % d for d in range(2, isqrt(p)+1))
+     
+     
+     def extension(k, l):

@@ -1,0 +1,25 @@
+# Split gauges for Riesz energy and periodic spin gaps
+- PR https://github.com/Foundation-0/point-charges/pull/36 on `feat/split-gauge-riesz-spin-gaps` into `main`.
+- Commit `19ada5a3d55ca920e864fcb2ac4fd155fd166236`. Proofs and transcripts in `studies/split_gauge/`.
+- Use the 2^m normalised sign corners only, keeping the last coordinate neutral outside the parity in odd m. The six-cube balance is a corner comparison, with no continuum covering claim.
+- Exact E2 at t=1/6 on S², S³, S⁴, S⁵ respectively equals 705043/48618, 354950702/5207475, 156340927682612476/531231860434275, 14609956123748/12117936425.
+- `energy.tsv` gives E, E′, E″ and minimiser enclosures for log, 1, 2, 4, 6. `spectrum.tsv` certifies all tangent eigenvalues in 45 cases, radii 1/10^7.
+- S² has unique curve minimum t=0. S⁴ has a unique minimum for each sample, nonmonotone in s, and stretching the neutral coordinate gives strict descent.
+- S³ at t=√5−2 has E2=68, E4=46, E6=283/8 and E2″=45+20√5. Strict global curve minimum and unrestricted saddle for log and every s>0, no switch. Sampled inertia (−,0,+)=(6,6,36).
+- S⁵ has E2((√7−2)/3)=(389284−29184√7)/259. Every finite minimiser lies strictly between 1/6 and (√7−2)/3, increasing to the latter as s grows.
+- E2(4/19)=3077171841882636/2554029179275. This parameter beats both reference points by >1/100, 1/40, 1/14, 1/5, 2/5 respectively for log, 1, 2, 4, 6.
+- At t=1/6 the S⁵ negative count changes 128→122 in (17388156,17388157)/2^25 and 122→113 in (103981656,103981658)/2^25.
+- Along the S⁵ minimum it changes 110→101 in (369047,369048)/65536, with 15 exact rotation modes at both ends. These are net changes, without uniqueness claims.
+- For N≥2n periodic projector rings let k=n−1, A=n(n²−1)/6. Replace Knabe 1/k and Gosset–Mozgunov k/A by (k−1/k)/(A−1), strictly smaller for n>3.
+- For n=3..7 the thresholds are 1/2, 8/27, 15/76, 12/85, 7/66. At the old threshold, guaranteed gaps are 0, 1/196, 1/321, 1/546, 5/4466.
+- Cyclic degree-two duals force ranks N−1 (cycle), k (support block), k−1 (Schur defect) at zero target. Each threshold is sharp in its respective local-square class only.
+- Unit maximal-spin projectors. AKLT n=4,5,6 yields 141/500, 17/50, 43/125 (N≥2n−3). Six-site open gap in [249/625,797/2000). Direct gain >11/250 over corrected six-site class.
+- MG n=6 three-vector dual gives α≤−126848155771763737573/5395761420797186599653<−23/1000 on translated quadratic masks. Minimal positive window n=7 gives 13/200, n=8 gives 13/125 for even N≥10,12 respectively.
+- CPU only, CUDA_VISIBLE_DEVICES empty, WEIGHTS=0. C11/GMP 17,895,680 profiles + 1,985 PSD tests in 1.490 s combined, 12,011,615 profiles/s, VmHWM 5,876 KiB. ASan/UBSan 2.742 s, 16,392 KiB.
+- PASS `bash studies/split_gauge/check.sh` with Python 3.12.16, 45.54 s, child peak 66,872 KiB. `cc -std=c11 -O3 -Wall -Wextra -Werror` and sanitised builds agree byte for byte.
+- PASS `python3` with `-I -B`, `-I -O -B`, `-I -B -W error` on energy.py, spectrum.py, kernels.py, corrected.py, spin.py, test_certificates.py. Nine controls per mode, independent rational LDL reconstruction.
+- PASS dense proposal and ia.py cross-check, `python3 tests/test_ia.py`, `python3 verify_arb.py certificates/*.json`, `python3 tests/test_verifier_rejects.py`. No Lean or Mathlib build.
+- PASS same full suite with Python 3.14.8 (51.17 s, 66,936 KiB). A separate 64-decimal-place directed rational Gram calculation agreed on all 90 E/E′/E″ enclosures.
+- PASS regenerated original n=3..6 files in a temporary directory via `python3 make_certs.py` and `python3 verify_arb.py certificates/*.json`.
+- GitHub CI PASS, 6/6 checks on the stated SHA. Riesz spectra and spin gaps (76 s), verify (412 s), Juno, Analyze (Python), Analyze (Actions) and CodeQL all green.
+- Takeaway — breaking parity symmetry exposes unstable tangent modes. Retaining the upper local spectral endpoint improves the generic gap criterion. Freeing pair coefficients uses further model-specific relations.

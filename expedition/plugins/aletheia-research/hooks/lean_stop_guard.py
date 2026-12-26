@@ -21,7 +21,10 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-from typing import Any
+
+TYPE_CHECKING = False  # Importing `typing` costs ~2 ms on every hook call.
+if TYPE_CHECKING:
+    from typing import Any
 
 
 # Import Lean lexer from sibling mcp_server/security.py safely under `-I -B`

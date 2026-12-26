@@ -1,0 +1,74 @@
+--- ahrazzle/Gemma-4-E4B-it-E8Y-PCWSC-C2-4.5bpw-mlabs:before
++++ ahrazzle/Gemma-4-E4B-it-E8Y-PCWSC-C2-4.5bpw-mlabs:after
+@@ -12,14 +12,14 @@
+ - e8-lattice
+ - 4.5-bit
+-- siliquant
++- moissanite-labs
+ - gemma4
+ - research
+ ---
+ 
+-# SiliGemma-4-E4B (`SQ4_E8Y`, 4.50 bpw Gosset E_8 + Low-Rank Stability Guard)
++# Gemma-4-E4B-it-E8Y-PCWSC-C2-4.5bpw-mlabs
+ 
+ ## In plain words
+ 
+-SiliGemma-4-E4B is a 4.5-bit compressed copy of Google's Gemma 4 E4B instruction model, which takes text (and images) and writes replies. It is built from the original weights, with the 342 language-model linear layers repacked into a lattice format that stores 256 weights in 144 bytes, while embeddings, norms, vision and audio towers stay in 16-bit. It is for people who want to run the model with less memory: the whole checkpoint is 10.76 GiB instead of 16.04 GiB, and it fits in a 12 GiB GPU when loaded through the bundled Triton runtime. It is not a new model and it inherits the base model's limits; on MMLU it scores 32.50% against 35.83% for the 16-bit original, so expect a small quality loss. The honest trade-off is that the fused Triton kernel is slower in this measurement (7.945 tok/s) than the unpacked 16-bit path (20.580 tok/s), so the packed runtime buys memory, not speed. Use the chat template when prompting it, and compile the included C library if you want CPU inference.
++Moissanite Gemma-4-E4B is a 4.5-bit compressed copy of Google's Gemma 4 E4B instruction model, which takes text (and images) and writes replies. It is built from the original weights, with the 342 language-model linear layers repacked into a lattice format that stores 256 weights in 144 bytes, while embeddings, norms, vision and audio towers stay in 16-bit. It is for people who want to run the model with less memory: the whole checkpoint is 10.76 GiB instead of 16.04 GiB, and it fits in a 12 GiB GPU when loaded through the bundled Triton runtime. It is not a new model and it inherits the base model's limits; on MMLU it scores 32.50% against 35.83% for the 16-bit original, so expect a small quality loss. The honest trade-off is that the fused Triton kernel is slower in this measurement (7.945 tok/s) than the unpacked 16-bit path (20.580 tok/s), so the packed runtime buys memory, not speed. Use the chat template when prompting it, and compile the included C library if you want CPU inference.
+ 
+ | Quick read | Result |
+@@ -43,5 +43,5 @@
+ - **Register-direct E8 packing:** each 256-weight block is stored as even-parity 4-bit nibbles in the Gosset E8 lattice, a dense sphere packing in eight dimensions, with one parity bit that a verifier can check offline. All 493,158,400 blocks passed the parity check.
+ 
+-`SiliGemma-4-E4B-E8Y-PCWSC-C2-4.5bpw` is a `4.5044 bpw` quantized release of [`google/gemma-4-E4B-it`](https://huggingface.co/google/gemma-4-E4B-it) (`Gemma4ForConditionalGeneration`) packed in the zero-LUT, register-direct Gosset $E_8$ lattice format (`SQ4_E8Y`, `144 bytes / 256 weights = 4.5000 bpw` payload plus FP16 column inverse scales).
++`Gemma-4-E4B-it-E8Y-PCWSC-C2-4.5bpw-mlabs` is a `4.5044 bpw` quantized release of [`google/gemma-4-E4B-it`](https://huggingface.co/google/gemma-4-E4B-it) (`Gemma4ForConditionalGeneration`) packed in the zero-LUT, register-direct Gosset $E_8$ lattice format (`SQ4_E8Y`, `144 bytes / 256 weights = 4.5000 bpw` payload plus FP16 column inverse scales).
+ 
+ ## Why Gemma-4-E4B-it Breaks Naive Hessian Quantization
+@@ -70,5 +70,5 @@
+ ### 1. BOS-Grounded Reload Verification (`bos_token_id=2`)
+ 
+-Gemma-4 instruction checkpoints require explicit beginning-of-sequence (`bos_token_id=2`) grounding. Reloading the exported `SQ4_E8Y` shards from disk via `siliquant_e8y_runtime.py` (`0` parity violations, `0` missing keys, `0` unexpected keys) and evaluating `32,736` tokens per split with `bos_token_id=2` prepended (`bos2_grounded_eval.json`):
++Gemma-4 instruction checkpoints require explicit beginning-of-sequence (`bos_token_id=2`) grounding. Reloading the exported `SQ4_E8Y` shards from disk via `*_e8y_runtime.py` (`0` parity violations, `0` missing keys, `0` unexpected keys) and evaluating `32,736` tokens per split with `bos_token_id=2` prepended (`bos2_grounded_eval.json`):
+ 
+ | Arm | WikiText-2 PPL (`bos=2`) | C4 OOD PPL (`bos=2`) |
+@@ -109,5 +109,5 @@
+ ## Bundled Zero-Materialization Runtime (`Triton SM80–90` + `C11 AVX-512F/AVX2`)
+ 
+-This release bundles the standalone zero-materialization runtime (`siliquant_e8y_runtime.py`, `sq4_e8y_triton.py`, `sq4_e8y.c`, `sq4_e8y.h`) that keeps all `342` quantized language projections packed in `uint8` and transforms activations $(X D_a^{-1}) H_8$ once per projection (`fused_triton_gemma_verification.json`, `sq4_e8y_cuda_events_h200.json`, `sq4_e8y_cuda_h200_bench.jsonl`):
++This release bundles the standalone zero-materialization runtime (`*_e8y_runtime.py`, `sq4_e8y_triton.py`, `sq4_e8y.c`, `sq4_e8y.h`) that keeps all `342` quantized language projections packed in `uint8` and transforms activations $(X D_a^{-1}) H_8$ once per projection (`fused_triton_gemma_verification.json`, `sq4_e8y_cuda_events_h200.json`, `sq4_e8y_cuda_h200_bench.jsonl`):
+ 
+ - **Zero-materialization GPU load & VRAM (NVIDIA H200, `backend="triton"`):** Loads in **`12.02 s`** (down from `152.28 s` when unpacking to BF16, `12.7x` faster cold start) with **`9.540 GiB` VRAM allocated (`10.165 GiB` peak)** vs `16.04 GiB` BF16, `0` parity violations, and `0` missing/unexpected keys.
+@@ -120,5 +120,5 @@
+ ## Quickstart & Offline Integrity Verification
+ 
+-Because `SQ4_E8Y` stores packed `144`-byte Gosset $E_8$ superblocks (`*.weight_e8y` + `*.col_inv_scale`), load the repository via the bundled `siliquant_e8y_runtime.py`:
++Because `SQ4_E8Y` stores packed `144`-byte Gosset $E_8$ superblocks (`*.weight_e8y` + `*.col_inv_scale`), load the repository via the bundled `*_e8y_runtime.py`:
+ 
+ ```python
+@@ -130,8 +130,9 @@
+ repo_dir = snapshot_download("ahrazzle/Gemma-4-E4B-it-E8Y-PCWSC-C2-4.5bpw-mlabs")
+ sys.path.insert(0, repo_dir)
+-from siliquant_e8y_runtime import load_siliquant_e8y_model
++# The repository ships one *_e8y_runtime.py; import its loader:
++from <runtime module> import <e8y loader>
+ 
+ tokenizer = AutoTokenizer.from_pretrained(repo_dir)
+-model, info = load_siliquant_e8y_model(repo_dir, device="cuda", dtype=torch.bfloat16)
++model, info = <e8y loader>(repo_dir, device="cuda", dtype=torch.bfloat16)
+ print("Reload check:", info)  # parity_violations=0, missing_keys=0, unexpected_keys=0
+ 
+@@ -147,5 +148,5 @@
+ 
+ ```bash
+-python3 -B siliquant_e8y_runtime.py verify .
++python3 -B *_e8y_runtime.py verify .
+ # VERIFIED SQ4_E8Y: quant_layers=342 e8_blocks=493158400 parity_violations=0
+ ```
+@@ -157,5 +158,5 @@
+ - `chat_eval_verification.json`: chat-templated generation and 32-item GSM8K check
+ - `fused_triton_gemma_verification.json`, `sq4_e8y_cuda_events_h200.json`, & `sq4_e8y_cuda_h200_bench.jsonl`: zero-materialization Triton SM90 VRAM, generation, NVML, and CUDA-event kernel measurements
+-- `siliquant_e8y_manifest.json`, `siliquant_e8y_runtime.py`, `sq4_e8y_triton.py`, `sq4_e8y.c`, & `sq4_e8y.h`: packing manifest, fused Triton/C11 runtime, and bit-exact parity verifier
++- `*_e8y_manifest.json`, `*_e8y_runtime.py`, `sq4_e8y_triton.py`, `sq4_e8y.c`, & `sq4_e8y.h`: packing manifest, fused Triton/C11 runtime, and bit-exact parity verifier
+ - `SHA256SUMS`: SHA-256 digests covering every file in the release
+ 

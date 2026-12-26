@@ -1,0 +1,5 @@
+s=open('lift.py').read()
+s=s.replace("S[:H,:H]+=U@F.T\"","")
+s=s.replace(".reshape(H,n*n);S[:H,:H]+=U@F.T",".reshape(H,n*n);S[:H,:H]+=SP[id(F)]@U.T")
+s=s.replace("DF=[d.reshape(H,-1) for d in D]","DF=[d.reshape(H,-1) for d in D]\n    from scipy.sparse import csr_matrix\n    SP={id(F):csr_matrix(F) for F in DF}")
+open('lift.py','w').write(s)

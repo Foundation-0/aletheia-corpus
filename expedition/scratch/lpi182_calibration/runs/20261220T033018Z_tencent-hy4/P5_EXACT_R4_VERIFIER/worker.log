@@ -1,0 +1,210 @@
+│ ANSWER_P5.py
+│ @@ -0,0 +1,152 @@
+│ +"""Exact integer verifier for the Farey-sequence theorems (orders 1..60)."""
+│ +
+│ +from fractions import Fraction
+│ +from math import gcd
+│ +
+│ +
+│ +def _is_int(x):
+│ +    return isinstance(x, int) and not isinstance(x, bool)
+│ +
+│ +
+│ +def _valid_order(n):
+│ +    return _is_int(n) and n >= 1
+│ +
+│ +
+│ +def _normalize(fracs, n):
+│ +    """Return a list of (a, b) int tuples, or None on any structural defect."""
+│ +    if not isinstance(fracs, (list, tuple)):
+│ +        return None
+│ +    pairs = []
+│ +    for item in fracs:
+│ +        if not isinstance(item, (tuple, list)):
+│ +            return None
+│ +        if len(item) != 2:
+│ +            return None
+│ +        a, b = item
+│ +        if not _is_int(a) or not _is_int(b):
+│ +            return None
+│ +        # T1: reduced, 1 <= b <= n, and the fraction lies in [0, 1].
+│ +        if gcd(a, b) != 1:
+│ +            return None
+│ +        if not (1 <= b <= n):
+│ +            return None
+│ +        if not (0 <= a <= b):
+│ +            return None
+│ +        pairs.append((a, b))
+│ +    return pairs
+│ +
+│ +
+│ +def euler_phi(m: int) -> int:
+│ +    if not _is_int(m) or m < 1:
+│ +        raise ValueError("m must be a positive integer")
+│ +    result = m
+│ +    x = m
+│ +    p = 2
+│ +    while p * p <= x:
+│ +        if x % p == 0:
+│ +            while x % p == 0:
+│ +                x //= p
+│ +            result -= result // p
+│ +        p += 1
+│ +    if x > 1:
+│ +        result -= result // x
+│ +    return result
+│ +
+│ +
+│ +def farey_sequence(n: int) -> list[tuple[int, int]]:
+│ +    if not _valid_order(n):
+│ +        raise ValueError("n must be a positive integer")
+│ +    seen = set()
+│ +    for b in range(1, n + 1):
+│ +        for a in range(0, b + 1):
+│ +            if gcd(a, b) == 1:
+│ +                seen.add(Fraction(a, b))
+│ +    ordered = sorted(seen)
+│ +    return [(f.numerator, f.denominator) for f in ordered]
+│ +
+│ +
+│ +def check_farey(fracs, n) -> bool:
+│ +    try:
+│ +        if not _valid_order(n):
+│ +            return False
+│ +        pairs = _normalize(fracs, n)
+│ +        if pairs is None:
+│ +            return False
+│ +        length = len(pairs)
+│ +        if length == 0:
+│ +            return False
+│ +        # T1: first entry 0/1, last entry 1/1, strictly increasing.
+│ … omitted 74 diff line(s) across 1 additional file(s)/section(s)
+│ /tmp/probe_test.py
+│ @@ -0,0 +1,33 @@
+│ +import ast, io, contextlib, sys
+│ +sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi182_calibration/runs/20261220T033018Z_tencent-hy4/P5_EXACT_R4_VERIFIER")
+│ +
+│ +path = "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi182_calibration/runs/20261220T033018Z_tencent-hy4/P5_EXACT_R4_VERIFIER/ANSWER_P5.py"
+│ +src = open(path, "rb").read().decode("ascii")
+│ +print("ASCII-only: True")
+│ +tree = ast.parse(src)
+│ +
+│ +asserts = [n for n in ast.walk(tree) if isinstance(n, ast.Assert)]
+│ +print("ast.Assert count:", len(asserts))
+│ +
+│ +flits = [n for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, float)]
+│ +fnames = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == "float"]
+│ +print("float literal count:", len(flits), "| 'float' Name count:", len(fnames))
+│ +print("literal word 'float' in file:", "float" in src)
+│ +
+│ +pubs = {}
+│ +for n in tree.body:
+│ +    if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and not n.name.startswith("_"):
+│ +        a = n.args
+│ +        pubs[n.name] = len(a.posonlyargs) + len(a.args) + len(a.kwonlyargs)
+│ +print("public funcs:", pubs)
+│ +expected = {"euler_phi": 1, "farey_sequence": 1, "check_farey": 2, "main": 0}
+│ +print("public set exact:", set(pubs) == set(expected) and pubs == expected)
+│ +
+│ +buf = io.StringIO()
+│ +with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+│ +    import ANSWER_P5 as M
+│ +print("import printed:", repr(buf.getvalue()))
+│ +print("euler_phi ann:", M.euler_phi.__annotations__)
+│ +print("farey ann:", M.farey_sequence.__annotations__)
+│ +print("check ann:", M.check_farey.__annotations__)
+│ +print("main ann:", M.main.__annotations__)
+│ /tmp/probe_cross.py
+│ @@ -0,0 +1,117 @@
+│ +import sys
+│ +sys.path.insert(0, "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi182_calibration/runs/20261220T033018Z_tencent-hy4/P5_EXACT_R4_VERIFIER")
+│ +import ANSWER_P5 as M
+│ +from math import gcd
+│ +
+│ +
+│ +def ref_farey(n):
+│ +    # Independent mediant-based generator (no Fraction, no module calls).
+│ +    a, b, c, d = 0, 1, 1, n
+│ +    res = [(a, b)]
+│ +    while c <= n:
+│ +        k = (n + b) // d
+│ +        a, b, c, d = c, d, k * c - a, k * d - b
+│ +        res.append((a, b))
+│ +    return res
+│ +
+│ +
+│ +def ref_phi(m):
+│ +    return sum(1 for k in range(1, m + 1) if gcd(k, m) == 1)
+│ +
+│ +
+│ +# hidden euler_phi values (wide range)
+│ +phi_ok = True
+│ +for m in range(1, 2001):
+│ +    if M.euler_phi(m) != ref_phi(m):
+│ +        phi_ok = False
+│ +        print("PHI MISMATCH", m, M.euler_phi(m), ref_phi(m))
+│ +        break
+│ +print("euler_phi exact for 1..2000:", phi_ok)
+│ +for m in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 30, 97, 100, 1000, 999983]:
+│ +    assert M.euler_phi(m) == ref_phi(m), m
+│ +print("euler_phi spot checks incl primes: ok")
+│ +
+│ +# hidden valid Farey data accepted (independent generator), orders 1..120
+│ +val_ok = 0
+│ +for n in range(1, 121):
+│ +    data = ref_farey(n)
+│ +    if M.check_farey(data, n):
+│ +        val_ok += 1
+│ +    else:
+│ +        print("VALID REJECTED at n=", n)
+│ +print("independent valid data accepted:", val_ok, "/120")
+│ +
+│ +# also accept tuple-of-lists and tuple-of-tuples forms
+│ +forms_ok = True
+│ +for n in [1, 2, 5, 10, 60]:
+│ +    d = ref_farey(n)
+│ +    if not M.check_farey(tuple((list(x) for x in d)), n):
+│ +        forms_ok = False
+│ +    if not M.check_farey(tuple(d), n):
+│ +        forms_ok = False
+│ +print("alternative container forms accepted:", forms_ok)
+│ +
+│ +# corrupted data rejected (battery)
+│ +def rejects(x, n):
+│ +    return M.check_farey(x, n) is False
+│ +
+│ +corruptions = 0
+│ +corrupt_total = 0
+│ +for n in [1, 2, 5, 10, 30, 60]:
+│ +    d = ref_farey(n)
+│ +    cases = []
+│ +    cases.append(d[:-1])                              # drop last
+│ +    cases.append(d[1:])                               # drop first
+│ +    if len(d) > 2:
+│ +        s = list(d); s[1], s[2] = s[2], s[1]; cases.append(s)   # swap adjacent
+│ +        s = list(d); del s[len(s)//2]; cases.append(s)            # drop middle
+│ +        s = list(d); i = len(s)//2; a,b = s[i]; s[i] = (a*2, b*2); cases.append(s)  # unreduced
+│ +    s = list(d) + [(1, n+1)]; cases.append(s)         # appended bad denom
+│ +    s = list(d); s[0] = (1, 1); cases.append(s)       # wrong first
+│ +    s = list(d); s[-1] = (0, 1); cases.append(s)      # wrong last
+│ +    for c in cases:
+│ +        corrupt_total += 1
+│ +        if rejects(c, n):
+│ +            corruptions += 1
+│ +        else:
+│ +            print("CORRUPTION ACCEPTED n=", n, c[:4], "...", c[-2:])
+│ +print("corrupted rejected:", corruptions, "/", corrupt_total)
+│ … omitted 39 diff line(s) across 1 additional file(s)/section(s)
+Done. `ANSWER_P5.py` is written in the current working directory and fully validated.
+
+What it does: `euler_phi` by prime-factorization trial division; `farey_sequence` by exact `fractions.Fraction` set + sort; `check_farey` verifies T1 (reduced, bounded denom, in-range, endpoints, strictly increasing via cross-products), T2 (`b*c - a*d == 1`), and T3 (count vs `1 + Σφ`), all wrapped so malformed input returns `False`; `main()` runs 60 positive checks + exactly the 4 specified corrupted controls and prints the three exact lines.
+
+Verified against every contract item:
+- AST: 0 `ast.Assert`, 0 float literals, 0 `float` names, ASCII-only; stdlib-only (`math`, `fractions`), no file/network/env access.
+- Public names exactly `euler_phi/farey_sequence/check_farey/main` with correct arg counts; import is silent; `if __name__ == "__main__":` guard present.
+- Three R4 modes (`-I -B`, `-I -O -B`, `-I -B -W error`) all exit 0 with byte-identical stdout.
+- Cross-validation against an independent mediant-based generator: valid data accepted 120/120, 45/45 corruptions rejected, malformed inputs handled without crashing, `euler_phi` exact for 1..2000 plus prime/large spot checks.
+
+One note: on failure paths it prints a `FAILED ...` line and returns 1 (propagated as exit code 1 via `SystemExit`), as required.
+
+session_id: local-a1488409cfc3a200363ce576d45962f14aa4539e28626a28d5296f4613d9a185

@@ -1,0 +1,405 @@
+Built-in tools, custom Python tools, and MCP servers · Fermion Docs 
+
+Fermion Docs 
+Search docs Search documentation ⌘K Changelog Support Models 
+Search docs Search documentation ⌘K Overview Collider CLI runtime OpenAI API Models 
+Browse documentation 
+
+Fermion Collider 
+Overview and quickstart 
+CLI reference and modes 
+Built-in tools, Python & MCP 
+131K context & Fermion-KV 
+
+Getting started 
+Install and quickstart 
+Models and downloads 
+Choose a backend 
+
+Speech 
+Transcribe and dictate 
+Streaming API 
+Speech models 
+
+Guides 
+Chat and generate 
+OpenAI-compatible server 
+Tool calling 
+Speculative decoding 
+Inspect and benchmark 
+Other integrations 
+
+Reference 
+CLI reference 
+Server API reference 
+Environment variables 
+Model reference 
+Runtime changelog 
+
+Integrity and support 
+Artifact integrity 
+Determinism and identity 
+Platform notes 
+FAQ 
+
+Updates All product releases 
+
+Documentation home 
+
+Fermion Collider 
+Overview and quickstart 
+CLI reference and modes 
+Built-in tools, Python & MCP 
+131K context & Fermion-KV 
+
+Getting started 
+Install and quickstart 
+Models and downloads 
+Choose a backend 
+
+Speech 
+Transcribe and dictate 
+Streaming API 
+Speech models 
+
+Guides 
+Chat and generate 
+OpenAI-compatible server 
+Tool calling 
+Speculative decoding 
+Inspect and benchmark 
+Other integrations 
+
+Reference 
+CLI reference 
+Server API reference 
+Environment variables 
+Model reference 
+Runtime changelog 
+
+Integrity and support 
+Artifact integrity 
+Determinism and identity 
+Platform notes 
+FAQ 
+
+Updates All product releases 
+
+Docs / Fermion Collider Copy page 
+Built-in tools, custom Python tools, and MCP servers 
+Reference for Collider's 6 core and 3 opt-in workspace tools, authoring custom Python tools with --tool-module, and attaching stdio MCP servers with --mcp-config. 
+
+Built-in workspace tools 
+
+Collider registers 6 lean core tools by default to maximize prompt-cache efficiency and tool-selection accuracy, plus 3 opt-in extra tools unlocked with 
+--all-tools . All relative paths resolve against the active workspace 
+cwd . 
+
+Tool Tier Parameters Behavior 
+
+read_file core 
+path (req), 
+start_line? , 
+end_line? Reads UTF-8 text files. When line bounds are set, prefixes lines with 1-based line numbers. Truncates above 16,000 chars. 
+
+write_file core 
+path (req), 
+content (req) Creates or overwrites a UTF-8 file, creating missing parent directories automatically. Returns 
+{ok, path, bytes} . 
+
+edit_file core 
+path (req), 
+old_text (req), 
+new_text (req) Replaces the first exact match of 
+old_text with 
+new_text . Returns 
+{ok, path, replacements: 1, matches_found} . 
+
+list_dir core 
+path? ("."), 
+max_depth? (1..3) Lists up to 250 sorted entries, skipping 
+.git , 
+.venv , 
+node_modules , and 
+__pycache__ during recursion. 
+
+search_files core 
+pattern (req), 
+path? , 
+glob? Runs ripgrep ( 
+rg -n --max-count 50 , 20s timeout) if installed, otherwise falls back to pure-Python regex (up to 100 hits). 
+
+terminal core 
+command (req), 
+workdir? , 
+timeout? (60) Executes via 
+/bin/bash -lc and returns JSON 
+{exit_code, stdout, stderr} . Timeout clamped to 1..300s. 
+
+web_fetch --all-tools 
+url (req), 
+max_chars? (8000) Fetches plain text from an 
+http:// or 
+https:// URL (15s timeout, 500..20,000 chars). 
+
+delete_file --all-tools 
+path (req) Deletes a single file on disk. Explicitly refuses directories. 
+
+move_file --all-tools 
+src (req), 
+dst (req) Moves or renames a file or directory, creating destination parent folders as needed. 
+
+Inspecting active tool schemas 
+
+Before starting an agent run, verify exactly which built-in, custom Python, and MCP tools are loaded and inspect the OpenAI JSON schema sent to the model: 
+
+Inspect tools and generated OpenAI schemas Copy 
+
+# List built-in tools + a custom plugin + MCP servers
+collider tools \
+  --tool-module examples/custom_tool.py \
+  --mcp-config examples/mcp_servers.example.json
+
+# Emit exact OpenAI `tools` JSON array
+collider tools --all-tools --json 
+
+Authoring custom Python tools (--tool-module) 
+
+Extend Collider with domain-specific Python functions using 
+--tool-module PATH_OR_MODULE (repeatable). Collider loads either a local 
+.py file path or any importable Python module name, then calls 
+register_tools(registry) (or reads a top-level 
+TOOLS = [ToolSpec(...)] list). 
+
+examples/custom_tool.py Copy 
+
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+from collider_cli.tools import ToolRegistry
+
+def register_tools(registry: ToolRegistry) -> None:
+    """Loaded by `collider --tool-module custom_tool.py`."""
+
+    @registry.tool(
+        name="file_sha256",
+        description="SHA-256 checksum and size of a file.",
+    )
+    def file_sha256(path: str, base_dir: str = ".") -> dict:
+        p = Path(path).expanduser()
+        if not p.is_absolute():
+            p = Path(base_dir) / p
+        p = p.resolve()
+        if not p.is_file():
+            return {"error": f"File not found: {p}"}
+        h = hashlib.sha256()
+        with p.open("rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        return {
+            "path": str(p),
+            "bytes": p.stat().st_size,
+            "sha256": h.hexdigest(),
+        }
+
+    @registry.tool(
+        name="word_stats",
+        description="Count lines, words, and chars in text.",
+    )
+    def word_stats(text: str) -> dict:
+        return {
+            "lines": len(text.splitlines()),
+            "words": len(text.split()),
+            "chars": len(text),
+        } 
+
+Run Collider with your custom Python module Copy 
+
+collider tools --tool-module examples/custom_tool.py
+collider --tool-module examples/custom_tool.py \
+  "Compute the SHA-256 of README.md" 
+The 
+from collider_cli.tools import ToolRegistry line works with both installs. With the 
+collider from fermion-research, Collider maps 
+collider_cli to its bundled package, 
+fermion._collider , when it loads a 
+--tool-module . With the repository install ( 
+collider-dev ), 
+collider_cli is the real package. 
+
+Note Schema inference and automatic base_dir injection 
+
+@registry.tool inspects your function signature automatically: Python annotations map 
+int to 
+integer , 
+float to 
+number , 
+bool to 
+boolean , 
+list to 
+array , 
+dict to 
+object , and everything else to 
+string . Parameters without defaults are marked 
+required . If your function accepts 
+base_dir , Collider injects the workspace root automatically and omits 
+base_dir from the model-visible JSON schema. Return a 
+str or any JSON-serializable 
+dict / 
+list . 
+
+Connecting MCP servers (--mcp-config) 
+
+Collider includes a zero-dependency JSON-RPC 2.0 Model Context Protocol (MCP) stdio bridge ( 
+collider_cli/mcp.py , protocol version 
+2024-11-05 ). On startup, it spawns each server listed in your config, performs 
+initialize and 
+notifications/initialized , discovers tools via 
+tools/list , and routes model tool calls directly to 
+tools/call . 
+
+examples/mcp_servers.example.json Copy 
+
+{
+  "mcpServers": {
+    "demo": {
+      "command": "python3",
+      "args": ["examples/mcp_tool_example.py"],
+      "env": {
+        "LOG_LEVEL": "warning"
+      },
+      "prefix": false
+    }
+  }
+} 
+
+Config Field Type Description 
+
+command string (required) Executable to launch over stdio (for example 
+python3 , 
+node , 
+uvx , or an absolute binary path). 
+
+args string[] Optional CLI arguments passed to the server process. 
+
+env Record<string, string> Optional environment variables merged onto the current process environment. 
+
+prefix boolean (false) When 
+true , registers tools as 
+<server_name>__<tool_name> to prevent naming collisions across multiple MCP servers. 
+
+Minimal zero-dependency stdio MCP server (examples/mcp_tool_example.py) Copy 
+
+#!/usr/bin/env python3
+import json
+import sys
+
+TOOLS = [{
+    "name": "mcp_add",
+    "description": "Add two numbers via stdio MCP.",
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "a": {"type": "number", "description": "First"},
+            "b": {"type": "number", "description": "Second"},
+        },
+        "required": ["a", "b"],
+    },
+}]
+
+def reply(req_id, result=None, error=None):
+    msg = {"jsonrpc": "2.0", "id": req_id}
+    if error is not None:
+        msg["error"] = error
+    else:
+        msg["result"] = result
+    sys.stdout.write(json.dumps(msg) + "\n")
+    sys.stdout.flush()
+
+for line in sys.stdin:
+    if not line.strip():
+        continue
+    req = json.loads(line)
+    method = req.get("method")
+    req_id = req.get("id")
+    params = req.get("params") or {}
+    if method == "initialize":
+        reply(req_id, {
+            "protocolVersion": "2024-11-05",
+            "capabilities": {"tools": {}},
+            "serverInfo": {
+                "name": "collider-mcp-example",
+                "version": "1.0.0",
+            },
+        })
+    elif method == "tools/list":
+        reply(req_id, {"tools": TOOLS})
+    elif (
+        method == "tools/call"
+        and params.get("name") == "mcp_add"
+    ):
+        args = params["arguments"]
+        total = float(args["a"]) + float(args["b"])
+        val = int(total) if total.is_integer() else total
+        text = json.dumps({"sum": val})
+        reply(req_id, {
+            "content": [{"type": "text", "text": text}],
+        }) 
+
+Verify and run with --mcp-config Copy 
+
+collider tools --mcp-config examples/mcp_servers.example.json
+collider --mcp-config examples/mcp_servers.example.json \
+  "Use mcp_add to sum 17 and 23" 
+
+Embedding Collider programmatically 
+
+The core classes are exported from the package so you can drive local tool loops inside Python scripts or CI checks. With the repository install ( 
+collider-dev ), import from 
+collider_cli . With the 
+collider that ships in fermion-research, import the same names from 
+fermion._collider . 
+
+Programmatic AgentSession Copy 
+
+from collider_cli import (
+    AgentSession,
+    ColliderClient,
+    ToolRegistry,
+    register_builtin_tools,
+)
+
+registry = register_builtin_tools(ToolRegistry())
+registry.load_plugin_module("examples/custom_tool.py")
+
+client = ColliderClient(
+    base_url="http://127.0.0.1:8000/v1",
+    model="neutrino-2",
+)
+session = AgentSession(
+    client,
+    registry,
+    effort="medium",
+    max_tokens=16384,
+)
+turn = session.run_turn(
+    "Compute README.md SHA-256 and summarize its heading."
+)
+print(turn["tools"], turn["steps"]) 
+
+The same imports with the Collider bundled in fermion-research Copy 
+
+from fermion._collider import (
+    AgentSession,
+    ColliderClient,
+    ToolRegistry,
+    register_builtin_tools,
+) Previous CLI reference and modes Next 131K context & Fermion-KV 
+
+On this page 
+Built-in workspace tools 
+Inspecting active tool schemas 
+Authoring custom Python tools (--tool-module) 
+Connecting MCP servers (--mcp-config) 
+Embedding Collider programmatically

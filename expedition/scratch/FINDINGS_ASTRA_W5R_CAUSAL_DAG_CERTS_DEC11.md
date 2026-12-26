@@ -1,0 +1,20 @@
+# Foundation-0/causal-dag-certs verification receipt
+- Repository `[REDACTED_SECRET:unix_home_path]/Projects/astra-w5r-causal-dag-certs` on main, local only, no remotes.
+- Commit `80b15ce06623ff44c17f75b2b0f1fc6e1cb0a7cf` with MIT license and WEIGHTS=0.
+- SHA256SUMS digest `23bd50f7c9212fd54dffe64355051fc50913b389ae5b55df6b5687bc1d7c03d7` verified 34/34.
+- 43 records in 4565 bytes comprise 25 GRAPH, 8 SCM, 3 TWIN and 7 IV records.
+- 2 directed cycles, 15 separations by moralization and Bayes ball, 8 active paths with collider witnesses.
+- Chain and fork conditional independence, collider and descendant residuals -9/98 and -82/1089.
+- Simpson crude RD -7/25, both strata and causal RD 1/5. M-bias adjusted 879/1505 versus true 3/5.
+- Front-door Rules 1–3 gave 19/50 and 31/50. Napkin gave 3/10 and 13/20 for both z. Zero residuals.
+- Bow twins agree on all 4 cells with ACE -1/5 and 4/5. Sharp Manski risks [1/10,7/10] and [1/2,9/10].
+- Balke–Pearl ACE [-1/5,1/4], [3/10,3/5], [1/4,1/4]. Six zero-gap primal/dual pairs and 4 Farkas pairings -1/4.
+- Python -I -B with all four combinations of -O and -W error and C11 -O3 with and without ASan/UBSan matched byte for byte.
+- Verification SHA-256 `f1d149cf03ec468731584d5ffe3ea5f8b0d9700aaa057b04e4640040dd59b17f`. All six modes accepted 3 alternative proofs.
+- Python+C sweeps passed 167012 queries on 1099 DAGs and 3876 IV mixtures across 1225 tables, 889 feasible with 1778 endpoints and 336 infeasible.
+- Each C build passed 3687 exact arithmetic comparisons and 32 expected rejections. Zero sanitizer errors.
+- Mutants killed 118/118 (100%) including 82/82 invalid corpora in three modes and 18/18 Python plus 18/18 C source edits.
+- OMP_NUM_THREADS=1 CUDA_VISIBLE_DEVICES="" with one warmup then 3 runs. Median Python 108936358 ns, C 1927558 ns, speedup 54468179/963779 (about 57×).
+- Peak RSS Python 17696 KiB and C 2044 KiB, both below 250 MiB.
+- One parallel Make invocation reported a /tmp fallback after cleaning. Full serial audit repeated with local .build present.
+- Law-4 novelty tag — N0 causal theory, N1 engineering candidate for independent cross-language exact certification.

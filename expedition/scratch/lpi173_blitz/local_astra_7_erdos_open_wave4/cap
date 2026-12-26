@@ -1,0 +1,56 @@
+private theorem primes103 (hp : p.Prime) (h : p ≤ 103) : p ∈ small ++ large := by
+  have hcheck : ∀ t ∈ List.range 104, t.Prime → t ∈ small ++ large := by decide +kernel
+  exact hcheck p (List.mem_range.mpr (by omega)) hp
+
+private theorem primes37 (hp : p.Prime) (h : p ≤ 37) : p ∈ small := by
+  have hcheck : ∀ t ∈ List.range 38, t.Prime → t ∈ small := by decide +kernel
+  exact hcheck p (List.mem_range.mpr (by omega)) hp
+
+private theorem last_factor (ha : a.Prime) (hb : b.Prime) (hc : c.Prime)
+    (hd : d.Prime) (he : e.Prime) (hab : a < b) (hbc : b < c) (hcd : c < d) (hde : d < e) :
+    P (a*b*c*d*e) = e := by
+  have hab0 := Nat.mul_ne_zero ha.ne_zero hb.ne_zero
+  have hc0 := Nat.mul_ne_zero hab0 hc.ne_zero
+  have hd0 := Nat.mul_ne_zero hc0 hd.ne_zero
+  unfold P
+  rw [Nat.primeFactors_mul hd0 he.ne_zero, Nat.primeFactors_mul hc0 hd.ne_zero,
+    Nat.primeFactors_mul hab0 hc.ne_zero, Nat.primeFactors_mul ha.ne_zero hb.ne_zero,
+    ha.primeFactors, hb.primeFactors, hc.primeFactors, hd.primeFactors, he.primeFactors]
+  simp only [Finset.sup_union, Finset.sup_singleton, id_eq]
+  change max (max (max (max a b) c) d) e = e
+  omega
+
+private theorem bounds (ha : a.Prime) (hc : c.Prime)
+    (hd : d.Prime) (hab : a < b) (hbc : b < c) (hcd : c < d)
+    (lower : 37 < e) (upper : a*b*c*d*e ≤ 21630) : d < 24 ∧ e ≤ 103 := by
+  have ha2 := ha.two_le
+  have hb3 : 3 ≤ b := by omega
+  have hc5 : 5 ≤ c := by
+    by_contra! h
+    exact (by decide : ¬ Nat.Prime 4) ((show c = 4 by omega) ▸ hc)
+  have hd7 : 7 ≤ d := by
+    by_contra! h
+    exact (by decide : ¬ Nat.Prime 6) ((show d = 6 by omega) ▸ hd)
+  have h30 : 30 ≤ a*b*c := Nat.mul_le_mul (Nat.mul_le_mul ha2 hb3) hc5
+  have h210 : 210 ≤ a*b*c*d := Nat.mul_le_mul h30 hd7
+  have h1 := (Nat.mul_le_mul_right e h210).trans upper
+  have h2 := (Nat.mul_le_mul (Nat.mul_le_mul_right d h30) lower).trans upper
+  omega
+
+private theorem in_rows (ha : a.Prime) (hb : b.Prime) (hc : c.Prime)
+    (hd : d.Prime) (hab : a < b) (hbc : b < c) (hcd : c < d) (hde : d < e)
+    (hr : e ≤ 37 ∨ a*b*c*d*e ≤ 21630)
+    (h1 : a*b*c*d*e ≠ 48174) (h2 : a*b*c*d*e ≠ 21630) :
+    e ≤ 103 ∧ a*b*c*d*e ∈ rows e := by
+  have h : d < (if e ≤ 37 then e else 24) ∧ e ≤ 103 := by
+    split
+    · exact ⟨hde, by omega⟩
+    · exact bounds ha hc hd hab hbc hcd (by omega) (by omega)
+  have hd37 : d ≤ 37 := by split at h <;> omega
+  have lt (x y : ℕ) (hp : x.Prime) (hx : x ≤ 37) (hy : x < y) : x ∈ below y :=
+    List.mem_filter.mpr ⟨primes37 hp hx, decide_eq_true hy⟩
+  refine ⟨h.2, List.mem_filter.mpr ⟨?_, decide_eq_true ⟨hr, h1, h2⟩⟩⟩
+  exact List.mem_flatMap.mpr ⟨d, lt d _ hd hd37 h.1, List.mem_flatMap.mpr
+    ⟨c, lt c d hc (by omega) hcd, List.mem_flatMap.mpr
+    ⟨b, lt b c hb (by omega) hbc, List.mem_map.mpr ⟨a, lt a b ha (by omega) hab, rfl⟩⟩⟩⟩
+

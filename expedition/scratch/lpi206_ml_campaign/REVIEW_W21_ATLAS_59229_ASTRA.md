@@ -1,0 +1,18 @@
+VERDICT: CHANGES_REQUESTED
+
+Static review of #59229 at `f5c17bf7ab77b809c4b84b6d0e41902a854a842b` against `696b1189be`. All three prior metadata blockers are resolved. I found no proof defect.
+
+## Blocking
+
+1. `DRAFT_ATLAS_59229_REPLY.md:1` calls all three results powerful-number finiteness. For #977, `ErdosPowerfulFromAbc.lean:235-236` proves divergence of the factorial ratio. The title obscures which question is answered. Suggested title is “Derive powerful-number finiteness (#936, #364) and factorial prime-factor growth (#977 variant) from abc”.
+2. `AbcConjecture.lean:27` asserts that abc is open without a dated source. The two cited formulations establish what the conjecture says. They do not establish its present status. Under `docs/contributing/sources.md:38-41,91-93`, remove the status sentence or give dated, fixed-version support. Keep the shared file identical across the three PRs.
+3. `AbcConjecture.lean:67,81,98` introduces three reusable predicates with no matching test coverage (`docs/contributing/reviewing.md:112-114`). Add focused examples in `library/tests/MathlibExtTest/NumberTheory/AbcConjecture.lean` exercising the signed zero case, both conversions and the strict versus non-strict exception statements. Existing KFull tests cover only the powerful-number boundary.
+
+## Verified and non-blocking notes
+
+- `Nat.IsKFull 2` rejects all three zero outputs and accepts 1. The triples start at `n`. The proof excludes zero before applying abc. The signed cases, ε/2 exception bound, neighbor estimate, factorial growth and final `n+1 ≤ 64 K^4` bound check out.
+- The [pinned #936](https://github.com/google-deepmind/formal-conjectures/blob/052e41081fc7cd924311c33dbde51b56b2d6dd40/FormalConjectures/ErdosProblems/936.lean#L30-L55) families match. [#977](https://github.com/google-deepmind/formal-conjectures/blob/052e41081fc7cd924311c33dbde51b56b2d6dd40/FormalConjectures/ErdosProblems/977.lean#L43-L86) separates the main Mersenne question from the conditional factorial limit. [#364](https://github.com/google-deepmind/formal-conjectures/blob/052e41081fc7cd924311c33dbde51b56b2d6dd40/FormalConjectures/ErdosProblems/364.lean#L36-L55) distinguishes nonexistence and the gap claim. The Lean result claims only conditional finiteness. Direct Bloom access was blocked. I checked a saved #364 page and used the pinned files for #936 and #977.
+- [Chan, Conjecture 5](https://cs.uwaterloo.ca/journals/JIS/VOL26/Chan/chan33.pdf#page=2), [Granville and Tucker, p. 1227](https://dms.umontreal.ca/~andrew/PDF/abc.pdf#page=4) and [ABC.abc](https://github.com/google-deepmind/formal-conjectures/blob/052e41081fc7cd924311c33dbde51b56b2d6dd40/FormalConjectures/Wikipedia/ABC.lean#L55-L62) support the three forms. At `ErdosPowerfulFromAbc.lean:233`, [Murty and Wong, Theorem 5](https://mrammurty-ai.github.io/murty-wong.pdf#page=4) is a more precise locator than the full chapter range.
+- The signed proposition matches the WantedExt target token for token. No WantedExt import or proof of abc. The draft body at lines 9-11 has `Graph: new` first and both taxonomy matches. The abc placement agrees across #59229, #59231 and #59233. All six sibling comparisons passed with `cmp` and SHA-256.
+- Since `0b21b7b7`, only `ErdosPowerfulFromAbc.lean:182-183` changed, correcting singular agreement in a docstring. Both current source hashes match successful Lake traces. The saved axiom log lists only the standard three. I did not rerun Lean builds or axiom checks.
+- Both diff checks, graph fragments, enforced quotations, public references with the proposed title, body and branch, and the draft prose gate with `--dupes` passed. Zero em dashes, internal IDs, local home paths or other excluded mentions in the draft and diff.

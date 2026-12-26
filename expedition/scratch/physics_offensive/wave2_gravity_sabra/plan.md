@@ -1,0 +1,4 @@
+Exact verification plan after inspecting source and development probes
+Gravity: polarise the Legendre energy as a Laurent polynomial. Require principal minors, Schur congruence, positive slack square, sharp limits on the full cone and the S>=0 region. Check the original grid independently, including its extremiser. Distinguish the tracking pressure derivative from ballistic crossing. Reject identical velocity blocks with distinct Jeans scalings as evidence for determinant sufficiency.
+Sabra: test both flux equations, every branch of the two-mode valuation, all moment expansions against direct sums, the tie and its neighbours, and fixed versus retuned ternary coefficients. Reject minimum-only carry truncations.
+Both: six added files each, public prose checked separately. Reproduce JSON in three isolated modes and test mutations, manifests, files, authors and remote heads.

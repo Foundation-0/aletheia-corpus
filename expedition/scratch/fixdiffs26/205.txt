@@ -1,0 +1,393 @@
+MERGE 8bce947e63 Merge origin/main into fix-pr205 (skipped, diff vs first parent includes main)
+COMMIT 7152c21c29 Address review: CI workflow, axiom audit, scoped transversal and (s,q) claims
+  FILE added .github/workflows/erdos-1157-three-edge-thresholds-ci.yml (+165/-0)
+  PATCH:
+    @@ -0,0 +1,165 @@
+    +name: Erdos 1157 Three-Edge Thresholds CI
+    +
+    +on:
+    +  push:
+    +    branches: [main]
+    +    paths:
+    +      - "studies/erdos-1157-three-edge-thresholds/**"
+    +      - ".github/workflows/erdos-1157-three-edge-thresholds-ci.yml"
+    +  pull_request:
+    +    paths:
+    +      - "studies/erdos-1157-three-edge-thresholds/**"
+    +      - ".github/workflows/erdos-1157-three-edge-thresholds-ci.yml"
+    +  workflow_dispatch:
+    +
+    +permissions:
+    +  contents: read
+    +
+    +# A newer push to a pull request cancels that pull request's older run. Runs on main are never cancelled.
+    +concurrency:
+    +  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+    +  cancel-in-progress: true
+    +
+    +jobs:
+    +  verify:
+    +    name: Lean 4.36.0 build, leanchecker and axiom audit; Python oracle ${{ matrix.python-version }}
+    +    runs-on: ubuntu-latest
+    +    timeout-minutes: 30
+    +    strategy:
+    +      fail-fast: false
+    +      matrix:
+    +        python-version: ["3.10", "3.12", "3.13"]
+    +    steps:
+    +      - uses: actions/checkout@v4
+    +        with:
+    +          persist-credentials: false
+    +
+    +      - uses: actions/setup-python@v5
+    +        with:
+    +          python-version: ${{ matrix.python-version }}
+    +
+    +      - name: Cache Lean 4.36.0 toolchain
+    +        id: cache-lean4
+    +        uses: actions/cache@v4
+    +        with:
+    +          path: ${{ runner.tool_cache }}/lean-4.36.0
+    +          key: lean4-v4.36.0-${{ runner.os }}-${{ runner.arch }}-2b7ab1ed
+    +
+    +      - name: Install Lean 4.36.0 from SHA-256-verified official release
+    +        if: steps.cache-lean4.outputs.cache-hit != 'true'
+    +        env:
+    +          LEAN_TARBALL_URL: "https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst"
+    +          LEAN_TARBALL_SHA256: "2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb"
+    +          LEAN_DIR: ${{ runner.tool_cache }}/lean-4.36.0
+    +          TMP_ARCHIVE: ${{ runner.temp }}/lean-4.36.0-linux.tar.zst
+    +        run: |
+    +          set -euo pipefail
+    +          [ "$(uname -m)" = "x86_64" ]
+    +          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-delay 5 \
+    +            -o "$TMP_ARCHIVE" "$LEAN_TARBALL_URL"
+    +          printf '%s  %s\n' "$LEAN_TARBALL_SHA256" "$TMP_ARCHIVE" | sha256sum -c -
+    +          mkdir -p "$LEAN_DIR"
+    +          tar --zstd -xf "$TMP_ARCHIVE" --strip-components=1 -C "$LEAN_DIR"
+    +          rm -f "$TMP_ARCHIVE"
+    +
+    +      - name: Add Lean 4.36.0 to PATH and verify version
+    +        env:
+    +          LEAN_DIR: ${{ runner.tool_cache }}/lean-4.36.0
+    +        run: |
+    +          set -euo pipefail
+    +          echo "$LEAN_DIR/bin" >> "$GITHUB_PATH"
+    +          "$LEAN_DIR/bin/lean" --version | grep -Fq "version 4.36.0"
+    +
+    +      - name: Hygiene (no build artefacts, CRLF, path leaks, bare assert, sorry/axiom/native_decide)
+    +        env:
+    +          PYTHONDONTWRITEBYTECODE: "1"
+    +        run: |
+    +          python3 -I -B - <<'PY'
+    +          import ast
+    +          import re
+    +          from pathlib import Path
+    +
+    +          slash = chr(47)
+    +          rx_home = re.compile(slash + "ho" + "me" + slash + r"[A-Za-z0-9._-]+")
+    +          rx_users = re.compile(slash + "Us" + "ers" + slash + r"[A-Za-z0-9._-]+")
+    +          forbidden = (r"\bsorry\b", r"\badmit\b", r"\bnative_decide\b", r"^axiom\s", r"\bunsafe\b", r"^import\s+Mathlib")
+    +          for p in sorted(Path("studies/erdos-1157-three-edge-thresholds").rglob("*")):
+    +              if p.is_symlink():
+    +                  raise SystemExit(f"Symlink forbidden: {p}")
+    +              if ".lake" in p.parts or p.name == "__pycache__" or p.suffix in (".pyc", ".pyo", ".olean", ".ilean"):
+    +                  raise SystemExit(f"Build/bytecode artifact forbidden: {p}")
+    +              if not p.is_file():
+    +                  continue
+    +              raw = p.read_bytes()
+    +              if raw.startswith(b"\x7fELF") or b"\r" in raw:
+    +                  raise SystemExit(f"ELF or CRLF forbidden: {p}")
+    +              txt = raw.decode("utf-8")
+    +              if rx_home.search(txt) or rx_users.search(txt):
+    +                  raise SystemExit(f"Host path leak in {p}")
+    +              if p.suffix == ".py":
+    +                  for node in ast.walk(ast.parse(txt, filename=str(p))):
+    +                      if isinstance(node, ast.Assert):
+    +                          raise SystemExit(f"Bare assert in {p}:{node.lineno}")
+    +              if p.suffix == ".lean" and p.name != "VerifyAxioms.lean":
+    +                  for tok in forbidden:
+    +                      if re.search(tok, txt, flags=re.MULTILINE):
+    +                          raise SystemExit(f"Forbidden Lean token {tok} in {p}")
+    +          print("HYGIENE_PASS=1")
+    +          PY
+    +
+    +      - name: Lean lake build (-DwarningAsError=true), leanchecker --fresh, and axiom audit
+    +        env:
+    +          PYTHONDONTWRITEBYTECODE: "1"
+    +        run: |
+    +          python3 -I -B - <<'PY'
+    +          import re
+    +          import shutil
+    +          import subprocess
+    +          import tempfile
+    +          from pathlib import Path
+    +
+    +          study = Path("studies/erdos-1157-three-edge-thresholds")
+    +          lean_src = (study / "Erdos1157ThreeEdgeThresholds.lean").read_text(encoding="utf-8")
+    +          verify_src = (study / "VerifyAxioms.lean").read_text(encoding="utf-8")
+    +          thms = re.findall(r"^theorem\s+([A-Za-z0-9_']+)\b", lean_src, flags=re.MULTILINE)
+    +          checked = re.findall(r"^#print axioms\s+(?:[A-Za-z0-9_']+\.)?([A-Za-z0-9_']+)\s*$", verify_src, flags=re.MULTILINE)
+    +          missing = sorted(set(thms) - set(checked))
+    +          if missing:
+    +              raise SystemExit(f"theorems without #print axioms: {missing}")
+    +          expected_log = (study / "axiom_audit.log").read_text(encoding="utf-8")
+    +          with tempfile.TemporaryDirectory() as td:
+    +              proj = Path(td) / "leanproj"
+    +              shutil.copytree(study, proj, ignore=shutil.ignore_patterns(".lake", "__pycache__"))
+    +              subprocess.run(["lake", "build"], cwd=proj, check=True)
+    +              subprocess.run(["lake", "env", "leanchecker", "--fresh", "Erdos1157ThreeEdgeThresholds"], cwd=proj, check=True)
+    +              ax = subprocess.run(["lake", "env", "lean", "VerifyAxioms.lean"],
+    +                                  cwd=proj, capture_output=True, text=True, check=True)
+    +              if ax.stdout != expected_log:
+    +                  raise SystemExit("VerifyAxioms.lean stdout != axiom_audit.log")
+    +              if "sorryAx" in ax.stdout:
+    +                  raise SystemExit("sorryAx in axiom audit")
+    +          print("LEAN_BUILD_LEANCHECKER_AXIOM_AUDIT_PASS=1")
+    +          PY
+    +
+    +      - name: Python oracle under -I, -I -O and -I -B -W error (outputs must be identical)
+    +        working-directory: studies/erdos-1157-three-edge-thresholds
+    +        env:
+    +          PYTHONDONTWRITEBYTECODE: "1"
+    +        run: |
+    +          set -euo pipefail
+    +          out_b="$(mktemp)"
+    +          out_ob="$(mktemp)"
+    +          out_we="$(mktemp)"
+    +          trap 'rm -f "$out_b" "$out_ob" "$out_we"' EXIT
+    +          for script in verify_erdos1157_thresholds.py; do
+    +            python3 -I -B "$script" > "$out_b"
+    +            python3 -I -O -B "$script" > "$out_ob"
+    +            python3 -I -B -W error "$script" > "$out_we"
+    +            cmp -s "$out_b" "$out_ob"
+    +            cmp -s "$out_b" "$out_we"
+    +            cat "$out_b"
+    +          done
+    +
+    +      - name: Verify clean working tree
+    +        run: |
+    +          git status --porcelain --untracked-files=all | grep -q . && { echo "Dirty working tree"; exit 1; } || true
+  FILE modified README.md (+1/-0)
+  PATCH:
+    @@ -19,6 +19,7 @@ What is here today:
+     - **[Future-back unlocks for big descents](docs/FUTURE_BACK_UNLOCKS.md)** with its [deterministic minor scan](docs/future_back_unlocks_scan.py) and [exact checks](docs/future_back_unlocks_checks.py) — where ordinary log-concavity outlives real-rootedness in the big-descent rows, with exact counts.
+     - **[data/codetables/](data/codetables/)** — census snapshot and script for open entries on [codetables.de](data/codetables/README.md) (see that README for files and how to re-run the census).
+     - **[RESULTS.md](RESULTS.md)**, [`lean/`](lean/), and [`results/`](results/) — Lean-verified OEIS conjectures and formal-conjectures statements. Formally verified by the Lean kernel; manuscripts not peer reviewed. Catalogue: [CONTENTS.md](CONTENTS.md).
+    +- **[Erdős #1157: exact three-edge and four-edge thresholds](studies/erdos-1157-three-edge-thresholds/README.md)** — per-block local rounding sharpens the generalised second Johnson bound and gives exact thresholds for $P_3(v, 10+15t, 1+t)$ (6, 7, 8 blocks) and $P_4(v, 6+20t, 1+t)$ (6, 7 blocks). Pure-`Init` Lean 4.36.0 proofs and an exact-integer Python oracle, both run in [CI](.github/workflows/erdos-1157-three-edge-thresholds-ci.yml). A transversal-family remark and general-$(s,q)$ extension are not proved; the complement translation is prose only; priority unconfirmed.
+     - **[Ring loading: a rational quarter width (conditional)](studies/teorth_c95a/README.md)** — a written, unrefereed argument for the sequence constant C95 ≤ 24895/19996, conditional on its parts 1–8, which are not formalised. Only the finite arithmetic is machine-checked: an exact Python replay (`verify.py`) and a z3 linear-arithmetic file, both run in [CI](.github/workflows/teorth-c95a-ci.yml).
+     - **[packages/strassen-spectrum-dsi/](packages/strassen-spectrum-dsi/VERIFICATION_RECEIPT.md)** — pure-`Init` Lean 4.36.0 library `StrassenSpectrumDSI` (292 declarations): exact certificates for Strassen asymptotic-spectrum preorders, a $\chi^2$ data-processing inequality with exact drop, a rational polymatroid fibring identity, discrete spectral-invariant obstructions for doubly-stochastic open-system baths, and a finite Ville bound on betting trees. Every declaration depends on at most `[propext, Quot.sound]`; an exact-rational Python cross-check and its test suite are included. MIT.
+     - **[packages/series-parallel-resistance-lean/](packages/series-parallel-resistance-lean/README.md)** — pure-`Init` Lean 4.36.0 library `SeriesParallelResistance` (31 theorems): exact cross-multiplied `Nat` positive-rational effective resistance on finite AND-OR series-parallel trees, Thomson–Rayleigh monotonicity, strict back-pressure / Lyapunov propagation, and *Physarum* channel-addition/erosion strict descent. Every theorem depends on at most `[propext]` (6 zero-axiom); an exact `Fraction` oracle (50 seeded trees) and live negative-control suite are included. MIT.
+  FILE added studies/erdos-1157-three-edge-thresholds/.gitignore (+5/-0)
+  PATCH:
+    @@ -0,0 +1,5 @@
+    +.lake/
+    +*.olean
+    +__pycache__/
+    +*.pyc
+    +!axiom_audit.log
+  FILE modified studies/erdos-1157-three-edge-thresholds/README.md (+17/-9)
+  PATCH:
+    @@ -1,10 +1,12 @@
+     # Erdős #1157: Exact Three-Edge and Four-Edge Extremal Thresholds via Local Per-Block Rounding
+     
+    +**Status.** The finite statements (`ThreeEdges.*`, `FourEdges.*`: the local-rounding bounds and the exact thresholds listed below) are formally verified by the Lean 4.36.0 kernel, and the Lean build, `leanchecker --fresh` and the axiom audit are re-run by [CI](../../.github/workflows/erdos-1157-three-edge-thresholds-ci.yml). The complement translation to $\operatorname{ex}$ below is prose only (not formalised), the transversal-family remark and the $(s,q)$ remark are *not* proved (see their sections), and the literature priority is unconfirmed. Not peer reviewed.
+    +
+     Let $P_s(v, w, u)$ be the maximum number of distinct $w$-element subsets of a $v$-element ground set whose $s$-wise intersections have size at most $u$. Taking complements maps each $w$-set $B_i$ to a $(v-w)$-edge $E_i = [v] \setminus B_i$ with $|E_{i_1} \cup \dots \cup E_{i_s}| = v - |B_{i_1} \cap \dots \cap B_{i_s}|$, so avoiding $s$ edges on at most $v - u - 1$ vertices is identical to bounding $s$-wise block intersections by $u$:
+     
+     $$P_s(v, w, u) = \operatorname{ex}_{v-w}\bigl(v,\, \mathcal{F}(v - u - 1, s; v - w)\bigr).$$
+     
+    -Global convex-hull bounds such as the generalised second Johnson bound ([arXiv:2410.22607](https://arxiv.org/abs/2410.22607)) sum $\binom{d(x)}{s}$ across all $v$ points before rounding; splitting the same incidence sum across individual blocks instead yields an integer fee inside each block $B_i$, whose floor drops a strict fraction per block whenever a congruence obstruction holds. That local rounding excludes parameter points where the unrounded global bound still leaves non-negative slack, and paired with explicit additive incidence constructions it pins down exact infinite threshold families for both three-edge and four-edge forbidden configurations.
+    +Global convex-hull bounds such as the generalised second Johnson bound (the unrounded count; compare Burgess, Danziger, Horsley et al., *Packing designs with large block size*, [arXiv:2410.22607](https://arxiv.org/abs/2410.22607), discussed below) sum $\binom{d(x)}{s}$ across all $v$ points before rounding; splitting the same incidence sum across individual blocks instead yields an integer fee inside each block $B_i$, whose floor drops a strict fraction per block whenever a congruence obstruction holds. That local rounding excludes parameter points where the unrounded global bound still leaves non-negative slack, and paired with explicit additive incidence constructions it pins down exact infinite threshold families for both three-edge and four-edge forbidden configurations.
+     
+     ## Three-edge local-rounding bound and exact thresholds ($s = 3$)
+     
+    @@ -29,11 +31,15 @@ Consequently, the exact minimum ground-set orders for seven and eight blocks are
+     
+     $$V_7(t) = 23 + 35t, \qquad V_8(t) = 24 + 38t \qquad (t \ge 0).$$
+     
+    -At both excluded boundaries $v = 22 + 35t$ ($b = 7$, global slack $1$) and $v = 23 + 38t$ ($b = 8$, global slack $0$), the unrounded generalised second Johnson bound remains feasible for every $t \ge 0$, whereas local per-block rounding rules both out. A further transversal family ($b = 12m$, $m \ge 1$) attains equality in $12v = b(5w - L(b,w,1))$ and improves the unrounded lower bound on $v$ by $b/24$.
+    +At both excluded boundaries $v = 22 + 35t$ ($b = 7$, global slack $1$) and $v = 23 + 38t$ ($b = 8$, global slack $0$), the unrounded generalised second Johnson bound remains feasible for every $t \ge 0$, whereas local per-block rounding rules both out. *(Computationally observed, not proved.)* A further transversal family with $b = 12m$ appears to attain equality in $12v = b(5w - L(b,w,1))$ and to improve the unrounded lower bound on $v$ by $b/24$. It is parametrised by $q \ge 0$ through $w = (b-1)(b-2)/2 - 2q - 1$ and $v = m(4w - q)$. The oracle checks the arithmetic (equality and the $b/24$ saving) for $1 \le m \le 100$ and $q \in \{0, 1, \lfloor 9m^2/2 \rfloor, 9m^2\}$, and constructs and verifies the explicit family only for $m \le 3$. There is no Lean statement and no proof for general $m$ or all $q$. The $b/24$ improvement for the congruence case above is plain congruence algebra and does not depend on this family.
+    +
+    +### Relation to arXiv:2410.22607
+    +
+    +Writing $\mathrm{PDN}_\lambda(v,k,t)$ for the maximum number of $k$-subsets of a $v$-set in which every $t$-subset lies in at most $\lambda$ blocks, one has $P_s(v,w,u) = \mathrm{PDN}_{s-1}(v,w,u+1)$ (some $(u+1)$-set lies in $s$ blocks iff some $s$ blocks meet in at least $u+1$ points). That paper proves $\mathrm{PDN}_\lambda(v,k,t) = n$ whenever $nk - (t-1)\binom{n}{\lambda+1} \le \lambda v < (n+1)k - (t-1)\binom{n+1}{\lambda+1}$, the unrounded Johnson-type window. That window is nonempty only if $k > (t-1)\binom{n}{\lambda}$, i.e. $w > u\binom{n}{s-1}$. For the parameter families here ($s = 3$: $w = 10 + 15t$, $u = 1 + t$, $n \in \{6,7,8\}$; $s = 4$: $w = 6 + 20t$, $u = 1 + t$, $n \in \{6,7\}$) one has $w < u\binom{n}{s-1}$, so the window is empty (checked for $t \le 1000$ by the oracle; it is a one-line inequality for all $t$). The thresholds here therefore lie outside that theorem's range and rest on the local per-block rounding. This is a comparison of ranges only; it does not establish priority.
+     
+     ## Four-edge extension ($s = 4$)
+     
+    -The same per-block rounding mechanism extends to arbitrary $s \ge 3$ and degree pivot $q \ge s$ via $M = \binom{q-1}{s-2}$ and $\operatorname{fee}_{s,q}(d) = \lfloor (\binom{d-1}{s-1} + c)/M \rfloor$ where $c = (-\binom{q-1}{s-1}) \bmod M$. Specialising to $s = 4$, $q = 4$ gives
+    +Only $s = 3$ (degree pivot $3$) and $s = 4$ (degree pivot $4$) are treated; no general-$(s,q)$ statement is claimed or checked. (The same pattern suggests a family $M = \binom{q-1}{s-2}$, $\operatorname{fee}_{s,q}(d) = \lfloor (\binom{d-1}{s-1} + c)/M \rfloor$ with $c = (-\binom{q-1}{s-1}) \bmod M$, which reproduces `fee` at $(3,3)$ and `fee4` at $(4,4)$; this is a heuristic remark, and neither the general derivation nor the analogue of $5d \le 12 + d\operatorname{fee}(d)$ is shown.) For $s = 4$ the per-block fee is
+     
+     $$L_4(b, w, u) = \left\lfloor \frac{(b - 1)(b - 2)(b - 3)u + 12w}{18} \right\rfloor, \qquad 20v \ge b\bigl(6w - L_4(b, w, u)\bigr),$$
+     
+    @@ -45,17 +51,19 @@ which improves the unrounded four-edge second Johnson bound $15v \ge 4bw - u\bin
+     
+     ## Scope and status
+     
+    -Unrestricted Erdős #1157 (the Brown–Erdős–Sós problem) remains open, and independent literature priority confirmation for these exact parameter families remains outstanding.
+    +Unrestricted Erdős #1157 (the Brown–Erdős–Sós problem) remains open, and independent literature priority confirmation for these exact parameter families remains outstanding. The translation from $P_s$ to $\operatorname{ex}_{v-w}(v, \mathcal{F}(\cdot))$ is not formalised; the Lean statements are about the set-system form `Realises`/`Opt`.
+     
+     ## Verification
+     
+    -- **Lean 4 (Pure `Init`, no Mathlib):** [Erdos1157ThreeEdgeThresholds.lean](Erdos1157ThreeEdgeThresholds.lean) compiles cleanly under Lean 4.36.0 with `-DwarningAsError=true` and passes independent replay under `leanchecker -v` and `leanchecker --fresh`, with zero `sorry`, `admit`, `axiom`, `native_decide`, or `unsafe` declarations and axioms restricted to `[propext, Classical.choice, Quot.sound]`.
+    +Everything below is re-run by [CI](../../.github/workflows/erdos-1157-three-edge-thresholds-ci.yml) (Python 3.10, 3.12, 3.13).
+    +
+    +- **Lean 4 (Pure `Init`, no Mathlib):** [Erdos1157ThreeEdgeThresholds.lean](Erdos1157ThreeEdgeThresholds.lean) builds with `lake build` (`lakefile.toml` sets `-DwarningAsError=true`) under Lean 4.36.0, passes `leanchecker --fresh`, and has no `sorry`, `admit`, `axiom`, `native_decide` or `unsafe`. [VerifyAxioms.lean](VerifyAxioms.lean) prints `#print axioms` for every theorem (including the headline `six`, `seven`, `eight`, `eightLower`, `jump`, `six4`, `seven4Lower`, `seven4`); CI diffs its output against the committed [axiom_audit.log](axiom_audit.log). All axioms lie within `[propext, Classical.choice, Quot.sound]`.
+       ```sh
+    -  lean -DwarningAsError=true -o Erdos1157ThreeEdgeThresholds.olean Erdos1157ThreeEdgeThresholds.lean
+    -  LEAN_PATH=. leanchecker -v Erdos1157ThreeEdgeThresholds
+    -  LEAN_PATH=. leanchecker --fresh Erdos1157ThreeEdgeThresholds
+    +  lake build
+    +  lake env leanchecker --fresh Erdos1157ThreeEdgeThresholds
+    +  lake env lean VerifyAxioms.lean | diff - axiom_audit.log
+       ```
+    -- **Independent Python oracle:** [verify_erdos1157_thresholds.py](verify_erdos1157_thresholds.py) checks all finite incidence witnesses, complement union bounds, arithmetic identities for $t = 0\dots 1000$, explicit block constructions, transversal $b/24$ savings, and eleven negative controls using exact integer/rational arithmetic and zero `assert` statements:
+    +- **Independent Python oracle (Python 3.10+, because of `int.bit_count`):** [verify_erdos1157_thresholds.py](verify_erdos1157_thresholds.py) checks the finite incidence witnesses, complement union bounds, arithmetic identities for $t = 0\dots 1000$, explicit block constructions for $t \le 12$ ($s=3$) and $t \le 8$ ($s=4$), the transversal family as described above (arithmetic $m \le 100$, construction $m \le 3$), the empty-window check against arXiv:2410.22607, and eleven negative controls (8 + 3), using exact integer/rational arithmetic and no `assert` statements:
+       ```sh
+       python3 -I -B verify_erdos1157_thresholds.py
+       python3 -I -O -B verify_erdos1157_thresholds.py
+  FILE added studies/erdos-1157-three-edge-thresholds/VerifyAxioms.lean (+35/-0)
+  PATCH:
+    @@ -0,0 +1,35 @@
+    +import Erdos1157ThreeEdgeThresholds
+    +
+    +#print axioms ThreeEdges.addS
+    +#print axioms ThreeEdges.mulS
+    +#print axioms ThreeEdges.constS
+    +#print axioms ThreeEdges.monoS
+    +#print axioms ThreeEdges.swapS
+    +#print axioms ThreeEdges.eraseS
+    +#print axioms ThreeEdges.binary
+    +#print axioms ThreeEdges.point
+    +#print axioms ThreeEdges.pairs
+    +#print axioms ThreeEdges.link
+    +#print axioms ThreeEdges.row
+    +#print axioms ThreeEdges.bound
+    +#print axioms ThreeEdges.upper
+    +#print axioms ThreeEdges.appendS
+    +#print axioms ThreeEdges.extend
+    +#print axioms ThreeEdges.build
+    +#print axioms ThreeEdges.six
+    +#print axioms ThreeEdges.seven
+    +#print axioms ThreeEdges.eightLower
+    +#print axioms ThreeEdges.eight
+    +#print axioms ThreeEdges.jump
+    +#print axioms FourEdges.point4
+    +#print axioms FourEdges.triples
+    +#print axioms FourEdges.link4
+    +#print axioms FourEdges.row4
+    +#print axioms FourEdges.bound4
+    +#print axioms FourEdges.upper4
+    +#print axioms FourEdges.extend4
+    +#print axioms FourEdges.build4
+    +#print axioms FourEdges.good4_of_ordered
+    +#print axioms FourEdges.six4
+    +#print axioms FourEdges.seven4Lower
+    +#print axioms FourEdges.seven4
+  FILE added studies/erdos-1157-three-edge-thresholds/axiom_audit.log (+33/-0)
+  PATCH:
+    @@ -0,0 +1,33 @@
+    +'ThreeEdges.addS' depends on axioms: [propext, Quot.sound]
+    +'ThreeEdges.mulS' does not depend on any axioms
+    +'ThreeEdges.constS' depends on axioms: [propext, Quot.sound]
+    +'ThreeEdges.monoS' depends on axioms: [propext]
+    +'ThreeEdges.swapS' depends on axioms: [propext, Quot.sound]
+    +'ThreeEdges.eraseS' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'ThreeEdges.binary' depends on axioms: [propext, Quot.sound]
+    +'ThreeEdges.point' depends on axioms: [propext, Quot.sound]
+    +'ThreeEdges.pairs' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'ThreeEdges.link' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'ThreeEdges.row' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'ThreeEdges.bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'ThreeEdges.upper' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'ThreeEdges.appendS' depends on axioms: [propext]
+    +'ThreeEdges.extend' depends on axioms: [propext]
+    +'ThreeEdges.build' depends on axioms: [propext, Quot.sound]
+    +'ThreeEdges.six' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'ThreeEdges.seven' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'ThreeEdges.eightLower' depends on axioms: [propext, Quot.sound]
+    +'ThreeEdges.eight' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'ThreeEdges.jump' does not depend on any axioms
+    +'FourEdges.point4' depends on axioms: [propext, Quot.sound]
+    +'FourEdges.triples' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'FourEdges.link4' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'FourEdges.row4' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'FourEdges.bound4' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'FourEdges.upper4' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'FourEdges.extend4' depends on axioms: [propext]
+    +'FourEdges.build4' depends on axioms: [propext, Quot.sound]
+    +'FourEdges.good4_of_ordered' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'FourEdges.six4' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'FourEdges.seven4Lower' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'FourEdges.seven4' depends on axioms: [propext, Classical.choice, Quot.sound]
+  FILE added studies/erdos-1157-three-edge-thresholds/lake-manifest.json (+5/-0)
+  PATCH:
+    @@ -0,0 +1,5 @@
+    +{"version": "1.1.0",
+    + "packagesDir": ".lake/packages",
+    + "packages": [],
+    + "name": "erdos1157ThreeEdgeThresholds",
+    + "lakeDir": ".lake"}
+  FILE added studies/erdos-1157-three-edge-thresholds/lakefile.toml (+6/-0)
+  PATCH:
+    @@ -0,0 +1,6 @@
+    +name = "erdos1157ThreeEdgeThresholds"
+    +defaultTargets = ["Erdos1157ThreeEdgeThresholds"]
+    +
+    +[[lean_lib]]
+    +name = "Erdos1157ThreeEdgeThresholds"
+    +moreLeanArgs = ["-DwarningAsError=true"]
+  FILE added studies/erdos-1157-three-edge-thresholds/lean-toolchain (+1/-0)
+  PATCH:
+    @@ -0,0 +1 @@
+    +leanprover/lean4:v4.36.0
+  FILE modified studies/erdos-1157-three-edge-thresholds/verify_erdos1157_thresholds.py (+27/-2)
+  PATCH:
+    @@ -1,3 +1,24 @@
+    +"""Exact-integer oracle for the Erdos #1157 three-edge and four-edge thresholds.
+    +
+    +Python floor: 3.10 (uses `int.bit_count`).  Standard library only; no floating
+    +point and no bare `assert`.  Run with `python3 -I -B`.
+    +
+    +Sections, in output order
+    +  1. Seven explicit incidence certificates for s = 3 (also the row-fee
+    +     inequality and the local-rounding bound for each), plus the pointwise
+    +     inequality 5d <= 12 + d*fee(d) for d <= 10000.
+    +  2. For t = 0..1000: the exact local-rounding thresholds b = 7, 8, the
+    +     unrounded global slack at the excluded boundary, the `jump` arithmetic, and
+    +     (t <= 12) the additive constructions.  Also: for these parameters the
+    +     window of arXiv:2410.22607's exact-packing-number theorem is empty.
+    +  3. Eight negative controls (mutated certificates rejected for the expected tag).
+    +  4. Transversal family b = 12m: the arithmetic is checked for m <= 100 and
+    +     q in {0, 1, floor(9m^2/2), 9m^2}; the explicit family(m, q) is only
+    +     constructed and verified for m <= 3.  Nothing here proves the family for all m.
+    +  5. The s = 4 extension (4-edge certificates, t = 0..1000 arithmetic,
+    +     t <= 8 constructions) and three negative controls.
+    +Only (s, q) = (3, 3) and (4, 4) are covered; no general-(s, q) claim is checked.
+    +"""
+     from fractions import Fraction as F
+     from itertools import combinations as choose
+     
+    @@ -66,6 +87,10 @@ def gap(b,v,w,u):
+             r = b*w-3*v
+             check(0 <= r < v, "average")
+             check(u*b*(b-1)*(b-2)//6 - (v+3*r) == slack, "global")
+    +    # arXiv:2410.22607: PDN_{s-1}(v,w,u+1) = n needs n*w - u*C(n,s) <= (s-1)v < (n+1)*w - u*C(n+1,s),
+    +    # a nonempty window only if w > u*C(n,s-1); here w < u*C(b,2) for b = 6, 7, 8.
+    +    check(all(w < u*(b*(b-1)//2) for b in (6,7,8)), "window3")
+    +    check(all(w4 < u4*(b*(b-1)*(b-2)//6) for b in (6,7) for w4,u4 in [(6+20*t,t+1)]), "window4")
+         check(2*gap(9,c,w,u) == 558+963*t+9*(t%2)-24*c, "nine")
+         check((gap(9,c,w,u)>0) == (t>0), "jump")
+         if t <= 12:
+    @@ -128,9 +153,9 @@ def family(m,q):
+             check(gap(b,n,w,1) == 0 < gap(b+1,n,w,1), "equality")
+             old = F(3*b*w-b*(b-1)*(b-2)//6,8)
+             check(n-old == F(b,24), "saving")
+    -        if m <= 2:
+    +        if m <= 3:
+                 verify(family(m,q),b,n,w,1)
+    -print("8 transversal constructions OK, exact improvement b/24 OK")
+    +print("transversal: arithmetic m<=100 (q in {0,1,floor(9m^2/2),9m^2}) OK; explicit constructions m<=3 OK")
+     
+     # --- 4-edge (s=4) extension: 20v >= b*(6w - L4(b,w,u)) and exact threshold V_7^(4)(t) = 10 + 35t ---
+     X6_4 = [54, 46, 30, 53, 45, 29, 51, 43, 27]

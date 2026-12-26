@@ -1,0 +1,832 @@
+MERGE 3104fd4aa5 Merge remote-tracking branch 'origin/main' into fix-pr209 (skipped, diff vs first parent includes main)
+COMMIT edd53d34ab Q2 sub-87 study: add CI and axiom audit, remove unsourced priority claims, real mutation controls
+  FILE added .github/workflows/q2-sub-87-and-krein-hierarchy-ci.yml (+84/-0)
+  PATCH:
+    @@ -0,0 +1,84 @@
+    +name: q2-sub-87-and-krein-hierarchy-ci
+    +
+    +# Replays the exact-rational Python oracle (3 modes, Python 3.11 to 3.13) and builds the two
+    +# Mathlib-based Lean modules, replays them with leanchecker and audits the axioms.
+    +
+    +on:
+    +  pull_request:
+    +    paths:
+    +      - 'studies/q2-sub-87-and-krein-hierarchy/**'
+    +      - '.github/workflows/q2-sub-87-and-krein-hierarchy-ci.yml'
+    +  push:
+    +    branches: [main]
+    +    paths:
+    +      - 'studies/q2-sub-87-and-krein-hierarchy/**'
+    +      - '.github/workflows/q2-sub-87-and-krein-hierarchy-ci.yml'
+    +  workflow_dispatch:
+    +
+    +permissions:
+    +  contents: read
+    +
+    +jobs:
+    +  python-oracle:
+    +    runs-on: ubuntu-latest
+    +    timeout-minutes: 15
+    +    strategy:
+    +      fail-fast: false
+    +      matrix:
+    +        python-version: ["3.11", "3.12", "3.13"]
+    +    steps:
+    +      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+    +        with:
+    +          persist-credentials: false
+    +      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+    +        with:
+    +          python-version: ${{ matrix.python-version }}
+    +      - name: Checksums
+    +        run: cd studies/q2-sub-87-and-krein-hierarchy && sha256sum -c SHA256SUMS
+    +      - name: Replay exact_q_oracle.py in three isolated modes and compare with expected_output.json
+    +        env:
+    +          PYTHONDONTWRITEBYTECODE: "1"
+    +        run: |
+    +          set -euo pipefail
+    +          cd studies/q2-sub-87-and-krein-hierarchy
+    +          for mode in "-I -B" "-I -O -B" "-I -B -W error"; do
+    +            python3 $mode exact_q_oracle.py | cmp - expected_output.json
+    +          done
+    +
+    +  lean:
+    +    runs-on: ubuntu-latest
+    +    timeout-minutes: 90
+    +    steps:
+    +      - uses: actions/checkout@v4
+    +        with:
+    +          persist-credentials: false
+    +
+    +      - name: Install Lean and fetch Mathlib's prebuilt cache
+    +        uses: leanprover/lean-action@v1
+    +        with:
+    +          lake-package-directory: studies/q2-sub-87-and-krein-hierarchy
+    +          use-github-cache: false
+    +          build: false
+    +
+    +      - name: Build both modules
+    +        working-directory: studies/q2-sub-87-and-krein-hierarchy
+    +        run: lake build
+    +
+    +      - name: Replay each module with leanchecker
+    +        working-directory: studies/q2-sub-87-and-krein-hierarchy
+    +        run: |
+    +          set -euo pipefail
+    +          lake env leanchecker -v Q2Sub100Record
+    +          lake env leanchecker -v GeneralDimensionKreinHierarchy
+    +
+    +      - name: Axiom audit (only propext, Classical.choice, Quot.sound)
+    +        working-directory: studies/q2-sub-87-and-krein-hierarchy
+    +        run: |
+    +          set -euo pipefail
+    +          lake env lean -DwarningAsError=true CheckAxioms.lean | tee axioms_now.txt
+    +          diff axioms_now.txt axioms_audit.txt
+    +          test "$(grep -c 'depends on axioms' axioms_now.txt)" -eq 43
+    +          if grep -v 'axioms: \[propext, Classical.choice, Quot.sound\]$' axioms_now.txt; then
+    +            echo "unexpected axioms"; exit 1
+    +          fi
+    +          rm -f axioms_now.txt
+  FILE added studies/q2-sub-87-and-krein-hierarchy/.gitignore (+1/-0)
+  PATCH:
+    @@ -0,0 +1 @@
+    +.lake/
+  FILE added studies/q2-sub-87-and-krein-hierarchy/CheckAxioms.lean (+46/-0)
+  PATCH:
+    @@ -0,0 +1,46 @@
+    +import Q2Sub100Record
+    +import GeneralDimensionKreinHierarchy
+    +
+    +#print axioms Q2Sub100.shifted_holder_sos_6_25
+    +#print axioms Q2Sub100.pairFn_hilbert_norm_le_half_delta
+    +#print axioms Q2Sub100.matching_delta_sum_le_four_B
+    +#print axioms Q2Sub100.exists_hilbert_owner_cover_4B
+    +#print axioms Q2Sub100.shifted_hilbert_moments
+    +#print axioms Q2Sub100.section_budget_simplex
+    +#print axioms Q2Sub100.section_budget_binary_square
+    +#print axioms Q2Sub100.heterogeneous_q2_sub87_unconditional
+    +#print axioms Q2Sub100.heterogeneous_q2_le_87_unconditional
+    +#print axioms Q2Sub100.common_alphabet_q2_sub87_unconditional
+    +#print axioms Q2Sub100.constant_sub87_strict
+    +#print axioms Q2Sub100.binary_heterogeneous_q2_sub63_unconditional
+    +#print axioms Q2Sub100.constant_sub63_strict
+    +#print axioms Q2Sub100.heterogeneous_q1_sharp_one
+    +#print axioms Q2Sub100.degree1_sharpness_witness
+    +#print axioms Q2Sub100.degree2_lower_bound_nine_eighths
+    +#print axioms Q2Sub100.simplex_section_budget_sharpness
+    +#print axioms Q2Sub100.simplex_section_budget_slope
+    +#print axioms KreinHierarchy.flat_rigidity_general
+    +#print axioms KreinHierarchy.gram_flat_general
+    +#print axioms KreinHierarchy.gram_nonneg_general
+    +#print axioms KreinHierarchy.schoenberg_psd_of_sig_nonneg
+    +#print axioms KreinHierarchy.indefinite_breaks_psd_keeps_flatness
+    +#print axioms KreinHierarchy.kreinKer_trivial_iff
+    +#print axioms KreinHierarchy.isotropic_cone_strictly_larger_than_radical
+    +#print axioms KreinHierarchy.midDefect_quot_eq_zero
+    +#print axioms KreinHierarchy.confinement_finset
+    +#print axioms KreinHierarchy.cat0_conserved_flat_finset
+    +#print axioms KreinHierarchy.defect_balanced_finset
+    +#print axioms KreinHierarchy.offline_forces_opposing_finset
+    +#print axioms KreinHierarchy.indefinite_boost_noncompact_general
+    +#print axioms KreinHierarchy.cutMetric_negative_type
+    +#print axioms KreinHierarchy.inCutCone_negative_type
+    +#print axioms KreinHierarchy.tripod_not_schoenbergPSD
+    +#print axioms KreinHierarchy.euclidSquare_not_tree
+    +#print axioms KreinHierarchy.c4_stability
+    +#print axioms KreinHierarchy.oct_inCutCone
+    +#print axioms KreinHierarchy.oct_not_schoenbergPSD
+    +#print axioms KreinHierarchy.k23_splitPrime
+    +#print axioms KreinHierarchy.k23_not_inCutCone
+    +#print axioms KreinHierarchy.k33_splitPrime
+    +#print axioms KreinHierarchy.k33_not_inCutCone
+    +#print axioms KreinHierarchy.metric_to_krein_curvature_rigidity_master
+  FILE removed studies/q2-sub-87-and-krein-hierarchy/HEADLINER_ENTRIES.json (+0/-28)
+  PATCH:
+    @@ -1,28 +0,0 @@
+    -{
+    -  "headliners": [
+    -    {
+    -      "problem": "Unrestricted heterogeneous finite-product degree-2 variance-influence inequality (Q2 < 100)",
+    -      "title": "Unrestricted heterogeneous finite-product Q2 bound below 87",
+    -      "tex": "\\operatorname{Var}(f)^2 \\le \\left(2\\sqrt{3}(1+\\sqrt{2}) + \\frac{24}{25}\\right)^2 B^2 M < 87\\,B^2 M",
+    -      "text": "On any finite heterogeneous product probability space with arbitrary finite nonempty alphabets and arbitrary coordinate marginals (zero-mass atoms permitted), every function of Efron-Stein degree at most 2 bounded in magnitude by B with coordinate influences at most M satisfies Var(f)^2 <= (2 sqrt(3)(1 + sqrt(2)) + 24/25)^2 B^2 M ~ 86.91984 B^2 M < 87 B^2 M. Because the shifted-Hilbert fourth-moment inequality depends only on the coordinatewise L^2 Hilbert norm of each pairwise kernel rather than its L^infty amplitude, Popoviciu's variance bound halves the greedy matching owner budget from 8B to 4B, and an explicit two-square rational sum-of-squares certificate closes the local inequality at beta = 6/25. This breaks the open unrestricted sub-100 threshold and improves the prior formalised C ~ 105.41624 bound by more than 18.496.",
+    -      "evidence": "Formalised in Lean 4.36.0 (Q2Sub100Record.lean: heterogeneous_q2_sub87_unconditional, heterogeneous_q2_le_87_unconditional, common_alphabet_q2_sub87_unconditional, constant_sub87_strict) with -DwarningAsError=true, leanchecker -v exit 0, standard axioms only [propext, Classical.choice, Quot.sound], exact degree-1 sharpness (C = 1), degree-2 two-bit OR lower bound (C >= 9/8), simplex sharpness control, and exact rational oracle verification.",
+    -      "url": "https://github.com/Foundation-0/math0/tree/main/studies/q2-sub-87-and-krein-hierarchy"
+    -    },
+    -    {
+    -      "problem": "Heterogeneous binary finite-product degree-2 variance-influence inequality (Q2)",
+    -      "title": "Heterogeneous binary finite-product Q2 bound below 63",
+    -      "tex": "\\operatorname{Var}(f)^2 \\le \\left(4\\sqrt{3} + \\frac{24}{25}\\right)^2 B^2 M < 63\\,B^2 M",
+    -      "text": "When every coordinate alphabet has cardinality at most 2 under arbitrary heterogeneous Bernoulli marginals, the upward and downward flip coordinate sets are disjoint, widening the switching domain from the simplex to the unit square [0, 1]^2. An exact four-point rational switching identity cancels all quadratic cross-terms identically and halves via Popoviciu to cut the pointwise section budget from 2(1 + sqrt(2))B to 4B, tightening the variance-influence constant to (4 sqrt(3) + 24/25)^2 ~ 62.22375 < 63.",
+    -      "evidence": "Formalised in Lean 4.36.0 (Q2Sub100Record.lean: section_budget_binary_square, binary_heterogeneous_q2_sub63_unconditional, constant_sub63_strict) with -DwarningAsError=true, leanchecker -v exit 0, standard axioms only [propext, Classical.choice, Quot.sound], and exact rational oracle verification.",
+    -      "url": "https://github.com/Foundation-0/math0/tree/main/studies/q2-sub-87-and-krein-hierarchy"
+    -    },
+    -    {
+    -      "problem": "General-dimension indefinite Krein curvature-rigidity and finite metric-to-Hilbert obstruction hierarchy",
+    -      "title": "General-dimension Krein curvature-rigidity and Bandelt-Dress metric obstruction hierarchy",
+    -      "tex": "\\operatorname{midDefect}_\\sigma(x,y,z) = 0,\\quad \\mathcal{T} \\subsetneq \\mathcal{C} \\subsetneq \\mathcal{M},\\quad \\mathcal{H} \\parallel \\mathcal{T},\\quad \\mathcal{H} \\not\\supseteq \\mathcal{C},\\quad \\mathcal{K}_{\\text{flat}} \\supsetneq \\mathcal{H}",
+    -      "text": "Over any strictly ordered commutative ring R and any finite dimension n with arbitrary diagonal signature sigma : Fin n -> R, the quadratic form Q_sigma satisfies signature-free parallelogram flatness, Schoenberg-Gram identity and PSD dichotomy, Finset-indexed confinement and Jordan flux balance, radical quotient descent (separating the radical strictly from the isotropic cone), and non-compact embedded Pell boosts in every indefinite plane of dimension n >= 2. Six explicit finite metrics separate every tier of the metric-to-Krein hierarchy: the tripod K_{1,3} (tree and cut-cone, non-Hilbert with starKernel determinant -4, non-flat in every signature), the Euclidean unit square (Hilbert, non-tree), the cycle C_4 (cut-cone with perturbation-stable non-tree slack below 1/2, non-Hilbert), the octahedron K_{2,2,2} (exact four-split cut-cone, neither tree nor Hilbert), and the strictly Bandelt-Dress split-prime metrics K_{2,3} and K_{3,3} (zero isolation index on every nontrivial bipartition, violating both cut-cone negative type and Schoenberg-Gram PSD).",
+    -      "evidence": "Formalised in Lean 4.36.0 (GeneralDimensionKreinHierarchy.lean: metric_to_krein_curvature_rigidity_master and 65 supporting theorems) with -DwarningAsError=true, leanchecker -v exit 0, standard axioms only [propext, Classical.choice, Quot.sound], and exact rational oracle verification.",
+    -      "url": "https://github.com/Foundation-0/math0/tree/main/studies/q2-sub-87-and-krein-hierarchy"
+    -    }
+    -  ]
+    -}
+  FILE modified studies/q2-sub-87-and-krein-hierarchy/Q2Sub100Record.lean (+17/-6)
+  PATCH:
+    @@ -6,8 +6,8 @@ Unrestricted Finite-Product Degree-2 Variance-Influence Bounds (`Q2 < 87`, Binar
+         Efron–Stein degree ≤ 2, `|f x| ≤ B`, `∀ i, nativeInfluence A p f i ≤ M`):
+             `(nativeVariance A p f)^2 ≤ (2 * √3 * (1 + √2) + 24 / 25)^2 * B^2 * M`
+             `< 87 * B^2 * M < 100 * B^2 * M`
+    -    (improving the prior formalised `C ≈ 105.41624` constant by > 18.496 and settling
+    -     the unrestricted sub-100 threshold).
+    +    (for comparison only: the study text mentions a larger constant `C ≈ 105.41624`; its source,
+    +     and the source of a "sub-100 threshold", have not been identified, so no priority is claimed).
+       - Heterogeneous binary/Boolean finite product spaces (`∀ i, Fintype.card (A i) ≤ 2`,
+         arbitrary heterogeneous Bernoulli marginals including 0 and 1):
+             `(nativeVariance A p f)^2 ≤ (4 * √3 + 24 / 25)^2 * B^2 * M < 63 * B^2 * M`
+    @@ -3456,11 +3456,14 @@ theorem degree2_lower_bound_nine_eighths :
+       refine ⟨fun x => by dsimp [f]; split_ifs <;> norm_num, hdeg, hvar, hinf0, hinf1, ?_⟩
+       rw [hvar]; norm_num
+     
+    -/-- **Control 3 (Exact Pointwise Simplex Section-Budget Sharpness):**
+    +/-- **Control 3 (pointwise simplex switching lemma: bound and slope):**
+         On the 2D simplex `Δ = {s ≥ 0, t ≥ 0, s + t ≤ 1}`, the degree-2 polynomial
+    -    `G(s, t) = 2(1+√2)(s - t) - (3 + 2√2)(s² - t²)` satisfies `|G(s, t)| ≤ 1` everywhere on `Δ`
+    -    and achieves `∂_s G(0, 0) - ∂_t G(0, 0) = 4(1 + √2)`, proving that `2(1 + √2) B` is exact
+    -    for pointwise simplex switching! -/
+    +    `G(s, t) = 2(1+√2)(s - t) - (3 + 2√2)(s² - t²)` satisfies `|G(s, t)| ≤ 1` everywhere on `Δ`.
+    +    This theorem proves only that bound. The companion theorem
+    +    `simplex_section_budget_slope` states `G(ε, 0) - G(0, ε) = 4(1+√2) ε - 2(3+2√2) ε²`, i.e. the
+    +    directional slope `∂_s G(0,0) - ∂_t G(0,0) = 4(1+√2)`. Together they show that the constant
+    +    `2(1+√2)` in this pointwise switching lemma cannot be improved by this lemma alone; they do
+    +    not show that the final constant `C` of the variance-influence inequality is sharp. -/
+     theorem simplex_section_budget_sharpness (s t : ℝ) (hs : 0 ≤ s) (ht : 0 ≤ t) (hst : s + t ≤ 1) :
+         |2 * (1 + Real.sqrt 2) * (s - t) - (3 + 2 * Real.sqrt 2) * (s ^ 2 - t ^ 2)| ≤ 1 := by
+       have hr2_sq : (Real.sqrt 2) ^ 2 = 2 := Real.sq_sqrt (by norm_num)
+    @@ -3500,6 +3503,13 @@ theorem simplex_section_budget_sharpness (s t : ℝ) (hs : 0 ≤ s) (ht : 0 ≤
+         · rw [abs_of_neg hneg]; linarith
+       exact h1.trans h2
+     
+    +/-- The slope fact referred to in the docstring of `simplex_section_budget_sharpness`. -/
+    +theorem simplex_section_budget_slope (ε : ℝ) :
+    +    (2 * (1 + Real.sqrt 2) * (ε - 0) - (3 + 2 * Real.sqrt 2) * (ε ^ 2 - 0 ^ 2)) -
+    +      (2 * (1 + Real.sqrt 2) * (0 - ε) - (3 + 2 * Real.sqrt 2) * (0 ^ 2 - ε ^ 2)) =
+    +    4 * (1 + Real.sqrt 2) * ε - 2 * (3 + 2 * Real.sqrt 2) * ε ^ 2 := by
+    +  ring
+    +
+     end Controls
+     
+     end Q2Sub100
+    @@ -3521,3 +3531,4 @@ end Q2Sub100
+     #print axioms Q2Sub100.degree1_sharpness_witness
+     #print axioms Q2Sub100.degree2_lower_bound_nine_eighths
+     #print axioms Q2Sub100.simplex_section_budget_sharpness
+    +#print axioms Q2Sub100.simplex_section_budget_slope
+  FILE modified studies/q2-sub-87-and-krein-hierarchy/README.md (+22/-17)
+  PATCH:
+    @@ -4,15 +4,15 @@ On any finite heterogeneous product probability space $\prod_{i \in \iota} (A_i,
+     
+     $$\operatorname{Var}(f)^2 \le \left(2\sqrt{3}(1 + \sqrt{2}) + \frac{24}{25}\right)^2 B^2 M \approx 86.91984\,B^2 M < 87\,B^2 M < 100\,B^2 M.$$
+     
+    -This breaks the open unrestricted sub-$100$ threshold and drops the prior formalised heterogeneous constant ($C \approx 105.41624$) by more than $18.496$. When every coordinate alphabet has cardinality at most $2$ under arbitrary heterogeneous Bernoulli marginals, disjointness of the upward and downward flip coordinate sets expands the switching domain from the simplex to the unit square $[0,1]^2$, sharpening the constant further to
+    +**Status.** The two Lean modules were built here against Mathlib at the pinned revision and use only the three standard axioms (`axioms_audit.txt`); the build, `leanchecker` replay and axiom audit are re-run in [CI](../../.github/workflows/q2-sub-87-and-krein-hierarchy-ci.yml). The Lean statements have not been independently read against this prose, and nothing here is peer reviewed. **Priority and prior work:** this README does not claim to improve a published result. An earlier version of this text mentioned a "prior formalised" constant $C \approx 105.41624$ and an "open sub-$100$ threshold"; no source for either could be identified in this repository or by search, so they are not asserted. Related literature on variance versus influences for bounded or low-degree functions (Talagrand-type inequalities, Efron–Stein decomposition) is not surveyed here; a literature check is still to be done. When every coordinate alphabet has cardinality at most $2$ under arbitrary heterogeneous Bernoulli marginals, disjointness of the upward and downward flip coordinate sets expands the switching domain from the simplex to the unit square $[0,1]^2$, sharpening the constant further to
+     
+     $$\operatorname{Var}(f)^2 \le \left(4\sqrt{3} + \frac{24}{25}\right)^2 B^2 M \approx 62.22375\,B^2 M < 63\,B^2 M.$$
+     
+     The second module develops the general-dimension indefinite Krein curvature–rigidity calculus over any strictly ordered commutative ring $R$ (`Fin n → R`, arbitrary diagonal signature $\sigma$) and separates every tier of the finite metric-to-Krein obstruction hierarchy via six explicit kernel-certified metrics.
+     
+     ## Why the variance–influence constant drops below 87 (and 63)
+     
+    -The prior $105.41624$ bound controlled each pairwise interaction kernel $\operatorname{pairFn}_{ij}(a, b)$ pointwise in $L^\infty$ by its full mixed variation $\Delta_{ij}$, forcing an owner cover budget of $\sum_i c_i \le 8B$. Because the shifted-Hilbert fourth-moment closure uses only the coordinatewise $L^2(p_i)$ Hilbert norm $\|a \mapsto \operatorname{pairFn}_{ij}(a, b)\|_{L^2(p_i)}$, applying Popoviciu's variance inequality cuts each edge weight in half to $\frac{1}{2}\Delta_{ij}$ (`pairFn_hilbert_norm_le_half_delta`). Greedy matching peeling (`greedy_matching_cover`) coupled with uniform sign averaging over $\{\pm 1\}^m$ (`matching_delta_sum_le_four_B`) then yields an ownership partition with $\sum_i c_i \le 4B$ (`exists_hilbert_owner_cover_4B`), halving the additive owner term from $\approx 1.904$ to $\frac{24}{25} = 0.96$.
+    +The bound of about $105.41624$ mentioned in the first version of this study (source not identified) controlled each pairwise interaction kernel $\operatorname{pairFn}_{ij}(a, b)$ pointwise in $L^\infty$ by its full mixed variation $\Delta_{ij}$, forcing an owner cover budget of $\sum_i c_i \le 8B$. Because the shifted-Hilbert fourth-moment closure uses only the coordinatewise $L^2(p_i)$ Hilbert norm $\|a \mapsto \operatorname{pairFn}_{ij}(a, b)\|_{L^2(p_i)}$, applying Popoviciu's variance inequality cuts each edge weight in half to $\frac{1}{2}\Delta_{ij}$ (`pairFn_hilbert_norm_le_half_delta`). Greedy matching peeling (`greedy_matching_cover`) coupled with uniform sign averaging over $\{\pm 1\}^m$ (`matching_delta_sum_le_four_B`) then yields an ownership partition with $\sum_i c_i \le 4B$ (`exists_hilbert_owner_cover_4B`), halving the additive owner term from $\approx 1.904$ to $\frac{24}{25} = 0.96$.
+     
+     Closing the local site estimate combines three steps:
+     
+    @@ -22,7 +22,7 @@ Closing the local site estimate combines three steps:
+        $$3\Big(G\big(\tfrac{1}{2}, 0\big) - G\big(0, \tfrac{1}{2}\big)\Big) + \Big(G\big(\tfrac{1}{2}, 1\big) - G\big(1, \tfrac{1}{2}\big)\Big) = \sum_i |f(x^{\oplus i}) - f(x)| \le 8B$$
+        annihilates all quadratic cross-terms identically and halves via Popoviciu to $\sum_i s_i(x) \le 4B$.
+     
+    -Sharpness controls in `Q2Sub100Record.lean` anchor both ends of the problem: exact degree-$1$ constant $C = 1$ (`heterogeneous_q1_sharp_one`, attained by `degree1_sharpness_witness`), degree-$2$ lower bound $C \ge 9/8 > 1$ via two-bit OR (`degree2_lower_bound_nine_eighths`), and the exact pointwise simplex switching witness $G(s,t) = 2(1+\sqrt{2})(s-t) - (3+2\sqrt{2})(s^2-t^2)$ achieving $4(1+\sqrt{2})$ (`simplex_section_budget_sharpness`). Continuous saddle and bottleneck bounds—showing why this mechanism sits within $0.15$ of its exact bivariate optimum and why crossing below $69.94$ unrestricted (or $48$ binary) requires replacing the $(L^1, L^2, L^4)$ step—are derived in [SOP27_PEEL.md](SOP27_PEEL.md).
+    +Sharpness controls in `Q2Sub100Record.lean` anchor both ends of the problem: exact degree-$1$ constant $C = 1$ (`heterogeneous_q1_sharp_one`, attained by `degree1_sharpness_witness`), degree-$2$ lower bound $C \ge 9/8 > 1$ via two-bit OR (`degree2_lower_bound_nine_eighths`), and the pointwise simplex switching polynomial $G(s,t) = 2(1+\sqrt{2})(s-t) - (3+2\sqrt{2})(s^2-t^2)$, which satisfies $|G|\le 1$ on the simplex (`simplex_section_budget_sharpness`) and has slope $4(1+\sqrt{2})$ at the origin (`simplex_section_budget_slope`); this shows the constant $2(1+\sqrt2)$ is sharp for that pointwise lemma only, not that the final constant is sharp. Continuous saddle and bottleneck bounds—showing why this mechanism sits within $0.15$ of its exact bivariate optimum and why crossing below $69.94$ unrestricted (or $48$ binary) requires replacing the $(L^1, L^2, L^4)$ step—are derived in [SOP27_PEEL.md](SOP27_PEEL.md).
+     
+     ## General-dimension Krein calculus and metric obstruction hierarchy
+     
+    @@ -35,34 +35,39 @@ Sharpness controls in `Q2Sub100Record.lean` anchor both ends of the problem: exa
+       3. Cycle $C_4$ (`c4Dist`): cut-cone (two splits), perturbation-stable non-tree for $\varepsilon < 1/2$ (`c4_stability`), non-Hilbert ($+8$).
+       4. Octahedron $K_{2,2,2}$ (`octDist`): metric ($216$ triples), exact cut-cone decomposing into four antipodal triangle splits of weight $1/2$ (zero split-prime residue), neither tree nor Hilbert ($+8$).
+       5. Five-point $K_{2,3}$ (`k23Dist`): metric ($125$ triples), strictly Bandelt–Dress split-prime (isolation index $0$ on every nontrivial bipartition), violates cut-cone negative type ($+2$) and Schoenberg PSD ($+8$).
+    -  6. Six-point $K_{3,3}$ (`k33Dist`): metric ($216$ triples), strictly Bandelt–Dress split-prime (all $31$ nontrivial bipartitions have isolation index $0$), violates symmetric cut-cone negative type ($+6$) and Schoenberg PSD ($+8$).
+    +  6. Six-point $K_{3,3}$ (`k33Dist`): metric ($216$ triples), strictly Bandelt–Dress split-prime (all $31$ bipartitions, namely $25$ nontrivial ones and $6$ singleton ones, have isolation index $0$), violates symmetric cut-cone negative type ($+6$) and Schoenberg PSD ($+8$).
+    +
+    +**Classical background.** The Krein-space material is a formalisation of classical facts, not new mathematics: the parallelogram/midpoint identity, Schoenberg's negative-type criterion for Hilbert embeddability, Buneman's four-point condition for tree metrics, the Bandelt–Dress split decomposition, and the non-$\ell_1$-embeddability of $K_{2,3}$ and $K_{3,3}$. The six-witness table packages standard examples; what is new, if anything, is the Lean packaging over a general ordered ring, and that has not been compared with existing formalisations.
+     
+     ## Contents and theorem inventory
+     
+     | File | Scope | Verification |
+     |---|---|---|
+    -| `Q2Sub100Record.lean` | 49 theorems: unrestricted $Q_2 < 87$, binary $Q_2 < 63$, degree-$1$ sharp $C = 1$, degree-$2$ lower bound $C \ge 9/8$, simplex sharpness | Lean 4.36.0 `-DwarningAsError=true`, `leanchecker -v`, standard axioms only |
+    +| `Q2Sub100Record.lean` | 50 theorems: unrestricted $Q_2 < 87$, binary $Q_2 < 63$, degree-$1$ sharp $C = 1$, degree-$2$ lower bound $C \ge 9/8$, simplex switching bound and slope | Lean 4.36.0 `-DwarningAsError=true`, `leanchecker -v`, standard axioms only |
+     | `GeneralDimensionKreinHierarchy.lean` | 66 theorems: ring-generic Krein calculus (`Fin n → R`, arbitrary $\sigma$) and six-witness metric-to-Krein master theorem | Lean 4.36.0 `-DwarningAsError=true`, `leanchecker -v`, standard axioms only |
+    -| `exact_q_oracle.py` | Pure exact-$\mathbb{Q}$ (`fractions.Fraction`) check of SOS certificates, switching identities, $K_{1,3}/C_4/K_{2,2,2}/K_{2,3}/K_{3,3}$, and planted-error rejection | Bit-identical `PASS` across `-I -B`, `-I -O -B`, `-I -B -W error`; zero floats, zero bare asserts |
+    +| `exact_q_oracle.py` | Pure exact-$\mathbb{Q}$ (`fractions.Fraction`) re-check of the rational SOS identities, the switching identity, the OR value $9/8$ and the finite-metric computations for $K_{1,3}/C_4/K_{2,2,2}/K_{2,3}/K_{3,3}$, with 16 mutation controls (each perturbed coefficient or entry must make its check fail). It is not an independent check of the variance–influence inequality. | Bit-identical `PASS` across `-I -B`, `-I -O -B`, `-I -B -W error`; zero floats, zero bare asserts |
+     | `SOP27_PEEL.md` | Continuous saddle optimisation, link-by-link sharpness witnesses, and exact structural wall for $Q_2 < 60$ | Exact rational and numerical diagnostics |
+    -| `HEADLINER_ENTRIES.json` | Three structured entries matching the `site/records.json` record convention | Validated JSON, paired TeX delimiters, HTTPS links |
+    +| `CheckAxioms.lean`, `axioms_audit.txt`, `lakefile.toml`, `lean-toolchain`, `lake-manifest.json`, `SHA256SUMS` | Build configuration and audit | `#print axioms` output, re-checked in CI |
+     
+     ## Scope and open boundaries
+     
+     All variance–influence theorems hold unconditionally on every finite heterogeneous product probability space, including common-alphabet and degenerate zero-mass marginals. Extending from finite products to countably infinite product measures via martingale truncation is left as a separate measure-theoretic step, and the sharp universal constant for degree-$2$ functions remains open inside $[9/8, 86.91985]$.
+     
+     ## Reproducing the verification
+     
+    -With Lean `v4.36.0` and Mathlib pinned at `fc4f59e` on `LEAN_PATH`:
+    +The Lean modules need Lean `v4.36.0` and Mathlib at the revision pinned in `lakefile.toml` (`fc4f59e`, tag `v4.36.0`); `lake exe cache get` fetches the prebuilt Mathlib.
+     
+     ```bash
+    -lean -DwarningAsError=true -o /tmp/Q2Sub100Record.olean Q2Sub100Record.lean
+    -LEAN_PATH="/tmp:$LEAN_PATH" leanchecker -v Q2Sub100Record
+    -
+    -lean -DwarningAsError=true -o /tmp/GeneralDimensionKreinHierarchy.olean GeneralDimensionKreinHierarchy.lean
+    -LEAN_PATH="/tmp:$LEAN_PATH" leanchecker -v GeneralDimensionKreinHierarchy
+    -
+    -python3 -I -B exact_q_oracle.py
+    -python3 -I -O -B exact_q_oracle.py
+    -python3 -I -B -W error exact_q_oracle.py
+    +sha256sum -c SHA256SUMS
+    +lake exe cache get
+    +lake build
+    +lake env leanchecker -v Q2Sub100Record
+    +lake env leanchecker -v GeneralDimensionKreinHierarchy
+    +lake env lean -DwarningAsError=true CheckAxioms.lean | diff - axioms_audit.txt
+    +
+    +python3 -I -B exact_q_oracle.py | diff - expected_output.json
+    +python3 -I -O -B exact_q_oracle.py | diff - expected_output.json
+    +python3 -I -B -W error exact_q_oracle.py | diff - expected_output.json
+     ```
+    +
+    +The module name `Q2Sub100Record` and the identifiers `Q2Sub100` are historical (the study began with a sub-$100$ target); the proved constants are $<87$ and $<63$.
+  FILE added studies/q2-sub-87-and-krein-hierarchy/SHA256SUMS (+11/-0)
+  PATCH:
+    @@ -0,0 +1,11 @@
+    +efddff4ede53b97a4abe37dc070113510680a43d598de20af5bf4a75c0186ac1  README.md
+    +3aceec718833a65830425dcef8736b0863699b27c30125df0bb566634a5656e9  SOP27_PEEL.md
+    +a04904f2b8c1cb0f862836a729cfe680fd094c3f59160faced3d24ef6fea5098  Q2Sub100Record.lean
+    +21bc38e8c4fa46a6e06e198740150d09a6045918489a5f63868fc8bce4cf9e83  GeneralDimensionKreinHierarchy.lean
+    +fc6d6b17c913a102199fb05caa99a6aa7e8128948c0dad6d2edbb88f24318be2  CheckAxioms.lean
+    +a70d62e672008e194025e0990a565a083e0b7b41a07aff06e48f718b12aa5000  exact_q_oracle.py
+    +a8af0c992cdc305d9d689ef1bc4a3ac522c1055178518e07a010cf0341d70b34  expected_output.json
+    +be73676bc31623b286042b4982ca1f2f761400430185317f2c37d8659d95f21c  lakefile.toml
+    +582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a  lean-toolchain
+    +2131f2e2e5c72a695c72d3486c53ae405126ab7daba29961f3ba76319be93872  lake-manifest.json
+    +583ccb0db6674acbe6f5dfca8d653e605d05554b23bf4dbb8ec0b4237a9d3583  axioms_audit.txt
+  FILE modified studies/q2-sub-87-and-krein-hierarchy/SOP27_PEEL.md (+1/-1)
+  PATCH:
+    @@ -47,7 +47,7 @@ No other link in the current Hilbert-cover + pointwise-switching pipeline carrie
+     - **Popoviciu Hilbert-norm bound (`pairFn_hilbert_norm_le_half_delta`):** $\| \operatorname{pairFn}_{ij}(\cdot, b) \|_{L^2(p_i)} \le \frac{1}{2}\Delta_{ij}$ loses a factor of $2$ on uniform $\{-1,+1\}$ marginals, yet is **asymptotically sharp** on heterogeneous spaces. Taking $A_i = A_j = \{0, 1\}$, $p_i = (1/2, 1/2)$, $p_j = (\varepsilon, 1-\varepsilon)$, and $\operatorname{pairFn}(a, b) = (2a-1)(1_{\{b=0\}} - \varepsilon)$ gives $\Delta_{ij} = 2$ whilst $\| \operatorname{pairFn}(\cdot, 0) \|_{L^2(p_i)} = 1 - \varepsilon \to \frac{1}{2}\Delta_{ij}$ as $\varepsilon \to 0$.
+     - **Matching mixed-difference sum (`matching_delta_sum_le_four_B`):** $\sum_{k=1}^m \Delta(u_k, v_k) \le 4B$ is **exact**, attained by $f(x, y) = \frac{1}{m}\sum_{k=1}^m x_k y_k$ on $\{-1, +1\}^{2m}$ ($B = 1$, $\Delta(u_k, v_k) = 4/m$, sum $= 4$).
+     - **Greedy matching vertex cover (`greedy_matching_cover`):** $\sum_i c_i \le 2 \sum_{e \in M} w(e)$ hits the **exact** vertex-cover-to-matching integrality ratio $2$ on $K_3$ with unit edge weights (maximum matching $1$, minimum max-cover $2$) and asymptotically on $K_n$ ($(n-1)/\lfloor n/2 \rfloor \to 2$).
+    -- **Pointwise section budgets (`section_budget_simplex`, `section_budget_binary_square`):** On the simplex $\Delta$, $U = 2(1+\sqrt{2})$ is **exact** (`simplex_section_budget_sharpness`, via $G(s,t) = 2(1+\sqrt{2})(s-t) - (3+2\sqrt{2})(s^2-t^2)$). On the square $[0,1]^2$, $U = 4$ is likewise **exact**, attained by $G(s,t) = 4s(1-s) - 4t(1-t) \in [-1, 1]$ with $\partial_s G(0,0) - \partial_t G(0,0) = 8$ (halved by Popoviciu to $4$).
+    +- **Pointwise section budgets (`section_budget_simplex`, `section_budget_binary_square`):** On the simplex $\Delta$, $U = 2(1+\sqrt{2})$ is **sharp for this pointwise lemma** (`simplex_section_budget_sharpness` proves $|G|\le 1$ on the simplex and `simplex_section_budget_slope` the slope $4(1+\sqrt2)$ at the origin, via $G(s,t) = 2(1+\sqrt{2})(s-t) - (3+2\sqrt{2})(s^2-t^2)$). On the square $[0,1]^2$, $U = 4$ is likewise sharp for the pointwise lemma on the square (this witness is checked here by hand, not in Lean), attained by $G(s,t) = 4s(1-s) - 4t(1-t) \in [-1, 1]$ with $\partial_s G(0,0) - \partial_t G(0,0) = 8$ (halved by Popoviciu to $4$).
+     - **Shifted-Hilbert fourth moment (`shifted_hilbert_moments`):** The terms $3s^2$, $a^4$, $6a^2 s$, $4acs$, and $c^2 s$ are each individually attained—$3s^2$ by Gaussian limits, $a^4$ at $s = 0$, and $a^4 + 6a^2 s + 4acs + c^2 s$ by a single rare spike $W_1 \in \{c, -\frac{p}{1-p}c\}$ as $p \to 0$.
+     
+     ## 3. The exact one-equation structural wall
+  FILE added studies/q2-sub-87-and-krein-hierarchy/axioms_audit.txt (+43/-0)
+  PATCH:
+    @@ -0,0 +1,43 @@
+    +'Q2Sub100.shifted_holder_sos_6_25' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Q2Sub100.pairFn_hilbert_norm_le_half_delta' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Q2Sub100.matching_delta_sum_le_four_B' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Q2Sub100.exists_hilbert_owner_cover_4B' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Q2Sub100.shifted_hilbert_moments' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Q2Sub100.section_budget_simplex' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Q2Sub100.section_budget_binary_square' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Q2Sub100.heterogeneous_q2_sub87_unconditional' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Q2Sub100.heterogeneous_q2_le_87_unconditional' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Q2Sub100.common_alphabet_q2_sub87_unconditional' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Q2Sub100.constant_sub87_strict' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Q2Sub100.binary_heterogeneous_q2_sub63_unconditional' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Q2Sub100.constant_sub63_strict' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Q2Sub100.heterogeneous_q1_sharp_one' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Q2Sub100.degree1_sharpness_witness' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Q2Sub100.degree2_lower_bound_nine_eighths' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Q2Sub100.simplex_section_budget_sharpness' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'Q2Sub100.simplex_section_budget_slope' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'KreinHierarchy.flat_rigidity_general' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'KreinHierarchy.gram_flat_general' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'KreinHierarchy.gram_nonneg_general' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'KreinHierarchy.schoenberg_psd_of_sig_nonneg' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'KreinHierarchy.indefinite_breaks_psd_keeps_flatness' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'KreinHierarchy.kreinKer_trivial_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'KreinHierarchy.isotropic_cone_strictly_larger_than_radical' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'KreinHierarchy.midDefect_quot_eq_zero' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'KreinHierarchy.confinement_finset' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'KreinHierarchy.cat0_conserved_flat_finset' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'KreinHierarchy.defect_balanced_finset' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'KreinHierarchy.offline_forces_opposing_finset' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'KreinHierarchy.indefinite_boost_noncompact_general' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'KreinHierarchy.cutMetric_negative_type' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'KreinHierarchy.inCutCone_negative_type' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'KreinHierarchy.tripod_not_schoenbergPSD' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'KreinHierarchy.euclidSquare_not_tree' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'KreinHierarchy.c4_stability' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'KreinHierarchy.oct_inCutCone' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'KreinHierarchy.oct_not_schoenbergPSD' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'KreinHierarchy.k23_splitPrime' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'KreinHierarchy.k23_not_inCutCone' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'KreinHierarchy.k33_splitPrime' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'KreinHierarchy.k33_not_inCutCone' depends on axioms: [propext, Classical.choice, Quot.sound]
+    +'KreinHierarchy.metric_to_krein_curvature_rigidity_master' depends on axioms: [propext, Classical.choice, Quot.sound]
+  FILE modified studies/q2-sub-87-and-krein-hierarchy/exact_q_oracle.py (+118/-74)
+  PATCH:
+    @@ -12,7 +12,15 @@
+           python3 -I -B exact_q_oracle.py
+           python3 -I -O -B exact_q_oracle.py
+           python3 -I -B -W error exact_q_oracle.py
+    -  - Includes planted-error negative controls confirming every check rejects tampered certificates.
+    +
+    +Scope. This script re-checks, in exact rational arithmetic: the two rational SOS identities and the
+    +constant arithmetic (C < 87, C_binary < 63), the four-point switching identity, the 2-bit OR
+    +value 9/8, and the finite-metric computations (triple/metric axioms, split counts, negative-type
+    +values) for the six witnesses. It is NOT an independent check of the variance-influence
+    +inequality itself (that rests on the Lean proof), and it does not test the Lean statements.
+    +
+    +Negative controls. `mutation_controls` perturbs one coefficient of each SOS identity, one entry of
+    +a metric, and one switching-identity coefficient, and requires the corresponding check to FAIL.
+     """
+     import ast
+     import itertools
+    @@ -80,6 +88,44 @@ def self_ast_audit() -> dict:
+     # 1. Exact-Q Certificates for Q2 < 87 & Binary Q2 < 63
+     # ============================================================================
+     
+    +def eval_deg2(c0, a1, a2, b11, b12, b22, s, t):
+    +    return c0 + a1 * s + a2 * t + b11 * s * s + b12 * s * t + b22 * t * t
+    +
+    +
+    +def switching_value(coeffs, w=(3, 1)) -> Fraction:
+    +    c0, a1, a2, b11, b12, b22 = [Fraction(v) for v in coeffs]
+    +    h, z, o = Fraction(1, 2), Fraction(0), Fraction(1)
+    +    return (w[0] * (eval_deg2(c0, a1, a2, b11, b12, b22, h, z) - eval_deg2(c0, a1, a2, b11, b12, b22, z, h)) +
+    +            w[1] * (eval_deg2(c0, a1, a2, b11, b12, b22, h, o) - eval_deg2(c0, a1, a2, b11, b12, b22, o, h)))
+    +
+    +
+    +def step1_ok(A, k, c3, r0, rem_th, rem_0, rem_k) -> bool:
+    +    for ti in range(5):
+    +        th = Fraction(ti, 4)
+    +        lhs_c = c3 * th ** 3 - 4 * th + A
+    +        rhs_c = c3 * (th - r0) ** 2 * (th + 2 * r0) + rem_th * th + rem_0
+    +        if lhs_c != rhs_c or lhs_c <= 0:
+    +            return False
+    +        for xi in range(5):
+    +            x = Fraction(xi, 2)
+    +            lhs = (3 + A * x + x * x) - (3 - 2 * th ** 4 + 4 * th * (1 - th * th) * x + (1 - th * th) * x * x)
+    +            rhs = (th * x - k * th * th) ** 2 + rem_k * th ** 4 + lhs_c * x
+    +            if lhs != rhs or lhs < 0:
+    +                return False
+    +    return True
+    +
+    +
+    +def step2_ok(beta, A, s0, qa, s1, rem2) -> bool:
+    +    for xi in range(10):
+    +        x = Fraction(xi, 3)
+    +        r = 1 - beta * x
+    +        lhs = beta * beta * (3 - r * r * (3 + A * x + x * x))
+    +        rhs = (1 - r) * (r * (r - s0) ** 2 + qa * (r - s1) ** 2 + rem2)
+    +        if lhs != rhs or (0 <= r <= 1 and lhs < 0):
+    +            return False
+    +    return True
+    +
+    +
+     def verify_q2_sos_certificates() -> dict:
+         # Step 1 exact SOS:
+         # (3 + (59/50)*x + x^2) - (3 - 2*th^4 + 4*th*(1-th^2)*x + (1-th^2)*x^2)
+    @@ -99,18 +145,7 @@ def verify_q2_sos_certificates() -> dict:
+         require(4 + 2 * k == c3, "4 + 2k mismatch")
+     
+         # Verify algebraic identity across 25 exact rational grid points (degree <= 4 in th, <= 2 in x)
+    -    for ti in range(5):
+    -        th = Fraction(ti, 4)
+    -        lhs_c = c3 * th ** 3 - 4 * th + A
+    -        rhs_c = c3 * (th - r0) ** 2 * (th + 2 * r0) + rem_th * th + rem_0
+    -        require(lhs_c == rhs_c, f"Step 1 cubic identity mismatch at th={th}")
+    -        require(lhs_c > 0, f"Step 1 cubic not strictly positive at th={th}")
+    -        for xi in range(5):
+    -            x = Fraction(xi, 2)
+    -            lhs = (3 + A * x + x * x) - (3 - 2 * th ** 4 + 4 * th * (1 - th * th) * x + (1 - th * th) * x * x)
+    -            rhs = (th * x - k * th * th) ** 2 + rem_k * th ** 4 + lhs_c * x
+    -            require(lhs == rhs, f"Step 1 bivariate identity mismatch at th={th}, x={x}")
+    -            require(lhs >= 0, f"Step 1 gap negative at th={th}, x={x}")
+    +    require(step1_ok(A, k, c3, r0, rem_th, rem_0, rem_k), "Step 1 SOS identity or positivity failed")
+     
+         # Step 2 exact 2-square SOS for beta = 6/25:
+         # (6/25)^2 * [3 - (1 - (6/25)*x)^2 * (3 + (59/50)*x + x^2)]
+    @@ -123,14 +158,7 @@ def verify_q2_sos_certificates() -> dict:
+         rem2 = Fraction(20323, 20544000)
+         require(qa > 0 and rem2 > 0, "Step 2 SOS constants must be strictly positive")
+     
+    -    for xi in range(10):
+    -        x = Fraction(xi, 3)
+    -        r = 1 - beta * x
+    -        lhs = beta * beta * (3 - r * r * (3 + A * x + x * x))
+    -        rhs = (1 - r) * (r * (r - s0) ** 2 + qa * (r - s1) ** 2 + rem2)
+    -        require(lhs == rhs, f"Step 2 quartic SOS identity mismatch at x={x}")
+    -        if 0 <= r <= 1:
+    -            require(lhs >= 0, f"Step 2 quartic negative at x={x}")
+    +    require(step2_ok(beta, A, s0, qa, s1, rem2), "Step 2 SOS identity failed")
+     
+         # Rational upper-bound certification of C_unrestricted < 87 and C_binary < 63:
+         r2_hi = Fraction(141422, 100000)
+    @@ -148,9 +176,6 @@ def verify_q2_sos_certificates() -> dict:
+     
+         # Rational 4-point square-domain switching identity on [0,1]^2:
+         # 3*(G(1/2,0) - G(0,1/2)) + (G(1/2,1) - G(1,1/2)) = a1 - a2 for all degree-2 G(s,t)
+    -    def eval_deg2(c0, a1, a2, b11, b12, b22, s, t):
+    -        return c0 + a1 * s + a2 * t + b11 * s * s + b12 * s * t + b22 * t * t
+    -
+         for basis in [
+             (1, 0, 0, 0, 0, 0, 0),
+             (0, 1, 0, 0, 0, 0, 1),
+    @@ -159,12 +184,7 @@ def eval_deg2(c0, a1, a2, b11, b12, b22, s, t):
+             (0, 0, 0, 0, 1, 0, 0),
+             (0, 0, 0, 0, 0, 1, 0),
+         ]:
+    -        c0, a1, a2, b11, b12, b22, exp = [Fraction(v) for v in basis]
+    -        val = (3 * (eval_deg2(c0, a1, a2, b11, b12, b22, Fraction(1, 2), Fraction(0)) -
+    -                    eval_deg2(c0, a1, a2, b11, b12, b22, Fraction(0), Fraction(1, 2))) +
+    -               (eval_deg2(c0, a1, a2, b11, b12, b22, Fraction(1, 2), Fraction(1)) -
+    -                eval_deg2(c0, a1, a2, b11, b12, b22, Fraction(1), Fraction(1, 2))))
+    -        require(val == exp, f"4-point square identity failed on basis {basis}")
+    +        require(switching_value(basis[:6]) == Fraction(basis[6]), f"4-point square identity failed on basis {basis}")
+     
+         # Exact degree-1 sharpness witness (C = 1) & degree-2 lower-bound witness (2-bit OR: C = 9/8)
+         # 2-bit OR on {0,1}^2 uniform: f(0,0)=-1, f(0,1)=1, f(1,0)=1, f(1,1)=1
+    @@ -183,34 +203,7 @@ def eval_deg2(c0, a1, a2, b11, b12, b22, s, t):
+         require(inf0_or == Fraction(1, 2), "OR influence mismatch")
+         require(ratio_or == Fraction(9, 8), f"OR ratio expected 9/8, got {ratio_or}")
+     
+    -    # Exact heterogeneous product test with zero-mass atoms (3 coords, alphabet sizes 2, 3, 2)
+    -    p_het = [
+    -        [Fraction(1, 5), Fraction(4, 5)],
+    -        [Fraction(0), Fraction(1, 3), Fraction(2, 3)],  # zero-mass atom at index 0!
+    -        [Fraction(1, 7), Fraction(6, 7)],
+    -    ]
+    -    # Degree-2 function: f(x0,x1,x2) = x0*(x1-1) - (x1-1)*(x2-1) + x0*x2 (values in [-2, 2])
+    -    words = list(itertools.product([0, 1], [0, 1, 2], [0, 1]))
+    -    f_het = {w: Fraction(w[0] * (w[1] - 1) - (w[1] - 1) * (w[2] - 1) + w[0] * w[2]) for w in words}
+    -    B_het = max(abs(v) for v in f_het.values())
+    -    mass = {w: p_het[0][w[0]] * p_het[1][w[1]] * p_het[2][w[2]] for w in words}
+    -    require(sum(mass.values()) == 1, "Heterogeneous mass must sum to 1")
+    -    mu_het = sum(mass[w] * f_het[w] for w in words)
+    -    var_het = sum(mass[w] * (f_het[w] - mu_het) ** 2 for w in words)
+    -    infs_het = []
+    -    for coord in range(3):
+    -        inf_c = Fraction(0)
+    -        for w in words:
+    -            cond = Fraction(0)
+    -            for a in range(len(p_het[coord])):
+    -                w2 = w[:coord] + (a,) + w[coord + 1:]
+    -                cond += p_het[coord][a] * f_het[w2]
+    -            inf_c += mass[w] * (f_het[w] - cond) ** 2
+    -        infs_het.append(inf_c)
+    -    M_het = max(infs_het)
+    -    require(var_het * var_het <= c_unres_hi * B_het * B_het * M_het, "Heterogeneous Q2 check failed")
+    -
+    -    # Planted-error negative control: verify tampered beta = 23/100 (< 0.23922) FAILS Step 2!
+    +    # Single-point control (the real mutation controls are in mutation_controls): tampered beta = 23/100 (< 0.23922) FAILS Step 2!
+         beta_bad = Fraction(23, 100)
+         x_test = Fraction(9, 10)
+         r_bad = 1 - beta_bad * x_test
+    @@ -224,8 +217,7 @@ def eval_deg2(c0, a1, a2, b11, b12, b22, s, t):
+             "C_binary_upper_rational": str(c_bin_hi),
+             "C_binary_lt_63": c_bin_hi < 63,
+             "degree2_OR_exact_ratio": str(ratio_or),
+    -        "heterogeneous_zero_atom_ratio": str((var_het * var_het) / (B_het * B_het * M_het)),
+    -        "planted_error_beta_23_100_rejected": tampered_lhs < 0,
+    +        "single_point_beta_23_100_rejected": tampered_lhs < 0,
+             "verdict": "PASS",
+         }
+     
+    @@ -312,14 +304,16 @@ def neg_type_eval(n, d, w, squared=False):
+         # 2. Cycle C_4
+         c4 = [[Fraction(0 if i == j else (2 if (i - j) % 2 == 0 else 1)) for j in range(4)] for i in range(4)]
+         check_metric("C_4", 4, c4)
+    -    require(count_nonzero_splits(4, c4) == 2, "C_4 should have 2 nonzero splits")
+    +    n_c4 = count_nonzero_splits(4, c4)
+    +    require(n_c4 == 2, "C_4 should have 2 nonzero splits")
+         require(neg_type_eval(4, c4, [Fraction(1), Fraction(-1), Fraction(1), Fraction(-1)], squared=True) == 8,
+                 "C_4 Schoenberg failure mismatch")
+     
+         # 3. Octahedron K_{2,2,2}
+         oct_m = [[Fraction(0 if i == j else (2 if (i - j) % 3 == 0 else 1)) for j in range(6)] for i in range(6)]
+         check_metric("K_{2,2,2}", 6, oct_m)
+    -    require(count_nonzero_splits(6, oct_m) == 4, "K_{2,2,2} should have 4 nonzero triangle splits")
+    +    n_oct = count_nonzero_splits(6, oct_m)
+    +    require(n_oct == 4, "K_{2,2,2} should have 4 nonzero triangle splits")
+         require(neg_type_eval(6, oct_m, [Fraction(-1), Fraction(0), Fraction(1), Fraction(-1), Fraction(0), Fraction(1)],
+                               squared=True) == 8, "Octahedron Schoenberg failure mismatch")
+         # Exact 4-split cut decomposition check
+    @@ -332,18 +326,21 @@ def neg_type_eval(n, d, w, squared=False):
+         # 4. K_{2,3} (5-point Bandelt-Dress split-prime)
+         k23 = [[Fraction(0 if i == j else (1 if (i < 2) != (j < 2) else 2)) for j in range(5)] for i in range(5)]
+         check_metric("K_{2,3}", 5, k23)
+    -    require(count_nonzero_splits(5, k23) == 0, "K_{2,3} must be strictly split-prime (0 nonzero splits)")
+    -    require(neg_type_eval(5, k23, [Fraction(-1), Fraction(-2), Fraction(1), Fraction(1), Fraction(1)],
+    -                          squared=False) == 2, "K_{2,3} cut-cone failure mismatch")
+    +    n_k23 = count_nonzero_splits(5, k23)
+    +    require(n_k23 == 0, "K_{2,3} must be strictly split-prime (0 nonzero splits)")
+    +    v_k23 = neg_type_eval(5, k23, [Fraction(-1), Fraction(-2), Fraction(1), Fraction(1), Fraction(1)], squared=False)
+    +    require(v_k23 == 2, "K_{2,3} cut-cone failure mismatch")
+         require(neg_type_eval(5, k23, [Fraction(-1), Fraction(-1), Fraction(0), Fraction(1), Fraction(1)],
+                               squared=True) == 8, "K_{2,3} Schoenberg failure mismatch")
+     
+         # 5. K_{3,3} (6-point Bandelt-Dress split-prime)
+         k33 = [[Fraction(0 if i == j else (1 if (i < 3) != (j < 3) else 2)) for j in range(6)] for i in range(6)]
+         check_metric("K_{3,3}", 6, k33)
+    -    require(count_nonzero_splits(6, k33) == 0, "K_{3,3} must be strictly split-prime (0 nonzero splits)")
+    -    require(neg_type_eval(6, k33, [Fraction(-1), Fraction(-1), Fraction(-1), Fraction(1), Fraction(1), Fraction(1)],
+    -                          squared=False) == 6, "K_{3,3} symmetric cut-cone failure mismatch")
+    +    n_k33 = count_nonzero_splits(6, k33)
+    +    require(n_k33 == 0, "K_{3,3} must be strictly split-prime (0 nonzero splits)")
+    +    v_k33 = neg_type_eval(6, k33, [Fraction(-1), Fraction(-1), Fraction(-1), Fraction(1), Fraction(1), Fraction(1)],
+    +                          squared=False)
+    +    require(v_k33 == 6, "K_{3,3} symmetric cut-cone failure mismatch")
+         require(neg_type_eval(6, k33, [Fraction(-1), Fraction(-1), Fraction(0), Fraction(0), Fraction(1), Fraction(1)],
+                               squared=True) == 8, "K_{3,3} Schoenberg failure mismatch")
+     
+    @@ -363,22 +360,69 @@ def neg_type_eval(n, d, w, squared=False):
+             "krein_5d_midDefect": str(mid_def),
+             "pell_boost_8steps_conserved": True,
+             "starKernel_unit_det": det_star,
+    -        "c4_nonzero_splits": 2,
+    -        "octahedron_nonzero_splits": 4,
+    -        "k23_nonzero_splits": 0,
+    -        "k23_cut_cone_violation": 2,
+    -        "k33_nonzero_splits": 0,
+    -        "k33_cut_cone_violation": 6,
+    +        "c4_nonzero_splits": n_c4,
+    +        "octahedron_nonzero_splits": n_oct,
+    +        "k23_nonzero_splits": n_k23,
+    +        "k23_cut_cone_violation": str(v_k23),
+    +        "k33_nonzero_splits": n_k33,
+    +        "k33_cut_cone_violation": str(v_k33),
+             "euclidean_square_control_energy": str(e_sq),
+             "verdict": "PASS",
+         }
+     
+     
+    +def mutation_controls() -> dict:
+    +    """Perturb one coefficient / entry at a time and require the corresponding check to fail."""
+    +    A = Fraction(59, 50)
+    +    base1 = dict(A=A, k=Fraction(707, 500), c3=Fraction(1707, 250), r0=Fraction(221, 500),
+    +                 rem_th=Fraction(114761, 62500000), rem_0=Fraction(24758546, 31250000000),
+    +                 rem_k=Fraction(151, 250000))
+    +    base2 = dict(beta=Fraction(6, 25), A=A, s0=Fraction(77, 100), qa=Fraction(321, 1250),
+    +                 s1=Fraction(4201, 5136), rem2=Fraction(20323, 20544000))
+    +    require(step1_ok(**base1) and step2_ok(**base2), "unmutated certificates must pass")
+    +    one = Fraction(1, 1000)
+    +    rejected = 0
+    +    for key in base1:
+    +        mutated = dict(base1)
+    +        mutated[key] = mutated[key] + one
+    +        require(not step1_ok(**mutated), f"mutation of Step 1 coefficient {key} was not detected")
+    +        rejected += 1
+    +    for key in base2:
+    +        mutated = dict(base2)
+    +        mutated[key] = mutated[key] + one
+    +        require(not step2_ok(**mutated), f"mutation of Step 2 coefficient {key} was not detected")
+    +        rejected += 1
+    +    # switching identity: wrong weight must change the value on the coefficient basis
+    +    require(switching_value((0, 1, 0, 0, 0, 0)) == 1, "switching identity baseline")
+    +    require(switching_value((0, 1, 0, 0, 0, 0), w=(2, 1)) != 1, "switching weight mutation not detected")
+    +    rejected += 1
+    +    # metric: perturbing one K_{2,3} entry must break the stored negative-type value 2 or the metric axioms
+    +    k23 = [[Fraction(0 if i == j else (1 if (i < 2) != (j < 2) else 2)) for j in range(5)] for i in range(5)]
+    +    w = [Fraction(-1), Fraction(-2), Fraction(1), Fraction(1), Fraction(1)]
+    +
+    +    def energy(d):
+    +        return sum(w[i] * w[j] * d[i][j] for i in range(5) for j in range(5))
+    +
+    +    require(energy(k23) == 2, "K_{2,3} baseline energy")
+    +    mutated = [row[:] for row in k23]
+    +    mutated[0][2] = mutated[2][0] = Fraction(2)
+    +    require(energy(mutated) != 2, "K_{2,3} entry mutation not detected")
+    +    rejected += 1
+    +    # a metric violating the triangle inequality is rejected by the same test used by check_metric
+    +    bad = [row[:] for row in k23]
+    +    bad[2][3] = bad[3][2] = Fraction(5)
+    +    tri_ok = all(bad[i][j] <= bad[i][k] + bad[k][j] for i in range(5) for j in range(5) for k in range(5))
+    +    require(not tri_ok, "triangle-inequality mutation not detected")
+    +    rejected += 1
+    +    return {"mutations_rejected": rejected, "verdict": "PASS"}
+    +
+    +
+     def main() -> int:
+         report = {
+             "self_ast_audit": self_ast_audit(),
+             "q2_sub87_and_binary_sub63": verify_q2_sos_certificates(),
+             "general_dim_krein_hierarchy": verify_krein_and_metric_hierarchy(),
+    +        "mutation_controls": mutation_controls(),
+         }
+         print(json.dumps(report, indent=2))
+         return 0
+  FILE added studies/q2-sub-87-and-krein-hierarchy/expected_output.json (+37/-0)
+  PATCH:
+    @@ -0,0 +1,37 @@
+    +{
+    +  "self_ast_audit": {
+    +    "float_literals": 0,
+    +    "bare_asserts": 0,
+    +    "banned_imports": [],
+    +    "banned_calls": [],
+    +    "raw_int_div": 0,
+    +    "verdict": "PASS"
+    +  },
+    +  "q2_sub87_and_binary_sub63": {
+    +    "beta_exact": "6/25",
+    +    "C_unrestricted_upper_rational": "135814194761023781289/1562500000000000000",
+    +    "C_unrestricted_lt_87": true,
+    +    "C_binary_upper_rational": "9722551609/156250000",
+    +    "C_binary_lt_63": true,
+    +    "degree2_OR_exact_ratio": "9/8",
+    +    "single_point_beta_23_100_rejected": true,
+    +    "verdict": "PASS"
+    +  },
+    +  "general_dim_krein_hierarchy": {
+    +    "krein_5d_midDefect": "0",
+    +    "pell_boost_8steps_conserved": true,
+    +    "starKernel_unit_det": -4,
+    +    "c4_nonzero_splits": 2,
+    +    "octahedron_nonzero_splits": 4,
+    +    "k23_nonzero_splits": 0,
+    +    "k23_cut_cone_violation": "2",
+    +    "k33_nonzero_splits": 0,
+    +    "k33_cut_cone_violation": "6",
+    +    "euclidean_square_control_energy": "0",
+    +    "verdict": "PASS"
+    +  },
+    +  "mutation_controls": {
+    +    "mutations_rejected": 16,
+    +    "verdict": "PASS"
+    +  }
+    +}
+  FILE added studies/q2-sub-87-and-krein-hierarchy/lake-manifest.json (+96/-0)
+  PATCH:
+    @@ -0,0 +1,96 @@
+    +{"version": "1.3.0",
+    + "packagesDir": ".lake/packages",
+    + "packages":
+    + [{"url": "https://github.com/leanprover-community/mathlib4",
+    +   "type": "git",
+    +   "subDir": null,
+    +   "scope": "",
+    +   "rev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842",
+    +   "name": "mathlib",
+    +   "manifestFile": "lake-manifest.json",
+    +   "inputRev": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842",
+    +   "inherited": false,
+    +   "configFile": "lakefile.lean"},
+    +  {"url": "https://github.com/leanprover-community/plausible",
+    +   "type": "git",
+    +   "subDir": null,
+    +   "scope": "leanprover-community",
+    +   "rev": "054b228ce0ac61d767c6e71ba73a24728f191b72",
+    +   "name": "plausible",
+    +   "manifestFile": "lake-manifest.json",
+    +   "inputRev": "main",
+    +   "inherited": true,
+    +   "configFile": "lakefile.toml"},
+    +  {"url": "https://github.com/leanprover-community/LeanSearchClient",
+    +   "type": "git",
+    +   "subDir": null,
+    +   "scope": "leanprover-community",
+    +   "rev": "4fb58e749ef3fc0395fe274f6cab70c2ea85f1c9",
+    +   "name": "LeanSearchClient",
+    +   "manifestFile": "lake-manifest.json",
+    +   "inputRev": "main",
+    +   "inherited": true,
+    +   "configFile": "lakefile.toml"},
+    +  {"url": "https://github.com/leanprover-community/import-graph",
+    +   "type": "git",
+    +   "subDir": null,
+    +   "scope": "leanprover-community",
+    +   "rev": "8370c640afcd1cc3fb1cb9bf1560cc66eafee5e0",
+    +   "name": "importGraph",
+    +   "manifestFile": "lake-manifest.json",
+    +   "inputRev": "main",
+    +   "inherited": true,
+    +   "configFile": "lakefile.toml"},
+    +  {"url": "https://github.com/leanprover-community/ProofWidgets4",
+    +   "type": "git",
+    +   "subDir": null,
+    +   "scope": "leanprover-community",
+    +   "rev": "2f0f3520daeac2d9310ff25b7a877a0e5cdaa203",
+    +   "name": "proofwidgets",
+    +   "manifestFile": "lake-manifest.json",
+    +   "inputRev": "main",
+    +   "inherited": true,
+    +   "configFile": "lakefile.lean"},
+    +  {"url": "https://github.com/leanprover-community/aesop",
+    +   "type": "git",
+    +   "subDir": null,
+    +   "scope": "leanprover-community",
+    +   "rev": "66ff77cf0c4c898799e4b94d14db55f7a02d0c5a",
+    +   "name": "aesop",
+    +   "manifestFile": "lake-manifest.json",
+    +   "inputRev": "master",
+    +   "inherited": true,
+    +   "configFile": "lakefile.toml"},
+    +  {"url": "https://github.com/leanprover-community/quote4",
+    +   "type": "git",
+    +   "subDir": null,
+    +   "scope": "leanprover-community",
+    +   "rev": "ff055a2fcc835935e0ae607339b455a5f5896b4b",
+    +   "name": "Qq",
+    +   "manifestFile": "lake-manifest.json",
+    +   "inputRev": "master",
+    +   "inherited": true,
+    +   "configFile": "lakefile.toml"},
+    +  {"url": "https://github.com/leanprover-community/batteries",
+    +   "type": "git",
+    +   "subDir": null,
+    +   "scope": "leanprover-community",
+    +   "rev": "b4b25a3886a16daacaf6615c2eea7170a6e8f458",
+    +   "name": "batteries",
+    +   "manifestFile": "lake-manifest.json",
+    +   "inputRev": "main",
+    +   "inherited": true,
+    +   "configFile": "lakefile.toml"},
+    +  {"url": "https://github.com/leanprover/lean4-cli",
+    +   "type": "git",
+    +   "subDir": null,
+    +   "scope": "leanprover",
+    +   "rev": "50810f72af7618bee62fe9800dc26e806c188703",
+    +   "name": "Cli",
+    +   "manifestFile": "lake-manifest.json",
+    +   "inputRev": "v4.36.0",
+    +   "inherited": true,
+    +   "configFile": "lakefile.toml"}],
+    + "name": "Q2Sub87AndKreinHierarchy",
+    + "lakeDir": ".lake",
+    + "fixedToolchain": false}
+  FILE added studies/q2-sub-87-and-krein-hierarchy/lakefile.toml (+15/-0)
+  PATCH:
+    @@ -0,0 +1,15 @@
+    +name = "Q2Sub87AndKreinHierarchy"
+    +version = "0.1.0"
+    +defaultTargets = ["Q2Sub87AndKreinHierarchy"]
+    +# The files are written without Lean's module system.
+    +allowNonModules = true
+    +
+    +[[require]]
+    +name = "mathlib"
+    +git = "https://github.com/leanprover-community/mathlib4"
+    +rev = "fc4f59e577feb1a4956671bc04ac18aaaf8cd842" # tag v4.36.0
+    +
+    +[[lean_lib]]
+    +name = "Q2Sub87AndKreinHierarchy"
+    +srcDir = "."
+    +roots = ["Q2Sub100Record", "GeneralDimensionKreinHierarchy"]
+  FILE added studies/q2-sub-87-and-krein-hierarchy/lean-toolchain (+1/-0)
+  PATCH:
+    @@ -0,0 +1 @@
+    +leanprover/lean4:v4.36.0

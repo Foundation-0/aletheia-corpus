@@ -1,0 +1,21 @@
+# Algebraic number ring certificates
+
+- [Public repository](https://github.com/Foundation-0/algebraic-number-rings-certs) · MIT 2026 · clean `main`
+- Commit [`9e88629c9526ee4d4fe739b18aebcc52a9aacc91`](https://github.com/Foundation-0/algebraic-number-rings-certs/commit/9e88629c9526ee4d4fe739b18aebcc52a9aacc91) verified by fresh public clone.
+- 178 records = 17 class groups + 1 factorization + 8 Pell + 105 cyclotomic + 31 Bernoulli + 16 Kummer.
+- All 9 Heegner discriminants have one reduced form each. Verified 46 representatives and 208 ordered products with SL₂(ℤ) witnesses.
+- Δ = −20, −23, −39, −47, −71 give C₂, C₃, C₄, C₅, C₇ respectively. Δ = −84, −120 give C₂² and −420 gives C₂³.
+- Norms 2 and 3 are impossible in ℤ[√−5], certifying both irreducible factorizations of 6.
+- Pell D = 61 has period 11, +1 at (1766319049, 226153980) and −1 at (29718, 3805).
+- Pell D = 109 has period 15, +1 at (158070671986249, 15140424455100) and −1 at (8890182, 851525).
+- D = 157 and 313 both have period 17. All 138 convergents and four binary64 false positives verified.
+- Φ₁₀₅ first leaves {−1,0,1} with −2 at degrees 7 and 41. Irreducibility verified through 105.
+- All odd primes below 37 are regular. num(B₃₂) = −7709321041217 = 37 × (−208360028141). The other irregular pair through 59 is (59,44).
+- 26/26 regression tests passed in each of three modes. Scalar-only and undefined-behavior checks passed.
+- Killed 108/108 source mutants. Rejected 5121/5121 distinct corrupt records, including 4637/4637 at the native interface.
+- Zero bit differences across Python, scalar C11, AVX2 and AVX-512F on 5000 discriminants, 143715 forms and reductions, 10001 norms.
+- Median single-thread class counts for 3043 fundamental discriminants (93501 classes) over 11 timed runs.
+- Python 103.231 ms, scalar C11 2.397 ms (43.06×), AVX2 0.673 ms (153.49×), AVX-512F 0.311 ms (331.65× Python, 7.70× scalar).
+- Peak RSS 21488 KiB for the sweep and 18884 KiB for the benchmark. OMP_NUM_THREADS=1 and WEIGHTS=0.
+- `aletheia audit-check` PASS. All 9 Python files passed all three modes with identical stdout. Zero leaks, bare assertions or bytecode caches.
+- SHA256SUMS passed for all 21 other tracked files. Regenerated data matched byte for byte.

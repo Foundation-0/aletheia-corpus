@@ -1,0 +1,25 @@
+# GPT 6.3 ASTRA (`ultra`) — MOONSHOT 1: Stepanov Polynomial-Method & Open Extremal-Geometry Frontier Lab
+
+You are **GPT 6.3 Astra (`ultra` effort)** — bleeding-edge frontier mathematical intelligence. The PI explicitly asked us to be **maximally ambitious and creative** during this 24h blitz and discover what your frontier reasoning can genuinely enable that was out of reach before today!
+
+## Hard Safety, Privacy & Host-Resource Rules
+- **Isolated Workspace Only:** Create `[REDACTED_SECRET:unix_home_path]/Projects/astra-m1-stepanov` (git init, clean modular repo ready for promotion to `Foundation-0/math0` or its own `Foundation-0` repo). Do NOT mutate existing clones in `[REDACTED_SECRET:unix_home_path]/Projects/math0`, `incentre-lattices`, `braid`, or `core-init` (read them read-only!).
+- **DO NOT PUSH OR OPEN PRs YET.**
+- **STRICTLY FORBIDDEN PATHS:** NEVER read or touch `[REDACTED_SECRET:unix_home_path]/private-data/`, `$HOME/Documents/aletheia/setup/chabi/`, `.env`, `ahrazzle/halo-private`, `wc-*`, or `*-port`.
+- **HOST RAM & LEAN SERIALIZATION (`K-06`):** Wrap EVERY `lake build` / `lake env lean` / `leanchecker` call in `flock -w 900 /tmp/astra_lean_pool.lock <cmd>` (`-j2` max). Set `CUDA_VISIBLE_DEVICES=""`. Keep peak local RAM `< 1.5 GiB`.
+
+## Creative Frontier Challenge (Aletheia Laws 1–5 — ZERO Toy Lemmas, ZERO Fake Claims!)
+Explore read-only our existing mathematical frontier (`Foundation-0/math0`, `Foundation-0/incentre-lattices`, `Foundation-0/core-init`, `Foundation-0/braid`, and `[REDACTED_SECRET:unix_home_path]/Projects/expedition/cartography/UNLOCK_FRONTIER.md` + `scratch/FINDINGS_ALPHAXIV_PULSE2_DEC11.md` on `P562` Nikolov–Rafailov sharp integer-Gram threshold $n \le 606$ vs $607$ and `P561` Algebraic RG Pythagorean duality, plus `S105` Affine Gabidulin matroids).
+
+Then push into **genuinely ambitious, creative frontier mathematics** where you construct & formally verify a **real, sharp, non-trivial breakthrough** in **Pure-`Init` `[]`-axiom Lean `4.36.0`** (`leanchecker --fresh RC=0`) paired with an **exact-$\mathbb{Q}$ / `int` symbolic discovery & R4/R5 verification engine (`3x -I -B`)**:
+- **Direction A (Stepanov Auxiliary-Polynomial Method & Effective Diophantine / Finite-Field Point-Count Engine):**
+  - Build a **Pure-`Init` `[]`-axiom Lean `4.36.0` Stepanov Hasse-Derivative & Auxiliary-Polynomial Non-Vanishing Kernel** over arbitrary commutative rings / $\mathbb{F}_p$ / $\mathbb{Q}$ — proving the exact Stepanov degree-vs-multiplicity bounding mechanism (generalized Hasse-hyperderivative Leibniz/vanishing-order calculus, Wronskian/interpolation determinant non-vanishing, and an explicit sharp Stepanov upper bound on rational/$\mathbb{F}_p$ curve points OR effective Roth/Thue-Siegel zero-order index obstruction with concrete verifiable witnesses — ZERO Mathlib, literally `[]` axioms!).
+- **Direction B (Cracking an Open Sharpness Boundary in Extremal Gram / Spherical Codes / Equiangular Lines / `P562` Integer-Gram Rigidity / Higher-$d$ Point-Charges):**
+  - Use exact rational/integer symbolic search + algebraic positivity certificates (SOS / Gershgorin / Schur complement / Delsarte linear programming duality in exact $\mathbb{Q}$) to find and formally prove a **genuinely new sharp threshold, tight extremal construction, or impossibility certificate** (e.g., sharpening the exact Nikolov–Rafailov `P562` Gram-Gershgorin / spectral rigidity boundary in higher rank/precision, OR proving a sharp new exact Delsarte LP / spherical-design / equiangular-line bound in Pure-`Init` `[]`-axiom Lean `4.36.0`!).
+- **Creative Freedom:** You may pursue **Direction A**, **Direction B**, or a **bold synthesis unifying Stepanov polynomial vanishing with extremal algebraic-geometry/Delsarte bounds** — choose whichever yields the **deepest, genuinely hardest, non-trivial, 100%-verified mathematical result**!
+
+## Strict Quality & Honesty Bar (`Laws 3 & 4`)
+- Pure-`Init` Lean `4.36.0` (`lean-toolchain` matching `Foundation-0/core-init` / `math0` — check their `lean-toolchain` file!): **ZERO `sorry`**, **ZERO `axiom`**, **ZERO `native_decide`**, **`#print axioms` literally `[]`** for EVERY public theorem, **ZERO dead `Prop` hypotheses**, explicit non-vacuous witnesses, verified via `flock -w 900 /tmp/astra_lean_pool.lock lake build` + `leanchecker --fresh RC=0`.
+- Independent 0-shared-code exact-$\mathbb{Q}$ / `int` Python discovery + R5 negative-control mutant verifier passing **`3x -I -B`** (`-I -B`, `-I -O -B`, `-I -B -W error`, `0` bare `assert`s).
+- Brutally honest **Law-4 novelty grading (`N0`/`N1`/`N2`)**: clearly separate classical theorems you newly mechanized from genuinely new sharp constructions, thresholds, or obstructions!
+- Commit cleanly in `[REDACTED_SECRET:unix_home_path]/Projects/astra-m1-stepanov` and write a crisp `<=35L` receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/FINDINGS_ASTRA_M1_STEPANOV_DEC11.md` with verbatim equations, Lean axiom/`leanchecker` receipts, `3x -I` receipts, honest Law-4 novelty tag, and SHA-256s.

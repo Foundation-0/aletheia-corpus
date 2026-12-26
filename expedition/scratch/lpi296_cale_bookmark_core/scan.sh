@@ -1,0 +1,7 @@
+export LC_ALL=C
+cd "$E"
+find scratch -path 'scratch/lpi296_cale_bookmark_core' -prune -o -name .git -prune -o -type f -newermt '2026-12-15' ! -newermt '2026-12-23' -printf '%s\t%p\n' > "$D/weekfiles.tsv"
+rg -i 'ml|infer|quant|attn|attention|memory|kv|route|routing|diffus|cpp|c\+\+|bookmark|anchor|sili|holo|weft|mosaic|strata|qwen|nemotron|cascade|moe|llm|transform|damp|pcwsc|delta|weight|model|prun|geometry|tomograph|causal|circuit|expert|svd|subspace|ablat|tidepool|dssc|inkling' "$D/weekfiles.tsv" > "$D/topics.tsv"
+pattern='bookmark|qwen4|memory.?mosaic|\bstrata\b|deltanet|nemotron|attention sink|expert.{0,35}(prun|geometry|ablat|mask|select|rank|subspace)|prun.{0,30}expert|causal (trac|patch|ablat|surgery)|weight.only|logit.lens|residual.{0,30}(patch|project|svd|rank)|svd.{0,30}(circuit|neuron|expert)|activation.patch|[Kk][Vv].{0,20}(compress|quant)|moe.route|PC.WSC|siliquant|holosphere|weft|diffusion|C\+\+'
+rg -in --max-columns 500 --max-columns-preview "$pattern" cartography/{PI_IDEAS_LEDGER.md,frontier_portals.md,crystals/coordinator_crystal.md} > "$D/map.hits"
+rg -in --hidden --no-ignore -g '!**/.git/**' -g '!**/.venv/**' -g '!**/node_modules/**' -g '!**/lpi296_cale_bookmark_core/**' -g '*.{md,txt,py,cpp,h,hpp,cc,cu,tex,rst,rs,lean,sh}' --max-columns 450 --max-columns-preview "$pattern" scratch "$P"/{siliquant,holosphere,silikernels,weft-c11-port,transverse-interp,Moissanite-Labs/diffusion} > "$D/local.hits"

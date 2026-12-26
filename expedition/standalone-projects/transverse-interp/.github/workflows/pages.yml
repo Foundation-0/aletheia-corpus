@@ -1,0 +1,67 @@
+name: Pages
+
+# Publishes the static site in docs/ to GitHub Pages.
+# One-time repository setting: Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
+#
+# When the paper's LaTeX source is on main, its PDF and web reader (docs/paper/) are
+# rebuilt from it before deploying, so the site always serves the current paper. If
+# that rebuild fails, the committed copies in docs/paper/ are deployed unchanged.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "papers/sleep-consolidation-resolvent/**"
+      - "scripts/build_paper_site.py"
+      - "scripts/paper_page_template.html"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install LaTeX, pandoc and Poppler
+        if: hashFiles('papers/sleep-consolidation-resolvent/main.tex') != ''
+        id: tools
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            lmodern texlive-latex-base texlive-latex-recommended texlive-latex-extra \
+            texlive-fonts-recommended texlive-bibtex-extra poppler-utils pandoc
+
+      - name: Rebuild paper PDF and web reader
+        if: steps.tools.outcome == 'success'
+        continue-on-error: true
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python3 -I -B scripts/build_paper_site.py
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+      - id: deployment
+        uses: actions/deploy-pages@v4

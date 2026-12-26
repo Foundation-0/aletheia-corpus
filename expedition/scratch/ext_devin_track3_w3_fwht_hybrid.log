@@ -1,0 +1,30 @@
+warning: rejected a tool call that requires confirmation. Running in non-interactive mode. Use --permission-mode dangerous to auto-approve all tools.
+The pinned manifest says `d_model=1024`, not 512, and the checkpoint contains deployed ternary weights rather than a dense master. I’ll test H512 as requested, report the packed core separately from the whole model, and keep any FP16 reconstruction distinct from an original FP16 baseline.warning: rejected a tool call that requires confirmation. Running in non-interactive mode. Use --permission-mode dangerous to auto-approve all tools.
+
+
+The outlier result reverses at H256 and holds at H512. H64 beats INT2 but still loses to rectangular E8; the no-rotation and H16 controls reproduce the earlier fractions exactly. I also reconstructed the full validation token stream and matched its published SHA-256, so the quality comparison can use held-out text rather than generated tokens.
+
+The attention hybrid fits at **23.240112 MiB**, and the lowest-weight-error allocation through 23.8 MiB fits at **23.798706 MiB**. I checked all 1,027 points on the byte/error frontier. The language-quality test is separate: it uses 128 held-out targets, with identical inputs for every arm and build.
+
+The held-out comparison **falsifies promotion**. Ternary scores 36.04 PPL; the attention hybrid scores 783.70, and the 23.8 MiB frontier hybrid scores 313.15. The AVX2 and VNNI captures are byte-identical. I’m finishing the instrumented run and publication audit; no job was submitted.
+
+Commit `9bbcc37ecf87afcb7352cc5867c06bd9a66824ea` is ready. The audit passed with zero leaks, host paths and bare asserts; the sanitizer run also passed. The remaining actions are public: I’ll push this commit as `feat/shifted-e8p-and-woodbury-readout` to `Moissanite-Labs/hone`, then run `gh pr create --draft` against `main` with the title “Measure wide Hadamard shaping and mixed-rate decoder quality” and the audited PR text. No weights or validation tokens are included.
+
+**Stage 2: FALSIFIED. No job was submitted; spend was $0.** The wider Hadamard blocks reverse the outlier result, and the attention hybrid fits under 24 MiB. It fails the quality gate.
+
+| Outlier MSE | INT2 | Rectangular E8 | Shifted E8P16 |
+|---|---:|---:|---:|
+| H16 | 0.484406 | **0.444363** | 0.555351 |
+| H64 | 0.353430 | **0.319219** | 0.334044 |
+| H256 | 0.315261 | 0.285131 | **0.262164** |
+| H512 | 0.307703 | 0.277559 | **0.248199** |
+
+Shifted E8P16 also wins at H256 and H512 on all three sampled deployed tensors, and at their actual full width of **1,024**. On those tensors, however, unrotated rectangular E8 still beats H512 shifted E8P16.
+
+The attention hybrid occupies **23.240112 MiB** packed, or **23.593765 MiB** including all non-embedding auxiliaries and normalised keys. On 128 paired held-out targets, its PPL was **783.70**, versus **36.04** for ternary. The 23.798706 MiB packed frontier hybrid improved to **313.15**, still far behind. The FP16 reference was reconstructed from the deployed weights, not an original dense master.
+
+The equal-memory Woodbury replay verified **4.29× query-only**: 100 versus 429 B/query. Charging the 500 B snapshot refresh to the eight queries actually served gives **2.64×**; twelve queries first reach 3×.
+
+AVX2, VNNI and ASan/UBSan produced byte-identical full-forward captures with zero sanitizer diagnostics. The three isolated Python runs were byte-identical. The audit passed with zero leaks, host paths or bare asserts.
+
+**Draft PR not opened:** publication confirmation was canceled, so nothing was pushed. The audited local commit is `9bbcc37ecf87afcb7352cc5867c06bd9a66824ea`. The 15-line receipt includes the exact MSE fractions and publication status: [track3_hone_e8_w3_receipt.txt](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/track3_hone_e8_w3_receipt.txt)

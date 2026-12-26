@@ -1,0 +1,92 @@
+--- ahrazzle/Qwen4-35B-A3B-Joint1b46-NVFP4-FWHT-TubeGuard-mlabs:before
++++ ahrazzle/Qwen4-35B-A3B-Joint1b46-NVFP4-FWHT-TubeGuard-mlabs:after
+@@ -16,12 +16,12 @@
+   - quantisation
+   - tubeguard
+-  - siliquant
++  - moissanite-labs
+ ---
+ 
+-# SiliQwen4-35B-A3B-Joint1b46-NVFP4
++# Qwen4-35B-A3B-Joint1b46-NVFP4-FWHT-TubeGuard-mlabs
+ 
+ ## In plain words
+ 
+-SiliQwen4-35B-A3B-Joint1b46-NVFP4 is a 5.5625-bit compressed copy of Qwen's Qwen4-35B-A3B, a large mixture-of-experts model that reads text and images and writes replies, where only a few expert sub-networks run per token. It is built from the upstream weights, packing the routed expert layers into a 4-bit format with 6-value blocks (NVFP4) while routers, attention, vision encoder, embeddings and the output head stay in 16-bit. It is for running the model on a workstation GPU with at least 32 GiB of VRAM and 48 GB of host memory, and for research on low-bit expert quantization, not as a new model. It loads through a bundled zero-dependency PyTorch loader or standard transformers with trust_remote_code=True, and the fused Blackwell CUDA kernel is published separately. The honest trade-off: WikiText-2 perplexity is 9.3132 against 9.2252 for the 16-bit original, with 22.2630 dB signal-to-quantization-noise ratio and 88.75% top-1 agreement, while the GPU backbone shrinks 2.45x to 26.954 GiB. The included TubeGuard monitor flags uncertain tokens by their top-2 margin (AUROC 0.9423), but vision and OCR benchmarks are left for follow-up.
++Qwen4-35B-A3B-Joint1b46-NVFP4-FWHT-TubeGuard-mlabs is a 5.5625-bit compressed copy of Qwen's Qwen4-35B-A3B, a large mixture-of-experts model that reads text and images and writes replies, where only a few expert sub-networks run per token. It is built from the upstream weights, packing the routed expert layers into a 4-bit format with 6-value blocks (NVFP4) while routers, attention, vision encoder, embeddings and the output head stay in 16-bit. It is for running the model on a workstation GPU with at least 32 GiB of VRAM and 48 GB of host memory, and for research on low-bit expert quantization, not as a new model. It loads through a bundled zero-dependency PyTorch loader or standard transformers with trust_remote_code=True, and the fused Blackwell CUDA kernel is published separately. The honest trade-off: WikiText-2 perplexity is 9.3132 against 9.2252 for the 16-bit original, with 22.2630 dB signal-to-quantization-noise ratio and 88.75% top-1 agreement, while the GPU backbone shrinks 2.45x to 26.954 GiB. The included TubeGuard monitor flags uncertain tokens by their top-2 margin (AUROC 0.9423), but vision and OCR benchmarks are left for follow-up.
+ 
+ | Quick read | Result |
+@@ -46,5 +46,5 @@
+ - **Untouched sensitive parts:** routers, the huge hashed embedding table and the vision encoder stay exactly in 16-bit, since small errors there change which experts a token visits.
+ 
+-`SiliQwen4-35B-A3B-Joint1b46-NVFP4` is a bit-exact **`Joint1b × 4/6` NVFP4** (`5.5625 bpw`, micro-block `b = 16`) packed release of **`Qwen/Qwen4-35B-A3B`**, paired with an inference-observable **`TubeGuard`** top-2 logit-margin monitor (`tau_cal = 0.50`). Rather than forcing every 16-weight block through a single static quantiser, each micro-block solves an exact per-block rate-distortion comparison between a raw `Adaptive 4/6` NVFP4 branch and a mean-centred orthonormal `FWHT-16` `4/6` branch, storing the 1-bit winner in a bit-packed mask alongside domain-matched per-expert global scales.
++`Qwen4-35B-A3B-Joint1b46-NVFP4-FWHT-TubeGuard-mlabs` is a bit-exact **`Joint1b × 4/6` NVFP4** (`5.5625 bpw`, micro-block `b = 16`) packed release of **`Qwen/Qwen4-35B-A3B`**, paired with an inference-observable **`TubeGuard`** top-2 logit-margin monitor (`tau_cal = 0.50`). Rather than forcing every 16-weight block through a single static quantiser, each micro-block solves an exact per-block rate-distortion comparison between a raw `Adaptive 4/6` NVFP4 branch and a mean-centred orthonormal `FWHT-16` `4/6` branch, storing the 1-bit winner in a bit-packed mask alongside domain-matched per-expert global scales.
+ 
+ All `10,240` routed Mixture-of-Experts projections (`32,212,254,720` parameters across `40` layers × `256` experts) are packed in `Joint1b × 4/6`, compressing the GPU-resident backbone from **`70.968 GB` (`66.094 GiB`)** BF16 down to **`28.942 GB` (`26.954 GiB`, `2.45×`)** with **`26.954 GiB`** resident VRAM on cold reload. All `40` MoE routers (`mlp.gate.weight`, `41.943 MB`), `shared_expert` blocks, Gated DeltaNet and QSA attention projections, vision encoder, norms, embeddings (including the `40.960 GB` CPU-pinned hashed n-gram PLE table split into `10` BF16 shards), and LM head stay bit-identical in `BF16`.
+@@ -95,5 +95,5 @@
+ ## Six-Arm H200 Benchmark & Honest Negative Finding (`USWS-MLP`)
+ 
+-From our controlled six-arm evaluation in [`Moissanite-Labs/siliquant#185`](https://github.com/Moissanite-Labs/quant/pull/185) on one NVIDIA H200 across the exact same `32,768` WikiText-2 `test` tokens and `128` held-out reasoning/code prompts (`48` GSM8K, `40` ARC-Challenge, `40` MBPP; `64`-token greedy horizon):
++From our controlled six-arm evaluation in [`Moissanite-Labs/quant#185`](https://github.com/Moissanite-Labs/quant/pull/185) on one NVIDIA H200 across the exact same `32,768` WikiText-2 `test` tokens and `128` held-out reasoning/code prompts (`48` GSM8K, `40` ARC-Challenge, `40` MBPP; `64`-token greedy horizon):
+ 
+ | Arm | Scheme | bpw | SQNR (dB) | WT2 PPL | % Deg. Recov. | WT2 Top-1 Match | 40-Layer Router Flip | 64-Tok Unguarded | TubeGuard 10% (Matched) | Rand-10% (5-Seed) | Margin AUROC [95% CI] |
+@@ -111,7 +111,7 @@
+ - **Router & `TubeGuard` statistical guarantees:** Arm 4 achieves strictly lower top-8 router flip rates than both `Adaptive 4/6` and `MC-FWHT-16` on all `39/39` non-zero layers (`L1..L39`; `L0 = 0.00%` identically). Matched `10%` `TubeGuard` beats the 5-seed Random-10% null by `+34.22 pp` (Holm-Bonferroni adjusted `p = 2.35 × 10⁻¹¹`); out-of-sample calibrated `tau_cal = 0.50` (`10.78%` realised escalation) lifts 64-token survival to `46.09%` vs `5.62%` (`+40.47 pp`, Holm `p = 8.88 × 10⁻¹⁵`).
+ 
+-## Blackwell Silicon Kernel Profile (`k_joint1b_mcfwht_46`)
+-
+-While this Hugging Face release includes a portable zero-build PyTorch dequantiser (`siliquant_joint1b46_loader.py`) so it runs immediately on any PyTorch CUDA or CPU environment, the bit-identical fused Blackwell CUDA kernel (`k_joint1b_mcfwht_46`) is published in [`Moissanite-Labs/silikernels#34`](https://github.com/Moissanite-Labs/kernels/pull/34) and verified on real `sm_120a` silicon (`NVIDIA RTX PRO 4500 Blackwell`, `cc 12.0`, `8192 × 4096` matrix):
++## Blackwell GPU Kernel Profile (`k_joint1b_mcfwht_46`)
++
++While this Hugging Face release includes a portable zero-build PyTorch dequantiser (`*_loader.py`) so it runs immediately on any PyTorch CUDA or CPU environment, the bit-identical fused Blackwell CUDA kernel (`k_joint1b_mcfwht_46`) is published in [`Moissanite-Labs/kernels#34`](https://github.com/Moissanite-Labs/kernels/pull/34) and verified on real `sm_120a` hardware (`NVIDIA RTX PRO 4500 Blackwell`, `cc 12.0`, `8192 × 4096` matrix):
+ 
+ | Kernel (`sm_120a`, `8192×4096`) | Latency | Effective Bandwidth | Registers / SMEM / Spills | DRAM SOL | Steady Power | Energy per Token |
+@@ -128,17 +128,17 @@
+ | Cold-Reload Verification (WT2 + Live 16-Prompt) | `271.8 s` | `287.954 W` | `347.038 W` | `21.74189 Wh` | `35,114` | `2.229048 J/tok` | `0.4486 tok/J` | `40.32 °C / 44.0 °C` | `0x0` |
+ | Combined Packed Export + Cold-Reload Verification | `461.0 s` | `233.627 W` | `347.038 W` | `29.91462 Wh` | `35,114` | `3.066943 J/tok` | `0.3261 tok/J` | — | — |
+-| Six-Arm H200 Evaluation (`siliquant#185`) | `4,280.1 s` | `135.549 W` | `402.275 W` | `161.15541 Wh` | `496,481` | `1.168543 J/tok` | `0.8558 tok/J` | `35.84 °C / 47.0 °C` | `0x1` (`gpuIdle` only) |
++| Six-Arm H200 Evaluation (`quant#185`) | `4,280.1 s` | `135.549 W` | `402.275 W` | `161.15541 Wh` | `496,481` | `1.168543 J/tok` | `0.8558 tok/J` | `35.84 °C / 47.0 °C` | `0x1` (`gpuIdle` only) |
+ 
+ > Energy readings are not guaranteed to be consistent due to uncontrollable variables (thermal state, ambient temperature, fan curve, and dynamic power limits).
+ 
+-NVML measures GPU board-rail power only (`UNCONTROLLED_CLOUD_H200_NOT_CONTROLLED_BENCHMARK`) and excludes host CPU, system DRAM, NIC, storage, and datacenter PUE overhead. Board-rail GPU energy per token sits roughly twenty orders of magnitude above the Landauer physical erasure floor (`k_B T ln 2 ≈ 2.87 × 10⁻²¹ J/bit` at `300 K`) because CMOS capacitance switching, HBM/SRAM movement, and static leakage dominate real silicon dissipation.
++NVML measures GPU board-rail power only (`UNCONTROLLED_CLOUD_H200_NOT_CONTROLLED_BENCHMARK`) and excludes host CPU, system DRAM, NIC, storage, and datacenter PUE overhead. Board-rail GPU energy per token sits roughly twenty orders of magnitude above the Landauer physical erasure floor (`k_B T ln 2 ≈ 2.87 × 10⁻²¹ J/bit` at `300 K`) because CMOS capacitance switching, HBM/SRAM movement, and static leakage dominate real hardware dissipation.
+ 
+ ## Getting Started
+ 
+-Download the full repository (including `config.json`, `siliquant_joint1b46_loader.py`, tokenizer assets, and `SHA256SUMS`) and verify integrity:
++Download the full repository (including `config.json`, `*_loader.py`, tokenizer assets, and `SHA256SUMS`) and verify integrity:
+ 
+ ```bash
+-hf download ahrazzle/Qwen4-35B-A3B-Joint1b46-NVFP4-FWHT-TubeGuard-mlabs --local-dir ./SiliQwen4-35B-A3B-Joint1b46-NVFP4
+-cd SiliQwen4-35B-A3B-Joint1b46-NVFP4
++hf download ahrazzle/Qwen4-35B-A3B-Joint1b46-NVFP4-FWHT-TubeGuard-mlabs --local-dir ./Qwen4-35B-A3B-Joint1b46-NVFP4-FWHT-TubeGuard-mlabs
++cd Qwen4-35B-A3B-Joint1b46-NVFP4-FWHT-TubeGuard-mlabs
+ sha256sum -c SHA256SUMS
+ ```
+@@ -152,8 +152,9 @@
+ 
+ import torch
+-from siliquant_joint1b46_loader import TubeGuardMonitor, load_siliquant_joint1b46
+-
+-model, processor = load_siliquant_joint1b46(
+-    "./SiliQwen4-35B-A3B-Joint1b46-NVFP4",
++# The repository ships one *_loader.py:
++from <loader module> import TubeGuardMonitor, <joint1b46 loader>
++
++model, processor = <joint1b46 loader>(
++    "./Qwen4-35B-A3B-Joint1b46-NVFP4-FWHT-TubeGuard-mlabs",
+     device="cuda",
+     verify_sha256=False,
+@@ -194,5 +195,5 @@
+ ## Known Limitations
+ 
+-- **Portable eager PyTorch dequantisation:** `siliquant_joint1b46_loader.py` dequantises active experts in chunked pure PyTorch for zero-build portability and exact bit parity; for peak decode throughput on Blackwell (`sm_120a`), pair the packed buffers with the fused CUDA kernel in `Moissanite-Labs/silikernels#34`.
++- **Portable eager PyTorch dequantisation:** `*_loader.py` dequantises active experts in chunked pure PyTorch for zero-build portability and exact bit parity; for peak decode throughput on Blackwell (`sm_120a`), pair the packed buffers with the fused CUDA kernel in `Moissanite-Labs/kernels#34`.
+ - **Host RAM for untouched BF16 PLE:** Keeping the `160M × 128` hashed n-gram PLE table bit-identical in `BF16` preserves perplexity and routing behaviour without PLE quantisation error, at the cost of `40.96 GB` of CPU RAM (`10` sharded CPU buffers).
+ - **Multimodal evaluation scope:** Vision encoder weights remain untouched in `BF16`, while formal empirical verification in this release focused on WikiText-2 perplexity, 40-layer MoE routing stability, and text/math/code greedy generation (`GSM8K`, `ARC-Challenge`, `MBPP`); full vision/OCR benchmark suites are left for follow-up evaluation.
+@@ -202,3 +203,3 @@
+ - **Upstream model:** Derivative of [`Qwen/Qwen4-35B-A3B`](https://huggingface.co/Qwen/Qwen4-35B-A3B) under the **Apache License 2.0** (full text in `LICENSE`, derivative notice in `NOTICE_UPSTREAM_LICENSE.txt`).
+ - **Adaptive 4/6 scaling:** Builds on *Four Over Six: More Accurate NVFP4 Quantization with Adaptive Block Scaling* (Cook et al., 2025; `arXiv:2512.02010`; [`mit-han-lab/fouroversix`](https://github.com/mit-han-lab/fouroversix)).
+-- **Open verification code & kernels:** Full offline reproduction scripts, pure-stdlib bit-exact verifiers, and Blackwell kernels are published in [`Moissanite-Labs/siliquant`](https://github.com/Moissanite-Labs/quant/pull/185) and [`Moissanite-Labs/silikernels`](https://github.com/Moissanite-Labs/kernels/pull/34).
++- **Open verification code & kernels:** Full offline reproduction scripts, pure-stdlib bit-exact verifiers, and Blackwell kernels are published in [`Moissanite-Labs/quant`](https://github.com/Moissanite-Labs/quant/pull/185) and [`Moissanite-Labs/kernels`](https://github.com/Moissanite-Labs/kernels/pull/34).

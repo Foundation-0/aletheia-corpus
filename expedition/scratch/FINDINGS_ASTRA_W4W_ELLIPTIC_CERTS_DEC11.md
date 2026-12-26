@@ -1,0 +1,22 @@
+# Elliptic curve certificates · 11 December 2026
+
+- Local repository `[REDACTED_SECRET:unix_home_path]/Projects/astra-w4w-elliptic-certs` for `Foundation-0/elliptic-certs`, clean `main`.
+- Commit `e961f6acea424836860ae10367ec208f2a0cadee`.
+- `SHA256SUMS` digest `1599924b60194498d460b82e5397ef6645668e1116160bdf1de799868d093777`. All 39 listed files verified.
+- `certificates/elliptic.cert` has 514 rows and 22,357 bytes. SHA-256 `afb5c02fdd5ffee4a1d57308ca7097a40e5afc415eff92ec8f5eef41c3f88f8d`.
+- All 350 good reductions on eight models for primes 5–199 agree by character sum and independent group-order proofs. Every $a_p^2\le4p$.
+- 209 cyclic, 141 noncyclic, 101 supersingular. The only $a_p=1$ cases are `11a1` at 5 and `37a1` at 53 and 127.
+- `32a2` is $y^2=x^3-x$ and `36a1` is $y^2=x^3+1$. Both `32a1` and `27a1` are also present. Inert traces vanish and 42 split traces satisfy signed norm identities.
+- All 13 rational CM values isolated by two exact enclosures, with factorizations of $j$ and $j-1728$ and explicit zero cases.
+- $j$ values are 0, 1728, −3375, 8000, −32768, 54000, 287496, −884736, −12288000, 16581375, −884736000, −147197952000, −262537412640768000.
+- 50 Tate records cover all Kodaira families, including $I_0^*$ through $I_4^*$. All 19 distinct global models are minimal. A translated test model drops from $v_5=12$ to 0.
+- In `docs/reduction.md` the named curves have $(c_p,f_p)$ of $(5,1)$ at 11, $(4,5),(2,5)$ at 2 for `32a1,32a2`, and $(3,3)$ at 3 for `27a1`.
+- `36a1` gives $(3,2)$ at 2 and $(2,2)$ at 3. `37a1,389a1,5077a1` each give $(1,1)$ at their conductor prime.
+- Ranks 1, 2, 3 with index-one bases $(0,0)$, $(-1,1),(0,0)$ and $(1,0),(2,0),(0,2)$ respectively. Six Nagell–Lutz witnesses, cubic descent and rational height intervals certify generation.
+- Two-isogeny descent decides 46 classes by 35 global lifts and 11 obstructions. For $n=1,2,3,5,6,7$, pure 2-Selmer ranks and ranks are $0,0,0,1,1,1$. Full dimensions are $2,2,2,3,3,3$.
+- Areas 1–3 are impossible. Areas 5–7 give ordered triangles $(3/2,20/3,41/6),(3,4,5),(35/12,24/5,337/60)$ and points $(25/4,75/8),(12,36),(112/9,980/27)$.
+- Three isolated byte-identical replays in Python `-I -B`, `-I -O -B`, `-I -B -W error` and both C11 profiles. 1,658 extra good reductions and 10,560 local transformations passed.
+- All profiles killed 128/128 paired source mutants and rejected 526/526 corruptions. Address and undefined behavior sanitizers clean.
+- Seven-run CLI medians were 558,496 µs Python, 29,213 µs optimized C (about 19.1×), 177,633 µs sanitized C. Clean gate peak RSS 105,032 KiB, highest measured development run 132,332 KiB.
+- `python3 -I -B tests/measure.py check bench` passed. CPU only, one thread, no weights, network, pushes, pull requests or Lean builds.
+- **N0** for classical arithmetic and proofs. **N1** for the independent implementations, witnesses and fault tests. `WHY_ANALYSIS.md` states the inputs and limits. No BSD or conductor-record claim.

@@ -1,0 +1,257 @@
+Server API reference · Fermion Docs 
+
+Fermion Docs 
+Search docs Search documentation ⌘K Changelog Support Models 
+Search docs Search documentation ⌘K Overview Collider CLI runtime OpenAI API Models 
+Browse documentation 
+
+Fermion Collider 
+Overview and quickstart 
+CLI reference and modes 
+Built-in tools, Python & MCP 
+131K context & Fermion-KV 
+
+Getting started 
+Install and quickstart 
+Models and downloads 
+Choose a backend 
+
+Speech 
+Transcribe and dictate 
+Streaming API 
+Speech models 
+
+Guides 
+Chat and generate 
+OpenAI-compatible server 
+Tool calling 
+Speculative decoding 
+Inspect and benchmark 
+Other integrations 
+
+Reference 
+CLI reference 
+Server API reference 
+Environment variables 
+Model reference 
+Runtime changelog 
+
+Integrity and support 
+Artifact integrity 
+Determinism and identity 
+Platform notes 
+FAQ 
+
+Updates All product releases 
+
+Documentation home 
+
+Fermion Collider 
+Overview and quickstart 
+CLI reference and modes 
+Built-in tools, Python & MCP 
+131K context & Fermion-KV 
+
+Getting started 
+Install and quickstart 
+Models and downloads 
+Choose a backend 
+
+Speech 
+Transcribe and dictate 
+Streaming API 
+Speech models 
+
+Guides 
+Chat and generate 
+OpenAI-compatible server 
+Tool calling 
+Speculative decoding 
+Inspect and benchmark 
+Other integrations 
+
+Reference 
+CLI reference 
+Server API reference 
+Environment variables 
+Model reference 
+Runtime changelog 
+
+Integrity and support 
+Artifact integrity 
+Determinism and identity 
+Platform notes 
+FAQ 
+
+Updates All product releases 
+
+Docs / Reference Copy page 
+Server API reference 
+Routes, request fields, responses, streaming frames, audio routes, errors, context limits, and health data for the Neutrino-2 server. 
+
+Endpoints 
+
+A Neutrino-2 server, started with 
+fermion serve neutrino-2 , mounts these routes: 
+
+Method Route Purpose 
+POST /v1/chat/completions Chat completions with streaming, tools, and JSON output. 
+GET /v1/models The served model, with its context window. 
+GET /v1/models/{id} One model card. 
+GET /health, /v1/health, /api/status Model, cache, memory, and speed status. 
+GET / The Studio browser UI. 
+POST /api/reset, /api/warm_prefix Clear or pre-warm the prompt cache. Studio and Collider use these. 
+OPTIONS any route CORS preflight. 
+One model is resident per process. A speech server, started with a Phonon model, mounts 
+POST /v1/audio/transcriptions and 
+GET /v1/audio/stream instead of the chat route, and a request to the chat route returns a 404 naming the route that exists. Neutrino-1 and Neutrino-2 servers also mount 
+POST /v1/completions for plain-text clients. On Neutrino-2 the prompt goes in as one user message, 
+max_tokens defaults to 16 and thinking is off. 
+The OpenAI Responses API ( 
+POST /v1/responses ) is served from 0.3.26, streamed or not, with reasoning, function calls and 
+text.format . It is stateless: 
+previous_response_id and 
+store: true return 400, so send the full input each turn. 
+The server listens on 127.0.0.1. To reach it from a Docker container such as Open WebUI, start it with 
+fermion serve neutrino-2 --host 0.0.0.0 --api-key YOUR_KEY and point the container at 
+http://host.docker.internal:8000/v1 (add 
+--add-host=host.docker.internal:host-gateway on Linux), or run the container with 
+--network host . 
+
+Chat-completion fields 
+
+These are the fields a Neutrino-2 server reads, as of fermion-research 0.3.9. 
+
+Field Behavior 
+model Accepted for client compatibility. One model is resident, and the response uses the served id, neutrino-2 by default. 
+messages Required, non-empty. system, developer, user, assistant, and tool roles. Content is a string or a list of text parts. Images are not supported. 
+tools / tool_choice OpenAI function schemas. tool_choice takes auto, none, required, or a named function; a name that is not in tools returns a 400. 
+reasoning_effort none, low, medium, high, or xhigh. Defaults to the server's --effort, medium unless set. reasoning.effort is read too. 
+enable_thinking false turns thinking off, the same as reasoning_effort none. chat_template_kwargs.enable_thinking is read too. 
+thinking_budget Non-negative integer. Overrides the effort-scaled thinking budget. 
+max_tokens / max_completion_tokens Positive integer. Defaults to 16384 (the server's --max-new) and is clamped to the positions left in the context window after the prompt. 
+temperature 0 through 2. Defaults to 0.6. 
+top_p Above 0, up to 1. Defaults to 0.95. 
+seed Integer. Makes sampled output repeatable. 
+stop String or list of up to 16 strings. Enforced in streaming and non-streaming responses; the stop string is not returned. 
+response_format text, json_object, or json_schema. JSON types ask the model for one JSON object (matching the schema, for json_schema). A non-streamed answer wrapped in a json code fence is unwrapped. 
+n Only 1. Any other value returns a 400. 
+logprobs / top_logprobs Not supported. Returns a 400. 
+stream Boolean. Uses server-sent events. 
+stream_options.include_usage Adds a trailing usage chunk with empty choices. 
+Fields the server does not use, such as 
+user , 
+metadata , 
+presence_penalty , 
+frequency_penalty and 
+logit_bias , are accepted and ignored. A field with the wrong type, or a value out of range, returns a 400 that names the field in 
+param . 
+
+Responses 
+
+The answer is in 
+message.content , and the thinking is in 
+message.reasoning_content . Tool calls are in 
+message.tool_calls . 
+
+Field Meaning 
+finish_reason stop when the answer ends or a stop string matches, length when max_tokens ends it, tool_calls when the model calls a tool. 
+usage prompt_tokens, completion_tokens, total_tokens, and prompt_tokens_details.cached_tokens, the prompt tokens reused from the cache. 
+fermion_stats Extension. Prefill time, decode speed, and cache use for this request. 
+
+Streaming format 
+
+Streaming uses server-sent events with 
+Content-Type: text/event-stream . The sequence is a role delta, 
+reasoning_content deltas while the model thinks, 
+content deltas, any 
+tool_calls deltas, a finish chunk carrying 
+finish_reason and 
+usage , an optional usage chunk with empty choices, then 
+[DONE] . 
+
+text Copy 
+
+data: {"object":"chat.completion.chunk","choices":[{"delta":{"role":"assistant","content":""}}]}
+
+data: {"object":"chat.completion.chunk","choices":[{"delta":{"reasoning_content":"The user greets me."}}]}
+
+data: {"object":"chat.completion.chunk","choices":[{"delta":{"content":"Hello"}}]}
+
+data: {"object":"chat.completion.chunk","choices":[{"delta":{},"finish_reason":"stop"}],"usage":{...}}
+
+data: [DONE] 
+If generation fails after the stream starts, the server sends an 
+error event followed by 
+[DONE] . 
+
+Audio transcription 
+
+POST /v1/audio/transcriptions takes a 
+multipart/form-data body in the OpenAI audio shape, so OpenAI clients work unmodified against 
+base_url=http://127.0.0.1:8000/v1 . With 
+--api-key set, every request needs 
+Authorization: Bearer . 
+
+Field Behavior 
+file Required. Anything libsndfile decodes: wav, flac, ogg, or aiff at any rate or channel count, resampled to 16 kHz mono. mp3 and m4a are refused with the exact ffmpeg conversion command. 
+model Optional but checked. The model this process was started with (phonon-2.5, phonon-2.5-en or phonon-2, or its repository id); a name this process does not serve returns a 404 model_not_found rather than a transcript from a different model. 
+response_format json (default) returns {"text": ...}. text returns the bare transcript as text/plain. verbose_json adds task, language, duration, and the exact decode configuration. Anything else is a 400. 
+hotwords Optional. Names and terms to favour for this request: comma-separated, a JSON list, or one hotwords[] part per term. Up to 25; extra terms are dropped with a note. 
+prompt Optional. The OpenAI field, read as a vocabulary list: comma-separated when it contains a comma (Ada Lovelace, Quillon), otherwise one term per word. Ignored when hotwords is sent. 
+hotword_lambda Optional. Phonon-2: the bonus per matching word piece (default 2.0, between 0 and 100). 
+Hotwords apply to the request that sends them; other requests are unaffected. 
+
+bash Copy 
+
+curl -s http://127.0.0.1:8000/v1/audio/transcriptions \
+  -F file=@call.wav -F model=phonon-2 \
+  -F "hotwords=Ada, Quillon, Neutrino"
+# a server started with fermion serve phonon-2.5 answers -F model=phonon-2.5 
+Errors use the same envelope as the chat routes. No file part, malformed multipart, or undecodable audio is a 400; a missing or wrong key is a 401; an audio upload over 1 GB is a 413. 
+
+bash Copy 
+
+curl -s http://127.0.0.1:8000/v1/audio/transcriptions \
+  -H "Authorization: Bearer YOUR_KEY" \
+  -F file=@clip.wav -F model=phonon-2 -F response_format=text 
+
+Audio streaming 
+
+GET /v1/audio/stream upgrades to a standard WebSocket for live transcription. Streaming API covers the full protocol: authentication, the opening frame, audio formats, server frames, and session limits. 
+
+Errors and request limits 
+
+Errors use OpenAI’s format, 
+{"error":{"message", "type", "param", "code"}} . 
+
+Status When 
+400 A request the server cannot honour: a bad field type or value, n other than 1, logprobs, an unknown role, a body that is not a JSON object. param names the field. 
+400 context_length_exceeded The prompt does not fit in the context window set by --ctx. 
+401 A missing or wrong key when the server runs with --api-key. 
+404 An unknown route. 
+500 Generation failed. In a stream, this arrives as an error event. 
+
+max_tokens is clamped rather than rejected: the reply gets at most the positions left in the context window after the prompt. The Neutrino-2 context window is up to 131,072 tokens: 32K by default on Apple silicon ( 
+--ctx 131k for more), and the largest that fits GPU memory on NVIDIA. A Neutrino-1 server also applies 
+--max-new-ceiling and the model’s 40,960-position window, caps request bodies at 32 MB, and rejects chunked request bodies. 
+
+Health data 
+
+On a Neutrino-2 server, 
+/health reports the model id, package version, context window, KV cache mode and size, cached tokens and conversation caches, resident and physical memory, whether the draft head is on, the default effort and temperature, and the last decode speed. 
+On a Neutrino-1 server, 
+/health reports the model id and kind, container SHA-256 and path, byte size, package version, device and dtype, backend, native runner and session state, sampler defaults, tool profile, stuck-detector configuration and counters, container header, context, and KV reuse statistics. 
+
+Health is intentionally unauthenticated 
+The endpoint can include absolute local file paths. Keep the service on localhost unless you control the surrounding network boundary. Previous CLI reference Next Environment variables 
+
+On this page 
+Endpoints 
+Chat-completion fields 
+Responses 
+Streaming format 
+Audio transcription 
+Audio streaming 
+Errors and request limits 
+Health data

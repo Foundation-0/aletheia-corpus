@@ -1,0 +1,2 @@
+import PQ07TightMoves
+#print axioms StrassenPositivstellensatz.TensorProfile.finite_power_tight_moves

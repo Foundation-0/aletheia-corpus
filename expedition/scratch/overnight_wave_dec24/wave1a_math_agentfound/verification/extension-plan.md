@@ -1,0 +1,7 @@
+# Held-out finite enlargements
+
+Allocation. Exhaust 65,536 uniform 4 by 4 masks. Compare cut feasibility with matching existence and strict proper cuts plus coverage with connected union of admissible matchings. Require connected failures, tight recoveries and strict recoveries. The first mismatch or absent class kills the extension.
+
+Interaction. Check the four-site line and ring from the public source using all 24 relabellings. Require exact projected antisymmetry 1/45 on the line, zero on the ring. Require both a weighted single-kernel repair and an ordinary transpose-charge repair. Add a globally symmetric attraction of different reach. Require the ordinary transpose repair to survive and the single-kernel weighted repair to break for at least one fixed-total pair.
+
+Memory. Exhaust all partitions of readiness and permission bits. Actions idle, use, reset and permission flip. Use pays one only when ready and permitted, then depletes. Reset pays minus two. Blocked use leaves the state alone. Track the permission violation flag separately. Require only the full quotient to preserve all immediate outputs. Compare hidden one-use, pooled and renewable reward graphs with consecutive negative-edge caps 0,1,2,3, including idle at zero cost. Demand exact separation by cycles at positive caps and no cycle for cap zero. Check a displacement of each cost by a potential before comparing raw path sums with endpoint correction. First disagreement kills the extension.

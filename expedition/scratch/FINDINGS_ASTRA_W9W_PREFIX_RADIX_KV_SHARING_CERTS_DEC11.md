@@ -1,0 +1,17 @@
+# Prefix KV sharing verification · 11 December 2026
+- Public [repository](https://github.com/Moissanite-Labs/prefix-radix-kv-sharing-certs) with Apache-2.0 confirmed. Clean main matches remote.
+- Remote SHA `77c65115eaa4ed20e6d44d7a8c035b6f9fdd4ee4`
+- Anonymous HTTPS clone in /tmp passed make check in 10.60 s. Peak RSS 160,976 KiB, OMP_NUM_THREADS=1. Clone removed.
+- Four JSONL files, 3,651 records (24 attention, 95 sharing, 9 cache, 3,523 native inputs). All hashes passed. Regeneration left no diff.
+- SHA256SUMS digest `facdc39c38f0b0dc5be1d4483afb54c2aac11b2de96f1cdc1cc31c83f4f84312`
+- Three causal layers, zero prefix residual. Full mask K1 squared error 3682516813/41252537088. Five window, six rotary and two binary32 cases passed.
+- Widths 1, 4, 8, 16, 32 conserved work. 32 turns of 32 tokens reduced 16,896 to 1,024. Changing the first token cut 64 warm hits to zero.
+- Concurrent replay passed 44 events, 20/51 block hits, zero dangling parents or capacity violations. 2,916 state transitions and 3,240 serial steps passed.
+- FIFO 0%, LPM 75%, 87.5%, 93.75% on eligible blocks at K=4,8,16 with identical outputs. Private tails reduce all-token rates to 12/17, 14/17, 15/17.
+- Python PASS in all three modes `-I -B`, `-I -O -B`, `-I -B -W error`. Strict C11, ASan and UBSan PASS.
+- Scalar, AVX2 and AVX-512F each passed 22,110 LCP pairs, 264 KV pairs and 16,384 LRU requests with zero differing bits.
+- Native cross-check passed 30,044 integers and rejected 15 invalid inputs. Detected 75 Python faults, 76 C faults per engine and 5/5 compiled mutants.
+- Fresh-clone speedups over scalar use seven-trial medians in LCP32, LCP64, KV, LRU order.
+- AVX2 measured 3.461×, 2.100×, 2.514×, 3.066×.
+- AVX-512F measured 5.914×, 2.406×, 3.804×, 6.958×.
+- aletheia audit-check PASS locally and on clone. Extended safety scan PASS. 22 files, WEIGHTS=0, zero leaks, paths, internal IDs, model/vendor names, bare assertions, warnings or bytecode caches.

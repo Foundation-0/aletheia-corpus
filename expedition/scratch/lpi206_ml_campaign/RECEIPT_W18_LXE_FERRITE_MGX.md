@@ -1,0 +1,15 @@
+# W18 lxe — PARTIAL receipt
+- Snapshot: 301 public repos; requested 200-row raw listing truncated; full listing saved separately.
+- Top siblings: dsx, m5x, q4x, nbx, qfnx, volta, switchyard, pocket-engine.
+- Ferrite: Rust no_std x86-64 Linux-ABI OS; per-CPU scheduling, VM and GPU driver interfaces.
+- mgx: FQ4 group-256 pack, shape-specific CUDA/Metal kernels and speculative inference.
+- Inbound 1: shape-specific low-bit matmul; match layout, dimensions and numeric tolerances.
+- Inbound 2: benchmark communication precision vs acceptance and total throughput.
+- Inbound 3: paired quantized/unquantized causal activation probes; fused capture needs validation.
+- Outbound 1: mgx image-prefix tags: exact identity check + valid-image collision regression.
+- Outbound 2: mgx malformed tensor metadata checked arithmetic and tests.
+- Outbound 3: inference-optimization benchmark note only after independent reproduction.
+- All upstream ideas QUEUED_FOR_PI_SIGNOFF; none submitted.
+- T4: 31-bit tag is non-injective; image-level failure and performance claims unverified.
+- SOP-26: standalone census gate passes 301 / rejects 200; global wiring remains open.
+- LPI-219 ALIVE; full source, sibling-branch excavation and hardware testing remain open.

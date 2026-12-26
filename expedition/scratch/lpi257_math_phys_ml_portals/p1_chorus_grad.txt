@@ -1,0 +1,247 @@
+About
+ Research
+ Blogs
+
+Escaping the Vocabulary Bottleneck at Zero LM-Head Overhead: From the Offloading Trap to CHORUS-GRAD
+
+Cheng Luo — December 2026
+
+ Paper (PDF)
+ Code (142M–1B)
+ 8B FSDP Code
+ Model Weights (HF)
+ Related: onóna
+ Related: Lost in Backpropagation
+
+Engram gives selected Transformer layers a memory for familiar token sequences. It leaves the input embeddings and output projection unchanged. What if we also change how the model reads a token and learns from predicting it?
+
+In CHORUS-GRAD, we combine shared n-gram memory and gradient-scaled input embeddings with a two-scalar gate on the output logits. We train and serve the same prediction rule. By “zero LM-head overhead” we mean zero extra vocabulary projections. The gate adds a small amount of elementwise work.
+
+ Both 1B dense models have 20 layers. With 500M weights in memory tables, the full CHORUS-GRAD design increases total stored parameters by 50.65% and linear FLOPs per token by 0.91%. After the same 20.66B training tokens, LAMBADA perplexity falls from 17.58 to 15.71, a 10.6% reduction.
+
+TL;DR
+
+At 142M, combining 150M memory weights with gradient-scaled tying and Generalized Sigsoftmax reduced validation loss by 0.0325 nats. The separate gains summed to 0.0296 nats.
+
+The two-scalar gate alone reached 3.0246 validation loss at 16 layers, close to 3.0249 for an 18-layer baseline. It lowered LAMBADA perplexity by 12.3% relative to the standard 16-layer model.
+
+In our Offloading Trap experiments, models that relied on an extra wide head during training lost ground when we removed it. Validation loss rose by 0.09 to 0.30 nats relative to the standard model.
+
+At 330M dense, the 24-layer model improved validation loss by 0.0162 nats over a 28-layer baseline after 13.2B tokens. It reached 1.67× token efficiency on the training plateau, reduced LAMBADA perplexity by 12.2% and averaged 53.70% accuracy across eight tasks.
+
+At 1B dense, CHORUS-GRAD reached 1.40× token efficiency on the training plateau and lowered final validation loss by 0.0152 nats. Mean accuracy rose by 1.62 percentage points to 58.51%, with gains on 7 of 8 tasks. For context, onóna reached 58.08% with twice the training tokens and two vocabulary projections.
+
+On the 1B top-2 MoE, validation loss fell by 0.0185 nats after 5.24B tokens. CHORUS-GRAD improved 7 of 8 tasks, but a drop on BoolQ brought the eight-task mean down from 54.84% to 54.67%.
+
+1. From Engram to CHORUS-GRAD
+
+Consider the phrase to the bank. The same three tokens can follow a story about depositing a check or a story about crossing a river. The local sequence gives us the same memory address in both cases. The hidden state carries the longer context, so a layer can use different parts of the retrieved vector.
+
+That distinction between retrieval and use is central to Engram (Cheng et al., Figure 1). We extend the design to cover the two places where the model interacts directly with the vocabulary. Only the Transformer blocks use the retrieved vectors. The input embedding and LM head each have their own mechanism.
+
+StageEngramCHORUS-GRAD (1B dense)
+
+ Input
+ Standard token embedding
+ A low-rank input residual and a scaled gradient into the shared vocabulary weights
+
+ Transformer
+ Selected layers gate hashed n-gram memories using context
+ Ten layers reuse one memory vector per token, each with its own gate over individual features
+
+ LM head
+ Standard vocabulary projection and softmax
+ One vocabulary projection and a learned sigmoid gate on each token score
+
+Why change both ends?
+
+In a model with tied embeddings, the row for bank has two jobs. On input, the model reads it when the token occurs. On output, the model scores it at every position, including positions where the correct answer is another token. Lopardo et al. found that output gradients dominate early in training. We give the input its own trainable residual while keeping a shared vocabulary matrix.
+
+The output projection also constrains what the rest of the model can learn. For hidden width d and vocabulary size V, the matrix E maps a hidden state h to V logits. Across contexts, the raw logit matrix has rank at most d. Standard log-softmax adds at most one more dimension, the softmax bottleneck.
+
+On the backward pass, the model sends the prediction error through ET. Any component in the null space of ET disappears. In Lost in Backpropagation, Godey & Artzi ask whether a different output function could preserve more useful feedback despite the same rank limit. That question motivated our experiment with a gate on the logits.
+
+2. The Offloading Trap in Training-Only Wide Heads
+
+A natural zero-inference-overhead idea is to attach a wide unembedding W_wide ∈ R^{V × d_ff} to pre-compression SwiGLU activations during training, then anneal it away during WSD cooldown. On the synthetic high-rank copying task SpamLang (V = 65,536), exact-token wide supervision (Wide-FFN Oracle) works remarkably well (−0.6468 nats, +8.98 pp copy accuracy at strict 0 inference cost), whereas random-hash codebooks (PWR-Aux) hurt served loss despite reducing numerical null-space loss to 96.57%—proving that token-identity geometric alignment is indispensable.
+
+ The Offloading Trap on Real Natural Language (142M ClimbMix, 1.05B tok): Across 7 training-only wide-head designs, every variant that couples wide logits into the main probability distribution (including KD distillation, residual blending, and post-softmax mixing) causes the model to offload hard discrimination onto W_wide while the served base head coasts on the plateau. Once W_wide anneals away during cooldown, served validation loss collapses by +0.09 to +0.30 nats (ResidWide: 3.3340, ResidPostSM: 3.1259 vs. Standard 3.0311).
+
+3. The CHORUS-GRAD Architecture
+
+The wide-head experiments led us to keep the prediction rule in place at inference. CHORUS-GRAD rethinks how language models remember, learn, and predict words—while keeping a single vocabulary projection.
+
+Figure 1 from the paper: end-to-end CHORUS-GRAD architecture illustrated on “I live in New [York]” across all four modules—Chorus-PLE local phrase memory with odd-layer gates, Gradient-Scaled Residual Tying, Foldable Byte-CNN, and 2-scalar Generalized Sigsoftmax—preserving a single vocabulary projection.
+
+3.1 Giving input embeddings room to adapt
+
+With Gradient-Scaled Residual Tying, the input embedding is Ein = Eout + UVT. The low-rank term lets the model adjust how it reads a token independently of how it scores that token. During training we scale the input branch’s gradient into the shared matrix by 0.25. The output branch keeps its full gradient. We also train a Byte-CNN on each token’s UTF-8 bytes and fold its contribution into the vocabulary weights before serving.
+
+3.2 Sharing one memory vector across ten layers
+
+Chorus-PLE reads seven short rows per token before the first block. It combines a unigram, two factors for a bigram and four hashed bigram and trigram features into a 256-dimensional vector. Each odd-indexed block in the 20-layer model uses its own hidden state to gate individual features of that same vector. A larger table gives the model more entries while keeping the number of rows read per token fixed.
+
+3.3 How Generalized Sigsoftmax changes the gradient
+
+Godey & Artzi’s analysis of the LM head motivated us to ask which prediction errors reach the backbone. We started with Sigsoftmax (Kanai et al., 2018) and made the slope α and offset γ of its sigmoid gate learnable. The two scalars are shared across the entire vocabulary.
+
+One projection gives the raw scores z = Eouth. For each candidate token i, we multiply its unnormalized weight by a gate gi before normalizing over the vocabulary.
+
+ gi = σ(αzi + γ)
+ pi = exp(zi) gi / (∑j exp(zj) gj)
+
+Equivalently, we apply softmax to zi + log gi. This nonlinear transformation can raise the rank of the log-probability matrix across contexts. For positive α, it preserves the ordering of any fixed set of logits. During training it also changes the learning signal. For cross-entropy with one-hot target y, the chain rule gives
+
+ ∂ℒ / ∂zi = (pi − yi) [1 + α(1 − gi)]
+
+A low logit gets a smaller forward gate and a larger backward multiplier. Suppose the correct token is bank and the model gives it a score of −2. At initialization, the gate multiplies its unnormalized weight by 0.12. On the way back, the model multiplies that token’s prediction error by 1.88 before projecting it into the hidden state.
+
+One gate, two effects
+At α = 1 and γ = 0, the gate recovers the original Sigsoftmax. Adjust either scalar to see how three example logits respond.
+
+ Slope α
+ 1.0
+
+ Offset γ
+ 0.0
+
+LogitForward gate gBackward multiplier
+
+ −2
+ 0.12
+ 1.88×
+
+ 0
+ 0.50
+ 1.50×
+
+ +2
+ 0.88
+ 1.12×
+
+ Bar scales run from 0 to 1 for the gate and 0 to 5 for the multiplier. The values follow from the formula above.
+
+Each candidate contributes its own error times its vocabulary vector to the hidden-state gradient. The gate reweights those contributions before they are summed. This can change both the direction and the magnitude of the gradient reaching the backbone, even though the per-token Jacobian still has rank at most d. We measure the resulting gradient norms in Section 4.4.
+
+ What does one projection cost? Both 1B models spend 206.0M linear FLOPs per token on the vocabulary projection. The gate adds elementwise work and no extra vocabulary matrix multiply. Across the whole model, the ten memory adapters add 17.69M linear FLOPs and the input residual adds 1.05M. That takes the total from 2.062B to 2.081B (+0.91%). These counts cover learned linear maps only. They exclude memory traffic, attention score and value products, and elementwise operations. Latency depends on the deployment.
+
+ModuleTraining RoleServing Status
+
+Chorus-PLELearn multi-granularity phrase memoryRetained (O(1) lookup, 7 short rows/token)
+
+Per-Layer GateContext-dependent memory recallRetained (odd-layer lightweight RMS gate)
+
+Gradient ScalingDampen input gradient into shared E0 cost (backward-only)
+
+Low-Rank Input ResidualDecouple input reading from output scoringFoldable into Ein before serving
+
+Foldable Byte-CNNShare UTF-8 subword morphologyFoldable into Eeff before serving (dropped at 8B)
+
+Generalized SigsoftmaxNonlinear output probability & gradient gateRetained (elementwise ops, 1.0× LM-head projection)
+
+4. Empirical Results & Comparison Fairness
+
+At 142M we can isolate the output gate or compare memory designs at similar storage budgets. For the larger runs we compare models with similar active compute and report the extra 250M–500M memory weights separately. The 1B dense baseline is a standard Transformer. The comparison with Engram comes from the smaller experiment.
+
+4.1 What does the joint design buy us at 142M?
+
+With roughly 38.6M sparse weights each, our Engram baseline reached 3.0143 validation loss and Chorus-PLE reached 3.0166. Engram had the edge at that budget. To measure the contribution of the changes at the two ends, we then held the Chorus-PLE memory budget fixed at 150M.
+
+Adding gradient-scaled tying and Generalized Sigsoftmax to that memory reduced validation loss from 3.0077 to 2.9986. The same pair improved loss by 0.0062 nats without memory and 0.0091 nats with memory. The extra 0.0029 nats is the interaction we observed in this run.
+
+(a) ClimbMix validation loss at step 4,000 after 1.05B tokens. The standard 16-layer model reached 3.0311. The joint design reached 2.9986. (b) The SpamLang diagnostic tests the effect of the output bottleneck on a synthetic copying task.
+
+4.2 Scaling from 330M Dense to 1B Dense & 1B 8-Expert MoE
+
+Validation loss trajectories on ClimbMix for (a) 330M Dense 40-TPP (13.2B tok vs. deeper 28L), (b) 1B Dense 20-TPP (20.7B tok), and (c) 1B 8-Expert Top-2 MoE (5.24B zero-repetition tok). Plateau token efficiency reaches 1.67×, 1.40×, and 1.17× respectively.
+
+ Scale / Budget
+ Model
+ Layers / Active
+ Val Loss (↓)
+ LAMBADA PPL (↓)
+ WT2 PPL (↓)
+ 8-Task Avg (↑)
+
+ 330M Dense
+40 TPP (13.2B)
+ Std 28L Iso-FLOP
+ 28L / 376.4M
+ 2.5535
+ 30.41
+ 42.44
+ 52.97%
+
+ CHORUS-GRAD 24L (+250M PLE)
+ 24L / 349.0M (−4L)
+ 2.5373 (−0.0162)
+ 26.71 (−12.2%)
+ 40.71 (−4.1%)
+ 53.70% (+0.73 pp)
+
+ 1B Dense
+20 TPP (20.7B)
+ Std 20L
+ 20L / 1.031B
+ 2.3819
+ 17.58
+ 31.05
+ 56.89%
+
+ CHORUS-GRAD 20L (+500M PLE)
+ 20L / 1.053B
+ 2.3667 (−0.0152)
+ 15.71 (−10.6%)
+ 30.90 (−0.5%)
+ 58.51% (+1.62 pp, 7/8)
+
+ 1B 8E MoE
+5.24B zero-rep
+ Std 1B MoE (8E top-2)
+ 20L / 3.06B tot.
+ 2.4828
+ 23.99
+ 37.52
+ 54.84%*
+
+ CHORUS-GRAD 1B MoE (+400M PLE)
+ 20L / 3.08B tot.
+ 2.4643 (−0.0185)
+ 21.84 (−9.0%)
+ 35.73 (−4.8%)
+ 7/8 wins (+0.90 pp 7-task*)
+
+*On 1B MoE (5.24B zero-repetition tokens), CHORUS-GRAD wins 7 of 8 tasks and leads by +0.90 pp across all 7 multi-choice/generative benchmarks (54.97% vs. 54.07%: ARC-E +2.06, SciQ +1.70, HellaSwag +1.02, ARC-C +0.60, PIQA +0.43, MMLU +0.29, LAMBADA +0.16); binary yes/no BoolQ exhibits early 5-TPP threshold variance (52.63% vs. 60.24%), bringing the raw 8-task mean to 54.67% vs. 54.84%.
+
+4.3 Downstream Reasoning Gains Double with Scale
+
+(a) Per-task accuracy gains amplify dramatically from 330M (+0.73 pp) to 1B Dense (+1.62 pp), led by reasoning and knowledge benchmarks (BoolQ +5.96 pp, ARC-E +3.49 pp, SciQ +1.50 pp, LAMBADA +1.03 pp, 5-shot MMLU +0.70 pp). (b) External word perplexity drops across 330M Dense, 1B Dense, and 1B MoE.
+
+4.4 How much gradient reaches the backbone?
+
+In the 142M ablation, changing only the output normalization increased the final hidden-state gradient norm from 0.00771 to 0.00926 (1.20×). LAMBADA perplexity fell from 210.05 to 184.21, while mean accuracy across eight tasks slipped from 45.17% to 44.71%.
+
+For the full architecture, the final checkpoint showed a 1.81× gradient norm relative to the 1B dense baseline and 2.17× relative to the 330M baseline. These runs changed the memory and embeddings too, so they measure the joint effect.
+
+(a) The curves plot 1 − Lnull using the Equation 10 null-space norm ratio for the base output matrix. At 1B the score rises from 2.12% to 2.40%. The hidden-state gradient measurements above come directly from backpropagation. (b) The validation loss gap narrows during learning-rate cooldown.
+
+5. Scaling Next to 8B (Open-Source FSDP Codebase)
+
+Distilling our 142M–1B ablations, we open-sourced a clean, standalone 8B pretraining scaffold at github.com/wdlctc/chorus-grad-8b implementing the leanest Pareto core:
+
+The lean 8B CHORUS-GRAD design: 1B-weight Chorus-PLE shared across 16 odd-indexed layers, Gradient-Scaled Residual Tying, and 2-scalar Generalized Sigsoftmax (dropping Byte-CNN and CP-bigram).
+
+The 8B design keeps a 1B-weight Chorus-PLE bank shared across 16 odd-indexed layers with eight RMS gate groups, Grad-Tied Residual and two-scalar Generalized Sigsoftmax. It drops the Byte-CNN and CP-bigram features. Active parameters rise by 0.45% with one vocabulary projection.
+
+Chunked Memory-Efficient Sigsoftmax CE: avoids materializing [B·S, V] FP32 logits at V = 128k, saving >16 GB VRAM/GPU with exact forward/backward gradients.
+
+Sharded FSDP (FULL_SHARD / HYBRID_SHARD): shards the 1.0B Chorus-PLE bank across GPUs (+2.0 GB/GPU on 8 GPUs), enabling 10B-token scaling-law verification in ~18 hours on 8×B200 or full 20-TPP (160B tokens) Chinchilla 8B pretraining in ~3 days on 32×B200 (~7 days on 32×H100).
+
+Citation
+
+@article{luo2026chorusgrad,
+ title = {Escaping the Vocabulary Bottleneck at Zero LM-Head Overhead: Multi-Granularity Conditional Memory and Gradient-Balanced Unembeddings},
+ author = {Cheng Luo},
+ year = {2026},
+ note = {Preprint}
+}

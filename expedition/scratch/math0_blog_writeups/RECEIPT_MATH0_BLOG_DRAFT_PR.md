@@ -1,0 +1,13 @@
+# Receipt: math0 blog Draft PR
+- Draft PR: https://github.com/Foundation-0/math0/pull/312 (draft, base main)
+- Branch: content/blog-writeups-batch-1 | Commit: 49a6cb1c9c3cbe549a796ab0c69170011c5213cc
+- Files (SHA-256, as committed):
+  - content/blog/INDEX.md 3c291d95ec0d6f172f7f2ee27f707d67c7d1683596edb7e77028e3d8e75a5931
+  - content/blog/01-odd-girth-bipartite-deletion-k3-k4-k5.md 7358c0663308b30925884cfbc350cf0bce0a62150db1be24e1a09949a5d383cb
+  - content/blog/02-sharp-extremal-bounds-union-closed-and-square-energy.md 3897c15496f700544cd8793ad3697a4628c2809ba8469afcdb176619deac0ec2
+  - content/blog/03-stripping-aco-and-bees-for-exact-proof-search.md 080ff8247f81bd0b648d7dd9f8d7faa86b7c05a27080a2806f465c132aa7e9ba
+  - content/blog/04-multi-family-math-routing-and-blinded-verification.md 5224aafff8bf6acb84570d15593b614e502e11e1276f13e8f485ecb71952fd28
+- YAML: yaml.safe_load OK on 4 posts, identical 7 keys, status: draft in all
+- Hygiene: home=0 id=0 priv=0 dash=0 (0/0/0/0), exit 0 on all 5 files
+- Edits: PR #311 link in post 1 + INDEX note; post 1 status normalised to draft (old note dropped from frontmatter, covered in body)
+- Worktree removed; palomar/all-r-fcq and site/ untouched; scratch originals unchanged
