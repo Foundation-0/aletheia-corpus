@@ -237,13 +237,10 @@ $$
 - `CrystalSpec v6` FAIL (`$2.3557/$2.50` Ph1 Modal; `$32.64/$35`, HF `$7.19`, Nebius TF `$87`, chest `~$126.83`, H200 `$5.69/hr`)
 - `LPI-335f` `KG-335G-1..5` + `math0#326` (`c511501`, 23 inline figs, 39 Lean thms, CI OK, 0 `opus56` leaks; `math0#325` also OPEN)
 - `LPI-336..339b`: `dory2_sm86_kernels` PASS (`369.2 GB/s`, `13.98ms` 124L W4 graph, `p95=10.08us` SAM+A4); `devin/fusion` Pro-paywall (`rc=1`)->`gpt-6.3-astra`/`swe-2-1`
-- Real Dory 2.0 4B (`DORY2_STAGE1A_METRICS.json`): `A` KV-align worsens KL (`-35..-74%`); `KG-335G-1` `sign(dm)` dominated by `direct_margin` (`97.31%@2.17` vs `96.56%@2.57`); `TWCR-v1` `90.04%` zero / `66.81%` WBR8-void confirmed
+- **Dec 26 SEALED (`6/6` CI GREEN, `668` Lean thms):** `math0#343/#344/#345@42d8cf9` (`186/156/125`, `M1–M3` + GW `$k^2/4$`), `continuum#97/#98` (`54/70`), `definition#19` (`77`); peer posts LIVE (`1337#2932`, `hybrid-cls-v2#4`). `ML-1` (`734000bb381b`): `1A` `FALSIFIED` (`9.5%/9.9%` overhead), `1B` `M3` `0/0` rank bypass / exact `60%` `L=8` wall, `1C` `poincare_h3` `PROMOTE` vs RMSNorm (`A3=0`, `-20%` K8 drift -> `weft#557`).
 ## Slot 5 Next-Wake Queue
-- Reconcile the [Past-Value Capture Program](../EXPERIMENTATION_QUEUE.md#past-value-capture-program-lpi-347) gates S-01–S-10 with T⁰ and select the first bounded CPU pilot.
-- Peer Stage 2B build order: row-scale prefix parity, balanced writes, Fisher-gated sampler and state replay, same-weight affine WY GDP, transported-covariance ridge.
-- Stage LPI-349 Zenodo 25580159 for author-graph and nested-link provenance, Turn-0 interposition, matched convergence and SOP-27 why-peeling.
-- At `[SAVANT-SWEEP-DUE]` follow Rule 21, then mark the completed receipt. Coordinator handles SOP-8 shipping after review.
-- Dec 25 next: E1 leverage-capped Stein, Inkling `torch.compile`/Triton Stage 2, Dory Gemma-4/Qwen4/Glimmer; commit secret-scrubbed `aletheia-corpus` locally with `0` push.
+- Reconcile `LPI-347` `S-01..S-10`, Peer Stage 2B builds, `LPI-349` Zenodo 25580159, and `LPI-348` `[SAVANT-SWEEP-DUE]` (6/10).
+- `LPI-357` `$0` CPU active (RTX 3080 needs reboot for `zz-nvidia-rtd3-off`): `ML-2` (`qwen4-max`) & `ML-3` (`gpt-6.2-sol`) running; next: `ML-1A-v2` residual metriplectic, `M3` $L\ge 14$/rotated escape, `weft` $\mathbb{H}^3$ PR, `Inkling`/`Dory`/`Gemma-4`/`Qwen4` Stage 2.
 
 - 1. Merge-review `aletheia-corpus#6`, `math0#326/#325/#324`, `weft#534/#536`; commit/PR `aletheia-s168-velocity-engine` (18 dirty, 2 ahead) + `/tmp/hk_work/engine` + unpushed `math0`/`wc-showcase`
 - 2. Dory 2.0 4B: drop `KG-335G-1` sign probe & skip `A`-only repair; add W8 `lm_head`/group kernel + `M=4..8` `split_k` flag; measure long-ctx/agentic `last_loop` gap before `$1.80` `KG-336B` H200
