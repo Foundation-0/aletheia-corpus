@@ -1,7 +1,8 @@
 # CrystalSpinor v2 and E1 Stein-shrinkage receipt
 
 - Weft worktree `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/weft_crystalspinor_v2_wt`
-- Branch `feat/crystalspinor-v2-a3-causal-quant-fploss`, local commit `790aef0490ace047358975e4017dad0cde067bec`, base `5ac9e218a405a7e1d0beba6e22433e21be760d7e`.
+- Branch `feat/crystalspinor-v2-a3-causal-quant-fploss`, original local commit `790aef0490ace047358975e4017dad0cde067bec`, base `5ac9e218a405a7e1d0beba6e22433e21be760d7e` (current `origin/main` base `070fdef5`).
+- Superseded SHA chain (`weft#556`): `790aef0490` (HTTP 422 on GitHub) -> `466c648c` (pushed; DCO RED) -> `03746e68b6471be83656193af0b1b766a44c0810` (new DCO-signed HEAD, tree identical to `466c648c`, awaiting coordinator force-with-lease push).
 - CPU causality at cut 6, row/global changed logits W8A8 0/1,536 and Q1.15 0/892. Both row future VJPs are 0.0. Exact rational checks 333/333. Weft tests 64/64.
 - Historical bounded LLG + fixed-point loss reduced depth 6→8 drift in 3/3 seeds, with local log gain −1.138732 to −0.902796 and kick recovery 97.298–98.948%. Both historical paired arms used the two-sided write. The CPU port uses delta.
 - Weft diff and public draft hygiene passed. Zero private home paths, internal IDs, model/CLI/vendor names and secret findings. `git diff --cached --check` passed.

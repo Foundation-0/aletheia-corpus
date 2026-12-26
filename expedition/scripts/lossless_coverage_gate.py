@@ -2,6 +2,8 @@
 """Harvest literal research claims and check that each appears or is accounted for.
 
 JSONL records keep the original excerpt, absolute source path, line, and hash.
+Lean declarations cover theorem, lemma, def, abbrev, structure, inductive,
+class, instance, axiom and opaque, tagged with decl_kind; ledgers are written mode 0644.
 A paired CONSERVATION_SPEC.json takes {"downstream": ["post.md"],
 "accounting": "ACCOUNTING.json", "require_t0_provenance": true}. Paths are relative
 to the spec directory unless absolute. The latter two keys are optional.
@@ -39,7 +41,8 @@ JSON_CLAIM = re.compile(r"(?:^|_)(?:verif(?:ied|ication)|claims?|formulae?|formu
 JSON_NEGATIVE = re.compile(r"(?:^|_)(?:unverified|unconfirmed|candidate[s]?|proposed|pending)(?:_|$)", re.I)
 IDENTIFIER = r"(?:«[^»\n]+»|[^\W\d][\w'!?\u0300-\u036f]*)(?:\.(?:«[^»\n]+»|[^\W\d][\w'!?\u0300-\u036f]*))*"
 TOKEN = re.compile(r"""\\[A-Za-z]+|«[^»\n]+»|\d+(?:\.\d+)?|[^\W\d][\w'!?\u0300-\u036f]*|[^\s]""")
-LEAN_DECL = re.compile(r"«[^»\n]+»|\b(?:theorem|lemma)\s+(" + IDENTIFIER + r")")
+LEAN_KINDS = ("theorem", "lemma", "def", "abbrev", "structure", "inductive", "class", "instance", "axiom", "opaque")
+LEAN_DECL = re.compile(r"«[^»\n]+»|\b(" + "|".join(LEAN_KINDS) + r")\s+(" + IDENTIFIER + r")")
 LEAN_PART = re.compile(r"""/-|-\/|--[^\n]*|«[^»\n]+»|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\\n])'""")
 LEAN_COMMENT = re.compile(r"/-|-\/")
 LEAN_END = re.compile(r"«[^»\n]+»|:=|\bwhere\b|[(){}\[\]⟨⟩]|^[ \t]*\|(?=\s)", re.M)
@@ -103,7 +106,7 @@ def mask_lean(source: str, *, strings: bool) -> str:
 
 def lean_claims(source: str):
     syntax = mask_lean(source, strings=True)
-    decls = [match for match in LEAN_DECL.finditer(syntax) if match[1]]
+    decls = [match for match in LEAN_DECL.finditer(syntax) if match[2]]
     for index, decl in enumerate(decls):
         stop = decls[index + 1].start() if index + 1 < len(decls) else len(source)
         depth = 0
@@ -118,11 +121,20 @@ def lean_claims(source: str):
             elif depth == 0:
                 signature = source[decl.end():part.start()].strip()
                 cleaned = mask_lean(signature, strings=False).strip()
+                if not cleaned:
+                    signature = source[decl.end():stop].strip()
+                    cleaned = mask_lean(signature, strings=False).strip()
                 if cleaned:
-                    yield decl.start(), "lean", decl[1], signature, [decl[1], cleaned.lstrip(":").strip()]
+                    yield decl.start(), "lean", decl[2], signature, [decl[2], cleaned.strip().lstrip(":=").strip()], decl[1]
                     break
         else:
-            raise ValueError(f"could not locate the signature/body boundary for {decl[1]}")
+            if decl[1] in {"axiom", "opaque"} and depth == 0:
+                signature = source[decl.end():stop].strip()
+                cleaned = mask_lean(signature, strings=False).strip()
+                if cleaned:
+                    yield decl.start(), "lean", decl[2], signature, [decl[2], cleaned.strip().lstrip(":=").strip()], decl[1]
+                    continue
+            raise ValueError(f"could not locate the signature/body boundary for {decl[2]}")
 
 
 def markdown_claims(source: str):
@@ -268,11 +280,12 @@ def harvest(inputs: list[Path], *, include_receipts: bool):
         seen = Counter()
         try:
             claims = python_claims(source, path) if extract is None else extract(source)
-            for offset, kind, name, snippet, probes in sorted(claims):
+            for claim in sorted(claims):
+                offset, kind, name, snippet, probes, *extra = claim
                 key = json.dumps([str(path), kind, name, tokens(snippet)], ensure_ascii=False)
                 occurrence = seen[key]
                 seen[key] += 1
-                yield {
+                row = {
                     "claim_id": sha256(f"{key}\n{occurrence}".encode()).hexdigest()[:24],
                     "kind": kind,
                     "name": name,
@@ -283,6 +296,9 @@ def harvest(inputs: list[Path], *, include_receipts: bool):
                     "match": sorted(set(probe for probe in probes if tokens(probe))),
                     "t0_provenance": raw_source(str(path)),
                 }
+                if extra:
+                    row["decl_kind"] = extra[0]
+                yield row
         except ValueError as exc:
             raise ValueError(f"{path}: {exc}") from exc
 
@@ -446,6 +462,7 @@ def write_ledger(path: Path, rows) -> None:
             temp = Path(out.name)
             for row in rows:
                 out.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+        os.chmod(temp, 0o644)
         temp.replace(path)
     finally:
         if temp is not None:

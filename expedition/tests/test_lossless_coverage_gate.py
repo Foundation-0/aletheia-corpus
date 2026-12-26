@@ -3,7 +3,9 @@ import ast
 from collections import Counter
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -98,6 +100,57 @@ class GateTests(unittest.TestCase):
         original = self.ledger.read_bytes()
         self.harvest(self.root, lean)
         self.assertEqual(self.ledger.read_bytes(), original)
+
+    def test_harvest_all_eight_lean_declaration_kinds(self):
+        lean = self.write("Kinds.lean", (
+            'theorem th_one : True := trivial\n'
+            'lemma lem_one : True := trivial\n'
+            'def def_one : Nat := 1\n'
+            'abbrev abbrev_one := Nat\n'
+            'structure StructOne where\n  field : Nat\n'
+            'inductive IndOne where\n  | mk : Nat -> IndOne\n'
+            'class ClassOne where\n  val : Nat\n'
+            'instance instOne : ClassOne where\n  val := 1\n'
+        ))
+        rows = self.harvest(lean)
+        by_name = {row["name"]: row for row in rows}
+        expected = {
+            "th_one": "theorem", "lem_one": "lemma", "def_one": "def",
+            "abbrev_one": "abbrev", "StructOne": "structure",
+            "IndOne": "inductive", "ClassOne": "class", "instOne": "instance",
+        }
+        self.assertEqual({name: row["decl_kind"] for name, row in by_name.items()}, expected)
+        self.assertTrue(all(row["kind"] == "lean" for row in rows))
+        self.assertEqual(by_name["th_one"]["claim_id"],
+                         sha256(f'{json.dumps([str(lean), "lean", "th_one", [":", "True"]])}\n0'.encode()).hexdigest()[:24])
+
+    def test_harvest_axiom_and_opaque_declaration_kinds(self):
+        lean = self.write("AxiomOpaque.lean", (
+            'axiom ax_one : True\n'
+            'opaque op_one : Nat := 1\n'
+        ))
+        old_umask = os.umask(0o077)
+        try:
+            rows = self.harvest(lean)
+        finally:
+            os.umask(old_umask)
+        by_name = {row["name"]: row for row in rows}
+        self.assertEqual({name: row["decl_kind"] for name, row in by_name.items()},
+                         {"ax_one": "axiom", "op_one": "opaque"})
+        self.assertEqual({name: row["line"] for name, row in by_name.items()},
+                         {"ax_one": 1, "op_one": 2})
+        self.assertEqual(by_name["op_one"]["snippet"], ": Nat")
+        self.assertTrue(all(row["kind"] == "lean" for row in rows))
+        self.assertEqual(stat.S_IMODE(self.ledger.stat().st_mode), 0o644)
+
+    def test_written_ledger_has_mode_0644(self):
+        source = self.write("raw.md", "$$ x = 1 $$")
+        old_umask = os.umask(0o077)
+        try:
+            self.harvest(source)
+        finally:
+            os.umask(old_umask)
+        self.assertEqual(stat.S_IMODE(self.ledger.stat().st_mode), 0o644)
 
     def test_stable_ids_after_line_insert_and_distinct_repeated_claims(self):
         md = self.write("raw.md", "$$ x = 1 $$\n$$ x = 1 $$\n")
@@ -210,6 +263,7 @@ class GateTests(unittest.TestCase):
         self.json_file("scan/paired/CONSERVATION_SPEC.json", {"downstream": []})
         self.assertEqual(gate("telemetry", "--root", root).stdout.strip(), "unavailable ledgers=2 unpaired=1")
 
+    @unittest.skipUnless(BLOG_ROOT.is_dir(), "live blog fixture directory absent")
     def test_eim1_primary_sources_and_live_blog_fail_closed(self):
         preferred = BLOG_ROOT / "blog-eim1-mathematical-patterns"
         downstream = sorted(p for p in preferred.rglob("*") if p.suffix in {".md", ".py", ".lean", ".html"} and p.is_file())

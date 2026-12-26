@@ -1,0 +1,26 @@
+Finish `LPI-359` (`[REDACTED_SECRET:private_org_ref]` Law-5 convergence with `LPI-356` $\varphi$-keystone and `LPI-358`/`358b` quotient arrow-of-time), picking up DIRECTLY from the already-verified Python/Lean data on disk — DO NOT redo completed work!
+
+## Existing Verified Artifacts (Pick Up From Here!)
+- Corpus audit & strict Law-5 spec: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/definition_convergence/WEAVER_LPI359_DEFINITION_CONVERGENCE.md` (READ THIS FIRST — respect all 3 lexical traps and Obstructions O1/O2/O3!)
+- Already working exact-$\mathbb{Q}$ Python verifier: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/definition_convergence/verify_definition_convergence.py` (37K — verify it passes `-I -B`, `-I -O -B`, `-I -B -W error` with 0 floats, 0 `assert`, empty stderr, byte-identical stdout!)
+- Already generated icosian certificate generator & Lean data:
+  - `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/definition_convergence/gen_icosian_certs.py`
+  - `/tmp/lpi359_lean_check/IcoData.lean` (70K) and `/tmp/lpi359_lean_check/TableProbe.lean` (71K)
+- Target repo conventions (READ ONLY for now — write deliverables into `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/definition_convergence/`): `[REDACTED_SECRET:unix_home_path]/[REDACTED_SECRET:private_org_ref]/lean/` (Pure-`Init` Lean `v4.36.0`, NO Mathlib!).
+
+## Exact Deliverables to Complete in `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/definition_convergence/`
+1. **`DefinitionPhiQuotient.lean`** (Pure-`Init` Lean `v4.36.0` — **ZERO Mathlib, DO NOT use `grind`** so it stays axiom-minimal / `[]` where possible, `-DwarningAsError=true`, ZERO `sorry`/`admit`/`axiom`/`implemented_by`/`opaque`/`native_decide`):
+   - **T1 (Ramified $p=5$ Uniformizer & $2I \to A_5$ Perfection Wall):**
+     - $\varphi$ is a unit in $\mathbb{Z}[\varphi]$ ($N(\varphi) = -1$), so $\varphi$ is **NOT** a Layer-3 uniformizer ($\varphi \cdot \mathbb{Z}[\varphi] = \mathbb{Z}[\varphi]$);
+     - The true ramified $p=5$ uniformizer is $\varpi = 2\varphi - 1 = \sqrt{5}$ with $\varpi^2 = 5$ and $N(\varpi) = -5$, giving strict ideal containment $\varpi \mathbb{Z}[\varphi] \subsetneq \mathbb{Z}[\varphi]$ matching `CoreBridge.lean` (`p = 5`);
+     - The binary icosahedral group $2I$ ($|2I| = 120$) contains the binary tetrahedral subgroup $2T$ ($|2T| = 24$, index 5, matching `CyclotomicGluing`), is **perfect** ($[2I, 2I] = 2I$, every element is a product of commutators — use compact verifiable table/certificates from `IcoData.lean` or `gen_icosian_certs.py`!), whereas $2T$ is **solvable** ($[[2T, 2T], [2T, 2T]] \subsetneq 2T$, abelianization $\mathbb{Z}/3\mathbb{Z}$), giving an exact algebraic obstruction to lifting `CyclotomicGluing`'s solvable $2T \to A_4$ bridge to $2I \to A_5$!
+   - **T2 (Algebraic Quotient Arrow-of-Time & Cycle Obstruction):**
+     - For any quotient / lossy map $q: X \to Y$ with a strictly non-decreasing Lyapunov / fiber-cardinality / truncation index $\Phi$ (matching `FiberUnidentifiability`, `Tripod.non_cancellative`, and `truncatedIndex_mono` in `[REDACTED_SECRET:private_org_ref]`), if a transition strictly increases $\Phi$, no finite cycle can return to the initial state (exact discrete no-periodic-orbit theorem, cross-linking `PureGradientFlow.lean`).
+     - Explicitly note **Obstruction O2** in comments/synthesis: this is a pure algebraic/order arrow on quotients, with ZERO physical $\omega$ or probability measure smuggled in!
+   - **T3 (`CoreBridge` $p=5$ $\mathbb{Z}_5^2$ Presentation-Gap & Rees-Filtration Check):**
+     - Formalize the exact arithmetic/quotient obstruction for the $2\times 2$ $\mathbb{Z}_5^2$ presentation gap (`25` vs `5`, `presentation_gap = -2`) and ramified $\varpi = \sqrt{5}$ filtration drop (or cleanly prove what holds vs where Rees fails — 100% Law-4 honest!).
+   - Verify with Lean `v4.36.0` (`-DwarningAsError=true`), print `#print axioms` for EVERY theorem (audit file `DEFINITION_PHI_QUOTIENT_LEAN_AUDIT.txt`), AND run `leanchecker --fresh` (with up to 120s timeout; record exact result!).
+2. **Verify `verify_definition_convergence.py`** across `-I -B`, `-I -O -B`, `-I -B -W error` (empty stderr, 0 floats, 0 `assert`, byte-identical stdout, save canonical JSON output to `DEFINITION_CONVERGENCE_CERT.json`). Fix any issue if found.
+3. **`DEFINITION_CONVERGENCE_SYNTHESIS.md`**:
+   - Start with a crisp, jargon-free first-principles human explanation (plain words first!), followed by full formal depth: exact bridge table linking `[REDACTED_SECRET:private_org_ref]` (`CoreBridge`, `CyclotomicGluing`, `Barrier`, `Tripod`, `HarderNarasimhan`) to `LPI-356` (`PhiKeystone` 120-point $2I$ minimal 11-design) and `LPI-358b`/`360` (`PureGradientFlow`, quotient arrow-of-time), plus explicit falsified traps (`ROOT_ISOLATION`, Layer-3 $\pi$, $\varphi$-as-uniformizer) and Obstructions `O1`/`O2`/`O3`. Account for 100% of Lean theorems!
+4. **`LPI359_RECEIPT.md`** (<=30 lines): exact SHA-256 of every deliverable, Lean theorem count + axiom union + `leanchecker --fresh` status, 3-mode Python stdout SHA-256, and concise `T1`/`T2`/`T3` + `O1`/`O2`/`O3` summary.
