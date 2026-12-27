@@ -229,6 +229,13 @@ theorem mv_size (A : Mat m n) (x : Vec n) : dot (mv A x) (mv A x) ≤ size A * d
 
 end Matrix
 
+/-- `c` times the identity matrix. -/
+def mscaleOne (n : Nat) (c : Rat) : Mat n n := fun i => c ∙ one n i
+
+theorem mscaleOne_mv {n : Nat} (c : Rat) (x : Vec n) : mv (mscaleOne n c) x = c ∙ x := by
+  have h : mv (mscaleOne n c) x = c ∙ mv (one n) x := by funext i; exact scale_dot c (one n i) x
+  rw [h, one_mv]
+
 /-- Every entry of a sequence of vectors tends to zero. -/
 def Vanishes {n : Nat} (x : Nat → Vec n) : Prop := ∀ i, Tends (fun k => x k i) 0
 

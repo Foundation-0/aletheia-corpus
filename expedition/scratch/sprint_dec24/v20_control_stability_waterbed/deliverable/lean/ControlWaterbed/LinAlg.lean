@@ -54,8 +54,8 @@ theorem wide_kernel {n m : Nat} (h : n < m) (M : Mat n m) : ∃ c : Vec m, c ≠
   | zero =>
     obtain ⟨m, rfl⟩ := Nat.exists_eq_add_of_lt h
     refine ⟨fun _ => 1, fun e => ?_, funext fun i => i.elim0⟩
-    have := congrFun e ⟨0, by omega⟩
-    exact absurd this (by decide)
+    have h1 : (1 : Rat) = 0 := congrFun e ⟨0, by omega⟩
+    exact absurd h1 (by decide)
   | succ n ih =>
     by_cases h0 : M 0 = 0
     · obtain ⟨c, hc, h1⟩ := ih (by omega) fun i => M i.succ

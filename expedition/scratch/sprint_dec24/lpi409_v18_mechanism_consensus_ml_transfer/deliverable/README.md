@@ -4,6 +4,8 @@ This package lets researchers check when a judge, bidder, worker or verifier can
 
 [Findings](FINDINGS.md) summarises the results. The [report](MECHANISM_CONSENSUS_ML_TRANSFER_REPORT.md) gives each comparison, its assumptions and the theorem used. N0 denotes established results. N1 denotes this combination of proofs and experiments. Neither label claims research priority.
 
+The companion pure-mathematics formalisation is at [[REDACTED_SECRET:private_org_ref]#58](https://github.com/[REDACTED_SECRET:private_org_ref]/pull/58).
+
 ## Check the package
 
 Run from the directory containing this file. The recorded run used Python 3.14.8 with its standard library, Bash, GNU utilities, Lake and Lean 4.37.1. The toolchain must be installed and the Lean checker must be available at the path used in `lean/check.sh`.

@@ -16,6 +16,9 @@ theorem sq_pos {a : Rat} (h : a ≠ 0) : 0 < a * a := by
   have h2 : a * a ≠ 0 := by grind
   grind
 
+theorem lt_of_le_of_lt {a b c : Rat} (h : a ≤ b) (h' : b < c) : a < c := by grind
+theorem lt_of_lt_of_le {a b c : Rat} (h : a < b) (h' : b ≤ c) : a < c := by grind
+
 theorem mul_le_left {a b c : Rat} (h : a ≤ b) (hc : 0 ≤ c) : c * a ≤ c * b :=
   Rat.mul_le_mul_of_nonneg_left h hc
 

@@ -6,7 +6,9 @@ This study tests which guarantees survive when agents rank responses, allocate c
 
 ## What the comparisons measure
 
-The registered design fixes 16 paired seeds from 42101 through 42116. Each seed gives 64 cases per experiment. Rules within a case see the same draw. The four experiments use separate streams. The unit for inference is the seed. A profile can have several profitable lies and still count only once. The matching comparisons count individual receivers or proposers.
+The registered design fixes 16 paired seeds from 42101 through 42116. Each seed gives 64 cases per experiment. Rules within a case see the same draw. The four experiments use separate streams. The unit for inference is the seed. A profile can have several profitable lies and still count only once. Matching gains count individual receivers or proposers.
+
+Gain means the fraction of profiles, auctions or agents with a strictly profitable unilateral report. A block count is a mean number of mutually preferred pairs per market. Revenue is measured in bid units. Conflicts and feasibility are fractions of panels. Capacity counts certificates per serial vote check.
 
 The table follows the order in `PREREGISTRATION.json`. Its values are means over the 16 blocks. A win, tie or reversal means the left mean in a block is larger than, equal to or smaller than the right mean. Larger can mean more failures. The stress comparisons keep their registered orientation even where the sign reverses.
 
@@ -57,13 +59,15 @@ The source leaves a score or elimination tie unresolved. The experiment preserve
 
 Every judge could submit each of the six rankings. The last column restricts reports to the same four admissible rankings. Comparing columns within a rule separates changing the domain from changing the rule. A median on arbitrary rankings can reward a lie. A shared scale alone leaves plurality vulnerable.
 
-The 23 gains under completed Condorcet explain why the distinction matters. A judge who prefers a new response to the old winner already voted for it in that pair. Changing the ballot cannot turn that defeat into a strict win. With a strict winner to start, a profitable change must therefore remove the winner and activate the fallback. Reporting only a peak closes this route.
+The 23 vulnerable profiles under completed Condorcet explain why the distinction matters. A judge who prefers a new response to the old winner already voted for it in that pair. Changing the ballot cannot turn that defeat into a strict win. With a strict winner to start, a profitable change must therefore remove the winner and activate the fallback. Reporting only a peak closes this route.
+
+In seed 42101, case 57, the peaked ballots are 102, 012, 012, 210 and 210. Response 1 wins. A judge who ranks 012 reports 021. Now 1 beats 0, 0 beats 2 and 2 beats 1. Plurality ties 0 with 2 and the lower ID wins. The judge gets its favourite response, even though its reported peak never changed.
 
 Dropping the fifth judge removed the strict winner in 417 panels. Two judges with opposite binary peaks already tie. This loss of decisiveness need not reward a false report. In the separate binary test, votes favour, oppose or abstain. A tie is neutral and an abstainer has no strict preference. No voter gained in any of the 243 five-voter profiles.
 
 A cycle can coexist with a winner. On ballots 3012, 3120 and 3201, each of 0 over 1, 1 over 2 and 2 over 0 has two votes, while all three judges put 3 first. A test that rejects a response whenever it finds any cycle would reject a unanimous winner here.
 
-**Lean.** In `Arrow.lean`, `arrow_iff` concerns a full social order that respects unanimity and depends only on the votes on each pair. With three or more responses this requires a dictator. For a single choice, `gibbard_satterthwaite` needs every response to be reachable on unrestricted profiles.
+**Lean.** In `Arrow.lean`, `arrow_iff` concerns a full social order that respects unanimity and depends only on the votes on each pair. With three or more responses this requires a dictator. For a single choice, `gibbard_satterthwaite` forces a dictator if all responses are reachable and no solo lie can ever help on unrestricted profiles.
 
 `plurality_manipulable`, `borda_manipulable` and `runoff_manipulable` underlie `Judges.exposed`. The existence of some profitable lie survives any tie policy consistent with strict outcomes. `black`, `median_wins` and `median_strategyProof` give the majority order, median winner and protection against false peaks.
 
@@ -73,7 +77,7 @@ A cycle can coexist with a winner. On ballots 3012, 3120 and 3201, each of 0 ove
 
 In the exclusive auction, three agents value their own slot from 0 to 8 and all other allocations at zero. Each can report any of the nine integers. The highest bid wins, with lower IDs first on ties. Utility is true value received less the charge. First price charges the winner its bid. A Clarke pivot charge equals the best value others could get without the agent less their value at the chosen outcome.
 
-For one exclusive slot the pivot charge is the second bid, paid by the winner. It left a positive balance in 979 auctions and retained 4,050 units in total. All four rules avoided a deficit at truthful bids. The two rebates returned every unit. One split proceeds equally, the other in proportion to public compute weights 1, 2 and 3, fixed before bidding.
+For one exclusive slot the pivot charge is the second bid, paid by the winner. It left a positive balance in 979 auctions and retained 4,050 units in total. All four rules avoided a deficit at truthful bids. The two rebates returned every unit. One split proceeds equally. The other used public compute weights 1, 2 and 3, fixed before bidding.
 
 | Charge | Auctions with a gain | Agents with a gain out of 3,072 | Largest gain | Total retained |
 |---|---:|---:|---:|---:|
@@ -88,9 +92,9 @@ The group and entry examples need two shared outcomes. A private slot cannot go 
 
 For (5,0) and (0,6), the second agent pays 5. Add another (0,6) and the preferred outcome stays the same without any one agent. Revenue becomes zero. On the paired draws (a,0), (0,b), (0,c), entry cut revenue in 495 cases, raised it in 273 and left it unchanged in 256. The mean fell by 637/1024.
 
-The impossibility of always balancing the budget assumes all nonnegative value functions, efficiency, dominant truthfulness and at least two agents and outcomes. It does not set a universal subsidy. A separate bilateral trade with values 1/2 and 1 and costs 1/4 and 2/3 needs at least 1/6 at high value and low cost if both parties must be willing to participate. The checked schedule attains that gap.
+The impossibility of always balancing the budget assumes all nonnegative value functions, efficiency, dominant truthfulness and at least two agents and two outcomes. It does not set a universal subsidy. A separate bilateral trade with values 1/2 and 1 and costs 1/4 and 2/3 needs at least 1/6 at high value and low cost if both parties must be willing to participate. The checked schedule attains that gap.
 
-With private values (1,3) against (2,4), the first agent pays the second according to rows (−2,−2) and (0,−2). A negative entry pays the first agent. The higher value gets the slot and all 24 incentive and participation inequalities hold. With (0,2,4) against (1,3,5), six incentive inequalities cancel all transfers and leave 0 ≤ −1. Even compulsory participation cannot repair this grid.
+With private values (1,3) against (2,4), the transfer from first to second has rows (−2,−2) and (0,−2). A negative entry pays the first agent. The higher value gets the slot and all 24 incentive and participation inequalities hold. With (0,2,4) against (1,3,5), six incentive inequalities cancel all transfers and leave 0 ≤ −1. Even compulsory participation cannot repair this grid.
 
 **Lean.** `groves_truthful`, `clarke_no_deficit` and `no_balanced_mechanism` give `Slots.positive_budget`. `rebate_breaks_truth` treats fixed shares. `Slots.same_route_gain`, `two_requests`, `same_winner` and `joint_only` quantify the incentives.
 
@@ -163,7 +167,7 @@ At n = 3f + 1 + d, the safe and live Byzantine interval starts at 2f + 1 + ceil(
 
 Over the sampled panels one certificate per panel would cost 5,845 checks at the minimum safe size against 5,134 at the fixed size. The registered endpoint averages the reciprocals, giving 11077/57344 and 1721/7680 respectively. It omits network delay, parallelism, register costs and time to gather aligned votes.
 
-A hash labels a value. A signature can identify its sender. The single shared record enforces one accepted value per identity. The experiment assumes consistent access to that record. It neither constructs a distributed register nor measures the cost of obtaining one.
+A hash labels a value. A signature can identify its sender. The single shared record enforces one accepted value per identity. The experiment assumes consistent access to that record and distinct digests for its two messages. It neither constructs a distributed register nor measures the cost of obtaining one.
 
 **Lean.** `quorum_safe_iff`, `conflict_iff`, `fixed_quorum_unsafe` and `quorum_live_iff` concern vote sets. The transfer uses `Verifiers.ready_iff`, `partial_lock`, `least_cost`, `growth_cost`, `five_verifiers` and `log_iff`. The root theorem `Transfer.five_agents` pairs the median guarantee with the five-verifier counterexample.
 
